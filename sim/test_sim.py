@@ -1825,6 +1825,305 @@ def main() -> int:
     check("希里欧斯: [固伤降低·5000] 触发3次上限", len(ft5) == 3, str(len(ft5)))
 
     print()
+
+# --- 20. 逐只整段建模第 11 批（15 只）---
+    batch11 = ["321813", "318908", "318910", "320701", "321940", "319842", "319845",
+               "321609", "319773", "319775", "320423", "322229", "320509", "319090", "321159"]
+    check("models: 第 11 批已入 models/", all(x in sp for x in batch11))
+    check("models: 第 11 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch11))
+
+    # 321813 末日希里欧斯（同 320480）：固伤降低 2500 常驻；超杀后 5000(6回合) + 回 50% 生命
+    b = Battle(rules, {}, [(0, "321813")], [(4, "321760")], max_rounds=2)
+    hs = [u for u in b.units if u.sid == "321813"][0]
+    tank(b.by_side["B"][0])
+    b._fire("battle_start", hs)
+    hs.hp = 1.0
+    b.round = 2
+    b._take_turn(hs)
+    check("末日希里欧斯: 常驻固伤降低2500 + 超杀回50%生命与5000降伤",
+          [v for k, v, u in hs.mods if k == "flat_taken"] == [2500.0, 5000.0]
+          and abs(hs.hp - min(hs.max_hp, 1.0 + 0.5 * hs.max_hp)) < 2 and hs.mods[1][2] == 8,
+          f"{hs.mods} {hs.hp:.0f}")
+
+    # 超能 ×2：普攻 3 位 100%；超杀后按存活灵初梦之队数吸敌阵魂（≤5）；逆克制不减伤
+    for sid_c, name_c in (("318908", "铁血超能"), ("318910", "超凡无双超能")):
+        b = Battle(rules, {}, [(0, sid_c), (1, "318831"), (2, "318871")], [(4, "321760"), (8, "320511")], max_rounds=2)
+        cn = [u for u in b.units if u.sid == sid_c][0]
+        smb = [u for u in b.units if u.sid == "320511"][0]
+        for u in b.by_side["B"]:
+            tank(u)
+        smb.soul = 10
+        b.round = 2
+        b._take_turn(cn)
+        check(f"{name_c}: 超杀后按存活灵初梦之队(2)吸敌2魂 + 逆克制不减伤",
+              smb.soul == 8 and sp[sid_c].get("no_disadvantage") is True, str(smb.soul))
+        b = Battle(rules, {}, [(0, sid_c)], [(4, "321760"), (5, "322380"), (6, "321943")], max_rounds=1)
+        cn = [u for u in b.units if u.sid == sid_c][0]
+        for u in b.by_side["B"]:
+            tank(u)
+        b.round = 1
+        b._take_turn(cn)
+        check(f"{name_c}: 普攻3位各100%", len([l for l in b.logs if "[A0]→" in l]) == 3,
+              str(len([l for l in b.logs if "[A0]→" in l])))
+
+    # 泽非尔 ×2：常驻受伤-40%；超杀后若血≥50% 得150%灵盾+受伤-20%(1回合)；前3回合横排4属性得神风聚灵，己阵受击后消耗1层枷锁首位敌
+    for sid_z, name_z in (("320701", "彷徨泽非尔"), ("321940", "孤城泽非尔")):
+        b = Battle(rules, {}, [(0, sid_z), (1, "321760")], [(0, "320509"), (1, "318953")], max_rounds=3)
+        ze = [u for u in b.units if u.sid == sid_z][0]
+        for u in b.by_side["B"]:
+            tank(u)
+        b._fire("battle_start", ze)
+        ok0 = abs(ze.mod_sum("taken", 1) + 0.4) < 1e-6
+        b.round = 2
+        b._take_turn(ze)
+        check(f"{name_z}: 受伤-40%常驻 + 超杀后≥50%血得150%灵盾与受伤-20%",
+              ok0 and abs(ze.shield - 1.5 * ze.max_hp) < 1
+              and abs(ze.mod_sum("taken", 2) + 0.6) < 1e-6,
+              f"{ok0} {ze.mod_sum('taken', 2)} {ze.shield:.0f}")
+        ze.flags.clear(); ze.shield = 0.0; ze.mods.clear()
+        b._fire("battle_start", ze)
+        ze.hp = ze.max_hp * 0.4
+        b.round = 3
+        b._take_turn(ze)
+        check(f"{name_z}: 血<50% 超杀不触发灵盾", ze.shield == 0.0 and abs(ze.mod_sum("taken", 3) + 0.4) < 1e-6,
+              f"{ze.shield} {ze.mod_sum('taken', 3)}")
+        ze.hp = ze.max_hp
+        b.round = 1
+        b._fire("round_start", ze)
+        check(f"{name_z}: 同横排4种属性→2点神风聚灵", ze.flags.get("神风聚灵") == 2, str(ze.flags))
+        e0 = min(b.by_side["B"], key=lambda u: u.cell)
+        b._fire("ally_damaged", ze, {"attacker": e0, "defender": ze, "hp_loss": 100.0})
+        check(f"{name_z}: 己阵受击消耗1层→枷锁敌阵首位",
+              ze.flags.get("神风聚灵") == 1 and e0.stun == 1, f"{ze.flags} {e0.stun}")
+
+    # 正理 ×2：轮回跃境(首次死亡+4魂)；死亡累计轮回灵力(4→吸2魂)；超杀 2 位 220% + 2层/4层广域打击 + 降4魂
+    for sid_lz, name_lz in (("319842", "玉魄正理"), ("319845", "无尽轮回正理")):
+        b = Battle(rules, {}, [(0, sid_lz), (1, "321760"), (8, "320511")], [(4, "321760"), (8, "320511")], max_rounds=3)
+        lz = [u for u in b.units if u.sid == sid_lz][0]
+        ally = [u for u in b.units if u.sid == "321760" and u.side == "A"][0]
+        sm_a = [u for u in b.units if u.sid == "320511" and u.side == "A"][0]
+        sm_b = [u for u in b.units if u.sid == "320511" and u.side == "B"][0]
+        for u in b.by_side["B"]:
+            tank(u)
+        b._fire("battle_start", lz)
+        check(f"{name_lz}: 进战全阵获[轮回跃境]", all(u.flags.get("轮回跃境") == 1 for u in b.by_side["A"]))
+        sm_a.soul = 0
+        b._kill(ally)
+        check(f"{name_lz}: 轮回跃境首次死亡回魂2→4 + 正理获1点轮回灵力",
+              sm_a.soul == 4 and lz.flags.get("轮回灵力") == 1, f"{sm_a.soul} {lz.flags}")
+        sm_b.soul = 10
+        lz.flags["轮回灵力"] = 3
+        en = min(b.by_side["B"], key=lambda u: u.cell)
+        en.first_death = True
+        b._kill(en)
+        check(f"{name_lz}: 轮回灵力满4→吸敌2魂并清零",
+              lz.flags.get("轮回灵力") == 0 and sm_b.soul == 8, f"{lz.flags} {sm_b.soul}")
+        b = Battle(rules, {}, [(0, sid_lz)], [(4, "321760"), (5, "322380"), (6, "321943"), (7, "320230")], max_rounds=3)
+        lz = [u for u in b.units if u.sid == sid_lz][0]
+        for u in b.by_side["B"]:
+            tank(u)
+        lz.flags["轮回灵力"] = 2
+        b.round = 2
+        b._take_turn(lz)
+        h2 = len([l for l in b.logs if "[A0]→" in l])
+        lz.flags["轮回灵力"] = 4
+        b.round = 3
+        b._take_turn(lz)
+        h3 = len([l for l in b.logs if "[A0]→" in l]) - h2
+        check(f"{name_lz}: 超杀2位220% + 2层广域打击3目标 / 4层4目标", h2 == 3 and h3 == 4, f"{h2} {h3}")
+
+    # 321609 诺雅：通灵14魂 + 进战5魂 + 完整回合神光系出手+5 + 受伤-30%
+    b = Battle(rules, {}, [(0, "321609"), (1, "321760")], [(4, "321760")], max_rounds=2)
+    ny = [u for u in b.units if u.sid == "321609"][0]
+    tank(b.by_side["B"][0])
+    b._fire("battle_start", ny)
+    check("昼夜诺雅: 进战+5魂 + 受伤-30% + 通灵14",
+          ny.soul == 5 and ny.mod_sum("taken", 1) == -0.3 and ny.soul_cfg["threshold"] == 14,
+          f"{ny.soul} {ny.mod_sum('taken', 1)}")
+    ny.soul = 0
+    ny.acted_round = 1
+    b.round = 1
+    b._round_end()
+    check("昼夜诺雅: 完整回合有神光系出手+5魂", ny.soul == 5, str(ny.soul))
+
+    # 次元龙 ×2：普攻连出2次；超杀敌阵全体合计800%均摊；敌亡≤1给炎统之力（出手后枷锁首位敌），≥2给焚寂之力
+    for sid_cy, name_cy in (("319773", "火次元"), ("319775", "次元龙")):
+        b = Battle(rules, {}, [(0, sid_cy)], [(4, "321760"), (5, "322380"), (6, "321943"), (7, "320230")], max_rounds=2)
+        cy = [u for u in b.units if u.sid == sid_cy][0]
+        for u in b.by_side["B"]:
+            tank(u)
+        b.round = 1
+        b._take_turn(cy)
+        n1 = len([l for l in b.logs if "[A0]→" in l])
+        e0 = min(b.by_side["B"], key=lambda u: u.cell)
+        check(f"{name_cy}: 普攻连续出手2次 + 敌亡≤1得炎统之力并于第2次出手后枷锁首位敌",
+              n1 == 2 and e0.stun == 1 and cy.flags.get("炎统之力", 0) == 0,
+              f"{n1} {e0.stun} {cy.flags}")
+        b = Battle(rules, {}, [(0, sid_cy)], [(4, "321760"), (5, "322380"), (6, "321943"), (7, "320230")], max_rounds=2)
+        cy = [u for u in b.units if u.sid == sid_cy][0]
+        for u in b.by_side["B"]:
+            tank(u)
+        b.round = 2
+        b._take_turn(cy)
+        ma = sp[sid_cy]["stats"]["ma"]
+        exp = 0.0
+        for u in b.by_side["B"]:
+            k = elem_mult(sp[sid_cy]["attr"], u.attr)
+            if k < 1.0:
+                k = 1.0
+            exp += (max(0.0, ma - u.st["md"]) * 2.0 + 0.05 * ma) * k
+        hits = [l for l in b.logs if "[A0]→" in l]
+        got = sum(float(l.split("dmg=")[1].split()[0].replace(",", "")) for l in hits)
+        check(f"{name_cy}: 超杀敌阵全体合计800%均摊(4位各200%)",
+              len(hits) == 4 and abs(got - exp) < 4,
+              f"{len(hits)} {got:.0f} vs {exp:.0f}")
+        b2 = Battle(rules, {}, [(0, sid_cy)], [(4, "321760"), (5, "322380"), (6, "321943")], max_rounds=3)
+        cy2 = [u for u in b2.units if u.sid == sid_cy][0]
+        for u in b2.by_side["B"]:
+            tank(u)
+        b2._kill(b2.by_side["B"][0]); b2._kill(b2.by_side["B"][1])
+        b2.round = 3
+        b2._take_turn(cy2)
+        check(f"{name_cy}: 敌阵死亡≥2→得焚寂之力", cy2.flags.get("焚寂之力") == 1, str(cy2.flags))
+
+    # 320423 奈非利塔：常驻受伤-30%；超杀1横排2位400% + 50%灵盾×3；攻击未掉血→战意激增(每回合3次)
+    b = Battle(rules, {}, [(0, "320423")], [(3, "321760"), (4, "322380")], max_rounds=2)
+    nf = [u for u in b.units if u.sid == "320423"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    b._fire("battle_start", nf)
+    b.round = 2
+    b._take_turn(nf)
+    check("奈非利塔: 受伤-30% + 超杀1横排2位 + 50%灵盾",
+          abs(nf.mod_sum("taken", 1) + 0.3) < 1e-6 and len([l for l in b.logs if "[A0]→" in l]) == 2
+          and abs(nf.shield - 0.5 * nf.max_hp) < 1,
+          f"{nf.mod_sum('taken', 1)} {len([l for l in b.logs if '[A0]→' in l])} {nf.shield:.0f}")
+    for _ in range(4):
+        b._fire("after_hit", nf, {"hp_loss": 0.0, "elem": 1.0, "mult": 2.0})
+    check("奈非利塔: 目标未掉血→战意激增（每大回合3次上限）", nf.flags.get("战意激增") == 3, str(nf.flags))
+
+    # 322229 御命龙皇梵天：英雄技光环；超杀400%+吸2魂；空位非满→分身flag；满9人→前3回合每次死亡复生100%+战意激增
+    b = Battle(rules, {}, [(0, "322229"), (1, "321760")], [(4, "321760"), (8, "320511")], max_rounds=2)
+    ft = [u for u in b.units if u.sid == "322229"][0]
+    al = [u for u in b.units if u.sid == "321760" and u.side == "A"][0]
+    smb = [u for u in b.units if u.sid == "320511" and u.side == "B"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    smb.soul = 10
+    b._fire("battle_start", ft)
+    check("御命龙皇梵天: 英雄技光环(+50000生命/伤害+25%/受伤-20%) + 有空位记分身flag",
+          abs(al.max_hp - sp["321760"]["stats"]["life"] - 50000) < 1 and abs(ft.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and ft.flags.get("分身") == 1,
+          f"{al.max_hp:.0f} {ft.mod_sum('dealt', 1)} {ft.flags}")
+    b.round = 2
+    b._take_turn(ft)
+    check("御命龙皇梵天: 超杀400% + 降敌阵2魂", smb.soul == 8, str(smb.soul))
+    full_own = [(i, s) for i, s in enumerate(["322229", "321760", "322380", "321943", "320230", "320511", "319199", "319202", "318790"])]
+    b2 = Battle(rules, {}, full_own, [(4, "321760")], max_rounds=4)
+    ft2 = [u for u in b2.units if u.sid == "322229"][0]
+    tank(b2.by_side["B"][0])
+    b2._fire("battle_start", ft2)
+    ok0 = "分身" not in ft2.flags
+    for r in (1, 2, 3, 4):
+        b2.round = r
+        b2._fire("round_start", ft2)
+    check("御命龙皇梵天: 满员无分身→前3回合各得1次100%死亡复生+战意激增",
+          ok0 and len(ft2.revives) == 3 and all(rv == {"pct": 1.0, "times": 1} for rv in ft2.revives)
+          and ft2.flags.get("战意激增") == 3,
+          f"{ok0} {ft2.revives} {ft2.flags}")
+
+    # 320509 御神：超杀枷锁目标；同横排敌合计3次无法行动→吸3魂(1次)；英雄技：神火/神无极≥4 前5回合结束给所有带枷锁的敌合计100%毁灭伤害
+    b = Battle(rules, {}, [(0, "320509")], [(0, "321760"), (1, "322380"), (2, "321943"), (8, "320511")], max_rounds=2)
+    ys = [u for u in b.units if u.sid == "320509"][0]
+    smb = [u for u in b.units if u.sid == "320511"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    smb.soul = 10
+    b.round = 2
+    b._take_turn(ys)
+    check("御神: 超杀后枷锁目标", sum(1 for u in b.by_side["B"] if u.stun == 1) == 1,
+          str([(u.sid, u.stun) for u in b.by_side["B"]]))
+    for i in range(4):
+        b._do_op({"op": "stun", "who": "enemy_first", "n": 1}, ys, {}, f"t{i}")
+    check("御神: 同横排敌累计3次无法行动→吸敌3魂（1次）", smb.soul == 7, str(smb.soul))
+    b2 = Battle(rules, {}, [(0, "320509"), (1, "320511"), (2, "321506"), (3, "319058")], [(4, "321760"), (5, "322380")], max_rounds=5)
+    ys2 = [u for u in b2.units if u.sid == "320509"][0]
+    e4 = b2.by_side["B"][0]
+    tank(e4); tank(b2.by_side["B"][1])
+    e4.stun = 1
+    hp0 = e4.hp
+    b2.round = 2
+    b2._fire("round_end", ys2)
+    check("御神: 英雄技神火/神无极≥4→回合结束带枷锁敌受100%双攻最大值毁灭伤害",
+          abs((hp0 - e4.hp) - ys2.top_atk()) < 1, f"{hp0 - e4.hp:.0f} vs {ys2.top_atk():.0f}")
+
+    # 319090 诸葛亮：首位战力比较→枷锁敌首位；超杀后得八卦迷阵（1次）
+    b = Battle(rules, {}, [(0, "319090")], [(0, "321760")], max_rounds=1)
+    zg = [u for u in b.units if u.sid == "319090"][0]
+    en = b.by_side["B"][0]
+    tank(en)
+    b._fire("battle_start", zg)
+    low = en.stun
+    b2 = Battle(rules, {}, [(0, "322381"), (1, "319090")], [(0, "321760")], max_rounds=3)
+    zg2 = [u for u in b2.units if u.sid == "319090"][0]
+    en2 = b2.by_side["B"][0]
+    tank(en2)
+    b2._fire("battle_start", zg2)
+    check("诸葛亮: 己阵首位战力低不触发 / 高→枷锁敌阵首位",
+          low == 0 and en2.stun == 1, f"{low} {en2.stun}")
+    b2.round = 2
+    b2._take_turn(zg2)
+    b2.round = 3
+    b2._take_turn(zg2)
+    check("诸葛亮: 超杀后获八卦迷阵（仅1次）", zg2.flags.get("八卦迷阵") == 1, str(zg2.flags))
+
+    # 321159 大天使：光环+60%灵盾；超杀辅助无伤+全阵暴击蓄力；死亡≥2 回最低2位20%血(1次)；圣魔护佑：目标≥4→300万盾；每5回合回最低1位30%×3
+    b = Battle(rules, {}, [(0, "321159"), (1, "320480"), (2, "319056"), (3, "321813"), (4, "321506")],
+               [(4, "321760"), (5, "322380")], max_rounds=6)
+    dts = [u for u in b.units if u.sid == "321159"][0]
+    e4 = b.by_side["B"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    b._fire("battle_start", dts)
+    check("大天使: 英雄技光环 + 60%灵盾 + 神光/神无极≥5 全阵3次圣魔护佑",
+          abs(dts.shield - 0.6 * dts.max_hp) < 1 and abs(dts.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and all(u.flags.get("圣魔护佑") == 3 for u in b.by_side["A"] if u.side == "A"),
+          f"{dts.shield:.0f} {[u.flags.get('圣魔护佑') for u in b.by_side['A']]}")
+    hp_e = {u.uid: u.hp for u in b.by_side["B"]}
+    b.round = 2
+    b._take_turn(dts)
+    check("大天使: 超杀为辅助无伤害 + 全阵暴击蓄力",
+          all(hp_e[u.uid] == u.hp for u in b.by_side["B"])
+          and all(u.flags.get("暴击蓄力") == 1 for u in b.by_side["A"] if u.side == "A"),
+          str(hp_e))
+    ally1 = [u for u in b.by_side["A"] if u.cell == 1][0]
+    ally2 = [u for u in b.by_side["A"] if u.cell == 2][0]
+    ally1.hp = 1.0; ally2.hp = 2.0
+    b._fire("ally_before_act", dts, {"actor": ally1, "targets": [e4, e4, e4, e4],
+                                     "skill": {}, "kind": "super"})
+    check("大天使: 圣魔护佑(目标数≥4)→300万灵盾并消耗1层",
+          abs(dts.shield - (0.6 * dts.max_hp + 3000000)) < 1 and dts.flags.get("圣魔护佑") == 2,
+          f"{dts.shield:.0f} {dts.flags}")
+    b._kill(ally1, e4); b._kill(ally2, e4)
+    a3 = [u for u in b.by_side["A"] if u.cell == 3][0]
+    a3.hp = 1.0
+    b.round = 3
+    b._take_turn(dts)
+    hp_after = a3.hp
+    check("大天使: 己阵死亡≥2→最低2位回20%(1次)",
+          abs(hp_after - min(a3.max_hp, 1.0 + 0.2 * dts.max_hp)) < 2, f"{hp_after:.0f}")
+    a3.hp = 1.0
+    b.round = 5
+    b._fire("round_end", dts)
+    hp5 = a3.hp
+    a3.hp = 1.0
+    b.round = 6
+    b._fire("round_end", dts)
+    check("大天使: 每5回合结束回最低1位30%生命(≤3次)",
+          abs(hp5 - min(a3.max_hp, 1.0 + 0.3 * dts.max_hp)) < 2 and a3.hp == 1.0, f"{hp5:.0f} {a3.hp}")
+
+    print()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}: {FAILS}")

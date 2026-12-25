@@ -44,7 +44,7 @@ sim/
 | --- | --- |
 | `sid` / `name` / `attr` / `role` / `power` / `stats` | 图鉴身份与面板（`life/pa/pd/ma/md/speed`） |
 | `skills` | **整段技能原文**（`[{cat, name, effect}]`，照 `docs/data/spirits` 原文不改） |
-| `normal` / `super` | 普攻 / 超杀：`use` 物攻 `pa` 或魔攻 `ma`、`mult` 倍率、`targets` 目标数、`mode`：`row` 同横排 / `col` 同纵列 / `adjacent` 主目标 + 最近目标 / `front_each_row` 敌阵各横排站位最前的存活精灵 / `lowest_power_enemy` 敌阵战力最低者 |
+| `normal` / `super` | 普攻 / 超杀：`use` 物攻 `pa` 或魔攻 `ma`、`mult` 倍率、`targets` 目标数、`mode`：`row` 同横排 / `col` 同纵列 / `adjacent` 主目标 + 最近目标 / `front_each_row` 敌阵各横排站位最前的存活精灵 / `lowest_power_enemy` 敌阵战力最低者 / `all` 敌阵全部存活；`split_total`：把总倍率按实际目标数均摊（如「敌阵所有精灵合计 800%」）；`no_damage`: `true` 为辅助技不造成伤害 |
 | `no_disadvantage` | 为 `true` 时攻击逆克制属性的目标伤害不减少（按 1.0 倍计） |
 | `form_skills` / `transformed_skills` | 变形态（如爆破形态）/ 通灵后的技能 |
 | `triggers` | `on` 触发时点 + `cond` 条件 + `do` 效果列表 |
@@ -54,11 +54,11 @@ sim/
 
 - 时机 `on`：`battle_start` / `round_start` / `before_act`（出手前，带 `target`）/ `after_act`（出手后，带 `target` / `targets`）/
   `before_damage`（成为攻击目标时，带 `mult`/`elem`）/ `ally_before_damage`（己阵任一精灵受击前，全队触发）/
-  `after_damaged`（受击后存活，`ctx.hp_loss` 为本次实际掉血量）/ `after_hit`（攻击命中后，`ctx.elem` 为本次属性倍率）/ `after_heal`（恢复生命值后）/ `after_transmigrate`（通灵后）/ `after_revive`（复活后）/ `round_end`（完整回合结束）/ `on_death` / `enemy_stunned`（敌阵精灵获得无法行动时，`ctx.stunned` 为该精灵）/ `enemy_death`（敌阵精灵阵亡时，`ctx.dead` 为该精灵）。
+  `after_damaged`（受击后存活，`ctx.hp_loss` 为本次实际掉血量）/ `after_hit`（攻击命中后，`ctx.elem` 为本次属性倍率）/ `after_heal`（恢复生命值后）/ `after_transmigrate`（通灵后）/ `after_revive`（复活后）/ `round_end`（完整回合结束）/ `on_death` / `enemy_stunned`（敌阵精灵获得无法行动时，`ctx.stunned` 为该精灵）/ `enemy_death`（敌阵精灵阵亡时，`ctx.dead` 为该精灵）/ `ally_death`（己阵其他精灵阵亡时，`ctx.dead` 为该精灵）/ `ally_damaged`（己阵任一精灵受到攻击后，`ctx` 带 `attacker`/`defender`/`hp_loss`）/ `ally_before_act`（己阵任一精灵出手前，`ctx` 带 `actor`/`targets`/`skill`/`kind`）。`after_act` 的 `ctx` 同时带 `targets`（本次出手全部目标）；`after_hit` 的 `ctx` 带 `hp_loss`（本次命中的实际掉血量）。
 - 条件 `cond`：`round_le` / `round_ge` / `kind`（只看普攻/超杀）/ `mult_gte` / `elem_le` / `elem_gte` /
   `has_shield` / `hp_below`（比例）/ `hp_gte_v` / `hp_lt_v` / `alive` / `flag_pos` / `flag_unset` /
   `flag_gte`（`[name, v]` 或多组）/ `transformed` / `col` / `col_ne` / `team_has_sid` /
-  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `team_attr_count_gte`（`[attrs, n]` 己阵该属性数量）/ `team_role_count_gte`（`[role, n]`）/ `row_speed_gt`（己阵同横排存活速度之和 > 敌阵同横排）/ `target_role_in` / `target_role_not_in` / `target_dead` / `any_ally_dead` / `no_ally_focus` / `hp_loss_zero`（本次受击没掉血，护盾全吸收）/ `any_target_has_shield`（本次出手全部攻击目标中有任一带灵盾值）/ `super_count_eq` / `super_count_gte`（本大回合已释放超杀次数）/ `team_tag_count_gte`（`[tag, n]` 己阵带该 tags 的数量）/ `hp_full`（满血）/ `self_stunned`（自身处于无法行动）/ `target_has_dot`（目标身上有持续伤害）/ `target_row_count_gte`（目标所在横排敌阵存活数量 ≥ v）/ `enemy_same_row_empty`（敌阵同横排已无存活精灵）/ `enemy_same_row_count_gte`（敌阵与自身同横排的存活数量 ≥ v）/ `once` / `once_per_round` / `per_round_max`。
+  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `team_attr_count_gte`（`[attrs, n]` 己阵该属性数量）/ `team_role_count_gte`（`[role, n]`）/ `row_speed_gt`（己阵同横排存活速度之和 > 敌阵同横排）/ `target_role_in` / `target_role_not_in` / `target_dead` / `any_ally_dead` / `no_ally_focus` / `hp_loss_zero`（本次受击没掉血，护盾全吸收）/ `any_target_has_shield`（本次出手全部攻击目标中有任一带灵盾值）/ `super_count_eq` / `super_count_gte`（本大回合已释放超杀次数）/ `team_tag_count_gte`（`[tag, n]` 己阵带该 tags 的数量）/ `hp_full`（满血）/ `self_stunned`（自身处于无法行动）/ `target_has_dot`（目标身上有持续伤害）/ `target_row_count_gte`（目标所在横排敌阵存活数量 ≥ v）/ `enemy_same_row_empty`（敌阵同横排已无存活精灵）/ `enemy_same_row_count_gte`（敌阵与自身同横排的存活数量 ≥ v）/ `hp_gte_pct`（自身当前生命比例 ≥ v）/ `row_attr_kinds_gte`（与自身同横排双方存活精灵的属性种类数 ≥ v）/ `enemy_dead_max` / `enemy_dead_min`（敌阵已阵亡数量 ≤ / ≥ v）/ `team_full`（己阵存活 ≥ 9）/ `round_mult_of`（当前大回合数是 v 的倍数）/ `targets_count_gte`（本次出手目标数 ≥ v）/ `stunned_same_row`（本次获无法行动的敌阵精灵与自身同横排）/ `dead_ally_count_gte`（己阵已阵亡数量 ≥ v）/ `first_power_gt`（己阵站位最前的存活精灵极限战力 > 敌阵站位最前的存活精灵）/ `hp_loss_zero`（`after_hit` 时本次命中未造成掉血）/ `once` / `once_per_round` / `per_round_max`。
 - 效果 `op`：`mod_dealt` 伤害提升、`mod_taken` 受伤降低(负)/提升(正)、`hit_mod` 按次数计数的增减伤
   （`hits` 次后失效；`kind: taken` 挂受击者，`kind: dealt` 挂攻击者并在每次命中后扣 1 次）、`stat_add`/`stat_mul`、`shield` 灵盾、`shield_flat` 固定值灵盾、`hp_loss` 扣血、
   `flat_dealt` [固伤提升]、`flat_taken` [固伤降低]（按倍率×100×N 从对方固伤里扣）、`attr_counter` 属性变为克制目标、`attr_set` 把 `who` 的属性改为 `v`、`true_damage` 毁灭伤害（`split: true` 时在目标横排均摊；`v_flag: [flag, k]` 按目标持有该 flag 次数×k）、`shield_src` 按来源生命上限比例给盾、`shield_src_split` 按来源生命上限比例在 `who` 目标间均摊给盾、`stun` 无法行动、
@@ -69,13 +69,13 @@ sim/
 - 选谁 `who`：`self` / `team` / `target` / `attacker` / `defender` / `lowest_ally`（`n` 位）/ `top_hp_ally` /
   `lowest_ally_same_col` / `lowest_row_ally`（同横排血量最低友军，`n` 位）/ `row_ally_front`（同横排、可按 `attrs` / `role` 过滤）/ `ally_sid` / `team_attr`（按 `attrs` 过滤，不写 `n` 即全体）/
   `allies_same_sid` / `next_role_ally` / `team_role`（按职业过滤友军）/ `top_power_ally`（按战力降序，`n` 位）/ `team_tag`（带 `tags` 的友军，`order`: front/back + `n`）/ `same_col_ally`（同纵列全部存活友军，含自身）/ `top_power_role_ally`（按战力降序、可按 `role` 过滤）/ `adjacent_ally`（相邻 1 位友军，优先身前格）/ `same_row_top_hp_ally`（同横排生命上限最高的友军，`n` 位）/ `ally_sid_any`（`sids` 中任一 sid 的友军）/ `lowest_hp_enemy`（当前生命值最低的敌阵精灵，`n` 位）/ `team_role` 支持 `order`: front/back 与 `n`/ `top_hp_enemy` / `target_row`（目标所在横排全部）/ `enemy_front_same_row`（同横排首位敌军）/ `enemy_same_row_ends` / `enemy_same_cell` /
-  `enemy_front_each_row` / `targets`（本次出手全部目标）/ `target_row_top_atk`（目标横排双攻最大值最高者）/ `lowest_power_enemy`（敌阵战力最低者）/ `next_enemy`（敌阵未出手里速度最高者；全出手过则取最快敌）/ `enemy_same_row_top_atk`（敌阵同横排双攻最大值最高者）/ `enemy_team` / `enemy_soulmaster` / `ally_same_row_or_col`（与自身同横排或同纵列的友军）/ `last4_balance_ally`。
+  `enemy_first`（敌阵站位最前的存活精灵）/ `stunned_enemies`（处于无法行动的存活敌阵精灵；配 `true_damage` 的 `split` 在带无法行动的目标间均摊）/ `enemy_front_each_row` / `targets`（本次出手全部目标）/ `target_row_top_atk`（目标横排双攻最大值最高者）/ `lowest_power_enemy`（敌阵战力最低者）/ `next_enemy`（敌阵未出手里速度最高者；全出手过则取最快敌）/ `enemy_same_row_top_atk`（敌阵同横排双攻最大值最高者）/ `enemy_team` / `enemy_soulmaster` / `ally_same_row_or_col`（与自身同横排或同纵列的友军）/ `last4_balance_ally`。
 - 引擎原生状态（写在 `flags` 里）：`extra_actions`（额外出手，每大回合受 `extra_action_cap` 限制）、
   `wide_strike`（[广域打击] 目标数 +N，出手后消耗）、`回气储备`（出手前补满气势 → 第 1 回合也能超杀）、
   `连携储备`（下 1 次出手后获得 1 次[连携]）、`form`（变形态）。
 - [连携]：己阵精灵出手后立刻出手 1 次（每大回合全阵最多合计获得 4 次，由引擎结算）。
 - 通灵师：`role` 含「通灵」+ `soul` 配置（阈值/回魂来源）；满魂 → 灵盾（按生命上限比例）+ 立刻额外出手；
-  `silence_until >= round` 时（[命运渺远]）不通灵。己阵首次死亡 +2 魂由引擎统一结算。
+  `silence_until >= round` 时（[命运渺远]）不通灵。己阵首次死亡 +2 魂由引擎统一结算；该精灵带 `轮回跃境` flag 时改为 +4 并消耗 1 层。
 
 ### 关卡文件 `stages/wen1.json`
 

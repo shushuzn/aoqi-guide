@@ -292,12 +292,6 @@ class Battle:
             for name, v in pairs:
                 if unit.flags.get(name, 0) < v:
                     return False
-        if "per_round_max" in cond:
-            name, n = cond["per_round_max"]
-            k = f"prm:{name}:{self.round}"
-            if unit.used.get(k, 0) >= n:
-                return False
-            unit.used[k] = unit.used.get(k, 0) + 1
         if "team_attr_kinds_gte" in cond:
             if len({x.attr for x in self.by_side[unit.side]}) < cond["team_attr_kinds_gte"]:
                 return False
@@ -363,6 +357,50 @@ class Battle:
             attrs, n = cond["team_attr_count_gte"]
             if sum(1 for x in self.by_side[unit.side] if x.alive and x.attr in attrs) < int(n):
                 return False
+        if "first_power_gt" in cond:
+            mine = min((x for x in self.by_side[unit.side] if x.alive), key=lambda x: x.cell, default=None)
+            other = "B" if unit.side == "A" else "A"
+            theirs = min((x for x in self.by_side[other] if x.alive), key=lambda x: x.cell, default=None)
+            if mine is not None and theirs is not None:
+                if (mine.power > theirs.power) != bool(cond["first_power_gt"]):
+                    return False
+        if "hp_gte_pct" in cond and unit.hp < unit.max_hp * float(cond["hp_gte_pct"]):
+            return False
+        if "row_attr_kinds_gte" in cond:
+            r = unit.cell // 3
+            attrs = {x.attr for x in self.units if x.alive and x.cell // 3 == r}
+            if len(attrs) < int(cond["row_attr_kinds_gte"]):
+                return False
+        if "enemy_dead_max" in cond or "enemy_dead_min" in cond:
+            other = "B" if unit.side == "A" else "A"
+            nd = sum(1 for x in self.by_side[other] if not x.alive)
+            if "enemy_dead_max" in cond and nd > int(cond["enemy_dead_max"]):
+                return False
+            if "enemy_dead_min" in cond and nd < int(cond["enemy_dead_min"]):
+                return False
+        if "team_full" in cond:
+            full = sum(1 for x in self.by_side[unit.side] if x.alive) >= 9
+            if full != bool(cond["team_full"]):
+                return False
+        if "round_mult_of" in cond:
+            if self.round % int(cond["round_mult_of"]) != 0:
+                return False
+        if "targets_count_gte" in cond:
+            ts = ctx.get("targets") or []
+            if len(ts) < int(cond["targets_count_gte"]):
+                return False
+        if "stunned_same_row" in cond:
+            st = ctx.get("stunned")
+            if st is not None:
+                same = st.cell // 3 == unit.cell // 3
+                if same != bool(cond["stunned_same_row"]):
+                    return False
+            elif cond["stunned_same_row"]:
+                return False
+        if "dead_ally_count_gte" in cond:
+            nd = sum(1 for x in self.by_side[unit.side] if not x.alive)
+            if nd < int(cond["dead_ally_count_gte"]):
+                return False
         if "target_row_count_gte" in cond:
             t = ctx.get("target")
             if t is None:
@@ -406,6 +444,12 @@ class Battle:
             if sum(1 for x in self.by_side[unit.side]
                    if tag in x.spec.get("tags", [])) < int(nt):
                 return False
+        if "per_round_max" in cond:
+            name, n = cond["per_round_max"]
+            k = f"prm:{name}:{self.round}"
+            if unit.used.get(k, 0) >= n:
+                return False
+            unit.used[k] = unit.used.get(k, 0) + 1
         if "once" in cond:
             key = "once:" + cond["once"]
             if unit.used.get(key):
@@ -454,6 +498,11 @@ class Battle:
         if who == "top_hp_enemy":
             foes = sorted(self.foes(unit), key=lambda x: (-x.max_hp, x.cell))
             return foes[:n]
+        if who == "enemy_first":
+            fs = sorted(self.foes(unit), key=lambda x: x.cell)
+            return fs[:n]
+        if who == "stunned_enemies":
+            return [x for x in self.foes(unit) if x.stun > 0][:n]
         if who == "lowest_hp_enemy":
             foes = sorted(self.foes(unit), key=lambda x: (x.hp, x.cell))
             return foes[:n]
@@ -898,6 +947,9 @@ class Battle:
         if mode == "lowest_power_enemy":
             return sorted(foes, key=lambda f: (f.power, f.cell))[:max(1, n)]
 
+        if mode == "all":
+            return list(foes)
+
         if mode == "front_each_row":
             out = []
             for r in range(3):
@@ -970,6 +1022,9 @@ class Battle:
     def _hit(self, att: Unit, dfd: Unit, skill: dict, kind: str = "normal") -> None:
         if not dfd.alive:
             return
+        if skill.get("no_damage"):
+            self._log(f"R{self.round} {att.name} [{skill.get('label', '')}] 辅助（无攻击伤害）")
+            return
         mult = float(skill["mult"])
         elem = elem_mult(att.attr, dfd.attr)
         # 免疫（次数盾）
@@ -1022,9 +1077,14 @@ class Battle:
             self._fire("after_damaged", dfd,
                        {"attacker": att, "elem": elem, "kind": kind, "skill": skill, "mult": mult,
                         "hp_loss": rest})
+        dctx = {"attacker": att, "defender": dfd, "elem": elem, "kind": kind, "skill": skill,
+                "mult": mult, "hp_loss": rest}
+        for a in self.by_side[dfd.side]:
+            if a.alive:
+                self._fire("ally_damaged", a, dctx)
         if att.alive:
             self._fire("after_hit", att, {"target": dfd, "kind": kind, "skill": skill,
-                                          "mult": mult, "elem": elem})
+                                          "mult": mult, "elem": elem, "hp_loss": rest})
 
     def _kill(self, u: Unit, killer: Optional[Unit] = None) -> None:
         if not u.alive:
@@ -1058,12 +1118,19 @@ class Battle:
         self._log(f"R{self.round} {u.name}[{u.side}] 阵亡")
         for x in self.foes(u):
             self._fire("enemy_death", x, {"dead": u})
+        for x in self.by_side[u.side]:
+            if x.alive:
+                self._fire("ally_death", x, {"dead": u})
         self._fire("on_death", u)
-        # 己阵首次死亡 → 通灵之魂 +2（三张通灵技都写了这一条）
+        # 己阵首次死亡 → 通灵之魂 +2（[轮回跃境]：改为 +4 并消耗）
         sm = self._soul_master(u.side)
         if sm and not u.first_death:
             u.first_death = True
-            self._gain_soul(u.side, 2)
+            gain = 2
+            if u.flags.get("轮回跃境", 0) > 0:
+                u.flags["轮回跃境"] -= 1
+                gain = 4
+            self._gain_soul(u.side, gain)
 
     # ---------------- 回合 ----------------
     def _take_turn(self, u: Unit) -> None:
@@ -1094,10 +1161,18 @@ class Battle:
                                          "target": targets[0] if targets else None,
                                          "targets": list(targets)})
             targets = self._pick_targets(u, skill)  # before_act 可能改了状态（如[嘲讽]），重取
+        for a in self.by_side[u.side]:
+            if a.alive:
+                self._fire("ally_before_act", a, {"actor": u, "targets": list(targets),
+                                                  "skill": skill, "kind": kind})
+        sk = skill
+        if skill.get("split_total") and targets:
+            sk = dict(skill)
+            sk["mult"] = float(skill["split_total"]) / len(targets)
         for t in targets:
             if not u.alive:
                 break
-            self._hit(u, t, skill, kind)
+            self._hit(u, t, sk, kind)
         if u.flags.get("wide_strike", 0) > 0:
             u.flags["wide_strike"] -= 1
         u.acted_round = self.round
