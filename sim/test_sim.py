@@ -46,7 +46,7 @@ def main() -> int:
         check(f"{sid} stats 6 项", all(k in s["stats"] for k in
                                           ("life", "pa", "pd", "ma", "md", "speed")))
         check(f"{sid} notes", bool(s.get("notes")))
-        if "通灵" in s["role"]:
+        if "通灵" in s["role"] and not s.get("no_soul_skill"):
             check(f"{sid} 通灵师有 soul 配置", bool(s.get("soul")))
 
     # --- 2. 克制 ---
@@ -292,6 +292,131 @@ def main() -> int:
         b._fire("battle_start", u)
     check("天秤正义: 生命×3", abs(zy.max_hp - sp["322177"]["stats"]["life"] * 3) < 1, str(zy.max_hp))
     check("命运之轮: 开局隐身 1 回合", lw.stealth_until == 1, str(lw.stealth_until))
+
+    # --- 12. 逐只整段建模第 3 批（14 只）---
+    batch3 = ["320894", "320820", "321660", "321659", "321298", "321761", "320895",
+              "321161", "321469", "321355", "322485", "320944", "322484", "321814", "322455"]
+    check("models: 第 3 批已入 models/", all(x in sp for x in batch3))
+    check("models: 第 3 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch3))
+
+    # 香颂：开局隐身 1 回合 + 敌阵同横排前后端各得[幻奏迷心]
+    b = Battle(rules, {}, [(3, "320894")], [(3, "319150"), (4, "319666"), (5, "319059")], max_rounds=1)
+    xs = [u for u in b.units if u.sid == "320894"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    marked = sorted(u.cell for u in b.units if u.side == "B" and u.flags.get("幻奏迷心"))
+    check("香颂: 隐身 1 回合 + 同横排前后端标记", xs.stealth_until == 1 and marked == [3, 5], str(marked))
+
+    # 艾希：超杀给下一位神攻友军[连携储备]；攻击前给目标[疗愈衰减·75%]
+    b = Battle(rules, {}, [(0, "321660"), (1, "321298")], [(4, "319150")], max_rounds=2)
+    ai = [u for u in b.units if u.sid == "321660"][0]
+    lq = [u for u in b.units if u.sid == "321298"][0]
+    en = [u for u in b.units if u.sid == "319150"][0]
+    b.round = 2
+    b._take_turn(ai)
+    check("艾希: 下一位神攻友军获连携储备", lq.flags.get("连携储备") == 1, str(lq.flags))
+    check("艾希: 攻击前给目标疗愈衰减", len(en.heal_decay) >= 1, str(en.heal_decay))
+    en.hp = en.max_hp * 0.5
+    before = en.hp
+    b._do_op({"op": "heal", "who": "target", "pct": 0.25}, ai, {"target": en}, "t_heal")
+    check("艾希: 疗愈衰减把 25% 治疗削到 0", en.hp == before, f"{before:.0f}->{en.hp:.0f}")
+
+    # 力量：超杀后[连击]额外出手 1 次；开局固伤提升 1200
+    b = Battle(rules, {}, [(0, "321298")], [(4, "319150")], max_rounds=2)
+    ll = [u for u in b.units if u.sid == "321298"][0]
+    b._fire("battle_start", ll)
+    check("力量: 固伤提升 1200", any(m[0] == "flat" and m[1] == 1200 for m in ll.mods), str(ll.mods))
+    b.round = 2
+    b._take_turn(ll)
+    hits_r2 = [l for l in b.logs if l.startswith("R2 [灵初]曦光圣火·力量") and "→" in l]
+    check("力量: 第 2 回合超杀 + 连击共 2 次出手", len(hits_r2) == 2, str(len(hits_r2)))
+
+    # 龙炎：超杀后[生命补给·25%] → 下个大回合开始回血
+    b = Battle(rules, {}, [(0, "321161")], [(4, "319150")], max_rounds=3)
+    ly = [u for u in b.units if u.sid == "321161"][0]
+    b.round = 2
+    b._take_turn(ly)
+    check("龙炎: 超杀后记生命补给", ly.flags.get("生命补给") == 1, str(ly.flags))
+    ly.hp = ly.max_hp * 0.3
+    hp_before = ly.hp
+    b.round = 3
+    b._round_start()
+    check("龙炎: 下回合开始回 25% 生命并消耗补给",
+          abs(ly.hp - (hp_before + ly.max_hp * 0.25)) < 1 and ly.flags.get("生命补给") == 0,
+          f"{ly.hp:.0f}")
+
+    # 塔梨：开局受伤降低 40% + 5 次危机信号；超杀后 100% 灵盾 + 集中 3 回合
+    b = Battle(rules, {}, [(0, "321469")], [(4, "319150")], max_rounds=2)
+    tl = [u for u in b.units if u.sid == "321469"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("塔梨: 受伤降低40% + 危机信号×5", tl.mod_sum("taken", 1) == -0.4 and tl.flags.get("危机信号") == 5,
+          f"{tl.mod_sum('taken', 1)} {tl.flags}")
+    b.round = 2
+    b._take_turn(tl)
+    check("塔梨: 超杀后 100% 灵盾 + 集中 3 回合", abs(tl.shield - tl.max_hp) < 1 and tl.focus_until == 5,
+          f"{tl.shield:.0f} {tl.focus_until}")
+
+    # 星绛：超杀后降敌阵 4 魂 + 己阵所有同 sid 星绛获[连携储备] + 1 次 40% 复活
+    b = Battle(rules, {}, [(0, "322485"), (1, "322485")], [(4, "319150"), (5, "320511")], max_rounds=2)
+    xj = [u for u in b.units if u.sid == "322485"]
+    fy = [u for u in b.units if u.sid == "320511"][0]
+    fy.st["life"] = 6000000.0
+    fy.hp = 6000000.0
+    fy.soul = 6
+    check("星绛: 1 次 40% 复活", len(xj[0].revives) == 1 and xj[0].revives[0]["pct"] == 0.4)
+    b.round = 2
+    b._take_turn(xj[0])
+    check("星绛: 敌阵 -4 魂 + 同 sid 星绛获连携储备",
+          fy.soul == 2 and all(u.flags.get("连携储备") == 1 for u in xj),
+          f"soul={fy.soul} {[u.flags for u in xj]}")
+
+    # 修尔：超杀前标记生命上限最高敌人；超杀后龙威断业；固伤提升 1200
+    b = Battle(rules, {}, [(0, "320944")], [(4, "319150"), (5, "319666")], max_rounds=2)
+    xe = [u for u in b.units if u.sid == "320944"][0]
+    top = [u for u in b.units if u.sid == "319150"][0]
+    other = [u for u in b.units if u.sid == "319666"][0]
+    b._fire("battle_start", xe)
+    check("修尔: 固伤提升 1200", any(m[0] == "flat" and m[1] == 1200 for m in xe.mods))
+    b.round = 2
+    b._take_turn(xe)
+    check("修尔: 最高生命目标被标记 + 龙威断业",
+          top.flags.get("断业标记") == 1 and not other.flags.get("断业标记") and xe.flags.get("龙威断业") == 1,
+          f"{top.flags} {other.flags} {xe.flags}")
+
+    # 维多利亚：伤害提升 40%；带 322455 → 双方全员获[连携储备]
+    b = Battle(rules, {}, [(0, "322484"), (1, "322455")], [(4, "319150")], max_rounds=1)
+    wd = [u for u in b.units if u.sid == "322484"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("维多利亚: 伤害提升40%（+帝释天光环25%）+ 双方连携储备",
+          abs(wd.mod_sum("dealt", 1) - 0.65) < 1e-9 and all(u.flags.get("连携储备") == 1 for u in b.units),
+          f"{wd.mod_sum('dealt', 1)} {[u.flags.get('连携储备') for u in b.units]}")
+
+    # 帝释天：超杀后 1 次[连携]+1 次[回气储备]；英雄技光环
+    b = Battle(rules, {}, [(0, "322455"), (1, "319666")], [(4, "319150")], max_rounds=2)
+    dst = [u for u in b.units if u.sid == "322455"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("帝释天: 英雄技光环 +50000 生命", abs(dst.max_hp - sp["322455"]["stats"]["life"] - 50000) < 1,
+          str(dst.max_hp))
+    b.round = 2
+    b._take_turn(dst)
+    check("帝释天: 超杀后得连携 + 回气储备",
+          dst.used.get("_links") == 1 and dst.flags.get("回气储备") == 1,
+          f"{dst.used.get('_links')} {dst.flags}")
+
+    # 斗战胜佛：二段连击（超杀后额外出手 2 次）+ 第 3 次攻击后灵力枷锁
+    b = Battle(rules, {}, [(0, "321814")], [(4, "319150")], max_rounds=2)
+    ds = [u for u in b.units if u.sid == "321814"][0]
+    en = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", ds)
+    b.round = 2
+    b._take_turn(ds)
+    hits = [l for l in b.logs if l.startswith("R2 [灵初]圣空镇世·斗战胜佛") and "→" in l]
+    check("斗战胜佛: 第 2 回合共 3 次出手（超杀+二段连击 2 次）", len(hits) == 3, str(len(hits)))
+    check("斗战胜佛: 第 3 次攻击后目标灵力枷锁（无法行动）", en.stun == 1, str(en.stun))
 
     print()
     if FAILS:

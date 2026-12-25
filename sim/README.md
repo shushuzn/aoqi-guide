@@ -57,16 +57,18 @@ sim/
 - 条件 `cond`：`round_le` / `round_ge` / `kind`（只看普攻/超杀）/ `mult_gte` / `elem_le` / `elem_gte` /
   `has_shield` / `hp_below`（比例）/ `hp_gte_v` / `hp_lt_v` / `alive` / `flag_pos` / `flag_unset` /
   `flag_gte`（`[name, v]` 或多组）/ `transformed` / `col` / `col_ne` / `team_has_sid` /
-  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `once` / `once_per_round` / `per_round_max`。
+  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `target_role_in` / `once` / `once_per_round` / `per_round_max`。
 - 效果 `op`：`mod_dealt` 伤害提升、`mod_taken` 受伤降低(负)/提升(正)、`hit_mod` 按受击次数计数的增减伤
   （`hits` 次后失效）、`stat_add`/`stat_mul`、`shield` 灵盾、`shield_flat` 固定值灵盾、`hp_loss` 扣血、
   `flat_dealt` [固伤提升]、`attr_counter` 属性变为克制目标、`true_damage` 毁灭伤害、`stun` 无法行动、
   `soul` 加/减通灵之魂、`counter_to_soul` 按克制伤害累计换算魂、`soul_silence` [命运渺远]、
-  `heal`、`taunt`、`focus` [集中·全体]/[集中·横向]、`immune` 免疫 1 次受击、`dot` 持续伤害、
+  `heal`、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
+  `immune` 免疫 1 次受击、`dot` 持续伤害、
   `stealth` 隐身、`form` 变形态、`flag` 计数、`flag_add_mult`、`link` [连携]、`grant_revive`、`soul_drain_tag`。
 - 选谁 `who`：`self` / `team` / `target` / `attacker` / `defender` / `lowest_ally`（`n` 位）/ `top_hp_ally` /
   `lowest_ally_same_col` / `row_ally_front`（同横排、可按 `attrs` 过滤）/ `ally_sid` / `team_attr`（按 `attrs` 过滤）/
-  `enemy_same_cell` / `enemy_front_each_row` / `enemy_team` / `enemy_soulmaster` / `last4_balance_ally`。
+  `allies_same_sid` / `next_role_ally` / `top_hp_enemy` / `enemy_same_row_ends` / `enemy_same_cell` /
+  `enemy_front_each_row` / `enemy_team` / `enemy_soulmaster` / `last4_balance_ally`。
 - 引擎原生状态（写在 `flags` 里）：`extra_actions`（额外出手，每大回合受 `extra_action_cap` 限制）、
   `wide_strike`（[广域打击] 目标数 +N，出手后消耗）、`回气储备`（出手前补满气势 → 第 1 回合也能超杀）、
   `连携储备`（下 1 次出手后获得 1 次[连携]）、`form`（变形态）。

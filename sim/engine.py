@@ -127,6 +127,7 @@ class Unit:
     silence_until: int = -1
     mods: list = field(default_factory=list)   # [(kind, value, until_round|None)] kind: dealt / taken
     hit_mods: list = field(default_factory=list)  # [[kind, value, hits_left]] 按受击次数计数的增减伤
+    heal_decay: list = field(default_factory=list)  # [[pct, src_max_hp, times]] [疗愈衰减]：下次回血减少 pct*来源生命上限
     dots: list = field(default_factory=list)   # [{"owner": uid, "ratio": 0.75, "until": round}]
     revives: list = field(default_factory=list)  # [{"pct": 0.45, "times": 3}]
     flags: dict = field(default_factory=dict)
@@ -316,6 +317,10 @@ class Battle:
                 return False
         if "col" in cond and unit.cell % 3 != cond["col"]:
             return False
+        if "target_role_in" in cond:
+            t = ctx.get("target")
+            if t is None or not any(r in t.role for r in cond["target_role_in"]):
+                return False
         if "col_ne" in cond and unit.cell % 3 == cond["col_ne"]:
             return False
         if "once" in cond:
@@ -355,6 +360,25 @@ class Battle:
         if who == "team_attr":
             attrs = (op or {}).get("attrs") or []
             return [x for x in self.allies(unit) if x.attr in attrs][:n]
+        if who == "allies_same_sid":
+            return [x for x in self.allies(unit) if x.sid == unit.sid]
+        if who == "next_role_ally":
+            role = (op or {}).get("role", "神攻")
+            al = [x for x in self.allies(unit) if x.uid != unit.uid and role in x.role]
+            al.sort(key=lambda x: (x.acted_round == self.round, -x.st["speed"], x.cell))
+            return al[:n]
+        if who == "top_hp_enemy":
+            foes = sorted(self.foes(unit), key=lambda x: (-x.max_hp, x.cell))
+            return foes[:n]
+        if who == "enemy_same_row_ends":
+            row = [x for x in self.foes(unit) if x.cell // 3 == unit.cell // 3]
+            if not row:
+                return []
+            row.sort(key=lambda x: x.cell)
+            ends = [row[0]]
+            if row[-1].uid != row[0].uid:
+                ends.append(row[-1])
+            return ends
         if who == "row_ally_front":
             attrs = op.get("attrs") if op else None
             al = [x for x in self.allies(unit)
@@ -431,8 +455,18 @@ class Battle:
             self._gain_soul(side, int(op["delta"]))
         elif kind == "heal":
             for t in targets:
-                t.hp = min(t.max_hp, t.hp + unit.max_hp * float(op["pct"]))
+                amt = unit.max_hp * float(op["pct"])
+                if t.heal_decay:
+                    ent = t.heal_decay[0]
+                    amt = max(0.0, amt - ent[0] * ent[1])
+                    ent[2] -= 1
+                    if ent[2] <= 0:
+                        t.heal_decay.pop(0)
+                t.hp = min(t.max_hp, t.hp + amt)
                 self._fire("after_heal", t, {"src": unit})
+        elif kind == "heal_decay":
+            for t in targets:
+                t.heal_decay.append([float(op.get("pct", 0.0)), unit.max_hp, int(op.get("n", 1))])
         elif kind == "taunt":
             for t in targets:
                 t.taunt += int(op.get("hits", 1))
