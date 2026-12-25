@@ -36,7 +36,7 @@ def main() -> int:
     base = [(e["cell"], e["sid"]) for e in stage["own_default"]]
 
     # --- 1. 规则文件完整性 ---
-    check("rules: 16 只精灵", len(sp) == 16, str(len(sp)))
+    check("rules: 23 只精灵", len(sp) == 23, str(len(sp)))
     for sid, s in sp.items():
         for k in ("name", "attr", "role", "stats", "normal", "super"):
             check(f"{sid} has {k}", k in s)
@@ -90,7 +90,7 @@ def main() -> int:
     # --- 8. sim/models/：一只精灵一份模型文件（含整段技能原文）---
     mdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
     files = sorted(f for f in os.listdir(mdir) if f.endswith(".json"))
-    check("models: 16 份独立模型文件", len(files) == 16, str(len(files)))
+    check("models: 23 份独立模型文件", len(files) == 23, str(len(files)))
     bad = []
     for fn in files:
         m = json.load(open(os.path.join(mdir, fn), encoding="utf-8"))
@@ -129,6 +129,54 @@ def main() -> int:
     finally:
         solve_mod.ENUM_LIMIT = old_limit
     check("solve: 池上爬山路径跑通（ENUM_LIMIT=0 强制）", rc == 0)
+
+    # --- 10. 逐只新建的 7 份模型（319666/320933/319993/321715/321717/321299/321300）---
+    new7 = ["319666", "320933", "319993", "321715", "321717", "321299", "321300"]
+    check("models: 7 只新模型已入 models/", all(x in sp for x in new7))
+    check("models: 新模型都有 normal/super/skills",
+          all(sp[x].get("normal") and sp[x].get("super") for x in new7))
+
+    # 坎德尔：开战生命 ×1.6
+    b = Battle(rules, {}, [(4, "319666")], [(4, "319150")], max_rounds=2)
+    kd = [u for u in b.units if u.sid == "319666"][0]
+    b._fire("battle_start", kd)
+    check("坎德尔: 生命×1.6", abs(kd.max_hp - sp["319666"]["stats"]["life"] * 1.6) < 1,
+          str(kd.max_hp))
+
+    # 极耀神女：第 2 大回合 3 次出手（超杀 + 二段连击 2 次额外出手）
+    b = Battle(rules, {}, [(4, "321715")], [(4, "319150")], max_rounds=2)
+    b.run()
+    hits_r2 = [l for l in b.logs if l.startswith("R2 逆时空·极耀神女") and "→" in l]
+    check("极耀神女: 第 2 大回合出手 3 次", len(hits_r2) == 3, str(len(hits_r2)))
+
+    # 究：攻击前变成克制目标的属性（神灵 → 神火）
+    b = Battle(rules, {}, [(4, "321299")], [(4, "319059")], max_rounds=1)
+    jiu = [u for u in b.units if u.sid == "321299"][0]
+    en = [u for u in b.units if u.sid == "319059"][0]
+    b._fire("before_act", jiu, {"target": en})
+    check("究: 攻击前变为克制目标的属性", jiu.attr == "神火", jiu.attr)
+
+    # 维蕾塔：带茧受击累计 600% → 毁灭伤害 + 消耗茧
+    b = Battle(rules, {}, [(4, "319993")], [(4, "319150"), (0, "319059"), (3, "319201")], max_rounds=1)
+    v = [u for u in b.units if u.sid == "319993"][0]
+    v.flags["迷魇缚茧"] = 1
+    atk = [u for u in b.units if u.sid == "319150"][0]
+    for _ in range(3):
+        b._fire("after_damaged", v, {"attacker": atk, "elem": 1.0, "kind": "super",
+                                     "skill": {"mult": 2.0}, "mult": 2.0})
+    dead = [u.sid for u in b.units if u.side == "B" and not u.alive]
+    check("维蕾塔: 600% 触发毁灭伤害并消耗茧", v.flags.get("迷魇缚茧") == 0 and sorted(dead) == ["319059", "319201"],
+          f"{dead} {v.flags}")
+
+    # 缪斯：己阵 6 种神属性判定
+    b = Battle(rules, {}, [(0, "319150"), (1, "319666"), (2, "320933"), (3, "319993"), (4, "321299"), (5, "320511")],
+               [(8, "319059")])
+    m = [u for u in b.units if u.sid == "319150"][0]
+    check("缪斯: 队伍 6 种神属性 cond 成立", b._cond_ok({"team_attr_kinds_gte": 6}, m, {}))
+    b2 = Battle(rules, {}, [(0, "319150"), (1, "319666"), (2, "320933"), (3, "319993"), (4, "321299"), (5, "321715")],
+                [(8, "319059")])
+    m2 = [u for u in b2.units if u.sid == "319150"][0]
+    check("缪斯: 只有 5 种神属性时 cond 不成立", not b2._cond_ok({"team_attr_kinds_gte": 6}, m2, {}))
 
     print()
     if FAILS:
