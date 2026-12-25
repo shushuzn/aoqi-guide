@@ -363,6 +363,16 @@ class Battle:
             attrs, n = cond["team_attr_count_gte"]
             if sum(1 for x in self.by_side[unit.side] if x.alive and x.attr in attrs) < int(n):
                 return False
+        if "target_row_count_gte" in cond:
+            t = ctx.get("target")
+            if t is None:
+                return False
+            if sum(1 for x in self.foes(unit) if x.cell // 3 == t.cell // 3) < int(cond["target_row_count_gte"]):
+                return False
+        if "enemy_same_row_empty" in cond:
+            empty = not any(x.cell // 3 == unit.cell // 3 for x in self.foes(unit))
+            if empty != bool(cond["enemy_same_row_empty"]):
+                return False
         if "enemy_same_row_count_gte" in cond:
             r = unit.cell // 3
             if sum(1 for x in self.foes(unit) if x.cell // 3 == r) < int(cond["enemy_same_row_count_gte"]):
@@ -444,6 +454,18 @@ class Battle:
         if who == "top_hp_enemy":
             foes = sorted(self.foes(unit), key=lambda x: (-x.max_hp, x.cell))
             return foes[:n]
+        if who == "lowest_hp_enemy":
+            foes = sorted(self.foes(unit), key=lambda x: (x.hp, x.cell))
+            return foes[:n]
+        if who == "same_row_top_hp_ally":
+            al = [x for x in self.allies(unit) if x.cell // 3 == unit.cell // 3]
+            al.sort(key=lambda x: (-x.max_hp, x.cell))
+            return al[:n]
+        if who == "ally_sid_any":
+            sids = [str(x) for x in ((op or {}).get("sids") or [])]
+            al = [x for x in self.allies(unit) if x.sid in sids]
+            al.sort(key=lambda x: x.cell)
+            return al[:n] if (op or {}).get("n") is not None else al
         if who == "lowest_row_ally":
             al = [x for x in self.allies(unit)
                   if x.uid != unit.uid and x.cell // 3 == unit.cell // 3]
@@ -507,7 +529,12 @@ class Battle:
             return al if (op or {}).get("n") is None else al[:n]
         if who == "team_role":
             role = (op or {}).get("role", "")
-            return [x for x in self.allies(unit) if role in x.role]
+            al = [x for x in self.allies(unit) if role in x.role]
+            if (op or {}).get("order") == "back":
+                al.sort(key=lambda x: -x.cell)
+            else:
+                al.sort(key=lambda x: x.cell)
+            return al if (op or {}).get("n") is None else al[:n]
         if who == "enemy_front_same_row":
             row = [x for x in self.foes(unit) if x.cell // 3 == unit.cell // 3]
             row.sort(key=lambda x: x.cell)
@@ -749,6 +776,27 @@ class Battle:
         elif kind == "hit_mod":
             for t in targets:
                 t.hit_mods.append([op.get("kind", "taken"), float(op["v"]), int(op.get("hits", 1))])
+        elif kind == "soul_per_ally_immune":
+            cnt = sum(1 for x in self.allies(unit) if x.immune > 0)
+            if cnt:
+                self._gain_soul("B" if unit.side == "A" else "A", int(op.get("delta", -1)) * cnt)
+        elif kind == "marked_strike":
+            t = ctx.get(op.get("by", "stunned"))
+            if t is not None and t.alive and t.flags.get(op["flag"], 0) > 0:
+                dmg = unit.top_atk() * float(op.get("v", 1.5))
+                absorbed = min(t.shield, dmg)
+                t.shield -= absorbed
+                t.hp -= (dmg - absorbed)
+                self._log(f"R{self.round} {unit.name} [{op['flag']}] 毁灭伤害→{t.name} {dmg:,.0f} hp={max(0, t.hp):,.0f}")
+                cnt_key = op["flag"] + "_cnt"
+                cnt = t.flags.get(cnt_key, 0) + 1
+                if cnt >= int(op.get("max", 3)):
+                    t.flags[op["flag"]] = 0
+                    t.flags[cnt_key] = 0
+                else:
+                    t.flags[cnt_key] = cnt
+                if t.hp <= 0:
+                    self._kill(t, unit)
         elif kind == "counter_to_soul":
             acc = float(unit.used.get("_counter_acc", 0.0))
             per = float(op.get("per", 200))
@@ -776,7 +824,9 @@ class Battle:
 
     # ---------------- 通灵 ----------------
     def _on_stunned(self, t: Unit) -> None:
-        """敌阵精灵首次 / 后续获得无法行动 → 伏妖方回魂。"""
+        """敌阵精灵首次 / 后续获得无法行动 → 伏妖方回魂；并触发敌方的 enemy_stunned。"""
+        for x in self.foes(t):
+            self._fire("enemy_stunned", x, {"stunned": t})
         sm = self._soul_master("B" if t.side == "A" else "A")
         if sm and sm.soul_cfg and "on_enemy_stun" in sm.soul_cfg:
             if not t.flags.get("soul_stun_used"):
@@ -844,6 +894,9 @@ class Battle:
             if self.policy == "soul":
                 return (0 if f.soul_master else 1, f.eff(), f.cell)
             return (f.eff(), -f.top_atk(), f.cell)
+
+        if mode == "lowest_power_enemy":
+            return sorted(foes, key=lambda f: (f.power, f.cell))[:max(1, n)]
 
         if mode == "front_each_row":
             out = []
@@ -937,6 +990,11 @@ class Battle:
             return
 
         dmg = self._damage(att, dfd, skill)
+        if att.hit_mods:
+            for hm in att.hit_mods:
+                if hm[0] == "dealt":
+                    hm[2] -= 1
+            att.hit_mods = [hm for hm in att.hit_mods if hm[2] > 0]
         absorbed = min(dfd.shield, dmg)
         dfd.shield -= absorbed
         rest = dmg - absorbed
@@ -998,6 +1056,8 @@ class Battle:
                 x.focus_until = None
                 x.focus_src = None
         self._log(f"R{self.round} {u.name}[{u.side}] 阵亡")
+        for x in self.foes(u):
+            self._fire("enemy_death", x, {"dead": u})
         self._fire("on_death", u)
         # 己阵首次死亡 → 通灵之魂 +2（三张通灵技都写了这一条）
         sm = self._soul_master(u.side)
@@ -1045,7 +1105,8 @@ class Battle:
             sk = f"_supers:{self.round}"
             u.used[sk] = u.used.get(sk, 0) + 1
         self._fire("after_act", u, {"skill": skill, "kind": kind,
-                                    "target": targets[0] if targets else None})
+                                    "target": targets[0] if targets else None,
+                                    "targets": list(targets)})
         # 连击 / 二段连击（额外出手）：每大回合至多 spec.extra_action_cap 次（默认 1）
         cap = int(u.spec.get("extra_action_cap", 1))  # type: ignore[attr-defined]
         key = f"_extra_used:{self.round}"
