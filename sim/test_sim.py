@@ -738,6 +738,171 @@ def main() -> int:
     check("乐蒂: 三只同技能模型都在", all(sp[x]["normal"]["mult"] == 2.0 and sp[x]["super"]["mult"] == 2.0
                                        for x in ("320853", "320855", "321353")))
 
+    # --- 15. 逐只整段建模第 6 批（15 只）---
+    batch6 = ["321569", "321581", "320896", "321901", "321607", "321608", "321982",
+              "320851", "320852", "321160", "321468", "321472", "318871", "322380", "321661"]
+    check("models: 第 6 批已入 models/", all(x in sp for x in batch6))
+    check("models: 第 6 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch6))
+
+    # 奈非利塔：受伤-30%
+    b = Battle(rules, {}, [(0, "321569")], [(4, "321760")], max_rounds=1)
+    nf = [u for u in b.units if u.sid == "321569"][0]
+    b._fire("battle_start", nf)
+    check("奈非利塔: 受伤-30%", nf.mod_sum("taken", 1) == -0.3)
+
+    # 噩礼丝：免疫1次；前3回合开始给敌阵血最高+2 雷涌（横排速度优再给同排首位+2）；超杀后横排合计+3 雷涌、目标按层数吃毁灭伤害
+    b = Battle(rules, {}, [(0, "320896")], [(0, "321760")], max_rounds=2)
+    el = [u for u in b.units if u.sid == "320896"][0]
+    foe = [u for u in b.units if u.sid == "321760"][0]
+    foe.st["life"] = 20000000.0
+    foe.hp = 20000000.0
+    b._fire("battle_start", el)
+    check("噩礼丝: 进战免疫1次", el.immune == 1)
+    b.round = 1
+    b._round_start()
+    check("噩礼丝: 回合开始血最高敌+2 雷涌 + 横排速度优给首位敌+2",
+          foe.flags.get("惊霆雷涌") == 4, str(foe.flags))
+    b.round = 2
+    hp0 = foe.hp
+    b._fire("after_act", el, {"kind": "super", "target": foe})
+    exp = el.top_atk() * 7
+    check("噩礼丝: 超杀后横排合计+3 雷涌（共7层）且目标吃 7×100% 双攻毁灭伤害",
+          foe.flags.get("惊霆雷涌") == 7 and abs((hp0 - foe.hp) - exp) < 3,
+          f"{foe.flags} {hp0 - foe.hp:.0f} vs {exp:.0f}")
+
+    # 启：超杀前目标 +2 强化消除；超杀后 100% 灵盾 + 钥启神光
+    b = Battle(rules, {}, [(0, "321607")], [(4, "321760")], max_rounds=2)
+    qi = [u for u in b.units if u.sid == "321607"][0]
+    foe = [u for u in b.units if u.sid == "321760"][0]
+    b.round = 2
+    b._take_turn(qi)
+    check("启: 超杀前目标+2强化消除 + 超杀后100%灵盾 + 钥启神光",
+          foe.flags.get("强化消除") == 2 and abs(qi.shield - qi.max_hp) < 1
+          and qi.flags.get("钥启神光") == 1,
+          f"{foe.flags} {qi.shield:.0f} {qi.flags}")
+
+    # 薇斯佩拉：生命×3；英雄技光环；神火/神无极≥5 时 神火友军 血冠眷属 + 自身 万血之冠
+    b = Battle(rules, {}, [(0, "321982"), (1, "321195"), (2, "322332"), (3, "321943"), (4, "321814")],
+               [(4, "321760")], max_rounds=1)
+    wsp = [u for u in b.units if u.sid == "321982"][0]
+    fire_ally = [u for u in b.units if u.sid == "321943"][0]
+    wuji_ally = [u for u in b.units if u.sid == "321195"][0]
+    b._fire("battle_start", wsp)
+    check("薇斯佩拉: 生命×3 + 英雄技光环",
+          abs(wsp.max_hp - (sp["321982"]["stats"]["life"] * 3.0 + 50000)) < 1
+          and wsp.mod_sum("dealt", 1) == 0.25 and wsp.mod_sum("taken", 1) == -0.2,
+          f"{wsp.max_hp:.0f} {wsp.mod_sum('dealt',1)} {wsp.mod_sum('taken',1)}")
+    check("薇斯佩拉: 神火/神无极≥5 → 神火获血冠眷属、自身万血之冠",
+          fire_ally.flags.get("血冠眷属") == 1 and wsp.flags.get("万血之冠") == 1
+          and wsp.flags.get("血冠眷属") == 1 and not wuji_ally.flags.get("血冠眷属"),
+          f"{fire_ally.flags} {wsp.flags} {wuji_ally.flags}")
+    b = Battle(rules, {}, [(0, "321982"), (1, "321195")], [(4, "321760")], max_rounds=1)
+    wsp = [u for u in b.units if u.sid == "321982"][0]
+    b._fire("battle_start", wsp)
+    check("薇斯佩拉: 神火/神无极不足5时不触发", not wsp.flags.get("万血之冠"), str(wsp.flags))
+
+    # 卡雅：伤害+20%；英雄技光环；神速≥4 → 战力最高2位 圣庭之种；超杀前横排最前神速 圣庭之种；超杀后吸2魂；受伤后降2魂×3
+    own5 = [(0, "320851"), (1, "320896"), (2, "320932"), (3, "321980"), (4, "321858")]
+    b = Battle(rules, {}, own5, [(4, "321760"), (5, "320511")], max_rounds=2)
+    ky = [u for u in b.units if u.sid == "320851"][0]
+    sm = [u for u in b.units if u.sid == "320511"][0]
+    sm.hp = sm.st["life"] = 9000000.0
+    sm.soul = 10
+    front_speed = [u for u in b.units if u.sid == "320896"][0]
+    b._fire("battle_start", ky)
+    top2 = sorted([u for u in b.by_side["A"]], key=lambda u: -u.power)[:2]
+    check("卡雅: 伤害+20% + 神速≥4 战力最高2位获圣庭之种",
+          abs(ky.mod_sum("dealt", 1) - 0.45) < 1e-9 and all(u.flags.get("圣庭之种") == 1 for u in top2),
+          f"{ky.mod_sum('dealt',1)} {[(u.sid,u.flags.get('圣庭之种')) for u in b.by_side['A']]}")
+    b.round = 2
+    b._take_turn(ky)
+    check("卡雅: 超杀前同横排最前神速获圣庭之种 + 超杀后吸2魂",
+          front_speed.flags.get("圣庭之种", 0) >= 1 and sm.soul == 8,
+          f"{front_speed.flags} {sm.soul}")
+    b._fire("after_damaged", ky, {"elem": 1.0})
+    check("卡雅: 受伤后降2魂", sm.soul == 6, str(sm.soul))
+
+    # 帝释天：超杀后-2魂；前3回合开始 team_tag 站位最前2 固伤降低2000、最后2 固伤提升2000
+    b = Battle(rules, {}, [(0, "321160"), (4, "321196"), (8, "321121")], [(4, "321760"), (5, "320511")], max_rounds=2)
+    ds = [u for u in b.units if u.sid == "321160"][0]
+    a4 = [u for u in b.units if u.sid == "321196"][0]
+    a8 = [u for u in b.units if u.sid == "321121"][0]
+    sm = [u for u in b.units if u.sid == "320511"][0]
+    sm.hp = sm.st["life"] = 9000000.0
+    sm.soul = 10
+    b.round = 1
+    b._round_start()
+    ft = lambda u: sum(v for k, v, until in u.mods if k == "flat_taken")
+    fd = lambda u: sum(v for k, v, until in u.mods if k == "flat")
+    check("帝释天: 站位最前2 固伤降低2000、最后2 固伤提升2000",
+          ft(ds) == 2000 and ft(a4) == 2000 and fd(a8) == 2000 and fd(a4) == 2000 and fd(ds) == 0,
+          f"{ft(ds)} {ft(a4)} {fd(a4)} {fd(a8)} {fd(ds)}")
+    b.round = 2
+    b._take_turn(ds)
+    check("帝释天: 超杀后降敌阵2魂", sm.soul == 8, str(sm.soul))
+
+    # 小亚咪：超杀前 疗愈衰减45%；克制攻击后降敌1魂；超杀后连击（额外出手1次）
+    b = Battle(rules, {}, [(0, "321468")], [(4, "322380"), (5, "320511")], max_rounds=2)
+    ya = [u for u in b.units if u.sid == "321468"][0]
+    foe = [u for u in b.units if u.sid == "322380"][0]
+    sm = [u for u in b.units if u.sid == "320511"][0]
+    sm.hp = sm.st["life"] = 30000000.0
+    sm.soul = 10
+    foe.st["life"] = 20000000.0
+    foe.hp = 20000000.0
+    b.round = 2
+    b._take_turn(ya)
+    hits = [l for l in b.logs if "→" in l and "[A0]" in l]
+    check("小亚咪: 超杀前疗愈衰减45% + 连击共2次出手 + 两次克制各降1魂",
+          foe.heal_decay and foe.heal_decay[0][0] == 0.45 and len(hits) == 2 and sm.soul == 8,
+          f"{foe.heal_decay} hits={len(hits)} soul={sm.soul}")
+    b._fire("after_hit", ya, {"target": foe, "elem": 1.0})
+    check("小亚咪: 非克制攻击不降魂", sm.soul == 8, str(sm.soul))
+
+    # 爱心：吸收敌阵魂=存活灵初梦之队数量（≤5）；受非克制攻击后+1魂
+    b = Battle(rules, {}, [(0, "318871"), (1, "318875"), (2, "318831"), (9, "320511")],
+               [(4, "321760"), (5, "320511")], max_rounds=2)
+    ax = [u for u in b.units if u.sid == "318871"][0]
+    sm_b = [u for u in b.units if u.sid == "320511" and u.side == "B"][0]
+    sm_a = [u for u in b.units if u.sid == "320511" and u.side == "A"][0]
+    sm_b.hp = sm_b.st["life"] = 9000000.0
+    sm_b.soul = 10
+    sm_a.soul = 0
+    b.round = 2
+    b._take_turn(ax)
+    check("爱心: 超杀后按存活灵初梦之队数吸敌阵3魂", sm_b.soul == 7, str(sm_b.soul))
+    b._fire("after_damaged", ax, {"elem": 1.0})
+    check("爱心: 受非克制攻击后自身+1魂", sm_a.soul == 1, str(sm_a.soul))
+
+    # 倒吊人：受伤-60%
+    b = Battle(rules, {}, [(0, "322380")], [(4, "321760")], max_rounds=1)
+    dd = [u for u in b.units if u.sid == "322380"][0]
+    b._fire("battle_start", dd)
+    check("倒吊人: 受伤-60%", dd.mod_sum("taken", 1) == -0.6)
+
+    # 次元龙尊：生命×1.6 + 光环；超杀后集中3回合 + 3次免伤（各3次）；受伤但血未掉降敌阵4魂（每回合2次）
+    b = Battle(rules, {}, [(0, "321661")], [(4, "321760"), (5, "320511")], max_rounds=3)
+    cl = [u for u in b.units if u.sid == "321661"][0]
+    sm = [u for u in b.units if u.sid == "320511"][0]
+    sm.hp = sm.st["life"] = 9000000.0
+    sm.soul = 10
+    b._fire("battle_start", cl)
+    check("次元龙尊: 生命×1.6 + 英雄技光环",
+          abs(cl.max_hp - (sp["321661"]["stats"]["life"] * 1.6 + 50000)) < 1
+          and cl.mod_sum("dealt", 1) == 0.25 and cl.mod_sum("taken", 1) == -0.2,
+          f"{cl.max_hp:.0f} {cl.mod_sum('dealt',1)} {cl.mod_sum('taken',1)}")
+    b.round = 2
+    b._take_turn(cl)
+    check("次元龙尊: 超杀后集中3回合 + 3次免伤",
+          cl.focus_until == 5 and cl.immune == 3, f"{cl.focus_until} {cl.immune}")
+    b._fire("after_damaged", cl, {"hp_loss": 0.0})
+    b._fire("after_damaged", cl, {"hp_loss": 0.0})
+    b._fire("after_damaged", cl, {"hp_loss": 0.0})
+    check("次元龙尊: 血未掉时降敌阵4魂（每回合2次）", sm.soul == 2, str(sm.soul))
+    b._fire("after_damaged", cl, {"hp_loss": 500.0})
+    check("次元龙尊: 血掉了不降魂", sm.soul == 2, str(sm.soul))
+
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}: {FAILS}")

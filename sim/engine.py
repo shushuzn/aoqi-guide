@@ -342,6 +342,22 @@ class Battle:
             if any(a.alive and a.focus_until is not None and self.round <= a.focus_until
                    for a in self.by_side[unit.side]):
                 return False
+        if "row_speed_gt" in cond and cond["row_speed_gt"]:
+            r = unit.cell // 3
+            foe_side = "B" if unit.side == "A" else "A"
+            mine = sum(x.st["speed"] for x in self.by_side[unit.side]
+                       if x.alive and x.cell // 3 == r)
+            theirs = sum(x.st["speed"] for x in self.by_side[foe_side]
+                         if x.alive and x.cell // 3 == r)
+            if not (mine > theirs):
+                return False
+        if "team_role_count_gte" in cond:
+            role, nr = cond["team_role_count_gte"]
+            if sum(1 for x in self.by_side[unit.side] if role in x.role) < int(nr):
+                return False
+        if "hp_loss_zero" in cond:
+            if (float(ctx.get("hp_loss", 0.0)) == 0.0) != bool(cond["hp_loss_zero"]):
+                return False
         if "team_attr_count_gte" in cond:
             attrs, n = cond["team_attr_count_gte"]
             if sum(1 for x in self.by_side[unit.side] if x.alive and x.attr in attrs) < int(n):
@@ -403,7 +419,12 @@ class Battle:
             t = ctx.get("target")
             if t is None:
                 return []
-            return [x for x in self.foes(unit) if x.cell // 3 == t.cell // 3]
+            row = sorted([x for x in self.foes(unit) if x.cell // 3 == t.cell // 3],
+                         key=lambda x: x.cell)
+            if t in row:
+                row.remove(t)
+                row.insert(0, t)
+            return row
         if who == "enemy_same_row_ends":
             row = [x for x in self.foes(unit) if x.cell // 3 == unit.cell // 3]
             if not row:
@@ -415,9 +436,11 @@ class Battle:
             return ends
         if who == "row_ally_front":
             attrs = op.get("attrs") if op else None
+            role = op.get("role") if op else None
             al = [x for x in self.allies(unit)
                   if x.uid != unit.uid and x.cell // 3 == unit.cell // 3
-                  and (not attrs or x.attr in attrs)]
+                  and (not attrs or x.attr in attrs)
+                  and (not role or role in x.role)]
             al.sort(key=lambda x: x.cell)
             return al[:n]
         if who == "enemy_front_each_row":
@@ -437,6 +460,17 @@ class Battle:
         if who == "enemy_soulmaster":
             sm = self._soul_master("B" if unit.side == "A" else "A")
             return [sm] if sm and sm.alive else []
+        if who == "top_power_ally":
+            al = sorted(self.allies(unit), key=lambda x: (-x.power, x.cell))
+            return al[:n]
+        if who == "team_tag":
+            tag = (op or {}).get("tag", "")
+            al = [x for x in self.allies(unit) if tag in x.spec.get("tags", [])]
+            if (op or {}).get("order") == "back":
+                al.sort(key=lambda x: -x.cell)
+            else:
+                al.sort(key=lambda x: x.cell)
+            return al if (op or {}).get("n") is None else al[:n]
         if who == "team_role":
             role = (op or {}).get("role", "")
             return [x for x in self.allies(unit) if role in x.role]
@@ -559,8 +593,17 @@ class Battle:
             unit.flags["form"] = op["value"]
         elif kind == "flag":
             name = op["name"]
-            for t in targets:
-                t.flags[name] = t.flags.get(name, 0) + int(op.get("add", 1))
+            if op.get("total") is not None:
+                total = int(op["total"])
+                i = 0
+                while total > 0 and targets:
+                    t = targets[i % len(targets)]
+                    t.flags[name] = t.flags.get(name, 0) + 1
+                    total -= 1
+                    i += 1
+            else:
+                for t in targets:
+                    t.flags[name] = t.flags.get(name, 0) + int(op.get("add", 1))
         elif kind == "grant_revive":
             if op.get("sid") is not None:
                 targets = [a for a in self.allies(unit) if a.sid == op["sid"]]
@@ -579,6 +622,9 @@ class Battle:
                 t.hp -= float(op["v"])
                 if t.hp <= 0:
                     self._kill(t)
+        elif kind == "flat_taken":
+            for t in targets:
+                t.mods.append(("flat_taken", float(op["v"]), self._until(op)))
         elif kind == "flat_dealt":
             # [固伤提升·N]：攻击伤害提升 x 点，x = 攻击伤害倍率 × 100 × N
             for t in targets:
@@ -593,13 +639,18 @@ class Battle:
             unit.flags[op["name"]] = unit.flags.get(op["name"], 0) + int(round(
                 float(ctx.get("mult", 0.0)) * float(op.get("k", 100))))
         elif kind == "true_damage":
-            # 毁灭伤害：无视防御/减伤，按攻击方双攻最大值 × v（split=合计均摊）
-            dmg = unit.top_atk() * float(op["v"])
-            if op.get("split") and targets:
-                dmg /= len(targets)
+            # 毁灭伤害：无视防御/减伤，按攻击方双攻最大值 × v（split=合计均摊；v_flag=[flag, k] 按目标持有该 flag 次数 ×k）
             for t in targets:
                 if not t.alive:
                     continue
+                if "v_flag" in op:
+                    fname, k = op["v_flag"]
+                    v = float(t.flags.get(fname, 0)) * float(k)
+                else:
+                    v = float(op["v"])
+                dmg = unit.top_atk() * v
+                if op.get("split") and targets:
+                    dmg /= len(targets)
                 absorbed = min(t.shield, dmg)
                 t.shield -= absorbed
                 t.hp -= (dmg - absorbed)
@@ -758,6 +809,9 @@ class Battle:
         raw = max(0.0, atk - dfn) * float(skill["mult"]) + 0.05 * atk
         flat = sum(v for k, v, until in att.mods
                    if k == "flat" and (until is None or self.round <= until))
+        flat_taken = sum(v for k, v, until in dfd.mods
+                         if k == "flat_taken" and (until is None or self.round <= until))
+        flat = max(0.0, flat - flat_taken)
         if flat:
             raw += float(skill["mult"]) * 100.0 * flat
         k = elem_mult(att.attr, dfd.attr)
@@ -815,7 +869,8 @@ class Battle:
             self._kill(dfd, att)
         if dfd.alive:
             self._fire("after_damaged", dfd,
-                       {"attacker": att, "elem": elem, "kind": kind, "skill": skill, "mult": mult})
+                       {"attacker": att, "elem": elem, "kind": kind, "skill": skill, "mult": mult,
+                        "hp_loss": rest})
         if att.alive:
             self._fire("after_hit", att, {"target": dfd, "kind": kind, "skill": skill,
                                           "mult": mult, "elem": elem})
