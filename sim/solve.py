@@ -3,18 +3,25 @@
 
 用法::
 
-    python3 sim/solve.py                      # 默认搜 wen1 关，8 个随机起点
+    python3 sim/solve.py                      # 默认用 stages/wen1.json 的 own_pool（8 只）
     python3 sim/solve.py --restarts 12 --policy kill
-    python3 sim/solve.py --out sim/results/wen1_solve.json
+    python3 sim/solve.py --own 318831,317791,316740,316429,316481,318792,318875,321610
+    python3 sim/solve.py --own-file my_box.json
+    python3 sim/solve.py --enemy 0:319150,1:319059,2:320511,4:319201,5:319582,6:320133,7:322457,8:322147
+    python3 sim/solve.py --out /tmp/solve.json
 
-搜索空间（本关）::
+「我方有什么精灵」不再写死：默认读 stage 的 ``own_pool``，也可以用 ``--own`` /
+``--own-file`` 传入你自己的候选池（你仓库里有的精灵 id 列表）。
 
-    己阵候选池 8 只 → 选 7 只（只能带 1 名通灵师）→ 7 只放进 9 格（空 2 格）
-    诺雅 另带「幻元技」二选一（神暗 / 神灵）→ 3 个候选配置
+搜索空间（给定候选池 + slots）::
 
-每场战斗约 3ms，枚举 C(8,7)×P(9,7)≈36 万场要十几分钟，所以用
-「爬山 + 多起点随机重启」：从初始阵出发，每次试 35 个邻居（换位 21 + 挪空格 14），
-有改进就挪，直到局部最优；换个随机起点再来一遍，取全程最好。
+    候选池 N 只 → 选 slots 只（服从 constraints.max_soul_masters）→ 放进 9 格
+    带 attr_variants 的精灵（如诺雅幻元技）每种属性各算一套候选配置
+
+候选配置数 ≤ ENUM_LIMIT 时逐个枚举配置、各自爬山（换位 21 + 挪空格 14）；
+候选池更大时不再枚举组合，直接在整个候选池上爬山（换位 / 挪空格 / 换人）。
+
+「最优」只是在这份候选池 + 这套规则口径下的局部最优；换候选池或换规则结论就会变。
 """
 
 from __future__ import annotations
@@ -22,6 +29,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import math
 import os
 import random
 import time
@@ -29,24 +37,95 @@ import time
 from engine import Battle, load_rules, load_stage
 
 CELLS = tuple(range(9))
+ENUM_LIMIT = 400          # 候选配置超过这个数就不逐个枚举，改走「换人+换位」爬山
 
 
 def soul_master_count(rules: dict, sids) -> int:
     return sum(1 for s in sids if "通灵" in rules["spirits"][s]["role"])
 
 
-def make_configs(rules: dict, stage: dict) -> list[dict]:
-    """候选配置：{tag, sids, attr_override}。"""
+def short_name(rules: dict, sid: str) -> str:
+    return rules["spirits"][sid]["name"].split("·")[-1]
+
+
+# ---------------------------------------------------------------------------
+# 我方候选池 / 敌阵 输入
+# ---------------------------------------------------------------------------
+def parse_enemy(spec: str) -> list[tuple[int, str]]:
+    """`0:319150,1:319059,...` → [(cell, sid), ...]"""
     out = []
-    for combo in itertools.combinations(stage["own_pool"], 7):
-        if soul_master_count(rules, combo) > 1:
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
             continue
-        if "321610" in combo:
-            for attr in ("神灵", "神暗"):
-                out.append({"tag": f"诺雅（幻元→{attr}）", "sids": tuple(combo),
-                            "attr_override": {("A", "321610"): attr}})
+        cell, sid = part.split(":")
+        out.append((int(cell), str(sid).strip()))
+    return sorted(out)
+
+
+def parse_own(spec: str) -> list[str]:
+    return [x.strip() for x in spec.split(",") if x.strip()]
+
+
+def load_own_file(path: str) -> list[str]:
+    """支持三种写法：["sid",...] / {"own_pool": [...]} / {"owned": [...]}。"""
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if isinstance(data, dict):
+        for key in ("own_pool", "owned", "sids", "box"):
+            if key in data:
+                data = data[key]
+                break
         else:
-            out.append({"tag": "暗黑当通灵师（无诺雅）", "sids": tuple(combo), "attr_override": {}})
+            raise SystemExit(f"{path}: JSON 里没找到 own_pool/owned/sids/box 字段")
+    if not isinstance(data, list):
+        raise SystemExit(f"{path}: 需要 sid 的列表")
+    out = []
+    for x in data:
+        if isinstance(x, dict):
+            x = x.get("sid") or x.get("id")
+        if x:
+            out.append(str(x))
+    return out
+
+
+def validate_pool(rules: dict, pool: list[str], slots: int) -> None:
+    sp = rules["spirits"]
+    missing = [s for s in pool if s not in sp]
+    if missing:
+        raise SystemExit("这些 sid 在规则文件里不存在：" + ", ".join(missing))
+    unplayable = [f"{s}({sp[s]['name']})" for s in pool
+                  if not (sp[s].get("normal") and sp[s].get("super"))]
+    if unplayable:
+        raise SystemExit("这些精灵没有可用的普攻/超杀规则（未自动解析或图鉴无技能），不能参战：\n  "
+                         + "\n  ".join(unplayable))
+    if len(pool) < slots:
+        raise SystemExit(f"候选池只有 {len(pool)} 只，不够上阵 {slots} 只")
+
+
+# ---------------------------------------------------------------------------
+# 候选配置 / 邻居
+# ---------------------------------------------------------------------------
+def make_configs(rules: dict, stage: dict, pool=None, slots=None) -> list[dict]:
+    """候选配置：{tag, sids, attr_override}。attr_variants 来自 stage。"""
+    pool = list(pool if pool is not None else stage["own_pool"])
+    if slots is None:
+        slots = int((stage.get("constraints") or {}).get("own_slots", 7))
+    max_sm = int((stage.get("constraints") or {}).get("max_soul_masters", 1))
+    variants = stage.get("attr_variants") or {}
+    out = []
+    for combo in itertools.combinations(pool, slots):
+        if soul_master_count(rules, combo) > max_sm:
+            continue
+        vids = [s for s in combo if variants.get(s)]
+        if vids:
+            for choice in itertools.product(*(variants[s] for s in vids)):
+                ov = {("A", s): a for s, a in zip(vids, choice)}
+                tag = "；".join(f"{short_name(rules, s)}→{a}" for s, a in zip(vids, choice))
+                out.append({"tag": tag, "sids": combo, "attr_override": ov})
+        else:
+            out.append({"tag": "无幻元变体" if variants else "候选配置",
+                        "sids": combo, "attr_override": {}})
     return out
 
 
@@ -76,6 +155,21 @@ def neighbours(state: tuple) -> list[tuple]:
     return out
 
 
+def pool_neighbours(state: tuple, pool, rules, max_sm: int) -> list[tuple]:
+    """大候选池：换位 + 挪空格 + 换人（把场上一只换成池里没上的另一只）。"""
+    out = list(neighbours(state))
+    on_board = {s for _, s in state}
+    for i, (cell, _sid) in enumerate(state):
+        for cand in pool:
+            if cand in on_board:
+                continue
+            lst = list(state)
+            lst[i] = (cell, cand)
+            if soul_master_count(rules, [s for _, s in lst]) <= max_sm:
+                out.append(tuple(sorted(lst)))
+    return out
+
+
 class Evaluator:
     def __init__(self, rules, stage, enemy, policy="kill", attr_override=None,
                  max_rounds=30):
@@ -93,12 +187,41 @@ class Evaluator:
         return b.score()
 
 
-def hill_climb(start: tuple, ev: Evaluator):
+class PoolEvaluator:
+    """候选池很大时用：状态里若带 attr_variants 精灵，自动取各属性里分最高的。"""
+
+    def __init__(self, rules, stage, enemy, policy="kill", max_rounds=30):
+        self.rules, self.stage, self.enemy = rules, stage, enemy
+        self.policy = policy
+        self.max_rounds = max_rounds
+        self.variants = stage.get("attr_variants") or {}
+        self.calls = 0
+
+    def __call__(self, state) -> dict:
+        sids = [s for _, s in state]
+        vids = [s for s in sids if self.variants.get(s)]
+        choices = list(itertools.product(*(self.variants[s] for s in vids))) if vids else [()]
+        best = None
+        for choice in choices:
+            ov = {("A", s): a for s, a in zip(vids, choice)}
+            self.calls += 1
+            b = Battle(self.rules, self.stage, list(state), self.enemy,
+                       policy=self.policy, max_rounds=self.max_rounds,
+                       attr_override=ov)
+            r = b.score()
+            r["_attr"] = ov
+            if best is None or r["score"] > best["score"]:
+                best = r
+        return best
+
+
+def hill_climb(start: tuple, ev, neighbor_fn=None):
     cur = start
     res = ev(cur)
     while True:
+        cand_states = neighbor_fn(cur) if neighbor_fn else neighbours(cur)
         best_state, best_res = None, None
-        for nb in neighbours(cur):
+        for nb in cand_states:
             r = ev(nb)
             if r["score"] > res["score"] and (best_res is None or r["score"] > best_res["score"]):
                 best_state, best_res = nb, r
@@ -116,6 +239,28 @@ def random_state(sids, rng) -> tuple:
     return tuple(pairs)
 
 
+def random_feasible_state(pool, slots, rules, max_sm, rng) -> tuple:
+    for _ in range(1000):
+        sids = rng.sample(pool, slots)
+        if soul_master_count(rules, sids) <= max_sm:
+            return random_state(sids, rng)
+    raise SystemExit("候选池里找不到满足通灵师上限的随机组合")
+
+
+def start_states_from_default(default_state: tuple, sids, slots, rng, restarts):
+    """起点：沿用截图站位（换下的人的位置让给新上的人）+ 若干随机起点。"""
+    cell_of = {s: c for c, s in default_state}
+    free = [c for c in CELLS if c not in cell_of.values()]
+    pairs = [(cell_of[s], s) for s in sids if s in cell_of]
+    new_sids = [s for s in sids if s not in cell_of]
+    pairs += list(zip(free, new_sids))
+    starts = [tuple(sorted(pairs))]
+    for _ in range(restarts):
+        starts.append(random_state(sids, rng))
+    return starts
+
+
+# ---------------------------------------------------------------------------
 def render_grid(state: tuple, rules: dict) -> list[str]:
     """3×3 文本阵型（0-2 上排 / 3-5 中排 / 6-8 下排）。"""
     by_cell = dict(state)
@@ -136,7 +281,12 @@ def render_grid(state: tuple, rules: dict) -> list[str]:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="奥奇传说 布阵求解器")
-    ap.add_argument("--stage", default="wen1")
+    ap.add_argument("--stage", default="wen1", help="关卡文件（sim/stages/<stage>.json）")
+    ap.add_argument("--rules", default=None, help="规则文件（sim/rules/<rules>.json），默认同 --stage")
+    ap.add_argument("--own", default=None, help="我方候选池：逗号分隔的精灵 id，覆盖 stage.own_pool")
+    ap.add_argument("--own-file", default=None, help="我方候选池 JSON 文件（sid 列表 / {own_pool:[...]}）")
+    ap.add_argument("--enemy", default=None, help="敌阵覆盖：'0:319150,1:319059,...'（cell:sid）")
+    ap.add_argument("--slots", type=int, default=None, help="上阵数量，默认读 stage.constraints.own_slots")
     ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul"])
     ap.add_argument("--restarts", type=int, default=8)
     ap.add_argument("--seed", type=int, default=7)
@@ -145,51 +295,98 @@ def main(argv=None):
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
-    rules = load_rules(args.stage)
+    rules = load_rules(args.rules or args.stage)
     stage = load_stage(args.stage)
-    enemy = [(e["cell"], e["sid"]) for e in stage["enemy"]]
-    default_state = tuple(sorted((e["cell"], e["sid"]) for e in stage["own_default"]))
+    if args.enemy:
+        enemy = parse_enemy(args.enemy)
+    else:
+        enemy = [(e["cell"], e["sid"]) for e in stage["enemy"]]
+
+    if args.own and args.own_file:
+        raise SystemExit("--own 和 --own-file 只能给一个")
+    if args.own:
+        pool = parse_own(args.own)
+    elif args.own_file:
+        pool = load_own_file(args.own_file)
+    else:
+        pool = list(stage["own_pool"])
+
+    slots = args.slots if args.slots is not None else int(
+        (stage.get("constraints") or {}).get("own_slots", 7))
+    max_sm = int((stage.get("constraints") or {}).get("max_soul_masters", 1))
+    validate_pool(rules, pool, slots)
+
+    default_state = tuple(sorted((e["cell"], e["sid"]) for e in stage.get("own_default") or []))
+    if len(default_state) != slots or any(s not in pool for _, s in default_state):
+        default_state = None
     rng = random.Random(args.seed)
     t0 = time.time()
 
-    # 0) 基线：截图原阵
-    base_ev = Evaluator(rules, stage, enemy, policy=args.policy, max_rounds=args.max_rounds)
-    base = base_ev(default_state)
-    if not args.quiet:
-        print(f"【基线】截图原阵（暗黑通灵师）：{fmt(base)}")
+    n_combos = math.comb(len(pool), slots)
+    n_variants = 1
+    for s in pool:
+        v = (stage.get("attr_variants") or {}).get(s)
+        if v:
+            n_variants *= len(v)
+    use_enum = n_combos * min(n_variants, 2) <= ENUM_LIMIT
+
+    if "自动翻译" in (rules.get("title") or "") or rules.get("schema") == "aoqi-sim-rules/2":
+        if not args.quiet:
+            print("注意：这份规则是自动翻译生成的（只翻明确句式+无条件数值），未建模的句子没进模型，见规则里的 parse.unparsed / coverage。")
 
     results = []
-    for cfg in make_configs(rules, stage):
-        ev = Evaluator(rules, stage, enemy, policy=args.policy,
-                       attr_override=cfg["attr_override"], max_rounds=args.max_rounds)
-        sids = cfg["sids"]
-        # 起点 1：沿用截图站位，只把换掉的精灵放进空出来的格子（如暗黑→诺雅 仍在 6 号格）
-        cell_of = {s: c for c, s in default_state}
-        free = [c for c in CELLS if c not in cell_of.values()]
-        pairs = [(cell_of[s], s) for s in sids if s in cell_of]
-        new_sids = [s for s in sids if s not in cell_of]
-        pairs += list(zip(free, new_sids))
-        start = tuple(sorted(pairs))
-        starts = [start]
-        for _ in range(args.restarts):
-            starts.append(random_state(sids, rng))
-
+    if use_enum:
+        # 小候选池：枚举候选配置，各自爬山
+        base_ev = Evaluator(rules, stage, enemy, policy=args.policy, max_rounds=args.max_rounds)
+        base = base_ev(default_state) if default_state else None
+        if base is not None and not args.quiet:
+            print(f"【基线】截图原阵：{fmt(base)}")
+        for cfg in make_configs(rules, stage, pool=pool, slots=slots):
+            ev = Evaluator(rules, stage, enemy, policy=args.policy,
+                           attr_override=cfg["attr_override"], max_rounds=args.max_rounds)
+            sids = cfg["sids"]
+            if default_state:
+                starts = start_states_from_default(default_state, sids, slots, rng, args.restarts)
+            else:
+                starts = [random_state(sids, rng) for _ in range(args.restarts + 1)]
+            best_state, best_res = None, None
+            for st in starts:
+                s, r = hill_climb(st, ev)
+                if best_res is None or r["score"] > best_res["score"]:
+                    best_state, best_res = s, r
+            results.append({"tag": cfg["tag"], "sids": sids, "state": best_state,
+                            "res": best_res, "attr_override": cfg["attr_override"],
+                            "calls": ev.calls})
+            if not args.quiet:
+                print(f"【{cfg['tag']}】最佳 {fmt(best_res)}  (评估 {ev.calls} 场)")
+    else:
+        # 大候选池：不做组合枚举，直接在池子上爬山（换人 / 换位 / 挪空格）
+        ev = PoolEvaluator(rules, stage, enemy, policy=args.policy, max_rounds=args.max_rounds)
+        nbr = lambda st: pool_neighbours(st, pool, rules, max_sm)  # noqa: E731
+        starts = []
+        if default_state:
+            starts.append(default_state)
+        while len(starts) < max(1, args.restarts) + (1 if default_state else 0):
+            starts.append(random_feasible_state(pool, slots, rules, max_sm, rng))
         best_state, best_res = None, None
         for st in starts:
-            s, r = hill_climb(st, ev)
+            s, r = hill_climb(st, ev, nbr)
             if best_res is None or r["score"] > best_res["score"]:
                 best_state, best_res = s, r
-        results.append({"tag": cfg["tag"], "sids": sids, "state": best_state,
-                        "res": best_res, "attr_override": cfg["attr_override"],
+        best_attr = best_res.get("_attr", {})
+        best_res = {k: v for k, v in best_res.items() if k != "_attr"}
+        results.append({"tag": f"池上爬山（{len(pool)} 选 {slots}）",
+                        "sids": tuple(s for _, s in best_state), "state": best_state,
+                        "res": best_res, "attr_override": best_attr,
                         "calls": ev.calls})
         if not args.quiet:
-            print(f"【{cfg['tag']}】最佳 {fmt(best_res)}  (评估 {ev.calls} 场)")
+            print(f"【池上爬山】最佳 {fmt(best_res)}  (评估 {ev.calls} 场)")
 
     results.sort(key=lambda x: -x["res"]["score"])
     if not args.quiet:
         print()
         print("=" * 64)
-        total_calls = base_ev.calls + sum(r.get("calls", 0) for r in results)
+        total_calls = sum(r.get("calls", 0) for r in results)
         print(f"搜索完成：{time.time() - t0:.1f}s，累计模拟 {total_calls} 场")
         for i, r in enumerate(results, 1):
             print(f"\n#{i} {r['tag']}  score={r['res']['score']}  {fmt(r['res'])}")
@@ -199,10 +396,12 @@ def main(argv=None):
     if args.out:
         out = {
             "stage": args.stage,
+            "rules": args.rules or args.stage,
             "policy": args.policy,
             "seed": args.seed,
             "restarts": args.restarts,
-            "baseline": {"state": [list(x) for x in default_state], "res": base},
+            "pool": pool,
+            "slots": slots,
             "results": [
                 {"tag": r["tag"], "state": [list(x) for x in r["state"]], "res": r["res"]}
                 for r in results
@@ -213,6 +412,7 @@ def main(argv=None):
             json.dump(out, f, ensure_ascii=False, indent=2)
         if not args.quiet:
             print(f"\n已写出 {args.out}")
+    return 0
 
 
 def fmt(r: dict) -> str:

@@ -1,0 +1,39 @@
+{
+ "schema": "aoqi-rule-coverage/1",
+ "generated": "2026-12-26",
+ "source": "docs/data/spirits/*.json 中 era=灵初 的全部条目",
+ "total": 333,
+ "with_skills": 311,
+ "no_skills": 22,
+ "basic_parse": {
+  "full": 284,
+  "partial": 15,
+  "none": 34
+ },
+ "normal_ok": 297,
+ "super_ok": 284,
+ "spirits_with_effects": 85,
+ "spirits_with_unparsed": 299,
+ "total_unparsed_clauses": 2629,
+ "soul_masters_total": 44,
+ "soul_master_threshold_parsed": 31,
+ "skill_rows_by_cat": {
+  "普通技": 316,
+  "超杀技": 313,
+  "神运技": 249,
+  "天命技": 58,
+  "英雄技": 40,
+  "通灵技": 38,
+  "召唤技": 34,
+  "超级英雄技": 16,
+  "赋能技": 11,
+  "元素技": 11,
+  "通灵普通技": 10,
+  "通灵超杀技": 10,
+  "元素赋能技": 6,
+  "超必杀": 4,
+  "幻元技": 4,
+  "敬请期待！": 3,
+  "天启传说技": 1
+ }
+}

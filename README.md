@@ -19,7 +19,7 @@
 | 竞技场 PVP | [guides/pvp.md](guides/pvp.md) | 排位赛换届规则、奖章兑换、2026 冬环境 Buff、破阵思路、平民排位 |
 | 精灵图鉴全量存档 | [docs/spirits.html](docs/spirits.html) · [docs/data/spirits-index.json](docs/data/spirits-index.json) | 官网「精灵大全」3552 只精灵逐只抓取：技能表、成长故事、强化推荐、职业 / 属性 / 极限战力 / 极限属性 + 官方头图 3552 张 |
 | 截图识精灵 | [docs/scan.html](docs/scan.html) · [docs/data/spirits-avatars.json](docs/data/spirits-avatars.json) | 上传游戏布阵 / 仓库截图，点一下或框住方形精灵头像即可认出是哪只精灵（1305 只头像指纹） |
-| 布阵求解器 | [sim/README.md](sim/README.md) | 把精灵技能原文翻成可执行规则 JSON（`sim/rules/`）→ 确定性战斗引擎（`sim/engine.py`）→ 爬山求解（`sim/solve.py`）：九宫格搜阵 |
+| 布阵求解器 | [sim/README.md](sim/README.md) | 精灵技能原文 → 可执行规则 JSON（全灵初 333 只自动翻译 `sim/rules/lingchu.json` + 本关 16 只手写 `sim/rules/wen1.json`）→ 确定性战斗引擎（`sim/engine.py`）→ 爬山求解（`sim/solve.py`，候选池由 `--own/--own-file` 或关卡文件传入） |
 
 另附：[来源与参考](sources.md)（25 条攻略来源 + 6 条图鉴存档 / 识图来源 + 2 条伤害公式来源，逐条标注日期、链接与用途）。
 
@@ -58,9 +58,11 @@ python3 -m http.server 8080 --directory docs
 │   └── archive_avatars.py   # 用 BWiki 半身像生成「截图识精灵」头像指纹库（可重跑）
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
 │   ├── engine.py            # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
-│   ├── rules/wen1.json      # 16 只精灵的可执行规则
-│   ├── stages/wen1.json     # 关卡：规则、敌阵站位、己阵候选池
-│   ├── solve.py             # 爬山 + 多起点随机重启求解
+│   ├── translate.py         # 全灵初 333 只技能原文 → 规则 的自动翻译器
+│   ├── rules/wen1.json      # 第 1/15 阵 16 只精灵的手写规则
+│   ├── rules/lingchu.json   # 333 只灵初精灵的自动翻译规则（+ lingchu_coverage.json 覆盖率）
+│   ├── stages/wen1.json     # 关卡：规则、敌阵站位、己阵候选池、幻元属性变体
+│   ├── solve.py             # 爬山 + 多起点随机重启求解（--own/--own-file 传候选池）
 │   └── test_sim.py          # 自测
 └── docs/                    # GitHub Pages 静态攻略站
     ├── index.html
@@ -152,18 +154,22 @@ python3 scripts/archive_spirits.py --offline  # 不联网，用 .spirits-cache/ 
 
 ## 布阵求解器（sim/）
 
-把技能原文翻成**机器可执行的规则**，让程序来算布阵。纯 Python，无第三方依赖：
+把技能原文翻成**机器可执行的规则**，让程序在给定候选池内搜摆法。纯 Python，无第三方依赖：
 
 ```sh
+python3 sim/translate.py        # 全灵初 333 只：技能原文 → 规则（lingchu.json）+ 覆盖率报告
 python3 sim/solve.py            # 爬山 + 多起点随机重启，搜索九宫格摆法（结果只在本机打印）
+python3 sim/solve.py --own 318831,317791,316740,316429,316481,318792,318875,321610   # 传自己的候选池
 python3 sim/test_sim.py         # 自测
 ```
 
-- `sim/rules/wen1.json`：16 只精灵的规则卡（普攻/超杀倍率 + `triggers` 时机/条件/效果列表 + `notes` 写明省略了什么）。
+- `sim/translate.py` → `sim/rules/lingchu.json`：**全灵初 333 只**的自动翻译规则。普攻/超杀（倍率/目标数/横纵排/物魔）翻全 284 只 full；能自动建模的效果句覆盖 85 只（受伤降低 42 条 + 生命上限提升 10 条 + 复生 13 只 + 通灵魂阈值 31 只）；没建模的 2629 条句子原样留在 `parse.unparsed`，覆盖率见 `lingchu_coverage.json`。
+- `sim/rules/wen1.json`：第 1/15 阵 16 只精灵的人工规则卡（普攻/超杀倍率 + `triggers` 时机/条件/效果列表 + `notes` 写明省略了什么）。
 - `sim/engine.py`：确定性战斗引擎。`伤害 = 倍率 × (攻 − 防) + 5% 攻`，叠乘 克制 1.5/1/0.5、伤害提升、受伤降低；不算暴击 / 格挡 / 闪避；第 2 大回合起放超杀；速度降序出手；通灵按魂来源累计（[命运渺远] 压制时不通灵）。
-- `sim/solve.py`：己阵候选池 8 选 7（只能带 1 名通灵师）→ 7 只放 9 格，爬山（换位 / 挪空格）+ 多随机起点。
+- `sim/solve.py`：**候选池不再写死**——默认读 `stages/<stage>.json` 的 `own_pool`，也可用 `--own` / `--own-file` 传你自己的候选池，`--enemy` 覆盖敌阵，`--rules` 换规则文件。候选配置 ≤400 时逐个枚举配置爬山；更大的池子（如全量规则里挑 20 只）直接在池上爬山（换位 / 挪空格 / 换人）。
+- 范围限定：自动翻译只认「明确句式 + 无条件数值」，没建模的效果不计入；结果只是「你给的候选池 + 这套规则口径」下的较优摆法，不是全灵初精灵池的全局最优，也不是任意己方阵容的最优解。
 
-规则格式与模型边界（面板口径、神运生命 ×10 归一、省略项）见 [sim/README.md](sim/README.md)。具体关卡的求解结论不写进仓库。
+规则格式、自动翻译覆盖率与模型边界（面板口径、神运生命 ×10 归一、省略项）见 [sim/README.md](sim/README.md)。具体关卡的求解结论不写进仓库。
 
 ## 来源与免责声明
 

@@ -1,32 +1,64 @@
-# sim/ —— 把技能原文翻成「可执行规则」，再让程序算最优解
+# sim/ —— 把技能原文翻成「可执行规则」，在给定候选池内搜较优布阵
 
 把 `docs/data/spirits/*.json` 里的中文技能原文，翻译成机器可读的规则（`sim/rules/*.json`），
 喂给确定性战斗引擎（`sim/engine.py`），再用布阵求解器（`sim/solve.py`）在九宫格里搜「能赢、还赢得快」的摆法。
 
-- 已翻译：**灵初温全民挑战 · 第 1/15 阵** 的 16 只精灵（己阵 7 只 + 诺雅 + 敌阵 8 只）。
-- **不是 3552 只全量**——先把这一关跑通；新关卡按需往 `rules/` 里加精灵即可（格式见下）。
+- **全量自动翻译**：`sim/translate.py` 把 `era=灵初` 的 **333 只** 精灵原文逐只翻成 `rules/lingchu.json`
+  （普攻/超杀倍率与目标数 284 只 full、15 只 partial、34 只 none；能自动建模的效果句覆盖 85 只；
+  没建模的 2629 条句子原样存 `parse.unparsed`）。覆盖率见 `rules/lingchu_coverage.json`。
+- **这一关的手写规则**：`rules/wen1.json`，16 只（己阵 7 只 + 诺雅 + 敌阵 8 只），人工核对过，带 `notes`。
+- **「较优」只是限定条件下的排序**：规则只含能自动/人工翻译的效果，模型省略了概率项与部分机制（见「模型边界」）；
+  候选池由你传入（默认读 `stages/wen1.json` 的 `own_pool`，也可用 `--own/--own-file` 给你的 box）。
+  不是全灵初精灵池的全局最优，也不是对任意己方阵容的「最优解」——换候选池或换口径结论都会变。
 - 纯 Python 3.10+，无第三方依赖。
 - 具体关卡的求解结论不写进仓库（`solve.py` 的结果只在本机打印）。
 
 ## 快速开始
 
 ```sh
+python3 sim/translate.py          # 重新生成 rules/lingchu.json + 覆盖率报告
 python3 sim/solve.py              # 爬山搜索（默认 8 个随机起点），结果只在本机打印
 python3 sim/solve.py --policy threat --restarts 12
+python3 sim/solve.py --own 318831,317791,316740,316429,316481,318792,318875,321610   # 传自己的候选池
+python3 sim/solve.py --own-file my_box.json     # ["sid", ...] 或 {"own_pool": [...]}
 python3 sim/solve.py --out /tmp/solve.json
-python3 sim/test_sim.py           # 自测：规则完整性 + 引擎断言
+python3 sim/test_sim.py           # 自测：规则完整性 + 引擎断言 + 翻译器/求解器断言
 ```
 
 ## 目录
 
 ```
 sim/
-├── engine.py          # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
-├── rules/wen1.json    # 16 只精灵的可执行规则（技能原文 → 数值 + trigger 列表）
-├── stages/wen1.json   # 关卡：规则、敌阵 8 只站位、己阵候选池与默认阵、面板覆盖
-├── solve.py           # 布阵求解器：爬山 + 多起点随机重启
-└── test_sim.py        # 自测
+├── engine.py             # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
+├── translate.py          # 技能原文 → 规则 的自动翻译器（era=灵初 全量）
+├── rules/wen1.json       # 第 1/15 阵 16 只精灵的手写规则（技能原文 → 数值 + trigger 列表）
+├── rules/lingchu.json    # 333 只灵初精灵的自动翻译规则（含 parse.unparsed）
+├── rules/lingchu_coverage.json  # 自动翻译覆盖率报告
+├── stages/wen1.json      # 关卡：规则、敌阵 8 只站位、己阵候选池与默认阵、面板覆盖
+├── solve.py              # 布阵求解器：爬山 + 多起点随机重启（候选池可外部传入）
+└── test_sim.py           # 自测
 ```
+
+## 全灵初自动翻译（translate.py → lingchu.json）
+
+自动翻译**只认明确句式 + 无条件数值**，其余一律不猜，原样记在 `parse.unparsed`：
+
+| 能自动翻的 | 说明 |
+| --- | --- |
+| `normal` / `super` | 「攻击N位精灵，造成X%伤害」「攻击1横排2位」「攻击1纵列」「攻击敌阵最后1位」「优先攻击…」等 10 种句式；吃物攻/魔攻看技能名括注或面板 |
+| `triggers` | 神运技/天命技里无条件的 `受伤减少N%`、`拥有[受伤降低·N%]`、`生命值和生命上限提升N%` 等（词表里还有 `伤害提升N%`、`拥有N次[免疫]`；目前实际命中 52 条：受伤降低 42 + 生命上限 10） |
+| `revives` | `拥有N次[死亡复生·X%]` |
+| `soul.threshold` | 通灵技「每集齐 N 点通灵之魂」 |
+| `keywords` | 常见词条标签（连携/免疫/灵力枷锁/…），只用于检索，不进模型 |
+
+不自动翻的：带「若/时/后/每/概率/第N次」的句子、英雄技/召唤技/元素技/赋能技等团队技能、
+`[灵初被动]` 等没有统一定义的词条、需要临场选人（契约、变身、选目标）的效果。
+
+覆盖率（`lingchu_coverage.json`，2026-12-26）：总数 333｜有技能 311｜无技能 22｜
+普攻+超杀 full 284 / partial 15 / none 34｜有自动效果的精灵 85｜未建模句子 2629 条｜通灵师 44（阈值自动解析 31）。
+
+**边界**：`lingchu.json` 是自动翻译，没经过人工逐只核对；拿它跑出的结果只能当参考，
+某只要当主结论用，先看它的 `parse.unparsed` 里还有哪些没建模的效果。
 
 ## 规则文件怎么读
 
@@ -79,6 +111,21 @@ sim/
 - `enemy_panel` / `own_panel`：截图 / 归一后的面板覆盖（见下）。
 - `own_pool`：可供选择的 8 只；`own_default`：截图里的阵。
 - `constraints`：只能带 1 名通灵师、上 7 只。
+- `attr_variants`：带幻元技的精灵上场时可选的属性（诺雅 321610 → 神灵 / 神暗），每个变体各算一套候选配置。
+
+### 求解器输入：我方候选池来自外部
+
+「我方有什么精灵」不写死，按以下顺序取：
+
+1. `--own "sid,sid,..."` 或 `--own-file box.json`（`["sid",...]` / `{"own_pool":[...]}` / `{"owned":[...]}`）；
+2. 否则读 `stages/<stage>.json` 的 `own_pool`。
+
+其它参数：`--rules <name>` 换规则文件（如 `--rules lingchu`）、`--enemy "0:sid,1:sid,..."` 覆盖敌阵、
+`--slots N` 上阵数量（默认读 `constraints.own_slots`）。候选池里若有精灵缺 `normal`/`super`（自动翻译没解析出来），
+`validate_pool` 会直接报错列出，不会拿半套规则硬跑。
+
+搜索策略：候选配置数（组合数 × 幻元变体）≤ 400 时逐个枚举配置、各自爬山（换位 + 挪空格）；
+超过 400（如 lingchu 全量里挑 20 只）就不枚举组合，直接在整个候选池上爬山，邻居 = 换位 + 挪空格 + 换人。
 
 ## 模型边界
 
@@ -96,7 +143,8 @@ sim/
 
 ## 加一只新精灵 / 新关卡
 
-1. `docs/data/spirits/<id//2500>.json` 里取这只的 `stats` 与 `skills[].effect`；
-2. 照格式在 `rules/<stage>.json` 写 `normal` / `super` / `triggers`，省略的写 `notes`；
-3. 新开 `stages/<stage>.json` 写 `enemy` 站位、`own_pool`、`rule`；
+1. 先跑 `python3 sim/translate.py` 看这只的 `parse.unparsed`（自动翻到了什么、还缺什么）；
+2. `lingchu.json` 里 `parse.status == "full"` 且 `unparsed` 里没有关键机制的，可以直接 `--rules lingchu` 用；
+   缺关键机制的，照 `wen1.json` 的格式人工补 `triggers` 并写 `notes`；
+3. 新开 `stages/<stage>.json` 写 `enemy` 站位、`own_pool`、`rule`（可选 `attr_variants`）；
 4. `python3 sim/solve.py --stage <stage>`。
