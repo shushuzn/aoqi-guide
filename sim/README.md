@@ -44,23 +44,33 @@ sim/
 | --- | --- |
 | `sid` / `name` / `attr` / `role` / `power` / `stats` | 图鉴身份与面板（`life/pa/pd/ma/md/speed`） |
 | `skills` | **整段技能原文**（`[{cat, name, effect}]`，照 `docs/data/spirits` 原文不改） |
-| `normal` / `super` | 普攻 / 超杀：`use` 物攻 `pa` 或魔攻 `ma`、`mult` 倍率、`targets` 目标数、`mode:"row"` 同横排 |
+| `normal` / `super` | 普攻 / 超杀：`use` 物攻 `pa` 或魔攻 `ma`、`mult` 倍率、`targets` 目标数、`mode`：`row` 同横排 / `col` 同纵列 / `adjacent` 主目标 + 最近目标 |
 | `form_skills` / `transformed_skills` | 变形态（如爆破形态）/ 通灵后的技能 |
 | `triggers` | `on` 触发时点 + `cond` 条件 + `do` 效果列表 |
 | `revives` | 复活次数与比例（`[死亡复生·x%]`） |
 | `soul` | 通灵师配置：阈值 + 回魂来源 |
 | `notes` | 还没写进模型的部分、默认假设 |
 
-- 时机 `on`：`battle_start` / `round_start` / `before_act`（出手前，带 `target`）/ `after_act`（出手后）/
-  `before_damage`（成为攻击目标时，带 `mult`）/ `after_damaged`（受击后存活）/ `after_hit`（攻击命中后）/ `on_death`。
-- 条件 `cond`：`round_le` / `round_ge` / `mult_gte` / `has_shield` / `flag_pos` / `transformed` /
-  `kind`（只看普攻/超杀）/ `elem_le` / `once`。
-- 效果 `op`：`mod_dealt` 伤害提升、`mod_taken` 受伤降低(负)/提升(正)、`stat_add`/`stat_mul`、`shield` 灵盾、
-  `stun` 无法行动、`soul` 加/减通灵之魂、`soul_silence` [命运渺远]、`heal`、`taunt`、`focus` [集中·全体]、
-  `immune` 免疫 1 次受击、`dot` 持续伤害、`stealth` 隐身、`form` 变形态、`flag` 计数、
-  `grant_revive`、`soul_drain_tag`。
-- 选谁 `who`：`self` / `team` / `target` / `attacker` / `lowest_ally` / `enemy_same_cell` /
-  `enemy_team` / `enemy_soulmaster` / `last4_balance_ally`。
+- 时机 `on`：`battle_start` / `round_start` / `before_act`（出手前，带 `target`）/ `after_act`（出手后，带 `target`）/
+  `before_damage`（成为攻击目标时，带 `mult`/`elem`）/ `ally_before_damage`（己阵任一精灵受击前，全队触发）/
+  `after_damaged`（受击后存活）/ `after_hit`（攻击命中后）/ `after_heal`（恢复生命值后）/ `after_transmigrate`（通灵后）/ `on_death`。
+- 条件 `cond`：`round_le` / `round_ge` / `kind`（只看普攻/超杀）/ `mult_gte` / `elem_le` / `elem_gte` /
+  `has_shield` / `hp_below`（比例）/ `hp_gte_v` / `hp_lt_v` / `alive` / `flag_pos` / `flag_unset` /
+  `flag_gte`（`[name, v]` 或多组）/ `transformed` / `col` / `col_ne` / `team_has_sid` /
+  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `once` / `once_per_round` / `per_round_max`。
+- 效果 `op`：`mod_dealt` 伤害提升、`mod_taken` 受伤降低(负)/提升(正)、`hit_mod` 按受击次数计数的增减伤
+  （`hits` 次后失效）、`stat_add`/`stat_mul`、`shield` 灵盾、`shield_flat` 固定值灵盾、`hp_loss` 扣血、
+  `flat_dealt` [固伤提升]、`attr_counter` 属性变为克制目标、`true_damage` 毁灭伤害、`stun` 无法行动、
+  `soul` 加/减通灵之魂、`counter_to_soul` 按克制伤害累计换算魂、`soul_silence` [命运渺远]、
+  `heal`、`taunt`、`focus` [集中·全体]/[集中·横向]、`immune` 免疫 1 次受击、`dot` 持续伤害、
+  `stealth` 隐身、`form` 变形态、`flag` 计数、`flag_add_mult`、`link` [连携]、`grant_revive`、`soul_drain_tag`。
+- 选谁 `who`：`self` / `team` / `target` / `attacker` / `defender` / `lowest_ally`（`n` 位）/ `top_hp_ally` /
+  `lowest_ally_same_col` / `row_ally_front`（同横排、可按 `attrs` 过滤）/ `ally_sid` / `team_attr`（按 `attrs` 过滤）/
+  `enemy_same_cell` / `enemy_front_each_row` / `enemy_team` / `enemy_soulmaster` / `last4_balance_ally`。
+- 引擎原生状态（写在 `flags` 里）：`extra_actions`（额外出手，每大回合受 `extra_action_cap` 限制）、
+  `wide_strike`（[广域打击] 目标数 +N，出手后消耗）、`回气储备`（出手前补满气势 → 第 1 回合也能超杀）、
+  `连携储备`（下 1 次出手后获得 1 次[连携]）、`form`（变形态）。
+- [连携]：己阵精灵出手后立刻出手 1 次（每大回合全阵最多合计获得 4 次，由引擎结算）。
 - 通灵师：`role` 含「通灵」+ `soul` 配置（阈值/回魂来源）；满魂 → 灵盾（按生命上限比例）+ 立刻额外出手；
   `silence_until >= round` 时（[命运渺远]）不通灵。己阵首次死亡 +2 魂由引擎统一结算。
 
@@ -93,7 +103,7 @@ sim/
 | --- | --- |
 | 伤害公式 | `伤害 = 倍率 × (攻 − 防) + 5% 攻`，再 × 克制(1.5/1/0.5) × (1+伤害提升) × (1−受伤降低)。倍率/加成叠乘。来源见 `sources.md` 的 B 站数值帖（神运口径，灵初沿用） |
 | 随机 | **不算暴击 / 格挡 / 闪避 / 命中**（确定性模型，取期望 0） |
-| 气势 | 第 1 大回合普攻，第 2 大回合起每大回合超杀（对应「大回合开始恢复满气势，第 1 回合除外」） |
+| 气势 | 第 1 大回合普攻，第 2 大回合起每大回合超杀（对应「大回合开始恢复满气势，第 1 回合除外」）；带[回气储备]时第 1 回合也超杀 |
 | 出手顺序 | 速度降序；同速己阵先 |
 | 目标策略 | 默认「血最少优先」（`--policy kill`），另有 `threat`（打攻最高）/ `soul`（先打通灵师） |
 | 面板 | 敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成）；攻防截图没给，用图鉴极限属性 |

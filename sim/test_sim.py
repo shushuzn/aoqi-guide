@@ -3,7 +3,7 @@
 
 不依赖第三方库。断言：
   - sim/models/ 每只精灵一份模型文件（含整段技能原文 + 可执行模型）；
-  - 16 只精灵的模型完整度 + 引擎的机械行为（规则生效、开局触发、沉默、复活）；
+  - 模型完整度 + 引擎的机械行为（规则生效、开局触发、沉默、复活、连携、受击次数增减伤）；
   - 求解器支持外部输入我方候选池（--own / --own-file / 大池子池上爬山）。
 """
 
@@ -35,8 +35,11 @@ def main() -> int:
     enemy = [(e["cell"], e["sid"]) for e in stage["enemy"]]
     base = [(e["cell"], e["sid"]) for e in stage["own_default"]]
 
+    mdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+    nfiles = len([f for f in os.listdir(mdir) if f.endswith(".json")])
+
     # --- 1. 规则文件完整性 ---
-    check("rules: 23 只精灵", len(sp) == 23, str(len(sp)))
+    check("rules: 与 models/ 文件一一对应", len(sp) == nfiles, f"{len(sp)} vs {nfiles}")
     for sid, s in sp.items():
         for k in ("name", "attr", "role", "stats", "normal", "super"):
             check(f"{sid} has {k}", k in s)
@@ -88,9 +91,7 @@ def main() -> int:
     check("我自不休 复活 3 次", revives == 3, str(revives))
 
     # --- 8. sim/models/：一只精灵一份模型文件（含整段技能原文）---
-    mdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
     files = sorted(f for f in os.listdir(mdir) if f.endswith(".json"))
-    check("models: 23 份独立模型文件", len(files) == 23, str(len(files)))
     bad = []
     for fn in files:
         m = json.load(open(os.path.join(mdir, fn), encoding="utf-8"))
@@ -177,6 +178,120 @@ def main() -> int:
                 [(8, "319059")])
     m2 = [u for u in b2.units if u.sid == "319150"][0]
     check("缪斯: 只有 5 种神属性时 cond 不成立", not b2._cond_ok({"team_attr_kinds_gte": 6}, m2, {}))
+
+    # --- 11. 逐只整段建模第 2 批（12 只）---
+    batch2 = ["322333", "322332", "322278", "322277", "322177", "322095", "322096",
+              "321988", "321984", "321943", "321942", "321939", "321760"]
+    check("models: 第 2 批已入 models/", all(x in sp for x in batch2))
+    check("models: 第 2 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch2))
+
+    # 魔霸天王：受击前 60% 减伤按 4 次受击计数（每大回合 1 次）
+    b = Battle(rules, {}, [(4, "322333")], [(4, "319150")], max_rounds=1)
+    att = [u for u in b.units if u.sid == "319150"][0]
+    dfd = [u for u in b.units if u.sid == "322333"][0]
+    dmg0 = b._damage(att, dfd, sp["319150"]["normal"])
+    b._fire("before_damage", dfd, {"attacker": att, "defender": dfd, "mult": 2.0, "elem": 1.0})
+    b._fire("before_damage", dfd, {"attacker": att, "defender": dfd, "mult": 2.0, "elem": 1.0})
+    dmg1 = b._damage(att, dfd, sp["319150"]["normal"])
+    check("魔霸天王: 受伤减少60%且每回合约1次", len(dfd.hit_mods) == 1 and abs(dmg1 / dmg0 - 0.4) < 0.01,
+          f"{dfd.hit_mods} {dmg0:.0f}->{dmg1:.0f}")
+    for _ in range(4):
+        b._hit(att, dfd, sp["319150"]["normal"], "normal")
+    check("魔霸天王: 4 次受击后减伤到期", not dfd.hit_mods, str(dfd.hit_mods))
+
+    # 果宝战神：超杀打 1 纵列（3 位）；同纵列回血 2 位 3 次
+    b = Battle(rules, {}, [(0, "322278")], [(2, "319059"), (5, "319150"), (8, "319666")], max_rounds=1)
+    gb = [u for u in b.units if u.sid == "322278"][0]
+    tg = b._pick_targets(gb, sp["322278"]["super"])
+    check("果宝战神: 超杀选同纵列 3 位", len(tg) == 3 and len({t.cell % 3 for t in tg}) == 1,
+          str([t.cell for t in tg]))
+    b._fire("battle_start", gb)
+    check("果宝战神: 英雄技光环 +50000 生命", abs(gb.max_hp - sp["322278"]["stats"]["life"] - 50000) < 1,
+          str(gb.max_hp))
+
+    # 修诺：纵列位置分支 → 第 1 纵列不触发广域打击，否则目标数 +1
+    b = Battle(rules, {}, [(0, "322332")], [(2, "319059"), (5, "319150"), (8, "319666")], max_rounds=1)
+    xn = [u for u in b.units if u.sid == "322332"][0]
+    b._fire("before_act", xn, {"kind": "super", "target": None})
+    check("修诺: 第 1 纵列不给广域打击", not xn.flags.get("wide_strike"))
+    b = Battle(rules, {}, [(1, "322332")], [(2, "319059"), (5, "319150"), (8, "319666")], max_rounds=1)
+    xn = [u for u in b.units if u.sid == "322332"][0]
+    b._fire("before_act", xn, {"kind": "super", "target": None})
+    t2 = b._pick_targets(xn, sp["322332"]["super"])
+    check("修诺: 非第 1 纵列广域打击 +1 目标", xn.flags.get("wide_strike") == 1 and len(t2) == 3,
+          f"{xn.flags} {len(t2)}")
+
+    # 潘多拉：主目标 + 相邻 2 位；带阿瑞斯(322096)时给其集中 + 受伤降低 30% 1 回合
+    b = Battle(rules, {}, [(4, "322095"), (0, "322096")], [(4, "319150"), (3, "319059"), (5, "319666")], max_rounds=2)
+    pd = [u for u in b.units if u.sid == "322095"][0]
+    tp = b._pick_targets(pd, sp["322095"]["super"])
+    check("潘多拉: 超杀 3 位（主目标+相邻）", len(tp) == 3 and len({t.cell for t in tp}) == 3,
+          str([t.cell for t in tp]))
+    ar = [u for u in b.units if u.sid == "322096"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("潘多拉: 给灵初王者阿瑞斯贴集中 + 受伤降低30%",
+          ar.focus_until is not None and ar.mod_sum("taken", 1) <= -0.29,
+          f"{ar.focus_until} {ar.mod_sum('taken', 1)}")
+
+    # 天鹰阿瑞斯：超杀后给 2 位己阵神草/神水/神火/神无极精灵[连携储备] + 目标灵力枷锁(无法行动 1 次)
+    b = Battle(rules, {}, [(0, "322096"), (1, "320511"), (2, "319582")], [(4, "319150")], max_rounds=1)
+    ar = [u for u in b.units if u.sid == "322096"][0]
+    en = [u for u in b.units if u.sid == "319150"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    b.round = 2
+    b._take_turn(ar)
+    fy = [u for u in b.units if u.sid == "320511"][0]
+    als = [u for u in b.units if u.sid == "319582"][0]
+    check("天鹰阿瑞斯: 神火友军获连携储备、第 3 位不给、目标灵力枷锁致无法行动",
+          fy.flags.get("连携储备") == 1 and ar.flags.get("连携储备") == 1
+          and not als.flags.get("连携储备") and en.stun == 1,
+          f"{ar.flags} {fy.flags} {als.flags} stun={en.stun}")
+
+    # 幻月绽星·诺雅：超杀给同横排神幻/神无极友军 1 次[连携] → 该友军随后出手
+    b = Battle(rules, {}, [(4, "322277"), (3, "322333")], [(4, "319150")], max_rounds=2)
+    b.round = 2
+    ny = [u for u in b.units if u.sid == "322277"][0]
+    b._take_turn(ny)
+    acted = [l for l in b.logs if "R2 [灵初]果宝特攻·魔霸天王[A3]" in l and "→" in l]
+    check("幻月诺雅: 同横排神幻友军获连携并立刻出手", len(acted) >= 1, str(len(acted)))
+    check("幻月诺雅: 降敌阵 2 魂的触发存在",
+          any(t.get("on") == "after_damaged" for t in sp["322277"]["triggers"]))
+
+    # 回气储备：第 1 回合也能超杀
+    b = Battle(rules, {}, [(0, "321984")], [(4, "319150")], max_rounds=1)
+    lh = [u for u in b.units if u.sid == "321984"][0]
+    b._take_turn(lh)
+    normal_hit = any("x2 " in l for l in b.logs)
+    b = Battle(rules, {}, [(0, "321984")], [(4, "319150")], max_rounds=1)
+    lh = [u for u in b.units if u.sid == "321984"][0]
+    lh.flags["回气储备"] = 1
+    b._take_turn(lh)
+    super_hit = any("x8 " in l for l in b.logs)
+    check("回气储备: 第 1 回合由普攻变超杀", normal_hit and super_hit)
+
+    # 终湮魔誓·路因加德：带 321988 → 生命×2、集中 2 回合；回血后刷新集中
+    b = Battle(rules, {}, [(0, "321942"), (1, "321988")], [(4, "319150")], max_rounds=5)
+    lx = [u for u in b.units if u.sid == "321942"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("小路因: 带灵初路因加德 → 生命×2 且集中 2 回合",
+          abs(lx.max_hp - sp["321942"]["stats"]["life"] * 2) < 1 and lx.focus_until == 2,
+          f"{lx.max_hp} {lx.focus_until}")
+    b.round = 3
+    b._fire("after_heal", lx, {"src": lx})
+    check("小路因: 自身回血后刷新集中 2 回合", lx.focus_until == 5, str(lx.focus_until))
+
+    # 天秤正义：生命×3；命运之轮：开局隐身 1 回合
+    b = Battle(rules, {}, [(0, "322177"), (1, "321760")], [(4, "319150")], max_rounds=2)
+    zy = [u for u in b.units if u.sid == "322177"][0]
+    lw = [u for u in b.units if u.sid == "321760"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("天秤正义: 生命×3", abs(zy.max_hp - sp["322177"]["stats"]["life"] * 3) < 1, str(zy.max_hp))
+    check("命运之轮: 开局隐身 1 回合", lw.stealth_until == 1, str(lw.stealth_until))
 
     print()
     if FAILS:

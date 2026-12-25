@@ -126,6 +126,7 @@ class Unit:
     stealth_until: int = -1
     silence_until: int = -1
     mods: list = field(default_factory=list)   # [(kind, value, until_round|None)] kind: dealt / taken
+    hit_mods: list = field(default_factory=list)  # [[kind, value, hits_left]] 按受击次数计数的增减伤
     dots: list = field(default_factory=list)   # [{"owner": uid, "ratio": 0.75, "until": round}]
     revives: list = field(default_factory=list)  # [{"pct": 0.45, "times": 3}]
     flags: dict = field(default_factory=dict)
@@ -198,6 +199,8 @@ class Battle:
         }
         self._stage_rule_applied = False
         self.counter_pool = {"A": 0.0, "B": 0.0}   # 属性克制的攻击伤害累计（% 倍率）
+        self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次
+        self._link_depth = 0
 
     # ---------------- 构建 ----------------
     def _make_unit(self, side: str, cell: int, sid: str) -> Unit:
@@ -305,6 +308,16 @@ class Battle:
             if unit.used.get(key):
                 return False
             unit.used[key] = 1
+        if "team_has_sid" in cond:
+            want = cond["team_has_sid"]
+            if isinstance(want, str):
+                want = [want]
+            if not any(x.sid in want for x in self.by_side[unit.side]):
+                return False
+        if "col" in cond and unit.cell % 3 != cond["col"]:
+            return False
+        if "col_ne" in cond and unit.cell % 3 == cond["col_ne"]:
+            return False
         if "once" in cond:
             key = "once:" + cond["once"]
             if unit.used.get(key):
@@ -332,6 +345,22 @@ class Battle:
             return al[:n]
         if who == "top_hp_ally":
             al = sorted(self.allies(unit), key=lambda x: (-x.max_hp, x.cell))
+            return al[:n]
+        if who == "lowest_ally_same_col":
+            al = [x for x in self.allies(unit) if x.cell % 3 == unit.cell % 3]
+            al.sort(key=lambda x: (x.hp_frac(), x.cell))
+            return al[:n]
+        if who == "ally_sid":
+            return [x for x in self.allies(unit) if x.sid == str((op or {}).get("sid", ""))]
+        if who == "team_attr":
+            attrs = (op or {}).get("attrs") or []
+            return [x for x in self.allies(unit) if x.attr in attrs][:n]
+        if who == "row_ally_front":
+            attrs = op.get("attrs") if op else None
+            al = [x for x in self.allies(unit)
+                  if x.uid != unit.uid and x.cell // 3 == unit.cell // 3
+                  and (not attrs or x.attr in attrs)]
+            al.sort(key=lambda x: x.cell)
             return al[:n]
         if who == "enemy_front_each_row":
             out = []
@@ -403,6 +432,7 @@ class Battle:
         elif kind == "heal":
             for t in targets:
                 t.hp = min(t.max_hp, t.hp + unit.max_hp * float(op["pct"]))
+                self._fire("after_heal", t, {"src": unit})
         elif kind == "taunt":
             for t in targets:
                 t.taunt += int(op.get("hits", 1))
@@ -431,7 +461,8 @@ class Battle:
             unit.flags["form"] = op["value"]
         elif kind == "flag":
             name = op["name"]
-            unit.flags[name] = unit.flags.get(name, 0) + int(op.get("add", 1))
+            for t in targets:
+                t.flags[name] = t.flags.get(name, 0) + int(op.get("add", 1))
         elif kind == "grant_revive":
             for a in self.allies(unit):
                 if a.sid == op["sid"]:
@@ -474,6 +505,15 @@ class Battle:
                 self._log(f"R{self.round} {unit.name} 毁灭伤害→{t.name} {dmg:,.0f} hp={max(0, t.hp):,.0f}")
                 if t.hp <= 0:
                     self._kill(t, unit)
+        elif kind == "link":
+            for t in targets:
+                if self.link_gained[unit.side] >= 4:
+                    break
+                self.link_gained[unit.side] += 1
+                t.used["_links"] = t.used.get("_links", 0) + 1
+        elif kind == "hit_mod":
+            for t in targets:
+                t.hit_mods.append([op.get("kind", "taken"), float(op["v"]), int(op.get("hits", 1))])
         elif kind == "counter_to_soul":
             acc = float(unit.used.get("_counter_acc", 0.0))
             per = float(op.get("per", 200))
@@ -560,7 +600,7 @@ class Battle:
         if focused:
             return [focused[0]]
 
-        n = int(skill.get("targets", 1))
+        n = int(skill.get("targets", 1)) + int(att.flags.get("wide_strike", 0))
         mode = skill.get("mode")
 
         def key_single(f: Unit):
@@ -586,6 +626,27 @@ class Battle:
                     best_key, best_row = k, fs_sorted
             return best_row
 
+        if mode == "col":
+            # 同一纵列，最多 n 位
+            cols = {}
+            for f in foes:
+                cols.setdefault(f.cell % 3, []).append(f)
+            best_col, best_key = None, None
+            for c, fs in cols.items():
+                fs_sorted = sorted(fs, key=key_single)[:n]
+                k = (sum(x.eff() for x in fs_sorted), c)
+                if best_key is None or k < best_key:
+                    best_key, best_col = k, fs_sorted
+            return best_col
+
+        if mode == "adjacent":
+            # 主目标 + 离主目标最近的其余目标
+            first = min(foes, key=key_single)
+            fr, fc = first.cell // 3, first.cell % 3
+            rest = sorted([f for f in foes if f.uid != first.uid],
+                          key=lambda f: (abs(f.cell // 3 - fr) + abs(f.cell % 3 - fc), f.eff(), f.cell))
+            return [first] + rest[:max(0, n - 1)]
+
         return sorted(foes, key=key_single)[:n]
 
     # ---------------- 伤害 ----------------
@@ -599,8 +660,10 @@ class Battle:
         if flat:
             raw += float(skill["mult"]) * 100.0 * flat
         k = elem_mult(att.attr, dfd.attr)
-        k *= max(0.05, 1.0 + att.mod_sum("dealt", self.round))
-        k *= max(0.05, 1.0 + dfd.mod_sum("taken", self.round))
+        k *= max(0.05, 1.0 + att.mod_sum("dealt", self.round)
+                 + sum(v for kk, v, h in att.hit_mods if kk == "dealt" and h > 0))
+        k *= max(0.05, 1.0 + dfd.mod_sum("taken", self.round)
+                 + sum(v for kk, v, h in dfd.hit_mods if kk == "taken" and h > 0))
         return raw * k
 
     def _hit(self, att: Unit, dfd: Unit, skill: dict, kind: str = "normal") -> None:
@@ -630,6 +693,10 @@ class Battle:
         dfd.shield -= absorbed
         rest = dmg - absorbed
         dfd.hp -= rest
+        if dfd.hit_mods:
+            for hm in dfd.hit_mods:
+                hm[2] -= 1
+            dfd.hit_mods = [hm for hm in dfd.hit_mods if hm[2] > 0]
         self._log(f"R{self.round} {att.name}[{att.side}{att.cell}]→{dfd.name}[{dfd.side}{dfd.cell}] "
                   f"x{mult:g} dmg={dmg:,.0f} (盾{absorbed:,.0f}) hp={max(0, dfd.hp):,.0f}/{dfd.max_hp:,.0f}")
         if elem > 1.0:
@@ -694,6 +761,13 @@ class Battle:
             self._log(f"R{self.round} {u.name}[{u.side}] 无法行动（剩余 {u.stun}）")
             return
         kind = "super" if self.round >= 2 else "normal"
+        if kind == "normal" and u.flags.get("回气储备", 0) > 0:
+            u.flags["回气储备"] -= 1   # [回气储备]：出手前气势不足 100 则恢复至 100 → 第 1 回合也能超杀
+            kind = "super"
+        reserved = False
+        if u.flags.get("连携储备", 0) > 0:   # [连携储备]：下 1 次出手后，获得[连携]
+            u.flags["连携储备"] -= 1
+            reserved = True
         skill = self._skill_for(u, kind)
         targets = self._pick_targets(u, skill)
         u.used["_counter_acc"] = 0.0
@@ -704,8 +778,11 @@ class Battle:
             if not u.alive:
                 break
             self._hit(u, t, skill, kind)
+        if u.flags.get("wide_strike", 0) > 0:
+            u.flags["wide_strike"] -= 1
         u.acted_round = self.round
-        self._fire("after_act", u, {"skill": skill, "kind": kind})
+        self._fire("after_act", u, {"skill": skill, "kind": kind,
+                                    "target": targets[0] if targets else None})
         # 连击 / 二段连击（额外出手）：每大回合至多 spec.extra_action_cap 次（默认 1）
         cap = int(u.spec.get("extra_action_cap", 1))  # type: ignore[attr-defined]
         key = f"_extra_used:{self.round}"
@@ -714,8 +791,30 @@ class Battle:
             u.used[key] = u.used.get(key, 0) + 1
             u.flags["extra_actions"] -= 1
             self._take_turn(u)
+        if reserved and u.alive and self.link_gained[u.side] < 4:
+            self.link_gained[u.side] += 1
+            u.used["_links"] = u.used.get("_links", 0) + 1
+        self._run_links(u)
+
+    def _run_links(self, actor: Unit) -> None:
+        """[连携]：己阵精灵出手后，立刻出手 1 次。"""
+        if self._link_depth > 20:
+            return
+        for a in list(self.by_side[actor.side]):
+            if a is actor or not a.alive:
+                continue
+            if a.used.get("_links", 0) > 0:
+                a.used["_links"] -= 1
+                self._link_depth += 1
+                try:
+                    self._take_turn(a)
+                finally:
+                    self._link_depth -= 1
+                if self._over():
+                    return
 
     def _round_start(self) -> None:
+        self.link_gained = {"A": 0, "B": 0}
         for u in list(self.units):
             if u.alive:
                 self._fire("round_start", u)
