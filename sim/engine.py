@@ -261,11 +261,15 @@ class Battle:
             return False
         if "round_ge" in cond and self.round < cond["round_ge"]:
             return False
+        if "round_eq" in cond and self.round != int(cond["round_eq"]):
+            return False
         if "has_shield" in cond and (unit.shield > 0) != cond["has_shield"]:
             return False
         if "alive" in cond and unit.alive != cond["alive"]:
             return False
         if "mult_gte" in cond and ctx.get("mult", 0.0) < cond["mult_gte"]:
+            return False
+        if "mult_le" in cond and ctx.get("mult", 0.0) > cond["mult_le"]:
             return False
         if "hp_below" in cond and unit.hp > unit.max_hp * cond["hp_below"]:
             return False
@@ -273,6 +277,18 @@ class Battle:
             return False
         if "flag_pos" in cond and unit.flags.get(cond["flag_pos"], 0) <= 0:
             return False
+        if "actor_flag_pos" in cond:
+            actor = ctx.get("actor")
+            if actor is None or actor.flags.get(cond["actor_flag_pos"], 0) <= 0:
+                return False
+        if "defender_flag_pos" in cond:
+            d = ctx.get("defender")
+            if d is None or d.flags.get(cond["defender_flag_pos"], 0) <= 0:
+                return False
+        if "defender_hp_below" in cond:
+            d = ctx.get("defender")
+            if d is None or d.hp > d.max_hp * float(cond["defender_hp_below"]):
+                return False
         if "transformed" in cond and unit.transformed != cond["transformed"]:
             return False
         if "kind" in cond and ctx.get("kind") != cond["kind"]:
@@ -313,6 +329,8 @@ class Battle:
             if not any(x.sid in want for x in self.by_side[unit.side]):
                 return False
         if "col" in cond and unit.cell % 3 != cond["col"]:
+            return False
+        if "col_in" in cond and unit.cell % 3 not in cond["col_in"]:
             return False
         if "target_role_in" in cond:
             t = ctx.get("target")
@@ -415,6 +433,16 @@ class Battle:
             r = unit.cell // 3
             if sum(1 for x in self.foes(unit) if x.cell // 3 == r) < int(cond["enemy_same_row_count_gte"]):
                 return False
+        if "enemy_stunned_count_gte" in cond:
+            if sum(1 for x in self.foes(unit) if x.stun > 0) < int(cond["enemy_stunned_count_gte"]):
+                return False
+        if "enemy_stunned_max" in cond:
+            if sum(1 for x in self.foes(unit) if x.stun > 0) > int(cond["enemy_stunned_max"]):
+                return False
+        if "team_base_role_kinds_gte" in cond:
+            base_roles = {"神攻", "神平衡", "神速度", "神盾"}
+            if len({x.role for x in self.by_side[unit.side] if x.role in base_roles}) < int(cond["team_base_role_kinds_gte"]):
+                return False
         if "hp_full" in cond:
             if (unit.hp >= unit.max_hp - 1e-6) != bool(cond["hp_full"]):
                 return False
@@ -472,6 +500,9 @@ class Battle:
         if who == "defender":
             d = ctx.get("defender")
             return [d] if d is not None and d.alive else []
+        if who == "actor":
+            a = ctx.get("actor")
+            return [a] if a is not None and a.alive else []
         if who == "lowest_ally":
             al = sorted(self.allies(unit), key=lambda x: (x.hp_frac(), x.cell))
             return al[:n]
@@ -495,11 +526,18 @@ class Battle:
             al = [x for x in self.allies(unit) if x.uid != unit.uid and role in x.role]
             al.sort(key=lambda x: (x.acted_round == self.round, -x.st["speed"], x.cell))
             return al[:n]
+        if who == "next_attr_ally":
+            al = [x for x in self.allies(unit) if x.uid != unit.uid and x.attr == unit.attr]
+            al.sort(key=lambda x: (x.acted_round == self.round, -x.st["speed"], x.cell))
+            return al[:n]
         if who == "top_hp_enemy":
             foes = sorted(self.foes(unit), key=lambda x: (-x.max_hp, x.cell))
             return foes[:n]
         if who == "enemy_first":
             fs = sorted(self.foes(unit), key=lambda x: x.cell)
+            return fs[:n]
+        if who == "enemy_prefer_unstunned":
+            fs = sorted(self.foes(unit), key=lambda x: (0 if x.stun == 0 else 1, x.cell))
             return fs[:n]
         if who == "stunned_enemies":
             return [x for x in self.foes(unit) if x.stun > 0][:n]
@@ -529,6 +567,8 @@ class Battle:
             if t in row:
                 row.remove(t)
                 row.insert(0, t)
+            if (op or {}).get("n") is not None:
+                return row[:n]
             return row
         if who == "enemy_same_row_ends":
             row = [x for x in self.foes(unit) if x.cell // 3 == unit.cell // 3]
@@ -682,8 +722,9 @@ class Battle:
             for t in targets:
                 t.shield += unit.max_hp * float(op["pct"])
         elif kind == "stun":
+            # `n` 在 who 选择里是目标个数；`turns` 为每个目标叠加的无法行动次数（不写按 n）
             for t in targets:
-                t.stun += int(op.get("n", 1))
+                t.stun += int(op.get("turns", op.get("n", 1)))
                 self._on_stunned(t)
         elif kind == "soul":
             side = unit.side if op.get("side") == "self" else ("B" if unit.side == "A" else "A")
@@ -797,6 +838,29 @@ class Battle:
         elif kind == "flag_add_mult":
             unit.flags[op["name"]] = unit.flags.get(op["name"], 0) + int(round(
                 float(ctx.get("mult", 0.0)) * float(op.get("k", 100))))
+        elif kind == "super_mult_add":
+            # 超杀倍率永久 +v（记在精灵身上，_skill_for 取超杀时叠加）
+            unit.used["_super_mult_add"] = float(unit.used.get("_super_mult_add", 0.0)) + float(op["v"])
+        elif kind == "super_seal":
+            for t in targets:
+                t.flags["超杀封印"] = t.flags.get("超杀封印", 0) + int(op.get("n", 1))
+        elif kind == "revive_self":
+            fname = op.get("flag")
+            if fname:
+                unit.flags[fname] = unit.flags.get(fname, 0) - 1
+            if not unit.alive:
+                pct = float(op.get("pct", 1.0))
+                unit.alive = True
+                unit.hp = max(1.0, unit.max_hp * pct)
+                unit.shield = 0.0
+                unit.dots.clear()
+                unit.focus_until = None
+                unit.focus_src = None
+                unit.taunt = 0
+                unit.stun = 0
+                unit.confuse = 0
+                self._log(f"R{self.round} {unit.name}[{unit.side}] 复活 ({pct:.0%})")
+                self._fire("after_revive", unit)
         elif kind == "true_damage":
             # 毁灭伤害：无视防御/减伤，按攻击方双攻最大值 × v（split=合计均摊；v_flag=[flag, k] 按目标持有该 flag 次数 ×k）
             for t in targets:
@@ -912,10 +976,17 @@ class Battle:
         spec = u.spec  # type: ignore[attr-defined]
         form = u.flags.get("form")
         if form and spec.get("form_skills", {}).get(form, {}).get(kind):
-            return spec["form_skills"][form][kind]
-        if u.transformed and spec.get("transformed_skills", {}).get(kind):
-            return spec["transformed_skills"][kind]
-        return spec[kind]
+            sk = spec["form_skills"][form][kind]
+        elif u.transformed and spec.get("transformed_skills", {}).get(kind):
+            sk = spec["transformed_skills"][kind]
+        else:
+            sk = spec[kind]
+        if kind == "super":
+            bonus = float(u.used.get("_super_mult_add", 0.0))
+            if bonus:
+                sk = dict(sk)
+                sk["mult"] = float(sk["mult"]) + bonus
+        return sk
 
     def _visible_foes(self, att: Unit) -> list[Unit]:
         foes = self.foes(att)
@@ -946,6 +1017,10 @@ class Battle:
 
         if mode == "lowest_power_enemy":
             return sorted(foes, key=lambda f: (f.power, f.cell))[:max(1, n)]
+
+        if mode == "prefer_active":
+            # 优先攻击可以行动（无无法行动）的精灵
+            return sorted(foes, key=lambda f: (1 if f.stun > 0 else 0,) + key_single(f))[:max(1, n)]
 
         if mode == "all":
             return list(foes)
@@ -1144,6 +1219,10 @@ class Battle:
         if kind == "normal" and u.flags.get("回气储备", 0) > 0:
             u.flags["回气储备"] -= 1   # [回气储备]：出手前气势不足 100 则恢复至 100 → 第 1 回合也能超杀
             kind = "super"
+        if kind == "super" and u.flags.get("超杀封印", 0) > 0:
+            u.flags["超杀封印"] -= 1   # [超杀封印]：本次出手只能释放普攻
+            self._log(f"R{self.round} {u.name}[{u.side}] [超杀封印] 改为释放普攻")
+            kind = "normal"
         reserved = False
         if u.flags.get("连携储备", 0) > 0:   # [连携储备]：下 1 次出手后，获得[连携]
             u.flags["连携储备"] -= 1
@@ -1169,10 +1248,29 @@ class Battle:
         if skill.get("split_total") and targets:
             sk = dict(skill)
             sk["mult"] = float(skill["split_total"]) / len(targets)
+        fjmf_x = None
+        if u.flags.get("焚烬封魔", 0) > 0:
+            # [焚烬封魔]：本次攻击倍率降低至 100%，攻击后令目标受 原倍率×100% 双攻最大值毁灭伤害
+            u.flags["焚烬封魔"] -= 1
+            if sk is skill:
+                sk = dict(sk)
+            fjmf_x = float(sk["mult"])
+            sk["mult"] = 1.0
         for t in targets:
             if not u.alive:
                 break
             self._hit(u, t, sk, kind)
+        if fjmf_x is not None:
+            for t in targets:
+                if not t.alive:
+                    continue
+                dmg = u.top_atk() * fjmf_x
+                absorbed = min(t.shield, dmg)
+                t.shield -= absorbed
+                t.hp -= (dmg - absorbed)
+                self._log(f"R{self.round} {u.name} [焚烬封魔]毁灭伤害→{t.name} {dmg:,.0f} hp={max(0, t.hp):,.0f}")
+                if t.hp <= 0:
+                    self._kill(t, u)
         if u.flags.get("wide_strike", 0) > 0:
             u.flags["wide_strike"] -= 1
         u.acted_round = self.round
@@ -1298,6 +1396,9 @@ class Battle:
         for u in list(self.units):
             if u.alive:
                 self._fire("round_end", u)
+        for u in list(self.units):
+            if not u.alive:
+                self._fire("round_end_dead", u)
 
     def _apply_stage_rule(self) -> None:
         rule = self.stage.get("rule") or {}
