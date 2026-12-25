@@ -150,12 +150,71 @@
     return panel;
   }
 
+  function lineupSearch(lineup) {
+    if (!lineup) return '';
+    const parts = [lineup.title, lineup.note];
+    (lineup.sides || []).forEach((side) => {
+      parts.push(side.label);
+      (side.cells || []).forEach((cell) => {
+        if (cell) parts.push(cell.name, cell.meta);
+      });
+    });
+    return parts.filter(Boolean).join(' ');
+  }
+
+  function buildLineup(lineup) {
+    const wrap = make('div', 'lineup');
+    if (lineup.title) wrap.appendChild(make('h4', 'lineup-title', lineup.title));
+    if (lineup.note) wrap.appendChild(make('p', 'lineup-note', lineup.note));
+    const sides = make('div', 'lineup-sides');
+    (lineup.sides || []).forEach((side) => {
+      const box = make('div', 'lineup-side');
+      box.appendChild(make('div', 'lineup-label', side.label));
+      const grid = make('div', 'lineup-grid');
+      (side.cells || []).forEach((cell) => {
+        if (!cell) {
+          grid.appendChild(make('div', 'lineup-cell is-empty', '空位'));
+          return;
+        }
+        const a = make('a', 'lineup-cell');
+        a.href = `./spirits.html#id=${cell.id}`;
+        a.dataset.id = cell.id;
+        const img = document.createElement('img');
+        img.alt = '';
+        img.width = 36;
+        img.height = 36;
+        img.loading = 'lazy';
+        const thumbBase = `./data/thumbs/${Math.floor(Number(cell.id) / 2500)}/${cell.id}.webp`;
+        img.src = thumbBase;
+        let tries = 0;
+        img.addEventListener('error', () => {
+          if (tries < 2) {
+            tries += 1;
+            setTimeout(() => { img.src = `${thumbBase}?r=${tries}`; }, 800 * tries);
+          } else {
+            img.remove();
+          }
+        });
+        a.appendChild(img);
+        const textBox = make('span', 'lineup-text');
+        textBox.appendChild(make('span', 'lineup-name', cell.name));
+        if (cell.meta) textBox.appendChild(make('span', 'lineup-meta', cell.meta));
+        a.appendChild(textBox);
+        grid.appendChild(a);
+      });
+      box.appendChild(grid);
+      sides.appendChild(box);
+    });
+    wrap.appendChild(sides);
+    return wrap;
+  }
+
   function buildCard(item, sectionId) {
     const details = make('details', 'card');
     details.dataset.id = item.id;
     details.dataset.section = sectionId;
     details.dataset.search = normalize(
-      [item.title, item.lead, (item.tags || []).join(' '), (item.points || []).join(' ')].join(' ')
+      [item.title, item.lead, (item.tags || []).join(' '), (item.points || []).join(' '), lineupSearch(item.lineup)].join(' ')
     );
 
     const summary = document.createElement('summary');
@@ -173,6 +232,7 @@
     details.appendChild(summary);
 
     const body = make('div', 'card-body');
+    if (item.lineup) body.appendChild(buildLineup(item.lineup));
     const list = make('ul', 'points');
     item.points.forEach((p) => list.appendChild(make('li', '', p)));
     body.appendChild(list);

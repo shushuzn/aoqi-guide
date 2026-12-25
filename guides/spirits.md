@@ -2,7 +2,7 @@
 
 > 属性克制 · 职业分工 · 养成线。共 6 条。
 >
-> 资料更新至 2026-12-25（灵初时代（2025-05-30 开启），每周五版本更新）；精灵图鉴全量存档抓取于 2026-12-26。[← 返回 README](../README.md) · [在线攻略站](https://shushuzn.github.io/aoqi-guide/) · [精灵图鉴页](https://shushuzn.github.io/aoqi-guide/spirits.html)
+> 资料更新至 2026-12-26（灵初时代（2025-05-30 开启），每周五版本更新）；精灵图鉴全量存档抓取于 2026-12-26。[← 返回 README](../README.md) · [在线攻略站](https://shushuzn.github.io/aoqi-guide/) · [精灵图鉴页](https://shushuzn.github.io/aoqi-guide/spirits.html)
 
 ## 速查 A：八大神属性克制速查
 

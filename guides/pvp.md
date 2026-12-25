@@ -2,7 +2,7 @@
 
 > 排位规则 · 环境 Buff · 破阵思路。共 6 条。
 >
-> 资料更新至 2026-12-25（灵初时代（2025-05-30 开启），每周五版本更新）。[← 返回 README](../README.md) · [在线攻略站](https://shushuzn.github.io/aoqi-guide/)
+> 资料更新至 2026-12-26（灵初时代（2025-05-30 开启），每周五版本更新）。[← 返回 README](../README.md) · [在线攻略站](https://shushuzn.github.io/aoqi-guide/)
 
 ## 1. 2026 排位赛规则：4–5 周换届，奖励改成挑战进度
 

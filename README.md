@@ -5,7 +5,7 @@
 - **在线攻略站**：<https://shushuzn.github.io/aoqi-guide/>
 - **精灵图鉴全量存档**：<https://shushuzn.github.io/aoqi-guide/spirits.html>
 - **截图识精灵**：<https://shushuzn.github.io/aoqi-guide/scan.html>
-- **资料更新至**：2026-12-25（攻略）· 2026-12-26（精灵图鉴存档）
+- **资料更新至**：2026-12-26（攻略）· 2026-12-26（精灵图鉴存档）
 
 > 只收**页游**内容。整理时已剔除《奥奇传说》手游来源（TapTap 官方论坛、4399 手机站等）与手游术语（神曜、灵纹、源起等）。页游每周五版本更新，之后的数值、Buff 与关卡环境可能变化。
 
@@ -15,18 +15,18 @@
 | --- | --- | --- |
 | 新手开荒 | [guides/beginner.md](guides/beginner.md) | 起步顺序、新手副本与 21 天福利、资源渠道、每周节奏、开荒星神配置 |
 | 精灵图鉴与培养 | [guides/spirits.md](guides/spirits.md) | 八大神属性克制速查、极限战斗力榜、11 个职业分工、品级、星神槽与星轮突破、通灵师与主 C |
-| PVE 关卡打法 | [guides/pve.md](guides/pve.md) | 灵初时代新机制、挑战通用流程、当周挑战实例（灵初暗龙 / 璨金 / 希望 / 亚咪等）、永恒战场、日常产出 |
+| PVE 关卡打法 | [guides/pve.md](guides/pve.md) | 灵初时代新机制、挑战通用流程、当周挑战实例（灵初暗龙 / 璨金 / 希望 / 亚咪 / 灵初温全民挑战第 1 阵 等）、永恒战场、日常产出 |
 | 竞技场 PVP | [guides/pvp.md](guides/pvp.md) | 排位赛换届规则、奖章兑换、2026 冬环境 Buff、破阵思路、平民排位 |
 | 精灵图鉴全量存档 | [docs/spirits.html](docs/spirits.html) · [docs/data/spirits-index.json](docs/data/spirits-index.json) | 官网「精灵大全」3552 只精灵逐只抓取：技能表、成长故事、强化推荐、职业 / 属性 / 极限战力 / 极限属性 + 官方头图 3552 张 |
 | 截图识精灵 | [docs/scan.html](docs/scan.html) · [docs/data/spirits-avatars.json](docs/data/spirits-avatars.json) | 上传游戏布阵 / 仓库截图，点一下或框住方形精灵头像即可认出是哪只精灵（1305 只头像指纹） |
 
-另附：[来源与参考](sources.md)（24 条攻略来源 + 5 条图鉴存档 / 识图来源，逐条标注日期、链接与用途）。
+另附：[来源与参考](sources.md)（25 条攻略来源 + 5 条图鉴存档 / 识图来源，逐条标注日期、链接与用途）。
 
 ## 在线攻略站
 
 `docs/` 是 GitHub Pages 站点（纯静态 HTML / CSS / JS，无外部依赖）：
 
-- 24 条攻略卡片，按四个板块分 tab，支持关键词搜索（标题命中会自动展开）
+- 25 条攻略卡片，按四个板块分 tab，支持关键词搜索（标题命中会自动展开）
 - 常显面板：八大神属性克制速查、官网极限战斗力榜头部 4 只
 - 每条攻略可展开看要点、来源日期与原链接
 - 「复制提问」/「复制配阵提问」：一键复制提问话术，粘贴到豆包等 AI 助手继续问
