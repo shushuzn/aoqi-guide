@@ -8,6 +8,7 @@
   const THEME_KEY = 'aoqi-guide-theme';
   const PAGE_SIZE = 60;
   const BUCKET_SIZE = 2500;
+  const THUMB_RETRY = 2;     // GitHub Pages 短时间并发小图偶发 503：头图失败延迟重试次数
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const state = {
@@ -243,7 +244,16 @@
     thumb.decoding = 'async';
     thumb.alt = '';
     thumb.src = localThumbUrl(r.id);
-    thumb.addEventListener('error', () => thumb.remove());
+    let thumbTries = 0;
+    thumb.addEventListener('error', () => {
+      if (thumbTries < THUMB_RETRY) {
+        thumbTries += 1;
+        const base = localThumbUrl(r.id);
+        setTimeout(() => { thumb.src = `${base}?r=${thumbTries}`; }, 800 * thumbTries);
+      } else {
+        thumb.remove();
+      }
+    });
     btn.appendChild(thumb);
 
     const body = make('span', 'sp-card-body');
@@ -354,9 +364,15 @@
       img.loading = 'lazy';
       img.decoding = 'async';
       if (!rec.thumb) img.referrerPolicy = 'no-referrer';
-      /* 本地存档头图失败 → 回退官网图床缩略图 → 再失败隐藏 */
+      /* 本地存档头图失败 → 先延迟重试（GitHub Pages 偶发 503）→ 回退官网图床缩略图 → 再失败隐藏 */
+      let thumbTries = 0;
       img.addEventListener('error', () => {
         const step = img.dataset.fallback || '0';
+        if (step === '0' && rec.thumb && thumbTries < THUMB_RETRY) {
+          thumbTries += 1;
+          setTimeout(() => { img.src = `./data/${rec.thumb}?r=${thumbTries}`; }, 800 * thumbTries);
+          return;
+        }
         if (step === '0' && rec.thumb && rec.img) {
           img.dataset.fallback = '1';
           img.referrerPolicy = 'no-referrer';

@@ -14,6 +14,7 @@
   const TOP_N = 8;
   const CLICK_BOX = 0.075;     // 点击头像时自动框的方框边长（占画布宽度）
   const TAP_MOVE = 8;          // 按下→松开移动超过这么多像素算“拖框”，否则算“点击”
+  const THUMB_RETRY = 2;       // GitHub Pages 短时间并发小图偶发 503：候选缩略图失败延迟重试次数
 
   const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -205,8 +206,17 @@
       img.height = 52;
       img.loading = 'lazy';
       img.alt = '';
-      img.src = `./data/thumbs/${Math.floor(Number(r.id) / BUCKET_SIZE)}/${r.id}.webp`;
-      img.addEventListener('error', () => img.remove());
+      const thumbBase = `./data/thumbs/${Math.floor(Number(r.id) / BUCKET_SIZE)}/${r.id}.webp`;
+      img.src = thumbBase;
+      let thumbTries = 0;
+      img.addEventListener('error', () => {
+        if (thumbTries < THUMB_RETRY) {
+          thumbTries += 1;
+          setTimeout(() => { img.src = `${thumbBase}?r=${thumbTries}`; }, 800 * thumbTries);
+        } else {
+          img.remove();
+        }
+      });
       a.appendChild(img);
 
       const body = document.createElement('span');
