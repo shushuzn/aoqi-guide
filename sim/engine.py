@@ -119,6 +119,7 @@ class Unit:
     alive: bool = True
     # 状态
     stun: int = 0
+    confuse: int = 0
     immune: int = 0
     taunt: int = 0
     focus_until: Optional[int] = None
@@ -202,6 +203,7 @@ class Battle:
         self.counter_pool = {"A": 0.0, "B": 0.0}   # 属性克制的攻击伤害累计（% 倍率）
         self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次
         self._link_depth = 0
+        self.pending_revives: list = []              # [uid, pct, round] 延迟复活（[时光回溯]）
 
     # ---------------- 构建 ----------------
     def _make_unit(self, side: str, cell: int, sid: str) -> Unit:
@@ -327,6 +329,23 @@ class Battle:
                 return False
         if "col_ne" in cond and unit.cell % 3 == cond["col_ne"]:
             return False
+        if "target_dead" in cond:
+            t = ctx.get("target")
+            dead = t is not None and not t.alive
+            if bool(cond["target_dead"]) != dead:
+                return False
+        if "any_ally_dead" in cond:
+            has = any(not x.alive for x in self.by_side[unit.side])
+            if has != bool(cond["any_ally_dead"]):
+                return False
+        if "no_ally_focus" in cond and cond["no_ally_focus"]:
+            if any(a.alive and a.focus_until is not None and self.round <= a.focus_until
+                   for a in self.by_side[unit.side]):
+                return False
+        if "team_attr_count_gte" in cond:
+            attrs, n = cond["team_attr_count_gte"]
+            if sum(1 for x in self.by_side[unit.side] if x.alive and x.attr in attrs) < int(n):
+                return False
         if "once" in cond:
             key = "once:" + cond["once"]
             if unit.used.get(key):
@@ -418,6 +437,16 @@ class Battle:
         if who == "enemy_soulmaster":
             sm = self._soul_master("B" if unit.side == "A" else "A")
             return [sm] if sm and sm.alive else []
+        if who == "team_role":
+            role = (op or {}).get("role", "")
+            return [x for x in self.allies(unit) if role in x.role]
+        if who == "enemy_front_same_row":
+            row = [x for x in self.foes(unit) if x.cell // 3 == unit.cell // 3]
+            row.sort(key=lambda x: x.cell)
+            return row[:1]
+        if who == "ally_same_row_or_col":
+            return [x for x in self.allies(unit)
+                    if x.cell // 3 == unit.cell // 3 or x.cell % 3 == unit.cell % 3]
         if who == "last4_balance_ally":
             # 站位最后的 4 位神平衡精灵（不含自己）
             al = [x for x in self.allies(unit)
@@ -483,6 +512,22 @@ class Battle:
                         t.heal_decay.pop(0)
                 t.hp = min(t.max_hp, t.hp + amt)
                 self._fire("after_heal", t, {"src": unit})
+        elif kind == "heal_flat":
+            for t in targets:
+                amt = float(op["v"])
+                if t.heal_decay:
+                    ent = t.heal_decay[0]
+                    amt = max(0.0, amt - ent[0] * ent[1])
+                    ent[2] -= 1
+                    if ent[2] <= 0:
+                        t.heal_decay.pop(0)
+                t.hp = min(t.max_hp, t.hp + amt)
+                self._fire("after_heal", t, {"src": unit})
+        elif kind == "confuse":
+            for t in targets:
+                t.confuse += int(op.get("n", 1))
+        elif kind == "next_round_revive":
+            self.pending_revives.append([unit.uid, float(op.get("pct", 1.0)), self.round + 1])
         elif kind == "heal_decay":
             for t in targets:
                 t.heal_decay.append([float(op.get("pct", 0.0)), unit.max_hp, int(op.get("n", 1))])
@@ -517,9 +562,10 @@ class Battle:
             for t in targets:
                 t.flags[name] = t.flags.get(name, 0) + int(op.get("add", 1))
         elif kind == "grant_revive":
-            for a in self.allies(unit):
-                if a.sid == op["sid"]:
-                    a.revives.append({"pct": float(op["pct"]), "times": int(op.get("n", 1))})
+            if op.get("sid") is not None:
+                targets = [a for a in self.allies(unit) if a.sid == op["sid"]]
+            for a in targets:
+                a.revives.append({"pct": float(op["pct"]), "times": int(op.get("n", 1))})
         elif kind == "soul_drain_tag":
             tag, cap = op.get("tag", ""), int(op.get("cap", 99))
             cnt = sum(1 for a in self.allies(unit) if tag in a.spec.get("tags", []))
@@ -788,7 +834,9 @@ class Battle:
                 u.focus_until = None
                 u.taunt = 0
                 u.stun = 0
+                u.confuse = 0
                 self._log(f"R{self.round} {u.name}[{u.side}] 复活 ({rv['pct']:.0%}, 剩 {rv['times']} 次)")
+                self._fire("after_revive", u)
                 return
         u.alive = False
         u.hp = 0.0
@@ -796,6 +844,7 @@ class Battle:
         u.focus_until = None
         u.focus_src = None
         u.taunt = 0
+        u.confuse = 0
         for x in self.units:            # 「死亡时移除」的[集中·全体]
             if x.focus_src == u.uid:
                 x.focus_until = None
@@ -825,11 +874,17 @@ class Battle:
             u.flags["连携储备"] -= 1
             reserved = True
         skill = self._skill_for(u, kind)
-        targets = self._pick_targets(u, skill)
         u.used["_counter_acc"] = 0.0
-        self._fire("before_act", u, {"skill": skill, "kind": kind,
-                                     "target": targets[0] if targets else None})
-        targets = self._pick_targets(u, skill)  # before_act 可能改了状态（如[嘲讽]），重取
+        if u.confuse > 0:
+            # [灵力迷惑]：本次出手的全部目标改为自身
+            u.confuse -= 1
+            self._log(f"R{self.round} {u.name}[{u.side}] [灵力迷惑] 改为攻击自身")
+            targets = [u]
+        else:
+            targets = self._pick_targets(u, skill)
+            self._fire("before_act", u, {"skill": skill, "kind": kind,
+                                         "target": targets[0] if targets else None})
+            targets = self._pick_targets(u, skill)  # before_act 可能改了状态（如[嘲讽]），重取
         for t in targets:
             if not u.alive:
                 break
@@ -871,6 +926,22 @@ class Battle:
 
     def _round_start(self) -> None:
         self.link_gained = {"A": 0, "B": 0}
+        for ent in list(self.pending_revives):
+            uid, pct, rnd = ent
+            if self.round >= rnd:
+                self.pending_revives.remove(ent)
+                u = self.units[uid]
+                if not u.alive:
+                    u.alive = True
+                    u.hp = max(1.0, u.max_hp * pct)
+                    u.shield = 0.0
+                    u.dots.clear()
+                    u.focus_until = None
+                    u.taunt = 0
+                    u.stun = 0
+                    u.confuse = 0
+                    self._log(f"R{self.round} {u.name}[{u.side}] 延迟复活 ({pct:.0%})")
+                    self._fire("after_revive", u)
         for u in list(self.units):
             if u.alive:
                 self._fire("round_start", u)
@@ -916,6 +987,9 @@ class Battle:
                 if acted:
                     gain = int(cfg["round_end_gain"]) + int(cfg.get("round_end_gain_each", 0)) * len(acted)
                     self._gain_soul(side, gain)
+        for u in list(self.units):
+            if u.alive:
+                self._fire("round_end", u)
 
     def _apply_stage_rule(self) -> None:
         rule = self.stage.get("rule") or {}

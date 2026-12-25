@@ -556,6 +556,188 @@ def main() -> int:
     b._take_turn(js)
     check("解神亦: 超杀后再获 1 次 50% 复活", len(js.revives) == 2, str(len(js.revives)))
 
+    # --- 14. 逐只整段建模第 5 批（15 只）---
+    batch5 = ["321195", "321858", "318778", "321262", "321580", "321196", "321261",
+              "321263", "321856", "322178", "322228", "321980", "320853", "320855", "321353"]
+    check("models: 第 5 批已入 models/", all(x in sp for x in batch5))
+    check("models: 第 5 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch5))
+
+    # 神源神女：生命×1.65
+    b = Battle(rules, {}, [(0, "321195")], [(4, "321760")], max_rounds=1)
+    sn = [u for u in b.units if u.sid == "321195"][0]
+    b._fire("battle_start", sn)
+    check("神源神女: 生命×1.65", abs(sn.max_hp - sp["321195"]["stats"]["life"] * 1.65) < 1, str(sn.max_hp))
+
+    # 解神·赤：初始 1 次 50% 复活 + 超杀后每击再获 1 次（共 3 次）
+    b = Battle(rules, {}, [(0, "321858")], [(4, "321760")], max_rounds=2)
+    ch = [u for u in b.units if u.sid == "321858"][0]
+    check("解神赤: 初始 1 次 50% 复活", len(ch.revives) == 1 and ch.revives[0]["pct"] == 0.5)
+    b.round = 2
+    b._take_turn(ch)
+    check("解神赤: 超杀后 +1 次 50% 复活", len(ch.revives) == 2, str(len(ch.revives)))
+
+    # 诺亚：2/3 目标；击杀降敌阵 1 魂；死亡→下回合满血复活→获 1 次连携
+    check("诺亚: 普攻 2 目标 / 超杀 3 目标",
+          sp["318778"]["normal"]["targets"] == 2 and sp["318778"]["super"]["targets"] == 3)
+    b = Battle(rules, {}, [(0, "318778")], [(4, "321760"), (5, "320511")], max_rounds=2)
+    noah = [u for u in b.units if u.sid == "318778"][0]
+    victim = [u for u in b.units if u.sid == "321760"][0]
+    sm = [u for u in b.units if u.sid == "320511"][0]
+    sm.hp = sm.st["life"] = 9000000.0
+    sm.soul = 5
+    victim.hp = 1.0
+    b.round = 1
+    b._take_turn(noah)
+    check("诺亚: 击杀后降敌阵 1 魂（含首次死亡 +2）", not victim.alive and sm.soul == 6, str(sm.soul))
+    b._kill(noah)
+    check("诺亚: 死亡后下回合前不在场", not noah.alive)
+    b.round = 2
+    b._round_start()
+    check("诺亚: 时光回溯满血复活且获 1 次连携",
+          noah.alive and abs(noah.hp - noah.max_hp) < 1 and noah.used.get("_links", 0) == 1,
+          f"{noah.alive} {noah.hp:.0f} {noah.used}")
+
+    # 蜜蕊可：超杀后给血量最低友军回自身 50% 生命（3 次）
+    b = Battle(rules, {}, [(0, "321262"), (1, "321760")], [(4, "321943")], max_rounds=2)
+    mrk = [u for u in b.units if u.sid == "321262"][0]
+    ally = [u for u in b.units if u.sid == "321760"][0]
+    ally.hp = 100000.0
+    b.round = 2
+    b._take_turn(mrk)
+    check("蜜蕊可: 超杀后最低血友军回自身50%生命",
+          abs(ally.hp - (100000.0 + mrk.max_hp * 0.5)) < 1, f"{ally.hp:.0f}")
+
+    # 夕：进战 100% 灵盾 + 受伤-40%；超杀后 +50% 灵盾（3 次）、己阵魂 +4、集中 2 回合
+    b = Battle(rules, {}, [(0, "321580"), (1, "320511")], [(4, "321760")], max_rounds=3)
+    xi = [u for u in b.units if u.sid == "321580"][0]
+    sm = [u for u in b.units if u.sid == "320511"][0]
+    sm.soul = 0
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("夕: 进战 100% 灵盾 + 受伤-40%",
+          abs(xi.shield - xi.max_hp) < 1 and xi.mod_sum("taken", 1) == -0.4, f"{xi.shield:.0f}")
+    b.round = 2
+    b._take_turn(xi)
+    check("夕: 超杀后 +50% 灵盾 + 己阵魂+4 + 集中 2 回合",
+          abs(xi.shield - xi.max_hp * 1.5) < 1 and sm.soul == 4 and xi.focus_until == 4,
+          f"{xi.shield:.0f} soul={sm.soul} focus={xi.focus_until}")
+    b.round = 3
+    b._take_turn(xi)
+    check("夕: 已有集中时不重复获得（集中不延长）", xi.focus_until == 4, str(xi.focus_until))
+
+    # 阿瑞斯：受伤-45%；前 3 回合开始回 80% 生命；超杀后 +200 格挡之力
+    b = Battle(rules, {}, [(0, "321196")], [(4, "321760")], max_rounds=2)
+    ars = [u for u in b.units if u.sid == "321196"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    ars.hp = ars.max_hp * 0.1
+    b.round = 1
+    b._round_start()
+    check("阿瑞斯: 受伤-45% + 回合开始回80%生命",
+          ars.mod_sum("taken", 1) == -0.45 and abs(ars.hp - ars.max_hp * 0.9) < 1,
+          f"{ars.mod_sum('taken',1)} {ars.hp:.0f}")
+    b.round = 2
+    b._take_turn(ars)
+    check("阿瑞斯: 超杀后 +200 格挡之力", ars.flags.get("格挡之力") == 200, str(ars.flags))
+
+    # 路西法：初始 1 次 50% 复活；超杀后目标灵力枷锁（无法行动）；攻击前降目标格挡之力 400；己阵神火≥2 → 同横排首位敌阵受伤+80%
+    b = Battle(rules, {}, [(3, "321856"), (4, "321984")], [(4, "321760"), (0, "321943")], max_rounds=2)
+    lxf = [u for u in b.units if u.sid == "321856"][0]
+    front = [u for u in b.units if u.sid == "321760"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    front.st["life"] = 9000000.0
+    front.hp = 9000000.0
+    check("路西法: 己阵神火≥2 → 同横排首位敌阵受伤+80% + 初始 1 次复活",
+          front.mod_sum("taken", 1) == 0.8 and len(lxf.revives) == 1,
+          f"{front.mod_sum('taken',1)} {len(lxf.revives)}")
+    b.round = 2
+    b._take_turn(lxf)
+    stunned = [u for u in b.by_side["B"] if u.stun == 1 and u.flags.get("格挡之力") == -400]
+    check("路西法: 超杀后目标无法行动 + 攻击前目标格挡之力 -400",
+          len(stunned) == 1, str([(u.sid, u.stun, u.flags) for u in b.by_side["B"]]))
+
+    # 碎空：2 次 100% 复活；超杀后 +1 次；英雄技属性光环；神幻/神无极≥4 恢复生命后全阵暴伤+40%
+    b = Battle(rules, {}, [(0, "322178"), (1, "322228"), (2, "321195"), (3, "322332")], [(4, "321760")], max_rounds=2)
+    sk = [u for u in b.units if u.sid == "322178"][0]
+    check("碎空: 初始 2 次 100% 复活", sk.revives and sk.revives[0]["pct"] == 1.0 and sk.revives[0]["times"] == 2,
+          str(sk.revives))
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("碎空: 英雄技光环 五维+50000 / 伤害+25% / 受伤-20%",
+          sk.st["pa"] == sp["322178"]["stats"]["pa"] + 50000 and sk.mod_sum("dealt", 1) == 0.25
+          and sk.mod_sum("taken", 1) == -0.2, f"{sk.st['pa']} {sk.mod_sum('dealt',1)} {sk.mod_sum('taken',1)}")
+    b._fire("after_heal", sk, {})
+    check("碎空: 神幻/神无极≥4 恢复生命后全阵暴伤提升40%",
+          all(u.flags.get("暴伤提升·40%") == 1 for u in b.by_side["A"]), str(sk.flags))
+    b.round = 2
+    b._take_turn(sk)
+    check("碎空: 超杀后 +1 次 100% 复活", sum(x["times"] for x in sk.revives) == 3, str(sk.revives))
+
+    # 卡拉：1 次 50% 复活；超杀后 +1 次复活、2 次糖衣恶咒、降敌阵 3 魂；受非克制攻击后降敌阵 1 魂
+    b = Battle(rules, {}, [(0, "322228")], [(4, "321760"), (5, "320511")], max_rounds=2)
+    kl = [u for u in b.units if u.sid == "322228"][0]
+    sm = [u for u in b.units if u.sid == "320511"][0]
+    sm.hp = sm.st["life"] = 9000000.0
+    sm.soul = 10
+    check("卡拉: 初始 1 次 50% 复活", len(kl.revives) == 1)
+    b.round = 2
+    b._take_turn(kl)
+    check("卡拉: 超杀后 +1 次复活 + 2 次糖衣恶咒 + 降 3 魂",
+          len(kl.revives) == 2 and kl.flags.get("糖衣恶咒") == 2 and sm.soul == 7,
+          f"{len(kl.revives)} {kl.flags} {sm.soul}")
+    b._fire("after_damaged", kl, {"elem": 1.0})
+    check("卡拉: 受非克制攻击后降敌阵 1 魂", sm.soul == 6, str(sm.soul))
+    b._fire("after_damaged", kl, {"elem": 1.5})
+    check("卡拉: 受克制攻击不降魂", sm.soul == 6, str(sm.soul))
+
+    # 阿里阿德涅：超杀后 +1 次 50% 复活 + 目标灵力迷惑（下回合打自己）；神攻友军 全伤提升·3000；回合结束 凛冬灵力+1
+    b = Battle(rules, {}, [(0, "321980"), (1, "321814")], [(4, "321760")], max_rounds=2)
+    al = [u for u in b.units if u.sid == "321980"][0]
+    atk_ally = [u for u in b.units if u.sid == "321814"][0]
+    foe = [u for u in b.units if u.sid == "321760"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("阿里阿德涅: 己阵神攻获全伤提升·3000", atk_ally.flags.get("全伤提升·3000") == 1, str(atk_ally.flags))
+    b.round = 2
+    b._take_turn(al)
+    check("阿里阿德涅: 超杀后 +1 次 50% 复活 + 目标灵力迷惑",
+          len(al.revives) == 1 and foe.confuse == 1, f"{len(al.revives)} {foe.confuse}")
+    foe_hp0 = foe.hp
+    b._take_turn(foe)
+    check("阿里阿德涅: 灵力迷惑目标下次出手打自己",
+          foe.confuse == 0 and foe.hp < foe_hp0, f"{foe.confuse} {foe.hp:.0f}/{foe_hp0:.0f}")
+    b._round_end()
+    check("阿里阿德涅: 回合结束获 1 点凛冬灵力", al.flags.get("凛冬灵力") == 1, str(al.flags))
+
+    # 乐蒂：无死亡→同横排/同纵列获 40% 复活；有死亡→最低血 6 位回自身 30% 生命；咒缚之力≥200→+100 万生命
+    b = Battle(rules, {}, [(0, "320853"), (1, "321760"), (8, "321943")], [(4, "322228")], max_rounds=2)
+    lt = [u for u in b.units if u.sid == "320853"][0]
+    a1 = [u for u in b.units if u.sid == "321760"][0]
+    a8 = [u for u in b.units if u.sid == "321943"][0]
+    b.round = 2
+    b._take_turn(lt)
+    check("乐蒂: 无死亡时自身与同横排/同纵列友军获 40% 复活，不同排不同列不获",
+          len(lt.revives) == 1 and lt.revives[0]["pct"] == 0.4
+          and len(a1.revives) == 1 and len(a8.revives) == 0,
+          f"{len(lt.revives)} {len(a1.revives)} {len(a8.revives)}")
+    b._kill(a8)
+    lt.hp = lt.max_hp * 0.1
+    a1.hp = a1.max_hp * 0.5
+    b.round = 3
+    b._take_turn(lt)
+    check("乐蒂: 有死亡时最低血友军回自身30%生命（不再发复活）",
+          abs(lt.hp - (lt.max_hp * 0.1 + lt.max_hp * 0.3)) < 1 and len(lt.revives) == 1,
+          f"{lt.hp:.0f}/{lt.max_hp:.0f} {len(lt.revives)}")
+    lt.hp = 1.0
+    lt.flags["咒缚之力"] = 200
+    b._fire("battle_start", lt)
+    check("乐蒂: 咒缚之力≥200 进战额外 +1000000 生命",
+          abs(lt.hp - (1.0 + 1000000.0)) < 1, f"{lt.hp:.0f}")
+    check("乐蒂: 三只同技能模型都在", all(sp[x]["normal"]["mult"] == 2.0 and sp[x]["super"]["mult"] == 2.0
+                                       for x in ("320853", "320855", "321353")))
+
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}: {FAILS}")

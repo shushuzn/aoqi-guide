@@ -53,22 +53,22 @@ sim/
 
 - 时机 `on`：`battle_start` / `round_start` / `before_act`（出手前，带 `target`）/ `after_act`（出手后，带 `target`）/
   `before_damage`（成为攻击目标时，带 `mult`/`elem`）/ `ally_before_damage`（己阵任一精灵受击前，全队触发）/
-  `after_damaged`（受击后存活）/ `after_hit`（攻击命中后，`ctx.elem` 为本次属性倍率）/ `after_heal`（恢复生命值后）/ `after_transmigrate`（通灵后）/ `on_death`。
+  `after_damaged`（受击后存活）/ `after_hit`（攻击命中后，`ctx.elem` 为本次属性倍率）/ `after_heal`（恢复生命值后）/ `after_transmigrate`（通灵后）/ `after_revive`（复活后）/ `round_end`（完整回合结束）/ `on_death`。
 - 条件 `cond`：`round_le` / `round_ge` / `kind`（只看普攻/超杀）/ `mult_gte` / `elem_le` / `elem_gte` /
   `has_shield` / `hp_below`（比例）/ `hp_gte_v` / `hp_lt_v` / `alive` / `flag_pos` / `flag_unset` /
   `flag_gte`（`[name, v]` 或多组）/ `transformed` / `col` / `col_ne` / `team_has_sid` /
-  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `target_role_in` / `target_role_not_in` / `once` / `once_per_round` / `per_round_max`。
+  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `team_attr_count_gte`（`[attrs, n]` 己阵该属性数量）/ `target_role_in` / `target_role_not_in` / `target_dead` / `any_ally_dead` / `no_ally_focus` / `once` / `once_per_round` / `per_round_max`。
 - 效果 `op`：`mod_dealt` 伤害提升、`mod_taken` 受伤降低(负)/提升(正)、`hit_mod` 按受击次数计数的增减伤
   （`hits` 次后失效）、`stat_add`/`stat_mul`、`shield` 灵盾、`shield_flat` 固定值灵盾、`hp_loss` 扣血、
   `flat_dealt` [固伤提升]、`attr_counter` 属性变为克制目标、`true_damage` 毁灭伤害（`split: true` 时在目标横排均摊）、`shield_src` 按来源生命上限比例给盾、`stun` 无法行动、
   `soul` 加/减通灵之魂、`counter_to_soul` 按克制伤害累计换算魂、`soul_silence` [命运渺远]、
-  `heal`、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
+  `heal`、`heal_flat` 固定值回血、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
   `immune` 免疫 1 次受击、`dot` 持续伤害、
-  `stealth` 隐身、`form` 变形态、`flag` 计数、`flag_add_mult`、`link` [连携]、`grant_revive`、`soul_drain_tag`。
+  `stealth` 隐身、`form` 变形态、`flag` 计数、`flag_add_mult`、`link` [连携]、`grant_revive`（带 `sid` 给该 sid 友军，不写 `sid` 时按 `who`）、`confuse` [灵力迷惑]（下次出手打自己）、`next_round_revive` [时光回溯]（下回合开始满血复活）、`soul_drain_tag`。
 - 选谁 `who`：`self` / `team` / `target` / `attacker` / `defender` / `lowest_ally`（`n` 位）/ `top_hp_ally` /
   `lowest_ally_same_col` / `lowest_row_ally`（同横排血量最低友军，`n` 位）/ `row_ally_front`（同横排、可按 `attrs` 过滤）/ `ally_sid` / `team_attr`（按 `attrs` 过滤，不写 `n` 即全体）/
-  `allies_same_sid` / `next_role_ally` / `top_hp_enemy` / `target_row`（目标所在横排全部）/ `enemy_same_row_ends` / `enemy_same_cell` /
-  `enemy_front_each_row` / `enemy_team` / `enemy_soulmaster` / `last4_balance_ally`。
+  `allies_same_sid` / `next_role_ally` / `team_role`（按职业过滤友军）/ `top_hp_enemy` / `target_row`（目标所在横排全部）/ `enemy_front_same_row`（同横排首位敌军）/ `enemy_same_row_ends` / `enemy_same_cell` /
+  `enemy_front_each_row` / `enemy_team` / `enemy_soulmaster` / `ally_same_row_or_col`（与自身同横排或同纵列的友军）/ `last4_balance_ally`。
 - 引擎原生状态（写在 `flags` 里）：`extra_actions`（额外出手，每大回合受 `extra_action_cap` 限制）、
   `wide_strike`（[广域打击] 目标数 +N，出手后消耗）、`回气储备`（出手前补满气势 → 第 1 回合也能超杀）、
   `连携储备`（下 1 次出手后获得 1 次[连携]）、`form`（变形态）。
