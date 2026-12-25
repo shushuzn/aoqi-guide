@@ -97,7 +97,7 @@ def validate_pool(rules: dict, pool: list[str], slots: int) -> None:
     unplayable = [f"{s}({sp[s]['name']})" for s in pool
                   if not (sp[s].get("normal") and sp[s].get("super"))]
     if unplayable:
-        raise SystemExit("这些精灵没有可用的普攻/超杀规则（未自动解析或图鉴无技能），不能参战：\n  "
+        raise SystemExit("这些精灵没有可用的普攻/超杀模型（还没建模或图鉴无技能），不能参战：\n  "
                          + "\n  ".join(unplayable))
     if len(pool) < slots:
         raise SystemExit(f"候选池只有 {len(pool)} 只，不够上阵 {slots} 只")
@@ -282,7 +282,6 @@ def render_grid(state: tuple, rules: dict) -> list[str]:
 def main(argv=None):
     ap = argparse.ArgumentParser(description="奥奇传说 布阵求解器")
     ap.add_argument("--stage", default="wen1", help="关卡文件（sim/stages/<stage>.json）")
-    ap.add_argument("--rules", default=None, help="规则文件（sim/rules/<rules>.json），默认同 --stage")
     ap.add_argument("--own", default=None, help="我方候选池：逗号分隔的精灵 id，覆盖 stage.own_pool")
     ap.add_argument("--own-file", default=None, help="我方候选池 JSON 文件（sid 列表 / {own_pool:[...]}）")
     ap.add_argument("--enemy", default=None, help="敌阵覆盖：'0:319150,1:319059,...'（cell:sid）")
@@ -295,7 +294,7 @@ def main(argv=None):
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
-    rules = load_rules(args.rules or args.stage)
+    rules = load_rules()          # sim/models/：一只精灵一个模型文件
     stage = load_stage(args.stage)
     if args.enemy:
         enemy = parse_enemy(args.enemy)
@@ -329,10 +328,6 @@ def main(argv=None):
         if v:
             n_variants *= len(v)
     use_enum = n_combos * min(n_variants, 2) <= ENUM_LIMIT
-
-    if "自动翻译" in (rules.get("title") or "") or rules.get("schema") == "aoqi-sim-rules/2":
-        if not args.quiet:
-            print("注意：这份规则是自动翻译生成的（只翻明确句式+无条件数值），未建模的句子没进模型，见规则里的 parse.unparsed / coverage。")
 
     results = []
     if use_enum:
@@ -396,7 +391,7 @@ def main(argv=None):
     if args.out:
         out = {
             "stage": args.stage,
-            "rules": args.rules or args.stage,
+            "rules": "sim/models",
             "policy": args.policy,
             "seed": args.seed,
             "restarts": args.restarts,

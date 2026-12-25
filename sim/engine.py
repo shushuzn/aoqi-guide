@@ -1,6 +1,7 @@
 """奥奇传说（灵初时代）确定性战斗规则引擎 v0。
 
-设计目标：把精灵技能原文翻译成**可执行的规则**（``sim/rules/*.json``），
+设计目标：**每只精灵单独一份模型**（``sim/models/<sid>.json``）——整段技能原文逐只手工翻译成
+可执行规则，
 给布阵求解器（``sim/solve.py``）提供可重复的对战模拟，从而让程序算出
 「这一关怎么摆才能赢」。
 
@@ -14,7 +15,7 @@
 * 通灵：按通灵技写的魂来源累计，满魂即通灵（被 [命运渺远] 压制时不通灵）；通灵给 30% 生命上限灵盾并立刻出手 1 次。
 * 目标：默认「血最少优先」（斩杀），可换 policy（threat / soul）。
 * 每只精灵只翻译**写死的数值与状态**；概率类（暴击率、格挡率、破击率）与
-  需要临场选人的效果（契约召唤、幻梦成真、星月同辉等）逐条记在 rules 的 ``notes`` 里，不进模型。
+  需要临场选人的效果（契约召唤、幻梦成真、星月同辉等）逐条记在模型文件的 ``notes`` 里，不进模型。
 """
 
 from __future__ import annotations
@@ -62,8 +63,29 @@ def sim_dir() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def load_rules(name: str = "wen1") -> dict:
-    return load_json(os.path.join(sim_dir(), "rules", f"{name}.json"))
+def load_models() -> dict:
+    """读 sim/models/ 下「每只精灵一份」的模型文件，合成引擎用的 rules 结构。
+
+    每只精灵一个文件（sim/models/<sid>.json），内含整段技能原文 + 逐只人工翻译的可执行模型；
+    不再有自动翻译或批量规则包。
+    """
+    d = os.path.join(sim_dir(), "models")
+    spirits: dict = {}
+    for fn in sorted(os.listdir(d)):
+        if not fn.endswith(".json"):
+            continue
+        m = load_json(os.path.join(d, fn))
+        sid = str(m.get("sid") or fn[:-5])
+        spec = dict(m)
+        spec.pop("skills", None)      # 原文留作对照，不进引擎
+        spec.pop("sid", None)
+        spirits[sid] = spec
+    return {"schema": "aoqi-sim-models/1", "spirits": spirits}
+
+
+def load_rules(name: str | None = None) -> dict:
+    """兼容旧调用名：现在统一读 sim/models/（一只精灵一份）。"""
+    return load_models()
 
 
 def load_stage(name: str = "wen1") -> dict:

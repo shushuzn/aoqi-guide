@@ -2,8 +2,8 @@
 """sim 自测：`python3 sim/test_sim.py`。
 
 不依赖第三方库。断言：
-  - 16 只精灵的规则完整性 + 引擎的机械行为（规则生效、开局触发、沉默、复活）；
-  - 全灵初自动翻译（sim/translate.py → rules/lingchu.json）的结构与覆盖率；
+  - sim/models/ 每只精灵一份模型文件（含整段技能原文 + 可执行模型）；
+  - 16 只精灵的模型完整度 + 引擎的机械行为（规则生效、开局触发、沉默、复活）；
   - 求解器支持外部输入我方候选池（--own / --own-file / 大池子池上爬山）。
 """
 
@@ -17,7 +17,6 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import solve as solve_mod  # noqa: E402
-import translate  # noqa: E402
 from engine import Battle, elem_mult, load_rules, load_stage  # noqa: E402
 
 FAILS: list[str] = []
@@ -88,52 +87,21 @@ def main() -> int:
     revives = sum(1 for line in b3.logs if "我自不休" in line and "复活" in line)
     check("我自不休 复活 3 次", revives == 3, str(revives))
 
-    # --- 8. 全灵初自动翻译（sim/translate.py → sim/rules/lingchu.json）---
-    lr = load_rules("lingchu")
-    lsp = lr["spirits"]
-    cov_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules", "lingchu_coverage.json")
-    with open(cov_path, "r", encoding="utf-8") as f:
-        cov = json.load(f)
-    check("lingchu: 333 只灵初精灵", len(lsp) == 333, str(len(lsp)))
-    check("lingchu: coverage total=333", cov["total"] == 333)
-    check("lingchu: 有技能 311 只", cov["with_skills"] == 311, str(cov["with_skills"]))
-    b = cov["basic_parse"]
-    check("lingchu: 普攻+超杀 full ≥ 280", b["full"] >= 280, str(b))
-    check("lingchu: basic 三类合计=total", b["full"] + b["partial"] + b["none"] == cov["total"])
+    # --- 8. sim/models/：一只精灵一份模型文件（含整段技能原文）---
+    mdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+    files = sorted(f for f in os.listdir(mdir) if f.endswith(".json"))
+    check("models: 16 份独立模型文件", len(files) == 16, str(len(files)))
     bad = []
-    for sid, s in lsp.items():
-        if not all(k in s for k in ("name", "attr", "role", "stats")):
-            bad.append(sid)
-            continue
-        if not all(k in s["stats"] for k in ("life", "pa", "pd", "ma", "md", "speed")):
-            bad.append(sid)
-        if s["parse"]["status"] == "full":
-            for kind in ("normal", "super"):
-                sk = s.get(kind) or {}
-                if sk.get("use") not in ("pa", "ma") or not (0.5 <= sk.get("mult", 0) <= 20) \
-                        or not (1 <= sk.get("targets", 0) <= 9):
-                    bad.append(sid)
-                    break
-    check("lingchu: 字段完整 + full 的普攻/超杀合法", not bad, str(bad[:5]))
-    sk = translate.parse_attack("攻击1横排2位精灵，造成100%攻击伤害")
-    check("translate: 横排2位 100% → targets=2 mode=row mult=1.0",
-          bool(sk[0]) and sk[0].get("mode") == "row" and sk[0].get("targets") == 2 and sk[0].get("mult") == 1.0, str(sk))
-    sk = translate.parse_attack("攻击3位精灵，造成600%伤害")
-    check("translate: 3位 600% → mult=6.0", sk[0] == {"mult": 6.0, "targets": 3}, str(sk))
-    check("translate: 敬请期待 → None", translate.parse_attack("敬请期待！")[0] is None)
-    xj = lsp.get("322485")
-    check("lingchu: 星绛 super mult=6.0", bool(xj) and xj.get("super", {}).get("mult") == 6.0,
-          str(xj and xj.get("super")))
-    nl = [s for s in lsp.values() if "奈非利塔" in s["name"] and s.get("triggers")]
-    check("lingchu: 奈非利塔 抽到 mod_taken -0.6",
-          any(any(d.get("op") == "mod_taken" and d.get("v") == -0.6 for t in s["triggers"] for d in t["do"])
-              for s in nl), str(len(nl)))
-    check("lingchu: 暗黑 318784 soul.threshold=12",
-          lsp.get("318784", {}).get("soul", {}).get("threshold") == 12,
-          str(lsp.get("318784", {}).get("soul")))
-    playable = [sid for sid, s in lsp.items() if s.get("normal") and s.get("super")]
-    rr = Battle(lr, {}, [(4, playable[0])], [(4, playable[1])], max_rounds=5).run()
-    check("lingchu: 规则能直接跑 Battle", rr["winner"] in ("A", "B", "draw") and rr["rounds"] >= 1, str(rr))
+    for fn in files:
+        m = json.load(open(os.path.join(mdir, fn), encoding="utf-8"))
+        if m.get("sid") != fn[:-5]:
+            bad.append(fn + ":sid")
+        if not m.get("skills"):
+            bad.append(fn + ":无整段原文")
+        for sk in m.get("skills") or []:
+            if not sk.get("effect"):
+                bad.append(fn + ":空原文")
+    check("models: 每份含 sid + 整段技能原文，与文件名一致", not bad, str(bad[:5]))
 
     # --- 9. 求解器：我方候选池来自外部输入（不再写死 8 只）---
     cfg = solve_mod.make_configs(rules, stage)
@@ -143,21 +111,24 @@ def main() -> int:
     check("solve: 传入 7 只候选池 → 1 个配置", len(cfg7) == 1 and cfg7[0]["sids"] == tuple(pool7), str(len(cfg7)))
     check("solve: parse_enemy", solve_mod.parse_enemy("0:319150, 1:319059") == [(0, "319150"), (1, "319059")])
     try:
-        solve_mod.validate_pool(lr, ["319774"], 1)
-        unplayed_blocked = False
+        solve_mod.validate_pool(rules, ["999999"], 1)
+        unknown_blocked = False
     except SystemExit:
-        unplayed_blocked = True
-    check("solve: 缺超杀规则的精灵被拦截", unplayed_blocked)
+        unknown_blocked = True
+    check("solve: 没有模型的精灵被拦截", unknown_blocked)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
         json.dump({"own_pool": stage["own_pool"]}, tf)
         tmp = tf.name
     rc = solve_mod.main(["--own-file", tmp, "--restarts", "0", "--quiet"])
     os.unlink(tmp)
     check("solve: --own-file 跑通", rc == 0)
-    big_pool = playable[:20]
-    rc = solve_mod.main(["--rules", "lingchu", "--own", ",".join(big_pool), "--restarts", "1",
-                         "--max-rounds", "5", "--quiet"])
-    check("solve: 20 只候选池走池上爬山跑通", rc == 0)
+    old_limit = solve_mod.ENUM_LIMIT
+    solve_mod.ENUM_LIMIT = 0
+    try:
+        rc = solve_mod.main(["--restarts", "1", "--max-rounds", "8", "--quiet"])
+    finally:
+        solve_mod.ENUM_LIMIT = old_limit
+    check("solve: 池上爬山路径跑通（ENUM_LIMIT=0 强制）", rc == 0)
 
     print()
     if FAILS:
