@@ -362,6 +362,24 @@ class Battle:
             attrs, n = cond["team_attr_count_gte"]
             if sum(1 for x in self.by_side[unit.side] if x.alive and x.attr in attrs) < int(n):
                 return False
+        if "any_target_has_shield" in cond:
+            ts = ctx.get("targets")
+            if ts is None:
+                ts = [ctx["target"]] if ctx.get("target") is not None else []
+            has = any(t.shield > 0 for t in ts)
+            if has != bool(cond["any_target_has_shield"]):
+                return False
+        if "super_count_eq" in cond:
+            if unit.used.get(f"_supers:{self.round}", 0) != int(cond["super_count_eq"]):
+                return False
+        if "super_count_gte" in cond:
+            if unit.used.get(f"_supers:{self.round}", 0) < int(cond["super_count_gte"]):
+                return False
+        if "team_tag_count_gte" in cond:
+            tag, nt = cond["team_tag_count_gte"]
+            if sum(1 for x in self.by_side[unit.side]
+                   if tag in x.spec.get("tags", [])) < int(nt):
+                return False
         if "once" in cond:
             key = "once:" + cond["once"]
             if unit.used.get(key):
@@ -481,6 +499,18 @@ class Battle:
         if who == "ally_same_row_or_col":
             return [x for x in self.allies(unit)
                     if x.cell // 3 == unit.cell // 3 or x.cell % 3 == unit.cell % 3]
+        if who == "targets":
+            return [t for t in (ctx.get("targets") or []) if t.alive]
+        if who == "next_enemy":
+            fs = [x for x in self.foes(unit) if x.acted_round != self.round]
+            if not fs:
+                fs = self.foes(unit)
+            fs.sort(key=lambda x: (-x.st["speed"], x.cell))
+            return fs[:n]
+        if who == "enemy_same_row_top_atk":
+            row = [x for x in self.foes(unit) if x.cell // 3 == unit.cell // 3]
+            row.sort(key=lambda x: (-x.top_atk(), x.cell))
+            return row[:n]
         if who == "last4_balance_ally":
             # 站位最后的 4 位神平衡精灵（不含自己）
             al = [x for x in self.allies(unit)
@@ -574,7 +604,7 @@ class Battle:
                 t.focus_src = unit.uid if not op.get("rounds") else None
         elif kind == "immune":
             for t in targets:
-                t.immune += int(op.get("n", 1))
+                t.immune += int(op.get("charges", op.get("n", 1)))
         elif kind == "dot":
             for t in targets:
                 new_dot = {"owner": unit.uid, "ratio": float(op.get("ratio", 0.75)),
@@ -635,6 +665,9 @@ class Battle:
                 ca = counter_attr(src.attr)
                 if ca:
                     unit.attr = ca
+        elif kind == "attr_set":
+            for t in targets:
+                t.attr = op["v"]
         elif kind == "flag_add_mult":
             unit.flags[op["name"]] = unit.flags.get(op["name"], 0) + int(round(
                 float(ctx.get("mult", 0.0)) * float(op.get("k", 100))))
@@ -762,6 +795,14 @@ class Battle:
                 return (0 if f.soul_master else 1, f.eff(), f.cell)
             return (f.eff(), -f.top_atk(), f.cell)
 
+        if mode == "front_each_row":
+            out = []
+            for r in range(3):
+                row = [f for f in foes if f.cell // 3 == r]
+                if row:
+                    out.append(min(row, key=lambda f: f.cell))
+            return out
+
         if n <= 1:
             return [min(foes, key=key_single)]
 
@@ -815,6 +856,8 @@ class Battle:
         if flat:
             raw += float(skill["mult"]) * 100.0 * flat
         k = elem_mult(att.attr, dfd.attr)
+        if k < 1.0 and att.spec.get("no_disadvantage"):
+            k = 1.0
         k *= max(0.05, 1.0 + att.mod_sum("dealt", self.round)
                  + sum(v for kk, v, h in att.hit_mods if kk == "dealt" and h > 0))
         k *= max(0.05, 1.0 + dfd.mod_sum("taken", self.round)
@@ -938,7 +981,8 @@ class Battle:
         else:
             targets = self._pick_targets(u, skill)
             self._fire("before_act", u, {"skill": skill, "kind": kind,
-                                         "target": targets[0] if targets else None})
+                                         "target": targets[0] if targets else None,
+                                         "targets": list(targets)})
             targets = self._pick_targets(u, skill)  # before_act 可能改了状态（如[嘲讽]），重取
         for t in targets:
             if not u.alive:
@@ -947,6 +991,9 @@ class Battle:
         if u.flags.get("wide_strike", 0) > 0:
             u.flags["wide_strike"] -= 1
         u.acted_round = self.round
+        if kind == "super":
+            sk = f"_supers:{self.round}"
+            u.used[sk] = u.used.get(sk, 0) + 1
         self._fire("after_act", u, {"skill": skill, "kind": kind,
                                     "target": targets[0] if targets else None})
         # 连击 / 二段连击（额外出手）：每大回合至多 spec.extra_action_cap 次（默认 1）
