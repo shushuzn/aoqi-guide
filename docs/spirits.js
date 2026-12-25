@@ -225,11 +225,29 @@
       : `共 ${state.rows.length} 只，无命中`;
   }
 
+  /* 本库存档的官方头图（140×130 WebP）：docs/data/thumbs/<桶>/<id>.webp */
+  function localThumbUrl(id) {
+    return `./data/thumbs/${Math.floor(Number(id) / BUCKET_SIZE)}/${id}.webp`;
+  }
+
   function buildCard(r) {
     const btn = make('button', 'sp-card');
     btn.type = 'button';
     btn.dataset.id = r.id;
-    btn.appendChild(make('h3', 'sp-card-name', r.name));
+
+    const thumb = document.createElement('img');
+    thumb.className = 'sp-card-thumb';
+    thumb.width = 52;
+    thumb.height = 48;
+    thumb.loading = 'lazy';
+    thumb.decoding = 'async';
+    thumb.alt = '';
+    thumb.src = localThumbUrl(r.id);
+    thumb.addEventListener('error', () => thumb.remove());
+    btn.appendChild(thumb);
+
+    const body = make('span', 'sp-card-body');
+    body.appendChild(make('h3', 'sp-card-name', r.name));
 
     const row = make('div', 'sp-card-row');
     if (r.era && r.era !== '历代') {
@@ -243,7 +261,8 @@
     power.appendChild(document.createTextNode('战力 '));
     power.appendChild(make('b', '', r.power ? fmtPower(r.power) : '—'));
     row.appendChild(power);
-    btn.appendChild(row);
+    body.appendChild(row);
+    btn.appendChild(body);
 
     btn.addEventListener('click', () => openDetail(r.id));
     return btn;
@@ -327,18 +346,25 @@
     }
 
     const top = make('div', 'sp-detail-top');
-    if (rec.img) {
+    if (rec.thumb || rec.img) {
       const img = document.createElement('img');
       img.className = 'sp-portrait';
-      img.src = thumbUrl(rec.img);
+      img.src = rec.thumb ? `./data/${rec.thumb}` : thumbUrl(rec.img);
       img.alt = rec.name;
       img.loading = 'lazy';
       img.decoding = 'async';
-      img.referrerPolicy = 'no-referrer';
+      if (!rec.thumb) img.referrerPolicy = 'no-referrer';
+      /* 本地存档头图失败 → 回退官网图床缩略图 → 再失败隐藏 */
       img.addEventListener('error', () => {
-        if (img.dataset.fallback) { img.hidden = true; return; }
-        img.dataset.fallback = '1';
-        img.src = rec.img;
+        const step = img.dataset.fallback || '0';
+        if (step === '0' && rec.thumb && rec.img) {
+          img.dataset.fallback = '1';
+          img.referrerPolicy = 'no-referrer';
+          img.src = thumbUrl(rec.img);
+        } else if (step !== '2') {
+          img.dataset.fallback = '2';
+          img.hidden = true;
+        }
       });
       top.appendChild(img);
     }

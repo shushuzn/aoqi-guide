@@ -1,0 +1,202 @@
+/* 截图识精灵页（复用 style.css 的变量与基础样式） */
+
+.sc-intro {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+  margin: 0 0 14px;
+}
+.sc-intro h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.sc-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--text-2);
+}
+.sc-steps b { color: var(--text); font-weight: 500; }
+.sc-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 19px;
+  color: var(--text-3);
+}
+
+.sc-drop {
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 22px 16px;
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.sc-drop.is-drag {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.sc-drop p { margin: 0; font-size: 14px; line-height: 22px; }
+.sc-drop .sc-hint { margin-top: 6px; font-size: 12px; line-height: 18px; color: var(--text-3); }
+.sc-drop .btn { margin: 0 4px; vertical-align: middle; }
+
+.sc-stage-wrap { margin-top: 14px; }
+.sc-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  box-shadow: var(--shadow);
+  line-height: 0;
+  touch-action: none;
+  user-select: none;
+}
+.sc-stage canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+.sc-sel {
+  position: absolute;
+  border: 2px solid #FFD54A;
+  border-radius: 4px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.sc-sel::after {
+  content: '识别中…';
+  position: absolute;
+  left: 0;
+  top: -22px;
+  font-size: 11px;
+  line-height: 16px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #FFD54A;
+  color: #3B2F00;
+  white-space: nowrap;
+}
+.sc-sel.is-done::after { content: none; }
+
+.sc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  align-items: center;
+}
+.sc-tip { margin: 8px 0 0; font-size: 12px; line-height: 19px; color: var(--text-3); }
+
+.sc-result { margin-top: 18px; }
+.sc-result-title {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+.sc-status {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 19px;
+  color: var(--text-3);
+}
+.sc-status.is-err { color: #C0392B; }
+
+.sc-cands {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+.sc-cand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 8px 10px;
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s ease;
+}
+.sc-cand:hover { border-color: var(--accent); }
+.sc-cand.is-top { border-color: var(--accent-line); }
+.sc-cand-rank {
+  flex: none;
+  width: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.sc-cand.is-top .sc-cand-rank { color: var(--accent); }
+.sc-cand-thumb {
+  flex: none;
+  width: 56px;
+  height: 52px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.sc-cand-body { flex: 1 1 auto; min-width: 0; }
+.sc-cand-name {
+  font-size: 13px;
+  line-height: 19px;
+  font-weight: 500;
+  word-break: break-word;
+}
+.sc-cand-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+.sc-cand-meta .sp-chip { font-size: 11px; line-height: 16px; padding: 0 4px; }
+.sc-score {
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sc-score b {
+  display: block;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text);
+}
+.sc-score span {
+  display: block;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-3);
+}
+
+.sc-empty {
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  padding: 18px;
+  text-align: center;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+@media (max-width: 720px) {
+  .sc-cands { grid-template-columns: 1fr; }
+  .sc-cand-thumb { width: 48px; height: 45px; }
+}

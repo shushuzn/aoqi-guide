@@ -8,13 +8,14 @@
     python3 scripts/archive_spirits.py --offline    # 只用缓存重建 docs/data，不访问网络
 
 流程：
-    1. 列表页 daquan_list.html → 解析全部精灵 id 与名字（roster.json，记录重复条目的别名）
+    1. 列表页 daquan_list.html → 解析全部精灵 id、名字与官方头图地址（roster.json / thumbs_src.json）
     2. 官方数值接口 getAll.jsonp → 职业 / 属性 / 神属性 / 极限战力 / 极限属性 / 上线时间
     3. 并发抓取 jingling/<id>.html 图鉴页到缓存 raw/
-    4. 解析两种页面模板（新版 tujianTable / 旧版文章页），合并官方数值
-    5. 写出 docs/data/spirits-index.json（索引）与 docs/data/spirits/<bucket>.json（分桶存档）
+    4. 并发抓取官方列表头图（140×130 缩略图）到缓存 thumbs_raw/，转成 WebP 写入 docs/data/thumbs/<桶>/<id>.webp
+    5. 解析两种页面模板（新版 tujianTable / 旧版文章页），合并官方数值与头图路径
+    6. 写出 docs/data/spirits-index.json（索引）与 docs/data/spirits/<bucket>.json（分桶存档）
 
-依赖：Python 3.9+、beautifulsoup4、lxml。仅使用标准库访问网络。
+依赖：Python 3.9+、beautifulsoup4、lxml、Pillow（WebP）。仅使用标准库访问网络。
 """
 from __future__ import annotations
 
@@ -29,9 +30,11 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from bs4 import BeautifulSoup
+from PIL import Image
 
 LIST_URL = 'http://aoqi.100bt.com/jingling/daquan_list.html'
 PAGE_URL = 'http://aoqi.100bt.com/jingling/{id}.html'
@@ -39,6 +42,9 @@ API_URL = 'http://service.100bt.com/aoqielf/getAll.jsonp'
 UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 BUCKET_SIZE = 2500
 CST = datetime.timezone(datetime.timedelta(hours=8))
+THUMB_SIZE = '140x130'      # 官网列表头图规格（imageMogr2/thumbnail/140x130!）
+THUMB_QUALITY = 80          # WebP 质量
+THUMB_DIR = 'thumbs'
 
 ROSTER_SCHEMA = 'aoqi-spirits-roster/1'
 INDEX_SCHEMA = 'aoqi-spirits-index/1'
@@ -82,13 +88,99 @@ def ensure_file(path: str, url: str, use_cache: bool, timeout: int = 30) -> None
 
 
 # --------------------------------------------------------------------------
+# 官方头图（列表页 140×130 缩略图）
+# --------------------------------------------------------------------------
+
+def fetch_thumbs(raw_dir: str, thumbs_src: dict[str, str], ids: list[str], refetch: bool, workers: int) -> list[str]:
+    """并发抓取官方列表头图到 raw 缓存（<id>.bin 原图字节，跳过已存在的）。"""
+    os.makedirs(raw_dir, exist_ok=True)
+    todo = [i for i in ids
+            if refetch or not (os.path.exists(os.path.join(raw_dir, f'{i}.bin'))
+                               and os.path.getsize(os.path.join(raw_dir, f'{i}.bin')) > 500)]
+    print(f'  头图：共 {len(ids)} 张，待抓取 {len(todo)} 张（并发 {workers}）', flush=True)
+    failed: list[str] = []
+    if not todo:
+        return failed
+
+    def grab(i: str):
+        url = thumbs_src.get(i, '')
+        if not url:
+            return i, False
+        try:
+            data = fetch_bytes(url, timeout=25)
+            tmp = os.path.join(raw_dir, f'{i}.bin.tmp')
+            with open(tmp, 'wb') as fh:
+                fh.write(data)
+            os.replace(tmp, os.path.join(raw_dir, f'{i}.bin'))
+            return i, True
+        except Exception as err:  # noqa: BLE001
+            print(f'  头图抓取失败 {i}: {err}', file=sys.stderr, flush=True)
+            return i, False
+
+    t0 = time.time()
+    done = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        for i, ok in ex.map(grab, todo):
+            done += 1
+            if not ok:
+                failed.append(i)
+            if done % 400 == 0:
+                print(f'  {done}/{len(todo)} 已完成，用时 {time.time() - t0:.0f}s', flush=True)
+    print(f'  头图抓取结束：成功 {len(todo) - len(failed)}，失败 {len(failed)}，用时 {time.time() - t0:.1f}s', flush=True)
+    return failed
+
+
+def build_thumbs(raw_dir: str, out_dir: str, ids: list[str], refetch: bool) -> int:
+    """把 raw 缓存里的官方头图转成 WebP，写到 docs/data/thumbs/<桶>/<id>.webp，返回新写入数量。"""
+    made = 0
+    for i in ids:
+        raw = os.path.join(raw_dir, f'{i}.bin')
+        if not os.path.exists(raw):
+            continue
+        dst = os.path.join(out_dir, THUMB_DIR, str(int(i) // BUCKET_SIZE), f'{i}.webp')
+        if not refetch and os.path.exists(dst) and os.path.getmtime(dst) >= os.path.getmtime(raw):
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        try:
+            with Image.open(raw) as im:
+                if im.mode not in ('RGB', 'RGBA'):
+                    im = im.convert('RGBA')
+                im.save(dst, 'WEBP', quality=THUMB_QUALITY, method=4)
+            made += 1
+        except Exception as err:  # noqa: BLE001
+            print(f'  头图转换失败 {i}: {err}', file=sys.stderr, flush=True)
+    return made
+
+
+# --------------------------------------------------------------------------
 # 1. 精灵大全列表
 # --------------------------------------------------------------------------
 
-def parse_list_html(text: str) -> list[tuple[str, str]]:
-    """返回列表页顺序的 (id, name) 条目。只收 /jingling/<id>.html 链接，跳过指向心得页的条目。"""
+def normalize_thumb_src(dsrc: str) -> str:
+    """把列表页 img 的懒加载地址（可能包着 getImg/force?src=…）归一成官方头图 URL。
+
+    官网列表 img 的 src 是 loading28.gif 占位，真实图片在 dsrc：新版是
+    img0.100bt.com/dynamic/getImg/force?width=140&height=130&src=<立绘 URL>，
+    老精灵直接是 CDN 地址。取 src 参数、http→https，并统一挂上 140×130 缩略参数。
+    """
+    u = (dsrc or '').strip()
+    if not u or 'loading28.gif' in u:
+        return ''
+    if 'getImg' in u:
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+        u = (q.get('src') or [''])[0].strip()
+        if not u:
+            return ''
+    u = re.sub(r'^http://', 'https://', u)
+    if '?' not in u:
+        u += f'?imageMogr2/thumbnail/{THUMB_SIZE}!'
+    return u
+
+
+def parse_list_html(text: str) -> list[tuple[str, str, str]]:
+    """返回列表页顺序的 (id, name, 头图 URL) 条目。只收 /jingling/<id>.html 链接，跳过指向心得页的条目。"""
     soup = BeautifulSoup(text, 'lxml')
-    entries: list[tuple[str, str]] = []
+    entries: list[tuple[str, str, str]] = []
     for li in soup.select('li.daquanItem'):
         a = li.find('a', href=True)
         if not a:
@@ -101,14 +193,16 @@ def parse_list_html(text: str) -> list[tuple[str, str]]:
             span = li.select_one('.ttell')
             name = span.get_text(strip=True) if span else ''
         if name:
-            entries.append((m.group(1), html.unescape(name)))
+            img = li.find('img')
+            src = normalize_thumb_src((img.get('dsrc') or img.get('src') or '') if img else '')
+            entries.append((m.group(1), html.unescape(name), src))
     return entries
 
 
-def build_roster(entries: list[tuple[str, str]]) -> tuple[dict[str, str], dict[str, list[str]]]:
+def build_roster(entries: list[tuple[str, str, str]]) -> tuple[dict[str, str], dict[str, list[str]]]:
     """同一 id 在列表里出现多次时取最后一条为主名，其余不同名字记为别名（如 53213 玄火 / 天羽）。"""
     names: dict[str, list[str]] = collections.OrderedDict()
-    for eid, name in entries:
+    for eid, name, *_ in entries:
         names.setdefault(eid, [])
         if name not in names[eid]:
             names[eid].append(name)
@@ -374,6 +468,9 @@ def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updat
             rec['aliases'] = r['aliases']
         rec['url'] = r['url']
         rec['template'] = r['template']
+        thumb_rel = f'{THUMB_DIR}/{int(r["id"]) // BUCKET_SIZE}/{r["id"]}.webp'
+        if os.path.exists(os.path.join(out_dir, thumb_rel)):
+            rec['thumb'] = thumb_rel
         if r['template'] == 'tujian':
             if r.get('pageTitle'):
                 rec['pageTitle'] = r['pageTitle']
@@ -418,6 +515,8 @@ def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updat
         'count': len(rows),
         'extraCount': len(extras),
         'withStats': sum(1 for r in rows if r[5]),  # 命中官方数值接口（有职业字段）的精灵数
+        'withThumbs': sum(1 for rec in out_recs if rec.get('thumb')),
+        'thumbs': {'dir': THUMB_DIR, 'size': THUMB_SIZE, 'format': 'webp'},
         'bucketSize': BUCKET_SIZE,
         'cols': INDEX_COLS,
         'rows': rows,
@@ -425,7 +524,8 @@ def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updat
     with open(os.path.join(out_dir, 'spirits-index.json'), 'w', encoding='utf-8') as fh:
         json.dump(index, fh, ensure_ascii=False, separators=(',', ':'))
 
-    return {'records': len(out_recs), 'buckets': len(buckets), 'extras': len(extras), 'withStats': index['withStats']}
+    return {'records': len(out_recs), 'buckets': len(buckets), 'extras': len(extras),
+            'withStats': index['withStats'], 'withThumbs': index['withThumbs']}
 
 
 # --------------------------------------------------------------------------
@@ -438,7 +538,7 @@ def main() -> int:
                     help='仓库根目录（默认脚本的上一级目录）')
     ap.add_argument('--cache', default=None, help='缓存目录（默认 <repo>/.spirits-cache）')
     ap.add_argument('--workers', type=int, default=8, help='抓取图鉴页的并发数（默认 8）')
-    ap.add_argument('--refetch', action='store_true', help='忽略已有缓存，重抓列表、接口和全部图鉴页')
+    ap.add_argument('--refetch', action='store_true', help='忽略已有缓存，重抓列表、接口、图鉴页与全部头图，并重新转 WebP')
     ap.add_argument('--offline', action='store_true', help='不访问网络，只用缓存重建 docs/data')
     ap.add_argument('--date', default=None, help='索引 updatedAt 日期（YYYY-MM-DD，默认北京时间今天）')
     args = ap.parse_args()
@@ -468,13 +568,19 @@ def main() -> int:
     roster, aliases = build_roster(entries)
     with open(os.path.join(cache, 'roster.json'), 'w', encoding='utf-8') as fh:
         json.dump(roster, fh, ensure_ascii=False, indent=0)
-    print(f'[1/4] 精灵大全列表：{len(entries)} 条记录 → {len(roster)} 只精灵（别名 {len(aliases)} 条）', flush=True)
+    thumbs_src: dict[str, str] = {}
+    for eid, _name, src in entries:
+        if src:
+            thumbs_src[eid] = src  # 同一 id 多条时取最后一条（与主名规则一致）
+    with open(os.path.join(cache, 'thumbs_src.json'), 'w', encoding='utf-8') as fh:
+        json.dump(thumbs_src, fh, ensure_ascii=False)
+    print(f'[1/5] 精灵大全列表：{len(entries)} 条记录 → {len(roster)} 只精灵（别名 {len(aliases)} 条，头图地址 {len(thumbs_src)} 条）', flush=True)
 
     # 2) 官方数值接口
     if not args.offline:
         ensure_file(api_path, API_URL, use_cache, timeout=60)
     api_list = load_api_list(api_path)
-    print(f'[2/4] 官方数值接口：{len(api_list)} 条', flush=True)
+    print(f'[2/5] 官方数值接口：{len(api_list)} 条', flush=True)
 
     # 3) 图鉴页
     ids = sorted(roster, key=int)
@@ -485,7 +591,7 @@ def main() -> int:
             print(f'离线模式缺少 {len(missing)} 个图鉴页缓存：{missing[:5]}…', file=sys.stderr)
             return 1
         todo = []
-    print(f'[3/4] 图鉴页：共 {len(ids)} 只，待抓取 {len(todo)} 只（并发 {args.workers}）', flush=True)
+    print(f'[3/5] 图鉴页：共 {len(ids)} 只，待抓取 {len(todo)} 只（并发 {args.workers}）', flush=True)
     failed = []
 
     def grab(i: str):
@@ -513,7 +619,23 @@ def main() -> int:
         print(f'有 {len(failed)} 页抓取失败，未重建数据；修复网络后重跑即可（已抓到的页面会复用）', file=sys.stderr)
         return 1
 
-    # 4) 解析 + 合并 + 写出
+    # 4) 官方头图：raw 缓存（thumbs_raw/<id>.bin）→ docs/data/thumbs/<桶>/<id>.webp
+    thumbs_raw_dir = os.path.join(cache, 'thumbs_raw')
+    thumb_failed: list[str] = []
+    if not args.offline:
+        thumb_failed = fetch_thumbs(thumbs_raw_dir, thumbs_src, ids, args.refetch, args.workers)
+        if thumb_failed:
+            print(f'有 {len(thumb_failed)} 张头图抓取失败：{thumb_failed[:5]}…（其余照常构建，缺失的头图不写 thumb 字段）',
+                  file=sys.stderr)
+    else:
+        missing_thumbs = [i for i in ids if not os.path.exists(os.path.join(thumbs_raw_dir, f'{i}.bin'))]
+        if missing_thumbs:
+            print(f'离线模式缺少 {len(missing_thumbs)} 张头图缓存：{missing_thumbs[:5]}…', file=sys.stderr)
+    thumb_made = build_thumbs(thumbs_raw_dir, out_dir, ids, args.refetch)
+    have_thumbs = sum(1 for i in ids if os.path.exists(os.path.join(out_dir, THUMB_DIR, str(int(i) // BUCKET_SIZE), f'{i}.webp')))
+    print(f'[4/5] 官方头图：新转 WebP {thumb_made} 张，现有 {have_thumbs}/{len(ids)} 张', flush=True)
+
+    # 5) 解析 + 合并 + 写出
     api_by_name: dict[str, dict] = {}
     for x in api_list:
         api_by_name.setdefault(norm_name(x.get('elfName', '')), x)
@@ -537,8 +659,8 @@ def main() -> int:
 
     updated_at = args.date or datetime.datetime.now(CST).strftime('%Y-%m-%d')
     summary = build_archive(records, api_list, out_dir, updated_at)
-    print(f'[4/4] 写出完成：{summary["records"]} 条精灵（tujian 模板 {tujian_pages}），{summary["buckets"]} 个桶，'
-          f'额外接口记录 {summary["extras"]} 条，命中数值 {summary["withStats"]} 条，无名字 {no_name}', flush=True)
+    print(f'[5/5] 写出完成：{summary["records"]} 条精灵（tujian 模板 {tujian_pages}），{summary["buckets"]} 个桶，'
+          f'额外接口记录 {summary["extras"]} 条，命中数值 {summary["withStats"]} 条，带头图 {summary["withThumbs"]} 条，无名字 {no_name}', flush=True)
     print(f'输出目录：{out_dir}；索引 updatedAt={updated_at}')
     return 0
 

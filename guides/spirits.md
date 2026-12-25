@@ -41,9 +41,11 @@
 - 数据文件：`docs/data/spirits-index.json`（索引）+ `docs/data/spirits/<bucket>.json`（完整记录，`bucket = id // 2500`，共 121 桶）+ `docs/data/spirits/api-extra.json`（官方接口额外 48 条）
 - 覆盖：3552 只（图鉴编号 22707–322526），其中 2611 只有职业 / 极限战力 / 上线日期 / 极限属性；时代分布 历代 2508、星迹 345、神运 339、灵初 333、炫彩 27
 - 注意：941 只 2015 年前的老精灵没有官方数值接口记录，只有图鉴文章；24 个页面技能表本身为空，3 只新精灵技能表仍是官网占位「敬请期待！」
-- 更新：`python3 scripts/archive_spirits.py`（增量抓新精灵，`--refetch` 全量重抓，`--offline` 用缓存重建）
+- 头图存档：3552 张官网头图（列表缩略图，约 140×130 PNG）已转 WebP 存进 `docs/data/thumbs/`，图鉴页卡片与详情弹窗直接用本地图，`thumb` 字段形如 `thumbs/129/322526.webp`
+- 截图识精灵：<https://shushuzn.github.io/aoqi-guide/scan.html> —— 上传游戏布阵 / 仓库截图，点一下或框住方形头像即可认出精灵（1305 只有头像指纹，来自 BWiki 半身像），候选点开直达图鉴；没有半身像的老精灵 / 皮肤识别不到，也不读精灵名字文字
+- 更新：`python3 scripts/archive_spirits.py`（增量抓新精灵与头图，`--refetch` 全量重抓，`--offline` 用缓存重建）；头像指纹 `python3 scripts/archive_avatars.py`（`--refetch` 重抓，`--offline` 用缓存重建）
 
-来源：官网 · 精灵大全 http://aoqi.100bt.com/jingling/daquan_list.html ；官网 · 精灵数值接口 http://service.100bt.com/aoqielf/getAll.jsonp（2026-12-26 抓取）
+来源：官网 · 精灵大全 http://aoqi.100bt.com/jingling/daquan_list.html ；官网 · 精灵数值接口 http://service.100bt.com/aoqielf/getAll.jsonp ；BWiki · 精灵半身像 https://wiki.biligame.com/aoqi/（2026-12-26 抓取）
 
 ---
 
