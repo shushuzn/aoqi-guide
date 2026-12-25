@@ -1114,6 +1114,212 @@ def main() -> int:
         b._kill(zx)
         check(f"{name_z}: 复活1次后再次死亡不再复活", alive1 and not zx.alive)
 
+    # --- 17. 逐只整段建模第 8 批（15 只）---
+    batch8 = ["321507", "319531", "318788", "319200", "321765", "319556", "319562",
+              "319840", "321354", "321356", "318829", "320897", "320931", "320935", "321034"]
+    check("models: 第 8 批已入 models/", all(x in sp for x in batch8))
+    check("models: 第 8 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch8))
+
+    def tank(u, life=3e7):
+        u.st["life"] = life
+        u.hp = life
+
+    # 321507 阿瑞斯：受伤-40%；出手后圣盾形态+集中1回合+75%盾+50%回血(3次)；形态下普攻/超杀给战力最高神攻50%/150%盾；超杀后该神攻回血+复活+连携储备
+    b = Battle(rules, {}, [(0, "321507"), (1, "321943"), (2, "320230")], [(4, "321760"), (5, "320511")], max_rounds=2)
+    ar = [u for u in b.units if u.sid == "321507"][0]
+    ag = [u for u in b.units if u.sid == "321943"][0]
+    tank([u for u in b.units if u.sid == "321760" and u.side == "B"][0])
+    b._fire("battle_start", ar)
+    check("辉金阿瑞斯: 受伤-40%", ar.mod_sum("taken", 1) == -0.4)
+    ar.hp = 1.0
+    b.round = 1
+    b._take_turn(ar)
+    check("辉金阿瑞斯: 第1次出手后圣盾形态 + 集中1回合 + 75%灵盾 + 50%回血",
+          ar.flags.get("圣盾形态") == 1 and ar.focus_until == 2
+          and abs(ar.shield - ar.max_hp * 0.75) < 1
+          and abs(ar.hp - min(ar.max_hp, 1.0 + ar.max_hp * 0.5)) < 2,
+          f"{ar.flags} {ar.focus_until} {ar.shield:.0f} {ar.hp:.0f}")
+    ag.hp = 1.0
+    ag_sh0 = ag.shield
+    b.round = 2
+    b._take_turn(ar)
+    check("辉金阿瑞斯: 圣盾形态超杀给战力最高神攻 150%灵盾 + 回50%血 + 死亡复生50% + 连携储备",
+          abs((ag.shield - ag_sh0) - ar.max_hp * 1.5) < 1
+          and abs(ag.hp - min(ag.max_hp, 1.0 + ar.max_hp * 0.5)) < 2
+          and ag.revives and ag.revives[-1]["pct"] == 0.5
+          and ag.flags.get("连携储备") == 1,
+          f"{ag.shield - ag_sh0:.0f} vs {ar.max_hp*1.5:.0f} {ag.hp:.0f} {ag.revives} {ag.flags}")
+
+    # 319531 阿特拉斯：受伤-30%；超杀后同纵列合计60%灵盾均摊 + 格挡之力400；前3回合青穹之力；受击累计400% → 敌-3魂；带枷锁时自身+4魂
+    b = Battle(rules, {}, [(0, "319531"), (3, "321760"), (6, "320511")], [(4, "321760"), (5, "320511")], max_rounds=2)
+    at = [u for u in b.units if u.sid == "319531"][0]
+    col1 = [u for u in b.units if u.sid == "321760" and u.side == "A"][0]
+    sm_a = [u for u in b.units if u.sid == "320511" and u.side == "A"][0]
+    foe_t = [u for u in b.units if u.sid == "321760" and u.side == "B"][0]
+    sm_b = [u for u in b.units if u.sid == "320511" and u.side == "B"][0]
+    tank(foe_t); tank(sm_b, 9e6)
+    sm_b.soul = 10; sm_a.soul = 0
+    b._fire("battle_start", at)
+    check("阿特拉斯: 受伤-30%", at.mod_sum("taken", 1) == -0.3)
+    b.round = 2
+    b._take_turn(at)
+    each = at.max_hp * 0.6 / 3
+    check("阿特拉斯: 超杀后同纵列3位合计60%灵盾均摊 + 400格挡之力",
+          abs(at.shield - each) < 1 and abs(col1.shield - each) < 1
+          and abs(sm_a.shield - each) < 1 and at.flags.get("格挡之力") == 400,
+          f"{at.shield:.0f} {col1.shield:.0f} {sm_a.shield:.0f} vs {each:.0f}")
+    b.round = 1
+    b._round_start()
+    check("阿特拉斯: 第1回合开始获1次青穹之力", at.flags.get("青穹之力") == 1, str(at.flags))
+    b._fire("after_damaged", at, {"mult": 2.0, "hp_loss": 0.0})
+    b._fire("after_damaged", at, {"mult": 2.0, "hp_loss": 0.0})
+    check("阿特拉斯: 受击累计400% → 降敌阵3魂并清层",
+          sm_b.soul == 7 and at.flags.get("青穹之力", 0) == 0 and at.flags.get("青穹累计", 0) == 0,
+          f"{sm_b.soul} {at.flags}")
+    at.flags["青穹之力"] = 1
+    at.stun = 1
+    b._fire("after_damaged", at, {"mult": 4.0, "hp_loss": 0.0})
+    at.stun = 0
+    check("阿特拉斯: 带灵力枷锁时触发额外自身+4魂",
+          sm_b.soul == 4 and sm_a.soul == 4, f"{sm_b.soul} {sm_a.soul}")
+
+    # 318788 愚者：受伤-30%；超必杀后 30% 灵盾
+    b = Battle(rules, {}, [(0, "318788")], [(4, "321760")], max_rounds=2)
+    yz = [u for u in b.units if u.sid == "318788"][0]
+    tank(b.by_side["B"][0])
+    b._fire("battle_start", yz)
+    b.round = 2
+    b._take_turn(yz)
+    check("愚者: 受伤-30% + 超必杀后30%灵盾",
+          yz.mod_sum("taken", 2) == -0.3 and abs(yz.shield - yz.max_hp * 0.3) < 1,
+          f"{yz.mod_sum('taken',2)} {yz.shield:.0f}")
+
+    # 319200 熊猫：进战60%盾；超杀后二段连击（额外2次，仅1次）；回合结束满血固伤+1250否则回10%
+    b = Battle(rules, {}, [(0, "319200")], [(4, "321760"), (5, "320511")], max_rounds=3)
+    xm = [u for u in b.units if u.sid == "319200"][0]
+    tank(b.by_side["B"][0]); tank(b.by_side["B"][1], 9e6)
+    b._fire("battle_start", xm)
+    sh0 = xm.shield
+    check("熊猫: 进战60%基础生命上限灵盾 + 二段连击上限2", abs(sh0 - xm.max_hp * 0.6) < 1)
+    b.round = 2
+    b._take_turn(xm)
+    h_r2 = len([l for l in b.logs if "[A0]→" in l])
+    b.round = 3
+    b._take_turn(xm)
+    h_r3 = len([l for l in b.logs if "[A0]→" in l]) - h_r2
+    check("熊猫: 超杀后二段连击=当回合共3次出手（下一回合1次）", h_r2 == 3 and h_r3 == 1, f"{h_r2} {h_r3}")
+    xm.hp = xm.max_hp
+    b.round = 1
+    b._round_end()
+    fl = [v for k, v, until in xm.mods if k == "flat"]
+    check("熊猫: 满血回合结束获固伤提升1250", fl == [1250.0], str(fl))
+    xm.hp = 100.0
+    b.round = 2
+    b._round_end()
+    check("熊猫: 非满血回合结束回自身10%基础生命",
+          abs(xm.hp - min(xm.max_hp, 100.0 + xm.max_hp * 0.1)) < 2, f"{xm.hp:.0f}")
+
+    # 321765 诺亚：普攻/超杀各2位 200%/300%；超杀后敌-3魂；固伤提升1500 + 英雄技光环
+    b = Battle(rules, {}, [(0, "321765")], [(4, "321760"), (5, "320511")], max_rounds=2)
+    ny = [u for u in b.units if u.sid == "321765"][0]
+    tank(b.by_side["B"][0]); sm_b = b.by_side["B"][1]; tank(sm_b, 9e6); sm_b.soul = 10
+    b._fire("battle_start", ny)
+    b.round = 1
+    b._take_turn(ny)
+    h1 = len([l for l in b.logs if "[A0]→" in l])
+    b.round = 2
+    b._take_turn(ny)
+    h2 = len([l for l in b.logs if "[A0]→" in l]) - h1
+    check("凰临诺亚: 普攻/超杀各打2位 + 超杀后敌-3魂 + 固伤1500 + 光环",
+          h1 == 2 and h2 == 2 and sm_b.soul == 7
+          and [v for k, v, until in ny.mods if k == "flat"] == [1500.0]
+          and ny.mod_sum("dealt", 2) == 0.25,
+          f"{h1} {h2} {sm_b.soul} {ny.mod_sum('dealt',2)}")
+
+    # 妮卡 ×3：超杀后获1次连携（友军出手后立刻追加1次出手）；回合开始同横排首位其他友军获守护骑士
+    for sid_n, name_n in (("319556", "香颂妮卡"), ("319562", "十字妮卡"), ("319840", "梦幻妮卡")):
+        b = Battle(rules, {}, [(0, sid_n), (1, "321760")], [(4, "321760"), (5, "320511")], max_rounds=1)
+        nk = [u for u in b.units if u.sid == sid_n][0]
+        mate = [u for u in b.units if u.sid == "321760" and u.side == "A"][0]
+        tank(b.by_side["B"][0]); tank(b.by_side["B"][1], 9e6)
+        b.round = 1
+        b._fire("round_start", nk)
+        check(f"{name_n}: 同横排首位其他友军获守护骑士", mate.flags.get("守护骑士") == 1 and nk.flags.get("守护骑士", 0) == 0,
+              f"{mate.flags} {nk.flags}")
+        b._take_turn(nk)
+        n1 = len([l for l in b.logs if "[A0]→" in l])
+        b._take_turn(mate)
+        n2 = len([l for l in b.logs if "[A0]→" in l])
+        check(f"{name_n}: 超杀/出手后获连携——友军出手后立刻追加1次出手", n1 == 1 and n2 == 2, f"{n1} {n2}")
+
+    # 薄伽丘 ×2：超杀600% + 50%灵盾×3 + 吸敌2魂；受伤-30% + 光环
+    for sid_b, name_b in (("321354", "水波薄伽丘"), ("321356", "渊尽薄伽丘")):
+        b = Battle(rules, {}, [(0, sid_b)], [(4, "321760"), (5, "320511")], max_rounds=2)
+        bq = [u for u in b.units if u.sid == sid_b][0]
+        tank(b.by_side["B"][0]); sm_b = b.by_side["B"][1]; tank(sm_b, 9e6); sm_b.soul = 10
+        b._fire("battle_start", bq)
+        b.round = 2
+        b._take_turn(bq)
+        check(f"{name_b}: 超杀后50%灵盾×3 + 吸敌2魂 + 受伤-30% + 光环",
+              abs(bq.shield - bq.max_hp * 0.5) < 1 and sm_b.soul == 8
+              and bq.mod_sum("taken", 2) == -0.5 and bq.mod_sum("dealt", 2) == 0.25,
+              f"{bq.shield:.0f} {sm_b.soul} {bq.mod_sum('taken',2)} {bq.mod_sum('dealt',2)}")
+
+    # 318829 热血：超杀前给目标热血焚火(dot 3回合)；攻击带负面(带dot)后追25%双攻最大值毁灭伤害
+    b = Battle(rules, {}, [(0, "318829")], [(4, "321760")], max_rounds=3)
+    rx = [u for u in b.units if u.sid == "318829"][0]
+    foe = b.by_side["B"][0]
+    tank(foe)
+    b.round = 2
+    hp0 = foe.hp
+    b._take_turn(rx)
+    exp = b._damage(rx, foe, rx.spec["super"]) + rx.top_atk() * 0.25
+    check("热血: 超杀前挂热血焚火(3回合) + 带dot目标追25%双攻最大值毁灭伤害",
+          len(foe.dots) == 1 and foe.dots[0]["until"] == 5
+          and abs((hp0 - foe.hp) - exp) < 3,
+          f"{foe.dots} {hp0 - foe.hp:.0f} vs {exp:.0f}")
+    hp1 = foe.hp
+    b._round_end()
+    check("热血: 回合结束热血焚火吃75%双攻最大值", abs((hp1 - foe.hp) - rx.top_atk() * 0.75) < 3,
+          f"{hp1 - foe.hp:.0f} vs {rx.top_atk()*0.75:.0f}")
+
+    # 超神 ×2：超杀后群星闪避flag + 自身与身前友军各回30%(3次)；伤害+20% + 光环
+    for sid_c, name_c in (("320897", "渊夜超神"), ("321034", "无尽超神")):
+        b = Battle(rules, {}, [(4, sid_c), (1, "321760")], [(4, "321760"), (5, "320511")], max_rounds=2)
+        cs = [u for u in b.units if u.sid == sid_c][0]
+        front = [u for u in b.units if u.sid == "321760" and u.side == "A"][0]
+        tank(b.by_side["B"][0]); tank(b.by_side["B"][1], 9e6)
+        b._fire("battle_start", cs)
+        cs.hp = 1.0; front.hp = 1.0
+        b.round = 2
+        b._take_turn(cs)
+        check(f"{name_c}: 超杀后群星闪避flag + 自身与身前友军各回30% + 伤害+20% + 光环",
+              cs.flags.get("群星闪避") == 1
+              and abs(cs.hp - min(cs.max_hp, 1.0 + cs.max_hp * 0.3)) < 2
+              and abs(front.hp - min(front.max_hp, 1.0 + cs.max_hp * 0.3)) < 2
+              and abs(cs.mod_sum("dealt", 2) - 0.45) < 1e-9,
+              f"{cs.flags} {cs.hp:.0f} {front.hp:.0f} {cs.mod_sum('dealt',2)}")
+
+    # 双生 / 天刑圣裁·龙尊：超杀后生命最低2位回30%×3；1次40%复活
+    for sid_s, name_s in (("320931", "蚀欲双生"), ("320935", "天刑龙尊")):
+        b = Battle(rules, {}, [(0, sid_s), (1, "321760"), (2, "322380")], [(4, "321760")], max_rounds=2)
+        ss = [u for u in b.units if u.sid == sid_s][0]
+        a1 = [u for u in b.units if u.sid == "321760" and u.side == "A"][0]
+        a2 = [u for u in b.units if u.sid == "322380" and u.side == "A"][0]
+        tank(b.by_side["B"][0])
+        a1.hp = 1.0; a2.hp = 2.0; ss.hp = 3.0
+        b.round = 2
+        b._take_turn(ss)
+        check(f"{name_s}: 超杀后生命最低2位各回自身30% + 初始1次40%复活",
+              abs(a1.hp - min(a1.max_hp, 1.0 + ss.max_hp * 0.3)) < 2
+              and abs(a2.hp - min(a2.max_hp, 2.0 + ss.max_hp * 0.3)) < 2
+              and ss.hp == 3.0
+              and len(ss.revives) == 1 and ss.revives[0]["pct"] == 0.4,
+              f"{a1.hp:.0f} {a2.hp:.0f} {ss.hp} {ss.revives}")
+        b._kill(ss)
+        check(f"{name_s}: 40%复活生效", ss.alive and abs(ss.hp - ss.max_hp * 0.4) < 1, f"{ss.alive} {ss.hp:.0f}")
+
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}: {FAILS}")

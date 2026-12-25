@@ -362,6 +362,17 @@ class Battle:
             attrs, n = cond["team_attr_count_gte"]
             if sum(1 for x in self.by_side[unit.side] if x.alive and x.attr in attrs) < int(n):
                 return False
+        if "hp_full" in cond:
+            if (unit.hp >= unit.max_hp - 1e-6) != bool(cond["hp_full"]):
+                return False
+        if "self_stunned" in cond:
+            if (unit.stun > 0) != bool(cond["self_stunned"]):
+                return False
+        if "target_has_dot" in cond:
+            t = ctx.get("target")
+            has = bool(t is not None and t.dots)
+            if has != bool(cond["target_has_dot"]):
+                return False
         if "any_target_has_shield" in cond:
             ts = ctx.get("targets")
             if ts is None:
@@ -499,6 +510,22 @@ class Battle:
         if who == "ally_same_row_or_col":
             return [x for x in self.allies(unit)
                     if x.cell // 3 == unit.cell // 3 or x.cell % 3 == unit.cell % 3]
+        if who == "same_col_ally":
+            return [x for x in self.allies(unit) if x.cell % 3 == unit.cell % 3]
+        if who == "top_power_role_ally":
+            role = (op or {}).get("role", "")
+            al = [x for x in self.allies(unit) if role in x.role]
+            al.sort(key=lambda x: (-x.power, x.cell))
+            return al[:n]
+        if who == "adjacent_ally":
+            al = [x for x in self.allies(unit) if x.uid != unit.uid]
+            front = [x for x in al if x.cell == unit.cell - 3]
+            if front:
+                return front[:n]
+            ur, uc = divmod(unit.cell, 3)
+            near = [x for x in al if abs(x.cell // 3 - ur) + abs(x.cell % 3 - uc) == 1]
+            near.sort(key=lambda x: x.cell)
+            return near[:n]
         if who == "targets":
             return [t for t in (ctx.get("targets") or []) if t.alive]
         if who == "next_enemy":
@@ -554,6 +581,11 @@ class Battle:
         elif kind == "shield":
             for t in targets:
                 t.shield += t.max_hp * float(op["pct"])
+        elif kind == "shield_src_split":
+            if targets:
+                each = unit.max_hp * float(op["pct"]) / len(targets)
+                for t in targets:
+                    t.shield += each
         elif kind == "shield_src":
             # 灵盾值按「效果来源精灵」的生命上限算（原文：获得自身 x% 基础生命值上限的灵盾值）
             for t in targets:

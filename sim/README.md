@@ -58,17 +58,17 @@ sim/
 - 条件 `cond`：`round_le` / `round_ge` / `kind`（只看普攻/超杀）/ `mult_gte` / `elem_le` / `elem_gte` /
   `has_shield` / `hp_below`（比例）/ `hp_gte_v` / `hp_lt_v` / `alive` / `flag_pos` / `flag_unset` /
   `flag_gte`（`[name, v]` 或多组）/ `transformed` / `col` / `col_ne` / `team_has_sid` /
-  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `team_attr_count_gte`（`[attrs, n]` 己阵该属性数量）/ `team_role_count_gte`（`[role, n]`）/ `row_speed_gt`（己阵同横排存活速度之和 > 敌阵同横排）/ `target_role_in` / `target_role_not_in` / `target_dead` / `any_ally_dead` / `no_ally_focus` / `hp_loss_zero`（本次受击没掉血，护盾全吸收）/ `any_target_has_shield`（本次出手全部攻击目标中有任一带灵盾值）/ `super_count_eq` / `super_count_gte`（本大回合已释放超杀次数）/ `team_tag_count_gte`（`[tag, n]` 己阵带该 tags 的数量）/ `once` / `once_per_round` / `per_round_max`。
+  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `team_attr_count_gte`（`[attrs, n]` 己阵该属性数量）/ `team_role_count_gte`（`[role, n]`）/ `row_speed_gt`（己阵同横排存活速度之和 > 敌阵同横排）/ `target_role_in` / `target_role_not_in` / `target_dead` / `any_ally_dead` / `no_ally_focus` / `hp_loss_zero`（本次受击没掉血，护盾全吸收）/ `any_target_has_shield`（本次出手全部攻击目标中有任一带灵盾值）/ `super_count_eq` / `super_count_gte`（本大回合已释放超杀次数）/ `team_tag_count_gte`（`[tag, n]` 己阵带该 tags 的数量）/ `hp_full`（满血）/ `self_stunned`（自身处于无法行动）/ `target_has_dot`（目标身上有持续伤害）/ `once` / `once_per_round` / `per_round_max`。
 - 效果 `op`：`mod_dealt` 伤害提升、`mod_taken` 受伤降低(负)/提升(正)、`hit_mod` 按受击次数计数的增减伤
   （`hits` 次后失效）、`stat_add`/`stat_mul`、`shield` 灵盾、`shield_flat` 固定值灵盾、`hp_loss` 扣血、
-  `flat_dealt` [固伤提升]、`flat_taken` [固伤降低]（按倍率×100×N 从对方固伤里扣）、`attr_counter` 属性变为克制目标、`attr_set` 把 `who` 的属性改为 `v`、`true_damage` 毁灭伤害（`split: true` 时在目标横排均摊；`v_flag: [flag, k]` 按目标持有该 flag 次数×k）、`shield_src` 按来源生命上限比例给盾、`stun` 无法行动、
+  `flat_dealt` [固伤提升]、`flat_taken` [固伤降低]（按倍率×100×N 从对方固伤里扣）、`attr_counter` 属性变为克制目标、`attr_set` 把 `who` 的属性改为 `v`、`true_damage` 毁灭伤害（`split: true` 时在目标横排均摊；`v_flag: [flag, k]` 按目标持有该 flag 次数×k）、`shield_src` 按来源生命上限比例给盾、`shield_src_split` 按来源生命上限比例在 `who` 目标间均摊给盾、`stun` 无法行动、
   `soul` 加/减通灵之魂、`counter_to_soul` 按克制伤害累计换算魂、`soul_silence` [命运渺远]、
   `heal`、`heal_flat` 固定值回血、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
   `immune` 免疫受击（`charges` 次数，不写按 `n`）、`dot` 持续伤害、
   `stealth` 隐身、`form` 变形态、`flag` 计数（`total` 时在目标间轮流分配共 total 次）、`flag_add_mult`、`link` [连携]、`grant_revive`（带 `sid` 给该 sid 友军，不写 `sid` 时按 `who`）、`confuse` [灵力迷惑]（下次出手打自己）、`next_round_revive` [时光回溯]（下回合开始满血复活）、`soul_drain_tag`。
 - 选谁 `who`：`self` / `team` / `target` / `attacker` / `defender` / `lowest_ally`（`n` 位）/ `top_hp_ally` /
   `lowest_ally_same_col` / `lowest_row_ally`（同横排血量最低友军，`n` 位）/ `row_ally_front`（同横排、可按 `attrs` / `role` 过滤）/ `ally_sid` / `team_attr`（按 `attrs` 过滤，不写 `n` 即全体）/
-  `allies_same_sid` / `next_role_ally` / `team_role`（按职业过滤友军）/ `top_power_ally`（按战力降序，`n` 位）/ `team_tag`（带 `tags` 的友军，`order`: front/back + `n`）/ `top_hp_enemy` / `target_row`（目标所在横排全部）/ `enemy_front_same_row`（同横排首位敌军）/ `enemy_same_row_ends` / `enemy_same_cell` /
+  `allies_same_sid` / `next_role_ally` / `team_role`（按职业过滤友军）/ `top_power_ally`（按战力降序，`n` 位）/ `team_tag`（带 `tags` 的友军，`order`: front/back + `n`）/ `same_col_ally`（同纵列全部存活友军，含自身）/ `top_power_role_ally`（按战力降序、可按 `role` 过滤）/ `adjacent_ally`（相邻 1 位友军，优先身前格）/ `top_hp_enemy` / `target_row`（目标所在横排全部）/ `enemy_front_same_row`（同横排首位敌军）/ `enemy_same_row_ends` / `enemy_same_cell` /
   `enemy_front_each_row` / `targets`（本次出手全部目标）/ `next_enemy`（敌阵未出手里速度最高者；全出手过则取最快敌）/ `enemy_same_row_top_atk`（敌阵同横排双攻最大值最高者）/ `enemy_team` / `enemy_soulmaster` / `ally_same_row_or_col`（与自身同横排或同纵列的友军）/ `last4_balance_ally`。
 - 引擎原生状态（写在 `flags` 里）：`extra_actions`（额外出手，每大回合受 `extra_action_cap` 限制）、
   `wide_strike`（[广域打击] 目标数 +N，出手后消耗）、`回气储备`（出手前补满气势 → 第 1 回合也能超杀）、
