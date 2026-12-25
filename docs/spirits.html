@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>奥奇传说页游 精灵图鉴 · 官网全量存档</title>
+<meta name="description" content="《奥奇传说》页游官网精灵大全全量存档：3552 只精灵（含 48 条官方接口记录），支持按时代、属性、职业筛选与搜索，查看技能表、成长故事、极限战力与官方图鉴页。">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./spirits.css">
+</head>
+<body>
+<div class="page" id="sp-page">
+  <header class="hero">
+    <div class="hero-left">
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3.2 13.9 8.6 19.5 9l-4.3 3.6 1.5 5.5L12 15.2 7.3 18.1l1.5-5.5L4.5 9l5.6-.4L12 3.2Z" fill="rgba(255,255,255,0.22)"/>
+          <path d="M5.5 20.2h13"/>
+        </svg>
+      </div>
+      <div class="hero-text">
+        <h1>精灵图鉴 · 官网全量存档</h1>
+        <p class="hero-sub" id="sp-sub">百田奥奇传说官网「精灵大全」逐只存档</p>
+      </div>
+    </div>
+    <div class="hero-right">
+      <a class="btn" href="./index.html">← 攻略首页</a>
+      <span class="meta-pill" id="sp-updated">存档于 2026-12-26</span>
+      <button class="icon-btn" id="sp-theme-toggle" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/></svg>
+      </button>
+      <a class="icon-btn" href="https://github.com/shushuzn/aoqi-guide" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="GitHub 仓库">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2a9.8 9.8 0 0 0-3.1 19.1c.5.1.7-.2.7-.5v-1.7c-2.7.6-3.3-1.3-3.3-1.3-.4-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.2-4.5-1.1-4.5-4.8 0-1.1.4-1.9 1-2.6-.1-.3-.4-1.3.1-2.6 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.3.2 2.3.1 2.6.6.7 1 1.5 1 2.6 0 3.7-2.3 4.6-4.5 4.8.3.3.7 1 .7 2v2.9c0 .3.2.6.7.5A9.8 9.8 0 0 0 12 2.2Z"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <section class="sp-stats" id="sp-stats" aria-label="存档统计"></section>
+
+  <div class="toolbar sp-toolbar" id="sp-toolbar">
+    <div class="search-wrap">
+      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.2"></circle>
+        <path d="m15.8 15.8 4.2 4.2"></path>
+      </svg>
+      <input id="sp-search" type="search" placeholder="搜索精灵名 / 属性 / 职业，例：但丁、奈非利塔、神盾…" aria-label="搜索精灵" autocomplete="off">
+      <button id="sp-clear" class="clear-btn" type="button" hidden aria-label="清空搜索">×</button>
+    </div>
+    <div class="tabs" id="sp-era-tabs" role="tablist" aria-label="时代筛选"></div>
+    <div class="sp-filters">
+      <label class="sp-select">
+        <span>属性</span>
+        <select id="sp-attr" aria-label="按属性筛选"><option value="">全部</option></select>
+      </label>
+      <label class="sp-select">
+        <span>职业</span>
+        <select id="sp-role" aria-label="按职业筛选"><option value="">全部</option></select>
+      </label>
+      <label class="sp-select">
+        <span>排序</span>
+        <select id="sp-sort" aria-label="排序方式">
+          <option value="power">极限战力 ↓</option>
+          <option value="release">上线时间 ↓</option>
+          <option value="id">图鉴编号 ↓</option>
+          <option value="name">名称 A→Z</option>
+        </select>
+      </label>
+    </div>
+  </div>
+
+  <p class="result-meta" id="sp-meta" role="status">正在加载图鉴索引…</p>
+
+  <main>
+    <div class="sp-grid" id="sp-grid"></div>
+    <p class="sp-empty" id="sp-empty" hidden>没有命中的精灵，换个关键词或清空筛选试试。</p>
+    <div class="sp-more-wrap">
+      <button class="btn" id="sp-more" type="button" hidden>加载更多</button>
+    </div>
+
+    <details class="panel sp-extra" id="sp-extra">
+      <summary class="sp-extra-summary">官方接口额外记录（48 条）</summary>
+      <p class="panel-note">来自官方数值接口，但不在「精灵大全」图鉴列表里的记录：多为 1/2/3 阶形态、旧版战力榜记录和未建图鉴页的皮肤形态。</p>
+      <div id="sp-extra-body"></div>
+    </details>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-links">
+      <a href="./index.html">攻略首页</a>
+      <a href="https://github.com/shushuzn/aoqi-guide" target="_blank" rel="noopener">GitHub 仓库</a>
+      <a href="https://github.com/shushuzn/aoqi-guide/tree/main/docs/data/spirits" target="_blank" rel="noopener">图鉴 JSON 存档目录</a>
+      <a href="http://aoqi.100bt.com/jingling/daquan_list.html" target="_blank" rel="noopener">官网 · 精灵大全</a>
+      <a href="http://aoqi.100bt.com/" target="_blank" rel="noopener">奥奇传说官网</a>
+    </div>
+    <p>数据来源：百田奥奇传说官网「精灵大全」图鉴页逐只抓取（3552 只）+ 官方精灵数值接口 getAll（补齐职业 / 属性 / 极限战力 / 上线时间，2611 只命中）。</p>
+    <p>更新于 2026-12-26；官网每周五版本更新，新精灵会同步补进存档。本项目为非官方整理，与百田 / 《奥奇传说》官方无关。</p>
+  </footer>
+</div>
+
+<dialog class="sp-dialog" id="sp-dialog" aria-label="精灵图鉴详情">
+  <div class="sp-dialog-head">
+    <div class="sp-dialog-title-wrap">
+      <h2 class="sp-dialog-title" id="sp-dialog-title">加载中…</h2>
+      <div class="tags" id="sp-dialog-tags"></div>
+    </div>
+    <button class="icon-btn" id="sp-dialog-close" type="button" aria-label="关闭详情">×</button>
+  </div>
+  <div class="sp-dialog-body" id="sp-dialog-body"></div>
+</dialog>
+
+<div class="toast" id="sp-toast" role="status" aria-live="polite"></div>
+
+<script src="./spirits.js"></script>
+</body>
+</html>

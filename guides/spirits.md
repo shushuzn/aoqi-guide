@@ -2,7 +2,7 @@
 
 > 属性克制 · 职业分工 · 养成线。共 6 条。
 >
-> 资料更新至 2026-12-25（灵初时代（2025-05-30 开启），每周五版本更新）。[← 返回 README](../README.md) · [在线攻略站](https://shushuzn.github.io/aoqi-guide/)
+> 资料更新至 2026-12-25（灵初时代（2025-05-30 开启），每周五版本更新）；精灵图鉴全量存档抓取于 2026-12-26。[← 返回 README](../README.md) · [在线攻略站](https://shushuzn.github.io/aoqi-guide/) · [精灵图鉴页](https://shushuzn.github.io/aoqi-guide/spirits.html)
 
 ## 速查 A：八大神属性克制速查
 
@@ -32,6 +32,18 @@
 | 4 | [灵初]御命龙皇·梵天 | 超级英雄 | 30700 | - |
 
 来源：官网 · 极限战斗力排行榜（2026-12）http://aoqi.100bt.com/zhandouli/index.html
+
+## 速查 C：精灵图鉴全量存档（官网 3552 只）
+
+官网「精灵大全」里每一只精灵都逐只存档进了仓库，想查某只精灵的技能、成长故事、强化推荐或极限属性，不用再翻官网。
+
+- 在线检索：<https://shushuzn.github.io/aoqi-guide/spirits.html>（按时代 / 属性 / 职业筛选，支持名字、属性、职业搜索；点开可看技能表、强化推荐、成长故事与极限属性）
+- 数据文件：`docs/data/spirits-index.json`（索引）+ `docs/data/spirits/<bucket>.json`（完整记录，`bucket = id // 2500`，共 121 桶）+ `docs/data/spirits/api-extra.json`（官方接口额外 48 条）
+- 覆盖：3552 只（图鉴编号 22707–322526），其中 2611 只有职业 / 极限战力 / 上线日期 / 极限属性；时代分布 历代 2508、星迹 345、神运 339、灵初 333、炫彩 27
+- 注意：941 只 2015 年前的老精灵没有官方数值接口记录，只有图鉴文章；24 个页面技能表本身为空，3 只新精灵技能表仍是官网占位「敬请期待！」
+- 更新：`python3 scripts/archive_spirits.py`（增量抓新精灵，`--refetch` 全量重抓，`--offline` 用缓存重建）
+
+来源：官网 · 精灵大全 http://aoqi.100bt.com/jingling/daquan_list.html ；官网 · 精灵数值接口 http://service.100bt.com/aoqielf/getAll.jsonp（2026-12-26 抓取）
 
 ---
 

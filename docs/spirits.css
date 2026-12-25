@@ -1,0 +1,287 @@
+/* 精灵图鉴页（复用 style.css 的变量与基础样式） */
+
+.sp-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  margin: 0 0 20px;
+}
+.sp-stat {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow);
+}
+.sp-stat b {
+  display: block;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sp-stat span {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+
+.sp-toolbar { z-index: 30; }
+.sp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.sp-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+.sp-select select {
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 8px;
+  font-size: 13px;
+  max-width: 190px;
+}
+
+.sp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.sp-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 10px 12px;
+  box-shadow: var(--shadow);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.sp-card:hover { border-color: var(--accent); }
+.sp-card:active { transform: translateY(1px); }
+.sp-card-name {
+  font-size: 14px;
+  line-height: 21px;
+  font-weight: 500;
+  margin: 0;
+  word-break: break-word;
+}
+.sp-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+.sp-chip {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.sp-chip-era {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+.sp-chip-lingchu {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.sp-card-power {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.sp-card-power b { font-weight: 600; color: var(--text); }
+
+.sp-more-wrap { display: flex; justify-content: center; margin: 16px 0 0; }
+.sp-empty {
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 22px;
+  margin: 12px 0 0;
+}
+
+.sp-extra { margin-top: 24px; }
+.sp-extra-summary {
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+}
+.sp-extra-summary:hover { color: var(--accent); }
+.sp-extra table { margin-top: 8px; }
+.sp-extra-wrap { overflow-x: auto; }
+
+/* 详情弹窗 */
+.sp-dialog {
+  width: min(760px, calc(100vw - 24px));
+  max-height: min(86vh, 900px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--page);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+.sp-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.sp-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.sp-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--page);
+  flex: none;
+}
+.sp-dialog-title-wrap { min-width: 0; }
+.sp-dialog-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+  word-break: break-word;
+}
+.sp-dialog-head .tags { margin-top: 8px; }
+.sp-dialog-body {
+  padding: 14px 16px 18px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.sp-detail-top {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+}
+.sp-portrait {
+  flex: none;
+  width: 132px;
+  height: 122px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  object-fit: contain;
+  display: block;
+}
+.sp-detail-facts { flex: 1 1 240px; min-width: 0; }
+.sp-fact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+}
+.sp-fact {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+.sp-fact b {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+.sp-links { margin: 8px 0 0; font-size: 12px; line-height: 20px; }
+.sp-links a { margin-right: 12px; }
+
+.sp-block { margin-top: 16px; }
+.sp-block-title {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.sp-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 21px;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.sp-skill-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+}
+.sp-skill-table th,
+.sp-skill-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 8px;
+  border-bottom: 1px solid var(--line);
+  word-break: break-word;
+}
+.sp-skill-table th {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.sp-skill-table tr:last-child td { border-bottom: 0; }
+.sp-skill-cat { white-space: nowrap; color: var(--text-2); }
+.sp-skill-name { min-width: 92px; }
+.sp-skill-type { color: var(--text-3); font-size: 12px; }
+.sp-kv {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.sp-kv dt { color: var(--text-3); white-space: nowrap; }
+.sp-kv dd { margin: 0; color: var(--text); word-break: break-word; }
+.sp-muted { color: var(--text-3); font-size: 12px; }
+.sp-loading { padding: 20px 0; text-align: center; color: var(--text-3); font-size: 13px; }
+.sp-err { color: #C0392B; }
+
+@media (max-width: 720px) {
+  .sp-grid { grid-template-columns: 1fr 1fr; }
+  .sp-card { padding: 8px 10px; }
+  .sp-card-name { font-size: 13px; line-height: 19px; }
+  .sp-portrait { width: 104px; height: 96px; }
+  .sp-dialog-body { padding: 12px 12px 16px; }
+}
+@media (max-width: 420px) {
+  .sp-grid { grid-template-columns: 1fr; }
+}
