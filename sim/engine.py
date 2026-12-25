@@ -321,6 +321,10 @@ class Battle:
             t = ctx.get("target")
             if t is None or not any(r in t.role for r in cond["target_role_in"]):
                 return False
+        if "target_role_not_in" in cond:
+            t = ctx.get("target")
+            if t is not None and any(r in t.role for r in cond["target_role_not_in"]):
+                return False
         if "col_ne" in cond and unit.cell % 3 == cond["col_ne"]:
             return False
         if "once" in cond:
@@ -359,7 +363,8 @@ class Battle:
             return [x for x in self.allies(unit) if x.sid == str((op or {}).get("sid", ""))]
         if who == "team_attr":
             attrs = (op or {}).get("attrs") or []
-            return [x for x in self.allies(unit) if x.attr in attrs][:n]
+            xs = [x for x in self.allies(unit) if x.attr in attrs]
+            return xs[:n] if (op or {}).get("n") is not None else xs
         if who == "allies_same_sid":
             return [x for x in self.allies(unit) if x.sid == unit.sid]
         if who == "next_role_ally":
@@ -370,6 +375,16 @@ class Battle:
         if who == "top_hp_enemy":
             foes = sorted(self.foes(unit), key=lambda x: (-x.max_hp, x.cell))
             return foes[:n]
+        if who == "lowest_row_ally":
+            al = [x for x in self.allies(unit)
+                  if x.uid != unit.uid and x.cell // 3 == unit.cell // 3]
+            al.sort(key=lambda x: (x.hp_frac(), x.cell))
+            return al[:n]
+        if who == "target_row":
+            t = ctx.get("target")
+            if t is None:
+                return []
+            return [x for x in self.foes(unit) if x.cell // 3 == t.cell // 3]
         if who == "enemy_same_row_ends":
             row = [x for x in self.foes(unit) if x.cell // 3 == unit.cell // 3]
             if not row:
@@ -446,6 +461,10 @@ class Battle:
         elif kind == "shield":
             for t in targets:
                 t.shield += t.max_hp * float(op["pct"])
+        elif kind == "shield_src":
+            # 灵盾值按「效果来源精灵」的生命上限算（原文：获得自身 x% 基础生命值上限的灵盾值）
+            for t in targets:
+                t.shield += unit.max_hp * float(op["pct"])
         elif kind == "stun":
             for t in targets:
                 t.stun += int(op.get("n", 1))
@@ -528,8 +547,10 @@ class Battle:
             unit.flags[op["name"]] = unit.flags.get(op["name"], 0) + int(round(
                 float(ctx.get("mult", 0.0)) * float(op.get("k", 100))))
         elif kind == "true_damage":
-            # 毁灭伤害：无视防御/减伤，按攻击方双攻最大值 × v
+            # 毁灭伤害：无视防御/减伤，按攻击方双攻最大值 × v（split=合计均摊）
             dmg = unit.top_atk() * float(op["v"])
+            if op.get("split") and targets:
+                dmg /= len(targets)
             for t in targets:
                 if not t.alive:
                     continue
@@ -750,7 +771,8 @@ class Battle:
             self._fire("after_damaged", dfd,
                        {"attacker": att, "elem": elem, "kind": kind, "skill": skill, "mult": mult})
         if att.alive:
-            self._fire("after_hit", att, {"target": dfd, "kind": kind, "skill": skill, "mult": mult})
+            self._fire("after_hit", att, {"target": dfd, "kind": kind, "skill": skill,
+                                          "mult": mult, "elem": elem})
 
     def _kill(self, u: Unit, killer: Optional[Unit] = None) -> None:
         if not u.alive:

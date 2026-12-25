@@ -418,6 +418,144 @@ def main() -> int:
     check("斗战胜佛: 第 2 回合共 3 次出手（超杀+二段连击 2 次）", len(hits) == 3, str(len(hits)))
     check("斗战胜佛: 第 3 次攻击后目标灵力枷锁（无法行动）", en.stun == 1, str(en.stun))
 
+    # --- 13. 逐只整段建模第 4 批（15 只）---
+    batch4 = ["321471", "321084", "321085", "320854", "320930", "320934", "320943",
+              "321295", "321716", "321579", "320932", "321120", "321121", "321197", "321857"]
+    check("models: 第 4 批已入 models/", all(x in sp for x in batch4))
+    check("models: 第 4 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch4))
+
+    # 白起：生命×2 + 受伤降低 30%；元素技给己阵所有神光 25% 生命上限盾；超杀后集中 3 回合
+    b = Battle(rules, {}, [(0, "321471"), (1, "319150")], [(4, "319666")], max_rounds=2)
+    bq = [u for u in b.units if u.sid == "321471"][0]
+    ally = [u for u in b.units if u.sid == "319150"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("白起: 生命×2 + 受伤降低30%", abs(bq.max_hp - sp["321471"]["stats"]["life"] * 2) < 1
+          and bq.mod_sum("taken", 1) == -0.3, f"{bq.max_hp} {bq.mod_sum('taken', 1)}")
+    check("白起: 己阵神光获 25% 生命上限盾（按白起生命算）",
+          abs(bq.shield - bq.max_hp * 0.25) < 1 and abs(ally.shield - bq.max_hp * 0.25) < 1,
+          f"{bq.shield:.0f} {ally.shield:.0f} {bq.max_hp:.0f}")
+    b.round = 2
+    b._take_turn(bq)
+    check("白起: 超杀后集中 3 回合", bq.focus_until == 5, str(bq.focus_until))
+
+    # 七虹御龙：生命×1.3；超杀后自身与同横排血量最低友军各 50% 生命上限盾；前 3 回合格挡之力 800
+    b = Battle(rules, {}, [(0, "321084"), (1, "319666")], [(4, "319150")], max_rounds=2)
+    qh = [u for u in b.units if u.sid == "321084"][0]
+    mate = [u for u in b.units if u.sid == "319666"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("七虹御龙: 生命×1.3", abs(qh.max_hp - sp["321084"]["stats"]["life"] * 1.3) < 1, str(qh.max_hp))
+    b.round = 2
+    b._take_turn(qh)
+    exp = qh.max_hp * 0.5
+    check("七虹御龙: 自身+同横排血最低友军各 50% 生命上限盾",
+          abs(qh.shield - exp) < 1 and abs(mate.shield - exp) < 1, f"{qh.shield:.0f} {mate.shield:.0f}")
+    b.round = 1
+    b._round_start()
+    check("七虹御龙: 前 3 回合格挡之力 800", qh.flags.get("格挡之力") == 800, str(qh.flags))
+
+    # 璨金：超杀后横排毁灭伤害合计 300% 双攻最大值（均摊）+ 降敌阵 2 魂
+    b = Battle(rules, {}, [(0, "320854")], [(0, "320511"), (4, "321760"), (5, "321943")], max_rounds=2)
+    cj = [u for u in b.units if u.sid == "320854"][0]
+    e4 = [u for u in b.units if u.sid == "321760"][0]
+    e5 = [u for u in b.units if u.sid == "321943"][0]
+    fy = [u for u in b.units if u.sid == "320511"][0]
+    fy.st["life"] = 9000000.0
+    fy.hp = 9000000.0
+    fy.soul = 10
+    e4.st["life"] = 5000000.0
+    e4.hp = e4.max_hp
+    b.round = 2
+    b._take_turn(cj)
+    per = cj.top_atk() * 3.0 / 2
+    check("璨金: 目标所在横排均摊 300% 毁灭伤害 + 降 2 魂",
+          abs((e4.max_hp - e4.hp) - per) < 1 and (e5.max_hp - e5.hp) > per
+          and fy.hp == fy.max_hp and fy.soul == 8,
+          f"{e4.max_hp - e4.hp:.0f} vs {per:.0f}; soul={fy.soul}")
+
+    # 双生类：开局免伤 1 次受击 + 超杀 2 目标
+    b = Battle(rules, {}, [(0, "320930")], [(4, "319150"), (5, "319666")], max_rounds=1)
+    ss = [u for u in b.units if u.sid == "320930"][0]
+    b._fire("battle_start", ss)
+    t2 = b._pick_targets(ss, sp["320930"]["super"])
+    check("双生: 免伤 1 次 + 超杀 2 目标", ss.immune == 1 and len(t2) == 2, f"{ss.immune} {len(t2)}")
+
+    # 乾坤：己阵神灵获免疫 1 次 + 自身再 +1；克制攻击后降敌阵 1 魂
+    b = Battle(rules, {}, [(0, "321716"), (1, "319059")], [(4, "320511")], max_rounds=1)
+    qk = [u for u in b.units if u.sid == "321716"][0]
+    hl = [u for u in b.units if u.sid == "319059"][0]
+    fy = [u for u in b.units if u.sid == "320511"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("乾坤: 神灵友军免疫1次、自身免疫2次", hl.immune == 1 and qk.immune == 2,
+          f"{hl.immune} {qk.immune}")
+    fy.soul = 5
+    b._fire("after_hit", qk, {"target": fy, "elem": 1.5})
+    check("乾坤: 克制目标后降敌阵 1 魂", fy.soul == 4, str(fy.soul))
+
+    # 隐士：横排毁灭伤害 300% 均摊 + 受伤降低 40%
+    b = Battle(rules, {}, [(0, "321579")], [(4, "321760"), (5, "321943")], max_rounds=2)
+    ys = [u for u in b.units if u.sid == "321579"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("隐士: 受伤降低40%", ys.mod_sum("taken", 1) == -0.4)
+    b.round = 2
+    b._take_turn(ys)
+    e4 = [u for u in b.units if u.sid == "321760"][0]
+    e5 = [u for u in b.units if u.sid == "321943"][0]
+    per = ys.top_atk() * 3.0 / 2
+    check("隐士: 横排毁灭伤害均摊 300%",
+          abs((e5.max_hp - e5.hp) - per) < 1 and (e4.max_hp - e4.hp) > per,
+          f"{e5.max_hp - e5.hp:.0f} vs {per:.0f}")
+
+    # 恋人：固伤提升 1200；超杀前给目标疗愈衰减 100%
+    b = Battle(rules, {}, [(0, "320932")], [(4, "319150")], max_rounds=2)
+    lr = [u for u in b.units if u.sid == "320932"][0]
+    en = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", lr)
+    check("恋人: 固伤提升1200", any(m[0] == "flat" and m[1] == 1200 for m in lr.mods))
+    b.round = 2
+    b._take_turn(lr)
+    check("恋人: 超杀前给目标疗愈衰减100%", len(en.heal_decay) >= 1 and en.heal_decay[0][0] == 1.0,
+          str(en.heal_decay))
+
+    # 战车：打神盾/神平衡→战意激增；否则→二段连击
+    b = Battle(rules, {}, [(0, "321120")], [(4, "319150")], max_rounds=2)
+    zc = [u for u in b.units if u.sid == "321120"][0]
+    b.round = 2
+    b._take_turn(zc)
+    check("战车: 打神平衡目标得战意激增（不给连击）",
+          zc.flags.get("战意激增·400%") == 1 and not zc.flags.get("_extra_used:2"), str(zc.flags))
+    b = Battle(rules, {}, [(0, "321120")], [(4, "321299")], max_rounds=2)
+    zc = [u for u in b.units if u.sid == "321120"][0]
+    b.round = 2
+    b._take_turn(zc)
+    hits = [l for l in b.logs if l.startswith("R2 [灵初]铁驭征伐·战车") and "→" in l]
+    check("战车: 打非神盾/神平衡目标→二段连击 3 次出手", len(hits) == 3, str(len(hits)))
+
+    # 奇迹黯影·修尔：超杀前给目标疗愈衰减 45%
+    b = Battle(rules, {}, [(0, "321121")], [(4, "319150")], max_rounds=2)
+    xe = [u for u in b.units if u.sid == "321121"][0]
+    en = [u for u in b.units if u.sid == "319150"][0]
+    b.round = 2
+    b._take_turn(xe)
+    check("奇迹修尔: 超杀前目标疗愈衰减45%",
+          len(en.heal_decay) >= 1 and en.heal_decay[0][0] == 0.45, str(en.heal_decay))
+
+    # 斐希司：生命×1.65；解神·亦：初始 1 次 50% 复活 + 超杀后再给 1 次
+    b = Battle(rules, {}, [(0, "321197"), (1, "321857")], [(4, "319150")], max_rounds=2)
+    fx = [u for u in b.units if u.sid == "321197"][0]
+    js = [u for u in b.units if u.sid == "321857"][0]
+    for u in b.units:
+        b._fire("battle_start", u)
+    check("斐希司: 生命×1.65", abs(fx.max_hp - sp["321197"]["stats"]["life"] * 1.65) < 1, str(fx.max_hp))
+    check("解神亦: 初始 1 次 50% 复活", len(js.revives) == 1 and js.revives[0]["pct"] == 0.5)
+    b.round = 2
+    b._take_turn(js)
+    check("解神亦: 超杀后再获 1 次 50% 复活", len(js.revives) == 2, str(len(js.revives)))
+
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}: {FAILS}")
