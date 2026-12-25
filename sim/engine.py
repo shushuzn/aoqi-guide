@@ -204,6 +204,7 @@ class Battle:
         self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次
         self._link_depth = 0
         self.pending_revives: list = []              # [uid, pct, round] 延迟复活（[时光回溯]）
+        self.pending_heals: list = []                # [src_uid, tgt_uid, pct, round] 下回合开始按来源生命上限恢复（[复生]）
 
     # ---------------- 构建 ----------------
     def _make_unit(self, side: str, cell: int, sid: str) -> Unit:
@@ -362,6 +363,10 @@ class Battle:
             attrs, n = cond["team_attr_count_gte"]
             if sum(1 for x in self.by_side[unit.side] if x.alive and x.attr in attrs) < int(n):
                 return False
+        if "enemy_same_row_count_gte" in cond:
+            r = unit.cell // 3
+            if sum(1 for x in self.foes(unit) if x.cell // 3 == r) < int(cond["enemy_same_row_count_gte"]):
+                return False
         if "hp_full" in cond:
             if (unit.hp >= unit.max_hp - 1e-6) != bool(cond["hp_full"]):
                 return False
@@ -510,6 +515,16 @@ class Battle:
         if who == "ally_same_row_or_col":
             return [x for x in self.allies(unit)
                     if x.cell // 3 == unit.cell // 3 or x.cell % 3 == unit.cell % 3]
+        if who == "target_row_top_atk":
+            t = ctx.get("target")
+            if t is None:
+                return []
+            row = [x for x in self.foes(unit) if x.cell // 3 == t.cell // 3]
+            row.sort(key=lambda x: (-x.top_atk(), x.cell))
+            return row[:n]
+        if who == "lowest_power_enemy":
+            fs = sorted(self.foes(unit), key=lambda x: (x.power, x.cell))
+            return fs[:n]
         if who == "same_col_ally":
             return [x for x in self.allies(unit) if x.cell % 3 == unit.cell % 3]
         if who == "top_power_role_ally":
@@ -624,6 +639,9 @@ class Battle:
                 t.confuse += int(op.get("n", 1))
         elif kind == "next_round_revive":
             self.pending_revives.append([unit.uid, float(op.get("pct", 1.0)), self.round + 1])
+        elif kind == "next_round_heal":
+            for t in targets:
+                self.pending_heals.append([unit.uid, t.uid, float(op.get("pct", 1.0)), self.round + 1])
         elif kind == "heal_decay":
             for t in targets:
                 t.heal_decay.append([float(op.get("pct", 0.0)), unit.max_hp, int(op.get("n", 1))])
@@ -1076,6 +1094,26 @@ class Battle:
                     u.confuse = 0
                     self._log(f"R{self.round} {u.name}[{u.side}] 延迟复活 ({pct:.0%})")
                     self._fire("after_revive", u)
+        for ent in list(self.pending_heals):
+            src_uid, tgt_uid, pct, rnd = ent
+            if self.round >= rnd:
+                self.pending_heals.remove(ent)
+                src, t = self.units[src_uid], self.units[tgt_uid]
+                amt = src.max_hp * pct
+                if not t.alive:
+                    t.alive = True
+                    t.hp = min(t.max_hp, amt)
+                    t.shield = 0.0
+                    t.dots.clear()
+                    t.focus_until = None
+                    t.taunt = 0
+                    t.stun = 0
+                    t.confuse = 0
+                    self._log(f"R{self.round} {t.name}[{t.side}] 复生 ({amt:,.0f})")
+                    self._fire("after_revive", t)
+                else:
+                    t.hp = min(t.max_hp, t.hp + amt)
+                    self._fire("after_heal", t, {"src": src})
         for u in list(self.units):
             if u.alive:
                 self._fire("round_start", u)
