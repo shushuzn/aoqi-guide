@@ -1,0 +1,702 @@
+"""奥奇传说（灵初时代）确定性战斗规则引擎 v0。
+
+设计目标：把精灵技能原文翻译成**可执行的规则**（``sim/rules/*.json``），
+给布阵求解器（``sim/solve.py``）提供可重复的对战模拟，从而让程序算出
+「这一关怎么摆才能赢」。
+
+模型边界（看结论前请先看这几条假设）：
+
+* 伤害 = 倍率 × (攻 − 防) + 5% 攻，再乘 克制(1.5 / 1 / 0.5) × (1 + 伤害提升) × (1 − 受伤降低)
+  —— 俗称「奥奇伤害公式」，倍率、加成、减伤均为叠乘；见 sources.md 的两条 B 站数值帖。
+* **没有随机**：不算暴击 / 格挡 / 闪避 / 命中，全部取期望 0 的确定性值。
+* 气势：第 1 大回合普攻，第 2 大回合起每大回合超杀（对应「大回合开始时恢复满气势，第 1 大回合除外」）。
+* 出手顺序：速度降序，同速己阵先。
+* 通灵：按通灵技写的魂来源累计，满魂即通灵（被 [命运渺远] 压制时不通灵）；通灵给 30% 生命上限灵盾并立刻出手 1 次。
+* 目标：默认「血最少优先」（斩杀），可换 policy（threat / soul）。
+* 每只精灵只翻译**写死的数值与状态**；概率类（暴击率、格挡率、破击率）与
+  需要临场选人的效果（契约召唤、幻梦成真、星月同辉等）逐条记在 rules 的 ``notes`` 里，不进模型。
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+# ---------------------------------------------------------------------------
+# 属性克制（与 docs/data.js 的 affinity.counters 同源；神无极不克不被克）
+# ---------------------------------------------------------------------------
+ATTR_COUNTERS: dict[str, tuple[str, ...]] = {
+    "神草": ("神水",),
+    "神水": ("神火",),
+    "神火": ("神草", "神灵"),
+    "神灵": ("神光", "神暗"),
+    "神光": ("神暗", "神幻"),
+    "神暗": ("神光", "神幻"),
+    "神幻": ("神火", "神灵"),
+    "神无极": (),
+}
+
+STAT_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
+
+
+def elem_mult(att_attr: str, def_attr: str) -> float:
+    """克制倍率：1.5 克制 / 0.5 被克 / 1 平。"""
+    if att_attr == "神无极" or def_attr == "神无极":
+        return 1.0
+    if def_attr in ATTR_COUNTERS.get(att_attr, ()):
+        return 1.5
+    if att_attr in ATTR_COUNTERS.get(def_attr, ()):
+        return 0.5
+    return 1.0
+
+
+def load_json(path: str) -> Any:
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def sim_dir() -> str:
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def load_rules(name: str = "wen1") -> dict:
+    return load_json(os.path.join(sim_dir(), "rules", f"{name}.json"))
+
+
+def load_stage(name: str = "wen1") -> dict:
+    return load_json(os.path.join(sim_dir(), "stages", f"{name}.json"))
+
+
+# ---------------------------------------------------------------------------
+# 单位
+# ---------------------------------------------------------------------------
+@dataclass
+class Unit:
+    uid: int
+    sid: str
+    side: str            # "A" 己阵 / "B" 敌阵
+    cell: int            # 0..8，上排左→下排右（row = cell // 3, col = cell % 3）
+    name: str
+    attr: str
+    role: str
+    power: int
+    st: dict             # life / pa / pd / ma / md / speed（当前值，含光环/战前加成）
+    hp: float = 0.0
+    shield: float = 0.0
+    alive: bool = True
+    # 状态
+    stun: int = 0
+    immune: int = 0
+    taunt: int = 0
+    focus_until: Optional[int] = None
+    focus_src: Optional[int] = None
+    stealth_until: int = -1
+    silence_until: int = -1
+    mods: list = field(default_factory=list)   # [(kind, value, until_round|None)] kind: dealt / taken
+    dots: list = field(default_factory=list)   # [{"owner": uid, "ratio": 0.75, "until": round}]
+    revives: list = field(default_factory=list)  # [{"pct": 0.45, "times": 3}]
+    flags: dict = field(default_factory=dict)
+    used: dict = field(default_factory=dict)
+    # 通灵
+    soul: int = 0
+    soul_master: bool = False
+    soul_cfg: Optional[dict] = None
+    transformed: bool = False
+    acted_round: int = -1
+    first_death: bool = False
+
+    # ---- 派生 ----
+    @property
+    def max_hp(self) -> float:
+        return self.st["life"]
+
+    def hp_frac(self) -> float:
+        if not self.alive:
+            return 0.0
+        return max(0.0, min(1.0, self.hp / max(1.0, self.max_hp)))
+
+    def eff(self) -> float:
+        """当前有效生命（血 + 盾）。"""
+        return self.hp + self.shield if self.alive else 0.0
+
+    def mod_sum(self, kind: str, rnd: int) -> float:
+        s = 0.0
+        for k, v, until in self.mods:
+            if k == kind and (until is None or rnd <= until):
+                s += v
+        return s
+
+    def atk(self, use: str) -> float:
+        return self.st[use]
+
+    def top_atk(self) -> float:
+        return max(self.st["pa"], self.st["ma"])
+
+
+# ---------------------------------------------------------------------------
+# 战斗
+# ---------------------------------------------------------------------------
+class Battle:
+    """一场确定性对战。
+
+    own / enemy: [(cell, sid), ...]
+    """
+
+    def __init__(self, rules: dict, stage: dict, own, enemy,
+                 policy: str = "kill", max_rounds: int = 20,
+                 attr_override: Optional[dict] = None, verbose: bool = False):
+        self.rules = rules
+        self.stage = stage
+        self.policy = policy
+        self.max_rounds = max_rounds
+        self.verbose = verbose
+        self.round = 0
+        self.logs: list[str] = []
+        self.units: list[Unit] = []
+        self.attr_override = attr_override or {}
+        self._uid = 0
+
+        for side, lineup in (("A", own), ("B", enemy)):
+            for cell, sid in sorted(lineup):
+                self.units.append(self._make_unit(side, cell, sid))
+        self.by_side = {
+            "A": [u for u in self.units if u.side == "A"],
+            "B": [u for u in self.units if u.side == "B"],
+        }
+        self._stage_rule_applied = False
+
+    # ---------------- 构建 ----------------
+    def _make_unit(self, side: str, cell: int, sid: str) -> Unit:
+        spec = self.rules["spirits"][sid]
+        st = {k: float(spec["stats"][k]) for k in STAT_KEYS}
+        # 面板覆盖（截图读到的 生命 / 速度）
+        panel = None
+        if side == "B":
+            panel = (self.stage.get("enemy_panel") or {}).get(sid)
+        else:
+            panel = (self.stage.get("own_panel") or {}).get(sid)
+        if panel:
+            for k, v in panel.items():
+                if k in st:
+                    st[k] = float(v)
+        attr = self.attr_override.get((side, sid), spec["attr"])
+        u = Unit(
+            uid=self._uid, sid=sid, side=side, cell=cell, name=spec["name"],
+            attr=attr, role=spec["role"], power=spec.get("power", 0), st=st,
+        )
+        self._uid += 1
+        u.hp = u.st["life"]
+        if "通灵" in spec["role"] and spec.get("soul"):
+            u.soul_master = True
+            u.soul_cfg = spec["soul"]
+        for rv in spec.get("revives", []):
+            u.revives.append(dict(rv))
+        u.spec = spec  # type: ignore[attr-defined]
+        return u
+
+    # ---------------- 工具 ----------------
+    def _log(self, msg: str) -> None:
+        self.logs.append(msg)
+        if self.verbose:
+            print(msg)
+
+    def foes(self, u: Unit) -> list[Unit]:
+        return [x for x in self.units if x.side != u.side and x.alive]
+
+    def allies(self, u: Unit) -> list[Unit]:
+        return [x for x in self.units if x.side == u.side and x.alive]
+
+    def _soul_master(self, side: str) -> Optional[Unit]:
+        for u in self.by_side[side]:
+            if u.soul_master:
+                return u
+        return None
+
+    # ---------------- 条件 / 效果 ----------------
+    def _cond_ok(self, cond: Optional[dict], unit: Unit, ctx: dict) -> bool:
+        if not cond:
+            return True
+        if "round_le" in cond and self.round > cond["round_le"]:
+            return False
+        if "round_ge" in cond and self.round < cond["round_ge"]:
+            return False
+        if "has_shield" in cond and (unit.shield > 0) != cond["has_shield"]:
+            return False
+        if "alive" in cond and unit.alive != cond["alive"]:
+            return False
+        if "mult_gte" in cond and ctx.get("mult", 0.0) < cond["mult_gte"]:
+            return False
+        if "hp_below" in cond and unit.hp > unit.max_hp * cond["hp_below"]:
+            return False
+        if "flag_unset" in cond and unit.flags.get(cond["flag_unset"]):
+            return False
+        if "flag_pos" in cond and unit.flags.get(cond["flag_pos"], 0) <= 0:
+            return False
+        if "transformed" in cond and unit.transformed != cond["transformed"]:
+            return False
+        if "kind" in cond and ctx.get("kind") != cond["kind"]:
+            return False
+        if "elem_le" in cond and ctx.get("elem", 1.0) > cond["elem_le"]:
+            return False
+        if "once" in cond:
+            key = "once:" + cond["once"]
+            if unit.used.get(key):
+                return False
+            unit.used[key] = 1
+        return True
+
+    def _resolve_who(self, who: str, unit: Unit, ctx: dict) -> list[Unit]:
+        if who == "self":
+            return [unit] if unit.alive else []
+        if who == "team":
+            return self.allies(unit)
+        if who == "target":
+            t = ctx.get("target")
+            return [t] if t is not None and t.alive else []
+        if who == "attacker":
+            a = ctx.get("attacker")
+            return [a] if a is not None and a.alive else []
+        if who == "lowest_ally":
+            al = self.allies(unit)
+            if not al:
+                return []
+            return [min(al, key=lambda x: (x.hp_frac(), x.cell))]
+        if who == "enemy_same_cell":
+            for x in self.units:
+                if x.side != unit.side and x.cell == unit.cell and x.alive:
+                    return [x]
+            return []
+        if who == "enemy_team":
+            return self.foes(unit)
+        if who == "enemy_soulmaster":
+            sm = self._soul_master("B" if unit.side == "A" else "A")
+            return [sm] if sm and sm.alive else []
+        if who == "last4_balance_ally":
+            # 站位最后的 4 位神平衡精灵（不含自己）
+            al = [x for x in self.allies(unit)
+                  if x.role == "神平衡" and x.uid != unit.uid]
+            al.sort(key=lambda x: -x.cell)
+            return al[:4]
+        raise ValueError(f"unknown who: {who}")
+
+    def _do_op(self, op: dict, unit: Unit, ctx: dict, tag: str) -> None:
+        kind = op["op"]
+        times = op.get("times")
+        if times is not None:
+            key = f"op:{tag}"
+            n = unit.used.get(key, 0)
+            if n >= times:
+                return
+            unit.used[key] = n + 1
+
+        who = op.get("who", "self")
+        targets = self._resolve_who(who, unit, ctx)
+
+        if kind == "mod_dealt":
+            for t in targets:
+                t.mods.append(("dealt", float(op["v"]), self._until(op)))
+        elif kind == "mod_taken":
+            for t in targets:
+                t.mods.append(("taken", float(op["v"]), self._until(op)))
+        elif kind == "stat_add":
+            for t in targets:
+                for k, v in op["v"].items():
+                    t.st[k] += float(v)
+                    if k == "life":
+                        t.hp += float(v)
+        elif kind == "stat_mul":
+            for t in targets:
+                for k, v in op["v"].items():
+                    old = t.st[k]
+                    t.st[k] = old * float(v)
+                    if k == "life":
+                        t.hp = t.hp * float(v) if t.hp > 0 else t.st[k]
+        elif kind == "shield":
+            for t in targets:
+                t.shield += t.max_hp * float(op["pct"])
+        elif kind == "stun":
+            for t in targets:
+                t.stun += int(op.get("n", 1))
+                self._on_stunned(t)
+        elif kind == "soul":
+            side = unit.side if op.get("side") == "self" else ("B" if unit.side == "A" else "A")
+            self._gain_soul(side, int(op["delta"]))
+        elif kind == "heal":
+            for t in targets:
+                t.hp = min(t.max_hp, t.hp + unit.max_hp * float(op["pct"]))
+        elif kind == "taunt":
+            for t in targets:
+                t.taunt += int(op.get("hits", 1))
+        elif kind == "focus":
+            for t in targets:
+                t.focus_until = self._until(op) if op.get("rounds") else 9999
+                t.focus_src = unit.uid if not op.get("rounds") else None
+        elif kind == "immune":
+            for t in targets:
+                t.immune += int(op.get("n", 1))
+        elif kind == "dot":
+            for t in targets:
+                new_dot = {"owner": unit.uid, "ratio": float(op.get("ratio", 0.75)),
+                           "until": self.round + int(op.get("rounds", 3))}
+                same = [d for d in t.dots if d["owner"] == unit.uid]
+                for d in same:
+                    t.dots.remove(d)          # 同名持续状态只刷新，不叠加
+                t.dots.append(new_dot)
+        elif kind == "soul_silence":
+            for t in targets:
+                t.silence_until = max(t.silence_until, self.round + int(op.get("rounds", 2)))
+        elif kind == "stealth":
+            for t in targets:
+                t.stealth_until = self.round + int(op.get("rounds", 1))
+        elif kind == "form":
+            unit.flags["form"] = op["value"]
+        elif kind == "flag":
+            name = op["name"]
+            unit.flags[name] = unit.flags.get(name, 0) + int(op.get("add", 1))
+        elif kind == "grant_revive":
+            for a in self.allies(unit):
+                if a.sid == op["sid"]:
+                    a.revives.append({"pct": float(op["pct"]), "times": int(op.get("n", 1))})
+        elif kind == "soul_drain_tag":
+            tag, cap = op.get("tag", ""), int(op.get("cap", 99))
+            cnt = sum(1 for a in self.allies(unit) if tag in a.spec.get("tags", []))
+            if cnt:  # type: ignore[attr-defined]
+                self._gain_soul("B" if unit.side == "A" else "A", -min(cnt, cap))
+        else:
+            raise ValueError(f"unknown op: {kind}")
+
+    def _until(self, op: dict) -> Optional[int]:
+        r = op.get("rounds")
+        return None if r is None else self.round + int(r)
+
+    def _fire(self, event: str, unit: Unit, ctx: Optional[dict] = None) -> None:
+        ctx = dict(ctx or {})
+        trigs = unit.spec.get("triggers") or []
+        for i, tr in enumerate(trigs):  # type: ignore[attr-defined]
+            if tr.get("on") != event:
+                continue
+            if not self._cond_ok(tr.get("cond"), unit, ctx):
+                continue
+            for j, op in enumerate(tr.get("do", [])):
+                self._do_op(op, unit, ctx, tag=f"{event}:{i}:{j}")
+
+    # ---------------- 通灵 ----------------
+    def _on_stunned(self, t: Unit) -> None:
+        """敌阵精灵首次 / 后续获得无法行动 → 伏妖方回魂。"""
+        sm = self._soul_master("B" if t.side == "A" else "A")
+        if sm and sm.soul_cfg and "on_enemy_stun" in sm.soul_cfg:
+            if not t.flags.get("soul_stun_used"):
+                t.flags["soul_stun_used"] = True
+                self._gain_soul(sm.side, int(sm.soul_cfg["on_enemy_stun"]))
+            else:
+                self._gain_soul(sm.side, int(sm.soul_cfg.get("on_enemy_stun_after", 0)))
+
+    def _gain_soul(self, side: str, delta: int) -> None:
+        sm = self._soul_master(side)
+        if not sm or not sm.alive or not sm.soul_cfg:
+            return
+        sm.soul = max(0, sm.soul + delta)
+        self._check_transmigrate(sm)
+
+    def _check_transmigrate(self, sm: Unit) -> None:
+        cfg = sm.soul_cfg
+        if not cfg or not sm.alive:
+            return
+        while sm.alive and sm.soul >= cfg["threshold"]:
+            if self.round <= sm.silence_until:
+                return  # [命运渺远] 压制中，魂够了也不通灵
+            sm.soul -= cfg["threshold"]
+            sm.shield += 0.3 * sm.max_hp
+            sm.transformed = True
+            self._log(f"R{self.round} {sm.name}({sm.side}) 通灵")
+            self._take_turn(sm)  # 通灵后立刻出手 1 次
+            if not sm.alive:
+                return
+
+    # ---------------- 技能 / 目标 ----------------
+    def _skill_for(self, u: Unit, kind: str) -> dict:
+        spec = u.spec  # type: ignore[attr-defined]
+        form = u.flags.get("form")
+        if form and spec.get("form_skills", {}).get(form, {}).get(kind):
+            return spec["form_skills"][form][kind]
+        if u.transformed and spec.get("transformed_skills", {}).get(kind):
+            return spec["transformed_skills"][kind]
+        return spec[kind]
+
+    def _visible_foes(self, att: Unit) -> list[Unit]:
+        foes = self.foes(att)
+        vis = [f for f in foes if f.stealth_until < self.round]
+        return vis if vis else foes
+
+    def _pick_targets(self, att: Unit, skill: dict) -> list[Unit]:
+        foes = self._visible_foes(att)
+        if not foes:
+            return []
+        # 嘲讽 > 集中 > 目标策略
+        taunters = [f for f in foes if f.taunt > 0]
+        if taunters:
+            return [taunters[0]]
+        focused = [f for f in foes if f.focus_until is not None and self.round <= f.focus_until]
+        if focused:
+            return [focused[0]]
+
+        n = int(skill.get("targets", 1))
+        mode = skill.get("mode")
+
+        def key_single(f: Unit):
+            if self.policy == "threat":
+                return (-f.top_atk(), f.eff(), f.cell)
+            if self.policy == "soul":
+                return (0 if f.soul_master else 1, f.eff(), f.cell)
+            return (f.eff(), -f.top_atk(), f.cell)
+
+        if n <= 1:
+            return [min(foes, key=key_single)]
+
+        if mode == "row":
+            # 同一横排，最多 n 位
+            rows = {}
+            for f in foes:
+                rows.setdefault(f.cell // 3, []).append(f)
+            best_row, best_key = None, None
+            for r, fs in rows.items():
+                fs_sorted = sorted(fs, key=key_single)[:n]
+                k = (sum(x.eff() for x in fs_sorted), r)
+                if best_key is None or k < best_key:
+                    best_key, best_row = k, fs_sorted
+            return best_row
+
+        return sorted(foes, key=key_single)[:n]
+
+    # ---------------- 伤害 ----------------
+    def _damage(self, att: Unit, dfd: Unit, skill: dict) -> float:
+        use = skill.get("use", "pa")
+        atk = att.st[use]
+        dfn = dfd.st["pd" if use == "pa" else "md"]
+        raw = max(0.0, atk - dfn) * float(skill["mult"]) + 0.05 * atk
+        k = elem_mult(att.attr, dfd.attr)
+        k *= max(0.05, 1.0 + att.mod_sum("dealt", self.round))
+        k *= max(0.05, 1.0 + dfd.mod_sum("taken", self.round))
+        return raw * k
+
+    def _hit(self, att: Unit, dfd: Unit, skill: dict, kind: str = "normal") -> None:
+        if not dfd.alive:
+            return
+        mult = float(skill["mult"])
+        elem = elem_mult(att.attr, dfd.attr)
+        # 免疫（次数盾）
+        if dfd.immune > 0:
+            dfd.immune -= 1
+            self._log(f"R{self.round} {att.name}→{dfd.name} 被免疫")
+            return
+        # 受击前触发（如 药郎 [渡劫金丹]：倍率≥400% 则获得免疫）
+        self._fire("before_damage", dfd, {"attacker": att, "mult": mult})
+        if dfd.immune > 0:
+            dfd.immune -= 1
+            self._log(f"R{self.round} {att.name}→{dfd.name} 被免疫(金丹)")
+            return
+
+        dmg = self._damage(att, dfd, skill)
+        absorbed = min(dfd.shield, dmg)
+        dfd.shield -= absorbed
+        rest = dmg - absorbed
+        dfd.hp -= rest
+        self._log(f"R{self.round} {att.name}[{att.side}{att.cell}]→{dfd.name}[{dfd.side}{dfd.cell}] "
+                  f"x{mult:g} dmg={dmg:,.0f} (盾{absorbed:,.0f}) hp={max(0, dfd.hp):,.0f}/{dfd.max_hp:,.0f}")
+        if dfd.hp <= 0:
+            self._kill(dfd, att)
+        if dfd.alive:
+            self._fire("after_damaged", dfd,
+                       {"attacker": att, "elem": elem, "kind": kind, "skill": skill})
+        if att.alive:
+            self._fire("after_hit", att, {"target": dfd, "kind": kind, "skill": skill})
+
+    def _kill(self, u: Unit, killer: Optional[Unit] = None) -> None:
+        if not u.alive:
+            return
+        # 复活（死亡复生 / 天命技复活）
+        for rv in u.revives:
+            if rv.get("times", 0) > 0:
+                rv["times"] -= 1
+                u.alive = True
+                u.hp = max(1.0, u.max_hp * float(rv["pct"]))
+                u.shield = 0.0
+                u.dots.clear()
+                u.focus_until = None
+                u.taunt = 0
+                u.stun = 0
+                self._log(f"R{self.round} {u.name}[{u.side}] 复活 ({rv['pct']:.0%}, 剩 {rv['times']} 次)")
+                return
+        u.alive = False
+        u.hp = 0.0
+        u.shield = 0.0
+        u.focus_until = None
+        u.focus_src = None
+        u.taunt = 0
+        for x in self.units:            # 「死亡时移除」的[集中·全体]
+            if x.focus_src == u.uid:
+                x.focus_until = None
+                x.focus_src = None
+        self._log(f"R{self.round} {u.name}[{u.side}] 阵亡")
+        self._fire("on_death", u)
+        # 己阵首次死亡 → 通灵之魂 +2（三张通灵技都写了这一条）
+        sm = self._soul_master(u.side)
+        if sm and not u.first_death:
+            u.first_death = True
+            self._gain_soul(u.side, 2)
+
+    # ---------------- 回合 ----------------
+    def _take_turn(self, u: Unit) -> None:
+        if not u.alive:
+            return
+        if u.stun > 0:
+            u.stun -= 1
+            self._log(f"R{self.round} {u.name}[{u.side}] 无法行动（剩余 {u.stun}）")
+            return
+        kind = "super" if self.round >= 2 else "normal"
+        skill = self._skill_for(u, kind)
+        targets = self._pick_targets(u, skill)
+        self._fire("before_act", u, {"skill": skill, "kind": kind,
+                                     "target": targets[0] if targets else None})
+        targets = self._pick_targets(u, skill)  # before_act 可能改了状态（如[嘲讽]），重取
+        for t in targets:
+            if not u.alive:
+                break
+            self._hit(u, t, skill, kind)
+        u.acted_round = self.round
+        self._fire("after_act", u, {"skill": skill, "kind": kind})
+        # 连击（额外出手）：每个大回合最多 1 次
+        if (u.alive and u.flags.get("extra_actions", 0) > 0
+                and u.flags.get("_extra_round") != self.round):
+            u.flags["_extra_round"] = self.round
+            u.flags["extra_actions"] -= 1
+            self._take_turn(u)
+
+    def _round_start(self) -> None:
+        for u in list(self.units):
+            if u.alive:
+                self._fire("round_start", u)
+
+    def _round_end(self) -> None:
+        # 持续伤害（[热血焚火] 等）
+        for u in list(self.units):
+            if not u.alive:
+                continue
+            for d in list(u.dots):
+                if self.round > d["until"]:
+                    continue
+                owner = self.units[d["owner"]]
+                dmg = d["ratio"] * owner.top_atk()
+                absorbed = min(u.shield, dmg)
+                u.shield -= absorbed
+                u.hp -= dmg - absorbed
+                self._log(f"R{self.round} {u.name} 持续伤害 {dmg:,.0f}")
+                if u.hp <= 0:
+                    self._kill(u)
+                    if not u.alive:
+                        break
+            u.dots = [d for d in u.dots if d["until"] >= self.round]
+        # 通灵技：完整回合结束的回魂
+        for side in ("A", "B"):
+            sm = self._soul_master(side)
+            if not sm or not sm.alive or not sm.soul_cfg:
+                continue
+            cfg = sm.soul_cfg
+            if "round_end_if_attr_acted" in cfg:
+                attrs = cfg["round_end_if_attr_acted"]
+                if any(x.acted_round == self.round and x.attr in attrs for x in self.by_side[side]):
+                    self._gain_soul(side, int(cfg["round_end_gain"]))
+            if "round_end_if_tag_acted" in cfg:
+                tag = cfg["round_end_if_tag_acted"]
+                acted = [x for x in self.by_side[side]
+                         if x.acted_round == self.round and tag in x.spec.get("tags", [])]
+                if acted:
+                    gain = int(cfg["round_end_gain"]) + int(cfg.get("round_end_gain_each", 0)) * len(acted)
+                    self._gain_soul(side, gain)
+
+    def _apply_stage_rule(self) -> None:
+        rule = self.stage.get("rule") or {}
+        if not rule:
+            return
+        sm = self._soul_master("A")
+        if not sm or sm.sid not in rule.get("soul_skills_sids", []):
+            return
+        add = float(rule.get("stats_add", 0))
+        for u in self.by_side["A"]:
+            for k in STAT_KEYS:
+                u.st[k] += add
+            u.hp += add
+        self._stage_rule_applied = True
+        self._log(f"关卡规则生效：己阵全属性 +{add:,.0f}")
+
+    def _over(self) -> Optional[str]:
+        a = any(u.alive for u in self.by_side["A"])
+        b = any(u.alive for u in self.by_side["B"])
+        if a and not b:
+            return "A"
+        if b and not a:
+            return "B"
+        if not a and not b:
+            return "draw"
+        return None
+
+    # ---------------- 入口 ----------------
+    def run(self) -> dict:
+        # 进入战斗
+        for u in self.units:
+            self._fire("battle_start", u)
+        self._apply_stage_rule()
+
+        winner = None
+        rounds_played = 0
+        for r in range(1, self.max_rounds + 1):
+            self.round = r
+            rounds_played = r
+            self._round_start()
+            order = sorted([u for u in self.units if u.alive],
+                           key=lambda u: (-u.st["speed"], 0 if u.side == "A" else 1, u.cell))
+            for u in order:
+                if not u.alive:
+                    continue
+                self._take_turn(u)
+                if self._over():
+                    break
+            if self._over():
+                break
+            self._round_end()
+            if self._over():
+                break
+        winner = self._over() or "draw"
+        a_hp = sum(u.eff() for u in self.by_side["A"])
+        a_max = sum(u.max_hp for u in self.by_side["A"])
+        b_hp = sum(u.eff() for u in self.by_side["B"])
+        b_max = sum(u.max_hp for u in self.by_side["B"])
+        return {
+            "winner": winner,
+            "rounds": rounds_played,
+            "a_hp_frac": round(min(1.0, a_hp / max(1.0, a_max)), 4),
+            "b_hp_frac": round(min(1.0, b_hp / max(1.0, b_max)), 4),
+            "rule_applied": self._stage_rule_applied,
+            "alive_a": sum(1 for u in self.by_side["A"] if u.alive),
+            "alive_b": sum(1 for u in self.by_side["B"] if u.alive),
+        }
+
+    def score(self) -> dict:
+        """打一场并打分：胜 +1000000，血差 ×10000，回合数扣分。"""
+        res = self.run()
+        s = (res["a_hp_frac"] - res["b_hp_frac"]) * 10000
+        s -= res["rounds"]
+        if res["winner"] == "A":
+            s += 1_000_000
+        elif res["winner"] == "B":
+            s -= 1_000_000
+        res["score"] = round(s, 1)
+        return res
+
+
+# ---------------------------------------------------------------------------
+def simulate(rules: dict, stage: dict, own, enemy, **kw) -> dict:
+    return Battle(rules, stage, own, enemy, **kw).score()
