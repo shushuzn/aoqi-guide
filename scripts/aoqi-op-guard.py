@@ -79,6 +79,9 @@ STATE_FIELD_HINTS = (
     "已有",
 )
 
+# 拥有精灵缓存/攻略推荐不含当前养成等级，不能冒充实际核验来源。
+INVALID_STATE_SOURCES = ("aoqi-owned", "aoqi-own", "aoqi-actual", "攻略推荐", "推荐配置")
+
 # 项目硬约束：这些主页活动快捷入口不得作为猜测入口去点。
 BANNED_SHORTCUTS = (
     "年费福利",
@@ -176,6 +179,13 @@ def validate_state_check(task: dict[str, Any]) -> dict[str, Any]:
     source = str(state.get("source") or "").strip()
     if not source:
         raise GuardError("state_check.source 不能为空：必须写明实际核验来源（如游戏内精灵面板）")
+    source_c = compact(source).lower()
+    for bad_source in INVALID_STATE_SOURCES:
+        if compact(bad_source).lower() in source_c:
+            raise GuardError(
+                "state_check.source 不能使用拥有精灵缓存或攻略推荐冒充实际核验来源："
+                "aoqi-owned.json / aoqi-actual-panels.json 不含源兽、元魂、星神等级"
+            )
     fields = _string_list(state.get("fields"), "state_check.fields")
     if not any(_contains_any(field, STATE_FIELD_HINTS) for field in fields):
         raise GuardError(
@@ -286,6 +296,10 @@ def validate_task(task: dict[str, Any]) -> list[str]:
 
     targets = _string_list(task.get("targets"), "targets")
     _reject_generic_targets(targets)
+    if kind in ("claim", "nurture") and any(_contains_any(target, ("任选", "自选")) for target in targets):
+        raise GuardError(
+            "任选/自选奖励必须使用 kind=select，不得用 claim/nurture 绕过账号状态核验与方案确认"
+        )
     entry = _string_list(task.get("entry"), "entry")
     named = _optional_string_list(task.get("user_named_pages"), "user_named_pages")
 

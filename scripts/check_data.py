@@ -33,6 +33,8 @@ SKILL_CONTRACT_CLAUSES = (
     '最终点击的 surface 必须写具体选项名',
     '不逐页乱翻候选池',
     '不含源兽/元魂/星神等级',
+    '不得用 `claim` / `nurture` 绕过',
+    '不得写 `aoqi-owned.json`、`aoqi-actual-panels.json` 或攻略推荐 `rec` 充当实际核验来源',
     '先点「选TA」「确定」再补方案',
 )
 

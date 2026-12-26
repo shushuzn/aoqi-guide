@@ -163,6 +163,20 @@ def test_select_requires_state_and_confirmation(mod):
     no_source = select_task(with_choice=False)
     no_source["state_check"]["source"] = ""
     expect_error(mod, mod.validate_task, no_source)
+    owned_source = select_task(with_choice=False)
+    owned_source["state_check"]["source"] = "aoqi-owned.json 精灵池"
+    expect_error(mod, mod.validate_task, owned_source)
+    rec_source = select_task(with_choice=False)
+    rec_source["state_check"]["source"] = "攻略推荐 rec 源兽装备"
+    expect_error(mod, mod.validate_task, rec_source)
+
+    # 任选/自选奖励不得改用 claim / nurture 绕过状态核验与方案确认。
+    expect_error(
+        mod,
+        mod.validate_task,
+        task("claim", ["68种神源兽任选1只"], ["用户点名活动页"], named=["用户点名活动页"]),
+    )
+    expect_error(mod, mod.validate_task, task("nurture", ["52种元魂任选1只"], ["用户点名活动页"]))
 
     # 自选入口也必须来自用户点名页面。
     no_named = select_task()
