@@ -204,7 +204,7 @@ python3 scripts/aoqi-scan.py
 
 ### 本地可视化操作服务（可选）
 
-需要走游戏内固定流程（例如只操作点名的精灵养成项）时，可用 `scripts/aoqi-gui.py` 复用 `.aoqi-login/account.json` 起一个只监听 `127.0.0.1` 的常驻 Chromium 会话。操作仍是纯可视化的鼠标 / 键盘动作，不调用活动接口；文字断言默认读取 Laya 画面节点的可见文本与坐标（毫秒级），不走全屏 OCR。
+需要走游戏内固定流程（例如只操作点名的精灵养成项）时，可用 `scripts/aoqi-gui.py` 复用 `.aoqi-login/account.json` 起一个只监听 `127.0.0.1` 的常驻 Chromium 会话。操作仍是纯可视化的鼠标 / 键盘动作，不调用活动接口；文字断言默认读取 Laya 画面节点的可见文本与坐标（毫秒级），自动过滤屏外与透明节点，不走全屏 OCR。
 
 依赖：`playwright`、Chromium。只有显式请求截图 OCR 区域时才需要 `Pillow` + `tesseract`（含 `chi_sim` 语言包）。
 
@@ -213,20 +213,23 @@ python3 scripts/aoqi-gui.py                       # 默认 http://127.0.0.1:8765
 python3 scripts/aoqi-gui.py --port 8765 --boot-wait 19
 ```
 
-- `GET /health`：查看会话是否在线、是否被安全锁定、空闲秒数及文本树是否可用。
-- `GET /state`：返回当前画面可见文本节点 `{text, x, y, w, h}`，用于快速定位按钮或核对页面。
-- `POST /do`：执行一段可视化动作，并返回文字断言结果。请求示例：
+- `GET /health`：查看会话是否在线、是否被安全锁定、空闲秒数、文本树是否可用与最近一次状态读取耗时；保活时会同步检查掉线提示。
+- `GET /state`：返回当前画面可见且位于视口内的文本节点 `{text, x, y, w, h, order}`，用于快速定位按钮或核对页面。
+- `POST /do`：执行一段可视化动作，并返回文字断言结果与 `actions_ms` / `state_ms` / `total_ms` 耗时；支持 `expect`（必须出现）与 `expect_absent`（必须消失）。请求示例：
 
 ```json
 {
-  "acts": [["click_text", "星神养成", 1.2], ["wheel", 700, 450, 400, 0.6]],
+  "acts": [
+    ["click_text", "星神", 0.15, 3],
+    ["wait_text", "星神装备槽", 3]
+  ],
   "expect": ["星神槽全满级"],
   "texts": true,
   "check_kick": true
 }
 ```
 
-支持的动作：点击 `[x, y, wait?]`、按文本点击 `["click_text", "文本", wait?]`（精确优先，其次包含）、滚轮 `["wheel", x, y, dy, wait?]`、移动 `["move", x, y, wait?]`、按键 `["key", "Enter", wait?]`、输入 `["type", "文本", wait?]`、拖拽 `["drag", x1, y1, x2, y2, wait?]`、等待 `["wait", seconds]`、截图 `["shot", path, wait?]`。
+支持的动作：点击 `[x, y, wait?]`、按文本点击 `["click_text", "文本", wait?, timeout?]`（精确优先，其次取包含该文本的最上层节点；传入 `timeout` 时先轮询等待文本出现）、等待文本出现/消失 `["wait_text", "文本", timeout?, interval?]` / `["wait_absent", "文本", timeout?, interval?]`、滚轮 `["wheel", x, y, dy, wait?]`、移动 `["move", x, y, wait?]`、按键 `["key", "Enter", wait?]`、输入 `["type", "文本", wait?]`、拖拽 `["drag", x1, y1, x2, y2, wait?]`、等待 `["wait", seconds]`、截图 `["shot", path, wait?]`。固定流程用 `click_text` + `wait_text` 替代固定长等待，页面或弹窗切换后立即继续。
 
 - 可选的 `ocr` 字段（如 `"ocr": [[0, 0, 400, 120]]`）才运行截图 OCR；全屏 OCR 在复杂游戏画面上可能耗时十几秒，仅在文本树不可用或需要识别图片文字时作为兜底，不要作为每步校验的默认方式。
 - `POST /relogin`：重建会话；若检测到「其他地方登录」「连接被断开」「带出了奥奇世界」等提示，会话会自动锁定并拒绝后续动作和自动重登，确认账号空闲后传 `{"force": true}` 才允许重新登录。

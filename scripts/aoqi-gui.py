@@ -14,15 +14,18 @@ OCR 区域（"ocr": [[x,y,w,h], ...]）时才需要 Pillow + tesseract（chi_sim
   python3 scripts/aoqi-gui.py --port 8765 --login-dir .aoqi-login
 
 HTTP 接口（默认仅监听 127.0.0.1）：
-  GET  /health   -> {ok, locked, idle, kick_check, text_ok}
-  GET  /state    -> {ok, locked, texts: [{text, x, y, w, h}, ...]}
+  GET  /health   -> {ok, locked, idle, kick_check, text_ok, state_ms, kicked}
+  GET  /state    -> {ok, locked, texts: [{text, x, y, w, h, order}, ...]}
   POST /do       -> {"acts": [...], "shot": path?, "expect": ["文字断言", ...],
+                     "expect_absent": ["不应出现的文字", ...],
                      "check_kick": true?, "texts": true?, "ocr": [[x,y,w,h], ...]?}
   POST /relogin  -> 重建会话；被安全锁定时需 {"force": true} 才允许
 
 动作格式 acts：
   [x, y, wait?]                    点击
-  ["click_text", "文本", wait?]    按可见文本定位并点击其中心（精确优先，其次包含）
+  ["click_text", "文本", wait?, timeout?]  按可见文本定位并点击中心（精确优先，其次是包含该文本的最上层节点）
+  ["wait_text", "文本", timeout?, interval?]  轮询等待文本出现，默认最多等 5 秒
+  ["wait_absent", "文本", timeout?, interval?]  轮询等待文本消失，默认最多等 5 秒
   ["wheel", x, y, dy, wait?]       滚轮
   ["move", x, y, wait?]            移动鼠标
   ["key", "Enter", wait?]          按键
@@ -68,13 +71,16 @@ STATE_JS = r"""
   const sh = Number(st.height) || 0;
   const canvas = (st._canvas && st._canvas.getBoundingClientRect) ? st._canvas : document.querySelector('canvas');
   const rect = canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+  const vw = window.innerWidth || (rect ? rect.width : 0) || 1400;
+  const vh = window.innerHeight || (rect ? rect.height : 0) || 900;
   const sx = (rect && sw) ? rect.width / sw : 1;
   const sy = (rect && sh) ? rect.height / sh : 1;
   const ox = rect ? rect.left : 0;
   const oy = rect ? rect.top : 0;
-  const walk = (n, depth, parentVisible, path) => {
+  const walk = (n, depth, parentVisible, parentAlpha, path) => {
     if (!n || depth > 50) return;
-    const visible = parentVisible && n.visible !== false;
+    const alpha = parentAlpha * (typeof n.alpha === 'number' ? n.alpha : 1);
+    const visible = parentVisible && n.visible !== false && alpha > 0.01;
     if (!visible) return;
     try {
       const tx = typeof n.text === 'string' ? n.text.trim() : '';
@@ -88,25 +94,28 @@ STATE_JS = r"""
           }
         } catch (e) {}
         if (gp && gp[2] > 0 && gp[3] > 0) {
-          const key = path + '|' + tx;
-          if (!seen[key]) {
-            seen[key] = 1;
-            out.push({text: tx.slice(0, 240), x: gp[0], y: gp[1], w: gp[2], h: gp[3]});
+          const cx = gp[0] + gp[2] / 2;
+          const cy = gp[1] + gp[3] / 2;
+          if (cx >= 0 && cx <= vw && cy >= 0 && cy <= vh) {
+            const key = path + '|' + tx;
+            if (!seen[key]) {
+              seen[key] = 1;
+              out.push({text: tx.slice(0, 240), x: gp[0], y: gp[1], w: gp[2], h: gp[3], order: out.length});
+            }
           }
         }
       }
       const cnt = n.numChildren || 0;
       for (let i = 0; i < cnt; i++) {
         const c = n.getChildAt ? n.getChildAt(i) : (n._childs && n._childs[i]);
-        walk(c, depth + 1, visible, path + '.' + i);
+        walk(c, depth + 1, visible, alpha, path + '.' + i);
       }
     } catch (e) {}
   };
-  try { walk(st, 0, true, '0'); } catch (e) { return {nodes: out, error: String(e)}; }
-  return {nodes: out, meta: {stageW: sw, stageH: sh, rect: rect ? [rect.left, rect.top, rect.width, rect.height] : null}};
+  try { walk(st, 0, true, 1, '0'); } catch (e) { return {nodes: out, error: String(e)}; }
+  return {nodes: out, meta: {stageW: sw, stageH: sh, viewport: [vw, vh], rect: rect ? [rect.left, rect.top, rect.width, rect.height] : null}};
 }
 """
-
 
 def load_scan_module(login_dir: str):
     """复用 aoqi-scan.py 的凭据加载与换新会话函数（脚本名带连字符，动态加载）。"""
@@ -204,6 +213,7 @@ class VisualSession:
         self.locked = False
         self.last = time.time()
         self.last_state_meta = None
+        self.last_state_ms = 0.0
 
     def start(self) -> None:
         from playwright.sync_api import sync_playwright
@@ -269,13 +279,16 @@ class VisualSession:
         self.last = time.time()
 
     def state_nodes(self) -> tuple[list[dict], bool]:
-        """读取当前画面可见文本节点（只读 UI 树，毫秒级）。"""
+        """读取当前画面可见文本节点（只读 UI 树，毫秒级；已过滤屏外与透明节点）。"""
         if self.pg is None:
             return [], False
+        t0 = time.perf_counter()
         try:
             val = self.pg.evaluate(STATE_JS) or {}
         except Exception:
+            self.last_state_ms = round((time.perf_counter() - t0) * 1000, 1)
             return [], False
+        self.last_state_ms = round((time.perf_counter() - t0) * 1000, 1)
         self.last_state_meta = val.get("meta")
         nodes = [n for n in (val.get("nodes") or []) if isinstance(n, dict) and n.get("text")]
         return nodes, not bool(val.get("no_laya"))
@@ -293,13 +306,55 @@ class VisualSession:
             return None
         exact = [n for n in nodes if str(n.get("text") or "").strip() == q]
         if exact:
+            # 画面树后绘制的节点在上层，多个同名文本优先点最上层
+            exact.sort(key=lambda n: int(n.get("order") or 0), reverse=True)
             return exact[0]
         part = [n for n in nodes if q in str(n.get("text") or "")]
         if part:
-            # 文本越短越可能是目标按钮本身，优先点最小的那个
-            part.sort(key=lambda n: (len(str(n.get("text") or "")), int(n.get("y") or 0), int(n.get("x") or 0)))
+            # 文本越短越可能是目标按钮本身，其次取最上层节点
+            part.sort(key=lambda n: (len(str(n.get("text") or "")),
+                                     -int(n.get("order") or 0),
+                                     int(n.get("y") or 0), int(n.get("x") or 0)))
             return part[0]
         return None
+
+    def check_kick(self, nodes: list[dict] | None = None) -> bool:
+        """只读检测掉线提示；命中后锁定会话，拒绝后续动作与自动重登。"""
+        if self.locked:
+            return True
+        if not self.kick_check:
+            return False
+        if nodes is None:
+            nodes, _ = self.state_nodes()
+        if detect_kickout(self.screen_text(nodes)):
+            self.locked = True
+            return True
+        return False
+
+    def wait_for_text(self, query: str, timeout: float = 5.0, interval: float = 0.08,
+                      absent: bool = False):
+        """轮询画面文本树，直到文本出现（或消失）；超时抛 TimeoutError。"""
+        q = str(query or "").strip()
+        if not q:
+            raise ValueError("等待文本不能为空")
+        deadline = time.time() + max(0.0, float(timeout))
+        step = max(0.02, float(interval))
+        while True:
+            nodes, _ = self.state_nodes()
+            if self.check_kick(nodes):
+                raise RuntimeError(KICK_LOCK_MSG)
+            if absent:
+                present = any(q in str(n.get("text") or "") for n in nodes)
+                if not present:
+                    return True
+            else:
+                target = self.find_text_node(q, nodes)
+                if target is not None:
+                    return target
+            if time.time() >= deadline:
+                action = "消失" if absent else "出现"
+                raise TimeoutError(f"等待文本{action}超时：{q!r}（{float(timeout):.1f}s）")
+            time.sleep(step)
 
     def run_acts(self, acts) -> None:
         pg = self.pg
@@ -313,14 +368,30 @@ class VisualSession:
                 pg.mouse.click(kind, act[1])
                 time.sleep(act[2] if len(act) > 2 else 0.8)
             elif kind == "click_text":
-                nodes, _ = self.state_nodes()
-                target = self.find_text_node(str(act[1]), nodes)
+                text = str(act[1])
+                timeout = float(act[3]) if len(act) > 3 else 0.0
+                if timeout > 0:
+                    target = self.wait_for_text(text, timeout=timeout)
+                else:
+                    nodes, _ = self.state_nodes()
+                    if self.check_kick(nodes):
+                        raise RuntimeError(KICK_LOCK_MSG)
+                    target = self.find_text_node(text, nodes)
                 if target is None:
-                    raise ValueError(f"画面里没找到文本：{act[1]!r}")
+                    raise ValueError(f"画面里没找到文本：{text!r}")
                 x = float(target["x"]) + float(target["w"]) / 2.0
                 y = float(target["y"]) + float(target["h"]) / 2.0
                 pg.mouse.click(x, y)
                 time.sleep(act[2] if len(act) > 2 else 0.8)
+            elif kind == "wait_text":
+                self.wait_for_text(str(act[1]),
+                                   timeout=float(act[2]) if len(act) > 2 else 5.0,
+                                   interval=float(act[3]) if len(act) > 3 else 0.08)
+            elif kind == "wait_absent":
+                self.wait_for_text(str(act[1]),
+                                   timeout=float(act[2]) if len(act) > 2 else 5.0,
+                                   interval=float(act[3]) if len(act) > 3 else 0.08,
+                                   absent=True)
             elif kind == "wheel":
                 pg.mouse.move(act[1], act[2])
                 pg.mouse.wheel(0, act[3])
@@ -360,14 +431,18 @@ class VisualSession:
             return {"ok": False, "locked": True, "kicked": True, "error": KICK_LOCK_MSG}
         if self.pg is None:
             return {"ok": False, "error": "游戏页面尚未登录"}
+        t0 = time.perf_counter()
         self.run_acts(data.get("acts") or [])
+        actions_ms = round((time.perf_counter() - t0) * 1000, 1)
         self.last = time.time()
         shot = data.get("shot")
         if shot:
             self.pg.screenshot(path=str(shot))
 
         # 快速路径：读画面文本树，默认用于掉线检测与文字断言，不跑 OCR。
+        t_state = time.perf_counter()
         nodes, text_ok = self.state_nodes()
+        state_ms = round((time.perf_counter() - t_state) * 1000, 1)
         combined = self.screen_text(nodes)
         check_kick = bool(data.get("check_kick", True))
         kicked = self.kick_check and check_kick and detect_kickout(combined)
@@ -379,26 +454,34 @@ class VisualSession:
                 "kicked": True,
                 "locked": True,
                 "text_ok": text_ok,
+                "actions_ms": actions_ms,
+                "state_ms": state_ms,
+                "total_ms": round((time.perf_counter() - t0) * 1000, 1),
                 "error": KICK_LOCK_MSG,
             }
 
+        haystack = compact_text(combined)
         expects = data.get("expect") or []
+        expects_absent = data.get("expect_absent") or []
         assert_results = []
-        if expects:
-            haystack = compact_text(combined)
-            for expected in expects:
-                ok = compact_text(str(expected)) in haystack
-                assert_results.append({"text": str(expected), "ok": ok})
+        for expected in expects:
+            ok = compact_text(str(expected)) in haystack
+            assert_results.append({"text": str(expected), "ok": ok})
+        for expected in expects_absent:
+            ok = compact_text(str(expected)) not in haystack
+            assert_results.append({"text": str(expected), "ok": ok, "absent": True})
         assert_ok = all(x["ok"] for x in assert_results) if assert_results else True
 
         # OCR 仅仅在调用方显式传入 ocr 区域时才运行（慢，属于兜底手段）。
         ocr_texts = []
+        ocr_ms = 0.0
         boxes = data.get("ocr")
         if isinstance(boxes, list) and boxes:
             if not shot:
                 fd, shot = tempfile.mkstemp(prefix="aoqi-gui-", suffix=".png")
                 os.close(fd)
                 self.pg.screenshot(path=shot)
+            t_ocr = time.perf_counter()
             try:
                 ocr_texts = [
                     ocr_image(shot, box, data.get("lang", "chi_sim+eng"),
@@ -408,6 +491,7 @@ class VisualSession:
             except Exception as exc:
                 return {"ok": False, "shot": shot, "error": f"OCR 失败：{exc!r}",
                         "locked": False, "text_ok": text_ok}
+            ocr_ms = round((time.perf_counter() - t_ocr) * 1000, 1)
 
         result = {
             "ok": assert_ok,
@@ -418,6 +502,10 @@ class VisualSession:
             "assertion_failed": not assert_ok,
             "locked": False,
             "text_ok": text_ok,
+            "actions_ms": actions_ms,
+            "state_ms": state_ms,
+            "ocr_ms": ocr_ms,
+            "total_ms": round((time.perf_counter() - t0) * 1000, 1),
         }
         if data.get("texts"):
             result["texts"] = nodes
@@ -431,24 +519,42 @@ class VisualSession:
         return {"ok": True, "locked": False}
 
     def health(self) -> dict:
-        _, text_ok = self.state_nodes() if self.pg is not None else ([], False)
+        if self.pg is None:
+            return {
+                "ok": False,
+                "locked": self.locked,
+                "idle": round(time.time() - self.last, 1),
+                "kick_check": self.kick_check,
+                "text_ok": False,
+                "state_ms": self.last_state_ms,
+                "kicked": self.locked,
+            }
+        nodes, text_ok = self.state_nodes()
+        kicked = self.check_kick(nodes) if text_ok else self.locked
         return {
-            "ok": self.pg is not None,
+            "ok": True,
             "locked": self.locked,
             "idle": round(time.time() - self.last, 1),
             "kick_check": self.kick_check,
             "text_ok": text_ok,
+            "state_ms": self.last_state_ms,
+            "kicked": bool(kicked),
         }
 
     def state(self) -> dict:
         nodes, text_ok = self.state_nodes()
-        return {"ok": text_ok, "locked": self.locked, "text_ok": text_ok,
-                "texts": nodes, "meta": self.last_state_meta}
+        kicked = self.check_kick(nodes) if text_ok else self.locked
+        return {"ok": text_ok, "locked": self.locked, "kicked": bool(kicked),
+                "text_ok": text_ok, "texts": nodes, "meta": self.last_state_meta,
+                "state_ms": self.last_state_ms}
 
     def keepalive(self) -> None:
         if self.pg is None or self.locked:
             return
         if time.time() - self.last <= self.args.keepalive_idle:
+            return
+        nodes, _ = self.state_nodes()
+        if self.check_kick(nodes):
             return
         try:
             self.pg.keyboard.press("Shift")
@@ -505,7 +611,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def parse_args(argv=None):
-    ap = argparse.ArgumentParser(description="奥奇传说 H5 本地可视化操作服务（Playwright + OCR）")
+    ap = argparse.ArgumentParser(description="奥奇传说 H5 本地可视化操作服务（Playwright + 画面文本树）")
     ap.add_argument("--host", default=os.environ.get("AOQI_GUI_HOST", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("AOQI_GUI_PORT", "8765")))
     ap.add_argument("--login-dir", default=os.environ.get("AOQI_LOGIN_DIR", DEFAULT_LOGIN_DIR),
