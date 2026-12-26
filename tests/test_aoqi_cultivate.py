@@ -125,6 +125,82 @@ class FakeStargodClient:
         return {"ok": True, "params": {"r": 1}}
 
 
+class FakeStarwheelClient:
+    """最小星轮点亮客户端：模拟只读定义 / 材料查询与 2_42_1 响应。"""
+
+    def __init__(self, pet=None, balances=None, reject=False):
+        self.pet = json.loads(json.dumps(pet or {}))
+        self.balances = dict(balances or {"8:33": 100000, "4:2076": 1000, "4:2078": 1000})
+        self.reject = reject
+        self.calls = []
+        self.xt_writes = 0
+        self.defines = {
+            0: {"defineId": 0, "name": "星迹·核心", "lightUpCostMaterials": [], "battlePower": 700,
+                "basicBuff": "全属性率+0.15", "twinkleBuff": ""},
+            1: {"defineId": 1, "name": "星迹·连结", "lightUpCostMaterials": ["8:33:6000", "4:2076:100"],
+                "battlePower": 210, "basicBuff": "全属性率+0.03", "twinkleBuff": ""},
+            357: {"defineId": 357, "name": "星灵·生命",
+                  "lightUpCostMaterials": ["8:33:4000", "4:2078:100"], "battlePower": 190,
+                  "basicBuff": "全属性率+0.02", "twinkleBuff": "生命+20%"},
+        }
+        self.names = {"8:33": "金豆", "4:2076": "聚星石", "4:2078": "聚星精华"}
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args, kwargs))
+        if (service, method) == ("PetDataService", "getMyPets"):
+            return {"ok": True, "value": [json.loads(json.dumps(self.pet))]}
+        if (service, method) == ("AstrolabeService", "getTraceDefine"):
+            define = self.defines.get(int(args[0]))
+            return {"ok": True, "value": dict(define) if define else None}
+        if (service, method) in (("MoneyService", "getMoneyByMoneytpye"),
+                                 ("ItemService", "getMyItemQuantityById")):
+            prefix = "8" if service == "MoneyService" else "4"
+            return {"ok": True, "value": self.balances.get(f"{prefix}:{int(args[0])}", 0)}
+        if (service, method) in (("MoneyService", "getMaterialById"),
+                                 ("ItemService", "getMaterialById")):
+            prefix = "8" if service == "MoneyService" else "4"
+            key = f"{prefix}:{int(args[0])}"
+            return {"ok": True, "value": {"id": int(args[0]), "name": self.names.get(key, "")}}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        if "2_42_1" not in js:
+            return {"ok": False, "error": "unexpected eval"}
+        import re
+        self.xt_writes += 1
+        if self.reject:
+            return {"ok": True, "params": {"r": 99}}
+        chain_index = int(re.search(r'"i":\s*(\d+)', js).group(1))
+        chain_parts = str(self.pet["petAstrolabeStr"]).split("|")
+        slots = chain_parts[chain_index].split("#")
+        lit = False
+        for idx, slot in enumerate(slots):
+            vals = slot.split(":")
+            if len(vals) >= 2 and vals[1] == "0":
+                vals[1] = "1"
+                if len(vals) > 2:
+                    vals[2] = "0"
+                slots[idx] = ":".join(vals)
+                define_id = int(vals[0])
+                define = self.defines[define_id]
+                for raw in define["lightUpCostMaterials"]:
+                    mtype, mid, need = (int(x) for x in raw.split(":"))
+                    self.balances[f"{mtype}:{mid}"] = self.balances.get(f"{mtype}:{mid}", 0) - need
+                self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + int(define["battlePower"])
+                lit = True
+                break
+        if not lit:
+            return {"ok": True, "params": {"r": 0}}
+        chain_parts[chain_index] = "#".join(slots)
+        self.pet["petAstrolabeStr"] = "|".join(chain_parts)
+        return {"ok": True, "params": {"r": 1}}
+
+
+def starwheel_pet(raw="0:1|1:0#357:0:0|1:0#351:0:0|1:0#355:0:0|1:0#350:0:0"):
+    return {"id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 2480,
+            "petAstrolabeStr": raw}
+
+
 def test_compute_target_level():
     mod = load_mod()
     assert mod.compute_target_level(1, "one") == 2
@@ -306,6 +382,83 @@ def test_stargod_server_reject():
     print("  ok  星神槽服务端拒绝时停止且不重试")
 
 
+def test_starwheel_parse_state():
+    mod = load_mod()
+    state = mod.parse_pet_astrolabe_state(starwheel_pet())
+    assert len(state["chains"]) == 5
+    assert state["slotCount"] == 9 and state["lightedCount"] == 1
+    chain1 = state["chains"][1]
+    assert [s["defineId"] for s in chain1["slots"]] == [1, 357]
+    assert all(not s["isLighted"] for s in chain1["slots"])
+    print("  ok  星轮状态字符串解析（链 / 星迹 / 点亮数）")
+
+
+def test_starwheel_plan_and_blocks():
+    mod = load_mod()
+    pet = starwheel_pet()
+    defines = {1: FakeStarwheelClient(pet=pet).defines[1]}
+    names = {"8:33": "金豆", "4:2076": "聚星石"}
+    plan = mod.make_starwheel_plan(pet, None, {"8:33": 100000, "4:2076": 1000}, defines, names)
+    assert plan["feasible"] is True and plan["chainIndex"] == 1 and plan["chainSlotIndex"] == 0
+    assert plan["traceDefineId"] == 1 and plan["traceBattlePower"] == 210
+    assert plan["materials"][0]["need"] == 6000 and plan["materials"][0]["name"] == "金豆"
+    selected = mod.make_starwheel_plan(pet, 2, {"8:33": 100000, "4:2076": 1000}, defines, names)
+    assert selected["chainIndex"] == 2 and selected["chainSlotIndex"] == 0
+    poor = mod.make_starwheel_plan(pet, None, {"8:33": 5000, "4:2076": 1000}, defines, names)
+    assert poor["feasible"] is False and "金豆不足" in poor["errors"][0]
+    full = mod.make_starwheel_plan(starwheel_pet("0:1|1:1#357:1:0"), None, {}, {})
+    assert full["feasible"] is False and "全部点亮" in full["errors"][0]
+    missing = mod.make_starwheel_plan(pet, 9, {}, defines, names)
+    assert missing["feasible"] is False and "不存在" in missing["errors"][0]
+    print("  ok  星轮计划、链选择与资源不足 / 全亮 / 链不存在阻断")
+
+
+def test_starwheel_preview_does_not_write():
+    mod = load_mod()
+    client = FakeStarwheelClient(pet=starwheel_pet())
+    out = mod.run_starwheel_task(client, 9, None, apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False
+    assert out["plan"]["traceDefineId"] == 1 and client.xt_writes == 0
+    print("  ok  星轮只读预览不调用写接口")
+
+
+def test_starwheel_apply_and_readback():
+    mod = load_mod()
+    client = FakeStarwheelClient(pet=starwheel_pet())
+    out = mod.run_starwheel_task(client, 9, None, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["lightedCount"] == 2 and out["delta"]["lightedCount"] == 1
+    assert out["delta"]["battlePower"] == 210
+    assert out["delta"]["materials"] == {"8:33": -6000, "4:2076": -100}
+    assert client.xt_writes == 1
+    print("  ok  星轮写入一次并回读点亮数 / 战力 / 材料变化")
+
+
+def test_starwheel_second_step_uses_next_trace_define():
+    mod = load_mod()
+    pet = starwheel_pet("0:1|1:1#357:0:0|1:0#351:0:0|1:0#355:0:0|1:0#350:0:0")
+    client = FakeStarwheelClient(pet=pet)
+    preview = mod.run_starwheel_task(client, 9, 1, apply=False, settle_seconds=0)
+    assert preview["ok"] is True
+    assert preview["plan"]["traceDefineId"] == 357
+    assert preview["plan"]["materials"][0]["need"] == 4000
+    assert preview["plan"]["materials"][1]["name"] == "聚星精华"
+    out = mod.run_starwheel_task(client, 9, 1, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["delta"]["battlePower"] == 190
+    assert out["delta"]["materials"] == {"8:33": -4000, "4:2078": -100}
+    print("  ok  同链下一条星迹按新的星迹定义与材料扣费")
+
+
+def test_starwheel_server_reject_no_retry():
+    mod = load_mod()
+    client = FakeStarwheelClient(pet=starwheel_pet(), reject=True)
+    out = mod.run_starwheel_task(client, 9, None, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "拒绝" in out["errors"][0] and client.xt_writes == 1
+    assert client.balances["8:33"] == 100000 and client.balances["4:2076"] == 1000
+    print("  ok  星轮服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -321,6 +474,12 @@ def main():
     test_stargod_preview_does_not_write()
     test_stargod_apply_and_readback()
     test_stargod_server_reject()
+    test_starwheel_parse_state()
+    test_starwheel_plan_and_blocks()
+    test_starwheel_preview_does_not_write()
+    test_starwheel_apply_and_readback()
+    test_starwheel_second_step_uses_next_trace_define()
+    test_starwheel_server_reject_no_retry()
     print("全部通过 ✓")
 
 

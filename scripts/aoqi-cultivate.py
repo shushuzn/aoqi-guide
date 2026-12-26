@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用游戏接口培养单只精灵（支持经验池升级、金币天赋培养与星神槽升级）。
+"""用游戏接口培养单只精灵（支持经验池升级、金币天赋培养、星神槽升级与星轮点亮）。
 
 默认只读预览：读取精灵当前等级、经验池、目标等级与预计经验消耗；只有用户点名并
 显式传入 ``--apply`` 时才调用 ``PetExpPoolService.levelUp`` 写入，并在写入后回读
@@ -16,6 +16,10 @@
 
     # 星神槽升级只读预览（step=升一级，max=升到该槽上限）
     python3 scripts/aoqi-cultivate.py --pet 184 --op stargod --slot 0 --stargod-mode step \
+        --headless --chromium /usr/local/bin/chromium
+
+    # 星轮点亮只读预览（默认第一条仍有未点亮星迹的链）
+    python3 scripts/aoqi-cultivate.py --pet 184 --op starwheel \
         --headless --chromium /usr/local/bin/chromium
 
     # 用户点名后执行写入
@@ -56,6 +60,7 @@ STARGOD_SLOT_UPGRADE_CMD = "2_4_2"
 STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
 STARGOD_EXP_ITEM_ID = 90
 STARGOD_EXP_ITEM_NAME = "微灵星元"
+STARWHEEL_LIGHT_CMD = "2_42_1"
 
 
 def load_api_module():
@@ -470,6 +475,252 @@ def run_stargod_task(client, pet_id: int, slot_index: int, mode: str, apply: boo
     return out
 
 
+def parse_pet_astrolabe_state(pet: dict) -> dict:
+    """解析 petAstrolabeStr：链之间用 | 分隔，链内星迹用 # 分隔，字段为 defineId:lighted[:twinkled]。"""
+    raw = pet.get("petAstrolabeStr")
+    if raw is None or str(raw).strip() == "":
+        return {"chains": [], "lightedCount": 0, "slotCount": 0}
+    text = str(raw).strip()
+    chains = []
+    for chain_index, chain_text in enumerate(text.split("|")):
+        slots = []
+        if chain_text.strip():
+            for slot_text in chain_text.split("#"):
+                parts = slot_text.split(":")
+                if len(parts) < 2:
+                    raise ValueError(f"星轮状态字符串格式异常：{raw}")
+                slots.append({
+                    "defineId": int(parts[0]),
+                    "isLighted": bool(int(parts[1])),
+                    "isTwinkled": bool(int(parts[2])) if len(parts) > 2 else False,
+                })
+        chains.append({"index": chain_index, "slots": slots})
+    slot_count = sum(len(c["slots"]) for c in chains)
+    lighted_count = sum(1 for c in chains for s in c["slots"] if s["isLighted"])
+    return {"chains": chains, "lightedCount": lighted_count, "slotCount": slot_count}
+
+
+def find_starwheel_target(state: dict, chain_index: int | None) -> tuple[dict | None, int | None, dict | None, str]:
+    """定位下一条待点亮星迹；未指定链时按链顺序取第一条仍有未点亮星迹的链。"""
+    chains = state.get("chains") or []
+    if not chains:
+        return None, None, None, "精灵未开启星轮或缺少 petAstrolabeStr"
+    if chain_index is not None:
+        chain = next((c for c in chains if int(c.get("index") if c.get("index") is not None else -1) == int(chain_index)), None)
+        if chain is None:
+            return None, None, None, f"星轮链 {chain_index} 不存在"
+        for slot_index, slot in enumerate(chain.get("slots") or []):
+            if not slot.get("isLighted"):
+                return chain, slot_index, slot, ""
+        return None, None, None, f"星轮链 {chain_index} 已全部点亮"
+    for chain in chains:
+        for slot_index, slot in enumerate(chain.get("slots") or []):
+            if not slot.get("isLighted"):
+                return chain, slot_index, slot, ""
+    return None, None, None, "星轮所有星迹已全部点亮"
+
+
+def parse_light_up_cost(define: dict) -> list[tuple[int, int, int]]:
+    materials = define.get("lightUpCostMaterials")
+    if materials is None:
+        materials = [x for x in str(define.get("lightUpCost") or "").split("#") if x]
+    out = []
+    for raw in materials or []:
+        parts = str(raw).split(":")
+        if len(parts) != 3:
+            raise ValueError(f"星迹点亮消耗格式异常：{raw}")
+        out.append((int(parts[0]), int(parts[1]), int(parts[2])))
+    return out
+
+
+def make_starwheel_plan(pet: dict, chain_index: int | None, material_balances: dict,
+                        trace_defines: dict, material_names: dict | None = None) -> dict:
+    errors = []
+    try:
+        state = parse_pet_astrolabe_state(pet)
+    except ValueError as exc:
+        state = {"chains": [], "lightedCount": 0, "slotCount": 0}
+        errors.append(str(exc))
+    chain, slot_index, slot, target_error = find_starwheel_target(state, chain_index)
+    if target_error:
+        errors.append(target_error)
+    define_id = int((slot or {}).get("defineId") or 0)
+    define = (trace_defines or {}).get(define_id) or (trace_defines or {}).get(str(define_id)) or {}
+    materials = []
+    if slot is not None and not define:
+        errors.append(f"缺少星迹 {define_id} 的定义")
+    elif slot is not None:
+        for mtype, mid, need in parse_light_up_cost(define):
+            key = f"{mtype}:{mid}"
+            balance = int((material_balances or {}).get(key) or 0)
+            name = str((material_names or {}).get(key) or "")
+            sufficient = balance >= need
+            materials.append({
+                "key": key,
+                "type": mtype,
+                "id": mid,
+                "name": name,
+                "need": need,
+                "balanceBefore": balance,
+                "balanceAfter": balance - need,
+                "sufficient": sufficient,
+            })
+            if not sufficient:
+                errors.append(f"{name or key}不足：需要 {need}，当前 {balance}")
+    return {
+        "operation": "starwheel",
+        "petId": int(pet.get("id") or 0),
+        "raceId": int(pet.get("raceId") or 0),
+        "name": str(pet.get("name") or ""),
+        "chainIndex": int(chain.get("index")) if chain is not None else (int(chain_index) if chain_index is not None else None),
+        "chainSlotIndex": slot_index,
+        "traceDefineId": define_id if slot is not None else None,
+        "traceName": str(define.get("name") or ""),
+        "traceBasicBuff": str(define.get("basicBuff") or ""),
+        "traceBattlePower": int(define.get("battlePower") or 0),
+        "traceTwinkleBuff": str(define.get("twinkleBuff") or ""),
+        "lightedCountBefore": int(state.get("lightedCount") or 0),
+        "slotCount": int(state.get("slotCount") or 0),
+        "battlePowerBefore": int(pet.get("battlePower") or 0),
+        "materials": materials,
+        "feasible": not errors,
+        "errors": errors,
+    }
+
+
+def read_trace_define(client, define_id: int, timeout_ms: int = 20000) -> dict:
+    res = _call_ok(client, "AstrolabeService", "getTraceDefine", int(define_id), timeout_ms=timeout_ms)
+    value = res.get("value")
+    if not isinstance(value, dict):
+        raise RuntimeError(f"无法读取星迹 {define_id} 的定义")
+    return value
+
+
+def read_material(client, mtype: int, mid: int, timeout_ms: int = 20000) -> tuple[int, str]:
+    if int(mtype) == 8:
+        service, qty_method = "MoneyService", "getMoneyByMoneytpye"
+    elif int(mtype) == 4:
+        service, qty_method = "ItemService", "getMyItemQuantityById"
+    else:
+        raise RuntimeError(f"不支持的材料类型：{mtype}")
+    res = _call_ok(client, service, qty_method, int(mid), timeout_ms=timeout_ms)
+    value = res.get("value")
+    if value is None:
+        raise RuntimeError(f"无法读取材料 {mtype}:{mid} 余额")
+    name = ""
+    try:
+        info = _call_ok(client, service, "getMaterialById", int(mid), timeout_ms=timeout_ms)
+        info_value = info.get("value")
+        if isinstance(info_value, dict):
+            name = str(info_value.get("name") or "")
+    except Exception:
+        name = ""
+    return int(value), name
+
+
+def starwheel_reject_reason(params: dict) -> str:
+    if params.get("$"):
+        return f"星轮点亮被服务端拒绝（errors={params.get('$')}）"
+    r = params.get("r")
+    if r not in (None, 1, "1"):
+        return f"星轮点亮被服务端拒绝（r={r}）"
+    return ""
+
+
+def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool,
+                       settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
+    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+           "after": None, "delta": None, "errors": []}
+    pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_before is None:
+        out["errors"].append(f"背包中找不到精灵 id={pet_id}")
+        return out
+    try:
+        state_before = parse_pet_astrolabe_state(pet_before)
+    except ValueError as exc:
+        state_before = {"chains": [], "lightedCount": 0, "slotCount": 0}
+        out["errors"].append(str(exc))
+        out["plan"] = make_starwheel_plan(pet_before, chain_index, {}, {})
+        return out
+    chain, slot_index, slot, target_error = find_starwheel_target(state_before, chain_index)
+    if target_error:
+        out["plan"] = make_starwheel_plan(pet_before, chain_index, {}, {})
+        out["errors"].extend(out["plan"].get("errors") or [target_error])
+        return out
+
+    define_id = int(slot.get("defineId") or 0)
+    define = read_trace_define(client, define_id, timeout_ms=timeout_ms)
+    cost_items = parse_light_up_cost(define)
+    balances = {}
+    names = {}
+    for mtype, mid, _need in cost_items:
+        key = f"{mtype}:{mid}"
+        if key in balances:
+            continue
+        qty, name = read_material(client, mtype, mid, timeout_ms=timeout_ms)
+        balances[key] = qty
+        if name:
+            names[key] = name
+    plan = make_starwheel_plan(pet_before, chain_index, balances, {define_id: define}, names)
+    out["plan"] = plan
+    if not plan["feasible"]:
+        out["errors"].extend(plan["errors"])
+        return out
+    if not apply:
+        out["ok"] = True
+        return out
+
+    params = call_xt(client, None, STARWHEEL_LIGHT_CMD,
+                     {"pi": int(pet_id), "i": int(plan["chainIndex"])}, timeout_ms=timeout_ms)
+    reason = starwheel_reject_reason(params)
+    if reason:
+        out["errors"].append(reason)
+        return out
+    out["applied"] = True
+    if settle_seconds > 0:
+        time.sleep(settle_seconds)
+    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_after is None:
+        out["errors"].append("点亮后回读不到精灵")
+        return out
+    state_after = parse_pet_astrolabe_state(pet_after)
+    chain_after = next((c for c in state_after["chains"] if c["index"] == plan["chainIndex"]), None)
+    slots_after = (chain_after or {}).get("slots") or []
+    target_after = slots_after[plan["chainSlotIndex"]] if plan["chainSlotIndex"] < len(slots_after) else {}
+    after_materials = []
+    material_deltas = {}
+    for mat in plan["materials"]:
+        qty_after, _ = read_material(client, mat["type"], mat["id"], timeout_ms=timeout_ms)
+        after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
+        material_deltas[mat["key"]] = int(qty_after) - int(mat["balanceBefore"])
+        if int(qty_after) > int(mat["balanceBefore"]) - int(mat["need"]):
+            out["errors"].append(
+                f"{mat['name'] or mat['key']}未按预期扣减：before={mat['balanceBefore']}, after={qty_after}")
+    out["after"] = {
+        "lightedCount": int(state_after["lightedCount"]),
+        "slotCount": int(state_after["slotCount"]),
+        "chainSlots": slots_after,
+        "battlePower": int(pet_after.get("battlePower") or 0),
+        "materials": after_materials,
+    }
+    out["delta"] = {
+        "lightedCount": int(state_after["lightedCount"]) - int(state_before["lightedCount"]),
+        "battlePower": out["after"]["battlePower"] - int(plan["battlePowerBefore"]),
+        "materials": material_deltas,
+    }
+    if not target_after or not target_after.get("isLighted"):
+        out["errors"].append(
+            f"星迹回读未点亮：chain={plan['chainIndex']}, slot={plan['chainSlotIndex']}")
+    elif int(target_after.get("defineId") or 0) != int(plan["traceDefineId"]):
+        out["errors"].append(
+            f"星迹回读不一致：期望 define={plan['traceDefineId']}，实际 {target_after.get('defineId')}")
+    if out["delta"]["lightedCount"] != 1:
+        out["errors"].append(
+            f"已点亮星迹数量未按预期 +1：delta={out['delta']['lightedCount']}")
+    out["ok"] = not out["errors"]
+    return out
+
+
 def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
              settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
     """执行一次预览或写入；纯逻辑可由测试注入假客户端。"""
@@ -526,9 +777,11 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="用游戏接口培养单只精灵（默认只读预览，显式 --apply 才写入）")
     p.add_argument("--pet", type=int, required=True, help="精灵 id（背包内 pet.id）")
-    p.add_argument("--op", choices=("levelup", "talent", "stargod"), default="levelup",
-                   help="培养操作：levelup=经验池升级，talent=金币天赋培养，stargod=星神槽升级")
+    p.add_argument("--op", choices=("levelup", "talent", "stargod", "starwheel"), default="levelup",
+                   help="培养操作：levelup=经验池升级，talent=金币天赋培养，stargod=星神槽升级，starwheel=星轮点亮")
     p.add_argument("--slot", type=int, default=None, help="星神槽编号 0-7（--op stargod 时必填）")
+    p.add_argument("--chain", type=int, default=None,
+                   help="星轮链编号（--op starwheel 时可选；默认第一条仍有未点亮星迹的链）")
     p.add_argument("--stargod-mode", choices=("step", "max"), default="step",
                    help="星神槽升级模式：step=升一级，max=升到该槽上限")
     p.add_argument("--type", dest="upgrade_type", choices=UPGRADE_TYPES, default="one",
@@ -561,6 +814,9 @@ def main(argv: list[str] | None = None) -> int:
             elif args.op == "stargod":
                 result = run_stargod_task(client, args.pet, args.slot, args.stargod_mode, args.apply,
                                           settle_seconds=args.settle, timeout_ms=args.timeout_ms)
+            elif args.op == "starwheel":
+                result = run_starwheel_task(client, args.pet, args.chain, args.apply,
+                                            settle_seconds=args.settle, timeout_ms=args.timeout_ms)
             else:
                 result = run_task(client, args.pet, args.upgrade_type, args.apply,
                                   settle_seconds=args.settle, timeout_ms=args.timeout_ms)
