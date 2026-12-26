@@ -265,6 +265,7 @@ class Battle:
                        or "精英狩猎" in (stage.get("modes") or []))
         self.heart = 0
         self._wanhua_link_round = 0
+        self._hero_aura_applied = {"A": False, "B": False}
         self.elite = next((u for u in self.by_side["B"]
                            if u.flags.get("精英", 0) > 0), None)
 
@@ -1606,6 +1607,18 @@ class Battle:
             u.focus_remove_below = None
             u.focus_remove_shield = None
 
+    @staticmethod
+    def _is_hero_aura_trigger(tr: dict) -> bool:
+        ops = tr.get("do") or []
+        has_add = any(op.get("op") == "stat_add" and op.get("who") == "team" for op in ops)
+        has_mod = any(op.get("op") in ("mod_dealt", "mod_taken") and op.get("who") == "team" for op in ops)
+        return has_add and has_mod
+
+    @staticmethod
+    def _is_hero_aura_op(op: dict) -> bool:
+        return (op.get("op") == "stat_add" and op.get("who") == "team") or (
+            op.get("op") in ("mod_dealt", "mod_taken") and str(op.get("who", "")).startswith("team"))
+
     def _fire(self, event: str, unit: Unit, ctx: Optional[dict] = None) -> None:
         ctx = dict(ctx or {})
         trigs = unit.spec.get("triggers") or []
@@ -1614,7 +1627,16 @@ class Battle:
                 continue
             if not self._cond_ok(tr.get("cond"), unit, ctx):
                 continue
+            # 同一侧只能有一个英雄技光环生效：若己方已有英雄光环，后续英雄单位只执行自身效果，不再叠加团队光环。
+            skip_aura = False
+            if event == "battle_start" and self._is_hero_aura_trigger(tr):
+                if self._hero_aura_applied.get(unit.side):
+                    skip_aura = True
+                else:
+                    self._hero_aura_applied[unit.side] = True
             for j, op in enumerate(tr.get("do", [])):
+                if skip_aura and self._is_hero_aura_op(op):
+                    continue
                 self._do_op(op, unit, ctx, tag=f"{event}:{i}:{j}")
 
     # ---------------- 通灵 ----------------
@@ -2431,6 +2453,9 @@ class Battle:
             if self._over():
                 break
         winner = self._over() or "draw"
+        if self.wanhua and winner == "draw":
+            # 万化唯心/精英狩猎：第4大回合开始前结束，存活满3个大回合也视为挑战成功（[龙之力]按存活数结算）。
+            winner = "A"
         a_hp = sum(u.eff() for u in self.by_side["A"])
         a_max = sum(u.max_hp for u in self.by_side["A"])
         b_hp = sum(u.eff() for u in self.by_side["B"])

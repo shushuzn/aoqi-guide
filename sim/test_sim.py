@@ -4832,6 +4832,7 @@ def test_wanghua_heart_elite_rules():
     res = b.run()
     assert res["rounds"] == 3, res  # 万化唯心最多3大回合
     assert res.get("survive_a") is not None and "heart" in res
+    assert res["winner"] == "A" and res["survive_a"] == res["alive_a"]  # 存活满3大回合即通关成功
     assert any("精英狩猎" in ln for ln in b.logs), "精英特殊攻击未触发"
     # 非前排未受精英伤害（只检查精英首回合日志，己方自己出手的日志不算）
     elite_logs = [ln for ln in b.logs if ln.startswith("R1 星光入怀")]
@@ -4877,6 +4878,19 @@ def test_wanghua_heart_elite_rules():
         assert 1 <= r4["rounds"] <= 3, r4
         assert r4["winner"] in ("A", "B", "draw")
         assert r4["survive_a"] == r4["alive_a"]
+
+    # 5) 同一侧多个英雄光环只生效一次（第2关同时存在大天使6853/光明王6833，不应叠加两次团队属性）
+    hero_stage = {
+        "enemy_panel": {"7588": {"life": 100000000, "speed": 400, "pa": 1250000,
+                                  "ma": 1250000, "pd": 450000, "md": 450000}},
+        "enemy_flags": {"7588": {"精英": 1}},
+    }
+    b5 = Battle(rules, hero_stage, [(8, "317791")], [(0, "7588"), (1, "6853"), (2, "6833")], max_rounds=1)
+    b5.run()
+    elite_after = [u for u in b5.by_side["B"] if u.sid == "7588"][0]
+    assert abs(elite_after.st["life"] - 100050000) < 1, elite_after.st["life"]  # 只加一次 +50000
+    assert sum(1 for m in elite_after.mods if m[0] == "dealt" and abs(m[1] - 0.25) < 1e-6) == 1
+    assert sum(1 for m in elite_after.mods if m[0] == "taken" and abs(m[1] + 0.20) < 1e-6) == 1
 
 
 
