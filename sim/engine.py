@@ -205,6 +205,8 @@ class Battle:
         self._link_depth = 0
         self.pending_revives: list = []              # [uid, pct, round] 延迟复活（[时光回溯]）
         self.pending_heals: list = []                # [src_uid, tgt_uid, pct, round] 下回合开始按来源生命上限恢复（[复生]）
+        self.act_count = {"A": 0, "B": 0}            # 两侧累计出手次数（含连击/连携/通灵出手）
+        self.immune_pool = {"A": 0.0, "B": 0.0}      # 因免疫而挡下的攻击倍率累计（%），满 600 触发一次
 
     # ---------------- 构建 ----------------
     def _make_unit(self, side: str, cell: int, sid: str) -> Unit:
@@ -316,12 +318,6 @@ class Battle:
                     if x.uid != unit.uid and x.attr == unit.attr)
             if n < cond["team_same_attr_others_gte"]:
                 return False
-        if "once_per_round" in cond:
-            d = ctx.get("defender")
-            key = f"pr:{cond['once_per_round']}:{self.round}:{d.uid if d is not None else '-'}"
-            if unit.used.get(key):
-                return False
-            unit.used[key] = 1
         if "team_has_sid" in cond:
             want = cond["team_has_sid"]
             if isinstance(want, str):
@@ -472,12 +468,61 @@ class Battle:
             if sum(1 for x in self.by_side[unit.side]
                    if tag in x.spec.get("tags", [])) < int(nt):
                 return False
+        if "team_role_count_lte" in cond:
+            role, nr = cond["team_role_count_lte"]
+            if sum(1 for x in self.by_side[unit.side] if role in x.role) > int(nr):
+                return False
+        if "team_act_count_eq" in cond:
+            if self.act_count.get(unit.side, 0) != int(cond["team_act_count_eq"]):
+                return False
+        if "all_flagholders_dead" in cond:
+            name = cond["all_flagholders_dead"]
+            holders = [x for x in self.by_side[unit.side] if x.flags.get(name, 0) > 0]
+            if not (bool(holders) and all(not x.alive for x in holders)):
+                return False
+        if "not_all_flagholders_dead" in cond:
+            name = cond["not_all_flagholders_dead"]
+            holders = [x for x in self.by_side[unit.side] if x.flags.get(name, 0) > 0]
+            if bool(holders) and all(not x.alive for x in holders):
+                return False
+        if "immune_gt" in cond:
+            if unit.immune <= int(cond["immune_gt"]):
+                return False
+        if "defender_immune_eq" in cond:
+            d = ctx.get("defender")
+            if d is None or d.immune != int(cond["defender_immune_eq"]):
+                return False
+        if "defender_flag_unset" in cond:
+            d = ctx.get("defender")
+            if d is not None and d.flags.get(cond["defender_flag_unset"]):
+                return False
+        if "acted_via_link" in cond:
+            # 本次（当前大回合）的这次出手是由[连携]触发的
+            if (unit.used.get("_link_turn_round") == self.round) != bool(cond["acted_via_link"]):
+                return False
+        if "has_ally_named" in cond:
+            names = cond["has_ally_named"]
+            names = [names] if isinstance(names, str) else list(names)
+            if not any(x.alive and any(w in x.name for w in names) for x in self.by_side[unit.side]):
+                return False
+        if "ally_named_absent" in cond:
+            names = cond["ally_named_absent"]
+            names = [names] if isinstance(names, str) else list(names)
+            if any(x.alive and any(w in x.name for w in names) for x in self.by_side[unit.side]):
+                return False
+        # ---- 有副作用的次数限制条件放最后：前面的纯条件都通过才计数 ----
         if "per_round_max" in cond:
             name, n = cond["per_round_max"]
             k = f"prm:{name}:{self.round}"
             if unit.used.get(k, 0) >= n:
                 return False
             unit.used[k] = unit.used.get(k, 0) + 1
+        if "once_per_round" in cond:
+            d = ctx.get("defender")
+            key = f"pr:{cond['once_per_round']}:{self.round}:{d.uid if d is not None else '-'}"
+            if unit.used.get(key):
+                return False
+            unit.used[key] = 1
         if "once" in cond:
             key = "once:" + cond["once"]
             if unit.used.get(key):
@@ -657,6 +702,29 @@ class Battle:
             near = [x for x in al if abs(x.cell // 3 - ur) + abs(x.cell % 3 - uc) == 1]
             near.sort(key=lambda x: x.cell)
             return near[:n]
+        if who == "team_named":
+            names = (op or {}).get("names") or ((op or {}).get("names_str") or [])
+            names = [names] if isinstance(names, str) else list(names)
+            return [x for x in self.allies(unit) if any(w in x.name for w in names)]
+        if who == "ally_named":
+            names = (op or {}).get("names") or []
+            names = [names] if isinstance(names, str) else list(names)
+            return [x for x in self.allies(unit) if any(w in x.name for w in names)]
+        if who == "ally_named_any":
+            names = (op or {}).get("names") or []
+            names = [names] if isinstance(names, str) else list(names)
+            return [x for x in self.by_side[unit.side] if any(w in x.name for w in names)]
+        if who == "front_ally_each_row":
+            out = []
+            for r in range(3):
+                row = [x for x in self.allies(unit) if x.cell // 3 == r]
+                if row:
+                    out.append(min(row, key=lambda x: x.cell))
+            return out
+        if who == "targets_last":
+            ts = [t for t in (ctx.get("targets") or []) if t.alive]
+            ts.sort(key=lambda x: -x.cell)
+            return ts[:n]
         if who == "targets":
             return [t for t in (ctx.get("targets") or []) if t.alive]
         if who == "next_enemy":
@@ -726,6 +794,35 @@ class Battle:
             for t in targets:
                 t.stun += int(op.get("turns", op.get("n", 1)))
                 self._on_stunned(t)
+        elif kind == "break_armor":
+            # [崩甲]：每层超物防、超魔防 -10%，最多 6 层（永久）
+            add = int(op.get("add", op.get("n", 1)))
+            for t in targets:
+                for _ in range(add):
+                    if t.flags.get("崩甲", 0) >= 6:
+                        break
+                    t.flags["崩甲"] = t.flags.get("崩甲", 0) + 1
+                    t.st["pd"] *= 0.9
+                    t.st["md"] *= 0.9
+        elif kind == "flag_set":
+            for t in targets:
+                t.flags[op["name"]] = int(op.get("v", 0))
+        elif kind == "revive_flat":
+            # 阵亡精灵原地复活并恢复固定生命值（不超过生命上限）
+            for t in targets:
+                if t.alive:
+                    continue
+                t.alive = True
+                t.hp = min(t.max_hp, float(op.get("v", 1.0)))
+                t.shield = 0.0
+                t.dots.clear()
+                t.focus_until = None
+                t.focus_src = None
+                t.taunt = 0
+                t.stun = 0
+                t.confuse = 0
+                self._log(f"R{self.round} {t.name}[{t.side}] 复活 ({t.hp:,.0f})")
+                self._fire("after_revive", t)
         elif kind == "soul":
             side = unit.side if op.get("side") == "self" else ("B" if unit.side == "A" else "A")
             self._gain_soul(side, int(op["delta"]))
@@ -986,6 +1083,10 @@ class Battle:
             if bonus:
                 sk = dict(sk)
                 sk["mult"] = float(sk["mult"]) + bonus
+            bif = sk.get("bonus_if")
+            if bif and self._cond_ok(bif.get("cond"), u, {}):
+                sk = dict(sk)
+                sk["mult"] = float(bif.get("mult", sk["mult"]))
         return sk
 
     def _visible_foes(self, att: Unit) -> list[Unit]:
@@ -1017,6 +1118,12 @@ class Battle:
 
         if mode == "lowest_power_enemy":
             return sorted(foes, key=lambda f: (f.power, f.cell))[:max(1, n)]
+
+        if mode == "highest_power_enemy":
+            return sorted(foes, key=lambda f: (-f.power, f.cell))[:max(1, n)]
+
+        if mode == "enemy_last":
+            return sorted(foes, key=lambda f: -f.cell)[:max(1, n)]
 
         if mode == "prefer_active":
             # 优先攻击可以行动（无无法行动）的精灵
@@ -1094,6 +1201,18 @@ class Battle:
                  + sum(v for kk, v, h in dfd.hit_mods if kk == "taken" and h > 0))
         return raw * k
 
+    def _consume_immune(self, dfd: Unit, att: Unit, mult: float, tag: str) -> None:
+        """消耗 1 层免疫：记录累计免疫倍率（满 600% 触发一次）并触发 immune_triggered。"""
+        dfd.immune -= 1
+        self._log(f"R{self.round} {att.name}→{dfd.name} {tag}")
+        self.immune_pool[dfd.side] = self.immune_pool.get(dfd.side, 0.0) + float(mult) * 100.0
+        self._fire("immune_triggered", dfd, {"attacker": att, "mult": mult})
+        while self.immune_pool[dfd.side] >= 600.0:
+            self.immune_pool[dfd.side] -= 600.0
+            for a in self.by_side[dfd.side]:
+                if a.alive:
+                    self._fire("immune_pool_full", a, {"src": dfd})
+
     def _hit(self, att: Unit, dfd: Unit, skill: dict, kind: str = "normal") -> None:
         if not dfd.alive:
             return
@@ -1104,8 +1223,7 @@ class Battle:
         elem = elem_mult(att.attr, dfd.attr)
         # 免疫（次数盾）
         if dfd.immune > 0:
-            dfd.immune -= 1
-            self._log(f"R{self.round} {att.name}→{dfd.name} 被免疫")
+            self._consume_immune(dfd, att, mult, "被免疫")
             return
         # 受击前触发（如 药郎 [渡劫金丹]：倍率≥400% 则获得免疫）
         bctx = {"attacker": att, "defender": dfd, "mult": mult, "elem": elem}
@@ -1115,8 +1233,7 @@ class Battle:
             if a.alive:
                 self._fire("ally_before_damage", a, bctx)
         if dfd.immune > 0:
-            dfd.immune -= 1
-            self._log(f"R{self.round} {att.name}→{dfd.name} 被免疫(金丹)")
+            self._consume_immune(dfd, att, mult, "被免疫(受击前获得)")
             return
 
         dmg = self._damage(att, dfd, skill)
@@ -1191,6 +1308,15 @@ class Battle:
                 x.focus_until = None
                 x.focus_src = None
         self._log(f"R{self.round} {u.name}[{u.side}] 阵亡")
+        # 阵亡者身上带[因缘果报]等标记时，给同阵持有 flag_death_gain 配置的友军发层数
+        for a in self.by_side[u.side]:
+            cfg = a.spec.get("flag_death_gain") if a.alive else None  # type: ignore[attr-defined]
+            if not cfg:
+                continue
+            fname = cfg.get("flag", "")
+            if u.flags.get(fname, 0) > 0 and not u.used.get("fdg:" + fname):
+                u.used["fdg:" + fname] = 1
+                a.flags[cfg["name"]] = a.flags.get(cfg["name"], 0) + int(cfg.get("per", 1))
         for x in self.foes(u):
             self._fire("enemy_death", x, {"dead": u})
         for x in self.by_side[u.side]:
@@ -1274,6 +1400,10 @@ class Battle:
         if u.flags.get("wide_strike", 0) > 0:
             u.flags["wide_strike"] -= 1
         u.acted_round = self.round
+        self.act_count[u.side] = self.act_count.get(u.side, 0) + 1
+        for a in self.by_side[u.side]:
+            if a.alive:
+                self._fire("team_act", a, {"actor": u})
         if kind == "super":
             sk = f"_supers:{self.round}"
             u.used[sk] = u.used.get(sk, 0) + 1
@@ -1302,6 +1432,7 @@ class Battle:
                 continue
             if a.used.get("_links", 0) > 0:
                 a.used["_links"] -= 1
+                a.used["_link_turn_round"] = self.round
                 self._link_depth += 1
                 try:
                     self._take_turn(a)

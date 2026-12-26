@@ -2466,6 +2466,309 @@ def main() -> int:
           ok_flag and actor.flags.get("时渊之力") == 1 and sm_b.soul == 9,
           f"{ok_flag} {actor.flags.get('时渊之力')} {sm_b.soul}")
 
+
+# --- 22. 逐只整段建模第 13 批（15 只）---
+    batch13 = ["320376", "320379", "320181", "319739", "319311", "320765", "319583",
+               "319149", "319552", "319561", "320762", "320182", "321902", "321903", "320322"]
+    check("models: 第 13 批已入 models/", all(x in sp for x in batch13))
+    check("models: 第 13 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch13))
+
+    # 320376 / 320379 盖西瑞：1位200%×2；超杀后250%灵盾/集中/沉梦初醒各3次；有盾受击+1魂；第1回合生命+40%；第2/3回合回40%
+    b = Battle(rules, {}, [(0, "320376"), (1, "320511")], [(4, "321760")], max_rounds=3)
+    gw = [u for u in b.units if u.sid == "320376"][0]
+    sm_a = [u for u in b.units if u.sid == "320511" and u.side == "A"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    base_life = sp["320376"]["stats"]["life"]
+    b.round = 0
+    b._fire("battle_start", gw)
+    check("盖西瑞: 第1大回合开始生命值与生命上限+40%",
+          abs(gw.max_hp - base_life * 1.4) < 1 and abs(gw.hp - base_life * 1.4) < 1,
+          f"{gw.max_hp:.0f}")
+    for _ in range(5):
+        b._fire("after_act", gw, {"kind": "super", "target": None, "targets": []})
+    check("盖西瑞: 超杀后250%灵盾+[集中·纵向]+[沉梦初醒]（各限3次）",
+          abs(gw.shield - gw.max_hp * 7.5) < 1 and gw.flags.get("沉梦初醒") == 3
+          and gw.focus_until is not None,
+          f"{gw.shield / gw.max_hp:.2f} {gw.flags.get('沉梦初醒')}")
+    b.round = 1
+    b._fire("after_damaged", gw, {"hp_loss": 10.0})
+    s_has = sm_a.soul
+    gw.shield = 0.0
+    b._fire("after_damaged", gw, {"hp_loss": 10.0})
+    check("盖西瑞: 有灵盾值受击后己阵通灵之魂+1，无盾不回", s_has == 1 and sm_a.soul == 1,
+          f"{s_has} {sm_a.soul}")
+    gw.hp = 10.0
+    b.round = 2
+    b._fire("round_start", gw)
+    h2 = gw.hp
+    gw.hp = 10.0
+    b.round = 3
+    b._fire("round_start", gw)
+    check("盖西瑞: 第2、3大回合开始各恢复40%上限生命",
+          abs(h2 - (10.0 + gw.max_hp * 0.4)) < 1 and abs(gw.hp - (10.0 + gw.max_hp * 0.4)) < 1,
+          f"{h2:.0f} {gw.hp:.0f}")
+    check("盖西瑞: 两款同名技能模型一致", sp["320376"]["triggers"] == sp["320379"]["triggers"])
+
+    # 320181 时空：与 319740 同原文同模型（英雄技光环 + [免伤] + [时渊之力] + [广域打击·1]）
+    b = Battle(rules, {}, [(0, "320181"), (1, "321760")], [(4, "321760")], max_rounds=2)
+    sk1 = [u for u in b.units if u.sid == "320181"][0]
+    ally = [u for u in b.units if u.sid == "321760" and u.side == "A"][0]
+    tank(b.by_side["B"][0])
+    b._fire("battle_start", sk1)
+    check("时空(320181): 英雄技光环(+50000/伤害+25%/受伤-20%) + 进战[免伤]1次",
+          abs(ally.max_hp - sp["321760"]["stats"]["life"] - 50000) < 1
+          and sk1.mod_sum("dealt", 1) == 0.25 and sk1.flags.get("免伤") == 1
+          and sp["320181"]["triggers"] == sp["319740"]["triggers"])
+    b.round = 2
+    b._fire("before_damage", sk1, {"mult": 3.0, "attacker": b.by_side["B"][0], "defender": sk1, "elem": 1.0})
+    check("时空(320181): [免伤]使≤300%倍率攻击伤害降为0并消耗（免疫1次）",
+          sk1.immune == 1 and sk1.flags.get("免伤") == 0, f"{sk1.immune} {sk1.flags.get('免伤')}")
+
+    # 319739 女皇：普攻200%/超杀3位220%；克制目标后降敌阵1魂（PVP[竞技专精]分支未建模）
+    b = Battle(rules, {}, [(0, "319739")], [(3, "321760"), (4, "321760"), (8, "320511")], max_rounds=2)
+    nh = [u for u in b.units if u.sid == "319739"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    sm_b = [u for u in b.units if u.sid == "320511" and u.side == "B"][0]
+    sm_b.soul = 5
+    b.round = 2
+    tg = b._pick_targets(nh, b._skill_for(nh, "super"))
+    b._fire("after_hit", nh, {"elem": 1.0, "target": tg[0]})
+    e1 = sm_b.soul
+    b._fire("after_hit", nh, {"elem": 1.5, "target": tg[0]})
+    check("女皇: 超杀3位220% + 克制目标后降敌阵1魂（未克制不回）",
+          sp["319739"]["super"]["targets"] == 3 and sp["319739"]["super"]["mult"] == 2.2
+          and len(tg) == 3 and e1 == 5 and sm_b.soul == 4, f"{len(tg)} {e1} {sm_b.soul}")
+
+    # 319311 速影时空：出手前目标叠3层[崩甲]（每层双防-10%，上限6层）；[时空庇护]己阵首次受击获1次免疫
+    b = Battle(rules, {}, [(0, "319311"), (1, "319552")], [(4, "321760")], max_rounds=2)
+    sy = [u for u in b.units if u.sid == "319311"][0]
+    al = [u for u in b.units if u.sid == "319552" and u.side == "A"][0]
+    foe = b.by_side["B"][0]
+    tank(foe)
+    pd0, md0 = foe.st["pd"], foe.st["md"]
+    b.round = 1
+    b._fire("before_act", sy, {"target": foe, "targets": [foe], "kind": "normal"})
+    check("速影时空: 出手前给目标叠3层[崩甲]（双防各×0.9³）",
+          foe.flags.get("崩甲") == 3 and abs(foe.st["pd"] - pd0 * 0.9 ** 3) < 1e-6
+          and abs(foe.st["md"] - md0 * 0.9 ** 3) < 1e-6, str(foe.flags.get("崩甲")))
+    for _ in range(3):
+        b._fire("before_act", sy, {"target": foe, "targets": [foe], "kind": "super"})
+    check("速影时空: [崩甲]最多叠6层", foe.flags.get("崩甲") == 6
+          and abs(foe.st["pd"] - pd0 * 0.9 ** 6) < 1e-6, str(foe.flags.get("崩甲")))
+    b._fire("battle_start", sy)
+    b.round = 1
+    hp0 = al.hp
+    b._hit(foe, al, {"use": "pa", "mult": 1.0, "label": "t"}, "normal")
+    hp1 = al.hp
+    b._hit(foe, al, {"use": "pa", "mult": 1.0, "label": "t"}, "normal")
+    check("速影时空: [时空庇护]令己阵无免疫友军首次受击获1次免疫（抵消该击）",
+          hp1 == hp0 and al.hp < hp0 and al.flags.get("时空庇护已用") == 1,
+          f"{hp0:.0f} {hp1:.0f} {al.hp:.0f}")
+
+    # 320765 白骑士·寺：打敌阵战力最高300%×2；超杀前目标[受伤提升·80%]；超杀后[连击]；[伤害提升·40%]；
+    #  己阵神攻≤1→进战[隐身]+[净邪断魄]；己阵累计出手第6次→[连携]+[回气储备]
+    b = Battle(rules, {}, [(0, "320765")], [(4, "321760"), (8, "319740")], max_rounds=2)
+    bq = [u for u in b.units if u.sid == "320765"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    b._fire("battle_start", bq)
+    check("白骑士: [伤害提升·40%] + 己阵神攻≤1进战[隐身]1大回合与[净邪断魄]",
+          abs(bq.mod_sum("dealt", 1) - 0.4) < 1e-6 and bq.stealth_until == 1
+          and bq.flags.get("净邪断魄") == 1,
+          f"{bq.mod_sum('dealt', 1)} {bq.stealth_until} {bq.flags.get('净邪断魄')}")
+    tg = b._pick_targets(bq, b._skill_for(bq, "normal"))
+    check("白骑士: 目标选敌阵极限战力最高者（319740 战力30900 > 321760 28900）",
+          len(tg) == 1 and tg[0].sid == "319740", str([t.sid for t in tg]))
+    b.round = 2
+    b._fire("before_act", bq, {"kind": "super", "target": tg[0], "targets": tg})
+    check("白骑士: 超杀出手前令目标永久[受伤提升·80%]",
+          abs(tg[0].mod_sum("taken", 99) - 0.8) < 1e-6, str(tg[0].mod_sum("taken", 99)))
+    b._fire("after_act", bq, {"kind": "super", "target": tg[0], "targets": tg})
+    check("白骑士: 超杀后获[连击]（额外出手1次）", bq.flags.get("extra_actions") == 1,
+          str(bq.flags.get("extra_actions")))
+    bq.flags["extra_actions"] = 0
+    b.act_count["A"] = 6
+    b.round = 2
+    b._fire("team_act", bq, {"actor": bq})
+    b._fire("team_act", bq, {"actor": bq})
+    check("白骑士: 己阵累计出手第6次→[连携]1次+[回气储备]（仅1次）",
+          bq.used.get("_links") == 1 and bq.flags.get("回气储备") == 1,
+          f"{bq.used.get('_links')} {bq.flags.get('回气储备')}")
+
+    # 319583 满月：200%/400%；超杀后[连击]（[因缘果报]持有者全死→[二段连击]）；
+    #  进战[隐身]+给神召唤师/超级英雄等贴[因缘果报]；持有者首次死亡→+1[因缘之力]；[因缘之力]出手前耗1层得400[暴击之力]
+    b = Battle(rules, {}, [(0, "319583"), (1, "321159"), (2, "320511")], [(4, "321760")], max_rounds=2)
+    my = [u for u in b.units if u.sid == "319583"][0]
+    hero = [u for u in b.units if u.sid == "321159"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    b._fire("battle_start", my)
+    check("满月: 进战[隐身]1大回合 + 给超级英雄友军[因缘果报]（自身神攻不贴）",
+          my.stealth_until == 1 and hero.flags.get("因缘果报") == 1
+          and my.flags.get("因缘果报") is None,
+          f"{my.stealth_until} {hero.flags.get('因缘果报')}")
+    b.round = 2
+    b._fire("after_act", my, {"kind": "super", "target": None, "targets": []})
+    n1 = my.flags.get("extra_actions")
+    my.flags["extra_actions"] = 0
+    b._kill(hero)
+    check("满月: 带[因缘果报]的友军首次死亡→自身+1[因缘之力] + 二段连击上限2",
+          my.flags.get("因缘之力") == 1 and sp["319583"].get("extra_action_cap") == 2,
+          str(my.flags.get("因缘之力")))
+    b._fire("after_act", my, {"kind": "super", "target": None, "targets": []})
+    check("满月: 持有者存活时超杀后[连击]1次，全死后强化为[二段连击]2次",
+          n1 == 1 and my.flags.get("extra_actions") == 2, f"{n1} {my.flags.get('extra_actions')}")
+    b.round = 1
+    b._fire("before_act", my, {"kind": "normal", "target": None, "targets": []})
+    check("满月: 出手前耗1点[因缘之力]→+400[暴击之力]",
+          my.flags.get("因缘之力") == 0 and my.flags.get("暴击之力") == 400,
+          f"{my.flags.get('因缘之力')} {my.flags.get('暴击之力')}")
+
+    # 319149 天蛮王：200%×2；超杀后[二段连击]2次（仅1次）；满血[固伤提升·1500]/不满血[固伤降低·1500]
+    b = Battle(rules, {}, [(0, "319149")], [(4, "321760")], max_rounds=3)
+    tm = [u for u in b.units if u.sid == "319149"][0]
+    tank(b.by_side["B"][0])
+    b.round = 2
+    b._fire("after_act", tm, {"kind": "super", "target": None, "targets": []})
+    b._fire("after_act", tm, {"kind": "super", "target": None, "targets": []})
+    check("天蛮王: 超杀后[二段连击]额外出手2次（仅触发1次，上限2）",
+          tm.flags.get("extra_actions") == 2 and sp["319149"].get("extra_action_cap") == 2,
+          str(tm.flags.get("extra_actions")))
+    b._fire("before_act", tm, {"kind": "normal", "target": None, "targets": []})
+    fd = tm.mod_sum("flat", 2)
+    tm.hp = tm.max_hp * 0.5
+    b._fire("before_act", tm, {"kind": "normal", "target": None, "targets": []})
+    ft = tm.mod_sum("flat_taken", 2)
+    check("天蛮王: 满血出手前[固伤提升·1500]，不满血[固伤降低·1500]",
+          abs(fd - 1500) < 1e-6 and abs(ft - 1500) < 1e-6, f"{fd} {ft}")
+
+    # 319552 / 319561 以撒：克隆系统未建模，仅常驻[受伤降低·30%]
+    b = Battle(rules, {}, [(0, "319552")], [(4, "321760")], max_rounds=2)
+    ys2 = [u for u in b.units if u.sid == "319552"][0]
+    b._fire("battle_start", ys2)
+    check("以撒(319552/319561): 常驻[受伤降低·30%]，克隆效果记 notes 未建模",
+          abs(ys2.mod_sum("taken", 1) + 0.3) < 1e-6 and len(sp["319552"]["triggers"]) == 1
+          and "克隆" in sp["319552"]["notes"] and "克隆" in sp["319561"]["notes"])
+
+    # 320762 超神：100%/200%；超杀后+2魂 + [免疫]1次攻击（可触发3次）
+    b = Battle(rules, {}, [(0, "320762"), (1, "320511")], [(4, "321760")], max_rounds=2)
+    cs = [u for u in b.units if u.sid == "320762"][0]
+    sm_a = [u for u in b.units if u.sid == "320511" and u.side == "A"][0]
+    tank(b.by_side["B"][0])
+    sm_a.soul = 0
+    b.round = 2
+    for _ in range(4):
+        b._fire("after_act", cs, {"kind": "super", "target": None, "targets": []})
+    check("超神: 超杀后己阵通灵之魂+2且自身获[免疫]1次（限3次）",
+          sm_a.soul == 8 and cs.immune == 3, f"{sm_a.soul} {cs.immune}")
+
+    # 320182 以世：200%；超杀400%（自身有[免疫]→600%）；进战[免疫]1次；触发免疫+2魂(2次)；
+    #  英雄技光环+免疫累计600%→自身[免疫]1次+战力最高神攻[战意激增·200%](2次)
+    b = Battle(rules, {},
+               [(0, "320182"), (1, "318908"), (2, "321760"), (3, "319738"), (4, "320511"), (5, "319552")],
+               [(8, "321760")], max_rounds=2)
+    ysh = [u for u in b.units if u.sid == "320182"][0]
+    sm_a = [u for u in b.units if u.sid == "320511" and u.side == "A"][0]
+    atk_ally = [u for u in b.units if u.sid == "318908" and u.side == "A"][0]
+    hit_ally = [u for u in b.units if u.sid == "319552" and u.side == "A"][0]
+    foe = b.by_side["B"][0]
+    tank(foe)
+    b._fire("battle_start", ysh)
+    check("以世: 英雄技光环 + 进战[免疫]1次 + 神灵/神无极≥4触发[流光一刹]",
+          abs(atk_ally.mod_sum("dealt", 1) - 0.25) < 1e-6 and ysh.immune == 1
+          and ysh.flags.get("流光一刹") == 1, f"{ysh.immune} {ysh.flags.get('流光一刹')}")
+    b.round = 2
+    m_with = b._skill_for(ysh, "super")["mult"]
+    ysh.immune = 0
+    m_without = b._skill_for(ysh, "super")["mult"]
+    check("以世: 超杀基础400%，自身有[免疫]时强化至600%",
+          m_with == 6.0 and m_without == 4.0, f"{m_with} {m_without}")
+    ysh.immune = 0
+    b._fire("after_act", ysh, {"kind": "super", "target": None, "targets": []})
+    check("以世: 超杀后获[免疫]1次受击", ysh.immune == 1, str(ysh.immune))
+    ysh.immune = 0
+    sm_a.soul = 0
+    for _ in range(3):
+        b._fire("immune_triggered", ysh, {"attacker": foe, "mult": 1.0})
+    check("以世: 受击触发免疫→己阵通灵之魂+2（可触发2次）", sm_a.soul == 4, str(sm_a.soul))
+    ysh.immune = 0
+    for _ in range(4):
+        b._consume_immune(hit_ally, foe, 3.0, "测试")
+    check("以世: 己阵受击免疫累计每600%攻击倍率→自身[免疫]1次+战力最高神攻[战意激增·200%]（限2次）",
+          ysh.immune == 2 and atk_ally.flags.get("战意激增·200%") == 2,
+          f"{ysh.immune} {atk_ally.flags.get('战意激增·200%')}")
+
+    # 321902 / 321903 昆吾：未通灵100%；通灵后打敌阵战力最高150%/200%+[连击]；通灵14魂（进战+5/属性出手+5）
+    b = Battle(rules, {}, [(0, "321902"), (1, "321760")], [(4, "321760"), (8, "319740")], max_rounds=2)
+    kw = [u for u in b.units if u.sid == "321902"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    b._fire("battle_start", kw)
+    check("昆吾(321902): 进战+5魂 + [受伤降低·30%]；未通灵普攻/超杀100%",
+          kw.soul == 5 and abs(kw.mod_sum("taken", 1) + 0.3) < 1e-6
+          and b._skill_for(kw, "normal")["mult"] == 1.0 and b._skill_for(kw, "super")["mult"] == 1.0)
+    kw.soul = 14
+    b.round = 2
+    b._gain_soul("A", 0)
+    sk_t = b._skill_for(kw, "normal")
+    sk_s = b._skill_for(kw, "super")
+    check("昆吾(321902): 14魂通灵→变身+30%灵盾+立刻出手；通灵形态150%打战力最高+[连击]",
+          kw.transformed and kw.shield >= kw.max_hp * 0.3 - 1
+          and sk_t["mult"] == 1.5 and sk_s["mult"] == 1.5
+          and sk_s.get("mode") == "highest_power_enemy"
+          and kw.flags.get("extra_actions", 0) >= 1,
+          f"{kw.transformed} {sk_s['mult']} {kw.flags.get('extra_actions')}")
+    check("昆吾(321903): 通灵形态200%打战力最高 + 通灵技魂条件",
+          sp["321903"]["transformed_skills"]["super"]["mult"] == 2.0
+          and sp["321903"]["soul"]["threshold"] == 14
+          and sp["321903"]["soul"]["round_end_if_attr_acted"] == ["神火", "神草", "神水", "神无极"])
+
+    # 320322 诺雅：普攻200%/超杀400%打敌阵最后1位；超杀后全队[免疫]（可触发3次，近似全队）；
+    #  克制降敌阵1魂；[连携]出手后+2魂（每回合2次）；[浮光回响]超杀后消耗；英雄技光环+前3大回合各横排最前[浮光回响]
+    b = Battle(rules, {}, [(0, "320322"), (1, "320511"), (2, "321760")], [(4, "321760"), (8, "320511")], max_rounds=4)
+    ny = [u for u in b.units if u.sid == "320322"][0]
+    sm_a = [u for u in b.units if u.sid == "320511" and u.side == "A"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    sm_b = [u for u in b.units if u.sid == "320511" and u.side == "B"][0]
+    tg = b._pick_targets(ny, b._skill_for(ny, "normal"))
+    check("诺雅: 普攻/超杀打敌阵站位最后1位（cell 8）",
+          len(tg) == 1 and tg[0].cell == 8, str([t.cell for t in tg]))
+    b._fire("battle_start", ny)
+    b.round = 1
+    b._fire("round_start", ny)
+    check("诺雅: 英雄技光环 + 第1大回合开始各横排最前友军获[浮光回响]",
+          abs(sm_a.mod_sum("dealt", 1) - 0.25) < 1e-6 and ny.flags.get("浮光回响") == 1
+          and sum(u.flags.get("浮光回响", 0) for u in b.by_side["A"]) == 1,
+          str([(u.cell, u.flags.get("浮光回响")) for u in b.by_side["A"]]))
+    b.round = 4
+    b._fire("round_start", ny)
+    check("诺雅: [浮光回响]只在前3大回合开始发放", ny.flags.get("浮光回响") == 1,
+          str(ny.flags.get("浮光回响")))
+    b.round = 2
+    b._fire("after_act", ny, {"kind": "super", "target": tg[0], "targets": tg})
+    check("诺雅: 超杀后己阵获[免疫]1次（全队近似）",
+          all(u.immune >= 1 for u in b.by_side["A"]))
+    sm_b.soul = 5
+    b._fire("after_hit", ny, {"elem": 1.5, "target": tg[0]})
+    check("诺雅: 攻击克制目标后降敌阵1魂", sm_b.soul == 4, str(sm_b.soul))
+    sm_a.soul = 0
+    b._fire("after_act", ny, {"kind": "normal", "target": tg[0], "targets": tg})
+    s0 = sm_a.soul
+    ny.used["_link_turn_round"] = 2
+    for _ in range(3):
+        b._fire("after_act", ny, {"kind": "normal", "target": tg[0], "targets": tg})
+    check("诺雅: [连携]触发的出手后己阵+2魂（每大回合至多2次）",
+          s0 == 0 and sm_a.soul == 4, f"{s0} {sm_a.soul}")
+    ny.flags["浮光回响"] = 1
+    b.round = 3
+    b._fire("after_act", ny, {"kind": "super", "target": tg[0], "targets": tg})
+    check("诺雅: 超杀消耗[浮光回响]（无同名存活友军时只消耗）",
+          ny.flags.get("浮光回响") == 0, str(ny.flags.get("浮光回响")))
+
     print()
     print()
     if FAILS:
