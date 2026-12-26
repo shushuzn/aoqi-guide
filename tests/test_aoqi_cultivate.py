@@ -1084,9 +1084,28 @@ class FakeEquipmentClient:
         self.reject = reject
         self.xt_writes = 0
         self.infos = {
-            1: {"defineId": 1, "name": "杀破狼", "equipable": True, "canEquip": True, "equipmentType": 0, "maxLevel": 6},
-            2: {"defineId": 2, "name": "灵狐仙", "equipable": True, "canEquip": True, "equipmentType": 0, "maxLevel": 6},
-            7: {"defineId": 7, "name": "小源兽宝宝", "equipable": False, "canEquip": False, "equipmentType": 1, "maxLevel": 1},
+            1: {"defineId": 1, "name": "杀破狼", "equipable": True, "canEquip": True,
+                "canAbsorbed": True, "equipmentType": 0, "maxLevel": 6},
+            2: {"defineId": 2, "name": "灵狐仙", "equipable": True, "canEquip": True,
+                "canAbsorbed": True, "equipmentType": 0, "maxLevel": 6},
+            7: {"defineId": 7, "name": "小源兽宝宝", "equipable": False, "canEquip": False,
+                "canAbsorbed": True, "equipmentType": 1, "maxLevel": 1},
+            99: {"defineId": 99, "name": "不可吸收源兽", "equipable": False, "canEquip": False,
+                 "canAbsorbed": False, "equipmentType": 0, "maxLevel": 1},
+        }
+        self.provide_rows = {
+            1: [
+                {"name": "杀破狼", "level": 1, "provideType": 0, "provideValue": 10},
+                {"name": "杀破狼", "level": 2, "provideType": 0, "provideValue": 50},
+                {"name": "杀破狼", "level": 3, "provideType": 0, "provideValue": 200},
+            ],
+            2: [
+                {"name": "灵狐仙", "level": 1, "provideType": 0, "provideValue": 10},
+                {"name": "灵狐仙", "level": 2, "provideType": 0, "provideValue": 50},
+                {"name": "灵狐仙", "level": 3, "provideType": 0, "provideValue": 200},
+            ],
+            7: [{"name": "小源兽宝宝", "level": 1, "provideType": 0, "provideValue": 100}],
+            99: [{"name": "不可吸收源兽", "level": 1, "provideType": 0, "provideValue": 100}],
         }
         self.rows = {
             1: [
@@ -1136,6 +1155,9 @@ class FakeEquipmentClient:
         if "e4p_needexpinfos" in js:
             cid = int(re.search(r"const id = (\d+);", js).group(1))
             return json.loads(json.dumps(self.rows.get(cid, [])))
+        if "e4p_provideexpinfos" in js:
+            cid = int(re.search(r"const id = (\d+);", js).group(1))
+            return json.loads(json.dumps(self.provide_rows.get(cid, [])))
         if '"2_32_2"' in js:
             self.xt_writes += 1
             if self.reject:
@@ -1159,6 +1181,39 @@ class FakeEquipmentClient:
             final_level = max(int(old["level"]), lvl) if old else lvl
             name = self.infos.get(dpi, {}).get("name", "")
             slot["equipment"] = {"defineId": dpi, "level": final_level, "curExp": 0, "name": name}
+            return {"ok": True, "params": {"r": 1}}
+        if '"2_32_7"' in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            sti = int(re.search(r'"sti":\s*(\d+)', js).group(1))
+            mm = re.search(r'"eps":\s*(\[[^\]]*\])', js)
+            eps = json.loads(mm.group(1)) if mm else []
+            slot = self.pet["equipmentSlotVec"][sti]
+            eq = slot.get("equipment")
+            if not eq or not eps:
+                return {"ok": True, "params": {"r": 2}}
+            cur_lv = int(eq["level"])
+            gain = 0
+            for tok in eps:
+                did, lv = (int(x) for x in str(tok).split(":"))
+                key = f"{did}:{lv}"
+                if self.inventory.get(key, 0) <= 0 or lv > cur_lv:
+                    return {"ok": True, "params": {"r": 2}}
+                info = self.infos.get(did, {})
+                if not info.get("canAbsorbed"):
+                    return {"ok": True, "params": {"r": 2}}
+                prow = next((r for r in self.provide_rows.get(did, []) if r["level"] == lv), None)
+                if not prow:
+                    return {"ok": True, "params": {"r": 2}}
+                self.inventory[key] -= 1
+                gain += int(prow["provideValue"])
+            max_level = len(self.rows.get(int(eq["defineId"]), []))
+            threshold = 0
+            if cur_lv < max_level:
+                row = next((r for r in self.rows[int(eq["defineId"])] if r["level"] == cur_lv + 1), None)
+                threshold = int(row["totalExp"]) if row else 0
+            eq["curExp"] = min(threshold, int(eq.get("curExp") or 0) + gain)
             return {"ok": True, "params": {"r": 1}}
         if '"2_32_3"' in js:
             self.xt_writes += 1
@@ -1285,6 +1340,92 @@ def test_equipment_server_reject_no_retry():
     print("  ok  装备服务端拒绝时停止且不重试")
 
 
+def test_equipment_absorb_plan_and_blocks():
+    mod = load_mod()
+    pet = equipment_pet({"defineId": 1, "level": 1, "curExp": 0, "name": "杀破狼"})
+    rows = [
+        {"name": "杀破狼", "level": 1, "totalExp": 0, "needExp": 40},
+        {"name": "杀破狼", "level": 2, "totalExp": 40, "needExp": 150},
+        {"name": "杀破狼", "level": 3, "totalExp": 190, "needExp": 400},
+    ]
+    infos = {1: {"name": "杀破狼", "canAbsorbed": True}, 7: {"name": "小源兽宝宝", "canAbsorbed": True},
+             99: {"name": "不可吸收源兽", "canAbsorbed": False}}
+    provides = {1: [{"level": 1, "provideType": 0, "provideValue": 10}],
+                7: [{"level": 1, "provideType": 0, "provideValue": 100}],
+                99: [{"level": 1, "provideType": 0, "provideValue": 100}]}
+    specs = [{"defineId": 1, "level": 1, "count": 1}, {"defineId": 7, "level": 1, "count": 1}]
+    inv = {"1:1": 3, "7:1": 2}
+    plan = mod.make_equipment_plan(pet, 0, "absorb", None, None, inv, rows, {}, {},
+                                   absorb_specs=specs, provide_rows_map=provides, material_infos=infos)
+    assert plan["feasible"] is True and plan["providedExp"] == 110
+    assert plan["remainingExp"] == 40 and plan["expAfterPreview"] == 40
+    assert len(plan["absorbMaterials"]) == 2
+    partial = mod.make_equipment_plan(pet, 0, "absorb", None, None, {"1:1": 1}, rows, {}, {},
+                                      absorb_specs=[{"defineId": 1, "level": 1, "count": 1}],
+                                      provide_rows_map=provides, material_infos=infos)
+    assert partial["feasible"] is True and partial["providedExp"] == 10
+    assert partial["expAfterPreview"] == 10 and partial["remainingExp"] == 40
+    high = mod.make_equipment_plan(pet, 0, "absorb", None, None, {"1:3": 1}, rows, {}, {},
+                                   absorb_specs=[{"defineId": 1, "level": 3, "count": 1}],
+                                   provide_rows_map=provides, material_infos=infos)
+    assert high["feasible"] is False and "星级高于当前装备星级" in high["errors"][0]
+    non = mod.make_equipment_plan(pet, 0, "absorb", None, None, {"99:1": 1}, rows, {}, {},
+                                  absorb_specs=[{"defineId": 99, "level": 1, "count": 1}],
+                                  provide_rows_map=provides, material_infos=infos)
+    assert non["feasible"] is False and "不可吸收" in non["errors"][0]
+    shortage = mod.make_equipment_plan(pet, 0, "absorb", None, None, {"1:1": 0}, rows, {}, {},
+                                       absorb_specs=[{"defineId": 1, "level": 1, "count": 2}],
+                                       provide_rows_map=provides, material_infos=infos)
+    assert shortage["feasible"] is False and "数量不足" in shortage["errors"][0]
+    full = equipment_pet({"defineId": 1, "level": 1, "curExp": 40, "name": "杀破狼"})
+    full_plan = mod.make_equipment_plan(full, 0, "absorb", None, None, inv, rows, {}, {},
+                                        absorb_specs=specs, provide_rows_map=provides, material_infos=infos)
+    assert full_plan["feasible"] is False and "经验已满" in full_plan["errors"][0]
+    empty = equipment_pet()
+    empty_plan = mod.make_equipment_plan(empty, 0, "absorb", None, None, inv, rows, {}, {},
+                                         absorb_specs=specs, provide_rows_map=provides, material_infos=infos)
+    assert empty_plan["feasible"] is False and "没有装备" in empty_plan["errors"][0]
+    print("  ok  装备吸收经验计划、部分吸收、高星 / 不可吸收 / 数量不足 / 满经验 / 空槽阻断")
+
+
+def test_equipment_absorb_preview_does_not_write():
+    mod = load_mod()
+    pet = equipment_pet({"defineId": 1, "level": 1, "curExp": 0, "name": "杀破狼"})
+    client = FakeEquipmentClient(pet=pet, inventory={"1:1": 3, "7:1": 2})
+    out = mod.run_equipment_task(client, 9, 0, "absorb", None, None, apply=False, settle_seconds=0,
+                                 equipment_materials="1:1,7:1")
+    assert out["ok"] is True and out["applied"] is False and client.xt_writes == 0
+    assert out["plan"]["providedExp"] == 110
+    print("  ok  装备吸收经验只读预览不调用写接口")
+
+
+def test_equipment_absorb_apply_and_readback():
+    mod = load_mod()
+    pet = equipment_pet({"defineId": 1, "level": 1, "curExp": 0, "name": "杀破狼"})
+    client = FakeEquipmentClient(pet=pet, inventory={"1:1": 3, "7:1": 2})
+    out = mod.run_equipment_task(client, 9, 0, "absorb", None, None, apply=True, settle_seconds=0,
+                                 equipment_materials="1:1,1:1,7:1")
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["equipment"]["curExp"] == 40
+    assert out["after"]["equipment"]["level"] == 1
+    assert out["delta"]["equipmentCurExp"] == 40
+    assert out["delta"]["inventory"] == {"1:1": -2, "7:1": -1}
+    assert client.xt_writes == 1
+    print("  ok  装备吸收经验写入一次并回读 curExp / 仓库库存变化")
+
+
+def test_equipment_absorb_reject_no_retry():
+    mod = load_mod()
+    pet = equipment_pet({"defineId": 1, "level": 1, "curExp": 0, "name": "杀破狼"})
+    client = FakeEquipmentClient(pet=pet, inventory={"1:1": 3}, reject=True)
+    out = mod.run_equipment_task(client, 9, 0, "absorb", None, None, apply=True, settle_seconds=0,
+                                 equipment_materials="1:1")
+    assert out["ok"] is False and out["applied"] is False
+    assert "拒绝" in out["errors"][0] and client.xt_writes == 1
+    assert client.inventory["1:1"] == 3
+    print("  ok  装备吸收经验服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -1327,6 +1468,10 @@ def main():
     test_equipment_equip_apply_and_readback()
     test_equipment_levelup_apply_and_readback()
     test_equipment_server_reject_no_retry()
+    test_equipment_absorb_plan_and_blocks()
+    test_equipment_absorb_preview_does_not_write()
+    test_equipment_absorb_apply_and_readback()
+    test_equipment_absorb_reject_no_retry()
     print("全部通过 ✓")
 
 

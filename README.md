@@ -255,7 +255,7 @@ python3 scripts/aoqi-cultivation-scan.py --cdp http://127.0.0.1:9333 --eras 灵�
 
 ### 精灵接口培养（单只 · 默认只读预览）
 
-用户点名要培养某只精灵时，用 `scripts/aoqi-cultivate.py` 先做只读预览，再显式 `--apply` 写入。支持经验池升级、金币天赋培养、星神槽升级、星轮点亮、源兽神觉升星 / 升阶、元魂升级 / 觉醒、专精选择 / 升级与装备（源兽）装配 / 升星：
+用户点名要培养某只精灵时，用 `scripts/aoqi-cultivate.py` 先做只读预览，再显式 `--apply` 写入。支持经验池升级、金币天赋培养、星神槽升级、星轮点亮、源兽神觉升星 / 升阶、元魂升级 / 觉醒、专精选择 / 升级与装备（源兽）装配 / 吸收经验 / 升星：
 
 ```bash
 # 经验池升级只读预览：当前等级 / 目标等级 / 经验池余额 / 预计消耗
@@ -300,6 +300,9 @@ python3 scripts/aoqi-cultivate.py --pet <精灵id> --op proficient --proficient-
 # 装备（源兽）装配只读预览（--equipment-define-id 必填，--equipment-level 省略时选仓库最高星级）
 python3 scripts/aoqi-cultivate.py --pet <精灵id> --op equipment --slot 0 --equipment-define-id 1 --cdp http://127.0.0.1:9333
 
+# 装备（源兽）吸收经验只读预览（--equipment-materials 必填，格式 defineId:level,...）
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op equipment --slot 0 --equipment-action absorb --equipment-materials 1:1,7:1 --cdp http://127.0.0.1:9333
+
 # 装备（源兽）满经验后升星只读预览
 python3 scripts/aoqi-cultivate.py --pet <精灵id> --op equipment --slot 0 --equipment-action levelup --cdp http://127.0.0.1:9333
 ```
@@ -311,7 +314,7 @@ python3 scripts/aoqi-cultivate.py --pet <精灵id> --op equipment --slot 0 --equ
 - `--op source` 通过 `2_44_1`（升星）/ `2_44_2`（升阶）操作源兽神觉，`--source-part star|stage` + `--source-mode step|max`；按 `SacredEquipmentService.getStarUpgradeMaterial` / `getStageUpgradeMaterial` 汇总每一级消耗，普通材料查 ItemService / MoneyService 余额，源兽材料在页面内按 `defineId` 过滤 `Equipment4PetService.getAllEquipmentArr()` 库存并按等级从低到高选出 `sourceIds`；升阶以 `type=2` 指定目标阶数、目标为满阶时改用 `type=1` 并传 `sourceIds`；服务端拒绝不重试，写入后回读星级/阶数、战力与材料库存变化。
 - `--op badge` 通过 `2_40_1`（升级）/ `2_40_2`（觉醒）操作指定元魂槽，`--slot` 为元魂槽编号，`--badge-action upgrade|activate`；升级每次调用提升 1 级，按 `PetBadgeService.getBadgeJobDefine(jobId)` 读取下一级 `materialStrToUpgrade`，觉醒按 `getBadgeExclusiveDefine(exclusiveId)` 读取 `materialStrToActivate`；检查金币（MoneyService 1）与经验元魂（ItemService 1384）等材料余额；无觉醒效果 / 已觉醒 / 已满级会直接阻断；服务端拒绝不重试，写入后回读元魂等级、觉醒状态、战力与材料扣减。
 - `--op proficient` 通过 `2_1_U`（选择 / 切换专精）/ `2_1_V`（激活或升级当前专精）操作专精，`--proficient-action select|upgrade`；选择时只允许 `suitProficient` 列表内编号，切换时可加 `--proficient-keep-level` 按 `Cost_Keep` 保留等级并检查潜能果（item 1098）余额；升级按当前等级从专精配置 `proficientinfo.json` 的 `upgrade` / `steady` 消耗组读取潜能果与金币消耗（`--proficient-mode normal|steady`），满级 / 未选择 / 材料不足会阻断；升级结果可能升降或不变，写入后回读专精编号、等级、专精战力与材料扣减，不按固定 +1 断言。
-- `--op equipment` 通过 `2_32_2`（装配 / 替换源兽）/ `2_32_3`（满经验后升星）操作装备槽，`--equipment-action equip|levelup`；装配时 `--equipment-define-id` 必填，`--equipment-level` 省略时取仓库中该源兽的最高星级，校验 `canEquip` / 专属适配、仓库库存与同种源兽不可降星替换，替换按 `E4P_ReplaceConfig` 检查金豆（MoneyService 33）余额；升星读取 `e4p_needexpinfos.json`，要求当前经验达到下一星门槛并按配置检查金豆消耗，空槽 / 未满经验 / 满星 / 材料不足直接阻断；服务端拒绝不重试，写入后回读槽位装备、仓库库存与金豆扣减。
+- `--op equipment` 通过 `2_32_2`（装配 / 替换源兽）/ `2_32_7`（吸收源兽经验）/ `2_32_3`（满经验后升星）操作装备槽，`--equipment-action equip|absorb|levelup`；装配时 `--equipment-define-id` 必填，`--equipment-level` 省略时取仓库中该源兽的最高星级，校验 `canEquip` / 专属适配、仓库库存与同种源兽不可降星替换，替换按 `E4P_ReplaceConfig` 检查金豆（MoneyService 33）余额；吸收经验时 `--equipment-materials` 必填（`defineId:level,...`），读取 `e4p_provideexpinfos.json` 按提供类型计算经验，校验仓库库存、`canAbsorbed` 与待吸收源兽星级不高于当前装备星级，允许部分吸收并预览剩余经验；升星读取 `e4p_needexpinfos.json`，要求当前经验达到下一星门槛并按配置检查金豆消耗，空槽 / 未满经验 / 满星 / 材料不足直接阻断；服务端拒绝不重试，写入后回读槽位装备、仓库库存、经验与金豆扣减。
 - 只有用户明确指令时才允许 `--apply`；满级、经验池/金币/微灵星元/星轮材料/源兽升阶同名源兽/元魂材料不足/无觉醒效果或已觉醒/专精未选择或不在可选列表/潜能果不足/装备槽位非法或不可装备/仓库缺少目标源兽/经验未满/满星/金豆不足、服务未就绪或写入后回读不一致都会返回非 0，不继续执行。
 - 可通过 `--headless --chromium /path/to/chrome` 用保存的账号凭据另起无头会话（可能顶掉现有登录，优先复用 CDP 会话）。
 - 升级结果与账号数据只写到仓库外（默认 `../aoqi-cultivate.json`），不提交入库。
