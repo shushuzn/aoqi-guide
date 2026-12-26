@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""奥奇传说 H5 账号扫描：用已保存的账号凭据自动换新会话并更新拥有精灵清单。
+"""奥奇传说 H5 账号扫描：用已保存的账号凭据自动换新会话并更新已拥有精灵与昵称卡清单。
 
 用法（在仓库根目录执行）：
   python3 scripts/aoqi-scan.py
@@ -78,6 +78,48 @@ SCAN_JS = r"""
       } catch (e) { out.errs.push('vip: ' + (e && e.message || e)); finish(); }
     });
   } catch (e) { out.errs.push('vip svc: ' + (e && e.message || e)); }
+  out.nicknameCards = {owned: [], ownedCount: 0, capacity: 0, maxCapacity: 0};
+  try {
+    const ncs = SC.getService('NNameCardService');
+    if (!ncs) {
+      out.errs.push('nick: service missing');
+    } else {
+      const mats = ncs.materialsMap || {};
+      const mine = ncs.myMaterialsMap || {};
+      const cards = [];
+      for (const k of Object.keys(mine)) {
+        const e = mine[k] || {};
+        const id = Number(e._materialId || k) || 0;
+        const def = mats[k] || mats[String(id)] || {};
+        const vals = e.values || {};
+        const qty = Number(vals.quantity);
+        const used = Number(vals.usedUp);
+        let gatheredAt = '';
+        try {
+          if (e._gatherTime) gatheredAt = new Date(Number(e._gatherTime)).toISOString();
+        } catch (e3) {}
+        cards.push({
+          id: id,
+          name: String(def._name || ''),
+          description: String(def._description || ''),
+          quality: String(def._qualityRule || ''),
+          quantity: Number.isFinite(qty) ? qty : 0,
+          usedUp: Number.isFinite(used) ? used : 0,
+          gatheredAt: gatheredAt
+        });
+      }
+      cards.sort((a, b) => a.id - b.id);
+      out.nicknameCards.owned = cards;
+      out.nicknameCards.ownedCount = cards.length;
+      try {
+        const ns = SC.getService('NickNameCardService');
+        if (ns) {
+          out.nicknameCards.capacity = Number(ns.getNickNameCardCapacity()) || 0;
+          out.nicknameCards.maxCapacity = Number(ns.getNickNameMaxCardCapacity()) || 0;
+        }
+      } catch (e2) { out.errs.push('nick caps: ' + (e2 && e2.message || e2)); }
+    }
+  } catch (e) { out.errs.push('nick: ' + (e && e.message || e)); }
   return out;
 })()
 """
@@ -248,13 +290,18 @@ def fetch_scan(acc: dict, chromium: str | None = None) -> dict:
             raise SystemExit("自动登录超时：H5 未加载出游戏框架。")
         time.sleep(11)
         val = None
-        for _ in range(4):
+        pack_ready = False
+        for attempt in range(4):
             val = pg.evaluate(SCAN_JS)
-            pack_err = any(str(e).startswith("pack:") for e in (val.get("errs") or []))
+            errs = val.get("errs") or []
+            pack_err = any(str(e).startswith("pack:") for e in errs)
+            nick_err = any(str(e).startswith("nick:") for e in errs)
             if not pack_err and (val.get("packCount") or 0) > 0:
-                break
+                pack_ready = True
+                if not nick_err or attempt == 3:
+                    break
             time.sleep(3)
-        else:
+        if not pack_ready:
             browser.close()
             errs = "；".join((val or {}).get("errs") or [])
             raise SystemExit(f"背包精灵数据未就绪：{errs or '未知错误'}")
@@ -400,9 +447,16 @@ def main() -> None:
     removed = sorted(prev_names - cur_names)
 
     ts = now_utc()
+    cards_info = scan.get("nicknameCards")
+    if not isinstance(cards_info, dict):
+        cards_info = {"owned": [], "ownedCount": 0, "capacity": 0, "maxCapacity": 0}
+    if not isinstance(cards_info.get("owned"), list):
+        cards_info["owned"] = []
+    cards_info["ownedCount"] = len(cards_info["owned"])
     out = {
         "schema": "aoqi-owned/1", "at": ts, "importedAt": ts, "scannedAt": ts,
-        "pets": pets, "owned": owned, "unmatched": unmatched, "errors": scan.get("errs", []),
+        "pets": pets, "owned": owned, "unmatched": unmatched,
+        "nicknameCards": cards_info, "errors": scan.get("errs", []),
     }
     os.makedirs(os.path.dirname(OWNED_FILE), exist_ok=True)
     with open(OWNED_FILE, "w", encoding="utf-8") as f:
@@ -423,6 +477,12 @@ def main() -> None:
     print(f"扫描完成：{len(pets)} 条（背包 {bags.get('pack', 0)}、仓库 {bags.get('vip', 0)}）")
     print(f"图鉴匹配 {len(owned)} 只，未匹配 {len(unmatched)} 条；已建模候选池 {len(pool)} 只")
     print("时代分布：" + " ".join(f"{k}{v}" for k, v in era.most_common(8)))
+    card_names = [str(c.get("name") or f"#{c.get('id', '?')}") for c in cards_info["owned"] if isinstance(c, dict)]
+    card_cap = cards_info.get("capacity") or 0
+    card_summary = f"昵称卡 {len(card_names)} 张"
+    if card_cap:
+        card_summary += f"（容量 {card_cap}）"
+    print(card_summary + "：" + ("、".join(card_names) if card_names else "无"))
     if added:
         print("新增：" + "、".join(added))
     if removed:

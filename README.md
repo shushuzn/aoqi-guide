@@ -60,7 +60,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── archive_spirits.py   # 精灵图鉴全量抓取 / 解析 / 构建脚本（含头图 WebP 转存，可重跑）
 │   ├── archive_avatars.py   # 用 BWiki 半身像生成「截图识精灵」头像指纹库（可重跑）
 │   ├── export_modeled.py    # 从 sim/models 导出已建模精灵 id 列表（「我的精灵」候选池用）
-│   └── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵（本地可选，凭据不入库）
+│   └── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
 │   ├── engine.py            # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
 │   ├── models/<sid>.json    # 每只精灵一份模型：整段技能原文 + 可执行模型
@@ -185,6 +185,7 @@ python3 scripts/aoqi-scan.py
 ```
 
 - 凭证保存在 `.aoqi-login/account.json`（权限 600，含 `secretCode` 等登录凭据，已由 `.gitignore` 忽略），**不要提交到仓库**。
+- 扫描会同时通过 `NNameCardService` 读取昵称卡图鉴定义与 `myMaterialsMap` 已拥有列表，并把结果写入 `aoqi-owned.json` 的 `nicknameCards` 字段（含卡名、数量、容量等）；终端会打印已拥有昵称卡清单。
 - 可用 `--login-dir` / `--out-dir` / `--chromium`（或环境变量 `AOQI_LOGIN_DIR` / `AOQI_OUT_DIR` / `AOQI_CHROMIUM`）覆盖默认路径；默认扫描输出到仓库根目录的 `aoqi-owned.json` 与 `aoqi-own-pool.json`，这两个文件同样不入库。
 - 若登录凭据失效，重新扫码登录后执行一次 `--bind-history` 即可更新。
 
