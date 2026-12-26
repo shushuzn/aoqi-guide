@@ -215,7 +215,7 @@ python3 scripts/aoqi-gui.py --port 8765 --boot-wait 19
 
 - `GET /health`：查看会话是否在线、是否被安全锁定、空闲秒数、文本树是否可用与最近一次状态读取耗时；保活时会同步检查掉线提示。
 - `GET /state`：返回当前画面可见且位于视口内的文本节点 `{text, x, y, w, h, order}`，用于快速定位按钮或核对页面。
-- `POST /do`：执行一段可视化动作，并返回文字断言结果与 `actions_ms` / `state_ms` / `total_ms` 耗时；支持 `expect`（必须出现）与 `expect_absent`（必须消失）。请求示例：
+- `POST /do`：执行一段可视化动作，并返回文字断言结果与 `actions_ms` / `state_ms` / `total_ms` 耗时；支持 `expect`（必须出现）与 `expect_absent`（必须消失）；动作失败时返回 `ok:false`、`error` 以及当前 `visible_texts` 便于定位而无需额外截图。请求示例：
 
 ```json
 {
@@ -229,11 +229,12 @@ python3 scripts/aoqi-gui.py --port 8765 --boot-wait 19
 }
 ```
 
-支持的动作：点击 `[x, y, wait?]`、按文本点击 `["click_text", "文本", wait?, timeout?]`（精确优先，其次取包含该文本的最上层节点；传入 `timeout` 时先轮询等待文本出现）、等待文本出现/消失 `["wait_text", "文本", timeout?, interval?]` / `["wait_absent", "文本", timeout?, interval?]`、滚轮 `["wheel", x, y, dy, wait?]`、移动 `["move", x, y, wait?]`、按键 `["key", "Enter", wait?]`、输入 `["type", "文本", wait?]`、拖拽 `["drag", x1, y1, x2, y2, wait?]`、等待 `["wait", seconds]`、截图 `["shot", path, wait?]`。固定流程用 `click_text` + `wait_text` 替代固定长等待，页面或弹窗切换后立即继续。
+支持的动作：点击 `[x, y, wait?]`、按文本点击 `["click_text", "文本", wait?, timeout?, options?]`（精确优先，其次取包含该文本的最上层节点；传入 `timeout` 时先轮询等待文本出现；`options` 可传 `{"within":[x,y,w,h], "index":0, "dx":0, "dy":0}`，用于限定区域、同名文本取第几个匹配、或在文本中心基础上偏移点击，例如勾选左侧复选框可传 `dx` 偏移）、等待文本出现/消失 `["wait_text", "文本", timeout?, interval?, options?]` / `["wait_absent", "文本", timeout?, interval?, options?]`、滚轮 `["wheel", x, y, dy, wait?]`、移动 `["move", x, y, wait?]`、按键 `["key", "Enter", wait?]`、输入 `["type", "文本", wait?]`、拖拽 `["drag", x1, y1, x2, y2, wait?]`、等待 `["wait", seconds]`、截图 `["shot", path, wait?]`。固定流程用 `click_text` + `wait_text` 替代固定长等待，页面或弹窗切换后立即继续；同名文本（如左侧页签与右侧按钮都叫「升级」）用 `within` 指定区域，避免点错。
 
 - 可选的 `ocr` 字段（如 `"ocr": [[0, 0, 400, 120]]`）才运行截图 OCR；全屏 OCR 在复杂游戏画面上可能耗时十几秒，仅在文本树不可用或需要识别图片文字时作为兜底，不要作为每步校验的默认方式。
 - `POST /relogin`：重建会话；若检测到「其他地方登录」「连接被断开」「带出了奥奇世界」等提示，会话会自动锁定并拒绝后续动作和自动重登，确认账号空闲后传 `{"force": true}` 才允许重新登录。
 - 安全默认值：每次动作后默认读取画面文本树做掉线检测（`--no-kick-check` 可关闭）；只绑定 `127.0.0.1`；不把 `h5_auth_sid` 写入磁盘；凭据仅读取已被 `.gitignore` 忽略的 `.aoqi-login/account.json`。
+- 回归测试：`python3 scripts/test_aoqi_gui.py` 覆盖同名文本区域消歧与掉线检测等纯 Python 逻辑。
 
 ## 布阵求解器（sim/）
 

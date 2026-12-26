@@ -23,7 +23,10 @@ HTTP 接口（默认仅监听 127.0.0.1）：
 
 动作格式 acts：
   [x, y, wait?]                    点击
-  ["click_text", "文本", wait?, timeout?]  按可见文本定位并点击中心（精确优先，其次是包含该文本的最上层节点）
+  ["click_text", "文本", wait?, timeout?, options?]
+                                    按可见文本定位并点击中心（精确优先，其次是包含该文本的最上层节点）；
+                                    options 可传 {"within":[x,y,w,h], "index":0, "dx":0, "dy":0}：
+                                    within 限定区域，index 选同文第几个匹配，dx/dy 在文本中心基础上偏移点击
   ["wait_text", "文本", timeout?, interval?]  轮询等待文本出现，默认最多等 5 秒
   ["wait_absent", "文本", timeout?, interval?]  轮询等待文本消失，默认最多等 5 秒
   ["wheel", x, y, dy, wait?]       滚轮
@@ -298,25 +301,45 @@ class VisualSession:
             nodes, _ = self.state_nodes()
         return " ".join(str(n.get("text") or "") for n in nodes)
 
-    def find_text_node(self, query: str, nodes: list[dict] | None = None) -> dict | None:
+    @staticmethod
+    def node_in_region(node: dict, within) -> bool:
+        if not within:
+            return True
+        if not isinstance(within, (list, tuple)) or len(within) != 4:
+            raise ValueError("within 必须是 [x, y, w, h]")
+        rx, ry, rw, rh = (float(v) for v in within)
+        cx = float(node.get("x") or 0) + float(node.get("w") or 0) / 2.0
+        cy = float(node.get("y") or 0) + float(node.get("h") or 0) / 2.0
+        return rx <= cx <= rx + rw and ry <= cy <= ry + rh
+
+    def find_text_node(self, query: str, nodes: list[dict] | None = None,
+                       within=None, index: int = 0) -> dict | None:
         if nodes is None:
             nodes, _ = self.state_nodes()
         q = str(query or "").strip()
         if not q:
             return None
-        exact = [n for n in nodes if str(n.get("text") or "").strip() == q]
+        pool = [n for n in nodes if self.node_in_region(n, within)]
+        exact = [n for n in pool if str(n.get("text") or "").strip() == q]
+        part = [n for n in pool if q in str(n.get("text") or "")]
+        matches = exact or part
+        if not matches:
+            return None
         if exact:
-            # 画面树后绘制的节点在上层，多个同名文本优先点最上层
-            exact.sort(key=lambda n: int(n.get("order") or 0), reverse=True)
-            return exact[0]
-        part = [n for n in nodes if q in str(n.get("text") or "")]
-        if part:
+            # 画面树后绘制的节点在上层，多个同名文本默认先选最上层；可用 within/index 消歧
+            matches.sort(key=lambda n: int(n.get("order") or 0), reverse=True)
+        else:
             # 文本越短越可能是目标按钮本身，其次取最上层节点
-            part.sort(key=lambda n: (len(str(n.get("text") or "")),
-                                     -int(n.get("order") or 0),
-                                     int(n.get("y") or 0), int(n.get("x") or 0)))
-            return part[0]
-        return None
+            matches.sort(key=lambda n: (len(str(n.get("text") or "")),
+                                        -int(n.get("order") or 0),
+                                        int(n.get("y") or 0), int(n.get("x") or 0)))
+        try:
+            idx = int(index)
+        except (TypeError, ValueError):
+            idx = 0
+        if idx < 0 or idx >= len(matches):
+            return None
+        return matches[idx]
 
     def check_kick(self, nodes: list[dict] | None = None) -> bool:
         """只读检测掉线提示；命中后锁定会话，拒绝后续动作与自动重登。"""
@@ -332,7 +355,7 @@ class VisualSession:
         return False
 
     def wait_for_text(self, query: str, timeout: float = 5.0, interval: float = 0.08,
-                      absent: bool = False):
+                      absent: bool = False, within=None, index: int = 0):
         """轮询画面文本树，直到文本出现（或消失）；超时抛 TimeoutError。"""
         q = str(query or "").strip()
         if not q:
@@ -344,11 +367,12 @@ class VisualSession:
             if self.check_kick(nodes):
                 raise RuntimeError(KICK_LOCK_MSG)
             if absent:
-                present = any(q in str(n.get("text") or "") for n in nodes)
+                present = any(q in str(n.get("text") or "") and self.node_in_region(n, within)
+                              for n in nodes)
                 if not present:
                     return True
             else:
-                target = self.find_text_node(q, nodes)
+                target = self.find_text_node(q, nodes, within=within, index=index)
                 if target is not None:
                     return target
             if time.time() >= deadline:
@@ -370,28 +394,36 @@ class VisualSession:
             elif kind == "click_text":
                 text = str(act[1])
                 timeout = float(act[3]) if len(act) > 3 else 0.0
+                opts = act[4] if len(act) > 4 and isinstance(act[4], dict) else {}
+                within = opts.get("within")
+                index = int(opts.get("index", 0) or 0)
+                dx = float(opts.get("dx", 0) or 0)
+                dy = float(opts.get("dy", 0) or 0)
                 if timeout > 0:
-                    target = self.wait_for_text(text, timeout=timeout)
+                    target = self.wait_for_text(text, timeout=timeout, within=within, index=index)
                 else:
                     nodes, _ = self.state_nodes()
                     if self.check_kick(nodes):
                         raise RuntimeError(KICK_LOCK_MSG)
-                    target = self.find_text_node(text, nodes)
+                    target = self.find_text_node(text, nodes, within=within, index=index)
                 if target is None:
-                    raise ValueError(f"画面里没找到文本：{text!r}")
-                x = float(target["x"]) + float(target["w"]) / 2.0
-                y = float(target["y"]) + float(target["h"]) / 2.0
+                    raise ValueError(f"画面里没找到文本：{text!r}（within={within}, index={index}）")
+                x = float(target["x"]) + float(target["w"]) / 2.0 + dx
+                y = float(target["y"]) + float(target["h"]) / 2.0 + dy
                 pg.mouse.click(x, y)
                 time.sleep(act[2] if len(act) > 2 else 0.8)
             elif kind == "wait_text":
-                self.wait_for_text(str(act[1]),
-                                   timeout=float(act[2]) if len(act) > 2 else 5.0,
-                                   interval=float(act[3]) if len(act) > 3 else 0.08)
-            elif kind == "wait_absent":
+                opts = act[4] if len(act) > 4 and isinstance(act[4], dict) else {}
                 self.wait_for_text(str(act[1]),
                                    timeout=float(act[2]) if len(act) > 2 else 5.0,
                                    interval=float(act[3]) if len(act) > 3 else 0.08,
-                                   absent=True)
+                                   within=opts.get("within"), index=int(opts.get("index", 0) or 0))
+            elif kind == "wait_absent":
+                opts = act[4] if len(act) > 4 and isinstance(act[4], dict) else {}
+                self.wait_for_text(str(act[1]),
+                                   timeout=float(act[2]) if len(act) > 2 else 5.0,
+                                   interval=float(act[3]) if len(act) > 3 else 0.08,
+                                   absent=True, within=opts.get("within"))
             elif kind == "wheel":
                 pg.mouse.move(act[1], act[2])
                 pg.mouse.wheel(0, act[3])
@@ -432,7 +464,23 @@ class VisualSession:
         if self.pg is None:
             return {"ok": False, "error": "游戏页面尚未登录"}
         t0 = time.perf_counter()
-        self.run_acts(data.get("acts") or [])
+        try:
+            self.run_acts(data.get("acts") or [])
+        except Exception as exc:
+            actions_ms = round((time.perf_counter() - t0) * 1000, 1)
+            self.last = time.time()
+            nodes, text_ok = self.state_nodes()
+            return {
+                "ok": False,
+                "error": str(exc),
+                "locked": self.locked,
+                "kicked": self.locked,
+                "text_ok": text_ok,
+                "actions_ms": actions_ms,
+                "state_ms": self.last_state_ms,
+                "total_ms": round((time.perf_counter() - t0) * 1000, 1),
+                "visible_texts": [str(n.get("text") or "") for n in nodes[:60]],
+            }
         actions_ms = round((time.perf_counter() - t0) * 1000, 1)
         self.last = time.time()
         shot = data.get("shot")
