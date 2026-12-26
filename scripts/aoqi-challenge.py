@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""自动挑战最小闭环：只读预览一场挑战请求，用户确认后只发送一次。
+
+设计约束：
+- ``preview`` 只在本地校验计划、输出摘要与计划指纹，不连接游戏、不发送请求；
+- ``apply`` 必须同时提供正确的 ``--confirm-hash`` 与用户确认原话 ``--user-said``；
+- 同一份计划只允许执行一次，结果写在仓库外，已存在执行记录时直接拒绝，不自动重试；
+- 不支持循环刷关、不自动改布阵、不猜测活动入口；入口必须是用户点名的具体页面；
+- 不自动重新登录，默认复用已登录 CDP 页面；只有用户明确允许时才使用 ``--headless``。
+
+计划文件示例（写到仓库外）::
+
+    {
+      "stage": "wanhua1",
+      "title": "万化唯心第1关",
+      "entry": ["灵初奈非利塔", "万化唯心", "第1关"],
+      "user_named_pages": ["万化唯心第1关"],
+      "lineup": [
+        {"cell": 0, "sid": "318831", "name": "热血"}
+      ],
+      "request": {
+        "type": "xt",
+        "ext": "ActivityExt",
+        "cmd": "x_x_x",
+        "payload": {}
+      }
+    }
+
+也支持直接调用 ``BattleService`` 的 ``playBattleFlow`` / ``playFlashBattle``::
+
+    "request": {
+      "type": "service",
+      "service": "BattleService",
+      "method": "playBattleFlow",
+      "args": [],
+      "callback": true
+    }
+
+用法::
+
+    python3 scripts/aoqi-challenge.py preview --plan /tmp/aoqi-battle-plan.json
+    python3 scripts/aoqi-challenge.py apply --plan /tmp/aoqi-battle-plan.json \\
+        --confirm-hash <preview 输出的指纹> --user-said "用户明确确认的原话"
+
+退出码：0=预览成功或请求已发送且返回成功；2=校验拦截或执行失败；1=参数/连接错误。
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import importlib.util
+import json
+import os
+import sys
+from typing import Any, Callable
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-challenge.json")
+DEFAULT_CDP = "http://127.0.0.1:9333"
+ALLOWED_BATTLE_METHODS = ("playBattleFlow", "playFlashBattle")
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_BLOCKED = 2
+
+GENERIC_ENTRY_TEXTS = (
+    "活动", "活动页", "福利", "福利中心", "主页", "最新活动",
+    "全部活动", "所有活动", "游戏主页", "关卡", "挑战",
+)
+BANNED_SHORTCUTS = (
+    "年费福利", "圣冕秘阁", "最新活动", "12月福利", "大神攻略", "禁忌之下",
+)
+
+
+class PlanError(ValueError):
+    """计划文件不合法或未满足确认门禁。"""
+
+
+def compact(text: Any) -> str:
+    return "".join(str(text or "").split())
+
+
+def _nonempty_str(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise PlanError(f"{field} 必须是非空字符串")
+    return value.strip()
+
+
+def _string_list(value: Any, field: str, *, allow_empty: bool = False) -> list[str]:
+    if value is None and allow_empty:
+        return []
+    if not isinstance(value, list):
+        raise PlanError(f"{field} 必须是字符串数组")
+    out: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise PlanError(f"{field} 必须是非空字符串数组")
+        out.append(item.strip())
+    if not out and not allow_empty:
+        raise PlanError(f"{field} 不能为空")
+    return out
+
+
+def load_plan(path: str) -> dict[str, Any]:
+    if not path or not os.path.exists(path):
+        raise PlanError(f"找不到计划文件：{path!r}")
+    try:
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+    except json.JSONDecodeError as exc:
+        raise PlanError(f"计划文件不是合法 JSON：{exc}") from exc
+    if not isinstance(plan, dict):
+        raise PlanError("计划文件必须是 JSON 对象")
+    return plan
+
+
+def canonical_plan(plan: dict[str, Any]) -> str:
+    return json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def plan_hash(plan: dict[str, Any]) -> str:
+    return hashlib.sha256(canonical_plan(plan).encode("utf-8")).hexdigest()
+
+
+def _validate_entry(plan: dict[str, Any]) -> tuple[list[str], list[str]]:
+    entry = _string_list(plan.get("entry"), "entry")
+    named = _string_list(plan.get("user_named_pages"), "user_named_pages")
+    generic_c = {compact(x) for x in GENERIC_ENTRY_TEXTS}
+    for group, field in ((entry, "entry"), (named, "user_named_pages")):
+        for item in group:
+            c = compact(item)
+            if c in generic_c:
+                raise PlanError(f"{field} 不能使用泛称「{item}」；必须写用户点名的具体页面")
+            for banned in BANNED_SHORTCUTS:
+                if compact(banned) in c:
+                    raise PlanError(f"{field} 包含未授权的活动快捷入口「{item}」")
+    named_c = [compact(item) for item in named]
+    for item in entry:
+        c = compact(item)
+        if not any(c in n or n in c for n in named_c):
+            raise PlanError(
+                f"entry 中的「{item}」与 user_named_pages 不匹配；禁止使用用户未点名的入口"
+            )
+    return entry, named
+
+
+def _validate_lineup(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or not value:
+        raise PlanError("lineup 必须是非空数组，例如 [{\"cell\": 0, \"sid\": \"318831\"}]")
+    if len(value) > 9:
+        raise PlanError("lineup 最多 9 个格位")
+    cells: set[int] = set()
+    sids: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for i, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise PlanError(f"lineup[{i}] 必须是对象")
+        cell = item.get("cell")
+        if isinstance(cell, bool) or not isinstance(cell, int) or not (0 <= cell <= 8):
+            raise PlanError(f"lineup[{i}].cell 必须是 0-8 的整数")
+        if cell in cells:
+            raise PlanError(f"lineup 格位重复：{cell}")
+        sid = _nonempty_str(item.get("sid"), f"lineup[{i}].sid")
+        if sid in sids:
+            raise PlanError(f"lineup 精灵重复：{sid}")
+        cells.add(cell)
+        sids.add(sid)
+        row: dict[str, Any] = {"cell": cell, "sid": sid}
+        if item.get("name") is not None:
+            row["name"] = _nonempty_str(item.get("name"), f"lineup[{i}].name")
+        out.append(row)
+    return sorted(out, key=lambda x: x["cell"])
+
+
+def _validate_request(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise PlanError("request 必须是 JSON 对象")
+    rtype = _nonempty_str(value.get("type"), "request.type")
+    if rtype == "xt":
+        ext = _nonempty_str(value.get("ext"), "request.ext")
+        cmd = _nonempty_str(value.get("cmd"), "request.cmd")
+        payload = value.get("payload") if value.get("payload") is not None else {}
+        if not isinstance(payload, dict):
+            raise PlanError("request.payload 必须是 JSON 对象")
+        return {"type": "xt", "ext": ext, "cmd": cmd, "payload": payload}
+    if rtype == "service":
+        service = _nonempty_str(value.get("service"), "request.service")
+        if service != "BattleService":
+            raise PlanError("request.service 只允许 BattleService")
+        method = _nonempty_str(value.get("method"), "request.method")
+        if method not in ALLOWED_BATTLE_METHODS:
+            raise PlanError(f"request.method 只允许 {', '.join(ALLOWED_BATTLE_METHODS)}")
+        args = value.get("args") if value.get("args") is not None else []
+        if not isinstance(args, list):
+            raise PlanError("request.args 必须是 JSON 数组")
+        out: dict[str, Any] = {"type": "service", "service": service, "method": method, "args": args}
+        if value.get("callback") is not None:
+            if not isinstance(value.get("callback"), bool):
+                raise PlanError("request.callback 必须是布尔值")
+            out["callback"] = value["callback"]
+            if value.get("callbackAt") is not None:
+                if isinstance(value.get("callbackAt"), bool) or not isinstance(value.get("callbackAt"), int):
+                    raise PlanError("request.callbackAt 必须是整数")
+                out["callbackAt"] = value["callbackAt"]
+        if value.get("event") is not None:
+            out["event"] = _nonempty_str(value.get("event"), "request.event")
+        if value.get("waitFor") is not None:
+            wf = _nonempty_str(value.get("waitFor"), "request.waitFor")
+            if wf not in ("return", "callback", "event", "any"):
+                raise PlanError("request.waitFor 必须是 return/callback/event/any")
+            out["waitFor"] = wf
+        return out
+    raise PlanError("request.type 必须是 xt 或 service")
+
+
+def validate_plan(plan: dict[str, Any], guard_task_path: str | None = None) -> dict[str, Any]:
+    """校验计划并返回规范化副本；不连接游戏。"""
+    stage = _nonempty_str(plan.get("stage"), "stage")
+    entry, named = _validate_entry(plan)
+    lineup = _validate_lineup(plan.get("lineup"))
+    request = _validate_request(plan.get("request"))
+    normalized: dict[str, Any] = {
+        "stage": stage,
+        "entry": entry,
+        "user_named_pages": named,
+        "lineup": lineup,
+        "request": request,
+    }
+    for key in ("title", "notes"):
+        if plan.get(key) is not None:
+            normalized[key] = _nonempty_str(plan.get(key), key)
+    task_path = guard_task_path or plan.get("guardTask")
+    if task_path:
+        normalized["guardTask"] = os.path.abspath(_nonempty_str(task_path, "guardTask"))
+        validate_guard_task(normalized["guardTask"], stage)
+    return normalized
+
+
+def validate_guard_task(path: str, stage: str) -> None:
+    if not os.path.exists(path):
+        raise PlanError(f"找不到 guardTask 契约：{path}")
+    spec = importlib.util.spec_from_file_location("aoqi_op_guard_for_challenge", os.path.join(HERE, "aoqi-op-guard.py"))
+    if spec is None or spec.loader is None:
+        raise PlanError("找不到 aoqi-op-guard.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    try:
+        task = mod.load_task(path)
+        mod.validate_task(task)
+    except Exception as exc:
+        raise PlanError(f"guardTask 未通过 aoqi-op-guard.py 校验：{exc}") from exc
+    request = str(task.get("request") or "")
+    if stage not in request and stage not in json.dumps(task, ensure_ascii=False):
+        raise PlanError(f"guardTask 未写明目标关卡 {stage}，不能用于本次挑战")
+
+
+def summarize_plan(plan: dict[str, Any], fp: str) -> str:
+    lines = [
+        "【自动挑战预览】",
+        f"关卡：{plan['stage']}" + (f"（{plan.get('title')}）" if plan.get("title") else ""),
+        "入口：" + " → ".join(plan["entry"]),
+        "用户点名页面：" + "、".join(plan["user_named_pages"]),
+        "阵容：" + "，".join(
+            f"{x['cell']}:{x.get('name') or x['sid']}({x['sid']})" for x in plan["lineup"]
+        ),
+    ]
+    req = plan["request"]
+    if req["type"] == "xt":
+        lines.append(f"请求：XT {req['ext']} cmd={req['cmd']} payload={json.dumps(req['payload'], ensure_ascii=False)}")
+    else:
+        opts = []
+        if req.get("callback"):
+            opts.append("callback")
+        if req.get("event"):
+            opts.append(f"event={req['event']}")
+        lines.append(
+            f"请求：{req['service']}.{req['method']} args={json.dumps(req['args'], ensure_ascii=False)}"
+            + (f"（{', '.join(opts)}）" if opts else "")
+        )
+    if plan.get("guardTask"):
+        lines.append(f"任务契约：{plan['guardTask']}（已通过 aoqi-op-guard.py）")
+    lines.extend([
+        f"计划指纹：{fp}",
+        "说明：预览未连接游戏、未发送任何请求；同一计划 apply 只允许发送一次，不会循环刷关。",
+        "确认后在聊天中明确回复确认，再执行：",
+        f"python3 scripts/aoqi-challenge.py apply --plan <计划文件> --confirm-hash {fp} --user-said \"用户确认原话\"",
+    ])
+    return "\n".join(lines)
+
+
+def load_api_module():
+    spec = importlib.util.spec_from_file_location("aoqi_api_for_challenge", os.path.join(HERE, "aoqi-api.py"))
+    if spec is None or spec.loader is None:
+        raise RuntimeError("找不到 aoqi-api.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def call_xt_once(client, ext: str, cmd: str, payload: dict[str, Any], timeout_ms: int = 20000) -> dict[str, Any]:
+    js = f"""() => new Promise((resolve) => {{
+      const sc = AQLib.SocketClient.instance;
+      const cmd = {json.dumps(cmd)};
+      let done = false;
+      let t = null;
+      const finish = (v) => {{
+        if (done) return;
+        done = true;
+        try {{ sc.removeEventListener(cmd, h); }} catch (e) {{}}
+        if (t) clearTimeout(t);
+        resolve(v);
+      }};
+      const h = (e) => finish({{ok: true, params: e && e.params}});
+      t = setTimeout(() => finish({{ok: false, error: 'XT timeout'}}), {int(timeout_ms)});
+      try {{
+        sc.addEventListener(cmd, h);
+        sc.sendXtMessage({json.dumps(ext)}, cmd, {json.dumps(payload)});
+      }} catch (e) {{
+        finish({{ok: false, error: String(e)}});
+      }}
+    }})"""
+    res = client.eval(js)
+    if not isinstance(res, dict) or not res.get("ok"):
+        detail = res.get("error") if isinstance(res, dict) else str(res)
+        raise RuntimeError(f"XT {cmd} 调用失败：{detail}")
+    return {"ok": True, "params": res.get("params") or {}}
+
+
+def send_plan_once(plan: dict[str, Any], *, cdp: str | None = None, headless: bool = False,
+                   chromium: str | None = None, timeout_ms: int = 20000) -> dict[str, Any]:
+    api = load_api_module()
+    req = plan["request"]
+    with api.connect(cdp=cdp, headless=headless, chromium=chromium) as client:
+        if req["type"] == "xt":
+            return call_xt_once(client, req["ext"], req["cmd"], req["payload"], timeout_ms=timeout_ms)
+        kwargs: dict[str, Any] = {}
+        if req.get("callback"):
+            kwargs["callback"] = True
+            if req.get("callbackAt") is not None:
+                kwargs["callback_at"] = req["callbackAt"]
+        if req.get("event"):
+            kwargs["event"] = req["event"]
+        wait = req.get("waitFor")
+        if wait is None:
+            if req.get("callback") and req.get("event"):
+                wait = "any"
+            elif req.get("callback"):
+                wait = "callback"
+            elif req.get("event"):
+                wait = "event"
+            else:
+                wait = "return"
+        res = client.call(req["service"], req["method"], *req["args"], wait_for=wait,
+                          timeout_ms=timeout_ms, **kwargs)
+        if not isinstance(res, dict) or not res.get("ok"):
+            detail = res.get("error") if isinstance(res, dict) else str(res)
+            raise RuntimeError(f"{req['service']}.{req['method']} 调用失败：{detail}")
+        return res
+
+
+def _write_json(path: str, data: dict[str, Any]) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+
+
+def _assert_outside_repo(path: str) -> str:
+    target = os.path.realpath(os.path.abspath(path))
+    repo = os.path.realpath(REPO)
+    if target == repo or target.startswith(repo + os.sep):
+        raise PlanError(f"挑战结果必须写到仓库外：{path}")
+    return target
+
+
+def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: str,
+                 *, guard_task_path: str | None = None, sender: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+                 cdp: str | None = None, headless: bool = False, chromium: str | None = None,
+                 timeout_ms: int = 20000) -> dict[str, Any]:
+    """执行一次挑战请求；测试可注入 sender。"""
+    if not str(user_said or "").strip():
+        raise PlanError("必须提供 --user-said 记录用户明确确认原话")
+    _assert_outside_repo(out_path)
+    if os.path.exists(out_path):
+        raise PlanError(f"执行记录已存在，拒绝重复发送：{out_path}")
+    plan = validate_plan(load_plan(plan_path), guard_task_path=guard_task_path)
+    fp = plan_hash(plan)
+    if str(confirm_hash or "").strip() != fp:
+        raise PlanError("计划指纹不匹配：先重新执行 preview 并让用户确认最新计划")
+    out = os.path.abspath(out_path)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    # 先占位，避免执行期间或异常后重复发送；任何结果都保留为单次尝试记录。
+    _write_json(out, {
+        "applied": False,
+        "attempted": True,
+        "startedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "planPath": os.path.abspath(plan_path),
+        "planHash": fp,
+        "stage": plan["stage"],
+        "userSaid": str(user_said).strip(),
+        "request": plan["request"],
+    })
+    record: dict[str, Any] = {
+        "applied": False,
+        "attempted": True,
+        "sentAt": None,
+        "planPath": os.path.abspath(plan_path),
+        "planHash": fp,
+        "stage": plan["stage"],
+        "userSaid": str(user_said).strip(),
+        "request": plan["request"],
+        "ok": False,
+        "error": None,
+        "response": None,
+    }
+    try:
+        fn = sender or (lambda p: send_plan_once(
+            p, cdp=cdp, headless=headless, chromium=chromium, timeout_ms=timeout_ms))
+        record["sentAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        record["response"] = fn(plan)
+        record["ok"] = True
+        record["applied"] = True
+    except Exception as exc:  # noqa: BLE001 - 记录任何执行失败，但绝不自动重试
+        record["error"] = f"{type(exc).__name__}: {exc}"
+        record["applied"] = False
+    _write_json(out, record)
+    return record
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description="自动挑战最小闭环（只读预览 + 确认后单次请求）")
+    sub = ap.add_subparsers(dest="command", required=True)
+    p_prev = sub.add_parser("preview", help="本地校验计划并输出预览与计划指纹（不连接游戏）")
+    p_prev.add_argument("--plan", required=True, help="仓库外的挑战计划 JSON")
+    p_prev.add_argument("--guard-task", help="可选的 aoqi-op-guard.py 任务契约 JSON")
+    p_prev.add_argument("--json", action="store_true", help="以 JSON 输出预览摘要")
+    p_prev.add_argument("--out", help="将预览 JSON 写入文件（仓库外）")
+
+    p_apply = sub.add_parser("apply", help="用户确认后发送一次挑战请求")
+    p_apply.add_argument("--plan", required=True, help="仓库外的挑战计划 JSON")
+    p_apply.add_argument("--confirm-hash", required=True, help="preview 输出的计划指纹")
+    p_apply.add_argument("--user-said", required=True, help="用户明确确认挑战计划的原话")
+    p_apply.add_argument("--guard-task", help="可选的 aoqi-op-guard.py 任务契约 JSON")
+    p_apply.add_argument("--out", default=DEFAULT_OUT, help=f"执行记录输出（仓库外，默认 {DEFAULT_OUT}）")
+    p_apply.add_argument("--cdp", help=f"已登录浏览器的 CDP 地址（默认 {DEFAULT_CDP}）")
+    p_apply.add_argument("--headless", action="store_true", help="另起无头浏览器（会顶掉现有会话，非必要不要用）")
+    p_apply.add_argument("--chromium", help="配合 --headless 指定浏览器可执行文件")
+    p_apply.add_argument("--timeout", type=int, default=20000, help="请求超时毫秒数（默认 20000）")
+    return ap
+
+
+def cmd_preview(args: argparse.Namespace) -> int:
+    plan = validate_plan(load_plan(args.plan), guard_task_path=args.guard_task)
+    fp = plan_hash(plan)
+    if args.out:
+        _assert_outside_repo(args.out)
+    summary = {
+        "stage": plan["stage"],
+        "title": plan.get("title"),
+        "entry": plan["entry"],
+        "user_named_pages": plan["user_named_pages"],
+        "lineup": plan["lineup"],
+        "request": plan["request"],
+        "guardTask": plan.get("guardTask"),
+        "planHash": fp,
+        "previewOnly": True,
+    }
+    if args.json:
+        text = json.dumps(summary, ensure_ascii=False, indent=2)
+        if args.out:
+            _write_json(args.out, summary)
+        print(text)
+    else:
+        if args.out:
+            _write_json(args.out, summary)
+        print(summarize_plan(plan, fp))
+    return EXIT_OK
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    try:
+        record = execute_once(
+            args.plan, args.confirm_hash, args.user_said, args.out,
+            guard_task_path=args.guard_task, cdp=args.cdp, headless=args.headless,
+            chromium=args.chromium, timeout_ms=args.timeout,
+        )
+    except PlanError as exc:
+        print(f"已拦截：{exc}", file=sys.stderr)
+        return EXIT_BLOCKED
+    print(json.dumps({
+        "applied": record["applied"],
+        "attempted": record["attempted"],
+        "ok": record["ok"],
+        "stage": record["stage"],
+        "planHash": record["planHash"],
+        "out": os.path.abspath(args.out),
+        "error": record["error"],
+    }, ensure_ascii=False, indent=2))
+    return EXIT_OK if record["ok"] and record["applied"] else EXIT_BLOCKED
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.command == "preview":
+            return cmd_preview(args)
+        return cmd_apply(args)
+    except PlanError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return EXIT_BLOCKED
+    except RuntimeError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(main())

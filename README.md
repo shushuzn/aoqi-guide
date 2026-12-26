@@ -79,6 +79,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── aoqi-sim-profile.py  # 从培养/星神快照导出模拟器输入（实际面板 + 星神 + 星轨 + 元魂等阶 + 非面板效果，仓库外）
 │   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
 │   ├── aoqi-pet-organize.py # 按时代整理精灵背包与仓库：默认只读预览，显式 --apply 执行接口转移
+│   ├── aoqi-challenge.py    # 自动挑战最小闭环：只读预览挑战请求，用户确认后按计划指纹单次发送（不循环、不自动重试）
 │   ├── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
 │   └── aoqi-op-guard.py     # 账号操作任务契约、养成状态核验与方案确认门禁：先核验后确认，禁止探索式点击
 ├── tests/                   # 与 scripts / sim 分离的离线回归测试
@@ -95,6 +96,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── test_aoqi_stargod_pareto.py # 星神装备槽位规则与帕累托选择回归测试
 │   ├── test_aoqi_pet_organize.py   # 背包与仓库按时代整理的开关与汇总回归测试
 │   ├── test_aoqi_cultivate.py      # 单只精灵接口培养的目标等级、预览阻断与写入回读回归测试
+│   ├── test_aoqi_challenge.py      # 自动挑战计划校验、预览与单次发送门禁回归测试
 │   └── test_sim.py          # 模拟器与求解器回归测试
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
 │   ├── engine.py            # 固定种子概率战斗引擎（伤害/克制/灵盾/通灵/状态/触发/概率掷骰）
