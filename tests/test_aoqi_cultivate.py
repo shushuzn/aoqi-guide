@@ -423,6 +423,122 @@ def badge_pet():
     }
 
 
+class FakeProficientClient:
+    """最小专精客户端：模拟配置读取、可选专精列表与 2_1_U/2_1_V 响应。"""
+
+    def __init__(self, pet=None, balances=None, suit=None, reject=False):
+        self.pet = json.loads(json.dumps(pet or proficient_pet()))
+        self.balances = dict(balances or {"4:1098": 1000, "8:1": 1000000})
+        self.suit = list(suit if suit is not None else [1, 2])
+        self.reject = reject
+        self.calls = []
+        self.xt_writes = 0
+        self.cost_keep = {0: 0, 1: 1, 2: 2, 3: 4, 4: 7, 5: 12, 6: 18, 7: 25, 8: 35, 9: 45, 10: 60}
+        self.configs = {
+            1: {"id": 1, "name": "绿毒之伤", "desc": "每级提升中毒伤害",
+                "upgrade": "LUC_A", "steady": "LUC_B", "maxLevel": 3,
+                "upgradeCosts": {"0": "4:1098:2#8:1:500", "1": "4:1098:6#8:1:500",
+                                 "2": "4:1098:10#8:1:500"},
+                "steadyCosts": {"0": "4:1098:2#8:1:500", "1": "4:1098:12#8:1:500",
+                                "2": "4:1098:20#8:1:500"},
+                "powers": {"1": 40, "2": 80, "3": 120}},
+            2: {"id": 2, "name": "烈焰之心", "desc": "每级提升火焰伤害",
+                "upgrade": "LUC_A", "steady": "LUC_B", "maxLevel": 3,
+                "upgradeCosts": {"0": "4:1098:2#8:1:500", "1": "4:1098:6#8:1:500",
+                                 "2": "4:1098:10#8:1:500"},
+                "steadyCosts": {"0": "4:1098:2#8:1:500", "1": "4:1098:12#8:1:500",
+                                "2": "4:1098:20#8:1:500"},
+                "powers": {"1": 40, "2": 80, "3": 120}},
+        }
+
+    def _deduct(self, raw_str):
+        for raw in str(raw_str or "").split("#"):
+            if not raw:
+                continue
+            mtype, mid, num = (int(x) for x in raw.split(":"))
+            key = f"{mtype}:{mid}"
+            self.balances[key] = self.balances.get(key, 0) - num
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args, kwargs))
+        if (service, method) == ("PetDataService", "getMyPets"):
+            return {"ok": True, "value": [json.loads(json.dumps(self.pet))]}
+        if (service, method) == ("PetDictionaryDataService", "getDataItemByRaceId"):
+            return {"ok": True, "value": {"raceId": int(args[0]),
+                                          "suitProficient": ",".join(str(x) for x in self.suit),
+                                          "recProficient": self.suit[0] if self.suit else 0}}
+        if (service, method) in (("MoneyService", "getMoneyByMoneytpye"),
+                                 ("ItemService", "getMyItemQuantityById")):
+            prefix = "8" if service == "MoneyService" else "4"
+            return {"ok": True, "value": self.balances.get(f"{prefix}:{int(args[0])}", 0)}
+        if (service, method) in (("MoneyService", "getMaterialById"),
+                                 ("ItemService", "getMaterialById")):
+            prefix = "8" if service == "MoneyService" else "4"
+            mid = int(args[0])
+            names = {("8", 1): "金币", ("4", 1098): "潜能果"}
+            return {"ok": True, "value": {"id": mid, "name": names.get((prefix, mid), "")}}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        import re
+        if "proficientinfo.json" in js:
+            m = re.search(r'const id = (\d+);', js)
+            cid = int(m.group(1)) if m else 0
+            cfg = self.configs.get(cid)
+            return json.loads(json.dumps(cfg)) if cfg else None
+        if "2_1_U" in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            npi = int(re.search(r'"npi":\s*(\d+)', js).group(1))
+            keep = re.search(r'"ut":\s*(true|false)', js).group(1) == "true"
+            if npi not in self.suit:
+                return {"ok": True, "params": {"r": 2}}
+            old_id = int(self.pet.get("proficientId") or 0)
+            old_level = int(self.pet.get("proficientLevel") or 0)
+            keep = keep and old_id > 0 and old_level > 0
+            if keep:
+                self._deduct(f"4:1098:{self.cost_keep.get(min(old_level, 10), 0)}")
+            new_level = old_level if keep else 0
+            self.pet["proficientId"] = npi
+            self.pet["proficientLevel"] = new_level
+            cfg = self.configs[npi]
+            self.pet["proficientPower"] = int(cfg["powers"].get(str(new_level), 0))
+            self.pet["maxProficientPower"] = 120
+            return {"ok": True, "params": {"r": 1, "ppni": {"ppi": npi, "ppl": new_level}}}
+        if "2_1_V" in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            sf = re.search(r'"sf":\s*(true|false)', js).group(1) == "true"
+            pid = int(self.pet.get("proficientId") or 0)
+            if pid not in self.configs:
+                return {"ok": True, "params": {"r": 2}}
+            cfg = self.configs[pid]
+            cur = int(self.pet.get("proficientLevel") or 0)
+            if cur >= int(cfg["maxLevel"]):
+                return {"ok": True, "params": {"r": 2}}
+            table = cfg["steadyCosts"] if sf else cfg["upgradeCosts"]
+            self._deduct(table[str(cur)])
+            new_level = cur + 1
+            old_power = int(self.pet.get("proficientPower") or 0)
+            new_power = int(cfg["powers"].get(str(new_level), 0))
+            self.pet["proficientLevel"] = new_level
+            self.pet["proficientPower"] = new_power
+            self.pet["maxProficientPower"] = 120
+            self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + new_power - old_power
+            return {"ok": True, "params": {"r": 1, "ppni": {"ppi": pid, "nppl": new_level, "oppl": cur}}}
+        return {"ok": False, "error": "unexpected eval"}
+
+
+def proficient_pet():
+    return {
+        "id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 2480,
+        "proficientId": 0, "proficientLevel": 0,
+        "proficientPower": 0, "maxProficientPower": 120,
+    }
+
+
 def test_compute_target_level():
     mod = load_mod()
     assert mod.compute_target_level(1, "one") == 2
@@ -846,6 +962,109 @@ def test_badge_server_reject_no_retry():
     print("  ok  元魂服务端拒绝时停止且不重试")
 
 
+def test_proficient_plan_and_blocks():
+    mod = load_mod()
+    client = FakeProficientClient()
+    pet = client.pet
+    cand = client.call("PetDictionaryDataService", "getDataItemByRaceId", 100)["value"]
+    cfg = client.eval("config/proficient/proficientinfo.json const id = 1;")
+    sel = mod.make_proficient_plan(pet, "select", "normal", 1, False, cfg, cand, {}, {})
+    assert sel["feasible"] is True and sel["proficientName"] == "绿毒之伤"
+    assert sel["targetLevel"] == 0 and sel["materials"] == []
+    bad_id = mod.make_proficient_plan(pet, "select", "normal", 3, False, cfg, cand, {}, {})
+    assert bad_id["feasible"] is False and "不在该精灵可选专精列表" in bad_id["errors"][0]
+    none_cand = mod.make_proficient_plan(pet, "select", "normal", 1, False, cfg,
+                                         {"suitProficient": [], "recProficient": 0}, {}, {})
+    assert none_cand["feasible"] is False and "没有配置可选专精" in none_cand["errors"][0]
+    switching = json.loads(json.dumps(pet))
+    switching["proficientId"] = 1
+    switching["proficientLevel"] = 1
+    cfg2 = client.eval("config/proficient/proficientinfo.json const id = 2;")
+    plain = mod.make_proficient_plan(switching, "select", "normal", 2, False, cfg2, cand, {}, {})
+    assert plain["feasible"] is True and plain["targetLevel"] == 0 and plain["materials"] == []
+    keep = mod.make_proficient_plan(switching, "select", "normal", 2, True, cfg2, cand,
+                                    {"4:1098": 100}, {"4:1098": "潜能果"})
+    assert keep["feasible"] is True and keep["targetLevel"] == 1
+    assert keep["materials"][0]["key"] == "4:1098" and keep["materials"][0]["need"] == 1
+    no_pick = mod.make_proficient_plan(pet, "upgrade", "normal", None, False, cfg, cand, {}, {})
+    assert no_pick["feasible"] is False and "尚未选择专精" in no_pick["errors"][0]
+    p1 = json.loads(json.dumps(pet))
+    p1["proficientId"] = 1
+    p1["proficientLevel"] = 1
+    normal = mod.make_proficient_plan(p1, "upgrade", "normal", None, False, cfg, cand,
+                                      {"4:1098": 100, "8:1": 10000}, {"4:1098": "潜能果", "8:1": "金币"})
+    assert normal["feasible"] is True and normal["targetLevel"] == 2 and normal["successRate"] == 85
+    assert normal["materials"][0]["need"] == 6 and normal["materials"][1]["need"] == 500
+    steady = mod.make_proficient_plan(p1, "upgrade", "steady", None, False, cfg, cand,
+                                      {"4:1098": 100, "8:1": 10000}, {"4:1098": "潜能果", "8:1": "金币"})
+    assert steady["feasible"] is True and steady["materials"][0]["need"] == 12
+    poor = mod.make_proficient_plan(p1, "upgrade", "normal", None, False, cfg, cand,
+                                    {"4:1098": 1, "8:1": 10000}, {"4:1098": "潜能果", "8:1": "金币"})
+    assert poor["feasible"] is False and "潜能果不足" in poor["errors"][0]
+    maxed = json.loads(json.dumps(p1))
+    maxed["proficientLevel"] = 3
+    max_plan = mod.make_proficient_plan(maxed, "upgrade", "normal", None, False, cfg, cand,
+                                        {"4:1098": 100, "8:1": 10000}, {})
+    assert max_plan["feasible"] is False and "专精已满级" in max_plan["errors"][0]
+    print("  ok  专精选择 / 升级计划、切换保留等级与满级 / 可选列表阻断")
+
+
+def test_proficient_preview_does_not_write():
+    mod = load_mod()
+    client = FakeProficientClient()
+    out = mod.run_proficient_task(client, 9, "select", "normal", 1, False, apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False and client.xt_writes == 0
+    print("  ok  专精只读预览不调用写接口")
+
+
+def test_proficient_select_apply_and_readback():
+    mod = load_mod()
+    client = FakeProficientClient()
+    out = mod.run_proficient_task(client, 9, "select", "normal", 1, False, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["proficientId"] == 1 and out["after"]["proficientLevel"] == 0
+    assert out["delta"]["proficientId"] == 1 and client.xt_writes == 1
+    p = proficient_pet()
+    p["proficientId"] = 1
+    p["proficientLevel"] = 1
+    p["proficientPower"] = 40
+    client2 = FakeProficientClient(pet=p)
+    out2 = mod.run_proficient_task(client2, 9, "select", "normal", 2, True, apply=True, settle_seconds=0)
+    assert out2["ok"] is True and out2["after"]["proficientId"] == 2
+    assert out2["after"]["proficientLevel"] == 1
+    assert out2["delta"]["materials"] == {"4:1098": -1}
+    print("  ok  专精选择写入一次并回读编号 / 等级 / 保留等级消耗")
+
+
+def test_proficient_upgrade_apply_and_readback():
+    mod = load_mod()
+    p = proficient_pet()
+    p["proficientId"] = 1
+    p["proficientLevel"] = 0
+    client = FakeProficientClient(pet=p)
+    out = mod.run_proficient_task(client, 9, "upgrade", "normal", None, False, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["proficientId"] == 1 and out["after"]["proficientLevel"] == 1
+    assert out["after"]["proficientPower"] == 40
+    assert out["delta"]["proficientLevel"] == 1 and out["delta"]["proficientPower"] == 40
+    assert out["delta"]["battlePower"] == 40
+    assert out["delta"]["materials"] == {"4:1098": -2, "8:1": -500}
+    assert client.xt_writes == 1
+    print("  ok  专精激活升级写入一次并回读等级 / 专精战力 / 材料变化")
+
+
+def test_proficient_server_reject_no_retry():
+    mod = load_mod()
+    p = proficient_pet()
+    p["proficientId"] = 1
+    client = FakeProficientClient(pet=p, reject=True)
+    out = mod.run_proficient_task(client, 9, "upgrade", "normal", None, False, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "拒绝" in out["errors"][0] and client.xt_writes == 1
+    assert client.balances["4:1098"] == 1000 and client.balances["8:1"] == 1000000
+    print("  ok  专精服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -878,6 +1097,11 @@ def main():
     test_badge_upgrade_apply_and_readback()
     test_badge_activate_apply_and_readback()
     test_badge_server_reject_no_retry()
+    test_proficient_plan_and_blocks()
+    test_proficient_preview_does_not_write()
+    test_proficient_select_apply_and_readback()
+    test_proficient_upgrade_apply_and_readback()
+    test_proficient_server_reject_no_retry()
     print("全部通过 ✓")
 
 
