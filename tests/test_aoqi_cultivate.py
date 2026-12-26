@@ -1065,6 +1065,226 @@ def test_proficient_server_reject_no_retry():
     print("  ok  专精服务端拒绝时停止且不重试")
 
 
+class FakeEquipmentClient:
+    """最小装备（源兽）客户端：模拟仓库库存、装备定义、升星配置与 2_32_2/2_32_3。"""
+
+    COST = (
+        (500, 100, 100, 100, 100, 100),
+        (1000, 500, 100, 100, 100, 100),
+        (1500, 1000, 500, 100, 100, 100),
+        (2000, 1500, 1000, 500, 100, 100),
+        (2500, 2000, 1500, 1000, 500, 100),
+        (3000, 2500, 2000, 1500, 1000, 500),
+    )
+
+    def __init__(self, pet=None, inventory=None, balances=None, reject=False):
+        self.pet = json.loads(json.dumps(pet or equipment_pet()))
+        self.inventory = dict(inventory if inventory is not None else {"1:6": 2, "2:1": 1})
+        self.balances = dict(balances if balances is not None else {"8:33": 100000})
+        self.reject = reject
+        self.xt_writes = 0
+        self.infos = {
+            1: {"defineId": 1, "name": "杀破狼", "equipable": True, "canEquip": True, "equipmentType": 0, "maxLevel": 6},
+            2: {"defineId": 2, "name": "灵狐仙", "equipable": True, "canEquip": True, "equipmentType": 0, "maxLevel": 6},
+            7: {"defineId": 7, "name": "小源兽宝宝", "equipable": False, "canEquip": False, "equipmentType": 1, "maxLevel": 1},
+        }
+        self.rows = {
+            1: [
+                {"name": "杀破狼", "level": 1, "totalExp": 0, "costGoldBeen": ""},
+                {"name": "杀破狼", "level": 2, "totalExp": 40, "costGoldBeen": "8:33:100"},
+                {"name": "杀破狼", "level": 3, "totalExp": 190, "costGoldBeen": "8:33:500"},
+            ],
+            2: [
+                {"name": "灵狐仙", "level": 1, "totalExp": 0, "costGoldBeen": ""},
+                {"name": "灵狐仙", "level": 2, "totalExp": 40, "costGoldBeen": "8:33:100"},
+                {"name": "灵狐仙", "level": 3, "totalExp": 190, "costGoldBeen": "8:33:500"},
+            ],
+        }
+
+    def _deduct(self, raw):
+        for seg in str(raw or "").split("#"):
+            if not seg:
+                continue
+            mtype, mid, num = (int(x) for x in seg.split(":"))
+            key = f"{mtype}:{mid}"
+            self.balances[key] = self.balances.get(key, 0) - num
+
+    def call(self, service, method, *args, **kwargs):
+        if (service, method) == ("PetDataService", "getMyPets"):
+            return {"ok": True, "value": [json.loads(json.dumps(self.pet))]}
+        if service == "MoneyService" and method == "getMoneyByMoneytpye":
+            return {"ok": True, "value": self.balances.get(f"8:{int(args[0])}", 0)}
+        if service == "MoneyService" and method == "getMaterialById":
+            mid = int(args[0])
+            return {"ok": True, "value": {"id": mid, "name": "金豆" if mid == 33 else ""}}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        import re
+        if "getAllEquipmentArr" in js:
+            m = re.search(r"const ids = (\[[^\]]*\]);", js)
+            ids = json.loads(m.group(1)) if m else []
+            out = {}
+            for key, cnt in self.inventory.items():
+                if cnt > 0 and int(key.split(":", 1)[0]) in ids:
+                    out[key] = cnt
+            return out
+        if "getEquipmentInfoByDefineId" in js:
+            cid = int(re.search(r"const id = (\d+);", js).group(1))
+            info = self.infos.get(cid)
+            return json.loads(json.dumps(info)) if info else None
+        if "e4p_needexpinfos" in js:
+            cid = int(re.search(r"const id = (\d+);", js).group(1))
+            return json.loads(json.dumps(self.rows.get(cid, [])))
+        if '"2_32_2"' in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            sti = int(re.search(r'"sti":\s*(\d+)', js).group(1))
+            dpi = int(re.search(r'"dpi":\s*(\d+)', js).group(1))
+            lvl = int(re.search(r'"lvl":\s*(\d+)', js).group(1))
+            slot = self.pet["equipmentSlotVec"][sti]
+            key = f"{dpi}:{lvl}"
+            if self.inventory.get(key, 0) <= 0:
+                return {"ok": True, "params": {"r": 2}}
+            old = slot.get("equipment")
+            if old:
+                cost = self.COST[int(old["level"]) - 1][lvl - 1]
+                if self.balances.get("8:33", 0) < cost:
+                    return {"ok": True, "params": {"r": 2}}
+                self.balances["8:33"] -= cost
+                old_key = f"{int(old['defineId'])}:{int(old['level'])}"
+                self.inventory[old_key] = self.inventory.get(old_key, 0) + 1
+            self.inventory[key] = self.inventory.get(key, 0) - 1
+            final_level = max(int(old["level"]), lvl) if old else lvl
+            name = self.infos.get(dpi, {}).get("name", "")
+            slot["equipment"] = {"defineId": dpi, "level": final_level, "curExp": 0, "name": name}
+            return {"ok": True, "params": {"r": 1}}
+        if '"2_32_3"' in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            sti = int(re.search(r'"sti":\s*(\d+)', js).group(1))
+            slot = self.pet["equipmentSlotVec"][sti]
+            eq = slot.get("equipment")
+            if not eq:
+                return {"ok": True, "params": {"r": 2}}
+            rows = self.rows.get(int(eq["defineId"]), [])
+            if int(eq["level"]) >= len(rows):
+                return {"ok": True, "params": {"r": 2}}
+            row = next((r for r in rows if r["level"] == int(eq["level"]) + 1), None)
+            if not row or int(eq.get("curExp") or 0) < int(row["totalExp"]):
+                return {"ok": True, "params": {"r": 2}}
+            self._deduct(row["costGoldBeen"])
+            eq["level"] = int(eq["level"]) + 1
+            return {"ok": True, "params": {"r": 1}}
+        return {"ok": False, "error": "unexpected eval"}
+
+
+def equipment_pet(slot0_equipment=None):
+    eq = json.loads(json.dumps(slot0_equipment)) if slot0_equipment else None
+    return {
+        "id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 2480,
+        "equipmentPower": 0, "equipmentMaxPower": 0,
+        "equipmentSlotVec": [
+            {"slotState": 1 if eq else 0, "equipment": eq},
+            {"slotState": 0, "equipment": None},
+            {"slotState": 0, "equipment": None},
+        ],
+    }
+
+
+def test_equipment_plan_and_blocks():
+    mod = load_mod()
+    pet = equipment_pet()
+    info1 = {"defineId": 1, "name": "杀破狼", "equipable": True, "maxLevel": 6}
+    info7 = {"defineId": 7, "name": "小源兽宝宝", "equipable": False, "maxLevel": 1}
+    rows = [
+        {"name": "杀破狼", "level": 1, "totalExp": 0, "costGoldBeen": ""},
+        {"name": "杀破狼", "level": 2, "totalExp": 40, "costGoldBeen": "8:33:100"},
+        {"name": "杀破狼", "level": 3, "totalExp": 190, "costGoldBeen": "8:33:500"},
+    ]
+    plan = mod.make_equipment_plan(pet, 0, "equip", info1, None, {"1:6": 2}, [], {}, {})
+    assert plan["feasible"] is True and plan["targetEquipment"]["level"] == 6
+    assert plan["inventoryCount"] == 2 and plan["materials"] == []
+    missing = mod.make_equipment_plan(pet, 0, "equip", info1, 5, {"1:6": 2}, [], {}, {})
+    assert missing["feasible"] is False and "仓库中缺少源兽 1 5 星" in missing["errors"][0]
+    exp_item = mod.make_equipment_plan(pet, 0, "equip", info7, 1, {"7:1": 5}, [], {}, {})
+    assert exp_item["feasible"] is False and "不可装备" in exp_item["errors"][0]
+    bad_slot = mod.make_equipment_plan(pet, 3, "equip", info1, 1, {"1:1": 1}, [], {}, {})
+    assert bad_slot["feasible"] is False and "装备槽位不合法" in bad_slot["errors"][0]
+    equipped = equipment_pet({"defineId": 1, "level": 5, "curExp": 0, "name": "杀破狼"})
+    same = mod.make_equipment_plan(equipped, 0, "equip", info1, 5, {"1:5": 1}, [], {}, {})
+    assert same["feasible"] is False and "同种源兽不能替换" in same["errors"][0]
+    info2 = {"defineId": 2, "name": "灵狐仙", "equipable": True, "maxLevel": 6}
+    replace = mod.make_equipment_plan(equipped, 0, "equip", info2, 1, {"2:1": 1}, [],
+                                     {"8:33": 5000}, {"8:33": "金豆"})
+    assert replace["feasible"] is True and replace["materials"][0]["need"] == 2500
+    poor = mod.make_equipment_plan(equipped, 0, "equip", info2, 1, {"2:1": 1}, [],
+                                   {"8:33": 1000}, {"8:33": "金豆"})
+    assert poor["feasible"] is False and "金豆不足" in poor["errors"][0]
+    no_eq = mod.make_equipment_plan(pet, 0, "levelup", None, None, {}, rows, {}, {})
+    assert no_eq["feasible"] is False and "没有装备" in no_eq["errors"][0]
+    lv1 = equipment_pet({"defineId": 1, "level": 1, "curExp": 0, "name": "杀破狼"})
+    not_full = mod.make_equipment_plan(lv1, 0, "levelup", None, None, {}, rows, {}, {})
+    assert not_full["feasible"] is False and "经验未满" in not_full["errors"][0]
+    ready = equipment_pet({"defineId": 1, "level": 1, "curExp": 40, "name": "杀破狼"})
+    up = mod.make_equipment_plan(ready, 0, "levelup", None, None, {}, rows,
+                                 {"8:33": 5000}, {"8:33": "金豆"})
+    assert up["feasible"] is True and up["targetLevel"] == 2
+    assert up["materials"][0]["need"] == 100 and up["requiredExp"] == 40
+    lv2 = equipment_pet({"defineId": 1, "level": 2, "curExp": 190, "name": "杀破狼"})
+    up2 = mod.make_equipment_plan(lv2, 0, "levelup", None, None, {}, rows,
+                                  {"8:33": 5000}, {"8:33": "金豆"})
+    assert up2["feasible"] is True and up2["materials"][0]["need"] == 500
+    lv3 = equipment_pet({"defineId": 1, "level": 3, "curExp": 190, "name": "杀破狼"})
+    maxed = mod.make_equipment_plan(lv3, 0, "levelup", None, None, {}, rows, {}, {})
+    assert maxed["feasible"] is False and "已满星" in maxed["errors"][0]
+    print("  ok  装备装配 / 替换 / 升星计划、非法槽位、同种降星与资源不足阻断")
+
+
+def test_equipment_preview_does_not_write():
+    mod = load_mod()
+    client = FakeEquipmentClient()
+    out = mod.run_equipment_task(client, 9, 0, "equip", 1, None, apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False and client.xt_writes == 0
+    print("  ok  装备只读预览不调用写接口")
+
+
+def test_equipment_equip_apply_and_readback():
+    mod = load_mod()
+    client = FakeEquipmentClient()
+    out = mod.run_equipment_task(client, 9, 0, "equip", 1, None, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["equipment"]["defineId"] == 1 and out["after"]["equipment"]["level"] == 6
+    assert out["delta"]["inventory"]["1:6"] == -1
+    assert client.inventory["1:6"] == 1 and client.xt_writes == 1
+    print("  ok  装备装配写入一次并回读槽位 / 仓库库存变化")
+
+
+def test_equipment_levelup_apply_and_readback():
+    mod = load_mod()
+    pet = equipment_pet({"defineId": 1, "level": 1, "curExp": 40, "name": "杀破狼"})
+    client = FakeEquipmentClient(pet=pet, balances={"8:33": 1000})
+    out = mod.run_equipment_task(client, 9, 0, "levelup", None, None, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["equipment"]["defineId"] == 1 and out["after"]["equipment"]["level"] == 2
+    assert out["delta"]["equipmentLevel"] == 1
+    assert out["delta"]["materials"] == {"8:33": -100}
+    assert client.xt_writes == 1
+    print("  ok  装备升星写入一次并回读星级 / 金豆扣减")
+
+
+def test_equipment_server_reject_no_retry():
+    mod = load_mod()
+    client = FakeEquipmentClient(reject=True)
+    out = mod.run_equipment_task(client, 9, 0, "equip", 1, None, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "拒绝" in out["errors"][0] and client.xt_writes == 1
+    assert client.inventory["1:6"] == 2
+    print("  ok  装备服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -1102,6 +1322,11 @@ def main():
     test_proficient_select_apply_and_readback()
     test_proficient_upgrade_apply_and_readback()
     test_proficient_server_reject_no_retry()
+    test_equipment_plan_and_blocks()
+    test_equipment_preview_does_not_write()
+    test_equipment_equip_apply_and_readback()
+    test_equipment_levelup_apply_and_readback()
+    test_equipment_server_reject_no_retry()
     print("全部通过 ✓")
 
 

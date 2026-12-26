@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用游戏接口培养单只精灵（支持经验池升级、金币天赋培养、星神槽升级、星轮点亮、源兽神觉、元魂与专精养成）。
+"""用游戏接口培养单只精灵（支持经验池升级、金币天赋培养、星神槽升级、星轮点亮、源兽神觉、元魂、专精与装备养成）。
 
 默认只读预览：读取精灵当前等级、经验池、目标等级与预计经验消耗；只有用户点名并
 显式传入 ``--apply`` 时才调用 ``PetExpPoolService.levelUp`` 写入，并在写入后回读
@@ -32,6 +32,10 @@
 
     # 专精升级只读预览
     python3 scripts/aoqi-cultivate.py --pet 184 --op proficient \
+        --headless --chromium /usr/local/bin/chromium
+
+    # 装备（源兽）装配只读预览
+    python3 scripts/aoqi-cultivate.py --pet 184 --op equipment --slot 0 --equipment-define-id 1 \
         --headless --chromium /usr/local/bin/chromium
 
     # 用户点名后执行写入
@@ -82,6 +86,17 @@ PROFICIENT_UPGRADE_CMD = "2_1_V"
 PROFICIENT_FRUIT_ID = 1098
 PROFICIENT_COST_KEEP = {0: 0, 1: 1, 2: 2, 3: 4, 4: 7, 5: 12, 6: 18, 7: 25, 8: 35, 9: 45, 10: 60}
 PROFICIENT_UP_ODDS = [100, 85, 70, 50, 45, 39, 39, 39, 39, 39]
+EQUIPMENT_EQUIP_CMD = "2_32_2"
+EQUIPMENT_LEVELUP_CMD = "2_32_3"
+EQUIPMENT_GOLD_BEAN_ID = 33
+EQUIPMENT_REPLACE_COST = (
+    (500, 100, 100, 100, 100, 100),
+    (1000, 500, 100, 100, 100, 100),
+    (1500, 1000, 500, 100, 100, 100),
+    (2000, 1500, 1000, 500, 100, 100),
+    (2500, 2000, 1500, 1000, 500, 100),
+    (3000, 2500, 2000, 1500, 1000, 500),
+)
 
 
 def load_api_module():
@@ -1731,6 +1746,470 @@ def run_proficient_task(client, pet_id: int, action: str, mode: str,
     return out
 
 
+def equipment_slot_state(pet: dict, slot: int) -> tuple[bool, dict | None]:
+    slots = pet.get("equipmentSlotVec") or []
+    if not isinstance(slots, list) or int(slot) < 0 or int(slot) >= len(slots):
+        return False, None
+    raw = slots[int(slot)]
+    if not isinstance(raw, dict):
+        return True, None
+    eq = raw.get("equipment")
+    if not isinstance(eq, dict):
+        return True, None
+    info = eq.get("info") if isinstance(eq.get("info"), dict) else {}
+    return True, {
+        "defineId": int(eq.get("defineId") or 0),
+        "level": int(eq.get("level") or 0),
+        "curExp": int(eq.get("curExp") or 0),
+        "name": str(eq.get("equipmentName") or eq.get("name") or info.get("name") or ""),
+    }
+
+
+def read_equipment_inventory(client, define_ids: list[int], timeout_ms: int = 20000) -> dict:
+    ids = sorted({int(x) for x in define_ids if int(x or 0) > 0})
+    if not ids:
+        return {}
+    js = f"""async () => {{
+      const ids = {json.dumps(ids)};
+      const sc = AQLib.ServiceContainer, cfg = AQLib.ServiceConfig;
+      let svc = null;
+      try {{ svc = sc.getService(cfg.Equipment4PetService); }} catch (e) {{}}
+      if (!svc) return {{}};
+      const arr = svc.getAllEquipmentArr() || [];
+      const out = {{}};
+      for (const it of arr) {{
+        const id = Number(it.defineId || 0), lv = Number(it.level || 0);
+        if (!ids.includes(id)) continue;
+        const k = id + ':' + lv;
+        out[k] = (out[k] || 0) + 1;
+      }}
+      return out;
+    }}"""
+    res = client.eval(js)
+    if not isinstance(res, dict):
+        return {}
+    out = {}
+    for key, value in res.items():
+        try:
+            out[str(key)] = int(value or 0)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def read_equipment_info(client, define_id: int, pet_id: int, timeout_ms: int = 20000) -> dict:
+    js = f"""async () => {{
+      const id = {int(define_id)};
+      const sc = AQLib.ServiceContainer, cfg = AQLib.ServiceConfig;
+      let svc = null;
+      try {{ svc = sc.getService(cfg.Equipment4PetService); }} catch (e) {{}}
+      if (!svc) return {{error: 'Equipment4PetService 未就绪'}};
+      let info = null;
+      try {{ info = svc.getEquipmentInfoByDefineId(id); }} catch (e) {{ return {{error: String(e)}}; }}
+      if (!info) return null;
+      let exclusiveOk = true, exclusive = false;
+      try {{ exclusive = info.isExclusive(); }} catch (e) {{}}
+      if (exclusive) {{
+        try {{
+          const pet = sc.getService(cfg.PetDataService).getMyPetByPetId({int(pet_id)});
+          exclusiveOk = !!info.validateExclusiveByRace(pet.dictData);
+        }} catch (e) {{ exclusiveOk = false; }}
+      }}
+      let maxLevel = 0;
+      try {{ maxLevel = Number(svc.getTopLevelByDefineId(id) || 0); }} catch (e) {{}}
+      return {{
+        defineId: id, name: String(info.name || ''), desc: String(info.desc || ''),
+        canEquip: !!info.canEquip, canAbsorbed: !!info.canAbsorbed,
+        equipmentType: Number(info.equipmentType || 0), exclusive: exclusive,
+        exclusiveOk: exclusiveOk, equipable: !!info.canEquip && exclusiveOk,
+        maxLevel: maxLevel
+      }};
+    }}"""
+    res = client.eval(js)
+    if res is None:
+        return {}
+    if not isinstance(res, dict):
+        raise RuntimeError(f"读取源兽定义 {define_id} 失败：{res}")
+    if res.get("error"):
+        raise RuntimeError(str(res.get("error")))
+    return res
+
+
+def read_equipment_level_rows(client, define_id: int) -> list[dict]:
+    js = f"""async () => {{
+      const id = {int(define_id)};
+      let url = '';
+      try {{ url = Laya.URL.formatURL('config/equipment4pet/e4p_needexpinfos.json'); }}
+      catch (e) {{ return {{error: '无法定位装备升级配置：' + String(e)}}; }}
+      let cfg = null;
+      try {{
+        const res = await fetch(url, {{credentials: 'include'}});
+        cfg = await res.json();
+      }} catch (e) {{ return {{error: '读取装备升级配置失败：' + String(e)}}; }}
+      const raw = cfg[String(id)];
+      if (!Array.isArray(raw)) return [];
+      return raw.map((r) => ({{
+        name: String(r[0] || ''), defineId: Number(r[1] || 0), level: Number(r[2] || 0),
+        needExp: Number(r[3] || 0), totalExp: Number(r[4] || 0),
+        costGoldBeen: String(r[5] || ''), costOneKeyFullLevel: String(r[6] || '')
+      }}));
+    }}"""
+    res = client.eval(js)
+    if not isinstance(res, dict):
+        if isinstance(res, list):
+            return [x for x in res if isinstance(x, dict)]
+        return []
+    if res.get("error"):
+        raise RuntimeError(str(res.get("error")))
+    if not isinstance(res, list):
+        return []
+    return [x for x in res if isinstance(x, dict)]
+
+
+def equipment_material_entries(cost_items, material_balances: dict, material_names: dict | None) -> tuple[list[dict], list[str]]:
+    materials = []
+    errors = []
+    agg = {}
+    order = []
+    for mtype, mid, need in cost_items:
+        key = f"{mtype}:{mid}"
+        if key not in agg:
+            agg[key] = {"key": key, "type": int(mtype), "id": int(mid), "need": 0}
+            order.append(key)
+        agg[key]["need"] += int(need)
+    for key in order:
+        spec = agg[key]
+        balance = int((material_balances or {}).get(key) or 0)
+        need = int(spec["need"])
+        name = str((material_names or {}).get(key) or "")
+        sufficient = balance >= need
+        materials.append({
+            "key": key, "type": int(spec["type"]), "id": int(spec["id"]),
+            "name": name, "need": need, "balanceBefore": balance,
+            "balanceAfter": balance - need, "sufficient": sufficient,
+        })
+        if not sufficient:
+            errors.append(f"{name or key}不足：需要 {need}，当前 {balance}")
+    return materials, errors
+
+
+def make_equipment_plan(pet: dict, slot: int, action: str, info: dict | None,
+                        level: int | None, inventory: dict | None,
+                        level_rows: list[dict] | None, material_balances: dict,
+                        material_names: dict | None = None) -> dict:
+    errors = []
+    slot_ok, current = equipment_slot_state(pet, slot)
+    slots = pet.get("equipmentSlotVec") or []
+    slot_count = len(slots) if isinstance(slots, list) else 0
+    if not slot_ok:
+        errors.append(f"装备槽位不合法：{slot}（可用范围 0-{max(slot_count - 1, 0)}）")
+    inv = {}
+    if isinstance(inventory, dict):
+        for k, v in inventory.items():
+            try:
+                inv[str(k)] = int(v or 0)
+            except (TypeError, ValueError):
+                continue
+    cfg_info = info if isinstance(info, dict) else {}
+    rows = [r for r in (level_rows or []) if isinstance(r, dict)]
+    materials = []
+    target = None
+    materials_error = []
+    if action == "equip":
+        target_define = int(cfg_info.get("defineId") or 0)
+        if target_define <= 0:
+            errors.append("选择装备需要 --equipment-define-id")
+            target_define = 0
+        elif not cfg_info:
+            errors.append(f"缺少源兽定义 {target_define} 的配置")
+        elif not cfg_info.get("equipable"):
+            errors.append(
+                f"源兽 {target_define}「{cfg_info.get('name') or ''}」不可装备到该精灵")
+        chosen_level = int(level) if level is not None else 0
+        if chosen_level <= 0 and target_define > 0:
+            levels = []
+            for k, cnt in inv.items():
+                if ':' not in k:
+                    continue
+                try:
+                    did, lv = (int(x) for x in k.split(':', 1))
+                except ValueError:
+                    continue
+                if did == target_define and cnt > 0:
+                    levels.append(lv)
+            chosen_level = max(levels) if levels else 0
+        if chosen_level <= 0:
+            chosen_level = int(level or 0)
+        inv_count = int(inv.get(f"{target_define}:{chosen_level}", 0)) if target_define > 0 and chosen_level > 0 else 0
+        if target_define > 0 and chosen_level > 0 and inv_count <= 0:
+            avail = sorted(int(k.split(':', 1)[1]) for k, v in inv.items()
+                           if ':' in k and v > 0 and k.split(':', 1)[0].isdigit()
+                           and int(k.split(':', 1)[0]) == target_define)
+            errors.append(f"仓库中缺少源兽 {target_define} {chosen_level} 星"
+                          + (f"（可用星级：{avail}）" if avail else ""))
+        if target_define > 0 and chosen_level > 0 and cfg_info.get("equipable"):
+            if current is not None:
+                cur_def, cur_lv = int(current["defineId"]), int(current["level"])
+                if cur_def == target_define and chosen_level <= cur_lv:
+                    errors.append(
+                        f"同种源兽不能替换为不高于当前星级：当前 {cur_def}:{cur_lv}，目标 {target_define}:{chosen_level}")
+                elif not (1 <= cur_lv <= 6 and 1 <= chosen_level <= 6):
+                    errors.append(f"替换消耗不支持当前星级/目标星级：{cur_lv}->{chosen_level}")
+                else:
+                    cost = int(EQUIPMENT_REPLACE_COST[cur_lv - 1][chosen_level - 1])
+                    materials, materials_error = equipment_material_entries(
+                        [(8, EQUIPMENT_GOLD_BEAN_ID, cost)], material_balances, material_names)
+            target = {
+                "defineId": target_define,
+                "level": chosen_level,
+                "name": str(cfg_info.get("name") or ""),
+                "maxLevel": int(cfg_info.get("maxLevel") or 0),
+            }
+        elif target_define > 0 and chosen_level > 0:
+            target = {
+                "defineId": target_define, "level": chosen_level,
+                "name": str(cfg_info.get("name") or ""),
+                "maxLevel": int(cfg_info.get("maxLevel") or 0),
+            }
+        target_level = chosen_level
+        required_exp = None
+        current_exp = int(current["curExp"]) if current else 0
+    elif action == "levelup":
+        target_level = int(current["level"]) + 1 if current else 0
+        required_exp = None
+        current_exp = int(current["curExp"]) if current else 0
+        if current is None:
+            errors.append("该槽位没有装备，不能升星")
+            max_level = 0
+        elif not rows:
+            errors.append(f"缺少装备 {current['defineId']} 的升星配置")
+            max_level = 0
+        else:
+            max_level = max(int(r.get("level") or 0) for r in rows)
+            cur_level = int(current["level"])
+            cur_define = int(current["defineId"])
+            if cur_level >= max_level:
+                errors.append(f"源兽已满星：{cur_level}/{max_level}")
+            else:
+                row = next((r for r in rows if int(r.get("level") or 0) == cur_level + 1), None)
+                if row is None:
+                    errors.append(f"缺少装备 {cur_define} 从 {cur_level} 星升到 {cur_level + 1} 星的配置")
+                else:
+                    required_exp = int(row.get("totalExp") or 0)
+                    if current_exp < required_exp:
+                        errors.append(
+                            f"源兽经验未满：{current_exp}/{required_exp}，需先吸收到满经验再升星")
+                    raw_cost = str(row.get("costGoldBeen") or "")
+                    if not raw_cost:
+                        errors.append(f"未配置装备 {cur_define} {cur_level}->{cur_level + 1} 星的金豆消耗")
+                    else:
+                        try:
+                            cost_items = parse_proficient_cost_strings(raw_cost)
+                        except ValueError as exc:
+                            errors.append(str(exc))
+                            cost_items = []
+                        materials, materials_error = equipment_material_entries(
+                            cost_items, material_balances, material_names)
+            target = {
+                "defineId": cur_define,
+                "level": target_level,
+                "name": current.get("name") or (
+                    str(rows[0].get("name") or "") if rows else ""),
+                "maxLevel": max_level,
+            }
+    else:
+        errors.append(f"不支持的装备操作：{action}")
+        target_level = 0
+        required_exp = None
+        current_exp = int(current["curExp"]) if current else 0
+    errors.extend(materials_error)
+    inventory_count = 0
+    if target is not None and action == "equip":
+        inventory_count = int(inv.get(f"{target['defineId']}:{target['level']}", 0))
+    return {
+        "operation": "equipment",
+        "petId": int(pet.get("id") or 0),
+        "raceId": int(pet.get("raceId") or 0),
+        "name": str(pet.get("name") or ""),
+        "action": action,
+        "slot": int(slot),
+        "slotCount": int(slot_count),
+        "currentEquipment": (
+            {"defineId": int(current["defineId"]), "level": int(current["level"]),
+             "curExp": int(current["curExp"]), "name": current["name"]}
+            if current else None
+        ),
+        "targetEquipment": target,
+        "targetLevel": int(target_level),
+        "inventoryCount": int(inventory_count),
+        "requiredExp": required_exp,
+        "currentExp": int(current_exp),
+        "battlePowerBefore": int(pet.get("battlePower") or 0),
+        "equipmentPowerBefore": int(pet.get("equipmentPower") or 0),
+        "materials": materials,
+        "feasible": not errors,
+        "errors": errors,
+    }
+
+
+def equipment_reject_reason(params: dict) -> str:
+    if params.get("$"):
+        return f"装备操作被服务端拒绝（errors={params.get('$')}）"
+    r = params.get("r")
+    if r not in (None, 1, "1"):
+        return f"装备操作被服务端拒绝（r={r}）"
+    return ""
+
+
+def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: int | None,
+                       level: int | None, apply: bool, settle_seconds: float = 1.0,
+                       timeout_ms: int = 20000) -> dict:
+    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+           "after": None, "delta": None, "errors": []}
+    pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_before is None:
+        out["errors"].append(f"背包中找不到精灵 id={pet_id}")
+        return out
+    slot_ok, current = equipment_slot_state(pet_before, slot)
+    if not slot_ok:
+        plan = make_equipment_plan(pet_before, slot, action, None, level, {}, [], {}, {})
+        out["plan"] = plan
+        out["errors"].extend(plan["errors"])
+        return out
+    info = {}
+    inventory = {}
+    rows = []
+    if action == "equip":
+        if not define_id or int(define_id) <= 0:
+            plan = make_equipment_plan(pet_before, slot, action, None, level, {}, [], {}, {})
+            out["plan"] = plan
+            out["errors"].extend(plan["errors"])
+            return out
+        info = read_equipment_info(client, int(define_id), pet_id, timeout_ms=timeout_ms)
+        inventory = read_equipment_inventory(client, [int(define_id)], timeout_ms=timeout_ms)
+    elif action == "levelup":
+        if current is not None:
+            rows = read_equipment_level_rows(client, int(current["defineId"]))
+    draft = make_equipment_plan(pet_before, slot, action, info, level, inventory, rows, {}, {})
+    balances = {}
+    names = {}
+    for mat in draft.get("materials") or []:
+        key = mat["key"]
+        if key in balances:
+            continue
+        qty, name = read_material(client, int(mat["type"]), int(mat["id"]), timeout_ms=timeout_ms)
+        balances[key] = qty
+        if name:
+            names[key] = name
+    plan = make_equipment_plan(pet_before, slot, action, info, level, inventory, rows, balances, names)
+    out["plan"] = plan
+    if not plan["feasible"]:
+        out["errors"].extend(plan["errors"])
+        return out
+    if not apply:
+        out["ok"] = True
+        return out
+
+    if action == "equip":
+        cmd = EQUIPMENT_EQUIP_CMD
+        target = plan["targetEquipment"] or {}
+        payload = {"pi": int(pet_id), "sti": int(slot),
+                   "dpi": int(target.get("defineId") or 0), "lvl": int(target.get("level") or 0)}
+    else:
+        cmd = EQUIPMENT_LEVELUP_CMD
+        payload = {"pi": int(pet_id), "sti": int(slot)}
+    params = call_xt(client, TALENT_EXT, cmd, payload, timeout_ms=timeout_ms)
+    reason = equipment_reject_reason(params)
+    if reason:
+        out["errors"].append(reason)
+        return out
+    out["applied"] = True
+    if settle_seconds > 0:
+        time.sleep(settle_seconds)
+    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_after is None:
+        out["errors"].append("装备操作后回读不到精灵")
+        return out
+    after_materials = []
+    material_deltas = {}
+    for mat in plan["materials"]:
+        qty_after, _ = read_material(client, int(mat["type"]), int(mat["id"]), timeout_ms=timeout_ms)
+        after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
+        material_deltas[mat["key"]] = int(qty_after) - int(mat["balanceBefore"])
+        if int(qty_after) > int(mat["balanceBefore"]) - int(mat["need"]):
+            out["errors"].append(
+                f"{mat['name'] or mat['key']}未按预期扣减：before={mat['balanceBefore']}, after={qty_after}")
+    _, eq_after = equipment_slot_state(pet_after, slot)
+    target = plan["targetEquipment"] or {}
+    current_before = plan["currentEquipment"]
+    inventory_after = {}
+    if action == "equip":
+        ids = [int(target.get("defineId") or 0)]
+        if current_before:
+            ids.append(int(current_before["defineId"]))
+        inventory_after = read_equipment_inventory(client, ids, timeout_ms=timeout_ms)
+        key = f"{int(target.get('defineId') or 0)}:{int(target.get('level') or 0)}"
+        expected_inv = int(plan["inventoryCount"]) - 1
+        actual_inv = int(inventory_after.get(key, 0))
+        if actual_inv != expected_inv:
+            out["errors"].append(
+                f"仓库目标源兽数量不一致：期望 {expected_inv}，实际 {actual_inv}")
+    out["after"] = {
+        "equipment": (
+            {"defineId": int(eq_after["defineId"]), "level": int(eq_after["level"]),
+             "curExp": int(eq_after["curExp"]), "name": eq_after["name"]}
+            if eq_after else None
+        ),
+        "battlePower": int(pet_after.get("battlePower") or 0),
+        "equipmentPower": int(pet_after.get("equipmentPower") or 0),
+        "equipmentMaxPower": int(pet_after.get("equipmentMaxPower") or 0),
+        "materials": after_materials,
+        "inventory": inventory_after,
+    }
+    out["delta"] = {
+        "equipmentDefineId": (
+            int(eq_after["defineId"]) - (int(current_before["defineId"]) if current_before else 0)
+            if eq_after else 0
+        ),
+        "equipmentLevel": (
+            int(eq_after["level"]) - (int(current_before["level"]) if current_before else 0)
+            if eq_after else 0
+        ),
+        "equipmentCurExp": (
+            int(eq_after["curExp"]) - (int(current_before["curExp"]) if current_before else 0)
+            if eq_after else 0
+        ),
+        "battlePower": int(pet_after.get("battlePower") or 0) - int(plan["battlePowerBefore"]),
+        "equipmentPower": int(pet_after.get("equipmentPower") or 0) - int(plan["equipmentPowerBefore"]),
+        "materials": material_deltas,
+        "inventory": (
+            {key: int(inventory_after.get(key, 0)) - int(inventory.get(key, 0))
+             for key in sorted(set(inventory) | set(inventory_after))}
+            if action == "equip" else {}
+        ),
+    }
+    if action == "equip":
+        if eq_after is None or int(eq_after["defineId"]) != int(target.get("defineId") or 0):
+            out["errors"].append(
+                f"装备回读不一致：期望 {target.get('defineId')}，实际 "
+                f"{eq_after['defineId'] if eq_after else None}")
+        elif current_before is None and int(eq_after["level"]) != int(target.get("level") or 0):
+            out["errors"].append(
+                f"装备星级回读不一致：期望 {target.get('level')}，实际 {eq_after['level']}")
+    else:
+        if eq_after is None:
+            out["errors"].append("升星后回读不到装备")
+        else:
+            if int(eq_after["defineId"]) != int(current_before["defineId"]):
+                out["errors"].append(
+                    f"升星后源兽种类变化异常：before={current_before['defineId']}，after={eq_after['defineId']}")
+            if int(eq_after["level"]) != int(plan["targetLevel"]):
+                out["errors"].append(
+                    f"升星后星级回读不一致：期望 {plan['targetLevel']}，实际 {eq_after['level']}")
+    out["ok"] = not out["errors"]
+    return out
+
+
 def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
              settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
     """执行一次预览或写入；纯逻辑可由测试注入假客户端。"""
@@ -1787,8 +2266,8 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="用游戏接口培养单只精灵（默认只读预览，显式 --apply 才写入）")
     p.add_argument("--pet", type=int, required=True, help="精灵 id（背包内 pet.id）")
-    p.add_argument("--op", choices=("levelup", "talent", "stargod", "starwheel", "source", "badge", "proficient"), default="levelup",
-                   help="培养操作：levelup=经验池升级，talent=金币天赋培养，stargod=星神槽升级，starwheel=星轮点亮，source=源兽神觉升级，badge=元魂升级/觉醒，proficient=专精选择/升级")
+    p.add_argument("--op", choices=("levelup", "talent", "stargod", "starwheel", "source", "badge", "proficient", "equipment"), default="levelup",
+                   help="培养操作：levelup=经验池升级，talent=金币天赋培养，stargod=星神槽升级，starwheel=星轮点亮，source=源兽神觉升级，badge=元魂升级/觉醒，proficient=专精选择/升级，equipment=装备（源兽）装配/升星")
     p.add_argument("--slot", type=int, default=None, help="槽位编号：星神槽 0-7（--op stargod 时必填）；元魂槽默认 0")
     p.add_argument("--chain", type=int, default=None,
                    help="星轮链编号（--op starwheel 时可选；默认第一条仍有未点亮星迹的链）")
@@ -1806,6 +2285,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="专精升级模式：normal=普通消耗组，steady=稳定消耗组")
     p.add_argument("--proficient-keep-level", action="store_true",
                    help="切换专精时保留当前等级（消耗 Cost_Keep 对应的潜能果）")
+    p.add_argument("--equipment-action", choices=("equip", "levelup"), default="equip",
+                   help="装备操作：equip=装配/替换源兽，levelup=满经验后升星")
+    p.add_argument("--equipment-define-id", type=int, default=None,
+                   help="要装配的源兽定义编号（--equipment-action equip 时必填）")
+    p.add_argument("--equipment-level", type=int, default=None,
+                   help="要装配的源兽星级（省略时选仓库中该源兽可用的最高星级）")
     p.add_argument("--stargod-mode", choices=("step", "max"), default="step",
                    help="星神槽升级模式：step=升一级，max=升到该槽上限")
     p.add_argument("--type", dest="upgrade_type", choices=UPGRADE_TYPES, default="one",
@@ -1852,6 +2337,11 @@ def main(argv: list[str] | None = None) -> int:
                 result = run_proficient_task(client, args.pet, args.proficient_action, args.proficient_mode,
                                              args.proficient_id, args.proficient_keep_level, args.apply,
                                              settle_seconds=args.settle, timeout_ms=args.timeout_ms)
+            elif args.op == "equipment":
+                equipment_slot = 0 if args.slot is None else args.slot
+                result = run_equipment_task(client, args.pet, equipment_slot, args.equipment_action,
+                                            args.equipment_define_id, args.equipment_level, args.apply,
+                                            settle_seconds=args.settle, timeout_ms=args.timeout_ms)
             else:
                 result = run_task(client, args.pet, args.upgrade_type, args.apply,
                                   settle_seconds=args.settle, timeout_ms=args.timeout_ms)
