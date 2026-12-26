@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""aoqi-cultivate-pareto.py 帕累托培养前沿与下一步预览回归测试。"""
+from __future__ import annotations
+
+import importlib.util
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+def load_mod():
+    path = os.path.join(SCRIPTS, "aoqi-cultivate-pareto.py")
+    spec = importlib.util.spec_from_file_location("aoqi_cultivate_pareto_for_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def pet(pid, name, power, breakdown, *, unlit=0, stage=(7, 7), exclusive=True):
+    return {
+        "id": pid, "raceId": 1000 + pid, "name": name, "power": power, "bag": "pack", "level": 120,
+        "powerBreakdown": breakdown,
+        "astrolabe": {"chainCount": 1, "slotCount": 2, "lightedCount": 2 - unlit,
+                      "chains": [{"index": 1, "slots": [
+                          {"index": 0, "isLighted": unlit < 1},
+                          {"index": 1, "isLighted": unlit < 2}]}]},
+        "sourceBeast": {"slots": [{"stageLevel": stage[0], "maxStageLevel": stage[1]}]},
+        "yuanhun": {"slots": [{"jobId": 1, "exclusiveId": 10, "isActivateExclusive": exclusive}]},
+        "stargod": {"slots": [{"state": 1, "index": 0, "level": 6}]},
+    }
+
+
+def breakdown(level=(100, 100), gift=(100, 100), stargod=(100, 100), other=(0, 0)):
+    return {
+        "levelPower": level[0], "maxLevelPower": level[1],
+        "giftPower": gift[0], "maxGiftPower": gift[1],
+        "stargodPower": stargod[0], "maxStargodPower": stargod[1],
+        "proficientPower": other[0], "maxProficientPower": other[1],
+        "equipmentPower": 0, "maxEquipmentPower": 0,
+        "legendaryStonePower": 0, "maxLegendaryStonePower": 0,
+    }
+
+
+def sample_state():
+    pets = [
+        pet(1, "主力甲", 5000, breakdown(gift=(80, 100), stargod=(100, 100)), unlit=1),  # power 5000 gap 20 sub 1
+        pet(2, "均衡乙", 4800, breakdown(gift=(70, 100), stargod=(90, 100)), unlit=0, exclusive=False),
+        pet(3, "被支配丙", 4500, breakdown(gift=(95, 100), stargod=(100, 100)), unlit=0, exclusive=True),
+        pet(4, "低战力高缺口丁", 1000, breakdown(level=(10, 100))),
+    ]
+    return {"collectedAt": "2026-01-01T00:00:00Z", "eras": ["灵初", "神运"], "pets": pets}
+
+
+def test_analyze_features_and_frontier(mod):
+    result = mod.analyze(sample_state())
+    recs = {r["petId"]: r for r in result["allRecords"]}
+    assert recs[1]["objectives"] == {"current_power": 5000, "power_gap": 20, "subsystem_gap": 1}
+    assert recs[4]["objectives"]["power_gap"] == 90
+    assert recs[4]["objectives"]["subsystem_gap"] == 0
+    frontier_ids = [r["petId"] for r in result["frontier"]]
+    assert 3 not in frontier_ids
+    assert 1 in frontier_ids and 2 in frontier_ids and 4 in frontier_ids
+    assert result["recommendation"]["petId"] == 1
+    assert [a["op"] for a in recs[1]["nextActions"]] == ["talent", "starwheel"]
+    print("  ok  帕累托目标特征、非支配前沿与主力战力优先 tie-break")
+
+
+def test_action_commands_are_preview_only(mod):
+    result = mod.analyze(sample_state())
+    recs = {r["petId"]: r for r in result["allRecords"]}
+    cmds = [a["command"] for a in recs[1]["nextActions"]]
+    assert all("--apply" not in c for c in cmds)
+    assert "--op talent" in cmds[0]
+    assert "--op starwheel --chain 1" in cmds[1]
+    yuhun_cmds = [a["command"] for a in recs[2]["nextActions"]]
+    assert any("--op badge --slot 0 --badge-action activate" in c for c in yuhun_cmds)
+    print("  ok  下一步仅生成只读预览命令，不带 --apply")
+
+
+def main():
+    mod = load_mod()
+    test_analyze_features_and_frontier(mod)
+    test_action_commands_are_preview_only(mod)
+    print("全部通过 ✓")
+
+
+if __name__ == "__main__":
+    main()

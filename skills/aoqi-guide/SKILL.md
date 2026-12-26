@@ -40,6 +40,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-stargod-pareto.py` | 基于账号实际星神槽位、推荐缺口与库存，计算红色星神任选的多目标帕累托前沿与推荐 |
 | `scripts/aoqi-pet-organize.py` | 按时代整理精灵背包与仓库：默认只读预览计划，显式 `--apply` 才把非目标时代放回仓库并取回目标时代精灵 |
 | `scripts/aoqi-cultivation-scan.py` | 一次只读接口调用采集目标时代精灵的完整培养状态（天赋 / 星神 / 星轮 / 源兽 / 元魂 / 专精 / 装备 / 六维） |
+| `scripts/aoqi-cultivate-pareto.py` | 基于账号实际培养状态计算精灵培养的帕累托前沿与下一步只读预览命令 |
 | `scripts/aoqi-cultivate.py` | 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 天赋双星星能分配与重组 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉升星升阶 / 元魂升级觉醒 / 专精选择升级 / 装备源兽装配升星）：默认只读预览，显式 `--apply` 写入并回读校验 |
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
@@ -189,6 +190,17 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - `--op proficient`：专精选择 / 升级，`--proficient-action select|upgrade`；选择走 `2_1_U {pi,npi,ut}`，只允许精灵种族 `suitProficient` 列表内编号，切换时 `--proficient-keep-level` 置 `ut=true` 并按 `Cost_Keep` 检查潜能果（item 1098）；升级走 `2_1_V {pi,sf}`，按当前等级从页面同源配置 `config/proficient/proficientinfo.json` 的 `upgrade` / `steady` 消耗组读取潜能果与金币消耗（`--proficient-mode normal|steady` 对应 `sf`）；未选择、未配置可选专精、已满级、材料不足直接阻断；升级结果可能升降或不变，写入后回读专精编号、等级、专精战力与材料扣减。
 - `--op equipment`：装备（源兽）装配 / 吸收经验 / 突破 / 升星，`--equipment-action equip|absorb|breakthrough|levelup`；装配走 `2_32_2 {pi,sti,dpi,lvl}`，`--equipment-define-id` 必填，`--equipment-level` 省略时选仓库中该源兽的最高星级，校验 `canEquip` / 专属适配与仓库库存，同种源兽不能替换为不高于当前星级，替换按 `E4P_ReplaceConfig` 检查金豆（MoneyService 33，材料键 `8:33`）；吸收经验走 `2_32_7 {pi,sti,eps}`，`--equipment-materials` 必填（逗号分隔 `defineId:level,...`，`eps` 为对应字符串数组），读取 `config/equipment4pet/e4p_provideexpinfos.json` 按 provideType 计算可提供经验，校验仓库库存、`canAbsorbed` 与待吸收源兽星级不高于当前装备星级，允许部分吸收并预览剩余经验；突破走 `2_32_10 {pi,si,oks:false}`，检查当前装备 `canBreakThrough(pet)` 与目标 `idAfterBreak`，按 `breakCostStoneNum` 检查突破石（ItemService 1350，材料键 `4:1350`）消耗；升星走 `2_32_3 {pi,sti}`，读取页面同源配置 `config/equipment4pet/e4p_needexpinfos.json`，要求当前经验达到下一星门槛并按配置检查金豆消耗；槽位非法、不可装备、仓库缺少、空槽、未满经验、满星、不满足突破条件、材料不足、已满经验仍吸收直接阻断；服务端拒绝不重试，写入后回读槽位装备定义、星级经验、仓库库存与材料扣减。
 - 默认不带 `--apply` 不会调用写接口。满级、经验池/金币/材料/同名源兽/元魂材料不足/无觉醒效果或已觉醒/专精未选择或不在可选列表/潜能果不足/装备槽位非法或不可装备/仓库缺少目标源兽/经验未满/满星/金豆不足、服务未就绪或写入后回读不一致都会返回非 0；结果只写仓库外（默认 `../aoqi-cultivate.json`）。
+
+## 精灵培养帕累托前沿
+
+- 用户要求按帕累托优先培养精灵时，先用 `aoqi-cultivation-scan.py` 只读采集最新两个时代的实际培养状态，再交给 `aoqi-cultivate-pareto.py` 计算非支配前沿：
+  ```bash
+  python3 scripts/aoqi-cultivation-scan.py --headless --chromium /usr/local/bin/chromium \
+      --out ../aoqi-cultivation-state.json
+  python3 scripts/aoqi-cultivate-pareto.py --state ../aoqi-cultivation-state.json \
+      --out ../aoqi-cultivate-pareto.json
+  ```
+- 目标向量最大化当前战力、`powerBreakdown` 各子系统剩余战力缺口总和、星轮未点亮星迹 + 源兽神觉剩余阶数 + 未觉醒元魂专属数；先求帕累托前沿，再按当前战力优先做 tie-break。输出仅给出每只前沿精灵的只读预览命令，不得自动加 `--apply`；写入必须由用户点名方案后执行。账号状态与结果只写仓库外，不入库。
 
 ## 源兽神觉状态与帕累托选择
 
