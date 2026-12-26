@@ -72,7 +72,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── aoqi-source-scan.py  # 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵）
 │   ├── aoqi-source-pareto.py # 基于账号实际源兽状态计算神源兽任选帕累托前沿与推荐
 │   ├── aoqi-cultivation-scan.py # 一次只读接口调用采集灵初 / 神运的完整培养状态（各培养子系统）
-│   ├── aoqi-cultivate.py    # 用接口培养单只精灵（当前支持经验池升级）：默认只读预览，显式 --apply 写入并回读校验
+│   ├── aoqi-cultivate.py    # 用接口培养单只精灵（经验池升级 / 金币天赋培养）：默认只读预览，显式 --apply 写入并回读校验
 │   ├── aoqi-stargod-scan.py # 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与库存
 │   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
 │   ├── aoqi-pet-organize.py # 按时代整理精灵背包与仓库：默认只读预览，显式 --apply 执行接口转移
@@ -255,18 +255,25 @@ python3 scripts/aoqi-cultivation-scan.py --cdp http://127.0.0.1:9333 --eras 灵�
 
 ### 精灵接口培养（单只 · 默认只读预览）
 
-用户点名要培养某只精灵时，用 `scripts/aoqi-cultivate.py` 先做只读预览，再显式 `--apply` 走经验池升级：
+用户点名要培养某只精灵时，用 `scripts/aoqi-cultivate.py` 先做只读预览，再显式 `--apply` 写入。支持两类操作：
 
 ```bash
-# 只读预览：当前等级 / 目标等级 / 经验池余额 / 预计消耗
-python3 scripts/aoqi-cultivate.py --pet <精灵id> --type one --cdp http://127.0.0.1:9333
+# 经验池升级只读预览：当前等级 / 目标等级 / 经验池余额 / 预计消耗
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op levelup --type one --cdp http://127.0.0.1:9333
 
-# 用户点名后执行升级，并回读精灵等级、战力与经验池余额
-python3 scripts/aoqi-cultivate.py --pet <精灵id> --type one --apply --cdp http://127.0.0.1:9333
+# 经验池升级执行并回读等级、战力与经验池余额
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op levelup --type one --apply --cdp http://127.0.0.1:9333
+
+# 金币天赋培养只读预览：天赋等级 / 当前天赋战力 / 金币余额 / 今日次数
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op talent --cdp http://127.0.0.1:9333
+
+# 金币天赋培养执行（服务端拒绝次数限制时不重试）
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op talent --apply --cdp http://127.0.0.1:9333
 ```
 
-- `--type` 支持 `one` 升 1 级、`ten` 升 10 级、`max` 升到满级；未带 `--apply` 不会调用写接口。
-- 只有用户明确指令时才允许 `--apply`；满级、经验池不足、服务未就绪或写入后回读不一致都会返回非 0，不继续执行。
+- `--op levelup` 的 `--type` 支持 `one` 升 1 级、`ten` 升 10 级、`max` 升到满级；未带 `--apply` 不会调用写接口。
+- `--op talent` 使用金币随机重分配天赋（可能升也可能降），每次写入前检查满天赋、今日次数与金币余额；服务端 `r=2/3`（今日已疲惫）、`r=35`（钻石消费上限）等拒绝只汇报一次、不重试。
+- 只有用户明确指令时才允许 `--apply`；满级、经验池/金币不足、服务未就绪或写入后回读不一致都会返回非 0，不继续执行。
 - 可通过 `--headless --chromium /path/to/chrome` 用保存的账号凭据另起无头会话（可能顶掉现有登录，优先复用 CDP 会话）。
 - 升级结果与账号数据只写到仓库外（默认 `../aoqi-cultivate.json`），不提交入库。
 

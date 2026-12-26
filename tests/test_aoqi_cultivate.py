@@ -50,6 +50,40 @@ class FakeClient:
         return {"ok": False, "error": f"unexpected {service}.{method}"}
 
 
+class FakeTalentClient:
+    """最小天赋培养接口客户端：模拟只读查询与 XT 天赋培养响应。"""
+
+    def __init__(self, pet=None, gold=20000, dtc=4, reject_code=None):
+        self.pet = dict(pet or {})
+        self.gold = gold
+        self.dtc = dtc
+        self.reject_code = reject_code
+        self.calls = []
+        self.xt_writes = 0
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args, kwargs))
+        if (service, method) == ("PetDataService", "getMyPets"):
+            return {"ok": True, "value": [dict(self.pet)]}
+        if (service, method) == ("MoneyService", "getMoneyByMoneytpye"):
+            return {"ok": True, "value": self.gold}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        if "2_1_15_0" in js:
+            return {"ok": True, "params": {"dtc": self.dtc}}
+        if "2_1_14" in js:
+            self.xt_writes += 1
+            if self.reject_code is not None:
+                return {"ok": True, "params": {"r": self.reject_code}}
+            self.pet["curGiftPower"] = int(self.pet.get("curGiftPower") or 0) + 5
+            self.pet["giftDesc"] = "天赋变化后"
+            self.gold -= 15000
+            self.dtc += 1
+            return {"ok": True, "params": {"r": 1}}
+        return {"ok": False, "error": "unexpected eval"}
+
+
 def test_compute_target_level():
     mod = load_mod()
     assert mod.compute_target_level(1, "one") == 2
@@ -105,12 +139,84 @@ def test_insufficient_exp_blocks_write():
     print("  ok  经验不足时不调用写接口")
 
 
+def test_talent_plan_and_blocks():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "gift": 4, "curGiftPower": 9, "maxGiftPower": 972, "petBuild": {"pro_gifted": {"sequence": "1#2#3"}}}
+    plan = mod.make_talent_plan(pet, 20000, 4)
+    assert plan["goldCost"] == 15000 and plan["feasible"] is True
+    assert plan["sequence"] == "1#2#3" and plan["talentPower"] == 9
+    perfect = mod.make_talent_plan({**pet, "isGiftPerfect": True}, 20000, 4)
+    assert perfect["feasible"] is False and "无需继续" in perfect["errors"][0]
+    limit = mod.make_talent_plan(pet, 20000, 999)
+    assert limit["feasible"] is False and "次数已达上限" in limit["errors"][0]
+    poor = mod.make_talent_plan(pet, 100, 4)
+    assert poor["feasible"] is False and "金币不足" in poor["errors"][0]
+    high = mod.make_talent_plan({**pet, "gift": 6}, 1000, 4)
+    assert high["goldCost"] == 1000 and high["feasible"] is True
+    print("  ok  天赋培养消耗、满天赋 / 次数 / 金币阻断")
+
+
+def test_talent_preview_does_not_write():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "gift": 4, "curGiftPower": 9,
+           "maxGiftPower": 972, "petBuild": {"pro_gifted": {"sequence": "1#2#3"}}}
+    client = FakeTalentClient(pet=pet, gold=20000, dtc=4)
+    out = mod.run_talent_task(client, 9, apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False
+    assert out["plan"]["goldCost"] == 15000
+    assert client.xt_writes == 0
+    print("  ok  天赋只读预览不调用写接口")
+
+
+def test_talent_apply_and_readback():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "gift": 4, "curGiftPower": 9,
+           "maxGiftPower": 972, "petBuild": {"pro_gifted": {"sequence": "1#2#3"}}}
+    client = FakeTalentClient(pet=pet, gold=20000, dtc=4)
+    out = mod.run_talent_task(client, 9, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["talentPower"] == 14
+    assert out["after"]["goldBalance"] == 5000
+    assert out["after"]["cultivateCountToday"] == 5
+    assert out["delta"]["talentPower"] == 5 and out["delta"]["goldBalance"] == -15000
+    assert client.xt_writes == 1
+    print("  ok  天赋写入一次并回读天赋战力 / 金币 / 今日次数")
+
+
+def test_talent_insufficient_gold_blocks_write():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "gift": 4, "curGiftPower": 9,
+           "maxGiftPower": 972, "petBuild": {"pro_gifted": {"sequence": "1#2#3"}}}
+    client = FakeTalentClient(pet=pet, gold=10, dtc=4)
+    out = mod.run_talent_task(client, 9, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert client.xt_writes == 0
+    print("  ok  天赋金币不足时不调用写接口")
+
+
+def test_talent_server_reject_no_retry():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "gift": 4, "curGiftPower": 9,
+           "maxGiftPower": 972, "petBuild": {"pro_gifted": {"sequence": "1#2#3"}}}
+    client = FakeTalentClient(pet=pet, gold=20000, dtc=4, reject_code=3)
+    out = mod.run_talent_task(client, 9, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "不重试" in out["errors"][0] and client.xt_writes == 1
+    assert client.gold == 20000 and client.dtc == 4
+    print("  ok  服务端今日疲惫拒绝时只上报一次且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
     test_preview_does_not_write()
     test_apply_and_readback()
     test_insufficient_exp_blocks_write()
+    test_talent_plan_and_blocks()
+    test_talent_preview_does_not_write()
+    test_talent_apply_and_readback()
+    test_talent_insufficient_gold_blocks_write()
+    test_talent_server_reject_no_retry()
     print("全部通过 ✓")
 
 
