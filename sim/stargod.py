@@ -46,3 +46,36 @@ def star_god_flags(entries: list[dict] | None) -> dict[str, int]:
     if rage:
         out["开局势能"] = rage
     return out
+
+
+def stargod_config(entries: list[dict] | None) -> list[dict]:
+    """把某只精灵的星神槽位整理成结果里可展示/复现的配置列表。"""
+    out = []
+    for i, e in enumerate(entries or []):
+        if not isinstance(e, dict):
+            continue
+        rage = start_rage_of_entry(e)
+        out.append({
+            "slot": e.get("index", i),
+            "defineId": e.get("defineId"),
+            "name": e.get("name"),
+            "level": e.get("level"),
+            "quality": e.get("quality"),
+            "changeable": bool(e.get("changeable", False)),
+            "modeled": [f"开局气势+{rage}"] if rage else [],
+        })
+    return out
+
+
+def lineup_stargod_config(lineup: list[tuple[int, str]], own_stargod: dict | None) -> list[dict]:
+    """按布阵输出每只上场精灵的星神配置（未提供星神文件时返回空槽位列表）。"""
+    own_stargod = own_stargod or {}
+    out = []
+    for cell, sid in sorted(lineup):
+        entries = own_stargod.get(str(sid)) or []
+        out.append({
+            "cell": int(cell),
+            "sid": str(sid),
+            "slots": stargod_config(entries),
+        })
+    return out

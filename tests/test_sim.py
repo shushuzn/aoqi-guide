@@ -4994,6 +4994,16 @@ def test_stargod_sim():
           star_god_start_rage([{"name": "诛敌不息", "level": 8}]) == 0, "")
     check("星神: 只输出开局气势 flag",
           star_god_flags([{"name": "气吞山河", "level": 8}]) == {"开局势能": 50}, "")
+    from stargod import lineup_stargod_config, stargod_config
+    cfg = stargod_config([{"index": 3, "defineId": 51, "name": "气吞山河", "level": 8, "quality": 5,
+                           "changeable": False}, {"index": 0, "defineId": 87, "name": "诛敌不息", "level": 8}])
+    check("星神配置输出: 含槽位/名称/等级/已模拟效果",
+          cfg[0]["slot"] == 3 and cfg[0]["name"] == "气吞山河" and cfg[0]["level"] == 8
+          and cfg[0]["modeled"] == ["开局气势+50"]
+          and cfg[1]["modeled"] == [], str(cfg))
+    lu = lineup_stargod_config([(4, "t1"), (0, "t2")], {"t1": [{"index": 0, "name": "气吞山河", "level": 8}]})
+    check("星神配置输出: 按布阵列每只精灵并保留未配置精灵空槽",
+          [x["sid"] for x in lu] == ["t2", "t1"] and lu[0]["slots"] == [] and len(lu[1]["slots"]) == 1, str(lu))
 
     def spec(role):
         return {"name": "测试" + role, "attr": "神无极", "role": role,

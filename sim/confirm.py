@@ -32,6 +32,7 @@ import os
 import re
 
 from engine import STAT_KEYS, Battle, load_rules, load_stage
+from stargod import lineup_stargod_config
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OWN_FILE = os.path.join(os.path.dirname(HERE), "aoqi-own-pool.json")
@@ -152,12 +153,17 @@ def load_lineups(path: str | None, global_spec: str | None, stage_ids: list[str]
 
 
 def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: dict,
-             rules: dict, max_rounds: int) -> tuple[dict, object]:
+             rules: dict, max_rounds: int, stargods: dict | None = None,
+             effects: dict | None = None) -> tuple[dict, object]:
     st = copy.deepcopy(stage)
     if panels:
         st["own_panel"] = panels
     if flags:
         st["own_flags"] = flags
+    if stargods:
+        st["own_stargod"] = stargods
+    if effects:
+        st["own_effects"] = effects
     enemy = [(e["cell"], e["sid"]) for e in st["enemy"]]
     battle = Battle(rules, st, lineup, enemy, max_rounds=max_rounds)
     res = battle.score()
@@ -171,6 +177,8 @@ def main(argv=None) -> int:
                     help=f"拥有精灵候选池 JSON（默认 {DEFAULT_OWN_FILE}）")
     ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, ...}}")
     ap.add_argument("--flags-file", default=None, help="己方初始 flag JSON：{sid: [flag,...]}")
+    ap.add_argument("--stargod-file", default=None, help="己方星神槽位 JSON：{sid: [{name, level, ...}]}")
+    ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [...]}}")
     ap.add_argument("--lineup-file", default=None, help="各关布阵 JSON：{stage_id: [[cell, sid], ...]} 或 {\"all\": ...}")
     ap.add_argument("--lineup", default=None, help="所有关卡共用同一布阵：'0:sid,1:sid,...'")
     ap.add_argument("--threshold", type=int, default=None, help="累计[龙之力]门槛，默认读关卡 rule.pass_survive_num")
@@ -186,6 +194,8 @@ def main(argv=None) -> int:
     pool = set(pool_list)
     panels = load_json_map(args.panel_file, "面板文件")
     flags = load_json_map(args.flags_file, "flag 文件")
+    stargods = load_json_map(args.stargod_file, "星神文件")
+    effects = load_json_map(args.effects_file, "效果文件")
     lineups = load_lineups(args.lineup_file, args.lineup, stage_ids)
     thresholds = {int((s.get("rule") or {}).get("pass_survive_num", 0)) for s in stages.values()} - {0}
     threshold = args.threshold if args.threshold is not None else (
@@ -211,7 +221,8 @@ def main(argv=None) -> int:
     for sid in stage_ids:
         lineup = lineups[sid]
         used_sids.update(x[1] for x in lineup)
-        res, _battle = evaluate(stages[sid], lineup, panels, flags, rules, args.max_rounds)
+        res, _battle = evaluate(stages[sid], lineup, panels, flags, rules, args.max_rounds,
+                                stargods=stargods, effects=effects)
         survive = int(res.get("survive_a", 0))
         total_survive += survive
         cleared = res.get("winner") == "A"
@@ -219,7 +230,8 @@ def main(argv=None) -> int:
         rows.append({"stage": sid, "cleared": cleared, "survive_a": survive,
                      "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
                      "rounds": res.get("rounds"), "heart": res.get("heart"),
-                     "a_hp_frac": res.get("a_hp_frac"), "lineup": [[c, s] for c, s in lineup]})
+                     "a_hp_frac": res.get("a_hp_frac"), "lineup": [[c, s] for c, s in lineup],
+                     "star_gods": lineup_stargod_config(lineup, stargods)})
         if not args.quiet:
             print(f"{sid}: {'过关' if cleared else '失败'} | 存活 {survive}/{len(lineup)} | "
                   f"{res.get('rounds')} 回合 | 心象 {res.get('heart')} | 己血 {res.get('a_hp_frac', 0):.0%}")

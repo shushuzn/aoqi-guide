@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import math
@@ -36,6 +37,7 @@ import random
 import time
 
 from engine import Battle, load_rules, load_stage
+from stargod import lineup_stargod_config
 
 CELLS = tuple(range(9))
 ENUM_LIMIT = 400          # 候选配置超过这个数就不逐个枚举，改走「换人+换位」爬山
@@ -366,6 +368,32 @@ def render_grid(state: tuple, rules: dict) -> list[str]:
     return rows
 
 
+
+def _file_sha256(path: str | None) -> str | None:
+    if not path or not os.path.exists(path):
+        return None
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _profile_meta(args) -> dict:
+    return {
+        "panelFile": args.panel_file,
+        "panelSha256": _file_sha256(args.panel_file),
+        "stargodFile": args.stargod_file,
+        "stargodSha256": _file_sha256(args.stargod_file),
+        "effectsFile": args.effects_file,
+        "effectsSha256": _file_sha256(args.effects_file),
+        "stargodModeling": (
+            "星神属性已包含在实际面板，不重复叠；当前仅额外模拟开局气势"
+            "（气吞山河/气贯星河），其余星神效果未纳入；star_gods 为本次模拟采用的账号星神配置"
+        ),
+    }
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="奥奇传说 布阵求解器")
     ap.add_argument("--stage", default="wen1", help="关卡文件（sim/stages/<stage>.json）")
@@ -513,6 +541,7 @@ def main(argv=None):
                 print("    " + line)
 
     if args.out:
+        own_stargod = stage.get("own_stargod") or {}
         out = {
             "stage": args.stage,
             "rules": "sim/models",
@@ -521,8 +550,14 @@ def main(argv=None):
             "restarts": args.restarts,
             "pool": pool,
             "slots": slots,
+            "profile": _profile_meta(args),
             "results": [
-                {"tag": r["tag"], "state": [list(x) for x in r["state"]], "res": r["res"]}
+                {
+                    "tag": r["tag"],
+                    "state": [list(x) for x in r["state"]],
+                    "res": r["res"],
+                    "star_gods": lineup_stargod_config(r["state"], own_stargod),
+                }
                 for r in results
             ],
         }

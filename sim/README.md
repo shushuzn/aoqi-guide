@@ -123,7 +123,8 @@ python3 sim/solve.py --stage wanhua1 --own-file aoqi-own-pool.json \
 
 # 各关汇总确认：lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}
 python3 sim/confirm.py --own-file aoqi-own-pool.json \
-    --panel-file ../aoqi-sim-profile/panels.json --effects-file ../aoqi-sim-profile/effects.json --lineup-file lineups.json
+    --panel-file ../aoqi-sim-profile/panels.json --stargod-file ../aoqi-sim-profile/stargods.json \
+    --effects-file ../aoqi-sim-profile/effects.json --lineup-file lineups.json
 ```
 
 - `aoqi-own-panels.json` 由 `scripts/aoqi-scan.py` 从游戏内 `PetDataService` 的 `battleProperty` 导出（`{sid: {life, pa, pd, ma, md, speed}}`；养成或换装后用 `--refresh-panels` 重取）；旧缓存没有面板时 `confirm.py` 仍会按缺口退回 `provisional`。
@@ -132,6 +133,8 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 - `--stargod-file` 目前只接入面板之外的确定性**开局气势**：气吞山河（金星）与气贯星河（红星），按职业门槛判定第 1 大回合能否超杀（神攻 150，其余 100）。概率类星神、天煞孤星及未取得精确数值的星神暂不硬猜，原槽位保留在 `stargods.json` 中。
 - `--effects-file` 接入其他养成的**非面板战斗效果**：目前从培养快照里只提取已激活元魂专属的「伤害+% / 减伤+%」；其中「速度+10、超物攻+…」等属性行明确跳过（已在实际面板），未激活专属不导出，同源重复去重。
 - 星轮外圈/节点特殊效果（快照只有点亮布尔值，缺节点效果定义）、纯概率类效果、未接入的装备/专精特殊效果暂未模拟，会在 `meta.json` 的 `cultivationAudit` 中列为 `nonPanelUnmodeled`，不会混进属性重复计算。
+- 求解结果会带星神配置：`results[].star_gods` 按布阵列每只精灵的槽位（`slot/defineId/name/level/quality/changeable`）以及当前已模拟的效果（如 `开局气势+50`）；顶层 `profile` 记录输入文件路径与 sha256，便于复现。`confirm.py` 同样支持 `--stargod-file`、`--effects-file`，并在每关结果里输出 `star_gods`。当前仍是固定账号星神配置求解，尚未把星神分配作为搜索变量。
+- 精灵卡片中星神下面的三个条目属于**天迹星轮**：外圈属性/星迹条目（如格挡、防暴、暴击、破击、生命）以及专属星轮名（如黄金阿瑞斯、青云）；其属性部分已聚合进实际面板，但目前快照未拆出可模拟的节点效果定义。
 
 - 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。
 - 退出码 `0` 仅在**全部关卡过关、累计存活达标且参战精灵六维面板均有实际覆盖**时返回（`confirmed`）；
