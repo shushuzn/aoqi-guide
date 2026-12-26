@@ -23,6 +23,7 @@ test:
 	$(PYTHON) scripts/test_aoqi_api.py
 	$(PYTHON) scripts/test_aoqi_source_scan.py
 	$(PYTHON) scripts/test_aoqi_source_pareto.py
+	$(PYTHON) scripts/test_aoqi_cultivation_scan.py
 	$(PYTHON) scripts/test_aoqi_stargod_scan.py
 	$(PYTHON) scripts/test_aoqi_stargod_pareto.py
 	$(PYTHON) scripts/test_aoqi_pet_organize.py

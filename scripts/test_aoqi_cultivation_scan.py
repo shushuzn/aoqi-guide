@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""aoqi-cultivation-scan.py 参数、只读范围与汇总逻辑的离线回归测试。"""
+from __future__ import annotations
+
+import importlib.util
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_mod():
+    path = os.path.join(HERE, "aoqi-cultivation-scan.py")
+    spec = importlib.util.spec_from_file_location("aoqi_cultivation_scan_for_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_eras_and_js():
+    mod = load_mod()
+    assert mod.parse_eras("灵初,神运") == ["灵初", "神运"]
+    assert mod.parse_eras(" 灵初，神运 ") == ["灵初", "神运"]
+    js = mod.build_scan_js(["灵初", "神运"], 1000)
+    assert 'const eras = ["灵初", "神运"];' in js
+    assert "const throttleMs = 1000;" in js
+    assert "pd.getMyPets(0, true)" in js
+    assert "viewAllPetInWarehouse" in js and "viewSinglePet" in js
+    assert "petBuild" in js and "pro_gifted" in js and "pro_stargod" in js
+    assert "pro_sacredEquipment" in js and "pro_badge" in js and "pro_astrolabe" in js
+    assert "sendPet2Storage" not in js and "sendPet2Package" not in js
+    assert "subsystemCounts" in js and "warehouseSkippedOldEra" in js
+    print("  ok  培养状态统一查询默认限定时代、只读接口与培养子系统字段")
+
+
+def test_summarize():
+    mod = load_mod()
+    out = mod.summarize(
+        {
+            "pets": [{"id": 1}, {"id": 2}],
+            "packTargeted": 2,
+            "warehouseTargeted": 0,
+            "warehouseSkippedOldEra": 5,
+            "warehouseFetched": 0,
+            "warehouseFailed": 0,
+            "subsystemCounts": {"talent": 2, "stargod": 2},
+            "errs": [],
+            "elapsedSec": 1.2,
+        }
+    )
+    assert out["pets"] == 2 and out["packTargeted"] == 2
+    assert out["warehouseSkippedOldEra"] == 5
+    assert out["subsystemCounts"]["talent"] == 2
+    assert out["elapsedSec"] == 1.2
+    print("  ok  培养状态查询汇总")
+
+
+def main():
+    test_eras_and_js()
+    test_summarize()
+    print("全部通过 ✓")
+
+
+if __name__ == "__main__":
+    main()

@@ -73,6 +73,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── test_aoqi_api.py     # 游戏接口目录与请求构造回归测试
 │   ├── test_aoqi_source_scan.py    # 源兽状态扫描的时代过滤与字段配置回归测试
 │   ├── test_aoqi_source_pareto.py  # 源兽升阶规则与帕累托选择回归测试
+│   ├── test_aoqi_cultivation_scan.py # 培养状态统一查询与字段汇总回归测试
 │   ├── test_aoqi_stargod_scan.py   # 星神状态扫描与官方推荐红星读取回归测试
 │   ├── test_aoqi_stargod_pareto.py # 星神装备槽位规则与帕累托选择回归测试
 │   ├── test_aoqi_pet_organize.py   # 背包与仓库按时代整理的开关与汇总回归测试
@@ -80,6 +81,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
 │   ├── aoqi-source-scan.py  # 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵）
 │   ├── aoqi-source-pareto.py # 基于账号实际源兽状态计算神源兽任选帕累托前沿与推荐
+│   ├── aoqi-cultivation-scan.py # 一次只读接口调用采集灵初 / 神运的完整培养状态（各培养子系统）
 │   ├── aoqi-stargod-scan.py # 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与库存
 │   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
 │   ├── aoqi-pet-organize.py # 按时代整理精灵背包与仓库：默认只读预览，显式 --apply 执行接口转移
@@ -236,6 +238,17 @@ python3 scripts/aoqi-scan.py --cdp http://127.0.0.1:9333
 - 扫描会同时通过 `NNameCardService` 读取昵称卡图鉴定义与 `myMaterialsMap` 已拥有列表，并把结果写入 `aoqi-owned.json` 的 `nicknameCards` 字段（含卡名、数量、容量等）；终端会打印已拥有昵称卡清单。
 - 可用 `--login-dir` / `--out-dir` / `--chromium`（或环境变量 `AOQI_LOGIN_DIR` / `AOQI_OUT_DIR` / `AOQI_CHROMIUM`）覆盖默认路径；默认扫描输出到仓库根目录的 `aoqi-owned.json`、`aoqi-own-pool.json` 与 `aoqi-own-panels.json`（含账号数据，均已在 `.gitignore` 忽略，不入库）。
 - 若登录凭据失效，重新扫码登录后执行一次 `--bind-history` 即可更新。
+
+### 精灵培养状态统一查询（本地只读）
+
+需要一次查看账号目标时代精灵的完整培养状态（等级、六维、天赋、星神、星轮、源兽、元魂、专精、装备）时，用 `scripts/aoqi-cultivation-scan.py`：
+
+```sh
+python3 scripts/aoqi-cultivation-scan.py --cdp http://127.0.0.1:9333 --eras 灵初,神运 --out ../aoqi-cultivation-state.json
+```
+
+- 背包精灵直接由 `PetDataService.getMyPets` 一次返回全部培养字段，不再逐只 `viewSinglePet` 或逐页读界面；仓库只读一次列表，仅当仓库仍有目标时代精灵时才逐只补详情并节流。
+- 输出包含各培养子系统结构化字段与覆盖统计，结果只存放在仓库外，不提交账号数据。
 
 ### 源兽神觉状态与帕累托选择（本地只读）
 
