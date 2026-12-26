@@ -2450,7 +2450,6 @@ def main() -> int:
     spd_sid = next(sid for sid, x in sp.items() if x["role"] == "神速度")
     own = [(0, "319740")] + [(i + 1, s) for i, s in enumerate(atk_sids + [bal_sid, spd_sid])]
     b2 = Battle(rules, {}, own, [(4, "321760"), (8, "320511")], max_rounds=2)
-    sk2 = [u for u in b2.units if u.sid == "319740"][0]
     sm_b = [u for u in b2.units if u.sid == "320511" and u.side == "B"][0]
     for u in b2.by_side["B"]:
         tank(u)

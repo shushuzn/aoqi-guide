@@ -50,6 +50,9 @@ python3 -m http.server 8080 --directory docs
 ```text
 .
 ├── README.md
+├── Makefile                 # 本地统一校验 / 预览入口
+├── pyproject.toml           # Ruff 等工程工具配置
+├── requirements-dev.txt     # 开发工具依赖
 ├── sources.md               # 来源与参考清单
 ├── guides/                  # Markdown 版攻略（按板块分篇）
 │   ├── beginner.md
@@ -59,7 +62,9 @@ python3 -m http.server 8080 --directory docs
 ├── scripts/
 │   ├── archive_spirits.py   # 精灵图鉴全量抓取 / 解析 / 构建脚本（含头图 WebP 转存，可重跑）
 │   ├── archive_avatars.py   # 用 BWiki 半身像生成「截图识精灵」头像指纹库（可重跑）
+│   ├── check_data.py        # 校验仓库 JSON 数据可解析
 │   ├── export_modeled.py    # 从 sim/models 导出已建模精灵 id 列表（「我的精灵」候选池用）
+│   ├── test_aoqi_gui.py     # 可视化服务动作与文本定位回归测试
 │   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
 │   └── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
@@ -95,6 +100,18 @@ python3 -m http.server 8080 --directory docs
 ```
 
 站点数据在 `docs/data.js`，文档由同一份数据整理而来；更新攻略时文档与站点一起改。精灵图鉴存档由 `scripts/archive_spirits.py` 生成，不要手改 `docs/data/spirits*`。
+
+## 本地开发与校验
+
+开发工具见 `requirements-dev.txt`（Ruff）；`.github/workflows/ci.yml` 会在推送与 PR 时自动执行同一套检查。
+
+```sh
+pip install -r requirements-dev.txt
+make check     # Ruff 检查 + 字节码编译 + JSON / 已建模清单校验 + 回归测试
+make test      # 仅运行回归测试
+make lint      # 仅运行 Ruff 正确性检查
+make serve     # 本地预览 docs/（默认 8080）
+```
 
 ## 精灵图鉴全量存档
 

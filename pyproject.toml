@@ -1,0 +1,13 @@
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+extend-exclude = [
+    ".avatars-cache",
+    ".spirits-cache",
+    ".aoqi-login",
+    "docs/data",
+]
+
+[tool.ruff.lint]
+# 先守住正确性底线（语法错误、未定义名称、导入/变量问题），风格类规则后续再逐步收敛。
+select = ["E9", "F"]
