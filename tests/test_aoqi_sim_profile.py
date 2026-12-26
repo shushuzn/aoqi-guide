@@ -70,7 +70,8 @@ def test_stargods_export_and_files():
         out_dir = os.path.join(td, "profile")
         res = mod.export_profile(state_path, sg_path, out_dir)
         assert res["panels"] == 1 and res["stargods"] == 1, res
-        for name in ("panels.json", "stargods.json", "effects.json", "meta.json"):
+        for name in ("panels.json", "stargods.json", "astrolabe.json", "yuanhun.json",
+                     "effects.json", "meta.json"):
             assert os.path.exists(os.path.join(out_dir, name)), name
         meta = json.load(open(os.path.join(out_dir, "meta.json"), encoding="utf-8"))
         assert meta["schema"] == "aoqi-sim-profile/1"
@@ -113,10 +114,156 @@ def test_effects_only_non_panel_and_dedup():
     print("  ok  非面板效果只导伤害/减伤，属性行跳过，未激活与重复不导出")
 
 
+
+def test_astrolabe_chance_and_definition():
+    mod = load_mod()
+    raw = "0:1|1:1#96:1:0|1:1#85:1:1|1:1#70:1:1|1:1#94:1:1|298:0:0"
+    slots = mod.parse_astrolabe_raw(raw)
+    twinkled = [x["defineId"] for x in slots if x["isTwinkled"]]
+    assert twinkled == [85, 70, 94], twinkled
+    assert slots[0]["isLighted"] and not slots[0]["isTwinkled"]
+
+    chance, rest = mod.parse_chance_props("暴击率+0.15#格挡率+0.2#抵抗之力+76#生命率+0.2")
+    assert chance == {"crit_rate": 0.15, "block_rate": 0.2}, chance
+    assert rest == ["抵抗之力+76", "生命率+0.2"], rest
+
+    cfg = mod._normalize_config_map([
+        {"defineId": 85, "name": "星运·格挡防暴", "exclusive": "0",
+         "twinkleBuff": "格挡率+24%，防暴率+24%",
+         "twinkleProps": "格挡率+0.24#防暴率+0.24"},
+        {"defineId": 70, "name": "星运·暴击Ⅱ", "exclusive": "0",
+         "basicBuff": "全属性率+0.02", "twinkleBuff": "暴击率+45%",
+         "twinkleProps": "暴击率+0.45"},
+        {"defineId": 94, "name": "星运·生命Ⅰ", "exclusive": "0",
+         "basicBuff": "全属性率+0.02", "twinkleBuff": "生命+20%",
+         "twinkleProps": "生命率+0.2"},
+        {"defineId": 352, "name": "星灵·命中与抵抗", "exclusive": "0",
+         "twinkleBuff": "命中率+60%，[抵抗之力]+60点",
+         "twinkleProps": "命中率+0.60#抵抗之力+60"},
+        {"defineId": 354, "name": "星灵·破击", "exclusive": "0",
+         "twinkleBuff": "破击率+60%", "twinkleProps": "破击率+0.60"},
+    ])
+    state = {"pets": [
+        {"id": 1, "astrolabe": {"raw": raw}},
+        {"id": 2, "astrolabe": {"raw": "0:1|1:0#357:0:0|1:0#350:0:0|1:0#352:0:0|1:0#354:0:0|370:0:0"}},
+    ]}
+    out, audit = mod.load_astrolabe(
+        state, cfg,
+        raw_meta={"1": {"hasAstrolabeBreakthrough": True, "astrolabeMaxTwinkleCounts": 3}},
+        keep_sids={"1", "2"},
+    )
+    a = out["1"]
+    assert [t["defineId"] for t in a["selected"]] == [85, 70, 94], a
+    # 70 暴击 + 85 格挡/防暴；94 的生命率已在面板里，不进入 chance
+    assert a["chance"] == {"block_rate": 0.24, "anti_crit_rate": 0.24, "crit_rate": 0.45}, a["chance"]
+    assert a["breakthrough"] is True and a["twinkleCount"] == 3
+    assert a["maxTwinkleCount"] == 3
+    assert "生命率+0.2" in audit["skippedPanelProps"]
+    # 未选中的星迹不参与战斗；没有选中星迹的精灵 chance 为空
+    assert out["2"]["selected"] == [] and out["2"]["chance"] == {}
+
+    # 星迹专属/抵抗之力：概率属性入 chance，其余进 unmodeled，不臆造数值
+    cfg2 = mod._normalize_config_map([
+        {"defineId": 352, "name": "星灵·命中与抵抗", "exclusive": "0",
+         "twinkleBuff": "命中率+60%，[抵抗之力]+60点",
+         "twinkleProps": "命中率+0.60#抵抗之力+60"},
+        {"defineId": 354, "name": "星灵·破击", "exclusive": "0",
+         "twinkleBuff": "破击率+60%", "twinkleProps": "破击率+0.60"},
+    ])
+    st2 = {"pets": [{"id": 3, "astrolabe": {"raw": "0:1|1:1#352:1:1|1:1#354:1:1|370:0:0"}}]}
+    o2, a2 = mod.load_astrolabe(st2, cfg2, keep_sids={"3"})
+    assert o2["3"]["chance"] == {"hit_rate": 0.6, "pierce_rate": 0.6}, o2["3"]
+    assert any("抵抗之力+60" in (t.get("unmodeled") or []) for t in o2["3"]["selected"])
+    assert "抵抗之力+60" in a2["unmodeledProps"]
+    print("  ok  星轨：只取选中星迹、概率属性入 chance、生命率/抵抗之力不重复或臆造")
+
+
+def test_yuanhun_grades_chance():
+    mod = load_mod()
+    badge = mod._normalize_config_map([
+        {"defineId": 611, "name": "神攻·夯实基础", "type": 0, "l": [
+            {"level": 5, "name": "5级神攻·夯实基础",
+             "effectDesc": "超物攻、超魔攻+32400，生命+43200",
+             "propsStr": "超物攻+32400#超魔攻+32400#生命+43200"}]},
+        {"defineId": 612, "name": "神攻·锤炼技巧", "type": 0, "l": [
+            {"level": 5, "name": "5级神攻·锤炼技巧",
+             "effectDesc": "暴击率+15%，防暴率、命中率、闪避率、破击率、格挡率+20%，[抵抗之力]+76点，[强化之力]+80点",
+             "propsStr": "暴击率+0.15#防暴率+0.2#命中率+0.2#闪避率+0.2#破击率+0.2#格挡率+0.2#抵抗之力+76#强化之力+80"}]},
+    ])
+    state = {"pets": [{"id": 1, "yuanhun": {"raw": "611:5#445:1|612:5#446:1", "slots": [
+        {"jobId": 611, "jobLevel": 5, "exclusiveId": 445, "isActivateExclusive": True},
+        {"jobId": 612, "jobLevel": 5, "exclusiveId": 446, "isActivateExclusive": True},
+    ]}}]}
+    out, audit = mod.load_yuanhun_grades(state, badge, keep_sids={"1"})
+    y = out["1"]
+    assert len(y["slots"]) == 2 and y["slots"][0]["chance"] == {}
+    assert y["slots"][1]["jobName"] == "神攻·锤炼技巧" and y["slots"][1]["jobLevel"] == 5
+    assert y["chance"] == {"crit_rate": 0.15, "anti_crit_rate": 0.2, "hit_rate": 0.2,
+                           "dodge_rate": 0.2, "pierce_rate": 0.2, "block_rate": 0.2}, y["chance"]
+    assert "超物攻+32400" in audit["skippedPanelProps"]
+    assert "抵抗之力+76" in audit["unmodeledProps"] and "强化之力+80" in audit["unmodeledProps"]
+    assert all("抵抗之力" not in "".join(sl["modeled"]) for sl in y["slots"])
+    print("  ok  元魂等阶：等阶 chance 入 effects 口径、六维属性跳过、抵抗/强化之力记审计")
+
+
+def test_export_profile_with_astrolabe_and_yuanhun():
+    mod = load_mod()
+    state = {"collectedAt": "2026-02-01T00:00:00Z", "pets": [{
+        "id": 1, "name": "[灵初]甲",
+        "panel": {"life": 100, "pa": 2, "pd": 3, "ma": 4, "md": 5, "speed": 6},
+        "astrolabe": {"raw": "0:1|1:1#70:1:1|1:1#94:1:1|298:0:0"},
+        "yuanhun": {"raw": "611:5#445:1|612:5#446:0", "slots": [
+            {"jobId": 611, "jobLevel": 5, "exclusiveId": 445, "isActivateExclusive": True,
+             "exclusive": {"name": "增伤", "effectDesc": "伤害+5%，速度+10", "propsStr": "速度+10"}},
+            {"jobId": 612, "jobLevel": 5, "exclusiveId": 446, "isActivateExclusive": False,
+             "exclusive": {"name": "未激活", "effectDesc": "减伤+5%"}},
+        ]},
+    }]}
+    astro_cfg = mod._normalize_config_map([
+        {"defineId": 70, "name": "星运·暴击Ⅱ", "exclusive": "0", "twinkleBuff": "暴击率+45%",
+         "twinkleProps": "暴击率+0.45"},
+        {"defineId": 94, "name": "星运·生命Ⅰ", "exclusive": "0", "twinkleBuff": "生命+20%",
+         "twinkleProps": "生命率+0.2"},
+    ])
+    badge_cfg = mod._normalize_config_map([
+        {"defineId": 611, "name": "神攻·夯实基础", "type": 0, "l": [
+            {"level": 5, "effectDesc": "超物攻+32400", "propsStr": "超物攻+32400"}]},
+        {"defineId": 612, "name": "神攻·锤炼技巧", "type": 0, "l": [
+            {"level": 5, "effectDesc": "暴击率+15%", "propsStr": "暴击率+0.15#抵抗之力+76"}]},
+    ])
+    with tempfile.TemporaryDirectory() as td:
+        state_path = os.path.join(td, "state.json")
+        raw_path = os.path.join(td, "raw.json")
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False)
+        with open(raw_path, "w", encoding="utf-8") as f:
+            json.dump({"value": [{"id": 1, "hasAstrolabeBreakthrough": False,
+                                  "astrolabeMaxTwinkleCounts": 2}]}, f)
+        out_dir = os.path.join(td, "profile")
+        res = mod.export_profile(state_path, None, out_dir, eras=["灵初"],
+                                 astrolabe_config=astro_cfg, badge_config=badge_cfg,
+                                 raw_pets_path=raw_path)
+        assert res["astrolabe"] == 1 and res["yuanhun"] == 1 and res["effects"] == 1, res
+        eff = json.load(open(os.path.join(out_dir, "effects.json"), encoding="utf-8"))["1"]
+        assert eff["mods"] == [["dealt", 0.05]], eff
+        assert eff["chance"] == {"crit_rate": 0.6}, eff  # 星迹 45% + 元魂等阶 15%，不含生命率/六维
+        astro = json.load(open(os.path.join(out_dir, "astrolabe.json"), encoding="utf-8"))["1"]
+        assert len(astro["selected"]) == 2 and astro["chance"] == {"crit_rate": 0.45}, astro
+        yh = json.load(open(os.path.join(out_dir, "yuanhun.json"), encoding="utf-8"))["1"]
+        assert yh["slots"][1]["jobLevel"] == 5 and yh["chance"] == {"crit_rate": 0.15}, yh
+        meta = json.load(open(os.path.join(out_dir, "meta.json"), encoding="utf-8"))
+        assert meta["counts"]["astrolabe"] == 1 and meta["counts"]["yuanhun"] == 1
+        assert any("chance" in x for x in meta["cultivationAudit"]["nonPanelModeled"]["astrolabe"])
+        assert meta["cultivationAudit"]["astrolabeAudit"]["selectedTraceCount"] == 2
+    print("  ok  profile 导出星轨/元魂等阶与 chance 汇总，且不与面板属性重复")
+
 def main():
     test_panels_filter_and_completeness()
     test_stargods_export_and_files()
     test_effects_only_non_panel_and_dedup()
+    test_astrolabe_chance_and_definition()
+    test_yuanhun_grades_chance()
+    test_export_profile_with_astrolabe_and_yuanhun()
     print("全部通过 ✓")
 
 

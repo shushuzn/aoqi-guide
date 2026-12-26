@@ -37,6 +37,7 @@ import random
 import time
 
 from engine import Battle, load_rules, load_stage
+from loadout import lineup_astrolabe_config, lineup_yuanhun_config
 from stargod import lineup_stargod_config
 
 CELLS = tuple(range(9))
@@ -385,11 +386,27 @@ def _profile_meta(args) -> dict:
         "panelSha256": _file_sha256(args.panel_file),
         "stargodFile": args.stargod_file,
         "stargodSha256": _file_sha256(args.stargod_file),
+        "astrolabeFile": args.astrolabe_file,
+        "astrolabeSha256": _file_sha256(args.astrolabe_file),
+        "yuanhunFile": args.yuanhun_file,
+        "yuanhunSha256": _file_sha256(args.yuanhun_file),
         "effectsFile": args.effects_file,
         "effectsSha256": _file_sha256(args.effects_file),
         "stargodModeling": (
             "星神属性已包含在实际面板，不重复叠；当前仅额外模拟开局气势"
             "（气吞山河/气贯星河），其余星神效果未纳入；star_gods 为本次模拟采用的账号星神配置"
+        ),
+        "astrolabeModeling": (
+            "星轨（天迹星轮）属性已含在实际面板；选中星迹的面板外概率属性汇总在 effects.json.chance，"
+            "astrolabe 为本次模拟采用的选中星迹/突破状态配置"
+        ),
+        "yuanhunModeling": (
+            "元魂属性与等阶的六维加成已含在实际面板；元魂等阶的面板外概率属性汇总在 effects.json.chance，"
+            "yuanhun 为本次模拟采用的元魂槽位/等阶配置"
+        ),
+        "chanceModeling": (
+            "暴击/防暴/命中/闪避/破击/格挡为面板外概率属性，已挂到单位；确定性引擎不掷骰，"
+            "仅暴击率≥100%按必暴处理，其余不改变确定性结果"
         ),
     }
 
@@ -403,7 +420,9 @@ def main(argv=None):
     ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, pd, ma, md, speed}}")
     ap.add_argument("--flags-file", default=None, help="己方初始 flag JSON：{sid: [flag, ...]} 或 {sid: {flag: 层数}}")
     ap.add_argument("--stargod-file", default=None, help="己方星神槽位 JSON：{sid: [{name, level, ...}]}（由 scripts/aoqi-sim-profile.py 导出）")
-    ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [[dealt/taken, 值], ...]}}（由 scripts/aoqi-sim-profile.py 导出）")
+    ap.add_argument("--astrolabe-file", default=None, help="己方星轨配置 JSON：{sid: {selected: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
+    ap.add_argument("--yuanhun-file", default=None, help="己方元魂等阶 JSON：{sid: {slots: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
+    ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [[dealt/taken, 值], ...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--slots", type=int, default=None, help="上阵数量，默认读 stage.constraints.own_slots")
     ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul"])
     ap.add_argument("--restarts", type=int, default=8)
@@ -424,6 +443,12 @@ def main(argv=None):
     if args.stargod_file:
         with open(args.stargod_file, "r", encoding="utf-8") as f:
             stage["own_stargod"] = {str(k): v for k, v in json.load(f).items()}
+    if args.astrolabe_file:
+        with open(args.astrolabe_file, "r", encoding="utf-8") as f:
+            stage["own_astrolabe"] = {str(k): v for k, v in json.load(f).items()}
+    if args.yuanhun_file:
+        with open(args.yuanhun_file, "r", encoding="utf-8") as f:
+            stage["own_yuanhun"] = {str(k): v for k, v in json.load(f).items()}
     if args.effects_file:
         with open(args.effects_file, "r", encoding="utf-8") as f:
             stage["own_effects"] = {str(k): v for k, v in json.load(f).items()}
@@ -542,6 +567,8 @@ def main(argv=None):
 
     if args.out:
         own_stargod = stage.get("own_stargod") or {}
+        own_astrolabe = stage.get("own_astrolabe") or {}
+        own_yuanhun = stage.get("own_yuanhun") or {}
         out = {
             "stage": args.stage,
             "rules": "sim/models",
@@ -557,6 +584,8 @@ def main(argv=None):
                     "state": [list(x) for x in r["state"]],
                     "res": r["res"],
                     "star_gods": lineup_stargod_config(r["state"], own_stargod),
+                    "astrolabe": lineup_astrolabe_config(r["state"], own_astrolabe),
+                    "yuanhun": lineup_yuanhun_config(r["state"], own_yuanhun),
                 }
                 for r in results
             ],

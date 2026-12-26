@@ -4853,6 +4853,7 @@ def main() -> int:
     test_wanghua_heart_elite_rules()
     test_confirm_gate_helpers()
     test_stargod_sim()
+    test_loadout_and_chance_stats()
 
     print()
     print()
@@ -5050,6 +5051,87 @@ def test_stargod_sim():
     check("其他养成: 面板未列出精灵不继承他人效果",
           u2.mod_sum("dealt", 1) == 0 and u2.max_hp == 100000, str(u2.mods))
 
+
+
+def test_loadout_and_chance_stats():
+    """星轨/元魂等阶：概率属性只挂 chance 不改六维；确定性暴击阈值生效；配置输出可复现。"""
+    from loadout import astrolabe_config, lineup_astrolabe_config, lineup_yuanhun_config, yuanhun_config
+    astro = {
+        "raw": "0:1|1:1#70:1:1|1:1#94:1:1|298:0:0",
+        "breakthrough": False, "twinkleCount": 2,
+        "selected": [
+            {"defineId": 70, "name": "星运·暴击Ⅱ", "exclusive": False,
+             "basicBuff": "全属性率+0.02", "twinkleBuff": "暴击率+45%",
+             "twinkleProps": "暴击率+0.45", "chance": {"crit_rate": 0.45},
+             "modeled": ["暴击率+45%"], "unmodeled": []},
+            {"defineId": 94, "name": "星运·生命Ⅰ", "exclusive": False,
+             "basicBuff": "全属性率+0.02", "twinkleBuff": "生命+20%",
+             "twinkleProps": "生命率+0.2", "chance": {},
+             "modeled": [], "unmodeled": []},
+        ],
+        "chance": {"crit_rate": 0.45},
+    }
+    ac = astrolabe_config(astro)
+    check("星轨配置输出: 保留选中星迹/突破状态/概率属性",
+          len(ac["selected"]) == 2 and ac["selected"][0]["defineId"] == 70
+          and ac["selected"][0]["modeled"] == ["暴击率+45%"]
+          and ac["selected"][0]["unmodeled"] == []
+          and ac["breakthrough"] is False and ac["chance"] == {"crit_rate": 0.45}, str(ac))
+    lac = lineup_astrolabe_config([(4, "t1"), (0, "t2")], {"t1": astro})
+    check("星轨配置输出: 按布阵列每只精灵并保留未配置精灵空配置",
+          [x["sid"] for x in lac] == ["t2", "t1"]
+          and lac[0]["selected"] == [] and lac[0]["chance"] == {}
+          and len(lac[1]["selected"]) == 2, str(lac))
+    yh = {
+        "slots": [
+            {"jobId": 611, "jobName": "神攻·夯实基础", "jobLevel": 5,
+             "levelName": "5级神攻·夯实基础", "effectDesc": "超物攻、超魔攻+32400，生命+43200",
+             "chance": {}, "modeled": [], "unmodeled": []},
+            {"jobId": 612, "jobName": "神攻·锤炼技巧", "jobLevel": 5,
+             "levelName": "5级神攻·锤炼技巧",
+             "effectDesc": "暴击率+15%，防暴率、命中率、闪避率、破击率、格挡率+20%",
+             "chance": {"crit_rate": 0.15, "anti_crit_rate": 0.2, "hit_rate": 0.2,
+                        "dodge_rate": 0.2, "pierce_rate": 0.2, "block_rate": 0.2},
+             "modeled": ["暴击率+15%"], "unmodeled": ["抵抗之力+76"]},
+        ],
+        "chance": {"crit_rate": 0.15, "anti_crit_rate": 0.2, "hit_rate": 0.2,
+                   "dodge_rate": 0.2, "pierce_rate": 0.2, "block_rate": 0.2},
+    }
+    yc = yuanhun_config(yh)
+    check("元魂等阶配置输出: 槽位职业/等阶/概率属性与未建模项",
+          len(yc["slots"]) == 2 and yc["slots"][1]["jobLevel"] == 5
+          and yc["slots"][1]["chance"]["crit_rate"] == 0.15
+          and yc["slots"][1]["unmodeled"] == ["抵抗之力+76"]
+          and yc["chance"]["block_rate"] == 0.2, str(yc))
+    lyc = lineup_yuanhun_config([(0, "t1")], {"t1": yh})
+    check("元魂等阶配置输出: 按布阵列输出", len(lyc[0]["slots"]) == 2, str(lyc))
+
+    def spec(role):
+        return {"name": "测试" + role, "attr": "神无极", "role": role,
+                "stats": {"life": 100000, "pa": 1000, "pd": 0, "ma": 0, "md": 0, "speed": 10},
+                "normal": {"label": "普攻", "use": "pa", "mult": 1.0, "targets": 1},
+                "super": {"label": "超杀", "use": "pa", "mult": 2.0, "targets": 1},
+                "notes": "test"}
+    tiny = {"spirits": {"t1": spec("神平衡"), "e": spec("神平衡")}}
+
+    def enemy_hp_after_first_turn(crit_rate):
+        eff = {"t1": {"mods": [], "chance": {"crit_rate": crit_rate, "hit_rate": 0.2}}}
+        b = Battle(tiny, {"own_effects": eff}, [(0, "t1")], [(4, "e")], max_rounds=1)
+        u = [x for x in b.units if x.sid == "t1"][0]
+        e = [x for x in b.units if x.sid == "e"][0]
+        b.round = 1
+        b._take_turn(u)
+        return u, e.hp
+
+    u0, hp0 = enemy_hp_after_first_turn(0.0)
+    u1, hp1 = enemy_hp_after_first_turn(1.0)
+    check("星轨/元魂概率属性: 挂到单位 chance，不改六维面板",
+          u0.chance == {"crit_rate": 0.0, "hit_rate": 0.2}
+          and abs(u0.max_hp - 100000) < 1 and abs(u0.st["pa"] - 1000) < 1,
+          f"{u0.chance} hp={u0.max_hp} pa={u0.st['pa']}")
+    check("星轨/元魂概率属性: 确定性引擎仅暴击率≥100%按必暴处理",
+          abs((100000 - hp0) - 1050) < 1 and abs((100000 - hp1) - 2100) < 1,
+          f"hp0={hp0} hp1={hp1}")
 
 if __name__ == "__main__":
     raise SystemExit(main())

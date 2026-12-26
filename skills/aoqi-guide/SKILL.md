@@ -37,7 +37,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-source-scan.py` | 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵），生成仓库外的 `aoqi-source-state.json` |
 | `scripts/aoqi-source-pareto.py` | 基于账号实际源兽阶数与候选池，计算神源兽任选的多目标帕累托前沿与推荐 |
 | `scripts/aoqi-stargod-scan.py` | 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与背包库存，生成仓库外的 `aoqi-stargod-state.json` |
-| `scripts/aoqi-sim-profile.py` | 从培养/星神快照导出模拟器输入 `panels.json` 与 `stargods.json`（仓库外） |
+| `scripts/aoqi-sim-profile.py` | 从培养/星神快照导出模拟器输入 `panels.json`、`stargods.json`、`astrolabe.json`、`yuanhun.json`、`effects.json`（仓库外） |
 | `scripts/aoqi-stargod-pareto.py` | 基于账号实际星神槽位、推荐缺口与库存，计算红色星神任选的多目标帕累托前沿与推荐 |
 | `scripts/aoqi-pet-organize.py` | 按时代整理精灵背包与仓库：默认只读预览计划，显式 `--apply` 才把非目标时代放回仓库并取回目标时代精灵 |
 | `scripts/aoqi-cultivation-scan.py` | 一次只读接口调用采集目标时代精灵的完整培养状态（天赋 / 星神 / 星轮 / 源兽 / 元魂 / 专精 / 装备 / 六维） |
@@ -53,6 +53,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
 | `sim/solve.py` | 布阵爬山求解器，支持外部候选池、实际面板、星神槽位与初始 flag |
 | `sim/stargod.py` | 星神模拟口径：属性已含在实际面板，只接入确定性开局气势（气吞山河 / 气贯星河） |
+| `sim/loadout.py` | 星轨（天迹星轮）与元魂等阶配置输出 |
 | `sim/confirm.py` | 多关本地确认门禁与结构化判定 |
 | `tests/test_aoqi_*.py` | 账号 / 接口 / 整理脚本的离线回归测试（与实现脚本分离） |
 | `tests/test_sim.py` | 模拟器与求解器回归测试；`make check` 统一校验入口 |
@@ -270,8 +271,8 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 1. 先读相关代码、模型、关卡、`sim/README.md` 与现有测试，按已有 op/flag 风格做最小扩展。
 2. 新规则必须补 `tests/test_sim.py` 回归用例（如模式规则、光环唯一性、存活判定等），并同步 `sim/README.md`。
 3. 求解器/确认目标必须按关卡规则结算；万化唯心/精英狩猎按存活数（[龙之力]）打分，不沿用普通关卡的击杀评分。
-4. 求解输出必须带星神配置：`solve.py` 输出 `profile`（输入文件哈希）与 `results[].star_gods`（每只上场精灵的星神槽位、等级、已模拟效果）；`confirm.py` 支持 `--stargod-file/--effects-file` 并在每关 `star_gods` 中给出。尚未把星神分配作为搜索变量，不得宣称星神+布阵联合最优。
-5. 防重复计算口径：`--panel-file` 的实际六维是唯一属性来源（已包含等级、天赋、星神、星轮、源兽、元魂、专精、装备的属性加成），任何代码不得再叠加子系统属性；面板之外只接入有明确来源的效果：`sim/stargod.py` 的开局气势（气吞山河 +50 / 气贯星河 +80，按神攻 150、其余 100 判定第 1 回合超杀）与 `--effects-file` 的元魂已激活专属增减伤（只进 mods，跳过速度/攻防/生命等属性行、未激活不导出、重复去重）；概率类、星轮外圈节点特殊效果、天煞孤星及缺精确数值的星神保留槽位/审计记录但不臆造。
+4. 求解输出必须带完整养成配置：`solve.py` 输出 `profile`（输入文件哈希）与 `results[].star_gods`（每只上场精灵的星神槽位、等级、已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；`confirm.py` 支持 `--astrolabe-file/--yuanhun-file/--effects-file` 并在每关结果中给出。尚未把星神/星轨/元魂分配作为搜索变量，不得宣称联合最优。
+5. 防重复计算口径：`--panel-file` 的实际六维是唯一属性来源（已包含等级、天赋、星神、星轮、源兽、元魂、专精、装备的属性加成），任何代码不得再叠加子系统属性；面板之外只接入有明确来源的效果：`sim/stargod.py` 的开局气势（气吞山河 +50 / 气贯星河 +80，按神攻 150、其余 100 判定第 1 回合超杀）；`--astrolabe-file` / `--yuanhun-file` 结合官方 `astrolabeconfig.json` / `petbadgeconfig.json` 解析选中星迹与元魂等阶（`jobLevel`）里的暴击/防暴/命中/闪避/破击/格挡，汇总到 `effects.json.chance` 并挂到单位（确定性引擎不掷骰，仅暴击率≥100%必暴）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；抵抗/强化之力、特殊触发文本、概率星神、天煞孤星及缺精确数值的星神保留配置/审计记录但不臆造。
 6. 改完运行 `make check`（lint、compile、js-check、data-check、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
 
 ## 本地确认门禁（点击挑战前必做）
@@ -282,13 +283,15 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 # 1) 用账号扫描缓存刷新已建模候选池与实际面板（养成/换装后先跑一次 --refresh-panels 扫描）
 python3 scripts/aoqi-scan.py --regen-pool
 
-# 2) 导出实际六维面板 + 星神槽位（仓库外）
+# 2) 导出实际六维面板 + 星神 + 星轨 + 元魂等阶 + 非面板效果（仓库外）
 python3 scripts/aoqi-sim-profile.py --state ../aoqi-cultivation-state.json \
-    --stargod-state ../aoqi-stargod-state.json --out-dir ../aoqi-sim-profile
+    --stargod-state ../aoqi-stargod-state.json --raw-pets ../aoqi-raw-pets.json \
+    --out-dir ../aoqi-sim-profile
 
-# 3) 单关搜索（可传入实际面板、星神与初始 flag；输出写到仓库外）
+# 3) 单关搜索（可传入实际面板、星神/星轨/元魂等阶与初始 flag；输出写到仓库外）
 python3 sim/solve.py --stage wanhua1 --own-file aoqi-own-pool.json \
     --panel-file ../aoqi-sim-profile/panels.json --stargod-file ../aoqi-sim-profile/stargods.json \
+    --astrolabe-file ../aoqi-sim-profile/astrolabe.json --yuanhun-file ../aoqi-sim-profile/yuanhun.json \
     --effects-file ../aoqi-sim-profile/effects.json --flags-file /tmp/own_flags.json --out /tmp/wanhua1.json
 
 # 4) 各关汇总确认（lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}）

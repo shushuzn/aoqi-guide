@@ -31,6 +31,8 @@ def test_eras_and_js():
     assert "pro_sacredEquipment" in js and "pro_badge" in js and "pro_astrolabe" in js
     assert "sendPet2Storage" not in js and "sendPet2Package" not in js
     assert "subsystemCounts" in js and "warehouseSkippedOldEra" in js
+    assert "hasAstrolabeBreakthrough" in js and "astrolabeMaxTwinkleCounts" in js
+    assert "defineId: n(field(s, ['defineId', '_defineId'], 0))" in js
     print("  ok  培养状态统一查询默认限定时代、只读接口与培养子系统字段")
 
 

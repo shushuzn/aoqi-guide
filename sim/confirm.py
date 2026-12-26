@@ -32,6 +32,7 @@ import os
 import re
 
 from engine import STAT_KEYS, Battle, load_rules, load_stage
+from loadout import lineup_astrolabe_config, lineup_yuanhun_config
 from stargod import lineup_stargod_config
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -178,7 +179,9 @@ def main(argv=None) -> int:
     ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, ...}}")
     ap.add_argument("--flags-file", default=None, help="己方初始 flag JSON：{sid: [flag,...]}")
     ap.add_argument("--stargod-file", default=None, help="己方星神槽位 JSON：{sid: [{name, level, ...}]}")
-    ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [...]}}")
+    ap.add_argument("--astrolabe-file", default=None, help="己方星轨配置 JSON：{sid: {selected: [...], chance: {...}}}")
+    ap.add_argument("--yuanhun-file", default=None, help="己方元魂等阶 JSON：{sid: {slots: [...], chance: {...}}}")
+    ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [...], chance: {...}}}")
     ap.add_argument("--lineup-file", default=None, help="各关布阵 JSON：{stage_id: [[cell, sid], ...]} 或 {\"all\": ...}")
     ap.add_argument("--lineup", default=None, help="所有关卡共用同一布阵：'0:sid,1:sid,...'")
     ap.add_argument("--threshold", type=int, default=None, help="累计[龙之力]门槛，默认读关卡 rule.pass_survive_num")
@@ -195,6 +198,8 @@ def main(argv=None) -> int:
     panels = load_json_map(args.panel_file, "面板文件")
     flags = load_json_map(args.flags_file, "flag 文件")
     stargods = load_json_map(args.stargod_file, "星神文件")
+    astrolabe = load_json_map(args.astrolabe_file, "星轨文件")
+    yuanhun = load_json_map(args.yuanhun_file, "元魂文件")
     effects = load_json_map(args.effects_file, "效果文件")
     lineups = load_lineups(args.lineup_file, args.lineup, stage_ids)
     thresholds = {int((s.get("rule") or {}).get("pass_survive_num", 0)) for s in stages.values()} - {0}
@@ -231,7 +236,9 @@ def main(argv=None) -> int:
                      "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
                      "rounds": res.get("rounds"), "heart": res.get("heart"),
                      "a_hp_frac": res.get("a_hp_frac"), "lineup": [[c, s] for c, s in lineup],
-                     "star_gods": lineup_stargod_config(lineup, stargods)})
+                     "star_gods": lineup_stargod_config(lineup, stargods),
+                     "astrolabe": lineup_astrolabe_config(lineup, astrolabe),
+                     "yuanhun": lineup_yuanhun_config(lineup, yuanhun)})
         if not args.quiet:
             print(f"{sid}: {'过关' if cleared else '失败'} | 存活 {survive}/{len(lineup)} | "
                   f"{res.get('rounds')} 回合 | 心象 {res.get('heart')} | 己血 {res.get('a_hp_frac', 0):.0%}")

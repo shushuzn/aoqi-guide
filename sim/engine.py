@@ -162,6 +162,7 @@ class Unit:
     stealth_until: int = -1
     silence_until: int = -1
     mods: list = field(default_factory=list)   # [(kind, value, until_round|None)] kind: dealt / taken
+    chance: dict = field(default_factory=dict)  # 面板外概率属性：crit_rate/anti_crit_rate/hit_rate/dodge_rate/pierce_rate/block_rate
     hit_mods: list = field(default_factory=list)  # [[kind, value, hits_left]] 按受击次数计数的增减伤
     hit_guards: list = field(default_factory=list)  # [{"reduce": 比例, "hits": 次数, "soul_drain": 降敌魂}] 一次性受击守卫
     # 显式必暴/暴伤提升（持续 1 次完整出手，_take_turn 快照后清空；不是随机暴击）
@@ -258,12 +259,19 @@ class Battle:
             if entries:
                 for fname, fv in star_god_flags(entries).items():
                     u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
-        # 其他养成（元魂已激活专属等）的非面板战斗效果；只改增减伤，不改六维
+        # 其他养成的非面板战斗效果；只改增减伤/概率配置，不改六维
         for u in self.by_side["A"]:
             eff = (stage.get("own_effects") or {}).get(u.sid) or {}
             for item in eff.get("mods") or []:
                 if isinstance(item, (list, tuple)) and len(item) == 2 and item[0] in ("dealt", "taken"):
                     u.mods.append((str(item[0]), float(item[1]), None))
+            # 星轨选中星迹 + 元魂等阶的面板外概率属性（来自 effects.json.chance）。
+            # 确定性引擎不掷骰；当前仅暴击率达到 100% 时按必暴阈值生效，其余仅随单位记录。
+            for k, v in (eff.get("chance") or {}).items():
+                try:
+                    u.chance[str(k)] = float(v)
+                except (TypeError, ValueError):
+                    continue
         self._stage_rule_applied = False
         self.counter_pool = {"A": 0.0, "B": 0.0}   # 属性克制的攻击伤害累计（% 倍率）
         self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次
@@ -2111,8 +2119,11 @@ class Battle:
             if a.alive:
                 self._fire("ally_before_act", a, {"actor": u, "targets": list(targets),
                                                   "skill": skill, "kind": kind})
-        # 本次完整出手的必暴/暴伤提升快照（同类[暴击蓄力]只取数值最高 1 个；无随机暴击基线）
-        u.used["_crit_this_action"] = (1 if any(float(v) >= 1.0 - 1e-9 for v in u.crit_charge) else 0)
+        # 本次完整出手的必暴/暴伤提升快照（同类[暴击蓄力]只取数值最高 1 个；无随机暴击基线）。
+        # 面板外暴击率由星轨/元魂等阶汇总到 chance.crit_rate，达到 100% 时按确定性必暴处理。
+        crit_guaranteed = (any(float(v) >= 1.0 - 1e-9 for v in u.crit_charge)
+                           or float(u.chance.get("crit_rate", 0.0)) >= 1.0 - 1e-9)
+        u.used["_crit_this_action"] = 1 if crit_guaranteed else 0
         u.used["_crit_bonus_this_action"] = sum(float(v) for v in u.crit_dmg_bonus)
         u.crit_charge.clear()
         u.crit_dmg_bonus.clear()

@@ -138,12 +138,20 @@ SCAN_JS_TEMPLATE = r"""
         const isTwinkled = !!s.isTwinkled;
         if (isLighted) lighted++;
         if (isTwinkled) twinkled++;
-        return { index: si, isLighted: isLighted, isTwinkled: isTwinkled };
+        return {
+          index: si,
+          defineId: n(field(s, ['defineId', '_defineId'], 0)),
+          isLighted: isLighted,
+          isTwinkled: isTwinkled
+        };
       });
       return { index: n(c.index || ci), slots: mapped };
     });
     return {
       chainCount: chains.length, slotCount: slots, lightedCount: lighted, twinkledCount: twinkled,
+      breakthrough: !!field(p, ['hasAstrolabeBreakthrough'], false),
+      canBreakthrough: !!field(p, ['isCanAstrolabeBreakthrough'], false),
+      maxTwinkleCounts: n(field(p, ['astrolabeMaxTwinkleCounts'], 0)),
       raw: String(p.petAstrolabeStr || ''), chains: outChains
     };
   }
