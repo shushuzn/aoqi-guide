@@ -208,13 +208,17 @@ python3 scripts/archive_spirits.py --offline  # 不联网，用 .spirits-cache/ 
 ```sh
 # 首次：从已扫码登录过的 Chromium History 提取并保存 QQ 登录回调凭据，随后立即扫描
 python3 scripts/aoqi-scan.py --bind-history --history /path/to/Chrome/Default/History
-# 之后：用保存的凭据换新 h5_auth_sid，无头扫描并更新 aoqi-owned.json / aoqi-own-pool.json
+# 之后：用保存的凭据换新 h5_auth_sid，无头扫描并更新 aoqi-owned.json / aoqi-own-pool.json / aoqi-own-panels.json
 python3 scripts/aoqi-scan.py
+# 复用已登录浏览器的调试会话扫描（不重新登录，不关闭浏览器）
+python3 scripts/aoqi-scan.py --cdp http://127.0.0.1:9333
 ```
 
 - 凭证保存在 `.aoqi-login/account.json`（权限 600，含 `secretCode` 等登录凭据，已由 `.gitignore` 忽略），**不要提交到仓库**。
+- 扫描同时记录每只精灵的 `panel`（实际六维 `life/pa/pd/ma/md/speed`）：背包精灵直接读 `PetDataService.getMyPets` 的 `battleProperty`；仓库列表只给简略字段，逐只走 `PetDataService.viewSinglePet` 只读详情补齐（服务端会限频，脚本按只节流并分批重试）。养成或换装后可用 `--refresh-panels` 忽略缓存重取。
+- `aoqi-own-panels.json` 是 `{sid: {life, pa, pd, ma, md, speed}}` 映射，可直接作为 `sim/solve.py --panel-file` 与 `sim/confirm.py --panel-file` 的输入；`--regen-pool` 会同时按当前图鉴重新匹配候选池与该面板文件。名称匹配到多个形态时用游戏字典属性（`att1Desc` 对比图鉴属性列）消歧。
 - 扫描会同时通过 `NNameCardService` 读取昵称卡图鉴定义与 `myMaterialsMap` 已拥有列表，并把结果写入 `aoqi-owned.json` 的 `nicknameCards` 字段（含卡名、数量、容量等）；终端会打印已拥有昵称卡清单。
-- 可用 `--login-dir` / `--out-dir` / `--chromium`（或环境变量 `AOQI_LOGIN_DIR` / `AOQI_OUT_DIR` / `AOQI_CHROMIUM`）覆盖默认路径；默认扫描输出到仓库根目录的 `aoqi-owned.json` 与 `aoqi-own-pool.json`，这两个文件同样不入库。
+- 可用 `--login-dir` / `--out-dir` / `--chromium`（或环境变量 `AOQI_LOGIN_DIR` / `AOQI_OUT_DIR` / `AOQI_CHROMIUM`）覆盖默认路径；默认扫描输出到仓库根目录的 `aoqi-owned.json`、`aoqi-own-pool.json` 与 `aoqi-own-panels.json`（含账号数据，均已在 `.gitignore` 忽略，不入库）。
 - 若登录凭据失效，重新扫码登录后执行一次 `--bind-history` 即可更新。
 
 匹配与导出：

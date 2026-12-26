@@ -108,17 +108,19 @@ sim/
 点击游戏内挑战前统一走这一入口，避免用零散临时脚本做确认：
 
 ```bash
-# 不重新登录账号，只读 aoqi-owned.json 与已建模清单刷新候选池
+# 不重新登录账号，只读 aoqi-owned.json 与已建模清单刷新候选池和实际面板
 python3 scripts/aoqi-scan.py --regen-pool
 
 # 单关搜索（万化唯心关卡自动按存活数打分，可传入实际面板/初始 flag）
-python3 sim/solve.py --stage wanhua1 --own-file ../aoqi-own-pool.json \
-    --panel-file panels.json --flags-file flags.json --out /tmp/wanhua1.json
+python3 sim/solve.py --stage wanhua1 --own-file aoqi-own-pool.json \
+    --panel-file aoqi-own-panels.json --flags-file flags.json --out /tmp/wanhua1.json
 
 # 各关汇总确认：lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}
-python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
-    --panel-file panels.json --flags-file flags.json --lineup-file lineups.json
+python3 sim/confirm.py --own-file aoqi-own-pool.json \
+    --panel-file aoqi-own-panels.json --flags-file flags.json --lineup-file lineups.json
 ```
+
+- `aoqi-own-panels.json` 由 `scripts/aoqi-scan.py` 从游戏内 `PetDataService` 的 `battleProperty` 导出（`{sid: {life, pa, pd, ma, md, speed}}`；养成或换装后用 `--refresh-panels` 重取）；旧缓存没有面板时 `confirm.py` 仍会按缺口退回 `provisional`。
 
 - 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。
 - 退出码 `0` 仅在**全部关卡过关、累计存活达标且参战精灵六维面板均有实际覆盖**时返回（`confirmed`）；

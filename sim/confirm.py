@@ -11,12 +11,12 @@
     python3 scripts/aoqi-scan.py --regen-pool
 
     # 2) 单关搜索（求解器对万化唯心关卡自动按存活数打分）
-    python3 sim/solve.py --stage wanhua1 --own-file ../aoqi-own-pool.json \\
-        --panel-file /tmp/own_panels.json --out /tmp/wanhua1.json
+    python3 sim/solve.py --stage wanhua1 --own-file aoqi-own-pool.json \\
+        --panel-file aoqi-own-panels.json --out /tmp/wanhua1.json
 
     # 3) 七关汇总确认（lineups.json: {"wanhua1": [[cell, sid], ...], ...}）
-    python3 sim/confirm.py --own-file ../aoqi-own-pool.json \\
-        --panel-file /tmp/own_panels.json --lineup-file /tmp/lineups.json
+    python3 sim/confirm.py --own-file aoqi-own-pool.json \\
+        --panel-file aoqi-own-panels.json --lineup-file /tmp/lineups.json
 
 退出码：0=模拟通过且全队有实际面板覆盖（confirmed）；2=模拟未通过；
 3=模拟通过但部分精灵仍用模型图鉴面板（provisional），不视为严格确认。
@@ -34,7 +34,7 @@ import re
 from engine import STAT_KEYS, Battle, load_rules, load_stage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_OWN_FILE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "aoqi-own-pool.json")
+DEFAULT_OWN_FILE = os.path.join(os.path.dirname(HERE), "aoqi-own-pool.json")
 
 
 def parse_lineup(spec: str) -> list[tuple[int, str]]:

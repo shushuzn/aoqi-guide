@@ -11,9 +11,9 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 ## 硬约束
 
 - **有 diff 必须推送**：任何改动完成并通过 `make check` 后提交并推送 `origin/main`，禁止只做本地 git 提交。
-- **不推送具体解法**：公开仓库和线上站点禁止写具体攻略配阵、最优阵、通关解法、求解结论；本地确认用的具体布阵、结果、账号面板只放仓库外的临时目录（如 `/tmp/`），不提交。
+- **不推送具体解法**：公开仓库和线上站点禁止写具体攻略配阵、最优阵、通关解法、求解结论；本地确认用的具体布阵、结果与账号面板不提交，临时文件写到仓库外（如 `/tmp/`）。
 - **README 不写数量表述**：`README.md`、`sim/README.md` 等 README 禁止写已建模只数、图鉴总量、攻略条数等统计数字；公式常量与参数阈值除外。
-- **凭据不入库**：`.aoqi-login/`、`aoqi-owned.json`、`aoqi-own-pool.json` 均被忽略，禁止提交账号凭据或把账号数据写入仓库。
+- **凭据不入库**：`.aoqi-login/`、`aoqi-owned.json`、`aoqi-own-pool.json`、`aoqi-own-panels.json` 均被 `.gitignore` 忽略，禁止提交账号凭据或把账号数据（含实际六维面板）写入版本库。
 - **只收页游**：剔除手游来源与手游术语；资料与结论不确定时写“以游戏内为准”，不编造。
 
 ## 目录速查
@@ -23,7 +23,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `guides/` | Markdown 攻略：新手、精灵与养成、PVE、PVP |
 | `docs/` | GitHub Pages 静态站与生成数据（`docs/data/`） |
 | `scripts/archive_spirits.py`、`scripts/archive_avatars.py` | 图鉴存档与头像指纹的抓取/构建脚本 |
-| `scripts/aoqi-scan.py` | 读取账号拥有精灵与昵称卡，生成 `aoqi-owned.json` / `aoqi-own-pool.json` |
+| `scripts/aoqi-scan.py` | 读取账号拥有精灵、实际六维面板与昵称卡，生成 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json` |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
 | `scripts/export_modeled.py` | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` |
 | `sim/engine.py` | 确定性战斗引擎与技能 op 集合 |
@@ -47,11 +47,12 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 
 ## 拥有精灵与账号操作
 
-- 判断账号拥有哪些精灵：只用现成 `scripts/aoqi-scan.py` 及其缓存 `aoqi-owned.json` / `aoqi-own-pool.json`，**不要手动翻背包逐只查看**。
-- 新增模型后不需要重新登录账号，刷新候选池用：
+- 判断账号拥有哪些精灵：只用现成 `scripts/aoqi-scan.py` 及其缓存 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json`，**不要手动翻背包逐只查看**。
+- 新增模型后不需要重新登录账号，刷新候选池与实际面板用：
   ```bash
   python3 scripts/aoqi-scan.py --regen-pool
   ```
+- 实际六维面板（`panel`）由扫描通过 `PetDataService.getMyPets` 的 `battleProperty` 与仓库精灵 `PetDataService.viewSinglePet` 只读详情获得；养成/换装后要做确认前，用 `python3 scripts/aoqi-scan.py --refresh-panels` 重取（默认复用上次缓存的面板）；已有登录页面的浏览器调试端口时可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号。
 - 账号养成（升级、星神、星轮等）只做用户点名的项目，不碰年费福利或其它活动；必须走可视化/computer use，不向游戏注入脚本或翻活动接口。
 - 出现“用户名在其他地方登录 / 连接被断开 / 一股神秘力量将你带出”等掉线提示时，立即停止操作，不自动重登抢号。
 - 账号养成完成后汇报战力与消耗；进化/挑战类任务必须从“精灵图鉴 → 获得方式 → 挑战”进入，不找其它活动入口。
@@ -68,19 +69,21 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 按以下顺序执行，任何一步失败都不得点击挑战：
 
 ```bash
-# 1) 用账号扫描缓存刷新已建模候选池
+# 1) 用账号扫描缓存刷新已建模候选池与实际面板（养成/换装后先跑一次 --refresh-panels 扫描）
 python3 scripts/aoqi-scan.py --regen-pool
 
 # 2) 单关搜索（可传入实际面板与初始 flag；输出写到仓库外）
-python3 sim/solve.py --stage wanhua1 --own-file ../aoqi-own-pool.json \
-    --panel-file /tmp/own_panels.json --flags-file /tmp/own_flags.json \
+python3 sim/solve.py --stage wanhua1 --own-file aoqi-own-pool.json \
+    --panel-file aoqi-own-panels.json --flags-file /tmp/own_flags.json \
     --out /tmp/wanhua1.json
 
 # 3) 各关汇总确认（lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}）
-python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
-    --panel-file /tmp/own_panels.json --flags-file /tmp/own_flags.json \
+python3 sim/confirm.py --own-file aoqi-own-pool.json \
+    --panel-file aoqi-own-panels.json --flags-file /tmp/own_flags.json \
     --lineup-file /tmp/lineups.json --out /tmp/confirm.json
 ```
+
+- `aoqi-own-panels.json` 是 `{sid: {life, pa, pd, ma, md, speed}}` 映射，来自 `aoqi-owned.json` 的 `pets[].panel`；若扫描缓存尚无 `panel` 字段，先重新扫描（`--refresh-panels`）再用。
 
 - `sim/confirm.py` 的候选池只读扫描输出，不在脚本里写死；候选池外或未建模精灵直接拒绝。
 - 退出码 `0` = `confirmed`：全部关卡过关、累计存活达标、参战精灵六维面板均有实际覆盖；只有此时才允许进入挑战。

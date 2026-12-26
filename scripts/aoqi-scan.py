@@ -35,8 +35,10 @@ ACCOUNT_FILE = os.path.join(LOGIN_DIR, "account.json")
 LAST_SCAN_FILE = os.path.join(LOGIN_DIR, "last-scan.json")
 OWNED_FILE = os.path.join(DEFAULT_OUT_DIR, "aoqi-owned.json")
 POOL_FILE = os.path.join(DEFAULT_OUT_DIR, "aoqi-own-pool.json")
+PANELS_FILE = os.path.join(DEFAULT_OUT_DIR, "aoqi-own-panels.json")
 INDEX_FILE = os.path.join(REPO, "docs", "data", "spirits-index.json")
 MODELED_FILE = os.path.join(REPO, "docs", "data", "modeled-sids.json")
+PANEL_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
 H5_URL = "https://aoqi.100bt.com/h5/index.html?gId=7"
 CB_URL = "https://account.100bt.com/qq/h5qqlogincallback.action"
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
@@ -47,15 +49,54 @@ SCAN_JS = r"""
   const out = {pets: [], errs: [], url: location.href};
   if (!A || !A.ServiceContainer) { out.errs.push('no AQLib'); return out; }
   const SC = A.ServiceContainer;
+  const known = window.__aoqiKnownPanels || {};
   const seen = {};
+  function normalizePanel(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const panel = {};
+    for (const k of ['life', 'pa', 'pd', 'ma', 'md', 'speed']) {
+      const v = Number(raw[k]);
+      if (!Number.isFinite(v) || v < 0) return null;
+      panel[k] = v;
+    }
+    if (!(panel.life > 0)) return null;
+    return panel;
+  }
+  function readPanel(p) {
+    const bp = p && p.battleProperty;
+    if (!bp) return null;
+    return normalizePanel({
+      life: bp.maxHP,
+      pa: bp.superPhysicalAttack,
+      pd: bp.superPhysicalDefence,
+      ma: bp.superMagicAttack,
+      md: bp.superMagicDefence,
+      speed: bp.speed
+    });
+  }
+  function readAttr(p) {
+    try {
+      const d = p && p.dictData;
+      if (!d) return '';
+      const s = String(d.att1Desc || '');
+      return s && s !== 'undefined' && s !== 'null' ? s : '';
+    } catch (e) { return ''; }
+  }
   function add(p, bag) {
-    if (!p) return;
+    if (!p) return null;
     const rid = Number(p.raceId), pid = Number(p.id);
-    if (!rid || !pid) return;
+    if (!rid || !pid) return null;
     const k = bag + ':' + pid;
-    if (seen[k]) return;
+    if (seen[k]) return null;
     seen[k] = 1;
-    out.pets.push({raceId: rid, id: pid, name: String(p.name || ''), level: Number(p.level) || 0, power: Number(p.battlePower) || 0, bag: bag});
+    const rec = {raceId: rid, id: pid, name: String(p.name || ''), level: Number(p.level) || 0,
+                 power: Number(p.battlePower) || 0, bag: bag};
+    const attr = readAttr(p);
+    if (attr) rec.attr = attr;
+    const panel = readPanel(p);
+    if (panel) rec.panel = panel;
+    out.pets.push(rec);
+    return rec;
   }
   try {
     const pd = SC.getService('PetDataService');
@@ -78,6 +119,68 @@ SCAN_JS = r"""
       } catch (e) { out.errs.push('vip: ' + (e && e.message || e)); finish(); }
     });
   } catch (e) { out.errs.push('vip svc: ' + (e && e.message || e)); }
+  // 仓库列表只返回简略字段；逐只走 viewSinglePet 只读详情，补齐六维面板与战力。
+  // 高频连续请求会触发服务端限频（表现为回调超时），按 1s 节流并分批延迟重试。
+  try {
+    for (const p of out.pets) {
+      if (p.bag !== 'vip' || p.panel) continue;
+      const k = known[String(p.id)];
+      if (!k) continue;
+      const kp = normalizePanel(k.panel);
+      if (!kp) continue;
+      p.panel = kp;
+      if (!p.power && Number(k.power)) p.power = Number(k.power);
+      if (!p.attr && k.attr) p.attr = String(k.attr);
+    }
+    const pd = SC.getService('PetDataService');
+    const evType = A.PetDataEvent && A.PetDataEvent.VIEW_SINGLE_PET;
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    let pending = out.pets.filter(p => p.bag === 'vip' && (!p.panel || !p.power));
+    if (pending.length && pd && pd.viewSinglePet && evType) {
+      out.panelFetched = 0;
+      out.panelFailed = 0;
+      let requests = 0;
+      const deadline = performance.now() + 300000;
+      const fetchDetail = (id) => new Promise((resolve) => {
+        let done = false;
+        const finish = (v) => {
+          if (done) return;
+          done = true;
+          try { pd.removeEventListener(evType, onEvt); } catch (e3) {}
+          clearTimeout(timer);
+          resolve(v);
+        };
+        const onEvt = (e) => finish((e && e.param && e.param.pet) || null);
+        const timer = setTimeout(() => finish(null), 6000);
+        try {
+          pd.addEventListener(evType, onEvt);
+          pd.viewSinglePet(id);
+        } catch (e2) { finish(null); }
+      });
+      for (let round = 0; round < 3 && pending.length; round++) {
+        if (round > 0) await sleep(round === 1 ? 15000 : 45000);
+        const next = [];
+        for (const item of pending) {
+          if (performance.now() > deadline) { out.errs.push('panels: deadline reached'); pending = []; break; }
+          if (requests++ > 0) await sleep(1000);
+          const detail = await fetchDetail(item.id);
+          const panel = detail && Number(detail.id) === item.id ? readPanel(detail) : null;
+          if (!detail || !panel) { next.push(item); continue; }
+          item.panel = panel;
+          if (Number(detail.level)) item.level = Number(detail.level);
+          if (Number(detail.battlePower)) item.power = Number(detail.battlePower);
+          if (detail.name) item.name = String(detail.name);
+          const attr = readAttr(detail);
+          if (attr) item.attr = attr;
+          out.panelFetched++;
+        }
+        pending = next;
+      }
+      out.panelFailed = pending.length;
+      if (pending.length) out.errs.push('panels: ' + pending.length + ' pets failed');
+    }
+  } catch (e) { out.errs.push('panels: ' + (e && e.message || e)); }
+  try { delete window.__aoqiKnownPanels; } catch (e) {}
   out.nicknameCards = {owned: [], ownedCount: 0, capacity: 0, maxCapacity: 0};
   try {
     const ncs = SC.getService('NNameCardService');
@@ -252,7 +355,52 @@ def fetch_session_cookie(acc: dict) -> str:
     return m.group(1)
 
 
-def fetch_scan(acc: dict, chromium: str | None = None) -> dict:
+def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: int = 4) -> dict:
+    pg.evaluate("(known) => { window.__aoqiKnownPanels = known || {}; }", known_panels or {})
+    val = None
+    pack_ready = False
+    for attempt in range(max_attempts):
+        val = pg.evaluate(SCAN_JS)
+        errs = val.get("errs") or []
+        pack_err = any(str(e).startswith("pack:") for e in errs)
+        nick_err = any(str(e).startswith("nick:") for e in errs)
+        if not pack_err and (val.get("packCount") or 0) > 0:
+            pack_ready = True
+            if not nick_err or attempt == max_attempts - 1:
+                break
+        time.sleep(3)
+    if not pack_ready:
+        errs = "；".join((val or {}).get("errs") or [])
+        raise SystemExit(f"背包精灵数据未就绪：{errs or '未知错误'}")
+    return val
+
+
+def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None) -> dict:
+    """连接已登录浏览器的调试端口扫描，复用现有会话，不重新登录也不关闭浏览器。"""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.connect_over_cdp(cdp_url)
+        pages = []
+        for ctx in browser.contexts:
+            pages.extend(ctx.pages)
+        candidates = [pg for pg in pages if "aoqi.100bt.com" in (pg.url or "")]
+        if not candidates:
+            raise SystemExit(f"{cdp_url} 中没有已打开的奥奇传说页面")
+        pg = None
+        for cand in candidates:
+            try:
+                if cand.evaluate("() => !!(window.AQLib && window.AQLib.ServiceContainer)"):
+                    pg = cand
+                    break
+            except Exception:
+                continue
+        if pg is None:
+            raise SystemExit("奥奇页面尚未加载出游戏框架（AQLib）；请等游戏进入主界面后再试。")
+        return collect_scan_from_page(pg, known_panels, max_attempts=10)
+
+
+def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None = None) -> dict:
     from playwright.sync_api import sync_playwright
 
     sid = fetch_session_cookie(acc)
@@ -289,22 +437,11 @@ def fetch_scan(acc: dict, chromium: str | None = None) -> dict:
             browser.close()
             raise SystemExit("自动登录超时：H5 未加载出游戏框架。")
         time.sleep(11)
-        val = None
-        pack_ready = False
-        for attempt in range(4):
-            val = pg.evaluate(SCAN_JS)
-            errs = val.get("errs") or []
-            pack_err = any(str(e).startswith("pack:") for e in errs)
-            nick_err = any(str(e).startswith("nick:") for e in errs)
-            if not pack_err and (val.get("packCount") or 0) > 0:
-                pack_ready = True
-                if not nick_err or attempt == 3:
-                    break
-            time.sleep(3)
-        if not pack_ready:
+        try:
+            val = collect_scan_from_page(pg, known_panels)
+        except BaseException:
             browser.close()
-            errs = "；".join((val or {}).get("errs") or [])
-            raise SystemExit(f"背包精灵数据未就绪：{errs or '未知错误'}")
+            raise
         browser.close()
     return val
 
@@ -331,8 +468,8 @@ def levenshtein(a: str, b: str) -> int:
     return prev[n]
 
 
-def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
-    """与 docs/owned.js 的 matchPets 保持同一套匹配规则。"""
+def make_lookup():
+    """返回 name -> [sid, ...] 的匹配函数（与 docs/owned.js 的 matchPets 同一套规则）。"""
     idx = json.load(open(INDEX_FILE, encoding="utf-8"))
     by_name: dict[str, list[str]] = {}
     by_alias: dict[str, list[str]] = {}
@@ -390,10 +527,24 @@ def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
         cache[key] = ids
         return ids
 
+    return lookup
+
+
+def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
+    """与 docs/owned.js 的 matchPets 保持同一套匹配规则；同名多形态优先按属性消歧。"""
+    lookup = make_lookup()
+    idx = json.load(open(INDEX_FILE, encoding="utf-8"))
+    idx_attr = {str(r[0]): str(r[3] or "") for r in idx["rows"]}
     owned = set()
     unmatched = []
     for p in pets:
         ids = lookup(p.get("name", ""))
+        if ids and len(ids) > 1:
+            attr = str(p.get("attr") or "")
+            if attr:
+                matched = [sid for sid in ids if idx_attr.get(str(sid), "") == attr]
+                if matched:
+                    ids = matched
         if not ids:
             unmatched.append({
                 "raceId": int(p.get("raceId") or 0),
@@ -405,6 +556,88 @@ def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
         else:
             owned.update(ids)
     return sorted(owned, key=lambda x: int(x)), unmatched
+
+
+def normalize_panel(raw) -> dict | None:
+    """六维面板接受齐全的 life/pa/pd/ma/md/speed；允许 1 级纪念宠的 0 防御，生命须为正。"""
+    if not isinstance(raw, dict):
+        return None
+    panel: dict[str, int | float] = {}
+    for k in PANEL_KEYS:
+        try:
+            v = float(raw.get(k))
+        except (TypeError, ValueError):
+            return None
+        if not (v >= 0) or v in (float("inf"), float("-inf")):
+            return None
+        panel[k] = int(v) if v.is_integer() else v
+    if float(panel["life"]) <= 0:
+        return None
+    return panel
+
+
+def panels_from_pets(pets: list[dict]) -> dict[str, dict]:
+    """把账号精灵的实际六维面板按图鉴 sid 汇总；同名多形态用属性区分，仍不唯一的跳过。"""
+    lookup = make_lookup()
+    idx = json.load(open(INDEX_FILE, encoding="utf-8"))
+    idx_attr = {str(r[0]): str(r[3] or "") for r in idx["rows"]}
+    panels: dict[str, dict] = {}
+    for p in pets:
+        panel = normalize_panel(p.get("panel"))
+        if not panel:
+            continue
+        ids = lookup(p.get("name", "")) or []
+        if len(ids) > 1:
+            attr = str(p.get("attr") or "")
+            if attr:
+                matched = [sid for sid in ids if idx_attr.get(str(sid), "") == attr]
+                if len(matched) == 1:
+                    ids = matched
+        if len(ids) != 1:
+            continue
+        panels[str(ids[0])] = panel
+    return {sid: panels[sid] for sid in sorted(panels, key=lambda x: int(x))}
+
+
+def load_known_panels(owned_file: str, refresh: bool = False) -> dict[str, dict]:
+    """读取上次缓存里仓库精灵的 panel/power/attr，供扫描跳过已取到的详情。"""
+    if refresh or not os.path.exists(owned_file):
+        return {}
+    try:
+        data = json.load(open(owned_file, encoding="utf-8"))
+    except Exception:
+        return {}
+    known: dict[str, dict] = {}
+    for p in data.get("pets") or []:
+        if not isinstance(p, dict) or p.get("bag") != "vip":
+            continue
+        panel = normalize_panel(p.get("panel"))
+        if not panel:
+            continue
+        info: dict = {"panel": panel}
+        if p.get("power"):
+            info["power"] = p["power"]
+        if p.get("attr"):
+            info["attr"] = p["attr"]
+        known[str(p.get("id"))] = info
+    return known
+
+
+def write_panels_file(pets: list[dict], panels_file: str) -> dict[str, dict]:
+    panels = panels_from_pets(pets)
+    os.makedirs(os.path.dirname(os.path.abspath(panels_file)), exist_ok=True)
+    with open(panels_file, "w", encoding="utf-8") as f:
+        json.dump(panels, f, ensure_ascii=False, indent=2)
+    return panels
+
+
+def regen_panels_from_owned(owned_file: str, panels_file: str) -> dict[str, dict]:
+    """只读本地 aoqi-owned.json 的 pets[].panel，按当前图鉴匹配刷新实际面板文件。"""
+    if not os.path.exists(owned_file):
+        raise SystemExit(f"找不到拥有精灵缓存：{owned_file}；先运行一次 python3 scripts/aoqi-scan.py")
+    data = json.load(open(owned_file, encoding="utf-8"))
+    return write_panels_file(data.get("pets") or [], panels_file)
+
 
 def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
     """只读本地 aoqi-owned.json + 已建模清单刷新候选池，不重新登录账号。"""
@@ -429,17 +662,20 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
 
 
 def main() -> None:
-    global LOGIN_DIR, ACCOUNT_FILE, LAST_SCAN_FILE, OWNED_FILE, POOL_FILE
+    global LOGIN_DIR, ACCOUNT_FILE, LAST_SCAN_FILE, OWNED_FILE, POOL_FILE, PANELS_FILE
     ap = argparse.ArgumentParser(description="奥奇传说账号自动登录扫描")
     ap.add_argument("--bind-history", action="store_true", help="从 Chromium 历史提取最新 QQ 登录回调凭据并保存")
     ap.add_argument("--history", help="指定 History 文件路径（配合 --bind-history）")
     ap.add_argument("--login-dir", default=os.environ.get("AOQI_LOGIN_DIR") or DEFAULT_LOGIN_DIR,
                     help="凭据保存目录（默认仓库根目录 .aoqi-login，已被 .gitignore 忽略）")
     ap.add_argument("--out-dir", default=os.environ.get("AOQI_OUT_DIR") or DEFAULT_OUT_DIR,
-                    help="aoqi-owned.json / aoqi-own-pool.json 输出目录（默认仓库根目录）")
+                    help="aoqi-owned.json / aoqi-own-pool.json / aoqi-own-panels.json 输出目录（默认仓库根目录）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径（默认自动查找，也读取 AOQI_CHROMIUM）")
+    ap.add_argument("--cdp", help="已登录浏览器的 CDP 地址（如 http://127.0.0.1:9333），复用现有会话扫描，不重新登录")
+    ap.add_argument("--refresh-panels", action="store_true",
+                    help="忽略缓存，逐只重新读取仓库精灵详情面板（养成/换装后做确认前使用）")
     ap.add_argument("--regen-pool", action="store_true",
-                    help="不登录账号，只用已有 aoqi-owned.json 与已建模清单刷新 aoqi-own-pool.json")
+                    help="不登录账号，只用已有 aoqi-owned.json 与已建模清单刷新候选池与实际面板文件")
     args = ap.parse_args()
 
     LOGIN_DIR = os.path.abspath(args.login_dir)
@@ -448,18 +684,26 @@ def main() -> None:
     out_dir = os.path.abspath(args.out_dir)
     OWNED_FILE = os.path.join(out_dir, "aoqi-owned.json")
     POOL_FILE = os.path.join(out_dir, "aoqi-own-pool.json")
+    PANELS_FILE = os.path.join(out_dir, "aoqi-own-panels.json")
 
     if args.regen_pool:
         if args.bind_history:
             raise SystemExit("--regen-pool 不能和 --bind-history 同时使用")
         pool = regen_pool_from_owned(OWNED_FILE, POOL_FILE)
+        panels = regen_panels_from_owned(OWNED_FILE, PANELS_FILE)
         print(f"候选池已刷新：{len(pool)} 只 → {POOL_FILE}")
+        suffix = "" if panels else "（缓存无 panel 字段，请重新扫描）"
+        print(f"实际面板已刷新：{len(panels)} 只 → {PANELS_FILE}{suffix}")
         return
 
     if args.bind_history:
         bind_from_history(args.history)
-    acc = load_account()
-    scan = fetch_scan(acc, args.chromium)
+    known_panels = load_known_panels(OWNED_FILE, args.refresh_panels)
+    if args.cdp:
+        scan = fetch_scan_cdp(args.cdp, known_panels)
+    else:
+        acc = load_account()
+        scan = fetch_scan(acc, args.chromium, known_panels)
     if scan.get("errs"):
         print("扫描告警：", "；".join(scan["errs"]))
     pets = scan.get("pets") or []
@@ -498,6 +742,8 @@ def main() -> None:
     with open(POOL_FILE, "w", encoding="utf-8") as f:
         json.dump({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool}, f, ensure_ascii=False, indent=2)
 
+    panels = write_panels_file(pets, PANELS_FILE)
+
     os.makedirs(LOGIN_DIR, exist_ok=True)
     with open(LAST_SCAN_FILE, "w", encoding="utf-8") as f:
         json.dump(scan, f, ensure_ascii=False, indent=1)
@@ -507,6 +753,7 @@ def main() -> None:
     era = collections.Counter(p.get("name", "")[:4] if str(p.get("name", "")).startswith("[") else "无时代" for p in pets)
     print(f"扫描完成：{len(pets)} 条（背包 {bags.get('pack', 0)}、仓库 {bags.get('vip', 0)}）")
     print(f"图鉴匹配 {len(owned)} 只，未匹配 {len(unmatched)} 条；已建模候选池 {len(pool)} 只")
+    print(f"实际六维面板：{len(panels)} 只 → {PANELS_FILE}")
     print("时代分布：" + " ".join(f"{k}{v}" for k, v in era.most_common(8)))
     card_names = [str(c.get("name") or f"#{c.get('id', '?')}") for c in cards_info["owned"] if isinstance(c, dict)]
     card_cap = cards_info.get("capacity") or 0

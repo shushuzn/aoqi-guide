@@ -13,3 +13,4 @@ venv/
 .aoqi-login/
 aoqi-owned.json
 aoqi-own-pool.json
+aoqi-own-panels.json
