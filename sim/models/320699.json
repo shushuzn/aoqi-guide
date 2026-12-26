@@ -26,13 +26,13 @@
   },
   "transformed_skills": {
     "normal": {
-      "label": "超杀技预示命轨（通灵）",
+      "label": "预示命轨（通灵）",
       "use": "ma",
       "mult": 2.0,
       "targets": 1
     },
     "super": {
-      "label": "超杀技预示命轨（通灵）",
+      "label": "秘仪·命谕真言（通灵）",
       "use": "ma",
       "mult": 2.0,
       "targets": 1
@@ -67,27 +67,6 @@
           "op": "focus",
           "who": "self",
           "rounds": 0
-        }
-      ]
-    },
-    {
-      "on": "loss_pool_full",
-      "cond": {
-        "per_round_max": [
-          "nvd_loss",
-          3
-        ]
-      },
-      "do": [
-        {
-          "op": "flag",
-          "name": "回气储备",
-          "add": 1
-        },
-        {
-          "op": "flag",
-          "name": "extra_actions",
-          "add": 1
         }
       ]
     }

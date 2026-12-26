@@ -3056,7 +3056,7 @@ def main() -> int:
           all(u.mod_sum("flat_taken", 1) == 5000 for u in b.by_side["A"]),
           str([u.mod_sum("flat_taken", 1) for u in b.by_side["A"]]))
 
-    # 320699 女帝：500% 免疫累计回 8 魂 + 每累计失 100% 生命触发回气储备/连击（每回合至多 3 次）
+    # 320699 女帝：500% 免疫累计回 8 魂
     b = Battle(rules, {}, [(0, "320699")], [(4, "319150")], max_rounds=2)
     nv = [u for u in b.units if u.sid == "320699"][0]
     atk_e = [u for u in b.units if u.sid == "319150"][0]
@@ -3066,21 +3066,6 @@ def main() -> int:
     b._consume_immune(nv, atk_e, 2.5, "测试免疫1")
     b._consume_immune(nv, atk_e, 2.5, "测试免疫2")
     check("女帝: 己阵免疫累计满 500% 回 8 点通灵之魂", nv.soul == 8, str(nv.soul))
-    for _ in range(5):
-        b._fire("loss_pool_full", nv, {"loss": 1.0})
-    check("女帝: 累计失 100% 生命触发回气储备+额外出手，每大回合至多 3 次",
-          nv.flags.get("回气储备") == 3 and nv.flags.get("extra_actions") == 3,
-          f"{nv.flags.get('回气储备')} {nv.flags.get('extra_actions')}")
-    b.round = 2
-    nv.immune = 0
-    nv.hp = nv.max_hp
-    nv.used["_loss_pool"] = nv.max_hp * 0.99
-    nv.flags.pop("回气储备", None)
-    nv.flags.pop("extra_actions", None)
-    b._hit(atk_e, nv, {"mult": 1.0}, "normal")
-    check("女帝: 受击掉血跨过 100% 生命上限阈值触发 loss_pool_full",
-          nv.flags.get("回气储备") == 1 and nv.flags.get("extra_actions") == 1,
-          f"{nv.flags.get('回气储备')} {nv.flags.get('extra_actions')}")
 
     # --- 第 16 批：15 只整段建模（同技能组变体 + 新技能组）---
     batch16 = ["318784", "318873", "318952", "319145", "319274", "319312", "319530",
@@ -3175,6 +3160,136 @@ def main() -> int:
     nd.soul = 0
     b._fire("round_end", ll)
     check("破晓魔王·莉莉丝: [因果魔心]回合结束令己阵通灵之魂+2", nd.soul == 2, str(nd.soul))
+
+
+    # --- 第 17 批：15 只整段建模（同技能组变体 + 新技能组）---
+    batch17 = ["318913", "318951", "319089", "319092", "319277", "319423", "319462",
+               "319464", "319497", "319553", "319555", "319557", "319558", "319563", "320023"]
+    check("models: 第 17 批已入 models/", all(x in sp for x in batch17))
+    check("models: 第 17 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch17))
+    check("女帝模型不含技能原文未载的损失生命触发",
+          all(tr.get("on") != "loss_pool_full" for sid in ("320023", "320024", "320699")
+              for tr in sp[sid].get("triggers", [])))
+
+    # 319563 薄伽丘三形态：受伤降低 30%，超杀后自身 60% 基础生命灵盾（3 次）
+    b = Battle(rules, {}, [(4, "319563")], [(4, "319150")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    bg = [u for u in b.units if u.sid == "319563"][0]
+    b._fire("battle_start", bg)
+    check("终骸噬神·薄伽丘: 进战受伤降低 30%", abs(bg.mod_sum("taken", 1) + 0.3) < 1e-6,
+          str(bg.mod_sum("taken", 1)))
+    hp0 = bg.max_hp
+    for _ in range(4):
+        b._fire("after_act", bg, {"kind": "super", "target": None, "targets": []})
+    check("终骸噬神·薄伽丘: 超杀后 60% 灵盾至多 3 次",
+          abs(bg.shield - 0.6 * hp0 * 3) < 1, f"{bg.shield:.0f} vs {0.6 * hp0 * 3:.0f}")
+
+    # 319553 瑟柏娜三形态：固伤降低 2000；首次通灵横排首位各获固伤降低 1000
+    b = Battle(rules, {}, [(0, "319553"), (3, "319464"), (6, "319462")],
+               [(4, "319150")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    sb = [u for u in b.units if u.sid == "319553"][0]
+    b._fire("battle_start", sb)
+    check("瑟柏娜: 进战固伤降低 2000", sb.mod_sum("flat_taken", 1) == 2000,
+          str(sb.mod_sum("flat_taken", 1)))
+    a_alls = [u for u in b.by_side["A"] if u.sid in ("319553", "319464", "319462")]
+    base_ft = {u.uid: u.mod_sum("flat_taken", 1) for u in a_alls}
+    b._fire("after_transmigrate", sb, {"consumed": 12})
+    b._fire("after_transmigrate", sb, {"consumed": 12})
+    check("瑟柏娜: 首次通灵横排首位各永久固伤降低 1000（不重复叠加）",
+          all(u.mod_sum("flat_taken", 1) - base_ft[u.uid] == 1000 for u in a_alls)
+          and sb.soul_cfg["threshold"] == 12,
+          str([u.mod_sum("flat_taken", 1) - base_ft[u.uid] for u in a_alls]))
+
+    # 319555 圣主：受伤降低 40%，超杀降敌阵 2 魂 + 自身 30% 灵盾（3 次）
+    b = Battle(rules, {}, [(0, "319555")], [(0, "320023")], max_rounds=1)
+    sz = [u for u in b.units if u.sid == "319555" and u.side == "A"][0]
+    foe = [u for u in b.units if u.sid == "320023" and u.side == "B"][0]
+    tank(sz)
+    b._fire("battle_start", sz)
+    check("咫尺沐光·圣主: 进战受伤降低 40%", abs(sz.mod_sum("taken", 1) + 0.4) < 1e-6,
+          str(sz.mod_sum("taken", 1)))
+    foe.soul = 6
+    hp0 = sz.max_hp
+    b._fire("after_act", sz, {"kind": "super", "target": foe, "targets": [foe]})
+    check("咫尺沐光·圣主: 超杀降敌阵 2 魂并获 30% 灵盾",
+          foe.soul == 4 and abs(sz.shield - 0.3 * hp0) < 1,
+          f"{foe.soul} {sz.shield:.0f}")
+    for _ in range(3):
+        b._fire("after_act", sz, {"kind": "super", "target": foe, "targets": [foe]})
+    check("咫尺沐光·圣主: 超杀灵盾至多 3 次", abs(sz.shield - 0.9 * hp0) < 1,
+          f"{sz.shield:.0f} vs {0.9 * hp0:.0f}")
+
+    # 319092 希望：超杀后自身回 30% 生命（3 次）；每 4 回合结束回 30% 生命（5 次）
+    b = Battle(rules, {}, [(0, "319092")], [(4, "319150")], max_rounds=1)
+    xw = [u for u in b.units if u.sid == "319092"][0]
+    hp0 = xw.max_hp
+    xw.hp = 1.0
+    for _ in range(4):
+        b._fire("after_act", xw, {"kind": "super", "target": None, "targets": []})
+    check("圣绽希望·夏因: 超杀后回 30% 生命至多 3 次",
+          abs(xw.hp - (1.0 + 0.9 * hp0)) < 1, f"{xw.hp:.0f}")
+    xw.hp = 1.0
+    b.round = 3
+    b._fire("round_end", xw)
+    check("圣绽希望·夏因: 第 3 回合不触发四回合回血", abs(xw.hp - 1.0) < 1e-6, f"{xw.hp:.1f}")
+    b.round = 4
+    b._fire("round_end", xw)
+    check("圣绽希望·夏因: 每 4 回合结束回 30% 生命",
+          abs(xw.hp - (1.0 + 0.3 * hp0)) < 1, f"{xw.hp:.0f}")
+
+    # 318951 炼金：进战 200 格挡之力（记录），超杀后令目标超杀封印 1 次出手
+    b = Battle(rules, {}, [(0, "318951")], [(4, "319150")], max_rounds=1)
+    lj = [u for u in b.units if u.sid == "318951"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", lj)
+    check("夺宝之路·炼金: 进战记录 200 点格挡之力", lj.flags.get("格挡之力") == 200,
+          str(lj.flags))
+    b._fire("after_act", lj, {"kind": "super", "target": foe, "targets": [foe]})
+    check("夺宝之路·炼金: 超杀后令目标获得超杀封印",
+          foe.flags.get("超杀封印") == 1, str(foe.flags))
+
+    # 319423 女娲：全阵五维/生命 +50000、伤害 +25%、受伤 -20%；5 草/无极触发 5 次生灵赐福；
+    # 超杀后二段连击 +2 且仅 1 次；攻击神攻目标前固伤提升 800
+    b = Battle(rules, {}, [(0, "319423"), (1, "319277"), (2, "318951"),
+                           (3, "319553"), (4, "320764")], [(4, "319314")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    nw = [u for u in b.units if u.sid == "319423" and u.side == "A"][0]
+    foe = [u for u in b.units if u.sid == "319314" and u.side == "B"][0]
+    b._fire("battle_start", nw)
+    check("仙女座·女娲: 英雄技全阵五维/生命+50000、伤害+25%、受伤-20%",
+          abs(nw.st["pa"] - (sp["319423"]["stats"]["pa"] + 50000)) < 1
+          and abs(nw.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and abs(nw.mod_sum("taken", 1) + 0.2) < 1e-6,
+          f"{nw.st['pa']} {nw.mod_sum('dealt', 1)} {nw.mod_sum('taken', 1)}")
+    check("仙女座·女娲: 己阵神草/神无极≥5 触发 5 次生灵赐福标记",
+          sum(u.flags.get("生灵赐福", 0) for u in b.by_side["A"]) == 5,
+          str([u.flags.get("生灵赐福", 0) for u in b.by_side["A"]]))
+    b.round = 1
+    b._fire("before_act", nw, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("仙女座·女娲: 攻击神攻目标前固伤提升 800",
+          abs(nw.mod_sum("flat", 1) - 800) < 1e-6, str(nw.mod_sum("flat", 1)))
+    b._fire("after_act", nw, {"kind": "super", "target": foe, "targets": [foe]})
+    b._fire("after_act", nw, {"kind": "super", "target": foe, "targets": [foe]})
+    check("仙女座·女娲: 超杀后二段连击额外出手 2 次且仅 1 次",
+          nw.flags.get("extra_actions") == 2 and sp["319423"].get("extra_action_cap") == 2,
+          str(nw.flags.get("extra_actions")))
+
+    # 320023 女帝：通灵后 200%、进战集中、12 魂、免疫累计 500% 回 8 魂
+    b = Battle(rules, {}, [(0, "320023")], [(4, "319150")], max_rounds=1)
+    nd = [u for u in b.units if u.sid == "320023"][0]
+    b._fire("battle_start", nd)
+    check("神寓天命·女帝: 通灵形态 200%、进战集中、12 魂/500% 回 8 魂",
+          sp["320023"]["transformed_skills"]["normal"]["mult"] == 2.0
+          and sp["320023"]["transformed_skills"]["super"]["mult"] == 2.0
+          and nd.focus_until is not None
+          and nd.soul_cfg["threshold"] == 12
+          and nd.soul_cfg["immune_pool"] == {"threshold": 500, "soul_gain": 8},
+          f"{nd.focus_until} {nd.soul_cfg}")
 
     print()
     print()
