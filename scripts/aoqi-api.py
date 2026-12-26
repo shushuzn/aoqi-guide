@@ -718,7 +718,7 @@ def _emit(payload, args) -> None:
     out = getattr(args, "out", None)
     if out:
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        with open(out, "w", encoding="utf-8") as f:
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
             f.write(text + "\n")
         print(os.path.abspath(out))
     else:
@@ -881,7 +881,7 @@ def cmd_dump_catalog(args) -> int:
     }
     out = os.path.abspath(args.out or CATALOG_FILE)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
         json.dump(cat, f, ensure_ascii=False, indent=1)
         f.write("\n")
     n_methods = sum(len(s.get("methods") or {}) for s in cat["services"].values())
