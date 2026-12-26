@@ -4852,6 +4852,7 @@ def main() -> int:
     # 万化唯心挑战模式：精英狩猎/心象/标记连携/3回合结束
     test_wanghua_heart_elite_rules()
     test_confirm_gate_helpers()
+    test_stargod_sim()
 
     print()
     print()
@@ -4978,6 +4979,53 @@ def test_confirm_gate_helpers():
         check("confirm: 模拟未过门槛时返回失败退出码并写出结构化结果",
               rc == 2 and data["verdict"] == "failed" and data["clears_threshold"] is False
               and data["total_survive_a"] < data["threshold"], str(data))
+
+
+def test_stargod_sim():
+    """星神模拟：属性已在面板不重复加；只接入确定性开局气势，且神攻 150 气势门槛生效。"""
+    from stargod import star_god_flags, star_god_start_rage, start_rage_of_entry
+    check("星神: 气吞山河 1级+25 / 6级封顶+50",
+          start_rage_of_entry({"name": "气吞山河", "level": 1}) == 25
+          and start_rage_of_entry({"name": "气吞山河", "level": 6}) == 50, "")
+    check("星神: 气贯星河 1级+30 / 6级+80 封顶",
+          start_rage_of_entry({"name": "气贯星河", "level": 1}) == 30
+          and start_rage_of_entry({"name": "气贯星河", "level": 6}) == 80, "")
+    check("星神: 未知/无数值星神不臆造效果",
+          star_god_start_rage([{"name": "诛敌不息", "level": 8}]) == 0, "")
+    check("星神: 只输出开局气势 flag",
+          star_god_flags([{"name": "气吞山河", "level": 8}]) == {"开局势能": 50}, "")
+
+    def spec(role):
+        return {"name": "测试" + role, "attr": "神无极", "role": role,
+                "stats": {"life": 100000, "pa": 1000, "pd": 0, "ma": 0, "md": 0, "speed": 10},
+                "normal": {"label": "普攻", "use": "pa", "mult": 1.0, "targets": 1},
+                "super": {"label": "超杀", "use": "pa", "mult": 2.0, "targets": 1},
+                "notes": "test"}
+    tiny = {"spirits": {"t1": spec("神平衡"), "t2": spec("神攻"), "e": spec("神平衡")}}
+    enemy = [(4, "e")]
+    # 同为神平衡：带气吞山河 → 第 1 回合 100 气势，可超杀
+    b = Battle(tiny, {"own_stargod": {"t1": [{"name": "气吞山河", "level": 8}]}},
+               [(0, "t1")], enemy, max_rounds=1)
+    u = [x for x in b.units if x.sid == "t1"][0]
+    check("星神: 面板不被重复叠属性", abs(u.max_hp - 100000) < 1, str(u.max_hp))
+    b.round = 1
+    b._take_turn(u)
+    check("星神: 神平衡带气吞山河第1回合超杀",
+          any(" x2 " in l for l in b.logs) and not any(" x1 " in l for l in b.logs), str(b.logs))
+    # 神攻 150 门槛：气吞山河 +50 仍不足 → 第 1 回合普攻
+    b = Battle(tiny, {"own_stargod": {"t2": [{"name": "气吞山河", "level": 8}]}},
+               [(0, "t2")], enemy, max_rounds=1)
+    u = [x for x in b.units if x.sid == "t2"][0]
+    b.round = 1
+    b._take_turn(u)
+    check("星神: 神攻带气吞山河第1回合仍普攻（130<150）",
+          any(" x1 " in l for l in b.logs) and not any(" x2 " in l for l in b.logs), str(b.logs))
+    # 不带星神 → 第 1 回合普攻
+    b = Battle(tiny, {}, [(0, "t1")], enemy, max_rounds=1)
+    u = [x for x in b.units if x.sid == "t1"][0]
+    b.round = 1
+    b._take_turn(u)
+    check("星神: 无星神第1回合普攻", any(" x1 " in l for l in b.logs), str(b.logs))
 
 
 if __name__ == "__main__":

@@ -112,9 +112,14 @@ sim/
 # 不重新登录账号，只读 aoqi-owned.json 与已建模清单刷新候选池和实际面板
 python3 scripts/aoqi-scan.py --regen-pool
 
-# 单关搜索（万化唯心关卡自动按存活数打分，可传入实际面板/初始 flag）
+# 从培养快照导出模拟器输入（实际六维面板 + 星神槽位，全部写仓库外）
+python3 scripts/aoqi-sim-profile.py --state ../aoqi-cultivation-state.json \
+    --stargod-state ../aoqi-stargod-state.json --out-dir ../aoqi-sim-profile
+
+# 单关搜索（万化唯心关卡自动按存活数打分，可传入实际面板/星神/初始 flag）
 python3 sim/solve.py --stage wanhua1 --own-file aoqi-own-pool.json \
-    --panel-file aoqi-own-panels.json --flags-file flags.json --out /tmp/wanhua1.json
+    --panel-file ../aoqi-sim-profile/panels.json --stargod-file ../aoqi-sim-profile/stargods.json \
+    --flags-file flags.json --out /tmp/wanhua1.json
 
 # 各关汇总确认：lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}
 python3 sim/confirm.py --own-file aoqi-own-pool.json \
@@ -122,6 +127,8 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 ```
 
 - `aoqi-own-panels.json` 由 `scripts/aoqi-scan.py` 从游戏内 `PetDataService` 的 `battleProperty` 导出（`{sid: {life, pa, pd, ma, md, speed}}`；养成或换装后用 `--refresh-panels` 重取）；旧缓存没有面板时 `confirm.py` 仍会按缺口退回 `provisional`。
+- `scripts/aoqi-sim-profile.py` 从 `aoqi-cultivation-state.json` 导出六维完整的 `panels.json`，并从 `aoqi-stargod-state.json` 按同一批 sid 导出 `stargods.json`（槽位、星神名、品质、等级）；输出目录放仓库外，不写账号数据入仓。
+- `--stargod-file` 目前只接入面板之外的确定性**开局气势**：气吞山河（金星）与气贯星河（红星），按职业门槛判定第 1 大回合能否超杀（神攻 150，其余 100）。星神提供的生命/攻防/速度已经含在 `--panel-file` 实际面板里，**不会重复叠加**；概率类星神、天煞孤星及未取得精确数值的星神暂不硬猜，原槽位保留在 `stargods.json` 中。
 
 - 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。
 - 退出码 `0` 仅在**全部关卡过关、累计存活达标且参战精灵六维面板均有实际覆盖**时返回（`confirmed`）；
@@ -155,11 +162,12 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 | --- | --- |
 | 伤害公式 | `伤害 = 倍率 × (攻 − 防) + 5% 攻`，再 × 克制(1.5/1/0.5) × (1+伤害提升) × (1−受伤降低)；显式必暴时再 ×(2.0+暴伤提升)。倍率/加成叠乘。来源见 `sources.md` 的 B 站数值帖（神运口径，灵初沿用） |
 | 随机 | **不算随机暴击 / 随机格挡 / 闪避 / 命中**（确定性模型，取期望 0）；显式 `[暴击蓄力·100%]` 必暴按 2 倍、`[暴伤提升]` 按 +倍率结算，`[格挡之力]` 按消耗点数确定性减伤 50% |
-| 气势 | 第 1 大回合普攻，第 2 大回合起每大回合超杀（对应灵初标准被动「大回合开始恢复满气势，第 1 回合除外」）；带[回气储备]时第 1 回合也超杀 |
+| 气势 | 基础起始 50；第 1 大回合普攻，第 2 大回合起每大回合超杀（对应灵初标准被动「大回合开始恢复满气势，第 1 回合除外」）；带[回气储备]时第 1 回合也超杀；星神「气吞山河」+50 / 「气贯星河」+80 按 `--stargod-file` 计入，神攻需 150 其余需 100 才可在第 1 回合超杀 |
 | 灵初标准被动 | `load_models()` 按官方原文固定条款派生 `passive_flags`（不自动抽数值）：显式完整展开句「免疫初级负面效果、控制技，受到的非直接伤害降为0」或「拥有[灵初被动]」→ `standard_passive`；另记录 `primary_negative_immune`/`control_immune`/`non_direct_immune` 与显式「免疫无法行动效果」→ `immune_unstoppable`、含[龙尊觉醒]→ `dragon_lord_awakening`。标准被动对旧式初级负面/控制技仅保留标记（当前模型没有此类效果来源，未做行为拦截），不免疫灵初负面/高级负面（[灵力枷锁]等 `stun`、[灵力迷惑]、[超杀封印]、[受伤提升]、[疗愈衰减]、[强化消除]、[崩甲]等）与毁灭伤害（`true_damage`/`dot`）；`non_direct_damage` 才会被「非直接伤害降为0」免疫。原文明确免疫无法行动的精灵（如 318778/318786/316481）由 `immune_unstoppable` 屏蔽 `stun`。早期模型 `notes` 里「免疫初级负面/控制/非直接伤害降0/气势机制未建模」是当时单模型未手写时的记录，现在由引擎统一基线处理，边界以本表为准 |
 | 出手顺序 | 速度降序；同速己阵先 |
 | 目标策略 | 默认「血最少优先」（`--policy kill`），另有 `threat`（打攻最高）/ `soul`（先打通灵师） |
-| 面板 | 敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成）；攻防截图没给，用图鉴极限属性 |
+| 面板 | 己方：`--panel-file` 覆盖实际六维（含星神等属性养成）；敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成），攻防截图没给，用图鉴极限属性 |
+| 星神 | 属性加成由实际面板承载，不重复加；确定性开局气势由 `sim/stargod.py` + `--stargod-file` 接入；暴击/格挡/闪避/命中/破击、天煞孤星与尚未取得精确数值的星神未纳入确定性模拟 |
 | 神运生命归一 | 神运时代图鉴 life 比灵初小 10 倍（22 万 vs 220 万）→ 神运精灵（奈非利塔/龙神/炼金/哆啦）生命 ×10 |
 | 未建模项 | 逐只写在各自模型文件的 `notes` 里（例如概率项、契约召唤、[星月同辉] 等） |
 | 龙尊觉醒 | 战斗开始前对己阵有 `dragon_lord_awakening` 被动的阵营，按龙尊精灵（`dragon_lord: true` 或名称含龙尊/年费名）的极限战力 `power` 取前 2 名赋 `[龙尊权能]` flag |

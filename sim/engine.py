@@ -25,6 +25,8 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from stargod import star_god_flags
+
 # ---------------------------------------------------------------------------
 # 属性克制（与 docs/data.js 的 affinity.counters 同源；神无极不克不被克）
 # ---------------------------------------------------------------------------
@@ -250,6 +252,12 @@ class Battle:
                     spec = {f: 1 for f in spec}
                 for fname, fv in spec.items():
                     u.flags[fname] = int(fv)
+        # 星神只接入面板之外的确定性效果（目前为开局气势）；属性已含在实际面板，不重复加
+        for u in self.by_side["A"]:
+            entries = (stage.get("own_stargod") or {}).get(u.sid)
+            if entries:
+                for fname, fv in star_god_flags(entries).items():
+                    u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
         self._stage_rule_applied = False
         self.counter_pool = {"A": 0.0, "B": 0.0}   # 属性克制的攻击伤害累计（% 倍率）
         self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次
@@ -2047,6 +2055,10 @@ class Battle:
             self._log(f"R{self.round} {u.name}[{u.side}] 无法行动（剩余 {u.stun}）")
             return
         kind = "super" if self.round >= 2 else "normal"
+        if kind == "normal" and self.round == 1 and u.flags.get("开局势能", 0) > 0:
+            need = 150 if "神攻" in u.role else 100
+            if 50 + u.flags["开局势能"] >= need:
+                kind = "super"
         if kind == "normal" and u.flags.get("回气储备", 0) > 0:
             u.flags["回气储备"] -= 1   # [回气储备]：出手前气势不足 100 则恢复至 100 → 第 1 回合也能超杀
             kind = "super"

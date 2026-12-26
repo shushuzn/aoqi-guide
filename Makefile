@@ -30,6 +30,7 @@ test:
 	$(PYTHON) tests/test_aoqi_cultivate.py
 	$(PYTHON) tests/test_aoqi_cultivate_pareto.py
 	$(PYTHON) tests/test_aoqi_cultivate_pareto_auto.py
+	$(PYTHON) tests/test_aoqi_sim_profile.py
 	$(PYTHON) tests/test_sim.py
 
 data-check:

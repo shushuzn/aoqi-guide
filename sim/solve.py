@@ -374,6 +374,7 @@ def main(argv=None):
     ap.add_argument("--enemy", default=None, help="敌阵覆盖：'0:319150,1:319059,...'（cell:sid）")
     ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, pd, ma, md, speed}}")
     ap.add_argument("--flags-file", default=None, help="己方初始 flag JSON：{sid: [flag, ...]} 或 {sid: {flag: 层数}}")
+    ap.add_argument("--stargod-file", default=None, help="己方星神槽位 JSON：{sid: [{name, level, ...}]}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--slots", type=int, default=None, help="上阵数量，默认读 stage.constraints.own_slots")
     ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul"])
     ap.add_argument("--restarts", type=int, default=8)
@@ -391,6 +392,9 @@ def main(argv=None):
     if args.flags_file:
         with open(args.flags_file, "r", encoding="utf-8") as f:
             stage["own_flags"] = {str(k): v for k, v in json.load(f).items()}
+    if args.stargod_file:
+        with open(args.stargod_file, "r", encoding="utf-8") as f:
+            stage["own_stargod"] = {str(k): v for k, v in json.load(f).items()}
     if args.enemy:
         enemy = parse_enemy(args.enemy)
     else:

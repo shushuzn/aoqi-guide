@@ -76,6 +76,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── aoqi-cultivate-pareto-auto.py # 按帕累托前沿自动逐项培养精灵，材料不足或培养完毕即停（默认只读）
 │   ├── aoqi-cultivate.py    # 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉 / 元魂 / 专精 / 装备）：默认只读预览，显式 --apply 写入并回读校验
 │   ├── aoqi-stargod-scan.py # 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与库存
+│   ├── aoqi-sim-profile.py  # 从培养/星神快照导出模拟器输入（实际面板 + 星神槽位，仓库外）
 │   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
 │   ├── aoqi-pet-organize.py # 按时代整理精灵背包与仓库：默认只读预览，显式 --apply 执行接口转移
 │   ├── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
@@ -242,6 +243,7 @@ python3 scripts/aoqi-scan.py --cdp http://127.0.0.1:9333
 - 凭证保存在 `.aoqi-login/account.json`（权限 600，含 `secretCode` 等登录凭据，已由 `.gitignore` 忽略），**不要提交到仓库**。
 - 扫描同时记录每只精灵的 `panel`（实际六维 `life/pa/pd/ma/md/speed`）：背包精灵直接读 `PetDataService.getMyPets` 的 `battleProperty`；仓库列表只给简略字段，逐只走 `PetDataService.viewSinglePet` 只读详情补齐（服务端会限频，脚本按只节流并分批重试）。养成或换装后可用 `--refresh-panels` 忽略缓存重取。
 - `aoqi-own-panels.json` 是 `{sid: {life, pa, pd, ma, md, speed}}` 映射，可直接作为 `sim/solve.py --panel-file` 与 `sim/confirm.py --panel-file` 的输入；`--regen-pool` 会同时按当前图鉴重新匹配候选池与该面板文件。名称匹配到多个形态时用游戏字典属性（`att1Desc` 对比图鉴属性列）消歧。
+- 想让模拟器带上星神：用 `scripts/aoqi-sim-profile.py --state <培养快照> --stargod-state <星神快照> --out-dir <仓库外目录>` 导出 `panels.json` 与 `stargods.json`，求解时同时传 `--panel-file`、`--stargod-file`。星神属性已含在实际面板里不重复加，目前额外模拟确定性开局气势（气吞山河 / 气贯星河）；其余星神口径见 `sim/README.md`。
 - 扫描会同时通过 `NNameCardService` 读取昵称卡图鉴定义与 `myMaterialsMap` 已拥有列表，并把结果写入 `aoqi-owned.json` 的 `nicknameCards` 字段（含卡名、数量、容量等）；终端会打印已拥有昵称卡清单。
 - 可用 `--login-dir` / `--out-dir` / `--chromium`（或环境变量 `AOQI_LOGIN_DIR` / `AOQI_OUT_DIR` / `AOQI_CHROMIUM`）覆盖默认路径；默认扫描输出到仓库根目录的 `aoqi-owned.json`、`aoqi-own-pool.json` 与 `aoqi-own-panels.json`（含账号数据，均已在 `.gitignore` 忽略，不入库）。
 - 若登录凭据失效，重新扫码登录后执行一次 `--bind-history` 即可更新。
