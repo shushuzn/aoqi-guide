@@ -4774,6 +4774,22 @@ def main() -> int:
           abs((hp0 - front_b.hp) - rx2.top_atk() * 0.25) < 1.0,
           f"loss={hp0 - front_b.hp:,.0f} exp={rx2.top_atk() * 0.25:,.0f}")
 
+    # 万化唯心第一关敌阵模型：加载与关键超杀效果
+    for eid in ("7213", "7200", "7588", "7211", "7238", "7094", "7217", "7170"):
+        check(f"敌方模型 {eid}: 已进入模拟器模型集", eid in sp, f"missing={eid}")
+    bz = Battle(rules, {}, [(0, "318792"), (1, "318875"), (2, "316481")],
+                [(0, "7213")], max_rounds=1)
+    e7213 = bz.by_side["B"][0]
+    for a in bz.by_side["A"]:
+        a.hp = 1e12
+        a.flags["格挡之力"] = 500
+    bz.round = 2
+    bz._take_turn(e7213)
+    gb = sorted(a.flags.get("格挡之力", 0) for a in bz.by_side["A"])
+    check("敌方7213: 超杀前移除目标400格挡之力并造成毁灭伤害/降魂2",
+          gb[0] == 100.0 and all(a.hp < 1e12 for a in bz.by_side["A"]),
+          f"guards={gb}")
+
     print()
     print()
     if FAILS:
