@@ -71,11 +71,36 @@ def sim_dir() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def _passive_flags_from_skills(skills: list) -> dict:
+    """从官方技能原文识别共享的「灵初被动 / 标准被动」标记。
+
+    只识别原文中固定的被动条款（不抽取任何数值、不做自动翻译）：
+    - `拥有[灵初被动]` 按官方释义展开为完整标准被动；
+    - 完整展开句「免疫初级负面效果、控制技，受到的非直接伤害降为0」；
+    - 旧式/特殊被动分别保留「免疫初级负面」「免疫控制技」「非直接伤害降为0」「免疫无法行动」标记。
+    注意：灵初负面（[灵力枷锁]/[灵力迷惑]/[超杀封印]/[受伤提升]/[强化消除]等）、
+    高级负面（[崩甲]）与毁灭伤害（true_damage / 持续毁灭伤害 dot）不在标准被动免疫范围内。
+    """
+    text = "\n".join(str(sk.get("effect") or "") for sk in skills or [])
+    implicit = "拥有[灵初被动]" in text
+    full_clause = "免疫初级负面效果、控制技，受到的非直接伤害降为0" in text
+    return {
+        "standard_passive": bool(implicit or full_clause),
+        "primary_negative_immune": bool(implicit or "免疫初级负面效果" in text),
+        "control_immune": bool(implicit or "免疫控制技" in text
+                               or "免疫初级负面效果、控制技" in text),
+        "non_direct_immune": bool(implicit or "受到的非直接伤害降为0" in text),
+        "immune_unstoppable": ("免疫无法行动效果" in text
+                               or "免疫无法行动" in text
+                               or "免疫控制技、无法行动效果" in text),
+    }
+
+
 def load_models() -> dict:
     """读 sim/models/ 下「每只精灵一份」的模型文件，合成引擎用的 rules 结构。
 
     每只精灵一个文件（sim/models/<sid>.json），内含整段技能原文 + 逐只人工翻译的可执行模型；
-    不再有自动翻译或批量规则包。
+    不再有自动翻译或批量规则包。标准被动标记从原文固定条款识别，写入 spec 的 passive_flags 字段。
     """
     d = os.path.join(sim_dir(), "models")
     spirits: dict = {}
@@ -85,6 +110,7 @@ def load_models() -> dict:
         m = load_json(os.path.join(d, fn))
         sid = str(m.get("sid") or fn[:-5])
         spec = dict(m)
+        spec["passive_flags"] = _passive_flags_from_skills(m.get("skills") or [])
         spec.pop("skills", None)      # 原文留作对照，不进引擎
         spec.pop("sid", None)
         spirits[sid] = spec
@@ -142,6 +168,12 @@ class Unit:
     acted_round: int = -1
     first_death: bool = False
     in_trans_turn: bool = False
+    # 共享被动（由 load_models 从官方原文固定条款识别）
+    standard_passive: bool = False
+    primary_negative_immune: bool = False
+    control_immune: bool = False
+    non_direct_immune: bool = False
+    immune_unstoppable: bool = False
 
     # ---- 派生 ----
     @property
@@ -227,9 +259,15 @@ class Battle:
                 if k in st:
                     st[k] = float(v)
         attr = self.attr_override.get((side, sid), spec["attr"])
+        pf = spec.get("passive_flags") or {}
         u = Unit(
             uid=self._uid, sid=sid, side=side, cell=cell, name=spec["name"],
             attr=attr, role=spec["role"], power=spec.get("power", 0), st=st,
+            standard_passive=bool(pf.get("standard_passive")),
+            primary_negative_immune=bool(pf.get("primary_negative_immune")),
+            control_immune=bool(pf.get("control_immune")),
+            non_direct_immune=bool(pf.get("non_direct_immune")),
+            immune_unstoppable=bool(pf.get("immune_unstoppable")),
         )
         self._uid += 1
         u.hp = u.st["life"]
@@ -939,7 +977,11 @@ class Battle:
                 t.shield += unit.max_hp * float(op["pct"])
         elif kind == "stun":
             # `n` 在 who 选择里是目标个数；`turns` 为每个目标叠加的无法行动次数（不写按 n）
+            # [灵力枷锁] 属灵初负面，标准被动不免疫；仅原文明确「免疫无法行动效果」的精灵免疫。
             for t in targets:
+                if t.immune_unstoppable:
+                    self._log(f"R{self.round} {t.name}[{t.side}] 免疫无法行动")
+                    continue
                 t.stun += int(op.get("turns", op.get("n", 1)))
                 self._on_stunned(t)
         elif kind == "break_armor":
@@ -1198,6 +1240,25 @@ class Battle:
                 t.hp -= (dmg - absorbed)
                 self._check_focus_removal(t)
                 self._log(f"R{self.round} {unit.name} 毁灭伤害→{t.name} {dmg:,.0f} hp={max(0, t.hp):,.0f}")
+                if t.hp <= 0:
+                    self._kill(t, unit)
+        elif kind == "non_direct_damage":
+            # 非直接伤害（预留 op）：按与真伤同口径作引擎约定，但会被「受到的非直接伤害降为0」免疫。
+            # 当前模型未把任何技能归类为此 op；[灵力枷锁]等灵初负面与毁灭伤害都不走这里。
+            for t in targets:
+                if not t.alive:
+                    continue
+                if t.non_direct_immune:
+                    self._log(f"R{self.round} {t.name}[{t.side}] 受到的非直接伤害降为0")
+                    continue
+                dmg = unit.top_atk() * float(op.get("v", 1.0))
+                if op.get("split") and targets:
+                    dmg /= len(targets)
+                absorbed = min(t.shield, dmg)
+                t.shield -= absorbed
+                t.hp -= (dmg - absorbed)
+                self._check_focus_removal(t)
+                self._log(f"R{self.round} {unit.name} 非直接伤害→{t.name} {dmg:,.0f} hp={max(0, t.hp):,.0f}")
                 if t.hp <= 0:
                     self._kill(t, unit)
         elif kind == "link":

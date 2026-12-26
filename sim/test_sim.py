@@ -4279,6 +4279,92 @@ def main() -> int:
           and ly3.flags.get("力量试炼") == 0,
           f"link={b2.link_gained['A']} king={ly3.flags.get('力量之王', 0)} trial={ly3.flags.get('力量试炼')}")
 
+    # --- 灵初标准被动（引擎统一基线）---
+    pf_std = sp["320662"].get("passive_flags", {})
+    pf_implicit = sp["320851"].get("passive_flags", {})
+    pf_none = sp["319696"].get("passive_flags", {})
+    pf_old = sp["318778"].get("passive_flags", {})
+    pf_gold = sp["318786"].get("passive_flags", {})
+    pf_316481 = sp["316481"].get("passive_flags", {})
+    check("标准被动标记: 显式完整展开句识别为标准被动",
+          bool(pf_std.get("standard_passive"))
+          and bool(pf_std.get("primary_negative_immune"))
+          and bool(pf_std.get("control_immune"))
+          and bool(pf_std.get("non_direct_immune")), str(pf_std))
+    check("标准被动标记: 拥有[灵初被动]识别为标准被动",
+          bool(pf_implicit.get("standard_passive"))
+          and bool(pf_implicit.get("non_direct_immune")), str(pf_implicit))
+    check("标准被动标记: 原文无被动不获得标准被动",
+          not any(bool(v) for v in pf_none.values()), str(pf_none))
+    check("标准被动标记: 旧式反弹免疫/免疫无法行动分别记录",
+          bool(pf_old.get("primary_negative_immune"))
+          and bool(pf_old.get("immune_unstoppable"))
+          and not bool(pf_old.get("standard_passive"))
+          and not bool(pf_old.get("non_direct_immune")), str(pf_old))
+    check("标准被动标记: 标准被动+显式免疫无法行动可同时存在",
+          bool(pf_gold.get("standard_passive"))
+          and bool(pf_gold.get("immune_unstoppable")), str(pf_gold))
+    check("标准被动标记: 「免疫控制技、无法行动效果」识别为免疫无法行动",
+          bool(pf_316481.get("control_immune"))
+          and bool(pf_316481.get("immune_unstoppable")), str(pf_316481))
+
+    bsp = Battle(rules, {}, [(0, "320509")],
+                 [(0, "320662"), (1, "318778"), (2, "318786"), (3, "316481"), (4, "319696")],
+                 max_rounds=1)
+    atk = [u for u in bsp.units if u.sid == "320509"][0]
+    std = [u for u in bsp.units if u.sid == "320662"][0]
+    t_dmg = [u for u in bsp.units if u.sid == "319696"][0]
+    t_old = [u for u in bsp.units if u.sid == "318778"][0]
+    for t in bsp.units:
+        t.hp = 3e7
+        t.shield = 0.0
+        t.alive = True
+    # 灵初负面（灵力枷锁/灵力迷惑/超杀封印/受伤提升/疗愈衰减）不应被标准被动免疫
+    bsp._do_op({"op": "stun", "who": "target", "turns": 1}, atk, {"target": std}, "t_std_stun")
+    check("标准被动: 不免疫灵初负面[灵力枷锁]（无法行动仍生效）",
+          std.stun == 1, str(std.stun))
+    bsp._do_op({"op": "confuse", "who": "target", "n": 1}, atk, {"target": std}, "t_std_confuse")
+    check("标准被动: 不免疫灵初负面[灵力迷惑]", std.confuse == 1, str(std.confuse))
+    bsp._do_op({"op": "super_seal", "who": "target", "n": 1}, atk, {"target": std}, "t_std_seal")
+    check("标准被动: 不免疫灵初负面[超杀封印]",
+          std.flags.get("超杀封印") == 1, str(std.flags))
+    bsp._do_op({"op": "mod_taken", "who": "target", "v": 0.4}, atk, {"target": std}, "t_std_taken")
+    check("标准被动: 不免疫灵初负面[受伤提升]",
+          any(k == "taken" and abs(v - 0.4) < 1e-9 for k, v, _ in std.mods), str(std.mods))
+    bsp._do_op({"op": "heal_decay", "who": "target", "pct": 0.45}, atk, {"target": std}, "t_std_healdecay")
+    check("标准被动: 不免疫[疗愈衰减]", len(std.heal_decay) == 1, str(std.heal_decay))
+    std.mods.append(("dealt", 1.0, None))
+    bsp._do_op({"op": "dispel_buff", "who": "target", "n": 1}, atk, {"target": std}, "t_std_dispel")
+    check("标准被动: 不免疫灵初负面[强化消除]",
+          std.flags.get("强化消除") == 1 and all(k != "dealt" for k, _, _ in std.mods),
+          str(std.mods))
+    bsp._do_op({"op": "break_armor", "who": "target", "n": 1}, atk, {"target": std}, "t_std_armor")
+    check("标准被动: 不免疫高级负面[崩甲]",
+          std.flags.get("崩甲") == 1, str(std.flags))
+    # 显式「免疫无法行动效果」的模型屏蔽 stun，且不影响标准被动模型
+    for sid in ("318778", "318786", "316481"):
+        t = [u for u in bsp.units if u.sid == sid][0]
+        bsp._do_op({"op": "stun", "who": "target", "turns": 1}, atk, {"target": t}, f"t_imm_{sid}")
+        check(f"免疫无法行动: {sid} 屏蔽[灵力枷锁]", t.stun == 0, str(t.stun))
+    # 毁灭伤害不属于非直接伤害，标准被动不能把它降为0
+    hp0 = std.hp
+    bsp._do_op({"op": "true_damage", "who": "target", "v": 1.0}, atk, {"target": std}, "t_std_true")
+    check("标准被动: 毁灭伤害 true_damage 不被降为0",
+          abs((hp0 - std.hp) - atk.top_atk()) < 1e-6, f"hp0={hp0} hp={std.hp}")
+    # non_direct_damage：标准被动/非直接免疫归0，无免疫模型正常受伤
+    hp_std = std.hp
+    hp_old = t_old.hp
+    hp_raw = t_dmg.hp
+    for sid, t, tag in (("320662", std, "nd_std"), ("318778", t_old, "nd_old"),
+                        ("319696", t_dmg, "nd_raw")):
+        bsp._do_op({"op": "non_direct_damage", "who": "target", "v": 1.0}, atk,
+                   {"target": t}, tag)
+    check("标准被动: 受到的非直接伤害降为0", abs(hp_std - std.hp) < 1e-6, f"{hp_std} vs {std.hp}")
+    check("标准被动外: 无[非直接伤害降0]的旧式模型照常受伤",
+          abs((hp_old - t_old.hp) - atk.top_atk()) < 1e-6, f"{hp_old} vs {t_old.hp}")
+    check("标准被动外: 无标准被动模型照常受非直接伤害",
+          abs((hp_raw - t_dmg.hp) - atk.top_atk()) < 1e-6, f"{hp_raw} vs {t_dmg.hp}")
+
     print()
     print()
     if FAILS:

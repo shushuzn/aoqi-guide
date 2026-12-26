@@ -53,6 +53,7 @@ sim/
 | `revives` | 复活次数与比例（`[死亡复生·x%]`） |
 | `soul` | 通灵师配置：阈值 / 魂上限 / 回魂来源 / 通灵时机（`periodic_rounds` 每 N 个大回合结束周期通灵、`check_on` 指定时机通灵） |
 | `notes` | 还没写进模型的部分、默认假设 |
+| `passive_flags`（引擎派生） | 不写进 JSON；`load_models()` 按官方原文固定条款识别的共享被动标记（`standard_passive` / `primary_negative_immune` / `control_immune` / `non_direct_immune` / `immune_unstoppable`），详见「模型边界」 |
 
 - 时机 `on`：`battle_start` / `round_start` / `before_act`（出手前，带 `target`）/ `after_act`（出手后，带 `target` / `targets`）/
   `before_damage`（成为攻击目标时，带 `mult`/`elem`）/ `ally_before_damage`（己阵任一精灵受击前，全队触发）/
@@ -63,7 +64,7 @@ sim/
   `team_attr_kinds_gte` / `team_same_attr_others_gte` / `team_attr_count_gte`（`[attrs, n]` 己阵该属性数量）/ `team_role_count_gte`（`[role, n]`）/ `team_role_counts_gte`（`[[role, n], ...]` 多组职业数量同时满足）/ `team_roles_count_gte`（`[[role1, role2, ...], n]` 己阵 role 命中任一职业的精灵数合计 ≥ n）/ `row_speed_gt`（己阵同横排存活速度之和 > 敌阵同横排）/ `target_role_in` / `target_role_not_in` / `target_dead` / `any_ally_dead` / `no_ally_focus` / `hp_loss_zero`（本次受击没掉血，护盾全吸收）/ `any_target_has_shield`（本次出手全部攻击目标中有任一带灵盾值）/ `super_count_eq` / `super_count_gte`（本大回合已释放超杀次数）/ `team_tag_count_gte`（`[tag, n]` 己阵带该 tags 的数量）/ `hp_full`（满血）/ `self_stunned`（自身处于无法行动）/ `target_has_dot`（目标身上有持续伤害）/ `target_row_count_gte`（目标所在横排敌阵存活数量 ≥ v）/ `enemy_same_row_empty`（敌阵同横排已无存活精灵）/ `enemy_same_row_count_gte`（敌阵与自身同横排的存活数量 ≥ v）/ `hp_gte_pct`（自身当前生命比例 ≥ v）/ `row_attr_kinds_gte`（与自身同横排双方存活精灵的属性种类数 ≥ v）/ `enemy_dead_max` / `enemy_dead_min`（敌阵已阵亡数量 ≤ / ≥ v）/ `team_full`（己阵存活 ≥ 9）/ `round_mult_of`（当前大回合数是 v 的倍数）/ `targets_count_gte`（本次出手目标数 ≥ v）/ `stunned_same_row`（本次获无法行动的敌阵精灵与自身同横排）/ `dead_ally_count_gte`（己阵已阵亡数量 ≥ v）/ `first_power_gt`（己阵站位最前的存活精灵极限战力 > 敌阵站位最前的存活精灵）/ `hp_loss_zero`（`after_hit` 时本次命中未造成掉血）/ `team_role_count_lte`（`[role, n]` 己阵该职业数量 ≤ n）/ `team_act_count_eq`（己阵累计出手次数 == v）/ `all_flagholders_dead`（己阵带该 flag 的精灵全部已阵亡且至少有 1 位持有者；否定用 `not_all_flagholders_dead`）/ `immune_gt`（自身免疫层数 > v）/ `defender_immune_eq`（`ctx.defender` 免疫层数 == v）/ `defender_flag_unset`（`ctx.defender` 没有该 flag）/ `acted_via_link`（本次出手由[连携]触发）/ `has_ally_named` / `ally_named_absent`（己阵有无名字含该子串的存活精灵）/ `once` / `once_per_round` / `per_round_max`（这三个带计数副作用的条件放在最后结算：前面的纯条件全部通过才计数）。
 - 效果 `op`：`mod_dealt` 伤害提升、`mod_taken` 受伤降低(负)/提升(正)、`hit_mod` 按次数计数的增减伤
   （`hits` 次后失效；`kind: taken` 挂受击者，`kind: dealt` 挂攻击者并在每次命中后扣 1 次）、`stat_add`/`stat_mul`、`shield` 灵盾、`shield_flat` 固定值灵盾、`hp_loss` 扣血、
-  `flat_dealt` [固伤提升]、`flat_taken` [固伤降低]（按倍率×100×N 从对方固伤里扣）、`attr_counter` 属性变为克制目标、`attr_set` 把 `who` 的属性改为 `v`、`true_damage` 毁灭伤害（`split: true` 时在目标横排均摊；`v_flag: [flag, k]` 按目标持有该 flag 次数×k）、`shield_src` 按来源生命上限比例给盾、`shield_src_split` 按来源生命上限比例在 `who` 目标间均摊给盾、`stun` 无法行动（`who` 取多个目标时用 `turns` 指定每个目标的无法行动次数，不写 `turns` 按 `n`）、`super_seal` 给目标叠[超杀封印]（下次出手只能放普攻并消耗 1 层）、`super_mult_add` 超杀倍率永久 +v、`revive_self` 阵亡状态直接复活（`pct` 比例，`flag` 指定消耗的续命层名）、
+  `flat_dealt` [固伤提升]、`flat_taken` [固伤降低]（按倍率×100×N 从对方固伤里扣）、`attr_counter` 属性变为克制目标、`attr_set` 把 `who` 的属性改为 `v`、`true_damage` 毁灭伤害（`split: true` 时在目标横排均摊；`v_flag: [flag, k]` 按目标持有该 flag 次数×k；不属于非直接伤害，不会被标准被动降为 0）、`non_direct_damage` 预留非直接伤害（`v` 倍双攻最大值，`split` 均摊；目标有「受到的非直接伤害降为0」时归 0；当前模型没有技能使用此 op，按与 `true_damage` 同口径作引擎约定，具体游戏口径待有原文样本再校准；毁灭伤害走 `true_damage`/`dot`）、`shield_src` 按来源生命上限比例给盾、`shield_src_split` 按来源生命上限比例在 `who` 目标间均摊给盾、`stun` 无法行动（`who` 取多个目标时用 `turns` 指定每个目标的无法行动次数，不写 `turns` 按 `n`）、`super_seal` 给目标叠[超杀封印]（下次出手只能放普攻并消耗 1 层）、`super_mult_add` 超杀倍率永久 +v、`revive_self` 阵亡状态直接复活（`pct` 比例，`flag` 指定消耗的续命层名）、
   `soul` 加/减通灵之魂、`counter_to_soul` 按克制伤害累计换算魂、`soul_silence` [命运渺远]、
   `heal`、`heal_flat` 固定值回血、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
   `immune` 免疫受击（`charges` 次数，不写按 `n`）、`dot` 持续伤害、
@@ -109,7 +110,8 @@ sim/
 | --- | --- |
 | 伤害公式 | `伤害 = 倍率 × (攻 − 防) + 5% 攻`，再 × 克制(1.5/1/0.5) × (1+伤害提升) × (1−受伤降低)。倍率/加成叠乘。来源见 `sources.md` 的 B 站数值帖（神运口径，灵初沿用） |
 | 随机 | **不算暴击 / 格挡 / 闪避 / 命中**（确定性模型，取期望 0） |
-| 气势 | 第 1 大回合普攻，第 2 大回合起每大回合超杀（对应「大回合开始恢复满气势，第 1 回合除外」）；带[回气储备]时第 1 回合也超杀 |
+| 气势 | 第 1 大回合普攻，第 2 大回合起每大回合超杀（对应灵初标准被动「大回合开始恢复满气势，第 1 回合除外」）；带[回气储备]时第 1 回合也超杀 |
+| 灵初标准被动 | `load_models()` 按官方原文固定条款派生 `passive_flags`（不自动抽数值）：显式完整展开句「免疫初级负面效果、控制技，受到的非直接伤害降为0」或「拥有[灵初被动]」→ `standard_passive`；另记录 `primary_negative_immune`/`control_immune`/`non_direct_immune` 与显式「免疫无法行动效果」→ `immune_unstoppable`。标准被动对旧式初级负面/控制技仅保留标记（当前模型没有此类效果来源，未做行为拦截），不免疫灵初负面/高级负面（[灵力枷锁]等 `stun`、[灵力迷惑]、[超杀封印]、[受伤提升]、[疗愈衰减]、[强化消除]、[崩甲]等）与毁灭伤害（`true_damage`/`dot`）；`non_direct_damage` 才会被「非直接伤害降为0」免疫。原文明确免疫无法行动的精灵（如 318778/318786/316481）由 `immune_unstoppable` 屏蔽 `stun`。早期模型 `notes` 里「免疫初级负面/控制/非直接伤害降0/气势机制未建模」是当时单模型未手写时的记录，现在由引擎统一基线处理，边界以本表为准 |
 | 出手顺序 | 速度降序；同速己阵先 |
 | 目标策略 | 默认「血最少优先」（`--policy kill`），另有 `threat`（打攻最高）/ `soul`（先打通灵师） |
 | 面板 | 敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成）；攻防截图没给，用图鉴极限属性 |
