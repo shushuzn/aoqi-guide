@@ -1,0 +1,103 @@
+---
+name: aoqi-guide
+display_name: "奥奇攻略项目工程"
+description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时使用：更新攻略文档与静态站点、归档精灵图鉴、逐只手工建模精灵技能、扩展战斗引擎与求解器、运行本地确认门禁、使用账号扫描缓存，以及按要求校验并推送到 origin/main。遇到“改进/优化项目”“给某只精灵建模”“本地确认能不能打”“推送改动”“扫描拥有精灵”等任务时触发；只收页游内容，不含手游。
+---
+
+# 奥奇攻略项目工程
+
+仓库：`shushuzn/aoqi-guide`（工作区父目录下的 `aoqi-guide-repo/`，分支 `main`）。项目包含攻略文档与静态站 `docs/`、H5 账号扫描与图鉴归档 `scripts/`、逐只手工建模的模拟器 `sim/`，以及本 skill。
+
+## 硬约束
+
+- **有 diff 必须推送**：任何改动完成并通过 `make check` 后提交并推送 `origin/main`，禁止只做本地 git 提交。
+- **不推送具体解法**：公开仓库和线上站点禁止写具体攻略配阵、最优阵、通关解法、求解结论；本地确认用的具体布阵、结果、账号面板只放仓库外的临时目录（如 `/tmp/`），不提交。
+- **README 不写数量表述**：`README.md`、`sim/README.md` 等 README 禁止写已建模只数、图鉴总量、攻略条数等统计数字；公式常量与参数阈值除外。
+- **凭据不入库**：`.aoqi-login/`、`aoqi-owned.json`、`aoqi-own-pool.json` 均被忽略，禁止提交账号凭据或把账号数据写入仓库。
+- **只收页游**：剔除手游来源与手游术语；资料与结论不确定时写“以游戏内为准”，不编造。
+
+## 目录速查
+
+| 路径 | 用途 |
+| --- | --- |
+| `guides/` | Markdown 攻略：新手、精灵与养成、PVE、PVP |
+| `docs/` | GitHub Pages 静态站与生成数据（`docs/data/`） |
+| `scripts/archive_spirits.py`、`scripts/archive_avatars.py` | 图鉴存档与头像指纹的抓取/构建脚本 |
+| `scripts/aoqi-scan.py` | 读取账号拥有精灵与昵称卡，生成 `aoqi-owned.json` / `aoqi-own-pool.json` |
+| `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
+| `scripts/export_modeled.py` | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` |
+| `sim/engine.py` | 确定性战斗引擎与技能 op 集合 |
+| `sim/models/<sid>.json` | 每只精灵一份独立模型文件 |
+| `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
+| `sim/solve.py` | 布阵爬山求解器，支持外部候选池、实际面板与初始 flag |
+| `sim/confirm.py` | 多关本地确认门禁与结构化判定 |
+| `sim/test_sim.py` | 模拟器与求解器回归测试；`make check` 统一校验入口 |
+
+## 精灵建模
+
+1. 一只精灵一份 `sim/models/<sid>.json`，完整读该精灵整段技能原文后手工翻译，禁止自动翻译或只正则抽取片段；不要拆分文件偷工减料。
+2. 模型包含 `stats`、`normal`、`super`、`triggers`、`skills` 原文与 `notes`。`notes` 明确写已建模与未建模项（未建模不能默默省略）。
+3. 敌方模型同样按关卡原文逐项校准；关卡专属玩法通过 `modes`、`own_flags`/`enemy_flags`、`enemy_panel` 表达，不在引擎里写死某一关阵容。
+4. 新增或修改模型后执行：
+   ```bash
+   python3 scripts/export_modeled.py
+   make check
+   ```
+5. 本地确认必须使用真实关卡完整敌阵、规则与双方模型；禁止用单只测试敌阵冒充确认。
+
+## 拥有精灵与账号操作
+
+- 判断账号拥有哪些精灵：只用现成 `scripts/aoqi-scan.py` 及其缓存 `aoqi-owned.json` / `aoqi-own-pool.json`，**不要手动翻背包逐只查看**。
+- 新增模型后不需要重新登录账号，刷新候选池用：
+  ```bash
+  python3 scripts/aoqi-scan.py --regen-pool
+  ```
+- 账号养成（升级、星神、星轮等）只做用户点名的项目，不碰年费福利或其它活动；必须走可视化/computer use，不向游戏注入脚本或翻活动接口。
+- 出现“用户名在其他地方登录 / 连接被断开 / 一股神秘力量将你带出”等掉线提示时，立即停止操作，不自动重登抢号。
+- 账号养成完成后汇报战力与消耗；进化/挑战类任务必须从“精灵图鉴 → 获得方式 → 挑战”进入，不找其它活动入口。
+
+## 改引擎或求解器
+
+1. 先读相关代码、模型、关卡、`sim/README.md` 与现有测试，按已有 op/flag 风格做最小扩展。
+2. 新规则必须补 `sim/test_sim.py` 回归用例（如模式规则、光环唯一性、存活判定等），并同步 `sim/README.md`。
+3. 求解器/确认目标必须按关卡规则结算；万化唯心/精英狩猎按存活数（[龙之力]）打分，不沿用普通关卡的击杀评分。
+4. 改完运行 `make check`（lint、compile、js-check、data-check、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
+
+## 本地确认门禁（点击挑战前必做）
+
+按以下顺序执行，任何一步失败都不得点击挑战：
+
+```bash
+# 1) 用账号扫描缓存刷新已建模候选池
+python3 scripts/aoqi-scan.py --regen-pool
+
+# 2) 单关搜索（可传入实际面板与初始 flag；输出写到仓库外）
+python3 sim/solve.py --stage wanhua1 --own-file ../aoqi-own-pool.json \
+    --panel-file /tmp/own_panels.json --flags-file /tmp/own_flags.json \
+    --out /tmp/wanhua1.json
+
+# 3) 各关汇总确认（lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}）
+python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
+    --panel-file /tmp/own_panels.json --flags-file /tmp/own_flags.json \
+    --lineup-file /tmp/lineups.json --out /tmp/confirm.json
+```
+
+- `sim/confirm.py` 的候选池只读扫描输出，不在脚本里写死；候选池外或未建模精灵直接拒绝。
+- 退出码 `0` = `confirmed`：全部关卡过关、累计存活达标、参战精灵六维面板均有实际覆盖；只有此时才允许进入挑战。
+- 退出码 `3` = `provisional`：模拟过关但仍有精灵使用模型图鉴面板，不算严格确认；需补齐实际面板后重跑。
+- 退出码 `2` = `failed`：未通关或未达门槛；退出码 `1` = 输入/校验错误。都不要开战。
+- 汇报时明确给出 `verdict`、累计存活、门槛与面板缺口；不要把 `provisional` 说成确认通过。
+
+## 推送流程
+
+```bash
+git status --short
+make check
+git add <改动文件>
+git commit -m "<简短说明>"
+git push origin main
+git log --oneline -1
+```
+
+- 只 `git add` 本次明确改动的文件，不提交凭据、账号数据、临时结果或本地布阵。
+- 推送后确认 `git status --short` 为空并汇报新提交号与校验结果。

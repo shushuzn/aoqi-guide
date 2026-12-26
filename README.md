@@ -56,6 +56,7 @@ python3 -m http.server 8080 --directory docs
 ├── requirements-archive.txt # 图鉴归档脚本依赖
 ├── requirements-browser.txt # 可视化 / H5 扫描脚本依赖
 ├── sources.md               # 来源与参考清单
+├── skills/aoqi-guide/       # 项目 Skill：工程约束、建模、本地确认门禁与推送流程
 ├── guides/                  # Markdown 版攻略（按板块分篇）
 │   ├── beginner.md
 │   ├── spirits.md
