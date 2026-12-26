@@ -3898,6 +3898,387 @@ def main() -> int:
     check("灼灼此夜·黄金: 超杀后给下1位神攻连携，至多触发3次",
           ag.used.get("_links") == 3, str(ag.used.get("_links")))
 
+
+    # --- 第 20 批：11 只整段建模（龙炎/圣皇/以撒/L女士/伊丽莎白/月影王/洛萨/国王/元皇/瑟柏娜/龙炎）---
+    batch20 = ["320662", "320508", "320134", "320050", "319991", "319927",
+               "319926", "319883", "319809", "319463", "319091"]
+    check("models: 第 20 批已入 models/", all(x in sp for x in batch20))
+    check("models: 第 20 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch20))
+
+    # 319696 澄辉龙魂·光明王：2位100%/4位220%超魔攻；英雄技；超杀前广域打击+1
+    check("models: 澄辉龙魂·光明王已入 models/ 且有 normal/super/notes",
+          "319696" in sp and sp["319696"].get("normal") and sp["319696"].get("super") and sp["319696"].get("notes"))
+    b = Battle(rules, {}, [(0, "319696"), (1, "319150")],
+               [(0, "319150"), (1, "319314"), (2, "320023"), (3, "320229"), (4, "319557")], max_rounds=2)
+    gm = [u for u in b.units if u.sid == "319696"][0]
+    ally = [u for u in b.units if u.sid == "319150" and u.side == "A"][0]
+    for u in b.units:
+        if u.side == "B":
+            tank(u)
+    b._fire("battle_start", gm)
+    check("澄辉龙魂·光明王: 英雄技全阵五维生命+50000/伤害+25%/受伤-20%，超魔攻2位100%/4位220%",
+          abs(ally.st["ma"] - (sp["319150"]["stats"]["ma"] + 50000)) < 1
+          and abs(ally.st["life"] - (sp["319150"]["stats"]["life"] + 50000)) < 1
+          and abs(ally.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and abs(ally.mod_sum("taken", 1) + 0.2) < 1e-6
+          and sp["319696"]["normal"]["use"] == "ma" and sp["319696"]["normal"]["targets"] == 2
+          and sp["319696"]["normal"]["mult"] == 1.0
+          and sp["319696"]["super"]["use"] == "ma" and sp["319696"]["super"]["targets"] == 4
+          and abs(sp["319696"]["super"]["mult"] - 2.2) < 1e-6,
+          f"{ally.st['ma']} {ally.mod_sum('dealt', 1)} {ally.mod_sum('taken', 1)}")
+    b._fire("before_act", gm, {"kind": "super", "target": None, "targets": []})
+    tg = b._pick_targets(gm, sp["319696"]["super"])
+    check("澄辉龙魂·光明王: 超杀出手前获[广域打击·1]使攻击目标数+1（4+1=5）",
+          gm.flags.get("wide_strike") == 1 and len(tg) == 5,
+          f"wide={gm.flags.get('wide_strike')} targets={len(tg)}")
+    gm.flags["wide_strike"] = 0
+
+    # 320662 燎狮王者·龙炎：生命+60%、受伤-30%+英雄技；超杀灵力枷锁；神火/神无极≥5 时敌阵累计3次无法行动触发集中/减伤/回血
+    line = [(0, "320662"), (1, "319091"), (2, "318788"), (3, "320422"), (4, "319557")]
+    b = Battle(rules, {}, line, [(4, "319150")], max_rounds=2)
+    ly = [u for u in b.units if u.sid == "320662"][0]
+    ally = [u for u in b.units if u.sid == "319091"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    tank(foe)
+    b._fire("battle_start", ly)
+    base_life = sp["320662"]["stats"]["life"]
+    check("燎狮王者·龙炎: 进战生命/上限+60%、受伤-30%，英雄技全阵+50000/+25%/-20%",
+          abs(ly.st["life"] - (base_life * 1.6 + 50000)) < 1
+          and abs(ly.mod_sum("taken", 1) + 0.5) < 1e-6
+          and abs(ally.st["pa"] - (sp["319091"]["stats"]["pa"] + 50000)) < 1
+          and abs(ally.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and abs(ally.mod_sum("taken", 1) + 0.2) < 1e-6,
+          f"{ly.st['life']} {ly.mod_sum('taken', 1)} {ally.st['pa']}")
+    for _ in range(3):
+        b._fire("after_act", ly, {"kind": "super", "target": foe, "targets": [foe]})
+    check("燎狮王者·龙炎: 超杀给目标灵力枷锁（无法行动1次），3次后触发集中/受伤-30%/回基础生命",
+          foe.stun == 3 and ly.flags.get("灵力枷锁计数") == 0
+          and ly.focus_until is not None and ly.focus_src is None
+          and abs(ly.mod_sum("taken", 1) + 0.8) < 1e-6,
+          f"{foe.stun} {ly.flags.get('灵力枷锁计数')} {ly.focus_until} {ly.mod_sum('taken', 1)}")
+
+    # 320508 真言冠冕·圣皇：2目标100%/200%，隐身1大回合，超杀后连击每回合1次
+    b = Battle(rules, {}, [(0, "320508"), (1, "319150")], [(4, "319314")], max_rounds=2)
+    sh = [u for u in b.units if u.sid == "320508"][0]
+    ally = [u for u in b.units if u.sid == "319150" and u.side == "A"][0]
+    foe = [u for u in b.units if u.sid == "319314"][0]
+    b._fire("battle_start", sh)
+    b.round = 1
+    vis1 = [u.sid for u in b._visible_foes(foe)]
+    b.round = 2
+    vis2 = [u.sid for u in b._visible_foes(foe)]
+    check("真言冠冕·圣皇: 普通/超杀2位100%/200%，进战隐身1大回合（有非隐身友军时生效）",
+          sp["320508"]["normal"]["targets"] == 2 and sp["320508"]["normal"]["mult"] == 1.0
+          and sp["320508"]["super"]["targets"] == 2 and sp["320508"]["super"]["mult"] == 2.0
+          and "320508" not in vis1 and "319150" in vis1 and "320508" in vis2,
+          f"{vis1} {vis2}")
+    b.round = 2
+    b._fire("after_act", sh, {"kind": "super", "target": foe, "targets": [foe]})
+    b._fire("after_act", sh, {"kind": "super", "target": foe, "targets": [foe]})
+    check("真言冠冕·圣皇: 超杀后连击额外出手+1，每个大回合至多叠加1次",
+          sh.flags.get("extra_actions") == 1, str(sh.flags.get("extra_actions")))
+
+    # 320134 造赋王者·以撒：英雄技+元素活化；前3回合+600格挡之力；免疫之力消耗格挡；超杀复活最高生命上限阵亡友军3次；治疗后给首位通灵师+400格挡
+    own5 = [(0, "320134"), (1, "320422"), (2, "319557"), (3, "317791"), (4, "318952")]
+    b = Battle(rules, {}, own5, [(4, "319150")], max_rounds=4)
+    ys = [u for u in b.units if u.sid == "320134"][0]
+    sm = [u for u in b.units if u.sid == "320422"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    tank(foe)
+    b._fire("battle_start", ys)
+    check("造赋王者·以撒: 英雄技全阵+50000/+25%/-20%，神灵元素活化+10%/-10%",
+          abs(ys.mod_sum("dealt", 1) - 0.35) < 1e-6
+          and abs(ys.mod_sum("taken", 1) + 0.3) < 1e-6
+          and abs(sm.mod_sum("dealt", 1) - 0.25) < 1e-6,
+          f"{ys.mod_sum('dealt', 1)} {ys.mod_sum('taken', 1)}")
+    for r in (1, 2, 3, 4):
+        b.round = r
+        b._fire("round_start", ys)
+    check("造赋王者·以撒: 前3大回合开始各获600格挡之力，第4回合不再获得",
+          ys.flags.get("格挡之力") == 1800, str(ys.flags.get("格挡之力")))
+    ys.flags["格挡之力"] = 600
+    hp0 = ys.hp
+    tank(ys)
+    hp0 = ys.hp
+    b._hit(foe, ys, {"use": "pa", "mult": 2.0}, "normal")
+    check("造赋王者·以撒: 免疫之力受击前消耗400格挡之力（200%×2）获得免疫并挡下本次伤害",
+          abs(ys.flags.get("格挡之力", 0) - 200) < 1e-6 and ys.immune == 0
+          and ys.hp == hp0, f"{ys.flags.get('格挡之力')} {ys.hp} vs {hp0}")
+    b._hit(foe, ys, {"use": "pa", "mult": 2.0}, "normal")
+    check("造赋王者·以撒: 格挡之力不足400时无法触发免疫之力，正常受伤",
+          ys.hp < hp0, f"{ys.hp} vs {hp0}")
+    # 复活：挑生命上限最高的阵亡友军，75% 自身基础生命上限，附 1 层免疫，共3次
+    b2 = Battle(rules, {}, [(0, "320134"), (1, "320422"), (2, "319557")], [(4, "319150")], max_rounds=2)
+    ys2 = [u for u in b2.units if u.sid == "320134"][0]
+    d1 = [u for u in b2.units if u.sid == "320422"][0]
+    d2 = [u for u in b2.units if u.sid == "319557"][0]
+    foe2 = [u for u in b2.units if u.sid == "319150"][0]
+    tank(foe2)
+    d1.alive = False
+    d1.hp = 0.0
+    d2.alive = False
+    d2.hp = 0.0
+    b2._fire("after_act", ys2, {"kind": "super", "target": foe2, "targets": [foe2]})
+    exp_hp = sp["320134"]["stats"]["life"] * 0.75
+    top_dead = max([d1, d2], key=lambda x: x.max_hp)
+    check("造赋王者·以撒: 超杀后优先复活生命上限最高的1位阵亡友军（75%来源基础生命上限）并给1层免疫",
+          top_dead.alive and abs(top_dead.hp - min(top_dead.max_hp, exp_hp)) < 1
+          and top_dead.immune == 1,
+          f"{top_dead.sid} alive={top_dead.alive} hp={top_dead.hp:.0f} immune={top_dead.immune}")
+    revived = top_dead
+    for _ in range(3):
+        revived.alive = False
+        revived.hp = 0.0
+        revived.immune = 0
+        b2._fire("after_act", ys2, {"kind": "super", "target": foe2, "targets": [foe2]})
+    check("造赋王者·以撒: 超杀复活最多触发3次，第4次不再复活",
+          not revived.alive, f"alive={revived.alive}")
+    # 治疗后给首位神通灵师400格挡之力，每大回合2次
+    b.round = 1
+    sm.flags["格挡之力"] = 0
+    for _ in range(3):
+        b._do_op({"op": "heal", "who": "self", "pct": 0.1}, ys, {}, "t")
+    b.round = 2
+    b._do_op({"op": "heal", "who": "self", "pct": 0.1}, ys, {}, "t")
+    check("造赋王者·以撒: 神灵/神无极≥5 时己阵治疗后首位神通灵师+400格挡，每大回合至多2次",
+          sm.flags.get("格挡之力") == 1200, str(sm.flags.get("格挡之力")))
+
+    # 320050 斩神使·L女士：最高战力目标；超杀强化消除2层；300%/斩神使命耗尽600%；目标战力≥自身+900降敌阵1魂
+    b = Battle(rules, {}, [(0, "320050")], [(0, "319150"), (1, "320023")], max_rounds=2)
+    lw = [u for u in b.units if u.sid == "320050"][0]
+    foe_hi = [u for u in b.units if u.sid == "319150"][0]
+    sm_e = [u for u in b.units if u.sid == "320023"][0]
+    foe_hi.power = 99999
+    b._fire("battle_start", lw)
+    check("斩神使·L女士: 普攻/超杀均攻击敌阵极限战力最高1位；进战3次斩神使命，耗尽时超杀600%",
+          b._pick_targets(lw, sp["320050"]["normal"])[0].uid == foe_hi.uid
+          and b._pick_targets(lw, sp["320050"]["super"])[0].uid == foe_hi.uid
+          and lw.flags.get("斩神使命") == 3
+          and b._skill_for(lw, "super")["mult"] == 3.0,
+          str(lw.flags.get("斩神使命")))
+    lw.flags["斩神使命"] = 0
+    check("斩神使·L女士: 斩神使命次数耗尽后超杀强化至600%",
+          b._skill_for(lw, "super")["mult"] == 6.0,
+          str(b._skill_for(lw, "super")["mult"]))
+    lw.flags["斩神使命"] = 3
+    foe_hi.mods = [("dealt", 0.25, None), ("dealt", 0.25, None)]
+    b._fire("before_act", lw, {"kind": "super", "target": foe_hi, "targets": [foe_hi]})
+    check("斩神使·L女士: 超杀出手前令目标获得2次强化消除（移除2层增伤 mod 并记层数）",
+          len(foe_hi.mods) == 0 and foe_hi.flags.get("强化消除") == 2,
+          f"{foe_hi.mods} {foe_hi.flags.get('强化消除')}")
+    sm_e.soul = 5
+    lw.power = 30000
+    foe_hi.power = 30900
+    b._fire("after_hit", lw, {"target": foe_hi, "kind": "normal", "elem": 1.0, "mult": 2.0})
+    check("斩神使·L女士: 攻击目标极限战力≥自身+900 时降敌阵1点通灵之魂",
+          sm_e.soul == 4, str(sm_e.soul))
+
+    # 319991 拾光闲庭·伊丽莎白：超杀前疗愈衰减60%；战略闪避；队里有319928时女仆助力+首回合超杀给全阵+200闪避灵力
+    b = Battle(rules, {}, [(0, "319991"), (1, "319928")], [(4, "319150")], max_rounds=2)
+    yl = [u for u in b.units if u.sid == "319991"][0]
+    xiu = [u for u in b.units if u.sid == "319928"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", yl)
+    check("拾光闲庭·伊丽莎白: 进战战略闪避，队内有灵初王者修尔（319928）时双方获女仆助力",
+          yl.flags.get("战略闪避") == 1 and yl.flags.get("女仆助力·伊丽莎白") == 1
+          and xiu.flags.get("女仆助力·伊丽莎白") == 1,
+          f"{yl.flags} {xiu.flags.get('女仆助力·伊丽莎白')}")
+    b.round = 1
+    b._fire("before_act", yl, {"kind": "super", "target": foe, "targets": [foe]})
+    check("拾光闲庭·伊丽莎白: 超杀出手前令目标获得疗愈衰减60%",
+          len(foe.heal_decay) == 1 and abs(foe.heal_decay[0][0] - 0.6) < 1e-6,
+          str(foe.heal_decay))
+    b._fire("after_act", yl, {"kind": "super", "target": foe, "targets": [foe]})
+    b.round = 2
+    b._fire("after_act", yl, {"kind": "super", "target": foe, "targets": [foe]})
+    check("拾光闲庭·伊丽莎白: 女仆助力持续第1大回合，伊丽莎白超杀后令己阵获200闪避灵力（仅首回合触发）",
+          yl.flags.get("闪避灵力") == 200 and xiu.flags.get("闪避灵力") == 200,
+          f"{yl.flags.get('闪避灵力')} {xiu.flags.get('闪避灵力')}")
+
+    # 319927 寂夜御影·月影王：进战全阵+50000/+25%/-20%、战略闪避；超杀400%后集中全体2回合+战略闪避激活(3次)
+    b = Battle(rules, {}, [(0, "319927"), (1, "319150")], [(4, "319150")], max_rounds=2)
+    yy = [u for u in b.units if u.sid == "319927"][0]
+    ally = [u for u in b.units if u.sid == "319150" and u.side == "A"][0]
+    foe = [u for u in b.units if u.sid == "319150" and u.side == "B"][0]
+    b._fire("battle_start", yy)
+    check("寂夜御影·月影王: 召唤英雄技全阵+50000/+25%/-20%，进战战略闪避",
+          abs(ally.st["pa"] - (sp["319150"]["stats"]["pa"] + 50000)) < 1
+          and abs(ally.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and abs(ally.mod_sum("taken", 1) + 0.2) < 1e-6
+          and yy.flags.get("战略闪避") == 1,
+          f"{ally.st['pa']} {ally.mod_sum('dealt', 1)}")
+    b.round = 2
+    for _ in range(4):
+        b._fire("after_act", yy, {"kind": "super", "target": foe, "targets": [foe]})
+    check("寂夜御影·月影王: 超杀400%后获集中·全体2回合，战略闪避激活最多记3次",
+          yy.focus_until is not None and yy.flags.get("战略闪避激活") == 3,
+          f"{yy.focus_until} {yy.flags.get('战略闪避激活')}")
+
+    # 319926 大漠沙海·洛萨：英雄技；神暗/神无极≥4 第1纵列狂沙敕令+战略闪避激活；超杀3目标永久受伤+40%；首次受击前激活自身战略闪避
+    own4 = [(0, "319926"), (1, "319991"), (3, "319927"), (4, "319883")]
+    b = Battle(rules, {}, own4, [(0, "319150"), (3, "319314"), (6, "320229")], max_rounds=2)
+    ls = [u for u in b.units if u.sid == "319926"][0]
+    c1 = [u for u in b.units if u.sid == "319991"][0]
+    c3 = [u for u in b.units if u.sid == "319927"][0]
+    e0 = [u for u in b.units if u.sid == "319150"][0]
+    e3 = [u for u in b.units if u.sid == "319314"][0]
+    e6 = [u for u in b.units if u.sid == "320229"][0]
+    for u in (e0, e3, e6):
+        tank(u)
+    b._fire("battle_start", ls)
+    check("大漠沙海·洛萨: 英雄技全阵+50000/+25%/-20%，神暗/神无极≥4 令第1纵列（cell0/3）获狂沙敕令与战略闪避激活",
+          abs(c1.st["pa"] - (sp["319991"]["stats"]["pa"] + 50000)) < 1
+          and ls.flags.get("狂沙敕令") == 1 and c3.flags.get("狂沙敕令") == 1
+          and c1.flags.get("狂沙敕令", 0) == 0
+          and ls.flags.get("战略闪避激活") == 1 and c3.flags.get("战略闪避激活") == 1
+          and ls.flags.get("战略闪避") == 1,
+          f"{ls.flags} {c3.flags} {c1.flags}")
+    b.round = 2
+    tg = b._pick_targets(ls, sp["319926"]["super"])
+    b._fire("before_act", ls, {"kind": "super", "target": tg[0], "targets": tg})
+    check("大漠沙海·洛萨: 超杀1纵列合计600%，若命中3位不同目标令其永久受伤提升40%",
+          len(tg) == 3 and abs(sp["319926"]["super"]["split_total"] - 6.0) < 1e-6
+          and all(abs(x.mod_sum("taken", 1) - 0.4) < 1e-6 and x.flags.get("受伤提升") == 1 for x in tg),
+          f"{len(tg)} {[x.mod_sum('taken', 1) for x in tg]}")
+    # 单独验证未激活时首次受击前激活自身战略闪避（仅1次）
+    b3 = Battle(rules, {}, [(2, "319926")], [(4, "319150")], max_rounds=2)
+    ls3 = [u for u in b3.units if u.sid == "319926"][0]
+    b3._fire("battle_start", ls3)
+    act0 = ls3.flags.get("战略闪避激活", 0)
+    b3._fire("before_damage", ls3, {"mult": 2.0, "attacker": None})
+    b3._fire("before_damage", ls3, {"mult": 2.0, "attacker": None})
+    check("大漠沙海·洛萨: 未进第1纵列未激活时，首次受到攻击前激活战略闪避（仅1次）",
+          act0 == 0 and ls3.flags.get("战略闪避激活") == 1, f"{act0} {ls3.flags.get('战略闪避激活')}")
+
+    # 319883 幽夜弑权·国王：面板超物攻；超杀200%+二段连击（+2，每回合1次）；克制目标攻击后降敌阵1魂
+    b = Battle(rules, {}, [(0, "319883")], [(0, "319150"), (1, "320023")], max_rounds=2)
+    gw = [u for u in b.units if u.sid == "319883"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    sm_e = [u for u in b.units if u.sid == "320023"][0]
+    check("幽夜弑权·国王: 技能原文超魔攻但按面板超物攻建模，二段连击额外行动上限2",
+          sp["319883"]["normal"]["use"] == "pa" and sp["319883"]["super"]["use"] == "pa"
+          and sp["319883"].get("extra_action_cap") == 2)
+    b.round = 2
+    b._fire("after_act", gw, {"kind": "super", "target": foe, "targets": [foe]})
+    b._fire("after_act", gw, {"kind": "super", "target": foe, "targets": [foe]})
+    check("幽夜弑权·国王: 超杀后获二段连击 extra_actions+2，每大回合至多1次",
+          gw.flags.get("extra_actions") == 2, str(gw.flags.get("extra_actions")))
+    sm_e.soul = 5
+    b._fire("after_hit", gw, {"target": foe, "kind": "normal", "elem": 1.5, "mult": 2.0})
+    check("幽夜弑权·国王: 攻击属性克制目标后降敌阵1点通灵之魂",
+          sm_e.soul == 4, str(sm_e.soul))
+
+    # 319809 光照圣辉·元皇：超杀后40%灵盾(3次)+目标3次强化消除；首次受击后攻击者隐身8回合+4次强化消除
+    b = Battle(rules, {}, [(0, "319809")], [(0, "319150")], max_rounds=2)
+    yh = [u for u in b.units if u.sid == "319809"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    tank(yh)
+    tank(foe)
+    b._fire("battle_start", yh)
+    check("光照圣辉·元皇: 常驻受伤降低30%", abs(yh.mod_sum("taken", 1) + 0.3) < 1e-6,
+          str(yh.mod_sum("taken", 1)))
+    foe.mods = [("dealt", 0.25, None), ("dealt", 0.25, None), ("dealt", 0.25, None)]
+    for _ in range(4):
+        b._fire("after_act", yh, {"kind": "super", "target": foe, "targets": [foe]})
+    check("光照圣辉·元皇: 超杀后获自身40%生命上限灵盾（3次），并令目标获3次强化消除",
+          abs(yh.shield - 1.2 * yh.max_hp) < 1 and len(foe.mods) == 0
+          and foe.flags.get("强化消除") >= 3,
+          f"{yh.shield} / {yh.max_hp} mods={len(foe.mods)} 消除={foe.flags.get('强化消除')}")
+    b.round = 1
+    yh.shield = 0.0
+    hp0 = yh.hp
+    disp0 = foe.flags.get("强化消除", 0)
+    b._hit(foe, yh, {"use": "pa", "mult": 2.0}, "normal")
+    stealth1 = foe.stealth_until
+    b._hit(foe, yh, {"use": "pa", "mult": 2.0}, "normal")
+    check("光照圣辉·元皇: 首次受到攻击后令攻击者隐身8回合并获得4次强化消除（仅首次）",
+          yh.hp < hp0 and stealth1 == 9 and foe.stealth_until == 9
+          and foe.flags.get("强化消除") == disp0 + 4,
+          f"round={b.round} stealth={stealth1}/{foe.stealth_until} 消除={disp0}->{foe.flags.get('强化消除')}")
+
+    # 319463 蛇心缠缚·瑟柏娜：通灵12魂；普/超各200%且出手前+400格挡；固伤降低1000；首次通灵前排+1000；后续按神盾/神攻数量选结界
+    b = Battle(rules, {}, [(0, "319463"), (1, "317791"), (2, "318788")],
+               [(4, "319150")], max_rounds=2)
+    sb = [u for u in b.units if u.sid == "319463"][0]
+    b._fire("battle_start", sb)
+    b._fire("before_act", sb, {"kind": "normal", "target": None, "targets": []})
+    b._fire("before_act", sb, {"kind": "super", "target": None, "targets": []})
+    check("蛇心缠缚·瑟柏娜: 12魂通灵师配置；出手前+400格挡之力（无格挡系统仅记录）；常驻固伤降低1000",
+          sp["319463"]["soul"]["threshold"] == 12
+          and abs(sp["319463"]["normal"]["mult"] - 2.0) < 1e-6
+          and abs(sp["319463"]["super"]["mult"] - 2.0) < 1e-6
+          and sb.flags.get("格挡之力") == 800
+          and abs(sum(v for k, v, *_ in sb.mods if k == "flat_taken") - 1000) < 1e-6,
+          f"{sp['319463']['soul']} {sb.flags.get('格挡之力')}")
+    b._fire("after_transmigrate", sb, {"consumed": 12})
+    front_flat = sum(v for k, v, *_ in sb.mods if k == "flat_taken")
+    check("蛇心缠缚·瑟柏娜: 首次通灵给己阵各横排首位永久固伤降低1000",
+          sb.flags.get("首次通灵完成") == 1 and sb.flags.get("逆鳞结界", 0) == 0
+          and abs(front_flat - 2000) < 1e-6,
+          f"{sb.flags} {front_flat}")
+    b._fire("after_transmigrate", sb, {"consumed": 12})
+    check("蛇心缠缚·瑟柏娜: 后续通灵且神盾数量>神攻数量时获逆鳞结界",
+          sb.flags.get("逆鳞结界") == 1 and sb.flags.get("獠牙结界", 0) == 0,
+          f"{sb.flags.get('逆鳞结界')} {sb.flags.get('獠牙结界', 0)}")
+    b2 = Battle(rules, {}, [(0, "319463"), (1, "317791"), (2, "318778"), (3, "318908")],
+                [(4, "319150")], max_rounds=2)
+    sb2 = [u for u in b2.units if u.sid == "319463"][0]
+    b2._fire("after_transmigrate", sb2, {"consumed": 12})
+    b2._fire("after_transmigrate", sb2, {"consumed": 12})
+    check("蛇心缠缚·瑟柏娜: 后续通灵且神盾数量不大于神攻数量时获獠牙结界",
+          sb2.flags.get("獠牙结界") == 1 and sb2.flags.get("逆鳞结界", 0) == 0,
+          f"{sb2.flags.get('獠牙结界')} {sb2.flags.get('逆鳞结界', 0)}")
+
+    # 319091 炽狱狂神·龙炎：超杀30%灵盾+集中(低于50%移除)+力量试炼；2完整回合后连携，累计受500%获力量之王；攻击前消耗力量之王获瞬杀flag
+    b = Battle(rules, {}, [(0, "319091")], [(4, "319150")], max_rounds=4)
+    ly2 = [u for u in b.units if u.sid == "319091"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    tank(foe)
+    b._fire("battle_start", ly2)
+    b.round = 2
+    b._fire("after_act", ly2, {"kind": "super", "target": foe, "targets": [foe]})
+    shield0 = ly2.shield
+    b._fire("after_act", ly2, {"kind": "super", "target": foe, "targets": [foe]})
+    check("炽狱狂神·龙炎: 常驻受伤降低30%，超杀后获30%生命上限灵盾+集中·全体(低于50%生命移除)+力量试炼，仅触发1次",
+          abs(ly2.mod_sum("taken", 1) + 0.3) < 1e-6
+          and abs(shield0 - 0.3 * ly2.max_hp) < 1 and ly2.shield == shield0
+          and ly2.focus_until is not None and ly2.focus_remove_below == 0.5
+          and ly2.flags.get("力量试炼") == 1,
+          f"shield={ly2.shield} focus={ly2.focus_until} below={ly2.focus_remove_below} trial={ly2.flags.get('力量试炼')}")
+    b._fire("after_damaged", ly2, {"mult": 2.5})
+    b._fire("after_damaged", ly2, {"mult": 2.5})
+    check("炽狱狂神·龙炎: 力量试炼期间累计受击倍率达到500%",
+          ly2.flags.get("力量试炼累计") == 500, str(ly2.flags.get("力量试炼累计")))
+    b._fire("round_end", ly2)
+    b._fire("round_end", ly2)
+    check("炽狱狂神·龙炎: 力量试炼持续2个完整回合结束给1次连携，累计受500%获力量之王并清空试炼",
+          b.link_gained["A"] == 1 and ly2.used.get("_links") == 1
+          and ly2.flags.get("力量之王") == 1 and ly2.flags.get("力量试炼") == 0,
+          f"link={b.link_gained['A']} king={ly2.flags.get('力量之王')} trial={ly2.flags.get('力量试炼')}")
+    b._fire("before_act", ly2, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("炽狱狂神·龙炎: 攻击前消耗力量之王并记瞬杀（固定+3999999伤害未计入模型）",
+          ly2.flags.get("力量之王") == 0 and ly2.flags.get("瞬杀") == 1,
+          str(ly2.flags))
+    ly2.hp = 0.49 * ly2.max_hp
+    b._check_focus_removal(ly2)
+    check("引擎: 集中·全体在自身生命值低于50%时移除",
+          ly2.focus_until is None and ly2.focus_remove_below is None,
+          f"{ly2.focus_until} {ly2.focus_remove_below}")
+    # 力量试炼未达到500%时，仅给连携不给力量之王
+    b2 = Battle(rules, {}, [(0, "319091")], [(4, "319150")], max_rounds=4)
+    ly3 = [u for u in b2.units if u.sid == "319091"][0]
+    foe3 = [u for u in b2.units if u.sid == "319150"][0]
+    tank(foe3)
+    b2.round = 1
+    b2._fire("after_act", ly3, {"kind": "super", "target": foe3, "targets": [foe3]})
+    b2._fire("round_end", ly3)
+    b2._fire("round_end", ly3)
+    check("炽狱狂神·龙炎: 力量试炼2回合结束未累计500%受击时只给连携不给力量之王",
+          b2.link_gained["A"] == 1 and ly3.flags.get("力量之王", 0) == 0
+          and ly3.flags.get("力量试炼") == 0,
+          f"link={b2.link_gained['A']} king={ly3.flags.get('力量之王', 0)} trial={ly3.flags.get('力量试炼')}")
+
     print()
     print()
     if FAILS:

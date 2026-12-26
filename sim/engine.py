@@ -124,6 +124,7 @@ class Unit:
     taunt: int = 0
     focus_until: Optional[int] = None
     focus_src: Optional[int] = None
+    focus_remove_below: Optional[float] = None
     stealth_until: int = -1
     silence_until: int = -1
     mods: list = field(default_factory=list)   # [(kind, value, until_round|None)] kind: dealt / taken
@@ -583,6 +584,29 @@ class Battle:
             names = [names] if isinstance(names, str) else list(names)
             if any(x.alive and any(w in x.name for w in names) for x in self.by_side[unit.side]):
                 return False
+        if "flag_lte" in cond:
+            pairs = cond["flag_lte"]
+            if pairs and isinstance(pairs[0], str):
+                pairs = [pairs]
+            for name, v in pairs:
+                if unit.flags.get(name, 0) > v:
+                    return False
+        if "target_power_gte_self_plus" in cond:
+            t = ctx.get("target") or ctx.get("defender")
+            if t is None or t.power < unit.power + int(cond["target_power_gte_self_plus"]):
+                return False
+        if "team_role_count_gt" in cond:
+            ra, rb = cond["team_role_count_gt"]
+            ca = sum(1 for x in self.by_side[unit.side] if ra in x.role)
+            cb = sum(1 for x in self.by_side[unit.side] if rb in x.role)
+            if not (ca > cb):
+                return False
+        if "team_role_count_le_other" in cond:
+            ra, rb = cond["team_role_count_le_other"]
+            ca = sum(1 for x in self.by_side[unit.side] if ra in x.role)
+            cb = sum(1 for x in self.by_side[unit.side] if rb in x.role)
+            if not (ca <= cb):
+                return False
         # ---- 有副作用的次数限制条件放最后：前面的纯条件都通过才计数 ----
         if "per_round_max" in cond:
             name, n = cond["per_round_max"]
@@ -858,6 +882,15 @@ class Battle:
             row = [x for x in self.foes(unit) if x.cell // 3 == t.cell // 3]
             row.sort(key=lambda x: (x.max_hp, x.cell))
             return row[:n]
+        if who == "team_col":
+            # 己阵指定纵列（col=0 即各横排首位所在的第 1 纵列）
+            c = int((op or {}).get("col", 0))
+            return [x for x in self.allies(unit) if x.cell % 3 == c]
+        if who == "top_hp_dead_ally":
+            # 己阵阵亡精灵中生命上限最高的 n 位
+            al = [x for x in self.by_side[unit.side] if not x.alive]
+            al.sort(key=lambda x: (-x.max_hp, x.cell))
+            return al[:n]
         raise ValueError(f"unknown who: {who}")
 
     def _do_op(self, op: dict, unit: Unit, ctx: dict, tag: str) -> None:
@@ -938,6 +971,56 @@ class Battle:
                 t.confuse = 0
                 self._log(f"R{self.round} {t.name}[{t.side}] 复活 ({t.hp:,.0f})")
                 self._fire("after_revive", t)
+        elif kind == "revive_from_src":
+            # 复活阵亡目标并按「效果来源」生命上限的 pct 恢复生命，可同时给目标免疫次数
+            for t in targets:
+                if t.alive:
+                    continue
+                t.alive = True
+                base_life = float((getattr(unit, "spec", {}) or {}).get("stats", {}).get("life", unit.max_hp))
+                t.hp = min(t.max_hp, base_life * float(op.get("pct", 1.0)))
+                t.shield = 0.0
+                t.dots.clear()
+                t.focus_until = None
+                t.focus_src = None
+                t.focus_remove_below = None
+                t.taunt = 0
+                t.stun = 0
+                t.confuse = 0
+                self._log(f"R{self.round} {t.name}[{t.side}] 复活 ({t.hp:,.0f})")
+                self._fire("after_revive", t)
+                self._fire_team_after_heal(t, unit)
+                if op.get("immune"):
+                    t.immune += int(op["immune"])
+        elif kind == "flag_spend_immune":
+            # [免疫之力]：受击前消耗与本次攻击倍率挂钩的格挡之力获得 1 层免疫
+            fname = op.get("flag", "格挡之力")
+            cost = float(ctx.get("mult", 0.0)) * 100.0 * float(op.get("k", 2))
+            for t in targets:
+                have = float(t.flags.get(fname, 0))
+                if cost > 0 and have + 1e-6 >= cost:
+                    t.flags[fname] = have - cost
+                    t.immune += int(op.get("charges", 1))
+        elif kind == "dispel_buff":
+            # [强化消除]：按现有 mod 近似移除 1 层正面增伤/减伤（优先 dealt，其次 taken）
+            n_disp = int(op.get("n", 1))
+            for t in targets:
+                for _ in range(n_disp):
+                    idx = None
+                    for i in range(len(t.mods) - 1, -1, -1):
+                        kk, vv, _until = t.mods[i]
+                        if kk == "dealt" and vv > 0:
+                            idx = i
+                            break
+                    if idx is None:
+                        for i in range(len(t.mods) - 1, -1, -1):
+                            kk, vv, _until = t.mods[i]
+                            if kk == "taken" and vv < 0:
+                                idx = i
+                                break
+                    if idx is not None:
+                        t.mods.pop(idx)
+                    t.flags["强化消除"] = t.flags.get("强化消除", 0) + 1
         elif kind == "soul":
             side = unit.side if op.get("side") == "self" else ("B" if unit.side == "A" else "A")
             self._gain_soul(side, int(op["delta"]))
@@ -952,6 +1035,7 @@ class Battle:
                         t.heal_decay.pop(0)
                 t.hp = min(t.max_hp, t.hp + amt)
                 self._fire("after_heal", t, {"src": unit})
+                self._fire_team_after_heal(t, unit)
         elif kind == "heal_flat":
             for t in targets:
                 amt = float(op["v"])
@@ -963,6 +1047,7 @@ class Battle:
                         t.heal_decay.pop(0)
                 t.hp = min(t.max_hp, t.hp + amt)
                 self._fire("after_heal", t, {"src": unit})
+                self._fire_team_after_heal(t, unit)
         elif kind == "confuse":
             for t in targets:
                 t.confuse += int(op.get("n", 1))
@@ -984,6 +1069,8 @@ class Battle:
             for t in targets:
                 t.focus_until = self._until(op) if op.get("rounds") else 9999
                 t.focus_src = unit.uid if not op.get("rounds") else None
+                t.focus_remove_below = (float(op["remove_below"])
+                                        if op.get("remove_below") is not None else None)
         elif kind == "immune":
             for t in targets:
                 t.immune += int(op.get("charges", op.get("n", 1)))
@@ -1032,6 +1119,7 @@ class Battle:
         elif kind == "hp_loss":
             for t in targets:
                 t.hp -= float(op["v"])
+                self._check_focus_removal(t)
                 if t.hp <= 0:
                     self._kill(t)
         elif kind == "sacrifice_shield_flags":
@@ -1108,6 +1196,7 @@ class Battle:
                 absorbed = min(t.shield, dmg)
                 t.shield -= absorbed
                 t.hp -= (dmg - absorbed)
+                self._check_focus_removal(t)
                 self._log(f"R{self.round} {unit.name} 毁灭伤害→{t.name} {dmg:,.0f} hp={max(0, t.hp):,.0f}")
                 if t.hp <= 0:
                     self._kill(t, unit)
@@ -1154,6 +1243,19 @@ class Battle:
     def _until(self, op: dict) -> Optional[int]:
         r = op.get("rounds")
         return None if r is None else self.round + int(r)
+
+    def _fire_team_after_heal(self, healed: Unit, src: Unit) -> None:
+        for a in list(self.by_side[healed.side]):
+            if a.alive:
+                self._fire("team_after_heal", a, {"src": src, "healed": healed})
+
+    def _check_focus_removal(self, u: Unit) -> None:
+        if (u.focus_remove_below is not None and u.focus_until is not None
+                and self.round <= u.focus_until
+                and u.hp < u.max_hp * float(u.focus_remove_below)):
+            u.focus_until = None
+            u.focus_src = None
+            u.focus_remove_below = None
 
     def _fire(self, event: str, unit: Unit, ctx: Optional[dict] = None) -> None:
         ctx = dict(ctx or {})
@@ -1411,6 +1513,7 @@ class Battle:
         dfd.shield -= absorbed
         rest = dmg - absorbed
         dfd.hp -= rest
+        self._check_focus_removal(dfd)
         if dfd.hit_mods:
             for hm in dfd.hit_mods:
                 hm[2] -= 1
@@ -1472,12 +1575,14 @@ class Battle:
         u.shield = 0.0
         u.focus_until = None
         u.focus_src = None
+        u.focus_remove_below = None
         u.taunt = 0
         u.confuse = 0
         for x in self.units:            # 「死亡时移除」的[集中·全体]
             if x.focus_src == u.uid:
                 x.focus_until = None
                 x.focus_src = None
+                x.focus_remove_below = None
         self._log(f"R{self.round} {u.name}[{u.side}] 阵亡")
         # 阵亡者身上带[因缘果报]等标记时，给同阵持有 flag_death_gain 配置的友军发层数
         for a in self.by_side[u.side]:
@@ -1715,6 +1820,7 @@ class Battle:
                 else:
                     t.hp = min(t.max_hp, t.hp + amt)
                     self._fire("after_heal", t, {"src": src})
+                    self._fire_team_after_heal(t, src)
         for ent in list(self.pending_heals_flat):
             src_uid, tgt_uid, amt, rnd = ent
             if self.round >= rnd:
@@ -1740,6 +1846,7 @@ class Battle:
                 absorbed = min(u.shield, dmg)
                 u.shield -= absorbed
                 u.hp -= dmg - absorbed
+                self._check_focus_removal(u)
                 self._log(f"R{self.round} {u.name} 持续伤害 {dmg:,.0f}")
                 if u.hp <= 0:
                     self._kill(u)
