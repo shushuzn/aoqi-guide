@@ -1,0 +1,99 @@
+{
+  "sid": "318212",
+  "name": "[神运]圣卫白骑士·寺",
+  "attr": "神灵",
+  "role": "神速度",
+  "power": 26800,
+  "stats": {
+    "life": 227374,
+    "pa": 371704,
+    "pd": 152820,
+    "ma": 26997,
+    "md": 127008,
+    "speed": 1454
+  },
+  "normal": {
+    "label": "玄月斩风",
+    "use": "pa",
+    "mult": 2.0,
+    "targets": 1,
+    "mode": "highest_power_enemy"
+  },
+  "super": {
+    "label": "无垢刃鸣",
+    "use": "pa",
+    "mult": 1.0,
+    "targets": 1,
+    "mode": "highest_power_enemy"
+  },
+  "extra_action_cap": 2,
+  "triggers": [
+    {
+      "on": "battle_start",
+      "do": [
+        {
+          "op": "stealth",
+          "who": "self",
+          "rounds": 1
+        }
+      ]
+    },
+    {
+      "on": "battle_start",
+      "cond": {
+        "team_role_count_lte": [
+          "神攻",
+          0
+        ]
+      },
+      "do": [
+        {
+          "op": "stat_mul",
+          "who": "self",
+          "v": {
+            "pa": 1.4
+          }
+        }
+      ]
+    },
+    {
+      "on": "after_act",
+      "cond": {
+        "kind": "super",
+        "per_round_max": [
+          "si_lianji",
+          1
+        ]
+      },
+      "do": [
+        {
+          "op": "flag",
+          "who": "self",
+          "name": "extra_actions",
+          "add": 2
+        }
+      ]
+    }
+  ],
+  "notes": "整段翻译：普攻攻击敌阵极限战力最高1位200%（mode highest_power_enemy）；超杀同目标100%，出手后获[二段连击]额外2次（extra_action_cap=2 + 每回合首次超杀后 extra_actions+2）；神运技出手前令目标受伤+30%持续2次攻击（可叠）未建模；开局[隐身]1回合（battle_start stealth rounds1）；若己阵无神攻则永久超物攻+40%、破击+120%（battle_start team_role_count_lte 神攻0 → stat_mul pa1.4，破击未建模）；免疫初级负面/反弹0/气势条未建模。",
+  "skills": [
+    {
+      "cat": "普通技",
+      "name": "玄月斩风\n（超物攻）",
+      "type": "",
+      "effect": "攻击敌阵极限战斗力最高1位精灵，造成200%伤害"
+    },
+    {
+      "cat": "超杀技",
+      "name": "无垢刃鸣\n（超物攻）",
+      "type": "",
+      "effect": "攻击敌阵极限战斗力最高1位精灵，造成100%伤害；出手后，获得[二段连击]"
+    },
+    {
+      "cat": "神运技",
+      "name": "神运技",
+      "type": "",
+      "effect": "1.免疫初级负面效果，受到的反弹伤害降为0；攻击满气势的目标，不会增加目标气势；2.出手前，令目标获得受伤提升30%（持续2次攻击，可叠加）；3.进入战斗时，获得[隐身]（持续1个大回合）；若己阵没有上阵神攻精灵，则永久获得超物攻提升40%、破击率提升120%；[隐身]：无法被攻击；[二段连击]：额外出手2次（在连续多次出手时无法叠加）"
+    }
+  ]
+}

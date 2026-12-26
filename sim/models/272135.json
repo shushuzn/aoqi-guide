@@ -1,0 +1,62 @@
+{
+  "sid": "272135",
+  "name": "铁甲·玄武",
+  "attr": "草",
+  "role": "神盾",
+  "power": 11140,
+  "stats": {
+    "life": 50224,
+    "pa": 40793,
+    "pd": 39940,
+    "ma": 26997,
+    "md": 34013,
+    "speed": 965
+  },
+  "normal": {
+    "label": "铁甲盾",
+    "use": "pa",
+    "mult": 1.0,
+    "targets": 1
+  },
+  "super": {
+    "label": "武甲神域",
+    "use": "pa",
+    "mult": 2.0,
+    "targets": 1
+  },
+  "triggers": [
+    {
+      "on": "battle_start",
+      "do": [
+        {
+          "op": "stat_add",
+          "who": "self",
+          "v": {
+            "life": 8000
+          }
+        },
+        {
+          "op": "hit_guard",
+          "who": "self",
+          "reduce": 1.0,
+          "hits": 1
+        }
+      ]
+    }
+  ],
+  "notes": "整段翻译：普攻（超物攻）进入战斗前提升血量与上限8000（battle_start stat_add life 8000），反弹40%普攻/160%暴击伤害未建模；超杀免疫下一次伤害（battle_start hit_guard reduce1.0 hits1 近似）并在2回合内额外反弹10000点伤害未建模；按标准普攻100%、超杀200%单体补足未量化部分。",
+  "skills": [
+    {
+      "cat": "普通技",
+      "name": "铁甲盾\n（超物攻）",
+      "type": "",
+      "effect": "进入战斗前，提升自身血量和血量上限8000点；\n反弹40%的普通伤害给对手，反弹160%的暴击伤害给对手"
+    },
+    {
+      "cat": "超杀技",
+      "name": "武甲神域\n（超物攻）",
+      "type": "",
+      "effect": "免疫下一次受到的伤害，两回合内，额外反弹10000点伤害给对手"
+    }
+  ]
+}
