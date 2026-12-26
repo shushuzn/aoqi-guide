@@ -821,6 +821,126 @@ def test_talent_server_reject_no_retry():
     print("  ok  服务端今日疲惫拒绝时只上报一次且不重试")
 
 
+class FakeTalentStarClient:
+    """最小天赋双星客户端：模拟星能序列、金币/钻石余额与 2_1_27 响应。"""
+
+    def __init__(self, pet=None, gold=5000, diamond=100, reject_code=None):
+        self.pet = json.loads(json.dumps(pet or talent_star_pet()))
+        self.gold = gold
+        self.diamond = diamond
+        self.reject_code = reject_code
+        self.calls = []
+        self.xt_writes = 0
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args, kwargs))
+        if (service, method) == ("PetDataService", "getMyPets"):
+            return {"ok": True, "value": [json.loads(json.dumps(self.pet))]}
+        if (service, method) == ("MoneyService", "getMoneyByMoneytpye"):
+            mid = int(args[0])
+            return {"ok": True, "value": self.diamond if mid == 2 else self.gold}
+        if (service, method) == ("MoneyService", "getMaterialById"):
+            mid = int(args[0])
+            return {"ok": True, "value": {"id": mid, "name": "钻石" if mid == 2 else "金币"}}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        if "2_1_27" not in js:
+            return {"ok": False, "error": "unexpected eval"}
+        import re
+        self.xt_writes += 1
+        if self.reject_code is not None:
+            return {"ok": True, "params": {"r": self.reject_code}}
+        ud = re.search(r'"ud":\s*(true|false)', js).group(1) == "true"
+        gifted = self.pet["petBuild"]["pro_gifted"]
+        seq = [int(x) for x in gifted["starsSequence"].split("#")]
+        if ud:
+            dp = re.search(r'"dp":\s*"([^"]*)"', js).group(1)
+            src, dst = (int(x) for x in dp.split("#"))
+            if src == dst or seq[src] < 2 or seq[dst] >= 6:
+                return {"ok": True, "params": {"r": 2}}
+            seq[src] -= 1
+            seq[dst] += 1
+            gifted["starsSequence"] = "#".join(str(x) for x in seq)
+            self.diamond -= 20
+        else:
+            seq[0], seq[1] = seq[1], seq[0]
+            gifted["starsSequence"] = "#".join(str(x) for x in seq)
+            self.gold -= 1000
+        self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + 30
+        return {"ok": True, "params": {"r": 1}}
+
+
+def talent_star_pet():
+    return {
+        "id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 2000,
+        "curGiftPower": 200, "hadOpenHigherGift": True,
+        "petBuild": {"pro_gifted": {
+            "sequence": "87#0#0#0#0#0#0#120#100#86#78#115",
+            "starsSequence": "2#1#1#1#1#1#1#3#2#2#2#3",
+        }},
+    }
+
+
+def test_talent_star_plan_and_blocks():
+    mod = load_mod()
+    pet = talent_star_pet()
+    plan = mod.make_talent_star_plan(pet, "star-exchange", 0, 1, 5000, 100)
+    assert plan["feasible"] is True and plan["starsBefore"][0] == 2
+    no_src = mod.make_talent_star_plan(pet, "star-exchange", 1, 2, 5000, 100)
+    assert no_src["feasible"] is False and "没有可分配的星能" in no_src["errors"][0]
+    same = mod.make_talent_star_plan(pet, "star-exchange", 0, 0, 5000, 100)
+    assert same["feasible"] is False and "不能相同" in same["errors"][0]
+    poor = mod.make_talent_star_plan(pet, "star-exchange", 0, 1, 5000, 10)
+    assert poor["feasible"] is False and any("钻石" in e for e in poor["errors"])
+    recombine = mod.make_talent_star_plan(pet, "star-recombine", None, None, 1000, 0)
+    assert recombine["feasible"] is True
+    no_gold = mod.make_talent_star_plan(pet, "star-recombine", None, None, 10, 100)
+    assert no_gold["feasible"] is False and "金币不足" in no_gold["errors"][0]
+    print("  ok  天赋双星星能分配/重组预览与阻断")
+
+
+def test_talent_star_preview_does_not_write():
+    mod = load_mod()
+    client = FakeTalentStarClient()
+    out = mod.run_talent_star_task(client, 9, "star-exchange", 0, 1, apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False
+    assert client.xt_writes == 0 and client.diamond == 100
+    out2 = mod.run_talent_star_task(client, 9, "star-recombine", None, None, apply=False, settle_seconds=0)
+    assert out2["ok"] is True and out2["applied"] is False and client.xt_writes == 0
+    print("  ok  天赋双星只读预览不调用 2_1_27 写接口")
+
+
+def test_talent_star_exchange_apply_and_readback():
+    mod = load_mod()
+    client = FakeTalentStarClient()
+    out = mod.run_talent_star_task(client, 9, "star-exchange", 0, 1, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True and client.xt_writes == 1
+    assert out["after"]["stars"][0] == 1 and out["after"]["stars"][1] == 2
+    assert out["delta"]["diamondBalance"] == -20
+    assert out["delta"]["stars"][0] == -1 and out["delta"]["stars"][1] == 1
+    print("  ok  天赋双星星能分配写入一次并回读星数/钻石变化")
+
+
+def test_talent_star_recombine_apply_and_readback():
+    mod = load_mod()
+    client = FakeTalentStarClient()
+    out = mod.run_talent_star_task(client, 9, "star-recombine", None, None, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True and client.xt_writes == 1
+    assert out["delta"]["goldBalance"] == -1000
+    assert out["after"]["starsSequence"] != out["plan"]["starsSequenceBefore"]
+    print("  ok  天赋双星星能重组写入一次并回读星能序列/金币变化")
+
+
+def test_talent_star_reject_no_retry():
+    mod = load_mod()
+    client = FakeTalentStarClient(reject_code=3)
+    out = mod.run_talent_star_task(client, 9, "star-exchange", 0, 1, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False and client.xt_writes == 1
+    assert "不重试" in out["errors"][0]
+    print("  ok  天赋双星服务端拒绝时只上报一次且不重试")
+
+
 def stargod_pet():
     slots = [{"index": i, "state": 0, "defineId": 0, "level": 1, "quality": 0, "changeable": False}
              for i in range(8)]
@@ -1874,6 +1994,11 @@ def main():
     test_talent_apply_and_readback()
     test_talent_insufficient_gold_blocks_write()
     test_talent_server_reject_no_retry()
+    test_talent_star_plan_and_blocks()
+    test_talent_star_preview_does_not_write()
+    test_talent_star_exchange_apply_and_readback()
+    test_talent_star_recombine_apply_and_readback()
+    test_talent_star_reject_no_retry()
     test_stargod_plan_and_blocks()
     test_stargod_preview_does_not_write()
     test_stargod_apply_and_readback()
