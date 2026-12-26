@@ -4364,6 +4364,204 @@ def main() -> int:
     check("标准被动外: 无标准被动模型照常受非直接伤害",
           abs((hp_raw - t_dmg.hp) - atk.top_atk()) < 1e-6, f"{hp_raw} vs {t_dmg.hp}")
 
+    # --- 16. [灵初]虚构神权·奈非利塔（321581）完整建模 ---
+    nf_sp = sp["321581"]
+    check("奈非利塔: 显式龙尊标记与[龙尊觉醒]被动识别",
+          bool(nf_sp.get("dragon_lord"))
+          and bool(nf_sp.get("passive_flags", {}).get("dragon_lord_awakening")),
+          str(nf_sp.get("passive_flags")))
+    check("奈非利塔: 模型不再保留未建模占位说明",
+          "未建模" not in nf_sp.get("notes", ""), nf_sp.get("notes", "")[:80])
+
+    # [龙尊觉醒] 按己阵龙尊极限战力前 2 名分配（奈非利塔 32588、我自不休 32488 高于 3 个龙尊）
+    ba = Battle(rules, {},
+                [(0, "321581"), (1, "322180"), (2, "321427"), (3, "320934"), (4, "319150")],
+                [(4, "319150")], max_rounds=1)
+    ba._assign_dragon_lord_authority()
+    got = sorted(u.sid for u in ba.by_side["A"] if u.flags.get("龙尊权能"))
+    check("奈非利塔: 龙尊觉醒仅给己阵极限战力前2名龙尊[龙尊权能]",
+          got == ["319150", "321581"],
+          f"{got} {[(u.sid, u.power, u.flags.get('龙尊权能')) for u in ba.by_side['A']]}")
+
+    # 进战[虚构灵力] + 前3大回合开始前 200% 基础生命上限灵盾
+    bb = Battle(rules, {}, [(0, "321581")], [(4, "321569")], max_rounds=1)
+    nf1 = [u for u in bb.units if u.sid == "321581"][0]
+    bb._assign_dragon_lord_authority()
+    bb._fire("battle_start", nf1)
+    check("奈非利塔: 有权能进战获得[虚构灵力]3层并常驻受伤-30%",
+          nf1.flags.get("龙尊权能") == 1 and nf1.flags.get("虚构灵力") == 3
+          and nf1.mod_sum("taken", 1) == -0.3, str(nf1.flags))
+    for r in (1, 2, 3, 4):
+        bb.round = r
+        bb._round_start()
+    check("奈非利塔: 前3大回合开始前各获得自身200%基础生命值上限灵盾（第4回合不再给）",
+          abs(nf1.shield - 3 * 2.0 * nf1.base_life) < 1,
+          f"shield={nf1.shield:,.0f} expect={3 * 2.0 * nf1.base_life:,.0f}")
+
+    # 超杀后效果、3 次上限、[集中·全体] 与己阵[虚构神域]
+    bc = Battle(rules, {},
+                [(0, "321581"), (1, "319314"), (2, "318831"), (3, "321196"), (4, "319150")],
+                [(4, "321569")], max_rounds=1)
+    nf2 = [u for u in bc.units if u.sid == "321581"][0]
+    foe2 = [u for u in bc.units if u.sid == "321569"][0]
+    bc._assign_dragon_lord_authority()
+    bc.round = 2
+    nf2.shield = 0.0
+    for _ in range(4):
+        bc._fire("after_act", nf2, {"kind": "super", "target": foe2, "targets": [foe2]})
+    dom = [u.flags.get("虚构神域") for u in bc.by_side["A"]]
+    check("奈非利塔: 超杀后灵盾/400格挡/集中·全体/己阵虚构神域各触发3次，第4次不再给",
+          abs(nf2.shield - 3 * 2.0 * nf2.base_life) < 1
+          and nf2.flags.get("格挡之力") == 1200
+          and nf2.focus_until == 9999 and nf2.focus_remove_shield == 0.0
+          and dom == [1, 1, 1, 1, 1],
+          f"shield={nf2.shield:,.0f} block={nf2.flags.get('格挡之力')} "
+          f"focus={nf2.focus_until}/{nf2.focus_remove_shield} dom={dom}")
+
+    # [虚构神域] 职业分支：神速/神攻（必暴+暴伤）、神平衡/神盾（双方各 50% 基础生命上限灵盾）
+    nf2.hp = nf2.base_life
+    atk_ally = [u for u in bc.by_side["A"] if u.sid == "319314"][0]   # 神攻
+    spd_ally = [u for u in bc.by_side["A"] if u.sid == "318831"][0]   # 神速度
+    shd_ally = [u for u in bc.by_side["A"] if u.sid == "321196"][0]   # 神盾
+    bal_ally = [u for u in bc.by_side["A"] if u.sid == "319150"][0]   # 神平衡
+    for a in (atk_ally, spd_ally):
+        a.crit_charge.clear()
+        a.crit_dmg_bonus.clear()
+        bc._fire("ally_before_act", nf2, {"actor": a, "targets": [], "skill": {}, "kind": "normal"})
+        bc._fire("ally_before_act", nf2, {"actor": a, "targets": [], "skill": {}, "kind": "normal"})
+        check(f"奈非利塔: 虚构神域给{a.role}[暴击蓄力100%+暴伤提升50%]且每回合仅1次",
+              a.crit_charge == [1.0] and a.crit_dmg_bonus == [0.5],
+              f"{a.crit_charge} {a.crit_dmg_bonus}")
+    for a in (shd_ally, bal_ally):
+        nf_sh0, a_sh0 = nf2.shield, a.shield
+        bc._fire("ally_before_act", nf2, {"actor": a, "targets": [], "skill": {}, "kind": "normal"})
+        sh_after = (nf2.shield - nf_sh0, a.shield - a_sh0)
+        bc._fire("ally_before_act", nf2, {"actor": a, "targets": [], "skill": {}, "kind": "normal"})
+        exp_sh = 0.5 * a.base_life
+        check(f"奈非利塔: 虚构神域给{a.role}与自身各{exp_sh:,.0f}灵盾且每回合仅1次",
+              abs(sh_after[0] - exp_sh) < 1 and abs(sh_after[1] - exp_sh) < 1
+              and abs((nf2.shield - nf_sh0) - exp_sh) < 1,
+              f"first={sh_after} exp={exp_sh:,.0f} after2={nf2.shield - nf_sh0:,.0f}")
+
+    # [虚构神域] 奈非利塔 生命+灵盾 < 基础生命上限 100% 时移除己阵领域
+    bd = Battle(rules, {}, [(0, "321581"), (1, "319314")], [(4, "321569")], max_rounds=1)
+    nf3 = [u for u in bd.units if u.sid == "321581"][0]
+    ally3 = [u for u in bd.by_side["A"] if u.sid == "319314"][0]
+    bd._assign_dragon_lord_authority()
+    bd.round = 2
+    bd._fire("after_act", nf3, {"kind": "super", "target": ally3, "targets": [ally3]})
+    nf3.hp = 0.6 * nf3.base_life
+    nf3.shield = 0.39 * nf3.base_life   # 0.99 < 1.0 → 失败
+    bd._fire("ally_before_act", nf3, {"actor": ally3, "targets": [], "skill": {}, "kind": "normal"})
+    check("奈非利塔: 生命+灵盾不足100%基础生命时移除己阵[虚构神域]",
+          nf3.flags.get("虚构神域") == 0 and ally3.flags.get("虚构神域") == 0,
+          f"{nf3.flags.get('虚构神域')} {ally3.flags.get('虚构神域')}")
+
+    # [集中·全体]：己阵其他精灵受击改打奈非利塔；有[嘲讽]时失效；自身灵盾归0移除
+    be = Battle(rules, {}, [(0, "321581"), (1, "319314")], [(4, "319150")], max_rounds=1)
+    nf4 = [u for u in be.units if u.sid == "321581"][0]
+    ally4 = [u for u in be.by_side["A"] if u.sid == "319314"][0]
+    foe4 = [u for u in be.by_side["B"] if u.sid == "319150"][0]
+    be._assign_dragon_lord_authority()
+    be.round = 2
+    be._fire("after_act", nf4, {"kind": "super", "target": foe4, "targets": [foe4]})
+    picked = be._pick_targets(foe4, sp["319150"]["normal"])
+    ally4.taunt = 1
+    picked_taunt = be._pick_targets(foe4, sp["319150"]["normal"])
+    check("奈非利塔: [集中·全体]令敌方改打奈非利塔，己阵有[嘲讽]时失效",
+          [u.sid for u in picked] == ["321581"] and [u.sid for u in picked_taunt] == ["319314"],
+          f"picked={[u.sid for u in picked]} taunt={[u.sid for u in picked_taunt]}")
+    nf4.shield = 10.0
+    nf4.hp = 1e12
+    nf4.mods = []
+    be._hit(foe4, nf4, sp["319150"]["normal"], "normal")
+    check("奈非利塔: [集中·全体]在自身灵盾值归0时移除",
+          nf4.shield == 0.0 and nf4.focus_until is None and nf4.focus_remove_shield is None,
+          f"shield={nf4.shield} focus={nf4.focus_until} rm={nf4.focus_remove_shield}")
+
+    # 确定性暴击：暴击蓄力100% + 暴伤提升50% → 本次完整出手 2.5 倍并消耗
+    bf = Battle(rules, {}, [(0, "318831")], [(4, "321196")], max_rounds=1)
+    act = [u for u in bf.units if u.sid == "318831"][0]
+    foe_f = [u for u in bf.units if u.sid == "321196"][0]
+    foe_f.st["life"] = 1e9
+    foe_f.hp = 1e9
+    foe_f.shield = 0.0
+    d0 = bf._damage(act, foe_f, bf._skill_for(act, "normal"))
+    act.crit_charge.append(1.0)
+    act.crit_dmg_bonus.append(0.5)
+    bf.round = 1
+    bf._take_turn(act)
+    check("引擎: 暴击蓄力100%+暴伤提升50%使下一次完整出手伤害×2.5并消耗",
+          abs((1e9 - foe_f.hp) - d0 * 2.5) < 1 and not act.crit_charge and not act.crit_dmg_bonus,
+          f"loss={(1e9 - foe_f.hp):,.1f} exp={d0 * 2.5:,.1f} left={act.crit_charge}/{act.crit_dmg_bonus}")
+
+    # [格挡之力]：200% 攻击消耗 200 点，伤害减半；400 点可挡 2 次，耗尽后正常；无视格挡不消耗
+    bg = Battle(rules, {}, [(0, "321581")], [(4, "319150")], max_rounds=1)
+    nf5 = [u for u in bg.units if u.sid == "321581"][0]
+    atk5 = [u for u in bg.by_side["B"] if u.sid == "319150"][0]
+    sk5 = sp["319150"]["normal"]
+    nf5.hp = 1e12
+    nf5.shield = 0.0
+    nf5.flags["格挡之力"] = 400
+    base5 = bg._damage(atk5, nf5, sk5)
+    ratios = []
+    for _ in range(3):
+        hp0 = nf5.hp
+        bg._hit(atk5, nf5, sk5, "normal")
+        ratios.append((hp0 - nf5.hp) / base5)
+    nf5.flags["格挡之力"] = 400
+    atk5.flags["无视格挡"] = 1
+    hp0 = nf5.hp
+    bg._hit(atk5, nf5, sk5, "normal")
+    ratio_ignore = (hp0 - nf5.hp) / base5
+    check("奈非利塔: 格挡之力按攻击倍率消耗并令本次受击伤害减半，耗尽/被无视格挡时失效",
+          abs(ratios[0] - 0.5) < 1e-6 and abs(ratios[1] - 0.5) < 1e-6
+          and abs(ratios[2] - 1.0) < 1e-6 and nf5.flags.get("格挡之力") == 400
+          and abs(ratio_ignore - 1.0) < 1e-6,
+          f"ratios={ratios} ignore={ratio_ignore} flag={nf5.flags.get('格挡之力')}")
+
+    # [虚构灵力]：致命前 +200 万灵盾；完整回合结束回魂并递减 3 回合
+    bh = Battle(rules, {}, [(0, "321581"), (1, "318792")], [(4, "319150")], max_rounds=1)
+    nf6 = [u for u in bh.units if u.sid == "321581"][0]
+    atk6 = [u for u in bh.by_side["B"] if u.sid == "319150"][0]
+    nf6.hp = 100.0
+    nf6.shield = 0.0
+    nf6.mods = []
+    nf6.flags["虚构灵力"] = 1
+    d_fatal = bh._damage(atk6, nf6, sk5)
+    bh._hit(atk6, nf6, sk5, "normal")
+    check("奈非利塔: 虚构灵力期间受致命伤害前获得200万灵盾并存活",
+          nf6.alive and nf6.hp == 100.0 and abs(nf6.shield - (2000000 - d_fatal)) < 1,
+          f"alive={nf6.alive} hp={nf6.hp:,.0f} shield={nf6.shield:,.0f} dmg={d_fatal:,.0f}")
+    nf6.flags["虚构灵力"] = 0
+    nf6.hp = 100.0
+    nf6.shield = 0.0
+    bh._hit(atk6, nf6, sk5, "normal")
+    check("奈非利塔: 虚构灵力结束后致命伤害正常阵亡", not nf6.alive, f"hp={nf6.hp}")
+
+    bi = Battle(rules, {}, [(0, "321581"), (1, "318792")], [(4, "319150")], max_rounds=1)
+    nf7 = [u for u in bi.units if u.sid == "321581"][0]
+    sm7 = [u for u in bi.by_side["A"] if u.sid == "318792"][0]
+    nf7.hp = nf7.base_life
+    nf7.shield = 0.0
+    nf7.flags["虚构灵力"] = 3
+    sm7.soul = 0
+    for r in (1, 2, 3, 4):
+        bi.round = r
+        bi._fire("round_end", nf7)
+    check("奈非利塔: 虚构灵力持续3大回合，每回合结束满额条件回1通灵之魂后递减至0",
+          nf7.flags.get("虚构灵力") == 0 and sm7.soul == 3,
+          f"flag={nf7.flags.get('虚构灵力')} soul={sm7.soul}")
+    nf7.flags["虚构灵力"] = 1
+    nf7.hp = 0.5 * nf7.base_life
+    nf7.shield = 0.0
+    s_before = sm7.soul
+    bi.round = 5
+    bi._fire("round_end", nf7)
+    check("奈非利塔: 虚构灵力结束回魂需生命+灵盾≥100%基础生命，不满足不回魂",
+          sm7.soul == s_before and nf7.flags.get("虚构灵力") == 0,
+          f"soul={sm7.soul}/{s_before} flag={nf7.flags.get('虚构灵力')}")
+
     print()
     print()
     if FAILS:

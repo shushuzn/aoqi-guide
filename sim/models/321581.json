@@ -4,6 +4,7 @@
   "attr": "神无极",
   "role": "神盾",
   "power": 32588,
+  "dragon_lord": true,
   "stats": {
     "life": 2360124,
     "pa": 26997,
@@ -34,9 +35,189 @@
           "v": -0.3
         }
       ]
+    },
+    {
+      "on": "battle_start",
+      "cond": {
+        "flag_pos": "龙尊权能"
+      },
+      "do": [
+        {
+          "op": "flag",
+          "who": "self",
+          "name": "虚构灵力",
+          "add": 3
+        }
+      ]
+    },
+    {
+      "on": "round_start",
+      "cond": {
+        "round_le": 3,
+        "flag_pos": "龙尊权能"
+      },
+      "do": [
+        {
+          "op": "shield_src",
+          "who": "self",
+          "pct": 2.0,
+          "base": true
+        }
+      ]
+    },
+    {
+      "on": "round_end",
+      "cond": {
+        "flag_pos": "虚构灵力",
+        "eff_gte_base_pct": 1.0
+      },
+      "do": [
+        {
+          "op": "soul",
+          "side": "self",
+          "delta": 1
+        }
+      ]
+    },
+    {
+      "on": "round_end",
+      "cond": {
+        "flag_pos": "虚构灵力"
+      },
+      "do": [
+        {
+          "op": "flag",
+          "who": "self",
+          "name": "虚构灵力",
+          "add": -1
+        }
+      ]
+    },
+    {
+      "on": "before_fatal",
+      "cond": {
+        "flag_pos": "虚构灵力"
+      },
+      "do": [
+        {
+          "op": "shield_flat",
+          "who": "self",
+          "v": 2000000
+        }
+      ]
+    },
+    {
+      "on": "before_damage",
+      "cond": {
+        "flag_pos": "格挡之力"
+      },
+      "do": [
+        {
+          "op": "consume_block",
+          "who": "self"
+        }
+      ]
+    },
+    {
+      "on": "after_act",
+      "cond": {
+        "kind": "super",
+        "flag_pos": "龙尊权能"
+      },
+      "do": [
+        {
+          "op": "shield_src",
+          "who": "self",
+          "pct": 2.0,
+          "base": true,
+          "times": 3
+        },
+        {
+          "op": "flag",
+          "who": "self",
+          "name": "格挡之力",
+          "add": 400,
+          "times": 3
+        },
+        {
+          "op": "focus",
+          "who": "self",
+          "remove_when_shield_zero": true,
+          "times": 3
+        },
+        {
+          "op": "flag_set",
+          "who": "team",
+          "name": "虚构神域",
+          "v": 1,
+          "times": 3
+        }
+      ]
+    },
+    {
+      "on": "ally_before_act",
+      "cond": {
+        "actor_not_self": true,
+        "actor_flag_pos": "虚构神域",
+        "eff_gte_base_pct": 1.0,
+        "actor_role_in": ["神速", "神攻"],
+        "per_round_actor_max": ["虚构神域", 1]
+      },
+      "do": [
+        {
+          "op": "crit_charge",
+          "who": "actor",
+          "v": 1.0
+        },
+        {
+          "op": "crit_dmg_up",
+          "who": "actor",
+          "v": 0.5
+        }
+      ]
+    },
+    {
+      "on": "ally_before_act",
+      "cond": {
+        "actor_not_self": true,
+        "actor_flag_pos": "虚构神域",
+        "eff_gte_base_pct": 1.0,
+        "actor_role_in": ["神平衡", "神盾"],
+        "per_round_actor_max": ["虚构神域", 1]
+      },
+      "do": [
+        {
+          "op": "shield_actor_src",
+          "who": "self",
+          "pct": 0.5,
+          "base": true
+        },
+        {
+          "op": "shield_actor_src",
+          "who": "actor",
+          "pct": 0.5,
+          "base": true
+        }
+      ]
+    },
+    {
+      "on": "ally_before_act",
+      "cond": {
+        "actor_not_self": true,
+        "actor_flag_pos": "虚构神域",
+        "eff_lt_base_pct": 1.0
+      },
+      "do": [
+        {
+          "op": "flag_set",
+          "who": "team",
+          "name": "虚构神域",
+          "v": 0
+        }
+      ]
     }
   ],
-  "notes": "整段翻译：普攻/超杀（超魔攻）200%/200%；神运技[受伤降低·30%]（mod_taken -0.3）。未建模：免疫气势降低效果；[龙尊权能] 状态（需按己阵龙尊战力前 2 判定）联动 → 超杀后获自身 200% 基础生命值上限灵盾、400 点[格挡之力]、[集中·全体]（自身灵盾值归 0 时移除）、己阵[虚构神域]（可触发 3 次），进战[虚构灵力]（3 大回合）与前 3 大回合开始前获自身 200% 基础生命上限灵盾（[虚构神域]/[虚构灵力] 无释义）；[龙尊觉醒] 按标准口径；灵初被动按标准被动段。",
+  "notes": "整段翻译：普通技/超杀技（超魔攻）均攻击 1 位、200%；[灵初被动]按引擎标准被动段（免疫初级负面/控制技、非直接伤害降 0；气势按引擎固定大回合超杀节奏，攻击/被攻击不加气势与第 1 回合除外满气势相对应）；[龙尊觉醒]由引擎战前按龙尊精灵（模型 dragon_lord 或年费/龙尊名）极限战力前 2 名分配[龙尊权能]；[受伤降低·30%]为 mod_taken -0.3；进入战斗有[龙尊权能]时获得[虚构灵力]（flag=3，完整回合结束递减，持续 3 大回合）且前 3 个大回合开始前获得自身 200% 基础生命上限灵盾（base_life）；超杀后若自身有[龙尊权能]，分别可触发 3 次：200% 基础生命上限灵盾、400 点[格挡之力]、[集中·全体]（自身灵盾值归 0 时移除）、己阵[虚构神域]；[虚构神域]在己阵其他精灵出手前判定：灵初奈非利塔生命+灵盾 ≥100% 基础生命则按出手者基础职业触发（神速/神攻：1 次[暴击蓄力·100%]+[暴伤提升·50%]，持续本次完整出手；神平衡/神盾：出手者与奈非利塔各获出手者 50% 基础生命上限灵盾；每位精灵每大回合仅 1 次），否则移除己阵[虚构神域]；[虚构灵力]期间受到致命伤害前获得 200 万点灵盾，完整回合结束后若存活且生命+灵盾 ≥100% 基础生命则己阵回 1 点通灵之魂；[格挡之力]受击前消耗等于本次攻击倍率×100 的点数（本次 200% 攻击消耗 200 点）令本次伤害减半，攻击方有[无视格挡]时不消耗；[暴击蓄力·100%]按确定性必暴结算（基础暴击 2 倍，暴伤提升·50% 按 +0.5 暴伤倍率，持续 1 次完整出手），无随机暴击/格挡/命中；复合职业（英雄/召唤师/通灵师/赋能师等）没有四大基础职业标签，不触发[虚构神域]职业分支额外效果。",
   "skills": [
     {
       "cat": "普通技",

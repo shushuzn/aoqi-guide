@@ -122,6 +122,68 @@ STATE_JS = r"""
 }
 """
 
+# 只读 UI 树节点名与屏幕位置，用于定位没有文本标签的图标/按钮（依然不调用任何业务接口）。
+TREE_JS = r"""
+(re) => {
+  const out = [];
+  const seen = {};
+  const L = window.Laya;
+  if (!L || !L.stage) return {nodes: out, no_laya: true};
+  const P = L.Point;
+  const st = L.stage;
+  const sw = Number(st.width) || 0;
+  const sh = Number(st.height) || 0;
+  const canvas = (st._canvas && st._canvas.getBoundingClientRect) ? st._canvas : document.querySelector('canvas');
+  const rect = canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+  const vw = window.innerWidth || (rect ? rect.width : 0) || 1400;
+  const vh = window.innerHeight || (rect ? rect.height : 0) || 900;
+  const sx = (rect && sw) ? rect.width / sw : 1;
+  const sy = (rect && sh) ? rect.height / sh : 1;
+  const ox = rect ? rect.left : 0;
+  const oy = rect ? rect.top : 0;
+  let rx = null;
+  try { rx = re ? new RegExp(re, 'i') : null; } catch (e) { rx = null; }
+  const walk = (n, depth, parentVisible, parentAlpha, path) => {
+    if (!n || depth > 50 || out.length >= 600) return;
+    const alpha = parentAlpha * (typeof n.alpha === 'number' ? n.alpha : 1);
+    const visible = parentVisible && n.visible !== false && alpha > 0.01 && n.renderable !== false;
+    if (!visible) return;
+    try {
+      const nm = String(n.name || '').trim();
+      if (nm && (!rx || rx.test(nm))) {
+        let gp = null;
+        try {
+          if (P && n.localToGlobal) {
+            const p = n.localToGlobal(new P(0, 0));
+            gp = [Math.round(ox + p.x * sx), Math.round(oy + p.y * sy),
+                  Math.round((n.width || 0) * sx), Math.round((n.height || 0) * sy)];
+          }
+        } catch (e) {}
+        if (gp && gp[2] > 0 && gp[3] > 0) {
+          const cx = gp[0] + gp[2] / 2;
+          const cy = gp[1] + gp[3] / 2;
+          if (cx >= 0 && cx <= vw && cy >= 0 && cy <= vh) {
+            const key = nm + '|' + gp.join(',');
+            if (!seen[key]) {
+              seen[key] = 1;
+              out.push({name: nm.slice(0, 120), cls: (n && n.constructor && n.constructor.name) || '',
+                        x: gp[0], y: gp[1], w: gp[2], h: gp[3], depth, order: out.length});
+            }
+          }
+        }
+      }
+      const cnt = n.numChildren || 0;
+      for (let i = 0; i < cnt; i++) {
+        const c = n.getChildAt ? n.getChildAt(i) : (n._childs && n._childs[i]);
+        walk(c, depth + 1, visible, alpha, path + '.' + i);
+      }
+    } catch (e) {}
+  };
+  try { walk(st, 0, true, 1, '0'); } catch (e) { return {nodes: out, error: String(e)}; }
+  return {nodes: out};
+}
+"""
+
 def load_scan_module(login_dir: str):
     """复用 aoqi-scan.py 的凭据加载与换新会话函数（脚本名带连字符，动态加载）。"""
     path = os.path.join(HERE, "aoqi-scan.py")
@@ -297,6 +359,16 @@ class VisualSession:
         self.last_state_meta = val.get("meta")
         nodes = [n for n in (val.get("nodes") or []) if isinstance(n, dict) and n.get("text")]
         return nodes, not bool(val.get("no_laya"))
+
+    def state_tree(self, pattern: str = "") -> list[dict]:
+        """读取可见 UI 节点名（可选正则过滤），用于定位没有文本标签的图标按钮。"""
+        if self.pg is None:
+            return []
+        try:
+            val = self.pg.evaluate(TREE_JS, pattern or "") or {}
+        except Exception:
+            return []
+        return [n for n in (val.get("nodes") or []) if isinstance(n, dict)]
 
     def screen_text(self, nodes: list[dict] | None = None) -> str:
         if nodes is None:
@@ -669,6 +741,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(self.session.health())
         if self.path == "/state":
             return self._send(self.session.state())
+        if self.path.startswith("/tree"):
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            pattern = (q.get("re") or [""])[0]
+            nodes = self.session.state_tree(pattern)
+            return self._send({"ok": True, "locked": self.session.locked,
+                               "kicked": self.session.locked, "nodes": nodes})
         return self._send({"ok": False, "error": "not found"}, 404)
 
     def do_POST(self):

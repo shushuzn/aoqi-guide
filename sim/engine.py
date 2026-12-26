@@ -41,6 +41,9 @@ ATTR_COUNTERS: dict[str, tuple[str, ...]] = {
 
 STAT_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
 
+# 「龙尊精灵」= 年费/龙尊系精灵；模型可显式写 "dragon_lord": true，否则按名称识别
+DRAGON_LORD_NAME_HINTS = ("龙尊", "奈非利塔", "我自不休", "我自不动", "薄伽丘", "夏因", "敖九", "阿波尼德")
+
 
 def counter_attr(target_attr: str) -> Optional[str]:
     """能克制 target_attr 的属性；没有可克制属性时返回 None。"""
@@ -92,6 +95,7 @@ def _passive_flags_from_skills(skills: list) -> dict:
         "immune_unstoppable": ("免疫无法行动效果" in text
                                or "免疫无法行动" in text
                                or "免疫控制技、无法行动效果" in text),
+        "dragon_lord_awakening": "龙尊觉醒" in text,
     }
 
 
@@ -139,6 +143,7 @@ class Unit:
     role: str
     power: int
     st: dict             # life / pa / pd / ma / md / speed（当前值，含光环/战前加成）
+    base_life: float = 0.0  # 基础生命值上限（含面板覆盖，不含战斗内 stat_add/stat_mul）
     hp: float = 0.0
     shield: float = 0.0
     alive: bool = True
@@ -150,10 +155,14 @@ class Unit:
     focus_until: Optional[int] = None
     focus_src: Optional[int] = None
     focus_remove_below: Optional[float] = None
+    focus_remove_shield: Optional[float] = None
     stealth_until: int = -1
     silence_until: int = -1
     mods: list = field(default_factory=list)   # [(kind, value, until_round|None)] kind: dealt / taken
     hit_mods: list = field(default_factory=list)  # [[kind, value, hits_left]] 按受击次数计数的增减伤
+    # 显式必暴/暴伤提升（持续 1 次完整出手，_take_turn 快照后清空；不是随机暴击）
+    crit_charge: list = field(default_factory=list)     # 暴击蓄力百分比（100 = 下次完整出手必暴）
+    crit_dmg_bonus: list = field(default_factory=list)  # 暴伤提升（小数，0.5 = 暴伤倍率 +50%）
     heal_decay: list = field(default_factory=list)  # [[pct, src_max_hp, times]] [疗愈衰减]：下次回血减少 pct*来源生命上限
     dots: list = field(default_factory=list)   # [{"owner": uid, "ratio": 0.75, "until": round}]
     revives: list = field(default_factory=list)  # [{"pct": 0.45, "times": 3}]
@@ -269,6 +278,7 @@ class Battle:
             immune_unstoppable=bool(pf.get("immune_unstoppable")),
         )
         self._uid += 1
+        u.base_life = u.st["life"]
         u.hp = u.st["life"]
         if "通灵" in spec["role"] and spec.get("soul"):
             u.soul_master = True
@@ -324,6 +334,27 @@ class Battle:
                 return False
         if "flag_pos" in cond and unit.flags.get(cond["flag_pos"], 0) <= 0:
             return False
+        if "eff_gte_base_pct" in cond:
+            # 当前生命值 + 灵盾值 ≥ 基础生命值上限 × pct
+            if unit.hp + unit.shield + 1e-6 < unit.base_life * float(cond["eff_gte_base_pct"]):
+                return False
+        if "eff_lt_base_pct" in cond:
+            if unit.hp + unit.shield + 1e-6 >= unit.base_life * float(cond["eff_lt_base_pct"]):
+                return False
+        if "actor_not_self" in cond:
+            actor = ctx.get("actor")
+            if actor is None or actor.uid == unit.uid:
+                return False
+        if "actor_flag_pos" in cond:
+            actor = ctx.get("actor")
+            if actor is None or actor.flags.get(cond["actor_flag_pos"], 0) <= 0:
+                return False
+        if "actor_role_in" in cond:
+            actor = ctx.get("actor")
+            roles = cond["actor_role_in"]
+            roles = [roles] if isinstance(roles, str) else list(roles)
+            if actor is None or not any(r in actor.role for r in roles):
+                return False
         if "actor_flag_pos" in cond:
             actor = ctx.get("actor")
             if actor is None or actor.flags.get(cond["actor_flag_pos"], 0) <= 0:
@@ -645,6 +676,13 @@ class Battle:
             if not (ca <= cb):
                 return False
         # ---- 有副作用的次数限制条件放最后：前面的纯条件都通过才计数 ----
+        if "per_round_actor_max" in cond:
+            name, n = cond["per_round_actor_max"]
+            actor = ctx.get("actor")
+            key = f"prma:{name}:{self.round}:{actor.uid if actor is not None else '-'}"
+            if unit.used.get(key, 0) >= int(n):
+                return False
+            unit.used[key] = unit.used.get(key, 0) + 1
         if "per_round_max" in cond:
             name, n = cond["per_round_max"]
             k = f"prm:{name}:{self.round}"
@@ -972,8 +1010,44 @@ class Battle:
                     t.shield += each
         elif kind == "shield_src":
             # 灵盾值按「效果来源精灵」的生命上限算（原文：获得自身 x% 基础生命值上限的灵盾值）
+            # base=true 时用基础生命值上限（不含战斗内加成）
+            src_life = unit.base_life if op.get("base") else unit.max_hp
             for t in targets:
-                t.shield += unit.max_hp * float(op["pct"])
+                t.shield += src_life * float(op["pct"])
+        elif kind == "shield_actor_src":
+            # 按 ctx.actor（本次出手友军）的基础生命值上限给目标灵盾
+            actor = ctx.get("actor") or unit
+            src_life = actor.base_life if op.get("base", True) else actor.max_hp
+            for t in targets:
+                t.shield += src_life * float(op["pct"])
+        elif kind == "consume_block":
+            # [格挡之力]：受击前消耗等于本次攻击伤害倍率×100 的点数，令本次受击伤害减半
+            # _fire 会复制 ctx，所以用受击者 used 上的本次受击标记传回 _hit
+            att = ctx.get("attacker")
+            if att is not None and att.flags.get("无视格挡", 0) > 0:
+                return
+            cost = float(ctx.get("mult", 0.0)) * 100.0
+            if cost <= 0:
+                return
+            for t in targets:
+                if t.used.get("_blocked_this_hit"):
+                    continue
+                have = float(t.flags.get("格挡之力", 0))
+                if have + 1e-6 >= cost:
+                    t.flags["格挡之力"] = have - cost
+                    t.used["_blocked_this_hit"] = 1
+                    self._log(f"R{self.round} {t.name}[{t.side}] 消耗 {cost:g} 点[格挡之力]触发格挡")
+                    break
+        elif kind == "crit_charge":
+            # [暴击蓄力·N%]：持续 1 次完整出手，由 _take_turn 快照并清空
+            for t in targets:
+                t.crit_charge.append(float(op.get("v", 1.0)))
+        elif kind == "crit_dmg_up":
+            # [暴伤提升·N%]：持续 1 次完整出手，由 _take_turn 快照并清空
+            for t in targets:
+                t.crit_dmg_bonus.append(float(op.get("v", 0.5)))
+        elif kind == "log":
+            self._log(f"R{self.round} {unit.name}[{unit.side}] {op.get('msg', '')}")
         elif kind == "stun":
             # `n` 在 who 选择里是目标个数；`turns` 为每个目标叠加的无法行动次数（不写按 n）
             # [灵力枷锁] 属灵初负面，标准被动不免疫；仅原文明确「免疫无法行动效果」的精灵免疫。
@@ -1007,6 +1081,8 @@ class Battle:
                 t.dots.clear()
                 t.focus_until = None
                 t.focus_src = None
+                t.focus_remove_below = None
+                t.focus_remove_shield = None
                 t.taunt = 0
                 t.stun = 0
                 t.confuse = 0
@@ -1025,6 +1101,7 @@ class Battle:
                 t.focus_until = None
                 t.focus_src = None
                 t.focus_remove_below = None
+                t.focus_remove_shield = None
                 t.taunt = 0
                 t.stun = 0
                 t.confuse = 0
@@ -1112,6 +1189,9 @@ class Battle:
                 t.focus_src = unit.uid if not op.get("rounds") else None
                 t.focus_remove_below = (float(op["remove_below"])
                                         if op.get("remove_below") is not None else None)
+                t.focus_remove_shield = (0.0 if op.get("remove_when_shield_zero")
+                                         else (float(op["remove_shield_at"])
+                                               if op.get("remove_shield_at") is not None else None))
         elif kind == "immune":
             for t in targets:
                 t.immune += int(op.get("charges", op.get("n", 1)))
@@ -1216,6 +1296,8 @@ class Battle:
                 unit.dots.clear()
                 unit.focus_until = None
                 unit.focus_src = None
+                unit.focus_remove_below = None
+                unit.focus_remove_shield = None
                 unit.taunt = 0
                 unit.stun = 0
                 unit.confuse = 0
@@ -1310,12 +1392,21 @@ class Battle:
                 self._fire("team_after_heal", a, {"src": src, "healed": healed})
 
     def _check_focus_removal(self, u: Unit) -> None:
-        if (u.focus_remove_below is not None and u.focus_until is not None
-                and self.round <= u.focus_until
+        if u.focus_until is None or self.round > u.focus_until:
+            return
+        removed = False
+        if (u.focus_remove_below is not None
                 and u.hp < u.max_hp * float(u.focus_remove_below)):
+            removed = True
+        if (u.focus_remove_shield is not None
+                and u.shield <= float(u.focus_remove_shield) + 1e-6):
+            removed = True
+        if removed:
+            self._log(f"R{self.round} {u.name}[{u.side}] [集中]移除")
             u.focus_until = None
             u.focus_src = None
             u.focus_remove_below = None
+            u.focus_remove_shield = None
 
     def _fire(self, event: str, unit: Unit, ctx: Optional[dict] = None) -> None:
         ctx = dict(ctx or {})
@@ -1514,6 +1605,9 @@ class Battle:
                  + sum(v for kk, v, h in att.hit_mods if kk == "dealt" and h > 0))
         k *= max(0.05, 1.0 + dfd.mod_sum("taken", self.round)
                  + sum(v for kk, v, h in dfd.hit_mods if kk == "taken" and h > 0))
+        if att.used.get("_crit_this_action"):
+            # 显式必暴（[暴击蓄力·100%]）走确定性暴击：基础 2 倍 + 暴伤提升
+            k *= 2.0 + float(att.used.get("_crit_bonus_this_action", 0.0))
         return raw * k
 
     def _consume_immune(self, dfd: Unit, att: Unit, mult: float, tag: str) -> None:
@@ -1559,11 +1653,18 @@ class Battle:
         for a in self.by_side[dfd.side]:
             if a.alive:
                 self._fire("ally_before_damage", a, bctx)
+        blocked = bool(dfd.used.pop("_blocked_this_hit", 0))
         if dfd.immune > 0:
             self._consume_immune(dfd, att, mult, "被免疫(受击前获得)")
             return
 
         dmg = self._damage(att, dfd, skill)
+        if blocked:
+            dmg *= 0.5
+        # 受到致命伤害前（如 [虚构灵力]：获得 200 万点灵盾值）
+        if dfd.hp + dfd.shield + 1e-6 < dmg:
+            self._fire("before_fatal", dfd, {"attacker": att, "defender": dfd, "mult": mult,
+                                              "incoming": dmg, "skill": skill, "kind": kind})
         if att.hit_mods:
             for hm in att.hit_mods:
                 if hm[0] == "dealt":
@@ -1602,9 +1703,9 @@ class Battle:
             dfd.used["_loss_pool"] = pool
             self._fire("after_damaged", dfd,
                        {"attacker": att, "elem": elem, "kind": kind, "skill": skill, "mult": mult,
-                        "hp_loss": rest})
+                        "hp_loss": rest, "blocked": blocked})
         dctx = {"attacker": att, "defender": dfd, "elem": elem, "kind": kind, "skill": skill,
-                "mult": mult, "hp_loss": rest}
+                "mult": mult, "hp_loss": rest, "blocked": blocked}
         for a in self.by_side[dfd.side]:
             if a.alive:
                 self._fire("ally_damaged", a, dctx)
@@ -1624,6 +1725,9 @@ class Battle:
                 u.shield = 0.0
                 u.dots.clear()
                 u.focus_until = None
+                u.focus_src = None
+                u.focus_remove_below = None
+                u.focus_remove_shield = None
                 u.taunt = 0
                 u.stun = 0
                 u.confuse = 0
@@ -1636,6 +1740,7 @@ class Battle:
         u.focus_until = None
         u.focus_src = None
         u.focus_remove_below = None
+        u.focus_remove_shield = None
         u.taunt = 0
         u.confuse = 0
         for x in self.units:            # 「死亡时移除」的[集中·全体]
@@ -1643,6 +1748,7 @@ class Battle:
                 x.focus_until = None
                 x.focus_src = None
                 x.focus_remove_below = None
+                x.focus_remove_shield = None
         self._log(f"R{self.round} {u.name}[{u.side}] 阵亡")
         # 阵亡者身上带[因缘果报]等标记时，给同阵持有 flag_death_gain 配置的友军发层数
         for a in self.by_side[u.side]:
@@ -1719,6 +1825,11 @@ class Battle:
             if a.alive:
                 self._fire("ally_before_act", a, {"actor": u, "targets": list(targets),
                                                   "skill": skill, "kind": kind})
+        # 本次完整出手的必暴/暴伤提升快照（同类[暴击蓄力]只取数值最高 1 个；无随机暴击基线）
+        u.used["_crit_this_action"] = (1 if any(float(v) >= 1.0 - 1e-9 for v in u.crit_charge) else 0)
+        u.used["_crit_bonus_this_action"] = sum(float(v) for v in u.crit_dmg_bonus)
+        u.crit_charge.clear()
+        u.crit_dmg_bonus.clear()
         n_targets = len(targets)
         all_targets = n_targets > 0 and n_targets >= len(self.foes(u))
         sk = skill
@@ -1855,6 +1966,9 @@ class Battle:
                     u.shield = 0.0
                     u.dots.clear()
                     u.focus_until = None
+                    u.focus_src = None
+                    u.focus_remove_below = None
+                    u.focus_remove_shield = None
                     u.taunt = 0
                     u.stun = 0
                     u.confuse = 0
@@ -1872,6 +1986,9 @@ class Battle:
                     t.shield = 0.0
                     t.dots.clear()
                     t.focus_until = None
+                    t.focus_src = None
+                    t.focus_remove_below = None
+                    t.focus_remove_shield = None
                     t.taunt = 0
                     t.stun = 0
                     t.confuse = 0
@@ -2019,8 +2136,27 @@ class Battle:
         return None
 
     # ---------------- 入口 ----------------
+    def _is_dragon_lord(self, u: Unit) -> bool:
+        if u.spec.get("dragon_lord"):  # type: ignore[attr-defined]
+            return True
+        return any(h in u.name for h in DRAGON_LORD_NAME_HINTS)
+
+    def _assign_dragon_lord_authority(self) -> None:
+        """[龙尊觉醒]：己阵使用的龙尊精灵中，极限战力最高的 2 位获得[龙尊权能]。"""
+        for side in ("A", "B"):
+            alive = [u for u in self.by_side[side] if u.alive]
+            if not any((u.spec.get("passive_flags") or {}).get("dragon_lord_awakening")
+                       for u in alive):  # type: ignore[attr-defined]
+                continue
+            lords = sorted((u for u in alive if self._is_dragon_lord(u)),
+                           key=lambda u: (-u.power, u.cell))
+            for u in lords[:2]:
+                u.flags["龙尊权能"] = 1
+                self._log(f"进入战斗：{u.name}[{u.side}] 获得[龙尊权能]")
+
     def run(self) -> dict:
         # 进入战斗
+        self._assign_dragon_lord_authority()
         for u in self.units:
             self._fire("battle_start", u)
         self._apply_stage_rule()
