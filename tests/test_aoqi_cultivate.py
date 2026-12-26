@@ -323,6 +323,106 @@ def source_inventory(n=2):
     return items[:n]
 
 
+class FakeBadgeClient:
+    """最小元魂客户端：模拟元魂配置、材料余额与 2_40_1/2_40_2 响应。"""
+
+    def __init__(self, pet=None, balances=None, reject=False):
+        self.pet = json.loads(json.dumps(pet or badge_pet()))
+        self.balances = dict(balances or {"8:1": 3474400, "4:1384": 7037})
+        self.reject = reject
+        self.calls = []
+        self.xt_writes = 0
+        self.jobs = {
+            "611": {"jobId": 611, "name": "神攻·夯实基础", "maxLevel": 3, "levels": [
+                {"level": 1, "battlePower": 200, "materialStrToUpgrade": "", "effectDesc": "1级"},
+                {"level": 2, "battlePower": 400, "materialStrToUpgrade": "8:1:3000#4:1384:20", "effectDesc": "2级"},
+                {"level": 3, "battlePower": 600, "materialStrToUpgrade": "8:1:6000#4:1384:40", "effectDesc": "3级"},
+            ]},
+            "612": {"jobId": 612, "name": "神攻·锤炼技巧", "maxLevel": 3, "levels": [
+                {"level": 1, "battlePower": 200, "materialStrToUpgrade": "", "effectDesc": "1级"},
+                {"level": 2, "battlePower": 400, "materialStrToUpgrade": "8:1:3000#4:1384:20", "effectDesc": "2级"},
+                {"level": 3, "battlePower": 600, "materialStrToUpgrade": "8:1:6000#4:1384:40", "effectDesc": "3级"},
+            ]},
+        }
+        self.exclusives = {
+            "701": {"exclusiveId": 701, "name": "测试觉醒", "battlePower": 300,
+                    "effectDesc": "觉醒", "materialStrToActivate": "8:1:5000#4:1384:10"},
+        }
+
+    def slot(self, idx):
+        return self.pet["petBadge"]["slots"][idx]
+
+    def _deduct(self, raw_str):
+        for raw in str(raw_str or "").split("#"):
+            if not raw:
+                continue
+            mtype, mid, num = (int(x) for x in raw.split(":"))
+            key = f"{mtype}:{mid}"
+            self.balances[key] = self.balances.get(key, 0) - num
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args, kwargs))
+        if (service, method) == ("PetDataService", "getMyPets"):
+            return {"ok": True, "value": [json.loads(json.dumps(self.pet))]}
+        if (service, method) in (("MoneyService", "getMoneyByMoneytpye"),
+                                 ("ItemService", "getMyItemQuantityById")):
+            prefix = "8" if service == "MoneyService" else "4"
+            return {"ok": True, "value": self.balances.get(f"{prefix}:{int(args[0])}", 0)}
+        if (service, method) in (("MoneyService", "getMaterialById"),
+                                 ("ItemService", "getMaterialById")):
+            prefix = "8" if service == "MoneyService" else "4"
+            mid = int(args[0])
+            names = {("8", 1): "金币", ("4", 1384): "经验元魂"}
+            return {"ok": True, "value": {"id": mid, "name": names.get((prefix, mid), "")}}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        import re
+        if "getBadgeJobDefine" in js:
+            return {"jobs": json.loads(json.dumps(self.jobs)),
+                    "exclusives": json.loads(json.dumps(self.exclusives))}
+        if "2_40_1" in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            idx = int(re.search(r'"x":\s*(\d+)', js).group(1))
+            slot = self.slot(idx)
+            cur = int(slot["jobLevel"])
+            job = self.jobs[str(slot["jobId"])]
+            if cur >= int(job["maxLevel"]):
+                return {"ok": True, "params": {"r": 2}}
+            next_level = next(x for x in job["levels"] if int(x["level"]) == cur + 1)
+            self._deduct(next_level["materialStrToUpgrade"])
+            slot["jobLevel"] = cur + 1
+            self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + 200
+            return {"ok": True, "params": {"r": 1}}
+        if "2_40_2" in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            idx = int(re.search(r'"x":\s*(\d+)', js).group(1))
+            slot = self.slot(idx)
+            if slot.get("isActivateExclusive") or not int(slot.get("exclusiveId") or 0):
+                return {"ok": True, "params": {"r": 2}}
+            excl = self.exclusives[str(slot["exclusiveId"])]
+            self._deduct(excl["materialStrToActivate"])
+            slot["isActivateExclusive"] = True
+            self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + int(excl["battlePower"])
+            return {"ok": True, "params": {"r": 1}}
+        return {"ok": False, "error": "unexpected eval"}
+
+
+def badge_pet():
+    return {
+        "id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 2480,
+        "petBadge": {"slotLength": 2, "slots": [
+            {"jobId": 611, "jobLevel": 1, "exclusiveId": 0, "isActivateExclusive": False},
+            {"jobId": 612, "jobLevel": 1, "exclusiveId": 701, "isActivateExclusive": False},
+        ]},
+        "petBadgeStr": "611:1|612:1",
+    }
+
+
 def test_compute_target_level():
     mod = load_mod()
     assert mod.compute_target_level(1, "one") == 2
@@ -671,6 +771,81 @@ def test_source_server_reject_no_retry():
     print("  ok  源兽服务端拒绝时停止且不重试")
 
 
+def test_badge_plan_and_blocks():
+    mod = load_mod()
+    client = FakeBadgeClient()
+    pet = client.pet
+    defines = client.eval("getBadgeJobDefine")
+    plan = mod.make_badge_plan(pet, 0, "upgrade", defines,
+                               {"8:1": 3474400, "4:1384": 7037},
+                               {"8:1": "金币", "4:1384": "经验元魂"})
+    assert plan["feasible"] is True and plan["targetLevel"] == 2
+    assert plan["jobName"] == "神攻·夯实基础"
+    assert plan["materials"][0]["need"] == 3000 and plan["materials"][1]["need"] == 20
+    poor = mod.make_badge_plan(pet, 0, "upgrade", defines,
+                               {"8:1": 3474400, "4:1384": 10},
+                               {"8:1": "金币", "4:1384": "经验元魂"})
+    assert poor["feasible"] is False and "经验元魂不足" in poor["errors"][0]
+    no_excl = mod.make_badge_plan(pet, 0, "activate", defines, {"8:1": 3474400, "4:1384": 7037},
+                                  {"8:1": "金币", "4:1384": "经验元魂"})
+    assert no_excl["feasible"] is False and "没有可觉醒效果" in no_excl["errors"][0]
+    act = mod.make_badge_plan(pet, 1, "activate", defines, {"8:1": 3474400, "4:1384": 7037},
+                              {"8:1": "金币", "4:1384": "经验元魂"})
+    assert act["feasible"] is True and act["exclusiveName"] == "测试觉醒"
+    assert act["targetExclusiveActivated"] is True and act["materials"][0]["need"] == 5000
+    maxed = json.loads(json.dumps(pet))
+    maxed["petBadge"]["slots"][0]["jobLevel"] = 3
+    max_plan = mod.make_badge_plan(maxed, 0, "upgrade", defines, {"8:1": 100000, "4:1384": 1000},
+                                   {"8:1": "金币", "4:1384": "经验元魂"})
+    assert max_plan["feasible"] is False and "元魂已满级" in max_plan["errors"][0]
+    bad_slot = mod.make_badge_plan(pet, 9, "upgrade", defines, {}, {})
+    assert bad_slot["feasible"] is False and "不存在" in bad_slot["errors"][0]
+    print("  ok  元魂升级计划、觉醒计划与满级 / 无觉醒 / 资源不足阻断")
+
+
+def test_badge_preview_does_not_write():
+    mod = load_mod()
+    client = FakeBadgeClient()
+    out = mod.run_badge_task(client, 9, 0, "upgrade", apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False
+    assert out["plan"]["targetLevel"] == 2 and client.xt_writes == 0
+    print("  ok  元魂只读预览不调用写接口")
+
+
+def test_badge_upgrade_apply_and_readback():
+    mod = load_mod()
+    client = FakeBadgeClient()
+    out = mod.run_badge_task(client, 9, 0, "upgrade", apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["level"] == 2 and out["delta"]["level"] == 1
+    assert out["delta"]["battlePower"] == 200
+    assert out["delta"]["materials"] == {"8:1": -3000, "4:1384": -20}
+    assert client.slot(0)["jobLevel"] == 2 and client.xt_writes == 1
+    print("  ok  元魂升级写入一次并回读等级 / 战力 / 材料变化")
+
+
+def test_badge_activate_apply_and_readback():
+    mod = load_mod()
+    client = FakeBadgeClient()
+    out = mod.run_badge_task(client, 9, 1, "activate", apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["isActivateExclusive"] is True
+    assert out["delta"]["battlePower"] == 300
+    assert out["delta"]["materials"] == {"8:1": -5000, "4:1384": -10}
+    assert client.slot(1)["isActivateExclusive"] is True and client.xt_writes == 1
+    print("  ok  元魂觉醒写入一次并回读觉醒状态 / 战力 / 材料变化")
+
+
+def test_badge_server_reject_no_retry():
+    mod = load_mod()
+    client = FakeBadgeClient(reject=True)
+    out = mod.run_badge_task(client, 9, 0, "upgrade", apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "拒绝" in out["errors"][0] and client.xt_writes == 1
+    assert client.balances["8:1"] == 3474400 and client.balances["4:1384"] == 7037
+    print("  ok  元魂服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -698,6 +873,11 @@ def main():
     test_source_stage_apply_and_readback()
     test_source_stage_max_apply_and_readback()
     test_source_server_reject_no_retry()
+    test_badge_plan_and_blocks()
+    test_badge_preview_does_not_write()
+    test_badge_upgrade_apply_and_readback()
+    test_badge_activate_apply_and_readback()
+    test_badge_server_reject_no_retry()
     print("全部通过 ✓")
 
 

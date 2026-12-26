@@ -72,7 +72,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── aoqi-source-scan.py  # 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵）
 │   ├── aoqi-source-pareto.py # 基于账号实际源兽状态计算神源兽任选帕累托前沿与推荐
 │   ├── aoqi-cultivation-scan.py # 一次只读接口调用采集灵初 / 神运的完整培养状态（各培养子系统）
-│   ├── aoqi-cultivate.py    # 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 星神槽升级 / 星轮点亮 / 源兽神觉）：默认只读预览，显式 --apply 写入并回读校验
+│   ├── aoqi-cultivate.py    # 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 星神槽升级 / 星轮点亮 / 源兽神觉 / 元魂）：默认只读预览，显式 --apply 写入并回读校验
 │   ├── aoqi-stargod-scan.py # 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与库存
 │   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
 │   ├── aoqi-pet-organize.py # 按时代整理精灵背包与仓库：默认只读预览，显式 --apply 执行接口转移
@@ -255,7 +255,7 @@ python3 scripts/aoqi-cultivation-scan.py --cdp http://127.0.0.1:9333 --eras 灵�
 
 ### 精灵接口培养（单只 · 默认只读预览）
 
-用户点名要培养某只精灵时，用 `scripts/aoqi-cultivate.py` 先做只读预览，再显式 `--apply` 写入。支持经验池升级、金币天赋培养、星神槽升级、星轮点亮与源兽神觉升星 / 升阶：
+用户点名要培养某只精灵时，用 `scripts/aoqi-cultivate.py` 先做只读预览，再显式 `--apply` 写入。支持经验池升级、金币天赋培养、星神槽升级、星轮点亮、源兽神觉升星 / 升阶与元魂升级 / 觉醒：
 
 ```bash
 # 经验池升级只读预览：当前等级 / 目标等级 / 经验池余额 / 预计消耗
@@ -287,6 +287,9 @@ python3 scripts/aoqi-cultivate.py --pet <精灵id> --op source --source-part sta
 
 # 源兽神觉升阶只读预览：同时检查背包同名源兽数量
 python3 scripts/aoqi-cultivate.py --pet <精灵id> --op source --source-part stage --source-mode step --cdp http://127.0.0.1:9333
+
+# 元魂升级只读预览（--slot 指定元魂槽，--badge-action upgrade|activate）
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op badge --slot 0 --badge-action upgrade --cdp http://127.0.0.1:9333
 ```
 
 - `--op levelup` 的 `--type` 支持 `one` 升 1 级、`ten` 升 10 级、`max` 升到满级；未带 `--apply` 不会调用写接口。
@@ -294,7 +297,8 @@ python3 scripts/aoqi-cultivate.py --pet <精灵id> --op source --source-part sta
 - `--op stargod` 通过 `2_4_2` 升级指定星神槽，只允许已解锁槽位；升级消耗 `微灵星元`（item 90），服务端拒绝时不重试，写入后回读槽等级、星神战力与道具余额。
 - `--op starwheel` 通过 `2_42_1` 点亮指定星轮链中下一条未点亮星迹（未加 `--chain` 时按链顺序取第一条仍有缺口的链）；按 `AstrolabeService.getTraceDefine` 读取星迹名称、增益与 `lightUpCostMaterials`，逐项检查金豆 / 聚星石 / 聚星精华余额；服务端拒绝时不重试，写入后回读点亮数、战力与材料余额。
 - `--op source` 通过 `2_44_1`（升星）/ `2_44_2`（升阶）操作源兽神觉，`--source-part star|stage` + `--source-mode step|max`；按 `SacredEquipmentService.getStarUpgradeMaterial` / `getStageUpgradeMaterial` 汇总每一级消耗，普通材料查 ItemService / MoneyService 余额，源兽材料在页面内按 `defineId` 过滤 `Equipment4PetService.getAllEquipmentArr()` 库存并按等级从低到高选出 `sourceIds`；升阶以 `type=2` 指定目标阶数、目标为满阶时改用 `type=1` 并传 `sourceIds`；服务端拒绝不重试，写入后回读星级/阶数、战力与材料库存变化。
-- 只有用户明确指令时才允许 `--apply`；满级、经验池/金币/微灵星元/星轮材料/源兽升阶同名源兽不足、服务未就绪或写入后回读不一致都会返回非 0，不继续执行。
+- `--op badge` 通过 `2_40_1`（升级）/ `2_40_2`（觉醒）操作指定元魂槽，`--slot` 为元魂槽编号，`--badge-action upgrade|activate`；升级每次调用提升 1 级，按 `PetBadgeService.getBadgeJobDefine(jobId)` 读取下一级 `materialStrToUpgrade`，觉醒按 `getBadgeExclusiveDefine(exclusiveId)` 读取 `materialStrToActivate`；检查金币（MoneyService 1）与经验元魂（ItemService 1384）等材料余额；无觉醒效果 / 已觉醒 / 已满级会直接阻断；服务端拒绝不重试，写入后回读元魂等级、觉醒状态、战力与材料扣减。
+- 只有用户明确指令时才允许 `--apply`；满级、经验池/金币/微灵星元/星轮材料/源兽升阶同名源兽/元魂材料不足、无觉醒效果或已觉醒、服务未就绪或写入后回读不一致都会返回非 0，不继续执行。
 - 可通过 `--headless --chromium /path/to/chrome` 用保存的账号凭据另起无头会话（可能顶掉现有登录，优先复用 CDP 会话）。
 - 升级结果与账号数据只写到仓库外（默认 `../aoqi-cultivate.json`），不提交入库。
 
