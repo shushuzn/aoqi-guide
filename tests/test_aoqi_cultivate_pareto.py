@@ -2,8 +2,13 @@
 """aoqi-cultivate-pareto.py 帕累托培养前沿与下一步预览回归测试。"""
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
+import json
 import os
+import tempfile
+from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -104,11 +109,39 @@ def test_era_summary_and_latest_era_priority():
     print("  ok  最新时代只保留新代候选，旧时代排除；跨时代同名优先新代")
 
 
+
+def test_state_freshness_gate_and_cli_override():
+    mod = load_mod()
+    fresh = mod.state_freshness({"collectedAt": "2026-01-01T00:00:00Z"}, 30,
+                                now=datetime(2026, 1, 1, 0, 20, tzinfo=timezone.utc))
+    assert fresh["stale"] is False and fresh["ageMinutes"] == 20.0
+    stale = mod.state_freshness({"collectedAt": "2026-01-01T00:00:00Z"}, 30,
+                                now=datetime(2026, 1, 1, 0, 31, tzinfo=timezone.utc))
+    assert stale["stale"] is True and "超过上限" in stale["reason"]
+    missing = mod.state_freshness({"pets": []}, 30)
+    assert missing["stale"] is True and "缺少 collectedAt" in missing["reason"]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state_path = os.path.join(tmp, "state.json")
+        out_path = os.path.join(tmp, "out.json")
+        with open(state_path, "w", encoding="utf-8") as fh:
+            json.dump({"collectedAt": "2020-01-01T00:00:00Z", "pets": []}, fh)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = mod.main(["--state", state_path, "--out", out_path])
+        assert code == 2 and "超过上限" in err.getvalue() and not os.path.exists(out_path)
+        with contextlib.redirect_stdout(io.StringIO()):
+            code2 = mod.main(["--state", state_path, "--out", out_path, "--allow-stale"])
+        assert code2 == 0 and os.path.exists(out_path)
+    print("  ok  过期缓存默认拒绝计算并提示重扫，--allow-stale 可显式放行")
+
+
 def main():
     mod = load_mod()
     test_analyze_features_and_frontier(mod)
     test_action_commands_are_preview_only(mod)
     test_era_summary_and_latest_era_priority()
+    test_state_freshness_gate_and_cli_override()
     print("全部通过 ✓")
 
 

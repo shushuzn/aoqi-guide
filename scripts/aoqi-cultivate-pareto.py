@@ -17,7 +17,9 @@ import argparse
 import json
 import os
 import re
+import sys
 import time
+from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -240,6 +242,36 @@ def cross_era_same_base(records: list[dict], latest_era: str | None) -> list[dic
     return out
 
 
+def state_freshness(state: dict, max_age_minutes: float = 30,
+                    now: datetime | None = None) -> dict:
+    """检查培养状态快照 collectedAt 是否在允许的有效期内。"""
+    raw = (state or {}).get("collectedAt")
+    limit = float(max_age_minutes) if max_age_minutes is not None else None
+    out = {"collectedAt": raw, "maxAgeMinutes": limit, "ageMinutes": None,
+           "stale": True, "reason": ""}
+    if not raw:
+        out["reason"] = "缺少 collectedAt"
+        return out
+    try:
+        ts = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        out["reason"] = f"collectedAt 格式无法解析：{raw}"
+        return out
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    age = max(0.0, (current - ts).total_seconds() / 60.0)
+    out["ageMinutes"] = round(age, 2)
+    if limit is not None and age > limit:
+        out["stale"] = True
+        out["reason"] = f"缓存已过 {age:.1f} 分钟，超过上限 {limit:g} 分钟"
+    else:
+        out["stale"] = False
+    return out
+
+
 def analyze(state: dict, era_priority: str = "latest") -> dict:
     pets = state.get("pets") or []
     records = [analyze_pet(p) for p in pets]
@@ -281,9 +313,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
     ap.add_argument("--era-priority", choices=("latest", "all"), default="latest",
                     help="时代范围：latest=只把拥有精灵中最新时代纳入培养候选（默认，旧时代排除），all=全时代都纳入")
+    ap.add_argument("--max-state-age-minutes", type=float, default=30,
+                    help="培养状态缓存有效期（分钟，默认 30）；过期时拒绝计算并提示重扫")
+    ap.add_argument("--allow-stale", action="store_true",
+                    help="显式允许使用已过期的培养状态缓存")
     args = ap.parse_args(argv)
     with open(os.path.abspath(args.state), "r", encoding="utf-8") as fh:
         state = json.load(fh)
+    if not args.allow_stale:
+        fresh = state_freshness(state, args.max_state_age_minutes)
+        if fresh["stale"]:
+            print(
+                f"错误：培养状态缓存不可用（{fresh['reason']}）；请重新运行 "
+                "scripts/aoqi-cultivation-scan.py 刷新，或显式加 --allow-stale 忽略。",
+                file=sys.stderr,
+            )
+            return 2
     result = analyze(state, era_priority=args.era_priority)
     out_path = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)

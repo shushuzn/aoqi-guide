@@ -2,10 +2,13 @@
 """按帕累托前沿自动培养精灵，直到各项材料不足或培养完成。
 
 流程：只读采集当前培养状态 → 计算帕累托前沿 → 按前沿顺序逐只尝试可执行培养项
-（等级 / 天赋金币 / 星神槽 / 星轮点亮与突破 / 源兽神觉升阶 / 元魂升级与觉醒），
-每次写入都复用 `aoqi-cultivate.py` 的预览阻断与回读校验；某项被材料或条件阻断后
-停止该项并继续下一项，直到前沿精灵都无可行动作或达到动作上限。默认只读，只有
-显式 `--apply` 才真正写入；结果只写仓库外。
+（等级 / 天赋金币 / 星神槽 / 星轮点亮、闪耀与突破 / 源兽神觉升阶 / 元魂升级与觉醒 /
+专精选择与升级 / 装备升星与突破），每次写入都复用 `aoqi-cultivate.py` 的预览阻断与
+回读校验；某项被材料或条件阻断后停止该项并继续下一项，直到前沿精灵都无可行动作或
+达到动作上限。默认只读，只有显式 `--apply` 才真正写入；结果只写仓库外。
+
+装备自动培养只执行升星与突破，不自动吸收仓库源兽、不自动替换装备，避免消耗需要
+用户决定的仓库素材。
 """
 from __future__ import annotations
 
@@ -41,13 +44,70 @@ def compact_result(op: str, pet_id: int, res: dict) -> dict:
         "planSummary": {
             k: plan.get(k) for k in (
                 "targetLevel", "goldCost", "slot", "chain", "targetStage", "targetLevel",
-                "badgeAction", "proficientId", "materials",
+                "badgeAction", "proficientId", "proficientName", "action", "mode",
+                "starwheelAction", "twinkleChains", "targetEquipment", "materials",
             ) if k in plan
         },
         "delta": res.get("delta"),
         "afterBattlePower": (res.get("after") or {}).get("battlePower")
         or (res.get("after") or {}).get("power"),
     }
+
+
+def choose_proficient_id(candidates: dict) -> int:
+    """优先官方推荐专精；推荐不在可选列表时退回可选列表中最小可用编号。"""
+    raw_suit = (candidates or {}).get("suitProficient")
+    if isinstance(raw_suit, str):
+        suit = [int(x) for x in raw_suit.split(",") if x.strip().isdigit()]
+    elif isinstance(raw_suit, list):
+        suit = []
+        for x in raw_suit:
+            try:
+                if int(x or 0) > 0:
+                    suit.append(int(x))
+            except (TypeError, ValueError):
+                continue
+    else:
+        suit = []
+    suit = sorted(set(suit))
+    rec = int((candidates or {}).get("recProficient") or 0)
+    if rec > 0 and rec in suit:
+        return rec
+    return suit[0] if suit else 0
+
+
+def choose_twinkle_chains(meta: dict) -> list[int] | None:
+    """在已点亮且未闪耀的资深星迹里补足闪耀链，保留原有已闪耀链。"""
+    if not (meta or {}).get("hasStructure"):
+        return None
+    max_count = int((meta or {}).get("maxCount") or 0)
+    if max_count <= 0:
+        return None
+    existing = sorted({int(x) for x in (meta or {}).get("twinkledChains") or []})
+    senior = (meta or {}).get("senior") or {}
+    eligible = sorted(
+        int(ci) for ci, info in senior.items()
+        if isinstance(info, dict) and info.get("isLighted") and not info.get("isTwinkled")
+        and int(ci) not in existing
+    )
+    if not eligible or len(existing) >= max_count:
+        return None
+    slots_left = max_count - len(existing)
+    desired = sorted(existing + eligible[:slots_left])
+    if desired == existing:
+        return None
+    return desired
+
+
+def _active_equipment_slots(raw_pet: dict) -> list[int]:
+    raw_eq = raw_pet.get("equipment") or {}
+    out = []
+    for idx, slot in enumerate(raw_eq.get("slots") or []):
+        if not isinstance(slot, dict):
+            continue
+        if slot.get("equipment") or int(slot.get("slotState") or 0) != 0:
+            out.append(idx)
+    return out
 
 
 def run_auto(client, cult, pareto, state: dict, apply: bool = False,
@@ -57,8 +117,13 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
     actions_log = log if log is not None else []
     result = pareto.analyze(state)
     frontier = result.get("priorityFrontier") or result.get("frontier") or []
+    raw_pets = {
+        int(p.get("id") or 0): p for p in state.get("pets") or []
+        if isinstance(p, dict) and int(p.get("id") or 0) > 0
+    }
     stop_reasons: list[str] = []
     action_count = 0
+    limit_recorded = False
 
     def do(op, pet_id, fn):
         nonlocal action_count
@@ -67,20 +132,30 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         try:
             res = fn()
         except Exception as exc:  # 保持循环可继续，记录异常
-            actions_log.append({"op": op, "petId": pet_id, "ok": False, "applied": False,
-                                "errors": [f"异常：{exc}"]})
-            return False
+            entry = {"op": op, "petId": pet_id, "ok": False, "applied": False,
+                     "errors": [f"异常：{exc}"]}
+            actions_log.append(entry)
+            return entry
         entry = compact_result(op, pet_id, res)
         actions_log.append(entry)
         if entry["applied"]:
             action_count += 1
         return entry
 
-    for rec in frontier:
+    def reached_limit() -> bool:
+        nonlocal limit_recorded
         if action_count >= max_actions:
-            stop_reasons.append(f"达到动作上限 {max_actions}")
+            if not limit_recorded:
+                stop_reasons.append(f"达到动作上限 {max_actions}")
+                limit_recorded = True
+            return True
+        return False
+
+    for rec in frontier:
+        if reached_limit():
             break
         pid = int(rec["petId"])
+        raw_pet = raw_pets.get(pid) or {}
         ops = [a.get("op") for a in rec.get("nextActions") or []]
         if "levelup" in ops:
             done = False
@@ -96,16 +171,16 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                         done = True; break
                 if done:
                     break
-            if action_count >= max_actions:
-                stop_reasons.append(f"达到动作上限 {max_actions}"); break
+            if reached_limit():
+                break
         if "talent" in ops:
             for _ in range(max_talent_per_pet):
                 e = do("talent", pid, lambda: cult.run_talent_task(
                     client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
                 if e is None or not e.get("applied"):
                     break
-            if action_count >= max_actions:
-                stop_reasons.append(f"达到动作上限 {max_actions}"); break
+            if reached_limit():
+                break
         if "stargod" in ops:
             try:
                 live_slots = cult.read_stargod_slots_live(client, pid, timeout_ms=timeout_ms)
@@ -125,8 +200,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                         client, pid, s, "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
                     if e is None or not e.get("applied"):
                         break
-            if action_count >= max_actions:
-                stop_reasons.append(f"达到动作上限 {max_actions}"); break
+            if reached_limit():
+                break
         if "starwheel" in ops:
             for _ in range(max_loops_per_op):
                 e = do("starwheel", pid, lambda: cult.run_starwheel_task(
@@ -135,16 +210,16 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                     break
             e = do("starwheel-breakthrough", pid, lambda: cult.run_starwheel_breakthrough_task(
                 client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
-            if action_count >= max_actions:
-                stop_reasons.append(f"达到动作上限 {max_actions}"); break
+            if reached_limit():
+                break
         if "source" in ops:
             for _ in range(max_loops_per_op):
                 e = do("source", pid, lambda: cult.run_source_task(
                     client, pid, "stage", "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
                 if e is None or not e.get("applied"):
                     break
-            if action_count >= max_actions:
-                stop_reasons.append(f"达到动作上限 {max_actions}"); break
+            if reached_limit():
+                break
         if "badge" in ops:
             for slot in (0, 1):
                 for _ in range(max_loops_per_op):
@@ -156,8 +231,79 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                     client, pid, s, "activate", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
                 if e is None:
                     break
-            if action_count >= max_actions:
-                stop_reasons.append(f"达到动作上限 {max_actions}"); break
+            if reached_limit():
+                break
+
+        # 星轮闪耀：每次读取实时星轮结构，补足可闪耀的资深星迹，保留原有已闪耀链。
+        raw_ast = raw_pet.get("astrolabe") or {}
+        if "starwheel" in ops or int(raw_ast.get("chainCount") or 0) > 0:
+            try:
+                live_pet = cult.read_pet(client, pid, timeout_ms=timeout_ms)
+                chains = choose_twinkle_chains(
+                    cult.starwheel_twinkle_meta(live_pet or {}))
+            except Exception as exc:
+                actions_log.append({"op": "starwheel-twinkle", "petId": pid, "ok": False,
+                                    "applied": False, "errors": [f"异常：{exc}"]})
+                chains = None
+            if chains:
+                chains_raw = ",".join(str(x) for x in chains)
+                do("starwheel-twinkle", pid, lambda raw=chains_raw: cult.run_starwheel_twinkle_task(
+                    client, pid, raw, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                if reached_limit():
+                    break
+
+        # 专精：未选择时按官方推荐（或可选列表首个）选择，再循环升级。
+        raw_prof = raw_pet.get("proficient") or {}
+        prof_id = int(raw_prof.get("id") or 0)
+        prof_max = int(raw_prof.get("maxPower") or 0)
+        if prof_max <= 0:
+            prof_max = int(((raw_pet.get("powerBreakdown") or {}).get("maxProficientPower")) or 0)
+        if prof_id > 0 or prof_max > 0:
+            if prof_id <= 0:
+                try:
+                    race_id = int(raw_pet.get("raceId") or rec.get("raceId") or 0)
+                    candidates = cult.read_proficient_candidates(
+                        client, race_id, timeout_ms=timeout_ms)
+                    chosen = choose_proficient_id(candidates)
+                except Exception as exc:
+                    actions_log.append({"op": "proficient-select", "petId": pid, "ok": False,
+                                        "applied": False, "errors": [f"异常：{exc}"]})
+                    chosen = 0
+                if chosen > 0:
+                    e = do("proficient-select", pid, lambda cid=chosen: cult.run_proficient_task(
+                        client, pid, "select", "normal", cid, False, apply=apply,
+                        settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                    if e is not None and e.get("applied"):
+                        prof_id = chosen
+                    if reached_limit():
+                        break
+            if prof_id > 0:
+                for _ in range(max_loops_per_op):
+                    e = do("proficient-upgrade", pid, lambda: cult.run_proficient_task(
+                        client, pid, "upgrade", "normal", None, False, apply=apply,
+                        settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                    if e is None or not e.get("applied"):
+                        break
+                if reached_limit():
+                    break
+
+        # 装备：只对已有装备的槽位尝试升星与突破，不自动吸收仓库源兽或替换装备。
+        for slot in _active_equipment_slots(raw_pet):
+            for _ in range(max_loops_per_op):
+                e = do("equipment-levelup", pid, lambda s=slot: cult.run_equipment_task(
+                    client, pid, s, "levelup", None, None, apply=apply,
+                    settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                if e is None or not e.get("applied"):
+                    break
+            if reached_limit():
+                break
+            do("equipment-breakthrough", pid, lambda s=slot: cult.run_equipment_task(
+                client, pid, s, "breakthrough", None, None, apply=apply,
+                settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+            if reached_limit():
+                break
+        if reached_limit():
+            break
 
     return {
         "ok": True,
@@ -183,6 +329,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--max-actions", type=int, default=150, help="最多写入动作数")
     ap.add_argument("--max-talent-per-pet", type=int, default=5, help="单只精灵最多金币天赋尝试次数")
     ap.add_argument("--max-loops-per-op", type=int, default=20, help="单只精灵单项操作最多连续成功次数")
+    ap.add_argument("--max-scan-age-minutes", type=float, default=5.0,
+                    help="实时扫描结果时间戳超过该分钟数则拒绝继续（默认 5）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"结果输出路径（默认 {DEFAULT_OUT}；建议放仓库外）")
     return ap
 
@@ -203,6 +351,11 @@ def main(argv: list[str] | None = None) -> int:
             state = client.eval(scan.build_scan_js(eras, 0))
             state["schema"] = "aoqi-cultivation-state/1"
             state["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            freshness = pareto.state_freshness(state, args.max_scan_age_minutes)
+            if freshness.get("stale"):
+                raise RuntimeError(
+                    f"实时扫描结果时间戳异常（{freshness.get('reason') or '已过期'}），"
+                    "拒绝使用可能过期的培养状态")
             res = run_auto(client, cult, pareto, state, apply=args.apply,
                            settle_seconds=args.settle, timeout_ms=args.timeout_ms,
                            max_actions=args.max_actions,
