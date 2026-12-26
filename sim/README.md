@@ -112,23 +112,26 @@ sim/
 # 不重新登录账号，只读 aoqi-owned.json 与已建模清单刷新候选池和实际面板
 python3 scripts/aoqi-scan.py --regen-pool
 
-# 从培养快照导出模拟器输入（实际六维面板 + 星神槽位，全部写仓库外）
+# 从培养快照导出模拟器输入（实际六维面板 + 星神槽位 + 非面板效果，全部写仓库外）
 python3 scripts/aoqi-sim-profile.py --state ../aoqi-cultivation-state.json \
     --stargod-state ../aoqi-stargod-state.json --out-dir ../aoqi-sim-profile
 
-# 单关搜索（万化唯心关卡自动按存活数打分，可传入实际面板/星神/初始 flag）
+# 单关搜索（万化唯心关卡自动按存活数打分，可传入实际面板/星神/非面板效果/初始 flag）
 python3 sim/solve.py --stage wanhua1 --own-file aoqi-own-pool.json \
     --panel-file ../aoqi-sim-profile/panels.json --stargod-file ../aoqi-sim-profile/stargods.json \
-    --flags-file flags.json --out /tmp/wanhua1.json
+    --effects-file ../aoqi-sim-profile/effects.json --flags-file flags.json --out /tmp/wanhua1.json
 
 # 各关汇总确认：lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}
 python3 sim/confirm.py --own-file aoqi-own-pool.json \
-    --panel-file aoqi-own-panels.json --flags-file flags.json --lineup-file lineups.json
+    --panel-file ../aoqi-sim-profile/panels.json --effects-file ../aoqi-sim-profile/effects.json --lineup-file lineups.json
 ```
 
 - `aoqi-own-panels.json` 由 `scripts/aoqi-scan.py` 从游戏内 `PetDataService` 的 `battleProperty` 导出（`{sid: {life, pa, pd, ma, md, speed}}`；养成或换装后用 `--refresh-panels` 重取）；旧缓存没有面板时 `confirm.py` 仍会按缺口退回 `provisional`。
 - `scripts/aoqi-sim-profile.py` 从 `aoqi-cultivation-state.json` 导出六维完整的 `panels.json`，并从 `aoqi-stargod-state.json` 按同一批 sid 导出 `stargods.json`（槽位、星神名、品质、等级）；输出目录放仓库外，不写账号数据入仓。
-- `--stargod-file` 目前只接入面板之外的确定性**开局气势**：气吞山河（金星）与气贯星河（红星），按职业门槛判定第 1 大回合能否超杀（神攻 150，其余 100）。星神提供的生命/攻防/速度已经含在 `--panel-file` 实际面板里，**不会重复叠加**；概率类星神、天煞孤星及未取得精确数值的星神暂不硬猜，原槽位保留在 `stargods.json` 中。
+- 防重复计算口径：`panels.json` 的 `battleProperty` 实际六维是**唯一属性来源**，等级、天赋、星神、星轮、源兽、元魂、专精、装备的生命/攻防/速度加成全部已聚合其中；引擎不会从任何子系统再读取或相加属性。
+- `--stargod-file` 目前只接入面板之外的确定性**开局气势**：气吞山河（金星）与气贯星河（红星），按职业门槛判定第 1 大回合能否超杀（神攻 150，其余 100）。概率类星神、天煞孤星及未取得精确数值的星神暂不硬猜，原槽位保留在 `stargods.json` 中。
+- `--effects-file` 接入其他养成的**非面板战斗效果**：目前从培养快照里只提取已激活元魂专属的「伤害+% / 减伤+%」；其中「速度+10、超物攻+…」等属性行明确跳过（已在实际面板），未激活专属不导出，同源重复去重。
+- 星轮外圈/节点特殊效果（快照只有点亮布尔值，缺节点效果定义）、纯概率类效果、未接入的装备/专精特殊效果暂未模拟，会在 `meta.json` 的 `cultivationAudit` 中列为 `nonPanelUnmodeled`，不会混进属性重复计算。
 
 - 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。
 - 退出码 `0` 仅在**全部关卡过关、累计存活达标且参战精灵六维面板均有实际覆盖**时返回（`confirmed`）；
@@ -167,7 +170,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 | 出手顺序 | 速度降序；同速己阵先 |
 | 目标策略 | 默认「血最少优先」（`--policy kill`），另有 `threat`（打攻最高）/ `soul`（先打通灵师） |
 | 面板 | 己方：`--panel-file` 覆盖实际六维（含星神等属性养成）；敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成），攻防截图没给，用图鉴极限属性 |
-| 星神 | 属性加成由实际面板承载，不重复加；确定性开局气势由 `sim/stargod.py` + `--stargod-file` 接入；暴击/格挡/闪避/命中/破击、天煞孤星与尚未取得精确数值的星神未纳入确定性模拟 |
+| 星神与其它养成 | 属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势由 `sim/stargod.py` + `--stargod-file` 接入，元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维；概率类、星轮外圈节点特殊效果、天煞孤星及缺精确数值的效果未纳入确定性模拟 |
 | 神运生命归一 | 神运时代图鉴 life 比灵初小 10 倍（22 万 vs 220 万）→ 神运精灵（奈非利塔/龙神/炼金/哆啦）生命 ×10 |
 | 未建模项 | 逐只写在各自模型文件的 `notes` 里（例如概率项、契约召唤、[星月同辉] 等） |
 | 龙尊觉醒 | 战斗开始前对己阵有 `dragon_lord_awakening` 被动的阵营，按龙尊精灵（`dragon_lord: true` 或名称含龙尊/年费名）的极限战力 `power` 取前 2 名赋 `[龙尊权能]` flag |

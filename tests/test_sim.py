@@ -5027,6 +5027,19 @@ def test_stargod_sim():
     b._take_turn(u)
     check("星神: 无星神第1回合普攻", any(" x1 " in l for l in b.logs), str(b.logs))
 
+    # 其他养成：面板之外的元魂增伤/减伤只进 mods，不改六维；未提供的 sid 不生效
+    b = Battle(tiny, {"own_effects": {"t1": {"mods": [["dealt", 0.05], ["taken", -0.05]]}}},
+               [(0, "t1"), (1, "t2")], enemy, max_rounds=1)
+    u1 = [x for x in b.units if x.sid == "t1"][0]
+    u2 = [x for x in b.units if x.sid == "t2"][0]
+    check("其他养成: 元魂增减伤只进 mods、不叠六维",
+          abs(u1.mod_sum("dealt", 1) - 0.05) < 1e-9
+          and abs(u1.mod_sum("taken", 1) + 0.05) < 1e-9
+          and abs(u1.max_hp - 100000) < 1 and abs(u1.st["pa"] - 1000) < 1,
+          f"{u1.mod_sum('dealt', 1)} {u1.mod_sum('taken', 1)} hp={u1.max_hp} pa={u1.st['pa']}")
+    check("其他养成: 面板未列出精灵不继承他人效果",
+          u2.mod_sum("dealt", 1) == 0 and u2.max_hp == 100000, str(u2.mods))
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

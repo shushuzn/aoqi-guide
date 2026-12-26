@@ -258,6 +258,12 @@ class Battle:
             if entries:
                 for fname, fv in star_god_flags(entries).items():
                     u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
+        # 其他养成（元魂已激活专属等）的非面板战斗效果；只改增减伤，不改六维
+        for u in self.by_side["A"]:
+            eff = (stage.get("own_effects") or {}).get(u.sid) or {}
+            for item in eff.get("mods") or []:
+                if isinstance(item, (list, tuple)) and len(item) == 2 and item[0] in ("dealt", "taken"):
+                    u.mods.append((str(item[0]), float(item[1]), None))
         self._stage_rule_applied = False
         self.counter_pool = {"A": 0.0, "B": 0.0}   # 属性克制的攻击伤害累计（% 倍率）
         self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次

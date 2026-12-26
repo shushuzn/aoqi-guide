@@ -70,17 +70,53 @@ def test_stargods_export_and_files():
         out_dir = os.path.join(td, "profile")
         res = mod.export_profile(state_path, sg_path, out_dir)
         assert res["panels"] == 1 and res["stargods"] == 1, res
-        for name in ("panels.json", "stargods.json", "meta.json"):
+        for name in ("panels.json", "stargods.json", "effects.json", "meta.json"):
             assert os.path.exists(os.path.join(out_dir, name)), name
         meta = json.load(open(os.path.join(out_dir, "meta.json"), encoding="utf-8"))
         assert meta["schema"] == "aoqi-sim-profile/1"
-        assert "面板" in "".join(meta["stargodEffects"]["excluded"]) or meta["stargodEffects"]["excluded"]
+        ca = meta["cultivationAudit"]
+        assert ca["panelSource"].startswith("battleProperty")
+        assert "星轮属性" in ca["panelIncludes"] and ca["nonPanelUnmodeled"]
+        assert "yuanhun" in ca["nonPanelModeled"]
     print("  ok  星神槽位导出与 profile 文件落盘")
+
+
+def test_effects_only_non_panel_and_dedup():
+    mod = load_mod()
+    mods, skipped = mod.parse_nonstat_effects("伤害+5%，速度+10")
+    assert mods == [("dealt", "伤害+5%", 0.05)], mods
+    assert skipped == ["速度+10"], skipped
+    mods, skipped = mod.parse_nonstat_effects("减伤+5%，超物攻、超魔攻+7200，超物防、超魔防+3600")
+    assert mods == [("taken", "减伤+5%", -0.05)], mods
+    assert "超物攻、超魔攻+7200" in skipped and "超物防、超魔防+3600" in skipped
+    mods, skipped = mod.parse_nonstat_effects("超物攻+10000，速度+10")
+    assert mods == [] and len(skipped) == 2, (mods, skipped)
+
+    state = {"pets": [
+        {"id": 1, "yuanhun": {"slots": [
+            {"isActivateExclusive": True, "exclusiveId": 445,
+             "exclusive": {"name": "增伤", "effectDesc": "伤害+5%，速度+10"}},
+            {"isActivateExclusive": False, "exclusiveId": 999,
+             "exclusive": {"name": "未激活", "effectDesc": "减伤+5%，速度+10"}},
+        ]}},
+        {"id": 2, "yuanhun": {"slots": [
+            {"isActivateExclusive": True, "exclusiveId": 1,
+             "exclusive": {"name": "纯属性", "effectDesc": "超物攻、超魔攻+7200，超物防、超魔防+3600"}},
+        ]}},
+    ]}
+    eff, audit = mod.load_effects(state, {"1", "2"})
+    assert set(eff) == {"1"}, eff
+    assert eff["1"]["mods"] == [["dealt", 0.05]], eff
+    assert all(m[0] != "speed" for m in eff["1"]["mods"])
+    assert audit["activeYuanhunExclusives"] == 2
+    assert "超物攻、超魔攻+7200" in audit["skippedStatLines"]
+    print("  ok  非面板效果只导伤害/减伤，属性行跳过，未激活与重复不导出")
 
 
 def main():
     test_panels_filter_and_completeness()
     test_stargods_export_and_files()
+    test_effects_only_non_panel_and_dedup()
     print("全部通过 ✓")
 
 

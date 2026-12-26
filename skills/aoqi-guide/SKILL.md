@@ -270,7 +270,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 1. 先读相关代码、模型、关卡、`sim/README.md` 与现有测试，按已有 op/flag 风格做最小扩展。
 2. 新规则必须补 `tests/test_sim.py` 回归用例（如模式规则、光环唯一性、存活判定等），并同步 `sim/README.md`。
 3. 求解器/确认目标必须按关卡规则结算；万化唯心/精英狩猎按存活数（[龙之力]）打分，不沿用普通关卡的击杀评分。
-4. 星神模拟口径：星神属性已体现在实际面板 `--panel-file`，不得在引擎重复叠加；目前 `sim/stargod.py` 只接入确定性的开局气势（气吞山河 +50 / 气贯星河 +80，按神攻 150、其余 100 判定第 1 回合超杀）；概率类、天煞孤星及缺精确数值的星神保留槽位但不臆造。
+4. 防重复计算口径：`--panel-file` 的实际六维是唯一属性来源（已包含等级、天赋、星神、星轮、源兽、元魂、专精、装备的属性加成），任何代码不得再叠加子系统属性；面板之外只接入有明确来源的效果：`sim/stargod.py` 的开局气势（气吞山河 +50 / 气贯星河 +80，按神攻 150、其余 100 判定第 1 回合超杀）与 `--effects-file` 的元魂已激活专属增减伤（只进 mods，跳过速度/攻防/生命等属性行、未激活不导出、重复去重）；概率类、星轮外圈节点特殊效果、天煞孤星及缺精确数值的星神保留槽位/审计记录但不臆造。
 5. 改完运行 `make check`（lint、compile、js-check、data-check、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
 
 ## 本地确认门禁（点击挑战前必做）
@@ -288,7 +288,7 @@ python3 scripts/aoqi-sim-profile.py --state ../aoqi-cultivation-state.json \
 # 3) 单关搜索（可传入实际面板、星神与初始 flag；输出写到仓库外）
 python3 sim/solve.py --stage wanhua1 --own-file aoqi-own-pool.json \
     --panel-file ../aoqi-sim-profile/panels.json --stargod-file ../aoqi-sim-profile/stargods.json \
-    --flags-file /tmp/own_flags.json --out /tmp/wanhua1.json
+    --effects-file ../aoqi-sim-profile/effects.json --flags-file /tmp/own_flags.json --out /tmp/wanhua1.json
 
 # 4) 各关汇总确认（lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}）
 python3 sim/confirm.py --own-file aoqi-own-pool.json \
