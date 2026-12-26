@@ -56,7 +56,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
              max_loops_per_op: int = 20, log: list | None = None) -> dict:
     actions_log = log if log is not None else []
     result = pareto.analyze(state)
-    frontier = result.get("frontier") or []
+    frontier = result.get("priorityFrontier") or result.get("frontier") or []
     stop_reasons: list[str] = []
     action_count = 0
 

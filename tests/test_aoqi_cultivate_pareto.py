@@ -79,10 +79,34 @@ def test_action_commands_are_preview_only(mod):
     print("  ok  下一步仅生成只读预览命令，不带 --apply")
 
 
+def test_era_summary_and_latest_era_priority():
+    mod = load_mod()
+    state = {
+        "collectedAt": "2026-01-01T00:00:00Z", "eras": ["灵初", "神运"], "pets": [
+            pet(1, "[神运]旧代主力", 6000, breakdown(gift=(100, 100), stargod=(100, 100))),
+            pet(2, "[灵初]新代候选", 5200, breakdown(gift=(80, 100), stargod=(100, 100)), unlit=1),
+            pet(3, "[灵初]同名本体", 3000, breakdown(gift=(100, 100), stargod=(100, 100))),
+            pet(4, "[神运]同名本体", 3100, breakdown(gift=(100, 100), stargod=(100, 100))),
+        ],
+    }
+    latest = mod.analyze(state, era_priority="latest")
+    assert latest["preferredEra"] == "灵初"
+    assert latest["eraSummary"][0]["era"] == "灵初"
+    assert latest["eraSummary"][0]["count"] == 2
+    assert latest["recommendation"]["petId"] == 2
+    assert [r["petId"] for r in latest["priorityFrontier"]][0] == 2
+    power = mod.analyze(state, era_priority="power")
+    assert power["recommendation"]["petId"] == 1
+    assert power["crossEraSameBase"][0]["baseName"] == "同名本体"
+    assert power["crossEraSameBase"][0]["chosenPetId"] == 4
+    print("  ok  时代统计、最新时代优先与同名跨时代选择")
+
+
 def main():
     mod = load_mod()
     test_analyze_features_and_frontier(mod)
     test_action_commands_are_preview_only(mod)
+    test_era_summary_and_latest_era_priority()
     print("全部通过 ✓")
 
 

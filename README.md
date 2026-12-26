@@ -354,6 +354,7 @@ python3 scripts/aoqi-cultivate-pareto.py --state ../aoqi-cultivation-state.json 
 ```
 
 - 目标向量最大化：当前战力、`powerBreakdown` 各子系统剩余战力缺口总和、星轮未点亮星迹 + 源兽神觉剩余阶数 + 未觉醒元魂专属数；先求非支配前沿，再按当前战力优先做 tie-break。
+- 时代识别：从精灵名 `[灵初]` / `[神运]` / `[星迹]` / `[炫彩]` / `[历代]` 解析时代，输出 `eraSummary`（各时代数量、最高/平均战力、前沿数）与 `crossEraSameBase`（同名本体跨时代时的优先对象）；默认 `--era-priority latest` 先推荐拥有精灵中最新时代的帕累托候选，`--era-priority power` 可改为全量战力优先。
 - 结果同时列出每只前沿精灵可由 `aoqi-cultivate.py` 只读预览的下一步命令，不包含 `--apply`，不调用写接口；具体写入仍需用户点名方案后再执行。
 - 用户明确授权自动培养直到材料耗尽或培养完毕时，可运行 `aoqi-cultivate-pareto-auto.py --apply`：按前沿顺序逐只尝试等级、天赋金币、星神槽、星轮点亮/突破、源兽神觉升阶、元魂升级/觉醒；每项在材料或条件阻断后停止该项并继续下一项，单次运行有动作上限，结果只写仓库外。
 
