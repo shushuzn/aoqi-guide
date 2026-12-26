@@ -19,7 +19,8 @@
     带 attr_variants 的精灵（如诺雅幻元技）每种属性各算一套候选配置
 
 候选配置数 ≤ ENUM_LIMIT 时逐个枚举配置、各自爬山（换位 21 + 挪空格 14）；
-候选池更大时不再枚举组合，直接在整个候选池上爬山（换位 / 挪空格 / 换人）。
+候选池更大时不再枚举组合，直接在整个候选池上爬山（换位 / 挪空格 / 换人），
+后半程接迭代局部搜索（多步扰动）与局部最优交叉强化；同分平台用造成伤害继续区分。
 
 「最优」只是在这份候选池 + 这套规则口径下的局部最优；换候选池或换规则结论就会变。
 """
@@ -46,6 +47,15 @@ def soul_master_count(rules: dict, sids) -> int:
 
 def short_name(rules: dict, sid: str) -> str:
     return rules["spirits"][sid]["name"].split("·")[-1]
+
+
+def search_key(res: dict) -> tuple:
+    """搜索排序键：不只看最终分，还在同分平台上用「造成伤害 / 压低心象」继续爬。
+
+    万化唯心的敌阵灵盾会把 ``b_hp_frac`` 顶回 1.0，导致大量阵型同为 -100 分；
+    只看 score 的爬山会被卡死在平台期，连「首回合能打掉对面多少血」都分辨不出来。
+    """
+    return (res.get("score", 0.0), res.get("damage_dealt_a", 0.0), -res.get("heart", 0))
 
 
 # ---------------------------------------------------------------------------
@@ -178,13 +188,21 @@ class Evaluator:
         self.attr_override = attr_override or {}
         self.max_rounds = max_rounds
         self.calls = 0
+        self.cache: dict = {}
+        self.cache_hits = 0
 
     def __call__(self, state) -> dict:
+        key = tuple(state)
+        if key in self.cache:
+            self.cache_hits += 1
+            return self.cache[key]
         self.calls += 1
         b = Battle(self.rules, self.stage, list(state), self.enemy,
                    policy=self.policy, max_rounds=self.max_rounds,
                    attr_override=self.attr_override)
-        return b.score()
+        r = b.score()
+        self.cache[key] = r
+        return r
 
 
 class PoolEvaluator:
@@ -196,8 +214,14 @@ class PoolEvaluator:
         self.max_rounds = max_rounds
         self.variants = stage.get("attr_variants") or {}
         self.calls = 0
+        self.cache: dict = {}
+        self.cache_hits = 0
 
     def __call__(self, state) -> dict:
+        key = tuple(state)
+        if key in self.cache:
+            self.cache_hits += 1
+            return self.cache[key]
         sids = [s for _, s in state]
         vids = [s for s in sids if self.variants.get(s)]
         choices = list(itertools.product(*(self.variants[s] for s in vids))) if vids else [()]
@@ -210,25 +234,88 @@ class PoolEvaluator:
                        attr_override=ov)
             r = b.score()
             r["_attr"] = ov
-            if best is None or r["score"] > best["score"]:
+            if best is None or search_key(r) > search_key(best):
                 best = r
+        self.cache[key] = best
         return best
 
 
-def hill_climb(start: tuple, ev, neighbor_fn=None):
+def hill_climb(start: tuple, ev, neighbor_fn=None, max_steps: int = 80):
     cur = start
     res = ev(cur)
-    while True:
+    cur_key = search_key(res)
+    for _ in range(max_steps):
         cand_states = neighbor_fn(cur) if neighbor_fn else neighbours(cur)
-        best_state, best_res = None, None
+        best_state, best_res, best_key = None, None, cur_key
         for nb in cand_states:
             r = ev(nb)
-            if r["score"] > res["score"] and (best_res is None or r["score"] > best_res["score"]):
-                best_state, best_res = nb, r
+            k = search_key(r)
+            if k > best_key:
+                best_state, best_res, best_key = nb, r, k
         if best_state is None:
             break
-        cur, res = best_state, best_res
+        cur, res, cur_key = best_state, best_res, best_key
     return cur, res
+
+
+def perturb_state(state: tuple, pool: list[str], rules: dict, max_sm: int,
+                  rng: random.Random, moves: int = 2) -> tuple:
+    """对局部最优做 2~3 步随机扰动（换位 / 换人），跳出当前平台盆地。"""
+    st = list(state)
+    for _ in range(max(1, moves)):
+        if len(st) >= 2 and rng.random() < 0.35:
+            i, j = rng.sample(range(len(st)), 2)
+            ci, si = st[i]
+            cj, sj = st[j]
+            st[i], st[j] = (ci, sj), (cj, si)
+            st.sort()
+            continue
+        on_board = {s for _, s in st}
+        off = [c for c in pool if c not in on_board]
+        if not off:
+            continue
+        i = rng.randrange(len(st))
+        for _try in range(30):
+            cand = rng.choice(off)
+            lst = list(st)
+            lst[i] = (lst[i][0], cand)
+            if soul_master_count(rules, [s for _, s in lst]) <= max_sm:
+                st = sorted(lst)
+                break
+    return tuple(st)
+
+
+def crossover_states(a: tuple, b: tuple, rules: dict, max_sm: int,
+                     rng: random.Random) -> tuple:
+    """两只局部最优个体交叉：保留 A 的站位框架，用 B 的不同精灵替换 1~2 个位置。"""
+    keep = [s for _, s in a]
+    b_only = [s for _, s in b if s not in keep]
+    if not b_only:
+        return a
+    rng.shuffle(b_only)
+    for cand in b_only[:max(1, rng.randint(1, min(2, len(b_only))))]:
+        order = list(range(len(keep)))
+        rng.shuffle(order)
+        for i in order:
+            trial = list(keep)
+            trial[i] = cand
+            if soul_master_count(rules, trial) <= max_sm:
+                keep = trial
+                break
+    cell_of = {s: c for c, s in a}
+    pairs, used = [], set()
+    for s in keep:
+        c = cell_of.get(s)
+        if c is not None and c not in used:
+            pairs.append((c, s))
+            used.add(c)
+    free_cells = [c for c in CELLS if c not in used]
+    rng.shuffle(free_cells)
+    chosen = {s for _, s in pairs}
+    for s in keep:
+        if s not in chosen:
+            pairs.append((free_cells.pop(), s))
+    return tuple(sorted(pairs))
 
 
 def random_state(sids, rng) -> tuple:
@@ -355,7 +442,7 @@ def main(argv=None):
             best_state, best_res = None, None
             for st in starts:
                 s, r = hill_climb(st, ev)
-                if best_res is None or r["score"] > best_res["score"]:
+                if best_res is None or search_key(r) > search_key(best_res):
                     best_state, best_res = s, r
             results.append({"tag": cfg["tag"], "sids": sids, "state": best_state,
                             "res": best_res, "attr_override": cfg["attr_override"],
@@ -366,16 +453,37 @@ def main(argv=None):
         # 大候选池：不做组合枚举，直接在池子上爬山（换人 / 换位 / 挪空格）
         ev = PoolEvaluator(rules, stage, enemy, policy=args.policy, max_rounds=args.max_rounds)
         nbr = lambda st: pool_neighbours(st, pool, rules, max_sm)  # noqa: E731
-        starts = []
-        if default_state:
-            starts.append(default_state)
-        while len(starts) < max(1, args.restarts) + (1 if default_state else 0):
-            starts.append(random_feasible_state(pool, slots, rules, max_sm, rng))
+        total_starts = max(1, args.restarts)
         best_state, best_res = None, None
-        for st in starts:
+        elites: list[tuple[tuple, dict]] = []
+        for idx in range(total_starts):
+            if default_state and idx == 0:
+                st = default_state
+            elif best_state is not None and idx >= max(1, total_starts // 2):
+                # 后半程改用「局部最优 + 多步扰动」的迭代局部搜索，而不是纯随机重开
+                st = perturb_state(best_state, pool, rules, max_sm, rng, moves=2)
+            else:
+                st = random_feasible_state(pool, slots, rules, max_sm, rng)
             s, r = hill_climb(st, ev, nbr)
-            if best_res is None or r["score"] > best_res["score"]:
+            elites.append((s, r))
+            if best_res is None or search_key(r) > search_key(best_res):
                 best_state, best_res = s, r
+        # 局部最优之间做交叉强化：组合两个高分阵的精灵，再各自爬山
+        if args.restarts >= 4 and len(elites) >= 4:
+            elites.sort(key=lambda x: search_key(x[1]), reverse=True)
+            seen = {best_state}
+            for i in range(min(3, len(elites) - 1)):
+                a = elites[0][0]
+                b = elites[i + 1][0]
+                child = crossover_states(a, b, rules, max_sm, rng)
+                if child in seen:
+                    child = perturb_state(b, pool, rules, max_sm, rng, moves=2)
+                if child in seen:
+                    continue
+                seen.add(child)
+                s, r = hill_climb(child, ev, nbr)
+                if search_key(r) > search_key(best_res):
+                    best_state, best_res = s, r
         best_attr = best_res.get("_attr", {})
         best_res = {k: v for k, v in best_res.items() if k != "_attr"}
         results.append({"tag": f"池上爬山（{len(pool)} 选 {slots}）",
@@ -385,7 +493,7 @@ def main(argv=None):
         if not args.quiet:
             print(f"【池上爬山】最佳 {fmt(best_res)}  (评估 {ev.calls} 场)")
 
-    results.sort(key=lambda x: -x["res"]["score"])
+    results.sort(key=lambda x: search_key(x["res"]), reverse=True)
     if not args.quiet:
         print()
         print("=" * 64)
@@ -421,7 +529,7 @@ def main(argv=None):
 def fmt(r: dict) -> str:
     w = {"A": "胜", "B": "负", "draw": "平"}[r["winner"]]
     return (f"{w} | {r['rounds']} 回合 | 己血 {r['a_hp_frac']:.0%} 敌血 {r['b_hp_frac']:.0%} | "
-            f"存活 {r['alive_a']}:{r['alive_b']} | score {r['score']}")
+            f"存活 {r['alive_a']}:{r['alive_b']} | 伤害 {r.get('damage_dealt_a', 0):,.0f} | score {r['score']}")
 
 
 if __name__ == "__main__":

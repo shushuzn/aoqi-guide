@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import sys
 import tempfile
 
@@ -130,6 +131,55 @@ def main() -> int:
     finally:
         solve_mod.ENUM_LIMIT = old_limit
     check("solve: 池上爬山路径跑通（ENUM_LIMIT=0 强制）", rc == 0)
+
+    # --- 9b. 求解算法改进：伤害平滑信号 / 平台爬山 / 缓存 / 扰动交叉 ---
+    rb = Battle(rules, {}, [(0, "319150")], [(4, "319666")], max_rounds=1).score()
+    check("engine: 灵盾吸收的伤害也计入 damage_dealt_a",
+          rb["b_hp_frac"] == 1.0 and rb["damage_dealt_a"] > 0, str(rb.get("damage_dealt_a")))
+    k0 = solve_mod.search_key({"score": -100.0, "damage_dealt_a": 0.0, "heart": 1})
+    k1 = solve_mod.search_key({"score": -100.0, "damage_dealt_a": 600000.0, "heart": 2})
+    check("solve: 同分平台按造成伤害继续排序", k1 > k0)
+
+    class _PlateauEv:
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, st):
+            self.calls += 1
+            target = ((0, "a"), (2, "b"))
+            return {"score": -100.0, "damage_dealt_a": 100.0 if st == target else 10.0,
+                    "heart": 0}
+
+    pev = _PlateauEv()
+    st, res = solve_mod.hill_climb(((0, "a"), (1, "b")), pev, solve_mod.neighbours)
+    check("solve: 总分全平也能靠伤害信号爬到更优站位",
+          st == ((0, "a"), (2, "b")) and res["damage_dealt_a"] == 100.0)
+
+    sev = solve_mod.Evaluator(rules, stage, enemy, max_rounds=1)
+    st_one = ((4, "319150"),)
+    r_first = sev(st_one)
+    r_second = sev(st_one)
+    check("solve: Evaluator 同阵型命中缓存不重复模拟",
+          sev.calls == 1 and sev.cache_hits == 1 and r_first is r_second)
+    pev2 = solve_mod.PoolEvaluator(rules, stage, enemy, max_rounds=1)
+    p_first = pev2(st_one)
+    p_second = pev2(st_one)
+    check("solve: PoolEvaluator 同阵型命中缓存",
+          pev2.cache_hits == 1 and p_first is p_second)
+
+    rng = random.Random(11)
+    p8 = list(stage["own_pool"])
+    a_state = solve_mod.random_state(p8[:7], rng)
+    b_state = solve_mod.random_state(p8[1:8], rng)
+    for moved in (solve_mod.perturb_state(a_state, p8, rules, 1, rng, moves=2),
+                  solve_mod.crossover_states(a_state, b_state, rules, 1, rng)):
+        sids = [x for _, x in moved]
+        ok = (len(moved) == 7 and len({c for c, _ in moved}) == 7
+              and all(x in p8 for x in sids)
+              and solve_mod.soul_master_count(rules, sids) <= 1)
+        check("solve: 扰动/交叉后仍是合法阵型", ok, str(moved))
+        if not ok:
+            break
 
     # --- 10. 逐只新建的 7 份模型（319666/320933/319993/321715/321717/321299/321300）---
     new7 = ["319666", "320933", "319993", "321715", "321717", "321299", "321300"]

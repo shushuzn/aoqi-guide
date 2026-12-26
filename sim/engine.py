@@ -264,6 +264,9 @@ class Battle:
         self.wanhua = ("心象" in (stage.get("modes") or [])
                        or "精英狩猎" in (stage.get("modes") or []))
         self.heart = 0
+        # 搜索平台的平滑信号：按阵营累计「实际造成的伤害」（含被灵盾吸收的部分）。
+        # 万化唯心里的敌阵灵盾会把 b_hp_frac 顶回 1.0，仅靠血量占比无法区分「零输出」和「打掉几百万」。
+        self.damage_dealt = {"A": 0.0, "B": 0.0}
         self._wanhua_link_round = 0
         self._hero_aura_applied = {"A": False, "B": False}
         self.elite = next((u for u in self.by_side["B"]
@@ -310,6 +313,10 @@ class Battle:
         self.logs.append(msg)
         if self.verbose:
             print(msg)
+
+    def _record_damage(self, side: str, dmg: float) -> None:
+        if dmg > 0:
+            self.damage_dealt[side] += dmg
 
     def foes(self, u: Unit) -> list[Unit]:
         return [x for x in self.units if x.side != u.side and x.alive]
@@ -1499,6 +1506,7 @@ class Battle:
                 dmg = unit.top_atk() * v
                 if op.get("split") and targets:
                     dmg /= len(targets)
+                self._record_damage(unit.side, dmg)
                 absorbed = min(t.shield, dmg)
                 t.shield -= absorbed
                 t.hp -= (dmg - absorbed)
@@ -1518,6 +1526,7 @@ class Battle:
                 dmg = unit.top_atk() * float(op.get("v", 1.0))
                 if op.get("split") and targets:
                     dmg /= len(targets)
+                self._record_damage(unit.side, dmg)
                 absorbed = min(t.shield, dmg)
                 t.shield -= absorbed
                 t.hp -= (dmg - absorbed)
@@ -1542,6 +1551,7 @@ class Battle:
             t = ctx.get(op.get("by", "stunned"))
             if t is not None and t.alive and t.flags.get(op["flag"], 0) > 0:
                 dmg = unit.top_atk() * float(op.get("v", 1.5))
+                self._record_damage(unit.side, dmg)
                 absorbed = min(t.shield, dmg)
                 t.shield -= absorbed
                 t.hp -= (dmg - absorbed)
@@ -1894,6 +1904,7 @@ class Battle:
             dfd.hit_guards = keep
         if blocked:
             dmg *= 0.5
+        self._record_damage(att.side, dmg)
         # 受到致命伤害前（如 [虚构灵力]：获得 200 万点灵盾值）
         if dfd.hp + dfd.shield + 1e-6 < dmg:
             fctx = {"attacker": att, "defender": dfd, "mult": mult,
@@ -2125,6 +2136,7 @@ class Battle:
                 if not t.alive:
                     continue
                 dmg = u.top_atk() * fjmf_x
+                self._record_damage(u.side, dmg)
                 absorbed = min(t.shield, dmg)
                 t.shield -= absorbed
                 t.hp -= (dmg - absorbed)
@@ -2137,6 +2149,7 @@ class Battle:
                 if u.attr in ("神光", "神火", "神幻"):
                     dmg = u.top_atk() * delta_pct / 100.0
                     for t in targets:
+                        self._record_damage(u.side, dmg)
                         if not t.alive:
                             continue
                         absorbed = min(t.shield, dmg)
@@ -2291,6 +2304,7 @@ class Battle:
                     continue
                 owner = self.units[d["owner"]]
                 dmg = d["ratio"] * owner.top_atk()
+                self._record_damage(owner.side, dmg)
                 absorbed = min(u.shield, dmg)
                 u.shield -= absorbed
                 u.hp -= dmg - absorbed
@@ -2474,6 +2488,7 @@ class Battle:
         if self.wanhua:
             res["survive_a"] = alive_a   # 破阵成功时每存活1只己方获得1点[龙之力]
             res["heart"] = self.heart
+        res["damage_dealt_a"] = round(self.damage_dealt["A"], 1)
         return res
 
     def score(self) -> dict:
