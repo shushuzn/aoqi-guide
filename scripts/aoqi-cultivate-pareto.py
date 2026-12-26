@@ -178,7 +178,7 @@ def pareto_frontier(records: list[dict]) -> list[dict]:
     return sort_records(frontier)
 
 
-def build_era_summary(records: list[dict], frontier: list[dict]) -> list[dict]:
+def build_era_summary(records: list[dict], frontier: list[dict], latest_era: str | None) -> list[dict]:
     frontier_ids = {r["petId"] for r in frontier}
     by_era: dict[str, list[dict]] = {}
     for rec in records:
@@ -191,6 +191,7 @@ def build_era_summary(records: list[dict], frontier: list[dict]) -> list[dict]:
         summary.append({
             "era": era,
             "eraRank": ERA_RANK.get(era, 0),
+            "obsolete": bool(latest_era and era != latest_era),
             "count": len(items),
             "maxPower": max(r["objectives"]["current_power"] for r in items),
             "averagePower": round(sum(r["objectives"]["current_power"] for r in items) / len(items), 1),
@@ -203,8 +204,8 @@ def build_era_summary(records: list[dict], frontier: list[dict]) -> list[dict]:
     return summary
 
 
-def cross_era_same_base(records: list[dict]) -> list[dict]:
-    """同名本体在不同时代都有版本时，按当前养成状态给出优先培养对象。"""
+def cross_era_same_base(records: list[dict], latest_era: str | None) -> list[dict]:
+    """同名本体跨时代都有版本时，有最新时代版本就只推荐最新时代版本。"""
     groups: dict[str, list[dict]] = {}
     for rec in records:
         groups.setdefault(rec["baseName"], []).append(rec)
@@ -214,10 +215,11 @@ def cross_era_same_base(records: list[dict]) -> list[dict]:
         if len(eras) <= 1:
             continue
         ranked = sorted(items, key=lambda r: (
+            -(1 if latest_era and r["era"] == latest_era else 0),
+            -r["eraRank"],
             -r["objectives"]["current_power"],
             -r["objectives"]["power_gap"],
             -r["objectives"]["subsystem_gap"],
-            -r["eraRank"],
             r["petId"],
         ))
         chosen = ranked[0]
@@ -228,6 +230,7 @@ def cross_era_same_base(records: list[dict]) -> list[dict]:
             "chosenPower": chosen["objectives"]["current_power"],
             "candidates": [{
                 "petId": r["petId"], "era": r["era"], "name": r["name"],
+                "obsolete": bool(latest_era and r["era"] != latest_era),
                 "power": r["objectives"]["current_power"],
                 "powerGap": r["objectives"]["power_gap"],
                 "subsystemGap": r["objectives"]["subsystem_gap"],
@@ -237,42 +240,37 @@ def cross_era_same_base(records: list[dict]) -> list[dict]:
     return out
 
 
-def order_for_cultivation(frontier: list[dict], era_priority: str) -> list[dict]:
-    if era_priority != "latest" or not frontier:
-        return list(frontier)
-    known = [r for r in frontier if r["era"] in ERA_RANK]
-    if not known:
-        return list(frontier)
-    latest_era = min((r["era"] for r in known), key=lambda e: ERA_ORDER.index(e))
-    newest = [r for r in frontier if r["era"] == latest_era]
-    rest = [r for r in frontier if r["era"] != latest_era]
-    return newest + rest
-
-
 def analyze(state: dict, era_priority: str = "latest") -> dict:
     pets = state.get("pets") or []
     records = [analyze_pet(p) for p in pets]
-    frontier = pareto_frontier(records)
-    priority_frontier = order_for_cultivation(frontier, era_priority)
+    known_eras = [r["era"] for r in records if r["era"] in ERA_RANK]
+    latest_era = min(known_eras, key=lambda e: ERA_ORDER.index(e)) if known_eras else None
+    if era_priority == "latest" and latest_era:
+        candidates = [r for r in records if r["era"] == latest_era]
+    else:
+        candidates = list(records)
+    frontier = pareto_frontier(candidates)
+    priority_frontier = list(frontier)
     recommendation = priority_frontier[0] if priority_frontier else None
-    era_summary = build_era_summary(records, frontier)
-    known_eras = [e["era"] for e in era_summary if e["era"] in ERA_RANK]
-    preferred_era = min(known_eras, key=lambda e: ERA_ORDER.index(e)) if known_eras else None
+    era_summary = build_era_summary(records, frontier, latest_era)
+    obsolete_eras = [e["era"] for e in era_summary if e["obsolete"]]
     return {
         "schema": "aoqi-cultivate-pareto/1",
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "stateCollectedAt": state.get("collectedAt"),
         "stateEras": state.get("eras"),
         "eraPriority": era_priority,
-        "preferredEra": preferred_era,
+        "preferredEra": latest_era,
+        "obsoleteEras": obsolete_eras,
         "eraSummary": era_summary,
         "objectives": [{"key": k, "description": desc, "direction": "maximize"} for k, desc in OBJECTIVES],
-        "evaluatedCount": len(records),
+        "evaluatedCount": len(candidates),
+        "excludedOlderCount": len(records) - len(candidates),
         "frontierCount": len(frontier),
         "frontier": frontier,
         "priorityFrontier": priority_frontier,
         "recommendation": recommendation,
-        "crossEraSameBase": cross_era_same_base(records),
+        "crossEraSameBase": cross_era_same_base(records, latest_era),
         "allRecords": sort_records(records),
     }
 
@@ -281,8 +279,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="基于账号培养状态计算精灵培养的帕累托前沿")
     ap.add_argument("--state", default=DEFAULT_STATE, help=f"培养状态 JSON 路径（默认 {DEFAULT_STATE}）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
-    ap.add_argument("--era-priority", choices=("latest", "power"), default="latest",
-                    help="时代优先：latest=先推荐拥有精灵中最新时代的帕累托候选（默认），power=按全量战力优先")
+    ap.add_argument("--era-priority", choices=("latest", "all"), default="latest",
+                    help="时代范围：latest=只把拥有精灵中最新时代纳入培养候选（默认，旧时代排除），all=全时代都纳入")
     args = ap.parse_args(argv)
     with open(os.path.abspath(args.state), "r", encoding="utf-8") as fh:
         state = json.load(fh)

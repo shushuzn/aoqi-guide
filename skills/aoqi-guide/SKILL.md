@@ -201,7 +201,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   python3 scripts/aoqi-cultivate-pareto.py --state ../aoqi-cultivation-state.json \
       --out ../aoqi-cultivate-pareto.json
   ```
-- 目标向量最大化当前战力、`powerBreakdown` 各子系统剩余战力缺口总和、星轮未点亮星迹 + 源兽神觉剩余阶数 + 未觉醒元魂专属数；先求帕累托前沿，再按当前战力优先做 tie-break。按精灵名 `[时代]` 前缀识别时代，输出各时代统计 `eraSummary` 与同名跨时代选择 `crossEraSameBase`；默认 `--era-priority latest` 优先推荐拥有精灵中最新时代的帕累托候选，`--era-priority power` 可改为全量战力优先。输出仅给出每只前沿精灵的只读预览命令，不自动加 `--apply`；写入必须由用户点名方案后执行。用户在明确要求“自动培养直到材料耗尽或培养完毕”后，才可运行 `scripts/aoqi-cultivate-pareto-auto.py --apply`，按前沿顺序逐项调用既有培养接口，单项被条件/材料阻断即停止该项并继续下一项，带动作上限并只写仓库外结果。账号状态与结果只写仓库外，不入库。
+- 目标向量最大化当前战力、`powerBreakdown` 各子系统剩余战力缺口总和、星轮未点亮星迹 + 源兽神觉剩余阶数 + 未觉醒元魂专属数；先求帕累托前沿，再按当前战力优先做 tie-break。按精灵名 `[时代]` 前缀识别时代，输出各时代统计 `eraSummary` 与同名跨时代选择 `crossEraSameBase`；默认 `--era-priority latest`，只要拥有最新时代精灵，旧时代全部视为过时并排除出培养候选，只在最新时代内求帕累托前沿（`excludedOlderCount`）；只有显式 `--era-priority all` 才纳入全时代。输出仅给出每只前沿精灵的只读预览命令，不自动加 `--apply`；写入必须由用户点名方案后执行。用户在明确要求“自动培养直到材料耗尽或培养完毕”后，才可运行 `scripts/aoqi-cultivate-pareto-auto.py --apply`，按前沿顺序逐项调用既有培养接口，单项被条件/材料阻断即停止该项并继续下一项，带动作上限并只写仓库外结果。账号状态与结果只写仓库外，不入库。
 
 ## 源兽神觉状态与帕累托选择
 

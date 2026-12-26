@@ -93,13 +93,15 @@ def test_era_summary_and_latest_era_priority():
     assert latest["preferredEra"] == "灵初"
     assert latest["eraSummary"][0]["era"] == "灵初"
     assert latest["eraSummary"][0]["count"] == 2
+    assert latest["eraSummary"][1]["obsolete"] is True
     assert latest["recommendation"]["petId"] == 2
-    assert [r["petId"] for r in latest["priorityFrontier"]][0] == 2
-    power = mod.analyze(state, era_priority="power")
-    assert power["recommendation"]["petId"] == 1
-    assert power["crossEraSameBase"][0]["baseName"] == "同名本体"
-    assert power["crossEraSameBase"][0]["chosenPetId"] == 4
-    print("  ok  时代统计、最新时代优先与同名跨时代选择")
+    assert [r["petId"] for r in latest["priorityFrontier"]] == [2]
+    assert latest["excludedOlderCount"] == 2
+    all_eras = mod.analyze(state, era_priority="all")
+    assert all_eras["recommendation"]["petId"] == 1
+    assert all_eras["crossEraSameBase"][0]["baseName"] == "同名本体"
+    assert all_eras["crossEraSameBase"][0]["chosenPetId"] == 3
+    print("  ok  最新时代只保留新代候选，旧时代排除；跨时代同名优先新代")
 
 
 def main():
