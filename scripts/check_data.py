@@ -36,6 +36,13 @@ SKILL_CONTRACT_CLAUSES = (
     '不得用 `claim` / `nurture` 绕过',
     '不得写 `aoqi-owned.json`、`aoqi-actual-panels.json` 或攻略推荐 `rec` 充当实际核验来源',
     '先点「选TA」「确定」再补方案',
+    '源兽状态只读接口采集',
+    'scripts/aoqi-source-scan.py',
+    'scripts/aoqi-source-pareto.py',
+    '只查最新两个时代',
+    '4→5',
+    '剩余同名源兽升阶缺口',
+    '不得把具体选择结论、账号数据或凭据写入仓库',
 )
 
 

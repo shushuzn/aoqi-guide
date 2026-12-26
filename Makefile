@@ -21,6 +21,8 @@ test:
 	$(PYTHON) scripts/test_aoqi_op_guard.py
 	$(PYTHON) scripts/test_aoqi_scan.py
 	$(PYTHON) scripts/test_aoqi_api.py
+	$(PYTHON) scripts/test_aoqi_source_scan.py
+	$(PYTHON) scripts/test_aoqi_source_pareto.py
 	$(PYTHON) sim/test_sim.py
 
 data-check:

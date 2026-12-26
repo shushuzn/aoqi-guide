@@ -71,8 +71,12 @@ python3 -m http.server 8080 --directory docs
 │   ├── test_aoqi_op_guard.py # 账号操作任务契约与入口门禁回归测试
 │   ├── test_aoqi_scan.py    # 账号扫描 / 候选池 / 实际面板回归测试
 │   ├── test_aoqi_api.py     # 游戏接口目录与请求构造回归测试
+│   ├── test_aoqi_source_scan.py    # 源兽状态扫描的时代过滤与字段配置回归测试
+│   ├── test_aoqi_source_pareto.py  # 源兽升阶规则与帕累托选择回归测试
 │   ├── aoqi-api.py          # 游戏 H5 接口统一包装：接口目录、实时调用、事件 / 回调
 │   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
+│   ├── aoqi-source-scan.py  # 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵）
+│   ├── aoqi-source-pareto.py # 基于账号实际源兽状态计算神源兽任选帕累托前沿与推荐
 │   ├── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
 │   └── aoqi-op-guard.py     # 账号操作任务契约、养成状态核验与方案确认门禁：先核验后确认，禁止探索式点击
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
@@ -226,6 +230,19 @@ python3 scripts/aoqi-scan.py --cdp http://127.0.0.1:9333
 - 扫描会同时通过 `NNameCardService` 读取昵称卡图鉴定义与 `myMaterialsMap` 已拥有列表，并把结果写入 `aoqi-owned.json` 的 `nicknameCards` 字段（含卡名、数量、容量等）；终端会打印已拥有昵称卡清单。
 - 可用 `--login-dir` / `--out-dir` / `--chromium`（或环境变量 `AOQI_LOGIN_DIR` / `AOQI_OUT_DIR` / `AOQI_CHROMIUM`）覆盖默认路径；默认扫描输出到仓库根目录的 `aoqi-owned.json`、`aoqi-own-pool.json` 与 `aoqi-own-panels.json`（含账号数据，均已在 `.gitignore` 忽略，不入库）。
 - 若登录凭据失效，重新扫码登录后执行一次 `--bind-history` 即可更新。
+
+### 源兽神觉状态与帕累托选择（本地只读）
+
+做神源兽任选前，可用 `scripts/aoqi-source-scan.py` 只读采集账号在最新两个时代（`[灵初]`、`[神运]`）的源兽神觉状态，再交给 `scripts/aoqi-source-pareto.py` 计算候选源兽的帕累托前沿：
+
+```sh
+python3 scripts/aoqi-source-scan.py --cdp http://127.0.0.1:9333 --eras 灵初,神运 --out ../aoqi-source-state.json
+python3 scripts/aoqi-source-pareto.py --state ../aoqi-source-state.json --candidate-count 68 --out ../aoqi-source-pareto.json
+```
+
+- 扫描只读 `PetDataService.getMyPets` / `PetDataService.viewSinglePet` 的 `petSacredEquipment` 与 `SacredEquipmentService` 配置；仓库先按精灵名过滤时代，只对命中时代精灵逐只读详情，默认跳过旧时代仓库精灵。
+- 算法按实际升阶规则建模：`1→2`、`2→3`、`3→4`、`5→6`、`6→7` 需要同名神源兽，`4→5` 消耗潜能果 + 神觉水晶；构造即时战力增量、主力战力、可受益精灵数、剩余缺口等目标向量求帕累托前沿。
+- 状态与结果文件只存放在仓库外或已忽略的本地路径，不提交到仓库；具体选什么仍需按 `kind: select` 契约走确认流程。
 
 匹配与导出：
 
