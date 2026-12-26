@@ -411,9 +411,12 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
     if not os.path.exists(owned_file):
         raise SystemExit(f"找不到拥有精灵缓存：{owned_file}；先运行一次 python3 scripts/aoqi-scan.py")
     data = json.load(open(owned_file, encoding="utf-8"))
-    owned = data.get("owned")
-    if not owned and data.get("pets"):
-        owned, _unmatched = match_pets(data["pets"])
+    pets = data.get("pets")
+    if pets:
+        # 以当前图鉴索引重新匹配原始精灵列表，避免旧缓存里的 owned 字段漏掉后来补录的图鉴条目
+        owned, _unmatched = match_pets(pets)
+    else:
+        owned = data.get("owned")
     if not owned:
         raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
     modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
