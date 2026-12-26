@@ -1,0 +1,215 @@
+/* 我的精灵页（复用 style.css 的变量与基础样式） */
+
+.ow-intro,
+.ow-panel {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+  margin: 0 0 14px;
+}
+.ow-intro h2,
+.ow-panel h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.ow-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 23px;
+  color: var(--text-2);
+}
+.ow-steps b { color: var(--text); font-weight: 500; }
+.ow-steps li + li { margin-top: 4px; }
+.ow-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 19px;
+  color: var(--text-3);
+}
+.ow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ow-actions .btn { text-decoration: none; }
+.ow-actions .btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.ow-actions .btn.is-ready { box-shadow: 0 0 0 2px var(--accent-soft); }
+.ow-drag-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 19px;
+  color: var(--text-3);
+}
+.ow-details {
+  margin-top: 10px;
+  border-top: 1px dashed var(--line);
+  padding-top: 10px;
+}
+.ow-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.ow-code-wrap {
+  position: relative;
+  margin-top: 8px;
+}
+.ow-code-wrap .btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.ow-code {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 17px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.ow-paste {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 70px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  resize: vertical;
+}
+.ow-drop {
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 16px 14px;
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease;
+  margin-bottom: 10px;
+}
+.ow-drop.is-drag {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ow-drop p { margin: 0; font-size: 14px; line-height: 22px; }
+.ow-drop .ow-drag-hint { margin-top: 6px; }
+.ow-drop .btn { margin: 0 4px; vertical-align: middle; }
+.ow-status {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 19px;
+  color: var(--text-3);
+}
+.ow-status.is-err { color: var(--err, #d64545); }
+.ow-empty {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-3);
+  margin: 4px 0 0;
+}
+.ow-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.ow-stat {
+  flex: 1 1 130px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 10px 12px;
+}
+.ow-stat b {
+  display: block;
+  font-size: 18px;
+  line-height: 24px;
+}
+.ow-stat span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+.ow-scan-at {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+.ow-unmatched {
+  margin: 8px 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+.ow-unmatched-summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.ow-unmatched-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 21px;
+  color: var(--text-2);
+}
+.ow-muted { color: var(--text-3); }
+.ow-owned-group {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+.ow-owned-group summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.ow-owned-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ow-owned-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 18px;
+  text-decoration: none;
+}
+.ow-owned-chip:hover { border-color: var(--accent); color: var(--text); }
+.ow-owned-chip.is-unmodeled { opacity: 0.62; border-style: dashed; }
+.ow-link { color: var(--accent); }

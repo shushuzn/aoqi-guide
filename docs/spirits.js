@@ -6,6 +6,7 @@
   const BUCKET_URL = (b) => `./data/spirits/${b}.json`;
   const EXTRA_URL = './data/spirits/api-extra.json';
   const THEME_KEY = 'aoqi-guide-theme';
+  const OWNED_KEY = 'aoqi-guide-owned';
   const PAGE_SIZE = 60;
   const BUCKET_SIZE = 2500;
   const THUMB_RETRY = 2;     // GitHub Pages 短时间并发小图偶发 503：头图失败延迟重试次数
@@ -22,6 +23,8 @@
     query: '',
     buckets: new Map(),
     loading: false,
+    owned: new Set(),
+    ownedOnly: false,
   };
   let toastTimer = 0;
 
@@ -114,6 +117,22 @@
     return data;
   }
 
+  /* ---------- 我拥有的精灵（「我的精灵」页导入后存在本机 localStorage） ---------- */
+  function loadOwned() {
+    state.owned = new Set();
+    try {
+      const raw = localStorage.getItem(OWNED_KEY);
+      if (raw) {
+        const data = JSON.parse(raw);
+        if (data && data.schema === 'aoqi-owned/1' && Array.isArray(data.owned)) {
+          data.owned.forEach((sid) => state.owned.add(String(sid)));
+        }
+      }
+    } catch (err) { /* ignore */ }
+    const count = $('#sp-owned-count');
+    if (count) count.textContent = state.owned.size ? `（${state.owned.size}）` : '（未导入）';
+  }
+
   function countBy(field) {
     const map = new Map();
     state.rows.forEach((r) => {
@@ -184,6 +203,7 @@
     const q = normalize(state.query);
     let list = state.rows.filter((r) => {
       if (state.era !== 'all' && r.era !== state.era) return false;
+      if (state.ownedOnly && !state.owned.has(r.id)) return false;
       if (state.attr && r.attr !== state.attr) return false;
       if (state.role && r.role !== state.role) return false;
       if (q) {
@@ -260,6 +280,10 @@
     body.appendChild(make('h3', 'sp-card-name', r.name));
 
     const row = make('div', 'sp-card-row');
+    if (state.owned.has(r.id)) {
+      btn.classList.add('is-owned');
+      row.appendChild(make('span', 'sp-chip sp-owned-badge', '已拥有'));
+    }
     if (r.era && r.era !== '历代') {
       row.appendChild(make('span', 'sp-chip ' + (r.era === '灵初' ? 'sp-chip-lingchu' : 'sp-chip-era'), r.era));
     }
@@ -351,6 +375,9 @@
     ['era', 'attr', 'godAttr', 'role'].forEach((k) => {
       if (rec[k]) tags.appendChild(make('span', 'tag', rec[k]));
     });
+    if (state.owned.has(String(rec.id))) {
+      tags.appendChild(make('span', 'tag sp-owned-badge', '已拥有'));
+    }
     if (Array.isArray(rec.aliases) && rec.aliases.length) {
       tags.appendChild(make('span', 'tag', `官网列表别名：${rec.aliases.join(' / ')}`));
     }
@@ -583,6 +610,15 @@
     $('#sp-attr').addEventListener('change', (e) => { state.attr = e.target.value; applyFilters(); });
     $('#sp-role').addEventListener('change', (e) => { state.role = e.target.value; applyFilters(); });
     $('#sp-sort').addEventListener('change', (e) => { state.sort = e.target.value; applyFilters(); });
+    $('#sp-owned').addEventListener('change', (e) => {
+      if (e.target.checked && !state.owned.size) {
+        e.target.checked = false;
+        showToast('还没有导入拥有清单：先到「我的精灵」页扫描并导入');
+        return;
+      }
+      state.ownedOnly = e.target.checked;
+      applyFilters();
+    });
     $('#sp-more').addEventListener('click', () => renderNext());
 
     const dialog = $('#sp-dialog');
@@ -607,6 +643,15 @@
   async function init() {
     initTheme();
     bindEvents();
+    loadOwned();
+    const ownedParam = new URLSearchParams(location.search).get('owned');
+    if (ownedParam === '1' && state.owned.size) {
+      const box = $('#sp-owned');
+      if (box) box.checked = true;
+      state.ownedOnly = true;
+    } else if (ownedParam === '1') {
+      setTimeout(() => showToast('还没有导入拥有清单：先到「我的精灵」页扫描并导入'), 300);
+    }
     try {
       await loadIndex();
     } catch (err) {

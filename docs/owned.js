@@ -1,0 +1,643 @@
+/* 我的精灵：在已登录的官方 H5 游戏页扫描账号拥有的精灵 → 导入 → 图鉴标记 / 求解器候选池导出 */
+(function () {
+  'use strict';
+
+  const STORAGE_KEY = 'aoqi-guide-owned';
+  const THEME_KEY = 'aoqi-guide-theme';
+  const INDEX_URL = './data/spirits-index.json';
+  const MODELED_URL = './data/modeled-sids.json';
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const state = {
+    index: null,        // { rows: [...], byName: Map, byBase: Map, eras: Map }
+    modeled: new Set(),
+    saved: null,        // { schema, importedAt, scannedAt, pets, owned, unmatched }
+    toastTimer: 0,
+  };
+
+  function make(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function showToast(msg) {
+    const el = $('#ow-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('is-on');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => el.classList.remove('is-on'), 2000);
+  }
+
+  /* ---------- 主题 ---------- */
+  function initTheme() {
+    const root = document.documentElement;
+    const toggle = $('#ow-theme-toggle');
+    if (!toggle) return;
+    const isDark = () => root.dataset.theme === 'dark' ||
+      (!root.dataset.theme && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const sync = () => {
+      const dark = isDark();
+      const moon = toggle.querySelector('.icon-moon');
+      const sun = toggle.querySelector('.icon-sun');
+      if (moon) moon.hidden = dark;
+      if (sun) sun.hidden = !dark;
+    };
+    sync();
+    toggle.addEventListener('click', () => {
+      root.dataset.theme = isDark() ? 'light' : 'dark';
+      try { localStorage.setItem(THEME_KEY, root.dataset.theme); } catch (err) { /* ignore */ }
+      sync();
+    });
+  }
+
+  /* ---------- 名字匹配 ---------- */
+  function normName(s) {
+    return String(s || '')
+      .trim()
+      .replace(/\s+/g, '')
+      .replace(/（/g, '(')
+      .replace(/）/g, ')');
+  }
+
+  function stripEra(s) {
+    return s.replace(/^\[[^\]]*\]/, '');
+  }
+
+  function levenshtein(a, b) {
+    const m = a.length;
+    const n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    let prev = new Array(n + 1);
+    for (let j = 0; j <= n; j += 1) prev[j] = j;
+    for (let i = 1; i <= m; i += 1) {
+      const cur = new Array(n + 1);
+      cur[0] = i;
+      for (let j = 1; j <= n; j += 1) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      }
+      prev = cur;
+    }
+    return prev[n];
+  }
+
+  function buildIndex(data) {
+    const rows = data.rows.map((r) => ({
+      id: String(r[0]),
+      name: r[1] || '',
+      era: r[2] || '',
+      attr: r[3] || '',
+      role: r[5] || '',
+      power: Number(r[6]) || 0,
+    }));
+    const byName = new Map();
+    const byEra = new Map();
+    rows.forEach((r) => {
+      const key = normName(r.name);
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(r.id);
+      if (!byEra.has(r.era)) byEra.set(r.era, []);
+      byEra.get(r.era).push({ id: r.id, base: stripEra(key) });
+    });
+    return { rows, byName, byEra };
+  }
+
+  function eraOfName(name) {
+    const m = /^\[([^\]]+)\]/.exec(normName(name));
+    return m ? m[1] : '';
+  }
+
+  /* 把扫描到的精灵实例匹配到图鉴存档 id（按名字；处理 (旧) 后缀、异体字、同 Era 错字） */
+  function matchPets(pets) {
+    const idx = state.index;
+    if (!idx) return { owned: [], unmatched: [] };
+    const owned = new Set();
+    const unmatched = [];
+    const cache = new Map();
+
+    function lookup(name) {
+      const key = normName(name);
+      if (cache.has(key)) return cache.get(key);
+      let ids = null;
+      // 1) 精确同名
+      if (idx.byName.has(key)) ids = idx.byName.get(key).slice();
+      // 2) 去掉 (旧) / （旧） 后缀
+      const stripped = key.replace(/\(旧\)$/, '');
+      if (!ids && stripped !== key && idx.byName.has(stripped)) ids = idx.byName.get(stripped).slice();
+      // 3) 同时代内，去掉 [时代] 前缀后编辑距离 ≤ 1 且唯一
+      if (!ids) {
+        const era = eraOfName(stripped);
+        const base = stripEra(stripped);
+        const cands = (idx.byEra.get(era) || []).filter((c) => levenshtein(base, c.base) <= 1);
+        if (cands.length === 1) ids = [cands[0].id];
+        else if (cands.length > 1) ids = null;
+      }
+      cache.set(key, ids);
+      return ids;
+    }
+
+    (pets || []).forEach((p) => {
+      const name = String(p && p.name || '');
+      const ids = lookup(name);
+      if (!ids || !ids.length) {
+        unmatched.push({
+          raceId: Number(p && p.raceId) || 0,
+          id: Number(p && p.id) || 0,
+          name,
+          level: Number(p && p.level) || 0,
+          bag: String(p && p.bag || ''),
+        });
+        return;
+      }
+      ids.forEach((sid) => {
+        owned.add(sid);
+      });
+    });
+
+    const ownedList = [...owned].sort((a, b) => Number(a) - Number(b));
+    return { owned: ownedList, unmatched };
+  }
+
+  /* ---------- 存储 ---------- */
+  function readSaved() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || data.schema !== 'aoqi-owned/1' || !Array.isArray(data.pets)) return null;
+      return data;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function writeSaved(data) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /* ---------- 扫描脚本（在 aoqi.100bt.com/h5 页内运行） ---------- */
+  function scanOwnedInGame() {
+    var A = window.AQLib;
+    function fail(msg) { window.alert(msg); }
+    if (!A || !A.ServiceContainer) {
+      return fail('没找到游戏数据接口。\n请先在电脑浏览器打开 https://aoqi.100bt.com/h5/ 登录并进入游戏主界面，再运行本工具。');
+    }
+    var SC = A.ServiceContainer;
+    var pets = [];
+    var seen = {};
+    var errs = [];
+    function why(e) {
+      var m = (e && e.message) || String(e || '');
+      if (/myPetArr|undefined|null/i.test(m)) return '还没登录进游戏或精灵数据未加载';
+      return m;
+    }
+    function add(p, bag) {
+      if (!p) return;
+      var rid = Number(p.raceId);
+      var pid = Number(p.id);
+      if (!rid || !pid) return;
+      var key = bag + ':' + pid;
+      if (seen[key]) return;
+      seen[key] = 1;
+      pets.push({
+        raceId: rid,
+        id: pid,
+        name: String(p.name || ''),
+        level: Number(p.level) || 0,
+        power: Number(p.battlePower) || 0,
+        bag: bag
+      });
+    }
+    try {
+      var pd = SC.getService('PetDataService');
+      if (!pd || typeof pd.getMyPets !== 'function') throw new Error('PetDataService 未就绪');
+      var pack = pd.getMyPets(0, false) || [];
+      for (var i = 0; i < pack.length; i++) add(pack[i], 'pack');
+    } catch (e) {
+      errs.push('精灵背包：' + why(e));
+    }
+    var finished = false;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      var packN = 0, vipN = 0;
+      for (var i = 0; i < pets.length; i++) { if (pets[i].bag === 'pack') packN++; else vipN++; }
+      if (!pets.length) errs.push('没有读到任何精灵：请确认已登录并进入游戏主界面（能看到地图/精灵界面）后再试');
+      var out = { schema: 'aoqi-owned/1', at: new Date().toISOString(), pets: pets, errors: errs };
+      var text = JSON.stringify(out, null, 1);
+      var downloaded = false;
+      try {
+        var blob = new Blob([text], { type: 'application/json' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'aoqi-owned.json';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (x) {} }, 4000);
+        downloaded = true;
+      } catch (e2) { errs.push('触发下载失败：' + ((e2 && e2.message) || e2)); }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text);
+      } catch (e3) {}
+      fail('扫描完成：精灵背包 ' + packN + ' 只，精灵仓库 ' + vipN + ' 只。\n' +
+        (downloaded ? '已下载 aoqi-owned.json（同时尝试复制到剪贴板）。\n' : '') +
+        '回到攻略站「我的精灵」页导入这个文件即可。' +
+        (errs.length ? '\n\n注意：' + errs.join('；') : ''));
+    }
+    var ws = null;
+    try { ws = SC.getService('PetWarehouseService'); } catch (e4) {}
+    if (ws && typeof ws.viewAllPetInWarehouse === 'function') {
+      var timer = setTimeout(function () { errs.push('精灵仓库：等待超时已跳过'); finish(); }, 5000);
+      try {
+        ws.viewAllPetInWarehouse(function (list) {
+          clearTimeout(timer);
+          try {
+            for (var j = 0; j < (list || []).length; j++) add(list[j], 'vip');
+          } catch (e5) { errs.push('精灵仓库解析：' + why(e5)); }
+          finish();
+        });
+      } catch (e6) {
+        clearTimeout(timer);
+        errs.push('精灵仓库：' + why(e6));
+        finish();
+      }
+    } else {
+      finish();
+    }
+  }
+
+  function setupBookmarklet() {
+    const code = '(' + scanOwnedInGame.toString() + ')()';
+    const link = $('#ow-bookmarklet');
+    const pre = $('#ow-code');
+    if (link) link.href = 'javascript:' + encodeURIComponent(code);
+    if (pre) pre.textContent = code;
+    const copyBtn = $('#ow-copy-code');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(code);
+          showToast('代码已复制，去游戏页按 F12 → Console 粘贴回车');
+        } catch (err) {
+          showToast('复制失败，请手动全选下面的代码复制');
+        }
+      });
+    }
+  }
+
+  /* ---------- 导入 ---------- */
+  function parseScanPayload(text) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      throw new Error('不是有效的 JSON 文件');
+    }
+    if (!data || typeof data !== 'object' || !Array.isArray(data.pets)) {
+      throw new Error('文件里没有 pets 列表，不是本站「我的精灵」扫描导出文件');
+    }
+    const pets = [];
+    data.pets.forEach((p) => {
+      if (!p || typeof p !== 'object') return;
+      const name = String(p.name || '');
+      const raceId = Number(p.raceId) || 0;
+      const id = Number(p.id) || 0;
+      if (!name && !raceId) return;
+      pets.push({
+        raceId,
+        id,
+        name,
+        level: Number(p.level) || 0,
+        power: Number(p.power) || 0,
+        bag: String(p.bag || ''),
+      });
+    });
+    if (!pets.length) throw new Error('文件里的 pets 是空的，先在游戏页扫描一次');
+    return { schema: 'aoqi-owned/1', at: String(data.at || ''), pets };
+  }
+
+  function applyPayload(payload) {
+    const matched = matchPets(payload.pets);
+    const saved = {
+      schema: 'aoqi-owned/1',
+      importedAt: new Date().toISOString(),
+      scannedAt: payload.at || '',
+      pets: payload.pets,
+      owned: matched.owned,
+      unmatched: matched.unmatched,
+    };
+    if (!writeSaved(saved)) {
+      throw new Error('浏览器不允许写入本地存储，换个浏览器或关闭无痕模式再试');
+    }
+    state.saved = saved;
+    renderResult();
+    renderBookmarkletHint();
+    setStatus(`已导入 ${payload.pets.length} 条精灵记录：匹配图鉴 ${matched.owned.length} 只，未匹配 ${matched.unmatched.length} 只。`, false);
+    showToast(`已导入 ${payload.pets.length} 条精灵记录`);
+  }
+
+  function handleImportText(text) {
+    try {
+      const payload = parseScanPayload(text);
+      applyPayload(payload);
+      const box = $('#ow-paste');
+      if (box) box.value = '';
+    } catch (err) {
+      showToast(err.message || '导入失败');
+      setStatus(err.message || '导入失败', true);
+    }
+  }
+
+  function setStatus(msg, isError) {
+    const el = $('#ow-status');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.toggle('is-err', !!isError);
+  }
+
+  /* ---------- 渲染结果 ---------- */
+  function rerunMatching() {
+    const saved = state.saved;
+    if (!saved || !state.index) return;
+    const matched = matchPets(saved.pets);
+    const changed = JSON.stringify(matched.owned) !== JSON.stringify(saved.owned) ||
+      JSON.stringify(matched.unmatched) !== JSON.stringify(saved.unmatched);
+    if (changed) {
+      saved.owned = matched.owned;
+      saved.unmatched = matched.unmatched;
+      writeSaved(saved);
+    }
+  }
+
+  function renderBookmarkletHint() {
+    const link = $('#ow-bookmarklet');
+    if (!link) return;
+    link.classList.toggle('is-ready', true);
+  }
+
+  function downloadJson(filename, data) {
+    try {
+      const blob = new Blob([JSON.stringify(data, null, 1) + '\n'], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (err) { /* ignore */ } }, 3000);
+    } catch (err) {
+      showToast('下载失败，请换浏览器重试');
+    }
+  }
+
+  async function copyText(text, okMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(okMsg || '已复制');
+    } catch (err) {
+      showToast('复制失败，请手动复制');
+    }
+  }
+
+  function renderResult() {
+    const host = $('#ow-result');
+    const empty = $('#ow-empty');
+    const saved = state.saved;
+    if (!saved) {
+      if (host) host.hidden = true;
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (host) host.hidden = false;
+    if (empty) empty.hidden = true;
+
+    const pets = saved.pets || [];
+    const packCount = pets.filter((p) => p.bag === 'pack').length;
+    const vipCount = pets.length - packCount;
+    const owned = saved.owned || [];
+    const unmatched = saved.unmatched || [];
+    const modeledOwned = owned.filter((sid) => state.modeled.has(sid));
+    const ownedSet = new Set(owned);
+    // 按图鉴顺序列出已拥有的精灵
+    const ownedRows = state.index ? state.index.rows.filter((r) => ownedSet.has(r.id)) : [];
+    const ownedByEra = new Map();
+    ownedRows.forEach((r) => {
+      const k = r.era || '其他';
+      if (!ownedByEra.has(k)) ownedByEra.set(k, []);
+      ownedByEra.get(k).push(r);
+    });
+
+    const stats = $('#ow-stats');
+    stats.textContent = '';
+    const items = [
+      [String(pets.length), `条拥有记录（背包 ${packCount} · 仓库 ${vipCount}）`],
+      [String(owned.length), '只匹配到图鉴'],
+      [String(unmatched.length), '只未匹配图鉴'],
+      [String(modeledOwned.length), '只已建模可进求解器'],
+    ];
+    items.forEach(([num, label]) => {
+      const box = make('div', 'ow-stat');
+      box.appendChild(make('b', '', num));
+      box.appendChild(make('span', '', label));
+      stats.appendChild(box);
+    });
+
+    const scanAt = $('#ow-scan-at');
+    if (scanAt) {
+      const parts = [];
+      if (saved.scannedAt) {
+        try { parts.push('扫描于 ' + new Date(saved.scannedAt).toLocaleString('zh-CN')); } catch (err) { /* ignore */ }
+      }
+      parts.push('导入于 ' + new Date(saved.importedAt).toLocaleString('zh-CN'));
+      scanAt.textContent = parts.join(' · ');
+    }
+
+    const unmatchedBox = $('#ow-unmatched');
+    unmatchedBox.textContent = '';
+    if (unmatched.length) {
+      unmatchedBox.hidden = false;
+      const summary = make('summary', 'ow-unmatched-summary', `未匹配到图鉴的 ${unmatched.length} 条（可能是新精灵 / 图鉴未收录 / 改名）`);
+      unmatchedBox.appendChild(summary);
+      const list = make('ul', 'ow-unmatched-list');
+      unmatched.forEach((u) => {
+        const li = make('li');
+        li.appendChild(make('b', '', u.name || '（无名字）'));
+        li.appendChild(make('span', 'ow-muted', ` · raceId ${u.raceId} · ${u.bag === 'vip' ? '仓库' : '背包'}${u.level ? ` · Lv.${u.level}` : ''}`));
+        list.appendChild(li);
+      });
+      unmatchedBox.appendChild(list);
+    } else {
+      unmatchedBox.hidden = true;
+      unmatchedBox.textContent = '';
+    }
+
+    const ownedBox = $('#ow-owned-list');
+    ownedBox.textContent = '';
+    const eraOrder = ['灵初', '神运', '星迹', '炫彩', '历代', '其他'];
+    [...ownedByEra.keys()].sort((a, b) => {
+      const ia = eraOrder.indexOf(a);
+      const ib = eraOrder.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b, 'zh-Hans-CN');
+    }).forEach((era) => {
+      const group = make('details', 'ow-owned-group');
+      group.open = era === '灵初';
+      group.appendChild(make('summary', '', `${era}（${ownedByEra.get(era).length} 只）`));
+      const wrap = make('div', 'ow-owned-chips');
+      ownedByEra.get(era).forEach((r) => {
+        const a = make('a', 'ow-owned-chip', r.name);
+        a.href = `./spirits.html#id=${r.id}`;
+        if (!state.modeled.has(r.id)) a.classList.add('is-unmodeled');
+        a.title = state.modeled.has(r.id) ? '已建模，可进求解器' : '尚未建模，求解器暂不可用';
+        wrap.appendChild(a);
+      });
+      group.appendChild(wrap);
+      ownedBox.appendChild(group);
+    });
+  }
+
+  function downloadOwned() {
+    const saved = state.saved;
+    if (!saved) return;
+    downloadJson('aoqi-owned.json', {
+      schema: 'aoqi-owned/1',
+      importedAt: saved.importedAt,
+      scannedAt: saved.scannedAt || '',
+      owned: saved.owned || [],
+      pets: saved.pets || [],
+      unmatched: saved.unmatched || [],
+    });
+    showToast('已下载已拥有清单 aoqi-owned.json');
+  }
+
+  function downloadPool() {
+    const saved = state.saved;
+    if (!saved) return;
+    const pool = (saved.owned || []).filter((sid) => state.modeled.has(sid));
+    if (!pool.length) {
+      showToast('没有已建模的已拥有精灵，暂不能生成求解器候选池');
+      return;
+    }
+    downloadJson('aoqi-own-pool.json', {
+      schema: 'aoqi-own-pool/1',
+      updatedAt: new Date().toISOString(),
+      own_pool: pool,
+    });
+    showToast(`已下载求解器候选池（${pool.length} 只已建模）`);
+  }
+
+  function copyPoolText() {
+    const saved = state.saved;
+    if (!saved) return;
+    const pool = (saved.owned || []).filter((sid) => state.modeled.has(sid));
+    if (!pool.length) {
+      showToast('没有已建模的已拥有精灵');
+      return;
+    }
+    copyText(pool.join(','), '已复制已建模精灵 id，可直接接在 --own 后面');
+  }
+
+  function clearSaved() {
+    state.saved = null;
+    try { localStorage.removeItem(STORAGE_KEY); } catch (err) { /* ignore */ }
+    renderResult();
+    setStatus('已清空本机保存的拥有清单。', false);
+  }
+
+  /* ---------- 事件 ---------- */
+  function bindEvents() {
+    const pick = $('#ow-pick');
+    const fileInput = $('#ow-file');
+    const drop = $('#ow-drop');
+    if (pick && fileInput) {
+      pick.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', () => {
+        const f = fileInput.files && fileInput.files[0];
+        if (!f) return;
+        f.text().then(handleImportText).catch(() => showToast('读取文件失败'));
+        fileInput.value = '';
+      });
+    }
+    if (drop) {
+      ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => {
+        e.preventDefault();
+        drop.classList.add('is-drag');
+      }));
+      ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => {
+        e.preventDefault();
+        drop.classList.remove('is-drag');
+      }));
+      drop.addEventListener('drop', (e) => {
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) f.text().then(handleImportText).catch(() => showToast('读取文件失败'));
+      });
+    }
+    const importBtn = $('#ow-import');
+    if (importBtn) {
+      importBtn.addEventListener('click', () => {
+        const box = $('#ow-paste');
+        const text = box ? box.value.trim() : '';
+        if (!text) {
+          showToast('先粘贴扫描得到的 aoqi-owned.json 内容');
+          return;
+        }
+        handleImportText(text);
+      });
+    }
+    const dlOwned = $('#ow-dl-owned');
+    if (dlOwned) dlOwned.addEventListener('click', downloadOwned);
+    const dlPool = $('#ow-dl-pool');
+    if (dlPool) dlPool.addEventListener('click', downloadPool);
+    const copyPool = $('#ow-copy-pool');
+    if (copyPool) copyPool.addEventListener('click', copyPoolText);
+    const clear = $('#ow-clear');
+    if (clear) clear.addEventListener('click', clearSaved);
+    const link = $('#ow-bookmarklet');
+    if (link) {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        showToast('把「扫描拥有的精灵」拖到书签栏；打开官方 H5 游戏登录后再点书签');
+      });
+    }
+  }
+
+  async function init() {
+    initTheme();
+    setupBookmarklet();
+    bindEvents();
+
+    try {
+      const [idxRes, modelRes] = await Promise.all([
+        fetch(INDEX_URL),
+        fetch(MODELED_URL).catch(() => null),
+      ]);
+      if (!idxRes.ok) throw new Error(`HTTP ${idxRes.status}`);
+      state.index = buildIndex(await idxRes.json());
+      if (modelRes && modelRes.ok) {
+        const m = await modelRes.json();
+        state.modeled = new Set((m.ids || []).map(String));
+      }
+    } catch (err) {
+      setStatus('图鉴索引加载失败：请刷新重试。', true);
+    }
+
+    state.saved = readSaved();
+    if (state.saved) {
+      rerunMatching();
+      renderResult();
+    } else {
+      renderResult();
+    }
+    renderBookmarkletHint();
+    setStatus(state.saved ? '已读取本机保存的拥有清单。' : '还没有导入清单：先按上面三步扫描，再回来导入。', false);
+  }
+
+  init();
+})();
