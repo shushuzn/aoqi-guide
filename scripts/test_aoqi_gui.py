@@ -41,10 +41,69 @@ def test_helpers(mod):
     assert not mod.detect_kickout("星神槽全满级")
 
 
+class FakeMouse:
+    def __init__(self):
+        self.events = []
+
+    def click(self, x, y):
+        self.events.append(("click", x, y))
+
+    def move(self, x, y, steps=1):
+        self.events.append(("move", round(x, 1), round(y, 1), steps))
+
+    def down(self):
+        self.events.append(("down",))
+
+    def up(self):
+        self.events.append(("up",))
+
+
+class FakeKeyboard:
+    def __init__(self):
+        self.events = []
+
+    def press(self, key):
+        self.events.append(("press", key))
+
+    def type(self, text, delay=0):
+        self.events.append(("type", text, delay))
+
+
+class FakePage:
+    def __init__(self):
+        self.mouse = FakeMouse()
+        self.keyboard = FakeKeyboard()
+
+
+def test_search_and_drag_actions(mod):
+    sess = object.__new__(mod.VisualSession)
+    pg = FakePage()
+    sess.pg = pg
+    orig_sleep = mod.time.sleep
+    mod.time.sleep = lambda _: None
+    try:
+        sess.run_acts([["search", 1000, 126, "longshen", 0]])
+        assert pg.mouse.events == [("click", 1000, 126), ("click", 1000, 126), ("click", 1000, 126)]
+        assert pg.keyboard.events == [
+            ("press", "Control+A"), ("type", "longshen", 15), ("press", "Enter")
+        ]
+        pg.mouse.events.clear()
+        sess.run_acts([["drag", 10, 20, 30, 40, 0, {"steps": 5}]])
+        assert pg.mouse.events[0] == ("move", 10.0, 20.0, 1)
+        assert pg.mouse.events[1] == ("down",)
+        assert pg.mouse.events[-1] == ("up",)
+        moves = [e for e in pg.mouse.events if e[0] == "move"]
+        assert len(moves) == 2
+        assert moves[-1] == ("move", 30.0, 40.0, 5)
+    finally:
+        mod.time.sleep = orig_sleep
+
+
 def main():
     mod = load_gui_module()
     test_text_selection(mod)
     test_helpers(mod)
+    test_search_and_drag_actions(mod)
     print("aoqi-gui tests ok")
 
 

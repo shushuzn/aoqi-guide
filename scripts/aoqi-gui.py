@@ -32,8 +32,11 @@ HTTP 接口（默认仅监听 127.0.0.1）：
   ["wheel", x, y, dy, wait?]       滚轮
   ["move", x, y, wait?]            移动鼠标
   ["key", "Enter", wait?]          按键
-  ["type", "文本", wait?]          输入文本
-  ["drag", x1, y1, x2, y2, wait?]  拖拽（分步按压移动）
+  ["type", "文本", wait?]          输入文本（搜索框优先用拼音/英文，中文可能被游戏输入框忽略）
+  ["search", x, y, "文本", wait?, options?]
+                                    连点两次聚焦搜索框、全选、输入、再点一次聚焦并回车；options 可传 {"clear_only": true}
+  ["drag", x1, y1, x2, y2, wait?, options?]
+                                    拖拽（默认单次分步移动，可传 {"steps": 12}；per_step:true 逐帧移动）
   ["wait", seconds]                等待
   ["shot", path, wait?]            截图
 """
@@ -354,7 +357,7 @@ class VisualSession:
             return True
         return False
 
-    def wait_for_text(self, query: str, timeout: float = 5.0, interval: float = 0.08,
+    def wait_for_text(self, query: str, timeout: float = 5.0, interval: float = 0.05,
                       absent: bool = False, within=None, index: int = 0):
         """轮询画面文本树，直到文本出现（或消失）；超时抛 TimeoutError。"""
         q = str(query or "").strip()
@@ -416,13 +419,13 @@ class VisualSession:
                 opts = act[4] if len(act) > 4 and isinstance(act[4], dict) else {}
                 self.wait_for_text(str(act[1]),
                                    timeout=float(act[2]) if len(act) > 2 else 5.0,
-                                   interval=float(act[3]) if len(act) > 3 else 0.08,
+                                   interval=float(act[3]) if len(act) > 3 else 0.05,
                                    within=opts.get("within"), index=int(opts.get("index", 0) or 0))
             elif kind == "wait_absent":
                 opts = act[4] if len(act) > 4 and isinstance(act[4], dict) else {}
                 self.wait_for_text(str(act[1]),
                                    timeout=float(act[2]) if len(act) > 2 else 5.0,
-                                   interval=float(act[3]) if len(act) > 3 else 0.08,
+                                   interval=float(act[3]) if len(act) > 3 else 0.05,
                                    absent=True, within=opts.get("within"))
             elif kind == "wheel":
                 pg.mouse.move(act[1], act[2])
@@ -437,19 +440,47 @@ class VisualSession:
             elif kind == "type":
                 pg.keyboard.type(str(act[1]))
                 time.sleep(act[2] if len(act) > 2 else 0.4)
+            elif kind == "search":
+                x, y = float(act[1]), float(act[2])
+                text = str(act[3]) if len(act) > 3 else ""
+                opts = act[5] if len(act) > 5 and isinstance(act[5], dict) else {}
+                # 游戏内搜索框是覆盖在画布上的输入层，首次点击只用于激活，需点第二次才能聚焦
+                pg.mouse.click(x, y)
+                time.sleep(float(opts.get("first_click_wait", 0.18)))
+                pg.mouse.click(x, y)
+                time.sleep(float(opts.get("click_wait", 0.2)))
+                pg.keyboard.press("Control+A")
+                time.sleep(0.08)
+                if not opts.get("clear_only") and text:
+                    pg.keyboard.type(text, delay=int(opts.get("key_delay", 15)))
+                    time.sleep(float(opts.get("type_settle", 0.15)))
+                if opts.get("enter", True):
+                    # 游戏在输入后会失焦，回车前需再次单击输入框恢复焦点
+                    if opts.get("submit_click", True):
+                        pg.mouse.click(x, y)
+                        time.sleep(float(opts.get("submit_wait", 0.35)))
+                    pg.keyboard.press("Enter")
+                time.sleep(act[4] if len(act) > 4 else 0.6)
             elif kind == "drag":
                 x1, y1, x2, y2 = (float(v) for v in act[1:5])
+                opts = act[6] if len(act) > 6 and isinstance(act[6], dict) else {}
+                steps = max(1, int(opts.get("steps", 12)))
                 pg.mouse.move(x1, y1)
-                time.sleep(0.25)
+                time.sleep(float(opts.get("hover_wait", 0.1)))
                 pg.mouse.down()
-                time.sleep(0.35)
-                steps = 24
-                for i in range(1, steps + 1):
-                    pg.mouse.move(x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps)
-                    time.sleep(0.035)
-                time.sleep(0.3)
+                time.sleep(float(opts.get("down_wait", 0.12)))
+                if opts.get("per_step"):
+                    interval = max(0.0, float(opts.get("interval", 0.02)))
+                    for i in range(1, steps + 1):
+                        pg.mouse.move(x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps)
+                        if interval > 0:
+                            time.sleep(interval)
+                else:
+                    pg.mouse.move(x2, y2, steps=steps)
+                    time.sleep(float(opts.get("settle_wait", 0.15)))
+                time.sleep(float(opts.get("drop_wait", 0.12)))
                 pg.mouse.up()
-                time.sleep(act[5] if len(act) > 5 else 1.0)
+                time.sleep(act[5] if len(act) > 5 else 0.8)
             elif kind == "wait":
                 time.sleep(float(act[1]))
             elif kind == "shot":
