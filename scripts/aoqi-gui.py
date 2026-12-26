@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""奥奇传说 H5 本地可视化操作服务：常驻 Chromium 会话 + 鼠标/键盘动作 + 截图 OCR 断言。
+"""奥奇传说 H5 本地可视化操作服务：常驻 Chromium 会话 + 鼠标/键盘动作 + 画面文本断言。
 
-只做可视化操作（点击 / 拖拽 / 滚轮 / 键盘 / 截图 / OCR），不向游戏页面注入脚本，
-也不调用活动接口。账号凭据复用 aoqi-scan.py 保存在 .aoqi-login/account.json 的
-QQ 登录回调，不把 h5_auth_sid 写入磁盘，也不写入仓库。
+动作仍全部是可视化操作（鼠标 / 键盘），但文字断言默认读 Laya 画面节点的文本树，
+不再每次动作后跑全屏 OCR（OCR 单张截图可能耗时十几秒，仅保留为显式可选）。
+账号凭据复用 aoqi-scan.py 保存在 .aoqi-login/account.json 的 QQ 登录回调，
+不把 h5_auth_sid 写入磁盘，也不写入仓库。
 
-依赖：playwright、Chromium、Pillow、tesseract（chi_sim 语言包）。
+默认依赖：playwright、Chromium。显示文本断言不需要 tesseract；只有显式请求
+OCR 区域（"ocr": [[x,y,w,h], ...]）时才需要 Pillow + tesseract（chi_sim）。
 
 用法：
   python3 scripts/aoqi-gui.py
   python3 scripts/aoqi-gui.py --port 8765 --login-dir .aoqi-login
 
 HTTP 接口（默认仅监听 127.0.0.1）：
-  GET  /health   -> {ok, locked, idle, kick_check}
-  POST /do       -> {"acts": [...], "shot": path?, "ocr": [[x,y,w,h], ...],
-                     "expect": ["文字断言", ...], "check_kick": true?}
+  GET  /health   -> {ok, locked, idle, kick_check, text_ok}
+  GET  /state    -> {ok, locked, texts: [{text, x, y, w, h}, ...]}
+  POST /do       -> {"acts": [...], "shot": path?, "expect": ["文字断言", ...],
+                     "check_kick": true?, "texts": true?, "ocr": [[x,y,w,h], ...]?}
   POST /relogin  -> 重建会话；被安全锁定时需 {"force": true} 才允许
 
 动作格式 acts：
   [x, y, wait?]                    点击
+  ["click_text", "文本", wait?]    按可见文本定位并点击其中心（精确优先，其次包含）
   ["wheel", x, y, dy, wait?]       滚轮
   ["move", x, y, wait?]            移动鼠标
   ["key", "Enter", wait?]          按键
@@ -50,6 +54,58 @@ UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.1
 VIEWPORT = {"width": 1400, "height": 900}
 KICK_MARKERS = ("其他地方登录", "连接被断开", "神秘的力量", "带出了奥奇世界")
 KICK_LOCK_MSG = "检测到其他登录或掉线提示，已锁定会话并停止操作；确认账号空闲后再手动重登"
+
+# 只读取 Laya 画面树里已渲染文本节点及其屏幕位置，不调用任何游戏业务服务或活动接口。
+STATE_JS = r"""
+() => {
+  const out = [];
+  const seen = {};
+  const L = window.Laya;
+  if (!L || !L.stage) return {nodes: out, no_laya: true};
+  const P = L.Point;
+  const st = L.stage;
+  const sw = Number(st.width) || 0;
+  const sh = Number(st.height) || 0;
+  const canvas = (st._canvas && st._canvas.getBoundingClientRect) ? st._canvas : document.querySelector('canvas');
+  const rect = canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+  const sx = (rect && sw) ? rect.width / sw : 1;
+  const sy = (rect && sh) ? rect.height / sh : 1;
+  const ox = rect ? rect.left : 0;
+  const oy = rect ? rect.top : 0;
+  const walk = (n, depth, parentVisible, path) => {
+    if (!n || depth > 50) return;
+    const visible = parentVisible && n.visible !== false;
+    if (!visible) return;
+    try {
+      const tx = typeof n.text === 'string' ? n.text.trim() : '';
+      if (tx) {
+        let gp = null;
+        try {
+          if (P && n.localToGlobal) {
+            const p = n.localToGlobal(new P(0, 0));
+            gp = [Math.round(ox + p.x * sx), Math.round(oy + p.y * sy),
+                  Math.round((n.width || 0) * sx), Math.round((n.height || 0) * sy)];
+          }
+        } catch (e) {}
+        if (gp && gp[2] > 0 && gp[3] > 0) {
+          const key = path + '|' + tx;
+          if (!seen[key]) {
+            seen[key] = 1;
+            out.push({text: tx.slice(0, 240), x: gp[0], y: gp[1], w: gp[2], h: gp[3]});
+          }
+        }
+      }
+      const cnt = n.numChildren || 0;
+      for (let i = 0; i < cnt; i++) {
+        const c = n.getChildAt ? n.getChildAt(i) : (n._childs && n._childs[i]);
+        walk(c, depth + 1, visible, path + '.' + i);
+      }
+    } catch (e) {}
+  };
+  try { walk(st, 0, true, '0'); } catch (e) { return {nodes: out, error: String(e)}; }
+  return {nodes: out, meta: {stageW: sw, stageH: sh, rect: rect ? [rect.left, rect.top, rect.width, rect.height] : null}};
+}
+"""
 
 
 def load_scan_module(login_dir: str):
@@ -140,13 +196,14 @@ class VisualSession:
         self.tesseract = shutil.which(args.tesseract) if not os.path.isabs(args.tesseract) else (
             args.tesseract if os.path.exists(args.tesseract) else None
         )
-        self.kick_check = bool(self.tesseract) and not args.no_kick_check
+        self.kick_check = not args.no_kick_check
         self.pw = None
         self.browser = None
         self.ctx = None
         self.pg = None
         self.locked = False
         self.last = time.time()
+        self.last_state_meta = None
 
     def start(self) -> None:
         from playwright.sync_api import sync_playwright
@@ -211,6 +268,39 @@ class VisualSession:
         self.pg = pg
         self.last = time.time()
 
+    def state_nodes(self) -> tuple[list[dict], bool]:
+        """读取当前画面可见文本节点（只读 UI 树，毫秒级）。"""
+        if self.pg is None:
+            return [], False
+        try:
+            val = self.pg.evaluate(STATE_JS) or {}
+        except Exception:
+            return [], False
+        self.last_state_meta = val.get("meta")
+        nodes = [n for n in (val.get("nodes") or []) if isinstance(n, dict) and n.get("text")]
+        return nodes, not bool(val.get("no_laya"))
+
+    def screen_text(self, nodes: list[dict] | None = None) -> str:
+        if nodes is None:
+            nodes, _ = self.state_nodes()
+        return " ".join(str(n.get("text") or "") for n in nodes)
+
+    def find_text_node(self, query: str, nodes: list[dict] | None = None) -> dict | None:
+        if nodes is None:
+            nodes, _ = self.state_nodes()
+        q = str(query or "").strip()
+        if not q:
+            return None
+        exact = [n for n in nodes if str(n.get("text") or "").strip() == q]
+        if exact:
+            return exact[0]
+        part = [n for n in nodes if q in str(n.get("text") or "")]
+        if part:
+            # 文本越短越可能是目标按钮本身，优先点最小的那个
+            part.sort(key=lambda n: (len(str(n.get("text") or "")), int(n.get("y") or 0), int(n.get("x") or 0)))
+            return part[0]
+        return None
+
     def run_acts(self, acts) -> None:
         pg = self.pg
         if pg is None:
@@ -221,6 +311,15 @@ class VisualSession:
             kind = act[0]
             if isinstance(kind, (int, float)):
                 pg.mouse.click(kind, act[1])
+                time.sleep(act[2] if len(act) > 2 else 0.8)
+            elif kind == "click_text":
+                nodes, _ = self.state_nodes()
+                target = self.find_text_node(str(act[1]), nodes)
+                if target is None:
+                    raise ValueError(f"画面里没找到文本：{act[1]!r}")
+                x = float(target["x"]) + float(target["w"]) / 2.0
+                y = float(target["y"]) + float(target["h"]) / 2.0
+                pg.mouse.click(x, y)
                 time.sleep(act[2] if len(act) > 2 else 0.8)
             elif kind == "wheel":
                 pg.mouse.move(act[1], act[2])
@@ -264,62 +363,65 @@ class VisualSession:
         self.run_acts(data.get("acts") or [])
         self.last = time.time()
         shot = data.get("shot")
-        temp_shot = None
-        if not shot:
-            fd, temp_shot = tempfile.mkstemp(prefix="aoqi-gui-", suffix=".png")
-            os.close(fd)
-            shot_for_check = temp_shot
-        else:
-            shot_for_check = str(shot)
-            self.pg.screenshot(path=shot_for_check)
-        try:
-            summary_text = ""
-            if self.kick_check or data.get("expect") or (data.get("ocr") is True):
-                summary_text = ocr_image(
-                    shot_for_check, None, data.get("lang", "chi_sim+eng"),
-                    int(data.get("psm", 6)), self.tesseract or "tesseract",
-                )
-            kicked = self.kick_check and data.get("check_kick", True) and detect_kickout(summary_text)
-            if kicked:
-                self.locked = True
-                return {
-                    "ok": False,
-                    "shot": shot,
-                    "kicked": True,
-                    "locked": True,
-                    "error": KICK_LOCK_MSG,
-                }
-            ocr_texts = []
-            boxes = data.get("ocr")
-            if isinstance(boxes, list) and boxes:
+        if shot:
+            self.pg.screenshot(path=str(shot))
+
+        # 快速路径：读画面文本树，默认用于掉线检测与文字断言，不跑 OCR。
+        nodes, text_ok = self.state_nodes()
+        combined = self.screen_text(nodes)
+        check_kick = bool(data.get("check_kick", True))
+        kicked = self.kick_check and check_kick and detect_kickout(combined)
+        if kicked:
+            self.locked = True
+            return {
+                "ok": False,
+                "shot": shot,
+                "kicked": True,
+                "locked": True,
+                "text_ok": text_ok,
+                "error": KICK_LOCK_MSG,
+            }
+
+        expects = data.get("expect") or []
+        assert_results = []
+        if expects:
+            haystack = compact_text(combined)
+            for expected in expects:
+                ok = compact_text(str(expected)) in haystack
+                assert_results.append({"text": str(expected), "ok": ok})
+        assert_ok = all(x["ok"] for x in assert_results) if assert_results else True
+
+        # OCR 仅仅在调用方显式传入 ocr 区域时才运行（慢，属于兜底手段）。
+        ocr_texts = []
+        boxes = data.get("ocr")
+        if isinstance(boxes, list) and boxes:
+            if not shot:
+                fd, shot = tempfile.mkstemp(prefix="aoqi-gui-", suffix=".png")
+                os.close(fd)
+                self.pg.screenshot(path=shot)
+            try:
                 ocr_texts = [
-                    ocr_image(shot_for_check, box, data.get("lang", "chi_sim+eng"),
+                    ocr_image(shot, box, data.get("lang", "chi_sim+eng"),
                               int(data.get("psm", 6)), self.tesseract or "tesseract")
                     for box in boxes
                 ]
-            expects = data.get("expect") or []
-            assert_results = []
-            if expects:
-                haystack = compact_text(summary_text)
-                for expected in expects:
-                    ok = compact_text(str(expected)) in haystack
-                    assert_results.append({"text": str(expected), "ok": ok})
-            assert_ok = all(x["ok"] for x in assert_results) if assert_results else True
-            return {
-                "ok": assert_ok,
-                "shot": shot,
-                "ocr": ocr_texts,
-                "assert_ok": assert_ok,
-                "asserts": assert_results,
-                "assertion_failed": not assert_ok,
-                "locked": False,
-            }
-        finally:
-            if temp_shot and os.path.exists(temp_shot):
-                try:
-                    os.unlink(temp_shot)
-                except OSError:
-                    pass
+            except Exception as exc:
+                return {"ok": False, "shot": shot, "error": f"OCR 失败：{exc!r}",
+                        "locked": False, "text_ok": text_ok}
+
+        result = {
+            "ok": assert_ok,
+            "shot": shot,
+            "ocr": ocr_texts,
+            "assert_ok": assert_ok,
+            "asserts": assert_results,
+            "assertion_failed": not assert_ok,
+            "locked": False,
+            "text_ok": text_ok,
+        }
+        if data.get("texts"):
+            result["texts"] = nodes
+        return result
 
     def relogin(self, force: bool = False) -> dict:
         if self.locked and not force:
@@ -329,12 +431,19 @@ class VisualSession:
         return {"ok": True, "locked": False}
 
     def health(self) -> dict:
+        _, text_ok = self.state_nodes() if self.pg is not None else ([], False)
         return {
             "ok": self.pg is not None,
             "locked": self.locked,
             "idle": round(time.time() - self.last, 1),
             "kick_check": self.kick_check,
+            "text_ok": text_ok,
         }
+
+    def state(self) -> dict:
+        nodes, text_ok = self.state_nodes()
+        return {"ok": text_ok, "locked": self.locked, "text_ok": text_ok,
+                "texts": nodes, "meta": self.last_state_meta}
 
     def keepalive(self) -> None:
         if self.pg is None or self.locked:
@@ -374,6 +483,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             return self._send(self.session.health())
+        if self.path == "/state":
+            return self._send(self.session.state())
         return self._send({"ok": False, "error": "not found"}, 404)
 
     def do_POST(self):

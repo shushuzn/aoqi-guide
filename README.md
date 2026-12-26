@@ -61,7 +61,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── archive_avatars.py   # 用 BWiki 半身像生成「截图识精灵」头像指纹库（可重跑）
 │   ├── export_modeled.py    # 从 sim/models 导出已建模精灵 id 列表（「我的精灵」候选池用）
 │   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
-│   └── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + OCR 文字断言 + 掉线锁定（凭据不入库）
+│   └── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
 │   ├── engine.py            # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
 │   ├── models/<sid>.json    # 每只精灵一份模型：整段技能原文 + 可执行模型
@@ -204,32 +204,33 @@ python3 scripts/aoqi-scan.py
 
 ### 本地可视化操作服务（可选）
 
-需要走游戏内固定流程（例如只操作点名的精灵养成项）时，可用 `scripts/aoqi-gui.py` 复用 `.aoqi-login/account.json` 起一个只监听 `127.0.0.1` 的常驻 Chromium 会话。全程只做鼠标 / 键盘 / 截图 / OCR，不向游戏页面注入脚本，也不调用活动接口。
+需要走游戏内固定流程（例如只操作点名的精灵养成项）时，可用 `scripts/aoqi-gui.py` 复用 `.aoqi-login/account.json` 起一个只监听 `127.0.0.1` 的常驻 Chromium 会话。操作仍是纯可视化的鼠标 / 键盘动作，不调用活动接口；文字断言默认读取 Laya 画面节点的可见文本与坐标（毫秒级），不走全屏 OCR。
 
-依赖：`playwright`、Chromium、`Pillow`、`tesseract`（含 `chi_sim` 语言包）。
+依赖：`playwright`、Chromium。只有显式请求截图 OCR 区域时才需要 `Pillow` + `tesseract`（含 `chi_sim` 语言包）。
 
 ```sh
 python3 scripts/aoqi-gui.py                       # 默认 http://127.0.0.1:8765
 python3 scripts/aoqi-gui.py --port 8765 --boot-wait 19
 ```
 
-- `GET /health`：查看会话是否在线、是否被安全锁定及空闲秒数。
-- `POST /do`：执行一段可视化动作，并返回 OCR 文本与文字断言结果。请求示例：
+- `GET /health`：查看会话是否在线、是否被安全锁定、空闲秒数及文本树是否可用。
+- `GET /state`：返回当前画面可见文本节点 `{text, x, y, w, h}`，用于快速定位按钮或核对页面。
+- `POST /do`：执行一段可视化动作，并返回文字断言结果。请求示例：
 
 ```json
 {
-  "acts": [[250, 300, 0.8], ["wheel", 700, 450, 400, 0.6], ["key", "Escape", 0.4]],
-  "shot": "/tmp/step.png",
-  "ocr": [[0, 0, 400, 120]],
+  "acts": [["click_text", "星神养成", 1.2], ["wheel", 700, 450, 400, 0.6]],
   "expect": ["星神槽全满级"],
+  "texts": true,
   "check_kick": true
 }
 ```
 
-支持的动作：点击 `[x, y, wait?]`、滚轮 `["wheel", x, y, dy, wait?]`、移动 `["move", x, y, wait?]`、按键 `["key", "Enter", wait?]`、输入 `["type", "文本", wait?]`、拖拽 `["drag", x1, y1, x2, y2, wait?]`、等待 `["wait", seconds]`、截图 `["shot", path, wait?]`。
+支持的动作：点击 `[x, y, wait?]`、按文本点击 `["click_text", "文本", wait?]`（精确优先，其次包含）、滚轮 `["wheel", x, y, dy, wait?]`、移动 `["move", x, y, wait?]`、按键 `["key", "Enter", wait?]`、输入 `["type", "文本", wait?]`、拖拽 `["drag", x1, y1, x2, y2, wait?]`、等待 `["wait", seconds]`、截图 `["shot", path, wait?]`。
 
+- 可选的 `ocr` 字段（如 `"ocr": [[0, 0, 400, 120]]`）才运行截图 OCR；全屏 OCR 在复杂游戏画面上可能耗时十几秒，仅在文本树不可用或需要识别图片文字时作为兜底，不要作为每步校验的默认方式。
 - `POST /relogin`：重建会话；若检测到「其他地方登录」「连接被断开」「带出了奥奇世界」等提示，会话会自动锁定并拒绝后续动作和自动重登，确认账号空闲后传 `{"force": true}` 才允许重新登录。
-- 安全默认值：每次动作后默认对截图做 OCR 掉线检测（`--no-kick-check` 可关闭）；只绑定 `127.0.0.1`；不把 `h5_auth_sid` 写入磁盘；凭据仅读取已被 `.gitignore` 忽略的 `.aoqi-login/account.json`。
+- 安全默认值：每次动作后默认读取画面文本树做掉线检测（`--no-kick-check` 可关闭）；只绑定 `127.0.0.1`；不把 `h5_auth_sid` 写入磁盘；凭据仅读取已被 `.gitignore` 忽略的 `.aoqi-login/account.json`。
 
 ## 布阵求解器（sim/）
 
