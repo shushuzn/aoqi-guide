@@ -243,6 +243,13 @@ class Battle:
             "A": [u for u in self.units if u.side == "A"],
             "B": [u for u in self.units if u.side == "B"],
         }
+        for side, skey in (("A", "own_flags"), ("B", "enemy_flags")):
+            for u in self.by_side[side]:
+                spec = (stage.get(skey) or {}).get(u.sid) or {}
+                if isinstance(spec, list):
+                    spec = {f: 1 for f in spec}
+                for fname, fv in spec.items():
+                    u.flags[fname] = int(fv)
         self._stage_rule_applied = False
         self.counter_pool = {"A": 0.0, "B": 0.0}   # 属性克制的攻击伤害累计（% 倍率）
         self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次
@@ -979,6 +986,9 @@ class Battle:
             al = [x for x in self.by_side[unit.side] if not x.alive]
             al.sort(key=lambda x: (-x.max_hp, x.cell))
             return al[:n]
+        if who == "enemy_top_eff":
+            fs = sorted(self.foes(unit), key=lambda x: (-x.eff(), x.cell))
+            return fs[:n]
         if who == "front_tag_without_flag":
             tag = (op or {}).get("tag")
             flag = (op or {}).get("flag")
@@ -1344,7 +1354,10 @@ class Battle:
                     i += 1
             else:
                 for t in targets:
-                    t.flags[name] = t.flags.get(name, 0) + int(op.get("add", 1))
+                    val = t.flags.get(name, 0) + int(op.get("add", 1))
+                    if op.get("cap") is not None:
+                        val = min(val, int(op["cap"]))
+                    t.flags[name] = val
         elif kind == "grant_revive":
             if op.get("sid") is not None:
                 targets = [a for a in self.allies(unit) if a.sid == op["sid"]]

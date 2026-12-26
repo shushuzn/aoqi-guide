@@ -4711,6 +4711,44 @@ def main() -> int:
           not tt2.flags.get("狩猎专精") and not tt2.flags.get("天兔猎鹰"),
           f"flags={tt2.flags}")
 
+    # 王者无限幻梦与超能超级蓄能（关卡 own_flags 表示赋能结果）
+    bu = Battle(rules, {"own_flags": {"318877": ["幻梦成真"]}},
+                [(0, "318877")], [(4, "319150"), (5, "318792")], max_rounds=1)
+    wk = bu.by_side["A"][0]
+    for e in bu.by_side["B"]:
+        e.hp = 1e9
+        e.shield = 0.0
+    hps0 = [e.hp for e in bu.by_side["B"]]
+    bu._fire("round_end", wk)
+    loss_u = [hps0[i] - bu.by_side["B"][i].hp for i in range(2)]
+    check("王者: 持有幻梦成真后在首个完整回合结束对4位敌阵造成100%双攻毁灭伤害",
+          all(abs(x - wk.top_atk()) < 1.0 for x in loss_u),
+          f"loss={loss_u} atk={wk.top_atk():,.0f}")
+    hps1 = [e.hp for e in bu.by_side["B"]]
+    bu._fire("round_end", wk)
+    check("王者: 无限幻梦只触发一次",
+          [e.hp for e in bu.by_side["B"]] == hps1,
+          f"hp={[e.hp for e in bu.by_side['B']]}")
+
+    bv = Battle(rules, {"own_flags": {"318910": ["幻梦成真"]}},
+                [(0, "318910"), (1, "318792")], [(4, "319150")], max_rounds=1)
+    cn = [u for u in bv.by_side["A"] if u.sid == "318910"][0]
+    ally_cn = [u for u in bv.by_side["A"] if u.sid == "318792"][0]
+    for _ in range(5):
+        bv._fire("enemy_death", cn, {"dead": bv.by_side["B"][0]})
+    check("超能: 幻梦成真后敌阵阵亡累计超能之力并封顶4点",
+          cn.flags.get("超能之力") == 4, f"flag={cn.flags.get('超能之力')}")
+    bv._fire("team_act", cn, {"actor": ally_cn, "kind": "normal"})
+    bv._fire("team_act", cn, {"actor": ally_cn, "kind": "normal"})
+    check("超能: 每回合消耗2点超能之力获得1次连携（每回合限1次）",
+          cn.flags.get("超能之力") == 2 and cn.flags.get("extra_actions") == 1,
+          f"超能之力={cn.flags.get('超能之力')} extra={cn.flags.get('extra_actions')}")
+    bv.round = 2
+    bv._fire("team_act", cn, {"actor": ally_cn, "kind": "normal"})
+    check("超能: 新回合可再次消耗2点超能之力获得连携",
+          cn.flags.get("超能之力") == 0 and cn.flags.get("extra_actions") == 2,
+          f"超能之力={cn.flags.get('超能之力')} extra={cn.flags.get('extra_actions')}")
+
     print()
     print()
     if FAILS:
