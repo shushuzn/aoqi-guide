@@ -140,6 +140,7 @@ class Unit:
     transformed: bool = False
     acted_round: int = -1
     first_death: bool = False
+    in_trans_turn: bool = False
 
     # ---- 派生 ----
     @property
@@ -291,6 +292,17 @@ class Battle:
             d = ctx.get("defender")
             if d is None or d.hp > d.max_hp * float(cond["defender_hp_below"]):
                 return False
+        if "defender_role_in" in cond:
+            d = ctx.get("defender")
+            if d is None or not any(r in d.role for r in cond["defender_role_in"]):
+                return False
+        if "defender_role_not_in" in cond:
+            d = ctx.get("defender")
+            if d is not None and any(r in d.role for r in cond["defender_role_not_in"]):
+                return False
+        if "consumed_soul_gte" in cond:
+            if int(ctx.get("consumed", 0)) < int(cond["consumed_soul_gte"]):
+                return False
         if "transformed" in cond and unit.transformed != cond["transformed"]:
             return False
         if "kind" in cond and ctx.get("kind") != cond["kind"]:
@@ -363,6 +375,12 @@ class Battle:
         if "team_role_count_gte" in cond:
             role, nr = cond["team_role_count_gte"]
             if sum(1 for x in self.by_side[unit.side] if role in x.role) < int(nr):
+                return False
+        if "team_roles_count_gte" in cond:
+            roles, nr = cond["team_roles_count_gte"]
+            roles = [roles] if isinstance(roles, str) else list(roles)
+            if sum(1 for x in self.by_side[unit.side]
+                   if any(r in x.role for r in roles)) < int(nr):
                 return False
         if "hp_loss_zero" in cond:
             if (float(ctx.get("hp_loss", 0.0)) == 0.0) != bool(cond["hp_loss_zero"]):
@@ -1049,22 +1067,39 @@ class Battle:
         sm = self._soul_master(side)
         if not sm or not sm.alive or not sm.soul_cfg:
             return
+        if sm.soul_cfg.get("periodic_rounds") and sm.transformed:
+            return
         sm.soul = max(0, sm.soul + delta)
+        if "soul_cap" in sm.soul_cfg:
+            sm.soul = min(sm.soul, int(sm.soul_cfg["soul_cap"]))
+        # 周期通灵 / 指定时机通灵：不在加魂瞬间检查，由回合结束或本回合时机钩子触发
+        if sm.soul_cfg.get("periodic_rounds") or sm.soul_cfg.get("check_on"):
+            return
         self._check_transmigrate(sm)
+
+    def _do_transmigrate(self, sm: Unit, consumed: int) -> None:
+        sm.soul -= int(consumed)
+        sm.heal_decay.clear()
+        sm.shield += 0.3 * sm.max_hp
+        sm.transformed = True
+        self._log(f"R{self.round} {sm.name}({sm.side}) 通灵（消耗 {int(consumed)} 魂）")
+        self._fire("after_transmigrate", sm, {"consumed": int(consumed)})
+        sm.in_trans_turn = True
+        try:
+            self._take_turn(sm)  # 通灵后立刻出手 1 次
+        finally:
+            sm.in_trans_turn = False
 
     def _check_transmigrate(self, sm: Unit) -> None:
         cfg = sm.soul_cfg
         if not cfg or not sm.alive:
             return
+        if cfg.get("periodic_rounds"):
+            return  # 周期通灵只在己阵完整回合结束时结算
         while sm.alive and sm.soul >= cfg["threshold"]:
             if self.round <= sm.silence_until:
                 return  # [命运渺远] 压制中，魂够了也不通灵
-            sm.soul -= cfg["threshold"]
-            sm.shield += 0.3 * sm.max_hp
-            sm.transformed = True
-            self._log(f"R{self.round} {sm.name}({sm.side}) 通灵")
-            self._fire("after_transmigrate", sm)
-            self._take_turn(sm)  # 通灵后立刻出手 1 次
+            self._do_transmigrate(sm, int(cfg["threshold"]))
             if not sm.alive:
                 return
 
@@ -1410,6 +1445,11 @@ class Battle:
         self._fire("after_act", u, {"skill": skill, "kind": kind,
                                     "target": targets[0] if targets else None,
                                     "targets": list(targets)})
+        if (u.soul_master and u.alive and u.soul_cfg
+                and "own_after_act" in (u.soul_cfg.get("check_on") or [])
+                and not u.in_trans_turn and not u.used.get("_first_act_done")):
+            u.used["_first_act_done"] = 1
+            self._check_transmigrate(u)
         # 连击 / 二段连击（额外出手）：每大回合至多 spec.extra_action_cap 次（默认 1）
         cap = int(u.spec.get("extra_action_cap", 1))  # type: ignore[attr-defined]
         key = f"_extra_used:{self.round}"
@@ -1508,6 +1548,8 @@ class Battle:
             if not sm or not sm.alive or not sm.soul_cfg:
                 continue
             cfg = sm.soul_cfg
+            if cfg.get("periodic_rounds") and sm.transformed:
+                continue
             if "round_end_if_attr_acted" in cfg:
                 attrs = cfg["round_end_if_attr_acted"]
                 if any(x.acted_round == self.round and x.attr in attrs for x in self.by_side[side]):
@@ -1524,6 +1566,23 @@ class Battle:
                 if acted:
                     gain = int(cfg["round_end_gain"]) + int(cfg.get("round_end_gain_each", 0)) * len(acted)
                     self._gain_soul(side, gain)
+            if "round_end_if_role_acted" in cfg:
+                spec = cfg["round_end_if_role_acted"]
+                roles = spec["roles"] if isinstance(spec["roles"], list) else [spec["roles"]]
+                acted = [x for x in self.by_side[side]
+                         if x.acted_round == self.round
+                         and any(r in x.role for r in roles)]
+                if acted:
+                    if len(acted) >= int(spec.get("multi_at", 2)):
+                        gain = int(spec.get("gain_multi", spec["gain"]))
+                    else:
+                        gain = int(spec["gain"])
+                    self._gain_soul(side, gain)
+            if (cfg.get("periodic_rounds") and not sm.transformed
+                    and self.round % int(cfg["periodic_rounds"]) == 0):
+                self._do_transmigrate(sm, int(sm.soul))
+            if "round_end" in (cfg.get("check_on") or []):
+                self._check_transmigrate(sm)
         for u in list(self.units):
             if u.alive:
                 self._fire("round_end", u)

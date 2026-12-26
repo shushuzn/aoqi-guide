@@ -2769,6 +2769,181 @@ def main() -> int:
     check("诺雅: 超杀消耗[浮光回响]（无同名存活友军时只消耗）",
           ny.flags.get("浮光回响") == 0, str(ny.flags.get("浮光回响")))
 
+    # 320323 眠月诺雅：与 320322 同原文/同模型
+    m323 = json.load(open(os.path.join(mdir, "320323.json"), encoding="utf-8"))
+    m322 = json.load(open(os.path.join(mdir, "320322.json"), encoding="utf-8"))
+    check("眠月诺雅(320323): 与柿柿诺雅(320322)整段技能原文与普攻/超杀一致",
+          m323["skills"] == m322["skills"]
+          and sp["320323"]["normal"] == sp["320322"]["normal"]
+          and sp["320323"]["super"] == sp["320322"]["super"])
+
+    # 319495 尤列尔：英雄技条件「神攻+神盾≥5」+ 超杀后连击仅1次 + 前6回合暴击之力
+    b = Battle(rules, {},
+               [(0, "319495"), (1, "322332"), (2, "322095"), (3, "321943"),
+                (4, "321814"), (5, "321760")],
+               [(0, "320511")], max_rounds=2)
+    yl = [u for u in b.units if u.sid == "319495" and u.side == "A"][0]
+    b._fire("battle_start", yl)
+    check("尤列尔: 英雄技 TEAM_BUFF + 己阵神攻/神盾≥5 触发全队 5 次[终暗之力]",
+          abs(yl.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and all(u.flags.get("终暗之力") == 5 for u in b.by_side["A"]),
+          str([u.flags.get("终暗之力") for u in b.by_side["A"]]))
+    b._fire("after_act", yl, {"kind": "super", "target": None, "targets": []})
+    b._fire("after_act", yl, {"kind": "super", "target": None, "targets": []})
+    check("尤列尔: 超杀后[连击]仅触发 1 次", yl.flags.get("extra_actions") == 1,
+          str(yl.flags.get("extra_actions")))
+    b.round = 1
+    b._fire("round_end", yl)
+    b.round = 7
+    b._fire("round_end", yl)
+    check("尤列尔: 前 6 个完整回合结束各 +50[暴击之力]，第 7 回合不再增加",
+          yl.flags.get("暴击之力") == 50, str(yl.flags.get("暴击之力")))
+
+    # 320229 玄皇：伤害提升40%、进战格挡/免疫 flag、超杀后格挡之力限3次
+    b = Battle(rules, {}, [(0, "320229")], [(0, "321760")], max_rounds=2)
+    xh = [u for u in b.units if u.sid == "320229"][0]
+    b._fire("battle_start", xh)
+    for _ in range(4):
+        b._fire("after_act", xh, {"kind": "super", "target": None, "targets": []})
+    check("玄皇: 伤害提升40% + 进战800格挡之力/免疫之力 + 超杀后400格挡之力（times 3）",
+          abs(xh.mod_sum("dealt", 1) - 0.4) < 1e-6
+          and xh.flags.get("格挡之力") == 2000 and xh.flags.get("免疫之力") == 1,
+          f"{xh.mod_sum('dealt', 1)} {xh.flags.get('格挡之力')} {xh.flags.get('免疫之力')}")
+
+    # 320321 希望：进战[免伤]2次、超杀后吸敌阵2魂
+    b = Battle(rules, {}, [(0, "320321")], [(0, "320511")], max_rounds=2)
+    xw = [u for u in b.units if u.sid == "320321"][0]
+    sm_b = [u for u in b.units if u.sid == "320511"][0]
+    b._fire("battle_start", xw)
+    sm_b.soul = 5
+    b._fire("after_act", xw, {"kind": "super", "target": None, "targets": []})
+    check("希望: 进战[免伤]2次 + 超杀后吸收敌阵2点通灵之魂",
+          xw.immune == 2 and sm_b.soul == 3, f"{xw.immune} {sm_b.soul}")
+
+    # 319243/320048/320659 无烬：2位100%、1纵列合计300%、不灭复生1次、逆属性不降伤
+    check("无烬×3: 普攻2位100% / 超杀纵列合计300% / 1次满血复生 / 逆属性不降伤",
+          all(sp[sid]["normal"] == {"label": "曜日天心", "use": "ma", "mult": 1.0, "targets": 2}
+              and sp[sid]["super"]["split_total"] == 3.0 and sp[sid]["super"]["mode"] == "col"
+              and sp[sid].get("no_disadvantage") is True
+              and sp[sid].get("revives") == [{"pct": 1.0, "times": 1}]
+              for sid in ("319243", "320048", "320659")))
+
+    # 319148 祭司：受伤降低30%，竞技专精不生效
+    b = Battle(rules, {}, [(0, "319148")], [(0, "321760")], max_rounds=2)
+    js = [u for u in b.units if u.sid == "319148"][0]
+    b._fire("battle_start", js)
+    check("祭司: [受伤降低·30%]",
+          abs(js.mod_sum("taken", 1) + 0.3) < 1e-6 and "竞技专精" in sp["319148"]["notes"])
+
+    # 319370 伊西多：普通技后[连击]每回合限1次；前3大回合开始[免疫]1次
+    b = Battle(rules, {}, [(0, "319370")], [(0, "321760")], max_rounds=2)
+    yxd = [u for u in b.units if u.sid == "319370"][0]
+    b._fire("after_act", yxd, {"kind": "normal", "target": None, "targets": []})
+    b._fire("after_act", yxd, {"kind": "normal", "target": None, "targets": []})
+    check("伊西多: 普通技后[连击]（每大回合限 1 次，不叠加）",
+          yxd.flags.get("extra_actions") == 1, str(yxd.flags.get("extra_actions")))
+    ok_immune = True
+    for r in (1, 2, 3):
+        b.round = r; yxd.immune = 0
+        b._fire("round_start", yxd)
+        ok_immune = ok_immune and yxd.immune == 1
+    b.round = 4; yxd.immune = 0
+    b._fire("round_start", yxd)
+    check("伊西多: 前3大回合开始自身获[免疫]1次，第4回合不再获得",
+          ok_immune and yxd.immune == 0, f"{ok_immune} {yxd.immune}")
+
+    # 320819/320821/320822 黛安娜：周期通灵（每3回合）、神速出手回魂+2/+6、按消耗魂数分档
+    b = Battle(rules, {}, [(0, "320819"), (1, "320762"), (2, "320321")],
+               [(0, "320511"), (1, "321760")], max_rounds=5)
+    d = [u for u in b.units if u.sid == "320819" and u.side == "A"][0]
+    sm_b = [u for u in b.units if u.sid == "320511" and u.side == "B"][0]
+    for u in b.units:
+        tank(u)
+    sm_b.soul = 10
+    b._fire("after_act", d, {"kind": "normal", "target": None, "targets": []})
+    check("黛安娜: 出手后降敌阵2点通灵之魂", sm_b.soul == 8, str(sm_b.soul))
+    sm_b.soul = 10
+    for r in (1, 2):
+        b.round = r
+        for x in b.by_side["A"]:
+            if "神速度" in x.role:
+                x.acted_round = r
+        b._round_end()
+    check("黛安娜: 每满3回合周期通灵；第1/2回合 2位神速出手各回6魂（含魂上限14）",
+          not d.transformed and d.soul == 12, f"{d.transformed} {d.soul}")
+    b.round = 3
+    for x in b.by_side["A"]:
+        if "神速度" in x.role:
+            x.acted_round = 3
+    d.heal_decay = [[0.5, 1e6, 1]]
+    b._round_end()
+    check("黛安娜: 第3回合集满14魂通灵→消耗全部魂+30%灵盾+立刻出手+解除疗愈衰减",
+          d.transformed and d.soul == 0 and d.shield >= 0.3 * d.max_hp - 1
+          and not d.heal_decay,
+          f"{d.transformed} {d.soul} {d.shield} {d.heal_decay}")
+    check("黛安娜: 消耗14魂触发全部三档（连携/敌阵通灵师灵力迷惑/敌阵下1位超杀封印）",
+          d.used.get("_links", 0) >= 1 and sm_b.confuse >= 1
+          and any(u.flags.get("超杀封印", 0) >= 1 for u in b.by_side["B"]),
+          f"{d.used.get('_links')} {sm_b.confuse} {[u.flags.get('超杀封印', 0) for u in b.by_side['B']]}")
+
+    b2 = Battle(rules, {}, [(0, "320821")], [(0, "320511")], max_rounds=4)
+    d2 = [u for u in b2.units if u.sid == "320821" and u.side == "A"][0]
+    sm_b2 = [u for u in b2.units if u.sid == "320511" and u.side == "B"][0]
+    for u in b2.units:
+        tank(u)
+    d2.soul = 4
+    for r in (1, 2, 3):
+        b2.round = r
+        b2._round_end()
+    check("黛安娜(320821): 消耗4魂通灵只触发≥4档[连携]，不触发≥8/≥12档",
+          d2.transformed and d2.soul == 0 and d2.used.get("_links", 0) >= 1
+          and sm_b2.confuse == 0
+          and all(u.flags.get("超杀封印", 0) == 0 for u in b2.by_side["B"])
+          and sp["320821"]["triggers"][0]["do"][0]["delta"] == -1,
+          f"{d2.transformed} {d2.soul} {sm_b2.confuse}")
+
+    # 319144 但丁：生命/上限+100%、受伤-25%；受击回魂（神盾2/其他1）；首次出手后按消耗12魂通灵；
+    #   天灾肆虐3次→己阵神盾受击给攻击者50%双攻毁灭伤害
+    b = Battle(rules, {}, [(0, "319144"), (1, "322380")],
+               [(0, "322332"), (1, "320762")], max_rounds=3)
+    dd = [u for u in b.units if u.sid == "319144" and u.side == "A"][0]
+    sh = [u for u in b.units if u.sid == "322380" and u.side == "A"][0]
+    foe = [u for u in b.units if u.sid == "322332" and u.side == "B"][0]
+    hp0 = dd.max_hp
+    b._fire("battle_start", dd)
+    check("但丁: 生命值与生命上限+100%、受伤降低25%",
+          abs(dd.max_hp - hp0 * 2) < 1 and abs(dd.mod_sum("taken", 1) + 0.25) < 1e-6,
+          f"{dd.max_hp}/{hp0} {dd.mod_sum('taken', 1)}")
+    for u in b.units:
+        tank(u)
+    dd.shield = 0; sh.shield = 0
+    dd.soul = 0
+    b._fire("ally_damaged", dd, {"defender": sh, "attacker": foe})
+    s_sh = dd.soul
+    b._fire("ally_damaged", dd, {"defender": dd, "attacker": foe})
+    check("但丁: 己阵神盾受击 +2 魂、其他己阵精灵受击 +1 魂",
+          s_sh == 2 and dd.soul == 3, f"{s_sh} {dd.soul}")
+    dd.soul = 11
+    b._fire("ally_damaged", dd, {"defender": dd, "attacker": foe})
+    check("但丁: check_on 时机下加魂到12不立即通灵", not dd.transformed and dd.soul == 12,
+          f"{dd.transformed} {dd.soul}")
+    b.round = 2
+    dd.heal_decay = [[0.5, 1e6, 1]]
+    b._take_turn(dd)
+    check("但丁: 首次出手后通灵→消耗12魂+30%灵盾+解除疗愈衰减+立刻出手",
+          dd.transformed and dd.soul == 0 and not dd.heal_decay
+          and dd.shield >= 0.3 * dd.max_hp + 600000 - 1,
+          f"{dd.transformed} {dd.soul} {dd.shield} {dd.heal_decay}")
+    check("但丁: 消耗12魂触发3档（前排受伤-60%1次 / 3次天灾肆虐 / 最低血3位60万盾）",
+          any(hm[0] == "taken" and abs(hm[1] + 0.6) < 1e-6 and hm[2] == 1 for hm in dd.hit_mods)
+          and dd.flags.get("天灾肆虐") == 3 and sh.shield >= 600000,
+          f"{dd.hit_mods} {dd.flags.get('天灾肆虐')} {sh.shield}")
+    hp0 = foe.hp
+    b._fire("ally_damaged", dd, {"defender": sh, "attacker": foe})
+    check("但丁: [天灾肆虐]己阵神盾受击→消耗1层令攻击者受50%双攻最大值毁灭伤害",
+          dd.flags.get("天灾肆虐") == 2 and abs((hp0 - foe.hp) - 0.5 * dd.top_atk()) < 10,
+          f"{dd.flags.get('天灾肆虐')} {hp0 - foe.hp} vs {0.5 * dd.top_atk()}")
+
     print()
     print()
     if FAILS:

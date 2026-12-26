@@ -1,0 +1,202 @@
+{
+  "sid": "319144",
+  "name": "腾跃浪浪·但丁",
+  "attr": "神暗",
+  "role": "神通灵师",
+  "power": 28300,
+  "stats": {
+    "life": 248162,
+    "pa": 379756,
+    "pd": 174714,
+    "ma": 26997,
+    "md": 144498,
+    "speed": 1395
+  },
+  "normal": {
+    "label": "湮冥主宰",
+    "use": "pa",
+    "mult": 1.0,
+    "targets": 1
+  },
+  "super": {
+    "label": "蚀黯神权",
+    "use": "pa",
+    "mult": 1.0,
+    "targets": 1
+  },
+  "soul": {
+    "skill_name": "诸灭终诏",
+    "threshold": 12,
+    "check_on": [
+      "own_after_act",
+      "round_end"
+    ]
+  },
+  "transformed_skills": {
+    "normal": {
+      "label": "湮冥主宰",
+      "use": "pa",
+      "mult": 1.0,
+      "targets": 1
+    },
+    "super": {
+      "label": "蚀黯神权",
+      "use": "pa",
+      "mult": 1.0,
+      "targets": 1
+    }
+  },
+  "triggers": [
+    {
+      "on": "battle_start",
+      "do": [
+        {
+          "op": "stat_mul",
+          "who": "self",
+          "v": {
+            "life": 2.0
+          }
+        },
+        {
+          "op": "mod_taken",
+          "who": "self",
+          "v": -0.25
+        }
+      ]
+    },
+    {
+      "on": "ally_damaged",
+      "cond": {
+        "defender_role_in": [
+          "神盾"
+        ]
+      },
+      "do": [
+        {
+          "op": "soul",
+          "side": "self",
+          "delta": 2
+        }
+      ]
+    },
+    {
+      "on": "ally_damaged",
+      "cond": {
+        "defender_role_not_in": [
+          "神盾"
+        ]
+      },
+      "do": [
+        {
+          "op": "soul",
+          "side": "self",
+          "delta": 1
+        }
+      ]
+    },
+    {
+      "on": "ally_damaged",
+      "cond": {
+        "flag_pos": "天灾肆虐",
+        "defender_role_in": [
+          "神盾"
+        ]
+      },
+      "do": [
+        {
+          "op": "flag",
+          "who": "self",
+          "name": "天灾肆虐",
+          "add": -1
+        },
+        {
+          "op": "true_damage",
+          "who": "attacker",
+          "v": 0.5
+        }
+      ]
+    },
+    {
+      "on": "after_transmigrate",
+      "cond": {
+        "consumed_soul_gte": 4
+      },
+      "do": [
+        {
+          "op": "hit_mod",
+          "who": "front_ally_each_row",
+          "kind": "taken",
+          "v": -0.6,
+          "hits": 1
+        }
+      ]
+    },
+    {
+      "on": "after_transmigrate",
+      "cond": {
+        "consumed_soul_gte": 8
+      },
+      "do": [
+        {
+          "op": "flag",
+          "who": "self",
+          "name": "天灾肆虐",
+          "add": 3
+        }
+      ]
+    },
+    {
+      "on": "after_transmigrate",
+      "cond": {
+        "consumed_soul_gte": 12
+      },
+      "do": [
+        {
+          "op": "shield_flat",
+          "who": "lowest_ally",
+          "n": 3,
+          "v": 600000
+        }
+      ]
+    }
+  ],
+  "notes": "整段翻译：普攻/超杀（超物攻）1 位各 100%；通灵形态普攻/超杀仍为 100%；通灵技 诸灭终诏：可收集 12 点通灵之魂；通灵时机为但丁首次出手后（不含通灵带来的出手）、但丁首次死亡后、己阵大回合结束时——模型用 soul.check_on [own_after_act, round_end] 只在首次出手后与己阵大回合结束检查，收魂时不立即通灵；但丁首次死亡后触发通灵因引擎通灵师阵亡后不再通灵未建模；通灵之魂收集：1 己阵每位精灵首次死亡 +2（引擎统一结算）；2 己阵精灵受到攻击后 +1；3 己阵神盾精灵受到攻击后 +2（按更具体档取 2 点、不叠加 1 点；by ally_damaged + defender_role_in/not_in，神盾按 role 字段匹配）；神运技 2 生命值与生命上限 +100%（battle_start stat_mul life 2.0）、受非直接伤害降为 0 与反弹伤害降为 0 未建模、受伤减少 25%（mod_taken -0.25）；神运技 3 通灵时按消耗魂数：4+ 己阵各横排站位最前精灵获受伤减少 60%（持续 1 次攻击，hit_mod taken -0.6 hits 1，front_ally_each_row）；8+ 获 3 次[天灾肆虐]（flag 3 层）；12+ 己阵生命值最低 3 位存活精灵获 60 万点灵盾（shield_flat lowest_ally n 3 v 600000）——阈值 12 通灵时三层均满足；[天灾肆虐]：己阵神盾精灵受到攻击后令目标（attacker）受到但丁 50% 双攻最大值毁灭伤害（after_damaged/ally_damaged + defender_role_in 神盾 + flag_pos 天灾肆虐 → 消耗 1 层，true_damage who attacker v 0.5）；免疫初级负面/控制/非直接伤害降 0/气势条（攻击满气势目标不增目标气势）；灵初被动按标准被动段。",
+  "skills": [
+    {
+      "cat": "普通技",
+      "name": "湮冥主宰\n（超物攻）",
+      "type": "",
+      "effect": "攻击1位精灵，造成100%伤害"
+    },
+    {
+      "cat": "超杀技",
+      "name": "蚀黯神权\n（超物攻）",
+      "type": "",
+      "effect": "攻击1位精灵，造成100%伤害"
+    },
+    {
+      "cat": "通灵技",
+      "name": "诸灭终诏",
+      "type": "",
+      "effect": "每个大回合的特定时机触发通灵：1.但丁首次出手后（不包括因触发通灵获得的出手）；2.但丁首次死亡后；3.己阵大回合结束时；可收集12点通灵之魂，通灵之魂收集方式：1.己阵每位精灵首次死亡后，获得2点通灵之魂；2.己阵精灵受到攻击后，获得1点通灵之魂；3.己阵神盾精灵受到攻击后，获得2点通灵之魂"
+    },
+    {
+      "cat": "通灵普通技",
+      "name": "湮冥主宰\n（超物攻）",
+      "type": "",
+      "effect": "攻击1位精灵，造成100%伤害"
+    },
+    {
+      "cat": "通灵超杀技",
+      "name": "蚀黯神权\n（超物攻）",
+      "type": "",
+      "effect": "攻击1位精灵，造成100%伤害"
+    },
+    {
+      "cat": "神运技",
+      "name": "神运技",
+      "type": "",
+      "effect": "1.免疫初级负面效果，受到的反弹伤害降为0；攻击满气势的目标，不会增加目标气势；2.生命值与生命上限提升100%，受到的非直接伤害降为0，受伤减少25%；3.通灵时，根据消耗通灵之魂的数量释放额外效果：消耗4点：令己阵各横排站位最前的精灵获得受伤减少60%（持续1次攻击）；消耗8点：获得3次[天灾肆虐]；消耗12点：令己阵血量最低的3位存活精灵获得60万点灵盾值；[天灾肆虐]：己阵神盾精灵受到攻击后，令目标获得[毁灭伤害·Ⅱ]；[毁灭伤害·Ⅱ]：受到一定毁灭伤害（伤害数值等于效果来源精灵的50%双攻最大值，无视减伤与保命效果）"
+    }
+  ]
+}
