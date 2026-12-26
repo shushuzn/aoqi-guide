@@ -466,6 +466,12 @@ class Battle:
             nd = sum(1 for x in self.by_side[unit.side] if not x.alive)
             if nd < int(cond["dead_ally_count_gte"]):
                 return False
+        if "ally_alive_lt_enemy" in cond:
+            other = "B" if unit.side == "A" else "A"
+            mine = sum(1 for x in self.by_side[unit.side] if x.alive)
+            theirs = sum(1 for x in self.by_side[other] if x.alive)
+            if (mine < theirs) != bool(cond["ally_alive_lt_enemy"]):
+                return False
         if "target_row_count_gte" in cond:
             t = ctx.get("target")
             if t is None:
@@ -840,6 +846,18 @@ class Battle:
                   if x.role == "神平衡" and x.uid != unit.uid]
             al.sort(key=lambda x: -x.cell)
             return al[:4]
+        if who == "team_back":
+            # 站位最后的 n 位存活友军（含自己；用于无气势条时近似「气势最高且站位最后」）
+            al = sorted(self.allies(unit), key=lambda x: -x.cell)
+            return al[:n]
+        if who == "target_row_lowest_life":
+            # 与当前目标同横排、生命上限最低的 n 位存活敌阵精灵
+            t = ctx.get("target")
+            if t is None:
+                return []
+            row = [x for x in self.foes(unit) if x.cell // 3 == t.cell // 3]
+            row.sort(key=lambda x: (x.max_hp, x.cell))
+            return row[:n]
         raise ValueError(f"unknown who: {who}")
 
     def _do_op(self, op: dict, unit: Unit, ctx: dict, tag: str) -> None:
@@ -1515,6 +1533,11 @@ class Battle:
             u.flags["连携储备"] -= 1
             reserved = True
         skill = self._skill_for(u, kind)
+        if u.flags.get("纵列强击", 0) > 0:
+            # [纵列强击]：下 1 次出手改为攻击 1 纵列，合计造成 300% 伤害
+            u.flags["纵列强击"] -= 1
+            skill = dict(skill)
+            skill.update({"targets": 3, "mode": "col", "split_total": 3.0})
         u.used["_counter_acc"] = 0.0
         if u.confuse > 0:
             # [灵力迷惑]：本次出手的全部目标改为自身
@@ -1531,6 +1554,8 @@ class Battle:
             if a.alive:
                 self._fire("ally_before_act", a, {"actor": u, "targets": list(targets),
                                                   "skill": skill, "kind": kind})
+        n_targets = len(targets)
+        all_targets = n_targets > 0 and n_targets >= len(self.foes(u))
         sk = skill
         if skill.get("split_total") and targets:
             sk = dict(skill)
@@ -1590,7 +1615,8 @@ class Battle:
                     if xs > 0:
                         self._gain_soul("B" if u.side == "A" else "A", -xs)
         if u.flags.get("wide_strike", 0) > 0:
-            u.flags["wide_strike"] -= 1
+            # [广域打击·N] 持续 1 次出手：无论数值多少，本次出手后整体消耗
+            u.flags["wide_strike"] = 0
         u.acted_round = self.round
         self.act_count[u.side] = self.act_count.get(u.side, 0) + 1
         for a in self.by_side[u.side]:
@@ -1602,6 +1628,17 @@ class Battle:
         self._fire("after_act", u, {"skill": skill, "kind": kind,
                                     "target": targets[0] if targets else None,
                                     "targets": list(targets)})
+        sm_act = self._soul_master(u.side)
+        if sm_act and sm_act.alive and sm_act.soul_cfg and n_targets:
+            cfg_act = sm_act.soul_cfg.get("on_act_target_soul")
+            if cfg_act:
+                gain = int(cfg_act.get("per_target", 1)) * n_targets
+                if n_targets >= int(cfg_act.get("multi_at", 99)):
+                    gain += int(cfg_act.get("multi_gain", 0))
+                if all_targets:
+                    gain += int(cfg_act.get("all_gain", 0))
+                if gain:
+                    self._gain_soul(u.side, gain)
         act_key = f"_acts:{self.round}"
         u.used[act_key] = u.used.get(act_key, 0) + 1
         if (u.soul_master and u.alive and u.soul_cfg
@@ -1745,6 +1782,37 @@ class Battle:
                     else:
                         gain = int(spec["gain"])
                     self._gain_soul(side, gain)
+            if "round_end_balance_buff" in cfg:
+                # 完整回合结束后：若有任意该职业精灵出手，统计存活且带正向增伤/减伤 mod 的该职业精灵
+                spec = cfg["round_end_balance_buff"]
+                role = spec.get("role", "神平衡")
+                acted = any(x.acted_round == self.round and role in x.role
+                            for x in self.by_side[side])
+                if acted:
+                    gain = 0
+                    for x in self.by_side[side]:
+                        if not x.alive or role not in x.role:
+                            continue
+                        has_dealt = any(k == "dealt" and (until is None or self.round <= until) and v > 0
+                                        for k, v, until in x.mods)
+                        has_taken = any(k == "taken" and (until is None or self.round <= until) and v < 0
+                                        for k, v, until in x.mods)
+                        if has_dealt and has_taken:
+                            gain += 2
+                        elif has_dealt or has_taken:
+                            gain += 1
+                    if gain:
+                        self._gain_soul(side, min(gain, int(spec.get("max", 6))))
+            if "round_end_team_actions" in cfg:
+                # 按全阵本完整回合合计出手次数分档回魂（tiers 下标为次数，超出取末档）
+                spec = cfg["round_end_team_actions"]
+                tiers = spec.get("tiers") or []
+                if tiers:
+                    total_acts = sum(int(x.used.get(f"_acts:{self.round}", 0))
+                                     for x in self.by_side[side])
+                    gain = int(tiers[min(total_acts, len(tiers) - 1)])
+                    if gain:
+                        self._gain_soul(side, gain)
             if (cfg.get("periodic_rounds") and not sm.transformed
                     and self.round % int(cfg["periodic_rounds"]) == 0):
                 self._do_transmigrate(sm, int(sm.soul))

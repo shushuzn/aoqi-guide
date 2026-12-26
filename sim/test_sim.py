@@ -3596,6 +3596,308 @@ def main() -> int:
     check("引擎: 每大回合出手次数随完整行动/额外行动累计",
           qy.used.get("_acts:1") == 2, str(qy.used.get("_acts:1")))
 
+
+    # --- 第 19 批：15 只整段建模（尼莫妮/法纳斯/修尔/无敌/昆仑/弥梦离/黄金）---
+    batch19 = ["318954", "318955", "319011", "319884", "319885", "319966",
+               "319928", "319992", "319697", "319698", "319245", "319246",
+               "319968", "320227", "318786"]
+    check("models: 第 19 批已入 models/", all(x in sp for x in batch19))
+    check("models: 第 19 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch19))
+
+    # 318954 尼莫妮：周期 3 回合通灵；完整回合结束时神平衡增/减伤 buff 回魂；分档 4/8/12
+    b = Battle(rules, {}, [(0, "318954"), (1, "319150"), (2, "320229")],
+               [(4, "320023")], max_rounds=4)
+    for u in b.units:
+        tank(u)
+    nm = [u for u in b.units if u.sid == "318954"][0]
+    bal1 = [u for u in b.units if u.sid == "319150" and u.side == "A"][0]
+    bal2 = [u for u in b.units if u.sid == "320229"][0]
+    check("影帆破浪·尼莫妮: 神平衡职业/周期3/14魂配置",
+          bal1.role == "神平衡" and nm.soul_cfg["periodic_rounds"] == 3
+          and nm.soul_cfg["soul_cap"] == 14,
+          f"{bal1.role} {nm.soul_cfg}")
+    bal1.mods.append(("dealt", 0.25, None))
+    bal2.mods.append(("dealt", 0.25, None))
+    bal2.mods.append(("taken", -0.2, None))
+    bal1.acted_round = 1
+    bal2.acted_round = 1
+    b.round = 1
+    b._round_end()
+    check("影帆破浪·尼莫妮: 神平衡出手且有增/减伤 buff 时完整回合结束回魂（1+2=3）",
+          nm.soul == 3, str(nm.soul))
+    b.round = 2
+    b._round_end()
+    check("影帆破浪·尼莫妮: 无神平衡在本完整回合出手则不再回魂",
+          nm.soul == 3, str(nm.soul))
+    b._fire("after_transmigrate", nm, {"consumed": 10})
+    check("影帆破浪·尼莫妮: 通灵消耗≥4获[连击]、≥8获[纵列强击]",
+          nm.flags.get("extra_actions") == 1 and nm.flags.get("纵列强击") == 1,
+          str(nm.flags))
+    am1 = [u for u in b.units if u.sid == "319150" and u.side == "A"][0]
+    am2 = [u for u in b.units if u.sid == "320229"][0]
+    am1.hp = 1000.0
+    am2.hp = 2000.0
+    b._fire("after_transmigrate", nm, {"consumed": 12})
+    heals = [u.hp for u in (am1, am2)]
+    check("影帆破浪·尼莫妮: 通灵消耗≥12令生命最低2位存活友军回自身30%生命上限",
+          abs(am1.hp - (1000.0 + 0.3 * nm.max_hp)) < 1
+          and abs(am2.hp - (2000.0 + 0.3 * nm.max_hp)) < 1,
+          str(heals))
+
+    # 尼莫妮周期通灵 + 纵列强击引擎行为
+    b = Battle(rules, {}, [(0, "318954")], [(0, "319150"), (3, "319314")], max_rounds=4)
+    for u in b.units:
+        tank(u)
+    nm = [u for u in b.units if u.sid == "318954"][0]
+    nm.soul = 10
+    b.round = 3
+    b._round_end()
+    check("影帆破浪·尼莫妮: 第3个大回合结束按周期通灵并获30%灵盾",
+          nm.transformed and nm.soul == 0
+          and abs(nm.shield - 0.3 * nm.max_hp) < 1,
+          f"{nm.transformed} {nm.soul} {nm.shield}")
+
+    b = Battle(rules, {}, [(0, "318954")], [(0, "319150"), (3, "319314")], max_rounds=4)
+    for u in b.units:
+        tank(u)
+    nm = [u for u in b.units if u.sid == "318954"][0]
+    e0 = [u for u in b.units if u.sid == "319150"][0]
+    e3 = [u for u in b.units if u.sid == "319314"][0]
+    nm.flags["纵列强击"] = 1
+    b.round = 2
+    h0, h3 = e0.hp, e3.hp
+    b._take_turn(nm)
+    check("引擎: [纵列强击]下一次出手打同纵列合计300%（两位各150%）",
+          e0.hp < h0 and e3.hp < h3 and nm.flags.get("纵列强击", 0) == 0,
+          f"{h0 - e0.hp:.0f} {h3 - e3.hp:.0f} flag={nm.flags.get('纵列强击', 0)}")
+
+    # 319884/319885/319966 法纳斯：未通灵100%，通灵200%；进战战略闪避；通灵后连携站位最后友军
+    b = Battle(rules, {}, [(0, "319884"), (8, "319150")], [(4, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    fn = [u for u in b.units if u.sid == "319884"][0]
+    ally = [u for u in b.units if u.sid == "319150" and u.side == "A"][0]
+    b._fire("battle_start", fn)
+    check("泯灭无生·法纳斯: 进战获得[战略闪避]标记且未通灵/通灵技能倍率100%/200%",
+          fn.flags.get("战略闪避") == 1
+          and sp["319884"]["normal"]["mult"] == 1.0
+          and sp["319884"]["transformed_skills"]["normal"]["mult"] == 2.0
+          and sp["319885"]["transformed_skills"]["super"]["mult"] == 2.0,
+          str(fn.flags))
+    b._fire("after_transmigrate", fn, {"consumed": 12})
+    check("泯灭无生·法纳斯: 通灵后令站位最后1位存活友军获得[连携]",
+          ally.used.get("_links") == 1 and b.link_gained["A"] == 1,
+          f"{ally.used.get('_links')} {b.link_gained['A']}")
+
+    # 319928 修尔：英雄技全阵增益+元素活化神暗+10%/-10%；≥5神暗/神无极前3回合给血月君临；超杀后闪避预备转激活
+    b = Battle(rules, {}, [(0, "319928"), (1, "319150"), (2, "319884"), (3, "319968"), (4, "319966"), (5, "319992")],
+               [(4, "319150")], max_rounds=4)
+    for u in b.units:
+        tank(u)
+    xiu = [u for u in b.units if u.sid == "319928"][0]
+    ally = [u for u in b.units if u.sid == "319150" and u.side == "A"][0]
+    foe = [u for u in b.units if u.sid == "319150" and u.side == "B"][0]
+    b._fire("battle_start", xiu)
+    check("夜影狼主·修尔: 英雄技全阵+50000/+25%/-20%，神暗元素活化+10%/-10%",
+          abs(ally.st["pa"] - (sp["319150"]["stats"]["pa"] + 50000)) < 1
+          and abs(xiu.mod_sum("dealt", 1) - 0.35) < 1e-6
+          and abs(xiu.mod_sum("taken", 1) + 0.3) < 1e-6,
+          f"{ally.st['pa']} {xiu.mod_sum('dealt', 1)} {xiu.mod_sum('taken', 1)}")
+    b.round = 1
+    b._fire("round_start", xiu)
+    check("夜影狼主·修尔: 神暗/神无极≥5 前3大回合开始全阵获2次血月君临",
+          xiu.flags.get("血月君临") == 2 and ally.flags.get("血月君临") == 2,
+          f"{xiu.flags.get('血月君临')} {ally.flags.get('血月君临')}")
+    b.round = 4
+    b._fire("round_start", xiu)
+    check("夜影狼主·修尔: 第4大回合起不再获得血月君临",
+          xiu.flags.get("血月君临") == 2, str(xiu.flags.get("血月君临")))
+    b.round = 2
+    b._fire("after_act", xiu, {"kind": "super", "target": foe, "targets": [foe]})
+    b.round = 3
+    b._fire("round_start", xiu)
+    check("夜影狼主·修尔: 超杀后预备战略闪避，下1大回合开始转为激活",
+          xiu.flags.get("战略闪避预备", 0) == 0
+          and xiu.flags.get("战略闪避激活", 0) == 2,
+          f"{xiu.flags.get('战略闪避预备', 0)} {xiu.flags.get('战略闪避激活', 0)}")
+
+    # 319992 修尔：超杀前给目标同横排生命上限最低者疗愈衰减60%；超杀后3回合每回合给全阵400闪避灵力
+    b = Battle(rules, {}, [(0, "319992"), (1, "319150")],
+               [(0, "319314"), (1, "319150"), (2, "320229")], max_rounds=3)
+    for u in b.units:
+        tank(u)
+    xiu = [u for u in b.units if u.sid == "319992"][0]
+    ally = [u for u in b.units if u.sid == "319150" and u.side == "A"][0]
+    e0 = [u for u in b.units if u.sid == "319314"][0]
+    e1 = [u for u in b.units if u.sid == "319150" and u.side == "B"][0]
+    e2 = [u for u in b.units if u.sid == "320229"][0]
+    e1.st["life"] = 1.0e6
+    e1.hp = 1.0e6
+    b._fire("before_act", xiu, {"kind": "super", "target": e0, "targets": [e0]})
+    check("弑灭魔神·修尔: 超杀前令目标同横排生命上限最低者获疗愈衰减60%",
+          len(e1.heal_decay) == 1 and abs(e1.heal_decay[0][0] - 0.6) < 1e-6
+          and len(e0.heal_decay) == 0 and len(e2.heal_decay) == 0,
+          f"{e1.heal_decay} {e0.heal_decay}")
+    b._fire("after_act", xiu, {"kind": "super", "target": e0, "targets": [e0]})
+    for _ in range(3):
+        b._fire("round_end", xiu)
+    check("弑灭魔神·修尔: 超杀后3个完整回合结束每回合全阵获400闪避灵力",
+          xiu.flags.get("闪避灵力补给", 0) == 0
+          and xiu.flags.get("闪避灵力") == 1200 and ally.flags.get("闪避灵力") == 1200,
+          f"{xiu.flags.get('闪避灵力补给', 0)} {xiu.flags.get('闪避灵力')} {ally.flags.get('闪避灵力')}")
+
+    # 319697/319698 无敌：12魂按出手目标数回魂；超级目标4位合计600%；攻击逆克制不减伤；分支无敌之力
+    check("无上鏖锋/绝武·无敌: 超杀4位合计600%且逆克制伤害不减少",
+          sp["319697"]["super"]["split_total"] == 6.0
+          and sp["319697"]["super"]["targets"] == 4
+          and sp["319697"].get("no_disadvantage") is True
+          and sp["319698"].get("no_disadvantage") is True,
+          str(sp["319697"]["super"]))
+    b = Battle(rules, {}, [(0, "319697")],
+               [(0, "319150"), (1, "319314"), (2, "319150"), (3, "319314"), (4, "319150")],
+               max_rounds=2)
+    for u in b.units:
+        tank(u)
+    wu = [u for u in b.units if u.sid == "319697"][0]
+    b.round = 1
+    b._take_turn(wu)
+    check("无上鏖锋·无敌: 己阵出手目标数1 → 通灵之魂+1",
+          wu.soul == 1, str(wu.soul))
+    wu.soul = 0
+    b.round = 2
+    b._take_turn(wu)
+    check("无上鏖锋·无敌: 超杀4目标（敌阵5位）→ 4+2=6魂，未全打不加2",
+          wu.soul == 6, str(wu.soul))
+
+    b = Battle(rules, {}, [(0, "319698")], [(0, "319150"), (1, "319314"), (2, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    wu = [u for u in b.units if u.sid == "319698"][0]
+    b.round = 1
+    b._fire("round_start", wu)
+    check("无上绝武·无敌: 大回合开始获得2点无敌之力", wu.flags.get("无敌之力") == 2,
+          str(wu.flags.get("无敌之力")))
+    b._fire("before_act", wu, {"kind": "normal", "target": None, "targets": []})
+    check("无上绝武·无敌: 无敌之力分支（无死亡）消耗1点获广域打击2+400暴击之力",
+          wu.flags.get("无敌之力") == 1 and wu.flags.get("wide_strike") == 2
+          and wu.flags.get("暴击之力") == 450,
+          f"{wu.flags}")
+    wu.flags["wide_strike"] = 2
+    tg = b._pick_targets(wu, sp["319698"]["normal"])
+    check("引擎: [广域打击·2]令本次出手目标数+2",
+          len(tg) == 3, str(len(tg)))
+    b.units[1].alive = False  # 敌阵有死亡精灵
+    b.round = 2
+    b._fire("round_start", wu)
+    wu.flags["wide_strike"] = 0
+    b._fire("before_act", wu, {"kind": "normal", "target": None, "targets": []})
+    check("无上绝武·无敌: 敌阵有死亡精灵时改获暴伤提升40%与400暴击之力",
+          wu.flags.get("无敌之力") == 2 and wu.flags.get("暴伤提升·40%") == 1
+          and wu.flags.get("wide_strike", 0) == 0,
+          str(wu.flags))
+
+    # 319245/319246 昆仑：14? 12魂按完整回合全阵合计出手次数回魂；昆仑之力连携；超杀二段连击+15%毁灭伤害
+    check("创迹清玄/创界神玄·昆仑: 12魂与二段连击额外行动上限2",
+          sp["319245"]["soul"]["threshold"] == 12
+          and sp["319245"]["soul"]["round_end_team_actions"]["tiers"] == [0, 0, 2, 5, 8, 12]
+          and sp["319245"].get("extra_action_cap") == 2,
+          str(sp["319245"].get("soul")))
+    b = Battle(rules, {}, [(0, "319245"), (1, "319314")], [(0, "320023"), (1, "319150"), (2, "319314")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    kl = [u for u in b.units if u.sid == "319245"][0]
+    b.round = 1
+    b._fire("round_start", kl)
+    check("创迹清玄·昆仑: 大回合开始获得2点昆仑之力", kl.flags.get("昆仑之力") == 2,
+          str(kl.flags.get("昆仑之力")))
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("before_act", kl, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("创迹清玄·昆仑: 己阵存活少于敌阵时消耗1点昆仑之力获1次连携（每回合1次）",
+          kl.flags.get("昆仑之力") == 1 and kl.used.get("_links") == 1
+          and b.link_gained["A"] == 1,
+          f"{kl.flags.get('昆仑之力')} {kl.used.get('_links')}")
+    b._fire("before_act", kl, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("创迹清玄·昆仑: 昆仑之力连携每完整回合仅触发1次",
+          kl.flags.get("昆仑之力") == 1, str(kl.flags.get("昆仑之力")))
+    b._fire("after_act", kl, {"kind": "super", "target": foe, "targets": [foe]})
+    hp_before = foe.hp
+    b._fire("after_act", kl, {"kind": "super", "target": foe, "targets": [foe]})
+    check("创迹清玄·昆仑: 超杀后获二段连击（extra_actions +2，每回合1次）且攻击后15%毁灭伤害",
+          kl.flags.get("extra_actions") == 2 and
+          abs((hp_before - foe.hp) - 0.15 * kl.top_atk()) < 1,
+          f"{kl.flags.get('extra_actions')} {hp_before - foe.hp:.0f} vs {0.15 * kl.top_atk():.0f}")
+
+    # 昆仑通灵技按完整回合全阵合计出手次数回魂：4 次 = 8 魂；5 次 = 12 魂并通灵
+    b = Battle(rules, {}, [(0, "319245")], [(0, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    kl = [u for u in b.units if u.sid == "319245"][0]
+    kl.used["_acts:1"] = 4
+    b.round = 1
+    b._round_end()
+    check("创迹清玄·昆仑: 完整回合全阵合计出手4次 → 通灵之魂+8",
+          kl.soul == 8, str(kl.soul))
+    b = Battle(rules, {}, [(0, "319245")], [(0, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    kl = [u for u in b.units if u.sid == "319245"][0]
+    kl.used["_acts:1"] = 5
+    b.round = 1
+    b._round_end()
+    check("创迹清玄·昆仑: 完整回合全阵合计出手5次 → 12魂触发通灵",
+          kl.transformed and kl.soul == 0, f"{kl.transformed} {kl.soul}")
+
+    b = Battle(rules, {}, [(0, "319246")], [(0, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    kl = [u for u in b.units if u.sid == "319246"][0]
+    b.round = 1
+    b._fire("round_start", kl)
+    b.round = 2
+    b._fire("round_start", kl)
+    check("创界神玄·昆仑: 第1回合昆仑之力+2，第2回合起每回合+1",
+          kl.flags.get("昆仑之力") == 3, str(kl.flags.get("昆仑之力")))
+
+    # 319968/320227 弥梦离：普攻200%/超杀600%；超杀后降敌阵2魂；战略闪避激活时超杀前400暴击之力（只记flag）
+    b = Battle(rules, {}, [(0, "319968")], [(4, "320023"), (5, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    mm = [u for u in b.units if u.sid == "319968"][0]
+    sm = [u for u in b.units if u.sid == "320023"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    check("幽忆凝愁·弥梦离: 普攻/超杀倍率200%/600%且两形态同模型",
+          sp["319968"]["normal"]["mult"] == 2.0 and sp["319968"]["super"]["mult"] == 6.0
+          and sp["320227"]["normal"]["mult"] == 2.0 and sp["320227"]["super"]["mult"] == 6.0)
+    b._fire("battle_start", mm)
+    mm.flags["战略闪避激活"] = 1
+    b._fire("before_act", mm, {"kind": "super", "target": foe, "targets": [foe]})
+    check("幽忆凝愁·弥梦离: 战略闪避激活时超杀前获400暴击之力（flag 记录）",
+          mm.flags.get("暴击之力") == 400, str(mm.flags.get("暴击之力")))
+    sm.soul = 5
+    b._fire("after_act", mm, {"kind": "super", "target": foe, "targets": [foe]})
+    check("幽忆凝愁·弥梦离: 超杀后降低敌阵2点通灵之魂", sm.soul == 3, str(sm.soul))
+
+    # 318786 黄金：超级英雄技全属性+25000/生命+50000/+25%/-20%；受伤-45%；超杀后下1位神攻神攻获连携(3次)
+    b = Battle(rules, {}, [(0, "318786"), (1, "319314")], [(4, "319150")], max_rounds=2)
+    hj = [u for u in b.units if u.sid == "318786"][0]
+    ag = [u for u in b.units if u.sid == "319314"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", hj)
+    check("灼灼此夜·黄金: 英雄技全属性+25000/生命+50000/+25%/-20%，自身受伤-45%",
+          abs(ag.st["pa"] - (sp["319314"]["stats"]["pa"] + 25000)) < 1
+          and abs(ag.st["speed"] - (sp["319314"]["stats"]["speed"] + 25000)) < 1
+          and abs(hj.st["life"] - (sp["318786"]["stats"]["life"] + 50000)) < 1
+          and abs(ag.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and abs(hj.mod_sum("taken", 1) + 0.65) < 1e-6,
+          f"{ag.st['pa']} {hj.mod_sum('taken', 1)}")
+    check("灼灼此夜·黄金: 下1位神攻角色存在", "神攻" in ag.role, ag.role)
+    b.round = 2
+    for _ in range(4):
+        b._fire("after_act", hj, {"kind": "super", "target": foe, "targets": [foe]})
+    check("灼灼此夜·黄金: 超杀后给下1位神攻连携，至多触发3次",
+          ag.used.get("_links") == 3, str(ag.used.get("_links")))
+
     print()
     print()
     if FAILS:
