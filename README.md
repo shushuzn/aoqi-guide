@@ -68,6 +68,9 @@ python3 -m http.server 8080 --directory docs
 │   ├── check_data.py        # 校验仓库 JSON 数据可解析
 │   ├── export_modeled.py    # 从 sim/models 导出已建模精灵 id 列表（「我的精灵」候选池用）
 │   ├── test_aoqi_gui.py     # 可视化服务动作与文本定位回归测试
+│   ├── test_aoqi_scan.py    # 账号扫描 / 候选池 / 实际面板回归测试
+│   ├── test_aoqi_api.py     # 游戏接口目录与请求构造回归测试
+│   ├── aoqi-api.py          # 游戏 H5 接口统一包装：接口目录、实时调用、事件 / 回调
 │   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
 │   └── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
@@ -97,7 +100,8 @@ python3 -m http.server 8080 --directory docs
     │   │   └── api-extra.json       # 官方接口额外记录
     │   ├── thumbs/<bucket>/<id>.webp  # 官方头图（WebP）
     │   ├── spirits-avatars.json     # 截图识精灵头像指纹库
-    │   └── modeled-sids.json        # 已建模精灵 id 列表（「我的精灵」导出候选池用）
+    │   ├── modeled-sids.json        # 已建模精灵 id 列表（「我的精灵」导出候选池用）
+    │   └── aqlib-api.json           # 游戏 H5 接口目录：服务 / 方法签名 / 属性 / 事件常量
     ├── icon.svg
     └── .nojekyll
 ```
@@ -260,6 +264,36 @@ python3 scripts/aoqi-gui.py --port 8765 --boot-wait 19
 - `POST /relogin`：重建会话；若检测到「其他地方登录」「连接被断开」「带出了奥奇世界」等提示，会话会自动锁定并拒绝后续动作和自动重登，确认账号空闲后传 `{"force": true}` 才允许重新登录。
 - 安全默认值：每次动作后默认读取画面文本树做掉线检测（`--no-kick-check` 可关闭）；只绑定 `127.0.0.1`；不把 `h5_auth_sid` 写入磁盘；凭据仅读取已被 `.gitignore` 忽略的 `.aoqi-login/account.json`。
 - 回归测试：`python3 scripts/test_aoqi_gui.py` 覆盖同名文本区域消歧、搜索框动作、分步拖拽与掉线检测等纯 Python 逻辑。
+
+### 游戏接口包装（可选，本地调试）
+
+`scripts/aoqi-api.py` 把游戏 H5 前端 `AQLib.ServiceContainer` 下的服务统一包装：接口目录 `docs/data/aqlib-api.json` 记录各服务的方法签名、属性与事件常量，运行时可经 CDP 复用虚拟屏里已登录的游戏页面，按 `服务.方法` 直接调用，无需每次临时探测或重新登录。接口目录可随时用 `dump-catalog` 从运行中的游戏页面重建。
+
+```sh
+# 离线查询接口（不需要浏览器）
+python3 scripts/aoqi-api.py list --filter Pet
+python3 scripts/aoqi-api.py list --methods --filter viewSinglePet
+python3 scripts/aoqi-api.py describe PetDataService getMyPets
+python3 scripts/aoqi-api.py events --namespace PetDataEvent
+
+# 实时调用（默认连接 http://127.0.0.1:9333，也可用 --cdp 或 AOQI_CDP 指定）
+python3 scripts/aoqi-api.py call PetDataService.getMyPets 0 false --max-depth 2 --out /tmp/my-pets.json
+python3 scripts/aoqi-api.py call PetDataService.viewSinglePet 314092 --event view_single_pet --out /tmp/pet.json
+python3 scripts/aoqi-api.py call PetWarehouseService.viewAllPetInWarehouse --callback --out /tmp/warehouse.json
+python3 scripts/aoqi-api.py get FormationService.formationBattlePower
+
+# 从运行中的页面重新生成接口目录
+python3 scripts/aoqi-api.py dump-catalog
+```
+
+- 参数按 JSON 字面量解析（`0`、`false`、`null`、`["x"]`、`{"k":1}`），解析失败则按普通字符串传入；也可用 `--json-args '[...]'` 一次给出参数数组。
+- 返回统一为 `{"ok": true, "value": ...}` 或 `{"ok": false, "error": ...}`；`viewSinglePet` 这类结果靠事件回传的方法用 `--event <事件名>`，回调式方法用 `--callback`（默认把回调追加到参数末尾，可用 `--callback-at` 指定位置）；`--max-depth` / `--max-keys` 控制序列化深度与数量，结果可用 `--out` 写到仓库外。
+- 返回对象会同时读取实例的公开 getter（如精灵的 `id`、`raceId`、`name`、`battleProperty`）；确需查看下划线内部字段时加 `--include-private`。
+- 默认只做只读查询；会改变账号状态的方法（放生、转移、治疗、上阵、领取等）必须由用户明确要求后再调用，养成仍按游戏内可视化流程操作。
+- `--headless` 会使用保存的账号凭据另起无头浏览器，可能顶掉现有登录会话，非必要不要使用。
+- 批量调用请控制节奏（相邻请求间隔约 1 秒），游戏服务端对高频请求有限频。
+- Python 中可 `importlib` 加载后使用：`with client:` 内通过 `client.PetDataService.getMyPets(0, False)`、`client.FormationService.get("formationBattlePower")` 调用；`--catalog` 可指定其它接口目录文件。
+- 回归测试：`python3 scripts/test_aoqi_api.py` 覆盖接口目录结构、参数解析与请求构造。
 
 ## 布阵求解器（sim/）
 

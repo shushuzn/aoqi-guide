@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""scripts/aoqi-api.py 接口目录、参数解析与请求构造的离线回归测试。"""
+from __future__ import annotations
+
+import importlib.util
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_api():
+    spec = importlib.util.spec_from_file_location("aoqi_api_for_test", os.path.join(HERE, "aoqi-api.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_catalog_contains_core_interfaces():
+    mod = load_api()
+    cat = mod.load_catalog()
+    assert cat["schema"] == "aqlib-api/1"
+    pds = cat["services"]["PetDataService"]["methods"]
+    for name in ("getMyPets", "viewSinglePet", "getMyPetByPetId"):
+        assert name in pds, name
+    assert "e" in pds["viewSinglePet"]["params"]
+    assert "viewAllPetInWarehouse" in cat["services"]["PetWarehouseService"]["methods"]
+    assert "formationBattlePower" in cat["services"]["FormationService"]["properties"]
+    assert cat["events"]["PetDataEvent"]["VIEW_SINGLE_PET"] == "view_single_pet"
+    meta = mod.catalog_describe(cat, "PetDataService", "viewSinglePet")
+    assert meta["kind"] == "method" and meta["name"] == "viewSinglePet"
+    prop = mod.catalog_describe(cat, "FormationService", "formationBattlePower")
+    assert prop["kind"] == "property" and prop["type"] == "getter"
+    for name in ("PetDataService", "FormationService"):
+        assert name in cat["declared"]
+    try:
+        mod.catalog_describe(cat, "NoSuchService")
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("未知服务应抛 SystemExit")
+    print("  ok  接口目录包含核心服务、属性与事件常量")
+
+
+def test_parse_cli_arg():
+    mod = load_api()
+    assert mod.parse_cli_arg("0") == 0
+    assert mod.parse_cli_arg("false") is False
+    assert mod.parse_cli_arg("null") is None
+    assert mod.parse_cli_arg('"123"') == "123"
+    assert mod.parse_cli_arg("abc") == "abc"
+    assert mod.parse_cli_arg('{"a": [1, 2]}') == {"a": [1, 2]}
+    assert mod.parse_cli_arg("[]") == []
+    print("  ok  parse_cli_arg 优先按 JSON 字面量解析，失败回退字符串")
+
+
+def test_parse_target():
+    mod = load_api()
+    assert mod.parse_target("PetDataService.getMyPets") == ("PetDataService", "getMyPets")
+    try:
+        mod.parse_target("PetDataService")
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("缺少点号应抛 SystemExit")
+    print("  ok  parse_target 拆分服务与方法")
+
+
+def test_build_request_modes():
+    mod = load_api()
+    req = mod.build_request("PetDataService", "getMyPets", [0, False])
+    assert req == {
+        "action": "call", "service": "PetDataService", "method": "getMyPets",
+        "args": [0, False], "waitFor": "return", "timeoutMs": 10000,
+    }, req
+    req = mod.build_request("PetWarehouseService", "viewAllPetInWarehouse", [], callback=True)
+    assert req["waitFor"] == "callback" and req["callback"] is True and "callbackAt" not in req
+    req = mod.build_request("SomeService", "m", [1], callback=True, callback_at=0, event="evt")
+    assert req["waitFor"] == "any" and req["callbackAt"] == 0 and req["event"] == "evt"
+    req = mod.build_request("PetDataService", "viewSinglePet", [314092], event="view_single_pet",
+                            timeout_ms=15000, max_depth=3, max_keys=80)
+    assert req["waitFor"] == "event" and req["timeoutMs"] == 15000 and req["maxDepth"] == 3 and req["maxKeys"] == 80
+    req = mod.build_request("FormationService", "formationBattlePower", action="get")
+    assert req == {"action": "get", "service": "FormationService", "name": "formationBattlePower"}
+    req = mod.build_request("FormationService", "formationBattlePower", action="get",
+                            include_private=True, max_depth=2)
+    assert req["includePrivate"] is True and req["maxDepth"] == 2
+    print("  ok  build_request 构造 return/callback/event/get 请求")
+
+
+def test_events_filter_and_offline_client():
+    mod = load_api()
+    cat = mod.load_catalog()
+    ev = mod.catalog_events(cat)
+    assert "PetDataEvent" in ev
+    filtered = mod.catalog_events(cat, None, "view_single")
+    assert filtered["PetDataEvent"] == {"VIEW_SINGLE_PET": "view_single_pet"}
+    assert mod.catalog_events(cat, "PetDataEvent") == {"PetDataEvent": ev["PetDataEvent"]}
+    client = mod.AQLibClient()
+    assert "viewSinglePet" in client.catalog_methods("PetDataService")
+    meta = client.describe("PetDataService", "getMyPets")
+    assert meta["kind"] == "method" and meta["params"]
+    proxy = client.service("PetDataService")
+    assert proxy.name == "PetDataService"
+    assert "getMyPets" in dir(proxy)
+    try:
+        proxy.getMyPets(0, False)
+    except RuntimeError as exc:
+        assert "尚未连接" in str(exc)
+    else:
+        raise AssertionError("未连接时调用应抛 RuntimeError")
+    print("  ok  events 过滤与离线客户端接口元数据")
+
+
+def main():
+    test_catalog_contains_core_interfaces()
+    test_parse_cli_arg()
+    test_parse_target()
+    test_build_request_modes()
+    test_events_filter_and_offline_client()
+    print("全部通过 ✓")
+
+
+if __name__ == "__main__":
+    main()

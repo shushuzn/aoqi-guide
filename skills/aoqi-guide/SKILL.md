@@ -24,6 +24,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `docs/` | GitHub Pages 静态站与生成数据（`docs/data/`） |
 | `scripts/archive_spirits.py`、`scripts/archive_avatars.py` | 图鉴存档与头像指纹的抓取/构建脚本 |
 | `scripts/aoqi-scan.py` | 读取账号拥有精灵、实际六维面板与昵称卡，生成 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json` |
+| `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
 | `scripts/export_modeled.py` | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` |
 | `sim/engine.py` | 确定性战斗引擎与技能 op 集合 |
@@ -56,6 +57,21 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - 账号养成（升级、星神、星轮等）只做用户点名的项目，不碰年费福利或其它活动；必须走可视化/computer use，不向游戏注入脚本或翻活动接口。
 - 出现“用户名在其他地方登录 / 连接被断开 / 一股神秘力量将你带出”等掉线提示时，立即停止操作，不自动重登抢号。
 - 账号养成完成后汇报战力与消耗；进化/挑战类任务必须从“精灵图鉴 → 获得方式 → 挑战”进入，不找其它活动入口。
+
+## 接口查询与调用（aoqi-api.py）
+
+- 需要查游戏里有哪些服务、方法、属性或事件常量时，先查现成接口目录 `docs/data/aqlib-api.json`，不要临时写探测脚本：
+  ```bash
+  python3 scripts/aoqi-api.py list --filter <关键词>
+  python3 scripts/aoqi-api.py list --methods --filter <关键词>
+  python3 scripts/aoqi-api.py describe <Service> [method]
+  python3 scripts/aoqi-api.py events --namespace <XxxEvent>
+  ```
+- 实时调用走 `call <Service>.<method> [参数...]` 或 `get <Service>.<property>`；事件回传的方法用 `--event <事件名>`（如 `viewSinglePet` + `view_single_pet`），回调式方法用 `--callback`（可加 `--callback-at`）。参数按 JSON 字面量解析，结果用 `--out` 写到仓库外临时路径。Python 侧可 `importlib` 加载后 `with api.connect() as client:`，用 `client.<服务>.<方法>(...)`。
+- 默认经 `--cdp http://127.0.0.1:9333`（或 `AOQI_CDP`）复用虚拟屏已登录页面，不重新登录；`--headless` 会重新换会话并可能顶掉现有登录，非必要不要用。
+- 只读查询可直接做；会改变账号状态的接口（放生、转移、治疗、上阵、领取、购买、活动领取等）必须用户点名后才可调用，养成仍走可视化固定流程，不主动翻活动接口。
+- 批量调用要控制节奏（相邻请求至少间隔约 1 秒），避免服务端限频导致回调超时；创建、删除、切换类操作不要拿来试探。
+- 接口目录过期或服务有变动时，用 `python3 scripts/aoqi-api.py dump-catalog` 从运行中的页面重建 `docs/data/aqlib-api.json`，再按推送流程提交。目录只含公开方法名与事件常量，调用结果和账号数据不入库。
 
 ## 改引擎或求解器
 

@@ -19,6 +19,7 @@ js-check:
 test:
 	$(PYTHON) scripts/test_aoqi_gui.py
 	$(PYTHON) scripts/test_aoqi_scan.py
+	$(PYTHON) scripts/test_aoqi_api.py
 	$(PYTHON) sim/test_sim.py
 
 data-check:

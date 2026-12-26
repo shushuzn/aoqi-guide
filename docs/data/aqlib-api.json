@@ -1,0 +1,11407 @@
+{
+ "schema": "aqlib-api/1",
+ "generatedAt": "2026-12-26T12:36:30Z",
+ "source": "live-h5",
+ "url": "https://aoqi.100bt.com/h5/index.html?gId=7",
+ "declared": [
+  "ActivityService",
+  "AmountUpdateService",
+  "AntiAddictionService",
+  "AoQiH5Charge",
+  "AoqiGrowthService",
+  "AppService",
+  "ArenaService",
+  "AstrolabeService",
+  "AvatarService",
+  "BattleBackgroundService",
+  "BattleBarrageService",
+  "BattleCardFaceService",
+  "BattleConfig",
+  "BattleLoadingStyleService",
+  "BattleService",
+  "BestPerfectPetService",
+  "BookService",
+  "BuddyListService",
+  "BuddyService",
+  "BuyBackService",
+  "BuyMaterialService",
+  "BuyOtherClothService",
+  "CarnivalRunService",
+  "CarryService",
+  "ChallengeGuideService",
+  "ChangePetSkinService",
+  "ChatBubbleService",
+  "ChatEmojiService",
+  "ChatService",
+  "ClothesService",
+  "CommonConstants",
+  "CommonHud",
+  "ConfigureFormation",
+  "ControlBarService",
+  "DailyTaskService",
+  "DianFengPerfectPetService",
+  "DoubleIncomeService",
+  "DragonSoulService",
+  "Equipment4PetItemService",
+  "Equipment4PetService",
+  "ExtMonitorPanel",
+  "FaceService",
+  "FarmInterfaceService",
+  "FarmPlantService",
+  "FarmSeedShopService",
+  "FarmService",
+  "FishService",
+  "FlowerService",
+  "FormationPanelService",
+  "FormationPanelServiceV3",
+  "FormationService",
+  "GeniusReformService",
+  "GetMaterialDataService",
+  "GetMaterialOutputService",
+  "GodAttributes",
+  "GoldPerfectPetService",
+  "GoodsService",
+  "HonorMedalService",
+  "HudService",
+  "IdealPetService",
+  "InteractHelper",
+  "ItemPushService",
+  "ItemService",
+  "LeagueItemService",
+  "LeagueRentService",
+  "LeagueService",
+  "LegendItemService",
+  "LegendService",
+  "LoginService",
+  "MarqueeService",
+  "MaterialFactory",
+  "MaterialGetPanel",
+  "MaterialUseService",
+  "MaterialViewLoader",
+  "MoneyService",
+  "MultipleFormPetService",
+  "NNameCardService",
+  "NavigateService",
+  "NewDiamondTask",
+  "NickNameCardService",
+  "NobleScoreService",
+  "NpcService",
+  "OfflineMsgService",
+  "OpenablePackageService",
+  "PackService",
+  "PetBadgeService",
+  "PetCollection",
+  "PetDataService",
+  "PetDictionaryDataService",
+  "PetExpPoolService",
+  "PetFlauntService",
+  "PetIconService",
+  "PetPackageService",
+  "PetWarehouseService",
+  "PlantItemService",
+  "PlantSeedService",
+  "PlantService",
+  "PokemonService",
+  "PrettyImpressService",
+  "ProficientService",
+  "ProficientTreasuryService",
+  "PromoteNewbieService",
+  "QualifyingCompetitionService",
+  "QuestionBankService",
+  "RandomGuardStoneService",
+  "RelationService",
+  "RentPetService",
+  "RideItemCardService",
+  "RidePetCardService",
+  "RideSealCardService",
+  "RideService",
+  "RobotAssistService",
+  "SacredEquipmentService",
+  "SeasonService",
+  "SecondPasswordService",
+  "SequenceHandleService",
+  "StarGodItemService",
+  "StarGodService",
+  "StrengthenComboService",
+  "SummonService",
+  "SuperStarService",
+  "Survey",
+  "TalkService",
+  "TaskHelper",
+  "TaskService",
+  "TiebaService",
+  "TitleService",
+  "UserBuffService",
+  "UserCardService",
+  "UserCardSkinService",
+  "UserDataService",
+  "UserNameManager",
+  "VipGiftService",
+  "VipService",
+  "WeChatService",
+  "WealthManagerService",
+  "WebChargeService",
+  "YearPay"
+ ],
+ "services": {
+  "ActivityService": {
+   "methods": {
+    "checkActivityIsBlocked": {
+     "params": [
+      "e"
+     ]
+    },
+    "getActivityData": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBlockedActivityDesc": {
+     "params": [
+      "e"
+     ]
+    },
+    "getCurrentVersion": {
+     "params": []
+    },
+    "getSceneObject": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "hasActivityConfig": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "loadActInContainer": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "a=null",
+      "s=!1"
+     ]
+    },
+    "loadAndInitNormalActivity": {
+     "params": [
+      "e",
+      "t=null",
+      "i=!1"
+     ]
+    },
+    "onSceneDispose": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSceneRender": {
+     "params": [
+      "e"
+     ]
+    },
+    "setActOnlineState": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "setActivityData": {
+     "params": [
+      "e",
+      "t"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "AmountUpdateService": {
+   "methods": {
+    "addUserMaterial": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getAddMaterialFailDatas": {
+     "params": [
+      "e"
+     ]
+    },
+    "getAddMaterialFailToMailDatas": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialService": {
+     "params": [
+      "e"
+     ]
+    },
+    "getServerMaterialKey": {
+     "params": []
+    },
+    "getServerMaterialValue": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "onAmountUpdated": {
+     "params": [
+      "e"
+     ]
+    },
+    "onReachMax": {
+     "params": [
+      "e"
+     ]
+    },
+    "onReachMaxToMail": {
+     "params": [
+      "e"
+     ]
+    },
+    "updateAmount": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "cannotAddMaterialObj": "object",
+    "cannotAddMaterialObjToMail": "object",
+    "key": "number",
+    "obj": "object"
+   }
+  },
+  "AntiAddictionService": {
+   "methods": {
+    "checkIsLimitOnlineTime": {
+     "params": []
+    },
+    "checkIsOverHalfTime": {
+     "params": [
+      "e=!1"
+     ]
+    },
+    "clearLeftMinue2handler": {
+     "params": []
+    },
+    "clearTimer": {
+     "params": []
+    },
+    "getAvailableTime": {
+     "params": []
+    },
+    "getOnlineTime": {
+     "params": []
+    },
+    "getOnlineTimeInSec": {
+     "params": []
+    },
+    "halfBonusHandler": {
+     "params": []
+    },
+    "handleHalfTimeAndVeryTired": {
+     "params": []
+    },
+    "handleOnlyVeryTired": {
+     "params": []
+    },
+    "handlePopTipsFlow": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "initOneSecTimer": {
+     "params": []
+    },
+    "isHoliday": {
+     "params": []
+    },
+    "isOverHalfTime": {
+     "params": []
+    },
+    "maxAvailableTime": {
+     "params": []
+    },
+    "noBonusHandler": {
+     "params": []
+    },
+    "onAntiShiftGear": {
+     "params": [
+      "e"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onLogin": {
+     "params": [
+      "e"
+     ]
+    },
+    "onStartAvaTime": {
+     "params": [
+      "e"
+     ]
+    },
+    "onStopAvaTime": {
+     "params": [
+      "e"
+     ]
+    },
+    "showAntiPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showComicHandler": {
+     "params": []
+    },
+    "showCountDialog": {
+     "params": [
+      "e"
+     ]
+    },
+    "startAvailableTime": {
+     "params": []
+    },
+    "stopAvailableTime": {
+     "params": []
+    },
+    "tenMinHandler": {
+     "params": []
+    },
+    "updateLeftTime": {
+     "params": []
+    }
+   },
+   "properties": {
+    "HOLIDAY_HALF_TIME": "number",
+    "WORK_DAY_HALF_TIME": "number",
+    "isOverHalfTimeEnable": "getter",
+    "notHolidayAndFridayAndInWorkTimePeriod": "getter",
+    "notHolidayAndMonday2Thursday": "getter",
+    "notHolidayAndMonday2ThursdayAndInWorkTimePeriod": "getter",
+    "state": "getter"
+   }
+  },
+  "AstrolabeService": {
+   "methods": {
+    "getAstrolabeBasicBuff": {
+     "params": [
+      "e"
+     ]
+    },
+    "getAstrolabeView": {
+     "params": [
+      "e",
+      "t=null",
+      "i=null",
+      "a=null"
+     ]
+    },
+    "getBattleProperty": {
+     "params": [
+      "e"
+     ]
+    },
+    "getTraceDefine": {
+     "params": [
+      "e"
+     ]
+    },
+    "getTraceSlotIcon": {
+     "params": [
+      "e",
+      "t=!1",
+      "i=null"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isPetAlreadyLightAll": {
+     "params": [
+      "e",
+      "t=!1"
+     ]
+    },
+    "isPetNeedLightAll": {
+     "params": [
+      "e"
+     ]
+    },
+    "showBreakthroughPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showLightAllPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showOperationPanel": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "AvatarService": {
+   "methods": {
+    "getAlbumAvatarProxy": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getFullAvatar": {
+     "params": [
+      "e=100",
+      "t=100",
+      "i=null",
+      "a=!0",
+      "s=!0",
+      "n=null",
+      "l=null"
+     ]
+    },
+    "getHeadIcon": {
+     "params": [
+      "e=null",
+      "t=null",
+      "i=0",
+      "a=!1",
+      "s=!0",
+      "n=!1",
+      "l=!1",
+      "r=-1"
+     ]
+    },
+    "getHeadIconByAvtarInfo": {
+     "params": [
+      "e",
+      "t=0",
+      "i=!1",
+      "a=!0",
+      "s=!1",
+      "n=!1",
+      "l=-1"
+     ]
+    },
+    "getMultiClothesView": {
+     "params": [
+      "e",
+      "t",
+      "i=100",
+      "a=100",
+      "s=!0",
+      "n=null",
+      "l=!1"
+     ]
+    },
+    "getSceneAvatarProxy": {
+     "params": []
+    },
+    "getSp": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s=!0",
+      "n=!0",
+      "l=null",
+      "r=null",
+      "o=!1"
+     ]
+    },
+    "getSuitView": {
+     "params": [
+      "e",
+      "t",
+      "i=100",
+      "a=100",
+      "s=!0",
+      "n=null",
+      "l=!1"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "onParseComplete": {
+     "params": []
+    },
+    "onParseError": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {
+    "clothesService": "object"
+   }
+  },
+  "BattleBackgroundService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getAllBackground": {
+     "params": []
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getDisplayPreference": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getTinyView": {
+     "params": [
+      "e",
+      "t=null",
+      "i=0",
+      "a=0"
+     ]
+    },
+    "getUseBackground": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "goGet": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasBackgroundData": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasObtained": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "initUse": {
+     "params": []
+    },
+    "isBgChoose": {
+     "params": [
+      "e"
+     ]
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onLoadData": {
+     "params": [
+      "e"
+     ]
+    },
+    "pushChosen": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setChooseGround": {
+     "params": [
+      "e"
+     ]
+    },
+    "setDisplayPreference": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setUse": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "showInContainer": {
+     "params": [
+      "e"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "chosenBgIds": "getter",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "BattleBarrageService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getAllItem": {
+     "params": []
+    },
+    "getBarrageRes": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=0",
+      "s=0",
+      "n=!0",
+      "l=null",
+      "r=null"
+     ]
+    },
+    "getCurBattleBarrageId": {
+     "params": []
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getItem": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getTinyView": {
+     "params": [
+      "e",
+      "t=null",
+      "i=0",
+      "a=0"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "gotoGet": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initConfig": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "initUse": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onLoadData": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setCurBattleBarrageId": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setUse": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "transformToClientId": {
+     "params": [
+      "e"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "curUseId": "getter",
+    "curUseIndex": "getter",
+    "daysMap": "array",
+    "isWatchMe": "accessor",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object",
+    "playSpeed": "accessor"
+   }
+  },
+  "BattleCardFaceService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "n",
+      "l",
+      "r"
+     ]
+    },
+    "getAllCardFace": {
+     "params": []
+    },
+    "getCardFaceData": {
+     "params": [
+      "e"
+     ]
+    },
+    "getCardFaceDefine": {
+     "params": [
+      "e"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getTinyView": {
+     "params": [
+      "e",
+      "t=null",
+      "i=0",
+      "a=0"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasObtained": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "initUse": {
+     "params": []
+    },
+    "isCardFaceChosen": {
+     "params": [
+      "e"
+     ]
+    },
+    "loadCardFaceFguiRes": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s"
+     ]
+    },
+    "loadCardFaceRes": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onLoadData": {
+     "params": [
+      "e"
+     ]
+    },
+    "pushChosen": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setChooseCardFace": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setUse": {
+     "params": [
+      "e"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setupAvatar": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showInContainer": {
+     "params": [
+      "e"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "OFFSET_X": "number",
+    "OFFSET_Y": "number",
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "hasFguiVer": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object",
+    "textPlayerNamePos": "array",
+    "textValuePos": "array"
+   }
+  },
+  "BattleLoadingStyleService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getAllStyle": {
+     "params": []
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getDisplayPreference": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getStyle": {
+     "params": [
+      "e"
+     ]
+    },
+    "getTinyView": {
+     "params": [
+      "e",
+      "t=null",
+      "i=0",
+      "a=0"
+     ]
+    },
+    "getUseStyle": {
+     "params": [
+      "e"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "initUse": {
+     "params": []
+    },
+    "isStyleChosen": {
+     "params": [
+      "e"
+     ]
+    },
+    "loadStyleRes": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onLoadData": {
+     "params": [
+      "e"
+     ]
+    },
+    "pushChosen": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setChooseStyle": {
+     "params": [
+      "e"
+     ]
+    },
+    "setDisplayPreference": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setUse": {
+     "params": [
+      "e"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "showInContainer": {
+     "params": [
+      "e"
+     ]
+    },
+    "showPanel": {
+     "params": []
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "DATA": "object",
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "BattleService": {
+   "methods": {
+    "checkCanFight": {
+     "params": [
+      "e=!1",
+      "t=null"
+     ]
+    },
+    "checkCanFightSeries": {
+     "params": [
+      "e"
+     ]
+    },
+    "checkIsFormationEmpty": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "checkIsFormationEmptyWithCallback": {
+     "params": [
+      "e"
+     ]
+    },
+    "getAvailableTime": {
+     "params": []
+    },
+    "getShowBuffStateByKey": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getSimpleResState": {
+     "params": []
+    },
+    "hasAvailableMonster": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "hasAvailableTime": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "isFighting": {
+     "params": []
+    },
+    "onBattleDispose": {
+     "params": [
+      "e"
+     ]
+    },
+    "playBattleFlow": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "playBattleResult": {
+     "params": [
+      "e",
+      "t=null",
+      "i=!1"
+     ]
+    },
+    "playBattleResultWithCallback": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "playBattleResultWithCallbackAndSetOperionVisible": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "a=!1"
+     ]
+    },
+    "playFlashBattle": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "setForceSimpleBattleRes": {
+     "params": [
+      "e"
+     ]
+    },
+    "setIsFighting": {
+     "params": [
+      "e"
+     ]
+    },
+    "setShowBuffStateByKey": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "setSimpleResState": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {
+    "isLowQuality": "accessor",
+    "noInitBattleRes": "accessor"
+   }
+  },
+  "BuddyListService": {
+   "methods": {
+    "init": {
+     "params": []
+    },
+    "showFriendManagementPanel": {
+     "params": []
+    },
+    "showPanel": {
+     "params": [
+      "e=s.default.BUDDY_LIST_PANEL",
+      "t=null"
+     ]
+    },
+    "showSelectBuddyPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "updateGroupRecord": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "updateRecords": {
+     "params": []
+    }
+   },
+   "properties": {
+    "fsController": "getter",
+    "sfController": "getter"
+   }
+  },
+  "BuddyService": {
+   "methods": {
+    "canGetTag": {
+     "params": []
+    },
+    "checkMyBuddyQuantity": {
+     "params": []
+    },
+    "deleteCloseFriend": {
+     "params": [
+      "e"
+     ]
+    },
+    "dispatchBuddyEventByETAndUN": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "finishBlockRequest": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getAllSpecialFriend": {
+     "params": []
+    },
+    "getAndUpdateBuddySign": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "getBlockList": {
+     "params": []
+    },
+    "getBuddy": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBuddyData": {
+     "params": []
+    },
+    "getBuddyList": {
+     "params": []
+    },
+    "getBuddyPermissionAcceptedList": {
+     "params": []
+    },
+    "getBuddyPermissionList": {
+     "params": []
+    },
+    "getBuddyPermissionListByType": {
+     "params": [
+      "e"
+     ]
+    },
+    "getCloseBuddyPermissionList": {
+     "params": []
+    },
+    "getCloseFriendList": {
+     "params": []
+    },
+    "getMyActiveDays": {
+     "params": []
+    },
+    "getMySign": {
+     "params": []
+    },
+    "getRecentContactsList": {
+     "params": []
+    },
+    "getSpecialBuddyPermissionList": {
+     "params": []
+    },
+    "getSpecialFriendList": {
+     "params": [
+      "e"
+     ]
+    },
+    "getTag": {
+     "params": []
+    },
+    "handleCloseFriendRequest": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "handleSpecialFriendRequest": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "hasGetTag": {
+     "params": []
+    },
+    "hasOpenCloseFriendOnlineRemind": {
+     "params": []
+    },
+    "impShowAddFriendPanel": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "initListener": {
+     "params": []
+    },
+    "isBlock": {
+     "params": [
+      "e"
+     ]
+    },
+    "isBuddy": {
+     "params": [
+      "e"
+     ]
+    },
+    "isCloseFriend": {
+     "params": [
+      "e"
+     ]
+    },
+    "isOnline": {
+     "params": [
+      "e"
+     ]
+    },
+    "onBuddyAdded": {
+     "params": [
+      "e"
+     ]
+    },
+    "onBuddyRequest": {
+     "params": [
+      "e"
+     ]
+    },
+    "onBuddyStateUpdate": {
+     "params": [
+      "e"
+     ]
+    },
+    "onChangeBuddyBlock": {
+     "params": [
+      "e"
+     ]
+    },
+    "onCloseFriendAdded": {
+     "params": [
+      "e"
+     ]
+    },
+    "onCloseFriendSayHi": {
+     "params": [
+      "e"
+     ]
+    },
+    "onCloseValueUpdate": {
+     "params": [
+      "e"
+     ]
+    },
+    "onDeleteBatchBuddy": {
+     "params": [
+      "e"
+     ]
+    },
+    "onDeleteBuddy": {
+     "params": [
+      "e"
+     ]
+    },
+    "onDeleteCloseFriend": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetAllMsgs": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetOfflineMsg": {
+     "params": [
+      "e"
+     ]
+    },
+    "onHandleAddNearBuddyRequest": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onHandleRequest": {
+     "params": [
+      "e"
+     ]
+    },
+    "onLoadBuddylist": {
+     "params": [
+      "e"
+     ]
+    },
+    "onReceiveCloseFriendRequest": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSayHi": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSendCloseFriendRequest": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSpecialFriendUpdate": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeBuddy": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeBuddyBatch": {
+     "params": [
+      "e"
+     ]
+    },
+    "sayHi": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "seedGetBuddyLocation": {
+     "params": [
+      "e"
+     ]
+    },
+    "sendAddBuddyRequest": {
+     "params": [
+      "e"
+     ]
+    },
+    "sendBuddyPermissionResponse": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "sendCloseFriendRequest": {
+     "params": [
+      "e"
+     ]
+    },
+    "setBuddyBlockStatus": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "setBuddyBlockStatusWithCallback": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=null"
+     ]
+    },
+    "setBuddyGroup": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "setMySign": {
+     "params": [
+      "e"
+     ]
+    },
+    "setOnlineRemindState": {
+     "params": [
+      "e"
+     ]
+    },
+    "showBeSpecialFriendPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showBecomeCloseFriendPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showBlockCloseFriendPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showBuddyRequestAcceptedPanel": {
+     "params": [
+      "e",
+      "t=!0"
+     ]
+    },
+    "showBuddyRequestPanel": {
+     "params": []
+    },
+    "showCloseFriendIntroducePanel": {
+     "params": []
+    },
+    "showCloseFriendLimitPanel": {
+     "params": []
+    },
+    "showCloseFriendSayHiPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showCloseValueIntroducePanel": {
+     "params": []
+    },
+    "showCloseValueRecordPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showHandleCloseFriendRequestPanel": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "showHasRemoveCloseFriendPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showMyRelativeNetworkPanel": {
+     "params": []
+    },
+    "showRemoveCloseFriendPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showSpecialFriendRefusePanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showSpecialFriendRemove": {
+     "params": [
+      "e"
+     ]
+    },
+    "showSpecialFriendRequestPanel": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s"
+     ]
+    },
+    "showSpecialFriendTabPanel": {
+     "params": [
+      "e=0"
+     ]
+    }
+   },
+   "properties": {
+    "blockListState": "getter",
+    "interactHelper": "object",
+    "offlineMsgService": "object",
+    "userNameManager": "object"
+   }
+  },
+  "BuyMaterialService": {
+   "methods": {
+    "buySingleMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=-1",
+      "s=-1"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "onBuyGoods": {
+     "params": [
+      "e"
+     ]
+    },
+    "showBuySingleMaterialPanel": {
+     "params": [
+      "e",
+      "t",
+      "i=1",
+      "a=null",
+      "s=-1",
+      "r=null",
+      "o=null",
+      "d=null",
+      "p=null",
+      "m=null"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "BuyOtherClothService": {
+   "methods": {
+    "getExchangeInfoById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGainMethod": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "CarnivalRunService": {
+   "methods": {
+    "getCarnivalRunActInfoById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getCarnivalRunNoticeIcon": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isThisActRunningNow": {
+     "params": [
+      "e"
+     ]
+    },
+    "loadConfig": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "ChangePetSkinService": {
+   "methods": {
+    "checkHadGotSkinByRaceId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getAllPetSkins": {
+     "params": []
+    },
+    "getFusionPoster": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGroupAllSkinIdByOne": {
+     "params": [
+      "e"
+     ]
+    },
+    "getInteractiveHDPosterUnit": {
+     "params": [
+      "e",
+      "t=!0"
+     ]
+    },
+    "getLatestRaceIdByRaceId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMultiForm": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetCollectionPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getRaceIdByGroupId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSuitableRaceIdBySkinId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSwitchSkinPetRaceIds": {
+     "params": [
+      "e",
+      "t=!0"
+     ]
+    },
+    "getXChangeableDependentId": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isNotAPoster": {
+     "params": [
+      "e"
+     ]
+    },
+    "isPoster": {
+     "params": [
+      "e"
+     ]
+    },
+    "isSkin": {
+     "params": [
+      "e"
+     ]
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "showPosterPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showSkinCollectionPanel": {
+     "params": []
+    },
+    "showSkinDetailPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showSkinDetailPanelNew": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "showSkinSharePanel": {
+     "params": [
+      "e",
+      "t=null",
+      "i=null"
+     ]
+    },
+    "showSwithcPetSkinPanel": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "viewEffectByRaceId": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "ChatBubbleService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "addRenderCandidate": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "canUse": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "configure": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "connectItems": {
+     "params": []
+    },
+    "createUnknownDefinition": {
+     "params": [
+      "e"
+     ]
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i=0",
+      "n=0",
+      "l=!0",
+      "r=null",
+      "o=null"
+     ]
+    },
+    "getAllBubbles": {
+     "params": [
+      "e=!1"
+     ]
+    },
+    "getBubbleById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getConditionItemQuantity": {
+     "params": [
+      "e"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasObtained": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "itemQuantity": {
+     "params": [
+      "e"
+     ]
+    },
+    "loadInventory": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "notifyInventoryChanged": {
+     "params": []
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onConditionItemChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onInventoryChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onItemsReady": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "renderBubble": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "a=null"
+     ]
+    },
+    "renderDefinition": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "defaultBubbleId": "getter",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "ChatEmojiService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "canUse": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "configure": {
+     "params": [
+      "e"
+     ]
+    },
+    "createUnknownDefinition": {
+     "params": [
+      "e"
+     ]
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i=0",
+      "n=0",
+      "l=!0",
+      "r=null",
+      "o=null"
+     ]
+    },
+    "getAllExpressions": {
+     "params": []
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getExpressionById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasObtained": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "loadInventory": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onInventoryChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "renderEmoji": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "a=null"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "ChatService": {
+   "methods": {
+    "appendChatInfo": {
+     "params": []
+    },
+    "channelKey": {
+     "params": [
+      "e"
+     ]
+    },
+    "coverFaceId": {
+     "params": [
+      "e"
+     ]
+    },
+    "dispose": {
+     "params": []
+    },
+    "finishMainPreparation": {
+     "params": [
+      "e"
+     ]
+    },
+    "getChatPanel": {
+     "params": [
+      "e=1",
+      "t=-1",
+      "i=!1",
+      "a=null"
+     ]
+    },
+    "getChatPanelG": {
+     "params": [
+      "e=1",
+      "t=-1",
+      "i=!1",
+      "a=null"
+     ]
+    },
+    "getChatRecvMsgModule": {
+     "params": [
+      "e",
+      "t=-1",
+      "i=1"
+     ]
+    },
+    "getChatSendMsgModule": {
+     "params": [
+      "e",
+      "t=-1",
+      "i=null",
+      "a=1"
+     ]
+    },
+    "getMiniChatPanel": {
+     "params": []
+    },
+    "getModernChatPanel": {
+     "params": [
+      "e=\"\"",
+      "t=!1",
+      "i=null"
+     ]
+    },
+    "hideModernChatPanel": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "openPanel": {
+     "params": [
+      "e",
+      "t=!1",
+      "i=null"
+     ]
+    },
+    "openPrivateChat": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "receiveSystemMessage": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "recoverFaceId": {
+     "params": [
+      "e"
+     ]
+    },
+    "setPanelFactory": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "showChatPanel": {
+     "params": [
+      "e=-1"
+     ]
+    },
+    "showFacePanel": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "showModernChatPanel": {
+     "params": [
+      "e=\"\""
+     ]
+    },
+    "showPreparedMainPanel": {
+     "params": []
+    },
+    "showSharePanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showWorldChatPanel": {
+     "params": [
+      "e=1",
+      "t=\"\"",
+      "i=null",
+      "a=\"\"",
+      "s=!1",
+      "n=!1"
+     ]
+    },
+    "showZoneChatPanel": {
+     "params": [
+      "e=\"\"",
+      "t=null"
+     ]
+    },
+    "shrink": {
+     "params": []
+    },
+    "version1SendMsgModule": {
+     "params": [
+      "e",
+      "t=-1",
+      "i=null"
+     ]
+    }
+   },
+   "properties": {
+    "core": "getter",
+    "modernPanelOpening": "getter",
+    "modernPanelVisible": "getter",
+    "panels": "getter",
+    "preview": "object"
+   }
+  },
+  "ClothesService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "l",
+      "r"
+     ]
+    },
+    "formatAvatarStr": {
+     "params": [
+      "e",
+      "t=\";\""
+     ]
+    },
+    "getAvatarInfoByModelType": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBatchUsersWearingClothes": {
+     "params": [
+      "e"
+     ]
+    },
+    "getClothesDataById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getClothesDataByNo": {
+     "params": [
+      "e"
+     ]
+    },
+    "getClothesDatas": {
+     "params": []
+    },
+    "getConflictClothes": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getCurAvatarStr": {
+     "params": [
+      "e"
+     ]
+    },
+    "getCurModelType": {
+     "params": []
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getDefaultPartsDataById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyAvatarInfo": {
+     "params": []
+    },
+    "getMyClothesInfoById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyClothesInfos": {
+     "params": []
+    },
+    "getMyCurCustomizeSuitId": {
+     "params": []
+    },
+    "getMyCustomizeSuitInfo": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getMySuitsData": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getOthersAvatarInfo": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "getSuitDataById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSuitsData": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getViewUrl": {
+     "params": [
+      "e"
+     ]
+    },
+    "handleClothesIllegalReset": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "handleFormatClothesStr": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasAllClothes": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasSuit": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initCloths": {
+     "params": []
+    },
+    "initMyCloths": {
+     "params": []
+    },
+    "isDressSuit": {
+     "params": [
+      "e"
+     ]
+    },
+    "myAvatarInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetBatchUserWearingCloth": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onUserVarUpdate": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setClothUsed": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "updateCurCustomizeSuitId": {
+     "params": [
+      "e"
+     ]
+    },
+    "updateCustomizeSuit": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "updateCustomizeSuitName": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "updateMyWearingClothes": {
+     "params": [
+      "e",
+      "t=0"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "CommonConstants": {
+   "methods": {
+    "getValue": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "optValue": {
+     "params": [
+      "e",
+      "t"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "ControlBarService": {
+   "methods": {
+    "getMailIcon": {
+     "params": []
+    },
+    "hideControlBar": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "showAdventurePanel": {
+     "params": []
+    },
+    "showChatPanel": {
+     "params": [
+      "e=\"\""
+     ]
+    },
+    "showControlBar": {
+     "params": []
+    },
+    "showGoToStrengthen": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "DailyTaskService": {
+   "methods": {
+    "finishDiamondTask": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFinishedTasksNum": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "showDailyTaskPanel": {
+     "params": [
+      "e=-1"
+     ]
+    },
+    "showDailyTaskPanelSplit": {
+     "params": [
+      "e"
+     ]
+    },
+    "updateIcon": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "DragonSoulService": {
+   "methods": {
+    "getDragonSoulInfoTipPanel": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "getMySoulPower": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "onSceneInited": {
+     "params": [
+      "e"
+     ]
+    },
+    "onValueChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "showDragonSoulInfo": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "showNoticePanel": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "Equipment4PetItemService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetIconByIdAndType": {
+     "params": [
+      "e",
+      "t",
+      "i=0",
+      "a=0",
+      "s=!0",
+      "n=0",
+      "l=1",
+      "r=null",
+      "o=null"
+     ]
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getEquipment4PetItemById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGIconByIdAndType": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=0",
+      "n=1",
+      "l=null",
+      "r=null"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getIconByIdAndType": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=0",
+      "n=1",
+      "l=null",
+      "r=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "s=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "s=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "Equipment4PetService": {
+   "methods": {
+    "addQualityByEquipment": {
+     "params": [
+      "e",
+      "t",
+      "i=0",
+      "a=0",
+      "s=0",
+      "n=0",
+      "l=!0"
+     ]
+    },
+    "getAllEquipment": {
+     "params": []
+    },
+    "getAllEquipmentArr": {
+     "params": []
+    },
+    "getAllEquipmentArrWithCallback": {
+     "params": [
+      "e"
+     ]
+    },
+    "getAllInfo": {
+     "params": []
+    },
+    "getBattlePowerBySeq": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getBattlePropertyBySeq": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getEquipmentInfoByDefineId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getEquipmentPropertyRateByDefineIdAndLevel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getFormationTipsString": {
+     "params": [
+      "e"
+     ]
+    },
+    "getIconByDefineId": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=0",
+      "s=1",
+      "n=null"
+     ]
+    },
+    "getIconByEquipment": {
+     "params": [
+      "e",
+      "t=!0",
+      "i=0",
+      "a=0",
+      "s=0",
+      "n=null",
+      "l=!1",
+      "r=null"
+     ]
+    },
+    "getIconByString": {
+     "params": [
+      "e",
+      "t=!0",
+      "i=0",
+      "a=0",
+      "s=0",
+      "n=null",
+      "l=!1",
+      "r=null"
+     ]
+    },
+    "getPetDefEquipmentComs": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetEquipmentIcons": {
+     "params": [
+      "e",
+      "t",
+      "i=!1",
+      "a=1",
+      "s=null",
+      "n=2",
+      "l=1"
+     ]
+    },
+    "getPorpetyByPetInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "getTopLevelByDefineId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getTotalEffectTipsString": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initConfig": {
+     "params": []
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "onGetEquipments": {
+     "params": [
+      "e"
+     ]
+    },
+    "showEquipDetail": {
+     "params": [
+      "e"
+     ]
+    },
+    "showEquipPanelWithPet": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showGetWay": {
+     "params": [
+      "e"
+     ]
+    },
+    "showHandBook": {
+     "params": []
+    },
+    "showLevelUpPanelWithPet": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showReplacePanelWithPet": {
+     "params": [
+      "e",
+      "t"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "FaceService": {
+   "methods": {
+    "getFace": {
+     "params": [
+      "e",
+      "t=null",
+      "i=null",
+      "a=null"
+     ]
+    },
+    "getFaceIds": {
+     "params": []
+    },
+    "getFaceTips": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    }
+   },
+   "properties": {
+    "faceCount": "number"
+   }
+  },
+  "FishService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFishById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFishCombination": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFishCombinationQuantity": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyFish": {
+     "params": []
+    },
+    "getMyFishById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initFish": {
+     "params": []
+    },
+    "initMyFish": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "FlowerService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "checkSpecialDay": {
+     "params": []
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFlowerById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyFlowerById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyFlowerQuantityById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyFlowers": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initFlowers": {
+     "params": []
+    },
+    "initMyFlowers": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onUseMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "SPECIAL_DAYS_DATA": "object",
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "FormationService": {
+   "methods": {
+    "armBattleItem": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "attrEqual": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "autoSetFormation": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "a=null"
+     ]
+    },
+    "changeFormation": {
+     "params": [
+      "e",
+      "t=0"
+     ]
+    },
+    "generateSystemDefaultFormationList": {
+     "params": [
+      "e"
+     ]
+    },
+    "getAffixAttribute": {
+     "params": [
+      "e"
+     ]
+    },
+    "getAllAffixAttributes": {
+     "params": []
+    },
+    "getCurrentBattleItem": {
+     "params": []
+    },
+    "getCurrentFormation": {
+     "params": []
+    },
+    "getCurrentFormationId": {
+     "params": []
+    },
+    "getCurrentFormationPet": {
+     "params": []
+    },
+    "getCurrentFormationPlanId": {
+     "params": []
+    },
+    "getDefaultHeroSkillId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getDefaultPsychicsSkillId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getDefaultTransformSkillId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getFormationBattlePower": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getFormationBattlePowerRiding": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getFormationDefine": {
+     "params": [
+      "e",
+      "t=0"
+     ]
+    },
+    "getFormationImageByParam": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFormationsAvailable": {
+     "params": []
+    },
+    "getHeroSkillDefinesById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getHeroSkillTips": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "a=null",
+      "s=!0"
+     ]
+    },
+    "getLeagueRentPets": {
+     "params": []
+    },
+    "getLegendSkillDefineAvailable": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getLegendSkillDefinesById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyFormation": {
+     "params": [
+      "e",
+      "t=-1"
+     ]
+    },
+    "getMyFormationById": {
+     "params": [
+      "e",
+      "t=-1"
+     ]
+    },
+    "getMyFormationDefineByType": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyStudyedFormations": {
+     "params": [
+      "e=c.default.PK"
+     ]
+    },
+    "getPetBriefInfoOnFormation": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetList": {
+     "params": [
+      "e=!0"
+     ]
+    },
+    "getPsychicsSkillDefinesById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getQiYunEffectDefineById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getShowHeroSkillDefinesById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSpeed": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getSuLingDesc": {
+     "params": []
+    },
+    "getSuLingEffectDefineById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getTransformSkillDefineById": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isCurrentFormationEmpty": {
+     "params": []
+    },
+    "isCurrentFormationPetHasHp": {
+     "params": []
+    },
+    "isFormationEmpty": {
+     "params": [
+      "e"
+     ]
+    },
+    "isFormationHasRentPet": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "isFormationPetHasHp": {
+     "params": [
+      "e"
+     ]
+    },
+    "isHeroSkillDefineEffect": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "isHeroSkillDefineEffectForm": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "isHeroSkillShow": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "linkPetRelations": {
+     "params": [
+      "e"
+     ]
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "onFirstSceneInited": {
+     "params": [
+      "e"
+     ]
+    },
+    "onLoadFormationInfos": {
+     "params": [
+      "e"
+     ]
+    },
+    "openRecordDefendPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "petBriefInfo2formationPetInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "petIsAutoEffect": {
+     "params": [
+      "e",
+      "t",
+      "i=0"
+     ]
+    },
+    "removeRentPetFromPs": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "resetTransformEffect": {
+     "params": [
+      "e"
+     ]
+    },
+    "setFormPosition": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=c.default.PK",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "setFormPositionWithPlans": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n=null",
+      "l=null"
+     ]
+    },
+    "setTransformEffect": {
+     "params": [
+      "e"
+     ]
+    },
+    "setTransformSkillIcon": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s=-1",
+      "n=!0"
+     ]
+    },
+    "showBossFormation": {
+     "params": [
+      "e=!0",
+      "t=null",
+      "i=null"
+     ]
+    },
+    "showFormationTips": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s"
+     ]
+    },
+    "showMainPanel": {
+     "params": [
+      "e",
+      "t=!0",
+      "i=null",
+      "a=0",
+      "s=null"
+     ]
+    },
+    "showMainPanelFlexibly": {
+     "params": [
+      "e=!1"
+     ]
+    },
+    "showMainPanelFlexiblyPVP": {
+     "params": []
+    },
+    "unarmBattleItem": {
+     "params": [
+      "e"
+     ]
+    },
+    "updateFormationSkills": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "updateServerData": {
+     "params": [
+      "e=c.default.PK"
+     ]
+    }
+   },
+   "properties": {
+    "currentFormationType": "getter",
+    "formationBattlePower": "getter",
+    "formationTotalSpeed": "getter"
+   }
+  },
+  "GetMaterialDataService": {
+   "methods": {
+    "getMaterialData": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "onGetData": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {
+    "allDataObj": "object"
+   }
+  },
+  "GetMaterialOutputService": {
+   "methods": {
+    "afterInit": {
+     "params": []
+    },
+    "getOutPutByMaterialData": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "GoodsService": {
+   "methods": {
+    "checkBuyGoods": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "checkSpecialDay": {
+     "params": []
+    },
+    "getGoods": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getGoodsMap": {
+     "params": []
+    }
+   },
+   "properties": {
+    "data": "object"
+   }
+  },
+  "HonorMedalService": {
+   "methods": {
+    "chooseMedalShowInUserCard": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getMedalDetails": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMedalNum": {
+     "params": []
+    },
+    "getMyTotalHonorValue": {
+     "params": []
+    },
+    "hasNewOnlineAchievement": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "loadMedalIcon": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInitScene": {
+     "params": [
+      "e"
+     ]
+    },
+    "onPlayerEnterRoom": {
+     "params": [
+      "e"
+     ]
+    },
+    "onUserVarUpdate": {
+     "params": [
+      "e"
+     ]
+    },
+    "renderMyShowedMedal": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showMainPanel": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "HudService": {
+   "methods": {
+    "addHudIcon": {
+     "params": [
+      "e"
+     ]
+    },
+    "addRedDot": {
+     "params": [
+      "e",
+      "t=54",
+      "i=0"
+     ]
+    },
+    "getHudData": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getHudIcon": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "hide": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "onSceneRender": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeHudIcon": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeRedDot": {
+     "params": [
+      "e"
+     ]
+    },
+    "setHudRaceId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "show": {
+     "params": []
+    },
+    "showAdjHudPanel": {
+     "params": []
+    },
+    "showHudPanel": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "IdealPetService": {
+   "methods": {
+    "getFormationPetInfoObject": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getHypotheticalPet": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getHypotheticalPetBySetId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "hasConfig": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "loadConfig": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "InteractHelper": {
+   "methods": {
+    "addHeroSkillById": {
+     "params": [
+      "e",
+      "t",
+      "i=0",
+      "a=0",
+      "s=!0",
+      "n=null",
+      "l=null",
+      "r=null"
+     ]
+    },
+    "addLastWeekLabel": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=1",
+      "s=1",
+      "n=-1"
+     ]
+    },
+    "applyGray": {
+     "params": [
+      "e",
+      "t=null",
+      "i=!0"
+     ]
+    },
+    "challengeInterfacePack": {
+     "params": [
+      "e"
+     ]
+    },
+    "clearFilters": {
+     "params": [
+      "e"
+     ]
+    },
+    "doSthTheFirstTime": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getCDPrice": {
+     "params": [
+      "e",
+      "t",
+      "i=1"
+     ]
+    },
+    "getNewChangeSetId": {
+     "params": []
+    },
+    "getSplitDelim": {
+     "params": [
+      "e"
+     ]
+    },
+    "handleErrCode": {
+     "params": [
+      "e",
+      "t=null",
+      "i=null",
+      "a=null",
+      "s=null",
+      "n=!0"
+     ]
+    },
+    "handleExtErrCode": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isInTimePeriod": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "isVeryTired": {
+     "params": []
+    },
+    "isVeryTiredWithTips": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "loadPlayMovie": {
+     "params": [
+      "e",
+      "t=null",
+      "i=0",
+      "a=0",
+      "s=\"mc\""
+     ]
+    },
+    "newAct": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=0",
+      "s=null",
+      "n=!0",
+      "l=null",
+      "r=null",
+      "d=!0"
+     ]
+    },
+    "onFormulaExchange": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=1",
+      "s=\"兑换\"",
+      "n=null"
+     ]
+    },
+    "paresTimeStr2Date": {
+     "params": [
+      "e"
+     ]
+    },
+    "parse2Date": {
+     "params": [
+      "e"
+     ]
+    },
+    "playMovie": {
+     "params": [
+      "e",
+      "t=null",
+      "i=0",
+      "a=0",
+      "s=!0",
+      "r=null",
+      "o=null"
+     ]
+    },
+    "playSpineComic": {
+     "params": [
+      "e",
+      "t=null",
+      "i=!0",
+      "a=\"spine/\"",
+      "s=\"/skeleton.sk\"",
+      "n=R.default.width",
+      "l=R.default.height",
+      "r=1"
+     ]
+    },
+    "playSpineMovie": {
+     "params": [
+      "e",
+      "t=null",
+      "i=!0",
+      "a=\"spine/\"",
+      "s=\"/skeleton.sk\"",
+      "n=R.default.width",
+      "l=R.default.height",
+      "r=1",
+      "o=0"
+     ]
+    },
+    "sendXtMsgWithCallback": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=null",
+      "s=!0",
+      "n=null",
+      "l=null",
+      "o=!0"
+     ]
+    },
+    "setGetPetPanel": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=5e3",
+      "s=1",
+      "n=.9"
+     ]
+    },
+    "setHeroSkillById": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "a=null",
+      "s=!1"
+     ]
+    },
+    "shouldAcceptResponse": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "showAttrFilterWithClose": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "showBonus": {
+     "params": [
+      "e",
+      "t",
+      "i=!0"
+     ]
+    },
+    "showGetPetPanel": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s=5e3",
+      "n=4",
+      "l=1",
+      "r=.9",
+      "o=null"
+     ]
+    },
+    "showJobFilterWithClose": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "showNotEnabledDialog": {
+     "params": []
+    },
+    "showPetGainExpPanel": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "showStrangeBuyPanel": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s=-1",
+      "n=L.default.MONEY",
+      "l=T.default.DIAMOND",
+      "r=null"
+     ]
+    },
+    "showTypeFilterWithClose": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "ItemService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getItemById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getItemViewById": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyItemById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyItemQuantityById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyItemsByType": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onUseMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "LeagueItemService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "l",
+      "r"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "data": "object",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "LeagueRentService": {
+   "methods": {
+    "getRentPetById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getRentPetExpireTime": {
+     "params": [
+      "e"
+     ]
+    },
+    "getRentPets": {
+     "params": []
+    },
+    "getRentSkinExpireTime": {
+     "params": [
+      "e"
+     ]
+    },
+    "guardPetLeaseCallback": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "hasAnyHire": {
+     "params": []
+    },
+    "hasSkinRentPermission": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isRentPet": {
+     "params": [
+      "e"
+     ]
+    },
+    "listenChanges": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "loadHireState": {
+     "params": []
+    },
+    "onHireChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "showLeagueRentPanel": {
+     "params": [
+      "e=\"PET\""
+     ]
+    },
+    "updateHireState": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "wasRentPet": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {
+    "isOnline": "getter",
+    "leaseVersion": "getter"
+   }
+  },
+  "LeagueService": {
+   "methods": {
+    "addMessage": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n"
+     ]
+    },
+    "chat": {
+     "params": [
+      "e",
+      "t=!1",
+      "i=null"
+     ]
+    },
+    "convertLv": {
+     "params": [
+      "e"
+     ]
+    },
+    "doBuildingHandler": {
+     "params": [
+      "e"
+     ]
+    },
+    "enterLeagueScene": {
+     "params": [
+      "e=-1"
+     ]
+    },
+    "getLeagueIcon": {
+     "params": [
+      "e",
+      "t=45",
+      "i=45"
+     ]
+    },
+    "getLeagueUpgradeCost": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyBuildingById": {
+     "params": [
+      "e",
+      "t",
+      "i=!0"
+     ]
+    },
+    "getMyBuildingList": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyLeagueInfo": {
+     "params": [
+      "e",
+      "t=!0"
+     ]
+    },
+    "getMyLeagueMemberList": {
+     "params": [
+      "e"
+     ]
+    },
+    "getOtherLeagueInfo": {
+     "params": [
+      "e",
+      "t",
+      "i=!0"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "inited": {
+     "params": []
+    },
+    "invite": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=-1"
+     ]
+    },
+    "joinLeague": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "leagueRecruit": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showBuildingUpgradePanel": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "showLeagueHallPanel": {
+     "params": [
+      "e=-1"
+     ]
+    },
+    "showLeagueListPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showMyLeaguePanel": {
+     "params": [
+      "e=0",
+      "t=null"
+     ]
+    },
+    "showOtherLeaguePanel": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {
+    "hasLeague": "getter",
+    "isInMyLeague": "getter",
+    "isOnline": "getter",
+    "myLeagueBriefInfo": "getter",
+    "myMemberInfo": "getter"
+   }
+  },
+  "LegendItemService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "LegendService": {
+   "methods": {
+    "getGRecommendStone": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getItemDefine": {
+     "params": [
+      "e"
+     ]
+    },
+    "getItemDefinesAll": {
+     "params": []
+    },
+    "getItemTips": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "getItemsAll": {
+     "params": []
+    },
+    "getRecommendStone": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "getSkillTips": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getStoneGIcon": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "getStoneIcon": {
+     "params": [
+      "e",
+      "t=null",
+      "i=null"
+     ]
+    },
+    "getStonesAll": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "showLegendSkillIntroPanel": {
+     "params": []
+    },
+    "showLegendStonePreviewPanel": {
+     "params": []
+    },
+    "showMainPanel": {
+     "params": [
+      "e=-1",
+      "t=-1",
+      "i=-1"
+     ]
+    },
+    "showPerfectPanel": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "LoginService": {
+   "methods": {
+    "doLogin": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "playBattle": {
+     "params": []
+    },
+    "showLoginPanel": {
+     "params": []
+    },
+    "showRealNamePanel": {
+     "params": []
+    },
+    "showRenamePanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "tryAutoLogin": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "MarqueeService": {
+   "methods": {
+    "init": {
+     "params": []
+    },
+    "showSystemMessage": {
+     "params": [
+      "e",
+      "t=1",
+      "i=null",
+      "a=!1"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "MaterialFactory": {
+   "methods": {
+    "getService": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "MaterialUseService": {
+   "methods": {
+    "getUseDefine": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "handleEvent": {
+     "params": [
+      "e"
+     ]
+    },
+    "handlerFinishCallback": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "initListener": {
+     "params": []
+    },
+    "initService": {
+     "params": []
+    },
+    "onUseMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "showEvolutionPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showGainExpPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showLevelUpPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "MaterialViewLoader": {
+   "methods": {
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=0",
+      "r=0",
+      "d=null",
+      "u=null"
+     ]
+    },
+    "doSetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=null",
+      "n=null"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t",
+      "i=0",
+      "a=0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t",
+      "i=0",
+      "a=0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "MoneyService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getAobi": {
+     "params": [
+      "e",
+      "t=null",
+      "i=null"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMoneyByMoneytpye": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initMoneys": {
+     "params": []
+    },
+    "initMyMoneys": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "MultipleFormPetService": {
+   "methods": {
+    "customSwitchForm": {
+     "params": [
+      "e",
+      "t=-1",
+      "i=null",
+      "a=null",
+      "s=null"
+     ]
+    },
+    "customSwitchFormWithServer": {
+     "params": [
+      "e",
+      "t=-1",
+      "i=\"\"",
+      "a=null",
+      "s=null",
+      "l=null"
+     ]
+    },
+    "getSwitchPetRaceIds": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "switchForm": {
+     "params": [
+      "e",
+      "t",
+      "i=-1",
+      "a=null",
+      "s=null"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "NNameCardService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "n",
+      "l",
+      "r"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getMyNickNameCardById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getNickNameCardById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initMyNickNameCard": {
+     "params": []
+    },
+    "initNickNameCard": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "NickNameCardService": {
+   "methods": {
+    "canGetNewCard": {
+     "params": [
+      "e=1"
+     ]
+    },
+    "getCurTryShowNickNameCard": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getMyNickNameCardQuantity": {
+     "params": []
+    },
+    "getNickNameCardByStr": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n"
+     ]
+    },
+    "getNickNameCardCapacity": {
+     "params": []
+    },
+    "getNickNameCardStrByUserId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getNickNameMaxCardCapacity": {
+     "params": []
+    },
+    "getNickNameStrByStr": {
+     "params": [
+      "e",
+      "t=!0"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isNickNameCardNeedSave": {
+     "params": []
+    },
+    "showDeleteCardPanel": {
+     "params": []
+    },
+    "showMainPanel": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "NobleScoreService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getMyNobleScore": {
+     "params": [
+      "e=1"
+     ]
+    },
+    "getMyNobleScoreQuantity": {
+     "params": [
+      "e=1"
+     ]
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getNobleScore": {
+     "params": [
+      "e=1"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initMyNobleScores": {
+     "params": []
+    },
+    "initNobleScores": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "data": "object",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "OfflineMsgService": {
+   "methods": {
+    "getMsgConntainer": {
+     "params": []
+    },
+    "getOfflineMsg": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    }
+   },
+   "properties": {
+    "msgConntainer": "array"
+   }
+  },
+  "OpenablePackageService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getMyPackageById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getPackageById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPackageItemInfo": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "handleOpenPackageResult": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "showOpenablePackagePreview": {
+     "params": [
+      "e"
+     ]
+    },
+    "showUseOpenablePackagePanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "updateMaterialMap": {
+     "params": []
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "useRandomPackage": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useSelectPackage": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "PackService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getMyPackById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getPackById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "PetBadgeService": {
+   "methods": {
+    "getBadgeDescWithColor": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBadgeExclusiveDefine": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBadgeGIcon": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "getBadgeIcon": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getBadgeJobDefine": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBadgeJobNameWithLevel": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBadgeName": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBattlePower": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBattleProperty": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaxBattlePower": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaxLevel": {
+     "params": [
+      "e"
+     ]
+    },
+    "getUpgradeMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isAvailableId": {
+     "params": [
+      "e"
+     ]
+    },
+    "isPerfect": {
+     "params": [
+      "e"
+     ]
+    },
+    "showJobLevelEffect": {
+     "params": [
+      "e"
+     ]
+    },
+    "showMainPanel": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "PetDataService": {
+   "methods": {
+    "addSkillExtTipsAuto": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "cancelPetPackageAutoHeal": {
+     "params": []
+    },
+    "changePetName": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "checkNeedSendFormtionPs": {
+     "params": [
+      "e"
+     ]
+    },
+    "checkPet": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "checkPetInPack": {
+     "params": [
+      "e"
+     ]
+    },
+    "closePetEffectByRaceId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "deletePetByPetId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "finishAllInit": {
+     "params": []
+    },
+    "finishGetSkinSvc": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "getAvailablePetIconFaceIdAfter10000": {
+     "params": []
+    },
+    "getClosedEffectRaceIds": {
+     "params": []
+    },
+    "getCurFollowPetId": {
+     "params": []
+    },
+    "getMyPetByPetId": {
+     "params": [
+      "e",
+      "t=!0",
+      "i=!1"
+     ]
+    },
+    "getMyPets": {
+     "params": [
+      "e=2",
+      "t=!0"
+     ]
+    },
+    "getPackCapacity": {
+     "params": []
+    },
+    "getPetByPetId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetDataItemByRaceId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetEffectClosedRaceIds": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "getPetEvoLinkAllRaceIds": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getPetEvoRequiredRace": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetExpByRaceIdAndLevel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getPetFollowBuffInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetOrderEvoLink": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetRelatives": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetStateByRaceIds": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getSummonedPetPowerCoeff": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "handleDispatchEvt": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "healPet": {
+     "params": [
+      "e"
+     ]
+    },
+    "healPetBatch": {
+     "params": []
+    },
+    "healPetBatchFree": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "initPetEvoConfig": {
+     "params": []
+    },
+    "initPetInfoConfig": {
+     "params": []
+    },
+    "initPetRelativeConfig": {
+     "params": []
+    },
+    "initPetSummonConfig": {
+     "params": []
+    },
+    "isPetEffectClosedByRaceId": {
+     "params": [
+      "e"
+     ]
+    },
+    "isPetInfoPanelExists": {
+     "params": [
+      "e"
+     ]
+    },
+    "isPetRentSys": {
+     "params": [
+      "e"
+     ]
+    },
+    "isSetPetPackageAutoHeal": {
+     "params": []
+    },
+    "isYuanliSkillOpen": {
+     "params": [
+      "e"
+     ]
+    },
+    "markCarryPet": {
+     "params": [
+      "e"
+     ]
+    },
+    "markSummonPet": {
+     "params": [
+      "e"
+     ]
+    },
+    "newSequence": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onGetPetPackList": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetSinglePetView": {
+     "params": [
+      "e"
+     ]
+    },
+    "onHealPetBatch": {
+     "params": [
+      "e"
+     ]
+    },
+    "onHealPetBatchFree": {
+     "params": [
+      "e"
+     ]
+    },
+    "onPetGainExp": {
+     "params": [
+      "e"
+     ]
+    },
+    "onPetHealSingle": {
+     "params": [
+      "e"
+     ]
+    },
+    "onPetPackChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onPetPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onPetWarehouseChange": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSetPackSequence": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSetPetFollow": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSystemRentPetChange": {
+     "params": [
+      "e"
+     ]
+    },
+    "onUserVarUpdate": {
+     "params": [
+      "e"
+     ]
+    },
+    "onViewSinglePet": {
+     "params": [
+      "e"
+     ]
+    },
+    "openEffectTempByRaceId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "openPetEffectByRaceId": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "sendPet2Package": {
+     "params": [
+      "e",
+      "t",
+      "i=-1"
+     ]
+    },
+    "sendPet2Storage": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "setPetFollow": {
+     "params": [
+      "e"
+     ]
+    },
+    "setPetPackageAutoHeal": {
+     "params": [
+      "e"
+     ]
+    },
+    "showPetEvoPanelByRaceId": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s"
+     ]
+    },
+    "showPetInfoPanelByRaceId": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "showSortPanel": {
+     "params": []
+    },
+    "updatePetsRelationEffect": {
+     "params": [
+      "e"
+     ]
+    },
+    "viewSinglePet": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {
+    "CMD_CLOSE_PET_EFFECT": "string",
+    "CMD_Cancel_Auto_HEAL": "string",
+    "CMD_GET_PET_EFFECT": "string",
+    "CMD_Get_Auto_HEAL_Info": "string",
+    "CMD_OPEN_PET_EFFECT": "string",
+    "CMD_Set_Auto_HEAL": "string",
+    "myFollowPetId": "getter",
+    "myPets": "getter",
+    "petEffectClosedRaceIds": "array",
+    "petPackageDate": "object",
+    "petSequence": "getter",
+    "playerInfo": "getter"
+   }
+  },
+  "PetDictionaryDataService": {
+   "methods": {
+    "getAllDatas": {
+     "params": []
+    },
+    "getDataItemByRaceId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetRecommendRedStarIds": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "init": {
+     "params": []
+    }
+   },
+   "properties": {
+    "data": "object"
+   }
+  },
+  "PetIconService": {
+   "methods": {
+    "getPetGIcon": {
+     "params": [
+      "e",
+      "t",
+      "i=s.default.LARGE",
+      "a=0",
+      "n=0",
+      "l=!0",
+      "o=!0"
+     ]
+    },
+    "getPetIcon": {
+     "params": [
+      "e",
+      "t=s.default.LARGE",
+      "i=0",
+      "a=0",
+      "l=!0",
+      "r=null",
+      "o=!0"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "PetWarehouseService": {
+   "methods": {
+    "close": {
+     "params": []
+    },
+    "getCommonPetHouseFreeTipsG": {
+     "params": []
+    },
+    "sendPetToPackage": {
+     "params": [
+      "e"
+     ]
+    },
+    "sendPetToPackageWithNoPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "show": {
+     "params": []
+    },
+    "viewAllPetInWarehouse": {
+     "params": [
+      "e",
+      "t=-1"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "PlantItemService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "n",
+      "l",
+      "r"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getMyPlantItemById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyPlantItems": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getPlantItemById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initMyPlantItems": {
+     "params": []
+    },
+    "initPlantItems": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "PlantSeedService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "n",
+      "l",
+      "r"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getMySeedById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMySeeds": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getSeedById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSeedByOutPutId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initMyPlantSeeds": {
+     "params": []
+    },
+    "initPlantSeeds": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "PlantService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "expandFarmLand": {
+     "params": [
+      "e"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFarmLandByIndex": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFarmLevelUpByLevel": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFarmLevels": {
+     "params": []
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyFarmInfo": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getPlantById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getScenePlant": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "harvestPlant": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initMyFarm": {
+     "params": []
+    },
+    "initPlants": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetFarmLevel": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "updateFarmExp": {
+     "params": [
+      "e"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "farmLandMap": "object",
+    "farmLevelList": "array",
+    "farmLevelUpMap": "object",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "PrettyImpressService": {
+   "methods": {
+    "getBarrageSprite": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "n",
+      "l"
+     ]
+    },
+    "getImpressMainPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getImpressProxy": {
+     "params": [
+      "e",
+      "t",
+      "i=!1",
+      "a=null",
+      "n=\"-1:-1:-1\""
+     ]
+    },
+    "getImpressTypeConfig": {
+     "params": [
+      "e"
+     ]
+    },
+    "getImpressUserInfoWithCb": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=null"
+     ]
+    },
+    "getMyImpressUserInfo": {
+     "params": []
+    },
+    "getSystemImpressIds": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "onInited": {
+     "params": []
+    },
+    "openDelImpressPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "openSetImpressPanel": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "readAll": {
+     "params": []
+    },
+    "showMainPanel": {
+     "params": []
+    },
+    "showRankPanel": {
+     "params": [
+      "e=0"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "ProficientService": {
+   "methods": {
+    "getProficientGIcon": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "getProficientIcon": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=!0"
+     ]
+    },
+    "getProficientInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "getProficientTips": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isOpenProficient": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showActivatePanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showProficientInroduce": {
+     "params": [
+      "e"
+     ]
+    },
+    "showSelectProficient": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s=null"
+     ]
+    },
+    "showUpgradePanel": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "ProficientTreasuryService": {
+   "methods": {
+    "gainProficient": {
+     "params": [
+      "e",
+      "t",
+      "i=null",
+      "a=null"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isHasBoxOpen": {
+     "params": []
+    },
+    "isHasInvite": {
+     "params": []
+    },
+    "playGetBoxMov": {
+     "params": []
+    },
+    "showHarvestPanel": {
+     "params": []
+    },
+    "showMainPanel": {
+     "params": [
+      "e=!1"
+     ]
+    },
+    "showRecvInvitePanel": {
+     "params": []
+    },
+    "showSomeOnePanel": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "PromoteNewbieService": {
+   "methods": {
+    "getInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "initTask": {
+     "params": []
+    },
+    "isFinished": {
+     "params": []
+    },
+    "loadScene": {
+     "params": []
+    },
+    "onSceneInited": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "QualifyingCompetitionService": {
+   "methods": {
+    "getMyQualifyingInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "showLiveTipsPanel": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "showMainPanel": {
+     "params": []
+    },
+    "showOffLineCompetitionPropagandaPanel": {
+     "params": []
+    },
+    "showOtherDefendFormationPanel": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "QuestionBankService": {
+   "methods": {
+    "closePanel": {
+     "params": []
+    },
+    "getNotReadMailCnt": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "isHasUnGetGiftOnce": {
+     "params": []
+    },
+    "onGetNewMail": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetNotReadMailCount": {
+     "params": [
+      "e"
+     ]
+    },
+    "onReadMail": {
+     "params": [
+      "e"
+     ]
+    },
+    "showPanel": {
+     "params": []
+    },
+    "updateUnreadMail": {
+     "params": [
+      "e=null"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "RandomGuardStoneService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "data": "object",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "RelationService": {
+   "methods": {
+    "getPetRelationTeams": {
+     "params": [
+      "e"
+     ]
+    },
+    "getRelationEffect": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "parseRelationData": {
+     "params": [
+      "e"
+     ]
+    },
+    "showGuidePanel": {
+     "params": []
+    },
+    "showPetTeamListPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showTeamListPanel": {
+     "params": [
+      "e=-1",
+      "t=-1"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "RentPetService": {
+   "methods": {
+    "getActConf": {
+     "params": [
+      "e"
+     ]
+    },
+    "getAllowFormationEmptyAct": {
+     "params": []
+    },
+    "getCnt": {
+     "params": [
+      "e"
+     ]
+    },
+    "getRentPetInfo": {
+     "params": []
+    },
+    "getSystemPetById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSystemPetList": {
+     "params": []
+    },
+    "hasCntLimit": {
+     "params": [
+      "e"
+     ]
+    },
+    "hasGotNewRentPet": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "isRentPet": {
+     "params": [
+      "e"
+     ]
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "resetHasGotNewRentPet": {
+     "params": []
+    },
+    "showRentPetPanel": {
+     "params": []
+    },
+    "switchSummonedPet": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "tryPlayRecyclePetMov": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "RideItemCardService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "RidePetCardService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "r"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "RideSealCardService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "RideService": {
+   "methods": {
+    "afterInit": {
+     "params": []
+    },
+    "getAllItemCardDefine": {
+     "params": []
+    },
+    "getAllPetCardDefine": {
+     "params": []
+    },
+    "getAllSealCardDefine": {
+     "params": []
+    },
+    "getItemCardMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getItemCardViewByMaterialId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetCardMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getRideCollectionPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getRidePetCardInfoByOwnId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSealCardMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSkillInfoByIdAndLevel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getUserAllPetCardInfos": {
+     "params": [
+      "e=-1"
+     ]
+    },
+    "getUserAllPetCardInfosRideable": {
+     "params": []
+    },
+    "getUserSealCardNumByMaterialId": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "ride": {
+     "params": [
+      "e"
+     ]
+    },
+    "showChargePanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showMainPanel": {
+     "params": []
+    },
+    "showPublicityPanel": {
+     "params": []
+    },
+    "showUnsealedPanel": {
+     "params": []
+    },
+    "unRide": {
+     "params": []
+    },
+    "validateRide": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {
+    "ridingPetId": "getter",
+    "ridingPetIdLast": "getter"
+   }
+  },
+  "RobotAssistService": {
+   "methods": {
+    "closeQiqiPanel": {
+     "params": []
+    },
+    "hasButlerGift": {
+     "params": []
+    },
+    "haveRedGift": {
+     "params": []
+    },
+    "haveVipOneKeyGift": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "onInited": {
+     "params": []
+    },
+    "showQiQiButler": {
+     "params": []
+    },
+    "showQiQiIconPanel": {
+     "params": [
+      "e=-1"
+     ]
+    },
+    "showVipBuyPackPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "tryShowTabPage": {
+     "params": [
+      "e"
+     ]
+    },
+    "vipOtherActUpdate": {
+     "params": []
+    },
+    "vipPurpleShopUpdate": {
+     "params": []
+    },
+    "vipRedShopUpdate": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "SacredEquipmentService": {
+   "methods": {
+    "getBattlePower": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBattleProperty": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaxBattlePower": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaxBattlePowerByInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaxStageLevel": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaxStarLevel": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSacredEquipmentDescWithColor": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSacredEquipmentIcon": {
+     "params": [
+      "e",
+      "t=-1",
+      "i=!0",
+      "a=!1",
+      "s=null"
+     ]
+    },
+    "getSacredEquipmentInfo": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getSacredEquipmentItemInfos": {
+     "params": []
+    },
+    "getSacredEquipmentName": {
+     "params": [
+      "e"
+     ]
+    },
+    "getSacredEquipmentNameWithLevel": {
+     "params": [
+      "e"
+     ]
+    },
+    "getStageIcon": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "getStageLevelDefineBySlot": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getStagePorpetyByPetInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "getStageUpgradeMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getStarIcon": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "getStarLevelDefineBySlot": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getStarPorpetyByPetInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "getStarUpgradeMaterial": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isAvailableId": {
+     "params": [
+      "e"
+     ]
+    },
+    "isPerfect": {
+     "params": [
+      "e"
+     ]
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "showCostListPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showHandBook": {
+     "params": []
+    },
+    "showMainPanel": {
+     "params": [
+      "e",
+      "t=0"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "SecondPasswordService": {
+   "methods": {
+    "init": {
+     "params": []
+    },
+    "isNeedValidate": {
+     "params": [
+      "e=-1"
+     ]
+    },
+    "showMainPanel": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "SequenceHandleService": {
+   "methods": {
+    "init": {
+     "params": []
+    },
+    "onNext": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSceneInit": {
+     "params": [
+      "e"
+     ]
+    },
+    "validateDone": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "StarGodItemService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyItemById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyItemQuantityById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getStarGodItemById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getStarGodItemByName": {
+     "params": [
+      "e"
+     ]
+    },
+    "getStarGodTypeData": {
+     "params": []
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "initNameToItem": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "GOD_JOB_PET_STARGOD_IDS": "getter",
+    "GOLD_STARGOD_IDS": "getter",
+    "RED_STARGOD_IDS": "getter",
+    "RED_STARGOD_LIMITED_IDS": "getter",
+    "changeableObjects": "array",
+    "data": "object",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "StarGodService": {
+   "methods": {
+    "checkCanEquipStargodOnPet": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getBattlePower": {
+     "params": [
+      "e"
+     ]
+    },
+    "getBattleProperty": {
+     "params": [
+      "e"
+     ]
+    },
+    "getEffectInfoX": {
+     "params": [
+      "e",
+      "t",
+      "i=-1"
+     ]
+    },
+    "getNameColor": {
+     "params": [
+      "e"
+     ]
+    },
+    "getPetStarGodIcons": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s=!1"
+     ]
+    },
+    "getPropertyByDefineId": {
+     "params": [
+      "e"
+     ]
+    },
+    "getStarGod": {
+     "params": [
+      "e",
+      "t",
+      "i=!0"
+     ]
+    },
+    "getStarGodPowerTipsString": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getStargodByIdG": {
+     "params": [
+      "e",
+      "t",
+      "i=0",
+      "a=!0"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "selectChangeableMapping": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "selectChangeableMappingD": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showStarGodPackage": {
+     "params": [
+      "e",
+      "t=-1",
+      "i=-1"
+     ]
+    },
+    "showStarGodPanel": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "StrengthenComboService": {
+   "methods": {
+    "checkPetHasStrengthCombo": {
+     "params": [
+      "e"
+     ]
+    },
+    "checkPetIsReachCombo": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getStrengthenItemDesc": {
+     "params": [
+      "e",
+      "t=-1"
+     ]
+    },
+    "getStrengthenItemIcon": {
+     "params": [
+      "e",
+      "t",
+      "i=-1"
+     ]
+    },
+    "getStrengthenItemIconBySize": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "s",
+      "n=-1"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initConfig": {
+     "params": []
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "showPanelCombo": {
+     "params": [
+      "e=\"\""
+     ]
+    },
+    "showPanelOnSale": {
+     "params": []
+    },
+    "showPetList": {
+     "params": [
+      "e"
+     ]
+    },
+    "showStrengthenPanel": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "SuperStarService": {
+   "methods": {
+    "getFlowerChatChannelType": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFlowerMainPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getFlowerTitle": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNewReceiveFlowerCount": {
+     "params": [
+      "e"
+     ]
+    },
+    "getUserFlowersInfo": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "onReceiveFlower": {
+     "params": [
+      "e"
+     ]
+    },
+    "playSendEffectMovie": {
+     "params": [
+      "e"
+     ]
+    },
+    "readAll": {
+     "params": []
+    },
+    "sendFlower": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "showFlowerCheckPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showFlowerInfoPanel": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "showFlowerRankPanel": {
+     "params": []
+    },
+    "showFlowerScreenEffect": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "showFlowerWorkShop": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "showFlowerWorkShopDirectly": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "showMyFlowerRecordsPanel": {
+     "params": []
+    },
+    "showSendFlowerPanel": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "showSuperStarPanel": {
+     "params": []
+    }
+   },
+   "properties": {}
+  },
+  "Survey": {
+   "methods": {
+    "init": {
+     "params": []
+    },
+    "onTimer": {
+     "params": []
+    },
+    "sendSataMsg": {
+     "params": []
+    },
+    "sendStatisticsImmediately": {
+     "params": [
+      "e"
+     ]
+    },
+    "sendStatisticsInTwoMin": {
+     "params": [
+      "e"
+     ]
+    },
+    "showReportLeaguePanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showReportPanel": {
+     "params": [
+      "e",
+      "t"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "TalkService": {
+   "methods": {
+    "appendCustomRecvMsg": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "appendCustomRecvMsgWithParams": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "getMessage": {
+     "params": [
+      "e",
+      "t=0"
+     ]
+    },
+    "hasRegister": {
+     "params": [
+      "e",
+      "t=0"
+     ]
+    },
+    "hasUnReadByUser": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "onGetNewMsg": {
+     "params": [
+      "e",
+      "t",
+      "i=0",
+      "a=null",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "onGetOfflineMsg": {
+     "params": [
+      "e"
+     ]
+    },
+    "onPanelClosed": {
+     "params": [
+      "e"
+     ]
+    },
+    "onPrivateMessage": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSceneInited": {
+     "params": [
+      "e"
+     ]
+    },
+    "push": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=null",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "readAllMsgByUser": {
+     "params": [
+      "e"
+     ]
+    },
+    "registerMessageLayout": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "removeMessageLayout": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "showTalkPanel": {
+     "params": [
+      "e",
+      "t=0"
+     ]
+    }
+   },
+   "properties": {
+    "buddyService": "object",
+    "manager": "object"
+   }
+  },
+  "TaskHelper": {
+   "methods": {
+    "lockScreen": {
+     "params": [
+      "e",
+      "t=0"
+     ]
+    },
+    "playComic": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "playMovie": {
+     "params": [
+      "e",
+      "t=null",
+      "i=Number.POSITIVE_INFINITY",
+      "a=Number.POSITIVE_INFINITY",
+      "r=!0",
+      "o=null",
+      "d=null"
+     ]
+    }
+   },
+   "properties": {
+    "lockFace": "null"
+   }
+  },
+  "TaskService": {
+   "methods": {
+    "getUserTask": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isUserTaskDoing": {
+     "params": [
+      "e"
+     ]
+    },
+    "isUserTaskDoingKey": {
+     "params": [
+      "e"
+     ]
+    },
+    "isUserTaskFinish": {
+     "params": [
+      "e"
+     ]
+    },
+    "onInitTask": {
+     "params": [
+      "e"
+     ]
+    },
+    "onTaskUpdate": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {
+    "userTasks": "object"
+   }
+  },
+  "TitleService": {
+   "methods": {
+    "chengeMyTitle": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyCurTitleId": {
+     "params": []
+    },
+    "getMyTitleSprite": {
+     "params": []
+    },
+    "getTitleItemById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getTitleSpriteById": {
+     "params": [
+      "e",
+      "t=100"
+     ]
+    },
+    "hasGotTitle": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "inited": {
+     "params": []
+    },
+    "onChangeTitle": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetNewTitle": {
+     "params": [
+      "e"
+     ]
+    },
+    "onPlayerEnterRoom": {
+     "params": [
+      "e"
+     ]
+    },
+    "onSceneInit": {
+     "params": [
+      "e"
+     ]
+    },
+    "onUserVarUpdate": {
+     "params": [
+      "e"
+     ]
+    },
+    "setPanel": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "UserBuffService": {
+   "methods": {
+    "getUserBuffs": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "isFreeFullHp": {
+     "params": []
+    },
+    "isOwnExperienceBaiXingBuff": {
+     "params": []
+    },
+    "isOwnExperienceVipBuff": {
+     "params": []
+    },
+    "isUserBuffEffect": {
+     "params": [
+      "e"
+     ]
+    },
+    "isUserBuffEffectByBuffId": {
+     "params": [
+      "e"
+     ]
+    },
+    "onLoadUserBuffs": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "UserCardSkinService": {
+   "methods": {
+    "addMyMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "addObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "clear": {
+     "params": []
+    },
+    "doGetView": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a",
+      "s",
+      "n",
+      "l"
+     ]
+    },
+    "getAllItem": {
+     "params": []
+    },
+    "getCurSkinId": {
+     "params": []
+    },
+    "getDaysMap": {
+     "params": []
+    },
+    "getEffectiveDayById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getGView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "getItem": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMaterialsMap": {
+     "params": []
+    },
+    "getMyMaterialById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMyMaterials": {
+     "params": []
+    },
+    "getNewUserMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "getObjects": {
+     "params": []
+    },
+    "getTinyView": {
+     "params": [
+      "e",
+      "t=null",
+      "i=0",
+      "a=0"
+     ]
+    },
+    "getView": {
+     "params": [
+      "e",
+      "t=0",
+      "i=0",
+      "a=!0",
+      "s=null",
+      "n=null"
+     ]
+    },
+    "hasMaterial": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "initItems": {
+     "params": []
+    },
+    "initMyItems": {
+     "params": []
+    },
+    "notIsEmpty": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    },
+    "objectPropertyChanged": {
+     "params": [
+      "e"
+     ]
+    },
+    "onAddObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetView": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "removeObject": {
+     "params": [
+      "e"
+     ]
+    },
+    "setCurSkinId": {
+     "params": [
+      "e"
+     ]
+    },
+    "setGView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "setView": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    },
+    "useMaterial": {
+     "params": [
+      "e",
+      "t",
+      "i"
+     ]
+    }
+   },
+   "properties": {
+    "changeableObjects": "array",
+    "daysMap": "array",
+    "materialType": "getter",
+    "materialsMap": "object",
+    "myMaterialsMap": "object"
+   }
+  },
+  "UserDataService": {
+   "methods": {
+    "afterGetRegisterInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "checkInitSucc": {
+     "params": []
+    },
+    "getDiamondTotalExchangeCount": {
+     "params": []
+    },
+    "getHistoryMaxBattlePower": {
+     "params": []
+    },
+    "getRegisterDate": {
+     "params": []
+    },
+    "getRegisterNum": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "onGetMaxBattleEffectiveness": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetUpdateMaxBattleEffectiveness": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "UserNameManager": {
+   "methods": {
+    "changeNickname": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNameById": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNameByNickname": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNameByNicknameCb": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getNameByNicknameLocal": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNickName": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNicknameByName": {
+     "params": [
+      "e"
+     ]
+    },
+    "getNicknameByNameCb": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getSign": {
+     "params": [
+      "e"
+     ]
+    },
+    "handleName2Nickname": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "onGetNameById": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetNicknameByName": {
+     "params": [
+      "e"
+     ]
+    },
+    "onJoinRoom": {
+     "params": [
+      "e"
+     ]
+    },
+    "onUserEnterRoom": {
+     "params": [
+      "e"
+     ]
+    },
+    "setNickName": {
+     "params": [
+      "e",
+      "t"
+     ]
+    }
+   },
+   "properties": {
+    "initMyName": "boolean",
+    "name_nickname": "object"
+   }
+  },
+  "VipGiftService": {
+   "methods": {
+    "checkAllGetInfo": {
+     "params": []
+    },
+    "dismiss": {
+     "params": []
+    },
+    "getDailyGift": {
+     "params": [
+      "e"
+     ]
+    },
+    "getFreeHolyPetGift": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getIsHasVipChargeKeyGift": {
+     "params": [
+      "e"
+     ]
+    },
+    "getMonthlyGift": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "getNumOfAvailableGift": {
+     "params": [
+      "e"
+     ]
+    },
+    "getShouChongGift": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "getVip3GiftInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "getVipChargeInfos": {
+     "params": []
+    },
+    "getVipChargeKeyGift": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "getWeeklyGift": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    },
+    "getcanGetGift": {
+     "params": []
+    },
+    "gethasGetGift": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "loadVipGiftInfo": {
+     "params": []
+    },
+    "onGainGiftBag": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetCheckInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "onGetVip3MonthGiftBag": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "onGetVipChargeInfos": {
+     "params": [
+      "e"
+     ]
+    },
+    "show": {
+     "params": []
+    },
+    "showRealGiftPanel": {
+     "params": []
+    },
+    "showVipGiftBagPanel": {
+     "params": []
+    }
+   },
+   "properties": {
+    "amountUpdateService": "object",
+    "canGetGift": "boolean",
+    "hasGetGift": "boolean",
+    "iAntiAddiction": "object",
+    "semphore": "number",
+    "vipService": "object"
+   }
+  },
+  "VipService": {
+   "methods": {
+    "dealShowShouChongPanel": {
+     "params": []
+    },
+    "getCurrentBaixingTitleObj": {
+     "params": []
+    },
+    "getMyVipEndDate": {
+     "params": []
+    },
+    "getMyVipLeftDays": {
+     "params": []
+    },
+    "getShouChongActData": {
+     "params": []
+    },
+    "getVipAnniversaryDayString": {
+     "params": []
+    },
+    "getVipPrivilegeUseTimes": {
+     "params": [
+      "e"
+     ]
+    },
+    "getVipPrivilegeUseTimesBattle": {
+     "params": []
+    },
+    "getVipPrivilegeUseTimesBean": {
+     "params": []
+    },
+    "getVipPrivilegeUseTimesOnePiece": {
+     "params": []
+    },
+    "getVipPrivilegeUseTimesSwim": {
+     "params": []
+    },
+    "getVipType": {
+     "params": [
+      "e"
+     ]
+    },
+    "gotoBecomeVip": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "initAboutBaixing": {
+     "params": [
+      "e"
+     ]
+    },
+    "initYearVip": {
+     "params": [
+      "e"
+     ]
+    },
+    "isExperienceVip": {
+     "params": []
+    },
+    "isRmbVip": {
+     "params": []
+    },
+    "isShowShouChongPanel": {
+     "params": []
+    },
+    "isVip": {
+     "params": []
+    },
+    "isVipAnniversaryNow": {
+     "params": []
+    },
+    "isYearVip": {
+     "params": []
+    },
+    "onGetMyVipInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "onInited": {
+     "params": []
+    },
+    "onNonVip2Vip": {
+     "params": [
+      "e"
+     ]
+    },
+    "onTry2GetBaixingInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "onViewOtherVipInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "onVipYearChange": {
+     "params": [
+      "e"
+     ]
+    },
+    "setIsShowShouChong": {
+     "params": []
+    },
+    "setShouChongActData": {
+     "params": [
+      "e"
+     ]
+    },
+    "showMyVipConsumeLog": {
+     "params": []
+    },
+    "showShouChongPanel": {
+     "params": []
+    },
+    "toBeBaixing": {
+     "params": []
+    },
+    "try2GetBaixingInfo": {
+     "params": [
+      "e"
+     ]
+    },
+    "viewOtherVipInfo": {
+     "params": [
+      "e"
+     ]
+    }
+   },
+   "properties": {
+    "baixingScore": "getter",
+    "baixingTitleConfigArr": "getter",
+    "curBaixingTitleIdx": "getter",
+    "curBaixingTitleName": "getter",
+    "curExperienceBaixingLv": "getter",
+    "isBaixingHuiyuan": "getter",
+    "isExperienceBaixing": "getter",
+    "myVipDetail": "getter",
+    "myVipInfo": "getter",
+    "myVipLevel": "getter",
+    "myVipScore": "getter",
+    "myVipType": "getter",
+    "nextBaixingTitleNeedScore": "getter"
+   }
+  },
+  "WealthManagerService": {
+   "methods": {
+    "buyDiamondExchangePack": {
+     "params": [
+      "e"
+     ]
+    },
+    "buyDirectly": {
+     "params": [
+      "e"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "onBoughtDirectly": {
+     "params": [
+      "e"
+     ]
+    },
+    "onDirectPay": {
+     "params": [
+      "e"
+     ]
+    },
+    "showAobi2DiamonPanel": {
+     "params": [
+      "e=!1",
+      "t=null"
+     ]
+    },
+    "showAobiDetailPanel": {
+     "params": []
+    },
+    "showExchageDiamondByNumPanel": {
+     "params": [
+      "e",
+      "t=!1",
+      "i=\"\"",
+      "s=-1"
+     ]
+    },
+    "showExchange": {
+     "params": []
+    },
+    "showPanel": {
+     "params": []
+    },
+    "tryGetDiamondExchangePack": {
+     "params": [
+      "e",
+      "t"
+     ]
+    },
+    "tryGetDiamondExchangePacks": {
+     "params": [
+      "e",
+      "t"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "WebChargeService": {
+   "methods": {
+    "chargeDiamond": {
+     "params": [
+      "e",
+      "t=!1",
+      "i=\"\"",
+      "a=-1"
+     ]
+    },
+    "chargeVip": {
+     "params": [
+      "e"
+     ]
+    },
+    "directBuyGoods": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a=null",
+      "s=-1"
+     ]
+    },
+    "getPayInfo": {
+     "params": [
+      "e",
+      "t",
+      "i",
+      "a"
+     ]
+    },
+    "getUserInfo": {
+     "params": []
+    },
+    "init": {
+     "params": []
+    },
+    "loadConfig": {
+     "params": []
+    },
+    "loadH5Pay": {
+     "params": []
+    },
+    "loadPCPay": {
+     "params": []
+    },
+    "onDirectBuyGoods": {
+     "params": [
+      "e"
+     ]
+    },
+    "showChargePanel": {
+     "params": [
+      "e",
+      "t",
+      "i=null"
+     ]
+    }
+   },
+   "properties": {}
+  },
+  "YearPay": {
+   "methods": {
+    "canBeYearPayUserByExchangeDiamond": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "init": {
+     "params": []
+    },
+    "isYearPayUser": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "showHowToBeYearPayUserPanel": {
+     "params": [
+      "e"
+     ]
+    },
+    "showMainPanel": {
+     "params": [
+      "e=null"
+     ]
+    },
+    "showMainPanelTrial": {
+     "params": [
+      "e",
+      "t=-1"
+     ]
+    },
+    "showMainPanelWithSpecTab": {
+     "params": [
+      "e"
+     ]
+    },
+    "showOtherPanel": {
+     "params": [
+      "e",
+      "t=null"
+     ]
+    }
+   },
+   "properties": {}
+  }
+ },
+ "events": {
+  "ActivityEvent": {
+   "SCENE_OBJECT_ADDED": "scene_object_added"
+  },
+  "AmountUpdateEvent": {
+   "AMOUNT_UPDATE": "amount_update",
+   "ON_USERMATERIAL_CHANGED": "onUserMaterialChanged"
+  },
+  "AntiAddictionEvent": {
+   "AVAILABLE_TIME_HALF": "AVAILABLE_TIME_HALF",
+   "AVAILABLE_TIME_OVER": "AVAILABLE_TIME_OVER",
+   "TIPS_CLOSE": "TIPS_CLOSE",
+   "TIPS_SHOW": "TIPS_SHOW"
+  },
+  "AoqiGrowthEvent": {
+   "AOQI_INFO_UPDATE": "aoqi_info_update"
+  },
+  "ArenaEvent": {
+   "APPEAR_ARENARAREPET": "appear_arenararepet",
+   "ARENA_CANNOT_FIGHT": "arena_cannot_fight",
+   "ARENA_CAN_FIGHT": "arena_can_fight",
+   "ARENA_CHANGE": "arena_change",
+   "ARENA_COUNTER_END": "arena_counter_end",
+   "ARENA_FIGHT_END": "arena_fight_end",
+   "ARENA_MSG_UPDATE": "arena_msg_update",
+   "ARENA_PANEL_SHOW": "arena_panel_show",
+   "ARENA_SCORE_CHANGE_BY_EXCHANGE": "arena_score_change_by_exchange",
+   "ARENA_TASK_BONUS": "arena_task_bonus",
+   "ARENE_EXCHANGE_NUM_CHANGE": "arene_exchange_num_change"
+  },
+  "AstrolabeServiceEvent": {
+   "TRACE_BREAKTHROUGH": "trace_breakthrough",
+   "TRACE_LIGHT_UP": "trace_light_up",
+   "TRACE_LIGHT_UP_ALL": "trace_light_up_all",
+   "TRACE_TWINKLE_CHANGED": "trace_twinkle_changed"
+  },
+  "AvatarEvent": {
+   "AVATAR_INFO_CHANGED": "onAvatarInfoChanged",
+   "AVATAR_SPRITE_CHANGED": "onAvatarSpriteChanged",
+   "AVATAR_SPRITE_CHANGED_BEFORE": "onAvatarSpriteChangedBefore",
+   "AVATAR_SPRITE_COMPLETED": "onAvatarSpriteCompleted",
+   "CLOTHES_SELECTED": "onClothesSelected"
+  },
+  "AvatarProxyEvent": {
+   "onMoveTypeChanged": "onMoveTypeChanged",
+   "onRender": "onRender"
+  },
+  "BattleEvent": {
+   "CHANGE_BATTLE_MOVIE_SPEED": "change_battle_movie_speed",
+   "CHANGE_FLOW_PLAYING_STATE": "change_flow_playing_state",
+   "FIGHTERS_SETUP_COMPLETE": "battle_fighters_setup_complete",
+   "ON_BATTLE_DISPOSE": "on_battle_dispose",
+   "ON_BATTLE_END": "on_battle_end",
+   "ON_BATTLE_INITING": "on_battle_initing",
+   "ON_BATTLE_PLAY": "on_battle_play",
+   "ON_FLASH_BATTLE_FINISH": "on_flash_battle_finish",
+   "PICK_CAULT_PET": "pick_caught_pet",
+   "RESULT_NOTIFICATION": "battle_result_notification",
+   "SKIP_BATTLE_FLOW": "skip_battle_flow"
+  },
+  "BattlePetDragonEvent": {
+   "PET_DRAGON_ATTACK_FINISHED": "PET_DRAGON_ATTACK_FINISHED",
+   "PET_DRAGON_ATTACK_START": "PET_DRAGON_ATTACK_START"
+  },
+  "BattleServiceEvent": {
+   "ON_FIGHT_END": "on_fight_end",
+   "ON_FIGHT_MIRRO_PLAYER_END": "on_fight_with_MirroPlayer",
+   "ON_FIGHT_WITH_TASKPET": "on_fight_with_taskpet",
+   "ON_FIGHT_WITH_WILDPET": "on_fight_with_wildpet",
+   "ON_HOMESTEAD_CHALLENGE": "on_homestead_challenge",
+   "ON_START_FIGHT": "on_start_fight"
+  },
+  "BattleSyncEvent": {
+   "PLAYER_DELETE": "BattleSyncEvent_PlayerDelete",
+   "PLAYER_SHIFT": "BattleSyncEvent_PlayerShift"
+  },
+  "BestPerfectPetEvent": {
+   "FREE_PERFECT": "free_perfect",
+   "PERFECT_CLOSE": "perfect_close",
+   "PERFECT_DENY": "perfect_deny",
+   "SUC_PERFECT_AND_CLOSE": "suc_perfect_and_close"
+  },
+  "BuddyEvent": {
+   "BLOCK_LIST_UPDATE": "onBlockListUpdate",
+   "BUDDY_ADDED": "onBuddyAdded",
+   "BUDDY_BE_VIP": "buddy_be_vip",
+   "BUDDY_ERROR": "onBuddyError",
+   "BUDDY_LIST_CONSTRUCT": "onBuddyListConstruct",
+   "BUDDY_LIST_ERROR": "onBuddyListError",
+   "BUDDY_LIST_UPDATE": "onBuddyListUpdate",
+   "BUDDY_PERMISSION_ACCEPTED": "onBuddyPermissionAccepted",
+   "BUDDY_PERMISSION_UPDATE": "onBuddyPermission",
+   "BUDDY_REMOVED": "onBuddyRemoved",
+   "BUDDY_REQUEST_REMOVE": "BUDDY_REQUEST_REMOVE",
+   "CHANGE_GROUP": "change_group",
+   "CLOSE_BUDDY_LIST": "onCloseBuddyList",
+   "CLOSE_FRIEND_ADDED": "close_friend_added",
+   "CLOSE_FRIEND_ONLINE": "close_friend_online",
+   "CLOSE_FRIEND_REMOVED": "close_friend_removed",
+   "CLOSE_FRIEND_REQUEST": "close_friend_request",
+   "GET_FRIENDSHIP_POINT": "get_friendship_point",
+   "GET_LOCATION_BACK": "onLocateBuddyBack",
+   "GET_TAG": "get_tag",
+   "MY_SIGN_CHANGE": "my_sign_change",
+   "OPEN_HANDLE_ADD_FRIEND_PANEL": "openHandleAddFriendPanel",
+   "SPECAIL_FRIEND_ADD_SUCC": "special_friend_add_succ",
+   "SPECIAL_FRIEND_ADDED": "special_friend_added",
+   "SPECIAL_FRIEND_REFUSE": "special_friend_refuse",
+   "SPECIAL_FRIEND_REMOVED": "special_friend_removed",
+   "SPECIAL_FRIEND_REQUEST": "special_frined_request",
+   "SPECIAL_FRIEND_UPDATE": "special_friend_update"
+  },
+  "BuyMaterialEvent": {
+   "BuyMaterialResult": "buy_material_result",
+   "NotEnoughMoney": "notenoughmoney",
+   "ReachMaxAllowBuyCount": "ReachMaxAllowBuyCount"
+  },
+  "CarryServiceEvent": {
+   "SWITCH_CARRIED_PET_SUC": "switch_carried_pet_suc"
+  },
+  "ChangePetSkinServiceEvent": {
+   "INTERACTIVE_HD_POSTER_UNIT_ACTION_PLAYED": "INTERACTIVE_HD_POSTER_UNIT_ACTION_PLAYED",
+   "INTERACTIVE_HD_POSTER_UNIT_LOADED": "INTERACTIVE_HD_POSTER_UNIT_LOADED",
+   "ON_GET_NEW_SKIN": "onGetNewSkin",
+   "ON_PET_SWITCH_SKIN_SUCCESS": "onPetSwitchSkinSuccess"
+  },
+  "ChangeableCollectionEvent": {
+   "onAddObject": "onAddObject",
+   "onObjectPropertyChanged": "onObjectPropertyChanged",
+   "onRemoveObject": "onRemoveObject"
+  },
+  "ChatMaterialEvent": {
+   "INVENTORY_CHANGED": "chatMaterialInventoryChanged"
+  },
+  "ChatServiceEvent": {
+   "OnGetNewMsg": "OnGetNewMsg",
+   "OnSwitchTab": "OnSwitchTab",
+   "OnUpdateSetting": "onUpdateSetting"
+  },
+  "ClickAndHitEvent": {
+   "ON_CLICK_AND_HIT": "ON_CLICK_AND_HIT",
+   "ON_WALK_FAIL": "ON_WALK_FAIL"
+  },
+  "ClothesServiceEvent": {
+   "GET_BATCH_MY_WEARING_CLOTHES": "getBatchMyWearingClothes",
+   "UPDATE_CURRENT_CUSTOMIZE_SUIT_ID": "updateCurrentCustomizeSuitId",
+   "UPDATE_CUSTOMIZE_SUIT": "updateCustomizeSuit",
+   "UPDATE_CUSTOMIZE_SUIT_NAME": "updateCustomizeSuitName",
+   "USER_CLOHES_UPDATED": "onUserClothesUpdated"
+  },
+  "CommandEvent": {
+   "CANCELED": "onCommandCanceled",
+   "FAILED": "onCommandFailed",
+   "SUCCEED": "onCommandSucceed"
+  },
+  "CommonEvent": {
+   "AQ_TAB_FRAME_CONTAINER_ON_CLOSE": "aq_tab_frame_container_on_close",
+   "BIND_SUMMON_SUCC": "BIND_SUMMON_SUCC",
+   "CHANGE_QUALIFYING_STATE": "CHANGE_QUALIFYING_STATE",
+   "INITIALIZED_HUD": "InitializedHud",
+   "ON_DIRECT_PAY_SUC": "ON_DIRECT_PAY_SUC",
+   "ON_WEALTH_EXCHANGE_UPDATE": "ON_WEALTH_EXCHANGE_UPDATE",
+   "UPDATE_PETS_RELATION_EFFECT": "updatePetsRelationEffect",
+   "league_state_scene": "league_state_scene"
+  },
+  "CompactEvent": {
+   "ADDED_TO_STAGE": "added",
+   "CHANGED": "fui_state_changed",
+   "CLICK": "click",
+   "ENTER_FRAME": "__ENTER_FRAME__",
+   "KEY_DOWN": "keydown",
+   "KEY_UP": "keyup",
+   "MOUSE_DOWN": "mousedown",
+   "MOUSE_MOVE": "mousemove",
+   "MOUSE_OUT": "mouseout",
+   "MOUSE_OVER": "mouseover",
+   "MOUSE_UP": "mouseup",
+   "MOUSE_WHEEL": "mousewheel",
+   "REMOVED_FROM_STAGE": "removed",
+   "ROLL_OUT": "mouseout",
+   "ROLL_OVER": "mouseover"
+  },
+  "ConfigReadEvent": {
+   "onConfigLoadFailure": "onConfigLoadFailure",
+   "onConfigLoadSuccess": "onConfigLoadSuccess"
+  },
+  "CounterEvent": {
+   "COUNTER_END": "counter_end_notify",
+   "COUNTER_INTERVAL": "counter_interval_notify"
+  },
+  "CustomLoaderEvent": {
+   "onCancel": "onCancel",
+   "onError": "onError",
+   "onLoadCompleted": "onLoadCompleted",
+   "onLoadedFile": "onLoadedFile"
+  },
+  "DragonSoulEvent": {
+   "SOUL_POWER_CHANGE": "soulPowerChange"
+  },
+  "DressilyEvent": {
+   "ACTION_BEGIN": "onActionBegin",
+   "DRESS_COMPLETED": "onDressCompleted",
+   "onRender": "onRender"
+  },
+  "Equipment4PetEvent": {
+   "Equipment_Add_to_WareHouse": "Equipment_Add_to_WareHouse",
+   "Equipment_BreakThrough": "Equipment_BreakThrough",
+   "Equipment_Equip": "Equipment_Equip",
+   "Equipment_LevelUp": "Equipment_LevelUp",
+   "Equipment_Remove_From_WareHouse": "Equipment_Remove_From_WareHouse",
+   "Equipment_Replace": "Equipment_Replace",
+   "Equipment_Update_All": "Equipment_Update_All"
+  },
+  "FarmInteractEvent": {
+   "onDataInited": "ONDATAINITED"
+  },
+  "FarmInterfaceEvent": {
+   "UPDATABUDDYINFO": "updata_buddyinfo"
+  },
+  "FarmServiceEvent": {
+   "onAllInteractInited": "ONALLINTERACTINITED",
+   "onFarmOperate": "onFarmOperate",
+   "tryOpenSeedBox": "tryOpenSeedBox"
+  },
+  "FormationEvent": {
+   "BATTLE_ITEM_CHANGED": "battle_item_changed",
+   "BATTLE_POWER_CHANGE": "battle_power_change",
+   "DOWNLOAD_FORMATIONHANDLE_SUC": "download_formationhandle_suc",
+   "DOWNLOAD_FORMATIONIMAGE_SUC": "download_formation_suc",
+   "FORMATIONHANDLE_FORMATION_CHANGE": "formationhandle_formation_change",
+   "FORMATIONHANDLE_PET_ADD": "formationhandle_formation_add",
+   "FORMATIONHANDLE_PET_CHANGE": "formationhandle_pet_change",
+   "FORMATIONHANDLE_PET_DELETE": "formationhandle_formation_delete",
+   "FORMATION_CHANGE": "formation_change",
+   "FORMATION_MAIN_PANEL_CLOSE": "formation_mainpanel_close",
+   "FORMATION_MAIN_PANEL_EXIT": "formation_mainpanel_exit",
+   "FORMATION_MAIN_PANEL_READY": "formation_main_panel_ready",
+   "FORMATION_MAIN_PANEL_SHOW": "formation_mainpanel_show",
+   "FORMATION_POSITION_CHANGE": "formation_position_change",
+   "LEARN_NEW_FORMATION": "learn_new_formation",
+   "LEVEL_UP_FORMATION": "level_up_formation",
+   "ON_SHOW_FORMATION_TIPS": "on_show_formation_tips",
+   "RENAME_FORMATION": "rename_formation",
+   "SERVER_DATA_UPDATE": "server_data_update",
+   "STUDY_CARTOON_END": "study_cartoon_end",
+   "UPGRADE_FORMATION": "upgrade_formation"
+  },
+  "FormationPanelModelEvent": {
+   "ATTACT_ORDER_STATE_UPDATE": "attact_order_state_update",
+   "CLICK_NO_LEARN_FORMATION_BAR": "click_no_learn_formation_bar",
+   "CLOSE_ALL": "close_all",
+   "CURRENT_FORMATIONID_UPDATE": "current_formationId_update",
+   "FORMATION_AFFIXATTRIBUTE_UPDATE": "formation_affixattribute_update",
+   "FORMATION_BEFORE_SAVE_PET_SERIES": "formation_before_save_pet_series",
+   "FORMATION_HEROSKILL_UPDATE": "formation_heroskill_update",
+   "FORMATION_LEVELUP": "formation_levelup",
+   "FORMATION_LIST_UPDATE": "formation_list_update",
+   "FORMATION_PANEL_DISPOSE": "formation_panel_dispose",
+   "FORMATION_PET_SERIES_UPDATE": "formation_pet_series_update",
+   "FORMATION_PSYCHICSSKILL_UPDATE": "formation_psychicsskill_update",
+   "FORMATION_RENAME": "formation_rename",
+   "FORMATION_TRANSFORMSKILL_UPDATE": "formation_transformskill_update",
+   "LEARN_NEW_FORMATION": "learn_new_formation",
+   "PACKAGE_ICON_TAB_CHANGE": "package_icon_tab_change",
+   "PACKAGE_PET_PAGE_CHANGED": "package_pet_page_changed",
+   "PET_CHANGE": "pet_change",
+   "PET_UPDATE": "pet_update",
+   "REFRESH_FORMATION_NAME": "refresh_formation_name",
+   "REFRESH_PET": "refresh_pet",
+   "SELECT_PSYCHICSSKILL_TARGET": "select_psychicsskill_target",
+   "SELECT_SUMMONEE_TARGET": "select_summonee_target",
+   "SELECT_TRANSFORM_TARGET": "select_transform_target"
+  },
+  "FormationPanelOperationEvent": {
+   "OPERATION_SUCCESS": "operation_success",
+   "SELECT_LIGHT_UP_FINISH": "select_light_up_finish"
+  },
+  "HudEvent": {
+   "HUD_ICON_ADDED": "hud_icon_added",
+   "HUD_ICON_CLICK": "HUD_ICON_CLICK",
+   "HUD_PANEL_REMOVE": "hud_panel_remove"
+  },
+  "InitServiceEvent": {
+   "onInited": "onInited"
+  },
+  "LayerEvent": {
+   "ADD": "onLayerAdd",
+   "CONSTRUCT": "onLayerConstruct",
+   "CUSTOM_LOADER_ClOSE": "onCustomLoaderClose",
+   "CUSTOM_LOADER_SHOW": "onCustomLoaderShow",
+   "DESTROY": "onLayerDestroy",
+   "HIDE": "onLayerHide",
+   "REMOVE": "onLayerRemove",
+   "SHOW": "onLayerShow"
+  },
+  "LeagueEvent": {
+   "BE_INVITE": "be_invite",
+   "BUILDING_LV_CHANGE": "building_lv_change",
+   "BUILDING_SKIN_CHANGE": "building_skin_change",
+   "CONTRIBUTION_COIN_CHANGE": "contribution_coin_change",
+   "CONTRIBUTION_VALUE_CHANGE": "contribution_value_change",
+   "CREATE_LEAGUE": "create_league",
+   "ENTER_LEAGUE_SCENE": "enter_league_scene",
+   "JOIN_LEAGUE": "join_league",
+   "LEAGUE_INFO_CHANGE": "league_info_change",
+   "MY_JOB_CHANGE": "my_job_change",
+   "MY_LV_CHANGE": "my_lv_change",
+   "QUIT_LEAGUE": "quit_league",
+   "QUIT_LEAGUE_SCENE": "quit_league_scene",
+   "RECV_CHAT": "recv_chat"
+  },
+  "LeagueRentEvent": {
+   "HIRE_PETS_CHANGED": "league_rent_hire_pets_changed",
+   "HIRE_SKINS_CHANGED": "league_rent_hire_skins_changed",
+   "MARKET_INVALIDATED": "league_rent_market_invalidated",
+   "MARKET_UNAVAILABLE": "league_rent_market_unavailable",
+   "MY_LISTINGS_INVALIDATED": "league_rent_my_listings_invalidated"
+  },
+  "MailEvent": {
+   "UnreadMailChange": "unreadmailchange"
+  },
+  "MaterialServiceEvent": {
+   "onGetView": "onGetView"
+  },
+  "MaterialUseEvent": {
+   "MATERIAL_USE": "materialuse"
+  },
+  "MovableEvent": {
+   "ARRIVED": "onMovableArrived",
+   "CHANGED_DIRECTION": "onMovableChangedDirection",
+   "CHANGED_SPEED": "onMovableChangedSpeed",
+   "JUMPED": "onMovableJumped",
+   "MOVE_BEGIN": "onMoveBegin",
+   "MOVE_PREPARED": "onMovePrepared",
+   "ON_VISIBLE_CHANGED": "onVisibleChanged",
+   "ON_VISIBLE_CHANGING": "onVisibleChanging"
+  },
+  "NewbieEvent": {
+   "AFTER_HUD_SHOW": "AFTER_HUD_SHOW",
+   "AFTER_OPEN_AFFIX_SELECT_PANEL": "after_open_affix_select_panel",
+   "AFTER_OPEN_SUMMON_PANEL": "after_open_summon_panel",
+   "AFTER_TRY_HANDLE_10_LEVEL": "after_try_handle_10_level",
+   "CLICK_FRUIT": "click_fruit",
+   "CLOSE_FORMATION_PANEL": "close_formation_panel",
+   "FIGHT_PET_ARRAY_CHANGE": "fight_pet_array_change",
+   "FINISH_50_HUNT_NOTIFY": "finish_50_hunt_notify",
+   "FINISH_EQUIP_STAR_GOD_ONE_KEY": "finish_equip_star_god_one_key",
+   "FORMATION_CHANGE_SAVE_SER": "FORMATION_CHANGE_SAVE_SER",
+   "NAME_NEW_NICKNAME": "NAME_NEW_NICKNAME",
+   "ON_PET_RELATION_P": "on_pet_relation_p",
+   "ON_STAR_GOD_PANEL_SHOW": "on_star_god_panel_show",
+   "OPEN_FORMATION_PANEL": "open_formation_panel",
+   "OPEN_UPGRADE_FORMATION": "open_upgrade_formation",
+   "OPEN_UPGRADE_SACREDEQUIPMENT_FROM_PET_PACKAGE": "open_update_sacredEquipment_from_pet_package",
+   "OPEN_UPGRADE_STARGOD_FROM_PET_PACKAGE": "open_update_stargod_from_pet_package",
+   "OPEN_UPGRADE_YUANHUN_FROM_PET_PACKAGE": "open_upgrade_yuanhun_from_pet_package",
+   "PET_PACKAGE_CLOSE": "pet_package_close",
+   "PET_PACKAGE_DETAIL_PANEL_SHOW": "pet_package_detail_panel_show",
+   "PET_PACKAGE_INFO_RESIZE": "pet_package_info_resize",
+   "PET_PACKAGE_LEVEL_UP_CONFIRML_SHOW": "pet_package_level_up_confirml_show",
+   "PET_PACKAGE_LEVEL_UP_SELECT_SHOW": "pet_package_level_up_select_show",
+   "PET_PACKAGE_LEVEL_UP_SHOW": "pet_package_level_up_show",
+   "PET_PACKAGE_LIST_RESIZE": "pet_package_list_resize",
+   "PET_PACKAGE_SHOWN": "pet_package_shown",
+   "PET_SEQ_CHANGE_FINISH": "pet_seq_change_finish",
+   "PLAY_ENTRANCE_RESIZE": "play_entrance_resize",
+   "PLAY_ENTRANCE_SHOW": "play_entrance_show",
+   "PLAY_ENTRANCE_SWITCH_TAB": "play_entrance_switch_tab",
+   "POPUP_FORMATION_SELECTION": "popup_formation_selection",
+   "SET_YUANHUN_BTN_SHOW": "set_yuanhun_btn_show",
+   "TRY_CHANGE_PACKAGE_TAB_STRENGTH": "try_change_package_tab_strength",
+   "TRY_CHOOSE_AFFIX": "try_choose_affix",
+   "TRY_CLICK_FORMATION_EMPTY_POS_BY_INDEX": "try_click_formation_empty_pos_by_index",
+   "TRY_CLICK_FORMATION_PACKAGE_PET_BY_ID": "try_click_formation_package_pet_by_id",
+   "TRY_CLICK_PACKAGE_DERAIL": "try_click_package_derail",
+   "TRY_CLOSE_FORMATION": "try_close_formation",
+   "TRY_SELECT_CURRENT_PET_SUMMON": "try_select_current_pet_summon",
+   "TRY_SELECT_SUMMON_PANEL_FIRST_PET": "try_select_summon_panel_first_pet",
+   "TRY_SET_50_HUNT_STAR_GOD": "try_set_50_hunt_star_god",
+   "TRY_SET_ACTION_IN_FORMATION_BY_NAME": "try_set_action_in_formation_by_name",
+   "TRY_SET_ACTION_IN_FORMATION_BY_NAME_DIRECTION": "try_set_action_in_formation_by_name_direction",
+   "TRY_SET_ACTIVE_STAR_WHEELCHAIR_ONE_KEY_FROM_PET_PACKAGE": "try_set_active_star_wheelchair_one_key_from_pet_package\n",
+   "TRY_SET_CLICK_ONE_KEY_VERIFY": "try_set_click_one_key_verify",
+   "TRY_SET_EQUIP_STAR_GOD_ONE_KEY": "try_set_equip_star_god_one_key",
+   "TRY_SET_EXPAND_RELATION_BTN": "try_set_expand_relation_btn",
+   "TRY_SET_FORMATION_UPDATE_PS": "TRY_SET_FORMATION_UPDATE_PS",
+   "TRY_SET_LEVEL_UP_IN_PACKAGE": "try_set_level_up_in_package",
+   "TRY_SET_OPEN_RELATION": "try_set_open_relation",
+   "TRY_SET_PACKAGE_10_LEVEL_CONFIRM_DO": "try_set_package_10_level_confirm_do",
+   "TRY_SET_PACKAGE_CLICK_10_LEVEL": "try_set_package_click_10_level",
+   "TRY_SET_PACKAGE_CLICK_UPGRADE_SACREDEQUIPMENT": "try_set_pakcage_click_upgrade_sacredEquipment",
+   "TRY_SET_PACKAGE_CLICK_UPGRADE_STARGOD": "try_set_pakcage_click_upgrade_stargod",
+   "TRY_SET_PACKAGE_CLICK_UPGRADE_YUANHUN": "try_set_package_click_upgrade_yuanhun",
+   "TRY_SET_UPGRADE_MAX_LEVEL_SACREDEQUIPMENT": "try_set_upgrade_max_level_sacredEquipmen",
+   "TRY_SET_UPGRADE_MAX_LEVEL_YUANHUN": "try_set_upgrade_max_level_yuanhun",
+   "TRY_SET_UPGRADE_ONE_STEP_STAR_GOD": "try_set_upgrade_one_step_star_god",
+   "UPGRADE_ONE_STEP_STAR_GOD_FINISH": "upgrade_one_step_star_god_finish"
+  },
+  "NickNameCardEvent": {
+   "ON_ADD_CARD_TO_PLAYER": "OnAddCardToPlayer",
+   "ON_NICK_NAME_CARD_CHANGE": "OnNickNameCardChangeEvent",
+   "ON_NICK_NAME_CARD_SET_NAME": "OnNickNameCardSetNameEvent",
+   "ON_REMOVE_CARD_FROM_PLAYER": "OnRemoveCardFromPlayer",
+   "ON_TRY_CARD": "ON_TRY_CARD"
+  },
+  "NpcServiceEvent": {
+   "ON_END_NPC_TALK": "ON_END_NPC_TALK",
+   "ON_NPC_DIALOG_CHANGE": "ON_NPC_DIALOG_CHANGE",
+   "ON_NPC_VIEW_CHANGE": "ON_NPC_VIEW_CHANGE",
+   "ON_START_NPC_TALK": "ON_BEGIN_NPC_TALK",
+   "ON_TASK_NPC_ADD": "onTaskNpcAdd",
+   "onInitedNpc": "onInitedNpc"
+  },
+  "NumCountEvent": {
+   "VALUE_UPDATE": "value_update"
+  },
+  "OfflineMsgServiceEvent": {
+   "onGetAllMessages": "onGetAllMessages",
+   "onGetMessage": "onGetMessage"
+  },
+  "PageComponentEvent": {
+   "ON_PAGE_CHANGE": "onPageChange"
+  },
+  "PanelEvent": {
+   "ADDED": "onPanelAdded",
+   "ADD_THE_VERY_BEGINNING": "ADD_THE_VERY_BEGINNING",
+   "CLEAR_ALL_CALL": "clear_all_call",
+   "CLEAR_ALL_DONE": "clear_all_done",
+   "REMOVED": "onPanelRemoved",
+   "WINDOW_ACTIVATED": "window_activate",
+   "WINDOW_ADDED": "window_added",
+   "WINDOW_DEACTIVATED": "window_deactivate",
+   "WINDOW_REMOVE": "window_remove"
+  },
+  "PetDataEvent": {
+   "EFFECT_PET_UPDATE": "effect_pet_update",
+   "FOLLOW_PET_UPDATE": "follow_pet_update",
+   "PACK_SEQUENCE_UPDATE": "pack_sequence_update",
+   "PET_CHOOSE": "pet_choose",
+   "PET_HEAL_BATCH": "pet_heal_batch",
+   "PET_HEAL_SINGLE": "pet_heal_single",
+   "PET_PROPERTY_CHANDE": "pet_property_change",
+   "SHOW_CHOOSE_PANEL": "show_choose_panel",
+   "SwitchSummoneeEvt": "onSwitchSummoneeEvt",
+   "VIEW_SINGLE_PET": "view_single_pet"
+  },
+  "PetExpPoolEvent": {
+   "EXP_UPDATE": "PetExpPoolEvent.EXP_UPDATE"
+  },
+  "PetFlauntEvent": {
+   "PRE_SHOW_DEFAULT": "pre_show_default"
+  },
+  "PetIconEvent": {
+   "ON_ICON_LOADED": "ON_ICON_LOADED",
+   "ON_ICON_RES_LOADED": "ON_ICON_RES_LOADED"
+  },
+  "PlantServiceEvent": {
+   "ON_EXPAND_FARMLAND": "onExpandFarmLand",
+   "ON_FARMEXP_UPDATE": "onFarmExpUpdate",
+   "ON_HARVEST_PLANT": "onHarvestPlant",
+   "ON_HEAR_MUSIC": "onHearMusic",
+   "ON_MAKE_WISH": "onMakeWish",
+   "ON_PLANTED_PLANT": "onPlantedPlant",
+   "ON_REMOVE_PLANT": "onRemovePlant"
+  },
+  "PlayerManagerEvent": {
+   "ENTER_ROOM": "onPlayerEnterRoom",
+   "HIDE_TEAMMATE": "onHideTeammate",
+   "LEAVE_ROOM": "onPlayerLeaveRoom",
+   "SHOW_TEAMMATE": "onShowTeammate"
+  },
+  "PrettyImpressServiceEvent": {
+   "AFTER_RECEIVE_A_NEW": "AFTER_RECEIVE_A_NEW"
+  },
+  "PrivateTalkEvent": {
+   "BUDDY_AVATAR_COMPLETED": "onBuddyAvatarCompleted",
+   "NEW_OFFLINE_MSG": "onNewOfflineMsg",
+   "NEW_UNREAD_MSG": "onNewUnreadMsg",
+   "TALK_PANEL_CLOSED": "onTalkPanelClosed",
+   "UNREAD_MSG_READ": "onUnreadMsgRead"
+  },
+  "ProficientEvent": {
+   "Proficient_Change": "Proficient_Change",
+   "WareHouse_Update": "WareHouse_Update"
+  },
+  "PropertyChangeEvent": {
+   "onPropertyChanged": "onPropertyChanged"
+  },
+  "RedPointEvent": {
+   "RPE_GroupUpdated": "RPE_GroupUpdated",
+   "RPE_NodeUpdated": "RPE_NodeUpdated"
+  },
+  "RentPetEvent": {
+   "GET_FRIEND_POINT": "get_friend_point",
+   "LOAN_PET_CHANGE": "loan_pet_change",
+   "ON_FRIEND_POINT_INCREASE": "on_friend_point_increase",
+   "ON_LOAN_PET_CHANGE": "on_loan_pet_change",
+   "RENT_PET_CHANGE": "rent_pet_change",
+   "SYSTEM_PET_CHANGE": "system_pet_change"
+  },
+  "RideEvent": {
+   "OnMakeSuccess": "onmakesuccess",
+   "OnRidePet": "onridepet",
+   "OnRidePetAfterCheck": "OnRidePetAfterCheck",
+   "OnRidePetBeforeCheck": "onridepetbeforecheck",
+   "OnScenePlayerRidePet": "OnScenePlayerRidePet",
+   "OnUnRidePet": "onunridepet"
+  },
+  "RobotAssistEvent": {
+   "BUTLER_GIFT_UPDATED": "BUTLER_GIFT_UPDATED",
+   "MSG_UPDATED": "MSG_UPDATED"
+  },
+  "SSEvent": {
+   "onAdminMessage": "onAdminMessage",
+   "onConnection": "onConnection",
+   "onConnectionLost": "onConnectionLost",
+   "onCreateRoomError": "onCreateRoomError",
+   "onDebugMessage": "onDebugMessage",
+   "onExtensionResponse": "onExtensionResponse",
+   "onExtensionResponseByte": "onExtensionResponseByte",
+   "onJoinRoom": "onJoinRoom",
+   "onJoinRoomError": "onJoinRoomError",
+   "onLogin": "onLogin",
+   "onLogout": "onLogout",
+   "onObjectReceived": "onObjectReceived",
+   "onPublicMessage": "onPublicMessage",
+   "onReLoginFail": "onReLoginFail",
+   "onReLoginOk": "onReLoginOk",
+   "onReLoginTimeout": "onReLoginTimeout",
+   "onReReqMsgBegin": "onReReqMsgBegin",
+   "onReReqMsgEnd": "onReReqMsgEnd",
+   "onRoomLeft": "onRoomLeft",
+   "onRoomListUpdate": "onRoomListUpdate",
+   "onRoomVariablesUpdate": "onRoomVariablesUpdate",
+   "onServerBreak": "onServerBreak",
+   "onUserEnterRoom": "onUserEnterRoom",
+   "onUserLeaveRoom": "onUserLeaveRoom",
+   "onUserVariablesUpdate": "onUserVariablesUpdate"
+  },
+  "SSLEvent": {
+   "onLogin": "onLogin",
+   "onLogout": "onLogout"
+  },
+  "SceneManagerEvent": {
+   "ALREADY_IN_SCENE": "alreadyInScene",
+   "DISPOSED_SCENE": "onDisposedScene",
+   "GAME_INITED": "onGameInited",
+   "GAME_OVER": "onGameOver",
+   "LOAD_SCENE_FAIL": "load_scene_fail",
+   "ON_LOADING_SCENE": "onLoadingScene",
+   "SCENE_CONSTRUCTED": "onSceneConstructed",
+   "SCENE_INITED": "onSceneInited",
+   "SCENE_OPENED": "onSceneOpened",
+   "SCENE_PRERENDER": "onScenePreRender",
+   "SCENE_REMOVE_LOADER": "onSceneRemoveLoader",
+   "SCENE_RENDER": "onSceneRender",
+   "SUSPEND_STATE_CHANGED": "SuspendStateChanged",
+   "TASK_SCENE_INITED": "onTaskSceneInited",
+   "UNLOAD_GAME": "onUnloadGame",
+   "UNLOAD_GAME_SUCC": "onUnloadGameSucc",
+   "UNLOAD_SCENE": "onUnloadScene"
+  },
+  "SequenceHandleEvent": {
+   "ALL_DONE": "allDone",
+   "NEXT": "next"
+  },
+  "ServiceContainerEvent": {
+   "onGetService": "onGetService"
+  },
+  "SocketClientEvent": {
+   "cmdCreateAndJoinRoom": "creatJoinRoom",
+   "getOfflineMsg": "getOfflineMsg",
+   "getStartInfo": "getStartInfo",
+   "onAction": "onAction",
+   "onAddFeedback": "onAddFeedback",
+   "onAdminMessage": "onAdminMessage",
+   "onConnectionLost": "onConnectionLost",
+   "onCreateRoomError": "onCreateRoomError",
+   "onCustomCommand": "onCustomCommand",
+   "onEmote": "onEmote",
+   "onExtensionResponse": "onExtensionResponse",
+   "onGetOfflineMsg": "onGetOfflineMsg",
+   "onInitCompleted": "onInitCompleted",
+   "onInitUserPosition": "onInitUserPosition",
+   "onJoinRoom": "onJoinRoom",
+   "onJoinRoomError": "onJoinRoomError",
+   "onMovingStateChanged": "onMovingStateChanged",
+   "onMyAction": "onMyAction",
+   "onMyMove": "onMyMove",
+   "onNewDialog": "onNewDialog",
+   "onPublicMessage": "onPublicMessage",
+   "onReLoginFail": "onReLoginFail",
+   "onRoomAdded": "onRoomAdded",
+   "onRoomListUpdate": "onRoomListUpdate",
+   "onRoomVariablesUpdate": "onRoomVariablesUpdate",
+   "onSumbitSurvey": "onSumbitSurvey",
+   "onSysMsg": "onSysMsg",
+   "onUserAvatarChange": "onUserAvatarChange",
+   "onUserCountChange": "onUserCountChange",
+   "onUserEnterRoom": "onUserEnterRoom",
+   "onUserJump": "onUserJump",
+   "onUserLeaveRoom": "onUserLeaveRoom",
+   "onUserMove": "onUserMove",
+   "onUserVariablesUpdate": "onUserVariablesUpdate"
+  },
+  "StopTimeEvent": {
+   "STOP_TIME_CLOSE": "stop_time_close",
+   "STOP_TIME_OPEN": "stop_time_open"
+  },
+  "SuperStarServiceEvent": {
+   "OPEN_FLOWER_INFO_PANEL": "OPEN_FLOWER_INFO_PANEL",
+   "OPEN_RANK_PANEL": "OPEN_RANK_PANEL",
+   "OPEN_WHORK_SHOP_PANEL": "OPEN_WHORK_SHOP_PANEL",
+   "PLAY_RECEIVE_EFFECT_END": "PLAY_RECEIVE_EFFECT_END",
+   "TRY_ADD_2_RECEIVE_EFFECT_QUEUE": "TRY_ADD_2_RECEIVE_EFFECT_QUEUE",
+   "TRY_SHOW_SEND_SUC_PANEL": "TRY_SHOW_SEND_SUC_PANEL",
+   "UPATE_NO_READ_RECEIVE_COUNT": "UPATE_NO_READ_RECEIVE_COUNT"
+  },
+  "TaskEvent": {
+   "ON_TASK_ACTION": "ON_TASK_ACTION",
+   "ON_USER_TASK_ADD": "ON_USER_TASK_ADD",
+   "ON_USER_TASK_DROP": "ON_USER_TASK_DROP",
+   "ON_USER_TASK_FINISH": "ON_USER_TASK_FINISH",
+   "ON_USER_TASK_UPDATE": "ON_USER_TASK_UPDATE"
+  },
+  "TimerEvent": {
+   "TIMER": "timer",
+   "TIMER_COMPLETE": "timerComplete"
+  },
+  "TitleEvent": {
+   "ON_GREAT_TITLE": "ONGREATTITLE",
+   "ON_TITEL_CHANGE": "onTitleChange"
+  },
+  "UserBuffEvent": {
+   "ON_USER_BUFF_CHANGED": "onUserBuffChanged",
+   "SWITCH_USER_BUFF": "switchUserBuff"
+  },
+  "UserNameEvent": {
+   "getNameById": "getNameById",
+   "getNameByNickname": "getNameByNickname",
+   "getNicknameByName": "getNicknameByName",
+   "onChangeNickname": "onChangeNickname"
+  },
+  "VipEvent": {
+   "RSPN_VIEW_OTHER_VIP_INFO": "cmd_view_other_vip_info",
+   "SHOW_NONVIP2VIP": "show_nonvip2vip"
+  },
+  "VipGiftEvent": {
+   "onGainVipGift": "onGainVipGift",
+   "onGotVip3MonthGift": "onGotVip3MonthGift"
+  },
+  "WealthManagerEvent": {
+   "OnBoughtDirectly": "OnBoughtDirectly",
+   "OnExchange": "onExchange"
+  }
+ }
+}
