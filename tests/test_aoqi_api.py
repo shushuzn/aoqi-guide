@@ -6,10 +6,12 @@ import importlib.util
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
 
 
 def load_api():
-    spec = importlib.util.spec_from_file_location("aoqi_api_for_test", os.path.join(HERE, "aoqi-api.py"))
+    spec = importlib.util.spec_from_file_location("aoqi_api_for_test", os.path.join(SCRIPTS, "aoqi-api.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

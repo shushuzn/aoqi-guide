@@ -22,7 +22,7 @@ python3 sim/solve.py --policy threat --restarts 12
 python3 sim/solve.py --own 318831,317791,316740,316429,316481,318792,318875,321610   # 传自己的候选池
 python3 sim/solve.py --own-file my_box.json     # ["sid", ...] 或 {"own_pool": [...]}
 python3 sim/solve.py --out /tmp/solve.json
-python3 sim/test_sim.py           # 自测：模型文件完整性 + 引擎断言 + 求解器断言
+python3 tests/test_sim.py         # 自测：模型文件完整性 + 引擎断言 + 求解器断言
 ```
 
 ## 目录
@@ -32,9 +32,10 @@ sim/
 ├── engine.py             # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
 ├── models/<sid>.json     # 每只精灵一份模型：整段技能原文 + 可执行模型
 ├── stages/wen1.json      # 关卡：敌阵站位、己阵候选池与默认阵、面板覆盖
-├── solve.py              # 布阵求解器：平台感知爬山 + 迭代局部搜索（候选池可外部传入）
-└── test_sim.py           # 自测
+└── solve.py              # 布阵求解器：平台感知爬山 + 迭代局部搜索（候选池可外部传入）
 ```
+
+回归测试统一放在顶层 `tests/`，与 `sim/`、`scripts/` 分离。
 
 ## 模型文件怎么读
 

@@ -6,10 +6,12 @@ import importlib.util
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
 
 
 def load_mod():
-    path = os.path.join(HERE, "aoqi-cultivation-scan.py")
+    path = os.path.join(SCRIPTS, "aoqi-cultivation-scan.py")
     spec = importlib.util.spec_from_file_location("aoqi_cultivation_scan_for_test", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

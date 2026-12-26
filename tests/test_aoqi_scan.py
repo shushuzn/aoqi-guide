@@ -8,11 +8,13 @@ import os
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
 REPO = os.path.dirname(HERE)
 
 
 def load_scan():
-    spec = importlib.util.spec_from_file_location("aoqi_scan", os.path.join(HERE, "aoqi-scan.py"))
+    spec = importlib.util.spec_from_file_location("aoqi_scan", os.path.join(SCRIPTS, "aoqi-scan.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

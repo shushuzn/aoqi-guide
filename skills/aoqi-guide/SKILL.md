@@ -49,7 +49,8 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
 | `sim/solve.py` | 布阵爬山求解器，支持外部候选池、实际面板与初始 flag |
 | `sim/confirm.py` | 多关本地确认门禁与结构化判定 |
-| `sim/test_sim.py` | 模拟器与求解器回归测试；`make check` 统一校验入口 |
+| `tests/test_aoqi_*.py` | 账号 / 接口 / 整理脚本的离线回归测试（与实现脚本分离） |
+| `tests/test_sim.py` | 模拟器与求解器回归测试；`make check` 统一校验入口 |
 
 ## 精灵建模
 
@@ -198,7 +199,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 ## 改引擎或求解器
 
 1. 先读相关代码、模型、关卡、`sim/README.md` 与现有测试，按已有 op/flag 风格做最小扩展。
-2. 新规则必须补 `sim/test_sim.py` 回归用例（如模式规则、光环唯一性、存活判定等），并同步 `sim/README.md`。
+2. 新规则必须补 `tests/test_sim.py` 回归用例（如模式规则、光环唯一性、存活判定等），并同步 `sim/README.md`。
 3. 求解器/确认目标必须按关卡规则结算；万化唯心/精英狩猎按存活数（[龙之力]）打分，不沿用普通关卡的击杀评分。
 4. 改完运行 `make check`（lint、compile、js-check、data-check、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
 

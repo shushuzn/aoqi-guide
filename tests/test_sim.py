@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sim 自测：`python3 sim/test_sim.py`。
+"""sim 自测：`python3 tests/test_sim.py`。
 
 不依赖第三方库。断言：
   - sim/models/ 每只精灵一份模型文件（含整段技能原文 + 可执行模型）；
@@ -15,7 +15,10 @@ import random
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SIM_DIR = os.path.join(ROOT, "sim")
+sys.path.insert(0, SIM_DIR)
 
 import solve as solve_mod  # noqa: E402
 from engine import Battle, elem_mult, load_rules, load_stage  # noqa: E402
@@ -36,7 +39,7 @@ def main() -> int:
     enemy = [(e["cell"], e["sid"]) for e in stage["enemy"]]
     base = [(e["cell"], e["sid"]) for e in stage["own_default"]]
 
-    mdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+    mdir = os.path.join(SIM_DIR, "models")
     nfiles = len([f for f in os.listdir(mdir) if f.endswith(".json")])
 
     # --- 1. 规则文件完整性 ---

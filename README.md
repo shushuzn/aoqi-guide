@@ -67,16 +67,6 @@ python3 -m http.server 8080 --directory docs
 │   ├── archive_avatars.py   # 用 BWiki 半身像生成「截图识精灵」头像指纹库（可重跑）
 │   ├── check_data.py        # 校验仓库 JSON 数据可解析
 │   ├── export_modeled.py    # 从 sim/models 导出已建模精灵 id 列表（「我的精灵」候选池用）
-│   ├── test_aoqi_gui.py     # 可视化服务动作与文本定位回归测试
-│   ├── test_aoqi_op_guard.py # 账号操作任务契约与入口门禁回归测试
-│   ├── test_aoqi_scan.py    # 账号扫描 / 候选池 / 实际面板回归测试
-│   ├── test_aoqi_api.py     # 游戏接口目录与请求构造回归测试
-│   ├── test_aoqi_source_scan.py    # 源兽状态扫描的时代过滤与字段配置回归测试
-│   ├── test_aoqi_source_pareto.py  # 源兽升阶规则与帕累托选择回归测试
-│   ├── test_aoqi_cultivation_scan.py # 培养状态统一查询与字段汇总回归测试
-│   ├── test_aoqi_stargod_scan.py   # 星神状态扫描与官方推荐红星读取回归测试
-│   ├── test_aoqi_stargod_pareto.py # 星神装备槽位规则与帕累托选择回归测试
-│   ├── test_aoqi_pet_organize.py   # 背包与仓库按时代整理的开关与汇总回归测试
 │   ├── aoqi-api.py          # 游戏 H5 接口统一包装：接口目录、实时调用、事件 / 回调
 │   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
 │   ├── aoqi-source-scan.py  # 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵）
@@ -87,12 +77,23 @@ python3 -m http.server 8080 --directory docs
 │   ├── aoqi-pet-organize.py # 按时代整理精灵背包与仓库：默认只读预览，显式 --apply 执行接口转移
 │   ├── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
 │   └── aoqi-op-guard.py     # 账号操作任务契约、养成状态核验与方案确认门禁：先核验后确认，禁止探索式点击
+├── tests/                   # 与 scripts / sim 分离的离线回归测试
+│   ├── test_aoqi_gui.py     # 可视化服务动作与文本定位回归测试
+│   ├── test_aoqi_op_guard.py # 账号操作任务契约与入口门禁回归测试
+│   ├── test_aoqi_scan.py    # 账号扫描 / 候选池 / 实际面板回归测试
+│   ├── test_aoqi_api.py     # 游戏接口目录与请求构造回归测试
+│   ├── test_aoqi_source_scan.py    # 源兽状态扫描的时代过滤与字段配置回归测试
+│   ├── test_aoqi_source_pareto.py  # 源兽升阶规则与帕累托选择回归测试
+│   ├── test_aoqi_cultivation_scan.py # 培养状态统一查询与字段汇总回归测试
+│   ├── test_aoqi_stargod_scan.py   # 星神状态扫描与官方推荐红星读取回归测试
+│   ├── test_aoqi_stargod_pareto.py # 星神装备槽位规则与帕累托选择回归测试
+│   ├── test_aoqi_pet_organize.py   # 背包与仓库按时代整理的开关与汇总回归测试
+│   └── test_sim.py          # 模拟器与求解器回归测试
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
 │   ├── engine.py            # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
 │   ├── models/<sid>.json    # 每只精灵一份模型：整段技能原文 + 可执行模型
 │   ├── stages/wen1.json     # 关卡：敌阵站位、己阵候选池、幻元属性变体
-│   ├── solve.py             # 爬山 + 多起点随机重启求解（--own/--own-file 传候选池）
-│   └── test_sim.py          # 自测
+│   └── solve.py             # 爬山 + 多起点随机重启求解（--own/--own-file 传候选池）
 └── docs/                    # GitHub Pages 静态攻略站
     ├── index.html
     ├── style.css
@@ -315,7 +316,7 @@ python3 scripts/aoqi-gui.py --port 8765 --boot-wait 19
 - 可选的 `ocr` 字段（如 `"ocr": [[0, 0, 400, 120]]`）才运行截图 OCR；全屏 OCR 在复杂游戏画面上可能耗时十几秒，仅在文本树不可用或需要识别图片文字时作为兜底，不要作为每步校验的默认方式。
 - `POST /relogin`：重建会话；若检测到「其他地方登录」「连接被断开」「带出了奥奇世界」等提示，会话会自动锁定并拒绝后续动作和自动重登，确认账号空闲后传 `{"force": true}` 才允许重新登录。
 - 安全默认值：每次动作后默认读取画面文本树做掉线检测（`--no-kick-check` 可关闭）；只绑定 `127.0.0.1`；不把 `h5_auth_sid` 写入磁盘；凭据仅读取已被 `.gitignore` 忽略的 `.aoqi-login/account.json`。
-- 回归测试：`python3 scripts/test_aoqi_gui.py` 覆盖同名文本区域消歧、搜索框动作、分步拖拽与掉线检测等纯 Python 逻辑。
+- 回归测试：`python3 tests/test_aoqi_gui.py` 覆盖同名文本区域消歧、搜索框动作、分步拖拽与掉线检测等纯 Python 逻辑。
 
 ### 游戏接口包装（可选，本地调试）
 
@@ -345,7 +346,7 @@ python3 scripts/aoqi-api.py dump-catalog
 - `--headless` 会使用保存的账号凭据另起无头浏览器，可能顶掉现有登录会话，非必要不要使用。
 - 批量调用请控制节奏（相邻请求间隔约 1 秒），游戏服务端对高频请求有限频。
 - Python 中可 `importlib` 加载后使用：`with client:` 内通过 `client.PetDataService.getMyPets(0, False)`、`client.FormationService.get("formationBattlePower")` 调用；`--catalog` 可指定其它接口目录文件。
-- 回归测试：`python3 scripts/test_aoqi_api.py` 覆盖接口目录结构、参数解析与请求构造。
+- 回归测试：`python3 tests/test_aoqi_api.py` 覆盖接口目录结构、参数解析与请求构造。
 
 ## 布阵求解器（sim/）
 
@@ -354,7 +355,7 @@ python3 scripts/aoqi-api.py dump-catalog
 ```sh
 python3 sim/solve.py            # 爬山 + 多起点随机重启，搜索九宫格摆法（结果只在本机打印）
 python3 sim/solve.py --own 318831,317791,316740,316429,316481,318792,318875,321610   # 传自己的候选池
-python3 sim/test_sim.py         # 自测
+python3 tests/test_sim.py       # 自测
 ```
 
 - `sim/models/<sid>.json`：**一只精灵一份独立模型**。每份含整段技能原文 `skills` + 逐只手工翻译的可执行模型（`normal`/`super`/`triggers`/`revives`/`soul`…）+ `notes`。不做自动翻译——触发时点、条件、目标、联动都在整段原文里，拆片段抽数字会把语义弄丢；全灵初精灵按同样格式逐只补建。
