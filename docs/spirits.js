@@ -374,6 +374,9 @@
     const evoPath = Array.isArray(rec.evoPath)
       ? rec.evoPath.map((n) => String(n || '').trim()).filter(Boolean)
       : [];
+    const obtain = Array.isArray(rec.obtain)
+      ? rec.obtain.map((n) => String(n || '').trim()).filter(Boolean)
+      : [];
 
     ['era', 'attr', 'godAttr', 'role'].forEach((k) => {
       if (rec[k]) tags.appendChild(make('span', 'tag', rec[k]));
@@ -448,13 +451,15 @@
       block.appendChild(make('h3', 'sp-block-title', '进化路径'));
       const list = make('div', 'sp-evo-path');
       list.setAttribute('role', 'list');
+      let currentIdx = evoPath.findIndex((n) => normalize(n) === normalize(rec.name));
+      if (currentIdx < 0) currentIdx = evoPath.length - 1;
       evoPath.forEach((name, idx) => {
         if (idx) {
           const arrow = make('span', 'sp-evo-arrow', '→');
           arrow.setAttribute('aria-hidden', 'true');
           list.appendChild(arrow);
         }
-        const current = idx === evoPath.length - 1;
+        const current = idx === currentIdx;
         const step = make('div', `sp-evo-step${current ? ' is-current' : ''}`);
         step.setAttribute('role', 'listitem');
         step.appendChild(make('span', 'sp-evo-num', String(idx + 1)));
@@ -466,7 +471,24 @@
         list.appendChild(step);
       });
       block.appendChild(list);
-      block.appendChild(make('p', 'sp-text sp-muted sp-evo-note', '按官方图鉴页标题的进化链整理；官网把整条进化链合并为这一条图鉴记录。'));
+      const evoNote = rec.evoSource === 'h5'
+        ? '按游戏内精灵进化链配置顺序整理，当前形态高亮。'
+        : '按官方图鉴页标题的进化链整理；官网把整条进化链合并为这一条图鉴记录。';
+      block.appendChild(make('p', 'sp-text sp-muted sp-evo-note', evoNote));
+      body.appendChild(block);
+    }
+
+    if (obtain.length) {
+      const block = make('section', 'sp-block sp-obtain-block');
+      block.appendChild(make('h3', 'sp-block-title', '获取方式'));
+      if (obtain.length === 1) {
+        block.appendChild(make('p', 'sp-text sp-obtain-text', obtain[0]));
+      } else {
+        const list = make('ul', 'sp-obtain-list');
+        obtain.forEach((text) => list.appendChild(make('li', '', text)));
+        block.appendChild(list);
+      }
+      block.appendChild(make('p', 'sp-text sp-muted sp-obtain-note', '来自游戏内精灵图鉴记录；标注「活动已下线」的为历史途径。'));
       body.appendChild(block);
     }
 

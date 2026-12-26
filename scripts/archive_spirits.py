@@ -553,8 +553,12 @@ def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updat
             rec['img'] = fix_img(r['img'])
         if r.get('aliases'):
             rec['aliases'] = r['aliases']
+        if r.get('obtain'):
+            rec['obtain'] = r['obtain']
         if r.get('evoPath'):
             rec['evoPath'] = r['evoPath']
+            if r.get('evoSource'):
+                rec['evoSource'] = r['evoSource']
         rec['url'] = r['url']
         rec['template'] = r['template']
         thumb_rel = f'{THUMB_DIR}/{int(r["id"]) // BUCKET_SIZE}/{r["id"]}.webp'
@@ -629,6 +633,7 @@ def main() -> int:
     ap.add_argument('--workers', type=int, default=8, help='抓取图鉴页的并发数（默认 8）')
     ap.add_argument('--refetch', action='store_true', help='忽略已有缓存，重抓列表、接口、图鉴页与全部头图，并重新转 WebP')
     ap.add_argument('--offline', action='store_true', help='不访问网络，只用缓存重建 docs/data')
+    ap.add_argument('--h5-data', default=None, help='H5 精灵字典补充数据（默认 docs/data/spirits-h5.json）')
     ap.add_argument('--date', default=None, help='索引 updatedAt 日期（YYYY-MM-DD，默认北京时间今天）')
     args = ap.parse_args()
 
@@ -637,6 +642,14 @@ def main() -> int:
     raw_dir = os.path.join(cache, 'raw')
     os.makedirs(raw_dir, exist_ok=True)
     out_dir = os.path.join(repo, 'docs', 'data')
+    h5_path = os.path.abspath(args.h5_data or os.path.join(out_dir, 'spirits-h5.json'))
+    h5_items: dict = {}
+    if os.path.exists(h5_path):
+        try:
+            with open(h5_path, encoding='utf-8') as fh:
+                h5_items = json.load(fh).get('items') or {}
+        except Exception as err:  # noqa: BLE001
+            print(f'读取 H5 补充数据失败（忽略）：{h5_path}: {err}', file=sys.stderr)
     use_cache = not args.refetch
 
     list_path = os.path.join(cache, 'daquan_list.html')
@@ -735,6 +748,15 @@ def main() -> int:
     for i in ids:
         raw = open(os.path.join(raw_dir, f'{i}.html'), encoding='utf-8', errors='ignore').read()
         rec = parse_page(raw, roster[i], i)
+        h5 = h5_items.get(i) or {}
+        if isinstance(h5, dict):
+            if h5.get('obtain'):
+                rec['obtain'] = list(h5['obtain'])
+            if h5.get('evoPath'):
+                rec['evoPath'] = list(h5['evoPath'])
+                rec['evoSource'] = 'h5'
+        if rec.get('evoPath') and not rec.get('evoSource'):
+            rec['evoSource'] = 'title'
         if rec['template'] == 'tujian':
             tujian_pages += 1
         ax = api_by_name.get(norm_name(rec['listName'])) or api_by_name.get(norm_name(rec['name']))

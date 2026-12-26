@@ -114,13 +114,16 @@ python3 -m http.server 8080 --directory docs
 | `story` / `boss` / `evo` | 成长故事、BOSS 打法、神属材料（新版模板） |
 | `articleTitle` / `articleTime` / `desc` / `article` | 旧版图鉴文章页的标题、时间、简介与正文 |
 | `aliases` | 同一 id 的其它可匹配名称：官网列表旧名 + 官方图鉴页标题里的进化链前身名（如 吉尔 → 吉尔斯、小斯巴克 → 斯巴克斯、铁甲龙 → 擎天） |
-| `evoPath` | 官方图鉴页标题明确写出的进化链，按「初始形态 → … → 当前形态」正序排列（如 小龙仔 → 飞镖小龙 → 忍者小龙） |
+| `evoPath` | 进化链，按「初始形态 → … → 当前形态」顺序排列；优先取游戏内 `PetDataService.getPetOrderEvoLink` 配置，缺省回退官方图鉴页标题 |
+| `evoSource` | 进化链来源：`h5`（游戏内配置）/ `title`（官方图鉴页标题） |
+| `obtain` | 获取方式（游戏内精灵图鉴记录 `_birthPlace`，可多条；标注「活动已下线」的为历史途径） |
 
 数据文件：
 
 - `docs/data/spirits-index.json`：索引，`cols` 为 `["id","name","era","attr","godAttr","role","power","release","aliases"]`，`rows` 按 id 降序，页面搜索 / 筛选只读这一份。
 - `docs/data/spirits/<bucket>.json`：`bucket = id // 2500` 分桶，每桶 `{"bucket":N,"items":[...]}`；点开详情时按桶按需加载。
 - `docs/data/spirits/api-extra.json`：官方数值接口里有、但「精灵大全」列表里没有的记录（多为 1/2/3 阶形态与未建图鉴页的形态）。
+- `docs/data/spirits-h5.json`：H5 游戏精灵字典补充数据（schema `aoqi-h5/1`），按精灵 id 存放 `obtain` 获取方式与现代精灵 `evoPath` 进化链，重建分桶时合并进对应记录。
 - `docs/data/thumbs/<bucket>/<id>.webp`：官方头图（与分桶同规则 `bucket = id // 2500`），来自官网精灵大全列表的懒加载缩略图地址（`dsrc`，约 140×130 / 104×102 PNG），原样保留透明通道转存 WebP（质量 80）；图鉴卡片 52×48、详情弹窗原尺寸展示。
 - `docs/data/spirits-avatars.json`：截图识精灵的头像指纹库（schema `aoqi-spirits-avatars/1`，见下节）。
 
@@ -132,12 +135,14 @@ python3 -m http.server 8080 --directory docs
 
 ```sh
 pip install beautifulsoup4 lxml
+python3 scripts/fetch_h5_pet.py --offline     # 用 H5 字典缓存重建 docs/data/spirits-h5.json（无需登录）
+python3 scripts/fetch_h5_pet.py               # 用已保存的 H5 账号登录拉取最新字典与进化链缓冲
 python3 scripts/archive_spirits.py            # 增量：刷新列表与数值接口，只抓新增精灵页
 python3 scripts/archive_spirits.py --refetch  # 全量重抓
-python3 scripts/archive_spirits.py --offline  # 不联网，用 .spirits-cache/ 缓存重建 docs/data
+python3 scripts/archive_spirits.py --offline  # 不联网，用 .spirits-cache/ 缓存重建 docs/data（自动合并 spirits-h5.json）
 ```
 
-脚本把列表页、数值接口与原始 HTML 缓存在仓库根目录的 `.spirits-cache/`（已 gitignore），重建时自动写出索引、分桶文件与 `api-extra.json`；`--date YYYY-MM-DD` 可指定索引的 `updatedAt`（默认北京时间当天）。头图原图缓存在 `.spirits-cache/thumbs_raw/`，转 WebP 时按 mtime 判断是否需要重转，`--offline` 也会把缓存里的头图转进 `docs/data/thumbs/`。
+脚本把列表页、数值接口与原始 HTML 缓存在仓库根目录的 `.spirits-cache/`（已 gitignore），重建时自动写出索引、分桶文件与 `api-extra.json`；`fetch_h5_pet.py` 默认复用 `aoqi-scan.py` 保存的 H5 登录凭据（`--login-dir` 可指定目录），只导出精灵字典里的公开名称 / 获取方式 / 进化链，不写入账号凭据；`--date YYYY-MM-DD` 可指定索引的 `updatedAt`（默认北京时间当天）。头图原图缓存在 `.spirits-cache/thumbs_raw/`，转 WebP 时按 mtime 判断是否需要重转，`--offline` 也会把缓存里的头图转进 `docs/data/thumbs/`。
 
 ### 截图识精灵（头像指纹）
 
@@ -155,7 +160,7 @@ python3 scripts/archive_spirits.py --offline  # 不联网，用 .spirits-cache/ 
 - 官方图鉴页有部分页面的技能表本身为空（多为皮肤 / 形态页）；有些新上线精灵的技能表还是官网占位文字「敬请期待！」——存档如实保留，页面会标注。
 - 2015 年前的老精灵没有官方数值接口记录，只有图鉴页的文章资料（无职业 / 战力字段）。
 - 官网列表把 id `53213` 同时挂上了「玄火」和「天羽」（页面实为天羽）：主名取「天羽」，「玄火」存进 `aliases`，搜索「玄火」也能命中。
-- 官方图鉴页标题里的进化链前身名（如 吉尔、小幽、小斯巴克、铁甲龙）会一并写入 `aliases`，图鉴搜索和账号扫描都可按前身名匹配到最终形态；同时按正序整理进 `evoPath`，详情弹窗显示为「进化路径」。官网图鉴未收录的纪念萌宠（如万圣节学霸鬼 / 学渣鬼 / 倒霉鬼）没有条目可匹配，扫描时仍会如实列为未匹配。
+- 官方图鉴页标题里的进化链前身名（如 吉尔、小幽、小斯巴克、铁甲龙）会一并写入 `aliases`，图鉴搜索和账号扫描都可按前身名匹配到最终形态。**进化路径**优先取游戏内 `PetDataService.getPetOrderEvoLink` 配置（覆盖现代各时代形态，按游戏内链路顺序展示并高亮当前形态），没有配置时回退官方图鉴页标题；皮肤 / 形态页不会硬套本体进化链。**获取方式**取游戏内精灵字典的 `_birthPlace` 记录（精确同名匹配，带「（神光）」等形态后缀时回退本体记录；标注「活动已下线」的照实保留）；两者查不到的精灵不猜测填充。官方精灵图鉴未收录的纪念萌宠（如万圣节学霸鬼 / 学渣鬼 / 倒霉鬼）没有条目可匹配，扫描时仍会如实列为未匹配。
 - 官网列表里「风影」（100140）、「水影」（97653）的链接指向的是心得页而不是图鉴页，未纳入图鉴存档。
 - **极限战力** 取自官方数值接口的 `sword` 字段；未命中接口的老精灵没有战力数据，页面显示「—」。
 - **头图** 是官网精灵大全列表的缩略图（140×130 或 104×102 带透明 PNG 转 WebP），不是高清立绘；高清原图仍走官网图床（`img` 字段）。
