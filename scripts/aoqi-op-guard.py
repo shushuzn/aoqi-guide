@@ -1,23 +1,55 @@
 #!/usr/bin/env python3
-"""账号操作任务契约与入口门禁。
+"""账号操作任务契约、养成状态核验与方案确认门禁。
 
 用途：任何账号 GUI / computer use 操作前，先按用户点名的目标写任务契约，
 并用本脚本检查入口是否符合项目硬约束；每进入一个新页面前再做一次 surface 检查。
+任选自选奖励（kind=select）还必须先核验账号实际养成状态、记录方案，并在用户
+明确确认后才能点击带具体选项名的「选TA」「确定」等最终按钮。
+
 脚本只做本地校验，不连接游戏、不读写账号数据。
 
 用法::
 
     python3 scripts/aoqi-op-guard.py check --task /tmp/aoqi-task.json
     python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精灵图鉴"
+    python3 scripts/aoqi-op-guard.py propose --task /tmp/aoqi-task.json \
+        --slot "奖励槽位" --choice "候选名称" --basis "账号实际状态依据"
+    python3 scripts/aoqi-op-guard.py approve --task /tmp/aoqi-task.json \
+        --user-said "用户明确确认方案的原话"
+    python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json \
+        --surface "选TA：候选名称"
 
-任务契约示例::
+普通任务契约示例::
 
     {
       "request": "领取截图中的进化资格",
       "kind": "evolve",
-      "targets": ["时光信使·蜜西西"],
+      "targets": ["目标精灵"],
       "entry": ["精灵图鉴", "获得方式", "挑战"],
       "user_named_pages": []
+    }
+
+自选奖励契约示例（账号数据与最终选项不写入仓库）::
+
+    {
+      "request": "从当前自选奖励中按账号选择",
+      "kind": "select",
+      "targets": ["任选奖励槽位"],
+      "entry": ["用户点名的活动页"],
+      "user_named_pages": ["用户点名的活动页"],
+      "subpages": ["奖励任选1"],
+      "state_check": {
+        "verified": true,
+        "source": "游戏内精灵实际面板",
+        "fields": ["源兽等级", "源兽阶数", "已装备源兽", "槽位缺口"]
+      },
+      "proposal": {
+        "status": "pending",
+        "choices": [
+          {"slot": "奖励槽位", "choice": "候选名称", "basis": "账号实际状态依据"}
+        ],
+        "user_confirmation": ""
+      }
     }
 """
 from __future__ import annotations
@@ -27,8 +59,25 @@ import json
 import sys
 from typing import Any
 
-KINDS = ("evolve", "challenge", "nurture", "claim")
+KINDS = ("evolve", "challenge", "nurture", "claim", "select")
 EVOLVE_ENTRY = ["精灵图鉴", "获得方式", "挑战"]
+
+# 自选奖励的最终点击动作：必须已经过状态核验、方案记录与用户确认。
+FINAL_ACTION_WORDS = ("选TA", "确定", "确认领取", "兑换", "提交")
+
+# 状态核验必须写清实际查过的养成维度，不能用“已查”“状态”搪塞。
+STATE_FIELD_HINTS = (
+    "等级",
+    "阶数",
+    "装备",
+    "元魂",
+    "星神",
+    "星轮",
+    "天赋",
+    "槽位",
+    "缺口",
+    "已有",
+)
 
 # 项目硬约束：这些主页活动快捷入口不得作为猜测入口去点。
 BANNED_SHORTCUTS = (
@@ -117,6 +166,111 @@ def _unknown_shortcuts(entry: list[str], allowed_pages: list[str]) -> list[str]:
     return bad
 
 
+def validate_state_check(task: dict[str, Any]) -> dict[str, Any]:
+    """校验自选奖励前的账号实际养成状态核验记录。"""
+    state = task.get("state_check")
+    if not isinstance(state, dict):
+        raise GuardError("select 任务必须填写 state_check：先记录账号实际养成状态核验")
+    if state.get("verified") is not True:
+        raise GuardError("state_check.verified 必须为 true：未核验账号当前实际养成状态，不得提出或确认方案")
+    source = str(state.get("source") or "").strip()
+    if not source:
+        raise GuardError("state_check.source 不能为空：必须写明实际核验来源（如游戏内精灵面板）")
+    fields = _string_list(state.get("fields"), "state_check.fields")
+    if not any(_contains_any(field, STATE_FIELD_HINTS) for field in fields):
+        raise GuardError(
+            "state_check.fields 必须记录实际查过的养成维度（如源兽等级、源兽阶数、已装备源兽、元魂、星神、槽位缺口）"
+        )
+    return state
+
+
+def _validate_choice_list(value: Any) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        raise GuardError("proposal.choices 必须是数组")
+    choices: list[dict[str, str]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise GuardError("proposal.choices 的每一项必须是对象")
+        slot = str(item.get("slot") or "").strip()
+        choice = str(item.get("choice") or "").strip()
+        basis = str(item.get("basis") or "").strip()
+        if not slot or not choice or not basis:
+            raise GuardError("proposal.choices 每项必须写全 slot、choice、basis（账号实际状态依据）")
+        choices.append({"slot": slot, "choice": choice, "basis": basis})
+    return choices
+
+
+def validate_proposal(task: dict[str, Any], require_approved: bool = False) -> list[dict[str, str]]:
+    """校验方案记录；最终点击前要求 status=approved 且含用户确认原话。"""
+    proposal = task.get("proposal")
+    if proposal is None:
+        if require_approved:
+            raise GuardError("最终点击前必须先记录 proposal，并取得用户明确确认")
+        return []
+    if not isinstance(proposal, dict):
+        raise GuardError("proposal 必须是 JSON 对象")
+    status = str(proposal.get("status") or "pending").strip()
+    if status not in ("pending", "approved"):
+        raise GuardError("proposal.status 必须是 pending 或 approved")
+    choices = _validate_choice_list(proposal.get("choices") or [])
+    quote = str(proposal.get("user_confirmation") or "").strip()
+    if require_approved:
+        if status != "approved":
+            raise GuardError(
+                "proposal.status 仍为 pending：先向用户展示方案与账号依据，"
+                "未获明确确认前不得点击选TA/确定/领取"
+            )
+        if not choices:
+            raise GuardError("proposal.choices 为空：没有可执行的已确认方案")
+        if not quote:
+            raise GuardError("proposal.user_confirmation 不能为空：必须保留用户明确确认方案的原话")
+    if status == "approved" and (not choices or not quote):
+        raise GuardError("approved 方案必须有 choices 与 user_confirmation")
+    return choices
+
+
+def _validate_select(task: dict[str, Any], named: list[str], entry: list[str]) -> list[str]:
+    if not named:
+        raise GuardError(
+            "自选奖励必须写明用户点名的具体活动页（user_named_pages）；"
+            "未点名入口时先停下询问，禁止自行探索"
+        )
+    bad = []
+    named_c = {compact(page) for page in named}
+    for item in entry:
+        if _is_generic_surface(item):
+            bad.append(f"泛称「{item}」")
+        elif compact(item) not in named_c:
+            bad.append(f"未点名页面「{item}」")
+    if bad:
+        raise GuardError("select 入口不符合要求：" + "、".join(bad) + "；必须使用用户点名的具体活动页")
+
+    subpages = _optional_string_list(task.get("subpages"), "subpages")
+    for item in subpages:
+        if _is_generic_surface(item):
+            raise GuardError(f"select 子页面不能使用泛称「{item}」")
+    for item in _unknown_shortcuts(subpages, named):
+        raise GuardError(f"select 子页面「{item}」是未授权活动快捷入口")
+
+    state = task.get("state_check")
+    if not isinstance(state, dict) or not isinstance(state.get("verified"), bool):
+        raise GuardError(
+            "select 任务必须填写 state_check（含 verified、source、fields）；"
+            "未核对账号实际养成状态前只能查看，不得提出或确认方案"
+        )
+    if state["verified"]:
+        validate_state_check(task)
+    choices = validate_proposal(task, require_approved=False)
+    if choices and state["verified"] is not True:
+        raise GuardError("state_check.verified 必须为 true：未核验账号当前实际养成状态，不得提出方案")
+
+    allowed: list[str] = []
+    for item in named + entry + subpages:
+        if item not in allowed:
+            allowed.append(item)
+    return allowed
+
+
 def validate_task(task: dict[str, Any]) -> list[str]:
     """校验任务契约并返回允许出现的 surface 关键字列表。"""
     if not isinstance(task, dict):
@@ -152,6 +306,9 @@ def validate_task(task: dict[str, Any]) -> list[str]:
                 "账号养成只做用户点名的项目，禁止进入年费福利或其它活动入口：" + "、".join(bad)
             )
         return list(entry)
+
+    if kind == "select":
+        return _validate_select(task, named, entry)
 
     # claim：必须是用户点名的具体活动页/入口；截图里的“活动页”这类泛称不行。
     if not named:
@@ -191,7 +348,21 @@ def check_surface(task: dict[str, Any], surface: str) -> None:
                 f"当前页面「{surface}」是未授权的活动快捷入口，立即停止操作并汇报"
             )
 
-    if not any(compact(item) in text for item in allowed):
+    kind = str(task.get("kind") or "").strip()
+    is_final = kind == "select" and _contains_any(surface, FINAL_ACTION_WORDS)
+    matched_choice = False
+    if is_final:
+        validate_state_check(task)
+        choices = validate_proposal(task, require_approved=True)
+        matched_choice = any(compact(choice["choice"]) in text for choice in choices)
+        if not matched_choice:
+            names = " / ".join(choice["choice"] for choice in choices)
+            raise GuardError(
+                "最终点击的 surface 必须写明已确认方案中的具体选项名且匹配方案"
+                f"（例如“选TA：{choices[0]['choice']}”）：当前「{surface}」，已确认选项：{names}"
+            )
+
+    if not matched_choice and not any(compact(item) in text for item in allowed):
         raise GuardError(
             f"当前页面「{surface}」不在任务契约允许范围：{allowed}；立即停止操作并汇报"
         )
@@ -208,10 +379,24 @@ def load_task(path: str) -> dict[str, Any]:
     return data
 
 
+def save_task(path: str, task: dict[str, Any]) -> None:
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(task, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+    except Exception as exc:  # noqa: BLE001 - 统一转成门禁错误
+        raise GuardError(f"任务契约写入失败：{path}：{exc}") from exc
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     task = load_task(args.task)
     allowed = validate_task(task)
-    print(json.dumps({"ok": True, "kind": task["kind"], "targets": task["targets"], "allowed": allowed}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {"ok": True, "kind": task["kind"], "targets": task["targets"], "allowed": allowed},
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 
@@ -222,18 +407,74 @@ def cmd_step(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_propose(args: argparse.Namespace) -> int:
+    task = load_task(args.task)
+    if task.get("kind") != "select":
+        raise GuardError("propose 只用于 kind=select 的自选奖励任务")
+    validate_task(task)
+    validate_state_check(task)
+    proposal = task.get("proposal") if isinstance(task.get("proposal"), dict) else {}
+    choices = _validate_choice_list(proposal.get("choices") or [])
+    slot = args.slot.strip()
+    choice = args.choice.strip()
+    basis = args.basis.strip()
+    if not slot or not choice or not basis:
+        raise GuardError("propose 的 --slot / --choice / --basis 都不能为空")
+    merged = [item for item in choices if compact(item["slot"]) != compact(slot)]
+    merged.append({"slot": slot, "choice": choice, "basis": basis})
+    task["proposal"] = {"status": "pending", "choices": merged, "user_confirmation": ""}
+    validate_task(task)
+    save_task(args.task, task)
+    print(json.dumps({"ok": True, "status": "pending", "choices": merged}, ensure_ascii=False))
+    return 0
+
+
+def cmd_approve(args: argparse.Namespace) -> int:
+    task = load_task(args.task)
+    if task.get("kind") != "select":
+        raise GuardError("approve 只用于 kind=select 的自选奖励任务")
+    validate_task(task)
+    validate_state_check(task)
+    proposal = task.get("proposal")
+    if not isinstance(proposal, dict):
+        raise GuardError("approve 前必须先用 propose 记录方案")
+    choices = _validate_choice_list(proposal.get("choices") or [])
+    if not choices:
+        raise GuardError("approve 前必须先用 propose 记录具体选项")
+    quote = args.user_said.strip()
+    if not quote:
+        raise GuardError("--user-said 不能为空：必须记录用户明确确认方案的原话")
+    task["proposal"] = {"status": "approved", "choices": choices, "user_confirmation": quote}
+    validate_task(task)
+    save_task(args.task, task)
+    print(json.dumps({"ok": True, "status": "approved", "choices": choices}, ensure_ascii=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="账号操作任务契约与入口门禁")
+    parser = argparse.ArgumentParser(description="账号操作任务契约、状态核验与方案确认门禁")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_check = sub.add_parser("check", help="校验任务契约")
     p_check.add_argument("--task", required=True, help="任务契约 JSON 路径（仓库外）")
     p_check.set_defaults(func=cmd_check)
 
-    p_step = sub.add_parser("step", help="校验当前页面/入口是否仍在契约允许范围")
+    p_step = sub.add_parser("step", help="校验当前页面/入口或最终点击是否仍在契约允许范围")
     p_step.add_argument("--task", required=True, help="任务契约 JSON 路径（仓库外）")
     p_step.add_argument("--surface", required=True, help="当前页面或准备点击的入口文字")
     p_step.set_defaults(func=cmd_step)
+
+    p_propose = sub.add_parser("propose", help="为 kind=select 记录待确认方案（须先通过状态核验）")
+    p_propose.add_argument("--task", required=True, help="任务契约 JSON 路径（仓库外）")
+    p_propose.add_argument("--slot", required=True, help="奖励槽位，如某个任选奖励")
+    p_propose.add_argument("--choice", required=True, help="选中的具体奖励名称")
+    p_propose.add_argument("--basis", required=True, help="基于账号实际养成状态的依据")
+    p_propose.set_defaults(func=cmd_propose)
+
+    p_approve = sub.add_parser("approve", help="用户明确确认方案后标记 proposal 为 approved")
+    p_approve.add_argument("--task", required=True, help="任务契约 JSON 路径（仓库外）")
+    p_approve.add_argument("--user-said", required=True, help="用户明确确认方案的原话")
+    p_approve.set_defaults(func=cmd_approve)
     return parser
 
 

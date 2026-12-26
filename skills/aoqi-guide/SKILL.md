@@ -16,6 +16,8 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - **凭据不入库**：`.aoqi-login/`、`aoqi-owned.json`、`aoqi-own-pool.json`、`aoqi-own-panels.json` 均被 `.gitignore` 忽略，禁止提交账号凭据或把账号数据（含实际六维面板）写入版本库。
 - **只收页游**：剔除手游来源与手游术语；资料与结论不确定时写“以游戏内为准”，不编造。
 - **先契约后操作**：任何账号 GUI / computer use 操作前，先把用户点名的目标与入口写成任务契约（如 `/tmp/aoqi-task.json`，不写入仓库），并通过 `scripts/aoqi-op-guard.py check`；契约未通过不得点击。
+- **自选奖励先核验再确认**：遇任选/自选奖励必须用 `kind: select`；先核对账号当前精灵实际养成状态（源兽等级/阶数/已装备、元魂、星神等），不得只凭拥有精灵列表和攻略推荐推断；`aoqi-owned.json` / `aoqi-actual-panels.json` 不含这些等级数据时，必须查看游戏实际面板或停下询问，不得猜。方案写入契约并先展示给用户，**用户明确确认前不得点击「选TA」「确定」「确认领取」**；最终点击的 surface 必须写具体选项名。
+- **不逐页乱翻候选池**：任选自选只按账号核心精灵与缺口核对必要候选，不为“看完整个池子”连续翻页；目标候选不在当前可见范围时，停下说明依据与缺口，不靠翻页凑结论。
 - **禁止探索式点击**：只走用户点名的入口；不得为了找入口在主页翻点“年费福利 / 圣冕秘阁 / 最新活动 / 12月福利 / 大神攻略 / 禁忌之下”等猜测入口。入口不明确或当前页面不在契约允许范围时，立即停止并询问用户，不得连续试错。
 - **失败即停**：一次操作无响应或出现非预期页面，先读状态确认；两次无效即停止并汇报，不得盲点翻页硬找目标。
 - **当前桌面优先**：用户在 Windows 桌面已打开游戏时，直接用 computer use 接管当前可见主桌面（main）操作该窗口；不得改在虚拟桌面或另开浏览器重新登录操作。切回环境后先确认活动桌面与目标窗口，操作结束及时 handoff。
@@ -30,7 +32,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-scan.py` | 读取账号拥有精灵、实际六维面板与昵称卡，生成 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json` |
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
-| `scripts/aoqi-op-guard.py` | 账号操作任务契约与入口门禁（GUI 操作前必须调用） |
+| `scripts/aoqi-op-guard.py` | 账号操作任务契约、养成状态核验与方案确认门禁（GUI 操作前必须调用） |
 | `scripts/export_modeled.py` | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` |
 | `sim/engine.py` | 确定性战斗引擎与技能 op 集合 |
 | `sim/models/<sid>.json` | 每只精灵一份独立模型文件 |
@@ -64,10 +66,11 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   ```json
   {
     "request": "用户点名要做的具体操作",
-    "kind": "evolve | challenge | nurture | claim",
+    "kind": "evolve | challenge | nurture | claim | select",
     "targets": ["用户点名的精灵或项目"],
     "entry": ["点名的入口路径"],
-    "user_named_pages": ["用户明确说出的活动页，可空"]
+    "user_named_pages": ["用户明确说出的活动页，可空"],
+    "subpages": ["仅 select 使用：弹窗等实际子页面标题，可空"]
   }
   ```
   ```bash
@@ -77,6 +80,38 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   - `evolve` / `challenge`：`entry` 必须严格是 `["精灵图鉴", "获得方式", "挑战"]`，**不找其它活动入口**；即使截图/提示写着“请前往活动页领取”，也不得在主页翻点活动图标；按图鉴“获得方式”走不通就停下问用户。
   - `nurture`：只做用户点名的养成项；`entry` 不得含年费福利或其它活动。
   - `claim`：`entry` 必须是用户明确点名的具体页面（并写入 `user_named_pages`）；截图只写“活动页”这种泛称时，先停下问具体入口，不得自行找。
+  - `select`：任选/自选奖励必须用该类型，不能用 `nurture` / `claim` 绕过；`entry` 与 `user_named_pages` 必须是用户点名的具体页面，弹窗标题写进 `subpages`（只用页面实际标题，不得写泛称、不得写未授权活动快捷入口）。契约还必须包含账号实际状态核验与待确认方案：
+    ```json
+    {
+      "state_check": {
+        "verified": true,
+        "source": "游戏内精灵实际面板",
+        "fields": ["源兽等级", "源兽阶数", "已装备源兽", "槽位缺口"]
+      },
+      "proposal": {
+        "status": "pending",
+        "choices": [
+          {"slot": "任选奖励槽位", "choice": "候选名称", "basis": "账号实际状态依据"}
+        ],
+        "user_confirmation": ""
+      }
+    }
+    ```
+    - 先只查看候选页面（`step --surface "页面标题"`），不得点击选TA/确定/确认领取；核对完账号实际养成状态后才能记录方案。`state_check.verified` 未为 `true`、`source` 为空或 `fields` 只写“已查/状态”之类会被拦截。
+    - 记录待确认方案：
+      ```bash
+      python3 scripts/aoqi-op-guard.py propose --task /tmp/aoqi-task.json \
+          --slot "任选奖励槽位" --choice "候选名称" --basis "账号实际状态依据"
+      ```
+    - 方案必须先发给用户；只有收到用户明确确认的原话后，才能执行：
+      ```bash
+      python3 scripts/aoqi-op-guard.py approve --task /tmp/aoqi-task.json \
+          --user-said "用户确认原话"
+      python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json \
+          --surface "选TA：候选名称"
+      ```
+    - `step` 对 `选TA / 确定 / 确认领取 / 兑换 / 提交` 会做最终点击门禁：方案仍为 `pending`、缺少 `user_confirmation`，或 surface 未写具体选项名、与已确认候选不一致，一律拦截。**禁止先点「选TA」「确定」再补方案。**
+    - `aoqi-owned.json` / `aoqi-actual-panels.json` 只覆盖拥有精灵与六维面板，不含源兽/元魂/星神等级；不得把攻略推荐 `rec` 当作账号当前养成状态。候选池只按账号核心精灵与缺口核对必要项，不逐页乱翻；页面选项与账号养成数据只留在本地，不写入仓库。
   - 每次进入新页面或点击新的入口前都要跑 `step`；返回非 `0` 立即停止操作并汇报，不得继续点击或关闭无关页面试错。
   - 走错页面（例如误点其它活动）时立即停止并汇报，不得用乱点关闭/乱翻页掩盖。
 - 出现“用户名在其他地方登录 / 连接被断开 / 一股神秘力量将你带出”等掉线提示时，立即停止操作，不自动重登抢号。

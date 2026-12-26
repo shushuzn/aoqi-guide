@@ -2,8 +2,11 @@
 """aoqi-op-guard.py 账号操作任务契约与入口门禁回归测试。"""
 from __future__ import annotations
 
+import argparse
 import importlib.util
+import json
 import os
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -96,6 +99,126 @@ def test_claim(mod):
     expect_error(mod, mod.check_surface, good, "大神攻略")
 
 
+def select_task(verified=True, with_choice=True, status="pending"):
+    item = task(
+        "select",
+        ["任选奖励槽位"],
+        ["用户点名活动页"],
+        named=["用户点名活动页"],
+        request="按账号现状选择任选奖励",
+    )
+    item["subpages"] = ["奖励任选1"]
+    item["state_check"] = {
+        "verified": verified,
+        "source": "游戏内精灵面板" if verified else "",
+        "fields": ["源兽等级", "源兽阶数", "已装备源兽", "槽位缺口"] if verified else [],
+    }
+    if with_choice:
+        item["proposal"] = {
+            "status": status,
+            "choices": [
+                {
+                    "slot": "任选奖励槽位",
+                    "choice": "候选甲",
+                    "basis": "账号主力精灵当前源兽等级与缺口",
+                }
+            ],
+            "user_confirmation": "确认选候选甲" if status == "approved" else "",
+        }
+    return item
+
+
+def test_select_requires_state_and_confirmation(mod):
+    good = select_task()
+    assert mod.validate_task(good) == ["用户点名活动页", "奖励任选1"]
+    assert mod.check_surface(good, "用户点名活动页") is None
+    assert mod.check_surface(good, "奖励任选1") is None
+
+    # 未确认方案前只能查看，不能点选TA/确定/确认领取。
+    expect_error(mod, mod.check_surface, good, "选TA：候选甲")
+    expect_error(mod, mod.check_surface, good, "确定：候选甲")
+    expect_error(mod, mod.check_surface, good, "确认领取候选甲")
+
+    approved = select_task(status="approved")
+    assert mod.check_surface(approved, "选TA：候选甲") is None
+    assert mod.check_surface(approved, "确定：候选甲") is None
+    assert mod.check_surface(approved, "确认领取候选甲") is None
+    # 最终点击必须写具体选项名，且必须与已确认方案一致。
+    expect_error(mod, mod.check_surface, approved, "选TA")
+    expect_error(mod, mod.check_surface, approved, "确定")
+    expect_error(mod, mod.check_surface, approved, "选TA：候选乙")
+
+    # 没有核验账号实际养成状态、或核验字段太笼统，不能提出方案。
+    missing = select_task(with_choice=False)
+    missing.pop("state_check")
+    expect_error(mod, mod.validate_task, missing)
+    unverified = select_task(verified=False, with_choice=False)
+    assert mod.check_surface(unverified, "用户点名活动页") is None
+    expect_error(mod, mod.check_surface, unverified, "选TA：候选甲")
+    unverified_choice = select_task(verified=False)
+    expect_error(mod, mod.validate_task, unverified_choice)
+    vague = select_task(with_choice=False)
+    vague["state_check"]["fields"] = ["已查"]
+    expect_error(mod, mod.validate_task, vague)
+    no_source = select_task(with_choice=False)
+    no_source["state_check"]["source"] = ""
+    expect_error(mod, mod.validate_task, no_source)
+
+    # 自选入口也必须来自用户点名页面。
+    no_named = select_task()
+    no_named["user_named_pages"] = []
+    expect_error(mod, mod.validate_task, no_named)
+    wrong_entry = select_task()
+    wrong_entry["entry"] = ["年费福利"]
+    expect_error(mod, mod.validate_task, wrong_entry)
+    generic_sub = select_task()
+    generic_sub["subpages"] = ["活动页"]
+    expect_error(mod, mod.validate_task, generic_sub)
+    bad_basis = select_task()
+    bad_basis["proposal"]["choices"][0]["basis"] = " "
+    expect_error(mod, mod.validate_task, bad_basis)
+
+
+def test_select_propose_and_approve(mod):
+    item = select_task(with_choice=False)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "task.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(item, fh, ensure_ascii=False)
+
+        mod.cmd_propose(
+            argparse.Namespace(
+                task=path,
+                slot="任选奖励槽位",
+                choice="候选甲",
+                basis="账号主力精灵当前源兽等级与缺口",
+            )
+        )
+        saved = mod.load_task(path)
+        assert saved["proposal"]["status"] == "pending"
+        expect_error(mod, mod.check_surface, saved, "选TA：候选甲")
+
+        mod.cmd_approve(argparse.Namespace(task=path, user_said="确认选候选甲"))
+        saved = mod.load_task(path)
+        assert saved["proposal"]["status"] == "approved"
+        assert mod.check_surface(saved, "选TA：候选甲") is None
+
+        unverified = select_task(verified=False, with_choice=False)
+        unverified_path = os.path.join(tmp, "unverified.json")
+        with open(unverified_path, "w", encoding="utf-8") as fh:
+            json.dump(unverified, fh, ensure_ascii=False)
+        expect_error(
+            mod,
+            mod.cmd_propose,
+            argparse.Namespace(
+                task=unverified_path,
+                slot="任选奖励槽位",
+                choice="候选甲",
+                basis="账号主力精灵当前源兽等级与缺口",
+            ),
+        )
+
+
 def test_contract_hygiene(mod):
     expect_error(mod, mod.validate_task, task("evolve", ["全部"], ["精灵图鉴", "获得方式", "挑战"]))
     expect_error(mod, mod.validate_task, task("evolve", ["时光信使·蜜西西"], []))
@@ -110,6 +233,8 @@ def main():
     test_evolve_and_challenge(mod)
     test_nurture(mod)
     test_claim(mod)
+    test_select_requires_state_and_confirmation(mod)
+    test_select_propose_and_approve(mod)
     test_contract_hygiene(mod)
     print("aoqi-op-guard tests ok")
 
