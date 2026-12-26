@@ -73,6 +73,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── aoqi-source-pareto.py # 基于账号实际源兽状态计算神源兽任选帕累托前沿与推荐
 │   ├── aoqi-cultivation-scan.py # 一次只读接口调用采集灵初 / 神运的完整培养状态（各培养子系统）
 │   ├── aoqi-cultivate-pareto.py # 基于账号实际培养状态计算精灵培养帕累托前沿与下一步只读预览命令
+│   ├── aoqi-cultivate-pareto-auto.py # 按帕累托前沿自动逐项培养精灵，材料不足或培养完毕即停（默认只读）
 │   ├── aoqi-cultivate.py    # 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉 / 元魂 / 专精 / 装备）：默认只读预览，显式 --apply 写入并回读校验
 │   ├── aoqi-stargod-scan.py # 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与库存
 │   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
@@ -88,6 +89,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── test_aoqi_source_pareto.py  # 源兽升阶规则与帕累托选择回归测试
 │   ├── test_aoqi_cultivation_scan.py # 培养状态统一查询与字段汇总回归测试
 │   ├── test_aoqi_cultivate_pareto.py # 培养帕累托前沿与下一步预览回归测试
+│   ├── test_aoqi_cultivate_pareto_auto.py # 帕累托自动培养循环与动作上限回归测试
 │   ├── test_aoqi_stargod_scan.py   # 星神状态扫描与官方推荐红星读取回归测试
 │   ├── test_aoqi_stargod_pareto.py # 星神装备槽位规则与帕累托选择回归测试
 │   ├── test_aoqi_pet_organize.py   # 背包与仓库按时代整理的开关与汇总回归测试
@@ -353,6 +355,7 @@ python3 scripts/aoqi-cultivate-pareto.py --state ../aoqi-cultivation-state.json 
 
 - 目标向量最大化：当前战力、`powerBreakdown` 各子系统剩余战力缺口总和、星轮未点亮星迹 + 源兽神觉剩余阶数 + 未觉醒元魂专属数；先求非支配前沿，再按当前战力优先做 tie-break。
 - 结果同时列出每只前沿精灵可由 `aoqi-cultivate.py` 只读预览的下一步命令，不包含 `--apply`，不调用写接口；具体写入仍需用户点名方案后再执行。
+- 用户明确授权自动培养直到材料耗尽或培养完毕时，可运行 `aoqi-cultivate-pareto-auto.py --apply`：按前沿顺序逐只尝试等级、天赋金币、星神槽、星轮点亮/突破、源兽神觉升阶、元魂升级/觉醒；每项在材料或条件阻断后停止该项并继续下一项，单次运行有动作上限，结果只写仓库外。
 
 ### 源兽神觉状态与帕累托选择（本地只读）
 

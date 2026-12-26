@@ -41,6 +41,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-pet-organize.py` | 按时代整理精灵背包与仓库：默认只读预览计划，显式 `--apply` 才把非目标时代放回仓库并取回目标时代精灵 |
 | `scripts/aoqi-cultivation-scan.py` | 一次只读接口调用采集目标时代精灵的完整培养状态（天赋 / 星神 / 星轮 / 源兽 / 元魂 / 专精 / 装备 / 六维） |
 | `scripts/aoqi-cultivate-pareto.py` | 基于账号实际培养状态计算精灵培养的帕累托前沿与下一步只读预览命令 |
+| `scripts/aoqi-cultivate-pareto-auto.py` | 按帕累托前沿自动逐项培养精灵，材料不足或培养完毕即停（默认只读，显式 `--apply` 写入） |
 | `scripts/aoqi-cultivate.py` | 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 天赋双星星能分配与重组 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉升星升阶 / 元魂升级觉醒 / 专精选择升级 / 装备源兽装配升星）：默认只读预览，显式 `--apply` 写入并回读校验 |
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
@@ -200,7 +201,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   python3 scripts/aoqi-cultivate-pareto.py --state ../aoqi-cultivation-state.json \
       --out ../aoqi-cultivate-pareto.json
   ```
-- 目标向量最大化当前战力、`powerBreakdown` 各子系统剩余战力缺口总和、星轮未点亮星迹 + 源兽神觉剩余阶数 + 未觉醒元魂专属数；先求帕累托前沿，再按当前战力优先做 tie-break。输出仅给出每只前沿精灵的只读预览命令，不得自动加 `--apply`；写入必须由用户点名方案后执行。账号状态与结果只写仓库外，不入库。
+- 目标向量最大化当前战力、`powerBreakdown` 各子系统剩余战力缺口总和、星轮未点亮星迹 + 源兽神觉剩余阶数 + 未觉醒元魂专属数；先求帕累托前沿，再按当前战力优先做 tie-break。输出仅给出每只前沿精灵的只读预览命令，不自动加 `--apply`；写入必须由用户点名方案后执行。用户在明确要求“自动培养直到材料耗尽或培养完毕”后，才可运行 `scripts/aoqi-cultivate-pareto-auto.py --apply`，按前沿顺序逐项调用既有培养接口，单项被条件/材料阻断即停止该项并继续下一项，带动作上限并只写仓库外结果。账号状态与结果只写仓库外，不入库。
 
 ## 源兽神觉状态与帕累托选择
 
