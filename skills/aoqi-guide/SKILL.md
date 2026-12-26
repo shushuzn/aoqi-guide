@@ -72,7 +72,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   python3 scripts/aoqi-scan.py --regen-pool
   ```
 - 实际六维面板（`panel`）由扫描通过 `PetDataService.getMyPets` 的 `battleProperty` 与仓库精灵 `PetDataService.viewSinglePet` 只读详情获得；养成/换装后要做确认前，用 `python3 scripts/aoqi-scan.py --refresh-panels` 重取（默认复用上次缓存的面板）；已有登录页面的浏览器调试端口时可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号。
-- 账号养成（升级、星神、星轮等）只做用户点名的项目，不碰年费福利或其它活动；必须走可视化/computer use，不向游戏注入脚本或翻活动接口。
+- 账号养成（升级、星神、星轮等）只做用户点名的项目，不碰年费福利或其它活动；优先走游戏接口完成（已实测经验池升级 `PetExpPoolService.levelUp`），不再强制走可视化；账号写接口必须先有用户明确指令，结果写仓库外并回读验证。
 - **账号操作门禁（点击前必做）**：任何账号 GUI 操作前，把用户原话要点写成任务契约 `/tmp/aoqi-task.json`（仓库外），先通过门禁：
   ```json
   {
@@ -192,7 +192,8 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   ```
 - 实时调用走 `call <Service>.<method> [参数...]` 或 `get <Service>.<property>`；事件回传的方法用 `--event <事件名>`（如 `viewSinglePet` + `view_single_pet`），回调式方法用 `--callback`（可加 `--callback-at`）。参数按 JSON 字面量解析，结果用 `--out` 写到仓库外临时路径。Python 侧可 `importlib` 加载后 `with api.connect() as client:`，用 `client.<服务>.<方法>(...)`。
 - 默认经 `--cdp http://127.0.0.1:9333`（或 `AOQI_CDP`）复用虚拟屏已登录页面，不重新登录；`--headless` 会重新换会话并可能顶掉现有登录，非必要不要用。
-- 只读查询可直接做；会改变账号状态的接口（放生、转移、治疗、上阵、领取、购买、活动领取等）必须用户点名后才可调用，养成仍走可视化固定流程，不主动翻活动接口。
+- 只读查询可直接做；会改变账号状态的接口（放生、转移、治疗、上阵、领取、购买、活动领取、养成写操作等）必须用户点名后才可调用，只执行点名的养成项，不主动翻活动接口。
+- 精灵升级接口（已实测）：先 `PetExpPoolService.getInfo` 等待回调就绪，用 `getMyExp` 读经验池；`PetExpPoolService.levelUp(petId, type, cb)` 的 `type` 为 `"one"` / `"ten"` / `"max"`，等待回调后用 `getMyPets` 与再次 `getInfo` 回读等级、战力和经验池消耗。
 - 批量调用要控制节奏（相邻请求至少间隔约 1 秒），避免服务端限频导致回调超时；创建、删除、切换类操作不要拿来试探。
 - 接口目录过期或服务有变动时，用 `python3 scripts/aoqi-api.py dump-catalog` 从运行中的页面重建 `docs/data/aqlib-api.json`，再按推送流程提交。目录只含公开方法名与事件常量，调用结果和账号数据不入库。
 
