@@ -260,6 +260,13 @@ class Battle:
         self.act_count = {"A": 0, "B": 0}            # 两侧累计出手次数（含连击/连携/通灵出手）
         self.immune_pool = {"A": 0.0, "B": 0.0}      # 因免疫而挡下的攻击倍率累计（%），满 600 触发一次
         self.soul_immune_pool = {"A": 0.0, "B": 0.0}  # 通灵师 immune_pool 配置的独立免疫累计（%）
+        # 万化唯心挑战模式：[精英狩猎] + [心象]
+        self.wanhua = ("心象" in (stage.get("modes") or [])
+                       or "精英狩猎" in (stage.get("modes") or []))
+        self.heart = 0
+        self._wanhua_link_round = 0
+        self.elite = next((u for u in self.by_side["B"]
+                           if u.flags.get("精英", 0) > 0), None)
 
     # ---------------- 构建 ----------------
     def _make_unit(self, side: str, cell: int, sid: str) -> Unit:
@@ -314,6 +321,38 @@ class Battle:
             if u.soul_master:
                 return u
         return None
+
+    def _row_fronts(self, side: str) -> list[Unit]:
+        """某侧各横排首位（己方 A 前排为每行最右格，敌方 B 前排为每行最左格）。"""
+        out = []
+        for r in range(3):
+            row = [u for u in self.by_side[side] if u.alive and u.cell // 3 == r]
+            if row:
+                out.append(max(row, key=lambda x: x.cell) if side == "A"
+                           else min(row, key=lambda x: x.cell))
+        return out
+
+    def _wanhua_add_heart(self, n: int) -> None:
+        """万化唯心：累计[心象]，每满 3 点触发一次敌阵横排首位灵盾与随机1只连携/回气。"""
+        if not self.wanhua:
+            return
+        self.heart += int(n)
+        self._log(f"R{self.round} 敌阵[心象] +{n} → {self.heart}")
+        while self.heart >= 3:
+            self.heart -= 3
+            fronts = self._row_fronts("B")
+            for f in fronts:
+                f.shield += f.max_hp
+                self._log(f"R{self.round} 心象触发：{f.name}[{f.side}] 获得 100% 生命上限灵盾")
+            alive = [u for u in self.by_side["B"] if u.alive]
+            if alive:
+                # 随机 1 只的确定性代理：存活敌阵中双攻最高者（同值取 cell 小者）
+                t = max(alive, key=lambda x: (x.top_atk(), -x.cell))
+                if self.link_gained["B"] < 4:
+                    self.link_gained["B"] += 1
+                    t.used["_links"] = t.used.get("_links", 0) + 1
+                t.flags["回气储备"] = t.flags.get("回气储备", 0) + 1
+                self._log(f"R{self.round} 心象触发：{t.name}[{t.side}] 获得[连携]+[回气储备]")
 
     # ---------------- 条件 / 效果 ----------------
     def _cond_ok(self, cond: Optional[dict], unit: Unit, ctx: dict) -> bool:
@@ -1857,6 +1896,9 @@ class Battle:
             dfd.hit_mods = [hm for hm in dfd.hit_mods if hm[2] > 0]
         self._log(f"R{self.round} {att.name}[{att.side}{att.cell}]→{dfd.name}[{dfd.side}{dfd.cell}] "
                   f"x{mult:g} dmg={dmg:,.0f} (盾{absorbed:,.0f}) hp={max(0, dfd.hp):,.0f}/{dfd.max_hp:,.0f}")
+        if self.wanhua and att.side == "A" and dfd.side == "B" and elem <= 1.0:
+            # 规则4：敌阵精灵受到非克制攻击后获得1点[心象]
+            self._wanhua_add_heart(1)
         if elem > 1.0:
             # 属性克制的攻击伤害累计（究：通灵魂 / 降敌阵魂）
             att.used["_counter_acc"] = att.used.get("_counter_acc", 0.0) + mult * 100.0
@@ -1984,6 +2026,12 @@ class Battle:
             u.flags["连携储备"] -= 1
             reserved = True
         skill = self._skill_for(u, kind)
+        elite_strike = bool(self.wanhua and "精英狩猎" in (self.stage.get("modes") or [])
+                            and u is self.elite)
+        if elite_strike:
+            skill = dict(skill)
+            skill.update({"label": "精英狩猎·横排首位", "use": "pa", "targets": 3,
+                          "split_total": 18.0})
         if u.flags.get("纵列强击", 0) > 0:
             # [纵列强击]：下 1 次出手改为攻击 1 纵列，合计造成 300% 伤害
             u.flags["纵列强击"] -= 1
@@ -1995,6 +2043,13 @@ class Battle:
             u.confuse -= 1
             self._log(f"R{self.round} {u.name}[{u.side}] [灵力迷惑] 改为攻击自身")
             targets = [u]
+        elif elite_strike:
+            # 万化唯心规则3：敌阵精英每次出手固定攻击己阵各横排首位
+            targets = self._row_fronts("A")
+            self._log(f"R{self.round} {u.name}[{u.side}{u.cell}] 精英狩猎：攻击己阵各横排首位（合计1800%）")
+            self._fire("before_act", u, {"skill": skill, "kind": kind,
+                                         "target": targets[0] if targets else None,
+                                         "targets": list(targets)})
         else:
             targets = self._pick_targets(u, skill)
             self._fire("before_act", u, {"skill": skill, "kind": kind,
@@ -2010,6 +2065,7 @@ class Battle:
         u.used["_crit_bonus_this_action"] = sum(float(v) for v in u.crit_dmg_bonus)
         u.crit_charge.clear()
         u.crit_dmg_bonus.clear()
+        pre_hp = {t.uid: t.hp for t in targets}
         n_targets = len(targets)
         all_targets = n_targets > 0 and n_targets >= len(self.foes(u))
         sk = skill
@@ -2038,6 +2094,10 @@ class Battle:
             if not u.alive:
                 break
             self._hit(u, t, sk, kind)
+        if elite_strike:
+            # 规则3：出手后若任一受击精灵血量不足受击前的75% → +2[心象]，否则 +1
+            low = any(t.hp < 0.75 * pre_hp.get(t.uid, t.hp) - 1e-6 for t in targets)
+            self._wanhua_add_heart(2 if low else 1)
         if fjmf_x is not None:
             for t in targets:
                 if not t.alive:
@@ -2113,6 +2173,15 @@ class Battle:
         if reserved and u.alive and self.link_gained[u.side] < 4:
             self.link_gained[u.side] += 1
             u.used["_links"] = u.used.get("_links", 0) + 1
+        if (self.wanhua and u.side == "B" and u.alive and u is not self.elite
+                and u.flags.get("标记", 0) > 0 and self.elite and self.elite.alive
+                and self._wanhua_link_round != self.round):
+            # 规则4：敌阵标记精灵出手后令精英获得1次[连携]（每个完整回合触发1次）
+            self._wanhua_link_round = self.round
+            if self.link_gained["B"] < 4:
+                self.link_gained["B"] += 1
+                self.elite.used["_links"] = self.elite.used.get("_links", 0) + 1
+                self._log(f"R{self.round} 标记精灵 {u.name} 出手 → 精英 {self.elite.name} 获得[连携]")
         self._run_links(u)
 
     def _run_links(self, actor: Unit) -> None:
@@ -2343,7 +2412,8 @@ class Battle:
 
         winner = None
         rounds_played = 0
-        for r in range(1, self.max_rounds + 1):
+        hard_cap = min(self.max_rounds, 3) if self.wanhua else self.max_rounds
+        for r in range(1, hard_cap + 1):
             self.round = r
             rounds_played = r
             self._round_start()
@@ -2365,15 +2435,21 @@ class Battle:
         a_max = sum(u.max_hp for u in self.by_side["A"])
         b_hp = sum(u.eff() for u in self.by_side["B"])
         b_max = sum(u.max_hp for u in self.by_side["B"])
-        return {
+        alive_a = sum(1 for u in self.by_side["A"] if u.alive)
+        alive_b = sum(1 for u in self.by_side["B"] if u.alive)
+        res = {
             "winner": winner,
             "rounds": rounds_played,
             "a_hp_frac": round(min(1.0, a_hp / max(1.0, a_max)), 4),
             "b_hp_frac": round(min(1.0, b_hp / max(1.0, b_max)), 4),
             "rule_applied": self._stage_rule_applied,
-            "alive_a": sum(1 for u in self.by_side["A"] if u.alive),
-            "alive_b": sum(1 for u in self.by_side["B"] if u.alive),
+            "alive_a": alive_a,
+            "alive_b": alive_b,
         }
+        if self.wanhua:
+            res["survive_a"] = alive_a   # 破阵成功时每存活1只己方获得1点[龙之力]
+            res["heart"] = self.heart
+        return res
 
     def score(self) -> dict:
         """打一场并打分：胜 +1000000，血差 ×10000，回合数扣分。"""

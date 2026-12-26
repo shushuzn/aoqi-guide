@@ -4796,6 +4796,9 @@ def main() -> int:
           gb[0] == 100.0 and all(a.hp < 1e12 for a in bz.by_side["A"]),
           f"guards={gb}")
 
+    # 万化唯心挑战模式：精英狩猎/心象/标记连携/3回合结束
+    test_wanghua_heart_elite_rules()
+
     print()
     print()
     if FAILS:
@@ -4803,6 +4806,78 @@ def main() -> int:
         return 1
     print("全部通过 ✓")
     return 0
+
+
+def test_wanghua_heart_elite_rules():
+    """万化唯心规则：精英横排首位1800%合计、心象累计/3点触发、标记精灵连携、第4大回合前结束。"""
+    rules = load_rules()
+    stage = {
+        "modes": ["精英狩猎", "心象"],
+        "enemy_panel": {"7588": {"life": 1000000, "speed": 400, "pa": 1250000,
+                                  "ma": 1250000, "pd": 450000, "md": 450000}},
+        "enemy_flags": {"7588": {"精英": 1}, "7213": {"标记": 1}},
+    }
+    own = [(0, "317791"), (2, "317791"), (3, "317791"),
+           (5, "317791"), (6, "317791"), (8, "317791")]
+    enemy = [(0, "7588")]
+    # 1) 精英 400 速度先手：只打每排首位(2/5/8)，合计1800%均摊600%，非前排不掉血
+    b = Battle(rules, stage, own, enemy, max_rounds=30)
+    for u in b.by_side["A"]:
+        u.st["speed"] = 1
+        u.st["life"] = 5000000; u.hp = 5000000
+        u.st["pd"] = 100000000; u.st["md"] = 100000000
+    elite0 = b.by_side["B"][0]
+    elite0.st["speed"] = 400
+    elite0.st["life"] = 1e12; elite0.hp = 1e12
+    res = b.run()
+    assert res["rounds"] == 3, res  # 万化唯心最多3大回合
+    assert res.get("survive_a") is not None and "heart" in res
+    assert any("精英狩猎" in ln for ln in b.logs), "精英特殊攻击未触发"
+    # 非前排未受精英伤害（只检查精英首回合日志，己方自己出手的日志不算）
+    elite_logs = [ln for ln in b.logs if ln.startswith("R1 星光入怀")]
+    assert any("精英狩猎" in ln for ln in elite_logs)
+    assert not any("[A0" in ln or "[A3" in ln or "[A6" in ln for ln in elite_logs), elite_logs[:5]
+
+    # 2) 心象：2点 + 受非克制攻击 +1 → 满3点触发横排首位灵盾与随机1只连携/回气
+    b2 = Battle(rules, {**stage, "enemy_panel": {}}, [(8, "317791")], [(0, "7588")], max_rounds=1)
+    b2.heart = 2
+    att, dfd = b2.by_side["A"][0], b2.by_side["B"][0]
+    att.attr = "神无极"
+    dfd.attr = "神火"
+    sh0 = dfd.shield
+    b2._hit(att, dfd, {"use": "pa", "mult": 2.0}, "normal")
+    assert dfd.shield >= sh0 + dfd.max_hp, (sh0, dfd.shield, dfd.max_hp)
+    assert dfd.flags.get("回气储备", 0) == 1
+    assert dfd.used.get("_links", 0) == 1
+    assert b2.heart == 0
+
+    # 3) 标记精灵出手后令精英获得1次连携（同回合只触发1次），精英立刻连携出手
+    b3 = Battle(rules, {**stage, "enemy_panel": {}}, [(8, "317791")], [(4, "7213"), (0, "7588")], max_rounds=1)
+    marked = [u for u in b3.by_side["B"] if u.sid == "7213"][0]
+    elite = [u for u in b3.by_side["B"] if u.sid == "7588"][0]
+    marked.st["life"] = 50000000; marked.hp = 50000000
+    elite.st["life"] = 50000000; elite.hp = 50000000
+    b3.round = 1
+    b3._take_turn(marked)
+    assert b3.link_gained["B"] >= 1
+    assert b3.act_count["B"] == 2, b3.act_count  # 标记精灵 + 精英被连携
+    assert any("获得[连携]" in ln for ln in b3.logs)
+
+    # 4) 7关完整关卡文件可加载并可跑完3大回合（只验证规则/数据结构，不构成通关确认）
+    own_test = [(0, "318877"), (1, "318792"), (2, "316429"), (4, "316740"),
+                (5, "318875"), (7, "316481"), (8, "317791")]
+    for i in range(1, 8):
+        st = load_stage(f"wanhua{i}")
+        assert len(st["enemy"]) == 8, (i, st["enemy"])
+        assert st["enemy_flags"]["7588"]["精英"] == 1
+        assert st["rule"]["max_rounds"] == 3 and st["rule"]["pass_survive_num"] == 48
+        enemy = [(e["cell"], e["sid"]) for e in st["enemy"]]
+        b4 = Battle(rules, st, own_test, enemy, max_rounds=30)
+        r4 = b4.run()
+        assert 1 <= r4["rounds"] <= 3, r4
+        assert r4["winner"] in ("A", "B", "draw")
+        assert r4["survive_a"] == r4["alive_a"]
+
 
 
 if __name__ == "__main__":
