@@ -1,7 +1,7 @@
 # sim/ —— 每只精灵一个模型，在给定候选池内搜较优布阵
 
 把 `docs/data/spirits/*.json` 里的中文技能原文，**一只精灵一只精灵地**翻译成可执行模型
-（`sim/models/<sid>.json`），喂给确定性战斗引擎（`sim/engine.py`），再用布阵求解器
+（`sim/models/<sid>.json`），喂给固定种子概率战斗引擎（`sim/engine.py`），再用布阵求解器
 （`sim/solve.py`）在九宫格里搜「能赢、还赢 得快」的摆法。
 
 - **每只精灵一份独立模型**：`sim/models/<sid>.json`，内含该精灵**整段技能原文** + 人工逐只翻译的
@@ -18,7 +18,7 @@
 
 ```sh
 python3 sim/solve.py              # 爬山 + 迭代局部搜索/交叉强化，结果只在本机打印
-python3 sim/solve.py --policy threat --restarts 12
+python3 sim/solve.py --policy threat --restarts 12 --battle-seed 123
 python3 sim/solve.py --own 318831,317791,316740,316429,316481,318792,318875,321610   # 传自己的候选池
 python3 sim/solve.py --own-file my_box.json     # ["sid", ...] 或 {"own_pool": [...]}
 python3 sim/solve.py --out /tmp/solve.json
@@ -29,7 +29,7 @@ python3 tests/test_sim.py         # 自测：模型文件完整性 + 引擎断�
 
 ```
 sim/
-├── engine.py             # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
+├── engine.py             # 固定种子概率战斗引擎（伤害/克制/灵盾/通灵/状态/触发/概率掷骰）
 ├── stargod.py            # 星神面板外确定性效果（开局气势）与配置输出
 ├── loadout.py            # 星轨（天迹星轮）与元魂等阶配置输出
 ├── models/<sid>.json     # 每只精灵一份模型：整段技能原文 + 可执行模型
@@ -134,14 +134,14 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 ```
 
 - `aoqi-own-panels.json` 由 `scripts/aoqi-scan.py` 从游戏内 `PetDataService` 的 `battleProperty` 导出（`{sid: {life, pa, pd, ma, md, speed}}`；养成或换装后用 `--refresh-panels` 重取）；旧缓存没有面板时 `confirm.py` 仍会按缺口退回 `provisional`。
-- `scripts/aoqi-sim-profile.py` 从 `aoqi-cultivation-state.json` 导出六维完整的 `panels.json`，从 `aoqi-stargod-state.json` 按同一批 sid 导出 `stargods.json`（槽位、星神名、品质、等级），并从快照的 `astrolabe.raw` 与 `yuanhun.slots` 结合官方公开配置导出 `astrolabe.json`（选中星迹、突破状态、面板外概率属性）与 `yuanhun.json`（各槽职业与等阶、面板外概率属性）；`--raw-pets` 可补充星轮突破布尔值。输出目录放仓库外，不写账号数据入仓。
+- `scripts/aoqi-sim-profile.py` 先把账号快照里的宠物实例 id 按图鉴名/属性映射为模型 sid（与 `aoqi-scan.py` 同一套匹配规则；匹配不到时保留实例 id 并记入 `meta.json.sidMapping.unmapped`），再导出六维完整的 `panels.json`，从 `aoqi-stargod-state.json` 按同一批 sid 导出 `stargods.json`（槽位、星神名、品质、等级），并从快照的 `astrolabe.raw` 与 `yuanhun.slots` 结合官方公开配置导出 `astrolabe.json`（选中星迹、突破状态、面板外概率属性）与 `yuanhun.json`（各槽职业与等阶、面板外概率属性）；`--raw-pets` 可补充星轮突破布尔值。输出目录放仓库外，不写账号数据入仓。
 - 防重复计算口径：`panels.json` 的 `battleProperty` 实际六维是**唯一属性来源**，等级、天赋、星神、星轮、源兽、元魂、专精、装备的生命/攻防/速度加成全部已聚合其中；引擎不会从任何子系统再读取或相加属性。
 - `--stargod-file` 目前只接入面板之外的确定性**开局气势**：气吞山河（金星）与气贯星河（红星），按职业门槛判定第 1 大回合能否超杀（神攻 150，其余 100）。概率类星神、天煞孤星及未取得精确数值的星神暂不硬猜，原槽位保留在 `stargods.json` 中。
 - **星轨（天迹星轮）与元魂等阶**：精灵卡片星神下面的三个条目属于天迹星轮，前两项是外圈星迹/星运属性，第三项是专属星轮或第三条属性；右侧罗马数字徽章对应元魂等阶（`jobLevel`）。它们带来的生命/攻防/速度与「全属性率」已经聚合在 `panels.json`（包括选中星迹的「生命率+…」，明确跳过不重复加）；选中星迹与「锤炼技巧」等元魂等阶里的**暴击率/防暴率/命中率/闪避率/破击率/格挡率**属于面板外概率属性，从官方 `astrolabeconfig.json` 的 `twinkleProps` 与 `petbadgeconfig.json` 对应等级的 `propsStr` 解析后汇总到 `effects.json.chance`，并随 `astrolabe.json`/`yuanhun.json` 输出。
-- 引擎把 `effects.json.chance` 挂到单位 `chance` 上，不改六维；**确定性引擎不掷骰**，目前仅当 `crit_rate >= 100%`（星迹+元魂等阶合计）时按必暴处理，其余概率属性只作配置记录。抵抗之力/强化之力与特殊触发文本（如条件型星迹）不硬猜，记在 `meta.json` 的 `astrolabeAudit` / `yuanhunGradeAudit` / `nonPanelUnmodeled`。
+- 引擎把 `effects.json.chance` 挂到单位 `chance` 上，不改六维；**概率属性按 `--battle-seed` 固定种子掷骰**（`solve.py`/`confirm.py` 默认 `1`，同种子同输入可复现）。口径：`暴击率-防暴率`、`闪避率-命中率`、`格挡率-破击率` 各自截断到 `[0,1]`；闪避使本次攻击完全落空，格挡使本次伤害减半，暴击按 `2 + 暴伤提升` 倍结算；显式 `[暴击蓄力·100%]` 必暴不受防暴率抵扣。结果中输出 `seed` 与 `chance_rolls`（rolls/triggered）便于复现核对；未配置概率属性时不产生随机效果。抵抗之力/强化之力与特殊触发文本（如条件型星迹）不硬猜，记在 `meta.json` 的 `astrolabeAudit` / `yuanhunGradeAudit` / `nonPanelUnmodeled`。
 - `--effects-file` 还接入已激活元魂专属的「伤害+% / 减伤+%」与非面板概率属性；「速度+10、超物攻+…」等属性行明确跳过（已在实际面板），未激活专属不导出，同源重复去重。
 - 未接入的装备/专精特殊效果与缺精确数值的星神会在 `meta.json` 的 `cultivationAudit` 中列为 `nonPanelUnmodeled`，不会混进属性重复计算。
-- 求解结果会带完整养成配置：`results[].star_gods`（星神槽位/已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；顶层 `profile` 记录各输入文件路径与 sha256，便于复现。`confirm.py` 同样支持 `--astrolabe-file`、`--yuanhun-file`、`--effects-file`，并在每关结果里输出这些配置。当前仍是固定账号养成配置求解，尚未把星神/星轨/元魂分配作为搜索变量。
+- 求解结果会带完整养成配置：`results[].star_gods`（星神槽位/已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；顶层 `battle_seed` 记录战斗掷骰种子，`profile` 记录各输入文件路径与 sha256，便于复现。`confirm.py` 同样支持 `--astrolabe-file`、`--yuanhun-file`、`--effects-file`、`--battle-seed`，并在汇总结果里输出 `battle_seed` 与每关配置。当前仍是固定账号养成配置求解，尚未把星神/星轨/元魂分配作为搜索变量。
 
 - 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。
 - 退出码 `0` 仅在**全部关卡过关、累计存活达标且参战精灵六维面板均有实际覆盖**时返回（`confirmed`）；
@@ -155,7 +155,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 1. `--own "sid,sid,..."` 或 `--own-file box.json`（`["sid",...]` / `{"own_pool":[...]}` / `{"owned":[...]}`）；
 2. 否则读 `stages/<stage>.json` 的 `own_pool`。
 
-其它参数：`--enemy "0:sid,1:sid,..."` 覆盖敌阵、`--slots N` 上阵数量（默认读 `constraints.own_slots`）。
+其它参数：`--enemy "0:sid,1:sid,..."` 覆盖敌阵、`--slots N` 上阵数量（默认读 `constraints.own_slots`）、`--battle-seed N` 战斗概率掷骰种子（默认 `1`；`--seed` 只控制搜索起点/扰动）。
 候选池里若有精灵还没建模型（`sim/models/<sid>.json` 不存在）或缺 `normal`/`super`，
 `validate_pool` 会直接报错列出，不会拿半套规则硬跑。
 
@@ -174,13 +174,13 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 | 项 | 处理 |
 | --- | --- |
 | 伤害公式 | `伤害 = 倍率 × (攻 − 防) + 5% 攻`，再 × 克制(1.5/1/0.5) × (1+伤害提升) × (1−受伤降低)；显式必暴时再 ×(2.0+暴伤提升)。倍率/加成叠乘。来源见 `sources.md` 的 B 站数值帖（神运口径，灵初沿用） |
-| 随机 | **不算随机暴击 / 随机格挡 / 闪避 / 命中**（确定性模型，取期望 0）；显式 `[暴击蓄力·100%]` 或星轨/元魂等阶合计暴击率≥100% 时必暴按 2 倍、`[暴伤提升]` 按 +倍率结算，`[格挡之力]` 按消耗点数确定性减伤 50% |
+| 随机 | 面板外概率属性按固定种子掷骰：暴击率/防暴率、闪避率/命中率、格挡率/破击率差额截断到 `[0,1]`；暴击按 `2.0+暴伤提升` 倍、闪避使本次攻击落空、格挡使本次伤害减半。`--battle-seed` 默认 `1`，同种子同输入可复现；显式 `[暴击蓄力·100%]` 必暴且不被防暴率抵消；`[格挡之力]` 仍按消耗点数确定性减伤 50% |
 | 气势 | 基础起始 50；第 1 大回合普攻，第 2 大回合起每大回合超杀（对应灵初标准被动「大回合开始恢复满气势，第 1 回合除外」）；带[回气储备]时第 1 回合也超杀；星神「气吞山河」+50 / 「气贯星河」+80 按 `--stargod-file` 计入，神攻需 150 其余需 100 才可在第 1 回合超杀 |
 | 灵初标准被动 | `load_models()` 按官方原文固定条款派生 `passive_flags`（不自动抽数值）：显式完整展开句「免疫初级负面效果、控制技，受到的非直接伤害降为0」或「拥有[灵初被动]」→ `standard_passive`；另记录 `primary_negative_immune`/`control_immune`/`non_direct_immune` 与显式「免疫无法行动效果」→ `immune_unstoppable`、含[龙尊觉醒]→ `dragon_lord_awakening`。标准被动对旧式初级负面/控制技仅保留标记（当前模型没有此类效果来源，未做行为拦截），不免疫灵初负面/高级负面（[灵力枷锁]等 `stun`、[灵力迷惑]、[超杀封印]、[受伤提升]、[疗愈衰减]、[强化消除]、[崩甲]等）与毁灭伤害（`true_damage`/`dot`）；`non_direct_damage` 才会被「非直接伤害降为0」免疫。原文明确免疫无法行动的精灵（如 318778/318786/316481）由 `immune_unstoppable` 屏蔽 `stun`。早期模型 `notes` 里「免疫初级负面/控制/非直接伤害降0/气势机制未建模」是当时单模型未手写时的记录，现在由引擎统一基线处理，边界以本表为准 |
 | 出手顺序 | 速度降序；同速己阵先 |
 | 目标策略 | 默认「血最少优先」（`--policy kill`），另有 `threat`（打攻最高）/ `soul`（先打通灵师） |
 | 面板 | 己方：`--panel-file` 覆盖实际六维（含星神等属性养成）；敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成），攻防截图没给，用图鉴极限属性 |
-| 星神与其它养成 | 属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势由 `sim/stargod.py` + `--stargod-file` 接入；星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，确定性引擎不掷骰（仅暴击率≥100% 必暴）；元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维；抵抗/强化之力、特殊触发文本、天煞孤星及缺精确数值的效果未纳入确定性模拟 |
+| 星神与其它养成 | 属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势由 `sim/stargod.py` + `--stargod-file` 接入；星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，按 `--battle-seed` 固定种子掷骰；元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维；抵抗/强化之力、特殊触发文本、天煞孤星及缺精确数值的效果未纳入模拟 |
 | 神运生命归一 | 神运时代图鉴 life 比灵初小 10 倍（22 万 vs 220 万）→ 神运精灵（奈非利塔/龙神/炼金/哆啦）生命 ×10 |
 | 未建模项 | 逐只写在各自模型文件的 `notes` 里（例如概率项、契约召唤、[星月同辉] 等） |
 | 龙尊觉醒 | 战斗开始前对己阵有 `dragon_lord_awakening` 被动的阵营，按龙尊精灵（`dragon_lord: true` 或名称含龙尊/年费名）的极限战力 `power` 取前 2 名赋 `[龙尊权能]` flag |

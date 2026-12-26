@@ -1,4 +1,4 @@
-"""奥奇传说（灵初时代）确定性战斗规则引擎 v0。
+"""奥奇传说（灵初时代）固定种子概率战斗规则引擎 v0。
 
 设计目标：**每只精灵单独一份模型**（``sim/models/<sid>.json``）——整段技能原文逐只手工翻译成
 可执行规则，
@@ -9,19 +9,22 @@
 
 * 伤害 = 倍率 × (攻 − 防) + 5% 攻，再乘 克制(1.5 / 1 / 0.5) × (1 + 伤害提升) × (1 − 受伤降低)
   —— 俗称「奥奇伤害公式」，倍率、加成、减伤均为叠乘；见 sources.md 的两条 B 站数值帖。
-* **没有随机**：不算暴击 / 格挡 / 闪避 / 命中，全部取期望 0 的确定性值。
+* **概率属性按固定种子掷骰**：面板外的暴击/防暴/命中/闪避/破击/格挡从 ``chance`` 读取，
+  每场战斗用传入的整数种子初始化独立 RNG（同种子同布阵可复现）；未配置概率属性时不产生随机效果。
 * 气势：第 1 大回合普攻，第 2 大回合起每大回合超杀（对应「大回合开始时恢复满气势，第 1 大回合除外」）。
 * 出手顺序：速度降序，同速己阵先。
 * 通灵：按通灵技写的魂来源累计，满魂即通灵（被 [命运渺远] 压制时不通灵）；通灵给 30% 生命上限灵盾并立刻出手 1 次。
 * 目标：默认「血最少优先」（斩杀），可换 policy（threat / soul）。
-* 每只精灵只翻译**写死的数值与状态**；概率类（暴击率、格挡率、破击率）与
-  需要临场选人的效果（契约召唤、幻梦成真、星月同辉等）逐条记在模型文件的 ``notes`` 里，不进模型。
+* 每只精灵只翻译**写死的数值与状态**；模型技能原文里的概率类条件与需要临场选人的效果
+  （契约召唤、幻梦成真、星月同辉等）逐条记在模型文件的 ``notes`` 里，不自动生成。
+  养成来源的面板外概率属性走 ``chance``，按固定种子掷骰。
 """
 
 from __future__ import annotations
 
 import json
 import os
+import random
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -165,7 +168,7 @@ class Unit:
     chance: dict = field(default_factory=dict)  # 面板外概率属性：crit_rate/anti_crit_rate/hit_rate/dodge_rate/pierce_rate/block_rate
     hit_mods: list = field(default_factory=list)  # [[kind, value, hits_left]] 按受击次数计数的增减伤
     hit_guards: list = field(default_factory=list)  # [{"reduce": 比例, "hits": 次数, "soul_drain": 降敌魂}] 一次性受击守卫
-    # 显式必暴/暴伤提升（持续 1 次完整出手，_take_turn 快照后清空；不是随机暴击）
+    # 显式必暴/暴伤提升（持续 1 次完整出手，_take_turn 快照后清空；与 chance 的随机暴击分别结算）
     crit_charge: list = field(default_factory=list)     # 暴击蓄力百分比（100 = 下次完整出手必暴）
     crit_dmg_bonus: list = field(default_factory=list)  # 暴伤提升（小数，0.5 = 暴伤倍率 +50%）
     heal_decay: list = field(default_factory=list)  # [[pct, src_max_hp, times]] [疗愈衰减]：下次回血减少 pct*来源生命上限
@@ -220,19 +223,23 @@ class Unit:
 # 战斗
 # ---------------------------------------------------------------------------
 class Battle:
-    """一场确定性对战。
+    """一场固定种子概率对战。
 
     own / enemy: [(cell, sid), ...]
     """
 
     def __init__(self, rules: dict, stage: dict, own, enemy,
                  policy: str = "kill", max_rounds: int = 20,
-                 attr_override: Optional[dict] = None, verbose: bool = False):
+                 attr_override: Optional[dict] = None, verbose: bool = False,
+                 seed: int = 1):
         self.rules = rules
         self.stage = stage
         self.policy = policy
         self.max_rounds = max_rounds
         self.verbose = verbose
+        self.seed = int(seed)
+        self.rng = random.Random(self.seed)
+        self.chance_rolls = {"crit": [0, 0], "dodge": [0, 0], "block": [0, 0]}
         self.round = 0
         self.logs: list[str] = []
         self.units: list[Unit] = []
@@ -265,8 +272,8 @@ class Battle:
             for item in eff.get("mods") or []:
                 if isinstance(item, (list, tuple)) and len(item) == 2 and item[0] in ("dealt", "taken"):
                     u.mods.append((str(item[0]), float(item[1]), None))
-            # 星轨选中星迹 + 元魂等阶的面板外概率属性（来自 effects.json.chance）。
-            # 确定性引擎不掷骰；当前仅暴击率达到 100% 时按必暴阈值生效，其余仅随单位记录。
+            # 星轨选中星迹 + 元魂等阶的面板外概率属性（来自 effects.json.chance），
+            # 由 Battle.rng 按固定种子在命中/暴击/格挡时掷骰。
             for k, v in (eff.get("chance") or {}).items():
                 try:
                     u.chance[str(k)] = float(v)
@@ -1602,14 +1609,14 @@ class Battle:
         return None if r is None else self.round + int(r)
 
     def _fiction_upgrade(self, nf: Unit) -> None:
-        """[虚构神力]累计 160 万灵盾后逐级强化（第 3 次仅记录，气势/暴击率项未参与确定性引擎）。"""
+        """[虚构神力]累计 160 万灵盾后逐级强化（第 3 次仅记录，气势/暴击率项未写入 chance）。"""
         total = float(nf.used.get("虚构神力累计", 0.0))
         done = int(nf.used.get("虚构神力强化", 0))
         while done < 3 and total >= 1600000.0 * (done + 1):
             done += 1
             nf.used["虚构神力强化"] = done
             if done == 1:
-                self._log(f"R{self.round} [虚构神力]第1次强化：命中/破击/暴击率+200%（确定性引擎仅记录）")
+                self._log(f"R{self.round} [虚构神力]第1次强化：命中/破击/暴击率+200%（引擎仅记录）")
             elif done == 2:
                 nf.flags["虚构领域"] = 4
                 self._log(f"R{self.round} [虚构神力]第2次强化：释放[虚构领域]（4 次 80 万致命护盾）")
@@ -1837,8 +1844,25 @@ class Battle:
 
         return sorted(foes, key=key_single)[:n]
 
+    # ---------------- 概率掷骰 ----------------
+    def _roll_chance(self, kind: str, prob: float) -> bool:
+        """按固定种子掷骰：prob<=0 必失败，prob>=1 必成功，其余走 Battle.rng。
+
+        概率属性口径：攻击方概率 - 受击方对应概率，结果截断到 [0, 1]。
+        """
+        p = max(0.0, min(1.0, float(prob)))
+        if p <= 0.0:
+            return False
+        if p >= 1.0 - 1e-12:
+            return True
+        self.chance_rolls[kind][0] += 1
+        ok = self.rng.random() < p
+        if ok:
+            self.chance_rolls[kind][1] += 1
+        return ok
+
     # ---------------- 伤害 ----------------
-    def _damage(self, att: Unit, dfd: Unit, skill: dict) -> float:
+    def _damage(self, att: Unit, dfd: Unit, skill: dict, crit: bool = False) -> float:
         use = skill.get("use", "pa")
         atk = att.st[use]
         dfn = dfd.st["pd" if use == "pa" else "md"]
@@ -1857,8 +1881,8 @@ class Battle:
                  + sum(v for kk, v, h in att.hit_mods if kk == "dealt" and h > 0))
         k *= max(0.05, 1.0 + dfd.mod_sum("taken", self.round)
                  + sum(v for kk, v, h in dfd.hit_mods if kk == "taken" and h > 0))
-        if att.used.get("_crit_this_action"):
-            # 显式必暴（[暴击蓄力·100%]）走确定性暴击：基础 2 倍 + 暴伤提升
+        if crit:
+            # 暴击：基础 2 倍 + 本次出手快照的暴伤提升
             k *= 2.0 + float(att.used.get("_crit_bonus_this_action", 0.0))
         return raw * k
 
@@ -1894,6 +1918,11 @@ class Battle:
             return
         mult = float(skill["mult"])
         elem = elem_mult(att.attr, dfd.attr)
+        # 闪避：受击方闪避率 - 攻击方命中率；闪避成功则本次攻击完全落空
+        dodge_chance = float(dfd.chance.get("dodge_rate", 0.0)) - float(att.chance.get("hit_rate", 0.0))
+        if self._roll_chance("dodge", dodge_chance):
+            self._log(f"R{self.round} {att.name}[{att.side}{att.cell}]→{dfd.name}[{dfd.side}{dfd.cell}] 闪避")
+            return
         # 免疫（次数盾）
         if dfd.immune > 0:
             self._consume_immune(dfd, att, mult, "被免疫")
@@ -1906,11 +1935,19 @@ class Battle:
             if a.alive:
                 self._fire("ally_before_damage", a, bctx)
         blocked = bool(dfd.used.pop("_blocked_this_hit", 0))
+        if not blocked:
+            block_chance = float(dfd.chance.get("block_rate", 0.0)) - float(att.chance.get("pierce_rate", 0.0))
+            blocked = self._roll_chance("block", block_chance)
         if dfd.immune > 0:
             self._consume_immune(dfd, att, mult, "被免疫(受击前获得)")
             return
 
-        dmg = self._damage(att, dfd, skill)
+        # 暴击：显式[暴击蓄力·100%]必暴；否则按攻击方暴击率 - 受击方防暴率掷骰
+        crit = bool(att.used.get("_crit_guaranteed_this_action"))
+        if not crit:
+            crit_chance = float(att.chance.get("crit_rate", 0.0)) - float(dfd.chance.get("anti_crit_rate", 0.0))
+            crit = self._roll_chance("crit", crit_chance)
+        dmg = self._damage(att, dfd, skill, crit=crit)
         if dfd.hit_guards:
             keep = []
             for g in dfd.hit_guards:
@@ -1949,8 +1986,9 @@ class Battle:
             for hm in dfd.hit_mods:
                 hm[2] -= 1
             dfd.hit_mods = [hm for hm in dfd.hit_mods if hm[2] > 0]
+        tags = (" 暴击" if crit else "") + (" 格挡" if blocked else "")
         self._log(f"R{self.round} {att.name}[{att.side}{att.cell}]→{dfd.name}[{dfd.side}{dfd.cell}] "
-                  f"x{mult:g} dmg={dmg:,.0f} (盾{absorbed:,.0f}) hp={max(0, dfd.hp):,.0f}/{dfd.max_hp:,.0f}")
+                  f"x{mult:g} dmg={dmg:,.0f} (盾{absorbed:,.0f}) hp={max(0, dfd.hp):,.0f}/{dfd.max_hp:,.0f}{tags}")
         if self.wanhua and att.side == "A" and dfd.side == "B" and elem <= 1.0:
             # 规则4：敌阵精灵受到非克制攻击后获得1点[心象]
             self._wanhua_add_heart(1)
@@ -2119,11 +2157,10 @@ class Battle:
             if a.alive:
                 self._fire("ally_before_act", a, {"actor": u, "targets": list(targets),
                                                   "skill": skill, "kind": kind})
-        # 本次完整出手的必暴/暴伤提升快照（同类[暴击蓄力]只取数值最高 1 个；无随机暴击基线）。
-        # 面板外暴击率由星轨/元魂等阶汇总到 chance.crit_rate，达到 100% 时按确定性必暴处理。
-        crit_guaranteed = (any(float(v) >= 1.0 - 1e-9 for v in u.crit_charge)
-                           or float(u.chance.get("crit_rate", 0.0)) >= 1.0 - 1e-9)
-        u.used["_crit_this_action"] = 1 if crit_guaranteed else 0
+        # 本次完整出手的显式必暴/暴伤提升快照（同类[暴击蓄力]只取数值最高 1 个）。
+        # chance.crit_rate 的随机暴击在每次命中时按固定种子单独掷骰，并受目标防暴率抵扣。
+        crit_guaranteed = any(float(v) >= 1.0 - 1e-9 for v in u.crit_charge)
+        u.used["_crit_guaranteed_this_action"] = 1 if crit_guaranteed else 0
         u.used["_crit_bonus_this_action"] = sum(float(v) for v in u.crit_dmg_bonus)
         u.crit_charge.clear()
         u.crit_dmg_bonus.clear()
@@ -2508,6 +2545,10 @@ class Battle:
         res = {
             "winner": winner,
             "rounds": rounds_played,
+            "seed": self.seed,
+            "chance_rolls": {
+                k: {"rolls": v[0], "triggered": v[1]} for k, v in self.chance_rolls.items()
+            },
             "a_hp_frac": round(min(1.0, a_hp / max(1.0, a_max)), 4),
             "b_hp_frac": round(min(1.0, b_hp / max(1.0, b_max)), 4),
             "rule_applied": self._stage_rule_applied,

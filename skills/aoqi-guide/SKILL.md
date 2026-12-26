@@ -48,7 +48,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
 | `scripts/aoqi-op-guard.py` | 账号操作任务契约、养成状态核验与方案确认门禁（GUI 操作前必须调用） |
 | `scripts/export_modeled.py` | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` |
-| `sim/engine.py` | 确定性战斗引擎与技能 op 集合 |
+| `sim/engine.py` | 固定种子概率战斗引擎与技能 op 集合 |
 | `sim/models/<sid>.json` | 每只精灵一份独立模型文件 |
 | `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
 | `sim/solve.py` | 布阵爬山求解器，支持外部候选池、实际面板、星神槽位与初始 flag |
@@ -141,6 +141,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   python3 scripts/aoqi-cultivation-scan.py --cdp http://127.0.0.1:9333 \
       --eras 灵初,神运 --out ../aoqi-cultivation-state.json
   ```
+- 导出模拟器 profile 时必须把账号宠物实例 id 按图鉴名/属性映射为模型/图鉴 sid（复用 `aoqi-scan.py` 的匹配规则），不能直接把实例 id 当模型 sid 输出；映射结果写仓库外，未匹配记入 `meta.json.sidMapping.unmapped`。
 - 背包精灵由 `PetDataService.getMyPets` 返回的 `petBuild` 与各子系统字段一次取全：等级、六维、天赋、星神槽位、星轮、源兽、元魂、专精、装备；仓库列表只读一次，仅当目标时代精灵在仓库时才逐只 `viewSinglePet` 并节流。
 - 读取星神槽位等可能含空槽的对象时只取安全字段并逐字段容错，不能让单个槽位 getter 异常中断整批采集；结果只写仓库外，禁止提交账号培养数据。
 
@@ -271,8 +272,8 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 1. 先读相关代码、模型、关卡、`sim/README.md` 与现有测试，按已有 op/flag 风格做最小扩展。
 2. 新规则必须补 `tests/test_sim.py` 回归用例（如模式规则、光环唯一性、存活判定等），并同步 `sim/README.md`。
 3. 求解器/确认目标必须按关卡规则结算；万化唯心/精英狩猎按存活数（[龙之力]）打分，不沿用普通关卡的击杀评分。
-4. 求解输出必须带完整养成配置：`solve.py` 输出 `profile`（输入文件哈希）与 `results[].star_gods`（每只上场精灵的星神槽位、等级、已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；`confirm.py` 支持 `--astrolabe-file/--yuanhun-file/--effects-file` 并在每关结果中给出。尚未把星神/星轨/元魂分配作为搜索变量，不得宣称联合最优。
-5. 防重复计算口径：`--panel-file` 的实际六维是唯一属性来源（已包含等级、天赋、星神、星轮、源兽、元魂、专精、装备的属性加成），任何代码不得再叠加子系统属性；面板之外只接入有明确来源的效果：`sim/stargod.py` 的开局气势（气吞山河 +50 / 气贯星河 +80，按神攻 150、其余 100 判定第 1 回合超杀）；`--astrolabe-file` / `--yuanhun-file` 结合官方 `astrolabeconfig.json` / `petbadgeconfig.json` 解析选中星迹与元魂等阶（`jobLevel`）里的暴击/防暴/命中/闪避/破击/格挡，汇总到 `effects.json.chance` 并挂到单位（确定性引擎不掷骰，仅暴击率≥100%必暴）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；抵抗/强化之力、特殊触发文本、概率星神、天煞孤星及缺精确数值的星神保留配置/审计记录但不臆造。
+4. 求解输出必须带完整养成配置：`solve.py` 输出 `profile`（输入文件哈希）、`battle_seed` 与 `results[].star_gods`（每只上场精灵的星神槽位、等级、已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；`confirm.py` 支持 `--astrolabe-file/--yuanhun-file/--effects-file/--battle-seed` 并在汇总结果中给出 `battle_seed` 与每关配置。尚未把星神/星轨/元魂分配作为搜索变量，不得宣称联合最优。
+5. 防重复计算口径：`--panel-file` 的实际六维是唯一属性来源（已包含等级、天赋、星神、星轮、源兽、元魂、专精、装备的属性加成），任何代码不得再叠加子系统属性；面板之外只接入有明确来源的效果：`sim/stargod.py` 的开局气势（气吞山河 +50 / 气贯星河 +80，按神攻 150、其余 100 判定第 1 回合超杀）；`--astrolabe-file` / `--yuanhun-file` 结合官方 `astrolabeconfig.json` / `petbadgeconfig.json` 解析选中星迹与元魂等阶（`jobLevel`）里的暴击/防暴/命中/闪避/破击/格挡，汇总到 `effects.json.chance` 并挂到单位，模拟时按 `--battle-seed` 固定种子掷骰（默认 1；暴击/防暴、闪避/命中、格挡/破击差额截断 [0,1]；同种子可复现；显式暴击蓄力必暴不受防暴率抵扣；结果记录 `seed`/`chance_rolls`）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；抵抗/强化之力、特殊触发文本、概率星神、天煞孤星及缺精确数值的星神保留配置/审计记录但不臆造。
 6. 改完运行 `make check`（lint、compile、js-check、data-check、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
 
 ## 本地确认门禁（点击挑战前必做）

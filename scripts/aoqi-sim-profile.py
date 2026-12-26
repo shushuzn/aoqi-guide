@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
@@ -72,10 +73,37 @@ def _as_bool(v):
     return None
 
 
-def load_panels(state: dict, eras: list[str] | None = None) -> dict:
+def make_sid_resolver():
+    """账号快照里的宠物实例 id → 模拟器模型 sid（按图鉴名/属性匹配）。
+
+    与原扫描脚本 aoqi-scan.py 的 match_pets 共用同一套规则；匹配不到时保留实例 id，
+    并在 meta 里记录 unmapped，避免静默把面板挂到战斗永远不会用到的键上。
+    """
+    scan_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aoqi-scan.py")
+    index_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              "docs", "data", "spirits-index.json")
+    if not (os.path.exists(scan_path) and os.path.exists(index_path)):
+        return None
+    spec = importlib.util.spec_from_file_location("aoqi_scan_for_profile", scan_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    resolve = mod.make_pet_sid_resolver()
+    return resolve
+
+
+def _pet_sid(pet: dict, sid_of=None) -> str:
+    raw_id = pet.get("id")
+    if sid_of is not None:
+        mapped = sid_of(pet)
+        if mapped:
+            return str(mapped)
+    return str(raw_id)
+
+
+def load_panels(state: dict, eras: list[str] | None = None, sid_of=None) -> dict:
     out = {}
     for pet in state.get("pets") or []:
-        sid = pet.get("id")
+        sid = _pet_sid(pet, sid_of)
         panel = pet.get("panel")
         if sid is None or not isinstance(panel, dict):
             continue
@@ -91,7 +119,7 @@ def load_panels(state: dict, eras: list[str] | None = None) -> dict:
     return out
 
 
-def load_stargods(stargod_state: dict, keep_sids: set[str] | None = None) -> dict:
+def load_stargods(stargod_state: dict, keep_sids: set[str] | None = None, sid_of=None) -> dict:
     items = {}
     for it in stargod_state.get("items") or []:
         iid = it.get("id")
@@ -99,7 +127,7 @@ def load_stargods(stargod_state: dict, keep_sids: set[str] | None = None) -> dic
             items[str(iid)] = it
     out = {}
     for pet in stargod_state.get("pets") or []:
-        sid = str(pet.get("id"))
+        sid = _pet_sid(pet, sid_of)
         if keep_sids is not None and sid not in keep_sids:
             continue
         slots = []
@@ -286,7 +314,7 @@ def _astrolabe_define_view(define: dict) -> dict:
 
 def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
                     raw_meta: dict[str, dict] | None = None,
-                    keep_sids: set[str] | None = None) -> tuple[dict, dict]:
+                    keep_sids: set[str] | None = None, sid_of=None) -> tuple[dict, dict]:
     """导出天迹星轮：只取「选中」（isTwinkled）星迹；未选中/仅点亮不参与战斗。"""
     out: dict = {}
     audit = {
@@ -301,7 +329,8 @@ def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
     config_map = config_map or {}
     raw_meta = raw_meta or {}
     for pet in state.get("pets") or []:
-        sid = str(pet.get("id"))
+        raw_id = str(pet.get("id"))
+        sid = _pet_sid(pet, sid_of)
         if keep_sids is not None and sid not in keep_sids:
             continue
         a = pet.get("astrolabe") or {}
@@ -332,7 +361,7 @@ def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
             selected.append(view)
         if not raw and not selected:
             continue
-        meta = raw_meta.get(sid) or {}
+        meta = raw_meta.get(raw_id) or raw_meta.get(sid) or {}
         breakthrough = _as_bool(pet.get("hasAstrolabeBreakthrough"))
         if breakthrough is None:
             breakthrough = _as_bool(a.get("hasBreakthrough"))
@@ -364,7 +393,7 @@ def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
 
 
 def load_yuanhun_grades(state: dict, badge_map: dict[int, dict] | None,
-                        keep_sids: set[str] | None = None) -> tuple[dict, dict]:
+                        keep_sids: set[str] | None = None, sid_of=None) -> tuple[dict, dict]:
     """导出元魂等阶（jobId + jobLevel）及面板外概率属性。
 
     元魂两个槽：一个通常给属性（六维，已聚合进面板），另一个「锤炼技巧」给
@@ -382,7 +411,7 @@ def load_yuanhun_grades(state: dict, badge_map: dict[int, dict] | None,
     }
     badge_map = badge_map or {}
     for pet in state.get("pets") or []:
-        sid = str(pet.get("id"))
+        sid = _pet_sid(pet, sid_of)
         if keep_sids is not None and sid not in keep_sids:
             continue
         yh = pet.get("yuanhun") or {}
@@ -476,7 +505,7 @@ def parse_nonstat_effects(effect_desc: str) -> tuple[list[tuple[str, str, float]
     return mods, skipped
 
 
-def load_effects(state: dict, keep_sids: set[str] | None = None) -> tuple[dict, dict]:
+def load_effects(state: dict, keep_sids: set[str] | None = None, sid_of=None) -> tuple[dict, dict]:
     """导出面板之外的确定效果：已激活的元魂专属「伤害+% / 减伤+%」及其概率属性。
 
     速度、攻防、生命等属性一律不从元魂、星神、星轮、源兽、天赋、专精、装备导出，
@@ -485,7 +514,7 @@ def load_effects(state: dict, keep_sids: set[str] | None = None) -> tuple[dict, 
     effects: dict = {}
     audit = {"activeYuanhunExclusives": 0, "skippedStatLines": [], "unmodeled": []}
     for pet in state.get("pets") or []:
-        sid = str(pet.get("id"))
+        sid = _pet_sid(pet, sid_of)
         if keep_sids is not None and sid not in keep_sids:
             continue
         yh = pet.get("yuanhun") or {}
@@ -554,12 +583,23 @@ def export_profile(state_path: str, stargod_path: str | None, out_dir: str,
                    raw_pets_path: str | None = None) -> dict:
     with open(state_path, "r", encoding="utf-8") as f:
         state = json.load(f)
-    panels = load_panels(state, eras)
+    sid_of = make_sid_resolver()
+    mapped = []
+    unmapped = []
+    for pet in state.get("pets") or []:
+        raw_id = str(pet.get("id"))
+        mapped_sid = sid_of(pet) if sid_of is not None else None
+        if mapped_sid:
+            mapped.append({"petId": raw_id, "sid": str(mapped_sid), "name": pet.get("name", "")})
+        else:
+            unmapped.append({"petId": raw_id, "name": pet.get("name", "")})
+    panels = load_panels(state, eras, sid_of=sid_of)
     keep = set(panels)
     raw_meta = load_raw_pet_meta(raw_pets_path)
-    astrolabe, astrolabe_audit = load_astrolabe(state, astrolabe_config, raw_meta, keep)
-    yuanhun, yuanhun_audit = load_yuanhun_grades(state, badge_config, keep)
-    effects, effect_audit = load_effects(state, keep)
+    astrolabe, astrolabe_audit = load_astrolabe(state, astrolabe_config, raw_meta, keep,
+                                                sid_of=sid_of)
+    yuanhun, yuanhun_audit = load_yuanhun_grades(state, badge_config, keep, sid_of=sid_of)
+    effects, effect_audit = load_effects(state, keep, sid_of=sid_of)
 
     # 星轨选中星迹 + 元魂等阶：概率属性统一汇总到 effects.json.chance（不改六维）
     for sid, a in astrolabe.items():
@@ -588,7 +628,7 @@ def export_profile(state_path: str, stargod_path: str | None, out_dir: str,
             sg_state = json.load(f)
         stargod_collected_at = sg_state.get("collectedAt")
         # 只导出有实际面板的精灵，避免把旧时代/无面板精灵混进模拟器输入
-        stargods = load_stargods(sg_state, keep)
+        stargods = load_stargods(sg_state, keep, sid_of=sid_of)
     os.makedirs(out_dir, exist_ok=True)
     paths = {
         "panels": os.path.join(out_dir, "panels.json"),
@@ -611,6 +651,11 @@ def export_profile(state_path: str, stargod_path: str | None, out_dir: str,
             "badgeConfig": "official petbadgeconfig.json" if badge_config is not None else None,
         },
         "filters": {"eras": eras or []},
+        "sidMapping": {
+            "source": "docs/data/spirits-index.json 名称/属性匹配（与 aoqi-scan.py 同规则）",
+            "mappedCount": len(mapped),
+            "unmapped": unmapped,
+        },
         "counts": {
             "panels": len(panels), "stargods": len(stargods),
             "astrolabe": len(astrolabe), "yuanhun": len(yuanhun), "effects": len(effects),
@@ -632,7 +677,7 @@ def export_profile(state_path: str, stargod_path: str | None, out_dir: str,
                 ],
             },
             "nonPanelUnmodeled": [
-                "概率属性的掷骰结算（确定性引擎不掷骰；仅暴击率达到 100% 时按必暴处理，其余只记录为 chance 属性）",
+                "模型技能原文里尚未手工建模的概率触发（当前 chance 只覆盖星轨/元魂等阶等面板外养成概率属性）",
                 "星轮/元魂等阶里的抵抗之力、强化之力与特殊触发文本（当前账号配置未出现可用的确定数值触发）",
                 "概率类星神（暴击/格挡/闪避/命中/破击/防暴）",
                 "天煞孤星等需要逐回合气势状态的特殊星神",

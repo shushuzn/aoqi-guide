@@ -530,6 +530,27 @@ def make_lookup():
     return lookup
 
 
+def make_pet_sid_resolver():
+    """返回单只宠物 → 图鉴/模型 sid 的匹配函数（与 match_pets 同一套规则）。"""
+    lookup = make_lookup()
+    idx = json.load(open(INDEX_FILE, encoding="utf-8"))
+    idx_attr = {str(r[0]): str(r[3] or "") for r in idx["rows"]}
+
+    def resolve(pet: dict) -> str | None:
+        ids = lookup(pet.get("name", "")) or []
+        if len(ids) > 1:
+            attr = str(pet.get("attr") or "")
+            if attr:
+                matched = [sid for sid in ids if idx_attr.get(str(sid), "") == attr]
+                if matched:
+                    ids = matched
+        if len(ids) == 1:
+            return str(ids[0])
+        return None
+
+    return resolve
+
+
 def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
     """与 docs/owned.js 的 matchPets 保持同一套匹配规则；同名多形态优先按属性消歧。"""
     lookup = make_lookup()

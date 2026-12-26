@@ -257,6 +257,33 @@ def test_export_profile_with_astrolabe_and_yuanhun():
         assert meta["cultivationAudit"]["astrolabeAudit"]["selectedTraceCount"] == 2
     print("  ok  profile 导出星轨/元魂等阶与 chance 汇总，且不与面板属性重复")
 
+    # 账号实例 id 映射到模型/图鉴 sid：真实精灵名应输出 317791，而不是实例 id 25
+    state2 = {"pets": [{
+        "id": 25, "name": "[神运]虚构之神·奈非利塔", "attr": "神无极",
+        "panel": {"life": 100, "pa": 2, "pd": 3, "ma": 4, "md": 5, "speed": 6},
+        "astrolabe": {"raw": "0:1|1:1#70:1:1|1:1#94:1:1|298:0:0"},
+        "yuanhun": {"raw": "611:5#445:1|612:5#446:0", "slots": [
+            {"jobId": 611, "jobLevel": 5, "exclusiveId": 445, "isActivateExclusive": True,
+             "exclusive": {"name": "增伤", "effectDesc": "伤害+5%", "propsStr": "生命+10"}},
+            {"jobId": 612, "jobLevel": 5, "exclusiveId": 446, "isActivateExclusive": False,
+             "exclusive": {"name": "未激活", "effectDesc": "减伤+5%"}},
+        ]},
+    }]}
+    with tempfile.TemporaryDirectory() as td:
+        state_path = os.path.join(td, "state.json")
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(state2, f, ensure_ascii=False)
+        out_dir = os.path.join(td, "profile2")
+        res = mod.export_profile(state_path, None, out_dir, eras=["神运"],
+                                 astrolabe_config=astro_cfg, badge_config=badge_cfg)
+        panels2 = json.load(open(os.path.join(out_dir, "panels.json"), encoding="utf-8"))
+        astro2 = json.load(open(os.path.join(out_dir, "astrolabe.json"), encoding="utf-8"))
+        yh2 = json.load(open(os.path.join(out_dir, "yuanhun.json"), encoding="utf-8"))
+        meta2 = json.load(open(os.path.join(out_dir, "meta.json"), encoding="utf-8"))
+        assert set(panels2) == {"317791"} and set(astro2) == {"317791"} and set(yh2) == {"317791"}, res
+        assert meta2["sidMapping"]["mappedCount"] == 1 and meta2["sidMapping"]["unmapped"] == []
+    print("  ok  profile 把账号宠物实例 id 映射为模型 sid（非实例 id）")
+
 def main():
     test_panels_filter_and_completeness()
     test_stargods_export_and_files()

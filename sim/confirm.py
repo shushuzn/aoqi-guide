@@ -155,7 +155,7 @@ def load_lineups(path: str | None, global_spec: str | None, stage_ids: list[str]
 
 def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: dict,
              rules: dict, max_rounds: int, stargods: dict | None = None,
-             effects: dict | None = None) -> tuple[dict, object]:
+             effects: dict | None = None, seed: int = 1) -> tuple[dict, object]:
     st = copy.deepcopy(stage)
     if panels:
         st["own_panel"] = panels
@@ -166,7 +166,7 @@ def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: di
     if effects:
         st["own_effects"] = effects
     enemy = [(e["cell"], e["sid"]) for e in st["enemy"]]
-    battle = Battle(rules, st, lineup, enemy, max_rounds=max_rounds)
+    battle = Battle(rules, st, lineup, enemy, max_rounds=max_rounds, seed=seed)
     res = battle.score()
     return res, battle
 
@@ -185,6 +185,7 @@ def main(argv=None) -> int:
     ap.add_argument("--lineup-file", default=None, help="各关布阵 JSON：{stage_id: [[cell, sid], ...]} 或 {\"all\": ...}")
     ap.add_argument("--lineup", default=None, help="所有关卡共用同一布阵：'0:sid,1:sid,...'")
     ap.add_argument("--threshold", type=int, default=None, help="累计[龙之力]门槛，默认读关卡 rule.pass_survive_num")
+    ap.add_argument("--battle-seed", type=int, default=1, help="战斗概率掷骰种子（同种子可复现）")
     ap.add_argument("--max-rounds", type=int, default=30)
     ap.add_argument("--out", default=None, help="写出结构化确认结果 JSON（不要写进仓库）")
     ap.add_argument("--quiet", action="store_true")
@@ -227,7 +228,7 @@ def main(argv=None) -> int:
         lineup = lineups[sid]
         used_sids.update(x[1] for x in lineup)
         res, _battle = evaluate(stages[sid], lineup, panels, flags, rules, args.max_rounds,
-                                stargods=stargods, effects=effects)
+                                stargods=stargods, effects=effects, seed=args.battle_seed)
         survive = int(res.get("survive_a", 0))
         total_survive += survive
         cleared = res.get("winner") == "A"
@@ -255,6 +256,7 @@ def main(argv=None) -> int:
     summary = {
         "verdict": verdict,
         "confirmed": confirmed,
+        "battle_seed": args.battle_seed,
         "clears_threshold": clears_threshold,
         "all_stages_cleared": all_clear,
         "total_survive_a": total_survive,

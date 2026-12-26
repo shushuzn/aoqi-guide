@@ -4854,6 +4854,7 @@ def main() -> int:
     test_confirm_gate_helpers()
     test_stargod_sim()
     test_loadout_and_chance_stats()
+    test_seeded_chance_rolls()
 
     print()
     print()
@@ -5054,7 +5055,7 @@ def test_stargod_sim():
 
 
 def test_loadout_and_chance_stats():
-    """星轨/元魂等阶：概率属性只挂 chance 不改六维；确定性暴击阈值生效；配置输出可复现。"""
+    """星轨/元魂等阶：概率属性只挂 chance 不改六维；100% 暴击与显式必暴可复现；配置输出可复现。"""
     from loadout import astrolabe_config, lineup_astrolabe_config, lineup_yuanhun_config, yuanhun_config
     astro = {
         "raw": "0:1|1:1#70:1:1|1:1#94:1:1|298:0:0",
@@ -5129,9 +5130,114 @@ def test_loadout_and_chance_stats():
           u0.chance == {"crit_rate": 0.0, "hit_rate": 0.2}
           and abs(u0.max_hp - 100000) < 1 and abs(u0.st["pa"] - 1000) < 1,
           f"{u0.chance} hp={u0.max_hp} pa={u0.st['pa']}")
-    check("星轨/元魂概率属性: 确定性引擎仅暴击率≥100%按必暴处理",
+    check("星轨/元魂概率属性: 100%暴击按2倍结算（种子概率掷骰路径）",
           abs((100000 - hp0) - 1050) < 1 and abs((100000 - hp1) - 2100) < 1,
           f"hp0={hp0} hp1={hp1}")
+
+def test_seeded_chance_rolls():
+    """概率属性按固定种子掷骰：可复现、防暴/命中/破击抵扣、必暴不受防暴影响。"""
+    def spec(role):
+        return {"name": "测试" + role, "attr": "神无极", "role": role,
+                "stats": {"life": 100000000, "pa": 1000, "pd": 0, "ma": 0, "md": 0, "speed": 10},
+                "normal": {"label": "普攻", "use": "pa", "mult": 1.0, "targets": 1},
+                "super": {"label": "超杀", "use": "pa", "mult": 2.0, "targets": 1},
+                "notes": "test"}
+    tiny = {"spirits": {"t1": spec("神平衡"), "e": spec("神平衡")}}
+
+    def battle(att_chance=None, def_chance=None, seed=1):
+        eff = {"t1": {"chance": att_chance or {}}}
+        b = Battle(tiny, {"own_effects": eff}, [(0, "t1")], [(4, "e")],
+                   max_rounds=1, seed=seed)
+        u, e = b.by_side["A"][0], b.by_side["B"][0]
+        e.chance.update(def_chance or {})
+        b.round = 1
+        return b, u, e
+
+    def single_hit(att_chance=None, def_chance=None, seed=1, turns=1):
+        b, u, e = battle(att_chance, def_chance, seed)
+        hp0 = e.hp
+        for _ in range(turns):
+            b._hit(u, e, {"use": "pa", "mult": 1.0}, "normal")
+        return b, hp0 - e.hp, e.hp
+
+    # 同种子可复现；不同种子产生不同掷骰序列
+    b1, loss1, _ = single_hit({"crit_rate": 0.5}, seed=1, turns=20)
+    b2, loss2, _ = single_hit({"crit_rate": 0.5}, seed=1, turns=20)
+    b3, loss3, _ = single_hit({"crit_rate": 0.5}, seed=2, turns=20)
+    check("种子概率: 同种子同输入结果与日志完全一致",
+          b1.chance_rolls == b2.chance_rolls and loss1 == loss2 and b1.logs == b2.logs
+          and b1.chance_rolls["crit"][0] == 20,
+          f"{b1.chance_rolls} {loss1} vs {loss2}")
+    check("种子概率: 不同种子可产生不同暴击序列",
+          (b1.chance_rolls["crit"], loss1) != (b3.chance_rolls["crit"], loss3),
+          f"seed1={b1.chance_rolls['crit']},{loss1} seed2={b3.chance_rolls['crit']},{loss3}")
+    losses = {single_hit({"crit_rate": 0.5}, seed=s, turns=12)[1] for s in range(1, 8)}
+    check("种子概率: 多次固定种子抽样同时出现暴击与未暴击", len(losses) >= 2, str(sorted(losses)))
+
+    # 暴击率-防暴率抵扣、100% 暴击按 2 倍结算、显式必暴不受防暴率影响
+    _, loss_crit, _ = single_hit({"crit_rate": 1.0})
+    _, loss_blocked_crit, _ = single_hit({"crit_rate": 1.0}, {"anti_crit_rate": 1.0})
+    check("种子概率: 100%暴击按2倍、防暴率等额抵扣",
+          abs(loss_crit - 2100) < 1 and abs(loss_blocked_crit - 1050) < 1,
+          f"crit={loss_crit} anti={loss_blocked_crit}")
+    b, u, e = battle({"crit_rate": 0.2}, {"anti_crit_rate": 1.0})
+    u.crit_charge.append(1.0)
+    u.crit_dmg_bonus.append(0.5)
+    hp0 = e.hp
+    b._take_turn(u)
+    check("种子概率: 显式暴击蓄力必暴且不被防暴率抵消，并带暴伤提升",
+          abs((hp0 - e.hp) - 2625) < 1 and b.chance_rolls["crit"][0] == 0,
+          f"loss={hp0 - e.hp} rolls={b.chance_rolls['crit']}")
+
+    # 闪避率-命中率抵扣：100% 闪避完全落空，命中率抵消后正常命中
+    _, loss_dodge, _ = single_hit({}, {"dodge_rate": 1.0})
+    _, loss_hit, _ = single_hit({"hit_rate": 1.0}, {"dodge_rate": 1.0})
+    _, loss_no_dodge, _ = single_hit({"hit_rate": 0.4}, {"dodge_rate": 0.4})
+    check("种子概率: 100%闪避落空，命中率可完全抵消",
+          loss_dodge == 0 and abs(loss_hit - 1050) < 1 and abs(loss_no_dodge - 1050) < 1,
+          f"dodge={loss_dodge} hit={loss_hit} cancel={loss_no_dodge}")
+    b_dodge, _, _ = single_hit({}, {"dodge_rate": 0.5}, seed=1, turns=30)
+    dodge = b_dodge.chance_rolls["dodge"]
+    check("种子概率: 概率闪避按固定种子掷骰且日志标记闪避",
+          0 < dodge[1] < dodge[0] == 30
+          and sum(1 for ln in b_dodge.logs if ln.endswith("闪避")) == dodge[1]
+          and dodge[1] + sum(1 for ln in b_dodge.logs if " dmg=" in ln) == 30,
+          f"rolls={dodge}")
+
+    # 格挡率-破击率抵扣：100% 格挡伤害减半，破击率可完全抵消
+    _, loss_blk, _ = single_hit({}, {"block_rate": 1.0})
+    _, loss_pierce, _ = single_hit({"pierce_rate": 1.0}, {"block_rate": 1.0})
+    _, loss_cancel_blk, _ = single_hit({"pierce_rate": 0.4}, {"block_rate": 0.4})
+    check("种子概率: 100%格挡减半，破击率可完全抵消",
+          abs(loss_blk - 525) < 1 and abs(loss_pierce - 1050) < 1 and abs(loss_cancel_blk - 1050) < 1,
+          f"block={loss_blk} pierce={loss_pierce} cancel={loss_cancel_blk}")
+    b_blk, _, _ = single_hit({}, {"block_rate": 0.5}, seed=1, turns=30)
+    blk = b_blk.chance_rolls["block"]
+    check("种子概率: 概率格挡按固定种子掷骰且日志标记格挡",
+          0 < blk[1] < blk[0] == 30
+          and sum(1 for ln in b_blk.logs if ln.endswith("格挡")) == blk[1],
+          f"rolls={blk}")
+
+    # run() 结果带 seed 与掷骰计数，solve/confirm 可透传固定种子
+    b, _, _ = battle({"crit_rate": 0.5}, seed=9)
+    res = b.run()
+    check("种子概率: run 结果输出 seed 与 chance_rolls",
+          res.get("seed") == 9 and set(res.get("chance_rolls", {})) == {"crit", "dodge", "block"},
+          str(res.get("chance_rolls")))
+    import confirm as confirm_mod  # noqa: E402
+    pool = {"318877", "318792", "316429", "316740", "318875", "316481", "317791"}
+    spec_line = "0:318877,1:318792,2:316429,4:316740,5:318875,7:316481,8:317791"
+    with tempfile.TemporaryDirectory() as td:
+        own = os.path.join(td, "own.json")
+        out = os.path.join(td, "confirm.json")
+        with open(own, "w", encoding="utf-8") as f:
+            json.dump({"own_pool": sorted(pool)}, f)
+        rc = confirm_mod.main(["--stages", "wanhua1", "--own-file", own, "--lineup", spec_line,
+                               "--battle-seed", "123", "--out", out, "--quiet"])
+        data = json.load(open(out, encoding="utf-8"))
+        check("种子概率: confirm 透传 --battle-seed 并写入结果",
+              rc in (2, 3, 0) and data.get("battle_seed") == 123, str(data.get("battle_seed")))
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

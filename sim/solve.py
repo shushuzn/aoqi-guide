@@ -185,11 +185,12 @@ def pool_neighbours(state: tuple, pool, rules, max_sm: int) -> list[tuple]:
 
 class Evaluator:
     def __init__(self, rules, stage, enemy, policy="kill", attr_override=None,
-                 max_rounds=30):
+                 max_rounds=30, battle_seed=1):
         self.rules, self.stage, self.enemy = rules, stage, enemy
         self.policy = policy
         self.attr_override = attr_override or {}
         self.max_rounds = max_rounds
+        self.battle_seed = int(battle_seed)
         self.calls = 0
         self.cache: dict = {}
         self.cache_hits = 0
@@ -202,7 +203,7 @@ class Evaluator:
         self.calls += 1
         b = Battle(self.rules, self.stage, list(state), self.enemy,
                    policy=self.policy, max_rounds=self.max_rounds,
-                   attr_override=self.attr_override)
+                   attr_override=self.attr_override, seed=self.battle_seed)
         r = b.score()
         self.cache[key] = r
         return r
@@ -211,10 +212,11 @@ class Evaluator:
 class PoolEvaluator:
     """候选池很大时用：状态里若带 attr_variants 精灵，自动取各属性里分最高的。"""
 
-    def __init__(self, rules, stage, enemy, policy="kill", max_rounds=30):
+    def __init__(self, rules, stage, enemy, policy="kill", max_rounds=30, battle_seed=1):
         self.rules, self.stage, self.enemy = rules, stage, enemy
         self.policy = policy
         self.max_rounds = max_rounds
+        self.battle_seed = int(battle_seed)
         self.variants = stage.get("attr_variants") or {}
         self.calls = 0
         self.cache: dict = {}
@@ -234,7 +236,7 @@ class PoolEvaluator:
             self.calls += 1
             b = Battle(self.rules, self.stage, list(state), self.enemy,
                        policy=self.policy, max_rounds=self.max_rounds,
-                       attr_override=ov)
+                       attr_override=ov, seed=self.battle_seed)
             r = b.score()
             r["_attr"] = ov
             if best is None or search_key(r) > search_key(best):
@@ -405,8 +407,10 @@ def _profile_meta(args) -> dict:
             "yuanhun 为本次模拟采用的元魂槽位/等阶配置"
         ),
         "chanceModeling": (
-            "暴击/防暴/命中/闪避/破击/格挡为面板外概率属性，已挂到单位；确定性引擎不掷骰，"
-            "仅暴击率≥100%按必暴处理，其余不改变确定性结果"
+            "暴击/防暴/命中/闪避/破击/格挡为面板外概率属性，按 battle_seed 固定种子掷骰："
+            "暴击率-防暴率、闪避率-命中率、格挡率-破击率均截断到[0,1]；"
+            "闪避使本次攻击落空，格挡使本次伤害减半，暴击按(2+暴伤提升)倍结算；"
+            "显式[暴击蓄力]必暴不受防暴率抵扣；同种子同输入可复现"
         ),
     }
 
@@ -426,7 +430,8 @@ def main(argv=None):
     ap.add_argument("--slots", type=int, default=None, help="上阵数量，默认读 stage.constraints.own_slots")
     ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul"])
     ap.add_argument("--restarts", type=int, default=8)
-    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--seed", type=int, default=7, help="搜索起点/扰动随机种子（不影响战斗掷骰）")
+    ap.add_argument("--battle-seed", type=int, default=1, help="战斗概率掷骰种子（同种子同布阵可复现）")
     ap.add_argument("--max-rounds", type=int, default=30)
     ap.add_argument("--out", default=None)
     ap.add_argument("--quiet", action="store_true")
@@ -488,13 +493,15 @@ def main(argv=None):
     results = []
     if use_enum:
         # 小候选池：枚举候选配置，各自爬山
-        base_ev = Evaluator(rules, stage, enemy, policy=args.policy, max_rounds=args.max_rounds)
+        base_ev = Evaluator(rules, stage, enemy, policy=args.policy,
+                            max_rounds=args.max_rounds, battle_seed=args.battle_seed)
         base = base_ev(default_state) if default_state else None
         if base is not None and not args.quiet:
             print(f"【基线】截图原阵：{fmt(base)}")
         for cfg in make_configs(rules, stage, pool=pool, slots=slots):
             ev = Evaluator(rules, stage, enemy, policy=args.policy,
-                           attr_override=cfg["attr_override"], max_rounds=args.max_rounds)
+                           attr_override=cfg["attr_override"], max_rounds=args.max_rounds,
+                           battle_seed=args.battle_seed)
             sids = cfg["sids"]
             if default_state:
                 starts = start_states_from_default(default_state, sids, slots, rng, args.restarts)
@@ -512,7 +519,8 @@ def main(argv=None):
                 print(f"【{cfg['tag']}】最佳 {fmt(best_res)}  (评估 {ev.calls} 场)")
     else:
         # 大候选池：不做组合枚举，直接在池子上爬山（换人 / 换位 / 挪空格）
-        ev = PoolEvaluator(rules, stage, enemy, policy=args.policy, max_rounds=args.max_rounds)
+        ev = PoolEvaluator(rules, stage, enemy, policy=args.policy,
+                           max_rounds=args.max_rounds, battle_seed=args.battle_seed)
         nbr = lambda st: pool_neighbours(st, pool, rules, max_sm)  # noqa: E731
         total_starts = max(1, args.restarts)
         best_state, best_res = None, None
@@ -574,6 +582,7 @@ def main(argv=None):
             "rules": "sim/models",
             "policy": args.policy,
             "seed": args.seed,
+            "battle_seed": args.battle_seed,
             "restarts": args.restarts,
             "pool": pool,
             "slots": slots,
