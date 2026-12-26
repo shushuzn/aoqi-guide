@@ -83,6 +83,8 @@ STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
 STARGOD_EXP_ITEM_ID = 90
 STARGOD_EXP_ITEM_NAME = "微灵星元"
 STARWHEEL_LIGHT_CMD = "2_42_1"
+STARWHEEL_TWINKLE_CMD = "2_42_2"
+STARWHEEL_BREAKTHROUGH_CMD = "2_42_5"
 SOURCE_STAR_UPGRADE_CMD = "2_44_1"
 SOURCE_STAGE_UPGRADE_CMD = "2_44_2"
 BADGE_UPGRADE_CMD = "2_40_1"
@@ -1004,6 +1006,286 @@ def starwheel_reject_reason(params: dict) -> str:
     if r not in (None, 1, "1"):
         return f"星轮点亮被服务端拒绝（r={r}）"
     return ""
+
+
+def parse_starwheel_chains(raw: str | None) -> list[int]:
+    if not raw or not str(raw).strip():
+        return []
+    out = []
+    for tok in str(raw).replace(" ", ",").split(","):
+        t = tok.strip()
+        if not t:
+            continue
+        if not t.isdigit():
+            raise ValueError(f"星轮闪耀链编号格式异常：{t}")
+        val = int(t)
+        if val not in out:
+            out.append(val)
+    return out
+
+
+def starwheel_twinkle_meta(pet: dict) -> dict:
+    """提取每条链的资深星迹（可闪耀）状态与闪耀上限。"""
+    try:
+        state = parse_pet_astrolabe_state(pet)
+    except ValueError:
+        state = {"chains": []}
+    raw_chains = {int(c.get("index") if c.get("index") is not None else i): c
+                  for i, c in enumerate(state.get("chains") or [])}
+    astro = pet.get("petAstrolabe") if isinstance(pet.get("petAstrolabe"), dict) else {}
+    nested = astro.get("chains") or astro.get("_chains") or []
+    senior = {}
+    for i, chain in enumerate(nested):
+        if not isinstance(chain, dict):
+            continue
+        ci_val = chain.get("index") if chain.get("index") is not None else chain.get("_index")
+        ci = int(ci_val if ci_val is not None else i)
+        raw_slots = (raw_chains.get(ci) or {}).get("slots") or []
+        chain_slots = chain.get("slots") or chain.get("_slots") or []
+        for j, trace in enumerate(chain_slots):
+            if not isinstance(trace, dict):
+                continue
+            pos = trace.get("pos") if isinstance(trace.get("pos"), dict) else {}
+            lt = pos.get("locatedType") if isinstance(pos.get("locatedType"), dict) else {}
+            if not lt:
+                lt = pos.get("_locatedType") if isinstance(pos.get("_locatedType"), dict) else {}
+            loc_id = lt.get("id") if lt.get("id") is not None else lt.get("_id")
+            is_senior = bool(lt.get("isSenior")) or (loc_id is not None and int(loc_id) == 2)
+            if not is_senior:
+                continue
+            raw = raw_slots[j] if j < len(raw_slots) else {}
+            t_def = trace.get("defineId") if trace.get("defineId") is not None else trace.get("_defineId")
+            t_light = trace.get("isLighted") if trace.get("isLighted") is not None else trace.get("_isLighted")
+            t_tw = trace.get("isTwinkled") if trace.get("isTwinkled") is not None else trace.get("_isTwinkled")
+            senior[ci] = {
+                "chainIndex": ci,
+                "slotIndex": j,
+                "defineId": int(t_def if t_def is not None else (raw.get("defineId") or 0)),
+                "isLighted": bool(t_light if t_light is not None else raw.get("isLighted")),
+                "isTwinkled": bool(t_tw if t_tw is not None else raw.get("isTwinkled")),
+                "isSenior": True,
+            }
+    # 真实账号序列化后的 petAstrolabe 可能不含 locatedType，只保留原始槽位；
+    # 星轮链结构里每条多槽链的最后一个槽位即资深星迹。
+    for ci, chain in raw_chains.items():
+        slots = chain.get("slots") or []
+        if ci not in senior and len(slots) >= 2:
+            j = len(slots) - 1
+            raw = slots[j]
+            senior[ci] = {
+                "chainIndex": ci,
+                "slotIndex": j,
+                "defineId": int(raw.get("defineId") or 0),
+                "isLighted": bool(raw.get("isLighted")),
+                "isTwinkled": bool(raw.get("isTwinkled")),
+                "isSenior": True,
+            }
+    max_count = pet.get("astrolabeMaxTwinkleCounts")
+    if max_count is None:
+        max_count = (pet.get("dictData") or {}).get("astrolabeTwinkleCounts")
+    twinkled = sorted(ci for ci, meta in senior.items() if meta.get("isTwinkled"))
+    return {"senior": senior, "maxCount": int(max_count or 0), "twinkledChains": twinkled,
+            "hasStructure": bool(nested) or bool(raw_chains)}
+
+
+def make_starwheel_breakthrough_plan(pet: dict, material_balances: dict,
+                                     material_names: dict | None = None) -> dict:
+    errors = []
+    state = parse_pet_astrolabe_state(pet)
+    if pet.get("hasAstrolabeBreakthrough"):
+        errors.append("星轮已经突破")
+    if not pet.get("isCanAstrolabeBreakthrough"):
+        errors.append("当前精灵不支持星轮突破")
+    unlighted = [s.get("defineId") for c in state.get("chains") or []
+                 for s in c.get("slots") or [] if not s.get("isLighted")]
+    if unlighted:
+        errors.append(f"需要激活所有非专属星迹后方可进行星轮突破（未点亮 {len(unlighted)} 条）")
+    costs = (pet.get("dictData") or {}).get("astrolabeBreakCosts") or []
+    cost_items = []
+    if isinstance(costs, list):
+        cost_items = parse_light_up_cost({"lightUpCostMaterials": [x for x in costs if x]})
+    elif isinstance(costs, str):
+        cost_items = parse_light_up_cost({"lightUpCostMaterials": [x for x in costs.split("#") if x]})
+    materials, mat_errors = equipment_material_entries(cost_items, material_balances, material_names)
+    return {
+        "operation": "starwheel",
+        "starwheelAction": "breakthrough",
+        "petId": int(pet.get("id") or 0),
+        "raceId": int(pet.get("raceId") or 0),
+        "name": str(pet.get("name") or ""),
+        "hasAstrolabeBreakthroughBefore": bool(pet.get("hasAstrolabeBreakthrough")),
+        "isCanAstrolabeBreakthrough": bool(pet.get("isCanAstrolabeBreakthrough")),
+        "unlightedCount": len(unlighted),
+        "battlePowerBefore": int(pet.get("battlePower") or 0),
+        "materials": materials,
+        "feasible": not errors and not mat_errors,
+        "errors": errors + mat_errors,
+    }
+
+
+def make_starwheel_twinkle_plan(pet: dict, chains: list[int], material_balances: dict | None = None,
+                                material_names: dict | None = None) -> dict:
+    errors = []
+    meta = starwheel_twinkle_meta(pet)
+    senior = meta["senior"]
+    selected = sorted({int(x) for x in (chains or [])})
+    if not selected:
+        errors.append("需要 --starwheel-twinkle-chains 指定要闪耀的星轮链（逗号分隔）")
+    if not meta["hasStructure"]:
+        errors.append("精灵缺少星轮星迹结构 petAstrolabe")
+    max_count = int(meta["maxCount"])
+    if max_count <= 0:
+        errors.append("精灵缺少星轮闪耀上限")
+    elif len(selected) > max_count:
+        errors.append(f"闪耀数量超过上限：选择 {len(selected)}，上限 {max_count}")
+    twinkle_items = []
+    for ci in selected:
+        info = senior.get(ci)
+        if info is None:
+            errors.append(f"星轮链 {ci} 没有可闪耀的资深星迹")
+            continue
+        if not info.get("isLighted"):
+            errors.append(f"星轮链 {ci} 的资深星迹尚未点亮，不能闪耀")
+        twinkle_items.append({
+            "chainIndex": ci,
+            "defineId": int(info.get("defineId") or 0),
+            "isLighted": bool(info.get("isLighted")),
+            "isTwinkled": bool(info.get("isTwinkled")),
+        })
+    if selected and not errors and sorted(meta["twinkledChains"]) == selected:
+        errors.append("所选星轮链已处于闪耀状态，无需重复设置")
+    return {
+        "operation": "starwheel",
+        "starwheelAction": "twinkle",
+        "petId": int(pet.get("id") or 0),
+        "raceId": int(pet.get("raceId") or 0),
+        "name": str(pet.get("name") or ""),
+        "twinkleChains": selected,
+        "twinkleItems": twinkle_items,
+        "twinkledChainsBefore": meta["twinkledChains"],
+        "maxTwinkleCount": max_count,
+        "battlePowerBefore": int(pet.get("battlePower") or 0),
+        "materials": [],
+        "feasible": not errors,
+        "errors": errors,
+    }
+
+
+def run_starwheel_twinkle_task(client, pet_id: int, chains_raw: str | None, apply: bool,
+                               settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
+    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+           "after": None, "delta": None, "errors": []}
+    try:
+        chains = parse_starwheel_chains(chains_raw)
+    except ValueError as exc:
+        out["errors"].append(str(exc))
+        return out
+    pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_before is None:
+        out["errors"].append(f"背包中找不到精灵 id={pet_id}")
+        return out
+    plan = make_starwheel_twinkle_plan(pet_before, chains)
+    out["plan"] = plan
+    if not plan["feasible"]:
+        out["errors"].extend(plan["errors"])
+        return out
+    if not apply:
+        out["ok"] = True
+        return out
+    payload = {"pi": int(pet_id), "pos": ",".join(str(x) for x in plan["twinkleChains"])}
+    params = call_xt(client, None, STARWHEEL_TWINKLE_CMD, payload, timeout_ms=timeout_ms)
+    reason = starwheel_reject_reason(params)
+    if reason:
+        out["errors"].append(reason)
+        return out
+    out["applied"] = True
+    if settle_seconds > 0:
+        time.sleep(settle_seconds)
+    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_after is None:
+        out["errors"].append("闪耀后回读不到精灵")
+        return out
+    meta_after = starwheel_twinkle_meta(pet_after)
+    after_chains = meta_after["twinkledChains"]
+    out["after"] = {
+        "twinkledChains": after_chains,
+        "battlePower": int(pet_after.get("battlePower") or 0),
+        "starWheelPower": int(pet_after.get("curStarWheelPower") or 0),
+    }
+    out["delta"] = {
+        "twinkledChains": sorted(set(after_chains) - set(plan["twinkledChainsBefore"])),
+        "battlePower": out["after"]["battlePower"] - int(plan["battlePowerBefore"]),
+    }
+    if sorted(after_chains) != sorted(plan["twinkleChains"]):
+        out["errors"].append(
+            f"星轮闪耀回读不一致：期望 {plan['twinkleChains']}，实际 {after_chains}")
+    out["ok"] = not out["errors"]
+    return out
+
+
+def run_starwheel_breakthrough_task(client, pet_id: int, apply: bool,
+                                    settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
+    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+           "after": None, "delta": None, "errors": []}
+    pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_before is None:
+        out["errors"].append(f"背包中找不到精灵 id={pet_id}")
+        return out
+    costs = (pet_before.get("dictData") or {}).get("astrolabeBreakCosts") or []
+    cost_items = parse_light_up_cost({"lightUpCostMaterials": [x for x in costs if x]}) if isinstance(costs, list) else []
+    balances, names = {}, {}
+    for mtype, mid, _need in cost_items:
+        key = f"{mtype}:{mid}"
+        if key in balances:
+            continue
+        qty, name = read_material(client, mtype, mid, timeout_ms=timeout_ms)
+        balances[key] = qty
+        if name:
+            names[key] = name
+    plan = make_starwheel_breakthrough_plan(pet_before, balances, names)
+    out["plan"] = plan
+    if not plan["feasible"]:
+        out["errors"].extend(plan["errors"])
+        return out
+    if not apply:
+        out["ok"] = True
+        return out
+    params = call_xt(client, None, STARWHEEL_BREAKTHROUGH_CMD, {"pi": int(pet_id)}, timeout_ms=timeout_ms)
+    reason = starwheel_reject_reason(params)
+    if reason:
+        out["errors"].append(reason)
+        return out
+    out["applied"] = True
+    if settle_seconds > 0:
+        time.sleep(settle_seconds)
+    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_after is None:
+        out["errors"].append("突破后回读不到精灵")
+        return out
+    after_mats = []
+    mat_deltas = {}
+    for mat in plan["materials"]:
+        qty_after, _ = read_material(client, int(mat["type"]), int(mat["id"]), timeout_ms=timeout_ms)
+        after_mats.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
+        mat_deltas[mat["key"]] = int(qty_after) - int(mat["balanceBefore"])
+        if int(qty_after) > int(mat["balanceBefore"]) - int(mat["need"]):
+            out["errors"].append(
+                f"{mat['name'] or mat['key']}未按预期扣减：before={mat['balanceBefore']}, after={qty_after}")
+    out["after"] = {
+        "hasAstrolabeBreakthrough": bool(pet_after.get("hasAstrolabeBreakthrough")),
+        "battlePower": int(pet_after.get("battlePower") or 0),
+        "starWheelPower": int(pet_after.get("curStarWheelPower") or 0),
+        "materials": after_mats,
+    }
+    out["delta"] = {
+        "hasAstrolabeBreakthrough": int(bool(pet_after.get("hasAstrolabeBreakthrough"))) - int(bool(pet_before.get("hasAstrolabeBreakthrough"))),
+        "battlePower": out["after"]["battlePower"] - int(plan["battlePowerBefore"]),
+        "materials": mat_deltas,
+    }
+    if not pet_after.get("hasAstrolabeBreakthrough"):
+        out["errors"].append("星轮突破后回读 hasAstrolabeBreakthrough 仍为 false")
+    out["ok"] = not out["errors"]
+    return out
 
 
 def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool,
@@ -2867,10 +3149,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="用游戏接口培养单只精灵（默认只读预览，显式 --apply 才写入）")
     p.add_argument("--pet", type=int, required=True, help="精灵 id（背包内 pet.id）")
     p.add_argument("--op", choices=("levelup", "talent", "stargod", "starwheel", "source", "badge", "proficient", "equipment"), default="levelup",
-                   help="培养操作：levelup=经验池升级，talent=金币天赋培养，stargod=星神槽升级/穿戴/卸下，starwheel=星轮点亮，source=源兽神觉升级，badge=元魂升级/觉醒，proficient=专精选择/升级，equipment=装备（源兽）装配/升星")
+                   help="培养操作：levelup=经验池升级，talent=金币天赋培养，stargod=星神槽升级/穿戴/卸下，starwheel=星轮点亮/闪耀/突破，source=源兽神觉升级，badge=元魂升级/觉醒，proficient=专精选择/升级，equipment=装备（源兽）装配/升星")
     p.add_argument("--slot", type=int, default=None, help="槽位编号：星神槽 0-7（--op stargod 时必填）；元魂槽默认 0")
     p.add_argument("--chain", type=int, default=None,
-                   help="星轮链编号（--op starwheel 时可选；默认第一条仍有未点亮星迹的链）")
+                   help="星轮链编号（--op starwheel 点亮时可选；默认第一条仍有未点亮星迹的链）")
+    p.add_argument("--starwheel-action", choices=("light", "twinkle", "breakthrough"), default="light",
+                   help="星轮操作：light=点亮星迹（默认），twinkle=设置星迹闪耀，breakthrough=星轮突破")
+    p.add_argument("--starwheel-twinkle-chains", default=None,
+                   help="星轮闪耀链编号列表，逗号分隔（--starwheel-action twinkle 时必填）")
     p.add_argument("--source-part", choices=("star", "stage"), default="star",
                    help="源兽操作：star=升星，stage=升阶")
     p.add_argument("--source-mode", choices=("step", "max"), default="step",
@@ -2935,8 +3221,17 @@ def main(argv: list[str] | None = None) -> int:
                     result = run_stargod_task(client, args.pet, args.slot, args.stargod_mode, args.apply,
                                               settle_seconds=args.settle, timeout_ms=args.timeout_ms)
             elif args.op == "starwheel":
-                result = run_starwheel_task(client, args.pet, args.chain, args.apply,
-                                            settle_seconds=args.settle, timeout_ms=args.timeout_ms)
+                if args.starwheel_action == "twinkle":
+                    result = run_starwheel_twinkle_task(client, args.pet, args.starwheel_twinkle_chains,
+                                                        args.apply, settle_seconds=args.settle,
+                                                        timeout_ms=args.timeout_ms)
+                elif args.starwheel_action == "breakthrough":
+                    result = run_starwheel_breakthrough_task(client, args.pet, args.apply,
+                                                             settle_seconds=args.settle,
+                                                             timeout_ms=args.timeout_ms)
+                else:
+                    result = run_starwheel_task(client, args.pet, args.chain, args.apply,
+                                                settle_seconds=args.settle, timeout_ms=args.timeout_ms)
             elif args.op == "source":
                 result = run_source_task(client, args.pet, args.source_part, args.source_mode, args.apply,
                                          settle_seconds=args.settle, timeout_ms=args.timeout_ms)

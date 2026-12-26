@@ -289,6 +289,73 @@ class FakeStarwheelClient:
         return {"ok": True, "params": {"r": 1}}
 
 
+class FakeStarwheelExtraClient(FakeStarwheelClient):
+    """补充星轮闪耀/突破：模拟 2_42_2 与 2_42_5。"""
+
+    def __init__(self, pet=None, balances=None, reject=False):
+        super().__init__(pet=pet, balances=balances or {"8:33": 100000, "4:2076": 1000,
+                                                        "4:2078": 1000, "4:3194": 100}, reject=reject)
+        self.names["4:3194"] = "星轮突破石"
+
+    def eval(self, js):
+        import re
+        if '"2_42_2"' in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            pos = re.search(r'"pos":\s*"([^"]*)"', js).group(1)
+            chains = {int(x) for x in pos.split(",") if x.strip()}
+            mod = load_mod()
+            state = mod.parse_pet_astrolabe_state(self.pet)
+            nested = (self.pet.get("petAstrolabe") or {}).get("chains") or []
+            senior_idx = {}
+            for i, c in enumerate(nested):
+                ci = int(c.get("index") if c.get("index") is not None else i)
+                for j, tr in enumerate(c.get("slots") or []):
+                    lt = ((tr.get("pos") or {}).get("locatedType") or {})
+                    if lt.get("isSenior"):
+                        senior_idx[ci] = j
+                        tr["isTwinkled"] = ci in chains
+            parts = []
+            for c in state["chains"]:
+                ci = int(c["index"])
+                slots = c["slots"]
+                for j, sl in enumerate(slots):
+                    if j == senior_idx.get(ci) and ci in chains:
+                        sl["isTwinkled"] = True
+                    elif j == senior_idx.get(ci):
+                        sl["isTwinkled"] = False
+                parts.append("#".join(f"{sl['defineId']}:{1 if sl['isLighted'] else 0}:{1 if sl['isTwinkled'] else 0}" for sl in slots))
+            self.pet["petAstrolabeStr"] = "|".join(parts)
+            return {"ok": True, "params": {"r": 1}}
+        if '"2_42_5"' in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            if self.balances.get("4:3194", 0) < 60:
+                return {"ok": True, "params": {"r": 2}}
+            self.balances["4:3194"] -= 60
+            self.pet["hasAstrolabeBreakthrough"] = True
+            self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + 100
+            return {"ok": True, "params": {"r": 1}}
+        return super().eval(js)
+
+
+def starwheel_extra_pet(raw="0:1|1:1#357:1:0|1:1#351:1:0|1:1#355:1:0|1:1#350:1:0"):
+    chains = [{"index": 0, "slots": [{"isLighted": True, "isTwinkled": False,
+                                       "pos": {"locatedType": {"isSenior": False}}}]}]
+    for ci in range(1, 5):
+        chains.append({"index": ci, "slots": [
+            {"isLighted": True, "isTwinkled": False, "pos": {"locatedType": {"isSenior": False}}},
+            {"isLighted": True, "isTwinkled": False, "pos": {"locatedType": {"isSenior": True}}},
+        ]})
+    return {"id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 2480,
+            "petAstrolabeStr": raw, "petAstrolabe": {"chains": chains},
+            "astrolabeMaxTwinkleCounts": 2, "isCanAstrolabeBreakthrough": True,
+            "hasAstrolabeBreakthrough": False,
+            "dictData": {"astrolabeTwinkleCounts": 2, "astrolabeBreakCosts": ["4:3194:60"]}}
+
+
 def starwheel_pet(raw="0:1|1:0#357:0:0|1:0#351:0:0|1:0#355:0:0|1:0#350:0:0"):
     return {"id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 2480,
             "petAstrolabeStr": raw}
@@ -1715,6 +1782,87 @@ def test_stargod_wear_reject_no_retry():
     print("  ok  星神穿戴/卸下服务端拒绝时停止且不重试")
 
 
+def test_starwheel_twinkle_plan_and_blocks():
+    mod = load_mod()
+    pet = starwheel_extra_pet()
+    plan = mod.make_starwheel_twinkle_plan(pet, [1, 2])
+    assert plan["feasible"] is True and plan["twinkleChains"] == [1, 2]
+    assert [x["defineId"] for x in plan["twinkleItems"]] == [357, 351]
+    unlit = starwheel_extra_pet("0:1|1:1#357:0:0|1:1#351:1:0|1:1#355:1:0|1:1#350:1:0")
+    unlit["petAstrolabe"]["chains"][1]["slots"][1]["isLighted"] = False
+    p1 = mod.make_starwheel_twinkle_plan(unlit, [1])
+    assert p1["feasible"] is False and "尚未点亮" in p1["errors"][0]
+    p2 = mod.make_starwheel_twinkle_plan(pet, [0])
+    assert p2["feasible"] is False and "没有可闪耀的资深星迹" in p2["errors"][0]
+    p3 = mod.make_starwheel_twinkle_plan(pet, [1, 2, 3])
+    assert p3["feasible"] is False and "超过上限" in p3["errors"][0]
+    tw = starwheel_extra_pet("0:1|1:1#357:1:1|1:1#351:1:0|1:1#355:1:0|1:1#350:1:0")
+    # 将嵌套状态也标为已闪耀，模拟真实回读
+    tw["petAstrolabe"]["chains"][1]["slots"][1]["isTwinkled"] = True
+    p4 = mod.make_starwheel_twinkle_plan(tw, [1])
+    assert p4["feasible"] is False and "无需重复设置" in p4["errors"][0]
+    p5 = mod.make_starwheel_twinkle_plan(pet, [])
+    assert p5["feasible"] is False and "需要 --starwheel-twinkle-chains" in p5["errors"][0]
+    print("  ok  星轮闪耀计划、未点亮 / 非资深 / 超上限 / 重复设置 / 空选择阻断")
+
+
+def test_starwheel_breakthrough_plan_and_blocks():
+    mod = load_mod()
+    pet = starwheel_extra_pet()
+    plan = mod.make_starwheel_breakthrough_plan(pet, {"4:3194": 100}, {"4:3194": "星轮突破石"})
+    assert plan["feasible"] is True and plan["materials"][0]["need"] == 60
+    unlit = starwheel_extra_pet("0:1|1:0#357:0:0|1:0#351:0:0|1:0#355:0:0|1:0#350:0:0")
+    p1 = mod.make_starwheel_breakthrough_plan(unlit, {"4:3194": 100})
+    assert p1["feasible"] is False and "需要激活所有非专属星迹" in p1["errors"][0]
+    done = starwheel_extra_pet(); done["hasAstrolabeBreakthrough"] = True
+    p2 = mod.make_starwheel_breakthrough_plan(done, {"4:3194": 100})
+    assert p2["feasible"] is False and "已经突破" in p2["errors"][0]
+    no = starwheel_extra_pet(); no["isCanAstrolabeBreakthrough"] = False
+    p3 = mod.make_starwheel_breakthrough_plan(no, {"4:3194": 100})
+    assert p3["feasible"] is False and "不支持星轮突破" in p3["errors"][0]
+    p4 = mod.make_starwheel_breakthrough_plan(pet, {"4:3194": 10}, {"4:3194": "星轮突破石"})
+    assert p4["feasible"] is False and "星轮突破石不足" in p4["errors"][0]
+    print("  ok  星轮突破计划、未激活 / 已突破 / 不支持 / 突破石不足阻断")
+
+
+def test_starwheel_twinkle_preview_and_apply():
+    mod = load_mod()
+    client = FakeStarwheelExtraClient(pet=starwheel_extra_pet())
+    out = mod.run_starwheel_twinkle_task(client, 9, "1,2", apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False and client.xt_writes == 0
+    out2 = mod.run_starwheel_twinkle_task(client, 9, "1,2", apply=True, settle_seconds=0)
+    assert out2["ok"] is True and out2["applied"] is True and client.xt_writes == 1
+    assert out2["after"]["twinkledChains"] == [1, 2]
+    assert out2["delta"]["twinkledChains"] == [1, 2]
+    print("  ok  星轮闪耀只读预览不写入，写入一次并回读闪耀链")
+
+
+def test_starwheel_breakthrough_preview_and_apply():
+    mod = load_mod()
+    client = FakeStarwheelExtraClient(pet=starwheel_extra_pet(), balances={"4:3194": 100})
+    out = mod.run_starwheel_breakthrough_task(client, 9, apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False and client.xt_writes == 0
+    assert client.balances["4:3194"] == 100
+    out2 = mod.run_starwheel_breakthrough_task(client, 9, apply=True, settle_seconds=0)
+    assert out2["ok"] is True and out2["applied"] is True and client.xt_writes == 1
+    assert out2["after"]["hasAstrolabeBreakthrough"] is True
+    assert out2["delta"]["materials"] == {"4:3194": -60}
+    assert client.balances["4:3194"] == 40
+    print("  ok  星轮突破只读预览不写入，写入一次并回读突破状态与材料扣减")
+
+
+def test_starwheel_twinkle_breakthrough_reject_no_retry():
+    mod = load_mod()
+    c1 = FakeStarwheelExtraClient(pet=starwheel_extra_pet(), reject=True)
+    o1 = mod.run_starwheel_twinkle_task(c1, 9, "1", apply=True, settle_seconds=0)
+    assert o1["ok"] is False and o1["applied"] is False and c1.xt_writes == 1
+    c2 = FakeStarwheelExtraClient(pet=starwheel_extra_pet(), balances={"4:3194": 100}, reject=True)
+    o2 = mod.run_starwheel_breakthrough_task(c2, 9, apply=True, settle_seconds=0)
+    assert o2["ok"] is False and o2["applied"] is False and c2.xt_writes == 1
+    assert c2.balances["4:3194"] == 100
+    print("  ok  星轮闪耀/突破服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -1770,6 +1918,11 @@ def main():
     test_stargod_wear_equip_apply_and_readback()
     test_stargod_wear_unload_apply_and_readback()
     test_stargod_wear_reject_no_retry()
+    test_starwheel_twinkle_plan_and_blocks()
+    test_starwheel_breakthrough_plan_and_blocks()
+    test_starwheel_twinkle_preview_and_apply()
+    test_starwheel_breakthrough_preview_and_apply()
+    test_starwheel_twinkle_breakthrough_reject_no_retry()
     print("全部通过 ✓")
 
 

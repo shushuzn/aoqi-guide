@@ -40,7 +40,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-stargod-pareto.py` | 基于账号实际星神槽位、推荐缺口与库存，计算红色星神任选的多目标帕累托前沿与推荐 |
 | `scripts/aoqi-pet-organize.py` | 按时代整理精灵背包与仓库：默认只读预览计划，显式 `--apply` 才把非目标时代放回仓库并取回目标时代精灵 |
 | `scripts/aoqi-cultivation-scan.py` | 一次只读接口调用采集目标时代精灵的完整培养状态（天赋 / 星神 / 星轮 / 源兽 / 元魂 / 专精 / 装备 / 六维） |
-| `scripts/aoqi-cultivate.py` | 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 星神槽升级 / 星轮点亮 / 源兽神觉升星升阶 / 元魂升级觉醒 / 专精选择升级 / 装备源兽装配升星）：默认只读预览，显式 `--apply` 写入并回读校验 |
+| `scripts/aoqi-cultivate.py` | 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉升星升阶 / 元魂升级觉醒 / 专精选择升级 / 装备源兽装配升星）：默认只读预览，显式 `--apply` 写入并回读校验 |
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
 | `scripts/aoqi-op-guard.py` | 账号操作任务契约、养成状态核验与方案确认门禁（GUI 操作前必须调用） |
@@ -151,6 +151,10 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
       --cdp http://127.0.0.1:9333
   python3 scripts/aoqi-cultivate.py --pet <精灵id> --op stargod --slot 0 --stargod-mode step \
       --cdp http://127.0.0.1:9333
+  python3 scripts/aoqi-cultivate.py --pet <精灵id> --op starwheel --starwheel-action twinkle --starwheel-twinkle-chains 1,2 \
+      --cdp http://127.0.0.1:9333
+  python3 scripts/aoqi-cultivate.py --pet <精灵id> --op starwheel --starwheel-action breakthrough \
+      --cdp http://127.0.0.1:9333
   python3 scripts/aoqi-cultivate.py --pet <精灵id> --op starwheel \
       --cdp http://127.0.0.1:9333
   python3 scripts/aoqi-cultivate.py --pet <精灵id> --op source --source-part star --source-mode step \
@@ -175,7 +179,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - `--op levelup`：`--type` 支持 `one` / `ten` / `max`；走 `PetExpPoolService.getInfo`（等待回调）→ `getMyExp` → `PetDataService.getPetExpByRaceIdAndLevel` 计算消耗 → `PetExpPoolService.levelUp` → 回读 `getMyPets` 与经验池余额。
 - `--op talent`：金币天赋培养，走 `PJXExtension` 的 `2_1_15_0` 读今日次数、`2_1_14 {id}` 写入；每次写入前检查满天赋、今日次数与金币余额，服务端 `r=2/3`（今日已疲惫）或 `r=35` 只汇报一次不重试；写入后回读天赋战力、金币余额与今日次数。
 - `--op stargod`：星神槽升级，`--slot 0-7` + `--stargod-mode step|max`，走 `2_4_2 {pi,slotId,type}`（type=1 升一级 / 2 升满）；只允许已解锁槽位，成本按 `SLOTS_UPGRADE_COST` 累加、消耗 `微灵星元`（item 90）；服务端拒绝不重试，写入后回读槽等级、星神战力与道具余额。`--stargod-action equip|unload` 走 `2_4_E {pi,si,sl}` / `2_4_F {pi,sl}`，穿戴必填 `--stargod-define-id`；校验槽位解锁、库存、`starGodUniquePack`、万变格与 `changeable` 匹配、同类型重复、不可降到低品质及职业限制，万变星神格不可卸下；写入后回读槽位定义、星神/旧星神库存与战力。
-- `--op starwheel`：星轮点亮，`--chain <链编号>` 可选（默认第一条仍有未点亮星迹的链），走 `2_42_1 {pi,i}`；从 `petAstrolabeStr`（`|` 分链、`#` 分链内星迹）定位下一条未点亮星迹，经 `AstrolabeService.getTraceDefine` 读取增益与 `lightUpCostMaterials`，检查金豆（MoneyService 33）与聚星石/聚星精华（ItemService）等材料余额；服务端拒绝不重试，写入后回读点亮数、战力与材料余额。
+- `--op starwheel`：星轮点亮，`--chain <链编号>` 可选（默认第一条仍有未点亮星迹的链），走 `2_42_1 {pi,i}`；从 `petAstrolabeStr`（`|` 分链、`#` 分链内星迹）定位下一条未点亮星迹，经 `AstrolabeService.getTraceDefine` 读取增益与 `lightUpCostMaterials`，检查金豆（MoneyService 33）与聚星石/聚星精华（ItemService）等材料余额；服务端拒绝不重试，写入后回读点亮数、战力与材料余额。`--starwheel-action twinkle` 走 `2_42_2 {pi,pos}`，`--starwheel-twinkle-chains` 指定链编号，校验每链资深星迹已点亮、数量不超过闪耀上限且不重复设置；`--starwheel-action breakthrough` 走 `2_42_5 {pi}`，要求 `isCanAstrolabeBreakthrough`、未突破、所有非专属星迹已点亮，并按 `astrolabeBreakCosts` 检查突破材料；写入后回读闪耀链 / 突破状态、战力与材料扣减。
 - `--op source`：源兽神觉升级，`--source-part star|stage` + `--source-mode step|max`；升星走 `2_44_1 {petId,type,toLevel}`（type=0 单级 / 1 升满），升阶走 `2_44_2 {petId,type,sourceIds,toLevel}`（目标未满时 type=2 指定 toLevel，目标为满阶时 type=1、toLevel=0）；按 `SacredEquipmentService.getStarUpgradeMaterial(planId,level)` / `getStageUpgradeMaterial(defineId,planId,level)` 汇总消耗，普通材料查 ItemService / MoneyService 余额，`24:*` 源兽材料在页面内过滤 `Equipment4PetService.getAllEquipmentArr()` 库存（避开接口桥接 500 条截断）并按等级、id 升序选 `sourceIds`；服务端拒绝不重试，写入后回读星级/阶数、战力与材料库存扣减。
 - `--op badge`：元魂养成，`--slot <元魂槽编号>` + `--badge-action upgrade|activate`；升级走 `2_40_1 {x,y:0,pi}`（每次一级），觉醒走 `2_40_2 {x,y:1,pi}`；从 `petBadge.slots` 读取职业与觉醒状态，经 `PetBadgeService.getBadgeJobDefine(jobId)` / `getBadgeExclusiveDefine(exclusiveId)` 读取下一级 `materialStrToUpgrade` 或觉醒 `materialStrToActivate`，检查金币（MoneyService 1）/ 经验元魂（ItemService 1384）等余额；无觉醒效果、已觉醒或满级直接阻断；服务端拒绝不重试，写入后回读元魂等级、觉醒状态、战力与材料扣减。
 - `--op proficient`：专精选择 / 升级，`--proficient-action select|upgrade`；选择走 `2_1_U {pi,npi,ut}`，只允许精灵种族 `suitProficient` 列表内编号，切换时 `--proficient-keep-level` 置 `ut=true` 并按 `Cost_Keep` 检查潜能果（item 1098）；升级走 `2_1_V {pi,sf}`，按当前等级从页面同源配置 `config/proficient/proficientinfo.json` 的 `upgrade` / `steady` 消耗组读取潜能果与金币消耗（`--proficient-mode normal|steady` 对应 `sf`）；未选择、未配置可选专精、已满级、材料不足直接阻断；升级结果可能升降或不变，写入后回读专精编号、等级、专精战力与材料扣减。
