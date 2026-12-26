@@ -125,6 +125,99 @@ class FakeStargodClient:
         return {"ok": True, "params": {"r": 1}}
 
 
+class FakeStargodWearClient:
+    """最小星神穿戴/卸下客户端：模拟槽位、星神库存与 2_4_E/2_4_F。"""
+
+    def __init__(self, slots=None, inventory=None, reject=False):
+        self.slots = json.loads(json.dumps(slots if slots is not None else [
+            {"index": 0, "state": 1, "available": True, "defineId": 10, "level": 2,
+             "quality": 3, "changeable": False},
+            {"index": 1, "state": 1, "available": True, "defineId": 0, "level": 1,
+             "quality": 0, "changeable": False},
+            {"index": 2, "state": 1, "available": True, "defineId": 67, "level": 1,
+             "quality": 6, "changeable": False},
+            {"index": 7, "state": 1, "available": True, "defineId": 79, "level": 1,
+             "quality": 5, "changeable": True},
+        ]))
+        self.inventory = dict(inventory if inventory is not None else {
+            10: 1, 79: 1, 66: 1, 67: 2, 68: 1, 70: 1, 71: 1, 75: 1,
+        })
+        self.infos = {
+            10: {"name": "护体", "starGodType": 9, "quality": 3, "changeable": False},
+            79: {"name": "万变金星", "starGodType": 24, "quality": 5, "changeable": True},
+            66: {"name": "气贯星河", "starGodType": 4, "quality": 6, "changeable": False},
+            67: {"name": "气贯星河二", "starGodType": 4, "quality": 6, "changeable": False},
+            68: {"name": "低品护体", "starGodType": 9, "quality": 2, "changeable": False},
+            70: {"name": "高品护体", "starGodType": 9, "quality": 5, "changeable": False},
+            71: {"name": "禁忌星神", "starGodType": 5, "quality": 6, "changeable": False,
+                 "jobBlocked": "exclusion", "orgName": "测试精灵"},
+            75: {"name": "万变红星", "starGodType": 25, "quality": 6, "changeable": True},
+        }
+        self.reject = reject
+        self.xt_writes = 0
+
+    def _info(self, did):
+        info = json.loads(json.dumps(self.infos.get(int(did), {})))
+        info["defineId"] = int(did)
+        return info
+
+    def _slot(self, idx):
+        return next((x for x in self.slots if int(x["index"]) == int(idx)), None)
+
+    def call(self, service, method, *args, **kwargs):
+        if (service, method) == ("PetDataService", "getMyPets"):
+            return {"ok": True, "value": [{
+                "id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 1000,
+                "curStarGodPower": 500, "equipmentSlotVec": [], "starGodUniquePack": [],
+                "starGod": {"slots": self.slots},
+            }]}
+        if (service, method) == ("StarGodItemService", "getMyItemQuantityById"):
+            return {"ok": True, "value": int(self.inventory.get(int(args[0]), 0))}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        import re
+        if "starGod.slots" in js and "getMyPetByPetId" in js and "2_4_" not in js:
+            return json.loads(json.dumps(self.slots))
+        if "getStarGodItemById" in js and "2_4_" not in js:
+            cid = int(re.search(r"const id = (\d+);", js).group(1))
+            return self._info(cid) if cid in self.infos else None
+        if '"2_4_E"' in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 74}}
+            si = int(re.search(r'"si":\s*(\d+)', js).group(1))
+            sl = int(re.search(r'"sl":\s*(\d+)', js).group(1))
+            slot = self._slot(sl)
+            if slot is None or not slot.get("available") or self.inventory.get(si, 0) <= 0:
+                return {"ok": True, "params": {"r": 2}}
+            old = int(slot.get("defineId") or 0)
+            self.inventory[si] -= 1
+            if old > 0:
+                self.inventory[old] = self.inventory.get(old, 0) + 1
+            info = self.infos[si]
+            slot["defineId"] = si
+            slot["quality"] = info["quality"]
+            slot["changeable"] = info["changeable"]
+            slot["level"] = 1
+            return {"ok": True, "params": {"r": 1}}
+        if '"2_4_F"' in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 74}}
+            sl = int(re.search(r'"sl":\s*(\d+)', js).group(1))
+            slot = self._slot(sl)
+            if slot is None or int(slot.get("defineId") or 0) <= 0 or slot.get("changeable"):
+                return {"ok": True, "params": {"r": 2}}
+            old = int(slot["defineId"])
+            self.inventory[old] = self.inventory.get(old, 0) + 1
+            slot["defineId"] = 0
+            slot["quality"] = 0
+            slot["level"] = 1
+            return {"ok": True, "params": {"r": 1}}
+        return {"ok": False, "error": "unexpected eval"}
+
+
 class FakeStarwheelClient:
     """最小星轮点亮客户端：模拟只读定义 / 材料查询与 2_42_1 响应。"""
 
@@ -1531,6 +1624,97 @@ def test_equipment_breakthrough_reject_no_retry():
     print("  ok  装备突破服务端拒绝时停止且不重试")
 
 
+def test_stargod_wear_plan_and_blocks():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "starGodPowerBefore": 0,
+           "curStarGodPower": 500, "battlePower": 1000, "starGodUniquePack": []}
+    slots = [
+        {"index": 0, "state": 1, "available": True, "defineId": 10, "level": 2, "quality": 3, "changeable": False},
+        {"index": 1, "state": 1, "available": True, "defineId": 0, "level": 1, "quality": 0, "changeable": False},
+        {"index": 2, "state": 1, "available": True, "defineId": 67, "level": 1, "quality": 6, "changeable": False,
+         "itemInfo": {"name": "气贯星河二", "starGodType": 4, "quality": 6, "changeable": False}},
+        {"index": 7, "state": 1, "available": True, "defineId": 79, "level": 1, "quality": 5, "changeable": True},
+    ]
+    info66 = {"defineId": 66, "name": "气贯星河", "starGodType": 4, "quality": 6, "changeable": False}
+    info68 = {"defineId": 68, "name": "低品护体", "starGodType": 9, "quality": 2, "changeable": False}
+    info75 = {"defineId": 75, "name": "万变红星", "starGodType": 25, "quality": 6, "changeable": True}
+    info71 = {"defineId": 71, "name": "禁忌星神", "starGodType": 5, "quality": 6,
+              "changeable": False, "jobBlocked": "exclusion", "orgName": "测试精灵"}
+    info70 = {"defineId": 70, "name": "高品护体", "starGodType": 9, "quality": 5, "changeable": False}
+    cur10 = {"name": "护体", "starGodType": 9, "quality": 3, "changeable": False}
+    dup = mod.make_stargod_wear_plan(pet, slots, 1, "equip", info66, 1)
+    assert dup["feasible"] is False and "同类的星神" in dup["errors"][0]
+    low = mod.make_stargod_wear_plan(pet, slots, 0, "equip", info68, 1, cur10)
+    assert low["feasible"] is False and "品质比较高" in low["errors"][0]
+    change = mod.make_stargod_wear_plan(pet, slots, 1, "equip", info75, 1)
+    assert change["feasible"] is False and "只能装备在万变星神格" in change["errors"][0]
+    change2 = mod.make_stargod_wear_plan(pet, slots, 0, "equip",
+                                         {"defineId": 79, "name": "万变金星", "starGodType": 24,
+                                          "quality": 5, "changeable": True}, 1, cur10)
+    assert change2["feasible"] is False and "只能装备在万变星神格" in change2["errors"][0]
+    change3 = mod.make_stargod_wear_plan(pet, slots, 7, "equip",
+                                         {"defineId": 70, "name": "高品护体", "starGodType": 9,
+                                          "quality": 5, "changeable": False}, 1,
+                                         {"name": "万变金星", "starGodType": 24, "quality": 5, "changeable": True})
+    assert change3["feasible"] is False and "万变格只能装备万变" in change3["errors"][0]
+    job = mod.make_stargod_wear_plan(pet, slots, 1, "equip", info71, 1)
+    assert job["feasible"] is False and "不适合安装" in job["errors"][0]
+    unload_ch = mod.make_stargod_wear_plan(pet, slots, 7, "unload", None, 0,
+                                           {"name": "万变金星", "starGodType": 24, "quality": 5, "changeable": True})
+    assert unload_ch["feasible"] is False and "万变星神格不支持卸下" in unload_ch["errors"][0]
+    unload_empty = mod.make_stargod_wear_plan(pet, slots, 1, "unload", None, 0)
+    assert unload_empty["feasible"] is False and "没有星神" in unload_empty["errors"][0]
+    ok = mod.make_stargod_wear_plan(pet, slots, 0, "equip", info70, 1, cur10)
+    assert ok["feasible"] is True and ok["target"]["defineId"] == 70
+    assert ok["slotBefore"]["defineId"] == 10
+    print("  ok  星神穿戴计划、同类重复 / 低品质 / 万变格 / 职业限制 / 万变不可卸 / 空槽卸下阻断")
+
+
+def test_stargod_wear_preview_does_not_write():
+    mod = load_mod()
+    client = FakeStargodWearClient()
+    out = mod.run_stargod_wear_task(client, 9, 0, "equip", 70, apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False and client.xt_writes == 0
+    assert out["plan"]["target"]["defineId"] == 70
+    out2 = mod.run_stargod_wear_task(client, 9, 0, "unload", None, apply=False, settle_seconds=0)
+    assert out2["ok"] is True and out2["applied"] is False and client.xt_writes == 0
+    print("  ok  星神穿戴/卸下只读预览不调用写接口")
+
+
+def test_stargod_wear_equip_apply_and_readback():
+    mod = load_mod()
+    client = FakeStargodWearClient()
+    out = mod.run_stargod_wear_task(client, 9, 0, "equip", 70, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True and client.xt_writes == 1
+    assert out["after"]["slot"]["defineId"] == 70
+    assert out["after"]["inventory"] == {"70": 0, "10": 2}
+    assert out["delta"]["slotDefineId"] == 60
+    print("  ok  星神替换写入一次并回读槽位定义 / 目标扣减 / 旧星神回库")
+
+
+def test_stargod_wear_unload_apply_and_readback():
+    mod = load_mod()
+    client = FakeStargodWearClient()
+    out = mod.run_stargod_wear_task(client, 9, 0, "unload", None, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True and client.xt_writes == 1
+    assert out["after"]["slot"]["defineId"] == 0
+    assert out["after"]["inventory"] == {"10": 2}
+    assert out["delta"]["slotDefineId"] == -10
+    print("  ok  星神卸下写入一次并回读槽位清空 / 星神回库")
+
+
+def test_stargod_wear_reject_no_retry():
+    mod = load_mod()
+    client = FakeStargodWearClient(reject=True)
+    out = mod.run_stargod_wear_task(client, 9, 0, "equip", 70, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "拒绝" in out["errors"][0] and client.xt_writes == 1
+    client2 = FakeStargodWearClient(reject=True)
+    out2 = mod.run_stargod_wear_task(client2, 9, 0, "unload", None, apply=True, settle_seconds=0)
+    assert out2["ok"] is False and out2["applied"] is False and client2.xt_writes == 1
+    print("  ok  星神穿戴/卸下服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -1581,6 +1765,11 @@ def main():
     test_equipment_breakthrough_preview_does_not_write()
     test_equipment_breakthrough_apply_and_readback()
     test_equipment_breakthrough_reject_no_retry()
+    test_stargod_wear_plan_and_blocks()
+    test_stargod_wear_preview_does_not_write()
+    test_stargod_wear_equip_apply_and_readback()
+    test_stargod_wear_unload_apply_and_readback()
+    test_stargod_wear_reject_no_retry()
     print("全部通过 ✓")
 
 

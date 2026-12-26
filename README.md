@@ -273,6 +273,12 @@ python3 scripts/aoqi-cultivate.py --pet <精灵id> --op talent --apply --cdp htt
 # 星神槽升级只读预览：槽位等级 / 上限 / 微灵星元余额 / 预计消耗
 python3 scripts/aoqi-cultivate.py --pet <精灵id> --op stargod --slot 0 --stargod-mode step --cdp http://127.0.0.1:9333
 
+# 星神穿戴/替换只读预览
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op stargod --slot 0 --stargod-action equip --stargod-define-id <星神defineId> --cdp http://127.0.0.1:9333
+
+# 星神卸下只读预览
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op stargod --slot 0 --stargod-action unload --cdp http://127.0.0.1:9333
+
 # 星神槽升级执行（step=升一级，max=升到该槽上限）
 python3 scripts/aoqi-cultivate.py --pet <精灵id> --op stargod --slot 0 --stargod-mode step --apply --cdp http://127.0.0.1:9333
 
@@ -312,7 +318,7 @@ python3 scripts/aoqi-cultivate.py --pet <精灵id> --op equipment --slot 0 --equ
 
 - `--op levelup` 的 `--type` 支持 `one` 升 1 级、`ten` 升 10 级、`max` 升到满级；未带 `--apply` 不会调用写接口。
 - `--op talent` 使用金币随机重分配天赋（可能升也可能降），每次写入前检查满天赋、今日次数与金币余额；服务端 `r=2/3`（今日已疲惫）、`r=35`（钻石消费上限）等拒绝只汇报一次、不重试。
-- `--op stargod` 通过 `2_4_2` 升级指定星神槽，只允许已解锁槽位；升级消耗 `微灵星元`（item 90），服务端拒绝时不重试，写入后回读槽等级、星神战力与道具余额。
+- `--op stargod` 通过 `2_4_2` 升级指定星神槽，只允许已解锁槽位；升级消耗 `微灵星元`（item 90），服务端拒绝时不重试，写入后回读槽等级、星神战力与道具余额。`--stargod-action equip|unload` 支持星神穿戴/替换（`2_4_E {pi,si,sl}`）与卸下（`2_4_F {pi,sl}`），穿戴时 `--stargod-define-id` 必填；校验槽位解锁、库存、`starGodUniquePack`、万变格与星神 `changeable` 匹配、同类型重复、不可降到低品质及职业 `limitJobExclusion / limitJobNoAddZdl` 限制，万变星神格不可卸下；写入后回读槽位定义、星神/旧星神库存与战力。
 - `--op starwheel` 通过 `2_42_1` 点亮指定星轮链中下一条未点亮星迹（未加 `--chain` 时按链顺序取第一条仍有缺口的链）；按 `AstrolabeService.getTraceDefine` 读取星迹名称、增益与 `lightUpCostMaterials`，逐项检查金豆 / 聚星石 / 聚星精华余额；服务端拒绝时不重试，写入后回读点亮数、战力与材料余额。
 - `--op source` 通过 `2_44_1`（升星）/ `2_44_2`（升阶）操作源兽神觉，`--source-part star|stage` + `--source-mode step|max`；按 `SacredEquipmentService.getStarUpgradeMaterial` / `getStageUpgradeMaterial` 汇总每一级消耗，普通材料查 ItemService / MoneyService 余额，源兽材料在页面内按 `defineId` 过滤 `Equipment4PetService.getAllEquipmentArr()` 库存并按等级从低到高选出 `sourceIds`；升阶以 `type=2` 指定目标阶数、目标为满阶时改用 `type=1` 并传 `sourceIds`；服务端拒绝不重试，写入后回读星级/阶数、战力与材料库存变化。
 - `--op badge` 通过 `2_40_1`（升级）/ `2_40_2`（觉醒）操作指定元魂槽，`--slot` 为元魂槽编号，`--badge-action upgrade|activate`；升级每次调用提升 1 级，按 `PetBadgeService.getBadgeJobDefine(jobId)` 读取下一级 `materialStrToUpgrade`，觉醒按 `getBadgeExclusiveDefine(exclusiveId)` 读取 `materialStrToActivate`；检查金币（MoneyService 1）与经验元魂（ItemService 1384）等材料余额；无觉醒效果 / 已觉醒 / 已满级会直接阻断；服务端拒绝不重试，写入后回读元魂等级、觉醒状态、战力与材料扣减。
