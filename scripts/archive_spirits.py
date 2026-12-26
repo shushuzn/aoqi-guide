@@ -326,8 +326,16 @@ def parse_article(soup: BeautifulSoup) -> dict:
     return d
 
 
-def evolution_aliases(raw_html: str, canonical_name: str) -> list[str]:
-    """从官方图鉴页 title 的「A B C进化图鉴」提取进化链前身名，作为匹配别名。"""
+def _evo_key(s: str) -> str:
+    k = re.sub(r'\s+', '', str(s or '')).replace('（', '(').replace('）', ')')
+    for ch in '•・．‧':
+        k = k.replace(ch, '·')
+    k = re.sub(r'^\[[^\]]*\]', '', k)
+    return k
+
+
+def _evolution_title_names(raw_html: str) -> list[str]:
+    """从官方图鉴页 title 的「A B C进化图鉴」取出链上的形态名（保留页面写法）。"""
     m = re.search(r'<title[^>]*>(.*?)</title>', raw_html, re.S | re.I)
     if not m:
         return []
@@ -338,27 +346,65 @@ def evolution_aliases(raw_html: str, canonical_name: str) -> list[str]:
         return []
     chain = core.split('进化图鉴', 1)[0]
     names = [x.strip() for x in re.split(r'[\s/／]+', chain) if x.strip()]
-    if len(names) < 2:
-        return []
-
-    def key(s: str) -> str:
-        k = re.sub(r'\s+', '', str(s or '')).replace('（', '(').replace('）', ')')
-        for ch in '•・．‧':
-            k = k.replace(ch, '·')
-        k = re.sub(r'^\[[^\]]*\]', '', k)
-        return k
-
-    seen = {key(canonical_name)}
     out: list[str] = []
+    seen: set[str] = set()
     for n in names:
         if '图鉴' in n or '技能' in n or '奥奇' in n or len(n) > 14:
             continue
-        k = key(n)
+        k = _evo_key(n)
         if not k or k in seen:
             continue
         seen.add(k)
         out.append(n)
     return out
+
+
+def evolution_aliases(raw_html: str, canonical_name: str) -> list[str]:
+    """从官方图鉴页 title 的进化链里提取前身名，作为匹配别名。"""
+    names = _evolution_title_names(raw_html)
+    if len(names) < 2:
+        return []
+    seen = {_evo_key(canonical_name)}
+    out: list[str] = []
+    for n in names:
+        k = _evo_key(n)
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        out.append(n)
+    return out
+
+
+def evolution_path(raw_html: str, canonical_name: str) -> list[str]:
+    """把官方标题的进化链整理成「初始形态 → … → 当前形态」的正序路径。
+
+    多数旧版图鉴页标题按「最终形态 前身 …」倒序书写，少数按正序；优先用当前主名
+    在链中的位置判断方向，不在链中时按主流倒序处理，并把末位规范为当前主名，
+    避免官网列表名和页面标题用字不一致（如 海布蓝 / 海布兰）造成当前形态对不上。
+    """
+    names = _evolution_title_names(raw_html)
+    if len(names) < 2:
+        return []
+    ck = _evo_key(canonical_name)
+    keys = [_evo_key(n) for n in names]
+    if keys[-1] == ck:
+        path = list(names)
+    elif keys[0] == ck:
+        path = list(reversed(names))
+    else:
+        path = list(reversed(names))
+        path[-1] = canonical_name
+    if _evo_key(path[-1]) != ck:
+        path[-1] = canonical_name
+    out: list[str] = []
+    seen: set[str] = set()
+    for n in path:
+        k = _evo_key(n)
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        out.append(n)
+    return out if len(out) >= 2 else []
 
 
 def parse_page(raw_html: str, list_name: str, page_id: str) -> dict:
@@ -399,6 +445,9 @@ def parse_page(raw_html: str, list_name: str, page_id: str) -> dict:
     aliases = evolution_aliases(raw_html, nm)
     if aliases:
         rec['aliases'] = aliases
+    path = evolution_path(raw_html, nm)
+    if path:
+        rec['evoPath'] = path
     return rec
 
 
@@ -504,6 +553,8 @@ def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updat
             rec['img'] = fix_img(r['img'])
         if r.get('aliases'):
             rec['aliases'] = r['aliases']
+        if r.get('evoPath'):
+            rec['evoPath'] = r['evoPath']
         rec['url'] = r['url']
         rec['template'] = r['template']
         thumb_rel = f'{THUMB_DIR}/{int(r["id"]) // BUCKET_SIZE}/{r["id"]}.webp'

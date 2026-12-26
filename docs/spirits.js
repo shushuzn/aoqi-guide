@@ -371,6 +371,9 @@
     title.textContent = rec.name;
     tags.textContent = '';
     body.textContent = '';
+    const evoPath = Array.isArray(rec.evoPath)
+      ? rec.evoPath.map((n) => String(n || '').trim()).filter(Boolean)
+      : [];
 
     ['era', 'attr', 'godAttr', 'role'].forEach((k) => {
       if (rec[k]) tags.appendChild(make('span', 'tag', rec[k]));
@@ -378,8 +381,12 @@
     if (state.owned.has(String(rec.id))) {
       tags.appendChild(make('span', 'tag sp-owned-badge', '已拥有'));
     }
-    if (Array.isArray(rec.aliases) && rec.aliases.length) {
-      tags.appendChild(make('span', 'tag', `官网列表别名：${rec.aliases.join(' / ')}`));
+    const evoKeys = new Set(evoPath.map((n) => normalize(n)));
+    const otherAliases = (Array.isArray(rec.aliases) ? rec.aliases : [])
+      .map((n) => String(n || '').trim())
+      .filter((n) => n && !evoKeys.has(normalize(n)));
+    if (otherAliases.length) {
+      tags.appendChild(make('span', 'tag', `其他名称：${otherAliases.join(' / ')}`));
     }
 
     const top = make('div', 'sp-detail-top');
@@ -435,6 +442,33 @@
     facts.appendChild(links);
     top.appendChild(facts);
     body.appendChild(top);
+
+    if (evoPath.length > 1) {
+      const block = make('section', 'sp-block sp-evo-block');
+      block.appendChild(make('h3', 'sp-block-title', '进化路径'));
+      const list = make('div', 'sp-evo-path');
+      list.setAttribute('role', 'list');
+      evoPath.forEach((name, idx) => {
+        if (idx) {
+          const arrow = make('span', 'sp-evo-arrow', '→');
+          arrow.setAttribute('aria-hidden', 'true');
+          list.appendChild(arrow);
+        }
+        const current = idx === evoPath.length - 1;
+        const step = make('div', `sp-evo-step${current ? ' is-current' : ''}`);
+        step.setAttribute('role', 'listitem');
+        step.appendChild(make('span', 'sp-evo-num', String(idx + 1)));
+        step.appendChild(make('span', 'sp-evo-name', name));
+        if (current) {
+          step.setAttribute('aria-current', 'true');
+          step.appendChild(make('span', 'sp-evo-current', '当前'));
+        }
+        list.appendChild(step);
+      });
+      block.appendChild(list);
+      block.appendChild(make('p', 'sp-text sp-muted sp-evo-note', '按官方图鉴页标题的进化链整理；官网把整条进化链合并为这一条图鉴记录。'));
+      body.appendChild(block);
+    }
 
     if (rec.stats) {
       const s = rec.stats;
