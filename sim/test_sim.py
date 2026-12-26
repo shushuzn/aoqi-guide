@@ -3082,6 +3082,100 @@ def main() -> int:
           nv.flags.get("回气储备") == 1 and nv.flags.get("extra_actions") == 1,
           f"{nv.flags.get('回气储备')} {nv.flags.get('extra_actions')}")
 
+    # --- 第 16 批：15 只整段建模（同技能组变体 + 新技能组）---
+    batch16 = ["318784", "318873", "318952", "319145", "319274", "319312", "319530",
+               "319554", "320024", "320049", "320052", "320417", "320419", "320424", "320478"]
+    check("models: 第 16 批已入 models/", all(x in sp for x in batch16))
+    check("models: 第 16 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch16))
+
+    # 318784 矩阵帝国·暗黑：超杀后获得[连击]（额外出手 1 次）
+    b = Battle(rules, {}, [(4, "318784")], [(4, "319150")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    ah = [u for u in b.units if u.sid == "318784"][0]
+    b.round = 1
+    b._fire("after_act", ah, {"kind": "super", "target": None, "targets": []})
+    check("矩阵帝国·暗黑: 超杀后获得 1 次额外出手", ah.flags.get("extra_actions") == 1,
+          str(ah.flags.get("extra_actions")))
+
+    # 319530/319312 次元：普攻后获得 1 次额外出手（连续出手 2 次近似）
+    b = Battle(rules, {}, [(4, "319530")], [(4, "319150")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    cy = [u for u in b.units if u.sid == "319530"][0]
+    b.round = 1
+    b._fire("after_act", cy, {"kind": "normal", "target": None, "targets": []})
+    check("最高指令·次元: 普攻后获得额外出手 1 次", cy.flags.get("extra_actions") == 1,
+          str(cy.flags.get("extra_actions")))
+
+    # 319554 虚境幻幻·奈非利塔：进战生命×2、受伤降低 60%
+    b = Battle(rules, {}, [(4, "319554")], [(4, "319150")], max_rounds=1)
+    nf = [u for u in b.units if u.sid == "319554"][0]
+    b._fire("battle_start", nf)
+    check("虚境奈非利塔: 进战生命×2且受伤降低60%",
+          abs(nf.max_hp - sp["319554"]["stats"]["life"] * 2) < 1
+          and abs(nf.mod_sum("taken", 1) + 0.6) < 1e-6,
+          f"{nf.max_hp} {nf.mod_sum('taken', 1)}")
+
+    # 320024 神预天命·女帝：通灵后普攻/超杀 200%，进战[集中·全体]、12 魂通灵
+    b = Battle(rules, {}, [(4, "320024")], [(4, "319150")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    nd = [u for u in b.units if u.sid == "320024"][0]
+    b._fire("battle_start", nd)
+    check("神预天命·女帝: 通灵形态 200% 且进战集中/12魂",
+          sp["320024"]["transformed_skills"]["normal"]["mult"] == 2.0
+          and sp["320024"]["transformed_skills"]["super"]["mult"] == 2.0
+          and nd.focus_until is not None and nd.soul_cfg["threshold"] == 12,
+          f"{nd.focus_until} {nd.soul_cfg}")
+
+    # 320417 终愿希望·夏因：超杀 200%（非 321260 的 400%），进战[免伤] 2 次受击
+    b = Battle(rules, {}, [(4, "320417")], [(4, "319150")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    hx = [u for u in b.units if u.sid == "320417"][0]
+    b._fire("battle_start", hx)
+    check("终愿希望·夏因: 超杀 200% 且进战获得 2 层免伤",
+          sp["320417"]["super"]["mult"] == 2.0 and hx.immune == 2,
+          f"{sp['320417']['super']['mult']} {hx.immune}")
+
+    # 320478 终殛之初·战神：进战按职业优先贴[决战之敌]，攻击前获固伤提升 3000
+    b = Battle(rules, {}, [(0, "320478")],
+               [(0, "321260"), (1, "319314"), (2, "320511")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    zs = [u for u in b.units if u.sid == "320478" and u.side == "A"][0]
+    cy_e = [u for u in b.units if u.sid == "319314" and u.side == "B"][0]
+    b._fire("battle_start", zs)
+    check("终殛之初·战神: 进战优先给敌阵神攻贴[决战之敌]",
+          cy_e.flags.get("决战之敌") == 1, str(cy_e.flags))
+    b.round = 1
+    b._fire("before_act", zs, {"kind": "normal", "target": cy_e, "targets": [cy_e]})
+    check("终殛之初·战神: 攻击带[决战之敌]前获[固伤提升·3000]",
+          abs(zs.mod_sum("flat", 1) - 3000) < 1e-6, str(zs.mod_sum("flat", 1)))
+
+    # 320424 破晓魔王·莉莉丝：60% 灵盾、受伤降低 40%+英雄技 20%、超杀 30% 灵盾 3 次、回合结束回 2 魂
+    b = Battle(rules, {}, [(0, "320424"), (1, "320024")], [(4, "319150")], max_rounds=2)
+    ll = [u for u in b.units if u.sid == "320424"][0]
+    nd = [u for u in b.units if u.sid == "320024"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", ll)
+    base_hp = sp["320424"]["stats"]["life"] + 50000
+    check("破晓魔王·莉莉丝: 进战 60% 灵盾 + 受伤降低 40%（叠加英雄技 20%）",
+          abs(ll.shield - 0.6 * base_hp) < 1 and abs(ll.mod_sum("taken", 1) + 0.6) < 1e-6
+          and ll.flags.get("因果魔心") == 1,
+          f"{ll.shield:.0f}/{0.6 * base_hp:.0f} {ll.mod_sum('taken', 1)} {ll.flags}")
+    sh0 = ll.shield
+    b.round = 1
+    for _ in range(4):
+        b._fire("after_act", ll, {"kind": "super", "target": foe, "targets": [foe]})
+    check("破晓魔王·莉莉丝: 超杀后 30% 灵盾，至多触发 3 次",
+          abs(ll.shield - sh0 - 0.9 * base_hp) < 1, f"{ll.shield - sh0:.0f} vs {0.9 * base_hp:.0f}")
+    nd.soul = 0
+    b._fire("round_end", ll)
+    check("破晓魔王·莉莉丝: [因果魔心]回合结束令己阵通灵之魂+2", nd.soul == 2, str(nd.soul))
+
     print()
     print()
     if FAILS:
