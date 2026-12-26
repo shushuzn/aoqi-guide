@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,6 +83,46 @@ class FakeTalentClient:
             self.dtc += 1
             return {"ok": True, "params": {"r": 1}}
         return {"ok": False, "error": "unexpected eval"}
+
+
+class FakeStargodClient:
+    """最小星神槽升级客户端：模拟只读查询与 2_4_2 响应。"""
+
+    def __init__(self, pet=None, qty=10000, reject=False):
+        self.pet = json.loads(json.dumps(pet or {}))
+        self.qty = qty
+        self.reject = reject
+        self.calls = []
+        self.xt_writes = 0
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args, kwargs))
+        if (service, method) == ("PetDataService", "getMyPets"):
+            return {"ok": True, "value": [json.loads(json.dumps(self.pet))]}
+        if (service, method) == ("StarGodItemService", "getMyItemQuantityById"):
+            return {"ok": True, "value": self.qty}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        if "2_4_2" not in js:
+            return {"ok": False, "error": "unexpected eval"}
+        self.xt_writes += 1
+        if self.reject:
+            return {"ok": True, "params": {"r": 74}}
+        import re
+        slot_id = int(re.search(r'"slotId":\s*(\d+)', js).group(1))
+        mode_type = int(re.search(r'"type":\s*(\d+)', js).group(1))
+        slots = self.pet["starGod"]["slots"]
+        slot = next(x for x in slots if x["index"] == slot_id)
+        max_level = int(self.pet["dictData"]["stargodSlotMaxLevel"])
+        before = int(slot["level"])
+        target = max_level if mode_type == 2 else min(before + 1, max_level)
+        cost = sum(load_mod().STARGOD_SLOT_UPGRADE_COST[before:target])
+        slot["level"] = target
+        self.qty -= cost
+        self.pet["curStarGodPower"] = int(self.pet.get("curStarGodPower") or 0) + 100
+        self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + 100
+        return {"ok": True, "params": {"r": 1}}
 
 
 def test_compute_target_level():
@@ -206,6 +247,65 @@ def test_talent_server_reject_no_retry():
     print("  ok  服务端今日疲惫拒绝时只上报一次且不重试")
 
 
+def stargod_pet():
+    slots = [{"index": i, "state": 0, "defineId": 0, "level": 1, "quality": 0, "changeable": False}
+             for i in range(8)]
+    slots[0] = {"index": 0, "state": 1, "defineId": 10, "level": 1, "quality": 3, "changeable": False}
+    slots[7] = {"index": 7, "state": 1, "defineId": 79, "level": 1, "quality": 5, "changeable": True}
+    return {"id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 1000,
+            "curStarGodPower": 140, "dictData": {"stargodSlotMaxLevel": 8},
+            "starGod": {"slots": slots}}
+
+
+def test_stargod_plan_and_blocks():
+    mod = load_mod()
+    pet = stargod_pet()
+    step = mod.make_stargod_plan(pet, 0, "step", 10000)
+    assert step["feasible"] is True and step["targetLevel"] == 2 and step["starItemCost"] == 960
+    maxp = mod.make_stargod_plan(pet, 0, "max", 30000)
+    assert maxp["targetLevel"] == 8 and maxp["starItemCost"] == 24220
+    locked = mod.make_stargod_plan(pet, 1, "step", 10000)
+    assert locked["feasible"] is False and "未解锁" in locked["errors"][0]
+    poor = mod.make_stargod_plan(pet, 0, "step", 10)
+    assert poor["feasible"] is False and "微灵星元不足" in poor["errors"][0]
+    full_pet = stargod_pet()
+    full_pet["starGod"]["slots"][0]["level"] = 8
+    full = mod.make_stargod_plan(full_pet, 0, "step", 10000)
+    assert full["feasible"] is False and "已满级" in full["errors"][0]
+    print("  ok  星神槽升级计划、锁定 / 满级 / 资源不足阻断")
+
+
+def test_stargod_preview_does_not_write():
+    mod = load_mod()
+    client = FakeStargodClient(pet=stargod_pet(), qty=10000)
+    out = mod.run_stargod_task(client, 9, 0, "step", apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False
+    assert out["plan"]["starItemCost"] == 960 and client.xt_writes == 0
+    print("  ok  星神槽只读预览不调用写接口")
+
+
+def test_stargod_apply_and_readback():
+    mod = load_mod()
+    client = FakeStargodClient(pet=stargod_pet(), qty=10000)
+    out = mod.run_stargod_task(client, 9, 0, "step", apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["slot"]["level"] == 2
+    assert out["after"]["starItemBalance"] == 9040
+    assert out["delta"]["slotLevel"] == 1 and out["delta"]["starItemBalance"] == -960
+    assert client.xt_writes == 1
+    print("  ok  星神槽写入一次并回读槽等级 / 战力 / 星元变化")
+
+
+def test_stargod_server_reject():
+    mod = load_mod()
+    client = FakeStargodClient(pet=stargod_pet(), qty=10000, reject=True)
+    out = mod.run_stargod_task(client, 9, 0, "step", apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "拒绝" in out["errors"][0] and client.xt_writes == 1
+    assert client.qty == 10000
+    print("  ok  星神槽服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -217,6 +317,10 @@ def main():
     test_talent_apply_and_readback()
     test_talent_insufficient_gold_blocks_write()
     test_talent_server_reject_no_retry()
+    test_stargod_plan_and_blocks()
+    test_stargod_preview_does_not_write()
+    test_stargod_apply_and_readback()
+    test_stargod_server_reject()
     print("全部通过 ✓")
 
 

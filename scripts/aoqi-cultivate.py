@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用游戏接口培养单只精灵（支持经验池升级与金币天赋培养）。
+"""用游戏接口培养单只精灵（支持经验池升级、金币天赋培养与星神槽升级）。
 
 默认只读预览：读取精灵当前等级、经验池、目标等级与预计经验消耗；只有用户点名并
 显式传入 ``--apply`` 时才调用 ``PetExpPoolService.levelUp`` 写入，并在写入后回读
@@ -13,6 +13,10 @@
 
     # 金币天赋培养只读预览
     python3 scripts/aoqi-cultivate.py --pet 184 --op talent --headless --chromium /usr/local/bin/chromium
+
+    # 星神槽升级只读预览（step=升一级，max=升到该槽上限）
+    python3 scripts/aoqi-cultivate.py --pet 184 --op stargod --slot 0 --stargod-mode step \
+        --headless --chromium /usr/local/bin/chromium
 
     # 用户点名后执行写入
     python3 scripts/aoqi-cultivate.py --pet 184 --op levelup --type one --apply \
@@ -48,6 +52,10 @@ TALENT_DAILY_LIMIT = 999
 TALENT_INFO_CMD = "2_1_15_0"
 TALENT_CULTIVATE_CMD = "2_1_14"
 TALENT_EXT = "PJXExtension"
+STARGOD_SLOT_UPGRADE_CMD = "2_4_2"
+STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+STARGOD_EXP_ITEM_ID = 90
+STARGOD_EXP_ITEM_NAME = "微灵星元"
 
 
 def load_api_module():
@@ -309,6 +317,159 @@ def run_talent_task(client, pet_id: int, apply: bool,
     return out
 
 
+def read_stargod_exp_item(client, timeout_ms: int = 20000) -> int:
+    res = _call_ok(client, "StarGodItemService", "getMyItemQuantityById",
+                   STARGOD_EXP_ITEM_ID, timeout_ms=timeout_ms)
+    value = res.get("value")
+    if value is None:
+        raise RuntimeError(f"{STARGOD_EXP_ITEM_NAME}余额为空")
+    return int(value)
+
+
+def stargod_slot_upgrade_cost(level: int, target_level: int) -> int:
+    if level < 0 or target_level > len(STARGOD_SLOT_UPGRADE_COST):
+        raise ValueError(f"星神槽等级越界：{level} -> {target_level}")
+    if target_level <= level:
+        return 0
+    return sum(STARGOD_SLOT_UPGRADE_COST[level:target_level])
+
+
+def pet_stargod_slots(pet: dict) -> list[dict]:
+    slots = (pet.get("starGod") or {}).get("slots") or []
+    return [s for s in slots if isinstance(s, dict)]
+
+
+def make_stargod_plan(pet: dict, slot_index: int, mode: str, item_qty: int) -> dict:
+    slots = pet_stargod_slots(pet)
+    max_level = int((pet.get("dictData") or {}).get("stargodSlotMaxLevel") or 0)
+    errors = []
+    slot = None
+    for s in slots:
+        if int(s.get("index") if s.get("index") is not None else -1) == int(slot_index):
+            slot = s
+            break
+    if slot is None:
+        errors.append(f"找不到星神槽位 {slot_index}")
+    if max_level <= 0:
+        errors.append("精灵缺少星神槽等级上限")
+    level = int((slot or {}).get("level") or 0)
+    target = level
+    cost = 0
+    if slot is not None and max_level > 0:
+        if not bool(slot.get("state")):
+            errors.append(f"星神槽 {slot_index} 未解锁")
+        elif level >= max_level:
+            errors.append(f"星神槽 {slot_index} 已满级：{level}/{max_level}")
+        else:
+            target = max_level if mode == "max" else min(level + 1, max_level)
+            cost = stargod_slot_upgrade_cost(level, target)
+            if item_qty < cost:
+                errors.append(f"{STARGOD_EXP_ITEM_NAME}不足：需要 {cost}，当前 {item_qty}")
+    return {
+        "operation": "stargod",
+        "petId": int(pet.get("id") or 0),
+        "raceId": int(pet.get("raceId") or 0),
+        "name": str(pet.get("name") or ""),
+        "slotIndex": int(slot_index),
+        "upgradeMode": mode,
+        "slotLevelBefore": level,
+        "targetLevel": target,
+        "slotMaxLevel": max_level,
+        "slotDefineIdBefore": int((slot or {}).get("defineId") or 0),
+        "slotQualityBefore": int((slot or {}).get("quality") or 0),
+        "slotChangeableBefore": bool((slot or {}).get("changeable")),
+        "starGodPowerBefore": int(pet.get("curStarGodPower") or 0),
+        "battlePowerBefore": int(pet.get("battlePower") or 0),
+        "starItemId": STARGOD_EXP_ITEM_ID,
+        "starItemName": STARGOD_EXP_ITEM_NAME,
+        "starItemBalanceBefore": int(item_qty),
+        "starItemCost": int(cost),
+        "starItemBalanceAfter": int(item_qty) - int(cost),
+        "feasible": not errors,
+        "errors": errors,
+    }
+
+
+def stargod_reject_reason(params: dict) -> str:
+    if params.get("$"):
+        return f"星神槽升级被服务端拒绝（errors={params.get('$')}）"
+    r = params.get("r")
+    if r not in (None, 1, "1"):
+        return f"星神槽升级被服务端拒绝（r={r}）"
+    return ""
+
+
+def read_stargod_slot(pet: dict, slot_index: int) -> dict:
+    for s in pet_stargod_slots(pet):
+        idx = s.get("index")
+        if int(idx if idx is not None else -1) == int(slot_index):
+            return {
+                "index": int(idx),
+                "state": int(s.get("state") or 0),
+                "defineId": int(s.get("defineId") or 0),
+                "level": int(s.get("level") or 0),
+                "quality": int(s.get("quality") or 0),
+                "changeable": bool(s.get("changeable")),
+                "changeableLevel": int(s.get("changeableLevel") or 0),
+            }
+    return {}
+
+
+def run_stargod_task(client, pet_id: int, slot_index: int, mode: str, apply: bool,
+                     settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
+    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+           "after": None, "delta": None, "errors": []}
+    pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_before is None:
+        out["errors"].append(f"背包中找不到精灵 id={pet_id}")
+        return out
+    qty_before = read_stargod_exp_item(client, timeout_ms=timeout_ms)
+    plan = make_stargod_plan(pet_before, slot_index, mode, qty_before)
+    out["plan"] = plan
+    if not plan["feasible"]:
+        out["errors"].extend(plan["errors"])
+        return out
+    if not apply:
+        out["ok"] = True
+        return out
+
+    payload = {"pi": int(pet_id), "slotId": int(slot_index),
+               "type": 2 if mode == "max" else 1}
+    params = call_xt(client, None, STARGOD_SLOT_UPGRADE_CMD, payload, timeout_ms=timeout_ms)
+    reason = stargod_reject_reason(params)
+    if reason:
+        out["errors"].append(reason)
+        return out
+    out["applied"] = True
+    if settle_seconds > 0:
+        time.sleep(settle_seconds)
+    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_after is None:
+        out["errors"].append("升级后回读不到精灵")
+        return out
+    qty_after = read_stargod_exp_item(client, timeout_ms=timeout_ms)
+    slot_after = read_stargod_slot(pet_after, slot_index)
+    out["after"] = {
+        "slot": slot_after,
+        "starGodPower": int(pet_after.get("curStarGodPower") or 0),
+        "battlePower": int(pet_after.get("battlePower") or 0),
+        "starItemBalance": int(qty_after),
+    }
+    out["delta"] = {
+        "slotLevel": slot_after.get("level", 0) - plan["slotLevelBefore"],
+        "starGodPower": out["after"]["starGodPower"] - plan["starGodPowerBefore"],
+        "battlePower": out["after"]["battlePower"] - plan["battlePowerBefore"],
+        "starItemBalance": int(qty_after) - int(qty_before),
+    }
+    if slot_after.get("level") != plan["targetLevel"]:
+        out["errors"].append(
+            f"星神槽等级回读不一致：期望 {plan['targetLevel']}，实际 {slot_after.get('level')}")
+    if out["delta"]["starItemBalance"] >= 0:
+        out["errors"].append(f"{STARGOD_EXP_ITEM_NAME}未按预期扣减：delta={out['delta']['starItemBalance']}")
+    out["ok"] = not out["errors"]
+    return out
+
+
 def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
              settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
     """执行一次预览或写入；纯逻辑可由测试注入假客户端。"""
@@ -365,8 +526,11 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="用游戏接口培养单只精灵（默认只读预览，显式 --apply 才写入）")
     p.add_argument("--pet", type=int, required=True, help="精灵 id（背包内 pet.id）")
-    p.add_argument("--op", choices=("levelup", "talent"), default="levelup",
-                   help="培养操作：levelup=经验池升级，talent=金币天赋培养")
+    p.add_argument("--op", choices=("levelup", "talent", "stargod"), default="levelup",
+                   help="培养操作：levelup=经验池升级，talent=金币天赋培养，stargod=星神槽升级")
+    p.add_argument("--slot", type=int, default=None, help="星神槽编号 0-7（--op stargod 时必填）")
+    p.add_argument("--stargod-mode", choices=("step", "max"), default="step",
+                   help="星神槽升级模式：step=升一级，max=升到该槽上限")
     p.add_argument("--type", dest="upgrade_type", choices=UPGRADE_TYPES, default="one",
                    help="升级类型：one=升一级，ten=升十级，max=升到满级")
     p.add_argument("--apply", action="store_true", help="真正调用写接口；不传则只读预览")
@@ -380,7 +544,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.op == "stargod" and args.slot is None:
+        parser.error("--op stargod 需要 --slot <0-7>")
     api = load_api_module()
     cdp = args.cdp or os.environ.get("AOQI_CDP") or DEFAULT_CDP
     chromium = find_chromium(args.chromium) if args.headless else args.chromium
@@ -391,6 +558,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.op == "talent":
                 result = run_talent_task(client, args.pet, args.apply,
                                          settle_seconds=args.settle, timeout_ms=args.timeout_ms)
+            elif args.op == "stargod":
+                result = run_stargod_task(client, args.pet, args.slot, args.stargod_mode, args.apply,
+                                          settle_seconds=args.settle, timeout_ms=args.timeout_ms)
             else:
                 result = run_task(client, args.pet, args.upgrade_type, args.apply,
                                   settle_seconds=args.settle, timeout_ms=args.timeout_ms)

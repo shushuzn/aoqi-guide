@@ -72,7 +72,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── aoqi-source-scan.py  # 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵）
 │   ├── aoqi-source-pareto.py # 基于账号实际源兽状态计算神源兽任选帕累托前沿与推荐
 │   ├── aoqi-cultivation-scan.py # 一次只读接口调用采集灵初 / 神运的完整培养状态（各培养子系统）
-│   ├── aoqi-cultivate.py    # 用接口培养单只精灵（经验池升级 / 金币天赋培养）：默认只读预览，显式 --apply 写入并回读校验
+│   ├── aoqi-cultivate.py    # 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 星神槽升级）：默认只读预览，显式 --apply 写入并回读校验
 │   ├── aoqi-stargod-scan.py # 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与库存
 │   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
 │   ├── aoqi-pet-organize.py # 按时代整理精灵背包与仓库：默认只读预览，显式 --apply 执行接口转移
@@ -269,11 +269,18 @@ python3 scripts/aoqi-cultivate.py --pet <精灵id> --op talent --cdp http://127.
 
 # 金币天赋培养执行（服务端拒绝次数限制时不重试）
 python3 scripts/aoqi-cultivate.py --pet <精灵id> --op talent --apply --cdp http://127.0.0.1:9333
+
+# 星神槽升级只读预览：槽位等级 / 上限 / 微灵星元余额 / 预计消耗
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op stargod --slot 0 --stargod-mode step --cdp http://127.0.0.1:9333
+
+# 星神槽升级执行（step=升一级，max=升到该槽上限）
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --op stargod --slot 0 --stargod-mode step --apply --cdp http://127.0.0.1:9333
 ```
 
 - `--op levelup` 的 `--type` 支持 `one` 升 1 级、`ten` 升 10 级、`max` 升到满级；未带 `--apply` 不会调用写接口。
 - `--op talent` 使用金币随机重分配天赋（可能升也可能降），每次写入前检查满天赋、今日次数与金币余额；服务端 `r=2/3`（今日已疲惫）、`r=35`（钻石消费上限）等拒绝只汇报一次、不重试。
-- 只有用户明确指令时才允许 `--apply`；满级、经验池/金币不足、服务未就绪或写入后回读不一致都会返回非 0，不继续执行。
+- `--op stargod` 通过 `2_4_2` 升级指定星神槽，只允许已解锁槽位；升级消耗 `微灵星元`（item 90），服务端拒绝时不重试，写入后回读槽等级、星神战力与道具余额。
+- 只有用户明确指令时才允许 `--apply`；满级、经验池/金币/微灵星元不足、服务未就绪或写入后回读不一致都会返回非 0，不继续执行。
 - 可通过 `--headless --chromium /path/to/chrome` 用保存的账号凭据另起无头会话（可能顶掉现有登录，优先复用 CDP 会话）。
 - 升级结果与账号数据只写到仓库外（默认 `../aoqi-cultivate.json`），不提交入库。
 
