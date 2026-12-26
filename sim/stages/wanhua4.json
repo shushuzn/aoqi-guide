@@ -109,5 +109,6 @@
     "max_soul_masters": 1,
     "own_slots": 7,
     "note": "通关全7关需累计[龙之力]≥48（最多阵亡1只）；本轮仅本地模拟确认，未操作账号。"
-  }
+  },
+  "enemy_stargod_mode": "official_max"
 }

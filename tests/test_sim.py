@@ -4984,24 +4984,31 @@ def test_confirm_gate_helpers():
 
 
 def test_stargod_sim():
-    """星神模拟：属性已在面板不重复加；只接入确定性开局气势，且神攻 150 气势门槛生效。"""
-    from stargod import star_god_flags, star_god_start_rage, start_rage_of_entry
-    check("星神: 气吞山河 1级+25 / 6级封顶+50",
+    """星神模拟：官方等级表；己方属性在面板不重复加；概率/开局气势接入；敌方按官方推荐拉满。"""
+    from stargod import star_god_effects, star_god_flags, star_god_start_rage, start_rage_of_entry
+    check("星神: 气吞山河 官方1级+25 / 8级+80",
           start_rage_of_entry({"name": "气吞山河", "level": 1}) == 25
-          and start_rage_of_entry({"name": "气吞山河", "level": 6}) == 50, "")
-    check("星神: 气贯星河 1级+30 / 6级+80 封顶",
+          and start_rage_of_entry({"name": "气吞山河", "level": 8}) == 80, "")
+    check("星神: 气贯星河 官方1级+30 / 8级+80 封顶",
           start_rage_of_entry({"name": "气贯星河", "level": 1}) == 30
-          and start_rage_of_entry({"name": "气贯星河", "level": 6}) == 80, "")
-    check("星神: 未知/无数值星神不臆造效果",
+          and start_rage_of_entry({"name": "气贯星河", "level": 8}) == 80, "")
+    check("星神: 未知/无属性星神不臆造效果",
           star_god_start_rage([{"name": "诛敌不息", "level": 8}]) == 0, "")
-    check("星神: 只输出开局气势 flag",
-          star_god_flags([{"name": "气吞山河", "level": 8}]) == {"开局势能": 50}, "")
+    check("星神: flag 输出 8 级开局气势 +80",
+          star_god_flags([{"name": "气吞山河", "level": 8}]) == {"开局势能": 80}, "")
+    eff = star_god_effects([
+        {"name": "人品大帝", "level": 8}, {"name": "斗破苍穹", "level": 8},
+        {"name": "天神霸体", "level": 8}, {"name": "圣战魂", "level": 8},
+    ])
+    check("星神: 概率属性与属性率按官方表输出",
+          eff["chance"] == {"crit_rate": 0.42, "pierce_rate": 0.64, "block_rate": 0.6}
+          and eff["rates"] == {"pa": 0.13}, str(eff))
     from stargod import lineup_stargod_config, stargod_config
     cfg = stargod_config([{"index": 3, "defineId": 51, "name": "气吞山河", "level": 8, "quality": 5,
                            "changeable": False}, {"index": 0, "defineId": 87, "name": "诛敌不息", "level": 8}])
     check("星神配置输出: 含槽位/名称/等级/已模拟效果",
           cfg[0]["slot"] == 3 and cfg[0]["name"] == "气吞山河" and cfg[0]["level"] == 8
-          and cfg[0]["modeled"] == ["开局气势+50"]
+          and cfg[0]["modeled"] == ["开局势能+80"]
           and cfg[1]["modeled"] == [], str(cfg))
     lu = lineup_stargod_config([(4, "t1"), (0, "t2")], {"t1": [{"index": 0, "name": "气吞山河", "level": 8}]})
     check("星神配置输出: 按布阵列每只精灵并保留未配置精灵空槽",
@@ -5038,6 +5045,42 @@ def test_stargod_sim():
     b.round = 1
     b._take_turn(u)
     check("星神: 无星神第1回合普攻", any(" x1 " in l for l in b.logs), str(b.logs))
+
+    # 己方星神概率与 effects.chance 相加，不覆盖；己方属性仍不重复叠面板
+    b = Battle(tiny, {
+        "own_stargod": {"t1": [{"name": "人品大帝", "level": 8}, {"name": "命魂", "level": 8}]},
+        "own_effects": {"t1": {"chance": {"crit_rate": 0.05}}},
+    }, [(0, "t1")], enemy, max_rounds=1)
+    u = [x for x in b.units if x.sid == "t1"][0]
+    check("星神: 己方概率与既有 chance 相加、属性不重复叠",
+          abs(u.chance.get("crit_rate", 0) - 0.47) < 1e-9
+          and abs(u.max_hp - 100000) < 1 and abs(u.st["pa"] - 1000) < 1,
+          f"{u.chance} {u.max_hp} {u.st['pa']}")
+
+    # 敌方：按官方 rec 推荐把星神拉满（7213 对应官方 [灵初]煌耀璨金·龙尊）
+    def badge_spec():
+        return {"name": "[灵初]煌耀璨金·龙尊", "attr": "神无极", "role": "神平衡",
+                "stats": {"life": 100000, "pa": 1000, "pd": 1000, "ma": 1000, "md": 1000, "speed": 10},
+                "normal": {"label": "普攻", "use": "pa", "mult": 1.0, "targets": 1},
+                "super": {"label": "超杀", "use": "pa", "mult": 2.0, "targets": 1},
+                "notes": "test"}
+    erules = {"spirits": {"e": badge_spec()}}
+    estage = {"enemy_stargod_mode": "official_max", "enemy_panel": {"e": {"life": 150000, "speed": 20}}}
+    b = Battle(erules, estage, [], [(4, "e")], max_rounds=1)
+    e = [x for x in b.units if x.sid == "e"][0]
+    check("敌方官方推荐: 面板已有生命/速度不重复叠，缺失攻防按推荐星神属性率补齐",
+          abs(e.st["life"] - 150000) < 1 and abs(e.st["speed"] - 20) < 1
+          and abs(e.st["pa"] - 1000 * 1.19) < 1e-6
+          and abs(e.st["pd"] - 1000 * 1.06) < 1e-6, str(e.st))
+    check("敌方官方推荐: 开局气势/概率属性生效",
+          e.flags.get("开局势能") == 80 and abs(e.chance.get("crit_rate", 0) - 0.42) < 1e-9
+          and abs(e.chance.get("pierce_rate", 0) - 0.64) < 1e-9
+          and abs(e.chance.get("block_rate", 0) - 0.6) < 1e-9,
+          f"{e.flags} {e.chance}")
+    b_off = Battle(erules, {"enemy_panel": {"e": {"life": 150000, "speed": 20}}}, [], [(4, "e")], max_rounds=1)
+    e_off = [x for x in b_off.units if x.sid == "e"][0]
+    check("敌方官方推荐: 未开启 enemy_stargod_mode=official_max 时保持关闭",
+          abs(e_off.st["pa"] - 1000) < 1 and not e_off.chance and not e_off.flags, str(e_off.chance))
 
     # 其他养成：面板之外的元魂增伤/减伤只进 mods，不改六维；未提供的 sid 不生效
     b = Battle(tiny, {"own_effects": {"t1": {"mods": [["dealt", 0.05], ["taken", -0.05]]}}},

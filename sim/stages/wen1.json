@@ -55,5 +55,6 @@
     "max_soul_masters": 1,
     "own_slots": 7,
     "note": "阵中只能带 1 名通灵师（暗黑 318792 / 诺雅 321610 二选一）；7 人上 9 格，空 2 格。"
-  }
+  },
+  "enemy_stargod_mode": "official_max"
 }

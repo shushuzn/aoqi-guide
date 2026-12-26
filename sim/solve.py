@@ -38,6 +38,7 @@ import time
 
 from engine import Battle, load_rules, load_stage
 from loadout import lineup_astrolabe_config, lineup_yuanhun_config
+from official_build import enemy_build_config
 from stargod import lineup_stargod_config
 
 CELLS = tuple(range(9))
@@ -587,6 +588,7 @@ def main(argv=None):
             "pool": pool,
             "slots": slots,
             "profile": _profile_meta(args),
+            "enemy_build": enemy_build_config(stage, enemy, rules),
             "results": [
                 {
                     "tag": r["tag"],

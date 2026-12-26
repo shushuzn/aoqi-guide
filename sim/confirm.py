@@ -33,6 +33,7 @@ import re
 
 from engine import STAT_KEYS, Battle, load_rules, load_stage
 from loadout import lineup_astrolabe_config, lineup_yuanhun_config
+from official_build import enemy_build_config
 from stargod import lineup_stargod_config
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -233,13 +234,15 @@ def main(argv=None) -> int:
         total_survive += survive
         cleared = res.get("winner") == "A"
         all_clear = all_clear and cleared
+        enemy = [(e["cell"], e["sid"]) for e in stages[sid].get("enemy") or []]
         rows.append({"stage": sid, "cleared": cleared, "survive_a": survive,
                      "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
                      "rounds": res.get("rounds"), "heart": res.get("heart"),
                      "a_hp_frac": res.get("a_hp_frac"), "lineup": [[c, s] for c, s in lineup],
                      "star_gods": lineup_stargod_config(lineup, stargods),
                      "astrolabe": lineup_astrolabe_config(lineup, astrolabe),
-                     "yuanhun": lineup_yuanhun_config(lineup, yuanhun)})
+                     "yuanhun": lineup_yuanhun_config(lineup, yuanhun),
+                     "enemy_build": enemy_build_config(stages[sid], enemy, rules)})
         if not args.quiet:
             print(f"{sid}: {'过关' if cleared else '失败'} | 存活 {survive}/{len(lineup)} | "
                   f"{res.get('rounds')} 回合 | 心象 {res.get('heart')} | 己血 {res.get('a_hp_frac', 0):.0%}")

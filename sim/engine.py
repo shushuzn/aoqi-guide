@@ -28,7 +28,8 @@ import random
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from stargod import star_god_flags
+from official_build import enemy_entries_for_unit
+from stargod import star_god_effects
 
 # ---------------------------------------------------------------------------
 # 属性克制（与 docs/data.js 的 affinity.counters 同源；神无极不克不被克）
@@ -260,12 +261,38 @@ class Battle:
                     spec = {f: 1 for f in spec}
                 for fname, fv in spec.items():
                     u.flags[fname] = int(fv)
-        # 星神只接入面板之外的确定性效果（目前为开局气势）；属性已含在实际面板，不重复加
+        # 星神：开局气势/概率属性按官方等级表接入；己方六维已在面板里，不重复加属性。
         for u in self.by_side["A"]:
             entries = (stage.get("own_stargod") or {}).get(u.sid)
             if entries:
-                for fname, fv in star_god_flags(entries).items():
+                sg = star_god_effects(entries)
+                for fname, fv in (sg.get("flags") or {}).items():
                     u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
+                for k, v in (sg.get("chance") or {}).items():
+                    u.chance[k] = round(float(u.chance.get(k, 0.0)) + float(v), 6)
+        # 敌方：默认把官方 rec.星神推荐 拉到满级；已有 enemy_panel 的字段保持原值，
+        # 未采集到的攻防用模型基础属性 × 推荐星神的满级属性率补齐。
+        enemy_panel = stage.get("enemy_panel") if isinstance(stage.get("enemy_panel"), dict) else {}
+        self.enemy_build = {}
+        for u in self.by_side["B"]:
+            entries, info = enemy_entries_for_unit(stage, u.sid, u.name)
+            sg = star_god_effects(entries)
+            self.enemy_build[u.sid] = {"status": info.get("status"),
+                                       "officialId": info.get("officialId"),
+                                       "entries": entries}
+            for fname, fv in (sg.get("flags") or {}).items():
+                u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
+            for k, v in (sg.get("chance") or {}).items():
+                u.chance[k] = round(float(u.chance.get(k, 0.0)) + float(v), 6)
+            panel_fields = set((enemy_panel.get(u.sid) or {}).keys())
+            rates = sg.get("rates") or {}
+            for stat, rate in rates.items():
+                if stat in panel_fields or stat not in u.st:
+                    continue
+                u.st[stat] = float(u.st[stat]) * (1.0 + float(rate))
+            if "life" not in panel_fields and "life" in rates:
+                u.base_life = u.st["life"]
+                u.hp = u.st["life"]
         # 其他养成的非面板战斗效果；只改增减伤/概率配置，不改六维
         for u in self.by_side["A"]:
             eff = (stage.get("own_effects") or {}).get(u.sid) or {}
@@ -276,7 +303,7 @@ class Battle:
             # 由 Battle.rng 按固定种子在命中/暴击/格挡时掷骰。
             for k, v in (eff.get("chance") or {}).items():
                 try:
-                    u.chance[str(k)] = float(v)
+                    u.chance[str(k)] = round(float(u.chance.get(str(k), 0.0)) + float(v), 6)
                 except (TypeError, ValueError):
                     continue
         self._stage_rule_applied = False
