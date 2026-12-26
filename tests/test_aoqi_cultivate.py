@@ -1080,18 +1080,30 @@ class FakeEquipmentClient:
     def __init__(self, pet=None, inventory=None, balances=None, reject=False):
         self.pet = json.loads(json.dumps(pet or equipment_pet()))
         self.inventory = dict(inventory if inventory is not None else {"1:6": 2, "2:1": 1})
-        self.balances = dict(balances if balances is not None else {"8:33": 100000})
+        self.balances = dict(balances if balances is not None else {"8:33": 100000, "4:1350": 50})
         self.reject = reject
         self.xt_writes = 0
         self.infos = {
             1: {"defineId": 1, "name": "杀破狼", "equipable": True, "canEquip": True,
-                "canAbsorbed": True, "equipmentType": 0, "maxLevel": 6},
+                "canAbsorbed": True, "equipmentType": 0, "maxLevel": 6,
+                "idAfterBreak": 11, "breakCostStoneNum": 20, "breakable": True,
+                "breakTargetName": "神·杀破狼"},
             2: {"defineId": 2, "name": "灵狐仙", "equipable": True, "canEquip": True,
-                "canAbsorbed": True, "equipmentType": 0, "maxLevel": 6},
+                "canAbsorbed": True, "equipmentType": 0, "maxLevel": 6,
+                "idAfterBreak": 0, "breakCostStoneNum": 0, "breakable": False,
+                "breakTargetName": ""},
             7: {"defineId": 7, "name": "小源兽宝宝", "equipable": False, "canEquip": False,
-                "canAbsorbed": True, "equipmentType": 1, "maxLevel": 1},
+                "canAbsorbed": True, "equipmentType": 1, "maxLevel": 1,
+                "idAfterBreak": 0, "breakCostStoneNum": 0, "breakable": False,
+                "breakTargetName": ""},
             99: {"defineId": 99, "name": "不可吸收源兽", "equipable": False, "canEquip": False,
-                 "canAbsorbed": False, "equipmentType": 0, "maxLevel": 1},
+                 "canAbsorbed": False, "equipmentType": 0, "maxLevel": 1,
+                 "idAfterBreak": 0, "breakCostStoneNum": 0, "breakable": False,
+                 "breakTargetName": ""},
+            11: {"defineId": 11, "name": "神·杀破狼", "equipable": False, "canEquip": False,
+                 "canAbsorbed": False, "equipmentType": 2, "maxLevel": 6,
+                 "idAfterBreak": 0, "breakCostStoneNum": 0, "breakable": False,
+                 "breakTargetName": ""},
         }
         self.provide_rows = {
             1: [
@@ -1136,6 +1148,12 @@ class FakeEquipmentClient:
         if service == "MoneyService" and method == "getMaterialById":
             mid = int(args[0])
             return {"ok": True, "value": {"id": mid, "name": "金豆" if mid == 33 else ""}}
+        if service == "ItemService" and method == "getMyItemQuantityById":
+            mid = int(args[0])
+            return {"ok": True, "value": self.balances.get(f"4:{mid}", 0)}
+        if service == "ItemService" and method == "getMaterialById":
+            mid = int(args[0])
+            return {"ok": True, "value": {"id": mid, "name": "突破石" if mid == 1350 else ""}}
         return {"ok": False, "error": f"unexpected {service}.{method}"}
 
     def eval(self, js):
@@ -1181,6 +1199,27 @@ class FakeEquipmentClient:
             final_level = max(int(old["level"]), lvl) if old else lvl
             name = self.infos.get(dpi, {}).get("name", "")
             slot["equipment"] = {"defineId": dpi, "level": final_level, "curExp": 0, "name": name}
+            return {"ok": True, "params": {"r": 1}}
+        if '"2_32_10"' in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            si = int(re.search(r'"si":\s*(\d+)', js).group(1))
+            slot = self.pet["equipmentSlotVec"][si]
+            eq = slot.get("equipment")
+            if not eq:
+                return {"ok": True, "params": {"r": 2}}
+            info = self.infos.get(int(eq["defineId"]), {})
+            after_id = int(info.get("idAfterBreak") or 0)
+            if after_id <= 0 or not info.get("breakable"):
+                return {"ok": True, "params": {"r": 2}}
+            cost = int(info.get("breakCostStoneNum") or 0)
+            if self.balances.get("4:1350", 0) < cost:
+                return {"ok": True, "params": {"r": 2}}
+            self.balances["4:1350"] -= cost
+            target = self.infos.get(after_id, {})
+            eq["defineId"] = after_id
+            eq["name"] = target.get("name") or info.get("breakTargetName") or ""
             return {"ok": True, "params": {"r": 1}}
         if '"2_32_7"' in js:
             self.xt_writes += 1
@@ -1426,6 +1465,72 @@ def test_equipment_absorb_reject_no_retry():
     print("  ok  装备吸收经验服务端拒绝时停止且不重试")
 
 
+def test_equipment_breakthrough_plan_and_blocks():
+    mod = load_mod()
+    pet = equipment_pet({"defineId": 1, "level": 2, "curExp": 5, "name": "杀破狼"})
+    info = {"defineId": 1, "name": "杀破狼", "breakable": True, "idAfterBreak": 11,
+            "breakCostStoneNum": 20, "breakTargetName": "神·杀破狼"}
+    plan = mod.make_equipment_plan(pet, 0, "breakthrough", info, None, {}, [], {"4:1350": 30},
+                                   {"4:1350": "突破石"})
+    assert plan["feasible"] is True
+    assert plan["targetEquipment"]["defineId"] == 11
+    assert plan["targetEquipment"]["name"] == "神·杀破狼"
+    assert plan["targetLevel"] == 2 and plan["currentExp"] == 5
+    assert plan["materials"][0]["key"] == "4:1350" and plan["materials"][0]["need"] == 20
+    no_stone = mod.make_equipment_plan(pet, 0, "breakthrough", info, None, {}, [], {"4:1350": 5},
+                                       {"4:1350": "突破石"})
+    assert no_stone["feasible"] is False and "突破石不足" in no_stone["errors"][0]
+    bad_pet = mod.make_equipment_plan(pet, 0, "breakthrough",
+                                      {**info, "breakable": False, "idAfterBreak": 11},
+                                      None, {}, [], {"4:1350": 30}, {"4:1350": "突破石"})
+    assert bad_pet["feasible"] is False and "不满足突破条件" in bad_pet["errors"][0]
+    no_target = mod.make_equipment_plan(pet, 0, "breakthrough",
+                                        {**info, "idAfterBreak": 0},
+                                        None, {}, [], {"4:1350": 30}, {"4:1350": "突破石"})
+    assert no_target["feasible"] is False and "不可突破" in no_target["errors"][0]
+    empty = mod.make_equipment_plan(equipment_pet(), 0, "breakthrough", info, None, {}, [],
+                                    {"4:1350": 30}, {"4:1350": "突破石"})
+    assert empty["feasible"] is False and "没有装备" in empty["errors"][0]
+    print("  ok  装备突破计划、突破石不足 / 适配不满足 / 无突破目标 / 空槽阻断")
+
+
+def test_equipment_breakthrough_preview_does_not_write():
+    mod = load_mod()
+    pet = equipment_pet({"defineId": 1, "level": 2, "curExp": 5, "name": "杀破狼"})
+    client = FakeEquipmentClient(pet=pet, balances={"8:33": 0, "4:1350": 50})
+    out = mod.run_equipment_task(client, 9, 0, "breakthrough", None, None, apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False and client.xt_writes == 0
+    assert out["plan"]["targetEquipment"]["defineId"] == 11
+    assert client.balances["4:1350"] == 50
+    print("  ok  装备突破只读预览不调用写接口")
+
+
+def test_equipment_breakthrough_apply_and_readback():
+    mod = load_mod()
+    pet = equipment_pet({"defineId": 1, "level": 2, "curExp": 5, "name": "杀破狼"})
+    client = FakeEquipmentClient(pet=pet, balances={"8:33": 0, "4:1350": 50})
+    out = mod.run_equipment_task(client, 9, 0, "breakthrough", None, None, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["equipment"]["defineId"] == 11
+    assert out["after"]["equipment"]["name"] == "神·杀破狼"
+    assert out["after"]["equipment"]["level"] == 2 and out["after"]["equipment"]["curExp"] == 5
+    assert out["delta"]["equipmentDefineId"] == 10
+    assert out["delta"]["materials"] == {"4:1350": -20}
+    assert client.xt_writes == 1
+    print("  ok  装备突破写入一次并回读定义变更 / 星级经验保持 / 突破石扣减")
+
+
+def test_equipment_breakthrough_reject_no_retry():
+    mod = load_mod()
+    pet = equipment_pet({"defineId": 1, "level": 2, "curExp": 5, "name": "杀破狼"})
+    client = FakeEquipmentClient(pet=pet, balances={"8:33": 0, "4:1350": 50}, reject=True)
+    out = mod.run_equipment_task(client, 9, 0, "breakthrough", None, None, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "拒绝" in out["errors"][0] and client.xt_writes == 1
+    assert client.balances["4:1350"] == 50
+    print("  ok  装备突破服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -1472,6 +1577,10 @@ def main():
     test_equipment_absorb_preview_does_not_write()
     test_equipment_absorb_apply_and_readback()
     test_equipment_absorb_reject_no_retry()
+    test_equipment_breakthrough_plan_and_blocks()
+    test_equipment_breakthrough_preview_does_not_write()
+    test_equipment_breakthrough_apply_and_readback()
+    test_equipment_breakthrough_reject_no_retry()
     print("全部通过 ✓")
 
 

@@ -93,6 +93,9 @@ PROFICIENT_UP_ODDS = [100, 85, 70, 50, 45, 39, 39, 39, 39, 39]
 EQUIPMENT_EQUIP_CMD = "2_32_2"
 EQUIPMENT_LEVELUP_CMD = "2_32_3"
 EQUIPMENT_ABSORB_CMD = "2_32_7"
+EQUIPMENT_BREAK_CMD = "2_32_10"
+EQUIPMENT_BREAK_STONE_TYPE = 4
+EQUIPMENT_BREAK_STONE_ID = 1350
 EQUIPMENT_GOLD_BEAN_ID = 33
 EQUIPMENT_REPLACE_COST = (
     (500, 100, 100, 100, 100, 100),
@@ -1822,12 +1825,27 @@ def read_equipment_info(client, define_id: int, pet_id: int, timeout_ms: int = 2
       }}
       let maxLevel = 0;
       try {{ maxLevel = Number(svc.getTopLevelByDefineId(id) || 0); }} catch (e) {{}}
+      let idAfterBreak = 0, breakCostStoneNum = 0, breakable = false, breakTargetName = '';
+      try {{ idAfterBreak = Number(info.idAfterBreak || 0); }} catch (e) {{}}
+      try {{ breakCostStoneNum = Number(info.breakCostStoneNum || 0); }} catch (e) {{}}
+      if (idAfterBreak > 0) {{
+        try {{
+          const pet = sc.getService(cfg.PetDataService).getMyPetByPetId({int(pet_id)});
+          breakable = !!(pet && info.canBreakThrough(pet));
+        }} catch (e) {{ breakable = false; }}
+        try {{
+          const ti = svc.getEquipmentInfoByDefineId(idAfterBreak);
+          breakTargetName = String(ti && ti.name || '');
+        }} catch (e) {{}}
+      }}
       return {{
         defineId: id, name: String(info.name || ''), desc: String(info.desc || ''),
         canEquip: !!info.canEquip, canAbsorbed: !!info.canAbsorbed,
         equipmentType: Number(info.equipmentType || 0), exclusive: exclusive,
         exclusiveOk: exclusiveOk, equipable: !!info.canEquip && exclusiveOk,
-        maxLevel: maxLevel
+        maxLevel: maxLevel, idAfterBreak: idAfterBreak,
+        breakCostStoneNum: breakCostStoneNum, breakable: breakable,
+        breakTargetName: breakTargetName
       }};
     }}"""
     res = client.eval(js)
@@ -2168,6 +2186,32 @@ def make_equipment_plan(pet: dict, slot: int, action: str, info: dict | None,
                 "name": current.get("name") or (str(rows[0].get("name") or "") if rows else ""),
                 "maxLevel": max_level,
             }
+    elif action == "breakthrough":
+        target_level = int(current["level"]) if current else 0
+        required_exp = None
+        current_exp = int(current["curExp"]) if current else 0
+        if current is None:
+            errors.append("该槽位没有装备，不能突破")
+        elif not cfg_info:
+            errors.append(f"缺少当前装备 {current['defineId']} 的配置")
+        else:
+            after_id = int(cfg_info.get("idAfterBreak") or 0)
+            stone_cost = int(cfg_info.get("breakCostStoneNum") or 0)
+            if after_id <= 0:
+                errors.append(f"源兽 {current['defineId']}「{current.get('name') or ''}」不可突破")
+            elif not cfg_info.get("breakable"):
+                errors.append(
+                    f"当前源兽 {current['defineId']} 不满足突破条件（目标 {after_id} 的专属适配不成立）")
+            if stone_cost > 0:
+                materials, materials_error = equipment_material_entries(
+                    [(EQUIPMENT_BREAK_STONE_TYPE, EQUIPMENT_BREAK_STONE_ID, stone_cost)],
+                    material_balances, material_names)
+            target = {
+                "defineId": after_id,
+                "level": target_level,
+                "name": str(cfg_info.get("breakTargetName") or ""),
+                "maxLevel": int(cfg_info.get("maxLevel") or 0),
+            }
     else:
         errors.append(f"不支持的装备操作：{action}")
         target_level = 0
@@ -2249,6 +2293,10 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
     elif action == "levelup":
         if current is not None:
             rows = read_equipment_level_rows(client, int(current["defineId"]))
+    elif action == "breakthrough":
+        if current is not None:
+            info = read_equipment_info(client, int(current["defineId"]), pet_id, timeout_ms=timeout_ms)
+            rows = read_equipment_level_rows(client, int(current["defineId"]))
     elif action == "absorb":
         try:
             pairs = parse_equipment_materials(equipment_materials)
@@ -2306,6 +2354,9 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
     elif action == "absorb":
         cmd = EQUIPMENT_ABSORB_CMD
         payload = {"pi": int(pet_id), "sti": int(slot), "eps": absorb_tokens}
+    elif action == "breakthrough":
+        cmd = EQUIPMENT_BREAK_CMD
+        payload = {"pi": int(pet_id), "si": int(slot), "oks": False}
     else:
         cmd = EQUIPMENT_LEVELUP_CMD
         payload = {"pi": int(pet_id), "sti": int(slot)}
@@ -2397,6 +2448,20 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
         elif current_before is None and int(eq_after["level"]) != int(target.get("level") or 0):
             out["errors"].append(
                 f"装备星级回读不一致：期望 {target.get('level')}，实际 {eq_after['level']}")
+    elif action == "breakthrough":
+        if eq_after is None:
+            out["errors"].append("突破后回读不到装备")
+        else:
+            expected_after = int(target.get("defineId") or 0)
+            if int(eq_after["defineId"]) != expected_after:
+                out["errors"].append(
+                    f"突破后源兽定义回读不一致：期望 {expected_after}，实际 {eq_after['defineId']}")
+            if int(eq_after["level"]) != int(current_before["level"]):
+                out["errors"].append(
+                    f"突破后星级不应变化：before={current_before['level']}，after={eq_after['level']}")
+            if int(eq_after["curExp"]) != int(current_before["curExp"]):
+                out["errors"].append(
+                    f"突破后经验不应变化：before={current_before['curExp']}，after={eq_after['curExp']}")
     elif action == "absorb":
         if eq_after is None:
             out["errors"].append("吸收经验后回读不到装备")
@@ -2499,8 +2564,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="专精升级模式：normal=普通消耗组，steady=稳定消耗组")
     p.add_argument("--proficient-keep-level", action="store_true",
                    help="切换专精时保留当前等级（消耗 Cost_Keep 对应的潜能果）")
-    p.add_argument("--equipment-action", choices=("equip", "levelup", "absorb"), default="equip",
-                   help="装备操作：equip=装配/替换源兽，absorb=吸收源兽经验，levelup=满经验后升星")
+    p.add_argument("--equipment-action", choices=("equip", "levelup", "absorb", "breakthrough"), default="equip",
+                   help="装备操作：equip=装配/替换源兽，absorb=吸收源兽经验，levelup=满经验后升星，breakthrough=突破源兽")
     p.add_argument("--equipment-define-id", type=int, default=None,
                    help="要装配的源兽定义编号（--equipment-action equip 时必填）")
     p.add_argument("--equipment-level", type=int, default=None,
