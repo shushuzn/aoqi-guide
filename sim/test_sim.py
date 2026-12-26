@@ -4562,6 +4562,125 @@ def main() -> int:
           sm7.soul == s_before and nf7.flags.get("虚构灵力") == 0,
           f"soul={sm7.soul}/{s_before} flag={nf7.flags.get('虚构灵力')}")
 
+    # 317791 神运奈非利塔：龙尊权能、虚构神力、集中与虚构领域
+    love = [(0, "318792"), (1, "318875"), (2, "316481"), (3, "316429"),
+            (4, "318831"), (5, "316740"), (8, "317791")]
+    bj = Battle(rules, {}, love, [(4, "319150")], max_rounds=1)
+    nf8 = [u for u in bj.units if u.sid == "317791"][0]
+    check("神运奈非利塔: 原文识别龙尊觉醒并标记为龙尊精灵",
+          nf8.spec.get("dragon_lord") and
+          (nf8.spec.get("passive_flags") or {}).get("dragon_lord_awakening"),
+          f"dragon_lord={nf8.spec.get('dragon_lord')} flags={nf8.spec.get('passive_flags')}")
+    bj._assign_dragon_lord_authority()
+    lords = [u.sid for u in bj.by_side["A"] if u.flags.get("龙尊权能")]
+    check("神运奈非利塔: 己阵龙尊精灵按极限战力获得龙尊权能",
+          lords == ["317791"], f"lords={lords}")
+    for u in bj.units:
+        bj._fire("battle_start", u)
+    fronts = {u.cell for u in bj.by_side["A"] if u.flags.get("虚构神力")}
+    check("神运奈非利塔: 进战令己阵各横排首位（每行最右格）获得虚构神力",
+          fronts == {2, 5, 8}, f"fronts={sorted(fronts)}")
+    front = [u for u in bj.by_side["A"] if u.cell == 2][0]
+    foe = bj.by_side["B"][0]
+    front.hp = 1e12
+    front.shield = 0.0
+    sh0 = front.shield
+    bj._hit(foe, front, foe.spec["normal"], "normal")
+    gain_taken = front.shield - sh0
+    check("神运奈非利塔: 虚构神力持有者受击后存活获自身25%生命上限灵盾",
+          abs(gain_taken - front.max_hp * 0.25) < 1.0,
+          f"gain={gain_taken:,.0f} exp={front.max_hp * 0.25:,.0f}")
+    front.hp = 1e12
+    front.shield = 0.0
+    bj.round = 1
+    dmg_exp = bj._damage(front, foe, front.spec["super"])
+    hp_before = foe.hp
+    bj._hit(front, foe, front.spec["super"], "super")
+    actual = hp_before - foe.hp
+    check("神运奈非利塔: 虚构神力持有者攻击后获本次伤害50%灵盾",
+          abs(front.shield - actual * 0.5) < 1.0 and actual > 0,
+          f"shield={front.shield:,.0f} dmg={actual:,.0f} calc={dmg_exp:,.0f}")
+    front.flags.pop("虚构神力", None)
+    nf8.flags["龙尊权能"] = 1
+    nf8.shield = 0.0
+    nf8.hp = nf8.max_hp
+    nf8.used.pop("op:after_act:4:0", None)
+    bj._fire("after_act", nf8, {"kind": "super"})
+    check("神运奈非利塔: 有龙尊权能时超杀后获100%生命上限灵盾与集中·全体",
+          abs(nf8.shield - nf8.max_hp) < 1.0 and nf8.focus_until is not None,
+          f"shield={nf8.shield:,.0f}/{nf8.max_hp:,.0f} focus={nf8.focus_until}")
+    nf8.shield = 0.0
+    bj._check_focus_removal(nf8)
+    check("神运奈非利塔: 集中·全体在自身灵盾归零时移除",
+          nf8.focus_until is None, f"focus={nf8.focus_until}")
+    nf8.shield = 0.0
+    nf8.used["虚构神力累计"] = 1599999.0
+    nf8.used["虚构神力强化"] = 0
+    nf8.used.pop("虚构神力累计", None)
+    nf8.used["虚构神力累计"] = 1599999.0
+    bj._do_op({"op": "fiction_shield", "who": "self", "pct": 0.01}, nf8, {}, "t1")
+    check("神运奈非利塔: 虚构神力累计160万触发第1次强化",
+          nf8.used.get("虚构神力强化") == 1, f"done={nf8.used.get('虚构神力强化')}")
+    nf8.used["虚构神力累计"] = 3200000.0
+    nf8.used["虚构神力强化"] = 1
+    bj._do_op({"op": "fiction_shield", "who": "self", "pct": 0.01}, nf8, {}, "t2")
+    check("神运奈非利塔: 累计320万释放虚构领域（4次80万护盾）",
+          nf8.used.get("虚构神力强化") == 2 and nf8.flags.get("虚构领域") == 4,
+          f"done={nf8.used.get('虚构神力强化')} domain={nf8.flags.get('虚构领域')}")
+    weak = [u for u in bj.by_side["A"] if u.cell == 0][0]
+    foe.st["ma"] = 1000.0
+    foe.st["pa"] = 1000.0
+    weak.hp = 1.0
+    weak.shield = 0.0
+    bj._hit(foe, weak, foe.spec["normal"], "normal")
+    check("神运奈非利塔: 虚构领域在己阵受到致命伤害前给80万灵盾并消耗1次",
+          weak.alive and nf8.flags.get("虚构领域") == 3,
+          f"alive={weak.alive} shield={weak.shield:,.0f} domain={nf8.flags.get('虚构领域')}")
+
+    # 神运炼金/哆啦：梦想无限被动
+    bk = Battle(rules, {}, [(0, "316429"), (2, "316481")], [(4, "318792")], max_rounds=1)
+    lj = [u for u in bk.by_side["A"] if u.sid == "316429"][0]
+    dl = [u for u in bk.by_side["A"] if u.sid == "316481"][0]
+    foe2 = bk.by_side["B"][0]
+    bk._fire("battle_start", lj)
+    bk._fire("battle_start", dl)
+    check("神运炼金: 梦想无限·炼金令生命上限+33%并获得90%双防之和护盾",
+          abs(lj.max_hp - lj.base_life * 1.33) < 1.0 and
+          abs(lj.shield - 0.9 * (lj.st["pd"] + lj.st["md"])) < 1.0,
+          f"life={lj.max_hp:,.0f}/{lj.base_life * 1.33:,.0f} shield={lj.shield:,.0f}")
+    dl.hp = 1e12
+    dl.shield = 0.0
+    d0 = bk._damage(foe2, dl, foe2.spec["normal"])
+    hp0 = dl.hp
+    foe2.soul = 5
+    soul0 = foe2.soul
+    bk._hit(foe2, dl, foe2.spec["normal"], "normal")
+    loss0 = hp0 - dl.hp
+    check("神运哆啦: 梦想无限·哆啦首击减伤90%并降低敌阵2点通灵之魂",
+          abs(loss0 - d0 * 0.1) < 1.0 and foe2.soul == soul0 - 2,
+          f"loss={loss0:,.0f} base={d0:,.0f} soul={foe2.soul}/{soul0}")
+
+    # 灵初暗黑与爱心：幻梦成真传递链与爱心泉涌
+    bl = Battle(rules, {}, [(1, "318792"), (5, "318875"), (2, "316429"),
+                            (0, "316481")], [(4, "319150")], max_rounds=1)
+    an = [u for u in bl.by_side["A"] if u.sid == "318792"][0]
+    ax = [u for u in bl.by_side["A"] if u.sid == "318875"][0]
+    lj2 = [u for u in bl.by_side["A"] if u.sid == "316429"][0]
+    bl._fire("after_transmigrate", an, {"consumed": 12})
+    check("灵初暗黑: 通灵后令站位最前且未持有幻梦成真的灵初梦之队获得幻梦成真",
+          ax.flags.get("幻梦成真") == 1 and not an.flags.get("幻梦成真"),
+          f"爱心={ax.flags.get('幻梦成真')} 暗黑={an.flags.get('幻梦成真')}")
+    an.alive = False
+    an.hp = 0.0
+    an.shield = 0.0
+    lj2.hp = lj2.max_hp * 0.1
+    lj2.shield = 0.0
+    bl._fire("round_end", ax)
+    check("灵初爱心: 有幻梦成真时完整回合结束令最低2位（含阵亡）按爱心20%生命上限回血/复活",
+          an.alive and abs(an.hp - ax.max_hp * 0.2) < 1.0 and
+          lj2.hp == lj2.max_hp,
+          f"暗黑alive={an.alive} hp={an.hp:,.0f} 炼金hp={lj2.hp:,.0f}/{lj2.max_hp:,.0f}")
+
     print()
     print()
     if FAILS:

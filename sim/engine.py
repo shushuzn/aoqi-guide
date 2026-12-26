@@ -95,7 +95,8 @@ def _passive_flags_from_skills(skills: list) -> dict:
         "immune_unstoppable": ("免疫无法行动效果" in text
                                or "免疫无法行动" in text
                                or "免疫控制技、无法行动效果" in text),
-        "dragon_lord_awakening": "龙尊觉醒" in text,
+        "dragon_lord_awakening": ("龙尊觉醒" in text
+                                  or "极限战力最高的2位获得[龙尊权能]" in text),
     }
 
 
@@ -160,6 +161,7 @@ class Unit:
     silence_until: int = -1
     mods: list = field(default_factory=list)   # [(kind, value, until_round|None)] kind: dealt / taken
     hit_mods: list = field(default_factory=list)  # [[kind, value, hits_left]] 按受击次数计数的增减伤
+    hit_guards: list = field(default_factory=list)  # [{"reduce": 比例, "hits": 次数, "soul_drain": 降敌魂}] 一次性受击守卫
     # 显式必暴/暴伤提升（持续 1 次完整出手，_take_turn 快照后清空；不是随机暴击）
     crit_charge: list = field(default_factory=list)     # 暴击蓄力百分比（100 = 下次完整出手必暴）
     crit_dmg_bonus: list = field(default_factory=list)  # 暴伤提升（小数，0.5 = 暴伤倍率 +50%）
@@ -362,6 +364,10 @@ class Battle:
         if "defender_flag_pos" in cond:
             d = ctx.get("defender")
             if d is None or d.flags.get(cond["defender_flag_pos"], 0) <= 0:
+                return False
+        if "attacker_flag_pos" in cond:
+            att = ctx.get("attacker")
+            if att is None or att.flags.get(cond["attacker_flag_pos"], 0) <= 0:
                 return False
         if "target_flag_pos" in cond:
             t = ctx.get("target")
@@ -966,6 +972,30 @@ class Battle:
             al = [x for x in self.by_side[unit.side] if not x.alive]
             al.sort(key=lambda x: (-x.max_hp, x.cell))
             return al[:n]
+        if who == "front_tag_without_flag":
+            tag = (op or {}).get("tag")
+            flag = (op or {}).get("flag")
+            al = [x for x in self.allies(unit)
+                  if tag in x.spec.get("tags", []) and x.flags.get(flag, 0) <= 0]
+            al.sort(key=lambda x: -x.cell if unit.side == "A" else x.cell)
+            return al[:n]
+        if who == "front_each_row_team":
+            # 己方各横排首位：己阵前排为每行最右格，敌阵前排为每行最左格。
+            out = []
+            for r in range(3):
+                row = [x for x in self.allies(unit) if x.cell // 3 == r]
+                if row:
+                    out.append(max(row, key=lambda x: x.cell) if unit.side == "A"
+                               else min(row, key=lambda x: x.cell))
+            return out
+        if who == "front_each_row_foes":
+            out = []
+            for r in range(3):
+                row = [x for x in self.foes(unit) if x.cell // 3 == r]
+                if row:
+                    out.append(min(row, key=lambda x: x.cell) if unit.side == "A"
+                               else max(row, key=lambda x: x.cell))
+            return out
         raise ValueError(f"unknown who: {who}")
 
     def _do_op(self, op: dict, unit: Unit, ctx: dict, tag: str) -> None:
@@ -1000,6 +1030,19 @@ class Battle:
                     t.st[k] = old * float(v)
                     if k == "life":
                         t.hp = t.hp * float(v) if t.hp > 0 else t.st[k]
+        elif kind == "defense_shield":
+            for t in targets:
+                if not t.alive:
+                    continue
+                amt = (t.st["pd"] + t.st["md"]) * float(op.get("frac", 0.0))
+                t.shield += amt
+                self._log(f"R{self.round} {t.name}[{t.side}] 护盾·Ⅲ +{amt:,.0f}")
+        elif kind == "hit_guard":
+            for t in targets:
+                t.hit_guards.append({"reduce": float(op.get("reduce", 0.0)),
+                                     "hits": int(op.get("hits", 1)),
+                                     "soul_drain": int(op.get("soul_drain", 0))})
+                self._log(f"R{self.round} {t.name}[{t.side}] 获得受击守卫：减伤{float(op.get('reduce', 0.0)):.0%}×{int(op.get('hits', 1))}次")
         elif kind == "shield":
             for t in targets:
                 t.shield += t.max_hp * float(op["pct"])
@@ -1046,6 +1089,33 @@ class Battle:
             # [暴伤提升·N%]：持续 1 次完整出手，由 _take_turn 快照并清空
             for t in targets:
                 t.crit_dmg_bonus.append(float(op.get("v", 0.5)))
+        elif kind == "fiction_shield":
+            pct = op.get("pct")
+            hp_loss_pct = op.get("hp_loss_pct")
+            for t in targets:
+                if not t.alive:
+                    continue
+                amt = (float(ctx.get("hp_loss", 0.0) or 0.0) * float(hp_loss_pct)
+                       if hp_loss_pct is not None else t.max_hp * float(pct or 0.0))
+                if amt <= 0:
+                    continue
+                t.shield += amt
+                unit.used["虚构神力累计"] = float(unit.used.get("虚构神力累计", 0.0)) + amt
+                self._log(f"R{self.round} [虚构神力]{t.name}[{t.side}] 灵盾+{amt:,.0f}（累计 {unit.used['虚构神力累计']:,.0f}）")
+                self._fiction_upgrade(unit)
+        elif kind == "fiction_domain_save":
+            if unit.flags.get("虚构领域", 0) <= 0:
+                return
+            t = ctx.get("defender")
+            if t is None or not t.alive:
+                return
+            key = f"_domain:{self.round}:{t.uid}:{int(unit.used.get('_domain_seq', 0)) + 1}"
+            if t.used.get(key):
+                return
+            unit.flags["虚构领域"] = unit.flags.get("虚构领域", 0) - 1
+            t.shield += 800000.0
+            unit.used["_domain_seq"] = int(unit.used.get("_domain_seq", 0)) + 1
+            self._log(f"R{self.round} [虚构领域]{t.name}[{t.side}] 致命前获 800,000 灵盾（剩 {unit.flags['虚构领域']} 次）")
         elif kind == "log":
             self._log(f"R{self.round} {unit.name}[{unit.side}] {op.get('msg', '')}")
         elif kind == "stun":
@@ -1152,6 +1222,35 @@ class Battle:
                     if ent[2] <= 0:
                         t.heal_decay.pop(0)
                 t.hp = min(t.max_hp, t.hp + amt)
+                self._fire("after_heal", t, {"src": unit})
+                self._fire_team_after_heal(t, unit)
+        elif kind == "heal_lowest_incl_dead":
+            al = sorted(self.by_side[unit.side],
+                        key=lambda x: (-1.0 if not x.alive else x.hp_frac(), x.cell))[:int(op.get("n", 2))]
+            for t in al:
+                amt = unit.max_hp * float(op.get("pct", 0.2))
+                if not t.alive:
+                    t.alive = True
+                    t.hp = min(t.max_hp, amt)
+                    t.shield = 0.0
+                    t.dots.clear()
+                    t.focus_until = None
+                    t.focus_src = None
+                    t.focus_remove_below = None
+                    t.focus_remove_shield = None
+                    t.taunt = 0
+                    t.stun = 0
+                    t.confuse = 0
+                    self._log(f"R{self.round} {unit.name}[{unit.side}] 令阵亡的{t.name}[{t.side}]复活 {amt:,.0f}")
+                else:
+                    if t.heal_decay:
+                        ent = t.heal_decay[0]
+                        amt = max(0.0, amt - ent[0] * ent[1])
+                        ent[2] -= 1
+                        if ent[2] <= 0:
+                            t.heal_decay.pop(0)
+                    t.hp = min(t.max_hp, t.hp + amt)
+                    self._log(f"R{self.round} {unit.name}[{unit.side}] 令{t.name}[{t.side}]恢复 {amt:,.0f}")
                 self._fire("after_heal", t, {"src": unit})
                 self._fire_team_after_heal(t, unit)
         elif kind == "heal_flat":
@@ -1385,6 +1484,22 @@ class Battle:
     def _until(self, op: dict) -> Optional[int]:
         r = op.get("rounds")
         return None if r is None else self.round + int(r)
+
+    def _fiction_upgrade(self, nf: Unit) -> None:
+        """[虚构神力]累计 160 万灵盾后逐级强化（第 3 次仅记录，气势/暴击率项未参与确定性引擎）。"""
+        total = float(nf.used.get("虚构神力累计", 0.0))
+        done = int(nf.used.get("虚构神力强化", 0))
+        while done < 3 and total >= 1600000.0 * (done + 1):
+            done += 1
+            nf.used["虚构神力强化"] = done
+            if done == 1:
+                self._log(f"R{self.round} [虚构神力]第1次强化：命中/破击/暴击率+200%（确定性引擎仅记录）")
+            elif done == 2:
+                nf.flags["虚构领域"] = 4
+                self._log(f"R{self.round} [虚构神力]第2次强化：释放[虚构领域]（4 次 80 万致命护盾）")
+            else:
+                nf.flags["虚构领域强化"] = 1
+                self._log(f"R{self.round} [虚构神力]第3次强化：虚构领域强化（每损 40 万灵盾获 1 点[心化万象]）")
 
     def _fire_team_after_heal(self, healed: Unit, src: Unit) -> None:
         for a in list(self.by_side[healed.side]):
@@ -1659,12 +1774,29 @@ class Battle:
             return
 
         dmg = self._damage(att, dfd, skill)
+        if dfd.hit_guards:
+            keep = []
+            for g in dfd.hit_guards:
+                if g["hits"] <= 0:
+                    continue
+                dmg *= (1.0 - g["reduce"])
+                g["hits"] -= 1
+                self._log(f"R{self.round} {dfd.name}[{dfd.side}] 受击守卫减伤 {g['reduce']:.0%}（剩 {g['hits']} 次）")
+                if g["soul_drain"]:
+                    self._gain_soul(att.side, -g["soul_drain"])
+                if g["hits"] > 0:
+                    keep.append(g)
+            dfd.hit_guards = keep
         if blocked:
             dmg *= 0.5
         # 受到致命伤害前（如 [虚构灵力]：获得 200 万点灵盾值）
         if dfd.hp + dfd.shield + 1e-6 < dmg:
-            self._fire("before_fatal", dfd, {"attacker": att, "defender": dfd, "mult": mult,
-                                              "incoming": dmg, "skill": skill, "kind": kind})
+            fctx = {"attacker": att, "defender": dfd, "mult": mult,
+                    "incoming": dmg, "skill": skill, "kind": kind}
+            self._fire("before_fatal", dfd, fctx)
+            for a in list(self.by_side[dfd.side]):
+                if a.alive:
+                    self._fire("team_before_fatal", a, fctx)
         if att.hit_mods:
             for hm in att.hit_mods:
                 if hm[0] == "dealt":
@@ -1710,8 +1842,12 @@ class Battle:
             if a.alive:
                 self._fire("ally_damaged", a, dctx)
         if att.alive:
-            self._fire("after_hit", att, {"target": dfd, "kind": kind, "skill": skill,
-                                          "mult": mult, "elem": elem, "hp_loss": rest})
+            hctx = {"target": dfd, "attacker": att, "kind": kind, "skill": skill,
+                    "mult": mult, "elem": elem, "hp_loss": rest}
+            self._fire("after_hit", att, hctx)
+            for a in list(self.by_side[att.side]):
+                if a.alive:
+                    self._fire("team_after_hit", a, hctx)
 
     def _kill(self, u: Unit, killer: Optional[Unit] = None) -> None:
         if not u.alive:
