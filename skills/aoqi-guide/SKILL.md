@@ -15,6 +15,9 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - **README 不写数量表述**：`README.md`、`sim/README.md` 等 README 禁止写已建模只数、图鉴总量、攻略条数等统计数字；公式常量与参数阈值除外。
 - **凭据不入库**：`.aoqi-login/`、`aoqi-owned.json`、`aoqi-own-pool.json`、`aoqi-own-panels.json` 均被 `.gitignore` 忽略，禁止提交账号凭据或把账号数据（含实际六维面板）写入版本库。
 - **只收页游**：剔除手游来源与手游术语；资料与结论不确定时写“以游戏内为准”，不编造。
+- **先契约后操作**：任何账号 GUI / computer use 操作前，先把用户点名的目标与入口写成任务契约（如 `/tmp/aoqi-task.json`，不写入仓库），并通过 `scripts/aoqi-op-guard.py check`；契约未通过不得点击。
+- **禁止探索式点击**：只走用户点名的入口；不得为了找入口在主页翻点“年费福利 / 圣冕秘阁 / 最新活动 / 12月福利 / 大神攻略 / 禁忌之下”等猜测入口。入口不明确或当前页面不在契约允许范围时，立即停止并询问用户，不得连续试错。
+- **失败即停**：一次操作无响应或出现非预期页面，先读状态确认；两次无效即停止并汇报，不得盲点翻页硬找目标。
 
 ## 目录速查
 
@@ -26,6 +29,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-scan.py` | 读取账号拥有精灵、实际六维面板与昵称卡，生成 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json` |
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
+| `scripts/aoqi-op-guard.py` | 账号操作任务契约与入口门禁（GUI 操作前必须调用） |
 | `scripts/export_modeled.py` | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` |
 | `sim/engine.py` | 确定性战斗引擎与技能 op 集合 |
 | `sim/models/<sid>.json` | 每只精灵一份独立模型文件 |
@@ -55,6 +59,25 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   ```
 - 实际六维面板（`panel`）由扫描通过 `PetDataService.getMyPets` 的 `battleProperty` 与仓库精灵 `PetDataService.viewSinglePet` 只读详情获得；养成/换装后要做确认前，用 `python3 scripts/aoqi-scan.py --refresh-panels` 重取（默认复用上次缓存的面板）；已有登录页面的浏览器调试端口时可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号。
 - 账号养成（升级、星神、星轮等）只做用户点名的项目，不碰年费福利或其它活动；必须走可视化/computer use，不向游戏注入脚本或翻活动接口。
+- **账号操作门禁（点击前必做）**：任何账号 GUI 操作前，把用户原话要点写成任务契约 `/tmp/aoqi-task.json`（仓库外），先通过门禁：
+  ```json
+  {
+    "request": "用户点名要做的具体操作",
+    "kind": "evolve | challenge | nurture | claim",
+    "targets": ["用户点名的精灵或项目"],
+    "entry": ["点名的入口路径"],
+    "user_named_pages": ["用户明确说出的活动页，可空"]
+  }
+  ```
+  ```bash
+  python3 scripts/aoqi-op-guard.py check --task /tmp/aoqi-task.json
+  python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精灵图鉴"
+  ```
+  - `evolve` / `challenge`：`entry` 必须严格是 `["精灵图鉴", "获得方式", "挑战"]`，**不找其它活动入口**；即使截图/提示写着“请前往活动页领取”，也不得在主页翻点活动图标；按图鉴“获得方式”走不通就停下问用户。
+  - `nurture`：只做用户点名的养成项；`entry` 不得含年费福利或其它活动。
+  - `claim`：`entry` 必须是用户明确点名的具体页面（并写入 `user_named_pages`）；截图只写“活动页”这种泛称时，先停下问具体入口，不得自行找。
+  - 每次进入新页面或点击新的入口前都要跑 `step`；返回非 `0` 立即停止操作并汇报，不得继续点击或关闭无关页面试错。
+  - 走错页面（例如误点其它活动）时立即停止并汇报，不得用乱点关闭/乱翻页掩盖。
 - 出现“用户名在其他地方登录 / 连接被断开 / 一股神秘力量将你带出”等掉线提示时，立即停止操作，不自动重登抢号。
 - 账号养成完成后汇报战力与消耗；进化/挑战类任务必须从“精灵图鉴 → 获得方式 → 挑战”进入，不找其它活动入口。
 

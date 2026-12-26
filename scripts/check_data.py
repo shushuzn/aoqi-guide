@@ -16,6 +16,15 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN_DIRS = ('docs/data', 'sim/models', 'sim/stages')
 REF_RE = re.compile(r'''(?:href|src)\s*=\s*["']([^"']+)["']''', re.IGNORECASE)
+SKILL_CONTRACT_CLAUSES = (
+    '账号操作门禁（点击前必做）',
+    'scripts/aoqi-op-guard.py check',
+    '禁止探索式点击',
+    '不得在主页翻点活动图标',
+    '精灵图鉴 → 获得方式 → 挑战',
+    '不碰年费福利或其它活动',
+    '截图只写“活动页”这种泛称时',
+)
 
 
 def iter_json_files():
@@ -138,14 +147,34 @@ def check_site_data() -> int:
     return failed
 
 
+def check_skill_contract() -> int:
+    """确认技能里保留了账号操作门禁与禁止探索式入口的关键条款。"""
+    path = os.path.join(ROOT, 'skills', 'aoqi-guide', 'SKILL.md')
+    if not os.path.exists(path):
+        print('缺少技能文件：skills/aoqi-guide/SKILL.md')
+        return 1
+    with open(path, 'r', encoding='utf-8') as fh:
+        text = fh.read()
+    missing = [clause for clause in SKILL_CONTRACT_CLAUSES if clause not in text]
+    if missing:
+        for clause in missing:
+            print(f'技能缺少账号操作硬约束：{clause}')
+        return len(missing)
+    return 0
+
+
 def main() -> int:
     json_failed = check_json_files()
     site_failed = check_site_data()
+    skill_failed = check_skill_contract()
     checked = sum(1 for _ in iter_json_files())
-    if json_failed or site_failed:
-        print(f'校验失败：JSON 错误 {json_failed} 处，站点数据/引用错误 {site_failed} 处')
+    if json_failed or site_failed or skill_failed:
+        print(
+            f'校验失败：JSON 错误 {json_failed} 处，站点数据/引用错误 {site_failed} 处，'
+            f'技能门禁缺失 {skill_failed} 处'
+        )
         return 1
-    print(f'JSON 与站点数据校验通过（{checked} 个 JSON 文件）')
+    print(f'JSON 与站点数据校验通过（{checked} 个 JSON 文件），技能操作门禁校验通过')
     return 0
 
 

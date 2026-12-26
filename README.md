@@ -68,11 +68,13 @@ python3 -m http.server 8080 --directory docs
 │   ├── check_data.py        # 校验仓库 JSON 数据可解析
 │   ├── export_modeled.py    # 从 sim/models 导出已建模精灵 id 列表（「我的精灵」候选池用）
 │   ├── test_aoqi_gui.py     # 可视化服务动作与文本定位回归测试
+│   ├── test_aoqi_op_guard.py # 账号操作任务契约与入口门禁回归测试
 │   ├── test_aoqi_scan.py    # 账号扫描 / 候选池 / 实际面板回归测试
 │   ├── test_aoqi_api.py     # 游戏接口目录与请求构造回归测试
 │   ├── aoqi-api.py          # 游戏 H5 接口统一包装：接口目录、实时调用、事件 / 回调
 │   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
-│   └── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
+│   ├── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
+│   └── aoqi-op-guard.py     # 账号操作任务契约与入口门禁：先契约后操作，禁止探索式点击
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
 │   ├── engine.py            # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
 │   ├── models/<sid>.json    # 每只精灵一份模型：整段技能原文 + 可执行模型
