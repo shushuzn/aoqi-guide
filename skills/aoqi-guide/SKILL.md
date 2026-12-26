@@ -54,7 +54,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
 | `sim/solve.py` | 布阵爬山求解器，支持外部候选池、实际面板、星神槽位与初始 flag |
 | `sim/stargod.py` | 星神模拟口径：己方属性已含在实际面板，按官方等级表接入开局气势与概率属性 |
-| `sim/official_build.py` | 敌方官方推荐配置：按官方 `rec.星神推荐` 拉满星神并输出审计 |
+| `sim/official_build.py` | 敌方官方推荐配置：按官方 `rec.星神推荐` 拉满星神，并按官方配置满配假设拉满星轨/元魂，输出审计 |
 | `sim/loadout.py` | 星轨（天迹星轮）与元魂等阶配置输出 |
 | `sim/confirm.py` | 多关本地确认门禁与结构化判定 |
 | `tests/test_aoqi_*.py` | 账号 / 接口 / 整理脚本的离线回归测试（与实现脚本分离） |
@@ -64,7 +64,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 
 1. 一只精灵一份 `sim/models/<sid>.json`，完整读该精灵整段技能原文后手工翻译，禁止自动翻译或只正则抽取片段；不要拆分文件偷工减料。
 2. 模型包含 `stats`、`normal`、`super`、`triggers`、`skills` 原文与 `notes`。`notes` 明确写已建模与未建模项（未建模不能默默省略）。
-3. 敌方模型同样按关卡原文逐项校准；关卡专属玩法通过 `modes`、`own_flags`/`enemy_flags`、`enemy_panel` 表达，不在引擎里写死某一关阵容。关卡设置 `"enemy_stargod_mode": "official_max"` 时按官方 `rec.星神推荐` 拉满敌方星神：已采集的 `enemy_panel` 字段不重复叠，未采集攻防按推荐星神属性率补齐，`enemy_stargod` 可按 sid 覆盖，产出在 `enemy_build` 审计。
+3. 敌方模型同样按关卡原文逐项校准；关卡专属玩法通过 `modes`、`own_flags`/`enemy_flags`、`enemy_panel` 表达，不在引擎里写死某一关阵容。关卡设置 `"enemy_stargod_mode": "official_max"` 时按官方推荐拉满敌方养成：星神按官方 `rec.星神推荐` 满级，星轨按核心+4连结+专属匹配+两条职业默认星运，元魂按职业取最高两个职业魂等阶（官方图鉴没有逐只推荐的系统按官方配置满配假设并写入审计）；已采集的 `enemy_panel` 字段不重复叠，未采集攻防按三系统属性率与元魂固定六维补齐，`enemy_stargod` 可按 sid 覆盖，采用配置与未建模项在 `enemy_build` 审计。
 4. 新增或修改模型后执行：
    ```bash
    python3 scripts/export_modeled.py
@@ -275,7 +275,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 2. 新规则必须补 `tests/test_sim.py` 回归用例（如模式规则、光环唯一性、存活判定等），并同步 `sim/README.md`。
 3. 求解器/确认目标必须按关卡规则结算；万化唯心/精英狩猎按存活数（[龙之力]）打分，不沿用普通关卡的击杀评分。
 4. 求解输出必须带完整养成配置：`solve.py` 输出 `profile`（输入文件哈希）、`battle_seed` 与 `results[].star_gods`（每只上场精灵的星神槽位、等级、已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；`confirm.py` 支持 `--astrolabe-file/--yuanhun-file/--effects-file/--battle-seed` 并在汇总结果中给出 `battle_seed` 与每关配置。尚未把星神/星轨/元魂分配作为搜索变量，不得宣称联合最优。
-5. 防重复计算口径：`--panel-file` 的实际六维是唯一属性来源（已包含等级、天赋、星神、星轮、源兽、元魂、专精、装备的属性加成），任何代码不得再叠加子系统属性；面板之外只接入有明确来源的效果：`sim/stargod.py` 按官方等级表接入开局气势（气吞山河/气贯星河 8 级 +80，按神攻 150、其余 100 判定第 1 回合超杀）与概率属性（暴击/防暴/命中/闪避/破击/格挡）；敌方开启 `enemy_stargod_mode: official_max` 时按官方 `rec.星神推荐` 拉满星神并输出 `enemy_build` 审计；`--astrolabe-file` / `--yuanhun-file` 结合官方 `astrolabeconfig.json` / `petbadgeconfig.json` 解析选中星迹与元魂等阶（`jobLevel`）里的暴击/防暴/命中/闪避/破击/格挡，汇总到 `effects.json.chance` 并挂到单位，模拟时按 `--battle-seed` 固定种子掷骰（默认 1；暴击/防暴、闪避/命中、格挡/破击差额截断 [0,1]；同种子可复现；显式暴击蓄力必暴不受防暴率抵扣；结果记录 `seed`/`chance_rolls`）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；抵抗/强化之力、特殊触发文本、天煞孤星及无精确数值的星神（如诛敌不息）保留配置/审计记录但不臆造。
+5. 防重复计算口径：`--panel-file` 的实际六维是唯一属性来源（已包含等级、天赋、星神、星轮、源兽、元魂、专精、装备的属性加成），任何代码不得再叠加子系统属性；面板之外只接入有明确来源的效果：`sim/stargod.py` 按官方等级表接入开局气势（气吞山河/气贯星河 8 级 +80，按神攻 150、其余 100 判定第 1 回合超杀）与概率属性（暴击/防暴/命中/闪避/破击/格挡）；敌方开启 `enemy_stargod_mode: official_max` 时按官方推荐拉满星神+星轨（核心+4连结+专属匹配+职业默认星运）+元魂（职业最高两个等阶），未采集面板按三系统属性率与元魂固定六维补齐并输出 `enemy_build` 审计（含官方无逐只推荐时的满配假设与 `unmodeled`）；`--astrolabe-file` / `--yuanhun-file` 结合官方 `astrolabeconfig.json` / `petbadgeconfig.json` 解析选中星迹与元魂等阶（`jobLevel`）里的暴击/防暴/命中/闪避/破击/格挡，汇总到 `effects.json.chance` 并挂到单位，模拟时按 `--battle-seed` 固定种子掷骰（默认 1；暴击/防暴、闪避/命中、格挡/破击差额截断 [0,1]；同种子可复现；显式暴击蓄力必暴不受防暴率抵扣；结果记录 `seed`/`chance_rolls`）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；抵抗/强化之力、特殊触发文本、天煞孤星及无精确数值的星神（如诛敌不息）保留配置/审计记录但不臆造。
 6. 改完运行 `make check`（lint、compile、js-check、data-check、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
 
 ## 本地确认门禁（点击挑战前必做）

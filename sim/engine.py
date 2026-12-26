@@ -28,7 +28,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from official_build import enemy_entries_for_unit
+from official_build import enemy_effects_for_unit, enemy_entries_for_unit
 from stargod import star_god_effects
 
 # ---------------------------------------------------------------------------
@@ -270,27 +270,35 @@ class Battle:
                     u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
                 for k, v in (sg.get("chance") or {}).items():
                     u.chance[k] = round(float(u.chance.get(k, 0.0)) + float(v), 6)
-        # 敌方：默认把官方 rec.星神推荐 拉到满级；已有 enemy_panel 的字段保持原值，
-        # 未采集到的攻防用模型基础属性 × 推荐星神的满级属性率补齐。
+        # 敌方：默认把官方 rec.星神推荐 拉到满级，并按满配模板接入星轨/元魂；
+        # 已有 enemy_panel 的字段保持原值，未采集到的攻防按
+        # 模型基础属性 × (1 + 各系统属性率之和) + 元魂固定属性 补齐。
         enemy_panel = stage.get("enemy_panel") if isinstance(stage.get("enemy_panel"), dict) else {}
         self.enemy_build = {}
         for u in self.by_side["B"]:
             entries, info = enemy_entries_for_unit(stage, u.sid, u.name)
-            sg = star_god_effects(entries)
+            eff = enemy_effects_for_unit(stage, u.sid, u.name, u.role)
             self.enemy_build[u.sid] = {"status": info.get("status"),
                                        "officialId": info.get("officialId"),
-                                       "entries": entries}
-            for fname, fv in (sg.get("flags") or {}).items():
+                                       "entries": entries,
+                                       "loadout": eff.get("loadout")}
+            for fname, fv in (eff.get("flags") or {}).items():
                 u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
-            for k, v in (sg.get("chance") or {}).items():
+            for k, v in (eff.get("chance") or {}).items():
                 u.chance[k] = round(float(u.chance.get(k, 0.0)) + float(v), 6)
             panel_fields = set((enemy_panel.get(u.sid) or {}).keys())
-            rates = sg.get("rates") or {}
-            for stat, rate in rates.items():
-                if stat in panel_fields or stat not in u.st:
+            rates = eff.get("rates") or {}
+            flats = eff.get("flat") or {}
+            base_stats = {k: float(u.st[k]) for k in u.st}
+            for stat in u.st:
+                if stat in panel_fields:
                     continue
-                u.st[stat] = float(u.st[stat]) * (1.0 + float(rate))
-            if "life" not in panel_fields and "life" in rates:
+                rate = float(rates.get(stat, 0.0) or 0.0)
+                flat = float(flats.get(stat, 0.0) or 0.0)
+                if rate or flat:
+                    u.st[stat] = base_stats[stat] * (1.0 + rate) + flat
+            if "life" not in panel_fields and (
+                    abs(u.st["life"] - base_stats["life"]) > 1e-9):
                 u.base_life = u.st["life"]
                 u.hp = u.st["life"]
         # 其他养成的非面板战斗效果；只改增减伤/概率配置，不改六维

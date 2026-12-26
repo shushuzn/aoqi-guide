@@ -5068,15 +5068,32 @@ def test_stargod_sim():
     estage = {"enemy_stargod_mode": "official_max", "enemy_panel": {"e": {"life": 150000, "speed": 20}}}
     b = Battle(erules, estage, [], [(4, "e")], max_rounds=1)
     e = [x for x in b.units if x.sid == "e"][0]
-    check("敌方官方推荐: 面板已有生命/速度不重复叠，缺失攻防按推荐星神属性率补齐",
+    from official_build import enemy_effects_for_unit, official_enemy_loadout
+    loadout = official_enemy_loadout("[灵初]煌耀璨金·龙尊", "神平衡")
+    astro = loadout["astrolabe"]
+    yh = loadout["yuanhun"]
+    eff = enemy_effects_for_unit(estage, "e", "[灵初]煌耀璨金·龙尊", "神平衡")
+    exp_pa = 1000 * (1 + eff["rates"]["pa"]) + eff["flat"].get("pa", 0)
+    exp_pd = 1000 * (1 + eff["rates"]["pd"]) + eff["flat"].get("pd", 0)
+    check("敌方官方推荐: 面板已有生命/速度不重复叠，缺失攻防按星神+星轨+元魂补齐",
           abs(e.st["life"] - 150000) < 1 and abs(e.st["speed"] - 20) < 1
-          and abs(e.st["pa"] - 1000 * 1.19) < 1e-6
-          and abs(e.st["pd"] - 1000 * 1.06) < 1e-6, str(e.st))
-    check("敌方官方推荐: 开局气势/概率属性生效",
-          e.flags.get("开局势能") == 80 and abs(e.chance.get("crit_rate", 0) - 0.42) < 1e-9
-          and abs(e.chance.get("pierce_rate", 0) - 0.64) < 1e-9
-          and abs(e.chance.get("block_rate", 0) - 0.6) < 1e-9,
-          f"{e.flags} {e.chance}")
+          and abs(e.st["pa"] - exp_pa) < 1e-6
+          and abs(e.st["pd"] - exp_pd) < 1e-6, str(e.st))
+    check("敌方官方推荐: 星轨按核心+4连结+专属+两条职业星运拉满，元魂取职业最高两等阶",
+          astro["coreAllStatRate"] == 0.15 and astro["linkCount"] == 4
+          and astro["linkEachAllStatRate"] == 0.03
+          and astro["allStatRate"] == 0.36
+          and astro["selected"][0]["name"] == "星灵·龙尊圣主"
+          and [x["name"] for x in astro["selected"][1:]] == ["星运·格挡Ⅱ", "星运·防暴Ⅱ"]
+          and yh["jobRole"] == "神平衡"
+          and [j["level"] for j in yh["jobs"]] == [7, 7]
+          and yh["flat"]["pa"] == 32400 and yh["flat"]["life"] == 64800,
+          f"{astro['selected']} {yh['jobs']}")
+    check("敌方官方推荐: 开局气势/星神+星轨+元魂概率属性生效",
+          e.flags.get("开局势能") == 80
+          and all(abs(e.chance.get(k, 0) - v) < 1e-9 for k, v in eff["chance"].items())
+          and abs(e.chance.get("crit_rate", 0)
+                  - (0.42 + 0.21)) < 1e-9, f"{e.flags} {e.chance}")
     b_off = Battle(erules, {"enemy_panel": {"e": {"life": 150000, "speed": 20}}}, [], [(4, "e")], max_rounds=1)
     e_off = [x for x in b_off.units if x.sid == "e"][0]
     check("敌方官方推荐: 未开启 enemy_stargod_mode=official_max 时保持关闭",
