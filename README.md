@@ -60,7 +60,8 @@ python3 -m http.server 8080 --directory docs
 │   ├── archive_spirits.py   # 精灵图鉴全量抓取 / 解析 / 构建脚本（含头图 WebP 转存，可重跑）
 │   ├── archive_avatars.py   # 用 BWiki 半身像生成「截图识精灵」头像指纹库（可重跑）
 │   ├── export_modeled.py    # 从 sim/models 导出已建模精灵 id 列表（「我的精灵」候选池用）
-│   └── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
+│   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
+│   └── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + OCR 文字断言 + 掉线锁定（凭据不入库）
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
 │   ├── engine.py            # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
 │   ├── models/<sid>.json    # 每只精灵一份模型：整段技能原文 + 可执行模型
@@ -200,6 +201,35 @@ python3 scripts/aoqi-scan.py
 - 扫描文件里的精灵先按主名 / `aliases` 匹配 `docs/data/spirits-index.json`；统一中点符号（`·` / `•`）、兼容 `(旧)` 后缀、官方名末尾括号形态（如 `不灭者·巴兰(神光)/(神暗)`）按同形态组匹配；同时代内允许一处异体字 / 错字的唯一匹配；仍对不上的列为「未匹配」（多为官方图鉴未收录的纪念萌宠 / 新精灵），不会猜测硬配。
 - 「下载求解器候选池」导出 `aoqi-own-pool.json`（`{"schema":"aoqi-own-pool/1","own_pool":[sid...]}`），只包含**已建模**的已拥有精灵，可直接 `python3 sim/solve.py --own-file aoqi-own-pool.json`；已建模 id 清单在 `docs/data/modeled-sids.json`，补完新模型后运行 `python3 scripts/export_modeled.py` 同步。
 - 浏览器换设备 / 清缓存后需要重新导入；`aoqi-owned.json` 可留作备份再导入。
+
+### 本地可视化操作服务（可选）
+
+需要走游戏内固定流程（例如只操作点名的精灵养成项）时，可用 `scripts/aoqi-gui.py` 复用 `.aoqi-login/account.json` 起一个只监听 `127.0.0.1` 的常驻 Chromium 会话。全程只做鼠标 / 键盘 / 截图 / OCR，不向游戏页面注入脚本，也不调用活动接口。
+
+依赖：`playwright`、Chromium、`Pillow`、`tesseract`（含 `chi_sim` 语言包）。
+
+```sh
+python3 scripts/aoqi-gui.py                       # 默认 http://127.0.0.1:8765
+python3 scripts/aoqi-gui.py --port 8765 --boot-wait 19
+```
+
+- `GET /health`：查看会话是否在线、是否被安全锁定及空闲秒数。
+- `POST /do`：执行一段可视化动作，并返回 OCR 文本与文字断言结果。请求示例：
+
+```json
+{
+  "acts": [[250, 300, 0.8], ["wheel", 700, 450, 400, 0.6], ["key", "Escape", 0.4]],
+  "shot": "/tmp/step.png",
+  "ocr": [[0, 0, 400, 120]],
+  "expect": ["星神槽全满级"],
+  "check_kick": true
+}
+```
+
+支持的动作：点击 `[x, y, wait?]`、滚轮 `["wheel", x, y, dy, wait?]`、移动 `["move", x, y, wait?]`、按键 `["key", "Enter", wait?]`、输入 `["type", "文本", wait?]`、拖拽 `["drag", x1, y1, x2, y2, wait?]`、等待 `["wait", seconds]`、截图 `["shot", path, wait?]`。
+
+- `POST /relogin`：重建会话；若检测到「其他地方登录」「连接被断开」「带出了奥奇世界」等提示，会话会自动锁定并拒绝后续动作和自动重登，确认账号空闲后传 `{"force": true}` 才允许重新登录。
+- 安全默认值：每次动作后默认对截图做 OCR 掉线检测（`--no-kick-check` 可关闭）；只绑定 `127.0.0.1`；不把 `h5_auth_sid` 写入磁盘；凭据仅读取已被 `.gitignore` 忽略的 `.aoqi-login/account.json`。
 
 ## 布阵求解器（sim/）
 

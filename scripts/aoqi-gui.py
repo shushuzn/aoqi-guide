@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""奥奇传说 H5 本地可视化操作服务：常驻 Chromium 会话 + 鼠标/键盘动作 + 截图 OCR 断言。
+
+只做可视化操作（点击 / 拖拽 / 滚轮 / 键盘 / 截图 / OCR），不向游戏页面注入脚本，
+也不调用活动接口。账号凭据复用 aoqi-scan.py 保存在 .aoqi-login/account.json 的
+QQ 登录回调，不把 h5_auth_sid 写入磁盘，也不写入仓库。
+
+依赖：playwright、Chromium、Pillow、tesseract（chi_sim 语言包）。
+
+用法：
+  python3 scripts/aoqi-gui.py
+  python3 scripts/aoqi-gui.py --port 8765 --login-dir .aoqi-login
+
+HTTP 接口（默认仅监听 127.0.0.1）：
+  GET  /health   -> {ok, locked, idle, kick_check}
+  POST /do       -> {"acts": [...], "shot": path?, "ocr": [[x,y,w,h], ...],
+                     "expect": ["文字断言", ...], "check_kick": true?}
+  POST /relogin  -> 重建会话；被安全锁定时需 {"force": true} 才允许
+
+动作格式 acts：
+  [x, y, wait?]                    点击
+  ["wheel", x, y, dy, wait?]       滚轮
+  ["move", x, y, wait?]            移动鼠标
+  ["key", "Enter", wait?]          按键
+  ["type", "文本", wait?]          输入文本
+  ["drag", x1, y1, x2, y2, wait?]  拖拽（分步按压移动）
+  ["wait", seconds]                等待
+  ["shot", path, wait?]            截图
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+DEFAULT_LOGIN_DIR = os.path.join(REPO, ".aoqi-login")
+H5_URL = "https://aoqi.100bt.com/h5/index.html?gId=7"
+UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
+VIEWPORT = {"width": 1400, "height": 900}
+KICK_MARKERS = ("其他地方登录", "连接被断开", "神秘的力量", "带出了奥奇世界")
+KICK_LOCK_MSG = "检测到其他登录或掉线提示，已锁定会话并停止操作；确认账号空闲后再手动重登"
+
+
+def load_scan_module(login_dir: str):
+    """复用 aoqi-scan.py 的凭据加载与换新会话函数（脚本名带连字符，动态加载）。"""
+    path = os.path.join(HERE, "aoqi-scan.py")
+    spec = importlib.util.spec_from_file_location("aoqi_scan_for_gui", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"找不到账号扫描脚本：{path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.LOGIN_DIR = login_dir
+    mod.ACCOUNT_FILE = os.path.join(login_dir, "account.json")
+    return mod
+
+
+def find_chromium(explicit: str | None) -> str | None:
+    if explicit:
+        return explicit
+    if os.environ.get("AOQI_CHROMIUM"):
+        return os.environ["AOQI_CHROMIUM"]
+    for cand in (
+        "/usr/local/bin/chromium",
+        shutil.which("chromium"),
+        shutil.which("chromium-browser"),
+        shutil.which("google-chrome"),
+    ):
+        if cand and os.path.exists(cand):
+            return cand
+    return None
+
+
+def compact_text(text: str) -> str:
+    return re.sub(r"\s+", "", text or "")
+
+
+def detect_kickout(text: str) -> bool:
+    """判断 OCR 文本里是否出现单点登录被顶下线 / 被带出奥奇世界的提示。"""
+    compact = compact_text(text)
+    return any(marker in compact for marker in KICK_MARKERS)
+
+
+def ocr_image(
+    image_path: str,
+    box: list[float] | None = None,
+    lang: str = "chi_sim+eng",
+    psm: int = 6,
+    tesseract: str = "tesseract",
+) -> str:
+    """对截图全图或指定区域做 OCR；区域格式 [x, y, w, h]。"""
+    from PIL import Image, ImageOps
+
+    im = Image.open(image_path).convert("RGB")
+    if box is not None:
+        if len(box) != 4:
+            raise ValueError("ocr box 必须是 [x, y, w, h]")
+        x, y, w, h = (float(v) for v in box)
+        im = im.crop((int(x), int(y), int(x + w), int(y + h)))
+        gray = ImageOps.autocontrast(ImageOps.grayscale(im))
+        gray = gray.resize((max(1, gray.width * 3), max(1, gray.height * 3)))
+    else:
+        gray = ImageOps.grayscale(im)
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as fh:
+        tmp = fh.name
+    try:
+        gray.save(tmp)
+        proc = subprocess.run(
+            [tesseract, tmp, "stdout", "-l", lang, "--psm", str(psm)],
+            capture_output=True,
+            text=True,
+            timeout=25,
+        )
+        out = proc.stdout or ""
+    except Exception:
+        out = ""
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    return re.sub(r"\s+", " ", out).strip()
+
+
+class VisualSession:
+    def __init__(self, args, scan_mod):
+        self.args = args
+        self.scan_mod = scan_mod
+        self.chromium = find_chromium(args.chromium)
+        self.tesseract = shutil.which(args.tesseract) if not os.path.isabs(args.tesseract) else (
+            args.tesseract if os.path.exists(args.tesseract) else None
+        )
+        self.kick_check = bool(self.tesseract) and not args.no_kick_check
+        self.pw = None
+        self.browser = None
+        self.ctx = None
+        self.pg = None
+        self.locked = False
+        self.last = time.time()
+
+    def start(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        self.pw = sync_playwright().start()
+        self.login()
+
+    def close_browser(self) -> None:
+        for name in ("ctx", "browser"):
+            obj = getattr(self, name)
+            if obj is not None:
+                try:
+                    obj.close()
+                except Exception:
+                    pass
+                setattr(self, name, None)
+        self.pg = None
+
+    def shutdown(self) -> None:
+        self.close_browser()
+        if self.pw is not None:
+            try:
+                self.pw.stop()
+            except Exception:
+                pass
+            self.pw = None
+
+    def login(self) -> None:
+        if self.locked:
+            raise RuntimeError(KICK_LOCK_MSG)
+        if self.pw is None:
+            raise RuntimeError("Playwright 尚未启动")
+        acc = self.scan_mod.load_account()
+        sid = self.scan_mod.fetch_session_cookie(acc)
+        if self.browser is None:
+            kwargs = {"headless": True}
+            if self.chromium:
+                kwargs["executable_path"] = self.chromium
+            self.browser = self.pw.chromium.launch(**kwargs)
+        if self.ctx is not None:
+            try:
+                self.ctx.close()
+            except Exception:
+                pass
+        self.ctx = self.browser.new_context(viewport=VIEWPORT, locale="zh-CN", user_agent=UA)
+        self.ctx.add_cookies([{
+            "name": "h5_auth_sid",
+            "value": sid,
+            "domain": ".100bt.com",
+            "path": "/",
+            "httpOnly": False,
+            "secure": True,
+        }])
+        pg = self.ctx.new_page()
+        pg.goto(H5_URL, wait_until="domcontentloaded", timeout=60000)
+        time.sleep(max(0.0, self.args.boot_wait))
+        # 关闭进入游戏后的前两个浮层；坐标以默认 1400×900 视口为准。
+        pg.mouse.click(1290, 105)
+        time.sleep(1.6)
+        pg.mouse.click(1290, 105)
+        time.sleep(1.6)
+        self.pg = pg
+        self.last = time.time()
+
+    def run_acts(self, acts) -> None:
+        pg = self.pg
+        if pg is None:
+            raise RuntimeError("游戏页面尚未登录")
+        for act in acts or []:
+            if not isinstance(act, (list, tuple)) or not act:
+                raise ValueError(f"无效动作：{act!r}")
+            kind = act[0]
+            if isinstance(kind, (int, float)):
+                pg.mouse.click(kind, act[1])
+                time.sleep(act[2] if len(act) > 2 else 0.8)
+            elif kind == "wheel":
+                pg.mouse.move(act[1], act[2])
+                pg.mouse.wheel(0, act[3])
+                time.sleep(act[4] if len(act) > 4 else 0.6)
+            elif kind == "move":
+                pg.mouse.move(act[1], act[2])
+                time.sleep(act[3] if len(act) > 3 else 0.3)
+            elif kind == "key":
+                pg.keyboard.press(str(act[1]))
+                time.sleep(act[2] if len(act) > 2 else 0.4)
+            elif kind == "type":
+                pg.keyboard.type(str(act[1]))
+                time.sleep(act[2] if len(act) > 2 else 0.4)
+            elif kind == "drag":
+                x1, y1, x2, y2 = (float(v) for v in act[1:5])
+                pg.mouse.move(x1, y1)
+                time.sleep(0.25)
+                pg.mouse.down()
+                time.sleep(0.35)
+                steps = 24
+                for i in range(1, steps + 1):
+                    pg.mouse.move(x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps)
+                    time.sleep(0.035)
+                time.sleep(0.3)
+                pg.mouse.up()
+                time.sleep(act[5] if len(act) > 5 else 1.0)
+            elif kind == "wait":
+                time.sleep(float(act[1]))
+            elif kind == "shot":
+                pg.screenshot(path=str(act[1]))
+                time.sleep(act[2] if len(act) > 2 else 0.2)
+            else:
+                raise ValueError(f"不支持的动作：{kind!r}")
+
+    def do(self, data: dict) -> dict:
+        if self.locked:
+            return {"ok": False, "locked": True, "kicked": True, "error": KICK_LOCK_MSG}
+        if self.pg is None:
+            return {"ok": False, "error": "游戏页面尚未登录"}
+        self.run_acts(data.get("acts") or [])
+        self.last = time.time()
+        shot = data.get("shot")
+        temp_shot = None
+        if not shot:
+            fd, temp_shot = tempfile.mkstemp(prefix="aoqi-gui-", suffix=".png")
+            os.close(fd)
+            shot_for_check = temp_shot
+        else:
+            shot_for_check = str(shot)
+            self.pg.screenshot(path=shot_for_check)
+        try:
+            summary_text = ""
+            if self.kick_check or data.get("expect") or (data.get("ocr") is True):
+                summary_text = ocr_image(
+                    shot_for_check, None, data.get("lang", "chi_sim+eng"),
+                    int(data.get("psm", 6)), self.tesseract or "tesseract",
+                )
+            kicked = self.kick_check and data.get("check_kick", True) and detect_kickout(summary_text)
+            if kicked:
+                self.locked = True
+                return {
+                    "ok": False,
+                    "shot": shot,
+                    "kicked": True,
+                    "locked": True,
+                    "error": KICK_LOCK_MSG,
+                }
+            ocr_texts = []
+            boxes = data.get("ocr")
+            if isinstance(boxes, list) and boxes:
+                ocr_texts = [
+                    ocr_image(shot_for_check, box, data.get("lang", "chi_sim+eng"),
+                              int(data.get("psm", 6)), self.tesseract or "tesseract")
+                    for box in boxes
+                ]
+            expects = data.get("expect") or []
+            assert_results = []
+            if expects:
+                haystack = compact_text(summary_text)
+                for expected in expects:
+                    ok = compact_text(str(expected)) in haystack
+                    assert_results.append({"text": str(expected), "ok": ok})
+            assert_ok = all(x["ok"] for x in assert_results) if assert_results else True
+            return {
+                "ok": assert_ok,
+                "shot": shot,
+                "ocr": ocr_texts,
+                "assert_ok": assert_ok,
+                "asserts": assert_results,
+                "assertion_failed": not assert_ok,
+                "locked": False,
+            }
+        finally:
+            if temp_shot and os.path.exists(temp_shot):
+                try:
+                    os.unlink(temp_shot)
+                except OSError:
+                    pass
+
+    def relogin(self, force: bool = False) -> dict:
+        if self.locked and not force:
+            return {"ok": False, "locked": True, "error": KICK_LOCK_MSG + "；确认空闲后传 {\"force\": true} 重登"}
+        self.locked = False
+        self.login()
+        return {"ok": True, "locked": False}
+
+    def health(self) -> dict:
+        return {
+            "ok": self.pg is not None,
+            "locked": self.locked,
+            "idle": round(time.time() - self.last, 1),
+            "kick_check": self.kick_check,
+        }
+
+    def keepalive(self) -> None:
+        if self.pg is None or self.locked:
+            return
+        if time.time() - self.last <= self.args.keepalive_idle:
+            return
+        try:
+            self.pg.keyboard.press("Shift")
+            self.pg.mouse.move(35, 892)
+            self.last = time.time()
+        except Exception:
+            pass
+
+
+class Handler(BaseHTTPRequestHandler):
+    session: VisualSession | None = None
+
+    def log_message(self, *args):
+        pass
+
+    def _send(self, obj: dict, code: int = 200) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json(self) -> dict:
+        n = int(self.headers.get("Content-Length", "0") or 0)
+        raw = self.rfile.read(n) if n else b"{}"
+        data = json.loads(raw.decode("utf-8") or "{}")
+        if not isinstance(data, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return data
+
+    def do_GET(self):
+        if self.path == "/health":
+            return self._send(self.session.health())
+        return self._send({"ok": False, "error": "not found"}, 404)
+
+    def do_POST(self):
+        try:
+            data = self._read_json()
+            if self.path == "/relogin":
+                result = self.session.relogin(force=bool(data.get("force")))
+                return self._send(result, 200 if result.get("ok") else 409)
+            if self.path == "/do":
+                try:
+                    result = self.session.do(data)
+                except Exception as exc:
+                    return self._send({"ok": False, "error": repr(exc)}, 500)
+                return self._send(result, 200)
+            return self._send({"ok": False, "error": "not found"}, 404)
+        except Exception as exc:
+            return self._send({"ok": False, "error": repr(exc)}, 400)
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description="奥奇传说 H5 本地可视化操作服务（Playwright + OCR）")
+    ap.add_argument("--host", default=os.environ.get("AOQI_GUI_HOST", "127.0.0.1"))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("AOQI_GUI_PORT", "8765")))
+    ap.add_argument("--login-dir", default=os.environ.get("AOQI_LOGIN_DIR", DEFAULT_LOGIN_DIR),
+                    help="cookie 凭据目录（默认仓库根目录 .aoqi-login）")
+    ap.add_argument("--chromium", default=os.environ.get("AOQI_CHROMIUM"),
+                    help="Chromium 可执行文件路径")
+    ap.add_argument("--tesseract", default=os.environ.get("AOQI_TESSERACT", "tesseract"))
+    ap.add_argument("--boot-wait", type=float, default=19.0, help="进入 H5 后的加载等待秒数")
+    ap.add_argument("--keepalive-idle", type=float, default=45.0,
+                    help="空闲超过该秒数后发送 Shift/移动鼠标保活")
+    ap.add_argument("--no-kick-check", action="store_true",
+                    help="关闭每次动作后的 OCR 掉线提示检测（不推荐）")
+    return ap.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    scan_mod = load_scan_module(args.login_dir)
+    session = VisualSession(args, scan_mod)
+    try:
+        session.start()
+    except Exception as exc:
+        print(f"启动 H5 会话失败：{exc}", file=sys.stderr)
+        session.shutdown()
+        return 1
+    Handler.session = session
+    srv = HTTPServer((args.host, args.port), Handler)
+    srv.timeout = 1
+    print(f"aoqi-gui 已启动：http://{args.host}:{args.port}（kick_check={session.kick_check}）", flush=True)
+    try:
+        while True:
+            srv.handle_request()
+            session.keepalive()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+        session.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
