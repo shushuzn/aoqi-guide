@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""多关挑战的本地确认门禁（万化唯心/精英狩猎等）。
+
+用途：在点击游戏内挑战前，用已建模规则逐关跑完并核对累计[龙之力]。
+候选池只从现成账号扫描结果读取（scripts/aoqi-scan.py 生成的 own_pool 文件），
+不写死候选池，也不在仓库里保存具体布阵或通关结论。
+
+用法::
+
+    # 1) 刷新拥有精灵候选池（不重新登录账号，只读 aoqi-owned.json）
+    python3 scripts/aoqi-scan.py --regen-pool
+
+    # 2) 单关搜索（求解器对万化唯心关卡自动按存活数打分）
+    python3 sim/solve.py --stage wanhua1 --own-file ../aoqi-own-pool.json \\
+        --panel-file /tmp/own_panels.json --out /tmp/wanhua1.json
+
+    # 3) 七关汇总确认（lineups.json: {"wanhua1": [[cell, sid], ...], ...}）
+    python3 sim/confirm.py --own-file ../aoqi-own-pool.json \\
+        --panel-file /tmp/own_panels.json --lineup-file /tmp/lineups.json
+
+退出码：0=模拟通过且全队有实际面板覆盖（confirmed）；2=模拟未通过；
+3=模拟通过但部分精灵仍用模型图鉴面板（provisional），不视为严格确认。
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import glob
+import json
+import os
+import re
+
+from engine import STAT_KEYS, Battle, load_rules, load_stage
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_OWN_FILE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "aoqi-own-pool.json")
+
+
+def parse_lineup(spec: str) -> list[tuple[int, str]]:
+    """"0:sid,1:sid,..." → [(cell, sid), ...]；与 solve.py 的 --enemy 写法一致。"""
+    out: list[tuple[int, str]] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        cell, sid = part.split(":", 1)
+        out.append((int(cell), str(sid).strip()))
+    return sorted(out)
+
+
+def normalize_lineup(raw) -> list[tuple[int, str]]:
+    if isinstance(raw, str):
+        return parse_lineup(raw)
+    if not isinstance(raw, list):
+        raise SystemExit("lineup 必须是 [[cell, sid], ...] 或 'cell:sid,...'")
+    out: list[tuple[int, str]] = []
+    for item in raw:
+        if isinstance(item, dict):
+            out.append((int(item["cell"]), str(item["sid"])))
+        else:
+            out.append((int(item[0]), str(item[1])))
+    return sorted(out)
+
+
+def load_own_pool(path: str) -> list[str]:
+    if not os.path.exists(path):
+        raise SystemExit(f"找不到拥有精灵候选池：{path}；先执行 python3 scripts/aoqi-scan.py --regen-pool")
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if isinstance(data, dict):
+        for key in ("own_pool", "owned", "sids", "box"):
+            if key in data:
+                data = data[key]
+                break
+        else:
+            raise SystemExit(f"{path}: 缺少 own_pool 字段（应由 scripts/aoqi-scan.py 生成）")
+    if not isinstance(data, list):
+        raise SystemExit(f"{path}: 需要 sid 列表")
+    return [str(x.get("sid") or x.get("id")) if isinstance(x, dict) else str(x) for x in data]
+
+
+def load_json_map(path: str | None, label: str) -> dict:
+    if not path:
+        return {}
+    if not os.path.exists(path):
+        raise SystemExit(f"找不到 {label}：{path}")
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise SystemExit(f"{path}: 需要 JSON 对象，形如 {{sid: {{...}}}}")
+    return {str(k): v for k, v in data.items()}
+
+
+def discover_stages(names: str | None) -> list[str]:
+    if names:
+        return [x.strip() for x in names.split(",") if x.strip()]
+    files = glob.glob(os.path.join(HERE, "stages", "wanhua*.json"))
+    files.sort(key=lambda p: int(re.sub(r"\D", "", os.path.basename(p)) or 0))
+    if not files:
+        raise SystemExit("sim/stages/ 下没有 wanhua*.json 关卡文件")
+    return [os.path.splitext(os.path.basename(p))[0] for p in files]
+
+
+def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], rules: dict) -> list[str]:
+    errs: list[str] = []
+    slots = int((stage.get("constraints") or {}).get("own_slots", 7))
+    if len(lineup) != slots:
+        errs.append(f"需要上阵 {slots} 只，实际 {len(lineup)} 只")
+    cells = [c for c, _ in lineup]
+    if len(set(cells)) != len(cells) or any(c < 0 or c > 8 for c in cells):
+        errs.append(f"站位格必须是 0..8 且不重复：{cells}")
+    sp = rules["spirits"]
+    for cell, sid in lineup:
+        if sid not in pool:
+            errs.append(f"格{cell} {sid} 不在账号扫描候选池里（先 --regen-pool 或先建模）")
+        if sid not in sp:
+            errs.append(f"格{cell} {sid} 没有规则模型")
+        elif not (sp[sid].get("normal") and sp[sid].get("super")):
+            errs.append(f"格{cell} {sid} 缺普攻/超杀模型，不能参战")
+    return errs
+
+
+def missing_panel_fields(lineup: list[tuple[int, str]], panels: dict) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for _cell, sid in lineup:
+        got = panels.get(sid) or {}
+        miss = [k for k in STAT_KEYS if k not in got]
+        if miss:
+            out[sid] = miss
+    return out
+
+
+def load_lineups(path: str | None, global_spec: str | None, stage_ids: list[str]) -> dict[str, list[tuple[int, str]]]:
+    if path and global_spec:
+        raise SystemExit("--lineup-file 和 --lineup 只能给一个")
+    raw: dict = {}
+    if path:
+        if not os.path.exists(path):
+            raise SystemExit(f"找不到布阵文件：{path}")
+        with open(path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, list):
+            if len(stage_ids) != 1:
+                raise SystemExit("lineup 文件是列表时只能配合单个 --stages 使用")
+            raw = {stage_ids[0]: raw}
+        if not isinstance(raw, dict):
+            raise SystemExit("lineup 文件需要 {\"关卡id\": [[cell, sid], ...], ...} 或 {\"all\": ...}")
+    elif global_spec:
+        raw = {"all": global_spec}
+    return {sid: normalize_lineup(raw.get(sid, raw.get("all"))) for sid in stage_ids}
+
+
+def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: dict,
+             rules: dict, max_rounds: int) -> tuple[dict, object]:
+    st = copy.deepcopy(stage)
+    if panels:
+        st["own_panel"] = panels
+    if flags:
+        st["own_flags"] = flags
+    enemy = [(e["cell"], e["sid"]) for e in st["enemy"]]
+    battle = Battle(rules, st, lineup, enemy, max_rounds=max_rounds)
+    res = battle.score()
+    return res, battle
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="多关挑战本地确认门禁")
+    ap.add_argument("--stages", default=None, help="逗号分隔关卡 id，默认发现 sim/stages/wanhua*.json")
+    ap.add_argument("--own-file", default=DEFAULT_OWN_FILE,
+                    help=f"拥有精灵候选池 JSON（默认 {DEFAULT_OWN_FILE}）")
+    ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, ...}}")
+    ap.add_argument("--flags-file", default=None, help="己方初始 flag JSON：{sid: [flag,...]}")
+    ap.add_argument("--lineup-file", default=None, help="各关布阵 JSON：{stage_id: [[cell, sid], ...]} 或 {\"all\": ...}")
+    ap.add_argument("--lineup", default=None, help="所有关卡共用同一布阵：'0:sid,1:sid,...'")
+    ap.add_argument("--threshold", type=int, default=None, help="累计[龙之力]门槛，默认读关卡 rule.pass_survive_num")
+    ap.add_argument("--max-rounds", type=int, default=30)
+    ap.add_argument("--out", default=None, help="写出结构化确认结果 JSON（不要写进仓库）")
+    ap.add_argument("--quiet", action="store_true")
+    args = ap.parse_args(argv)
+
+    rules = load_rules()
+    stage_ids = discover_stages(args.stages)
+    stages = {sid: load_stage(sid) for sid in stage_ids}
+    pool_list = load_own_pool(args.own_file)
+    pool = set(pool_list)
+    panels = load_json_map(args.panel_file, "面板文件")
+    flags = load_json_map(args.flags_file, "flag 文件")
+    lineups = load_lineups(args.lineup_file, args.lineup, stage_ids)
+    thresholds = {int((s.get("rule") or {}).get("pass_survive_num", 0)) for s in stages.values()} - {0}
+    threshold = args.threshold if args.threshold is not None else (
+        next(iter(thresholds)) if len(thresholds) == 1 else None)
+    if threshold is None:
+        raise SystemExit("关卡门槛不一致或缺失，请用 --threshold 指定累计[龙之力]门槛")
+
+    errors: dict[str, list[str]] = {}
+    for sid in stage_ids:
+        errs = validate_lineup(stages[sid], lineups[sid], pool, rules)
+        if errs:
+            errors[sid] = errs
+    if errors:
+        for sid, errs in errors.items():
+            for e in errs:
+                print(f"[{sid}] {e}", file=os.sys.stderr)
+        return 1
+
+    rows = []
+    total_survive = 0
+    all_clear = True
+    used_sids: set[str] = set()
+    for sid in stage_ids:
+        lineup = lineups[sid]
+        used_sids.update(x[1] for x in lineup)
+        res, _battle = evaluate(stages[sid], lineup, panels, flags, rules, args.max_rounds)
+        survive = int(res.get("survive_a", 0))
+        total_survive += survive
+        cleared = res.get("winner") == "A"
+        all_clear = all_clear and cleared
+        rows.append({"stage": sid, "cleared": cleared, "survive_a": survive,
+                     "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
+                     "rounds": res.get("rounds"), "heart": res.get("heart"),
+                     "a_hp_frac": res.get("a_hp_frac"), "lineup": [[c, s] for c, s in lineup]})
+        if not args.quiet:
+            print(f"{sid}: {'过关' if cleared else '失败'} | 存活 {survive}/{len(lineup)} | "
+                  f"{res.get('rounds')} 回合 | 心象 {res.get('heart')} | 己血 {res.get('a_hp_frac', 0):.0%}")
+
+    clears_threshold = all_clear and total_survive >= threshold
+    panel_gaps = {}
+    for sid in sorted(used_sids):
+        miss = missing_panel_fields([(0, sid)], panels).get(sid)
+        if miss:
+            panel_gaps[sid] = miss
+    panels_complete = not panel_gaps
+    confirmed = clears_threshold and panels_complete
+    verdict = "confirmed" if confirmed else ("provisional" if clears_threshold else "failed")
+    summary = {
+        "verdict": verdict,
+        "confirmed": confirmed,
+        "clears_threshold": clears_threshold,
+        "all_stages_cleared": all_clear,
+        "total_survive_a": total_survive,
+        "threshold": threshold,
+        "panels_complete": panels_complete,
+        "panel_gaps": panel_gaps,
+        "own_pool_size": len(pool_list),
+        "stages": rows,
+    }
+    if not args.quiet:
+        print(f"汇总：累计存活 {total_survive}/{threshold} | "
+              f"{'全关过关' if all_clear else '存在未过关'} | 面板覆盖 {'完整' if panels_complete else '不完整'} → {verdict}")
+        if panel_gaps:
+            print("面板缺口（这些 sid 仍在用模型图鉴面板，不能算严格确认）：" + ", ".join(sorted(panel_gaps)))
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(summary, f, ensure_ascii=False, indent=2)
+    if confirmed:
+        return 0
+    if clears_threshold:
+        return 3
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

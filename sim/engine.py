@@ -2477,14 +2477,18 @@ class Battle:
         return res
 
     def score(self) -> dict:
-        """打一场并打分：胜 +1000000，血差 ×10000，回合数扣分。"""
+        """打一场并打分：普通关卡胜 +1000000、血差 ×10000、回合数扣分；
+        万化唯心/精英狩猎按挑战目标打分：存活数（[龙之力]）优先，其次己方血量比例。"""
         res = self.run()
-        s = (res["a_hp_frac"] - res["b_hp_frac"]) * 10000
-        s -= res["rounds"]
-        if res["winner"] == "A":
-            s += 1_000_000
-        elif res["winner"] == "B":
-            s -= 1_000_000
+        if self.wanhua:
+            s = res["survive_a"] * 1_000_000 + res["a_hp_frac"] * 10000 - res["b_hp_frac"] * 100
+        else:
+            s = (res["a_hp_frac"] - res["b_hp_frac"]) * 10000
+            s -= res["rounds"]
+            if res["winner"] == "A":
+                s += 1_000_000
+            elif res["winner"] == "B":
+                s -= 1_000_000
         res["score"] = round(s, 1)
         return res
 

@@ -3,6 +3,7 @@
 
 用法（在仓库根目录执行）：
   python3 scripts/aoqi-scan.py
+  python3 scripts/aoqi-scan.py --regen-pool   # 不重登，只读缓存刷新已建模候选池
   python3 scripts/aoqi-scan.py --bind-history --history /path/to/Chrome/Default/History
   python3 scripts/aoqi-scan.py --login-dir ~/.aoqi-login --out-dir ~/aoqi-out
 
@@ -405,6 +406,25 @@ def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
             owned.update(ids)
     return sorted(owned, key=lambda x: int(x)), unmatched
 
+def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
+    """只读本地 aoqi-owned.json + 已建模清单刷新候选池，不重新登录账号。"""
+    if not os.path.exists(owned_file):
+        raise SystemExit(f"找不到拥有精灵缓存：{owned_file}；先运行一次 python3 scripts/aoqi-scan.py")
+    data = json.load(open(owned_file, encoding="utf-8"))
+    owned = data.get("owned")
+    if not owned and data.get("pets"):
+        owned, _unmatched = match_pets(data["pets"])
+    if not owned:
+        raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
+    modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
+    pool = sorted({str(x) for x in owned} & modeled, key=lambda x: int(x))
+    os.makedirs(os.path.dirname(os.path.abspath(pool_file)), exist_ok=True)
+    with open(pool_file, "w", encoding="utf-8") as f:
+        json.dump({"schema": "aoqi-own-pool/1", "updatedAt": now_utc(), "own_pool": pool},
+                  f, ensure_ascii=False, indent=2)
+    return pool
+
+
 def main() -> None:
     global LOGIN_DIR, ACCOUNT_FILE, LAST_SCAN_FILE, OWNED_FILE, POOL_FILE
     ap = argparse.ArgumentParser(description="奥奇传说账号自动登录扫描")
@@ -415,6 +435,8 @@ def main() -> None:
     ap.add_argument("--out-dir", default=os.environ.get("AOQI_OUT_DIR") or DEFAULT_OUT_DIR,
                     help="aoqi-owned.json / aoqi-own-pool.json 输出目录（默认仓库根目录）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径（默认自动查找，也读取 AOQI_CHROMIUM）")
+    ap.add_argument("--regen-pool", action="store_true",
+                    help="不登录账号，只用已有 aoqi-owned.json 与已建模清单刷新 aoqi-own-pool.json")
     args = ap.parse_args()
 
     LOGIN_DIR = os.path.abspath(args.login_dir)
@@ -423,6 +445,13 @@ def main() -> None:
     out_dir = os.path.abspath(args.out_dir)
     OWNED_FILE = os.path.join(out_dir, "aoqi-owned.json")
     POOL_FILE = os.path.join(out_dir, "aoqi-own-pool.json")
+
+    if args.regen_pool:
+        if args.bind_history:
+            raise SystemExit("--regen-pool 不能和 --bind-history 同时使用")
+        pool = regen_pool_from_owned(OWNED_FILE, POOL_FILE)
+        print(f"候选池已刷新：{len(pool)} 只 → {POOL_FILE}")
+        return
 
     if args.bind_history:
         bind_from_history(args.history)

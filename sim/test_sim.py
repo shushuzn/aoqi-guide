@@ -4798,6 +4798,7 @@ def main() -> int:
 
     # 万化唯心挑战模式：精英狩猎/心象/标记连携/3回合结束
     test_wanghua_heart_elite_rules()
+    test_confirm_gate_helpers()
 
     print()
     print()
@@ -4892,6 +4893,38 @@ def test_wanghua_heart_elite_rules():
     assert sum(1 for m in elite_after.mods if m[0] == "dealt" and abs(m[1] - 0.25) < 1e-6) == 1
     assert sum(1 for m in elite_after.mods if m[0] == "taken" and abs(m[1] + 0.20) < 1e-6) == 1
 
+
+
+def test_confirm_gate_helpers():
+    """本地确认门禁：候选池来源、布阵校验、面板缺口识别与结构化结果。"""
+    import confirm as confirm_mod
+
+    rules = load_rules()
+    stage = load_stage("wanhua1")
+    discovered = confirm_mod.discover_stages(None)
+    check("confirm: 自动发现关卡并按数字顺序排列", discovered[:2] == ["wanhua1", "wanhua2"], str(discovered))
+    pool = {"318877", "318792", "316429", "316740", "318875", "316481", "317791"}
+    spec = "0:318877,1:318792,2:316429,4:316740,5:318875,7:316481,8:317791"
+    lineup = confirm_mod.parse_lineup(spec)
+    check("confirm: 合法布阵通过校验", confirm_mod.validate_lineup(stage, lineup, pool, rules) == [])
+    bad = [(0, "999999")] + lineup[1:]
+    errs = confirm_mod.validate_lineup(stage, bad, pool, rules)
+    check("confirm: 拒绝不在扫描候选池/无模型的精灵",
+          any("不在账号扫描候选池" in e for e in errs) and any("没有规则模型" in e for e in errs), str(errs))
+    gaps = confirm_mod.missing_panel_fields(
+        lineup, {"318877": {k: 1 for k in ("life", "pa", "pd", "ma", "md", "speed")}})
+    check("confirm: 识别缺失实际面板的精灵", "318877" not in gaps and "317791" in gaps, str(gaps))
+    with tempfile.TemporaryDirectory() as td:
+        own = os.path.join(td, "own.json")
+        out = os.path.join(td, "confirm.json")
+        with open(own, "w", encoding="utf-8") as f:
+            json.dump({"own_pool": sorted(pool)}, f)
+        rc = confirm_mod.main(["--stages", "wanhua1", "--own-file", own, "--lineup", spec,
+                               "--out", out, "--quiet"])
+        data = json.load(open(out, encoding="utf-8"))
+        check("confirm: 模拟未过门槛时返回失败退出码并写出结构化结果",
+              rc == 2 and data["verdict"] == "failed" and data["clears_threshold"] is False
+              and data["total_survive_a"] < data["threshold"], str(data))
 
 
 if __name__ == "__main__":

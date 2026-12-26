@@ -103,6 +103,28 @@ sim/
 - **回合上限**：模式关卡强制在 `3` 大回合后结束（第 4 大回合开始即结束）；存活满 3 大回合或全歼敌阵均判挑战成功（`winner = "A"`）。结果额外返回 `survive_a`（己方存活数，即该场[龙之力]）与 `heart`，连续关卡通关要求累计 `survive_a ≥ 48`。
 - **配置约定**：精英双攻/双防按规则用 `enemy_panel` 覆盖；精英生命采用游戏内面板显示原值，不做事后缩放假设；`标记` 单位先按敌方职业（通灵师/召唤师/幻元师/带转化技者）配置，实际角标以游戏内为准；各敌方模型仍保留各自 `notes` 里的未建模项。`stages/wanhua*.json` 只存关卡敌阵/规则/面板，不存我方具体布阵或通关结论。
 
+### 本地确认门禁（`sim/confirm.py`）
+
+点击游戏内挑战前统一走这一入口，避免用零散临时脚本做确认：
+
+```bash
+# 不重新登录账号，只读 aoqi-owned.json 与已建模清单刷新候选池
+python3 scripts/aoqi-scan.py --regen-pool
+
+# 单关搜索（万化唯心关卡自动按存活数打分，可传入实际面板/初始 flag）
+python3 sim/solve.py --stage wanhua1 --own-file ../aoqi-own-pool.json \
+    --panel-file panels.json --flags-file flags.json --out /tmp/wanhua1.json
+
+# 各关汇总确认：lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}
+python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
+    --panel-file panels.json --flags-file flags.json --lineup-file lineups.json
+```
+
+- 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。
+- 退出码 `0` 仅在**全部关卡过关、累计存活达标且参战精灵六维面板均有实际覆盖**时返回（`confirmed`）；
+  模拟过关但仍有精灵使用模型面板时返回 `3`（`provisional`），不算严格确认；模拟未过返回 `2`。
+- 脚本只读取关卡文件，不写入具体布阵、求解结论或账号数据；`--out` 请写到仓库外。
+
 ### 求解器输入：我方候选池来自外部
 
 「我方有什么精灵」不写死，按以下顺序取：
