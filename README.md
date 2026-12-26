@@ -73,10 +73,14 @@ python3 -m http.server 8080 --directory docs
 │   ├── test_aoqi_api.py     # 游戏接口目录与请求构造回归测试
 │   ├── test_aoqi_source_scan.py    # 源兽状态扫描的时代过滤与字段配置回归测试
 │   ├── test_aoqi_source_pareto.py  # 源兽升阶规则与帕累托选择回归测试
+│   ├── test_aoqi_stargod_scan.py   # 星神状态扫描与官方推荐红星读取回归测试
+│   ├── test_aoqi_stargod_pareto.py # 星神装备槽位规则与帕累托选择回归测试
 │   ├── aoqi-api.py          # 游戏 H5 接口统一包装：接口目录、实时调用、事件 / 回调
 │   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
 │   ├── aoqi-source-scan.py  # 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵）
 │   ├── aoqi-source-pareto.py # 基于账号实际源兽状态计算神源兽任选帕累托前沿与推荐
+│   ├── aoqi-stargod-scan.py # 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与库存
+│   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
 │   ├── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
 │   └── aoqi-op-guard.py     # 账号操作任务契约、养成状态核验与方案确认门禁：先核验后确认，禁止探索式点击
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
@@ -242,6 +246,20 @@ python3 scripts/aoqi-source-pareto.py --state ../aoqi-source-state.json --candid
 
 - 扫描只读 `PetDataService.getMyPets` / `PetDataService.viewSinglePet` 的 `petSacredEquipment` 与 `SacredEquipmentService` 配置；仓库先按精灵名过滤时代，只对命中时代精灵逐只读详情，默认跳过旧时代仓库精灵。
 - 算法按实际升阶规则建模：`1→2`、`2→3`、`3→4`、`5→6`、`6→7` 需要同名神源兽，`4→5` 消耗潜能果 + 神觉水晶；构造即时战力增量、主力战力、可受益精灵数、剩余缺口等目标向量求帕累托前沿。
+- 状态与结果文件只存放在仓库外或已忽略的本地路径，不提交到仓库；具体选什么仍需按 `kind: select` 契约走确认流程。
+
+### 红色星神状态与帕累托选择（本地只读）
+
+做红色星神任选前，可用 `scripts/aoqi-stargod-scan.py` 只读采集账号在最新两个时代（`[灵初]`、`[神运]`）的星神槽位、官方推荐红星与背包库存，再交给 `scripts/aoqi-stargod-pareto.py` 计算候选的帕累托前沿：
+
+```sh
+python3 scripts/aoqi-stargod-scan.py --cdp http://127.0.0.1:9333 --eras 灵初,神运 --out ../aoqi-stargod-state.json
+python3 scripts/aoqi-stargod-pareto.py --state ../aoqi-stargod-state.json --out ../aoqi-stargod-pareto.json
+```
+
+- 扫描只读 `PetDataService.getMyPets` / `PetDataService.viewSinglePet` 的星神槽位、`StarGodItemService` 的星神条目 / 类型职业排除 / 背包库存，以及 `IdealPetService` 的官方推荐红星；仓库先按精灵名过滤时代，默认跳过旧时代仓库精灵。普通槽与万变槽分别记录，避开空槽与万变槽的 getter 异常。
+- 算法按实际装备规则判断可受益槽位：普通红星不能进万变格；已装备同类星神时只能替换同类槽；当前没有该类型时可替换任意低品质普通槽或放入空槽；职业排除与唯一限制同样生效。替换沿用槽位等级，空槽新装按 1 级，星神战力按品质与等级表结算。
+- 目标向量由账号实际槽位与官方推荐缺口生成：可受益精灵最高当前战力、最高战力可受益精灵的即时星神战力增量、背包可受益精灵最高当前战力、扣除已有库存后的推荐红星缺口、账号内任意可受益槽位的即时星神战力增量最大值、扣除已有库存后的实际可提升槽数、可受益精灵数；先求非支配前沿，再按主力战力优先做 tie-break。
 - 状态与结果文件只存放在仓库外或已忽略的本地路径，不提交到仓库；具体选什么仍需按 `kind: select` 契约走确认流程。
 
 匹配与导出：
