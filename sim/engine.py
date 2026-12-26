@@ -458,6 +458,15 @@ class Battle:
             return False
         if "col_in" in cond and unit.cell % 3 not in cond["col_in"]:
             return False
+        if "target_lingchu_negative" in cond:
+            t = ctx.get("target")
+            neg = bool(t is not None and (
+                t.dots or t.heal_decay or t.stun > 0
+                or t.flags.get("灵力枷锁", 0) > 0
+                or t.flags.get("超杀封印", 0) > 0
+                or any(k == "taken" and v > 0 for k, v, _ in t.mods)))
+            if neg != bool(cond["target_lingchu_negative"]):
+                return False
         if "target_role_in" in cond:
             t = ctx.get("target")
             if t is None or not any(r in t.role for r in cond["target_role_in"]):

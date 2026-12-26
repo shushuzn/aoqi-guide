@@ -4749,6 +4749,31 @@ def main() -> int:
           cn.flags.get("超能之力") == 0 and cn.flags.get("extra_actions") == 2,
           f"超能之力={cn.flags.get('超能之力')} extra={cn.flags.get('extra_actions')}")
 
+    # 灵初热血（318831）：热血焚火、灵初负面追击与幻梦成真联动
+    bw = Battle(rules, {"own_flags": {"318831": ["幻梦成真"]}},
+                [(5, "318831")], [(3, "319150"), (5, "318792")], max_rounds=1)
+    rx2 = bw.by_side["A"][0]
+    front_b = [u for u in bw.by_side["B"] if u.cell == 3][0]
+    other_b = [u for u in bw.by_side["B"] if u.cell == 5][0]
+    bw._fire("round_start", rx2)
+    check("灵初热血: 幻梦成真后首回合令敌阵同横排首位获得焚火与灵力枷锁",
+          len(front_b.dots) == 1 and front_b.stun == 1 and len(other_b.dots) == 0,
+          f"front_dots={len(front_b.dots)} stun={front_b.stun} other={len(other_b.dots)}")
+    st0 = front_b.stun
+    bw._fire("round_start", rx2)
+    check("灵初热血: 幻梦成真联动只触发一次", front_b.stun == st0,
+          f"stun={front_b.stun}")
+    bw.round = 1
+    front_b.hp = 1e9
+    front_b.shield = 0.0
+    front_b.mods.append(("taken", 0.3, None))
+    hp0 = front_b.hp
+    bw._fire("after_hit", rx2, {"target": front_b, "kind": "normal",
+                                "skill": rx2.spec["normal"], "mult": 2.0, "hp_loss": 0})
+    check("灵初热血: 攻击带灵初负面目标后追25%双攻最大值毁灭伤害",
+          abs((hp0 - front_b.hp) - rx2.top_atk() * 0.25) < 1.0,
+          f"loss={hp0 - front_b.hp:,.0f} exp={rx2.top_atk() * 0.25:,.0f}")
+
     print()
     print()
     if FAILS:

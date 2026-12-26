@@ -29,7 +29,7 @@
   },
   "triggers": [
     {
-      "on": "after_hit",
+      "on": "before_act",
       "cond": {
         "kind": "super"
       },
@@ -41,9 +41,43 @@
           "rounds": 3
         }
       ]
+    },
+    {
+      "on": "after_hit",
+      "cond": {
+        "target_lingchu_negative": true
+      },
+      "do": [
+        {
+          "op": "true_damage",
+          "who": "target",
+          "v": 0.25
+        }
+      ]
+    },
+    {
+      "on": "round_start",
+      "cond": {
+        "flag_pos": "幻梦成真",
+        "once": "rexue_dream_curse"
+      },
+      "do": [
+        {
+          "op": "dot",
+          "who": "enemy_front_same_row",
+          "ratio": 0.75,
+          "rounds": 3
+        },
+        {
+          "op": "stun",
+          "who": "enemy_front_same_row",
+          "n": 1,
+          "turns": 1
+        }
+      ]
     }
   ],
-  "notes": "超杀后给目标[热血焚火]：每个大回合结束吃 75% 双攻最大值的毁灭伤害（这里按无视防御与减伤的直接扣血）。省略：攻击带灵初负面后 25% 双攻毁灭伤害、幻梦成真连锁。",
+  "notes": "整段翻译：普攻/超杀各200%超物攻；超杀出手前令目标获得[热血焚火]（3个己阵完整回合，每完整回合结束吃自身75%双攻最大值毁灭伤害）；攻击带有灵初负面的目标后，令目标受到自身25%双攻最大值毁灭伤害（target_lingchu_negative 识别 dot/疗愈衰减/无法行动/超杀封印/正面受伤提升）；免疫初级负面/控制、非直接伤害为0、气势机制为引擎标准被动。已建模[幻梦成真]联动：持有该 flag 后首个回合开始令敌阵同横排首位获得[热血焚火]3回合并[灵力枷锁]1次出手（按满额220咒缚之力未折减；效果降低时的[超杀封印]分支未建模）。",
   "skills": [
     {
       "cat": "普通技",
