@@ -263,7 +263,10 @@ def fetch_scan(acc: dict, chromium: str | None = None) -> dict:
 
 
 def norm(s: str) -> str:
-    return re.sub(r"\s+", "", str(s or "").strip()).replace("（", "(").replace("）", ")")
+    out = re.sub(r"\s+", "", str(s or "").strip()).replace("（", "(").replace("）", ")")
+    for ch in "•・．‧":
+        out = out.replace(ch, "·")
+    return out
 
 
 def levenshtein(a: str, b: str) -> int:
@@ -285,27 +288,60 @@ def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
     """与 docs/owned.js 的 matchPets 保持同一套匹配规则。"""
     idx = json.load(open(INDEX_FILE, encoding="utf-8"))
     by_name: dict[str, list[str]] = {}
+    by_alias: dict[str, list[str]] = {}
+    by_suffix_base: dict[str, list[str]] = {}
     by_era: dict[str, list[tuple[str, str]]] = {}
+
+    def add_unique(m: dict[str, list[str]], key: str, rid: str) -> None:
+        arr = m.setdefault(key, [])
+        if rid not in arr:
+            arr.append(rid)
+
     for r in idx["rows"]:
         rid = str(r[0])
         key = norm(r[1])
-        by_name.setdefault(key, []).append(rid)
+        add_unique(by_name, key, rid)
+        names_for_match = [key]
+        if len(r) > 8 and r[8]:
+            for alias in str(r[8]).split("|"):
+                ak = norm(alias)
+                if ak:
+                    add_unique(by_alias, ak, rid)
+                    names_for_match.append(ak)
+        for nk in names_for_match:
+            base = re.sub(r"\([^()]*\)$", "", nk)
+            if base and base != nk:
+                add_unique(by_suffix_base, base, rid)
         by_era.setdefault(r[2] or "", []).append((rid, re.sub(r"^\[[^\]]*\]", "", key)))
+
+    cache: dict[str, list[str] | None] = {}
 
     def lookup(name: str):
         key = norm(name)
+        if key in cache:
+            return cache[key]
+        ids = None
         if key in by_name:
-            return by_name[key]
+            ids = by_name[key].copy()
+        elif key in by_alias:
+            ids = by_alias[key].copy()
         stripped = re.sub(r"\(旧\)$", "", key)
-        if stripped != key and stripped in by_name:
-            return by_name[stripped]
-        m = re.match(r"^\[([^\]]+)\]", stripped)
-        era = m.group(1) if m else ""
-        base_name = re.sub(r"^\[[^\]]*\]", "", stripped)
-        cands = [cid for cid, b in by_era.get(era, []) if levenshtein(base_name, b) <= 1]
-        if len(cands) == 1:
-            return cands
-        return None
+        if not ids and stripped != key:
+            if stripped in by_name:
+                ids = by_name[stripped].copy()
+            elif stripped in by_alias:
+                ids = by_alias[stripped].copy()
+        if not ids and stripped in by_suffix_base:
+            ids = by_suffix_base[stripped].copy()
+        if not ids:
+            m = re.match(r"^\[([^\]]+)\]", stripped)
+            era = m.group(1) if m else "历代"
+            base_name = re.sub(r"^\[[^\]]*\]", "", stripped)
+            cands = [cid for cid, b in by_era.get(era, []) if levenshtein(base_name, b) <= 1]
+            if len(cands) == 1:
+                ids = cands
+        cache[key] = ids
+        return ids
 
     owned = set()
     unmatched = []
@@ -322,7 +358,6 @@ def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
         else:
             owned.update(ids)
     return sorted(owned, key=lambda x: int(x)), unmatched
-
 
 def main() -> None:
     global LOGIN_DIR, ACCOUNT_FILE, LAST_SCAN_FILE, OWNED_FILE, POOL_FILE

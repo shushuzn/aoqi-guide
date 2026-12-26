@@ -59,7 +59,8 @@
       .trim()
       .replace(/\s+/g, '')
       .replace(/（/g, '(')
-      .replace(/）/g, ')');
+      .replace(/）/g, ')')
+      .replace(/[•・．‧]/g, '·');
   }
 
   function stripEra(s) {
@@ -93,17 +94,36 @@
       attr: r[3] || '',
       role: r[5] || '',
       power: Number(r[6]) || 0,
+      aliases: String(r[8] || '').split('|').map((x) => x.trim()).filter(Boolean),
     }));
     const byName = new Map();
+    const byAlias = new Map();
+    const bySuffixBase = new Map();
     const byEra = new Map();
+    const addUnique = (map, key, id) => {
+      if (!key) return;
+      if (!map.has(key)) map.set(key, []);
+      const arr = map.get(key);
+      if (!arr.includes(id)) arr.push(id);
+    };
     rows.forEach((r) => {
       const key = normName(r.name);
-      if (!byName.has(key)) byName.set(key, []);
-      byName.get(key).push(r.id);
+      addUnique(byName, key, r.id);
+      const matchNames = [key];
+      r.aliases.forEach((alias) => {
+        const ak = normName(alias);
+        if (!ak) return;
+        addUnique(byAlias, ak, r.id);
+        matchNames.push(ak);
+      });
+      matchNames.forEach((nk) => {
+        const base = nk.replace(/\([^()]*\)$/, '');
+        if (base && base !== nk) addUnique(bySuffixBase, base, r.id);
+      });
       if (!byEra.has(r.era)) byEra.set(r.era, []);
       byEra.get(r.era).push({ id: r.id, base: stripEra(key) });
     });
-    return { rows, byName, byEra };
+    return { rows, byName, byAlias, bySuffixBase, byEra };
   }
 
   function eraOfName(name) {
@@ -123,14 +143,21 @@
       const key = normName(name);
       if (cache.has(key)) return cache.get(key);
       let ids = null;
-      // 1) 精确同名
-      if (idx.byName.has(key)) ids = idx.byName.get(key).slice();
+      const exact = (k) => {
+        if (idx.byName.has(k)) return idx.byName.get(k).slice();
+        if (idx.byAlias.has(k)) return idx.byAlias.get(k).slice();
+        return null;
+      };
+      // 1) 精确同名 / 图鉴别名（如进化链前身名）
+      ids = exact(key);
       // 2) 去掉 (旧) / （旧） 后缀
       const stripped = key.replace(/\(旧\)$/, '');
-      if (!ids && stripped !== key && idx.byName.has(stripped)) ids = idx.byName.get(stripped).slice();
-      // 3) 同时代内，去掉 [时代] 前缀后编辑距离 ≤ 1 且唯一
+      if (!ids && stripped !== key) ids = exact(stripped);
+      // 3) 官方名末尾括号形态（如 不灭者·巴兰 → 不灭者·巴兰(神光)/(神暗)）
+      if (!ids && idx.bySuffixBase.has(stripped)) ids = idx.bySuffixBase.get(stripped).slice();
+      // 4) 同时代内，去掉 [时代] 前缀后编辑距离 ≤ 1 且唯一
       if (!ids) {
-        const era = eraOfName(stripped);
+        const era = eraOfName(stripped) || '历代';
         const base = stripEra(stripped);
         const cands = (idx.byEra.get(era) || []).filter((c) => levenshtein(base, c.base) <= 1);
         if (cands.length === 1) ids = [cands[0].id];

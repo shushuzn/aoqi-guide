@@ -326,6 +326,41 @@ def parse_article(soup: BeautifulSoup) -> dict:
     return d
 
 
+def evolution_aliases(raw_html: str, canonical_name: str) -> list[str]:
+    """从官方图鉴页 title 的「A B C进化图鉴」提取进化链前身名，作为匹配别名。"""
+    m = re.search(r'<title[^>]*>(.*?)</title>', raw_html, re.S | re.I)
+    if not m:
+        return []
+    title = html.unescape(re.sub(r'\s+', ' ', m.group(1))).strip()
+    core = re.sub(r'^奥奇传说', '', title)
+    core = re.sub(r'_?百田.*$', '', core).strip()
+    if '进化图鉴' not in core:
+        return []
+    chain = core.split('进化图鉴', 1)[0]
+    names = [x.strip() for x in re.split(r'[\s/／]+', chain) if x.strip()]
+    if len(names) < 2:
+        return []
+
+    def key(s: str) -> str:
+        k = re.sub(r'\s+', '', str(s or '')).replace('（', '(').replace('）', ')')
+        for ch in '•・．‧':
+            k = k.replace(ch, '·')
+        k = re.sub(r'^\[[^\]]*\]', '', k)
+        return k
+
+    seen = {key(canonical_name)}
+    out: list[str] = []
+    for n in names:
+        if '图鉴' in n or '技能' in n or '奥奇' in n or len(n) > 14:
+            continue
+        k = key(n)
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        out.append(n)
+    return out
+
+
 def parse_page(raw_html: str, list_name: str, page_id: str) -> dict:
     soup = BeautifulSoup(raw_html, 'lxml')
     if soup.select_one('table.tujianTable'):
@@ -361,6 +396,9 @@ def parse_page(raw_html: str, list_name: str, page_id: str) -> dict:
         rec['article'] = d.get('article', '')
     if d.get('img'):
         rec['img'] = d['img']
+    aliases = evolution_aliases(raw_html, nm)
+    if aliases:
+        rec['aliases'] = aliases
     return rec
 
 
@@ -651,8 +689,9 @@ def main() -> int:
         ax = api_by_name.get(norm_name(rec['listName'])) or api_by_name.get(norm_name(rec['name']))
         if ax:
             rec.update(api_fields(ax))
-        if aliases.get(i):
-            rec['aliases'] = aliases[i]
+        merged_aliases = list(dict.fromkeys((aliases.get(i) or []) + (rec.get('aliases') or [])))
+        if merged_aliases:
+            rec['aliases'] = merged_aliases
         if not rec.get('name'):
             no_name += 1
         records.append(rec)
