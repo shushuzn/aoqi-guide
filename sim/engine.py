@@ -206,8 +206,10 @@ class Battle:
         self._link_depth = 0
         self.pending_revives: list = []              # [uid, pct, round] 延迟复活（[时光回溯]）
         self.pending_heals: list = []                # [src_uid, tgt_uid, pct, round] 下回合开始按来源生命上限恢复（[复生]）
+        self.pending_heals_flat: list = []           # [src_uid, tgt_uid, amount, round] 下回合开始恢复固定值（[生命补给·N]）
         self.act_count = {"A": 0, "B": 0}            # 两侧累计出手次数（含连击/连携/通灵出手）
         self.immune_pool = {"A": 0.0, "B": 0.0}      # 因免疫而挡下的攻击倍率累计（%），满 600 触发一次
+        self.soul_immune_pool = {"A": 0.0, "B": 0.0}  # 通灵师 immune_pool 配置的独立免疫累计（%）
 
     # ---------------- 构建 ----------------
     def _make_unit(self, side: str, cell: int, sid: str) -> Unit:
@@ -287,6 +289,24 @@ class Battle:
         if "defender_flag_pos" in cond:
             d = ctx.get("defender")
             if d is None or d.flags.get(cond["defender_flag_pos"], 0) <= 0:
+                return False
+        if "target_flag_pos" in cond:
+            t = ctx.get("target")
+            if t is None or t.flags.get(cond["target_flag_pos"], 0) <= 0:
+                return False
+        if "dead_flag_pos" in cond:
+            d = ctx.get("dead")
+            if d is None or d.flags.get(cond["dead_flag_pos"], 0) <= 0:
+                return False
+        if "killer_flag_pos" in cond:
+            k = ctx.get("killer")
+            if k is None or k.flags.get(cond["killer_flag_pos"], 0) <= 0:
+                return False
+        if "defender_sid_in" in cond:
+            d = ctx.get("defender")
+            want = cond["defender_sid_in"]
+            want = [want] if isinstance(want, str) else list(want)
+            if d is None or d.sid not in want:
                 return False
         if "defender_hp_below" in cond:
             d = ctx.get("defender")
@@ -376,6 +396,10 @@ class Battle:
             role, nr = cond["team_role_count_gte"]
             if sum(1 for x in self.by_side[unit.side] if role in x.role) < int(nr):
                 return False
+        if "team_role_counts_gte" in cond:
+            for role, nr in cond["team_role_counts_gte"]:
+                if sum(1 for x in self.by_side[unit.side] if role in x.role) < int(nr):
+                    return False
         if "team_roles_count_gte" in cond:
             roles, nr = cond["team_roles_count_gte"]
             roles = [roles] if isinstance(roles, str) else list(roles)
@@ -687,6 +711,30 @@ class Battle:
             else:
                 al.sort(key=lambda x: x.cell)
             return al if (op or {}).get("n") is None else al[:n]
+        if who == "team_flag":
+            fname = (op or {}).get("flag", "")
+            al = [x for x in self.allies(unit) if x.flags.get(fname, 0) > 0]
+            if (op or {}).get("order") == "back":
+                al.sort(key=lambda x: -x.cell)
+            else:
+                al.sort(key=lambda x: x.cell)
+            return al if (op or {}).get("n") is None else al[:n]
+        if who == "team_flag_min":
+            fname = (op or {}).get("flag", "")
+            by = (op or {}).get("by_flag", "")
+            al = [x for x in self.allies(unit) if x.flags.get(fname, 0) > 0]
+            al.sort(key=lambda x: (x.flags.get(by, 0), x.cell))
+            return al[:n]
+        if who == "enemy_top_power_role_priority":
+            roles = (op or {}).get("roles") or []
+            fs = self.foes(unit)
+            for role in roles:
+                in_role = [x for x in fs if role in x.role]
+                if in_role:
+                    in_role.sort(key=lambda x: (-x.power, x.cell))
+                    return in_role[:n]
+            fs = sorted(fs, key=lambda x: (-x.power, x.cell))
+            return fs[:n]
         if who == "enemy_front_same_row":
             row = [x for x in self.foes(unit) if x.cell // 3 == unit.cell // 3]
             row.sort(key=lambda x: x.cell)
@@ -874,6 +922,9 @@ class Battle:
         elif kind == "next_round_heal":
             for t in targets:
                 self.pending_heals.append([unit.uid, t.uid, float(op.get("pct", 1.0)), self.round + 1])
+        elif kind == "next_round_heal_flat":
+            for t in targets:
+                self.pending_heals_flat.append([unit.uid, t.uid, float(op.get("v", 0.0)), self.round + 1])
         elif kind == "heal_decay":
             for t in targets:
                 t.heal_decay.append([float(op.get("pct", 0.0)), unit.max_hp, int(op.get("n", 1))])
@@ -934,6 +985,22 @@ class Battle:
                 t.hp -= float(op["v"])
                 if t.hp <= 0:
                     self._kill(t)
+        elif kind == "sacrifice_shield_flags":
+            # 献祭己阵带 from_flag 的存活友军全部当前生命值，令带 to_flag 的存活友军合计获得等量灵盾（均分）
+            f_from = op.get("from_flag", "")
+            f_to = op.get("to_flag", "")
+            srcs = [a for a in self.allies(unit) if a.flags.get(f_from, 0) > 0]
+            recips = [a for a in self.allies(unit) if a.flags.get(f_to, 0) > 0]
+            if srcs and recips:
+                total = sum(max(0.0, a.hp) for a in srcs)
+                if total > 0:
+                    each = total / len(recips)
+                    for r in recips:
+                        r.shield += each
+                    self._log(f"R{self.round} {unit.name} 献祭[{f_from}]×{len(srcs)} → [{f_to}] 灵盾合计 {total:,.0f}")
+                for a in srcs:
+                    a.hp = 0.0
+                    self._kill(a)
         elif kind == "flat_taken":
             for t in targets:
                 t.mods.append(("flat_taken", float(op["v"]), self._until(op)))
@@ -1247,6 +1314,18 @@ class Battle:
             for a in self.by_side[dfd.side]:
                 if a.alive:
                     self._fire("immune_pool_full", a, {"src": dfd})
+        sm = self._soul_master(dfd.side)
+        cfg = sm.soul_cfg if (sm and sm.alive and sm.soul_cfg) else None
+        pool_cfg = cfg.get("immune_pool") if cfg else None
+        if pool_cfg:
+            thr = float(pool_cfg.get("threshold", 600))
+            gain = int(pool_cfg.get("soul_gain", 0))
+            self.soul_immune_pool[dfd.side] = self.soul_immune_pool.get(dfd.side, 0.0) + float(mult) * 100.0
+            while self.soul_immune_pool[dfd.side] >= thr:
+                self.soul_immune_pool[dfd.side] -= thr
+                if gain:
+                    self._gain_soul(dfd.side, gain)
+                self._fire("soul_immune_pool_full", sm, {"src": dfd})
 
     def _hit(self, att: Unit, dfd: Unit, skill: dict, kind: str = "normal") -> None:
         if not dfd.alive:
@@ -1301,6 +1380,12 @@ class Battle:
         if dfd.hp <= 0:
             self._kill(dfd, att)
         if dfd.alive:
+            # [免疫之力] 等：累计失去 1 个生命上限的生命值触发一次
+            pool = float(dfd.used.get("_loss_pool", 0.0)) + max(0.0, rest)
+            while dfd.alive and pool >= dfd.max_hp:
+                pool -= dfd.max_hp
+                self._fire("loss_pool_full", dfd, {"loss": rest})
+            dfd.used["_loss_pool"] = pool
             self._fire("after_damaged", dfd,
                        {"attacker": att, "elem": elem, "kind": kind, "skill": skill, "mult": mult,
                         "hp_loss": rest})
@@ -1353,10 +1438,10 @@ class Battle:
                 u.used["fdg:" + fname] = 1
                 a.flags[cfg["name"]] = a.flags.get(cfg["name"], 0) + int(cfg.get("per", 1))
         for x in self.foes(u):
-            self._fire("enemy_death", x, {"dead": u})
+            self._fire("enemy_death", x, {"dead": u, "killer": killer})
         for x in self.by_side[u.side]:
             if x.alive:
-                self._fire("ally_death", x, {"dead": u})
+                self._fire("ally_death", x, {"dead": u, "killer": killer})
         self._fire("on_death", u)
         # 己阵首次死亡 → 通灵之魂 +2（[轮回跃境]：改为 +4 并消耗）
         sm = self._soul_master(u.side)
@@ -1517,6 +1602,14 @@ class Battle:
                     self._log(f"R{self.round} {t.name}[{t.side}] 复生 ({amt:,.0f})")
                     self._fire("after_revive", t)
                 else:
+                    t.hp = min(t.max_hp, t.hp + amt)
+                    self._fire("after_heal", t, {"src": src})
+        for ent in list(self.pending_heals_flat):
+            src_uid, tgt_uid, amt, rnd = ent
+            if self.round >= rnd:
+                self.pending_heals_flat.remove(ent)
+                src, t = self.units[src_uid], self.units[tgt_uid]
+                if t.alive:
                     t.hp = min(t.max_hp, t.hp + amt)
                     self._fire("after_heal", t, {"src": src})
         for u in list(self.units):

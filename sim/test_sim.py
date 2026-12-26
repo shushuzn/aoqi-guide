@@ -2944,6 +2944,144 @@ def main() -> int:
           dd.flags.get("天灾肆虐") == 2 and abs((hp0 - foe.hp) - 0.5 * dd.top_atk()) < 10,
           f"{dd.flags.get('天灾肆虐')} {hp0 - foe.hp} vs {0.5 * dd.top_atk()}")
 
+    # --- 第 15 批：15 只整段建模 + 新引擎机制 ---
+    batch15 = ["320510", "319314", "319313", "319278", "318877", "322426", "321297",
+               "321260", "320929", "320767", "320764", "320763", "320700", "320699", "320697"]
+    check("models: 第 15 批已入 models/", all(x in sp for x in batch15))
+    check("models: 第 15 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch15))
+
+    # 319314 御界次元·龙尊：第 1 回合普攻 2 次，第 2 回合超杀 3 次
+    b = Battle(rules, {}, [(0, "319314")], [(0, "321760")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    lg = [u for u in b.units if u.sid == "319314" and u.side == "A"][0]
+    b.round = 1
+    b._take_turn(lg)
+    n1 = [l for l in b.logs if "御界次元·龙尊" in l and "→" in l and l.startswith("R1 ")]
+    b.logs.clear()
+    b.round = 2
+    b._take_turn(lg)
+    n2 = [l for l in b.logs if "御界次元·龙尊" in l and "→" in l and l.startswith("R2 ")]
+    check("御界次元·龙尊: 普攻连续 2 次、超杀连续 3 次", len(n1) == 2 and len(n2) == 3,
+          f"{len(n1)} {len(n2)}")
+
+    # 319278 我自不动：英雄技双职业条件、站位最前/最后贴标记、献祭转盾与连携储备
+    b = Battle(rules, {},
+               [(4, "319278"), (0, "321260"), (1, "320929"), (2, "319314"), (3, "321297")],
+               [(4, "320511")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    wbd = [u for u in b.units if u.sid == "319278"][0]
+    sm = [u for u in b.units if u.sid == "321260"][0]
+    cs = [u for u in b.units if u.sid == "320929"][0]
+    lg2 = [u for u in b.units if u.sid == "319314"][0]
+    le2 = [u for u in b.units if u.sid == "321297"][0]
+    for u in b.by_side["A"]:
+        b._fire("battle_start", u)
+    check("我自不动: 神速/神攻各≥2 触发，最前 2 神速获[葬神不息]、最后 2 神攻获[命尽无常]",
+          sm.flags.get("葬神不息") == 1 and cs.flags.get("葬神不息") == 1
+          and lg2.flags.get("命尽无常") == 1 and le2.flags.get("命尽无常") == 1,
+          f"{sm.flags} {cs.flags} {lg2.flags} {le2.flags}")
+    check("我自不动: 英雄技属性效果 TEAM_BUFF",
+          abs(wbd.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and abs(wbd.mod_sum("taken", 1) + 0.2) < 1e-6)
+    hp_sum = sm.hp + cs.hp
+    lg2.shield = 0; le2.shield = 0
+    b.round = 1
+    b._fire("after_act", wbd, {"kind": "normal", "target": None, "targets": []})
+    check("我自不动: 完整出手后献祭[葬神不息]转盾给[命尽无常]并给最少连携储备者+1",
+          not sm.alive and not cs.alive
+          and abs(lg2.shield + le2.shield - hp_sum) < 10
+          and (lg2.flags.get("连携储备", 0) + le2.flags.get("连携储备", 0)) == 1
+          and len(wbd.used) >= 0,
+          f"盾={lg2.shield:.0f}+{le2.shield:.0f} hp={hp_sum:.0f} 储备={lg2.flags.get('连携储备')}/{le2.flags.get('连携储备')}")
+    check("我自不动: 献祭前已给[葬神不息]挂了下回合生命补给 20 万",
+          len(b.pending_heals_flat) == 2, str(len(b.pending_heals_flat)))
+
+    # 引擎 next_round_heal_flat：下回合开始给带 flag 的存活友军恢复固定值
+    b = Battle(rules, {}, [(4, "319278"), (0, "321260"), (1, "320929"), (2, "319314"), (3, "321297")],
+               [(4, "320511")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    wbd = [u for u in b.units if u.sid == "319278"][0]
+    sm = [u for u in b.units if u.sid == "321260"][0]
+    for u in b.by_side["A"]:
+        b._fire("battle_start", u)
+    sm.hp = 100.0
+    b._do_op({"op": "next_round_heal_flat", "who": "team_flag", "flag": "葬神不息", "v": 200000},
+             wbd, {}, "test_heal_flat")
+    b.round = 2
+    b._round_start()
+    check("引擎: next_round_heal_flat 下回合开始恢复固定 20 万",
+          abs(sm.hp - 200100.0) < 1, str(sm.hp))
+
+    # 321297 静海聆潮·雷：进战按职业优先贴[决战之敌]，攻击前对带标记者获固伤提升 3000
+    b = Battle(rules, {}, [(0, "321297")],
+               [(0, "321260"), (1, "319314"), (2, "320511"), (3, "320764")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    le = [u for u in b.units if u.sid == "321297" and u.side == "A"][0]
+    shield_m = [u for u in b.units if u.sid == "320764" and u.side == "B"][0]
+    spd_e = [u for u in b.units if u.sid == "321260" and u.side == "B"][0]
+    b._fire("battle_start", le)
+    check("静海聆潮·雷: 进战优先给敌阵神盾贴[决战之敌]",
+          shield_m.flags.get("决战之敌") == 1 and spd_e.flags.get("决战之敌", 0) == 0,
+          f"{shield_m.flags} {spd_e.flags}")
+    b.round = 1
+    b._fire("before_act", le, {"kind": "normal", "target": shield_m, "targets": [shield_m]})
+    check("静海聆潮·雷: 攻击带[决战之敌]前获[固伤提升·3000]",
+          abs(le.mod_sum("flat", 1) - 3000) < 1e-6, str(le.mod_sum("flat", 1)))
+
+    # 320700 茜茜：有灵初王者龙炎时第 1 回合女仆助力、龙炎受击 3 次→连携+回气储备、首次超杀全阵固伤降低
+    rr = {"spirits": dict(sp)}
+    rr["spirits"]["320662"] = {
+        "name": "[灵初]燎狮王者·龙炎", "attr": "神火", "role": "神攻",
+        "stats": dict(sp["319314"]["stats"]), "normal": sp["319314"]["normal"],
+        "super": sp["319314"]["super"],
+    }
+    b = Battle(rr, {}, [(0, "320700"), (1, "320662")], [(4, "320511")], max_rounds=2)
+    xx = [u for u in b.units if u.sid == "320700"][0]
+    ly = [u for u in b.units if u.sid == "320662"][0]
+    foe = [u for u in b.units if u.sid == "320511"][0]
+    b.round = 1
+    b._fire("battle_start", xx)
+    for _ in range(3):
+        b._fire("ally_damaged", xx, {"defender": ly, "attacker": foe})
+    check("茜茜: 龙炎累计受击 3 次获[连携]+[回气储备]",
+          xx.used.get("_links") == 1 and xx.flags.get("回气储备") == 1,
+          f"{xx.used.get('_links')} {xx.flags.get('回气储备')}")
+    b._fire("after_act", xx, {"kind": "super", "target": None, "targets": []})
+    check("茜茜: 首次超杀令己阵获[固伤降低·5000]",
+          all(u.mod_sum("flat_taken", 1) == 5000 for u in b.by_side["A"]),
+          str([u.mod_sum("flat_taken", 1) for u in b.by_side["A"]]))
+
+    # 320699 女帝：500% 免疫累计回 8 魂 + 每累计失 100% 生命触发回气储备/连击（每回合至多 3 次）
+    b = Battle(rules, {}, [(0, "320699")], [(4, "319150")], max_rounds=2)
+    nv = [u for u in b.units if u.sid == "320699"][0]
+    atk_e = [u for u in b.units if u.sid == "319150"][0]
+    b.round = 1
+    nv.soul = 0
+    nv.immune = 5
+    b._consume_immune(nv, atk_e, 2.5, "测试免疫1")
+    b._consume_immune(nv, atk_e, 2.5, "测试免疫2")
+    check("女帝: 己阵免疫累计满 500% 回 8 点通灵之魂", nv.soul == 8, str(nv.soul))
+    for _ in range(5):
+        b._fire("loss_pool_full", nv, {"loss": 1.0})
+    check("女帝: 累计失 100% 生命触发回气储备+额外出手，每大回合至多 3 次",
+          nv.flags.get("回气储备") == 3 and nv.flags.get("extra_actions") == 3,
+          f"{nv.flags.get('回气储备')} {nv.flags.get('extra_actions')}")
+    b.round = 2
+    nv.immune = 0
+    nv.hp = nv.max_hp
+    nv.used["_loss_pool"] = nv.max_hp * 0.99
+    nv.flags.pop("回气储备", None)
+    nv.flags.pop("extra_actions", None)
+    b._hit(atk_e, nv, {"mult": 1.0}, "normal")
+    check("女帝: 受击掉血跨过 100% 生命上限阈值触发 loss_pool_full",
+          nv.flags.get("回气储备") == 1 and nv.flags.get("extra_actions") == 1,
+          f"{nv.flags.get('回气储备')} {nv.flags.get('extra_actions')}")
+
     print()
     print()
     if FAILS:
