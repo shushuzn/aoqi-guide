@@ -201,6 +201,128 @@ def starwheel_pet(raw="0:1|1:0#357:0:0|1:0#351:0:0|1:0#355:0:0|1:0#350:0:0"):
             "petAstrolabeStr": raw}
 
 
+class FakeSourceClient:
+    """最小源兽神觉客户端：模拟定义消耗、源兽库存与 2_44_1/2_44_2 响应。"""
+
+    def __init__(self, pet=None, balances=None, inventory=None, reject=False):
+        self.pet = json.loads(json.dumps(pet or {}))
+        self.balances = dict(balances or {"4:3091": 65728, "8:33": 1023628, "4:3092": 3482, "4:1098": 9827})
+        self.inventory = [dict(x) for x in (inventory if inventory is not None else [])]
+        self.reject = reject
+        self.calls = []
+        self.xt_writes = 0
+        self.star_costs = {
+            1: ["4:3091:120", "8:33:300"],
+            2: ["4:3091:450", "8:33:1500"],
+            3: ["4:3091:1200", "8:33:4500"],
+            4: ["4:3091:1680", "8:33:10500"],
+            5: ["4:3091:2550", "8:33:19200"],
+            6: ["4:3091:1500", "8:33:9000"],
+            7: ["4:3091:1500", "8:33:9000"],
+        }
+        self.stage_costs = {
+            1: ["24:95:1:1"],
+            2: ["24:95:1:1"],
+            3: ["24:95:1:1"],
+            4: ["4:3092:100", "4:1098:150"],
+        }
+        self.names = {"4:3091": "神觉源灵", "8:33": "金豆", "4:3092": "神觉水晶",
+                      "4:1098": "潜能果", "24:95": "神·星座源兽"}
+
+    def slot(self):
+        return self.pet["petSacredEquipment"]["slots"][0]
+
+    def _deduct(self, raw):
+        mod = load_mod()
+        mtype, mid, num, reserve = mod.parse_source_material(raw)
+        if mtype == 24:
+            matches = sorted([x for x in self.inventory if x["defineId"] == mid],
+                             key=lambda x: (x["level"], x["id"]))
+            for item in matches[:num]:
+                self.inventory.remove(item)
+        else:
+            key = f"{mtype}:{mid}"
+            self.balances[key] = self.balances.get(key, 0) - num
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args, kwargs))
+        if (service, method) == ("PetDataService", "getMyPets"):
+            return {"ok": True, "value": [json.loads(json.dumps(self.pet))]}
+        if (service, method) == ("SacredEquipmentService", "getStarUpgradeMaterial"):
+            return {"ok": True, "value": list(self.star_costs.get(int(args[1]), []))}
+        if (service, method) == ("SacredEquipmentService", "getStageUpgradeMaterial"):
+            return {"ok": True, "value": list(self.stage_costs.get(int(args[2]), []))}
+        if (service, method) in (("MoneyService", "getMoneyByMoneytpye"),
+                                 ("ItemService", "getMyItemQuantityById")):
+            prefix = "8" if service == "MoneyService" else "4"
+            return {"ok": True, "value": self.balances.get(f"{prefix}:{int(args[0])}", 0)}
+        if (service, method) in (("MoneyService", "getMaterialById"),
+                                 ("ItemService", "getMaterialById")):
+            prefix = "8" if service == "MoneyService" else "4"
+            key = f"{prefix}:{int(args[0])}"
+            return {"ok": True, "value": {"id": int(args[0]), "name": self.names.get(key, "")}}
+        if (service, method) == ("Equipment4PetItemService", "getMaterialById"):
+            key = f"24:{int(args[0])}"
+            return {"ok": True, "value": {"id": int(args[0]), "name": self.names.get(key, "")}}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        import re
+        if "getAllEquipmentArr" in js:
+            m = re.search(r'new Set\((\[[^\]]*\])\)', js)
+            ids = json.loads(m.group(1)) if m else []
+            return [dict(x) for x in self.inventory if x["defineId"] in ids]
+        if "2_44_1" in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            typ = int(re.search(r'"type":\s*(\d+)', js).group(1))
+            slot = self.slot()
+            cur = int(slot["starLevel"])
+            max_level = int(slot["maxStarLevel"])
+            target = max_level if typ == 1 else min(cur + 1, max_level)
+            for level in range(cur, target):
+                for raw in self.star_costs.get(level, []):
+                    self._deduct(raw)
+            slot["starLevel"] = target
+            self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + 600 * (target - cur)
+            return {"ok": True, "params": {"r": 1}}
+        if "2_44_2" in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 99}}
+            typ = int(re.search(r'"type":\s*(\d+)', js).group(1))
+            slot = self.slot()
+            cur = int(slot["stageLevel"])
+            max_level = int(slot["maxStageLevel"])
+            to_level = int(re.search(r'"toLevel":\s*(\d+)', js).group(1))
+            target = max_level if typ == 1 else to_level
+            for level in range(cur, target):
+                for raw in self.stage_costs.get(level, []):
+                    self._deduct(raw)
+            slot["stageLevel"] = target
+            self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + 300 * (target - cur)
+            return {"ok": True, "params": {"r": 1}}
+        return {"ok": False, "error": "unexpected eval"}
+
+
+def source_pet():
+    return {"id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 2480,
+            "petSacredEquipment": {"slotLength": 1, "slots": [{
+                "defineId": 1095, "equipmentName": "神·星座源兽",
+                "starUpgradePlanId": 1, "stageUpgradePlanId": 7,
+                "starLevel": 1, "stageLevel": 1, "maxStarLevel": 8, "maxStageLevel": 5,
+                "sacredEquipmentInfo": {"defineId": 1095, "name": "神·星座源兽",
+                                         "sourceId": "95", "maxStarLevel": 8, "maxStageLevel": 5}
+            }]}}
+
+
+def source_inventory(n=2):
+    items = [{"id": 11, "defineId": 95, "level": 1}, {"id": 10, "defineId": 95, "level": 2},
+             {"id": 12, "defineId": 95, "level": 1}]
+    return items[:n]
+
+
 def test_compute_target_level():
     mod = load_mod()
     assert mod.compute_target_level(1, "one") == 2
@@ -459,6 +581,96 @@ def test_starwheel_server_reject_no_retry():
     print("  ok  星轮服务端拒绝时停止且不重试")
 
 
+def test_source_plan_and_blocks():
+    mod = load_mod()
+    pet = source_pet()
+    names = {"4:3091": "神觉源灵", "8:33": "金豆", "4:3092": "神觉水晶", "4:1098": "潜能果",
+             "24:95": "神·星座源兽"}
+    star = mod.make_source_plan(pet, "star", "step", ["4:3091:120", "8:33:300"],
+                                {"4:3091": 1000, "8:33": 1000}, names, [])
+    assert star["feasible"] is True and star["targetLevel"] == 2
+    assert star["materials"][0]["need"] == 120 and star["materials"][0]["name"] == "神觉源灵"
+    max_costs = []
+    for costs in (["4:3091:120", "8:33:300"], ["4:3091:450", "8:33:1500"],
+                  ["4:3091:1200", "8:33:4500"], ["4:3091:1680", "8:33:10500"],
+                  ["4:3091:2550", "8:33:19200"], ["4:3091:1500", "8:33:9000"],
+                  ["4:3091:1500", "8:33:9000"]):
+        max_costs.extend(costs)
+    starmax = mod.make_source_plan(pet, "star", "max", max_costs,
+                                   {"4:3091": 10000, "8:33": 60000}, names, [])
+    assert starmax["feasible"] is True and starmax["targetLevel"] == 8
+    assert starmax["materials"][0]["need"] == 9000 and starmax["materials"][1]["need"] == 54000
+    poor = mod.make_source_plan(pet, "star", "step", ["4:3091:120", "8:33:300"],
+                                {"4:3091": 10, "8:33": 1000}, names, [])
+    assert poor["feasible"] is False and "神觉源灵不足" in poor["errors"][0]
+    missing = mod.make_source_plan(pet, "stage", "step", ["24:95:1:1"], {}, names, [])
+    assert missing["feasible"] is False and "神·星座源兽不足" in missing["errors"][0]
+    stage = mod.make_source_plan(pet, "stage", "step", ["24:95:1:1"], {}, names, source_inventory(2))
+    assert stage["feasible"] is True and stage["sourceIds"] == ["95:1"]
+    stage_max = mod.make_source_plan(pet, "stage", "max",
+                                     ["24:95:1:1", "24:95:1:1", "24:95:1:1", "4:3092:100", "4:1098:150"],
+                                     {"4:3092": 1000, "4:1098": 1000}, names, source_inventory(3))
+    assert stage_max["feasible"] is True and stage_max["targetLevel"] == 5
+    assert len(stage_max["sourceIds"]) == 3
+    stage_short = mod.make_source_plan(pet, "stage", "max",
+                                       ["24:95:1:1", "24:95:1:1", "24:95:1:1", "4:3092:100", "4:1098:150"],
+                                       {"4:3092": 1000, "4:1098": 1000}, names, source_inventory(2))
+    assert stage_short["feasible"] is False and "神·星座源兽不足" in stage_short["errors"][0]
+    print("  ok  源兽升星 / 升阶计划、材料汇总与资源不足阻断")
+
+
+def test_source_preview_does_not_write():
+    mod = load_mod()
+    client = FakeSourceClient(pet=source_pet())
+    out = mod.run_source_task(client, 9, "star", "step", apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False
+    assert out["plan"]["targetLevel"] == 2 and client.xt_writes == 0
+    print("  ok  源兽只读预览不调用写接口")
+
+
+def test_source_star_apply_and_readback():
+    mod = load_mod()
+    client = FakeSourceClient(pet=source_pet())
+    out = mod.run_source_task(client, 9, "star", "step", apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["starLevel"] == 2 and out["delta"]["starLevel"] == 1
+    assert out["delta"]["materials"] == {"4:3091": -120, "8:33": -300}
+    assert client.xt_writes == 1
+    print("  ok  源兽升星写入一次并回读星级 / 战力 / 材料变化")
+
+
+def test_source_stage_apply_and_readback():
+    mod = load_mod()
+    client = FakeSourceClient(pet=source_pet(), inventory=source_inventory(2))
+    out = mod.run_source_task(client, 9, "stage", "step", apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["stageLevel"] == 2 and out["delta"]["stageLevel"] == 1
+    assert out["delta"]["materials"] == {"24:95": -1}
+    assert len(client.inventory) == 1 and client.xt_writes == 1
+    print("  ok  源兽升阶消耗一只同名源兽并回读阶数 / 战力变化")
+
+
+def test_source_stage_max_apply_and_readback():
+    mod = load_mod()
+    client = FakeSourceClient(pet=source_pet(), inventory=source_inventory(3))
+    out = mod.run_source_task(client, 9, "stage", "max", apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["stageLevel"] == 5 and out["delta"]["stageLevel"] == 4
+    assert out["delta"]["materials"] == {"24:95": -3, "4:3092": -100, "4:1098": -150}
+    assert len(client.inventory) == 0 and client.xt_writes == 1
+    print("  ok  源兽升阶 max 消耗多只源兽与升阶材料并回读")
+
+
+def test_source_server_reject_no_retry():
+    mod = load_mod()
+    client = FakeSourceClient(pet=source_pet(), reject=True)
+    out = mod.run_source_task(client, 9, "star", "step", apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "拒绝" in out["errors"][0] and client.xt_writes == 1
+    assert client.balances["4:3091"] == 65728 and client.balances["8:33"] == 1023628
+    print("  ok  源兽服务端拒绝时停止且不重试")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -480,6 +692,12 @@ def main():
     test_starwheel_apply_and_readback()
     test_starwheel_second_step_uses_next_trace_define()
     test_starwheel_server_reject_no_retry()
+    test_source_plan_and_blocks()
+    test_source_preview_does_not_write()
+    test_source_star_apply_and_readback()
+    test_source_stage_apply_and_readback()
+    test_source_stage_max_apply_and_readback()
+    test_source_server_reject_no_retry()
     print("全部通过 ✓")
 
 
