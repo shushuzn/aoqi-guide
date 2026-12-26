@@ -4681,6 +4681,36 @@ def main() -> int:
           lj2.hp == lj2.max_hp,
           f"暗黑alive={an.alive} hp={an.hp:,.0f} 炼金hp={lj2.hp:,.0f}/{lj2.max_hp:,.0f}")
 
+    # 天兔座：精英狩猎模式与天兔猎鹰累计触发
+    bs = Battle(rules, {"modes": ["精英狩猎"]}, [(0, "319244")], [(4, "319150")],
+                max_rounds=1)
+    tt = bs.by_side["A"][0]
+    elite_f = bs.by_side["B"][0]
+    elite_f.flags["精英"] = 1
+    elite_f.st["ma"] = 1000.0
+    elite_f.st["pa"] = 1000.0
+    for u in bs.units:
+        bs._fire("battle_start", u)
+    check("天兔座: 精英狩猎模式开战获得狩猎专精与天兔猎鹰",
+          tt.flags.get("狩猎专精") == 1 and tt.flags.get("天兔猎鹰") == 1,
+          f"flags={tt.flags}")
+    tt.hp = 1e12
+    tt.shield = 0.0
+    sk2 = dict(elite_f.spec["normal"], mult=2.0)
+    bs._hit(elite_f, tt, sk2, "normal")
+    bs._hit(elite_f, tt, sk2, "normal")
+    check("天兔座: 累计受到精英400%倍率攻击后获30%基础生命灵盾并永久伤害+30%",
+          abs(tt.shield - tt.base_life * 0.3) < 1.0 and
+          any(k == "dealt" and abs(v - 0.3) < 1e-9 for k, v, _ in tt.mods),
+          f"shield={tt.shield:,.0f}/{tt.base_life * 0.3:,.0f} mods={tt.mods}")
+    bt = Battle(rules, {"modes": []}, [(0, "319244")], [(4, "319150")], max_rounds=1)
+    tt2 = bt.by_side["A"][0]
+    for u in bt.units:
+        bt._fire("battle_start", u)
+    check("天兔座: 非精英玩法不获得狩猎专精/天兔猎鹰",
+          not tt2.flags.get("狩猎专精") and not tt2.flags.get("天兔猎鹰"),
+          f"flags={tt2.flags}")
+
     print()
     print()
     if FAILS:

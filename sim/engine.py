@@ -369,6 +369,13 @@ class Battle:
             att = ctx.get("attacker")
             if att is None or att.flags.get(cond["attacker_flag_pos"], 0) <= 0:
                 return False
+        if "attacker_flag" in cond:
+            att = ctx.get("attacker")
+            if att is None or att.flags.get(cond["attacker_flag"], 0) <= 0:
+                return False
+        if "stage_mode" in cond:
+            if cond["stage_mode"] not in (self.stage.get("modes") or []):
+                return False
         if "target_flag_pos" in cond:
             t = ctx.get("target")
             if t is None or t.flags.get(cond["target_flag_pos"], 0) <= 0:
@@ -1030,6 +1037,21 @@ class Battle:
                     t.st[k] = old * float(v)
                     if k == "life":
                         t.hp = t.hp * float(v) if t.hp > 0 else t.st[k]
+        elif kind == "hunt_accumulate":
+            if not (ctx.get("attacker") and ctx["attacker"].flags.get("精英", 0) > 0):
+                return
+            per = float(op.get("per", 400))
+            cap = int(op.get("times", 3))
+            acc = float(unit.used.get("狩猎累计", 0.0)) + float(ctx.get("mult", 0.0)) * 100.0
+            done = int(unit.used.get("狩猎触发", 0))
+            while acc + 1e-9 >= per and done < cap:
+                acc -= per
+                done += 1
+                unit.shield += unit.base_life * float(op.get("shield_pct", 0.3))
+                unit.mods.append(("dealt", float(op.get("dealt", 0.3)), None))
+                self._log(f"R{self.round} [天兔猎鹰]{unit.name}[{unit.side}] 第{done}次：+{float(op.get('shield_pct', 0.3)):.0%}生命上限灵盾，伤害提升+{float(op.get('dealt', 0.3)):.0%}")
+            unit.used["狩猎累计"] = acc
+            unit.used["狩猎触发"] = done
         elif kind == "defense_shield":
             for t in targets:
                 if not t.alive:
