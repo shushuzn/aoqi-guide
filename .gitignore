@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .spirits-cache/
 .avatars-cache/
+.aoqi-login/
+aoqi-owned.json
+aoqi-own-pool.json

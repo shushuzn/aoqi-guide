@@ -59,7 +59,8 @@ python3 -m http.server 8080 --directory docs
 ├── scripts/
 │   ├── archive_spirits.py   # 精灵图鉴全量抓取 / 解析 / 构建脚本（含头图 WebP 转存，可重跑）
 │   ├── archive_avatars.py   # 用 BWiki 半身像生成「截图识精灵」头像指纹库（可重跑）
-│   └── export_modeled.py    # 从 sim/models 导出已建模精灵 id 列表（「我的精灵」候选池用）
+│   ├── export_modeled.py    # 从 sim/models 导出已建模精灵 id 列表（「我的精灵」候选池用）
+│   └── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵（本地可选，凭据不入库）
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
 │   ├── engine.py            # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
 │   ├── models/<sid>.json    # 每只精灵一份模型：整段技能原文 + 可执行模型
@@ -170,6 +171,21 @@ python3 scripts/archive_spirits.py --offline  # 不联网，用 .spirits-cache/ 
 2. 在 `docs/owned.html` 把「扫描拥有的精灵」按钮拖到浏览器书签栏（或复制页上的控制台代码，在游戏页 F12 → Console 粘贴回车），回到游戏页点一下书签。
 3. 脚本通过游戏页里的 `AQLib.ServiceContainer` 读取 `PetDataService` 的精灵背包（`getMyPets`，租赁精灵自动排除）与 `PetWarehouseService` 的精灵仓库（`viewAllPetInWarehouse`），下载 `aoqi-owned.json`。
 4. 回到 `docs/owned.html` 导入 `aoqi-owned.json`（只保存在本机 `localStorage`）。之后 `spirits.html` 的卡片与详情会标「已拥有」，工具栏可勾选「只看已拥有」；`?owned=1` 可直接打开已拥有筛选。
+
+### 保存账号自动扫描（可选，本地使用）
+
+不想每次都手动拖书签，可以用 `scripts/aoqi-scan.py` 保存账号回调凭据并自动换新会话扫描（依赖 `playwright` 与 Chromium）：
+
+```sh
+# 首次：从已扫码登录过的 Chromium History 提取并保存 QQ 登录回调凭据，随后立即扫描
+python3 scripts/aoqi-scan.py --bind-history --history /path/to/Chrome/Default/History
+# 之后：用保存的凭据换新 h5_auth_sid，无头扫描并更新 aoqi-owned.json / aoqi-own-pool.json
+python3 scripts/aoqi-scan.py
+```
+
+- 凭证保存在 `.aoqi-login/account.json`（权限 600，含 `secretCode` 等登录凭据，已由 `.gitignore` 忽略），**不要提交到仓库**。
+- 可用 `--login-dir` / `--out-dir` / `--chromium`（或环境变量 `AOQI_LOGIN_DIR` / `AOQI_OUT_DIR` / `AOQI_CHROMIUM`）覆盖默认路径；默认扫描输出到仓库根目录的 `aoqi-owned.json` 与 `aoqi-own-pool.json`，这两个文件同样不入库。
+- 若登录凭据失效，重新扫码登录后执行一次 `--bind-history` 即可更新。
 
 匹配与导出：
 
