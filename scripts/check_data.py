@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验仓库内 JSON 数据文件可正常解析，避免损坏数据进入 Pages 或求解器。
+"""校验仓库内 JSON 数据、静态站点引用与图鉴数据一致性。
 
 用法::
 
@@ -7,12 +7,15 @@
 """
 from __future__ import annotations
 
+import glob
 import json
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN_DIRS = ('docs/data', 'sim/models', 'sim/stages')
+REF_RE = re.compile(r'''(?:href|src)\s*=\s*["']([^"']+)["']''', re.IGNORECASE)
 
 
 def iter_json_files():
@@ -27,21 +30,122 @@ def iter_json_files():
                     yield os.path.join(dirpath, name)
 
 
-def main() -> int:
-    checked = 0
+def check_json_files() -> int:
     failed = 0
     for path in iter_json_files():
-        checked += 1
         try:
             with open(path, 'r', encoding='utf-8') as fh:
                 json.load(fh)
         except Exception as exc:
             failed += 1
             print(f'JSON 校验失败：{os.path.relpath(path, ROOT)}：{exc}')
-    if failed:
-        print(f'失败 {failed} 个文件（共检查 {checked} 个）')
+    return failed
+
+
+def load_json(rel: str):
+    with open(os.path.join(ROOT, rel), 'r', encoding='utf-8') as fh:
+        return json.load(fh)
+
+
+def check_site_data() -> int:
+    """核对索引、分桶、头图与派生指纹/补丁数据的引用关系。"""
+    failed = 0
+    index_path = os.path.join(ROOT, 'docs', 'data', 'spirits-index.json')
+    if not os.path.exists(index_path):
+        return 0
+
+    idx = load_json('docs/data/spirits-index.json')
+    rows = idx.get('rows') or []
+    bucket_size = int(idx.get('bucketSize') or 2500)
+    if 'count' in idx and idx['count'] != len(rows):
+        print(f"索引计数不一致：count={idx['count']}，rows={len(rows)}")
+        failed += 1
+
+    index_ids = [str(row[0]) for row in rows]
+    if len(set(index_ids)) != len(index_ids):
+        print('索引存在重复精灵 id')
+        failed += 1
+    index_id_set = set(index_ids)
+
+    buckets = {}
+    for path in sorted(glob.glob(os.path.join(ROOT, 'docs', 'data', 'spirits', '*.json'))):
+        if os.path.basename(path) == 'api-extra.json':
+            continue
+        data = load_json(os.path.relpath(path, ROOT))
+        bucket_id = str(data.get('bucket'))
+        if bucket_id in buckets:
+            print(f'分桶重复：{bucket_id}')
+            failed += 1
+        buckets[bucket_id] = data.get('items') or []
+
+    bucket_ids = set()
+    for sid in index_ids:
+        bucket_id = str(int(sid) // bucket_size)
+        bucket = buckets.get(bucket_id)
+        if bucket is None:
+            print(f'缺少分桶文件：{sid} -> {bucket_id}.json')
+            failed += 1
+            continue
+        item = next((it for it in bucket if str(it.get('id')) == sid), None)
+        if item is None:
+            print(f'分桶内缺少索引精灵：{sid}')
+            failed += 1
+            continue
+        thumb = item.get('thumb')
+        if not thumb or not os.path.exists(os.path.join(ROOT, 'docs', 'data', thumb)):
+            print(f'缺少精灵头图：{sid} -> {thumb!r}')
+            failed += 1
+
+    for bucket_id, items in buckets.items():
+        for item in items:
+            bucket_ids.add(str(item.get('id')))
+    extras = bucket_ids - index_id_set
+    if extras:
+        print(f'分桶存在索引外精灵：{sorted(extras)[:10]}')
+        failed += 1
+
+    avatars_path = os.path.join(ROOT, 'docs', 'data', 'spirits-avatars.json')
+    if os.path.exists(avatars_path):
+        avatars = load_json('docs/data/spirits-avatars.json')
+        av_ids = {str(it.get('id')) for it in avatars.get('items') or []}
+        missing = sorted(av_ids - index_id_set)
+        if missing:
+            print(f'头像指纹库含索引外精灵：{missing[:10]}')
+            failed += 1
+
+    h5_path = os.path.join(ROOT, 'docs', 'data', 'spirits-h5.json')
+    if os.path.exists(h5_path):
+        h5 = load_json('docs/data/spirits-h5.json')
+        missing = sorted(set(h5.get('items') or {}) - index_id_set)
+        if missing:
+            print(f'H5 补充数据含索引外精灵：{missing[:10]}')
+            failed += 1
+
+    for html_path in sorted(glob.glob(os.path.join(ROOT, 'docs', '*.html'))):
+        with open(html_path, 'r', encoding='utf-8') as fh:
+            text = fh.read()
+        for ref in REF_RE.findall(text):
+            if ref.startswith(('http://', 'https://', '//', 'mailto:', 'javascript:', 'data:', '#')):
+                continue
+            target = ref.split('#', 1)[0].split('?', 1)[0]
+            if not target:
+                continue
+            resolved = os.path.normpath(os.path.join(ROOT, 'docs', target))
+            if not os.path.exists(resolved):
+                print(f'HTML 本地引用缺失：{os.path.relpath(html_path, ROOT)} -> {ref}')
+                failed += 1
+
+    return failed
+
+
+def main() -> int:
+    json_failed = check_json_files()
+    site_failed = check_site_data()
+    checked = sum(1 for _ in iter_json_files())
+    if json_failed or site_failed:
+        print(f'校验失败：JSON 错误 {json_failed} 处，站点数据/引用错误 {site_failed} 处')
         return 1
-    print(f'JSON 数据校验通过（{checked} 个文件）')
+    print(f'JSON 与站点数据校验通过（{checked} 个 JSON 文件）')
     return 0
 
 

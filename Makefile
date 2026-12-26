@@ -1,14 +1,20 @@
 PYTHON ?= python3
 RUFF ?= ruff
+NODE ?= node
 SITE_PORT ?= 8080
+JS_FILES := $(wildcard docs/*.js)
 
-.PHONY: check lint compile test data-check serve
+.PHONY: check lint compile js-check test data-check serve
 
 lint:
 	$(RUFF) check .
 
 compile:
 	$(PYTHON) -m compileall -q scripts sim
+
+js-check:
+	@for f in $(JS_FILES); do $(NODE) --check "$$f" || exit 1; done
+	@echo "JS 语法检查通过"
 
 test:
 	$(PYTHON) scripts/test_aoqi_gui.py
@@ -18,7 +24,7 @@ data-check:
 	$(PYTHON) scripts/check_data.py
 	$(PYTHON) scripts/export_modeled.py --check
 
-check: lint compile data-check test
+check: lint compile js-check data-check test
 
 serve:
 	$(PYTHON) -m http.server $(SITE_PORT) --directory docs

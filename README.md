@@ -53,6 +53,8 @@ python3 -m http.server 8080 --directory docs
 ├── Makefile                 # 本地统一校验 / 预览入口
 ├── pyproject.toml           # Ruff 等工程工具配置
 ├── requirements-dev.txt     # 开发工具依赖
+├── requirements-archive.txt # 图鉴归档脚本依赖
+├── requirements-browser.txt # 可视化 / H5 扫描脚本依赖
 ├── sources.md               # 来源与参考清单
 ├── guides/                  # Markdown 版攻略（按板块分篇）
 │   ├── beginner.md
@@ -103,13 +105,14 @@ python3 -m http.server 8080 --directory docs
 
 ## 本地开发与校验
 
-开发工具见 `requirements-dev.txt`（Ruff）；`.github/workflows/ci.yml` 会在推送与 PR 时自动执行同一套检查。
+`requirements-dev.txt` 提供 Ruff，`requirements-archive.txt` 提供归档脚本依赖，`requirements-browser.txt` 提供浏览器自动化依赖；`.github/workflows/ci.yml` 会在推送与 PR 时自动执行同一套检查。
 
 ```sh
 pip install -r requirements-dev.txt
-make check     # Ruff 检查 + 字节码编译 + JSON / 已建模清单校验 + 回归测试
+make check     # Ruff + 字节码编译 + JS 语法 + 数据一致性 + 回归测试
 make test      # 仅运行回归测试
-make lint      # 仅运行 Ruff 正确性检查
+make lint      # 仅运行 Ruff 检查（正确性 + 导入排序）
+make js-check  # 仅检查 docs/*.js 语法（需要 Node.js）
 make serve     # 本地预览 docs/（默认 8080）
 ```
 
@@ -152,7 +155,7 @@ make serve     # 本地预览 docs/（默认 8080）
 ### 更新存档
 
 ```sh
-pip install beautifulsoup4 lxml
+pip install -r requirements-archive.txt
 python3 scripts/fetch_h5_pet.py --offline     # 用 H5 字典缓存重建 docs/data/spirits-h5.json（无需登录）
 python3 scripts/fetch_h5_pet.py               # 用已保存的 H5 账号登录拉取最新字典与进化链缓冲
 python3 scripts/archive_spirits.py            # 增量：刷新列表与数值接口，只抓新增精灵页
@@ -223,7 +226,7 @@ python3 scripts/aoqi-scan.py
 
 需要走游戏内固定流程（例如只操作点名的精灵养成项）时，可用 `scripts/aoqi-gui.py` 复用 `.aoqi-login/account.json` 起一个只监听 `127.0.0.1` 的常驻 Chromium 会话。操作仍是纯可视化的鼠标 / 键盘动作，不调用活动接口；文字断言默认读取 Laya 画面节点的可见文本与坐标（毫秒级），自动过滤屏外与透明节点，不走全屏 OCR。
 
-依赖：`playwright`、Chromium。只有显式请求截图 OCR 区域时才需要 `Pillow` + `tesseract`（含 `chi_sim` 语言包）。
+依赖：`playwright`、Chromium（见 `requirements-browser.txt`）。只有显式请求截图 OCR 区域时才需要 `Pillow` + `tesseract`（含 `chi_sim` 语言包）。
 
 ```sh
 python3 scripts/aoqi-gui.py                       # 默认 http://127.0.0.1:8765
