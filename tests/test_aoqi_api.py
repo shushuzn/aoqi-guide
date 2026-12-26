@@ -113,12 +113,27 @@ def test_events_filter_and_offline_client():
     print("  ok  events 过滤与离线客户端接口元数据")
 
 
+def test_detect_maintenance_message():
+    mod = load_api()
+    text = "夜已经很深了！小奥奇们好好休息，明天才有充足的体力继续探险哦！探险时间：6:00—24:00 周四：6:00—22:00"
+    msg = mod.detect_maintenance_message(text)
+    assert msg and "停服" in msg and "6:00" in msg
+    assert mod.detect_maintenance_message("100% 正在加载游戏，请稍候...") is None
+    assert mod.detect_maintenance_message("") is None
+    urls = ["https://aoqi.100bt.com/h5/js/main~1.js",
+            "https://aoqi.100bt.com/h5/closed/closed~20211126.mix"]
+    assert "停服" in (mod.detect_maintenance_assets(urls) or "")
+    assert mod.detect_maintenance_assets(["https://aoqi.100bt.com/h5/js/main~1.js"]) is None
+    print("  ok  识别夜间停服文案与 closed 停服资源并输出明确停服提示")
+
+
 def main():
     test_catalog_contains_core_interfaces()
     test_parse_cli_arg()
     test_parse_target()
     test_build_request_modes()
     test_events_filter_and_offline_client()
+    test_detect_maintenance_message()
     print("全部通过 ✓")
 
 

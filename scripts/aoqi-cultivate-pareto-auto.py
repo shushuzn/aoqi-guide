@@ -13,6 +13,7 @@ import argparse
 import importlib.util
 import json
 import os
+import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -197,16 +198,20 @@ def main(argv: list[str] | None = None) -> int:
     client = api.AQLibClient(cdp=cdp, headless=bool(args.headless), chromium=chromium,
                              startup_timeout=60, timeout_ms=args.timeout_ms)
     eras = scan.parse_eras(args.eras)
-    with client:
-        state = client.eval(scan.build_scan_js(eras, 0))
-        state["schema"] = "aoqi-cultivation-state/1"
-        state["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        res = run_auto(client, cult, pareto, state, apply=args.apply,
-                       settle_seconds=args.settle, timeout_ms=args.timeout_ms,
-                       max_actions=args.max_actions,
-                       max_talent_per_pet=args.max_talent_per_pet,
-                       max_loops_per_op=args.max_loops_per_op)
-        res["collectedAt"] = state["collectedAt"]
+    try:
+        with client:
+            state = client.eval(scan.build_scan_js(eras, 0))
+            state["schema"] = "aoqi-cultivation-state/1"
+            state["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            res = run_auto(client, cult, pareto, state, apply=args.apply,
+                           settle_seconds=args.settle, timeout_ms=args.timeout_ms,
+                           max_actions=args.max_actions,
+                           max_talent_per_pet=args.max_talent_per_pet,
+                           max_loops_per_op=args.max_loops_per_op)
+            res["collectedAt"] = state["collectedAt"]
+    except RuntimeError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     out_path = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as fh:

@@ -513,6 +513,43 @@ class ServiceProxy:
         return sorted(names)
 
 
+MAINTENANCE_TEXT_MARKERS = ("夜已经很深了", "小奥奇们好好休息", "探险时间")
+MAINTENANCE_MESSAGE = ("游戏当前处于夜间停服时间（页面提示“夜已经很深了”）；"
+                       "探险时间 6:00—24:00，周四 6:00—22:00，请开服后再操作")
+
+
+def detect_maintenance_message(page_text: str) -> str | None:
+    """从页面正文识别奥奇传说夜间停服提示；命中时返回明确的停服说明。"""
+    text = str(page_text or "")
+    if any(marker in text for marker in MAINTENANCE_TEXT_MARKERS):
+        return MAINTENANCE_MESSAGE
+    return None
+
+
+def detect_maintenance_assets(resource_urls) -> str | None:
+    """从已加载资源识别停服画面资源（closed/closed*.mix）。"""
+    for url in resource_urls or []:
+        if "/closed/closed" in str(url):
+            return MAINTENANCE_MESSAGE
+    return None
+
+
+def _page_maintenance_message(page) -> str | None:
+    """检查页面正文与已加载资源，命中夜间停服时返回明确提示。"""
+    try:
+        text = page.evaluate("() => (document.body && document.body.innerText) || ''")
+        msg = detect_maintenance_message(text)
+        if msg:
+            return msg
+    except Exception:
+        pass
+    try:
+        urls = page.evaluate("() => performance.getEntriesByType('resource').map((r) => r.name || '')")
+        return detect_maintenance_assets(urls)
+    except Exception:
+        return None
+
+
 class AQLibClient:
     """已登录游戏页面的接口客户端；默认经 CDP 复用虚拟屏浏览器，不重新登录。"""
 
@@ -574,6 +611,17 @@ class AQLibClient:
                 except Exception as exc:
                     last_err = exc
                     continue
+            for pg in pages:
+                try:
+                    if "aoqi.100bt.com" not in (pg.url or ""):
+                        continue
+                    msg = _page_maintenance_message(pg)
+                    if msg:
+                        raise RuntimeError(msg)
+                except RuntimeError:
+                    raise
+                except Exception:
+                    continue
             time.sleep(0.3)
         detail = f"（{type(last_err).__name__}: {last_err}）" if last_err else ""
         raise RuntimeError(f"{self.cdp} 中没有已就绪的奥奇传说游戏页面{detail}；请先在虚拟屏登录并进入主界面")
@@ -596,14 +644,23 @@ class AQLibClient:
             page = ctx.new_page()
             page.goto(scan.H5_URL, wait_until="domcontentloaded", timeout=60000)
             deadline = time.time() + self.startup_timeout
+            checks = 0
             while time.time() < deadline:
                 try:
                     if page.evaluate("() => !!(window.AQLib && window.AQLib.ServiceContainer)"):
                         break
                 except Exception:
                     pass
+                checks += 1
+                if checks % 4 == 0:
+                    msg = _page_maintenance_message(page)
+                    if msg:
+                        raise RuntimeError(msg)
                 time.sleep(0.5)
             else:
+                msg = _page_maintenance_message(page)
+                if msg:
+                    raise RuntimeError(msg)
                 raise RuntimeError("自动登录超时：H5 未加载出游戏框架（AQLib）")
             time.sleep(11)
         except Exception:

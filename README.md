@@ -449,7 +449,7 @@ python3 scripts/aoqi-api.py dump-catalog
 - 返回统一为 `{"ok": true, "value": ...}` 或 `{"ok": false, "error": ...}`；`viewSinglePet` 这类结果靠事件回传的方法用 `--event <事件名>`，回调式方法用 `--callback`（默认把回调追加到参数末尾，可用 `--callback-at` 指定位置）；`--max-depth` / `--max-keys` 控制序列化深度与数量，结果可用 `--out` 写到仓库外。
 - 返回对象会同时读取实例的公开 getter（如精灵的 `id`、`raceId`、`name`、`battleProperty`）；确需查看下划线内部字段时加 `--include-private`。
 - 默认只做只读查询；会改变账号状态的方法（放生、转移、治疗、上阵、领取等）必须由用户明确要求后再调用，养成仍按游戏内可视化流程操作。
-- `--headless` 会使用保存的账号凭据另起无头浏览器，可能顶掉现有登录会话，非必要不要使用。
+- `--headless` 会使用保存的账号凭据另起无头浏览器，可能顶掉现有登录会话，非必要不要使用；若页面停在“正在加载游戏”且正文/加载资源命中停服画面（“夜已经很深了 / 探险时间”或 `closed/closed*.mix`），接口层会直接报“夜间停服时间（6:00—24:00，周四 6:00—22:00）”，不再误报普通登录超时或反复重登。
 - 批量调用请控制节奏（相邻请求间隔约 1 秒），游戏服务端对高频请求有限频。
 - Python 中可 `importlib` 加载后使用：`with client:` 内通过 `client.PetDataService.getMyPets(0, False)`、`client.FormationService.get("formationBattlePower")` 调用；`--catalog` 可指定其它接口目录文件。
 - 回归测试：`python3 tests/test_aoqi_api.py` 覆盖接口目录结构、参数解析与请求构造。
