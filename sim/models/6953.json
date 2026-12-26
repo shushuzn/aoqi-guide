@@ -1,0 +1,91 @@
+{
+  "role": "召唤英雄",
+  "power": 29600,
+  "normal": {
+    "label": "翠涌森岚",
+    "use": "pa",
+    "mult": 2.0,
+    "targets": 1
+  },
+  "super": {
+    "label": "碧落森寂",
+    "use": "pa",
+    "mult": 2.0,
+    "targets": 1
+  },
+  "extra_action_cap": 2,
+  "triggers": [
+    {
+      "on": "after_act",
+      "cond": {
+        "kind": "super",
+        "once": "tmw_super"
+      },
+      "do": [
+        {
+          "op": "flag",
+          "who": "self",
+          "name": "extra_actions",
+          "add": 2
+        }
+      ]
+    },
+    {
+      "on": "battle_start",
+      "do": [
+        {
+          "op": "flat_dealt",
+          "who": "self",
+          "v": 1500
+        }
+      ]
+    },
+    {
+      "on": "after_damaged",
+      "cond": {
+        "once": "tmw_first_hit"
+      },
+      "do": [
+        {
+          "op": "flat_dealt",
+          "who": "self",
+          "v": -1500
+        },
+        {
+          "op": "flat_taken",
+          "who": "self",
+          "v": 1500
+        }
+      ]
+    }
+  ],
+  "sid": "6953",
+  "name": "[灵初]苍啸八荒·天蛮王（旧）",
+  "attr": "神草",
+  "stats": {
+    "life": 2288301,
+    "pa": 538835,
+    "pd": 239706,
+    "ma": 26997,
+    "md": 187596,
+    "speed": 1441
+  },
+  "skills": [
+    {
+      "cat": "技能",
+      "name": "翠涌森岚",
+      "effect": "$c0攻击1位精灵，造成200%攻击伤害c$"
+    },
+    {
+      "cat": "技能",
+      "name": "碧落森寂",
+      "effect": "$c0攻击1位精灵，造成200%攻击伤害；c$<br>$c0出手后，令自身获得[二段连击]（仅触发1次），令契约精灵获得[连携储备]（仅触发1次）c$"
+    },
+    {
+      "cat": "技能",
+      "name": "灵初天蛮王天命技",
+      "effect": "1.拥有[灵初被动]；<br>2.若携带契约精灵，则在进入战斗时召唤契约精灵，并令自身的契约精灵获得[固伤降低·3000]（持续2次受击）；<br>3.进入战斗时，获得[固伤提升·1500]；首次受到伤害后，失去[固伤提升·1500]并获得[固伤降低·1500]；"
+    }
+  ],
+  "notes": "敌方版本（旧）：复用同技模型 319149 并改回敌阵原文：普攻/超杀各200%，超杀后[二段连击]仅触发1次（额外2次，extra_action_cap 2）；进战[固伤提升·1500]（flat_dealt 1500），首次受到伤害后失去并获[固伤降低·1500]（after_damaged 一次切换为 flat_dealt -1500 + flat_taken 1500）。未建模：契约召唤/契约精灵[固伤降低·3000]/[连携储备]。"
+}
