@@ -72,6 +72,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── aoqi-source-scan.py  # 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵）
 │   ├── aoqi-source-pareto.py # 基于账号实际源兽状态计算神源兽任选帕累托前沿与推荐
 │   ├── aoqi-cultivation-scan.py # 一次只读接口调用采集灵初 / 神运的完整培养状态（各培养子系统）
+│   ├── aoqi-cultivate.py    # 用接口培养单只精灵（当前支持经验池升级）：默认只读预览，显式 --apply 写入并回读校验
 │   ├── aoqi-stargod-scan.py # 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与库存
 │   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
 │   ├── aoqi-pet-organize.py # 按时代整理精灵背包与仓库：默认只读预览，显式 --apply 执行接口转移
@@ -88,6 +89,7 @@ python3 -m http.server 8080 --directory docs
 │   ├── test_aoqi_stargod_scan.py   # 星神状态扫描与官方推荐红星读取回归测试
 │   ├── test_aoqi_stargod_pareto.py # 星神装备槽位规则与帕累托选择回归测试
 │   ├── test_aoqi_pet_organize.py   # 背包与仓库按时代整理的开关与汇总回归测试
+│   ├── test_aoqi_cultivate.py      # 单只精灵接口培养的目标等级、预览阻断与写入回读回归测试
 │   └── test_sim.py          # 模拟器与求解器回归测试
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法
 │   ├── engine.py            # 确定性战斗引擎（伤害/克制/灵盾/通灵/状态/触发）
@@ -250,6 +252,23 @@ python3 scripts/aoqi-cultivation-scan.py --cdp http://127.0.0.1:9333 --eras 灵�
 
 - 背包精灵直接由 `PetDataService.getMyPets` 一次返回全部培养字段，不再逐只 `viewSinglePet` 或逐页读界面；仓库只读一次列表，仅当仓库仍有目标时代精灵时才逐只补详情并节流。
 - 输出包含各培养子系统结构化字段与覆盖统计，结果只存放在仓库外，不提交账号数据。
+
+### 精灵接口培养（单只 · 默认只读预览）
+
+用户点名要培养某只精灵时，用 `scripts/aoqi-cultivate.py` 先做只读预览，再显式 `--apply` 走经验池升级：
+
+```bash
+# 只读预览：当前等级 / 目标等级 / 经验池余额 / 预计消耗
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --type one --cdp http://127.0.0.1:9333
+
+# 用户点名后执行升级，并回读精灵等级、战力与经验池余额
+python3 scripts/aoqi-cultivate.py --pet <精灵id> --type one --apply --cdp http://127.0.0.1:9333
+```
+
+- `--type` 支持 `one` 升 1 级、`ten` 升 10 级、`max` 升到满级；未带 `--apply` 不会调用写接口。
+- 只有用户明确指令时才允许 `--apply`；满级、经验池不足、服务未就绪或写入后回读不一致都会返回非 0，不继续执行。
+- 可通过 `--headless --chromium /path/to/chrome` 用保存的账号凭据另起无头会话（可能顶掉现有登录，优先复用 CDP 会话）。
+- 升级结果与账号数据只写到仓库外（默认 `../aoqi-cultivate.json`），不提交入库。
 
 ### 源兽神觉状态与帕累托选择（本地只读）
 

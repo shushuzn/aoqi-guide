@@ -40,6 +40,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-stargod-pareto.py` | 基于账号实际星神槽位、推荐缺口与库存，计算红色星神任选的多目标帕累托前沿与推荐 |
 | `scripts/aoqi-pet-organize.py` | 按时代整理精灵背包与仓库：默认只读预览计划，显式 `--apply` 才把非目标时代放回仓库并取回目标时代精灵 |
 | `scripts/aoqi-cultivation-scan.py` | 一次只读接口调用采集目标时代精灵的完整培养状态（天赋 / 星神 / 星轮 / 源兽 / 元魂 / 专精 / 装备 / 六维） |
+| `scripts/aoqi-cultivate.py` | 用接口培养单只精灵（当前支持经验池升级）：默认只读预览，显式 `--apply` 写入并回读校验 |
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
 | `scripts/aoqi-op-guard.py` | 账号操作任务契约、养成状态核验与方案确认门禁（GUI 操作前必须调用） |
@@ -138,6 +139,18 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - 背包精灵由 `PetDataService.getMyPets` 返回的 `petBuild` 与各子系统字段一次取全：等级、六维、天赋、星神槽位、星轮、源兽、元魂、专精、装备；仓库列表只读一次，仅当目标时代精灵在仓库时才逐只 `viewSinglePet` 并节流。
 - 读取星神槽位等可能含空槽的对象时只取安全字段并逐字段容错，不能让单个槽位 getter 异常中断整批采集；结果只写仓库外，禁止提交账号培养数据。
 
+## 精灵接口培养（单只）
+
+- 用户点名培养某只精灵时，使用 `scripts/aoqi-cultivate.py`，先只读预览，再在用户明确指令下才加 `--apply`：
+  ```bash
+  python3 scripts/aoqi-cultivate.py --pet <精灵id> --type one \
+      --cdp http://127.0.0.1:9333
+  python3 scripts/aoqi-cultivate.py --pet <精灵id> --type one --apply \
+      --cdp http://127.0.0.1:9333
+  ```
+- `--type` 支持 `one` / `ten` / `max`；默认不带 `--apply` 不会调用写接口。满级、经验池不足、服务未就绪或写入后回读不一致都会返回非 0。
+- 脚本内部走 `PetExpPoolService.getInfo`（等待回调）→ `getMyExp` → `PetDataService.getPetExpByRaceIdAndLevel` 计算消耗 → `PetExpPoolService.levelUp` → 回读 `getMyPets` 与经验池余额；结果只写仓库外（默认 `../aoqi-cultivate.json`）。
+
 ## 源兽神觉状态与帕累托选择
 
 - 神源兽任选先用只读接口采集账号实际状态，禁止用 `aoqi-owned.json`、`aoqi-actual-panels.json` 或攻略推荐 `rec` 代替：
@@ -193,7 +206,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - 实时调用走 `call <Service>.<method> [参数...]` 或 `get <Service>.<property>`；事件回传的方法用 `--event <事件名>`（如 `viewSinglePet` + `view_single_pet`），回调式方法用 `--callback`（可加 `--callback-at`）。参数按 JSON 字面量解析，结果用 `--out` 写到仓库外临时路径。Python 侧可 `importlib` 加载后 `with api.connect() as client:`，用 `client.<服务>.<方法>(...)`。
 - 默认经 `--cdp http://127.0.0.1:9333`（或 `AOQI_CDP`）复用虚拟屏已登录页面，不重新登录；`--headless` 会重新换会话并可能顶掉现有登录，非必要不要用。
 - 只读查询可直接做；会改变账号状态的接口（放生、转移、治疗、上阵、领取、购买、活动领取、养成写操作等）必须用户点名后才可调用，只执行点名的养成项，不主动翻活动接口。
-- 精灵升级接口（已实测）：先 `PetExpPoolService.getInfo` 等待回调就绪，用 `getMyExp` 读经验池；`PetExpPoolService.levelUp(petId, type, cb)` 的 `type` 为 `"one"` / `"ten"` / `"max"`，等待回调后用 `getMyPets` 与再次 `getInfo` 回读等级、战力和经验池消耗。
+- 精灵升级接口（已实测，封装入口 `scripts/aoqi-cultivate.py`）：先 `PetExpPoolService.getInfo` 等待回调就绪，用 `getMyExp` 读经验池；`PetExpPoolService.levelUp(petId, type, cb)` 的 `type` 为 `"one"` / `"ten"` / `"max"`，等待回调后用 `getMyPets` 与再次 `getInfo` 回读等级、战力和经验池消耗。
 - 批量调用要控制节奏（相邻请求至少间隔约 1 秒），避免服务端限频导致回调超时；创建、删除、切换类操作不要拿来试探。
 - 接口目录过期或服务有变动时，用 `python3 scripts/aoqi-api.py dump-catalog` 从运行中的页面重建 `docs/data/aqlib-api.json`，再按推送流程提交。目录只含公开方法名与事件常量，调用结果和账号数据不入库。
 

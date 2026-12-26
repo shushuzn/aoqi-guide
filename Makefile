@@ -27,6 +27,7 @@ test:
 	$(PYTHON) tests/test_aoqi_stargod_scan.py
 	$(PYTHON) tests/test_aoqi_stargod_pareto.py
 	$(PYTHON) tests/test_aoqi_pet_organize.py
+	$(PYTHON) tests/test_aoqi_cultivate.py
 	$(PYTHON) tests/test_sim.py
 
 data-check:
