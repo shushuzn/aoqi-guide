@@ -3291,6 +3291,311 @@ def main() -> int:
           and nd.soul_cfg["immune_pool"] == {"threshold": 500, "soul_gain": 8},
           f"{nd.focus_until} {nd.soul_cfg}")
 
+
+    # --- 第 18 批：15 只整段建模（同技能组变体 + 新技能组）---
+    batch18 = ["318827", "318832", "319372", "319532", "319581", "319661",
+               "319843", "319846", "320228", "320231", "320324", "320325",
+               "320420", "320422", "320425"]
+    check("models: 第 18 批已入 models/", all(x in sp for x in batch18))
+    check("models: 第 18 批都有 normal/super",
+          all(sp[x].get("normal") and sp[x].get("super") for x in batch18))
+    check("灵初梦之队标签: 哆啦/炼金已标注",
+          all("灵初梦之队" in (sp[x].get("tags") or [])
+              for x in ("318832", "318827", "318951", "318913")))
+
+    # 318832 哆啦：英雄技全阵+50000/+25%/-20%，受伤-30%，梦之队≥5 给最后2位幻梦成真；超杀降敌阵伤害30%
+    b = Battle(rules, {}, [(0, "318832"), (1, "318792"), (2, "318831"),
+                           (3, "318871"), (4, "318875")], [(6, "319150")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    dl = [u for u in b.units if u.sid == "318832"][0]
+    ally0 = [u for u in b.units if u.sid == "318792"][0]
+    tail1 = [u for u in b.units if u.sid == "318871"][0]
+    tail2 = [u for u in b.units if u.sid == "318875"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", dl)
+    check("极睿知渊·哆啦: 英雄技全阵+50000/+25%/-20%且自身受伤-30%",
+          abs(dl.st["pa"] - (sp["318832"]["stats"]["pa"] + 50000)) < 1
+          and abs(ally0.st["pa"] - (sp["318792"]["stats"]["pa"] + 50000)) < 1
+          and abs(ally0.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and abs(ally0.mod_sum("taken", 1) + 0.2) < 1e-6
+          and abs(dl.mod_sum("taken", 1) + 0.5) < 1e-6,
+          f"{dl.st['pa']} {ally0.mod_sum('dealt', 1)} {dl.mod_sum('taken', 1)}")
+    check("极睿知渊·哆啦: 梦之队≥5 令站位最后2位获[幻梦成真]",
+          tail1.flags.get("幻梦成真") == 1 and tail2.flags.get("幻梦成真") == 1
+          and not dl.flags.get("幻梦成真"),
+          str([u.flags.get("幻梦成真", 0) for u in (dl, ally0, tail1, tail2)]))
+    b.round = 1
+    b._fire("after_act", dl, {"kind": "super", "target": foe, "targets": [foe]})
+    check("极睿知渊·哆啦: 超杀后敌阵获[伤害降低·30%]",
+          abs(foe.mod_sum("dealt", 1) + 0.3) < 1e-6, str(foe.mod_sum("dealt", 1)))
+
+    # 哆啦自身在最后 2 位 → 获集中与极睿反制；受击降敌阵 2 魂
+    b = Battle(rules, {}, [(0, "318792"), (1, "318831"), (2, "318871"),
+                           (3, "318875"), (4, "318832")], [(6, "320023")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    dl = [u for u in b.units if u.sid == "318832"][0]
+    sm = [u for u in b.units if u.sid == "320023"][0]
+    b._fire("battle_start", dl)
+    check("极睿知渊·哆啦: 自身获[幻梦成真]后得集中4回合与[极睿反制]",
+          dl.flags.get("幻梦成真") == 1 and dl.flags.get("极睿反制") == 1
+          and dl.focus_until is not None,
+          f"{dl.flags} {dl.focus_until}")
+    sm.soul = 5
+    b._fire("after_damaged", dl, {"attacker": sm, "mult": 1.0})
+    check("极睿知渊·哆啦: [极睿反制]受击降敌阵2魂", sm.soul == 3, str(sm.soul))
+
+    # 319581 嬴政：进战同站位敌方获集中/疗愈衰减75%/永久受伤提升40%，攻带负面目标降1魂
+    b = Battle(rules, {}, [(4, "319581")], [(4, "320023"), (0, "319150")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    yz = [u for u in b.units if u.sid == "319581"][0]
+    same = [u for u in b.units if u.sid == "320023"][0]
+    other = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", yz)
+    check("阎罗判命·嬴政: 进战令同站位敌获集中/疗愈衰减75%/受伤提升40%",
+          same.focus_until is not None and len(same.heal_decay) == 1
+          and abs(same.mod_sum("taken", 1) - 0.4) < 1e-6
+          and same.flags.get("受伤提升") == 1,
+          f"{same.focus_until} {same.heal_decay} {same.mod_sum('taken', 1)}")
+    same.soul = 5
+    b._fire("after_act", yz, {"kind": "normal", "target": same, "targets": [same]})
+    check("阎罗判命·嬴政: 攻击带[受伤提升]目标后降敌阵1魂", same.soul == 4, str(same.soul))
+    b._fire("before_act", yz, {"kind": "super", "target": other, "targets": [other]})
+    b._fire("before_act", yz, {"kind": "super", "target": other, "targets": [other]})
+    check("阎罗判命·嬴政: 超杀前给无该状态目标上受伤提升/疗愈衰减（不叠加）",
+          abs(other.mod_sum("taken", 1) - 0.4) < 1e-6
+          and other.flags.get("受伤提升") == 1 and len(other.heal_decay) == 1,
+          f"{other.mod_sum('taken', 1)} {other.heal_decay}")
+    check("阎罗判命·嬴政: 超杀倍率 400%", sp["319581"]["super"]["mult"] == 4.0)
+
+    # 319661 音织：英雄技增益、固伤降低2000、前3回合盾+400格挡、超杀2层和鸣、受击反伤
+    b = Battle(rules, {}, [(0, "319661"), (1, "320425")], [(4, "319150")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    yz = [u for u in b.units if u.sid == "319661"][0]
+    ally = [u for u in b.units if u.sid == "320425"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", yz)
+    check("谧夜琴音·音织: 英雄技+固伤降低2000",
+          abs(yz.st["pa"] - (sp["319661"]["stats"]["pa"] + 50000)) < 1
+          and abs(ally.mod_sum("dealt", 1) - 0.25) < 1e-6
+          and abs(yz.mod_sum("taken", 1) + 0.2) < 1e-6
+          and yz.mod_sum("flat_taken", 1) == 2000,
+          f"{yz.st['pa']} {yz.mod_sum('flat_taken', 1)}")
+    b.round = 1
+    b._fire("round_start", yz)
+    hp0 = yz.max_hp
+    check("谧夜琴音·音织: 前3回合开始获得30%灵盾+400格挡之力",
+          abs(yz.shield - 0.3 * hp0) < 1 and yz.flags.get("格挡之力") == 400,
+          f"{yz.shield:.0f} {yz.flags}")
+    b._fire("after_act", yz, {"kind": "super", "target": None, "targets": []})
+    check("谧夜琴音·音织: 超杀后获得2层和鸣之力", yz.flags.get("和鸣之力") == 2,
+          str(yz.flags))
+    ally.focus_until = 2
+    hp_before = foe.hp
+    b._fire("ally_damaged", yz, {"defender": ally, "attacker": foe})
+    check("谧夜琴音·音织: 集中友军受击消耗1层和鸣令攻击者受50%双攻毁灭伤害",
+          abs((hp_before - foe.hp) - 0.5 * yz.top_atk()) < 1
+          and yz.flags.get("和鸣之力") == 1,
+          f"{hp_before - foe.hp:.0f} vs {0.5 * yz.top_atk():.0f}")
+
+    # 319846 正理：超杀打最低血2位220%、2层/4层效果、加4魂；死亡+1灵力、满4吸敌2魂；轮回止境降首次回魂
+    b = Battle(rules, {}, [(0, "319846"), (1, "320023")],
+               [(4, "320023"), (5, "319150"), (6, "319314")], max_rounds=1)
+    for u in b.units:
+        tank(u)
+    zl = [u for u in b.units if u.sid == "319846"][0]
+    ams = [u for u in b.units if u.sid == "320023" and u.side == "A"][0]
+    sm = [u for u in b.units if u.sid == "320023" and u.side == "B"][0]
+    e5 = [u for u in b.units if u.sid == "319150"][0]
+    e6 = [u for u in b.units if u.sid == "319314"][0]
+    b._fire("battle_start", zl)
+    check("无终轮回·正理: 进战令敌阵全体获[轮回止境]",
+          all(u.flags.get("轮回止境") == 1 for u in b.by_side["B"]),
+          str([u.flags.get("轮回止境") for u in b.by_side["B"]]))
+    sm.hp, e5.hp, e6.hp = 100.0, 200.0, 300.0
+    ts = b._pick_targets(zl, sp["319846"]["super"])
+    check("无终轮回·正理: 超杀选择生命值最少的2位存活精灵",
+          [t.sid for t in ts] == ["320023", "319150"], str([t.sid for t in ts]))
+    ams.soul = 5
+    b._fire("after_act", zl, {"kind": "super", "target": e5, "targets": [e5]})
+    check("无终轮回·正理: 超杀后己阵获得4点通灵之魂", ams.soul == 9, str(ams.soul))
+    sm.soul = 10
+    for _ in range(4):
+        b._fire("ally_death", zl, {"dead": e5})
+    check("无终轮回·正理: 己阵死亡累计4点轮回灵力后吸敌阵2魂并清零",
+          zl.flags.get("轮回灵力", 0) == 0 and sm.soul == 8,
+          f"{zl.flags.get('轮回灵力')} {sm.soul}")
+    zl.flags["轮回灵力"] = 2
+    b._fire("before_act", zl, {"kind": "super", "target": e6, "targets": [e6]})
+    check("无终轮回·正理: 2层灵力令目标永久受伤提升20%",
+          abs(e6.mod_sum("taken", 1) - 0.2) < 1e-6 and e6.flags.get("受伤提升") == 1,
+          str(e6.mod_sum("taken", 1)))
+    zl.flags["轮回灵力"] = 4
+    b._fire("before_act", zl, {"kind": "super", "target": e6, "targets": [e6]})
+    check("无终轮回·正理: 4层灵力令目标获得疗愈衰减45%",
+          len(e6.heal_decay) == 1 and abs(e6.heal_decay[0][0] - 0.45) < 1e-6,
+          str(e6.heal_decay))
+
+    b2 = Battle(rules, {}, [(0, "319846")], [(4, "320023"), (5, "319150")], max_rounds=1)
+    zl2 = [u for u in b2.units if u.sid == "319846"][0]
+    sm2 = [u for u in b2.units if u.sid == "320023"][0]
+    victim = [u for u in b2.units if u.sid == "319150"][0]
+    b2._fire("battle_start", zl2)
+    sm2.soul = 0
+    victim.revives = []
+    b2._kill(victim, zl2)
+    check("无终轮回·正理: [轮回止境]令首次死亡回魂 2→0 并消耗",
+          sm2.soul == 0 and victim.flags.get("轮回止境", 0) == 0,
+          f"{sm2.soul} {victim.flags.get('轮回止境')}")
+
+    # 320231 帝皇侠：受伤-30%、极光盾前3回合600格挡、超杀500%并给自身/三组属性下位友军天道封魔；
+    # 自身神光天道封魔→攻击降至100%+4倍双攻毁灭伤害
+    b = Battle(rules, {}, [(0, "320231"), (1, "319314"), (2, "319553"),
+                           (3, "320422")], [(4, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    dh = [u for u in b.units if u.sid == "320231" and u.side == "A"][0]
+    a1 = [u for u in b.units if u.sid == "319314" and u.side == "A"][0]
+    a2 = [u for u in b.units if u.sid == "319553" and u.side == "A"][0]
+    a3 = [u for u in b.units if u.sid == "320422" and u.side == "A"][0]
+    foe = [u for u in b.units if u.sid == "319150" and u.side == "B"][0]
+    b._fire("battle_start", dh)
+    check("铠甲勇士·帝皇侠: 进战受伤降低30%并获得极光盾/免疫之力",
+          abs(dh.mod_sum("taken", 1) + 0.3) < 1e-6
+          and dh.flags.get("极光盾") == 1 and dh.flags.get("免疫之力") == 1,
+          f"{dh.mod_sum('taken', 1)} {dh.flags}")
+    b.round = 1
+    b._fire("round_start", dh)
+    check("铠甲勇士·帝皇侠: 前3大回合开始获得600点格挡之力",
+          dh.flags.get("格挡之力") == 600, str(dh.flags))
+    b.round = 4
+    b._fire("round_start", dh)
+    check("铠甲勇士·帝皇侠: 第4大回合起不再获得格挡之力",
+          dh.flags.get("格挡之力") == 600, str(dh.flags))
+    b.round = 2
+    b._fire("before_act", dh, {"kind": "super", "target": foe, "targets": [foe]})
+    check("铠甲勇士·帝皇侠: 超杀前自身与三组属性下位友军获[天道封魔]",
+          dh.flags.get("天道封魔") == 1 and a1.flags.get("天道封魔") == 1
+          and a2.flags.get("天道封魔") == 1 and a3.flags.get("天道封魔") == 1,
+          str([dh.flags.get("天道封魔"), a1.flags.get("天道封魔"),
+               a2.flags.get("天道封魔"), a3.flags.get("天道封魔")]))
+
+    b = Battle(rules, {}, [(0, "320231")], [(4, "319150"), (5, "320023")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    dh = [u for u in b.units if u.sid == "320231"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    sm = [u for u in b.units if u.sid == "320023"][0]
+    b.round = 2
+    hp_before = foe.hp
+    b._take_turn(dh)
+    loss = hp_before - foe.hp
+    check("铠甲勇士·帝皇侠: 自身[天道封魔]令500%超杀降至100%+4倍双攻毁灭伤害",
+          dh.flags.get("天道封魔", 0) == 0 and loss > 4 * dh.top_atk(),
+          f"{loss:.0f} vs {4 * dh.top_atk():.0f}")
+    b._fire("battle_start", dh)
+    sm.soul = 10
+    for _ in range(4):
+        b._fire("immune_triggered", dh, {"attacker": sm, "mult": 1.0})
+    check("铠甲勇士·帝皇侠: 极光盾触发免疫每回合至多3次降敌阵2魂",
+          sm.soul == 4, str(sm.soul))
+
+    # 320422 无限未来：受伤-30%、12魂、未通灵回合结束+5魂；通灵后第二动增伤100%、每回合一次疗愈衰减120%、降敌2魂
+    b = Battle(rules, {}, [(0, "320422")], [(4, "320023"), (5, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    wl = [u for u in b.units if u.sid == "320422"][0]
+    sm = [u for u in b.units if u.sid == "320023"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    b._fire("battle_start", wl)
+    check("挚爱永恒·无限未来: 受伤减少30%、通灵前后100%/200%、12魂",
+          abs(wl.mod_sum("taken", 1) + 0.3) < 1e-6
+          and sp["320422"]["normal"]["mult"] == 1.0
+          and sp["320422"]["transformed_skills"]["super"]["mult"] == 2.0
+          and wl.soul_cfg["threshold"] == 12,
+          f"{wl.mod_sum('taken', 1)} {wl.soul_cfg}")
+    b.round = 1
+    wl.soul = 0
+    b._fire("round_end", wl)
+    check("挚爱永恒·无限未来: 未通灵完整回合结束获5点通灵之魂", wl.soul == 5, str(wl.soul))
+    wl.transformed = True
+    b._fire("round_end", wl)
+    check("挚爱永恒·无限未来: 通灵后不再触发回合结束+5魂", wl.soul == 5, str(wl.soul))
+    wl.used["_acts:1"] = 1
+    b._fire("before_act", wl, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("挚爱永恒·无限未来: 本回合第2次出手起增伤100%且每回合疗愈衰减120%一次",
+          abs(wl.mod_sum("dealt", 1) - 1.0) < 1e-6
+          and len(foe.heal_decay) == 1
+          and abs(foe.heal_decay[0][0] - 1.2) < 1e-6,
+          f"{wl.mod_sum('dealt', 1)} {foe.heal_decay}")
+    b._fire("before_act", wl, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("挚爱永恒·无限未来: 疗愈衰减每大回合仅1次",
+          len(foe.heal_decay) == 1, str(foe.heal_decay))
+    sm.soul = 5
+    b._fire("after_act", wl, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("挚爱永恒·无限未来: 通灵后出手降低敌阵2魂", sm.soul == 3, str(sm.soul))
+
+    # 320325 星航无限未来：通灵后出手获得2魂并降敌阵4魂
+    b = Battle(rules, {}, [(0, "320325")], [(4, "320023"), (5, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    wl = [u for u in b.units if u.sid == "320325"][0]
+    sm = [u for u in b.units if u.sid == "320023"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    wl.transformed = True
+    wl.soul = 0
+    sm.soul = 6
+    b._fire("after_act", wl, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("星航·无限未来: 通灵后出手获2魂并降敌阵4魂",
+          wl.soul == 2 and sm.soul == 2 and wl.soul_cfg["threshold"] == 12,
+          f"{wl.soul} {sm.soul}")
+
+    # 320425 青云：前2次出手给目标受伤提升40%+疗愈衰减45%；超杀后隐身3次×6回合；克制目标降1魂
+    b = Battle(rules, {}, [(0, "320425")], [(4, "320023"), (5, "319150"), (6, "319314")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    qy = [u for u in b.units if u.sid == "320425"][0]
+    sm = [u for u in b.units if u.sid == "320023"][0]
+    foe = [u for u in b.units if u.sid == "319150"][0]
+    foe2 = [u for u in b.units if u.sid == "319314"][0]
+    b.round = 1
+    b._fire("before_act", qy, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("壮志承运·青云: 本回合第1次出手给目标受伤提升40%+疗愈衰减45%",
+          abs(foe.mod_sum("taken", 1) - 0.4) < 1e-6
+          and foe.flags.get("受伤提升") == 1 and len(foe.heal_decay) == 1,
+          f"{foe.mod_sum('taken', 1)} {foe.flags} {foe.heal_decay}")
+    b._fire("before_act", qy, {"kind": "normal", "target": foe, "targets": [foe]})
+    check("壮志承运·青云: 受伤提升标记不重复叠加",
+          abs(foe.mod_sum("taken", 1) - 0.4) < 1e-6,
+          str(foe.mod_sum("taken", 1)))
+    qy.used["_acts:1"] = 2
+    b._fire("before_act", qy, {"kind": "normal", "target": foe2, "targets": [foe2]})
+    check("壮志承运·青云: 本回合第3次出手不再附加受伤提升/疗愈衰减",
+          foe2.mod_sum("taken", 1) == 0 and len(foe2.heal_decay) == 0,
+          f"{foe2.mod_sum('taken', 1)} {foe2.heal_decay}")
+    for r in (1, 2, 3, 4):
+        b.round = r
+        b._fire("after_act", qy, {"kind": "super", "target": foe, "targets": [foe]})
+    check("壮志承运·青云: 超杀后隐身6回合至多3次",
+          qy.stealth_until == 3 + 6, str(qy.stealth_until))
+    sm.soul = 5
+    b._fire("after_hit", qy, {"target": foe, "elem": 1.5, "kind": "normal", "skill": {}})
+    check("壮志承运·青云: 攻击克制目标后降敌阵1魂", sm.soul == 4, str(sm.soul))
+
+    # 引擎: 本回合出手次数在 _take_turn 中累计（首动 0，额外行动 1）
+    b = Battle(rules, {}, [(0, "320425")], [(4, "319150")], max_rounds=2)
+    for u in b.units:
+        tank(u)
+    qy = [u for u in b.units if u.sid == "320425"][0]
+    b.round = 1
+    qy.flags["extra_actions"] = 1
+    b._take_turn(qy)
+    check("引擎: 每大回合出手次数随完整行动/额外行动累计",
+          qy.used.get("_acts:1") == 2, str(qy.used.get("_acts:1")))
+
     print()
     print()
     if FAILS:

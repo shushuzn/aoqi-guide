@@ -280,6 +280,10 @@ class Battle:
             return False
         if "flag_unset" in cond and unit.flags.get(cond["flag_unset"]):
             return False
+        if "target_flag_unset" in cond:
+            t = ctx.get("target")
+            if t is None or t.flags.get(cond["target_flag_unset"], 0) > 0:
+                return False
         if "flag_pos" in cond and unit.flags.get(cond["flag_pos"], 0) <= 0:
             return False
         if "actor_flag_pos" in cond:
@@ -319,6 +323,11 @@ class Battle:
         if "defender_role_not_in" in cond:
             d = ctx.get("defender")
             if d is not None and any(r in d.role for r in cond["defender_role_not_in"]):
+                return False
+        if "defender_has_focus" in cond:
+            d = ctx.get("defender")
+            has = d is not None and d.focus_until is not None and self.round <= d.focus_until
+            if has != bool(cond["defender_has_focus"]):
                 return False
         if "consumed_soul_gte" in cond:
             if int(ctx.get("consumed", 0)) < int(cond["consumed_soul_gte"]):
@@ -510,12 +519,28 @@ class Battle:
             if sum(1 for x in self.by_side[unit.side]
                    if tag in x.spec.get("tags", [])) < int(nt):
                 return False
+        if "team_tag_back_n" in cond:
+            tag, nb = cond["team_tag_back_n"]
+            al = sorted([x for x in self.by_side[unit.side]
+                         if x.alive and tag in x.spec.get("tags", [])],
+                        key=lambda x: -x.cell)[:int(nb)]
+            if unit.uid not in {x.uid for x in al}:
+                return False
         if "team_role_count_lte" in cond:
             role, nr = cond["team_role_count_lte"]
             if sum(1 for x in self.by_side[unit.side] if role in x.role) > int(nr):
                 return False
         if "team_act_count_eq" in cond:
             if self.act_count.get(unit.side, 0) != int(cond["team_act_count_eq"]):
+                return False
+        if "own_act_count_eq" in cond:
+            if int(unit.used.get(f"_acts:{self.round}", 0)) != int(cond["own_act_count_eq"]):
+                return False
+        if "own_act_count_gte" in cond:
+            if int(unit.used.get(f"_acts:{self.round}", 0)) < int(cond["own_act_count_gte"]):
+                return False
+        if "own_act_count_lte" in cond:
+            if int(unit.used.get(f"_acts:{self.round}", 0)) > int(cond["own_act_count_lte"]):
                 return False
         if "all_flagholders_dead" in cond:
             name = cond["all_flagholders_dead"]
@@ -615,6 +640,12 @@ class Battle:
             return al[:n]
         if who == "next_attr_ally":
             al = [x for x in self.allies(unit) if x.uid != unit.uid and x.attr == unit.attr]
+            al.sort(key=lambda x: (x.acted_round == self.round, -x.st["speed"], x.cell))
+            return al[:n]
+        if who == "next_attr_in_ally":
+            attrs = (op or {}).get("attrs") or []
+            attrs = [attrs] if isinstance(attrs, str) else list(attrs)
+            al = [x for x in self.allies(unit) if x.uid != unit.uid and x.attr in attrs]
             al.sort(key=lambda x: (x.acted_round == self.round, -x.st["speed"], x.cell))
             return al[:n]
         if who == "top_hp_enemy":
@@ -1223,6 +1254,8 @@ class Battle:
 
         if mode == "highest_power_enemy":
             return sorted(foes, key=lambda f: (-f.power, f.cell))[:max(1, n)]
+        if mode == "lowest_hp_enemy":
+            return sorted(foes, key=lambda f: (f.hp, f.cell))[:max(1, n)]
 
         if mode == "enemy_last":
             return sorted(foes, key=lambda f: -f.cell)[:max(1, n)]
@@ -1448,10 +1481,18 @@ class Battle:
         if sm and not u.first_death:
             u.first_death = True
             gain = 2
-            if u.flags.get("轮回跃境", 0) > 0:
+            if u.flags.get("轮回止境", 0) > 0 and u.flags.get("轮回跃境", 0) > 0:
+                # [轮回止境] 与 [轮回跃境] 相抵消：均消耗，回魂仍为 2
+                u.flags["轮回止境"] -= 1
+                u.flags["轮回跃境"] -= 1
+            elif u.flags.get("轮回止境", 0) > 0:
+                u.flags["轮回止境"] -= 1
+                gain = 0
+            elif u.flags.get("轮回跃境", 0) > 0:
                 u.flags["轮回跃境"] -= 1
                 gain = 4
-            self._gain_soul(u.side, gain)
+            if gain:
+                self._gain_soul(u.side, gain)
 
     # ---------------- 回合 ----------------
     def _take_turn(self, u: Unit) -> None:
@@ -1495,12 +1536,22 @@ class Battle:
             sk = dict(skill)
             sk["mult"] = float(skill["split_total"]) / len(targets)
         fjmf_x = None
+        tdfm_x = None
+        orig_mult = float(sk["mult"])
         if u.flags.get("焚烬封魔", 0) > 0:
             # [焚烬封魔]：本次攻击倍率降低至 100%，攻击后令目标受 原倍率×100% 双攻最大值毁灭伤害
             u.flags["焚烬封魔"] -= 1
             if sk is skill:
                 sk = dict(sk)
-            fjmf_x = float(sk["mult"])
+            fjmf_x = orig_mult
+            sk["mult"] = 1.0
+        if u.flags.get("天道封魔", 0) > 0:
+            # [天道封魔]：攻击前倍率降至 100%，攻击后按自身属性结算（神光/火/幻毁灭伤害；
+            # 神草/灵/水生命补给；神无极/暗降敌阵通灵之魂）
+            u.flags["天道封魔"] -= 1
+            if sk is skill:
+                sk = dict(sk)
+            tdfm_x = orig_mult
             sk["mult"] = 1.0
         for t in targets:
             if not u.alive:
@@ -1517,6 +1568,27 @@ class Battle:
                 self._log(f"R{self.round} {u.name} [焚烬封魔]毁灭伤害→{t.name} {dmg:,.0f} hp={max(0, t.hp):,.0f}")
                 if t.hp <= 0:
                     self._kill(t, u)
+        if tdfm_x is not None and u.alive:
+            delta_pct = round((tdfm_x - 1.0) * 100.0)
+            if delta_pct > 0:
+                if u.attr in ("神光", "神火", "神幻"):
+                    dmg = u.top_atk() * delta_pct / 100.0
+                    for t in targets:
+                        if not t.alive:
+                            continue
+                        absorbed = min(t.shield, dmg)
+                        t.shield -= absorbed
+                        t.hp -= (dmg - absorbed)
+                        self._log(f"R{self.round} {u.name} [天道封魔]毁灭伤害→{t.name} {dmg:,.0f} hp={max(0, t.hp):,.0f}")
+                        if t.hp <= 0:
+                            self._kill(t, u)
+                elif u.attr in ("神草", "神灵", "神水"):
+                    self.pending_heals_flat.append(
+                        [u.uid, u.uid, delta_pct * 20000.0, self.round + 1])
+                elif u.attr in ("神无极", "神暗"):
+                    xs = int(delta_pct * 0.02)
+                    if xs > 0:
+                        self._gain_soul("B" if u.side == "A" else "A", -xs)
         if u.flags.get("wide_strike", 0) > 0:
             u.flags["wide_strike"] -= 1
         u.acted_round = self.round
@@ -1530,6 +1602,8 @@ class Battle:
         self._fire("after_act", u, {"skill": skill, "kind": kind,
                                     "target": targets[0] if targets else None,
                                     "targets": list(targets)})
+        act_key = f"_acts:{self.round}"
+        u.used[act_key] = u.used.get(act_key, 0) + 1
         if (u.soul_master and u.alive and u.soul_cfg
                 and "own_after_act" in (u.soul_cfg.get("check_on") or [])
                 and not u.in_trans_turn and not u.used.get("_first_act_done")):
