@@ -75,12 +75,14 @@ python3 -m http.server 8080 --directory docs
 │   ├── test_aoqi_source_pareto.py  # 源兽升阶规则与帕累托选择回归测试
 │   ├── test_aoqi_stargod_scan.py   # 星神状态扫描与官方推荐红星读取回归测试
 │   ├── test_aoqi_stargod_pareto.py # 星神装备槽位规则与帕累托选择回归测试
+│   ├── test_aoqi_pet_organize.py   # 背包与仓库按时代整理的开关与汇总回归测试
 │   ├── aoqi-api.py          # 游戏 H5 接口统一包装：接口目录、实时调用、事件 / 回调
 │   ├── aoqi-scan.py         # 保存账号凭据并自动扫描已拥有精灵与昵称卡（本地可选，凭据不入库）
 │   ├── aoqi-source-scan.py  # 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵）
 │   ├── aoqi-source-pareto.py # 基于账号实际源兽状态计算神源兽任选帕累托前沿与推荐
 │   ├── aoqi-stargod-scan.py # 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与库存
 │   ├── aoqi-stargod-pareto.py # 基于账号实际星神状态计算红色星神任选帕累托前沿与推荐
+│   ├── aoqi-pet-organize.py # 按时代整理精灵背包与仓库：默认只读预览，显式 --apply 执行接口转移
 │   ├── aoqi-gui.py          # 本地可视化操作服务：常驻 Chromium + 画面文本断言 + 掉线锁定（凭据不入库）
 │   └── aoqi-op-guard.py     # 账号操作任务契约、养成状态核验与方案确认门禁：先核验后确认，禁止探索式点击
 ├── sim/                     # 布阵求解器：技能原文 → 可执行规则 → 战斗模拟 → 搜索摆法

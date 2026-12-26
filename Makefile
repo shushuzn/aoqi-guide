@@ -25,6 +25,7 @@ test:
 	$(PYTHON) scripts/test_aoqi_source_pareto.py
 	$(PYTHON) scripts/test_aoqi_stargod_scan.py
 	$(PYTHON) scripts/test_aoqi_stargod_pareto.py
+	$(PYTHON) scripts/test_aoqi_pet_organize.py
 	$(PYTHON) sim/test_sim.py
 
 data-check:
