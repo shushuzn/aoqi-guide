@@ -7,7 +7,7 @@
 - **截图识精灵**：<https://shushuzn.github.io/aoqi-guide/scan.html>
 - **我的精灵**：<https://shushuzn.github.io/aoqi-guide/owned.html>
 - **模拟器详细说明**：[sim/README.md](sim/README.md)
-- **工程与操作约束**：[skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)
+- **工程与操作约束**：[skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)（细节拆分在 `skills/aoqi-guide/references/`）
 - **资料来源**：[sources.md](sources.md)
 - **项目管理与协作规范**：[PROJECT_MANAGEMENT.md](PROJECT_MANAGEMENT.md)
 - **变更记录**：[CHANGELOG.md](CHANGELOG.md)

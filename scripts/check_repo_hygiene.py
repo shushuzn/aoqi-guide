@@ -179,12 +179,51 @@ def doc_inventory_violations(root: str, files: Iterable[str]) -> list[str]:
     return out
 
 
+
+def test_inventory_violations(root: str) -> list[str]:
+    """校验 tests/test_*.py 与 Makefile test 目标一致，防止测试文件漏跑或登记失效。"""
+    out: list[str] = []
+    tests_dir = os.path.join(root, "tests")
+    if not os.path.isdir(tests_dir):
+        return ["缺少 tests/ 目录"]
+    actual = sorted(
+        f"tests/{name}" for name in os.listdir(tests_dir)
+        if name.startswith("test_") and name.endswith(".py")
+    )
+    makefile = read_text(os.path.join(root, "Makefile"))
+    lines = makefile.splitlines()
+    block_lines: list[str] = []
+    in_test = False
+    for line in lines:
+        if re.match(r"^test:\s*$", line):
+            in_test = True
+            continue
+        if in_test:
+            if re.match(r"^[A-Za-z0-9_.-]+:", line):
+                break
+            if line.strip():
+                block_lines.append(line)
+    if not block_lines:
+        out.append("Makefile 缺少 test 目标")
+        return out
+    listed = sorted(set(re.findall(r"tests/(test_[A-Za-z0-9_]+\.py)", "\n".join(block_lines))))
+    listed_paths = [f"tests/{name}" for name in listed]
+    actual_set = set(actual)
+    listed_set = set(listed_paths)
+    for rel in sorted(actual_set - listed_set):
+        out.append(f"测试文件未登记到 Makefile test 目标：{rel}")
+    for rel in sorted(listed_set - actual_set):
+        out.append(f"Makefile test 目标登记了不存在的测试文件：{rel}")
+    return out
+
+
 def check_repo(root: str = ROOT) -> list[str]:
     files = list_tracked_files(root)
     violations: list[str] = []
     violations.extend(sensitive_tracked_violations(files))
     violations.extend(conflict_marker_violations(root, files))
     violations.extend(doc_inventory_violations(root, files))
+    violations.extend(test_inventory_violations(root))
     return violations
 
 

@@ -49,6 +49,21 @@ class HygieneTests(unittest.TestCase):
             self.assertIn("a.md:2", bad[0])
             self.assertIn("a.md:6", bad[1])
 
+
+    def test_test_inventory_matches_makefile(self):
+        with tempfile.TemporaryDirectory() as td:
+            os.mkdir(os.path.join(td, "tests"))
+            for name in ("test_a.py", "test_b.py"):
+                open(os.path.join(td, "tests", name), "w").close()
+            with open(os.path.join(td, "Makefile"), "w", encoding="utf-8") as f:
+                f.write("test:\n\tpython3 tests/test_a.py\n")
+            bad = self.mod.test_inventory_violations(td)
+            self.assertTrue(any("test_b.py" in x for x in bad), bad)
+            with open(os.path.join(td, "Makefile"), "w", encoding="utf-8") as f:
+                f.write("test:\n\tpython3 tests/test_a.py\n\tpython3 tests/test_b.py\n\tpython3 tests/test_missing.py\n")
+            bad2 = self.mod.test_inventory_violations(td)
+            self.assertTrue(any("test_missing.py" in x for x in bad2), bad2)
+
     def test_actual_repo_is_clean(self):
         violations = self.mod.check_repo(ROOT)
         self.assertEqual(violations, [], "\n".join(violations))
