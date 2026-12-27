@@ -35,6 +35,7 @@ REQUIRED_FILES = [
     "skills/aoqi-guide/references/cultivation-and-scan.md",
     "skills/aoqi-guide/references/simulation-and-challenge.md",
     "skills/aoqi-guide/references/scripts-index.md",
+    "tests/README.md",
     ".github/workflows/ci.yml",
     ".github/pull_request_template.md",
 ]
@@ -217,6 +218,51 @@ def test_inventory_violations(root: str) -> list[str]:
     return out
 
 
+
+def index_inventory_violations(root: str) -> list[str]:
+    """校验 scripts/*.py 与 tests/test_*.py 在脚本索引和测试说明中都有登记。"""
+    out: list[str] = []
+    idx_rel = "skills/aoqi-guide/references/scripts-index.md"
+    tests_rel = "tests/README.md"
+    idx_path = os.path.join(root, idx_rel)
+    tests_path = os.path.join(root, tests_rel)
+    if not os.path.isfile(idx_path):
+        out.append("缺少脚本索引：" + idx_rel)
+        return out
+    if not os.path.isfile(tests_path):
+        out.append("缺少测试说明：" + tests_rel)
+        return out
+    idx_text = read_text(idx_path)
+    tests_text = read_text(tests_path)
+    scripts_dir = os.path.join(root, "scripts")
+    if os.path.isdir(scripts_dir):
+        for name in sorted(os.listdir(scripts_dir)):
+            if not name.endswith(".py"):
+                continue
+            rel = f"scripts/{name}"
+            if f"`{rel}`" not in idx_text:
+                out.append(f"脚本未在 {idx_rel} 登记：{rel}")
+    for line in idx_text.splitlines():
+        if not line.startswith("| `scripts/"):
+            continue
+        if ("`tests/test_" not in line and "手工" not in line
+                and "make data-check" not in line and "make check" not in line):
+            out.append(f"脚本索引缺少对应测试或手工/校验标记：{line.split('|')[1].strip()}")
+    tests_dir = os.path.join(root, "tests")
+    if os.path.isdir(tests_dir):
+        for name in sorted(os.listdir(tests_dir)):
+            if not (name.startswith("test_") and name.endswith(".py")):
+                continue
+            rel = f"tests/{name}"
+            if f"`{rel}`" not in tests_text:
+                out.append(f"测试未在 {tests_rel} 登记：{rel}")
+    for doc_name, text in ((idx_rel, idx_text), (tests_rel, tests_text)):
+        for name in sorted(set(re.findall(r"tests/(test_[A-Za-z0-9_]+\.py)", text))):
+            if not os.path.isfile(os.path.join(root, "tests", name)):
+                out.append(f"{doc_name} 登记了不存在的测试：tests/{name}")
+    return out
+
+
 def check_repo(root: str = ROOT) -> list[str]:
     files = list_tracked_files(root)
     violations: list[str] = []
@@ -224,6 +270,7 @@ def check_repo(root: str = ROOT) -> list[str]:
     violations.extend(conflict_marker_violations(root, files))
     violations.extend(doc_inventory_violations(root, files))
     violations.extend(test_inventory_violations(root))
+    violations.extend(index_inventory_violations(root))
     return violations
 
 

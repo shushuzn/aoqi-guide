@@ -14,8 +14,8 @@
 ## 文档分层
 
 - `skills/aoqi-guide/SKILL.md` 只保留入口、硬约束、参考文档链接与推送流程，不再堆放长命令说明。
-- `skills/aoqi-guide/references/` 按主题维护细节：账号操作、培养与扫描、模拟器与挑战、脚本与目录索引。
-- 修改脚本或新增脚本时同步维护 `references/scripts-index.md`；新增参考文档必须在 `SKILL.md` 登记，由 `check_repo_hygiene.py` 校验引用与必需文件，`check_data.py` 联合校验全部分层文档的硬约束条款。
+- `skills/aoqi-guide/references/` 按主题维护细节：账号操作、培养与扫描、模拟器与挑战、脚本与目录索引；脚本索引同时登记脚本对应的测试或手工/校验入口。
+- 修改脚本或新增脚本时同步维护 `references/scripts-index.md`；新增或拆分测试时同步维护 `tests/README.md`；新增参考文档必须在 `SKILL.md` 登记，由 `check_repo_hygiene.py` 校验脚本/测试索引、引用与必需文件，`check_data.py` 联合校验全部分层文档的硬约束条款。
 
 ## 目录职责
 
@@ -24,7 +24,7 @@
 | `docs/` | 静态攻略站与公开图鉴数据；由归档脚本生成的数据不手改 |
 | `guides/` | Markdown 攻略正文 |
 | `scripts/` | 账号扫描、接口包装、活动/领取/培养/整理、归档与仓库校验脚本 |
-| `tests/` | 与实现脚本分离的离线回归测试 |
+| `tests/` | 与实现脚本分离的离线回归测试；主题索引与运行说明见 `tests/README.md` |
 | `sim/` | 战斗引擎、逐只精灵模型、关卡、求解器与确认门禁 |
 | `skills/aoqi-guide/` | 账号与工程操作硬约束、脚本目录和命令示例；按主题拆分的细节在 `references/` 下 |
 | `.github/` | CI 与 Issue/PR 模板 |

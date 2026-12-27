@@ -1,0 +1,82 @@
+# 测试说明
+
+`tests/` 只放离线回归测试与共用夹具，不读取账号凭据、不连接游戏。运行全部测试用：
+
+```sh
+make test
+```
+
+单独运行任意测试：
+
+```sh
+python3 tests/test_aoqi_cultivate.py
+python3 tests/test_sim_models_a.py
+```
+
+## 目录约定
+
+- 测试文件统一命名 `tests/test_*.py`，每个文件可独立运行，并且必须登记到 `Makefile` 的 `test` 目标；`scripts/check_repo_hygiene.py` 会校验一致性。
+- 共用夹具与假客户端使用非 `test_` 前缀：`sim_test_common.py`、`cultivate_test_common.py`，避免被误认为测试入口。
+- 功能与脚本的对应关系维护在 `skills/aoqi-guide/references/scripts-index.md`；新增脚本或测试时同时更新该索引与本文件。
+
+## 主题索引
+
+### 账号、活动与接口
+
+| 测试文件 | 覆盖内容 |
+| --- | --- |
+| `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读 |
+| `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询与回包解析 |
+| `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读 |
+| `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序与候选分类 |
+| `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
+| `tests/test_aoqi_claim_check.py` | 直接领取候选只读核验与前置判断 |
+| `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定与页面文本断言 |
+| `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
+| `tests/test_aoqi_monthly_welfare.py` | 月福利中心商店预览、兑换门禁与回读 |
+| `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度与离线阵容候选 |
+| `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
+| `tests/test_aoqi_pet_evo.py` | 精灵进化接口与官方进化配置校验 |
+| `tests/test_aoqi_pet_move.py` | 仓库取回背包、满包阻断与写后回读 |
+| `tests/test_aoqi_pet_organize.py` | 按时代整理背包/仓库 |
+| `tests/test_aoqi_preclaim_refresh.py` | 领取前拥有精灵刷新与缓存保留 |
+| `tests/test_aoqi_reback_exchange_apply.py` | 回归兑换+进化写包装与门禁 |
+| `tests/test_aoqi_reback_exchange_plan.py` | 回归兑换只读可行组合规划 |
+| `tests/test_aoqi_refresh.py` | 按需刷新缓存域与新鲜度判断 |
+| `tests/test_aoqi_relation.py` | 精灵羁绊/团队只读信息、激活与阶段奖励 |
+| `tests/test_aoqi_scan.py` | 账号扫描缓存域与候选池刷新 |
+
+### 培养与专项选择
+
+| 测试文件 | 覆盖内容 |
+| --- | --- |
+| `tests/test_aoqi_cultivate.py` | 等级、经验池、经验转换、金币天赋目标值与天赋双星 |
+| `tests/test_aoqi_cultivate_equipment.py` | 装备装配/升星/突破与吸收预览 |
+| `tests/test_aoqi_cultivate_pareto.py` | 培养状态帕累托前沿与候选过滤 |
+| `tests/test_aoqi_cultivate_pareto_auto.py` | 自动培养短批次、进度、金币天赋目标值停止与检查点 |
+| `tests/test_aoqi_cultivate_source.py` | 源兽、徽章、专精培养接口 |
+| `tests/test_aoqi_cultivate_stargod.py` | 星神槽/穿戴与星轮点亮/闪耀/突破 |
+| `tests/test_aoqi_cultivation_scan.py` | 培养状态一次扫描与目标时代过滤 |
+| `tests/test_aoqi_sim_profile.py` | 培养/星神快照导出模拟器输入 |
+| `tests/test_aoqi_source_pareto.py` | 源兽神觉帕累托候选分析 |
+| `tests/test_aoqi_source_scan.py` | 源兽神觉状态采集与时代过滤 |
+| `tests/test_aoqi_stargod_pareto.py` | 红色星神帕累托候选分析 |
+| `tests/test_aoqi_stargod_scan.py` | 星神槽位/推荐/库存采集 |
+
+### 模拟器
+
+| 测试文件 | 覆盖内容 |
+| --- | --- |
+| `tests/test_sim.py` | sim 核心规则、关卡规则、求解器与基础引擎 |
+| `tests/test_sim_confirm.py` | sim 本地确认门禁、统计与多 seed 胜负判定 |
+| `tests/test_sim_models_a.py` | sim 精灵模型回归 A（批次 1-8） |
+| `tests/test_sim_models_b.py` | sim 精灵模型回归 B（批次 9-19） |
+| `tests/test_sim_models_c.py` | sim 精灵模型回归 C（批次 20 及后续） |
+| `tests/test_sim_search.py` | sim 星神、星轨/星盘与联携配置搜索 |
+
+### 工程门禁
+
+| 测试文件 | 覆盖内容 |
+| --- | --- |
+| `tests/test_check_repo_hygiene.py` | 仓库卫生、文档/测试索引与项目管理门禁 |
+

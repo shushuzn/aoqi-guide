@@ -64,6 +64,24 @@ class HygieneTests(unittest.TestCase):
             bad2 = self.mod.test_inventory_violations(td)
             self.assertTrue(any("test_missing.py" in x for x in bad2), bad2)
 
+
+    def test_script_and_test_indexes(self):
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "scripts"))
+            os.makedirs(os.path.join(td, "tests"))
+            os.makedirs(os.path.join(td, "skills", "aoqi-guide", "references"))
+            open(os.path.join(td, "scripts", "tool.py"), "w").close()
+            open(os.path.join(td, "tests", "test_tool.py"), "w").close()
+            with open(os.path.join(td, "skills/aoqi-guide/references/scripts-index.md"), "w", encoding="utf-8") as f:
+                f.write("| `scripts/tool.py` | 离线工具 | x | `tests/test_tool.py` |\n")
+            with open(os.path.join(td, "tests/README.md"), "w", encoding="utf-8") as f:
+                f.write("| `tests/test_tool.py` | x |\n")
+            self.assertEqual(self.mod.index_inventory_violations(td), [])
+            with open(os.path.join(td, "skills/aoqi-guide/references/scripts-index.md"), "w", encoding="utf-8") as f:
+                f.write("| `scripts/tool.py` | 离线工具 | x | 无 |\n")
+            bad = self.mod.index_inventory_violations(td)
+            self.assertTrue(any("缺少对应测试或手工/校验标记" in x for x in bad), bad)
+
     def test_actual_repo_is_clean(self):
         violations = self.mod.check_repo(ROOT)
         self.assertEqual(violations, [], "\n".join(violations))
