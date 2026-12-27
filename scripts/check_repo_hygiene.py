@@ -34,6 +34,7 @@ REQUIRED_FILES = [
     "skills/aoqi-guide/references/account-operations.md",
     "skills/aoqi-guide/references/cultivation-and-scan.md",
     "skills/aoqi-guide/references/simulation-and-challenge.md",
+    "skills/aoqi-guide/references/scripts-index.md",
     ".github/workflows/ci.yml",
     ".github/pull_request_template.md",
 ]
@@ -140,11 +141,20 @@ def doc_inventory_violations(root: str, files: Iterable[str]) -> list[str]:
             out.append(f"缺少项目管理必需文件：{rel}")
     readme = read_text(os.path.join(root, "README.md"))
     skill = read_text(os.path.join(root, "skills/aoqi-guide/SKILL.md"))
+    ref_dir = os.path.join(root, "skills/aoqi-guide/references")
+    ref_texts = []
+    if os.path.isdir(ref_dir):
+        for name in sorted(os.listdir(ref_dir)):
+            if not name.endswith(".md"):
+                continue
+            if f"references/{name}" not in skill:
+                out.append(f"参考文档未在 SKILL.md 登记：skills/aoqi-guide/references/{name}")
+            ref_texts.append(read_text(os.path.join(ref_dir, name)))
     if "PROJECT_MANAGEMENT.md" not in readme:
         out.append("README.md 未链接项目管理文档 PROJECT_MANAGEMENT.md")
     if "CHANGELOG.md" not in readme:
         out.append("README.md 未链接变更记录 CHANGELOG.md")
-    haystack = readme + "\n" + skill
+    haystack = readme + "\n" + skill + "\n" + "\n".join(ref_texts)
     scripts_dir = os.path.join(root, SCRIPTS_DIR)
     script_files = []
     if os.path.isdir(scripts_dir):
