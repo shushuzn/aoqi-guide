@@ -147,8 +147,23 @@ for _fdg_rule in FDG_TASKS:
     _fdg_rule["desc"] = _fdg_meta.get("desc") or ""
     _fdg_rule["prizes"] = _fdg_meta.get("prizes") or ""
 
-# 官方奖励 material type/id -> 可读名称（来自 H5 materialdata 配置；未知类型保留原始编号）
+def _load_experience_fruit_prize_names() -> dict[str, str]:
+    path = os.path.join(HERE, "data", "experience-fruits.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return {
+            f"{int(x.get('type') or 4)}:{int(x.get('id') or 0)}": str(x.get("name") or "").strip()
+            for x in (data.get("items") or [])
+            if int(x.get("id") or 0) > 0 and str(x.get("name") or "").strip()
+        }
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+# 官方奖励 material type/id -> 可读名称（来自 H5 materialdata / 经验果目录；未知类型保留原始编号）
 FDG_PRIZE_NAMES = {
+    **_load_experience_fruit_prize_names(),
     "4:731": "100万经验果", "4:974": "10万经验果",
     "4:1384": "经验元魂", "4:1098": "潜能果",
     "8:1": "金币", "8:33": "金豆",

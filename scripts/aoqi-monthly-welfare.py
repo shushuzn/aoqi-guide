@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-monthly-welfare.json")
 DEFAULT_CONFIG = os.path.join(HERE, "data", "monthly-welfare-shop.json")
+EXPERIENCE_FRUIT_CONFIG = os.path.join(HERE, "data", "experience-fruits.json")
 GUARD = os.path.join(HERE, "aoqi-op-guard.py")
 
 SHOP_ID = 5
@@ -317,6 +318,61 @@ def shop_currency(raw: dict[str, Any]) -> int:
     return int(((raw or {}).get("si5") or {}).get("ac") or 0)
 
 
+def load_experience_fruit_items(path: str = EXPERIENCE_FRUIT_CONFIG) -> list[dict[str, Any]]:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    out = []
+    for raw in data.get("items") or []:
+        typ, iid, name = int(raw.get("type") or 4), int(raw.get("id") or 0), str(raw.get("name") or "").strip()
+        if typ > 0 and iid > 0 and name:
+            out.append({"type": typ, "id": iid, "name": name})
+    return out
+
+
+EXPERIENCE_FRUIT_ITEMS = load_experience_fruit_items()
+EXPERIENCE_FRUIT_KEYS = sorted(
+    {f"{x['type']}:{x['id']}" for x in EXPERIENCE_FRUIT_ITEMS},
+    key=lambda x: tuple(int(t) for t in x.split(":")),
+)
+
+
+def pick_needs_experience_fruit_stock(picks: list[dict[str, Any]], items: dict[int, dict[str, Any]]) -> bool:
+    """计划里出现经验果批量兑换时，必须把全部经验果类型一并读全，禁止只看单一 id。"""
+    for p in picks:
+        item = items.get(int(p["item"]))
+        if not item or item.get("kind") != "BatchMaterial":
+            continue
+        grant = item.get("grant") or {}
+        if int(grant.get("type") or 0) == 4 and f"4:{int(grant.get('id') or 0)}" in {f"{x['type']}:{x['id']}" for x in EXPERIENCE_FRUIT_ITEMS}:
+            return True
+    return False
+
+
+def experience_fruit_stock(inventory: dict[str, Any]) -> dict[str, Any] | None:
+    """汇总账号全部经验果库存；快照未包含任何经验果键时返回 None（旧快照兼容）。"""
+    present = [k for k in EXPERIENCE_FRUIT_KEYS if k in (inventory or {})]
+    if not present:
+        return None
+    items = []
+    for it in EXPERIENCE_FRUIT_ITEMS:
+        key = f"{it['type']}:{it['id']}"
+        raw = (inventory or {}).get(key)
+        try:
+            count = None if raw is None else int(raw)
+        except (TypeError, ValueError):
+            count = None
+        items.append({**it, "key": key, "count": count})
+    complete = all(x["count"] is not None for x in items)
+    nonzero = [x for x in items if x["count"] is not None and x["count"] > 0]
+    return {
+        "complete": complete,
+        "items": items,
+        "nonzero": nonzero,
+        "totalCount": sum(x["count"] for x in items if x["count"] is not None),
+        "nonzeroCount": len(nonzero),
+    }
+
+
 def pick_inventory_keys(picks: list[dict[str, Any]], items: dict[int, dict[str, Any]]) -> list[str]:
     keys: set[str] = set()
     for p in picks:
@@ -355,7 +411,7 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
     inventory = snapshot.get("inventory") or {}
     _ = inventory_keys
     plan: dict[str, Any] = {
-        "canApply": True, "errors": [], "rows": [],
+        "canApply": True, "errors": [], "warnings": [], "rows": [],
         "ac": ac, "currencyBefore": coins, "currencyAfter": coins,
         "totalCost": 0, "shop": {
             str(i): {
@@ -393,6 +449,29 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
             "unlockDesc": item.get("unlockDesc") or "",
         })
         blocked: str | None = None
+        if item.get("kind") == "BatchMaterial":
+            grant = item.get("grant") or {}
+            if int(grant.get("type") or 0) == 4 and f"4:{int(grant.get('id') or 0)}" in EXPERIENCE_FRUIT_KEYS:
+                stock = experience_fruit_stock(inventory)
+                if stock is not None:
+                    row["experienceFruitStock"] = {
+                        "complete": stock["complete"],
+                        "totalCount": stock["totalCount"],
+                        "nonzeroCount": stock["nonzeroCount"],
+                        "nonzero": [
+                            {"type": x["type"], "id": x["id"], "name": x["name"], "count": x["count"]}
+                            for x in stock["nonzero"]
+                        ],
+                    }
+                    if not stock["complete"]:
+                        msg = "账号经验果库存读取不完整，禁止按「没有经验果」判断"
+                        row.setdefault("warnings", []).append(msg)
+                        plan["warnings"].append(f"#{seq} {msg}")
+                    elif stock["totalCount"] > 0:
+                        summary = "、".join(f"{x['name']}×{x['count']}" for x in stock["nonzero"])
+                        msg = f"账号已有经验果库存共 {stock['totalCount']} 个（{summary}），请确认是否仍需兑换"
+                        row.setdefault("warnings", []).append(msg)
+                        plan["warnings"].append(f"#{seq} {msg}")
 
         # 解锁条件
         threshold = item.get("unlockThreshold")
@@ -1171,6 +1250,9 @@ def main(argv: list[str] | None = None) -> int:
         guard_check(args.task)
 
     inv_keys = pick_inventory_keys(picks, items)
+    if pick_needs_experience_fruit_stock(picks, items):
+        inv_keys = sorted(set(inv_keys) | set(EXPERIENCE_FRUIT_KEYS),
+                          key=lambda x: tuple(int(t) for t in x.split(":")))
     api = load_module("aoqi_api_for_monthly_welfare", "aoqi-api.py")
     refresh_mod = load_module("aoqi_preclaim_refresh_for_monthly_welfare", "aoqi-preclaim-refresh.py")
     client = api.AQLibClient(

@@ -209,6 +209,34 @@ def test_plan_block_rules():
     print("  ok  计划阻断：解锁/限购/余额/已达成/满阶/仓库/多实例/非法或重复任选")
 
 
+def test_experience_fruit_stock_warning():
+    mod = load_mod()
+    items = mod.load_shop_config()
+    inv = {f"{x['type']}:{x['id']}": 0 for x in mod.EXPERIENCE_FRUIT_ITEMS}
+    assert len(inv) == 17 and "4:177" in inv and "4:731" in inv and "4:974" in inv
+    inv.update({"4:6": 45, "4:7": 52, "4:177": 11, "4:586": 11, "4:731": 11, "4:974": 44})
+    snap = fake_snapshot()
+    snap["inventory"] = inv
+    plan = mod.build_plan(items, mod.parse_picks(["16:qty=11"]), snap)
+    row = plan["rows"][0]
+    assert plan["canApply"] is True
+    stock = row["experienceFruitStock"]
+    assert stock["complete"] is True
+    assert stock["totalCount"] == 174 and stock["nonzeroCount"] == 6
+    assert any("账号已有经验果库存共 174 个" in w for w in row["warnings"])
+    assert any("100万经验果×11" in w for w in plan["warnings"])
+    assert mod.pick_needs_experience_fruit_stock(mod.parse_picks(["16:qty=11"]), items) is True
+    assert mod.pick_needs_experience_fruit_stock(mod.parse_picks(["15:qty=9"]), items) is False
+    # 缺少任一经验果键时不得按「没有」处理，必须提示读取不完整
+    bad = dict(inv)
+    bad.pop("4:731")
+    snap_bad = fake_snapshot()
+    snap_bad["inventory"] = bad
+    plan_bad = mod.build_plan(items, mod.parse_picks(["16:qty=11"]), snap_bad)
+    assert any("读取不完整" in w for w in plan_bad["rows"][0]["warnings"])
+    print("  ok  经验果兑换计划汇总全部 17 种库存；已有库存/读取不完整均显式告警")
+
+
 def test_build_js_and_payload_rules():
     mod = load_mod()
     items = mod.load_shop_config()
@@ -279,6 +307,7 @@ def main():
     test_parse_picks()
     test_full_plan_matches_approved()
     test_plan_block_rules()
+    test_experience_fruit_stock_warning()
     test_build_js_and_payload_rules()
     test_shop_overview_and_option_resolve()
     print("aoqi-monthly-welfare tests passed")
