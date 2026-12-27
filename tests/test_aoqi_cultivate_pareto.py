@@ -84,7 +84,18 @@ def test_action_commands_are_preview_only(mod):
     print("  ok  下一步仅生成只读预览命令，不带 --apply")
 
 
-def test_era_summary_and_latest_era_priority():
+def graph_with(edges=(), extra_nodes=(), names=None):
+    parents = {}
+    nodes = {int(x) for x in extra_nodes}
+    for pre, child in edges:
+        pre, child = int(pre), int(child)
+        parents.setdefault(child, set()).add(pre)
+        nodes.update((pre, child))
+    return {"parents": parents, "nodes": nodes, "names": names or {},
+            "sources": ["test"], "errors": []}
+
+
+def test_evolution_lineage_filter_and_era_summary():
     mod = load_mod()
     state = {
         "collectedAt": "2026-01-01T00:00:00Z", "eras": ["灵初", "神运"], "pets": [
@@ -94,19 +105,91 @@ def test_era_summary_and_latest_era_priority():
             pet(4, "[神运]同名本体", 3100, breakdown(gift=(100, 100), stargod=(100, 100))),
         ],
     }
-    latest = mod.analyze(state, era_priority="latest")
+    graph = graph_with([(1001, 1002), (1004, 1003)])
+    latest = mod.analyze(state, era_priority="latest", graph=graph)
+    assert latest["eraPolicy"] == "evolution-lineage"
     assert latest["preferredEra"] == "灵初"
-    assert latest["eraSummary"][0]["era"] == "灵初"
-    assert latest["eraSummary"][0]["count"] == 2
-    assert latest["eraSummary"][1]["obsolete"] is True
+    recs = {r["petId"]: r for r in latest["allRecords"]}
+    assert recs[1]["status"] == "evolutionPredecessor" and not recs[1]["eligible"]
+    assert recs[4]["status"] == "evolutionPredecessor" and not recs[4]["eligible"]
+    assert recs[2]["eligible"] and recs[3]["eligible"]
     assert latest["recommendation"]["petId"] == 2
     assert [r["petId"] for r in latest["priorityFrontier"]] == [2]
     assert latest["excludedOlderCount"] == 2
-    all_eras = mod.analyze(state, era_priority="all")
+    assert latest["excludedByReason"]["evolutionPredecessor"] == 2
+    by_era = {e["era"]: e for e in latest["eraSummary"]}
+    assert by_era["灵初"]["eligibleCount"] == 2 and by_era["灵初"]["obsolete"] is False
+    assert by_era["神运"]["eligibleCount"] == 0 and by_era["神运"]["obsolete"] is True
+    assert by_era["神运"]["excludedByReason"]["evolutionPredecessor"] == 2
+    assert latest["lineages"] and all(
+        len(x["members"]) >= 1 for x in latest["lineages"])
+    all_eras = mod.analyze(state, era_priority="all", graph=graph)
     assert all_eras["recommendation"]["petId"] == 1
+    assert all_eras["excludedOlderCount"] == 0
     assert all_eras["crossEraSameBase"][0]["baseName"] == "同名本体"
     assert all_eras["crossEraSameBase"][0]["chosenPetId"] == 3
-    print("  ok  最新时代只保留新代候选，旧时代排除；跨时代同名优先新代")
+    print("  ok  按官方进化链排除已拥有后代的前位；跨时代同名优先新代")
+
+
+def test_lineage_allows_only_shenyun_and_parallel_forms():
+    mod = load_mod()
+    pets = [
+        pet(11, "[神运]潘多拉", 4000, breakdown()),
+        pet(12, "[神运]旧形态", 5000, breakdown()),
+        pet(13, "[灵初]新形态", 5200, breakdown(gift=(90, 100))),
+        pet(14, "[灵初]分支甲", 4800, breakdown()),
+        pet(15, "[灵初]分支乙", 4700, breakdown(gift=(95, 100)), unlit=1),
+    ]
+    graph = graph_with([(1012, 1013)], extra_nodes=[1014, 1015])
+    res = mod.analyze(state={"collectedAt": "2026-01-01T00:00:00Z", "pets": pets}, graph=graph)
+    recs = {r["petId"]: r for r in res["allRecords"]}
+    assert recs[11]["eligible"] and recs[11]["lineageUnknown"]
+    assert recs[12]["status"] == "evolutionPredecessor" and not recs[12]["eligible"]
+    assert recs[13]["eligible"] and recs[14]["eligible"] and recs[15]["eligible"]
+    assert res["excludedOlderCount"] == 1
+    assert res["lineageUnknownCount"] == 1
+    unknown = [x for x in res["lineages"] if x["lineageSource"] == "unknown"]
+    assert len(unknown) == 1 and unknown[0]["lineageWarning"]
+    assert {r["petId"] for r in res["frontier"]} >= {13, 15}
+    print("  ok  无灵初版本的精灵保留；并行分支全部保留；缺失关系标 lineageUnknown 不丢弃")
+
+
+def test_duplicate_instance_policy():
+    mod = load_mod()
+    p21 = pet(21, "[灵初]重复形态", 4000, breakdown())
+    p22 = pet(22, "[灵初]重复形态", 4500, breakdown())
+    p21["raceId"] = 2021
+    p22["raceId"] = 2021
+    graph = graph_with(extra_nodes=[2021])
+    state = {"collectedAt": "2026-01-01T00:00:00Z", "pets": [p21, p22]}
+    best = mod.analyze(state, graph=graph, instance_policy="best")
+    recs = {r["petId"]: r for r in best["allRecords"]}
+    assert recs[22]["eligible"] and recs[21]["status"] == "duplicateInstance"
+    assert best["excludedByReason"]["duplicateInstance"] == 1
+    keep_all = mod.analyze(state, graph=graph, instance_policy="all")
+    assert all(r["eligible"] for r in keep_all["allRecords"])
+    print("  ok  同 raceId 重复实例默认保留养成度最高的一只，可切 all")
+
+
+def test_official_graph_keeps_parallel_lingchu_branches():
+    mod = load_mod()
+    graph = mod.load_evolution_graph()
+    assert not graph["errors"]
+    anc = mod._ancestry_resolver(graph)
+    assert 5474 in anc(6658) and 4692 in anc(6658)
+    assert 6456 in anc(7271)
+    assert 6658 not in anc(7271) and 7271 not in anc(6658)
+    pets = [
+        pet(31, "[灵初]星冕圣王·帝释天", 3000, breakdown()),
+        pet(32, "[灵初]奇迹星枢·帝释天", 3100, breakdown()),
+        pet(33, "[神运]星穹圣王·帝释天", 3500, breakdown()),
+    ]
+    pets[0]["raceId"], pets[1]["raceId"], pets[2]["raceId"] = 6658, 7271, 5474
+    res = mod.analyze(state={"collectedAt": "2026-01-01T00:00:00Z", "pets": pets}, graph=graph)
+    recs = {r["petId"]: r for r in res["allRecords"]}
+    assert recs[31]["eligible"] and recs[32]["eligible"]
+    assert recs[33]["status"] == "evolutionPredecessor"
+    print("  ok  官方进化链区分并行灵初分支，只排除被灵初后代覆盖的神运前位")
 
 
 
@@ -140,7 +223,10 @@ def main():
     mod = load_mod()
     test_analyze_features_and_frontier(mod)
     test_action_commands_are_preview_only(mod)
-    test_era_summary_and_latest_era_priority()
+    test_evolution_lineage_filter_and_era_summary()
+    test_lineage_allows_only_shenyun_and_parallel_forms()
+    test_duplicate_instance_policy()
+    test_official_graph_keeps_parallel_lingchu_branches()
     test_state_freshness_gate_and_cli_override()
     print("全部通过 ✓")
 
