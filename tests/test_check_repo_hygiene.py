@@ -1,0 +1,58 @@
+import importlib.util
+import os
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "scripts", "check_repo_hygiene.py")
+
+
+def load_mod():
+    spec = importlib.util.spec_from_file_location("check_repo_hygiene_t", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class HygieneTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_mod()
+
+    def test_sensitive_tracked_paths(self):
+        files = [
+            "README.md",
+            "scripts/aoqi-scan.py",
+            "aoqi-owned.json",
+            ".aoqi-login/account.json",
+            ".spirits-cache/pet-dict.json",
+            "scripts/__pycache__/x.pyc",
+            "aoqi-activity-preview.json",
+            "aoqi-reback-exchange-apply.json",
+            "docs/data/spirits-index.json",
+        ]
+        bad = self.mod.sensitive_tracked_violations(files)
+        self.assertEqual(len(bad), 6)
+        joined = "\n".join(bad)
+        self.assertIn("aoqi-owned.json", joined)
+        self.assertIn(".aoqi-login/account.json", joined)
+        self.assertIn("__pycache__", joined)
+        self.assertIn("aoqi-reback-exchange-apply.json", joined)
+        self.assertNotIn("docs/data/spirits-index.json", joined)
+
+    def test_conflict_markers_detected(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "a.md")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("ok\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n")
+            bad = self.mod.conflict_marker_violations(td, ["a.md"])
+            self.assertEqual(len(bad), 2)
+            self.assertIn("a.md:2", bad[0])
+            self.assertIn("a.md:6", bad[1])
+
+    def test_actual_repo_is_clean(self):
+        violations = self.mod.check_repo(ROOT)
+        self.assertEqual(violations, [], "\n".join(violations))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,7 +4,7 @@ NODE ?= node
 SITE_PORT ?= 8080
 JS_FILES := $(wildcard docs/*.js)
 
-.PHONY: check lint compile js-check test data-check serve
+.PHONY: check lint compile js-check test data-check hygiene serve
 
 lint:
 	$(RUFF) check .
@@ -39,6 +39,7 @@ test:
 	$(PYTHON) tests/test_aoqi_activity.py
 	$(PYTHON) tests/test_aoqi_reback_exchange_plan.py
 	$(PYTHON) tests/test_aoqi_reback_exchange_apply.py
+	$(PYTHON) tests/test_check_repo_hygiene.py
 	$(PYTHON) tests/test_aoqi_sim_profile.py
 	$(PYTHON) tests/test_sim.py
 
@@ -46,7 +47,10 @@ data-check:
 	$(PYTHON) scripts/check_data.py
 	$(PYTHON) scripts/export_modeled.py --check
 
-check: lint compile js-check data-check test
+hygiene:
+	$(PYTHON) scripts/check_repo_hygiene.py
+
+check: lint compile js-check data-check hygiene test
 
 serve:
 	$(PYTHON) -m http.server $(SITE_PORT) --directory docs

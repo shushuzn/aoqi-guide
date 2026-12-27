@@ -18,3 +18,7 @@ aoqi-source-state.json
 aoqi-source-pareto.json
 aoqi-stargod-state.json
 aoqi-stargod-pareto.json
+aoqi-*-state.json
+aoqi-*-pareto.json
+/aoqi-*.json
+/aoqi-sim-profile/

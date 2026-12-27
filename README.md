@@ -9,6 +9,8 @@
 - **模拟器详细说明**：[sim/README.md](sim/README.md)
 - **工程与操作约束**：[skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)
 - **资料来源**：[sources.md](sources.md)
+- **项目管理与协作规范**：[PROJECT_MANAGEMENT.md](PROJECT_MANAGEMENT.md)
+- **变更记录**：[CHANGELOG.md](CHANGELOG.md)
 - **资料更新**：2026-12-27
 
 > 本项目只收录《奥奇传说》页游内容，不采用手游来源与手游术语。页游按周更新，具体数值、机制与活动请以游戏内及官方公告为准。
@@ -84,6 +86,7 @@ make check     # Ruff、字节码编译、JS 语法、数据校验与全部离�
 make test      # 仅运行离线测试
 make lint      # 仅运行 Ruff
 make js-check  # 仅检查 docs/*.js 语法
+make hygiene   # 仅运行仓库卫生与项目管理门禁
 make serve     # 本地预览 docs/
 ```
 
@@ -93,6 +96,8 @@ make serve     # 本地预览 docs/
 pip install -r requirements-browser.txt
 pip install -r requirements-archive.txt
 ```
+
+其中 `scripts/check_data.py` 与 `scripts/export_modeled.py --check` 负责公开数据一致性，`scripts/check_repo_hygiene.py` 负责阻止账号凭据/运行结果入库并检查文档索引、CI 与忽略规则。
 
 ### 模拟器最小用法
 
@@ -125,6 +130,8 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 ```text
 .
 ├── README.md
+├── PROJECT_MANAGEMENT.md    # 项目管理、变更流程与账号门禁规范
+├── CHANGELOG.md             # 重要变更里程碑
 ├── Makefile                 # 校验、测试与本地预览入口
 ├── pyproject.toml           # Ruff 配置
 ├── requirements-*.txt       # 开发、归档、浏览器依赖
@@ -144,6 +151,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 │   ├── stages/
 │   └── data/
 ├── tests/                   # 与 scripts / sim 分离的离线回归测试
+├── .github/                 # CI 与 Issue/PR 模板
 └── skills/aoqi-guide/       # 项目操作规范与约束
 ```
 

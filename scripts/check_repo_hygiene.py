@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""仓库卫生与项目管理门禁（离线、不读取账号数据）。
+
+检查项：
+- 已跟踪文件不得包含账号/运行结果/凭据等本地文件（见 SENSITIVE_PATH_PATTERNS）；
+- 已跟踪文本文件不得残留冲突标记；
+- 关键项目文档、CI、PR/Issue 模板与项目管理文档必须存在；
+- README / SKILL 中必须能查到每个 scripts/*.py 的用途索引；
+- CI 必须执行 `make check`，且 Makefile 的 check 必须包含 hygiene 门禁；
+- `.gitignore` 必须覆盖本地账号缓存与根目录临时结果文件。
+"""
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import os
+import re
+import subprocess
+import sys
+from typing import Iterable
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS_DIR = "scripts"
+
+REQUIRED_FILES = [
+    "README.md",
+    "Makefile",
+    "PROJECT_MANAGEMENT.md",
+    "CHANGELOG.md",
+    "sources.md",
+    "sim/README.md",
+    "skills/aoqi-guide/SKILL.md",
+    ".github/workflows/ci.yml",
+    ".github/pull_request_template.md",
+]
+
+REQUIRED_GITIGNORE_PATTERNS = [
+    ".aoqi-login/",
+    ".spirits-cache/",
+    ".avatars-cache/",
+    "aoqi-owned.json",
+    "aoqi-own-pool.json",
+    "aoqi-own-panels.json",
+    "aoqi-*-state.json",
+    "aoqi-*-pareto.json",
+    "/aoqi-*.json",
+]
+
+# 这些路径属于账号凭据、本地缓存或仓库外运行结果，禁止出现在 Git 跟踪列表。
+SENSITIVE_DIRS = (
+    ".aoqi-login",
+    ".spirits-cache",
+    ".avatars-cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "__pycache__",
+    "aoqi-sim-profile",
+)
+SENSITIVE_BASENAME_PATTERNS = (
+    "aoqi-owned.json",
+    "aoqi-own-pool.json",
+    "aoqi-own-panels.json",
+    "aoqi-*-state.json",
+    "aoqi-*-pareto.json",
+    "aoqi-activity*.json",
+    "aoqi-claim-apply.json",
+    "aoqi-cultivate*.json",
+    "aoqi-reback-exchange*.json",
+    "aoqi-challenge*.json",
+    "aoqi-select-apply.json",
+    "aoqi-qjfk-apply.json",
+)
+
+CONFLICT_START = "<<<<<<<"
+CONFLICT_END = ">>>>>>>"
+
+
+def list_tracked_files(root: str) -> list[str]:
+    """返回仓库已跟踪文件（相对路径，POSIX 分隔符）。"""
+    proc = subprocess.run(
+        ["git", "-C", root, "ls-files", "-z"],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError("git ls-files 失败：" + proc.stderr.decode("utf-8", "replace").strip())
+    return [p for p in proc.stdout.decode("utf-8", "replace").split("\0") if p]
+
+
+def sensitive_tracked_violations(files: Iterable[str]) -> list[str]:
+    out: list[str] = []
+    for raw in files:
+        path = raw.replace("\\", "/")
+        while path.startswith("./"):
+            path = path[2:]
+        path = path.lstrip("/")
+        parts = path.split("/")
+        base = parts[-1]
+        if any(part in SENSITIVE_DIRS for part in parts[:-1]):
+            out.append(f"跟踪了本地缓存/凭据目录文件：{path}")
+            continue
+        if any(fnmatch.fnmatch(base, pat) for pat in SENSITIVE_BASENAME_PATTERNS):
+            out.append(f"跟踪了账号/运行结果文件：{path}")
+    return out
+
+
+def read_text(path: str, max_bytes: int = 2_000_000) -> str:
+    try:
+        if os.path.getsize(path) > max_bytes:
+            return ""
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return ""
+    if b"\x00" in raw[:4096]:
+        return ""
+    return raw.decode("utf-8", "replace")
+
+
+def conflict_marker_violations(root: str, files: Iterable[str]) -> list[str]:
+    out: list[str] = []
+    for rel in files:
+        text = read_text(os.path.join(root, rel))
+        if not text:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if line.startswith(CONFLICT_START) or line.startswith(CONFLICT_END):
+                out.append(f"冲突标记：{rel}:{lineno}")
+    return out
+
+
+def doc_inventory_violations(root: str, files: Iterable[str]) -> list[str]:
+    out: list[str] = []
+    for rel in REQUIRED_FILES:
+        if not os.path.isfile(os.path.join(root, rel)):
+            out.append(f"缺少项目管理必需文件：{rel}")
+    readme = read_text(os.path.join(root, "README.md"))
+    skill = read_text(os.path.join(root, "skills/aoqi-guide/SKILL.md"))
+    if "PROJECT_MANAGEMENT.md" not in readme:
+        out.append("README.md 未链接项目管理文档 PROJECT_MANAGEMENT.md")
+    if "CHANGELOG.md" not in readme:
+        out.append("README.md 未链接变更记录 CHANGELOG.md")
+    haystack = readme + "\n" + skill
+    scripts_dir = os.path.join(root, SCRIPTS_DIR)
+    script_files = []
+    if os.path.isdir(scripts_dir):
+        script_files = sorted(f"{SCRIPTS_DIR}/{n}" for n in os.listdir(scripts_dir) if n.endswith(".py"))
+    for rel in script_files:
+        base = os.path.basename(rel)
+        if base not in haystack:
+            out.append(f"脚本未在 README.md 或 SKILL.md 中登记：{rel}")
+    ci = read_text(os.path.join(root, ".github/workflows/ci.yml"))
+    if "make check" not in ci:
+        out.append("CI 未执行 make check")
+    makefile = read_text(os.path.join(root, "Makefile"))
+    if not re.search(r"^check:.*\bhygiene\b", makefile, re.M):
+        out.append("Makefile 的 check 目标未包含 hygiene")
+    gi = read_text(os.path.join(root, ".gitignore"))
+    for pat in REQUIRED_GITIGNORE_PATTERNS:
+        if pat not in gi:
+            out.append(f".gitignore 缺少本地账号/结果忽略规则：{pat}")
+    changelog = read_text(os.path.join(root, "CHANGELOG.md"))
+    if "## [Unreleased]" not in changelog:
+        out.append("CHANGELOG.md 缺少 [Unreleased] 段落")
+    return out
+
+
+def check_repo(root: str = ROOT) -> list[str]:
+    files = list_tracked_files(root)
+    violations: list[str] = []
+    violations.extend(sensitive_tracked_violations(files))
+    violations.extend(conflict_marker_violations(root, files))
+    violations.extend(doc_inventory_violations(root, files))
+    return violations
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="仓库卫生与项目管理门禁")
+    ap.add_argument("--root", default=ROOT, help="仓库根目录（默认脚本所在仓库）")
+    args = ap.parse_args(argv)
+    root = os.path.abspath(args.root)
+    try:
+        violations = check_repo(root)
+    except RuntimeError as e:
+        print(f"仓库卫生检查失败：{e}", file=sys.stderr)
+        return 2
+    if violations:
+        print("仓库卫生检查未通过：", file=sys.stderr)
+        for item in violations:
+            print(f"- {item}", file=sys.stderr)
+        return 1
+    print("仓库卫生检查通过")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
