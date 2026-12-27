@@ -38,6 +38,7 @@ test:
 	$(PYTHON) tests/test_aoqi_refresh.py
 	$(PYTHON) tests/test_aoqi_activity.py
 	$(PYTHON) tests/test_aoqi_newbietraining.py
+	$(PYTHON) tests/test_aoqi_relation.py
 	$(PYTHON) tests/test_aoqi_reback_exchange_plan.py
 	$(PYTHON) tests/test_aoqi_reback_exchange_apply.py
 	$(PYTHON) tests/test_aoqi_monthly_welfare.py
