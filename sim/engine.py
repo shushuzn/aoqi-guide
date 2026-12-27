@@ -1814,6 +1814,14 @@ class Battle:
                 return (0 if f.soul_master else 1, f.eff(), f.cell)
             return (f.eff(), -f.top_atk(), f.cell)
 
+        if self.policy == "random":
+            # 实战中「攻击1位精灵」的未指定目标在存活敌方间随机；按固定种子从 self.rng 抽取，保证可复现
+            if n <= 1:
+                return [self.rng.choice(foes)]
+            pool = list(foes)
+            self.rng.shuffle(pool)
+            return pool[:max(1, min(n, len(pool)))]
+
         if mode == "lowest_power_enemy":
             return sorted(foes, key=lambda f: (f.power, f.cell))[:max(1, n)]
 
@@ -2224,10 +2232,17 @@ class Battle:
                 sk = dict(sk)
             tdfm_x = orig_mult
             sk["mult"] = 1.0
-        for t in targets:
-            if not u.alive:
-                break
-            self._hit(u, t, sk, kind)
+        n_hits = max(1, int(sk.get("hits", 1)))
+        for hit_idx in range(n_hits):
+            if hit_idx > 0:
+                # 连续出手：每次命中前重新选目标（前一击击杀后转火）
+                targets = self._pick_targets(u, sk)
+                if not targets:
+                    break
+            for t in targets:
+                if not u.alive:
+                    break
+                self._hit(u, t, sk, kind)
         if elite_strike:
             # 规则3：出手后若任一受击精灵血量不足受击前的75% → +2[心象]，否则 +1
             low = any(t.hp < 0.75 * pre_hp.get(t.uid, t.hp) - 1e-6 for t in targets)
@@ -2298,6 +2313,11 @@ class Battle:
                 and not u.in_trans_turn and not u.used.get("_first_act_done")):
             u.used["_first_act_done"] = 1
             self._check_transmigrate(u)
+        # [连携储备]：本次出手结束后获得[连携] → 立刻额外出手 1 次（本阵每大回合合计上限 4）
+        if reserved and u.alive and self.link_gained[u.side] < 4:
+            self.link_gained[u.side] += 1
+            u.flags["extra_actions"] = u.flags.get("extra_actions", 0) + 1
+            self._log(f"R{self.round} {u.name}[{u.side}] [连携储备]触发[连携]：额外出手 1 次")
         # 连击 / 二段连击（额外出手）：每大回合至多 spec.extra_action_cap 次（默认 1）
         cap = int(u.spec.get("extra_action_cap", 1))  # type: ignore[attr-defined]
         key = f"_extra_used:{self.round}"
@@ -2306,9 +2326,6 @@ class Battle:
             u.used[key] = u.used.get(key, 0) + 1
             u.flags["extra_actions"] -= 1
             self._take_turn(u)
-        if reserved and u.alive and self.link_gained[u.side] < 4:
-            self.link_gained[u.side] += 1
-            u.used["_links"] = u.used.get("_links", 0) + 1
         if (self.wanhua and u.side == "B" and u.alive and u is not self.elite
                 and u.flags.get("标记", 0) > 0 and self.elite and self.elite.alive
                 and self._wanhua_link_round != self.round):

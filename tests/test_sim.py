@@ -3078,6 +3078,27 @@ def main() -> int:
     check("御界次元·龙尊: 普攻连续 2 次、超杀连续 3 次", len(n1) == 2 and len(n2) == 3,
           f"{len(n1)} {len(n2)}")
 
+    # 龙尊[御界次元]：敌阵死亡获得[连携储备]，下一次出手后转[连携]立刻额外出手1次
+    b = Battle(rules, {}, [(0, "319314")], [(4, "321760"), (5, "321760")], max_rounds=1)
+    lgx = [u for u in b.units if u.sid == "319314"][0]
+    foes_x = b.by_side["B"]
+    for u in foes_x:
+        tank(u)
+    lgx.flags["龙尊权能"] = 1
+    b._fire("battle_start", lgx)
+    check("御界次元·龙尊: 进战带龙尊权能获得[御界次元]",
+          lgx.flags.get("御界次元") == 1, str(lgx.flags))
+    b._kill(foes_x[0], lgx)
+    check("御界次元·龙尊: 敌阵死亡获得1层[连携储备]",
+          lgx.flags.get("连携储备") == 1, str(lgx.flags))
+    lgx.flags["回气储备"] = 1
+    b.logs.clear()
+    b._take_turn(lgx)
+    hit_logs = [l for l in b.logs if "[A0]→" in l]
+    check("御界次元·龙尊: 超杀3击 + 连携储备触发额外普攻2击 = 5击",
+          len(hit_logs) == 5 and lgx.flags.get("连携储备", 0) == 0,
+          f"hits={len(hit_logs)} flags={lgx.flags}")
+
     # 319278 我自不动：英雄技双职业条件、站位最前/最后贴标记、献祭转盾与连携储备
     b = Battle(rules, {},
                [(4, "319278"), (0, "321260"), (1, "320929"), (2, "319314"), (3, "321297")],
@@ -4941,6 +4962,21 @@ def main() -> int:
           and st["rule"]["round_start_winner"] == {"side": "B", "round": 3}
           and st["enemy_panel"]["320509"]["life"] == 93500654,
           str(st.get("rule", {}).get("round_start_winner")))
+
+    # 目标策略 random：固定种子可复现、不同种子可选出不同目标
+    def random_targets(seed_r):
+        br = Battle(rules, {}, [(0, "318877")], [(4, "321760"), (5, "322380"), (6, "321943")],
+                    policy="random", seed=seed_r, max_rounds=1)
+        for u in br.units:
+            tank(u)
+        br.round = 2
+        br._take_turn(br.by_side["A"][0])
+        return [l for l in br.logs if "[A0]→" in l]
+    rt1 = random_targets(1)
+    rt1b = random_targets(1)
+    rts = {tuple(random_targets(sd)) for sd in range(1, 8)}
+    check("目标策略 random: 同种子目标可复现、不同种子产生不同目标",
+          rt1 == rt1b and len(rts) > 1, f"unique={len(rts)}")
 
     print()
     print()
