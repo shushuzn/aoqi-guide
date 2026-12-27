@@ -127,6 +127,13 @@ def main() -> int:
     rc = solve_mod.main(["--own-file", tmp, "--restarts", "0", "--quiet"])
     os.unlink(tmp)
     check("solve: --own-file 跑通", rc == 0)
+    v_none = solve_mod.solution_verdict([{"res": {"winner": "B"}}, {"res": {"winner": "draw"}}])
+    v_yes = solve_mod.solution_verdict([{"res": {"winner": "B"}}, {"res": {"winner": "A"}}])
+    check("solve: 无解/未找到解显式标记，且不冒充已证明无解",
+          v_none["solution_found"] is False and v_none["verdict"] == "no_solution_found"
+          and "不能直接当作已证明无解" in v_none["note"]
+          and v_yes["solution_found"] is True and v_yes["verdict"] == "solved",
+          f"{v_none} {v_yes}")
     old_limit = solve_mod.ENUM_LIMIT
     solve_mod.ENUM_LIMIT = 0
     try:

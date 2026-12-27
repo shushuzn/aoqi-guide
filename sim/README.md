@@ -145,6 +145,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 - 引擎把 `effects.json.chance` 挂到单位 `chance` 上，不改六维；**概率属性按 `--battle-seed` 固定种子掷骰**（`solve.py`/`confirm.py` 默认 `1`，同种子同输入可复现）。口径：`暴击率-防暴率`、`闪避率-命中率`、`格挡率-破击率` 各自截断到 `[0,1]`；闪避使本次攻击完全落空，格挡使本次伤害减半，暴击按 `2 + 暴伤提升` 倍结算；显式 `[暴击蓄力·100%]` 必暴不受防暴率抵扣。结果中输出 `seed` 与 `chance_rolls`（rolls/triggered）便于复现核对；未配置概率属性时不产生随机效果。抵抗之力/强化之力与特殊触发文本（如条件型星迹）不硬猜，记在 `meta.json` 的 `astrolabeAudit` / `yuanhunGradeAudit` / `nonPanelUnmodeled`。
 - `--effects-file` 还接入已激活元魂专属的「伤害+% / 减伤+%」与非面板概率属性；「速度+10、超物攻+…」等属性行明确跳过（已在实际面板），未激活专属不导出，同源重复去重。
 - 未接入的装备/专精特殊效果与缺精确数值的星神会在 `meta.json` 的 `cultivationAudit` 中列为 `nonPanelUnmodeled`，不会混进属性重复计算。
+- **无解/未找到可行解**：`solve.py` 输出 `solution_found`、`verdict`（`solved` / `no_solution_found`）与 `verdict_note`；未找到 `winner == "A"` 的布阵时明确标为 `no_solution_found`，提示可能是当前模型/候选池/敌方满配假设下无解，或启发式搜索未覆盖，不把它当作已证明无解，也不允许据此发起挑战；`confirm.py` 仍判定 `failed`。
 - 求解结果会带完整养成配置：`results[].star_gods`（星神槽位/已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；顶层 `battle_seed` 记录战斗掷骰种子，`profile` 记录各输入文件路径与 sha256，便于复现。`confirm.py` 同样支持 `--astrolabe-file`、`--yuanhun-file`、`--effects-file`、`--battle-seed`，并在汇总结果里输出 `battle_seed` 与每关配置。当前仍是固定账号养成配置求解，尚未把星神/星轨/元魂分配作为搜索变量。
 
 - 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。

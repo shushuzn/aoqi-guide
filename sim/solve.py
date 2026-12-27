@@ -568,13 +568,17 @@ def main(argv=None):
         print()
         print("=" * 64)
         total_calls = sum(r.get("calls", 0) for r in results)
+        verdict = solution_verdict(results)
         print(f"搜索完成：{time.time() - t0:.1f}s，累计模拟 {total_calls} 场")
+        if not verdict["solution_found"]:
+            print(f"结论：{verdict['verdict']}（未找到可行布阵）— {verdict['note']}")
         for i, r in enumerate(results, 1):
             print(f"\n#{i} {r['tag']}  score={r['res']['score']}  {fmt(r['res'])}")
             for line in render_grid(r["state"], rules):
                 print("    " + line)
 
     if args.out:
+        verdict = solution_verdict(results)
         own_stargod = stage.get("own_stargod") or {}
         own_astrolabe = stage.get("own_astrolabe") or {}
         own_yuanhun = stage.get("own_yuanhun") or {}
@@ -588,6 +592,9 @@ def main(argv=None):
             "pool": pool,
             "slots": slots,
             "profile": _profile_meta(args),
+            "solution_found": verdict["solution_found"],
+            "verdict": verdict["verdict"],
+            "verdict_note": verdict["note"],
             "enemy_build": enemy_build_config(stage, enemy, rules),
             "results": [
                 {
@@ -607,6 +614,28 @@ def main(argv=None):
         if not args.quiet:
             print(f"\n已写出 {args.out}")
     return 0
+
+
+def solution_verdict(results: list[dict]) -> dict:
+    """汇总搜索是否找到满足关卡胜利条件的布阵。
+
+    注意：求解器是启发式搜索，``no_solution_found`` 只表示在本轮候选池、
+    模型、敌方配置、种子与重启次数下没有找到 ``winner == "A"`` 的布阵，
+    不等同于数学证明该关无解；需要结合多 seed/完整枚举或规则审计判断。
+    """
+    found = any((r.get("res") or {}).get("winner") == "A" for r in results)
+    if found:
+        return {
+            "solution_found": True,
+            "verdict": "solved",
+            "note": "至少找到一个在本轮模拟中满足胜利条件的布阵。",
+        }
+    return {
+        "solution_found": False,
+        "verdict": "no_solution_found",
+        "note": ("本轮搜索未找到满足胜利条件的布阵；可能是当前模型/候选池/敌方满配假设下"
+                 "本身无解，也可能是启发式搜索未覆盖，不能直接当作已证明无解，也不能发挑战。"),
+    }
 
 
 def fmt(r: dict) -> str:
