@@ -55,7 +55,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-cultivation-scan.py` | 一次只读接口调用采集目标时代精灵的完整培养状态（天赋 / 星神 / 星轮 / 源兽 / 元魂 / 专精 / 装备 / 六维） |
 | `scripts/aoqi-cultivate-pareto.py` | 基于账号实际培养状态计算精灵培养的帕累托前沿与下一步只读预览命令 |
 | `scripts/aoqi-cultivate-pareto-auto.py` | 按帕累托前沿自动逐项培养精灵，材料不足或培养完毕即停（默认只读，显式 `--apply` 写入；`--rounds 0` 复用同一登录会话连续轮转，跨轮缓存持久阻断并跳过重复探测） |
-| `scripts/aoqi-cultivate.py` | 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 天赋双星星能分配与重组 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉升星升阶 / 元魂升级觉醒 / 专精选择升级 / 装备源兽装配升星）：默认只读预览，显式 `--apply` 写入并回读校验 |
+| `scripts/aoqi-cultivate.py` | 用接口培养单只精灵（经验池升级 / 经验果转经验池 / 金币天赋培养 / 天赋双星星能分配与重组 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉升星升阶 / 元魂升级觉醒 / 专精选择升级 / 装备源兽装配升星）：默认只读预览，显式 `--apply` 写入并回读校验 |
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-challenge.py` | 自动挑战最小闭环：`preview` 只读预览计划，`apply` 需计划指纹与用户确认原话，只发送一次、不循环、不自动重试，结果写仓库外 |
 | `scripts/aoqi-challenge-candidates.py` | 只读可获取精灵收益排序：结合账号拥有/图鉴字典获得方式 birth/send/图鉴属性与本地关卡建模，按 `direct_challenge` 直接挑战、`evolution_challenge` 挑战进化、`event_evolution` 活动进化、`direct_claim` 直接领取/参与领取分类筛出未拥有候选，输出 `priorityScore`、`acquisitionType`、`canLocalConfirm`、`entry` 等；支持 `--claims-only` / `--evolutions-only` / `--acquisition-types`（仓库外 JSON；不验证活动在线状态、不发请求） |
@@ -212,8 +212,17 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
       --cdp http://127.0.0.1:9333
   python3 scripts/aoqi-cultivate.py --pet <精灵id> --op levelup --type one --apply \
       --cdp http://127.0.0.1:9333
+  # 经验果转经验池（无需 --pet；默认只读预览，省略 --exp-need 时转换全部可用经验果）
+  python3 scripts/aoqi-cultivate.py --op exp-convert --exp-need 2361903 \
+      --cdp http://127.0.0.1:9333
+  python3 scripts/aoqi-cultivate.py --op exp-convert --exp-need 2361903 --apply \
+      --cdp http://127.0.0.1:9333
+  # 升级时经验池不足自动转换经验果补足（默认关闭，需显式传 --auto-convert-exp）
+  python3 scripts/aoqi-cultivate.py --pet <精灵id> --op levelup --type max --auto-convert-exp --apply \
+      --cdp http://127.0.0.1:9333
   ```
-- `--op levelup`：`--type` 支持 `one` / `ten` / `max`；走 `PetExpPoolService.getInfo`（等待回调）→ `getMyExp` → `PetDataService.getPetExpByRaceIdAndLevel` 计算消耗 → `PetExpPoolService.levelUp` → 回读 `getMyPets` 与经验池余额。
+- `--op levelup`：`--type` 支持 `one` / `ten` / `max`；走 `PetExpPoolService.getInfo`（等待回调）→ `getMyExp` → `PetDataService.getPetExpByRaceIdAndLevel` 计算消耗 → `PetExpPoolService.levelUp` → 回读 `getMyPets` 与经验池余额。带 `--auto-convert-exp` 时，若经验池不足，先按经验果目录（含 `switchExp` 单颗经验值）生成转换计划并转经验池，再执行升级；默认不自动转换。
+- `--op exp-convert`：无需 `--pet`；只读读取全部经验果库存与经验池余额，按 `switchExp` 从大到小贪心选择整颗经验果凑够 `--exp-need` 目标经验（省略时转换全部可用经验果）；显式 `--apply` 才调用 `PetExpPoolService.switchExp`（协议 `2_45_1`，`{cv:"id:count#..."}`），写入后回读经验池增量与各经验果库存扣减，任何不一致或读取失败都阻断并报错。`aoqi-cultivate-pareto-auto.py` 的 `levelup` 已启用自动转换。
 - `--op talent`：默认金币天赋培养，走 `PJXExtension` 的 `2_1_15_0` 读今日次数、`2_1_14 {id}` 写入；每次写入前检查满天赋、今日次数与金币余额，服务端 `r=2/3`（今日已疲惫）或 `r=35` 只汇报一次不重试；写入后回读天赋战力、金币余额与今日次数。`--talent-action star-exchange` 走 `2_1_27 {pi,ud:true,dp:"来源属性#目标属性"}`，读取 `petBuild.pro_gifted.starsSequence`（12 项星能序列，索引即属性编号），要求来源属性星数 ≥2、目标属性未满 6 星且来源≠目标，按 `ASSIGN_STAR_ENERGY_DIAMOND` 检查钻石余额（MoneyService 2），写入后回读 `starsSequence` 来源 -1、目标 +1 与钻石扣减；`--talent-action star-recombine` 走 `2_1_27 {pi,ud:false}`，检查金币余额（1000），写入后回读星能序列与金币扣减，不按固定序列变化断言。
 - `--op stargod`：星神槽升级，`--slot 0-7` + `--stargod-mode step|max`，走 `2_4_2 {pi,slotId,type}`（type=1 升一级 / 2 升满）；只允许已解锁槽位，成本按 `SLOTS_UPGRADE_COST` 累加、消耗 `微灵星元`（item 90）；服务端拒绝不重试，写入后回读槽等级、星神战力与道具余额。`--stargod-action equip|unload` 走 `2_4_E {pi,si,sl}` / `2_4_F {pi,sl}`，穿戴必填 `--stargod-define-id`；校验槽位解锁、库存、`starGodUniquePack`、万变格与 `changeable` 匹配、同类型重复、不可降到低品质及职业限制，万变星神格不可卸下；写入后回读槽位定义、星神/旧星神库存与战力。
 - `--op starwheel`：星轮点亮，`--chain <链编号>` 可选（默认第一条仍有未点亮星迹的链），走 `2_42_1 {pi,i}`；从 `petAstrolabeStr`（`|` 分链、`#` 分链内星迹）定位下一条未点亮星迹，经 `AstrolabeService.getTraceDefine` 读取增益与 `lightUpCostMaterials`，检查金豆（MoneyService 33）与聚星石/聚星精华（ItemService）等材料余额；服务端拒绝不重试，写入后回读点亮数、战力与材料余额。`--starwheel-action twinkle` 走 `2_42_2 {pi,pos}`，`--starwheel-twinkle-chains` 指定链编号，校验每链资深星迹已点亮、数量不超过闪耀上限且不重复设置；`--starwheel-action breakthrough` 走 `2_42_5 {pi}`，要求 `isCanAstrolabeBreakthrough`、未突破、所有非专属星迹已点亮，并按 `astrolabeBreakCosts` 检查突破材料；写入后回读闪耀链 / 突破状态、战力与材料扣减。
@@ -316,6 +325,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   ```
 - 回归兑换商店预览/推荐必须读取 `exchangeRewardSummary` 与每项 `exchangeType / exchangeTypeLabel / prereqRaceId / prereqName / prereqOwned / obtainableNow / blockedReason`：`PetOpen` 只表示“开启进化”（兑换后仍需已拥有前置形态并进入进化面板），`PetGain` 才是“直接获得”，`Choice` 必须展开 `options` 逐项判断；不要把 `PetOpen` 或 `obtainableNow != true` 的商品说成可直接领取/直接获得，也不要只凭商品名和价格推断。推荐前拥有缓存不可用、类型为 `unknown` 或任选无可获取项时必须停下说明，不得给结论。规划脚本只输出仓库外 JSON，兑换仍需用户明确确认并走 `kind: select` 门禁。
 - 精灵升级接口（已实测，封装入口 `scripts/aoqi-cultivate.py`）：先 `PetExpPoolService.getInfo` 等待回调就绪，用 `getMyExp` 读经验池；`PetExpPoolService.levelUp(petId, type, cb)` 的 `type` 为 `"one"` / `"ten"` / `"max"`，等待回调后用 `getMyPets` 与再次 `getInfo` 回读等级、战力和经验池消耗。
+- 经验果转经验池接口（封装入口 `scripts/aoqi-cultivate.py --op exp-convert`）：`PetExpPoolService.switchExp(cv, cb)` 对应 XT `2_45_1`，payload `{cv:"177:11#731:11"}`（`materialId:count` 用 `#` 连接）；单颗经验值取 `scripts/data/experience-fruits.json` 的 `switchExp`（来自 H5 客户端 `ItemSwitchExp`）；等待回调后回读 `getMyExp` 与全部经验果库存。
 - 批量调用要控制节奏（相邻请求至少间隔约 1 秒），避免服务端限频导致回调超时；创建、删除、切换类操作不要拿来试探。
 - 接口目录过期或服务有变动时，用 `python3 scripts/aoqi-api.py dump-catalog` 从运行中的页面重建 `docs/data/aqlib-api.json`，再按推送流程提交。目录只含公开方法名与事件常量，调用结果和账号数据不入库。
 

@@ -86,6 +86,7 @@ STARGOD_UNLOAD_CMD = "2_4_F"
 STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
 STARGOD_EXP_ITEM_ID = 90
 STARGOD_EXP_ITEM_NAME = "微灵星元"
+EXPERIENCE_FRUIT_CATALOG = os.path.join(HERE, "data", "experience-fruits.json")
 STARWHEEL_LIGHT_CMD = "2_42_1"
 STARWHEEL_TWINKLE_CMD = "2_42_2"
 STARWHEEL_BREAKTHROUGH_CMD = "2_42_5"
@@ -196,6 +197,186 @@ def read_exp_pool(client, timeout_ms: int = 20000) -> int:
     if value is None:
         raise RuntimeError("经验池余额为空，PetExpPoolService 尚未完成初始化")
     return int(value)
+
+
+def load_experience_fruit_catalog(path: str = EXPERIENCE_FRUIT_CATALOG) -> list[dict]:
+    """读取经验果官方目录（含单颗转换到经验池的 switchExp 值）。"""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    items = []
+    for raw in data.get("items") or []:
+        iid = int(raw.get("id") or 0)
+        name = str(raw.get("name") or "").strip()
+        switch_exp = int(raw.get("switchExp") or 0)
+        if iid <= 0 or not name or switch_exp <= 0:
+            raise ValueError(f"经验果目录条目缺少 id/name/switchExp：{raw}")
+        items.append({"id": iid, "name": name, "switchExp": switch_exp})
+    if not items:
+        raise ValueError("经验果目录为空")
+    return items
+
+
+def build_exp_fruit_read_js(items: list[dict]) -> str:
+    cfg = {"items": [{"id": int(x["id"]), "name": x["name"]} for x in items]}
+    return r"""
+(() => {
+  const cfg = __CONFIG__;
+  const A = window.AQLib;
+  const out = {ok: false, errors: [], items: []};
+  if (!A || !A.ActUtil || typeof A.ActUtil.getMyMaterilaById !== 'function') {
+    out.errors.push('AQLib.ActUtil.getMyMaterilaById 不可用');
+    return out;
+  }
+  for (const it of cfg.items) {
+    try {
+      const v = A.ActUtil.getMyMaterilaById(4, Number(it.id));
+      if (v === null || v === undefined) {
+        out.items.push({id: it.id, name: it.name, count: null});
+        out.errors.push('读取失败：4:' + it.id + ' ' + it.name);
+      } else {
+        out.items.push({id: it.id, name: it.name, count: Number(v)});
+      }
+    } catch (e) {
+      out.items.push({id: it.id, name: it.name, count: null});
+      out.errors.push('读取异常：4:' + it.id + ' ' + ((e && e.message) || String(e)));
+    }
+  }
+  out.ok = out.errors.length === 0;
+  return out;
+})()
+""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":"))).strip()
+
+
+def read_exp_fruits(client, timeout_ms: int = 20000) -> list[dict]:
+    """读取全部经验果库存并与目录的 switchExp 合并；读取失败直接报错，禁止当作 0。"""
+    catalog = load_experience_fruit_catalog()
+    res = client.eval(build_exp_fruit_read_js(catalog))
+    if not isinstance(res, dict) or not res.get("ok"):
+        errors = (res or {}).get("errors") if isinstance(res, dict) else None
+        detail = "；".join(errors or []) if errors else str(res)
+        raise RuntimeError(f"经验果库存读取失败：{detail}")
+    by_id = {}
+    for entry in res.get("items") or []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            iid = int(entry.get("id") or 0)
+            count = entry.get("count")
+            if iid <= 0 or count is None:
+                continue
+            by_id[iid] = int(count)
+        except (TypeError, ValueError):
+            continue
+    out = []
+    for it in catalog:
+        if it["id"] not in by_id:
+            raise RuntimeError(f"经验果库存缺少条目：4:{it['id']} {it['name']}")
+        out.append({**it, "count": by_id[it["id"]]})
+    return out
+
+
+def make_exp_convert_plan(exp_pool: int, exp_items: list[dict], target_gain: int) -> dict:
+    """生成经验果转换计划：按单颗经验值从大到小贪心凑够目标经验（只取整颗）。"""
+    target_gain = int(target_gain or 0)
+    errors = []
+    if target_gain <= 0:
+        errors.append(f"目标转换经验必须为正数：{target_gain}")
+        return {"operation": "exp-convert", "feasible": False, "targetGain": target_gain,
+                "totalGain": 0, "expPoolBefore": int(exp_pool), "expPoolAfter": int(exp_pool),
+                "selected": [], "payload": "", "errors": errors}
+    remaining = target_gain
+    selected = []
+    for it in sorted(exp_items, key=lambda x: (-int(x["switchExp"]), int(x["id"]))):
+        if remaining <= 0:
+            break
+        stock = int(it.get("count") or 0)
+        per = int(it.get("switchExp") or 0)
+        if stock <= 0 or per <= 0:
+            continue
+        take = min(stock, (remaining + per - 1) // per)
+        if take <= 0:
+            continue
+        gain = take * per
+        selected.append({
+            "id": int(it["id"]),
+            "name": it["name"],
+            "countBefore": stock,
+            "take": take,
+            "countAfter": stock - take,
+            "switchExp": per,
+            "gain": gain,
+        })
+        remaining -= gain
+    total_gain = sum(x["gain"] for x in selected)
+    if remaining > 0:
+        errors.append(f"经验果不足：还差 {remaining} 经验（可用合计 {total_gain}）")
+    payload = "#".join(f"{x['id']}:{x['take']}" for x in selected if x["take"] > 0)
+    feasible = remaining <= 0 and bool(selected)
+    return {
+        "operation": "exp-convert",
+        "targetGain": target_gain,
+        "totalGain": total_gain,
+        "expPoolBefore": int(exp_pool),
+        "expPoolAfter": int(exp_pool) + total_gain,
+        "selected": selected,
+        "payload": payload,
+        "feasible": feasible,
+        "errors": errors if not feasible else [],
+    }
+
+
+def run_exp_convert_task(client, target_gain: int | None, apply: bool,
+                         settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
+    """预览或执行经验果转经验池；仅显式 apply 才调用 PetExpPoolService.switchExp。"""
+    out = {"ok": False, "applied": False, "op": "exp-convert", "plan": None,
+           "after": None, "delta": None, "errors": []}
+    try:
+        exp_before = read_exp_pool(client, timeout_ms=timeout_ms)
+        items_before = read_exp_fruits(client, timeout_ms=timeout_ms)
+        available = sum(int(x["count"]) * int(x["switchExp"]) for x in items_before)
+        target = int(target_gain) if target_gain is not None else available
+        plan = make_exp_convert_plan(exp_before, items_before, target)
+    except Exception as exc:
+        out["errors"].append(f"{type(exc).__name__}: {exc}")
+        return out
+    out["plan"] = plan
+    if not plan["feasible"]:
+        out["errors"].extend(plan["errors"])
+        return out
+    if not apply:
+        out["ok"] = True
+        return out
+    try:
+        _call_ok(client, "PetExpPoolService", "switchExp", plan["payload"],
+                 callback=True, callback_at=1, wait_for="callback", timeout_ms=timeout_ms)
+        out["applied"] = True
+        if settle_seconds > 0:
+            time.sleep(settle_seconds)
+        exp_after = read_exp_pool(client, timeout_ms=timeout_ms)
+        items_after = read_exp_fruits(client, timeout_ms=timeout_ms)
+    except Exception as exc:
+        out["errors"].append(f"{type(exc).__name__}: {exc}")
+        return out
+    after_by_id = {int(x["id"]): int(x["count"]) for x in items_after}
+    expected_after = {int(x["id"]): int(x["countBefore"]) - int(x["take"]) for x in plan["selected"]}
+    for x in plan["selected"]:
+        got = after_by_id.get(int(x["id"]))
+        want = expected_after[int(x["id"])]
+        if got != want:
+            out["errors"].append(
+                f"经验果回读不一致：{x['name']}(4:{x['id']}) 期望 {want}，实际 {got}")
+    exp_delta = int(exp_after) - int(exp_before)
+    if exp_delta != int(plan["totalGain"]):
+        out["errors"].append(
+            f"经验池回读不一致：期望增加 {plan['totalGain']}，实际增加 {exp_delta}")
+    out["after"] = {"expPool": int(exp_after), "fruits": items_after}
+    out["delta"] = {
+        "expPool": exp_delta,
+        "fruits": {str(x["id"]): after_by_id.get(int(x["id"]), 0) - int(x["countBefore"])
+                   for x in plan["selected"]},
+    }
+    out["ok"] = not out["errors"]
+    return out
 
 
 def read_pet(client, pet_id: int, timeout_ms: int = 20000) -> dict | None:
@@ -3277,8 +3458,9 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
 
 
 def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
-             settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    """执行一次预览或写入；纯逻辑可由测试注入假客户端。"""
+             settle_seconds: float = 1.0, timeout_ms: int = 20000,
+             auto_convert_exp: bool = False) -> dict:
+    """执行一次预览或写入；auto_convert_exp=True 时经验池不足先转换经验果。"""
     out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
            "after": None, "delta": None, "errors": []}
     pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
@@ -3293,6 +3475,27 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
     exp_target = read_level_exp(client, race_id, target_level, timeout_ms=timeout_ms)
     plan = make_plan(pet_before, upgrade_type, exp_before, exp_current, exp_target)
     out["plan"] = plan
+    if (not plan["feasible"] and auto_convert_exp
+            and any("经验池不足" in e for e in plan.get("errors") or [])):
+        shortage = max(0, int(plan.get("expCost") or 0) - int(exp_before))
+        if shortage > 0:
+            conv = run_exp_convert_task(client, shortage, apply=apply,
+                                        settle_seconds=settle_seconds, timeout_ms=timeout_ms)
+            out["expConvert"] = conv
+            if not conv.get("ok"):
+                out["errors"].extend(conv.get("errors") or ["经验果转换失败"])
+                return out
+            if apply:
+                exp_before = read_exp_pool(client, timeout_ms=timeout_ms)
+                plan = make_plan(pet_before, upgrade_type, exp_before, exp_current, exp_target)
+                out["plan"] = plan
+            else:
+                gain = int(conv["plan"].get("totalGain") or 0)
+                plan = make_plan(pet_before, upgrade_type, exp_before + gain, exp_current, exp_target)
+                plan["expPoolBefore"] = exp_before
+                plan["expConversionGain"] = gain
+                plan["expPoolAfter"] = exp_before + gain - int(plan.get("expCost") or 0)
+                out["plan"] = plan
     if not plan["feasible"]:
         out["errors"].extend(plan["errors"])
         return out
@@ -3331,9 +3534,9 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="用游戏接口培养单只精灵（默认只读预览，显式 --apply 才写入）")
-    p.add_argument("--pet", type=int, required=True, help="精灵 id（背包内 pet.id）")
-    p.add_argument("--op", choices=("levelup", "talent", "stargod", "starwheel", "source", "badge", "proficient", "equipment"), default="levelup",
-                   help="培养操作：levelup=经验池升级，talent=金币天赋培养/双星星能分配/重组，stargod=星神槽升级/穿戴/卸下，starwheel=星轮点亮/闪耀/突破，source=源兽神觉升级，badge=元魂升级/觉醒，proficient=专精选择/升级，equipment=装备（源兽）装配/升星")
+    p.add_argument("--pet", type=int, default=None, help="精灵 id（背包内 pet.id；--op exp-convert 时不需要）")
+    p.add_argument("--op", choices=("levelup", "talent", "stargod", "starwheel", "source", "badge", "proficient", "equipment", "exp-convert"), default="levelup",
+                   help="培养操作：levelup=经验池升级，exp-convert=经验果转换到经验池，talent=金币天赋培养/双星星能分配/重组，stargod=星神槽升级/穿戴/卸下，starwheel=星轮点亮/闪耀/突破，source=源兽神觉升级，badge=元魂升级/觉醒，proficient=专精选择/升级，equipment=装备（源兽）装配/升星")
     p.add_argument("--talent-action", choices=("cultivate", "star-exchange", "star-recombine"), default="cultivate",
                    help="天赋操作：cultivate=金币天赋培养（默认），star-exchange=星能分配，star-recombine=星能重组")
     p.add_argument("--talent-from-property", type=int, default=None,
@@ -3377,6 +3580,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="星神槽升级模式：step=升一级，max=升到该槽上限")
     p.add_argument("--type", dest="upgrade_type", choices=UPGRADE_TYPES, default="one",
                    help="升级类型：one=升一级，ten=升十级，max=升到满级")
+    p.add_argument("--exp-need", type=int, default=None,
+                   help="--op exp-convert 要转换出的经验量（省略时转换全部可用经验果）")
+    p.add_argument("--auto-convert-exp", action="store_true",
+                   help="--op levelup 经验池不足时先自动用经验果转换补足（默认不转换）")
     p.add_argument("--apply", action="store_true", help="真正调用写接口；不传则只读预览")
     p.add_argument("--cdp", default=None, help=f"已登录页面的 CDP 地址（默认环境变量 AOQI_CDP 或 {DEFAULT_CDP}）")
     p.add_argument("--headless", action="store_true", help="用保存的账号凭据另起无头浏览器（可能顶掉现有会话）")
@@ -3390,6 +3597,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.op != "exp-convert" and args.pet is None:
+        parser.error("--pet 必填（仅 --op exp-convert 可省略）")
     if args.op == "stargod" and args.slot is None:
         parser.error("--op stargod 需要 --slot <0-7>")
     api = load_api_module()
@@ -3399,7 +3608,11 @@ def main(argv: list[str] | None = None) -> int:
         client = api.AQLibClient(cdp=cdp, headless=args.headless, chromium=chromium,
                                  timeout_ms=args.timeout_ms)
         with client:
-            if args.op == "talent":
+            if args.op == "exp-convert":
+                result = run_exp_convert_task(client, args.exp_need, args.apply,
+                                              settle_seconds=args.settle,
+                                              timeout_ms=args.timeout_ms)
+            elif args.op == "talent":
                 if args.talent_action in ("star-exchange", "star-recombine"):
                     result = run_talent_star_task(client, args.pet, args.talent_action,
                                                   args.talent_from_property, args.talent_to_property,
@@ -3447,7 +3660,8 @@ def main(argv: list[str] | None = None) -> int:
                                             equipment_materials=args.equipment_materials)
             else:
                 result = run_task(client, args.pet, args.upgrade_type, args.apply,
-                                  settle_seconds=args.settle, timeout_ms=args.timeout_ms)
+                                  settle_seconds=args.settle, timeout_ms=args.timeout_ms,
+                                  auto_convert_exp=args.auto_convert_exp)
     except Exception as exc:
         result = {"ok": False, "applied": False, "petId": args.pet, "plan": None,
                   "after": None, "delta": None, "errors": [f"{type(exc).__name__}: {exc}"]}

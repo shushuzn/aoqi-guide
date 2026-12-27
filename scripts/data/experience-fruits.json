@@ -6,87 +6,105 @@
   {
    "type": 4,
    "id": 6,
-   "name": "大经验果"
+   "name": "大经验果",
+   "switchExp": 3000
   },
   {
    "type": 4,
    "id": 7,
-   "name": "超级经验果"
+   "name": "超级经验果",
+   "switchExp": 5000
   },
   {
    "type": 4,
    "id": 177,
-   "name": "20万经验果"
+   "name": "20万经验果",
+   "switchExp": 200000
   },
   {
    "type": 4,
    "id": 228,
-   "name": "迷你经验果"
+   "name": "迷你经验果",
+   "switchExp": 500
   },
   {
    "type": 4,
    "id": 327,
-   "name": "人参经验果"
+   "name": "人参经验果",
+   "switchExp": 10000
   },
   {
    "type": 4,
    "id": 378,
-   "name": "周年经验果"
+   "name": "周年经验果",
+   "switchExp": 10000
   },
   {
    "type": 4,
    "id": 453,
-   "name": "50级经验果"
+   "name": "50级经验果",
+   "switchExp": 476962
   },
   {
    "type": 4,
    "id": 476,
-   "name": "100级经验果"
+   "name": "100级经验果",
+   "switchExp": 5991680
   },
   {
    "type": 4,
    "id": 510,
-   "name": "秘宝百级经验果"
+   "name": "秘宝百级经验果",
+   "switchExp": 5991680
   },
   {
    "type": 4,
    "id": 511,
-   "name": "秘宝50级经验果"
+   "name": "秘宝50级经验果",
+   "switchExp": 476962
   },
   {
    "type": 4,
    "id": 586,
-   "name": "一万经验果"
+   "name": "一万经验果",
+   "switchExp": 10000
   },
   {
    "type": 4,
    "id": 593,
-   "name": "百万经验果"
+   "name": "百万经验果",
+   "switchExp": 1000000
   },
   {
    "type": 4,
    "id": 731,
-   "name": "100万经验果"
+   "name": "100万经验果",
+   "switchExp": 1000000
   },
   {
    "type": 4,
    "id": 974,
-   "name": "10万经验果"
+   "name": "10万经验果",
+   "switchExp": 100000
   },
   {
    "type": 4,
    "id": 975,
-   "name": "10级经验果"
+   "name": "10级经验果",
+   "switchExp": 2361903
   },
   {
    "type": 4,
    "id": 1061,
-   "name": "流星经验果"
+   "name": "流星经验果",
+   "switchExp": 7000
   },
   {
    "type": 4,
    "id": 1197,
-   "name": "满级经验果"
+   "name": "满级经验果",
+   "switchExp": 10600572
   }
- ]
+ ],
+ "switchExpSource": "H5 客户端 ItemSwitchExp 配置（单颗经验果转换到经验池的经验值）"
 }

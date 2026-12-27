@@ -22,10 +22,11 @@ def load_mod():
 class FakeClient:
     """最小接口客户端：按方法名返回固定结构，并记录写调用。"""
 
-    def __init__(self, pet=None, exp_pool=1000, exp_table=None):
+    def __init__(self, pet=None, exp_pool=1000, exp_table=None, exp_fruits=None):
         self.pet = dict(pet or {})
         self.exp_pool = exp_pool
         self.exp_table = dict(exp_table or {})
+        self.exp_fruits = dict(exp_fruits or {})
         self.calls = []
 
     def call(self, service, method, *args, **kwargs):
@@ -48,7 +49,28 @@ class FakeClient:
             self.pet["battlePower"] = int(self.pet.get("battlePower") or 0) + 100
             self.exp_pool -= cost
             return {"ok": True, "kind": "callback", "callbackArgs": [[]]}
+        if (service, method) == ("PetExpPoolService", "switchExp"):
+            catalog = {x["id"]: x["switchExp"] for x in load_mod().load_experience_fruit_catalog()}
+            gain = 0
+            for part in str(args[0]).split("#"):
+                if not part:
+                    continue
+                iid, cnt = (int(x) for x in part.split(":", 1))
+                if cnt > self.exp_fruits.get(iid, 0):
+                    return {"ok": True, "error": "insufficient fruit", "kind": "callback"}
+                self.exp_fruits[iid] = self.exp_fruits.get(iid, 0) - cnt
+                gain += cnt * catalog[iid]
+            self.exp_pool += gain
+            return {"ok": True, "kind": "callback", "callbackArgs": [[]]}
         return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        if "getMyMaterilaById" in js:
+            import re
+            ids = [int(x) for x in re.findall(r'"id":(\d+)', js)]
+            return {"ok": True, "errors": [], "items": [
+                {"id": i, "name": "", "count": self.exp_fruits.get(i, 0)} for i in ids]}
+        return {"ok": False, "error": "unexpected eval"}
 
 
 class FakeTalentClient:
@@ -1983,7 +2005,75 @@ def test_starwheel_twinkle_breakthrough_reject_no_retry():
     print("  ok  星轮闪耀/突破服务端拒绝时停止且不重试")
 
 
+def test_exp_convert_plan_and_blocks():
+    mod = load_mod()
+    items = [
+        {"id": 177, "name": "20万经验果", "count": 11, "switchExp": 200000},
+        {"id": 974, "name": "10万经验果", "count": 44, "switchExp": 100000},
+        {"id": 6, "name": "大经验果", "count": 45, "switchExp": 3000},
+    ]
+    plan = mod.make_exp_convert_plan(603, items, 450000)
+    assert plan["feasible"] is True and plan["totalGain"] == 600000
+    assert [(x["id"], x["take"]) for x in plan["selected"]] == [(177, 3)]
+    assert plan["payload"] == "177:3"
+    poor = mod.make_exp_convert_plan(603, items, 99999999)
+    assert poor["feasible"] is False and "经验果不足" in poor["errors"][0]
+    zero = mod.make_exp_convert_plan(603, items, 0)
+    assert zero["feasible"] is False and "必须为正数" in zero["errors"][0]
+    print("  ok  经验果转换计划、贪心选择与不足阻断")
+
+
+def test_exp_convert_preview_apply_and_readback():
+    mod = load_mod()
+    c1 = FakeClient(exp_pool=603, exp_fruits={177: 11, 974: 44})
+    out = mod.run_exp_convert_task(c1, 450000, apply=False, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is False
+    assert not any(m == "switchExp" for _, m, _, _ in c1.calls)
+    c2 = FakeClient(exp_pool=603, exp_fruits={177: 11, 974: 44})
+    out2 = mod.run_exp_convert_task(c2, 450000, apply=True, settle_seconds=0)
+    assert out2["ok"] is True and out2["applied"] is True
+    assert c2.exp_pool == 600603 and c2.exp_fruits[177] == 8 and c2.exp_fruits[974] == 44
+    assert out2["after"]["expPool"] == 600603
+    assert out2["delta"]["expPool"] == 600000
+    assert sum(1 for _, m, _, _ in c2.calls if m == "switchExp") == 1
+    print("  ok  经验果转换预览不写入，写入一次并回读经验池与库存")
+
+
+def test_exp_convert_read_failure_not_zero():
+    mod = load_mod()
+    c = FakeClient(exp_pool=603, exp_fruits={177: 11})
+    c.eval = lambda js: {"ok": False, "errors": ["读取失败：4:177 20万经验果"]}
+    out = mod.run_exp_convert_task(c, 1000, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert "读取失败" in out["errors"][0]
+    assert not any(m == "switchExp" for _, m, _, _ in c.calls)
+    print("  ok  经验果读取失败时阻断并保留错误，不当成 0")
+
+
+def test_levelup_auto_convert_exp():
+    mod = load_mod()
+    c = FakeClient(pet={"id": 9, "raceId": 100, "name": "测试精灵", "level": 1, "battlePower": 10},
+                   exp_pool=10, exp_table={1: 100, 2: 300}, exp_fruits={177: 1})
+    preview = mod.run_task(c, 9, "one", apply=False, settle_seconds=0, auto_convert_exp=True)
+    assert preview["ok"] is True and preview["applied"] is False
+    assert preview["plan"]["feasible"] is True
+    assert preview["expConvert"]["plan"]["totalGain"] == 200000
+    assert not any(m in ("switchExp", "levelUp") for _, m, _, _ in c.calls)
+    out = mod.run_task(c, 9, "one", apply=True, settle_seconds=0, auto_convert_exp=True)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["expConvert"]["applied"] is True
+    assert out["after"]["level"] == 2 and c.exp_pool == 200010 - 200
+    assert c.exp_fruits[177] == 0
+    assert sum(1 for _, m, _, _ in c.calls if m == "switchExp") == 1
+    assert sum(1 for _, m, _, _ in c.calls if m == "levelUp") == 1
+    print("  ok  升级经验池不足时自动转换经验果并完成升级")
+
+
 def main():
+    test_exp_convert_plan_and_blocks()
+    test_exp_convert_preview_apply_and_readback()
+    test_exp_convert_read_failure_not_zero()
+    test_levelup_auto_convert_exp()
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
     test_preview_does_not_write()

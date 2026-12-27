@@ -237,7 +237,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             for mode in ("max", "ten", "one"):
                 for _ in range(max_loops_per_op):
                     e = do("levelup", pid, lambda m=mode: cult.run_task(
-                        client, pid, m, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        client, pid, m, apply=apply, settle_seconds=settle_seconds,
+                        timeout_ms=timeout_ms, auto_convert_exp=True),
                         cache_key=f"levelup:{pid}:{mode}")
                     if e is None:
                         done = True; break

@@ -23,8 +23,9 @@ class FakeCult:
         self.calls = []
         self.left = 1
 
-    def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0):
-        self.calls.append(("levelup", pid, mode, apply))
+    def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0,
+                 auto_convert_exp=False):
+        self.calls.append(("levelup", pid, mode, apply, auto_convert_exp))
         ok = self.left > 0
         if ok:
             self.left -= 1
@@ -52,6 +53,7 @@ def test_auto_applies_until_blocked_and_respects_apply_flag():
     assert out["actionCount"] == 1
     assert [c[2] for c in cult.calls] == ["max"]
     assert all(c[3] is True for c in cult.calls)
+    assert all(c[4] is True for c in cult.calls)
     assert out["actions"][0]["applied"] is True
     print("  ok  自动培养执行一次满级写入后停止该操作")
 
@@ -226,8 +228,9 @@ def test_transient_error_is_not_cached():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_transient", "aoqi-cultivate-pareto-auto.py")
 
     class TimeoutCult(FakeCult):
-        def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0):
-            self.calls.append(("levelup", pid, mode, apply))
+        def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0,
+                     auto_convert_exp=False):
+            self.calls.append(("levelup", pid, mode, apply, auto_convert_exp))
             return {"ok": False, "applied": False, "errors": ["请求超时"]}
 
     cult = TimeoutCult()
@@ -281,7 +284,8 @@ class SequenceCult:
     def __init__(self):
         self.calls = []
 
-    def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0):
+    def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0,
+                 auto_convert_exp=False):
         self.calls.append(mode)
         idx = len(self.calls)
         plan = {"maxLevel": (1, 2, 3, 4, 5)[idx - 1]} if idx <= 5 else "blocked"
@@ -338,7 +342,8 @@ def test_run_rounds_single_round_default_and_action_cap():
         def __init__(self):
             self.calls = []
 
-        def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0):
+        def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0,
+                     auto_convert_exp=False):
             self.calls.append(mode)
             return {"ok": True, "applied": True, "errors": [],
                     "after": {"battlePower": 2000}, "delta": {"level": 1}}
