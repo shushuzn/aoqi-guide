@@ -81,9 +81,11 @@ def build_entries(evo_config: dict, pet_dict: dict) -> dict[str, dict]:
         if not required_races:
             continue
         cmd_evo_id = int(row[5]) if len(row) > 5 and str(row[5]).isdigit() else 0
+        target_dict_row = pet_dict.get(str(race_id)) or pet_dict.get(race_id) or []
+        target_name = str(target_dict_row[1]) if len(target_dict_row) > 1 and target_dict_row[1] else str(row[1] or "")
         entries[str(race_id)] = {
             "raceId": race_id,
-            "name": str(row[1] or ""),
+            "name": target_name,
             "evoType": evo_type,
             "evoTypeLabel": EVO_TYPE_LABELS[evo_type],
             "requiredRaces": required_races,

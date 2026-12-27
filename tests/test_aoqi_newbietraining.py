@@ -608,6 +608,67 @@ def test_load_lineup_candidates_validation():
     print("  ok  阵容候选文件读取与格式校验")
 
 
+def test_reward_label_resolution():
+    mod = load_mod()
+    names = mod.load_pet_name_index()
+    a = mod.describe_reward_code("PetOpen:7111", names)
+    assert a["raw"] == "PetOpen:7111"
+    assert a["names"] == ["[灵初]芙蓉国色·大乔"], a
+    assert "开启进化" in a["label"] and "大乔" in a["label"], a
+    b = mod.describe_reward_code("PetOpen:6643", names)
+    assert b["names"] == ["[灵初]云娲霞身·女娲"], b
+    assert "女娲" in b["label"], b
+    unknown = mod.describe_reward_code("PetOpen:99999999", names)
+    assert unknown["label"] == "PetOpen:99999999", unknown
+    stages = {
+        1: [{
+            "nodeId": 24, "name": "3-5大乔", "nodeIndex": 1, "nodeType": 1,
+            "finishBonus": "PetOpen:7111", "preTask": 0,
+            "levels": [{"levelId": 1, "levelType": "1", "preTask": 0, "typeParams": ""}],
+        }]
+    }
+    plan = mod.build_auto_plan({"r": 1, "curm": 1, "ps": [0], "m1": [False]}, stages, [1])
+    assert plan and "芙蓉国色·大乔" in plan[0]["finishBonusLabel"], plan
+    # 节点奖励事件必须直接展示可读名称，而不是只抛编号
+    state = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+
+    class FakeClient:
+        def eval(self, spec):
+            nonlocal state
+            if spec is None or spec.get("action") is None:
+                return {"ok": True, "before": dict(state)}
+            act = spec["action"]
+            before = dict(state)
+            op = act["op"]
+            if op == "quick-pass":
+                resp, ok = {"r": -9}, False
+            elif op == "challenge":
+                state["ps"] = [1]
+                resp, ok = {"r": 1, "br": {"win": 0}}, True
+            elif op == "pass-reward":
+                state["m1"] = [True]
+                resp, ok = {"r": 1}, True
+            else:
+                resp, ok = {"r": 1}, True
+            return {"ok": ok, "applied": True, "payload": act.get("payload"), "before": before,
+                    "response": resp, "after": dict(state), "errors": [] if ok else ["write failed"]}
+
+    old_build_js = mod.build_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    try:
+        events = []
+        out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000,
+                                     progress_cb=lambda rec: events.append(rec))
+    finally:
+        mod.build_js = old_build_js
+    assert out["ok"] is True, out
+    reward_ev = [e for e in events if e.get("event") == "node-reward"][0]
+    assert "芙蓉国色·大乔" in reward_ev["message"], reward_ev
+    assert reward_ev["finishBonus"] == "PetOpen:7111" and reward_ev["finishBonusNames"] == ["[灵初]芙蓉国色·大乔"], reward_ev
+    assert out["steps"][-1]["rewardLabel"] == reward_ev["finishBonusLabel"], out["steps"][-1]
+    print("  ok 节点通关奖励编号自动翻译为精灵名称")
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -623,6 +684,7 @@ def main():
     test_load_lineup_candidates_validation()
     test_auto_challenge_helper_level_fallback()
     test_set_formation_preview()
+    test_reward_label_resolution()
     print("aoqi-newbietraining tests passed")
 
 

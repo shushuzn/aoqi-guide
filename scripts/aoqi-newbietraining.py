@@ -42,6 +42,13 @@ REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining.json")
 DEFAULT_TASK_CONFIG = os.path.join(HERE, "data", "newbietraining-tasks.json")
 DEFAULT_STAGE_CONFIG = os.path.join(HERE, "data", "newbietraining-stages.json")
+DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
+
+REWARD_KIND_LABELS = {
+    "PetOpen": "开启进化",
+    "PetGain": "直接获得",
+    "PetGainNewHand": "新手直接获得",
+}
 
 ACTIVITY_NAME = "newbietraining"
 ACT_ID = 5545
@@ -236,6 +243,66 @@ def map_progress(raw: Any, map_id: int, node_index: int) -> int:
         return 0
 
 
+def load_pet_name_index(path: str | None = None) -> dict[int, str]:
+    """读取官方 pet-evo-config.json，返回 raceId -> 精灵名，用于把奖励编号翻译成人名/精灵名。"""
+    path = path or DEFAULT_EVO_CONFIG
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    entries = data.get("entries") if isinstance(data, dict) else {}
+    if not isinstance(entries, dict):
+        return {}
+    out: dict[int, str] = {}
+    for row in entries.values():
+        if not isinstance(row, dict):
+            continue
+        try:
+            rid = int(row.get("raceId"))
+        except (TypeError, ValueError):
+            continue
+        name = str(row.get("name") or "").strip()
+        if rid and name:
+            out[rid] = name
+    return out
+
+
+def describe_reward_code(code: Any, name_index: dict[int, str] | None = None) -> dict[str, Any]:
+    """把 finishBonus 这类奖励编号翻译为可读名称，保留原始编号便于追溯。
+
+    支持 PetOpen:<raceId> / PetGain:<raceId> / PetGainNewHand:<raceId>:<n> 等宠物类奖励；
+    未收录或非宠物奖励原样保留，不猜测名称。
+    """
+    raw = str(code or "").strip()
+    names = name_index if isinstance(name_index, dict) else load_pet_name_index()
+    items: list[dict[str, Any]] = []
+    labels: list[str] = []
+    for token in [x.strip() for x in raw.split("#") if x.strip()]:
+        parts = token.split(":")
+        kind = parts[0] if parts else ""
+        rid: int | None = None
+        if len(parts) > 1 and str(parts[1]).isdigit():
+            rid = int(parts[1])
+        kind_label = REWARD_KIND_LABELS.get(kind, "")
+        pet_name = names.get(rid) if rid is not None else None
+        if kind_label and pet_name:
+            label = f"{kind_label} {pet_name}（{token}）"
+        elif pet_name:
+            label = f"{pet_name}（{token}）"
+        else:
+            label = token
+        items.append({"raw": token, "kind": kind, "kindLabel": kind_label, "raceId": rid,
+                      "petName": pet_name, "label": label})
+        labels.append(label)
+    return {
+        "raw": raw,
+        "items": items,
+        "names": [it["petName"] for it in items if it.get("petName")],
+        "label": "、".join(labels) if labels else raw,
+    }
+
+
 def build_auto_plan(raw: Any, stages: dict[int, list[dict[str, Any]]], maps: list[int]) -> list[dict[str, Any]]:
     """只读列出按配置仍需处理的节点；不修改账号状态。"""
     plan: list[dict[str, Any]] = []
@@ -260,6 +327,7 @@ def build_auto_plan(raw: Any, stages: dict[int, list[dict[str, Any]]], maps: lis
                 "doneLevels": done,
                 "totalLevels": total,
                 "finishBonus": node.get("finishBonus") or "",
+                "finishBonusLabel": describe_reward_code(node.get("finishBonus") or "")["label"],
             })
     return plan
 
@@ -1070,9 +1138,16 @@ def run_auto_challenge(
                     if not passed:
                         stop("pass-reward-failed", f"地图 {map_id} 节点 {node_id} 通关奖励领取失败：{response_error(val.get('response'))}")
                         break
+                    reward = describe_reward_code(node.get("finishBonus"))
+                    if out.get("steps") and out["steps"][-1].get("op") == "pass-reward":
+                        out["steps"][-1]["rewardLabel"] = reward["label"]
+                        out["steps"][-1]["rewardNames"] = reward["names"]
+                    reward_text = f"：{reward['label']}" if reward.get("label") else ""
                     emit(
-                        f"完成 地图{map_id} 节点{node_id}「{node.get('name') or ''}」并领取通关奖励",
-                        event="node-reward", mapId=map_id, nodeId=node_id, finishBonus=node.get("finishBonus"),
+                        f"完成 地图{map_id} 节点{node_id}「{node.get('name') or ''}」并领取通关奖励{reward_text}",
+                        event="node-reward", mapId=map_id, nodeId=node_id,
+                        finishBonus=node.get("finishBonus"), finishBonusLabel=reward["label"],
+                        finishBonusNames=reward["names"],
                     )
                 else:
                     stop("node-not-passed", f"地图 {map_id} 节点 {node_id} 小关已打完但节点未标记通关")
