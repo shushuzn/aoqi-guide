@@ -2,13 +2,14 @@
 """按帕累托前沿自动培养精灵，直到各项材料不足或培养完成。
 
 流程：只读采集当前培养状态 → 计算帕累托前沿 → 按前沿顺序逐只尝试可执行培养项
-（等级 / 天赋金币 / 星神槽 / 星轮点亮、闪耀与突破 / 源兽神觉升阶 / 元魂升级与觉醒 /
+（等级 / 星神槽 / 星轮点亮、闪耀与突破 / 源兽神觉升阶 / 元魂升级与觉醒 /
 专精选择与升级 / 装备升星与突破），每次写入都复用 `aoqi-cultivate.py` 的预览阻断与
 回读校验；某项被材料或条件阻断后停止该项并继续下一项，直到前沿精灵都无可行动作或
 达到动作上限。默认只读，只有显式 `--apply` 才真正写入；结果只写仓库外。
 
 装备自动培养只执行升星与突破，不自动吸收仓库源兽、不自动替换装备，避免消耗需要
-用户决定的仓库素材。
+用户决定的仓库素材。金币天赋为随机重随，可能降低当前天赋战力并持续消耗金币，不纳入
+自动培养；仅在用户明确点名时用 `aoqi-cultivate.py --op talent` 单次执行。
 """
 from __future__ import annotations
 
@@ -192,7 +193,7 @@ def merge_stop_reasons(*groups) -> list[str]:
 
 def run_auto(client, cult, pareto, state: dict, apply: bool = False,
              settle_seconds: float = 0.8, timeout_ms: int = 20000,
-             max_actions: int = 150, max_talent_per_pet: int = 5,
+             max_actions: int = 150,
              max_loops_per_op: int = 20, log: list | None = None,
              blocked_cache: dict[str, str] | None = None,
              pet_ids: list[int] | None = None,
@@ -290,15 +291,6 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                     if mode == "max":
                         done = True; break
                 if done:
-                    break
-            if reached_limit():
-                break
-        if "talent" in ops:
-            for _ in range(max_talent_per_pet):
-                e = do("talent", pid, lambda: cult.run_talent_task(
-                    client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                    cache_key=f"talent:{pid}")
-                if e is None or not e.get("applied"):
                     break
             if reached_limit():
                 break
@@ -458,7 +450,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
 
 def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = False,
                settle_seconds: float = 0.8, timeout_ms: int = 20000,
-               max_actions: int = 20, max_talent_per_pet: int = 5,
+               max_actions: int = 20,
                max_loops_per_op: int = 20, max_scan_age_minutes: float = 5.0,
                max_rounds: int = 1, pet_ids: list[int] | None = None,
                progress=None, checkpoint=None, should_stop=None) -> dict:
@@ -549,7 +541,7 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
 
         res = run_auto(client, cult, pareto, state, apply=apply,
                        settle_seconds=settle_seconds, timeout_ms=timeout_ms,
-                       max_actions=remaining, max_talent_per_pet=max_talent_per_pet,
+                       max_actions=remaining,
                        max_loops_per_op=max_loops_per_op, blocked_cache=blocked_cache,
                        log=current_actions, pet_ids=pet_ids, progress=progress,
                        should_stop=should_stop, on_action=_on_action if checkpoint else None)
@@ -603,7 +595,6 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--pet-ids", help="只培养指定精灵实例 id，逗号分隔（默认按帕累托前沿顺序）")
     ap.add_argument("--rounds", type=int, default=1,
                     help="复用同一登录会话连续扫描培养的轮数；1=只跑一轮，0=直到某轮无写入（硬上限 20 轮）")
-    ap.add_argument("--max-talent-per-pet", type=int, default=5, help="单只精灵最多金币天赋尝试次数")
     ap.add_argument("--max-loops-per-op", type=int, default=20, help="单只精灵单项操作最多连续成功次数")
     ap.add_argument("--max-scan-age-minutes", type=float, default=5.0,
                     help="实时扫描结果时间戳超过该分钟数则拒绝继续（默认 5）")
@@ -690,7 +681,6 @@ def main(argv: list[str] | None = None) -> int:
             res = run_rounds(client, cult, pareto, scan, eras, apply=args.apply,
                              settle_seconds=args.settle, timeout_ms=args.timeout_ms,
                              max_actions=args.max_actions,
-                             max_talent_per_pet=args.max_talent_per_pet,
                              max_loops_per_op=args.max_loops_per_op,
                              max_scan_age_minutes=args.max_scan_age_minutes,
                              max_rounds=args.rounds, pet_ids=pet_ids,

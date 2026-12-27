@@ -422,6 +422,32 @@ def test_stop_signal_saves_partial_checkpoint():
     print("  ok  终止信号在当前动作后停止并保存检查点")
 
 
+class TalentPareto:
+    def analyze(self, state):
+        return {"frontier": [{"petId": 9, "nextActions": [{"op": "talent"}]}]}
+
+
+class TalentCult:
+    def __init__(self):
+        self.calls = []
+
+    def run_talent_task(self, *args, **kwargs):
+        self.calls.append(("talent", args, kwargs))
+        raise AssertionError("自动培养不得调用金币天赋随机重随")
+
+
+def test_auto_never_calls_random_talent():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_talent", "aoqi-cultivate-pareto-auto.py")
+    cult = TalentCult()
+    out = mod.run_auto(object(), cult, TalentPareto(), sample_state(), apply=True,
+                       settle_seconds=0, max_actions=10)
+    assert cult.calls == []
+    assert out["actionCount"] == 0
+    assert out["actions"] == []
+    print("  ok  自动培养跳过金币天赋随机重随")
+
+
+
 def test_write_json_atomic(tmp_path=None):
     mod = load_mod("aoqi_cultivate_pareto_auto_for_atomic", "aoqi-cultivate-pareto-auto.py")
     import json
@@ -449,6 +475,7 @@ def main():
     test_run_rounds_single_round_default_and_action_cap()
     test_pet_ids_filter_progress_and_action_callback()
     test_stop_signal_saves_partial_checkpoint()
+    test_auto_never_calls_random_talent()
     test_write_json_atomic()
     print("全部通过 ✓")
 
