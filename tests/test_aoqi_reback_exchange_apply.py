@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -111,6 +112,16 @@ class PlanTests(unittest.TestCase):
         plan = self.mod.plan_items([172], META, EVO, snap(self.pets, pack_count=20, capacity=20))
         self.assertFalse(plan["canApply"])
         self.assertIn("背包已满", plan["items"][0]["blockedReason"])
+
+    def test_load_evo_config_entries_and_plain(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "evo.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"entries": EVO}, f)
+            self.assertEqual(self.mod.load_evo_config(p)["6623"]["cmdEvoId"], 712)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(EVO, f)
+            self.assertEqual(self.mod.load_evo_config(p)["7123"]["cmdEvoId"], 787)
 
     def test_js_builders_include_gate_payload(self):
         ex = self.mod.build_exchange_js(META[165], 8000, 1050)
