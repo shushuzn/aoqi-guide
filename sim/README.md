@@ -200,7 +200,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 
 ## 挑战候选排行与战斗日志（只读/外部落盘）
 
-- 挑战目标优先级可先用只读脚本 `scripts/aoqi-challenge-candidates.py` 评估：结合账号拥有、图鉴字典 `birth/send` 入口、图鉴时代/职业/属性/战力与本地关卡 `target_name` 建模情况，输出候选的 `priorityScore`（收益 75% + 可执行性 25%）、`canLocalConfirm`、`stages`、`entry` 等；默认只筛 `[灵初]`、`[神运]` 两时代，结果写仓库外。`requiresLiveCheck=true` 表示入口在线状态需另行核对，`canLocalConfirm=false` 表示尚无本地关卡模型，不可直接 solve/confirm 或发挑战。
+- 挑战目标优先级可先用只读脚本 `scripts/aoqi-challenge-candidates.py` 评估：结合账号拥有、图鉴字典 `birth/send` 入口、图鉴时代/职业/属性/战力与本地关卡元数据建模情况，按 `acquisitionType` 区分 `direct_challenge`（直接挑战）、`evolution_challenge`（挑战进化）、`event_evolution`（活动进化）与 `direct_claim`（直接领取/参与领取；排除 VIP/皮肤/商城等付费途径），输出 `priorityScore`（收益 75% + 可执行性 25%）、`canLocalConfirm`、`stages`、`entry` 等；`--claims-only` / `--evolutions-only` / `--acquisition-types` 可按类型筛选。默认只筛 `[灵初]`、`[神运]` 两时代，结果写仓库外；`requiresLiveCheck=true` 表示入口在线状态与领取/进化条件需另行核对，`canLocalConfirm=false` 表示尚无本地关卡模型，不可直接 solve/confirm 或发挑战。
 - `scripts/aoqi-challenge.py apply --battle-log-out <仓库外 JSON>` 可从响应/请求参数提取服务端 `br`，保存完整原始 `raw` 与逐回合摘要（来源/技能/目标命中、免疫、格挡、暴击、伤害、治疗、buff 变化、掉落与经验），并在执行记录写入 `battleLogPath` / `battleLogSummary` / `battleLogError`；日志写仓库外且不覆盖已有文件。service 响应若只返回序列化对象且请求参数不含 `br`，不会擅自增加全局 socket 拦截，日志缺失原因会如实记录。
 
 ## 模型边界

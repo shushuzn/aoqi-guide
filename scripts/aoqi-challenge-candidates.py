@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""基于账号拥有精灵，对“挑战获得”的可获取精灵做只读收益排序。
+"""基于账号拥有精灵，对可获取精灵做只读收益排序（挑战 / 挑战进化 / 活动进化 / 直接领取）。
 
 数据来源（全部本地只读）：
 - 账号培养快照（默认仓库外 ../aoqi-cultivation-state.json）：已拥有精灵、战力；
 - H5 图鉴字典缓存（.spirits-cache/pet-dict.json）：获得方式文字 birth 与入口按钮 send；
+  按 birth 区分 `direct_challenge`（直接挑战）、`evolution_challenge`（挑战进化）、
+  `event_evolution`（活动进化）、`direct_claim`（可直接领取/参与领取）四类；
 - 图鉴归档 docs/data/spirits/*.json：时代 / 职业 / 属性 / 图鉴战力；
 - docs/data/modeled-sids.json 与 sim/stages/*.json：本地模型和关卡建模情况。
 
@@ -17,8 +19,8 @@
 - priorityScore = 75% benefitScore + 25% readinessScore。
 
 注意：本脚本只做本地只读评估，不验证活动入口当前是否在线，也不发送挑战请求。
-即使排第一，也只有 canLocalConfirm=true 的候选才可继续走 solve/confirm；
-入口是否仍开放需在已登录游戏页面只读核对。
+即使排第一，也只有 canLocalConfirm=true 且属于挑战类（direct_challenge / evolution_challenge）
+的候选才可继续走 solve/confirm；入口是否仍开放、活动进化的具体规则与领取条件需在已登录游戏页面只读核对。
 """
 from __future__ import annotations
 
@@ -43,6 +45,21 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-challenge-candidates.jso
 ERA_SCORE = {"灵初": 100.0, "神运": 65.0}
 OFFLINE_MARKERS = ("已下线", "已绝版")
 ERA_RE = re.compile(r"^\[([^\]]+)\]")
+ACQUISITION_TYPES = ("direct_challenge", "evolution_challenge", "event_evolution", "direct_claim")
+ACQUISITION_LABELS = {
+    "direct_challenge": "直接挑战",
+    "evolution_challenge": "挑战进化",
+    "event_evolution": "活动进化",
+    "direct_claim": "直接领取/参与领取",
+}
+DIRECT_CLAIM_MARKERS = (
+    "点亮文字", "全民", "活跃", "签到", "拼图", "领取", "赠送",
+    "福利中心领取", "免费得", "全民得",
+)
+NON_CLAIM_MARKERS = (
+    "皮肤", "VIP", "充值", "抽奖", "兑钻", "花钻", "购买", "商城",
+    "通行证", "兑换商店", "特惠", "圣冕秘阁",
+)
 
 
 def clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:
@@ -155,6 +172,21 @@ def parse_era(name: str, details: dict[str, Any] | None = None) -> str:
     return "未知"
 
 
+def classify_acquisition(birth: str) -> str:
+    """按图鉴 birth 文字分类获取方式；无法归入四类的返回 other（不进入候选）。"""
+    text = str(birth or "").strip()
+    has_challenge = "挑战" in text
+    if "进化" in text:
+        return "evolution_challenge" if has_challenge else "event_evolution"
+    if has_challenge:
+        return "direct_challenge"
+    if any(marker in text for marker in NON_CLAIM_MARKERS):
+        return "other"
+    if any(marker in text for marker in DIRECT_CLAIM_MARKERS):
+        return "direct_claim"
+    return "other"
+
+
 def core_name(name: str) -> str:
     text = ERA_RE.sub("", str(name or "").strip(), count=1).strip()
     if "·" in text:
@@ -265,7 +297,8 @@ def score_candidate(candidate: dict[str, Any], owned_stats: dict[str, Any]) -> d
 
 def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[str, Any]],
                      docs: dict[str, dict[str, Any]], modeled_ids: set[str],
-                     stage_targets: dict[str, list[str]], eras: tuple[str, ...] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                     stage_targets: dict[str, dict[str, list[str]]], eras: tuple[str, ...] | None = None,
+                     acquisition_types: tuple[str, ...] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     pets = state.get("pets") if isinstance(state, dict) else state
     pets = [p for p in (pets or []) if isinstance(p, dict)]
 
@@ -301,13 +334,16 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
 
     candidates: list[dict[str, Any]] = []
     excluded: dict[str, int] = {
-        "notChallenge": 0,
+        "notObtainable": 0,
+        "typeFiltered": 0,
         "offline": 0,
         "noEntry": 0,
         "oldEra": 0,
         "alreadyOwned": 0,
         "duplicate": 0,
     }
+    acquisition_summary: dict[str, int] = {key: 0 for key in ACQUISITION_TYPES}
+    allowed_types = set(acquisition_types) if acquisition_types is not None else set(ACQUISITION_TYPES)
     seen_names: set[str] = set()
     for row in dictionary:
         name = str(row.get("name") or "").strip()
@@ -317,9 +353,13 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
         send = str(row.get("send") or "").strip()
         race_raw = row.get("raceId")
         race_id = str(race_raw) if race_raw is not None else ""
+        acquisition_type = classify_acquisition(birth)
 
-        if "挑战" not in birth:
-            excluded["notChallenge"] += 1
+        if acquisition_type == "other":
+            excluded["notObtainable"] += 1
+            continue
+        if acquisition_type not in allowed_types:
+            excluded["typeFiltered"] += 1
             continue
         if any(marker in birth for marker in OFFLINE_MARKERS):
             excluded["offline"] += 1
@@ -339,6 +379,7 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
             excluded["duplicate"] += 1
             continue
         seen_names.add(name)
+        acquisition_summary[acquisition_type] += 1
 
         entry = parse_entry(send)
         model_sid = str(details.get("id") or "").strip() or None
@@ -363,6 +404,11 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
             "power": int(details.get("power") or 0),
             "birth": birth,
             "send": send,
+            "acquisitionType": acquisition_type,
+            "acquisitionLabel": ACQUISITION_LABELS[acquisition_type],
+            "isChallenge": acquisition_type in ("direct_challenge", "evolution_challenge"),
+            "isDirectClaim": acquisition_type == "direct_claim",
+            "needsEvolution": acquisition_type in ("evolution_challenge", "event_evolution"),
             **entry,
             "modeled": bool(model_sid and model_sid in modeled_ids),
             "stages": stages,
@@ -377,6 +423,7 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
         "ownedSummary": owned_stats,
         "dictionaryCount": len(dictionary),
         "excluded": excluded,
+        "acquisitionSummary": acquisition_summary,
         "candidateCount": len(candidates),
     }
     return candidates, summary
@@ -400,6 +447,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--stages-dir", default=DEFAULT_STAGES_DIR, help="关卡目录（sim/stages）")
     ap.add_argument("--eras", default="灵初,神运",
                     help="纳入候选的时代，逗号分隔；传 all 表示不过滤时代（默认 灵初,神运）")
+    ap.add_argument("--acquisition-types", default="",
+                    help="只筛指定获取方式，逗号分隔：direct_challenge,evolution_challenge,event_evolution,direct_claim；默认四类全含")
+    ap.add_argument("--evolutions-only", action="store_true", help="只看进化类（evolution_challenge,event_evolution）")
+    ap.add_argument("--claims-only", action="store_true", help="只看直接领取/参与领取类（direct_claim）")
     ap.add_argument("--top", type=int, default=10, help="控制台显示前 N 名（默认 10）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"结构化结果输出（仓库外，默认 {DEFAULT_OUT}）")
     return ap
@@ -418,7 +469,25 @@ def main(argv: list[str] | None = None) -> int:
         eras = None if era_arg.lower() in ("all", "*", "") else tuple(
             x.strip() for x in era_arg.split(",") if x.strip()
         )
-        candidates, summary = build_candidates(state, dictionary, docs, modeled, stage_targets, eras=eras)
+        if args.evolutions_only and args.claims_only:
+            raise ValueError("--evolutions-only 与 --claims-only 不能同时使用")
+        if args.evolutions_only:
+            acquisition_types: tuple[str, ...] | None = ("evolution_challenge", "event_evolution")
+        elif args.claims_only:
+            acquisition_types = ("direct_claim",)
+        elif str(args.acquisition_types or "").strip():
+            acquisition_types = tuple(
+                x.strip() for x in args.acquisition_types.split(",") if x.strip()
+            )
+            bad = [x for x in acquisition_types if x not in ACQUISITION_TYPES]
+            if bad:
+                raise ValueError(f"未知获取方式：{bad}（可选 {', '.join(ACQUISITION_TYPES)}）")
+        else:
+            acquisition_types = None
+        candidates, summary = build_candidates(
+            state, dictionary, docs, modeled, stage_targets, eras=eras,
+            acquisition_types=acquisition_types,
+        )
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
@@ -433,6 +502,7 @@ def main(argv: list[str] | None = None) -> int:
             "modeledFile": os.path.abspath(args.modeled_file),
             "stagesDir": os.path.abspath(args.stages_dir),
             "eras": list(eras) if eras is not None else "all",
+            "acquisitionTypes": list(acquisition_types) if acquisition_types is not None else list(ACQUISITION_TYPES),
         },
         **summary,
         "scoringNote": "只读收益估计，不代表官方强度结论；requiresLiveCheck=true 表示入口在线状态需另行核对。",
@@ -444,15 +514,18 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(result, f, ensure_ascii=False, indent=2)
         f.write("\n")
 
-    print(f"候选精灵 {len(candidates)} 只（账号拥有 {summary['ownedSummary']['ownedCount']} 只）；结果：{out_path}")
-    print("说明：仅本地只读评估；入口是否仍开放需在游戏内核对，未建模关卡不可直接挑战。")
+    type_counts = summary.get("acquisitionSummary") or {}
+    type_text = "，".join(f"{ACQUISITION_LABELS[k]} {type_counts.get(k, 0)}" for k in ACQUISITION_TYPES)
+    print(f"可获取候选 {len(candidates)} 只（账号拥有 {summary['ownedSummary']['ownedCount']} 只；{type_text}）；结果：{out_path}")
+    print("说明：仅本地只读评估；入口是否仍开放、活动进化/直接领取的具体条件需在游戏内核对，未建模关卡不可直接挑战。")
     for i, c in enumerate(candidates[:max(0, args.top)], 1):
         stages = ",".join(c["stages"]) if c["stages"] else "无"
-        print(f"{i}. {c['name']} | 优先级 {c['priorityScore']}（收益 {c['benefitScore']} / 可执行 {c['readinessScore']}）"
+        print(f"{i}. {c['name']} | {c['acquisitionLabel']} | 优先级 {c['priorityScore']}"
+              f"（收益 {c['benefitScore']} / 可执行 {c['readinessScore']}）"
               f" | {c['role']}/{c['attr']} 战力{c['power']} | 关卡:{stages} | 入口:{c['send']}")
     if candidates:
         top = candidates[0]
-        print(f"推荐优先核对：{top['name']}；canLocalConfirm={top['canLocalConfirm']}")
+        print(f"推荐优先核对：{top['name']}（{top['acquisitionLabel']}）；canLocalConfirm={top['canLocalConfirm']}")
     return 0
 
 
