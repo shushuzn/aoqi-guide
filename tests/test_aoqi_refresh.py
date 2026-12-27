@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""scripts/aoqi-refresh.py 按需刷新规划器回归测试。"""
+from __future__ import annotations
+
+import datetime as dt
+import importlib.util
+import json
+import os
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+def load_mod():
+    path = os.path.join(SCRIPTS, "aoqi-refresh.py")
+    spec = importlib.util.spec_from_file_location("aoqi_refresh", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def write(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+
+
+def test_check_and_plan_only_refresh_stale_needed_scopes():
+    mod = load_mod()
+    now = dt.datetime(2026, 12, 27, 8, 0, tzinfo=dt.UTC)
+    with tempfile.TemporaryDirectory() as td:
+        write(os.path.join(td, "aoqi-owned.json"), {
+            "pets": [{"id": 1, "raceId": 2, "name": "测试", "bag": "pack"}],
+            "owned": ["123"], "unmatched": [],
+            "nicknameCards": {"owned": [], "ownedCount": 0},
+            "refresh": {
+                "ownedAt": "2026-12-27T07:50:00Z",
+                "cardsAt": "2026-12-27T07:50:00Z",
+                "panelsAt": "2026-12-27T07:50:00Z",
+                "panelSidAt": {"123": "2026-12-27T07:50:00Z"},
+            },
+        })
+        write(os.path.join(td, "aoqi-own-pool.json"),
+              {"schema": "aoqi-own-pool/1", "updatedAt": "2026-12-27T07:55:00Z", "own_pool": ["123"]})
+        write(os.path.join(td, "aoqi-own-panels.json"),
+              {"123": {"life": 1, "pa": 1, "pd": 1, "ma": 1, "md": 1, "speed": 1}})
+        checks = mod.check_freshness(td, ["owned", "pool", "panels", "cards"], max_age_minutes=30, now=now)
+        assert all(c["fresh"] for c in checks.values()), checks
+        assert mod.plan_refresh(checks, ["owned", "pool", "panels", "cards"]) == []
+        assert mod.plan_refresh(checks, ["owned", "cards"], force=True) == ["owned", "cards"]
+
+        # 目标 sid 缺失 → 只该刷新 panels，不牵连其他新鲜域
+        checks2 = mod.check_freshness(td, ["owned", "pool", "panels", "cards"], max_age_minutes=30, now=now,
+                                      panel_sids=["456"])
+        assert checks2["owned"]["fresh"] is True and checks2["cards"]["fresh"] is True
+        assert checks2["panels"]["fresh"] is False and "456" in checks2["panels"]["reason"]
+        assert mod.plan_refresh(checks2, ["owned", "panels", "cards", "pool"]) == ["panels"]
+
+        # 拥有缓存比候选池新 → pool 判定过期，仅刷新 pool
+        write(os.path.join(td, "aoqi-own-pool.json"),
+              {"schema": "aoqi-own-pool/1", "updatedAt": "2026-12-27T07:40:00Z", "own_pool": ["123"]})
+        checks3 = mod.check_freshness(td, ["pool"], max_age_minutes=30, now=now)
+        assert checks3["pool"]["fresh"] is False and "拥有精灵缓存比候选池更新" in checks3["pool"]["reason"]
+        assert mod.plan_refresh(checks3, ["pool"]) == ["pool"]
+
+        # 超时过期
+        old_now = dt.datetime(2026, 12, 27, 9, 0, tzinfo=dt.UTC)
+        checks4 = mod.check_freshness(td, ["owned", "cards"], max_age_minutes=30, now=old_now)
+        assert checks4["owned"]["fresh"] is False and checks4["cards"]["fresh"] is False
+    print("  ok  check_freshness/plan_refresh 只挑出需要刷新的域（含目标 sid 与依赖过期）")
+
+
+def test_build_commands_minimal_and_targeted():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        cmd = mod.build_commands(td, ["pool"], cdp="http://127.0.0.1:9333", python="python3")[0]
+        assert cmd[1].endswith("aoqi-scan.py") and "--need" in cmd and cmd[cmd.index("--need") + 1] == "pool"
+        assert "--out-dir" in cmd and cmd[cmd.index("--out-dir") + 1] == os.path.abspath(td)
+
+        cmd_panels = mod.build_commands(td, ["panels", "cards"], cdp="http://127.0.0.1:9333",
+                                        panel_sids=["321581"], python="python3")[0]
+        assert cmd_panels[cmd_panels.index("--need") + 1] == "panels,cards"
+        assert cmd_panels[cmd_panels.index("--panel-sids") + 1] == "321581"
+        assert "--refresh-panels" not in cmd_panels
+
+        cmd_all_panels = mod.build_commands(td, ["panels"], refresh_panels=True, python="python3")[0]
+        assert "--refresh-panels" in cmd_all_panels
+
+        cmd_cult = mod.build_commands(td, ["cultivation"], cdp="http://127.0.0.1:9333", python="python3")[0]
+        assert cmd_cult[1].endswith("aoqi-cultivation-scan.py")
+        assert cmd_cult[cmd_cult.index("--out") + 1] == os.path.join(os.path.abspath(td),
+                                                                      "aoqi-cultivation-state.json")
+    print("  ok  build_commands 只生成所选域的最小刷新命令（支持 panel-sids 定点）")
+
+
+def test_other_scopes_freshness_and_scope_parsing():
+    mod = load_mod()
+    now = dt.datetime(2026, 12, 27, 8, 0, tzinfo=dt.UTC)
+    assert mod.parse_scopes("all") == list(mod.ALL_SCOPES)
+    assert mod.parse_scopes("cultivation,source") == ["cultivation", "source"]
+    assert mod.parse_panel_sids("321581, 322228") == ["321581", "322228"]
+    with tempfile.TemporaryDirectory() as td:
+        write(os.path.join(td, "aoqi-cultivation-state.json"), {"collectedAt": "2026-12-27T07:55:00Z"})
+        checks = mod.check_freshness(td, ["cultivation", "source", "stargod"], max_age_minutes=30, now=now)
+        assert checks["cultivation"]["fresh"] is True
+        assert checks["source"]["fresh"] is False and checks["stargod"]["fresh"] is False
+        assert mod.plan_refresh(checks, ["cultivation", "source", "stargod"]) == ["source", "stargod"]
+    print("  ok  其他状态缓存按 collectedAt 检查新鲜度，缺失域才刷新")
+
+
+def main():
+    test_check_and_plan_only_refresh_stale_needed_scopes()
+    test_build_commands_minimal_and_targeted()
+    test_other_scopes_freshness_and_scope_parsing()
+    print("aoqi-refresh 测试通过 ✓")
+
+
+if __name__ == "__main__":
+    main()

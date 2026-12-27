@@ -41,7 +41,7 @@ Markdown 版攻略位于 `guides/`：
 
 | 场景 | 主要脚本 | 说明 |
 | --- | --- | --- |
-| 登录扫描与接口 | `scripts/aoqi-scan.py`、`scripts/aoqi-api.py` | 保存本地登录态、扫描已拥有精灵与昵称卡、导出候选池和实际面板；`aoqi-api.py` 提供游戏 H5 接口目录查询与只读调用 |
+| 登录扫描与接口 | `scripts/aoqi-scan.py`、`scripts/aoqi-refresh.py`、`scripts/aoqi-api.py` | 保存本地登录态、按需扫描/刷新已拥有精灵、候选池、实际面板与昵称卡（只刷新所需缓存域）；`aoqi-api.py` 提供游戏 H5 接口目录查询与只读调用 |
 | 可视化操作 | `scripts/aoqi-gui.py`、`scripts/aoqi-op-guard.py` | 常驻本机浏览器可视化会话、画面文本断言与掉线锁定；`aoqi-op-guard` 管任务契约、入口门禁与确认流程 |
 | 培养状态与培养 | `scripts/aoqi-cultivation-scan.py`、`scripts/aoqi-cultivate.py` | 一次查询号内目标时代精灵培养状态；单只精灵按操作只读预览，显式 `--apply` 才写入并回读校验 |
 | 培养帕累托 | `scripts/aoqi-cultivate-pareto.py`、`scripts/aoqi-cultivate-pareto-auto.py` | 基于实际培养缺口求帕累托前沿并输出下一步预览命令；用户明确授权后可按前沿自动培养（`--rounds 0` 单会话多轮、跨轮缓存阻断），材料耗尽或完成即停 |

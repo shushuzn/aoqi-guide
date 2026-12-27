@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """奥奇传说 H5 账号扫描：用已保存的账号凭据自动换新会话并更新已拥有精灵与昵称卡清单。
 
-用法（在仓库根目录执行）：
-  python3 scripts/aoqi-scan.py
-  python3 scripts/aoqi-scan.py --regen-pool   # 不重登，只读缓存刷新已建模候选池
+用法（在仓库根目录执行；缓存默认写仓库上级目录，仓库外）：
+  python3 scripts/aoqi-scan.py                               # 默认只刷新 owned,pool
+  python3 scripts/aoqi-scan.py --need owned,pool,cards       # 按需只刷新指定域，其余保留旧缓存
+  python3 scripts/aoqi-scan.py --need panels --panel-sids 321581,322228  # 只补抓目标精灵面板
+  python3 scripts/aoqi-scan.py --need panels --refresh-panels            # 全量补抓仓库详情面板
+  python3 scripts/aoqi-scan.py --regen-pool                  # 离线只刷新候选池
+  python3 scripts/aoqi-scan.py --regen-panels                # 离线只刷新实际面板（合并旧面板）
   python3 scripts/aoqi-scan.py --bind-history --history /path/to/Chrome/Default/History
   python3 scripts/aoqi-scan.py --login-dir ~/.aoqi-login --out-dir ~/aoqi-out
 
-默认快速刷新：只读取背包 + 仓库精灵列表、战力与昵称卡，跳过逐只 viewSinglePet 仓库详情面板补抓，
-一般 15 秒左右完成；只有显式加 --refresh-panels 才全量补抓仓库精灵详情面板（耗时可达数分钟）。
+默认 --need owned,pool 快速刷新：只读取背包 + 仓库精灵列表并更新拥有清单/候选池，约 15 秒，
+未要求刷新的 cards / panels 保留旧缓存；--need panels 时可先读背包面板并复用旧仓库面板，
+只有 --panel-sids 定点或 --refresh-panels 全量才逐只 viewSinglePet 补抓仓库详情。
 
 凭据默认保存在仓库根目录 .aoqi-login/account.json（权限 600，已被 .gitignore 忽略，切勿提交）。
 扫描依赖 Playwright 与 Chromium；可用 --chromium PATH 或环境变量 AOQI_CHROMIUM 指定浏览器路径。
@@ -32,7 +37,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_LOGIN_DIR = os.path.join(REPO, ".aoqi-login")
-DEFAULT_OUT_DIR = REPO
+DEFAULT_OUT_DIR = os.path.dirname(REPO)
 LOGIN_DIR = DEFAULT_LOGIN_DIR
 ACCOUNT_FILE = os.path.join(LOGIN_DIR, "account.json")
 LAST_SCAN_FILE = os.path.join(LOGIN_DIR, "last-scan.json")
@@ -53,6 +58,8 @@ SCAN_JS = r"""
   if (!A || !A.ServiceContainer) { out.errs.push('no AQLib'); return out; }
   const SC = A.ServiceContainer;
   const known = window.__aoqiKnownPanels || {};
+  const panelTargets = Array.isArray(window.__aoqiPanelTargets) && window.__aoqiPanelTargets.length
+    ? window.__aoqiPanelTargets.map(x => String(x || '').trim()) : null;
   const seen = {};
   function normalizePanel(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -127,6 +134,7 @@ SCAN_JS = r"""
   try {
     for (const p of out.pets) {
       if (p.bag !== 'vip' || p.panel) continue;
+      if (panelTargets && panelTargets.includes(String(p.name || '').trim())) continue;  // 指定刷新目标：不用旧面板
       const k = known[String(p.id)];
       if (!k) continue;
       const kp = normalizePanel(k.panel);
@@ -139,6 +147,8 @@ SCAN_JS = r"""
     const evType = A.PetDataEvent && A.PetDataEvent.VIEW_SINGLE_PET;
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     let pending = out.pets.filter(p => p.bag === 'vip' && (!p.panel || !p.power));
+    if (panelTargets) pending = pending.filter(p => panelTargets.includes(String(p.name || '').trim()));
+    if (panelTargets) out.panelTargets = panelTargets;
     if (window.__aoqiSkipPanels) {
       out.panelsSkipped = pending.length;
     } else if (pending.length && pd && pd.viewSinglePet && evType) {
@@ -185,7 +195,13 @@ SCAN_JS = r"""
       if (pending.length) out.errs.push('panels: ' + pending.length + ' pets failed');
     }
   } catch (e) { out.errs.push('panels: ' + (e && e.message || e)); }
-  try { delete window.__aoqiKnownPanels; delete window.__aoqiSkipPanels; } catch (e) {}
+  try {
+    delete window.__aoqiKnownPanels; delete window.__aoqiSkipPanels;
+    delete window.__aoqiNeedCards; delete window.__aoqiPanelTargets;
+  } catch (e) {}
+  if (!window.__aoqiNeedCards) {
+    out.cardsSkipped = true;
+  } else {
   out.nicknameCards = {owned: [], ownedCount: 0, capacity: 0, maxCapacity: 0};
   try {
     const ncs = SC.getService('NNameCardService');
@@ -228,6 +244,7 @@ SCAN_JS = r"""
       } catch (e2) { out.errs.push('nick caps: ' + (e2 && e2.message || e2)); }
     }
   } catch (e) { out.errs.push('nick: ' + (e && e.message || e)); }
+  }
   return out;
 })()
 """
@@ -361,14 +378,17 @@ def fetch_session_cookie(acc: dict) -> str:
 
 
 def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: int = 4,
-                           skip_panels: bool = True) -> dict:
-    """读取账号页面数据。默认跳过仓库逐只详情补抓（快速刷新）；补抓需显式传 skip_panels=False。"""
+                           skip_panels: bool = True, need_cards: bool = True,
+                           panel_targets: list[str] | None = None) -> dict:
+    """读取账号页面数据。默认跳过仓库逐只详情补抓（快速刷新）；cards 与面板目标按需读取。"""
     val = None
     pack_ready = False
     for attempt in range(max_attempts):
         pg.evaluate(
-            "(args) => { window.__aoqiKnownPanels = args.known || {}; window.__aoqiSkipPanels = !!args.skip; }",
-            {"known": known_panels or {}, "skip": bool(skip_panels)},
+            "(args) => { window.__aoqiKnownPanels = args.known || {}; window.__aoqiSkipPanels = !!args.skip;"
+            " window.__aoqiNeedCards = !!args.cards; window.__aoqiPanelTargets = args.targets || null; }",
+            {"known": known_panels or {}, "skip": bool(skip_panels), "cards": bool(need_cards),
+             "targets": panel_targets or None},
         )
         val = pg.evaluate(SCAN_JS)
         errs = val.get("errs") or []
@@ -385,7 +405,8 @@ def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: i
     return val
 
 
-def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None, skip_panels: bool = True) -> dict:
+def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None, skip_panels: bool = True,
+                   need_cards: bool = True, panel_targets: list[str] | None = None) -> dict:
     """连接已登录浏览器的调试端口扫描，复用现有会话，不重新登录也不关闭浏览器。"""
     from playwright.sync_api import sync_playwright
 
@@ -407,11 +428,13 @@ def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None, skip_panels: 
                 continue
         if pg is None:
             raise SystemExit("奥奇页面尚未加载出游戏框架（AQLib）；请等游戏进入主界面后再试。")
-        return collect_scan_from_page(pg, known_panels, max_attempts=10, skip_panels=skip_panels)
+        return collect_scan_from_page(pg, known_panels, max_attempts=10, skip_panels=skip_panels,
+                                      need_cards=need_cards, panel_targets=panel_targets)
 
 
 def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None = None,
-               skip_panels: bool = True) -> dict:
+               skip_panels: bool = True, need_cards: bool = True,
+               panel_targets: list[str] | None = None) -> dict:
     from playwright.sync_api import sync_playwright
 
     sid = fetch_session_cookie(acc)
@@ -449,7 +472,8 @@ def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None
             raise SystemExit("自动登录超时：H5 未加载出游戏框架。")
         time.sleep(11)
         try:
-            val = collect_scan_from_page(pg, known_panels, skip_panels=skip_panels)
+            val = collect_scan_from_page(pg, known_panels, skip_panels=skip_panels,
+                                         need_cards=need_cards, panel_targets=panel_targets)
         except BaseException:
             browser.close()
             raise
@@ -655,8 +679,83 @@ def load_known_panels(owned_file: str, refresh: bool = False) -> dict[str, dict]
     return known
 
 
-def write_panels_file(pets: list[dict], panels_file: str) -> dict[str, dict]:
+NEED_SCOPES = ("owned", "pool", "panels", "cards")
+
+
+def parse_needs(raw: str | None, default: str = "owned,pool") -> list[str]:
+    """解析 --need 范围；all 展开为全部，保持固定顺序去重。"""
+    text = str(raw if raw is not None else default)
+    raw_items = [x.strip().lower() for x in text.split(",") if x.strip()]
+    alias = {"all": list(NEED_SCOPES), "card": ["cards"], "nickname-cards": ["cards"]}
+    wanted: set[str] = set()
+    for item in raw_items:
+        if item in alias:
+            wanted.update(alias[item])
+        elif item in NEED_SCOPES:
+            wanted.add(item)
+        else:
+            raise SystemExit(f"未知刷新范围：{item}（可选 {','.join(NEED_SCOPES)},all）")
+    if not wanted:
+        raise SystemExit("--need 不能为空")
+    return [s for s in NEED_SCOPES if s in wanted]
+
+
+def resolve_panel_targets(sids: str | None, names: str | None) -> list[str]:
+    """把 --panel-sids（图鉴 sid，兼容别名）解析成游戏内精灵名列表；--panel-names 直接使用。"""
+    targets: list[str] = []
+    if sids:
+        idx = json.load(open(INDEX_FILE, encoding="utf-8"))
+        by_sid = {str(r[0]): r for r in idx.get("rows") or []}
+        unknown = []
+        for raw in str(sids).split(","):
+            sid = raw.strip()
+            if not sid:
+                continue
+            row = by_sid.get(sid)
+            if not row:
+                unknown.append(sid)
+                continue
+            targets.append(str(row[1]))
+            if len(row) > 8 and row[8]:
+                targets.extend(str(a).strip() for a in str(row[8]).split("|") if str(a).strip())
+        if unknown:
+            raise SystemExit("未知图鉴 sid：" + ",".join(unknown))
+    if names:
+        targets.extend(x.strip() for x in str(names).split(",") if x.strip())
+    return list(dict.fromkeys(targets))
+
+
+def load_json_dict(path: str) -> dict:
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def merge_panels(existing: dict | None, new: dict[str, dict], keep_sids: set[str] | None = None) -> dict[str, dict]:
+    """合并面板缓存：只更新本次刷新到的 sid，保留其他仍拥有精灵的旧面板。"""
+    merged: dict[str, dict] = {}
+    if isinstance(existing, dict):
+        for sid, panel in existing.items():
+            sid_s = str(sid)
+            if keep_sids is not None and sid_s not in keep_sids:
+                continue
+            norm = normalize_panel(panel)
+            if norm:
+                merged[sid_s] = norm
+    merged.update(new)
+    return {sid: merged[sid] for sid in sorted(merged, key=lambda x: int(x))}
+
+
+def write_panels_file(pets: list[dict], panels_file: str, merge_existing: bool = False,
+                      keep_sids: set[str] | None = None) -> dict[str, dict]:
     panels = panels_from_pets(pets)
+    if merge_existing:
+        panels = merge_panels(load_json_dict(panels_file), panels, keep_sids=keep_sids)
     os.makedirs(os.path.dirname(os.path.abspath(panels_file)), exist_ok=True)
     with open(panels_file, "w", encoding="utf-8") as f:
         json.dump(panels, f, ensure_ascii=False, indent=2)
@@ -664,11 +763,115 @@ def write_panels_file(pets: list[dict], panels_file: str) -> dict[str, dict]:
 
 
 def regen_panels_from_owned(owned_file: str, panels_file: str) -> dict[str, dict]:
-    """只读本地 aoqi-owned.json 的 pets[].panel，按当前图鉴匹配刷新实际面板文件。"""
+    """只读本地 aoqi-owned.json 的 pets[].panel，按当前图鉴匹配刷新实际面板文件；保留未复刷的旧面板。"""
     if not os.path.exists(owned_file):
         raise SystemExit(f"找不到拥有精灵缓存：{owned_file}；先运行一次 python3 scripts/aoqi-scan.py")
     data = json.load(open(owned_file, encoding="utf-8"))
-    return write_panels_file(data.get("pets") or [], panels_file)
+    keep = {str(x) for x in (data.get("owned") or [])} or None
+    if not keep and data.get("pets"):
+        keep = set(match_pets(data.get("pets") or [])[0])
+    return write_panels_file(data.get("pets") or [], panels_file, merge_existing=True, keep_sids=keep)
+
+
+def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: str, pool_file: str,
+                      panels_file: str, panel_targets: list[str] | None = None,
+                      refresh_panels_all: bool = False, ts: str | None = None) -> dict:
+    """按需把一次账号扫描结果写入对应缓存，未要求刷新的域保持原样。
+
+    这是「需要什么刷新什么」的核心落点：
+    - owned: 重写拥有精灵身份清单并刷新 scannedAt；
+    - pool: 由拥有清单与已建模清单重算候选池；
+    - panels: 只合并本次实际取到的面板，保留其他仍拥有精灵的旧面板；
+    - cards: 重写昵称卡；未要求时保留旧昵称卡缓存。
+    """
+    needs_set = set(needs)
+    ts = ts or now_utc()
+    old = load_json_dict(owned_file)
+    old_refresh = old.get("refresh") if isinstance(old.get("refresh"), dict) else {}
+    refresh = dict(old_refresh)
+    scan_pets = scan.get("pets") if isinstance(scan.get("pets"), list) else []
+    scan_owned, scan_unmatched = match_pets(scan_pets) if scan_pets else ([], [])
+    summary: dict = {"scopes": [s for s in NEED_SCOPES if s in needs_set], "ts": ts}
+
+    if "owned" in needs_set:
+        if not scan_pets:
+            raise SystemExit("扫描结果为空：登录可能失败，请重新绑定账号。")
+        pets = scan_pets
+        prev_names = {p.get("name", "") for p in old.get("pets", []) if isinstance(p, dict)}
+        cur_names = {p.get("name", "") for p in pets if isinstance(p, dict)}
+        added = sorted(cur_names - prev_names)
+        removed = sorted(prev_names - cur_names)
+        out = {
+            "schema": "aoqi-owned/1", "at": ts, "importedAt": ts, "scannedAt": ts,
+            "pets": pets, "owned": scan_owned, "unmatched": scan_unmatched,
+            "nicknameCards": old.get("nicknameCards") if isinstance(old.get("nicknameCards"), dict)
+            else {"owned": [], "ownedCount": 0, "capacity": 0, "maxCapacity": 0},
+            "errors": scan.get("errs", []),
+        }
+        refresh["ownedAt"] = ts
+        refresh["ownedSource"] = "scan"
+        summary.update({"added": added, "removed": removed, "petCount": len(pets),
+                        "ownedCount": len(scan_owned), "unmatchedCount": len(scan_unmatched)})
+    else:
+        out = dict(old) if old else {
+            "schema": "aoqi-owned/1", "pets": [], "owned": [], "unmatched": [],
+            "nicknameCards": {"owned": [], "ownedCount": 0, "capacity": 0, "maxCapacity": 0},
+        }
+        added, removed = [], []
+
+    out_owned = [str(x) for x in (out.get("owned") or [])]
+    if "pool" in needs_set:
+        if not out_owned:
+            raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
+        modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
+        pool = sorted(set(out_owned) & modeled, key=lambda x: int(x))
+        os.makedirs(os.path.dirname(os.path.abspath(pool_file)), exist_ok=True)
+        with open(pool_file, "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool}, f, ensure_ascii=False, indent=2)
+        refresh["poolAt"] = ts
+        summary["poolCount"] = len(pool)
+
+    if "panels" in needs_set:
+        keep_sids = set(out_owned) if out_owned else None
+        refreshed_panels = panels_from_pets(scan_pets)
+        panels = write_panels_file(scan_pets, panels_file, merge_existing=True, keep_sids=keep_sids)
+        panel_sid_at = dict(refresh.get("panelSidAt") or {})
+        for sid in refreshed_panels:
+            panel_sid_at[str(sid)] = ts
+        refresh["panelSidAt"] = panel_sid_at
+        refresh["panelsAt"] = ts
+        if panel_targets:
+            refresh["panelsScope"] = "targeted:" + ",".join(panel_targets)
+        elif refresh_panels_all:
+            refresh["panelsScope"] = "all"
+        else:
+            refresh["panelsScope"] = "list"
+        summary["panelCount"] = len(panels)
+        summary["panelsSkipped"] = scan.get("panelsSkipped", 0)
+        summary["panelFetched"] = scan.get("panelFetched", 0)
+
+    if "cards" in needs_set:
+        cards_info = scan.get("nicknameCards")
+        if not isinstance(cards_info, dict):
+            cards_info = {"owned": [], "ownedCount": 0, "capacity": 0, "maxCapacity": 0}
+        if not isinstance(cards_info.get("owned"), list):
+            cards_info["owned"] = []
+        cards_info["ownedCount"] = len(cards_info["owned"])
+        out["nicknameCards"] = cards_info
+        refresh["cardsAt"] = ts
+        summary["cardCount"] = cards_info["ownedCount"]
+
+    out["refresh"] = refresh
+    if "owned" in needs_set:
+        out["refreshSource"] = "scan"
+    if needs_set - {"pool"}:
+        os.makedirs(os.path.dirname(os.path.abspath(owned_file)), exist_ok=True)
+        with open(owned_file, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+    summary["refresh"] = refresh
+    summary["nicknameCards"] = out.get("nicknameCards") if isinstance(out.get("nicknameCards"), dict) else {}
+    summary["unmatched"] = out.get("unmatched") or []
+    return summary
 
 
 def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
@@ -695,19 +898,25 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
 
 def main() -> None:
     global LOGIN_DIR, ACCOUNT_FILE, LAST_SCAN_FILE, OWNED_FILE, POOL_FILE, PANELS_FILE
-    ap = argparse.ArgumentParser(description="奥奇传说账号自动登录扫描")
+    ap = argparse.ArgumentParser(description="奥奇传说账号按需扫描刷新（只刷新需要的缓存域）")
     ap.add_argument("--bind-history", action="store_true", help="从 Chromium 历史提取最新 QQ 登录回调凭据并保存")
     ap.add_argument("--history", help="指定 History 文件路径（配合 --bind-history）")
     ap.add_argument("--login-dir", default=os.environ.get("AOQI_LOGIN_DIR") or DEFAULT_LOGIN_DIR,
                     help="凭据保存目录（默认仓库根目录 .aoqi-login，已被 .gitignore 忽略）")
     ap.add_argument("--out-dir", default=os.environ.get("AOQI_OUT_DIR") or DEFAULT_OUT_DIR,
-                    help="aoqi-owned.json / aoqi-own-pool.json / aoqi-own-panels.json 输出目录（默认仓库根目录）")
+                    help="aoqi-owned.json / aoqi-own-pool.json / aoqi-own-panels.json 输出目录（默认仓库上级目录，仓库外）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径（默认自动查找，也读取 AOQI_CHROMIUM）")
     ap.add_argument("--cdp", help="已登录浏览器的 CDP 地址（如 http://127.0.0.1:9333），复用现有会话扫描，不重新登录")
+    ap.add_argument("--need", default="owned,pool",
+                    help="按需刷新范围（逗号分隔）：owned,pool,panels,cards 或 all；默认 owned,pool，其余域保留旧缓存")
+    ap.add_argument("--panel-sids", help="只补抓指定图鉴 sid 的仓库精灵详情面板（逗号分隔；自动加入 panels 范围）")
+    ap.add_argument("--panel-names", help="只补抓指定名称的仓库精灵详情面板（逗号分隔；自动加入 panels 范围）")
     ap.add_argument("--refresh-panels", action="store_true",
-                    help="全量重新读取仓库精灵详情面板（耗时可达数分钟，仅在养成/换装后做确认前显式使用；默认快速刷新不逐只补抓）")
+                    help="全量补抓仓库精灵详情面板（耗时可数分钟；自动加入 panels 范围；建议优先用 --panel-sids 定点刷新）")
     ap.add_argument("--regen-pool", action="store_true",
-                    help="不登录账号，只用已有 aoqi-owned.json 与已建模清单刷新候选池与实际面板文件")
+                    help="离线只刷新候选池（不登录账号，也不动面板/昵称卡缓存）")
+    ap.add_argument("--regen-panels", action="store_true",
+                    help="离线只从 aoqi-owned.json 刷新实际面板文件（不登录账号，也不会清空旧面板）")
     args = ap.parse_args()
 
     LOGIN_DIR = os.path.abspath(args.login_dir)
@@ -718,92 +927,91 @@ def main() -> None:
     POOL_FILE = os.path.join(out_dir, "aoqi-own-pool.json")
     PANELS_FILE = os.path.join(out_dir, "aoqi-own-panels.json")
 
-    if args.regen_pool:
+    if args.regen_pool or args.regen_panels:
         if args.bind_history:
-            raise SystemExit("--regen-pool 不能和 --bind-history 同时使用")
+            raise SystemExit("--regen-pool / --regen-panels 不能和 --bind-history 同时使用")
+        if args.regen_pool:
+            pool = regen_pool_from_owned(OWNED_FILE, POOL_FILE)
+            print(f"候选池已刷新：{len(pool)} 只 → {POOL_FILE}")
+        if args.regen_panels:
+            panels = regen_panels_from_owned(OWNED_FILE, PANELS_FILE)
+            suffix = "" if panels else "（缓存无 panel 字段，请重新扫描）"
+            print(f"实际面板已刷新：{len(panels)} 只 → {PANELS_FILE}{suffix}")
+        return
+
+    needs = parse_needs(args.need)
+    panel_targets = resolve_panel_targets(args.panel_sids, args.panel_names)
+    if args.refresh_panels or panel_targets:
+        if "panels" not in needs:
+            needs.append("panels")
+            needs[:] = [x for x in NEED_SCOPES if x in needs]
+
+    if needs == ["pool"]:
         pool = regen_pool_from_owned(OWNED_FILE, POOL_FILE)
-        panels = regen_panels_from_owned(OWNED_FILE, PANELS_FILE)
+        print("按需刷新范围：pool（离线，不登录账号）")
         print(f"候选池已刷新：{len(pool)} 只 → {POOL_FILE}")
-        suffix = "" if panels else "（缓存无 panel 字段，请重新扫描）"
-        print(f"实际面板已刷新：{len(panels)} 只 → {PANELS_FILE}{suffix}")
         return
 
     if args.bind_history:
         bind_from_history(args.history)
+    skip_panels = not ("panels" in needs and (args.refresh_panels or bool(panel_targets)))
+    need_cards = "cards" in needs
     known_panels = load_known_panels(OWNED_FILE, args.refresh_panels)
-    skip_panels = not bool(args.refresh_panels)
     if args.refresh_panels:
         print("全量补抓仓库精灵详情面板：逐只 viewSinglePet 可能耗时数分钟，请耐心等待…", flush=True)
+    elif panel_targets:
+        print(f"定点补抓面板：{len(panel_targets)} 个目标名 → 仅刷新命中的仓库精灵", flush=True)
     if args.cdp:
-        scan = fetch_scan_cdp(args.cdp, known_panels, skip_panels=skip_panels)
+        scan = fetch_scan_cdp(args.cdp, known_panels, skip_panels=skip_panels,
+                              need_cards=need_cards, panel_targets=panel_targets or None)
     else:
         acc = load_account()
-        scan = fetch_scan(acc, args.chromium, known_panels, skip_panels=skip_panels)
+        scan = fetch_scan(acc, args.chromium, known_panels, skip_panels=skip_panels,
+                          need_cards=need_cards, panel_targets=panel_targets or None)
     if scan.get("errs"):
         print("扫描告警：", "；".join(scan["errs"]))
-    pets = scan.get("pets") or []
-    if not pets:
-        raise SystemExit("扫描结果为空：登录可能失败，请重新绑定账号。")
-
-    owned, unmatched = match_pets(pets)
-    prev_names = set()
-    if os.path.exists(OWNED_FILE):
-        try:
-            prev_names = {p.get("name", "") for p in json.load(open(OWNED_FILE, encoding="utf-8")).get("pets", [])}
-        except Exception:
-            prev_names = set()
-    cur_names = {p.get("name", "") for p in pets}
-    added = sorted(cur_names - prev_names)
-    removed = sorted(prev_names - cur_names)
-
-    ts = now_utc()
-    cards_info = scan.get("nicknameCards")
-    if not isinstance(cards_info, dict):
-        cards_info = {"owned": [], "ownedCount": 0, "capacity": 0, "maxCapacity": 0}
-    if not isinstance(cards_info.get("owned"), list):
-        cards_info["owned"] = []
-    cards_info["ownedCount"] = len(cards_info["owned"])
-    out = {
-        "schema": "aoqi-owned/1", "at": ts, "importedAt": ts, "scannedAt": ts,
-        "pets": pets, "owned": owned, "unmatched": unmatched,
-        "nicknameCards": cards_info, "errors": scan.get("errs", []),
-    }
-    os.makedirs(os.path.dirname(OWNED_FILE), exist_ok=True)
-    with open(OWNED_FILE, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=2)
-
-    modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
-    pool = sorted(set(owned) & modeled, key=lambda x: int(x))
-    with open(POOL_FILE, "w", encoding="utf-8") as f:
-        json.dump({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool}, f, ensure_ascii=False, indent=2)
-
-    panels = write_panels_file(pets, PANELS_FILE)
 
     os.makedirs(LOGIN_DIR, exist_ok=True)
     with open(LAST_SCAN_FILE, "w", encoding="utf-8") as f:
         json.dump(scan, f, ensure_ascii=False, indent=1)
     os.chmod(LAST_SCAN_FILE, 0o600)
 
-    bags = collections.Counter(p.get("bag", "") for p in pets)
-    era = collections.Counter(p.get("name", "")[:4] if str(p.get("name", "")).startswith("[") else "无时代" for p in pets)
-    print(f"扫描完成：{len(pets)} 条（背包 {bags.get('pack', 0)}、仓库 {bags.get('vip', 0)}）")
-    print(f"图鉴匹配 {len(owned)} 只，未匹配 {len(unmatched)} 条；已建模候选池 {len(pool)} 只")
-    print(f"实际六维面板：{len(panels)} 只 → {PANELS_FILE}")
-    if scan.get("panelsSkipped"):
-        print(f"已跳过 {scan.get('panelsSkipped')} 只仓库精灵的详情面板补抓（快速刷新）；需要补抓请显式加 --refresh-panels")
-    print("时代分布：" + " ".join(f"{k}{v}" for k, v in era.most_common(8)))
-    card_names = [str(c.get("name") or f"#{c.get('id', '?')}") for c in cards_info["owned"] if isinstance(c, dict)]
-    card_cap = cards_info.get("capacity") or 0
-    card_summary = f"昵称卡 {len(card_names)} 张"
-    if card_cap:
-        card_summary += f"（容量 {card_cap}）"
-    print(card_summary + "：" + ("、".join(card_names) if card_names else "无"))
-    if added:
-        print("新增：" + "、".join(added))
-    if removed:
-        print("减少：" + "、".join(removed))
-    if not added and not removed:
-        print("与上次相比精灵清单无变化")
+    summary = apply_scan_result(
+        scan, needs, owned_file=OWNED_FILE, pool_file=POOL_FILE, panels_file=PANELS_FILE,
+        panel_targets=panel_targets or None, refresh_panels_all=bool(args.refresh_panels),
+    )
+    scopes = summary["scopes"]
+    print("按需刷新范围：" + ",".join(scopes) + ("" if set(NEED_SCOPES) <= set(scopes) else
+          "（未要求刷新的域保留旧缓存：" + ",".join(x for x in NEED_SCOPES if x not in scopes) + "）"))
+    if "owned" in scopes:
+        pets = scan.get("pets") or []
+        bags = collections.Counter(p.get("bag", "") for p in pets)
+        era = collections.Counter(p.get("name", "")[:4] if str(p.get("name", "")).startswith("[") else "无时代" for p in pets)
+        print(f"拥有精灵刷新：{summary['petCount']} 条（背包 {bags.get('pack', 0)}、仓库 {bags.get('vip', 0)}）")
+        print(f"图鉴匹配 {summary['ownedCount']} 只，未匹配 {summary['unmatchedCount']} 条")
+        if summary.get("added"):
+            print("新增：" + "、".join(summary["added"]))
+        if summary.get("removed"):
+            print("减少：" + "、".join(summary["removed"]))
+        if not summary.get("added") and not summary.get("removed"):
+            print("与上次相比精灵清单无变化")
+        print("时代分布：" + " ".join(f"{k}{v}" for k, v in era.most_common(8)))
+    if "pool" in scopes:
+        print(f"已建模候选池：{summary.get('poolCount', 0)} 只 → {POOL_FILE}")
+    if "panels" in scopes:
+        print(f"实际六维面板：{summary.get('panelCount', 0)} 只 → {PANELS_FILE}")
+        if panel_targets:
+            print(f"定点刷新命中 {summary.get('panelFetched', 0)} 只（目标：{'、'.join(panel_targets)}）")
+        if summary.get("panelsSkipped"):
+            print(f"已跳过 {summary['panelsSkipped']} 只仓库精灵的详情面板补抓；需要补抓用 --panel-sids 定点或 --refresh-panels 全量")
+    if "cards" in scopes:
+        cards_info = summary.get("nicknameCards") or {}
+        card_names = [str(c.get("name") or f"#{c.get('id', '?')}") for c in cards_info.get("owned", []) if isinstance(c, dict)]
+        card_cap = cards_info.get("capacity") or 0
+        print(f"昵称卡：{len(card_names)} 张" + (f"（容量 {card_cap}）" if card_cap else "") +
+              "：" + ("、".join(card_names) if card_names else "无"))
+    elif summary.get("refresh", {}).get("cardsAt"):
+        print("昵称卡：未请求刷新，保留上次缓存")
 
 
 if __name__ == "__main__":

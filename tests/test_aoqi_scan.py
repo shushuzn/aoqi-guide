@@ -149,6 +149,93 @@ def test_scan_default_skips_warehouse_panel_detail_crawl():
     print("  ok  aoqi-scan 默认快速刷新跳过仓库详情补抓，--refresh-panels 才显式补抓")
 
 
+def test_default_out_dir_is_outside_repo():
+    mod = load_scan()
+    assert os.path.abspath(mod.DEFAULT_OUT_DIR) == os.path.dirname(ROOT), mod.DEFAULT_OUT_DIR
+    print("  ok  aoqi-scan 默认缓存目录在仓库上级（仓库外）")
+
+
+def test_need_refresh_only_requested_scopes():
+    mod = load_scan()
+    idx = json.load(open(mod.INDEX_FILE, encoding="utf-8"))
+    r0, r1 = idx["rows"][0], idx["rows"][1]
+    sid0, sid1 = str(r0[0]), str(r1[0])
+    name0, name1 = r0[1], r1[1]
+    panel_old = {"life": 100, "pa": 1, "pd": 2, "ma": 3, "md": 4, "speed": 5}
+    panel_new = {"life": 200, "pa": 6, "pd": 7, "ma": 8, "md": 9, "speed": 10}
+    with tempfile.TemporaryDirectory() as td:
+        owned_path = os.path.join(td, "aoqi-owned.json")
+        pool_path = os.path.join(td, "aoqi-own-pool.json")
+        panels_path = os.path.join(td, "aoqi-own-panels.json")
+        json.dump({
+            "schema": "aoqi-owned/1", "scannedAt": "2026-12-26T00:00:00Z",
+            "pets": [{"raceId": 1, "id": 2, "name": name0, "bag": "pack"}],
+            "owned": [sid0], "unmatched": [],
+            "nicknameCards": {"owned": [{"id": 1, "name": "旧卡"}], "ownedCount": 1},
+            "refresh": {"ownedAt": "2026-12-26T00:00:00Z", "cardsAt": "2026-12-26T00:00:00Z",
+                        "panelsAt": "2026-12-26T00:00:00Z", "panelSidAt": {sid0: "2026-12-26T00:00:00Z"}},
+        }, open(owned_path, "w", encoding="utf-8"), ensure_ascii=False)
+        json.dump({sid0: panel_old, sid1: panel_old}, open(panels_path, "w", encoding="utf-8"), ensure_ascii=False)
+        modeled_path = os.path.join(td, "modeled.json")
+        json.dump({"ids": [sid0, sid1]}, open(modeled_path, "w", encoding="utf-8"), ensure_ascii=False)
+        old_modeled = mod.MODELED_FILE
+        mod.MODELED_FILE = modeled_path
+        try:
+            # 只刷新 owned+pool：昵称卡保留旧缓存，面板文件不动（面板时间也保留）
+            scan = {"pets": [
+                {"raceId": 1, "id": 2, "name": name0, "bag": "pack", "panel": panel_new},
+                {"raceId": 3, "id": 4, "name": name1, "bag": "vip"},
+            ], "nicknameCards": {"owned": [{"id": 2, "name": "新卡"}], "ownedCount": 1}}
+            summary = mod.apply_scan_result(scan, ["owned", "pool"], owned_file=owned_path,
+                                            pool_file=pool_path, panels_file=panels_path,
+                                            ts="2026-12-27T00:00:00Z")
+            data = json.load(open(owned_path, encoding="utf-8"))
+            assert sorted(data["owned"]) == sorted([sid0, sid1]) and summary["poolCount"] == 2
+            assert data["nicknameCards"]["owned"][0]["name"] == "旧卡"
+            assert data["refresh"]["ownedAt"] == "2026-12-27T00:00:00Z"
+            assert data["refresh"]["panelsAt"] == "2026-12-26T00:00:00Z"
+            assert data["refresh"]["cardsAt"] == "2026-12-26T00:00:00Z"
+            assert json.load(open(panels_path, encoding="utf-8")) == {sid0: panel_old, sid1: panel_old}
+
+            # 只刷新 cards：不覆盖拥有清单/刷新时间
+            scan_cards = {"pets": scan["pets"], "nicknameCards": {"owned": [{"id": 2, "name": "新卡"}],
+                                                                   "ownedCount": 1, "capacity": 5}}
+            mod.apply_scan_result(scan_cards, ["cards"], owned_file=owned_path, pool_file=pool_path,
+                                  panels_file=panels_path, ts="2026-12-27T01:00:00Z")
+            data = json.load(open(owned_path, encoding="utf-8"))
+            assert data["refresh"]["ownedAt"] == "2026-12-27T00:00:00Z"
+            assert data["refresh"]["cardsAt"] == "2026-12-27T01:00:00Z"
+            assert data["nicknameCards"]["owned"][0]["name"] == "新卡"
+
+            # 只刷新 panels：合并更新当前拥有 sid 的新面板，保留另一个仍拥有 sid 的旧面板
+            mod.apply_scan_result(scan, ["panels"], owned_file=owned_path, pool_file=pool_path,
+                                  panels_file=panels_path, ts="2026-12-27T02:00:00Z")
+            saved = json.load(open(panels_path, encoding="utf-8"))
+            assert saved == {sid0: panel_new, sid1: panel_old}, saved
+            data = json.load(open(owned_path, encoding="utf-8"))
+            assert data["refresh"]["panelSidAt"] == {sid0: "2026-12-27T02:00:00Z"}
+        finally:
+            mod.MODELED_FILE = old_modeled
+    print("  ok  apply_scan_result 按需只刷新指定域，未请求的域保留旧缓存且面板合并")
+
+
+def test_parse_needs_and_resolve_panel_targets():
+    mod = load_scan()
+    assert mod.parse_needs("all") == ["owned", "pool", "panels", "cards"]
+    assert mod.parse_needs("cards") == ["cards"]
+    try:
+        mod.parse_needs("bad-scope")
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("未知范围应报错")
+    idx = json.load(open(mod.INDEX_FILE, encoding="utf-8"))
+    sid, name = str(idx["rows"][0][0]), idx["rows"][0][1]
+    targets = mod.resolve_panel_targets(sid, None)
+    assert name in targets, targets
+    print("  ok  --need 范围解析与 --panel-sids 目标解析")
+
+
 def main():
     test_regen_prefers_current_pets_over_stale_owned()
     test_regen_falls_back_to_owned_without_pets()
@@ -156,6 +243,9 @@ def main():
     test_panels_from_pets_disambiguates_attr_and_allows_zero_defence()
     test_regen_panels_from_owned_writes_map()
     test_scan_default_skips_warehouse_panel_detail_crawl()
+    test_default_out_dir_is_outside_repo()
+    test_need_refresh_only_requested_scopes()
+    test_parse_needs_and_resolve_panel_targets()
     print("全部通过 ✓")
 
 

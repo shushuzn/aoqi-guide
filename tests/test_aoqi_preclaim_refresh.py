@@ -35,24 +35,38 @@ def test_refresh_writes_cache_and_reports_changes():
     mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_test")
     td = tempfile.mkdtemp()
     path = os.path.join(td, "aoqi-owned.json")
+    panel = {"life": 100, "pa": 1, "pd": 2, "ma": 3, "md": 4, "speed": 5}
     with open(path, "w", encoding="utf-8") as f:
         json.dump({
             "schema": "aoqi-owned/1", "scannedAt": "2026-12-26T02:20:51Z",
-            "pets": [{"raceId": 1, "name": "[旧]过期精灵"}],
+            "pets": [{"raceId": 1, "name": "[旧]过期精灵"},
+                     {"raceId": 7115, "id": 1, "name": "[灵初]业火虚无·伏妖", "bag": "pack",
+                      "power": 123, "panel": panel}],
             "nicknameCards": {"owned": ["旧卡"], "ownedCount": 1},
+            "refresh": {"ownedAt": "2026-12-26T02:20:51Z", "panelsAt": "2026-12-26T02:20:51Z",
+                        "cardsAt": "2026-12-26T02:20:51Z"},
         }, f, ensure_ascii=False)
     info = mod.refresh_owned_from_snapshot(snapshot(), out_path=path, source="unit-test", now="2026-12-27T07:30:00Z")
     assert info["ok"] is True and info["source"] == "unit-test"
     assert info["scannedAt"] == "2026-12-27T07:30:00Z"
     assert info["previousScannedAt"] == "2026-12-26T02:20:51Z"
     assert info["petCount"] == 2 and info["ownedCount"] == 2 and info["unmatchedCount"] == 0
-    assert info["added"] == ["[灵初]万圣奇境·卡拉", "[灵初]业火虚无·伏妖"]
+    assert info["added"] == ["[灵初]万圣奇境·卡拉"]
     assert info["removed"] == ["[旧]过期精灵"]
     data = json.load(open(path, encoding="utf-8"))
     assert data["scannedAt"] == "2026-12-27T07:30:00Z" and data["refreshSource"] == "unit-test"
     assert len(data["pets"]) == 2 and sorted(data["owned"]) == ["320510", "322228"]
     assert data["nicknameCards"]["owned"] == ["旧卡"]  # 刷新不丢失昵称卡旧缓存
     assert os.path.exists(os.path.join(td, "aoqi-own-pool.json"))  # 同步刷新已建模候选池
+    assert info["poolUpdated"] is True and info["refreshedScopes"] == ["owned"]
+    p0 = next(p for p in data["pets"] if p["raceId"] == 7115)
+    assert p0["panel"] == panel and p0["power"] == 123  # 只刷新身份字段，保留旧面板/战力
+    assert next(p for p in data["pets"] if p["raceId"] == 7688)["bag"] == "vip"  # 仓库 bag 与 scan 统一
+    assert data["refresh"]["ownedAt"] == "2026-12-27T07:30:00Z"
+    assert data["refresh"]["panelsAt"] == "2026-12-26T02:20:51Z"
+    assert data["refresh"]["cardsAt"] == "2026-12-26T02:20:51Z"
+    info2 = mod.refresh_owned_from_snapshot(snapshot(), out_path=path, source="unit-test", now="2026-12-27T07:31:00Z")
+    assert info2["poolUpdated"] is False  # 候选池没变就不重写 updatedAt
 
 
 def test_refresh_failure_does_not_overwrite_cache():

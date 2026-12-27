@@ -121,7 +121,7 @@ sim/
 点击游戏内挑战前统一走这一入口，避免用零散临时脚本做确认：
 
 ```bash
-# 不重新登录账号，只读 aoqi-owned.json 与已建模清单刷新候选池和实际面板
+# 不重新登录账号，只读 aoqi-owned.json 与已建模清单，离线只刷新候选池（需要面板另跑 --regen-panels）
 python3 scripts/aoqi-scan.py --regen-pool
 
 # 从培养快照导出模拟器输入（实际六维面板 + 星神 + 星轨 + 元魂等阶 + 非面板效果，全部写仓库外）
@@ -148,7 +148,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
     --stargod-plan-file /tmp/wanhua1.json --lineup-file lineups.json
 ```
 
-- `aoqi-own-panels.json` 由 `scripts/aoqi-scan.py` 从游戏内 `PetDataService` 的 `battleProperty` 导出（`{sid: {life, pa, pd, ma, md, speed}}`；养成或换装后用 `--refresh-panels` 重取）；旧缓存没有面板时 `confirm.py` 仍会按缺口退回 `provisional`。
+- `aoqi-own-panels.json` 由 `scripts/aoqi-scan.py` 从游戏内 `PetDataService` 的 `battleProperty` 导出（`{sid: {life, pa, pd, ma, md, speed}}`；养成或换装后优先用 `--need panels --panel-sids <sid,...>` 定点重取，只有需要全量时才用 `--refresh-panels`）；面板按 sid 合并保留未复刷项，旧缓存没有面板时 `confirm.py` 仍会按缺口退回 `provisional`。
 - `scripts/aoqi-sim-profile.py` 先把账号快照里的宠物实例 id 按图鉴名/属性映射为模型 sid（与 `aoqi-scan.py` 同一套匹配规则；匹配不到时保留实例 id 并记入 `meta.json.sidMapping.unmapped`），再导出六维完整的 `panels.json`，从 `aoqi-stargod-state.json` 按同一批 sid 导出 `stargods.json`（槽位、星神名、品质、等级），并从快照的 `astrolabe.raw` 与 `yuanhun.slots` 结合官方公开配置导出 `astrolabe.json`（选中星迹、每链已点亮资深星迹候选 `candidates`、突破状态、面板外概率属性）与 `yuanhun.json`（各槽职业与等阶、面板外概率属性）；`--raw-pets` 可补充星轮突破布尔值。输出目录放仓库外，不写账号数据入仓。
 - 防重复计算口径：`panels.json` 的 `battleProperty` 实际六维是**唯一属性来源**，等级、天赋、星神、星轮、源兽、元魂、专精、装备的生命/攻防/速度加成全部已聚合其中；引擎不会从任何子系统再读取或相加属性。
 - `--stargod-file` 按官方 `stargodconfig.json` 的等级表接入面板外效果：开局气势（气吞山河、气贯星河等，8 级 +80，按职业门槛判定第 1 大回合能否超杀，神攻 150、其余 100）与概率属性（暴击/防暴/命中/闪避/破击/格挡），汇总到单位 `chance` 并按 `--battle-seed` 掷骰；己方六维已在 `panels.json`，不重复叠星神属性率。天煞孤星与无属性文本的特殊星神（如诛敌不息）保留配置/审计记录但不臆造。

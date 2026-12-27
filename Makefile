@@ -35,6 +35,7 @@ test:
 	$(PYTHON) tests/test_aoqi_claim_check.py
 	$(PYTHON) tests/test_aoqi_claim_apply.py
 	$(PYTHON) tests/test_aoqi_preclaim_refresh.py
+	$(PYTHON) tests/test_aoqi_refresh.py
 	$(PYTHON) tests/test_aoqi_activity.py
 	$(PYTHON) tests/test_aoqi_sim_profile.py
 	$(PYTHON) tests/test_sim.py

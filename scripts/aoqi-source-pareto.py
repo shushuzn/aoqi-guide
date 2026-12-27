@@ -22,8 +22,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_STATE = os.path.join(REPO, "aoqi-source-state.json")
-DEFAULT_OUT = os.path.join(REPO, "aoqi-source-pareto.json")
+DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-source-state.json")
+DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-source-pareto.json")
 
 # 1->2、2->3、3->4、5->6、6->7 需要同名神源兽；4->5 走潜能果 + 神觉水晶。
 SOURCE_STAGE_TRANSITIONS = (1, 2, 3, 5, 6)

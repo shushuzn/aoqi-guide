@@ -62,7 +62,7 @@ OWNED_READ_JS_TEMPLATE = r"""
     });
     if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
     for (const p of (wh.list || [])) {
-      const rec = slim(p, 'warehouse');
+      const rec = slim(p, 'vip');
       if (rec.id && rec.raceId) out.pets.push(rec);
     }
   } catch (e) { out.errors.push('warehouse svc: ' + ((e && e.message) || String(e))); }
@@ -111,12 +111,15 @@ def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
         if key in seen:
             continue
         seen.add(key)
+        raw_bag = str(p.get("bag") or bag or "")
+        if raw_bag == "warehouse":
+            raw_bag = "vip"
         rec = {
             "raceId": race_id,
             "id": pet_id,
             "name": str(p.get("name") or ""),
             "level": int(p.get("level") or 0),
-            "bag": str(p.get("bag") or bag or ""),
+            "bag": raw_bag,
         }
         if isinstance(p.get("power"), (int, float)):
             rec["power"] = p.get("power")
@@ -124,14 +127,19 @@ def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
     return pets
 
 
-def _read_old_names(path: str) -> tuple[set[str], str | None]:
+def _read_old_data(path: str) -> dict[str, Any]:
     if not os.path.isfile(path):
-        return set(), None
+        return {}
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except Exception:
-        return set(), None
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _read_old_names(path: str) -> tuple[set[str], str | None]:
+    data = _read_old_data(path)
     names = {str(p.get("name") or "") for p in data.get("pets") or [] if isinstance(p, dict)}
     names.discard("")
     return names, data.get("scannedAt")
@@ -153,27 +161,45 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
         raise RefreshError("拥有精灵快照为空（可能登录失效或读取失败）")
 
     path = os.path.abspath(out_path or os.environ.get("AOQI_OWNED_FILE") or DEFAULT_OWNED_FILE)
+    old_data = _read_old_data(path)
     old_names, old_scanned = _read_old_names(path)
     new_names = {p["name"] for p in pets if p.get("name")}
     added = sorted(new_names - old_names)
     removed = sorted(old_names - new_names)
     ts = now or _now_utc()
 
+    # 只刷新拥有身份字段；未要求刷新的 panel/attr/power 沿用旧缓存，避免顺带清空别的域。
+    old_by_key = {}
+    for p in old_data.get("pets") or []:
+        if not isinstance(p, dict):
+            continue
+        key = (int(p.get("id") or 0), int(p.get("raceId") or 0))
+        if key[0] and key[1]:
+            old_by_key[key] = p
+    for p in pets:
+        old_p = old_by_key.get((int(p.get("id") or 0), int(p.get("raceId") or 0)))
+        if not old_p:
+            continue
+        for k in ("power", "attr", "panel"):
+            if k not in p and k in old_p:
+                p[k] = old_p[k]
+
     scan_mod = _load_scan_mod()
     owned, unmatched = scan_mod.match_pets(pets)
-    old_nickname = {}
-    if os.path.isfile(path):
-        try:
-            with open(path, encoding="utf-8") as f:
-                old_data = json.load(f)
-            if isinstance(old_data.get("nicknameCards"), dict):
-                old_nickname = old_data["nicknameCards"]
-        except Exception:
-            old_nickname = {}
+    old_nickname = old_data.get("nicknameCards") if isinstance(old_data.get("nicknameCards"), dict) else {}
+    old_refresh = old_data.get("refresh") if isinstance(old_data.get("refresh"), dict) else {}
+    refresh = dict(old_refresh)
+    refresh.update({
+        "ownedAt": ts,
+        "ownedSource": source,
+        "ownedFields": ["id", "raceId", "name", "level", "bag"],
+        "ownedBags": ["pack", "vip"],
+    })
     out = {
         "schema": "aoqi-owned/1", "at": ts, "importedAt": ts, "scannedAt": ts,
         "pets": pets, "owned": owned, "unmatched": unmatched,
         "nicknameCards": old_nickname,
+        "refresh": refresh,
         "errors": [],
         "refreshSource": source,
     }
@@ -189,9 +215,17 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
         with open(os.path.join(REPO, "docs", "data", "modeled-sids.json"), encoding="utf-8") as f:
             modeled = set(json.load(f).get("ids") or [])
         pool = sorted(set(owned) & modeled, key=lambda x: int(x))
-        with open(pool_path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool}, f, ensure_ascii=False, indent=2)
-        pool_info = {"poolPath": pool_path, "poolCount": len(pool)}
+        old_pool = None
+        if os.path.isfile(pool_path):
+            try:
+                old_pool = json.load(open(pool_path, encoding="utf-8")).get("own_pool")
+            except Exception:
+                old_pool = None
+        pool_updated = old_pool != pool or not os.path.isfile(pool_path)
+        if pool_updated:
+            with open(pool_path, "w", encoding="utf-8", newline="\n") as f:
+                json.dump({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool}, f, ensure_ascii=False, indent=2)
+        pool_info = {"poolPath": pool_path, "poolCount": len(pool), "poolUpdated": pool_updated}
     except Exception:
         pool_info = {}
     return {
@@ -205,6 +239,7 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
         "unmatchedCount": len(unmatched),
         "added": added,
         "removed": removed,
+        "refreshedScopes": ["owned"],
         **pool_info,
     }
 

@@ -29,8 +29,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_STATE = os.path.join(REPO, "aoqi-stargod-state.json")
-DEFAULT_OUT = os.path.join(REPO, "aoqi-stargod-pareto.json")
+DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-stargod-state.json")
+DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-stargod-pareto.json")
 
 # 游戏配置 stargodconfig.json 的等级战力表：同一品质下所有星神共用，等级 1..8。
 POWER_BY_QUALITY = {

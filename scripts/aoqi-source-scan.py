@@ -24,7 +24,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_OUT = os.path.join(REPO, "aoqi-source-state.json")
+DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-source-state.json")
 DEFAULT_ERAS = "灵初,神运"
 
 SCAN_JS_TEMPLATE = r"""

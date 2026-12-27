@@ -17,6 +17,11 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - **只收页游**：剔除手游来源与手游术语；资料与结论不确定时写“以游戏内为准”，不编造。
 - **先契约后操作**：任何账号 GUI / computer use 操作前，先把用户点名的目标与入口写成任务契约（如 `/tmp/aoqi-task.json`，不写入仓库），并通过 `scripts/aoqi-op-guard.py check`；契约未通过不得点击。
 - **领取精灵前必须刷新拥有状态**：任何领取/进化/兑换精灵的写操作前，必须先用当前登录会话实时读取背包 + 仓库精灵并刷新 `aoqi-owned.json`；禁止凭过期拥有缓存直接领取或确认方案。`scripts/aoqi-claim-apply.py --apply` 与 `scripts/aoqi-activity.py` 的 `--select-*` / `--qjfk-*` / `reback-task --apply` 已内置刷新门禁（`scripts/aoqi-preclaim-refresh.py`），刷新失败立即中止且不发送写请求；结果 JSON 的 `ownedRefresh` 记录 `scannedAt / petCount / added / removed`。选精灵方案前也应先刷新拥有列表，旧缓存只作参考。
+- **按需刷新（需要什么刷新什么）**：账号缓存统一放仓库上级目录（仓库外，默认 `../aoqi-owned.json` / `../aoqi-own-pool.json` / `../aoqi-own-panels.json` / `../aoqi-cultivation-state.json` / `../aoqi-source-state.json` / `../aoqi-stargod-state.json`）。只刷新当前操作实际需要的域，不要每次全量重扫：
+  - 规划与检查优先用 `python3 scripts/aoqi-refresh.py --need <域> --check`；真正刷新去掉 `--check`，已新鲜（默认 30 分钟）的域自动跳过，只有缺失/过期/目标 sid 缺面板的域才执行；`--force` 强制刷新。
+  - 领域：`owned`（拥有身份清单）、`pool`（已建模候选池，可离线重算）、`panels`（六维面板，支持 `--panel-sids` 定点补抓）、`cards`（昵称卡）、`cultivation` / `source` / `stargod`（独立状态快照）。
+  - `aoqi-scan.py` 默认只刷新 `owned,pool`；未请求的 `cards` / `panels` 保留旧缓存不覆盖；只有 `--need panels --panel-sids <sid,...>` 才逐只补抓目标仓库精灵详情，`--refresh-panels` 才是全量补抓；面板缓存按 sid 合并并记录 `refresh.panelSidAt`。
+  - 领取/选精灵前的 `aoqi-preclaim-refresh.py` 只刷新拥有身份字段（`refreshScope=["owned"]`），保留旧 panel/power/attr 与昵称卡，候选池仅在内容变化时重写；不要为该门禁触发面板补抓或昵称卡扫描。
 - **自选奖励先核验再确认**：遇任选/自选奖励必须用 `kind: select`，不得用 `claim` / `nurture` 绕过；先核对账号当前精灵实际养成状态（源兽等级/阶数/已装备、元魂、星神等），不得只凭拥有精灵列表和攻略推荐推断；`aoqi-owned.json` / `aoqi-actual-panels.json` 不含这些等级数据时，必须查看游戏实际面板或停下询问，不得猜。方案写入契约并先展示给用户，**用户明确确认前不得点击「选TA」「确定」「确认领取」**；最终点击的 surface 必须写具体选项名。
 - **源兽状态只读接口采集**：神源兽任选必须先通过接口只读采集账号实际源兽神觉状态（`petSacredEquipment`：源兽名称/星级/阶数/是否满阶），再交给帕累托算法比较候选；默认只扫描最新两个时代 `[灵初]`、`[神运]`，仓库先按名字过滤时代再逐只读详情，禁止把全部旧时代仓库精灵都请求一遍。账号源兽状态与算法结果只写仓库外，不得把具体选择结论、账号数据或凭据写入仓库。
 - **星神状态只读接口采集**：红色星神任选必须先通过接口只读采集账号实际星神槽位（普通槽/万变槽、星神、品质、等级）、官方推荐红星与背包库存，再交给帕累托算法比较候选；默认只扫描最新两个时代 `[灵初]`、`[神运]`，仓库先按名字过滤时代再逐只读详情，禁止把全部旧时代仓库精灵都请求一遍。账号星神状态与算法结果只写仓库外，不得把具体选择结论、账号数据或凭据写入仓库。
@@ -34,8 +39,9 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `guides/` | Markdown 攻略：新手、精灵与养成、PVE、PVP |
 | `docs/` | GitHub Pages 静态站与生成数据（`docs/data/`） |
 | `scripts/archive_spirits.py`、`scripts/archive_avatars.py` | 图鉴存档与头像指纹的抓取/构建脚本 |
-| `scripts/aoqi-scan.py` | 读取账号拥有精灵、实际六维面板与昵称卡，生成 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json` |
-| `scripts/aoqi-preclaim-refresh.py` | 领取精灵前的拥有精灵刷新门禁：用当前会话只读读取背包 + 仓库并刷新 `aoqi-owned.json`；快照为空/有错/写失败即拒绝领取，输出 `ownedRefresh` 摘要（`scannedAt / petCount / added / removed`） |
+| `scripts/aoqi-scan.py` | 按需扫描账号：`--need owned,pool,panels,cards` 只刷新指定域，`--panel-sids` 定点补抓面板，`--refresh-panels` 全量补抓；默认写仓库外缓存目录 |
+| `scripts/aoqi-refresh.py` | 按需刷新规划器：检查所选缓存域新鲜度（支持面板目标 sid），只刷新缺失/过期域，并生成最小扫描命令 |
+| `scripts/aoqi-preclaim-refresh.py` | 领取精灵前的拥有精灵刷新门禁：用当前会话只读读取背包 + 仓库并只刷新 `aoqi-owned.json` 的身份字段（保留旧面板/昵称卡，候选池仅变更时重写）；快照为空/有错/写失败即拒绝领取，输出 `ownedRefresh` 摘要（`scannedAt / petCount / added / removed`） |
 | `scripts/aoqi-source-scan.py` | 只读采集灵初 / 神运两个时代的源兽神觉状态（默认跳过旧时代仓库精灵），生成仓库外的 `aoqi-source-state.json` |
 | `scripts/aoqi-source-pareto.py` | 基于账号实际源兽阶数与候选池，计算神源兽任选的多目标帕累托前沿与推荐 |
 | `scripts/aoqi-stargod-scan.py` | 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与背包库存，生成仓库外的 `aoqi-stargod-state.json` |
@@ -86,7 +92,10 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   ```bash
   python3 scripts/aoqi-scan.py --regen-pool
   ```
-- `aoqi-scan.py` 默认走快速刷新：只读背包 + 仓库列表、战力与昵称卡，跳过逐只 `viewSinglePet` 仓库详情补抓（避免 100+ 仓库精灵逐只 1 秒节流导致数分钟超时），并同时重写 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json`；实际六维面板（`panel`）只有显式 `python3 scripts/aoqi-scan.py --refresh-panels` 才全量补抓（养成/换装后做确认前使用，可能耗时数分钟）；已有登录页面的浏览器调试端口时可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号。领取/选精灵前的刷新用 `scripts/aoqi-preclaim-refresh.py` 的快速读取，不触发面板补抓。
+- `aoqi-scan.py` 按需刷新，默认 `--need owned,pool`：只读背包 + 仓库列表并更新拥有清单/候选池（约 15 秒），跳过仓库逐只 `viewSinglePet` 详情补抓；未请求的 `cards` / `panels` 保持旧缓存，不再被空结果覆盖。
+- 需要昵称卡用 `python3 scripts/aoqi-scan.py --need cards`；需要面板时先用 `python3 scripts/aoqi-scan.py --need panels`（背包面板 + 复用旧仓库面板，合并写入 `aoqi-own-panels.json`），只有养成/换装后确认某几只精灵面板才用 `python3 scripts/aoqi-scan.py --need panels --panel-sids 321581,322228` 定点补抓（只对命中的仓库精灵逐只 `viewSinglePet`）；`--refresh-panels` 才是全量补抓（耗时数分钟，非必要不用）。
+- 不确定该刷新什么时用 `python3 scripts/aoqi-refresh.py --need owned,pool,panels --panel-sids 321581 --check` 先检查新鲜度；去掉 `--check` 只刷新缺失/过期域。离线派生只用 `--regen-pool` / `--regen-panels`（不登录、不清空旧面板/昵称卡）。
+- 已有登录页面的浏览器调试端口时可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号。领取/选精灵前的刷新用 `scripts/aoqi-preclaim-refresh.py`：只刷新拥有身份字段，保留旧面板与昵称卡，候选池仅内容变化时重写。
 - 账号养成（升级、星神、星轮等）只做用户点名的项目，不碰年费福利或其它活动；优先走游戏接口完成（已实测经验池升级 `PetExpPoolService.levelUp`），不再强制走可视化；账号写接口必须先有用户明确指令，结果写仓库外并回读验证。
 - **账号操作门禁（点击前必做）**：任何账号 GUI 操作前，把用户原话要点写成任务契约 `/tmp/aoqi-task.json`（仓库外），先通过门禁：
   ```json
@@ -302,8 +311,8 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 按以下顺序执行，任何一步失败都不得点击挑战：
 
 ```bash
-# 1) 用账号扫描缓存刷新已建模候选池与实际面板（养成/换装后先跑一次 --refresh-panels 扫描）
-python3 scripts/aoqi-scan.py --regen-pool
+# 1) 按需刷新已建模候选池与所需面板（养成/换装后先用 --panel-sids 刷新上阵精灵面板，或用 --refresh-panels 全量）
+python3 scripts/aoqi-refresh.py --need owned,pool,panels --panel-sids <上阵sid,...> --cdp http://127.0.0.1:9333
 
 # 2) 导出实际六维面板 + 星神 + 星轨 + 元魂等阶 + 非面板效果（仓库外）
 python3 scripts/aoqi-sim-profile.py --state ../aoqi-cultivation-state.json \
@@ -311,21 +320,21 @@ python3 scripts/aoqi-sim-profile.py --state ../aoqi-cultivation-state.json \
     --out-dir ../aoqi-sim-profile
 
 # 3) 单关搜索（可传入实际面板、星神/星轨/元魂等阶与初始 flag；输出写到仓库外）
-python3 sim/solve.py --stage wanhua1 --own-file aoqi-own-pool.json \
+python3 sim/solve.py --stage wanhua1 --own-file ../aoqi-own-pool.json \
     --panel-file ../aoqi-sim-profile/panels.json --stargod-file ../aoqi-sim-profile/stargods.json \
     --astrolabe-file ../aoqi-sim-profile/astrolabe.json --yuanhun-file ../aoqi-sim-profile/yuanhun.json \
     --effects-file ../aoqi-sim-profile/effects.json --flags-file /tmp/own_flags.json --out /tmp/wanhua1.json
 
 # 4) 各关汇总确认（lineups.json 形如 {"wanhua1": [[0, "sid"], ...], ...}）
-python3 sim/confirm.py --own-file aoqi-own-pool.json \
-    --panel-file aoqi-own-panels.json --flags-file /tmp/own_flags.json \
+python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
+    --panel-file ../aoqi-own-panels.json --flags-file /tmp/own_flags.json \
     --lineup-file /tmp/lineups.json --out /tmp/confirm.json
 #    若 solve 输出带星神/星轨搜索方案：加 --stargod-file ... --stargod-plan-file /tmp/wanhua1.json
 #    星轨方案另需 --astrolabe-file ../aoqi-sim-profile/astrolabe.json --effects-file ../aoqi-sim-profile/effects.json --astrolabe-plan-file /tmp/wanhua1.json
 #    多 seed 复评可在 solve 加 --battle-seeds 1,2,3 --seed-top-k 3（结果写仓库外）
 ```
 
-- `aoqi-own-panels.json` 是 `{sid: {life, pa, pd, ma, md, speed}}` 映射，来自 `aoqi-owned.json` 的 `pets[].panel`；若扫描缓存尚无 `panel` 字段，先重新扫描（`--refresh-panels`）再用。
+- `aoqi-own-panels.json` 是 `{sid: {life, pa, pd, ma, md, speed}}` 映射，来自 `aoqi-owned.json` 的 `pets[].panel`，按 sid 合并保留未复刷的旧面板；缺哪些就用 `aoqi-refresh.py --need panels --panel-sids <sid,...> --cdp ...` 定点补抓，不要默认全量重扫。
 
 - `sim/confirm.py` 的候选池只读扫描输出，不在脚本里写死；候选池外或未建模精灵直接拒绝。
 - 退出码 `0` = `confirmed`：全部关卡过关、累计存活达标、参战精灵六维面板均有实际覆盖；只有此时才允许进入挑战。
