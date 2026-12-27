@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""aoqi-newbietraining.py 逐梦之途接口包装的离线回归测试。"""
+from __future__ import annotations
+
+import importlib.util
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+def load_mod():
+    path = os.path.join(SCRIPTS, "aoqi-newbietraining.py")
+    spec = importlib.util.spec_from_file_location("aoqi_newbietraining_for_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+SAMPLE_RAW = {
+    "r": 1,
+    "curm": 1,
+    "curn": 4,
+    "nh": False,
+    "lczdl": 676189,
+    "ps": [2, 3, 1, 1, 0, 0, 0, 0],
+    "m1": [True, True, True, False, False, False, False, False],
+    "m2": [False] * 9,
+    "m6": [False] * 7,
+    "tr": [],
+    "tk4": "1:1",
+    "tk43": "66750:60000",
+    "in": [False, True, True],
+    "curpo": [True, True, None],
+    "curpg": [True, False, None],
+    "ohp0": {"ohp": True, "po": True, "pg": True},
+}
+
+
+def test_constants_and_commands():
+    mod = load_mod()
+    assert mod.ACTIVITY_NAME == "newbietraining"
+    assert mod.ACT_ID == 5545
+    assert mod.CMD_GET_INFO == "1034_2_0"
+    assert mod.COMMANDS == {
+        "change-map": "1034_2_1",
+        "move": "1034_2_2",
+        "challenge": "1034_2_3",
+        "challenge-boss": "1034_2_4",
+        "quick-pass": "1034_2_5",
+        "open-box": "1034_2_6",
+        "try-use-pass": "1034_2_7",
+        "video": "1034_2_8",
+        "pass-reward": "1034_2_20",
+        "task-prize": "1034_2_21",
+        "finish-introduce": "1034_2_22",
+        "old-player-bonus": "1034_2_23",
+    }
+    print("  ok  活动 ID 与 13 条逐梦之途命令常量")
+
+
+def test_build_action_payloads():
+    mod = load_mod()
+    assert mod.build_action("info")["payload"] == {}
+    assert mod.build_action("change-map", map_id=2)["payload"] == {"mapId": 2}
+    assert mod.build_action("move", map_id=1, node=4)["payload"] == {"mapId": 1, "node": 4}
+    for op in ("challenge", "challenge-boss", "quick-pass", "open-box", "try-use-pass", "video"):
+        a = mod.build_action(op)
+        assert a["payload"] == {} and a["requiresCi"] is True
+    assert mod.build_action("challenge", ci="123")["payload"] == {"ci": "123"}
+    assert mod.build_action("challenge", ci="123")["requiresCi"] is False
+    assert mod.build_action("pass-reward", map_id=1, node=4)["payload"] == {"mi": 1, "ni": 4}
+    assert mod.build_action("task-prize", task_id=4)["payload"] == {"tk": 4}
+    assert mod.build_action("finish-introduce", guide_id=7)["payload"] == {"id": 7}
+    assert mod.build_action("old-player-bonus", ch=1)["payload"] == {"ch": 1}
+    for op, kw in [
+        ("change-map", {}), ("move", {"map_id": 1}), ("move", {"node": 2}),
+        ("pass-reward", {"map_id": 1}), ("task-prize", {}),
+        ("finish-introduce", {}), ("old-player-bonus", {}),
+    ]:
+        try:
+            mod.build_action(op, **kw)
+        except mod.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"缺少参数应报错：{op} {kw}")
+    try:
+        mod.build_action("unknown")
+    except mod.ConfigError:
+        pass
+    else:
+        raise AssertionError("未知操作应报错")
+    print("  ok  写命令 payload 与参数校验")
+
+
+def test_parse_state_and_errors():
+    mod = load_mod()
+    st = mod.parse_state(SAMPLE_RAW)
+    assert st["ok"] is True and st["error"] is None
+    assert st["currentMap"] == 1 and st["currentNode"] == 4
+    assert st["newbieFlag"] is False and st["lingchuBattlePower"] == 676189
+    assert st["nodePassStates"]["m1"] == {"total": 8, "passed": 3}
+    assert st["nodePassStates"]["m2"]["passed"] == 0
+    assert st["tasks"]["tk4"] == "1:1"
+    assert st["taskRewardClaimed"] == []
+    assert st["oldPlayerBonus"]["ohp0"]["ohp"] is True
+    assert mod.parse_state({"__timeout": True})["ok"] is False
+    assert mod.parse_state({"r": -9})["error"] == "server r=-9（战斗力不达标）"
+    assert mod.response_ok({"r": 1}) and not mod.response_ok({"r": 2})
+    print("  ok  状态解析与错误码映射")
+
+
+def test_build_js_and_safety():
+    mod = load_mod()
+    a = mod.build_action("pass-reward", map_id=1, node=4, ci="777")
+    js = mod.build_js(a, True, 5000)
+    assert "1034_2_0" in js and "1034_2_20" in js
+    assert '"mi": 1' in js and '"ni": 4' in js and '"ci": "777"' in js
+    assert '"apply": true' in js
+    preview = mod.build_js(mod.build_action("challenge"), False, 8000)
+    assert '"apply": false' in preview and '"requiresCi": true' in preview
+    # --apply 缺少用户原话时应在连接游戏前直接拒绝
+    try:
+        mod.main(["--op", "move", "--map-id", "1", "--node", "2", "--apply"])
+    except SystemExit as e:
+        assert "--user-said" in str(e)
+    else:
+        raise AssertionError("缺少 --user-said 应拒绝执行")
+    # 参数错误同样在连接前拒绝
+    try:
+        mod.main(["--op", "change-map"])
+    except SystemExit as e:
+        assert "--map-id" in str(e)
+    else:
+        raise AssertionError("缺少 --map-id 应拒绝执行")
+    print("  ok  JS 预览/执行模板与写入安全门禁")
+
+
+def main():
+    test_constants_and_commands()
+    test_build_action_payloads()
+    test_parse_state_and_errors()
+    test_build_js_and_safety()
+    print("aoqi-newbietraining tests passed")
+
+
+if __name__ == "__main__":
+    main()
