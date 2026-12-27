@@ -434,8 +434,10 @@ def evaluate_probe(kind: str, raw: Any, options: dict[str, Any] | None = None) -
         evidence = {"opened": po, "gained": pg, "collected": collected, "total": total}
         if pg:
             return False, "already_obtained", f"已获得精灵（pg=true），拼图 {collected}/{total}", evidence
-        if po or collected >= total:
+        if collected >= total:
             return True, "claimable", f"拼图已集齐（{collected}/{total}），等待领取", evidence
+        if po:
+            return False, "not_ready", f"拼图 {collected}/{total} 尚未集齐；po=true 仅表示已开启进化资格（需前置形态或集齐拼图领取），不等同于可直接领取", evidence
         return False, "not_ready", f"拼图 {collected}/{total}，尚未集齐", evidence
 
     if kind == "diamond_dante":

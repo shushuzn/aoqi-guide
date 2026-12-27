@@ -152,9 +152,16 @@ def test_evaluator_edges_and_unsupported():
     assert c is False and st == "already_obtained"
     c, st, _, _ = mod.evaluate_probe("token_open", {"r": 1, "ho": False, "hg": False, "i": 8, "w": []}, {})
     assert c is False and st == "not_ready"
-    # 拼图：集齐即待领取
+    # 拼图：集齐才待领取；po=true 只是开启进化资格，不能当成可直接领取
     c, st, _, ev = mod.evaluate_probe("fragments", {"r": 1, "po": False, "pg": False, "p": [1] * 9}, {"total": 9})
     assert c is True and st == "claimable" and ev["collected"] == 9
+    c, st, reason, ev = mod.evaluate_probe("fragments", {"r": 1, "po": True, "pg": False, "p": [0] * 9}, {"total": 9})
+    assert c is False and st == "not_ready" and ev["collected"] == 0 and ev["opened"] is True
+    assert "已开启进化资格" in reason and "不等同于可直接领取" in reason
+    c, st, _, _ = mod.evaluate_probe("fragments", {"r": 1, "po": True, "pg": False, "p": [1] * 8 + [0]}, {"total": 9})
+    assert c is False and st == "not_ready"
+    c, st, _, _ = mod.evaluate_probe("fragments", {"r": 1, "po": True, "pg": True, "p": [1] * 9}, {"total": 9})
+    assert c is False and st == "already_obtained"
     # 钻石但丁：满 620 即达成开启条件
     c, st, _, _ = mod.evaluate_probe(
         "diamond_dante",
