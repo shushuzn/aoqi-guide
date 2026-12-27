@@ -9,6 +9,7 @@
     python3 sim/solve.py --own-file my_box.json
     python3 sim/solve.py --enemy 0:319150,1:319059,2:320511,4:319201,5:319582,6:320133,7:322457,8:322147
     python3 sim/solve.py --out /tmp/solve.json
+    python3 sim/solve.py --stargod-file stargods.json --stargod-search --stargod-max-steps 4
 
 「我方有什么精灵」不再写死：默认读 stage 的 ``own_pool``，也可以用 ``--own`` /
 ``--own-file`` 传入你自己的候选池（你仓库里有的精灵 id 列表）。
@@ -39,7 +40,16 @@ import time
 from engine import Battle, load_rules, load_stage
 from loadout import lineup_astrolabe_config, lineup_yuanhun_config
 from official_build import enemy_build_config
-from stargod import lineup_stargod_config
+from stargod import (
+    build_stargod_space,
+    lineup_stargod_config,
+    stargod_for_plan,
+    stargod_plan_audit,
+    stargod_plan_for_lineup,
+    stargod_plan_neighbors,
+    stargod_plan_signature,
+    summarize_stargod_space,
+)
 
 CELLS = tuple(range(9))
 ENUM_LIMIT = 400          # 候选配置超过这个数就不逐个枚举，改走「换人+换位」爬山
@@ -353,6 +363,67 @@ def start_states_from_default(default_state: tuple, sids, slots, rng, restarts):
     return starts
 
 
+def optimize_stargod_plan(state, rules, stage, enemy, policy="kill",
+                          max_rounds=30, battle_seed=1, attr_override=None,
+                          space=None, max_steps=6, eval_budget=None):
+    """固定布阵后搜索更优的星神重分配方案（仅面板外效果口径）。
+
+    - 初始方案：上阵精灵保留各自原有非万变星神；
+    - 每步尝试跨精灵交换槽位或用未占用的有效果星神替换一个槽位；
+    - 保持副本不重复、同一精灵非万变槽不重复同类星神、万变槽固定；
+    - 返回 None 表示该布阵没有任何可重分配的非万变星神槽位。
+    """
+    space = space or build_stargod_space(stage.get("own_stargod"))
+    lineup_sids = {str(s) for _, s in state}
+    initial = stargod_plan_for_lineup(space, lineup_sids)
+    if not initial:
+        return None
+    cache: dict = {}
+
+    def evaluate(plan):
+        sig = stargod_plan_signature(space, plan, sids=lineup_sids)
+        if sig in cache:
+            return cache[sig]
+        st = dict(stage)
+        st["own_stargod"] = stargod_for_plan(space, plan, sids=lineup_sids)
+        r = Battle(rules, st, list(state), enemy, policy=policy,
+                   max_rounds=max_rounds, attr_override=attr_override,
+                   seed=battle_seed).score()
+        cache[sig] = r
+        return r
+
+    cur = tuple(initial)
+    cur_res = evaluate(cur)
+    cur_key = search_key(cur_res)
+    steps = 0
+    while steps < max(0, int(max_steps)):
+        if eval_budget is not None and len(cache) >= int(eval_budget):
+            break
+        best_plan, best_res, best_key = None, None, cur_key
+        for nb in stargod_plan_neighbors(space, cur):
+            if eval_budget is not None and len(cache) >= int(eval_budget):
+                break
+            r = evaluate(nb)
+            k = search_key(r)
+            if k > best_key:
+                best_plan, best_res, best_key = nb, r, k
+        if best_plan is None:
+            break
+        cur, cur_res, cur_key = best_plan, best_res, best_key
+        steps += 1
+    return {
+        "available": True,
+        "plan": [[a, b] for a, b in cur],
+        "initialPlan": [[a, b] for a, b in initial],
+        "res": cur_res,
+        "steps": steps,
+        "improved": steps > 0,
+        "evaluations": len(cache),
+        "initial": stargod_plan_audit(space, initial),
+        "audit": stargod_plan_audit(space, cur),
+    }
+
+
 # ---------------------------------------------------------------------------
 def render_grid(state: tuple, rules: dict) -> list[str]:
     """3×3 文本阵型（0-2 上排 / 3-5 中排 / 6-8 下排）。"""
@@ -397,8 +468,19 @@ def _profile_meta(args) -> dict:
         "effectsSha256": _file_sha256(args.effects_file),
         "stargodModeling": (
             "星神属性已包含在实际面板，不重复叠；当前仅额外模拟开局气势"
-            "（气吞山河/气贯星河），其余星神效果未纳入；star_gods 为本次模拟采用的账号星神配置"
+            "（气吞山河/气贯星河）与面板外概率属性；star_gods 为本次模拟采用的账号星神配置"
         ),
+        "stargodSearch": {
+            "enabled": bool(getattr(args, "stargod_search", False)),
+            "maxSteps": getattr(args, "stargod_max_steps", None),
+            "topK": getattr(args, "stargod_top_k", None),
+            "evalBudget": getattr(args, "stargod_eval_budget", None),
+            "modeling": (
+                "--stargod-search 开启时在固定布阵上搜索星神槽位重分配；"
+                "只重分配非万变槽且模拟面板外效果，六维属性率随拆卸变化未建模；"
+                "默认 fixed 仍使用 stargod-file 原配置"
+            ),
+        },
         "astrolabeModeling": (
             "星轨（天迹星轮）属性已含在实际面板；选中星迹的面板外概率属性汇总在 effects.json.chance，"
             "astrolabe 为本次模拟采用的选中星迹/突破状态配置"
@@ -425,6 +507,18 @@ def main(argv=None):
     ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, pd, ma, md, speed}}")
     ap.add_argument("--flags-file", default=None, help="己方初始 flag JSON：{sid: [flag, ...]} 或 {sid: {flag: 层数}}")
     ap.add_argument("--stargod-file", default=None, help="己方星神槽位 JSON：{sid: [{name, level, ...}]}（由 scripts/aoqi-sim-profile.py 导出）")
+    sg_mode = ap.add_mutually_exclusive_group()
+    sg_mode.add_argument("--stargod-search", dest="stargod_search", action="store_true",
+                         help="开启星神配置搜索变量：固定布阵下重分配非万变星神槽位（仅模拟面板外效果）")
+    sg_mode.add_argument("--stargod-fixed", dest="stargod_search", action="store_false",
+                         help="固定使用 --stargod-file 原有星神配置（默认）")
+    ap.set_defaults(stargod_search=False)
+    ap.add_argument("--stargod-max-steps", type=int, default=6,
+                    help="星神重分配的局部搜索步数上限（默认 6）")
+    ap.add_argument("--stargod-top-k", type=int, default=1,
+                    help="只对排前 K 个布阵结果做星神重分配（默认 1）")
+    ap.add_argument("--stargod-eval-budget", type=int, default=800,
+                    help="星神重分配最多评估多少种不同效果配置（默认 800）")
     ap.add_argument("--astrolabe-file", default=None, help="己方星轨配置 JSON：{sid: {selected: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--yuanhun-file", default=None, help="己方元魂等阶 JSON：{sid: {slots: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [[dealt/taken, 值], ...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
@@ -449,6 +543,8 @@ def main(argv=None):
     if args.stargod_file:
         with open(args.stargod_file, "r", encoding="utf-8") as f:
             stage["own_stargod"] = {str(k): v for k, v in json.load(f).items()}
+    if args.stargod_search and not stage.get("own_stargod"):
+        raise SystemExit("--stargod-search 需要同时提供 --stargod-file（含账号星神槽位）")
     if args.astrolabe_file:
         with open(args.astrolabe_file, "r", encoding="utf-8") as f:
             stage["own_astrolabe"] = {str(k): v for k, v in json.load(f).items()}
@@ -563,8 +659,30 @@ def main(argv=None):
         if not args.quiet:
             print(f"【池上爬山】最佳 {fmt(best_res)}  (评估 {ev.calls} 场)")
 
+    stargod_space = build_stargod_space(stage.get("own_stargod")) if args.stargod_search else None
+    if args.stargod_search:
+        if not stargod_space.get("slots"):
+            raise SystemExit("--stargod-search 的 --stargod-file 里没有可重分配的非万变星神槽位")
+        for r in results[:max(0, int(args.stargod_top_k))]:
+            opt = optimize_stargod_plan(
+                r["state"], rules, stage, enemy, policy=args.policy,
+                max_rounds=args.max_rounds, battle_seed=args.battle_seed,
+                attr_override=r.get("attr_override"), space=stargod_space,
+                max_steps=args.stargod_max_steps,
+                eval_budget=args.stargod_eval_budget,
+            )
+            if not opt:
+                continue
+            r["stargod_plan"] = opt
+            if search_key(opt["res"]) > search_key(r["res"]):
+                r["res"] = opt["res"]
     results.sort(key=lambda x: search_key(x["res"]), reverse=True)
     if not args.quiet:
+        for r in results:
+            if r.get("stargod_plan"):
+                sp = r["stargod_plan"]
+                print(f"星神重配（{r['tag']}）：移动 {sp['audit']['movedCount']} 槽，"
+                      f"步数 {sp['steps']}，评估 {sp['evaluations']} 场")
         print()
         print("=" * 64)
         total_calls = sum(r.get("calls", 0) for r in results)
@@ -582,6 +700,33 @@ def main(argv=None):
         own_stargod = stage.get("own_stargod") or {}
         own_astrolabe = stage.get("own_astrolabe") or {}
         own_yuanhun = stage.get("own_yuanhun") or {}
+        out_results = []
+        for r in results:
+            result_own_stargod = own_stargod
+            sg_out = None
+            sp = r.get("stargod_plan")
+            if sp and stargod_space:
+                plan = [tuple(x) for x in sp.get("plan") or []]
+                result_own_stargod = stargod_for_plan(stargod_space, plan)
+                sg_out = {
+                    "mode": "search",
+                    "improved": bool(sp.get("improved")),
+                    "steps": sp.get("steps"),
+                    "evaluations": sp.get("evaluations"),
+                    "evalBudget": args.stargod_eval_budget,
+                    "plan": sp.get("plan"),
+                    "initial": sp.get("initial"),
+                    "audit": sp.get("audit"),
+                }
+            out_results.append({
+                "tag": r["tag"],
+                "state": [list(x) for x in r["state"]],
+                "res": r["res"],
+                "star_gods": lineup_stargod_config(r["state"], result_own_stargod),
+                "stargod_search": sg_out,
+                "astrolabe": lineup_astrolabe_config(r["state"], own_astrolabe),
+                "yuanhun": lineup_yuanhun_config(r["state"], own_yuanhun),
+            })
         out = {
             "stage": args.stage,
             "rules": "sim/models",
@@ -596,17 +741,15 @@ def main(argv=None):
             "verdict": verdict["verdict"],
             "verdict_note": verdict["note"],
             "enemy_build": enemy_build_config(stage, enemy, rules),
-            "results": [
-                {
-                    "tag": r["tag"],
-                    "state": [list(x) for x in r["state"]],
-                    "res": r["res"],
-                    "star_gods": lineup_stargod_config(r["state"], own_stargod),
-                    "astrolabe": lineup_astrolabe_config(r["state"], own_astrolabe),
-                    "yuanhun": lineup_yuanhun_config(r["state"], own_yuanhun),
-                }
-                for r in results
-            ],
+            "stargod_search": {
+                "enabled": bool(args.stargod_search),
+                "mode": "search" if args.stargod_search else "fixed",
+                "maxSteps": args.stargod_max_steps if args.stargod_search else None,
+                "topK": args.stargod_top_k if args.stargod_search else None,
+                "evalBudget": args.stargod_eval_budget if args.stargod_search else None,
+                "space": summarize_stargod_space(stargod_space) if stargod_space else None,
+            },
+            "results": out_results,
         }
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as f:

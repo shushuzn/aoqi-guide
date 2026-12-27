@@ -4860,6 +4860,7 @@ def main() -> int:
     test_wanghua_heart_elite_rules()
     test_confirm_gate_helpers()
     test_stargod_sim()
+    test_stargod_search()
     test_loadout_and_chance_stats()
     test_seeded_chance_rolls()
 
@@ -5304,6 +5305,162 @@ def test_seeded_chance_rolls():
         data = json.load(open(out, encoding="utf-8"))
         check("种子概率: confirm 透传 --battle-seed 并写入结果",
               rc in (2, 3, 0) and data.get("battle_seed") == 123, str(data.get("battle_seed")))
+
+
+def test_stargod_search():
+    """星神重分配搜索：库存不重复、万变固定、同类约束、开局气势/概率变化、同种子复现。"""
+    from stargod import (
+        build_stargod_space,
+        stargod_for_plan,
+        stargod_plan_audit,
+        stargod_plan_for_lineup,
+        stargod_plan_neighbors,
+        stargod_plan_signature,
+        valid_stargod_plan,
+    )
+
+    def spec(role):
+        return {"name": "测试" + role, "attr": "神无极", "role": role,
+                "stats": {"life": 100000, "pa": 1000, "pd": 0, "ma": 0, "md": 0, "speed": 10},
+                "normal": {"label": "普攻", "use": "pa", "mult": 1.0, "targets": 1},
+                "super": {"label": "超杀", "use": "pa", "mult": 2.0, "targets": 1},
+                "notes": "test"}
+
+    trules = {"spirits": {"t2": spec("神平衡"), "e": spec("神平衡")}}
+    tenemy = [(4, "e")]
+
+    def base_own():
+        return {
+            # t2 两个普通槽 + 一个固定万变槽（人品大帝）
+            "t2": [
+                {"index": 0, "defineId": 1, "name": "命魂", "level": 8, "quality": 5,
+                 "changeable": False, "starGodType": 5},
+                {"index": 1, "defineId": 3, "name": "人品大帝", "level": 8, "quality": 5,
+                 "changeable": True, "starGodType": 7},
+                {"index": 2, "defineId": 4, "name": "泰坦之躯", "level": 8, "quality": 5,
+                 "changeable": False, "starGodType": 14},
+            ],
+            # 仓库/未上阵精灵身上的可分配副本
+            "t3": [
+                {"index": 0, "defineId": 2, "name": "气吞山河", "level": 8, "quality": 5,
+                 "changeable": False, "starGodType": 4},
+                {"index": 2, "defineId": 6, "name": "天神霸体", "level": 8, "quality": 5,
+                 "changeable": False, "starGodType": 9},
+                {"index": 3, "defineId": 1, "name": "命魂", "level": 8, "quality": 5,
+                 "changeable": False, "starGodType": 5},
+            ],
+        }
+
+    space = build_stargod_space(base_own())
+    initial = stargod_plan_for_lineup(space, {"t2"})
+    check("星神搜索: 空间含全部普通槽副本且初始方案合法",
+          len(space["slots"]) == 5 and len(space["copies"]) == 5
+          and dict(initial)["t2#0"] == "t2#0" and valid_stargod_plan(space, initial),
+          f"slots={len(space['slots'])} initial={initial}")
+    check("星神搜索: 同一副本不能同时分配给两个槽位",
+          not valid_stargod_plan(space, (("t2#0", "t3#0"), ("t2#2", "t3#0"))), "")
+    check("星神搜索: 同一精灵普通槽不能出现同类星神",
+          not valid_stargod_plan(space, (("t2#0", "t3#3"), ("t2#2", "t2#0"))), "")
+    check("星神搜索: 同一精灵普通槽不同类型合法",
+          valid_stargod_plan(space, (("t2#0", "t3#3"), ("t2#2", "t3#0"))), "")
+
+    mapping = stargod_for_plan(space, initial, sids={"t2"})
+    fixed = [e for e in mapping.get("t2", []) if e.get("changeable")]
+    check("星神搜索: 万变槽固定保留在原精灵且不进入可分配副本",
+          len(fixed) == 1 and fixed[0].get("name") == "人品大帝"
+          and all(not str(cid).endswith("#fixed") for cid in space["copies"]),
+          str(mapping))
+    audit = stargod_plan_audit(space, initial)
+    check("星神搜索: 审计记录固定万变槽",
+          len(audit["fixedChangeable"]) == 1 and audit["fixedChangeable"][0]["changeable"] is True,
+          str(audit["fixedChangeable"]))
+
+    nbs = stargod_plan_neighbors(space, initial)
+    check("星神搜索: 邻居包含用未上阵有效果副本替换槽位",
+          any(dict(nb).get("t2#0") == "t3#0" or dict(nb).get("t2#2") == "t3#0" for nb in nbs),
+          f"neighbors={len(nbs)}")
+    check("星神搜索: 邻居不包含同精灵槽位互换",
+          all(not (dict(nb).get("t2#0") == "t2#2" and dict(nb).get("t2#2") == "t2#0")
+              for nb in nbs), "")
+
+    # 开局气势：把未上阵精灵的 气吞山河 重配给神平衡 t2 → 第1回合从普攻变超杀
+    stage = {"own_stargod": base_own()}
+    opt = solve_mod.optimize_stargod_plan(
+        [(0, "t2")], trules, stage, tenemy, max_rounds=1, space=space, max_steps=2)
+    check("星神搜索: 局部搜索会重配气吞山河并提升评分",
+          bool(opt and opt["improved"] and opt["steps"] >= 1
+               and opt["audit"]["movedCount"] >= 1
+               and any(s["name"] == "气吞山河" and s["sourceSid"] == "t3"
+                       for s in opt["audit"]["slots"])),
+          str(opt and opt["audit"]))
+    init_res = Battle(trules, {"own_stargod": stargod_for_plan(space, initial, sids={"t2"})},
+                      [(0, "t2")], tenemy, max_rounds=1).score()
+    check("星神搜索: 重配后伤害高于初始固定配置",
+          opt["res"]["damage_dealt_a"] > init_res["damage_dealt_a"],
+          f"{opt['res']['damage_dealt_a']} vs {init_res['damage_dealt_a']}")
+
+    # 概率属性：把未上阵的 人品大帝 重配给 t2 → 暴击率 0.42
+    space2 = build_stargod_space({
+        "t2": [{"index": 0, "defineId": 1, "name": "命魂", "level": 8,
+                "changeable": False, "starGodType": 5}],
+        "t3": [{"index": 0, "defineId": 3, "name": "人品大帝", "level": 8,
+                "changeable": False, "starGodType": 7}],
+    })
+    plan2 = (("t2#0", "t3#0"),)
+    m2 = stargod_for_plan(space2, plan2, sids={"t2"})
+    b2 = Battle(trules, {"own_stargod": m2}, [(0, "t2")], tenemy, max_rounds=1)
+    u2 = [x for x in b2.units if x.sid == "t2"][0]
+    check("星神搜索: 重配后按方案重算概率属性（暴击率+0.42）",
+          abs(u2.chance.get("crit_rate", 0) - 0.42) < 1e-9, str(u2.chance))
+
+    # 同种子复现
+    opt2 = solve_mod.optimize_stargod_plan(
+        [(0, "t2")], trules, {"own_stargod": base_own()}, tenemy,
+        max_rounds=1, space=build_stargod_space(base_own()), max_steps=2)
+    check("星神搜索: 同种子复现方案、步数与结果",
+          opt["plan"] == opt2["plan"] and opt["steps"] == opt2["steps"]
+          and opt["evaluations"] == opt2["evaluations"] and opt["res"] == opt2["res"],
+          f"plan={opt['plan']} vs {opt2['plan']}")
+    check("星神搜索: 不同配置的规划签名不同",
+          stargod_plan_signature(space, initial, sids={"t2"}) !=
+          stargod_plan_signature(space, tuple(opt["plan"]), sids={"t2"}), "")
+    opt_budget = solve_mod.optimize_stargod_plan(
+        [(0, "t2")], trules, {"own_stargod": base_own()}, tenemy,
+        max_rounds=1, space=build_stargod_space(base_own()), max_steps=3, eval_budget=2)
+    check("星神搜索: eval-budget 限制不同效果配置的评估数",
+          opt_budget["evaluations"] <= 2, str(opt_budget["evaluations"]))
+
+    # CLI 集成：--stargod-search 输出方案审计，--stargod-fixed 保持固定配置
+    with tempfile.TemporaryDirectory() as td:
+        sg = os.path.join(td, "stargods.json")
+        out = os.path.join(td, "search.json")
+        out_fixed = os.path.join(td, "fixed.json")
+        with open(sg, "w", encoding="utf-8") as f:
+            json.dump({
+                "318877": [{"index": 0, "defineId": 1, "name": "命魂", "level": 8,
+                            "quality": 5, "changeable": False, "starGodType": 5}],
+                "318792": [{"index": 0, "defineId": 2, "name": "气吞山河", "level": 8,
+                            "quality": 5, "changeable": False, "starGodType": 4}],
+            }, f)
+        base_args = ["--own", "318877,318792", "--slots", "1", "--restarts", "0",
+                     "--max-rounds", "1", "--stargod-file", sg, "--quiet"]
+        rc = solve_mod.main(base_args + ["--stargod-search", "--stargod-max-steps", "1",
+                                         "--out", out])
+        d = json.load(open(out, encoding="utf-8"))
+        check("星神搜索: CLI 开启后 meta/结果写入星神方案审计",
+              rc == 0 and d["stargod_search"]["enabled"] is True
+              and d["stargod_search"]["mode"] == "search"
+              and d["results"] and d["results"][0].get("stargod_search") is not None
+              and d["results"][0]["stargod_search"]["mode"] == "search"
+              and d["profile"]["stargodSearch"]["enabled"] is True,
+              str(d.get("stargod_search")))
+        rc2 = solve_mod.main(base_args + ["--stargod-fixed", "--out", out_fixed])
+        d2 = json.load(open(out_fixed, encoding="utf-8"))
+        check("星神搜索: --stargod-fixed 保持固定配置且不输出搜索方案",
+              rc2 == 0 and d2["stargod_search"]["enabled"] is False
+              and d2["stargod_search"]["mode"] == "fixed"
+              and all(r.get("stargod_search") is None for r in d2["results"]),
+              str(d2.get("stargod_search")))
 
 
 if __name__ == "__main__":

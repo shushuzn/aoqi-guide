@@ -22,6 +22,7 @@ python3 sim/solve.py --policy threat --restarts 12 --battle-seed 123
 python3 sim/solve.py --own 318831,317791,316740,316429,316481,318792,318875,321610   # 传自己的候选池
 python3 sim/solve.py --own-file my_box.json     # ["sid", ...] 或 {"own_pool": [...]}
 python3 sim/solve.py --out /tmp/solve.json
+python3 sim/solve.py --stargod-file stargods.json --stargod-search --stargod-max-steps 4   # 星神槽位重分配搜索（默认关闭）
 python3 tests/test_sim.py         # 自测：模型文件完整性 + 引擎断言 + 求解器断言
 ```
 
@@ -146,7 +147,13 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 - `--effects-file` 还接入已激活元魂专属的「伤害+% / 减伤+%」与非面板概率属性；「速度+10、超物攻+…」等属性行明确跳过（已在实际面板），未激活专属不导出，同源重复去重。
 - 未接入的装备/专精特殊效果与缺精确数值的星神会在 `meta.json` 的 `cultivationAudit` 中列为 `nonPanelUnmodeled`，不会混进属性重复计算。
 - **无解/未找到可行解**：`solve.py` 输出 `solution_found`、`verdict`（`solved` / `no_solution_found`）与 `verdict_note`；未找到 `winner == "A"` 的布阵时明确标为 `no_solution_found`，提示可能是当前模型/候选池/敌方满配假设下无解，或启发式搜索未覆盖，不把它当作已证明无解，也不允许据此发起挑战；`confirm.py` 仍判定 `failed`。
-- 求解结果会带完整养成配置：`results[].star_gods`（星神槽位/已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；顶层 `battle_seed` 记录战斗掷骰种子，`profile` 记录各输入文件路径与 sha256，便于复现。`confirm.py` 同样支持 `--astrolabe-file`、`--yuanhun-file`、`--effects-file`、`--battle-seed`，并在汇总结果里输出 `battle_seed` 与每关配置。当前仍是固定账号养成配置求解，尚未把星神/星轨/元魂分配作为搜索变量。
+- 求解结果会带完整养成配置：`results[].star_gods`（星神槽位/已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；顶层 `battle_seed` 记录战斗掷骰种子，`profile` 记录各输入文件路径与 sha256，便于复现。`confirm.py` 同样支持 `--astrolabe-file`、`--yuanhun-file`、`--effects-file`、`--battle-seed`，并在汇总结果里输出 `battle_seed` 与每关配置。
+- **星神配置搜索（`--stargod-search`，默认关闭）**：开启后对排前 `--stargod-top-k`（默认 1）个布阵结果，在固定布阵上用局部搜索重分配星神槽位（`--stargod-max-steps` 默认 6，`--stargod-eval-budget` 默认最多评估 800 种不同效果配置，达到预算即停止）：
+  - 候选副本池来自 `--stargod-file` 全部 sid 的非万变槽（含未上阵/仓库精灵身上的星神）；每个副本最多分配到上阵精灵一个槽位；
+  - 万变槽（`changeable=true`）固定留在原精灵，不参与交换；同一精灵非万变槽不重复同类 `starGodType`；
+  - 每步尝试跨精灵槽位交换，或用未占用的已建模有效果星神副本替换一个槽位；评估时把方案传给战斗引擎并按方案重算开局气势与概率属性（按每只精灵实际 flags/chance 效果签名缓存、同种子可复现；无建模效果差异的交换会跳过）；
+  - 结果写入顶层 `stargod_search`（空间摘要）、`results[].stargod_search`（步数/评估场数/初始与最终审计）和 `results[].star_gods`（最终方案）；`profile.stargodSearch` 记录开关与步数；`--stargod-fixed` 可显式保持原固定配置（与默认一致，不改变旧结果哈希）；
+  - 口径与限制：只模拟面板外效果（开局气势/概率属性）；己方六维已锁定在 `panels.json`，随拆卸产生的六维/属性率变化未建模；未纳入职业限制（`limitJobExclusion`/`limitJobNoAddZdl`）与专用星神背包限制，审计字段 `unmodeled` 会列出；把搜索方案应用到游戏前须按实际装备规则逐槽核对，并在实际重配后重新导出 profile 再跑 `confirm.py`，不能用旧账号星神配置直接确认搜索方案。星轨/元魂分配仍为固定输入，尚未作为搜索变量。
 
 - 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。
 - 退出码 `0` 仅在**全部关卡过关、累计存活达标且参战精灵六维面板均有实际覆盖**时返回（`confirmed`）；
