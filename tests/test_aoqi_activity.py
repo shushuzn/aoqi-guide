@@ -34,6 +34,12 @@ def test_rules_sanity():
     collect = mod.REBACK_COLLECT_RULES[4]
     assert len(collect) == 16
     assert collect[9]["need"] == 300 and collect[14]["need"] == 450 and collect[15]["need"] == 480
+    assert mod.QJFK_ACT_ID == 5920 and len(mod.QJFK_REWARDS) == 6
+    assert [r["cost"] for r in mod.QJFK_REWARDS] == [2000] * 6
+    for idx in (2, 5):
+        assert [o["rewardType"] for o in mod.QJFK_REWARDS[idx]["options"]] == ["Strengthen", "Strengthen"]
+    assert len(mod.QJFK_PUT_RACE_IDS) == 79 and len(set(mod.QJFK_PUT_RACE_IDS)) == 79
+    assert 7067 in mod.QJFK_PUT_RACE_IDS and 7115 in mod.QJFK_PUT_RACE_IDS
     print("  ok  活动规则常量与红点快照一致")
 
 
@@ -51,6 +57,8 @@ def test_build_js_switches():
     assert "throttleMs" in preview and "const APPLY = !!cfg.apply" in preview
     assert "runRebackSelect" in preview and "checkPetIsReachCombo" in preview
     assert "StrengthenComboItem" in preview
+    assert "runQjfk" in preview and "runQjfkSelect" in preview
+    assert "5920" in preview and "qjfkRewards" in preview
     apply = mod.build_activity_js(["bilibili"], True, 1200, 9000)
     assert '"apply":true' in apply or '"apply": true' in apply
     assert '"activities":["bilibili"]' in apply or '"activities": ["bilibili"]' in apply
@@ -123,6 +131,35 @@ def test_select_constants_and_config():
     assert calls and calls[0][-2:] == ["--surface", "选TA：[灵初]业火虚无·伏妖"]
     js = mod.build_activity_js(["reback-login"], True, 1050, 8000, cfg)
     assert '"select":' in js and "7115" in js and "1039_0_1" in js
+    # 年费团队送豪礼 Strengthen 自选配置
+    mod.subprocess.run = fake_run
+    try:
+        qcfg = mod.build_qjfk_select_config(
+        "/tmp/aoqi-test-select-task.json", 2, 1,
+        "指定精灵升至全满超凡入圣天赋*1（[灵初]薄暮夙夜·末炎）", 218, 7067,
+            ["qjfk"], True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    assert qcfg["index"] == 2 and qcfg["option"] == 1 and qcfg["pet"] == 218 and qcfg["race"] == 7067
+    assert qcfg["params"] == "62?4:1248:1"
+    assert calls[-1][-2:] == ["--surface", "选TA：指定精灵升至全满超凡入圣天赋*1（[灵初]薄暮夙夜·末炎）"]
+    qjs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, qcfg)
+    assert '"qjfkSelect":' in qjs and "5920" in qjs and "7067" in qjs
+    # 非 Strengthen 档位不允许走该接口
+    try:
+        mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", 0, 0, "x", 154, 6471, ["qjfk"], True)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("非 Strengthen 档位应被拒绝")
+    # 缺少 --apply 应被拒绝
+    try:
+        mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", 2, 1, "x", 218, 7067, ["qjfk"], False)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("年费自选缺少 --apply 应被拒绝")
     # 非候选 race 应被拒绝
     mod.subprocess.run = fake_run
     try:
@@ -155,6 +192,12 @@ def test_summarize():
                 "ok": True, "claimable": [9, 14], "items": [{"desc": "源兽碎片*200"}, {"desc": "金币*240000"}],
                 "initial": {"totalScore": 470}, "claimed": [], "final": None,
             },
+            "qjfk": {
+                "ok": True, "claimable": [2], "claimed": [],
+                "needsSelect": [{"index": 2, "name": "露弥安豪礼2选1", "options": ["指定精灵源兽升阶*1", "指定精灵升至全满超凡入圣天赋*1"]}],
+                "initial": {"coins": 869, "dailyGames": 4, "openedIndices": [0, 1, 2], "gainedIndices": [0, 1]},
+                "final": None,
+            },
         },
         "errors": [],
     })
@@ -164,6 +207,9 @@ def test_summarize():
     assert preview["activities"]["reback-login"]["needsSelect"][0]["desc"] == "指定精灵神运极品"
     assert preview["activities"]["reback-login"]["select"]["verified"] is True
     assert preview["activities"]["reback-login"]["select"]["after"]["reachCombo"] is True
+    assert preview["activities"]["qjfk"]["coins"] == 869
+    assert preview["activities"]["qjfk"]["opened"] == [0, 1, 2]
+    assert preview["activities"]["qjfk"]["needsSelect"][0]["name"] == "露弥安豪礼2选1"
     assert preview["activities"]["reback-collect"]["remaining"] == 2
     applied = mod.summarize({
         "ok": False,

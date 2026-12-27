@@ -2,14 +2,15 @@
 """奥奇传说 H5 活动奖励只读预览与固定奖励领取接口包装。
 
 默认只做只读查询：接收当前账号的「五日目标 / 关注Bilibili / 回归豪礼签到 /
-回归豪礼收集奖励」状态，列出可领取项并写入仓库外 JSON。只有显式 `--apply`
-并点名 `--activities` 时才调用对应领取接口，相邻请求节流、任一步失败即停，
-最后重新查询状态逐项校验是否真的到账。
+回归豪礼收集奖励 / 年费团队送豪礼」状态，列出可领取项并写入仓库外 JSON。
+只有显式 `--apply` 并点名 `--activities` 时才调用对应领取接口，相邻请求节流、
+任一步失败即停，最后重新查询状态逐项校验是否真的到账。
 
 硬约束：
 - 仅支持固定奖励（Material 类）；遇到 Choice / 任选 / 自选奖励（例如回归签到
-  第 3 天「指定精灵神运极品」）只标记为 `needsSelect`，不自动领取，必须另走
-  `aoqi-op-guard.py` 的 `kind: select` 门禁与用户确认流程。
+  第 3 天「指定精灵神运极品」或年费团队送豪礼 Strengthen 档位）只标记为
+  `needsSelect`，不自动领取，必须另走 `aoqi-op-guard.py` 的 `kind: select`
+  门禁与用户确认流程后再显式传 `--select-*` / `--qjfk-*` 参数领取。
 - 默认走已登录页面的 CDP；`--headless` 会另起登录并可能顶号，仅用户允许时使用。
 - 结果只写仓库外，禁止提交账号数据。
 """
@@ -26,7 +27,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
-SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect"]
+SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "qjfk"]
 
 # 五日目标任务规则：来自官方 FiveDayGoalConfig（2026-12-25 版本）。
 # 只包含普通任务奖励（1-52，不含 46/47 的累计大奖）。
@@ -128,6 +129,47 @@ REBACK_ENHANCE_CANDIDATES = [
     6789, 6782, 6777, 6722, 6718, 6711, 6699, 6694, 6686, 6658, 6645, 6643,
     6639, 6631, 6623, 6621, 6618, 6612, 6603, 6575, 6567, 6558, 6553, 6547,
     6531, 6510, 6506, 6501, 6496, 6491, 6486, 6481, 6471,
+]
+
+# 年费团队送豪礼（活动页「缄默禁庭——年费团队送豪礼」）：
+# ClientSA ACT_ID=5920，getInfo=1019_0 {ai:5920}，领取=1019_1；
+# 每档消耗 2000 禁庭币，先开启（bi=index），再选择奖励领取（bi=100+index）。
+QJFK_ACT_ID = 5920
+QJFK_REWARDS = [
+    {"index": 0, "serverIndex": 0, "name": "啾莉亚豪礼2选1", "time": "20261211", "cost": 2000, "options": [
+        {"index": 0, "serverIndex": 0, "rewardType": "Material", "desc": "经验*4000000", "params": "140:1:4000000"},
+        {"index": 1, "serverIndex": 1, "rewardType": "Material", "desc": "材料 4:3091:2000", "params": "4:3091:2000"},
+    ]},
+    {"index": 1, "serverIndex": 1, "name": "希文豪礼2选1", "time": "20261211", "cost": 2000, "options": [
+        {"index": 0, "serverIndex": 0, "rewardType": "PetPool", "desc": "指定A/S/SS精灵任选1只", "params": "PetOpen:...|PetGain:..."},
+        {"index": 1, "serverIndex": 73, "rewardType": "Material", "desc": "材料 4:2078:200", "params": "4:2078:200"},
+    ]},
+    {"index": 2, "serverIndex": 2, "name": "露弥安豪礼2选1", "time": "20261211", "cost": 2000, "options": [
+        {"index": 0, "serverIndex": 0, "rewardType": "Strengthen", "desc": "指定精灵源兽升阶*1", "params": "92$1?4:1359:38"},
+        {"index": 1, "serverIndex": 1, "rewardType": "Strengthen", "desc": "指定精灵升至全满超凡入圣天赋*1", "params": "62?4:1248:1"},
+    ]},
+    {"index": 3, "serverIndex": 3, "name": "啾莉亚豪礼2选1", "time": "20261218", "cost": 2000, "options": [
+        {"index": 0, "serverIndex": 0, "rewardType": "Material", "desc": "材料 4:1384:200", "params": "4:1384:200"},
+        {"index": 1, "serverIndex": 1, "rewardType": "Material", "desc": "材料 4:2076:200", "params": "4:2076:200"},
+    ]},
+    {"index": 4, "serverIndex": 4, "name": "希文豪礼2选1", "time": "20261218", "cost": 2000, "options": [
+        {"index": 0, "serverIndex": 0, "rewardType": "PetPool", "desc": "指定A/S/SS精灵任选1只", "params": "PetOpen:...|PetGain:..."},
+        {"index": 1, "serverIndex": 73, "rewardType": "Material", "desc": "材料 4:2078:200", "params": "4:2078:200"},
+    ]},
+    {"index": 5, "serverIndex": 5, "name": "露弥安豪礼2选1", "time": "20261218", "cost": 2000, "options": [
+        {"index": 0, "serverIndex": 0, "rewardType": "Strengthen", "desc": "指定精灵源兽升阶*1", "params": "92$1?4:1359:38"},
+        {"index": 1, "serverIndex": 1, "rewardType": "Strengthen", "desc": "指定精灵升至全满超凡入圣天赋*1", "params": "62?4:1248:1"},
+    ]},
+]
+# 官方 QJFKConfig.PUT_RACE_IDS_0：两档 Strengthen 自选奖励允许选择的精灵 raceId。
+QJFK_PUT_RACE_IDS = [
+    6471, 6481, 6486, 6491, 6496, 6501, 6506, 6510, 6558, 6567, 6575, 6603,
+    6618, 6621, 6623, 6631, 6639, 6643, 6658, 6699, 6718, 6777, 6782, 6790,
+    6802, 6809, 6821, 6833, 6853, 6855, 6861, 6874, 6890, 6898, 6909, 6913,
+    6916, 6919, 6924, 6933, 6964, 6974, 6996, 7001, 7006, 7011, 7012, 7056,
+    7067, 7090, 7111, 7115, 7123, 7131, 7136, 7148, 7152, 7156, 7185, 7210,
+    7217, 7268, 7269, 7271, 7272, 7346, 7434, 7395, 7410, 7495, 7516, 7517,
+    7523, 7537, 7549, 7602, 7616, 7618, 7688,
 ]
 
 # 回归豪礼 TAB5 收集奖励（1039_2_*）当前账号档位 lv=4 的阈值与奖励。
@@ -489,11 +531,156 @@ ACTIVITY_JS_TEMPLATE = r"""
     out.activities['reback-collect'] = act;
   }
 
+  // ---------- 年费团队送豪礼（ClientSA 5920） ----------
+  async function qjfkRead() {
+    const raw = await xt('1019_0', { ai: 5920 });
+    if (!respOk(raw)) throw new Error('年费团队送豪礼 getInfo 失败: ' + respErr(raw));
+    const rewards = cfg.qjfkRewards.map((r) => {
+      const buyState = raw['b' + r.index] || {};
+      const gainState = raw['b' + (100 + r.index)] || {};
+      const buyCount = Number(buyState['b' + r.index] || 0);
+      const gained = !!gainState.oo;
+      return {
+        index: r.index, name: r.name, time: r.time, cost: r.cost,
+        opened: buyCount > 0, buyCount: buyCount, gained: gained,
+        claimable: buyCount > 0 && !gained,
+        options: r.options.map((o) => ({ index: o.index, serverIndex: o.serverIndex, rewardType: o.rewardType, desc: o.desc, params: o.params }))
+      };
+    });
+    return { raw: raw, coins: Number(raw.gc0 || 0), dailyGames: Number(raw.t || 0), rewards: rewards };
+  }
+  function qjfkPetSnap(p) {
+    const slot = p && p.petSacredEquipment && p.petSacredEquipment.getSlot ? p.petSacredEquipment.getSlot() : null;
+    return {
+      id: Number((p && (p.id || p._nPetId)) || 0),
+      raceId: Number((p && (p.raceId || p._nRaceId)) || 0),
+      name: String((p && (p.name || p._sName)) || ''),
+      level: Number((p && (p.level || p._nLevel)) || 0),
+      power: Number((p && (p.battlePower || p._nBattlePower)) || 0),
+      gift: Number((p && (p.gift || p._nGift)) || 0),
+      giftLevel: Number((p && p.petBuild && p.petBuild.pro_gifted && p.petBuild.pro_gifted.level) || 0),
+      isGiftMaxMatch: !!(p && p.isGiftMaxMatch),
+      isGiftMaxLevel: !!(p && p.isGiftMaxLevel),
+      sbStage: slot ? Number(slot.stageLevel || 0) : -1,
+      sbMaxStage: slot ? Number(slot.maxStageLevel || 0) : -1,
+      sbStar: slot ? Number(slot.starLevel || 0) : -1,
+      sbMaxStar: slot ? Number(slot.maxStarLevel || 0) : -1
+    };
+  }
+  async function runQjfkSelect(st0) {
+    const sel = cfg.qjfkSelect;
+    const res = { index: sel.index, option: sel.option, choice: sel.choice, petId: sel.pet, ok: false, verified: false, error: null };
+    try {
+      const reward = cfg.qjfkRewards[sel.index];
+      const opt = reward && reward.options[sel.option];
+      if (!reward || !opt) throw new Error('未知奖励档位或选项');
+      if (opt.rewardType !== 'Strengthen') throw new Error('仅 Strengthen 自选奖励支持接口直接领取');
+      const initial = st0.rewards[sel.index];
+      if (!initial) throw new Error('未读取到奖励档位 index=' + sel.index);
+      if (initial.gained) throw new Error('奖励已领取 index=' + sel.index);
+      if (!initial.opened) throw new Error('奖励尚未开启 index=' + sel.index);
+      const pd = A.ServiceContainer.getService('PetDataService');
+      if (!pd) throw new Error('PetDataService 不可用');
+      const pack = pd.getMyPets(0, true) || [];
+      const pet = pack.filter((p) => Number((p && (p.id || p._nPetId)) || 0) === sel.pet)[0];
+      if (!pet) throw new Error('背包中未找到目标精灵 pet=' + sel.pet);
+      const rid = Number(pet.raceId || pet._nRaceId || 0);
+      if (cfg.qjfkPutRaceIds.indexOf(rid) < 0) throw new Error('目标精灵 raceId 不在该奖励候选范围: ' + rid);
+      if (sel.race && rid !== sel.race) throw new Error('目标精灵 raceId 与确认参数不一致');
+      if (res.choice.indexOf(String(pet.name || pet._sName || '')) < 0) throw new Error('目标精灵名称与确认选项不一致');
+      res.before = qjfkPetSnap(pet);
+      if (sel.option === 0) {
+        if (!(res.before.sbStage >= 0 && res.before.sbStage < res.before.sbMaxStage)) throw new Error('目标精灵源兽神觉已满阶');
+      } else if (sel.option === 1) {
+        if (res.before.isGiftMaxMatch) throw new Error('目标精灵天赋已完美匹配');
+      } else {
+        throw new Error('不支持的 Strengthen 选项');
+      }
+      const payload = { ci: freshCi(), ch: 2 * sel.option, bi: 100 + sel.index, pi: sel.pet, ai: 5920 };
+      res.payload = payload;
+      const resp = await xt('1019_1', payload);
+      res.response = resp;
+      if (!respOk(resp)) throw new Error('领取接口失败: ' + respErr(resp));
+      if (throttleMs > 0) await sleep(throttleMs);
+      const st1 = await qjfkRead();
+      const final = st1.rewards[sel.index];
+      if (!(final && final.gained)) throw new Error('重读状态未变为已领取 index=' + sel.index);
+      const pack2 = pd.getMyPets(0, true) || [];
+      const pet2 = pack2.filter((p) => Number((p && (p.id || p._nPetId)) || 0) === sel.pet)[0];
+      if (!pet2) throw new Error('领取后未找到目标精灵 pet=' + sel.pet);
+      res.after = qjfkPetSnap(pet2);
+      if (sel.option === 0) {
+        if (!(res.after.sbStage === res.before.sbStage + 1)) throw new Error('领取后源兽神觉阶数未 +1');
+      } else if (!res.after.isGiftMaxMatch) {
+        throw new Error('领取后天赋仍未完美匹配');
+      }
+      res.verified = true;
+      res.ok = true;
+    } catch (e) {
+      res.error = (e && e.message) || String(e);
+    }
+    return res;
+  }
+  async function runQjfk() {
+    const act = { activity: 'qjfk', ok: false, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
+    try {
+      const st0 = await qjfkRead();
+      act.initial = {
+        coins: st0.coins, dailyGames: st0.dailyGames,
+        openedIndices: st0.rewards.filter((r) => r.opened).map((r) => r.index),
+        gainedIndices: st0.rewards.filter((r) => r.gained).map((r) => r.index),
+        claimableCount: st0.rewards.filter((r) => r.claimable).length,
+        rewards: st0.rewards.map((r) => ({ index: r.index, name: r.name, time: r.time, cost: r.cost, opened: r.opened, gained: r.gained, claimable: r.claimable, options: r.options.map((o) => ({ index: o.index, desc: o.desc, rewardType: o.rewardType })) }))
+      };
+      act.claimable = st0.rewards.filter((r) => r.claimable).map((r) => r.index);
+      act.needsSelect = st0.rewards.filter((r) => r.claimable).map((r) => ({ index: r.index, name: r.name, options: r.options.map((o) => o.desc) }));
+      const done = new Set();
+      if (APPLY) {
+        for (const r of st0.rewards) {
+          if (!r.claimable || r.options.length !== 1 || r.options[0].rewardType === 'Strengthen') continue;
+          const o = r.options[0];
+          const payload = { ci: freshCi(), ch: o.serverIndex, bi: 100 + r.index, ai: 5920 };
+          const resp = await xt('1019_1', payload);
+          act.claims = act.claims || [];
+          act.claims.push({ index: r.index, option: 0, ok: respOk(resp), resp: resp });
+          if (!respOk(resp)) { act.failed = { index: r.index, error: respErr(resp), resp: resp }; break; }
+          done.add(r.index);
+          if (throttleMs > 0) await sleep(throttleMs);
+        }
+        if (cfg.qjfkSelect && !act.failed) {
+          const selRes = await runQjfkSelect(st0);
+          act.select = selRes;
+          if (!selRes.ok) act.failed = { index: selRes.index, error: 'select: ' + selRes.error, select: selRes };
+          else done.add(selRes.index);
+        }
+        const st1 = await qjfkRead();
+        act.final = {
+          coins: st1.coins, dailyGames: st1.dailyGames,
+          openedIndices: st1.rewards.filter((r) => r.opened).map((r) => r.index),
+          gainedIndices: st1.rewards.filter((r) => r.gained).map((r) => r.index),
+          claimableCount: st1.rewards.filter((r) => r.claimable).length,
+          claimableIndices: st1.rewards.filter((r) => r.claimable).map((r) => r.index)
+        };
+        if (!act.failed) {
+          const left = st1.rewards.filter((r) => r.claimable && done.has(r.index)).map((r) => r.index);
+          if (left.length) act.failed = { index: left[0], error: '未在重读状态中变为已领: ' + left.join(',') };
+        }
+        act.claimed = Array.from(done).filter((i) => st1.rewards[i].gained);
+      }
+      act.ok = !act.failed;
+    } catch (e) {
+      act.failed = { error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('qjfk: ' + JSON.stringify(act.failed));
+    out.activities.qjfk = act;
+  }
+
   try {
     if (cfg.activities.indexOf('fiveday') >= 0) await runFiveday();
     if (cfg.activities.indexOf('bilibili') >= 0) await runBilibili();
     if (cfg.activities.indexOf('reback-login') >= 0) await runRebackLogin();
     if (cfg.activities.indexOf('reback-collect') >= 0) await runRebackCollect();
+    if (cfg.activities.indexOf('qjfk') >= 0) await runQjfk();
     out.finishedAt = nowIso();
     out.ok = out.errors.length === 0;
   } catch (e) {
@@ -530,7 +717,7 @@ def parse_activities(value: str | None) -> list[str]:
 
 
 def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait_ms: int,
-                      select: dict | None = None) -> str:
+                      select: dict | None = None, qjfk_select: dict | None = None) -> str:
     cfg = {
         "activities": activities,
         "apply": bool(apply),
@@ -540,9 +727,13 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "biliPrizes": BILI_PRIZES,
         "rebackLoginRules": REBACK_LOGIN_RULES,
         "rebackCollectRules": {str(k): v for k, v in REBACK_COLLECT_RULES.items()},
+        "qjfkRewards": QJFK_REWARDS,
+        "qjfkPutRaceIds": QJFK_PUT_RACE_IDS,
     }
     if select:
         cfg["select"] = select
+    if qjfk_select:
+        cfg["qjfkSelect"] = qjfk_select
     return ACTIVITY_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -583,6 +774,22 @@ def summarize(val: dict) -> dict:
             item["claimed"] = len(act.get("claimed") or [])
             item["items"] = [x.get("desc") for x in (act.get("items") or [])]
             item["remaining"] = (act.get("final") or {}).get("claimableCount", item["claimable"])
+        elif name == "qjfk":
+            item["coins"] = (act.get("initial") or {}).get("coins")
+            item["dailyGames"] = (act.get("initial") or {}).get("dailyGames")
+            item["opened"] = (act.get("initial") or {}).get("openedIndices") or []
+            item["gained"] = (act.get("initial") or {}).get("gainedIndices") or []
+            item["claimable"] = len(act.get("claimable") or [])
+            item["needsSelect"] = act.get("needsSelect") or []
+            item["claimed"] = act.get("claimed") or []
+            item["remaining"] = (act.get("final") or {}).get("claimableCount", item["claimable"]) if act.get("final") else item["claimable"]
+            if act.get("select"):
+                sel = act["select"]
+                item["select"] = {
+                    "ok": sel.get("ok"), "choice": sel.get("choice"), "petId": sel.get("petId"),
+                    "verified": sel.get("verified"), "error": sel.get("error"),
+                    "before": sel.get("before"), "after": sel.get("after"),
+                }
         summary["activities"][name] = item
     return summary
 
@@ -628,6 +835,42 @@ def build_select_config(task_path: str | None, index: int | None, choice: str | 
     }
 
 
+def build_qjfk_select_config(task_path: str | None, index: int | None, option: int | None,
+                             choice: str | None, pet: int | None, race: int | None,
+                             activities: list[str], apply: bool) -> dict | None:
+    if not any([task_path, index is not None, option is not None, choice, pet is not None, race is not None]):
+        return None
+    if not apply:
+        raise SystemExit("年费团队送豪礼自选领取必须显式 --apply，并先完成 kind:select 用户确认")
+    if not task_path or index is None or option is None or not choice or pet is None:
+        raise SystemExit("年费团队送豪礼自选需要 --qjfk-task、--qjfk-index、--qjfk-option、--qjfk-choice、--qjfk-pet")
+    if "qjfk" not in activities:
+        raise SystemExit("--qjfk-* 只能配合 --activities 包含 qjfk 使用")
+    reward = next((r for r in QJFK_REWARDS if r["index"] == int(index)), None)
+    if not reward:
+        raise SystemExit(f"不支持的年费团队送豪礼档位 index={index}")
+    if not (0 <= int(option) < len(reward["options"])):
+        raise SystemExit(f"档位 {index} 不支持选项 option={option}")
+    opt = reward["options"][int(option)]
+    if opt["rewardType"] != "Strengthen":
+        raise SystemExit("当前仅支持年费团队送豪礼的 Strengthen 自选档位按契约领取（非 Strengthen 选项请按页面规则确认）")
+    if int(pet) <= 0:
+        raise SystemExit("--qjfk-pet 必须为正整数宠物实例 id")
+    if race is not None:
+        race = int(race)
+        if race not in QJFK_PUT_RACE_IDS:
+            raise SystemExit(f"raceId={race} 不在年费团队送豪礼候选范围内")
+    if not os.path.isfile(task_path):
+        raise SystemExit(f"任务契约不存在：{task_path}")
+    guard_select_step(task_path, choice)
+    return {
+        "task": os.path.abspath(task_path),
+        "index": int(index), "option": int(option), "choice": choice,
+        "pet": int(pet), "race": race or 0,
+        "desc": opt["desc"], "params": opt["params"],
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="活动奖励只读预览与固定奖励领取（默认只读，--apply 才领固定奖励，自选奖励不自动领）")
     group = ap.add_mutually_exclusive_group()
@@ -640,6 +883,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--select-index", type=int, help="回归签到自选奖励 index（当前支持 2=第3天、9=第10天）")
     ap.add_argument("--select-choice", help="已确认方案中的具体选项名，如「[灵初]业火虚无·伏妖」")
     ap.add_argument("--select-race", type=int, help="可选：强制校验目标精灵 raceId")
+    ap.add_argument("--qjfk-task", help="年费团队送豪礼 kind:select 已批准任务契约")
+    ap.add_argument("--qjfk-index", type=int, help="年费团队送豪礼档位 index（当前支持 Strengthen 档位 2/5）")
+    ap.add_argument("--qjfk-option", type=int, help="年费团队送豪礼选项 index（0=源兽升阶，1=天赋全满）")
+    ap.add_argument("--qjfk-choice", help="已确认方案中的具体选项名")
+    ap.add_argument("--qjfk-pet", type=int, help="目标精灵 pet 实例 id")
+    ap.add_argument("--qjfk-race", type=int, help="可选：强制校验目标精灵 raceId")
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻领取请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
@@ -653,6 +902,10 @@ def main(argv: list[str] | None = None) -> int:
         args.select_task, args.select_index, args.select_choice,
         args.select_race, activities, bool(args.apply),
     )
+    qjfk_select = build_qjfk_select_config(
+        args.qjfk_task, args.qjfk_index, args.qjfk_option, args.qjfk_choice,
+        args.qjfk_pet, args.qjfk_race, activities, bool(args.apply),
+    )
 
     api = load_api_module()
     client = api.AQLibClient(
@@ -663,7 +916,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     started = time.time()
     with client:
-        val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms, select))
+        val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms, select, qjfk_select))
     val["schema"] = "aoqi-activity/1"
     val["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     val["elapsedSec"] = round(time.time() - started, 1)
