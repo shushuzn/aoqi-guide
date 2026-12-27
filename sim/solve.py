@@ -377,19 +377,26 @@ def start_states_from_default(default_state: tuple, sids, slots, rng, restarts):
 
 def optimize_stargod_plan(state, rules, stage, enemy, policy="kill",
                           max_rounds=30, battle_seed=1, attr_override=None,
-                          space=None, max_steps=6, eval_budget=None):
+                          space=None, max_steps=6, eval_budget=None,
+                          initial_plan=None):
     """固定布阵后搜索更优的星神重分配方案（仅面板外效果口径）。
 
-    - 初始方案：上阵精灵保留各自原有非万变星神；
+    - 初始方案：默认上阵精灵保留各自原有非万变星神；传入 ``initial_plan`` 时
+      从该方案继续局部搜索（供星神/星轨交替搜索复用）；
     - 每步尝试跨精灵交换槽位或用未占用的有效果星神替换一个槽位；
     - 保持副本不重复、同一精灵非万变槽不重复同类星神、万变槽固定；
     - 返回 None 表示该布阵没有任何可重分配的非万变星神槽位。
     """
     space = space or build_stargod_space(stage.get("own_stargod"))
     lineup_sids = {str(s) for _, s in state}
-    initial = stargod_plan_for_lineup(space, lineup_sids)
-    if not initial:
+    baseline = stargod_plan_for_lineup(space, lineup_sids)
+    if not baseline:
         return None
+    initial = baseline
+    if initial_plan is not None:
+        initial = tuple(sorted((str(a), str(b)) for a, b in initial_plan))
+        if not initial:
+            initial = baseline
     cache: dict = {}
 
     def evaluate(plan):
@@ -431,26 +438,35 @@ def optimize_stargod_plan(state, rules, stage, enemy, policy="kill",
         "steps": steps,
         "improved": steps > 0,
         "evaluations": len(cache),
-        "initial": stargod_plan_audit(space, initial),
+        "baselinePlan": [[a, b] for a, b in baseline],
+        "initial": stargod_plan_audit(space, baseline),
         "audit": stargod_plan_audit(space, cur),
     }
 
 
 def optimize_astrolabe_plan(state, rules, stage, enemy, policy="kill",
                             max_rounds=30, battle_seed=1, attr_override=None,
-                            space=None, max_steps=6, eval_budget=None):
-    """固定布阵与星神后，搜索更优的星轨闪耀选择方案（仅面板外 chance 口径）。
+                            space=None, max_steps=6, eval_budget=None,
+                            initial_plan=None):
+    """固定布阵后，搜索更优的星轨闪耀选择方案（仅面板外 chance 口径）。
 
     - 星轨闪耀只在同一只精灵自身各链的资深星迹间做合法子集选择；
     - 通过替换 ``own_effects.chance`` 中原 astrolabe 贡献参与战斗，避免重复叠加；
+    - 传入 ``initial_plan`` 时从该方案继续局部搜索（供星神/星轨交替搜索复用）；
     - 元魂等阶/专属保持固定输入，不在此搜索；
     - 返回 None 表示上阵精灵都没有可搜索的星轨候选。
     """
     space = space or build_astrolabe_space(stage.get("own_astrolabe"))
     lineup_sids = {str(s) for _, s in state}
-    initial = astrolabe_plan_for_lineup(space, lineup_sids)
+    baseline = astrolabe_plan_for_lineup(space, lineup_sids)
     if not any((space.get("sids") or {}).get(sid, {}).get("searchable") for sid in lineup_sids):
         return None
+    initial = baseline
+    if initial_plan is not None:
+        initial = {str(sid): [str(k) for k in (keys or [])]
+                   for sid, keys in initial_plan.items()}
+        for sid in baseline:
+            initial.setdefault(sid, list(baseline.get(sid) or []))
     base_effects = stage.get("own_effects") or {}
     own_astrolabe = stage.get("own_astrolabe") or {}
     cache: dict = {}
@@ -496,8 +512,158 @@ def optimize_astrolabe_plan(state, rules, stage, enemy, policy="kill",
         "steps": steps,
         "improved": steps > 0,
         "evaluations": len(cache),
-        "initial": astrolabe_plan_audit(space, initial, sids=lineup_sids),
-        "audit": astrolabe_plan_audit(space, cur, initial, sids=lineup_sids),
+        "baselinePlan": {sid: list(keys) for sid, keys in sorted(baseline.items())},
+        "initial": astrolabe_plan_audit(space, baseline, sids=lineup_sids),
+        "audit": astrolabe_plan_audit(space, cur, baseline, sids=lineup_sids),
+    }
+
+
+def _cap_eval_budget(*values):
+    ints = [int(v) for v in values if v is not None]
+    return min(ints) if ints else None
+
+
+def optimize_joint_loadout(state, rules, stage, enemy, policy="kill",
+                           max_rounds=30, battle_seed=1, attr_override=None,
+                           stargod_space=None, astrolabe_space=None,
+                           stargod_max_steps=6, astrolabe_max_steps=6,
+                           stargod_eval_budget=None, astrolabe_eval_budget=None,
+                           joint_max_rounds=2, joint_eval_budget=1600):
+    """星神槽位重分配 + 星轨闪耀选择的交替坐标搜索。
+
+    每轮先在当前星轨方案下优化星神，再在当前星神方案下优化星轨，
+    直到一轮不再严格提升搜索评分、达到轮数上限或联合评估预算用尽。
+    这是启发式坐标搜索，不宣称两系统联合全局最优。
+    """
+    sg_space = stargod_space or build_stargod_space(stage.get("own_stargod"))
+    ast_space = astrolabe_space or build_astrolabe_space(stage.get("own_astrolabe"))
+    lineup_sids = {str(s) for _, s in state}
+    base_effects = stage.get("own_effects") or {}
+    own_astrolabe = stage.get("own_astrolabe") or {}
+
+    base_sg = stargod_plan_for_lineup(sg_space, lineup_sids) if sg_space else {}
+    base_ast = astrolabe_plan_for_lineup(ast_space, lineup_sids) if ast_space else {}
+    if not base_sg and not any((ast_space.get("sids") or {}).get(sid, {}).get("searchable")
+                               for sid in lineup_sids):
+        return None
+
+    cur_sg = [tuple(x) for x in base_sg]
+    cur_ast = {sid: list(keys) for sid, keys in base_ast.items()}
+
+    def stage_for_sg(ast_plan):
+        st = dict(stage)
+        if ast_space and ast_plan:
+            st["own_effects"] = apply_astrolabe_plan_to_effects(
+                base_effects, own_astrolabe, ast_space, ast_plan, sids=lineup_sids)
+            st["own_astrolabe"] = astrolabe_for_plan(ast_space, ast_plan, sids=lineup_sids)
+        return st
+
+    def stage_for_ast(sg_plan):
+        st = dict(stage)
+        if sg_space and sg_plan:
+            st["own_stargod"] = stargod_for_plan(sg_space, sg_plan, sids=lineup_sids)
+        return st
+
+    # 初始结果（双方都取账号当前配置）
+    init_stage = stage_for_sg(cur_ast)
+    init_stage["own_stargod"] = stargod_for_plan(sg_space, cur_sg, sids=lineup_sids)
+    initial_res = Battle(rules, init_stage, list(state), enemy, policy=policy,
+                         max_rounds=max_rounds, attr_override=attr_override,
+                         seed=battle_seed).score()
+    initial_key = search_key(initial_res)
+    best_key = initial_key
+    best_res = initial_res
+    best_sg_opt, best_ast_opt = None, None
+    total_evals = 0
+    rounds_done = 0
+    improving_rounds = 0
+
+    for _rnd in range(max(0, int(joint_max_rounds))):
+        remaining = (int(joint_eval_budget) - total_evals) if joint_eval_budget is not None else None
+        if remaining is not None and remaining <= 0:
+            break
+        prev_key = best_key
+        rounds_done += 1
+
+        # 1) 固定当前星轨，优化星神
+        sg_opt = optimize_stargod_plan(
+            state, rules, stage_for_sg(cur_ast), enemy, policy=policy,
+            max_rounds=max_rounds, battle_seed=battle_seed,
+            attr_override=attr_override, space=sg_space,
+            max_steps=stargod_max_steps,
+            eval_budget=_cap_eval_budget(stargod_eval_budget, remaining),
+            initial_plan=cur_sg,
+        )
+        if sg_opt:
+            cur_sg = [tuple(x) for x in sg_opt.get("plan") or []]
+            total_evals += int(sg_opt.get("evaluations") or 0)
+
+        remaining = (int(joint_eval_budget) - total_evals) if joint_eval_budget is not None else None
+        ast_opt = None
+        final_res = sg_opt.get("res") if sg_opt else None
+        # 2) 固定当前星神，优化星轨
+        if remaining is None or remaining > 0:
+            ast_opt = optimize_astrolabe_plan(
+                state, rules, stage_for_ast(cur_sg), enemy, policy=policy,
+                max_rounds=max_rounds, battle_seed=battle_seed,
+                attr_override=attr_override, space=ast_space,
+                max_steps=astrolabe_max_steps,
+                eval_budget=_cap_eval_budget(astrolabe_eval_budget, remaining),
+                initial_plan=cur_ast,
+            )
+            if ast_opt:
+                cur_ast = {str(sid): [str(k) for k in (keys or [])]
+                           for sid, keys in (ast_opt.get("plan") or {}).items()}
+                total_evals += int(ast_opt.get("evaluations") or 0)
+                final_res = ast_opt.get("res")
+        if final_res is None:
+            break
+        final_key = search_key(final_res)
+        if final_key >= prev_key:
+            best_key, best_res = final_key, final_res
+            if sg_opt:
+                best_sg_opt = sg_opt
+            if ast_opt:
+                best_ast_opt = ast_opt
+        if final_key <= prev_key:
+            break
+        improving_rounds += 1
+
+    # 若预算在优化过程中用完前还没有任何方案对象，至少给出基线方案审计
+    if best_sg_opt is None and base_sg:
+        best_sg_opt = {
+            "available": True,
+            "plan": [[a, b] for a, b in cur_sg],
+            "res": best_res,
+            "steps": 0,
+            "improved": False,
+            "evaluations": 0,
+            "audit": stargod_plan_audit(sg_space, tuple(cur_sg)),
+        }
+    if best_ast_opt is None and base_ast:
+        best_ast_opt = {
+            "available": True,
+            "plan": {sid: list(keys) for sid, keys in sorted(cur_ast.items())},
+            "res": best_res,
+            "steps": 0,
+            "improved": False,
+            "evaluations": 0,
+            "audit": astrolabe_plan_audit(ast_space, cur_ast, sids=lineup_sids),
+        }
+    return {
+        "available": True,
+        "mode": "alternating",
+        "rounds": rounds_done,
+        "improvingRounds": improving_rounds,
+        "maxRounds": int(joint_max_rounds),
+        "improved": best_key > initial_key,
+        "evaluations": total_evals,
+        "evalBudget": joint_eval_budget,
+        "initialKey": list(initial_key),
+        "finalKey": list(best_key),
+        "res": best_res,
+        "stargod_plan": best_sg_opt,
+        "astrolabe_plan": best_ast_opt,
     }
 
 
@@ -553,6 +719,17 @@ def _profile_meta(args) -> dict:
             "topK": getattr(args, "astrolabe_top_k", None),
             "evalBudget": getattr(args, "astrolabe_eval_budget", None),
             "yuanhunFixed": True,
+        },
+        "jointSearch": {
+            "enabled": bool(getattr(args, "stargod_search", False)
+                            and getattr(args, "astrolabe_search", False)),
+            "maxRounds": getattr(args, "joint_max_rounds", None),
+            "topK": getattr(args, "joint_top_k", None),
+            "evalBudget": getattr(args, "joint_eval_budget", None),
+        },
+        "seedSweep": {
+            "battleSeeds": getattr(args, "battle_seeds", None),
+            "topK": getattr(args, "seed_top_k", None),
         },
         "stargodSearch": {
             "enabled": bool(getattr(args, "stargod_search", False)),
@@ -615,6 +792,12 @@ def main(argv=None):
                     help="只对排前 K 个布阵结果做星轨选择搜索（默认 1）")
     ap.add_argument("--astrolabe-eval-budget", type=int, default=800,
                     help="星轨选择最多评估多少种不同 chance 配置（默认 800）")
+    ap.add_argument("--joint-top-k", type=int, default=None,
+                    help="同时开启星神与星轨搜索时，对排前 K 个布阵结果做交替联合搜索（默认取星神/星轨 top-k 较大值）")
+    ap.add_argument("--joint-max-rounds", type=int, default=2,
+                    help="星神/星轨交替坐标搜索最多几轮（默认 2）")
+    ap.add_argument("--joint-eval-budget", type=int, default=1600,
+                    help="交替联合搜索两系统合计最多评估多少场（默认 1600）")
     ap.add_argument("--astrolabe-file", default=None, help="己方星轨配置 JSON：{sid: {selected: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--yuanhun-file", default=None, help="己方元魂等阶 JSON：{sid: {slots: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [[dealt/taken, 值], ...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
@@ -623,10 +806,23 @@ def main(argv=None):
     ap.add_argument("--restarts", type=int, default=8)
     ap.add_argument("--seed", type=int, default=7, help="搜索起点/扰动随机种子（不影响战斗掷骰）")
     ap.add_argument("--battle-seed", type=int, default=1, help="战斗概率掷骰种子（同种子同布阵可复现）")
+    ap.add_argument("--battle-seeds", default=None,
+                    help="最终候选方案多 seed 复评：逗号分隔 seed 列表（如 1,2,3）；不传则只用 --battle-seed")
+    ap.add_argument("--seed-top-k", type=int, default=3,
+                    help="对排前多少最终候选方案做多 seed 复评（默认 3）")
     ap.add_argument("--max-rounds", type=int, default=30)
     ap.add_argument("--out", default=None)
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+    battle_seeds = None
+    if args.battle_seeds:
+        try:
+            battle_seeds = [int(x.strip()) for x in args.battle_seeds.split(",") if x.strip()]
+        except ValueError:
+            raise SystemExit("--battle-seeds 需要逗号分隔的整数种子，例如 1,2,3")
+        if not battle_seeds:
+            raise SystemExit("--battle-seeds 至少需要一个整数种子")
+    args.battle_seeds = battle_seeds
 
     rules = load_rules()          # sim/models/：一只精灵一个模型文件
     stage = load_stage(args.stage)
@@ -767,45 +963,106 @@ def main(argv=None):
     if args.stargod_search:
         if not stargod_space.get("slots"):
             raise SystemExit("--stargod-search 的 --stargod-file 里没有可重分配的非万变星神槽位")
-        for r in results[:max(0, int(args.stargod_top_k))]:
-            opt = optimize_stargod_plan(
-                r["state"], rules, stage, enemy, policy=args.policy,
-                max_rounds=args.max_rounds, battle_seed=args.battle_seed,
-                attr_override=r.get("attr_override"), space=stargod_space,
-                max_steps=args.stargod_max_steps,
-                eval_budget=args.stargod_eval_budget,
-            )
-            if not opt:
-                continue
-            r["stargod_plan"] = opt
-            if search_key(opt["res"]) > search_key(r["res"]):
-                r["res"] = opt["res"]
-    results.sort(key=lambda x: search_key(x["res"]), reverse=True)
     astrolabe_space = build_astrolabe_space(stage.get("own_astrolabe")) if args.astrolabe_search else None
     if args.astrolabe_search:
         if not astrolabe_space.get("sids"):
             raise SystemExit("--astrolabe-search 的 --astrolabe-file 为空")
-        for r in results[:max(0, int(args.astrolabe_top_k))]:
-            ast_stage = dict(stage)
-            if r.get("stargod_plan") and stargod_space:
-                plan_sg = [tuple(x) for x in r["stargod_plan"].get("plan") or []]
-                ast_stage["own_stargod"] = stargod_for_plan(stargod_space, plan_sg,
-                                                            sids={str(s) for _, s in r["state"]})
-            opt = optimize_astrolabe_plan(
-                r["state"], rules, ast_stage, enemy, policy=args.policy,
+    joint_enabled = bool(args.stargod_search and args.astrolabe_search)
+    joint_top_k = None
+    if joint_enabled:
+        joint_top_k = (args.joint_top_k if args.joint_top_k is not None
+                       else max(1, int(args.stargod_top_k), int(args.astrolabe_top_k)))
+        args.joint_top_k = joint_top_k
+        for r in results[:max(0, int(joint_top_k))]:
+            opt = optimize_joint_loadout(
+                r["state"], rules, stage, enemy, policy=args.policy,
                 max_rounds=args.max_rounds, battle_seed=args.battle_seed,
-                attr_override=r.get("attr_override"), space=astrolabe_space,
-                max_steps=args.astrolabe_max_steps,
-                eval_budget=args.astrolabe_eval_budget,
+                attr_override=r.get("attr_override"),
+                stargod_space=stargod_space, astrolabe_space=astrolabe_space,
+                stargod_max_steps=args.stargod_max_steps,
+                astrolabe_max_steps=args.astrolabe_max_steps,
+                stargod_eval_budget=args.stargod_eval_budget,
+                astrolabe_eval_budget=args.astrolabe_eval_budget,
+                joint_max_rounds=args.joint_max_rounds,
+                joint_eval_budget=args.joint_eval_budget,
             )
             if not opt:
                 continue
-            r["astrolabe_plan"] = opt
+            if opt.get("stargod_plan"):
+                r["stargod_plan"] = opt["stargod_plan"]
+            if opt.get("astrolabe_plan"):
+                r["astrolabe_plan"] = opt["astrolabe_plan"]
+            r["joint_loadout"] = {
+                "mode": opt.get("mode"),
+                "rounds": opt.get("rounds"),
+                "improvingRounds": opt.get("improvingRounds"),
+                "maxRounds": opt.get("maxRounds"),
+                "improved": bool(opt.get("improved")),
+                "evaluations": opt.get("evaluations"),
+                "evalBudget": opt.get("evalBudget"),
+                "initialKey": opt.get("initialKey"),
+                "finalKey": opt.get("finalKey"),
+            }
             if search_key(opt["res"]) > search_key(r["res"]):
                 r["res"] = opt["res"]
-    results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+        results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+    else:
+        if args.stargod_search:
+            for r in results[:max(0, int(args.stargod_top_k))]:
+                opt = optimize_stargod_plan(
+                    r["state"], rules, stage, enemy, policy=args.policy,
+                    max_rounds=args.max_rounds, battle_seed=args.battle_seed,
+                    attr_override=r.get("attr_override"), space=stargod_space,
+                    max_steps=args.stargod_max_steps,
+                    eval_budget=args.stargod_eval_budget,
+                )
+                if not opt:
+                    continue
+                r["stargod_plan"] = opt
+                if search_key(opt["res"]) > search_key(r["res"]):
+                    r["res"] = opt["res"]
+        results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+        if args.astrolabe_search:
+            for r in results[:max(0, int(args.astrolabe_top_k))]:
+                ast_stage = dict(stage)
+                if r.get("stargod_plan") and stargod_space:
+                    plan_sg = [tuple(x) for x in r["stargod_plan"].get("plan") or []]
+                    ast_stage["own_stargod"] = stargod_for_plan(stargod_space, plan_sg,
+                                                                sids={str(s) for _, s in r["state"]})
+                opt = optimize_astrolabe_plan(
+                    r["state"], rules, ast_stage, enemy, policy=args.policy,
+                    max_rounds=args.max_rounds, battle_seed=args.battle_seed,
+                    attr_override=r.get("attr_override"), space=astrolabe_space,
+                    max_steps=args.astrolabe_max_steps,
+                    eval_budget=args.astrolabe_eval_budget,
+                )
+                if not opt:
+                    continue
+                r["astrolabe_plan"] = opt
+                if search_key(opt["res"]) > search_key(r["res"]):
+                    r["res"] = opt["res"]
+        results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+
+    # 最终候选多 seed 复评：只对排在前面的方案重跑，按稳健键重新排序
+    if battle_seeds:
+        sweep_top = max(0, min(int(args.seed_top_k), len(results)))
+        for r in results[:sweep_top]:
+            per_seed = []
+            for sd in battle_seeds:
+                res_sd = evaluate_result_with_plans(
+                    r, sd, rules, stage, enemy, policy=args.policy,
+                    max_rounds=args.max_rounds,
+                    stargod_space=stargod_space, astrolabe_space=astrolabe_space,
+                )
+                per_seed.append({"seed": sd, **_seed_res_summary(res_sd)})
+            r["seed_sweep"] = summarize_seed_sweep(battle_seeds, per_seed)
+        results.sort(key=robust_search_key, reverse=True)
     if not args.quiet:
         for r in results:
+            if r.get("joint_loadout"):
+                jl = r["joint_loadout"]
+                print(f"星神/星轨交替（{r['tag']}）：{jl.get('rounds')} 轮，"
+                      f"提升 {jl.get('improvingRounds')} 轮，合计评估 {jl.get('evaluations')} 场")
             if r.get("stargod_plan"):
                 sp = r["stargod_plan"]
                 print(f"星神重配（{r['tag']}）：移动 {sp['audit']['movedCount']} 槽，"
@@ -814,6 +1071,10 @@ def main(argv=None):
                 ap = r["astrolabe_plan"]
                 print(f"星轨闪耀（{r['tag']}）：调整 {ap['audit']['changedCount']} 只，"
                       f"步数 {ap['steps']}，评估 {ap['evaluations']} 场")
+            if r.get("seed_sweep"):
+                agg = r["seed_sweep"]["aggregate"]
+                print(f"多 seed 复评（{r['tag']}）：胜 {agg['winCount']}/{agg['count']}，"
+                      f"均分 {agg['scoreMean']:.2f}，最低 {agg['scoreMin']:.2f}")
         print()
         print("=" * 64)
         total_calls = sum(r.get("calls", 0) for r in results)
@@ -874,6 +1135,8 @@ def main(argv=None):
                 "stargod_search": sg_out,
                 "astrolabe": lineup_astrolabe_config(r["state"], result_own_astrolabe),
                 "astrolabe_search": ast_out,
+                "joint_loadout": r.get("joint_loadout"),
+                "seed_sweep": r.get("seed_sweep"),
                 "yuanhun": lineup_yuanhun_config(r["state"], own_yuanhun),
                 "yuanhun_search": {
                     "mode": "fixed",
@@ -886,6 +1149,8 @@ def main(argv=None):
             "policy": args.policy,
             "seed": args.seed,
             "battle_seed": args.battle_seed,
+            "battle_seeds": battle_seeds,
+            "seed_sweep_top_k": int(args.seed_top_k) if battle_seeds else None,
             "restarts": args.restarts,
             "pool": pool,
             "slots": slots,
@@ -915,6 +1180,21 @@ def main(argv=None):
                 },
                 "unmodeled": list(ASTROLABE_SEARCH_UNMODELED),
             },
+            "joint_search": {
+                "enabled": joint_enabled,
+                "mode": "alternating" if joint_enabled else "off",
+                "maxRounds": int(args.joint_max_rounds) if joint_enabled else None,
+                "topK": joint_top_k if joint_enabled else None,
+                "evalBudget": int(args.joint_eval_budget) if joint_enabled else None,
+                "note": ("星神与星轨交替坐标搜索，整轮不再严格提升、达到轮数上限或联合预算即停；"
+                         "属于启发式搜索，不宣称两系统联合全局最优"),
+            },
+            "seed_sweep": {
+                "enabled": bool(battle_seeds),
+                "seeds": battle_seeds,
+                "topK": int(args.seed_top_k) if battle_seeds else None,
+                "ranking": "winCount > scoreMin > scoreMean > damageMean > -heartMean" if battle_seeds else None,
+            },
             "results": out_results,
         }
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -925,13 +1205,114 @@ def main(argv=None):
     return 0
 
 
+def _seed_res_summary(res: dict) -> dict:
+    return {
+        "winner": res.get("winner"),
+        "score": res.get("score"),
+        "survive_a": res.get("survive_a"),
+        "alive_a": res.get("alive_a"),
+        "alive_b": res.get("alive_b"),
+        "rounds": res.get("rounds"),
+        "heart": res.get("heart"),
+        "damage_dealt_a": res.get("damage_dealt_a"),
+        "a_hp_frac": res.get("a_hp_frac"),
+        "b_hp_frac": res.get("b_hp_frac"),
+    }
+
+
+def summarize_seed_sweep(seeds: list[int], per_seed: list[dict]) -> dict:
+    scores = [float(p.get("score") or 0.0) for p in per_seed]
+    damages = [float(p.get("damage_dealt_a") or 0.0) for p in per_seed]
+    hearts = [float(p.get("heart") or 0.0) for p in per_seed]
+    wins = sum(1 for p in per_seed if p.get("winner") == "A")
+    score_mean = round(sum(scores) / len(scores), 6) if scores else 0.0
+    damage_mean = round(sum(damages) / len(damages), 6) if damages else 0.0
+    heart_mean = round(sum(hearts) / len(hearts), 6) if hearts else 0.0
+    score_min = round(min(scores), 6) if scores else 0.0
+    score_max = round(max(scores), 6) if scores else 0.0
+    aggregate = {
+        "count": len(per_seed),
+        "winCount": wins,
+        "scoreMean": score_mean,
+        "scoreMin": score_min,
+        "scoreMax": score_max,
+        "damageMean": damage_mean,
+        "heartMean": heart_mean,
+        "robustKey": [wins, score_min, score_mean, damage_mean, -heart_mean],
+    }
+    return {"seeds": list(seeds), "perSeed": per_seed, "aggregate": aggregate}
+
+
+def robust_search_key(r: dict) -> tuple:
+    sweep = r.get("seed_sweep")
+    if isinstance(sweep, dict):
+        agg = sweep.get("aggregate") or {}
+        return (int(agg.get("winCount") or 0), float(agg.get("scoreMin") or 0.0),
+                float(agg.get("scoreMean") or 0.0), float(agg.get("damageMean") or 0.0),
+                -float(agg.get("heartMean") or 0.0))
+    res = r.get("res") or {}
+    score = float(res.get("score") or 0.0)
+    return (1 if res.get("winner") == "A" else 0, score, score,
+            float(res.get("damage_dealt_a") or 0.0), -float(res.get("heart") or 0.0))
+
+
+def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
+                               enemy, policy: str = "kill", max_rounds: int = 30,
+                               stargod_space: dict | None = None,
+                               astrolabe_space: dict | None = None) -> dict:
+    """按结果最终星神/星轨方案与给定 battle seed 重跑一场战斗。"""
+    st = dict(stage)
+    lineup_sids = {str(s) for _, s in r["state"]}
+    if r.get("stargod_plan") and stargod_space:
+        plan_sg = [tuple(x) for x in r["stargod_plan"].get("plan") or []]
+        st["own_stargod"] = stargod_for_plan(stargod_space, plan_sg, sids=lineup_sids)
+    if r.get("astrolabe_plan") and astrolabe_space:
+        plan_ast = r["astrolabe_plan"].get("plan") or {}
+        st["own_effects"] = apply_astrolabe_plan_to_effects(
+            stage.get("own_effects") or {}, stage.get("own_astrolabe") or {},
+            astrolabe_space, plan_ast, sids=lineup_sids)
+        st["own_astrolabe"] = astrolabe_for_plan(astrolabe_space, plan_ast, sids=lineup_sids)
+    return Battle(rules, st, list(r["state"]), enemy, policy=policy,
+                  max_rounds=max_rounds, attr_override=r.get("attr_override"),
+                  seed=seed).score()
+
+
 def solution_verdict(results: list[dict]) -> dict:
     """汇总搜索是否找到满足关卡胜利条件的布阵。
 
     注意：求解器是启发式搜索，``no_solution_found`` 只表示在本轮候选池、
     模型、敌方配置、种子与重启次数下没有找到 ``winner == "A"`` 的布阵，
-    不等同于数学证明该关无解；需要结合多 seed/完整枚举或规则审计判断。
+    不等同于数学证明该关无解；有 ``seed_sweep`` 复评结果时，只有复评的全部
+    seed 都胜利才记为 solved，部分 seed 可胜会明确标注为未稳健复现。
     """
+    swept = [r for r in results if isinstance(r.get("seed_sweep"), dict)]
+    if swept:
+        robust = [r for r in swept
+                  if (r["seed_sweep"].get("aggregate") or {}).get("winCount", 0)
+                  == len(r["seed_sweep"].get("seeds") or [])
+                  and len(r["seed_sweep"].get("seeds") or []) > 0]
+        if robust:
+            return {
+                "solution_found": True,
+                "verdict": "solved",
+                "note": "至少一个候选方案在复评的全部 battle seed 下满足胜利条件。",
+            }
+        partial = [r for r in swept
+                   if (r["seed_sweep"].get("aggregate") or {}).get("winCount", 0) > 0]
+        if partial:
+            return {
+                "solution_found": False,
+                "verdict": "no_solution_found",
+                "note": ("部分复评 seed 下可胜，但未在全部复评 seed 下复现，不能当作稳健过关；"
+                         "也可能是其他布阵未进入复评范围或启发式搜索未覆盖，仍需复核。"),
+            }
+        return {
+            "solution_found": False,
+            "verdict": "no_solution_found",
+            "note": ("本轮搜索在复评的全部 seed 下均未找到满足胜利条件的布阵；"
+                     "可能是模型/候选池/敌方满配假设下本身无解，也可能是启发式搜索未覆盖，"
+                     "不能直接当作已证明无解，也不能发挑战。"),
+        }
     found = any((r.get("res") or {}).get("winner") == "A" for r in results)
     if found:
         return {

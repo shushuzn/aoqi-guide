@@ -4864,6 +4864,8 @@ def main() -> int:
     test_confirm_stargod_plan()
     test_astrolabe_search()
     test_confirm_astrolabe_plan()
+    test_joint_loadout_search()
+    test_seed_sweep()
     test_loadout_and_chance_stats()
     test_seeded_chance_rolls()
 
@@ -5885,6 +5887,236 @@ def test_confirm_astrolabe_plan():
             raised = str(e)
         check("confirm 星轨方案: 缺星轨文件时拒绝应用方案",
               "--astrolabe-file" in raised, raised)
+
+
+
+def _joint_test_data():
+    astro, effects = _astro_test_data()
+    own_sg = {
+        "t2": [{"index": 0, "defineId": 1, "name": "命魂", "level": 8, "quality": 5,
+                "changeable": False, "starGodType": 5}],
+        "t3": [{"index": 0, "defineId": 2, "name": "气吞山河", "level": 8, "quality": 5,
+                "changeable": False, "starGodType": 4}],
+    }
+    return astro, effects, own_sg
+
+
+def test_joint_loadout_search():
+    """星神/星轨交替坐标搜索：双系统均提升、轮数/预算上限、与 confirm 联合方案重算一致。"""
+    import confirm as confirm_mod
+    from loadout import apply_astrolabe_plan_to_effects, build_astrolabe_space
+    from stargod import build_stargod_space
+    astro, effects, own_sg = _joint_test_data()
+    trules = {"spirits": {"t2": _astro_test_spec("神平衡"), "e": _astro_test_spec("神平衡")}}
+    stage = {"own_astrolabe": astro, "own_effects": effects, "own_stargod": own_sg}
+    sg_space = build_stargod_space(own_sg)
+    ast_space = build_astrolabe_space(astro)
+    opt = solve_mod.optimize_joint_loadout(
+        [(0, "t2")], trules, stage, [(4, "e")], max_rounds=1, battle_seed=1,
+        stargod_space=sg_space, astrolabe_space=ast_space,
+        stargod_max_steps=2, astrolabe_max_steps=2,
+        stargod_eval_budget=300, astrolabe_eval_budget=300,
+        joint_max_rounds=2, joint_eval_budget=500,
+    )
+    check("联合搜索: 交替搜索同时改进星神与星轨",
+          bool(opt and opt["improved"] and opt["mode"] == "alternating"
+               and opt["rounds"] >= 1 and opt["improvingRounds"] >= 1
+               and opt["stargod_plan"]["audit"]["movedCount"] >= 1
+               and opt["astrolabe_plan"]["audit"]["changedPets"] == ["t2"]),
+          str(opt and {k: opt.get(k) for k in
+                       ("rounds", "improvingRounds", "evaluations")}))
+    base_res = Battle(trules, stage, [(0, "t2")], [(4, "e")], max_rounds=1, seed=1).score()
+    check("联合搜索: 联合方案得分/伤害高于初始方案",
+          opt["res"]["damage_dealt_a"] > base_res["damage_dealt_a"]
+          and solve_mod.search_key(opt["res"]) > solve_mod.search_key(base_res),
+          f"{opt['res']['damage_dealt_a']} vs {base_res['damage_dealt_a']}")
+    check("联合搜索: 合计评估不超过联合预算",
+          opt["evaluations"] <= 500, str(opt["evaluations"]))
+    tight = solve_mod.optimize_joint_loadout(
+        [(0, "t2")], trules, stage, [(4, "e")], max_rounds=1, battle_seed=1,
+        stargod_space=sg_space, astrolabe_space=ast_space,
+        joint_max_rounds=2, joint_eval_budget=1,
+    )
+    check("联合搜索: joint-eval-budget 严格限制合计评估数",
+          bool(tight and tight["evaluations"] <= 1), str(tight and tight["evaluations"]))
+
+    # 用 confirm 的双方案入口重算，应复现联合搜索的最终结果
+    sg_mapping, sg_audit = confirm_mod.apply_stargod_plan(
+        sg_space, [(0, "t2")], opt["stargod_plan"]["plan"], label="联合星神")
+    ast_mapping, ast_audit = confirm_mod.apply_astrolabe_plan(
+        ast_space, [(0, "t2")], opt["astrolabe_plan"]["plan"], label="联合星轨")
+    new_eff = apply_astrolabe_plan_to_effects(
+        effects, astro, ast_space, opt["astrolabe_plan"]["plan"], sids={"t2"})
+    confirm_res, _ = confirm_mod.evaluate(
+        {"enemy": [{"cell": 4, "sid": "e"}]}, [(0, "t2")], {}, {}, trules, 1,
+        stargods=sg_mapping, effects=new_eff, seed=1)
+    check("联合搜索: confirm 同时应用星神+星轨方案重算结果一致",
+          sg_audit["movedCount"] >= 1 and ast_audit["changedPets"] == ["t2"]
+          and confirm_res["damage_dealt_a"] == opt["res"]["damage_dealt_a"]
+          and confirm_res["score"] == opt["res"]["score"]
+          and confirm_res["winner"] == opt["res"]["winner"],
+          f"{confirm_res['score']} vs {opt['res']['score']}")
+
+    # CLI：同时开启 --stargod-search 与 --astrolabe-search 时走交替联合搜索
+    with tempfile.TemporaryDirectory() as td:
+        sg_path = os.path.join(td, "stargods.json")
+        ast_path = os.path.join(td, "astrolabe.json")
+        eff_path = os.path.join(td, "effects.json")
+        out = os.path.join(td, "joint.json")
+        with open(sg_path, "w", encoding="utf-8") as f:
+            json.dump({"318877": own_sg["t2"], "318792": own_sg["t3"]}, f, ensure_ascii=False)
+        cli_astro = {sid: json.loads(json.dumps(astro["t2"])) for sid in ("318877", "318792")}
+        cli_eff = {sid: json.loads(json.dumps(effects["t2"])) for sid in ("318877", "318792")}
+        with open(ast_path, "w", encoding="utf-8") as f:
+            json.dump(cli_astro, f, ensure_ascii=False)
+        with open(eff_path, "w", encoding="utf-8") as f:
+            json.dump(cli_eff, f, ensure_ascii=False)
+        rc = solve_mod.main([
+            "--own", "318877,318792", "--slots", "1", "--restarts", "0",
+            "--max-rounds", "1", "--battle-seed", "1",
+            "--stargod-file", sg_path, "--astrolabe-file", ast_path,
+            "--effects-file", eff_path, "--stargod-search", "--astrolabe-search",
+            "--joint-max-rounds", "1", "--joint-eval-budget", "200",
+            "--out", out, "--quiet",
+        ])
+        d = json.load(open(out, encoding="utf-8"))
+        res0 = d["results"][0] if d["results"] else {}
+        check("联合搜索: CLI 双开关走交替模式并写入联合审计/双方案",
+              rc == 0 and d["joint_search"]["enabled"] is True
+              and d["joint_search"]["mode"] == "alternating"
+              and d["profile"]["jointSearch"]["enabled"] is True
+              and d["profile"]["jointSearch"]["topK"] == d["joint_search"]["topK"]
+              and res0.get("joint_loadout") is not None
+              and res0["joint_loadout"]["mode"] == "alternating"
+              and res0["joint_loadout"]["evaluations"] <= 200
+              and res0.get("stargod_search") is not None
+              and res0.get("astrolabe_search") is not None,
+              str(d.get("joint_search")))
+
+    # confirm.py CLI 同时传入星神与星轨方案时联合重算并输出两份审计
+    pool = {"318877", "318792", "316429", "316740", "318875", "316481", "317791"}
+    spec_line = "0:318877,1:318792,2:316429,4:316740,5:318875,7:316481,8:317791"
+    with tempfile.TemporaryDirectory() as td:
+        own_path = os.path.join(td, "own.json")
+        sg_path = os.path.join(td, "stargods.json")
+        ast_path = os.path.join(td, "astrolabe.json")
+        eff_path = os.path.join(td, "effects.json")
+        sg_plan_path = os.path.join(td, "sg-plan.json")
+        ast_plan_path = os.path.join(td, "ast-plan.json")
+        out = os.path.join(td, "confirm.json")
+        with open(own_path, "w", encoding="utf-8") as f:
+            json.dump({"own_pool": sorted(pool)}, f)
+        sg_data = {sid: json.loads(json.dumps(own_sg["t2"])) for sid in sorted(pool)}
+        cli_astro = {sid: json.loads(json.dumps(astro["t2"])) for sid in sorted(pool)}
+        cli_eff = {sid: json.loads(json.dumps(effects["t2"])) for sid in sorted(pool)}
+        with open(sg_path, "w", encoding="utf-8") as f:
+            json.dump(sg_data, f, ensure_ascii=False)
+        with open(ast_path, "w", encoding="utf-8") as f:
+            json.dump(cli_astro, f, ensure_ascii=False)
+        with open(eff_path, "w", encoding="utf-8") as f:
+            json.dump(cli_eff, f, ensure_ascii=False)
+        with open(sg_plan_path, "w", encoding="utf-8") as f:
+            json.dump({"all": [[f"{sid}#0", f"{sid}#0"] for sid in sorted(pool)]}, f)
+        with open(ast_plan_path, "w", encoding="utf-8") as f:
+            json.dump({"all": {sid: ["2:1:70"] for sid in sorted(pool)}}, f,
+                      ensure_ascii=False)
+        rc2 = confirm_mod.main([
+            "--stages", "wanhua1", "--own-file", own_path, "--lineup", spec_line,
+            "--stargod-file", sg_path, "--stargod-plan-file", sg_plan_path,
+            "--astrolabe-file", ast_path, "--effects-file", eff_path,
+            "--astrolabe-plan-file", ast_plan_path, "--battle-seed", "1",
+            "--out", out, "--quiet",
+        ])
+        cd = json.load(open(out, encoding="utf-8"))
+        crow = cd["stages"][0]
+        check("联合搜索: confirm 同时应用两份方案文件并输出双审计",
+              rc2 in (0, 2, 3)
+              and crow["stargod_plan"]["used"] is True
+              and crow["astrolabe_plan"]["used"] is True
+              and crow["astrolabe_plan"]["audit"]["changedCount"] == len(pool)
+              and all(x["selected"] and x["selected"][0]["defineId"] == 70
+                      for x in crow["astrolabe"])
+              and cd["stargod_plan_file"] == os.path.abspath(sg_plan_path)
+              and cd["astrolabe_plan_file"] == os.path.abspath(ast_plan_path),
+              str(crow.get("astrolabe_plan", {}).get("audit", {}).get("changedCount")))
+
+
+def test_seed_sweep():
+    """多 seed 复评：聚合 mean/min/winCount、稳健排序键、部分 seed 可胜不记为 solved、CLI 输出。"""
+    from solve import robust_search_key, solution_verdict, summarize_seed_sweep
+    per = [
+        {"seed": 1, "winner": "A", "score": 20.0, "damage_dealt_a": 1000.0, "heart": -1.0},
+        {"seed": 2, "winner": "B", "score": 0.0, "damage_dealt_a": 500.0, "heart": -2.0},
+    ]
+    sw = summarize_seed_sweep([1, 2], per)
+    agg = sw["aggregate"]
+    check("多 seed 复评: 聚合计数/均值/最低分/稳健键",
+          agg["count"] == 2 and agg["winCount"] == 1
+          and agg["scoreMean"] == 10.0 and agg["scoreMin"] == 0.0
+          and agg["scoreMax"] == 20.0 and agg["damageMean"] == 750.0
+          and agg["robustKey"] == [1, 0.0, 10.0, 750.0, 1.5],
+          str(agg))
+    r_partial = {"res": per[0], "seed_sweep": sw}
+    check("多 seed 复评: 部分 seed 可胜不判 solved",
+          robust_search_key(r_partial) == (1, 0.0, 10.0, 750.0, 1.5)
+          and solution_verdict([r_partial])["solution_found"] is False
+          and "未在全部" in solution_verdict([r_partial])["note"],
+          str(solution_verdict([r_partial])))
+    per_all = [dict(x, winner="A", score=10.0) for x in per]
+    sw_all = summarize_seed_sweep([1, 2], per_all)
+    r_all = {"res": per_all[0], "seed_sweep": sw_all}
+    check("多 seed 复评: 全部 seed 可胜才判 solved",
+          solution_verdict([r_all])["solution_found"] is True
+          and solution_verdict([r_all])["verdict"] == "solved",
+          str(solution_verdict([r_all])))
+    # 稳健排序：胜场多/最低分高者优先
+    r_bad = {"res": per[0], "seed_sweep": summarize_seed_sweep([1, 2], [
+        dict(per[0], score=20.0), dict(per[1], score=0.0)])}
+    r_good = {"res": per[0], "seed_sweep": summarize_seed_sweep([1, 2], [
+        dict(per[0], score=5.0), dict(per[0], score=5.0)])}
+    check("多 seed 复评: 按稳健键排序（全胜优先于部分胜）",
+          robust_search_key(r_good) > robust_search_key(r_bad),
+          f"{robust_search_key(r_good)} vs {robust_search_key(r_bad)}")
+
+    astro, effects = _astro_test_data()
+    with tempfile.TemporaryDirectory() as td:
+        ast_path = os.path.join(td, "astrolabe.json")
+        eff_path = os.path.join(td, "effects.json")
+        out = os.path.join(td, "sweep.json")
+        cli_astro = {sid: json.loads(json.dumps(astro["t2"])) for sid in ("318877", "318792")}
+        cli_eff = {sid: json.loads(json.dumps(effects["t2"])) for sid in ("318877", "318792")}
+        with open(ast_path, "w", encoding="utf-8") as f:
+            json.dump(cli_astro, f, ensure_ascii=False)
+        with open(eff_path, "w", encoding="utf-8") as f:
+            json.dump(cli_eff, f, ensure_ascii=False)
+        rc = solve_mod.main([
+            "--own", "318877,318792", "--slots", "1", "--restarts", "0",
+            "--max-rounds", "1", "--battle-seed", "1",
+            "--astrolabe-file", ast_path, "--effects-file", eff_path,
+            "--astrolabe-search", "--astrolabe-max-steps", "1",
+            "--battle-seeds", "1,2,3", "--seed-top-k", "2", "--out", out, "--quiet",
+        ])
+        d = json.load(open(out, encoding="utf-8"))
+        swept = [r for r in d["results"] if r.get("seed_sweep")]
+        first = swept[0] if swept else {}
+        check("多 seed 复评: CLI 输出 battle_seeds/seed_sweep 与逐 seed 汇总",
+              rc == 0 and d["battle_seeds"] == [1, 2, 3]
+              and d["seed_sweep"]["enabled"] is True
+              and d["profile"]["seedSweep"]["battleSeeds"] == [1, 2, 3]
+              and len(swept) == min(2, len(d["results"]))
+              and len(first["seed_sweep"]["perSeed"]) == 3
+              and [x["seed"] for x in first["seed_sweep"]["perSeed"]] == [1, 2, 3]
+              and first["seed_sweep"]["aggregate"]["count"] == 3,
+              str(d.get("seed_sweep")))
+        raised = ""
+        try:
+            solve_mod.main([
+                "--own", "318877,318792", "--slots", "1", "--restarts", "0",
+                "--max-rounds", "1", "--battle-seeds", "1,x", "--quiet",
+            ])
+        except SystemExit as e:
+            raised = str(e)
+        check("多 seed 复评: 拒绝非法 --battle-seeds", "--battle-seeds" in raised, raised)
 
 if __name__ == "__main__":
     raise SystemExit(main())

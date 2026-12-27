@@ -24,6 +24,10 @@ python3 sim/solve.py --own-file my_box.json     # ["sid", ...] 或 {"own_pool": 
 python3 sim/solve.py --out /tmp/solve.json
 python3 sim/solve.py --stargod-file stargods.json --stargod-search --stargod-max-steps 4   # 星神槽位重分配搜索（默认关闭）
 python3 sim/solve.py --astrolabe-file astrolabe.json --effects-file effects.json     --astrolabe-search --astrolabe-max-steps 4   # 星轨闪耀选择搜索（默认关闭）
+python3 sim/solve.py --stargod-file stargods.json --astrolabe-file astrolabe.json \
+    --effects-file effects.json --stargod-search --astrolabe-search \
+    --joint-max-rounds 2 --joint-eval-budget 1600   # 星神+星轨交替联合搜索（两开关同时开启时自动启用）
+python3 sim/solve.py --battle-seeds 1,2,3 --seed-top-k 3   # 最终候选多 seed 复评（默认关闭）
 python3 tests/test_sim.py         # 自测：模型文件完整性 + 引擎断言 + 求解器断言
 ```
 
@@ -156,7 +160,9 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
   - 战斗接入：先扣除 `effects.json` 中原 `astrolabe` 来源的 `chance`，再加入新选中星迹概率属性，保留元魂等阶/专属及其他来源的 `chance`/`mods`，避免重复叠加；面板六维不重算。
   - 结果写入顶层 `astrolabe_search`（空间摘要、`yuanhunSearch.mode=fixed` 说明、`unmodeled`）、`results[].astrolabe_search`（步数/评估场数/方案/审计）与 `results[].astrolabe`（最终选中星迹与 chance）；`profile.astrolabeSearch` 记录开关与参数；`--astrolabe-fixed` 可显式保持原配置。
   - 元魂等阶/专属（`jobId`/`jobLevel`/`exclusiveId`）绑定账号与精灵，当前无可搜索的跨精灵重分配变量，保持固定输入并保留原有 chance/mods；星迹文本中的非概率效果、六维属性与未点亮星迹未纳入模型，均写入审计。星神搜索与星轨搜索是依次执行的坐标搜索，不宣称联合最优。
-  - 确认支持：`confirm.py --astrolabe-file ... --effects-file ... --astrolabe-plan-file <solve输出> [--astrolabe-plan-index N]` 会校验方案覆盖该关全部有星轨数据的精灵、星迹键存在且不超过上限，按方案替换 `effects` 后重算，并输出 `stages[].astrolabe_plan` 审计与最终 `stages[].astrolabe`。
+  - 确认支持：`confirm.py --astrolabe-file ... --effects-file ... --astrolabe-plan-file <solve输出> [--astrolabe-plan-index N]` 会校验方案覆盖该关全部有星轨数据的精灵、星迹键存在且不超过上限，按方案替换 `effects` 后重算，并输出 `stages[].astrolabe_plan` 审计与最终 `stages[].astrolabe`。`confirm.py` 可同时传入 `--stargod-plan-file` 与 `--astrolabe-plan-file`，按两套方案联合重算并分别输出 `stages[].stargod_plan` / `stages[].astrolabe_plan` 与最终 `star_gods` / `astrolabe`。
+- **星神+星轨交替联合搜索（同时开启 `--stargod-search` 与 `--astrolabe-search` 时自动启用）**：对排前 `--joint-top-k`（默认取星神/星轨 top-k 较大值）个布阵结果，每轮先在当前星轨方案下优化星神，再在当前星神方案下优化星轨；整轮不再严格提升、达到 `--joint-max-rounds`（默认 2）或 `--joint-eval-budget`（默认 1600 场合计）即停。结果在顶层写入 `joint_search`（开关/轮数/预算/口径说明）、`results[].joint_loadout`（实际轮数/提升轮数/合计评估/初始与最终评分键）与 `profile.jointSearch`，最终配置仍由 `results[].stargod_search` / `results[].astrolabe_search` 及 `star_gods` / `astrolabe` 输出。该流程是启发式坐标搜索，不宣称两系统联合全局最优。
+- **多 seed 复评（`--battle-seeds 1,2,3`，默认关闭）**：搜索完成后对排前 `--seed-top-k`（默认 3）个最终候选方案按给定 seed 列表（保留传入顺序、可重复）逐场重跑，`results[].seed_sweep` 输出 `seeds`、`perSeed`（每个 seed 的胜负/得分/存活/伤害等摘要）与 `aggregate`（胜场数、均分、最低分、最高分、平均伤害、平均心象与稳健键）；随后按 `winCount > scoreMin > scoreMean > damageMean > -heartMean` 重新排序。顶层写入 `battle_seeds`、`seed_sweep_top_k`、`seed_sweep` 与 `profile.seedSweep`。启用复评后 `solution_found` 只在复评的全部 seed 均胜利时记为 `solved`；仅部分 seed 可胜会在 `verdict_note` 中明确标注未稳健复现。
 - **无解/未找到可行解**：`solve.py` 输出 `solution_found`、`verdict`（`solved` / `no_solution_found`）与 `verdict_note`；未找到 `winner == "A"` 的布阵时明确标为 `no_solution_found`，提示可能是当前模型/候选池/敌方满配假设下无解，或启发式搜索未覆盖，不把它当作已证明无解，也不允许据此发起挑战；`confirm.py` 仍判定 `failed`。
 - 求解结果会带完整养成配置：`results[].star_gods`（星神槽位/已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；顶层 `battle_seed` 记录战斗掷骰种子，`profile` 记录各输入文件路径与 sha256，便于复现。`confirm.py` 同样支持 `--astrolabe-file`、`--yuanhun-file`、`--effects-file`、`--battle-seed`，并在汇总结果里输出 `battle_seed` 与每关配置；支持 `--stargod-plan-file`（`solve.py --out` 输出，或 `{关卡id|all: [[slotKey, copyId], ...]}`；配合 `--stargod-plan-index` 选择 solve 输出中第几个带方案结果）按星神搜索方案重算，校验方案覆盖该关布阵全部非万变槽、副本不重复与同类约束，并在 `stages[].stargod_plan` 输出审计、`stages[].star_gods` 输出最终配置。
 - **星神配置搜索（`--stargod-search`，默认关闭）**：开启后对排前 `--stargod-top-k`（默认 1）个布阵结果，在固定布阵上用局部搜索重分配星神槽位（`--stargod-max-steps` 默认 6，`--stargod-eval-budget` 默认最多评估 800 种不同效果配置，达到预算即停止）：
