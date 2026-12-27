@@ -84,9 +84,11 @@ def test_observed_statuses_and_replay_cli():
     td = tempfile.mkdtemp()
     cand_path = os.path.join(td, "claims.json")
     raw_path = os.path.join(td, "probes.json")
+    owned_path = os.path.join(td, "owned.json")
     out_path = os.path.join(td, "check.json")
     write(cand_path, {"candidates": make_candidates()})
     write(raw_path, {"probes": make_probes()})
+    write(owned_path, {"pets": [{"raceId": 4368, "name": "[星迹]终神无暗·尤列尔"}]})
     try:
         mod.assert_outside_repo(os.path.join(ROOT, "claim-check.json"))
     except ValueError:
@@ -95,7 +97,8 @@ def test_observed_statuses_and_replay_cli():
         raise AssertionError("仓库内输出应拒绝")
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        rc = mod.main(["--candidates", cand_path, "--raw-probes", raw_path, "--out", out_path])
+        rc = mod.main(["--candidates", cand_path, "--raw-probes", raw_path,
+                       "--owned", owned_path, "--out", out_path])
     assert rc == 0
     result = json.load(open(out_path, encoding="utf-8"))
     assert result["schema"] == "aoqi-claim-check/1"
@@ -103,11 +106,32 @@ def test_observed_statuses_and_replay_cli():
     summary = result["summary"]
     assert summary == {"checked": 12, "claimable": 5, "notReady": 7, "alreadyObtained": 0,
                        "unsupported": 0, "errors": 0}, summary
+    assert result["evolutionSummary"] == {
+        "checked": 12, "withEvoConfig": 10, "predecessorOwned": 1, "predecessorMissing": 9,
+        "unknownOwnership": 0, "directOneLevelAvailable": 10, "canEvolveInheritNow": 1,
+    }, result["evolutionSummary"]
     by_name = {c["name"]: c for c in result["candidates"]}
-    assert by_name["[灵初]万圣奇境·卡拉"]["claimable"] is True
-    assert by_name["[灵初]万圣奇境·卡拉"]["evidence"]["hasUnlocked"] is True
-    assert "开启进化" in by_name["[灵初]万圣奇境·卡拉"]["reason"]
-    assert "不是普通奖励的「领取」按钮" in by_name["[灵初]万圣奇境·卡拉"]["reason"]
+    kala = by_name["[灵初]万圣奇境·卡拉"]
+    assert kala["claimable"] is True
+    assert kala["evidence"]["hasUnlocked"] is True
+    assert "开启进化" in kala["reason"]
+    assert "不是普通奖励的「领取」按钮" in kala["reason"]
+    assert "直接领取1只1级" in kala["reason"] and "未拥有前置形态" in kala["reason"]
+    assert kala["evolution"]["required"][0]["raceId"] == 5886
+    assert kala["evolution"]["required"][0]["name"] == "[神运]万圣绮夜·卡拉"
+    assert kala["evolution"]["required"][0]["owned"] is False
+    assert kala["evolution"]["canEvolveInheritNow"] is False
+    assert kala["evolution"]["directOneLevelAvailable"] is True
+    uriel = by_name["[灵初]寂暗神终·尤列尔"]
+    assert uriel["evolution"]["predecessorOwned"] is True
+    assert uriel["evolution"]["canEvolveInheritNow"] is True
+    assert uriel["evolution"]["required"][0]["inherit"] == "partial"
+    assert "放入 [星迹]终神无暗·尤列尔 进化（仅继承部分养成）" in uriel["evolution"]["recommendedPath"]
+    assert "也可直接领取1只1级" in uriel["evolution"]["recommendedPath"]
+    zhuge = by_name["[灵初]谋定千算·诸葛亮"]
+    assert zhuge["evolution"]["targetRace"] == 6575
+    assert zhuge["evolution"]["required"][0]["name"] == "[神运]谋定千古·诸葛亮"
+    assert zhuge["evolution"]["predecessorOwned"] is False
     assert by_name["[灵初]辉金龙皇·阿瑞斯"]["claimable"] is False
     assert by_name["[灵初]辉金龙皇·阿瑞斯"]["evidence"]["materialRewardsClaimable"] == 3
     assert "精灵为第 6 档奖励" in by_name["[灵初]辉金龙皇·阿瑞斯"]["reason"]
@@ -160,14 +184,53 @@ def test_evaluator_edges_and_unsupported():
     cands = make_candidates()[:1] + [cand]
     bad_probes = make_probes()
     bad_probes["lingchukala"] = {"r": 2, "msg": "failed"}
+    owned_path = os.path.join(td, "owned.json")
     write(cand_path, {"candidates": cands})
     write(raw_path, {"probes": bad_probes})
+    write(owned_path, {"pets": []})
     with contextlib.redirect_stdout(io.StringIO()):
-        rc = mod.main(["--candidates", cand_path, "--raw-probes", raw_path, "--out", out_path])
+        rc = mod.main(["--candidates", cand_path, "--raw-probes", raw_path,
+                       "--owned", owned_path, "--out", out_path])
     assert rc == 2
     res = json.load(open(out_path, encoding="utf-8"))
     assert res["summary"]["errors"] == 1 and res["summary"]["unsupported"] == 1
     print("  ok  覆盖未满/已获得/拼图集齐/但丁满进度/成就边界/错误与未知入口")
+
+
+def test_evolution_helpers_and_unknown_ownership():
+    mod = load_mod()
+    cfg = mod.load_evo_config(mod.DEFAULT_EVO_CONFIG)
+    assert cfg["7688"]["requiredRaces"] == [5886]
+    assert cfg["6575"]["requiredNames"] == ["[神运]谋定千古·诸葛亮"]
+    cand = {"name": "[灵初]万圣奇境·卡拉", "dictRaceId": 7688, "entryActivity": "lingchukala"}
+    # 没有账号缓存：不猜成未拥有，而是 unknown
+    unknown = mod.build_evolution_info(cand, cfg, None)
+    assert unknown["predecessorOwned"] is None
+    assert unknown["required"][0]["owned"] is None
+    assert unknown["directOneLevelAvailable"] is True
+    assert "若已拥有前置形态" in unknown["recommendedPath"]
+    # 已拥有神运前置形态：优先走进化继承全部养成
+    owned = mod.build_evolution_info(cand, cfg, {5886})
+    assert owned["predecessorOwned"] is True and owned["canEvolveInheritNow"] is True
+    assert owned["required"][0]["inherit"] == "all"
+    assert "继承全部养成" in owned["recommendedPath"]
+    # 仅放入进化（evoType=2）且缺少前置形态：不能直接领取 1 级
+    only_evo = mod.build_evolution_info({"dictRaceId": 3229, "entryActivity": "x"}, cfg, set())
+    assert only_evo["evoType"] == 2
+    assert only_evo["directOneLevelAvailable"] is False
+    assert "当前无法进化" in only_evo["recommendedPath"]
+    # 账号拥有缓存兼容 aoqi-owned.json 与 raw pets 的 petBuild 结构
+    td = tempfile.mkdtemp()
+    for payload in (
+        {"pets": [{"raceId": 5886}]},
+        [{"petBuild": {"raceId": 4368}}, 5807],
+    ):
+        path = os.path.join(td, "owned.json")
+        write(path, payload)
+        races = mod.load_owned_races(path)
+        assert races is not None and len(races) >= 1
+    assert mod.load_owned_races(os.path.join(td, "missing.json")) is None
+    print("  ok  进化前置形态核验：神运全继承/非神运部分继承/仅进化/未知拥有状态")
 
 
 def test_probe_plan_is_read_only():
@@ -192,6 +255,7 @@ def test_probe_plan_is_read_only():
 def main():
     test_observed_statuses_and_replay_cli()
     test_evaluator_edges_and_unsupported()
+    test_evolution_helpers_and_unknown_ownership()
     test_probe_plan_is_read_only()
     print("全部通过 ✓")
 

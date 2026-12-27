@@ -6,7 +6,9 @@
 - 通过 H5 页面只读协议查询各候选活动的真实状态（只调用各活动的 getInfo，不抽字、
   不点亮、不购买、不领取、不点付费/进化）；
 - 按活动状态字段给出 `claimable / not_ready / already_obtained / unsupported / error`
-  五类结论及证据，结果只写仓库外。
+  五类结论及证据，结果只写仓库外；
+- 读取官方 `docs/data/pet-evo-config.json` 与账号拥有缓存，输出目标精灵的前置形态、
+  账号是否拥有前置形态，以及活动面板的获取路线（直接领取1只1级 / 放入前置形态进化继承）。
 
 当前内置只读探针覆盖：
 - 点亮文字类：lingchukala / lingchuuriel / lingchuxi / lingchuvictoria / lingchuzhugeliang；
@@ -35,6 +37,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_CANDIDATES = os.path.join(os.path.dirname(REPO), "aoqi-challenge-candidates.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-claim-check.json")
+DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
+DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
+
+# 活动入口 -> 面板实际目标 raceId（诸葛亮的候选 dictRaceId=7363 与活动配置 6575 不一致，按活动配置校正）。
+ACTIVITY_TARGET_RACE = {
+    "lingchukala": 7688,
+    "lingchuuriel": 6718,
+    "lingchuxi": 7410,
+    "lingchuvictoria": 7758,
+    "lingchuzhugeliang": 6575,
+}
+EVO_TYPE_LABELS = {1: "仅新获得", 2: "仅放入进化", 3: "新获得或进化"}
 
 # 只读探针定义：全部只调用 getInfo / 状态读取，不包含任何 draw/lightUp/buy/claim 命令。
 PROBES: dict[str, dict[str, Any]] = {
@@ -123,6 +137,136 @@ def assert_outside_repo(path: str) -> str:
     if target == repo or target.startswith(repo + os.sep):
         raise ValueError(f"输出文件必须写到仓库外：{path}")
     return target
+
+
+def load_evo_config(path: str | None) -> dict[str, dict[str, Any]]:
+    """读取 docs/data/pet-evo-config.json 的 entries（官方 evoType 2/3 配置快照）。"""
+    if not path:
+        return {}
+    data = read_json(path)
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(entries, dict):
+        raise ValueError(f"进化配置缺少 entries 对象：{path}")
+    return {str(k): v for k, v in entries.items() if isinstance(v, dict)}
+
+
+def load_owned_races(path: str | None) -> set[int] | None:
+    """读取账号拥有精灵 raceId 集合；文件不存在时返回 None（表示未知，不猜没有）。"""
+    if not path or not os.path.exists(path):
+        return None
+    data = read_json(path)
+    races: set[int] = set()
+
+    def add(value: Any) -> None:
+        if isinstance(value, dict):
+            value = value.get("raceId")
+        try:
+            races.add(int(value))
+        except (TypeError, ValueError):
+            pass
+        if isinstance(value, dict) and isinstance(value.get("petBuild"), dict):
+            add(value["petBuild"].get("raceId"))
+
+    if isinstance(data, dict):
+        for key in ("pets", "items", "value"):
+            rows = data.get(key)
+            if isinstance(rows, list):
+                for row in rows:
+                    add(row)
+                    if isinstance(row, dict) and isinstance(row.get("petBuild"), dict):
+                        add(row["petBuild"].get("raceId"))
+    elif isinstance(data, list):
+        for row in data:
+            add(row)
+    return races
+
+
+def resolve_target_race(candidate: dict[str, Any]) -> int | None:
+    activity = str(candidate.get("entryActivity") or "").strip()
+    if activity in ACTIVITY_TARGET_RACE:
+        return ACTIVITY_TARGET_RACE[activity]
+    try:
+        return int(candidate.get("dictRaceId"))
+    except (TypeError, ValueError):
+        return None
+
+
+def predecessor_inherit(name: str) -> str:
+    """官方面板说明：神运精灵进化继承全部养成，非神运精灵进化继承部分养成。"""
+    return "all" if str(name or "").startswith("[神运]") else "partial"
+
+
+def build_evolution_info(candidate: dict[str, Any], evo_config: dict[str, dict[str, Any]],
+                         owned_races: set[int] | None) -> dict[str, Any] | None:
+    """结合官方进化配置与账号缓存，给出前置形态与可走的获取路线。"""
+    race_id = resolve_target_race(candidate)
+    if race_id is None:
+        return None
+    cfg = evo_config.get(str(race_id))
+    if not cfg:
+        return None
+    evo_type = int(cfg.get("evoType") or 0)
+    req_races = [int(x) for x in cfg.get("requiredRaces") or []]
+    req_names = [str(x) for x in cfg.get("requiredNames") or []]
+    required = []
+    for idx, rid in enumerate(req_races):
+        name = req_names[idx] if idx < len(req_names) and req_names[idx] else f"raceId {rid}"
+        owned = None if owned_races is None else (rid in owned_races)
+        inherit = predecessor_inherit(name)
+        required.append({
+            "raceId": rid,
+            "name": name,
+            "owned": owned,
+            "inherit": inherit,
+            "inheritLabel": "继承全部养成" if inherit == "all" else "仅继承部分养成",
+        })
+    predecessor_owned = None if owned_races is None else any(x["owned"] for x in required)
+    direct_available = evo_type in (1, 3)
+    evolve_available = evo_type in (2, 3)
+    owned_req = next((x for x in required if x.get("owned") is True), None)
+    can_evolve_now = bool(evolve_available and predecessor_owned)
+
+    if can_evolve_now and owned_req:
+        rec = f"放入 {owned_req['name']} 进化（{owned_req['inheritLabel']}）"
+        if direct_available:
+            rec += "；也可直接领取1只1级"
+    elif direct_available:
+        if predecessor_owned is False:
+            missing = "、".join(x["name"] for x in required)
+            rec = f"直接领取1只1级（未拥有前置形态 {missing}，无法走放入进化继承）"
+        elif predecessor_owned is None:
+            req_text = "、".join(x["name"] for x in required)
+            rec = f"直接领取1只1级；若已拥有前置形态 {req_text}，也可放入进化继承"
+        else:
+            rec = "直接领取1只1级"
+    elif evolve_available:
+        req_text = "、".join(x["name"] for x in required)
+        rec = f"需先获得前置形态 {req_text}，当前无法进化"
+    else:
+        rec = ""
+
+    options = [
+        {"key": "direct_one_level", "label": "直接领取1只1级", "available": direct_available},
+        {
+            "key": "evolve_inherit",
+            "label": "放入前一形态进化继承",
+            "available": evolve_available,
+            "ready": can_evolve_now,
+        },
+    ]
+    return {
+        "targetRace": race_id,
+        "targetName": cfg.get("name"),
+        "evoType": evo_type,
+        "evoTypeLabel": cfg.get("evoTypeLabel") or EVO_TYPE_LABELS.get(evo_type, ""),
+        "required": required,
+        "predecessorOwned": predecessor_owned,
+        "directOneLevelAvailable": direct_available,
+        "evolveAvailable": evolve_available,
+        "canEvolveInheritNow": can_evolve_now,
+        "options": options,
+        "recommendedPath": rec,
+    }
 
 
 def load_direct_claim_candidates(path: str) -> list[dict[str, Any]]:
@@ -349,7 +493,8 @@ def evaluate_probe(kind: str, raw: Any, options: dict[str, Any] | None = None) -
 
 
 def evaluate_candidate(candidate: dict[str, Any], spec: dict[str, Any] | None,
-                       raw_probes: dict[str, Any]) -> dict[str, Any]:
+                       raw_probes: dict[str, Any],
+                       evolution: dict[str, Any] | None = None) -> dict[str, Any]:
     base: dict[str, Any] = {
         "name": candidate.get("name"),
         "dictRaceId": candidate.get("dictRaceId"),
@@ -358,13 +503,20 @@ def evaluate_candidate(candidate: dict[str, Any], spec: dict[str, Any] | None,
         "send": candidate.get("send"),
         "birth": candidate.get("birth"),
     }
+    def finish(payload: dict[str, Any]) -> dict[str, Any]:
+        if evolution is not None:
+            payload["evolution"] = evolution
+            if payload.get("status") == "claimable" and evolution.get("recommendedPath"):
+                payload["reason"] = f"{payload.get('reason', '')}；获得方式：{evolution['recommendedPath']}"
+        return payload
+
     if not spec:
         base.update({
             "probe": None, "claimable": None, "status": "unsupported",
             "reason": "未内置该入口的只读领取状态探针，未凭离线图鉴猜测",
             "evidence": {},
         })
-        return base
+        return finish(base)
     base["probe"] = spec.get("probe")
     probes = spec["probes"]
     evaluator = spec["evaluator"]
@@ -378,17 +530,17 @@ def evaluate_candidate(candidate: dict[str, Any], spec: dict[str, Any] | None,
                 errs.append(f"{key}: {err}")
         if errs:
             base.update({"claimable": None, "status": "error", "reason": "；".join(errs), "evidence": {}})
-            return base
+            return finish(base)
         combined = {"__combined__": {"black": raw_probes.get("dante_black"), "diamond": raw_probes.get("dante_diamond")}}
         claimable, status, reason, evidence = evaluate_probe(evaluator, combined, options)
         base.update({"claimable": claimable, "status": status, "reason": reason, "evidence": evidence})
-        return base
+        return finish(base)
 
     key = probes[0]
     raw = raw_probes.get(key)
     claimable, status, reason, evidence = evaluate_probe(evaluator, raw, options)
     base.update({"claimable": claimable, "status": status, "reason": reason, "evidence": evidence})
-    return base
+    return finish(base)
 
 
 def summarize_results(results: list[dict[str, Any]]) -> dict[str, int]:
@@ -438,6 +590,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--candidates", default=DEFAULT_CANDIDATES,
                     help=f"候选 JSON（aoqi-challenge-candidates.py 输出；默认 {DEFAULT_CANDIDATES}）")
     ap.add_argument("--raw-probes", help="离线回放已保存的只读探针响应 JSON（不连接游戏，用于审计/测试）")
+    ap.add_argument("--pet-evo-config", default=DEFAULT_EVO_CONFIG,
+                    help=f"官方精灵进化配置快照（默认 {DEFAULT_EVO_CONFIG}）")
+    ap.add_argument("--owned", default=DEFAULT_OWNED,
+                    help=f"账号拥有精灵缓存（只读，默认 {DEFAULT_OWNED}；文件不存在时前置形态拥有状态记为未知）")
     ap.add_argument("--timeout-ms", type=int, default=6000, help="单个只读探针超时毫秒（默认 6000）")
     ap.add_argument("--throttle-ms", type=int, default=300, help="相邻只读探针间隔毫秒（默认 300）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON（仓库外，默认 {DEFAULT_OUT}）")
@@ -449,6 +605,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out_path = assert_outside_repo(args.out)
         candidates = load_direct_claim_candidates(args.candidates)
+        evo_config = load_evo_config(args.pet_evo_config)
+        owned_races = load_owned_races(args.owned)
         requests, planned = build_probe_requests(candidates)
         if args.raw_probes:
             raw_data = read_json(args.raw_probes)
@@ -469,8 +627,28 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     results = []
+    evolution_summary = {
+        "checked": 0, "withEvoConfig": 0, "predecessorOwned": 0, "predecessorMissing": 0,
+        "unknownOwnership": 0, "directOneLevelAvailable": 0, "canEvolveInheritNow": 0,
+    }
     for candidate, plan in zip(candidates, planned):
-        results.append(evaluate_candidate(candidate, plan.get("spec"), raw_probes))
+        evolution = build_evolution_info(candidate, evo_config, owned_races)
+        item = evaluate_candidate(candidate, plan.get("spec"), raw_probes, evolution=evolution)
+        results.append(item)
+        if evolution:
+            evolution_summary["withEvoConfig"] += 1
+            owned = evolution.get("predecessorOwned")
+            if owned is True:
+                evolution_summary["predecessorOwned"] += 1
+            elif owned is False:
+                evolution_summary["predecessorMissing"] += 1
+            else:
+                evolution_summary["unknownOwnership"] += 1
+            if evolution.get("directOneLevelAvailable"):
+                evolution_summary["directOneLevelAvailable"] += 1
+            if evolution.get("canEvolveInheritNow"):
+                evolution_summary["canEvolveInheritNow"] += 1
+    evolution_summary["checked"] = len(results)
 
     summary = summarize_results(results)
     result = {
@@ -479,9 +657,12 @@ def main(argv: list[str] | None = None) -> int:
         "mode": mode,
         "readOnly": True,
         "inputs": {"candidates": os.path.abspath(args.candidates),
-                   "rawProbes": os.path.abspath(args.raw_probes) if args.raw_probes else None},
+                   "rawProbes": os.path.abspath(args.raw_probes) if args.raw_probes else None,
+                   "petEvoConfig": os.path.abspath(args.pet_evo_config) if args.pet_evo_config else None,
+                   "owned": os.path.abspath(args.owned) if owned_races is not None and args.owned else None},
         "probeCount": len(requests),
         "summary": summary,
+        "evolutionSummary": evolution_summary,
         "candidates": results,
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
@@ -496,6 +677,13 @@ def main(argv: list[str] | None = None) -> int:
         mark = {"claimable": "✅", "not_ready": "❌", "already_obtained": "已获得",
                 "unsupported": "未支持", "error": "错误"}.get(item.get("status"), "?")
         print(f"{i}. {mark} {item.get('name')} | {item.get('status')} | {item.get('reason')}")
+        evo = item.get("evolution") or {}
+        if item.get("status") == "claimable" and evo:
+            req = "、".join(
+                f"{x.get('name')}（{'已拥有' if x.get('owned') is True else '未拥有' if x.get('owned') is False else '拥有状态未知'}）"
+                for x in evo.get("required") or []
+            )
+            print(f"    前置形态：{req or '无'}；获取方式：{evo.get('recommendedPath')}")
     return 0 if summary["errors"] == 0 else 2
 
 

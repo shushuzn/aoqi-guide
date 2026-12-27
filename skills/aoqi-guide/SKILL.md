@@ -47,7 +47,8 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-challenge.py` | 自动挑战最小闭环：`preview` 只读预览计划，`apply` 需计划指纹与用户确认原话，只发送一次、不循环、不自动重试，结果写仓库外 |
 | `scripts/aoqi-challenge-candidates.py` | 只读可获取精灵收益排序：结合账号拥有/图鉴字典获得方式 birth/send/图鉴属性与本地关卡建模，按 `direct_challenge` 直接挑战、`evolution_challenge` 挑战进化、`event_evolution` 活动进化、`direct_claim` 直接领取/参与领取分类筛出未拥有候选，输出 `priorityScore`、`acquisitionType`、`canLocalConfirm`、`entry` 等；支持 `--claims-only` / `--evolutions-only` / `--acquisition-types`（仓库外 JSON；不验证活动在线状态、不发请求） |
-| `scripts/aoqi-claim-check.py` | 只读核验 `direct_claim` 候选真实领取状态：按入口内置活动 getInfo / 荣誉勋章只读协议探针，输出 `claimable / not_ready / already_obtained / unsupported / error` 与证据；支持 `--raw-probes` 离线回放，不领取、不抽字、不购买、写入仓库外 |
+| `scripts/aoqi-claim-check.py` | 只读核验 `direct_claim` 候选真实领取状态：按入口内置活动 getInfo / 荣誉勋章只读协议探针，输出 `claimable / not_ready / already_obtained / unsupported / error` 与证据；结合 `docs/data/pet-evo-config.json` 与账号拥有缓存输出前置形态、是否拥有、可放入进化继承还是只能直接领取1只1级（神运全继承/非神运部分继承）；支持 `--raw-probes` 离线回放、`--pet-evo-config`、`--owned`，不领取、不抽字、不购买、写入仓库外 |
+| `scripts/fetch_h5_evo_config.py` | 从官方 H5 静态配置 `config/pet/petevoconfig.json` 与 `petdictionarydata.json.aqz` 生成 `docs/data/pet-evo-config.json`（归档 evoType 2/3 的前置形态 raceId/名称与“仅进化/新获得或进化”类型），支持 `--config` / `--dictionary` 离线重建 |
 | `scripts/aoqi-activity.py` | 活动奖励接口包装：只读预览 / 显式 `--apply --activities` 领取固定奖励（五日目标、关注Bilibili、回归签到固定项、回归收集奖励、年费团队送豪礼 `qjfk` 预览与已开启档位校验）；年费福利中心 `yp-draw`（抽年费）、`yp-forge`（试炼熔炉）、`yp-preorder`（年费预约）只读预览状态/进度；回归签到「指定精灵神运极品」与 `qjfk` Strengthen 档位可凭已批准 `kind:select` 契约按 `--select-*` / `--qjfk-*` 领取并回读校验，其它任选仅标记 `needsSelect`，结果写仓库外 |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
 | `scripts/aoqi-op-guard.py` | 账号操作任务契约、养成状态核验与方案确认门禁（GUI 操作前必须调用） |
@@ -355,7 +356,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
   python3 scripts/aoqi-claim-check.py --candidates ../aoqi-challenge-candidates-claims.json \
       --raw-probes /tmp/aoqi-claim-check-raw-probes.json --out ../aoqi-claim-check.json
   ```
-  脚本只调用已内置入口的只读 getInfo/荣誉勋章协议探针，输出 `claimable / not_ready / already_obtained / unsupported / error` 与证据；不抽字、不点亮、不购买、不领取、不触发进化，不为未知入口猜测结论；结果和原始探针响应只写仓库外，禁止提交账号数据。
+  脚本只调用已内置入口的只读 getInfo/荣誉勋章协议探针，输出 `claimable / not_ready / already_obtained / unsupported / error` 与证据；并结合 `docs/data/pet-evo-config.json` 与 `--owned` 账号拥有缓存（默认 `../aoqi-owned.json`，文件不存在时拥有状态记未知而不猜测）输出 `evolution`：目标 raceId、前置形态 raceId/名称、是否拥有、`直接领取1只1级` / `放入前一形态进化继承` 两条路线是否可用与推荐路线（神运前置继承全部养成，非神运只继承部分养成）。不抽字、不点亮、不购买、不领取、不触发进化，不为未知入口猜测结论；结果和原始探针响应只写仓库外，禁止提交账号数据。
 - 挑战响应中的服务端战斗日志可在 `apply` 追加 `--battle-log-out <仓库外 JSON>` 捕获：从 XT 响应 `params.br`（或 service 请求参数中的 `br`）提取原始战斗结果，写入 `raw` 原始对象及 `battleId/winnerRaw/isWin/roundCount/rounds/dropsRaw/expRaw` 摘要；未找到 `br` 时在 `battleLogError` 记录原因且不改写发送成功状态。日志文件必须仓库外且拒绝覆盖已有文件；service 响应若只返回序列化对象且请求参数不含 `br`，需另设捕获层，脚本不擅自增加全局 socket 拦截。
 
 ## 推送流程
