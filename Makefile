@@ -28,6 +28,9 @@ test:
 	$(PYTHON) tests/test_aoqi_stargod_pareto.py
 	$(PYTHON) tests/test_aoqi_pet_organize.py
 	$(PYTHON) tests/test_aoqi_cultivate.py
+	$(PYTHON) tests/test_aoqi_cultivate_stargod.py
+	$(PYTHON) tests/test_aoqi_cultivate_source.py
+	$(PYTHON) tests/test_aoqi_cultivate_equipment.py
 	$(PYTHON) tests/test_aoqi_cultivate_pareto.py
 	$(PYTHON) tests/test_aoqi_cultivate_pareto_auto.py
 	$(PYTHON) tests/test_aoqi_challenge.py
@@ -48,6 +51,11 @@ test:
 	$(PYTHON) tests/test_check_repo_hygiene.py
 	$(PYTHON) tests/test_aoqi_sim_profile.py
 	$(PYTHON) tests/test_sim.py
+	$(PYTHON) tests/test_sim_models_a.py
+	$(PYTHON) tests/test_sim_models_b.py
+	$(PYTHON) tests/test_sim_models_c.py
+	$(PYTHON) tests/test_sim_confirm.py
+	$(PYTHON) tests/test_sim_search.py
 
 data-check:
 	$(PYTHON) scripts/check_data.py
