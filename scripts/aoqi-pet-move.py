@@ -94,8 +94,15 @@ MOVE_JS_TEMPLATE = r"""(async () => {
     } catch (e) { if (done) return; done = true; try { pd.removeEventListener(evt, onEvt); } catch (e2) {} clearTimeout(t); resolve({ok: false, error: (e && e.message) || String(e)}); }
   });
   const pi = Number(cfg.pi);
-  const inPackBefore = listPack().some((p) => p.id === pi);
-  if (!inPackBefore) {
+  const packBefore = listPack();
+  const capacity = Number(pd.getPackCapacity());
+  out.packCount = packBefore.length;
+  out.capacity = Number.isFinite(capacity) ? capacity : null;
+  const inPackBefore = packBefore.some((p) => p.id === pi);
+  if (!inPackBefore && Number.isFinite(capacity) && capacity > 0 && packBefore.length >= capacity) {
+    out.response = {ok: false, skipped: 'pack_full', error: `背包已满 (${packBefore.length}/${capacity})`};
+    out.errors.push('背包空间已满，未发送取回请求；请先手动放回一只背包精灵');
+  } else if (!inPackBefore) {
     const res = await waitSeq(() => pd.sendPet2Package(pi, PK_PET));
     out.response = res;
     out.moved = !!res.ok;
@@ -210,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:
                     "ok": bool(isinstance(ar, dict) and ar.get("ok")),
                     "response": (ar or {}).get("response") if isinstance(ar, dict) else None,
                     "errors": (ar or {}).get("errors") if isinstance(ar, dict) else ["empty result"],
+                    "packCount": (ar or {}).get("packCount") if isinstance(ar, dict) else None,
+                    "capacity": (ar or {}).get("capacity") if isinstance(ar, dict) else None,
                 }
                 after = (ar or {}).get("after") if isinstance(ar, dict) else None
                 if isinstance(after, dict):
@@ -240,8 +249,9 @@ def main(argv: list[str] | None = None) -> int:
     write_json(args.out, result)
     if result.get("ok"):
         b = result.get("before") or {}
+        verify = result.get("verify") or {}
         print(f"实例 {args.pet_id} {b.get('name')}（raceId={b.get('raceId')}）："
-              f"{'已取回背包并回读通过' if result.get('applied') else ('已在背包，无需移动' if result.get('verify', {}).get('skipped') else '在仓库，预览未写入')}")
+              f"{'已取回背包并回读通过' if result.get('applied') else ('已在背包，无需移动' if verify.get('skipped') else '在仓库，预览未写入')}")
     else:
         print("失败：" + "；".join(result.get("errors") or []), file=sys.stderr)
     timing_text = " ".join(f"{k}={v}s" for k, v in timings.items())

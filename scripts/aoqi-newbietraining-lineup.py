@@ -20,6 +20,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
 from collections import Counter
 from typing import Any
@@ -159,8 +160,8 @@ def parse_summon_pair(text: str | None) -> tuple[int, int] | None:
     return pair
 
 
-def parse_id_list(text: str | None) -> set[int]:
-    """解析逗号分隔的精灵实例 id 列表（用于排除召唤兽等不能单独上阵的精灵）。"""
+def parse_id_list(text: str | None, flag: str = "--exclude-ids") -> set[int]:
+    """解析逗号分隔的精灵实例 id 列表。"""
     out: set[int] = set()
     if not text:
         return out
@@ -169,8 +170,29 @@ def parse_id_list(text: str | None) -> set[int]:
         if not item:
             continue
         if not item.isdigit() or int(item) <= 0:
-            raise ConfigError(f"--exclude-ids 含非法实例 id：{item!r}")
+            raise ConfigError(f"{flag} 含非法实例 id：{item!r}")
         out.add(int(item))
+    return out
+
+
+def parse_attr_requirements(text: str | None) -> dict[str, int]:
+    """解析属性人数下限，例如 ``神暗:4,神火:2``。"""
+    out: dict[str, int] = {}
+    if not text:
+        return out
+    for part in re.split(r"[,，;；#]", str(text)):
+        item = part.strip()
+        if not item:
+            continue
+        if ":" not in item:
+            raise ConfigError(f"--require-attr 格式应为 属性:人数，例如 神暗:4；收到 {item!r}")
+        attr_text, count_text = item.split(":", 1)
+        attr = normalize_attr(attr_text)
+        if attr not in ATTR_COUNTERS:
+            raise ConfigError(f"--require-attr 含未知属性：{attr_text!r}")
+        if not count_text.strip().isdigit() or int(count_text) <= 0:
+            raise ConfigError(f"--require-attr 人数必须为正整数：{item!r}")
+        out[attr] = out.get(attr, 0) + int(count_text)
     return out
 
 
@@ -296,6 +318,9 @@ def _select_for_profile(
     *,
     forced_id: int | None = None,
     forced_counter_attr: str | None = None,
+    required_ids: set[int] | None = None,
+    required_attrs: dict[str, int] | None = None,
+    pre_counts: Counter | None = None,
 ) -> list[dict[str, Any]]:
     scored: list[dict[str, Any]] = []
     for raw in regular_pool:
@@ -306,14 +331,41 @@ def _select_for_profile(
         scored.append(unit)
     scored.sort(key=_sort_key, reverse=True)
     selected: list[dict[str, Any]] = []
+
+    def add(unit: dict[str, Any]) -> bool:
+        if any(int(x["id"]) == int(unit["id"]) for x in selected):
+            return False
+        if len(selected) >= slots_needed:
+            raise ConfigError("强制上阵/属性人数要求超过可用上阵位")
+        selected.append(unit)
+        return True
+
     if forced_id is not None:
         hit = next((u for u in scored if int(u["id"]) == int(forced_id)), None)
         if hit is not None:
-            selected.append(hit)
+            add(hit)
+    for pid in sorted(int(x) for x in (required_ids or set())):
+        hit = next((u for u in scored if int(u["id"]) == pid), None)
+        if hit is None:
+            raise ConfigError(f"--include-ids 的实例 {pid} 不在当前可上阵普通位中")
+        add(hit)
+    counts = Counter(pre_counts or {})
+    for unit in selected:
+        counts[str(unit.get("attr") or "")] += 1
+    for attr, need in sorted((required_attrs or {}).items()):
+        while counts.get(attr, 0) < int(need):
+            hit = next(
+                (u for u in scored if u.get("attr") == attr and all(int(u["id"]) != int(x["id"]) for x in selected)),
+                None,
+            )
+            if hit is None:
+                raise ConfigError(f"--require-attr {attr}:{need} 当前阵容无法满足")
+            add(hit)
+            counts[attr] += 1
     if forced_counter_attr:
         hit = next((u for u in scored if u.get("attr") == forced_counter_attr and all(int(u["id"]) != int(x["id"]) for x in selected)), None)
         if hit is not None and len(selected) < slots_needed:
-            selected.append(hit)
+            add(hit)
     for unit in scored:
         if len(selected) >= slots_needed:
             break
@@ -329,9 +381,16 @@ def rank_lineup_candidates(
     *,
     summon_pair: tuple[int, int] | None = None,
     exclude_ids: set[int] | list[int] | None = None,
+    include_ids: set[int] | list[int] | None = None,
+    require_attrs: dict[str, int] | None = None,
     limit: int = 6,
 ) -> list[dict[str, Any]]:
-    """生成按启发式分数排序、去重后的阵型候选（ps 字符串）。"""
+    """生成按启发式分数排序、去重后的阵型候选（ps 字符串）。
+
+    ``include_ids`` 强制指定实例进入普通位（用于依赖特定机制的低战力精灵）；
+    ``require_attrs`` 约束上阵精灵的属性人数下限（例如 ``{"神暗": 4}``），
+    不满足时抛出 ConfigError，不静默退化。
+    """
     if not owned:
         raise ConfigError("没有可用的拥有精灵")
     if limit <= 0:
@@ -341,6 +400,17 @@ def rank_lineup_candidates(
     excluded = {int(x) for x in (exclude_ids or [])}
     if any(x <= 0 for x in excluded):
         raise ConfigError("exclude_ids 必须为正整数实例 id")
+    forced_include = {int(x) for x in (include_ids or [])}
+    if any(x <= 0 for x in forced_include):
+        raise ConfigError("include_ids 必须为正整数实例 id")
+    missing_include = sorted(x for x in forced_include if x not in by_id)
+    if missing_include:
+        raise ConfigError(f"--include-ids 的实例不在当前拥有快照的背包精灵中：{missing_include}")
+    if forced_include & excluded:
+        raise ConfigError("--include-ids 与 --exclude-ids 冲突")
+    attr_req = {normalize_attr(k): int(v) for k, v in (require_attrs or {}).items()}
+    if any(v <= 0 for v in attr_req.values()):
+        raise ConfigError("--require-attr 人数必须为正整数")
     summoner = summon = None
     pair_valid = False
     if summon_pair:
@@ -359,6 +429,22 @@ def rank_lineup_candidates(
     pair_ids = {int(summoner["id"]), int(summon["id"])} if pair_valid else set()
     regular_pool = [u for u in owned if int(u["id"]) not in pair_ids and int(u["id"]) not in excluded]
     slots_needed = REGULAR_SLOTS - (1 if pair_valid else 0)
+    max_slots = slots_needed + (2 if pair_valid else 0)
+    required_regular_ids = {x for x in forced_include if x not in pair_ids}
+    if len(required_regular_ids) > slots_needed:
+        raise ConfigError("--include-ids 数量超过可上阵普通位")
+    if sum(attr_req.values()) > max_slots:
+        raise ConfigError("--require-attr 属性人数合计超过可上阵人数")
+    deployable = ([summoner, summon] if pair_valid else []) + regular_pool
+    available_attrs = Counter(str(u.get("attr") or "") for u in deployable)
+    for attr, need in attr_req.items():
+        if available_attrs.get(attr, 0) < need:
+            raise ConfigError(f"--require-attr {attr}:{need} 当前背包可上阵精灵只有 {available_attrs.get(attr, 0)} 只")
+    pair_attr_counts = Counter(
+        str(u.get("attr") or "") for u in ([summoner, summon] if pair_valid else [])
+    )
+    if any(int(x) in pair_ids for x in forced_include) and not pair_valid:
+        raise ConfigError("--include-ids 命中了不可单独上阵的召唤兽/召唤师")
     dominant_attr = None
     if enemy_attrs:
         attr, cnt = Counter(enemy_attrs).most_common(1)[0]
@@ -383,6 +469,9 @@ def rank_lineup_candidates(
             profile,
             enemy_attrs,
             forced_id=None,
+            required_ids=required_regular_ids,
+            required_attrs=attr_req,
+            pre_counts=pair_attr_counts,
         )
         cand = _build_candidate(
             selected,
@@ -403,6 +492,9 @@ def rank_lineup_candidates(
             enemy_attrs,
             forced_id=None,
             forced_counter_attr=counter_attr_for_dom,
+            required_ids=required_regular_ids,
+            required_attrs=attr_req,
+            pre_counts=pair_attr_counts,
         )
         cand = _build_candidate(
             selected,
@@ -414,7 +506,7 @@ def rank_lineup_candidates(
         if cand:
             raw_candidates.append(cand)
     # 3) 在均衡阵容基础上逐个替换最低分普通位，生成替补变体
-    if raw_candidates and limit > len(raw_candidates):
+    if raw_candidates and limit > len(raw_candidates) and not forced_include and not attr_req:
         base_profile = PROFILES[0]
         base_selected = _select_for_profile(
             regular_pool,
@@ -492,12 +584,17 @@ def build_plan(
     *,
     summon_pair: tuple[int, int] | None = None,
     exclude_ids: set[int] | list[int] | None = None,
+    include_ids: set[int] | list[int] | None = None,
+    require_attrs: dict[str, int] | None = None,
     limit: int = 6,
 ) -> dict[str, Any]:
     cands = rank_lineup_candidates(
-        owned, enemy_units, summon_pair=summon_pair, exclude_ids=exclude_ids, limit=limit
+        owned, enemy_units, summon_pair=summon_pair, exclude_ids=exclude_ids,
+        include_ids=include_ids, require_attrs=require_attrs, limit=limit
     )
     excluded = sorted({int(x) for x in (exclude_ids or [])})
+    included = sorted({int(x) for x in (include_ids or [])})
+    attr_req = {normalize_attr(k): int(v) for k, v in (require_attrs or {}).items()}
     return {
         "schema": "aoqi-newbietraining-lineup/1",
         "generatedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -506,6 +603,8 @@ def build_plan(
         "enemyAttrs": dict(Counter(normalize_attr(u.get("attr")) for u in (enemy_units or []) if normalize_attr(u.get("attr")))),
         "summonPair": list(summon_pair) if summon_pair else None,
         "excludeIds": excluded,
+        "includeIds": included,
+        "requireAttrs": attr_req,
         "candidates": cands,
         "note": "离线启发式候选排序，不保证实战必胜；未发送任何游戏写请求。",
     }
@@ -517,6 +616,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--enemy-team", help="可选：ConfigurationFormationService.getFormationObjByTeamId 的 JSON 输出")
     ap.add_argument("--summon-pair", help="可选：召唤师实例id:召唤兽实例id，例如 42:43；两者都在背包时启用 7 人阵，缺一即报错")
     ap.add_argument("--exclude-ids", help="可选：逗号分隔的实例 id，从普通位排除（例如召唤兽 43 需由 --summon-pair 携带，不能单独上阵）")
+    ap.add_argument("--include-ids", help="可选：必须上阵的实例 id（逗号分隔，用于依赖特定机制的低战力精灵）；缺失或与排除冲突直接报错")
+    ap.add_argument("--require-attr", help="可选：属性人数下限，如 神暗:4 或 神暗:4,神火:2；不满足直接报错")
     ap.add_argument("--limit", type=int, default=6, help="最多输出候选数（默认 6）")
     ap.add_argument("--out", default=DEFAULT_OUT, help="候选计划输出路径（默认仓库外 aoqi-newbietraining-lineup.json）")
     args = ap.parse_args(argv)
@@ -525,7 +626,12 @@ def main(argv: list[str] | None = None) -> int:
         enemy = load_enemy_file(args.enemy_team) if args.enemy_team else []
         pair = parse_summon_pair(args.summon_pair)
         excluded = parse_id_list(args.exclude_ids)
-        plan = build_plan(owned, enemy, summon_pair=pair, exclude_ids=excluded, limit=args.limit)
+        included = parse_id_list(args.include_ids, flag="--include-ids")
+        require_attrs = parse_attr_requirements(args.require_attr)
+        plan = build_plan(
+            owned, enemy, summon_pair=pair, exclude_ids=excluded,
+            include_ids=included, require_attrs=require_attrs, limit=args.limit
+        )
     except ConfigError as e:
         print(f"错误：{e}", file=sys.stderr)
         return 2

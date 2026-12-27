@@ -371,6 +371,44 @@ def test_lineup_planner():
     assert excluded_cands
     assert all("43" not in c["ps"].split("#") for c in excluded_cands)
     assert lp.parse_id_list("42, 43") == {42, 43}
+    assert lp.parse_attr_requirements("神暗:4,神火:2") == {"神暗": 4, "神火": 2}
+    assert lp.parse_attr_requirements("暗:1，火:2") == {"神暗": 1, "神火": 2}
+    for bad_req in ("神暗", "神秘:1", "神暗:0", "神暗:x"):
+        try:
+            lp.parse_attr_requirements(bad_req)
+        except lp.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"非法属性人数要求应被拒绝：{bad_req!r}")
+    # 强制上阵 + 属性人数下限：低战力精灵也必须进入候选，且人数要求满足
+    constrained = lp.rank_lineup_candidates(
+        owned, enemy, summon_pair=(42, 43), include_ids={4}, require_attrs={"神光": 2}, limit=3
+    )
+    assert constrained
+    for c in constrained:
+        parts = [int(x) for x in c["ps"].split("#")]
+        assert 4 in parts
+        attrs = [u["attr"] for u in c["units"]]
+        assert attrs.count("神光") >= 2
+    constrained_plan = lp.build_plan(
+        owned, enemy, summon_pair=None, include_ids={4}, require_attrs={"神草": 2}, limit=2
+    )
+    assert constrained_plan["includeIds"] == [4]
+    assert constrained_plan["requireAttrs"] == {"神草": 2}
+    # 无法满足或冲突的要求必须报错，不能静默生成不满足条件的阵型
+    for kwargs in (
+        {"include_ids": {999}},
+        {"include_ids": {1}, "exclude_ids": {1}},
+        {"require_attrs": {"神暗": 1}},
+        {"require_attrs": {"神光": 99}},
+        {"include_ids": {4}, "require_attrs": {"神暗": 1}},
+    ):
+        try:
+            lp.rank_lineup_candidates(owned, enemy, **kwargs, limit=2)
+        except lp.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"不可满足的阵容约束应被拒绝：{kwargs}")
     # 召唤搭档缺一或与 exclude 冲突必须报错，不能静默退化成普通阵
     for bad_pair, bad_exclude in (((42, 999), None), ((42, 43), {43}), ((42, 42), None)):
         try:
