@@ -426,6 +426,63 @@ REBACK_EXCHANGE_PETS_LV4 = [
     {"index": 195, "tabId": 6, "name": "[灵初]大漠沙海·洛萨", "daibiId": 2, "cost": 200, "limit": 1, "choice": False},
 ]
 
+# 官方回归活动脚本（20260626 tab4）中每个兑换项的奖励类型与进化前置：
+# PetOpen = 开启进化（需拥有前置形态并进入进化面板），PetGain = 直接获得，Choice = 任选。
+# 禁止把 PetOpen 当作直接领取推荐；前置 raceId 来自官方 petevoconfig / petinfoconfig。
+REBACK_EXCHANGE_TYPE_LABELS = {"PetOpen": "开启进化", "PetGain": "直接获得", "Choice": "任选", "unknown": "未知"}
+REBACK_EXCHANGE_PET_META = {
+    156: {"raceId": 7266, "exchangeType": "PetOpen", "prereqRaceId": 6372, "prereqName": "[神运]奇迹光初·诺亚"},
+    157: {"raceId": 7268, "exchangeType": "PetOpen", "prereqRaceId": 6454, "prereqName": "[神运]奇迹影冥·修尔"},
+    158: {"raceId": 7269, "exchangeType": "PetOpen", "prereqRaceId": 6453, "prereqName": "[神运]奇迹灼烬·龙炎"},
+    159: {"raceId": 7271, "exchangeType": "PetOpen", "prereqRaceId": 6456, "prereqName": "[神运]奇迹星誓·帝释天"},
+    160: {"raceId": 7272, "exchangeType": "PetOpen", "prereqRaceId": 6449, "prereqName": "[神运]奇迹郁林·阿瑞斯"},
+    161: {"raceId": 7274, "exchangeType": "PetOpen", "prereqRaceId": 6442, "prereqName": "[神运]奇迹愿主·蜜蕊可"},
+    162: {"exchangeType": "Choice", "options": [
+        {"name": "[灵初]蛇心之缚·瑟柏娜", "raceId": 6705, "exchangeType": "PetOpen", "prereqRaceId": 6701, "prereqName": "[灵初]蛇心缠缚·瑟柏娜"},
+        {"name": "[灵初]影帆启航·尼莫妮", "raceId": 6521, "exchangeType": "PetOpen", "prereqRaceId": 6515, "prereqName": "[灵初]影帆破浪·尼莫妮"},
+        {"name": "[灵初]星航·无限未来", "raceId": 7042, "exchangeType": "PetOpen", "prereqRaceId": 7028, "prereqName": "[灵初]远航·无限未来"},
+        {"name": "[灵初]溯游忆梦·弥梦离", "raceId": 6531, "exchangeType": "PetOpen", "prereqRaceId": 5418, "prereqName": "[神运]神拾忆梦·弥梦离"},
+        {"name": "[灵初]殛魔御厄·安", "raceId": 6612, "exchangeType": "PetOpen", "prereqRaceId": 5455, "prereqName": "[神运]殛魔幻主·安"},
+        {"name": "[灵初]十字幻梦·妮卡", "raceId": 6780, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
+    ]},
+    164: {"raceId": 6631, "exchangeType": "PetOpen", "prereqRaceId": 6623, "prereqName": "[灵初]创迹清玄·昆仑"},
+    165: {"raceId": 6623, "exchangeType": "PetOpen", "prereqRaceId": 5493, "prereqName": "[神运]创界神机·昆仑"},
+    166: {"raceId": 7094, "exchangeType": "PetOpen", "prereqRaceId": 5394, "prereqName": "[神运]神谕壮志·青云"},
+    167: {"raceId": 6790, "exchangeType": "PetOpen", "prereqRaceId": 5517, "prereqName": "[神运]森邃灵王·阿瑞斯"},
+    168: {"raceId": 6718, "exchangeType": "PetOpen", "prereqRaceId": 4368, "prereqName": "[星迹]终神无暗·尤列尔"},
+    169: {"raceId": 6658, "exchangeType": "PetOpen", "prereqRaceId": 5474, "prereqName": "[神运]星穹圣王·帝释天"},
+    170: {"raceId": 6603, "exchangeType": "PetOpen", "prereqRaceId": 5468, "prereqName": "[神运]八荒伏苍·天蛮王"},
+    171: {"raceId": 7156, "exchangeType": "PetOpen", "prereqRaceId": 6009, "prereqName": "[神运]甜心派对·茜茜"},
+    172: {"raceId": 7123, "exchangeType": "PetOpen", "prereqRaceId": 7115, "prereqName": "[灵初]业火虚无·伏妖"},
+    173: {"raceId": 7115, "exchangeType": "PetOpen", "prereqRaceId": 5952, "prereqName": "[神运]焚灭虚无·伏妖"},
+    174: {"raceId": 7148, "exchangeType": "PetOpen", "prereqRaceId": 5443, "prereqName": "[神运]烬狮王者·龙炎"},
+    175: {"raceId": 7131, "exchangeType": "PetOpen", "prereqRaceId": 4466, "prereqName": "[星迹]赤妖原烬·御神"},
+    176: {"raceId": 7136, "exchangeType": "PetOpen", "prereqRaceId": 5397, "prereqName": "[神运]烈焰莲凰·末炎"},
+    177: {"raceId": 7185, "exchangeType": "PetOpen", "prereqRaceId": 5539, "prereqName": "[神运]神决御命·梵天"},
+    178: {"raceId": 7152, "exchangeType": "PetOpen", "prereqRaceId": 4468, "prereqName": "[星迹]孤矢天星·帝释天"},
+    179: {"raceId": 6575, "exchangeType": "PetOpen", "prereqRaceId": 5440, "prereqName": "[神运]谋定千古·诸葛亮"},
+    180: {"raceId": 6974, "exchangeType": "PetOpen", "prereqRaceId": 6964, "prereqName": "[灵初]神寓天命·女帝"},
+    181: {"raceId": 6964, "exchangeType": "PetOpen", "prereqRaceId": 5275, "prereqName": "[神运]神谕命绘·女帝"},
+    182: {"raceId": 7228, "exchangeType": "PetOpen", "prereqRaceId": 5983, "prereqName": "[神运]戾声雷颂·噩礼丝"},
+    183: {"raceId": 7185, "exchangeType": "PetOpen", "prereqRaceId": 5539, "prereqName": "[神运]神决御命·梵天"},
+    184: {"raceId": 7067, "exchangeType": "PetOpen", "prereqRaceId": 5725, "prereqName": "[神运]沉冥夙夜·末炎"},
+    185: {"raceId": 7011, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
+    186: {"raceId": 7001, "exchangeType": "PetOpen", "prereqRaceId": 5289, "prereqName": "[神运]识海学神·帝一鸣"},
+    187: {"raceId": 6996, "exchangeType": "PetOpen", "prereqRaceId": 5299, "prereqName": "[神运]继承兆示·以世"},
+    188: {"raceId": 6898, "exchangeType": "PetOpen", "prereqRaceId": 6890, "prereqName": "[灵初]陨灭无生·法纳斯"},
+    189: {"raceId": 6890, "exchangeType": "PetOpen", "prereqRaceId": 5895, "prereqName": "[神运]寂灭无生·法纳斯"},
+    190: {"raceId": 6909, "exchangeType": "PetOpen", "prereqRaceId": 5919, "prereqName": "[神运]冥寐狼皇·修尔"},
+    191: {"raceId": 6924, "exchangeType": "PetOpen", "prereqRaceId": 5933, "prereqName": "[神运]冥灭魔神·修尔"},
+    192: {"raceId": 6919, "exchangeType": "PetOpen", "prereqRaceId": 5190, "prereqName": "[星迹]魔渊血怒·冥皇"},
+    193: {"raceId": 6913, "exchangeType": "PetOpen", "prereqRaceId": 5914, "prereqName": "[神运]影寂极夜·月影王"},
+    194: {"raceId": 6933, "exchangeType": "PetOpen", "prereqRaceId": 5923, "prereqName": "[神运]拾光流年·伊丽莎白"},
+    195: {"raceId": 6916, "exchangeType": "PetOpen", "prereqRaceId": 5918, "prereqName": "[神运]沙海怒涛·洛萨"},
+}
+for _exchange_pet in REBACK_EXCHANGE_PETS_LV4:
+    _meta = REBACK_EXCHANGE_PET_META.get(_exchange_pet["index"])
+    if _meta:
+        _exchange_pet.update(_meta)
+
 ACTIVITY_JS_TEMPLATE = r"""
 (async () => {
   const A = window.AQLib;
@@ -826,6 +883,9 @@ ACTIVITY_JS_TEMPLATE = r"""
         name: p.name, daibiId: p.daibiId, cost: p.cost,
         costText: p.cost + ' ' + ((cfg.rebackDaibiNames || {})[String(p.daibiId)] || '代币'),
         currency: have, remainingTimes: left, choice: !!p.choice,
+        raceId: p.raceId || 0, exchangeType: p.exchangeType || 'unknown',
+        prereqRaceId: p.prereqRaceId || 0, prereqName: p.prereqName || '',
+        options: Array.isArray(p.options) ? p.options : null,
       });
     }
     pets.sort((a, b) => (a.cost - b.cost) || (a.index - b.index));
@@ -1267,6 +1327,149 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
     return ACTIVITY_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
+DEFAULT_OWNED_PATH = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
+
+
+def load_owned_races(path: str | None) -> tuple[set[int] | None, dict]:
+    """读取拥有精灵缓存中的 raceId 集合；缺失或损坏时返回 None，禁止猜测为已拥有。"""
+    info = {
+        "path": os.path.abspath(path) if path else "",
+        "available": False, "petCount": 0, "scannedAt": None, "error": None,
+    }
+    if not path or not os.path.isfile(path):
+        info["error"] = "拥有精灵缓存不存在"
+        return None, info
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as e:
+        info["error"] = f"拥有精灵缓存读取失败：{e}"
+        return None, info
+    raw_pets = data.get("pets") if isinstance(data, dict) else data
+    races: set[int] = set()
+    for p in raw_pets or []:
+        if not isinstance(p, dict):
+            continue
+        rid = p.get("raceId", p.get("race"))
+        try:
+            rid = int(rid)
+        except (TypeError, ValueError):
+            continue
+        if rid > 0:
+            races.add(rid)
+    info["available"] = True
+    info["petCount"] = len(races)
+    info["scannedAt"] = data.get("scannedAt") if isinstance(data, dict) else None
+    return races, info
+
+
+def annotate_exchange_offer(offer: dict, owned_races: set[int] | None) -> dict:
+    """为兑换商品补充奖励类型、进化前置拥有状态与当前是否可获取。
+
+    PetOpen 只是开启进化入口，必须拥有前置形态并通过进化面板；PetGain 才是直接获得。
+    拥有缓存缺失、类型未知或任选元数据缺失时 obtainableNow 为 None，不得当作可领取。
+    """
+    etype = str(offer.get("exchangeType") or "unknown").strip()
+    if etype not in ("PetOpen", "PetGain", "Choice"):
+        etype = "unknown"
+    offer["exchangeType"] = etype
+    offer["exchangeTypeLabel"] = REBACK_EXCHANGE_TYPE_LABELS.get(etype, "未知")
+    offer["obtainableNow"] = None
+    offer["blockedReason"] = ""
+    if etype == "PetOpen":
+        offer["requiresEvolution"] = True
+        try:
+            pre = int(offer.get("prereqRaceId") or 0)
+        except (TypeError, ValueError):
+            pre = 0
+        offer["prereqRaceId"] = pre
+        if owned_races is None:
+            offer["prereqOwned"] = None
+            offer["blockedReason"] = "拥有精灵缓存不可用，无法确认进化前置"
+        elif pre <= 0:
+            offer["prereqOwned"] = None
+            offer["blockedReason"] = "缺少进化前置元数据"
+        else:
+            owned = pre in owned_races
+            offer["prereqOwned"] = owned
+            offer["obtainableNow"] = owned
+            if not owned:
+                pre_name = offer.get("prereqName") or f"raceId={pre}"
+                offer["blockedReason"] = f"缺少进化前置：{pre_name}（raceId={pre}）"
+    elif etype == "PetGain":
+        offer["requiresEvolution"] = False
+        offer["prereqOwned"] = None
+        offer["obtainableNow"] = True
+    elif etype == "Choice":
+        offer["requiresEvolution"] = None
+        opts = [annotate_exchange_offer(dict(o), owned_races) for o in (offer.get("options") or []) if isinstance(o, dict)]
+        offer["options"] = opts
+        vals = [o.get("obtainableNow") for o in opts]
+        if any(v is True for v in vals):
+            offer["obtainableNow"] = True
+        elif not opts or all(v is None for v in vals):
+            offer["obtainableNow"] = None
+        else:
+            offer["obtainableNow"] = False
+        if offer["obtainableNow"] is False:
+            offer["blockedReason"] = "任选内没有当前可直接获得或开启进化的选项"
+        elif offer["obtainableNow"] is None:
+            offer["blockedReason"] = "任选元数据或拥有缓存不可用"
+    else:
+        offer["requiresEvolution"] = None
+        offer["prereqOwned"] = None
+        offer["blockedReason"] = "缺少兑换奖励类型元数据，禁止按直接领取推荐"
+    return offer
+
+
+def summarize_exchange_pets(pets: list) -> dict:
+    out = {"total": 0, "directGain": [], "evolutionReady": [], "choicesReady": [],
+           "blocked": [], "unknown": []}
+    for p in pets:
+        if not isinstance(p, dict):
+            continue
+        out["total"] += 1
+        name = p.get("name") or f"index={p.get('index')}"
+        etype = p.get("exchangeType") or "unknown"
+        if etype == "PetGain":
+            out["directGain"].append(name)
+        elif etype == "PetOpen":
+            if p.get("obtainableNow") is True:
+                out["evolutionReady"].append(name)
+            elif p.get("obtainableNow") is False:
+                out["blocked"].append({"name": name, "exchangeType": etype,
+                                       "reason": p.get("blockedReason") or "缺少进化前置"})
+            else:
+                out["unknown"].append({"name": name, "reason": p.get("blockedReason") or "状态未知"})
+        elif etype == "Choice":
+            if p.get("obtainableNow") is True:
+                out["choicesReady"].append(name)
+            elif p.get("obtainableNow") is False:
+                out["blocked"].append({"name": name, "exchangeType": etype,
+                                       "reason": p.get("blockedReason") or "任选内无可用选项"})
+            else:
+                out["unknown"].append({"name": name, "reason": p.get("blockedReason") or "状态未知"})
+        else:
+            out["unknown"].append({"name": name, "reason": p.get("blockedReason") or "缺少兑换奖励类型元数据"})
+    return out
+
+
+def annotate_reback_exchange(val: dict, owned_path: str | None = None) -> dict | None:
+    """在写入结果与汇总前，为 reback-task 可兑换精灵补充奖励类型和前置拥有状态。"""
+    act = (val.get("activities") or {}).get("reback-task")
+    if not isinstance(act, dict):
+        return None
+    pets = act.get("exchangeablePets") or []
+    owned_races, info = load_owned_races(owned_path or DEFAULT_OWNED_PATH)
+    for p in pets:
+        if isinstance(p, dict):
+            annotate_exchange_offer(p, owned_races)
+    summary = summarize_exchange_pets(pets)
+    act["exchangeOwnedCache"] = info
+    act["exchangeRewardSummary"] = summary
+    return summary
+
+
 def summarize(val: dict) -> dict:
     acts = val.get("activities") or {}
     summary: dict = {
@@ -1320,6 +1523,8 @@ def summarize(val: dict) -> dict:
             item["exchangeCurrencies"] = (act.get("final") or {}).get("exchangeCurrencies", ini.get("exchangeCurrencies") or {})
             item["exchangeablePets"] = pets
             item["exchangeablePetCount"] = len(pets)
+            item["exchangeRewardSummary"] = act.get("exchangeRewardSummary") or summarize_exchange_pets(pets)
+            item["exchangeOwnedCache"] = act.get("exchangeOwnedCache")
             item["note"] = act.get("note")
         elif name == "yp-draw":
             ini = act.get("initial") or {}
@@ -1389,13 +1594,21 @@ def summarize(val: dict) -> dict:
         if name == "reback-task":
             pets = item.get("exchangeablePets") or []
             if pets:
-                pet_names = [
-                    str(p.get("name")) + "(" + str(p.get("costText")) + ")"
-                    for p in pets if isinstance(p, dict)
-                ]
+                pet_names = []
+                for p in pets:
+                    if not isinstance(p, dict):
+                        continue
+                    label = p.get("exchangeTypeLabel") or "未知"
+                    state = ""
+                    if p.get("obtainableNow") is True:
+                        state = "·可获取"
+                    elif p.get("obtainableNow") is False:
+                        state = "·不可获取"
+                    pet_names.append(f"{p.get('name')}[{label}{state}]({p.get('costText')})")
                 needs_action.append({
                     "activity": name, "type": "needsSelect", "kind": "exchangePet",
                     "count": len(pets), "items": pet_names,
+                    "summary": item.get("exchangeRewardSummary"),
                 })
             if isinstance(item.get("claimable"), int) and item["claimable"] > 0:
                 needs_action.append({"activity": name, "type": "claimable", "count": item["claimable"]})
@@ -1516,7 +1729,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻领取请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
-    ap.add_argument("--owned-out", help="领取前刷新的拥有精灵缓存路径（默认仓库上级 aoqi-owned.json）")
+    ap.add_argument("--owned-out", help="预览标注/领取前刷新所使用的拥有精灵缓存路径（默认仓库上级 aoqi-owned.json）")
     args = ap.parse_args(argv)
 
     out_path = os.path.abspath(args.out)
@@ -1567,6 +1780,7 @@ def main(argv: list[str] | None = None) -> int:
     val["elapsedSec"] = round(time.time() - started, 1)
     val["activitiesRequested"] = activities
     attach_fiveday_details(val)
+    annotate_reback_exchange(val, args.owned_out or DEFAULT_OWNED_PATH)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(val, f, ensure_ascii=False, indent=1)

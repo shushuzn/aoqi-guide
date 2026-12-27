@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""回归兑换商店只读可行组合规划脚本的离线回归测试。"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+def load_mod(name, filename):
+    path = os.path.join(SCRIPTS, filename)
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_build_candidates_and_solve():
+    act = load_mod("aoqi_activity_for_plan_test", "aoqi-activity.py")
+    plan = load_mod("aoqi_reback_plan_for_test", "aoqi-reback-exchange-plan.py")
+    owned = {7115, 5275}
+    pets = [
+        act.annotate_exchange_offer({
+            "index": 171, "name": "[灵初]甜心焦点·茜茜", "cost": 200, "costText": "200 回归精灵币",
+            "exchangeType": "PetOpen", "raceId": 7156, "prereqRaceId": 6009, "prereqName": "[神运]甜心派对·茜茜",
+        }, owned),
+        act.annotate_exchange_offer({
+            "index": 172, "name": "[灵初]业炎虚无·伏妖", "cost": 420, "costText": "420 回归精灵币",
+            "exchangeType": "PetOpen", "raceId": 7123, "prereqRaceId": 7115, "prereqName": "[灵初]业火虚无·伏妖",
+        }, owned),
+        act.annotate_exchange_offer({
+            "index": 185, "name": "[灵初]玄秘洞微·玄皇", "cost": 300, "costText": "300 回归精灵币",
+            "exchangeType": "PetGain", "raceId": 7011,
+        }, owned),
+        act.annotate_exchange_offer({
+            "index": 162, "name": "SSS精灵任选", "cost": 800, "costText": "800 回归精灵币", "choice": True,
+            "exchangeType": "Choice",
+            "options": [
+                {"name": "[灵初]蛇心之缚·瑟柏娜", "raceId": 6705, "exchangeType": "PetOpen",
+                 "prereqRaceId": 6701, "prereqName": "[灵初]蛇心缠缚·瑟柏娜"},
+                {"name": "[灵初]十字幻梦·妮卡", "raceId": 6780, "exchangeType": "PetGain", "prereqRaceId": 0},
+            ],
+        }, owned),
+        act.annotate_exchange_offer({"index": 999, "name": "未知商品", "cost": 100}, owned),
+    ]
+    power = {"[灵初]业炎虚无·伏妖": 32000, "[灵初]玄秘洞微·玄皇": 29000,
+             "[灵初]甜心焦点·茜茜": 28000, "[灵初]十字幻梦·妮卡": 31000}
+    offers, blocked, unknown = plan.build_candidates(pets, power)
+    assert [b["shopIndex"] for b in blocked] == [171]
+    assert "甜心派对" in blocked[0]["reason"]
+    assert [u["shopIndex"] for u in unknown] == [999]
+    # 172/185/162 共 3 个 offer；Choice 只保留可获取的直接获得选项。
+    assert len(offers) == 3
+    cands = [c for o in offers for c in o["choices"]]
+    assert any(c["shopIndex"] == 172 and c["action"].startswith("开启进化") for c in cands)
+    assert any(c["shopIndex"] == 185 and c["action"] == "直接获得" for c in cands)
+    choice_opts = [c for c in cands if c["shopIndex"] == 162]
+    assert len(choice_opts) == 1 and choice_opts[0]["name"] == "[灵初]十字幻梦·妮卡"
+    assert choice_opts[0]["action"] == "任选直接获得"
+
+    # 预算 831：最优组合为 172(420)+185(300)，剩余 111；任选 800 单买数量更少。
+    plans = plan.solve_plans(offers, 831, top_n=3)
+    assert plans and plans[0]["totalCost"] == 720 and plans[0]["petCount"] == 2
+    assert plans[0]["remaining"] == 111
+    assert {i["shopIndex"] for i in plans[0]["items"]} == {172, 185}
+    # 预算不足时不会超支，只选一个可行项。
+    plans2 = plan.solve_plans(offers, 500, top_n=2)
+    assert plans2 and plans2[0]["totalCost"] <= 500 and plans2[0]["petCount"] == 1
+    assert plan.solve_plans(offers, 50) == []
+    print("  ok  兑换规划排除阻断/未知项并按预算求可行组合")
+
+
+def test_cli_marks_unknown_and_blocked():
+    act = load_mod("aoqi_activity_for_plan_cli_test", "aoqi-activity.py")
+    plan = load_mod("aoqi_reback_plan_for_cli_test", "aoqi-reback-exchange-plan.py")
+    with tempfile.TemporaryDirectory() as td:
+        owned_path = os.path.join(td, "owned.json")
+        with open(owned_path, "w", encoding="utf-8") as f:
+            json.dump({"scannedAt": "2026-12-27T07:32:43Z", "pets": [{"raceId": 7115}]}, f)
+        preview_path = os.path.join(td, "preview.json")
+        out_path = os.path.join(td, "plan.json")
+        preview = {"collectedAt": "2026-12-27T08:00:00Z", "activities": {"reback-task": {
+            "initial": {"exchangeCurrencies": {1: 0, 2: 831}},
+            "exchangeablePets": [
+                act.annotate_exchange_offer({
+                    "index": 171, "name": "[灵初]甜心焦点·茜茜", "cost": 200, "exchangeType": "PetOpen",
+                    "raceId": 7156, "prereqRaceId": 6009, "prereqName": "[神运]甜心派对·茜茜",
+                }, {7115}),
+                act.annotate_exchange_offer({
+                    "index": 172, "name": "[灵初]业炎虚无·伏妖", "cost": 420, "exchangeType": "PetOpen",
+                    "raceId": 7123, "prereqRaceId": 7115, "prereqName": "[灵初]业火虚无·伏妖",
+                }, {7115}),
+                act.annotate_exchange_offer({
+                    "index": 185, "name": "[灵初]玄秘洞微·玄皇", "cost": 300, "exchangeType": "PetGain",
+                    "raceId": 7011,
+                }, {7115}),
+            ],
+        }}}
+        with open(preview_path, "w", encoding="utf-8") as f:
+            json.dump(preview, f, ensure_ascii=False)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = plan.main(["--preview", preview_path, "--owned", owned_path, "--out", out_path])
+        assert rc == 0
+        with open(out_path, encoding="utf-8") as f:
+            result = json.load(f)
+        assert result["ok"] is True and result["readOnly"] is True
+        assert result["budget"] == 831
+        assert [b["shopIndex"] for b in result["blocked"]] == [171]
+        assert result["unknown"] == []
+        assert result["bestPlan"]["totalCost"] == 720
+        assert {i["shopIndex"] for i in result["bestPlan"]["items"]} == {172, 185}
+        # 未知类型（预览缺 exchangeType）不得进入可行组合。
+        preview["activities"]["reback-task"]["exchangeablePets"] = [
+            {"index": 999, "name": "未知商品", "cost": 100}]
+        with open(preview_path, "w", encoding="utf-8") as f:
+            json.dump(preview, f, ensure_ascii=False)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = plan.main(["--preview", preview_path, "--owned", owned_path, "--out", out_path])
+        assert rc == 0
+        with open(out_path, encoding="utf-8") as f:
+            result = json.load(f)
+        assert result["candidateCount"] == 0 and result["bestPlan"] is None
+        assert len(result["unknown"]) == 1
+    print("  ok  兑换规划 CLI 只读输出，未知类型不进入推荐")
+
+
+def main():
+    test_build_candidates_and_solve()
+    test_cli_marks_unknown_and_blocked()
+    print("全部通过 ✓")
+
+
+if __name__ == "__main__":
+    main()

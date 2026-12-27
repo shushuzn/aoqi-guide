@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -201,6 +203,107 @@ def test_select_constants_and_config():
     print("  ok  回归签到自选奖励门禁配置与 JS 注入")
 
 
+def test_reback_exchange_metadata():
+    mod = load_mod()
+    pets = {p["index"]: p for p in mod.REBACK_EXCHANGE_PETS_LV4}
+    assert all(p.get("exchangeType") in ("PetOpen", "PetGain", "Choice") for p in pets.values())
+    assert pets[164]["exchangeType"] == "PetOpen" and pets[164]["raceId"] == 6631
+    assert pets[164]["prereqRaceId"] == 6623 and pets[164]["prereqName"] == "[灵初]创迹清玄·昆仑"
+    assert pets[171]["exchangeType"] == "PetOpen" and pets[171]["prereqRaceId"] == 6009
+    assert pets[172]["exchangeType"] == "PetOpen" and pets[172]["prereqRaceId"] == 7115
+    assert pets[181]["exchangeType"] == "PetOpen" and pets[181]["prereqRaceId"] == 5275
+    assert pets[185]["exchangeType"] == "PetGain" and pets[185]["raceId"] == 7011
+    assert pets[185]["prereqRaceId"] == 0
+    choice = pets[162]
+    assert choice["exchangeType"] == "Choice" and len(choice["options"]) == 6
+    opts = {o["raceId"]: o for o in choice["options"]}
+    assert opts[6780]["exchangeType"] == "PetGain" and opts[6780]["name"] == "[灵初]十字幻梦·妮卡"
+    assert all(opts[r]["exchangeType"] == "PetOpen" for r in (6705, 6521, 7042, 6531, 6612))
+    assert opts[7042]["prereqRaceId"] == 7028 and opts[6612]["prereqRaceId"] == 5455
+    # 与仓库内官方进化配置核对已覆盖项的前置 raceId，防止手工元数据漂移。
+    evo_path = os.path.join(ROOT, "docs", "data", "pet-evo-config.json")
+    with open(evo_path, encoding="utf-8") as f:
+        evo = json.load(f)["entries"]
+    checked = 0
+    for p in pets.values():
+        if p["exchangeType"] != "PetOpen":
+            continue
+        e = evo.get(str(p["raceId"]))
+        if not e:
+            continue
+        assert e["requiredRaces"] and e["requiredRaces"][0] == p["prereqRaceId"], p["name"]
+        checked += 1
+    assert checked >= 30
+    print("  ok  回归兑换商品携带 PetOpen/PetGain/Choice 元数据并与官方前置配置一致")
+
+
+def test_annotate_reback_exchange():
+    mod = load_mod()
+    offer = {"name": "[灵初]甜心焦点·茜茜", "exchangeType": "PetOpen", "raceId": 7156,
+             "prereqRaceId": 6009, "prereqName": "[神运]甜心派对·茜茜"}
+    mod.annotate_exchange_offer(offer, {7115})
+    assert offer["exchangeTypeLabel"] == "开启进化" and offer["requiresEvolution"] is True
+    assert offer["prereqOwned"] is False and offer["obtainableNow"] is False
+    assert "甜心派对" in offer["blockedReason"]
+
+    ready = mod.annotate_exchange_offer({
+        "name": "[灵初]业炎虚无·伏妖", "exchangeType": "PetOpen", "raceId": 7123,
+        "prereqRaceId": 7115, "prereqName": "[灵初]业火虚无·伏妖",
+    }, {7115})
+    assert ready["prereqOwned"] is True and ready["obtainableNow"] is True and not ready["blockedReason"]
+
+    direct = mod.annotate_exchange_offer({"name": "[灵初]玄秘洞微·玄皇", "exchangeType": "PetGain", "raceId": 7011}, set())
+    assert direct["exchangeTypeLabel"] == "直接获得" and direct["obtainableNow"] is True
+
+    choice = mod.annotate_exchange_offer({
+        "name": "SSS精灵任选", "exchangeType": "Choice",
+        "options": [
+            {"name": "[灵初]蛇心之缚·瑟柏娜", "raceId": 6705, "exchangeType": "PetOpen",
+             "prereqRaceId": 6701, "prereqName": "[灵初]蛇心缠缚·瑟柏娜"},
+            {"name": "[灵初]十字幻梦·妮卡", "raceId": 6780, "exchangeType": "PetGain",
+             "prereqRaceId": 0, "prereqName": ""},
+        ],
+    }, set())
+    assert choice["obtainableNow"] is True and choice["options"][1]["obtainableNow"] is True
+    assert choice["options"][0]["obtainableNow"] is False
+
+    blocked_choice = mod.annotate_exchange_offer({
+        "name": "SSS精灵任选", "exchangeType": "Choice",
+        "options": [{"name": "x", "raceId": 6705, "exchangeType": "PetOpen",
+                     "prereqRaceId": 6701, "prereqName": "y"}],
+    }, set())
+    assert blocked_choice["obtainableNow"] is False
+
+    unknown = mod.annotate_exchange_offer({"name": "未知商品", "index": 999}, {7115})
+    assert unknown["exchangeType"] == "unknown" and unknown["obtainableNow"] is None
+    assert "禁止" in unknown["blockedReason"]
+
+    # 拥有缓存缺失时，PetOpen 不得被推断为可开启。
+    missing = mod.annotate_exchange_offer(dict(offer), None)
+    assert missing["prereqOwned"] is None and missing["obtainableNow"] is None
+
+    with tempfile.TemporaryDirectory() as td:
+        owned_path = os.path.join(td, "owned.json")
+        with open(owned_path, "w", encoding="utf-8") as f:
+            json.dump({"scannedAt": "2026-12-27T07:32:43Z", "pets": [{"raceId": 7115}, {"raceId": 5275}]}, f)
+        val = {"ok": True, "applied": False, "activities": {"reback-task": {
+            "ok": True, "claimable": [], "exchangeablePets": [dict(offer), dict(ready), dict(direct)],
+        }}}
+        summary_x = mod.annotate_reback_exchange(val, owned_path)
+        act = val["activities"]["reback-task"]
+        assert act["exchangeOwnedCache"]["available"] is True
+        assert act["exchangeOwnedCache"]["petCount"] == 2
+        assert summary_x["directGain"] == ["[灵初]玄秘洞微·玄皇"]
+        assert summary_x["evolutionReady"] == ["[灵初]业炎虚无·伏妖"]
+        assert summary_x["blocked"][0]["name"] == "[灵初]甜心焦点·茜茜"
+        summary = mod.summarize(val)
+        rt = summary["activities"]["reback-task"]
+        assert rt["exchangeRewardSummary"]["unknown"] == []
+        assert any("[开启进化·可获取]" in x for x in summary["needsAction"][0]["items"])
+        assert any("[开启进化·不可获取]" in x for x in summary["needsAction"][0]["items"])
+    print("  ok  回归兑换预览区分直接获得/开启进化/任选，并按拥有缓存标注前置状态")
+
+
 def test_summarize():
     mod = load_mod()
     preview = mod.summarize({
@@ -280,6 +383,8 @@ def test_summarize():
     assert action_map["reback-task"]["kind"] == "exchangePet"
     assert action_map["reback-task"]["count"] == 2
     assert any("SSS精灵任选" in x for x in action_map["reback-task"]["items"])
+    assert all("[未知" in x for x in action_map["reback-task"]["items"])
+    assert preview["activities"]["reback-task"]["exchangeRewardSummary"]["unknown"]
     assert any(a["activity"] == "fiveday" and a["type"] == "claimable" and a["count"] == 2 for a in preview["needsAction"])
     assert preview["activities"]["reback-collect"]["remaining"] == 2
     applied = mod.summarize({
@@ -326,6 +431,8 @@ def main():
     test_build_js_switches()
     test_parse_activities()
     test_select_constants_and_config()
+    test_reback_exchange_metadata()
+    test_annotate_reback_exchange()
     test_summarize()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")
