@@ -887,6 +887,55 @@ def test_auto_challenge_time_budget_stops_at_boundary():
     print("  ok 批次数时间上限在关卡边界停止")
 
 
+def test_enemy_team_resolution_and_js():
+    import json
+    import tempfile
+    mod = load_mod()
+    assert "enemy-team" in mod.OPS and "enemy-team" not in mod.COMMANDS
+    stages = {
+        6: [{
+            "nodeId": 45, "name": "精英1-无敌进化", "nodeIndex": 1, "nodeType": 1,
+            "finishBonus": "", "preTask": 0,
+            "levels": [
+                {"levelId": 1, "levelType": "1", "preTask": 0, "typeParams": "33256"},
+                {"levelId": 2, "levelType": "5", "preTask": 0, "typeParams": "33260"},
+                {"levelId": 3, "levelType": "2", "preTask": 0, "typeParams": "1:6#2:5"},
+            ],
+        }]
+    }
+    assert mod.resolve_stage_level_team_id(stages, 6, 45, 1) == 33256
+    assert mod.resolve_stage_level_team_id(stages, 6, 45, 2) == 33260
+    for args in ((7, 45, 1), (6, 46, 1), (6, 45, 0), (6, 45, 4), (6, 45, 3)):
+        try:
+            mod.resolve_stage_level_team_id(stages, *args)
+        except mod.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"无效关卡定位应报错：{args}")
+    js = mod.build_enemy_team_js(33258)
+    assert "ConfigureFormation" in js and "getFormationObjByTeamId" in js
+    assert "PetDictionaryDataService" in js and "33258" in js and "pose" in js
+    try:
+        mod.build_enemy_team_js(0)
+    except mod.ConfigError:
+        pass
+    else:
+        raise AssertionError("非正 team id 应被拒绝")
+    with tempfile.TemporaryDirectory() as td:
+        stages_file = os.path.join(td, "stages.json")
+        with open(stages_file, "w", encoding="utf-8") as f:
+            json.dump({"maps": {"6": stages[6]}}, f, ensure_ascii=False)
+        loaded = mod.load_stage_config(stages_file)
+        assert mod.resolve_stage_level_team_id(loaded, 6, 45, 1) == 33256
+    try:
+        mod.main(["--op", "enemy-team", "--out", "/tmp/should-not-write.json"])
+    except SystemExit as e:
+        assert "--team-id" in str(e) and "--level-index" in str(e)
+    else:
+        raise AssertionError("enemy-team 缺参数应被拒绝")
+    print("  ok  enemy-team 关卡敌队解析与 JS 构造")
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -905,6 +954,7 @@ def main():
     test_set_formation_preview()
     test_reward_label_resolution()
     test_auto_challenge_time_budget_stops_at_boundary()
+    test_enemy_team_resolution_and_js()
     print("aoqi-newbietraining tests passed")
 
 

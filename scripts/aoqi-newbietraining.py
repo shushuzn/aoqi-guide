@@ -82,7 +82,8 @@ COMMANDS = {
     "old-player-bonus": CMD_OLD_PLAYER_COMPENSATE,
 }
 
-OPS = ["info", "claimable", "claim-tasks", "auto-challenge", "set-formation", *COMMANDS.keys()]
+OPS = ["info", "claimable", "claim-tasks", "auto-challenge", "set-formation", "enemy-team", *COMMANDS.keys()]
+READ_ONLY_OPS = ("info", "claimable", "enemy-team")
 
 ERR_MESSAGES = {
     -1: "参数错误",
@@ -204,6 +205,40 @@ def load_stage_config(path: str = DEFAULT_STAGE_CONFIG) -> dict[int, list[dict[s
     if not out:
         raise ConfigError("逐梦之途关卡配置为空")
     return out
+
+
+def resolve_stage_level_team_id(
+    stages: dict[int, list[dict[str, Any]]],
+    map_id: int,
+    node_id: int,
+    level_index: int,
+) -> int:
+    """按地图/节点/1 基关卡序号从关卡配置解析敌方队伍 id（仅实战关卡）。"""
+    nodes = stages.get(int(map_id))
+    if not nodes:
+        raise ConfigError(f"不存在地图 {map_id} 的关卡配置")
+    node = next((n for n in nodes if int(n.get("nodeId") or 0) == int(node_id)), None)
+    if node is None:
+        raise ConfigError(f"地图 {map_id} 不存在节点 {node_id}")
+    levels = list(node.get("levels") or [])
+    idx = int(level_index) - 1
+    if idx < 0 or idx >= len(levels):
+        raise ConfigError(f"地图 {map_id} 节点 {node_id} 关卡序号必须在 1..{len(levels)}：{level_index}")
+    level = levels[idx] or {}
+    try:
+        level_type = int(level.get("levelType") or 0)
+    except (TypeError, ValueError):
+        level_type = 0
+    if level_type not in (1, 5):
+        raise ConfigError(
+            f"地图 {map_id} 节点 {node_id} 第 {level_index} 关类型为 {level.get('levelType')}，不是可解析敌队的实战关卡"
+        )
+    text = str(level.get("typeParams") or "").strip()
+    if not text.isdigit() or int(text) <= 0:
+        raise ConfigError(
+            f"地图 {map_id} 节点 {node_id} 第 {level_index} 关 typeParams 不是有效敌方队伍 id：{text!r}"
+        )
+    return int(text)
 
 
 def parse_maps(text: str | None) -> list[int]:
@@ -667,6 +702,85 @@ def build_claim_tasks_js(task_ids: list[int], wait_ms: int) -> str:
   return out;
 })()
 """.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
+
+def build_enemy_team_js(team_id: int) -> str:
+    """查询敌方队伍配置并解析成可与离线阵容脚本对接的 pose 结构（只读）。"""
+    tid = int(team_id)
+    if tid <= 0:
+        raise ConfigError(f"敌方队伍 id 必须为正整数：{team_id!r}")
+    return r"""
+(async () => {
+  const A = window.AQLib;
+  const teamId = __TEAM_ID__;
+  return await new Promise((resolve) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (!done) { done = true; resolve({ ok: false, error: 'timeout' }); }
+    }, 8000);
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    try {
+      if (!A || !A.forSvc || !A.ServiceConfig) {
+        finish({ ok: false, error: 'AQLib 未就绪' });
+        return;
+      }
+      A.forSvc(A.ServiceConfig.ConfigureFormation, (fs) => {
+        A.forSvc(A.ServiceConfig.PetDictionaryDataService, (ds) => {
+          try {
+            const r = fs.getFormationObjByTeamId(teamId);
+            if (!r) {
+              finish({ ok: false, teamId, error: '敌方队伍配置为空' });
+              return;
+            }
+            const ps = String(r.ps || '').split('#');
+            const byId = {};
+            (r.pets || []).forEach((p) => { byId[p.id] = p; });
+            const pose = [];
+            for (let i = 0; i < ps.length; i++) {
+              const raw = ps[i];
+              const v = parseInt(raw, 10);
+              const ent = { slot: i + 1, raw, pet: null };
+              if (v > 0 && byId[v]) {
+                const p = byId[v];
+                let d = null;
+                try { d = ds.getDataItemByRaceId(p.r); } catch (e) {}
+                ent.pet = {
+                  teamPetId: p.id,
+                  raceId: p.r,
+                  name: (d && (d._orgName || d.name)) || p.n || '',
+                  attr: (d && (d._att1Desc || d.att1Desc || d._attribute1)) || '',
+                  job: d ? (d._job !== undefined ? d._job : (d.job !== undefined ? d.job : null)) : null,
+                  pos: (d && (d._positionDesc || d.positionDesc)) || ''
+                };
+              }
+              pose.push(ent);
+            }
+            finish({
+              ok: true,
+              teamId,
+              ps: r.ps,
+              heroSkill: r.heroSkill,
+              pcs: r.pcs,
+              transformSkill: r.transformSkill,
+              addpi: r.addpi,
+              pose
+            });
+          } catch (e) {
+            finish({ ok: false, teamId, error: String((e && e.message) || e) });
+          }
+        });
+      });
+    } catch (e) {
+      finish({ ok: false, teamId, error: String((e && e.message) || e) });
+    }
+  });
+})()
+""".replace("__TEAM_ID__", json.dumps(tid))
+
 
 def build_formation_js(
     ps: str,
@@ -1349,7 +1463,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--op", default="info", choices=OPS, help="操作（默认 info 只读查询）")
     ap.add_argument("--map-id", type=int, help="地图 id（change-map / move / pass-reward）")
-    ap.add_argument("--node", type=int, help="节点 id（move / pass-reward）")
+    ap.add_argument("--node", type=int, help="节点 id（move / pass-reward / enemy-team）")
+    ap.add_argument("--level-index", type=int, help="enemy-team 解析关卡敌队用的 1 基关卡序号")
+    ap.add_argument("--team-id", type=int, help="enemy-team 敌方队伍 id（省略时按 --map-id/--node/--level-index 解析）")
     ap.add_argument("--task-id", type=int, help="任务 id（task-prize）")
     ap.add_argument("--guide-id", type=int, help="引导任务 id（finish-introduce）")
     ap.add_argument("--ch", type=int, help="老玩家补偿选项（old-player-bonus）")
@@ -1371,7 +1487,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，建议放仓库外）")
     args = ap.parse_args(argv)
 
-    if args.apply and args.op in ("info", "claimable"):
+    if args.apply and args.op in READ_ONLY_OPS:
         print(f"提示：--op {args.op} 是只读查询，不需要 --apply。", file=sys.stderr)
     if args.apply and not str(args.user_said or "").strip():
         raise SystemExit("--apply 必须提供用户明确指令原话 --user-said")
@@ -1392,7 +1508,23 @@ def main(argv: list[str] | None = None) -> int:
             maps = []
             lineup_candidates = []
             max_lineup_tries = None
+        elif args.op == "enemy-team":
+            action = None
+            stages = load_stage_config() if args.team_id is None else None
+            if args.team_id is not None:
+                if int(args.team_id) <= 0:
+                    raise ConfigError(f"--team-id 必须为正整数：{args.team_id}")
+                enemy_team_id = int(args.team_id)
+            else:
+                if args.map_id is None or args.node is None or args.level_index is None:
+                    raise ConfigError("enemy-team 需要 --team-id，或同时提供 --map-id、--node、--level-index")
+                enemy_team_id = resolve_stage_level_team_id(stages or {}, int(args.map_id), int(args.node), int(args.level_index))
+            build_enemy_team_js(enemy_team_id)
+            maps = []
+            lineup_candidates = []
+            max_lineup_tries = None
         else:
+            enemy_team_id = None
             action = build_action(
                 args.op,
                 map_id=args.map_id,
@@ -1451,6 +1583,16 @@ def main(argv: list[str] | None = None) -> int:
                 hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
                 affix_attribute_id=args.affix, max_duration_sec=args.max_duration_sec,
             )
+        elif args.op == "enemy-team":
+            res = client.eval(build_enemy_team_js(enemy_team_id))
+            if isinstance(res, dict):
+                val = dict(res)
+            else:
+                val = {"ok": False, "error": "敌方队伍查询返回为空"}
+            val["applied"] = False
+            if not isinstance(val.get("errors"), list):
+                val["errors"] = [str(val.get("error"))] if val.get("error") else []
+            val["teamId"] = val.get("teamId") or enemy_team_id
         elif args.op == "set-formation":
             res = client.eval(build_formation_js(
                 args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
@@ -1492,7 +1634,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 val["ok"] = bool(val.get("ok"))
         else:
-            write_apply = bool(args.apply) and args.op not in ("info", "claimable")
+            write_apply = bool(args.apply) and args.op not in READ_ONLY_OPS
             val = client.eval(build_js(action, write_apply, args.wait_ms))
     val["schema"] = "aoqi-newbietraining/1"
     val["activity"] = ACTIVITY_NAME
@@ -1501,7 +1643,7 @@ def main(argv: list[str] | None = None) -> int:
     val["userSaid"] = args.user_said
     val["collectedAt"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     val["elapsedSec"] = round(time.time() - started, 1)
-    if args.op != "set-formation":
+    if args.op not in ("set-formation", "enemy-team"):
         val["stateBefore"] = parse_state(val.get("before"), tasks)
         if val.get("after") is not None:
             val["stateAfter"] = parse_state(val.get("after"), tasks)
@@ -1525,6 +1667,37 @@ def main(argv: list[str] | None = None) -> int:
             "svcPsychicsSkill": res.get("svc_psychics_skill"),
             "svcAffix": res.get("svc_affix"),
             "error": res.get("error"),
+            "errors": val.get("errors") or [],
+        }
+    elif args.op == "enemy-team":
+        pose = val.get("pose") if isinstance(val.get("pose"), list) else []
+        attr_counts: dict[str, int] = {}
+        units = []
+        for entry in pose:
+            pet = entry.get("pet") if isinstance(entry, dict) and isinstance(entry.get("pet"), dict) else None
+            if not pet:
+                continue
+            units.append({
+                "slot": entry.get("slot"),
+                "raceId": pet.get("raceId"),
+                "name": pet.get("name"),
+                "attr": pet.get("attr"),
+                "pos": pet.get("pos"),
+            })
+            attr = str(pet.get("attr") or "")
+            if attr:
+                attr_counts[attr] = attr_counts.get(attr, 0) + 1
+        summary = {
+            "ok": val.get("ok"),
+            "applied": False,
+            "op": "enemy-team",
+            "teamId": val.get("teamId") or enemy_team_id,
+            "ps": val.get("ps"),
+            "heroSkill": val.get("heroSkill"),
+            "unitCount": len(units),
+            "attrCounts": attr_counts,
+            "units": units,
+            "error": val.get("error"),
             "errors": val.get("errors") or [],
         }
     else:
