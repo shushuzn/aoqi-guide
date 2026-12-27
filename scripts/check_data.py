@@ -19,7 +19,7 @@ REF_RE = re.compile(r'''(?:href|src)\s*=\s*["']([^"']+)["']''', re.IGNORECASE)
 SKILL_CONTRACT_CLAUSES = (
     '严格按授权范围改动',
     '只做只读核对并回答',
-    '不得提交、推送或 `git revert`',
+    '不得执行 `git revert`',
     '不得覆盖工作区已有改动',
     '文本只写事实性建模信息',
     '禁止写“按当前游戏技能描述更新”',
