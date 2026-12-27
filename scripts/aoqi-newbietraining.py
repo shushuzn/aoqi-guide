@@ -41,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining.json")
 DEFAULT_TASK_CONFIG = os.path.join(HERE, "data", "newbietraining-tasks.json")
+DEFAULT_STAGE_CONFIG = os.path.join(HERE, "data", "newbietraining-stages.json")
 
 ACTIVITY_NAME = "newbietraining"
 ACT_ID = 5545
@@ -74,7 +75,7 @@ COMMANDS = {
     "old-player-bonus": CMD_OLD_PLAYER_COMPENSATE,
 }
 
-OPS = ["info", "claimable", "claim-tasks", *COMMANDS.keys()]
+OPS = ["info", "claimable", "claim-tasks", "auto-challenge", *COMMANDS.keys()]
 
 ERR_MESSAGES = {
     -1: "参数错误",
@@ -152,6 +153,92 @@ def load_task_config(path: str = DEFAULT_TASK_CONFIG) -> dict[int, dict[str, Any
     if not out:
         raise ConfigError("逐梦之途任务配置为空")
     return out
+
+
+def load_stage_config(path: str = DEFAULT_STAGE_CONFIG) -> dict[int, list[dict[str, Any]]]:
+    """读取从 H5 客户端 NODE_CONFIG / LEVEL_CONFIG 归档的逐梦之途关卡结构。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        raise ConfigError(f"读取逐梦之途关卡配置失败：{e}") from e
+    out: dict[int, list[dict[str, Any]]] = {}
+    for key, nodes in (data.get("maps") or {}).items():
+        try:
+            map_id = int(key)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(nodes, list) or not nodes:
+            continue
+        out[map_id] = [dict(n) for n in nodes if isinstance(n, dict)]
+    if not out:
+        raise ConfigError("逐梦之途关卡配置为空")
+    return out
+
+
+def parse_maps(text: str | None) -> list[int]:
+    raw = str(text or "").strip()
+    parts = [x.strip() for x in raw.split(",") if x.strip()] if raw else []
+    if not parts:
+        return [1, 2, 3, 4, 5, 6]
+    out: list[int] = []
+    for part in parts:
+        try:
+            mid = int(part)
+        except ValueError as e:
+            raise ConfigError(f"--maps 含非法地图 id：{part}") from e
+        if mid < 1 or mid > 6:
+            raise ConfigError(f"--maps 地图 id 必须在 1..6：{mid}")
+        if mid not in out:
+            out.append(mid)
+    return out
+
+
+def map_node_list(raw: Any, map_id: int) -> list[Any]:
+    if not isinstance(raw, dict):
+        return []
+    val = raw.get(f"m{map_id}")
+    return list(val) if isinstance(val, list) else []
+
+
+def map_progress(raw: Any, map_id: int, node_index: int) -> int:
+    if not isinstance(raw, dict):
+        return 0
+    ps = raw.get("ps")
+    if not isinstance(ps, list) or node_index < 0 or node_index >= len(ps):
+        return 0
+    try:
+        return int(ps[node_index] or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def build_auto_plan(raw: Any, stages: dict[int, list[dict[str, Any]]], maps: list[int]) -> list[dict[str, Any]]:
+    """只读列出按配置仍需处理的节点；不修改账号状态。"""
+    plan: list[dict[str, Any]] = []
+    if not isinstance(raw, dict) or not response_ok(raw):
+        return plan
+    for map_id in maps:
+        nodes = stages.get(map_id) or []
+        passed_flags = map_node_list(raw, map_id)
+        for node in nodes:
+            idx = int(node.get("nodeIndex") or 0) - 1
+            already = bool(passed_flags[idx]) if 0 <= idx < len(passed_flags) else False
+            if already:
+                continue
+            # ps 只对当前地图有效；未切换到的地图不能拿当前地图进度套用。
+            done = map_progress(raw, map_id, idx) if raw.get("curm") == map_id else 0
+            total = len(node.get("levels") or [])
+            plan.append({
+                "mapId": map_id,
+                "nodeId": node.get("nodeId"),
+                "name": node.get("name"),
+                "nodeIndex": idx + 1,
+                "doneLevels": done,
+                "totalLevels": total,
+                "finishBonus": node.get("finishBonus") or "",
+            })
+    return plan
 
 
 def parse_progress(value: Any) -> tuple[int, int]:
@@ -472,6 +559,226 @@ def build_claim_tasks_js(task_ids: list[int], wait_ms: int) -> str:
 })()
 """.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
+def run_auto_challenge(
+    client: Any,
+    stages: dict[int, list[dict[str, Any]]],
+    maps: list[int],
+    *,
+    apply: bool,
+    wait_ms: int,
+) -> dict[str, Any]:
+    """按地图/节点顺序推进逐梦之途：优先快速通过，失败则实战，完成后领节点奖励。"""
+    initial = client.eval(build_js(None, False, wait_ms))
+    raw = initial.get("before") if isinstance(initial, dict) else None
+    before_raw = raw
+    out: dict[str, Any] = {
+        "ok": False,
+        "applied": bool(apply),
+        "before": before_raw,
+        "after": before_raw,
+        "maps": maps,
+        "plan": build_auto_plan(raw, stages, maps),
+        "steps": [],
+        "stopReason": None,
+        "errors": [],
+    }
+    if not isinstance(raw, dict) or not response_ok(raw):
+        out["errors"].append("逐梦之途状态读取失败：" + response_error(raw))
+        out["stopReason"] = "initial-state-failed"
+        return out
+    if not apply:
+        out["ok"] = True
+        out["stopReason"] = "preview"
+        return out
+
+    def cell(value: Any) -> int | None:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    def exec_op(op: str, **kw: Any) -> tuple[dict[str, Any], Any]:
+        action = build_action(op, **kw)
+        val = client.eval(build_js(action, True, wait_ms))
+        resp = val.get("response") if isinstance(val, dict) else None
+        resp_dict = resp if isinstance(resp, dict) else {}
+        br = resp_dict.get("br") if isinstance(resp_dict.get("br"), dict) else {}
+        new_raw = val.get("after") if isinstance(val, dict) else None
+        entry = {
+            "seq": len(out["steps"]) + 1,
+            "op": op,
+            "payload": val.get("payload") if isinstance(val, dict) else action.get("payload"),
+            "ok": bool(val.get("ok")) if isinstance(val, dict) else False,
+            "r": resp_dict.get("r") if resp else None,
+            "error": (response_error(resp) if resp is not None and not response_ok(resp) else None),
+            "battleWin": br.get("win") if br else None,
+            "battleId": br.get("bi") if br else None,
+            "progressAfter": None,
+            "nodePassedAfter": None,
+        }
+        if isinstance(new_raw, dict) and response_ok(new_raw):
+            entry["progressAfter"] = (new_raw.get("ps") or [])
+        if resp is None and isinstance(val, dict) and val.get("errors"):
+            entry["error"] = "; ".join(str(x) for x in val.get("errors") or [])
+        out["steps"].append(entry)
+        return (val if isinstance(val, dict) else {}), (new_raw if isinstance(new_raw, dict) and response_ok(new_raw) else None)
+
+    def stop(reason: str, message: str = "") -> None:
+        if reason:
+            out["stopReason"] = reason
+        if message:
+            out["errors"].append(message)
+
+    baseline_lczdl = before_raw.get("lczdl") if isinstance(before_raw, dict) else None
+    changed = False
+    for map_id in maps:
+        nodes = stages.get(map_id) or []
+        if not nodes:
+            continue
+        flags = map_node_list(raw, map_id)
+        if len(flags) >= len(nodes) and all(bool(x) for x in flags[:len(nodes)]):
+            continue
+        if raw.get("curm") != map_id:
+            val, new_raw = exec_op("change-map", map_id=map_id)
+            if new_raw is not None:
+                raw = new_raw
+            elif val.get("after") is not None:
+                raw = val.get("after")
+            if not val.get("ok"):
+                stop("change-map-failed", f"切换到地图 {map_id} 失败：{response_error(val.get('response'))}")
+                break
+            changed = True
+        ps_now = raw.get("ps")
+        if not isinstance(ps_now, list) or len(ps_now) != len(nodes):
+            stop("map-progress-mismatch", f"地图 {map_id} 切换后节点进度数组长度异常：ps={ps_now}，期望 {len(nodes)} 项")
+            break
+        for node in nodes:
+            if out.get("stopReason"):
+                break
+            node_id = int(node.get("nodeId") or 0)
+            idx = int(node.get("nodeIndex") or 0) - 1
+            flags = map_node_list(raw, map_id)
+            if 0 <= idx < len(flags) and bool(flags[idx]):
+                continue
+            levels = list(node.get("levels") or [])
+            if raw.get("curm") != map_id or raw.get("curn") != node_id:
+                val, new_raw = exec_op("move", map_id=map_id, node=node_id)
+                if new_raw is not None:
+                    raw = new_raw
+                elif val.get("after") is not None:
+                    raw = val.get("after")
+                if not val.get("ok"):
+                    stop("move-failed", f"移动到地图 {map_id} 节点 {node_id} 失败：{response_error(val.get('response'))}")
+                    break
+                changed = True
+            prog = map_progress(raw, map_id, idx)
+            if prog < 0 or prog > len(levels):
+                stop("bad-progress", f"地图 {map_id} 节点 {node_id} 进度异常：{prog}/{len(levels)}")
+                break
+            while prog < len(levels):
+                lvl = levels[prog]
+                level_type = int(lvl.get("levelType") or 0)
+                if level_type == 2:
+                    val, new_raw = exec_op("open-box")
+                    if new_raw is not None:
+                        raw = new_raw
+                    elif val.get("after") is not None:
+                        raw = val.get("after")
+                    new_prog = map_progress(raw, map_id, idx)
+                    changed = True
+                    if val.get("ok") and new_prog > prog:
+                        prog = new_prog
+                        continue
+                    stop("open-box-failed", f"地图 {map_id} 节点 {node_id} 宝箱开启失败：{response_error(val.get('response'))}")
+                    break
+                if level_type in (1, 4, 5):
+                    val, new_raw = exec_op("quick-pass")
+                    if new_raw is not None:
+                        raw = new_raw
+                    elif val.get("after") is not None:
+                        raw = val.get("after")
+                    changed = True
+                    new_prog = map_progress(raw, map_id, idx)
+                    if val.get("ok") and new_prog > prog:
+                        prog = new_prog
+                        continue
+                    resp = val.get("response") if isinstance(val.get("response"), dict) else {}
+                    code = cell(resp.get("r"))
+                    # 快速通过不满足条件（战力/不支持）时，改用真实战斗。
+                    if not val.get("ok") and code in (-8, -9):
+                        battle_op = "challenge-boss" if level_type == 5 else "challenge"
+                        val2, new_raw2 = exec_op(battle_op)
+                        if new_raw2 is not None:
+                            raw = new_raw2
+                        elif val2.get("after") is not None:
+                            raw = val2.get("after")
+                        resp2 = val2.get("response") if isinstance(val2.get("response"), dict) else {}
+                        br = resp2.get("br") if isinstance(resp2.get("br"), dict) else {}
+                        new_prog2 = map_progress(raw, map_id, idx)
+                        if val2.get("ok") and cell(br.get("win")) == 0 and new_prog2 > prog:
+                            prog = new_prog2
+                            continue
+                        if val2.get("ok") and cell(br.get("win")) not in (0, None):
+                            stop("battle-lost", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关战斗失败（br.win={br.get('win')}）")
+                        else:
+                            stop("challenge-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关挑战失败：{response_error(val2.get('response'))}")
+                        break
+                    stop("quick-pass-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关快速通过失败：{response_error(resp)}")
+                    break
+                if level_type == 3:
+                    val, new_raw = exec_op("quick-pass")
+                    if new_raw is not None:
+                        raw = new_raw
+                    elif val.get("after") is not None:
+                        raw = val.get("after")
+                    changed = True
+                    new_prog = map_progress(raw, map_id, idx)
+                    if val.get("ok") and new_prog > prog:
+                        prog = new_prog
+                        continue
+                    stop("helper-level-unsupported", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关为助力关卡，快速通过失败且自动实战缺少形成配置：{response_error(val.get('response'))}")
+                    break
+                stop("unsupported-level-type", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关类型 {level_type} 暂不支持自动挑战")
+                break
+            if out.get("stopReason"):
+                break
+            flags = map_node_list(raw, map_id)
+            passed = bool(flags[idx]) if 0 <= idx < len(flags) else False
+            if not passed:
+                if str(node.get("finishBonus") or "").strip():
+                    val, new_raw = exec_op("pass-reward", map_id=map_id, node=node_id)
+                    if new_raw is not None:
+                        raw = new_raw
+                    elif val.get("after") is not None:
+                        raw = val.get("after")
+                    changed = True
+                    flags = map_node_list(raw, map_id)
+                    passed = bool(flags[idx]) if 0 <= idx < len(flags) else False
+                    if not passed:
+                        stop("pass-reward-failed", f"地图 {map_id} 节点 {node_id} 通关奖励领取失败：{response_error(val.get('response'))}")
+                        break
+                else:
+                    stop("node-not-passed", f"地图 {map_id} 节点 {node_id} 小关已打完但节点未标记通关")
+                    break
+        if out.get("stopReason"):
+            break
+    out["after"] = raw
+    out["ok"] = not out.get("stopReason")
+    if out.get("stopReason") and out["stopReason"] not in ("preview",) and not out["errors"]:
+        out["errors"].append(out["stopReason"])
+    out["changed"] = changed
+    out["lczdlBefore"] = baseline_lczdl
+    out["lczdlAfter"] = raw.get("lczdl") if isinstance(raw, dict) else None
+    out["stepCounts"] = {}
+    for st in out["steps"]:
+        key = str(st.get("op"))
+        out["stepCounts"][key] = out["stepCounts"].get(key, 0) + 1
+    out["failedStepCount"] = sum(1 for st in out["steps"] if not st.get("ok"))
+    out["battleCount"] = sum(1 for st in out["steps"] if st.get("op") in ("challenge", "challenge-boss"))
+    out["battleWinCount"] = sum(1 for st in out["steps"] if st.get("op") in ("challenge", "challenge-boss") and st.get("ok") and st.get("battleWin") == 0)
+    return out
+
+
 def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
     before = parse_state(val.get("before"), tasks) if val.get("before") is not None else None
     after = parse_state(val.get("after"), tasks) if val.get("after") is not None else None
@@ -534,6 +841,45 @@ def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = Non
     }
 
 
+def summarize_auto(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
+    before = parse_state(val.get("before"), tasks)
+    after = parse_state(val.get("after"), tasks)
+    steps = list(val.get("steps") or [])
+    return {
+        "ok": val.get("ok"),
+        "applied": val.get("applied"),
+        "op": "auto-challenge",
+        "appliedUserSaid": val.get("userSaid"),
+        "maps": val.get("maps"),
+        "stopReason": val.get("stopReason"),
+        "errors": val.get("errors") or [],
+        "planCount": len(val.get("plan") or []),
+        "plan": (val.get("plan") or [])[:30],
+        "stepCounts": val.get("stepCounts") or {},
+        "failedStepCount": val.get("failedStepCount"),
+        "battleCount": val.get("battleCount"),
+        "battleWinCount": val.get("battleWinCount"),
+        "changed": val.get("changed"),
+        "lczdlBefore": val.get("lczdlBefore"),
+        "lczdlAfter": val.get("lczdlAfter"),
+        "before": {
+            "currentMap": before.get("currentMap"),
+            "currentNode": before.get("currentNode"),
+            "nodePassStates": before.get("nodePassStates"),
+            "lingchuBattlePower": before.get("lingchuBattlePower"),
+        },
+        "after": {
+            "currentMap": after.get("currentMap"),
+            "currentNode": after.get("currentNode"),
+            "nodePassStates": after.get("nodePassStates"),
+            "lingchuBattlePower": after.get("lingchuBattlePower"),
+        },
+        "lastSteps": steps[-20:],
+        "out": val.get("out"),
+        "elapsedSec": val.get("elapsedSec"),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="主线「逐梦之途」（newbietraining）接口包装：默认只读预览，--apply 才发送写命令",
@@ -548,6 +894,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--task-id", type=int, help="任务 id（task-prize）")
     ap.add_argument("--guide-id", type=int, help="引导任务 id（finish-introduce）")
     ap.add_argument("--ch", type=int, help="老玩家补偿选项（old-player-bonus）")
+    ap.add_argument("--maps", default="1,2,3,4,5,6", help="auto-challenge 要推进的地图 id，逗号分隔（默认 1,2,3,4,5,6）")
     ap.add_argument("--ci", help="可选：指定 changeSetId；省略时 --apply 现场生成")
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
@@ -560,16 +907,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.apply and not str(args.user_said or "").strip():
         raise SystemExit("--apply 必须提供用户明确指令原话 --user-said")
     try:
-        action = build_action(
-            args.op,
-            map_id=args.map_id,
-            node=args.node,
-            task_id=args.task_id,
-            guide_id=args.guide_id,
-            ch=args.ch,
-            ci=args.ci,
-        )
         tasks = load_task_config()
+        if args.op == "auto-challenge":
+            action = None
+            stages = load_stage_config()
+            maps = parse_maps(args.maps)
+        else:
+            action = build_action(
+                args.op,
+                map_id=args.map_id,
+                node=args.node,
+                task_id=args.task_id,
+                guide_id=args.guide_id,
+                ch=args.ch,
+                ci=args.ci,
+            )
+            stages = None
+            maps = []
     except ConfigError as e:
         raise SystemExit(str(e))
 
@@ -586,7 +940,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     started = time.time()
     with client:
-        if args.op == "claim-tasks":
+        if args.op == "auto-challenge":
+            val = run_auto_challenge(client, stages or {}, maps, apply=bool(args.apply), wait_ms=args.wait_ms)
+        elif args.op == "claim-tasks":
             val = dict(client.eval(build_js(action, False, args.wait_ms)))
             plan = build_claim_plan(val.get("before"), tasks) if val.get("ok") else []
             val["claimPlan"] = plan
@@ -625,7 +981,11 @@ def main(argv: list[str] | None = None) -> int:
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(val, f, ensure_ascii=False, indent=1)
         f.write("\n")
-    summary = summarize(val, tasks)
+    if args.op == "auto-challenge":
+        summary = summarize_auto(val, tasks)
+        summary["appliedUserSaid"] = args.user_said
+    else:
+        summary = summarize(val, tasks)
     summary["out"] = out_path
     summary["elapsedSec"] = val.get("elapsedSec")
     print(json.dumps(summary, ensure_ascii=False, indent=1))

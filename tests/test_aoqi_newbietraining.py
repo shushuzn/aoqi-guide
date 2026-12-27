@@ -178,6 +178,85 @@ def test_build_js_and_safety():
     print("  ok  JS 预览/执行模板与写入安全门禁")
 
 
+def test_stage_config_and_auto_plan():
+    mod = load_mod()
+    stages = mod.load_stage_config()
+    assert sorted(stages) == [1, 2, 3, 4, 5, 6]
+    assert len(stages[1]) == 8 and len(stages[2]) == 9
+    assert stages[1][3]["nodeId"] == 4 and len(stages[1][3]["levels"]) == 3
+    assert stages[1][3]["finishBonus"] == "PetGainNewHand:6471:100"
+    assert mod.parse_maps("1,2,3") == [1, 2, 3]
+    assert mod.parse_maps(None) == [1, 2, 3, 4, 5, 6]
+    raw = dict(SAMPLE_RAW, ps=[2, 3, 1, 1, 0, 0, 0, 0])
+    plan = mod.build_auto_plan(raw, stages, [1, 2])
+    # 节点 4 未领通关奖励，仍应出现在计划里；非当前地图不能套用当前地图 ps。
+    assert plan[0]["mapId"] == 1 and plan[0]["nodeId"] == 4
+    map2 = [x for x in plan if x["mapId"] == 2]
+    assert map2 and all(x["doneLevels"] == 0 for x in map2)
+    print("  ok  关卡结构配置与自动挑战只读计划")
+
+
+def test_run_auto_challenge_fallback_and_pass_reward():
+    mod = load_mod()
+    stages = {
+        1: [{
+            "nodeId": 1, "name": "测试节点", "nodeIndex": 1, "nodeType": 1,
+            "finishBonus": "PetGainNewHand:1:1", "preTask": 0,
+            "levels": [{"levelId": 1, "levelType": "1", "preTask": 0, "typeParams": ""}],
+        }]
+    }
+    state = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+    calls = []
+
+    class FakeClient:
+        def eval(self, spec):
+            nonlocal state
+            if spec is None or spec.get("action") is None:
+                return {"ok": True, "before": dict(state)}
+            act = spec["action"]
+            before = dict(state)
+            op = act["op"]
+            calls.append(op)
+            if op == "quick-pass":
+                resp = {"r": -9}
+                ok = False
+            elif op == "challenge":
+                state["ps"] = [1]
+                resp = {"r": 1, "br": {"win": 0}}
+                ok = True
+            elif op == "pass-reward":
+                state["m1"] = [True]
+                resp = {"r": 1}
+                ok = True
+            else:
+                resp = {"r": 1}
+                ok = True
+            return {"ok": ok, "applied": True, "payload": act.get("payload"), "before": before,
+                    "response": resp, "after": dict(state), "errors": [] if ok else ["write failed"]}
+
+    old_build_js = mod.build_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    try:
+        out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000)
+    finally:
+        mod.build_js = old_build_js
+    assert out["ok"] is True, out
+    assert calls == ["quick-pass", "challenge", "pass-reward"], calls
+    assert out["battleCount"] == 1 and out["battleWinCount"] == 1
+    assert out["after"]["m1"] == [True] and out["after"]["ps"] == [1]
+    # 预览不得发出任何写请求
+    class NoWriteClient:
+        def eval(self, spec):
+            if isinstance(spec, str):
+                assert '"apply": false' in spec and '"command": null' in spec, "预览只能发送只读 JS"
+            else:
+                assert spec is None or spec.get("action") is None, "预览不应执行写命令"
+            return {"ok": True, "before": {"r": 1, "curm": 1, "curn": 1, "ps": [0], "m1": [False]}}
+    preview = mod.run_auto_challenge(NoWriteClient(), stages, [1], apply=False, wait_ms=1000)
+    assert preview["ok"] is True and preview["stopReason"] == "preview" and preview["steps"] == []
+    print("  ok  自动挑战快速通过回退实战、领节点奖励与预览只读门禁")
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -185,6 +264,8 @@ def main():
     test_task_config_and_claim_plan()
     test_claim_tasks_js_and_gate()
     test_build_js_and_safety()
+    test_stage_config_and_auto_plan()
+    test_run_auto_challenge_fallback_and_pass_reward()
     print("aoqi-newbietraining tests passed")
 
 
