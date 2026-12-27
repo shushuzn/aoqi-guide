@@ -4866,6 +4866,7 @@ def main() -> int:
     test_confirm_astrolabe_plan()
     test_joint_loadout_search()
     test_seed_sweep()
+    test_verdict_threshold()
     test_loadout_and_chance_stats()
     test_seeded_chance_rolls()
 
@@ -6117,6 +6118,73 @@ def test_seed_sweep():
         except SystemExit as e:
             raised = str(e)
         check("多 seed 复评: 拒绝非法 --battle-seeds", "--battle-seeds" in raised, raised)
+
+
+
+def test_verdict_threshold():
+    """solve 胜负判定与 confirm 存活门槛对齐：单结果与多 seed 均需 winner=A 且存活达标。"""
+    from solve import solution_verdict, summarize_seed_sweep
+    win_low = {"res": {"winner": "A", "survive_a": 5, "score": 1.0}}
+    win_ok = {"res": {"winner": "A", "survive_a": 7, "score": 1.0}}
+    v_low = solution_verdict([win_low], threshold=7)
+    check("胜负门槛: 无门槛时只看胜负（保持旧口径）",
+          solution_verdict([win_low])["solution_found"] is True
+          and solution_verdict([win_low], threshold=0)["solution_found"] is True, "")
+    check("胜负门槛: 获胜但存活不足门槛不判 solved",
+          v_low["solution_found"] is False and v_low["verdict"] == "no_solution_found"
+          and "存活未达到门槛 7" in v_low["note"], str(v_low))
+    v_ok = solution_verdict([win_low, win_ok], threshold=7)
+    check("胜负门槛: 获胜且存活达到门槛才判 solved",
+          v_ok["solution_found"] is True and v_ok["verdict"] == "solved"
+          and "门槛 7" in v_ok["note"], str(v_ok))
+
+    per_all_win_low = [
+        {"seed": 1, "winner": "A", "survive_a": 5, "score": 2.0, "damage_dealt_a": 10.0, "heart": 0.0},
+        {"seed": 2, "winner": "A", "survive_a": 6, "score": 2.0, "damage_dealt_a": 10.0, "heart": 0.0},
+    ]
+    sw_low = summarize_seed_sweep([1, 2], per_all_win_low)
+    v_sw_low = solution_verdict([{"res": per_all_win_low[0], "seed_sweep": sw_low}], threshold=7)
+    check("胜负门槛: 多 seed 全胜但存活都不足门槛不判 solved",
+          v_sw_low["solution_found"] is False
+          and "存活未达到门槛 7" in v_sw_low["note"], str(v_sw_low))
+    per_partial = [
+        {"seed": 1, "winner": "A", "survive_a": 8, "score": 2.0, "damage_dealt_a": 10.0, "heart": 0.0},
+        {"seed": 2, "winner": "A", "survive_a": 6, "score": 2.0, "damage_dealt_a": 10.0, "heart": 0.0},
+    ]
+    sw_partial = summarize_seed_sweep([1, 2], per_partial)
+    v_sw_partial = solution_verdict([{"res": per_partial[0], "seed_sweep": sw_partial}], threshold=7)
+    check("胜负门槛: 多 seed 部分满足门槛不判 solved",
+          v_sw_partial["solution_found"] is False
+          and "部分复评 seed 满足胜利条件且存活达到门槛 7" in v_sw_partial["note"],
+          str(v_sw_partial))
+    per_all_ok = [
+        {"seed": 1, "winner": "A", "survive_a": 8, "score": 2.0, "damage_dealt_a": 10.0, "heart": 0.0},
+        {"seed": 2, "winner": "A", "survive_a": 7, "score": 2.0, "damage_dealt_a": 10.0, "heart": 0.0},
+    ]
+    sw_ok = summarize_seed_sweep([1, 2], per_all_ok)
+    v_sw_ok = solution_verdict([{"res": per_all_ok[0], "seed_sweep": sw_ok}], threshold=7)
+    check("胜负门槛: 多 seed 全部满足胜负+存活门槛才判 solved",
+          v_sw_ok["solution_found"] is True and v_sw_ok["verdict"] == "solved",
+          str(v_sw_ok))
+
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "thr.json")
+        base_args = ["--own", "318877,318792", "--slots", "1", "--restarts", "0",
+                     "--max-rounds", "1", "--battle-seed", "1", "--quiet"]
+        rc = solve_mod.main(base_args + ["--threshold", "7", "--out", out])
+        d = json.load(open(out, encoding="utf-8"))
+        check("胜负门槛: CLI --threshold 覆盖并写入输出/判定",
+              rc == 0 and d["survive_threshold"] == 7 and d["threshold_source"] == "cli"
+              and any(r["res"].get("winner") == "A" for r in d["results"]) == d["solution_found"]
+              and (d["solution_found"] is False or all(
+                  r["res"].get("survive_a", 0) >= 7 for r in d["results"] if r["res"].get("winner") == "A")),
+              str({k: d.get(k) for k in ("survive_threshold", "threshold_source", "solution_found")}))
+        out2 = os.path.join(td, "default.json")
+        rc2 = solve_mod.main(base_args + ["--out", out2])
+        d2 = json.load(open(out2, encoding="utf-8"))
+        check("胜负门槛: 无门槛关卡默认只按胜负判定",
+              rc2 == 0 and d2["survive_threshold"] == 0 and d2["threshold_source"] == "none",
+              str({k: d2.get(k) for k in ("survive_threshold", "threshold_source")}))
 
 if __name__ == "__main__":
     raise SystemExit(main())

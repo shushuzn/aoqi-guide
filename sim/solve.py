@@ -810,6 +810,8 @@ def main(argv=None):
                     help="最终候选方案多 seed 复评：逗号分隔 seed 列表（如 1,2,3）；不传则只用 --battle-seed")
     ap.add_argument("--seed-top-k", type=int, default=3,
                     help="对排前多少最终候选方案做多 seed 复评（默认 3）")
+    ap.add_argument("--threshold", type=int, default=None,
+                    help="存活门槛覆盖（累计[龙之力]类关卡）；默认取关卡 rule.pass_survive_num，0 表示只看胜负")
     ap.add_argument("--max-rounds", type=int, default=30)
     ap.add_argument("--out", default=None)
     ap.add_argument("--quiet", action="store_true")
@@ -826,6 +828,15 @@ def main(argv=None):
 
     rules = load_rules()          # sim/models/：一只精灵一个模型文件
     stage = load_stage(args.stage)
+    if args.threshold is not None:
+        if args.threshold < 0:
+            raise SystemExit("--threshold 不能为负数")
+        survive_threshold = int(args.threshold)
+        threshold_source = "cli"
+    else:
+        stage_threshold = int((stage.get("rule") or {}).get("pass_survive_num") or 0)
+        survive_threshold = stage_threshold
+        threshold_source = "stage.rule.pass_survive_num" if stage_threshold > 0 else "none"
     if args.panel_file:
         with open(args.panel_file, "r", encoding="utf-8") as f:
             stage["own_panel"] = {str(k): v for k, v in json.load(f).items()}
@@ -1078,8 +1089,10 @@ def main(argv=None):
         print()
         print("=" * 64)
         total_calls = sum(r.get("calls", 0) for r in results)
-        verdict = solution_verdict(results)
+        verdict = solution_verdict(results, threshold=survive_threshold)
         print(f"搜索完成：{time.time() - t0:.1f}s，累计模拟 {total_calls} 场")
+        if survive_threshold > 0:
+            print(f"存活门槛：{survive_threshold}（来源：{threshold_source}）")
         if not verdict["solution_found"]:
             print(f"结论：{verdict['verdict']}（未找到可行布阵）— {verdict['note']}")
         for i, r in enumerate(results, 1):
@@ -1088,7 +1101,7 @@ def main(argv=None):
                 print("    " + line)
 
     if args.out:
-        verdict = solution_verdict(results)
+        verdict = solution_verdict(results, threshold=survive_threshold)
         own_stargod = stage.get("own_stargod") or {}
         own_astrolabe = stage.get("own_astrolabe") or {}
         own_yuanhun = stage.get("own_yuanhun") or {}
@@ -1151,6 +1164,8 @@ def main(argv=None):
             "battle_seed": args.battle_seed,
             "battle_seeds": battle_seeds,
             "seed_sweep_top_k": int(args.seed_top_k) if battle_seeds else None,
+            "survive_threshold": survive_threshold,
+            "threshold_source": threshold_source,
             "restarts": args.restarts,
             "pool": pool,
             "slots": slots,
@@ -1277,48 +1292,101 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
                   seed=seed).score()
 
 
-def solution_verdict(results: list[dict]) -> dict:
-    """汇总搜索是否找到满足关卡胜利条件的布阵。
+def _result_qualifies(res: dict, threshold: int) -> bool:
+    if (res or {}).get("winner") != "A":
+        return False
+    if threshold <= 0:
+        return True
+    try:
+        return int(res.get("survive_a") or 0) >= threshold
+    except (TypeError, ValueError):
+        return False
+
+
+def _seed_sweep_qualified(sw: dict, threshold: int) -> tuple[int, int, int]:
+    """返回 (满足胜负+门槛的 seed 数, winner==A 的 seed 数, 总 seed 数)。"""
+    seeds = sw.get("seeds") or []
+    total = len(seeds)
+    per_seed = sw.get("perSeed") or []
+    wins = sum(1 for p in per_seed if p.get("winner") == "A")
+    if threshold <= 0:
+        agg = sw.get("aggregate") or {}
+        wins_agg = int(agg.get("winCount") or wins)
+        return wins_agg, wins_agg, total
+    qualified = sum(1 for p in per_seed
+                    if p.get("winner") == "A"
+                    and int(p.get("survive_a") or 0) >= threshold)
+    return qualified, wins, total
+
+
+def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
+    """汇总搜索是否找到满足关卡胜利条件（及可选存活门槛）的布阵。
 
     注意：求解器是启发式搜索，``no_solution_found`` 只表示在本轮候选池、
-    模型、敌方配置、种子与重启次数下没有找到 ``winner == "A"`` 的布阵，
-    不等同于数学证明该关无解；有 ``seed_sweep`` 复评结果时，只有复评的全部
-    seed 都胜利才记为 solved，部分 seed 可胜会明确标注为未稳健复现。
+    模型、敌方配置、种子与重启次数下没有找到合格布阵，不等同于数学证明
+    该关无解；有 ``seed_sweep`` 复评结果时，只有复评的全部 seed 都同时满足
+    胜负与存活门槛才记为 solved，部分达标会明确标注为未稳健达标。
+    threshold>0 时（如累计[龙之力]类关卡的 pass_survive_num），要求
+    ``winner == "A"`` 且 ``survive_a >= threshold``，与 confirm 口径对齐。
     """
+    threshold = max(0, int(threshold or 0))
+    threshold_note = f"且存活达到门槛 {threshold}" if threshold > 0 else ""
     swept = [r for r in results if isinstance(r.get("seed_sweep"), dict)]
     if swept:
-        robust = [r for r in swept
-                  if (r["seed_sweep"].get("aggregate") or {}).get("winCount", 0)
-                  == len(r["seed_sweep"].get("seeds") or [])
-                  and len(r["seed_sweep"].get("seeds") or []) > 0]
+        robust = []
+        partial = []
+        any_win_below_threshold = False
+        for r in swept:
+            sw = r["seed_sweep"]
+            qualified, wins, total = _seed_sweep_qualified(sw, threshold)
+            if total > 0 and qualified == total:
+                robust.append(r)
+            elif qualified > 0:
+                partial.append(r)
+            elif wins > 0 and threshold > 0:
+                any_win_below_threshold = True
         if robust:
             return {
                 "solution_found": True,
                 "verdict": "solved",
-                "note": "至少一个候选方案在复评的全部 battle seed 下满足胜利条件。",
+                "note": f"至少一个候选方案在复评的全部 battle seed 下满足胜利条件{threshold_note}。",
             }
-        partial = [r for r in swept
-                   if (r["seed_sweep"].get("aggregate") or {}).get("winCount", 0) > 0]
         if partial:
             return {
                 "solution_found": False,
                 "verdict": "no_solution_found",
-                "note": ("部分复评 seed 下可胜，但未在全部复评 seed 下复现，不能当作稳健过关；"
-                         "也可能是其他布阵未进入复评范围或启发式搜索未覆盖，仍需复核。"),
+                "note": (f"部分复评 seed 满足胜利条件{threshold_note}，但未在全部复评 seed 下复现，"
+                         "不能当作稳健过关；也可能是其他布阵未进入复评范围或启发式搜索未覆盖，仍需复核。"),
+            }
+        if any_win_below_threshold:
+            return {
+                "solution_found": False,
+                "verdict": "no_solution_found",
+                "note": (f"复评 seed 中有获胜记录但存活未达到门槛 {threshold}，"
+                         "按 confirm 的累计存活门槛口径不算过关。"),
             }
         return {
             "solution_found": False,
             "verdict": "no_solution_found",
-            "note": ("本轮搜索在复评的全部 seed 下均未找到满足胜利条件的布阵；"
+            "note": (f"本轮搜索在复评的全部 seed 下均未找到满足胜利条件{threshold_note}的布阵；"
                      "可能是模型/候选池/敌方满配假设下本身无解，也可能是启发式搜索未覆盖，"
                      "不能直接当作已证明无解，也不能发挑战。"),
         }
-    found = any((r.get("res") or {}).get("winner") == "A" for r in results)
-    if found:
+    qualified_results = [r for r in results
+                         if _result_qualifies(r.get("res") or {}, threshold)]
+    if qualified_results:
         return {
             "solution_found": True,
             "verdict": "solved",
-            "note": "至少找到一个在本轮模拟中满足胜利条件的布阵。",
+            "note": f"至少找到一个在本轮模拟中满足胜利条件{threshold_note}的布阵。",
+        }
+    any_winner = any((r.get("res") or {}).get("winner") == "A" for r in results)
+    if any_winner and threshold > 0:
+        return {
+            "solution_found": False,
+            "verdict": "no_solution_found",
+            "note": (f"本轮有布阵获胜但存活未达到门槛 {threshold}，"
+                     "按 confirm 的累计存活门槛口径不算过关。"),
         }
     return {
         "solution_found": False,
