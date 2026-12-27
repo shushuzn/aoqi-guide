@@ -96,4 +96,22 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
       --apply --user-said "可以，你去按要求领取" --out ../aoqi-claim-apply.json
   ```
   脚本按官方 `PetEvoPanelClient.evoPet` 协议发送 XT `1022_1`：`{ci,pi,ri,evi,ch}`，`pi=-1,ch=0` 为直接领取1只1级，`pi=前置精灵实例id,ch=1` 为放入进化（`evi` 取 `pet-evo-config.json` 的 `cmdEvoId`）。`--mode auto`（默认）有已拥有前置走进化，否则直接1级；前置在仓库时先 `PetDataService.sendPet2Package` 取回背包，背包容量不足则拒绝执行。逐只发送、相邻约 1 秒、任一失败立即停止不重试；不消耗钻石、不碰其它活动；无论成败都回读活动 `ho/hg`、背包与仓库，校验目标精灵入包且活动转为已获得，结果与账号数据只写仓库外。
+
+
+### 逐梦之途启发式失败后的本地模拟回退
+
+- `scripts/aoqi-newbietraining.py auto-challenge --battle-log-dir <仓库外目录>` 会把每场实战回包中的服务端 `br` 落盘为逐回合日志（`battle-<seq>-<bi>.json`，保留 `raw` 与回合摘要；活动 `br.fr` 为分段列表时合并各段 `rl` 计算回合）。战斗失败步骤在结果中记录 `battleLogPath` / `battleLogSummary`，停止时在 `stopContext` 记录 `mapId/nodeId/nodeName/levelIndex/levelType/typeParams/enemyTeamId/stageId`。
+- 启发式候选全部失败（`stopReason=battle-lost`）后必须运行 `scripts/aoqi-newbietraining-fallback.py`，它只读本地结果/敌队/日志，不连接游戏：
+
+  ```bash
+  python3 scripts/aoqi-newbietraining-fallback.py \
+      --result ../aoqi-newbietraining.json \
+      --enemy-team ../aoqi-enemy-team-m6n45l3.json \
+      --out ../aoqi-newbietraining-fallback.json
+  ```
+
+  - 优先读取已有 `sim/stages/<stageId>.json`，并用服务端日志校准敌方生命与起始气势（不覆盖日志未观测的攻防字段）；
+  - 本地关卡缺失时，用敌方队伍 `pose` 生成仓库外 `<stageId>.stage.json` 草稿：站位按 `cell = slot - 1`，敌方生命取服务端 `br.or.team[1]...cts[].maxHp`，起始气势 `vigour >= 100` 按现有口径映射为 `[回气储备]`，其余规则字段不臆造并在 `calibrationDiffs` 记录来源；
+  - 敌方模型、候选池、实际面板齐全时调用 `sim/solve.py --stage-file <stage.json> ...` 做本地布阵求解并将命令行/日志写入结果；缺模型或账号模拟输入时返回码 3 且 `sim.status=blocked-missing-data`，列出 `missingModels` / `missingLocalInputs`，不执行求解；
+  - `--no-solve` 只生成/校准关卡；`--stage-file` 同样可用于 `sim/solve.py` 与 `sim/confirm.py`，允许直接验证仓库外草稿，不把草稿写回仓库。
 - 挑战响应中的服务端战斗日志可在 `apply` 追加 `--battle-log-out <仓库外 JSON>` 捕获：从 XT 响应 `params.br`（或 service 请求参数中的 `br`）提取原始战斗结果，写入 `raw` 原始对象及 `battleId/winnerRaw/isWin/roundCount/rounds/dropsRaw/expRaw` 摘要；未找到 `br` 时在 `battleLogError` 记录原因且不改写发送成功状态。日志文件必须仓库外且拒绝覆盖已有文件；service 响应若只返回序列化对象且请求参数不含 `br`，需另设捕获层，脚本不擅自增加全局 socket 拦截。

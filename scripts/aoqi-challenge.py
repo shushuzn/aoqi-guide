@@ -476,9 +476,17 @@ def normalize_battle_log(br: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise PlanError("战斗结果 br 必须是 JSON 对象")
     or_obj = raw.get("or") if isinstance(raw.get("or"), dict) else {}
-    fr_obj = raw.get("fr") if isinstance(raw.get("fr"), dict) else {}
-    rounds_raw = fr_obj.get("rl") if isinstance(fr_obj.get("rl"), list) else (
-        raw.get("rl") if isinstance(raw.get("rl"), list) else [])
+    fr_obj = raw.get("fr")
+    rounds_raw: list[Any] = []
+    if isinstance(fr_obj, list):
+        # 逐梦之途等活动的 br.fr 是分段列表，每段各自带 rl 回合数组。
+        for seg in fr_obj:
+            if isinstance(seg, dict) and isinstance(seg.get("rl"), list):
+                rounds_raw.extend(seg["rl"])
+    elif isinstance(fr_obj, dict) and isinstance(fr_obj.get("rl"), list):
+        rounds_raw = list(fr_obj["rl"])
+    elif isinstance(raw.get("rl"), list):
+        rounds_raw = list(raw["rl"])
     teams = or_obj.get("team") if isinstance(or_obj.get("team"), list) else (
         or_obj.get("teams") if isinstance(or_obj.get("teams"), list) else None)
     win_raw = raw.get("win")

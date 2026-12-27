@@ -36,7 +36,7 @@ import json
 import os
 import re
 
-from engine import STAT_KEYS, Battle, load_rules, load_stage
+from engine import STAT_KEYS, Battle, load_json, load_rules, load_stage
 from loadout import (
     apply_astrolabe_plan_to_effects,
     astrolabe_for_plan,
@@ -354,6 +354,7 @@ def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: di
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="多关挑战本地确认门禁")
     ap.add_argument("--stages", default=None, help="逗号分隔关卡 id，默认发现 sim/stages/wanhua*.json")
+    ap.add_argument("--stage-file", default=None, help="直接从仓库外 JSON 路径加载单个关卡草稿（忽略 --stages 自动发现）")
     ap.add_argument("--own-file", default=DEFAULT_OWN_FILE,
                     help=f"拥有精灵候选池 JSON（默认 {DEFAULT_OWN_FILE}）")
     ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, ...}}")
@@ -380,8 +381,16 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     rules = load_rules()
-    stage_ids = discover_stages(args.stages)
-    stages = {sid: load_stage(sid) for sid in stage_ids}
+    if args.stage_file:
+        if not os.path.exists(args.stage_file):
+            raise SystemExit(f"找不到关卡文件：{args.stage_file}")
+        stage_obj = load_json(args.stage_file)
+        stage_id = str(stage_obj.get("id") or os.path.splitext(os.path.basename(args.stage_file))[0])
+        stage_ids = [stage_id]
+        stages = {stage_id: stage_obj}
+    else:
+        stage_ids = discover_stages(args.stages)
+        stages = {sid: load_stage(sid) for sid in stage_ids}
     pool_list = load_own_pool(args.own_file)
     pool = set(pool_list)
     panels = load_json_map(args.panel_file, "面板文件")

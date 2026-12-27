@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""逐梦之途启发式失败后的本地模拟回退入口（只读账号数据，不连接游戏）。
+
+触发条件：auto-challenge 结果 ``stopReason == "battle-lost"``。
+流程：
+1. 从结果 ``stopContext`` 定位地图/节点/关卡与敌方队伍 id；
+2. 优先加载已有本地关卡 ``sim/stages/<stageId>.json``；
+3. 缺少本地关卡时，用敌方队伍 JSON + 失败场次的服务端战斗日志生成关卡草稿：
+   - 敌阵站位/模型 sid 来自敌方队伍配置；
+   - 敌方生命、起始气势来自服务端 ``br`` 中的敌方队伍快照；
+   - 战斗日志可观测字段用于校准草稿，不臆造未观测的攻防/规则字段；
+4. 本地模型/账号面板齐全时调用 ``sim/solve.py --stage-file`` 做本地布阵求解；
+   缺模型或缺少账号面板等数据时，在输出中列出缺失项并停止，不把草稿写回仓库。
+
+结果 JSON 只写仓库外；不修改账号，不发送任何游戏写请求。
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from typing import Any
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+SIM_DIR = os.path.join(REPO, "sim")
+SCHEMA = "aoqi-newbietraining-fallback/1"
+DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining-fallback.json")
+
+
+class FallbackError(Exception):
+    """回退输入不合法或无法生成本地模拟所需的最小数据。"""
+
+
+def load_json(path: str) -> Any:
+    if not path or not os.path.exists(path):
+        raise FallbackError(f"找不到文件：{path!r}")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as exc:
+        raise FallbackError(f"JSON 不合法：{path}: {exc}") from exc
+
+
+def write_json(path: str, data: Any) -> None:
+    out_dir = os.path.dirname(os.path.abspath(path))
+    os.makedirs(out_dir, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+
+
+def assert_outside_repo(path: str, label: str) -> str:
+    p = os.path.abspath(path)
+    if os.path.commonpath([REPO, p]) == REPO:
+        raise FallbackError(f"{label} 必须写在仓库外：{path}")
+    return p
+
+
+def load_sid_resolver():
+    """复用账号扫描的图鉴名称/属性 → 模型 sid 解析器。"""
+    scan_path = os.path.join(HERE, "aoqi-scan.py")
+    spec = importlib.util.spec_from_file_location("aoqi_scan_for_fallback", scan_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.make_pet_sid_resolver()
+
+
+def normalize_enemy_pose(enemy_team_doc: dict[str, Any]) -> list[dict[str, Any]]:
+    doc = enemy_team_doc.get("value") if isinstance(enemy_team_doc.get("value"), dict) else enemy_team_doc
+    pose = doc.get("pose")
+    if not isinstance(pose, list) or not pose:
+        raise FallbackError("敌方队伍 JSON 缺少非空 pose（先运行 aoqi-newbietraining.py --op enemy-team）")
+    units = []
+    seen_cells: set[int] = set()
+    for entry in pose:
+        if not isinstance(entry, dict):
+            continue
+        pet = entry.get("pet") if isinstance(entry.get("pet"), dict) else None
+        if not pet:
+            continue
+        try:
+            slot = int(entry.get("slot"))
+        except (TypeError, ValueError):
+            raise FallbackError(f"敌方队伍 pose.slot 不合法：{entry.get('slot')!r}")
+        cell = slot - 1
+        if not (0 <= cell <= 8) or cell in seen_cells:
+            raise FallbackError(f"敌方队伍站位不合法或重复：slot={slot} cell={cell}")
+        seen_cells.add(cell)
+        units.append({
+            "slot": slot,
+            "cell": cell,
+            "raceId": pet.get("raceId"),
+            "name": str(pet.get("name") or ""),
+            "attr": str(pet.get("attr") or ""),
+            "job": pet.get("job"),
+            "pos": pet.get("pos"),
+        })
+    if not units:
+        raise FallbackError("敌方队伍 JSON 没有解析出任何带 pet 的站位")
+    return units
+
+
+def resolve_enemy_models(units: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    resolver = load_sid_resolver()
+    resolved: list[dict[str, Any]] = []
+    missing: list[dict[str, Any]] = []
+    for u in units:
+        sid = None
+        if resolver is not None:
+            sid = resolver({"name": u.get("name") or "", "attr": u.get("attr") or ""})
+        if sid is None:
+            # 兜底：用模型内 name/attr 唯一匹配（不自动翻译、不猜技能）。
+            matches = []
+            models_dir = os.path.join(SIM_DIR, "models")
+            for fn in os.listdir(models_dir):
+                if not fn.endswith(".json"):
+                    continue
+                try:
+                    md = load_json(os.path.join(models_dir, fn))
+                except Exception:
+                    continue
+                if md.get("name") == u.get("name") and (not u.get("attr") or md.get("attr") == u.get("attr")):
+                    matches.append(str(md.get("sid") or fn[:-5]))
+            if len(matches) == 1:
+                sid = matches[0]
+        item = dict(u)
+        item["sid"] = str(sid) if sid is not None else None
+        item["modelPath"] = os.path.join(SIM_DIR, "models", f"{sid}.json") if sid else None
+        item["modelExists"] = bool(sid and os.path.exists(item["modelPath"]))
+        if not item["modelExists"]:
+            missing.append({"raceId": u.get("raceId"), "name": u.get("name"), "attr": u.get("attr")})
+        resolved.append(item)
+    return resolved, missing
+
+
+def extract_raw_br(log_doc: Any) -> dict[str, Any] | None:
+    if not isinstance(log_doc, dict):
+        return None
+    if isinstance(log_doc.get("raw"), dict):
+        return log_doc["raw"]
+    if isinstance(log_doc.get("response"), dict) and isinstance(log_doc["response"].get("br"), dict):
+        return log_doc["response"]["br"]
+    if isinstance(log_doc.get("br"), dict):
+        return log_doc["br"]
+    if isinstance(log_doc.get("or"), dict) or isinstance(log_doc.get("fr"), (dict, list)):
+        return log_doc
+    return None
+
+
+def count_br_rounds(br: dict[str, Any]) -> int:
+    fr = br.get("fr")
+    if isinstance(fr, list):
+        return sum(len(seg.get("rl") or []) for seg in fr if isinstance(seg, dict))
+    if isinstance(fr, dict) and isinstance(fr.get("rl"), list):
+        return len(fr["rl"])
+    if isinstance(br.get("rl"), list):
+        return len(br["rl"])
+    return 0
+
+
+def extract_enemy_observations(br: dict[str, Any] | None) -> dict[str, Any]:
+    """从服务端 br 读取敌方队伍实际站位/最大生命/起始气势。"""
+    out: dict[str, Any] = {
+        "found": False,
+        "battleId": br.get("bi") if isinstance(br, dict) else None,
+        "winnerRaw": br.get("win") if isinstance(br, dict) else None,
+        "roundCount": count_br_rounds(br) if isinstance(br, dict) else 0,
+        "units": [],
+    }
+    if not isinstance(br, dict):
+        return out
+    teams = ((br.get("or") or {}).get("team") or []) if isinstance(br.get("or"), dict) else []
+    if not isinstance(teams, list) or len(teams) < 2:
+        return out
+    enemy_team = teams[1] if isinstance(teams[1], dict) else {}
+    for player in enemy_team.get("players") or []:
+        if not isinstance(player, dict):
+            continue
+        for c in player.get("cts") or []:
+            if not isinstance(c, dict):
+                continue
+            x, y = c.get("x"), c.get("y")
+            try:
+                xi, yi = int(x), int(y)
+                cell = yi * 3 + xi if 0 <= xi <= 2 and 0 <= yi <= 2 else None
+            except (TypeError, ValueError):
+                cell = None
+            try:
+                vigour = int(c.get("vigour"))
+            except (TypeError, ValueError):
+                vigour = None
+            out["units"].append({
+                "teamPetId": c.get("id"),
+                "raceId": c.get("raceId"),
+                "name": c.get("name") or "",
+                "attr": str(c.get("attr") or ""),
+                "cell": cell,
+                "maxHp": c.get("maxHp"),
+                "hp": c.get("hp"),
+                "vigour": vigour,
+                "bfs": c.get("bfs") or "",
+                "uskills": c.get("uskills") or "",
+            })
+    out["found"] = bool(out["units"])
+    return out
+
+
+def build_stage_draft(
+    stage_id: str,
+    context: dict[str, Any],
+    enemy_units: list[dict[str, Any]],
+    log_obs: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """用敌队配置 + 服务端日志生成可被 sim/solve.py 读取的最小关卡草稿。"""
+    obs_by_race = {str(u.get("raceId")): u for u in log_obs.get("units") or [] if u.get("raceId") is not None}
+    obs_by_name = {str(u.get("name") or ""): u for u in log_obs.get("units") or [] if u.get("name")}
+    enemy = []
+    enemy_panel: dict[str, dict[str, Any]] = {}
+    enemy_flags: dict[str, dict[str, int]] = {}
+    diffs: list[dict[str, Any]] = []
+    seen_cells: set[int] = set()
+    for u in enemy_units:
+        cell = int(u["cell"])
+        sid = u.get("sid")
+        if not sid or not u.get("modelExists"):
+            continue
+        if cell in seen_cells:
+            raise FallbackError(f"敌阵站位重复：cell={cell}")
+        seen_cells.add(cell)
+        enemy.append({"cell": cell, "sid": str(sid)})
+        obs = obs_by_race.get(str(u.get("raceId"))) or obs_by_name.get(str(u.get("name") or ""))
+        if not obs:
+            continue
+        panel: dict[str, Any] = {}
+        if obs.get("maxHp") is not None:
+            try:
+                max_hp = int(float(obs["maxHp"]))
+                if max_hp > 0:
+                    panel["life"] = max_hp
+            except (TypeError, ValueError):
+                pass
+        if panel:
+            enemy_panel[str(sid)] = panel
+            diffs.append({"sid": str(sid), "field": "enemy_panel.life", "value": panel["life"], "source": "server_br.or.team[1]"})
+        try:
+            vigour = int(obs.get("vigour")) if obs.get("vigour") is not None else None
+        except (TypeError, ValueError):
+            vigour = None
+        if vigour is not None and vigour >= 100:
+            enemy_flags.setdefault(str(sid), {})["回气储备"] = 1
+            diffs.append({"sid": str(sid), "field": "enemy_flags.回气储备", "value": 1, "source": f"server_br vigour={vigour}"})
+    enemy.sort(key=lambda x: x["cell"])
+    stage = {
+        "id": stage_id,
+        "title": f"逐梦之途 {context.get('nodeName') or ''} 第{context.get('levelIndex')}小关（本地模拟草稿）",
+        "target_name": f"敌方队伍 {context.get('enemyTeamId') or ''}".strip(),
+        "target_sids": [e["sid"] for e in enemy],
+        "date": dt.date.today().isoformat(),
+        "source": (
+            f"newbietraining map={context.get('mapId')} node={context.get('nodeId')} "
+            f"level={context.get('levelIndex')} enemyTeam={context.get('enemyTeamId')}; "
+            "敌方队伍配置 + 失败场次服务端战斗日志"
+        ),
+        "modes": ["逐梦之途"],
+        "rule": {
+            "type": "newbietraining",
+            "text": "逐梦之途关卡本地模拟草稿；规则文本未从服务端日志补齐，按通用胜负规则模拟。",
+            "note": "草稿仅填入日志可观测的敌方站位/生命/起始气势；攻防等未观测字段沿用模型默认，需用后续战斗日志继续校准。",
+        },
+        "enemy": enemy,
+        "enemy_panel": enemy_panel,
+        "enemy_flags": enemy_flags,
+        "enemy_flags_note": "起始气势>=100 按现有 m5boss 口径映射为[回气储备]；无日志快照时为空。",
+        "constraints": {"max_soul_masters": 1, "own_slots": 6},
+        "battleLogEvidence": {
+            "found": bool(log_obs.get("found")),
+            "battleId": log_obs.get("battleId"),
+            "winnerRaw": log_obs.get("winnerRaw"),
+            "roundCount": log_obs.get("roundCount"),
+            "observedEnemyCount": len(log_obs.get("units") or []),
+        },
+        "calibrationDiffs": diffs,
+    }
+    return stage, diffs
+
+
+def calibrate_existing_stage(stage: dict[str, Any], enemy_units: list[dict[str, Any]], log_obs: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """把服务器日志中可观测到的敌方生命/起始气势合并到已有本地关卡副本。"""
+    out = json.loads(json.dumps(stage, ensure_ascii=False))
+    obs_by_race = {str(u.get("raceId")): u for u in log_obs.get("units") or [] if u.get("raceId") is not None}
+    obs_by_name = {str(u.get("name") or ""): u for u in log_obs.get("units") or [] if u.get("name")}
+    diffs: list[dict[str, Any]] = []
+    enemy_panel = out.setdefault("enemy_panel", {})
+    enemy_flags = out.setdefault("enemy_flags", {})
+    for u in enemy_units:
+        sid = u.get("sid")
+        if not sid:
+            continue
+        obs = obs_by_race.get(str(u.get("raceId"))) or obs_by_name.get(str(u.get("name") or ""))
+        if not obs:
+            continue
+        try:
+            max_hp = int(float(obs.get("maxHp"))) if obs.get("maxHp") is not None else None
+        except (TypeError, ValueError):
+            max_hp = None
+        if max_hp and max_hp > 0:
+            panel = enemy_panel.setdefault(str(sid), {})
+            if panel.get("life") != max_hp:
+                diffs.append({"sid": str(sid), "field": "enemy_panel.life", "before": panel.get("life"), "after": max_hp, "source": "server_br.or.team[1]"})
+                panel["life"] = max_hp
+        try:
+            vigour = int(obs.get("vigour")) if obs.get("vigour") is not None else None
+        except (TypeError, ValueError):
+            vigour = None
+        if vigour is not None and vigour >= 100:
+            flags = enemy_flags.setdefault(str(sid), {})
+            if flags.get("回气储备") != 1:
+                diffs.append({"sid": str(sid), "field": "enemy_flags.回气储备", "before": flags.get("回气储备"), "after": 1, "source": f"server_br vigour={vigour}"})
+                flags["回气储备"] = 1
+    if diffs:
+        out.setdefault("calibrationDiffs", []).extend(diffs)
+    return out, diffs
+
+
+def find_existing_stage(stage_id: str, explicit: str | None) -> str | None:
+    if explicit:
+        if not os.path.exists(explicit):
+            raise FallbackError(f"找不到指定关卡文件：{explicit}")
+        return os.path.abspath(explicit)
+    candidate = os.path.join(SIM_DIR, "stages", f"{stage_id}.json")
+    return candidate if os.path.exists(candidate) else None
+
+
+def find_failed_battle_log(result: dict[str, Any], explicit: str | None) -> str | None:
+    if explicit:
+        if not os.path.exists(explicit):
+            raise FallbackError(f"找不到指定战斗日志：{explicit}")
+        return os.path.abspath(explicit)
+    battle_ops = {"challenge", "challenge-boss", "try-use-pass"}
+    steps = result.get("steps") if isinstance(result.get("steps"), list) else []
+    for step in reversed(steps):
+        if isinstance(step, dict) and step.get("op") in battle_ops and step.get("battleLogPath"):
+            if os.path.exists(str(step.get("battleLogPath"))):
+                return str(step["battleLogPath"])
+    return None
+
+
+def detect_local_inputs(args: argparse.Namespace) -> tuple[dict[str, str | None], list[str]]:
+    base = os.path.dirname(REPO)
+    defaults = {
+        "own_file": os.path.join(base, "aoqi-own-pool.json"),
+        "panel_file": os.path.join(base, "aoqi-sim-profile", "panels.json"),
+        "stargod_file": os.path.join(base, "aoqi-sim-profile", "stargods.json"),
+        "astrolabe_file": os.path.join(base, "aoqi-sim-profile", "astrolabe.json"),
+        "yuanhun_file": os.path.join(base, "aoqi-sim-profile", "yuanhun.json"),
+        "effects_file": os.path.join(base, "aoqi-sim-profile", "effects.json"),
+    }
+    explicit = {
+        "own_file": args.own_file,
+        "panel_file": args.panel_file,
+        "stargod_file": args.stargod_file,
+        "astrolabe_file": args.astrolabe_file,
+        "yuanhun_file": args.yuanhun_file,
+        "effects_file": args.effects_file,
+    }
+    resolved: dict[str, str | None] = {}
+    missing: list[str] = []
+    for key, default_path in defaults.items():
+        path = explicit.get(key)
+        if path:
+            if not os.path.exists(path):
+                missing.append(f"{key.replace('_file', '')}: {path}")
+                resolved[key] = None
+            else:
+                resolved[key] = os.path.abspath(path)
+        else:
+            resolved[key] = default_path if os.path.exists(default_path) else None
+    if not resolved["own_file"]:
+        if not any(m.startswith("own:") for m in missing):
+            missing.append("own_file")
+    if not resolved["panel_file"]:
+        if not any(m.startswith("panel:") for m in missing):
+            missing.append("panel_file")
+    return resolved, missing
+
+
+def run_local_solve(
+    stage_path: str,
+    inputs: dict[str, str | None],
+    args: argparse.Namespace,
+    solve_out: str,
+) -> dict[str, Any]:
+    if args.no_solve:
+        return {"status": "skipped", "reason": "--no-solve"}
+    cmd = [
+        sys.executable, os.path.join(SIM_DIR, "solve.py"),
+        "--stage-file", stage_path,
+        "--own-file", str(inputs["own_file"]),
+        "--panel-file", str(inputs["panel_file"]),
+        "--slots", str(int(args.slots)),
+        "--restarts", str(int(args.restarts)),
+        "--max-rounds", str(int(args.max_rounds)),
+        "--battle-seed", str(int(args.battle_seed)),
+        "--out", solve_out,
+    ]
+    for key, opt in (
+        ("stargod_file", "--stargod-file"),
+        ("astrolabe_file", "--astrolabe-file"),
+        ("yuanhun_file", "--yuanhun-file"),
+        ("effects_file", "--effects-file"),
+    ):
+        if inputs.get(key):
+            cmd.extend([opt, str(inputs[key])])
+    try:
+        proc = subprocess.run(cmd, cwd=SIM_DIR, capture_output=True, text=True, timeout=float(args.timeout))
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "status": "timeout",
+            "command": cmd,
+            "outPath": solve_out,
+            "error": f"本地求解超过 {args.timeout}s",
+            "stdoutTail": str(exc.stdout or "")[-2000:],
+            "stderrTail": str(exc.stderr or "")[-2000:],
+        }
+    return {
+        "status": "ok" if proc.returncode == 0 else "failed",
+        "returncode": proc.returncode,
+        "command": cmd,
+        "outPath": solve_out,
+        "stdoutTail": (proc.stdout or "")[-2000:],
+        "stderrTail": (proc.stderr or "")[-2000:],
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description="逐梦之途启发式失败后的本地模拟回退")
+    ap.add_argument("--result", required=True, help="aoqi-newbietraining.py auto-challenge 结果 JSON（battle-lost）")
+    ap.add_argument("--enemy-team", help="aoqi-newbietraining.py --op enemy-team 输出 JSON")
+    ap.add_argument("--stage-file", help="已有本地关卡 JSON；省略时先查 sim/stages/<stageId>.json")
+    ap.add_argument("--battle-log", help="服务端战斗日志 JSON；省略时使用结果中失败步骤的 battleLogPath")
+    ap.add_argument("--map-id", type=int, help="结果缺少 stopContext 时手动指定地图 id")
+    ap.add_argument("--node", type=int, help="结果缺少 stopContext 时手动指定节点 id")
+    ap.add_argument("--level-index", type=int, help="结果缺少 stopContext 时手动指定 1 基关卡序号")
+    ap.add_argument("--enemy-team-id", type=int, help="结果缺少 stopContext 时手动指定敌方队伍 id")
+    ap.add_argument("--stage-out", help="校准后的关卡草稿输出（仓库外；默认与 --out 同目录 <stageId>.stage.json）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"回退结果输出（仓库外，默认 {DEFAULT_OUT}）")
+    ap.add_argument("--own-file", help="本地模拟候选池 JSON（默认自动探测上级目录 aoqi-own-pool.json）")
+    ap.add_argument("--panel-file", help="实际面板 JSON（默认自动探测上级目录 aoqi-sim-profile/panels.json）")
+    ap.add_argument("--stargod-file", help="星神槽位 JSON（默认自动探测）")
+    ap.add_argument("--astrolabe-file", help="星轨 JSON（默认自动探测）")
+    ap.add_argument("--yuanhun-file", help="元魂 JSON（默认自动探测）")
+    ap.add_argument("--effects-file", help="面板外效果 JSON（默认自动探测）")
+    ap.add_argument("--slots", type=int, default=6, help="本地求解上阵数量（默认 6）")
+    ap.add_argument("--restarts", type=int, default=8, help="本地求解 restarts（默认 8）")
+    ap.add_argument("--max-rounds", type=int, default=30, help="本地模拟最大回合（默认 30）")
+    ap.add_argument("--battle-seed", type=int, default=1, help="本地模拟固定种子（默认 1）")
+    ap.add_argument("--timeout", type=float, default=180.0, help="本地求解超时秒数（默认 180）")
+    ap.add_argument("--no-solve", action="store_true", help="只准备/校准关卡，不执行本地求解")
+    return ap
+
+
+def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
+    out_path = assert_outside_repo(args.out, "--out")
+    result = load_json(args.result)
+    if not isinstance(result, dict):
+        raise FallbackError("结果 JSON 必须是对象")
+    if result.get("stopReason") != "battle-lost":
+        raise FallbackError(f"只有 stopReason=battle-lost 才进入本地模拟回退，当前：{result.get('stopReason')!r}")
+    ctx = dict(result.get("stopContext") or {})
+    if args.map_id is not None:
+        ctx["mapId"] = args.map_id
+    if args.node is not None:
+        ctx["nodeId"] = args.node
+    if args.level_index is not None:
+        ctx["levelIndex"] = args.level_index
+    if args.enemy_team_id is not None:
+        ctx["enemyTeamId"] = args.enemy_team_id
+    if not ctx.get("mapId") or not ctx.get("nodeId") or not ctx.get("levelIndex"):
+        raise FallbackError("结果缺少 stopContext（mapId/nodeId/levelIndex），可用 --map-id --node --level-index 补全")
+    stage_id = str(ctx.get("stageId") or f"newbietraining-m{ctx['mapId']}n{ctx['nodeId']}l{ctx['levelIndex']}")
+    ctx["stageId"] = stage_id
+
+    enemy_team_path = args.enemy_team
+    if not enemy_team_path:
+        team_id = ctx.get("enemyTeamId")
+        if team_id:
+            guess = os.path.join(os.path.dirname(REPO), f"aoqi-newbietraining-enemy-m{ctx['mapId']}n{ctx['nodeId']}l{ctx['levelIndex']}.json")
+            if os.path.exists(guess):
+                enemy_team_path = guess
+    existing_stage_path = find_existing_stage(stage_id, args.stage_file)
+    enemy_units: list[dict[str, Any]] = []
+    missing_models: list[dict[str, Any]] = []
+    if enemy_team_path:
+        enemy_team = load_json(enemy_team_path)
+        raw_units = normalize_enemy_pose(enemy_team)
+        enemy_units, missing_models = resolve_enemy_models(raw_units)
+    elif existing_stage_path is None:
+        raise FallbackError("缺少本地关卡且没有 --enemy-team，无法生成模拟草稿")
+
+    battle_log_path = find_failed_battle_log(result, args.battle_log)
+    log_obs: dict[str, Any] = {"found": False, "units": []}
+    if battle_log_path:
+        br = extract_raw_br(load_json(battle_log_path))
+        log_obs = extract_enemy_observations(br)
+    else:
+        log_obs["note"] = "未找到失败场次服务端战斗日志（auto-challenge 需传 --battle-log-dir 才会落盘）"
+
+    calibration_diffs: list[dict[str, Any]] = []
+    if existing_stage_path:
+        stage = load_json(existing_stage_path)
+        stage_source = "existing-stage"
+        if enemy_units and log_obs.get("found"):
+            stage, calibration_diffs = calibrate_existing_stage(stage, enemy_units, log_obs)
+    else:
+        stage, calibration_diffs = build_stage_draft(stage_id, ctx, enemy_units, log_obs)
+        stage_source = "server-log-draft"
+    stage.setdefault("id", stage_id)
+    stage_out = assert_outside_repo(
+        args.stage_out or os.path.join(os.path.dirname(out_path), f"{stage_id}.stage.json"),
+        "--stage-out",
+    )
+    write_json(stage_out, stage)
+
+    inputs, local_missing = detect_local_inputs(args)
+    missing_reasons = []
+    if missing_models:
+        missing_reasons.append(f"missingModels: {len(missing_models)}")
+    if local_missing:
+        missing_reasons.extend(local_missing)
+    if missing_models or local_missing:
+        sim = {
+            "status": "blocked-missing-data",
+            "missingModels": missing_models,
+            "missingLocalInputs": local_missing,
+            "reason": "本地模型/账号模拟输入不全，未执行求解；先用上面的缺失项补齐或按战斗日志继续校准关卡",
+        }
+    else:
+        solve_out = os.path.join(os.path.dirname(out_path), f"{stage_id}.solve.json")
+        sim = run_local_solve(stage_out, inputs, args, solve_out)
+        sim["missingModels"] = missing_models
+        sim["missingLocalInputs"] = local_missing
+
+    summary = {
+        "schema": SCHEMA,
+        "ok": not missing_reasons,
+        "applied": False,
+        "resultPath": os.path.abspath(args.result),
+        "stopContext": ctx,
+        "stageId": stage_id,
+        "stageSource": stage_source,
+        "stagePath": stage_out,
+        "enemyTeamPath": os.path.abspath(enemy_team_path) if enemy_team_path else None,
+        "battleLogPath": battle_log_path,
+        "battleLogFound": bool(log_obs.get("found")),
+        "battleLogEvidence": {
+            "battleId": log_obs.get("battleId"),
+            "winnerRaw": log_obs.get("winnerRaw"),
+            "roundCount": log_obs.get("roundCount"),
+            "observedEnemyCount": len(log_obs.get("units") or []),
+            "note": log_obs.get("note"),
+        },
+        "calibrationDiffs": calibration_diffs,
+        "missingModels": missing_models,
+        "localInputs": inputs,
+        "sim": sim,
+        "collectedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "errors": missing_reasons,
+    }
+    write_json(out_path, summary)
+    return (3 if missing_reasons else 0), summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        code, summary = run_fallback(args)
+    except FallbackError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=1))
+        return 1
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

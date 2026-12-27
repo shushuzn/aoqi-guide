@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""逐梦之途启发式失败后本地模拟回退的离线测试。"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "scripts", "aoqi-newbietraining-fallback.py")
+
+
+def load_mod():
+    spec = importlib.util.spec_from_file_location("aoqi_newbietraining_fallback", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def sample_enemy_team():
+    return {
+        "ok": True,
+        "teamId": 33258,
+        "pose": [
+            {"slot": 1, "raw": "-1", "pet": None},
+            {"slot": 2, "raw": "6", "pet": {
+                "raceId": 7078, "name": "[灵初]终愿希望·夏因", "attr": "神无极"}},
+            {"slot": 4, "raw": "2", "pet": {
+                "raceId": 6833, "name": "[灵初]澄辉龙魂·光明王", "attr": "神光"}},
+        ],
+    }
+
+
+def sample_raw_br():
+    return {
+        "bi": 9001,
+        "win": 1,
+        "or": {"team": [
+            {"players": [{"nn": "me", "cts": [{"id": 1, "raceId": 7123, "name": "[灵初]己方", "x": 0, "y": 0}]}]},
+            {"players": [{"cts": [
+                {"id": 100002, "raceId": 7078, "name": "[灵初]终愿希望·夏因", "attr": "23",
+                 "maxHp": 1234567, "hp": 1234567, "vigour": 130, "x": 1, "y": 0, "bfs": "500073"},
+                {"id": 100003, "raceId": 6833, "name": "[灵初]澄辉龙魂·光明王", "attr": "23",
+                 "maxHp": 2345678, "hp": 2345678, "vigour": 50, "x": 0, "y": 1, "bfs": ""},
+            ]}]},
+        ]},
+        "fr": [{"rl": [{"csn": 1}, {"csn": 2}]}],
+    }
+
+
+def test_battle_log_observation_and_stage_draft():
+    mod = load_mod()
+    units = mod.normalize_enemy_pose(sample_enemy_team())
+    assert [(u["slot"], u["cell"], u["raceId"]) for u in units] == [(2, 1, 7078), (4, 3, 6833)]
+    resolved, missing = mod.resolve_enemy_models(units)
+    assert not missing and all(u["modelExists"] for u in resolved), resolved
+    obs = mod.extract_enemy_observations(sample_raw_br())
+    assert obs["found"] is True and obs["battleId"] == 9001 and obs["roundCount"] == 2
+    by_race = {str(u["raceId"]): u for u in obs["units"]}
+    assert by_race["7078"]["cell"] == 1 and by_race["7078"]["maxHp"] == 1234567
+    assert by_race["6833"]["cell"] == 3 and by_race["6833"]["vigour"] == 50
+    ctx = {"stageId": "newbietraining-m6n45l3", "mapId": 6, "nodeId": 45,
+           "levelIndex": 3, "nodeName": "精英1-无敌进化", "enemyTeamId": 33258}
+    stage, diffs = mod.build_stage_draft(ctx["stageId"], ctx, resolved, obs)
+    assert stage["id"] == "newbietraining-m6n45l3"
+    sid1, sid2 = resolved[0]["sid"], resolved[1]["sid"]
+    assert stage["enemy"] == [{"cell": 1, "sid": sid1}, {"cell": 3, "sid": sid2}]
+    assert stage["enemy_panel"][sid1]["life"] == 1234567
+    assert stage["enemy_panel"][sid2]["life"] == 2345678
+    assert stage["enemy_flags"][sid1]["回气储备"] == 1
+    assert "回气储备" not in stage["enemy_flags"].get(sid2, {})
+    assert stage["battleLogEvidence"]["found"] is True and stage["battleLogEvidence"]["roundCount"] == 2
+    assert any(d["field"] == "enemy_panel.life" and d["sid"] == sid1 for d in diffs)
+    print("  ok  服务端日志敌阵观测与关卡草稿生成")
+
+
+def test_calibrate_existing_stage_and_validation():
+    mod = load_mod()
+    units, missing = mod.resolve_enemy_models(mod.normalize_enemy_pose(sample_enemy_team()))
+    assert not missing
+    obs = mod.extract_enemy_observations(sample_raw_br())
+    sid1 = units[0]["sid"]
+    existing = {"id": "s", "enemy": [{"cell": 1, "sid": sid1}],
+                "enemy_panel": {sid1: {"life": 1, "pa": 999}}, "enemy_flags": {}}
+    stage, diffs = mod.calibrate_existing_stage(existing, units, obs)
+    assert stage["enemy_panel"][sid1]["life"] == 1234567
+    assert stage["enemy_panel"][sid1]["pa"] == 999, "日志没有的攻防字段必须保留"
+    assert stage["enemy_flags"][sid1]["回气储备"] == 1
+    assert len(diffs) == 3 and any(d["sid"] == sid1 and d["field"] == "enemy_flags.回气储备" for d in diffs)
+    for bad in ({}, {"pose": []}, {"pose": [{"slot": 1, "pet": None}]}):
+        try:
+            mod.normalize_enemy_pose(bad)
+        except mod.FallbackError:
+            pass
+        else:
+            raise AssertionError(f"非法敌队 JSON 应报错：{bad}")
+    print("  ok  已有本地关卡按日志校准并保留未观测字段")
+
+
+def test_cli_no_solve_and_missing_model_status():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        enemy_path = os.path.join(td, "enemy.json")
+        log_path = os.path.join(td, "log.json")
+        result_path = os.path.join(td, "result.json")
+        own_path = os.path.join(td, "own.json")
+        panel_path = os.path.join(td, "panels.json")
+        out_path = os.path.join(td, "fallback.json")
+        stage_path = os.path.join(td, "stage.json")
+        with open(enemy_path, "w", encoding="utf-8") as f:
+            json.dump(sample_enemy_team(), f, ensure_ascii=False)
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump({"raw": sample_raw_br()}, f, ensure_ascii=False)
+        with open(own_path, "w", encoding="utf-8") as f:
+            json.dump({"own_pool": ["7078", "6833"]}, f)
+        with open(panel_path, "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        with open(result_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "stopReason": "battle-lost",
+                "stopContext": {"mapId": 6, "nodeId": 45, "nodeIndex": 1,
+                                "nodeName": "精英1-无敌进化", "levelIndex": 3,
+                                "enemyTeamId": 33258,
+                                "stageId": "newbietraining-m6n45l3"},
+                "steps": [{"op": "challenge", "battleWin": 1, "battleLogPath": log_path}],
+            }, f, ensure_ascii=False)
+        code, summary = mod.run_fallback(mod.build_parser().parse_args([
+            "--result", result_path, "--enemy-team", enemy_path,
+            "--battle-log", log_path, "--stage-out", stage_path, "--out", out_path,
+            "--own-file", own_path, "--panel-file", panel_path, "--no-solve",
+        ]))
+        assert code == 0 and summary["ok"] is True, summary
+        assert summary["stageSource"] == "server-log-draft" and summary["battleLogFound"] is True
+        assert summary["sim"]["status"] == "skipped"
+        assert os.path.exists(stage_path) and os.path.exists(out_path)
+
+        # 非 battle-lost 不应进入回退
+        with open(result_path, "w", encoding="utf-8") as f:
+            json.dump({"stopReason": "quick-pass-failed"}, f)
+        try:
+            mod.run_fallback(mod.build_parser().parse_args(["--result", result_path, "--out", out_path]))
+        except mod.FallbackError as e:
+            assert "battle-lost" in str(e)
+        else:
+            raise AssertionError("非 battle-lost 应被拒绝")
+
+        # 缺模型时列出 missingModels，不执行求解
+        bad_enemy = {"pose": [{"slot": 2, "pet": {
+            "raceId": 999999, "name": "[灵初]不存在测试精灵", "attr": "神光"}}]}
+        enemy_path2 = os.path.join(td, "enemy2.json")
+        with open(enemy_path2, "w", encoding="utf-8") as f:
+            json.dump(bad_enemy, f, ensure_ascii=False)
+        with open(result_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "stopReason": "battle-lost",
+                "stopContext": {"mapId": 6, "nodeId": 45, "nodeName": "x", "levelIndex": 3,
+                                "enemyTeamId": 1, "stageId": "newbietraining-m6n45l3b"},
+                "steps": [],
+            }, f, ensure_ascii=False)
+        code2, summary2 = mod.run_fallback(mod.build_parser().parse_args([
+            "--result", result_path, "--enemy-team", enemy_path2,
+            "--stage-out", os.path.join(td, "stage2.json"), "--out", os.path.join(td, "out2.json"),
+            "--own-file", own_path, "--panel-file", panel_path, "--no-solve",
+        ]))
+        assert code2 == 3 and summary2["ok"] is False
+        assert summary2["missingModels"] and summary2["sim"]["status"] == "blocked-missing-data"
+    print("  ok  CLI 无求解模式、门禁与缺失模型拦截")
+
+
+def test_challenge_normalizes_fr_list_rounds():
+    path = os.path.join(ROOT, "scripts", "aoqi-challenge.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_for_fallback_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    log = mod.normalize_battle_log(sample_raw_br())
+    assert log["schema"] == "aoqi-battle-log/1" and log["roundCount"] == 2
+    assert len(log["rounds"]) == 2 and log["isWin"] is False
+    print("  ok  活动 br.fr 分段回合日志归一化")
+
+
+def main():
+    test_battle_log_observation_and_stage_draft()
+    test_calibrate_existing_stage_and_validation()
+    test_cli_no_solve_and_missing_model_status()
+    test_challenge_normalizes_fr_list_rounds()
+    print("aoqi-newbietraining-fallback tests passed")
+
+
+if __name__ == "__main__":
+    main()

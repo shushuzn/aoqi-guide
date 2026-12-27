@@ -936,6 +936,54 @@ def test_enemy_team_resolution_and_js():
     print("  ok  enemy-team 关卡敌队解析与 JS 构造")
 
 
+def test_auto_challenge_battle_log_dir_and_stop_context():
+    import json
+    import tempfile
+    mod = load_mod()
+    stages = {
+        6: [{
+            "nodeId": 45, "name": "精英1-无敌进化", "nodeIndex": 1, "nodeType": 1,
+            "finishBonus": "", "preTask": 0,
+            "levels": [{"levelId": 3, "levelType": "1", "preTask": 0, "typeParams": "33258"}],
+        }]
+    }
+    state = {"r": 1, "curm": 6, "curn": 45, "ps": [0], "m6": [False], "lczdl": 100}
+    class FakeClient:
+        def eval(self, spec):
+            if spec is None or spec.get("action") is None:
+                return {"ok": True, "before": dict(state)}
+            act = spec["action"]
+            op = act["op"]
+            if op == "quick-pass":
+                return {"ok": False, "applied": True, "payload": act.get("payload"), "before": dict(state),
+                        "response": {"r": -4}, "after": dict(state), "errors": ["quick pass fail"]}
+            if op == "challenge":
+                br = {"win": 1, "bi": 777, "fr": [{"rl": [{"csn": 1}, {"csn": 2}]}]}
+                return {"ok": True, "applied": True, "payload": act.get("payload"), "before": dict(state),
+                        "response": {"r": -6, "br": br}, "after": dict(state), "errors": []}
+            return {"ok": True, "applied": True, "payload": act.get("payload"), "before": dict(state),
+                    "response": {"r": 1}, "after": dict(state), "errors": []}
+    old_build_js = mod.build_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out = mod.run_auto_challenge(
+                FakeClient(), stages, [6], apply=True, wait_ms=1000, battle_log_dir=td,
+            )
+            assert out["stopReason"] == "battle-lost", out
+            ctx = out["stopContext"]
+            assert ctx["mapId"] == 6 and ctx["nodeId"] == 45 and ctx["levelIndex"] == 1
+            assert ctx["enemyTeamId"] == 33258 and ctx["stageId"] == "newbietraining-m6n45l1"
+            steps = [st for st in out["steps"] if st.get("op") == "challenge"]
+            assert steps and steps[0]["battleLogPath"] and os.path.exists(steps[0]["battleLogPath"])
+            assert steps[0]["battleLogSummary"]["roundCount"] == 2
+            saved = json.load(open(steps[0]["battleLogPath"], encoding="utf-8"))
+            assert saved["raw"]["bi"] == 777 and saved["roundCount"] == 2
+    finally:
+        mod.build_js = old_build_js
+    print("  ok  auto-challenge 服务端战斗日志落盘与失败上下文")
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -955,6 +1003,7 @@ def main():
     test_reward_label_resolution()
     test_auto_challenge_time_budget_stops_at_boundary()
     test_enemy_team_resolution_and_js()
+    test_auto_challenge_battle_log_dir_and_stop_context()
     print("aoqi-newbietraining tests passed")
 
 

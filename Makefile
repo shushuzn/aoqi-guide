@@ -41,6 +41,7 @@ test:
 	$(PYTHON) tests/test_aoqi_refresh.py
 	$(PYTHON) tests/test_aoqi_activity.py
 	$(PYTHON) tests/test_aoqi_newbietraining.py
+	$(PYTHON) tests/test_aoqi_newbietraining_fallback.py
 	$(PYTHON) tests/test_aoqi_relation.py
 	$(PYTHON) tests/test_aoqi_pet_evo.py
 	$(PYTHON) tests/test_aoqi_pet_move.py

@@ -112,6 +112,32 @@ def load_api_module():
     return mod
 
 
+def load_challenge_module():
+    path = os.path.join(HERE, "aoqi-challenge.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_for_newbie", path)
+    if spec is None or spec.loader is None:
+        raise ConfigError(f"无法加载战斗日志解析模块：{path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def save_server_battle_log(br: dict[str, Any], battle_log_dir: str, seq: int) -> tuple[str, dict[str, Any]]:
+    """把服务端 br 保存为仓库外可回放日志，返回 (path, summary)。"""
+    mod = load_challenge_module()
+    log = mod.normalize_battle_log(br)
+    os.makedirs(battle_log_dir, exist_ok=True)
+    base = f"battle-{int(seq):03d}-{br.get('bi') or 'unknown'}"
+    path = os.path.join(battle_log_dir, base + ".json")
+    suffix = 1
+    while os.path.exists(path):
+        suffix += 1
+        path = os.path.join(battle_log_dir, f"{base}-{suffix}.json")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(log, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    return path, mod.summarize_battle_log(log)
+
 def battle_result(raw: Any) -> dict[str, Any] | None:
     """响应里带 br 时返回战斗结果对象（br.win：0 胜 / 1 负）；否则返回 None。"""
     if not isinstance(raw, dict):
@@ -925,6 +951,7 @@ def run_auto_challenge(
     psychics_skill: int | None = None,
     affix_attribute_id: int | None = None,
     max_duration_sec: float = 120.0,
+    battle_log_dir: str | None = None,
 ) -> dict[str, Any]:
     """按地图/节点顺序推进逐梦之途：优先快速通过，失败则实战，完成后领节点奖励。
 
@@ -1014,9 +1041,19 @@ def run_auto_challenge(
             "error": (response_error(resp) if resp is not None and not response_ok(resp) else None),
             "battleWin": br.get("win") if br else None,
             "battleId": br.get("bi") if br else None,
+            "battleLogPath": None,
+            "battleLogSummary": None,
+            "battleLogError": None,
             "progressAfter": None,
             "nodePassedAfter": None,
         }
+        if br and battle_log_dir:
+            try:
+                log_path, log_summary = save_server_battle_log(br, battle_log_dir, len(out["steps"]) + 1)
+                entry["battleLogPath"] = log_path
+                entry["battleLogSummary"] = log_summary
+            except Exception as exc:  # 保存日志失败不能改写挑战请求结果
+                entry["battleLogError"] = f"{type(exc).__name__}: {exc}"
         if isinstance(new_raw, dict) and response_ok(new_raw):
             entry["progressAfter"] = (new_raw.get("ps") or [])
         if resp is None and isinstance(val, dict) and val.get("errors"):
@@ -1029,6 +1066,22 @@ def run_auto_challenge(
             out["stopReason"] = reason
         if message:
             out["errors"].append(message)
+
+    def set_stop_context(map_id: int, node: dict[str, Any], node_id: int, prog: int, lvl: dict[str, Any]) -> None:
+        level_type = int(lvl.get("levelType") or 0)
+        params = str(lvl.get("typeParams") or "").strip()
+        enemy_team_id = int(params) if level_type in (1, 5) and params.isdigit() and int(params) > 0 else None
+        out["stopContext"] = {
+            "mapId": map_id,
+            "nodeId": node_id,
+            "nodeName": node.get("name") or "",
+            "levelIndex": prog + 1,
+            "levelId": lvl.get("levelId"),
+            "levelType": level_type,
+            "typeParams": params,
+            "enemyTeamId": enemy_team_id,
+            "stageId": f"newbietraining-m{map_id}n{node_id}l{prog + 1}",
+        }
 
     def enforce_time_budget() -> bool:
         """达到批次时间上限时在关卡/战斗边界停止，避免长时间静默尝试。"""
@@ -1216,8 +1269,10 @@ def run_auto_challenge(
                                         continue
                                     stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
                                     break
+                                set_stop_context(map_id, node, node_id, prog, lvl)
                                 stop("battle-lost", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
                             else:
+                                set_stop_context(map_id, node, node_id, prog, lvl)
                                 stop("battle-lost", reason)
                             break
                         if out.get("stopReason"):
@@ -1280,8 +1335,10 @@ def run_auto_challenge(
                                     continue
                                 stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
                                 break
+                            set_stop_context(map_id, node, node_id, prog, lvl)
                             stop("battle-lost", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
                         else:
+                            set_stop_context(map_id, node, node_id, prog, lvl)
                             stop("battle-lost", reason)
                         break
                     if out.get("stopReason"):
@@ -1476,6 +1533,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-lineup-tries", type=int, default=0, help="配合 --lineup-file：单小关最多尝试的候选数（默认 0=全部候选）")
     ap.add_argument("--battle-interval-ms", type=int, default=6000, help="auto-challenge 相邻两次实战挑战的最小间隔毫秒数（默认 6000，避免挑战过频未结算）")
     ap.add_argument("--battle-retry-limit", type=int, default=3, help="挑战回包无 br（未结算）时同阵重试次数（默认 3）")
+    ap.add_argument("--battle-log-dir", help="auto-challenge 可选：把每场服务端 br 保存为该目录下逐回合日志（请放仓库外）")
     ap.add_argument("--ps", help="set-formation 要写入的 9 槽阵型串，例如 1#2#3#0#5#6#0#8#9")
     ap.add_argument("--hero-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置英雄技 id")
     ap.add_argument("--psychics-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置通灵/战术技 id")
@@ -1542,6 +1600,10 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(str(e))
 
     out_path = os.path.abspath(args.out)
+    if args.battle_log_dir:
+        log_dir = os.path.abspath(args.battle_log_dir)
+        if os.path.commonpath([REPO, log_dir]) == REPO:
+            raise SystemExit("--battle-log-dir 必须位于仓库外，禁止把服务端战斗日志提交到仓库")
     if os.path.commonpath([REPO, out_path]) == REPO:
         print("提示：输出在仓库目录内，请确认该文件已被 .gitignore 忽略，禁止提交账号数据。", file=sys.stderr)
     if args.op == "set-formation" and not args.apply:
@@ -1582,6 +1644,7 @@ def main(argv: list[str] | None = None) -> int:
                 progress_cb=_progress_printer, max_nodes=max(0, int(args.max_nodes)),
                 hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
                 affix_attribute_id=args.affix, max_duration_sec=args.max_duration_sec,
+                battle_log_dir=os.path.abspath(args.battle_log_dir) if args.battle_log_dir else None,
             )
         elif args.op == "enemy-team":
             res = client.eval(build_enemy_team_js(enemy_team_id))

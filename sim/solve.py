@@ -37,7 +37,7 @@ import os
 import random
 import time
 
-from engine import Battle, load_rules, load_stage
+from engine import Battle, load_json, load_rules, load_stage
 from loadout import (
     ASTROLABE_SEARCH_UNMODELED,
     apply_astrolabe_plan_to_effects,
@@ -762,6 +762,7 @@ def _profile_meta(args) -> dict:
 def main(argv=None):
     ap = argparse.ArgumentParser(description="奥奇传说 布阵求解器")
     ap.add_argument("--stage", default="wen1", help="关卡文件（sim/stages/<stage>.json）")
+    ap.add_argument("--stage-file", default=None, help="直接从仓库外 JSON 路径加载关卡草稿（优先于 --stage）")
     ap.add_argument("--own", default=None, help="我方候选池：逗号分隔的精灵 id，覆盖 stage.own_pool")
     ap.add_argument("--own-file", default=None, help="我方候选池 JSON 文件（sid 列表 / {own_pool:[...]}）")
     ap.add_argument("--enemy", default=None, help="敌阵覆盖：'0:319150,1:319059,...'（cell:sid）")
@@ -827,7 +828,12 @@ def main(argv=None):
     args.battle_seeds = battle_seeds
 
     rules = load_rules()          # sim/models/：一只精灵一个模型文件
-    stage = load_stage(args.stage)
+    if args.stage_file:
+        if not os.path.exists(args.stage_file):
+            raise SystemExit(f"找不到关卡文件：{args.stage_file}")
+        stage = load_json(args.stage_file)
+    else:
+        stage = load_stage(args.stage)
     if args.threshold is not None:
         if args.threshold < 0:
             raise SystemExit("--threshold 不能为负数")
