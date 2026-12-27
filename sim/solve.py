@@ -38,7 +38,19 @@ import random
 import time
 
 from engine import Battle, load_rules, load_stage
-from loadout import lineup_astrolabe_config, lineup_yuanhun_config
+from loadout import (
+    ASTROLABE_SEARCH_UNMODELED,
+    apply_astrolabe_plan_to_effects,
+    astrolabe_for_plan,
+    astrolabe_plan_audit,
+    astrolabe_plan_for_lineup,
+    astrolabe_plan_neighbors,
+    astrolabe_plan_signature,
+    build_astrolabe_space,
+    lineup_astrolabe_config,
+    lineup_yuanhun_config,
+    summarize_astrolabe_space,
+)
 from official_build import enemy_build_config
 from stargod import (
     build_stargod_space,
@@ -424,6 +436,71 @@ def optimize_stargod_plan(state, rules, stage, enemy, policy="kill",
     }
 
 
+def optimize_astrolabe_plan(state, rules, stage, enemy, policy="kill",
+                            max_rounds=30, battle_seed=1, attr_override=None,
+                            space=None, max_steps=6, eval_budget=None):
+    """固定布阵与星神后，搜索更优的星轨闪耀选择方案（仅面板外 chance 口径）。
+
+    - 星轨闪耀只在同一只精灵自身各链的资深星迹间做合法子集选择；
+    - 通过替换 ``own_effects.chance`` 中原 astrolabe 贡献参与战斗，避免重复叠加；
+    - 元魂等阶/专属保持固定输入，不在此搜索；
+    - 返回 None 表示上阵精灵都没有可搜索的星轨候选。
+    """
+    space = space or build_astrolabe_space(stage.get("own_astrolabe"))
+    lineup_sids = {str(s) for _, s in state}
+    initial = astrolabe_plan_for_lineup(space, lineup_sids)
+    if not any((space.get("sids") or {}).get(sid, {}).get("searchable") for sid in lineup_sids):
+        return None
+    base_effects = stage.get("own_effects") or {}
+    own_astrolabe = stage.get("own_astrolabe") or {}
+    cache: dict = {}
+
+    def evaluate(plan):
+        sig = astrolabe_plan_signature(space, plan, sids=lineup_sids)
+        if sig in cache:
+            return cache[sig]
+        st = dict(stage)
+        st["own_effects"] = apply_astrolabe_plan_to_effects(
+            base_effects, own_astrolabe, space, plan, sids=lineup_sids)
+        st["own_astrolabe"] = astrolabe_for_plan(space, plan, sids=lineup_sids)
+        r = Battle(rules, st, list(state), enemy, policy=policy,
+                   max_rounds=max_rounds, attr_override=attr_override,
+                   seed=battle_seed).score()
+        cache[sig] = r
+        return r
+
+    cur = {sid: list(initial.get(sid) or []) for sid in sorted(initial)}
+    cur_res = evaluate(cur)
+    cur_key = search_key(cur_res)
+    steps = 0
+    while steps < max(0, int(max_steps)):
+        if eval_budget is not None and len(cache) >= int(eval_budget):
+            break
+        best_plan, best_res, best_key = None, None, cur_key
+        for nb in astrolabe_plan_neighbors(space, cur):
+            if eval_budget is not None and len(cache) >= int(eval_budget):
+                break
+            r = evaluate(nb)
+            k = search_key(r)
+            if k > best_key:
+                best_plan, best_res, best_key = nb, r, k
+        if best_plan is None:
+            break
+        cur, cur_res, cur_key = best_plan, best_res, best_key
+        steps += 1
+    return {
+        "available": True,
+        "plan": {sid: list(keys) for sid, keys in sorted(cur.items())},
+        "initialPlan": {sid: list(keys) for sid, keys in sorted(initial.items())},
+        "res": cur_res,
+        "steps": steps,
+        "improved": steps > 0,
+        "evaluations": len(cache),
+        "initial": astrolabe_plan_audit(space, initial, sids=lineup_sids),
+        "audit": astrolabe_plan_audit(space, cur, initial, sids=lineup_sids),
+    }
+
+
 # ---------------------------------------------------------------------------
 def render_grid(state: tuple, rules: dict) -> list[str]:
     """3×3 文本阵型（0-2 上排 / 3-5 中排 / 6-8 下排）。"""
@@ -470,6 +547,13 @@ def _profile_meta(args) -> dict:
             "星神属性已包含在实际面板，不重复叠；当前仅额外模拟开局气势"
             "（气吞山河/气贯星河）与面板外概率属性；star_gods 为本次模拟采用的账号星神配置"
         ),
+        "astrolabeSearch": {
+            "enabled": bool(getattr(args, "astrolabe_search", False)),
+            "maxSteps": getattr(args, "astrolabe_max_steps", None),
+            "topK": getattr(args, "astrolabe_top_k", None),
+            "evalBudget": getattr(args, "astrolabe_eval_budget", None),
+            "yuanhunFixed": True,
+        },
         "stargodSearch": {
             "enabled": bool(getattr(args, "stargod_search", False)),
             "maxSteps": getattr(args, "stargod_max_steps", None),
@@ -519,6 +603,18 @@ def main(argv=None):
                     help="只对排前 K 个布阵结果做星神重分配（默认 1）")
     ap.add_argument("--stargod-eval-budget", type=int, default=800,
                     help="星神重分配最多评估多少种不同效果配置（默认 800）")
+    ast_mode = ap.add_mutually_exclusive_group()
+    ast_mode.add_argument("--astrolabe-search", dest="astrolabe_search", action="store_true",
+                          help="开启星轨闪耀选择搜索：在上阵精灵各自已点亮资深星迹中重选闪耀链（仅面板外 chance）")
+    ast_mode.add_argument("--astrolabe-fixed", dest="astrolabe_search", action="store_false",
+                          help="固定使用 --astrolabe-file 原有星轨配置（默认）")
+    ap.set_defaults(astrolabe_search=False)
+    ap.add_argument("--astrolabe-max-steps", type=int, default=6,
+                    help="星轨闪耀选择的局部搜索步数上限（默认 6）")
+    ap.add_argument("--astrolabe-top-k", type=int, default=1,
+                    help="只对排前 K 个布阵结果做星轨选择搜索（默认 1）")
+    ap.add_argument("--astrolabe-eval-budget", type=int, default=800,
+                    help="星轨选择最多评估多少种不同 chance 配置（默认 800）")
     ap.add_argument("--astrolabe-file", default=None, help="己方星轨配置 JSON：{sid: {selected: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--yuanhun-file", default=None, help="己方元魂等阶 JSON：{sid: {slots: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [[dealt/taken, 值], ...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
@@ -554,6 +650,14 @@ def main(argv=None):
     if args.effects_file:
         with open(args.effects_file, "r", encoding="utf-8") as f:
             stage["own_effects"] = {str(k): v for k, v in json.load(f).items()}
+    if args.astrolabe_search and not stage.get("own_astrolabe"):
+        raise SystemExit("--astrolabe-search 需要同时提供 --astrolabe-file（含账号星轨配置与候选）")
+    if args.astrolabe_search and not stage.get("own_effects"):
+        raise SystemExit("--astrolabe-search 需要同时提供 --effects-file（用于替换星轨 chance，避免漏算/重复）")
+    if args.astrolabe_search and not any(
+            isinstance(a, dict) and isinstance(a.get("candidates"), list)
+            for a in (stage.get("own_astrolabe") or {}).values()):
+        raise SystemExit("--astrolabe-search 需要 astrolabe.json 含 candidates（请用新版 scripts/aoqi-sim-profile.py 重新导出）")
     if args.enemy:
         enemy = parse_enemy(args.enemy)
     else:
@@ -677,12 +781,39 @@ def main(argv=None):
             if search_key(opt["res"]) > search_key(r["res"]):
                 r["res"] = opt["res"]
     results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+    astrolabe_space = build_astrolabe_space(stage.get("own_astrolabe")) if args.astrolabe_search else None
+    if args.astrolabe_search:
+        if not astrolabe_space.get("sids"):
+            raise SystemExit("--astrolabe-search 的 --astrolabe-file 为空")
+        for r in results[:max(0, int(args.astrolabe_top_k))]:
+            ast_stage = dict(stage)
+            if r.get("stargod_plan") and stargod_space:
+                plan_sg = [tuple(x) for x in r["stargod_plan"].get("plan") or []]
+                ast_stage["own_stargod"] = stargod_for_plan(stargod_space, plan_sg,
+                                                            sids={str(s) for _, s in r["state"]})
+            opt = optimize_astrolabe_plan(
+                r["state"], rules, ast_stage, enemy, policy=args.policy,
+                max_rounds=args.max_rounds, battle_seed=args.battle_seed,
+                attr_override=r.get("attr_override"), space=astrolabe_space,
+                max_steps=args.astrolabe_max_steps,
+                eval_budget=args.astrolabe_eval_budget,
+            )
+            if not opt:
+                continue
+            r["astrolabe_plan"] = opt
+            if search_key(opt["res"]) > search_key(r["res"]):
+                r["res"] = opt["res"]
+    results.sort(key=lambda x: search_key(x["res"]), reverse=True)
     if not args.quiet:
         for r in results:
             if r.get("stargod_plan"):
                 sp = r["stargod_plan"]
                 print(f"星神重配（{r['tag']}）：移动 {sp['audit']['movedCount']} 槽，"
                       f"步数 {sp['steps']}，评估 {sp['evaluations']} 场")
+            if r.get("astrolabe_plan"):
+                ap = r["astrolabe_plan"]
+                print(f"星轨闪耀（{r['tag']}）：调整 {ap['audit']['changedCount']} 只，"
+                      f"步数 {ap['steps']}，评估 {ap['evaluations']} 场")
         print()
         print("=" * 64)
         total_calls = sum(r.get("calls", 0) for r in results)
@@ -718,14 +849,36 @@ def main(argv=None):
                     "initial": sp.get("initial"),
                     "audit": sp.get("audit"),
                 }
+            result_own_astrolabe = own_astrolabe
+            ast_out = None
+            ap = r.get("astrolabe_plan")
+            if ap and astrolabe_space:
+                ast_out = {
+                    "mode": "search",
+                    "improved": bool(ap.get("improved")),
+                    "steps": ap.get("steps"),
+                    "evaluations": ap.get("evaluations"),
+                    "evalBudget": args.astrolabe_eval_budget,
+                    "plan": ap.get("plan"),
+                    "initial": ap.get("initial"),
+                    "audit": ap.get("audit"),
+                }
+                result_own_astrolabe = astrolabe_for_plan(
+                    astrolabe_space, ap.get("plan") or {},
+                    sids={str(s) for _, s in r["state"]})
             out_results.append({
                 "tag": r["tag"],
                 "state": [list(x) for x in r["state"]],
                 "res": r["res"],
                 "star_gods": lineup_stargod_config(r["state"], result_own_stargod),
                 "stargod_search": sg_out,
-                "astrolabe": lineup_astrolabe_config(r["state"], own_astrolabe),
+                "astrolabe": lineup_astrolabe_config(r["state"], result_own_astrolabe),
+                "astrolabe_search": ast_out,
                 "yuanhun": lineup_yuanhun_config(r["state"], own_yuanhun),
+                "yuanhun_search": {
+                    "mode": "fixed",
+                    "reason": "元魂等阶/专属 jobId/jobLevel 绑定账号与精灵，不假设跨精灵重分配；保留 effects 中原有 chance/mods",
+                },
             })
         out = {
             "stage": args.stage,
@@ -748,6 +901,19 @@ def main(argv=None):
                 "topK": args.stargod_top_k if args.stargod_search else None,
                 "evalBudget": args.stargod_eval_budget if args.stargod_search else None,
                 "space": summarize_stargod_space(stargod_space) if stargod_space else None,
+            },
+            "astrolabe_search": {
+                "enabled": bool(args.astrolabe_search),
+                "mode": "search" if args.astrolabe_search else "fixed",
+                "maxSteps": args.astrolabe_max_steps if args.astrolabe_search else None,
+                "topK": args.astrolabe_top_k if args.astrolabe_search else None,
+                "evalBudget": args.astrolabe_eval_budget if args.astrolabe_search else None,
+                "space": summarize_astrolabe_space(astrolabe_space) if astrolabe_space else None,
+                "yuanhunSearch": {
+                    "mode": "fixed",
+                    "reason": "元魂等阶/专属当前不可作为跨精灵重分配变量；固定保留 effects 中的元魂 chance/mods",
+                },
+                "unmodeled": list(ASTROLABE_SEARCH_UNMODELED),
             },
             "results": out_results,
         }

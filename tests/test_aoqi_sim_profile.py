@@ -158,9 +158,14 @@ def test_astrolabe_chance_and_definition():
     assert a["chance"] == {"block_rate": 0.24, "anti_crit_rate": 0.24, "crit_rate": 0.45}, a["chance"]
     assert a["breakthrough"] is True and a["twinkleCount"] == 3
     assert a["maxTwinkleCount"] == 3
+    # 候选集：全部已点亮资深星迹（96 缺定义被跳过），供星轨搜索选择
+    assert [c["defineId"] for c in a["candidates"]] == [85, 70, 94], a["candidates"]
+    assert all(c.get("chainIndex") is not None and c.get("slotIndex") is not None
+               for c in a["candidates"])
     assert "生命率+0.2" in audit["skippedPanelProps"]
-    # 未选中的星迹不参与战斗；没有选中星迹的精灵 chance 为空
+    # 未选中的星迹不参与战斗；没有选中星迹的精灵 chance 为空，未点亮星迹也不进候选
     assert out["2"]["selected"] == [] and out["2"]["chance"] == {}
+    assert out["2"]["candidates"] == []
 
     # 星迹专属/抵抗之力：概率属性入 chance，其余进 unmodeled，不臆造数值
     cfg2 = mod._normalize_config_map([
@@ -249,6 +254,7 @@ def test_export_profile_with_astrolabe_and_yuanhun():
         assert eff["chance"] == {"crit_rate": 0.6}, eff  # 星迹 45% + 元魂等阶 15%，不含生命率/六维
         astro = json.load(open(os.path.join(out_dir, "astrolabe.json"), encoding="utf-8"))["1"]
         assert len(astro["selected"]) == 2 and astro["chance"] == {"crit_rate": 0.45}, astro
+        assert [c["defineId"] for c in astro["candidates"]] == [70, 94], astro["candidates"]
         yh = json.load(open(os.path.join(out_dir, "yuanhun.json"), encoding="utf-8"))["1"]
         assert yh["slots"][1]["jobLevel"] == 5 and yh["chance"] == {"crit_rate": 0.15}, yh
         meta = json.load(open(os.path.join(out_dir, "meta.json"), encoding="utf-8"))

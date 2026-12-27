@@ -23,6 +23,7 @@ python3 sim/solve.py --own 318831,317791,316740,316429,316481,318792,318875,3216
 python3 sim/solve.py --own-file my_box.json     # ["sid", ...] 或 {"own_pool": [...]}
 python3 sim/solve.py --out /tmp/solve.json
 python3 sim/solve.py --stargod-file stargods.json --stargod-search --stargod-max-steps 4   # 星神槽位重分配搜索（默认关闭）
+python3 sim/solve.py --astrolabe-file astrolabe.json --effects-file effects.json     --astrolabe-search --astrolabe-max-steps 4   # 星轨闪耀选择搜索（默认关闭）
 python3 tests/test_sim.py         # 自测：模型文件完整性 + 引擎断言 + 求解器断言
 ```
 
@@ -35,7 +36,7 @@ sim/
 ├── official_build.py     # 敌方按官方推荐拉满星神+星轨+元魂与未建模审计
 ├── data/loadout_max_effects.json # 官方 astrolabeconfig/petbadgeconfig 派生满配表
 ├── data/stargod_effects.json # 官方 stargodconfig.json 派生表（开局气势/概率/属性率）
-├── loadout.py            # 星轨（天迹星轮）与元魂等阶配置输出
+├── loadout.py            # 星轨（天迹星轮）与元魂等阶配置输出；星轨闪耀选择搜索空间/方案/审计
 ├── models/<sid>.json     # 每只精灵一份模型：整段技能原文 + 可执行模型
 ├── stages/wen1.json      # 关卡：敌阵站位、己阵候选池与默认阵、面板覆盖
 └── solve.py              # 布阵求解器：平台感知爬山 + 迭代局部搜索（候选池可外部传入）
@@ -144,13 +145,18 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 ```
 
 - `aoqi-own-panels.json` 由 `scripts/aoqi-scan.py` 从游戏内 `PetDataService` 的 `battleProperty` 导出（`{sid: {life, pa, pd, ma, md, speed}}`；养成或换装后用 `--refresh-panels` 重取）；旧缓存没有面板时 `confirm.py` 仍会按缺口退回 `provisional`。
-- `scripts/aoqi-sim-profile.py` 先把账号快照里的宠物实例 id 按图鉴名/属性映射为模型 sid（与 `aoqi-scan.py` 同一套匹配规则；匹配不到时保留实例 id 并记入 `meta.json.sidMapping.unmapped`），再导出六维完整的 `panels.json`，从 `aoqi-stargod-state.json` 按同一批 sid 导出 `stargods.json`（槽位、星神名、品质、等级），并从快照的 `astrolabe.raw` 与 `yuanhun.slots` 结合官方公开配置导出 `astrolabe.json`（选中星迹、突破状态、面板外概率属性）与 `yuanhun.json`（各槽职业与等阶、面板外概率属性）；`--raw-pets` 可补充星轮突破布尔值。输出目录放仓库外，不写账号数据入仓。
+- `scripts/aoqi-sim-profile.py` 先把账号快照里的宠物实例 id 按图鉴名/属性映射为模型 sid（与 `aoqi-scan.py` 同一套匹配规则；匹配不到时保留实例 id 并记入 `meta.json.sidMapping.unmapped`），再导出六维完整的 `panels.json`，从 `aoqi-stargod-state.json` 按同一批 sid 导出 `stargods.json`（槽位、星神名、品质、等级），并从快照的 `astrolabe.raw` 与 `yuanhun.slots` 结合官方公开配置导出 `astrolabe.json`（选中星迹、每链已点亮资深星迹候选 `candidates`、突破状态、面板外概率属性）与 `yuanhun.json`（各槽职业与等阶、面板外概率属性）；`--raw-pets` 可补充星轮突破布尔值。输出目录放仓库外，不写账号数据入仓。
 - 防重复计算口径：`panels.json` 的 `battleProperty` 实际六维是**唯一属性来源**，等级、天赋、星神、星轮、源兽、元魂、专精、装备的生命/攻防/速度加成全部已聚合其中；引擎不会从任何子系统再读取或相加属性。
 - `--stargod-file` 按官方 `stargodconfig.json` 的等级表接入面板外效果：开局气势（气吞山河、气贯星河等，8 级 +80，按职业门槛判定第 1 大回合能否超杀，神攻 150、其余 100）与概率属性（暴击/防暴/命中/闪避/破击/格挡），汇总到单位 `chance` 并按 `--battle-seed` 掷骰；己方六维已在 `panels.json`，不重复叠星神属性率。天煞孤星与无属性文本的特殊星神（如诛敌不息）保留配置/审计记录但不臆造。
 - **星轨（天迹星轮）与元魂等阶**：精灵卡片星神下面的三个条目属于天迹星轮，前两项是外圈星迹/星运属性，第三项是专属星轮或第三条属性；右侧罗马数字徽章对应元魂等阶（`jobLevel`）。它们带来的生命/攻防/速度与「全属性率」已经聚合在 `panels.json`（包括选中星迹的「生命率+…」，明确跳过不重复加）；选中星迹与「锤炼技巧」等元魂等阶里的**暴击率/防暴率/命中率/闪避率/破击率/格挡率**属于面板外概率属性，从官方 `astrolabeconfig.json` 的 `twinkleProps` 与 `petbadgeconfig.json` 对应等级的 `propsStr` 解析后汇总到 `effects.json.chance`，并随 `astrolabe.json`/`yuanhun.json` 输出。
 - 引擎把 `effects.json.chance` 挂到单位 `chance` 上，不改六维；**概率属性按 `--battle-seed` 固定种子掷骰**（`solve.py`/`confirm.py` 默认 `1`，同种子同输入可复现）。口径：`暴击率-防暴率`、`闪避率-命中率`、`格挡率-破击率` 各自截断到 `[0,1]`；闪避使本次攻击完全落空，格挡使本次伤害减半，暴击按 `2 + 暴伤提升` 倍结算；显式 `[暴击蓄力·100%]` 必暴不受防暴率抵扣。结果中输出 `seed` 与 `chance_rolls`（rolls/triggered）便于复现核对；未配置概率属性时不产生随机效果。抵抗之力/强化之力与特殊触发文本（如条件型星迹）不硬猜，记在 `meta.json` 的 `astrolabeAudit` / `yuanhunGradeAudit` / `nonPanelUnmodeled`。
 - `--effects-file` 还接入已激活元魂专属的「伤害+% / 减伤+%」与非面板概率属性；「速度+10、超物攻+…」等属性行明确跳过（已在实际面板），未激活专属不导出，同源重复去重。
 - 未接入的装备/专精特殊效果与缺精确数值的星神会在 `meta.json` 的 `cultivationAudit` 中列为 `nonPanelUnmodeled`，不会混进属性重复计算。
+- **星轨闪耀选择搜索（`--astrolabe-search`，默认关闭）**：需要新版 `astrolabe.json`（含 `candidates`，来自 `scripts/aoqi-sim-profile.py`）与 `effects.json`。每只精灵候选集为各链已点亮的资深星迹（每条链最后一个槽位），选择数不超过 `maxTwinkleCount`、链不重复；在固定布阵（及可选星神搜索方案）上逐只枚举合法子集做局部搜索（`--astrolabe-max-steps` 默认 6、`--astrolabe-eval-budget` 默认 800、`--astrolabe-top-k` 默认 1）。
+  - 战斗接入：先扣除 `effects.json` 中原 `astrolabe` 来源的 `chance`，再加入新选中星迹概率属性，保留元魂等阶/专属及其他来源的 `chance`/`mods`，避免重复叠加；面板六维不重算。
+  - 结果写入顶层 `astrolabe_search`（空间摘要、`yuanhunSearch.mode=fixed` 说明、`unmodeled`）、`results[].astrolabe_search`（步数/评估场数/方案/审计）与 `results[].astrolabe`（最终选中星迹与 chance）；`profile.astrolabeSearch` 记录开关与参数；`--astrolabe-fixed` 可显式保持原配置。
+  - 元魂等阶/专属（`jobId`/`jobLevel`/`exclusiveId`）绑定账号与精灵，当前无可搜索的跨精灵重分配变量，保持固定输入并保留原有 chance/mods；星迹文本中的非概率效果、六维属性与未点亮星迹未纳入模型，均写入审计。星神搜索与星轨搜索是依次执行的坐标搜索，不宣称联合最优。
+  - 确认支持：`confirm.py --astrolabe-file ... --effects-file ... --astrolabe-plan-file <solve输出> [--astrolabe-plan-index N]` 会校验方案覆盖该关全部有星轨数据的精灵、星迹键存在且不超过上限，按方案替换 `effects` 后重算，并输出 `stages[].astrolabe_plan` 审计与最终 `stages[].astrolabe`。
 - **无解/未找到可行解**：`solve.py` 输出 `solution_found`、`verdict`（`solved` / `no_solution_found`）与 `verdict_note`；未找到 `winner == "A"` 的布阵时明确标为 `no_solution_found`，提示可能是当前模型/候选池/敌方满配假设下无解，或启发式搜索未覆盖，不把它当作已证明无解，也不允许据此发起挑战；`confirm.py` 仍判定 `failed`。
 - 求解结果会带完整养成配置：`results[].star_gods`（星神槽位/已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；顶层 `battle_seed` 记录战斗掷骰种子，`profile` 记录各输入文件路径与 sha256，便于复现。`confirm.py` 同样支持 `--astrolabe-file`、`--yuanhun-file`、`--effects-file`、`--battle-seed`，并在汇总结果里输出 `battle_seed` 与每关配置；支持 `--stargod-plan-file`（`solve.py --out` 输出，或 `{关卡id|all: [[slotKey, copyId], ...]}`；配合 `--stargod-plan-index` 选择 solve 输出中第几个带方案结果）按星神搜索方案重算，校验方案覆盖该关布阵全部非万变槽、副本不重复与同类约束，并在 `stages[].stargod_plan` 输出审计、`stages[].star_gods` 输出最终配置。
 - **星神配置搜索（`--stargod-search`，默认关闭）**：开启后对排前 `--stargod-top-k`（默认 1）个布阵结果，在固定布阵上用局部搜索重分配星神槽位（`--stargod-max-steps` 默认 6，`--stargod-eval-budget` 默认最多评估 800 种不同效果配置，达到预算即停止）：
@@ -158,7 +164,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
   - 万变槽（`changeable=true`）固定留在原精灵，不参与交换；同一精灵非万变槽不重复同类 `starGodType`；
   - 每步尝试跨精灵槽位交换，或用未占用的已建模有效果星神副本替换一个槽位；评估时把方案传给战斗引擎并按方案重算开局气势与概率属性（按每只精灵实际 flags/chance 效果签名缓存、同种子可复现；无建模效果差异的交换会跳过）；
   - 结果写入顶层 `stargod_search`（空间摘要）、`results[].stargod_search`（步数/评估场数/初始与最终审计）和 `results[].star_gods`（最终方案）；`profile.stargodSearch` 记录开关与步数；`--stargod-fixed` 可显式保持原固定配置（与默认一致，不改变旧结果哈希）；
-  - 口径与限制：只模拟面板外效果（开局气势/概率属性）；己方六维已锁定在 `panels.json`，随拆卸产生的六维/属性率变化未建模；未纳入职业限制（`limitJobExclusion`/`limitJobNoAddZdl`）与专用星神背包限制，审计字段 `unmodeled` 会列出；把搜索方案应用到游戏前须按实际装备规则逐槽核对；本地可用 `confirm.py --stargod-file ... --stargod-plan-file <solve输出>` 直接验证该方案（无需先改账号），实际在游戏里重配后仍需重新导出 profile 再用新 profile 跑 `confirm.py` 做最终确认。星轨/元魂分配仍为固定输入，尚未作为搜索变量。
+  - 口径与限制：只模拟面板外效果（开局气势/概率属性）；己方六维已锁定在 `panels.json`，随拆卸产生的六维/属性率变化未建模；未纳入职业限制（`limitJobExclusion`/`limitJobNoAddZdl`）与专用星神背包限制，审计字段 `unmodeled` 会列出；把搜索方案应用到游戏前须按实际装备规则逐槽核对；本地可用 `confirm.py --stargod-file ... --stargod-plan-file <solve输出>` 直接验证该方案（无需先改账号），实际在游戏里重配后仍需重新导出 profile 再用新 profile 跑 `confirm.py` 做最终确认。元魂等阶/专属与未开启星轨搜索时仍为固定输入。
 
 - 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。
 - 退出码 `0` 仅在**全部关卡过关、累计存活达标且参战精灵六维面板均有实际覆盖**时返回（`confirmed`）；

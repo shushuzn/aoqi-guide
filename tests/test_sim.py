@@ -4862,6 +4862,8 @@ def main() -> int:
     test_stargod_sim()
     test_stargod_search()
     test_confirm_stargod_plan()
+    test_astrolabe_search()
+    test_confirm_astrolabe_plan()
     test_loadout_and_chance_stats()
     test_seeded_chance_rolls()
 
@@ -5594,6 +5596,295 @@ def test_stargod_search():
               and all(r.get("stargod_search") is None for r in d2["results"]),
               str(d2.get("stargod_search")))
 
+
+
+
+def _astro_test_spec(role):
+    return {"name": "测试" + role, "attr": "神无极", "role": role,
+            "stats": {"life": 100000, "pa": 1000, "pd": 0, "ma": 0, "md": 0, "speed": 10},
+            "normal": {"label": "普攻", "use": "pa", "mult": 1.0, "targets": 1},
+            "super": {"label": "超杀", "use": "pa", "mult": 2.0, "targets": 1},
+            "notes": "test"}
+
+
+def _astro_test_data():
+    astro = {
+        "t2": {
+            "raw": "0:1|1:1#94:1:1|1:1#70:1:0|298:0:0",
+            "breakthrough": False, "canBreakthrough": False,
+            "maxTwinkleCount": 1, "twinkleCount": 1,
+            "selected": [{
+                "defineId": 94, "chainIndex": 1, "slotIndex": 1,
+                "name": "星运·生命Ⅰ", "exclusive": False, "basicBuff": "",
+                "twinkleBuff": "生命+20%", "twinkleProps": "生命率+0.2",
+                "chance": {}, "modeled": [], "unmodeled": [],
+            }],
+            "candidates": [
+                {"defineId": 94, "chainIndex": 1, "slotIndex": 1,
+                 "name": "星运·生命Ⅰ", "exclusive": False, "basicBuff": "",
+                 "twinkleBuff": "生命+20%", "twinkleProps": "生命率+0.2",
+                 "chance": {}, "modeled": [], "unmodeled": [], "isTwinkled": True},
+                {"defineId": 70, "chainIndex": 2, "slotIndex": 1,
+                 "name": "星运·暴击Ⅱ", "exclusive": False, "basicBuff": "",
+                 "twinkleBuff": "暴击率+100%", "twinkleProps": "暴击率+1.0",
+                 "chance": {"crit_rate": 1.0}, "modeled": ["暴击率+100%"],
+                 "unmodeled": [], "isTwinkled": False},
+            ],
+            "chance": {},
+        }
+    }
+    effects = {
+        "t2": {
+            "mods": [["dealt", 0.05]],
+            "sources": [{"source": "yuanhun_grade", "slots": [],
+                         "chance": {"crit_rate": 0.1}}],
+            "chance": {"crit_rate": 0.1},
+        }
+    }
+    return astro, effects
+
+
+def test_astrolabe_search():
+    """星轨闪耀搜索：候选/上限校验、替换 chance 不重复叠加、局部搜索提升评分、同种子复现、CLI 输出。"""
+    from loadout import (
+        apply_astrolabe_plan_to_effects,
+        astrolabe_for_plan,
+        astrolabe_plan_for_lineup,
+        astrolabe_plan_neighbors,
+        astrolabe_plan_signature,
+        build_astrolabe_space,
+        valid_astrolabe_plan,
+    )
+    astro, effects = _astro_test_data()
+    space = build_astrolabe_space(astro)
+    initial = astrolabe_plan_for_lineup(space, {"t2"})
+    check("星轨搜索: 候选空间含两条已点亮资深星迹且初始方案合法",
+          space["sids"]["t2"]["searchable"] is True
+          and len(space["sids"]["t2"]["options"]) == 2
+          and initial == {"t2": ["1:1:94"]}
+          and valid_astrolabe_plan(space, initial), f"{initial} {space['sids']['t2']}")
+    check("星轨搜索: 超过 maxTwinkleCount 的选择不合法",
+          not valid_astrolabe_plan(space, {"t2": ["1:1:94", "2:1:70"]}), "")
+    nbs = list(astrolabe_plan_neighbors(space, initial))
+    check("星轨搜索: 邻居是同一精灵候选链的合法替换",
+          len(nbs) == 1 and nbs[0]["t2"] == ["2:1:70"], str(nbs))
+
+    st = {"own_astrolabe": astro, "own_effects": effects}
+    opt = solve_mod.optimize_astrolabe_plan(
+        [(0, "t2")], {"spirits": {"t2": _astro_test_spec("神平衡"),
+                                  "e": _astro_test_spec("神平衡")}},
+        st, [(4, "e")], max_rounds=1, space=space, max_steps=2)
+    check("星轨搜索: 局部搜索改选暴击星迹并提升评分",
+          bool(opt and opt["improved"] and opt["steps"] == 1
+               and opt["plan"]["t2"] == ["2:1:70"]
+               and opt["audit"]["changedCount"] == 1),
+          str(opt and opt.get("audit")))
+    new_eff = apply_astrolabe_plan_to_effects(
+        effects, astro, space, opt["plan"], sids={"t2"})
+    check("星轨搜索: 替换 chance 保留元魂来源/mods 且不重复叠加",
+          new_eff["t2"]["mods"] == [["dealt", 0.05]]
+          and abs(new_eff["t2"]["chance"]["crit_rate"] - 1.1) < 1e-9
+          and any(s.get("source") == "yuanhun_grade" for s in new_eff["t2"]["sources"])
+          and any(s.get("source") == "astrolabe" and s.get("chance") == {"crit_rate": 1.0}
+                  for s in new_eff["t2"]["sources"]),
+          str(new_eff))
+    final_astro = astrolabe_for_plan(space, opt["plan"], sids={"t2"})
+    check("星轨搜索: 输出最终星轨选中配置",
+          final_astro["t2"]["selected"][0]["defineId"] == 70
+          and final_astro["t2"]["chance"] == {"crit_rate": 1.0}, str(final_astro))
+
+    trules = {"spirits": {"t2": _astro_test_spec("神平衡"), "e": _astro_test_spec("神平衡")}}
+    base_res = Battle(trules, {"own_effects": effects}, [(0, "t2")], [(4, "e")],
+                      max_rounds=1, seed=1).score()
+    new_res = Battle(trules, {"own_effects": new_eff}, [(0, "t2")], [(4, "e")],
+                     max_rounds=1, seed=1).score()
+    check("星轨搜索: 改选后按新 chance 模拟并提高伤害",
+          opt["res"] == new_res and new_res["damage_dealt_a"] > base_res["damage_dealt_a"],
+          f"{new_res['damage_dealt_a']} vs {base_res['damage_dealt_a']}")
+    opt2 = solve_mod.optimize_astrolabe_plan(
+        [(0, "t2")], trules, st, [(4, "e")], max_rounds=1,
+        space=build_astrolabe_space(astro), max_steps=2)
+    check("星轨搜索: 同种子复现方案/步数/评估数/结果",
+          opt["plan"] == opt2["plan"] and opt["steps"] == opt2["steps"]
+          and opt["evaluations"] == opt2["evaluations"] and opt["res"] == opt2["res"],
+          f"{opt['plan']} vs {opt2['plan']}")
+    check("星轨搜索: 不同 chance 方案签名不同",
+          astrolabe_plan_signature(space, initial, sids={"t2"}) !=
+          astrolabe_plan_signature(space, opt["plan"], sids={"t2"}), "")
+    # 旧 profile 无 candidates：只保留当前选择，不制造候选也不返回搜索方案
+    legacy = {"t2": {k: v for k, v in astro["t2"].items() if k != "candidates"}}
+    legacy_space = build_astrolabe_space(legacy)
+    legacy_opt = solve_mod.optimize_astrolabe_plan(
+        [(0, "t2")], trules, {"own_astrolabe": legacy, "own_effects": effects},
+        [(4, "e")], max_rounds=1)
+    check("星轨搜索: 旧 profile 无 candidates 时降级为固定输入",
+          legacy_space["sids"]["t2"]["searchable"] is False and legacy_opt is None, "")
+
+    # CLI 集成：--astrolabe-search 输出方案审计；--astrolabe-fixed 保持原配置
+    with tempfile.TemporaryDirectory() as td:
+        ast_path = os.path.join(td, "astrolabe.json")
+        eff_path = os.path.join(td, "effects.json")
+        out = os.path.join(td, "search.json")
+        out_fixed = os.path.join(td, "fixed.json")
+        cli_astro = {}
+        cli_eff = {}
+        for sid in ("318877", "318792"):
+            a = json.loads(json.dumps(astro["t2"]))
+            e = json.loads(json.dumps(effects["t2"]))
+            cli_astro[sid] = a
+            cli_eff[sid] = e
+        with open(ast_path, "w", encoding="utf-8") as f:
+            json.dump(cli_astro, f, ensure_ascii=False)
+        with open(eff_path, "w", encoding="utf-8") as f:
+            json.dump(cli_eff, f, ensure_ascii=False)
+        base_args = ["--own", "318877,318792", "--slots", "1", "--restarts", "0",
+                     "--max-rounds", "1", "--astrolabe-file", ast_path,
+                     "--effects-file", eff_path, "--quiet"]
+        rc = solve_mod.main(base_args + ["--astrolabe-search",
+                                         "--astrolabe-max-steps", "1", "--out", out])
+        d = json.load(open(out, encoding="utf-8"))
+        res0 = d["results"][0] if d["results"] else {}
+        check("星轨搜索: CLI 开启后写入星轨方案/最终配置与元魂固定审计",
+              rc == 0 and d["astrolabe_search"]["enabled"] is True
+              and d["astrolabe_search"]["mode"] == "search"
+              and d["astrolabe_search"]["space"]["searchablePets"] >= 1
+              and d["astrolabe_search"]["yuanhunSearch"]["mode"] == "fixed"
+              and res0.get("astrolabe_search") is not None
+              and res0["astrolabe_search"]["mode"] == "search"
+              and any(x["selected"] for x in res0.get("astrolabe", []))
+              and d["profile"]["astrolabeSearch"]["enabled"] is True,
+              str(d.get("astrolabe_search")))
+        rc2 = solve_mod.main(base_args + ["--astrolabe-fixed", "--out", out_fixed])
+        d2 = json.load(open(out_fixed, encoding="utf-8"))
+        check("星轨搜索: --astrolabe-fixed 保持固定配置且不输出搜索方案",
+              rc2 == 0 and d2["astrolabe_search"]["enabled"] is False
+              and d2["astrolabe_search"]["mode"] == "fixed"
+              and all(r.get("astrolabe_search") is None for r in d2["results"]),
+              str(d2.get("astrolabe_search")))
+
+
+def test_confirm_astrolabe_plan():
+    """confirm 星轨方案：覆盖/上限校验、替换 effects 后重算、方案文件格式、CLI 集成与缺文件拒绝。"""
+    import confirm as confirm_mod
+    from loadout import apply_astrolabe_plan_to_effects, build_astrolabe_space
+    astro, effects = _astro_test_data()
+    space = build_astrolabe_space(astro)
+    lineup = [(0, "t2")]
+    plan = {"t2": ["2:1:70"]}
+    mapping, audit = confirm_mod.apply_astrolabe_plan(space, lineup, plan, label="测试星轨")
+    check("confirm 星轨方案: 应用方案并输出最终选中配置/审计",
+          mapping["t2"]["selected"][0]["defineId"] == 70
+          and mapping["t2"]["chance"] == {"crit_rate": 1.0}
+          and audit["changedPets"] == ["t2"] and audit["selectedCount"] == 1,
+          str(audit))
+    bad = ""
+    try:
+        confirm_mod.apply_astrolabe_plan(space, lineup, {"t2": ["1:1:94", "2:1:70"]},
+                                         label="超上限")
+    except SystemExit as e:
+        bad = str(e)
+    check("confirm 星轨方案: 拒绝超过 maxTwinkleCount 的方案", "不合法" in bad, bad)
+    bad = ""
+    extra_plan = {"t2": ["2:1:70"], "t3": []}
+    try:
+        confirm_mod.apply_astrolabe_plan(space, lineup, extra_plan, label="多余精灵")
+    except SystemExit as e:
+        bad = str(e)
+    check("confirm 星轨方案: 拒绝与布阵精灵不匹配的方案", "不匹配" in bad and "t3" in bad, bad)
+    bad = ""
+    try:
+        confirm_mod.apply_astrolabe_plan(space, lineup, {}, label="缺方案")
+    except SystemExit as e:
+        bad = str(e)
+    check("confirm 星轨方案: 拒绝缺少上阵精灵的方案", "不匹配" in bad and "t2" in bad, bad)
+
+    new_eff = apply_astrolabe_plan_to_effects(effects, astro, space, plan, sids={"t2"})
+    trules = {"spirits": {"t2": _astro_test_spec("神平衡"), "e": _astro_test_spec("神平衡")}}
+    tstage = {"enemy": [{"cell": 4, "sid": "e"}]}
+    r_orig, _ = confirm_mod.evaluate(tstage, lineup, {}, {}, trules, 1, effects=effects, seed=1)
+    r_new, _ = confirm_mod.evaluate(tstage, lineup, {}, {}, trules, 1, effects=new_eff, seed=1)
+    check("confirm 星轨方案: 按替换后的 effects 重算并影响战斗结果",
+          r_new["damage_dealt_a"] > r_orig["damage_dealt_a"],
+          f"{r_new['damage_dealt_a']} vs {r_orig['damage_dealt_a']}")
+
+    with tempfile.TemporaryDirectory() as td:
+        solve_out = os.path.join(td, "solve.json")
+        with open(solve_out, "w", encoding="utf-8") as f:
+            json.dump({"results": [
+                {"astrolabe_search": None},
+                {"astrolabe_search": {"plan": {"t2": ["1:1:94"]}}},
+                {"astrolabe_search": {"plan": {"t2": ["2:1:70"]}}},
+            ]}, f)
+        p0 = confirm_mod.load_astrolabe_plan_file(solve_out, ["wanhua1"], result_index=0)
+        p1 = confirm_mod.load_astrolabe_plan_file(solve_out, ["wanhua1"], result_index=1)
+        check("confirm 星轨方案: 读取 solve 输出并按带方案索引选择",
+              confirm_mod.resolve_astrolabe_plan(p0, "wanhua1") == {"t2": ["1:1:94"]}
+              and confirm_mod.resolve_astrolabe_plan(p1, "wanhua1") == {"t2": ["2:1:70"]},
+              f"{p0} / {p1}")
+        map_file = os.path.join(td, "plans.json")
+        with open(map_file, "w", encoding="utf-8") as f:
+            json.dump({"all": {"t2": ["2:1:70"]}}, f)
+        pm = confirm_mod.load_astrolabe_plan_file(map_file, ["wanhua1"])
+        check("confirm 星轨方案: 解析 all/关卡映射格式",
+              confirm_mod.resolve_astrolabe_plan(pm, "wanhua1") == {"t2": ["2:1:70"]}, str(pm))
+
+        # CLI 集成：真实关卡 wanhua1，合成星轨/effects 方案
+        pool = {"318877", "318792", "316429", "316740", "318875", "316481", "317791"}
+        spec_line = "0:318877,1:318792,2:316429,4:316740,5:318875,7:316481,8:317791"
+        own_path = os.path.join(td, "own.json")
+        ast_path = os.path.join(td, "astrolabe.json")
+        eff_path = os.path.join(td, "effects.json")
+        plan_path = os.path.join(td, "plan.json")
+        out = os.path.join(td, "confirm.json")
+        with open(own_path, "w", encoding="utf-8") as f:
+            json.dump({"own_pool": sorted(pool)}, f)
+        cli_astro = {}
+        cli_eff = {}
+        for sid in sorted(pool):
+            cli_astro[sid] = json.loads(json.dumps(astro["t2"]))
+            cli_eff[sid] = json.loads(json.dumps(effects["t2"]))
+        with open(ast_path, "w", encoding="utf-8") as f:
+            json.dump(cli_astro, f, ensure_ascii=False)
+        with open(eff_path, "w", encoding="utf-8") as f:
+            json.dump(cli_eff, f, ensure_ascii=False)
+        with open(plan_path, "w", encoding="utf-8") as f:
+            json.dump({"all": {sid: ["1:1:94"] for sid in sorted(pool)}}, f,
+                      ensure_ascii=False)
+        rc = confirm_mod.main([
+            "--stages", "wanhua1", "--own-file", own_path, "--lineup", spec_line,
+            "--astrolabe-file", ast_path, "--effects-file", eff_path,
+            "--astrolabe-plan-file", plan_path, "--battle-seed", "123",
+            "--out", out, "--quiet",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+        row = data["stages"][0]
+        check("confirm 星轨方案: CLI 按方案重算并输出审计/最终星轨配置",
+              rc in (2, 3, 0) and row["astrolabe_plan"]["used"] is True
+              and row["astrolabe_plan"]["audit"]["changedCount"] == 0
+              and len(row["astrolabe"]) == len(pool)
+              and all(x["selected"] and x["selected"][0]["defineId"] == 94 for x in row["astrolabe"])
+              and data["astrolabe_plan_file"] == os.path.abspath(plan_path),
+              str(row.get("astrolabe_plan")))
+        raised = ""
+        try:
+            confirm_mod.main([
+                "--stages", "wanhua1", "--own-file", own_path, "--lineup", spec_line,
+                "--astrolabe-file", ast_path, "--astrolabe-plan-file", plan_path, "--quiet",
+            ])
+        except SystemExit as e:
+            raised = str(e)
+        check("confirm 星轨方案: 缺 effects 文件时拒绝应用方案",
+              "--effects-file" in raised, raised)
+        raised = ""
+        try:
+            confirm_mod.main([
+                "--stages", "wanhua1", "--own-file", own_path, "--lineup", spec_line,
+                "--effects-file", eff_path, "--astrolabe-plan-file", plan_path, "--quiet",
+            ])
+        except SystemExit as e:
+            raised = str(e)
+        check("confirm 星轨方案: 缺星轨文件时拒绝应用方案",
+              "--astrolabe-file" in raised, raised)
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -18,8 +18,10 @@
     python3 sim/confirm.py --own-file aoqi-own-pool.json \\
         --panel-file aoqi-own-panels.json --lineup-file /tmp/lineups.json
 
-可选：先跑 `solve.py --stargod-search`，再用 `--stargod-plan-file <solve输出>` 让确认按搜索出的
-星神槽位方案重算（需同时给 `--stargod-file`）；不提供时行为与原来一致。
+可选：先跑 `solve.py --stargod-search` / `--astrolabe-search`，再用 `--stargod-plan-file` /
+`--astrolabe-plan-file <solve输出>` 让确认按搜索出的星神槽位 / 星轨闪耀方案重算
+（星神需同时给 `--stargod-file`，星轨需同时给 `--astrolabe-file` 与 `--effects-file`）；
+不提供时行为与原来一致。
 
 退出码：0=模拟通过且全队有实际面板覆盖（confirmed）；2=模拟未通过；
 3=模拟通过但部分精灵仍用模型图鉴面板（provisional），不视为严格确认。
@@ -35,7 +37,16 @@ import os
 import re
 
 from engine import STAT_KEYS, Battle, load_rules, load_stage
-from loadout import lineup_astrolabe_config, lineup_yuanhun_config
+from loadout import (
+    apply_astrolabe_plan_to_effects,
+    astrolabe_for_plan,
+    astrolabe_plan_audit,
+    astrolabe_plan_for_lineup,
+    build_astrolabe_space,
+    lineup_astrolabe_config,
+    lineup_yuanhun_config,
+    valid_astrolabe_plan,
+)
 from official_build import enemy_build_config
 from stargod import (
     build_stargod_space,
@@ -240,6 +251,88 @@ def apply_stargod_plan(space: dict, lineup: list[tuple[int, str]], plan, label: 
     return mapping, stargod_plan_audit(space, plan)
 
 
+def _normalize_astrolabe_plan(raw, label: str) -> dict[str, list[str]]:
+    """把列表/对象统一成 {sid: [chain:slot:defineId, ...]}。"""
+    if isinstance(raw, dict):
+        if isinstance(raw.get("astrolabe_search"), dict) and isinstance(raw["astrolabe_search"].get("plan"), dict):
+            raw = raw["astrolabe_search"]["plan"]
+        elif isinstance(raw.get("plan"), dict):
+            raw = raw["plan"]
+    if not isinstance(raw, dict):
+        raise SystemExit(f"{label}: 星轨方案需要 JSON 对象 {{sid: [星迹键, ...]}}")
+    out: dict[str, list[str]] = {}
+    for sid, keys in raw.items():
+        if not isinstance(keys, list):
+            raise SystemExit(f"{label}: 星轨方案 {sid} 的值需要列表，实际 {type(keys).__name__}")
+        norm = []
+        for key in keys:
+            if not isinstance(key, str) or len(key.split(":")) != 3:
+                raise SystemExit(f"{label}: 非法星迹键 {key!r}（应形如 chainIndex:slotIndex:defineId）")
+            norm.append(key)
+        out[str(sid)] = sorted(set(norm))
+    return out
+
+
+def load_astrolabe_plan_file(path: str, stage_ids: list[str], result_index: int = 0) -> dict[str, dict]:
+    """读取星轨方案：支持 solve.py 输出、单方案对象、或 {stage|all: 方案}。"""
+    if not os.path.exists(path):
+        raise SystemExit(f"找不到星轨方案文件：{path}")
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise SystemExit(f"{path}: 星轨方案文件需要 JSON 对象")
+    if isinstance(data.get("results"), list):
+        with_plan = [
+            r for r in data["results"]
+            if isinstance(r, dict) and isinstance(r.get("astrolabe_search"), dict)
+            and isinstance(r["astrolabe_search"].get("plan"), dict)
+        ]
+        if not with_plan:
+            raise SystemExit(f"{path}: solve 输出里没有 results[].astrolabe_search.plan（需用 --astrolabe-search 运行）")
+        idx = result_index if result_index >= 0 else len(with_plan) + result_index
+        if idx < 0 or idx >= len(with_plan):
+            raise SystemExit(f"{path}: 星轨方案索引 {result_index} 超出范围（带方案结果数 {len(with_plan)}）")
+        return {"all": _normalize_astrolabe_plan(with_plan[idx]["astrolabe_search"], path)}
+    if isinstance(data.get("astrolabe_search"), dict) or isinstance(data.get("plan"), dict):
+        return {"all": _normalize_astrolabe_plan(data, path)}
+    if data and set(data).issubset(set(stage_ids) | {"all"}) and all(
+            isinstance(v, dict) for v in data.values()):
+        return {k: _normalize_astrolabe_plan(v, f"{path}:{k}") for k, v in data.items()}
+    # 否则视为单个方案 {sid: [keys...]}
+    if all(isinstance(v, list) for v in data.values()):
+        return {"all": _normalize_astrolabe_plan(data, path)}
+    raise SystemExit(f"{path}: 无法识别星轨方案格式")
+
+
+def resolve_astrolabe_plan(plans: dict[str, dict], stage_id: str) -> dict:
+    if stage_id in plans:
+        return plans[stage_id]
+    if "all" in plans:
+        return plans["all"]
+    raise SystemExit(f"星轨方案缺少关卡 {stage_id}（需要该关卡键或 all）")
+
+
+def apply_astrolabe_plan(space: dict, lineup: list[tuple[int, str]], plan,
+                         label: str = "星轨方案"):
+    """校验星轨方案覆盖该布阵所有有星轨数据的精灵且合法，返回输出映射与审计。"""
+    lineup_sids = {str(sid) for _, sid in lineup}
+    space_sids = space.get("sids") or {}
+    expected = {sid for sid in lineup_sids if sid in space_sids}
+    got = {str(sid) for sid in plan or {}}
+    missing = sorted(expected - got)
+    extra = sorted(got - expected)
+    if missing or extra:
+        raise SystemExit(
+            f"{label}: 精灵与该关布阵不匹配（缺 {missing or '无'}，多 {extra or '无'}）；"
+            "请确认方案对应同一套布阵，或按关卡分别提供方案")
+    if not valid_astrolabe_plan(space, plan):
+        raise SystemExit(
+            f"{label}: 不合法（星迹键不存在/重复/超过 maxTwinkleCount/未选中候选）")
+    mapping = astrolabe_for_plan(space, plan, sids=lineup_sids)
+    initial = astrolabe_plan_for_lineup(space, lineup_sids)
+    return mapping, astrolabe_plan_audit(space, plan, initial, sids=lineup_sids)
+
+
 def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: dict,
              rules: dict, max_rounds: int, stargods: dict | None = None,
              effects: dict | None = None, seed: int = 1) -> tuple[dict, object]:
@@ -270,7 +363,11 @@ def main(argv=None) -> int:
                     help="星神重分配方案 JSON（solve.py 输出，或 {关卡id|all: [[slotKey, copyId], ...]}）")
     ap.add_argument("--stargod-plan-index", type=int, default=0,
                     help="从 solve.py 输出的带方案 results 中选择第几个（默认 0）")
-    ap.add_argument("--astrolabe-file", default=None, help="己方星轨配置 JSON：{sid: {selected: [...], chance: {...}}}")
+    ap.add_argument("--astrolabe-plan-file", default=None,
+                    help="星轨闪耀选择方案 JSON（solve.py --astrolabe-search 输出，或 {关卡id|all: 方案}）")
+    ap.add_argument("--astrolabe-plan-index", type=int, default=0,
+                    help="从 solve.py 输出的带方案 results 中选择第几个（默认 0）")
+    ap.add_argument("--astrolabe-file", default=None, help="己方星轨配置 JSON：{sid: {selected: [...], candidates: [...], chance: {...}}}")
     ap.add_argument("--yuanhun-file", default=None, help="己方元魂等阶 JSON：{sid: {slots: [...], chance: {...}}}")
     ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [...], chance: {...}}}")
     ap.add_argument("--lineup-file", default=None, help="各关布阵 JSON：{stage_id: [[cell, sid], ...]} 或 {\"all\": ...}")
@@ -325,6 +422,27 @@ def main(argv=None) -> int:
             stage_stargods[sid] = mapping
             plan_audits[sid] = (plan, audit)
 
+    stage_astrolabe: dict[str, dict] = {}
+    astrolabe_plan_audits: dict[str, tuple] = {}
+    stage_effects: dict[str, dict] = {}
+    if args.astrolabe_plan_file:
+        if not astrolabe:
+            raise SystemExit("--astrolabe-plan-file 需要同时提供 --astrolabe-file（账号星轨配置与候选）")
+        if not effects:
+            raise SystemExit("--astrolabe-plan-file 需要同时提供 --effects-file（用于按新星轨方案重算 chance）")
+        ast_plans = load_astrolabe_plan_file(
+            args.astrolabe_plan_file, stage_ids, args.astrolabe_plan_index)
+        ast_space = build_astrolabe_space(astrolabe)
+        for sid in stage_ids:
+            ast_plan = resolve_astrolabe_plan(ast_plans, sid)
+            mapping, audit = apply_astrolabe_plan(
+                ast_space, lineups[sid], ast_plan, label=f"[{sid}] 星轨方案")
+            stage_astrolabe[sid] = mapping
+            astrolabe_plan_audits[sid] = (ast_plan, audit)
+            stage_effects[sid] = apply_astrolabe_plan_to_effects(
+                effects, astrolabe, ast_space, ast_plan,
+                sids={str(s) for _, s in lineups[sid]})
+
     rows = []
     total_survive = 0
     all_clear = True
@@ -333,8 +451,10 @@ def main(argv=None) -> int:
         lineup = lineups[sid]
         used_sids.update(x[1] for x in lineup)
         stage_sg = stage_stargods.get(sid, stargods)
+        stage_ast = stage_astrolabe.get(sid, astrolabe)
+        stage_eff = stage_effects.get(sid, effects)
         res, _battle = evaluate(stages[sid], lineup, panels, flags, rules, args.max_rounds,
-                                stargods=stage_sg, effects=effects, seed=args.battle_seed)
+                                stargods=stage_sg, effects=stage_eff, seed=args.battle_seed)
         survive = int(res.get("survive_a", 0))
         total_survive += survive
         cleared = res.get("winner") == "A"
@@ -350,7 +470,12 @@ def main(argv=None) -> int:
                           "plan": [[a, b] for a, b in plan_audits[sid][0]],
                           "audit": plan_audits[sid][1]}
                          if sid in plan_audits else None),
-                     "astrolabe": lineup_astrolabe_config(lineup, astrolabe),
+                     "astrolabe": lineup_astrolabe_config(lineup, stage_ast),
+                     "astrolabe_plan": (
+                         {"used": True, "source": os.path.abspath(args.astrolabe_plan_file),
+                          "plan": astrolabe_plan_audits[sid][0],
+                          "audit": astrolabe_plan_audits[sid][1]}
+                         if sid in astrolabe_plan_audits else None),
                      "yuanhun": lineup_yuanhun_config(lineup, yuanhun),
                      "enemy_build": enemy_build_config(stages[sid], enemy, rules)})
         if not args.quiet:
@@ -379,6 +504,8 @@ def main(argv=None) -> int:
         "own_pool_size": len(pool_list),
         "stargod_plan_file": os.path.abspath(args.stargod_plan_file) if args.stargod_plan_file else None,
         "stargod_plan_index": args.stargod_plan_index if args.stargod_plan_file else None,
+        "astrolabe_plan_file": os.path.abspath(args.astrolabe_plan_file) if args.astrolabe_plan_file else None,
+        "astrolabe_plan_index": args.astrolabe_plan_index if args.astrolabe_plan_file else None,
         "stages": rows,
     }
     if not args.quiet:

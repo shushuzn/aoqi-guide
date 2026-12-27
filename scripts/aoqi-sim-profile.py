@@ -320,6 +320,8 @@ def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
     audit = {
         "petsWithSelectedTraces": 0,
         "selectedTraceCount": 0,
+        "candidateTraceCount": 0,
+        "twinkleablePets": 0,
         "skippedPanelProps": [],
         "unmodeledProps": [],
         "missingDefineIds": [],
@@ -339,14 +341,22 @@ def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
             continue
         slots = parse_astrolabe_raw(raw)
         twinkled = [s for s in slots if s.get("isTwinkled")]
-        selected = []
-        chance: dict[str, float] = {}
-        for sl in twinkled:
+        # 每条链最后一个槽位是资深星迹（可闪耀候选）；单槽链（核心/专属）不参与闪耀。
+        by_chain: dict[int, list[dict]] = {}
+        for sl in slots:
+            by_chain.setdefault(int(sl["chainIndex"]), []).append(sl)
+        senior_slots = []
+        for ci in sorted(by_chain):
+            chain_slots = sorted(by_chain[ci], key=lambda x: int(x["slotIndex"]))
+            if len(chain_slots) >= 2:
+                senior_slots.append(chain_slots[-1])
+
+        def build_view(sl: dict) -> dict | None:
             define = config_map.get(sl["defineId"])
             if not define:
                 if sl["defineId"] not in audit["missingDefineIds"]:
                     audit["missingDefineIds"].append(sl["defineId"])
-                continue
+                return None
             view = _astrolabe_define_view(define)
             view["chainIndex"] = sl["chainIndex"]
             view["slotIndex"] = sl["slotIndex"]
@@ -356,6 +366,22 @@ def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
             for line in view.get("unmodeled") or []:
                 if line not in audit["unmodeledProps"]:
                     audit["unmodeledProps"].append(line)
+            return view
+
+        candidates = []
+        for sl in senior_slots:
+            if not sl.get("isLighted"):
+                continue
+            view = build_view(sl)
+            if view is not None:
+                view["isTwinkled"] = bool(sl.get("isTwinkled"))
+                candidates.append(view)
+        selected = []
+        chance: dict[str, float] = {}
+        for sl in twinkled:
+            view = build_view(sl)
+            if view is None:
+                continue
             for k, v in view["chance"].items():
                 chance[k] = round(chance.get(k, 0.0) + v, 6)
             selected.append(view)
@@ -381,12 +407,16 @@ def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
             "maxTwinkleCount": max_twinkle,
             "twinkleCount": len(twinkled),
             "selected": selected,
+            "candidates": candidates,
             "chance": chance,
         }
         out[sid] = entry
         if selected:
             audit["petsWithSelectedTraces"] += 1
             audit["selectedTraceCount"] += len(selected)
+        if candidates:
+            audit["candidateTraceCount"] += len(candidates)
+            audit["twinkleablePets"] += 1
         if breakthrough:
             audit["breakthroughPets"].append(sid)
     return out, audit
