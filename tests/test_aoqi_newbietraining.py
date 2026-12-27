@@ -359,6 +359,49 @@ def test_lineup_planner():
     print("  ok  阵容候选启发式打分、九槽位/召唤搭档与克制锁")
 
 
+def test_run_auto_challenge_quick_pass_progress_error_falls_back():
+    """快速通过返回 r=-4（节点关卡进度错误）时也应回退到实战而不是直接停止。"""
+    mod = load_mod()
+    stages = {
+        1: [{
+            "nodeId": 1, "name": "测试关", "nodeIndex": 1, "nodeType": 1,
+            "finishBonus": "", "preTask": 0,
+            "levels": [{"levelId": 1, "levelType": "1", "preTask": 0, "typeParams": ""}],
+        }]
+    }
+    state = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+    calls = []
+
+    class FakeClient:
+        def eval(self, spec):
+            nonlocal state
+            if spec is None or (isinstance(spec, dict) and spec.get("action") is None):
+                return {"ok": True, "before": dict(state)}
+            act = spec["action"]
+            before = dict(state)
+            calls.append(act["op"])
+            if act["op"] == "quick-pass":
+                return {"ok": False, "applied": True, "payload": act.get("payload"), "before": before,
+                        "response": {"r": -4}, "after": dict(state), "errors": ["write failed"]}
+            if act["op"] == "challenge":
+                state["m1"] = [True]
+                state["ps"] = [1]
+                return {"ok": True, "applied": True, "payload": act.get("payload"), "before": before,
+                        "response": {"r": 1, "br": {"win": 0, "bi": 1}}, "after": dict(state), "errors": []}
+            return {"ok": True, "applied": True, "payload": act.get("payload"), "before": before,
+                    "response": {"r": 1}, "after": dict(state), "errors": []}
+
+    old_build_js = mod.build_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    try:
+        out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000)
+    finally:
+        mod.build_js = old_build_js
+    assert out["ok"] is True, out
+    assert calls == ["quick-pass", "challenge"], calls
+    assert out["after"]["m1"] == [True]
+
+
 def test_run_auto_challenge_lineup_rotation():
     mod = load_mod()
     stages = {

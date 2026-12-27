@@ -1007,7 +1007,7 @@ def run_auto_challenge(
                     resp = val.get("response") if isinstance(val.get("response"), dict) else {}
                     code = cell(resp.get("r"))
                     # 快速通过不满足条件（战力/不支持）时，改用真实战斗；失败可按候选阵轮换重试。
-                    if not val.get("ok") and code in (-8, -9):
+                    if not val.get("ok") and code in (-4, -8, -9):
                         battle_op = "challenge-boss" if level_type == 5 else "challenge"
                         lineup_attempts = 0
                         not_settled_attempts = 0
