@@ -46,7 +46,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-cultivate.py` | 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 天赋双星星能分配与重组 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉升星升阶 / 元魂升级觉醒 / 专精选择升级 / 装备源兽装配升星）：默认只读预览，显式 `--apply` 写入并回读校验 |
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-challenge.py` | 自动挑战最小闭环：`preview` 只读预览计划，`apply` 需计划指纹与用户确认原话，只发送一次、不循环、不自动重试，结果写仓库外 |
-| `scripts/aoqi-activity.py` | 活动奖励接口包装：只读预览 / 显式 `--apply --activities` 领取固定奖励（五日目标、关注Bilibili、回归签到固定项、回归收集奖励），自选/任选仅标记 `needsSelect` 不自动领，逐项重读校验，结果写仓库外 |
+| `scripts/aoqi-activity.py` | 活动奖励接口包装：只读预览 / 显式 `--apply --activities` 领取固定奖励（五日目标、关注Bilibili、回归签到固定项、回归收集奖励）；回归签到「指定精灵神运极品」可凭已批准 `kind:select` 契约与 `--select-task/--select-index/--select-choice` 领取并回读校验，其它任选仅标记 `needsSelect`，结果写仓库外 |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
 | `scripts/aoqi-op-guard.py` | 账号操作任务契约、养成状态核验与方案确认门禁（GUI 操作前必须调用） |
 | `scripts/export_modeled.py` | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` |
@@ -266,12 +266,17 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - 默认经 `--cdp http://127.0.0.1:9333`（或 `AOQI_CDP`）复用虚拟屏已登录页面，不重新登录；`--headless` 会重新换会话并可能顶掉现有登录，非必要不要用。
 - 无头页面卡在“100% 正在加载游戏”时先看正文/截图或加载资源：若出现“夜已经很深了 / 探险时间”或 `closed/closed*.mix`，说明处于夜间停服（6:00—24:00，周四 6:00—22:00），接口层会明确报停服，不得继续重登或当材料不足处理。
 - 只读查询可直接做；会改变账号状态的接口（放生、转移、治疗、上阵、领取、购买、活动领取、养成写操作等）必须用户点名后才可调用，只执行点名的养成项，不主动翻活动接口。
-- 活动奖励领取统一走 `scripts/aoqi-activity.py`：默认只读预览，只有用户点名并显式 `--apply --activities <活动名>` 才调用领取接口；当前支持 `fiveday`（五日目标固定任务奖励，按官方 TASKS 阈值判定）、`bilibili`（ClientSA 5157 关注奖励）、`reback-login`（回归签到固定项）、`reback-collect`（回归收集奖励 lv=4）。任选/自选奖励（如回归签到第 3 天「指定精灵神运极品」）脚本只列出 `needsSelect`，不会领取，必须另按 `kind: select` 门禁核验并由用户确认后再操作；脚本相邻请求节流约 1 秒，任一步失败即停，最后重读状态逐项校验到账，结果只写仓库外。
+- 活动奖励领取统一走 `scripts/aoqi-activity.py`：默认只读预览，只有用户点名并显式 `--apply --activities <活动名>` 才调用领取接口；当前支持 `fiveday`（五日目标固定任务奖励，按官方 TASKS 阈值判定）、`bilibili`（ClientSA 5157 关注奖励）、`reback-login`（回归签到固定项）、`reback-collect`（回归收集奖励 lv=4）。自选奖励（如回归签到第 3 天「指定精灵神运极品」）预览时只列出 `needsSelect`，不会自动领取；只有已完成 `kind: select` 实际状态核验、方案 `propose` 并拿到用户确认原话后，才可显式传 `--apply --activities reback-login --select-task <契约> --select-index <2|9> --select-choice <已确认选项名>`（可加 `--select-race` 强校验）；脚本会在连接游戏前调用 `aoqi-op-guard.py step` 校验最终选项名，并在领取前后核对 `checkPetIsReachCombo` 与战力，失败即停。除该已支持的自选组合外，其它任选仍只标记 `needsSelect`，必须另按 `kind: select` 门禁确认后再操作；脚本相邻请求节流约 1 秒，最后重读状态逐项校验到账，结果只写仓库外。
   ```bash
   python3 scripts/aoqi-activity.py --cdp http://127.0.0.1:9333 \
       --activities fiveday,bilibili,reback-login,reback-collect --out ../aoqi-activity-preview.json
   python3 scripts/aoqi-activity.py --headless --chromium /usr/local/bin/chromium \
       --activities fiveday,bilibili,reback-collect --apply --out ../aoqi-activity-apply.json
+  # 自选奖励（需先有已批准的 kind:select 契约和用户确认）
+  python3 scripts/aoqi-activity.py --cdp http://127.0.0.1:9333 \
+      --activities reback-login --apply --select-task /tmp/aoqi-task.json \
+      --select-index 2 --select-choice "[灵初]业火虚无·伏妖" --select-race 7115 \
+      --out ../aoqi-select-apply.json
   ```
 - 精灵升级接口（已实测，封装入口 `scripts/aoqi-cultivate.py`）：先 `PetExpPoolService.getInfo` 等待回调就绪，用 `getMyExp` 读经验池；`PetExpPoolService.levelUp(petId, type, cb)` 的 `type` 为 `"one"` / `"ten"` / `"max"`，等待回调后用 `getMyPets` 与再次 `getInfo` 回读等级、战力和经验池消耗。
 - 批量调用要控制节奏（相邻请求至少间隔约 1 秒），避免服务端限频导致回调超时；创建、删除、切换类操作不要拿来试探。

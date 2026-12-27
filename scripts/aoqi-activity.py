@@ -19,6 +19,7 @@ import argparse
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -107,6 +108,26 @@ REBACK_LOGIN_RULES = [
     {"index": 11, "day": 12, "desc": "养成道具", "choice": False},
     {"index": 12, "day": 13, "desc": "养成道具", "choice": False},
     {"index": 13, "day": 14, "desc": "红星+神源兽", "choice": False},
+]
+
+# 回归签到「指定精灵神运极品」自选强化组合（CommonEnhancePrize）：
+# 11-91-31-62-41 = 满级、源兽神觉满星、满金星+万变金星、完美天赋、满级元魂。
+# 当前账号档位 lv=4 下可用的奖励 index 与对应 day；只有这两项是 StrengthenCombo 流程。
+REBACK_ENHANCE_COMBO = "11-91-31-62-41"
+REBACK_ENHANCE_RULES = {
+    2: {"day": 3, "desc": "指定精灵神运极品", "combo": REBACK_ENHANCE_COMBO},
+    9: {"day": 10, "desc": "指定精灵神运极品", "combo": REBACK_ENHANCE_COMBO},
+}
+# 官方 R2026T2LSConfig 中该强化组合允许的候选 raceId（lv=1..4 的 index 2/8/9 均为同一组 93 只）。
+REBACK_ENHANCE_CANDIDATES = [
+    7272, 7271, 7269, 7268, 7266, 7257, 7253, 7228, 7225, 7217, 7210, 7185,
+    7170, 7156, 7152, 7150, 7148, 7136, 7131, 7123, 7115, 7111, 7094, 7090,
+    7067, 7061, 7056, 7042, 7028, 7012, 7011, 7006, 7001, 6996, 6995, 6974,
+    6964, 6940, 6933, 6924, 6919, 6917, 6916, 6913, 6909, 6898, 6890, 6874,
+    6862, 6861, 6855, 6853, 6847, 6840, 6833, 6821, 6809, 6802, 6799, 6790,
+    6789, 6782, 6777, 6722, 6718, 6711, 6699, 6694, 6686, 6658, 6645, 6643,
+    6639, 6631, 6623, 6621, 6618, 6612, 6603, 6575, 6567, 6558, 6553, 6547,
+    6531, 6510, 6506, 6501, 6496, 6491, 6486, 6481, 6471,
 ]
 
 # 回归豪礼 TAB5 收集奖励（1039_2_*）当前账号档位 lv=4 的阈值与奖励。
@@ -298,6 +319,66 @@ ACTIVITY_JS_TEMPLATE = r"""
   }
 
   // ---------- 回归豪礼 TAB2 回归签到 ----------
+  function selectPetSnap(p, svc, item) {
+    return {
+      level: Number(p.level || p._nLevel || 0),
+      power: Number(p.battlePower || p._nBattlePower || 0),
+      gift: Number(p.gift || p._nGift || 0),
+      isGiftMaxMatch: !!p.isGiftMaxMatch,
+      reachCombo: !!svc.checkPetIsReachCombo(p, item)
+    };
+  }
+  async function runRebackSelect(st0) {
+    const sel = cfg.select;
+    const res = { index: sel.index, day: sel.day, combo: sel.combo, choice: sel.choice, ok: false, verified: false, error: null };
+    try {
+      if (st0.go.indexOf(sel.index) >= 0) throw new Error('回归签到自选奖励已领取 index=' + sel.index);
+      if (st0.ld < sel.day) throw new Error('回归签到天数不足 ld=' + st0.ld + ' < ' + sel.day);
+      const pd = A.ServiceContainer.getService('PetDataService');
+      const svc = A.ServiceContainer.getService('StrengthenComboService');
+      if (!pd || !svc) throw new Error('PetDataService / StrengthenComboService 不可用');
+      if (!A.StrengthenComboItem || typeof A.StrengthenComboItem.createByString !== 'function') {
+        throw new Error('AQLib.StrengthenComboItem.createByString 不可用');
+      }
+      const item = A.StrengthenComboItem.createByString(sel.combo);
+      const pack = pd.getMyPets(0, true) || [];
+      const matches = pack.filter((p) => {
+        const nm = String((p && (p.name || p._sName)) || '');
+        const rid = Number((p && (p.raceId || p._nRaceId)) || 0);
+        if (nm !== sel.choice) return false;
+        if (sel.race && rid !== sel.race) return false;
+        return sel.candidates.indexOf(rid) >= 0;
+      });
+      if (matches.length !== 1) throw new Error('背包中匹配「' + sel.choice + '」的候选精灵数量为 ' + matches.length);
+      const pet = matches[0];
+      const pi = Number(pet.id || pet._nPetId || 0);
+      const rid = Number(pet.raceId || pet._nRaceId || 0);
+      if (!pi || !rid) throw new Error('精灵实例缺少 id 或 raceId');
+      res.petId = pi;
+      res.raceId = rid;
+      res.before = selectPetSnap(pet, svc, item);
+      if (res.before.reachCombo) throw new Error('精灵已达到该养成组合，不应重复领取: pet=' + pi);
+      const payload = { id: sel.index, ch: 0, pi: pi, ci: freshCi(), bi: sel.index };
+      res.payload = payload;
+      const resp = await xt('1039_0_1', payload);
+      res.response = resp;
+      if (!respOk(resp)) throw new Error('领取接口失败: ' + respErr(resp));
+      if (throttleMs > 0) await sleep(throttleMs);
+      const st1 = await rLoginRead();
+      res.afterClaimedIndices = st1.go;
+      if (st1.go.indexOf(sel.index) < 0) throw new Error('重读状态未出现已领取 index=' + sel.index);
+      const pack2 = pd.getMyPets(0, true) || [];
+      const pet2 = pack2.filter((p) => Number((p && (p.id || p._nPetId)) || 0) === pi)[0];
+      if (!pet2) throw new Error('领取后未找到精灵 pet=' + pi);
+      res.after = selectPetSnap(pet2, svc, item);
+      if (!res.after.reachCombo) throw new Error('领取后 checkPetIsReachCombo 仍为 false');
+      res.verified = true;
+      res.ok = true;
+    } catch (e) {
+      res.error = (e && e.message) || String(e);
+    }
+    return res;
+  }
   async function rLoginRead() {
     const raw = await xt('1039_0_0', null);
     if (!respOk(raw)) throw new Error('回归签到 getInfo 失败: ' + respErr(raw));
@@ -341,6 +422,11 @@ ACTIVITY_JS_TEMPLATE = r"""
           if (left.length) act.failed = { id: left[0], error: '未在重读状态中变为已领' };
         }
         act.claimed = Array.from(done).filter((i) => st1.go.indexOf(i) >= 0);
+        if (cfg.select && !act.failed) {
+          const selRes = await runRebackSelect(st1);
+          act.select = selRes;
+          if (!selRes.ok) act.failed = { id: selRes.index, error: 'select: ' + selRes.error, select: selRes };
+        }
       }
       act.ok = !act.failed;
     } catch (e) {
@@ -443,7 +529,8 @@ def parse_activities(value: str | None) -> list[str]:
     return out
 
 
-def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait_ms: int) -> str:
+def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait_ms: int,
+                      select: dict | None = None) -> str:
     cfg = {
         "activities": activities,
         "apply": bool(apply),
@@ -454,6 +541,8 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "rebackLoginRules": REBACK_LOGIN_RULES,
         "rebackCollectRules": {str(k): v for k, v in REBACK_COLLECT_RULES.items()},
     }
+    if select:
+        cfg["select"] = select
     return ACTIVITY_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -481,6 +570,13 @@ def summarize(val: dict) -> dict:
             item["needsSelect"] = act.get("needsSelect") or []
             item["claimed"] = len(act.get("claimed") or [])
             item["remainingFixed"] = (act.get("final") or {}).get("claimableCount", item["claimable"]) if act.get("final") else len(act.get("claimable") or [])
+            if act.get("select"):
+                sel = act["select"]
+                item["select"] = {
+                    "ok": sel.get("ok"), "choice": sel.get("choice"),
+                    "petId": sel.get("petId"), "verified": sel.get("verified"),
+                    "error": sel.get("error"), "before": sel.get("before"), "after": sel.get("after"),
+                }
         elif name == "reback-collect":
             item["totalScore"] = (act.get("initial") or {}).get("totalScore")
             item["claimable"] = len(act.get("claimable") or [])
@@ -491,6 +587,47 @@ def summarize(val: dict) -> dict:
     return summary
 
 
+def guard_select_step(task_path: str, choice: str) -> None:
+    """在调用游戏写接口前，复用项目 kind:select 门禁校验用户确认与最终选项名。"""
+    guard = os.path.join(HERE, "aoqi-op-guard.py")
+    cmd = [sys.executable, guard, "step", "--task", os.path.abspath(task_path), "--surface", f"选TA：{choice}"]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout or "gate failed").strip()
+        raise SystemExit("自选奖励门禁未通过：" + msg)
+
+
+def build_select_config(task_path: str | None, index: int | None, choice: str | None,
+                        race: int | None, activities: list[str], apply: bool) -> dict | None:
+    if not any([task_path, index is not None, choice, race is not None]):
+        return None
+    if not apply:
+        raise SystemExit("自选奖励领取必须显式 --apply，并先完成 kind:select 用户确认")
+    if not task_path or index is None or not choice:
+        raise SystemExit("自选奖励需要同时提供 --select-task、--select-index、--select-choice")
+    if "reback-login" not in activities:
+        raise SystemExit("--select-* 只能配合 --activities 包含 reback-login 使用")
+    rule = REBACK_ENHANCE_RULES.get(int(index))
+    if not rule:
+        raise SystemExit(f"不支持的回归签到自选奖励 index={index}（当前支持：{', '.join(map(str, REBACK_ENHANCE_RULES))}）")
+    if race is not None:
+        race = int(race)
+        if race not in REBACK_ENHANCE_CANDIDATES:
+            raise SystemExit(f"raceId={race} 不在「指定精灵神运极品」候选范围内")
+    if not os.path.isfile(task_path):
+        raise SystemExit(f"任务契约不存在：{task_path}")
+    guard_select_step(task_path, choice)
+    return {
+        "task": os.path.abspath(task_path),
+        "index": int(index),
+        "day": rule["day"],
+        "combo": rule["combo"],
+        "choice": choice,
+        "race": race or 0,
+        "candidates": REBACK_ENHANCE_CANDIDATES,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="活动奖励只读预览与固定奖励领取（默认只读，--apply 才领固定奖励，自选奖励不自动领）")
     group = ap.add_mutually_exclusive_group()
@@ -499,6 +636,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--activities", help=f"要处理的活动，逗号分隔（可选：{', '.join(SUPPORTED)}；默认全部）")
     ap.add_argument("--apply", action="store_true", help="领取固定奖励；不传时只读预览")
+    ap.add_argument("--select-task", help="kind:select 已批准任务契约（配合 --apply 领取回归签到指定精灵神运极品）")
+    ap.add_argument("--select-index", type=int, help="回归签到自选奖励 index（当前支持 2=第3天、9=第10天）")
+    ap.add_argument("--select-choice", help="已确认方案中的具体选项名，如「[灵初]业火虚无·伏妖」")
+    ap.add_argument("--select-race", type=int, help="可选：强制校验目标精灵 raceId")
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻领取请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
@@ -508,6 +649,10 @@ def main(argv: list[str] | None = None) -> int:
     if os.path.commonpath([REPO, out_path]) == REPO:
         print("提示：输出在仓库目录内，请确认该文件已被 .gitignore 忽略，禁止提交账号数据。", file=sys.stderr)
     activities = parse_activities(args.activities)
+    select = build_select_config(
+        args.select_task, args.select_index, args.select_choice,
+        args.select_race, activities, bool(args.apply),
+    )
 
     api = load_api_module()
     client = api.AQLibClient(
@@ -518,7 +663,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     started = time.time()
     with client:
-        val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms))
+        val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms, select))
     val["schema"] = "aoqi-activity/1"
     val["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     val["elapsedSec"] = round(time.time() - started, 1)
