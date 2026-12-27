@@ -305,6 +305,14 @@ def load_api_module():
     return mod
 
 
+def load_refresh_module():
+    path = os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py")
+    spec = importlib.util.spec_from_file_location("aoqi_preclaim_refresh_for_claim_apply", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def read_json(path: str) -> Any:
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -706,6 +714,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
     ap.add_argument("--evo-config", default=DEFAULT_EVO_CONFIG, help="官方 pet-evo-config.json 路径")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须在仓库外）")
+    ap.add_argument("--owned-out", help="领取前刷新的拥有精灵缓存路径（默认仓库上级 aoqi-owned.json）")
     args = ap.parse_args(argv)
 
     out_path = os.path.abspath(args.out)
@@ -759,11 +768,24 @@ def main(argv: list[str] | None = None) -> int:
         if snapshot.get("errors"):
             plan["canApply"] = False
             plan["errors"].extend(f"snapshot: {x}" for x in snapshot.get("errors"))
+        owned_refresh = None
+        if args.apply:
+            refresh_mod = load_refresh_module()
+            try:
+                owned_refresh = refresh_mod.refresh_owned_from_snapshot(
+                    snapshot, out_path=args.owned_out, source="aoqi-claim-apply preclaim",
+                )
+                refresh_mod.require_refresh_ok(owned_refresh, "领取精灵")
+            except refresh_mod.RefreshError as e:
+                owned_refresh = {"ok": False, "error": str(e)}
+                plan["canApply"] = False
+                result["applyError"] = f"领取前拥有精灵刷新失败，未发送任何写请求：{e}"
+            result["ownedRefresh"] = owned_refresh
         apply_result = None
         verify = None
         if args.apply:
             if not plan.get("canApply"):
-                result["applyError"] = "计划不可执行（存在错误或没有可领取目标），未发送任何写请求"
+                result.setdefault("applyError", "计划不可执行（存在错误或没有可领取目标），未发送任何写请求")
             elif args.apply_limit and plan.get("claimCount", 0) > args.apply_limit:
                 # 分批：只执行前 limit 个 claim，更新计划中的 targets 状态，其余保留但不发送。
                 executed = 0
@@ -787,9 +809,14 @@ def main(argv: list[str] | None = None) -> int:
                 if apply_result.get("after"):
                     verify = verify_plan(plan, apply_result, apply_result["after"], targets, check_mod)
     result["verify"] = verify
-    result["ok"] = bool(not plan.get("errors") and (verify.get("verified") if args.apply else plan.get("claimCount") is not None))
     if args.apply:
-        result["ok"] = bool(result["ok"] and verify and verify.get("verified") and not (apply_result or {}).get("errors"))
+        result["ok"] = bool(
+            not plan.get("errors") and isinstance(verify, dict) and verify.get("verified")
+            and not (apply_result or {}).get("errors")
+            and not result.get("applyError")
+        )
+    else:
+        result["ok"] = bool(not plan.get("errors") and plan.get("claimCount") is not None)
     result["elapsedSec"] = round(time.time() - started, 1)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
@@ -799,6 +826,7 @@ def main(argv: list[str] | None = None) -> int:
     summary["out"] = out_path
     summary["ok"] = result["ok"]
     summary["applyError"] = result.get("applyError")
+    summary["ownedRefresh"] = result.get("ownedRefresh")
     summary["errors"] = list(plan.get("errors") or []) + list(result.get("apply", {}).get("errors") or [])
     print(json.dumps(summary, ensure_ascii=False))
     if not result["ok"]:

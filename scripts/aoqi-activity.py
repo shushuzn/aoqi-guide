@@ -1193,6 +1193,22 @@ def load_api_module():
     return mod
 
 
+def load_preclaim_refresh_module():
+    path = os.path.join(HERE, "aoqi-preclaim-refresh.py")
+    spec = importlib.util.spec_from_file_location("aoqi_preclaim_refresh_for_activity", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def needs_owned_refresh_before_apply(activities: list[str], select: dict | None,
+                                     qjfk_select: dict | None) -> bool:
+    """领取/选择精灵相关写操作前必须刷新拥有精灵；固定道具奖励不强制。"""
+    if select or qjfk_select:
+        return True
+    return "reback-task" in (activities or [])
+
+
 def parse_activities(value: str | None) -> list[str]:
     if not value:
         return list(SUPPORTED)
@@ -1500,6 +1516,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻领取请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
+    ap.add_argument("--owned-out", help="领取前刷新的拥有精灵缓存路径（默认仓库上级 aoqi-owned.json）")
     args = ap.parse_args(argv)
 
     out_path = os.path.abspath(args.out)
@@ -1523,8 +1540,28 @@ def main(argv: list[str] | None = None) -> int:
         startup_timeout=60,
     )
     started = time.time()
+    owned_refresh = None
+    refresh_error = None
     with client:
-        val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms, select, qjfk_select))
+        if args.apply and needs_owned_refresh_before_apply(activities, select, qjfk_select):
+            refresh_mod = load_preclaim_refresh_module()
+            try:
+                owned_refresh = refresh_mod.read_and_refresh_owned(
+                    client, out_path=args.owned_out, source="aoqi-activity preclaim", wait_ms=args.wait_ms,
+                )
+                refresh_mod.require_refresh_ok(owned_refresh, "领取精灵")
+            except refresh_mod.RefreshError as e:
+                refresh_error = str(e)
+                owned_refresh = {"ok": False, "error": refresh_error}
+                val = {"ok": False, "applied": False, "activities": {}, "errors": [refresh_error], "ownedRefresh": owned_refresh}
+            else:
+                val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms, select, qjfk_select))
+        else:
+            val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms, select, qjfk_select))
+    if owned_refresh is not None:
+        val["ownedRefresh"] = owned_refresh
+    if refresh_error:
+        val["applyError"] = f"领取前拥有精灵刷新失败，未发送任何写请求：{refresh_error}"
     val["schema"] = "aoqi-activity/1"
     val["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     val["elapsedSec"] = round(time.time() - started, 1)
@@ -1537,6 +1574,8 @@ def main(argv: list[str] | None = None) -> int:
     summary = summarize(val)
     summary["out"] = out_path
     summary["elapsedSec"] = val.get("elapsedSec")
+    summary["ownedRefresh"] = val.get("ownedRefresh")
+    summary["applyError"] = val.get("applyError")
     print(json.dumps(summary, ensure_ascii=False))
     return 0 if val.get("ok") else 2
 

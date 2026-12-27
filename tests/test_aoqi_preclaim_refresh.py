@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""aoqi-preclaim-refresh.py 与领取入口刷新门禁的离线回归测试。"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+def load_mod(filename, name):
+    path = os.path.join(SCRIPTS, filename)
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def snapshot():
+    return {
+        "ok": True,
+        "errors": [],
+        "pets": [
+            {"id": 1, "raceId": 7115, "name": "[灵初]业火虚无·伏妖", "level": 100, "bag": "pack"},
+            {"id": 2, "raceId": 7688, "name": "[灵初]万圣奇境·卡拉", "level": 1, "bag": "warehouse"},
+        ],
+    }
+
+
+def test_refresh_writes_cache_and_reports_changes():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_test")
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "aoqi-owned.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({
+            "schema": "aoqi-owned/1", "scannedAt": "2026-12-26T02:20:51Z",
+            "pets": [{"raceId": 1, "name": "[旧]过期精灵"}],
+            "nicknameCards": {"owned": ["旧卡"], "ownedCount": 1},
+        }, f, ensure_ascii=False)
+    info = mod.refresh_owned_from_snapshot(snapshot(), out_path=path, source="unit-test", now="2026-12-27T07:30:00Z")
+    assert info["ok"] is True and info["source"] == "unit-test"
+    assert info["scannedAt"] == "2026-12-27T07:30:00Z"
+    assert info["previousScannedAt"] == "2026-12-26T02:20:51Z"
+    assert info["petCount"] == 2 and info["ownedCount"] == 2 and info["unmatchedCount"] == 0
+    assert info["added"] == ["[灵初]万圣奇境·卡拉", "[灵初]业火虚无·伏妖"]
+    assert info["removed"] == ["[旧]过期精灵"]
+    data = json.load(open(path, encoding="utf-8"))
+    assert data["scannedAt"] == "2026-12-27T07:30:00Z" and data["refreshSource"] == "unit-test"
+    assert len(data["pets"]) == 2 and sorted(data["owned"]) == ["320510", "322228"]
+    assert data["nicknameCards"]["owned"] == ["旧卡"]  # 刷新不丢失昵称卡旧缓存
+
+
+def test_refresh_failure_does_not_overwrite_cache():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_fail_test")
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "aoqi-owned.json")
+    old = {"schema": "aoqi-owned/1", "scannedAt": "old", "pets": [{"raceId": 1, "name": "旧精灵"}]}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(old, f, ensure_ascii=False)
+    for bad in (
+        {"ok": True, "errors": [], "pets": []},
+        {"ok": False, "errors": ["warehouse: timeout"], "pets": snapshot()["pets"]},
+        "not-a-dict",
+    ):
+        try:
+            mod.refresh_owned_from_snapshot(bad, out_path=path, source="unit-test")
+        except mod.RefreshError:
+            pass
+        else:
+            raise AssertionError(f"应拒绝刷新：{bad}")
+    assert json.load(open(path, encoding="utf-8")) == old
+
+
+def test_read_and_refresh_uses_live_client_and_require_gate():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_client_test")
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "aoqi-owned.json")
+    seen = {}
+
+    class FakeClient:
+        def eval(self, js):
+            seen["js"] = js
+            return snapshot()
+
+    info = mod.read_and_refresh_owned(FakeClient(), out_path=path, source="test-client", wait_ms=2000)
+    assert "PetDataService" in seen["js"] and "PetWarehouseService" in seen["js"]
+    assert info["ok"] is True and info["source"] == "test-client"
+    assert mod.require_refresh_ok(info, "领取精灵") == info
+    for bad in (None, {"ok": False, "error": "timeout"}, {"ok": True, "petCount": 0}):
+        try:
+            mod.require_refresh_ok(bad, "领取精灵")
+        except mod.RefreshError:
+            pass
+        else:
+            raise AssertionError(f"门禁应拒绝：{bad}")
+
+
+def test_claim_apply_and_activity_call_refresh_before_write():
+    apply_src = open(os.path.join(SCRIPTS, "aoqi-claim-apply.py"), encoding="utf-8").read()
+    act_src = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
+    assert "refresh_owned_from_snapshot" in apply_src
+    assert "领取前拥有精灵刷新失败，未发送任何写请求" in apply_src
+    assert "read_and_refresh_owned" in act_src
+    assert "needs_owned_refresh_before_apply" in act_src
+    mod = load_mod("aoqi-activity.py", "aoqi_activity_refresh_gate_test")
+    assert mod.needs_owned_refresh_before_apply(["reback-login"], {"choice": "x"}, None) is True
+    assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"choice": "x"}) is True
+    assert mod.needs_owned_refresh_before_apply(["reback-task"], None, None) is True
+    assert mod.needs_owned_refresh_before_apply(["fiveday"], None, None) is False
+    apply_mod = load_mod("aoqi-claim-apply.py", "aoqi_claim_apply_refresh_gate_test")
+    assert apply_mod.load_refresh_module().DEFAULT_OWNED_FILE.endswith("aoqi-owned.json")
+
+
+def run():
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    for fn in tests:
+        fn()
+    print(f"aoqi-preclaim-refresh 测试通过：{len(tests)} 项")
+
+
+if __name__ == "__main__":
+    run()

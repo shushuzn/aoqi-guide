@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""领取精灵前的拥有精灵刷新门禁。
+
+任何会领取/进化/兑换精灵的写操作，在发送写请求前必须先从当前登录会话实时读取
+背包 + 仓库精灵并刷新 `aoqi-owned.json`，刷新失败时禁止继续写入。
+
+只读数据来自 `PetDataService.getMyPets` 与 `PetWarehouseService.viewAllPetInWarehouse`，
+不修改账号状态；缓存只写仓库外（默认 `../aoqi-owned.json`）。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import importlib.util
+import json
+import os
+from typing import Any
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+DEFAULT_OWNED_FILE = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
+
+OWNED_READ_JS_TEMPLATE = r"""
+(async () => {
+  const cfg = __CONFIG__;
+  const A = window.AQLib;
+  const out = {ok: false, errors: [], pets: [], readAt: new Date().toISOString()};
+  if (!A || !A.ServiceContainer) {
+    out.errors.push('AQLib unavailable');
+    return out;
+  }
+  const SC = A.ServiceContainer;
+  const pd = SC.getService('PetDataService');
+  const ws = SC.getService('PetWarehouseService');
+  const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
+  if (PK_PET !== 0 || !pd) {
+    out.errors.push('bad constants: PK_PET=' + PK_PET);
+    return out;
+  }
+  const slim = (p, bag) => ({
+    id: Number((p && (p.id || p._nPetId)) || 0),
+    raceId: Number((p && (p.raceId) || 0)),
+    name: String((p && (p.name || p._sName)) || ''),
+    level: Number((p && (p.level) || 0)),
+    bag: bag,
+  });
+  try {
+    const pack = pd.getMyPets(PK_PET, false) || [];
+    for (const p of pack) {
+      const rec = slim(p, 'pack');
+      if (rec.id && rec.raceId) out.pets.push(rec);
+    }
+  } catch (e) { out.errors.push('pack: ' + ((e && e.message) || String(e))); }
+  try {
+    const wh = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
+      const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
+      try {
+        ws.viewAllPetInWarehouse((list) => finish({list: list || []}));
+      } catch (e) { finish({__error: (e && e.message) || String(e)}); }
+    });
+    if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
+    for (const p of (wh.list || [])) {
+      const rec = slim(p, 'warehouse');
+      if (rec.id && rec.raceId) out.pets.push(rec);
+    }
+  } catch (e) { out.errors.push('warehouse svc: ' + ((e && e.message) || String(e))); }
+  out.ok = out.errors.length === 0;
+  return out;
+})()
+"""
+
+
+class RefreshError(RuntimeError):
+    """拥有精灵刷新失败，领取必须中止。"""
+
+
+def _now_utc() -> str:
+    return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _load_scan_mod():
+    path = os.path.join(HERE, "aoqi-scan.py")
+    spec = importlib.util.spec_from_file_location("aoqi_scan_for_refresh", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def build_owned_read_js(wait_ms: int = 8000) -> str:
+    cfg = {"waitMs": max(1000, int(wait_ms))}
+    return OWNED_READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+
+
+def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """从只读快照提取背包 + 仓库精灵（兼容 pets / pack / warehouse 结构）。"""
+    rows: list[tuple[dict[str, Any], str]] = []
+    for key, bag in (("pets", None), ("pack", "pack"), ("warehouse", "warehouse")):
+        for p in snapshot.get(key) or []:
+            if isinstance(p, dict):
+                rows.append((p, bag))
+    seen: set[tuple[int, str]] = set()
+    pets: list[dict[str, Any]] = []
+    for p, bag in rows:
+        race_id = int(p.get("raceId") or 0)
+        pet_id = int(p.get("id") or 0)
+        if not race_id:
+            continue
+        key = (pet_id or -1, bag or str(p.get("bag") or ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        rec = {
+            "raceId": race_id,
+            "id": pet_id,
+            "name": str(p.get("name") or ""),
+            "level": int(p.get("level") or 0),
+            "bag": str(p.get("bag") or bag or ""),
+        }
+        if isinstance(p.get("power"), (int, float)):
+            rec["power"] = p.get("power")
+        pets.append(rec)
+    return pets
+
+
+def _read_old_names(path: str) -> tuple[set[str], str | None]:
+    if not os.path.isfile(path):
+        return set(), None
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return set(), None
+    names = {str(p.get("name") or "") for p in data.get("pets") or [] if isinstance(p, dict)}
+    names.discard("")
+    return names, data.get("scannedAt")
+
+
+def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None = None,
+                                source: str = "preclaim", now: str | None = None) -> dict[str, Any]:
+    """把当前会话实时读到的精灵写入拥有缓存，并返回刷新摘要。
+
+    快照为空、快照有错误或无法写入时抛 RefreshError，调用方在 --apply 领取前必须中止。
+    """
+    if not isinstance(snapshot, dict):
+        raise RefreshError("拥有精灵快照不是对象")
+    errors = [str(x) for x in (snapshot.get("errors") or []) if str(x)]
+    if errors:
+        raise RefreshError("拥有精灵快照存在读取错误：" + "；".join(errors))
+    pets = snapshot_pets(snapshot)
+    if not pets:
+        raise RefreshError("拥有精灵快照为空（可能登录失效或读取失败）")
+
+    path = os.path.abspath(out_path or os.environ.get("AOQI_OWNED_FILE") or DEFAULT_OWNED_FILE)
+    old_names, old_scanned = _read_old_names(path)
+    new_names = {p["name"] for p in pets if p.get("name")}
+    added = sorted(new_names - old_names)
+    removed = sorted(old_names - new_names)
+    ts = now or _now_utc()
+
+    scan_mod = _load_scan_mod()
+    owned, unmatched = scan_mod.match_pets(pets)
+    old_nickname = {}
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                old_data = json.load(f)
+            if isinstance(old_data.get("nicknameCards"), dict):
+                old_nickname = old_data["nicknameCards"]
+        except Exception:
+            old_nickname = {}
+    out = {
+        "schema": "aoqi-owned/1", "at": ts, "importedAt": ts, "scannedAt": ts,
+        "pets": pets, "owned": owned, "unmatched": unmatched,
+        "nicknameCards": old_nickname,
+        "errors": [],
+        "refreshSource": source,
+    }
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+    except OSError as e:
+        raise RefreshError(f"写入拥有精灵缓存失败：{e}") from e
+    return {
+        "ok": True,
+        "path": path,
+        "source": source,
+        "scannedAt": ts,
+        "previousScannedAt": old_scanned,
+        "petCount": len(pets),
+        "ownedCount": len(owned),
+        "unmatchedCount": len(unmatched),
+        "added": added,
+        "removed": removed,
+    }
+
+
+def read_and_refresh_owned(client: Any, out_path: str | None = None, source: str = "preclaim",
+                           wait_ms: int = 8000) -> dict[str, Any]:
+    """用现有已连接客户端读取当前背包 + 仓库并刷新拥有缓存。"""
+    snapshot = client.eval(build_owned_read_js(wait_ms))
+    return refresh_owned_from_snapshot(snapshot, out_path=out_path, source=source)
+
+
+def require_refresh_ok(info: dict[str, Any] | None, action: str = "领取精灵") -> dict[str, Any]:
+    """写请求前的最后一道门禁：刷新记录不完整或失败时拒绝继续。"""
+    if not isinstance(info, dict) or info.get("ok") is not True:
+        detail = (info or {}).get("error") if isinstance(info, dict) else "缺少拥有精灵刷新记录"
+        raise RefreshError(f"{action}前必须刷新拥有精灵；刷新未成功：{detail or '未知错误'}")
+    if int(info.get("petCount") or 0) <= 0:
+        raise RefreshError(f"{action}前拥有精灵刷新结果为空")
+    return info
