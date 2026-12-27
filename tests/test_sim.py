@@ -4861,6 +4861,7 @@ def main() -> int:
     test_confirm_gate_helpers()
     test_stargod_sim()
     test_stargod_search()
+    test_confirm_stargod_plan()
     test_loadout_and_chance_stats()
     test_seeded_chance_rolls()
 
@@ -4989,6 +4990,9 @@ def test_confirm_gate_helpers():
         check("confirm: 模拟未过门槛时返回失败退出码并写出结构化结果",
               rc == 2 and data["verdict"] == "failed" and data["clears_threshold"] is False
               and data["total_survive_a"] < data["threshold"], str(data))
+        check("confirm: 未提供星神方案时保持原行为",
+              data["stargod_plan_file"] is None
+              and data["stages"][0].get("stargod_plan") is None, str(data.get("stargod_plan_file")))
 
 
 def test_stargod_sim():
@@ -5120,6 +5124,134 @@ def test_stargod_sim():
     check("其他养成: 面板未列出精灵不继承他人效果",
           u2.mod_sum("dealt", 1) == 0 and u2.max_hp == 100000, str(u2.mods))
 
+
+
+def test_confirm_stargod_plan():
+    """confirm 星神方案：按方案重算、槽位覆盖校验、非法副本拒绝、solve 输出读取与 CLI 集成。"""
+    import confirm as confirm_mod
+    from stargod import build_stargod_space
+
+    def spec(role):
+        return {"name": "测试" + role, "attr": "神无极", "role": role,
+                "stats": {"life": 100000, "pa": 1000, "pd": 0, "ma": 0, "md": 0, "speed": 10},
+                "normal": {"label": "普攻", "use": "pa", "mult": 1.0, "targets": 1},
+                "super": {"label": "超杀", "use": "pa", "mult": 2.0, "targets": 1},
+                "notes": "test"}
+
+    trules = {"spirits": {"t2": spec("神平衡"), "e": spec("神平衡")}}
+    lineup = [(0, "t2")]
+    tstage = {"enemy": [{"cell": 4, "sid": "e"}]}
+    own = {
+        "t2": [{"index": 0, "defineId": 1, "name": "命魂", "level": 8,
+                "changeable": False, "starGodType": 5}],
+        "t3": [{"index": 0, "defineId": 2, "name": "气吞山河", "level": 8,
+                "changeable": False, "starGodType": 4}],
+    }
+    space = build_stargod_space(own)
+    plan = (("t2#0", "t3#0"),)
+    mapping, audit = confirm_mod.apply_stargod_plan(space, lineup, plan, label="测试方案")
+    check("confirm 星神方案: 应用方案并输出移动审计",
+          audit["movedCount"] == 1 and audit["slots"][0]["name"] == "气吞山河"
+          and audit["slots"][0]["sourceSid"] == "t3", str(audit))
+    res_plan, _ = confirm_mod.evaluate(tstage, lineup, {}, {}, trules, 1, stargods=mapping)
+    res_orig, _ = confirm_mod.evaluate(tstage, lineup, {}, {}, trules, 1, stargods=own)
+    check("confirm 星神方案: 按方案重算开局气势并影响战斗结果",
+          res_plan["damage_dealt_a"] > res_orig["damage_dealt_a"],
+          f"{res_plan['damage_dealt_a']} vs {res_orig['damage_dealt_a']}")
+
+    # 非法：副本重复分配（同精灵两个槽位用同一副本）
+    own2 = {
+        "t2": [
+            {"index": 0, "defineId": 1, "name": "命魂", "level": 8,
+             "changeable": False, "starGodType": 5},
+            {"index": 2, "defineId": 4, "name": "泰坦之躯", "level": 8,
+             "changeable": False, "starGodType": 14},
+        ],
+        "t3": [{"index": 0, "defineId": 2, "name": "气吞山河", "level": 8,
+                "changeable": False, "starGodType": 4}],
+    }
+    space2 = build_stargod_space(own2)
+    bad_dup = (("t2#0", "t3#0"), ("t2#2", "t3#0"))
+    raised = ""
+    try:
+        confirm_mod.apply_stargod_plan(space2, lineup, bad_dup, label="重复副本")
+    except SystemExit as e:
+        raised = str(e)
+    check("confirm 星神方案: 拒绝副本重复分配", "不合法" in raised, raised)
+    raised = ""
+    try:
+        confirm_mod.apply_stargod_plan(space2, lineup, (("t2#0", "t2#0"),), label="缺槽位")
+    except SystemExit as e:
+        raised = str(e)
+    check("confirm 星神方案: 拒绝与布阵槽位不匹配的方案", "不匹配" in raised and "t2#2" in raised, raised)
+
+    # 方案文件格式：solve 输出（按带方案 results 索引取值）与按关卡/all 映射
+    with tempfile.TemporaryDirectory() as td:
+        solve_out = os.path.join(td, "solve.json")
+        with open(solve_out, "w", encoding="utf-8") as f:
+            json.dump({"results": [
+                {"stargod_search": None},
+                {"stargod_search": {"plan": [["t2#2", "t2#2"], ["t2#0", "t2#0"]]}},
+                {"stargod_search": {"plan": [["t2#0", "t3#0"], ["t2#2", "t2#2"]]}},
+            ]}, f)
+        p1 = confirm_mod.load_stargod_plan_file(solve_out, ["wanhua1"], result_index=1)
+        p0 = confirm_mod.load_stargod_plan_file(solve_out, ["wanhua1"], result_index=0)
+        check("confirm 星神方案: 读取 solve 输出并按带方案索引选择",
+              p0["all"] == (("t2#0", "t2#0"), ("t2#2", "t2#2"))
+              and p1["all"] == (("t2#0", "t3#0"), ("t2#2", "t2#2")),
+              f"{p0} / {p1}")
+        map_file = os.path.join(td, "plans.json")
+        with open(map_file, "w", encoding="utf-8") as f:
+            json.dump({"all": [["t2#0", "t3#0"], ["t2#2", "t2#2"]]}, f)
+        pm = confirm_mod.load_stargod_plan_file(map_file, ["wanhua1"])
+        check("confirm 星神方案: 解析 all/关卡映射格式",
+              confirm_mod.resolve_stargod_plan(pm, "wanhua1")[0][1] == "t3#0", str(pm))
+
+    # CLI 集成：真实关卡 wanhua1，用合成星神槽位跑方案确认
+    pool = {"318877", "318792", "316429", "316740", "318875", "316481", "317791"}
+    spec_line = "0:318877,1:318792,2:316429,4:316740,5:318875,7:316481,8:317791"
+    with tempfile.TemporaryDirectory() as td:
+        own_path = os.path.join(td, "own.json")
+        sg_path = os.path.join(td, "stargods.json")
+        plan_path = os.path.join(td, "plan.json")
+        out = os.path.join(td, "confirm.json")
+        with open(own_path, "w", encoding="utf-8") as f:
+            json.dump({"own_pool": sorted(pool)}, f)
+        sg_data = {
+            sid: [{"index": 0, "defineId": 1, "name": "命魂", "level": 8,
+                   "changeable": False, "starGodType": 5}]
+            for sid in sorted(pool)
+        }
+        with open(sg_path, "w", encoding="utf-8") as f:
+            json.dump(sg_data, f)
+        plan_data = [[f"{sid}#0", f"{sid}#0"] for sid in sorted(pool)]
+        with open(plan_path, "w", encoding="utf-8") as f:
+            json.dump({"all": plan_data}, f)
+        rc = confirm_mod.main([
+            "--stages", "wanhua1", "--own-file", own_path, "--lineup", spec_line,
+            "--stargod-file", sg_path, "--stargod-plan-file", plan_path,
+            "--battle-seed", "123", "--out", out, "--quiet",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+        row = data["stages"][0]
+        check("confirm 星神方案: CLI 按方案重算并输出审计/最终星神配置",
+              rc in (2, 3, 0) and row["stargod_plan"]["used"] is True
+              and row["stargod_plan"]["audit"]["movedCount"] == 0
+              and len(row["star_gods"]) == len(pool)
+              and all(x["slots"] for x in row["star_gods"])
+              and data["stargod_plan_file"] == os.path.abspath(plan_path),
+              str(row.get("stargod_plan")))
+        # 缺少 --stargod-file 时拒绝应用方案
+        raised = ""
+        try:
+            confirm_mod.main([
+                "--stages", "wanhua1", "--own-file", own_path, "--lineup", spec_line,
+                "--stargod-plan-file", plan_path, "--quiet",
+            ])
+        except SystemExit as e:
+            raised = str(e)
+        check("confirm 星神方案: 缺原始星神文件时拒绝应用方案",
+              "--stargod-file" in raised, raised)
 
 
 def test_loadout_and_chance_stats():

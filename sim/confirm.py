@@ -18,6 +18,9 @@
     python3 sim/confirm.py --own-file aoqi-own-pool.json \\
         --panel-file aoqi-own-panels.json --lineup-file /tmp/lineups.json
 
+可选：先跑 `solve.py --stargod-search`，再用 `--stargod-plan-file <solve输出>` 让确认按搜索出的
+星神槽位方案重算（需同时给 `--stargod-file`）；不提供时行为与原来一致。
+
 退出码：0=模拟通过且全队有实际面板覆盖（confirmed）；2=模拟未通过；
 3=模拟通过但部分精灵仍用模型图鉴面板（provisional），不视为严格确认。
 """
@@ -34,7 +37,13 @@ import re
 from engine import STAT_KEYS, Battle, load_rules, load_stage
 from loadout import lineup_astrolabe_config, lineup_yuanhun_config
 from official_build import enemy_build_config
-from stargod import lineup_stargod_config
+from stargod import (
+    build_stargod_space,
+    lineup_stargod_config,
+    stargod_for_plan,
+    stargod_plan_audit,
+    valid_stargod_plan,
+)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OWN_FILE = os.path.join(os.path.dirname(HERE), "aoqi-own-pool.json")
@@ -154,6 +163,83 @@ def load_lineups(path: str | None, global_spec: str | None, stage_ids: list[str]
     return {sid: normalize_lineup(raw.get(sid, raw.get("all"))) for sid in stage_ids}
 
 
+def _normalize_stargod_plan(raw, label: str) -> tuple:
+    """把列表或含 plan/stargod_search 的对象统一成 ((slotKey, copyId), ...)。"""
+    if isinstance(raw, dict):
+        if isinstance(raw.get("stargod_search"), dict) and raw["stargod_search"].get("plan") is not None:
+            raw = raw["stargod_search"]["plan"]
+        elif raw.get("plan") is not None:
+            raw = raw["plan"]
+        else:
+            raise SystemExit(f"{label}: 缺少 plan 字段")
+    if not isinstance(raw, list):
+        raise SystemExit(f"{label}: 星神方案需要 [[slotKey, copyId], ...]")
+    out = []
+    for item in raw:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise SystemExit(f"{label}: 星神方案每项需要 [slotKey, copyId]，实际 {item!r}")
+        out.append((str(item[0]), str(item[1])))
+    return tuple(sorted(out))
+
+
+def load_stargod_plan_file(path: str, stage_ids: list[str], result_index: int = 0) -> dict[str, tuple]:
+    """读取星神方案：支持 solve.py 输出、单方案对象/列表、或 {stage|all: 方案}。"""
+    if not os.path.exists(path):
+        raise SystemExit(f"找不到星神方案文件：{path}")
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if isinstance(data, list):
+        return {"all": _normalize_stargod_plan(data, path)}
+    if not isinstance(data, dict):
+        raise SystemExit(f"{path}: 星神方案文件需要 JSON 对象或列表")
+    if isinstance(data.get("results"), list):
+        with_plan = [
+            r for r in data["results"]
+            if isinstance(r, dict) and isinstance(r.get("stargod_search"), dict)
+            and r["stargod_search"].get("plan") is not None
+        ]
+        if not with_plan:
+            raise SystemExit(f"{path}: solve 输出里没有 results[].stargod_search.plan（需用 --stargod-search 运行）")
+        idx = result_index if result_index >= 0 else len(with_plan) + result_index
+        if idx < 0 or idx >= len(with_plan):
+            raise SystemExit(f"{path}: 星神方案索引 {result_index} 超出范围（带方案结果数 {len(with_plan)}）")
+        return {"all": _normalize_stargod_plan(with_plan[idx]["stargod_search"], path)}
+    if "plan" in data or "stargod_search" in data:
+        return {"all": _normalize_stargod_plan(data, path)}
+    unknown = sorted(set(data) - set(stage_ids) - {"all"})
+    if unknown:
+        raise SystemExit(f"{path}: 未知关卡键 {unknown}（应为关卡 id 或 all）")
+    return {k: _normalize_stargod_plan(v, f"{path}:{k}") for k, v in data.items()}
+
+
+def resolve_stargod_plan(plans: dict[str, tuple], stage_id: str) -> tuple:
+    if stage_id in plans:
+        return plans[stage_id]
+    if "all" in plans:
+        return plans["all"]
+    raise SystemExit(f"星神方案缺少关卡 {stage_id}（需要该关卡键或 all）")
+
+
+def apply_stargod_plan(space: dict, lineup: list[tuple[int, str]], plan, label: str = "星神方案"):
+    """校验方案覆盖该布阵全部非万变槽且合法，返回 Battle 用星神映射与审计。"""
+    lineup_sids = {str(sid) for _, sid in lineup}
+    expected = {s["slotKey"] for s in space.get("slots") or [] if s["sid"] in lineup_sids}
+    plan = tuple(sorted((str(a), str(b)) for a, b in plan))
+    got_slots = {a for a, _ in plan}
+    if len(plan) != len(got_slots):
+        raise SystemExit(f"{label}: 存在重复目标槽位")
+    missing = sorted(expected - got_slots)
+    extra = sorted(got_slots - expected)
+    if missing or extra:
+        raise SystemExit(
+            f"{label}: 槽位与该关布阵不匹配（缺 {missing or '无'}，多 {extra or '无'}）；"
+            "请确认方案对应同一套布阵，或按关卡分别提供方案")
+    if not valid_stargod_plan(space, plan):
+        raise SystemExit(f"{label}: 不合法（副本重复分配/槽位不存在/同一精灵普通槽重复同类星神）")
+    mapping = stargod_for_plan(space, plan, sids=lineup_sids)
+    return mapping, stargod_plan_audit(space, plan)
+
+
 def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: dict,
              rules: dict, max_rounds: int, stargods: dict | None = None,
              effects: dict | None = None, seed: int = 1) -> tuple[dict, object]:
@@ -180,6 +266,10 @@ def main(argv=None) -> int:
     ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, ...}}")
     ap.add_argument("--flags-file", default=None, help="己方初始 flag JSON：{sid: [flag,...]}")
     ap.add_argument("--stargod-file", default=None, help="己方星神槽位 JSON：{sid: [{name, level, ...}]}")
+    ap.add_argument("--stargod-plan-file", default=None,
+                    help="星神重分配方案 JSON（solve.py 输出，或 {关卡id|all: [[slotKey, copyId], ...]}）")
+    ap.add_argument("--stargod-plan-index", type=int, default=0,
+                    help="从 solve.py 输出的带方案 results 中选择第几个（默认 0）")
     ap.add_argument("--astrolabe-file", default=None, help="己方星轨配置 JSON：{sid: {selected: [...], chance: {...}}}")
     ap.add_argument("--yuanhun-file", default=None, help="己方元魂等阶 JSON：{sid: {slots: [...], chance: {...}}}")
     ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [...], chance: {...}}}")
@@ -221,6 +311,20 @@ def main(argv=None) -> int:
                 print(f"[{sid}] {e}", file=os.sys.stderr)
         return 1
 
+    stage_stargods: dict[str, dict] = {}
+    plan_audits: dict[str, tuple] = {}
+    if args.stargod_plan_file:
+        if not stargods:
+            raise SystemExit("--stargod-plan-file 需要同时提供 --stargod-file（原始账号星神槽位）")
+        plans = load_stargod_plan_file(args.stargod_plan_file, stage_ids, args.stargod_plan_index)
+        space = build_stargod_space(stargods)
+        for sid in stage_ids:
+            plan = resolve_stargod_plan(plans, sid)
+            mapping, audit = apply_stargod_plan(
+                space, lineups[sid], plan, label=f"[{sid}] 星神方案")
+            stage_stargods[sid] = mapping
+            plan_audits[sid] = (plan, audit)
+
     rows = []
     total_survive = 0
     all_clear = True
@@ -228,8 +332,9 @@ def main(argv=None) -> int:
     for sid in stage_ids:
         lineup = lineups[sid]
         used_sids.update(x[1] for x in lineup)
+        stage_sg = stage_stargods.get(sid, stargods)
         res, _battle = evaluate(stages[sid], lineup, panels, flags, rules, args.max_rounds,
-                                stargods=stargods, effects=effects, seed=args.battle_seed)
+                                stargods=stage_sg, effects=effects, seed=args.battle_seed)
         survive = int(res.get("survive_a", 0))
         total_survive += survive
         cleared = res.get("winner") == "A"
@@ -239,7 +344,12 @@ def main(argv=None) -> int:
                      "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
                      "rounds": res.get("rounds"), "heart": res.get("heart"),
                      "a_hp_frac": res.get("a_hp_frac"), "lineup": [[c, s] for c, s in lineup],
-                     "star_gods": lineup_stargod_config(lineup, stargods),
+                     "star_gods": lineup_stargod_config(lineup, stage_sg),
+                     "stargod_plan": (
+                         {"used": True, "source": os.path.abspath(args.stargod_plan_file),
+                          "plan": [[a, b] for a, b in plan_audits[sid][0]],
+                          "audit": plan_audits[sid][1]}
+                         if sid in plan_audits else None),
                      "astrolabe": lineup_astrolabe_config(lineup, astrolabe),
                      "yuanhun": lineup_yuanhun_config(lineup, yuanhun),
                      "enemy_build": enemy_build_config(stages[sid], enemy, rules)})
@@ -267,6 +377,8 @@ def main(argv=None) -> int:
         "panels_complete": panels_complete,
         "panel_gaps": panel_gaps,
         "own_pool_size": len(pool_list),
+        "stargod_plan_file": os.path.abspath(args.stargod_plan_file) if args.stargod_plan_file else None,
+        "stargod_plan_index": args.stargod_plan_index if args.stargod_plan_file else None,
         "stages": rows,
     }
     if not args.quiet:
