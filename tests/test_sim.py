@@ -4954,6 +4954,17 @@ def main() -> int:
           r["winner"] == "B" and r["rounds"] == 3 and any("关卡规则判定 B 方胜利" in l for l in b.logs),
           str({k: r.get(k) for k in ("winner", "rounds")}))
 
+    # 区分关卡/敌队配置与精灵本身技能：70062/40120 只在 stage，不进御神模型；龙尊连击与御界次元在模型本身
+    yushen_model = json.dumps(sp["320509"], ensure_ascii=False)
+    longzun_model = sp["319314"]
+    check("关卡配置与精灵模型分离: 70062/40120 不在御神模型，龙尊 hits/御界次元在模型",
+          "70062" not in yushen_model and "40120" not in yushen_model
+          and longzun_model["normal"].get("hits") == 2
+          and longzun_model["super"].get("hits") == 3
+          and any(t.get("on") == "enemy_death" and "连携储备" in json.dumps(t, ensure_ascii=False)
+                  for t in longzun_model.get("triggers", [])),
+          "separation failed")
+
     # 节点 36 Boss stage 已落盘并声明 70062 第3大回合判负规则
     st_path = os.path.join(os.path.dirname(__file__), "..", "sim", "stages", "m5boss.json")
     st = json.load(open(st_path, encoding="utf-8"))
