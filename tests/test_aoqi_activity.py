@@ -258,12 +258,37 @@ def test_summarize():
     print("  ok  预览与执行结果汇总")
 
 
+def test_fiveday_task_details_and_post_claim_summary():
+    mod = load_mod()
+    detail = mod.build_fdg_task_detail(11)
+    assert detail["tab"] == 2 and detail["desc"] == "加入一个联盟"
+    assert detail["prizes"] == "4:731:1#120:200048:10"
+    assert [(r["name"], r["count"]) for r in detail["rewards"]] == [
+        ("100万经验果", 1), ("随机1级传说石", 10)]
+    assert all(r.get("desc") and r.get("prizes") for r in mod.FDG_TASKS)
+    val = {
+        "ok": True, "applied": True,
+        "activities": {"fiveday": {
+            "ok": True, "claimable": [11], "claimed": [11], "failed": None,
+            "final": {"claimableCount": 0, "claimableIds": []},
+        }},
+    }
+    mod.attach_fiveday_details(val)
+    summary = mod.summarize(val)
+    assert summary["activities"]["fiveday"]["remaining"] == 0
+    assert summary["activities"]["fiveday"]["claimedDetails"][0]["desc"] == "加入一个联盟"
+    assert summary["activities"]["fiveday"]["claimedDetails"][0]["rewards"][0]["name"] == "100万经验果"
+    assert summary["needsAction"] == [] and summary["hasPendingAction"] is False
+    print("  ok  五日目标展示任务描述与奖励明细，领取后不再误报待领取")
+
+
 def main():
     test_rules_sanity()
     test_build_js_switches()
     test_parse_activities()
     test_select_constants_and_config()
     test_summarize()
+    test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")
 
 

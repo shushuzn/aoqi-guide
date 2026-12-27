@@ -88,6 +88,108 @@ FDG_TASKS = [
     {"id": 51, "need": 2, "tab": 5, "disabled": False},
     {"id": 52, "need": 12, "tab": 5, "disabled": False},
 ]
+FDG_TASK_META = {
+    1: {"tab": 1, "desc": "前往精灵王之路获得[星迹]昼夜降神·诺雅", "progress": 1, "prizes": "4:731:1#4:974:2"},
+    2: {"tab": 1, "desc": "无尽试炼通过第5层", "progress": 5, "prizes": "113:83:1#4:974:2"},
+    3: {"tab": 1, "desc": "添加一个好友", "progress": 1, "prizes": "24:7:2#4:974:2"},
+    4: {"tab": 1, "desc": "每日钻石任务累计获得活跃值100点", "progress": 100, "prizes": "24:7:2#4:974:2"},
+    5: {"tab": 1, "desc": "强化星神3次", "progress": 3, "prizes": "113:83:1#4:974:2"},
+    6: {"tab": 1, "desc": "源兽之门游玩3次", "progress": 3, "prizes": "24:7:2#8:33:3000"},
+    7: {"tab": 1, "desc": "累计消耗50000金豆", "progress": 50000, "prizes": "24:7:2#8:33:3000"},
+    8: {"tab": 1, "desc": "拥有8只启元精灵", "progress": 8, "prizes": "8:1:10000#8:33:3000"},
+    9: {"tab": 1, "desc": "猎星5次", "progress": 5, "prizes": "8:1:20000#8:33:3000"},
+    10: {"tab": 2, "desc": "前往精灵王之路获得[星迹]日月引神·诺雅", "progress": 1, "prizes": "24:7:2#120:200048:10"},
+    11: {"tab": 2, "desc": "加入一个联盟", "progress": 1, "prizes": "4:731:1#120:200048:10"},
+    12: {"tab": 2, "desc": "boss克星训练营通过新手第4关", "progress": 4, "prizes": "24:7:2#120:200048:10"},
+    13: {"tab": 2, "desc": "星神魔盒累计金色/红色星神任选兑换3次", "progress": 3, "prizes": "113:83:1#120:200048:10"},
+    14: {"tab": 2, "desc": "奥奇故事历史进度达到20", "progress": 20, "prizes": "24:7:2#120:200048:10"},
+    15: {"tab": 2, "desc": "联盟签到2次", "progress": 2, "prizes": "4:1384:50#4:1098:20"},
+    16: {"tab": 2, "desc": "天赋累计金币培养5次", "progress": 5, "prizes": "24:7:2#4:1098:20"},
+    17: {"tab": 2, "desc": "无尽试炼通过第10层", "progress": 10, "prizes": "8:1:20000#4:1098:20"},
+    18: {"tab": 2, "desc": "竞技场挑战5次", "progress": 5, "prizes": "120:200048:25#4:1098:20"},
+    19: {"tab": 3, "desc": "每周钻石任务累计获得600活跃值", "progress": 600, "prizes": "4:731:1#4:974:2"},
+    20: {"tab": 3, "desc": "拥有15只启元精灵", "progress": 15, "prizes": "8:1:20000#4:974:2"},
+    21: {"tab": 3, "desc": "无尽试炼通过15层", "progress": 15, "prizes": "24:9:2#4:974:2"},
+    22: {"tab": 3, "desc": "竞技场挑战10次", "progress": 10, "prizes": "113:83:1#4:974:2"},
+    23: {"tab": 3, "desc": "挑战联盟万兽堂3次", "progress": 3, "prizes": "24:7:2#4:974:2"},
+    24: {"tab": 3, "desc": "升级一只灵骑到5级", "progress": 1, "prizes": "4:1384:50#8:33:3000"},
+    25: {"tab": 3, "desc": "灵骑破封10次", "progress": 10, "prizes": "113:83:1#8:33:3000"},
+    26: {"tab": 3, "desc": "采摘缤纷树5次", "progress": 5, "prizes": "24:7:2#8:33:3000"},
+    27: {"tab": 3, "desc": "累计消耗200个潜能果", "progress": 200, "prizes": "24:7:2#8:33:3000"},
+    28: {"tab": 4, "desc": "boss克星训练营通过新手第8关", "progress": 8, "prizes": "113:83:1#120:200048:10"},
+    29: {"tab": 4, "desc": "每周钻石任务累计获得1200活跃值", "progress": 1200, "prizes": "4:1384:100#120:200048:10"},
+    30: {"tab": 4, "desc": "秘宝功能中领取全民奥奇秘宝奖励1次", "progress": 1, "prizes": "24:7:2#120:200048:10"},
+    31: {"tab": 4, "desc": "VIP系统红钻银行中领取每日免费红钻奖励1次", "progress": 1, "prizes": "120:200048:25#120:200048:10"},
+    32: {"tab": 4, "desc": "联盟灵骑兑换奖励1次", "progress": 1, "prizes": "8:1:20000#120:200048:10"},
+    33: {"tab": 4, "desc": "游玩联盟俱乐部玩法1次", "progress": 1, "prizes": "24:7:2#4:1098:30"},
+    34: {"tab": 4, "desc": "累计消耗200000金币", "progress": 200000, "prizes": "4:731:1#4:1098:30"},
+    35: {"tab": 4, "desc": "传说石强化累计15次", "progress": 15, "prizes": "4:731:1#4:1098:30"},
+    36: {"tab": 4, "desc": "奥奇故事历史进度达到40", "progress": 40, "prizes": "24:9:3#4:1098:30"},
+    37: {"tab": 5, "desc": "boss克星训练营通关新手训练营", "progress": 13, "prizes": "4:731:2#4:974:2"},
+    38: {"tab": 5, "desc": "升级一只灵骑到10级", "progress": 1, "prizes": "113:83:1#4:974:2"},
+    39: {"tab": 5, "desc": "游玩联盟俱乐部玩法3次", "progress": 3, "prizes": "4:1098:100#4:974:2"},
+    40: {"tab": 5, "desc": "新星竞技场达到第1名", "progress": 1, "prizes": "113:83:2#4:974:2"},
+    41: {"tab": 5, "desc": "拥有20只启元精灵", "progress": 20, "prizes": "8:1:100000#4:974:2"},
+    42: {"tab": 5, "desc": "源兽商店兑换1次", "progress": 1, "prizes": "24:7:2#8:33:3000"},
+    43: {"tab": 5, "desc": "累计消耗200个元魂经验", "progress": 200, "prizes": "4:1384:100#8:33:3000"},
+    44: {"tab": 5, "desc": "秘宝功能中领取全民奥奇秘宝奖励2次", "progress": 2, "prizes": "4:1384:100#8:1:10000"},
+    45: {"tab": 5, "desc": "无尽试炼通过第25层", "progress": 25, "prizes": "4:1098:100#8:1:10000"},
+    48: {"tab": 1, "desc": "问答资源秘境答题1次", "progress": 1, "prizes": "113:83:1#4:974:2"},
+    49: {"tab": 2, "desc": "问答资源秘境答题2次", "progress": 2, "prizes": "8:1:20000#4:1098:20"},
+    50: {"tab": 3, "desc": "进阶资源秘境完成1轮", "progress": 1, "prizes": "24:9:2#4:974:2"},
+    51: {"tab": 5, "desc": "进阶资源秘境完成2轮", "progress": 2, "prizes": "4:1098:100#8:1:10000"},
+    52: {"tab": 5, "desc": "竞技场累计挑战12次", "progress": 12, "prizes": "113:83:2#4:974:2"},
+}
+
+for _fdg_rule in FDG_TASKS:
+    _fdg_meta = FDG_TASK_META.get(int(_fdg_rule["id"])) or {}
+    _fdg_rule["desc"] = _fdg_meta.get("desc") or ""
+    _fdg_rule["prizes"] = _fdg_meta.get("prizes") or ""
+
+# 官方奖励 material type/id -> 可读名称（来自 H5 materialdata 配置；未知类型保留原始编号）
+FDG_PRIZE_NAMES = {
+    "4:731": "100万经验果", "4:974": "10万经验果",
+    "4:1384": "经验元魂", "4:1098": "潜能果",
+    "8:1": "金币", "8:33": "金豆",
+    "120:200048": "随机1级传说石",
+}
+
+
+def build_fdg_task_detail(task_id: int) -> dict:
+    rule = next((r for r in FDG_TASKS if int(r.get("id") or 0) == int(task_id)), None)
+    meta = FDG_TASK_META.get(int(task_id)) or {}
+    rewards = []
+    for seg in str(meta.get("prizes") or "").split("#"):
+        parts = seg.split(":")
+        if len(parts) != 3:
+            continue
+        typ, iid, count = parts
+        name = FDG_PRIZE_NAMES.get(f"{typ}:{iid}") or f"类型{typ}#{iid}"
+        try:
+            triples = {"type": int(typ), "id": int(iid), "count": int(count), "name": name}
+        except ValueError:
+            continue
+        rewards.append(triples)
+    return {
+        "id": int(task_id),
+        "tab": meta.get("tab") or (rule or {}).get("tab"),
+        "need": (rule or {}).get("need"),
+        "desc": meta.get("desc") or "",
+        "prizes": meta.get("prizes") or "",
+        "rewards": rewards,
+    }
+
+
+def attach_fiveday_details(val: dict) -> None:
+    """给五日目标结果附上任务描述与奖励内容，避免只看任务 id 就领取。"""
+    acts = val.get("activities") or {}
+    act = acts.get("fiveday") if isinstance(acts, dict) else None
+    if not isinstance(act, dict):
+        return
+    act["claimableDetails"] = [build_fdg_task_detail(i) for i in (act.get("claimable") or [])]
+    act["claimedDetails"] = [build_fdg_task_detail(i) for i in (act.get("claimed") or [])]
+    final = act.get("final") or {}
+    act["remainingDetails"] = [build_fdg_task_detail(i) for i in (final.get("claimableIds") or [])]
 
 # 关注 Bilibili 活动（ClientSA 5157）粉丝数门槛与奖励档位索引（bi=0..4）。
 BILI_PRIZES = [
@@ -330,10 +432,15 @@ ACTIVITY_JS_TEMPLATE = r"""
       const done = new Set();
       if (APPLY) {
         for (const pid of st0.claimable) {
+          const taskRule = (rules || []).find((r) => Number(r.id) === Number(pid));
+          if (!taskRule || !taskRule.desc || !taskRule.prizes) {
+            act.failed = { id: pid, error: '任务描述或奖励信息未解析，拒绝领取' };
+            break;
+          }
           const payload = { id: pid, ci: freshCi(), ch: 0 };
           const resp = await xt('1008_20211105_fdt_1', payload);
           act.claims = act.claims || [];
-          act.claims.push({ id: pid, ok: respOk(resp), resp: resp });
+          act.claims.push({ id: pid, desc: taskRule.desc, prizes: taskRule.prizes, ok: respOk(resp), resp: resp });
           if (!respOk(resp)) {
             act.failed = { id: pid, error: respErr(resp), resp: resp };
             break;
@@ -953,6 +1060,8 @@ def summarize(val: dict) -> dict:
             item["claimable"] = len(act.get("claimable") or [])
             item["claimed"] = len(act.get("claimed") or [])
             item["remaining"] = (act.get("final") or {}).get("claimableCount", item["claimable"])
+            item["claimableDetails"] = act.get("claimableDetails") or [build_fdg_task_detail(i) for i in (act.get("claimable") or [])]
+            item["claimedDetails"] = act.get("claimedDetails") or [build_fdg_task_detail(i) for i in (act.get("claimed") or [])]
         elif name == "bilibili":
             item["fans"] = (act.get("initial") or {}).get("fans")
             item["claimable"] = len(act.get("claimable") or [])
@@ -1051,7 +1160,7 @@ def summarize(val: dict) -> dict:
                     names.append(str(x))
             needs_action.append({"activity": name, "type": "needsSelect", "count": len(needs_select), "items": names})
             continue
-        claimable = item.get("claimable")
+        claimable = item.get("remaining") if isinstance(item.get("remaining"), int) else item.get("claimable")
         if isinstance(claimable, int) and claimable > 0:
             needs_action.append({"activity": name, "type": "claimable", "count": claimable})
     summary["needsAction"] = needs_action
@@ -1186,6 +1295,7 @@ def main(argv: list[str] | None = None) -> int:
     val["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     val["elapsedSec"] = round(time.time() - started, 1)
     val["activitiesRequested"] = activities
+    attach_fiveday_details(val)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(val, f, ensure_ascii=False, indent=1)
