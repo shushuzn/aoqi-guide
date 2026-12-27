@@ -19,6 +19,14 @@ def load_mod():
     return mod
 
 
+def load_lineup_mod():
+    path = os.path.join(SCRIPTS, "aoqi-newbietraining-lineup.py")
+    spec = importlib.util.spec_from_file_location("aoqi_newbietraining_lineup_for_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 SAMPLE_RAW = {
     "r": 1,
     "curm": 1,
@@ -257,6 +265,214 @@ def test_run_auto_challenge_fallback_and_pass_reward():
     print("  ok  自动挑战快速通过回退实战、领节点奖励与预览只读门禁")
 
 
+def test_battle_response_with_br_and_formation_js():
+    mod = load_mod()
+    # 真实战斗回包可能同时带 r=-6 / $ 与 br；br.win 才是有效结果，不能误报协议错误。
+    lost = {"r": -6, "$": 2, "br": {"win": 1, "bi": 99}}
+    won = {"r": -6, "$": 2, "br": {"win": 0, "bi": 100}}
+    assert mod.battle_result(lost) == {"win": 1, "bi": 99}
+    assert mod.response_ok(lost) is True and mod.response_ok(won) is True
+    assert "battle lost" in mod.response_error(lost) and "br.win=1" in mod.response_error(lost)
+    assert mod.response_ok({"r": -4, "$": 2}) is False
+    assert mod.response_error({"r": -4, "$": 2}) == "server $=2"
+    js = mod.build_js(mod.build_action("challenge"), True, 3000)
+    assert "r.br && typeof r.br === 'object'" in js
+    form_js = mod.build_formation_js("1#2#3#4#5#6#7#8#9", 3000)
+    assert "setFormPositionWithPlans" in form_js and "2_2_14" in form_js
+    assert '"ps": "1#2#3#4#5#6#7#8#9"' in form_js
+    for bad in ("", "1#2#3", "a#2#3#4#5#6#7#8#9"):
+        try:
+            mod.build_formation_js(bad)
+        except mod.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"非法阵型串应被拒绝：{bad!r}")
+    print("  ok  战斗 br 回包判定与阵型写入 JS")
+
+
+def test_lineup_planner():
+    lp = load_lineup_mod()
+    owned_raw = {
+        "pets": [
+            {"id": 1, "raceId": 101, "name": "[灵初]草盾", "attr": "神草", "power": 12000, "level": 120, "bag": "pack"},
+            {"id": 2, "raceId": 102, "name": "[灵初]火攻", "attr": "神火", "power": 11500, "level": 120, "bag": "pack"},
+            {"id": 3, "raceId": 103, "name": "[灵初]光攻", "attr": "神光", "power": 12000, "level": 120, "bag": "pack"},
+            {"id": 4, "raceId": 104, "name": "[灵初]水盾", "attr": "神水", "power": 11000, "level": 120, "bag": "pack"},
+            {"id": 5, "raceId": 105, "name": "[神运]木仓", "attr": "神草", "power": 13000, "level": 120, "bag": "pack"},
+            {"id": 6, "raceId": 105, "name": "[神运]木仓", "attr": "神草", "power": 9000, "level": 100, "bag": "pack"},
+            {"id": 7, "raceId": 106, "name": "[灵初]仓库大C", "attr": "神火", "power": 99999, "level": 120, "bag": "vip"},
+            {"id": 8, "raceId": 107, "name": "[灵初]幻攻", "attr": "神幻", "power": 10500, "level": 120, "bag": "pack"},
+            *[
+                {"id": 20 + i, "raceId": 120 + i, "name": f"[灵初]神光主力{i}", "attr": "神光", "power": 25000, "level": 120, "bag": "pack"}
+                for i in range(6)
+            ],
+            {"id": 42, "raceId": 201, "name": "[神运]炼金", "attr": "神火", "power": 5000, "level": 120, "bag": "pack"},
+            {"id": 43, "raceId": 202, "name": "[神运]哆啦", "attr": "神水", "power": 4000, "level": 120, "bag": "pack"},
+        ]
+    }
+    owned = lp.normalize_owned(owned_raw)
+    ids = {p["id"] for p in owned}
+    assert 5 in ids and 6 not in ids and 7 not in ids, "应按 raceId 去重取最强且过滤仓库精灵"
+    enemy = [{"slot": i, "attr": "神草", "raceId": 900 + i, "name": f"草敌{i}"} for i in range(1, 5)]
+    # 属性克制：同战力下 神火 应明显高于 被神草克制的 神水
+    s_fire, _ = lp.score_pet(next(p for p in owned if p["id"] == 2), [e["attr"] for e in enemy], lp.PROFILES[0])
+    s_water, _ = lp.score_pet(next(p for p in owned if p["id"] == 4), [e["attr"] for e in enemy], lp.PROFILES[0])
+    assert s_fire > s_water
+    owned_no_pair = [p for p in owned if p["id"] not in (42, 43)]
+    cands = lp.rank_lineup_candidates(owned_no_pair, enemy, summon_pair=None, limit=6)
+    assert 1 <= len(cands) <= 6
+    assert len({c["ps"] for c in cands}) == len(cands)
+    for c in cands:
+        parts = c["ps"].split("#")
+        assert len(parts) == 9 and sum(1 for x in parts if int(x) > 0) == 6
+        assert int(parts[1]) != 43 and int(parts[2]) != 43, "无召唤搭档时不应带召唤兽"
+        assert "43" not in parts
+    # 有召唤搭档：7 人阵，召唤师 2 号位、召唤兽 3 号位
+    pair_cands = lp.rank_lineup_candidates(owned, enemy, summon_pair=(42, 43), limit=4)
+    assert pair_cands
+    for c in pair_cands:
+        parts = c["ps"].split("#")
+        assert len(parts) == 9 and int(parts[1]) == 42 and int(parts[2]) == 43
+        assert sum(1 for x in parts if int(x) > 0) == 7
+    # 敌方主属性 神草 → 克制锁候选应包含神火攻击手（id=2）
+    lock = [c for c in cands if c["profile"] == "counter-lock-神火"]
+    assert lock and any(u["id"] == 2 for u in lock[0]["units"])
+    # 敌方队伍文件解析支持 {value:{pose:[...]}}
+    parsed = lp.parse_enemy_team({"value": {"pose": [{"slot": 1, "pet": {"attr": "神草", "raceId": 1, "name": "x"}}]}})
+    assert parsed and parsed[0]["attr"] == "神草"
+    print("  ok  阵容候选启发式打分、九槽位/召唤搭档与克制锁")
+
+
+def test_run_auto_challenge_lineup_rotation():
+    mod = load_mod()
+    stages = {
+        1: [{
+            "nodeId": 1, "name": "测试Boss", "nodeIndex": 1, "nodeType": 1,
+            "finishBonus": "", "preTask": 0,
+            "levels": [{"levelId": 1, "levelType": "5", "preTask": 0, "typeParams": ""}],
+        }]
+    }
+    state = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+    cand_a = "1#2#3#0#5#6#0#8#9"
+    cand_b = "11#12#13#0#15#16#0#18#19"
+    applied = []
+    calls = []
+
+    class FakeClient:
+        active_ps = None
+
+        def eval(self, spec):
+            nonlocal state
+            if spec is None or (isinstance(spec, dict) and spec.get("action") is None and "formation_ps" not in spec):
+                return {"ok": True, "before": dict(state)}
+            if isinstance(spec, dict) and "formation_ps" in spec:
+                ps = spec["formation_ps"]
+                self.active_ps = ps
+                applied.append(ps)
+                return {"ok": True, "svc_ps": ps, "svc_power": 123}
+            act = spec["action"]
+            before = dict(state)
+            op = act["op"]
+            calls.append((op, self.active_ps))
+            if op == "quick-pass":
+                resp = {"r": -9}
+                ok = False
+            elif op == "challenge-boss":
+                if self.active_ps == cand_a:
+                    # 同时带 $ 与 r=-6 的失败战斗回包；应识别为有效战斗结果而不是协议错误
+                    resp = {"r": -6, "$": 2, "br": {"win": 1, "bi": 1}}
+                    ok = True
+                else:
+                    resp = {"r": -6, "$": 2, "br": {"win": 0, "bi": 2}}
+                    ok = True
+                    state["m1"] = [True]
+                    state["ps"] = [1]
+            else:
+                resp = {"r": 1}
+                ok = True
+            return {"ok": ok, "applied": True, "payload": act.get("payload"), "before": before,
+                    "response": resp, "after": dict(state), "errors": [] if ok else ["write failed"]}
+
+    old_build_js = mod.build_js
+    old_build_formation_js = mod.build_formation_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    try:
+        out = mod.run_auto_challenge(
+            FakeClient(), stages, [1], apply=True, wait_ms=1000,
+            lineup_candidates=[cand_a, cand_b],
+        )
+    finally:
+        mod.build_js = old_build_js
+        mod.build_formation_js = old_build_formation_js
+    assert out["ok"] is True, out
+    assert applied == [cand_a, cand_b], applied
+    assert calls == [("quick-pass", None), ("challenge-boss", cand_a), ("challenge-boss", cand_b)], calls
+    assert out["battleCount"] == 2 and out["battleWinCount"] == 1 and out["battleLossCount"] == 1
+    assert out["after"]["m1"] == [True]
+    lost_steps = [st for st in out["steps"] if st.get("op") == "challenge-boss" and st.get("battleWin") == 1]
+    assert lost_steps and lost_steps[0]["ok"] is True and lost_steps[0]["error"] is None
+    assert out["stepCounts"].get("set-formation") == 2
+    # 单候选失败后必须停住并报告 battle-lost，不能误报 challenge-failed / server $。
+    state2 = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+
+    class AlwaysLoseClient:
+        active_ps = None
+
+        def eval(self, spec):
+            nonlocal state2
+            if spec is None or (isinstance(spec, dict) and spec.get("action") is None and "formation_ps" not in spec):
+                return {"ok": True, "before": dict(state2)}
+            if isinstance(spec, dict) and "formation_ps" in spec:
+                self.active_ps = spec["formation_ps"]
+                return {"ok": True, "svc_ps": spec["formation_ps"], "svc_power": 123}
+            act = spec["action"]
+            if act["op"] == "quick-pass":
+                return {"ok": False, "applied": True, "payload": {}, "before": dict(state2),
+                        "response": {"r": -9}, "after": dict(state2), "errors": ["write failed"]}
+            if act["op"] == "challenge-boss":
+                return {"ok": True, "applied": True, "payload": {}, "before": dict(state2),
+                        "response": {"r": -6, "$": 2, "br": {"win": 1, "bi": 3}},
+                        "after": dict(state2), "errors": []}
+            return {"ok": True, "applied": True, "payload": {}, "before": dict(state2),
+                    "response": {"r": 1}, "after": dict(state2), "errors": []}
+
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    try:
+        out2 = mod.run_auto_challenge(
+            AlwaysLoseClient(), stages, [1], apply=True, wait_ms=1000,
+            lineup_candidates=[cand_a],
+        )
+    finally:
+        mod.build_js = old_build_js
+        mod.build_formation_js = old_build_formation_js
+    assert out2["ok"] is False and out2["stopReason"] == "battle-lost", out2
+    assert "br.win=1" in out2["errors"][0] and "server $" not in out2["errors"][0]
+    print("  ok  自动挑战按候选阵轮换重试与失败战斗识别")
+
+
+def test_load_lineup_candidates_validation():
+    import json
+    import tempfile
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        good = os.path.join(td, "good.json")
+        with open(good, "w", encoding="utf-8") as f:
+            json.dump({"candidates": [{"ps": "1#0#0#0#0#0#0#0#0"}, {"ps": "2#0#0#0#0#0#0#0#0"}, {"ps": "1#0#0#0#0#0#0#0#0"}]}, f)
+        assert mod.load_lineup_candidates(good) == ["1#0#0#0#0#0#0#0#0", "2#0#0#0#0#0#0#0#0"]
+        bad = os.path.join(td, "bad.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"candidates": [{"ps": "1#2#3"}]}, f)
+        try:
+            mod.load_lineup_candidates(bad)
+        except mod.ConfigError:
+            pass
+        else:
+            raise AssertionError("非法候选文件应被拒绝")
+    print("  ok  阵容候选文件读取与格式校验")
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -266,6 +482,10 @@ def main():
     test_build_js_and_safety()
     test_stage_config_and_auto_plan()
     test_run_auto_challenge_fallback_and_pass_reward()
+    test_battle_response_with_br_and_formation_js()
+    test_lineup_planner()
+    test_run_auto_challenge_lineup_rotation()
+    test_load_lineup_candidates_validation()
     print("aoqi-newbietraining tests passed")
 
 

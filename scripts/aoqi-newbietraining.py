@@ -104,11 +104,24 @@ def load_api_module():
     return mod
 
 
+def battle_result(raw: Any) -> dict[str, Any] | None:
+    """响应里带 br 时返回战斗结果对象（br.win：0 胜 / 1 负）；否则返回 None。"""
+    if not isinstance(raw, dict):
+        return None
+    br = raw.get("br")
+    if isinstance(br, dict):
+        return br
+    return None
+
+
 def response_ok(raw: Any) -> bool:
     if not isinstance(raw, dict):
         return False
     if raw.get("__timeout") or raw.get("__error"):
         return False
+    # 战斗回包可能同时带 r=-6 / $ 等字段，但 br 才是有效战斗结果，不能当成协议错误。
+    if battle_result(raw) is not None:
+        return True
     r = raw.get("r")
     if r is None:
         return True
@@ -125,6 +138,16 @@ def response_error(raw: Any) -> str:
         return "timeout"
     if raw.get("__error"):
         return str(raw.get("__error"))
+    br = battle_result(raw)
+    if br is not None:
+        win = br.get("win")
+        try:
+            code = int(win)
+        except (TypeError, ValueError):
+            return f"battle response win={win}"
+        if code != 0:
+            return f"battle lost（br.win={code}）"
+        return "battle response"
     if raw.get("$") is not None:
         return f"server $={raw.get('$')}"
     r = raw.get("r")
@@ -451,6 +474,7 @@ def build_js(action: dict[str, Any] | None, apply: bool, wait_ms: int) -> str:
   }
   function ok(r) {
     if (!r || r.__timeout || r.__error) return false;
+    if (r.br && typeof r.br === 'object') return true;
     if (r.r === undefined || r.r === null) return true;
     return Number(r.r) === 1;
   }
@@ -530,6 +554,7 @@ def build_claim_tasks_js(task_ids: list[int], wait_ms: int) -> str:
   }
   function ok(r) {
     if (!r || r.__timeout || r.__error) return false;
+    if (r.br && typeof r.br === 'object') return true;
     if (r.r === undefined || r.r === null) return true;
     return Number(r.r) === 1;
   }
@@ -559,6 +584,93 @@ def build_claim_tasks_js(task_ids: list[int], wait_ms: int) -> str:
 })()
 """.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
+def build_formation_js(ps: str, wait_ms: int = 10000) -> str:
+    """把指定 9 槽阵型串写入当前阵型（FormationService 2_2_14），回读并校验。"""
+    text = str(ps or "").strip()
+    parts = text.split("#") if text else []
+    if len(parts) != 9 or not all(p.isdigit() for p in parts):
+        raise ConfigError(f"阵型串格式应为 9 段数字：{ps!r}")
+    cfg = {"ps": text, "waitMs": max(1000, int(wait_ms))}
+    return r"""
+(async () => {
+  return await new Promise((resolve) => {
+    const A = window.AQLib;
+    const cfg = __CONFIG__;
+    const sock = A && A.SocketClient && A.SocketClient.instance;
+    if (!sock) { resolve({ ok: false, error: 'SocketClient 未就绪', svc_ps: null }); return; }
+    let done = false;
+    let timer = null;
+    function finish(extra) {
+      if (done) return;
+      done = true;
+      try { sock.removeEventListener('2_2_14', onEvt); } catch (e) {}
+      if (timer) clearTimeout(timer);
+      setTimeout(() => {
+        try {
+          const f = A.FormationService.getCurrentFormation();
+          const got = String(f.ps || '');
+          const matched = got === String(cfg.ps);
+          resolve(Object.assign({
+            ok: matched && !(extra && extra.error),
+            svc_ps: got,
+            svc_power: A.FormationService.formationBattlePower,
+            error: (extra && extra.error) || (matched ? null : 'readback-mismatch'),
+          }, extra || {}));
+        } catch (e) {
+          resolve({ ok: false, svc_ps: null, error: String((e && e.message) || e) });
+        }
+      }, 500);
+    }
+    function onEvt(ev) {
+      const p = (ev && ev.params) ? ev.params : null;
+      finish({ event: true, params: p });
+    }
+    try {
+      const f0 = A.FormationService.getCurrentFormation();
+      const planId = A.FormationService.getCurrentFormationPlanId();
+      sock.addEventListener('2_2_14', onEvt, null);
+      timer = setTimeout(() => finish({ timeout: true, error: 'timeout' }), cfg.waitMs);
+      const transform = (f0 && typeof f0.transformSkillToString === 'function') ? f0.transformSkillToString() : '';
+      A.FormationService.setFormPositionWithPlans(
+        [f0.id], [planId], [cfg.ps],
+        [f0.affixAttributeId], [f0.heroSkill], [f0.psychicsSkill], [transform]
+      );
+    } catch (e) {
+      finish({ error: String((e && e.message) || e) });
+    }
+  });
+})()
+""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
+
+
+def load_lineup_candidates(path: str) -> list[str]:
+    """读取 aoqi-newbietraining-lineup.py 生成的候选计划，返回去重后的 ps 列表。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        raise ConfigError(f"读取阵容候选文件失败：{e}") from e
+    items = data.get("candidates") if isinstance(data, dict) else data
+    if not isinstance(items, list) or not items:
+        raise ConfigError("阵容候选文件缺少非空 candidates 列表")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        ps = item.get("ps") if isinstance(item, dict) else item
+        text = str(ps or "").strip()
+        parts = text.split("#") if text else []
+        if len(parts) != 9 or not all(p.isdigit() for p in parts):
+            raise ConfigError(f"阵容候选 ps 格式错误：{ps!r}")
+        if not any(int(p) > 0 for p in parts):
+            raise ConfigError(f"阵容候选 ps 为空阵：{ps!r}")
+        if text not in seen:
+            seen.add(text)
+            out.append(text)
+    if not out:
+        raise ConfigError("阵容候选文件没有有效 ps")
+    return out
+
+
 def run_auto_challenge(
     client: Any,
     stages: dict[int, list[dict[str, Any]]],
@@ -566,17 +678,27 @@ def run_auto_challenge(
     *,
     apply: bool,
     wait_ms: int,
+    lineup_candidates: list[str] | None = None,
+    max_lineup_tries: int | None = None,
 ) -> dict[str, Any]:
-    """按地图/节点顺序推进逐梦之途：优先快速通过，失败则实战，完成后领节点奖励。"""
+    """按地图/节点顺序推进逐梦之途：优先快速通过，失败则实战，完成后领节点奖励。
+
+    可选传入 lineup_candidates（9 槽阵型串列表）：首次进入战斗前写入候选 0，
+    战斗失败时依次切换到下一候选重试同一小关；无候选时保持原阵型、失败即停。
+    """
     initial = client.eval(build_js(None, False, wait_ms))
     raw = initial.get("before") if isinstance(initial, dict) else None
     before_raw = raw
+    candidates = [str(x).strip() for x in (lineup_candidates or []) if str(x).strip()]
+    max_tries = len(candidates) if max_lineup_tries is None else max(1, min(int(max_lineup_tries), len(candidates)))
     out: dict[str, Any] = {
         "ok": False,
         "applied": bool(apply),
         "before": before_raw,
         "after": before_raw,
         "maps": maps,
+        "lineupCandidatesCount": len(candidates),
+        "maxLineupTries": max_tries if candidates else 0,
         "plan": build_auto_plan(raw, stages, maps),
         "steps": [],
         "stopReason": None,
@@ -597,6 +719,11 @@ def run_auto_challenge(
         except (TypeError, ValueError):
             return None
 
+    def record_step(entry: dict[str, Any]) -> dict[str, Any]:
+        entry = {"seq": len(out["steps"]) + 1, **entry}
+        out["steps"].append(entry)
+        return entry
+
     def exec_op(op: str, **kw: Any) -> tuple[dict[str, Any], Any]:
         action = build_action(op, **kw)
         val = client.eval(build_js(action, True, wait_ms))
@@ -605,7 +732,6 @@ def run_auto_challenge(
         br = resp_dict.get("br") if isinstance(resp_dict.get("br"), dict) else {}
         new_raw = val.get("after") if isinstance(val, dict) else None
         entry = {
-            "seq": len(out["steps"]) + 1,
             "op": op,
             "payload": val.get("payload") if isinstance(val, dict) else action.get("payload"),
             "ok": bool(val.get("ok")) if isinstance(val, dict) else False,
@@ -620,7 +746,7 @@ def run_auto_challenge(
             entry["progressAfter"] = (new_raw.get("ps") or [])
         if resp is None and isinstance(val, dict) and val.get("errors"):
             entry["error"] = "; ".join(str(x) for x in val.get("errors") or [])
-        out["steps"].append(entry)
+        record_step(entry)
         return (val if isinstance(val, dict) else {}), (new_raw if isinstance(new_raw, dict) and response_ok(new_raw) else None)
 
     def stop(reason: str, message: str = "") -> None:
@@ -628,6 +754,34 @@ def run_auto_challenge(
             out["stopReason"] = reason
         if message:
             out["errors"].append(message)
+
+    current_lineup_idx: int | None = None
+    lineup_attempts = 0
+
+    def apply_lineup(idx: int) -> bool:
+        nonlocal current_lineup_idx
+        ps = candidates[idx]
+        res = client.eval(build_formation_js(ps, wait_ms))
+        ok = isinstance(res, dict) and bool(res.get("ok")) and str(res.get("svc_ps")) == ps
+        entry = {
+            "op": "set-formation",
+            "payload": {"lineupIndex": idx, "ps": ps},
+            "ok": ok,
+            "r": None,
+            "error": None if ok else ((res or {}).get("error") if isinstance(res, dict) else "formation response missing"),
+            "battleWin": None,
+            "battleId": None,
+            "progressAfter": None,
+            "nodePassedAfter": None,
+            "lineupIndex": idx,
+            "ps": ps,
+            "svc_ps": res.get("svc_ps") if isinstance(res, dict) else None,
+            "svc_power": res.get("svc_power") if isinstance(res, dict) else None,
+        }
+        record_step(entry)
+        if ok:
+            current_lineup_idx = idx
+        return ok
 
     baseline_lczdl = before_raw.get("lczdl") if isinstance(before_raw, dict) else None
     changed = False
@@ -704,25 +858,47 @@ def run_auto_challenge(
                         continue
                     resp = val.get("response") if isinstance(val.get("response"), dict) else {}
                     code = cell(resp.get("r"))
-                    # 快速通过不满足条件（战力/不支持）时，改用真实战斗。
+                    # 快速通过不满足条件（战力/不支持）时，改用真实战斗；失败可按候选阵轮换重试。
                     if not val.get("ok") and code in (-8, -9):
                         battle_op = "challenge-boss" if level_type == 5 else "challenge"
-                        val2, new_raw2 = exec_op(battle_op)
-                        if new_raw2 is not None:
-                            raw = new_raw2
-                        elif val2.get("after") is not None:
-                            raw = val2.get("after")
-                        resp2 = val2.get("response") if isinstance(val2.get("response"), dict) else {}
-                        br = resp2.get("br") if isinstance(resp2.get("br"), dict) else {}
-                        new_prog2 = map_progress(raw, map_id, idx)
-                        if val2.get("ok") and cell(br.get("win")) == 0 and new_prog2 > prog:
-                            prog = new_prog2
-                            continue
-                        if val2.get("ok") and cell(br.get("win")) not in (0, None):
-                            stop("battle-lost", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关战斗失败（br.win={br.get('win')}）")
-                        else:
-                            stop("challenge-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关挑战失败：{response_error(val2.get('response'))}")
-                        break
+                        lineup_attempts = 0
+                        while True:
+                            if candidates and current_lineup_idx is None:
+                                if not apply_lineup(0):
+                                    stop("formation-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关写入阵容候选 0 失败")
+                                    break
+                            val2, new_raw2 = exec_op(battle_op)
+                            if new_raw2 is not None:
+                                raw = new_raw2
+                            elif val2.get("after") is not None:
+                                raw = val2.get("after")
+                            resp2 = val2.get("response") if isinstance(val2.get("response"), dict) else {}
+                            br = resp2.get("br") if isinstance(resp2.get("br"), dict) else {}
+                            new_prog2 = map_progress(raw, map_id, idx)
+                            win_code = cell(br.get("win"))
+                            if val2.get("ok") and win_code == 0 and new_prog2 > prog:
+                                prog = new_prog2
+                                lineup_attempts = 0
+                                break
+                            if val2.get("ok") and br:
+                                reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关战斗失败（br.win={br.get('win')}）"
+                            else:
+                                reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关挑战失败：{response_error(val2.get('response'))}"
+                            lineup_attempts += 1
+                            if candidates:
+                                next_idx = (current_lineup_idx if current_lineup_idx is not None else 0) + 1
+                                if next_idx < len(candidates) and lineup_attempts < max_tries:
+                                    if apply_lineup(next_idx):
+                                        continue
+                                    stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
+                                    break
+                                stop("battle-lost" if br else "challenge-failed", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
+                            else:
+                                stop("battle-lost" if br else "challenge-failed", reason)
+                            break
+                        if out.get("stopReason"):
+                            break
+                        continue
                     stop("quick-pass-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关快速通过失败：{response_error(resp)}")
                     break
                 if level_type == 3:
@@ -776,8 +952,8 @@ def run_auto_challenge(
     out["failedStepCount"] = sum(1 for st in out["steps"] if not st.get("ok"))
     out["battleCount"] = sum(1 for st in out["steps"] if st.get("op") in ("challenge", "challenge-boss"))
     out["battleWinCount"] = sum(1 for st in out["steps"] if st.get("op") in ("challenge", "challenge-boss") and st.get("ok") and st.get("battleWin") == 0)
+    out["battleLossCount"] = sum(1 for st in out["steps"] if st.get("op") in ("challenge", "challenge-boss") and st.get("ok") and st.get("battleWin") == 1)
     return out
-
 
 def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
     before = parse_state(val.get("before"), tasks) if val.get("before") is not None else None
@@ -859,6 +1035,9 @@ def summarize_auto(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None 
         "failedStepCount": val.get("failedStepCount"),
         "battleCount": val.get("battleCount"),
         "battleWinCount": val.get("battleWinCount"),
+        "battleLossCount": val.get("battleLossCount"),
+        "lineupCandidatesCount": val.get("lineupCandidatesCount"),
+        "maxLineupTries": val.get("maxLineupTries"),
         "changed": val.get("changed"),
         "lczdlBefore": val.get("lczdlBefore"),
         "lczdlAfter": val.get("lczdlAfter"),
@@ -895,6 +1074,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--guide-id", type=int, help="引导任务 id（finish-introduce）")
     ap.add_argument("--ch", type=int, help="老玩家补偿选项（old-player-bonus）")
     ap.add_argument("--maps", default="1,2,3,4,5,6", help="auto-challenge 要推进的地图 id，逗号分隔（默认 1,2,3,4,5,6）")
+    ap.add_argument("--lineup-file", help="可选：aoqi-newbietraining-lineup.py 生成的阵容候选 JSON；auto-challenge 战斗失败时自动轮换候选阵")
+    ap.add_argument("--max-lineup-tries", type=int, default=0, help="配合 --lineup-file：单小关最多尝试的候选数（默认 0=全部候选）")
     ap.add_argument("--ci", help="可选：指定 changeSetId；省略时 --apply 现场生成")
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
@@ -912,6 +1093,8 @@ def main(argv: list[str] | None = None) -> int:
             action = None
             stages = load_stage_config()
             maps = parse_maps(args.maps)
+            lineup_candidates = load_lineup_candidates(args.lineup_file) if args.lineup_file else []
+            max_lineup_tries = args.max_lineup_tries if args.max_lineup_tries > 0 else None
         else:
             action = build_action(
                 args.op,
@@ -924,6 +1107,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             stages = None
             maps = []
+            lineup_candidates = []
+            max_lineup_tries = None
     except ConfigError as e:
         raise SystemExit(str(e))
 
@@ -941,7 +1126,10 @@ def main(argv: list[str] | None = None) -> int:
     started = time.time()
     with client:
         if args.op == "auto-challenge":
-            val = run_auto_challenge(client, stages or {}, maps, apply=bool(args.apply), wait_ms=args.wait_ms)
+            val = run_auto_challenge(
+                client, stages or {}, maps, apply=bool(args.apply), wait_ms=args.wait_ms,
+                lineup_candidates=lineup_candidates, max_lineup_tries=max_lineup_tries,
+            )
         elif args.op == "claim-tasks":
             val = dict(client.eval(build_js(action, False, args.wait_ms)))
             plan = build_claim_plan(val.get("before"), tasks) if val.get("ok") else []
