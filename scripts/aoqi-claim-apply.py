@@ -1,0 +1,797 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""领取「点亮文字」活动精灵：默认只读预览，--apply 才发送 1022_1 领取/进化请求。
+
+覆盖 5 个已确认达成开启条件的活动入口：
+- lingchukala（万圣奇境·卡拉）
+- lingchuuriel（寂暗神终·尤列尔）
+- lingchuxi（圣翎启世·夕）
+- lingchuvictoria（凛霜誓刃·维多利亚）
+- lingchuzhugeliang（谋定千算·诸葛亮）
+
+协议（来自 H5 客户端 `PetEvoPanelClient.evoPet`，XT 命令 `1022_1`）：
+    {ci: 变更集 id, pi: 前置精灵实例 id 或 -1, ri: 目标 raceId,
+     evi: 官方 petevoconfig 的 cmdEvoId, ch: 0 直接领取1级 / 1 放入进化}
+
+安全约束：
+- 默认只读：仅调用活动 getInfo、getMyPets、仓库列表，不发送任何写请求；
+- `--apply` 必须同时给出 `--user-said` 和明确的 `--activities`（逗号分隔活动名）；
+- 只处理显式点名的活动；不领取自选奖励、不购买、不消耗钻石；
+- 自动路线（`--mode auto`）优先把已拥有的前置形态放入进化（官方提示：神运继承全部养成，
+  非神运继承部分养成），否则直接领取 1 级；前置若在仓库，先调用
+  `PetDataService.sendPet2Package` 取回背包再进化；
+- 写请求逐只发送，任一失败立即停止且不重试；发送后无论成败都重新读取活动状态与背包/仓库
+  做回读校验；结果 JSON 只能写到仓库外。
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import importlib.util
+import json
+import os
+import sys
+import time
+from typing import Any
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+SCRIPTS = HERE
+DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-claim-apply.json")
+DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
+TARGET_ACTIVITY_RACE = {
+    "lingchukala": 7688,
+    "lingchuuriel": 6718,
+    "lingchuxi": 7410,
+    "lingchuvictoria": 7758,
+    "lingchuzhugeliang": 6575,
+}
+SUPPORTED = list(TARGET_ACTIVITY_RACE)
+REQUIRED_TOKENS = 8
+EVO_CMD = "1022_1"
+
+READ_JS_TEMPLATE = r"""
+(async () => {
+  const cfg = __CONFIG__;
+  const A = window.AQLib;
+  const out = {ok: false, errors: [], activities: {}, pets: [], readAt: new Date().toISOString()};
+  if (!A || !A.ServiceContainer) {
+    out.errors.push('AQLib unavailable');
+    return out;
+  }
+  const SC = A.ServiceContainer;
+  const pd = SC.getService('PetDataService');
+  const ws = SC.getService('PetWarehouseService');
+  const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function xt(cmd, payload) {
+    return new Promise((resolve) => {
+      const sock = A.SocketClient.instance;
+      let done = false;
+      const cleanup = () => { try { sock.removeEventListener(cmd, on); } catch (e) {} clearTimeout(t); };
+      const on = (e) => { if (done) return; done = true; cleanup(); resolve((e && e.params) ? e.params : (e || {})); };
+      const t = setTimeout(() => { if (done) return; done = true; cleanup(); resolve({__timeout: true}); }, cfg.waitMs);
+      try {
+        sock.addEventListener(cmd, on);
+        sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, payload);
+      } catch (e) {
+        if (done) return; done = true; cleanup(); resolve({__error: (e && e.message) || String(e)});
+      }
+    });
+  }
+  const slim = (p, bag) => ({
+    id: Number((p && (p.id || p._nPetId)) || 0),
+    raceId: Number((p && p.raceId) || 0),
+    name: String((p && (p.name || p._sName)) || ''),
+    level: Number((p && p.level) || 0),
+    bag: bag
+  });
+  if (PK_PET !== 0 || !pd) {
+    out.errors.push('bad constants: PK_PET=' + PK_PET);
+    return out;
+  }
+  try { out.capacity = Number(pd.getPackCapacity()) || 0; } catch (e) { out.errors.push('capacity: ' + ((e && e.message) || String(e))); }
+  try {
+    const pack = pd.getMyPets(PK_PET, false) || [];
+    out.packCount = pack.length;
+    for (const p of pack) {
+      const rec = slim(p, 'pack');
+      if (rec.id && rec.raceId) out.pets.push(rec);
+    }
+  } catch (e) { out.errors.push('pack: ' + ((e && e.message) || String(e))); }
+  try {
+    const wh = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
+      const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
+      try {
+        ws.viewAllPetInWarehouse((list) => finish({list: list || []}));
+      } catch (e) { finish({__error: (e && e.message) || String(e)}); }
+    });
+    if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
+    for (const p of (wh.list || [])) {
+      const rec = slim(p, 'warehouse');
+      if (rec.id && rec.raceId) out.pets.push(rec);
+    }
+  } catch (e) { out.errors.push('warehouse svc: ' + ((e && e.message) || String(e))); }
+  if (cfg.probes && cfg.probes.length) {
+    for (const req of cfg.probes) {
+      out.activities[req.key] = await xt(req.cmd, req.payload);
+      if (cfg.readThrottleMs > 0) await sleep(cfg.readThrottleMs);
+    }
+  }
+  out.ok = out.errors.length === 0;
+  return out;
+})()
+"""
+
+APPLY_JS_TEMPLATE = r"""
+(async () => {
+  const cfg = __CONFIG__;
+  const A = window.AQLib;
+  const out = {ok: false, applied: true, errors: [], moves: [], claims: [], after: null};
+  if (!A || !A.ServiceContainer) {
+    out.errors.push('AQLib unavailable');
+    return out;
+  }
+  const SC = A.ServiceContainer;
+  const pd = SC.getService('PetDataService');
+  const ws = SC.getService('PetWarehouseService');
+  const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
+  const evt = A.PetDataEvent && A.PetDataEvent.PACK_SEQUENCE_UPDATE;
+  const waitMs = Math.max(1000, Number(cfg.waitMs) || 8000);
+  const throttleMs = Math.max(0, Number(cfg.throttleMs) || 0);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const slim = (p, bag) => ({
+    id: Number((p && (p.id || p._nPetId)) || 0),
+    raceId: Number((p && p.raceId) || 0),
+    name: String((p && (p.name || p._sName)) || ''),
+    level: Number((p && p.level) || 0),
+    bag: bag
+  });
+  function freshCi() {
+    if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
+    return A.ActUtil.getNewChangeSetId();
+  }
+  function respOk(r) {
+    if (!r || r.__timeout || r.__error) return false;
+    if (r.r === undefined || r.r === null) return true;
+    return Number(r.r) === 1;
+  }
+  function respErr(r) {
+    if (!r) return 'empty response';
+    if (r.__timeout) return 'timeout';
+    if (r.__error) return String(r.__error);
+    if (r.$ !== undefined) return 'server $=' + String(r.$);
+    if (r.r !== undefined && r.r !== null && Number(r.r) !== 1) return 'server r=' + String(r.r);
+    return 'unknown';
+  }
+  function xt(cmd, payload) {
+    return new Promise((resolve) => {
+      const sock = A.SocketClient.instance;
+      let done = false;
+      const cleanup = () => { try { sock.removeEventListener(cmd, on); } catch (e) {} clearTimeout(t); };
+      const on = (e) => { if (done) return; done = true; cleanup(); resolve((e && e.params) ? e.params : (e || {})); };
+      const t = setTimeout(() => { if (done) return; done = true; cleanup(); resolve({__timeout: true}); }, waitMs);
+      try {
+        sock.addEventListener(cmd, on);
+        sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, payload);
+      } catch (e) {
+        if (done) return; done = true; cleanup(); resolve({__error: (e && e.message) || String(e)});
+      }
+    });
+  }
+  function listPack() {
+    return (pd.getMyPets(PK_PET, false) || []).map((p) => slim(p, 'pack')).filter((p) => p.id && p.raceId);
+  }
+  function listWarehouse() {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
+      const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), waitMs);
+      try {
+        ws.viewAllPetInWarehouse((list) => finish({list: (list || []).map((p) => slim(p, 'warehouse')).filter((p) => p.id && p.raceId)}));
+      } catch (e) { finish({__error: (e && e.message) || String(e)}); }
+    });
+  }
+  function waitSeq(action) {
+    return new Promise((resolve) => {
+      let done = false;
+      const onEvt = () => {
+        if (done) return;
+        done = true;
+        try { pd.removeEventListener(evt, onEvt); } catch (e) {}
+        clearTimeout(t);
+        resolve({ok: true});
+      };
+      const t = setTimeout(() => {
+        if (done) return;
+        done = true;
+        try { pd.removeEventListener(evt, onEvt); } catch (e) {}
+        resolve({ok: false, error: 'PACK_SEQUENCE_UPDATE timeout'});
+      }, waitMs);
+      try {
+        if (!evt) throw new Error('missing PACK_SEQUENCE_UPDATE event');
+        pd.addEventListener(evt, onEvt);
+        action();
+      } catch (e) {
+        if (done) return;
+        done = true;
+        try { pd.removeEventListener(evt, onEvt); } catch (e2) {}
+        clearTimeout(t);
+        resolve({ok: false, error: (e && e.message) || String(e)});
+      }
+    });
+  }
+  if (PK_PET !== 0 || !pd) {
+    out.errors.push('bad constants: PK_PET=' + PK_PET);
+    return out;
+  }
+  let failed = null;
+  for (const t of (cfg.targets || [])) {
+    if (failed) break;
+    if (t.needsMoveToBag) {
+      const beforePack = listPack();
+      if (!beforePack.some((p) => p.id === t.predPetId)) {
+        const res = await waitSeq(() => pd.sendPet2Package(t.predPetId, PK_PET));
+        if (!res.ok) {
+          failed = {activity: t.activity, stage: 'move_predecessor', error: res.error || 'move failed'};
+          out.moves.push({activity: t.activity, petId: t.predPetId, ok: false, error: failed.error});
+          break;
+        }
+        if (throttleMs > 0) await sleep(throttleMs);
+        const afterPack = listPack();
+        if (!afterPack.some((p) => p.id === t.predPetId)) {
+          failed = {activity: t.activity, stage: 'move_predecessor', error: 'predecessor still not in pack'};
+          out.moves.push({activity: t.activity, petId: t.predPetId, ok: false, error: failed.error});
+          break;
+        }
+        out.moves.push({activity: t.activity, petId: t.predPetId, ok: true});
+      } else {
+        out.moves.push({activity: t.activity, petId: t.predPetId, ok: true, skipped: 'already_in_pack'});
+      }
+    }
+    let payload;
+    try {
+      payload = {ci: freshCi(), pi: Number(t.pi), ri: Number(t.ri), evi: Number(t.evi), ch: Number(t.ch)};
+    } catch (e) {
+      failed = {activity: t.activity, stage: 'payload', error: (e && e.message) || String(e)};
+      break;
+    }
+    const resp = await xt('1022_1', payload);
+    const ok = respOk(resp);
+    out.claims.push({activity: t.activity, label: t.label, path: t.path, payload: {pi: payload.pi, ri: payload.ri, evi: payload.evi, ch: payload.ch}, ok: ok, resp: resp});
+    if (!ok) {
+      failed = {activity: t.activity, stage: '1022_1', error: respErr(resp), resp: resp};
+      break;
+    }
+    if (throttleMs > 0) await sleep(throttleMs);
+  }
+  if (failed) out.errors.push('apply stopped: ' + JSON.stringify(failed));
+  out.failed = failed;
+  // 无论是否中途失败，都回读活动状态、背包和仓库，避免误判“请求超时但实际成功”。
+  try {
+    const pack = listPack();
+    const whres = await listWarehouse();
+    if (whres.__error) out.errors.push('readback warehouse: ' + whres.__error);
+    const acts = {};
+    for (const req of (cfg.probes || [])) {
+      acts[req.key] = await xt(req.cmd, req.payload);
+      if (cfg.readThrottleMs > 0) await sleep(cfg.readThrottleMs);
+    }
+    out.after = {pack: pack, warehouse: whres.list || [], activities: acts, readAt: new Date().toISOString()};
+  } catch (e) {
+    out.errors.push('readback: ' + ((e && e.message) || String(e)));
+  }
+  out.ok = !failed && out.errors.length === 0;
+  return out;
+})()
+"""
+
+
+def load_claim_check():
+    path = os.path.join(SCRIPTS, "aoqi-claim-check.py")
+    spec = importlib.util.spec_from_file_location("aoqi_claim_check_for_apply", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_api_module():
+    path = os.path.join(SCRIPTS, "aoqi-api.py")
+    spec = importlib.util.spec_from_file_location("aoqi_api_for_claim_apply", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def read_json(path: str) -> Any:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def parse_activities(value: str | None) -> list[str]:
+    if not value:
+        return list(SUPPORTED)
+    names = [x.strip() for x in str(value).replace("，", ",").split(",") if x.strip()]
+    if not names:
+        raise SystemExit("--activities 不能为空")
+    bad = [x for x in names if x not in TARGET_ACTIVITY_RACE]
+    if bad:
+        raise SystemExit(f"不支持的活动：{', '.join(bad)}（可选：{', '.join(SUPPORTED)}）")
+    out: list[str] = []
+    for n in names:
+        if n not in out:
+            out.append(n)
+    return out
+
+
+def build_target_specs(activities: list[str], evo_config: dict[str, Any], check_mod: Any) -> list[dict[str, Any]]:
+    """组装每个活动的只读探针与官方获得路线信息。"""
+    targets: list[dict[str, Any]] = []
+    for activity in activities:
+        if activity not in check_mod.PROBES:
+            raise SystemExit(f"缺少活动只读探针：{activity}")
+        probe = check_mod.PROBES[activity]
+        if probe.get("mode") != "xt":
+            raise SystemExit(f"活动探针不是 XT 模式：{activity}")
+        race_id = int(TARGET_ACTIVITY_RACE[activity])
+        cfg = evo_config.get(str(race_id))
+        if not isinstance(cfg, dict):
+            raise SystemExit(f"官方进化配置缺少目标 raceId={race_id}（{activity}）")
+        evo_type = int(cfg.get("evoType") or 0)
+        cmd_evo_id = int(cfg.get("cmdEvoId") or 0)
+        if cmd_evo_id <= 0:
+            raise SystemExit(f"官方进化配置缺少 cmdEvoId：raceId={race_id}（{activity}）")
+        required = []
+        for rid in cfg.get("requiredRaces") or []:
+            required.append(int(rid))
+        names = [str(x) for x in (cfg.get("requiredNames") or [])]
+        req_rows = []
+        for idx, rid in enumerate(required):
+            name = names[idx] if idx < len(names) and names[idx] else f"raceId {rid}"
+            req_rows.append({
+                "raceId": rid,
+                "name": name,
+                "inherit": check_mod.predecessor_inherit(name),
+            })
+        targets.append({
+            "activity": activity,
+            "label": probe.get("label") or activity,
+            "targetRace": race_id,
+            "targetName": cfg.get("name") or "",
+            "evoType": evo_type,
+            "directAvailable": evo_type in (1, 3),
+            "evolveAvailable": evo_type in (2, 3),
+            "cmdEvoId": cmd_evo_id,
+            "required": req_rows,
+            "probeCmd": probe.get("cmd"),
+            "probePayload": probe.get("payload"),
+        })
+    return targets
+
+
+def build_read_js(targets: list[dict[str, Any]], wait_ms: int, read_throttle_ms: int = 300) -> str:
+    cfg = {
+        "waitMs": max(1000, int(wait_ms)),
+        "readThrottleMs": max(0, int(read_throttle_ms)),
+        "probes": [
+            {"key": t["activity"], "cmd": t["probeCmd"], "payload": t["probePayload"]}
+            for t in targets
+        ],
+    }
+    return READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+
+
+def evaluate_activity(raw: Any, check_mod: Any) -> tuple[bool | None, str, str, dict[str, Any]]:
+    return check_mod.evaluate_probe("token_open", raw, {"requiredTokens": REQUIRED_TOKENS})
+
+
+def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    pets = []
+    for p in snapshot.get("pets") or []:
+        if not isinstance(p, dict):
+            continue
+        try:
+            pid = int(p.get("id") or 0)
+            race = int(p.get("raceId") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not pid or not race:
+            continue
+        pets.append({
+            "id": pid,
+            "raceId": race,
+            "name": str(p.get("name") or ""),
+            "level": int(p.get("level") or 0),
+            "bag": str(p.get("bag") or "pack"),
+        })
+    return pets
+
+
+def find_predecessor(target: dict[str, Any], pets: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """按配置顺序找已拥有的前置形态；优先背包、其次等级高，返回具体精灵实例。"""
+    for req in target.get("required") or []:
+        rid = int(req.get("raceId") or 0)
+        matches = [p for p in pets if p["raceId"] == rid]
+        if not matches:
+            continue
+        matches.sort(key=lambda p: (p["bag"] == "pack", p["level"], p["id"]), reverse=True)
+        sel = dict(matches[0])
+        sel["expectedName"] = req.get("name") or ""
+        sel["inherit"] = req.get("inherit") or "partial"
+        sel["candidateCount"] = len(matches)
+        return sel
+    return None
+
+
+def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
+               mode: str, check_mod: Any) -> dict[str, Any]:
+    """根据只读快照生成领取计划：纯函数，不联网，便于单元测试与审计。"""
+    pets = snapshot_pets(snapshot)
+    capacity = int(snapshot.get("capacity") or 0)
+    pack_count = sum(1 for p in pets if p["bag"] == "pack")
+    plan = {
+        "mode": mode,
+        "capacity": capacity,
+        "packCount": pack_count,
+        "targets": [],
+        "canApply": False,
+        "errors": [],
+    }
+    for t in targets:
+        raw = (snapshot.get("activities") or {}).get(t["activity"])
+        claimable, status, reason, evidence = evaluate_activity(raw, check_mod)
+        item: dict[str, Any] = {
+            "activity": t["activity"],
+            "label": t["label"],
+            "targetRace": t["targetRace"],
+            "targetName": t["targetName"],
+            "beforeStatus": status,
+            "beforeClaimable": claimable,
+            "beforeReason": reason,
+            "beforeEvidence": evidence,
+            "action": "blocked",
+            "path": None,
+            "reason": "",
+        }
+        if status == "already_obtained":
+            item["action"] = "skip"
+            item["reason"] = "活动状态已为已获得（hg=true），不重复发送领取请求"
+            plan["targets"].append(item)
+            continue
+        if status != "claimable":
+            item["reason"] = f"活动当前不可领取：{reason}"
+            plan["errors"].append(f"{t['activity']}: {reason}")
+            plan["targets"].append(item)
+            continue
+        pred = find_predecessor(t, pets)
+        item["predecessor"] = pred
+        choose_evolve = False
+        if mode == "direct":
+            choose_evolve = False
+        elif mode == "evolve":
+            choose_evolve = True
+        else:
+            choose_evolve = bool(pred and t["evolveAvailable"])
+        if choose_evolve:
+            if not t["evolveAvailable"]:
+                item["reason"] = "官方配置不允许放入进化，只能直接领取1级"
+                plan["errors"].append(f"{t['activity']}: {item['reason']}")
+                plan["targets"].append(item)
+                continue
+            if not pred:
+                item["reason"] = "未拥有可放入进化的前置形态"
+                plan["errors"].append(f"{t['activity']}: {item['reason']}")
+                plan["targets"].append(item)
+                continue
+            needs_move = pred["bag"] == "warehouse"
+            if needs_move and capacity > 0 and pack_count >= capacity:
+                item["reason"] = f"背包已满（{pack_count}/{capacity}），无法把前置形态取回背包"
+                plan["errors"].append(f"{t['activity']}: {item['reason']}")
+                plan["targets"].append(item)
+                continue
+            item.update({
+                "action": "claim",
+                "path": "evolve_inherit",
+                "pi": pred["id"],
+                "ri": t["targetRace"],
+                "evi": t["cmdEvoId"],
+                "ch": 1,
+                "needsMoveToBag": needs_move,
+                "predPetId": pred["id"] if needs_move else None,
+                "reason": (
+                    f"放入已拥有的前置形态 {pred['name']}（id={pred['id']}，lv={pred['level']}，"
+                    f"{'仓库取回背包后' if needs_move else '当前在背包'}）进化，"
+                    f"{'继承全部养成' if pred['inherit'] == 'all' else '仅继承部分养成'}"
+                ),
+            })
+            if needs_move:
+                pack_count += 1
+        else:
+            if not t["directAvailable"]:
+                item["reason"] = "官方配置不允许直接领取1级（仅支持放入进化）"
+                plan["errors"].append(f"{t['activity']}: {item['reason']}")
+                plan["targets"].append(item)
+                continue
+            item.update({
+                "action": "claim",
+                "path": "direct_one_level",
+                "pi": -1,
+                "ri": t["targetRace"],
+                "evi": t["cmdEvoId"],
+                "ch": 0,
+                "needsMoveToBag": False,
+                "predPetId": None,
+                "reason": "直接领取 1 只 1 级精灵",
+            })
+        plan["targets"].append(item)
+    claimable_targets = [x for x in plan["targets"] if x["action"] == "claim"]
+    plan["claimCount"] = len(claimable_targets)
+    plan["skipCount"] = sum(1 for x in plan["targets"] if x["action"] == "skip")
+    plan["canApply"] = (not plan["errors"]) and len(claimable_targets) > 0
+    return plan
+
+
+def build_apply_js(plan: dict[str, Any], targets: list[dict[str, Any]],
+                   throttle_ms: int, wait_ms: int, read_throttle_ms: int = 300) -> str:
+    claim_targets = []
+    for item in plan.get("targets") or []:
+        if item.get("action") != "claim":
+            continue
+        claim_targets.append({
+            "activity": item["activity"],
+            "label": item["label"],
+            "path": item["path"],
+            "pi": int(item["pi"]),
+            "ri": int(item["ri"]),
+            "evi": int(item["evi"]),
+            "ch": int(item["ch"]),
+            "needsMoveToBag": bool(item.get("needsMoveToBag")),
+            "predPetId": item.get("predPetId"),
+        })
+    cfg = {
+        "targets": claim_targets,
+        "waitMs": max(1000, int(wait_ms)),
+        "throttleMs": max(0, int(throttle_ms)),
+        "readThrottleMs": max(0, int(read_throttle_ms)),
+        "probes": [
+            {"key": t["activity"], "cmd": t["probeCmd"], "payload": t["probePayload"]}
+            for t in targets
+        ],
+    }
+    return APPLY_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+
+
+def summarize_response(resp: Any) -> dict[str, Any]:
+    """把 XT 回包压缩成便于审计的字段（保留原始响应关键错误码）。"""
+    if not isinstance(resp, dict):
+        return {"raw": resp}
+    keep = {}
+    for k in ("r", "$", "ho", "hg", "i", "cd", "mt", "__timeout", "__error"):
+        if k in resp:
+            keep[k] = resp[k]
+    return keep
+
+
+def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
+                after_snapshot: dict[str, Any], targets: list[dict[str, Any]],
+                check_mod: Any) -> dict[str, Any]:
+    """按回读结果判断每个已发送目标是否真正领取成功。"""
+    after_pets = snapshot_pets(after_snapshot) if after_snapshot else []
+    before_pets = plan.get("beforePets")
+    if before_pets is None:
+        before_pets = []
+    after_acts = (after_snapshot or {}).get("activities") or {}
+    claims_by_activity = {c.get("activity"): c for c in ((apply_result or {}).get("claims") or [])}
+    results = []
+    for item in plan.get("targets") or []:
+        activity = item["activity"]
+        entry: dict[str, Any] = {
+            "activity": activity,
+            "label": item["label"],
+            "action": item["action"],
+            "path": item.get("path"),
+            "reason": item.get("reason"),
+        }
+        if item["action"] in ("skip", "deferred"):
+            entry["verified"] = True
+            entry["skipped"] = True
+            entry["note"] = "已获得，跳过" if item["action"] == "skip" else "本次未发送（--apply-limit 分批）"
+            results.append(entry)
+            continue
+        if item["action"] != "claim":
+            entry["verified"] = False
+            entry["note"] = "计划阶段被阻止"
+            results.append(entry)
+            continue
+        claim = claims_by_activity.get(activity) or {}
+        entry["claimRespOk"] = bool(claim.get("ok"))
+        raw = after_acts.get(activity)
+        claimable, status, reason, evidence = evaluate_activity(raw, check_mod)
+        entry["afterStatus"] = status
+        entry["afterReason"] = reason
+        entry["afterEvidence"] = evidence
+        race = int(item["targetRace"])
+        before_target = [p for p in before_pets if p["raceId"] == race]
+        after_target = [p for p in after_pets if p["raceId"] == race]
+        entry["targetPetsBefore"] = len(before_target)
+        entry["targetPetsAfter"] = len(after_target)
+        entry["targetInPackAfter"] = any(p["bag"] == "pack" for p in after_target)
+        entry["newTargetPet"] = len(after_target) > len(before_target)
+        entry["afterTargetPets"] = after_target
+        notes = []
+        if not entry["claimRespOk"]:
+            notes.append("1022_1 回包未成功")
+        if status != "already_obtained":
+            notes.append(f"活动回读状态为 {status}（{reason}）")
+        if not entry["targetInPackAfter"]:
+            notes.append("回读背包未找到目标精灵")
+        if not entry["newTargetPet"] and not before_target:
+            notes.append("回读目标精灵数量未增加")
+        entry["verified"] = len(notes) == 0
+        entry["notes"] = notes
+        results.append(entry)
+    applied = [r for r in results if r.get("action") == "claim"]
+    return {
+        "verified": all(r.get("verified") for r in applied) and bool(applied),
+        "results": results,
+    }
+
+
+def summarize(plan: dict[str, Any], applied: bool, verify: dict[str, Any] | None) -> dict[str, Any]:
+    rows = []
+    for item in plan.get("targets") or []:
+        row = {
+            "activity": item["activity"],
+            "label": item["label"],
+            "action": item["action"],
+            "path": item.get("path"),
+            "reason": item.get("reason"),
+            "beforeStatus": item.get("beforeStatus"),
+        }
+        pred = item.get("predecessor")
+        if pred:
+            row["predecessor"] = {
+                "raceId": pred["raceId"], "name": pred["name"], "id": pred["id"],
+                "level": pred["level"], "bag": pred["bag"], "inherit": pred["inherit"],
+            }
+        if verify:
+            vr = next((r for r in verify.get("results") or [] if r["activity"] == item["activity"]), None)
+            if vr:
+                row["verified"] = vr.get("verified")
+                row["afterStatus"] = vr.get("afterStatus")
+                row["targetInPackAfter"] = vr.get("targetInPackAfter")
+                if vr.get("notes"):
+                    row["notes"] = vr["notes"]
+        rows.append(row)
+    return {
+        "applied": applied,
+        "canApply": plan.get("canApply"),
+        "claimCount": plan.get("claimCount"),
+        "skipCount": plan.get("skipCount"),
+        "verified": bool(verify.get("verified")) if verify else None,
+        "targets": rows,
+        "errors": plan.get("errors") or [],
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="按官方 1022_1 协议领取活动精灵（默认只读预览，--apply 才写入）")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333，不重新登录）")
+    group.add_argument("--headless", action="store_true", help="改用保存的账号凭据另起无头浏览器；会重新换会话，仅用户允许时使用")
+    ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
+    ap.add_argument("--activities", help=f"要处理的活动，逗号分隔（可选：{', '.join(SUPPORTED)}；默认全部用于预览）")
+    ap.add_argument("--mode", choices=("auto", "direct", "evolve"), default="auto",
+                    help="路线：auto=有前置走进化否则直接1级（默认）；direct=全部直接1级；evolve=只走放入进化")
+    ap.add_argument("--apply", action="store_true", help="实际发送 1022_1 领取/进化请求；不传时只读预览")
+    ap.add_argument("--user-said", help="--apply 必填：用户明确要求领取的原话，用于审计门禁")
+    ap.add_argument("--apply-limit", type=int, default=0,
+                    help="可选：最多实际发送多少个领取请求（0 表示不限，仅用于分批；默认 0）")
+    ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻写请求间隔毫秒数（默认 1050）")
+    ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
+    ap.add_argument("--evo-config", default=DEFAULT_EVO_CONFIG, help="官方 pet-evo-config.json 路径")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须在仓库外）")
+    args = ap.parse_args(argv)
+
+    out_path = os.path.abspath(args.out)
+    try:
+        assert_outside_repo = load_claim_check().assert_outside_repo
+        out_path = assert_outside_repo(out_path)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    activities = parse_activities(args.activities)
+    if args.apply:
+        if not args.user_said or not str(args.user_said).strip():
+            raise SystemExit("--apply 必须提供 --user-said（用户明确要求领取的原话）")
+        if not args.activities:
+            raise SystemExit("--apply 必须用 --activities 明确点名要领取的活动")
+    if args.apply_limit < 0:
+        raise SystemExit("--apply-limit 不能为负数")
+
+    check_mod = load_claim_check()
+    evo_config = check_mod.load_evo_config(args.evo_config)
+    targets = build_target_specs(activities, evo_config, check_mod)
+    api = load_api_module()
+    client = api.AQLibClient(
+        cdp=args.cdp,
+        headless=bool(args.headless),
+        chromium=args.chromium or os.environ.get("AOQI_CHROMIUM"),
+        startup_timeout=60,
+    )
+    started = time.time()
+    result: dict[str, Any] = {
+        "schema": "aoqi-claim-apply/1",
+        "collectedAt": dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "applied": bool(args.apply),
+        "userSaid": args.user_said if args.apply else None,
+        "activitiesRequested": activities,
+        "mode": args.mode,
+        "targets": [{k: v for k, v in t.items() if k not in ("probeCmd", "probePayload")} for t in targets],
+    }
+    with client:
+        snapshot = client.eval(build_read_js(targets, args.wait_ms))
+        result["snapshot"] = {
+            "ok": snapshot.get("ok"),
+            "errors": snapshot.get("errors") or [],
+            "capacity": snapshot.get("capacity"),
+            "packCount": snapshot.get("packCount"),
+            "petCount": len(snapshot.get("pets") or []),
+            "activities": {k: summarize_response(v) for k, v in (snapshot.get("activities") or {}).items()},
+        }
+        plan = build_plan(snapshot, targets, args.mode, check_mod)
+        plan["beforePets"] = snapshot_pets(snapshot)
+        result["plan"] = plan
+        if snapshot.get("errors"):
+            plan["canApply"] = False
+            plan["errors"].extend(f"snapshot: {x}" for x in snapshot.get("errors"))
+        apply_result = None
+        verify = None
+        if args.apply:
+            if not plan.get("canApply"):
+                result["applyError"] = "计划不可执行（存在错误或没有可领取目标），未发送任何写请求"
+            elif args.apply_limit and plan.get("claimCount", 0) > args.apply_limit:
+                # 分批：只执行前 limit 个 claim，更新计划中的 targets 状态，其余保留但不发送。
+                executed = 0
+                for item in plan["targets"]:
+                    if item["action"] != "claim":
+                        continue
+                    if executed >= args.apply_limit:
+                        item["action"] = "deferred"
+                        item["reason"] = f"达到 --apply-limit={args.apply_limit}，本次不发送"
+                    else:
+                        executed += 1
+                plan["canApply"] = executed > 0 and not plan.get("errors")
+                if plan["canApply"]:
+                    apply_result = client.eval(build_apply_js(plan, targets, args.throttle_ms, args.wait_ms))
+                    result["apply"] = apply_result
+                    if apply_result.get("after"):
+                        verify = verify_plan(plan, apply_result, apply_result["after"], targets, check_mod)
+            else:
+                apply_result = client.eval(build_apply_js(plan, targets, args.throttle_ms, args.wait_ms))
+                result["apply"] = apply_result
+                if apply_result.get("after"):
+                    verify = verify_plan(plan, apply_result, apply_result["after"], targets, check_mod)
+    result["verify"] = verify
+    result["ok"] = bool(not plan.get("errors") and (verify.get("verified") if args.apply else plan.get("claimCount") is not None))
+    if args.apply:
+        result["ok"] = bool(result["ok"] and verify and verify.get("verified") and not (apply_result or {}).get("errors"))
+    result["elapsedSec"] = round(time.time() - started, 1)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(result, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    summary = summarize(plan, bool(args.apply), verify)
+    summary["out"] = out_path
+    summary["ok"] = result["ok"]
+    summary["applyError"] = result.get("applyError")
+    summary["errors"] = list(plan.get("errors") or []) + list(result.get("apply", {}).get("errors") or [])
+    print(json.dumps(summary, ensure_ascii=False))
+    if not result["ok"]:
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

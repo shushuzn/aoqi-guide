@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""aoqi-claim-apply.py 计划、写接口门禁与回读校验回归测试（全程离线）。"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+def load_mod(filename, name):
+    path = os.path.join(SCRIPTS, filename)
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def token_open(ho=True, hg=False, i=8):
+    return {"r": 1, "ho": ho, "hg": hg, "i": i, "w": [False] * 7, "t": 2, "mt": 13, "cd": 0}
+
+
+def make_snapshot(pred_bag="warehouse", capacity=100, pack_extra=0, overrides=None):
+    pets = [{"id": 34, "raceId": 4368, "name": "[星迹]终神无暗·尤列尔", "level": 100, "bag": pred_bag}]
+    for idx in range(pack_extra):
+        pets.append({"id": 100 + idx, "raceId": 5990 + idx, "name": "[灵初]测试精灵", "level": 1, "bag": "pack"})
+    acts = {k: token_open() for k in MOD.TARGET_ACTIVITY_RACE}
+    if overrides:
+        acts.update(overrides)
+    return {"ok": True, "errors": [], "capacity": capacity, "pets": pets, "activities": acts}
+
+
+def make_after_snapshot(pred_evolved=False):
+    pets = [
+        {"id": 34 if not pred_evolved else 135, "raceId": 6718, "name": "[灵初]寂暗神终·尤列尔", "level": 100, "bag": "pack"},
+        {"id": 201, "raceId": 7688, "name": "灵初卡拉", "level": 1, "bag": "pack"},
+        {"id": 202, "raceId": 7410, "name": "灵初夕", "level": 1, "bag": "pack"},
+        {"id": 203, "raceId": 7758, "name": "灵初维多利亚", "level": 1, "bag": "pack"},
+        {"id": 204, "raceId": 6575, "name": "[灵初]谋定千算·诸葛亮", "level": 1, "bag": "pack"},
+    ]
+    return {"ok": True, "errors": [], "capacity": 100, "pets": pets,
+            "activities": {k: token_open(ho=True, hg=True, i=0) for k in MOD.TARGET_ACTIVITY_RACE}}
+
+
+MOD = load_mod("aoqi-claim-apply.py", "aoqi_claim_apply_for_test")
+CHECK = load_mod("aoqi-claim-check.py", "aoqi_claim_check_for_apply_test")
+TARGETS = MOD.build_target_specs(MOD.SUPPORTED, CHECK.load_evo_config(MOD.DEFAULT_EVO_CONFIG), CHECK)
+
+
+def test_target_specs_use_official_cmd_evo_id():
+    by = {t["activity"]: t for t in TARGETS}
+    assert by["lingchukala"]["cmdEvoId"] == 870
+    assert by["lingchuuriel"]["cmdEvoId"] == 729
+    assert by["lingchuxi"]["cmdEvoId"] == 835
+    assert by["lingchuvictoria"]["cmdEvoId"] == 883
+    assert by["lingchuzhugeliang"]["cmdEvoId"] == 705
+    assert by["lingchuuriel"]["required"][0]["raceId"] == 4368
+    assert by["lingchuzhugeliang"]["targetRace"] == 6575
+    assert all(t["evolveAvailable"] and t["directAvailable"] for t in TARGETS)
+
+
+def test_auto_plan_evolves_owned_predecessor_and_direct_claims_rest():
+    snap = make_snapshot(pred_bag="warehouse")
+    plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
+    assert plan["canApply"] is True and plan["claimCount"] == 5 and not plan["errors"]
+    by = {t["activity"]: t for t in plan["targets"]}
+    uriel = by["lingchuuriel"]
+    assert uriel["path"] == "evolve_inherit"
+    assert uriel["pi"] == 34 and uriel["ri"] == 6718 and uriel["evi"] == 729 and uriel["ch"] == 1
+    assert uriel["needsMoveToBag"] is True and uriel["predPetId"] == 34
+    assert uriel["predecessor"]["raceId"] == 4368 and uriel["predecessor"]["inherit"] == "partial"
+    for act in ("lingchukala", "lingchuxi", "lingchuvictoria", "lingchuzhugeliang"):
+        row = by[act]
+        assert row["path"] == "direct_one_level"
+        assert row["pi"] == -1 and row["ch"] == 0 and row["needsMoveToBag"] is False
+    js = MOD.build_apply_js(plan, TARGETS, 1050, 8000)
+    assert '"pi":34' in js and '"ch":1' in js and '"pi":-1' in js
+    assert '1022_1' in js and 'sendPet2Package' in js and 'getMyPets' in js
+    read_js = MOD.build_read_js(TARGETS, 8000)
+    assert "1008_20261106_lckl_0" in read_js and "1008_20250718_lczgl_0" in read_js
+    assert "sendXtMessage" in read_js and "1022_1" not in read_js
+
+
+def test_predecessor_in_pack_needs_no_move():
+    snap = make_snapshot(pred_bag="pack")
+    plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
+    uriel = next(t for t in plan["targets"] if t["activity"] == "lingchuuriel")
+    assert uriel["path"] == "evolve_inherit" and uriel["needsMoveToBag"] is False
+    assert uriel["predPetId"] is None
+
+
+def test_direct_and_evolve_modes():
+    snap = make_snapshot()
+    direct = MOD.build_plan(snap, TARGETS, "direct", CHECK)
+    assert direct["claimCount"] == 5
+    assert all(t["path"] == "direct_one_level" for t in direct["targets"])
+    assert all(t["pi"] == -1 and t["ch"] == 0 for t in direct["targets"])
+    evolve = MOD.build_plan(snap, TARGETS, "evolve", CHECK)
+    assert evolve["claimCount"] == 1 and len(evolve["errors"]) == 4
+    assert evolve["canApply"] is False
+    only = next(t for t in evolve["targets"] if t["activity"] == "lingchuuriel")
+    assert only["path"] == "evolve_inherit"
+
+
+def test_not_claimable_and_already_obtained_statuses():
+    snap = make_snapshot(overrides={"lingchuxi": token_open(ho=False, hg=False, i=7)})
+    plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
+    xi = next(t for t in plan["targets"] if t["activity"] == "lingchuxi")
+    assert xi["action"] == "blocked" and xi["beforeStatus"] == "not_ready"
+    assert plan["canApply"] is False and any("lingchuxi" in e for e in plan["errors"])
+
+    snap2 = make_snapshot(overrides={"lingchukala": token_open(ho=True, hg=True, i=0)})
+    plan2 = MOD.build_plan(snap2, TARGETS, "auto", CHECK)
+    kala = next(t for t in plan2["targets"] if t["activity"] == "lingchukala")
+    assert kala["action"] == "skip" and kala["beforeStatus"] == "already_obtained"
+    assert plan2["claimCount"] == 4 and plan2["skipCount"] == 1 and plan2["canApply"] is True
+
+
+def test_warehouse_predecessor_requires_pack_capacity():
+    snap = make_snapshot(pred_bag="warehouse", capacity=2, pack_extra=2)
+    plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
+    uriel = next(t for t in plan["targets"] if t["activity"] == "lingchuuriel")
+    assert uriel["action"] == "blocked" and "背包已满" in uriel["reason"]
+    assert plan["canApply"] is False
+
+
+def test_verify_plan_success_and_failure_detection():
+    snap = make_snapshot(pred_bag="warehouse")
+    plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
+    plan["beforePets"] = MOD.snapshot_pets(snap)
+    claims = []
+    for item in plan["targets"]:
+        claims.append({"activity": item["activity"], "label": item["label"], "path": item["path"], "ok": True, "resp": {"r": 1}})
+    apply_result = {"ok": True, "errors": [], "claims": claims, "after": make_after_snapshot(pred_evolved=True)}
+    verify = MOD.verify_plan(plan, apply_result, apply_result["after"], TARGETS, CHECK)
+    assert verify["verified"] is True
+    assert all(r["verified"] for r in verify["results"] if r["action"] == "claim")
+
+    # 回包成功但回读没有目标精灵：不能算验证通过
+    bad_after = make_after_snapshot(pred_evolved=True)
+    bad_after["pets"] = [p for p in bad_after["pets"] if p["raceId"] != 7688]
+    verify_bad = MOD.verify_plan(plan, apply_result, bad_after, TARGETS, CHECK)
+    assert verify_bad["verified"] is False
+    kala = next(r for r in verify_bad["results"] if r["activity"] == "lingchukala")
+    assert kala["verified"] is False and "回读背包未找到目标精灵" in kala["notes"]
+
+    # 活动回读仍可领取：标记未验证
+    bad_after2 = make_after_snapshot(pred_evolved=True)
+    bad_after2["activities"]["lingchuxi"] = token_open(ho=True, hg=False, i=8)
+    verify_bad2 = MOD.verify_plan(plan, apply_result, bad_after2, TARGETS, CHECK)
+    xi = next(r for r in verify_bad2["results"] if r["activity"] == "lingchuxi")
+    assert verify_bad2["verified"] is False and xi["afterStatus"] == "claimable"
+    assert any("活动回读状态" in n for n in xi["notes"])
+
+
+def test_apply_cli_gate_and_output_outside_repo():
+    for argv in (
+        ["--apply", "--activities", "lingchukala"],
+        ["--apply", "--user-said", "可以，你去按要求领取"],
+        ["--user-said", "可以", "--activities", "lingchukala", "--out", os.path.join(ROOT, "bad.json")],
+        ["--activities", "not-an-activity"],
+    ):
+        try:
+            MOD.main(argv)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"应拒绝参数：{argv}")
+    td = tempfile.mkdtemp()
+    out = os.path.join(td, "out.json")
+    assert MOD.read_json(os.path.join(ROOT, "docs", "data", "pet-evo-config.json"))["entries"]["6718"]["cmdEvoId"] == 729
+    with open(os.path.join(td, "x.json"), "w", encoding="utf-8") as f:
+        json.dump({"a": 1}, f)
+    assert MOD.read_json(os.path.join(td, "x.json")) == {"a": 1}
+    assert out.endswith("out.json")
+
+
+def run():
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    for fn in tests:
+        fn()
+    print(f"aoqi-claim-apply 测试通过：{len(tests)} 项")
+
+
+if __name__ == "__main__":
+    run()

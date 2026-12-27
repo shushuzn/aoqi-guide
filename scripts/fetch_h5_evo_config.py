@@ -6,6 +6,7 @@
 - https://aoqi.100bt.com/h5/config/pet/petevoconfig.json
   精灵获得/进化面板配置：raceId -> [raceId, 目标名, evoType, 需放入的前置 raceId(#分隔), ...]
   evoType: 1=仅新获得, 2=仅放入进化, 3=新获得或进化
+  第 6 项为面板确认时随 `1022_1` 发送的 cmdEvoId（evi）
 - https://aoqi.100bt.com/h5/config/petdictionarydata.json.aqz
   zip 内的 petdictionarydata.json：raceId -> [raceId, 名称, ...]
 
@@ -79,6 +80,7 @@ def build_entries(evo_config: dict, pet_dict: dict) -> dict[str, dict]:
             required_names.append(str(dict_row[1]) if len(dict_row) > 1 else f"raceId {rid}")
         if not required_races:
             continue
+        cmd_evo_id = int(row[5]) if len(row) > 5 and str(row[5]).isdigit() else 0
         entries[str(race_id)] = {
             "raceId": race_id,
             "name": str(row[1] or ""),
@@ -86,6 +88,7 @@ def build_entries(evo_config: dict, pet_dict: dict) -> dict[str, dict]:
             "evoTypeLabel": EVO_TYPE_LABELS[evo_type],
             "requiredRaces": required_races,
             "requiredNames": required_names,
+            "cmdEvoId": cmd_evo_id,
         }
     return entries
 

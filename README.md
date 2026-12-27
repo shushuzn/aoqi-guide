@@ -47,7 +47,7 @@ Markdown 版攻略位于 `guides/`：
 | 培养帕累托 | `scripts/aoqi-cultivate-pareto.py`、`scripts/aoqi-cultivate-pareto-auto.py` | 基于实际培养缺口求帕累托前沿并输出下一步预览命令；用户明确授权后可按前沿自动培养，材料耗尽或完成即停 |
 | 专项选择 | `scripts/aoqi-source-scan.py`、`scripts/aoqi-source-pareto.py`、`scripts/aoqi-stargod-scan.py`、`scripts/aoqi-stargod-pareto.py` | 面向源兽神觉与星神任选，只读采集账号实际状态并计算候选帕累托前沿 |
 | 活动与整理 | `scripts/aoqi-activity.py`、`scripts/aoqi-pet-organize.py` | 活动只读预览、已批准任务契约内的奖励领取；按时代整理精灵背包与仓库，默认只读预览 |
-| 候选与领取核验 | `scripts/aoqi-challenge-candidates.py`、`scripts/aoqi-claim-check.py`、`scripts/fetch_h5_evo_config.py` | 离线筛选可获取精灵候选；对直接领取候选调用活动只读 getInfo 核验真实领取条件，并结合官方进化配置与账号缓存标明前置形态、是否可进化继承或只能直接领取1级；不领取、不写账号 |
+| 候选与领取核验 | `scripts/aoqi-challenge-candidates.py`、`scripts/aoqi-claim-check.py`、`scripts/aoqi-claim-apply.py`、`scripts/fetch_h5_evo_config.py` | 离线筛选可获取精灵候选；对直接领取候选调用活动只读 getInfo 核验真实领取条件，并结合官方进化配置与账号缓存标明前置形态、是否可进化继承或只能直接领取1级；领取接口默认只读预览，显式 `--apply --activities --user-said` 才按官方 `1022_1` 协议领取或放入进化，前置在仓库时先取回背包，逐只发送、失败即停并回读活动状态与背包/仓库校验 |
 | 挑战闭环 | `scripts/aoqi-challenge.py` | 只读预览挑战计划与指纹，用户明确确认后按计划单次发送，不循环刷关、不自动重试 |
 | 模拟画像导出 | `scripts/aoqi-sim-profile.py` | 从培养与星神快照导出模拟器所需的面板、星神、星轨、元魂等阶、非面板效果与审计元数据 |
 
