@@ -82,6 +82,16 @@ class HygieneTests(unittest.TestCase):
             bad = self.mod.index_inventory_violations(td)
             self.assertTrue(any("缺少对应测试或手工/校验标记" in x for x in bad), bad)
 
+
+    def test_readme_links_script_index(self):
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
+                f.write("见 skills/aoqi-guide/references/scripts-index.md\n")
+            self.assertEqual(self.mod.readme_index_link_violations(td), [])
+            with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
+                f.write("没有链接\n")
+            self.assertEqual(len(self.mod.readme_index_link_violations(td)), 1)
+
     def test_actual_repo_is_clean(self):
         violations = self.mod.check_repo(ROOT)
         self.assertEqual(violations, [], "\n".join(violations))

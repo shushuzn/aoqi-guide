@@ -41,20 +41,17 @@ Markdown 版攻略位于 `guides/`：
 
 账号脚本默认运行在本地，优先复用已登录的 H5 浏览器会话，账号凭据、实际面板、背包与培养快照都只保存在仓库外或已忽略的本地路径。
 
-| 场景 | 主要脚本 | 说明 |
-| --- | --- | --- |
-| 登录扫描与接口 | `scripts/aoqi-scan.py`、`scripts/aoqi-refresh.py`、`scripts/aoqi-api.py` | 保存本地登录态、按需扫描/刷新已拥有精灵、候选池、实际面板与昵称卡（只刷新所需缓存域）；`aoqi-api.py` 提供游戏 H5 接口目录查询与只读调用 |
-| 可视化操作 | `scripts/aoqi-gui.py`、`scripts/aoqi-op-guard.py` | 常驻本机浏览器可视化会话、画面文本断言与掉线锁定；`aoqi-op-guard` 管任务契约、入口门禁与确认流程 |
-| 培养状态与培养 | `scripts/aoqi-cultivation-scan.py`、`scripts/aoqi-cultivate.py` | 一次查询号内目标时代精灵培养状态；单只精灵按操作只读预览（含经验果转经验池 `exp-convert` 与升级时 `--auto-convert-exp` 自动补经验池），显式 `--apply` 才写入并回读校验 |
-| 培养帕累托 | `scripts/aoqi-cultivate-pareto.py`、`scripts/aoqi-cultivate-pareto-auto.py` | 基于实际培养缺口求帕累托前沿并输出下一步预览命令；用户明确授权后可按前沿自动培养（`--rounds 0` 单会话多轮、跨轮缓存阻断），材料耗尽或完成即停 |
-| 库存查询 | `scripts/aoqi-inventory.py` | 只读按官方经验果目录一次查全账号全部经验果库存；单项读取失败显式报错，不把读取失败或单一 id 当作「没有」 |
-| 专项选择 | `scripts/aoqi-source-scan.py`、`scripts/aoqi-source-pareto.py`、`scripts/aoqi-stargod-scan.py`、`scripts/aoqi-stargod-pareto.py` | 面向源兽神觉与星神任选，只读采集账号实际状态并计算候选帕累托前沿 |
-| 活动与整理 | `scripts/aoqi-activity.py`、`scripts/aoqi-reback-exchange-plan.py`、`scripts/aoqi-reback-exchange-apply.py`、`scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-newbietraining.py`、`scripts/aoqi-newbietraining-lineup.py`、`scripts/aoqi-pet-organize.py` | 活动只读预览、已批准任务契约内的奖励领取（回归兑换标注开启进化/直接获得及前置状态）；回归兑换只读可行组合规划（排除未满足前置与未知类型）；回归兑换与进化写接口包装（默认只读，`--apply` 前刷新拥有状态、逐笔走 `kind:select` 门禁并回读校验）；月福利中心商店接口包装（默认只读，`--apply` 前刷新拥有状态、逐笔走 `kind:select` 门禁并回读校验）；主线「逐梦之途」活动接口包装（`1034_2_*`，默认只读预览，支持 `--op claimable` 可领奖励扫描、`--op claim-tasks` 批量领取预览与 `--op auto-challenge` 按地图/节点自动推进：快速通过失败回退实战、开宝箱并领取节点奖励；可选离线阵容候选文件在战斗失败时轮换阵型，助力关快速通过失败后走 1034_2_7 合并当前阵型的实战，并正确解析战斗回包 `br` 胜负，每完成一小关/领奖/失败换阵向 stderr 输出带耗时进度，节点奖励编号自动解析为精灵名称与获取方式；`--op set-formation` 可恢复指定阵型，`--apply` 需用户原话并写后回读）；逐梦之途离线阵容候选算法（只读，按战力与属性克制打分生成九槽位候选阵，支持召唤搭档 7 人阵）；按时代整理精灵背包与仓库 |
-| 候选与领取核验 | `scripts/aoqi-challenge-candidates.py`、`scripts/aoqi-claim-check.py`、`scripts/aoqi-claim-apply.py`、`scripts/fetch_h5_evo_config.py` | 离线筛选可获取精灵候选；对直接领取候选调用活动只读 getInfo 核验真实领取条件，并结合官方进化配置与账号缓存标明前置形态、是否可进化继承或只能直接领取1级；领取接口默认只读预览，显式 `--apply --activities --user-said` 才按官方 `1022_1` 协议领取或放入进化，前置在仓库时先取回背包，逐只发送、失败即停并回读活动状态与背包/仓库校验 |
-| 挑战闭环 | `scripts/aoqi-challenge.py` | 只读预览挑战计划与指纹，用户明确确认后按计划单次发送，不循环刷关、不自动重试 |
-| 模拟画像导出 | `scripts/aoqi-sim-profile.py` | 从培养与星神快照导出模拟器所需的面板、星神、星轨、元魂等阶、非面板效果与审计元数据 |
+| 场景 | 入口 |
+| --- | --- |
+| 登录扫描、缓存刷新与接口调用 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
+| 可视化操作与任务契约门禁 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
+| 培养状态扫描、单只培养与帕累托自动培养 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
+| 源兽/星神专项选择与库存查询 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
+| 活动领取、回归兑换、月福利与逐梦之途 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
+| 挑战闭环、候选核验与模拟画像导出 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
+| 图鉴归档、进化配置与数据校验入口 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
 
-账号操作遵循「先预览、再确认、后写入」：默认只读，任何写接口都必须有用户明确指令或已批准任务契约；遇到顶号、掉线或异常页面立即停止；活动入口只走用户点名的具体入口，不探索式点击。
+账号操作遵循「先预览、再确认、后写入」：默认只读，任何写接口都必须有用户明确指令或已批准任务契约；遇到顶号、掉线或异常页面立即停止；活动入口只走用户点名的具体入口，不探索式点击。逐脚本的协议、参数、写操作约束和对应测试统一维护在[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md)，`README.md` 不再重复维护长表。
 
 ### 离线战斗模拟与布阵求解
 

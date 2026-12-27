@@ -263,6 +263,15 @@ def index_inventory_violations(root: str) -> list[str]:
     return out
 
 
+
+def readme_index_link_violations(root: str) -> list[str]:
+    """README 只做场景入口，必须链接到唯一的脚本索引文档。"""
+    readme = read_text(os.path.join(root, "README.md"))
+    if "skills/aoqi-guide/references/scripts-index.md" not in readme:
+        return ["README.md 未链接脚本与目录索引：skills/aoqi-guide/references/scripts-index.md"]
+    return []
+
+
 def check_repo(root: str = ROOT) -> list[str]:
     files = list_tracked_files(root)
     violations: list[str] = []
@@ -271,6 +280,7 @@ def check_repo(root: str = ROOT) -> list[str]:
     violations.extend(doc_inventory_violations(root, files))
     violations.extend(test_inventory_violations(root))
     violations.extend(index_inventory_violations(root))
+    violations.extend(readme_index_link_violations(root))
     return violations
 
 
