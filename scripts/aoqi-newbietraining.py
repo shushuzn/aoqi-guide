@@ -720,12 +720,14 @@ def run_auto_challenge(
     max_lineup_tries: int | None = None,
     battle_interval_ms: int = 0,
     battle_retry_limit: int = 3,
+    progress_cb: Any = None,
 ) -> dict[str, Any]:
     """按地图/节点顺序推进逐梦之途：优先快速通过，失败则实战，完成后领节点奖励。
 
     可选传入 lineup_candidates（9 槽阵型串列表）：首次进入战斗前写入候选 0，
     战斗失败时依次切换到下一候选重试同一小关；无候选时保持原阵型、失败即停。
     """
+    started_at = time.time()
     initial = client.eval(build_js(None, False, wait_ms))
     raw = initial.get("before") if isinstance(initial, dict) else None
     before_raw = raw
@@ -741,6 +743,7 @@ def run_auto_challenge(
         "maxLineupTries": max_tries if candidates else 0,
         "plan": build_auto_plan(raw, stages, maps),
         "steps": [],
+        "progress": [],
         "stopReason": None,
         "errors": [],
     }
@@ -752,6 +755,31 @@ def run_auto_challenge(
         out["ok"] = True
         out["stopReason"] = "preview"
         return out
+
+    def emit(message: str, **fields: Any) -> None:
+        rec = {
+            "elapsedSec": round(time.time() - started_at, 1),
+            "message": message,
+            **fields,
+        }
+        out["progress"].append(rec)
+        if callable(progress_cb):
+            try:
+                progress_cb(rec)
+            except Exception:
+                pass
+
+    def current_lineup_ps() -> str | None:
+        if current_lineup_idx is None or current_lineup_idx < 0 or current_lineup_idx >= len(candidates):
+            return None
+        return candidates[current_lineup_idx]
+
+    def emit_level_cleared(map_id: int, node: dict[str, Any], node_id: int, prog_after: int, total: int, method: str, **fields: Any) -> None:
+        emit(
+            f"完成 地图{map_id} 节点{node_id}「{node.get('name') or ''}」第 {prog_after}/{total} 关（{method}），阵容={current_lineup_ps() or '当前阵型'}",
+            event="level-cleared", mapId=map_id, nodeId=node_id, level=prog_after, totalLevels=total,
+            method=method, lineup=current_lineup_ps(), **fields,
+        )
 
     def cell(value: Any) -> int | None:
         try:
@@ -892,6 +920,7 @@ def run_auto_challenge(
                     changed = True
                     if val.get("ok") and new_prog > prog:
                         prog = new_prog
+                        emit_level_cleared(map_id, node, node_id, prog, len(levels), "open-box")
                         continue
                     stop("open-box-failed", f"地图 {map_id} 节点 {node_id} 宝箱开启失败：{response_error(val.get('response'))}")
                     break
@@ -905,6 +934,7 @@ def run_auto_challenge(
                     new_prog = map_progress(raw, map_id, idx)
                     if val.get("ok") and new_prog > prog:
                         prog = new_prog
+                        emit_level_cleared(map_id, node, node_id, prog, len(levels), "quick-pass")
                         continue
                     resp = val.get("response") if isinstance(val.get("response"), dict) else {}
                     code = cell(resp.get("r"))
@@ -931,6 +961,7 @@ def run_auto_challenge(
                             if val2.get("ok") and win_code == 0 and new_prog2 > prog:
                                 prog = new_prog2
                                 lineup_attempts = 0
+                                emit_level_cleared(map_id, node, node_id, prog, len(levels), battle_op, battleWin=0, battleId=br.get("bi"))
                                 break
                             if not br:
                                 # 没有 br 说明不是已结算的战斗（例如挑战太频繁/回包异常），不轮换阵容，退避后同阵重试。
@@ -946,6 +977,7 @@ def run_auto_challenge(
                             if candidates:
                                 next_idx = (current_lineup_idx if current_lineup_idx is not None else 0) + 1
                                 if next_idx < len(candidates) and lineup_attempts < max_tries:
+                                    emit(f"{reason}，切换阵容候选 {next_idx + 1}/{len(candidates)}", event="battle-lost", mapId=map_id, nodeId=node_id, level=prog + 1, lineup=current_lineup_ps())
                                     if apply_lineup(next_idx):
                                         continue
                                     stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
@@ -969,6 +1001,7 @@ def run_auto_challenge(
                     new_prog = map_progress(raw, map_id, idx)
                     if val.get("ok") and new_prog > prog:
                         prog = new_prog
+                        emit_level_cleared(map_id, node, node_id, prog, len(levels), "quick-pass")
                         continue
                     # 快速通过失败：走 1034_2_7 通行证/助力挑战，payload 需合并当前阵型 toServerObj()。
                     lineup_attempts = 0
@@ -991,6 +1024,7 @@ def run_auto_challenge(
                         if val2.get("ok") and win_code == 0 and new_prog2 > prog:
                             prog = new_prog2
                             lineup_attempts = 0
+                            emit_level_cleared(map_id, node, node_id, prog, len(levels), "try-use-pass", battleWin=0, battleId=br.get("bi"))
                             break
                         if not br:
                             not_settled_attempts += 1
@@ -1005,6 +1039,7 @@ def run_auto_challenge(
                         if candidates:
                             next_idx = (current_lineup_idx if current_lineup_idx is not None else 0) + 1
                             if next_idx < len(candidates) and lineup_attempts < max_tries:
+                                emit(f"{reason}，切换阵容候选 {next_idx + 1}/{len(candidates)}", event="battle-lost", mapId=map_id, nodeId=node_id, level=prog + 1, lineup=current_lineup_ps())
                                 if apply_lineup(next_idx):
                                     continue
                                 stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
@@ -1035,6 +1070,10 @@ def run_auto_challenge(
                     if not passed:
                         stop("pass-reward-failed", f"地图 {map_id} 节点 {node_id} 通关奖励领取失败：{response_error(val.get('response'))}")
                         break
+                    emit(
+                        f"完成 地图{map_id} 节点{node_id}「{node.get('name') or ''}」并领取通关奖励",
+                        event="node-reward", mapId=map_id, nodeId=node_id, finishBonus=node.get("finishBonus"),
+                    )
                 else:
                     stop("node-not-passed", f"地图 {map_id} 节点 {node_id} 小关已打完但节点未标记通关")
                     break
@@ -1051,6 +1090,8 @@ def run_auto_challenge(
     for st in out["steps"]:
         key = str(st.get("op"))
         out["stepCounts"][key] = out["stepCounts"].get(key, 0) + 1
+    if out.get("stopReason"):
+        emit(f"已停止：{out.get('stopReason')} {('；'.join(str(x) for x in (out.get('errors') or [])))[:300]}", event="stopped", stopReason=out.get("stopReason"))
     out["failedStepCount"] = sum(1 for st in out["steps"] if not st.get("ok"))
     battle_ops = ("challenge", "challenge-boss", "try-use-pass")
     out["battleCount"] = sum(1 for st in out["steps"] if st.get("op") in battle_ops)
@@ -1157,6 +1198,8 @@ def summarize_auto(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None 
             "lingchuBattlePower": after.get("lingchuBattlePower"),
         },
         "lastSteps": steps[-20:],
+        "progressCount": len(val.get("progress") or []),
+        "lastProgress": (val.get("progress") or [])[-10:],
         "out": val.get("out"),
         "elapsedSec": val.get("elapsedSec"),
     }
@@ -1259,10 +1302,14 @@ def main(argv: list[str] | None = None) -> int:
     started = time.time()
     with client:
         if args.op == "auto-challenge":
+            def _progress_printer(rec: dict[str, Any]) -> None:
+                print(f"[progress +{rec.get('elapsedSec')}s] {rec.get('message')}", file=sys.stderr, flush=True)
+
             val = run_auto_challenge(
                 client, stages or {}, maps, apply=bool(args.apply), wait_ms=args.wait_ms,
                 lineup_candidates=lineup_candidates, max_lineup_tries=max_lineup_tries,
                 battle_interval_ms=args.battle_interval_ms, battle_retry_limit=args.battle_retry_limit,
+                progress_cb=_progress_printer,
             )
         elif args.op == "set-formation":
             res = client.eval(build_formation_js(

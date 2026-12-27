@@ -242,15 +242,23 @@ def test_run_auto_challenge_fallback_and_pass_reward():
             return {"ok": ok, "applied": True, "payload": act.get("payload"), "before": before,
                     "response": resp, "after": dict(state), "errors": [] if ok else ["write failed"]}
 
+    progress_events = []
     old_build_js = mod.build_js
     mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
     try:
-        out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000)
+        out = mod.run_auto_challenge(
+            FakeClient(), stages, [1], apply=True, wait_ms=1000,
+            progress_cb=lambda rec: progress_events.append(rec),
+        )
     finally:
         mod.build_js = old_build_js
     assert out["ok"] is True, out
     assert calls == ["quick-pass", "challenge", "pass-reward"], calls
     assert out["battleCount"] == 1 and out["battleWinCount"] == 1
+    messages = [e["message"] for e in progress_events]
+    assert any("完成 地图1 节点1「测试节点」第 1/1 关（challenge）" in m for m in messages), messages
+    assert any("并领取通关奖励" in m for m in messages), messages
+    assert [e["event"] for e in progress_events] == ["level-cleared", "node-reward"], progress_events
     assert out["after"]["m1"] == [True] and out["after"]["ps"] == [1]
     # 预览不得发出任何写请求
     class NoWriteClient:
@@ -421,6 +429,7 @@ def test_run_auto_challenge_lineup_rotation():
     lost_steps = [st for st in out["steps"] if st.get("op") == "challenge-boss" and st.get("battleWin") == 1]
     assert lost_steps and lost_steps[0]["ok"] is True and lost_steps[0]["error"] is None
     assert out["stepCounts"].get("set-formation") == 2
+    assert any(e.get("event") == "battle-lost" and "切换阵容候选 2/2" in e.get("message", "") for e in out["progress"])
     # 单候选失败后必须停住并报告 battle-lost，不能误报 challenge-failed / server $。
     state2 = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
 
