@@ -112,6 +112,45 @@ def test_parse_state_and_errors():
     print("  ok  状态解析与错误码映射")
 
 
+def test_task_config_and_claim_plan():
+    mod = load_mod()
+    tasks = mod.load_task_config()
+    assert len(tasks) == 47
+    assert tasks[3]["desc"] == "2只精灵达到120级"
+    assert tasks[3]["rewardText"] == "经验*1000000"
+    plan = mod.build_claim_plan(SAMPLE_RAW, tasks)
+    ids = [x["taskId"] for x in plan]
+    assert ids == [4, 43], ids
+    assert plan[0]["rewardText"] == "经验*1000000"
+    assert plan[0]["progressText"] == "1/1"
+    # 已领取和未达标都不应进入计划
+    claimed = dict(SAMPLE_RAW, tr=[4])
+    assert [x["taskId"] for x in mod.build_claim_plan(claimed, tasks)] == [43]
+    incomplete = dict(SAMPLE_RAW, tk4="0:1")
+    assert [x["taskId"] for x in mod.build_claim_plan(incomplete, tasks)] == [43]
+    st = mod.parse_state(SAMPLE_RAW, tasks)
+    assert st["claimableCount"] == 2
+    assert st["claimableRewardSummary"] == {"经验*1000000": 2}
+    assert st["claimedTaskIds"] == []
+    assert mod.build_action("claimable")["cmd"] == "1034_2_0"
+    assert mod.build_action("claim-tasks")["batch"] is True
+    print("  ok  任务配置、可领奖励计划与汇总")
+
+
+def test_claim_tasks_js_and_gate():
+    mod = load_mod()
+    js = mod.build_claim_tasks_js([3, 4, 43], 5000)
+    assert "1034_2_21" in js and '"taskIds": [3, 4, 43]' in js
+    assert "1034_2_0" in js and "freshCi" in js
+    try:
+        mod.main(["--op", "claim-tasks", "--apply"])
+    except SystemExit as e:
+        assert "--user-said" in str(e)
+    else:
+        raise AssertionError("批量领取缺少 --user-said 应拒绝执行")
+    print("  ok  批量领取 JS 模板与写入门禁")
+
+
 def test_build_js_and_safety():
     mod = load_mod()
     a = mod.build_action("pass-reward", map_id=1, node=4, ci="777")
@@ -142,6 +181,8 @@ def main():
     test_constants_and_commands()
     test_build_action_payloads()
     test_parse_state_and_errors()
+    test_task_config_and_claim_plan()
+    test_claim_tasks_js_and_gate()
     test_build_js_and_safety()
     print("aoqi-newbietraining tests passed")
 
