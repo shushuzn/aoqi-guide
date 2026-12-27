@@ -361,6 +361,80 @@ def test_run_rounds_single_round_default_and_action_cap():
     print("  ok  多轮模式尊重单轮与跨轮动作上限")
 
 
+class MultiPareto:
+    def analyze(self, state):
+        return {
+            "frontier": [{"petId": 9, "nextActions": [{"op": "levelup"}]}],
+            "allRecords": [
+                {"petId": 9, "raceId": 1, "name": "前沿精灵", "nextActions": [{"op": "levelup"}]},
+                {"petId": 246, "raceId": 2, "name": "目标精灵", "nextActions": [{"op": "levelup"}]},
+            ],
+        }
+
+    def state_freshness(self, state, max_age):
+        return {}
+
+
+def test_pet_ids_filter_progress_and_action_callback():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_petids", "aoqi-cultivate-pareto-auto.py")
+    cult = FakeCult()
+    seen_progress, actions_done = [], []
+    state = {"pets": [{"id": 9, "name": "前沿精灵"}, {"id": 246, "name": "目标精灵"}]}
+    out = mod.run_auto(object(), cult, MultiPareto(), state, apply=True,
+                       settle_seconds=0, max_actions=5, pet_ids=[246],
+                       progress=seen_progress.append, on_action=lambda: actions_done.append(1))
+    assert out["frontierPetIds"] == [246]
+    assert out["actionCount"] == 1
+    assert [c[1] for c in cult.calls] == [246] * len(cult.calls)
+    assert len(seen_progress) == len(out["actions"]) and seen_progress[0]["petId"] == 246
+    assert len(actions_done) == len(out["actions"])
+    try:
+        mod.run_auto(object(), cult, MultiPareto(), state, apply=True,
+                     settle_seconds=0, max_actions=5, pet_ids=[999])
+        raise AssertionError("不存在的目标精灵应报错")
+    except ValueError as exc:
+        assert "999" in str(exc)
+    print("  ok  指定精灵过滤、逐步进度与动作回调")
+
+
+def test_stop_signal_saves_partial_checkpoint():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_stop", "aoqi-cultivate-pareto-auto.py")
+    cult = FakeCult()
+    cult.left = 10
+    stop = {"flag": False}
+    checkpoints = []
+
+    def on_progress(entry):
+        if entry.get("applied"):
+            stop["flag"] = True
+
+    out = mod.run_rounds(FakeClient(), cult, MultiPareto(), FakeScan(), ["灵初"],
+                         apply=True, settle_seconds=0, max_actions=10, max_rounds=0,
+                         pet_ids=[246], progress=on_progress,
+                         checkpoint=lambda part: checkpoints.append(part),
+                         should_stop=lambda: stop["flag"])
+    assert out["interrupted"] is True
+    assert out["actionCount"] == 1
+    assert any("终止信号" in r for r in out["stopReasons"])
+    assert checkpoints and checkpoints[-1]["partial"] is True
+    assert checkpoints[-1]["actionCount"] == 1
+    assert len(checkpoints[-1]["actions"]) == 1
+    print("  ok  终止信号在当前动作后停止并保存检查点")
+
+
+def test_write_json_atomic(tmp_path=None):
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_atomic", "aoqi-cultivate-pareto-auto.py")
+    import json
+    import tempfile
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "out.json")
+    mod.write_json_atomic(path, {"ok": True, "n": 1})
+    with open(path, encoding="utf-8") as fh:
+        assert json.load(fh) == {"ok": True, "n": 1}
+    assert not os.path.exists(path + ".tmp")
+    print("  ok  结果 JSON 原子写入")
+
+
 def main():
     test_auto_applies_until_blocked_and_respects_apply_flag()
     test_auto_honors_max_actions()
@@ -373,6 +447,9 @@ def main():
     test_stargod_uses_snapshot_and_skips_max_slots()
     test_run_rounds_reuses_session_and_blocked_cache()
     test_run_rounds_single_round_default_and_action_cap()
+    test_pet_ids_filter_progress_and_action_callback()
+    test_stop_signal_saves_partial_checkpoint()
+    test_write_json_atomic()
     print("全部通过 ✓")
 
 

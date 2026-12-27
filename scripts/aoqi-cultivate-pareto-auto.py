@@ -16,6 +16,7 @@ import argparse
 import importlib.util
 import json
 import os
+import signal
 import sys
 import time
 
@@ -31,6 +32,23 @@ def load_mod(name: str, filename: str):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+class CultivationInterrupted(Exception):
+    """用户终止信号在当前动作边界触发，用于保留已完成动作的结果。"""
+
+
+def write_json_atomic(path: str, data: dict) -> None:
+    """原子写结果 JSON，避免进程被终止时留下半截文件。"""
+    out_path = os.path.abspath(path)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    tmp_path = out_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+        fh.write("\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp_path, out_path)
 
 
 def compact_result(op: str, pet_id: int, res: dict) -> dict:
@@ -176,12 +194,23 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
              settle_seconds: float = 0.8, timeout_ms: int = 20000,
              max_actions: int = 150, max_talent_per_pet: int = 5,
              max_loops_per_op: int = 20, log: list | None = None,
-             blocked_cache: dict[str, str] | None = None) -> dict:
+             blocked_cache: dict[str, str] | None = None,
+             pet_ids: list[int] | None = None,
+             progress=None, should_stop=None, on_action=None) -> dict:
     actions_log = log if log is not None else []
     if blocked_cache is None:
         blocked_cache = {}
     result = pareto.analyze(state)
-    frontier = result.get("priorityFrontier") or result.get("frontier") or []
+    if pet_ids:
+        wanted = [int(x) for x in pet_ids]
+        all_records = result.get("allRecords") or result.get("frontier") or []
+        by_pid = {int(r.get("petId") or 0): r for r in all_records if isinstance(r, dict)}
+        missing = [pid for pid in wanted if pid not in by_pid]
+        if missing:
+            raise ValueError(f"指定精灵不在培养分析记录中：{missing}")
+        frontier = [by_pid[pid] for pid in wanted]
+    else:
+        frontier = result.get("priorityFrontier") or result.get("frontier") or []
     raw_pets = {
         int(p.get("id") or 0): p for p in state.get("pets") or []
         if isinstance(p, dict) and int(p.get("id") or 0) > 0
@@ -194,6 +223,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
 
     def do(op, pet_id, fn, cache_key: str | None = None):
         nonlocal action_count, skipped_blocked
+        if should_stop and should_stop():
+            raise CultivationInterrupted()
         if action_count >= max_actions:
             return None
         key = cache_key or f"{op}:{pet_id}"
@@ -208,6 +239,10 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             entry = {"op": op, "petId": pet_id, "ok": False, "applied": False,
                      "errors": [f"异常：{exc}"]}
             actions_log.append(entry)
+            if progress:
+                progress(entry)
+            if on_action:
+                on_action()
             return entry
         entry = compact_result(op, pet_id, res)
         actions_log.append(entry)
@@ -215,6 +250,10 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             action_count += 1
         elif is_cacheable_block_error(entry.get("errors")):
             blocked_cache[key] = str((entry.get("errors") or [""])[0])[:200]
+        if progress:
+            progress(entry)
+        if on_action:
+            on_action()
         return entry
 
     def reached_limit() -> bool:
@@ -226,9 +265,13 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             return True
         return False
 
-    for rec in frontier:
+    interrupted = False
+    try:
+      for rec in frontier:
         if reached_limit():
             break
+        if should_stop and should_stop():
+            raise CultivationInterrupted()
         pid = int(rec["petId"])
         raw_pet = raw_pets.get(pid) or {}
         ops = [a.get("op") for a in rec.get("nextActions") or []]
@@ -394,9 +437,13 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 break
         if reached_limit():
             break
+    except CultivationInterrupted:
+        interrupted = True
+        stop_reasons.append("收到终止信号，已保存已完成动作的结果")
 
     return {
         "ok": True,
+        "interrupted": interrupted,
         "applied": bool(apply),
         "frontierCount": len(frontier),
         "frontierPetIds": [int(r["petId"]) for r in frontier],
@@ -411,14 +458,17 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
 
 def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = False,
                settle_seconds: float = 0.8, timeout_ms: int = 20000,
-               max_actions: int = 150, max_talent_per_pet: int = 5,
+               max_actions: int = 20, max_talent_per_pet: int = 5,
                max_loops_per_op: int = 20, max_scan_age_minutes: float = 5.0,
-               max_rounds: int = 1) -> dict:
+               max_rounds: int = 1, pet_ids: list[int] | None = None,
+               progress=None, checkpoint=None, should_stop=None) -> dict:
     """复用同一登录会话连续执行多轮“实时扫描 → 帕累托前沿 → 培养”。
 
     max_rounds=1 保持单轮行为；max_rounds=0 表示直到某轮没有实际写入（材料耗尽/
     培养完毕/全部被阻断）或达到动作上限，最多 20 轮。轮间共享 blocked_cache，
     同一会话内重复遇到的材料不足/已满级等阻断不再重复调用接口探测。
+    progress(entry) 在每个动作后实时回调；checkpoint(partial) 在每个动作后保存
+    可恢复的部分结果；should_stop() 在动作边界检查终止信号。
     """
     if max_rounds < 0:
         raise ValueError("max_rounds 不能小于 0")
@@ -433,7 +483,32 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
     total_skipped = 0
     last_res: dict = {}
     collected_at = ""
+    interrupted = False
+
+    def make_result(rounds: list[dict], actions: list, reasons: list[str], *, partial: bool = False) -> dict:
+        return {
+            "ok": True,
+            "interrupted": bool(interrupted),
+            "partial": bool(partial),
+            "applied": bool(apply),
+            "collectedAt": collected_at,
+            "frontierCount": last_res.get("frontierCount", 0),
+            "frontierPetIds": last_res.get("frontierPetIds") or [],
+            "actionCount": total_actions + sum(1 for a in actions[len(combined_actions):] if a.get("applied"))
+            if partial else total_actions,
+            "skippedBlocked": total_skipped,
+            "blockedCacheSize": len(blocked_cache),
+            "roundCount": len(rounds),
+            "rounds": rounds,
+            "actions": actions,
+            "stopReasons": reasons,
+        }
+
     for round_index in range(1, hard_round_cap + 1):
+        if should_stop and should_stop():
+            interrupted = True
+            stop_reasons = merge_stop_reasons(stop_reasons, ["收到终止信号，已保存已完成动作的结果"])
+            break
         state = client.eval(scan.build_scan_js(eras, 0))
         state["schema"] = "aoqi-cultivation-state/1"
         state["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -447,27 +522,58 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
         if remaining <= 0:
             stop_reasons = merge_stop_reasons(stop_reasons, [f"达到动作上限 {max_actions}"])
             break
+        current_actions: list = []
+
+        def _on_action():
+            if not checkpoint:
+                return
+            applied_now = sum(1 for a in current_actions if a.get("applied"))
+            current_round = {
+                "round": round_index,
+                "collectedAt": collected_at,
+                "frontierCount": last_res.get("frontierCount", 0),
+                "actionCount": applied_now,
+                "attemptCount": len(current_actions),
+                "partial": True,
+            }
+            partial = make_result(
+                round_summaries + [current_round],
+                combined_actions + list(current_actions),
+                stop_reasons,
+                partial=True,
+            )
+            try:
+                checkpoint(partial)
+            except Exception as exc:
+                print(f"[进度] 保存检查点失败：{exc}", file=sys.stderr, flush=True)
+
         res = run_auto(client, cult, pareto, state, apply=apply,
                        settle_seconds=settle_seconds, timeout_ms=timeout_ms,
                        max_actions=remaining, max_talent_per_pet=max_talent_per_pet,
-                       max_loops_per_op=max_loops_per_op, blocked_cache=blocked_cache)
+                       max_loops_per_op=max_loops_per_op, blocked_cache=blocked_cache,
+                       log=current_actions, pet_ids=pet_ids, progress=progress,
+                       should_stop=should_stop, on_action=_on_action if checkpoint else None)
         last_res = res
         round_actions = int(res.get("actionCount") or 0)
         round_skipped = int(res.get("skippedBlocked") or 0)
         total_actions += round_actions
         total_skipped += round_skipped
-        combined_actions.extend(res.get("actions") or [])
+        combined_actions.extend(current_actions)
         round_summaries.append({
             "round": round_index,
             "collectedAt": state["collectedAt"],
             "frontierCount": res.get("frontierCount", 0),
             "actionCount": round_actions,
-            "attemptCount": len(res.get("actions") or []),
+            "attemptCount": len(current_actions),
             "skippedBlocked": round_skipped,
             "skippedByOp": res.get("skippedByOp") or {},
             "stopReasons": res.get("stopReasons") or [],
+            "interrupted": bool(res.get("interrupted")),
         })
         stop_reasons = merge_stop_reasons(stop_reasons, res.get("stopReasons"))
+        if res.get("interrupted"):
+            interrupted = True
+            break
         if not apply:
             break
         if round_actions == 0:
@@ -480,20 +586,7 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
         if max_rounds == 0 and round_index >= hard_round_cap:
             stop_reasons = merge_stop_reasons(stop_reasons, [f"达到连续轮次硬上限 {hard_round_cap}"])
             break
-    return {
-        "ok": True,
-        "applied": bool(apply),
-        "collectedAt": collected_at,
-        "frontierCount": last_res.get("frontierCount", 0),
-        "frontierPetIds": last_res.get("frontierPetIds") or [],
-        "actionCount": total_actions,
-        "skippedBlocked": total_skipped,
-        "blockedCacheSize": len(blocked_cache),
-        "roundCount": len(round_summaries),
-        "rounds": round_summaries,
-        "actions": combined_actions,
-        "stopReasons": stop_reasons,
-    }
+    return make_result(round_summaries, combined_actions, stop_reasons)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -506,7 +599,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--apply", action="store_true", help="真正调用写接口；不传则只做只读遍历")
     ap.add_argument("--settle", type=float, default=0.8, help="写入后回读等待秒数")
     ap.add_argument("--timeout-ms", type=int, default=20000, help="单次接口等待超时（毫秒）")
-    ap.add_argument("--max-actions", type=int, default=150, help="最多写入动作数（跨轮累计）")
+    ap.add_argument("--max-actions", type=int, default=20, help="最多写入动作数（跨轮累计，默认 20，建议短批次）")
+    ap.add_argument("--pet-ids", help="只培养指定精灵实例 id，逗号分隔（默认按帕累托前沿顺序）")
     ap.add_argument("--rounds", type=int, default=1,
                     help="复用同一登录会话连续扫描培养的轮数；1=只跑一轮，0=直到某轮无写入（硬上限 20 轮）")
     ap.add_argument("--max-talent-per-pet", type=int, default=5, help="单只精灵最多金币天赋尝试次数")
@@ -519,6 +613,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    pet_ids = None
+    if args.pet_ids:
+        try:
+            pet_ids = [int(x.strip()) for x in args.pet_ids.replace("，", ",").split(",") if x.strip()]
+        except ValueError:
+            print("错误：--pet-ids 必须是逗号分隔的整数实例 id", file=sys.stderr)
+            return 2
+        if not pet_ids:
+            print("错误：--pet-ids 不能为空", file=sys.stderr)
+            return 2
     cult = load_mod("aoqi_cultivate_auto_cult", "aoqi-cultivate.py")
     pareto = load_mod("aoqi_cultivate_auto_pareto", "aoqi-cultivate-pareto.py")
     scan = load_mod("aoqi_cultivate_auto_scan", "aoqi-cultivation-scan.py")
@@ -531,6 +635,56 @@ def main(argv: list[str] | None = None) -> int:
     if args.rounds < 0:
         print("错误：--rounds 不能小于 0", file=sys.stderr)
         return 2
+
+    stop_flag = {"requested": False}
+    started = time.monotonic()
+
+    def _handle_signal(signum, _frame):
+        if not stop_flag["requested"]:
+            print(f"[进度 +{time.monotonic() - started:.1f}s] 收到终止信号 {signum}，当前动作完成后停止并保存部分结果",
+                  file=sys.stderr, flush=True)
+        stop_flag["requested"] = True
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, _handle_signal)
+        except (ValueError, OSError):
+            pass
+
+    def _progress(entry: dict):
+        op = entry.get("op")
+        pid = entry.get("petId")
+        if entry.get("applied"):
+            status = "写入成功"
+        elif entry.get("skipped"):
+            status = "缓存跳过"
+        elif args.apply and not entry.get("ok"):
+            status = "阻断"
+        elif not args.apply and entry.get("ok"):
+            status = "预览可执行"
+        else:
+            status = "未写入"
+        delta = entry.get("delta")
+        extra = f" 变化={json.dumps(delta, ensure_ascii=False)}" if delta else ""
+        after = entry.get("afterBattlePower")
+        if after:
+            extra += f" 战力={after}"
+        err = "；".join(str(x) for x in (entry.get("errors") or []))[:160]
+        line = f"[进度 +{time.monotonic() - started:.1f}s] {op} 精灵={pid} {status}{extra}"
+        if err:
+            line += f" | {err}"
+        print(line, file=sys.stderr, flush=True)
+
+    checkpoint_counter = {"n": 0}
+
+    def _checkpoint(partial: dict):
+        checkpoint_counter["n"] += 1
+        data = dict(partial)
+        data["checkpoint"] = True
+        data["checkpointIndex"] = checkpoint_counter["n"]
+        data["elapsedSec"] = round(time.monotonic() - started, 2)
+        write_json_atomic(args.out, data)
+
     try:
         with client:
             res = run_rounds(client, cult, pareto, scan, eras, apply=args.apply,
@@ -539,19 +693,23 @@ def main(argv: list[str] | None = None) -> int:
                              max_talent_per_pet=args.max_talent_per_pet,
                              max_loops_per_op=args.max_loops_per_op,
                              max_scan_age_minutes=args.max_scan_age_minutes,
-                             max_rounds=args.rounds)
-    except RuntimeError as exc:
+                             max_rounds=args.rounds, pet_ids=pet_ids,
+                             progress=_progress, checkpoint=_checkpoint,
+                             should_stop=lambda: bool(stop_flag["requested"]))
+    except (RuntimeError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
+    res["checkpoint"] = False
+    res["elapsedSec"] = round(time.monotonic() - started, 2)
+    res["checkpointsWritten"] = checkpoint_counter["n"]
     out_path = os.path.abspath(args.out)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as fh:
-        json.dump(res, fh, ensure_ascii=False, indent=1)
-        fh.write("\n")
+    write_json_atomic(out_path, res)
     print(json.dumps({"frontierCount": res["frontierCount"], "actionCount": res["actionCount"],
                       "skippedBlocked": res.get("skippedBlocked", 0),
-                      "roundCount": res.get("roundCount", 0), "out": out_path}, ensure_ascii=False))
-    return 0
+                      "roundCount": res.get("roundCount", 0),
+                      "interrupted": bool(res.get("interrupted")),
+                      "elapsedSec": res["elapsedSec"], "out": out_path}, ensure_ascii=False))
+    return 130 if res.get("interrupted") else 0
 
 
 if __name__ == "__main__":
