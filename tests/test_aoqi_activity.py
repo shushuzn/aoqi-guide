@@ -40,6 +40,14 @@ def test_rules_sanity():
         assert [o["rewardType"] for o in mod.QJFK_REWARDS[idx]["options"]] == ["Strengthen", "Strengthen"]
     assert len(mod.QJFK_PUT_RACE_IDS) == 79 and len(set(mod.QJFK_PUT_RACE_IDS)) == 79
     assert 7067 in mod.QJFK_PUT_RACE_IDS and 7115 in mod.QJFK_PUT_RACE_IDS
+    assert mod.YP_DRAW_ACT_ID == 5906 and mod.YP_DRAW_RECEIVE_BI == 4
+    assert [r["index"] for r in mod.YP_DRAW_REWARDS] == list(range(1, 8))
+    assert mod.YP_FORGE_ACT_ID == 5930 and len(mod.YP_FORGE_REWARDS) == 8
+    assert mod.YP_PREORDER_ACT_ID == 5942 and len(mod.YP_PREORDER_ROUNDS) == 2
+    assert mod.YP_PREORDER_ROUNDS[1]["bonusIds"] == [5, 6, 7, 8]
+    assert len(mod.YP_PREORDER_NAMES) == 4
+    for name in ("yp-draw", "yp-forge", "yp-preorder"):
+        assert name in mod.SUPPORTED
     print("  ok  活动规则常量与红点快照一致")
 
 
@@ -59,6 +67,8 @@ def test_build_js_switches():
     assert "StrengthenComboItem" in preview
     assert "runQjfk" in preview and "runQjfkSelect" in preview
     assert "5920" in preview and "qjfkRewards" in preview
+    assert "runYpDraw" in preview and "runYpForge" in preview and "runYpPreorder" in preview
+    assert "5906" in preview and "5930" in preview and "5942" in preview
     apply = mod.build_activity_js(["bilibili"], True, 1200, 9000)
     assert '"apply":true' in apply or '"apply": true' in apply
     assert '"activities":["bilibili"]' in apply or '"activities": ["bilibili"]' in apply
@@ -198,6 +208,20 @@ def test_summarize():
                 "initial": {"coins": 869, "dailyGames": 4, "openedIndices": [0, 1, 2], "gainedIndices": [0, 1]},
                 "final": None,
             },
+            "yp-draw": {
+                "ok": True, "claimable": [], "claimed": [], "needsSelect": [],
+                "initial": {"tokens": 0, "totalDraws": 30, "weeklyCount": 30, "koiObtained": False, "pendingClaim": False},
+            },
+            "yp-forge": {
+                "ok": True, "claimable": [], "claimed": [], "needsSelect": [],
+                "initial": {"lowProgressRaw": 0, "highProgressRaw": {"p2_1": 0}, "myRank": 0},
+                "note": "试炼熔炉奖励领取需先通关对应关卡并处理 Strengthen 选择，当前只读展示进度与已领标记",
+            },
+            "yp-preorder": {
+                "ok": True, "claimable": [], "claimed": [], "needsSelect": [],
+                "initial": {"hadOrder": True, "totalOrders": 50915, "hadVote": True, "voteRound": 2,
+                            "voteOptions": [{"index": 0, "bi": 5, "name": "A", "ticket": 67406}]},
+            },
         },
         "errors": [],
     })
@@ -210,6 +234,9 @@ def test_summarize():
     assert preview["activities"]["qjfk"]["coins"] == 869
     assert preview["activities"]["qjfk"]["opened"] == [0, 1, 2]
     assert preview["activities"]["qjfk"]["needsSelect"][0]["name"] == "露弥安豪礼2选1"
+    assert preview["activities"]["yp-draw"]["readOnly"] is True and preview["activities"]["yp-draw"]["tokens"] == 0
+    assert preview["activities"]["yp-forge"]["lowProgressRaw"] == 0
+    assert preview["activities"]["yp-preorder"]["hadOrder"] is True and preview["activities"]["yp-preorder"]["voteRound"] == 2
     assert preview["activities"]["reback-collect"]["remaining"] == 2
     applied = mod.summarize({
         "ok": False,

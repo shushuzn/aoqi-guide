@@ -2,7 +2,8 @@
 """奥奇传说 H5 活动奖励只读预览与固定奖励领取接口包装。
 
 默认只做只读查询：接收当前账号的「五日目标 / 关注Bilibili / 回归豪礼签到 /
-回归豪礼收集奖励 / 年费团队送豪礼」状态，列出可领取项并写入仓库外 JSON。
+回归豪礼收集奖励 / 年费团队送豪礼 / 年费福利中心抽年费、试炼熔炉、年费预约」状态，
+列出可领取项并写入仓库外 JSON。
 只有显式 `--apply` 并点名 `--activities` 时才调用对应领取接口，相邻请求节流、
 任一步失败即停，最后重新查询状态逐项校验是否真的到账。
 
@@ -11,6 +12,9 @@
   第 3 天「指定精灵神运极品」或年费团队送豪礼 Strengthen 档位）只标记为
   `needsSelect`，不自动领取，必须另走 `aoqi-op-guard.py` 的 `kind: select`
   门禁与用户确认流程后再显式传 `--select-*` / `--qjfk-*` 参数领取。
+- 年费福利中心 TAB1 抽年费 `yp-draw`、TAB3 试炼熔炉 `yp-forge`、TAB4 年费预约
+  `yp-preorder` 只做只读状态预览，不自动抽奖、战斗、投票或领取；待领/待投票项
+  标记为 `needsSelect` 或只读进度。
 - 默认走已登录页面的 CDP；`--headless` 会另起登录并可能顶号，仅用户允许时使用。
 - 结果只写仓库外，禁止提交账号数据。
 """
@@ -27,7 +31,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
-SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "qjfk"]
+SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "qjfk",
+             "yp-draw", "yp-forge", "yp-preorder"]
 
 # 五日目标任务规则：来自官方 FiveDayGoalConfig（2026-12-25 版本）。
 # 只包含普通任务奖励（1-52，不含 46/47 的累计大奖）。
@@ -129,6 +134,52 @@ REBACK_ENHANCE_CANDIDATES = [
     6789, 6782, 6777, 6722, 6718, 6711, 6699, 6694, 6686, 6658, 6645, 6643,
     6639, 6631, 6623, 6621, 6618, 6612, 6603, 6575, 6567, 6558, 6553, 6547,
     6531, 6510, 6506, 6501, 6496, 6491, 6486, 6481, 6471,
+]
+
+# 年费福利中心其余在线 TAB 的官方配置（只读预览，不自动抽奖/战斗/投票）：
+# TAB1 抽年费 yearpay27tab1（ACT_ID 5906）；TAB3 禁忌的试炼熔炉 shilianronglufgui（ActId 5930）；
+# TAB4 2027年费预约 yearpaypreorder2024（ACTIVITY_ID 5942）。
+YP_DRAW_ACT_ID = 5906
+YP_DRAW_WEEK_MAX_GAIN = 30
+YP_DRAW_KOI_WEEK_LIMIT = 10
+YP_DRAW_RECEIVE_BI = 4
+YP_DRAW_STRENGTHEN_PARAMS = "92$1?4:1359:30"
+YP_DRAW_REWARDS = [
+    {"index": 1, "desc": "2027年费精灵", "rewardType": "Basic", "params": ""},
+    {"index": 2, "desc": "源兽碎片", "rewardType": "Material", "params": "4:1359:30", "guarantee": 30},
+    {"index": 3, "desc": "突破石", "rewardType": "Material", "params": "4:1350:38", "guarantee": 60},
+    {"index": 4, "desc": "指定A/S精灵源兽升1阶", "rewardType": "Strengthen", "params": "92$1", "guarantee": 100},
+    {"index": 5, "desc": "经验", "rewardType": "Material", "params": "140:1:1"},
+    {"index": 6, "desc": "金币", "rewardType": "Material", "params": "8:1:1"},
+    {"index": 7, "desc": "微灵星元", "rewardType": "Material", "params": "138:90:1"},
+]
+YP_FORGE_ACT_ID = 5930
+YP_FORGE_TOTAL_SEAL = 5
+YP_FORGE_LOW_STAGES = 8
+YP_FORGE_HIGH_STAGES = 5
+YP_FORGE_REWARDS = [
+    {"index": 1, "desc": "微灵星元*10000"},
+    {"index": 2, "desc": "神觉水晶*50"},
+    {"index": 3, "desc": "微灵星元*10000"},
+    {"index": 4, "desc": "神觉水晶*50"},
+    {"index": 5, "desc": "微灵星元*10000"},
+    {"index": 6, "desc": "神觉水晶*100"},
+    {"index": 7, "desc": "微灵星元*20000"},
+    {"index": 8, "desc": "红星碎片*10"},
+]
+YP_PREORDER_ACT_ID = 5942
+YP_PREORDER_ORDER_PRICE = 48
+YP_PREORDER_START_DATE = "20261218"
+YP_PREORDER_DEADLINE = "20261231"
+YP_PREORDER_ROUNDS = [
+    {"round": 1, "startDate": "20261218", "resultDate": "20261224", "bonusIds": [1, 2, 3, 4]},
+    {"round": 2, "startDate": "20261225", "resultDate": "20261229", "bonusIds": [5, 6, 7, 8]},
+]
+YP_PREORDER_NAMES = [
+    "断戒成锋兵戈万世 / 神骸铸我不败王冕",
+    "龙骨诏令血怒涤世 / 神骸焚灭燃以成昼",
+    "铸神冕以龙骸之证 / 许征伐以不败之名",
+    "碎龙魂·踏血登神 / 战神座·焚世不败",
 ]
 
 # 年费团队送豪礼（活动页「缄默禁庭——年费团队送豪礼」）：
@@ -675,12 +726,140 @@ ACTIVITY_JS_TEMPLATE = r"""
     out.activities.qjfk = act;
   }
 
+  // ---------- 年费福利中心 TAB1 / TAB3 / TAB4（只读预览） ----------
+  async function runYpDraw() {
+    const act = { activity: 'yp-draw', ok: false, readOnly: true, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
+    try {
+      const raw = await xt('1019_0', { ai: cfg.ypDrawActId });
+      if (!respOk(raw)) throw new Error('抽年费 getInfo 失败: ' + respErr(raw));
+      const e0 = (raw.e && raw.e[0]) || {};
+      const al2 = e0.al2 || {};
+      const d1 = raw.d1 || {};
+      const d4 = raw.d4 || {};
+      const pending = Number(d4.dj4 || 0) > 0;
+      const bigRewards = [
+        { index: 2, desc: '源兽碎片(保底)', guarantee: 30, progress: Number((raw.d2 || {}).b2 || 0) },
+        { index: 3, desc: '突破石(保底)', guarantee: 60, progress: Number((raw.d3 || {}).b3 || 0) },
+        { index: 4, desc: '指定A/S精灵源兽升1阶(保底)', guarantee: 100, progress: Number((raw.d4 || {}).b4 || 0) },
+      ].map((x) => Object.assign(x, { drawn: x.progress > 0 }));
+      act.initial = {
+        tokens: Number(raw.c || 0),
+        totalDraws: Number(raw.t || 0),
+        weeklyCount: Number(al2.wk || 0),
+        weeklyMaxGain: cfg.ypDrawWeekMaxGain,
+        koiObtained: Number(d1.b1 || 0) > 0,
+        koiWeeklyUsed: Number(d1.w1 || 0),
+        koiWeeklyRemaining: Math.max(0, cfg.ypDrawKoiWeekLimit - Number(d1.w1 || 0)),
+        pendingClaim: pending,
+        bigRewards: bigRewards,
+      };
+      if (pending) {
+        act.claimable = [cfg.ypDrawReceiveBi];
+        act.needsSelect.push({
+          index: cfg.ypDrawReceiveBi,
+          name: '指定A/S精灵源兽升1阶',
+          reason: 'pendingClaim',
+          bi: cfg.ypDrawReceiveBi,
+          strengthenParams: cfg.ypDrawStrengthenParams,
+        });
+      }
+      act.ok = true;
+    } catch (e) {
+      act.failed = { error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('yp-draw: ' + JSON.stringify(act.failed));
+    out.activities['yp-draw'] = act;
+  }
+
+  async function runYpForge() {
+    const act = { activity: 'yp-forge', ok: false, readOnly: true, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
+    try {
+      const raw = await xt('1019_0', { ai: cfg.ypForgeActId });
+      if (!respOk(raw)) throw new Error('禁忌的试炼熔炉 getInfo 失败: ' + respErr(raw));
+      const high = {};
+      for (let i = 1; i <= cfg.ypForgeHighStages; i++) high['p2_' + i] = Number(raw['p2_' + i] || 0);
+      const seals = [];
+      for (let i = 0; i < cfg.ypForgeTotalSeal; i++) seals.push(String(raw['seal' + i] || ''));
+      const perfectPower = [];
+      for (let i = 1; i <= cfg.ypForgeTotalSeal; i++) perfectPower.push(Number(raw['zdl2_' + i] || 0));
+      const claimed = [];
+      for (let i = 1; i <= cfg.ypForgeRewards.length; i++) {
+        const st = raw['b' + i];
+        if (st && Number(st.oo || 0) > 0) claimed.push(i);
+      }
+      act.initial = {
+        lowProgressRaw: Number(raw.p1 || 0),
+        lowStageCount: cfg.ypForgeLowStages,
+        highProgressRaw: high,
+        highStageCount: cfg.ypForgeHighStages,
+        seals: seals,
+        perfectPowerRaw: perfectPower,
+        totalPerfectPowerRaw: Number(raw.mzdl2 || 0),
+        myRank: Number(raw.rk || 0),
+      };
+      act.claimed = claimed;
+      act.claimPreviewSupported = false;
+      act.note = '试炼熔炉奖励领取需先通关对应关卡并处理 Strengthen 选择，当前只读展示进度与已领标记';
+      act.ok = true;
+    } catch (e) {
+      act.failed = { error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('yp-forge: ' + JSON.stringify(act.failed));
+    out.activities['yp-forge'] = act;
+  }
+
+  async function runYpPreorder() {
+    const act = { activity: 'yp-preorder', ok: false, readOnly: true, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
+    try {
+      const raw = await xt('1019_0', { ai: cfg.ypPreorderActId });
+      if (!respOk(raw)) throw new Error('年费预约 getInfo 失败: ' + respErr(raw));
+      const tickets = {};
+      for (const round of cfg.ypPreorderRounds) {
+        for (const id of round.bonusIds) {
+          const st = raw['b' + id];
+          if (st && st['ticket' + id] !== undefined) tickets[id] = Number(st['ticket' + id] || 0);
+        }
+      }
+      const round = cfg.ypPreorderRounds.slice().reverse().find((r) => r.bonusIds.some((id) => tickets[id] !== undefined)) || cfg.ypPreorderRounds[0];
+      const options = round.bonusIds.map((bi, idx) => ({
+        index: idx, bi: bi, name: cfg.ypPreorderNames[idx],
+        ticket: tickets[bi] !== undefined ? tickets[bi] : null,
+      }));
+      const hadVote = !!raw.oo;
+      const b0 = raw.b0 || {};
+      act.initial = {
+        hadOrder: !!b0.oo,
+        totalOrders: Number(b0.num || 0),
+        hadVote: hadVote,
+        voteRound: round.round,
+        voteStartDate: round.startDate,
+        voteResultDate: round.resultDate,
+        voteOptions: options,
+        orderStartDate: cfg.ypPreorderStartDate,
+        orderDeadline: cfg.ypPreorderDeadline,
+        orderPrice: cfg.ypPreorderPrice,
+      };
+      if (!hadVote) {
+        act.needsSelect.push({ index: 0, name: '年费预约投票（4选1）', options: options });
+      }
+      act.note = '年费预约只读展示预约/投票状态；投票与预约消耗需用户点名确认，不自动写入';
+      act.ok = true;
+    } catch (e) {
+      act.failed = { error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('yp-preorder: ' + JSON.stringify(act.failed));
+    out.activities['yp-preorder'] = act;
+  }
+
   try {
     if (cfg.activities.indexOf('fiveday') >= 0) await runFiveday();
     if (cfg.activities.indexOf('bilibili') >= 0) await runBilibili();
     if (cfg.activities.indexOf('reback-login') >= 0) await runRebackLogin();
     if (cfg.activities.indexOf('reback-collect') >= 0) await runRebackCollect();
     if (cfg.activities.indexOf('qjfk') >= 0) await runQjfk();
+    if (cfg.activities.indexOf('yp-draw') >= 0) await runYpDraw();
+    if (cfg.activities.indexOf('yp-forge') >= 0) await runYpForge();
+    if (cfg.activities.indexOf('yp-preorder') >= 0) await runYpPreorder();
     out.finishedAt = nowIso();
     out.ok = out.errors.length === 0;
   } catch (e) {
@@ -729,6 +908,22 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "rebackCollectRules": {str(k): v for k, v in REBACK_COLLECT_RULES.items()},
         "qjfkRewards": QJFK_REWARDS,
         "qjfkPutRaceIds": QJFK_PUT_RACE_IDS,
+        "ypDrawActId": YP_DRAW_ACT_ID,
+        "ypDrawWeekMaxGain": YP_DRAW_WEEK_MAX_GAIN,
+        "ypDrawKoiWeekLimit": YP_DRAW_KOI_WEEK_LIMIT,
+        "ypDrawReceiveBi": YP_DRAW_RECEIVE_BI,
+        "ypDrawStrengthenParams": YP_DRAW_STRENGTHEN_PARAMS,
+        "ypForgeActId": YP_FORGE_ACT_ID,
+        "ypForgeTotalSeal": YP_FORGE_TOTAL_SEAL,
+        "ypForgeLowStages": YP_FORGE_LOW_STAGES,
+        "ypForgeHighStages": YP_FORGE_HIGH_STAGES,
+        "ypForgeRewards": YP_FORGE_REWARDS,
+        "ypPreorderActId": YP_PREORDER_ACT_ID,
+        "ypPreorderOrderPrice": YP_PREORDER_ORDER_PRICE,
+        "ypPreorderStartDate": YP_PREORDER_START_DATE,
+        "ypPreorderDeadline": YP_PREORDER_DEADLINE,
+        "ypPreorderRounds": YP_PREORDER_ROUNDS,
+        "ypPreorderNames": YP_PREORDER_NAMES,
     }
     if select:
         cfg["select"] = select
@@ -774,6 +969,44 @@ def summarize(val: dict) -> dict:
             item["claimed"] = len(act.get("claimed") or [])
             item["items"] = [x.get("desc") for x in (act.get("items") or [])]
             item["remaining"] = (act.get("final") or {}).get("claimableCount", item["claimable"])
+        elif name == "yp-draw":
+            ini = act.get("initial") or {}
+            item["readOnly"] = True
+            item["tokens"] = ini.get("tokens")
+            item["totalDraws"] = ini.get("totalDraws")
+            item["weeklyCount"] = ini.get("weeklyCount")
+            item["koiObtained"] = ini.get("koiObtained")
+            item["pendingClaim"] = ini.get("pendingClaim")
+            item["claimable"] = len(act.get("claimable") or [])
+            item["needsSelect"] = act.get("needsSelect") or []
+            item["claimed"] = act.get("claimed") or []
+            item["remaining"] = item["claimable"]
+        elif name == "yp-forge":
+            ini = act.get("initial") or {}
+            item["readOnly"] = True
+            item["lowProgressRaw"] = ini.get("lowProgressRaw")
+            item["highProgressRaw"] = ini.get("highProgressRaw")
+            item["myRank"] = ini.get("myRank")
+            item["claimed"] = act.get("claimed") or []
+            item["claimable"] = len(act.get("claimable") or [])
+            item["needsSelect"] = act.get("needsSelect") or []
+            item["remaining"] = item["claimable"]
+            if act.get("note"):
+                item["note"] = act["note"]
+        elif name == "yp-preorder":
+            ini = act.get("initial") or {}
+            item["readOnly"] = True
+            item["hadOrder"] = ini.get("hadOrder")
+            item["totalOrders"] = ini.get("totalOrders")
+            item["hadVote"] = ini.get("hadVote")
+            item["voteRound"] = ini.get("voteRound")
+            item["voteOptions"] = ini.get("voteOptions") or []
+            item["claimable"] = len(act.get("claimable") or [])
+            item["needsSelect"] = act.get("needsSelect") or []
+            item["claimed"] = act.get("claimed") or []
+            item["remaining"] = item["claimable"]
+            if act.get("note"):
+                item["note"] = act["note"]
         elif name == "qjfk":
             item["coins"] = (act.get("initial") or {}).get("coins")
             item["dailyGames"] = (act.get("initial") or {}).get("dailyGames")
