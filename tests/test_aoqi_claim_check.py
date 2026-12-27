@@ -106,6 +106,8 @@ def test_observed_statuses_and_replay_cli():
     by_name = {c["name"]: c for c in result["candidates"]}
     assert by_name["[灵初]万圣奇境·卡拉"]["claimable"] is True
     assert by_name["[灵初]万圣奇境·卡拉"]["evidence"]["hasUnlocked"] is True
+    assert "开启进化" in by_name["[灵初]万圣奇境·卡拉"]["reason"]
+    assert "不是普通奖励的「领取」按钮" in by_name["[灵初]万圣奇境·卡拉"]["reason"]
     assert by_name["[灵初]辉金龙皇·阿瑞斯"]["claimable"] is False
     assert by_name["[灵初]辉金龙皇·阿瑞斯"]["evidence"]["materialRewardsClaimable"] == 3
     assert "精灵为第 6 档奖励" in by_name["[灵初]辉金龙皇·阿瑞斯"]["reason"]

@@ -240,7 +240,11 @@ def evaluate_probe(kind: str, raw: Any, options: dict[str, Any] | None = None) -
         if hg:
             return False, "already_obtained", f"已获得（hg=true），文字能量 {tokens}/{required}", evidence
         if ho:
-            return True, "claimable", f"已达成开启条件（ho=true, hg=false，文字能量 {tokens}/{required}），活动页点进化/领取即可", evidence
+            return True, "claimable", (
+                f"已达成开启条件（ho=true, hg=false，文字能量 {tokens}/{required}）；"
+                "活动页点宠物主按钮「开启进化/灵初进化/精灵进化」，进入精灵获得/进化面板确认"
+                "（不是普通奖励的「领取」按钮）"
+            ), evidence
         if tokens >= required:
             return False, "not_ready", f"文字能量已满 {tokens}/{required}，但服务端未标记开启，需刷新活动确认", evidence
         return False, "not_ready", f"文字能量 {tokens}/{required}，还差 {required - tokens}", evidence
