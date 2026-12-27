@@ -54,6 +54,7 @@ SKILL_CONTRACT_CLAUSES = (
     '不得把具体选择结论、账号数据或凭据写入仓库',
     '金币天赋为随机重随，可能降低当前天赋战力并持续消耗金币',
     '达到目标后立即停止',
+    '禁止把 `docs/data/` 全量纳入 grep',
 )
 
 
@@ -209,13 +210,19 @@ def check_text_hygiene() -> int:
 
 
 def check_skill_contract() -> int:
-    """确认技能里保留了账号操作门禁与禁止探索式入口的关键条款。"""
-    path = os.path.join(ROOT, 'skills', 'aoqi-guide', 'SKILL.md')
-    if not os.path.exists(path):
-        print('缺少技能文件：skills/aoqi-guide/SKILL.md')
-        return 1
-    with open(path, 'r', encoding='utf-8') as fh:
-        text = fh.read()
+    """确认技能文档与拆分后的参考文档保留了账号操作门禁与禁止探索式入口的关键条款。"""
+    paths = [os.path.join(ROOT, 'skills', 'aoqi-guide', 'SKILL.md')]
+    ref_dir = os.path.join(ROOT, 'skills', 'aoqi-guide', 'references')
+    if os.path.isdir(ref_dir):
+        paths.extend(sorted(
+            os.path.join(ref_dir, name) for name in os.listdir(ref_dir)
+            if name.endswith('.md')
+        ))
+    for path in paths:
+        if not os.path.exists(path):
+            print('缺少技能文件：' + os.path.relpath(path, ROOT))
+            return 1
+    text = '\n'.join(open(path, 'r', encoding='utf-8').read() for path in paths)
     missing = [clause for clause in SKILL_CONTRACT_CLAUSES if clause not in text]
     if missing:
         for clause in missing:

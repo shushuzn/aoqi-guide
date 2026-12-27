@@ -31,6 +31,9 @@ REQUIRED_FILES = [
     "sources.md",
     "sim/README.md",
     "skills/aoqi-guide/SKILL.md",
+    "skills/aoqi-guide/references/account-operations.md",
+    "skills/aoqi-guide/references/cultivation-and-scan.md",
+    "skills/aoqi-guide/references/simulation-and-challenge.md",
     ".github/workflows/ci.yml",
     ".github/pull_request_template.md",
 ]
