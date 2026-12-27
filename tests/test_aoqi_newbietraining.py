@@ -860,6 +860,33 @@ def test_reward_label_resolution():
     print("  ok 节点通关奖励编号自动翻译为精灵名称")
 
 
+def test_auto_challenge_time_budget_stops_at_boundary():
+    mod = load_mod()
+    assert mod.time_budget_exhausted(100.0, 0, now=1000.0) is False
+    assert mod.time_budget_exhausted(100.0, 120.0, now=219.9) is False
+    assert mod.time_budget_exhausted(100.0, 120.0, now=220.0) is True
+    stages = {1: [{"nodeId": 1, "name": "节点一", "nodeIndex": 1, "nodeType": 1, "finishBonus": "",
+                   "preTask": 0, "levels": [{"levelId": 1, "levelType": "1", "preTask": 0, "typeParams": ""}]}]}
+    state = {"r": 1, "curm": 1, "curn": 99, "lczdl": 100, "ps": [0], "m1": [False]}
+    calls = []
+
+    class FakeClient:
+        def eval(self, spec):
+            calls.append(spec)
+            return {"ok": True, "before": dict(state)}
+
+    old_build_js = mod.build_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    try:
+        out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000, max_duration_sec=1e-9)
+    finally:
+        mod.build_js = old_build_js
+    assert out["stopReason"] == "time-budget", out
+    assert out["timeBudgetReached"] is True and out["maxDurationSec"] == 1e-9, out
+    assert out["steps"] == [] and out["errors"] and "批次时间上限" in out["errors"][0], out
+    print("  ok 批次数时间上限在关卡边界停止")
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -877,6 +904,7 @@ def main():
     test_auto_challenge_helper_level_fallback()
     test_set_formation_preview()
     test_reward_label_resolution()
+    test_auto_challenge_time_budget_stops_at_boundary()
     print("aoqi-newbietraining tests passed")
 
 

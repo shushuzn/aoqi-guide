@@ -786,6 +786,14 @@ def load_lineup_candidates(path: str) -> list[str]:
     return out
 
 
+def time_budget_exhausted(started_at: float, limit_sec: float, now: float | None = None) -> bool:
+    """判断是否达到单批次时间上限；limit_sec<=0 表示不限制。"""
+    limit = max(0.0, float(limit_sec or 0))
+    if limit <= 0:
+        return False
+    return ((time.time() if now is None else float(now)) - float(started_at)) >= limit
+
+
 def run_auto_challenge(
     client: Any,
     stages: dict[int, list[dict[str, Any]]],
@@ -802,6 +810,7 @@ def run_auto_challenge(
     hero_skill: int | None = None,
     psychics_skill: int | None = None,
     affix_attribute_id: int | None = None,
+    max_duration_sec: float = 120.0,
 ) -> dict[str, Any]:
     """按地图/节点顺序推进逐梦之途：优先快速通过，失败则实战，完成后领节点奖励。
 
@@ -828,6 +837,8 @@ def run_auto_challenge(
         "stopReason": None,
         "errors": [],
         "batchLimitReached": False,
+        "timeBudgetReached": False,
+        "maxDurationSec": max(0.0, float(max_duration_sec or 0)),
     }
     if not isinstance(raw, dict) or not response_ok(raw):
         out["errors"].append("逐梦之途状态读取失败：" + response_error(raw))
@@ -905,6 +916,14 @@ def run_auto_challenge(
         if message:
             out["errors"].append(message)
 
+    def enforce_time_budget() -> bool:
+        """达到批次时间上限时在关卡/战斗边界停止，避免长时间静默尝试。"""
+        if time_budget_exhausted(started_at, max_duration_sec):
+            out["timeBudgetReached"] = True
+            stop("time-budget", f"达到批次时间上限 {out['maxDurationSec']:g}s，已提前停止；可重跑继续")
+            return True
+        return False
+
     current_lineup_idx: int | None = None
     lineup_attempts = 0
     last_battle_ts = 0.0
@@ -981,6 +1000,8 @@ def run_auto_challenge(
         for node in nodes:
             if out.get("stopReason"):
                 break
+            if enforce_time_budget():
+                break
             node_id = int(node.get("nodeId") or 0)
             idx = int(node.get("nodeIndex") or 0) - 1
             flags = map_node_list(raw, map_id)
@@ -1003,6 +1024,8 @@ def run_auto_challenge(
                 stop("bad-progress", f"地图 {map_id} 节点 {node_id} 进度异常：{prog}/{len(levels)}")
                 break
             while prog < len(levels):
+                if enforce_time_budget():
+                    break
                 lvl = levels[prog]
                 level_type = int(lvl.get("levelType") or 0)
                 if level_type == 2:
@@ -1043,6 +1066,8 @@ def run_auto_challenge(
                                 if not apply_lineup(0):
                                     stop("formation-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关写入阵容候选 0 失败")
                                     break
+                            if enforce_time_budget():
+                                break
                             wait_battle_slot()
                             val2, new_raw2 = exec_op(battle_op)
                             if new_raw2 is not None:
@@ -1106,6 +1131,8 @@ def run_auto_challenge(
                             if not apply_lineup(0):
                                 stop("formation-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关写入阵容候选 0 失败")
                                 break
+                        if enforce_time_budget():
+                            break
                         wait_battle_slot()
                         val2, new_raw2 = exec_op("try-use-pass")
                         if new_raw2 is not None:
@@ -1328,6 +1355,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ch", type=int, help="老玩家补偿选项（old-player-bonus）")
     ap.add_argument("--maps", default="1,2,3,4,5,6", help="auto-challenge 要推进的地图 id，逗号分隔（默认 1,2,3,4,5,6）")
     ap.add_argument("--max-nodes", type=int, default=0, help="auto-challenge 单次最多处理的未通关节点数（0=不限）")
+    ap.add_argument("--max-duration-sec", type=float, default=120.0, help="auto-challenge 单批次时间上限秒数（默认120；到点在关卡/战斗边界停止，0=不限）")
     ap.add_argument("--lineup-file", help="可选：aoqi-newbietraining-lineup.py 生成的阵容候选 JSON；auto-challenge 战斗失败时自动轮换候选阵")
     ap.add_argument("--max-lineup-tries", type=int, default=0, help="配合 --lineup-file：单小关最多尝试的候选数（默认 0=全部候选）")
     ap.add_argument("--battle-interval-ms", type=int, default=6000, help="auto-challenge 相邻两次实战挑战的最小间隔毫秒数（默认 6000，避免挑战过频未结算）")
@@ -1421,7 +1449,7 @@ def main(argv: list[str] | None = None) -> int:
                 battle_interval_ms=args.battle_interval_ms, battle_retry_limit=args.battle_retry_limit,
                 progress_cb=_progress_printer, max_nodes=max(0, int(args.max_nodes)),
                 hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
-                affix_attribute_id=args.affix,
+                affix_attribute_id=args.affix, max_duration_sec=args.max_duration_sec,
             )
         elif args.op == "set-formation":
             res = client.eval(build_formation_js(
