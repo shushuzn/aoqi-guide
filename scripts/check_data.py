@@ -17,6 +17,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN_DIRS = ('docs/data', 'sim/models', 'sim/stages')
 REF_RE = re.compile(r'''(?:href|src)\s*=\s*["']([^"']+)["']''', re.IGNORECASE)
 SKILL_CONTRACT_CLAUSES = (
+    '严格按授权范围改动',
+    '只做只读核对并回答',
+    '不得提交、推送或 `git revert`',
+    '不得覆盖工作区已有改动',
+    '文本只写事实性建模信息',
+    '禁止写“按当前游戏技能描述更新”',
+    '区分关卡特调与精灵本身技能',
+    '关卡/敌队专属 buff、回合规则、起始气势与近似面板只写 `sim/stages/<stage>.json`',
+    '官方精灵技能与天命技写 `sim/models/<sid>.json`',
     '账号操作门禁（点击前必做）',
     'scripts/aoqi-op-guard.py check',
     '禁止探索式点击',
@@ -166,6 +175,37 @@ def check_site_data() -> int:
     return failed
 
 
+FORBIDDEN_NOTE_PHRASES = ('按当前游戏技能描述更新',)
+TEXT_CHECK_FILES = ('README.md', 'sim/README.md')
+TEXT_CHECK_DIRS = ('sim/models', 'sim/stages')
+
+
+def check_text_hygiene() -> int:
+    """禁止在模型 notes、stage 与 README 中写入无信息过程措辞。"""
+    failed = 0
+    paths = []
+    for rel in TEXT_CHECK_FILES:
+        path = os.path.join(ROOT, rel)
+        if os.path.isfile(path):
+            paths.append(path)
+    for rel in TEXT_CHECK_DIRS:
+        base = os.path.join(ROOT, rel)
+        if not os.path.isdir(base):
+            continue
+        for name in sorted(os.listdir(base)):
+            path = os.path.join(base, name)
+            if os.path.isfile(path) and name.endswith(('.json', '.md')):
+                paths.append(path)
+    for path in paths:
+        with open(path, 'r', encoding='utf-8') as fh:
+            text = fh.read()
+        for phrase in FORBIDDEN_NOTE_PHRASES:
+            if phrase in text:
+                print(f'文本含过程套话：{os.path.relpath(path, ROOT)}：{phrase}')
+                failed += 1
+    return failed
+
+
 def check_skill_contract() -> int:
     """确认技能里保留了账号操作门禁与禁止探索式入口的关键条款。"""
     path = os.path.join(ROOT, 'skills', 'aoqi-guide', 'SKILL.md')
@@ -186,14 +226,15 @@ def main() -> int:
     json_failed = check_json_files()
     site_failed = check_site_data()
     skill_failed = check_skill_contract()
+    text_failed = check_text_hygiene()
     checked = sum(1 for _ in iter_json_files())
-    if json_failed or site_failed or skill_failed:
+    if json_failed or site_failed or skill_failed or text_failed:
         print(
             f'校验失败：JSON 错误 {json_failed} 处，站点数据/引用错误 {site_failed} 处，'
-            f'技能门禁缺失 {skill_failed} 处'
+            f'技能门禁缺失 {skill_failed} 处，文本规范违规 {text_failed} 处'
         )
         return 1
-    print(f'JSON 与站点数据校验通过（{checked} 个 JSON 文件），技能操作门禁校验通过')
+    print(f'JSON 与站点数据校验通过（{checked} 个 JSON 文件），技能契约与文本规范校验通过')
     return 0
 
 
