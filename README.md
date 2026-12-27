@@ -48,7 +48,7 @@ Markdown 版攻略位于 `guides/`：
 | 培养状态与培养 | `scripts/aoqi-cultivation-scan.py`、`scripts/aoqi-cultivate.py` | 一次查询号内目标时代精灵培养状态；单只精灵按操作只读预览，显式 `--apply` 才写入并回读校验 |
 | 培养帕累托 | `scripts/aoqi-cultivate-pareto.py`、`scripts/aoqi-cultivate-pareto-auto.py` | 基于实际培养缺口求帕累托前沿并输出下一步预览命令；用户明确授权后可按前沿自动培养（`--rounds 0` 单会话多轮、跨轮缓存阻断），材料耗尽或完成即停 |
 | 专项选择 | `scripts/aoqi-source-scan.py`、`scripts/aoqi-source-pareto.py`、`scripts/aoqi-stargod-scan.py`、`scripts/aoqi-stargod-pareto.py` | 面向源兽神觉与星神任选，只读采集账号实际状态并计算候选帕累托前沿 |
-| 活动与整理 | `scripts/aoqi-activity.py`、`scripts/aoqi-reback-exchange-plan.py`、`scripts/aoqi-reback-exchange-apply.py`、`scripts/aoqi-pet-organize.py` | 活动只读预览、已批准任务契约内的奖励领取（回归兑换标注开启进化/直接获得及前置状态）；回归兑换只读可行组合规划（排除未满足前置与未知类型）；回归兑换与进化写接口包装（默认只读，`--apply` 前刷新拥有状态、逐笔走 `kind:select` 门禁并回读校验）；按时代整理精灵背包与仓库 |
+| 活动与整理 | `scripts/aoqi-activity.py`、`scripts/aoqi-reback-exchange-plan.py`、`scripts/aoqi-reback-exchange-apply.py`、`scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-pet-organize.py` | 活动只读预览、已批准任务契约内的奖励领取（回归兑换标注开启进化/直接获得及前置状态）；回归兑换只读可行组合规划（排除未满足前置与未知类型）；回归兑换与进化写接口包装（默认只读，`--apply` 前刷新拥有状态、逐笔走 `kind:select` 门禁并回读校验）；月福利中心商店接口包装（默认只读，`--apply` 前刷新拥有状态、逐笔走 `kind:select` 门禁并回读校验）；按时代整理精灵背包与仓库 |
 | 候选与领取核验 | `scripts/aoqi-challenge-candidates.py`、`scripts/aoqi-claim-check.py`、`scripts/aoqi-claim-apply.py`、`scripts/fetch_h5_evo_config.py` | 离线筛选可获取精灵候选；对直接领取候选调用活动只读 getInfo 核验真实领取条件，并结合官方进化配置与账号缓存标明前置形态、是否可进化继承或只能直接领取1级；领取接口默认只读预览，显式 `--apply --activities --user-said` 才按官方 `1022_1` 协议领取或放入进化，前置在仓库时先取回背包，逐只发送、失败即停并回读活动状态与背包/仓库校验 |
 | 挑战闭环 | `scripts/aoqi-challenge.py` | 只读预览挑战计划与指纹，用户明确确认后按计划单次发送，不循环刷关、不自动重试 |
 | 模拟画像导出 | `scripts/aoqi-sim-profile.py` | 从培养与星神快照导出模拟器所需的面板、星神、星轨、元魂等阶、非面板效果与审计元数据 |
