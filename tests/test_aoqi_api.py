@@ -130,7 +130,7 @@ def test_detect_maintenance_message():
     assert mod.diagnose_loading_stall(text, dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz)) is None
     assert mod.diagnose_loading_stall("正常游戏画面", dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz)) is None
     assert "ExtMap" in mod.READY_CHECK_JS and "sendXtMessage" in mod.READY_CHECK_JS
-    assert "正在加载游戏" in mod.READY_CHECK_JS
+    assert "querySelector('.page')" in mod.READY_CHECK_JS and "opacity" in mod.READY_CHECK_JS
     urls = ["https://aoqi.100bt.com/h5/js/main~1.js",
             "https://aoqi.100bt.com/h5/closed/closed~20211126.mix"]
     assert "停服" in (mod.detect_maintenance_assets(urls) or "")

@@ -25,7 +25,7 @@
 - `scripts-index.md` 增加问题关键词快速定位表，仓库卫生检查校验快速定位表存在且引用的脚本/测试路径真实有效。
 - 为 `fetch_h5_evo_config.py` 与 `export_modeled.py` 补充离线回归测试，数据归档与建模 id 导出链路纳入 `make check`。
 - 仓库外隔离账号凭据、实际面板与运行结果，新增公开仓库卫生检查与项目管理制度文档。
-- 修正夜间停服时间口径为凌晨 02:00 开始，02:00 前停在「100% 正在加载游戏」按页面加载/会话/网络异常诊断而非停服；客户端就绪要求 `AQLib/ServiceContainer/ExtMap/SocketClient.instance.sendXtMessage` 可用且正文不再包含“正在加载游戏”，并在加载超时时输出带当前时间判断的诊断。
+- 修正夜间停服时间口径为凌晨 02:00 开始，02:00 前停在「100% 正在加载游戏」按页面加载/会话/网络异常诊断而非停服；客户端就绪要求 `AQLib/ServiceContainer/ExtMap/SocketClient.instance.sendXtMessage` 可用且加载页 `.page` 已隐藏/淡出（计算 opacity ≤ 0.05），并在加载超时时输出带当前时间判断的诊断。
 - 静态攻略站、图鉴存档、截图识精灵、我的精灵页面与操作规范文档持续同步。
 
 ## 记录约定

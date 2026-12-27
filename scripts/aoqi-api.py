@@ -520,8 +520,8 @@ MAINTENANCE_MESSAGE = ("游戏当前处于夜间停服时间（夜间停服从�
 LOADING_TEXT_MARKERS = ("正在加载游戏", "100%")
 READY_CHECK_JS = (
     "() => { try { const A = window.AQLib; const s = A && A.SocketClient && A.SocketClient.instance; "
-    "const t = (document.body && document.body.innerText) || ''; "
-    "if (t.includes('正在加载游戏')) return false; "
+    "const lp = document.querySelector('.page'); "
+    "if (lp) { const cs = getComputedStyle(lp); if (cs.display !== 'none' && parseFloat(cs.opacity || '1') > 0.05) return false; } "
     "return !!(A && A.ServiceContainer && s && typeof s.sendXtMessage === 'function' "
     "&& A.ExtMap && typeof A.ExtMap.getExtNameFromCmd === 'function'); } catch (e) { return false; } }"
 )
