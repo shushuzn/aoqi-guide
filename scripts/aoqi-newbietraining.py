@@ -75,7 +75,7 @@ COMMANDS = {
     "old-player-bonus": CMD_OLD_PLAYER_COMPENSATE,
 }
 
-OPS = ["info", "claimable", "claim-tasks", "auto-challenge", *COMMANDS.keys()]
+OPS = ["info", "claimable", "claim-tasks", "auto-challenge", "set-formation", *COMMANDS.keys()]
 
 ERR_MESSAGES = {
     -1: "参数错误",
@@ -359,6 +359,7 @@ def build_action(
         "cmd": cmd,
         "payload": payload,
         "requiresCi": requires_ci,
+        "helperFormation": op == "try-use-pass",
         "activity": ACTIVITY_NAME,
         "actId": ACT_ID,
     }
@@ -415,6 +416,7 @@ def build_js(action: dict[str, Any] | None, apply: bool, wait_ms: int) -> str:
         "command": action.get("cmd") if action else None,
         "payload": (action or {}).get("payload") or {},
         "requiresCi": bool((action or {}).get("requiresCi")),
+        "helperFormation": bool((action or {}).get("helperFormation")),
         "fixedCi": ((action or {}).get("payload") or {}).get("ci") or None,
         "apply": bool(apply),
         "waitMs": max(1000, int(wait_ms)),
@@ -472,6 +474,14 @@ def build_js(action: dict[str, Any] | None, apply: bool, wait_ms: int) -> str:
     }
     return A.ActUtil.getNewChangeSetId();
   }
+  function withFsvc() {
+    return new Promise((resolve, reject) => {
+      try {
+        if (typeof A.forSvc !== 'function') throw new Error('AQLib.forSvc 不可用');
+        A.forSvc(A.ServiceConfig.FormationService, resolve);
+      } catch (e) { reject(e); }
+    });
+  }
   function ok(r) {
     if (!r || r.__timeout || r.__error) return false;
     if (r.br && typeof r.br === 'object') return true;
@@ -485,7 +495,13 @@ def build_js(action: dict[str, Any] | None, apply: bool, wait_ms: int) -> str:
     if (!out.beforeOk) out.errors.push('getInfo 失败：' + JSON.stringify(out.before).slice(0, 300));
     if (cfg.apply && cfg.command) {
       if (out.beforeOk) {
-        const payload = Object.assign({}, cfg.payload || {});
+        let payload = Object.assign({}, cfg.payload || {});
+        if (cfg.helperFormation) {
+          const svc = await withFsvc();
+          const f = svc.getCurrentFormation();
+          const formObj = f.toServerObj();
+          payload = Object.assign({}, formObj, cfg.payload || {});
+        }
         if (cfg.requiresCi && !payload.ci) payload.ci = freshCi();
         out.payload = payload;
         out.response = await xt(cfg.command, payload);
@@ -584,13 +600,27 @@ def build_claim_tasks_js(task_ids: list[int], wait_ms: int) -> str:
 })()
 """.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
-def build_formation_js(ps: str, wait_ms: int = 10000) -> str:
-    """把指定 9 槽阵型串写入当前阵型（FormationService 2_2_14），回读并校验。"""
+def build_formation_js(
+    ps: str,
+    wait_ms: int = 10000,
+    *,
+    hero_skill: int | None = None,
+    psychics_skill: int | None = None,
+) -> str:
+    """把指定 9 槽阵型串写入当前阵型（FormationService 2_2_14），回读并校验。
+
+    hero_skill / psychics_skill 省略时沿用当前阵型，传入时一并恢复（用于还原原阵）。
+    """
     text = str(ps or "").strip()
     parts = text.split("#") if text else []
     if len(parts) != 9 or not all(p.isdigit() for p in parts):
         raise ConfigError(f"阵型串格式应为 9 段数字：{ps!r}")
-    cfg = {"ps": text, "waitMs": max(1000, int(wait_ms))}
+    cfg = {
+        "ps": text,
+        "waitMs": max(1000, int(wait_ms)),
+        "heroSkill": int(hero_skill) if hero_skill is not None else None,
+        "psychicsSkill": int(psychics_skill) if psychics_skill is not None else None,
+    }
     return r"""
 (async () => {
   return await new Promise((resolve) => {
@@ -598,50 +628,58 @@ def build_formation_js(ps: str, wait_ms: int = 10000) -> str:
     const cfg = __CONFIG__;
     const sock = A && A.SocketClient && A.SocketClient.instance;
     if (!sock) { resolve({ ok: false, error: 'SocketClient 未就绪', svc_ps: null }); return; }
-    let done = false;
-    let timer = null;
-    function finish(extra) {
-      if (done) return;
-      done = true;
-      try { sock.removeEventListener('2_2_14', onEvt); } catch (e) {}
-      if (timer) clearTimeout(timer);
-      setTimeout(() => {
-        try {
-          const f = A.FormationService.getCurrentFormation();
-          const got = String(f.ps || '');
-          const matched = got === String(cfg.ps);
-          resolve(Object.assign({
-            ok: matched && !(extra && extra.error),
-            svc_ps: got,
-            svc_power: A.FormationService.formationBattlePower,
-            error: (extra && extra.error) || (matched ? null : 'readback-mismatch'),
-          }, extra || {}));
-        } catch (e) {
-          resolve({ ok: false, svc_ps: null, error: String((e && e.message) || e) });
-        }
-      }, 500);
-    }
-    function onEvt(ev) {
-      const p = (ev && ev.params) ? ev.params : null;
-      finish({ event: true, params: p });
-    }
     try {
-      const f0 = A.FormationService.getCurrentFormation();
-      const planId = A.FormationService.getCurrentFormationPlanId();
-      sock.addEventListener('2_2_14', onEvt, null);
-      timer = setTimeout(() => finish({ timeout: true, error: 'timeout' }), cfg.waitMs);
-      const transform = (f0 && typeof f0.transformSkillToString === 'function') ? f0.transformSkillToString() : '';
-      A.FormationService.setFormPositionWithPlans(
-        [f0.id], [planId], [cfg.ps],
-        [f0.affixAttributeId], [f0.heroSkill], [f0.psychicsSkill], [transform]
-      );
+      if (typeof A.forSvc !== 'function') throw new Error('AQLib.forSvc 不可用');
+      A.forSvc(A.ServiceConfig.FormationService, (svc) => {
+        let done = false;
+        let timer = null;
+        function finish(extra) {
+          if (done) return;
+          done = true;
+          try { sock.removeEventListener('2_2_14', onEvt); } catch (e) {}
+          if (timer) clearTimeout(timer);
+          setTimeout(() => {
+            try {
+              const f = svc.getCurrentFormation();
+              const got = String(f.ps || '');
+              const matched = got === String(cfg.ps);
+              resolve(Object.assign({
+                ok: matched && !(extra && extra.error),
+                svc_ps: got,
+                svc_power: svc.formationBattlePower,
+                error: (extra && extra.error) || (matched ? null : 'readback-mismatch'),
+              }, extra || {}));
+            } catch (e) {
+              resolve({ ok: false, svc_ps: null, error: String((e && e.message) || e) });
+            }
+          }, 500);
+        }
+        function onEvt(ev) {
+          const p = (ev && ev.params) ? ev.params : null;
+          finish({ event: true, params: p });
+        }
+        try {
+          const f0 = svc.getCurrentFormation();
+          const planId = svc.getCurrentFormationPlanId();
+          sock.addEventListener('2_2_14', onEvt, null);
+          timer = setTimeout(() => finish({ timeout: true, error: 'timeout' }), cfg.waitMs);
+          const transform = (f0 && typeof f0.transformSkillToString === 'function') ? f0.transformSkillToString() : '';
+          const heroSkill = cfg.heroSkill !== null ? cfg.heroSkill : f0.heroSkill;
+          const psychicsSkill = cfg.psychicsSkill !== null ? cfg.psychicsSkill : f0.psychicsSkill;
+          svc.setFormPositionWithPlans(
+            [f0.id], [planId], [cfg.ps],
+            [f0.affixAttributeId], [heroSkill], [psychicsSkill], [transform]
+          );
+        } catch (e) {
+          finish({ error: String((e && e.message) || e) });
+        }
+      });
     } catch (e) {
-      finish({ error: String((e && e.message) || e) });
+      resolve({ ok: false, svc_ps: null, error: String((e && e.message) || e) });
     }
   });
 })()
 """.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
-
 
 def load_lineup_candidates(path: str) -> list[str]:
     """读取 aoqi-newbietraining-lineup.py 生成的候选计划，返回去重后的 ps 列表。"""
@@ -912,8 +950,45 @@ def run_auto_challenge(
                     if val.get("ok") and new_prog > prog:
                         prog = new_prog
                         continue
-                    stop("helper-level-unsupported", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关为助力关卡，快速通过失败且自动实战缺少形成配置：{response_error(val.get('response'))}")
-                    break
+                    # 快速通过失败：走 1034_2_7 通行证/助力挑战，payload 需合并当前阵型 toServerObj()。
+                    lineup_attempts = 0
+                    while True:
+                        if candidates and current_lineup_idx is None:
+                            if not apply_lineup(0):
+                                stop("formation-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关写入阵容候选 0 失败")
+                                break
+                        val2, new_raw2 = exec_op("try-use-pass")
+                        if new_raw2 is not None:
+                            raw = new_raw2
+                        elif val2.get("after") is not None:
+                            raw = val2.get("after")
+                        resp2 = val2.get("response") if isinstance(val2.get("response"), dict) else {}
+                        br = resp2.get("br") if isinstance(resp2.get("br"), dict) else {}
+                        new_prog2 = map_progress(raw, map_id, idx)
+                        win_code = cell(br.get("win"))
+                        if val2.get("ok") and win_code == 0 and new_prog2 > prog:
+                            prog = new_prog2
+                            lineup_attempts = 0
+                            break
+                        if val2.get("ok") and br:
+                            reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关助力挑战失败（br.win={br.get('win')}）"
+                        else:
+                            reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关助力挑战失败：{response_error(val2.get('response'))}"
+                        lineup_attempts += 1
+                        if candidates:
+                            next_idx = (current_lineup_idx if current_lineup_idx is not None else 0) + 1
+                            if next_idx < len(candidates) and lineup_attempts < max_tries:
+                                if apply_lineup(next_idx):
+                                    continue
+                                stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
+                                break
+                            stop("battle-lost" if br else "challenge-failed", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
+                        else:
+                            stop("battle-lost" if br else "challenge-failed", reason)
+                        break
+                    if out.get("stopReason"):
+                        break
+                    continue
                 stop("unsupported-level-type", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关类型 {level_type} 暂不支持自动挑战")
                 break
             if out.get("stopReason"):
@@ -950,9 +1025,10 @@ def run_auto_challenge(
         key = str(st.get("op"))
         out["stepCounts"][key] = out["stepCounts"].get(key, 0) + 1
     out["failedStepCount"] = sum(1 for st in out["steps"] if not st.get("ok"))
-    out["battleCount"] = sum(1 for st in out["steps"] if st.get("op") in ("challenge", "challenge-boss"))
-    out["battleWinCount"] = sum(1 for st in out["steps"] if st.get("op") in ("challenge", "challenge-boss") and st.get("ok") and st.get("battleWin") == 0)
-    out["battleLossCount"] = sum(1 for st in out["steps"] if st.get("op") in ("challenge", "challenge-boss") and st.get("ok") and st.get("battleWin") == 1)
+    battle_ops = ("challenge", "challenge-boss", "try-use-pass")
+    out["battleCount"] = sum(1 for st in out["steps"] if st.get("op") in battle_ops)
+    out["battleWinCount"] = sum(1 for st in out["steps"] if st.get("op") in battle_ops and st.get("ok") and st.get("battleWin") == 0)
+    out["battleLossCount"] = sum(1 for st in out["steps"] if st.get("op") in battle_ops and st.get("ok") and st.get("battleWin") == 1)
     return out
 
 def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -1076,6 +1152,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--maps", default="1,2,3,4,5,6", help="auto-challenge 要推进的地图 id，逗号分隔（默认 1,2,3,4,5,6）")
     ap.add_argument("--lineup-file", help="可选：aoqi-newbietraining-lineup.py 生成的阵容候选 JSON；auto-challenge 战斗失败时自动轮换候选阵")
     ap.add_argument("--max-lineup-tries", type=int, default=0, help="配合 --lineup-file：单小关最多尝试的候选数（默认 0=全部候选）")
+    ap.add_argument("--ps", help="set-formation 要写入的 9 槽阵型串，例如 1#2#3#0#5#6#0#8#9")
+    ap.add_argument("--hero-skill", type=int, help="set-formation 可选：一并恢复英雄技 id")
+    ap.add_argument("--psychics-skill", type=int, help="set-formation 可选：一并恢复通灵/战术技 id")
     ap.add_argument("--ci", help="可选：指定 changeSetId；省略时 --apply 现场生成")
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
@@ -1095,6 +1174,15 @@ def main(argv: list[str] | None = None) -> int:
             maps = parse_maps(args.maps)
             lineup_candidates = load_lineup_candidates(args.lineup_file) if args.lineup_file else []
             max_lineup_tries = args.max_lineup_tries if args.max_lineup_tries > 0 else None
+        elif args.op == "set-formation":
+            if not args.ps:
+                raise ConfigError("set-formation 需要 --ps")
+            build_formation_js(args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill)
+            action = None
+            stages = None
+            maps = []
+            lineup_candidates = []
+            max_lineup_tries = None
         else:
             action = build_action(
                 args.op,
@@ -1115,6 +1203,22 @@ def main(argv: list[str] | None = None) -> int:
     out_path = os.path.abspath(args.out)
     if os.path.commonpath([REPO, out_path]) == REPO:
         print("提示：输出在仓库目录内，请确认该文件已被 .gitignore 忽略，禁止提交账号数据。", file=sys.stderr)
+    if args.op == "set-formation" and not args.apply:
+        preview = {
+            "ok": True,
+            "applied": False,
+            "op": "set-formation",
+            "ps": args.ps,
+            "heroSkill": args.hero_skill,
+            "psychicsSkill": args.psychics_skill,
+            "note": "只读预览，未连接游戏；加 --apply --user-said 才写入阵型",
+        }
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(preview, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+        print(json.dumps(preview, ensure_ascii=False, indent=1))
+        return 0
 
     api = load_api_module()
     client = api.AQLibClient(
@@ -1130,6 +1234,22 @@ def main(argv: list[str] | None = None) -> int:
                 client, stages or {}, maps, apply=bool(args.apply), wait_ms=args.wait_ms,
                 lineup_candidates=lineup_candidates, max_lineup_tries=max_lineup_tries,
             )
+        elif args.op == "set-formation":
+            res = client.eval(build_formation_js(
+                args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill
+            ))
+            ok = isinstance(res, dict) and bool(res.get("ok")) and str(res.get("svc_ps")) == args.ps
+            val = {
+                "ok": ok,
+                "applied": True,
+                "before": None,
+                "after": {"r": 1 if ok else None, "ps": (res or {}).get("svc_ps") if isinstance(res, dict) else None},
+                "response": res,
+                "errors": [] if ok else [f"阵型写入失败：{(res or {}).get('error') if isinstance(res, dict) else 'empty response'}"],
+                "ps": args.ps,
+                "heroSkill": args.hero_skill,
+                "psychicsSkill": args.psychics_skill,
+            }
         elif args.op == "claim-tasks":
             val = dict(client.eval(build_js(action, False, args.wait_ms)))
             plan = build_claim_plan(val.get("before"), tasks) if val.get("ok") else []
@@ -1162,9 +1282,10 @@ def main(argv: list[str] | None = None) -> int:
     val["userSaid"] = args.user_said
     val["collectedAt"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     val["elapsedSec"] = round(time.time() - started, 1)
-    val["stateBefore"] = parse_state(val.get("before"), tasks)
-    if val.get("after") is not None:
-        val["stateAfter"] = parse_state(val.get("after"), tasks)
+    if args.op != "set-formation":
+        val["stateBefore"] = parse_state(val.get("before"), tasks)
+        if val.get("after") is not None:
+            val["stateAfter"] = parse_state(val.get("after"), tasks)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(val, f, ensure_ascii=False, indent=1)
@@ -1172,6 +1293,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.op == "auto-challenge":
         summary = summarize_auto(val, tasks)
         summary["appliedUserSaid"] = args.user_said
+    elif args.op == "set-formation":
+        res = val.get("response") if isinstance(val.get("response"), dict) else {}
+        summary = {
+            "ok": val.get("ok"),
+            "applied": val.get("applied"),
+            "op": "set-formation",
+            "ps": args.ps,
+            "svc_ps": res.get("svc_ps"),
+            "svc_power": res.get("svc_power"),
+            "error": res.get("error"),
+            "errors": val.get("errors") or [],
+        }
     else:
         summary = summarize(val, tasks)
     summary["out"] = out_path

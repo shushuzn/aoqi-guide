@@ -277,9 +277,17 @@ def test_battle_response_with_br_and_formation_js():
     assert mod.response_error({"r": -4, "$": 2}) == "server $=2"
     js = mod.build_js(mod.build_action("challenge"), True, 3000)
     assert "r.br && typeof r.br === 'object'" in js
+    helper_action = mod.build_action("try-use-pass")
+    assert helper_action["helperFormation"] is True and helper_action["requiresCi"] is True
+    helper_js = mod.build_js(helper_action, True, 3000)
+    assert "toServerObj" in helper_js and "withFsvc" in helper_js and "1034_2_7" in helper_js
+    assert '"helperFormation": true' in helper_js
     form_js = mod.build_formation_js("1#2#3#4#5#6#7#8#9", 3000)
-    assert "setFormPositionWithPlans" in form_js and "2_2_14" in form_js
+    assert "setFormPositionWithPlans" in form_js and "2_2_14" in form_js and "A.forSvc" in form_js
     assert '"ps": "1#2#3#4#5#6#7#8#9"' in form_js
+    form_js2 = mod.build_formation_js("1#2#3#4#5#6#7#8#9", 3000, hero_skill=305645, psychics_skill=806471)
+    assert '"heroSkill": 305645' in form_js2 and '"psychicsSkill": 806471' in form_js2
+    assert "cfg.heroSkill !== null" in form_js2
     for bad in ("", "1#2#3", "a#2#3#4#5#6#7#8#9"):
         try:
             mod.build_formation_js(bad)
@@ -452,6 +460,76 @@ def test_run_auto_challenge_lineup_rotation():
     print("  ok  自动挑战按候选阵轮换重试与失败战斗识别")
 
 
+def test_set_formation_preview():
+    import json
+    import tempfile
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "formation-preview.json")
+        rc = mod.main(["--op", "set-formation", "--ps", "1#2#3#0#5#6#0#8#9", "--out", out])
+        assert rc == 0
+        with open(out, encoding="utf-8") as f:
+            val = json.load(f)
+        assert val["ok"] is True and val["applied"] is False and val["ps"] == "1#2#3#0#5#6#0#8#9"
+        assert val["note"].startswith("只读预览")
+    try:
+        mod.main(["--op", "set-formation", "--ps", "1#2#3", "--out", "/tmp/should-not-write.json"])
+    except SystemExit as e:
+        assert "9 段数字" in str(e)
+    else:
+        raise AssertionError("非法阵型串应被拒绝")
+    print("  ok  set-formation 只读预览与格式校验")
+
+
+def test_auto_challenge_helper_level_fallback():
+    mod = load_mod()
+    stages = {
+        1: [{
+            "nodeId": 1, "name": "测试助力关", "nodeIndex": 1, "nodeType": 1,
+            "finishBonus": "", "preTask": 0,
+            "levels": [{"levelId": 1, "levelType": "3", "preTask": 0, "typeParams": ""}],
+        }]
+    }
+    state = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+    calls = []
+
+    class FakeClient:
+        def eval(self, spec):
+            nonlocal state
+            if spec is None or (isinstance(spec, dict) and spec.get("action") is None):
+                return {"ok": True, "before": dict(state)}
+            act = spec["action"]
+            before = dict(state)
+            op = act["op"]
+            calls.append(op)
+            if op == "quick-pass":
+                resp = {"r": -8}
+                ok = False
+            elif op == "try-use-pass":
+                state["m1"] = [True]
+                state["ps"] = [1]
+                resp = {"r": 1, "br": {"win": 0, "bi": 7}}
+                ok = True
+            else:
+                resp = {"r": 1}
+                ok = True
+            return {"ok": ok, "applied": True, "payload": act.get("payload"), "before": before,
+                    "response": resp, "after": dict(state), "errors": [] if ok else ["write failed"]}
+
+    old_build_js = mod.build_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    try:
+        out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000)
+    finally:
+        mod.build_js = old_build_js
+    assert out["ok"] is True, out
+    assert calls == ["quick-pass", "try-use-pass"], calls
+    assert out["after"]["m1"] == [True] and out["after"]["ps"] == [1]
+    assert out["battleCount"] == 1 and out["battleWinCount"] == 1
+    assert out["stepCounts"].get("try-use-pass") == 1
+    print("  ok  助力关快速通过失败后走 1034_2_7 实战并回读")
+
+
 def test_load_lineup_candidates_validation():
     import json
     import tempfile
@@ -486,6 +564,8 @@ def main():
     test_lineup_planner()
     test_run_auto_challenge_lineup_rotation()
     test_load_lineup_candidates_validation()
+    test_auto_challenge_helper_level_fallback()
+    test_set_formation_preview()
     print("aoqi-newbietraining tests passed")
 
 
