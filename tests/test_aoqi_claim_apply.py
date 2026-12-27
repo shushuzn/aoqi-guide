@@ -135,21 +135,36 @@ def test_verify_plan_success_and_failure_detection():
     claims = []
     for item in plan["targets"]:
         claims.append({"activity": item["activity"], "label": item["label"], "path": item["path"], "ok": True, "resp": {"r": 1}})
-    apply_result = {"ok": True, "errors": [], "claims": claims, "after": make_after_snapshot(pred_evolved=True)}
+    # 写接口回读格式：after 为 {pack, warehouse, activities}，不是统一 pets 数组
+    after_readback = make_after_snapshot(pred_evolved=True)
+    after_readback["pack"] = after_readback.pop("pets")
+    after_readback["warehouse"] = []
+    assert "pets" not in after_readback
+    apply_result = {"ok": True, "errors": [], "claims": claims, "after": after_readback}
     verify = MOD.verify_plan(plan, apply_result, apply_result["after"], TARGETS, CHECK)
     assert verify["verified"] is True
     assert all(r["verified"] for r in verify["results"] if r["action"] == "claim")
+    uriel = next(r for r in verify["results"] if r["activity"] == "lingchuuriel")
+    assert uriel["targetInPackAfter"] is True and uriel["targetPetsAfter"] == 1
 
-    # 回包成功但回读没有目标精灵：不能算验证通过
-    bad_after = make_after_snapshot(pred_evolved=True)
-    bad_after["pets"] = [p for p in bad_after["pets"] if p["raceId"] != 7688]
+    # 回包成功但回读背包没有目标精灵：不能算验证通过
+    bad_after = json.loads(json.dumps(after_readback))
+    bad_after["pack"] = [p for p in bad_after["pack"] if p["raceId"] != 7688]
     verify_bad = MOD.verify_plan(plan, apply_result, bad_after, TARGETS, CHECK)
     assert verify_bad["verified"] is False
     kala = next(r for r in verify_bad["results"] if r["activity"] == "lingchukala")
     assert kala["verified"] is False and "回读背包未找到目标精灵" in kala["notes"]
 
+    # 目标精灵在仓库而不是背包：仍不能算回读通过
+    bad_after_wh = json.loads(json.dumps(after_readback))
+    moved = [dict(p, bag="warehouse") for p in bad_after_wh["pack"] if p["raceId"] == 7688]
+    bad_after_wh["pack"] = [p for p in bad_after_wh["pack"] if p["raceId"] != 7688]
+    bad_after_wh["warehouse"] = moved
+    verify_bad_wh = MOD.verify_plan(plan, apply_result, bad_after_wh, TARGETS, CHECK)
+    assert verify_bad_wh["verified"] is False
+
     # 活动回读仍可领取：标记未验证
-    bad_after2 = make_after_snapshot(pred_evolved=True)
+    bad_after2 = json.loads(json.dumps(after_readback))
     bad_after2["activities"]["lingchuxi"] = token_open(ho=True, hg=False, i=8)
     verify_bad2 = MOD.verify_plan(plan, apply_result, bad_after2, TARGETS, CHECK)
     xi = next(r for r in verify_bad2["results"] if r["activity"] == "lingchuxi")

@@ -388,10 +388,18 @@ def evaluate_activity(raw: Any, check_mod: Any) -> tuple[bool | None, str, str, 
 
 
 def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
-    pets = []
+    """兼容读取快照（pets 数组）与写接口回读（pack / warehouse 数组）。"""
+    raw_rows: list[tuple[dict[str, Any], str]] = []
     for p in snapshot.get("pets") or []:
-        if not isinstance(p, dict):
-            continue
+        if isinstance(p, dict):
+            raw_rows.append((p, str(p.get("bag") or "pack")))
+    for bag_key, bag_name in (("pack", "pack"), ("warehouse", "warehouse")):
+        for p in snapshot.get(bag_key) or []:
+            if isinstance(p, dict):
+                raw_rows.append((p, str(p.get("bag") or bag_name)))
+    pets = []
+    seen = set()
+    for p, default_bag in raw_rows:
         try:
             pid = int(p.get("id") or 0)
             race = int(p.get("raceId") or 0)
@@ -399,12 +407,17 @@ def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         if not pid or not race:
             continue
+        bag = str(p.get("bag") or default_bag)
+        key = (bag, pid)
+        if key in seen:
+            continue
+        seen.add(key)
         pets.append({
             "id": pid,
             "raceId": race,
             "name": str(p.get("name") or ""),
             "level": int(p.get("level") or 0),
-            "bag": str(p.get("bag") or "pack"),
+            "bag": bag,
         })
     return pets
 
