@@ -52,6 +52,7 @@ def test_refresh_writes_cache_and_reports_changes():
     assert data["scannedAt"] == "2026-12-27T07:30:00Z" and data["refreshSource"] == "unit-test"
     assert len(data["pets"]) == 2 and sorted(data["owned"]) == ["320510", "322228"]
     assert data["nicknameCards"]["owned"] == ["旧卡"]  # 刷新不丢失昵称卡旧缓存
+    assert os.path.exists(os.path.join(td, "aoqi-own-pool.json"))  # 同步刷新已建模候选池
 
 
 def test_refresh_failure_does_not_overwrite_cache():

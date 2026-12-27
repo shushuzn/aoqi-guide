@@ -86,7 +86,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   ```bash
   python3 scripts/aoqi-scan.py --regen-pool
   ```
-- 实际六维面板（`panel`）由扫描通过 `PetDataService.getMyPets` 的 `battleProperty` 与仓库精灵 `PetDataService.viewSinglePet` 只读详情获得；养成/换装后要做确认前，用 `python3 scripts/aoqi-scan.py --refresh-panels` 重取（默认复用上次缓存的面板）；已有登录页面的浏览器调试端口时可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号。
+- `aoqi-scan.py` 默认走快速刷新：只读背包 + 仓库列表、战力与昵称卡，跳过逐只 `viewSinglePet` 仓库详情补抓（避免 100+ 仓库精灵逐只 1 秒节流导致数分钟超时），并同时重写 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json`；实际六维面板（`panel`）只有显式 `python3 scripts/aoqi-scan.py --refresh-panels` 才全量补抓（养成/换装后做确认前使用，可能耗时数分钟）；已有登录页面的浏览器调试端口时可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号。领取/选精灵前的刷新用 `scripts/aoqi-preclaim-refresh.py` 的快速读取，不触发面板补抓。
 - 账号养成（升级、星神、星轮等）只做用户点名的项目，不碰年费福利或其它活动；优先走游戏接口完成（已实测经验池升级 `PetExpPoolService.levelUp`），不再强制走可视化；账号写接口必须先有用户明确指令，结果写仓库外并回读验证。
 - **账号操作门禁（点击前必做）**：任何账号 GUI 操作前，把用户原话要点写成任务契约 `/tmp/aoqi-task.json`（仓库外），先通过门禁：
   ```json

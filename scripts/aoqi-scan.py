@@ -7,6 +7,9 @@
   python3 scripts/aoqi-scan.py --bind-history --history /path/to/Chrome/Default/History
   python3 scripts/aoqi-scan.py --login-dir ~/.aoqi-login --out-dir ~/aoqi-out
 
+默认快速刷新：只读取背包 + 仓库精灵列表、战力与昵称卡，跳过逐只 viewSinglePet 仓库详情面板补抓，
+一般 15 秒左右完成；只有显式加 --refresh-panels 才全量补抓仓库精灵详情面板（耗时可达数分钟）。
+
 凭据默认保存在仓库根目录 .aoqi-login/account.json（权限 600，已被 .gitignore 忽略，切勿提交）。
 扫描依赖 Playwright 与 Chromium；可用 --chromium PATH 或环境变量 AOQI_CHROMIUM 指定浏览器路径。
 """
@@ -136,7 +139,9 @@ SCAN_JS = r"""
     const evType = A.PetDataEvent && A.PetDataEvent.VIEW_SINGLE_PET;
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     let pending = out.pets.filter(p => p.bag === 'vip' && (!p.panel || !p.power));
-    if (pending.length && pd && pd.viewSinglePet && evType) {
+    if (window.__aoqiSkipPanels) {
+      out.panelsSkipped = pending.length;
+    } else if (pending.length && pd && pd.viewSinglePet && evType) {
       out.panelFetched = 0;
       out.panelFailed = 0;
       let requests = 0;
@@ -180,7 +185,7 @@ SCAN_JS = r"""
       if (pending.length) out.errs.push('panels: ' + pending.length + ' pets failed');
     }
   } catch (e) { out.errs.push('panels: ' + (e && e.message || e)); }
-  try { delete window.__aoqiKnownPanels; } catch (e) {}
+  try { delete window.__aoqiKnownPanels; delete window.__aoqiSkipPanels; } catch (e) {}
   out.nicknameCards = {owned: [], ownedCount: 0, capacity: 0, maxCapacity: 0};
   try {
     const ncs = SC.getService('NNameCardService');
@@ -355,11 +360,16 @@ def fetch_session_cookie(acc: dict) -> str:
     return m.group(1)
 
 
-def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: int = 4) -> dict:
-    pg.evaluate("(known) => { window.__aoqiKnownPanels = known || {}; }", known_panels or {})
+def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: int = 4,
+                           skip_panels: bool = True) -> dict:
+    """读取账号页面数据。默认跳过仓库逐只详情补抓（快速刷新）；补抓需显式传 skip_panels=False。"""
     val = None
     pack_ready = False
     for attempt in range(max_attempts):
+        pg.evaluate(
+            "(args) => { window.__aoqiKnownPanels = args.known || {}; window.__aoqiSkipPanels = !!args.skip; }",
+            {"known": known_panels or {}, "skip": bool(skip_panels)},
+        )
         val = pg.evaluate(SCAN_JS)
         errs = val.get("errs") or []
         pack_err = any(str(e).startswith("pack:") for e in errs)
@@ -375,7 +385,7 @@ def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: i
     return val
 
 
-def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None) -> dict:
+def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None, skip_panels: bool = True) -> dict:
     """连接已登录浏览器的调试端口扫描，复用现有会话，不重新登录也不关闭浏览器。"""
     from playwright.sync_api import sync_playwright
 
@@ -397,10 +407,11 @@ def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None) -> dict:
                 continue
         if pg is None:
             raise SystemExit("奥奇页面尚未加载出游戏框架（AQLib）；请等游戏进入主界面后再试。")
-        return collect_scan_from_page(pg, known_panels, max_attempts=10)
+        return collect_scan_from_page(pg, known_panels, max_attempts=10, skip_panels=skip_panels)
 
 
-def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None = None) -> dict:
+def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None = None,
+               skip_panels: bool = True) -> dict:
     from playwright.sync_api import sync_playwright
 
     sid = fetch_session_cookie(acc)
@@ -438,7 +449,7 @@ def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None
             raise SystemExit("自动登录超时：H5 未加载出游戏框架。")
         time.sleep(11)
         try:
-            val = collect_scan_from_page(pg, known_panels)
+            val = collect_scan_from_page(pg, known_panels, skip_panels=skip_panels)
         except BaseException:
             browser.close()
             raise
@@ -694,7 +705,7 @@ def main() -> None:
     ap.add_argument("--chromium", help="Chromium 可执行文件路径（默认自动查找，也读取 AOQI_CHROMIUM）")
     ap.add_argument("--cdp", help="已登录浏览器的 CDP 地址（如 http://127.0.0.1:9333），复用现有会话扫描，不重新登录")
     ap.add_argument("--refresh-panels", action="store_true",
-                    help="忽略缓存，逐只重新读取仓库精灵详情面板（养成/换装后做确认前使用）")
+                    help="全量重新读取仓库精灵详情面板（耗时可达数分钟，仅在养成/换装后做确认前显式使用；默认快速刷新不逐只补抓）")
     ap.add_argument("--regen-pool", action="store_true",
                     help="不登录账号，只用已有 aoqi-owned.json 与已建模清单刷新候选池与实际面板文件")
     args = ap.parse_args()
@@ -720,11 +731,14 @@ def main() -> None:
     if args.bind_history:
         bind_from_history(args.history)
     known_panels = load_known_panels(OWNED_FILE, args.refresh_panels)
+    skip_panels = not bool(args.refresh_panels)
+    if args.refresh_panels:
+        print("全量补抓仓库精灵详情面板：逐只 viewSinglePet 可能耗时数分钟，请耐心等待…", flush=True)
     if args.cdp:
-        scan = fetch_scan_cdp(args.cdp, known_panels)
+        scan = fetch_scan_cdp(args.cdp, known_panels, skip_panels=skip_panels)
     else:
         acc = load_account()
-        scan = fetch_scan(acc, args.chromium, known_panels)
+        scan = fetch_scan(acc, args.chromium, known_panels, skip_panels=skip_panels)
     if scan.get("errs"):
         print("扫描告警：", "；".join(scan["errs"]))
     pets = scan.get("pets") or []
@@ -775,6 +789,8 @@ def main() -> None:
     print(f"扫描完成：{len(pets)} 条（背包 {bags.get('pack', 0)}、仓库 {bags.get('vip', 0)}）")
     print(f"图鉴匹配 {len(owned)} 只，未匹配 {len(unmatched)} 条；已建模候选池 {len(pool)} 只")
     print(f"实际六维面板：{len(panels)} 只 → {PANELS_FILE}")
+    if scan.get("panelsSkipped"):
+        print(f"已跳过 {scan.get('panelsSkipped')} 只仓库精灵的详情面板补抓（快速刷新）；需要补抓请显式加 --refresh-panels")
     print("时代分布：" + " ".join(f"{k}{v}" for k, v in era.most_common(8)))
     card_names = [str(c.get("name") or f"#{c.get('id', '?')}") for c in cards_info["owned"] if isinstance(c, dict)]
     card_cap = cards_info.get("capacity") or 0

@@ -120,12 +120,42 @@ def test_regen_panels_from_owned_writes_map():
     print("  ok  regen_panels_from_owned 从缓存面板写出 confirm 可用的 sid 映射")
 
 
+def test_scan_default_skips_warehouse_panel_detail_crawl():
+    import inspect
+    mod = load_scan()
+    src = open(os.path.join(SCRIPTS, "aoqi-scan.py"), encoding="utf-8").read()
+    assert "__aoqiSkipPanels" in src and "panelsSkipped" in src
+    assert inspect.signature(mod.collect_scan_from_page).parameters["skip_panels"].default is True
+    assert inspect.signature(mod.fetch_scan).parameters["skip_panels"].default is True
+    assert inspect.signature(mod.fetch_scan_cdp).parameters["skip_panels"].default is True
+
+    class FakePage:
+        def __init__(self):
+            self.args = []
+
+        def evaluate(self, script, arg=None):
+            if arg is not None:
+                self.args.append(arg)
+                return None
+            assert self.args, "应先设置 skip 标志"
+            return {"pets": [{"bag": "vip", "id": 1, "raceId": 2, "name": "测试"}], "packCount": 1, "panelsSkipped": 1}
+
+    pg = FakePage()
+    val = mod.collect_scan_from_page(pg, {}, max_attempts=1, skip_panels=True)
+    assert pg.args[0]["skip"] is True and val["panelsSkipped"] == 1
+    pg2 = FakePage()
+    mod.collect_scan_from_page(pg2, {}, max_attempts=1, skip_panels=False)
+    assert pg2.args[0]["skip"] is False
+    print("  ok  aoqi-scan 默认快速刷新跳过仓库详情补抓，--refresh-panels 才显式补抓")
+
+
 def main():
     test_regen_prefers_current_pets_over_stale_owned()
     test_regen_falls_back_to_owned_without_pets()
     test_panels_from_pets_maps_complete_panel_by_sid()
     test_panels_from_pets_disambiguates_attr_and_allows_zero_defence()
     test_regen_panels_from_owned_writes_map()
+    test_scan_default_skips_warehouse_panel_detail_crawl()
     print("全部通过 ✓")
 
 

@@ -183,6 +183,17 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
             json.dump(out, f, ensure_ascii=False, indent=2)
     except OSError as e:
         raise RefreshError(f"写入拥有精灵缓存失败：{e}") from e
+    pool_info: dict[str, Any] = {}
+    try:
+        pool_path = os.path.join(os.path.dirname(path), "aoqi-own-pool.json")
+        with open(os.path.join(REPO, "docs", "data", "modeled-sids.json"), encoding="utf-8") as f:
+            modeled = set(json.load(f).get("ids") or [])
+        pool = sorted(set(owned) & modeled, key=lambda x: int(x))
+        with open(pool_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool}, f, ensure_ascii=False, indent=2)
+        pool_info = {"poolPath": pool_path, "poolCount": len(pool)}
+    except Exception:
+        pool_info = {}
     return {
         "ok": True,
         "path": path,
@@ -194,6 +205,7 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
         "unmatchedCount": len(unmatched),
         "added": added,
         "removed": removed,
+        **pool_info,
     }
 
 
