@@ -79,4 +79,6 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_check_repo_hygiene.py` | 仓库卫生、文档/测试索引与项目管理门禁 |
+| `tests/test_export_modeled.py` | 已建模 id 收集、`modeled-sids.json` 导出与 `--check` 一致校验 |
+| `tests/test_fetch_h5_evo_config.py` | 官方进化配置解析、aqz 字典读取与离线生成 CLI |
 

@@ -50,6 +50,8 @@ test:
 	$(PYTHON) tests/test_aoqi_inventory.py
 	$(PYTHON) tests/test_check_repo_hygiene.py
 	$(PYTHON) tests/test_aoqi_sim_profile.py
+	$(PYTHON) tests/test_export_modeled.py
+	$(PYTHON) tests/test_fetch_h5_evo_config.py
 	$(PYTHON) tests/test_sim.py
 	$(PYTHON) tests/test_sim_models_a.py
 	$(PYTHON) tests/test_sim_models_b.py
