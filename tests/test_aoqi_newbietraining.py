@@ -457,6 +457,54 @@ def test_run_auto_challenge_lineup_rotation():
         mod.build_formation_js = old_build_formation_js
     assert out2["ok"] is False and out2["stopReason"] == "battle-lost", out2
     assert "br.win=1" in out2["errors"][0] and "server $" not in out2["errors"][0]
+    # 回包缺 br（例如挑战过频未结算）时不得误轮换阵容：同阵重试直到拿到真实 br。
+    state3 = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+    applied3 = []
+    battle_calls = []
+
+    class NotSettledThenWinClient:
+        active_ps = None
+
+        def eval(self, spec):
+            nonlocal state3
+            if spec is None or (isinstance(spec, dict) and spec.get("action") is None and "formation_ps" not in spec):
+                return {"ok": True, "before": dict(state3)}
+            if isinstance(spec, dict) and "formation_ps" in spec:
+                self.active_ps = spec["formation_ps"]
+                applied3.append(spec["formation_ps"])
+                return {"ok": True, "svc_ps": spec["formation_ps"], "svc_power": 123}
+            act = spec["action"]
+            op = act["op"]
+            if op == "quick-pass":
+                return {"ok": False, "applied": True, "payload": {}, "before": dict(state3),
+                        "response": {"r": -9}, "after": dict(state3), "errors": ["write failed"]}
+            if op == "challenge-boss":
+                battle_calls.append(self.active_ps)
+                if len(battle_calls) == 1:
+                    return {"ok": False, "applied": True, "payload": {}, "before": dict(state3),
+                            "response": {"r": -6, "$": 2}, "after": dict(state3), "errors": ["write failed"]}
+                state3["m1"] = [True]
+                state3["ps"] = [1]
+                return {"ok": True, "applied": True, "payload": {}, "before": dict(state3),
+                        "response": {"r": -6, "$": 2, "br": {"win": 0, "bi": 4}},
+                        "after": dict(state3), "errors": []}
+            return {"ok": True, "applied": True, "payload": {}, "before": dict(state3),
+                    "response": {"r": 1}, "after": dict(state3), "errors": []}
+
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    try:
+        out3 = mod.run_auto_challenge(
+            NotSettledThenWinClient(), stages, [1], apply=True, wait_ms=1000,
+            lineup_candidates=[cand_a, cand_b], battle_retry_limit=2,
+        )
+    finally:
+        mod.build_js = old_build_js
+        mod.build_formation_js = old_build_formation_js
+    assert out3["ok"] is True, out3
+    assert applied3 == [cand_a], applied3
+    assert battle_calls == [cand_a, cand_a], battle_calls
+    assert out3["battleWinCount"] == 1
     print("  ok  自动挑战按候选阵轮换重试与失败战斗识别")
 
 

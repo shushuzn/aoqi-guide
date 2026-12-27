@@ -718,6 +718,8 @@ def run_auto_challenge(
     wait_ms: int,
     lineup_candidates: list[str] | None = None,
     max_lineup_tries: int | None = None,
+    battle_interval_ms: int = 0,
+    battle_retry_limit: int = 3,
 ) -> dict[str, Any]:
     """按地图/节点顺序推进逐梦之途：优先快速通过，失败则实战，完成后领节点奖励。
 
@@ -795,6 +797,16 @@ def run_auto_challenge(
 
     current_lineup_idx: int | None = None
     lineup_attempts = 0
+    last_battle_ts = 0.0
+    battle_interval_sec = max(0.0, float(battle_interval_ms) / 1000.0)
+
+    def wait_battle_slot() -> None:
+        nonlocal last_battle_ts
+        if battle_interval_sec > 0 and last_battle_ts > 0:
+            remain = battle_interval_sec - (time.time() - last_battle_ts)
+            if remain > 0:
+                time.sleep(remain)
+        last_battle_ts = time.time()
 
     def apply_lineup(idx: int) -> bool:
         nonlocal current_lineup_idx
@@ -900,11 +912,13 @@ def run_auto_challenge(
                     if not val.get("ok") and code in (-8, -9):
                         battle_op = "challenge-boss" if level_type == 5 else "challenge"
                         lineup_attempts = 0
+                        not_settled_attempts = 0
                         while True:
                             if candidates and current_lineup_idx is None:
                                 if not apply_lineup(0):
                                     stop("formation-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关写入阵容候选 0 失败")
                                     break
+                            wait_battle_slot()
                             val2, new_raw2 = exec_op(battle_op)
                             if new_raw2 is not None:
                                 raw = new_raw2
@@ -918,10 +932,16 @@ def run_auto_challenge(
                                 prog = new_prog2
                                 lineup_attempts = 0
                                 break
-                            if val2.get("ok") and br:
-                                reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关战斗失败（br.win={br.get('win')}）"
-                            else:
-                                reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关挑战失败：{response_error(val2.get('response'))}"
+                            if not br:
+                                # 没有 br 说明不是已结算的战斗（例如挑战太频繁/回包异常），不轮换阵容，退避后同阵重试。
+                                not_settled_attempts += 1
+                                reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关挑战未结算：{response_error(val2.get('response'))}"
+                                if not_settled_attempts < max(1, int(battle_retry_limit)):
+                                    continue
+                                stop("challenge-failed", reason + f"；同阵重试 {not_settled_attempts} 次仍未结算")
+                                break
+                            not_settled_attempts = 0
+                            reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关战斗失败（br.win={br.get('win')}）"
                             lineup_attempts += 1
                             if candidates:
                                 next_idx = (current_lineup_idx if current_lineup_idx is not None else 0) + 1
@@ -930,9 +950,9 @@ def run_auto_challenge(
                                         continue
                                     stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
                                     break
-                                stop("battle-lost" if br else "challenge-failed", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
+                                stop("battle-lost", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
                             else:
-                                stop("battle-lost" if br else "challenge-failed", reason)
+                                stop("battle-lost", reason)
                             break
                         if out.get("stopReason"):
                             break
@@ -952,11 +972,13 @@ def run_auto_challenge(
                         continue
                     # 快速通过失败：走 1034_2_7 通行证/助力挑战，payload 需合并当前阵型 toServerObj()。
                     lineup_attempts = 0
+                    not_settled_attempts = 0
                     while True:
                         if candidates and current_lineup_idx is None:
                             if not apply_lineup(0):
                                 stop("formation-failed", f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关写入阵容候选 0 失败")
                                 break
+                        wait_battle_slot()
                         val2, new_raw2 = exec_op("try-use-pass")
                         if new_raw2 is not None:
                             raw = new_raw2
@@ -970,10 +992,15 @@ def run_auto_challenge(
                             prog = new_prog2
                             lineup_attempts = 0
                             break
-                        if val2.get("ok") and br:
-                            reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关助力挑战失败（br.win={br.get('win')}）"
-                        else:
-                            reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关助力挑战失败：{response_error(val2.get('response'))}"
+                        if not br:
+                            not_settled_attempts += 1
+                            reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关助力挑战未结算：{response_error(val2.get('response'))}"
+                            if not_settled_attempts < max(1, int(battle_retry_limit)):
+                                continue
+                            stop("challenge-failed", reason + f"；同阵重试 {not_settled_attempts} 次仍未结算")
+                            break
+                        not_settled_attempts = 0
+                        reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关助力挑战失败（br.win={br.get('win')}）"
                         lineup_attempts += 1
                         if candidates:
                             next_idx = (current_lineup_idx if current_lineup_idx is not None else 0) + 1
@@ -982,9 +1009,9 @@ def run_auto_challenge(
                                     continue
                                 stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
                                 break
-                            stop("battle-lost" if br else "challenge-failed", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
+                            stop("battle-lost", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
                         else:
-                            stop("battle-lost" if br else "challenge-failed", reason)
+                            stop("battle-lost", reason)
                         break
                     if out.get("stopReason"):
                         break
@@ -1152,6 +1179,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--maps", default="1,2,3,4,5,6", help="auto-challenge 要推进的地图 id，逗号分隔（默认 1,2,3,4,5,6）")
     ap.add_argument("--lineup-file", help="可选：aoqi-newbietraining-lineup.py 生成的阵容候选 JSON；auto-challenge 战斗失败时自动轮换候选阵")
     ap.add_argument("--max-lineup-tries", type=int, default=0, help="配合 --lineup-file：单小关最多尝试的候选数（默认 0=全部候选）")
+    ap.add_argument("--battle-interval-ms", type=int, default=6000, help="auto-challenge 相邻两次实战挑战的最小间隔毫秒数（默认 6000，避免挑战过频未结算）")
+    ap.add_argument("--battle-retry-limit", type=int, default=3, help="挑战回包无 br（未结算）时同阵重试次数（默认 3）")
     ap.add_argument("--ps", help="set-formation 要写入的 9 槽阵型串，例如 1#2#3#0#5#6#0#8#9")
     ap.add_argument("--hero-skill", type=int, help="set-formation 可选：一并恢复英雄技 id")
     ap.add_argument("--psychics-skill", type=int, help="set-formation 可选：一并恢复通灵/战术技 id")
@@ -1233,6 +1262,7 @@ def main(argv: list[str] | None = None) -> int:
             val = run_auto_challenge(
                 client, stages or {}, maps, apply=bool(args.apply), wait_ms=args.wait_ms,
                 lineup_candidates=lineup_candidates, max_lineup_tries=max_lineup_tries,
+                battle_interval_ms=args.battle_interval_ms, battle_retry_limit=args.battle_retry_limit,
             )
         elif args.op == "set-formation":
             res = client.eval(build_formation_js(
