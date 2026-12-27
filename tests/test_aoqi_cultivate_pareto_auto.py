@@ -427,6 +427,26 @@ class TalentPareto:
         return {"frontier": [{"petId": 9, "nextActions": [{"op": "talent"}]}]}
 
 
+class TalentTargetCult:
+    def __init__(self, powers):
+        self.powers = list(powers)
+        self.calls = []
+
+    def run_talent_task(self, client, pid, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append((pid, apply))
+        idx = len(self.calls) - 1
+        power = self.powers[min(idx, len(self.powers) - 1)]
+        return {"ok": True, "applied": apply, "errors": [], "plan": {"petId": pid},
+                "after": {"talentPower": power, "maxTalentPower": 972},
+                "delta": {"talentPower": 1}}
+
+
+def target_state(gift_power=800):
+    return {"pets": [{"id": 9, "name": "测试精灵",
+                      "powerBreakdown": {"giftPower": gift_power, "maxGiftPower": 972}}]}
+
+
+
 class TalentCult:
     def __init__(self):
         self.calls = []
@@ -434,6 +454,26 @@ class TalentCult:
     def run_talent_task(self, *args, **kwargs):
         self.calls.append(("talent", args, kwargs))
         raise AssertionError("自动培养不得调用金币天赋随机重随")
+
+
+def test_auto_talent_stops_at_target():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_talent_target", "aoqi-cultivate-pareto-auto.py")
+    cult = TalentTargetCult([820, 860, 900])
+    out = mod.run_auto(object(), cult, TalentPareto(), target_state(800), apply=True,
+                       settle_seconds=0, max_actions=10, talent_target=850)
+    assert len(cult.calls) == 2
+    assert out["actionCount"] == 2
+    assert out["actions"][-1]["afterTalentPower"] == 860
+    assert any("达到目标 850" in r for r in out["stopReasons"])
+    print("  ok  金币天赋达到目标值后立即停止")
+
+    cult2 = TalentTargetCult([820, 860])
+    out2 = mod.run_auto(object(), cult2, TalentPareto(), target_state(860), apply=True,
+                        settle_seconds=0, max_actions=10, talent_target=850)
+    assert cult2.calls == []
+    assert out2["actionCount"] == 0
+    print("  ok  金币天赋当前值已达到目标时不再培养")
+
 
 
 def test_auto_never_calls_random_talent():
@@ -476,6 +516,7 @@ def main():
     test_pet_ids_filter_progress_and_action_callback()
     test_stop_signal_saves_partial_checkpoint()
     test_auto_never_calls_random_talent()
+    test_auto_talent_stops_at_target()
     test_write_json_atomic()
     print("全部通过 ✓")
 
