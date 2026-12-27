@@ -29,6 +29,10 @@ def fake_pet(pid, race, name, level=120, **kw):
         "stargodFilled": 0, "redStarSlots": 0, "stargodSlots": 6,
         "sourceStar": 0, "sourceStage": 2, "sourceMaxStar": 1, "sourceMaxStage": 6,
         "yuanhunActive": 1, "yuanhunSlots": 2, "yuanhunMaxLevel": 1,
+        "yuanhunSlotList": [
+            {"index": 0, "jobId": 1, "jobLevel": 6, "exclusiveId": 101, "isActivateExclusive": True},
+            {"index": 1, "jobId": 2, "jobLevel": 1, "exclusiveId": 102, "isActivateExclusive": False},
+        ],
         "reachCombo": {
             "11": True, "62": False, "31": False, "91": False, "41": False,
             "44": False, "92": False,
@@ -168,6 +172,13 @@ def test_plan_block_rules():
     pets = [dict(full_yuanhun, yuanhunActive=2, yuanhunSlots=2)]
     plan = mod.build_plan(items, mod.parse_picks(["3:pet=6491"]), fake_snapshot(pets=pets))
     assert plan["canApply"] is False and "专属元魂已全部觉醒" in plan["rows"][0]["blockedReason"]
+    # 元魂槽都在但没有可觉醒的专属槽
+    pets = [dict(full_yuanhun, yuanhunSlotList=[
+        {"index": 0, "jobId": 1, "jobLevel": 6, "exclusiveId": 101, "isActivateExclusive": True},
+        {"index": 1, "jobId": 2, "jobLevel": 6, "exclusiveId": 0, "isActivateExclusive": False},
+    ])]
+    plan = mod.build_plan(items, mod.parse_picks(["3:pet=6491"]), fake_snapshot(pets=pets))
+    assert plan["canApply"] is False and "没有可觉醒的专属元魂槽" in plan["rows"][0]["blockedReason"]
     # 源兽神觉满阶
     pets = [dict(full_yuanhun, sourceStage=6, sourceMaxStage=6)]
     plan = mod.build_plan(items, mod.parse_picks(["2:pet=6491"]), fake_snapshot(pets=pets))
@@ -224,6 +235,11 @@ def test_build_js_and_payload_rules():
     assert "SocketClient.instance" in js_strengthen and "A.NetworkUtil" not in js_strengthen
     assert "getNewChangeSetId" in js_strengthen and "usedDelta" in js_strengthen
     assert "pre-read shop failed" in js_strengthen and "post-read shop failed" in js_strengthen
+    # 专属元魂觉醒 payload 需按客户端发送 pi + x(槽位下标) + y=1
+    js_badge = mod.build_buy_js(plan["rows"][5], items)
+    assert '"comboType":"44"' in js_badge and "payload.x = Number(cand[0].index)" in js_badge
+    assert "payload.y = 1" in js_badge and "未找到可觉醒的专属元魂槽" in js_badge
+    assert "yuanhunSlotList" in js_badge and "badgeSlotBefore" in js_badge
     # 生成 JS 语法校验（node --check）
     node = shutil.which("node")
     if node:

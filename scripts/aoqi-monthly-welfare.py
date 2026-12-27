@@ -470,6 +470,9 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                             "id": int(pet.get("id") or 0), "raceId": int(pet.get("raceId") or 0),
                             "name": pet.get("name") or "", "level": int(pet.get("level") or 0),
                         }
+                        for extra_key in ("yuanhunSlots", "yuanhunActive", "yuanhunSlotList", "sourceStar", "sourceStage"):
+                            if extra_key in pet:
+                                row["pet"][extra_key] = pet.get(extra_key)
                         combo = str(item.get("comboType") or "")
                         row["comboType"] = combo
                         row["comboLabel"] = COMBO_LABELS.get(combo, combo)
@@ -525,6 +528,12 @@ def strengthen_precheck(pet: dict[str, Any], combo: str) -> str | None:
         active = int(pet.get("yuanhunActive") or 0)
         if slots > 0 and active >= slots:
             return "目标精灵专属元魂已全部觉醒，无法继续兑换"
+        slot_list = pet.get("yuanhunSlotList") or []
+        if slot_list and not any(
+            int(s.get("exclusiveId") or 0) > 0 and not s.get("isActivateExclusive")
+            for s in slot_list if isinstance(s, dict)
+        ):
+            return "目标精灵没有可觉醒的专属元魂槽"
     if combo == "92":
         stage = int(pet.get("sourceStage") or 0)
         max_stage = int(pet.get("sourceMaxStage") or 0)
@@ -657,7 +666,7 @@ READ_JS_TEMPLATE = r"""
       maxStargodPower: n(safe(() => p.maxStarGodPower)),
       redStarSlots: 0, stargodFilled: 0, stargodSlots: 0,
       sourceStar: 0, sourceStage: 0, sourceMaxStar: 0, sourceMaxStage: 0,
-      yuanhunActive: 0, yuanhunSlots: 0, yuanhunMaxLevel: 0,
+      yuanhunActive: 0, yuanhunSlots: 0, yuanhunMaxLevel: 0, yuanhunSlotList: [],
       reachCombo: {},
     };
     try {
@@ -683,6 +692,13 @@ READ_JS_TEMPLATE = r"""
       rec.yuanhunSlots = slots.length;
       rec.yuanhunActive = slots.filter((s) => s && s.isActivateExclusive).length;
       rec.yuanhunMaxLevel = slots.reduce((m, s) => Math.max(m, n(safe(() => (s && typeof s.getJobLevel === 'function' ? s.getJobLevel() : (s && s.jobLevel)) || 0))), 0);
+      rec.yuanhunSlotList = slots.map((s, idx) => ({
+        index: idx,
+        jobId: n(safe(() => (s && (typeof s.getJobId === 'function' ? s.getJobId() : s.jobId)) || 0)),
+        jobLevel: n(safe(() => (s && typeof s.getJobLevel === 'function' ? s.getJobLevel() : (s && s.jobLevel)) || 0)),
+        exclusiveId: n(safe(() => (s && (typeof s.getExclusiveId === 'function' ? s.getExclusiveId() : s.exclusiveId)) || 0)),
+        isActivateExclusive: !!safe(() => s && s.isActivateExclusive),
+      }));
     } catch (e) {}
     for (const pair of comboItems) {
       const c = pair[0];
@@ -838,7 +854,7 @@ BUY_JS_TEMPLATE = r"""
       isGiftMaxLevel: !!safe(() => p.isGiftMaxLevel),
       stargodFilled: 0, redStarSlots: 0, stargodPower: 0, maxStargodPower: 0,
       sourceStar: 0, sourceStage: 0, sourceMaxStar: 0, sourceMaxStage: 0,
-      yuanhunActive: 0, yuanhunSlots: 0, yuanhunMaxLevel: 0,
+      yuanhunActive: 0, yuanhunSlots: 0, yuanhunMaxLevel: 0, yuanhunSlotList: [],
       reachCombo: false,
     };
     try {
@@ -865,6 +881,13 @@ BUY_JS_TEMPLATE = r"""
       rec.yuanhunSlots = slots.length;
       rec.yuanhunActive = slots.filter((s) => s && s.isActivateExclusive).length;
       rec.yuanhunMaxLevel = slots.reduce((m, s) => Math.max(m, n(safe(() => (s && typeof s.getJobLevel === 'function' ? s.getJobLevel() : (s && s.jobLevel)) || 0))), 0);
+      rec.yuanhunSlotList = slots.map((s, idx) => ({
+        index: idx,
+        jobId: n(safe(() => (s && (typeof s.getJobId === 'function' ? s.getJobId() : s.jobId)) || 0)),
+        jobLevel: n(safe(() => (s && typeof s.getJobLevel === 'function' ? s.getJobLevel() : (s && s.jobLevel)) || 0)),
+        exclusiveId: n(safe(() => (s && (typeof s.getExclusiveId === 'function' ? s.getExclusiveId() : s.exclusiveId)) || 0)),
+        isActivateExclusive: !!safe(() => s && s.isActivateExclusive),
+      }));
     } catch (e) {}
     rec.isGiftMaxMatch = !!safe(() => (typeof p.isGiftMaxMatch === 'function' ? p.isGiftMaxMatch() : p.isGiftMaxMatch));
     rec.isGiftMaxLevel = !!safe(() => (typeof p.isGiftMaxLevel === 'function' ? p.isGiftMaxLevel() : p.isGiftMaxLevel));
@@ -893,6 +916,9 @@ BUY_JS_TEMPLATE = r"""
     }
     if (c === '44' && pet.yuanhunSlots > 0 && pet.yuanhunActive >= pet.yuanhunSlots) {
       return '目标精灵专属元魂已全部觉醒';
+    }
+    if (c === '44' && Array.isArray(pet.yuanhunSlotList) && pet.yuanhunSlotList.length && !pet.yuanhunSlotList.some((s) => s && Number(s.exclusiveId) > 0 && !s.isActivateExclusive)) {
+      return '目标精灵没有可觉醒的专属元魂槽';
     }
     if (c === '92' && pet.sourceMaxStage > 0 && pet.sourceStage >= pet.sourceMaxStage) {
       return '目标精灵源兽神觉已满阶';
@@ -964,6 +990,17 @@ BUY_JS_TEMPLATE = r"""
   } else if (cfg.kind === 'CommonEnhancePrize') {
     payload.ch = 0;
     payload.pi = Number(cfg.petId);
+    if (cfg.comboType === '44') {
+      // 客户端 PetBadgeActivate.onClickActivate 发送 {pi, x: 槽位下标, y: 1}
+      const cand = (petBefore.yuanhunSlotList || []).filter((s) => s && Number(s.exclusiveId) > 0 && !s.isActivateExclusive);
+      if (!cand.length) {
+        out.errors.push('未找到可觉醒的专属元魂槽');
+        return out;
+      }
+      out.badgeSlot = cand[0];
+      payload.x = Number(cand[0].index);
+      payload.y = 1;
+    }
   }
   out.payload = payload;
   const resp = await xt(cfg.buyCmd, payload);
@@ -1025,8 +1062,15 @@ BUY_JS_TEMPLATE = r"""
           out.errors.push('回读未检测到满级元魂（' + petBefore.yuanhunMaxLevel + ' → ' + petAfter.yuanhunMaxLevel + '）');
         }
       } else if (combo === '44') {
+        const slotBefore = out.badgeSlot || null;
+        const slotAfter = slotBefore ? ((petAfter.yuanhunSlotList || []).find((s) => s && Number(s.index) === Number(slotBefore.index)) || null) : null;
+        out.verify.badgeSlotBefore = slotBefore;
+        out.verify.badgeSlotAfter = slotAfter;
         if (!(petAfter.yuanhunActive > petBefore.yuanhunActive)) {
           out.errors.push('回读未检测到专属元魂觉醒数增加（' + petBefore.yuanhunActive + ' → ' + petAfter.yuanhunActive + '）');
+        }
+        if (slotAfter && !slotAfter.isActivateExclusive) {
+          out.errors.push('回读目标专属元魂槽仍未觉醒（槽位 ' + slotBefore.index + '）');
         }
       } else if (combo === '92') {
         if (!(petAfter.sourceStage > petBefore.sourceStage)) {
