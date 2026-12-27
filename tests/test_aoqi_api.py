@@ -114,17 +114,28 @@ def test_events_filter_and_offline_client():
 
 
 def test_detect_maintenance_message():
+    import datetime as dt
     mod = load_api()
     text = "夜已经很深了！小奥奇们好好休息，明天才有充足的体力继续探险哦！探险时间：6:00—24:00 周四：6:00—22:00"
     msg = mod.detect_maintenance_message(text)
-    assert msg and "停服" in msg and "6:00" in msg
-    assert mod.detect_maintenance_message("100% 正在加载游戏，请稍候...") is None
+    assert msg and "停服" in msg and "02:00" in msg
+    loading = "100% 正在加载游戏，请稍候..."
+    assert mod.detect_maintenance_message(loading) is None
     assert mod.detect_maintenance_message("") is None
+    tz = dt.timezone(dt.timedelta(hours=8))
+    before = mod.diagnose_loading_stall(loading, dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz))
+    assert before and "02:00" in before and "不是停服" in before, before
+    after = mod.diagnose_loading_stall(loading, dt.datetime(2026, 12, 28, 2, 10, tzinfo=tz))
+    assert after and "02:00" in after and "停服" in after, after
+    assert mod.diagnose_loading_stall(text, dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz)) is None
+    assert mod.diagnose_loading_stall("正常游戏画面", dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz)) is None
+    assert "ExtMap" in mod.READY_CHECK_JS and "sendXtMessage" in mod.READY_CHECK_JS
+    assert "正在加载游戏" in mod.READY_CHECK_JS
     urls = ["https://aoqi.100bt.com/h5/js/main~1.js",
             "https://aoqi.100bt.com/h5/closed/closed~20211126.mix"]
     assert "停服" in (mod.detect_maintenance_assets(urls) or "")
     assert mod.detect_maintenance_assets(["https://aoqi.100bt.com/h5/js/main~1.js"]) is None
-    print("  ok  识别夜间停服文案与 closed 停服资源并输出明确停服提示")
+    print("  ok  识别夜间停服文案与 closed 停服资源，02:00 前加载卡住不判停服")
 
 
 def main():

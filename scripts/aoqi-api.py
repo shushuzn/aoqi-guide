@@ -514,8 +514,17 @@ class ServiceProxy:
 
 
 MAINTENANCE_TEXT_MARKERS = ("夜已经很深了", "小奥奇们好好休息", "探险时间")
-MAINTENANCE_MESSAGE = ("游戏当前处于夜间停服时间（页面提示“夜已经很深了”）；"
-                       "探险时间 6:00—24:00，周四 6:00—22:00，请开服后再操作")
+MAINTENANCE_START_HOUR = 2
+MAINTENANCE_MESSAGE = ("游戏当前处于夜间停服时间（夜间停服从凌晨 02:00 开始，"
+                       "页面提示“夜已经很深了”），请开服后再操作")
+LOADING_TEXT_MARKERS = ("正在加载游戏", "100%")
+READY_CHECK_JS = (
+    "() => { try { const A = window.AQLib; const s = A && A.SocketClient && A.SocketClient.instance; "
+    "const t = (document.body && document.body.innerText) || ''; "
+    "if (t.includes('正在加载游戏')) return false; "
+    "return !!(A && A.ServiceContainer && s && typeof s.sendXtMessage === 'function' "
+    "&& A.ExtMap && typeof A.ExtMap.getExtNameFromCmd === 'function'); } catch (e) { return false; } }"
+)
 
 
 def detect_maintenance_message(page_text: str) -> str | None:
@@ -526,12 +535,40 @@ def detect_maintenance_message(page_text: str) -> str | None:
     return None
 
 
+def diagnose_loading_stall(page_text: str, now: dt.datetime | None = None) -> str | None:
+    """页面停在 100% 加载阶段时的诊断；02:00 前不得判为夜间停服。"""
+    text = str(page_text or "")
+    if detect_maintenance_message(text):
+        return None
+    if not any(marker in text for marker in LOADING_TEXT_MARKERS):
+        return None
+    if now is None:
+        now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    elif now.tzinfo is not None:
+        now = now.astimezone(dt.timezone(dt.timedelta(hours=8)))
+    hhmm = now.strftime("%H:%M")
+    if now.hour < MAINTENANCE_START_HOUR:
+        return (f"页面停在加载阶段（{text.strip()[:40]}）；当前本地时间 {hhmm} 早于夜间停服 "
+                f"02:00，不是停服，按页面加载/登录会话/网络异常排查，不要反复重登")
+    return (f"页面停在加载阶段（{text.strip()[:40]}）；夜间停服从 02:00 开始，但只有出现停服文案 "
+            f"或 closed 资源时才判为停服，当前先按页面加载/会话/网络异常排查")
+
+
 def detect_maintenance_assets(resource_urls) -> str | None:
     """从已加载资源识别停服画面资源（closed/closed*.mix）。"""
     for url in resource_urls or []:
         if "/closed/closed" in str(url):
             return MAINTENANCE_MESSAGE
     return None
+
+
+def _page_loading_stall_message(page) -> str | None:
+    """检查页面是否卡在加载阶段并返回带时间判断的诊断。"""
+    try:
+        text = page.evaluate("() => (document.body && document.body.innerText) || ''")
+        return diagnose_loading_stall(text)
+    except Exception:
+        return None
 
 
 def _page_maintenance_message(page) -> str | None:
@@ -608,7 +645,7 @@ class AQLibClient:
                 try:
                     if "aoqi.100bt.com" not in (pg.url or ""):
                         continue
-                    if pg.evaluate("() => !!(window.AQLib && window.AQLib.ServiceContainer)"):
+                    if pg.evaluate(READY_CHECK_JS):
                         return pg
                 except Exception as exc:
                     last_err = exc
@@ -626,6 +663,17 @@ class AQLibClient:
                     continue
             time.sleep(0.3)
         detail = f"（{type(last_err).__name__}: {last_err}）" if last_err else ""
+        loading = None
+        try:
+            for pg in pages:
+                if "aoqi.100bt.com" in (pg.url or ""):
+                    loading = _page_loading_stall_message(pg)
+                    if loading:
+                        break
+        except Exception:
+            loading = None
+        if loading:
+            raise RuntimeError(f"{self.cdp} 中没有已就绪的奥奇传说游戏页面：{loading}")
         raise RuntimeError(f"{self.cdp} 中没有已就绪的奥奇传说游戏页面{detail}；请先在虚拟屏登录并进入主界面")
 
     def _open_headless_page(self):
@@ -649,7 +697,7 @@ class AQLibClient:
             checks = 0
             while time.time() < deadline:
                 try:
-                    if page.evaluate("() => !!(window.AQLib && window.AQLib.ServiceContainer)"):
+                    if page.evaluate(READY_CHECK_JS):
                         break
                 except Exception:
                     pass
@@ -663,7 +711,10 @@ class AQLibClient:
                 msg = _page_maintenance_message(page)
                 if msg:
                     raise RuntimeError(msg)
-                raise RuntimeError("自动登录超时：H5 未加载出游戏框架（AQLib）")
+                loading = _page_loading_stall_message(page)
+                if loading:
+                    raise RuntimeError(f"自动登录超时：{loading}")
+                raise RuntimeError("自动登录超时：H5 未加载出完整游戏框架（AQLib/ExtMap/SocketClient 未就绪）")
             if self.settle_sec > 0:
                 time.sleep(self.settle_sec)
         except Exception:
