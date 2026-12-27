@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""aoqi-pet-move.py 把指定精灵从仓库取回背包（PetDataService.sendPet2Package）。
+
+默认只读预览；只有显式 `--apply --user-said <用户原话>` 才写入：
+写前实时读取背包 + 仓库确认精灵当前位置，不在背包时发送 `sendPet2Package(pi, 0)` 并等待
+`PACK_SEQUENCE_UPDATE`，写后重新读取背包 + 仓库回读校验；结果只写仓库外 JSON。
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import importlib.util
+import json
+import os
+import sys
+import time
+from typing import Any
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-pet-move.json")
+
+
+def load_module(name: str, filename: str):
+    path = os.path.join(HERE, filename)
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def wait_ready_js(timeout_ms: int = 15000) -> str:
+    return f"""(() => {{
+  const deadline = Date.now() + {int(timeout_ms)};
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  return (async () => {{
+    let lastErr = '';
+    while (Date.now() < deadline) {{
+      try {{
+        const A = window.AQLib;
+        const SC = A && A.ServiceContainer;
+        if (!A || !SC) throw new Error('AQLib/ServiceContainer 未就绪');
+        const pd = SC.getService('PetDataService');
+        const ws = SC.getService('PetWarehouseService');
+        const ps = pd && pd.getMyPets(0, false);
+        if (ws && Array.isArray(ps)) return {{ ok: true, packCount: ps.length }};
+      }} catch (e) {{ lastErr = String(e && e.message || e); }}
+      await sleep(200);
+    }}
+    return {{ ok: false, error: '等待服务就绪超时: ' + lastErr }};
+  }})();
+}})()"""
+
+
+MOVE_JS_TEMPLATE = r"""(async () => {
+  const cfg = __CONFIG__;
+  const A = window.AQLib;
+  const SC = A && A.ServiceContainer;
+  const pd = SC && SC.getService('PetDataService');
+  const ws = SC && SC.getService('PetWarehouseService');
+  const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
+  const waitMs = Math.max(1000, Number(cfg.waitMs) || 8000);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = {ok: false, moved: false, response: null, after: null, errors: []};
+  if (!A || !SC || !pd || !ws || PK_PET !== 0) {
+    out.errors.push('服务或常量未就绪: PK_PET=' + PK_PET);
+    return out;
+  }
+  const slim = (p, bag) => ({
+    id: Number((p && (p.id || p._nPetId)) || 0),
+    raceId: Number((p && p.raceId) || 0),
+    name: String((p && (p.name || p._sName)) || ''),
+    level: Number((p && p.level) || 0),
+    bag: bag,
+  });
+  const listPack = () => (pd.getMyPets(PK_PET, false) || []).map((p) => slim(p, 'pack')).filter((p) => p.id && p.raceId);
+  const listWarehouse = () => new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
+    const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), waitMs);
+    try { ws.viewAllPetInWarehouse((list) => finish({list: (list || []).map((p) => slim(p, 'vip')).filter((p) => p.id && p.raceId)})); }
+    catch (e) { finish({__error: (e && e.message) || String(e)}); }
+  });
+  const waitSeq = (action) => new Promise((resolve) => {
+    const evt = A.PetDataEvent && A.PetDataEvent.PACK_SEQUENCE_UPDATE;
+    let done = false;
+    const onEvt = () => { if (done) return; done = true; try { pd.removeEventListener(evt, onEvt); } catch (e) {} clearTimeout(t); resolve({ok: true}); };
+    const t = setTimeout(() => { if (done) return; done = true; try { pd.removeEventListener(evt, onEvt); } catch (e) {} resolve({ok: false, error: 'PACK_SEQUENCE_UPDATE timeout'}); }, waitMs);
+    try {
+      if (!evt) throw new Error('missing PACK_SEQUENCE_UPDATE event');
+      pd.addEventListener(evt, onEvt);
+      action();
+    } catch (e) { if (done) return; done = true; try { pd.removeEventListener(evt, onEvt); } catch (e2) {} clearTimeout(t); resolve({ok: false, error: (e && e.message) || String(e)}); }
+  });
+  const pi = Number(cfg.pi);
+  const inPackBefore = listPack().some((p) => p.id === pi);
+  if (!inPackBefore) {
+    const res = await waitSeq(() => pd.sendPet2Package(pi, PK_PET));
+    out.response = res;
+    out.moved = !!res.ok;
+    if (!res.ok) out.errors.push('取回背包失败: ' + (res.error || 'timeout'));
+  } else {
+    out.response = {ok: true, skipped: 'already_in_pack'};
+    out.moved = true;
+  }
+  try {
+    await sleep(400);
+    const pack = listPack();
+    const wh = await listWarehouse();
+    if (wh.__error) out.errors.push('回读仓库失败: ' + wh.__error);
+    out.after = {pack: pack, warehouse: wh.list || []};
+  } catch (e) { out.errors.push('回读失败: ' + ((e && e.message) || String(e))); }
+  out.ok = out.errors.length === 0;
+  return out;
+})()"""
+
+
+def build_move_js(pet_id: int, wait_ms: int = 10000) -> str:
+    cfg = {"pi": int(pet_id), "waitMs": max(1000, int(wait_ms))}
+    return MOVE_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+
+
+def verify_after(plan: dict[str, Any], ar: dict[str, Any]) -> tuple[bool, list[str]]:
+    errors: list[str] = []
+    after = ar.get("after") if isinstance(ar, dict) else None
+    pack = [p for p in ((after or {}).get("pack") or []) if isinstance(p, dict)]
+    wh = [p for p in ((after or {}).get("warehouse") or []) if isinstance(p, dict)]
+    pi = int(plan.get("petId") or 0)
+    in_pack = any(int(p.get("id") or 0) == pi for p in pack)
+    in_wh = any(int(p.get("id") or 0) == pi for p in wh)
+    if not in_pack:
+        errors.append(f"回读背包未找到实例 {pi}（仓库中存在={in_wh}）")
+    if in_wh:
+        errors.append(f"回读仓库仍存在实例 {pi}")
+    return (len(errors) == 0), errors
+
+
+def write_json(path: str, data: dict[str, Any]) -> None:
+    p = os.path.abspath(path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="奥奇传说精灵取回背包（sendPet2Package，默认只读预览）")
+    ap.add_argument("--pet-id", type=int, required=True, help="要取回背包的精灵实例 id")
+    ap.add_argument("--apply", action="store_true", help="发送取回背包请求（必须同时提供 --user-said）")
+    ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
+    ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
+    ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
+    ap.add_argument("--chromium", help="Chromium 可执行文件路径")
+    ap.add_argument("--wait-ms", type=int, default=10000, help="等待事件/接口回包毫秒数（默认 10000）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}）")
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if args.apply and not str(args.user_said or "").strip():
+        raise SystemExit("--apply 必须提供用户明确指令原话 --user-said")
+    api = load_module("aoqi_api_for_pet_move", "aoqi-api.py")
+    preclaim = load_module("aoqi_preclaim_for_pet_move", "aoqi-preclaim-refresh.py")
+    started = dt.datetime.now(dt.timezone.utc)
+    timings: dict[str, float] = {}
+    result: dict[str, Any] = {
+        "ok": False, "op": "move-to-pack", "applied": False, "petId": args.pet_id,
+        "before": None, "response": None, "after": None, "verify": None, "errors": [],
+        "schema": "aoqi-pet-move/1",
+    }
+    client = api.AQLibClient(
+        cdp=args.cdp, headless=bool(args.headless),
+        chromium=args.chromium or os.environ.get("AOQI_CHROMIUM"),
+        startup_timeout=60, settle_sec=0,
+    )
+    try:
+        t0 = time.time()
+        client.connect()
+        timings["connectSec"] = round(time.time() - t0, 2)
+        with client:
+            t0 = time.time()
+            ready = client.eval(wait_ready_js(args.wait_ms))
+            if not isinstance(ready, dict) or not ready.get("ok"):
+                raise RuntimeError(f"服务未就绪：{(ready or {}).get('error') if isinstance(ready, dict) else ready}")
+            timings["readySec"] = round(time.time() - t0, 2)
+            t0 = time.time()
+            snap = client.eval(preclaim.build_owned_read_js(args.wait_ms))
+            timings["snapshotSec"] = round(time.time() - t0, 2)
+            if not isinstance(snap, dict) or not snap.get("ok"):
+                raise RuntimeError(f"读取背包/仓库失败：{(snap or {}).get('errors') if isinstance(snap, dict) else snap}")
+            before_pets = preclaim.snapshot_pets(snap)
+            pet = next((p for p in before_pets if int(p.get("id") or 0) == args.pet_id), None)
+            if not pet:
+                raise RuntimeError(f"背包/仓库未找到精灵实例 {args.pet_id}")
+            result["before"] = pet
+            plan = {"petId": args.pet_id, "raceId": pet.get("raceId"), "name": pet.get("name"), "bag": pet.get("bag")}
+            result["plan"] = plan
+            if pet.get("bag") == "pack":
+                result["ok"] = True
+                result["verify"] = {"verified": True, "skipped": "already_in_pack"}
+            elif not args.apply:
+                result["ok"] = True
+            else:
+                t0 = time.time()
+                ar = client.eval(build_move_js(args.pet_id, args.wait_ms))
+                timings["applySec"] = round(time.time() - t0, 2)
+                result["response"] = {
+                    "ok": bool(isinstance(ar, dict) and ar.get("ok")),
+                    "response": (ar or {}).get("response") if isinstance(ar, dict) else None,
+                    "errors": (ar or {}).get("errors") if isinstance(ar, dict) else ["empty result"],
+                }
+                after = (ar or {}).get("after") if isinstance(ar, dict) else None
+                if isinstance(after, dict):
+                    after_pets = preclaim.snapshot_pets({"pack": after.get("pack") or [], "warehouse": after.get("warehouse") or []})
+                    result["after"] = {"pet": next((p for p in after_pets if int(p.get("id") or 0) == args.pet_id), None)}
+                else:
+                    result["after"] = None
+                ok, errs = verify_after(plan, ar if isinstance(ar, dict) else {})
+                result["verify"] = {"verified": ok, "errors": errs}
+                result["applied"] = True
+                if not result["response"]["ok"]:
+                    result["errors"] = list(result["response"]["errors"] or ["sendPet2Package 失败"])
+                elif not ok:
+                    result["errors"] = errs
+                else:
+                    result["ok"] = True
+    except Exception as e:
+        result["errors"] = [str(e)]
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass
+    result["userSaid"] = args.user_said
+    result["elapsedSec"] = round((dt.datetime.now(dt.timezone.utc) - started).total_seconds(), 2)
+    timings["totalSec"] = result["elapsedSec"]
+    result["timings"] = timings
+    write_json(args.out, result)
+    if result.get("ok"):
+        b = result.get("before") or {}
+        print(f"实例 {args.pet_id} {b.get('name')}（raceId={b.get('raceId')}）："
+              f"{'已取回背包并回读通过' if result.get('applied') else ('已在背包，无需移动' if result.get('verify', {}).get('skipped') else '在仓库，预览未写入')}")
+    else:
+        print("失败：" + "；".join(result.get("errors") or []), file=sys.stderr)
+    timing_text = " ".join(f"{k}={v}s" for k, v in timings.items())
+    print(f"已写入 {os.path.abspath(args.out)}（{timing_text}）", file=sys.stderr)
+    return 0 if result.get("ok") else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

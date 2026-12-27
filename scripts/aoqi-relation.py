@@ -20,6 +20,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -75,56 +76,100 @@ def load_extra_race_ids(owned_path: str | None) -> list[int]:
     return sorted(out)
 
 
-def build_state_js(extra_race_ids: list[int] | None = None, timeout_ms: int = 10000) -> str:
-    extra = json.dumps([int(x) for x in (extra_race_ids or []) if int(x) > 0])
+def build_state_js(team_id: int | None = None, timeout_ms: int = 10000,
+                   fallback_race_ids: list[int] | None = None) -> str:
+    fallback = json.dumps([int(x) for x in (fallback_race_ids or []) if int(x) > 0])
+    tid = "null" if team_id is None else str(int(team_id))
     return f"""(() => {{
-  const extraRaceIds = {extra};
+  const teamId = {tid};
+  const fallbackRaceIds = {fallback};
   const timeoutMs = {int(timeout_ms)};
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const A = window.AQLib;
-  if (!A) return {{ ok: false, stage: 'bootstrap', error: 'AQLib 未就绪' }};
+  if (!A) return Promise.resolve({{ ok: false, stage: 'bootstrap', error: 'AQLib 未就绪' }});
   const SC = A.ServiceContainer || A.ServiceCenter || window.ServiceContainer || window.ServiceCenter;
   const sock = A.SocketClient && A.SocketClient.instance;
-  if (!SC || !sock) return {{ ok: false, stage: 'bootstrap', error: 'SocketClient/ServiceContainer 未就绪' }};
-  const cmd = '{CMD_GET_INFO}';
-  const waitInfo = new Promise((resolve) => {{
-    let done = false;
-    const finish = (v) => {{ if (done) return; done = true; try {{ sock.removeEventListener(cmd, on); }} catch (e) {{}} resolve(v); }};
-    const on = (e) => finish((e && e.params) ? e.params : e);
-    const timer = setTimeout(() => finish({{ __timeout: true }}), timeoutMs);
-    try {{
-      sock.addEventListener(cmd, on);
-      sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, {{}});
-    }} catch (err) {{
-      clearTimeout(timer);
-      finish({{ __error: String(err && err.message || err) }});
+  if (!SC || !sock) return Promise.resolve({{ ok: false, stage: 'bootstrap', error: 'SocketClient/ServiceContainer 未就绪' }});
+  return (async () => {{
+    // 轮询等待本次要用的服务就绪，替代固定 sleep；AQLibClient 可用 settle_sec=0 启动。
+    const readyDeadline = Date.now() + Math.max(timeoutMs, 15000);
+    let ready = false, lastReadyErr = '';
+    while (Date.now() < readyDeadline) {{
+      try {{
+        const pd0 = SC.getService('PetDataService');
+        const rs0 = SC.getService('RelationService');
+        const ps0 = pd0 && pd0.getMyPets(0, false);
+        if (rs0 && Array.isArray(ps0)) {{
+          if (ps0.length === 0) {{ ready = true; break; }}
+          const p0 = ps0[0];
+          const d0 = SC.getService('PetDictionaryDataService');
+          const d0v = d0 && d0.getDataItemByRaceId(Number(p0.raceId));
+          const ts0 = rs0.getPetRelationTeams(Number(p0.raceId));
+          if (d0v && Array.isArray(ts0)) {{ ready = true; break; }}
+        }}
+      }} catch (e) {{ lastReadyErr = String(e && e.message || e); }}
+      await sleep(200);
     }}
-  }});
-  return waitInfo.then((info) => {{
+    if (!ready) return {{ ok: false, stage: 'ready', error: '等待服务就绪超时: ' + lastReadyErr }};
+    const cmd = '{CMD_GET_INFO}';
+    const info = await new Promise((resolve) => {{
+      let done = false;
+      const finish = (v) => {{ if (done) return; done = true; try {{ sock.removeEventListener(cmd, on); }} catch (e) {{}} clearTimeout(timer); resolve(v); }};
+      const on = (e) => finish((e && e.params) ? e.params : e);
+      const timer = setTimeout(() => finish({{ __timeout: true }}), timeoutMs);
+      try {{
+        sock.addEventListener(cmd, on);
+        sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, {{}});
+      }} catch (err) {{ finish({{ __error: String(err && err.message || err) }}); }}
+    }});
     if (!info || info.__timeout) return {{ ok: false, stage: 'info', error: '读取羁绊信息超时' }};
     if (info.__error) return {{ ok: false, stage: 'info', error: String(info.__error) }};
     if (info.r !== 1) return {{ ok: false, stage: 'info', params: info, error: '读取羁绊信息失败 r=' + info.r }};
+    const pd = SC.getService('PetDataService');
+    const rs = SC.getService('RelationService');
     let pets = [];
     try {{
-      const pd = SC.getService('PetDataService');
-      pets = (pd.getMyPets(0, false) || []).map((p) => ({{
-        id: Number(p.id), raceId: Number(p.raceId), name: String(p.name || ''),
-        level: Number(p.level) || 0, power: Number(p.battlePower) || 0,
-      }})).filter((p) => p.id && p.raceId);
+      pets = (pd.getMyPets(0, false) || []).map((p) => {{
+        let power = 0;
+        try {{ power = Number(p.battlePower) || 0; }} catch (e) {{ power = 0; }}
+        return {{
+          id: Number(p.id), raceId: Number(p.raceId), name: String(p.name || ''),
+          level: Number(p.level) || 0, power,
+        }};
+      }}).filter((p) => p.id && p.raceId);
     }} catch (e) {{
       return {{ ok: false, stage: 'pack', error: '读取背包精灵失败: ' + String(e && e.message || e) }};
     }}
-    let rs;
-    try {{ rs = SC.getService('RelationService'); }} catch (e) {{ return {{ ok: false, stage: 'service', error: 'RelationService 不可用: ' + String(e && e.message || e) }}; }}
     const seenTeam = new Map();
-    const raceIds = [];
+    let targetTeam = null;
+    const packRaceIds = [];
     const seenRace = new Set();
-    for (const p of pets) {{ if (!seenRace.has(p.raceId)) {{ seenRace.add(p.raceId); raceIds.push(p.raceId); }} }}
-    for (const r of extraRaceIds) {{ if (!seenRace.has(r)) {{ seenRace.add(r); raceIds.push(r); }} }}
-    for (const rid of raceIds) {{
-      try {{
-        const ts = rs.getPetRelationTeams(rid) || [];
-        for (const t of ts) if (t && t.id != null && !seenTeam.has(Number(t.id))) seenTeam.set(Number(t.id), t);
-      }} catch (e) {{}}
+    for (const p of pets) {{ if (!seenRace.has(p.raceId)) {{ seenRace.add(p.raceId); packRaceIds.push(p.raceId); }} }}
+    function collect(rids, stopOnTarget) {{
+      for (const rid of rids) {{
+        let ts = [];
+        try {{ ts = rs.getPetRelationTeams(rid) || []; }} catch (e) {{}}
+        for (const t of ts) {{
+          if (!t || t.id == null) continue;
+          const id = Number(t.id);
+          if (!seenTeam.has(id)) seenTeam.set(id, t);
+          if (teamId != null && id === teamId) {{
+            targetTeam = seenTeam.get(id);
+            if (stopOnTarget) return true;
+          }}
+        }}
+      }}
+      return false;
+    }}
+    if (teamId != null) {{
+      // 优先从背包精灵定位目标团队；找到后立即停止，不再扫描全部拥有精灵。
+      let found = collect(packRaceIds, true);
+      if (!found && fallbackRaceIds.length) found = collect(fallbackRaceIds, true);
+      seenTeam.clear();
+      if (targetTeam) seenTeam.set(Number(targetTeam.id), targetTeam);
+    }} else {{
+      collect(packRaceIds, false);
+      if (seenTeam.size === 0 && fallbackRaceIds.length) collect(fallbackRaceIds, false);
     }}
     const teams = [];
     for (const t of seenTeam.values()) {{
@@ -177,8 +222,8 @@ def build_state_js(extra_race_ids: list[int] | None = None, timeout_ms: int = 10
       }});
     }}
     teams.sort((a, b) => a.id - b.id);
-    return {{ ok: true, infoR: info.r, packCount: pets.length, extraRaceCount: extraRaceIds.length, teams }};
-  }}).catch((e) => ({{ ok: false, stage: 'state', error: String(e && e.message || e) }}));
+    return {{ ok: true, infoR: info.r, packCount: pets.length, extraRaceCount: fallbackRaceIds.length, teams }};
+  }})().catch((e) => ({{ ok: false, stage: 'state', error: String(e && e.message || e) }}));
 }})()"""
 
 
@@ -223,7 +268,10 @@ def response_error(raw: Any) -> str:
 
 def normalize_state(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict) or not raw.get("ok"):
-        raise RelationError(f"读取羁绊状态失败：{response_error(raw) if isinstance(raw, dict) else 'empty response'}")
+        detail = ""
+        if isinstance(raw, dict):
+            detail = str(raw.get("error") or raw.get("stage") or response_error(raw))
+        raise RelationError(f"读取羁绊状态失败：{detail or 'empty response'}")
     teams = []
     for t in raw.get("teams") or []:
         if not isinstance(t, dict):
@@ -544,8 +592,10 @@ def main(argv: list[str] | None = None) -> int:
         headless=bool(args.headless),
         chromium=args.chromium or os.environ.get("AOQI_CHROMIUM"),
         startup_timeout=60,
+        settle_sec=0,
     )
     started = dt.datetime.now(dt.timezone.utc)
+    timings: dict[str, float] = {}
     result: dict[str, Any] = {
         "ok": False,
         "op": args.op,
@@ -561,8 +611,15 @@ def main(argv: list[str] | None = None) -> int:
         "errors": [],
     }
     try:
+        t0 = time.time()
+        client.connect()
+        timings["connectSec"] = round(time.time() - t0, 2)
         with client:
-            raw = client.eval(build_state_js(extra_race_ids, args.wait_ms))
+            t0 = time.time()
+            raw = client.eval(build_state_js(
+                team_id=args.team_id, timeout_ms=args.wait_ms, fallback_race_ids=extra_race_ids
+            ))
+            timings["stateBeforeSec"] = round(time.time() - t0, 2)
             before = normalize_state(raw)
             result["stateBefore"] = before
             if args.op == "info":
@@ -594,11 +651,17 @@ def main(argv: list[str] | None = None) -> int:
                         payload = plan["payload"]
                         cmd = CMD_CLAIM_PHASE
                     result["payload"] = payload
+                    t0 = time.time()
                     wr = client.eval(build_command_js(cmd, payload, args.wait_ms))
+                    timings["writeSec"] = round(time.time() - t0, 2)
                     result["writeResponse"] = wr
                     if not isinstance(wr, dict) or not wr.get("ok") or not response_ok(wr.get("params")):
                         raise RelationError(f"{cmd} 写入失败：{response_error(wr.get('params') if isinstance(wr, dict) and wr.get('params') is not None else wr)}")
-                    raw_after = client.eval(build_state_js(extra_race_ids, args.wait_ms))
+                    t0 = time.time()
+                    raw_after = client.eval(build_state_js(
+                        team_id=args.team_id, timeout_ms=args.wait_ms, fallback_race_ids=extra_race_ids
+                    ))
+                    timings["stateAfterSec"] = round(time.time() - t0, 2)
                     after = normalize_state(raw_after)
                     result["stateAfter"] = after
                     if args.op == "activate":
@@ -621,6 +684,8 @@ def main(argv: list[str] | None = None) -> int:
     result["schema"] = "aoqi-relation/1"
     result["startedAt"] = started.strftime("%Y-%m-%dT%H:%M:%SZ")
     result["elapsedSec"] = round((dt.datetime.now(dt.timezone.utc) - started).total_seconds(), 1)
+    timings["totalSec"] = result["elapsedSec"]
+    result["timings"] = timings
     write_json(args.out, result)
     if result.get("ok"):
         print(result.get("summary") or "")
@@ -628,7 +693,8 @@ def main(argv: list[str] | None = None) -> int:
             print("计划：" + json.dumps(result["plan"], ensure_ascii=False))
     else:
         print("失败：" + "；".join(result.get("errors") or []), file=sys.stderr)
-    print(f"已写入 {os.path.abspath(args.out)}（{result['elapsedSec']}s）", file=sys.stderr)
+    timing_text = " ".join(f"{k}={v}s" for k, v in timings.items())
+    print(f"已写入 {os.path.abspath(args.out)}（{result['elapsedSec']}s；{timing_text}）", file=sys.stderr)
     return 0 if result.get("ok") else 2
 
 

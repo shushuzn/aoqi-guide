@@ -554,13 +554,15 @@ class AQLibClient:
     """已登录游戏页面的接口客户端；默认经 CDP 复用虚拟屏浏览器，不重新登录。"""
 
     def __init__(self, cdp: str | None = None, *, headless: bool = False, timeout_ms: int = 10000,
-                 catalog_file: str | None = None, chromium: str | None = None, startup_timeout: float = 40.0):
+                 catalog_file: str | None = None, chromium: str | None = None, startup_timeout: float = 40.0,
+                 settle_sec: float = 11.0):
         self.cdp = cdp or os.environ.get("AOQI_CDP") or DEFAULT_CDP
         self.headless = headless
         self.timeout_ms = timeout_ms
         self.catalog_file = catalog_file or CATALOG_FILE
         self.chromium = chromium
         self.startup_timeout = startup_timeout
+        self.settle_sec = max(0.0, float(settle_sec))
         self._pw = None
         self._browser = None
         self.page = None
@@ -662,7 +664,8 @@ class AQLibClient:
                 if msg:
                     raise RuntimeError(msg)
                 raise RuntimeError("自动登录超时：H5 未加载出游戏框架（AQLib）")
-            time.sleep(11)
+            if self.settle_sec > 0:
+                time.sleep(self.settle_sec)
         except Exception:
             try:
                 browser.close()
@@ -753,7 +756,7 @@ class AQLibClient:
     def __getattr__(self, item: str):
         if item.startswith("_"):
             raise AttributeError(item)
-        if item in ("page", "cdp", "headless", "timeout_ms", "catalog_file", "chromium", "startup_timeout"):
+        if item in ("page", "cdp", "headless", "timeout_ms", "catalog_file", "chromium", "startup_timeout", "settle_sec"):
             raise AttributeError(item)
         return ServiceProxy(self, item)
 

@@ -66,8 +66,8 @@ def test_constants_and_commands():
 
 def test_build_js_contains_commands_and_payloads():
     mod = load_mod()
-    state_js = mod.build_state_js([6575, 6547], 3000)
-    assert "2_43_1" in state_js
+    state_js = mod.build_state_js(70, 3000, [6575, 6547])
+    assert "2_43_1" in state_js and "const teamId = 70" in state_js
     assert "6575" in state_js and "6547" in state_js
     assert "getPetRelationTeams" in state_js and "updateData" in state_js
     act_js = mod.build_command_js("2_43_2", {"pids": [246]}, 3000)
