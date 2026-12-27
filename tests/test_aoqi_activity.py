@@ -34,6 +34,20 @@ def test_rules_sanity():
     collect = mod.REBACK_COLLECT_RULES[4]
     assert len(collect) == 16
     assert collect[9]["need"] == 300 and collect[14]["need"] == 450 and collect[15]["need"] == 480
+    assert "reback-task" in mod.SUPPORTED
+    tasks = mod.REBACK_TASK_RULES_LV4
+    assert len(tasks) == 164
+    assert [(t["type"], t["index"], t["need"], t["desc"]) for t in tasks if t["type"] == 0][:2] == [
+        (0, 0, 1, "登录1天"), (0, 1, 2, "登录2天"),
+    ]
+    assert next(t for t in tasks if t["type"] == 6 and t["index"] == 19)["desc"] == "获得排位奖章2400个"
+    assert next(t for t in tasks if t["type"] == 9 and t["index"] == 19)["need"] == 2000
+    assert next(t for t in tasks if t["type"] == 6 and t["index"] == 0)["reward"] == "1:65#2:45"
+    pets = {p["index"]: p for p in mod.REBACK_EXCHANGE_PETS_LV4}
+    assert len(pets) == 39 and 163 not in pets
+    assert pets[162]["name"] == "SSS精灵任选" and pets[162]["cost"] == 800 and pets[162]["choice"] is True
+    assert pets[156]["cost"] == 420 and pets[195]["cost"] == 200
+    assert mod.REBACK_EXCHANGE_SHOP_ID == 11 and mod.REBACK_DAIBI_NAMES[2] == "回归精灵币"
     assert mod.QJFK_ACT_ID == 5920 and len(mod.QJFK_REWARDS) == 6
     assert [r["cost"] for r in mod.QJFK_REWARDS] == [2000] * 6
     for idx in (2, 5):
@@ -53,13 +67,16 @@ def test_rules_sanity():
 
 def test_build_js_switches():
     mod = load_mod()
-    preview = mod.build_activity_js(["fiveday", "bilibili", "reback-login", "reback-collect"], False, 1050, 8000)
+    preview = mod.build_activity_js(["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task"], False, 1050, 8000)
     assert '"apply":false' in preview or '"apply": false' in preview
     for cmd in (
         "1008_20211105_fdt_0", "1008_20211105_fdt_1", "1019_0", "1019_1",
         "1039_0_0", "1039_0_1", "1039_2_0", "1039_2_1",
+        "1039_3_0", "1039_3_1", "1008_20260313_es_2",
     ):
         assert cmd in preview
+    assert "runRebackTask" in preview and "rebackExchangePets" in preview
+    assert "exchangeablePets" in preview and "rExchangeRead" in preview
     assert "1039_1_" not in preview and "1019_3" not in preview
     assert "needsSelect" in preview and "A.ActUtil.getNewChangeSetId" in preview
     assert "throttleMs" in preview and "const APPLY = !!cfg.apply" in preview
@@ -202,6 +219,20 @@ def test_summarize():
                 "ok": True, "claimable": [9, 14], "items": [{"desc": "源兽碎片*200"}, {"desc": "金币*240000"}],
                 "initial": {"totalScore": 470}, "claimed": [], "final": None,
             },
+            "reback-task": {
+                "ok": True, "claimable": [], "claimableTasks": [], "claimed": [],
+                "initial": {
+                    "lv": 4, "dailyClaimableCount": 0, "dailyDoneCount": 80,
+                    "exchangeCurrencies": {1: 4985, 2: 831}, "exchangeablePetCount": 2,
+                    "exchangeablePetIndices": [162, 194],
+                },
+                "exchangeablePets": [
+                    {"index": 162, "name": "SSS精灵任选", "cost": 800, "costText": "800 回归精灵币", "choice": True},
+                    {"index": 194, "name": "[灵初]拾光闲庭·伊丽莎白", "cost": 200, "costText": "200 回归精灵币", "choice": False},
+                ],
+                "final": None,
+                "note": "兑换商店只读列出可兑换精灵，不自动兑换",
+            },
             "qjfk": {
                 "ok": True, "claimable": [2], "claimed": [],
                 "needsSelect": [{"index": 2, "name": "露弥安豪礼2选1", "options": ["指定精灵源兽升阶*1", "指定精灵升至全满超凡入圣天赋*1"]}],
@@ -237,10 +268,18 @@ def test_summarize():
     assert preview["activities"]["yp-draw"]["readOnly"] is True and preview["activities"]["yp-draw"]["tokens"] == 0
     assert preview["activities"]["yp-forge"]["lowPassed"] == 0 and preview["activities"]["yp-forge"]["lowTotal"] == 8
     assert preview["activities"]["yp-preorder"]["hadOrder"] is True and preview["activities"]["yp-preorder"]["voteRound"] == 2
+    assert preview["activities"]["reback-task"]["exchangeCurrencies"] == {1: 4985, 2: 831}
+    assert preview["activities"]["reback-task"]["exchangeablePetCount"] == 2
+    assert preview["activities"]["reback-task"]["exchangeablePets"][0]["name"] == "SSS精灵任选"
+    assert preview["activities"]["reback-task"]["claimable"] == 0
     assert preview["hasPendingAction"] is True
     action_map = {a["activity"]: a for a in preview["needsAction"]}
     assert action_map["qjfk"]["type"] == "needsSelect"
     assert action_map["reback-login"]["type"] == "needsSelect"
+    assert action_map["reback-task"]["type"] == "needsSelect"
+    assert action_map["reback-task"]["kind"] == "exchangePet"
+    assert action_map["reback-task"]["count"] == 2
+    assert any("SSS精灵任选" in x for x in action_map["reback-task"]["items"])
     assert any(a["activity"] == "fiveday" and a["type"] == "claimable" and a["count"] == 2 for a in preview["needsAction"])
     assert preview["activities"]["reback-collect"]["remaining"] == 2
     applied = mod.summarize({

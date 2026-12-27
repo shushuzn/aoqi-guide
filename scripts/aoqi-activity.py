@@ -2,7 +2,8 @@
 """奥奇传说 H5 活动奖励只读预览与固定奖励领取接口包装。
 
 默认只做只读查询：接收当前账号的「五日目标 / 关注Bilibili / 回归豪礼签到 /
-回归豪礼收集奖励 / 年费团队送豪礼 / 年费福利中心抽年费、试炼熔炉、年费预约」状态，
+回归豪礼收集奖励 / 回归豪礼每日任务与兑换商店（含回归精灵可兑换项） /
+年费团队送豪礼 / 年费福利中心抽年费、试炼熔炉、年费预约」状态，
 列出可领取项并写入仓库外 JSON。
 只有显式 `--apply` 并点名 `--activities` 时才调用对应领取接口，相邻请求节流、
 任一步失败即停，最后重新查询状态逐项校验是否真的到账。
@@ -31,7 +32,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
-SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "qjfk",
+SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task", "qjfk",
              "yp-draw", "yp-forge", "yp-preorder"]
 
 # 五日目标任务规则：来自官方 FiveDayGoalConfig（2026-12-25 版本）。
@@ -346,6 +347,84 @@ REBACK_COLLECT_RULES = {
         {"index": 15, "need": 480, "desc": "源兽碎片*200"},
     ],
 }
+
+# 回归豪礼 TAB4 每日任务（1039_3_*）当前账号档位 lv=4 的官方配置：
+# 每种任务类型一组逐步递增目标，奖励为回归养成币 / 回归精灵币。
+REBACK_TASK_LV4_TYPES = [
+    {"type": 0, "name": "登录", "unit": "天", "first": 1, "step": 1, "count": 14, "reward": "1:100#2:66"},
+    {"type": 1, "name": "参与农场", "unit": "次", "first": 2, "step": 2, "count": 14, "reward": "1:100#2:66"},
+    {"type": 2, "name": "参与源兽之门", "unit": "次", "first": 2, "step": 2, "count": 14, "reward": "1:100#2:66"},
+    {"type": 3, "name": "参与缤纷树", "unit": "次", "first": 2, "step": 2, "count": 14, "reward": "1:100#2:66"},
+    {"type": 4, "name": "参与星轮探险", "unit": "次", "first": 2, "step": 2, "count": 14, "reward": "1:100#2:66"},
+    {"type": 5, "name": "获得竞技金币", "unit": "个", "first": 150, "step": 150, "count": 14, "reward": "1:100#2:66"},
+    {"type": 6, "name": "获得排位奖章", "unit": "个", "first": 120, "step": 120, "count": 20, "reward": "1:65#2:45"},
+    {"type": 7, "name": "获得联盟个人贡献币", "unit": "个", "first": 600, "step": 600, "count": 20, "reward": "1:65#2:45"},
+    {"type": 8, "name": "获得奇星碎片", "unit": "个", "first": 25, "step": 25, "count": 20, "reward": "1:65#2:45"},
+    {"type": 9, "name": "获得永恒战勋", "unit": "个", "first": 100, "step": 100, "count": 20, "reward": "1:65#2:45"},
+]
+
+
+def build_reback_task_rules() -> list[dict]:
+    rules: list[dict] = []
+    for t in REBACK_TASK_LV4_TYPES:
+        for idx in range(t["count"]):
+            need = t["first"] + idx * t["step"]
+            rules.append({
+                "type": t["type"], "index": idx, "need": need,
+                "desc": f"{t['name']}{need}{t['unit']}", "reward": t["reward"],
+            })
+    return rules
+
+
+REBACK_TASK_RULES_LV4 = build_reback_task_rules()
+
+# 回归豪礼 TAB4 兑换商店（1008_20260313_es_2，商店 id=11，lv=4）中的精灵商品。
+# 兑换消耗「回归精灵币」，不是免费固定领取；预览只列出当前货币足够且未兑换的精灵，
+# 不自动兑换、不替用户选择任选精灵。
+REBACK_EXCHANGE_SHOP_ID = 11
+REBACK_DAIBI_NAMES = {1: "回归养成币", 2: "回归精灵币"}
+REBACK_EXCHANGE_TAB_NAMES = {2: "奇迹阵", 3: "昆仑阵", 4: "伏妖阵", 5: "女帝阵", 6: "法纳斯阵", 7: "SSS精灵"}
+REBACK_EXCHANGE_PETS_LV4 = [
+    {"index": 156, "tabId": 2, "name": "[灵初]奇迹光衍·诺亚", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 157, "tabId": 2, "name": "[灵初]奇迹黯影·修尔", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 158, "tabId": 2, "name": "[灵初]奇迹炽煌·龙炎", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 159, "tabId": 2, "name": "[灵初]奇迹星枢·帝释天", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 160, "tabId": 2, "name": "[灵初]奇迹繁森·阿瑞斯", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 161, "tabId": 2, "name": "[灵初]奇迹誓愿·蜜蕊可", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 162, "tabId": 7, "name": "SSS精灵任选", "daibiId": 2, "cost": 800, "limit": 1, "choice": True},
+    {"index": 164, "tabId": 3, "name": "[灵初]创界神玄·昆仑", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 165, "tabId": 3, "name": "[灵初]创迹清玄·昆仑", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 166, "tabId": 3, "name": "[灵初]壮志承运·青云", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 167, "tabId": 3, "name": "[灵初]苍芜灵王·阿瑞斯", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 168, "tabId": 3, "name": "[灵初]寂暗神终·尤列尔", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 169, "tabId": 3, "name": "[灵初]星冕圣王·帝释天", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 170, "tabId": 3, "name": "[灵初]苍啸八荒·天蛮王", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 171, "tabId": 3, "name": "[灵初]甜心焦点·茜茜", "daibiId": 2, "cost": 200, "limit": 1, "choice": False},
+    {"index": 172, "tabId": 4, "name": "[灵初]业炎虚无·伏妖", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 173, "tabId": 4, "name": "[灵初]业火虚无·伏妖", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 174, "tabId": 4, "name": "[灵初]燎狮王者·龙炎", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 175, "tabId": 4, "name": "[灵初]赤妖劫火·御神", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 176, "tabId": 4, "name": "[灵初]炽心莲座·末炎", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 177, "tabId": 4, "name": "[灵初]御命神冕·梵天", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 178, "tabId": 4, "name": "[灵初]黯轨巡弋·帝释天", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 179, "tabId": 4, "name": "[灵初]谋定千算·诸葛亮", "daibiId": 2, "cost": 200, "limit": 1, "choice": False},
+    {"index": 180, "tabId": 5, "name": "[灵初]神预天命·女帝", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 181, "tabId": 5, "name": "[灵初]神寓天命·女帝", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 182, "tabId": 5, "name": "[灵初]鸣戾惊雷·噩礼丝", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 183, "tabId": 5, "name": "[灵初]御命神冕·梵天", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 184, "tabId": 5, "name": "[灵初]薄暮夙夜·末炎", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 185, "tabId": 5, "name": "[灵初]玄秘洞微·玄皇", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 186, "tabId": 5, "name": "[灵初]终答学神·帝一鸣", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 187, "tabId": 5, "name": "[灵初]继承嫡光·以世", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 188, "tabId": 6, "name": "[灵初]泯灭无生·法纳斯", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 189, "tabId": 6, "name": "[灵初]陨灭无生·法纳斯", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 190, "tabId": 6, "name": "[灵初]夜影狼主·修尔", "daibiId": 2, "cost": 420, "limit": 1, "choice": False},
+    {"index": 191, "tabId": 6, "name": "[灵初]弑灭魔神·修尔", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 192, "tabId": 6, "name": "[灵初]魔噬血战·冥皇", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 193, "tabId": 6, "name": "[灵初]寂夜御影·月影王", "daibiId": 2, "cost": 300, "limit": 1, "choice": False},
+    {"index": 194, "tabId": 6, "name": "[灵初]拾光闲庭·伊丽莎白", "daibiId": 2, "cost": 200, "limit": 1, "choice": False},
+    {"index": 195, "tabId": 6, "name": "[灵初]大漠沙海·洛萨", "daibiId": 2, "cost": 200, "limit": 1, "choice": False},
+]
 
 ACTIVITY_JS_TEMPLATE = r"""
 (async () => {
@@ -689,6 +768,126 @@ ACTIVITY_JS_TEMPLATE = r"""
     out.activities['reback-collect'] = act;
   }
 
+  // ---------- 回归豪礼 TAB4：每日任务 + 兑换商店（含可兑换精灵） ----------
+  function rTaskRewardDesc(raw) {
+    const names = cfg.rebackDaibiNames || {};
+    const parts = String(raw || '').split('#').filter(Boolean).map((pair) => {
+      const p = pair.split(':');
+      const id = Number(p[0] || 0);
+      const num = Number(p[1] || 0);
+      return (names[String(id)] || ('代币' + id)) + '*' + num;
+    });
+    return parts.join('、');
+  }
+  async function rTaskRead() {
+    const raw = await xt('1039_3_0', null);
+    if (!respOk(raw)) throw new Error('回归每日任务 getInfo 失败: ' + respErr(raw));
+    const lv = Number(raw.lv || 0);
+    const rules = cfg.rebackTaskRules[String(lv)];
+    if (!rules) throw new Error('不支持的回归每日任务档位 lv=' + lv);
+    const tl = Array.isArray(raw.tl) ? raw.tl : [];
+    const claimable = [];
+    let doneCount = 0;
+    for (const rule of rules) {
+      const st = tl[rule.type] || {};
+      const go = Array.isArray(st.go) ? st.go : [];
+      const tp = Number(st.tp || 0);
+      if (go[rule.index]) doneCount += 1;
+      if (!go[rule.index] && tp >= rule.need) {
+        claimable.push({
+          type: rule.type, index: rule.index, desc: rule.desc, need: rule.need,
+          progress: tp, reward: rule.reward, rewardDesc: rTaskRewardDesc(rule.reward),
+        });
+      }
+    }
+    return { raw: raw, lv: lv, claimable: claimable, doneCount: doneCount };
+  }
+  async function rExchangeRead() {
+    const raw = await xt('1008_20260313_es_2', { i: cfg.rebackExchangeShopId });
+    if (!respOk(raw)) throw new Error('回归兑换商店 getInfo 失败: ' + respErr(raw));
+    const currencies = {};
+    String(raw.cn || '').split('#').filter(Boolean).forEach((pair) => {
+      const p = pair.split(':');
+      const id = Number(p[0] || 0);
+      const num = Number(p[1] || 0);
+      if (id > 0 && Number.isFinite(num)) currencies[id] = num;
+    });
+    const pets = [];
+    for (const p of (cfg.rebackExchangePets || [])) {
+      const st = raw['bi' + p.index] || {};
+      const pv = st.pv || {};
+      const claimed = !!(pv.pg || pv.po);
+      const used = Number(st.tl || 0);
+      const left = p.limit > 0 ? Math.max(0, p.limit - used) : 9999;
+      const have = Number(currencies[p.daibiId] || 0);
+      if (claimed || left <= 0 || have < p.cost) continue;
+      pets.push({
+        index: p.index, tabId: p.tabId, tabName: (cfg.rebackExchangeTabNames || {})[String(p.tabId)] || '',
+        name: p.name, daibiId: p.daibiId, cost: p.cost,
+        costText: p.cost + ' ' + ((cfg.rebackDaibiNames || {})[String(p.daibiId)] || '代币'),
+        currency: have, remainingTimes: left, choice: !!p.choice,
+      });
+    }
+    pets.sort((a, b) => (a.cost - b.cost) || (a.index - b.index));
+    return { raw: raw, currencies: currencies, pets: pets };
+  }
+  function rTaskKey(t) { return t.type + ':' + t.index; }
+  async function runRebackTask() {
+    const act = {
+      activity: 'reback-task', ok: false, initial: null, claimable: [], claimableTasks: [],
+      claimed: [], exchangeablePets: [], failed: null, final: null,
+      note: '回归兑换商店精灵需消耗回归精灵币，由用户确认后手动选择；只读预览不自动兑换、不替用户选择任选精灵',
+    };
+    try {
+      const st0 = await rTaskRead();
+      const ex0 = await rExchangeRead();
+      act.initial = {
+        lv: st0.lv, dailyClaimableCount: st0.claimable.length, dailyDoneCount: st0.doneCount,
+        exchangeCurrencies: ex0.currencies, exchangeablePetCount: ex0.pets.length,
+        exchangeablePetIndices: ex0.pets.map((p) => p.index),
+      };
+      act.claimable = st0.claimable;
+      act.claimableTasks = st0.claimable;
+      act.exchangeablePets = ex0.pets;
+      const done = [];
+      if (APPLY) {
+        for (const t of st0.claimable) {
+          const payload = { type: t.type, index: t.index, ci: freshCi() };
+          const resp = await xt('1039_3_1', payload);
+          act.claims = act.claims || [];
+          act.claims.push({ type: t.type, index: t.index, ok: respOk(resp), resp: resp });
+          if (!respOk(resp)) {
+            act.failed = { type: t.type, index: t.index, error: respErr(resp), resp: resp };
+            break;
+          }
+          done.push(t);
+          if (throttleMs > 0) await sleep(throttleMs);
+        }
+        const st1 = await rTaskRead();
+        const ex1 = await rExchangeRead();
+        act.final = {
+          lv: st1.lv, dailyClaimableCount: st1.claimable.length, dailyDoneCount: st1.doneCount,
+          exchangeCurrencies: ex1.currencies, exchangeablePetCount: ex1.pets.length,
+          exchangeablePetIndices: ex1.pets.map((p) => p.index),
+        };
+        act.exchangeablePets = ex1.pets;
+        if (!act.failed) {
+          const leftKeys = new Set(st1.claimable.map(rTaskKey));
+          const left = done.filter((d) => leftKeys.has(rTaskKey(d)));
+          if (left.length) act.failed = { type: left[0].type, index: left[0].index, error: '未在重读状态中变为已领' };
+        }
+        const doneKeys = new Set(done.map(rTaskKey));
+        const stillClaimable = new Set(st1.claimable.map(rTaskKey));
+        act.claimed = done.filter((d) => doneKeys.has(rTaskKey(d)) && !stillClaimable.has(rTaskKey(d)));
+      }
+      act.ok = !act.failed;
+    } catch (e) {
+      act.failed = { error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('reback-task: ' + JSON.stringify(act.failed));
+    out.activities['reback-task'] = act;
+  }
+
   // ---------- 年费团队送豪礼（ClientSA 5920） ----------
   async function qjfkRead() {
     const raw = await xt('1019_0', { ai: 5920 });
@@ -970,6 +1169,7 @@ ACTIVITY_JS_TEMPLATE = r"""
     if (cfg.activities.indexOf('bilibili') >= 0) await runBilibili();
     if (cfg.activities.indexOf('reback-login') >= 0) await runRebackLogin();
     if (cfg.activities.indexOf('reback-collect') >= 0) await runRebackCollect();
+    if (cfg.activities.indexOf('reback-task') >= 0) await runRebackTask();
     if (cfg.activities.indexOf('qjfk') >= 0) await runQjfk();
     if (cfg.activities.indexOf('yp-draw') >= 0) await runYpDraw();
     if (cfg.activities.indexOf('yp-forge') >= 0) await runYpForge();
@@ -1020,6 +1220,11 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "biliPrizes": BILI_PRIZES,
         "rebackLoginRules": REBACK_LOGIN_RULES,
         "rebackCollectRules": {str(k): v for k, v in REBACK_COLLECT_RULES.items()},
+        "rebackTaskRules": {"4": REBACK_TASK_RULES_LV4},
+        "rebackExchangeShopId": REBACK_EXCHANGE_SHOP_ID,
+        "rebackExchangePets": REBACK_EXCHANGE_PETS_LV4,
+        "rebackDaibiNames": {str(k): v for k, v in REBACK_DAIBI_NAMES.items()},
+        "rebackExchangeTabNames": {str(k): v for k, v in REBACK_EXCHANGE_TAB_NAMES.items()},
         "qjfkRewards": QJFK_REWARDS,
         "qjfkPutRaceIds": QJFK_PUT_RACE_IDS,
         "ypDrawActId": YP_DRAW_ACT_ID,
@@ -1085,6 +1290,21 @@ def summarize(val: dict) -> dict:
             item["claimed"] = len(act.get("claimed") or [])
             item["items"] = [x.get("desc") for x in (act.get("items") or [])]
             item["remaining"] = (act.get("final") or {}).get("claimableCount", item["claimable"])
+        elif name == "reback-task":
+            ini = act.get("initial") or {}
+            tasks = act.get("claimableTasks") or act.get("claimable") or []
+            pets = act.get("exchangeablePets") or []
+            item["lv"] = ini.get("lv")
+            item["claimable"] = len(tasks)
+            item["claimableTasks"] = tasks
+            item["claimed"] = len(act.get("claimed") or [])
+            item["claimedTasks"] = act.get("claimed") or []
+            item["remaining"] = (act.get("final") or {}).get("dailyClaimableCount", item["claimable"]) if act.get("final") else item["claimable"]
+            item["dailyDoneCount"] = (act.get("final") or {}).get("dailyDoneCount", ini.get("dailyDoneCount"))
+            item["exchangeCurrencies"] = (act.get("final") or {}).get("exchangeCurrencies", ini.get("exchangeCurrencies") or {})
+            item["exchangeablePets"] = pets
+            item["exchangeablePetCount"] = len(pets)
+            item["note"] = act.get("note")
         elif name == "yp-draw":
             ini = act.get("initial") or {}
             item["readOnly"] = True
@@ -1149,6 +1369,20 @@ def summarize(val: dict) -> dict:
     for name, item in summary["activities"].items():
         if item.get("failed"):
             needs_action.append({"activity": name, "type": "failed", "detail": item["failed"]})
+            continue
+        if name == "reback-task":
+            pets = item.get("exchangeablePets") or []
+            if pets:
+                pet_names = [
+                    str(p.get("name")) + "(" + str(p.get("costText")) + ")"
+                    for p in pets if isinstance(p, dict)
+                ]
+                needs_action.append({
+                    "activity": name, "type": "needsSelect", "kind": "exchangePet",
+                    "count": len(pets), "items": pet_names,
+                })
+            if isinstance(item.get("claimable"), int) and item["claimable"] > 0:
+                needs_action.append({"activity": name, "type": "claimable", "count": item["claimable"]})
             continue
         needs_select = item.get("needsSelect") or []
         if needs_select:
