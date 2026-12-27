@@ -13,7 +13,7 @@
   每场战斗用传入的整数种子初始化独立 RNG（同种子同布阵可复现）；未配置概率属性时不产生随机效果。
 * 气势：第 1 大回合普攻，第 2 大回合起每大回合超杀（对应「大回合开始时恢复满气势，第 1 大回合除外」）。
 * 出手顺序：速度降序，同速己阵先。
-* 通灵：按通灵技写的魂来源累计，满魂即通灵（被 [命运渺远] 压制时不通灵）；通灵给 30% 生命上限灵盾并立刻出手 1 次。
+* 通灵：按通灵技写的魂来源累计，满魂即通灵（被 [命运渺远] 压制时不通灵）；存活时通灵给 30% 生命上限灵盾并立刻出手 1 次，阵亡满魂则改为恢复 20% 生命值并立刻出手。
 * 目标：默认「血最少优先」（斩杀），可换 policy（threat / soul）。
 * 每只精灵只翻译**写死的数值与状态**；模型技能原文里的概率类条件与需要临场选人的效果
   （契约召唤、幻梦成真、星月同辉等）逐条记在模型文件的 ``notes`` 里，不自动生成。
@@ -191,6 +191,7 @@ class Unit:
     control_immune: bool = False
     non_direct_immune: bool = False
     immune_unstoppable: bool = False
+    untargetable: bool = False   # 神使/契约等不可被选中的伴随单位
 
     # ---- 派生 ----
     @property
@@ -254,6 +255,18 @@ class Battle:
             "A": [u for u in self.units if u.side == "A"],
             "B": [u for u in self.units if u.side == "B"],
         }
+        # 神使 / 契约伴随单位：不被选中、不进入常规行动队列；拥有者出手后跟随出手1次
+        self.contracts_by_owner: dict = {}
+        for spec in (self.stage.get("enemy_contracts") or []):
+            csid = str(spec.get("sid", ""))
+            osid = str(spec.get("owner", ""))
+            for cu in self.by_side["B"]:
+                if cu.sid == csid:
+                    cu.untargetable = True
+            if csid and osid:
+                cu = next((x for x in self.by_side["B"] if x.sid == csid), None)
+                if cu is not None:
+                    self.contracts_by_owner.setdefault(osid, []).append(cu)
         for side, skey in (("A", "own_flags"), ("B", "enemy_flags")):
             for u in self.by_side[side]:
                 spec = (stage.get(skey) or {}).get(u.sid) or {}
@@ -1117,13 +1130,12 @@ class Battle:
             al.sort(key=lambda x: -x.cell if unit.side == "A" else x.cell)
             return al[:n]
         if who == "front_each_row_team":
-            # 己方各横排首位：己阵前排为每行最右格，敌阵前排为每行最左格。
+            # 各横排首位 = 每个纵列最靠前（y 最小）的存活单位；A/B 均以 y=0 为前排。
             out = []
-            for r in range(3):
-                row = [x for x in self.allies(unit) if x.cell // 3 == r]
-                if row:
-                    out.append(max(row, key=lambda x: x.cell) if unit.side == "A"
-                               else min(row, key=lambda x: x.cell))
+            for col in range(3):
+                colu = [x for x in self.allies(unit) if x.cell % 3 == col]
+                if colu:
+                    out.append(min(colu, key=lambda x: x.cell))
             return out
         if who == "front_each_row_foes":
             out = []
@@ -1728,7 +1740,7 @@ class Battle:
 
     def _gain_soul(self, side: str, delta: int) -> None:
         sm = self._soul_master(side)
-        if not sm or not sm.alive or not sm.soul_cfg:
+        if not sm or not sm.soul_cfg:
             return
         if sm.soul_cfg.get("periodic_rounds") and sm.transformed:
             return
@@ -1743,10 +1755,28 @@ class Battle:
     def _do_transmigrate(self, sm: Unit, consumed: int) -> None:
         sm.soul -= int(consumed)
         sm.heal_decay.clear()
-        sm.shield += 0.3 * sm.max_hp
-        sm.transformed = True
-        self._log(f"R{self.round} {sm.name}({sm.side}) 通灵（消耗 {int(consumed)} 魂）")
-        self._fire("after_transmigrate", sm, {"consumed": int(consumed)})
+        was_dead = not sm.alive
+        if was_dead:
+            # 通灵技原文：若自身死亡，则改为恢复20%生命值并立刻出手1次（不获得30%灵盾）
+            sm.alive = True
+            sm.hp = max(1.0, sm.max_hp * 0.2)
+            sm.shield = 0.0
+            sm.dots.clear()
+            sm.stun = 0
+            sm.confuse = 0
+            sm.taunt = 0
+            sm.focus_until = None
+            sm.focus_src = None
+            sm.focus_remove_below = None
+            sm.focus_remove_shield = None
+            sm.transformed = True
+            self._log(f"R{self.round} {sm.name}[{sm.side}] 阵亡通灵复活（20%）")
+            self._fire("after_revive", sm)
+        else:
+            sm.shield += 0.3 * sm.max_hp
+            sm.transformed = True
+            self._log(f"R{self.round} {sm.name}({sm.side}) 通灵（消耗 {int(consumed)} 魂）")
+        self._fire("after_transmigrate", sm, {"consumed": int(consumed), "was_dead": was_dead})
         sm.in_trans_turn = True
         try:
             self._take_turn(sm)  # 通灵后立刻出手 1 次
@@ -1755,11 +1785,11 @@ class Battle:
 
     def _check_transmigrate(self, sm: Unit) -> None:
         cfg = sm.soul_cfg
-        if not cfg or not sm.alive:
+        if not cfg:
             return
         if cfg.get("periodic_rounds"):
             return  # 周期通灵只在己阵完整回合结束时结算
-        while sm.alive and sm.soul >= cfg["threshold"]:
+        while sm.soul >= cfg["threshold"]:
             if self.round <= sm.silence_until:
                 return  # [命运渺远] 压制中，魂够了也不通灵
             self._do_transmigrate(sm, int(cfg["threshold"]))
@@ -1788,7 +1818,7 @@ class Battle:
         return sk
 
     def _visible_foes(self, att: Unit) -> list[Unit]:
-        foes = self.foes(att)
+        foes = [f for f in self.foes(att) if not f.untargetable]
         vis = [f for f in foes if f.stealth_until < self.round]
         return vis if vis else foes
 
@@ -2095,6 +2125,12 @@ class Battle:
         u.alive = False
         u.hp = 0.0
         u.shield = 0.0
+        for cu in self.contracts_by_owner.get(u.sid, []):
+            if cu.alive:
+                cu.alive = False
+                cu.hp = 0.0
+                cu.shield = 0.0
+                self._log(f"R{self.round} {cu.name}[{cu.side}] 随契约主人阵亡")
         u.focus_until = None
         u.focus_src = None
         u.focus_remove_below = None
@@ -2296,7 +2332,7 @@ class Battle:
                                     "target": targets[0] if targets else None,
                                     "targets": list(targets)})
         sm_act = self._soul_master(u.side)
-        if sm_act and sm_act.alive and sm_act.soul_cfg and n_targets:
+        if sm_act and sm_act.soul_cfg and n_targets:
             cfg_act = sm_act.soul_cfg.get("on_act_target_soul")
             if cfg_act:
                 gain = int(cfg_act.get("per_target", 1)) * n_targets
@@ -2336,6 +2372,11 @@ class Battle:
                 self.elite.used["_links"] = self.elite.used.get("_links", 0) + 1
                 self._log(f"R{self.round} 标记精灵 {u.name} 出手 → 精英 {self.elite.name} 获得[连携]")
         self._run_links(u)
+        for cu in self.contracts_by_owner.get(u.sid, []):
+            if cu.alive and not cu.used.get(f"contract_act:{self.round}") and not self._over():
+                cu.used[f"contract_act:{self.round}"] = 1
+                self._log(f"R{self.round} 神使 {cu.name} 随 {u.name} 出手")
+                self._take_turn(cu)
 
     def _run_links(self, actor: Unit) -> None:
         """[连携]：己阵精灵出手后，立刻出手 1 次。"""
@@ -2529,7 +2570,7 @@ class Battle:
 
     def _over(self) -> Optional[str]:
         a = any(u.alive for u in self.by_side["A"])
-        b = any(u.alive for u in self.by_side["B"])
+        b = any(u.alive and not u.untargetable for u in self.by_side["B"])
         if a and not b:
             return "A"
         if b and not a:
@@ -2582,12 +2623,20 @@ class Battle:
                     self._log(f"第{r}大回合开始：关卡规则判定 {side} 方胜利")
                     break
             self._round_start()
-            order = sorted([u for u in self.units if u.alive],
-                           key=lambda u: (-u.st["speed"], 0 if u.side == "A" else 1, u.cell))
-            for u in order:
-                if not u.alive:
-                    continue
-                self._take_turn(u)
+            queues = {sd: sorted([u for u in self.by_side[sd]
+                                  if u.alive and not u.untargetable],
+                                 key=lambda u: u.cell) for sd in ("A", "B")}
+            n_turn = max(len(queues["A"]), len(queues["B"]))
+            for idx in range(n_turn):
+                for sd in ("A", "B"):
+                    if idx >= len(queues[sd]):
+                        continue
+                    u = queues[sd][idx]
+                    if not u.alive:
+                        continue
+                    self._take_turn(u)
+                    if self._over():
+                        break
                 if self._over():
                     break
             if self._over():

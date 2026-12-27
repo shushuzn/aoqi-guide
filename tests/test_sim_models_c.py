@@ -1670,8 +1670,8 @@ def main() -> int:
     for u in bj.units:
         bj._fire("battle_start", u)
     fronts = {u.cell for u in bj.by_side["A"] if u.flags.get("虚构神力")}
-    check("神运奈非利塔: 进战令己阵各横排首位（每行最右格）获得虚构神力",
-          fronts == {2, 5, 8}, f"fronts={sorted(fronts)}")
+    check("神运奈非利塔: 进战令己阵各纵列最前（前排整行 0/1/2）获得虚构神力",
+          fronts == {0, 1, 2}, f"fronts={sorted(fronts)}")
     front = [u for u in bj.by_side["A"] if u.cell == 2][0]
     foe = bj.by_side["B"][0]
     front.hp = 1e12

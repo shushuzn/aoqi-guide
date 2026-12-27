@@ -990,55 +990,71 @@ def main(argv=None):
         joint_top_k = (args.joint_top_k if args.joint_top_k is not None
                        else max(1, int(args.stargod_top_k), int(args.astrolabe_top_k)))
         args.joint_top_k = joint_top_k
-        for r in results[:max(0, int(joint_top_k))]:
-            opt = optimize_joint_loadout(
-                r["state"], rules, stage, enemy, policy=args.policy,
-                max_rounds=args.max_rounds, battle_seed=args.battle_seed,
-                attr_override=r.get("attr_override"),
-                stargod_space=stargod_space, astrolabe_space=astrolabe_space,
-                stargod_max_steps=args.stargod_max_steps,
-                astrolabe_max_steps=args.astrolabe_max_steps,
-                stargod_eval_budget=args.stargod_eval_budget,
-                astrolabe_eval_budget=args.astrolabe_eval_budget,
-                joint_max_rounds=args.joint_max_rounds,
-                joint_eval_budget=args.joint_eval_budget,
-            )
-            if not opt:
-                continue
-            if opt.get("stargod_plan"):
-                r["stargod_plan"] = opt["stargod_plan"]
-            if opt.get("astrolabe_plan"):
-                r["astrolabe_plan"] = opt["astrolabe_plan"]
-            r["joint_loadout"] = {
-                "mode": opt.get("mode"),
-                "rounds": opt.get("rounds"),
-                "improvingRounds": opt.get("improvingRounds"),
-                "maxRounds": opt.get("maxRounds"),
-                "improved": bool(opt.get("improved")),
-                "evaluations": opt.get("evaluations"),
-                "evalBudget": opt.get("evalBudget"),
-                "initialKey": opt.get("initialKey"),
-                "finalKey": opt.get("finalKey"),
-            }
-            if search_key(opt["res"]) > search_key(r["res"]):
-                r["res"] = opt["res"]
-        results.sort(key=lambda x: search_key(x["res"]), reverse=True)
-    else:
-        if args.stargod_search:
-            for r in results[:max(0, int(args.stargod_top_k))]:
-                opt = optimize_stargod_plan(
+        planned = set()
+        for _ in range(len(results)):
+            todo = [r for r in results[:max(0, int(joint_top_k))]
+                    if id(r) not in planned]
+            if not todo:
+                break
+            for r in todo:
+                planned.add(id(r))
+                opt = optimize_joint_loadout(
                     r["state"], rules, stage, enemy, policy=args.policy,
                     max_rounds=args.max_rounds, battle_seed=args.battle_seed,
-                    attr_override=r.get("attr_override"), space=stargod_space,
-                    max_steps=args.stargod_max_steps,
-                    eval_budget=args.stargod_eval_budget,
+                    attr_override=r.get("attr_override"),
+                    stargod_space=stargod_space, astrolabe_space=astrolabe_space,
+                    stargod_max_steps=args.stargod_max_steps,
+                    astrolabe_max_steps=args.astrolabe_max_steps,
+                    stargod_eval_budget=args.stargod_eval_budget,
+                    astrolabe_eval_budget=args.astrolabe_eval_budget,
+                    joint_max_rounds=args.joint_max_rounds,
+                    joint_eval_budget=args.joint_eval_budget,
                 )
                 if not opt:
                     continue
-                r["stargod_plan"] = opt
+                if opt.get("stargod_plan"):
+                    r["stargod_plan"] = opt["stargod_plan"]
+                if opt.get("astrolabe_plan"):
+                    r["astrolabe_plan"] = opt["astrolabe_plan"]
+                r["joint_loadout"] = {
+                    "mode": opt.get("mode"),
+                    "rounds": opt.get("rounds"),
+                    "improvingRounds": opt.get("improvingRounds"),
+                    "maxRounds": opt.get("maxRounds"),
+                    "improved": bool(opt.get("improved")),
+                    "evaluations": opt.get("evaluations"),
+                    "evalBudget": opt.get("evalBudget"),
+                    "initialKey": opt.get("initialKey"),
+                    "finalKey": opt.get("finalKey"),
+                }
                 if search_key(opt["res"]) > search_key(r["res"]):
                     r["res"] = opt["res"]
-        results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+            results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+    else:
+        if args.stargod_search:
+            planned = set()
+            for _ in range(len(results)):
+                todo = [r for r in results[:max(0, int(args.stargod_top_k))]
+                        if id(r) not in planned]
+                if not todo:
+                    break
+                for r in todo:
+                    planned.add(id(r))
+                    opt = optimize_stargod_plan(
+                        r["state"], rules, stage, enemy, policy=args.policy,
+                        max_rounds=args.max_rounds, battle_seed=args.battle_seed,
+                        attr_override=r.get("attr_override"), space=stargod_space,
+                        max_steps=args.stargod_max_steps,
+                        eval_budget=args.stargod_eval_budget,
+                    )
+                    if not opt:
+                        continue
+                    r["stargod_plan"] = opt
+                    if search_key(opt["res"]) > search_key(r["res"]):
+                        r["res"] = opt["res"]
+                results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+        else:
+            results.sort(key=lambda x: search_key(x["res"]), reverse=True)
         if args.astrolabe_search:
             for r in results[:max(0, int(args.astrolabe_top_k))]:
                 ast_stage = dict(stage)

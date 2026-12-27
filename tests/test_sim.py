@@ -272,6 +272,21 @@ def main() -> int:
     check("目标策略 random: 同种子目标可复现、不同种子产生不同目标",
           rt1 == rt1b and len(rts) > 1, f"unique={len(rts)}")
 
+    # 通灵师阵亡后满魂：按通灵技原文改为恢复 20% 生命值并立刻出手
+    bt = Battle(rules, {}, [(0, "318792")], [(4, "321760")], max_rounds=2)
+    for u in bt.units:
+        tank(u)
+    sm = bt.by_side["A"][0]
+    sm.alive = False
+    sm.hp = 0.0
+    sm.soul = 10
+    bt.round = 1
+    bt._gain_soul("A", 2)
+    check("通灵师阵亡满魂：恢复20%生命并立刻出手",
+          sm.alive and abs(sm.hp - sm.max_hp * 0.2) < 1 and sm.transformed
+          and any("阵亡通灵复活" in line for line in bt.logs),
+          f"alive={sm.alive} hp={sm.hp:.0f}/{sm.max_hp:.0f} transformed={sm.transformed}")
+
     return finish()
 
 

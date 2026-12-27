@@ -141,6 +141,48 @@ def resolve_enemy_models(units: list[dict[str, Any]]) -> tuple[list[dict[str, An
     return resolved, missing
 
 
+def merge_log_only_enemies(
+    enemy_units: list[dict[str, Any]],
+    log_obs: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """把服务端日志中存在但敌方 pose 未列出的单位（如英雄/契约附带单位）补入敌阵。
+
+    以 raceId（缺失时用 name）按数量配对：配置里已有 1 只时，日志同种族第 2 只视为额外单位。
+    """
+    def key(u: dict[str, Any]) -> str:
+        return str(u.get("raceId")) if u.get("raceId") is not None else str(u.get("name") or "")
+
+    counts: dict[str, int] = {}
+    for u in enemy_units:
+        k = key(u)
+        counts[k] = counts.get(k, 0) + 1
+    seen: dict[str, int] = {}
+    extra_specs: list[dict[str, Any]] = []
+    for obs in log_obs.get("units") or []:
+        if not isinstance(obs, dict):
+            continue
+        k = key(obs)
+        if not k or obs.get("cell") is None:
+            continue
+        seen[k] = seen.get(k, 0) + 1
+        if seen[k] <= counts.get(k, 0):
+            continue
+        extra_specs.append({
+            "slot": None,
+            "cell": int(obs["cell"]),
+            "raceId": obs.get("raceId"),
+            "name": str(obs.get("name") or ""),
+            "attr": str(obs.get("attr") or ""),
+            "job": None,
+            "pos": None,
+            "source": "server_br",
+        })
+    if not extra_specs:
+        return list(enemy_units), [], []
+    resolved, missing = resolve_enemy_models(extra_specs)
+    return list(enemy_units) + resolved, resolved, missing
+
+
 def extract_raw_br(log_doc: Any) -> dict[str, Any] | None:
     if not isinstance(log_doc, dict):
         return None
@@ -226,15 +268,11 @@ def build_stage_draft(
     enemy_panel: dict[str, dict[str, Any]] = {}
     enemy_flags: dict[str, dict[str, int]] = {}
     diffs: list[dict[str, Any]] = []
-    seen_cells: set[int] = set()
     for u in enemy_units:
         cell = int(u["cell"])
         sid = u.get("sid")
         if not sid or not u.get("modelExists"):
             continue
-        if cell in seen_cells:
-            raise FallbackError(f"敌阵站位重复：cell={cell}")
-        seen_cells.add(cell)
         enemy.append({"cell": cell, "sid": str(sid)})
         obs = obs_by_race.get(str(u.get("raceId"))) or obs_by_name.get(str(u.get("name") or ""))
         if not obs:
@@ -512,6 +550,11 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         log_obs = extract_enemy_observations(br)
     else:
         log_obs["note"] = "未找到失败场次服务端战斗日志（auto-challenge 需传 --battle-log-dir 才会落盘）"
+
+    if enemy_units and log_obs.get("found"):
+        enemy_units, extra_log_units, extra_missing = merge_log_only_enemies(enemy_units, log_obs)
+        if extra_missing:
+            missing_models.extend(extra_missing)
 
     calibration_diffs: list[dict[str, Any]] = []
     if existing_stage_path:
