@@ -110,11 +110,76 @@ def _active_equipment_slots(raw_pet: dict) -> list[int]:
     return out
 
 
+CACHEABLE_BLOCK_MARKERS = (
+    "不足", "已满级", "已觉醒", "已满", "满星", "已突破", "已获得", "无觉醒效果",
+    "已满阶", "已达上限", "已疲惫", "不能再进行", "不需要",
+)
+TRANSIENT_ERROR_MARKERS = (
+    "超时", "timeout", "异常", "回读不一致", "未就绪", "限频", "无响应",
+    "找不到", "通信", "timeout",
+)
+
+
+def is_cacheable_block_error(errors) -> bool:
+    """判断失败是否为“本次会话内不会自行恢复”的阻断，用于跨轮跳过重复探测。
+
+    只缓存材料不足、已满级/已觉醒/今日上限等持久阻断；超时、异常、回读不一致和
+    “星迹未点亮”这类可能随本轮其他培养动作变化的阻断不缓存。
+    """
+    text = "；".join(str(x) for x in (errors or []) if x)
+    if not text:
+        return False
+    if any(m in text for m in TRANSIENT_ERROR_MARKERS):
+        return False
+    if "星迹" in text:
+        return False
+    return any(m in text for m in CACHEABLE_BLOCK_MARKERS)
+
+
+def stargod_slots_from_snapshot(raw_pet: dict, cult) -> list[int] | None:
+    """从培养快照直接取未满级且已解锁的星神槽，避免重复调用实时槽位接口。
+
+    返回 None 表示快照里没有星神槽数据（需要回退到实时读取）；返回 [] 表示
+    所有已解锁槽位已满级或无可用槽位，不需要再调用升级接口。
+    """
+    sg = (raw_pet or {}).get("stargod")
+    if not isinstance(sg, dict) or not isinstance(sg.get("slots"), list):
+        return None
+    costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or []
+    max_level = len(costs) if costs else 8
+    out = []
+    for slot in sg.get("slots") or []:
+        if not isinstance(slot, dict):
+            continue
+        if int(slot.get("state") or 0) != 1:
+            continue
+        idx = slot.get("index")
+        if idx is None:
+            continue
+        level = int(slot.get("level") or 0)
+        if slot.get("isMaxLevel") or level >= max_level:
+            continue
+        out.append(int(idx))
+    return sorted(set(out))
+
+
+def merge_stop_reasons(*groups) -> list[str]:
+    out: list[str] = []
+    for group in groups:
+        for item in (group or []):
+            if item and item not in out:
+                out.append(str(item))
+    return out
+
+
 def run_auto(client, cult, pareto, state: dict, apply: bool = False,
              settle_seconds: float = 0.8, timeout_ms: int = 20000,
              max_actions: int = 150, max_talent_per_pet: int = 5,
-             max_loops_per_op: int = 20, log: list | None = None) -> dict:
+             max_loops_per_op: int = 20, log: list | None = None,
+             blocked_cache: dict[str, str] | None = None) -> dict:
     actions_log = log if log is not None else []
+    if blocked_cache is None:
+        blocked_cache = {}
     result = pareto.analyze(state)
     frontier = result.get("priorityFrontier") or result.get("frontier") or []
     raw_pets = {
@@ -123,12 +188,20 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
     }
     stop_reasons: list[str] = []
     action_count = 0
+    skipped_blocked = 0
+    skipped_by_op: dict[str, int] = {}
     limit_recorded = False
 
-    def do(op, pet_id, fn):
-        nonlocal action_count
+    def do(op, pet_id, fn, cache_key: str | None = None):
+        nonlocal action_count, skipped_blocked
         if action_count >= max_actions:
             return None
+        key = cache_key or f"{op}:{pet_id}"
+        if key in blocked_cache:
+            skipped_blocked += 1
+            skipped_by_op[op] = skipped_by_op.get(op, 0) + 1
+            return {"op": op, "petId": pet_id, "ok": False, "applied": False,
+                    "skipped": True, "reason": blocked_cache[key]}
         try:
             res = fn()
         except Exception as exc:  # 保持循环可继续，记录异常
@@ -140,6 +213,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         actions_log.append(entry)
         if entry["applied"]:
             action_count += 1
+        elif is_cacheable_block_error(entry.get("errors")):
+            blocked_cache[key] = str((entry.get("errors") or [""])[0])[:200]
         return entry
 
     def reached_limit() -> bool:
@@ -162,7 +237,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             for mode in ("max", "ten", "one"):
                 for _ in range(max_loops_per_op):
                     e = do("levelup", pid, lambda m=mode: cult.run_task(
-                        client, pid, m, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                        client, pid, m, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"levelup:{pid}:{mode}")
                     if e is None:
                         done = True; break
                     if not e.get("applied"):
@@ -176,28 +252,33 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         if "talent" in ops:
             for _ in range(max_talent_per_pet):
                 e = do("talent", pid, lambda: cult.run_talent_task(
-                    client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                    client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"talent:{pid}")
                 if e is None or not e.get("applied"):
                     break
             if reached_limit():
                 break
         if "stargod" in ops:
-            try:
-                live_slots = cult.read_stargod_slots_live(client, pid, timeout_ms=timeout_ms)
-            except Exception:
-                live_slots = []
-            slots = [int(s.get("index") or 0) for s in live_slots if int(s.get("state") or 0) == 1]
+            slots = stargod_slots_from_snapshot(raw_pet, cult)
+            if slots is None:
+                try:
+                    live_slots = cult.read_stargod_slots_live(client, pid, timeout_ms=timeout_ms)
+                except Exception:
+                    live_slots = []
+                slots = sorted({int(s.get("index") or 0) for s in live_slots if int(s.get("state") or 0) == 1})
             for slot in slots:
                 # 先尝试一次 max，材料不足以升满时退回 step 循环
                 e = do("stargod", pid, lambda s=slot: cult.run_stargod_task(
-                    client, pid, s, "max", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                    client, pid, s, "max", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"stargod:{pid}:{slot}:max")
                 if e is None:
                     break
                 if e.get("applied"):
                     continue
                 for _ in range(max_loops_per_op):
                     e = do("stargod", pid, lambda s=slot: cult.run_stargod_task(
-                        client, pid, s, "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                        client, pid, s, "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"stargod:{pid}:{slot}:step")
                     if e is None or not e.get("applied"):
                         break
             if reached_limit():
@@ -205,17 +286,20 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         if "starwheel" in ops:
             for _ in range(max_loops_per_op):
                 e = do("starwheel", pid, lambda: cult.run_starwheel_task(
-                    client, pid, None, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                    client, pid, None, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"starwheel:{pid}")
                 if e is None or not e.get("applied"):
                     break
             e = do("starwheel-breakthrough", pid, lambda: cult.run_starwheel_breakthrough_task(
-                client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                cache_key=f"starwheel-breakthrough:{pid}")
             if reached_limit():
                 break
         if "source" in ops:
             for _ in range(max_loops_per_op):
                 e = do("source", pid, lambda: cult.run_source_task(
-                    client, pid, "stage", "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                    client, pid, "stage", "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"source:{pid}")
                 if e is None or not e.get("applied"):
                     break
             if reached_limit():
@@ -224,11 +308,13 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             for slot in (0, 1):
                 for _ in range(max_loops_per_op):
                     e = do("badge", pid, lambda s=slot: cult.run_badge_task(
-                        client, pid, s, "upgrade", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                        client, pid, s, "upgrade", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"badge:{pid}:{slot}")
                     if e is None or not e.get("applied"):
                         break
                 e = do("badge-activate", pid, lambda s=slot: cult.run_badge_task(
-                    client, pid, s, "activate", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                    client, pid, s, "activate", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"badge-activate:{pid}:{slot}")
                 if e is None:
                     break
             if reached_limit():
@@ -281,7 +367,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 for _ in range(max_loops_per_op):
                     e = do("proficient-upgrade", pid, lambda: cult.run_proficient_task(
                         client, pid, "upgrade", "normal", None, False, apply=apply,
-                        settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                        settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"proficient-upgrade:{pid}")
                     if e is None or not e.get("applied"):
                         break
                 if reached_limit():
@@ -292,14 +379,16 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             for _ in range(max_loops_per_op):
                 e = do("equipment-levelup", pid, lambda s=slot: cult.run_equipment_task(
                     client, pid, s, "levelup", None, None, apply=apply,
-                    settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                    settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"equipment-levelup:{pid}:{slot}")
                 if e is None or not e.get("applied"):
                     break
             if reached_limit():
                 break
             do("equipment-breakthrough", pid, lambda s=slot: cult.run_equipment_task(
                 client, pid, s, "breakthrough", None, None, apply=apply,
-                settle_seconds=settle_seconds, timeout_ms=timeout_ms))
+                settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                cache_key=f"equipment-breakthrough:{pid}:{slot}")
             if reached_limit():
                 break
         if reached_limit():
@@ -311,7 +400,97 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         "frontierCount": len(frontier),
         "frontierPetIds": [int(r["petId"]) for r in frontier],
         "actionCount": action_count,
+        "skippedBlocked": skipped_blocked,
+        "skippedByOp": skipped_by_op,
+        "blockedCacheSize": len(blocked_cache),
         "actions": actions_log,
+        "stopReasons": stop_reasons,
+    }
+
+
+def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = False,
+               settle_seconds: float = 0.8, timeout_ms: int = 20000,
+               max_actions: int = 150, max_talent_per_pet: int = 5,
+               max_loops_per_op: int = 20, max_scan_age_minutes: float = 5.0,
+               max_rounds: int = 1) -> dict:
+    """复用同一登录会话连续执行多轮“实时扫描 → 帕累托前沿 → 培养”。
+
+    max_rounds=1 保持单轮行为；max_rounds=0 表示直到某轮没有实际写入（材料耗尽/
+    培养完毕/全部被阻断）或达到动作上限，最多 20 轮。轮间共享 blocked_cache，
+    同一会话内重复遇到的材料不足/已满级等阻断不再重复调用接口探测。
+    """
+    if max_rounds < 0:
+        raise ValueError("max_rounds 不能小于 0")
+    if max_actions <= 0:
+        raise ValueError("max_actions 必须大于 0")
+    hard_round_cap = max_rounds if max_rounds > 0 else 20
+    blocked_cache: dict[str, str] = {}
+    combined_actions: list = []
+    round_summaries: list[dict] = []
+    stop_reasons: list[str] = []
+    total_actions = 0
+    total_skipped = 0
+    last_res: dict = {}
+    collected_at = ""
+    for round_index in range(1, hard_round_cap + 1):
+        state = client.eval(scan.build_scan_js(eras, 0))
+        state["schema"] = "aoqi-cultivation-state/1"
+        state["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        collected_at = state["collectedAt"]
+        freshness = pareto.state_freshness(state, max_scan_age_minutes)
+        if freshness.get("stale"):
+            raise RuntimeError(
+                f"实时扫描结果时间戳异常（{freshness.get('reason') or '已过期'}），"
+                "拒绝使用可能过期的培养状态")
+        remaining = max_actions - total_actions
+        if remaining <= 0:
+            stop_reasons = merge_stop_reasons(stop_reasons, [f"达到动作上限 {max_actions}"])
+            break
+        res = run_auto(client, cult, pareto, state, apply=apply,
+                       settle_seconds=settle_seconds, timeout_ms=timeout_ms,
+                       max_actions=remaining, max_talent_per_pet=max_talent_per_pet,
+                       max_loops_per_op=max_loops_per_op, blocked_cache=blocked_cache)
+        last_res = res
+        round_actions = int(res.get("actionCount") or 0)
+        round_skipped = int(res.get("skippedBlocked") or 0)
+        total_actions += round_actions
+        total_skipped += round_skipped
+        combined_actions.extend(res.get("actions") or [])
+        round_summaries.append({
+            "round": round_index,
+            "collectedAt": state["collectedAt"],
+            "frontierCount": res.get("frontierCount", 0),
+            "actionCount": round_actions,
+            "attemptCount": len(res.get("actions") or []),
+            "skippedBlocked": round_skipped,
+            "skippedByOp": res.get("skippedByOp") or {},
+            "stopReasons": res.get("stopReasons") or [],
+        })
+        stop_reasons = merge_stop_reasons(stop_reasons, res.get("stopReasons"))
+        if not apply:
+            break
+        if round_actions == 0:
+            break
+        if total_actions >= max_actions:
+            stop_reasons = merge_stop_reasons(stop_reasons, [f"达到动作上限 {max_actions}"])
+            break
+        if max_rounds > 0 and round_index >= max_rounds:
+            break
+        if max_rounds == 0 and round_index >= hard_round_cap:
+            stop_reasons = merge_stop_reasons(stop_reasons, [f"达到连续轮次硬上限 {hard_round_cap}"])
+            break
+    return {
+        "ok": True,
+        "applied": bool(apply),
+        "collectedAt": collected_at,
+        "frontierCount": last_res.get("frontierCount", 0),
+        "frontierPetIds": last_res.get("frontierPetIds") or [],
+        "actionCount": total_actions,
+        "skippedBlocked": total_skipped,
+        "blockedCacheSize": len(blocked_cache),
+        "roundCount": len(round_summaries),
+        "rounds": round_summaries,
+        "actions": combined_actions,
         "stopReasons": stop_reasons,
     }
 
@@ -326,7 +505,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--apply", action="store_true", help="真正调用写接口；不传则只做只读遍历")
     ap.add_argument("--settle", type=float, default=0.8, help="写入后回读等待秒数")
     ap.add_argument("--timeout-ms", type=int, default=20000, help="单次接口等待超时（毫秒）")
-    ap.add_argument("--max-actions", type=int, default=150, help="最多写入动作数")
+    ap.add_argument("--max-actions", type=int, default=150, help="最多写入动作数（跨轮累计）")
+    ap.add_argument("--rounds", type=int, default=1,
+                    help="复用同一登录会话连续扫描培养的轮数；1=只跑一轮，0=直到某轮无写入（硬上限 20 轮）")
     ap.add_argument("--max-talent-per-pet", type=int, default=5, help="单只精灵最多金币天赋尝试次数")
     ap.add_argument("--max-loops-per-op", type=int, default=20, help="单只精灵单项操作最多连续成功次数")
     ap.add_argument("--max-scan-age-minutes", type=float, default=5.0,
@@ -346,22 +527,18 @@ def main(argv: list[str] | None = None) -> int:
     client = api.AQLibClient(cdp=cdp, headless=bool(args.headless), chromium=chromium,
                              startup_timeout=60, timeout_ms=args.timeout_ms)
     eras = scan.parse_eras(args.eras)
+    if args.rounds < 0:
+        print("错误：--rounds 不能小于 0", file=sys.stderr)
+        return 2
     try:
         with client:
-            state = client.eval(scan.build_scan_js(eras, 0))
-            state["schema"] = "aoqi-cultivation-state/1"
-            state["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            freshness = pareto.state_freshness(state, args.max_scan_age_minutes)
-            if freshness.get("stale"):
-                raise RuntimeError(
-                    f"实时扫描结果时间戳异常（{freshness.get('reason') or '已过期'}），"
-                    "拒绝使用可能过期的培养状态")
-            res = run_auto(client, cult, pareto, state, apply=args.apply,
-                           settle_seconds=args.settle, timeout_ms=args.timeout_ms,
-                           max_actions=args.max_actions,
-                           max_talent_per_pet=args.max_talent_per_pet,
-                           max_loops_per_op=args.max_loops_per_op)
-            res["collectedAt"] = state["collectedAt"]
+            res = run_rounds(client, cult, pareto, scan, eras, apply=args.apply,
+                             settle_seconds=args.settle, timeout_ms=args.timeout_ms,
+                             max_actions=args.max_actions,
+                             max_talent_per_pet=args.max_talent_per_pet,
+                             max_loops_per_op=args.max_loops_per_op,
+                             max_scan_age_minutes=args.max_scan_age_minutes,
+                             max_rounds=args.rounds)
     except RuntimeError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
@@ -371,7 +548,8 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(res, fh, ensure_ascii=False, indent=1)
         fh.write("\n")
     print(json.dumps({"frontierCount": res["frontierCount"], "actionCount": res["actionCount"],
-                      "out": out_path}, ensure_ascii=False))
+                      "skippedBlocked": res.get("skippedBlocked", 0),
+                      "roundCount": res.get("roundCount", 0), "out": out_path}, ensure_ascii=False))
     return 0
 
 

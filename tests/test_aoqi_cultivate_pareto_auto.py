@@ -36,6 +36,9 @@ class FakePareto:
     def analyze(self, state):
         return {"frontier": [{"petId": 9, "nextActions": [{"op": "levelup"}]}]}
 
+    def state_freshness(self, state, max_age):
+        return {}
+
 
 def sample_state():
     return {"pets": [{"id": 9, "name": "测试精灵"}]}
@@ -176,12 +179,195 @@ def test_auto_equipment_levelup_and_breakthrough_on_active_slots():
     print("  ok  自动培养对已有装备槽位执行升星后突破")
 
 
+class FrontierPareto:
+    def __init__(self, ops):
+        self.ops = ops
+
+    def analyze(self, state):
+        return {"frontier": [{"petId": 9, "nextActions": [{"op": op} for op in self.ops]}]}
+
+    def state_freshness(self, state, max_age):
+        return {}
+
+
+def test_cacheable_block_error_classification():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_cache_rules", "aoqi-cultivate-pareto-auto.py")
+    assert mod.is_cacheable_block_error(["微灵星元不足：需要 960，当前 681"])
+    assert mod.is_cacheable_block_error(["元魂已满级：7/7"])
+    assert mod.is_cacheable_block_error(["今日金币培养次数已达上限：5/5"])
+    assert not mod.is_cacheable_block_error(["请求超时"])
+    assert not mod.is_cacheable_block_error(["回读不一致：战力变化"])
+    assert not mod.is_cacheable_block_error(["需要激活所有非专属星迹后突破"])
+    assert not mod.is_cacheable_block_error([])
+    print("  ok  阻断错误缓存分类只覆盖持久阻断")
+
+
+def test_blocked_cache_skips_repeated_insufficient_probes():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_blocked_cache", "aoqi-cultivate-pareto-auto.py")
+    cult = FakeCult()
+    cult.left = 0
+    cache = {}
+    first = mod.run_auto(object(), cult, FakePareto(), sample_state(), apply=True,
+                         settle_seconds=0, max_actions=10, blocked_cache=cache)
+    assert first["actionCount"] == 0
+    assert [c[2] for c in cult.calls] == ["max", "ten", "one"]
+    assert len(cache) == 3
+    calls_before = len(cult.calls)
+    second = mod.run_auto(object(), cult, FakePareto(), sample_state(), apply=True,
+                          settle_seconds=0, max_actions=10, blocked_cache=cache)
+    assert second["actionCount"] == 0
+    assert second["skippedBlocked"] == 3
+    assert len(cult.calls) == calls_before
+    assert second["skippedByOp"] == {"levelup": 3}
+    print("  ok  材料不足阻断跨轮缓存，不再重复探测")
+
+
+def test_transient_error_is_not_cached():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_transient", "aoqi-cultivate-pareto-auto.py")
+
+    class TimeoutCult(FakeCult):
+        def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0):
+            self.calls.append(("levelup", pid, mode, apply))
+            return {"ok": False, "applied": False, "errors": ["请求超时"]}
+
+    cult = TimeoutCult()
+    cache = {}
+    for _ in range(2):
+        out = mod.run_auto(object(), cult, FakePareto(), sample_state(), apply=True,
+                           settle_seconds=0, max_actions=10, blocked_cache=cache)
+        assert out["actionCount"] == 0
+        assert out["skippedBlocked"] == 0
+    assert len(cult.calls) == 6
+    assert cache == {}
+    print("  ok  超时异常不写入阻断缓存")
+
+
+class StarCult:
+    STARGOD_SLOT_UPGRADE_COST = [0] * 8
+
+    def __init__(self):
+        self.calls = []
+
+    def run_stargod_task(self, client, pid, slot, mode, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append((slot, mode))
+        return {"ok": False, "applied": False, "errors": ["微灵星元不足：需要 960，当前 681"]}
+
+    def read_stargod_slots_live(self, client, pid, timeout_ms=0):
+        raise AssertionError("快照已有星神槽时不应回退实时读取")
+
+
+def test_stargod_uses_snapshot_and_skips_max_slots():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_stargod_snapshot", "aoqi-cultivate-pareto-auto.py")
+    cult = StarCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {"slots": [
+        {"index": 0, "state": 1, "level": 8, "isMaxLevel": True},
+        {"index": 1, "state": 1, "level": 5, "isMaxLevel": False},
+    ]}}]}
+    cache = {}
+    out = mod.run_auto(object(), cult, FrontierPareto(["stargod"]), state, apply=True,
+                       settle_seconds=0, max_actions=10, blocked_cache=cache)
+    assert cult.calls == [(1, "max"), (1, "step")]
+    assert out["actionCount"] == 0
+    second = mod.run_auto(object(), cult, FrontierPareto(["stargod"]), state, apply=True,
+                          settle_seconds=0, max_actions=10, blocked_cache=cache)
+    assert second["skippedBlocked"] == 2
+    assert cult.calls == [(1, "max"), (1, "step")]
+    print("  ok  星神优先用快照跳过满级槽并缓存材料阻断")
+
+
+class SequenceCult:
+    """按调用顺序返回：max 成功 → max/ten/one 阻断 → 后续轮全部命中缓存。"""
+
+    def __init__(self):
+        self.calls = []
+
+    def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append(mode)
+        idx = len(self.calls)
+        plan = {"maxLevel": (1, 2, 3, 4, 5)[idx - 1]} if idx <= 5 else "blocked"
+        if idx == 1:
+            return {"ok": True, "applied": True, "errors": [], "plan": plan,
+                    "after": {"battlePower": 2000}, "delta": {"level": 1}}
+        if idx == 3:
+            return {"ok": True, "applied": True, "errors": [], "plan": plan,
+                    "after": {"battlePower": 2100}, "delta": {"level": 1}}
+        return {"ok": False, "applied": False, "errors": ["材料不足"], "plan": plan}
+
+
+class FakeScan:
+    def __init__(self):
+        self.js_calls = []
+
+    def build_scan_js(self, eras, throttle_ms):
+        self.js_calls.append((tuple(eras), throttle_ms))
+        return "scan"
+
+
+class FakeClient:
+    def __init__(self):
+        self.eval_calls = 0
+
+    def eval(self, js):
+        self.eval_calls += 1
+        return sample_state()
+
+
+def test_run_rounds_reuses_session_and_blocked_cache():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_rounds", "aoqi-cultivate-pareto-auto.py")
+    cult = SequenceCult()
+    client = FakeClient()
+    scan = FakeScan()
+    out = mod.run_rounds(client, cult, FakePareto(), scan, ["灵初"], apply=True,
+                         settle_seconds=0, max_actions=10, max_rounds=0)
+    assert out["roundCount"] == 3
+    assert out["actionCount"] == 2
+    assert [r["actionCount"] for r in out["rounds"]] == [1, 1, 0]
+    assert [r["skippedBlocked"] for r in out["rounds"]] == [0, 0, 3]
+    assert out["skippedBlocked"] == 3
+    assert out["blockedCacheSize"] == 3
+    assert client.eval_calls == 3
+    assert cult.calls == ["max", "max", "ten", "ten", "one"]
+    assert scan.js_calls == [(("灵初",), 0)] * 3
+    print("  ok  多轮复用登录会话、共享阻断缓存且无写入时停止")
+
+
+def test_run_rounds_single_round_default_and_action_cap():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_round_cap", "aoqi-cultivate-pareto-auto.py")
+
+    class AlwaysOkCult:
+        def __init__(self):
+            self.calls = []
+
+        def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0):
+            self.calls.append(mode)
+            return {"ok": True, "applied": True, "errors": [],
+                    "after": {"battlePower": 2000}, "delta": {"level": 1}}
+
+    one = mod.run_rounds(FakeClient(), AlwaysOkCult(), FakePareto(), FakeScan(), ["灵初"],
+                         apply=True, settle_seconds=0, max_actions=10, max_rounds=1)
+    assert one["roundCount"] == 1
+    assert one["actionCount"] == 1
+
+    capped = mod.run_rounds(FakeClient(), AlwaysOkCult(), FakePareto(), FakeScan(), ["灵初"],
+                            apply=True, settle_seconds=0, max_actions=2, max_rounds=0)
+    assert capped["roundCount"] == 2
+    assert capped["actionCount"] == 2
+    assert any("动作上限" in r for r in capped["stopReasons"])
+    print("  ok  多轮模式尊重单轮与跨轮动作上限")
+
+
 def main():
     test_auto_applies_until_blocked_and_respects_apply_flag()
     test_auto_honors_max_actions()
     test_auto_twinkle_fills_new_senior_chain_and_keeps_existing()
     test_auto_proficient_selects_recommended_then_upgrades()
     test_auto_equipment_levelup_and_breakthrough_on_active_slots()
+    test_cacheable_block_error_classification()
+    test_blocked_cache_skips_repeated_insufficient_probes()
+    test_transient_error_is_not_cached()
+    test_stargod_uses_snapshot_and_skips_max_slots()
+    test_run_rounds_reuses_session_and_blocked_cache()
+    test_run_rounds_single_round_default_and_action_cap()
     print("全部通过 ✓")
 
 
