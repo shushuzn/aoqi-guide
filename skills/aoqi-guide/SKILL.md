@@ -18,6 +18,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - **先契约后操作**：任何账号 GUI / computer use 操作前，先把用户点名的目标与入口写成任务契约（如 `/tmp/aoqi-task.json`，不写入仓库），并通过 `scripts/aoqi-op-guard.py check`；契约未通过不得点击。
 - **领取精灵前必须刷新拥有状态**：任何领取/进化/兑换精灵的写操作前，必须先用当前登录会话实时读取背包 + 仓库精灵并刷新 `aoqi-owned.json`；禁止凭过期拥有缓存直接领取或确认方案。`scripts/aoqi-claim-apply.py --apply` 与 `scripts/aoqi-activity.py` 的 `--select-*` / `--qjfk-*` / `reback-task --apply` 已内置刷新门禁（`scripts/aoqi-preclaim-refresh.py`），刷新失败立即中止且不发送写请求；结果 JSON 的 `ownedRefresh` 记录 `scannedAt / petCount / added / removed`。选精灵方案前也应先刷新拥有列表，旧缓存只作参考。
 - **回归兑换区分“开启进化”与“直接获得”**：回归兑换商店商品必须按官方元数据区分 `PetOpen`（开启进化：兑换后仍须拥有前置形态并进入进化面板，不是直接领取）、`PetGain`（兑换后直接获得）和 `Choice`（任选，需展开选项）。`scripts/aoqi-activity.py` 预览会为每个可兑换项输出 `exchangeType / exchangeTypeLabel / raceId / prereqRaceId / prereqName / prereqOwned / obtainableNow / blockedReason`（任选在 `options` 内逐项标注）；拥有缓存缺失、类型未知或任选元数据缺失时 `obtainableNow` 为 `null`，**禁止**把它说成可领取或推荐。给用户推荐兑换前必须重新只读预览并刷新拥有缓存，只把 `obtainableNow == true` 的项纳入方案；`PetOpen` 方案必须写明“需已拥有前置并去进化面板完成进化”。可用 `scripts/aoqi-reback-exchange-plan.py --preview ../aoqi-activity-reback-task-preview.json --owned ../aoqi-owned.json --out ../aoqi-reback-exchange-plan.json` 生成只读可行组合（自动排除阻断/未知项，不发送游戏写请求）；具体兑换仍必须由用户明确确认后按 `kind: select` 门禁执行，禁止自动兑换。
+- **回归兑换写操作统一走 `scripts/aoqi-reback-exchange-apply.py`**：默认只读预览；`--apply` 必须同时提供已批准的 `kind:select` 契约 `--task`、用户确认原话 `--user-said` 和明确商品 `--items <index,...>`。脚本写前先刷新 `aoqi-owned.json`（失败即中止），只支持 `PetOpen`（兑换后必须用已拥有前置发送 `1022_1` 进化）与 `PetGain`（直接获得），不支持 `Choice` 任选；会阻断已兑换/次数用尽/余额不足/目标已拥有/缺前置/前置在仓库但背包已满；每笔写请求前调用 `aoqi-op-guard.py step`（surface 写具体精灵名），逐只发送、失败即停不重试，并回读兑换商店与背包/仓库校验。禁止用临时脚本或手动接口绕过此包装。
 - **按需刷新（需要什么刷新什么）**：账号缓存统一放仓库上级目录（仓库外，默认 `../aoqi-owned.json` / `../aoqi-own-pool.json` / `../aoqi-own-panels.json` / `../aoqi-cultivation-state.json` / `../aoqi-source-state.json` / `../aoqi-stargod-state.json`）。只刷新当前操作实际需要的域，不要每次全量重扫：
   - 规划与检查优先用 `python3 scripts/aoqi-refresh.py --need <域> --check`；真正刷新去掉 `--check`，已新鲜（默认 30 分钟）的域自动跳过，只有缺失/过期/目标 sid 缺面板的域才执行；`--force` 强制刷新。
   - 领域：`owned`（拥有身份清单）、`pool`（已建模候选池，可离线重算）、`panels`（六维面板，支持 `--panel-sids` 定点补抓）、`cards`（昵称卡）、`cultivation` / `source` / `stargod`（独立状态快照）。
@@ -61,6 +62,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/fetch_h5_evo_config.py` | 从官方 H5 静态配置 `config/pet/petevoconfig.json` 与 `petdictionarydata.json.aqz` 生成 `docs/data/pet-evo-config.json`（归档 evoType 2/3 的前置形态 raceId/名称、`cmdEvoId`（作 `1022_1` 的 `evi`）与“仅进化/新获得或进化”类型），支持 `--config` / `--dictionary` 离线重建 |
 | `scripts/aoqi-activity.py` | 活动奖励接口包装：只读预览 / 显式 `--apply --activities` 领取固定奖励（五日目标、关注Bilibili、回归签到固定项、回归收集奖励、回归每日任务与兑换商店 `reback-task`（含可兑换精灵预览，并标注 `exchangeType / prereqOwned / obtainableNow` 区分开启进化与直接获得）、年费团队送豪礼 `qjfk` 预览与已开启档位校验）；年费福利中心 `yp-draw`（抽年费）、`yp-forge`（试炼熔炉）、`yp-preorder`（年费预约）只读预览状态/进度；回归签到「指定精灵神运极品」与 `qjfk` Strengthen 档位可凭已批准 `kind:select` 契约按 `--select-*` / `--qjfk-*` 领取并回读校验，其它任选仅标记 `needsSelect`，结果写仓库外 |
 | `scripts/aoqi-reback-exchange-plan.py` | 回归兑换商店只读可行组合规划：读取 `aoqi-activity.py` 预览与拥有精灵缓存，按 `exchangeType / prereqOwned / obtainableNow` 只保留可直接获得或已拥有进化前置的商品，任选展开具体选项，明确列出阻断/未知项并拒绝推荐；按回归精灵币预算输出可行组合与战力参考，不发送游戏写请求、不自动兑换，结果写仓库外 |
+| `scripts/aoqi-reback-exchange-apply.py` | 回归兑换商店兑换+进化接口包装：默认只读预览；`--apply --task <已批准kind:select契约> --user-said <原话> --items <index,...>` 才发送 `1008_20260313_es_1` 兑换与 `1022_1` 进化；写前刷新拥有缓存；只支持 PetOpen/PetGain，不支持 Choice；逐只发送、失败即停不重试，回读兑换商店/背包/仓库校验，结果写仓库外 |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
 | `scripts/aoqi-op-guard.py` | 账号操作任务契约、养成状态核验与方案确认门禁（GUI 操作前必须调用） |
 | `scripts/export_modeled.py` | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` |
@@ -300,6 +302,12 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
   python3 scripts/aoqi-reback-exchange-plan.py \
       --preview ../aoqi-activity-reback-task-preview.json --owned ../aoqi-owned.json \
       --out ../aoqi-reback-exchange-plan.json
+  # 用户确认后兑换+进化（需已批准 kind:select 契约；先不带 --apply 只读预览计划）
+  python3 scripts/aoqi-reback-exchange-apply.py --cdp http://127.0.0.1:9333 \
+      --items 165,172 --out ../aoqi-reback-exchange-apply.json
+  python3 scripts/aoqi-reback-exchange-apply.py --cdp http://127.0.0.1:9333 \
+      --items 165,172 --apply --task /tmp/aoqi-reback-task.json --user-said "可以" \
+      --out ../aoqi-reback-exchange-apply.json
   ```
 - 回归兑换商店预览/推荐必须读取 `exchangeRewardSummary` 与每项 `exchangeType / exchangeTypeLabel / prereqRaceId / prereqName / prereqOwned / obtainableNow / blockedReason`：`PetOpen` 只表示“开启进化”（兑换后仍需已拥有前置形态并进入进化面板），`PetGain` 才是“直接获得”，`Choice` 必须展开 `options` 逐项判断；不要把 `PetOpen` 或 `obtainableNow != true` 的商品说成可直接领取/直接获得，也不要只凭商品名和价格推断。推荐前拥有缓存不可用、类型为 `unknown` 或任选无可获取项时必须停下说明，不得给结论。规划脚本只输出仓库外 JSON，兑换仍需用户明确确认并走 `kind: select` 门禁。
 - 精灵升级接口（已实测，封装入口 `scripts/aoqi-cultivate.py`）：先 `PetExpPoolService.getInfo` 等待回调就绪，用 `getMyExp` 读经验池；`PetExpPoolService.levelUp(petId, type, cb)` 的 `type` 为 `"one"` / `"ten"` / `"max"`，等待回调后用 `getMyPets` 与再次 `getInfo` 回读等级、战力和经验池消耗。
