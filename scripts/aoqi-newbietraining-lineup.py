@@ -159,6 +159,21 @@ def parse_summon_pair(text: str | None) -> tuple[int, int] | None:
     return pair
 
 
+def parse_id_list(text: str | None) -> set[int]:
+    """解析逗号分隔的精灵实例 id 列表（用于排除召唤兽等不能单独上阵的精灵）。"""
+    out: set[int] = set()
+    if not text:
+        return out
+    for part in str(text).replace("#", ",").split(","):
+        item = part.strip()
+        if not item:
+            continue
+        if not item.isdigit() or int(item) <= 0:
+            raise ConfigError(f"--exclude-ids 含非法实例 id：{item!r}")
+        out.add(int(item))
+    return out
+
+
 def parse_enemy_team(raw: Any) -> list[dict[str, Any]]:
     """解析 ConfigurationFormationService.getFormationObjByTeamId 的返回结构或其包装文件。"""
     if isinstance(raw, dict) and "value" in raw:
@@ -313,6 +328,7 @@ def rank_lineup_candidates(
     enemy_units: list[dict[str, Any]] | None = None,
     *,
     summon_pair: tuple[int, int] | None = None,
+    exclude_ids: set[int] | list[int] | None = None,
     limit: int = 6,
 ) -> list[dict[str, Any]]:
     """生成按启发式分数排序、去重后的阵型候选（ps 字符串）。"""
@@ -322,16 +338,26 @@ def rank_lineup_candidates(
         raise ConfigError("limit 必须为正整数")
     enemy_attrs = [normalize_attr(u.get("attr")) for u in (enemy_units or []) if normalize_attr(u.get("attr"))]
     by_id = {int(u["id"]): u for u in owned}
+    excluded = {int(x) for x in (exclude_ids or [])}
+    if any(x <= 0 for x in excluded):
+        raise ConfigError("exclude_ids 必须为正整数实例 id")
     summoner = summon = None
     pair_valid = False
     if summon_pair:
         s0, s1 = int(summon_pair[0]), int(summon_pair[1])
-        if s0 in by_id and s1 in by_id and s0 != s1:
-            summoner = dict(by_id[s0])
-            summon = dict(by_id[s1])
-            pair_valid = True
+        if s0 <= 0 or s1 <= 0 or s0 == s1:
+            raise ConfigError("--summon-pair 需要两个不同的正整数实例 id")
+        if s0 not in by_id or s1 not in by_id:
+            raise ConfigError(
+                f"--summon-pair {s0}:{s1} 的召唤师或召唤兽不在当前拥有快照的背包精灵中，禁止只取其一上阵"
+            )
+        if {s0, s1} & excluded:
+            raise ConfigError("--summon-pair 与 --exclude-ids 冲突")
+        summoner = dict(by_id[s0])
+        summon = dict(by_id[s1])
+        pair_valid = True
     pair_ids = {int(summoner["id"]), int(summon["id"])} if pair_valid else set()
-    regular_pool = [u for u in owned if int(u["id"]) not in pair_ids]
+    regular_pool = [u for u in owned if int(u["id"]) not in pair_ids and int(u["id"]) not in excluded]
     slots_needed = REGULAR_SLOTS - (1 if pair_valid else 0)
     dominant_attr = None
     if enemy_attrs:
@@ -465,9 +491,13 @@ def build_plan(
     enemy_units: list[dict[str, Any]] | None = None,
     *,
     summon_pair: tuple[int, int] | None = None,
+    exclude_ids: set[int] | list[int] | None = None,
     limit: int = 6,
 ) -> dict[str, Any]:
-    cands = rank_lineup_candidates(owned, enemy_units, summon_pair=summon_pair, limit=limit)
+    cands = rank_lineup_candidates(
+        owned, enemy_units, summon_pair=summon_pair, exclude_ids=exclude_ids, limit=limit
+    )
+    excluded = sorted({int(x) for x in (exclude_ids or [])})
     return {
         "schema": "aoqi-newbietraining-lineup/1",
         "generatedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -475,6 +505,7 @@ def build_plan(
         "enemyCount": len(enemy_units or []),
         "enemyAttrs": dict(Counter(normalize_attr(u.get("attr")) for u in (enemy_units or []) if normalize_attr(u.get("attr")))),
         "summonPair": list(summon_pair) if summon_pair else None,
+        "excludeIds": excluded,
         "candidates": cands,
         "note": "离线启发式候选排序，不保证实战必胜；未发送任何游戏写请求。",
     }
@@ -484,7 +515,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="逐梦之途离线阵容候选算法（只读，不连接游戏）")
     ap.add_argument("--owned", default=DEFAULT_OWNED, help="aoqi-owned.json 路径（仓库外）")
     ap.add_argument("--enemy-team", help="可选：ConfigurationFormationService.getFormationObjByTeamId 的 JSON 输出")
-    ap.add_argument("--summon-pair", help="可选：召唤师实例id:召唤兽实例id，例如 42:43；两者都在背包时启用 7 人阵")
+    ap.add_argument("--summon-pair", help="可选：召唤师实例id:召唤兽实例id，例如 42:43；两者都在背包时启用 7 人阵，缺一即报错")
+    ap.add_argument("--exclude-ids", help="可选：逗号分隔的实例 id，从普通位排除（例如召唤兽 43 需由 --summon-pair 携带，不能单独上阵）")
     ap.add_argument("--limit", type=int, default=6, help="最多输出候选数（默认 6）")
     ap.add_argument("--out", default=DEFAULT_OUT, help="候选计划输出路径（默认仓库外 aoqi-newbietraining-lineup.json）")
     args = ap.parse_args(argv)
@@ -492,7 +524,8 @@ def main(argv: list[str] | None = None) -> int:
         owned = load_owned_file(args.owned)
         enemy = load_enemy_file(args.enemy_team) if args.enemy_team else []
         pair = parse_summon_pair(args.summon_pair)
-        plan = build_plan(owned, enemy, summon_pair=pair, limit=args.limit)
+        excluded = parse_id_list(args.exclude_ids)
+        plan = build_plan(owned, enemy, summon_pair=pair, exclude_ids=excluded, limit=args.limit)
     except ConfigError as e:
         print(f"错误：{e}", file=sys.stderr)
         return 2

@@ -293,9 +293,13 @@ def test_battle_response_with_br_and_formation_js():
     form_js = mod.build_formation_js("1#2#3#4#5#6#7#8#9", 3000)
     assert "setFormPositionWithPlans" in form_js and "2_2_14" in form_js and "A.forSvc" in form_js
     assert '"ps": "1#2#3#4#5#6#7#8#9"' in form_js
-    form_js2 = mod.build_formation_js("1#2#3#4#5#6#7#8#9", 3000, hero_skill=305645, psychics_skill=806471)
+    form_js2 = mod.build_formation_js(
+        "1#2#3#4#5#6#7#8#9", 3000, hero_skill=305645, psychics_skill=806471, affix_attribute_id=4
+    )
     assert '"heroSkill": 305645' in form_js2 and '"psychicsSkill": 806471' in form_js2
-    assert "cfg.heroSkill !== null" in form_js2
+    assert '"affixAttributeId": 4' in form_js2
+    assert "cfg.heroSkill !== null" in form_js2 and "cfg.affixAttributeId !== null" in form_js2
+    assert "svc_affix: f.affixAttributeId" in form_js2
     for bad in ("", "1#2#3", "a#2#3#4#5#6#7#8#9"):
         try:
             mod.build_formation_js(bad)
@@ -303,6 +307,13 @@ def test_battle_response_with_br_and_formation_js():
             pass
         else:
             raise AssertionError(f"非法阵型串应被拒绝：{bad!r}")
+    for bad_affix in (-1, 10):
+        try:
+            mod.build_formation_js("1#2#3#4#5#6#7#8#9", affix_attribute_id=bad_affix)
+        except mod.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"非法阵法属性应被拒绝：{bad_affix!r}")
     print("  ok  战斗 br 回包判定与阵型写入 JS")
 
 
@@ -353,6 +364,21 @@ def test_lineup_planner():
     # 敌方主属性 神草 → 克制锁候选应包含神火攻击手（id=2）
     lock = [c for c in cands if c["profile"] == "counter-lock-神火"]
     assert lock and any(u["id"] == 2 for u in lock[0]["units"])
+    # 未传召唤搭档时可用 exclude_ids 排除召唤兽，避免 43 单独上阵被服务器清空
+    excluded_cands = lp.rank_lineup_candidates(
+        owned, enemy, summon_pair=None, exclude_ids={43}, limit=6
+    )
+    assert excluded_cands
+    assert all("43" not in c["ps"].split("#") for c in excluded_cands)
+    assert lp.parse_id_list("42, 43") == {42, 43}
+    # 召唤搭档缺一或与 exclude 冲突必须报错，不能静默退化成普通阵
+    for bad_pair, bad_exclude in (((42, 999), None), ((42, 43), {43}), ((42, 42), None)):
+        try:
+            lp.rank_lineup_candidates(owned, enemy, summon_pair=bad_pair, exclude_ids=bad_exclude, limit=2)
+        except lp.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"非法召唤搭档应被拒绝：{bad_pair} exclude={bad_exclude}")
     # 敌方队伍文件解析支持 {value:{pose:[...]}}
     parsed = lp.parse_enemy_team({"value": {"pose": [{"slot": 1, "pet": {"attr": "神草", "raceId": 1, "name": "x"}}]}})
     assert parsed and parsed[0]["attr"] == "神草"
@@ -630,6 +656,90 @@ def test_auto_challenge_helper_level_fallback():
     print("  ok  助力关快速通过失败后走 1034_2_7 实战并回读")
 
 
+def test_auto_challenge_max_nodes_and_formation_options():
+    mod = load_mod()
+    stages = {
+        1: [
+            {"nodeId": 1, "name": "节点一", "nodeIndex": 1, "nodeType": 1, "finishBonus": "", "preTask": 0,
+             "levels": [{"levelId": 1, "levelType": "5", "preTask": 0, "typeParams": ""}]},
+            {"nodeId": 2, "name": "节点二", "nodeIndex": 2, "nodeType": 1, "finishBonus": "", "preTask": 0,
+             "levels": [{"levelId": 1, "levelType": "1", "preTask": 0, "typeParams": ""}]},
+        ]
+    }
+    state = {"r": 1, "curm": 1, "curn": 99, "lczdl": 100, "ps": [0, 0], "m1": [False, False]}
+    cand = "1#2#3#0#5#6#0#8#9"
+    calls = []
+    form_specs = []
+
+    class FakeClient:
+        active_ps = None
+
+        def eval(self, spec):
+            nonlocal state
+            if spec is None or (isinstance(spec, dict) and spec.get("action") is None and "formation_ps" not in spec):
+                return {"ok": True, "before": dict(state)}
+            if isinstance(spec, dict) and "formation_ps" in spec:
+                self.active_ps = spec["formation_ps"]
+                form_specs.append(spec)
+                return {
+                    "ok": True,
+                    "svc_ps": spec["formation_ps"],
+                    "svc_power": 273187,
+                    "svc_hero_skill": 305541,
+                    "svc_psychics_skill": 807301,
+                    "svc_affix": 4,
+                }
+            act = spec["action"]
+            before = dict(state)
+            op = act["op"]
+            calls.append((op, self.active_ps))
+            if op == "move":
+                state["curn"] = int(act["payload"]["node"])
+                resp, ok = {"r": 1}, True
+            elif op == "quick-pass":
+                resp, ok = {"r": -9}, False
+            elif op == "challenge-boss":
+                state["ps"][0] = 1
+                state["m1"][0] = True
+                resp, ok = {"r": 1, "br": {"win": 0, "bi": 1}}, True
+            elif op == "challenge":
+                state["ps"][1] = 1
+                resp, ok = {"r": 1, "br": {"win": 0, "bi": 2}}, True
+            else:
+                resp, ok = {"r": 1}, True
+            return {"ok": ok, "applied": True, "payload": act.get("payload"), "before": before,
+                    "response": resp, "after": dict(state), "errors": [] if ok else ["write failed"]}
+
+    old_build_js = mod.build_js
+    old_build_formation_js = mod.build_formation_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+
+    def fake_build_formation_js(ps, wait=10000, **kwargs):
+        return {"formation_ps": ps, "opts": kwargs}
+
+    mod.build_formation_js = fake_build_formation_js
+    try:
+        out = mod.run_auto_challenge(
+            FakeClient(), stages, [1], apply=True, wait_ms=1000,
+            lineup_candidates=[cand], max_nodes=1,
+            hero_skill=305541, psychics_skill=807301, affix_attribute_id=4,
+        )
+    finally:
+        mod.build_js = old_build_js
+        mod.build_formation_js = old_build_formation_js
+    assert out["ok"] is True, out
+    assert out["batchLimitReached"] is True, out
+    assert state["ps"] == [1, 0], state
+    assert calls == [("move", None), ("quick-pass", None), ("challenge-boss", cand)], calls
+    assert form_specs and form_specs[0]["opts"] == {
+        "hero_skill": 305541, "psychics_skill": 807301, "affix_attribute_id": 4
+    }, form_specs
+    form_steps = [st for st in out["steps"] if st.get("op") == "set-formation"]
+    assert form_steps and form_steps[0]["payload"].get("affix_attribute_id") == 4, form_steps
+    assert form_steps[0]["svc_hero_skill"] == 305541 and form_steps[0]["svc_affix"] == 4, form_steps[0]
+    print("  ok  --max-nodes 节点批次与阵容英雄技/阵法属性透传")
+
+
 def test_load_lineup_candidates_validation():
     import json
     import tempfile
@@ -724,6 +834,7 @@ def main():
     test_battle_response_with_br_and_formation_js()
     test_lineup_planner()
     test_run_auto_challenge_lineup_rotation()
+    test_auto_challenge_max_nodes_and_formation_options()
     test_load_lineup_candidates_validation()
     test_auto_challenge_helper_level_fallback()
     test_set_formation_preview()

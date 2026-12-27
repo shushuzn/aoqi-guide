@@ -674,20 +674,25 @@ def build_formation_js(
     *,
     hero_skill: int | None = None,
     psychics_skill: int | None = None,
+    affix_attribute_id: int | None = None,
 ) -> str:
     """把指定 9 槽阵型串写入当前阵型（FormationService 2_2_14），回读并校验。
 
-    hero_skill / psychics_skill 省略时沿用当前阵型，传入时一并恢复（用于还原原阵）。
+    省略 hero_skill / psychics_skill / affix_attribute_id 时沿用当前阵型；
+    传入时一并写入，避免换阵后英雄技或阵法属性被静默清空。
     """
     text = str(ps or "").strip()
     parts = text.split("#") if text else []
     if len(parts) != 9 or not all(p.isdigit() for p in parts):
         raise ConfigError(f"阵型串格式应为 9 段数字：{ps!r}")
+    if affix_attribute_id is not None and not (0 <= int(affix_attribute_id) <= 9):
+        raise ConfigError(f"阵法属性 id 应为 0..9：{affix_attribute_id!r}")
     cfg = {
         "ps": text,
         "waitMs": max(1000, int(wait_ms)),
         "heroSkill": int(hero_skill) if hero_skill is not None else None,
         "psychicsSkill": int(psychics_skill) if psychics_skill is not None else None,
+        "affixAttributeId": int(affix_attribute_id) if affix_attribute_id is not None else None,
     }
     return r"""
 (async () => {
@@ -715,6 +720,9 @@ def build_formation_js(
                 ok: matched && !(extra && extra.error),
                 svc_ps: got,
                 svc_power: svc.formationBattlePower,
+                svc_hero_skill: f.heroSkill,
+                svc_psychics_skill: f.psychicsSkill,
+                svc_affix: f.affixAttributeId,
                 error: (extra && extra.error) || (matched ? null : 'readback-mismatch'),
               }, extra || {}));
             } catch (e) {
@@ -734,9 +742,10 @@ def build_formation_js(
           const transform = (f0 && typeof f0.transformSkillToString === 'function') ? f0.transformSkillToString() : '';
           const heroSkill = cfg.heroSkill !== null ? cfg.heroSkill : f0.heroSkill;
           const psychicsSkill = cfg.psychicsSkill !== null ? cfg.psychicsSkill : f0.psychicsSkill;
+          const affixAttributeId = cfg.affixAttributeId !== null ? cfg.affixAttributeId : f0.affixAttributeId;
           svc.setFormPositionWithPlans(
             [f0.id], [planId], [cfg.ps],
-            [f0.affixAttributeId], [heroSkill], [psychicsSkill], [transform]
+            [affixAttributeId], [heroSkill], [psychicsSkill], [transform]
           );
         } catch (e) {
           finish({ error: String((e && e.message) || e) });
@@ -789,6 +798,10 @@ def run_auto_challenge(
     battle_interval_ms: int = 0,
     battle_retry_limit: int = 3,
     progress_cb: Any = None,
+    max_nodes: int = 0,
+    hero_skill: int | None = None,
+    psychics_skill: int | None = None,
+    affix_attribute_id: int | None = None,
 ) -> dict[str, Any]:
     """按地图/节点顺序推进逐梦之途：优先快速通过，失败则实战，完成后领节点奖励。
 
@@ -814,6 +827,7 @@ def run_auto_challenge(
         "progress": [],
         "stopReason": None,
         "errors": [],
+        "batchLimitReached": False,
     }
     if not isinstance(raw, dict) or not response_ok(raw):
         out["errors"].append("逐梦之途状态读取失败：" + response_error(raw))
@@ -904,14 +918,22 @@ def run_auto_challenge(
                 time.sleep(remain)
         last_battle_ts = time.time()
 
+    formation_opts: dict[str, Any] = {}
+    if hero_skill is not None:
+        formation_opts["hero_skill"] = int(hero_skill)
+    if psychics_skill is not None:
+        formation_opts["psychics_skill"] = int(psychics_skill)
+    if affix_attribute_id is not None:
+        formation_opts["affix_attribute_id"] = int(affix_attribute_id)
+
     def apply_lineup(idx: int) -> bool:
         nonlocal current_lineup_idx
         ps = candidates[idx]
-        res = client.eval(build_formation_js(ps, wait_ms))
+        res = client.eval(build_formation_js(ps, wait_ms, **formation_opts))
         ok = isinstance(res, dict) and bool(res.get("ok")) and str(res.get("svc_ps")) == ps
         entry = {
             "op": "set-formation",
-            "payload": {"lineupIndex": idx, "ps": ps},
+            "payload": {"lineupIndex": idx, "ps": ps, **formation_opts},
             "ok": ok,
             "r": None,
             "error": None if ok else ((res or {}).get("error") if isinstance(res, dict) else "formation response missing"),
@@ -923,6 +945,9 @@ def run_auto_challenge(
             "ps": ps,
             "svc_ps": res.get("svc_ps") if isinstance(res, dict) else None,
             "svc_power": res.get("svc_power") if isinstance(res, dict) else None,
+            "svc_hero_skill": res.get("svc_hero_skill") if isinstance(res, dict) else None,
+            "svc_psychics_skill": res.get("svc_psychics_skill") if isinstance(res, dict) else None,
+            "svc_affix": res.get("svc_affix") if isinstance(res, dict) else None,
         }
         record_step(entry)
         if ok:
@@ -931,6 +956,7 @@ def run_auto_challenge(
 
     baseline_lczdl = before_raw.get("lczdl") if isinstance(before_raw, dict) else None
     changed = False
+    processed_nodes = 0
     for map_id in maps:
         nodes = stages.get(map_id) or []
         if not nodes:
@@ -960,6 +986,7 @@ def run_auto_challenge(
             flags = map_node_list(raw, map_id)
             if 0 <= idx < len(flags) and bool(flags[idx]):
                 continue
+            processed_nodes += 1
             levels = list(node.get("levels") or [])
             if raw.get("curm") != map_id or raw.get("curn") != node_id:
                 val, new_raw = exec_op("move", map_id=map_id, node=node_id)
@@ -1152,7 +1179,12 @@ def run_auto_challenge(
                 else:
                     stop("node-not-passed", f"地图 {map_id} 节点 {node_id} 小关已打完但节点未标记通关")
                     break
+            if max_nodes and processed_nodes >= int(max_nodes):
+                out["batchLimitReached"] = True
+                break
         if out.get("stopReason"):
+            break
+        if max_nodes and processed_nodes >= int(max_nodes):
             break
     out["after"] = raw
     out["ok"] = not out.get("stopReason")
@@ -1295,13 +1327,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--guide-id", type=int, help="引导任务 id（finish-introduce）")
     ap.add_argument("--ch", type=int, help="老玩家补偿选项（old-player-bonus）")
     ap.add_argument("--maps", default="1,2,3,4,5,6", help="auto-challenge 要推进的地图 id，逗号分隔（默认 1,2,3,4,5,6）")
+    ap.add_argument("--max-nodes", type=int, default=0, help="auto-challenge 单次最多处理的未通关节点数（0=不限）")
     ap.add_argument("--lineup-file", help="可选：aoqi-newbietraining-lineup.py 生成的阵容候选 JSON；auto-challenge 战斗失败时自动轮换候选阵")
     ap.add_argument("--max-lineup-tries", type=int, default=0, help="配合 --lineup-file：单小关最多尝试的候选数（默认 0=全部候选）")
     ap.add_argument("--battle-interval-ms", type=int, default=6000, help="auto-challenge 相邻两次实战挑战的最小间隔毫秒数（默认 6000，避免挑战过频未结算）")
     ap.add_argument("--battle-retry-limit", type=int, default=3, help="挑战回包无 br（未结算）时同阵重试次数（默认 3）")
     ap.add_argument("--ps", help="set-formation 要写入的 9 槽阵型串，例如 1#2#3#0#5#6#0#8#9")
-    ap.add_argument("--hero-skill", type=int, help="set-formation 可选：一并恢复英雄技 id")
-    ap.add_argument("--psychics-skill", type=int, help="set-formation 可选：一并恢复通灵/战术技 id")
+    ap.add_argument("--hero-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置英雄技 id")
+    ap.add_argument("--psychics-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置通灵/战术技 id")
+    ap.add_argument("--affix", type=int, help="set-formation / auto-challenge 阵容写入时可选：阵法属性 id（0..9，0=无）")
     ap.add_argument("--ci", help="可选：指定 changeSetId；省略时 --apply 现场生成")
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
@@ -1324,7 +1358,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.op == "set-formation":
             if not args.ps:
                 raise ConfigError("set-formation 需要 --ps")
-            build_formation_js(args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill)
+            build_formation_js(args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill, affix_attribute_id=args.affix)
             action = None
             stages = None
             maps = []
@@ -1358,6 +1392,7 @@ def main(argv: list[str] | None = None) -> int:
             "ps": args.ps,
             "heroSkill": args.hero_skill,
             "psychicsSkill": args.psychics_skill,
+            "affixAttributeId": args.affix,
             "note": "只读预览，未连接游戏；加 --apply --user-said 才写入阵型",
         }
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
@@ -1384,11 +1419,14 @@ def main(argv: list[str] | None = None) -> int:
                 client, stages or {}, maps, apply=bool(args.apply), wait_ms=args.wait_ms,
                 lineup_candidates=lineup_candidates, max_lineup_tries=max_lineup_tries,
                 battle_interval_ms=args.battle_interval_ms, battle_retry_limit=args.battle_retry_limit,
-                progress_cb=_progress_printer,
+                progress_cb=_progress_printer, max_nodes=max(0, int(args.max_nodes)),
+                hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
+                affix_attribute_id=args.affix,
             )
         elif args.op == "set-formation":
             res = client.eval(build_formation_js(
-                args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill
+                args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
+                affix_attribute_id=args.affix,
             ))
             ok = isinstance(res, dict) and bool(res.get("ok")) and str(res.get("svc_ps")) == args.ps
             val = {
@@ -1401,6 +1439,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ps": args.ps,
                 "heroSkill": args.hero_skill,
                 "psychicsSkill": args.psychics_skill,
+                "affixAttributeId": args.affix,
             }
         elif args.op == "claim-tasks":
             val = dict(client.eval(build_js(action, False, args.wait_ms)))
@@ -1454,6 +1493,9 @@ def main(argv: list[str] | None = None) -> int:
             "ps": args.ps,
             "svc_ps": res.get("svc_ps"),
             "svc_power": res.get("svc_power"),
+            "svcHeroSkill": res.get("svc_hero_skill"),
+            "svcPsychicsSkill": res.get("svc_psychics_skill"),
+            "svcAffix": res.get("svc_affix"),
             "error": res.get("error"),
             "errors": val.get("errors") or [],
         }
