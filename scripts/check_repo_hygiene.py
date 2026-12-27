@@ -260,6 +260,22 @@ def index_inventory_violations(root: str) -> list[str]:
         for name in sorted(set(re.findall(r"tests/(test_[A-Za-z0-9_]+\.py)", text))):
             if not os.path.isfile(os.path.join(root, "tests", name)):
                 out.append(f"{doc_name} 登记了不存在的测试：tests/{name}")
+    quick_anchor = "## 问题关键词快速定位"
+    if quick_anchor not in idx_text:
+        out.append(f"{idx_rel} 缺少问题关键词快速定位表")
+    else:
+        quick = idx_text.split(quick_anchor, 1)[1]
+        quick = quick.split("\n## ", 1)[0]
+        rows = [ln for ln in quick.splitlines() if ln.startswith("| `") or ln.startswith("| ")]
+        data_rows = [ln for ln in rows if "关键词" not in ln and not set(ln.replace("|", "").strip()) <= set("-: ")]
+        if not data_rows:
+            out.append(f"{idx_rel} 快速定位表为空")
+        for ref in sorted(set(re.findall(r"(?:scripts|sim)/[A-Za-z0-9_./-]+\.py", quick))):
+            if not os.path.isfile(os.path.join(root, ref)):
+                out.append(f"{idx_rel} 快速定位表引用了不存在的文件：{ref}")
+        for ref in sorted(set(re.findall(r"tests/test_[A-Za-z0-9_]+\.py", quick))):
+            if not os.path.isfile(os.path.join(root, ref)):
+                out.append(f"{idx_rel} 快速定位表引用了不存在的测试：{ref}")
     return out
 
 

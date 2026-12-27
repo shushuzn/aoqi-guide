@@ -4,6 +4,21 @@
 
 本文件同时维护「功能 → 脚本 → 测试」索引：每个 `scripts/*.py` 必须在此登记，并标明对应测试或手工/校验入口；每个 `tests/test_*.py` 必须在 [tests/README.md](../../../tests/README.md) 登记。
 
+## 问题关键词快速定位
+
+| 关键词 / 问题 | 优先查看 | 对应测试 |
+| --- | --- | --- |
+| 天赋培养、经验池、升级、经验果转换 | `scripts/aoqi-cultivate.py` | `tests/test_aoqi_cultivate.py` |
+| 自动培养、帕累托、短批次、金币天赋目标值 | `scripts/aoqi-cultivate-pareto.py`、`scripts/aoqi-cultivate-pareto-auto.py` | `tests/test_aoqi_cultivate_pareto.py`、`tests/test_aoqi_cultivate_pareto_auto.py` |
+| 培养状态扫描、天赋/星神/星轮/元魂/专精/装备状态 | `scripts/aoqi-cultivation-scan.py` | `tests/test_aoqi_cultivation_scan.py` |
+| 星神、星轮、星神推荐与红色星神选择 | `scripts/aoqi-cultivate.py`、`scripts/aoqi-stargod-scan.py`、`scripts/aoqi-stargod-pareto.py` | `tests/test_aoqi_cultivate_stargod.py`、`tests/test_aoqi_stargod_scan.py`、`tests/test_aoqi_stargod_pareto.py` |
+| 源兽神觉、徽章、专精、装备 | `scripts/aoqi-cultivate.py`、`scripts/aoqi-source-scan.py`、`scripts/aoqi-source-pareto.py` | `tests/test_aoqi_cultivate_source.py`、`tests/test_aoqi_cultivate_equipment.py`、`tests/test_aoqi_source_scan.py`、`tests/test_aoqi_source_pareto.py` |
+| 活动领取、回归兑换、月福利、逐梦之途、离线阵容 | `scripts/aoqi-activity.py`、`scripts/aoqi-reback-exchange-plan.py`、`scripts/aoqi-reback-exchange-apply.py`、`scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-newbietraining.py`、`scripts/aoqi-newbietraining-lineup.py` | `tests/test_aoqi_activity.py`、`tests/test_aoqi_reback_exchange_plan.py`、`tests/test_aoqi_reback_exchange_apply.py`、`tests/test_aoqi_monthly_welfare.py`、`tests/test_aoqi_newbietraining.py` |
+| 精灵领取、候选核验、进化、仓库取回 | `scripts/aoqi-challenge-candidates.py`、`scripts/aoqi-claim-check.py`、`scripts/aoqi-claim-apply.py`、`scripts/aoqi-pet-evo.py`、`scripts/aoqi-pet-move.py` | `tests/test_aoqi_challenge_candidates.py`、`tests/test_aoqi_claim_check.py`、`tests/test_aoqi_claim_apply.py`、`tests/test_aoqi_pet_evo.py`、`tests/test_aoqi_pet_move.py` |
+| 账号扫描、缓存刷新、拥有精灵、操作门禁 | `scripts/aoqi-scan.py`、`scripts/aoqi-refresh.py`、`scripts/aoqi-preclaim-refresh.py`、`scripts/aoqi-op-guard.py` | `tests/test_aoqi_scan.py`、`tests/test_aoqi_refresh.py`、`tests/test_aoqi_preclaim_refresh.py`、`tests/test_aoqi_op_guard.py` |
+| 背包/仓库整理、模拟画像导出 | `scripts/aoqi-pet-organize.py`、`scripts/aoqi-sim-profile.py` | `tests/test_aoqi_pet_organize.py`、`tests/test_aoqi_sim_profile.py` |
+| 挑战、本地确认、模拟器、求解器 | `scripts/aoqi-challenge.py`、`sim/engine.py`、`sim/solve.py`、`sim/confirm.py` | `tests/test_aoqi_challenge.py`、`tests/test_sim.py`、`tests/test_sim_confirm.py`、`tests/test_sim_models_a.py`、`tests/test_sim_models_b.py`、`tests/test_sim_models_c.py`、`tests/test_sim_search.py` |
+
 ## 脚本 → 测试索引
 
 | 脚本 | 类型 | 用途 | 对应测试 / 入口 |

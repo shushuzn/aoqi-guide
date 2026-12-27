@@ -15,7 +15,7 @@
 
 - `skills/aoqi-guide/SKILL.md` 只保留入口、硬约束、参考文档链接与推送流程，不再堆放长命令说明。
 - `README.md` 只提供场景入口并链接 `references/scripts-index.md`，不重复维护逐脚本长描述；脚本协议、参数、约束与测试对应关系只在脚本索引维护。
-- `skills/aoqi-guide/references/` 按主题维护细节：账号操作、培养与扫描、模拟器与挑战、脚本与目录索引；脚本索引同时登记脚本对应的测试或手工/校验入口。
+- `skills/aoqi-guide/references/` 按主题维护细节：账号操作、培养与扫描、模拟器与挑战、脚本与目录索引；脚本索引顶部维护「问题关键词 → 脚本 → 测试」快速定位表，并登记每个脚本对应的测试或手工/校验入口。
 - 修改脚本或新增脚本时同步维护 `references/scripts-index.md`；新增或拆分测试时同步维护 `tests/README.md`；新增参考文档必须在 `SKILL.md` 登记，由 `check_repo_hygiene.py` 校验脚本/测试索引、引用与必需文件，`check_data.py` 联合校验全部分层文档的硬约束条款。
 
 ## 目录职责

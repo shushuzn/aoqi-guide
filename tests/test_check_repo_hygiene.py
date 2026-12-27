@@ -74,11 +74,15 @@ class HygieneTests(unittest.TestCase):
             open(os.path.join(td, "tests", "test_tool.py"), "w").close()
             with open(os.path.join(td, "skills/aoqi-guide/references/scripts-index.md"), "w", encoding="utf-8") as f:
                 f.write("| `scripts/tool.py` | 离线工具 | x | `tests/test_tool.py` |\n")
+            with open(os.path.join(td, "skills/aoqi-guide/references/scripts-index.md"), "a", encoding="utf-8") as f:
+                f.write("\n## 问题关键词快速定位\n\n| 关键词 | 优先查看 | 对应测试 |\n| --- | --- | --- |\n| 工具 | `scripts/tool.py` | `tests/test_tool.py` |\n")
             with open(os.path.join(td, "tests/README.md"), "w", encoding="utf-8") as f:
                 f.write("| `tests/test_tool.py` | x |\n")
             self.assertEqual(self.mod.index_inventory_violations(td), [])
             with open(os.path.join(td, "skills/aoqi-guide/references/scripts-index.md"), "w", encoding="utf-8") as f:
                 f.write("| `scripts/tool.py` | 离线工具 | x | 无 |\n")
+            with open(os.path.join(td, "skills/aoqi-guide/references/scripts-index.md"), "a", encoding="utf-8") as f:
+                f.write("\n## 问题关键词快速定位\n\n| 关键词 | 优先查看 | 对应测试 |\n| --- | --- | --- |\n| 工具 | `scripts/tool.py` | `tests/test_tool.py` |\n")
             bad = self.mod.index_inventory_violations(td)
             self.assertTrue(any("缺少对应测试或手工/校验标记" in x for x in bad), bad)
 
@@ -91,6 +95,26 @@ class HygieneTests(unittest.TestCase):
             with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
                 f.write("没有链接\n")
             self.assertEqual(len(self.mod.readme_index_link_violations(td)), 1)
+
+
+    def test_quick_lookup_requires_real_refs(self):
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "scripts"))
+            os.makedirs(os.path.join(td, "tests"))
+            os.makedirs(os.path.join(td, "skills", "aoqi-guide", "references"))
+            open(os.path.join(td, "scripts", "tool.py"), "w").close()
+            open(os.path.join(td, "tests", "test_tool.py"), "w").close()
+            idx = os.path.join(td, "skills/aoqi-guide/references/scripts-index.md")
+            with open(idx, "w", encoding="utf-8") as f:
+                f.write("| `scripts/tool.py` | x |\n")
+            with open(os.path.join(td, "tests/README.md"), "w", encoding="utf-8") as f:
+                f.write("`tests/test_tool.py`\n")
+            bad = self.mod.index_inventory_violations(td)
+            self.assertTrue(any("快速定位" in x for x in bad), bad)
+            with open(idx, "a", encoding="utf-8") as f:
+                f.write("\n## 问题关键词快速定位\n\n| 关键词 | 优先查看 | 对应测试 |\n| --- | --- | --- |\n| 工具 | `scripts/missing.py` | `tests/test_missing.py` |\n")
+            bad2 = self.mod.index_inventory_violations(td)
+            self.assertTrue(any("missing.py" in x for x in bad2), bad2)
 
     def test_actual_repo_is_clean(self):
         violations = self.mod.check_repo(ROOT)
