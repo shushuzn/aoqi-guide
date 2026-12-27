@@ -21,6 +21,7 @@
 注意：本脚本只做本地只读评估，不验证活动入口当前是否在线，也不发送挑战请求。
 即使排第一，也只有 canLocalConfirm=true 且属于挑战类（direct_challenge / evolution_challenge）
 的候选才可继续走 solve/confirm；入口是否仍开放、活动进化的具体规则与领取条件需在已登录游戏页面只读核对。
+`direct_claim` 候选可用 `scripts/aoqi-claim-check.py` 调用活动只读 getInfo 协议核验真实领取状态。
 """
 from __future__ import annotations
 
