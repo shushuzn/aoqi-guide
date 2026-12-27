@@ -69,7 +69,7 @@ def test_build_action_payloads():
     for op in ("challenge", "challenge-boss", "quick-pass", "open-box", "try-use-pass", "video"):
         a = mod.build_action(op)
         assert a["payload"] == {} and a["requiresCi"] is True
-    assert mod.build_action("challenge", ci="123")["payload"] == {"ci": "123"}
+    assert mod.build_action("challenge", ci="123")["payload"] == {"ci": 123}
     assert mod.build_action("challenge", ci="123")["requiresCi"] is False
     assert mod.build_action("pass-reward", map_id=1, node=4)["payload"] == {"mi": 1, "ni": 4}
     assert mod.build_action("task-prize", task_id=4)["payload"] == {"tk": 4}
@@ -142,6 +142,7 @@ def test_claim_tasks_js_and_gate():
     js = mod.build_claim_tasks_js([3, 4, 43], 5000)
     assert "1034_2_21" in js and '"taskIds": [3, 4, 43]' in js
     assert "1034_2_0" in js and "freshCi" in js
+    assert "String(A.ActUtil.getNewChangeSetId())" not in js
     try:
         mod.main(["--op", "claim-tasks", "--apply"])
     except SystemExit as e:
@@ -156,7 +157,7 @@ def test_build_js_and_safety():
     a = mod.build_action("pass-reward", map_id=1, node=4, ci="777")
     js = mod.build_js(a, True, 5000)
     assert "1034_2_0" in js and "1034_2_20" in js
-    assert '"mi": 1' in js and '"ni": 4' in js and '"ci": "777"' in js
+    assert '"mi": 1' in js and '"ni": 4' in js and '"ci": 777' in js
     assert '"apply": true' in js
     preview = mod.build_js(mod.build_action("challenge"), False, 8000)
     assert '"apply": false' in preview and '"requiresCi": true' in preview

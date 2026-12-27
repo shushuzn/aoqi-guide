@@ -241,7 +241,8 @@ def build_action(
         requires_ci = True
         payload = {"ch": int(ch)}
     if ci:
-        payload["ci"] = str(ci)
+        text = str(ci).strip()
+        payload["ci"] = int(text) if text.isdigit() else ci
         requires_ci = False
     return {
         "op": op,
@@ -359,7 +360,7 @@ def build_js(action: dict[str, Any] | None, apply: bool, wait_ms: int) -> str:
     if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') {
       throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
     }
-    return String(A.ActUtil.getNewChangeSetId());
+    return A.ActUtil.getNewChangeSetId();
   }
   function ok(r) {
     if (!r || r.__timeout || r.__error) return false;
@@ -438,7 +439,7 @@ def build_claim_tasks_js(task_ids: list[int], wait_ms: int) -> str:
     if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') {
       throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
     }
-    return String(A.ActUtil.getNewChangeSetId());
+    return A.ActUtil.getNewChangeSetId();
   }
   function ok(r) {
     if (!r || r.__timeout || r.__error) return false;
