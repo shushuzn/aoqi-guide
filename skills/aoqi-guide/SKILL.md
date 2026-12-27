@@ -46,6 +46,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 | `scripts/aoqi-cultivate.py` | 用接口培养单只精灵（经验池升级 / 金币天赋培养 / 天赋双星星能分配与重组 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉升星升阶 / 元魂升级觉醒 / 专精选择升级 / 装备源兽装配升星）：默认只读预览，显式 `--apply` 写入并回读校验 |
 | `scripts/aoqi-api.py` | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；目录在 `docs/data/aqlib-api.json` |
 | `scripts/aoqi-challenge.py` | 自动挑战最小闭环：`preview` 只读预览计划，`apply` 需计划指纹与用户确认原话，只发送一次、不循环、不自动重试，结果写仓库外 |
+| `scripts/aoqi-challenge-candidates.py` | 只读 challengable 精灵收益排序：结合账号拥有/图鉴字典获得方式 birth/send/图鉴属性与本地关卡建模，筛出“挑战可获得且未拥有”的候选并输出 `priorityScore`、`canLocalConfirm`、`entry` 等（仓库外 JSON；不验证活动在线状态、不发请求） |
 | `scripts/aoqi-activity.py` | 活动奖励接口包装：只读预览 / 显式 `--apply --activities` 领取固定奖励（五日目标、关注Bilibili、回归签到固定项、回归收集奖励、年费团队送豪礼 `qjfk` 预览与已开启档位校验）；年费福利中心 `yp-draw`（抽年费）、`yp-forge`（试炼熔炉）、`yp-preorder`（年费预约）只读预览状态/进度；回归签到「指定精灵神运极品」与 `qjfk` Strengthen 档位可凭已批准 `kind:select` 契约按 `--select-*` / `--qjfk-*` 领取并回读校验，其它任选仅标记 `needsSelect`，结果写仓库外 |
 | `scripts/aoqi-gui.py` | 本地可视化服务（H5 操作固定流程） |
 | `scripts/aoqi-op-guard.py` | 账号操作任务契约、养成状态核验与方案确认门禁（GUI 操作前必须调用） |
@@ -339,6 +340,13 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
       --confirm-hash <preview 指纹> --user-said "用户明确确认的原话"
   ```
 - 需要走 GUI/computer use 的入口仍须先写 `aoqi-op-guard.py` 任务契约并通过 `check`；挑战脚本不替代 GUI 操作门禁。默认复用已登录 CDP，不自动重新登录顶号；掉线或超时立即停止并汇报，禁止重试。
+- 挑战前可用只读候选排行确定优先目标（不连接游戏、不发送请求）：
+  ```bash
+  python3 scripts/aoqi-challenge-candidates.py --state ../aoqi-cultivation-state.json \
+      --out ../aoqi-challenge-candidates.json
+  ```
+  排行按时代、图鉴战力、职业缺口、属性覆盖与本地关卡可执行性综合评分；`requiresLiveCheck=true` 表示入口是否仍开放需在已登录游戏内核对，`canLocalConfirm=false` 表示尚无本地关卡模型，不能直接 solve/confirm 或发挑战。默认只筛 `[灵初]`、`[神运]` 两个时代。
+- 挑战响应中的服务端战斗日志可在 `apply` 追加 `--battle-log-out <仓库外 JSON>` 捕获：从 XT 响应 `params.br`（或 service 请求参数中的 `br`）提取原始战斗结果，写入 `raw` 原始对象及 `battleId/winnerRaw/isWin/roundCount/rounds/dropsRaw/expRaw` 摘要；未找到 `br` 时在 `battleLogError` 记录原因且不改写发送成功状态。日志文件必须仓库外且拒绝覆盖已有文件；service 响应若只返回序列化对象且请求参数不含 `br`，需另设捕获层，脚本不擅自增加全局 socket 拦截。
 
 ## 推送流程
 

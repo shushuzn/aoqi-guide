@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""基于账号拥有精灵，对“挑战获得”的可获取精灵做只读收益排序。
+
+数据来源（全部本地只读）：
+- 账号培养快照（默认仓库外 ../aoqi-cultivation-state.json）：已拥有精灵、战力；
+- H5 图鉴字典缓存（.spirits-cache/pet-dict.json）：获得方式文字 birth 与入口按钮 send；
+- 图鉴归档 docs/data/spirits/*.json：时代 / 职业 / 属性 / 图鉴战力；
+- docs/data/modeled-sids.json 与 sim/stages/*.json：本地模型和关卡建模情况。
+
+排序口径（透明可复算，不代表官方强度结论）：
+- benefitScore（收益）= 35% 时代 + 25% 图鉴战力 + 25% 职业缺口 + 15% 属性覆盖；
+  - 时代：灵初 100，神运 65；默认只筛这两个时代；
+  - 图鉴战力：相对账号当前最高战力归一；
+  - 职业缺口：账号同职业数量越少、相对同职业最高战力越高，得分越高；
+  - 属性覆盖：账号同属性越少得分越高；
+- readinessScore（可执行性）= 70% 本地关卡建模 + 30% 入口识别；
+- priorityScore = 75% benefitScore + 25% readinessScore。
+
+注意：本脚本只做本地只读评估，不验证活动入口当前是否在线，也不发送挑战请求。
+即使排第一，也只有 canLocalConfirm=true 的候选才可继续走 solve/confirm；
+入口是否仍开放需在已登录游戏页面只读核对。
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import glob
+import json
+import os
+import re
+import sys
+from typing import Any
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json")
+DEFAULT_DICT = os.path.join(REPO, ".spirits-cache", "pet-dict.json")
+DEFAULT_DOCS_DIR = os.path.join(REPO, "docs", "data", "spirits")
+DEFAULT_MODELED = os.path.join(REPO, "docs", "data", "modeled-sids.json")
+DEFAULT_STAGES_DIR = os.path.join(REPO, "sim", "stages")
+DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-challenge-candidates.json")
+
+ERA_SCORE = {"灵初": 100.0, "神运": 65.0}
+OFFLINE_MARKERS = ("已下线", "已绝版")
+ERA_RE = re.compile(r"^\[([^\]]+)\]")
+
+
+def clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:
+    return max(low, min(high, value))
+
+
+def read_json(path: str) -> Any:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_state_pets(path: str) -> list[dict[str, Any]]:
+    data = read_json(path)
+    if isinstance(data, dict):
+        pets = data.get("pets")
+    elif isinstance(data, list):
+        pets = data
+    else:
+        pets = None
+    if not isinstance(pets, list):
+        raise ValueError(f"账号状态文件缺少 pets 列表：{path}")
+    return [p for p in pets if isinstance(p, dict)]
+
+
+def load_dictionary(path: str) -> list[dict[str, Any]]:
+    data = read_json(path)
+    if isinstance(data, dict):
+        for key in ("items", "data", "pets"):
+            if isinstance(data.get(key), list):
+                data = data[key]
+                break
+    if not isinstance(data, list):
+        raise ValueError(f"图鉴字典应为数组或含 items 的 JSON：{path}")
+    return [row for row in data if isinstance(row, dict)]
+
+
+def load_docs_details(docs_dir: str) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for path in sorted(glob.glob(os.path.join(docs_dir, "*.json"))):
+        try:
+            data = read_json(path)
+        except (OSError, ValueError):
+            continue
+        items = data.get("items") if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()
+            if name and name not in out:
+                out[name] = item
+    return out
+
+
+def load_modeled_ids(path: str) -> set[str]:
+    if not os.path.exists(path):
+        return set()
+    data = read_json(path)
+    ids = data.get("ids") if isinstance(data, dict) else data
+    if not isinstance(ids, list):
+        return set()
+    return {str(x) for x in ids}
+
+
+def load_stage_targets(stages_dir: str) -> dict[str, dict[str, list[str]]]:
+    """扫描关卡元数据的 target_name(s) / target_sids / target_race_ids。
+
+    若关卡声明了 target_sids 或 target_race_ids，则只按精确 sid/raceId 匹配，
+    不再按同名核心名泛匹配（避免把同名不同代/不同形态的精灵误判为已建模关卡）。
+    """
+    out: dict[str, dict[str, list[str]]] = {"names": {}, "sids": {}, "raceIds": {}}
+    for path in sorted(glob.glob(os.path.join(stages_dir, "*.json"))):
+        try:
+            data = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        stage_id = str(data.get("id") or os.path.splitext(os.path.basename(path))[0])
+        sids = [str(x).strip() for x in (data.get("target_sids") or []) if str(x).strip()]
+        race_ids = [str(x).strip() for x in (data.get("target_race_ids") or []) if str(x).strip()]
+        for sid in dict.fromkeys(sids):
+            out["sids"].setdefault(sid, []).append(stage_id)
+        for rid in dict.fromkeys(race_ids):
+            out["raceIds"].setdefault(rid, []).append(stage_id)
+        if sids or race_ids:
+            continue
+        names: list[str] = []
+        single = data.get("target_name")
+        if isinstance(single, str) and single.strip():
+            names.append(single.strip())
+        many = data.get("target_names")
+        if isinstance(many, list):
+            names.extend(str(x).strip() for x in many if str(x).strip())
+        for name in dict.fromkeys(names):
+            out["names"].setdefault(name, []).append(stage_id)
+    for bucket in out.values():
+        for ids in bucket.values():
+            ids.sort()
+    return out
+
+
+def parse_era(name: str, details: dict[str, Any] | None = None) -> str:
+    m = ERA_RE.match(str(name or ""))
+    if m:
+        return m.group(1)
+    if details and details.get("era"):
+        return str(details["era"])
+    return "未知"
+
+
+def core_name(name: str) -> str:
+    text = ERA_RE.sub("", str(name or "").strip(), count=1).strip()
+    if "·" in text:
+        text = text.rsplit("·", 1)[-1]
+    return text.strip()
+
+
+def parse_entry(send: str) -> dict[str, Any]:
+    """从图鉴 sendPlace 拆出入口类型与活动名。"""
+    raw = str(send or "").strip()
+    if raw.startswith("btnNewAct_"):
+        parts = raw.split("_")
+        return {
+            "entryType": "activity",
+            "entryActivity": parts[1] if len(parts) > 1 else "",
+            "entryAction": "_".join(parts[2:]) if len(parts) > 2 else "",
+            "send": raw,
+        }
+    if raw.startswith("arrow_"):
+        parts = raw.split("_")
+        return {
+            "entryType": "arrow",
+            "entryActivity": parts[1] if len(parts) > 1 else "",
+            "entryAction": "",
+            "send": raw,
+        }
+    if raw.startswith("btnService_"):
+        parts = raw.split("_")
+        return {
+            "entryType": "service",
+            "entryActivity": parts[1] if len(parts) > 1 else "",
+            "entryAction": "_".join(parts[2:]) if len(parts) > 2 else "",
+            "send": raw,
+        }
+    return {"entryType": "other" if raw else "none", "entryActivity": "", "entryAction": "", "send": raw}
+
+
+def score_candidate(candidate: dict[str, Any], owned_stats: dict[str, Any]) -> dict[str, Any]:
+    era = candidate["era"]
+    power = float(candidate.get("power") or 0)
+    role = candidate["role"]
+    attr = candidate["attr"]
+
+    era_score = ERA_SCORE.get(era, 25.0)
+    max_owned_power = float(owned_stats["maxPower"] or 0)
+    power_score = clamp(100.0 * power / max(max_owned_power, 1.0)) if power > 0 else 0.0
+
+    role_count = int(owned_stats["roleCounts"].get(role, 0))
+    role_best = float(owned_stats["roleBestPower"].get(role, 0.0))
+    if role == "未知":
+        role_score = 30.0
+    elif role_count == 0:
+        role_score = 100.0
+    else:
+        scarcity = max(0.0, 100.0 - 25.0 * role_count)
+        upgrade = clamp(100.0 * (power - role_best) / max(power, 1.0)) if power > 0 else 0.0
+        role_score = 0.6 * scarcity + 0.4 * upgrade
+
+    attr_count = int(owned_stats["attrCounts"].get(attr, 0))
+    if attr == "未知":
+        attr_score = 30.0
+    elif attr_count == 0:
+        attr_score = 100.0
+    elif attr_count == 1:
+        attr_score = 60.0
+    elif attr_count == 2:
+        attr_score = 35.0
+    else:
+        attr_score = 15.0
+
+    benefit = (0.35 * era_score + 0.25 * power_score
+               + 0.25 * role_score + 0.15 * attr_score)
+    stage_count = len(candidate.get("stages") or [])
+    if stage_count > 0:
+        stage_score = 100.0
+    elif candidate.get("modeled"):
+        stage_score = 60.0
+    else:
+        stage_score = 15.0
+    entry_score = 100.0 if candidate.get("entryType") in ("activity", "arrow") else (50.0 if candidate.get("send") else 0.0)
+    readiness = 0.7 * stage_score + 0.3 * entry_score
+    priority = 0.75 * benefit + 0.25 * readiness
+
+    reasons = [
+        f"时代 {era}",
+        f"职业 {role}（账号同职业 {role_count} 只，最高战力 {int(role_best)}）",
+        f"属性 {attr}（账号同属性 {attr_count} 只）",
+        f"图鉴战力 {int(power)}（账号最高 {int(max_owned_power)}）",
+        (f"本地关卡已建模：{','.join(candidate.get('stages') or [])}" if stage_count
+         else ("仅有技能模型，尚未建关卡" if candidate.get("modeled") else "尚无本地模型/关卡")),
+        f"获得方式：{candidate.get('birth') or '未知'}",
+    ]
+    return {
+        "benefitScore": round(benefit, 2),
+        "readinessScore": round(readiness, 2),
+        "priorityScore": round(priority, 2),
+        "scores": {
+            "era": round(era_score, 2),
+            "power": round(power_score, 2),
+            "roleGap": round(role_score, 2),
+            "attrGap": round(attr_score, 2),
+            "stageModel": round(stage_score, 2),
+            "entry": round(entry_score, 2),
+        },
+        "reasons": reasons,
+    }
+
+
+def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[str, Any]],
+                     docs: dict[str, dict[str, Any]], modeled_ids: set[str],
+                     stage_targets: dict[str, list[str]], eras: tuple[str, ...] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    pets = state.get("pets") if isinstance(state, dict) else state
+    pets = [p for p in (pets or []) if isinstance(p, dict)]
+
+    owned_names: set[str] = set()
+    owned_race_ids: set[str] = set()
+    owned_role_counts: dict[str, int] = {}
+    owned_role_best: dict[str, float] = {}
+    owned_attr_counts: dict[str, int] = {}
+    max_power = 0.0
+    for pet in pets:
+        name = str(pet.get("name") or "").strip()
+        if name:
+            owned_names.add(name)
+        race_id = pet.get("raceId")
+        if race_id is not None:
+            owned_race_ids.add(str(race_id))
+        details = docs.get(name) or {}
+        power = float(pet.get("power") or details.get("power") or 0)
+        max_power = max(max_power, power)
+        role = str(details.get("role") or "未知").strip()
+        attr = str(details.get("attr") or "未知").strip()
+        owned_role_counts[role] = owned_role_counts.get(role, 0) + 1
+        owned_role_best[role] = max(owned_role_best.get(role, 0.0), power)
+        owned_attr_counts[attr] = owned_attr_counts.get(attr, 0) + 1
+
+    owned_stats = {
+        "ownedCount": len(pets),
+        "maxPower": max_power,
+        "roleCounts": owned_role_counts,
+        "roleBestPower": owned_role_best,
+        "attrCounts": owned_attr_counts,
+    }
+
+    candidates: list[dict[str, Any]] = []
+    excluded: dict[str, int] = {
+        "notChallenge": 0,
+        "offline": 0,
+        "noEntry": 0,
+        "oldEra": 0,
+        "alreadyOwned": 0,
+        "duplicate": 0,
+    }
+    seen_names: set[str] = set()
+    for row in dictionary:
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        birth = str(row.get("birth") or "").strip()
+        send = str(row.get("send") or "").strip()
+        race_raw = row.get("raceId")
+        race_id = str(race_raw) if race_raw is not None else ""
+
+        if "挑战" not in birth:
+            excluded["notChallenge"] += 1
+            continue
+        if any(marker in birth for marker in OFFLINE_MARKERS):
+            excluded["offline"] += 1
+            continue
+        if not send:
+            excluded["noEntry"] += 1
+            continue
+        details = docs.get(name) or {}
+        era = parse_era(name, details)
+        if eras is not None and era not in eras:
+            excluded["oldEra"] += 1
+            continue
+        if name in owned_names or (race_id and race_id in owned_race_ids):
+            excluded["alreadyOwned"] += 1
+            continue
+        if name in seen_names:
+            excluded["duplicate"] += 1
+            continue
+        seen_names.add(name)
+
+        entry = parse_entry(send)
+        model_sid = str(details.get("id") or "").strip() or None
+        target = core_name(name)
+        stages: list[str] = []
+        stages.extend((stage_targets.get("names") or {}).get(target) or [])
+        if name in (stage_targets.get("names") or {}):
+            stages.extend(stage_targets["names"][name])
+        if model_sid:
+            stages.extend((stage_targets.get("sids") or {}).get(model_sid) or [])
+        if race_id:
+            stages.extend((stage_targets.get("raceIds") or {}).get(race_id) or [])
+        stages = sorted(dict.fromkeys(stages))
+        candidate: dict[str, Any] = {
+            "name": name,
+            "coreName": target,
+            "dictRaceId": race_raw,
+            "modelSid": model_sid,
+            "era": era,
+            "role": str(details.get("role") or "未知").strip(),
+            "attr": str(details.get("attr") or "未知").strip(),
+            "power": int(details.get("power") or 0),
+            "birth": birth,
+            "send": send,
+            **entry,
+            "modeled": bool(model_sid and model_sid in modeled_ids),
+            "stages": stages,
+            "canLocalConfirm": bool(stages),
+            "requiresLiveCheck": True,
+        }
+        candidate.update(score_candidate(candidate, owned_stats))
+        candidates.append(candidate)
+
+    candidates.sort(key=lambda c: (-c["priorityScore"], -c["benefitScore"], -int(c["power"]), c["name"]))
+    summary = {
+        "ownedSummary": owned_stats,
+        "dictionaryCount": len(dictionary),
+        "excluded": excluded,
+        "candidateCount": len(candidates),
+    }
+    return candidates, summary
+
+
+def assert_outside_repo(path: str) -> str:
+    target = os.path.realpath(os.path.abspath(path))
+    repo = os.path.realpath(REPO)
+    if target == repo or target.startswith(repo + os.sep):
+        raise ValueError(f"输出文件必须写到仓库外：{path}")
+    return target
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description="基于账号拥有精灵，对挑战获得的可获取精灵做只读收益排序")
+    ap.add_argument("--state", default=DEFAULT_STATE, help=f"账号培养/拥有快照 JSON（默认 {DEFAULT_STATE}）")
+    ap.add_argument("--dict-file", default=DEFAULT_DICT,
+                    help=f"图鉴字典 JSON（含 birth/send；默认 {DEFAULT_DICT}）")
+    ap.add_argument("--docs-dir", default=DEFAULT_DOCS_DIR, help="图鉴归档目录（docs/data/spirits）")
+    ap.add_argument("--modeled-file", default=DEFAULT_MODELED, help="已建模 sid 列表 JSON")
+    ap.add_argument("--stages-dir", default=DEFAULT_STAGES_DIR, help="关卡目录（sim/stages）")
+    ap.add_argument("--eras", default="灵初,神运",
+                    help="纳入候选的时代，逗号分隔；传 all 表示不过滤时代（默认 灵初,神运）")
+    ap.add_argument("--top", type=int, default=10, help="控制台显示前 N 名（默认 10）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"结构化结果输出（仓库外，默认 {DEFAULT_OUT}）")
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        out_path = assert_outside_repo(args.out)
+        state = load_state_pets(args.state)
+        dictionary = load_dictionary(args.dict_file)
+        docs = load_docs_details(args.docs_dir)
+        modeled = load_modeled_ids(args.modeled_file)
+        stage_targets = load_stage_targets(args.stages_dir)
+        era_arg = str(args.eras or "").strip()
+        eras = None if era_arg.lower() in ("all", "*", "") else tuple(
+            x.strip() for x in era_arg.split(",") if x.strip()
+        )
+        candidates, summary = build_candidates(state, dictionary, docs, modeled, stage_targets, eras=eras)
+    except (OSError, ValueError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+
+    result = {
+        "schema": "aoqi-challenge-candidates/1",
+        "generatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "inputs": {
+            "state": os.path.abspath(args.state),
+            "dictFile": os.path.abspath(args.dict_file),
+            "docsDir": os.path.abspath(args.docs_dir),
+            "modeledFile": os.path.abspath(args.modeled_file),
+            "stagesDir": os.path.abspath(args.stages_dir),
+            "eras": list(eras) if eras is not None else "all",
+        },
+        **summary,
+        "scoringNote": "只读收益估计，不代表官方强度结论；requiresLiveCheck=true 表示入口在线状态需另行核对。",
+        "top": candidates[:1],
+        "candidates": candidates,
+    }
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+
+    print(f"候选精灵 {len(candidates)} 只（账号拥有 {summary['ownedSummary']['ownedCount']} 只）；结果：{out_path}")
+    print("说明：仅本地只读评估；入口是否仍开放需在游戏内核对，未建模关卡不可直接挑战。")
+    for i, c in enumerate(candidates[:max(0, args.top)], 1):
+        stages = ",".join(c["stages"]) if c["stages"] else "无"
+        print(f"{i}. {c['name']} | 优先级 {c['priorityScore']}（收益 {c['benefitScore']} / 可执行 {c['readinessScore']}）"
+              f" | {c['role']}/{c['attr']} 战力{c['power']} | 关卡:{stages} | 入口:{c['send']}")
+    if candidates:
+        top = candidates[0]
+        print(f"推荐优先核对：{top['name']}；canLocalConfirm={top['canLocalConfirm']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

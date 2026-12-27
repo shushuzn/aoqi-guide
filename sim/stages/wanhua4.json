@@ -1,6 +1,9 @@
 {
   "id": "wanhua4",
   "title": "灵初奈非利塔 · 万化唯心 · 第4关（镜月浮光）",
+  "target_name": "奈非利塔",
+  "target_sids": ["321581"],
+  "target_race_ids": [7403],
   "date": "2026-12-26",
   "source": "官方活动脚本 LCNFConfig 规则文本 + 游戏内万化唯心第4关敌方阵容/面板采集",
   "modes": [

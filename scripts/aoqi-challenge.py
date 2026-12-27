@@ -7,6 +7,7 @@
 - 同一份计划只允许执行一次，结果写在仓库外，已存在执行记录时直接拒绝，不自动重试；
 - 不支持循环刷关、不自动改布阵、不猜测活动入口；入口必须是用户点名的具体页面；
 - 不自动重新登录，默认复用已登录 CDP 页面；只有用户明确允许时才使用 ``--headless``。
+- ``apply`` 可选 ``--battle-log-out``：保存服务端原始战斗结果 ``br`` 及逐回合解析摘要到仓库外 JSON。
 
 计划文件示例（写到仓库外）::
 
@@ -374,16 +375,160 @@ def _assert_outside_repo(path: str) -> str:
     return target
 
 
+
+def _jsonify(value: Any) -> Any:
+    if isinstance(value, str) and value.strip().startswith(("{", "[")):
+        try:
+            return json.loads(value)
+        except (ValueError, TypeError):
+            return value
+    return value
+
+
+def _looks_like_battle(obj: Any) -> bool:
+    if not isinstance(obj, dict):
+        return False
+    if "win" in obj and any(k in obj for k in ("or", "fr", "bi", "1di", "1er")):
+        return True
+    return "or" in obj and "fr" in obj
+
+
+def extract_battle_payload(obj: Any, max_depth: int = 8) -> dict[str, Any] | None:
+    """从 XT/service 响应或请求参数中递归找出服务端战斗结果 br（保留原始结构）。"""
+    queue: list[tuple[Any, int]] = [(_jsonify(obj), 0)]
+    visited = 0
+    while queue:
+        cur, depth = queue.pop(0)
+        visited += 1
+        if visited > 5000:
+            break
+        if isinstance(cur, dict):
+            if "br" in cur:
+                br = _jsonify(cur["br"])
+                if isinstance(br, dict) and br:
+                    return br
+            if _looks_like_battle(cur):
+                return cur
+            if depth < max_depth:
+                for value in cur.values():
+                    value = _jsonify(value)
+                    if isinstance(value, (dict, list)):
+                        queue.append((value, depth + 1))
+        elif isinstance(cur, list) and depth < max_depth:
+            for value in cur:
+                value = _jsonify(value)
+                if isinstance(value, (dict, list)):
+                    queue.append((value, depth + 1))
+    return None
+
+
+def _normalize_target(t: Any) -> dict[str, Any]:
+    if not isinstance(t, dict):
+        return {"raw": t}
+    return {
+        "teamId": t.get("tti"),
+        "playerName": t.get("tpn"),
+        "characterId": t.get("tci"),
+        "hit": t.get("ishit"),
+        "immune": t.get("isIm"),
+        "block": t.get("isbl"),
+        "crit": t.get("iscr"),
+        "counter": t.get("issb"),
+        "effect": t.get("isse"),
+        "preDamage": t.get("pred"),
+        "inDamage": t.get("ind"),
+        "postDamage": t.get("postd"),
+        "heal": t.get("heal"),
+        "counterDamage": t.get("cntd"),
+        "newTargetBuffs": t.get("ntb"),
+        "dropTargetBuffs": t.get("dtb"),
+        "newSourceBuffs": t.get("nsb"),
+        "dropSourceBuffs": t.get("dsb"),
+        "numResult": t.get("tn"),
+    }
+
+
+def _normalize_round(r: Any) -> dict[str, Any]:
+    if not isinstance(r, dict):
+        return {"raw": r}
+    targets = r.get("trl") if isinstance(r.get("trl"), list) else []
+    representers = r.get("prl") if isinstance(r.get("prl"), list) else []
+    return {
+        "round": r.get("csn"),
+        "playerRound": r.get("pr"),
+        "overRoundLimit": r.get("isor"),
+        "source": {
+            "teamId": r.get("cti"),
+            "playerName": r.get("cpn"),
+            "characterId": r.get("cci"),
+            "skillId": r.get("si"),
+            "skillExecute": r.get("ses"),
+        },
+        "targets": [_normalize_target(t) for t in targets],
+        "representerCount": len(representers),
+        "rawKeys": sorted(r.keys()),
+    }
+
+
+def normalize_battle_log(br: dict[str, Any]) -> dict[str, Any]:
+    """把服务端 br 解析成可读摘要，并完整保留原始 br 供回放/模拟器校准。"""
+    raw = _jsonify(br)
+    if not isinstance(raw, dict):
+        raise PlanError("战斗结果 br 必须是 JSON 对象")
+    or_obj = raw.get("or") if isinstance(raw.get("or"), dict) else {}
+    fr_obj = raw.get("fr") if isinstance(raw.get("fr"), dict) else {}
+    rounds_raw = fr_obj.get("rl") if isinstance(fr_obj.get("rl"), list) else (
+        raw.get("rl") if isinstance(raw.get("rl"), list) else [])
+    teams = or_obj.get("team") if isinstance(or_obj.get("team"), list) else (
+        or_obj.get("teams") if isinstance(or_obj.get("teams"), list) else None)
+    win_raw = raw.get("win")
+    is_win = win_raw == 0 if isinstance(win_raw, int) else None
+    return {
+        "schema": "aoqi-battle-log/1",
+        "battleId": raw.get("bi"),
+        "winnerRaw": win_raw,
+        "isWin": is_win,
+        "pve": raw.get("pve"),
+        "version": raw.get("ver"),
+        "orKeys": sorted(or_obj.keys()),
+        "teamCount": len(teams) if teams is not None else None,
+        "roundCount": len(rounds_raw),
+        "rounds": [_normalize_round(r) for r in rounds_raw],
+        "dropsRaw": raw.get("1di"),
+        "expRaw": raw.get("1er"),
+        "extraBonusRaw": raw.get("1xb"),
+        "raw": raw,
+    }
+
+
+def summarize_battle_log(log: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "battleId": log.get("battleId"),
+        "winnerRaw": log.get("winnerRaw"),
+        "isWin": log.get("isWin"),
+        "pve": log.get("pve"),
+        "teamCount": log.get("teamCount"),
+        "roundCount": log.get("roundCount"),
+        "hasDrops": log.get("dropsRaw") is not None,
+        "hasExp": log.get("expRaw") is not None,
+    }
+
+
 def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: str,
                  *, guard_task_path: str | None = None, sender: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
                  cdp: str | None = None, headless: bool = False, chromium: str | None = None,
-                 timeout_ms: int = 20000) -> dict[str, Any]:
-    """执行一次挑战请求；测试可注入 sender。"""
+                 timeout_ms: int = 20000, battle_log_out: str | None = None) -> dict[str, Any]:
+    """执行一次挑战请求；测试可注入 sender。battle_log_out 可选，用于保存原始 br 与解析摘要。"""
     if not str(user_said or "").strip():
         raise PlanError("必须提供 --user-said 记录用户明确确认原话")
     _assert_outside_repo(out_path)
     if os.path.exists(out_path):
         raise PlanError(f"执行记录已存在，拒绝重复发送：{out_path}")
+    battle_log_target: str | None = None
+    if battle_log_out:
+        battle_log_target = _assert_outside_repo(battle_log_out)
+        if os.path.exists(battle_log_target):
+            raise PlanError(f"战斗日志文件已存在，拒绝覆盖：{battle_log_out}")
     plan = validate_plan(load_plan(plan_path), guard_task_path=guard_task_path)
     fp = plan_hash(plan)
     if str(confirm_hash or "").strip() != fp:
@@ -413,6 +558,10 @@ def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: st
         "ok": False,
         "error": None,
         "response": None,
+        "battleLogFound": False,
+        "battleLogPath": None,
+        "battleLogSummary": None,
+        "battleLogError": None,
     }
     try:
         fn = sender or (lambda p: send_plan_once(
@@ -424,6 +573,22 @@ def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: st
     except Exception as exc:  # noqa: BLE001 - 记录任何执行失败，但绝不自动重试
         record["error"] = f"{type(exc).__name__}: {exc}"
         record["applied"] = False
+    if record["ok"]:
+        try:
+            battle = extract_battle_payload(record.get("response"))
+            if battle is None:
+                battle = extract_battle_payload(plan.get("request"))
+            if battle is not None:
+                log = normalize_battle_log(battle)
+                record["battleLogFound"] = True
+                record["battleLogSummary"] = summarize_battle_log(log)
+                if battle_log_target:
+                    _write_json(battle_log_target, log)
+                    record["battleLogPath"] = battle_log_target
+            elif battle_log_target:
+                record["battleLogError"] = "响应与请求参数中未找到服务端战斗结果 br"
+        except Exception as exc:  # noqa: BLE001 - 请求已发送，日志解析失败不改写发送结果
+            record["battleLogError"] = f"{type(exc).__name__}: {exc}"
     _write_json(out, record)
     return record
 
@@ -443,6 +608,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--user-said", required=True, help="用户明确确认挑战计划的原话")
     p_apply.add_argument("--guard-task", help="可选的 aoqi-op-guard.py 任务契约 JSON")
     p_apply.add_argument("--out", default=DEFAULT_OUT, help=f"执行记录输出（仓库外，默认 {DEFAULT_OUT}）")
+    p_apply.add_argument("--battle-log-out", help="可选：保存服务端原始 br 与逐回合摘要（仓库外 JSON）")
     p_apply.add_argument("--cdp", help=f"已登录浏览器的 CDP 地址（默认 {DEFAULT_CDP}）")
     p_apply.add_argument("--headless", action="store_true", help="另起无头浏览器（会顶掉现有会话，非必要不要用）")
     p_apply.add_argument("--chromium", help="配合 --headless 指定浏览器可执行文件")
@@ -484,6 +650,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
             args.plan, args.confirm_hash, args.user_said, args.out,
             guard_task_path=args.guard_task, cdp=args.cdp, headless=args.headless,
             chromium=args.chromium, timeout_ms=args.timeout,
+            battle_log_out=args.battle_log_out,
         )
     except PlanError as exc:
         print(f"已拦截：{exc}", file=sys.stderr)
@@ -496,6 +663,9 @@ def cmd_apply(args: argparse.Namespace) -> int:
         "planHash": record["planHash"],
         "out": os.path.abspath(args.out),
         "error": record["error"],
+        "battleLogPath": record.get("battleLogPath"),
+        "battleLogSummary": record.get("battleLogSummary"),
+        "battleLogError": record.get("battleLogError"),
     }, ensure_ascii=False, indent=2))
     return EXIT_OK if record["ok"] and record["applied"] else EXIT_BLOCKED
 

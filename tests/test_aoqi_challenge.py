@@ -207,6 +207,114 @@ def test_xt_request_preview():
     print("  ok  XT 挑战请求预览")
 
 
+def sample_battle_br():
+    return {
+        "bi": 12345,
+        "win": 0,
+        "pve": 1,
+        "ver": 7,
+        "or": {"team": [{"id": 0}, {"id": 1}], "foo": "bar"},
+        "fr": {"rl": [{
+            "csn": 1, "pr": 1, "cti": 0, "cpn": "甲", "cci": "318831", "si": 101, "ses": 1,
+            "trl": [{
+                "tti": 1, "tpn": "敌", "tci": "1", "ishit": 1, "isIm": 0, "isbl": 0,
+                "iscr": 1, "issb": 0, "isse": 1, "pred": 100, "ind": -50, "postd": -30,
+                "heal": 0, "cntd": 0, "ntb": [], "dtb": [], "nsb": [], "dsb": [], "tn": {"hp": 20},
+            }],
+            "prl": [],
+        }]},
+        "1di": [{"itemId": 1}],
+        "1er": [{"sid": 318831}],
+    }
+
+
+def test_battle_log_extract_and_normalize():
+    mod = load_mod()
+    br = sample_battle_br()
+    assert mod.extract_battle_payload({"ok": True, "params": {"br": br}}) == br
+    assert mod.extract_battle_payload({"ok": True, "value": json.dumps({"win": 0, "or": {}, "fr": {}})}) is not None
+    assert mod.extract_battle_payload({"ok": True, "value": "no battle"}) is None
+    log = mod.normalize_battle_log(br)
+    assert log["schema"] == "aoqi-battle-log/1" and log["battleId"] == 12345
+    assert log["winnerRaw"] == 0 and log["isWin"] is True
+    assert log["teamCount"] == 2 and log["roundCount"] == 1
+    rnd = log["rounds"][0]
+    assert rnd["source"]["skillId"] == 101 and rnd["targets"][0]["playerName"] == "敌"
+    assert rnd["targets"][0]["postDamage"] == -30 and rnd["targets"][0]["numResult"] == {"hp": 20}
+    assert log["raw"] == br  # 原始 br 完整保留，便于回放/模拟器校准
+    summary = mod.summarize_battle_log(log)
+    assert summary["isWin"] is True and summary["roundCount"] == 1
+    print("  ok  从响应中提取 br，生成可读逐回合摘要并保留原始战斗数据")
+
+
+def test_apply_saves_battle_log_outside_repo():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    plan_path = os.path.join(td, "plan.json")
+    with open(plan_path, "w", encoding="utf-8") as f:
+        json.dump(sample_plan(), f, ensure_ascii=False)
+    fp = mod.plan_hash(mod.validate_plan(sample_plan()))
+    out_path = os.path.join(td, "result.json")
+    log_path = os.path.join(td, "battle.json")
+    br = sample_battle_br()
+
+    def fake_sender(_plan):
+        return {"ok": True, "params": {"br": br}}
+
+    rec = mod.execute_once(plan_path, fp, "确认执行", out_path, sender=fake_sender, battle_log_out=log_path)
+    assert rec["applied"] is True and rec["battleLogFound"] is True
+    assert rec["battleLogPath"] == log_path and os.path.exists(log_path)
+    saved = json.load(open(log_path, encoding="utf-8"))
+    assert saved["raw"] == br and saved["isWin"] is True and saved["rounds"][0]["targets"][0]["hit"] == 1
+    saved_rec = json.load(open(out_path, encoding="utf-8"))
+    assert saved_rec["battleLogPath"] == log_path and saved_rec["battleLogSummary"]["roundCount"] == 1
+
+    # 响应里没有 br 时不改变成功状态，但明确记录日志缺失原因
+    out2 = os.path.join(td, "result2.json")
+    log2 = os.path.join(td, "battle2.json")
+    rec2 = mod.execute_once(plan_path, fp, "确认执行", out2, sender=lambda _p: {"ok": True, "value": "sent"},
+                            battle_log_out=log2)
+    assert rec2["applied"] is True and rec2["battleLogFound"] is False
+    assert "br" in rec2["battleLogError"] and not os.path.exists(log2)
+    print("  ok  apply 可选保存原始 br 与摘要，无 br 时记录原因且不影响发送结果")
+
+
+def test_battle_log_out_guards():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    plan_path = os.path.join(td, "plan.json")
+    with open(plan_path, "w", encoding="utf-8") as f:
+        json.dump(sample_plan(), f, ensure_ascii=False)
+    fp = mod.plan_hash(mod.validate_plan(sample_plan()))
+    calls = []
+
+    def fake_sender(_plan):
+        calls.append(1)
+        return {"ok": True}
+
+    try:
+        mod.execute_once(plan_path, fp, "确认执行", os.path.join(td, "r.json"), sender=fake_sender,
+                         battle_log_out=os.path.join(ROOT, "battle.json"))
+    except mod.PlanError:
+        pass
+    else:
+        raise AssertionError("仓库内战斗日志应拒绝")
+    assert calls == []
+
+    existing = os.path.join(td, "existing.json")
+    with open(existing, "w", encoding="utf-8") as f:
+        json.dump({"keep": True}, f)
+    try:
+        mod.execute_once(plan_path, fp, "确认执行", os.path.join(td, "r2.json"), sender=fake_sender,
+                         battle_log_out=existing)
+    except mod.PlanError:
+        pass
+    else:
+        raise AssertionError("已存在的战斗日志应拒绝覆盖")
+    assert calls == [] and json.load(open(existing, encoding="utf-8")) == {"keep": True}
+    print("  ok  战斗日志必须写仓库外且不覆盖已有文件")
+
+
 def main():
     test_validate_and_hash()
     test_rejects_generic_or_banned_entry()
@@ -215,6 +323,9 @@ def main():
     test_apply_requires_hash_user_said_and_single_use()
     test_rejects_out_inside_repo()
     test_xt_request_preview()
+    test_battle_log_extract_and_normalize()
+    test_apply_saves_battle_log_outside_repo()
+    test_battle_log_out_guards()
     print("全部通过 ✓")
 
 

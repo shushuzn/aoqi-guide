@@ -1,6 +1,9 @@
 {
   "id": "wen1",
   "title": "灵初温全民挑战 · 第 1/15 阵",
+  "target_name": "温",
+  "target_sids": ["322524"],
+  "target_race_ids": [7779],
   "date": "2026-12-26",
   "source": "docs/data.js p7 攻略卡 + 游戏布阵截图（己阵 7 只 / 敌阵 8 只）",
   "rule": {

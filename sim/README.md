@@ -198,6 +198,11 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 - 大候选池后半程从「最优局部解 + 随机多步扰动」继续爬（迭代局部搜索），
   再对排名靠前的局部最优做交叉强化；前排依旧保留随机起点以覆盖不同阵容。
 
+## 挑战候选排行与战斗日志（只读/外部落盘）
+
+- 挑战目标优先级可先用只读脚本 `scripts/aoqi-challenge-candidates.py` 评估：结合账号拥有、图鉴字典 `birth/send` 入口、图鉴时代/职业/属性/战力与本地关卡 `target_name` 建模情况，输出候选的 `priorityScore`（收益 75% + 可执行性 25%）、`canLocalConfirm`、`stages`、`entry` 等；默认只筛 `[灵初]`、`[神运]` 两时代，结果写仓库外。`requiresLiveCheck=true` 表示入口在线状态需另行核对，`canLocalConfirm=false` 表示尚无本地关卡模型，不可直接 solve/confirm 或发挑战。
+- `scripts/aoqi-challenge.py apply --battle-log-out <仓库外 JSON>` 可从响应/请求参数提取服务端 `br`，保存完整原始 `raw` 与逐回合摘要（来源/技能/目标命中、免疫、格挡、暴击、伤害、治疗、buff 变化、掉落与经验），并在执行记录写入 `battleLogPath` / `battleLogSummary` / `battleLogError`；日志写仓库外且不覆盖已有文件。service 响应若只返回序列化对象且请求参数不含 `br`，不会擅自增加全局 socket 拦截，日志缺失原因会如实记录。
+
 ## 模型边界
 
 | 项 | 处理 |
