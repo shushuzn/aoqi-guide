@@ -214,7 +214,7 @@ def test_summarize():
             },
             "yp-forge": {
                 "ok": True, "claimable": [], "claimed": [], "needsSelect": [],
-                "initial": {"lowProgressRaw": 0, "highProgressRaw": {"p2_1": 0}, "myRank": 0},
+                "initial": {"lowPassed": 0, "lowTotal": 8, "highPassed": 0, "highTotal": 5, "highProgressRaw": {"p2_1": 0}, "myRank": 0},
                 "note": "试炼熔炉奖励领取需先通关对应关卡并处理 Strengthen 选择，当前只读展示进度与已领标记",
             },
             "yp-preorder": {
@@ -235,8 +235,13 @@ def test_summarize():
     assert preview["activities"]["qjfk"]["opened"] == [0, 1, 2]
     assert preview["activities"]["qjfk"]["needsSelect"][0]["name"] == "露弥安豪礼2选1"
     assert preview["activities"]["yp-draw"]["readOnly"] is True and preview["activities"]["yp-draw"]["tokens"] == 0
-    assert preview["activities"]["yp-forge"]["lowProgressRaw"] == 0
+    assert preview["activities"]["yp-forge"]["lowPassed"] == 0 and preview["activities"]["yp-forge"]["lowTotal"] == 8
     assert preview["activities"]["yp-preorder"]["hadOrder"] is True and preview["activities"]["yp-preorder"]["voteRound"] == 2
+    assert preview["hasPendingAction"] is True
+    action_map = {a["activity"]: a for a in preview["needsAction"]}
+    assert action_map["qjfk"]["type"] == "needsSelect"
+    assert action_map["reback-login"]["type"] == "needsSelect"
+    assert any(a["activity"] == "fiveday" and a["type"] == "claimable" and a["count"] == 2 for a in preview["needsAction"])
     assert preview["activities"]["reback-collect"]["remaining"] == 2
     applied = mod.summarize({
         "ok": False,
@@ -249,6 +254,7 @@ def test_summarize():
     assert applied["ok"] is False and applied["activities"]["fiveday"]["claimed"] == 1
     assert applied["activities"]["fiveday"]["remaining"] == 1
     assert applied["activities"]["fiveday"]["failed"]["error"] == "server r=-1"
+    assert applied["hasPendingAction"] is True and applied["needsAction"][0]["type"] == "failed"
     print("  ok  预览与执行结果汇总")
 
 

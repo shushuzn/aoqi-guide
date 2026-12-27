@@ -737,14 +737,16 @@ ACTIVITY_JS_TEMPLATE = r"""
       const d1 = raw.d1 || {};
       const d4 = raw.d4 || {};
       const pending = Number(d4.dj4 || 0) > 0;
+      const totalDraws = Number(raw.t || 0);
+      // 对齐官方 YP27T1Model._setBig：b2/b3/b4 为是否已抽中标记，保底剩余按 guarantee - 累计抽数。
       const bigRewards = [
-        { index: 2, desc: '源兽碎片(保底)', guarantee: 30, progress: Number((raw.d2 || {}).b2 || 0) },
-        { index: 3, desc: '突破石(保底)', guarantee: 60, progress: Number((raw.d3 || {}).b3 || 0) },
-        { index: 4, desc: '指定A/S精灵源兽升1阶(保底)', guarantee: 100, progress: Number((raw.d4 || {}).b4 || 0) },
-      ].map((x) => Object.assign(x, { drawn: x.progress > 0 }));
+        { index: 2, desc: '源兽碎片(保底)', guarantee: 30, drawn: Number((raw.d2 || {}).b2 || 0) > 0 },
+        { index: 3, desc: '突破石(保底)', guarantee: 60, drawn: Number((raw.d3 || {}).b3 || 0) > 0 },
+        { index: 4, desc: '指定A/S精灵源兽升1阶(保底)', guarantee: 100, drawn: Number((raw.d4 || {}).b4 || 0) > 0 },
+      ].map((x) => Object.assign(x, { drawsUntilGuarantee: Math.max(0, x.guarantee - totalDraws) }));
       act.initial = {
         tokens: Number(raw.c || 0),
-        totalDraws: Number(raw.t || 0),
+        totalDraws: totalDraws,
         weeklyCount: Number(al2.wk || 0),
         weeklyMaxGain: cfg.ypDrawWeekMaxGain,
         koiObtained: Number(d1.b1 || 0) > 0,
@@ -787,11 +789,16 @@ ACTIVITY_JS_TEMPLATE = r"""
         const st = raw['b' + i];
         if (st && Number(st.oo || 0) > 0) claimed.push(i);
       }
+      const lowPassed = Math.max(0, Math.min(cfg.ypForgeLowStages, Number(raw.p1 || 0)));
+      const highPassed = Object.keys(high).filter((k) => high[k] >= 1).length;
       act.initial = {
-        lowProgressRaw: Number(raw.p1 || 0),
-        lowStageCount: cfg.ypForgeLowStages,
+        lowPassed: lowPassed,
+        lowTotal: cfg.ypForgeLowStages,
+        allLowPassed: lowPassed >= cfg.ypForgeLowStages,
+        highPassed: highPassed,
+        highTotal: cfg.ypForgeHighStages,
+        allHighPassed: highPassed >= cfg.ypForgeHighStages,
         highProgressRaw: high,
-        highStageCount: cfg.ypForgeHighStages,
         seals: seals,
         perfectPowerRaw: perfectPower,
         totalPerfectPowerRaw: Number(raw.mzdl2 || 0),
@@ -976,6 +983,8 @@ def summarize(val: dict) -> dict:
             item["totalDraws"] = ini.get("totalDraws")
             item["weeklyCount"] = ini.get("weeklyCount")
             item["koiObtained"] = ini.get("koiObtained")
+            item["koiWeeklyRemaining"] = ini.get("koiWeeklyRemaining")
+            item["bigRewards"] = ini.get("bigRewards") or []
             item["pendingClaim"] = ini.get("pendingClaim")
             item["claimable"] = len(act.get("claimable") or [])
             item["needsSelect"] = act.get("needsSelect") or []
@@ -984,7 +993,10 @@ def summarize(val: dict) -> dict:
         elif name == "yp-forge":
             ini = act.get("initial") or {}
             item["readOnly"] = True
-            item["lowProgressRaw"] = ini.get("lowProgressRaw")
+            item["lowPassed"] = ini.get("lowPassed")
+            item["lowTotal"] = ini.get("lowTotal")
+            item["highPassed"] = ini.get("highPassed")
+            item["highTotal"] = ini.get("highTotal")
             item["highProgressRaw"] = ini.get("highProgressRaw")
             item["myRank"] = ini.get("myRank")
             item["claimed"] = act.get("claimed") or []
@@ -1024,6 +1036,26 @@ def summarize(val: dict) -> dict:
                     "before": sel.get("before"), "after": sel.get("after"),
                 }
         summary["activities"][name] = item
+    needs_action = []
+    for name, item in summary["activities"].items():
+        if item.get("failed"):
+            needs_action.append({"activity": name, "type": "failed", "detail": item["failed"]})
+            continue
+        needs_select = item.get("needsSelect") or []
+        if needs_select:
+            names = []
+            for x in needs_select:
+                if isinstance(x, dict):
+                    names.append(x.get("name") or x.get("desc") or str(x.get("index")))
+                else:
+                    names.append(str(x))
+            needs_action.append({"activity": name, "type": "needsSelect", "count": len(needs_select), "items": names})
+            continue
+        claimable = item.get("claimable")
+        if isinstance(claimable, int) and claimable > 0:
+            needs_action.append({"activity": name, "type": "claimable", "count": claimable})
+    summary["needsAction"] = needs_action
+    summary["hasPendingAction"] = bool(needs_action)
     return summary
 
 
