@@ -2550,9 +2550,20 @@ class Battle:
         winner = None
         rounds_played = 0
         hard_cap = min(self.max_rounds, 3) if self.wanhua else self.max_rounds
+        # 关卡规则可以在某个大回合「开始时」直接判定胜负（如 70062：第3大回合开始时
+        # buffhost 阵型立即胜利）。这是一条阶段规则，不绑定任何具体精灵/阵容。
+        round_start_winner = ((self.stage.get("rule") or {}).get("round_start_winner")
+                              or self.stage.get("round_start_winner"))
         for r in range(1, hard_cap + 1):
             self.round = r
             rounds_played = r
+            if round_start_winner:
+                side = str(round_start_winner.get("side", "")).upper()
+                at_round = int(round_start_winner.get("round", 1) or 1)
+                if side in ("A", "B") and r >= at_round:
+                    winner = side
+                    self._log(f"第{r}大回合开始：关卡规则判定 {side} 方胜利")
+                    break
             self._round_start()
             order = sorted([u for u in self.units if u.alive],
                            key=lambda u: (-u.st["speed"], 0 if u.side == "A" else 1, u.cell))
@@ -2567,7 +2578,8 @@ class Battle:
             self._round_end()
             if self._over():
                 break
-        winner = self._over() or "draw"
+        if winner is None:
+            winner = self._over() or "draw"
         if self.wanhua and winner == "draw":
             # 万化唯心/精英狩猎：第4大回合开始前结束，存活满3个大回合也视为挑战成功（[龙之力]按存活数结算）。
             winner = "A"

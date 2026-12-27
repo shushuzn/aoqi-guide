@@ -1906,26 +1906,79 @@ def main() -> int:
           and abs(hs.hp - min(hs.max_hp, 1.0 + 0.5 * hs.max_hp)) < 2 and hs.mods[1][2] == 8,
           f"{hs.mods} {hs.hp:.0f}")
 
-    # 超能 ×2：普攻 3 位 100%；超杀后按存活灵初梦之队数吸敌阵魂（≤5）；逆克制不减伤
-    for sid_c, name_c in (("318908", "铁血超能"), ("318910", "超凡无双超能")):
-        b = Battle(rules, {}, [(0, sid_c), (1, "318831"), (2, "318871")], [(4, "321760"), (8, "320511")], max_rounds=2)
-        cn = [u for u in b.units if u.sid == sid_c][0]
-        smb = [u for u in b.units if u.sid == "320511"][0]
-        for u in b.by_side["B"]:
-            tank(u)
-        smb.soul = 10
-        b.round = 2
-        b._take_turn(cn)
-        check(f"{name_c}: 超杀后按存活灵初梦之队(2)吸敌2魂 + 逆克制不减伤",
-              smb.soul == 8 and sp[sid_c].get("no_disadvantage") is True, str(smb.soul))
-        b = Battle(rules, {}, [(0, sid_c)], [(4, "321760"), (5, "322380"), (6, "321943")], max_rounds=1)
-        cn = [u for u in b.units if u.sid == sid_c][0]
-        for u in b.by_side["B"]:
-            tank(u)
-        b.round = 1
-        b._take_turn(cn)
-        check(f"{name_c}: 普攻3位各100%", len([l for l in b.logs if "[A0]→" in l]) == 3,
-              str(len([l for l in b.logs if "[A0]→" in l])))
+    # 铁血超能：普攻 3 位 100%；超杀后按存活灵初梦之队数吸敌阵魂（≤5）；逆克制不减伤
+    b = Battle(rules, {}, [(0, "318908"), (1, "318831"), (2, "318871")], [(4, "321760"), (8, "320511")], max_rounds=2)
+    cn = [u for u in b.units if u.sid == "318908"][0]
+    smb = [u for u in b.units if u.sid == "320511"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    smb.soul = 10
+    b.round = 2
+    b._take_turn(cn)
+    check("铁血超能: 超杀后按存活灵初梦之队(2)吸敌2魂 + 逆克制不减伤",
+          smb.soul == 8 and sp["318908"].get("no_disadvantage") is True, str(smb.soul))
+    b = Battle(rules, {}, [(0, "318908")], [(4, "321760"), (5, "322380"), (6, "321943")], max_rounds=1)
+    cn = [u for u in b.units if u.sid == "318908"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    b.round = 1
+    b._take_turn(cn)
+    check("铁血超能: 普攻3位各100%", len([l for l in b.logs if "[A0]→" in l]) == 3,
+          str(len([l for l in b.logs if "[A0]→" in l])))
+
+    # 超凡无双超能（当前版本）：普攻 3 位 110%；超杀 3 位 220% 且出手后获得[连击]；逆克制不减伤
+    b = Battle(rules, {}, [(0, "318910"), (1, "318831"), (2, "318871")], [(4, "321760"), (5, "322380"), (6, "321943")], max_rounds=2)
+    cn = [u for u in b.units if u.sid == "318910"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    b.round = 2
+    b._fire("after_act", cn, {"kind": "super"})
+    link_ok = cn.flags.get("extra_actions") == 1
+    b.logs.clear()
+    b._take_turn(cn)
+    sup_hits = [l for l in b.logs if "[A0]→" in l]
+    check("超凡无双超能: 超杀3位220% + 出手后获得连击(额外1次出手6段) + 逆克制不减伤",
+          len(sup_hits) == 6 and link_ok
+          and sp["318910"]["normal"]["mult"] == 1.1
+          and sp["318910"]["super"]["mult"] == 2.2 and sp["318910"].get("no_disadvantage") is True,
+          f"hits={len(sup_hits)} link={link_ok}")
+    b = Battle(rules, {}, [(0, "318910")], [(4, "321760"), (5, "322380"), (6, "321943")], max_rounds=1)
+    cn = [u for u in b.units if u.sid == "318910"][0]
+    for u in b.by_side["B"]:
+        tank(u)
+    b.round = 1
+    b._take_turn(cn)
+    check("超凡无双超能: 普攻3位各110%", len([l for l in b.logs if "[A0]→" in l]) == 3,
+          str(len([l for l in b.logs if "[A0]→" in l])))
+
+    # 烬狂炽勇·热血（当前版本）：普攻 200%、超杀 600%，超杀出手后降敌阵 4 魂
+    b = Battle(rules, {}, [(0, "318831")], [(4, "320511")], max_rounds=2)
+    rx = [u for u in b.units if u.sid == "318831"][0]
+    smb = [u for u in b.units if u.sid == "320511"][0]
+    tank(smb); smb.soul = 10
+    b.round = 2
+    b._take_turn(rx)
+    check("烬狂炽勇·热血: 超杀600%且出手后降敌阵4魂",
+          sp["318831"]["super"]["mult"] == 6.0 and smb.soul == 6,
+          f"mult={sp['318831']['super']['mult']} soul={smb.soul}")
+
+    # 圣佑御魂·暗黑（当前版本）：普攻/超杀 300%，出手前目标受伤提升40%，出手后连击且每大回合最多1次
+    b = Battle(rules, {}, [(0, "318792")], [(4, "321760")], max_rounds=2)
+    an = [u for u in b.units if u.sid == "318792"][0]
+    foe = [u for u in b.by_side["B"] if u.sid == "321760"][0]
+    tank(foe)
+    b.round = 1
+    b._take_turn(an)
+    hits1 = [l for l in b.logs if "[A0]→" in l]
+    b.logs.clear()
+    b.round = 2
+    b._take_turn(an)
+    hits2 = [l for l in b.logs if "[A0]→" in l]
+    check("圣佑御魂·暗黑: 普攻/超杀300% + 目标受伤提升40% + 每回合最多1次连击",
+          sp["318792"]["normal"]["mult"] == 3.0 and sp["318792"]["super"]["mult"] == 3.0
+          and len(hits1) == 2 and len(hits2) == 2
+          and abs(foe.mod_sum("taken", 2) - 1.6) < 1e-6,
+          f"r1={len(hits1)} r2={len(hits2)} taken={foe.mod_sum('taken', 2)}")
 
     # 泽非尔 ×2：常驻受伤-40%；超杀后若血≥50% 得150%灵盾+受伤-20%(1回合)；前3回合横排4属性得神风聚灵，己阵受击后消耗1层枷锁首位敌
     for sid_z, name_z in (("320701", "彷徨泽非尔"), ("321940", "孤城泽非尔")):
@@ -4869,6 +4922,25 @@ def main() -> int:
     test_verdict_threshold()
     test_loadout_and_chance_stats()
     test_seeded_chance_rolls()
+
+    # 关卡规则：round_start_winner 到指定大回合开始直接判指定方胜（模拟 70062 类规则）
+    stage_rs = {"rule": {"type": "newbietraining", "round_start_winner": {"side": "B", "round": 3}}}
+    b = Battle(rules, stage_rs, [(0, "318877")], [(4, "321760")], max_rounds=6)
+    for u in b.units:
+        tank(u)
+    r = b.run()
+    check("关卡规则: round_start_winner 到回合开始判指定方胜且不被 draw 覆盖",
+          r["winner"] == "B" and r["rounds"] == 3 and any("关卡规则判定 B 方胜利" in l for l in b.logs),
+          str({k: r.get(k) for k in ("winner", "rounds")}))
+
+    # 节点 36 Boss stage 已落盘并声明 70062 第3大回合判负规则
+    st_path = os.path.join(os.path.dirname(__file__), "..", "sim", "stages", "m5boss.json")
+    st = json.load(open(st_path, encoding="utf-8"))
+    check("m5boss stage: 含御神/末炎/茜茜/玻丽娅并声明第3大回合判 B 胜",
+          [e["sid"] for e in st["enemy"]] == ["320609", "320700", "320661", "320509"]
+          and st["rule"]["round_start_winner"] == {"side": "B", "round": 3}
+          and st["enemy_panel"]["320509"]["life"] == 93500654,
+          str(st.get("rule", {}).get("round_start_winner")))
 
     print()
     print()

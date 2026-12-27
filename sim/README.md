@@ -94,6 +94,12 @@ sim/
   `silence_until >= round` 时（[命运渺远]）不通灵。己阵首次死亡 +2 魂由引擎统一结算；该精灵带 `轮回跃境` flag 时改为 +4 并消耗 1 层。
   `soul` 可选字段：`soul_cap` 魂上限；`round_end_if_role_acted: {"roles": [...], "gain": N, "multi_at": 2, "gain_multi": M}` 完整回合结束按当回合出手过一次的对应职业精灵数回魂（≥ `multi_at` 位时取 `gain_multi`）；`periodic_rounds: 3` 每 3 个己阵完整回合结束触发一次通灵并消耗当前全部魂（`threshold` 仅作魂上限）；`check_on: ["own_after_act", "round_end"]` 加魂时不立即通灵，改在自身首次出手后 / 己阵完整回合结束检查阈值。`after_transmigrate` 的 `ctx.consumed` 可用于「通灵时按消耗魂数分档」的条件；`immune_pool: {"threshold": 500, "soul_gain": 8}` 独立累计己阵因免疫挡下的攻击倍率，每满 `threshold`% 回 `soul_gain` 点通灵之魂（与默认 600% 的 `immune_pool_full` 事件池互不干扰）。
 
+### 关卡文件 `stages/m5boss.json`（第 3 大回合判负规则示例）
+
+- 逐梦之途 5-1 御神第 5 小关的敌阵/面板近似建模：`stages/m5boss.json` 记录敌阵站位与敌方队伍配置，`rule.round_start_winner = {"side": "B", "round": 3}` 表示进入第 3 大回合开始时直接判 B 方胜利，对应御神队伍 `70062`「通用-第3大回合开始时buffhost阵型胜利」；`40120` 的固定生命提升折入 `enemy_panel.life`，敌方四只的首回合超杀用 `enemy_flags.回气储备=1` 表示。
+- 引擎在每大回合开始（出手前）检查 `round_start_winner`（也支持顶层同名键），命中即结束战斗并返回该方胜；`Battle.run()` 只在尚未判定胜负时才用全灭/回合耗尽结果补默认值，避免规则判负被 `draw` 覆盖。
+- `enemy_panel` 中没有完整读到的攻防为按实战日志承伤反算的近似值，未采集字段仍用模型基础属性补齐；该 stage 只存关卡规则与敌方建模，不存我方布阵与求解结论。本地用 `--panel-file`/`--flags-file` 传入账号实际面板与首回合回气即可复现该关模拟。
+
 ### 关卡文件 `stages/wen1.json`
 
 - `rule`：本关规则「己阵生效灵初诺雅通灵技 → 全属性 +60w」。`soul_skills_sids` 判定己阵通灵师是不是 321610 / 321609。
