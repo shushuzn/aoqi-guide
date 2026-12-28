@@ -39,6 +39,8 @@ def synthetic_evo_entries():
                  "requiredRaces": [1003], "requiredNames": ["[灵初]前置甲"], "cmdEvoId": 9002},
         "1003": {"raceId": 1003, "name": "[灵初]前置甲", "evoType": 2, "evoTypeLabel": "放入前置进化",
                  "requiredRaces": [1099], "requiredNames": ["[神运]前置乙"], "cmdEvoId": 9003},
+        "1005": {"raceId": 1005, "name": "[灵初]后续进化形态", "evoType": 2, "evoTypeLabel": "放入前置进化",
+                 "requiredRaces": [1001], "requiredNames": ["[灵初]测试新获得"], "cmdEvoId": 9005},
     }
 
 
@@ -163,6 +165,64 @@ def test_all_owned_formation_and_relatives():
     print("  ok  完整阵容映射、仓库精灵待取回与进化链拥有判定")
 
 
+def test_claimable_report_states_and_evolved_descendants():
+    mod = load_mod()
+    evo = synthetic_evo_entries()
+    stages = {"4": [
+        {"nodeId": 30, "nodeIndex": 3, "name": "4-3 测试新获得", "finishBonus": "PetOpen:1001", "levels": []},
+        {"nodeId": 31, "nodeIndex": 4, "name": "4-4 直接获得", "finishBonus": "PetGain:1006", "levels": []},
+    ]}
+    base_state = {"m4": [True, True, True, True], "curm": 4,
+                  "curpo": [None, None, True, None], "curpg": [None, None, False, False]}
+    rep = mod.build_claimable_pets_report(base_state, owned_pets=[], evo_entries=evo, stages=stages)
+    assert {x["raceId"] for x in rep["directClaimablePets"]} == {1001, 1006}
+    r1001 = next(x for x in rep["rewards"] if x["raceId"] == 1001)
+    assert r1001["status"] == "direct_claim_available" and r1001["petOpenOpened"] is True
+    assert "--ri 1001 --pi -1" in r1001["actionHint"]
+    # 已拥有后续进化形态时不可重复直接新获得
+    rep2 = mod.build_claimable_pets_report(
+        base_state, owned_pets=[{"id": 1, "raceId": 1005, "name": "[灵初]后续进化形态", "bag": "pack"}],
+        evo_entries=evo, stages=stages,
+    )
+    r = next(x for x in rep2["rewards"] if x["raceId"] == 1001)
+    assert r["status"] == "already_obtained_evolved" and r["directClaimAvailable"] is False
+    assert r["ownedDescendantRaces"] == [1005]
+    assert all(x["raceId"] != 1001 for x in rep2["directClaimablePets"])
+    # 节点已通过但通关奖励未领取（curpo=false）时需先 pass-reward
+    st3 = dict(base_state)
+    st3["curpo"] = [None, None, False, None]
+    rep3 = mod.build_claimable_pets_report(st3, owned_pets=[], evo_entries=evo, stages=stages)
+    r = next(x for x in rep3["rewards"] if x["raceId"] == 1001)
+    assert r["status"] == "pass_reward_pending" and r["directClaimAvailable"] is False
+    assert "--op pass-reward" in r["actionHint"]
+    # curpg=true 表示已领取过
+    st4 = dict(base_state)
+    st4["curpg"] = [None, None, True, False]
+    rep4 = mod.build_claimable_pets_report(st4, owned_pets=[], evo_entries=evo, stages=stages)
+    r = next(x for x in rep4["rewards"] if x["raceId"] == 1001)
+    assert r["status"] == "already_gained" and r["directClaimAvailable"] is False
+    # 非当前地图缺少 curpo/curpg 时不得凭节点通过宣称可直接领取
+    st5 = {"m4": [True, True, True, True], "curm": 5, "curpo": [], "curpg": []}
+    rep5 = mod.build_claimable_pets_report(st5, owned_pets=[], evo_entries=evo, stages=stages)
+    r = next(x for x in rep5["rewards"] if x["raceId"] == 1001)
+    assert r["status"] == "needs_verification" and r["directClaimAvailable"] is False
+    # 攻略分析同步受 curpo/curpg 约束
+    raw = {"ok": True, "params": {
+        "r": 1, "fl": [], "ofl": {
+            "id": 1, "ps": "1#0#0#0#0#0#0#0#0",
+            "cl": [{"id": 1, "r": 1001, "n": "[灵初]测试新获得", "s": 1}],
+        },
+    }}
+    a_closed = mod.analyze_strategy(mod.normalize_strategy(raw), owned_pets=[], evo_entries=evo,
+                                    stages=stages, state=st3)
+    assert a_closed["missingPets"][0]["directClaimAvailable"] is False
+    assert "1034_2_20" in a_closed["missingPets"][0]["blockedReason"]
+    a_gained = mod.analyze_strategy(mod.normalize_strategy(raw), owned_pets=[], evo_entries=evo,
+                                    stages=stages, state=st4)
+    assert a_gained["missingPets"][0]["directClaimAvailable"] is False
+    print("  ok  可领取报告区分已进化/已领取/PetOpen未开启/非当前地图")
+
+
 def test_cli_raw_offline_and_repo_guard():
     mod = load_mod()
     with tempfile.TemporaryDirectory() as td:
@@ -223,6 +283,7 @@ def main():
     test_query_js_read_only_and_protocol()
     test_parse_and_missing_direct_new_gain()
     test_all_owned_formation_and_relatives()
+    test_claimable_report_states_and_evolved_descendants()
     test_cli_raw_offline_and_repo_guard()
     print("全部通过 ✓")
 

@@ -7,7 +7,8 @@
 - `ofl.ps` 的 9 段数字是槽位到 `ofl.cl` 中 `id`（1 基）的映射，不是 raceId；
 - 官方客户端用 `PetDataService.getPetRelatives(ori)` 检查背包+仓库是否拥有同进化链任意形态；
 - 缺失精灵若 `docs/data/pet-evo-config.json` 的 `evoType` 为 3（新获得或进化）且逐梦之途对应
-  `PetOpen:<raceId>` 节点已通过，可通过 `1022_1 {pi:-1, ch:0}` 直接新获得，而不是“缺精灵阻塞”。
+  `PetOpen:<raceId>` 节点已通过并已领取节点奖励开启 `PetOpen`，可通过 `1022_1 {pi:-1, ch:0}` 直接新获得；
+  节点仅通关但 `PetOpen` 未开启（curpo=false）或已领取过（curpg=true/已进化为后续形态）时不得判为可直接领取。
 
 约束：
 1. 仅发送只读 `1036_1`，不发送 `1036_5/6/7`（上传模式/点赞/复制阵容）等写命令；
@@ -165,6 +166,48 @@ def load_owned_pets(path: str | None = None) -> list[dict[str, Any]]:
     return [p for p in pets if isinstance(p, dict)] if isinstance(pets, list) else []
 
 
+def build_evo_graphs(entries: dict[str, dict[str, Any]]) -> tuple[dict[int, list[int]], dict[int, list[int]]]:
+    """按官方 pet-evo-config 的 requiredRaces 构造有向进化图（前置 -> 结果、结果 -> 前置）。"""
+    children: dict[int, set[int]] = {}
+    parents: dict[int, set[int]] = {}
+    for key, row in entries.items():
+        if not isinstance(row, dict):
+            continue
+        try:
+            rid = int(row.get("raceId") or key)
+        except (TypeError, ValueError):
+            continue
+        if rid <= 0:
+            continue
+        children.setdefault(rid, set())
+        parents.setdefault(rid, set())
+        for req in row.get("requiredRaces") or []:
+            try:
+                req_id = int(req)
+            except (TypeError, ValueError):
+                continue
+            if req_id <= 0 or req_id == rid:
+                continue
+            children.setdefault(req_id, set()).add(rid)
+            parents.setdefault(rid, set()).add(req_id)
+    return (
+        {k: sorted(v) for k, v in children.items()},
+        {k: sorted(v) for k, v in parents.items()},
+    )
+
+
+def _reachable(start: int, graph: dict[int, list[int]]) -> set[int]:
+    found: set[int] = set()
+    stack = list(graph.get(start) or [])
+    while stack:
+        cur = stack.pop()
+        if cur in found:
+            continue
+        found.add(cur)
+        stack.extend(graph.get(cur) or [])
+    return found
+
+
 def build_relatives_map(entries: dict[str, dict[str, Any]]) -> dict[int, list[int]]:
     """按官方 pet-evo-config 的 requiredRaces 构造无向进化链族（含自身）。"""
     adj: dict[int, set[int]] = {}
@@ -305,6 +348,15 @@ def find_newbietraining_nodes(race_id: int, stages: dict[str, list[dict[str, Any
     """查找逐梦之途配置中奖励包含指定 raceId 的节点及当前通关状态。"""
     rid = int(race_id)
     out: list[dict[str, Any]] = []
+    cur_map = None
+    curpo = None
+    curpg = None
+    if isinstance(state, dict):
+        cur_map = state.get("curm") if state.get("curm") is not None else state.get("currentMap")
+        raw_po = state.get("curpo") if isinstance(state.get("curpo"), list) else state.get("currentNodePetOpen")
+        raw_pg = state.get("curpg") if isinstance(state.get("curpg"), list) else state.get("currentNodePetGain")
+        curpo = raw_po if isinstance(raw_po, list) else None
+        curpg = raw_pg if isinstance(raw_pg, list) else None
     for map_key in sorted(stages, key=lambda x: int(x) if x.isdigit() else 0):
         try:
             map_id = int(map_key)
@@ -327,6 +379,17 @@ def find_newbietraining_nodes(race_id: int, stages: dict[str, list[dict[str, Any
                 node_passed = None
                 if passed_flags is not None and 0 <= idx < len(passed_flags):
                     node_passed = bool(passed_flags[idx])
+                pet_open_opened = None
+                pet_gain_obtained = None
+                try:
+                    same_map = cur_map is not None and int(cur_map) == map_id
+                except (TypeError, ValueError):
+                    same_map = False
+                if same_map:
+                    if curpo is not None and 0 <= idx < len(curpo):
+                        pet_open_opened = curpo[idx]
+                    if curpg is not None and 0 <= idx < len(curpg):
+                        pet_gain_obtained = curpg[idx]
                 out.append({
                     "mapId": map_id,
                     "nodeId": node.get("nodeId"),
@@ -336,6 +399,8 @@ def find_newbietraining_nodes(race_id: int, stages: dict[str, list[dict[str, Any
                     "rewardKind": kind,
                     "rewardToken": token,
                     "nodePassed": node_passed,
+                    "petOpenOpened": pet_open_opened,
+                    "petGainObtained": pet_gain_obtained,
                 })
     return out
 
@@ -351,6 +416,7 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
             "totalPets": 0, "ownedCount": 0, "missingCount": 0, "missingDirectClaimCount": 0,
         }, "accountFormation": None}
     families = build_relatives_map(evo_entries)
+    children, parents = build_evo_graphs(evo_entries)
     owned_all: set[int] = set()
     pack_by_race: dict[int, list[dict[str, Any]]] = {}
     usable_by_race: dict[int, list[dict[str, Any]]] = {}
@@ -384,6 +450,8 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
         family = sorted(set(families.get(race, [race])) | {race})
         owned_family = sorted(owned_all & set(family))
         owned_exact = race in owned_all
+        owned_descendants = sorted(owned_all & _reachable(race, children))
+        owned_predecessors = sorted(owned_all & _reachable(race, parents))
         pack_cands = pack_by_race.get(race) or []
         usable_cands = usable_by_race.get(race) or []
         vip_cands = [p for p in usable_cands if str(p.get("bag") or "") == "vip"]
@@ -396,15 +464,23 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
             "ownedExact": owned_exact,
             "ownedFamilyRaces": owned_family,
             "ownedViaRelatives": [r for r in owned_family if r != race],
+            "ownedDescendantRaces": owned_descendants,
+            "ownedPredecessorRaces": owned_predecessors,
+            "alreadyObtainedEvolved": bool(owned_descendants),
             "packInstanceIds": [int(p["id"]) for p in pack_cands],
             "warehouseInstanceIds": [int(p["id"]) for p in vip_cands],
             "formationUsable": bool(usable_cands),
         }
         if owned_family:
             row["status"] = "owned"
-            prefix = "" if owned_exact else "仅拥有进化链其它形态，需先进化/切换为目标形态后才能写入阵型"
-            if prefix and not usable_cands:
-                row["note"] = prefix
+            if owned_descendants and not owned_exact:
+                row["note"] = (
+                    "账号已拥有后续进化形态（"
+                    + "、".join(str(x) for x in owned_descendants)
+                    + "），说明该形态此前已获得并进化；不可重复直接领取，也不能作为目标形态写入阵型"
+                )
+            elif not owned_exact and not usable_cands:
+                row["note"] = "仅拥有进化链前置/其它形态，需先进化/切换为目标形态后才能写入阵型"
         else:
             row["status"] = "missing"
             evo = evo_entries.get(str(race)) if isinstance(evo_entries, dict) else None
@@ -418,13 +494,24 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
             cmd_evi = int(evo.get("cmdEvoId") or 0)
             required = [int(x) for x in (evo.get("requiredRaces") or []) if str(x).isdigit() and int(x) > 0]
             nodes = find_newbietraining_nodes(race, stages or {}, state)
+            open_nodes = [n for n in nodes if n.get("rewardKind") == "PetOpen"]
+            node_ready = True
+            if open_nodes:
+                flags = [n.get("nodePassed") for n in open_nodes]
+                node_ready = any(x is True for x in flags) if any(x is not None for x in flags) else None
+            open_known = [n.get("petOpenOpened") for n in open_nodes if n.get("petOpenOpened") is not None]
+            pet_open_opened = True if any(x is True for x in open_known) else (False if open_known else None)
+            already_gained_by_node = any(
+                n.get("petGainObtained") is True
+                for n in nodes
+                if n.get("rewardKind") in ("PetOpen", "PetGain", "PetGainNewHand")
+            )
             direct_sources: list[dict[str, Any]] = []
             if can_direct_new and cmd_evi > 0:
-                open_nodes = [n for n in nodes if n.get("rewardKind") == "PetOpen"]
-                node_ready = True
-                if open_nodes:
-                    flags = [n.get("nodePassed") for n in open_nodes]
-                    node_ready = any(x is True for x in flags) if any(x is not None for x in flags) else None
+                pet_open_ready = bool(
+                    not already_gained_by_node
+                    and ((pet_open_opened is True) or (pet_open_opened is None and node_ready is True))
+                )
                 direct_sources.append({
                     "kind": "pet-evo-new",
                     "command": "1022_1",
@@ -432,12 +519,19 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
                     "applyHint": f"python3 scripts/aoqi-pet-evo.py --ri {race} --pi -1",
                     "requiresPetOpen": True,
                     "petOpenNodePassed": node_ready,
+                    "petOpenOpened": pet_open_opened,
+                    "available": pet_open_ready,
                     "note": "官方 evoType 支持直接新获得（pi=-1, ch=0）；需该精灵的 PetOpen 已开启后由用户确认领取",
                 })
             for node in nodes:
                 if node.get("rewardKind") in ("PetGain", "PetGainNewHand") or (
                         node.get("rewardKind") == "PetOpen" and can_direct_new):
                     ready = node.get("nodePassed")
+                    node_available = bool(
+                        ready is True
+                        and node.get("petGainObtained") is not True
+                        and not (node.get("rewardKind") == "PetOpen" and node.get("petOpenOpened") is False)
+                    )
                     direct_sources.append({
                         "kind": "newbietraining-node-reward",
                         "mapId": node.get("mapId"),
@@ -447,13 +541,12 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
                         "rewardKind": node.get("rewardKind"),
                         "rewardToken": node.get("rewardToken"),
                         "nodePassed": ready,
+                        "petOpenOpened": node.get("petOpenOpened"),
+                        "petGainObtained": node.get("petGainObtained"),
+                        "available": node_available,
                         "note": "逐梦之途节点奖励可开启 PetOpen/直接获得；通关并领取 pass-reward 后按提示执行",
                     })
-            direct_available = any(
-                (src.get("kind") == "pet-evo-new" and src.get("petOpenNodePassed") is not False)
-                or (src.get("kind") == "newbietraining-node-reward" and src.get("nodePassed") is True)
-                for src in direct_sources
-            )
+            direct_available = any(src.get("available") for src in direct_sources)
             direct_reward_nodes = [
                 n for n in nodes
                 if n.get("rewardKind") in ("PetGain", "PetGainNewHand")
@@ -461,6 +554,10 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
             ]
             if direct_available:
                 blocked_reason = None
+            elif already_gained_by_node:
+                blocked_reason = "节点 PetGain 状态显示已获得过（可能已进化为其它形态），不可重复直接新获得"
+            elif can_direct_new and pet_open_opened is False and any(n.get("nodePassed") is True for n in open_nodes):
+                blocked_reason = "对应节点已通过但通关奖励尚未领取（PetOpen=false），需先执行 1034_2_20 领取节点奖励开启 PetOpen"
             elif can_direct_new and any(n.get("nodePassed") is False for n in direct_reward_nodes):
                 blocked_reason = "对应逐梦之途 PetOpen 节点尚未通过，需先通关并领取节点奖励后才会开启直接新获得"
             elif direct_reward_nodes:
@@ -479,6 +576,8 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
                 "requiredNames": evo.get("requiredNames") or [],
                 "canDirectNewGain": can_direct_new,
                 "canDirectGainByReward": bool(direct_reward_nodes),
+                "petOpenOpened": pet_open_opened,
+                "alreadyObtainedByNode": already_gained_by_node,
                 "directClaimAvailable": direct_available,
                 "directClaimSources": direct_sources,
                 "newbietrainingNodes": nodes,
@@ -534,6 +633,192 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
             "formationValid": account_formation["valid"],
             "moveToPackCount": len(move_to_pack),
         },
+    }
+
+
+def build_claimable_pets_report(state: Any, *, owned_pets: list[dict[str, Any]],
+                                evo_entries: dict[str, dict[str, Any]],
+                                stages: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """只读汇总逐梦之途 PetOpen/PetGain 奖励的可领取状态。
+
+    判定口径：
+    - 已拥有目标形态 -> owned；已拥有后续进化形态 -> already_obtained_evolved（不可重复领取）；
+    - 节点未通过 -> locked；
+    - 当前地图用 1034_2_0 的 curpo（PetOpen 是否已开启）与 curpg（PetGain 是否已领取）精确判断：
+      curpo=false 表示节点通关奖励 1034_2_20 尚未领取；curpg=true 表示已领取过；
+    - 非当前地图缺少 curpo/curpg -> needs_verification，不凭节点通过就宣称可直接领取。
+    """
+    families = build_relatives_map(evo_entries)
+    children, parents = build_evo_graphs(evo_entries)
+    owned: set[int] = set()
+    for p in owned_pets:
+        try:
+            race = int(p.get("raceId") or 0)
+        except (TypeError, ValueError):
+            continue
+        if race > 0:
+            owned.add(race)
+    cur_map = state.get("curm") if isinstance(state, dict) else None
+    if cur_map is None and isinstance(state, dict):
+        cur_map = state.get("currentMap")
+    raw_po = state.get("curpo") if isinstance(state, dict) and isinstance(state.get("curpo"), list) else None
+    if raw_po is None and isinstance(state, dict) and isinstance(state.get("currentNodePetOpen"), list):
+        raw_po = state.get("currentNodePetOpen")
+    raw_pg = state.get("curpg") if isinstance(state, dict) and isinstance(state.get("curpg"), list) else None
+    if raw_pg is None and isinstance(state, dict) and isinstance(state.get("currentNodePetGain"), list):
+        raw_pg = state.get("currentNodePetGain")
+    rewards: list[dict[str, Any]] = []
+    for map_key in sorted(stages, key=lambda x: int(x) if str(x).isdigit() else 0):
+        try:
+            map_id = int(map_key)
+        except (TypeError, ValueError):
+            continue
+        passed_raw = state.get(f"m{map_id}") if isinstance(state, dict) else None
+        passed_flags = passed_raw if isinstance(passed_raw, list) else None
+        for node in stages.get(map_key) or []:
+            bonus = str(node.get("finishBonus") or "").strip()
+            if not bonus:
+                continue
+            idx = int(node.get("nodeIndex") or 0) - 1
+            node_passed = None
+            if passed_flags is not None and 0 <= idx < len(passed_flags):
+                node_passed = bool(passed_flags[idx])
+            try:
+                same_map = cur_map is not None and int(cur_map) == map_id
+            except (TypeError, ValueError):
+                same_map = False
+            po = raw_po[idx] if same_map and raw_po is not None and 0 <= idx < len(raw_po) else None
+            pg = raw_pg[idx] if same_map and raw_pg is not None and 0 <= idx < len(raw_pg) else None
+            for token in [x.strip() for x in bonus.split("#") if x.strip()]:
+                parts = token.split(":")
+                kind = parts[0]
+                if kind not in ("PetOpen", "PetGain", "PetGainNewHand"):
+                    continue
+                if len(parts) < 2 or not str(parts[1]).strip().isdigit():
+                    continue
+                race = int(parts[1])
+                evo = evo_entries.get(str(race)) if isinstance(evo_entries, dict) else None
+                evo = evo if isinstance(evo, dict) else {}
+                try:
+                    evo_type = int(evo.get("evoType") or 0)
+                except (TypeError, ValueError):
+                    evo_type = 0
+                evo_label = str(evo.get("evoTypeLabel") or EVO_TYPE_LABELS.get(evo_type) or "")
+                can_direct_new = evo_type in (1, 3) or "新获得" in evo_label
+                cmd_evi = int(evo.get("cmdEvoId") or 0) if str(evo.get("cmdEvoId") or "").isdigit() else 0
+                required = [int(x) for x in (evo.get("requiredRaces") or []) if str(x).isdigit() and int(x) > 0]
+                fam = sorted((set(families.get(race, [race])) | {race}) & owned)
+                descendants = sorted(_reachable(race, children) & owned)
+                predecessors_owned = sorted(_reachable(race, parents) & owned)
+                name = str(evo.get("name") or "")
+                status = "manual_review"
+                available = False
+                reason = None
+                action_hint = None
+                if race in owned:
+                    status = "owned"
+                    reason = "账号已拥有目标形态"
+                elif descendants:
+                    status = "already_obtained_evolved"
+                    reason = (
+                        "账号已拥有后续进化形态（"
+                        + "、".join(str(x) for x in descendants)
+                        + "），说明此前已获得并进化，不能重复直接新获得"
+                    )
+                elif node_passed is not True:
+                    status = "locked" if node_passed is False else "node_state_unknown"
+                    reason = "对应节点尚未通过" if node_passed is False else "缺少节点通关状态，需查询 1034_2_0"
+                elif kind == "PetOpen":
+                    if not can_direct_new:
+                        if predecessors_owned:
+                            status = "evolvable_with_predecessor"
+                            reason = "该形态为放入前置进化，已拥有前置形态 " + "、".join(str(x) for x in predecessors_owned)
+                            action_hint = (
+                                f"python3 scripts/aoqi-pet-evo.py --ri {race} --pi -1"
+                                if evo_type in (1, 3) else f"python3 scripts/aoqi-pet-evo.py --ri {race}"
+                            )
+                        elif required:
+                            status = "requires_predecessor"
+                            reason = "需要前置形态 " + "、".join(str(x) for x in required) + "，当前未拥有"
+                        else:
+                            status = "manual_review"
+                            reason = "官方配置未提供可直接新获得的来源，需人工核验"
+                    elif pg is True:
+                        status = "already_gained"
+                        reason = "节点 PetGain 状态显示已获得过（curpg=true），不可重复直接新获得"
+                    elif po is True:
+                        status = "direct_claim_available"
+                        available = True
+                        action_hint = f"python3 scripts/aoqi-pet-evo.py --ri {race} --pi -1"
+                    elif po is False:
+                        status = "pass_reward_pending"
+                        reason = "节点已通过但通关奖励尚未领取（curpo=false），需先领取节点奖励开启 PetOpen"
+                        action_hint = (
+                            f"python3 scripts/aoqi-newbietraining.py --op pass-reward --map-id {map_id} "
+                            f"--node {node.get('nodeId')} --apply --user-said 领取"
+                        )
+                    else:
+                        status = "needs_verification"
+                        reason = "该节点不在当前地图（无 curpo/curpg 状态），需切到对应地图或领取节点奖励后确认"
+                else:  # PetGain / PetGainNewHand
+                    if pg is True:
+                        status = "already_gained"
+                        reason = "节点 PetGain 状态显示已领取过（curpg=true）"
+                    elif pg is False:
+                        status = "direct_claim_available"
+                        available = True
+                        action_hint = (
+                            f"python3 scripts/aoqi-newbietraining.py --op pass-reward --map-id {map_id} "
+                            f"--node {node.get('nodeId')} --apply --user-said 领取"
+                        )
+                    else:
+                        status = "needs_verification"
+                        reason = "该节点不在当前地图（无 curpg 状态），需切到对应地图确认"
+                rewards.append({
+                    "mapId": map_id,
+                    "nodeId": node.get("nodeId"),
+                    "nodeIndex": node.get("nodeIndex"),
+                    "nodeName": str(node.get("name") or ""),
+                    "rewardKind": kind,
+                    "rewardToken": token,
+                    "raceId": race,
+                    "name": name,
+                    "evoType": evo_type,
+                    "evoTypeLabel": evo_label,
+                    "cmdEvoId": cmd_evi or None,
+                    "requiredRaces": required,
+                    "ownedExact": race in owned,
+                    "ownedFamilyRaces": fam,
+                    "ownedDescendantRaces": descendants,
+                    "ownedPredecessorRaces": predecessors_owned,
+                    "nodePassed": node_passed,
+                    "petOpenOpened": po,
+                    "petGainObtained": pg,
+                    "status": status,
+                    "directClaimAvailable": available,
+                    "actionHint": action_hint,
+                    "blockedReason": reason,
+                })
+    direct = [x for x in rewards if x.get("directClaimAvailable")]
+    status_counts: dict[str, int] = {}
+    for x in rewards:
+        key = str(x.get("status") or "")
+        status_counts[key] = status_counts.get(key, 0) + 1
+    return {
+        "schema": "aoqi-claimable-pets/1",
+        "readOnly": True,
+        "currentMap": cur_map,
+        "summary": {
+            "totalRewards": len(rewards),
+            "directClaimableCount": len(direct),
+            "statusCounts": status_counts,
+        },
+        "directClaimablePets": direct,
+        "rewards": rewards,
+        "note": (
+            "只读汇总；directClaimAvailable 仅在节点已通过、当前地图 curpo/curpg 已确认、"
+            "未拥有目标或后续进化形态时为 true；非当前地图返回 needs_verification。"
+        ),
     }
 
 

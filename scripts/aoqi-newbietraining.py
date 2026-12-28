@@ -2210,6 +2210,21 @@ def main(argv: list[str] | None = None) -> int:
         val["stateBefore"] = parse_state(val.get("before"), tasks)
         if val.get("after") is not None:
             val["stateAfter"] = parse_state(val.get("after"), tasks)
+    if args.op == "claimable" and isinstance(val, dict) and val.get("ok"):
+        try:
+            val["claimablePets"] = load_strategy_module().build_claimable_pets_report(
+                val.get("before"),
+                owned_pets=load_owned_pets(args.owned),
+                evo_entries=load_evo_entries(),
+                stages=load_stage_config() or {},
+            )
+        except Exception as exc:
+            val["claimablePets"] = {
+                "schema": "aoqi-claimable-pets/1", "readOnly": True, "ok": False,
+                "error": f"{type(exc).__name__}: {exc}", "currentMap": None,
+                "summary": {"totalRewards": 0, "directClaimableCount": 0, "statusCounts": {}},
+                "directClaimablePets": [], "rewards": [],
+            }
     direct_fallback_paths: dict[str, str] | None = None
     if direct_failure is not None:
         direct_fallback_paths = direct_failure_paths(out_path, args.battle_log_dir)
@@ -2355,6 +2370,36 @@ def main(argv: list[str] | None = None) -> int:
             "formationValid": form.get("valid"),
             "formationPs": form.get("ps"),
             "error": val.get("error"),
+            "errors": val.get("errors") or [],
+        }
+    elif args.op == "claimable":
+        rep = val.get("claimablePets") if isinstance(val.get("claimablePets"), dict) else {}
+        rsum = rep.get("summary") if isinstance(rep.get("summary"), dict) else {}
+        pets_rows = []
+        for item in rep.get("directClaimablePets") or []:
+            pets_rows.append({
+                "mapId": item.get("mapId"),
+                "nodeId": item.get("nodeId"),
+                "nodeName": item.get("nodeName"),
+                "raceId": item.get("raceId"),
+                "name": item.get("name"),
+                "evoType": item.get("evoType"),
+                "rewardKind": item.get("rewardKind"),
+                "status": item.get("status"),
+                "directClaimAvailable": item.get("directClaimAvailable"),
+                "actionHint": item.get("actionHint"),
+            })
+        summary = {
+            "ok": val.get("ok") and rep.get("ok") is not False,
+            "applied": False,
+            "op": "claimable",
+            "currentMap": rep.get("currentMap"),
+            "totalRewards": rsum.get("totalRewards", 0),
+            "directClaimableCount": rsum.get("directClaimableCount", len(pets_rows)),
+            "directClaimablePets": pets_rows,
+            "statusCounts": rsum.get("statusCounts") or {},
+            "note": rep.get("note"),
+            "error": rep.get("error") or val.get("error"),
             "errors": val.get("errors") or [],
         }
     elif args.op == "enemy-team":

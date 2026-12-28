@@ -30,7 +30,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询与回包解析 |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读 |
 | `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序与候选分类 |
-| `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回 |
+| `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
 | `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
 | `tests/test_aoqi_claim_check.py` | 直接领取候选只读核验与前置判断 |
 | `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定与页面文本断言 |
