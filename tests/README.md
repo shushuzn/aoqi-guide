@@ -68,11 +68,11 @@ python3 tests/test_sim_models_a.py
 | --- | --- |
 | `tests/test_aoqi_cultivate.py` | 等级、经验池、经验转换、金币天赋目标值与天赋双星 |
 | `tests/test_aoqi_cultivate_equipment.py` | 装备装配/升星/突破与吸收预览 |
-| `tests/test_aoqi_cultivate_pareto.py` | 培养状态帕累托前沿、源兽星级缺口、星轮突破预览与候选过滤 |
+| `tests/test_aoqi_cultivate_pareto.py` | 培养状态帕累托前沿、源兽星级与元魂等级缺口、星轮突破预览与候选过滤 |
 | `tests/test_aoqi_cultivate_pareto_auto.py` | 自动培养短批次、进度、金币天赋默认目标 900、回退/持平止损、确定性项优先、源兽升星/星轮突破与检查点 |
 | `tests/test_aoqi_cultivate_source.py` | 源兽、徽章、专精培养接口 |
 | `tests/test_aoqi_cultivate_stargod.py` | 星神槽/穿戴与星轮点亮/闪耀/突破 |
-| `tests/test_aoqi_cultivation_scan.py` | 培养状态一次扫描与目标时代过滤 |
+| `tests/test_aoqi_cultivation_scan.py` | 培养状态一次扫描（含元魂等级上限）、只读范围与目标时代过滤 |
 | `tests/test_aoqi_sim_profile.py` | 培养/星神快照导出模拟器输入 |
 | `tests/test_aoqi_source_pareto.py` | 源兽神觉帕累托候选分析 |
 | `tests/test_aoqi_source_scan.py` | 源兽神觉状态采集与时代过滤 |

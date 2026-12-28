@@ -101,7 +101,16 @@ def test_source_star_gap_and_breakthrough_actions(mod):
     rec2 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p2]})["allRecords"][0]
     bt = [a for a in rec2["nextActions"] if a["op"] == "starwheel-breakthrough"]
     assert bt and "--starwheel-action breakthrough" in bt[0]["command"]
-    print("  ok  源兽星级缺口计入帕累托并生成升星/星轮突破预览命令")
+
+    p3 = pet(33, "[灵初]元魂", 4000, breakdown(), unlit=0)
+    p3["yuanhun"]["slots"][0].update({
+        "jobLevel": 3, "jobMaxLevel": 7, "isActivateExclusive": True})
+    rec3 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p3]})["allRecords"][0]
+    assert rec3["details"]["yuanhunJobGap"] == 4
+    assert rec3["objectives"]["subsystem_gap"] == 4
+    badge = [a for a in rec3["nextActions"] if a["op"] == "badge"]
+    assert badge and "--badge-action upgrade" in badge[0]["command"]
+    print("  ok  源兽星级/元魂等级缺口计入帕累托并生成对应预览命令")
 
 
 def graph_with(edges=(), extra_nodes=(), names=None):

@@ -599,6 +599,33 @@ def test_auto_cultivates_starwheel_breakthrough_without_unlit_action():
 
 
 
+class BadgePareto:
+    def analyze(self, state):
+        return {"frontier": [{"petId": 9, "nextActions": [{"op": "badge"}]}]}
+
+
+class BadgeCult:
+    def __init__(self):
+        self.calls = []
+
+    def run_badge_task(self, client, pid, slot, action, apply=False,
+                       settle_seconds=0, timeout_ms=0):
+        self.calls.append((slot, action))
+        return {"ok": False, "applied": False, "errors": ["元魂已满级"],
+                "plan": {"petId": pid, "slot": slot, "action": action}}
+
+
+def test_auto_traverses_badge_slots_from_snapshot():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_badge", "aoqi-cultivate-pareto-auto.py")
+    cult = BadgeCult()
+    state = target_state(900)
+    state["pets"][0]["yuanhun"] = {"slotLength": 3, "slots": [{}, {}, {}]}
+    mod.run_auto(object(), cult, BadgePareto(), state, apply=True,
+                 settle_seconds=0, max_actions=10)
+    assert (2, "upgrade") in cult.calls and (2, "activate") in cult.calls
+    print("  ok  元魂槽按快照 slotLength 遍历而非硬编码两槽")
+
+
 def test_write_json_atomic(tmp_path=None):
     mod = load_mod("aoqi_cultivate_pareto_auto_for_atomic", "aoqi-cultivate-pareto-auto.py")
     import json
@@ -632,6 +659,7 @@ def main():
     test_auto_runs_deterministic_ops_before_random_talent()
     test_auto_cultivates_source_star_and_stage()
     test_auto_cultivates_starwheel_breakthrough_without_unlit_action()
+    test_auto_traverses_badge_slots_from_snapshot()
     test_write_json_atomic()
     print("全部通过 ✓")
 

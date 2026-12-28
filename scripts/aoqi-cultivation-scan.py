@@ -195,8 +195,14 @@ SCAN_JS_TEMPLATE = r"""
     if (!pb) return null;
     const slots = (pb.slots || []).map((s) => {
       const exId = n(s.exclusiveId);
+      const jobId = n(s.jobId);
+      let jobMaxLevel = 0;
+      try {
+        const d = AQLib.ServiceContainer.getService('PetBadgeService').getBadgeJobDefine(jobId);
+        jobMaxLevel = n(d && d.maxLevel);
+      } catch (e) {}
       return {
-        jobId: n(s.jobId), jobLevel: n(s.jobLevel), exclusiveId: exId,
+        jobId: jobId, jobLevel: n(s.jobLevel), jobMaxLevel: jobMaxLevel, exclusiveId: exId,
         isActivateExclusive: !!s.isActivateExclusive, exclusive: readExclusive(exId)
       };
     });
