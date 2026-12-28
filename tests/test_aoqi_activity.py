@@ -79,6 +79,8 @@ def test_build_js_switches():
         assert cmd in preview
     assert "runRebackTask" in preview and "rebackExchangePets" in preview
     assert "exchangeablePets" in preview and "rExchangeRead" in preview
+    assert "rebackExchangeGoods" in preview and "exchangeableGoods" in preview
+    assert "指定精灵满级" in preview and "金币*7000" in preview
     assert "1039_1_" not in preview and "1019_3" not in preview
     assert "needsSelect" in preview and "A.ActUtil.getNewChangeSetId" in preview
     assert "throttleMs" in preview and "const APPLY = !!cfg.apply" in preview
@@ -201,6 +203,19 @@ def test_select_constants_and_config():
     finally:
         mod.subprocess.run = old_run
     print("  ok  回归签到自选奖励门禁配置与 JS 注入")
+
+
+def test_reback_exchange_goods_metadata():
+    mod = load_mod()
+    goods = {g["index"]: g for g in mod.REBACK_EXCHANGE_GOODS_LV4}
+    assert sorted(goods) == [147, 148, 149, 150, 151, 152, 153, 154, 155, 163]
+    assert [goods[i]["comboType"] for i in range(147, 155)] == ["11", "91", "31", "41", "92", "34", "44", "84"]
+    assert all(goods[i]["kind"] == "CommonEnhancePrize" and goods[i]["daibiId"] == 1 for i in range(147, 155))
+    assert goods[147]["cost"] == 45 and goods[147]["limit"] == 12 and 7266 in goods[147]["candidates"]
+    assert goods[155]["kind"] == "BatchMaterial" and goods[155]["grant"] == {"type": 8, "id": 1, "num": 7000}
+    assert goods[155]["daibiId"] == 1 and goods[155]["cost"] == 2 and goods[155]["limit"] == 270
+    assert goods[163]["grant"] == {"type": 4, "id": 3063, "num": 1} and goods[163]["daibiId"] == 2
+    assert mod.REBACK_EXCHANGE_GOOD_KIND_LABELS["CommonEnhancePrize"] == "指定精灵养成"
 
 
 def test_reback_exchange_metadata():
@@ -431,6 +446,7 @@ def main():
     test_build_js_switches()
     test_parse_activities()
     test_select_constants_and_config()
+    test_reback_exchange_goods_metadata()
     test_reback_exchange_metadata()
     test_annotate_reback_exchange()
     test_summarize()

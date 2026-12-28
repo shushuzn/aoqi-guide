@@ -11,7 +11,9 @@
 - `--apply` 必须同时提供 `--task`（已批准的 kind:select 契约）与 `--user-said`（用户确认原话），
   且 `--items` 必须明确点名要兑换的商品 index；
 - 写前先用当前会话刷新 `aoqi-owned.json`（拥有身份字段），刷新失败立即中止且不发任何写请求；
-- 只支持 `PetOpen`（兑换后仍需用已拥有前置进化）与 `PetGain`（兑换直接获得），不支持任选 `Choice`；
+- 支持 `PetOpen`（兑换后仍需用已拥有前置进化）、`PetGain`（兑换直接获得）、
+  `BatchMaterial`（批量材料，`--qty` 数量）与 `CommonEnhancePrize`（指定精灵养成，`--pet-id` 或
+  `--pet-race` 指定背包内候选精灵）；不支持任选 `Choice`；
 - 只处理已拥有前置、未兑换、次数与余额足够的商品；目标已拥有或任何校验不通过即阻断；
 - 每笔写请求前都调用 `aoqi-op-guard.py step`（surface 含具体精灵名）校验已批准方案；
 - 逐只发送，任一失败立即停止且不重试；发送后回读兑换商店、背包与仓库校验；结果写仓库外。
@@ -37,6 +39,7 @@ EXCHANGE_SHOP_ID = 11
 EXCHANGE_CMD = "1008_20260313_es_1"
 EXCHANGE_READ_CMD = "1008_20260313_es_2"
 EVO_CMD = "1022_1"
+REBACK_ENHANCE_COMBOS = ["11", "91", "31", "41", "92", "34", "44", "84"]
 
 READ_JS_TEMPLATE = r"""
 (async () => {
@@ -47,15 +50,63 @@ READ_JS_TEMPLATE = r"""
   const SC = A.ServiceContainer;
   const pd = SC.getService('PetDataService');
   const ws = SC.getService('PetWarehouseService');
+  const sc = SC.getService('StrengthenComboService');
   const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
   if (PK_PET !== 0 || !pd) { out.errors.push('bad constants: PK_PET=' + PK_PET); return out; }
-  const slim = (p, bag) => ({
-    id: Number((p && (p.id || p._nPetId)) || 0),
-    raceId: Number((p && (p.raceId) || 0)),
-    name: String((p && (p.name || p._sName)) || ''),
-    level: Number((p && (p.level) || 0)),
-    bag: bag,
-  });
+  const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+  const safe = (fn) => { try { return fn(); } catch (e) { return null; } };
+  let comboItems = [];
+  try {
+    comboItems = (cfg.combos || []).map((c) => {
+      try { return [String(c), A.StrengthenComboItem.createByString(String(c))]; }
+      catch (e) { return [String(c), null]; }
+    });
+  } catch (e) {}
+  const slim = (p, bag) => {
+    const rec = {
+      id: n(safe(() => p.id || p._nPetId)), raceId: n(safe(() => p.raceId || p._nRaceId)),
+      name: String(safe(() => p.name || p._sName) || ''), level: n(safe(() => p.level || p._nLevel)),
+      bag: bag,
+      isGiftMaxMatch: !!safe(() => (typeof p.isGiftMaxMatch === 'function' ? p.isGiftMaxMatch() : p.isGiftMaxMatch)),
+      isGiftMaxLevel: !!safe(() => (typeof p.isGiftMaxLevel === 'function' ? p.isGiftMaxLevel() : p.isGiftMaxLevel)),
+      redStarSlots: 0, sourceStar: 0, sourceStage: 0, sourceMaxStar: 0, sourceMaxStage: 0,
+      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], reachCombo: {},
+    };
+    if (bag !== 'pack') return rec;
+    try {
+      const sg = safe(() => p.starGod) || safe(() => p.petBuild && p.petBuild.pro_stargod && p.petBuild.pro_stargod.stargod);
+      const slots = sg && sg.slots ? Array.from(sg.slots) : [];
+      rec.redStarSlots = slots.filter((s) => s && n(safe(() => s._nQuality || s.quality)) === 6).length;
+    } catch (e) {}
+    try {
+      const se = safe(() => p.petSacredEquipment) || safe(() => p.petBuild && p.petBuild.pro_sacredEquipment && p.petBuild.pro_sacredEquipment.sacredEquipment);
+      const slot = (se && se.slots && se.slots[0]) || (se && se.getSlot ? se.getSlot() : null);
+      if (slot) {
+        rec.sourceStar = n(safe(() => slot._nStarLevel || slot.starLevel || slot._nLevel));
+        rec.sourceStage = n(safe(() => slot._nStageLevel || slot.stageLevel || slot._nStage));
+        rec.sourceMaxStar = n(safe(() => slot._nMaxStarLevel || slot.maxStarLevel || slot._nMaxLevel));
+        rec.sourceMaxStage = n(safe(() => slot._nMaxStageLevel || slot.maxStageLevel || slot._nMaxStage));
+      }
+    } catch (e) {}
+    try {
+      const pb = safe(() => p.petBadge) || safe(() => p.petBuild && p.petBuild.pro_badge && p.petBuild.pro_badge.badge);
+      const slots = pb && pb.slots ? Array.from(pb.slots) : [];
+      rec.yuanhunSlots = slots.length;
+      rec.yuanhunActive = slots.filter((s) => s && s.isActivateExclusive).length;
+      rec.yuanhunSlotList = slots.map((s, idx) => ({
+        index: idx,
+        jobId: n(safe(() => (s && (typeof s.getJobId === 'function' ? s.getJobId() : s.jobId)) || 0)),
+        jobLevel: n(safe(() => (s && typeof s.getJobLevel === 'function' ? s.getJobLevel() : (s && s.jobLevel)) || 0)),
+        exclusiveId: n(safe(() => (s && (typeof s.getExclusiveId === 'function' ? s.getExclusiveId() : s.exclusiveId)) || 0)),
+        isActivateExclusive: !!safe(() => s && s.isActivateExclusive),
+      }));
+    } catch (e) {}
+    for (const pair of comboItems) {
+      const c = pair[0], it = pair[1];
+      if (it && sc) rec.reachCombo[c] = !!safe(() => sc.checkPetIsReachCombo(p, it));
+    }
+    return rec;
+  };
   function xt(cmd, payload) {
     return new Promise((resolve) => {
       const sock = A.SocketClient.instance;
@@ -73,7 +124,7 @@ READ_JS_TEMPLATE = r"""
   }
   try { out.capacity = Number(pd.getPackCapacity()) || 0; } catch (e) { out.errors.push('capacity: ' + ((e && e.message) || String(e))); }
   try {
-    const pack = pd.getMyPets(PK_PET, false) || [];
+    const pack = pd.getMyPets(PK_PET, true) || [];
     out.packCount = pack.length;
     for (const p of pack) {
       const rec = slim(p, 'pack');
@@ -107,8 +158,13 @@ EXCHANGE_JS_TEMPLATE = r"""
 (async () => {
   const cfg = __CONFIG__;
   const A = window.AQLib;
-  const out = {ok: false, sent: false, precheckOk: false, errors: [], before: null, after: null, resp: null};
+  const out = {ok: false, sent: false, precheckOk: false, errors: [], warnings: [], before: null, after: null, resp: null, payload: null};
   if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
+  const SC = A.ServiceContainer;
+  const pd = SC.getService('PetDataService');
+  const sc = SC.getService('StrengthenComboService');
+  const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+  const safe = (fn) => { try { return fn(); } catch (e) { return null; } };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function freshCi() {
     if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
@@ -156,6 +212,79 @@ EXCHANGE_JS_TEMPLATE = r"""
     const pv = st.pv || {};
     return {claimed: !!(pv.pg || pv.po), pg: !!pv.pg, po: !!pv.po, tl: Number(st.tl || 0)};
   }
+  let comboItem = null;
+  if (cfg.comboType) {
+    try { comboItem = A.StrengthenComboItem.createByString(String(cfg.comboType)); } catch (e) {}
+  }
+  const invOf = (grant) => safe(() => {
+    if (!grant) return null;
+    const v = A.ActUtil.getMyMaterilaById(Number(grant.type), Number(grant.id));
+    return v === null || v === undefined ? null : Number(v);
+  });
+  const petSnap = (p) => {
+    const rec = {
+      id: n(safe(() => p.id || p._nPetId)), raceId: n(safe(() => p.raceId || p._nRaceId)),
+      name: String(safe(() => p.name || p._sName) || ''), level: n(safe(() => p.level || p._nLevel)),
+      isGiftMaxMatch: !!safe(() => (typeof p.isGiftMaxMatch === 'function' ? p.isGiftMaxMatch() : p.isGiftMaxMatch)),
+      isGiftMaxLevel: !!safe(() => (typeof p.isGiftMaxLevel === 'function' ? p.isGiftMaxLevel() : p.isGiftMaxLevel)),
+      redStarSlots: 0, sourceStar: 0, sourceStage: 0, sourceMaxStar: 0, sourceMaxStage: 0,
+      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], reachCombo: false,
+    };
+    try {
+      const sg = safe(() => p.starGod) || safe(() => p.petBuild && p.petBuild.pro_stargod && p.petBuild.pro_stargod.stargod);
+      const slots = sg && sg.slots ? Array.from(sg.slots) : [];
+      rec.redStarSlots = slots.filter((s) => s && n(safe(() => s._nQuality || s.quality)) === 6).length;
+    } catch (e) {}
+    try {
+      const se = safe(() => p.petSacredEquipment) || safe(() => p.petBuild && p.petBuild.pro_sacredEquipment && p.petBuild.pro_sacredEquipment.sacredEquipment);
+      const slot = (se && se.slots && se.slots[0]) || (se && se.getSlot ? se.getSlot() : null);
+      if (slot) {
+        rec.sourceStar = n(safe(() => slot._nStarLevel || slot.starLevel || slot._nLevel));
+        rec.sourceStage = n(safe(() => slot._nStageLevel || slot.stageLevel || slot._nStage));
+        rec.sourceMaxStar = n(safe(() => slot._nMaxStarLevel || slot.maxStarLevel || slot._nMaxLevel));
+        rec.sourceMaxStage = n(safe(() => slot._nMaxStageLevel || slot.maxStageLevel || slot._nMaxStage));
+      }
+    } catch (e) {}
+    try {
+      const pb = safe(() => p.petBadge) || safe(() => p.petBuild && p.petBuild.pro_badge && p.petBuild.pro_badge.badge);
+      const slots = pb && pb.slots ? Array.from(pb.slots) : [];
+      rec.yuanhunSlots = slots.length;
+      rec.yuanhunActive = slots.filter((s) => s && s.isActivateExclusive).length;
+      rec.yuanhunSlotList = slots.map((s, idx) => ({
+        index: idx,
+        jobId: n(safe(() => (s && (typeof s.getJobId === 'function' ? s.getJobId() : s.jobId)) || 0)),
+        jobLevel: n(safe(() => (s && typeof s.getJobLevel === 'function' ? s.getJobLevel() : (s && s.jobLevel)) || 0)),
+        exclusiveId: n(safe(() => (s && (typeof s.getExclusiveId === 'function' ? s.getExclusiveId() : s.exclusiveId)) || 0)),
+        isActivateExclusive: !!safe(() => s && s.isActivateExclusive),
+      }));
+    } catch (e) {}
+    if (comboItem && sc) rec.reachCombo = !!safe(() => sc.checkPetIsReachCombo(p, comboItem));
+    return rec;
+  };
+  const readPet = (pid) => {
+    const pack = pd.getMyPets(0, true) || [];
+    for (const p of pack) {
+      if (n(safe(() => p.id || p._nPetId)) === Number(pid)) return petSnap(p);
+    }
+    return null;
+  };
+  const comboBlocked = (pet) => {
+    if (!pet) return '目标精灵不在背包';
+    const c = String(cfg.comboType || '');
+    if (['7', '8', '11', '41', '62', '91', '31', '84'].includes(c) && pet.reachCombo === true) {
+      return '目标精灵已达到该养成组合';
+    }
+    if (c === '44' && pet.yuanhunSlots > 0 && pet.yuanhunActive >= pet.yuanhunSlots) {
+      return '目标精灵专属元魂已全部觉醒';
+    }
+    if (c === '44' && Array.isArray(pet.yuanhunSlotList) && pet.yuanhunSlotList.length && !pet.yuanhunSlotList.some((s) => s && Number(s.exclusiveId) > 0 && !s.isActivateExclusive)) {
+      return '目标精灵没有可觉醒的专属元魂槽';
+    }
+    if (c === '92' && pet.sourceMaxStage > 0 && pet.sourceStage >= pet.sourceMaxStage) {
+      return '目标精灵源兽神觉已满阶';
+    }
+    return null;
+  };
   const raw0 = await xt(cfg.exchangeReadCmd, {i: cfg.shopId});
   if (!raw0 || raw0.__timeout || raw0.__error) {
     out.errors.push('兑换前 getInfo 失败：' + respErr(raw0));
@@ -163,22 +292,52 @@ EXCHANGE_JS_TEMPLATE = r"""
   }
   const cur0 = parseCurrencies(raw0);
   const st0 = itemState(raw0);
-  out.before = {currencies: cur0, item: st0};
-  if (st0.claimed) { out.errors.push('商品已兑换/已开启，未发送写请求'); return out; }
-  if (st0.tl >= Number(cfg.limit || 1)) { out.errors.push('商品可兑换次数已用尽，未发送写请求'); return out; }
-  if (Number(cur0[cfg.daibiId] || 0) < Number(cfg.cost || 0)) {
+  const isPet = cfg.kind === 'PetOpen' || cfg.kind === 'PetGain';
+  const qty = isPet ? 1 : Number(cfg.qty || 1);
+  const need = Number(cfg.cost || 0) * qty;
+  out.before = {currencies: cur0, item: st0, kind: cfg.kind, qty: qty};
+  if (isPet) {
+    if (st0.claimed) { out.errors.push('商品已兑换/已开启，未发送写请求'); return out; }
+    if (st0.tl >= Number(cfg.limit || 1)) { out.errors.push('商品可兑换次数已用尽，未发送写请求'); return out; }
+  } else {
+    if (st0.tl + qty > Number(cfg.limit || 0)) { out.errors.push('超过本期限购，未发送写请求'); return out; }
+  }
+  if (Number(cur0[cfg.daibiId] || 0) < need) {
     out.errors.push('代币余额不足，未发送写请求'); return out;
   }
+  let petBefore = null;
+  if (cfg.kind === 'CommonEnhancePrize') {
+    petBefore = readPet(cfg.petId);
+    if (!petBefore) {
+      out.errors.push('背包中未找到目标精灵实例 id=' + cfg.petId); return out;
+    }
+    if (Number(petBefore.raceId) !== Number(cfg.petRace)) {
+      out.errors.push('目标精灵 raceId 不一致：' + petBefore.raceId + ' != ' + cfg.petRace); return out;
+    }
+    const block = comboBlocked(petBefore);
+    if (block) { out.errors.push(block); return out; }
+  }
+  const grantBefore = cfg.kind === 'BatchMaterial' ? invOf(cfg.grant) : null;
   out.precheckOk = true;
   let ci;
   try { ci = freshCi(); } catch (e) { out.errors.push((e && e.message) || String(e)); return out; }
-  const payload = {esi: Number(cfg.shopId), bi: Number(cfg.index), n: 1, ci: ci};
+  const payload = {esi: Number(cfg.shopId), bi: Number(cfg.index), n: qty, ci: ci};
+  if (cfg.kind === 'CommonEnhancePrize') {
+    payload.ch = 0;
+    payload.pi = Number(cfg.petId);
+    if (cfg.comboType === '44') {
+      const cand = (petBefore.yuanhunSlotList || []).filter((s) => s && Number(s.exclusiveId) > 0 && !s.isActivateExclusive);
+      if (!cand.length) { out.errors.push('未找到可觉醒的专属元魂槽'); return out; }
+      out.badgeSlot = cand[0];
+      payload.x = Number(cand[0].index);
+      payload.y = 1;
+    }
+  }
+  out.payload = payload;
   const resp = await xt(cfg.exchangeCmd, payload);
   out.sent = true;
   out.resp = resp;
-  if (!respOk(resp)) {
-    out.errors.push('兑换请求失败：' + respErr(resp));
-  }
+  if (!respOk(resp)) out.errors.push('兑换请求失败：' + respErr(resp));
   if (cfg.throttleMs > 0) await sleep(cfg.throttleMs);
   const raw1 = await xt(cfg.exchangeReadCmd, {i: cfg.shopId});
   if (!raw1 || raw1.__timeout || raw1.__error) {
@@ -188,10 +347,57 @@ EXCHANGE_JS_TEMPLATE = r"""
   const cur1 = parseCurrencies(raw1);
   const st1 = itemState(raw1);
   out.after = {currencies: cur1, item: st1};
-  if (!st1.claimed) out.errors.push('回读兑换商店未看到商品已开启/已兑换');
+  if (isPet) {
+    if (!st1.claimed) out.errors.push('回读兑换商店未看到商品已开启/已兑换');
+  } else if (!(st1.tl >= st0.tl + qty)) {
+    out.errors.push('回读兑换商店限购计数未增加：' + st0.tl + ' -> ' + st1.tl + '（期望 +' + qty + '）');
+  }
   const beforeCoin = Number(cur0[cfg.daibiId] || 0), afterCoin = Number(cur1[cfg.daibiId] || 0);
-  if (!(afterCoin <= beforeCoin - Number(cfg.cost || 0))) {
-    out.errors.push('回读代币未按预期扣减：' + beforeCoin + ' -> ' + afterCoin + '，应扣 ' + cfg.cost);
+  if (!(afterCoin <= beforeCoin - need)) {
+    out.errors.push('回读代币未按预期扣减：' + beforeCoin + ' -> ' + afterCoin + '，应扣 ' + need);
+  }
+  if (cfg.kind === 'CommonEnhancePrize') {
+    const petAfter = readPet(cfg.petId);
+    out.verify = {petBefore: petBefore, petAfter: petAfter};
+    if (!petAfter) {
+      out.errors.push('回读背包未找到目标精灵实例 id=' + cfg.petId);
+    } else {
+      const c = String(cfg.comboType || '');
+      if (c === '11' || c === '7') {
+        if (!(petAfter.level > petBefore.level || petAfter.reachCombo === true)) {
+          out.errors.push('回读未检测到等级提升（Lv' + petBefore.level + ' -> Lv' + petAfter.level + '）');
+        }
+      } else if (c === '31' || c === '91' || c === '41') {
+        if (!(petAfter.reachCombo === true)) out.errors.push('回读未检测到目标养成组合达成');
+      } else if (c === '44') {
+        const slotBefore = out.badgeSlot || null;
+        const slotAfter = slotBefore ? ((petAfter.yuanhunSlotList || []).find((s) => s && Number(s.index) === Number(slotBefore.index)) || null) : null;
+        out.verify.badgeSlotBefore = slotBefore;
+        out.verify.badgeSlotAfter = slotAfter;
+        if (!(petAfter.yuanhunActive > petBefore.yuanhunActive)) {
+          out.errors.push('回读未检测到专属元魂觉醒数增加（' + petBefore.yuanhunActive + ' -> ' + petAfter.yuanhunActive + '）');
+        }
+        if (slotAfter && !slotAfter.isActivateExclusive) {
+          out.errors.push('回读目标专属元魂槽仍未觉醒（槽位 ' + slotBefore.index + '）');
+        }
+      } else if (c === '92') {
+        if (!(petAfter.sourceStage > petBefore.sourceStage)) {
+          out.errors.push('回读未检测到源兽神觉阶数增加（' + petBefore.sourceStage + ' -> ' + petAfter.sourceStage + '）');
+        }
+      } else if (c === '34') {
+        if (!(petAfter.redStarSlots > petBefore.redStarSlots)) {
+          out.errors.push('回读未检测到红色星神数量增加');
+        }
+      } else {
+        out.warnings.push('未配置该强化类型专属回读字段，已通过限购计数+代币扣除校验');
+      }
+    }
+  } else if (cfg.kind === 'BatchMaterial') {
+    const grantAfter = invOf(cfg.grant);
+    out.verify = {inventoryBefore: grantBefore, inventoryAfter: grantAfter};
+    if (grantBefore !== null && grantAfter !== null && grantAfter - grantBefore < Number((cfg.grant || {}).num || 1) * qty) {
+      out.warnings.push('库存增量小于期望（' + (grantAfter - grantBefore) + ' < ' + (Number((cfg.grant || {}).num || 1) * qty) + '），以商店限购计数与余额扣减为准');
+    }
   }
   out.ok = out.errors.length === 0;
   return out;
@@ -353,6 +559,16 @@ def load_meta() -> dict[int, dict[str, Any]]:
     return meta
 
 
+def load_goods_meta() -> dict[int, dict[str, Any]]:
+    activity = load_module("aoqi_activity_for_reback_goods", "aoqi-activity.py")
+    meta: dict[int, dict[str, Any]] = {}
+    for offer in activity.REBACK_EXCHANGE_GOODS_LV4:
+        idx = int(offer.get("index") or 0)
+        if idx > 0:
+            meta[idx] = dict(offer)
+    return meta
+
+
 def parse_currencies(raw: dict[str, Any]) -> dict[int, int]:
     out: dict[int, int] = {}
     for pair in str(raw.get("cn") or "").split("#"):
@@ -426,15 +642,22 @@ def guard_step(task_path: str, surface: str) -> None:
 
 def build_read_js(wait_ms: int) -> str:
     cfg = {"waitMs": max(1000, int(wait_ms)), "shopId": EXCHANGE_SHOP_ID,
-           "exchangeReadCmd": EXCHANGE_READ_CMD}
+           "exchangeReadCmd": EXCHANGE_READ_CMD, "combos": REBACK_ENHANCE_COMBOS}
     return READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
 def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> str:
+    kind = str(meta.get("kind") or meta.get("exchangeType") or "unknown")
     cfg = {
         "waitMs": max(1000, int(wait_ms)), "throttleMs": max(0, int(throttle_ms)),
         "shopId": EXCHANGE_SHOP_ID, "index": int(meta["index"]), "cost": int(meta["cost"]),
         "daibiId": int(meta["daibiId"]), "limit": int(meta.get("limit") or 1),
+        "kind": kind, "qty": int(meta.get("qty") or 1),
+        "petId": int(meta.get("pet", {}).get("id") or 0),
+        "petRace": int(meta.get("pet", {}).get("raceId") or 0),
+        "petName": str(meta.get("pet", {}).get("name") or ""),
+        "comboType": str(meta.get("comboType") or ""),
+        "grant": meta.get("grant") if kind == "BatchMaterial" else None,
         "exchangeCmd": EXCHANGE_CMD, "exchangeReadCmd": EXCHANGE_READ_CMD,
     }
     return EXCHANGE_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
@@ -452,8 +675,65 @@ def build_evolve_js(pi: int, pred_race: int, ri: int, evi: int, wait_ms: int, th
     return EVOLVE_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
+def strengthen_precheck(pet: dict[str, Any], combo: str) -> str | None:
+    reach = pet.get("reachCombo") or {}
+    if combo in ("7", "8", "11", "41", "62", "91", "31") and reach.get(combo) is True:
+        return "目标精灵已达到该养成组合，禁止重复兑换"
+    if combo == "44":
+        slots = int(pet.get("yuanhunSlots") or 0)
+        active = int(pet.get("yuanhunActive") or 0)
+        if slots > 0 and active >= slots:
+            return "目标精灵专属元魂已全部觉醒，无法继续兑换"
+        slot_list = pet.get("yuanhunSlotList") or []
+        if slot_list and not any(
+            int(s.get("exclusiveId") or 0) > 0 and not s.get("isActivateExclusive")
+            for s in slot_list if isinstance(s, dict)
+        ):
+            return "目标精灵没有可觉醒的专属元魂槽"
+    if combo == "92":
+        stage = int(pet.get("sourceStage") or 0)
+        max_stage = int(pet.get("sourceMaxStage") or 0)
+        if max_stage > 0 and stage >= max_stage:
+            return "目标精灵源兽神觉已满阶，无法继续兑换"
+    return None
+
+
+def resolve_enhance_target(pets: list[dict[str, Any]], candidates: list[int],
+                           pet_id: int, pet_race: int) -> tuple[str | None, dict[str, Any] | None]:
+    pack = [p for p in pets if p.get("bag") == "pack"]
+    wh = [p for p in pets if p.get("bag") != "pack"]
+    if pet_id > 0:
+        hits = [p for p in pack if int(p.get("id") or 0) == pet_id]
+        if not hits:
+            if any(int(p.get("id") or 0) == pet_id for p in wh):
+                return "目标精灵在仓库，需先取回背包", None
+            return f"背包中未找到实例 id={pet_id}", None
+        pet = hits[0]
+        race = int(pet.get("raceId") or 0)
+        if pet_race and race != pet_race:
+            return f"实例 id={pet_id} 的 raceId={race} 与 --pet-race={pet_race} 不一致", None
+        if candidates and race not in candidates:
+            return f"精灵 raceId={race} 不在该商品候选列表内", None
+        return None, pet
+    if pet_race > 0:
+        if candidates and pet_race not in candidates:
+            return f"精灵 raceId={pet_race} 不在该商品候选列表内", None
+        hits = [p for p in pack if int(p.get("raceId") or 0) == pet_race]
+        if len(hits) > 1:
+            ids = [int(p.get("id") or 0) for p in hits]
+            return f"背包中有多个该精灵实例 {ids}，请改用 --pet-id", None
+        if not hits:
+            if any(int(p.get("raceId") or 0) == pet_race for p in wh):
+                return "目标精灵在仓库，需先取回背包", None
+            return f"背包中未找到 raceId={pet_race}", None
+        return None, hits[0]
+    return "强化商品必须指定 --pet-id 或 --pet-race", None
+
+
 def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config: dict[str, Any],
-               snapshot: dict[str, Any]) -> dict[str, Any]:
+               snapshot: dict[str, Any], goods_map: dict[int, dict[str, Any]] | None = None,
+               target_pet_id: int = 0, target_pet_race: int = 0, qty: int = 1) -> dict[str, Any]:
+    goods_map = goods_map or {}
     pets = snapshot.get("pets") or []
     raw = snapshot.get("exchangeRaw") or {}
     currencies = parse_currencies(raw)
@@ -462,25 +742,85 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
     plan: dict[str, Any] = {"canApply": True, "errors": [], "items": [], "currencies": currencies}
     spent: dict[int, int] = {}
     for idx in items:
-        meta = meta_map.get(idx)
+        pet_meta = meta_map.get(idx)
+        good_meta = goods_map.get(idx)
         row: dict[str, Any] = {"index": idx}
-        if not meta:
+        if not pet_meta and not good_meta:
             row["blockedReason"] = "未知商品 index"
             row["action"] = "blocked"
             plan["errors"].append(f"{idx}: 未知商品 index")
             plan["items"].append(row)
             continue
+        if good_meta:
+            meta = good_meta
+            kind = str(meta.get("kind") or "unknown")
+            unit_qty = int(qty or 1)
+            daibi_id = int(meta.get("daibiId") or 0)
+            unit_cost = int(meta.get("cost") or 0)
+            row.update({
+                "index": idx, "name": meta.get("name"), "kind": kind,
+                "cost": unit_cost, "daibiId": daibi_id, "limit": int(meta.get("limit") or 0),
+                "qty": unit_qty, "costTotal": unit_cost * unit_qty,
+                "exchangeType": kind,
+                "exchangeTypeLabel": "批量材料" if kind == "BatchMaterial" else "指定精灵养成",
+            })
+            blocked = None
+            if kind not in ("BatchMaterial", "CommonEnhancePrize"):
+                blocked = f"不支持的兑换类型：{kind}"
+            elif kind != "BatchMaterial" and unit_qty != 1:
+                blocked = "指定精灵养成商品每次只能兑换 1 个"
+            else:
+                st = item_state(raw, idx)
+                row["shopState"] = st
+                need_cost = unit_cost * unit_qty
+                if int(st["tl"]) + unit_qty > int(meta.get("limit") or 0):
+                    blocked = f"超过本期限购：已兑换 {st['tl']} + {unit_qty} > {meta.get('limit')}"
+                elif (int(currencies.get(daibi_id, 0)) - spent.get(daibi_id, 0)) < need_cost:
+                    blocked = "代币余额不足（按本批前序兑换累计计算）"
+                elif kind == "BatchMaterial":
+                    row["grant"] = meta.get("grant") or {}
+                else:
+                    combo = str(meta.get("comboType") or "")
+                    candidates = [int(x) for x in (meta.get("candidates") or [])]
+                    block, pet = resolve_enhance_target(pets, candidates, int(target_pet_id or 0), int(target_pet_race or 0))
+                    if block:
+                        blocked = block
+                    else:
+                        row["pet"] = {
+                            "id": int(pet.get("id") or 0), "raceId": int(pet.get("raceId") or 0),
+                            "name": pet.get("name") or "", "level": int(pet.get("level") or 0),
+                        }
+                        for extra_key in ("reachCombo", "yuanhunSlots", "yuanhunActive", "yuanhunSlotList",
+                                          "sourceStage", "sourceMaxStage", "redStarSlots"):
+                            if extra_key in pet:
+                                row["pet"][extra_key] = pet.get(extra_key)
+                        row["comboType"] = combo
+                        row["candidateCount"] = len(candidates)
+                        blocked = strengthen_precheck(pet, combo)
+            if blocked:
+                row["action"] = "blocked"
+                row["blockedReason"] = blocked
+                plan["errors"].append(f"{idx} {meta.get('name')}: {blocked}")
+            else:
+                row["action"] = "exchange"
+                spent[daibi_id] = spent.get(daibi_id, 0) + unit_cost * unit_qty
+            plan["items"].append(row)
+            continue
+
+        meta = pet_meta
         etype = str(meta.get("exchangeType") or "unknown")
         row.update({
             "index": idx, "name": meta.get("name"), "cost": int(meta.get("cost") or 0),
             "daibiId": int(meta.get("daibiId") or 0), "exchangeType": etype,
             "exchangeTypeLabel": meta.get("exchangeTypeLabel") or activity_type_label(etype),
             "raceId": int(meta.get("raceId") or 0), "prereqRaceId": int(meta.get("prereqRaceId") or 0),
-            "prereqName": meta.get("prereqName") or "",
+            "prereqName": meta.get("prereqName") or "", "qty": 1,
         })
         blocked = None
         if etype not in ("PetOpen", "PetGain"):
-            blocked = f"不支持的兑换类型：{etype}（本脚本仅支持 PetOpen / PetGain）"
+            blocked = f"不支持的兑换类型：{etype}（本脚本仅支持 PetOpen / PetGain / BatchMaterial / CommonEnhancePrize）"
+        elif int(qty or 1) != 1:
+            blocked = "精灵兑换每次只能兑换 1 个"
         else:
             st = item_state(raw, idx)
             row["shopState"] = st
@@ -533,7 +873,8 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
 
 
 def activity_type_label(etype: str) -> str:
-    return {"PetOpen": "开启进化", "PetGain": "直接获得", "Choice": "任选"}.get(etype, "未知")
+    return {"PetOpen": "开启进化", "PetGain": "直接获得", "Choice": "任选",
+            "BatchMaterial": "批量材料", "CommonEnhancePrize": "指定精灵养成"}.get(etype, "未知")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -542,7 +883,10 @@ def main(argv: list[str] | None = None) -> int:
     grp.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333，不重新登录）")
     grp.add_argument("--headless", action="store_true", help="改用保存的账号凭据另起无头浏览器；仅用户允许时使用")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
-    ap.add_argument("--items", required=True, help="要兑换/进化的回归兑换商品 index，逗号分隔（如 165,172）")
+    ap.add_argument("--items", required=True, help="要兑换/进化的回归兑换商品 index，逗号分隔（如 165,172 或 147,155）")
+    ap.add_argument("--qty", type=int, default=1, help="BatchMaterial 商品兑换数量（默认 1；精灵与 CommonEnhancePrize 只能为 1）")
+    ap.add_argument("--pet-id", type=int, default=0, help="CommonEnhancePrize 目标精灵实例 id（必须在背包）")
+    ap.add_argument("--pet-race", type=int, default=0, help="CommonEnhancePrize 目标精灵 raceId（背包唯一实例时可用）")
     ap.add_argument("--apply", action="store_true", help="实际发送兑换与进化写请求；不传时只读预览")
     ap.add_argument("--task", help="--apply 必填：已批准的 kind:select 任务契约路径（仓库外）")
     ap.add_argument("--user-said", help="--apply 必填：用户明确确认方案的原话")
@@ -559,6 +903,10 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as e:
         raise SystemExit(str(e))
     items = parse_items(args.items)
+    if args.qty < 1:
+        raise SystemExit("--qty 必须为正整数")
+    if args.pet_id and args.pet_race:
+        raise SystemExit("--pet-id 与 --pet-race 只能提供其中一个")
     if args.apply:
         if not str(args.user_said or "").strip():
             raise SystemExit("--apply 必须提供 --user-said（用户明确确认方案的原话）")
@@ -567,6 +915,7 @@ def main(argv: list[str] | None = None) -> int:
         guard_check(args.task)
 
     meta_map = load_meta()
+    goods_map = load_goods_meta()
     evo_config = load_evo_config(args.evo_config)
     api = load_module("aoqi_api_for_reback_apply", "aoqi-api.py")
     refresh_mod = load_module("aoqi_preclaim_refresh_for_reback_apply", "aoqi-preclaim-refresh.py")
@@ -592,7 +941,9 @@ def main(argv: list[str] | None = None) -> int:
             "currencies": parse_currencies(snapshot.get("exchangeRaw") or {}),
             "exchangeRaw": snapshot.get("exchangeRaw"),
         }
-        plan = plan_items(items, meta_map, evo_config, snapshot)
+        plan = plan_items(items, meta_map, evo_config, snapshot, goods_map,
+                          target_pet_id=args.pet_id or 0, target_pet_race=args.pet_race or 0,
+                          qty=args.qty)
         result["plan"] = plan
         if snapshot.get("errors") or not snapshot.get("ok"):
             plan["canApply"] = False
@@ -621,7 +972,12 @@ def main(argv: list[str] | None = None) -> int:
                     "action": row.get("action"), "exchange": None, "move": None, "evolve": None,
                     "verified": False, "errors": [],
                 }
-                guard_step(args.task, f"兑换：{row.get('name')}")
+                surface = f"兑换：{row.get('name')}"
+                if row.get("kind") == "CommonEnhancePrize" and row.get("pet"):
+                    surface += f"→{row['pet'].get('name')}[{row['pet'].get('raceId')}]"
+                if int(row.get("qty") or 1) > 1:
+                    surface += f"×{row['qty']}"
+                guard_step(args.task, surface)
                 ex = client.eval(build_exchange_js(row, args.wait_ms, args.throttle_ms))
                 item_out["exchange"] = ex
                 item_out["errors"].extend(x for x in (ex.get("errors") or []))
@@ -648,7 +1004,7 @@ def main(argv: list[str] | None = None) -> int:
                         outcomes.append(item_out)
                         break
                     item_out["verified"] = True
-                else:
+                elif row.get("exchangeType") == "PetGain":
                     # PetGain：回读目标精灵已出现（兑换后 exchange 已校验 pv.po/pg；这里再确认快照）
                     guard_step(args.task, f"确定：{row.get('name')}兑换完成")
                     verify_snap = client.eval(build_read_js(args.wait_ms))
@@ -661,6 +1017,22 @@ def main(argv: list[str] | None = None) -> int:
                         item_out["verified"] = True
                     else:
                         item_out["errors"].append("回读背包/仓库未找到目标精灵")
+                else:
+                    # BatchMaterial / CommonEnhancePrize：回读商店限购计数确认本笔已入账
+                    guard_step(args.task, f"确定：{row.get('name')}兑换完成")
+                    verify_snap = client.eval(build_read_js(args.wait_ms))
+                    raw_after = verify_snap.get("exchangeRaw") or {}
+                    st_after = item_state(raw_after, int(row["index"]))
+                    before_tl = int((row.get("shopState") or {}).get("tl") or 0)
+                    target_tl = before_tl + int(row.get("qty") or 1)
+                    item_out["verifySnapshot"] = {
+                        "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
+                        "shopStateAfter": st_after, "targetTl": target_tl,
+                    }
+                    if st_after["tl"] >= target_tl:
+                        item_out["verified"] = True
+                    else:
+                        item_out["errors"].append(f"回读商店限购计数未增加：{before_tl} -> {st_after['tl']}，期望至少 {target_tl}")
                 outcomes.append(item_out)
         result["outcomes"] = outcomes
 
@@ -699,7 +1071,9 @@ def main(argv: list[str] | None = None) -> int:
         "ok": final_status, "applied": bool(args.apply), "out": out_path,
         "items": [
             {"index": r["index"], "name": r.get("name"), "action": r.get("action"),
-             "blockedReason": r.get("blockedReason"), "cost": r.get("cost")}
+             "kind": r.get("kind") or r.get("exchangeType"), "qty": r.get("qty", 1),
+             "blockedReason": r.get("blockedReason"), "cost": r.get("cost"),
+             "costTotal": r.get("costTotal")}
             for r in plan.get("items", [])
         ],
         "currenciesBefore": plan.get("currencies"),

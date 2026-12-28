@@ -441,6 +441,78 @@ REBACK_EXCHANGE_PETS_LV4 = [
     {"index": 195, "tabId": 6, "name": "[灵初]大漠沙海·洛萨", "daibiId": 2, "cost": 200, "limit": 1, "choice": False},
 ]
 
+
+# 回归豪礼 TAB4 兑换商店（lv=4 档，商店 id=11）中的非精灵商品（官方 r2026tab4dailytask 静态配置）。
+# 147-155 消耗「回归养成币」(daibiId=1)，163 消耗「回归精灵币」(daibiId=2)；
+# CommonEnhancePrize 需指定背包内候选精灵实例，BatchMaterial 直接购买。
+REBACK_EXCHANGE_GOODS_LV4 = [
+    {"index": 147, "tabId": 1, "name": "指定精灵满级", "kind": "CommonEnhancePrize", "comboType": "11", "daibiId": 1, "cost": 45, "limit": 12, "candidates": [
+        7272, 7271, 7269, 7268, 7266, 7274, 7257, 7253, 7228, 7225, 7217, 7210, 7185, 7170, 7156, 7152,
+        7150, 7148, 7136, 7131, 7123, 7115, 7111, 7094, 7090, 7067, 7061, 7056, 7042, 7028, 7012, 7011,
+        7006, 7001, 6996, 6995, 6974, 6964, 6940, 6933, 6924, 6919, 6917, 6916, 6913, 6909, 6898, 6890,
+        6874, 6862, 6861, 6855, 6853, 6847, 6840, 6833, 6821, 6809, 6802, 6799, 6790, 6789, 6782, 6777,
+        6722, 6718, 6711, 6699, 6694, 6686, 6658, 6645, 6643, 6639, 6631, 6623, 6621, 6618, 6612, 6603,
+        6575, 6567, 6558, 6553, 6547, 6531, 6510, 6506, 6501, 6496, 6491, 6486, 6481, 6471,
+    ]},
+    {"index": 148, "tabId": 1, "name": "指定精灵源兽满星级", "kind": "CommonEnhancePrize", "comboType": "91", "daibiId": 1, "cost": 140, "limit": 12, "candidates": [
+        7272, 7271, 7269, 7268, 7266, 7274, 7257, 7253, 7228, 7225, 7217, 7210, 7185, 7170, 7156, 7152,
+        7150, 7148, 7136, 7131, 7123, 7115, 7111, 7094, 7090, 7067, 7061, 7056, 7042, 7028, 7012, 7011,
+        7006, 7001, 6996, 6995, 6974, 6964, 6940, 6933, 6924, 6919, 6917, 6916, 6913, 6909, 6898, 6890,
+        6874, 6862, 6861, 6855, 6853, 6847, 6840, 6833, 6821, 6809, 6802, 6799, 6790, 6789, 6782, 6777,
+        6722, 6718, 6711, 6699, 6694, 6686, 6658, 6645, 6643, 6639, 6631, 6623, 6621, 6618, 6612, 6603,
+        6575, 6567, 6558, 6553, 6547, 6531, 6510, 6506, 6501, 6496, 6491, 6486, 6481, 6471,
+    ]},
+    {"index": 149, "tabId": 1, "name": "指定精灵满金星+万变金星", "kind": "CommonEnhancePrize", "comboType": "31", "daibiId": 1, "cost": 180, "limit": 12, "candidates": [
+        7272, 7271, 7269, 7268, 7266, 7274, 7257, 7253, 7228, 7225, 7217, 7210, 7185, 7170, 7156, 7152,
+        7150, 7148, 7136, 7131, 7123, 7115, 7111, 7094, 7090, 7067, 7061, 7056, 7042, 7028, 7012, 7011,
+        7006, 7001, 6996, 6995, 6974, 6964, 6940, 6933, 6924, 6919, 6917, 6916, 6913, 6909, 6898, 6890,
+        6874, 6862, 6861, 6855, 6853, 6847, 6840, 6833, 6821, 6809, 6802, 6799, 6790, 6789, 6782, 6777,
+        6722, 6718, 6711, 6699, 6694, 6686, 6658, 6645, 6643, 6639, 6631, 6623, 6621, 6618, 6612, 6603,
+        6575, 6567, 6558, 6553, 6547, 6531, 6510, 6506, 6501, 6496, 6491, 6486, 6481, 6471,
+    ]},
+    {"index": 150, "tabId": 1, "name": "指定精灵元魂满级", "kind": "CommonEnhancePrize", "comboType": "41", "daibiId": 1, "cost": 150, "limit": 12, "candidates": [
+        7272, 7271, 7269, 7268, 7266, 7274, 7257, 7253, 7228, 7225, 7217, 7210, 7185, 7170, 7156, 7152,
+        7150, 7148, 7136, 7131, 7123, 7115, 7111, 7094, 7090, 7067, 7061, 7056, 7042, 7028, 7012, 7011,
+        7006, 7001, 6996, 6995, 6974, 6964, 6940, 6933, 6924, 6919, 6917, 6916, 6913, 6909, 6898, 6890,
+        6874, 6862, 6861, 6855, 6853, 6847, 6840, 6833, 6821, 6809, 6802, 6799, 6790, 6789, 6782, 6777,
+        6722, 6718, 6711, 6699, 6694, 6686, 6658, 6645, 6643, 6639, 6631, 6623, 6621, 6618, 6612, 6603,
+        6575, 6567, 6558, 6553, 6547, 6531, 6510, 6506, 6501, 6496, 6491, 6486, 6481, 6471,
+    ]},
+    {"index": 151, "tabId": 1, "name": "指定精灵源兽升1阶", "kind": "CommonEnhancePrize", "comboType": "92", "daibiId": 1, "cost": 100, "limit": 18, "candidates": [
+        7272, 7271, 7269, 7268, 7266, 7257, 7225, 7217, 7210, 7185, 7156, 7152, 7150, 7148, 7136, 7134,
+        7131, 7123, 7115, 7111, 7094, 7090, 7067, 7056, 7042, 7028, 7012, 7011, 7006, 7001, 6996, 6995,
+        6974, 6964, 6933, 6924, 6919, 6916, 6913, 6909, 6898, 6890, 6874, 6861, 6855, 6853, 6847, 6840,
+        6833, 6821, 6809, 6802, 6799, 6790, 6789, 6782, 6777, 6718, 6699, 6658, 6643, 6639, 6631, 6623,
+        6621, 6618, 6603, 6575, 6567, 6558, 6553, 6547, 6510, 6506, 6501, 6496, 6491, 6486, 6481, 6471,
+        7266, 7268, 7269, 7271, 7272,
+    ]},
+    {"index": 152, "tabId": 1, "name": "指定精灵装备1颗红星", "kind": "CommonEnhancePrize", "comboType": "34", "daibiId": 1, "cost": 180, "limit": 7, "candidates": [
+        7272, 7271, 7269, 7268, 7266, 7217, 7210, 7185, 7156, 7152, 7150, 7148, 7136, 7131, 7123, 7115,
+        7111, 7094, 7090, 7067, 7012, 7011, 7006, 7001, 6996, 6995, 6974, 6964, 6933, 6924, 6919, 6916,
+        6913, 6909, 6898, 6890, 6874, 6861, 6855, 6853, 6833, 6821, 6809, 6802, 6799, 6790, 6789, 6782,
+        6777, 6718, 6699, 6658, 6643, 6639, 6631, 6623, 6621, 6618, 6603, 6575, 6567, 6558, 6547, 6510,
+        6506, 6501, 6496, 6491, 6486, 6481, 6471,
+    ]},
+    {"index": 153, "tabId": 1, "name": "指定精灵装备1个专属元魂", "kind": "CommonEnhancePrize", "comboType": "44", "daibiId": 1, "cost": 180, "limit": 5, "candidates": [
+        7272, 7271, 7269, 7268, 7266, 7257, 7225, 7217, 7210, 7185, 7152, 7150, 7148, 7136, 7123, 7115,
+        7094, 7090, 7067, 7056, 7042, 7028, 7012, 7006, 7001, 6996, 6995, 6974, 6964, 6924, 6913, 6909,
+        6898, 6890, 6874, 6855, 6853, 6840, 6833, 6821, 6809, 6799, 6790, 6789, 6782, 6777, 6718, 6658,
+        6643, 6631, 6623, 6618, 6603, 6567, 6558, 6553, 6547, 6510, 6506, 6501, 6496, 6491, 6486, 6481,
+        6471,
+    ]},
+    {"index": 154, "tabId": 1, "name": "指定精灵满1条星迹", "kind": "CommonEnhancePrize", "comboType": "84", "daibiId": 1, "cost": 80, "limit": 32, "candidates": [
+        7272, 7271, 7269, 7268, 7266, 7257, 7253, 7228, 7225, 7217, 7210, 7185, 7170, 7156, 7152, 7150,
+        7148, 7136, 7131, 7123, 7115, 7111, 7094, 7090, 7067, 7061, 7056, 7042, 7028, 7012, 7011, 7006,
+        7001, 6996, 6995, 6974, 6964, 6940, 6933, 6924, 6919, 6917, 6916, 6913, 6909, 6898, 6890, 6874,
+        6862, 6861, 6855, 6853, 6847, 6840, 6833, 6821, 6809, 6802, 6799, 6790, 6789, 6782, 6777, 6722,
+        6718, 6711, 6699, 6694, 6686, 6658, 6645, 6643, 6639, 6631, 6623, 6621, 6618, 6612, 6603, 6575,
+        6567, 6558, 6553, 6547, 6531, 6510, 6506, 6501, 6496, 6491, 6486, 6481, 6471,
+    ]},
+    {"index": 155, "tabId": 1, "name": "金币*7000", "kind": "BatchMaterial", "grant": {"type": 8, "id": 1, "num": 7000}, "simpleParams": "BatchMaterial,8:1:7000,1806", "daibiId": 1, "cost": 2, "limit": 270},
+    {"index": 163, "tabId": 7, "name": "皮肤碎片*1", "kind": "BatchMaterial", "grant": {"type": 4, "id": 3063, "num": 1}, "simpleParams": "BatchMaterial,4:3063:1,1792", "daibiId": 2, "cost": 30, "limit": 100},
+]
+REBACK_EXCHANGE_GOOD_KIND_LABELS = {"CommonEnhancePrize": "指定精灵养成", "BatchMaterial": "批量材料"}
+
 # 官方回归活动脚本（20260626 tab4）中每个兑换项的奖励类型与进化前置：
 # PetOpen = 开启进化（需拥有前置形态并进入进化面板），PetGain = 直接获得，Choice = 任选。
 # 禁止把 PetOpen 当作直接领取推荐；前置 raceId 来自官方 petevoconfig / petinfoconfig。
@@ -904,14 +976,35 @@ ACTIVITY_JS_TEMPLATE = r"""
       });
     }
     pets.sort((a, b) => (a.cost - b.cost) || (a.index - b.index));
-    return { raw: raw, currencies: currencies, pets: pets };
+    const goods = [];
+    for (const g of (cfg.rebackExchangeGoods || [])) {
+      const st = raw['bi' + g.index] || {};
+      const used = Number(st.tl || 0);
+      const left = g.limit > 0 ? Math.max(0, g.limit - used) : 9999;
+      const have = Number(currencies[g.daibiId] || 0);
+      if (left <= 0 || have < g.cost) continue;
+      goods.push({
+        index: g.index, tabId: g.tabId, tabName: '养成与道具',
+        name: g.name, kind: g.kind,
+        kindLabel: (cfg.rebackExchangeGoodKindLabels || {})[String(g.kind)] || g.kind,
+        daibiId: g.daibiId, cost: g.cost,
+        costText: g.cost + ' ' + ((cfg.rebackDaibiNames || {})[String(g.daibiId)] || '代币'),
+        currency: have, remainingTimes: left, limit: g.limit,
+        requiresPet: g.kind === 'CommonEnhancePrize',
+        comboType: g.kind === 'CommonEnhancePrize' ? (g.comboType || '') : '',
+        candidateCount: Array.isArray(g.candidates) ? g.candidates.length : 0,
+        grant: g.grant || null,
+      });
+    }
+    goods.sort((a, b) => (a.daibiId - b.daibiId) || (a.tabId - b.tabId) || (a.index - b.index));
+    return { raw: raw, currencies: currencies, pets: pets, goods: goods };
   }
   function rTaskKey(t) { return t.type + ':' + t.index; }
   async function runRebackTask() {
     const act = {
       activity: 'reback-task', ok: false, initial: null, claimable: [], claimableTasks: [],
-      claimed: [], exchangeablePets: [], failed: null, final: null,
-      note: '回归兑换商店精灵需消耗回归精灵币，由用户确认后手动选择；只读预览不自动兑换、不替用户选择任选精灵',
+      claimed: [], exchangeablePets: [], exchangeableGoods: [], failed: null, final: null,
+      note: '回归兑换商店消耗回归养成币/回归精灵币，精灵与非精灵商品均由用户确认后走 aoqi-reback-exchange-apply.py；只读预览不自动兑换、不替用户选择任选精灵或养成目标',
     };
     try {
       const st0 = await rTaskRead();
@@ -920,10 +1013,13 @@ ACTIVITY_JS_TEMPLATE = r"""
         lv: st0.lv, dailyClaimableCount: st0.claimable.length, dailyDoneCount: st0.doneCount,
         exchangeCurrencies: ex0.currencies, exchangeablePetCount: ex0.pets.length,
         exchangeablePetIndices: ex0.pets.map((p) => p.index),
+        exchangeableGoodCount: ex0.goods.length,
+        exchangeableGoodIndices: ex0.goods.map((g) => g.index),
       };
       act.claimable = st0.claimable;
       act.claimableTasks = st0.claimable;
       act.exchangeablePets = ex0.pets;
+      act.exchangeableGoods = ex0.goods;
       const done = [];
       if (APPLY) {
         for (const t of st0.claimable) {
@@ -944,8 +1040,11 @@ ACTIVITY_JS_TEMPLATE = r"""
           lv: st1.lv, dailyClaimableCount: st1.claimable.length, dailyDoneCount: st1.doneCount,
           exchangeCurrencies: ex1.currencies, exchangeablePetCount: ex1.pets.length,
           exchangeablePetIndices: ex1.pets.map((p) => p.index),
+          exchangeableGoodCount: ex1.goods.length,
+          exchangeableGoodIndices: ex1.goods.map((g) => g.index),
         };
         act.exchangeablePets = ex1.pets;
+        act.exchangeableGoods = ex1.goods;
         if (!act.failed) {
           const leftKeys = new Set(st1.claimable.map(rTaskKey));
           const left = done.filter((d) => leftKeys.has(rTaskKey(d)));
@@ -1314,6 +1413,8 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "rebackTaskRules": {"4": REBACK_TASK_RULES_LV4},
         "rebackExchangeShopId": REBACK_EXCHANGE_SHOP_ID,
         "rebackExchangePets": REBACK_EXCHANGE_PETS_LV4,
+        "rebackExchangeGoods": REBACK_EXCHANGE_GOODS_LV4,
+        "rebackExchangeGoodKindLabels": REBACK_EXCHANGE_GOOD_KIND_LABELS,
         "rebackDaibiNames": {str(k): v for k, v in REBACK_DAIBI_NAMES.items()},
         "rebackExchangeTabNames": {str(k): v for k, v in REBACK_EXCHANGE_TAB_NAMES.items()},
         "qjfkRewards": QJFK_REWARDS,
@@ -1538,6 +1639,9 @@ def summarize(val: dict) -> dict:
             item["exchangeCurrencies"] = (act.get("final") or {}).get("exchangeCurrencies", ini.get("exchangeCurrencies") or {})
             item["exchangeablePets"] = pets
             item["exchangeablePetCount"] = len(pets)
+            goods = act.get("exchangeableGoods") or []
+            item["exchangeableGoods"] = goods
+            item["exchangeableGoodCount"] = len(goods)
             item["exchangeRewardSummary"] = act.get("exchangeRewardSummary") or summarize_exchange_pets(pets)
             item["exchangeOwnedCache"] = act.get("exchangeOwnedCache")
             item["note"] = act.get("note")
@@ -1624,6 +1728,16 @@ def summarize(val: dict) -> dict:
                     "activity": name, "type": "needsSelect", "kind": "exchangePet",
                     "count": len(pets), "items": pet_names,
                     "summary": item.get("exchangeRewardSummary"),
+                })
+            goods = item.get("exchangeableGoods") or []
+            if goods:
+                good_names = [
+                    f"{g.get('name')}[{g.get('kindLabel') or g.get('kind')}]({g.get('costText')})"
+                    for g in goods if isinstance(g, dict)
+                ]
+                needs_action.append({
+                    "activity": name, "type": "needsSelect", "kind": "exchangeGood",
+                    "count": len(goods), "items": good_names,
                 })
             if isinstance(item.get("claimable"), int) and item["claimable"] > 0:
                 needs_action.append({"activity": name, "type": "claimable", "count": item["claimable"]})

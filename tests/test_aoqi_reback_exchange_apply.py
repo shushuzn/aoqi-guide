@@ -123,6 +123,81 @@ class PlanTests(unittest.TestCase):
                 json.dump(EVO, f)
             self.assertEqual(self.mod.load_evo_config(p)["7123"]["cmdEvoId"], 787)
 
+
+    def test_plan_goods_batchmaterial_and_limit(self):
+        goods = self.mod.load_goods_meta()
+        self.assertEqual(sorted(goods), [147, 148, 149, 150, 151, 152, 153, 154, 155, 163])
+        raw = snap(self.pets, cn="1:10#2:30")
+        raw["exchangeRaw"]["bi155"] = {"tl": 0}
+        plan = self.mod.plan_items([155], META, EVO, raw, goods, qty=3)
+        self.assertTrue(plan["canApply"])
+        row = plan["items"][0]
+        self.assertEqual(row["kind"], "BatchMaterial")
+        self.assertEqual(row["qty"], 3)
+        self.assertEqual(row["costTotal"], 6)
+        self.assertEqual(row["grant"], {"type": 8, "id": 1, "num": 7000})
+        raw["exchangeRaw"]["bi155"] = {"tl": 268}
+        plan2 = self.mod.plan_items([155], META, EVO, raw, goods, qty=3)
+        self.assertFalse(plan2["canApply"])
+        self.assertIn("超过本期限购", plan2["items"][0]["blockedReason"])
+        raw["exchangeRaw"]["bi163"] = {"tl": 100}
+        raw["exchangeRaw"]["cn"] = "1:10#2:30"
+        plan3 = self.mod.plan_items([163], META, EVO, raw, goods)
+        self.assertFalse(plan3["canApply"])
+        self.assertIn("超过本期限购", plan3["items"][0]["blockedReason"])
+
+    def test_plan_common_enhance_requires_target_and_prechecks(self):
+        goods = self.mod.load_goods_meta()
+        pets = [{"id": 501, "raceId": 7266, "name": "[灵初]奇迹光衍·诺亚", "level": 120, "bag": "pack"}]
+        raw = snap(pets, cn="1:1000#2:0")
+        raw["exchangeRaw"]["bi147"] = {"tl": 0}
+        plan = self.mod.plan_items([147], META, EVO, raw, goods)
+        self.assertFalse(plan["canApply"])
+        self.assertIn("必须指定 --pet-id 或 --pet-race", plan["items"][0]["blockedReason"])
+        plan2 = self.mod.plan_items([147], META, EVO, raw, goods, target_pet_race=7266)
+        self.assertTrue(plan2["canApply"])
+        row = plan2["items"][0]
+        self.assertEqual(row["kind"], "CommonEnhancePrize")
+        self.assertEqual(row["comboType"], "11")
+        self.assertEqual(row["pet"]["id"], 501)
+        plan3 = self.mod.plan_items([147], META, EVO, raw, goods, target_pet_race=9999)
+        self.assertFalse(plan3["canApply"])
+        self.assertIn("不在该商品候选列表内", plan3["items"][0]["blockedReason"])
+        wh = [{"id": 502, "raceId": 7266, "name": "[灵初]奇迹光衍·诺亚", "level": 120, "bag": "vip"}]
+        raw_wh = snap(wh, cn="1:1000#2:0")
+        raw_wh["exchangeRaw"]["bi147"] = {"tl": 0}
+        plan_wh = self.mod.plan_items([147], META, EVO, raw_wh, goods, target_pet_id=502)
+        self.assertIn("在仓库", plan_wh["items"][0]["blockedReason"])
+        maxed = [{"id": 503, "raceId": 7266, "name": "满配", "level": 120, "bag": "pack",
+                  "reachCombo": {"11": True}}]
+        raw_max = snap(maxed, cn="1:1000#2:0")
+        raw_max["exchangeRaw"]["bi147"] = {"tl": 0}
+        plan_max = self.mod.plan_items([147], META, EVO, raw_max, goods, target_pet_id=503)
+        self.assertFalse(plan_max["canApply"])
+        self.assertIn("已达到该养成组合", plan_max["items"][0]["blockedReason"])
+        # 候选列表与官方配置一致，且 Qty 对强化商品只能为 1
+        plan_qty = self.mod.plan_items([147], META, EVO, raw, goods, target_pet_race=7266, qty=2)
+        self.assertFalse(plan_qty["canApply"])
+        self.assertIn("只能兑换 1 个", plan_qty["items"][0]["blockedReason"])
+
+    def test_js_builders_goods_include_payload(self):
+        goods = self.mod.load_goods_meta()
+        row = self.mod.plan_items([155], META, EVO, snap(self.pets, cn="1:10#2:0"), goods, qty=2)["items"][0]
+        js = self.mod.build_exchange_js(row, 8000, 1050)
+        self.assertIn('"kind":"BatchMaterial"', js)
+        self.assertIn('"qty":2', js)
+        self.assertIn('"grant":{"type":8,"id":1,"num":7000}', js)
+        row2 = self.mod.plan_items([147], META, EVO,
+                                   snap([{"id": 501, "raceId": 7266, "name": "诺亚", "bag": "pack"}], cn="1:1000#2:0"),
+                                   goods, target_pet_race=7266)["items"][0]
+        js2 = self.mod.build_exchange_js(row2, 8000, 1050)
+        self.assertIn('"kind":"CommonEnhancePrize"', js2)
+        self.assertIn('"comboType":"11"', js2)
+        self.assertIn('"petId":501', js2)
+        self.assertIn('"petRace":7266', js2)
+        read_js = self.mod.build_read_js(8000)
+        self.assertIn('"combos":["11","91","31","41","92","34","44","84"]', read_js)
+
     def test_js_builders_include_gate_payload(self):
         ex = self.mod.build_exchange_js(META[165], 8000, 1050)
         self.assertIn('"index":165', ex)
