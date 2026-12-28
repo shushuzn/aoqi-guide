@@ -56,12 +56,13 @@ def main() -> int:
                 attr_override={("A", "321610"): "神灵"}).score()
     check("诺雅当通灵师：关卡规则生效", r1["rule_applied"] is True)
 
-    # --- 5. 开局触发：[集中·全体] 贴到同格（5 号格）的己阵精灵 ---
+    # --- 5. 开局触发：阿瑞斯同格敌阵精灵[受伤提升·20%]，不再转移[集中] ---
     b = Battle(rules, stage, base, enemy)
     for u in b.units:
         b._fire("battle_start", u)
     a5 = [u for u in b.by_side["A"] if u.cell == 5][0]
-    check("阿瑞斯 [集中] 贴 5 号格", a5.focus_until is not None, a5.name)
+    check("阿瑞斯 同格敌阵 受伤提升+20%", ("taken", 0.2, None) in a5.mods, str(a5.mods))
+    check("阿瑞斯 不再把[集中]贴到 5 号格", a5.focus_until is None, a5.name)
 
     # --- 6. [命运渺远]：第 1 大回合开始，诺雅被沉默 ---
     b2 = Battle(rules, stage, own_nuoya, enemy,

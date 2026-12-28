@@ -93,7 +93,7 @@ def main() -> int:
           sp["318831"]["super"]["mult"] == 6.0 and smb.soul == 6,
           f"mult={sp['318831']['super']['mult']} soul={smb.soul}")
 
-    # 圣佑御魂·暗黑（当前版本）：普攻/超杀 300%，出手前目标受伤提升40%，出手后连击且每大回合最多1次
+    # 圣佑御魂·暗黑：通灵前普攻/超杀 100%，通灵后 300%；出手前目标受伤提升40%
     b = Battle(rules, {}, [(0, "318792")], [(4, "321760")], max_rounds=2)
     an = [u for u in b.units if u.sid == "318792"][0]
     foe = [u for u in b.by_side["B"] if u.sid == "321760"][0]
@@ -105,10 +105,12 @@ def main() -> int:
     b.round = 2
     b._take_turn(an)
     hits2 = [l for l in b.logs if "[A0]→" in l]
-    check("圣佑御魂·暗黑: 普攻/超杀300% + 目标受伤提升40% + 每回合最多1次连击",
-          sp["318792"]["normal"]["mult"] == 3.0 and sp["318792"]["super"]["mult"] == 3.0
-          and len(hits1) == 2 and len(hits2) == 2
-          and abs(foe.mod_sum("taken", 2) - 1.6) < 1e-6,
+    tr = sp["318792"].get("transformed_skills") or {}
+    check("圣佑御魂·暗黑: 通灵前100% / 通灵后300% + 目标受伤提升40%",
+          sp["318792"]["normal"]["mult"] == 1.0 and sp["318792"]["super"]["mult"] == 1.0
+          and tr.get("normal", {}).get("mult") == 3.0 and tr.get("super", {}).get("mult") == 3.0
+          and len(hits1) == 1 and len(hits2) == 1
+          and abs(foe.mod_sum("taken", 2) - 0.8) < 1e-6,
           f"r1={len(hits1)} r2={len(hits2)} taken={foe.mod_sum('taken', 2)}")
 
     # 泽非尔 ×2：常驻受伤-40%；超杀后若血≥50% 得150%灵盾+受伤-20%(1回合)；前3回合横排4属性得神风聚灵，己阵受击后消耗1层枷锁首位敌
