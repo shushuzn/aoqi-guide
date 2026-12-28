@@ -78,7 +78,9 @@ def test_battle_log_observation_and_stage_draft():
     assert stage["rule"]["officialRule"]["nodeName"] == "精英1-无敌进化"
     official_text = mod.clean_rule_text("1.己阵生效圣佑御魂·暗黑通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽")
     assert stage["rule"]["text"] == official_text
-    assert stage["rule"]["unmodeled_effects"] and stage["rule"]["unmodeled_effects"][0]["kind"] == "rule_clause"
+    assert stage["rule"]["unmodeled_effects"] == []
+    assert stage["rule"]["soul_skills_sids"] == ["318792"]
+    assert stage["rule"]["stats_add"] == {"pa": 400000, "ma": 400000, "pd": 200000, "md": 200000}
     assert "enemy_stargod_mode" not in stage
     assert any(d["field"] == "rule.officialRuleStatus" and d["after"] == "found" for d in diffs)
     assert any(d["field"] == "rule.text" and "圣佑御魂" in d["after"] for d in diffs)
@@ -319,7 +321,17 @@ def test_official_rule_parse_and_apply():
     compound = mod.parse_official_rule_text(
         "1.需2个大回合胜利；己阵生效圣佑御魂·暗黑通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全队满级")
     assert compound["win_condition"]["rounds"] == 2
-    assert len(compound["unmodeled_effects"]) == 1 and "圣佑御魂" in compound["unmodeled_effects"][0]["text"]
+    assert compound["unmodeled_effects"] == []
+    assert compound["soul_skill_buffs"] == [{
+        "soulName": "圣佑御魂·暗黑",
+        "statsAdd": {"pa": 400000.0, "ma": 400000.0, "pd": 200000.0, "md": 200000.0},
+        "source": "己阵生效圣佑御魂·暗黑通灵技时，全阵双攻+40万，双防+20万",
+    }]
+    stage_soul = {}
+    mod.apply_official_rule_to_stage(stage_soul, {"mapId": 6, "nodeId": 45, "levelIndex": 4}, [])
+    assert stage_soul["rule"]["soul_skills_sids"] == ["318792"]
+    assert stage_soul["rule"]["stats_add"] == {"pa": 400000, "ma": 400000, "pd": 200000, "md": 200000}
+    assert stage_soul["rule"]["unmodeled_effects"] == []
     mixed = mod.parse_official_rule_text("1.敌方血量极高，受到克制伤害后立即死亡，需1个大回合内击杀所有敌人")
     assert mixed["win_condition"]["rounds"] == 1
     assert len(mixed["unmodeled_effects"]) == 1 and "立即死亡" in mixed["unmodeled_effects"][0]["text"]

@@ -2694,13 +2694,25 @@ class Battle:
                     f"{','.join(stats)} ×{mult:g}+{add:,.0f}（{hit} 只）")
         sm = self._soul_master("A")
         if sm and sm.sid in rule.get("soul_skills_sids", []):
-            add = float(rule.get("stats_add", 0))
-            for u in self.by_side["A"]:
-                for k in STAT_KEYS:
-                    u.st[k] += add
-                u.hp += add
-            applied = True
-            self._log(f"关卡规则生效：己阵全属性 +{add:,.0f}")
+            add = rule.get("stats_add", 0)
+            if isinstance(add, dict):
+                stats_add = {k: float(v or 0) for k, v in add.items() if k in STAT_KEYS}
+                for u in self.by_side["A"]:
+                    for k, v in stats_add.items():
+                        u.st[k] += v
+                    if "life" in stats_add:
+                        u.hp += stats_add["life"]
+                applied = True
+                shown = ",".join(f"{k}+{v:,.0f}" for k, v in stats_add.items() if v)
+                self._log(f"关卡规则生效：己阵 {shown}")
+            else:
+                add_f = float(add or 0)
+                for u in self.by_side["A"]:
+                    for k in STAT_KEYS:
+                        u.st[k] += add_f
+                    u.hp += add_f
+                applied = True
+                self._log(f"关卡规则生效：己阵全属性 +{add_f:,.0f}")
         if applied:
             self._stage_rule_applied = True
 

@@ -254,6 +254,19 @@ def test_stargod_sim():
           abs(e_off.st["pa"] - 1000) < 1 and abs(e_off.st["life"] - 150000) < 1
           and not e_off.chance, str(e_off.st))
 
+    # 关卡通灵技条件加成：stats_add 支持按属性字典，只加己阵对应属性
+    srules = load_rules()
+    soul_stage = {"rule": {"soul_skills_sids": ["318792"],
+                           "stats_add": {"pa": 400000, "ma": 400000, "pd": 200000, "md": 200000}}}
+    sb = Battle(srules, soul_stage, [(0, "318792")], [], max_rounds=1)
+    su = [x for x in sb.units if x.side == "A"][0]
+    before = dict(su.st)
+    sb._apply_stage_rule()
+    check("关卡通灵技条件加成: 字典 stats_add 只加指定属性",
+          abs(su.st["pa"] - before["pa"] - 400000) < 1 and abs(su.st["ma"] - before["ma"] - 400000) < 1
+          and abs(su.st["pd"] - before["pd"] - 200000) < 1 and abs(su.st["md"] - before["md"] - 200000) < 1
+          and abs(su.st["life"] - before["life"]) < 1, str(su.st))
+
     # 其他养成：面板之外的元魂增伤/减伤只进 mods，不改六维；未提供的 sid 不生效
     b = Battle(tiny, {"own_effects": {"t1": {"mods": [["dealt", 0.05], ["taken", -0.05]]}}},
                [(0, "t1"), (1, "t2")], enemy, max_rounds=1)

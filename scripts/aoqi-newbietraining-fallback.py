@@ -501,9 +501,10 @@ def parse_official_rule_text(raw_text: Any) -> dict[str, Any]:
     clauses: list[dict[str, Any]] = []
     unmodeled: list[dict[str, Any]] = []
     role_buffs: list[dict[str, Any]] = []
+    soul_buffs: list[dict[str, Any]] = []
     win_condition: dict[str, Any] | None = None
     if not text:
-        return {"text": "", "win_condition": None, "role_stat_buffs": [], "unmodeled_effects": [], "clauses": []}
+        return {"text": "", "win_condition": None, "role_stat_buffs": [], "soul_skill_buffs": [], "unmodeled_effects": [], "clauses": []}
     role_stat_map = {"双攻和双防": ["pa", "ma", "pd", "md"], "双攻": ["pa", "ma"], "双防": ["pd", "md"]}
     advice_markers = ("推荐", "建议", "通关推荐", "战斗技巧")
     for raw_line in text.splitlines():
@@ -532,6 +533,29 @@ def parse_official_rule_text(raw_text: Any) -> dict[str, Any]:
             body = body[m2.end():].strip(" ，；;。")
             if not body:
                 continue
+        m_soul = re.search(r"己阵生效(.+?)通灵技时", body)
+        if m_soul:
+            soul_name = m_soul.group(1).strip()
+            stats_add: dict[str, float] = {}
+            for am in re.finditer(r"(双攻和双防|双攻|双防)\s*\+\s*(\d+(?:\.\d+)?)\s*(万)?", body):
+                label, num, unit = am.group(1), float(am.group(2)), 10000.0 if am.group(3) else 1.0
+                amount = num * unit
+                if label in ("双攻", "双攻和双防"):
+                    stats_add["pa"] = amount
+                    stats_add["ma"] = amount
+                if label in ("双防", "双攻和双防"):
+                    stats_add["pd"] = amount
+                    stats_add["md"] = amount
+            if stats_add and all(k in stats_add for k in ("pa", "ma", "pd", "md")):
+                soul_buffs.append({"soulName": soul_name, "statsAdd": stats_add, "source": body})
+                clauses.append({"text": body, "kind": "soul_skill_stat_buff", "modeled": True,
+                                "soulName": soul_name, "statsAdd": stats_add})
+                continue
+            effect = {"kind": "soul_skill_stat_buff", "text": body,
+                      "reason": f"无法解析通灵技名称/数值：{soul_name!r}"}
+            unmodeled.append(effect)
+            clauses.append({"text": body, "kind": "soul_skill_stat_buff", "modeled": False})
+            continue
         m = re.search(r"(神平衡|神攻|神盾|神速度|神英雄|通灵师|超级英雄|召唤师)职业[^，。；\n]*?(双攻和双防|双攻|双防)[^，。；\n]*?(?:大幅提升|提升|增加)", body)
         if m:
             role, stat_label = m.group(1), m.group(2)
@@ -559,6 +583,7 @@ def parse_official_rule_text(raw_text: Any) -> dict[str, Any]:
         "text": text,
         "win_condition": win_condition,
         "role_stat_buffs": role_buffs,
+        "soul_skill_buffs": soul_buffs,
         "unmodeled_effects": unmodeled,
         "clauses": clauses,
     }
@@ -619,6 +644,37 @@ def apply_official_rule_to_stage(
             rule.pop("round_start_winner_source", None)
     if parsed.get("role_stat_buffs"):
         set_field("role_stat_buffs", parsed["role_stat_buffs"], source)
+    soul_buffs = parsed.get("soul_skill_buffs") or []
+    if soul_buffs:
+        model_sids: list[str] = []
+        models_dir = os.path.join(SIM_DIR, "models")
+        for fn in sorted(os.listdir(models_dir)):
+            if not fn.endswith(".json"):
+                continue
+            try:
+                md = load_json(os.path.join(models_dir, fn))
+            except Exception:
+                continue
+            if not isinstance(md, dict) or not md.get("soul"):
+                continue
+            name = str(md.get("name") or "")
+            if any(str(b.get("soulName") or "") and str(b.get("soulName")) in name for b in soul_buffs):
+                model_sids.append(str(md.get("sid") or fn[:-5]))
+        merged_add: dict[str, float] = {}
+        for b in soul_buffs:
+            for k, v in (b.get("statsAdd") or {}).items():
+                merged_add[k] = merged_add.get(k, 0.0) + float(v)
+        if model_sids and merged_add:
+            set_field("soul_skills_sids", sorted(set(model_sids)), source)
+            set_field("stats_add", {k: int(round(v)) for k, v in merged_add.items()}, source)
+        else:
+            unmodeled = list(parsed.get("unmodeled_effects") or [])
+            unmodeled.append({"kind": "soul_skill_stat_buff",
+                              "text": "; ".join(str(b.get("source") or "") for b in soul_buffs),
+                              "reason": "未找到对应通灵师模型 sid"})
+            set_field("unmodeled_effects", unmodeled, source)
+            parsed = dict(parsed)
+            parsed["unmodeled_effects"] = unmodeled
     set_field("unmodeled_effects", parsed.get("unmodeled_effects") or [], source)
     return {"official": official, "parsed": parsed}
 
