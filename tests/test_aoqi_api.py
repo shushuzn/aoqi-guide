@@ -138,6 +138,105 @@ def test_detect_maintenance_message():
     print("  ok  识别夜间停服文案与 closed 停服资源，02:00 前加载卡住不判停服")
 
 
+def test_headless_page_load_retry_and_diagnostics():
+    mod = load_api()
+    fallback = "1.您的浏览器版本较低无法运行游戏，建议升级或使用最新版本的QQ浏览器\n2.如有问题，请联系客服"
+    assert mod.detect_page_init_failure(fallback) and "浏览器版本较低" in mod.detect_page_init_failure(fallback)
+    assert mod.detect_page_init_failure("正常游戏画面") is None
+
+    summary = mod.summarize_page_load_failures(
+        [(503, "https://aoqi.100bt.com/h5/js/TweenMax.min.js", "script")],
+        [("https://service.100bt.com/PubTimeNow.action?callback=x", "net::ERR_ABORTED")],
+    )
+    assert "HTTP 503" in summary and "TweenMax.min.js" in summary and "PubTimeNow.action" in summary
+
+    class FakeRequest:
+        def __init__(self, resource_type):
+            self.resource_type = resource_type
+            self.failure = "net::ERR_ABORTED"
+
+    class FakeResponse:
+        def __init__(self, status, url, resource_type="document"):
+            self.status = status
+            self.url = url
+            self.request = FakeRequest(resource_type)
+
+    class FakePage:
+        def __init__(self, fail_attempts=0, *, mode="fallback", maintenance=False):
+            self.fail_attempts = fail_attempts
+            self.mode = mode
+            self.maintenance = maintenance
+            self.attempt = 0
+            self.goto_calls = 0
+            self.ready = False
+            self.body = ""
+            self.handlers = {}
+
+        def on(self, event, handler):
+            self.handlers[event] = handler
+
+        def goto(self, url, **kwargs):
+            self.goto_calls += 1
+            self.attempt += 1
+            if self.maintenance:
+                self.body = "夜已经很深了！小奥奇们好好休息，探险时间：6:00—24:00"
+                self.ready = False
+            elif self.attempt <= self.fail_attempts:
+                self.handlers["response"](
+                    FakeResponse(503, "https://aoqi.100bt.com/h5/js/TweenMax.min.js", "script")
+                )
+                self.body = fallback if self.mode == "fallback" else "10%\n正在加载游戏，请稍候..."
+                self.ready = False
+            else:
+                self.body = "游戏主界面"
+                self.ready = True
+            return FakeResponse(200, url, "document")
+
+        def evaluate(self, script):
+            if "window.AQLib" in script:
+                return self.ready
+            if "innerText" in script:
+                return self.body
+            if "performance.getEntriesByType" in script:
+                return []
+            return None
+
+    page = FakePage(fail_attempts=1)
+    sleeps = []
+    mod._load_headless_game_page(
+        page, mod.H5_URL, startup_timeout=1, attempts=2, retry_delay=0,
+        sleep=lambda sec: sleeps.append(sec),
+    )
+    assert page.goto_calls == 2 and page.ready
+
+    page = FakePage(fail_attempts=99)
+    try:
+        mod._load_headless_game_page(
+            page, mod.H5_URL, startup_timeout=1, attempts=2, retry_delay=0,
+            sleep=lambda sec: None,
+        )
+    except RuntimeError as exc:
+        text = str(exc)
+        assert "已尝试 2 次" in text and "浏览器版本较低" in text, text
+        assert "HTTP 503" in text and "TweenMax.min.js" in text, text
+    else:
+        raise AssertionError("连续加载失败应抛 RuntimeError")
+    assert page.goto_calls == 2
+
+    page = FakePage(maintenance=True)
+    try:
+        mod._load_headless_game_page(
+            page, mod.H5_URL, startup_timeout=1, attempts=3, retry_delay=0,
+            sleep=lambda sec: None,
+        )
+    except RuntimeError as exc:
+        assert "停服" in str(exc), str(exc)
+    else:
+        raise AssertionError("夜间停服应直接报错")
+    assert page.goto_calls == 1, "停服不得自动重启页面"
+    print("  ok  无头页面关键资源 503 自动重载重试，停服不重试并输出资源错误诊断")
+
+
 def main():
     test_catalog_contains_core_interfaces()
     test_parse_cli_arg()
@@ -145,6 +244,7 @@ def main():
     test_build_request_modes()
     test_events_filter_and_offline_client()
     test_detect_maintenance_message()
+    test_headless_page_load_retry_and_diagnostics()
     print("全部通过 ✓")
 
 

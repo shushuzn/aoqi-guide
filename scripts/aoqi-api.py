@@ -518,6 +518,10 @@ MAINTENANCE_START_HOUR = 2
 MAINTENANCE_MESSAGE = ("游戏当前处于夜间停服时间（夜间停服从凌晨 02:00 开始，"
                        "页面提示“夜已经很深了”），请开服后再操作")
 LOADING_TEXT_MARKERS = ("正在加载游戏", "100%")
+BROWSER_FALLBACK_MARKERS = ("您的浏览器版本较低无法运行游戏",)
+PAGE_LOAD_ATTEMPTS = 3
+PAGE_LOAD_RETRY_DELAY_SEC = 1.5
+PAGE_CRITICAL_RESOURCE_TYPES = frozenset({"document", "script", "stylesheet", "xhr", "fetch"})
 READY_CHECK_JS = (
     "() => { try { const A = window.AQLib; const s = A && A.SocketClient && A.SocketClient.instance; "
     "const lp = document.querySelector('.page'); "
@@ -562,29 +566,177 @@ def detect_maintenance_assets(resource_urls) -> str | None:
     return None
 
 
+def detect_page_init_failure(page_text: str) -> str | None:
+    """识别 H5 页面进入“浏览器版本较低”兜底分支（常见于同步脚本 503/超时）。"""
+    text = str(page_text or "")
+    if any(marker in text for marker in BROWSER_FALLBACK_MARKERS):
+        return "页面初始化失败（依赖脚本未加载，出现“浏览器版本较低”兜底提示）"
+    return None
+
+
+def _trim_url(url: str, limit: int = 160) -> str:
+    text = str(url or "")
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1] + "…"
+
+
+def summarize_page_load_failures(responses=(), failed_requests=(), limit: int = 4) -> str:
+    """把页面加载期间的关键资源 4xx/5xx 与请求失败汇总为一行诊断。"""
+    items = []
+    seen = set()
+    for status, url, _rtype in responses or []:
+        try:
+            code = int(status)
+        except (TypeError, ValueError):
+            continue
+        if code < 400 or str(url) in seen:
+            continue
+        seen.add(str(url))
+        items.append(f"HTTP {code} {_trim_url(url)}")
+    for url, failure in failed_requests or []:
+        if str(url) in seen:
+            continue
+        seen.add(str(url))
+        items.append(f"{failure} {_trim_url(url)}")
+    if not items:
+        return ""
+    shown = items[:limit]
+    suffix = f"；另有 {len(items) - limit} 项" if len(items) > limit else ""
+    return "静态资源错误：" + "；".join(shown) + suffix
+
+
+def _page_body_text(page) -> str:
+    try:
+        return str(page.evaluate("() => (document.body && document.body.innerText) || ''") or "")
+    except Exception:
+        return ""
+
+
 def _page_loading_stall_message(page) -> str | None:
     """检查页面是否卡在加载阶段并返回带时间判断的诊断。"""
-    try:
-        text = page.evaluate("() => (document.body && document.body.innerText) || ''")
-        return diagnose_loading_stall(text)
-    except Exception:
-        return None
+    return diagnose_loading_stall(_page_body_text(page))
 
 
 def _page_maintenance_message(page) -> str | None:
     """检查页面正文与已加载资源，命中夜间停服时返回明确提示。"""
-    try:
-        text = page.evaluate("() => (document.body && document.body.innerText) || ''")
-        msg = detect_maintenance_message(text)
-        if msg:
-            return msg
-    except Exception:
-        pass
+    msg = detect_maintenance_message(_page_body_text(page))
+    if msg:
+        return msg
     try:
         urls = page.evaluate("() => performance.getEntriesByType('resource').map((r) => r.name || '')")
         return detect_maintenance_assets(urls)
     except Exception:
         return None
+
+
+def _load_headless_game_page(page, url: str, *, startup_timeout: float,
+                             attempts: int = PAGE_LOAD_ATTEMPTS,
+                             retry_delay: float = PAGE_LOAD_RETRY_DELAY_SEC,
+                             sleep=time.sleep) -> None:
+    """打开 H5 页面并等待游戏框架就绪；关键资源 5xx/超时导致初始化失败时重新加载页面。"""
+    bad_responses = []
+    failed_requests = []
+    critical_request_failed = []
+
+    def on_response(response):
+        try:
+            status = int(response.status)
+            if status < 400:
+                return
+            rtype = str(getattr(response.request, "resource_type", "") or "")
+            if rtype in PAGE_CRITICAL_RESOURCE_TYPES:
+                bad_responses.append((status, str(response.url), rtype))
+        except Exception:
+            pass
+
+    def on_request_failed(request):
+        try:
+            rtype = str(getattr(request, "resource_type", "") or "")
+            if rtype not in PAGE_CRITICAL_RESOURCE_TYPES:
+                return
+            failure = str(request.failure or "")
+            if failure:
+                failed_requests.append((str(request.url), failure))
+                if rtype in ("document", "script"):
+                    critical_request_failed.append(str(request.url))
+        except Exception:
+            pass
+
+    page.on("response", on_response)
+    page.on("requestfailed", on_request_failed)
+    total = max(1, int(attempts))
+    last_diag = ""
+    for attempt in range(1, total + 1):
+        bad_responses.clear()
+        failed_requests.clear()
+        critical_request_failed.clear()
+        goto_error = None
+        try:
+            response = page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            if response is not None:
+                status = int(getattr(response, "status", 200) or 200)
+                if status >= 400:
+                    bad_responses.append((status, url, "document"))
+        except Exception as exc:
+            goto_error = f"页面打开失败（{type(exc).__name__}: {str(exc)[:160]}）"
+
+        deadline = time.time() + max(0.1, float(startup_timeout))
+        ready = False
+        checks = 0
+        attempt_diag = None
+        while time.time() < deadline:
+            try:
+                if page.evaluate(READY_CHECK_JS):
+                    ready = True
+                    break
+            except Exception:
+                pass
+            checks += 1
+            critical_resource_error = bool(critical_request_failed) or any(
+                status >= 400 and rtype in ("document", "script")
+                for status, _url, rtype in bad_responses
+            )
+            if checks % 2 == 0:
+                msg = _page_maintenance_message(page)
+                if msg:
+                    raise RuntimeError(msg)
+                text = _page_body_text(page)
+                init_msg = detect_page_init_failure(text)
+                if init_msg:
+                    attempt_diag = init_msg
+                    break
+                if critical_resource_error:
+                    break
+            elif critical_resource_error:
+                break
+            sleep(0.5)
+        if ready:
+            return
+
+        msg = _page_maintenance_message(page)
+        if msg:
+            raise RuntimeError(msg)
+        if attempt_diag is None:
+            init_msg = detect_page_init_failure(_page_body_text(page))
+            loading = _page_loading_stall_message(page)
+            if init_msg:
+                attempt_diag = init_msg
+            elif loading:
+                attempt_diag = loading
+            elif goto_error:
+                attempt_diag = goto_error
+            else:
+                attempt_diag = "H5 未加载出完整游戏框架（AQLib/ExtMap/SocketClient 未就绪）"
+        res_msg = summarize_page_load_failures(bad_responses, failed_requests)
+        if res_msg:
+            attempt_diag = f"{attempt_diag}；{res_msg}"
+        last_diag = attempt_diag or "未知加载失败"
+        if attempt < total:
+            print(f"无头页面加载失败（第 {attempt}/{total} 次）：{last_diag}；重新加载",
+                  file=sys.stderr, flush=True)
+            sleep(max(0.0, float(retry_delay)) * (2 ** (attempt - 1)))
+    raise RuntimeError(f"自动登录失败（已尝试 {total} 次）：{last_diag}")
 
 
 class AQLibClient:
@@ -692,29 +844,7 @@ class AQLibClient:
                 "httpOnly": False, "secure": True,
             }])
             page = ctx.new_page()
-            page.goto(scan.H5_URL, wait_until="domcontentloaded", timeout=60000)
-            deadline = time.time() + self.startup_timeout
-            checks = 0
-            while time.time() < deadline:
-                try:
-                    if page.evaluate(READY_CHECK_JS):
-                        break
-                except Exception:
-                    pass
-                checks += 1
-                if checks % 4 == 0:
-                    msg = _page_maintenance_message(page)
-                    if msg:
-                        raise RuntimeError(msg)
-                time.sleep(0.5)
-            else:
-                msg = _page_maintenance_message(page)
-                if msg:
-                    raise RuntimeError(msg)
-                loading = _page_loading_stall_message(page)
-                if loading:
-                    raise RuntimeError(f"自动登录超时：{loading}")
-                raise RuntimeError("自动登录超时：H5 未加载出完整游戏框架（AQLib/ExtMap/SocketClient 未就绪）")
+            _load_headless_game_page(page, scan.H5_URL, startup_timeout=self.startup_timeout)
             if self.settle_sec > 0:
                 time.sleep(self.settle_sec)
         except Exception:
