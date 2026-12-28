@@ -481,6 +481,9 @@ def main(argv=None) -> int:
         stage_ids = discover_stages(args.stages)
         stages = {sid: load_stage(sid) for sid in stage_ids}
     summon_pair = parse_summon_pair(args.summon_pair)
+    if summon_pair:
+        for st in stages.values():
+            st["own_contracts"] = [{"owner": summon_pair[0], "contract": summon_pair[1]}]
     pool_list = load_own_pool(args.own_file)
     pool = set(pool_list)
     if summon_pair:

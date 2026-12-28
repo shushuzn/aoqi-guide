@@ -1012,6 +1012,8 @@ def main(argv=None):
         pool = list(stage["own_pool"])
 
     summon_pair = parse_summon_pair(args.summon_pair)
+    if summon_pair:
+        stage["own_contracts"] = [{"owner": summon_pair[0], "contract": summon_pair[1]}]
     pool = ensure_summon_pair_pool(pool, rules, summon_pair)
     base_slots = args.slots if args.slots is not None else int(
         (stage.get("constraints") or {}).get("own_slots", 7))

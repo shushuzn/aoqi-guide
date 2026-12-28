@@ -101,6 +101,9 @@ def test_battle_log_observation_and_stage_draft():
     assert stage["battleLogEvidence"]["observedOwnCount"] == 1
     assert any(d["field"] == "enemy_panel.life" and d["sid"] == sid1 for d in diffs)
     assert any(d["field"] == "own_initial_vigour" and d["sid"] == "318832" for d in diffs)
+    stage_pair, _ = mod.build_stage_draft(ctx["stageId"], ctx, resolved, obs, own_obs,
+                                          log_br=br_first, summon_pair="318913:318832")
+    assert stage_pair["own_contracts"] == [{"owner": "318913", "contract": "318832"}]
     print("  ok  服务端日志敌阵观测与关卡草稿生成")
 
 
@@ -332,6 +335,16 @@ def test_official_rule_parse_and_apply():
     assert stage_soul["rule"]["soul_skills_sids"] == ["318792"]
     assert stage_soul["rule"]["stats_add"] == {"pa": 400000, "ma": 400000, "pd": 200000, "md": 200000}
     assert stage_soul["rule"]["unmodeled_effects"] == []
+    # 控制特训：我方打出无法行动效果时秒杀对手（地图5节点43第3小关）
+    ctrl = mod.parse_official_rule_text(
+        "1.需1个大回合击杀所有敌人\n2.我方打出无法行动效果时，秒杀对手\n3.推荐使用伏妖和拥有无法行动效果的精灵出战")
+    assert ctrl["stun_kill_sides"] == ["A"]
+    assert [c["kind"] for c in ctrl["clauses"]] == ["kill_all_rounds", "stun_kill", "recommendation"]
+    assert ctrl["unmodeled_effects"] == []
+    stage_ctrl = {}
+    mod.apply_official_rule_to_stage(stage_ctrl, {"mapId": 5, "nodeId": 43, "levelIndex": 3}, [])
+    assert stage_ctrl["rule"]["stun_kill_sides"] == ["A"]
+    assert stage_ctrl["rule"]["unmodeled_effects"] == []
     mixed = mod.parse_official_rule_text("1.敌方血量极高，受到克制伤害后立即死亡，需1个大回合内击杀所有敌人")
     assert mixed["win_condition"]["rounds"] == 1
     assert len(mixed["unmodeled_effects"]) == 1 and "立即死亡" in mixed["unmodeled_effects"][0]["text"]

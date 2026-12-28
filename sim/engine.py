@@ -272,6 +272,16 @@ class Battle:
             "A": [u for u in self.units if u.side == "A"],
             "B": [u for u in self.units if u.side == "B"],
         }
+        # 己方契约兽：进场最大生命 +30%（面板覆盖与关卡倍率之后、战前光环之前）。
+        for spec in (self.stage.get("own_contracts") or []):
+            csid = str(spec.get("contract", ""))
+            if not csid:
+                continue
+            for cu in self.by_side["A"]:
+                if cu.sid == csid:
+                    cu.st["life"] = cu.st["life"] * 1.3
+                    cu.base_life = cu.st["life"]
+                    cu.hp = cu.st["life"]
         # 神使 / 契约伴随单位：不被选中、不进入常规行动队列；拥有者出手后跟随出手1次
         self.contracts_by_owner: dict = {}
         for spec in (self.stage.get("enemy_contracts") or []):
@@ -1316,12 +1326,16 @@ class Battle:
         elif kind == "stun":
             # `n` 在 who 选择里是目标个数；`turns` 为每个目标叠加的无法行动次数（不写按 n）
             # [灵力枷锁] 属灵初负面，标准被动不免疫；仅原文明确「免疫无法行动效果」的精灵免疫。
+            kill_sides = {str(x).upper() for x in ((self.stage.get("rule") or {}).get("stun_kill_sides") or [])}
             for t in targets:
                 if t.immune_unstoppable:
                     self._log(f"R{self.round} {t.name}[{t.side}] 免疫无法行动")
                     continue
                 t.stun += int(op.get("turns", op.get("n", 1)))
                 self._on_stunned(t)
+                if t.alive and t.side != unit.side and unit.side in kill_sides:
+                    self._log(f"R{self.round} 关卡规则：{unit.name}[{unit.side}] 打出无法行动，秒杀 {t.name}[{t.side}]")
+                    self._kill(t, killer=unit)
         elif kind == "break_armor":
             # [崩甲]：每层超物防、超魔防 -10%，最多 6 层（永久）
             add = int(op.get("add", op.get("n", 1)))

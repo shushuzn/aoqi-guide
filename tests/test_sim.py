@@ -488,6 +488,39 @@ def main() -> int:
           abs(dst.mod_sum("taken", bcap.round) - 1.5) < 1e-9,
           f"taken={dst.mod_sum('taken', bcap.round)}")
 
+    # 关卡规则：我方打出无法行动时秒杀对手（仅对生效的 stun 目标；免疫者不触发）
+    bsk = Battle(rules, {"rule": {"type": "newbietraining", "stun_kill_sides": ["A"]}},
+                 [(0, "318831")], [(4, "321760")])
+    ask = bsk.by_side["A"][0]
+    bsk_target = bsk.by_side["B"][0]
+    tank(ask)
+    tank(bsk_target)
+    bsk._do_op({"op": "stun", "who": "target", "turns": 1}, ask, {"target": bsk_target}, "test")
+    check("关卡规则: 我方施加无法行动时秒杀对手",
+          (not bsk_target.alive) and bsk_target.hp == 0,
+          f"alive={bsk_target.alive} hp={bsk_target.hp} stun={bsk_target.stun}")
+    bsk2 = Battle(rules, {"rule": {"type": "newbietraining", "stun_kill_sides": ["A"]}},
+                  [(0, "318831")], [(4, "321760")])
+    ask2 = bsk2.by_side["A"][0]
+    bsk_immune = bsk2.by_side["B"][0]
+    tank(ask2)
+    tank(bsk_immune)
+    bsk_immune.immune_unstoppable = True
+    bsk2._do_op({"op": "stun", "who": "target", "turns": 1}, ask2, {"target": bsk_immune}, "test")
+    check("关卡规则: 无法行动被免疫时不触发秒杀",
+          bsk_immune.alive and bsk_immune.hp == bsk_immune.max_hp and bsk_immune.stun == 0,
+          f"alive={bsk_immune.alive} hp={bsk_immune.hp} stun={bsk_immune.stun}")
+
+    # 己方契约兽：面板生命进场 +30%（召唤师本体不叠加）
+    bcb = Battle(rules, {"own_panel": {"318832": {"life": 100000}, "318913": {"life": 100000}},
+                         "own_contracts": [{"owner": "318913", "contract": "318832"}]},
+                 [(0, "318832"), (2, "318913")], [(4, "321760")])
+    cbm = [u for u in bcb.by_side["A"] if u.sid == "318832"][0]
+    cbo = [u for u in bcb.by_side["A"] if u.sid == "318913"][0]
+    check("契约兽进场生命+30%", abs(cbm.max_hp - 130000) < 1e-6,
+          f"contract={cbm.max_hp} owner={cbo.max_hp}")
+    check("契约召唤师生命不叠加", abs(cbo.max_hp - 100000) < 1e-6, str(cbo.max_hp))
+
     # 关卡级最大回合与超时判负（逐梦之途 Boss：15回合未击败判B胜）
     btimeout = Battle(rules, {"rule": {"type": "newbietraining", "max_rounds": 1,
                                         "timeout_winner": "B"}},

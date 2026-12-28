@@ -492,6 +492,7 @@ def parse_official_rule_text(raw_text: Any) -> dict[str, Any]:
 
     - “需 N 个大回合（内）击杀所有敌人/胜利” → win_condition + round_start_winner；
     - “击杀所有敌人即可获胜” → eliminate_all；
+    - “我方/敌方打出无法行动效果时，秒杀对手” → stun_kill_sides；
     - “X职业双攻和双防提升 P%/倍”有明确数值时 → role_stat_buffs；
       仅写“大幅提升”无倍率时列入 unmodeled_effects，不臆造倍率；
     - 推荐/建议类条款只作提示，不计入模拟规则；其余无法建模的条款全部列入
@@ -502,9 +503,11 @@ def parse_official_rule_text(raw_text: Any) -> dict[str, Any]:
     unmodeled: list[dict[str, Any]] = []
     role_buffs: list[dict[str, Any]] = []
     soul_buffs: list[dict[str, Any]] = []
+    stun_kill_sides: list[str] = []
     win_condition: dict[str, Any] | None = None
     if not text:
-        return {"text": "", "win_condition": None, "role_stat_buffs": [], "soul_skill_buffs": [], "unmodeled_effects": [], "clauses": []}
+        return {"text": "", "win_condition": None, "role_stat_buffs": [], "soul_skill_buffs": [],
+                "stun_kill_sides": [], "unmodeled_effects": [], "clauses": []}
     role_stat_map = {"双攻和双防": ["pa", "ma", "pd", "md"], "双攻": ["pa", "ma"], "双防": ["pd", "md"]}
     advice_markers = ("推荐", "建议", "通关推荐", "战斗技巧")
     for raw_line in text.splitlines():
@@ -531,6 +534,15 @@ def parse_official_rule_text(raw_text: Any) -> dict[str, Any]:
             win_condition = {"type": "eliminate_all", "rounds": None, "text": m2.group(0)}
             clauses.append({"text": m2.group(0), "kind": "eliminate_all", "modeled": True})
             body = body[m2.end():].strip(" ，；;。")
+            if not body:
+                continue
+        m_stun = re.search(r"(我方|敌方)打出无法行动效果时[，,]?\s*秒杀(?:对手|目标)", body)
+        if m_stun:
+            side = "A" if m_stun.group(1) == "我方" else "B"
+            if side not in stun_kill_sides:
+                stun_kill_sides.append(side)
+            clauses.append({"text": m_stun.group(0), "kind": "stun_kill", "modeled": True, "side": side})
+            body = (body[:m_stun.start()] + body[m_stun.end():]).strip(" ，；;。")
             if not body:
                 continue
         m_soul = re.search(r"己阵生效(.+?)通灵技时", body)
@@ -584,6 +596,7 @@ def parse_official_rule_text(raw_text: Any) -> dict[str, Any]:
         "win_condition": win_condition,
         "role_stat_buffs": role_buffs,
         "soul_skill_buffs": soul_buffs,
+        "stun_kill_sides": stun_kill_sides,
         "unmodeled_effects": unmodeled,
         "clauses": clauses,
     }
@@ -644,6 +657,12 @@ def apply_official_rule_to_stage(
             rule.pop("round_start_winner_source", None)
     if parsed.get("role_stat_buffs"):
         set_field("role_stat_buffs", parsed["role_stat_buffs"], source)
+    if parsed.get("stun_kill_sides"):
+        set_field("stun_kill_sides", sorted(parsed["stun_kill_sides"]), source)
+    elif "stun_kill_sides" in rule:
+        diffs.append({"sid": None, "field": "rule.stun_kill_sides", "before": rule.get("stun_kill_sides"),
+                      "after": None, "source": source})
+        rule.pop("stun_kill_sides", None)
     soul_buffs = parsed.get("soul_skill_buffs") or []
     if soul_buffs:
         model_sids: list[str] = []
@@ -686,6 +705,7 @@ def build_stage_draft(
     log_obs: dict[str, Any],
     own_obs: dict[str, Any] | None = None,
     log_br: dict[str, Any] | None = None,
+    summon_pair: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """用敌队配置 + 服务端日志生成可被 sim/solve.py 读取的最小关卡草稿。"""
     obs_by_race = {str(u.get("raceId")): u for u in log_obs.get("units") or [] if u.get("raceId") is not None}
@@ -766,6 +786,9 @@ def build_stage_draft(
         "own_initial_vigour": own_initial_vigour,
         "enemy_initial_vigour": enemy_initial_vigour,
         "constraints": {"max_soul_masters": 1, "own_slots": 6},
+        **({"own_contracts": [{"owner": summon_pair.split(":", 1)[0].strip(),
+                              "contract": summon_pair.split(":", 1)[1].strip()}]}
+           if isinstance(summon_pair, str) and ":" in summon_pair else {}),
         "battleLogEvidence": {
             "found": bool(log_obs.get("found")),
             "battleId": log_obs.get("battleId"),
@@ -787,6 +810,7 @@ def calibrate_existing_stage(
     log_obs: dict[str, Any],
     own_obs: dict[str, Any] | None = None,
     log_br: dict[str, Any] | None = None,
+    summon_pair: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """把服务器日志中可观测到的站位/生命/初始气势/行动节奏合并到已有本地关卡副本。"""
     out = json.loads(json.dumps(stage, ensure_ascii=False))
@@ -1540,7 +1564,8 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         if enemy_units and log_obs.get("found"):
             stage, calibration_diffs = calibrate_existing_stage(stage, enemy_units, log_obs, own_obs, log_br=br)
     else:
-        stage, calibration_diffs = build_stage_draft(stage_id, ctx, enemy_units, log_obs, own_obs, log_br=br)
+        stage, calibration_diffs = build_stage_draft(stage_id, ctx, enemy_units, log_obs, own_obs, log_br=br,
+                                                    summon_pair=getattr(args, "summon_pair", None))
         stage_source = "server-log-draft"
     if enemy_units and log_obs.get("found"):
         stage, life_diffs = align_enemy_panel_life_with_battle_start(stage, log_obs, enemy_units)
