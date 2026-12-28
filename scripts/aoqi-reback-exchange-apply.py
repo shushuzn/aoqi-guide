@@ -1057,6 +1057,102 @@ def dirty_worktree_files(repo_root: str = REPO) -> list[str]:
     return [line for line in proc.stdout.splitlines() if line.strip()]
 
 
+def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, goods_map,
+                             pet_id, pet_race, qty, args, refresh_mod, out_path):
+    """在当前快照上规划并执行一个目标，返回 (plan, owned_refresh, apply_error, outcomes)。"""
+    plan = plan_items(items, meta_map, evo_config, snapshot, goods_map,
+                      target_pet_id=pet_id, target_pet_race=pet_race, qty=qty)
+    if snapshot.get("errors") or not snapshot.get("ok"):
+        plan["canApply"] = False
+        plan["errors"].extend(f"snapshot: {x}" for x in (snapshot.get("errors") or ["exchange getInfo failed"]))
+    owned_refresh = None
+    apply_error = None
+    if args.apply and plan.get("canApply"):
+        try:
+            owned_refresh = refresh_mod.refresh_owned_from_snapshot(
+                snapshot, out_path=args.owned_out, source="aoqi-reback-exchange-apply prewrite",
+            )
+            refresh_mod.require_refresh_ok(owned_refresh, "回归兑换/进化")
+        except refresh_mod.RefreshError as e:
+            owned_refresh = {"ok": False, "error": str(e)}
+            plan["canApply"] = False
+            apply_error = f"写前拥有精灵刷新失败，未发送任何写请求：{e}"
+    elif args.apply and not plan.get("canApply"):
+        apply_error = "计划不可执行（存在错误或阻断项），未发送任何写请求"
+    outcomes: list[dict[str, Any]] = []
+    if args.apply and plan.get("canApply"):
+        for row in plan["items"]:
+            item_out: dict[str, Any] = {
+                "index": row["index"], "name": row.get("name"),
+                "action": row.get("action"), "exchange": None, "move": None, "evolve": None,
+                "verified": False, "errors": [],
+            }
+            surface = f"兑换：{row.get('name')}"
+            if row.get("kind") == "CommonEnhancePrize" and row.get("pet"):
+                surface += f"→{row['pet'].get('name')}[{row['pet'].get('raceId')}]"
+            if int(row.get("qty") or 1) > 1:
+                surface += f"×{row['qty']}"
+            guard_step(args.task, surface)
+            ex = client.eval(build_exchange_js(row, args.wait_ms, args.throttle_ms))
+            item_out["exchange"] = ex
+            item_out["errors"].extend(x for x in (ex.get("errors") or []))
+            if not ex.get("ok"):
+                outcomes.append(item_out)
+                break
+            if row.get("action") == "exchange_then_evolve":
+                if row.get("needsMoveToBag"):
+                    guard_step(args.task, f"确定：{row.get('name')}进化")
+                    mv = client.eval(build_move_js(int(row["pi"]), args.wait_ms, args.throttle_ms))
+                    item_out["move"] = mv
+                    item_out["errors"].extend(x for x in (mv.get("errors") or []))
+                    if not mv.get("ok"):
+                        outcomes.append(item_out)
+                        break
+                else:
+                    guard_step(args.task, f"确定：{row.get('name')}进化")
+                ev = client.eval(build_evolve_js(int(row["pi"]), int(row["prereqRaceId"]),
+                                                 int(row["ri"]), int(row["evi"]),
+                                                 args.wait_ms, args.throttle_ms))
+                item_out["evolve"] = ev
+                item_out["errors"].extend(x for x in (ev.get("errors") or []))
+                if not ev.get("ok"):
+                    outcomes.append(item_out)
+                    break
+                item_out["verified"] = True
+            elif row.get("exchangeType") == "PetGain":
+                guard_step(args.task, f"确定：{row.get('name')}兑换完成")
+                verify_snap = client.eval(build_read_js(args.wait_ms))
+                item_out["verifySnapshot"] = {
+                    "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
+                    "targetOwned": any(int(p.get("raceId") or 0) == int(row["ri"])
+                                       for p in (verify_snap.get("pets") or [])),
+                }
+                if item_out["verifySnapshot"]["targetOwned"]:
+                    item_out["verified"] = True
+                else:
+                    item_out["errors"].append("回读背包/仓库未找到目标精灵")
+            else:
+                guard_step(args.task, f"确定：{row.get('name')}兑换完成")
+                verify_snap = client.eval(build_read_js(args.wait_ms))
+                raw_after = verify_snap.get("exchangeRaw") or {}
+                st_after = item_state(raw_after, int(row["index"]))
+                before_tl = int((row.get("shopState") or {}).get("tl") or 0)
+                target_tl = before_tl + int(row.get("qty") or 1)
+                item_out["verifySnapshot"] = {
+                    "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
+                    "shopStateAfter": st_after, "targetTl": target_tl,
+                }
+                if st_after["tl"] >= target_tl:
+                    item_out["verified"] = True
+                else:
+                    item_out["errors"].append(
+                        f"回读商店限购计数未增加：{before_tl} -> {st_after['tl']}，期望至少 {target_tl}")
+            outcomes.append(item_out)
+            if item_out["errors"]:
+                break
+    return plan, owned_refresh, apply_error, outcomes
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="回归兑换商店精灵兑换+进化接口包装（默认只读预览，--apply 才写入）")
     grp = ap.add_mutually_exclusive_group()
@@ -1067,6 +1163,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--qty", type=int, default=1, help="BatchMaterial 商品兑换数量（默认 1；精灵与 CommonEnhancePrize 只能为 1）")
     ap.add_argument("--pet-id", type=int, default=0, help="CommonEnhancePrize 目标精灵实例 id（必须在背包）")
     ap.add_argument("--pet-race", type=int, default=0, help="CommonEnhancePrize 目标精灵 raceId（背包唯一实例时可用）")
+    ap.add_argument("--pet-ids", default="", help="批量 CommonEnhancePrize 目标精灵实例 id，逗号分隔；同一浏览器会话逐个兑换")
     ap.add_argument("--apply", action="store_true", help="实际发送兑换与进化写请求；不传时只读预览")
     ap.add_argument("--task", help="--apply 必填：已批准的 kind:select 任务契约路径（仓库外）")
     ap.add_argument("--user-said", help="--apply 必填：用户明确确认方案的原话")
@@ -1087,6 +1184,14 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--qty 必须为正整数")
     if args.pet_id and args.pet_race:
         raise SystemExit("--pet-id 与 --pet-race 只能提供其中一个")
+    try:
+        batch_pet_ids = [int(x.strip()) for x in str(args.pet_ids or "").split(",") if x.strip()]
+    except ValueError:
+        raise SystemExit("--pet-ids 必须是逗号分隔的精灵实例 id")
+    if batch_pet_ids and (args.pet_id or args.pet_race):
+        raise SystemExit("--pet-ids 不能与 --pet-id/--pet-race 同时使用")
+    if batch_pet_ids and len(items) != 1:
+        raise SystemExit("--pet-ids 批量模式一次只能指定一个 --items 商品")
     if args.apply:
         if not str(args.user_said or "").strip():
             raise SystemExit("--apply 必须提供 --user-said（用户明确确认方案的原话）")
@@ -1119,108 +1224,60 @@ def main(argv: list[str] | None = None) -> int:
     }
     final_status = False
     with client:
-        snapshot = client.eval(build_read_js(args.wait_ms))
-        result["snapshot"] = {
-            "ok": snapshot.get("ok"), "errors": snapshot.get("errors") or [],
-            "packCount": snapshot.get("packCount"), "capacity": snapshot.get("capacity"),
-            "petCount": len(snapshot.get("pets") or []),
-            "currencies": parse_currencies(snapshot.get("exchangeRaw") or {}),
-            "exchangeRaw": snapshot.get("exchangeRaw"),
-        }
-        plan = plan_items(items, meta_map, evo_config, snapshot, goods_map,
-                          target_pet_id=args.pet_id or 0, target_pet_race=args.pet_race or 0,
-                          qty=args.qty)
-        result["plan"] = plan
-        if snapshot.get("errors") or not snapshot.get("ok"):
-            plan["canApply"] = False
-            plan["errors"].extend(f"snapshot: {x}" for x in (snapshot.get("errors") or ["exchange getInfo failed"]))
-        owned_refresh = None
-        if args.apply and plan.get("canApply"):
-            try:
-                owned_refresh = refresh_mod.refresh_owned_from_snapshot(
-                    snapshot, out_path=args.owned_out, source="aoqi-reback-exchange-apply prewrite",
-                )
-                refresh_mod.require_refresh_ok(owned_refresh, "回归兑换/进化")
-            except refresh_mod.RefreshError as e:
-                owned_refresh = {"ok": False, "error": str(e)}
-                plan["canApply"] = False
-                result["applyError"] = f"写前拥有精灵刷新失败，未发送任何写请求：{e}"
-        elif args.apply and not plan.get("canApply"):
-            result["applyError"] = "计划不可执行（存在错误或阻断项），未发送任何写请求"
-        result["ownedRefresh"] = owned_refresh
-
-        outcomes: list[dict[str, Any]] = []
-        if args.apply and plan.get("canApply"):
-            # 具体每步写前仍由 JS 与 gate 校验；发送后逐笔回读校验
-            for row in plan["items"]:
-                item_out: dict[str, Any] = {
-                    "index": row["index"], "name": row.get("name"),
-                    "action": row.get("action"), "exchange": None, "move": None, "evolve": None,
-                    "verified": False, "errors": [],
+        if batch_pet_ids:
+            result["batches"] = []
+            all_outcomes: list[dict[str, Any]] = []
+            batch_ok = True
+            for pid in batch_pet_ids:
+                snapshot = client.eval(build_read_js(args.wait_ms))
+                plan_b, owned_b, apply_err_b, outcomes_b = execute_plan_on_snapshot(
+                    client, snapshot, items, meta_map, evo_config, goods_map,
+                    pid, 0, args.qty, args, refresh_mod, out_path)
+                batch_entry = {
+                    "petId": pid,
+                    "snapshot": {
+                        "ok": snapshot.get("ok"), "errors": snapshot.get("errors") or [],
+                        "packCount": snapshot.get("packCount"), "capacity": snapshot.get("capacity"),
+                        "petCount": len(snapshot.get("pets") or []),
+                        "currencies": parse_currencies(snapshot.get("exchangeRaw") or {}),
+                    },
+                    "plan": plan_b, "ownedRefresh": owned_b, "outcomes": outcomes_b,
                 }
-                surface = f"兑换：{row.get('name')}"
-                if row.get("kind") == "CommonEnhancePrize" and row.get("pet"):
-                    surface += f"→{row['pet'].get('name')}[{row['pet'].get('raceId')}]"
-                if int(row.get("qty") or 1) > 1:
-                    surface += f"×{row['qty']}"
-                guard_step(args.task, surface)
-                ex = client.eval(build_exchange_js(row, args.wait_ms, args.throttle_ms))
-                item_out["exchange"] = ex
-                item_out["errors"].extend(x for x in (ex.get("errors") or []))
-                if not ex.get("ok"):
-                    outcomes.append(item_out)
-                    break
-                if row.get("action") == "exchange_then_evolve":
-                    if row.get("needsMoveToBag"):
-                        guard_step(args.task, f"确定：{row.get('name')}进化")
-                        mv = client.eval(build_move_js(int(row["pi"]), args.wait_ms, args.throttle_ms))
-                        item_out["move"] = mv
-                        item_out["errors"].extend(x for x in (mv.get("errors") or []))
-                        if not mv.get("ok"):
-                            outcomes.append(item_out)
-                            break
-                    else:
-                        guard_step(args.task, f"确定：{row.get('name')}进化")
-                    ev = client.eval(build_evolve_js(int(row["pi"]), int(row["prereqRaceId"]),
-                                                     int(row["ri"]), int(row["evi"]),
-                                                     args.wait_ms, args.throttle_ms))
-                    item_out["evolve"] = ev
-                    item_out["errors"].extend(x for x in (ev.get("errors") or []))
-                    if not ev.get("ok"):
-                        outcomes.append(item_out)
-                        break
-                    item_out["verified"] = True
-                elif row.get("exchangeType") == "PetGain":
-                    # PetGain：回读目标精灵已出现（兑换后 exchange 已校验 pv.po/pg；这里再确认快照）
-                    guard_step(args.task, f"确定：{row.get('name')}兑换完成")
-                    verify_snap = client.eval(build_read_js(args.wait_ms))
-                    item_out["verifySnapshot"] = {
-                        "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
-                        "targetOwned": any(int(p.get("raceId") or 0) == int(row["ri"])
-                                           for p in (verify_snap.get("pets") or [])),
-                    }
-                    if item_out["verifySnapshot"]["targetOwned"]:
-                        item_out["verified"] = True
-                    else:
-                        item_out["errors"].append("回读背包/仓库未找到目标精灵")
+                if apply_err_b:
+                    batch_entry["applyError"] = apply_err_b
+                result["batches"].append(batch_entry)
+                if args.apply and plan_b.get("canApply"):
+                    for o in outcomes_b:
+                        o["petId"] = pid
+                        all_outcomes.append(o)
+                    ok_b = bool(outcomes_b) and len(outcomes_b) == len(plan_b["items"]) and all(o.get("verified") for o in outcomes_b)
                 else:
-                    # BatchMaterial / CommonEnhancePrize：回读商店限购计数确认本笔已入账
-                    guard_step(args.task, f"确定：{row.get('name')}兑换完成")
-                    verify_snap = client.eval(build_read_js(args.wait_ms))
-                    raw_after = verify_snap.get("exchangeRaw") or {}
-                    st_after = item_state(raw_after, int(row["index"]))
-                    before_tl = int((row.get("shopState") or {}).get("tl") or 0)
-                    target_tl = before_tl + int(row.get("qty") or 1)
-                    item_out["verifySnapshot"] = {
-                        "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
-                        "shopStateAfter": st_after, "targetTl": target_tl,
-                    }
-                    if st_after["tl"] >= target_tl:
-                        item_out["verified"] = True
-                    else:
-                        item_out["errors"].append(f"回读商店限购计数未增加：{before_tl} -> {st_after['tl']}，期望至少 {target_tl}")
-                outcomes.append(item_out)
-        result["outcomes"] = outcomes
+                    ok_b = bool(plan_b.get("canApply")) if not args.apply else False
+                if not ok_b:
+                    batch_ok = False
+                    if apply_err_b:
+                        result["applyError"] = apply_err_b
+                    break
+            result["outcomes"] = all_outcomes
+            plan = {"canApply": batch_ok}
+            outcomes = all_outcomes
+        else:
+            snapshot = client.eval(build_read_js(args.wait_ms))
+            result["snapshot"] = {
+                "ok": snapshot.get("ok"), "errors": snapshot.get("errors") or [],
+                "packCount": snapshot.get("packCount"), "capacity": snapshot.get("capacity"),
+                "petCount": len(snapshot.get("pets") or []),
+                "currencies": parse_currencies(snapshot.get("exchangeRaw") or {}),
+                "exchangeRaw": snapshot.get("exchangeRaw"),
+            }
+            plan, owned_refresh, apply_error, outcomes = execute_plan_on_snapshot(
+                client, snapshot, items, meta_map, evo_config, goods_map,
+                args.pet_id or 0, args.pet_race or 0, args.qty, args, refresh_mod, out_path)
+            result["plan"] = plan
+            if apply_error:
+                result["applyError"] = apply_error
+            result["ownedRefresh"] = owned_refresh
+            result["outcomes"] = outcomes
 
         # 无论中途是否失败，都回读兑换商店与背包/仓库，并刷新拥有缓存避免“超时但实际成功”误判
         after_snapshot = client.eval(build_read_js(args.wait_ms))
@@ -1240,7 +1297,9 @@ def main(argv: list[str] | None = None) -> int:
             except refresh_mod.RefreshError as e:
                 result["ownedRefreshAfter"] = {"ok": False, "error": str(e)}
 
-    if args.apply:
+    if batch_pet_ids:
+        final_status = bool(plan.get("canApply") and not result.get("applyError"))
+    elif args.apply:
         final_status = bool(
             plan.get("canApply") and not result.get("applyError")
             and len(outcomes) == len(plan["items"]) and all(o.get("verified") for o in outcomes)
@@ -1269,7 +1328,7 @@ def main(argv: list[str] | None = None) -> int:
              "errors": o.get("errors")} for o in outcomes
         ],
         "errors": list(plan.get("errors") or []) + ([result.get("applyError")] if result.get("applyError") else []),
-        "ownedRefresh": owned_refresh,
+        "ownedRefresh": result.get("ownedRefresh"),
     }
     print(json.dumps(summary, ensure_ascii=False))
     return 0 if final_status else 2

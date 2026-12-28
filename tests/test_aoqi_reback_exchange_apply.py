@@ -252,6 +252,18 @@ class PlanTests(unittest.TestCase):
             self.assertNotEqual(proc2.returncode, 0)
             self.assertIn("--task", proc2.stderr + proc2.stdout)
 
+    def test_batch_pet_ids_validation(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "out.json")
+            p1 = subprocess.run([sys.executable, SCRIPT, "--items", "154", "--pet-ids", "1,2", "--pet-id", "3", "--out", out],
+                                capture_output=True, text=True)
+            self.assertNotEqual(p1.returncode, 0)
+            self.assertIn("--pet-ids 不能与 --pet-id/--pet-race 同时使用", p1.stderr + p1.stdout)
+            p2 = subprocess.run([sys.executable, SCRIPT, "--items", "151,152", "--pet-ids", "1,2", "--out", out],
+                                capture_output=True, text=True)
+            self.assertNotEqual(p2.returncode, 0)
+            self.assertIn("--pet-ids 批量模式一次只能指定一个 --items 商品", p2.stderr + p2.stdout)
+
     def test_dirty_worktree_files_blocks_mixed_command(self):
         with tempfile.TemporaryDirectory() as td:
             subprocess.run(["git", "init", "-q"], cwd=td, check=True)
