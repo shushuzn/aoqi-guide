@@ -67,6 +67,51 @@ from stargod import (
 
 CELLS = tuple(range(9))
 ENUM_LIMIT = 400          # 候选配置超过这个数就不逐个枚举，改走「换人+换位」爬山
+SUMMON_PAIR_CELLS = (1, 2)  # 契约配对固定格：cell1=召唤师(2号位)，cell2=契约兽(3号位)
+
+
+def parse_summon_pair(spec: str | None) -> tuple[str, str] | None:
+    """解析 --summon-pair 召唤师sid:契约兽sid；两者必须是不同模型 sid。"""
+    if not spec:
+        return None
+    parts = [x.strip() for x in str(spec).split(":")]
+    if len(parts) != 2 or not all(parts) or parts[0] == parts[1]:
+        raise SystemExit("--summon-pair 格式应为 召唤师sid:契约兽sid（例如 OWNER_SID:CONTRACT_SID）")
+    return parts[0], parts[1]
+
+
+def pair_locked_cells(summon_pair) -> set[int]:
+    return set(SUMMON_PAIR_CELLS) if summon_pair else set()
+
+
+def ensure_summon_pair_pool(pool: list[str], rules: dict, summon_pair) -> list[str]:
+    """校验配对模型并确保契约兽进入本次候选池（账号候选池会排除契约兽）。"""
+    if not summon_pair:
+        return pool
+    owner, contract = summon_pair
+    sp = rules["spirits"]
+    for sid, label in ((owner, "召唤师"), (contract, "契约兽")):
+        if sid not in sp:
+            raise SystemExit(f"配对{label} {sid} 在规则文件里不存在")
+        if not (sp[sid].get("normal") and sp[sid].get("super")):
+            raise SystemExit(f"配对{label} {sid}（{sp[sid]['name']}）没有可用普攻/超杀模型，不能参战")
+    if owner not in pool:
+        raise SystemExit(f"配对召唤师 {owner}（{sp[owner]['name']}）不在候选池里")
+    out = list(pool)
+    if contract not in out:
+        out.append(contract)
+    return out
+
+
+def with_pair_lock(state, summon_pair):
+    """把状态里的召唤师/契约兽固定到 cell1/cell2；不合法的外部状态返回 None。"""
+    if not summon_pair:
+        return tuple(sorted(state))
+    owner, contract = summon_pair
+    cell_of = {s: c for c, s in state}
+    if cell_of.get(owner) != 1 or cell_of.get(contract) != 2:
+        return None
+    return tuple(sorted(state))
 
 
 def soul_master_count(rules: dict, sids) -> int:
@@ -144,15 +189,30 @@ def validate_pool(rules: dict, pool: list[str], slots: int) -> None:
 # ---------------------------------------------------------------------------
 # 候选配置 / 邻居
 # ---------------------------------------------------------------------------
-def make_configs(rules: dict, stage: dict, pool=None, slots=None) -> list[dict]:
+def make_configs(rules: dict, stage: dict, pool=None, slots=None, summon_pair=None) -> list[dict]:
     """候选配置：{tag, sids, attr_override}。attr_variants 来自 stage。"""
     pool = list(pool if pool is not None else stage["own_pool"])
     if slots is None:
-        slots = int((stage.get("constraints") or {}).get("own_slots", 7))
+        slots = int((stage.get("constraints") or {}).get("own_slots", 7)) + (1 if summon_pair else 0)
+    if summon_pair:
+        slots = int(slots)
+        if slots < 2:
+            raise SystemExit("契约配对至少需要 2 个上阵位（召唤师+契约兽）")
+        owner, contract = summon_pair
+        if owner not in pool or contract not in pool:
+            raise SystemExit("契约配对的召唤师与契约兽必须同时在候选池")
+        if slots - 2 > len(pool) - 2:
+            raise SystemExit(f"候选池除契约对外只有 {len(pool) - 2} 只，不够填满 {slots} 个上阵位")
+        rest = [s for s in pool if s not in (owner, contract)]
+        combos = itertools.combinations(rest, slots - 2)
+        # 召唤师/契约兽固定计入，后续状态构造把它们锁在 cell1/cell2。
+        combos = [(owner, contract, *c) for c in combos]
+    else:
+        combos = itertools.combinations(pool, slots)
     max_sm = int((stage.get("constraints") or {}).get("max_soul_masters", 1))
     variants = stage.get("attr_variants") or {}
     out = []
-    for combo in itertools.combinations(pool, slots):
+    for combo in combos:
         if soul_master_count(rules, combo) > max_sm:
             continue
         vids = [s for s in combo if variants.get(s)]
@@ -171,35 +231,48 @@ def state_from_sids(sids, cells) -> tuple:
     return tuple(sorted(zip(cells, sids)))
 
 
-def neighbours(state: tuple) -> list[tuple]:
-    """交换两个已占格（21） + 把一个精灵挪到空格（14）。"""
+def neighbours(state: tuple, summon_pair=None) -> list[tuple]:
+    """交换两个已占格（21） + 把一个精灵挪到空格（14）；契约配对格与配对 sid 不参与移动。"""
+    locked_cells = pair_locked_cells(summon_pair)
+    locked_sids = set(summon_pair) if summon_pair else set()
     cells = [c for c, _ in state]
     occ = set(cells)
     free = [c for c in CELLS if c not in occ]
     out = []
     n = len(state)
     for i in range(n):
+        ci, si = state[i]
+        if ci in locked_cells or si in locked_sids:
+            continue
         for j in range(i + 1, n):
+            cj, sj = state[j]
+            if cj in locked_cells or sj in locked_sids:
+                continue
             lst = list(state)
-            (ci, si), (cj, sj) = state[i], state[j]
             lst[i], lst[j] = (cj, si), (ci, sj)
             out.append(tuple(sorted(lst)))
     for i in range(n):
+        ci, si = state[i]
+        if ci in locked_cells or si in locked_sids:
+            continue
         for f in free:
             lst = list(state)
-            ci, si = state[i]
             lst[i] = (f, si)
             out.append(tuple(sorted(lst)))
     return out
 
 
-def pool_neighbours(state: tuple, pool, rules, max_sm: int) -> list[tuple]:
-    """大候选池：换位 + 挪空格 + 换人（把场上一只换成池里没上的另一只）。"""
-    out = list(neighbours(state))
+def pool_neighbours(state: tuple, pool, rules, max_sm: int, summon_pair=None) -> list[tuple]:
+    """大候选池：换位 + 挪空格 + 换人（把场上一只换成池里没上的另一只）；配对锁定。"""
+    out = list(neighbours(state, summon_pair=summon_pair))
+    locked_cells = pair_locked_cells(summon_pair)
+    locked_sids = set(summon_pair) if summon_pair else set()
     on_board = {s for _, s in state}
-    for i, (cell, _sid) in enumerate(state):
+    for i, (cell, sid) in enumerate(state):
+        if cell in locked_cells or sid in locked_sids:
+            continue
         for cand in pool:
-            if cand in on_board:
+            if cand in on_board or cand in locked_sids:
                 continue
             lst = list(state)
             lst[i] = (cell, cand)
@@ -289,22 +362,28 @@ def hill_climb(start: tuple, ev, neighbor_fn=None, max_steps: int = 80):
 
 
 def perturb_state(state: tuple, pool: list[str], rules: dict, max_sm: int,
-                  rng: random.Random, moves: int = 2) -> tuple:
-    """对局部最优做 2~3 步随机扰动（换位 / 换人），跳出当前平台盆地。"""
+                  rng: random.Random, moves: int = 2, summon_pair=None) -> tuple:
+    """对局部最优做 2~3 步随机扰动（换位 / 换人），跳出当前平台盆地；配对锁定。"""
     st = list(state)
+    locked_cells = pair_locked_cells(summon_pair)
+    locked_sids = set(summon_pair) if summon_pair else set()
     for _ in range(max(1, moves)):
-        if len(st) >= 2 and rng.random() < 0.35:
-            i, j = rng.sample(range(len(st)), 2)
+        free_idx = [i for i, (c, s) in enumerate(st)
+                    if c not in locked_cells and s not in locked_sids]
+        if len(free_idx) >= 2 and rng.random() < 0.35:
+            i, j = rng.sample(free_idx, 2)
             ci, si = st[i]
             cj, sj = st[j]
             st[i], st[j] = (ci, sj), (cj, si)
             st.sort()
             continue
+        if not free_idx:
+            continue
         on_board = {s for _, s in st}
-        off = [c for c in pool if c not in on_board]
+        off = [c for c in pool if c not in on_board and c not in locked_sids]
         if not off:
             continue
-        i = rng.randrange(len(st))
+        i = rng.choice(free_idx)
         for _try in range(30):
             cand = rng.choice(off)
             lst = list(st)
@@ -316,30 +395,44 @@ def perturb_state(state: tuple, pool: list[str], rules: dict, max_sm: int,
 
 
 def crossover_states(a: tuple, b: tuple, rules: dict, max_sm: int,
-                     rng: random.Random) -> tuple:
-    """两只局部最优个体交叉：保留 A 的站位框架，用 B 的不同精灵替换 1~2 个位置。"""
+                     rng: random.Random, summon_pair=None) -> tuple:
+    """两只局部最优个体交叉：保留 A 的站位框架，用 B 的不同精灵替换 1~2 个非锁定位置。"""
+    if summon_pair:
+        owner, contract = summon_pair
+        if with_pair_lock(a, summon_pair) is None or with_pair_lock(b, summon_pair) is None:
+            raise ValueError("交叉输入缺少契约配对锁定位置")
+        locked_cells = set(SUMMON_PAIR_CELLS)
+        locked_sids = {owner, contract}
+    else:
+        locked_cells, locked_sids = set(), set()
     keep = [s for _, s in a]
-    b_only = [s for _, s in b if s not in keep]
-    if not b_only:
-        return a
-    rng.shuffle(b_only)
-    for cand in b_only[:max(1, rng.randint(1, min(2, len(b_only))))]:
-        order = list(range(len(keep)))
-        rng.shuffle(order)
-        for i in order:
-            trial = list(keep)
-            trial[i] = cand
-            if soul_master_count(rules, trial) <= max_sm:
-                keep = trial
-                break
+    b_only = [s for _, s in b if s not in keep and s not in locked_sids]
+    if b_only:
+        rng.shuffle(b_only)
+        for cand in b_only[:max(1, rng.randint(1, min(2, len(b_only))))]:
+            order = [i for i, (c, s) in enumerate(a)
+                     if c not in locked_cells and s not in locked_sids]
+            rng.shuffle(order)
+            for i in order:
+                trial = list(keep)
+                trial[i] = cand
+                if soul_master_count(rules, trial) <= max_sm:
+                    keep = trial
+                    break
     cell_of = {s: c for c, s in a}
     pairs, used = [], set()
     for s in keep:
         c = cell_of.get(s)
-        if c is not None and c not in used:
+        if c is not None and c not in used and (c not in locked_cells or s in locked_sids):
             pairs.append((c, s))
             used.add(c)
-    free_cells = [c for c in CELLS if c not in used]
+    if summon_pair:
+        for s, c in ((owner, 1), (contract, 2)):
+            if s not in {x for _, x in pairs}:
+                pairs = [(cc, ss) for cc, ss in pairs if cc not in (1, 2)]
+                pairs.append((c, s))
+                used.add(c)
+    free_cells = [c for c in CELLS if c not in used and c not in locked_cells]
     rng.shuffle(free_cells)
     chosen = {s for _, s in pairs}
     for s in keep:
@@ -348,7 +441,17 @@ def crossover_states(a: tuple, b: tuple, rules: dict, max_sm: int,
     return tuple(sorted(pairs))
 
 
-def random_state(sids, rng) -> tuple:
+def random_state(sids, rng, summon_pair=None) -> tuple:
+    if summon_pair:
+        owner, contract = summon_pair
+        sids = list(sids)
+        if owner not in sids or contract not in sids:
+            raise ValueError("随机状态的精灵集合缺少契约配对")
+        rest = [s for s in sids if s not in (owner, contract)]
+        cells = rng.sample([c for c in CELLS if c not in SUMMON_PAIR_CELLS], len(rest))
+        pairs = [(1, owner), (2, contract)] + list(zip(cells, rest))
+        pairs.sort()
+        return tuple(pairs)
     cells = rng.sample(CELLS, len(sids))
     pairs = list(zip(cells, sids))
     rng.shuffle(pairs)
@@ -356,7 +459,17 @@ def random_state(sids, rng) -> tuple:
     return tuple(pairs)
 
 
-def random_feasible_state(pool, slots, rules, max_sm, rng) -> tuple:
+def random_feasible_state(pool, slots, rules, max_sm, rng, summon_pair=None) -> tuple:
+    if summon_pair:
+        owner, contract = summon_pair
+        rest_pool = [s for s in pool if s not in (owner, contract)]
+        if slots - 2 > len(rest_pool):
+            raise SystemExit("候选池里除契约对外不够填满上阵位")
+        for _ in range(1000):
+            sids = [owner, contract] + rng.sample(rest_pool, slots - 2)
+            if soul_master_count(rules, sids) <= max_sm:
+                return random_state(sids, rng, summon_pair=summon_pair)
+        raise SystemExit("候选池里找不到满足通灵师上限的随机组合")
     for _ in range(1000):
         sids = rng.sample(pool, slots)
         if soul_master_count(rules, sids) <= max_sm:
@@ -364,8 +477,13 @@ def random_feasible_state(pool, slots, rules, max_sm, rng) -> tuple:
     raise SystemExit("候选池里找不到满足通灵师上限的随机组合")
 
 
-def start_states_from_default(default_state: tuple, sids, slots, rng, restarts):
-    """起点：沿用截图站位（换下的人的位置让给新上的人）+ 若干随机起点。"""
+def start_states_from_default(default_state: tuple, sids, slots, rng, restarts,
+                              summon_pair=None):
+    """起点：沿用截图站位（换下的人的位置让给新上的人）+ 若干随机起点；配对时强制锁 2/3 号位。"""
+    if summon_pair:
+        starts = [random_state(sids, rng, summon_pair=summon_pair)
+                  for _ in range(restarts + 1)]
+        return starts
     cell_of = {s: c for c, s in default_state}
     free = [c for c in CELLS if c not in cell_of.values()]
     pairs = [(cell_of[s], s) for s in sids if s in cell_of]
@@ -804,7 +922,11 @@ def main(argv=None):
     ap.add_argument("--astrolabe-file", default=None, help="己方星轨配置 JSON：{sid: {selected: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--yuanhun-file", default=None, help="己方元魂等阶 JSON：{sid: {slots: [...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
     ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [[dealt/taken, 值], ...], chance: {...}}}（由 scripts/aoqi-sim-profile.py 导出）")
-    ap.add_argument("--slots", type=int, default=None, help="上阵数量，默认读 stage.constraints.own_slots")
+    ap.add_argument("--slots", type=int, default=None,
+                    help="上阵数量，默认读 stage.constraints.own_slots；传 --summon-pair 时默认在此基础上+1")
+    ap.add_argument("--summon-pair", default=None,
+                    help="契约配对：召唤师模型sid:契约兽模型sid（如 OWNER_SID:CONTRACT_SID）；"
+                         "固定 cell1=召唤师、cell2=契约兽，候选池缺契约兽时自动补入")
     ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul", "random", "column"])
     ap.add_argument("--restarts", type=int, default=8)
     ap.add_argument("--seed", type=int, default=7, help="搜索起点/扰动随机种子（不影响战斗掷骰）")
@@ -889,18 +1011,28 @@ def main(argv=None):
     else:
         pool = list(stage["own_pool"])
 
-    slots = args.slots if args.slots is not None else int(
+    summon_pair = parse_summon_pair(args.summon_pair)
+    pool = ensure_summon_pair_pool(pool, rules, summon_pair)
+    base_slots = args.slots if args.slots is not None else int(
         (stage.get("constraints") or {}).get("own_slots", 7))
+    slots = int(base_slots) + (1 if (summon_pair and args.slots is None) else 0)
+    if summon_pair and slots < 2:
+        raise SystemExit("--summon-pair 至少需要 2 个上阵位")
     max_sm = int((stage.get("constraints") or {}).get("max_soul_masters", 1))
     validate_pool(rules, pool, slots)
 
     default_state = tuple(sorted((e["cell"], e["sid"]) for e in stage.get("own_default") or []))
     if len(default_state) != slots or any(s not in pool for _, s in default_state):
         default_state = None
+    if default_state is not None and summon_pair:
+        default_state = with_pair_lock(default_state, summon_pair)
     rng = random.Random(args.seed)
     t0 = time.time()
 
-    n_combos = math.comb(len(pool), slots)
+    if summon_pair:
+        n_combos = math.comb(len(pool) - 2, slots - 2)
+    else:
+        n_combos = math.comb(len(pool), slots)
     n_variants = 1
     for s in pool:
         v = (stage.get("attr_variants") or {}).get(s)
@@ -916,15 +1048,25 @@ def main(argv=None):
         base = base_ev(default_state) if default_state else None
         if base is not None and not args.quiet:
             print(f"【基线】截图原阵：{fmt(base)}")
-        for cfg in make_configs(rules, stage, pool=pool, slots=slots):
+        for cfg in make_configs(rules, stage, pool=pool, slots=slots, summon_pair=summon_pair):
             ev = Evaluator(rules, stage, enemy, policy=args.policy,
                            attr_override=cfg["attr_override"], max_rounds=args.max_rounds,
                            battle_seed=args.battle_seed)
             sids = cfg["sids"]
             if default_state:
-                starts = start_states_from_default(default_state, sids, slots, rng, args.restarts)
+                starts = start_states_from_default(default_state, sids, slots, rng, args.restarts,
+                                                   summon_pair=summon_pair)
             else:
-                starts = [random_state(sids, rng) for _ in range(args.restarts + 1)]
+                starts = [random_state(sids, rng, summon_pair=summon_pair)
+                          for _ in range(args.restarts + 1)]
+            if summon_pair:
+                # random_state 保证配对锁定；这里再防御性校验，避免后续调参误放普通站位。
+                fixed_starts = []
+                for st in starts:
+                    st = with_pair_lock(st, summon_pair)
+                    if st is not None:
+                        fixed_starts.append(st)
+                starts = fixed_starts
             best_state, best_res = None, None
             for st in starts:
                 s, r = hill_climb(st, ev)
@@ -939,7 +1081,7 @@ def main(argv=None):
         # 大候选池：不做组合枚举，直接在池子上爬山（换人 / 换位 / 挪空格）
         ev = PoolEvaluator(rules, stage, enemy, policy=args.policy,
                            max_rounds=args.max_rounds, battle_seed=args.battle_seed)
-        nbr = lambda st: pool_neighbours(st, pool, rules, max_sm)  # noqa: E731
+        nbr = lambda st: pool_neighbours(st, pool, rules, max_sm, summon_pair=summon_pair)  # noqa: E731
         total_starts = max(1, args.restarts)
         best_state, best_res = None, None
         elites: list[tuple[tuple, dict]] = []
@@ -948,9 +1090,11 @@ def main(argv=None):
                 st = default_state
             elif best_state is not None and idx >= max(1, total_starts // 2):
                 # 后半程改用「局部最优 + 多步扰动」的迭代局部搜索，而不是纯随机重开
-                st = perturb_state(best_state, pool, rules, max_sm, rng, moves=2)
+                st = perturb_state(best_state, pool, rules, max_sm, rng, moves=2,
+                                   summon_pair=summon_pair)
             else:
-                st = random_feasible_state(pool, slots, rules, max_sm, rng)
+                st = random_feasible_state(pool, slots, rules, max_sm, rng,
+                                           summon_pair=summon_pair)
             s, r = hill_climb(st, ev, nbr)
             elites.append((s, r))
             if best_res is None or search_key(r) > search_key(best_res):
@@ -962,9 +1106,10 @@ def main(argv=None):
             for i in range(min(3, len(elites) - 1)):
                 a = elites[0][0]
                 b = elites[i + 1][0]
-                child = crossover_states(a, b, rules, max_sm, rng)
+                child = crossover_states(a, b, rules, max_sm, rng, summon_pair=summon_pair)
                 if child in seen:
-                    child = perturb_state(b, pool, rules, max_sm, rng, moves=2)
+                    child = perturb_state(b, pool, rules, max_sm, rng, moves=2,
+                                          summon_pair=summon_pair)
                 if child in seen:
                     continue
                 seen.add(child)
@@ -1214,6 +1359,11 @@ def main(argv=None):
             "restarts": args.restarts,
             "pool": pool,
             "slots": slots,
+            "summon_pair": (
+                {"owner": summon_pair[0], "contract": summon_pair[1],
+                 "cells": {"owner": 1, "contract": 2}}
+                if summon_pair else None
+            ),
             "profile": _profile_meta(args),
             "solution_found": verdict["solution_found"],
             "verdict": verdict["verdict"],

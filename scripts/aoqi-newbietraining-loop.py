@@ -95,6 +95,12 @@ def models_digest(models_dir: str) -> str:
     return h.hexdigest()
 
 
+def effective_slots(args: argparse.Namespace) -> int:
+    """闭环上阵数：--slots 为普通位上限（默认 6）；传契约配对时额外占一个召唤位。"""
+    base = int(args.slots) if getattr(args, "slots", None) else 6
+    return base + (1 if getattr(args, "summon_pair", None) else 0)
+
+
 def solve_cache_key(args: argparse.Namespace, stage_path: str) -> str:
     parts = {
         "stage": file_digest(stage_path),
@@ -105,7 +111,8 @@ def solve_cache_key(args: argparse.Namespace, stage_path: str) -> str:
         "yuanhun": file_digest(args.yuanhun_file),
         "effects": file_digest(args.effects_file),
         "models": models_digest(os.path.join(SIM_DIR, "models")),
-        "slots": args.slots, "restarts": args.restarts, "max_rounds": args.max_rounds,
+        "slots": effective_slots(args), "restarts": args.restarts, "max_rounds": args.max_rounds,
+        "summon_pair": getattr(args, "_summon_pair_sids", None),
         "battle_seed": args.battle_seed, "confirm_seeds": args.confirm_seeds,
         "top_k": args.top_k,
     }
@@ -113,23 +120,147 @@ def solve_cache_key(args: argparse.Namespace, stage_path: str) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def map_sids_to_pet_ids(lineup, owned_path: str, models_dir: str) -> tuple[list[tuple[int, int]], dict]:
-    """把求解得到的 [[cell, sid], ...] 按模型名称映射为背包实例 [[cell, petId], ...]。"""
+def parse_summon_pair_instances(spec: str | None) -> tuple[int, int] | None:
+    """解析账号契约配对：召唤师实例id:契约兽实例id（与 lineup --summon-pair 同口径）。"""
+    if not spec:
+        return None
+    parts = [x.strip() for x in str(spec).split(":")]
+    if len(parts) != 2 or not all(x.isdigit() for x in parts):
+        raise ValueError("--summon-pair 格式应为 召唤师实例id:契约兽实例id（例如 OWNER_PET_ID:CONTRACT_PET_ID）")
+    owner_id, contract_id = int(parts[0]), int(parts[1])
+    if owner_id <= 0 or contract_id <= 0 or owner_id == contract_id:
+        raise ValueError("--summon-pair 需要两个不同的正整数实例 id")
+    return owner_id, contract_id
+
+
+_OFFICIAL_SID_CACHE = None
+
+
+def official_index_sids() -> set[str]:
+    """官方图鉴索引 sid 集合：同名同属性存在敌版/玩家版模型时优先官方索引 sid。"""
+    global _OFFICIAL_SID_CACHE
+    if _OFFICIAL_SID_CACHE is None:
+        path = os.path.join(REPO, "docs", "data", "spirits-index.json")
+        try:
+            rows = read_json(path).get("rows") or []
+            _OFFICIAL_SID_CACHE = {str(r[0]) for r in rows if isinstance(r, list) and r}
+        except (OSError, ValueError):
+            _OFFICIAL_SID_CACHE = set()
+    return _OFFICIAL_SID_CACHE
+
+
+def model_sid_for_pet(pet: dict, models_dir: str) -> str:
+    """按模型名称/属性把背包宠物匹配到唯一模型 sid；同名时优先官方索引 sid，再排除敌方版本。"""
+    name = str(pet.get("name") or "")
+    attr = str(pet.get("attr") or "")
+    matches: list[tuple[str, dict]] = []
+    for fname in sorted(os.listdir(models_dir)):
+        if not fname.endswith(".json"):
+            continue
+        md = read_json(os.path.join(models_dir, fname))
+        if str(md.get("name") or "") != name:
+            continue
+        if attr and str(md.get("attr") or "") and str(md.get("attr")) != attr:
+            continue
+        matches.append((str(md.get("sid") or fname[:-5]), md))
+    if len(matches) > 1:
+        official = official_index_sids()
+        official_matches = [x for x in matches if x[0] in official]
+        if len(official_matches) == 1:
+            matches = official_matches
+    if len(matches) > 1:
+        player_matches = [x for x in matches
+                          if not str(x[1].get("notes") or "").startswith("敌方版本")]
+        if len(player_matches) == 1:
+            matches = player_matches
+    if len(matches) != 1:
+        raise ValueError(f"背包实例 {pet.get('id')}「{name}」匹配到 {len(matches)} 个模型：{[x[0] for x in matches]}")
+    return matches[0][0]
+
+
+def resolve_summon_pair(pair_spec: str | None, owned_path: str, models_dir: str):
+    """校验账号快照中的召唤契约关系并解析为模型 sid 配对。"""
+    pair = parse_summon_pair_instances(pair_spec)
+    if not pair:
+        return None, None
+    owner_id, contract_id = pair
     owned = read_json(owned_path)
     pets = owned.get("pets") if isinstance(owned, dict) else None
     if not isinstance(pets, list):
         raise ValueError("aoqi-owned.json 缺少 pets 列表")
+    by_id = {int(p["id"]): p for p in pets
+             if isinstance(p, dict) and p.get("id") is not None}
+    owner = by_id.get(owner_id)
+    contract = by_id.get(contract_id)
+    if not owner or str(owner.get("bag")) != "pack":
+        raise ValueError(f"召唤师实例 {owner_id} 不在背包（bag=pack）")
+    if not contract or str(contract.get("bag")) != "pack":
+        raise ValueError(f"契约兽实例 {contract_id} 不在背包（bag=pack）")
+    linked = int(contract.get("summonerId") or 0)
+    if linked != owner_id:
+        raise ValueError(f"契约兽实例 {contract_id} 的 summonerId={linked}，与配对召唤师 {owner_id} 不一致")
+    summoned = int(owner.get("summonedId") or 0)
+    if summoned and summoned != contract_id:
+        raise ValueError(f"召唤师实例 {owner_id} 的 summonedId={summoned}，与配对契约兽 {contract_id} 不一致")
+    if int(owner.get("summonerId") or 0) > 0:
+        raise ValueError(f"召唤师实例 {owner_id} 自身是契约兽，不能作为召唤师")
+    owner_sid = model_sid_for_pet(owner, models_dir)
+    contract_sid = model_sid_for_pet(contract, models_dir)
+    audit = {
+        "ownerPetId": owner_id, "contractPetId": contract_id,
+        "ownerSid": owner_sid, "contractSid": contract_sid,
+        "ownerName": owner.get("name"), "contractName": contract.get("name"),
+        "ownerRaceId": owner.get("raceId"), "contractRaceId": contract.get("raceId"),
+    }
+    return (owner_sid, contract_sid), audit
+
+
+def map_sids_to_pet_ids(lineup, owned_path: str, models_dir: str,
+                        summon_pair=None) -> tuple[list[tuple[int, int]], dict]:
+    """把求解得到的 [[cell, sid], ...] 按模型名称映射为背包实例 [[cell, petId], ...]。
+
+    ``summon_pair`` 为模型 sid 元组 (owner_sid, contract_sid)：仅此时允许契约兽映射，
+    且要求召唤师在 cell1、契约兽在 cell2、快照 summonerId/summonedId 双向一致。
+    """
+    owned = read_json(owned_path)
+    pets = owned.get("pets") if isinstance(owned, dict) else None
+    if not isinstance(pets, list):
+        raise ValueError("aoqi-owned.json 缺少 pets 列表")
+    if summon_pair:
+        owner_sid, contract_sid = summon_pair
+        cells = {str(s): int(c) for c, s in lineup}
+        if cells.get(owner_sid) != 1 or cells.get(contract_sid) != 2:
+            raise ValueError("契约配对阵容必须固定召唤师 cell1、契约兽 cell2")
     by_name: dict[str, list[dict]] = {}
+    pack_pets: list[dict] = []
     for p in pets:
         if not isinstance(p, dict):
             continue
         if str(p.get("bag")) != "pack":
             continue
-        if int(p.get("summonerId") or 0) > 0:
-            continue
         if p.get("id") is None or not p.get("name"):
             continue
+        pack_pets.append(p)
+        if int(p.get("summonerId") or 0) > 0:
+            continue  # 通用名称映射永远排除契约兽；配对分支单独使用 contract_pet
         by_name.setdefault(str(p["name"]), []).append(p)
+    by_id = {int(p["id"]): p for p in pack_pets}
+    contract_pet = None
+    owner_pet = None
+    if summon_pair:
+        owner_sid, contract_sid = summon_pair
+        contract_md = read_json(os.path.join(models_dir, f"{contract_sid}.json"))
+        owner_md = read_json(os.path.join(models_dir, f"{owner_sid}.json"))
+        c_cands = [p for p in pack_pets
+                   if int(p.get("summonerId") or 0) > 0
+                   and str(p.get("name")) == str(contract_md.get("name") or "")]
+        if len(c_cands) != 1:
+            raise ValueError(f"契约兽模型 {contract_sid}「{contract_md.get('name')}」在背包中匹配到 {len(c_cands)} 个契约实例")
+        contract_pet = c_cands[0]
+        owner_id = int(contract_pet.get("summonerId") or 0)
+        owner_pet = by_id.get(owner_id)
+        if not owner_pet or str(owner_pet.get("name")) != str(owner_md.get("name") or ""):
+            raise ValueError(f"契约兽实例 {contract_pet.get('id')} 的召唤师实例 {owner_id} 与模型 {owner_sid} 不一致")
     out: list[tuple[int, int]] = []
     audit = []
     for cell, sid in lineup:
@@ -138,18 +269,31 @@ def map_sids_to_pet_ids(lineup, owned_path: str, models_dir: str) -> tuple[list[
             raise ValueError(f"缺少模型 {sid}.json")
         md = read_json(model_path)
         name = str(md.get("name") or "")
-        candidates = by_name.get(name) or []
-        if len(candidates) == 0:
-            raise ValueError(f"模型 {sid}「{name}」在背包中没有可用实例（需 bag=pack 且非契约兽）")
-        if len(candidates) > 1:
-            candidates = sorted(candidates, key=lambda p: int(p.get("id") or 0))
-        pet = candidates[0]
+        if summon_pair and str(sid) == summon_pair[1]:
+            pet = contract_pet
+            candidates = [contract_pet]
+        elif summon_pair and str(sid) == summon_pair[0]:
+            pet = owner_pet
+            candidates = [owner_pet]
+        else:
+            candidates = by_name.get(name) or []
+            if len(candidates) > 1:
+                candidates = sorted(candidates, key=lambda p: int(p.get("id") or 0))
+            pet = candidates[0] if candidates else None
+        if pet is None:
+            raise ValueError(f"模型 {sid}「{name}」在背包中没有可用实例（需 bag=pack 且非契约兽；契约兽须用 --summon-pair 配对）")
         out.append((int(cell), int(pet["id"])))
         audit.append({"cell": int(cell), "sid": str(sid), "name": name,
                       "petId": int(pet["id"]), "raceId": pet.get("raceId"),
                       "candidates": len(candidates)})
     out.sort()
-    return out, {"mapped": audit}
+    meta = {"mapped": audit}
+    if summon_pair:
+        meta["summonPair"] = {
+            "ownerSid": summon_pair[0], "contractSid": summon_pair[1],
+            "ownerPetId": int(owner_pet["id"]), "contractPetId": int(contract_pet["id"]),
+        }
+    return out, meta
 
 
 def ps_from_pet_lineup(lineup: list[tuple[int, int]]) -> str:
@@ -298,6 +442,20 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
     if not os.path.exists(args.owned_file):
         return finish(1, "missing-owned", f"找不到拥有快照 {args.owned_file}")
 
+    models_dir = os.path.join(SIM_DIR, "models")
+    resolved_pair = None
+    pair_audit = None
+    if getattr(args, "summon_pair", None):
+        try:
+            resolved_pair, pair_audit = resolve_summon_pair(
+                args.summon_pair, args.owned_file, models_dir)
+        except ValueError as exc:
+            return finish(2, "invalid-summon-pair", str(exc))
+        args._summon_pair_sids = [resolved_pair[0], resolved_pair[1]]
+        state["summonPair"] = pair_audit
+    else:
+        args._summon_pair_sids = None
+    slots = effective_slots(args)
     bt = load_bt_module()
     api = bt.load_api_module()
     client = api.AQLibClient(
@@ -305,7 +463,6 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
         chromium=args.chromium or os.environ.get("AOQI_CHROMIUM"), startup_timeout=60,
     )
     stages = bt.load_stage_config()
-    models_dir = os.path.join(SIM_DIR, "models")
     challenge_seq = 0
     need_write_formation = False
 
@@ -323,6 +480,14 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                 if need_write_formation:
                     if not args._pending_ps:
                         return finish(2, "missing-formation", "缺少待写入阵型")
+                    if hasattr(bt, "validate_formation_contracts"):
+                        pets = read_json(args.owned_file).get("pets")
+                        try:
+                            bt.validate_formation_contracts(args._pending_ps, pets if isinstance(pets, list) else [])
+                        except Exception as exc:
+                            return finish(2, "formation-contract-invalid",
+                                          f"阵型契约兽校验失败：{exc}",
+                                          ps=args._pending_ps)
                     res = client.eval(bt.build_formation_js(
                         args._pending_ps, args.wait_ms,
                         hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
@@ -462,12 +627,14 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                     solve_cmd = [
                         sys.executable, os.path.join(SIM_DIR, "solve.py"),
                         "--stage-file", stage_path, "--own-file", args.pool_file,
-                        "--panel-file", args.panel_file, "--slots", str(args.slots),
+                        "--panel-file", args.panel_file, "--slots", str(slots),
                         "--restarts", str(args.restarts), "--max-rounds", str(args.max_rounds),
                         "--battle-seed", str(args.battle_seed), "--policy", "column",
                         "--battle-seeds", args.confirm_seeds, "--seed-top-k", str(args.top_k),
                         "--out", solve_path,
                     ] + sync_profile_args(args)
+                    if resolved_pair:
+                        solve_cmd += ["--summon-pair", f"{resolved_pair[0]}:{resolved_pair[1]}"]
                     res = run_cmd(solve_cmd, timeout=args.solve_timeout, cwd=SIM_DIR)
                     if res["returncode"] != 0 or not os.path.exists(solve_path):
                         return finish(2, "solve-failed", f"本地求解失败（rc={res['returncode']}）",
@@ -491,7 +658,8 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                     if not raw_lineup:
                         continue
                     try:
-                        pet_lineup, map_audit = map_sids_to_pet_ids(raw_lineup, args.owned_file, models_dir)
+                        pet_lineup, map_audit = map_sids_to_pet_ids(
+                            raw_lineup, args.owned_file, models_dir, summon_pair=resolved_pair)
                     except ValueError as exc:
                         step("confirm", f"候选 {idx + 1} 无法映射背包实例：{exc}")
                         continue
@@ -505,10 +673,13 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                         sys.executable, os.path.join(SIM_DIR, "confirm.py"),
                         "--stage-file", stage_path, "--own-file", args.pool_file,
                         "--panel-file", args.panel_file, "--lineup", lineup_to_spec(raw_lineup),
+                        "--slots", str(slots),
                         "--battle-seeds", args.confirm_seeds, "--jobs", str(args.confirm_jobs),
                         "--policy", "column", "--threshold", "0",
                         "--max-rounds", str(args.max_rounds), "--out", confirm_out, "--quiet",
                     ] + sync_profile_args(args)
+                    if resolved_pair:
+                        conf_cmd += ["--summon-pair", f"{resolved_pair[0]}:{resolved_pair[1]}"]
                     cres = run_cmd(conf_cmd, timeout=args.confirm_timeout, cwd=SIM_DIR)
                     cdoc = read_json(confirm_out) if os.path.exists(confirm_out) else {}
                     step("confirm", f"候选 {idx + 1} 多 seed 确认 rc={cres['returncode']}（{cres['elapsedSec']}s），"
@@ -558,7 +729,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--hero-skill", type=int, required=True, help="新阵英雄技 id")
     ap.add_argument("--psychics-skill", type=int, required=True, help="新阵通灵/战术技 id")
     ap.add_argument("--affix", type=int, required=True, help="新阵阵法属性 id")
-    ap.add_argument("--slots", type=int, default=6)
+    ap.add_argument("--slots", type=int, default=6,
+                    help="普通位上阵上限（默认 6）；传 --summon-pair 时实际总上阵数为该值+1")
+    ap.add_argument("--summon-pair", default=None,
+                    help="契约配对：召唤师实例id:契约兽实例id（如 OWNER_PET_ID:CONTRACT_PET_ID）；"
+                         "启用 7 人阵并固定 cell1=召唤师、cell2=契约兽，solve/confirm 同步强制配对")
     ap.add_argument("--restarts", type=int, default=12)
     ap.add_argument("--top-k", type=int, default=3)
     ap.add_argument("--battle-seed", type=int, default=1)

@@ -127,9 +127,26 @@ def discover_stages(names: str | None) -> list[str]:
     return [os.path.splitext(os.path.basename(p))[0] for p in files]
 
 
-def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], rules: dict) -> list[str]:
+def parse_summon_pair(spec: str | None) -> tuple[str, str] | None:
+    """解析 --summon-pair 召唤师sid:契约兽sid。"""
+    if not spec:
+        return None
+    parts = [x.strip() for x in str(spec).split(":")]
+    if len(parts) != 2 or not all(parts) or parts[0] == parts[1]:
+        raise SystemExit("--summon-pair 格式应为 召唤师sid:契约兽sid（例如 OWNER_SID:CONTRACT_SID）")
+    return parts[0], parts[1]
+
+
+def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], rules: dict,
+                    summon_pair=None, slots_override: int | None = None) -> list[str]:
     errs: list[str] = []
-    slots = int((stage.get("constraints") or {}).get("own_slots", 7))
+    base_slots = int((stage.get("constraints") or {}).get("own_slots", 7))
+    if slots_override is not None:
+        slots = int(slots_override)
+    elif summon_pair:
+        slots = base_slots + 1
+    else:
+        slots = base_slots
     if len(lineup) != slots:
         errs.append(f"需要上阵 {slots} 只，实际 {len(lineup)} 只")
     cells = [c for c, _ in lineup]
@@ -143,6 +160,17 @@ def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], 
             errs.append(f"格{cell} {sid} 没有规则模型")
         elif not (sp[sid].get("normal") and sp[sid].get("super")):
             errs.append(f"格{cell} {sid} 缺普攻/超杀模型，不能参战")
+    if summon_pair:
+        owner, contract = summon_pair
+        pos = {sid: cell for cell, sid in lineup}
+        if owner not in pos:
+            errs.append(f"契约配对缺少召唤师 {owner}（必须在 cell1 / 2号位）")
+        elif pos[owner] != 1:
+            errs.append(f"契约配对召唤师 {owner} 必须在 cell1（2号位），当前在 cell{pos[owner]}")
+        if contract not in pos:
+            errs.append(f"契约配对缺少契约兽 {contract}（必须在 cell2 / 3号位）")
+        elif pos[contract] != 2:
+            errs.append(f"契约配对契约兽 {contract} 必须在 cell2（3号位），当前在 cell{pos[contract]}")
     return errs
 
 
@@ -412,6 +440,10 @@ def main(argv=None) -> int:
     ap.add_argument("--effects-file", default=None, help="己方非面板效果 JSON：{sid: {mods: [...], chance: {...}}}")
     ap.add_argument("--lineup-file", default=None, help="各关布阵 JSON：{stage_id: [[cell, sid], ...]} 或 {\"all\": ...}")
     ap.add_argument("--lineup", default=None, help="所有关卡共用同一布阵：'0:sid,1:sid,...'")
+    ap.add_argument("--summon-pair", default=None,
+                    help="契约配对：召唤师模型sid:契约兽模型sid；要求两者同时上阵且固定 cell1=召唤师、cell2=契约兽")
+    ap.add_argument("--slots", type=int, default=None,
+                    help="上阵数量覆盖；默认读 stage.constraints.own_slots，传 --summon-pair 且未传 --slots 时为 own_slots+1")
     ap.add_argument("--threshold", type=int, default=None, help="累计[龙之力]门槛，默认读关卡 rule.pass_survive_num")
     ap.add_argument("--battle-seed", type=int, default=1, help="战斗概率掷骰种子（同种子可复现）")
     ap.add_argument("--battle-seeds", default=None,
@@ -438,8 +470,19 @@ def main(argv=None) -> int:
     else:
         stage_ids = discover_stages(args.stages)
         stages = {sid: load_stage(sid) for sid in stage_ids}
+    summon_pair = parse_summon_pair(args.summon_pair)
     pool_list = load_own_pool(args.own_file)
     pool = set(pool_list)
+    if summon_pair:
+        # 账号候选池默认排除契约兽；显式声明配对时补入候选池并校验模型可参战。
+        for sid, label in ((summon_pair[0], "召唤师"), (summon_pair[1], "契约兽")):
+            if sid not in rules["spirits"]:
+                raise SystemExit(f"配对{label} {sid} 没有规则模型")
+            if not (rules["spirits"][sid].get("normal") and rules["spirits"][sid].get("super")):
+                raise SystemExit(f"配对{label} {sid} 缺普攻/超杀模型，不能参战")
+        if summon_pair[0] not in pool:
+            raise SystemExit(f"配对召唤师 {summon_pair[0]} 不在账号扫描候选池里")
+        pool.add(summon_pair[1])
     panels = load_json_map(args.panel_file, "面板文件")
     flags = load_json_map(args.flags_file, "flag 文件")
     stargods = load_json_map(args.stargod_file, "星神文件")
@@ -455,7 +498,8 @@ def main(argv=None) -> int:
 
     errors: dict[str, list[str]] = {}
     for sid in stage_ids:
-        errs = validate_lineup(stages[sid], lineups[sid], pool, rules)
+        errs = validate_lineup(stages[sid], lineups[sid], pool, rules,
+                               summon_pair=summon_pair, slots_override=args.slots)
         if errs:
             errors[sid] = errs
     if errors:
@@ -605,6 +649,11 @@ def main(argv=None) -> int:
         "panels_complete": panels_complete,
         "panel_gaps": panel_gaps,
         "own_pool_size": len(pool_list),
+        "summon_pair": (
+            {"owner": summon_pair[0], "contract": summon_pair[1],
+             "cells": {"owner": 1, "contract": 2}}
+            if summon_pair else None
+        ),
         "stargod_plan_file": os.path.abspath(args.stargod_plan_file) if args.stargod_plan_file else None,
         "stargod_plan_index": args.stargod_plan_index if args.stargod_plan_file else None,
         "astrolabe_plan_file": os.path.abspath(args.astrolabe_plan_file) if args.astrolabe_plan_file else None,

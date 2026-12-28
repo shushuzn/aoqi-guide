@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 契约配对阵型支持：`sim/solve.py --summon-pair 召唤师sid:契约兽sid` 自动把扫描候选池排除的契约兽补入本次搜索池，固定 `cell1`=召唤师/`cell2`=契约兽，枚举、邻居（换位/挪空格/换人）、扰动与交叉全程锁定配对槽位，未显式 `--slots` 时上阵数为 `own_slots+1`；`sim/confirm.py --summon-pair ... [--slots N]` 校验配对双方同时上阵及固定站位；`scripts/aoqi-newbietraining-loop.py --summon-pair 召唤师实例id:契约兽实例id` 校验快照 `summonerId/summonedId` 双向一致、解析玩家版模型 sid、按有效 `--slots+1` 传 solve/confirm、映射契约兽背包实例并在写阵前调用契约校验，配对配置纳入求解缓存键；`scripts/aoqi-newbietraining-fallback.py --summon-pair ...` 透传求解并自动+1；SKILL、模拟参考、脚本索引与 `check_data.py` 条款同步固化“有合法背包契约配对时不得只出 6 人阵”。
 - 逐梦之途挑战闭环工程化：`scripts/aoqi-newbietraining.py` 新增 `--fallback-mode background|sync|none`（默认 background，战败落盘后立即退出，后台启动回退并输出 `[progress +Xs]`）；新增单命令闭环 `scripts/aoqi-newbietraining-loop.py`，复用同一 `AQLibClient` 会话完成挑战→失败落盘→校准→`sim/replay_gate.py` 回放门禁→带缓存求解→多 seed 并行确认→写阵回读→继续挑战，状态/日志写仓库外检查点，仅在无解/门禁或确认失败/缺数据/掉线/停服/凭据失效/用户中断时停止；`scripts/aoqi-newbietraining-fallback.py` 敌方生命校准改为按引擎 `battle_start` 线性反推面板，避免日志 `maxHp` 中的光环与生命倍率重复叠加。
 - 逐梦之途模拟校准：`sim/engine.py` 支持 `rule.cycle_first_side` 指定 `cycle` 模式每回合先后手，新增 `--policy column` 按服务端日志复现无特殊索敌单体攻击的同列最前优先与同列无目标随机；`sim/confirm.py` 增加 `--policy`；回退脚本生成/校准关卡时写入 `enemy_stargod_mode="official_max"`、从首个 `pr` 主行动推断 `rule.cycle_first_side`，求解默认传 `--policy column`；补齐引擎与回退测试、README 和技能参考文档。
 - 修正缺模型停止规则：逐梦之途挑战失败后的回退/求解遇到 `missingModels` 或面板缺失时不再作为停止理由；缺模型须按官方技能原文逐只整段补充建模、补测试并导出 `modeled-sids.json` 后重新求解，缺面板先补齐/刷新面板，直到通关或本地无解、掉线、停服、凭据失效、用户打断等硬阻塞；`scripts/check_data.py` 技能契约校验新增对应条款。

@@ -21,6 +21,7 @@ python3 sim/solve.py              # 爬山 + 迭代局部搜索/交叉强化，�
 python3 sim/solve.py --policy threat --restarts 12 --battle-seed 123
 python3 sim/solve.py --own 318831,317791,316740,316429,316481,318792,318875,321610   # 传自己的候选池
 python3 sim/solve.py --own-file my_box.json     # ["sid", ...] 或 {"own_pool": [...]}
+python3 sim/solve.py --own-file my_box.json --summon-pair OWNER_SID:CONTRACT_SID   # 契约配对：自动补入契约兽，固定 cell1=召唤师/cell2=契约兽，默认槽位+1
 python3 sim/solve.py --out /tmp/solve.json
 python3 sim/solve.py --stargod-file stargods.json --stargod-search --stargod-max-steps 4   # 星神槽位重分配搜索（默认关闭）
 python3 sim/solve.py --astrolabe-file astrolabe.json --effects-file effects.json     --astrolabe-search --astrolabe-max-steps 4   # 星轨闪耀选择搜索（默认关闭）
@@ -29,6 +30,7 @@ python3 sim/solve.py --stargod-file stargods.json --astrolabe-file astrolabe.jso
     --joint-max-rounds 2 --joint-eval-budget 1600   # 星神+星轨交替联合搜索（两开关同时开启时自动启用）
 python3 sim/solve.py --battle-seeds 1,2,3 --seed-top-k 3   # 最终候选多 seed 复评（默认关闭，--seed-jobs N 并行）
 python3 sim/confirm.py --stages wanhua1 --lineup-file lineups.json --battle-seeds 1,2,3 --jobs 4   # 多 seed 并行确认
+python3 sim/confirm.py --stages wanhua1 --own-file my_box.json --lineup-file lineups.json --summon-pair OWNER_SID:CONTRACT_SID --slots 7   # 强制契约配对与 cell1/cell2 站位
 python3 sim/replay_gate.py --battle-log log.json --stage-file stage.json --lineup-file lineup.json --panel-file panels.json   # 战报回放门禁
 python3 tests/test_sim.py         # 自测：模型文件完整性 + 引擎断言 + 求解器断言
 ```
@@ -165,6 +167,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
     --stargod-plan-file /tmp/wanhua1.json --lineup-file lineups.json
 ```
 
+- 契约配对：`sim/confirm.py --summon-pair 召唤师sid:契约兽sid` 会把契约兽补入本次校验候选池并强制双方同时上阵、召唤师固定 `cell1`（2 号位）、契约兽固定 `cell2`（3 号位）；未显式 `--slots` 时要求 `constraints.own_slots+1` 位，显式 `--slots` 覆盖优先；缺少任一方或槽位不符直接判失败。`scripts/aoqi-newbietraining-loop.py --summon-pair 召唤师实例id:契约兽实例id` 会校验快照 `summonerId/summonedId` 双向一致、解析玩家版模型 sid、按 `--slots+1` 位传 solve/confirm 并校验写阵契约槽位；`scripts/aoqi-newbietraining-fallback.py --summon-pair ...` 透传搜索。
 - `aoqi-own-panels.json` 由 `scripts/aoqi-scan.py` 从游戏内 `PetDataService` 的 `battleProperty` 导出（`{sid: {life, pa, pd, ma, md, speed}}`；养成或换装后优先用 `--need panels --panel-sids <sid,...>` 定点重取，只有需要全量时才用 `--refresh-panels`）；面板按 sid 合并保留未复刷项，旧缓存没有面板时 `confirm.py` 仍会按缺口退回 `provisional`。
 - `scripts/aoqi-sim-profile.py` 先把账号快照里的宠物实例 id 按图鉴名/属性映射为模型 sid（与 `aoqi-scan.py` 同一套匹配规则；匹配不到时保留实例 id 并记入 `meta.json.sidMapping.unmapped`），再导出六维完整的 `panels.json`，从 `aoqi-stargod-state.json` 按同一批 sid 导出 `stargods.json`（槽位、星神名、品质、等级），并从快照的 `astrolabe.raw` 与 `yuanhun.slots` 结合官方公开配置导出 `astrolabe.json`（选中星迹、每链已点亮资深星迹候选 `candidates`、突破状态、面板外概率属性）与 `yuanhun.json`（各槽职业与等阶、面板外概率属性）；`--raw-pets` 可补充星轮突破布尔值。输出目录放仓库外，不写账号数据入仓。
 - 防重复计算口径：`panels.json` 的 `battleProperty` 实际六维是**唯一属性来源**，等级、天赋、星神、星轮、源兽、元魂、专精、装备的生命/攻防/速度加成全部已聚合其中；引擎不会从任何子系统再读取或相加属性。
@@ -201,7 +204,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 1. `--own "sid,sid,..."` 或 `--own-file box.json`（`["sid",...]` / `{"own_pool":[...]}` / `{"owned":[...]}`）；
 2. 否则读 `stages/<stage>.json` 的 `own_pool`。
 
-其它参数：`--enemy "0:sid,1:sid,..."` 覆盖敌阵、`--slots N` 上阵数量（默认读 `constraints.own_slots`）、`--battle-seed N` 战斗概率掷骰种子（默认 `1`；`--seed` 只控制搜索起点/扰动）。
+其它参数：`--enemy "0:sid,1:sid,..."` 覆盖敌阵、`--slots N` 上阵数量（默认读 `constraints.own_slots`）、`--summon-pair 召唤师sid:契约兽sid` 启用契约配对（自动把扫描候选池排除的契约兽补入本次搜索池，固定 `cell1`=召唤师/`cell2`=契约兽，枚举/换位/换人/扰动/交叉全部保持锁定；未显式 `--slots` 时默认上阵数为 `own_slots+1`）、`--battle-seed N` 战斗概率掷骰种子（默认 `1`；`--seed` 只控制搜索起点/扰动）。
 候选池里若有精灵还没建模型（`sim/models/<sid>.json` 不存在）或缺 `normal`/`super`，
 `validate_pool` 会直接报错列出，不会拿半套规则硬跑。
 

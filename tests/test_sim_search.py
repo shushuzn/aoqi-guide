@@ -560,8 +560,97 @@ def test_joint_loadout_search():
               and cd["astrolabe_plan_file"] == os.path.abspath(ast_plan_path),
               str(crow.get("astrolabe_plan", {}).get("audit", {}).get("changedCount")))
 
+def test_summon_pair_search():
+    """契约配对：候选池补入契约兽、固定 cell1/cell2，枚举/邻居/扰动/交叉都不破坏锁定。"""
+    import random
+
+    def spec(name, role="平衡"):
+        return {"name": name, "attr": "神光", "role": role,
+                "stats": {"life": 1000, "pa": 10, "pd": 0, "ma": 0, "md": 0, "speed": 1},
+                "normal": {"label": "普攻", "use": "pa", "mult": 1.0, "targets": 1},
+                "super": {"label": "超杀", "use": "pa", "mult": 2.0, "targets": 1},
+                "notes": "test"}
+
+    pair = ("o", "c")
+    rules = {"spirits": {sid: spec(sid) for sid in ("o", "c", "a", "b", "d", "e")}}
+    check("契约配对: 候选池缺契约兽时自动补入且保留原池顺序",
+          solve_mod.ensure_summon_pair_pool(["o", "a"], rules, pair) == ["o", "a", "c"], "")
+    try:
+        solve_mod.ensure_summon_pair_pool(["a"], rules, pair)
+        raise AssertionError("召唤师不在候选池应报错")
+    except SystemExit as exc:
+        check("契约配对: 召唤师不在候选池直接拒绝", "召唤师" in str(exc), str(exc))
+    try:
+        solve_mod.parse_summon_pair("o:o")
+        raise AssertionError("同 sid 配对应报错")
+    except SystemExit as exc:
+        check("契约配对: 相同 sid 配对直接拒绝", "--summon-pair" in str(exc), str(exc))
+
+    pool = ["o", "c", "a", "b", "d", "e"]
+    stage = {"constraints": {"own_slots": 4, "max_soul_masters": 1},
+             "own_pool": pool}
+    configs = solve_mod.make_configs(rules, stage, pool=pool, slots=4, summon_pair=pair)
+    check("契约配对: 枚举配置固定包含召唤师与契约兽，其余从普通池组合",
+          len(configs) == 6 and all(set(c["sids"]) >= set(pair) and len(c["sids"]) == 4
+                                    for c in configs),
+          str([c["sids"] for c in configs]))
+
+    rng = random.Random(3)
+    st = solve_mod.random_feasible_state(pool, 4, rules, 1, rng, summon_pair=pair)
+    check("契约配对: 随机起点固定 cell1=召唤师、cell2=契约兽",
+          dict(st)[1] == "o" and dict(st)[2] == "c" and len(st) == 4, str(st))
+    check("契约配对: 非锁定状态被 with_pair_lock 拒绝",
+          solve_mod.with_pair_lock(((1, "c"), (2, "o")), pair) is None, "")
+    for nb in solve_mod.neighbours(st, summon_pair=pair):
+        if solve_mod.with_pair_lock(nb, pair) is None:
+            raise AssertionError(f"邻居破坏契约锁定：{nb}")
+    for nb in solve_mod.pool_neighbours(st, pool, rules, 1, summon_pair=pair):
+        if solve_mod.with_pair_lock(nb, pair) is None:
+            raise AssertionError(f"池邻居破坏契约锁定：{nb}")
+    check("契约配对: 换位/换人邻居保持 pair 锁定", True, "")
+    for _ in range(10):
+        st = solve_mod.perturb_state(st, pool, rules, 1, rng, moves=2, summon_pair=pair)
+        if solve_mod.with_pair_lock(st, pair) is None:
+            raise AssertionError(f"扰动破坏契约锁定：{st}")
+    check("契约配对: 扰动保持 pair 锁定", True, "")
+    st2 = solve_mod.random_feasible_state(pool, 4, rules, 1, rng, summon_pair=pair)
+    child = solve_mod.crossover_states(st, st2, rules, 1, rng, summon_pair=pair)
+    check("契约配对: 交叉保持 pair 锁定且每个 sid 不重复",
+          solve_mod.with_pair_lock(child, pair) is not None
+          and len({s for _, s in child}) == 4, str(child))
+
+    # CLI：真实模型配对，契约兽不在 --own 池中也会被补入；输出记录 summon_pair 且锁定站位
+    with tempfile.TemporaryDirectory() as td:
+        stage_path = os.path.join(td, "pair-stage.json")
+        out = os.path.join(td, "pair-solve.json")
+        with open(stage_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "id": "pair-test",
+                "enemy": [{"cell": 0, "sid": "319314"}],
+                "enemy_panel": {"319314": {"life": 1, "pa": 1, "pd": 0, "ma": 0, "md": 0, "speed": 1}},
+                "constraints": {"own_slots": 1, "max_soul_masters": 99},
+                "own_pool": ["319497"],
+            }, f, ensure_ascii=False)
+        rc = solve_mod.main([
+            "--stage-file", stage_path, "--own", "319497", "--slots", "2",
+            "--summon-pair", "319497:319314", "--restarts", "0",
+            "--max-rounds", "1", "--battle-seed", "1", "--out", out, "--quiet",
+        ])
+        d = json.load(open(out, encoding="utf-8"))
+        state0 = d["results"][0]["state"] if d.get("results") else []
+        cell_of = {int(c): str(s) for c, s in state0}
+        check("契约配对: CLI 自动补入契约兽并固定 cell1/cell2",
+              rc == 0 and d.get("summon_pair") == {
+                  "owner": "319497", "contract": "319314",
+                  "cells": {"owner": 1, "contract": 2}}
+              and cell_of.get(1) == "319497" and cell_of.get(2) == "319314"
+              and "319314" in d.get("pool", []),
+              str(d.get("summon_pair")))
+
+
 def main() -> int:
     test_stargod_search()
+    test_summon_pair_search()
     test_astrolabe_search()
     test_confirm_astrolabe_plan()
     test_joint_loadout_search()

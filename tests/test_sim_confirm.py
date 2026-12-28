@@ -745,8 +745,37 @@ def test_verdict_threshold():
               rc2 == 0 and d2["survive_threshold"] == 0 and d2["threshold_source"] == "none",
               str({k: d2.get(k) for k in ("survive_threshold", "threshold_source")}))
 
+def test_summon_pair_validation():
+    """confirm 契约配对校验：召唤师 cell1、契约兽 cell2，默认 slots=own_slots+1。"""
+    import confirm as confirm_mod  # noqa: E402
+    rules = {"spirits": {
+        sid: {"name": sid, "role": "平衡", "normal": {"mult": 1.0}, "super": {"mult": 2.0}}
+        for sid in ("o", "c", "a", "b", "d", "e", "f")
+    }}
+    stage = {"constraints": {"own_slots": 6}}
+    pool = set(rules["spirits"])
+    lineup = [(0, "a"), (1, "o"), (2, "c"), (3, "b"), (4, "d"), (5, "e"), (6, "f")]
+    check("confirm 配对: 7 位阵固定 cell1=召唤师、cell2=契约兽通过校验",
+          confirm_mod.validate_lineup(stage, lineup, pool, rules,
+                                      summon_pair=("o", "c")) == [], "")
+    errs = confirm_mod.validate_lineup(stage, lineup, pool, rules)
+    check("confirm 配对: 未声明配对时 stage own_slots=6 拒绝 7 位阵并提示转 6",
+          any("需要上阵 6" in e for e in errs), str(errs))
+    wrong = [(0, "a"), (1, "c"), (2, "o"), (3, "b"), (4, "d"), (5, "e"), (6, "f")]
+    errs2 = confirm_mod.validate_lineup(stage, wrong, pool, rules, summon_pair=("o", "c"))
+    check("confirm 配对: 槽位颠倒或缺失时拒绝",
+          any("cell1" in e for e in errs2) and any("cell2" in e for e in errs2), str(errs2))
+    missing = [x for x in lineup if x[1] != "c"]
+    errs3 = confirm_mod.validate_lineup(stage, missing, pool, rules, summon_pair=("o", "c"))
+    check("confirm 配对: 缺少契约兽直接报错",
+          any("缺少契约兽" in e for e in errs3), str(errs3))
+    check("confirm 配对: --slots 显式覆盖优先", confirm_mod.validate_lineup(
+        stage, lineup, pool, rules, summon_pair=("o", "c"), slots_override=7) == [], "")
+
+
 def main() -> int:
     test_wanghua_heart_elite_rules()
+    test_summon_pair_validation()
     test_confirm_gate_helpers()
     test_stargod_sim()
     test_confirm_stargod_plan()

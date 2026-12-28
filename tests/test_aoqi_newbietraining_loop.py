@@ -245,7 +245,70 @@ def test_loop_stops_on_gate_failure():
               json.dumps(state, ensure_ascii=False)[:800])
 
 
+def test_loop_summon_pair_helpers():
+    """闭环契约配对：快照双向校验、模型 sid 解析、实例映射、槽位数与缓存键。"""
+    loop_mod = load_loop_module()
+    models_dir = os.path.join(REPO, "sim", "models")
+    owner = json.load(open(os.path.join(models_dir, "319497.json"), encoding="utf-8"))
+    contract = json.load(open(os.path.join(models_dir, "319314.json"), encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        owned = os.path.join(td, "owned.json")
+        with open(owned, "w", encoding="utf-8") as f:
+            json.dump({"pets": [
+                {"id": 224, "raceId": 6711, "name": owner["name"], "attr": owner["attr"],
+                 "bag": "pack", "summonedId": 205},
+                {"id": 205, "raceId": 6645, "name": contract["name"], "attr": contract["attr"],
+                 "bag": "pack", "summonerId": 224},
+                {"id": 151, "raceId": 1, "name": "other", "attr": "神光", "bag": "pack"},
+            ]}, f, ensure_ascii=False)
+        pair, audit = loop_mod.resolve_summon_pair("224:205", owned, models_dir)
+        check("闭环配对: 快照双向校验并解析模型 sid",
+              pair == ("319497", "319314")
+              and audit["ownerPetId"] == 224 and audit["contractPetId"] == 205,
+              str(audit))
+        for bad in ("224:999", "224:224", "205:224", "bad"):
+            try:
+                loop_mod.resolve_summon_pair(bad, owned, models_dir)
+                raise AssertionError(f"非法配对应拒绝：{bad}")
+            except ValueError as exc:
+                check(f"闭环配对: 拒绝非法配对 {bad}", bool(str(exc)), str(exc))
+        lineup = [(1, "319497"), (2, "319314")]
+        pet_lineup, meta = loop_mod.map_sids_to_pet_ids(
+            lineup, owned, models_dir, summon_pair=pair)
+        check("闭环配对: 模型 sid 映射到背包实例并保留 2/3 号位",
+              pet_lineup == [(1, 224), (2, 205)]
+              and meta["summonPair"]["ownerPetId"] == 224
+              and meta["summonPair"]["contractPetId"] == 205, str(meta))
+        try:
+            loop_mod.map_sids_to_pet_ids(
+                [(0, "319497"), (2, "319314")], owned, models_dir, summon_pair=pair)
+            raise AssertionError("槽位错误应拒绝")
+        except ValueError as exc:
+            check("闭环配对: 映射前拦截非 cell1/cell2 站位", "cell1" in str(exc), str(exc))
+
+    args = loop_mod.build_parser().parse_args([
+        "--user-said", "继续挑战", "--headless",
+        "--hero-skill", "1", "--psychics-skill", "2", "--affix", "3",
+        "--summon-pair", "224:205",
+    ])
+    check("闭环配对: 传 --summon-pair 后有效上阵数为 6+1=7",
+          loop_mod.effective_slots(args) == 7, str(loop_mod.effective_slots(args)))
+    args._summon_pair_sids = ["319497", "319314"]
+    for attr in ("pool_file", "panel_file", "stargod_file", "astrolabe_file",
+                 "yuanhun_file", "effects_file"):
+        setattr(args, attr, "")
+    with tempfile.TemporaryDirectory() as td:
+        stage = os.path.join(td, "stage.json")
+        with open(stage, "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        key1 = loop_mod.solve_cache_key(args, stage)
+        args._summon_pair_sids = None
+        key2 = loop_mod.solve_cache_key(args, stage)
+        check("闭环配对: 缓存键区分是否契约配对", key1 != key2, "")
+
+
 def main() -> int:
+    test_loop_summon_pair_helpers()
     test_loop_end_to_end_cache()
     test_loop_stops_on_gate_failure()
     print("aoqi-newbietraining-loop tests passed")
