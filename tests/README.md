@@ -39,6 +39,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、单浏览器会话复用、求解缓存与门禁硬停 |
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
+| `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验 |
 | `tests/test_aoqi_pet_evo.py` | 精灵进化接口与官方进化配置校验 |
 | `tests/test_aoqi_pet_move.py` | 仓库取回背包、满包阻断与写后回读 |
 | `tests/test_aoqi_pet_organize.py` | 按时代整理背包/仓库 |

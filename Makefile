@@ -19,6 +19,7 @@ js-check:
 test:
 	$(PYTHON) tests/test_aoqi_gui.py
 	$(PYTHON) tests/test_aoqi_op_guard.py
+	$(PYTHON) tests/test_aoqi_password_exchange.py
 	$(PYTHON) tests/test_aoqi_scan.py
 	$(PYTHON) tests/test_aoqi_api.py
 	$(PYTHON) tests/test_aoqi_source_scan.py
