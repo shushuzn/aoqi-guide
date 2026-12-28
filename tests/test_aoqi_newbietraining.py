@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1335,6 +1336,22 @@ def test_direct_challenge_failure_background_fallback_exits_fast():
     print("  ok  默认后台回退启动后立即退出")
 
 
+def test_stage_config_official_rules_archived():
+    """newbietraining-stages.json 必须保留官方 LEVEL_CONFIG.rule 文本（含职业特训节点38）。"""
+    path = os.path.join(SCRIPTS, "data", "newbietraining-stages.json")
+    doc = json.load(open(path, encoding="utf-8"))
+    assert doc["schema"] == "aoqi-newbietraining-stages/2"
+    levels = [lv for nodes in doc["maps"].values() for n in nodes for lv in n["levels"]]
+    assert len(levels) == 184 and all("rule" in lv for lv in levels)
+    assert sum(1 for lv in levels if lv.get("rule")) == 181
+    node38 = next(n for n in doc["maps"]["5"] if n["nodeId"] == 38)
+    assert node38["name"] == "职业特训" and len(node38["levels"]) == 3
+    for lv in node38["levels"]:
+        assert "需1个大回合" in lv["rule"] and "神平衡职业" in lv["rule"] and "尼莫妮" in lv["rule"]
+        assert lv["bonus"] and lv["strategy"] == "0#2"
+    print("  ok  逐梦之途关卡官方规则文本已归档（含职业特训 3 小关）")
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -1361,6 +1378,7 @@ def main():
     test_auto_challenge_battle_log_dir_and_stop_context()
     test_direct_challenge_failure_triggers_local_calibration()
     test_direct_challenge_failure_background_fallback_exits_fast()
+    test_stage_config_official_rules_archived()
     print("aoqi-newbietraining tests passed")
 
 

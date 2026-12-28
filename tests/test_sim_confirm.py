@@ -117,6 +117,13 @@ def test_confirm_gate_helpers():
     gaps = confirm_mod.missing_panel_fields(
         lineup, {"318877": {k: 1 for k in ("life", "pa", "pd", "ma", "md", "speed")}})
     check("confirm: 识别缺失实际面板的精灵", "318877" not in gaps and "317791" in gaps, str(gaps))
+    rule_gaps = confirm_mod.unmodeled_rule_gaps({
+        "s1": {"rule": {"unmodeled_effects": [{"text": "神平衡职业双攻和双防大幅提升"}]}},
+        "s2": {"rule": {"unmodeled_effects": []}},
+    })
+    check("confirm: 未建模官方规则列入 rule_gaps 并阻断 confirmed",
+          list(rule_gaps) == ["s1"] and confirm_mod.unmodeled_rule_gaps({"s2": {"rule": {}}}) == {},
+          str(rule_gaps))
     with tempfile.TemporaryDirectory() as td:
         own = os.path.join(td, "own.json")
         out = os.path.join(td, "confirm.json")

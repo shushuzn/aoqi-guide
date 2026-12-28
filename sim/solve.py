@@ -1279,7 +1279,7 @@ def main(argv=None):
         print()
         print("=" * 64)
         total_calls = sum(r.get("calls", 0) for r in results)
-        verdict = solution_verdict(results, threshold=survive_threshold)
+        verdict = unmodeled_rule_verdict(stage) or solution_verdict(results, threshold=survive_threshold)
         print(f"搜索完成：{time.time() - t0:.1f}s，累计模拟 {total_calls} 场")
         if survive_threshold > 0:
             print(f"存活门槛：{survive_threshold}（来源：{threshold_source}）")
@@ -1291,7 +1291,7 @@ def main(argv=None):
                 print("    " + line)
 
     if args.out:
-        verdict = solution_verdict(results, threshold=survive_threshold)
+        verdict = unmodeled_rule_verdict(stage) or solution_verdict(results, threshold=survive_threshold)
         own_stargod = stage.get("own_stargod") or {}
         own_astrolabe = stage.get("own_astrolabe") or {}
         own_yuanhun = stage.get("own_yuanhun") or {}
@@ -1368,6 +1368,7 @@ def main(argv=None):
             "solution_found": verdict["solution_found"],
             "verdict": verdict["verdict"],
             "verdict_note": verdict["note"],
+            "ruleUnmodeledEffects": (stage.get("rule") or {}).get("unmodeled_effects") or [],
             "enemy_build": enemy_build_config(stage, enemy, rules),
             "stargod_search": {
                 "enabled": bool(args.stargod_search),
@@ -1522,6 +1523,25 @@ def _seed_sweep_qualified(sw: dict, threshold: int) -> tuple[int, int, int]:
                     if p.get("winner") == "A"
                     and int(p.get("survive_a") or 0) >= threshold)
     return qualified, wins, total
+
+
+def unmodeled_rule_verdict(stage: dict) -> dict | None:
+    """关卡存在尚未建模的官方规则条款时，求解结论标记为不完整规则模型而不是无解。"""
+    gaps = (stage.get("rule") or {}).get("unmodeled_effects") or []
+    if not gaps:
+        return None
+    texts = []
+    for g in gaps:
+        if isinstance(g, dict):
+            texts.append(str(g.get("text") or g.get("kind") or g))
+        else:
+            texts.append(str(g))
+    return {
+        "solution_found": False,
+        "verdict": "incomplete_rule_model",
+        "note": ("官方关卡规则存在尚未建模的条款：" + "；".join(texts)
+                 + "。本轮求解结果不能当作无解，也不能据此确认或发起挑战；先补齐规则参数/引擎建模。"),
+    }
 
 
 def solution_verdict(results: list[dict], threshold: int = 0) -> dict:

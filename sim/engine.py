@@ -12,7 +12,7 @@
 * **概率属性按固定种子掷骰**：面板外的暴击/防暴/命中/闪避/破击/格挡从 ``chance`` 读取，
   每场战斗用传入的整数种子初始化独立 RNG（同种子同布阵可复现）；未配置概率属性时不产生随机效果。
 * 气势：第 1 大回合普攻，第 2 大回合起每大回合超杀（对应「大回合开始时恢复满气势，第 1 大回合除外」）。
-* 出手顺序：默认 `all` 模式为每大回合场内所有存活单位按站位顺序各行动 1 次；关卡 `rule.turn_mode: "cycle"` 为按站位顺序轮转，每个大回合双方各 1 个主行动单位（战斗日志 `pr` 口径），额外出手/连携/通灵仍在该回合内立即结算；`rule.cycle_first_side` 为 `"A"`（默认）或 `"B"`，指定每回合先后手。
+* 出手顺序：默认 `all` 模式为每大回合场内所有存活单位按站位顺序各行动 1 次；关卡 `rule.turn_mode: "cycle"` 为显式可选的轮转模式（按站位轮转，每回合双方各 1 个主行动单位，额外出手/连携/通灵仍在该回合内立即结算；`rule.cycle_first_side` 为 `"A"` 默认或 `"B"`）；服务端 `pr` 是跨大回合累计主行动序号、`csn` 才是大回合号，回退校准不再按 `pr` 推断 cycle。
 * 通灵：按通灵技写的魂来源累计，满魂即通灵（被 [命运渺远] 压制时不通灵）；存活时通灵给 30% 生命上限灵盾并立刻出手 1 次，阵亡满魂则改为恢复 20% 生命值并立刻出手。
 * 目标：默认「血最少优先」（斩杀），可换 policy（threat / soul / column；column 按服务端日志口径优先同列最前、同列无目标随机）。
 * 每只精灵只翻译**写死的数值与状态**；模型技能原文里的概率类条件与需要临场选人的效果
@@ -2687,16 +2687,39 @@ class Battle:
         rule = self.stage.get("rule") or {}
         if not rule:
             return
+        applied = False
+        for buff in rule.get("role_stat_buffs") or []:
+            if not isinstance(buff, dict):
+                continue
+            roles = buff.get("roles") or ([buff.get("role")] if buff.get("role") else [])
+            sides = buff.get("sides") or ([buff.get("side")] if buff.get("side") else ["A", "B"])
+            stats = [k for k in (buff.get("stats") or STAT_KEYS) if k in STAT_KEYS]
+            mult = float(buff.get("mult", 1.0) or 1.0)
+            add = float(buff.get("add", 0.0) or 0.0)
+            hit = 0
+            for side in sides:
+                for u in self.by_side.get(side, []):
+                    if not any(str(r) in u.role for r in roles):
+                        continue
+                    for k in stats:
+                        u.st[k] = u.st[k] * mult + add
+                    hit += 1
+            if hit:
+                applied = True
+                self._log(
+                    f"关卡规则生效：{'+'.join(sides)} 方 {'/'.join(roles)} 职业 "
+                    f"{','.join(stats)} ×{mult:g}+{add:,.0f}（{hit} 只）")
         sm = self._soul_master("A")
-        if not sm or sm.sid not in rule.get("soul_skills_sids", []):
-            return
-        add = float(rule.get("stats_add", 0))
-        for u in self.by_side["A"]:
-            for k in STAT_KEYS:
-                u.st[k] += add
-            u.hp += add
-        self._stage_rule_applied = True
-        self._log(f"关卡规则生效：己阵全属性 +{add:,.0f}")
+        if sm and sm.sid in rule.get("soul_skills_sids", []):
+            add = float(rule.get("stats_add", 0))
+            for u in self.by_side["A"]:
+                for k in STAT_KEYS:
+                    u.st[k] += add
+                u.hp += add
+            applied = True
+            self._log(f"关卡规则生效：己阵全属性 +{add:,.0f}")
+        if applied:
+            self._stage_rule_applied = True
 
     def _over(self) -> Optional[str]:
         a = any(u.alive for u in self.by_side["A"])
@@ -2767,7 +2790,7 @@ class Battle:
                     break
             self._round_start()
             if self.turn_mode == "cycle":
-                # 服务端战斗日志 pr 口径：每个大回合双方各 1 个主行动单位，按站位顺序轮转；
+                # 显式 turn_mode=cycle 时：每个大回合双方各 1 个主行动单位，按站位顺序轮转；
                 # 额外出手/连携/通灵在该主行动内立即结算；先后手由 cycle_first_side 指定。
                 sides = ("A", "B") if self.cycle_first_side == "A" else ("B", "A")
                 for sd in sides:

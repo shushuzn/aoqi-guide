@@ -22,6 +22,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from typing import Any
@@ -31,6 +32,7 @@ REPO = os.path.dirname(HERE)
 SIM_DIR = os.path.join(REPO, "sim")
 SCHEMA = "aoqi-newbietraining-fallback/1"
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining-fallback.json")
+STAGE_CONFIG = os.path.join(HERE, "data", "newbietraining-stages.json")
 
 
 class FallbackError(Exception):
@@ -213,38 +215,6 @@ def count_br_rounds(br: dict[str, Any]) -> int:
     if isinstance(br.get("rl"), list):
         return len(br["rl"])
     return 0
-
-
-def observe_cycle_first_side(br: dict[str, Any] | None) -> str | None:
-    """从服务端 br 的首个主行动（pr 非空且有 cci）判定 cycle 模式先后手。"""
-    if not isinstance(br, dict):
-        return None
-    teams = ((br.get("or") or {}).get("team") or []) if isinstance(br.get("or"), dict) else []
-    if not isinstance(teams, list) or len(teams) < 2:
-        return None
-    team_ids: dict[str, set] = {"A": set(), "B": set()}
-    for side, team in zip(("A", "B"), teams):
-        if not isinstance(team, dict):
-            continue
-        for player in team.get("players") or []:
-            if isinstance(player, dict):
-                for c in player.get("cts") or []:
-                    if isinstance(c, dict) and c.get("id") is not None:
-                        team_ids[side].add(c.get("id"))
-    fr = br.get("fr")
-    segs = fr if isinstance(fr, list) else ([fr] if isinstance(fr, dict) else [])
-    for seg in segs:
-        if not isinstance(seg, dict):
-            continue
-        for step in seg.get("rl") or []:
-            if not isinstance(step, dict) or step.get("pr") is None or step.get("cci") is None:
-                continue
-            cci = step.get("cci")
-            if cci in team_ids["A"]:
-                return "A"
-            if cci in team_ids["B"]:
-                return "B"
-    return None
 
 
 def extract_team_observations(br: dict[str, Any] | None, team_index: int) -> dict[str, Any]:
@@ -450,6 +420,182 @@ def opening_super_without_vigour(
     return bool(info and info.get("kind") == "super")
 
 
+def clean_rule_text(raw_text: Any) -> str:
+    """去掉官方 LEVEL_CONFIG.rule 中的 <font> 标签，保留换行分条原文。"""
+    return re.sub(r"<[^>]+>", "", str(raw_text or "")).strip()
+
+
+def lookup_official_stage_rule(context: dict[str, Any] | None, config_path: str | None = None) -> dict[str, Any] | None:
+    """按 mapId/nodeId/levelIndex 查 newbietraining-stages.json 的官方规则文本与关卡元数据。"""
+    if not isinstance(context, dict):
+        return None
+    try:
+        map_id = str(int(context.get("mapId")))
+        node_id = int(context.get("nodeId"))
+        level_index = int(context.get("levelIndex"))
+    except (TypeError, ValueError):
+        return None
+    path = config_path or STAGE_CONFIG
+    if not os.path.exists(path):
+        return None
+    doc = load_json(path)
+    for node in (doc.get("maps") or {}).get(map_id) or []:
+        if not isinstance(node, dict) or int(node.get("nodeId", -1)) != node_id:
+            continue
+        levels = node.get("levels") or []
+        if not (1 <= level_index <= len(levels)):
+            return None
+        level = levels[level_index - 1]
+        return {
+            "mapId": int(map_id),
+            "nodeId": node_id,
+            "nodeName": str(node.get("name") or ""),
+            "levelId": level.get("levelId", level_index),
+            "typeParams": str(level.get("typeParams") or ""),
+            "rule": level.get("rule") or "",
+            "bonus": level.get("bonus") or "",
+            "strategy": level.get("strategy") or "",
+            "killingPower": level.get("killingPower", 0),
+        }
+    return None
+
+
+def parse_official_rule_text(raw_text: Any) -> dict[str, Any]:
+    """把官方 LEVEL_CONFIG.rule 文本转成可审计条款；只转化有明确判据/数值的规则。
+
+    - “需 N 个大回合（内）击杀所有敌人/胜利” → win_condition + round_start_winner；
+    - “击杀所有敌人即可获胜” → eliminate_all；
+    - “X职业双攻和双防提升 P%/倍”有明确数值时 → role_stat_buffs；
+      仅写“大幅提升”无倍率时列入 unmodeled_effects，不臆造倍率；
+    - 推荐/建议类条款只作提示，不计入模拟规则；其余无法建模的条款全部列入
+      unmodeled_effects，防止模拟静默忽略规则。
+    """
+    text = clean_rule_text(raw_text)
+    clauses: list[dict[str, Any]] = []
+    unmodeled: list[dict[str, Any]] = []
+    role_buffs: list[dict[str, Any]] = []
+    win_condition: dict[str, Any] | None = None
+    if not text:
+        return {"text": "", "win_condition": None, "role_stat_buffs": [], "unmodeled_effects": [], "clauses": []}
+    role_stat_map = {"双攻和双防": ["pa", "ma", "pd", "md"], "双攻": ["pa", "ma"], "双防": ["pd", "md"]}
+    advice_markers = ("推荐", "建议", "通关推荐", "战斗技巧")
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        body = re.sub(r"^\d+[.、]\s*", "", line).strip()
+        if not body:
+            continue
+        m = re.search(r"需\s*(\d+)\s*个大回合(?:内)?\s*(?:击杀所有敌人|胜利)", body)
+        if m:
+            rounds = int(m.group(1))
+            cond = {"type": "eliminate_all_within_rounds", "rounds": rounds, "text": m.group(0)}
+            if win_condition is None or (win_condition.get("rounds") or 999) > rounds:
+                win_condition = cond
+            clauses.append({"text": m.group(0), "kind": "kill_all_rounds", "modeled": True, "rounds": rounds})
+            # 同一行可能还有前置/后续规则（如“敌方血量极高，受到克制伤害后立即死亡，需…”、
+            # “需2个大回合胜利；己阵生效…通灵技时全阵双攻+40万”），剩余部分必须继续审计
+            body = (body[:m.start()] + body[m.end():]).strip(" ，；;。")
+            if not body:
+                continue
+        m2 = re.match(r"^击杀所有敌人即可获胜", body)
+        if m2:
+            win_condition = {"type": "eliminate_all", "rounds": None, "text": m2.group(0)}
+            clauses.append({"text": m2.group(0), "kind": "eliminate_all", "modeled": True})
+            body = body[m2.end():].strip(" ，；;。")
+            if not body:
+                continue
+        m = re.search(r"(神平衡|神攻|神盾|神速度|神英雄|通灵师|超级英雄|召唤师)职业[^，。；\n]*?(双攻和双防|双攻|双防)[^，。；\n]*?(?:大幅提升|提升|增加)", body)
+        if m:
+            role, stat_label = m.group(1), m.group(2)
+            stats = role_stat_map[stat_label]
+            pct = re.search(r"(\d+(?:\.\d+)?)\s*%", body)
+            times = re.search(r"(\d+(?:\.\d+)?)\s*倍", body)
+            if pct or times:
+                mult = 1.0 + float(pct.group(1)) / 100.0 if pct else float(times.group(1))
+                buff = {"roles": [role], "stats": stats, "mult": round(mult, 6), "source": body}
+                role_buffs.append(buff)
+                clauses.append({"text": body, "kind": "role_stat_buff", "modeled": True, "mult": round(mult, 6)})
+            else:
+                effect = {"kind": "role_stat_buff", "role": role, "stats": stats, "text": body,
+                          "reason": "官方规则只写“大幅提升”，未给出数值倍率"}
+                unmodeled.append(effect)
+                clauses.append({"text": body, "kind": "role_stat_buff", "modeled": False})
+            continue
+        if any(marker in body for marker in advice_markers):
+            clauses.append({"text": body, "kind": "recommendation", "modeled": False, "affects_simulation": False})
+            continue
+        effect = {"kind": "rule_clause", "text": body, "reason": "官方规则条款尚未转换为引擎字段"}
+        unmodeled.append(effect)
+        clauses.append({"text": body, "kind": "rule_clause", "modeled": False})
+    return {
+        "text": text,
+        "win_condition": win_condition,
+        "role_stat_buffs": role_buffs,
+        "unmodeled_effects": unmodeled,
+        "clauses": clauses,
+    }
+
+
+def apply_official_rule_to_stage(
+    stage: dict[str, Any],
+    context: dict[str, Any] | None,
+    diffs: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """把官方规则文本/回合限制写入关卡 rule，并统一回退口径为默认 all 大回合模式。"""
+    diffs = diffs if diffs is not None else []
+    rule = stage.setdefault("rule", {})
+    if not isinstance(rule, dict):
+        rule = {}
+        stage["rule"] = rule
+    official = lookup_official_stage_rule(context)
+    if official is None:
+        if rule.get("officialRuleStatus") != "not-found":
+            diffs.append({"sid": None, "field": "rule.officialRuleStatus", "before": rule.get("officialRuleStatus"),
+                          "after": "not-found", "source": "newbietraining-stages.json 未匹配 map/node/level"})
+            rule["officialRuleStatus"] = "not-found"
+        return None
+    parsed = parse_official_rule_text(official.get("rule"))
+    source = "newbietraining-stages.json 官方 LEVEL_CONFIG.rule"
+
+    def set_field(key: str, value: Any, src: str) -> None:
+        if rule.get(key) != value:
+            diffs.append({"sid": None, "field": f"rule.{key}", "before": rule.get(key), "after": value, "source": src})
+            rule[key] = value
+
+    rounds = (parsed.get("win_condition") or {}).get("rounds")
+    set_field("officialRuleStatus", "found", source)
+    set_field("officialRule", {
+        "mapId": official["mapId"], "nodeId": official["nodeId"], "nodeName": official["nodeName"],
+        "levelId": official["levelId"], "typeParams": official["typeParams"],
+        "killAllRounds": rounds, "clauses": parsed["clauses"],
+    }, source)
+    set_field("text", parsed["text"], source)
+    set_field("turn_mode", "all", "服务端 csn=大回合编号、pr=跨大回合累计主行动序号；默认 all 每大回合全体按站位行动")
+    if "cycle_first_side" in rule:
+        diffs.append({"sid": None, "field": "rule.cycle_first_side", "before": rule.get("cycle_first_side"),
+                      "after": None, "source": "cycle_first_side 不再由回退脚本按 pr 推断"})
+        rule.pop("cycle_first_side", None)
+    if parsed.get("win_condition"):
+        set_field("win_condition", parsed["win_condition"], source)
+        if rounds and (parsed["win_condition"].get("type") == "eliminate_all_within_rounds"):
+            set_field("round_start_winner", {"side": "B", "round": int(rounds) + 1},
+                      source + f" → 第{int(rounds) + 1}大回合开始判 B 胜")
+            if rule.get("round_start_winner_source") != "official.kill_all_rounds":
+                diffs.append({"sid": None, "field": "rule.round_start_winner_source", "before": rule.get("round_start_winner_source"),
+                              "after": "official.kill_all_rounds", "source": source})
+                rule["round_start_winner_source"] = "official.kill_all_rounds"
+        elif rule.get("round_start_winner_source") == "official.kill_all_rounds":
+            diffs.append({"sid": None, "field": "rule.round_start_winner", "before": rule.get("round_start_winner"),
+                          "after": None, "source": source})
+            rule.pop("round_start_winner", None)
+            rule.pop("round_start_winner_source", None)
+    if parsed.get("role_stat_buffs"):
+        set_field("role_stat_buffs", parsed["role_stat_buffs"], source)
+    set_field("unmodeled_effects", parsed.get("unmodeled_effects") or [], source)
+    return {"official": official, "parsed": parsed}
+
+
 def build_stage_draft(
     stage_id: str,
     context: dict[str, Any],
@@ -511,10 +657,6 @@ def build_stage_draft(
         diffs.append({"sid": sid, "field": "enemy_initial_vigour", "value": vig, "source": "server_br.or.team[1]"})
     for sid, vig in own_initial_vigour.items():
         diffs.append({"sid": sid, "field": "own_initial_vigour", "value": vig, "source": "server_br.or.team[0]"})
-    first_side = observe_cycle_first_side(log_br)
-    if first_side:
-        diffs.append({"sid": None, "field": "rule.cycle_first_side", "value": first_side,
-                      "source": "server_br 首个主行动阵营"})
     diffs.append({"sid": None, "field": "enemy_stargod_mode", "value": "official_max",
                   "source": "逐梦之途敌方养成按官方推荐拉满口径"})
     stage = {
@@ -531,10 +673,9 @@ def build_stage_draft(
         "modes": ["逐梦之途"],
         "rule": {
             "type": "newbietraining",
-            "text": "逐梦之途关卡本地模拟草稿；规则文本未从服务端日志补齐，按通用胜负规则模拟。",
-            "note": "草稿填入日志可观测的站位/生命/初始气势与行动节奏（turn_mode=cycle 按 pr 口径双方每回合各 1 主行动，cycle_first_side 按日志首个主行动阵营判定）；敌方按 official_max 配套星神/星轨/元魂，未观测攻防由官方满配派生，需用后续战斗日志继续校准。",
-            "turn_mode": "cycle",
-            **({"cycle_first_side": first_side} if first_side else {}),
+            "text": "",
+            "note": "草稿填入日志可观测的站位/生命/初始气势；服务端 csn 是大回合编号、pr 是跨大回合累计主行动序号，按默认 all 大回合模式模拟（不再按 pr 推断 cycle）；敌方按 official_max 配套星神/星轨/元魂，未观测攻防由官方满配派生，官方规则文本与可建模条款在保存前合并。",
+            "turn_mode": "all",
         },
         "enemy": enemy,
         **({"enemy_contracts": enemy_contracts} if enemy_contracts else {}),
@@ -555,6 +696,8 @@ def build_stage_draft(
         },
         "calibrationDiffs": diffs,
     }
+    apply_official_rule_to_stage(stage, context, diffs)
+    stage["calibrationDiffs"] = diffs
     return stage, diffs
 
 
@@ -628,14 +771,17 @@ def calibrate_existing_stage(
                               "after": 1, "source": f"server_br 初始气势={vigour} 但首次动作超杀"})
                 flags["回气储备"] = 1
     rule = out.setdefault("rule", {})
-    if isinstance(rule, dict) and rule.get("turn_mode") != "cycle":
-        diffs.append({"sid": None, "field": "rule.turn_mode", "before": rule.get("turn_mode"), "after": "cycle", "source": "server_br pr cadence"})
-        rule["turn_mode"] = "cycle"
-    first_side = observe_cycle_first_side(log_br)
-    if isinstance(rule, dict) and first_side and rule.get("cycle_first_side") != first_side:
+    if not isinstance(rule, dict):
+        rule = {}
+        out["rule"] = rule
+    if rule.get("turn_mode") == "cycle":
+        diffs.append({"sid": None, "field": "rule.turn_mode", "before": "cycle", "after": "all",
+                      "source": "服务端 csn=大回合编号、pr=跨大回合累计主行动序号，默认 all 每大回合全体按站位行动"})
+        rule["turn_mode"] = "all"
+    if isinstance(rule, dict) and "cycle_first_side" in rule:
         diffs.append({"sid": None, "field": "rule.cycle_first_side", "before": rule.get("cycle_first_side"),
-                      "after": first_side, "source": "server_br 首个主行动阵营"})
-        rule["cycle_first_side"] = first_side
+                      "after": None, "source": "cycle_first_side 不再由回退脚本按 pr 推断"})
+        rule.pop("cycle_first_side", None)
     if out.get("enemy_stargod_mode") != "official_max":
         diffs.append({"sid": None, "field": "enemy_stargod_mode", "before": out.get("enemy_stargod_mode"),
                       "after": "official_max", "source": "逐梦之途敌方养成按官方推荐拉满口径"})
@@ -966,6 +1112,7 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     if enemy_units and log_obs.get("found"):
         stage, life_diffs = align_enemy_panel_life_with_battle_start(stage, log_obs, enemy_units)
         calibration_diffs.extend(life_diffs)
+    apply_official_rule_to_stage(stage, ctx, calibration_diffs)
     stage.setdefault("id", stage_id)
     stage_out = assert_outside_repo(
         args.stage_out or os.path.join(os.path.dirname(out_path), f"{stage_id}.stage.json"),
@@ -974,6 +1121,7 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     write_json(stage_out, stage)
 
     inputs, local_missing = detect_local_inputs(args)
+    rule_gaps = (stage.get("rule") or {}).get("unmodeled_effects") or []
     missing_reasons = []
     if missing_models:
         missing_reasons.append(f"missingModels: {len(missing_models)}")
@@ -985,6 +1133,15 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
             "missingModels": missing_models,
             "missingLocalInputs": local_missing,
             "reason": "本地模型/账号模拟输入不全，未执行求解；先用上面的缺失项补齐或按战斗日志继续校准关卡",
+        }
+    elif rule_gaps:
+        missing_reasons.append(f"unmodeledRule: {len(rule_gaps)}")
+        sim = {
+            "status": "blocked-unmodeled-rule",
+            "unmodeledEffects": rule_gaps,
+            "missingModels": missing_models,
+            "missingLocalInputs": local_missing,
+            "reason": "官方关卡规则存在尚未建模的条款，未执行求解；先补齐规则参数/引擎建模，不能把当前结果当作无解或可挑战结论",
         }
     else:
         solve_out = os.path.join(os.path.dirname(out_path), f"{stage_id}.solve.json")
@@ -1012,6 +1169,7 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
             "note": log_obs.get("note"),
         },
         "calibrationDiffs": calibration_diffs,
+        "ruleUnmodeledEffects": rule_gaps,
         "missingModels": missing_models,
         "localInputs": inputs,
         "sim": sim,

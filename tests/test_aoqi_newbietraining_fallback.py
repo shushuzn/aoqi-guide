@@ -70,13 +70,18 @@ def test_battle_log_observation_and_stage_draft():
         {"pr": 1, "cci": 100002, "si": 206953},
         {"pr": 1, "cci": 1, "si": 106486},
     ]}]
-    assert mod.observe_cycle_first_side(br_first) == "B"
     stage, diffs = mod.build_stage_draft(ctx["stageId"], ctx, resolved, obs, own_obs,
                                          log_br=br_first)
     assert stage["id"] == "newbietraining-m6n45l3"
-    assert stage["rule"]["cycle_first_side"] == "B"
+    assert stage["rule"]["turn_mode"] == "all" and "cycle_first_side" not in stage["rule"]
+    assert stage["rule"]["officialRuleStatus"] == "found"
+    assert stage["rule"]["officialRule"]["nodeName"] == "精英1-无敌进化"
+    official_text = mod.clean_rule_text("1.己阵生效圣佑御魂·暗黑通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽")
+    assert stage["rule"]["text"] == official_text
+    assert stage["rule"]["unmodeled_effects"] and stage["rule"]["unmodeled_effects"][0]["kind"] == "rule_clause"
     assert stage["enemy_stargod_mode"] == "official_max"
-    assert any(d["field"] == "rule.cycle_first_side" and d["value"] == "B" for d in diffs)
+    assert any(d["field"] == "rule.officialRuleStatus" and d["after"] == "found" for d in diffs)
+    assert any(d["field"] == "rule.text" and "圣佑御魂" in d["after"] for d in diffs)
     assert any(d["field"] == "enemy_stargod_mode" and d["value"] == "official_max" for d in diffs)
     sid1, sid2 = resolved[0]["sid"], resolved[1]["sid"]
     assert stage["enemy"] == [
@@ -87,7 +92,7 @@ def test_battle_log_observation_and_stage_draft():
     assert stage["enemy_panel"][sid2]["life"] == 2345678
     assert stage["enemy_flags"][sid1]["回气储备"] == 1
     assert "回气储备" not in stage["enemy_flags"].get(sid2, {})
-    assert stage["rule"]["turn_mode"] == "cycle"
+    assert stage["rule"]["turn_mode"] == "all"
     assert stage["enemy_initial_vigour"] == {sid1: 130, sid2: 50}
     assert stage["own_initial_vigour"] == {"318832": 130}
     assert stage["battleLogEvidence"]["found"] is True and stage["battleLogEvidence"]["roundCount"] == 2
@@ -173,18 +178,22 @@ def test_calibrate_existing_stage_and_validation():
     assert stage["enemy_panel"][sid1]["life"] == 1234567
     assert stage["enemy_panel"][sid1]["pa"] == 999, "日志没有的攻防字段必须保留"
     assert stage["enemy_flags"][sid1]["回气储备"] == 1
-    assert stage["rule"]["turn_mode"] == "cycle"
-    assert stage["rule"]["cycle_first_side"] == "B"
+    assert "turn_mode" not in stage["rule"] and "cycle_first_side" not in stage["rule"]
     assert stage["enemy_stargod_mode"] == "official_max"
     assert stage["enemy_initial_vigour"] == {sid1: 130, units[1]["sid"]: 50}
     assert stage["own_initial_vigour"] == {"318832": 130}
-    assert len(diffs) == 11 and any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
+    assert len(diffs) == 9 and any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
     assert any(d["field"] == "enemy.raceId" and d["sid"] == sid1 for d in diffs)
     assert any(d["field"] == "enemy" and d["sid"] == units[1]["sid"] for d in diffs)
-    assert any(d["field"] == "rule.turn_mode" for d in diffs)
-    assert any(d["field"] == "rule.cycle_first_side" and d["after"] == "B" for d in diffs)
     assert any(d["field"] == "enemy_stargod_mode" and d["after"] == "official_max" for d in diffs)
     assert any(d["field"] == "own_initial_vigour" and d["sid"] == "318832" for d in diffs)
+    # 旧校准写坏的 cycle 口径必须改回默认 all，并移除 pr 推断的 cycle_first_side
+    existing_cycle = json.loads(json.dumps(existing, ensure_ascii=False))
+    existing_cycle["rule"] = {"type": "newbietraining", "turn_mode": "cycle", "cycle_first_side": "A"}
+    stage2, diffs2 = mod.calibrate_existing_stage(existing_cycle, units, obs, own_obs, log_br=br_first)
+    assert stage2["rule"]["turn_mode"] == "all" and "cycle_first_side" not in stage2["rule"]
+    assert any(d["field"] == "rule.turn_mode" and d["before"] == "cycle" and d["after"] == "all" for d in diffs2)
+    assert any(d["field"] == "rule.cycle_first_side" and d["before"] == "A" and d["after"] is None for d in diffs2)
     for bad in ({}, {"pose": []}, {"pose": [{"slot": 1, "pet": None}]}):
         try:
             mod.normalize_enemy_pose(bad)
@@ -193,6 +202,65 @@ def test_calibrate_existing_stage_and_validation():
         else:
             raise AssertionError(f"非法敌队 JSON 应报错：{bad}")
     print("  ok  已有本地关卡按日志校准并保留未观测字段")
+
+
+def test_official_rule_parse_and_apply():
+    """官方规则文本：回合限制转 round_start_winner；无数值职业强化列入未建模；简单胜利规则无缺口。"""
+    mod = load_mod()
+    doc = json.load(open(os.path.join(ROOT, "scripts", "data", "newbietraining-stages.json"), encoding="utf-8"))
+    node38 = next(n for n in doc["maps"]["5"] if n["nodeId"] == 38)
+    raw = node38["levels"][0]["rule"]
+    parsed = mod.parse_official_rule_text(raw)
+    assert parsed["win_condition"] == {
+        "type": "eliminate_all_within_rounds", "rounds": 1,
+        "text": parsed["win_condition"]["text"],
+    }
+    assert [c["kind"] for c in parsed["clauses"]] == ["kill_all_rounds", "role_stat_buff", "recommendation"]
+    assert parsed["role_stat_buffs"] == []
+    assert len(parsed["unmodeled_effects"]) == 1
+    eff = parsed["unmodeled_effects"][0]
+    assert eff["kind"] == "role_stat_buff" and eff["role"] == "神平衡"
+    assert eff["stats"] == ["pa", "ma", "pd", "md"] and "大幅提升" in eff["text"]
+
+    stage = {"rule": {"turn_mode": "cycle", "cycle_first_side": "B"}}
+    diffs = []
+    mod.apply_official_rule_to_stage(stage, {"mapId": 5, "nodeId": 38, "levelIndex": 1}, diffs)
+    rule = stage["rule"]
+    assert rule["turn_mode"] == "all" and "cycle_first_side" not in rule
+    assert rule["round_start_winner"] == {"side": "B", "round": 2}
+    assert rule["officialRuleStatus"] == "found" and rule["officialRule"]["killAllRounds"] == 1
+    assert rule["unmodeled_effects"] == parsed["unmodeled_effects"]
+    fields = {d["field"] for d in diffs}
+    assert {"rule.turn_mode", "rule.cycle_first_side", "rule.round_start_winner",
+            "rule.text", "rule.unmodeled_effects", "rule.officialRule"} <= fields
+
+    # 地图2节点11第4小关：需2个大回合 → 第3大回合开始判 B 胜
+    stage2 = {}
+    mod.apply_official_rule_to_stage(stage2, {"mapId": 2, "nodeId": 11, "levelIndex": 4}, [])
+    assert stage2["rule"]["round_start_winner"] == {"side": "B", "round": 3}
+    assert stage2["rule"]["officialRule"]["killAllRounds"] == 2
+    assert stage2["rule"]["unmodeled_effects"], "精英血量/伤害条款不能静默忽略"
+
+    # 地图1节点1第1小关：仅“击杀所有敌人即可获胜”，无未建模规则
+    stage3 = {}
+    mod.apply_official_rule_to_stage(stage3, {"mapId": 1, "nodeId": 1, "levelIndex": 1}, [])
+    assert stage3["rule"]["win_condition"]["type"] == "eliminate_all"
+    assert stage3["rule"]["unmodeled_effects"] == [] and "round_start_winner" not in stage3["rule"]
+
+    # 复合条款：同一行的回合限制与通灵技加成不能被 kill-all 分支吞掉
+    compound = mod.parse_official_rule_text(
+        "1.需2个大回合胜利；己阵生效圣佑御魂·暗黑通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全队满级")
+    assert compound["win_condition"]["rounds"] == 2
+    assert len(compound["unmodeled_effects"]) == 1 and "圣佑御魂" in compound["unmodeled_effects"][0]["text"]
+    mixed = mod.parse_official_rule_text("1.敌方血量极高，受到克制伤害后立即死亡，需1个大回合内击杀所有敌人")
+    assert mixed["win_condition"]["rounds"] == 1
+    assert len(mixed["unmodeled_effects"]) == 1 and "立即死亡" in mixed["unmodeled_effects"][0]["text"]
+    # 有明确数值倍率的职业强化才转 role_stat_buffs，不臆造“大幅提升”倍率
+    numeric = mod.parse_official_rule_text("1.需1个大回合击杀所有敌人\n2.神平衡职业双攻和双防提升50%")
+    assert numeric["role_stat_buffs"] == [{"roles": ["神平衡"], "stats": ["pa", "ma", "pd", "md"],
+                                          "mult": 1.5, "source": "神平衡职业双攻和双防提升50%"}]
+    assert numeric["unmodeled_effects"] == []
+    print("  ok  官方规则文本解析与关卡规则写入（回合限制/职业强化/未建模条款）")
 
 
 def test_cli_no_solve_and_missing_model_status():
@@ -216,10 +284,10 @@ def test_cli_no_solve_and_missing_model_status():
         with open(result_path, "w", encoding="utf-8") as f:
             json.dump({
                 "stopReason": "battle-lost",
-                "stopContext": {"mapId": 6, "nodeId": 45, "nodeIndex": 1,
-                                "nodeName": "精英1-无敌进化", "levelIndex": 3,
+                "stopContext": {"mapId": 1, "nodeId": 1, "nodeIndex": 1,
+                                "nodeName": "启程试炼", "levelIndex": 1,
                                 "enemyTeamId": 33258,
-                                "stageId": "newbietraining-m6n45l3"},
+                                "stageId": "newbietraining-m1n1l1"},
                 "steps": [{"op": "challenge", "battleWin": 1, "battleLogPath": log_path}],
             }, f, ensure_ascii=False)
         code, summary = mod.run_fallback(mod.build_parser().parse_args([
@@ -230,7 +298,36 @@ def test_cli_no_solve_and_missing_model_status():
         assert code == 0 and summary["ok"] is True, summary
         assert summary["stageSource"] == "server-log-draft" and summary["battleLogFound"] is True
         assert summary["sim"]["status"] == "skipped"
+        assert summary["ruleUnmodeledEffects"] == []
+        simple_stage = json.load(open(stage_path, encoding="utf-8"))
+        assert simple_stage["rule"]["turn_mode"] == "all" and simple_stage["rule"]["win_condition"]["type"] == "eliminate_all"
         assert os.path.exists(stage_path) and os.path.exists(out_path)
+
+        # 节点38第1小关：官方规则“需1个大回合击杀所有敌人 + 神平衡职业双攻双防大幅提升”
+        # 回合限制可建模；职业强化无数值倍率未建模 → 阻断求解而不是给出 no_solution_found
+        with open(result_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "stopReason": "battle-lost",
+                "stopContext": {"mapId": 5, "nodeId": 38, "nodeIndex": 3,
+                                "nodeName": "职业特训", "levelIndex": 1,
+                                "enemyTeamId": 33230, "stageId": "newbietraining-m5n38l1"},
+                "steps": [{"op": "challenge", "battleWin": 1, "battleLogPath": log_path}],
+            }, f, ensure_ascii=False)
+        code_gate, summary_gate = mod.run_fallback(mod.build_parser().parse_args([
+            "--result", result_path, "--enemy-team", enemy_path,
+            "--battle-log", log_path, "--stage-out", os.path.join(td, "stage38.json"),
+            "--out", os.path.join(td, "out38.json"),
+            "--own-file", own_path, "--panel-file", panel_path, "--no-solve",
+        ]))
+        assert code_gate == 3 and summary_gate["ok"] is False
+        assert summary_gate["sim"]["status"] == "blocked-unmodeled-rule"
+        assert any("unmodeledRule" in e for e in summary_gate["errors"])
+        assert any(e["kind"] == "role_stat_buff" and e["role"] == "神平衡"
+                   for e in summary_gate["ruleUnmodeledEffects"])
+        stage38 = json.load(open(os.path.join(td, "stage38.json"), encoding="utf-8"))
+        assert stage38["rule"]["round_start_winner"] == {"side": "B", "round": 2}
+        assert stage38["rule"]["officialRule"]["killAllRounds"] == 1
+        assert "神平衡职业" in stage38["rule"]["text"]
 
         # 非 battle-lost 不应进入回退
         with open(result_path, "w", encoding="utf-8") as f:
@@ -321,6 +418,7 @@ def test_challenge_normalizes_fr_list_rounds():
 
 def main():
     test_battle_log_observation_and_stage_draft()
+    test_official_rule_parse_and_apply()
     test_stage_draft_includes_log_only_enemy()
     test_name_map_prefers_non_enemy_and_opening_super_flag()
     test_calibrate_existing_stage_and_validation()

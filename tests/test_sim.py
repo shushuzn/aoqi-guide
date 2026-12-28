@@ -117,6 +117,13 @@ def main() -> int:
     check("solve: --own-file 跑通", rc == 0)
     v_none = solve_mod.solution_verdict([{"res": {"winner": "B"}}, {"res": {"winner": "draw"}}])
     v_yes = solve_mod.solution_verdict([{"res": {"winner": "B"}}, {"res": {"winner": "A"}}])
+    v_incomplete = solve_mod.unmodeled_rule_verdict(
+        {"rule": {"unmodeled_effects": [{"kind": "role_stat_buff", "text": "神平衡职业双攻和双防大幅提升"}]}})
+    check("solve: 未建模规则返回 incomplete_rule_model 而不是 no_solution_found",
+          v_incomplete is not None and v_incomplete["solution_found"] is False
+          and v_incomplete["verdict"] == "incomplete_rule_model"
+          and solve_mod.unmodeled_rule_verdict({"rule": {"unmodeled_effects": []}}) is None,
+          str(v_incomplete))
     check("solve: 无解/未找到解显式标记，且不冒充已证明无解",
           v_none["solution_found"] is False and v_none["verdict"] == "no_solution_found"
           and "不能直接当作已证明无解" in v_none["note"]
@@ -237,6 +244,22 @@ def main() -> int:
     check("关卡规则: round_start_winner 到回合开始判指定方胜且不被 draw 覆盖",
           r["winner"] == "B" and r["rounds"] == 3 and any("关卡规则判定 B 方胜利" in l for l in b.logs),
           str({k: r.get(k) for k in ("winner", "rounds")}))
+
+    # 关卡规则：职业属性倍率只作用于指定职业，按显式 stats/mult 计算，不臆造数值
+    stage_rb = {"rule": {"type": "newbietraining", "role_stat_buffs": [
+        {"side": "A", "roles": ["神平衡"], "stats": ["pa", "ma", "pd", "md"], "mult": 1.5}]}}
+    brb = Battle(rules, stage_rb, [(0, "318875"), (1, "318832")], [(4, "321760")])
+    u_bal = [u for u in brb.by_side["A"] if u.sid == "318875"][0]
+    u_other = [u for u in brb.by_side["A"] if u.sid == "318832"][0]
+    before_bal = {k: u_bal.st[k] for k in ("pa", "ma", "pd", "md", "life", "speed")}
+    before_other = {k: u_other.st[k] for k in ("pa", "ma", "pd", "md")}
+    brb._apply_stage_rule()
+    check("关卡规则: role_stat_buffs 仅放大指定职业的双攻双防",
+          all(abs(u_bal.st[k] - before_bal[k] * 1.5) < 1e-6 for k in ("pa", "ma", "pd", "md"))
+          and u_bal.st["life"] == before_bal["life"] and u_bal.st["speed"] == before_bal["speed"]
+          and all(u_other.st[k] == before_other[k] for k in ("pa", "ma", "pd", "md"))
+          and brb._stage_rule_applied is True,
+          f"bal={u_bal.st} other={u_other.st}")
 
     # 区分关卡/敌队配置与精灵本身技能：70062/40120 只在 stage，不进御神模型；龙尊连击与御界次元在模型本身
     yushen_model = json.dumps(sp["320509"], ensure_ascii=False)

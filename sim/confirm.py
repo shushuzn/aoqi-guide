@@ -137,6 +137,16 @@ def parse_summon_pair(spec: str | None) -> tuple[str, str] | None:
     return parts[0], parts[1]
 
 
+def unmodeled_rule_gaps(stages: dict[str, dict]) -> dict[str, list]:
+    """返回各关卡尚未建模的官方规则条款；非空时 confirm 不得给出 confirmed。"""
+    gaps: dict[str, list] = {}
+    for sid, stage in stages.items():
+        eff = (stage.get("rule") or {}).get("unmodeled_effects") or []
+        if eff:
+            gaps[sid] = eff
+    return gaps
+
+
 def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], rules: dict,
                     summon_pair=None, slots_override: int | None = None) -> list[str]:
     errs: list[str] = []
@@ -626,8 +636,11 @@ def main(argv=None) -> int:
         if miss:
             panel_gaps[sid] = miss
     panels_complete = not panel_gaps
-    confirmed = clears_threshold and panels_complete
-    verdict = "confirmed" if confirmed else ("provisional" if clears_threshold else "failed")
+    rule_gaps = unmodeled_rule_gaps({sid: stages[sid] for sid in stage_ids})
+    rules_complete = not rule_gaps
+    confirmed = clears_threshold and panels_complete and rules_complete
+    verdict = ("incomplete_rule_model" if rule_gaps
+               else ("confirmed" if confirmed else ("provisional" if clears_threshold else "failed")))
     summary = {
         "verdict": verdict,
         "confirmed": confirmed,
@@ -648,6 +661,7 @@ def main(argv=None) -> int:
         "threshold": threshold,
         "panels_complete": panels_complete,
         "panel_gaps": panel_gaps,
+        "rule_gaps": rule_gaps,
         "own_pool_size": len(pool_list),
         "summon_pair": (
             {"owner": summon_pair[0], "contract": summon_pair[1],
@@ -665,6 +679,8 @@ def main(argv=None) -> int:
               f"{'全关过关' if all_clear else '存在未过关'} | 面板覆盖 {'完整' if panels_complete else '不完整'} → {verdict}")
         if panel_gaps:
             print("面板缺口（这些 sid 仍在用模型图鉴面板，不能算严格确认）：" + ", ".join(sorted(panel_gaps)))
+        if rule_gaps:
+            print("规则缺口（存在尚未建模的官方规则条款，不能算 confirmed）：" + ", ".join(sorted(rule_gaps)))
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as f:

@@ -1,7 +1,7 @@
 {
- "schema": "aoqi-newbietraining-stages/1",
- "source": "https://aoqi.100bt.com/h5/js/activities/20260618/newbietraining.js NODE_CONFIG LEVEL_CONFIG",
- "updatedAt": "2026-12-27",
+ "schema": "aoqi-newbietraining-stages/2",
+ "source": "https://aoqi.100bt.com/h5/js/activities/20260618/newbietraining.js NODE_CONFIG LEVEL_CONFIG（含 LEVEL_CONFIG.rule 官方规则文本）",
+ "updatedAt": "2026-12-28",
  "maps": {
   "1": [
    {
@@ -16,13 +16,21 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33108"
+      "typeParams": "33108",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#1",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33109"
+      "typeParams": "33109",
+      "rule": "战斗技巧：使用<font color='#3333FF'>战术加成</font>后，出战精灵可获得对应加成",
+      "bonus": "140:1:1000000#8:1:10000#138:62:1",
+      "strategy": "0#1",
+      "killingPower": 0
      }
     ]
    },
@@ -38,19 +46,31 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 6,
-      "typeParams": "33110"
+      "typeParams": "33110",
+      "rule": "对方实力不容小觑\n需上阵<font color='#3333FF'>4只及以上</font>精灵才能挑战",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#1",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33111"
+      "typeParams": "33111",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#1",
+      "killingPower": 1
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33112"
+      "typeParams": "33112",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:1000000#8:1:10000#138:61:1",
+      "strategy": "0#1",
+      "killingPower": 0
      }
     ]
    },
@@ -66,7 +86,11 @@
       "levelId": 1,
       "levelType": "2",
       "preTask": 0,
-      "typeParams": "1:6#2:5#3:5#4:2"
+      "typeParams": "1:6#2:5#3:5#4:2",
+      "rule": "",
+      "bonus": "",
+      "strategy": "0#1",
+      "killingPower": 0
      }
     ]
    },
@@ -82,19 +106,31 @@
       "levelId": 1,
       "levelType": "4",
       "preTask": 0,
-      "typeParams": "33382:2#33381:1#33383#33381"
+      "typeParams": "33382:2#33381:1#33383#33381",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#1",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 1,
-      "typeParams": "33113"
+      "typeParams": "33113",
+      "rule": "1.需上阵<font color='#3333FF'>神灵系别</font>精灵克制对手才能挑战\n2.克制对手时，攻击对手<font color='#3333FF'>伤害+50%</font>，被攻击自身<font color='#3333FF'>受伤-50%</font>",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#1",
+      "killingPower": 1
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33114"
+      "typeParams": "33114",
+      "rule": "1.克制对手时，攻击对手<font color='#3333FF'>伤害+50%</font>，被攻击自身<font color='#3333FF'>受伤-50%</font>；\n推荐布阵时，对位上克制对手的系别",
+      "bonus": "140:1:1000000#8:1:10000#138:62:1",
+      "strategy": "0#1",
+      "killingPower": 0
      }
     ]
    },
@@ -110,19 +146,31 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33115"
+      "typeParams": "33115",
+      "rule": "1.推荐上阵核心职业：<font color='#3333FF'>通灵师职业</font>\n2.战斗中通灵师可收集能量变强，更容易获胜",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#1",
+      "killingPower": 15
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33116"
+      "typeParams": "33116",
+      "rule": "1.推荐上阵核心职业：<font color='#3333FF'>通灵师职业</font>\n2.战斗中通灵师可收集能量变强，更容易获胜",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#1",
+      "killingPower": 15
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33117"
+      "typeParams": "33117",
+      "rule": "1.推荐上阵核心职业：<font color='#3333FF'>通灵师职业</font>\n2.战斗中通灵师可收集能量变强，更容易获胜",
+      "bonus": "140:1:1000000#8:1:10000#138:54:1",
+      "strategy": "0#1",
+      "killingPower": 0
      }
     ]
    },
@@ -138,25 +186,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33119"
+      "typeParams": "33119",
+      "rule": "1.推荐上阵<font color='#3333FF'>超级英雄职业</font>\n2.超级英雄可为全阵提供增益，大幅提升战斗力",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#2",
+      "killingPower": 19
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33120"
+      "typeParams": "33120",
+      "rule": "1.推荐上阵<font color='#3333FF'>超级英雄职业</font>\n2.超级英雄可为全阵提供增益，大幅提升战斗力",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#2",
+      "killingPower": 19
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33121"
+      "typeParams": "33121",
+      "rule": "1.推荐上阵<font color='#3333FF'>超级英雄职业</font>\n2.超级英雄可为全阵提供增益，大幅提升战斗力",
+      "bonus": "140:1:1000000#8:1:10000",
+      "strategy": "0#2",
+      "killingPower": 19
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33122"
+      "typeParams": "33122",
+      "rule": "1.推荐上阵<font color='#3333FF'>超级英雄职业</font>\n2.超级英雄可为全阵提供增益，大幅提升战斗力",
+      "bonus": "140:1:1000000#8:1:10000#138:51:1",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -172,13 +236,21 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33123"
+      "typeParams": "33123",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐对位上阵克制敌人系别的精灵",
+      "bonus": "140:1:1000000#8:1:10000#138:90:6250#138:54:1",
+      "strategy": "1#2",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33124"
+      "typeParams": "33124",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐对位上阵克制敌人系别的精灵",
+      "bonus": "140:1:1000000#8:1:10000#138:90:6250#138:45:1",
+      "strategy": "1#2",
+      "killingPower": 0
      }
     ]
    },
@@ -194,25 +266,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33125"
+      "typeParams": "33125",
+      "rule": "1.<font color='#3333FF'>召唤师职业</font>精灵可额外携带1只精灵出战\n2.召唤师可突破6人上阵的限制达到<font color='#3333FF'>7人</font>上阵",
+      "bonus": "140:1:1000000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 21
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33126"
+      "typeParams": "33126",
+      "rule": "1.<font color='#3333FF'>召唤师职业</font>精灵可额外携带1只精灵出战\n2.召唤师可突破6人上阵的限制达到<font color='#3333FF'>7人</font>上阵",
+      "bonus": "140:1:1000000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 21
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33127"
+      "typeParams": "33127",
+      "rule": "1.<font color='#3333FF'>召唤师职业</font>精灵可额外携带1只精灵出战\n2.召唤师可突破6人上阵的限制达到<font color='#3333FF'>7人</font>上阵",
+      "bonus": "140:1:1000000#8:1:10000#138:90:6250#138:54:1",
+      "strategy": "0#2",
+      "killingPower": 21
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33128"
+      "typeParams": "33128",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.通关推荐：全队达到<font color='#3333FF'>120级</font>",
+      "bonus": "140:1:1000000#8:1:10000#138:90:6250#138:62:1",
+      "strategy": "1#2",
+      "killingPower": 0
      }
     ]
    }
@@ -230,25 +318,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33129"
+      "typeParams": "33129",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 21
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33130"
+      "typeParams": "33130",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 215
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33131"
+      "typeParams": "33131",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:54:1",
+      "strategy": "0#2",
+      "killingPower": 22
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33132"
+      "typeParams": "33132",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.建议用低伤害精灵或群攻精灵清掉小怪，高输出精灵集火精英",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:61:1",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -264,7 +368,11 @@
       "levelId": 1,
       "levelType": "2",
       "preTask": 0,
-      "typeParams": "5:6#6:6#7:4#8:2"
+      "typeParams": "5:6#6:6#7:4#8:2",
+      "rule": "",
+      "bonus": "",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -280,25 +388,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33133"
+      "typeParams": "33133",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 22
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33134"
+      "typeParams": "33134",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 225
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33135"
+      "typeParams": "33135",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:88:1",
+      "strategy": "0#2",
+      "killingPower": 24
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33136"
+      "typeParams": "33136",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.建议用低伤害精灵或群攻精灵清掉小怪，高输出精灵集火精英",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:51:1",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -314,25 +438,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33137"
+      "typeParams": "33137",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 235
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33138"
+      "typeParams": "33138",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 24
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33139"
+      "typeParams": "33139",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:34:1",
+      "strategy": "0#2",
+      "killingPower": 25
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33140"
+      "typeParams": "33140",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.建议用低伤害精灵或群攻精灵清掉小怪，高输出精灵集火精英",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:88:1",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -348,13 +488,21 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33141"
+      "typeParams": "33141",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐对位上阵克制敌人系别的精灵",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:35:1",
+      "strategy": "0#2",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33142"
+      "typeParams": "33142",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐对位上阵克制敌人系别的精灵",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:52:1",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -370,25 +518,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33143"
+      "typeParams": "33143",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 248
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33144"
+      "typeParams": "33144",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 252
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33145"
+      "typeParams": "33145",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:88:1",
+      "strategy": "0#2",
+      "killingPower": 256
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33146"
+      "typeParams": "33146",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.建议用低伤害精灵或群攻精灵清掉小怪，高输出精灵集火精英",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:87:1",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -404,25 +568,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33147"
+      "typeParams": "33147",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 254500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33148"
+      "typeParams": "33148",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 257500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33149"
+      "typeParams": "33149",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:52:1",
+      "strategy": "0#2",
+      "killingPower": 260500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33150"
+      "typeParams": "33150",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.建议用低伤害精灵或群攻精灵清掉小怪，高输出精灵集火精英",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:52:1",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -438,13 +618,21 @@
       "levelId": 1,
       "levelType": "3",
       "preTask": 0,
-      "typeParams": "33342#33151"
+      "typeParams": "33342#33151",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.敌阵精灵血量提升，己阵精灵出手时若群攻则伤害大幅提升；\n推荐使用群攻精灵",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:49:1",
+      "strategy": "1#2",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "3",
       "preTask": 0,
-      "typeParams": "33342#33152"
+      "typeParams": "33342#33152",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.敌阵精灵血量提升，己阵精灵出手时若群攻则伤害大幅提升；\n推荐使用群攻精灵",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:34:1",
+      "strategy": "1#2",
+      "killingPower": 0
      }
     ]
    },
@@ -460,25 +648,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33153"
+      "typeParams": "33153",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 259500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33154"
+      "typeParams": "33154",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 261500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33155"
+      "typeParams": "33155",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:5000#138:90:6250#138:91:1",
+      "strategy": "0#2",
+      "killingPower": 263500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33156"
+      "typeParams": "33156",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.建议用低伤害精灵或群攻精灵清掉小怪，高输出精灵集火精英",
+      "bonus": "138:90:6250#138:35:1#4:3091:9000#8:33:55000",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    }
@@ -496,25 +700,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33157"
+      "typeParams": "33157",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 262500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33158"
+      "typeParams": "33158",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#4:3091:1000#8:33:10000",
+      "strategy": "0#3",
+      "killingPower": 264500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33159"
+      "typeParams": "33159",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 266500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33160"
+      "typeParams": "33160",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.通关推荐战斗力240000",
+      "bonus": "138:90:6250#138:54:1#4:3091:1500#8:33:10000",
+      "strategy": "0#3",
+      "killingPower": 0
      }
     ]
    },
@@ -530,25 +750,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33161"
+      "typeParams": "33161",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 265500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33162"
+      "typeParams": "33162",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#4:3091:1000#8:33:10000",
+      "strategy": "0#3",
+      "killingPower": 267500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33163"
+      "typeParams": "33163",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 269500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33164"
+      "typeParams": "33164",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.通关推荐战斗力242000",
+      "bonus": "138:90:6250#138:91:1#4:3091:1500#8:33:10000",
+      "strategy": "0#3",
+      "killingPower": 0
      }
     ]
    },
@@ -564,7 +800,11 @@
       "levelId": 1,
       "levelType": "2",
       "preTask": 0,
-      "typeParams": "9:5#10:6#11:4#12:3"
+      "typeParams": "9:5#10:6#11:4#12:3",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "",
+      "strategy": "0#3",
+      "killingPower": 0
      }
     ]
    },
@@ -580,25 +820,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33165"
+      "typeParams": "33165",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 268500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33166"
+      "typeParams": "33166",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#4:3091:1000#8:33:10000",
+      "strategy": "0#3",
+      "killingPower": 270500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33167"
+      "typeParams": "33167",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 272500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33168"
+      "typeParams": "33168",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>245000</font>",
+      "bonus": "138:90:6250#138:54:1#4:3091:1500#8:33:10000",
+      "strategy": "0#3",
+      "killingPower": 0
      }
     ]
    },
@@ -614,25 +870,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33169"
+      "typeParams": "33169",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 271500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33170"
+      "typeParams": "33170",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#4:3091:1000#8:33:10000",
+      "strategy": "0#3",
+      "killingPower": 273500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33171"
+      "typeParams": "33171",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 275500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33172"
+      "typeParams": "33172",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>250000</font>",
+      "bonus": "8:1:10000#138:90:6250#138:51:1#4:1384:400",
+      "strategy": "0#3",
+      "killingPower": 0
      }
     ]
    },
@@ -648,19 +920,31 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33173"
+      "typeParams": "33173",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.敌阵精灵血量提升，己阵精灵出手时若<font color='#3333FF'>群攻</font>则伤害大幅提升；\n3.推荐使用<font color='#3333FF'>群攻精灵</font>",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250#4:1384:25",
+      "strategy": "2#4",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33174"
+      "typeParams": "33174",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.敌阵精灵血量提升，己阵精灵出手时若<font color='#3333FF'>群攻</font>则伤害大幅提升；\n3.推荐使用<font color='#3333FF'>群攻精灵</font>",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250#4:1384:25",
+      "strategy": "2#4",
+      "killingPower": 0
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33175"
+      "typeParams": "33175",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.敌阵精灵血量提升，己阵精灵出手时若<font color='#3333FF'>群攻</font>则伤害大幅提升；\n3.推荐使用<font color='#3333FF'>群攻精灵</font>",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250#4:1384:25",
+      "strategy": "2#4",
+      "killingPower": 0
      }
     ]
    },
@@ -676,25 +960,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33176"
+      "typeParams": "33176",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 274500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33177"
+      "typeParams": "33177",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#4:3091:1000#8:33:10000",
+      "strategy": "0#3",
+      "killingPower": 276500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33178"
+      "typeParams": "33178",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#4:1384:25",
+      "strategy": "0#3",
+      "killingPower": 278500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33179"
+      "typeParams": "33179",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>255000</font>",
+      "bonus": "138:61:1#4:3091:1500#8:33:10000#4:1384:50",
+      "strategy": "0#3",
+      "killingPower": 0
      }
     ]
    },
@@ -710,19 +1010,31 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33180"
+      "typeParams": "33180",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐上阵<font color='#3333FF'>神光和神灵</font>精灵克制对手",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250#4:1384:25",
+      "strategy": "2#4",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33181"
+      "typeParams": "33181",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐上阵<font color='#3333FF'>神光和神暗</font>精灵克制对手",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250#4:1384:25",
+      "strategy": "2#4",
+      "killingPower": 0
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33182"
+      "typeParams": "33182",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐上阵<font color='#3333FF'>神光和神灵</font>精灵克制对手",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250#4:1384:25",
+      "strategy": "2#4",
+      "killingPower": 0
      }
     ]
    },
@@ -738,25 +1050,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33183"
+      "typeParams": "33183",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#138:90:6250",
+      "strategy": "0#3",
+      "killingPower": 277500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33184"
+      "typeParams": "33184",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#4:3091:1500#8:33:10000",
+      "strategy": "0#3",
+      "killingPower": 279500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33185"
+      "typeParams": "33185",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:400000#8:1:10000#4:1384:25",
+      "strategy": "0#3",
+      "killingPower": 281500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33186"
+      "typeParams": "33186",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>260000</font>",
+      "bonus": "138:62:1#4:2076:400#4:2078:400",
+      "strategy": "0#3",
+      "killingPower": 0
      }
     ]
    }
@@ -774,25 +1102,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33187"
+      "typeParams": "33187",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 280500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33188"
+      "typeParams": "33188",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 282500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33189"
+      "typeParams": "33189",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 284500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33190"
+      "typeParams": "33190",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>270000</font>",
+      "bonus": "138:88:1#4:1384:100#4:2076:100#4:2078:100",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -808,7 +1152,11 @@
       "levelId": 1,
       "levelType": "2",
       "preTask": 0,
-      "typeParams": "13:5#14:5#15:6#16:2"
+      "typeParams": "13:5#14:5#15:6#16:2",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -824,25 +1172,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33191"
+      "typeParams": "33191",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 283500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33192"
+      "typeParams": "33192",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 285500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33193"
+      "typeParams": "33193",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 287500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33194"
+      "typeParams": "33194",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>275000</font>",
+      "bonus": "138:87:1#4:1384:100#4:2076:100#4:2078:100",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -858,25 +1222,41 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33195"
+      "typeParams": "33195",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 286500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33196"
+      "typeParams": "33196",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 288500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33197"
+      "typeParams": "33197",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:500000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 290500
      },
      {
       "levelId": 4,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33198"
+      "typeParams": "33198",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>280000</font>",
+      "bonus": "138:85:1#4:1384:50#4:2076:100#4:2078:100",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -892,19 +1272,31 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33199"
+      "typeParams": "33199",
+      "rule": "1.<font color='#3333FF'>敌阵血量极高，需1个大回合</font>击杀所有敌人\n2.己阵<font color='#3333FF'>创迹清宣·昆仑</font>每次出手秒杀敌人；\n3.搭配<font color='#3333FF'>连击</font>精灵上阵，使昆仑通灵变身获得更多出手机会",
+      "bonus": "140:1:200000#8:1:10000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33200"
+      "typeParams": "33200",
+      "rule": "1.<font color='#3333FF'>敌阵血量极高，需1个大回合</font>击杀所有敌人\n2.己阵<font color='#3333FF'>创迹清宣·昆仑</font>每次出手秒杀敌人；\n3.搭配<font color='#3333FF'>连击</font>精灵上阵，使昆仑通灵变身获得更多出手机会",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 0
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33201"
+      "typeParams": "33201",
+      "rule": "1.<font color='#3333FF'>敌阵血量极高，需1个大回合</font>击杀所有敌人\n2.己阵<font color='#3333FF'>创迹清宣·昆仑</font>每次出手秒杀敌人；\n3.搭配<font color='#3333FF'>连击</font>精灵上阵，使昆仑通灵变身获得更多出手机会",
+      "bonus": "140:1:200000#8:1:10000#4:2076:100#4:2078:100",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -920,31 +1312,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33202"
+      "typeParams": "33202",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 289500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33203"
+      "typeParams": "33203",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 291500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33204"
+      "typeParams": "33204",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 293500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33217"
+      "typeParams": "33217",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 295500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33205"
+      "typeParams": "33205",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>285000</font>",
+      "bonus": "138:51:1#4:1384:50#4:2076:50#4:2078:25",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -960,31 +1372,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33206"
+      "typeParams": "33206",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 294500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33207"
+      "typeParams": "33207",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 296500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33208"
+      "typeParams": "33208",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 298500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33218"
+      "typeParams": "33218",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:2076:50#4:2078:25",
+      "strategy": "0#2",
+      "killingPower": 300500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33209"
+      "typeParams": "33209",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>290000</font>",
+      "bonus": "138:61:1#4:1384:50#4:2076:50#4:2078:25",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1000,19 +1432,31 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33210"
+      "typeParams": "33210",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐上阵<font color='#3333FF'>神草</font>精灵克制对手",
+      "bonus": "140:1:200000#8:1:10000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33211"
+      "typeParams": "33211",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐上阵<font color='#3333FF'>神光和神暗</font>精灵克制对手",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 0
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33212"
+      "typeParams": "33212",
+      "rule": "1.<font color='#3333FF'>敌方血量极高，受到克制伤害后立即死亡</font>，需1个大回合内击杀所有敌人\n2.推荐上阵<font color='#3333FF'>神光和神灵</font>精灵克制对手",
+      "bonus": "140:1:200000#8:1:10000#4:2076:50#4:2078:25",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1028,31 +1472,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33213"
+      "typeParams": "33213",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 299500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33214"
+      "typeParams": "33214",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 301500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33215"
+      "typeParams": "33215",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 303500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33219"
+      "typeParams": "33219",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:2076:50#4:2078:25",
+      "strategy": "0#2",
+      "killingPower": 305500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33216"
+      "typeParams": "33216",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>295000</font>",
+      "bonus": "138:62:1#4:1384:50#4:2076:50#4:2078:25",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    }
@@ -1070,31 +1534,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33220"
+      "typeParams": "33220",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 304500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33221"
+      "typeParams": "33221",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 306500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33222"
+      "typeParams": "33222",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 308500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33223"
+      "typeParams": "33223",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 310500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33224"
+      "typeParams": "33224",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>300000</font>",
+      "bonus": "138:33:1#4:1384:50#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1110,31 +1594,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33225"
+      "typeParams": "33225",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 309500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33226"
+      "typeParams": "33226",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 311500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33227"
+      "typeParams": "33227",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 313500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33228"
+      "typeParams": "33228",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 315500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33229"
+      "typeParams": "33229",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>305000</font>",
+      "bonus": "138:35:1#4:1384:50#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1150,19 +1654,31 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33230"
+      "typeParams": "33230",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.<font color='#3333FF'>神平衡职业</font>双攻和双防大幅提升\n3.推荐使用<font color='#3333FF'>尼莫妮</font>和神平衡精灵出战",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33231"
+      "typeParams": "33231",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.<font color='#3333FF'>神平衡职业</font>双攻和双防大幅提升\n3.推荐使用<font color='#3333FF'>尼莫妮</font>和神平衡精灵出战",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 0
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33232"
+      "typeParams": "33232",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.<font color='#3333FF'>神平衡职业</font>双攻和双防大幅提升\n3.推荐使用<font color='#3333FF'>尼莫妮</font>和神平衡精灵出战",
+      "bonus": "140:1:200000#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1178,31 +1694,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33233"
+      "typeParams": "33233",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 308500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33234"
+      "typeParams": "33234",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 310500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33235"
+      "typeParams": "33235",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 312500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33236"
+      "typeParams": "33236",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 314500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33237"
+      "typeParams": "33237",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>310000</font>",
+      "bonus": "138:45:1#4:1384:50#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1218,31 +1754,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33238"
+      "typeParams": "33238",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 307500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33239"
+      "typeParams": "33239",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 309500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33240"
+      "typeParams": "33240",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 311500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33241"
+      "typeParams": "33241",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 313500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33242"
+      "typeParams": "33242",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>315000</font>",
+      "bonus": "138:49:1#4:1384:50#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1258,7 +1814,11 @@
       "levelId": 1,
       "levelType": "2",
       "preTask": 0,
-      "typeParams": "13:5#14:5#15:5#16:3"
+      "typeParams": "13:5#14:5#15:5#16:3",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1274,31 +1834,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33243"
+      "typeParams": "33243",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 312500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33244"
+      "typeParams": "33244",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 314500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33245"
+      "typeParams": "33245",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 316500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33246"
+      "typeParams": "33246",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 318500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33247"
+      "typeParams": "33247",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>320000</font>",
+      "bonus": "138:52:1#4:1384:50#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1314,19 +1894,31 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33248"
+      "typeParams": "33248",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.我方<font color='#3333FF'>打出无法行动效果</font>时，秒杀对手\n3.推荐使用<font color='#3333FF'>伏妖</font>和拥有无法行动效果的精灵出战",
+      "bonus": "140:1:200000#8:1:10000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 0
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33249"
+      "typeParams": "33249",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.我方<font color='#3333FF'>打出无法行动效果</font>时，秒杀对手\n3.推荐使用<font color='#3333FF'>伏妖</font>和拥有无法行动效果的精灵出战",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 0
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33250"
+      "typeParams": "33250",
+      "rule": "1.<font color='#3333FF'>需1个大回合</font>击杀所有敌人\n2.我方<font color='#3333FF'>打出无法行动效果</font>时，秒杀对手\n3.推荐使用<font color='#3333FF'>伏妖</font>和拥有无法行动效果的精灵出战",
+      "bonus": "140:1:200000#8:1:10000#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1342,31 +1934,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33251"
+      "typeParams": "33251",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#138:90:6250",
+      "strategy": "0#2",
+      "killingPower": 319500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33252"
+      "typeParams": "33252",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:3091:750#8:33:7000",
+      "strategy": "0#2",
+      "killingPower": 321500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33253"
+      "typeParams": "33253",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#8:1:10000#4:1384:25",
+      "strategy": "0#2",
+      "killingPower": 323500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33254"
+      "typeParams": "33254",
+      "rule": "击杀所有敌人即可获胜",
+      "bonus": "140:1:200000#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 325500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33255"
+      "typeParams": "33255",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>击杀所有敌人\n2.【精英】<font color='#3333FF'>血量和伤害极高</font>，小怪<font color='#3333FF'>血量极低</font>\n3.推荐通关战斗力<font color='#3333FF'>325000</font>",
+      "bonus": "138:52:1#4:1384:50#4:2076:15#4:2078:10",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    }
@@ -1384,31 +1996,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33256"
+      "typeParams": "33256",
+      "rule": "1.己阵生效<font color='#3333FF'>圣佑御魂·暗黑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级",
+      "bonus": "140:1:500000#8:1:20000#138:90:15000",
+      "strategy": "0#2",
+      "killingPower": 21
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33257"
+      "typeParams": "33257",
+      "rule": "1.己阵生效<font color='#3333FF'>圣佑御魂·暗黑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神",
+      "bonus": "140:1:500000#4:3091:1500#8:33:15000",
+      "strategy": "0#2",
+      "killingPower": 26
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33258"
+      "typeParams": "33258",
+      "rule": "1.己阵生效<font color='#3333FF'>圣佑御魂·暗黑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#8:1:20000#4:1384:50",
+      "strategy": "0#2",
+      "killingPower": 28
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33259"
+      "typeParams": "33259",
+      "rule": "1.己阵生效<font color='#3333FF'>圣佑御魂·暗黑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 3
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33260"
+      "typeParams": "33260",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>胜利；己阵生效<font color='#3333FF'>圣佑御魂·暗黑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全队满级+满星神+满星源兽+满级元魂",
+      "bonus": "138:34:1#4:1384:80#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1424,31 +2056,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33261"
+      "typeParams": "33261",
+      "rule": "1.己阵生效<font color='#3333FF'>无上绝武·无敌</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级",
+      "bonus": "140:1:500000#8:1:20000#138:90:15000",
+      "strategy": "0#2",
+      "killingPower": 321500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33262"
+      "typeParams": "33262",
+      "rule": "1.己阵生效<font color='#3333FF'>无上绝武·无敌</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神",
+      "bonus": "140:1:500000#4:3091:1500#8:33:15000",
+      "strategy": "0#2",
+      "killingPower": 323500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33263"
+      "typeParams": "33263",
+      "rule": "1.己阵生效<font color='#3333FF'>无上绝武·无敌</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#8:1:20000#4:1384:50",
+      "strategy": "0#2",
+      "killingPower": 325500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33264"
+      "typeParams": "33264",
+      "rule": "1.己阵生效<font color='#3333FF'>无上绝武·无敌</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 327500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33265"
+      "typeParams": "33265",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>胜利；己阵生效<font color='#3333FF'>无上绝武·无敌</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐全阵养成：满级+满星神+满星源兽+满级元魂",
+      "bonus": "138:54:1#4:1384:80#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1464,7 +2116,11 @@
       "levelId": 1,
       "levelType": "2",
       "preTask": 0,
-      "typeParams": "13:4#14:6#15:5#16:3"
+      "typeParams": "13:4#14:6#15:5#16:3",
+      "rule": "",
+      "bonus": "",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1480,31 +2136,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33266"
+      "typeParams": "33266",
+      "rule": "1.己阵生效<font color='#3333FF'>创界神玄·昆仑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级",
+      "bonus": "140:1:500000#8:1:20000#138:90:15000",
+      "strategy": "0#2",
+      "killingPower": 326500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33267"
+      "typeParams": "33267",
+      "rule": "1.己阵生效<font color='#3333FF'>创界神玄·昆仑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神",
+      "bonus": "140:1:500000#4:3091:1500#8:33:15000",
+      "strategy": "0#2",
+      "killingPower": 328500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33268"
+      "typeParams": "33268",
+      "rule": "1.己阵生效<font color='#3333FF'>创界神玄·昆仑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#8:1:20000#4:1384:50",
+      "strategy": "0#2",
+      "killingPower": 330500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33269"
+      "typeParams": "33269",
+      "rule": "1.己阵生效<font color='#3333FF'>创界神玄·昆仑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 332500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33270"
+      "typeParams": "33270",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>胜利；己阵生效<font color='#3333FF'>创界神玄·昆仑</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐全阵养成：满级+满星神+满星源兽+满级元魂",
+      "bonus": "138:91:1#4:1384:80#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1520,31 +2196,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33271"
+      "typeParams": "33271",
+      "rule": "1.己阵生效<font color='#3333FF'>影帆启航·尼莫妮</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级",
+      "bonus": "140:1:500000#8:1:20000#138:90:15000",
+      "strategy": "0#2",
+      "killingPower": 329500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33272"
+      "typeParams": "33272",
+      "rule": "1.己阵生效<font color='#3333FF'>影帆启航·尼莫妮</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神",
+      "bonus": "140:1:500000#4:3091:1500#8:33:15000",
+      "strategy": "0#2",
+      "killingPower": 331500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33273"
+      "typeParams": "33273",
+      "rule": "1.己阵生效<font color='#3333FF'>影帆启航·尼莫妮</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#8:1:20000#4:1384:50",
+      "strategy": "0#2",
+      "killingPower": 333500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33274"
+      "typeParams": "33274",
+      "rule": "1.己阵生效<font color='#3333FF'>影帆启航·尼莫妮</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 335500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33275"
+      "typeParams": "33275",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>胜利；己阵生效<font color='#3333FF'>影帆启航·尼莫妮</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐全阵养成：满级+满星神+满星源兽+满级元魂",
+      "bonus": "138:88:1#4:1384:80#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1560,31 +2256,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33276"
+      "typeParams": "33276",
+      "rule": "1.己阵生效<font color='#3333FF'>业炎虚无·伏妖</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级",
+      "bonus": "140:1:500000#8:1:20000#138:90:15000",
+      "strategy": "0#2",
+      "killingPower": 332500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33277"
+      "typeParams": "33277",
+      "rule": "1.己阵生效<font color='#3333FF'>业炎虚无·伏妖</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神",
+      "bonus": "140:1:500000#4:3091:1500#8:33:15000",
+      "strategy": "0#2",
+      "killingPower": 334500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33278"
+      "typeParams": "33278",
+      "rule": "1.己阵生效<font color='#3333FF'>业炎虚无·伏妖</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#8:1:20000#4:1384:50",
+      "strategy": "0#2",
+      "killingPower": 336500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33279"
+      "typeParams": "33279",
+      "rule": "1.己阵生效<font color='#3333FF'>业炎虚无·伏妖</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 338500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33280"
+      "typeParams": "33280",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>胜利；己阵生效<font color='#3333FF'>业炎虚无·伏妖</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐全阵养成：满级+满星神+满星源兽+满级元魂",
+      "bonus": "138:87:1#4:1384:80#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    },
@@ -1600,31 +2316,51 @@
       "levelId": 1,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33737"
+      "typeParams": "33737",
+      "rule": "1.己阵生效<font color='#3333FF'>远航·无限未来</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级",
+      "bonus": "140:1:500000#8:1:20000#138:90:15000",
+      "strategy": "0#2",
+      "killingPower": 335500
      },
      {
       "levelId": 2,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33738"
+      "typeParams": "33738",
+      "rule": "1.己阵生效<font color='#3333FF'>远航·无限未来</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神",
+      "bonus": "140:1:500000#4:3091:1500#8:33:15000",
+      "strategy": "0#2",
+      "killingPower": 337500
      },
      {
       "levelId": 3,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33739"
+      "typeParams": "33739",
+      "rule": "1.己阵生效<font color='#3333FF'>远航·无限未来</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#8:1:20000#4:1384:50",
+      "strategy": "0#2",
+      "killingPower": 339500
      },
      {
       "levelId": 4,
       "levelType": "1",
       "preTask": 0,
-      "typeParams": "33740"
+      "typeParams": "33740",
+      "rule": "1.己阵生效<font color='#3333FF'>远航·无限未来</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽",
+      "bonus": "140:1:500000#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 341500
      },
      {
       "levelId": 5,
       "levelType": "5",
       "preTask": 0,
-      "typeParams": "33741"
+      "typeParams": "33741",
+      "rule": "1.<font color='#3333FF'>需2个大回合</font>胜利；己阵生效<font color='#3333FF'>远航·无限未来</font>通灵技时，全阵双攻+40万，双防+20万\n2.推荐全阵养成：满级+满星神+满星源兽+满级元魂",
+      "bonus": "138:51:1#4:1384:80#4:2076:50#4:2078:15",
+      "strategy": "0#2",
+      "killingPower": 0
      }
     ]
    }
