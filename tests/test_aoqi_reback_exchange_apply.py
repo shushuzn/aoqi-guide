@@ -230,6 +230,54 @@ class PlanTests(unittest.TestCase):
         self.assertIn("matching.length === 1 ? matching[0].index : -1", js)
         self.assertIn("onlyIndex >= 0 && s.index !== onlyIndex", js)
 
+    def test_js_builders_astrolabe_chain_payload_and_block(self):
+        goods = self.mod.load_goods_meta()
+        race = int(goods[154]["candidates"][0])
+        chain = lambda idx, junior_lit, senior_lit, exclusive=False: {
+            "index": idx,
+            "slots": [
+                {"index": 0, "defineId": 1, "isLighted": junior_lit, "isExclusive": False,
+                 "isJunior": True, "isSenior": False, "isTBD": False},
+                {"index": 1, "defineId": 350, "isLighted": senior_lit, "isExclusive": exclusive,
+                 "isJunior": False, "isSenior": True, "isTBD": False},
+            ] if not exclusive else [
+                {"index": 0, "defineId": 391, "isLighted": senior_lit, "isExclusive": True,
+                 "isJunior": False, "isSenior": True, "isTBD": False},
+            ],
+        }
+        pet_ready = [{"id": 701, "raceId": race, "name": "星迹测试", "level": 120, "bag": "pack",
+                      "astrolabeChains": [{"index": 0, "slots": []}, chain(1, False, False),
+                                          chain(5, False, False, exclusive=True)]}]
+        raw = snap(pet_ready, cn="1:1000#2:0")
+        raw["exchangeRaw"]["bi154"] = {"tl": 0}
+        plan = self.mod.plan_items([154], META, EVO, raw, goods, target_pet_id=701)
+        self.assertTrue(plan["canApply"])
+        row = plan["items"][0]
+        self.assertEqual(row["pet"]["starChainPlan"], {"chainIndex": 1})
+        js = self.mod.build_exchange_js(row, 8000, 1050)
+        self.assertIn('"comboType":"84"', js)
+        self.assertIn('"chainIndex":1', js)
+        self.assertIn("payload.i = chainIndex", js)
+        self.assertIn("astrolabeChainPlan", js)
+        read_js = self.mod.build_read_js(8000)
+        self.assertIn("astrolabeChains", read_js)
+        self.assertIn("isJunior", read_js)
+        self.assertEqual(self.mod.pick_astrolabe_chain(pet_ready[0]), {"chainIndex": 1})
+        # 只有专属星迹未亮，普通星迹线已全部点亮：不可用 combo84
+        pet_lit = [{"id": 702, "raceId": race, "name": "星迹已满", "bag": "pack",
+                    "astrolabeChains": [chain(1, True, True), chain(5, False, False, exclusive=True)]}]
+        raw_lit = snap(pet_lit, cn="1:1000#2:0")
+        raw_lit["exchangeRaw"]["bi154"] = {"tl": 0}
+        plan_lit = self.mod.plan_items([154], META, EVO, raw_lit, goods, target_pet_id=702)
+        self.assertFalse(plan_lit["canApply"])
+        self.assertIn("没有可激活的普通星迹线", plan_lit["items"][0]["blockedReason"])
+        self.assertIsNone(self.mod.pick_astrolabe_chain(pet_lit[0]))
+        # 内圈已亮、外圈未亮时客户端会走 combo82，不是 combo84
+        pet_half = [{"id": 703, "raceId": race, "name": "半条", "bag": "pack",
+                     "astrolabeChains": [chain(1, True, False)]}]
+        self.assertIsNotNone(self.mod.strengthen_precheck(pet_half[0], "84"))
+        self.assertIsNone(self.mod.strengthen_precheck(pet_ready[0], "84"))
+
     def test_js_builders_include_gate_payload(self):
         ex = self.mod.build_exchange_js(META[165], 8000, 1050)
         self.assertIn('"index":165', ex)

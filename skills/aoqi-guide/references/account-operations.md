@@ -159,9 +159,10 @@
       --out ../aoqi-reback-exchange-apply.json
   # 同一商品多个目标精灵批量执行：复用同一个浏览器会话，逐目标重新读快照、刷新拥有状态、门禁与回读校验
   python3 scripts/aoqi-reback-exchange-apply.py --headless --chromium /path/to/chrome \
-      --items 154 --pet-ids 205,224,217 --apply --task /tmp/aoqi-reback-task.json --user-said "可以" \
+      --items 154 --pet-ids <id1>,<id2> --apply --task /tmp/aoqi-reback-task.json --user-said "可以" \
       --out ../aoqi-reback-exchange-apply.json
   ```
+- 回归商店 `154`（combo84，激活 1 条星迹线）按客户端 `PetAstrolabe.onLightTrace` 语义只适用于非专属星迹链中内圈与外圈均未点亮的目标，请求需带星迹链索引 `i`；`StrengthenComboSetChecker.checkPetIsReachCombo` 未实现 combo84，不能把 `reachCombo["84"]=false` 当作可兑换依据。脚本从 `petAstrolabe.chains` 采集内/外圈点亮状态，写前只选择整条未点亮链并校验 `i`，写后回读该链全部星迹点亮；只有专属星迹未亮或内圈已亮外圈未亮的目标会被阻断。
 - 官方回归兑换活动配置核对统一走 `scripts/aoqi-activity-config.py`：从当前页面资源列表定位 `r2026tab4dailytask` 并解析 `ArrayData`，默认与 `scripts/aoqi-activity.py` 的 `REBACK_EXCHANGE_PETS_LV4 / REBACK_EXCHANGE_GOODS_LV4` 逐项比对（名称、页签、价格、限购、`comboType`、候选 raceId、`BatchMaterial` 奖励参数、`PetOpen/PetGain/Choice` 类型与任选数量）；加 `--check` 不一致返回非零，`--js-file` 可离线复算。示例：`python3 scripts/aoqi-activity-config.py --headless --match r2026tab4dailytask --tier 4 --check --out ../aoqi-activity-config.json`；配置快照只写仓库外，禁止把原始 JS 或运行结果提交到仓库。
 - 回归兑换商店预览/推荐必须读取 `exchangeRewardSummary` 与每项 `exchangeType / exchangeTypeLabel / prereqRaceId / prereqName / prereqOwned / obtainableNow / blockedReason`：`PetOpen` 只表示“开启进化”（兑换后仍需已拥有前置形态并进入进化面板），`PetGain` 才是“直接获得”，`Choice` 必须展开 `options` 逐项判断；不要把 `PetOpen` 或 `obtainableNow != true` 的商品说成可直接领取/直接获得，也不要只凭商品名和价格推断。`exchangeableGoods` 中 `CommonEnhancePrize` 必须用 `--pet-id`（背包实例）或唯一 `--pet-race` 指定候选精灵，`BatchMaterial` 可用 `--qty`（金币 `index 155` 禁止兑换并在预览与 apply 双重阻断；红星 `index 152` 为最高优先兑换项，预算先覆盖红星），均按 `kind: select` 门禁确认；`Choice` 任选仍不支持写操作。推荐前拥有缓存不可用、类型为 `unknown` 或任选无可获取项时必须停下说明，不得给结论。规划脚本只输出仓库外 JSON，兑换仍需用户明确确认并走 `kind: select` 门禁。
 - 精灵升级接口（已实测，封装入口 `scripts/aoqi-cultivate.py`）：先 `PetExpPoolService.getInfo` 等待回调就绪，用 `getMyExp` 读经验池；`PetExpPoolService.levelUp(petId, type, cb)` 的 `type` 为 `"one"` / `"ten"` / `"max"`，等待回调后用 `getMyPets` 与再次 `getInfo` 回读等级、战力和经验池消耗。

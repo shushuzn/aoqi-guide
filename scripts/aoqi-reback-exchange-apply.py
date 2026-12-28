@@ -142,7 +142,7 @@ READ_JS_TEMPLATE = r"""
       isGiftMaxMatch: !!safe(() => (typeof p.isGiftMaxMatch === 'function' ? p.isGiftMaxMatch() : p.isGiftMaxMatch)),
       isGiftMaxLevel: !!safe(() => (typeof p.isGiftMaxLevel === 'function' ? p.isGiftMaxLevel() : p.isGiftMaxLevel)),
       redStarSlots: 0, sourceStar: 0, sourceStage: 0, sourceMaxStar: 0, sourceMaxStage: 0,
-      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], reachCombo: {}, redStarPlan: null,
+      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], astrolabeChains: [], reachCombo: {}, redStarPlan: null,
     };
     if (bag !== 'pack') return rec;
     try {
@@ -172,6 +172,31 @@ READ_JS_TEMPLATE = r"""
         exclusiveId: n(safe(() => (s && (typeof s.getExclusiveId === 'function' ? s.getExclusiveId() : s.exclusiveId)) || 0)),
         isActivateExclusive: !!safe(() => s && s.isActivateExclusive),
       }));
+    } catch (e) {}
+    try {
+      const astro = safe(() => p.petAstrolabe) || safe(() => p.petBuild && p.petBuild.pro_astrolabe && p.petBuild.pro_astrolabe.astrolabe);
+      const chains = astro && Array.isArray(astro.chains) ? astro.chains : [];
+      rec.astrolabeChains = chains.map((ch, ci) => {
+        const slots = Array.isArray(ch && ch.slots) ? ch.slots : [];
+        return {
+          index: n(safe(() => ch.index)) || ci,
+          slots: slots.map((sl, si) => {
+            const def = safe(() => sl.getTraceDefine()) || {};
+            const loc = def.locatedType || {};
+            return {
+              index: si,
+              defineId: n(safe(() => sl.defineId || sl._defineId || def.defineId)),
+              isLighted: !!safe(() => sl.isLighted),
+              isExclusive: !!safe(() => def.isExclusive),
+              isSenior: !!safe(() => loc.isSenior),
+              isJunior: !!safe(() => loc.isJunior),
+              isCenter: !!safe(() => loc.isCenter),
+              isTBD: !!safe(() => def.isTBD),
+              battlePower: n(safe(() => def.battlePower)),
+            };
+          }),
+        };
+      });
     } catch (e) {}
     for (const pair of comboItems) {
       const c = pair[0], it = pair[1];
@@ -373,7 +398,7 @@ EXCHANGE_JS_TEMPLATE = r"""
       isGiftMaxMatch: !!safe(() => (typeof p.isGiftMaxMatch === 'function' ? p.isGiftMaxMatch() : p.isGiftMaxMatch)),
       isGiftMaxLevel: !!safe(() => (typeof p.isGiftMaxLevel === 'function' ? p.isGiftMaxLevel() : p.isGiftMaxLevel)),
       redStarSlots: 0, sourceStar: 0, sourceStage: 0, sourceMaxStar: 0, sourceMaxStage: 0,
-      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], reachCombo: false, redStarPlan: null,
+      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], astrolabeChains: [], reachCombo: false, redStarPlan: null,
     };
     try {
       const sg = safe(() => p.starGod) || safe(() => p.petBuild && p.petBuild.pro_stargod && p.petBuild.pro_stargod.stargod);
@@ -403,6 +428,31 @@ EXCHANGE_JS_TEMPLATE = r"""
         isActivateExclusive: !!safe(() => s && s.isActivateExclusive),
       }));
     } catch (e) {}
+    try {
+      const astro = safe(() => p.petAstrolabe) || safe(() => p.petBuild && p.petBuild.pro_astrolabe && p.petBuild.pro_astrolabe.astrolabe);
+      const chains = astro && Array.isArray(astro.chains) ? astro.chains : [];
+      rec.astrolabeChains = chains.map((ch, ci) => {
+        const slots = Array.isArray(ch && ch.slots) ? ch.slots : [];
+        return {
+          index: n(safe(() => ch.index)) || ci,
+          slots: slots.map((sl, si) => {
+            const def = safe(() => sl.getTraceDefine()) || {};
+            const loc = def.locatedType || {};
+            return {
+              index: si,
+              defineId: n(safe(() => sl.defineId || sl._defineId || def.defineId)),
+              isLighted: !!safe(() => sl.isLighted),
+              isExclusive: !!safe(() => def.isExclusive),
+              isSenior: !!safe(() => loc.isSenior),
+              isJunior: !!safe(() => loc.isJunior),
+              isCenter: !!safe(() => loc.isCenter),
+              isTBD: !!safe(() => def.isTBD),
+              battlePower: n(safe(() => def.battlePower)),
+            };
+          }),
+        };
+      });
+    } catch (e) {}
     if (comboItem && sc) rec.reachCombo = !!safe(() => sc.checkPetIsReachCombo(p, comboItem));
     rec.redStarPlan = pickRedStar(p);
     return rec;
@@ -414,11 +464,26 @@ EXCHANGE_JS_TEMPLATE = r"""
     }
     return null;
   };
+  const astrolabeChainPlan = (pet) => {
+    const chains = Array.isArray(pet && pet.astrolabeChains) ? pet.astrolabeChains : [];
+    for (const ch of chains) {
+      const slots = Array.isArray(ch && ch.slots) ? ch.slots : [];
+      if (slots.some((s) => s && s.isExclusive)) continue;
+      const junior = slots.find((s) => s && s.isJunior);
+      const senior = slots.find((s) => s && s.isSenior);
+      if (!junior || !senior || junior.isTBD || senior.isTBD) continue;
+      if (!junior.isLighted && !senior.isLighted) return {chainIndex: Number(ch.index)};
+    }
+    return null;
+  };
   const comboBlocked = (pet) => {
     if (!pet) return '目标精灵不在背包';
     const c = String(cfg.comboType || '');
-    if (['7', '8', '11', '41', '62', '91', '31', '84'].includes(c) && pet.reachCombo === true) {
+    if (['7', '8', '11', '41', '62', '91', '31'].includes(c) && pet.reachCombo === true) {
       return '目标精灵已达到该养成组合';
+    }
+    if (c === '84' && !astrolabeChainPlan(pet)) {
+      return '目标精灵没有可激活的普通星迹线（需内圈与外圈均未激活）';
     }
     if (c === '44' && pet.yuanhunSlots > 0 && pet.yuanhunActive >= pet.yuanhunSlots) {
       return '目标精灵专属元魂已全部觉醒';
@@ -487,6 +552,15 @@ EXCHANGE_JS_TEMPLATE = r"""
       payload.si = slot;
       payload.di = defineId;
     }
+    if (cfg.comboType === '84') {
+      const chainIndex = Number(cfg.chainIndex);
+      const chainPlan = astrolabeChainPlan(petBefore);
+      if (!(chainIndex >= 0) || !chainPlan) { out.errors.push('星迹兑换缺少可激活的星迹链索引 i'); return out; }
+      if (Number(chainPlan.chainIndex) !== chainIndex) {
+        out.errors.push('目标精灵星迹链状态在校验时发生变化'); return out;
+      }
+      payload.i = chainIndex;
+    }
   }
   out.payload = payload;
   const resp = await xt(cfg.exchangeCmd, payload);
@@ -542,6 +616,20 @@ EXCHANGE_JS_TEMPLATE = r"""
       } else if (c === '34') {
         if (!(petAfter.redStarSlots > petBefore.redStarSlots)) {
           out.errors.push('回读未检测到红色星神数量增加');
+        }
+      } else if (c === '84') {
+        const chainIndex = Number(cfg.chainIndex);
+        const chainBefore = (petBefore.astrolabeChains || []).find((ch) => Number(ch.index) === chainIndex) || null;
+        const chainAfter = (petAfter.astrolabeChains || []).find((ch) => Number(ch.index) === chainIndex) || null;
+        out.verify.starChainBefore = chainBefore;
+        out.verify.starChainAfter = chainAfter;
+        if (!chainBefore || !chainAfter) {
+          out.errors.push('回读未找到目标星迹链 index=' + chainIndex);
+        } else {
+          const litBefore = (chainBefore.slots || []).filter((s) => s && s.isLighted).length;
+          const litAfter = (chainAfter.slots || []).filter((s) => s && s.isLighted).length;
+          if (!(litAfter > litBefore)) out.errors.push('回读未检测到星迹链点亮数增加（' + litBefore + ' -> ' + litAfter + '）');
+          if ((chainAfter.slots || []).some((s) => s && !s.isLighted)) out.errors.push('回读目标星迹链仍有未点亮星迹');
         }
       } else {
         out.warnings.push('未配置该强化类型专属回读字段，已通过限购计数+代币扣除校验');
@@ -814,6 +902,7 @@ def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> s
         "comboType": str(meta.get("comboType") or ""),
         "starSlot": int(((meta.get("pet") or {}).get("redStarPlan") or {}).get("slot", -1)),
         "starDefine": int(((meta.get("pet") or {}).get("redStarPlan") or {}).get("defineId", 0)),
+        "chainIndex": int(((meta.get("pet") or {}).get("starChainPlan") or {}).get("chainIndex", -1)),
         "grant": meta.get("grant") if kind == "BatchMaterial" else None,
         "exchangeCmd": EXCHANGE_CMD, "exchangeReadCmd": EXCHANGE_READ_CMD,
     }
@@ -830,6 +919,25 @@ def build_evolve_js(pi: int, pred_race: int, ri: int, evi: int, wait_ms: int, th
     cfg = {"waitMs": max(1000, int(wait_ms)), "throttleMs": max(0, int(throttle_ms)),
            "pi": int(pi), "predRace": int(pred_race), "ri": int(ri), "evi": int(evi), "evoCmd": EVO_CMD}
     return EVOLVE_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+
+
+def pick_astrolabe_chain(pet: dict[str, Any]) -> dict[str, Any] | None:
+    chains = pet.get("astrolabeChains")
+    if not isinstance(chains, list):
+        return None
+    for ch in chains:
+        if not isinstance(ch, dict):
+            continue
+        slots = ch.get("slots") or []
+        if not isinstance(slots, list) or any(s.get("isExclusive") for s in slots if isinstance(s, dict)):
+            continue
+        junior = next((s for s in slots if isinstance(s, dict) and s.get("isJunior")), None)
+        senior = next((s for s in slots if isinstance(s, dict) and s.get("isSenior")), None)
+        if not junior or not senior or junior.get("isTBD") or senior.get("isTBD"):
+            continue
+        if not junior.get("isLighted") and not senior.get("isLighted"):
+            return {"chainIndex": int(ch.get("index") if ch.get("index") is not None else 0)}
+    return None
 
 
 def strengthen_precheck(pet: dict[str, Any], combo: str) -> str | None:
@@ -857,6 +965,9 @@ def strengthen_precheck(pet: dict[str, Any], combo: str) -> str | None:
         slot = plan.get("slot")
         if not plan or int(plan.get("defineId") or 0) <= 0 or slot is None or int(slot) < 0:
             return "未找到可装备的官方推荐红星或可用非万变星神槽"
+    if combo == "84":
+        if not pick_astrolabe_chain(pet):
+            return "目标精灵没有可激活的普通星迹线（需内圈与外圈均未激活）"
     return None
 
 
@@ -957,11 +1068,16 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
                             "name": pet.get("name") or "", "level": int(pet.get("level") or 0),
                         }
                         for extra_key in ("reachCombo", "yuanhunSlots", "yuanhunActive", "yuanhunSlotList",
-                                          "sourceStage", "sourceMaxStage", "redStarSlots", "redStarPlan"):
+                                          "sourceStage", "sourceMaxStage", "redStarSlots", "redStarPlan",
+                                          "astrolabeChains"):
                             if extra_key in pet:
                                 row["pet"][extra_key] = pet.get(extra_key)
                         row["comboType"] = combo
                         row["candidateCount"] = len(candidates)
+                        if combo == "84":
+                            chain_plan = pick_astrolabe_chain(pet)
+                            if chain_plan:
+                                row["pet"]["starChainPlan"] = chain_plan
                         blocked = strengthen_precheck(pet, combo)
             if blocked:
                 row["action"] = "blocked"
