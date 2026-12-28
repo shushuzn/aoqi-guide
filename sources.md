@@ -40,7 +40,8 @@
 
 > 说明：以上均为公开可访问的页面，内容整理时已剔除《奥奇传说》手游（TapTap 官方论坛、4399 手机站等）来源。
 >
-> 精灵图鉴存档说明：图鉴列表里「风影」(100140)、「水影」(97653) 两条链接指向心得页而非图鉴页，未纳入存档；列表里 id 53213 重复挂了「玄火」「天羽」两个名字（页面实为天羽），主名取天羽、「玄火」记为别名。存档数据位于 `docs/data/spirits/`，头图位于 `docs/data/thumbs/`，均由 `scripts/archive_spirits.py` 生成；截图识精灵的头像指纹库 `docs/data/spirits-avatars.json` 由 `scripts/archive_avatars.py` 从 BWiki 半身像生成，BWiki 半身像不经脚本之外的途径转载。
+> 精灵图鉴存档说明：图鉴列表里「风影」(100140)、「水影」(97653) 两条链接指向心得页而非图鉴页，未纳入存档；列表里 id 53213 重复挂了「玄火」「天羽」两个名字（页面实为天羽），主名取天羽、「玄火」记为别名。存档数据位于 `docs/data/spirits/`，头图位于 `docs/data/thumbs/`，均由 `scripts/archive_spirits.py` 生成；截图识精灵的头像指纹库 `docs/data/spirits-avatars.json` 由 `scripts/archive_avatars.py` 从 BWiki 半身像生成，
+  BWiki 半身像不经脚本之外的途径转载。
 >
 > 截图识精灵说明：游戏内方形头像与官网 140×130 头图不是同一张图，因此改用 BWiki 半身像做比对；1305 只有指纹（非全部 3552 只），不读精灵名文字，识别结果仅供参考，以游戏内为准。
 >
