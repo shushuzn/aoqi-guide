@@ -984,6 +984,103 @@ def test_auto_challenge_battle_log_dir_and_stop_context():
     print("  ok  auto-challenge 服务端战斗日志落盘与失败上下文")
 
 
+def test_direct_challenge_failure_triggers_local_calibration():
+    import json
+    import tempfile
+    mod = load_mod()
+    stages = mod.load_stage_config()
+    state = {"r": 1, "curm": 6, "curn": 46, "ps": [5, 2, 0, 0, 0, 0, 0], "m6": [False] * 7}
+    ctx = mod.derive_direct_failure_context(state, stages)
+    assert ctx == {
+        "mapId": 6, "nodeId": 46, "nodeName": "精英2-昆仑进化", "levelIndex": 3,
+        "levelId": 3, "levelType": 1, "typeParams": "33263", "enemyTeamId": 33263,
+        "stageId": "newbietraining-m6n46l3",
+    }, ctx
+    br = {
+        "bi": 987654, "win": 1,
+        "or": {"team": [
+            {"players": [{"cts": [{"id": 1, "raceId": 318832, "name": "[灵初]极睿知渊·哆啦",
+                                    "maxHp": 4485486, "hp": 4485486, "vigour": 130, "x": 0, "y": 0}]}]},
+            {"players": [{"cts": [{"id": 2, "raceId": 33236, "name": "[灵初]终愿希望·夏因",
+                                    "maxHp": 3957285, "hp": 3957285, "vigour": 100, "x": 1, "y": 0}]}]},
+        ]},
+        "fr": [{"rl": [{"csn": 1}, {"csn": 2}]}],
+    }
+    enemy_doc = {"ok": True, "teamId": 33263, "pose": [
+        {"slot": 2, "pet": {"raceId": 33236, "name": "[灵初]终愿希望·夏因", "attr": "神光"}},
+    ]}
+    calls = []
+
+    class FakeClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def eval(self, spec):
+            calls.append(spec)
+            if isinstance(spec, dict) and spec.get("enemyTeamQuery"):
+                return dict(enemy_doc)
+            if isinstance(spec, dict) and spec.get("directBattle"):
+                return {
+                    "ok": True, "applied": True, "payload": spec["action"]["payload"],
+                    "before": dict(state), "after": dict(state),
+                    "response": {"r": -6, "br": br}, "errors": [],
+                }
+            return {}
+
+    class FakeApi:
+        @staticmethod
+        def AQLibClient(**kwargs):
+            return FakeClient()
+
+    seen = {}
+
+    def fake_fallback(result_path, paths, *, enemy_team_path=None, battle_log_path=None, timeout=240.0):
+        assert os.path.exists(result_path) and os.path.exists(battle_log_path) and os.path.exists(enemy_team_path)
+        result_doc = json.load(open(result_path, encoding="utf-8"))
+        seen.update({
+            "result": result_doc, "enemyTeamPath": enemy_team_path,
+            "battleLogPath": battle_log_path, "paths": paths,
+        })
+        return {"triggered": True, "status": "ok", "out": paths["fallbackOut"], "stagePath": paths["fallbackStage"]}
+
+    old_build_js, old_enemy_js = mod.build_js, mod.build_enemy_team_js
+    old_api, old_fallback = mod.load_api_module, mod.run_direct_failure_fallback
+    mod.build_js = lambda action, apply, wait: {"directBattle": True, "action": action, "apply": apply}
+    mod.build_enemy_team_js = lambda tid: {"enemyTeamQuery": tid}
+    mod.load_api_module = lambda: FakeApi
+    mod.run_direct_failure_fallback = fake_fallback
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out_path = os.path.join(td, "aoqi-newbietraining-m6n46l3.json")
+            log_dir = os.path.join(td, "battlelogs")
+            rc = mod.main([
+                "--op", "challenge", "--apply", "--user-said", "继续挑战",
+                "--out", out_path, "--battle-log-dir", log_dir,
+            ])
+            assert rc == 0, rc
+            doc = json.load(open(out_path, encoding="utf-8"))
+            assert doc["battleLost"] is True and doc["battleWin"] == 1
+            assert doc["stopReason"] == "battle-lost" and doc["stopContext"] == ctx
+            assert os.path.exists(doc["battleLogPath"]) and doc["battleLogPath"].startswith(log_dir)
+            assert doc["battleLogSummary"]["battleId"] == 987654 and doc["battleLogSummary"]["roundCount"] == 2
+            assert doc["steps"][0]["op"] == "challenge" and doc["steps"][0]["battleWin"] == 1
+            assert doc["steps"][0]["battleLogPath"] == doc["battleLogPath"]
+            assert os.path.exists(doc["enemyTeamPath"])
+            assert doc["fallback"]["triggered"] is True and doc["fallback"]["status"] == "ok"
+            assert any(isinstance(c, dict) and c.get("enemyTeamQuery") == 33263 for c in calls)
+            assert seen["result"]["stopReason"] == "battle-lost"
+            assert seen["result"]["stopContext"]["enemyTeamId"] == 33263
+            assert seen["enemyTeamPath"] == doc["enemyTeamPath"]
+            assert seen["battleLogPath"] == doc["battleLogPath"]
+    finally:
+        mod.build_js, mod.build_enemy_team_js = old_build_js, old_enemy_js
+        mod.load_api_module, mod.run_direct_failure_fallback = old_api, old_fallback
+    print("  ok  直接单次挑战失败自动落盘日志并调用本地模拟校准")
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -1004,6 +1101,7 @@ def main():
     test_auto_challenge_time_budget_stops_at_boundary()
     test_enemy_team_resolution_and_js()
     test_auto_challenge_battle_log_dir_and_stop_context()
+    test_direct_challenge_failure_triggers_local_calibration()
     print("aoqi-newbietraining tests passed")
 
 

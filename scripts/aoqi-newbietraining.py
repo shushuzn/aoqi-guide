@@ -33,6 +33,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import time
 from typing import Any
@@ -84,6 +85,7 @@ COMMANDS = {
 
 OPS = ["info", "claimable", "claim-tasks", "auto-challenge", "set-formation", "enemy-team", *COMMANDS.keys()]
 READ_ONLY_OPS = ("info", "claimable", "enemy-team")
+BATTLE_OPS = ("challenge", "challenge-boss", "try-use-pass")
 
 ERR_MESSAGES = {
     -1: "参数错误",
@@ -934,6 +936,151 @@ def time_budget_exhausted(started_at: float, limit_sec: float, now: float | None
     return ((time.time() if now is None else float(now)) - float(started_at)) >= limit
 
 
+def derive_direct_failure_context(state_raw: Any, stages: dict[int, list[dict[str, Any]]]) -> dict[str, Any]:
+    """按挑战前状态与关卡配置定位直接单次挑战失败的关卡，供本地模拟校准使用。"""
+    if not isinstance(state_raw, dict):
+        raise ConfigError("挑战前状态为空，无法定位失败关卡")
+    try:
+        map_id = int(state_raw.get("curm"))
+        node_id = int(state_raw.get("curn"))
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"挑战前状态缺少 curm/curn：{state_raw.get('curm')!r}/{state_raw.get('curn')!r}") from exc
+    nodes = stages.get(map_id)
+    if not nodes:
+        raise ConfigError(f"不存在地图 {map_id} 的关卡配置")
+    node = next((n for n in nodes if int(n.get("nodeId") or 0) == node_id), None)
+    if node is None:
+        raise ConfigError(f"地图 {map_id} 不存在节点 {node_id}")
+    node_index = int(node.get("nodeIndex") or 0) - 1
+    levels = list(node.get("levels") or [])
+    prog = map_progress(state_raw, map_id, node_index)
+    if prog < 0 or prog >= len(levels):
+        raise ConfigError(f"地图 {map_id} 节点 {node_id} 当前进度无法定位待挑战小关：progress={prog}, levels={len(levels)}")
+    lvl = levels[prog] or {}
+    level_type = int(lvl.get("levelType") or 0)
+    params = str(lvl.get("typeParams") or "").strip()
+    enemy_team_id = int(params) if level_type in (1, 5) and params.isdigit() and int(params) > 0 else None
+    return {
+        "mapId": map_id,
+        "nodeId": node_id,
+        "nodeName": node.get("name") or "",
+        "levelIndex": prog + 1,
+        "levelId": lvl.get("levelId"),
+        "levelType": level_type,
+        "typeParams": params,
+        "enemyTeamId": enemy_team_id,
+        "stageId": f"newbietraining-m{map_id}n{node_id}l{prog + 1}",
+    }
+
+
+def direct_failure_paths(out_path: str, battle_log_dir: str | None = None) -> dict[str, str]:
+    """生成直接单次挑战失败后的仓库外日志/敌队/回退输出路径。"""
+    base_dir = os.path.dirname(os.path.abspath(out_path))
+    if os.path.commonpath([REPO, base_dir]) == REPO:
+        base_dir = os.path.dirname(REPO)
+    stem = os.path.splitext(os.path.basename(out_path))[0]
+    log_dir = os.path.abspath(battle_log_dir) if battle_log_dir else os.path.join(base_dir, f"{stem}-battlelogs")
+    if os.path.commonpath([REPO, log_dir]) == REPO:
+        log_dir = os.path.join(base_dir, f"{stem}-battlelogs")
+    return {
+        "baseDir": base_dir,
+        "logDir": log_dir,
+        "enemyTeamPath": os.path.join(base_dir, f"{stem}-enemy.json"),
+        "fallbackOut": os.path.join(base_dir, f"{stem}-fallback.json"),
+        "fallbackStage": os.path.join(base_dir, f"{stem}.stage.json"),
+    }
+
+
+def run_direct_failure_fallback(
+    result_path: str,
+    paths: dict[str, str],
+    *,
+    enemy_team_path: str | None = None,
+    battle_log_path: str | None = None,
+    timeout: float = 240.0,
+) -> dict[str, Any]:
+    """直接单次挑战失败后自动调用本地模拟校准回退，只读账号数据、不发游戏写请求。"""
+    script = os.path.join(HERE, "aoqi-newbietraining-fallback.py")
+    cmd = [
+        sys.executable, script,
+        "--result", result_path,
+        "--out", paths["fallbackOut"],
+        "--stage-out", paths["fallbackStage"],
+    ]
+    if enemy_team_path:
+        cmd.extend(["--enemy-team", enemy_team_path])
+    if battle_log_path:
+        cmd.extend(["--battle-log", battle_log_path])
+    out: dict[str, Any] = {
+        "triggered": True,
+        "out": paths["fallbackOut"],
+        "stagePath": paths["fallbackStage"],
+        "enemyTeamPath": enemy_team_path,
+        "battleLogPath": battle_log_path,
+        "command": cmd,
+    }
+    try:
+        proc = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=float(timeout))
+    except subprocess.TimeoutExpired as exc:
+        out.update({
+            "status": "timeout",
+            "error": f"本地模拟校准超过 {timeout}s",
+            "stdoutTail": str(exc.stdout or "")[-1000:],
+            "stderrTail": str(exc.stderr or "")[-1000:],
+        })
+        return out
+    except OSError as exc:
+        out.update({"status": "failed", "error": f"{type(exc).__name__}: {exc}"})
+        return out
+    out["returncode"] = proc.returncode
+    out["stdoutTail"] = (proc.stdout or "")[-1000:]
+    out["stderrTail"] = (proc.stderr or "")[-1000:]
+    fallback_doc: dict[str, Any] = {}
+    if os.path.exists(paths["fallbackOut"]):
+        try:
+            with open(paths["fallbackOut"], encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                fallback_doc = loaded
+        except (OSError, json.JSONDecodeError) as exc:
+            out["parseError"] = f"{type(exc).__name__}: {exc}"
+    if fallback_doc:
+        sim = fallback_doc.get("sim") if isinstance(fallback_doc.get("sim"), dict) else {}
+        out.update({
+            "stageSource": fallback_doc.get("stageSource"),
+            "sim": {
+                "status": sim.get("status"),
+                "outPath": sim.get("outPath"),
+                "reason": sim.get("reason"),
+                "error": sim.get("error"),
+                "command": sim.get("command"),
+            },
+            "missingModels": fallback_doc.get("missingModels") or [],
+            "missingLocalInputs": fallback_doc.get("missingLocalInputs") or [],
+            "calibrationDiffs": fallback_doc.get("calibrationDiffs") or [],
+            "errors": fallback_doc.get("errors") or [],
+        })
+        if fallback_doc.get("ok"):
+            out["status"] = "ok"
+        elif sim.get("status") == "blocked-missing-data":
+            out["status"] = "blocked-missing-data"
+        else:
+            out["status"] = "blocked"
+    elif proc.returncode == 0:
+        out["status"] = "ok"
+    elif proc.returncode == 3:
+        out["status"] = "blocked-missing-data"
+    else:
+        out["status"] = "failed"
+        try:
+            err_doc = json.loads((proc.stdout or "").strip() or "{}")
+            if isinstance(err_doc, dict) and err_doc.get("error"):
+                out["error"] = err_doc["error"]
+        except json.JSONDecodeError:
+            pass
+    return out
+
+
 def run_auto_challenge(
     client: Any,
     stages: dict[int, list[dict[str, Any]]],
@@ -1409,8 +1556,11 @@ def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = Non
     after = parse_state(val.get("after"), tasks) if val.get("after") is not None else None
     response = val.get("response") if isinstance(val.get("response"), dict) else None
     battle = None
+    battle_win = val.get("battleWin")
     if isinstance(response, dict) and isinstance(response.get("br"), dict):
         br = response["br"]
+        if battle_win is None:
+            battle_win = br.get("win")
         battle = {
             "win": br.get("win"),
             "battleId": br.get("bi"),
@@ -1462,6 +1612,12 @@ def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = Non
             }
             for c in (val.get("claims") or []) if isinstance(c, dict)
         ],
+        "battleWin": battle_win,
+        "battleLost": bool(val.get("battleLost")),
+        "stopReason": val.get("stopReason"),
+        "stopContext": val.get("stopContext"),
+        "battleLogPath": val.get("battleLogPath"),
+        "fallback": val.get("fallback"),
         "errors": val.get("errors") or [],
     }
 
@@ -1533,7 +1689,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-lineup-tries", type=int, default=0, help="配合 --lineup-file：单小关最多尝试的候选数（默认 0=全部候选）")
     ap.add_argument("--battle-interval-ms", type=int, default=6000, help="auto-challenge 相邻两次实战挑战的最小间隔毫秒数（默认 6000，避免挑战过频未结算）")
     ap.add_argument("--battle-retry-limit", type=int, default=3, help="挑战回包无 br（未结算）时同阵重试次数（默认 3）")
-    ap.add_argument("--battle-log-dir", help="auto-challenge 可选：把每场服务端 br 保存为该目录下逐回合日志（请放仓库外）")
+    ap.add_argument("--battle-log-dir", help="auto-challenge 或直接挑战可选：把服务端 br 保存为该目录下逐回合日志（请放仓库外）")
     ap.add_argument("--ps", help="set-formation 要写入的 9 槽阵型串，例如 1#2#3#0#5#6#0#8#9")
     ap.add_argument("--hero-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置英雄技 id")
     ap.add_argument("--psychics-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置通灵/战术技 id")
@@ -1632,6 +1788,7 @@ def main(argv: list[str] | None = None) -> int:
         startup_timeout=60,
     )
     started = time.time()
+    direct_failure: dict[str, Any] | None = None
     with client:
         if args.op == "auto-challenge":
             def _progress_printer(rec: dict[str, Any]) -> None:
@@ -1699,6 +1856,32 @@ def main(argv: list[str] | None = None) -> int:
         else:
             write_apply = bool(args.apply) and args.op not in READ_ONLY_OPS
             val = client.eval(build_js(action, write_apply, args.wait_ms))
+            if write_apply and args.op in BATTLE_OPS:
+                resp = val.get("response") if isinstance(val.get("response"), dict) else None
+                br = battle_result(resp)
+                if br is not None:
+                    try:
+                        win_code = int(br.get("win"))
+                    except (TypeError, ValueError):
+                        win_code = None
+                    if win_code is not None and win_code != 0:
+                        direct_failure = {"br": br, "win": win_code, "error": None}
+                        try:
+                            direct_failure["stopContext"] = derive_direct_failure_context(val.get("before"), load_stage_config())
+                        except Exception as exc:
+                            direct_failure["error"] = f"{type(exc).__name__}: {exc}"
+                        team_id = (direct_failure.get("stopContext") or {}).get("enemyTeamId")
+                        if team_id:
+                            try:
+                                eres = client.eval(build_enemy_team_js(int(team_id)))
+                                if isinstance(eres, dict) and eres.get("ok"):
+                                    direct_failure["enemyTeam"] = eres
+                                else:
+                                    direct_failure["enemyTeamError"] = (
+                                        eres.get("error") if isinstance(eres, dict) else "敌方队伍查询返回为空"
+                                    ) or "敌方队伍查询失败"
+                            except Exception as exc:
+                                direct_failure["enemyTeamError"] = f"{type(exc).__name__}: {exc}"
     val["schema"] = "aoqi-newbietraining/1"
     val["activity"] = ACTIVITY_NAME
     val["actId"] = ACT_ID
@@ -1710,10 +1893,85 @@ def main(argv: list[str] | None = None) -> int:
         val["stateBefore"] = parse_state(val.get("before"), tasks)
         if val.get("after") is not None:
             val["stateAfter"] = parse_state(val.get("after"), tasks)
+    direct_fallback_paths: dict[str, str] | None = None
+    if direct_failure is not None:
+        direct_fallback_paths = direct_failure_paths(out_path, args.battle_log_dir)
+        val["battleLost"] = True
+        val["battleWin"] = direct_failure["win"]
+        val["fallback"] = {
+            "triggered": False,
+            "status": "pending",
+            "out": direct_fallback_paths["fallbackOut"],
+            "stagePath": direct_fallback_paths["fallbackStage"],
+        }
+        ctx = direct_failure.get("stopContext")
+        if ctx:
+            val["stopReason"] = "battle-lost"
+            val["stopContext"] = ctx
+        try:
+            log_path, log_summary = save_server_battle_log(direct_failure["br"], direct_fallback_paths["logDir"], 1)
+            val["battleLogPath"] = log_path
+            val["battleLogSummary"] = log_summary
+            val["steps"] = [{
+                "seq": 1,
+                "op": args.op,
+                "payload": val.get("payload"),
+                "ok": val.get("ok"),
+                "r": (val.get("response") or {}).get("r") if isinstance(val.get("response"), dict) else None,
+                "error": None,
+                "battleWin": direct_failure["win"],
+                "battleId": direct_failure["br"].get("bi"),
+                "battleLogPath": log_path,
+                "battleLogSummary": log_summary,
+            }]
+        except Exception as exc:
+            val["battleLogError"] = f"{type(exc).__name__}: {exc}"
+        if direct_failure.get("enemyTeam"):
+            try:
+                enemy_path = direct_fallback_paths["enemyTeamPath"]
+                os.makedirs(os.path.dirname(enemy_path), exist_ok=True)
+                with open(enemy_path, "w", encoding="utf-8", newline="\n") as f:
+                    json.dump(direct_failure["enemyTeam"], f, ensure_ascii=False, indent=1)
+                    f.write("\n")
+                val["enemyTeamPath"] = enemy_path
+            except OSError as exc:
+                val["enemyTeamError"] = f"{type(exc).__name__}: {exc}"
+        elif direct_failure.get("enemyTeamError"):
+            val["enemyTeamError"] = direct_failure["enemyTeamError"]
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(val, f, ensure_ascii=False, indent=1)
         f.write("\n")
+    if direct_failure is not None and direct_fallback_paths is not None:
+        if direct_failure.get("error") or not val.get("stopContext"):
+            val["fallback"] = {
+                "triggered": False,
+                "status": "blocked-missing-context",
+                "out": direct_fallback_paths["fallbackOut"],
+                "stagePath": direct_fallback_paths["fallbackStage"],
+                "error": direct_failure.get("error") or "缺少 stopContext",
+            }
+        elif not val.get("battleLogPath"):
+            val["fallback"] = {
+                "triggered": False,
+                "status": "blocked-missing-log",
+                "out": direct_fallback_paths["fallbackOut"],
+                "stagePath": direct_fallback_paths["fallbackStage"],
+                "error": val.get("battleLogError") or "未保存失败场次服务端战斗日志",
+            }
+        else:
+            fallback = run_direct_failure_fallback(
+                out_path,
+                direct_fallback_paths,
+                enemy_team_path=val.get("enemyTeamPath"),
+                battle_log_path=val.get("battleLogPath"),
+            )
+            if val.get("enemyTeamError") and "enemyTeamError" not in fallback:
+                fallback["enemyTeamError"] = val["enemyTeamError"]
+            val["fallback"] = fallback
+        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(val, f, ensure_ascii=False, indent=1)
+            f.write("\n")
     if args.op == "auto-challenge":
         summary = summarize_auto(val, tasks)
         summary["appliedUserSaid"] = args.user_said

@@ -20,6 +20,7 @@
 - 活动、培养、领取、整理、挑战等账号脚本统一默认只读，写操作显式确认；结果输出限定在仓库外。
 - 按需刷新账号缓存域（拥有/候选池/面板/昵称卡/专项状态），避免无请求的全量扫描。
 - 精灵培养接入接口路径与帕累托自动培养；源兽与星神任选支持只读采集与实际状态帕累托分析。
+- `scripts/aoqi-newbietraining.py` 直接单次实战（`challenge` / `challenge-boss` / `try-use-pass --apply`）返回 `br.win != 0` 时自动进入本地模拟回退：在仓库外保存失败场次 `br` 日志、按挑战前状态与关卡配置写入 `stopReason=battle-lost` / `stopContext`、只读查询敌方队伍 JSON 并调用 `aoqi-newbietraining-fallback.py` 生成/校准关卡并求解；结果 `fallback` 记录状态与输出路径，不自动重试或发送新挑战。
 - 逐梦之途新增离线阵容候选算法（战力与属性克制打分、九槽位、可选召唤搭档 7 人阵），自动挑战支持按候选阵轮换重试、助力关 `1034_2_7` 自动实战，并修正同时带 `br` 与 `r`/`$` 的战斗回包胜负判定；新增挑战间隔节流与无 `br` 回包同阵重试，避免挑战过频时误轮换阵容；自动挑战每完成一小关、领奖或失败换阵输出带耗时进度并写入结果 `progress`，长任务必须分阶段汇报；新增 `set-formation` 阵型恢复入口；节点通关奖励 `PetOpen` / `PetGain` 等编号自动翻译为精灵名称与获取方式，预览与进度事件不再只输出裸编号；官方 `pet-evo-config` 目标名优先取图鉴字典全名；逐梦之途新增只读 `enemy-team` 查询，按敌方队伍 id 或关卡定位解析 `ConfigureFormation` 敌队与图鉴属性为 `pose` JSON，可直接接入离线阵容 `--enemy-team`；自动挑战新增 `--battle-log-dir` 保存每场服务端 `br` 并支持分段 `fr` 回合归一化，`battle-lost` 写入 `stopContext`；新增 `aoqi-newbietraining-fallback.py` 承接启发式失败后的本地模拟回退，缺失本地关卡时用敌队配置+服务端日志生成仓库外关卡草稿并校准可观测生命/起始气势，模型与账号面板齐全时调用 `sim/solve.py --stage-file` 求解（`solve.py`/`confirm.py` 支持仓库外 `--stage-file`）。
 
 ### 模拟与确认
