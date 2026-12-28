@@ -420,6 +420,15 @@ def main() -> int:
     check("英雄技+50000生命在自身生命倍率之后结算",
           abs(milk.max_hp - (673639 * 2 + 50000)) < 1,
           f"maxHp={milk.max_hp}")
+    bmult = Battle(rules, {"own_panel": {"318156": {"life": 673639}},
+                           "own_panel_mult": {"318156": {"life": 1.5}}},
+                   [(7, "319278"), (8, "318156")], [(4, "321760")])
+    tank(bmult.by_side["A"][0])
+    bmult._fire_battle_start()
+    milkm = [u for u in bmult.by_side["A"] if u.sid == "318156"][0]
+    check("关卡 own_panel_mult 在面板覆盖后、battle_start 光环前生效",
+          abs(milkm.max_hp - (673639 * 1.5 * 2 + 50000)) < 1,
+          f"maxHp={milkm.max_hp}")
 
     # 首次死亡但被自身死亡复生立即救回：仍触发通灵师首次死亡回魂 +2
     bfd = Battle(rules, {}, [(0, "318792"), (1, "319844")], [(4, "321760")])

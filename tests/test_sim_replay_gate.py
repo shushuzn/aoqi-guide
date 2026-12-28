@@ -112,6 +112,46 @@ def test_extract_actions_and_vigour():
     check("初始气势: 显式匹配通过", mis2 == [], str(mis2))
 
 
+def test_extract_actions_uses_seq_queue_and_duplicate_cells():
+    # 己方 10 主行动、11 是额外通灵出手（seqa 仍含 11）；敌方 20 为主行动、21 为伴随单位（不在 seqb）
+    br = {
+        "or": {"team": [
+            {"players": [{"cts": [
+                {"id": 10, "x": 0, "y": 0, "vigour": 130},
+                {"id": 11, "x": 1, "y": 0, "vigour": 50},
+            ]}]},
+            {"players": [{"cts": [
+                {"id": 20, "x": 0, "y": 0, "raceId": 9001, "vigour": 50},
+                {"id": 21, "x": 0, "y": 0, "raceId": 9002, "vigour": 0},
+            ]}]},
+        ]},
+        "fr": [{"rl": [
+            {"pr": 1, "cti": 0, "cci": 10, "si": 106472, "seqa": [11]},
+            {"pr": 2, "cti": 0, "cci": 11, "si": 206472, "seqa": [10, 11]},
+            {"pr": 3, "cti": 0, "cci": 11, "si": 106472, "seqa": [10]},
+            {"pr": 1, "cti": 1, "cci": 20, "si": 206472, "seqb": []},
+            {"pr": 2, "cti": 1, "cci": 21, "si": 106472, "seqb": [20]},
+            {"pr": 3, "cti": 1, "cci": 20, "si": 106472, "seqb": []},
+        ]}],
+    }
+    actions = rg.extract_main_actions(br)
+    got = [(a["pr"], a["side"], a["cell"], a["uid"]) for a in actions]
+    assert got == [(1, "A", 0, 10), (3, "A", 1, 11), (1, "B", 0, 20), (3, "B", 0, 20)], got
+    # 同格 owner + 伴随：按 raceId 匹配各自初始气势
+    stage = {
+        "own_initial_vigour": {"10": 130, "11": 50},
+        "enemy": [{"cell": 0, "sid": "9001", "raceId": 9001},
+                  {"cell": 0, "sid": "9002", "raceId": 9002}],
+        "enemy_initial_vigour": {"9001": 50, "9002": 0},
+        "enemy_flags": {"9002": {"回气储备": 1}},
+    }
+    own = rg.extract_team_obs(br, 0)
+    enemy = rg.extract_team_obs(br, 1)
+    mis, _ = rg.check_initial_vigour(stage, own, enemy, [(0, "10"), (1, "11")])
+    check("动作提取: seqa/seqb 余队列排除额外/伴随动作且同格气势按 raceId 匹配",
+          mis == [], str(mis))
+
+
 def test_contract_revive_audit():
     with tempfile.TemporaryDirectory() as td:
         model = {
@@ -183,6 +223,7 @@ def test_compare_trace():
 
 def main() -> int:
     test_extract_actions_and_vigour()
+    test_extract_actions_uses_seq_queue_and_duplicate_cells()
     test_contract_revive_audit()
     test_replay_gate_cli_roundtrip()
     test_compare_trace()

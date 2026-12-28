@@ -74,40 +74,97 @@ def extract_team_obs(br: dict, team_index: int) -> list[dict]:
     return out
 
 
-def extract_main_actions(br: dict) -> list[dict]:
-    """从服务端 rl 动作流提取每个 pr 双方的首个主行动（忽略额外连击）。"""
-    id_to_cell = {}
-    for team_index in (0, 1):
-        for u in extract_team_obs(br, team_index):
-            if u.get("id") is not None:
-                id_to_cell[(team_index, u["id"])] = u.get("cell")
-    actions: list[dict] = []
-    seen: set[tuple] = set()
+def _ordered_raw_actions(br: dict) -> list[dict]:
+    out: list[dict] = []
     for seg in br.get("fr") or []:
         if not isinstance(seg, dict):
             continue
         for a in seg.get("rl") or []:
             if not isinstance(a, dict):
                 continue
-            cti = a.get("cti")
+            if a.get("cti") not in (0, 1) or a.get("cci") is None or a.get("si") is None:
+                continue
+            out.append(a)
+    return out
+
+
+def _main_queue_order(raw_actions: list[dict]) -> dict[int, list]:
+    """用 seqa/seqb 还原该侧主行动的固定循环队列顺序。
+
+    日志里主行动会把自己从余队列移除，额外出手的余队列仍包含自身；伴随单位
+    （异灵/神使）不在任何主队列里。首条主行动的「自身 + 余队列」即本轮完整顺序，
+    之后按该顺序循环匹配即可同时排除额外动作、伴随单位与同一技能的多段重复记录。
+    旧日志没有余队列字段时返回空，由调用方回退旧口径。
+    """
+    orders: dict[int, list] = {}
+    for cti, seq_key in ((0, "seqa"), (1, "seqb")):
+        for a in raw_actions:
+            if a.get("cti") != cti:
+                continue
+            seq = a.get(seq_key)
+            if not isinstance(seq, list):
+                continue
             cci = a.get("cci")
-            si = a.get("si")
-            pr = a.get("pr")
-            if cti not in (0, 1) or cci is None or si is None or pr is None:
+            if cci is None or cci in seq:
+                continue
+            order = [cci]
+            for x in seq:
+                if x not in order:
+                    order.append(x)
+            if order:
+                orders[cti] = order
+                break
+    return orders
+
+
+def extract_main_actions(br: dict) -> list[dict]:
+    """从服务端 rl 动作流提取双方真实主行动（忽略额外连击/通灵/连携）。
+
+    优先按 seqa/seqb 余队列识别：主行动会移除自身，额外出手不会；不属于主队列的
+    伴随单位（异灵/神使）不计入主行动。旧日志没有余队列字段时回退到每方每 pr
+    首个动作（兼容历史夹具）。
+    """
+    id_to_cell = {}
+    for team_index in (0, 1):
+        for u in extract_team_obs(br, team_index):
+            if u.get("id") is not None:
+                id_to_cell[(team_index, u["id"])] = u.get("cell")
+    raw_actions = _ordered_raw_actions(br)
+    orders = _main_queue_order(raw_actions)
+    cursor = {cti: 0 for cti in orders}
+    actions: list[dict] = []
+    seen: set[tuple] = set()
+    for a in raw_actions:
+        cti = a.get("cti")
+        cci = a.get("cci")
+        si = a.get("si")
+        pr = a.get("pr")
+        if cti not in (0, 1) or cci is None or si is None:
+            continue
+        if cti in orders:
+            order = orders[cti]
+            seq_key = "seqa" if cti == 0 else "seqb"
+            seq = a.get(seq_key)
+            is_extra = isinstance(seq, list) and cci in seq
+            if order[cursor[cti]] != cci or is_extra:
+                continue
+            cursor[cti] = (cursor[cti] + 1) % len(order)
+        else:
+            if pr is None:
                 continue
             key = (pr, cti)
             if key in seen:
                 continue
             seen.add(key)
-            try:
-                is_super = int(str(si)[0]) == 2
-            except (TypeError, ValueError):
-                is_super = str(si).startswith("2")
-            actions.append({
-                "pr": pr, "side": "A" if cti == 0 else "B",
-                "cell": id_to_cell.get((cti, cci)), "uid": cci, "si": si,
-                "kind": "super" if is_super else "normal",
-            })
+        try:
+            is_super = int(str(si)[0]) == 2
+        except (TypeError, ValueError):
+            is_super = str(si).startswith("2")
+        actions.append({
+            "pr": pr, "side": "A" if cti == 0 else "B",
+            "cell": id_to_cell.get((cti, cci)), "uid": cci, "si": si,
+            "kind": "super" if is_super else "normal",
+        })
     return actions
 
 
@@ -167,16 +224,40 @@ def check_initial_vigour(stage: dict, own_obs: list[dict], enemy_obs: list[dict]
                 "field": "own_initial_vigour", "sid": str(sid), "cell": cell,
                 "stage": got, "log": int(u["vigour"]),
             })
-    enemy_map = {int(e["cell"]): str(e["sid"]) for e in stage.get("enemy") or []}
+    entries = [e for e in (stage.get("enemy") or []) if isinstance(e, dict)]
+    by_race: dict[str, dict] = {}
+    by_cell: dict[int, list[dict]] = {}
+    for e in entries:
+        if e.get("raceId") is not None:
+            by_race[str(e["raceId"])] = e
+        try:
+            by_cell.setdefault(int(e["cell"]), []).append(e)
+        except (KeyError, TypeError, ValueError):
+            continue
     explicit = stage.get("enemy_initial_vigour") or {}
     flags = stage.get("enemy_flags") or {}
     seen_cells: set[tuple] = set()
     for u in enemy_obs:
         cell = u.get("cell")
-        sid = enemy_map.get(int(cell)) if cell is not None else None
-        if not sid or u.get("vigour") is None:
+        if cell is None or u.get("vigour") is None:
             continue
-        key = (int(cell), str(sid))
+        entry = None
+        race = str(u.get("raceId")) if u.get("raceId") is not None else None
+        if race and race in by_race:
+            entry = by_race[race]
+        else:
+            cands = by_cell.get(int(cell)) or []
+            if len(cands) == 1:
+                entry = cands[0]
+            else:
+                for e in cands:
+                    if race and str(e.get("sid")) == race:
+                        entry = e
+                        break
+        if not entry:
+            continue
+        sid = str(entry.get("sid"))
+        key = (int(cell), sid)
         if key in seen_cells:
             continue
         seen_cells.add(key)

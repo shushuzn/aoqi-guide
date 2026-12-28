@@ -55,7 +55,7 @@ sim/
 ## 战报回放门禁与多 seed 并行
 
 - `engine.Battle.action_trace` 只记录每次主行动的 `round/side/cell/sid/name/kind`，额外连击/通灵/连携不写入主行动序列。
-- `replay_gate.py` 用真实服务端战报检查：初始气势与关卡配置一致（己方必须显式写入 `own_initial_vigour`）、模型无条件复生与契约精灵携带关系一致、引擎 `battle_start` 后进场 `maxHp` 与日志一致（默认 2% 容差）、至少一个给定 seed 复现真实胜负且前 3 个主行动一致；退出码 0/2/1。
+- `replay_gate.py` 用真实服务端战报检查：初始气势与关卡配置一致（己方必须显式写入 `own_initial_vigour`，同格多单位按 `raceId` 匹配）、模型无条件复生与契约精灵携带关系一致、引擎 `battle_start` 后进场 `maxHp` 与日志一致（默认 2% 容差）、至少一个给定 seed 复现真实胜负且前 3 个主行动一致；主行动优先按 `seqa/seqb` 余队列还原固定循环队列，排除额外出手、伴随单位与多段重复记录，无余队列字段的旧日志回退每方每 `pr` 首个动作；退出码 0/2/1。
 - `confirm.py --battle-seeds ... --jobs N` 在单进程内用 fork 进程池按 seed 并行计算，与顺序结果一致；`solve.py --battle-seeds ... --seed-jobs N` 对最终候选多 seed 复评并行。
 
 回归测试统一放在顶层 `tests/`，与 `sim/`、`scripts/` 分离。
@@ -118,6 +118,7 @@ sim/
 - `rule`：本关规则「己阵生效灵初诺雅通灵技 → 全属性 +60w」。`soul_skills_sids` 判定己阵通灵师是不是 321610 / 321609。
 - `enemy`：敌阵的格位（0–8 = 上左→下右，`row = cell // 3`，`col = cell % 3`）。
 - `enemy_panel` / `own_panel`：截图 / 归一后的面板覆盖（见下）。
+- `own_panel_mult`：`{sid: {stat: 倍率}}` 关卡专属己方面板倍率，在 `own_panel` 覆盖后、`battle_start` 团队光环前生效；只写仓库外关卡草稿，不改模型。
 - `own_pool`：可供选择的候选；`own_default`：截图里的阵。
 - `own_flags` / `enemy_flags`：开局前赋予指定 sid 精灵的初始 flag（列表或 `{flag: 层数}`），用于表示进场前已确定的赋能/形态等状态；`own_initial_vigour` / `enemy_initial_vigour`：`{sid: vigour}` 服务端日志观测的进场实际气势（优先于星神开局加成）；`rule.turn_mode`：默认 `all`，`cycle` 按服务端日志 `pr` 口径每回合双方各 1 个主行动单位按站位轮转，`rule.cycle_first_side` 为 `"A"`（默认）或 `"B"` 指定每回合先手；`modes`：关卡模式列表（如「精英狩猎」），供 `stage_mode` 条件判断。同一侧多个单位的英雄技团队光环（`stat_add`/`mod_dealt`/`mod_taken` 对 `team`）只生效一次，后续英雄单位仅执行自身效果。
 - `constraints`：通灵师带上限、上阵精灵数上限。

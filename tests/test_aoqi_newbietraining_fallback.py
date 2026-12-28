@@ -79,7 +79,10 @@ def test_battle_log_observation_and_stage_draft():
     assert any(d["field"] == "rule.cycle_first_side" and d["value"] == "B" for d in diffs)
     assert any(d["field"] == "enemy_stargod_mode" and d["value"] == "official_max" for d in diffs)
     sid1, sid2 = resolved[0]["sid"], resolved[1]["sid"]
-    assert stage["enemy"] == [{"cell": 1, "sid": sid1}, {"cell": 3, "sid": sid2}]
+    assert stage["enemy"] == [
+        {"cell": 1, "sid": sid1, "raceId": 7078},
+        {"cell": 3, "sid": sid2, "raceId": 6833},
+    ]
     assert stage["enemy_panel"][sid1]["life"] == 1234567
     assert stage["enemy_panel"][sid2]["life"] == 2345678
     assert stage["enemy_flags"][sid1]["回气储备"] == 1
@@ -106,17 +109,36 @@ def test_stage_draft_includes_log_only_enemy():
     obs = mod.extract_enemy_observations(br)
     merged, extras, extra_missing = mod.merge_log_only_enemies(units, obs)
     assert not extra_missing and len(extras) == 1
-    assert extras[0]["sid"] == "319846" and extras[0]["cell"] == 1 and extras[0]["source"] == "server_br"
+    assert extras[0]["sid"] == "6862" and extras[0]["cell"] == 1 and extras[0]["source"] == "server_br"
     assert len(merged) == 3
     ctx = {"stageId": "newbietraining-m6n45l3", "mapId": 6, "nodeId": 45,
            "levelIndex": 3, "nodeName": "精英1-无敌进化", "enemyTeamId": 33258}
     stage, diffs = mod.build_stage_draft(ctx["stageId"], ctx, merged, obs)
     assert len(stage["enemy"]) == 3
     assert sum(1 for e in stage["enemy"] if e["cell"] == 1) == 2, "日志额外单位允许与配置单位同格"
-    assert stage["enemy_panel"]["319846"]["life"] == 3456789
-    assert stage["enemy_flags"]["319846"]["回气储备"] == 1
-    assert any(d["sid"] == "319846" and d["field"] == "enemy_panel.life" for d in diffs)
+    assert stage["enemy_panel"]["6862"]["life"] == 3456789
+    assert stage["enemy_flags"]["6862"]["回气储备"] == 1
+    assert stage["enemy_contracts"] == [{"sid": "6862", "owner": "7078"}]
+    assert any(d["sid"] == "6862" and d["field"] == "enemy_panel.life" for d in diffs)
     print("  ok  关卡草稿补入服务端日志额外敌方单位")
+
+
+def test_name_map_prefers_non_enemy_and_opening_super_flag():
+    mod = load_mod()
+    names = mod.build_model_name_map()
+    assert names.get("[灵初]御鼎龙尊·圣主") == "319497"
+    assert names.get("[灵初]御界次元·龙尊") == "319314"
+    units, missing = mod.resolve_enemy_models(mod.normalize_enemy_pose(sample_enemy_team()))
+    assert not missing
+    assert [u["sid"] for u in units] == ["7078", "6833"], units
+    br = sample_raw_br()
+    br["fr"] = [{"rl": [{"pr": 1, "cti": 1, "cci": 100003, "si": 206953}]}]
+    obs = mod.extract_enemy_observations(br)
+    stage, diffs = mod.build_stage_draft("s", {"stageId": "s"}, units, obs, log_br=br)
+    # 初始气势 50 < 100，但日志首次动作是超杀 → 回气储备=1
+    assert stage["enemy_flags"]["6833"]["回气储备"] == 1
+    assert any(d["sid"] == "6833" and "首次动作超杀" in d["source"] for d in diffs)
+    print("  ok  同名模型优先非敌方版本与低气势首动超杀回气储备")
 
 
 def test_calibrate_existing_stage_and_validation():
@@ -142,7 +164,9 @@ def test_calibrate_existing_stage_and_validation():
     assert stage["enemy_stargod_mode"] == "official_max"
     assert stage["enemy_initial_vigour"] == {sid1: 130, units[1]["sid"]: 50}
     assert stage["own_initial_vigour"] == {"318832": 130}
-    assert len(diffs) == 9 and any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
+    assert len(diffs) == 11 and any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
+    assert any(d["field"] == "enemy.raceId" and d["sid"] == sid1 for d in diffs)
+    assert any(d["field"] == "enemy" and d["sid"] == units[1]["sid"] for d in diffs)
     assert any(d["field"] == "rule.turn_mode" for d in diffs)
     assert any(d["field"] == "rule.cycle_first_side" and d["after"] == "B" for d in diffs)
     assert any(d["field"] == "enemy_stargod_mode" and d["after"] == "official_max" for d in diffs)
@@ -284,6 +308,7 @@ def test_challenge_normalizes_fr_list_rounds():
 def main():
     test_battle_log_observation_and_stage_draft()
     test_stage_draft_includes_log_only_enemy()
+    test_name_map_prefers_non_enemy_and_opening_super_flag()
     test_calibrate_existing_stage_and_validation()
     test_cli_no_solve_and_missing_model_status()
     test_enemy_life_alignment_accounts_battle_start()

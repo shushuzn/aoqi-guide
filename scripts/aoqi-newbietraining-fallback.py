@@ -114,7 +114,14 @@ def resolve_enemy_models(units: list[dict[str, Any]]) -> tuple[list[dict[str, An
     missing: list[dict[str, Any]] = []
     for u in units:
         sid = None
-        if resolver is not None:
+        # 优先使用与 raceId 同名的专属模型文件（含敌方版本/伴随单位），
+        # 避免同名多形态被名称解析器合并成通用版本。
+        race = u.get("raceId")
+        if race is not None:
+            race_path = os.path.join(SIM_DIR, "models", f"{race}.json")
+            if os.path.exists(race_path):
+                sid = str(race)
+        if sid is None and resolver is not None:
             sid = resolver({"name": u.get("name") or "", "attr": u.get("attr") or ""})
         if sid is None:
             # 兜底：用模型内 name/attr 唯一匹配（不自动翻译、不猜技能）。
@@ -298,9 +305,8 @@ def extract_own_observations(br: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def build_model_name_map() -> dict[str, str]:
-    """模型名 → sid；仅保留名称唯一的模型，同名多形态不猜测。"""
-    names: dict[str, str] = {}
-    ambiguous: set[str] = set()
+    """模型名 → sid；同名多形态优先非「敌方版本」的唯一模型，否则视为歧义不猜测。"""
+    groups: dict[str, list[tuple[str, bool]]] = {}
     models_dir = os.path.join(SIM_DIR, "models")
     for fn in os.listdir(models_dir):
         if not fn.endswith(".json"):
@@ -313,12 +319,17 @@ def build_model_name_map() -> dict[str, str]:
         sid = str(md.get("sid") or fn[:-5])
         if not name:
             continue
-        if name in names and names[name] != sid:
-            ambiguous.add(name)
-        else:
-            names[name] = sid
-    for name in ambiguous:
-        names.pop(name, None)
+        is_enemy = str(md.get("notes") or "").startswith("敌方版本")
+        groups.setdefault(name, []).append((sid, is_enemy))
+    names: dict[str, str] = {}
+    for name, items in groups.items():
+        unique = sorted({sid for sid, _ in items})
+        if len(unique) == 1:
+            names[name] = unique[0]
+            continue
+        own_like = sorted({sid for sid, is_enemy in items if not is_enemy})
+        if len(own_like) == 1:
+            names[name] = own_like[0]
     return names
 
 
@@ -362,6 +373,83 @@ def observe_initial_vigour(
     return out
 
 
+def observe_first_actions(br: dict[str, Any] | None) -> dict[int, dict[Any, dict[str, Any]]]:
+    """按服务端 rl 动作流取每个队伍单位首次出手的类型（普攻/超杀）。
+
+    用于识别「初始气势 < 100 但首个动作是超杀」的关卡初始回气储备。
+    """
+    out: dict[int, dict[Any, dict[str, Any]]] = {0: {}, 1: {}}
+    if not isinstance(br, dict):
+        return out
+    fr = br.get("fr")
+    segs = fr if isinstance(fr, list) else ([fr] if isinstance(fr, dict) else [])
+    for seg in segs:
+        if not isinstance(seg, dict):
+            continue
+        for a in seg.get("rl") or []:
+            if not isinstance(a, dict):
+                continue
+            cti, cci, si = a.get("cti"), a.get("cci"), a.get("si")
+            if cti not in (0, 1) or cci is None or si is None:
+                continue
+            if cci in out[cti]:
+                continue
+            out[cti][cci] = {
+                "kind": "super" if str(si).startswith("2") else "normal",
+                "pr": a.get("pr"),
+            }
+    return out
+
+
+def build_enemy_contracts(enemy_units: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """按模型声明的 contract_owner_raceId 生成关卡伴随单位契约。"""
+    sid_by_race: dict[str, str] = {}
+    for u in enemy_units:
+        if u.get("sid") and u.get("raceId") is not None and u.get("modelExists"):
+            sid_by_race.setdefault(str(u["raceId"]), str(u["sid"]))
+    contracts: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for u in enemy_units:
+        sid = u.get("sid")
+        if not sid or not u.get("modelExists") or not u.get("modelPath"):
+            continue
+        try:
+            md = load_json(str(u["modelPath"]))
+        except Exception:
+            continue
+        owner_race = md.get("contract_owner_raceId")
+        if owner_race is None:
+            continue
+        owner_sid = sid_by_race.get(str(owner_race))
+        if not owner_sid or owner_sid == str(sid):
+            continue
+        key = (str(sid), owner_sid)
+        if key not in seen:
+            seen.add(key)
+            contracts.append({"sid": str(sid), "owner": owner_sid})
+    return contracts
+
+
+def opening_super_without_vigour(
+    obs: dict[str, Any] | None,
+    first_actions: dict[int, dict[Any, dict[str, Any]]],
+    team_index: int,
+) -> bool:
+    """服务端快照初始气势<100 且该单位日志首次动作是超杀。"""
+    if not isinstance(obs, dict) or obs.get("vigour") is None:
+        return False
+    try:
+        if int(obs["vigour"]) >= 100:
+            return False
+    except (TypeError, ValueError):
+        return False
+    pet_id = obs.get("teamPetId")
+    if pet_id is None:
+        return False
+    info = (first_actions.get(team_index) or {}).get(pet_id)
+    return bool(info and info.get("kind") == "super")
+
+
 def build_stage_draft(
     stage_id: str,
     context: dict[str, Any],
@@ -373,6 +461,7 @@ def build_stage_draft(
     """用敌队配置 + 服务端日志生成可被 sim/solve.py 读取的最小关卡草稿。"""
     obs_by_race = {str(u.get("raceId")): u for u in log_obs.get("units") or [] if u.get("raceId") is not None}
     obs_by_name = {str(u.get("name") or ""): u for u in log_obs.get("units") or [] if u.get("name")}
+    first_actions = observe_first_actions(log_br)
     enemy = []
     enemy_panel: dict[str, dict[str, Any]] = {}
     enemy_flags: dict[str, dict[str, int]] = {}
@@ -382,7 +471,10 @@ def build_stage_draft(
         sid = u.get("sid")
         if not sid or not u.get("modelExists"):
             continue
-        enemy.append({"cell": cell, "sid": str(sid)})
+        entry: dict[str, Any] = {"cell": cell, "sid": str(sid)}
+        if u.get("raceId") is not None:
+            entry["raceId"] = u.get("raceId")
+        enemy.append(entry)
         obs = obs_by_race.get(str(u.get("raceId"))) or obs_by_name.get(str(u.get("name") or ""))
         if not obs:
             continue
@@ -404,7 +496,15 @@ def build_stage_draft(
         if vigour is not None and vigour >= 100:
             enemy_flags.setdefault(str(sid), {})["回气储备"] = 1
             diffs.append({"sid": str(sid), "field": "enemy_flags.回气储备", "value": 1, "source": f"server_br vigour={vigour}"})
+        elif opening_super_without_vigour(obs, first_actions, 1):
+            enemy_flags.setdefault(str(sid), {})["回气储备"] = 1
+            diffs.append({"sid": str(sid), "field": "enemy_flags.回气储备", "value": 1,
+                          "source": f"server_br 初始气势={vigour} 但首次动作超杀"})
     enemy.sort(key=lambda x: x["cell"])
+    enemy_contracts = build_enemy_contracts(enemy_units)
+    if enemy_contracts:
+        diffs.append({"sid": None, "field": "enemy_contracts", "value": enemy_contracts,
+                      "source": "模型 contract_owner_raceId 与日志伴随单位"})
     enemy_initial_vigour = observe_initial_vigour(log_obs, enemy_units)
     own_initial_vigour = observe_initial_vigour(own_obs)
     for sid, vig in enemy_initial_vigour.items():
@@ -437,9 +537,10 @@ def build_stage_draft(
             **({"cycle_first_side": first_side} if first_side else {}),
         },
         "enemy": enemy,
+        **({"enemy_contracts": enemy_contracts} if enemy_contracts else {}),
         "enemy_panel": enemy_panel,
         "enemy_flags": enemy_flags,
-        "enemy_flags_note": "起始气势>=100 按现有 m5boss 口径映射为[回气储备]；精确初始气势同时写入 enemy_initial_vigour。",
+        "enemy_flags_note": "起始气势>=100 或初始气势<100 但首次动作超杀时按[回气储备]=1 映射；精确初始气势同时写入 enemy_initial_vigour。",
         "enemy_stargod_mode": "official_max",
         "own_initial_vigour": own_initial_vigour,
         "enemy_initial_vigour": enemy_initial_vigour,
@@ -471,6 +572,30 @@ def calibrate_existing_stage(
     diffs: list[dict[str, Any]] = []
     enemy_panel = out.setdefault("enemy_panel", {})
     enemy_flags = out.setdefault("enemy_flags", {})
+    first_actions = observe_first_actions(log_br)
+    # 补齐/对齐敌阵条目的 raceId 与日志额外伴随单位，便于回放门禁同格多单位匹配。
+    enemy_entries = out.setdefault("enemy", [])
+    for u in enemy_units:
+        sid = u.get("sid")
+        if not sid or not u.get("modelExists"):
+            continue
+        match = next((e for e in enemy_entries if isinstance(e, dict) and str(e.get("sid")) == str(sid)
+                      and int(e.get("cell", -1)) == int(u.get("cell", -2))), None)
+        if match is None:
+            match = {"cell": int(u["cell"]), "sid": str(sid)}
+            if u.get("raceId") is not None:
+                match["raceId"] = u.get("raceId")
+            enemy_entries.append(match)
+            diffs.append({"sid": str(sid), "field": "enemy", "after": match, "source": "server_br 额外单位"})
+        elif u.get("raceId") is not None and str(match.get("raceId")) != str(u.get("raceId")):
+            diffs.append({"sid": str(sid), "field": "enemy.raceId", "before": match.get("raceId"),
+                          "after": u.get("raceId"), "source": "敌方队伍配置 raceId"})
+            match["raceId"] = u.get("raceId")
+    enemy_contracts = build_enemy_contracts(enemy_units)
+    if enemy_contracts and out.get("enemy_contracts") != enemy_contracts:
+        diffs.append({"sid": None, "field": "enemy_contracts", "before": out.get("enemy_contracts"),
+                      "after": enemy_contracts, "source": "模型 contract_owner_raceId 与日志伴随单位"})
+        out["enemy_contracts"] = enemy_contracts
     for u in enemy_units:
         sid = u.get("sid")
         if not sid:
@@ -495,6 +620,12 @@ def calibrate_existing_stage(
             flags = enemy_flags.setdefault(str(sid), {})
             if flags.get("回气储备") != 1:
                 diffs.append({"sid": str(sid), "field": "enemy_flags.回气储备", "before": flags.get("回气储备"), "after": 1, "source": f"server_br vigour={vigour}"})
+                flags["回气储备"] = 1
+        elif opening_super_without_vigour(obs, first_actions, 1):
+            flags = enemy_flags.setdefault(str(sid), {})
+            if flags.get("回气储备") != 1:
+                diffs.append({"sid": str(sid), "field": "enemy_flags.回气储备", "before": flags.get("回气储备"),
+                              "after": 1, "source": f"server_br 初始气势={vigour} 但首次动作超杀"})
                 flags["回气储备"] = 1
     rule = out.setdefault("rule", {})
     if isinstance(rule, dict) and rule.get("turn_mode") != "cycle":

@@ -384,6 +384,14 @@ class Battle:
             for k, v in panel.items():
                 if k in st:
                     st[k] = float(v)
+        # 关卡专属的面板倍率（如职业特训只对己方某职业生效的生命/属性倍率），
+        # 在面板覆盖后、battle_start 团队光环前生效；只写关卡草稿，不写模型。
+        if side == "A":
+            mults = (self.stage.get("own_panel_mult") or {}).get(sid)
+            if isinstance(mults, dict):
+                for k, m in mults.items():
+                    if k in st:
+                        st[k] = st[k] * float(m)
         attr = self.attr_override.get((side, sid), spec["attr"])
         pf = spec.get("passive_flags") or {}
         u = Unit(

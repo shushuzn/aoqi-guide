@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 模拟与回放校准
+- `sim/replay_gate.py` 主行动提取优先按服务端 `seqa/seqb` 余队列还原双方固定循环队列，排除额外出手/通灵/连携、伴随单位与同一技能多段记录；初始气势核对支持同格 owner+伴随单位按 `raceId` 匹配。`scripts/aoqi-newbietraining-fallback.py` 敌方模型优先按 `raceId` 同名模型文件解析、同名多形态优先非「敌方版本」模型；关卡草稿/校准写入敌方 `raceId` 与 `enemy_contracts`，并按日志首次动作超杀为低初始气势敌方写入 `[回气储备]=1`。`sim/engine.py` 支持关卡 `own_panel_mult`（在面板覆盖后、`battle_start` 光环前生效）；新增伴随单位模型 `sim/models/6856.json`（秩序异灵）与 `sim/models/6862.json`（夏因神使正理），同步导出 `docs/data/modeled-sids.json`。
+
 ### 账号与活动工具链
 - 同阵刷关：`scripts/aoqi-newbietraining.py --same-lineup-tries`（默认 10）与 `scripts/aoqi-newbietraining-loop.py --same-lineup-tries`（默认 10）对同一小关同一阵容已结算战败连续刷关，未满次数继续原阵并输出 `battle-retry` 进度，中途获胜即停，刷满仍败才切换下一阵容候选/进入失败落盘与校准换阵；直接单次 `challenge` / `challenge-boss` / `try-use-pass --apply` 默认原阵最多连发 10 次并记录 `battleAttempts`；无 `br` 未结算重试仍由 `--battle-retry-limit` 单独控制；SKILL、模拟参考、脚本索引与 `check_data.py` 条款同步固化“同阵刷关默认至少 10 次”。
 - 契约配对阵型支持：`sim/solve.py --summon-pair 召唤师sid:契约兽sid` 自动把扫描候选池排除的契约兽补入本次搜索池，固定 `cell1`=召唤师/`cell2`=契约兽，枚举、邻居（换位/挪空格/换人）、扰动与交叉全程锁定配对槽位，未显式 `--slots` 时上阵数为 `own_slots+1`；`sim/confirm.py --summon-pair ... [--slots N]` 校验配对双方同时上阵及固定站位；`scripts/aoqi-newbietraining-loop.py --summon-pair 召唤师实例id:契约兽实例id` 校验快照 `summonerId/summonedId` 双向一致、解析玩家版模型 sid、按有效 `--slots+1` 传 solve/confirm、映射契约兽背包实例并在写阵前调用契约校验，配对配置纳入求解缓存键；`scripts/aoqi-newbietraining-fallback.py --summon-pair ...` 透传求解并自动+1；SKILL、模拟参考、脚本索引与 `check_data.py` 条款同步固化“有合法背包契约配对时不得只出 6 人阵”。
