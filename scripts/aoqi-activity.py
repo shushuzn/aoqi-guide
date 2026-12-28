@@ -3,7 +3,7 @@
 
 默认只做只读查询：接收当前账号的「五日目标 / 关注Bilibili / 回归豪礼签到 /
 回归豪礼收集奖励 / 回归豪礼每日任务与兑换商店（含回归精灵可兑换项） /
-年费团队送豪礼 / 年费福利中心抽年费、试炼熔炉、年费预约」状态，
+回归豪礼抽皮肤（皮肤任选）/ 年费团队送豪礼 / 年费福利中心抽年费、试炼熔炉、年费预约」状态，
 列出可领取项并写入仓库外 JSON。
 只有显式 `--apply` 并点名 `--activities` 时才调用对应领取接口，相邻请求节流、
 任一步失败即停，最后重新查询状态逐项校验是否真的到账。
@@ -12,7 +12,11 @@
 - 仅支持固定奖励（Material 类）；遇到 Choice / 任选 / 自选奖励（例如回归签到
   第 3 天「指定精灵神运极品」或年费团队送豪礼 Strengthen 档位）只标记为
   `needsSelect`，不自动领取，必须另走 `aoqi-op-guard.py` 的 `kind: select`
-  门禁与用户确认流程后再显式传 `--select-*` / `--qjfk-*` 参数领取。
+  门禁与用户确认流程后再显式传 `--select-*` / `--qjfk-*` / `--reback-skin-*` 参数领取。
+- 回归豪礼抽皮肤 `reback-skin`（TAB3 `1039_1_0/1/2/3`）：默认只读预览；固定进度奖励在
+  `--apply` 时领取，Choice 进度奖励标记 `needsSelect`；抽奖必须显式传 `--reback-skin-draw N`
+  且 `--apply`（`--apply` 本身不自动抽奖），皮肤任选大奖必须另走 `kind:select` 已批准契约，
+  通过 `--reback-skin-task / --reback-skin-option / --reback-skin-choice` 选择并回读验证。
 - 年费福利中心 TAB1 抽年费 `yp-draw`、TAB3 试炼熔炉 `yp-forge`、TAB4 年费预约
   `yp-preorder` 只做只读状态预览，不自动抽奖、战斗、投票或领取；待领/待投票项
   标记为 `needsSelect` 或只读进度。
@@ -32,7 +36,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
-SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task", "qjfk",
+SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task", "reback-skin", "qjfk",
              "yp-draw", "yp-forge", "yp-preorder"]
 
 # 五日目标任务规则：来自官方 FiveDayGoalConfig（2026-12-25 版本）。
@@ -579,6 +583,42 @@ for _exchange_pet in REBACK_EXCHANGE_PETS_LV4:
     if _meta:
         _exchange_pet.update(_meta)
 
+# 回归豪礼 TAB3 抽皮肤（20260626 r2026tab3lotteryskin，lv=4）静态配置：
+# 1039_1_0 查询 / 1039_1_1 抽奖（消耗 20 代币/次） / 1039_1_2 皮肤任选大奖 / 1039_1_3 进度奖励领取。
+REBACK_SKIN_LV4 = 4
+REBACK_SKIN_DRAW_COST = 20
+REBACK_SKIN_BIG_PRIZE_INDEX = 0
+REBACK_SKIN_BIG_PRIZE_PITY = 1300
+REBACK_SKIN_BIG_PRIZE_LIMIT = 1
+REBACK_SKIN_BIG_PRIZE_OPTIONS = [
+    {"index": 0, "kind": "PetSkin", "id": 6825, "name": "中二少年·无敌"},
+    {"index": 1, "kind": "PetSkin", "id": 6475, "name": "长夜观星·暗黑"},
+    {"index": 2, "kind": "PetSkin", "id": 7002, "name": "绝数奥赛·帝一鸣"},
+    {"index": 3, "kind": "PetSkin", "id": 7153, "name": "漫城夜行·帝释天"},
+    {"index": 4, "kind": "PetSkin", "id": 7071, "name": "重装舰姬·末炎"},
+    {"index": 5, "kind": "PetSkin", "id": 6854, "name": "恶魔公爵·大天使"},
+    {"index": 6, "kind": "PetSkin", "id": 7186, "name": "笔落生花·梵天"},
+    {"index": 7, "kind": "PetSkin", "id": 6571, "name": "极速狂飙·龙炎"},
+    {"index": 8, "kind": "PetSkin", "id": 6997, "name": "曜夜花火·以世"},
+    {"index": 9, "kind": "PetSkin", "id": 4046, "name": "勿忘花期·弥梦离"},
+    {"index": 10, "kind": "PetSkin", "id": 5673, "name": "向日金橙·诺亚"},
+    {"index": 11, "kind": "PetSkin", "id": 6869, "name": "P92·正理"},
+    {"index": 12, "kind": "PetSkin", "id": 6503, "name": "甜点时间·爱心"},
+    {"index": 13, "kind": "PetSkin", "id": 3004, "name": "游戏王·诺亚"},
+    {"index": 14, "kind": "PetSkin", "id": 3003, "name": "游戏王·修尔"},
+    {"index": 15, "kind": "Material", "id": 3063, "num": 100, "name": "皮肤碎片*100"},
+]
+REBACK_SKIN_PROGRESS_RULES_LV4 = [
+    {"index": 0, "desc": "昵称卡2选1", "need": 340, "kind": "choice"},
+    {"index": 1, "desc": "放入精灵激活专属星迹", "need": 680, "kind": "choice"},
+    {"index": 2, "desc": "放入精灵激活专属星迹", "need": 1020, "kind": "choice"},
+    {"index": 3, "desc": "放入精灵激活专属星迹", "need": 1360, "kind": "choice"},
+    {"index": 4, "desc": "元魂经验*1200", "need": 1700, "kind": "fixed"},
+    {"index": 5, "desc": "放入精灵激活专属星迹", "need": 2040, "kind": "choice"},
+    {"index": 6, "desc": "拓星精华*50", "need": 2380, "kind": "fixed"},
+    {"index": 7, "desc": "放入精灵激活专属星迹", "need": 2800, "kind": "choice"},
+]
+
 ACTIVITY_JS_TEMPLATE = r"""
 (async () => {
   const A = window.AQLib;
@@ -919,6 +959,178 @@ ACTIVITY_JS_TEMPLATE = r"""
     }
     if (act.failed) out.errors.push('reback-collect: ' + JSON.stringify(act.failed));
     out.activities['reback-collect'] = act;
+  }
+
+  // ---------- 回归豪礼 TAB3 抽皮肤（1039_1_0/1/2/3） ----------
+  function rSkinPairMap(s) {
+    const m = {};
+    const txt = String(s || '');
+    if (!txt) return m;
+    for (const part of txt.split('#')) {
+      if (!part) continue;
+      const kv = part.split(':');
+      if (kv.length >= 2) m[String(kv[0])] = Number(kv[1] || 0);
+    }
+    return m;
+  }
+  function rSkinOwned(pl, opt) {
+    if (opt.kind !== 'PetSkin') return false;
+    const st = pl && pl[opt.index];
+    return !!(st && (st.so || st.sg));
+  }
+  async function rSkinRead() {
+    const raw = await xt('1039_1_0', null);
+    if (!respOk(raw)) throw new Error('回归抽皮肤 getInfo 失败: ' + respErr(raw));
+    const lv = Number(raw.lv || 0);
+    const rules = cfg.rebackSkinProgressRules && cfg.rebackSkinProgressRules[String(lv)];
+    if (!rules) throw new Error('不支持的回归抽皮肤档位 lv=' + lv);
+    const cc = rSkinPairMap(raw.cc);
+    const gc = rSkinPairMap(raw.gc);
+    const bigPrizeLeftTimes = Number(cc[String(cfg.rebackSkinBigPrizeIndex)] || 0);
+    const bigPrizeProgress = Number(gc[String(cfg.rebackSkinBigPrizeIndex)] || 0);
+    const pb = Array.isArray(raw.pb) ? raw.pb.map(Boolean) : [];
+    const ps = Array.isArray(raw.ps) ? raw.ps[cfg.rebackSkinBigPrizeIndex] : null;
+    const pl = ps && Array.isArray(ps.pl) ? ps.pl : [];
+    const options = cfg.rebackSkinBigPrizeOptions.map((o) => ({
+      index: Number(o.index), kind: o.kind, id: Number(o.id), name: o.name,
+      num: Number(o.num || 0), owned: rSkinOwned(pl, o),
+    }));
+    const progress = rules.map((r) => {
+      const claimed = !!pb[r.index];
+      const reached = Number(raw.td || 0) >= Number(r.need || 0);
+      return { index: r.index, desc: r.desc, need: r.need, kind: r.kind, claimed: claimed, reached: reached };
+    });
+    const fixedClaimable = progress.filter((r) => r.kind === 'fixed' && r.reached && !r.claimed).map((r) => r.index);
+    const choiceClaimable = progress.filter((r) => r.kind === 'choice' && r.reached && !r.claimed);
+    const needsSelect = [];
+    if (bigPrizeLeftTimes > 0) {
+      needsSelect.push({ kind: 'skinBigPrize', index: cfg.rebackSkinBigPrizeIndex, name: '皮肤任选', desc: '皮肤任选', optionsCount: options.length });
+    }
+    for (const r of choiceClaimable) {
+      needsSelect.push({ kind: 'skinProgress', index: r.index, name: r.desc, desc: r.desc, need: r.need });
+    }
+    return {
+      raw: raw, lv: lv, daibiBalance: Number(raw.tn || 0), totalDaibi: Number(raw.tg || 0),
+      progressValue: Number(raw.td || 0), bigPrizeLeftTimes: bigPrizeLeftTimes,
+      bigPrizeProgress: bigPrizeProgress, bigPrizeFinishGainTimes: Number(raw.gbpt || 0),
+      pb: pb, options: options, progress: progress, fixedClaimable: fixedClaimable,
+      choiceClaimable: choiceClaimable, needsSelect: needsSelect,
+    };
+  }
+  function rSkinSnap(st) {
+    const pityValue = Number(cfg.rebackSkinBigPrizePity || 0);
+    return {
+      lv: st.lv, daibiBalance: st.daibiBalance, totalDaibi: st.totalDaibi, progressValue: st.progressValue,
+      bigPrizeLeftTimes: st.bigPrizeLeftTimes, bigPrizeProgress: st.bigPrizeProgress,
+      bigPrizePityValue: pityValue,
+      bigPrizePityDrawsRemaining: Math.max(0, Math.ceil(Math.max(0, pityValue - st.bigPrizeProgress) / Number(cfg.rebackSkinDrawCost || 1))),
+      bigPrizeFinishGainTimes: st.bigPrizeFinishGainTimes,
+      pendingSelect: st.bigPrizeLeftTimes > 0,
+      fixedClaimable: st.fixedClaimable,
+      choiceClaimable: st.choiceClaimable.map((r) => ({ index: r.index, desc: r.desc, need: r.need })),
+      progress: st.progress.map((r) => ({ index: r.index, desc: r.desc, need: r.need, kind: r.kind, claimed: r.claimed, reached: r.reached })),
+    };
+  }
+  async function runRebackSkin() {
+    const act = { activity: 'reback-skin', ok: false, initial: null, claimable: [], needsSelect: [], options: [], progress: [], claimed: [], draws: [], select: null, failed: null, final: null };
+    try {
+      let st = await rSkinRead();
+      act.initial = rSkinSnap(st);
+      act.initialOptions = st.options;
+      act.options = st.options;
+      act.progress = st.progress;
+      act.needsSelect = st.needsSelect;
+      act.claimable = st.fixedClaimable;
+      const done = new Set();
+      if (APPLY) {
+        const drawCount = Number(cfg.rebackSkinDraw || 0);
+        if (drawCount > 0) {
+          if (st.bigPrizeLeftTimes > 0) throw new Error('存在待选择的皮肤任选大奖，先完成选择再抽奖');
+          const unit = Number(cfg.rebackSkinDrawCost || 0);
+          const cost = unit * drawCount;
+          if (!(unit > 0) || st.daibiBalance < cost) throw new Error('抽奖代币不足：需要 ' + cost + '，当前 ' + st.daibiBalance);
+          const dlAll = [];
+          let okCount = 0;
+          for (let i = 0; i < drawCount; i++) {
+            const resp = await xt('1039_1_1', { ci: freshCi() });
+            const dl = Array.isArray(resp.dl) ? resp.dl.map(Number) : [];
+            act.draws.push({ index: i, ok: respOk(resp), dl: dl, resp: resp });
+            if (!respOk(resp)) {
+              act.failed = { stage: 'draw', index: i, error: respErr(resp), resp: resp };
+              break;
+            }
+            okCount += 1;
+            for (const x of dl) dlAll.push(x);
+            if (throttleMs > 0) await sleep(throttleMs);
+          }
+          const stDraw = await rSkinRead();
+          act.drawFinal = rSkinSnap(stDraw);
+          if (!act.failed) {
+            const step = unit * okCount;
+            const usedOk = stDraw.progressValue - st.progressValue;
+            const balOk = st.daibiBalance - stDraw.daibiBalance;
+            if (usedOk !== step || balOk !== step) {
+              act.failed = { stage: 'draw', error: '抽奖回读校验失败：progressDelta=' + usedOk + ' balanceDelta=' + balOk + ' expect=' + step };
+            } else if (dlAll.indexOf(cfg.rebackSkinBigPrizeIndex) >= 0 && stDraw.bigPrizeLeftTimes <= 0) {
+              act.failed = { stage: 'draw', error: '抽中皮肤大奖但回读未出现待选择次数' };
+            }
+          }
+          if (!act.failed) {
+            act.drawnIndices = dlAll;
+            st = stDraw;
+          }
+        }
+        if (cfg.rebackSkinSelect && !act.failed) {
+          const sel = cfg.rebackSkinSelect;
+          if (st.bigPrizeLeftTimes <= 0) throw new Error('当前没有待选择的皮肤任选奖励');
+          const opt = st.options.filter((o) => Number(o.index) === Number(sel.option))[0];
+          if (!opt) throw new Error('皮肤任选选项不存在: option=' + sel.option);
+          if (opt.name !== sel.choice) throw new Error('皮肤选项名称不匹配: 期望「' + opt.name + '」，收到「' + sel.choice + '」');
+          if (opt.owned) throw new Error('所选皮肤已拥有，禁止重复选择: ' + opt.name);
+          const payload = { id: cfg.rebackSkinBigPrizeIndex, ch: Number(sel.option), ci: freshCi() };
+          const resp = await xt('1039_1_2', payload);
+          act.select = { option: opt, choice: sel.choice, payload: payload, resp: resp, ok: false, verified: false };
+          if (!respOk(resp)) throw new Error('选择皮肤接口失败: ' + respErr(resp));
+          if (throttleMs > 0) await sleep(throttleMs);
+          const stSel = await rSkinRead();
+          act.select.after = rSkinSnap(stSel);
+          const afterOpt = stSel.options.filter((o) => Number(o.index) === Number(sel.option))[0];
+          if (!(stSel.bigPrizeLeftTimes < st.bigPrizeLeftTimes)) throw new Error('回读仍存在待选择的皮肤任选大奖');
+          if (opt.kind === 'PetSkin' && !(afterOpt && afterOpt.owned)) throw new Error('回读未确认所选皮肤已获得: ' + opt.name);
+          act.select.ok = true;
+          act.select.verified = true;
+          st = stSel;
+        }
+        if (!act.failed) {
+          for (const idx of st.fixedClaimable) {
+            const payload = { id: idx, ci: freshCi() };
+            const resp = await xt('1039_1_3', payload);
+            act.claims = act.claims || [];
+            act.claims.push({ id: idx, ok: respOk(resp), resp: resp });
+            if (!respOk(resp)) {
+              act.failed = { id: idx, error: respErr(resp), resp: resp };
+              break;
+            }
+            done.add(idx);
+            if (throttleMs > 0) await sleep(throttleMs);
+          }
+        }
+        const st1 = await rSkinRead();
+        act.final = rSkinSnap(st1);
+        act.finalOptions = st1.options;
+        act.needsSelect = st1.needsSelect;
+        if (!act.failed) {
+          const left = st1.fixedClaimable.filter((i) => done.has(i));
+          if (left.length) act.failed = { id: left[0], error: '未在重读状态中变为已领: ' + left.join(',') };
+        }
+        act.claimed = Array.from(done).filter((i) => st1.pb[i]);
+      }
+      act.ok = !act.failed;
+    } catch (e) {
+      act.failed = { error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('reback-skin: ' + JSON.stringify(act.failed));
+    out.activities['reback-skin'] = act;
   }
 
   // ---------- 回归豪礼 TAB4：每日任务 + 兑换商店（含可兑换精灵） ----------
@@ -1355,6 +1567,7 @@ ACTIVITY_JS_TEMPLATE = r"""
     if (cfg.activities.indexOf('reback-login') >= 0) await runRebackLogin();
     if (cfg.activities.indexOf('reback-collect') >= 0) await runRebackCollect();
     if (cfg.activities.indexOf('reback-task') >= 0) await runRebackTask();
+    if (cfg.activities.indexOf('reback-skin') >= 0) await runRebackSkin();
     if (cfg.activities.indexOf('qjfk') >= 0) await runQjfk();
     if (cfg.activities.indexOf('yp-draw') >= 0) await runYpDraw();
     if (cfg.activities.indexOf('yp-forge') >= 0) await runYpForge();
@@ -1411,7 +1624,8 @@ def parse_activities(value: str | None) -> list[str]:
 
 
 def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait_ms: int,
-                      select: dict | None = None, qjfk_select: dict | None = None) -> str:
+                      select: dict | None = None, qjfk_select: dict | None = None,
+                      reback_skin_select: dict | None = None, reback_skin_draw: int = 0) -> str:
     cfg = {
         "activities": activities,
         "apply": bool(apply),
@@ -1428,6 +1642,12 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "rebackExchangeGoodKindLabels": REBACK_EXCHANGE_GOOD_KIND_LABELS,
         "rebackDaibiNames": {str(k): v for k, v in REBACK_DAIBI_NAMES.items()},
         "rebackExchangeTabNames": {str(k): v for k, v in REBACK_EXCHANGE_TAB_NAMES.items()},
+        "rebackSkinProgressRules": {"4": REBACK_SKIN_PROGRESS_RULES_LV4},
+        "rebackSkinBigPrizeIndex": REBACK_SKIN_BIG_PRIZE_INDEX,
+        "rebackSkinBigPrizeOptions": REBACK_SKIN_BIG_PRIZE_OPTIONS,
+        "rebackSkinBigPrizePity": REBACK_SKIN_BIG_PRIZE_PITY,
+        "rebackSkinDrawCost": REBACK_SKIN_DRAW_COST,
+        "rebackSkinDraw": max(0, int(reback_skin_draw or 0)),
         "qjfkRewards": QJFK_REWARDS,
         "qjfkPutRaceIds": QJFK_PUT_RACE_IDS,
         "ypDrawActId": YP_DRAW_ACT_ID,
@@ -1451,6 +1671,8 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         cfg["select"] = select
     if qjfk_select:
         cfg["qjfkSelect"] = qjfk_select
+    if reback_skin_select:
+        cfg["rebackSkinSelect"] = reback_skin_select
     return ACTIVITY_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -1636,6 +1858,30 @@ def summarize(val: dict) -> dict:
             item["claimed"] = len(act.get("claimed") or [])
             item["items"] = [x.get("desc") for x in (act.get("items") or [])]
             item["remaining"] = (act.get("final") or {}).get("claimableCount", item["claimable"])
+        elif name == "reback-skin":
+            ini = act.get("initial") or {}
+            item["lv"] = ini.get("lv")
+            item["daibiBalance"] = ini.get("daibiBalance")
+            item["totalDaibi"] = ini.get("totalDaibi")
+            item["progressValue"] = ini.get("progressValue")
+            item["bigPrizePending"] = ini.get("pendingSelect")
+            item["bigPrizeProgress"] = ini.get("bigPrizeProgress")
+            item["bigPrizePityDrawsRemaining"] = ini.get("bigPrizePityDrawsRemaining")
+            item["bigPrizeOptions"] = act.get("options") or act.get("initialOptions") or []
+            item["progress"] = act.get("progress") or ini.get("progress") or []
+            item["claimable"] = len(act.get("claimable") or [])
+            item["needsSelect"] = act.get("needsSelect") or []
+            item["claimed"] = len(act.get("claimed") or [])
+            item["remaining"] = len((act.get("final") or {}).get("fixedClaimable") or []) if act.get("final") else item["claimable"]
+            if act.get("draws"):
+                item["draws"] = [{"ok": d.get("ok"), "dl": d.get("dl")} for d in (act.get("draws") or [])]
+            if act.get("select"):
+                sel = act["select"]
+                item["select"] = {
+                    "ok": sel.get("ok"), "choice": sel.get("choice"),
+                    "option": (sel.get("option") or {}).get("index"),
+                    "verified": sel.get("verified"), "error": sel.get("error"),
+                }
         elif name == "reback-task":
             ini = act.get("initial") or {}
             tasks = act.get("claimableTasks") or act.get("claimable") or []
@@ -1781,6 +2027,54 @@ def guard_select_step(task_path: str, choice: str) -> None:
         raise SystemExit("自选奖励门禁未通过：" + msg)
 
 
+def build_reback_skin_select_config(task_path: str | None, option: int | None, choice: str | None,
+                                    activities: list[str], apply: bool) -> dict | None:
+    if not any([task_path, option is not None, choice]):
+        return None
+    if not apply:
+        raise SystemExit("回归皮肤任选领取必须显式 --apply，并先完成 kind:select 用户确认")
+    if not task_path or option is None or not choice:
+        raise SystemExit("回归皮肤任选需要同时提供 --reback-skin-task、--reback-skin-option、--reback-skin-choice")
+    if "reback-skin" not in activities:
+        raise SystemExit("--reback-skin-* 只能配合 --activities 包含 reback-skin 使用")
+    try:
+        opt_idx = int(option)
+    except (TypeError, ValueError):
+        raise SystemExit("--reback-skin-option 必须为整数")
+    if opt_idx < 0 or opt_idx >= len(REBACK_SKIN_BIG_PRIZE_OPTIONS):
+        raise SystemExit(f"不支持的皮肤任选 option={opt_idx}（可选 0..{len(REBACK_SKIN_BIG_PRIZE_OPTIONS)-1}）")
+    expected = REBACK_SKIN_BIG_PRIZE_OPTIONS[opt_idx]["name"]
+    if choice != expected:
+        raise SystemExit(f"皮肤任选选项名不匹配：option={opt_idx} 官方名称为「{expected}」")
+    if not os.path.isfile(task_path):
+        raise SystemExit(f"任务契约不存在：{task_path}")
+    guard_select_step(task_path, choice)
+    return {
+        "task": os.path.abspath(task_path),
+        "option": opt_idx,
+        "choice": choice,
+        "name": expected,
+        "kind": REBACK_SKIN_BIG_PRIZE_OPTIONS[opt_idx]["kind"],
+    }
+
+
+def build_reback_skin_draw_config(draw_count: int | None, activities: list[str], apply: bool) -> int:
+    if draw_count is None:
+        return 0
+    try:
+        n = int(draw_count)
+    except (TypeError, ValueError):
+        raise SystemExit("--reback-skin-draw 必须为非负整数")
+    if n < 0:
+        raise SystemExit("--reback-skin-draw 必须为非负整数")
+    if n > 0:
+        if "reback-skin" not in activities:
+            raise SystemExit("--reback-skin-draw 只能配合 --activities 包含 reback-skin 使用")
+        if not apply:
+            raise SystemExit("回归抽皮肤抽奖必须显式 --apply")
+    return n
+
+
 def build_select_config(task_path: str | None, index: int | None, choice: str | None,
                         race: int | None, activities: list[str], apply: bool) -> dict | None:
     if not any([task_path, index is not None, choice, race is not None]):
@@ -1866,6 +2160,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--qjfk-choice", help="已确认方案中的具体选项名")
     ap.add_argument("--qjfk-pet", type=int, help="目标精灵 pet 实例 id")
     ap.add_argument("--qjfk-race", type=int, help="可选：强制校验目标精灵 raceId")
+    ap.add_argument("--reback-skin-task", help="回归皮肤任选大奖 kind:select 已批准任务契约")
+    ap.add_argument("--reback-skin-option", type=int, help="皮肤任选选项 index（0..15，15=皮肤碎片*100）")
+    ap.add_argument("--reback-skin-choice", help="已确认方案中的具体选项名，如「P92·正理」")
+    ap.add_argument("--reback-skin-draw", type=int, help="回归抽皮肤抽奖次数（每抽消耗 20 代币，必须配合 --apply 且仅用户明确点名时使用）")
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻领取请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
@@ -1884,6 +2182,13 @@ def main(argv: list[str] | None = None) -> int:
         args.qjfk_task, args.qjfk_index, args.qjfk_option, args.qjfk_choice,
         args.qjfk_pet, args.qjfk_race, activities, bool(args.apply),
     )
+    reback_skin_draw = build_reback_skin_draw_config(args.reback_skin_draw, activities, bool(args.apply))
+    reback_skin_select = build_reback_skin_select_config(
+        args.reback_skin_task, args.reback_skin_option, args.reback_skin_choice,
+        activities, bool(args.apply),
+    )
+    if reback_skin_draw > 0 and reback_skin_select:
+        raise SystemExit("回归抽皮肤抽奖与皮肤任选不能在同一批执行：先抽奖并重新只读预览后再确认选择")
 
     api = load_api_module()
     client = api.AQLibClient(
@@ -1908,9 +2213,11 @@ def main(argv: list[str] | None = None) -> int:
                 owned_refresh = {"ok": False, "error": refresh_error}
                 val = {"ok": False, "applied": False, "activities": {}, "errors": [refresh_error], "ownedRefresh": owned_refresh}
             else:
-                val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms, select, qjfk_select))
+                val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms,
+                                                   select, qjfk_select, reback_skin_select, reback_skin_draw))
         else:
-            val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms, select, qjfk_select))
+            val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms,
+                                               select, qjfk_select, reback_skin_select, reback_skin_draw))
     if owned_refresh is not None:
         val["ownedRefresh"] = owned_refresh
     if refresh_error:

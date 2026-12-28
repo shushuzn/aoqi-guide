@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -37,6 +38,7 @@ def test_rules_sanity():
     assert len(collect) == 16
     assert collect[9]["need"] == 300 and collect[14]["need"] == 450 and collect[15]["need"] == 480
     assert "reback-task" in mod.SUPPORTED
+    assert "reback-skin" in mod.SUPPORTED
     tasks = mod.REBACK_TASK_RULES_LV4
     assert len(tasks) == 164
     assert [(t["type"], t["index"], t["need"], t["desc"]) for t in tasks if t["type"] == 0][:2] == [
@@ -55,6 +57,14 @@ def test_rules_sanity():
     for idx in (2, 5):
         assert [o["rewardType"] for o in mod.QJFK_REWARDS[idx]["options"]] == ["Strengthen", "Strengthen"]
     assert len(mod.QJFK_PUT_RACE_IDS) == 79 and len(set(mod.QJFK_PUT_RACE_IDS)) == 79
+    assert mod.REBACK_SKIN_DRAW_COST == 20 and mod.REBACK_SKIN_BIG_PRIZE_PITY == 1300
+    assert len(mod.REBACK_SKIN_BIG_PRIZE_OPTIONS) == 16
+    skin_opts = {o["index"]: o for o in mod.REBACK_SKIN_BIG_PRIZE_OPTIONS}
+    assert skin_opts[11]["id"] == 6869 and skin_opts[11]["name"] == "P92·正理"
+    assert skin_opts[15]["kind"] == "Material" and skin_opts[15]["name"] == "皮肤碎片*100"
+    assert len(mod.REBACK_SKIN_PROGRESS_RULES_LV4) == 8
+    assert [r["kind"] for r in mod.REBACK_SKIN_PROGRESS_RULES_LV4].count("fixed") == 2
+    assert next(r for r in mod.REBACK_SKIN_PROGRESS_RULES_LV4 if r["index"] == 1)["need"] == 680
     assert 7067 in mod.QJFK_PUT_RACE_IDS and 7115 in mod.QJFK_PUT_RACE_IDS
     assert mod.YP_DRAW_ACT_ID == 5906 and mod.YP_DRAW_RECEIVE_BI == 4
     assert [r["index"] for r in mod.YP_DRAW_REWARDS] == list(range(1, 8))
@@ -81,7 +91,10 @@ def test_build_js_switches():
     assert "exchangeablePets" in preview and "rExchangeRead" in preview
     assert "rebackExchangeGoods" in preview and "exchangeableGoods" in preview
     assert "指定精灵满级" in preview and "金币*7000" in preview
-    assert "1039_1_" not in preview and "1019_3" not in preview
+    assert "runRebackSkin" in preview and "1039_1_0" in preview and "1039_1_1" in preview
+    assert "1039_1_2" in preview and "1039_1_3" in preview and "rebackSkinBigPrizeOptions" in preview
+    assert "皮肤任选" in preview and "皮肤碎片*100" in preview
+    assert "1019_3" not in preview
     assert "needsSelect" in preview and "A.ActUtil.getNewChangeSetId" in preview
     assert "throttleMs" in preview and "const APPLY = !!cfg.apply" in preview
     assert "runRebackSelect" in preview and "checkPetIsReachCombo" in preview
@@ -202,7 +215,43 @@ def test_select_constants_and_config():
             raise AssertionError("非候选 race 应被拒绝")
     finally:
         mod.subprocess.run = old_run
-    print("  ok  回归签到自选奖励门禁配置与 JS 注入")
+    # 回归抽皮肤皮肤任选：已批准 kind:select 配置与门禁
+    assert mod.build_reback_skin_draw_config(None, ["reback-skin"], False) == 0
+    assert mod.build_reback_skin_draw_config(0, ["reback-skin"], False) == 0
+    assert mod.build_reback_skin_draw_config(2, ["reback-skin"], True) == 2
+    for args in ((1, ["reback-skin"], False), (1, ["fiveday"], True), (-1, ["reback-skin"], True)):
+        try:
+            mod.build_reback_skin_draw_config(*args)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("非法抽皮肤抽奖参数应被拒绝: %r" % (args,))
+    assert mod.build_reback_skin_select_config(None, None, None, ["reback-skin"], False) is None
+    mod.subprocess.run = fake_run
+    try:
+        scfg = mod.build_reback_skin_select_config(
+            "/tmp/aoqi-test-select-task.json", 11, "P92·正理", ["reback-skin"], True)
+    finally:
+        mod.subprocess.run = old_run
+    assert scfg["option"] == 11 and scfg["name"] == "P92·正理" and scfg["kind"] == "PetSkin"
+    assert calls[-1][-2:] == ["--surface", "选TA：P92·正理"]
+    sjs = mod.build_activity_js(["reback-skin"], True, 1050, 8000,
+                                reback_skin_select=scfg, reback_skin_draw=0)
+    assert '"rebackSkinSelect":' in sjs and '"rebackSkinDraw":0' in sjs
+    assert "1039_1_2" in sjs and "ch: Number(sel.option)" in sjs
+    for args in (
+        ("/tmp/aoqi-test-select-task.json", 11, "P92·正理", ["reback-skin"], False),
+        ("/tmp/aoqi-test-select-task.json", 11, "P92·正理", ["fiveday"], True),
+        ("/tmp/aoqi-test-select-task.json", 11, "错误名称", ["reback-skin"], True),
+        ("/tmp/aoqi-test-select-task.json", 16, "x", ["reback-skin"], True),
+    ):
+        try:
+            mod.build_reback_skin_select_config(*args)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("非法皮肤任选参数应被拒绝: %r" % (args,))
+    print("  ok  回归签到自选奖励门禁配置与 JS 注入；回归抽皮肤皮肤任选与抽奖配置")
 
 
 def test_reback_exchange_goods_metadata():
@@ -374,6 +423,18 @@ def test_summarize():
                 "initial": {"hadOrder": True, "totalOrders": 50915, "hadVote": True, "voteRound": 2,
                             "voteOptions": [{"index": 0, "bi": 5, "name": "A", "ticket": 67406}]},
             },
+            "reback-skin": {
+                "ok": True, "claimable": [], "claimed": [],
+                "needsSelect": [{"kind": "skinBigPrize", "index": 0, "name": "皮肤任选", "desc": "皮肤任选"}],
+                "options": [{"index": 0, "kind": "PetSkin", "id": 6825, "name": "中二少年·无敌", "owned": False},
+                            {"index": 11, "kind": "PetSkin", "id": 6869, "name": "P92·正理", "owned": True}],
+                "initial": {"lv": 4, "daibiBalance": 0, "progressValue": 800,
+                            "bigPrizeProgress": 800, "bigPrizePityDrawsRemaining": 25,
+                            "pendingSelect": False},
+                "progress": [{"index": 1, "desc": "放入精灵激活专属星迹", "need": 680,
+                              "kind": "choice", "claimed": False, "reached": True}],
+                "final": None,
+            },
         },
         "errors": [],
     })
@@ -389,6 +450,10 @@ def test_summarize():
     assert preview["activities"]["yp-draw"]["readOnly"] is True and preview["activities"]["yp-draw"]["tokens"] == 0
     assert preview["activities"]["yp-forge"]["lowPassed"] == 0 and preview["activities"]["yp-forge"]["lowTotal"] == 8
     assert preview["activities"]["yp-preorder"]["hadOrder"] is True and preview["activities"]["yp-preorder"]["voteRound"] == 2
+    assert preview["activities"]["reback-skin"]["bigPrizeOptions"][1]["name"] == "P92·正理"
+    assert preview["activities"]["reback-skin"]["bigPrizeOptions"][1]["owned"] is True
+    assert preview["activities"]["reback-skin"]["bigPrizePityDrawsRemaining"] == 25
+    assert preview["activities"]["reback-skin"]["needsSelect"][0]["kind"] == "skinBigPrize"
     assert preview["activities"]["reback-task"]["exchangeCurrencies"] == {1: 4985, 2: 831}
     assert preview["activities"]["reback-task"]["exchangeablePetCount"] == 2
     assert preview["activities"]["reback-task"]["exchangeablePets"][0]["name"] == "SSS精灵任选"
@@ -444,6 +509,149 @@ def test_fiveday_task_details_and_post_claim_summary():
     print("  ok  五日目标展示任务描述与奖励明细，领取后不再误报待领取")
 
 
+
+def _reback_skin_fixture_state(td=2380, pb=None, cc="", gc="0:1280", tn=40, pl_owned=None):
+    pl = []
+    for i in range(16):
+        if i == 15:
+            pl.append(None)
+        else:
+            pl.append({"sg": bool(pl_owned and i in pl_owned)})
+    return {
+        "lv": 4, "tn": tn, "tg": 800, "td": td, "cc": cc, "gc": gc, "gbpt": 0,
+        "pb": pb if pb is not None else [True, True, True, True, False, True, False, True],
+        "ps": [{"pl": pl}], "ep": [1, 30, 70, 110],
+    }
+
+
+def _run_activity_js_with_mock(mod, js_text, state, draw_queue=None):
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const sc = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+let state = JSON.parse(JSON.stringify(sc.state));
+let drawQueue = (sc.drawQueue || []).slice();
+let ci = 1000;
+const calls = [];
+const listeners = {};
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    calls.push({ cmd, payload: payload == null ? payload : JSON.parse(JSON.stringify(payload)) });
+    let resp = { r: 1 };
+    if (cmd === '1039_1_0') resp = JSON.parse(JSON.stringify(state));
+    else if (cmd === '1039_1_1') {
+      const dl = drawQueue.length ? [drawQueue.shift()] : [10];
+      state.tn -= 20; state.td += 20;
+      let g = 0;
+      for (const part of String(state.gc || '').split('#')) {
+        const kv = part.split(':');
+        if (kv[0] === '0') g = Number(kv[1] || 0);
+      }
+      g = Math.min(1300, g + 20);
+      state.gc = '0:' + g;
+      if (dl.indexOf(0) >= 0) state.cc = '0:1';
+      resp = { r: 1, dl: dl };
+    } else if (cmd === '1039_1_2') {
+      if (!state.cc) resp = { r: -1 };
+      else {
+        state.cc = '';
+        state.gbpt = Number(state.gbpt || 0) + 1;
+        if (payload.ch !== 15) state.ps[0].pl[payload.ch] = { sg: true };
+        resp = { r: 1 };
+      }
+    } else if (cmd === '1039_1_3') {
+      if (state.pb[payload.id]) resp = { r: -1 };
+      else { state.pb[payload.id] = true; resp = { r: 1 }; }
+    }
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => ++ci },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out, calls }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "run.js")
+        state_path = os.path.join(td, "state.json")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_text)
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump({"state": state, "drawQueue": draw_queue or []}, f)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path, state_path],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        return json.loads(proc.stdout.strip())
+
+
+def test_reback_skin_js_mock_flow():
+    mod = load_mod()
+    # 只读预览：16 个选项、皮肤已拥有状态、保底抽数与 Choice 进度标记
+    state = _reback_skin_fixture_state(pl_owned=[11], pb=[True, False, True, True, False, True, False, True])
+    preview = mod.build_activity_js(["reback-skin"], False, 0, 8000)
+    r = _run_activity_js_with_mock(mod, preview, state)
+    out = r["out"]
+    assert out["ok"] is True and out["applied"] is False
+    act = out["activities"]["reback-skin"]
+    assert act["initial"]["lv"] == 4 and act["initial"]["daibiBalance"] == 40
+    assert act["initial"]["bigPrizePityDrawsRemaining"] == 1
+    assert len(act["options"]) == 16 and act["options"][11]["owned"] is True
+    assert act["options"][0]["owned"] is False
+    assert act["needsSelect"][0]["kind"] == "skinProgress"
+    assert act["claimable"] == [4, 6]
+    assert all(c["cmd"] == "1039_1_0" for c in r["calls"])
+    # 显式抽奖 1 次并领取固定进度奖励：读 -> 抽 -> 读 -> 领固定 -> 读
+    apply_draw = mod.build_activity_js(["reback-skin"], True, 0, 8000, reback_skin_draw=1)
+    state = _reback_skin_fixture_state(pl_owned=[11])
+    r = _run_activity_js_with_mock(mod, apply_draw, state, draw_queue=[10])
+    out = r["out"]
+    assert out["ok"] is True
+    act = out["activities"]["reback-skin"]
+    assert [c["cmd"] for c in r["calls"]] == [
+        "1039_1_0", "1039_1_1", "1039_1_0", "1039_1_3", "1039_1_3", "1039_1_0"]
+    assert r["calls"][1]["payload"].get("ci")
+    assert [c["payload"]["id"] for c in r["calls"] if c["cmd"] == "1039_1_3"] == [4, 6]
+    assert act["draws"][0]["ok"] is True and act["draws"][0]["dl"] == [10]
+    assert act["final"]["daibiBalance"] == 20 and act["final"]["progressValue"] == 2400
+    assert act["final"]["fixedClaimable"] == [] and sorted(act["claimed"]) == [4, 6]
+    # 皮肤任选选择：待选状态 -> 发送 ch=option -> 回读确认待选清空且所选皮肤已拥有
+    state = _reback_skin_fixture_state(pb=[True] * 8, cc="0:1", pl_owned=[11])
+    select_cfg = {"task": "/tmp/x", "option": 0, "choice": "中二少年·无敌", "name": "中二少年·无敌", "kind": "PetSkin"}
+    apply_select = mod.build_activity_js(["reback-skin"], True, 0, 8000, reback_skin_select=select_cfg)
+    r = _run_activity_js_with_mock(mod, apply_select, state)
+    out = r["out"]
+    assert out["ok"] is True
+    act = out["activities"]["reback-skin"]
+    assert [c["cmd"] for c in r["calls"]][0:3] == ["1039_1_0", "1039_1_2", "1039_1_0"]
+    sel_call = next(c for c in r["calls"] if c["cmd"] == "1039_1_2")
+    assert sel_call["payload"]["id"] == 0 and sel_call["payload"]["ch"] == 0
+    assert act["select"]["verified"] is True and act["select"]["ok"] is True
+    assert act["final"]["pendingSelect"] is False
+    assert act["finalOptions"][0]["owned"] is True
+    # 已拥有的皮肤不允许重复选择，且不能发送选择写请求
+    state = _reback_skin_fixture_state(pb=[True] * 8, cc="0:1", pl_owned=[11])
+    owned_cfg = {"task": "/tmp/x", "option": 11, "choice": "P92·正理", "name": "P92·正理", "kind": "PetSkin"}
+    apply_owned = mod.build_activity_js(["reback-skin"], True, 0, 8000, reback_skin_select=owned_cfg)
+    r = _run_activity_js_with_mock(mod, apply_owned, state)
+    out = r["out"]
+    assert out["ok"] is False and out["activities"]["reback-skin"]["ok"] is False
+    assert "已拥有" in out["activities"]["reback-skin"]["failed"]["error"]
+    assert [c["cmd"] for c in r["calls"]] == ["1039_1_0"]
+    print("  ok  回归抽皮肤只读预览、显式抽奖、固定进度领取与皮肤任选回读（Node mock）")
+
+
 def main():
     test_rules_sanity()
     test_build_js_switches()
@@ -453,6 +661,7 @@ def main():
     test_reback_exchange_metadata()
     test_annotate_reback_exchange()
     test_summarize()
+    test_reback_skin_js_mock_flow()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")
 
