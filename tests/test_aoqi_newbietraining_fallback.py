@@ -430,6 +430,44 @@ def test_cli_no_solve_and_missing_model_status():
     print("  ok  CLI 无求解模式、门禁与缺失模型拦截")
 
 
+def test_log_only_enemy_pose_when_enemy_team_missing():
+    """缺少敌方队伍 JSON 时，从服务端日志快照恢复敌方站位并继续生成草稿。"""
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        log_path = os.path.join(td, "log.json")
+        result_path = os.path.join(td, "result.json")
+        own_path = os.path.join(td, "own.json")
+        panel_path = os.path.join(td, "panels.json")
+        stage_path = os.path.join(td, "stage.json")
+        out_path = os.path.join(td, "fallback.json")
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump({"raw": sample_raw_br()}, f, ensure_ascii=False)
+        with open(own_path, "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        with open(panel_path, "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        with open(result_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "stopReason": "battle-lost",
+                "stopContext": {"mapId": 1, "nodeId": 1, "levelIndex": 1,
+                                "stageId": "newbietraining-m1n1l1-logonly"},
+                "steps": [{"op": "challenge", "battleLogPath": log_path}],
+            }, f, ensure_ascii=False)
+        code, summary = mod.run_fallback(mod.build_parser().parse_args([
+            "--result", result_path, "--battle-log", log_path,
+            "--stage-out", stage_path, "--out", out_path,
+            "--own-file", own_path, "--panel-file", panel_path, "--no-solve",
+        ]))
+        assert code == 0 and summary["ok"] is True, summary
+        assert summary["stageSource"] == "server-log-draft"
+        stage = json.load(open(stage_path, encoding="utf-8"))
+        assert len(stage["enemy"]) == 2, stage["enemy"]
+        assert all(e.get("raceId") is not None and e.get("sid") for e in stage["enemy"])
+        assert "enemy_inference" in stage
+        assert stage.get("enemy_panel") and "enemy_stargod_mode" not in stage
+    print("  ok  缺敌方队伍 JSON 时从战报快照恢复敌方站位并生成草稿")
+
+
 def test_enemy_life_alignment_accounts_battle_start():
     """日志 maxHp 已含进场光环时，校准不能直接把光环写进 enemy_panel.life 再叠一次。"""
     import sys
@@ -492,6 +530,7 @@ def main():
     test_calibrate_existing_stage_and_validation()
     test_battle_log_enemy_build_inference()
     test_cli_no_solve_and_missing_model_status()
+    test_log_only_enemy_pose_when_enemy_team_missing()
     test_enemy_life_alignment_accounts_battle_start()
     test_challenge_normalizes_fr_list_rounds()
     print("aoqi-newbietraining-fallback tests passed")

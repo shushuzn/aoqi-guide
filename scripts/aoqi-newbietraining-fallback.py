@@ -6,7 +6,7 @@
 流程：
 1. 从结果 ``stopContext`` 定位地图/节点/关卡与敌方队伍 id；
 2. 优先加载已有本地关卡 ``sim/stages/<stageId>.json``；
-3. 缺少本地关卡时，用敌方队伍 JSON + 失败场次的服务端战斗日志生成关卡草稿：
+3. 缺少本地关卡时，用敌方队伍 JSON（缺失时从失败战报 `or.team[1]` 快照恢复站位）+ 失败场次的服务端战斗日志生成关卡草稿：
    - 敌阵站位/模型 sid 来自敌方队伍配置；
    - 敌方生命、起始气势来自服务端 ``br`` 中的敌方队伍快照；
    - 战斗日志可观测字段用于校准草稿，不臆造未观测的攻防/规则字段；
@@ -148,6 +148,33 @@ def resolve_enemy_models(units: list[dict[str, Any]]) -> tuple[list[dict[str, An
             missing.append({"raceId": u.get("raceId"), "name": u.get("name"), "attr": u.get("attr")})
         resolved.append(item)
     return resolved, missing
+
+
+def enemy_units_from_log_observations(
+    log_obs: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """缺少敌方队伍 JSON 时，从服务端 br 的敌方快照恢复站位与模型解析。"""
+    raw_units: list[dict[str, Any]] = []
+    for obs in log_obs.get("units") or []:
+        if not isinstance(obs, dict) or obs.get("cell") is None:
+            continue
+        cell = int(obs["cell"])
+        if not (0 <= cell <= 8):
+            continue
+        raw_units.append({
+            "slot": cell + 1,
+            "cell": cell,
+            "raceId": obs.get("raceId"),
+            "name": str(obs.get("name") or ""),
+            # 日志 attr 是数字编码，留空让模型解析优先按 raceId，其次按唯一名称兜底。
+            "attr": "",
+            "job": None,
+            "pos": None,
+            "source": "server_br",
+        })
+    if not raw_units:
+        return [], []
+    return resolve_enemy_models(raw_units)
 
 
 def merge_log_only_enemies(
@@ -1421,15 +1448,6 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
             if os.path.exists(guess):
                 enemy_team_path = guess
     existing_stage_path = find_existing_stage(stage_id, args.stage_file)
-    enemy_units: list[dict[str, Any]] = []
-    missing_models: list[dict[str, Any]] = []
-    if enemy_team_path:
-        enemy_team = load_json(enemy_team_path)
-        raw_units = normalize_enemy_pose(enemy_team)
-        enemy_units, missing_models = resolve_enemy_models(raw_units)
-    elif existing_stage_path is None:
-        raise FallbackError("缺少本地关卡且没有 --enemy-team，无法生成模拟草稿")
-
     battle_log_path = find_failed_battle_log(result, args.battle_log)
     log_obs: dict[str, Any] = {"found": False, "units": []}
     own_obs: dict[str, Any] = {"found": False, "units": []}
@@ -1441,10 +1459,22 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     else:
         log_obs["note"] = "未找到失败场次服务端战斗日志（auto-challenge 需传 --battle-log-dir 才会落盘）"
 
-    if enemy_units and log_obs.get("found"):
+    enemy_units: list[dict[str, Any]] = []
+    missing_models: list[dict[str, Any]] = []
+    enemy_from_file = bool(enemy_team_path)
+    if enemy_team_path:
+        enemy_team = load_json(enemy_team_path)
+        raw_units = normalize_enemy_pose(enemy_team)
+        enemy_units, missing_models = resolve_enemy_models(raw_units)
+    if not enemy_units and log_obs.get("found"):
+        enemy_units, missing_models = enemy_units_from_log_observations(log_obs)
+        enemy_from_file = False
+    if enemy_units and log_obs.get("found") and enemy_from_file:
         enemy_units, extra_log_units, extra_missing = merge_log_only_enemies(enemy_units, log_obs)
         if extra_missing:
             missing_models.extend(extra_missing)
+    if existing_stage_path is None and not enemy_units:
+        raise FallbackError("缺少本地关卡且没有 --enemy-team，且失败战报无可恢复的敌方站位，无法生成模拟草稿")
 
     inputs, local_missing = detect_local_inputs(args)
     calibration_diffs: list[dict[str, Any]] = []
