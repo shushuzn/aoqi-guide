@@ -56,6 +56,76 @@ READ_JS_TEMPLATE = r"""
   const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
   const safe = (fn) => { try { return fn(); } catch (e) { return null; } };
   let comboItems = [];
+  const RED_POWER = {6:[140,210,280,350,420,490,570,650],5:[100,150,200,250,300,350,425,500],4:[60,90,120,150,180,210,240,260],3:[40,60,80,100,120,140,160,180],2:[20,30,40,50,60,70,80,90],1:[0]};
+  const redBp = (q, l) => { const t = RED_POWER[Number(q) || 0]; if (!t) return 0; const i = Math.max(0, Math.min(t.length, Number(l) || 1) - 1); return t[i]; };
+  const recRedCache = {};
+  const recRedOf = (raceId) => {
+    if (Object.prototype.hasOwnProperty.call(recRedCache, raceId)) return recRedCache[raceId];
+    let defs = [];
+    try {
+      const ideal = SC.getService('IdealPetService');
+      if (ideal && ideal.hasConfig && ideal.hasConfig(raceId)) {
+        const terms = (A.IdealPetEraTemplate && A.IdealPetEraTemplate._allValues) || [];
+        const term = terms.find((t) => Number(t.dataIndex) === 7) || terms.find((t) => String(t.name || '').indexOf('推荐红星') >= 0);
+        if (term) {
+          const hp = ideal.getHypotheticalPet(raceId, [term]);
+          const rawDefs = hp && hp.stargod && hp.stargod.getFullDefines ? hp.stargod.getFullDefines() : [];
+          defs = Array.from(new Set((rawDefs || []).map(Number).filter(Boolean)));
+        }
+      }
+    } catch (e) {}
+    recRedCache[raceId] = defs;
+    return defs;
+  };
+  const pickRedStar = (p) => {
+    const raceId = n(safe(() => p.raceId || p._nRaceId));
+    const sgs = SC.getService('StarGodItemService');
+    const sgSvc = SC.getService('StarGodService');
+    const sg = safe(() => p.starGod);
+    const slots = sg && sg.slots ? Array.from(sg.slots) : [];
+    const entries = slots.map((s, idx) => {
+      const state = n(safe(() => s.state));
+      const defineId = n(safe(() => s._defineId));
+      let quality = 0;
+      if (state) {
+        quality = n(safe(() => s.quality));
+        if (!quality && defineId) quality = n(safe(() => sgs.getStarGodItemById(defineId)._quality));
+      }
+      const changeable = !!safe(() => s._changeable) || n(safe(() => s._defineIdSource)) === 79 || n(safe(() => s._defineIdSource)) === 80;
+      return {index: idx, state: state, defineId: defineId, quality: quality, level: state ? n(safe(() => s._level)) : 0, changeable: changeable};
+    });
+    const existingProps = new Set();
+    for (const s of entries) {
+      if (s.state && s.defineId) {
+        const pr = safe(() => sgSvc.getPropertyByDefineId(s.defineId));
+        if (pr !== null && pr !== undefined) existingProps.add(Number(pr));
+      }
+    }
+    const unique = new Set((safe(() => Array.from(p.starGodUniquePack || []).map(Number)) || []).filter(Boolean));
+    for (const cid of recRedOf(raceId)) {
+      if (unique.has(cid)) continue;
+      const item = safe(() => sgs.getStarGodItemById(cid));
+      if (!item || n(safe(() => item._quality)) !== 6 || safe(() => item._limited)) continue;
+      if (Number(safe(() => sgSvc.checkCanEquipStargodOnPet(cid, raceId))) !== 1) continue;
+      const prop = safe(() => sgSvc.getPropertyByDefineId(cid));
+      if (prop !== null && prop !== undefined && existingProps.has(Number(prop))) continue;
+      const targets = [];
+      for (const s of entries) {
+        if (s.changeable) continue;
+        if (s.state === 0) {
+          targets.push({index: s.index, gain: redBp(6, 1), state: 0});
+        } else if (s.quality > 0 && s.quality < 6) {
+          const lv = s.level || 1;
+          const gain = redBp(6, lv) - redBp(s.quality, lv);
+          if (gain > 0) targets.push({index: s.index, gain: gain, state: 1});
+        }
+      }
+      targets.sort((a, b) => (b.gain - a.gain) || (b.state - a.state) || (a.index - b.index));
+      if (!targets.length) continue;
+      return {slot: targets[0].index, defineId: cid, name: String(safe(() => item._name) || ''), gain: targets[0].gain, replacedSlot: targets[0].state === 1};
+    }
+    return null;
+  };
   try {
     comboItems = (cfg.combos || []).map((c) => {
       try { return [String(c), A.StrengthenComboItem.createByString(String(c))]; }
@@ -70,7 +140,7 @@ READ_JS_TEMPLATE = r"""
       isGiftMaxMatch: !!safe(() => (typeof p.isGiftMaxMatch === 'function' ? p.isGiftMaxMatch() : p.isGiftMaxMatch)),
       isGiftMaxLevel: !!safe(() => (typeof p.isGiftMaxLevel === 'function' ? p.isGiftMaxLevel() : p.isGiftMaxLevel)),
       redStarSlots: 0, sourceStar: 0, sourceStage: 0, sourceMaxStar: 0, sourceMaxStage: 0,
-      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], reachCombo: {},
+      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], reachCombo: {}, redStarPlan: null,
     };
     if (bag !== 'pack') return rec;
     try {
@@ -105,6 +175,7 @@ READ_JS_TEMPLATE = r"""
       const c = pair[0], it = pair[1];
       if (it && sc) rec.reachCombo[c] = !!safe(() => sc.checkPetIsReachCombo(p, it));
     }
+    rec.redStarPlan = pickRedStar(p);
     return rec;
   };
   function xt(cmd, payload) {
@@ -166,6 +237,76 @@ EXCHANGE_JS_TEMPLATE = r"""
   const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
   const safe = (fn) => { try { return fn(); } catch (e) { return null; } };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const RED_POWER = {6:[140,210,280,350,420,490,570,650],5:[100,150,200,250,300,350,425,500],4:[60,90,120,150,180,210,240,260],3:[40,60,80,100,120,140,160,180],2:[20,30,40,50,60,70,80,90],1:[0]};
+  const redBp = (q, l) => { const t = RED_POWER[Number(q) || 0]; if (!t) return 0; const i = Math.max(0, Math.min(t.length, Number(l) || 1) - 1); return t[i]; };
+  const recRedCache = {};
+  const recRedOf = (raceId) => {
+    if (Object.prototype.hasOwnProperty.call(recRedCache, raceId)) return recRedCache[raceId];
+    let defs = [];
+    try {
+      const ideal = SC.getService('IdealPetService');
+      if (ideal && ideal.hasConfig && ideal.hasConfig(raceId)) {
+        const terms = (A.IdealPetEraTemplate && A.IdealPetEraTemplate._allValues) || [];
+        const term = terms.find((t) => Number(t.dataIndex) === 7) || terms.find((t) => String(t.name || '').indexOf('推荐红星') >= 0);
+        if (term) {
+          const hp = ideal.getHypotheticalPet(raceId, [term]);
+          const rawDefs = hp && hp.stargod && hp.stargod.getFullDefines ? hp.stargod.getFullDefines() : [];
+          defs = Array.from(new Set((rawDefs || []).map(Number).filter(Boolean)));
+        }
+      }
+    } catch (e) {}
+    recRedCache[raceId] = defs;
+    return defs;
+  };
+  const pickRedStar = (p) => {
+    const raceId = n(safe(() => p.raceId || p._nRaceId));
+    const sgs = SC.getService('StarGodItemService');
+    const sgSvc = SC.getService('StarGodService');
+    const sg = safe(() => p.starGod);
+    const slots = sg && sg.slots ? Array.from(sg.slots) : [];
+    const entries = slots.map((s, idx) => {
+      const state = n(safe(() => s.state));
+      const defineId = n(safe(() => s._defineId));
+      let quality = 0;
+      if (state) {
+        quality = n(safe(() => s.quality));
+        if (!quality && defineId) quality = n(safe(() => sgs.getStarGodItemById(defineId)._quality));
+      }
+      const changeable = !!safe(() => s._changeable) || n(safe(() => s._defineIdSource)) === 79 || n(safe(() => s._defineIdSource)) === 80;
+      return {index: idx, state: state, defineId: defineId, quality: quality, level: state ? n(safe(() => s._level)) : 0, changeable: changeable};
+    });
+    const existingProps = new Set();
+    for (const s of entries) {
+      if (s.state && s.defineId) {
+        const pr = safe(() => sgSvc.getPropertyByDefineId(s.defineId));
+        if (pr !== null && pr !== undefined) existingProps.add(Number(pr));
+      }
+    }
+    const unique = new Set((safe(() => Array.from(p.starGodUniquePack || []).map(Number)) || []).filter(Boolean));
+    for (const cid of recRedOf(raceId)) {
+      if (unique.has(cid)) continue;
+      const item = safe(() => sgs.getStarGodItemById(cid));
+      if (!item || n(safe(() => item._quality)) !== 6 || safe(() => item._limited)) continue;
+      if (Number(safe(() => sgSvc.checkCanEquipStargodOnPet(cid, raceId))) !== 1) continue;
+      const prop = safe(() => sgSvc.getPropertyByDefineId(cid));
+      if (prop !== null && prop !== undefined && existingProps.has(Number(prop))) continue;
+      const targets = [];
+      for (const s of entries) {
+        if (s.changeable) continue;
+        if (s.state === 0) {
+          targets.push({index: s.index, gain: redBp(6, 1), state: 0});
+        } else if (s.quality > 0 && s.quality < 6) {
+          const lv = s.level || 1;
+          const gain = redBp(6, lv) - redBp(s.quality, lv);
+          if (gain > 0) targets.push({index: s.index, gain: gain, state: 1});
+        }
+      }
+      targets.sort((a, b) => (b.gain - a.gain) || (b.state - a.state) || (a.index - b.index));
+      if (!targets.length) continue;
+      return {slot: targets[0].index, defineId: cid, name: String(safe(() => item._name) || ''), gain: targets[0].gain, replacedSlot: targets[0].state === 1};
+    }
+    return null;
+  };
   function freshCi() {
     if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
     return A.ActUtil.getNewChangeSetId();
@@ -228,7 +369,7 @@ EXCHANGE_JS_TEMPLATE = r"""
       isGiftMaxMatch: !!safe(() => (typeof p.isGiftMaxMatch === 'function' ? p.isGiftMaxMatch() : p.isGiftMaxMatch)),
       isGiftMaxLevel: !!safe(() => (typeof p.isGiftMaxLevel === 'function' ? p.isGiftMaxLevel() : p.isGiftMaxLevel)),
       redStarSlots: 0, sourceStar: 0, sourceStage: 0, sourceMaxStar: 0, sourceMaxStage: 0,
-      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], reachCombo: false,
+      yuanhunSlots: 0, yuanhunActive: 0, yuanhunSlotList: [], reachCombo: false, redStarPlan: null,
     };
     try {
       const sg = safe(() => p.starGod) || safe(() => p.petBuild && p.petBuild.pro_stargod && p.petBuild.pro_stargod.stargod);
@@ -259,6 +400,7 @@ EXCHANGE_JS_TEMPLATE = r"""
       }));
     } catch (e) {}
     if (comboItem && sc) rec.reachCombo = !!safe(() => sc.checkPetIsReachCombo(p, comboItem));
+    rec.redStarPlan = pickRedStar(p);
     return rec;
   };
   const readPet = (pid) => {
@@ -331,6 +473,15 @@ EXCHANGE_JS_TEMPLATE = r"""
       out.badgeSlot = cand[0];
       payload.x = Number(cand[0].index);
       payload.y = 1;
+    }
+    if (cfg.comboType === '34') {
+      const slot = Number(cfg.starSlot), defineId = Number(cfg.starDefine);
+      if (!(slot >= 0) || !(defineId > 0)) { out.errors.push('红星兑换缺少槽位 si 或星神配置 di'); return out; }
+      if (!petBefore.redStarPlan || Number(petBefore.redStarPlan.slot) !== slot || Number(petBefore.redStarPlan.defineId) !== defineId) {
+        out.errors.push('目标精灵红星槽位/星神配置在校验时发生变化'); return out;
+      }
+      payload.si = slot;
+      payload.di = defineId;
     }
   }
   out.payload = payload;
@@ -419,6 +570,76 @@ MOVE_JS_TEMPLATE = r"""
     name: String((p && (p.name || p._sName)) || ''), level: Number((p && (p.level) || 0))});
   const listPack = () => (pd.getMyPets(PK_PET, false) || []).map(slim).filter((p) => p.id && p.raceId);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const RED_POWER = {6:[140,210,280,350,420,490,570,650],5:[100,150,200,250,300,350,425,500],4:[60,90,120,150,180,210,240,260],3:[40,60,80,100,120,140,160,180],2:[20,30,40,50,60,70,80,90],1:[0]};
+  const redBp = (q, l) => { const t = RED_POWER[Number(q) || 0]; if (!t) return 0; const i = Math.max(0, Math.min(t.length, Number(l) || 1) - 1); return t[i]; };
+  const recRedCache = {};
+  const recRedOf = (raceId) => {
+    if (Object.prototype.hasOwnProperty.call(recRedCache, raceId)) return recRedCache[raceId];
+    let defs = [];
+    try {
+      const ideal = SC.getService('IdealPetService');
+      if (ideal && ideal.hasConfig && ideal.hasConfig(raceId)) {
+        const terms = (A.IdealPetEraTemplate && A.IdealPetEraTemplate._allValues) || [];
+        const term = terms.find((t) => Number(t.dataIndex) === 7) || terms.find((t) => String(t.name || '').indexOf('推荐红星') >= 0);
+        if (term) {
+          const hp = ideal.getHypotheticalPet(raceId, [term]);
+          const rawDefs = hp && hp.stargod && hp.stargod.getFullDefines ? hp.stargod.getFullDefines() : [];
+          defs = Array.from(new Set((rawDefs || []).map(Number).filter(Boolean)));
+        }
+      }
+    } catch (e) {}
+    recRedCache[raceId] = defs;
+    return defs;
+  };
+  const pickRedStar = (p) => {
+    const raceId = n(safe(() => p.raceId || p._nRaceId));
+    const sgs = SC.getService('StarGodItemService');
+    const sgSvc = SC.getService('StarGodService');
+    const sg = safe(() => p.starGod);
+    const slots = sg && sg.slots ? Array.from(sg.slots) : [];
+    const entries = slots.map((s, idx) => {
+      const state = n(safe(() => s.state));
+      const defineId = n(safe(() => s._defineId));
+      let quality = 0;
+      if (state) {
+        quality = n(safe(() => s.quality));
+        if (!quality && defineId) quality = n(safe(() => sgs.getStarGodItemById(defineId)._quality));
+      }
+      const changeable = !!safe(() => s._changeable) || n(safe(() => s._defineIdSource)) === 79 || n(safe(() => s._defineIdSource)) === 80;
+      return {index: idx, state: state, defineId: defineId, quality: quality, level: state ? n(safe(() => s._level)) : 0, changeable: changeable};
+    });
+    const existingProps = new Set();
+    for (const s of entries) {
+      if (s.state && s.defineId) {
+        const pr = safe(() => sgSvc.getPropertyByDefineId(s.defineId));
+        if (pr !== null && pr !== undefined) existingProps.add(Number(pr));
+      }
+    }
+    const unique = new Set((safe(() => Array.from(p.starGodUniquePack || []).map(Number)) || []).filter(Boolean));
+    for (const cid of recRedOf(raceId)) {
+      if (unique.has(cid)) continue;
+      const item = safe(() => sgs.getStarGodItemById(cid));
+      if (!item || n(safe(() => item._quality)) !== 6 || safe(() => item._limited)) continue;
+      if (Number(safe(() => sgSvc.checkCanEquipStargodOnPet(cid, raceId))) !== 1) continue;
+      const prop = safe(() => sgSvc.getPropertyByDefineId(cid));
+      if (prop !== null && prop !== undefined && existingProps.has(Number(prop))) continue;
+      const targets = [];
+      for (const s of entries) {
+        if (s.changeable) continue;
+        if (s.state === 0) {
+          targets.push({index: s.index, gain: redBp(6, 1), state: 0});
+        } else if (s.quality > 0 && s.quality < 6) {
+          const lv = s.level || 1;
+          const gain = redBp(6, lv) - redBp(s.quality, lv);
+          if (gain > 0) targets.push({index: s.index, gain: gain, state: 1});
+        }
+      }
+      targets.sort((a, b) => (b.gain - a.gain) || (b.state - a.state) || (a.index - b.index));
+      if (!targets.length) continue;
+      return {slot: targets[0].index, defineId: cid, name: String(safe(() => item._name) || ''), gain: targets[0].gain, replacedSlot: targets[0].state === 1};
+    }
+    return null;
+  };
   let pack = listPack();
   if (pack.some((p) => p.id === Number(cfg.predPetId))) {
     out.predInPack = true; out.ok = true; out.afterPack = pack; return out;
@@ -657,6 +878,8 @@ def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> s
         "petRace": int(meta.get("pet", {}).get("raceId") or 0),
         "petName": str(meta.get("pet", {}).get("name") or ""),
         "comboType": str(meta.get("comboType") or ""),
+        "starSlot": int(((meta.get("pet") or {}).get("redStarPlan") or {}).get("slot", -1)),
+        "starDefine": int(((meta.get("pet") or {}).get("redStarPlan") or {}).get("defineId", 0)),
         "grant": meta.get("grant") if kind == "BatchMaterial" else None,
         "exchangeCmd": EXCHANGE_CMD, "exchangeReadCmd": EXCHANGE_READ_CMD,
     }
@@ -695,6 +918,10 @@ def strengthen_precheck(pet: dict[str, Any], combo: str) -> str | None:
         max_stage = int(pet.get("sourceMaxStage") or 0)
         if max_stage > 0 and stage >= max_stage:
             return "目标精灵源兽神觉已满阶，无法继续兑换"
+    if combo == "34":
+        plan = pet.get("redStarPlan") or {}
+        if not plan or int(plan.get("defineId") or 0) <= 0 or int(plan.get("slot") or -1) < 0:
+            return "未找到可装备的官方推荐红星或可用非万变星神槽"
     return None
 
 
@@ -795,7 +1022,7 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
                             "name": pet.get("name") or "", "level": int(pet.get("level") or 0),
                         }
                         for extra_key in ("reachCombo", "yuanhunSlots", "yuanhunActive", "yuanhunSlotList",
-                                          "sourceStage", "sourceMaxStage", "redStarSlots"):
+                                          "sourceStage", "sourceMaxStage", "redStarSlots", "redStarPlan"):
                             if extra_key in pet:
                                 row["pet"][extra_key] = pet.get(extra_key)
                         row["comboType"] = combo

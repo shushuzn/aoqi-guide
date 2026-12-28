@@ -203,6 +203,28 @@ class PlanTests(unittest.TestCase):
         read_js = self.mod.build_read_js(8000)
         self.assertIn('"combos":["11","91","31","41","92","34","44","84"]', read_js)
 
+    def test_js_builders_redstar_payload_and_block(self):
+        goods = self.mod.load_goods_meta()
+        race = int(goods[152]["candidates"][0])
+        pet_no_plan = [{"id": 601, "raceId": race, "name": "红星测试", "level": 120, "bag": "pack",
+                        "redStarPlan": None}]
+        raw0 = snap(pet_no_plan, cn="1:1000#2:0")
+        plan0 = self.mod.plan_items([152], META, EVO, raw0, goods, target_pet_id=601)
+        self.assertFalse(plan0["canApply"])
+        self.assertIn("未找到可装备的官方推荐红星", plan0["items"][0]["blockedReason"])
+        pet_ready = [{"id": 602, "raceId": race, "name": "红星就绪", "level": 120, "bag": "pack",
+                      "redStarPlan": {"slot": 1, "defineId": 70, "name": "神圣命魂", "gain": 150}}]
+        raw1 = snap(pet_ready, cn="1:1000#2:0")
+        raw1["exchangeRaw"]["bi152"] = {"tl": 0}
+        plan1 = self.mod.plan_items([152], META, EVO, raw1, goods, target_pet_id=602)
+        self.assertTrue(plan1["canApply"])
+        js = self.mod.build_exchange_js(plan1["items"][0], 8000, 1050)
+        self.assertIn('"comboType":"34"', js)
+        self.assertIn('"starSlot":1', js)
+        self.assertIn('"starDefine":70', js)
+        self.assertIn("payload.si = slot", js)
+        self.assertIn("payload.di = defineId", js)
+
     def test_js_builders_include_gate_payload(self):
         ex = self.mod.build_exchange_js(META[165], 8000, 1050)
         self.assertIn('"index":165', ex)
