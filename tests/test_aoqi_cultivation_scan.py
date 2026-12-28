@@ -35,7 +35,11 @@ def test_eras_and_js():
     assert "getBadgeJobDefine" in js and "jobMaxLevel" in js
     assert "isGiftPerfect" in js and "isGiftMaxMatch" in js and "isGiftMaxLevel" in js
     assert "hadOpenHigherGift" in js and "gift: n(p.gift)" in js
-    assert "defineId: n(field(s, ['defineId', '_defineId'], 0))" in js
+    assert "defineId = n(field(s, ['defineId', '_defineId'], 0))" in js
+    assert "isSenior: isSenior" in js and "senior: senior" in js
+    assert "readEquipmentCandidates" in js and "candidates: candidates" in js
+    assert "maxLevel: n(p.dictData ? field(p.dictData, ['stargodSlotMaxLevel'], 0) : 0)" in js
+    assert "changeable: changeable" in js
     print("  ok  培养状态统一查询默认限定时代、只读接口与培养子系统字段")
 
 

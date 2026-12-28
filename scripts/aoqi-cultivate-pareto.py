@@ -6,7 +6,7 @@
 
 1. current_power：精灵当前战力；
 2. power_gap：powerBreakdown 中各子系统最大战力减当前战力之和；
-3. subsystem_gap：未点亮星轮星迹 + 可突破未突破星轮 + 源兽神觉剩余星级与阶数 + 元魂等级缺口 + 未觉醒元魂专属数。
+3. subsystem_gap：按槽位归一化的可培养覆盖缺口（未点亮星迹占比 + 可突破未突破星轮 + 源兽神觉星级/阶数缺口占比 + 元魂等级缺口占比 + 未觉醒元魂专属占比）。
 
 先求帕累托前沿，再在前沿内按“主力战力优先”的字典序推荐；同时列出每只前沿精灵
 可由 `aoqi-cultivate.py` 只读预览的下一步动作命令，默认不执行写入。
@@ -34,8 +34,18 @@ ERA_RANK = {era: len(ERA_ORDER) - idx for idx, era in enumerate(ERA_ORDER)}
 OBJECTIVES = (
     ("current_power", "精灵当前战力"),
     ("power_gap", "powerBreakdown 中可量化子系统剩余战力空间之和"),
-    ("subsystem_gap", "未点亮星轮星迹 + 可突破未突破星轮 + 源兽神觉剩余星级与阶数 + 元魂等级缺口 + 未觉醒元魂专属数"),
+    ("subsystem_gap", "归一化覆盖缺口：未点亮星迹占比 + 星轮突破 + 源兽星级/阶数缺口占比 + 元魂等级缺口占比 + 未觉醒专属占比"),
 )
+
+# 与 aoqi-stargod-pareto.py 同源的 stargodconfig.json 星神等级战力表。
+STARGOD_POWER_BY_QUALITY = {
+    6: (140, 210, 280, 350, 420, 490, 570, 650),
+    5: (100, 150, 200, 250, 300, 350, 425, 500),
+    4: (60, 90, 120, 150, 180, 210, 240, 260),
+    3: (40, 60, 80, 100, 120, 140, 160, 180),
+    2: (20, 30, 40, 50, 60, 70, 80, 90),
+    1: (0,),
+}
 
 BREAKDOWN_GAP_FIELDS = (
     ("levelPower", "maxLevelPower"),
@@ -63,36 +73,112 @@ def parse_era_and_base(name: str) -> tuple[str, str]:
     return "未知", text
 
 
+def _reachable_stargod_gap(pet: dict) -> int | None:
+    """按已解锁星神槽的品质/等级表计算可达升槽缺口；数据不足时返回 None 回退原始缺口。"""
+    sg = pet.get("stargod") or {}
+    slots = sg.get("slots")
+    if not isinstance(slots, list) or not slots:
+        return None
+    active = [s for s in slots if isinstance(s, dict) and _int(s.get("state")) == 1]
+    if not active:
+        return 0
+    max_level = _int(sg.get("maxLevel")) or 8
+    gap = 0
+    for slot in active:
+        if slot.get("defineId") is not None and _int(slot.get("defineId")) <= 0:
+            continue
+        quality = _int(slot.get("quality"))
+        level = _int(slot.get("level"))
+        table = STARGOD_POWER_BY_QUALITY.get(quality)
+        if not table or level <= 0:
+            return None
+        cur = table[min(level, len(table)) - 1]
+        top = table[min(max_level, len(table)) - 1]
+        gap += max(0, top - cur)
+    return gap
+
+
+def _empty_equipment_slots(pet: dict) -> list[int]:
+    eq = pet.get("equipment") or {}
+    if eq.get("effective") is False:
+        return []
+    out = []
+    for idx, slot in enumerate(eq.get("slots") or []):
+        if not isinstance(slot, dict) or slot.get("equipment"):
+            continue
+        if _int(slot.get("slotState")) == 0:
+            continue
+        out.append(idx)
+    return out
+
+
 def analyze_pet(pet: dict) -> dict:
     power = _int(pet.get("power"))
     pb = pet.get("powerBreakdown") or {}
-    power_gap = 0
-    gaps = {}
+    raw_gaps = {}
     for cur_key, max_key in BREAKDOWN_GAP_FIELDS:
-        gap = max(0, _int(pb.get(max_key)) - _int(pb.get(cur_key)))
-        gaps[cur_key] = gap
-        power_gap += gap
+        raw_gaps[cur_key] = max(0, _int(pb.get(max_key)) - _int(pb.get(cur_key)))
+    gaps = dict(raw_gaps)
+    talent = pet.get("talent") or {}
+    if bool(talent.get("isGiftPerfect")) or bool(talent.get("isGiftMaxMatch")):
+        gaps["giftPower"] = 0
+    stargod_reachable = _reachable_stargod_gap(pet)
+    if stargod_reachable is not None:
+        gaps["stargodPower"] = stargod_reachable
+    eq = pet.get("equipment") or {}
+    if isinstance(eq.get("slots"), list) and eq.get("slots"):
+        has_equipment_slot = any(
+            isinstance(slot, dict) and (slot.get("equipment") or _int(slot.get("slotState")) != 0)
+            for slot in eq["slots"])
+        if not has_equipment_slot:
+            gaps["equipmentPower"] = 0
+    power_gap = sum(gaps.values())
 
     ast = pet.get("astrolabe") or {}
     unlit = max(0, _int(ast.get("slotCount")) - _int(ast.get("lightedCount")))
+    ast_slot_count = max(_int(ast.get("slotCount")), 1)
+    unlit_ratio = unlit / ast_slot_count
     source_star_gap = 0
     source_stage_gap = 0
+    source_star_ratio = 0.0
+    source_stage_ratio = 0.0
     for slot in (pet.get("sourceBeast") or {}).get("slots") or []:
-        source_star_gap += max(0, _int(slot.get("maxStarLevel")) - _int(slot.get("starLevel")))
-        source_stage_gap += max(0, _int(slot.get("maxStageLevel")) - _int(slot.get("stageLevel")))
+        max_star = _int(slot.get("maxStarLevel"))
+        max_stage = _int(slot.get("maxStageLevel"))
+        star_gap = max(0, max_star - _int(slot.get("starLevel")))
+        stage_gap = max(0, max_stage - _int(slot.get("stageLevel")))
+        source_star_gap += star_gap
+        source_stage_gap += stage_gap
+        if max_star > 0:
+            source_star_ratio += star_gap / max_star
+        if max_stage > 0:
+            source_stage_ratio += stage_gap / max_stage
+    yuanhun_slots = (pet.get("yuanhun") or {}).get("slots") or []
     yuanhun_job_gap = 0
-    for slot in (pet.get("yuanhun") or {}).get("slots") or []:
+    yuanhun_job_ratio = 0.0
+    for slot in yuanhun_slots:
         max_level = _int(slot.get("jobMaxLevel"))
         cur_level = _int(slot.get("jobLevel"))
         if max_level > 0 and cur_level < max_level:
             yuanhun_job_gap += max_level - cur_level
+            yuanhun_job_ratio += (max_level - cur_level) / max_level
     inactive_yuanhun = sum(
-        1 for slot in (pet.get("yuanhun") or {}).get("slots") or []
+        1 for slot in yuanhun_slots
         if _int(slot.get("exclusiveId")) > 0 and not bool(slot.get("isActivateExclusive"))
     )
+    yuanhun_slot_count = max(_int((pet.get("yuanhun") or {}).get("slotLength")),
+                             len(yuanhun_slots), 1)
+    yuanhun_exclusive_ratio = inactive_yuanhun / yuanhun_slot_count
     breakthrough_gap = 1 if bool(ast.get("canBreakthrough")) and not bool(ast.get("breakthrough")) else 0
-    subsystem_gap = (unlit + breakthrough_gap + source_star_gap + source_stage_gap
-                     + yuanhun_job_gap + inactive_yuanhun)
+    subsystem_ratios = {
+        "astrolabeUnlit": round(unlit_ratio, 4),
+        "astrolabeBreakthrough": float(breakthrough_gap),
+        "sourceStar": round(source_star_ratio, 4),
+        "sourceStage": round(source_stage_ratio, 4),
+        "yuanhunJob": round(yuanhun_job_ratio, 4),
+        "yuanhunExclusive": round(yuanhun_exclusive_ratio, 4),
+    }
+    subsystem_gap = round(sum(subsystem_ratios.values()), 4)
 
     actions = []
     pid = _int(pet.get("id"))
@@ -111,6 +197,10 @@ def analyze_pet(pet: dict) -> dict:
         target = None
         for slot in slots:
             if _int(slot.get("state")) != 1 or bool(slot.get("isMaxLevel")):
+                continue
+            if slot.get("defineId") is not None and _int(slot.get("defineId")) <= 0:
+                continue
+            if _int(slot.get("level")) <= 0:
                 continue
             if target is None or _int(slot.get("level")) < _int(target.get("level")):
                 target = slot
@@ -164,6 +254,30 @@ def analyze_pet(pet: dict) -> dict:
                 "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op badge --slot {idx} --badge-action activate",
             })
 
+    equipment_empty_slots = _empty_equipment_slots(pet)
+    equipment_candidates = [
+        c for c in (eq.get("candidates") or []) if isinstance(c, dict) and _int(c.get("defineId")) > 0
+    ]
+    if len(equipment_empty_slots) == 1 and len(equipment_candidates) == 1:
+        idx = equipment_empty_slots[0]
+        cand = equipment_candidates[0]
+        did = _int(cand.get("defineId"))
+        lv = _int(cand.get("maxLevel") or ((cand.get("levels") or [0])[0]))
+        cname = str(cand.get("name") or "")
+        actions.append({
+            "op": "equipment",
+            "args": ["--slot", str(idx), "--equipment-action", "equip",
+                     "--equipment-define-id", str(did), "--equipment-level", str(lv)],
+            "reason": f"空装备槽 {idx} 唯一适配源兽 {cname}（{did}，最高星级 {lv}）",
+            "command": (f"python3 scripts/aoqi-cultivate.py --pet {pid} --op equipment --slot {idx} "
+                        f"--equipment-action equip --equipment-define-id {did} --equipment-level {lv}"),
+        })
+    stargod_empty_slots = [
+        _int(slot.get("index")) for slot in (pet.get("stargod") or {}).get("slots") or []
+        if isinstance(slot, dict) and _int(slot.get("state")) == 1
+        and slot.get("defineId") is not None and _int(slot.get("defineId")) == 0
+    ]
+
     name = str(pet.get("name") or "")
     era, base_name = parse_era_and_base(name)
     return {
@@ -182,12 +296,18 @@ def analyze_pet(pet: dict) -> dict:
         },
         "details": {
             "powerGaps": gaps,
+            "powerGapsRaw": raw_gaps,
+            "stargodReachableGap": stargod_reachable,
             "astrolabeUnlit": unlit,
             "astrolabeBreakthroughGap": breakthrough_gap,
             "sourceStarGap": source_star_gap,
             "sourceStageGap": source_stage_gap,
             "yuanhunJobGap": yuanhun_job_gap,
             "yuanhunInactive": inactive_yuanhun,
+            "subsystemGapRatios": subsystem_ratios,
+            "equipmentEmptySlots": equipment_empty_slots,
+            "equipmentCandidates": equipment_candidates,
+            "stargodEmptySlots": stargod_empty_slots,
         },
         "nextActions": actions,
     }

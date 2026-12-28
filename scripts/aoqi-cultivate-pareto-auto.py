@@ -122,14 +122,58 @@ def choose_twinkle_chains(meta: dict) -> list[int] | None:
     return desired
 
 
+def snapshot_twinkle_meta(raw_ast: dict) -> dict | None:
+    """从培养扫描快照构造星轮闪耀元信息；旧快照缺少 senior 字段时返回 None 回退实时读取。"""
+    raw_senior = raw_ast.get("senior")
+    if not isinstance(raw_senior, list):
+        return None
+    senior = {}
+    for item in raw_senior:
+        if not isinstance(item, dict):
+            continue
+        try:
+            ci = int(item.get("chainIndex"))
+        except (TypeError, ValueError):
+            continue
+        senior[ci] = {
+            "chainIndex": ci,
+            "slotIndex": int(item.get("slotIndex") or 0),
+            "defineId": int(item.get("defineId") or 0),
+            "isLighted": bool(item.get("isLighted")),
+            "isTwinkled": bool(item.get("isTwinkled")),
+            "isSenior": True,
+        }
+    twinkled = sorted(ci for ci, meta in senior.items() if meta.get("isTwinkled"))
+    return {
+        "hasStructure": bool(raw_ast.get("chains")),
+        "maxCount": int(raw_ast.get("maxTwinkleCounts") or 0),
+        "twinkledChains": twinkled,
+        "senior": senior,
+    }
+
+
 def _active_equipment_slots(raw_pet: dict) -> list[int]:
     raw_eq = raw_pet.get("equipment") or {}
     out = []
     for idx, slot in enumerate(raw_eq.get("slots") or []):
         if not isinstance(slot, dict):
             continue
-        if slot.get("equipment") or int(slot.get("slotState") or 0) != 0:
+        if slot.get("equipment"):
             out.append(idx)
+    return out
+
+
+def _empty_equipment_slots(raw_pet: dict) -> list[int]:
+    raw_eq = raw_pet.get("equipment") or {}
+    if raw_eq.get("effective") is False:
+        return []
+    out = []
+    for idx, slot in enumerate(raw_eq.get("slots") or []):
+        if not isinstance(slot, dict) or slot.get("equipment"):
+            continue
+        if int(slot.get("slotState") or 0) == 0:
+            continue
+        out.append(idx)
     return out
 
 
@@ -180,6 +224,10 @@ def stargod_slots_from_snapshot(raw_pet: dict, cult) -> list[int] | None:
         if idx is None:
             continue
         level = int(slot.get("level") or 0)
+        if slot.get("defineId") is not None and int(slot.get("defineId") or 0) <= 0:
+            continue
+        if level <= 0:
+            continue
         if slot.get("isMaxLevel") or level >= max_level:
             continue
         out.append(int(idx))
@@ -407,14 +455,18 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         twinkle_max = int(raw_ast.get("maxTwinkleCounts") or 0)
         twinkle_done = twinkle_max > 0 and int(raw_ast.get("twinkledCount") or 0) >= twinkle_max
         if "starwheel" in ops or (int(raw_ast.get("chainCount") or 0) > 0 and not twinkle_done):
-            try:
-                live_pet = cult.read_pet(client, pid, timeout_ms=timeout_ms)
-                chains = choose_twinkle_chains(
-                    cult.starwheel_twinkle_meta(live_pet or {}))
-            except Exception as exc:
-                actions_log.append({"op": "starwheel-twinkle", "petId": pid, "ok": False,
-                                    "applied": False, "errors": [f"异常：{exc}"]})
-                chains = None
+            snap_meta = None if "starwheel" in ops else snapshot_twinkle_meta(raw_ast)
+            if snap_meta is not None:
+                chains = choose_twinkle_chains(snap_meta)
+            else:
+                try:
+                    live_pet = cult.read_pet(client, pid, timeout_ms=timeout_ms)
+                    chains = choose_twinkle_chains(
+                        cult.starwheel_twinkle_meta(live_pet or {}))
+                except Exception as exc:
+                    actions_log.append({"op": "starwheel-twinkle", "petId": pid, "ok": False,
+                                        "applied": False, "errors": [f"异常：{exc}"]})
+                    chains = None
             if chains:
                 chains_raw = ",".join(str(x) for x in chains)
                 do("starwheel-twinkle", pid, lambda raw=chains_raw: cult.run_starwheel_twinkle_task(
@@ -458,7 +510,28 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 if reached_limit():
                     break
 
-        # 装备：只对已有装备的槽位尝试升星与突破，不自动吸收仓库源兽或替换装备。
+        # 装备：空槽仅在快照确认唯一空槽且仓库只有一个适配源兽时保守装配；
+        # 已装备槽只做升星与突破，不自动吸收仓库源兽或替换已有装备。
+        if "equipment" in ops:
+            eq_info = raw_pet.get("equipment") or {}
+            empty_slots = _empty_equipment_slots(raw_pet)
+            candidates = [
+                c for c in (eq_info.get("candidates") or [])
+                if isinstance(c, dict) and int(c.get("defineId") or 0) > 0
+            ]
+            equip_define_id = equip_level = 0
+            if len(empty_slots) == 1 and len(candidates) == 1:
+                cand = candidates[0]
+                equip_define_id = int(cand.get("defineId") or 0)
+                equip_level = int(cand.get("maxLevel") or ((cand.get("levels") or [0])[0]) or 0)
+            if len(empty_slots) == 1 and len(candidates) == 1 and equip_define_id > 0 and equip_level > 0:
+                slot_idx = empty_slots[0]
+                do("equipment-equip", pid, lambda s=slot_idx, d=equip_define_id, lv=equip_level: cult.run_equipment_task(
+                    client, pid, s, "equip", d, lv, apply=apply,
+                    settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"equipment-equip:{pid}:{slot_idx}:{equip_define_id}:{equip_level}")
+                if reached_limit():
+                    break
         for slot in _active_equipment_slots(raw_pet):
             for _ in range(max_loops_per_op):
                 e = do("equipment-levelup", pid, lambda s=slot: cult.run_equipment_task(

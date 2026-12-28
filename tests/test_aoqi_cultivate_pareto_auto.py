@@ -192,6 +192,77 @@ class FrontierPareto:
         return {}
 
 
+class EquipCandidateCult:
+    def __init__(self):
+        self.calls = []
+
+    def run_equipment_task(self, client, pid, slot, action, define_id, level,
+                           apply=False, settle_seconds=0, timeout_ms=0, equipment_materials=None):
+        self.calls.append((action, pid, slot, define_id, level, apply))
+        return {"ok": True, "applied": apply, "errors": [],
+                "plan": {"action": action, "slot": slot, "defineId": define_id, "level": level},
+                "after": {"battlePower": 2300}}
+
+
+def test_auto_equips_unique_equipment_candidate_in_empty_slot():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_equip_fill", "aoqi-cultivate-pareto-auto.py")
+    cult = EquipCandidateCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵",
+                       "equipment": {"effective": True, "slots": [{"slotState": 1, "equipment": None}],
+                                     "candidates": [{"defineId": 7, "name": "唯一源兽", "maxLevel": 3,
+                                                     "levels": [3, 2], "count": 2}]}}]}
+    out = mod.run_auto(object(), cult, FrontierPareto(["equipment"]), state, apply=True,
+                       settle_seconds=0, max_actions=10)
+    assert cult.calls == [("equip", 9, 0, 7, 3, True)]
+    assert out["actionCount"] == 1
+
+    cult2 = EquipCandidateCult()
+    state["pets"][0]["equipment"]["candidates"].append(
+        {"defineId": 8, "name": "第二源兽", "maxLevel": 1, "levels": [1], "count": 1})
+    out2 = mod.run_auto(object(), cult2, FrontierPareto(["equipment"]), state, apply=True,
+                        settle_seconds=0, max_actions=10)
+    assert cult2.calls == [] and out2["actionCount"] == 0
+    print("  ok  空装备槽仅唯一适配源兽时保守自动装配")
+
+
+def test_auto_twinkle_uses_snapshot_senior_without_live_read():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_twinkle_snapshot", "aoqi-cultivate-pareto-auto.py")
+
+    class SnapshotTwinkleCult:
+        def __init__(self):
+            self.calls = []
+
+        def read_pet(self, client, pid, timeout_ms=0):
+            raise AssertionError("快照已有资深星迹信息时不应读取实时星轮")
+
+        def run_starwheel_twinkle_task(self, client, pid, chains_raw, apply=False,
+                                       settle_seconds=0, timeout_ms=0):
+            self.calls.append((pid, chains_raw, apply))
+            return {"ok": True, "applied": apply, "errors": [], "delta": {"battlePower": 10}}
+
+    cult = SnapshotTwinkleCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "astrolabe": {
+        "chainCount": 2, "slotCount": 4, "lightedCount": 4, "twinkledCount": 1,
+        "maxTwinkleCounts": 2,
+        "chains": [{"index": 1, "slots": [{}, {}]}, {"index": 2, "slots": [{}, {}]}],
+        "senior": [
+            {"chainIndex": 1, "slotIndex": 1, "isLighted": True, "isTwinkled": True},
+            {"chainIndex": 2, "slotIndex": 1, "isLighted": True, "isTwinkled": False},
+        ],
+    }}]}
+    out = mod.run_auto(object(), cult, EmptyPareto(), state, apply=True,
+                       settle_seconds=0, max_actions=10)
+    assert cult.calls == [(9, "1,2", True)]
+    assert out["actionCount"] == 1
+
+    cult2 = SnapshotTwinkleCult()
+    state["pets"][0]["astrolabe"]["maxTwinkleCounts"] = 1
+    out2 = mod.run_auto(object(), cult2, EmptyPareto(), state, apply=True,
+                        settle_seconds=0, max_actions=10)
+    assert cult2.calls == [] and out2["actionCount"] == 0
+    print("  ok  星轮闪耀优先用快照资深星迹判断，无可闪耀时不读实时星轮")
+
+
 def test_cacheable_block_error_classification():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_cache_rules", "aoqi-cultivate-pareto-auto.py")
     assert mod.is_cacheable_block_error(["微灵星元不足：需要 960，当前 681"])
@@ -721,6 +792,8 @@ def main():
     test_auto_twinkle_fills_new_senior_chain_and_keeps_existing()
     test_auto_proficient_selects_recommended_then_upgrades()
     test_auto_equipment_levelup_and_breakthrough_on_active_slots()
+    test_auto_equips_unique_equipment_candidate_in_empty_slot()
+    test_auto_twinkle_uses_snapshot_senior_without_live_read()
     test_cacheable_block_error_classification()
     test_blocked_cache_skips_repeated_insufficient_probes()
     test_transient_error_is_not_cached()

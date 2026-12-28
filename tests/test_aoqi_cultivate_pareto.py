@@ -61,7 +61,8 @@ def sample_state():
 def test_analyze_features_and_frontier(mod):
     result = mod.analyze(sample_state())
     recs = {r["petId"]: r for r in result["allRecords"]}
-    assert recs[1]["objectives"] == {"current_power": 5000, "power_gap": 20, "subsystem_gap": 1}
+    assert recs[1]["objectives"] == {"current_power": 5000, "power_gap": 20, "subsystem_gap": 0.5}
+    assert recs[1]["details"]["subsystemGapRatios"]["astrolabeUnlit"] == 0.5
     assert recs[4]["objectives"]["power_gap"] == 90
     assert recs[4]["objectives"]["subsystem_gap"] == 0
     frontier_ids = [r["petId"] for r in result["frontier"]]
@@ -91,7 +92,7 @@ def test_source_star_gap_and_breakthrough_actions(mod):
     res = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})
     rec = res["allRecords"][0]
     assert rec["details"]["sourceStarGap"] == 7
-    assert rec["objectives"]["subsystem_gap"] == 7
+    assert rec["objectives"]["subsystem_gap"] == 0.875
     source_actions = [a for a in rec["nextActions"] if a["op"] == "source"]
     assert source_actions and "--source-part star" in source_actions[0]["command"]
 
@@ -109,7 +110,7 @@ def test_source_star_gap_and_breakthrough_actions(mod):
         "jobLevel": 3, "jobMaxLevel": 7, "isActivateExclusive": True})
     rec3 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p3]})["allRecords"][0]
     assert rec3["details"]["yuanhunJobGap"] == 4
-    assert rec3["objectives"]["subsystem_gap"] == 4
+    assert rec3["objectives"]["subsystem_gap"] == 0.5714
     badge = [a for a in rec3["nextActions"] if a["op"] == "badge"]
     assert badge and "--badge-action upgrade" in badge[0]["command"]
 
@@ -117,11 +118,39 @@ def test_source_star_gap_and_breakthrough_actions(mod):
     p4["stargod"]["slots"] = [
         {"state": 1, "index": 0, "level": 8, "isMaxLevel": True},
         {"state": 1, "index": 7, "level": 5, "isMaxLevel": False},
+        {"state": 1, "index": 6, "defineId": 0, "level": 0, "quality": 0},
     ]
     rec4 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p4]})["allRecords"][0]
     sg = [a for a in rec4["nextActions"] if a["op"] == "stargod"]
     assert sg and "--slot 7" in sg[0]["command"]
+    assert rec4["details"]["stargodEmptySlots"] == [6]
     print("  ok  源兽星级/元魂等级缺口与星神未满槽位生成正确预览命令")
+
+
+def test_reachable_stargod_gap_and_empty_equipment_preview(mod):
+    p = pet(41, "[灵初]满槽", 4000, breakdown(stargod=(3800, 4000)), unlit=0)
+    p["equipment"] = {"effective": True, "slots": [{"slotState": 1, "equipment": None}], "candidates": []}
+    p["stargod"] = {"maxLevel": 8, "slots": [
+        {"state": 1, "index": 0, "level": 8, "quality": 5},
+        {"state": 1, "index": 1, "level": 8, "quality": 6},
+        {"state": 0, "index": 2, "level": 0, "quality": 0},
+        {"state": 1, "index": 3, "defineId": 0, "level": 0, "quality": 0},
+    ]}
+    rec = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})["allRecords"][0]
+    assert rec["details"]["powerGapsRaw"]["stargodPower"] == 200
+    assert rec["details"]["powerGaps"]["stargodPower"] == 0
+    assert rec["objectives"]["power_gap"] == 0
+    assert rec["nextActions"] == []
+
+    p["equipment"]["candidates"] = [{"defineId": 7, "name": "神装源兽", "maxLevel": 3, "levels": [3, 2], "count": 2}]
+    rec2 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})["allRecords"][0]
+    assert rec2["details"]["equipmentEmptySlots"] == [0]
+    eq_actions = [a for a in rec2["nextActions"] if a["op"] == "equipment"]
+    assert eq_actions and "--equipment-action equip --equipment-define-id 7 --equipment-level 3" in eq_actions[0]["command"]
+    p["equipment"]["candidates"].append({"defineId": 8, "name": "第二源兽", "maxLevel": 1, "levels": [1], "count": 1})
+    rec3 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})["allRecords"][0]
+    assert not [a for a in rec3["nextActions"] if a["op"] == "equipment"]
+    print("  ok  可升级星神槽缺口按品质表计算；空装备槽仅唯一候选给预览命令")
 
 
 def graph_with(edges=(), extra_nodes=(), names=None):
@@ -264,6 +293,7 @@ def main():
     test_analyze_features_and_frontier(mod)
     test_action_commands_are_preview_only(mod)
     test_source_star_gap_and_breakthrough_actions(mod)
+    test_reachable_stargod_gap_and_empty_equipment_preview(mod)
     test_evolution_lineage_filter_and_era_summary()
     test_lineage_allows_only_shenyun_and_parallel_forms()
     test_duplicate_instance_policy()

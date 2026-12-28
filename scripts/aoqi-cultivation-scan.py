@@ -114,20 +114,24 @@ SCAN_JS_TEMPLATE = r"""
     const slots = rawSlots.map((s, i) => {
       const st = n(field(s, ['_state', 'state'], 0));
       const defineId = n(field(s, ['_defineId', 'defineId'], 0));
+      let changeable = false;
+      try { changeable = typeof s.isChangeable === 'function' ? !!s.isChangeable() : !!field(s, ['_changeable', 'changeable'], false); } catch (e) { changeable = false; }
       return {
         state: st,
         index: n(field(s, ['_index', 'index'], i)),
         defineId: defineId,
         level: st ? n(field(s, ['_level', 'level'], 0)) : 0,
         quality: st ? n(field(s, ['_quality', 'quality'], 0)) : 0,
-        isMaxLevel: !!field(s, ['_isMaxLevel', 'isMaxLevel'], false)
+        isMaxLevel: !!field(s, ['_isMaxLevel', 'isMaxLevel'], false),
+        changeable: changeable
       };
     });
     return {
       slots: slots,
       raw: String(field(p, ['starGodSlotSequence'], '') || ''),
       power: n(field(p, ['curStarGodPower', 'starGodPower'], 0)),
-      maxPower: n(field(p, ['maxStarGodPower'], 0))
+      maxPower: n(field(p, ['maxStarGodPower'], 0)),
+      maxLevel: n(p.dictData ? field(p.dictData, ['stargodSlotMaxLevel'], 0) : 0)
     };
   }
   function readAstrolabe(p) {
@@ -135,29 +139,42 @@ SCAN_JS_TEMPLATE = r"""
     if (!a) return null;
     const chains = Array.isArray(a.chains) ? a.chains : [];
     let slots = 0, lighted = 0, twinkled = 0;
+    const senior = [];
     const outChains = chains.map((c, ci) => {
       const cs = Array.isArray(c.slots) ? c.slots : [];
       slots += cs.length;
+      const chainIndex = n(c.index != null ? c.index : ci);
       const mapped = cs.map((s, si) => {
         const isLighted = !!s.isLighted;
         const isTwinkled = !!s.isTwinkled;
+        let isSenior = cs.length >= 2 && si === cs.length - 1;
+        try {
+          const pos = s && (s.pos || {});
+          const lt = pos.locatedType || pos._locatedType || {};
+          const locId = lt.id != null ? lt.id : lt._id;
+          if (lt.isSenior || Number(locId) === 2) isSenior = true;
+        } catch (e) {}
+        const defineId = n(field(s, ['defineId', '_defineId'], 0));
         if (isLighted) lighted++;
         if (isTwinkled) twinkled++;
+        if (isSenior) senior.push({chainIndex: chainIndex, slotIndex: si, defineId: defineId,
+                                    isLighted: isLighted, isTwinkled: isTwinkled});
         return {
           index: si,
-          defineId: n(field(s, ['defineId', '_defineId'], 0)),
+          defineId: defineId,
           isLighted: isLighted,
-          isTwinkled: isTwinkled
+          isTwinkled: isTwinkled,
+          isSenior: isSenior
         };
       });
-      return { index: n(c.index || ci), slots: mapped };
+      return { index: chainIndex, slots: mapped };
     });
     return {
       chainCount: chains.length, slotCount: slots, lightedCount: lighted, twinkledCount: twinkled,
       breakthrough: !!field(p, ['hasAstrolabeBreakthrough'], false),
       canBreakthrough: !!field(p, ['isCanAstrolabeBreakthrough'], false),
       maxTwinkleCounts: n(field(p, ['astrolabeMaxTwinkleCounts'], 0)),
-      raw: String(p.petAstrolabeStr || ''), chains: outChains
+      raw: String(p.petAstrolabeStr || ''), chains: outChains, senior: senior
     };
   }
   function readSourceBeast(p) {
@@ -213,6 +230,63 @@ SCAN_JS_TEMPLATE = r"""
     });
     return { slotLength: n(pb.slotLength || slots.length), raw: String(p.petBadgeStr || ''), slots: slots };
   }
+  let equipCatalogCache = null;
+  function readEquipCatalog() {
+    if (equipCatalogCache) return equipCatalogCache;
+    const svc = SC.getService('Equipment4PetService');
+    const inv = {}, infos = {};
+    if (svc) {
+      try {
+        const arr = svc.getAllEquipmentArr() || [];
+        for (const it of arr) {
+          const id = n(it && (it.defineId || it._defineId));
+          const lv = n(it && (it.level || it._level));
+          if (!id || lv <= 0) continue;
+          const k = id + ':' + lv;
+          inv[k] = (inv[k] || 0) + 1;
+        }
+        for (const k of Object.keys(inv)) {
+          const id = n(k.split(':')[0]);
+          if (!id || infos[id]) continue;
+          let info = null;
+          try { info = svc.getEquipmentInfoByDefineId(id); } catch (e) { info = null; }
+          if (!info) continue;
+          let exclusive = false, canEquip = !!info.canEquip;
+          try { exclusive = typeof info.isExclusive === 'function' ? !!info.isExclusive() : !!info.exclusive; } catch (e) { exclusive = false; }
+          infos[id] = { defineId: id, name: String(info.name || ''), canEquip: canEquip,
+                        exclusive: exclusive, raw: info };
+        }
+      } catch (e) { out.errs.push('equipmentCatalog:' + ((e && e.message) || e)); }
+    }
+    equipCatalogCache = { svc: svc, inv: inv, infos: infos };
+    return equipCatalogCache;
+  }
+  function readEquipmentCandidates(p) {
+    const cat = readEquipCatalog();
+    const svc = cat.svc;
+    const candidates = [];
+    if (!svc) return candidates;
+    for (const key of Object.keys(cat.infos)) {
+      const info = cat.infos[key];
+      if (!info || !info.canEquip) continue;
+      let ok = true;
+      if (info.exclusive && info.raw) {
+        try { ok = typeof info.raw.validateExclusiveByRace === 'function'
+          ? !!info.raw.validateExclusiveByRace(p.dictData || {}) : false; } catch (e) { ok = false; }
+      }
+      if (!ok) continue;
+      const levels = Object.keys(cat.inv)
+        .filter((k) => n(k.split(':')[0]) === n(info.defineId) && cat.inv[k] > 0)
+        .map((k) => n(k.split(':')[1])).filter((lv) => lv > 0)
+        .sort((a, b) => b - a);
+      if (!levels.length) continue;
+      let count = 0;
+      for (const lv of levels) count += n(cat.inv[info.defineId + ':' + lv]);
+      candidates.push({ defineId: n(info.defineId), name: info.name || '',
+                        maxLevel: levels[0], levels: levels, count: count });
+    }
+    return candidates;
+  }
   function readEquipment(p) {
     const eq = p && p.petBuild && p.petBuild.pro_equipment;
     if (!eq) return null;
@@ -223,10 +297,14 @@ SCAN_JS_TEMPLATE = r"""
         equipment: e ? { id: n(e.id || e._nEquipmentId), name: String(e.name || e._sName || ''), level: n(e.level || e._nLevel) } : null
       };
     });
+    let candidates = [];
+    try { candidates = readEquipmentCandidates(p); }
+    catch (e) { out.errs.push('equipmentCandidates:' + ((e && e.message) || e)); }
     return {
       effective: eq.effective !== false,
       sequence: String(p.equipmentSlotSequence || eq.sequence || ''),
-      power: n(p.equipmentPower), maxPower: n(p.equipmentMaxPower), slots: slots
+      power: n(p.equipmentPower), maxPower: n(p.equipmentMaxPower), slots: slots,
+      candidates: candidates
     };
   }
   const add = (pet, bag) => {
