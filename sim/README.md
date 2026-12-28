@@ -16,7 +16,8 @@
 
 ## 运行与参考
 
-求解、确认、搜索参数与本地门禁命令见 [模拟器与挑战参考](../skills/aoqi-guide/references/simulation-and-challenge.md) 和 [脚本索引](../skills/aoqi-guide/references/scripts-index.md)；模型与关卡字段口径以本文件为准。自测运行 `python3 tests/test_sim.py`、`python3 tests/test_sim_solve.py` 与 `python3 tests/test_sim_solve_own_file.py`。
+求解、确认、搜索参数与本地门禁命令见 [模拟器与挑战参考](../skills/aoqi-guide/references/simulation-and-challenge.md) 和 [脚本索引](../skills/aoqi-guide/references/scripts-index.md)；模型与关卡字段口径以本文件为准。
+  自测运行 `python3 tests/test_sim.py`、`python3 tests/test_sim_solve.py` 与 `python3 tests/test_sim_solve_own_file.py`。
 
 ## 目录
 
@@ -43,88 +44,9 @@ sim/
 
 ## 模型文件怎么读
 
-`models/<sid>.json` 一只精灵一份，顶层字段：
+模型字段、触发时机、`cond` / `op` / `who` 枚举与引擎原生状态见 [模型 schema](schema.md)；本文件保留关卡格式、万化唯心规则、求解入口与模型边界。
 
-| 字段 | 说明 |
-| --- | --- |
-| `sid` / `name` / `attr` / `role` / `power` / `stats` | 图鉴身份与面板（`life/pa/pd/ma/md/speed`） |
-| `skills` | **整段技能原文**（`[{cat, name, effect}]`，照 `docs/data/spirits` 原文不改） |
-| `normal` / `super` | 普攻 / 超杀：`use`、`mult`、`targets`、`mode`、`bonus_if`、`split_total`、`no_damage`；字段展开见下方「`normal` / `super` 字段说明」。 |
-| `no_disadvantage` | 为 `true` 时攻击逆克制属性的目标伤害不减少（按 1.0 倍计） |
-| `form_skills` / `transformed_skills` | 变形态（如爆破形态）/ 通灵后的技能 |
-| `extra_action_cap` | 每大回合额外出手上限（`[二段连击]` 等给 2） |
-| `flag_death_gain` | `{"flag": "..", "name": "..", "per": N}`：阵亡者身上带该 flag 时给阵亡者方存活友军发 N 层 `name`（如[因缘果报]→[因缘之力]，每个持有者只发一次） |
-| `dragon_lord` | 可选 `true`：标记该精灵为「龙尊精灵」（[龙尊觉醒]分配[龙尊权能]的候选；不写时引擎按名称含「龙尊」或年费名识别） |
-| `triggers` | `on` 触发时点 + `cond` 条件 + `do` 效果列表 |
-| `revives` | 复活次数与比例（`[死亡复生·x%]`） |
-| `soul` | 通灵师配置：阈值 / 魂上限 / 回魂来源 / 通灵时机（`periodic_rounds` 每 N 个大回合结束周期通灵、`check_on` 指定时机通灵） |
-| `notes` | 还没写进模型的部分、默认假设 |
-| `passive_flags`（引擎派生） | 不写进 JSON；`load_models()` 按官方原文固定条款识别的共享被动标记（`standard_passive` / `primary_negative_immune` / `control_immune` / `non_direct_immune` / `immune_unstoppable` / `dragon_lord_awakening`），详见「模型边界」 |
-
-- `normal` / `super` 字段说明：普攻 / 超杀：`use` 物攻 `pa` 或魔攻 `ma`、`mult` 倍率、`targets` 目标数、`mode`：`row` 同横排 / `col` 同纵列 / `adjacent` 主目标 +
-  最近目标 / `front_each_row` 敌阵各横排站位最前的存活精灵 / `lowest_power_enemy` 敌阵战力最低者 / `all` 敌阵全部存活 / `prefer_active` 优先攻击可以行动（无无法行动）的精灵 /
-  `highest_power_enemy` 敌阵极限战力（`power`）最高者 / `enemy_last` 敌阵站位最后者（`cell` 最大）；`bonus_if`：`{"cond": {...}, "mult": N}` 超杀满足 `cond`
-  时倍率改为 N（如「若自身有[免疫]则强化至 600%」）；`split_total`：把总倍率按实际目标数均摊（如「敌阵所有精灵合计 800%」）；`no_damage`: `true` 为辅助技不造成伤害
-
-- 时机 `on`：`battle_start` / `round_start` / `before_act`（出手前，带 `target`）/ `after_act`（出手后，带 `target` / `targets`）/
-  `before_damage`（成为攻击目标时，带 `mult`/`elem`）/ `before_fatal`（本次伤害将打空生命+灵盾前，带 `attacker`/`incoming`）/ `ally_before_damage`（己阵任一精灵受击前，全队触发）/
-  `after_damaged`（受击后存活，`ctx.hp_loss` 为本次实际掉血量）/ `after_hit`（攻击命中后，`ctx.elem` 为本次属性倍率）/ `after_heal`（恢复生命值后）/ `after_transmigrate`（通灵后，`ctx.consumed` 为本次消耗的通灵之魂数）/ `after_revive`（复活后）/ `round_end`（完整回合结束）/ `on_death` / `enemy_stunned`（敌阵精灵获得无法行动时，`ctx.stunned` 为该精灵）/ `enemy_death`（敌阵精灵阵亡时，
-    `ctx.dead` 为该精灵、`ctx.killer` 为击杀者）/ `round_end_dead`（完整回合结束时对已阵亡精灵触发，用于「完整回合结束时若自身死亡则复活」）/ `ally_death`（己阵其他精灵阵亡时，`ctx.dead` 为该精灵）/ `ally_damaged`（己阵任一精灵受到攻击后，`ctx` 带 `attacker`/`defender`/`hp_loss`）/ `team_after_hit`（己阵任一精灵命中后给全阵触发，`ctx` 同 `after_hit`）/ `team_before_fatal`（己阵任一精灵本次伤害将致命前给全阵触发，
-    `ctx` 带 `attacker`/`defender`/`incoming`）/ `ally_before_act`（己阵任一精灵出手前，`ctx` 带 `actor`/`targets`/`skill`/`kind`）/ `team_act`（己阵任一精灵每次出手结束后给全阵触发，`ctx.actor` 为出手者，连击/连携/通灵出手都计）/ `immune_triggered`（受击方因[免疫]挡下攻击时给被免疫者触发，`ctx.attacker`/`ctx.mult`）/ `immune_pool_full`（己阵因免疫挡下的攻击倍率累计每满 600% 时给全阵触发）；
-    `loss_pool_full`（受击方累计失去每满 1 个生命上限的生命值触发一次，`ctx.loss` 为本次掉血）；`soul_immune_pool_full`（通灵师 `soul.immune_pool` 独立累计满阈触发，`ctx.src` 为本次触发免疫者）。`after_act` 的 `ctx` 同时带 `targets`（本次出手全部目标）；`after_hit` 的 `ctx` 带 `hp_loss`（本次命中的实际掉血量）。
-- 条件 `cond`：`round_le` / `round_ge` / `round_eq` / `kind`（只看普攻/超杀）/ `mult_gte` / `mult_le` / `elem_le` / `elem_gte` /
-  `has_shield` / `hp_below`（比例）/ `hp_gte_v` / `hp_lt_v` / `alive` / `flag_pos` / `flag_unset` /
-  `flag_gte`（`[name, v]` 或多组）/ `transformed` / `col` / `col_in`（纵列属于列表）/ `col_ne` / `team_has_sid` / `team_base_role_kinds_gte`（己阵 role 中 神攻/神平衡/神速度/神盾 的种类数）/ `actor_flag_pos` / `actor_not_self` / `actor_role_in`（`ctx.actor` 职业包含任一子串）/
-    `eff_gte_base_pct` / `eff_lt_base_pct`（自身生命值+灵盾值 ≥ / < 基础生命值上限×比例）/ `attacker_flag` / `attacker_flag_pos` / `target_lingchu_negative`（目标是否带灵初负面：dot/疗愈衰减/无法行动/超杀封印/灵力枷锁/正受伤提升）/ `defender_flag_pos` / `target_flag_pos` /
-    `dead_flag_pos` / `killer_flag_pos`（ctx.target / ctx.dead / ctx.killer 身上 flag）/ `defender_sid_in`（`ctx.defender` 的 sid 属于列表）/ `defender_hp_below` / `defender_role_in` / `defender_role_not_in`（ctx.actor / ctx.defender 身上 flag、
-    血量与职业条件）/ `consumed_soul_gte`（`after_transmigrate` 本次消耗魂数 ≥ v）/ `stage_mode`（关卡 `modes` 包含该模式，如「精英狩猎」）
-  `team_attr_kinds_gte` / `team_same_attr_others_gte` / `team_attr_count_gte`（`[attrs, n]` 己阵该属性数量）/ `team_role_count_gte`（`[role, n]`）/ `team_role_counts_gte`（`[[role, n], ...]` 多组职业数量同时满足）/ `team_roles_count_gte`（`[[role1, role2, ...], n]` 己阵 role 命中任一职业的精灵数合计 ≥ n）/
-    `row_speed_gt`（己阵同横排存活速度之和 > 敌阵同横排）/ `target_role_in` / `target_role_not_in` / `target_dead` / `any_ally_dead` / `no_ally_focus` / `hp_loss_zero`（本次受击没掉血，
-    护盾全吸收）/ `any_target_has_shield`（本次出手全部攻击目标中有任一带灵盾值）/ `super_count_eq` / `super_count_gte`（本大回合已释放超杀次数）/ `team_tag_count_gte`（`[tag, n]` 己阵带该 tags 的数量）/ `hp_full`（满血）/ `self_stunned`（自身处于无法行动）/ `target_has_dot`（目标身上有持续伤害）/
-      `target_row_count_gte`（目标所在横排敌阵存活数量 ≥ v）/ `enemy_same_row_empty`（敌阵同横排已无存活精灵）/ `enemy_same_row_count_gte`（敌阵与自身同横排的存活数量 ≥ v）/ `hp_gte_pct`（自身当前生命比例 ≥ v）/ `row_attr_kinds_gte`（与自身同横排双方存活精灵的属性种类数 ≥ v）/ `enemy_dead_max` /
-      `enemy_dead_min`（敌阵已阵亡数量 ≤ / ≥ v）/ `team_full`（己阵存活 ≥ 9）/ `round_mult_of`（当前大回合数是 v 的倍数）/ `targets_count_gte`（本次出手目标数 ≥ v）/ `stunned_same_row`（本次获无法行动的敌阵精灵与自身同横排）/ `dead_ally_count_gte`（己阵已阵亡数量 ≥ v）/ `first_power_gt`（己阵站位最前的存活精灵极限战力 > 敌阵站位最前的存活精灵）/
-      `hp_loss_zero`（`after_hit` 时本次命中未造成掉血）/ `team_role_count_lte`（`[role, n]` 己阵该职业数量 ≤ n）/ `team_act_count_eq`（己阵累计出手次数 == v）/ `all_flagholders_dead`（己阵带该 flag 的精灵全部已阵亡且至少有 1 位持有者；
-    否定用 `not_all_flagholders_dead`）/ `immune_gt`（自身免疫层数 > v）/ `defender_immune_eq`（`ctx.defender` 免疫层数 == v）/ `defender_flag_unset`（`ctx.defender` 没有该 flag）/ `acted_via_link`（本次出手由[连携]触发）/ `has_ally_named` / `ally_named_absent`（己阵有无名字含该子串的存活精灵）/
-      `once` / `once_per_round` / `per_round_max` / `per_round_actor_max`（这四个带计数副作用的条件放在最后结算：前面的纯条件全部通过才计数；
-    `per_round_actor_max: [name, n]` 按 `ctx.actor` 每大回合最多 n 次）。
-- 效果 `op`：`mod_dealt` 伤害提升、`mod_taken` 受伤降低(负)/提升(正)、`hit_mod` 按次数计数的增减伤
-  （`hits` 次后失效；`kind: taken` 挂受击者，`kind: dealt` 挂攻击者并在每次命中后扣 1 次）、`stat_add`/`stat_mul`、`shield` 灵盾、`shield_flat` 固定值灵盾、`hp_loss` 扣血、
-  `flat_dealt` [固伤提升]、`flat_taken` [固伤降低]（按倍率×100×N 从对方固伤里扣）、`attr_counter` 属性变为克制目标、`attr_set` 把 `who` 的属性改为 `v`、`true_damage` 毁灭伤害（`split: true` 时在目标横排均摊；`v_flag: [flag, k]` 按目标持有该 flag 次数×k；不属于非直接伤害，不会被标准被动降为 0）、`non_direct_damage` 预留非直接伤害（`v` 倍双攻最大值，`split` 均摊；
-    目标有「受到的非直接伤害降为0」时归 0；当前模型没有技能使用此 op，按与 `true_damage` 同口径作引擎约定，具体游戏口径待有原文样本再校准；毁灭伤害走 `true_damage`/`dot`）、`shield_src` 按来源生命上限比例给盾（
-      `base: true` 用基础生命值上限 `base_life`，不含战斗内加成）、`shield_actor_src` 按 `ctx.actor` 的基础生命值上限比例给盾、`shield_src_split` 按来源生命上限比例在 `who` 目标间均摊给盾、
-      `consume_block` 消耗[格挡之力]（点数 = 攻击倍率×100，
-    令本次受击伤害减半；攻击方有[无视格挡]时不消耗）、`crit_charge` / `crit_dmg_up` 给目标挂 1 次完整出手的[暴击蓄力]/[暴伤提升]（由 `_take_turn` 快照后清空）、`focus` 支持
-      `remove_when_shield_zero: true`（自身灵盾值归 0 时移除），`stun` 无法行动（`who` 取多个目标时用 `turns` 指定每个目标的无法行动次数，不写 `turns` 按 `n`）、`super_seal`
-      给目标叠[超杀封印]（下次出手只能放普攻并消耗 1 层）、`super_mult_add` 超杀倍率永久 +v、
-    `revive_self` 阵亡状态直接复活（`pct` 比例，`flag` 指定消耗的续命层名）、
-  `soul` 加/减通灵之魂、`counter_to_soul` 按克制伤害累计换算魂、`soul_silence` [命运渺远]、
-  `heal`、`heal_flat` 固定值回血、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
-  `immune` 免疫受击（`charges` 次数，不写按 `n`）、`dot` 持续伤害、
-  `stealth` 隐身、`form` 变形态、`flag` 计数（`total` 时在目标间轮流分配共 total 次；`cap` 可给累加值封顶）、`flag_add_mult`、`link` [连携]、`grant_revive`（带 `sid` 给该 sid 友军，不写 `sid` 时按 `who`）、`confuse` [灵力迷惑]（下次出手打自己）、`next_round_revive` [时光回溯]（下回合开始满血复活）、`next_round_heal`（`pct`：下 1 个大回合开始时目标存活则按来源生命上限比例回血、已死则复生，
-    `times` 计次）、`next_round_heal_flat`（`v`：下 1 个大回合开始时目标存活则恢复固定值生命）、`sacrifice_shield_flags`（`from_flag`/`to_flag`：献祭己阵带前者 flag 的存活友军全部当前生命值，
-      令带后者 flag 的存活友军合计获得等量灵盾，均分）、`soul_per_ally_immune`（按己阵存活中 immune 次数盾 >0 的精灵数 × `delta` 加减敌阵通灵之魂）、`marked_strike`（对 `ctx[by]`（默认 `stunned`
-      ）身上带 `flag` 标记的目标结算 `v`×双攻最大值毁灭伤害，
-    累计 `max` 次清除该标记）、`soul_drain_tag`、`break_armor`（[崩甲]：按 `add` 叠层，每层超物防/超魔防 ×0.9，最多 6 层，永久）、`flag_set`（把 `name` flag 直接赋值为 `v`）、`hunt_accumulate`（按受到带[精英]标识攻击的倍率累计，每满 `per`% 触发一次护盾与永久增伤，`times` 上限）/ `defense_shield`（按 `frac`×（超物防+超魔防）加护盾）、`hit_guard`（一次性受击守卫：`reduce` 减伤、`hits` 次数、
-    `soul_drain` 受击后降攻击方通灵之魂）、`heal_lowest_incl_dead`（令己阵生命比例最低的 `n` 位回血，阵亡者按来源 `pct` 生命上限复活）、`fiction_shield`（[虚构神力]按 `pct` 生命上限或 `hp_loss_pct` 受击掉血比例加灵盾并累计强化）、`fiction_domain_save`（[虚构领域]致命前给 `ctx.defender` 80 万灵盾并消耗 1 层）、`revive_flat`（阵亡目标原地复活并恢复 `v` 点生命，不超过生命上限）。
-- 选谁 `who`：`self` / `team` / `target` / `attacker` / `defender` / `lowest_ally`（`n` 位）/ `top_hp_ally` /
-  `lowest_ally_same_col` / `lowest_row_ally`（同横排血量最低友军，`n` 位）/ `row_ally_front`（同横排、可按 `attrs` / `role` 过滤）/ `ally_sid` / `team_attr`（按 `attrs` 过滤，不写 `n` 即全体）/
-  `allies_same_sid` / `next_role_ally` / `team_role`（按职业过滤友军）/ `team_flag`（带 `flag` 的存活友军，`order`: front/back + `n`）/ `team_flag_min`（带 `flag` 的友军中按 `by_flag` 层数升序取 `n` 位）/ `enemy_top_power_role_priority`（`roles` 优先顺序分组，组内战力降序，返回首位）/ `top_power_ally`（按战力降序，`n` 位）/ `team_tag`（带 `tags` 的友军，
-    `order`: front/back + `n`）/ `same_col_ally`（同纵列全部存活友军，含自身）/ `top_power_role_ally`（按战力降序、可按 `role` 过滤）/ `adjacent_ally`（相邻 1 位友军，优先身前格）/ `same_row_top_hp_ally`（同横排生命上限最高的友军，`n` 位）/ `ally_sid_any`（`sids` 中任一 sid 的友军）/ `lowest_hp_enemy`（当前生命值最低的敌阵精灵，`n` 位）/
-      `team_role` 支持 `order`: front/back 与 `n`/ `top_hp_enemy` / `target_row`（目标所在横排全部，
-    可带 `n` 取前 n 位、目标优先）/ `enemy_front_same_row`（同横排首位敌军）/ `enemy_same_row_ends` / `enemy_same_cell` /
-  `enemy_first`（敌阵站位最前的存活精灵）/ `enemy_prefer_unstunned`（`n` 位存活敌阵精灵，无无法行动者优先、其余按站位）/ `stunned_enemies`（处于无法行动的存活敌阵精灵；配 `true_damage` 的 `split` 在带无法行动的目标间均摊）/ `next_attr_ally`（己阵下 1 位同属性存活友军：未出手优先、速度降序）/ `actor`（ctx.actor）/
-    `enemy_front_each_row` / `targets`（本次出手全部目标）/ `target_row_top_atk`（目标横排双攻最大值最高者）/ `lowest_power_enemy`（敌阵战力最低者）/ `next_enemy`（敌阵未出手里速度最高者；
-    全出手过则取最快敌）/ `enemy_same_row_top_atk`（敌阵同横排双攻最大值最高者）/ `enemy_top_eff`（敌阵当前有效生命最高的 `n` 位，用作随机目标的确定性代理）/ `enemy_team` / `enemy_soulmaster` / `ally_same_row_or_col`（与自身同横排或同纵列的友军）/ `team_named`（`names` 子串匹配己阵存活友军）/ `ally_named`（同上，单指代用）/
-      `ally_named_any`（含已阵亡的己阵精灵）/ `front_ally_each_row`（己阵各横排站位最前的存活友军）/ `front_tag_without_flag`（己阵带 `tag` 且未持有 `flag` 的精灵中站位最前者）/ `front_each_row_team`（己阵各横排首位：己方每行最右格、
-    敌方每行最左格）/ `front_each_row_foes`（敌阵各横排首位）/ `targets_last`（本次出手目标中站位最靠后的 `n` 位）/ `last4_balance_ally`。
-- 引擎原生状态（写在 `flags` 里）：`extra_actions`（额外出手，每大回合受 `extra_action_cap` 限制）、
-  `wide_strike`（[广域打击] 目标数 +N，出手后消耗）、`回气储备`（出手前补满气势 → 第 1 回合也能超杀）、
-  `连携储备`（下 1 次出手后获得 1 次[连携]）、`form`（变形态）、`超杀封印`（下次出手超杀被改为普攻并消耗 1 层）、`焚烬封魔`（下次攻击倍率降至 100%，攻击后对本次目标结算 原倍率×100% 双攻最大值毁灭伤害）。另有按阵营的 `immune_pool`（因免疫挡下的攻击倍率累计，每满 600% 触发一次 `immune_pool_full`）。
-- [连携]：己阵精灵出手后立刻出手 1 次（每大回合全阵最多合计获得 4 次，由引擎结算）。
-- 通灵师：`role` 含「通灵」+ `soul` 配置（阈值/回魂来源）；满魂 → 灵盾（按生命上限比例）+ 立刻额外出手，并清空自身 `heal_decay`；
-  `silence_until >= round` 时（[命运渺远]）不通灵。己阵首次死亡 +2 魂由引擎统一结算；该精灵带 `轮回跃境` flag 时改为 +4 并消耗 1 层。
-  `soul` 可选字段：`soul_cap` 魂上限；`round_end_if_role_acted: {"roles": [...], "gain": N, "multi_at": 2, "gain_multi": M}` 完整回合结束按当回合出手过一次的对应职业精灵数回魂（≥ `multi_at` 位时取 `gain_multi`）；`periodic_rounds: 3` 每 3 个己阵完整回合结束触发一次通灵并消耗当前全部魂（`threshold` 仅作魂上限）；
-    `check_on: ["own_after_act", "round_end"]` 加魂时不立即通灵，改在自身首次出手后 / 己阵完整回合结束检查阈值。`after_transmigrate` 的 `ctx.consumed` 可用于「通灵时按消耗魂数分档」的条件；`immune_pool: {"threshold": 500, "soul_gain": 8}` 独立累计己阵因免疫挡下的攻击倍率，每满 `threshold`% 回 `soul_gain` 点通灵之魂（与默认 600% 的 `immune_pool_full` 事件池互不干扰）。
+## 关卡文件怎么读
 
 ### 关卡文件 `stages/m5boss.json`（第 3 大回合判负规则示例）
 
@@ -140,14 +62,17 @@ sim/
 - `enemy_panel` / `own_panel`：截图 / 归一后的面板覆盖（见下）。
 - `own_panel_mult`：`{sid: {stat: 倍率}}` 关卡专属己方面板倍率，在 `own_panel` 覆盖后、`battle_start` 团队光环前生效；只写仓库外关卡草稿，不改模型。
 - `own_pool`：可供选择的候选；`own_default`：截图里的阵。
-- `own_flags` / `enemy_flags`：开局前赋予指定 sid 精灵的初始 flag（列表或 `{flag: 层数}`），用于表示进场前已确定的赋能/形态等状态；`own_initial_vigour` / `enemy_initial_vigour`：`{sid: vigour}` 服务端日志观测的进场实际气势（优先于星神开局加成）；`rule.turn_mode`：默认 `all`（服务端 `csn` 为大回合编号、`pr` 为跨大回合累计主行动序号，回退校准按默认 all 大回合模拟，不再按 `pr` 推断 cycle）；
-  `cycle` 仅作显式可选的轮转模式（每回合双方各 1 个主行动单位，`rule.cycle_first_side` 为 `"A"` 默认或 `"B"`）；`rule.role_stat_buffs`：按显式配置放大指定职业属性（`roles`/`stats`/`mult`/`add`，可指定 `sides` 或 `side`）；`rule.stun_kill_sides`：列表中的阵营成功施加无法行动（`stun`）时立即秒杀该敌方目标（免疫无法行动者不触发）；
+- `own_flags` / `enemy_flags`：开局前赋予指定 sid 精灵的初始 flag（列表或 `{flag: 层数}`），用于表示进场前已确定的赋能/形态等状态；`own_initial_vigour` / `enemy_initial_vigour`：`{sid: vigour}`
+  服务端日志观测的进场实际气势（优先于星神开局加成）；`rule.turn_mode`：默认 `all`（服务端 `csn` 为大回合编号、`pr` 为跨大回合累计主行动序号，回退校准按默认 all 大回合模拟，不再按 `pr` 推断 cycle）；
+  `cycle` 仅作显式可选的轮转模式（每回合双方各 1 个主行动单位，`rule.cycle_first_side` 为 `"A"` 默认或 `"B"`）；`rule.role_stat_buffs`：按显式配置放大指定职业属性（`roles`/`stats`/`mult`/`add`，可指定 `sides` 或 `side`）；
+    `rule.stun_kill_sides`：列表中的阵营成功施加无法行动（`stun`）时立即秒杀该敌方目标（免疫无法行动者不触发）；
     `rule.unmodeled_effects`：官方规则中尚未建模的条款，非空时 `sim/solve.py` 返回 `incomplete_rule_model`、
   `sim/confirm.py` 不给出 `confirmed`；`modes`：关卡模式列表（如「精英狩猎」），供 `stage_mode` 条件判断。同一侧多个单位的英雄技团队光环（`stat_add`/`mod_dealt`/`mod_taken` 对 `team`）只生效一次，后续英雄单位仅执行自身效果。
 - 官方规则字段：`scripts/data/newbietraining-stages.json` 保存 `LEVEL_CONFIG.rule` 原文（`rule` 字段）；回退脚本按 `mapId/nodeId/levelIndex` 读取并清洗标签后写入关卡
   `rule.text` 与 `rule.officialRule.clauses`。`需 N 个大回合（内）击杀所有敌人/胜利` 转成 `rule.win_condition={type:"eliminate_all_within_rounds",rounds:N}` 与
   `rule.round_start_winner={"side":"B","round":N+1}`；
-  `击杀所有敌人即可获胜` 转成 `eliminate_all`；职业强化只有含明确 `%/倍` 数值时才写入 `rule.role_stat_buffs`；`我方/敌方打出无法行动效果时，秒杀对手` 写入 `rule.stun_kill_sides`（`我方`→`"A"`、`敌方`→`"B"`）；`己阵生效X通灵技时，全阵双攻+N万，双防+M万` 解析为 `rule.soul_skills_sids`（按通灵师模型名称匹配）与字典 `rule.stats_add`；其余无法转换的条款一律列入 `rule.unmodeled_effects`（同行的复合条款也会逐段审计，
+  `击杀所有敌人即可获胜` 转成 `eliminate_all`；职业强化只有含明确 `%/倍` 数值时才写入 `rule.role_stat_buffs`；`我方/敌方打出无法行动效果时，秒杀对手` 写入 `rule.stun_kill_sides`（`我方`→`"A"`、`敌方`→`"B"`）；
+    `己阵生效X通灵技时，全阵双攻+N万，双防+M万` 解析为 `rule.soul_skills_sids`（按通灵师模型名称匹配）与字典 `rule.stats_add`；其余无法转换的条款一律列入 `rule.unmodeled_effects`（同行的复合条款也会逐段审计，
   不被回合限制分支吞掉）。
 - `constraints`：通灵师带上限、上阵精灵数上限。
 - `attr_variants`：带幻元技的精灵上场时可选的属性（诺雅 321610 → 神灵 / 神暗），每个变体各算一套候选配置。
@@ -161,13 +86,17 @@ sim/
 - **非克制受击**：敌方单位受到来自己方的非克制攻击（属性倍率 ≤1.0）后，敌阵[心象] `+1`；克制攻击不增加。
 - **心象触发**：累计满 `3` 点消耗 3 点，令敌方各横排首位（每行最左格）获得 `100%` 生命上限灵盾，并令敌方随机 1 只获得[连携]与[回气储备]；随机目标的确定性代理为存活敌方中双攻最高者（同值取 cell 小者）。
 - **回合上限**：模式关卡强制在 `3` 大回合后结束（第 4 大回合开始即结束）；存活满 3 大回合或全歼敌阵均判挑战成功（`winner = "A"`）。结果额外返回 `survive_a`（己方存活数，即该场[龙之力]）与 `heart`，连续关卡通关要求累计 `survive_a ≥ 48`。
-- **敌方日志推断与面板口径**：敌方不设 `official_max` 满配假设，也不按官方推荐生成星神/星轨/元魂配置。`enemy_panel` 中已采集字段（生命/速度/攻防等）直接生效且不重复叠；回退脚本从服务端战斗日志的敌方 `maxHp` 反推生命前面板值，并按引擎伤害公式 `raw = max(0, atk - def) * mult + 0.05 * atk`（反推前修正属性克制、暴击 2 倍、格挡 0.5 倍，排除击杀截断/免疫/未命中/非正样本）对同一敌方单位的多条有效命中取中位数，反解 `pa/pd/ma/md` 写入 `enemy_panel`；
-  样本不足（少于 3 条且不满足 2 条相近）不写字段。反推方法与样本数写入关卡 `enemy_inference`，`solve.py` / `confirm.py` 的 `enemy_build` 审计列出采用字段、来源与 `unmodeled` 缺口（速度、概率属性、无样本攻防等）；概率属性只记录日志命中/暴击/格挡/未命中计数供审计，不换算为养成概率，也不补属性率。
-- **配置约定**：精英双攻/双防按规则用 `enemy_panel` 覆盖；精英生命采用游戏内面板显示原值，不做事后缩放假设；`标记` 单位先按敌方职业（通灵师/召唤师/幻元师/带转化技者）配置，实际角标以游戏内为准；各敌方模型仍保留各自 `notes` 里的未建模项。`stages/wanhua*.json` 只存关卡敌阵/规则/面板，不存我方具体布阵或通关结论。
+- **敌方日志推断与面板口径**：敌方不设 `official_max` 满配假设，也不按官方推荐生成星神/星轨/元魂配置。`enemy_panel` 中已采集字段（生命/速度/攻防等）直接生效且不重复叠；回退脚本从服务端战斗日志的敌方 `maxHp` 反推生命前面板值，并按引擎伤害公式
+  `raw = max(0, atk - def) * mult + 0.05 * atk`（反推前修正属性克制、暴击 2 倍、格挡 0.5 倍，排除击杀截断/免疫/未命中/非正样本）对同一敌方单位的多条有效命中取中位数，反解 `pa/pd/ma/md` 写入 `enemy_panel`；
+  样本不足（少于 3 条且不满足 2 条相近）不写字段。反推方法与样本数写入关卡 `enemy_inference`，`solve.py` / `confirm.py` 的 `enemy_build` 审计列出采用字段、来源与 `unmodeled` 缺口（速度、概率属性、无样本攻防等）；概率属性只记录日志命中/暴击/格挡/
+    未命中计数供审计，不换算为养成概率，也不补属性率。
+- **配置约定**：精英双攻/双防按规则用 `enemy_panel` 覆盖；精英生命采用游戏内面板显示原值，不做事后缩放假设；`标记` 单位先按敌方职业（通灵师/召唤师/幻元师/带转化技者）配置，实际角标以游戏内为准；各敌方模型仍保留各自 `notes` 里的未建模项。`stages/wanhua*.json` 只存关卡敌阵/规则/面板，
+  不存我方具体布阵或通关结论。
 
 ### 求解与确认入口
 
-- 完整命令、搜索开关（星神槽位/星轨闪耀/联合搜索/多 seed/契约配对）与本地确认门禁见 [模拟器与挑战参考](../skills/aoqi-guide/references/simulation-and-challenge.md)，逐脚本参数见 [脚本索引](../skills/aoqi-guide/references/scripts-index.md)。
+- 完整命令、搜索开关（星神槽位/星轨闪耀/联合搜索/多 seed/契约配对）与本地确认门禁见 [模拟器与挑战参考](../skills/aoqi-guide/references/simulation-and-challenge.md)，逐脚本参数见 [脚本索引](../skills/aoqi-guide/references/
+  scripts-index.md)。
 - 候选池来自 `--own/--own-file` 或关卡 `own_pool`，未建模 sid 由 `validate_pool` 拒绝；求解结果 `no_solution_found` 表示当前模型/候选池/搜索下未找到，不等于证明无解。
 - `confirm.py` 退出码：`0` 全部关卡确认通过、`3` 仍有精灵使用模型面板的暂定结果、`2` 未过关或未达存活门槛、`1` 输入/校验错误；开战前只接受 `0`。
 - 防重复计算：`--panel-file` 实际六维是唯一属性来源；面板外只接入星神开局气势/概率属性、星轨与元魂概率属性及已激活元魂专属增减伤，未接入项写入审计。

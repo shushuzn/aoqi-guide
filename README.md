@@ -51,7 +51,8 @@ Markdown 版攻略位于 `guides/`：
 | 挑战闭环、候选核验与模拟画像导出 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
 | 图鉴归档、进化配置与数据校验入口 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
 
-账号操作遵循「先预览、再确认、后写入」：默认只读，任何写接口都必须有用户明确指令或已批准任务契约；遇到顶号、掉线或异常页面立即停止；活动入口只走用户点名的具体入口，不探索式点击。逐脚本的协议、参数、写操作约束和对应测试统一维护在[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md)，`README.md` 不再重复维护长表。
+账号操作遵循「先预览、再确认、后写入」：默认只读，任何写接口都必须有用户明确指令或已批准任务契约；遇到顶号、掉线或异常页面立即停止；活动入口只走用户点名的具体入口，不探索式点击。逐脚本的协议、参数、写操作约束和对应测试统一维护在[脚本与目录索引](skills/aoqi-guide/references/
+  scripts-index.md)，`README.md` 不再重复维护长表。
 
 ### 离线战斗模拟与布阵求解
 
@@ -63,7 +64,8 @@ Markdown 版攻略位于 `guides/`：
 - **敌方配置口径**：敌方只采用关卡 `enemy_panel` 与战斗日志推断出的有效属性（`enemy_inference`），不按官方推荐/满配假设生成星神、星轨、元魂配置；日志可反推的生命、攻防写入面板并附样本数/方法，未观测字段保留模型基础值并在 `enemy_build` 审计中列出 `unmodeled` 缺口。
 - **布阵求解器**：`sim/solve.py` 在外部候选池中搜索站位与出场组合；可传入实际面板、星神、星轨、元魂、非面板效果与初始 flag，输出完整养成配置与输入文件哈希。
 - **星神配置搜索**：`--stargod-search`（默认关闭）在固定布阵上搜索非万变星神槽位重分配，校验副本不重复、万变槽固定、同精灵普通槽不重复同类星神；只模拟面板外效果，六维属性率随拆卸变化、职业限制与专用背包限制在 `unmodeled` 中列明。`--stargod-fixed` 保持原固定配置。
-- **本地确认门禁**：`sim/confirm.py` 汇总多关模拟并核对累计存活与面板覆盖；`--stargod-plan-file` 可直接读取求解器输出的星神方案重算确认，校验槽位覆盖与方案合法性，输出 `stargod_plan` 审计与最终 `star_gods`。退出码 `0` 为确认通过，`3` 为面板未齐全的临时通过，`2` 为未通过，`1` 为输入或校验错误。
+- **本地确认门禁**：`sim/confirm.py` 汇总多关模拟并核对累计存活与面板覆盖；`--stargod-plan-file` 可直接读取求解器输出的星神方案重算确认，校验槽位覆盖与方案合法性，输出 `stargod_plan` 审计与最终 `star_gods`。退出码 `0` 为确认通过，`3` 为面板未齐全的临时通过，
+  `2` 为未通过，`1` 为输入或校验错误。
 
 求解与模拟结论只在本机输出，不写入仓库，也不代表真实账号已经完成挑战；是否进入游戏执行必须另行确认。
 
@@ -96,7 +98,8 @@ pip install -r requirements-browser.txt
 pip install -r requirements-archive.txt
 ```
 
-其中 `scripts/check_data.py` 与 `scripts/export_modeled.py --check` 负责公开数据一致性，`scripts/check_repo_hygiene.py` 负责阻止账号凭据/运行结果入库，并检查文档索引、Markdown 相对链接、文档体积、CI 与忽略规则；`make docs-report` 输出文档体检明细。
+其中 `scripts/check_data.py` 与 `scripts/export_modeled.py --check` 负责公开数据一致性，`scripts/check_repo_hygiene.py` 负责阻止账号凭据/运行结果入库，并检查文档索引、Markdown 相对链接、文档体积、CI 与忽略规则；
+  `make docs-report` 输出文档体检明细。
 
 ### 模拟器最小用法
 
@@ -122,7 +125,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
     --out /tmp/confirm.json
 ```
 
-账号脚本的完整参数、接口约定与操作流程见 [skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)，模拟器字段与模型边界见 [sim/README.md](sim/README.md)。
+账号脚本的完整参数、接口约定与操作流程见 [skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)，模拟器模型 schema 见 [sim/schema.md](sim/schema.md)，关卡与模型边界见 [sim/README.md](sim/README.md)。
 
 ## 目录结构
 

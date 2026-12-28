@@ -19,8 +19,9 @@
 | `guides/*.md` | 面向玩家的攻略正文；不写工程实现和脚本参数 |
 | `skills/aoqi-guide/SKILL.md` | Agent 授权范围、硬约束、参考文档路由与推送流程；不写完整命令和实现细节 |
 | `skills/aoqi-guide/references/*.md` | 按主题维护规则与操作事实，是各自主题的唯一事实来源；不复制其他 reference 的整段说明 |
-| `skills/aoqi-guide/references/scripts-index.md` | 脚本 → 测试/入口索引与用途速查；长参数说明放在分节说明或所属主题文档，不堆成巨型表格行 |
-| `sim/README.md` | 模型 schema、关卡规则与扩展模型流程；挑战命令、回读门禁与 `simulation-and-challenge.md` 互链 |
+| `skills/aoqi-guide/references/scripts-index.md` | 轻量脚本 → 测试/入口索引与用途速查；完整参数查脚本 `--help` 或所属主题 reference |
+| `sim/README.md` | 关卡格式、万化唯心规则、求解入口与模型边界；挑战命令与 `simulation-and-challenge.md` 互链 |
+| `sim/schema.md` | 精灵模型 JSON 字段、触发/条件/`op`/`who` 枚举与引擎原生状态 schema，与 `sim/README.md` 互链 |
 | `CHANGELOG.md` | 版本变化与里程碑；不写长流水账和过程自述 |
 | `PROJECT_MANAGEMENT.md` | 项目管理、文档规范与协作流程；不写操作手册 |
 | `tests/README.md` | 测试分层、运行方式与测试主题索引 |
@@ -31,7 +32,7 @@
 - **单一事实来源**：一个事实只在一个文件维护；其他文档用相对链接引用，不复制正文。
 - **按职责落笔**：新增内容先选择唯一归属文件；新增参考文档必须在 `SKILL.md` 登记，并同步必要的索引与链接。
 - **命令与状态**：命令只保留标准入口与必要门禁，完整参数查脚本 `--help` 或所属 reference；当前状态写 `PROJECT_MANAGEMENT.md`，历史变化写 `CHANGELOG.md`，不在 README、SKILL 或 reference 重复。
-- **可读性**：普通段落和表格单元格避免超过 300 字符；过长内容拆成下方小节或归口到职责文件，不靠极端缩进或单行堆叠。
+- **可读性**：普通段落每行不超过 180 字符，表格单元格避免超过 300 字符；过长内容拆成下方小节或归口到职责文件，不靠极端缩进或单行堆叠。
 - **事实性**：只写可验证事实，禁止“按当前游戏技能描述更新”“按当前技能描述更新”“本次优化了相关逻辑”这类套话；公开文档不写账号数据、凭据、数量统计或具体通关解法。
 - **链接有效**：Markdown 相对链接必须指向仓库内存在的文件或目录；禁止指向仓库外本地路径。
 
@@ -56,8 +57,8 @@
 
 ### 文档体检
 
-- 运行 `make docs-report` 查看超过 20KB 的文档、超过 300 字符的长行和超长表格单元格明细。
-- `make check` 中的 `scripts/check_repo_hygiene.py` 校验 Markdown 相对链接、文档体积和脚本/测试索引；普通文档超过 50KB、`SKILL.md` 超过 15KB 直接阻断，超过 20KB 或 300 字符给出体检提醒。
+- 运行 `make docs-report` 查看超过 20KB 的文档、超过 180 字符的长行、跨文档重复长句以及超长表格单元格明细。
+- `make check` 中的 `scripts/check_repo_hygiene.py` 校验 Markdown 相对链接与标题锚点、参考文档模板、文档体积、脚本/测试索引；普通文档超过 50KB 或 `SKILL.md` 超过 15KB 阻断，超过 20KB、180 字符或重复长句给出体检提醒。
 - `scripts/check_data.py` 校验全部 Markdown 文档、模型 notes 与关卡说明中的过程套话。
 - 每个版本或每次文档改版运行一次 `make docs-report`；体积和长行提醒属于待整理项，新增文档不得继续增加超限项。
 
@@ -105,7 +106,7 @@
 - `python -m compileall`（脚本/模拟器/测试字节码）
 - `node --check`（静态站 JS 语法）
 - `scripts/check_data.py` 与 `scripts/export_modeled.py --check`（公开数据一致性）
-- `scripts/check_repo_hygiene.py`（敏感文件、冲突标记、Markdown 相对链接、文档体积上限、脚本/测试索引、CI 与忽略规则）
+- `scripts/check_repo_hygiene.py`（敏感文件、冲突标记、Markdown 链接/锚点、参考文档模板、文档体积上限、脚本/测试索引、CI 与忽略规则）
 - `tests/` 全量离线回归测试（不连接游戏、不读账号凭据）
 
 新增脚本或命令必须：

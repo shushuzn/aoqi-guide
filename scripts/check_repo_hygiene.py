@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 from typing import Iterable
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,10 +32,12 @@ REQUIRED_FILES = [
     "CHANGELOG.md",
     "sources.md",
     "sim/README.md",
+    "sim/schema.md",
     "skills/aoqi-guide/SKILL.md",
     "skills/aoqi-guide/references/account-operations.md",
     "skills/aoqi-guide/references/cultivation-and-scan.md",
     "skills/aoqi-guide/references/simulation-and-challenge.md",
+    "skills/aoqi-guide/references/newbietraining-challenge.md",
     "skills/aoqi-guide/references/scripts-index.md",
     "tests/README.md",
     ".github/workflows/ci.yml",
@@ -84,7 +87,7 @@ CONFLICT_END = ">>>>>>>"
 DOC_SIZE_WARN_BYTES = 20 * 1024
 DOC_SIZE_FAIL_BYTES = 50 * 1024
 SKILL_SIZE_FAIL_BYTES = 15 * 1024
-DOC_LINE_WARN_CHARS = 300
+DOC_LINE_WARN_CHARS = 180
 DOC_TABLE_CELL_WARN_CHARS = 300
 
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
@@ -333,6 +336,31 @@ def markdown_files(root: str, files: Iterable[str]) -> list[str]:
     return sorted(out)
 
 
+def heading_anchors(text: str) -> set[str]:
+    """按 GitHub 风格从 Markdown 标题生成锚点集合（支持同标题重复后缀）。"""
+    anchors: set[str] = set()
+    counts: dict[str, int] = {}
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = re.match(r"^#{1,6}\s+(.*?)\s*$", line)
+        if not match:
+            continue
+        title = re.sub(r"`([^`]*)`", r"\1", match.group(1))
+        title = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", title)
+        slug = title.strip().lower()
+        slug = re.sub(r"[^\w\s-]", "", slug)
+        slug = re.sub(r"\s+", "-", slug.strip())
+        index = counts.get(slug, 0)
+        counts[slug] = index + 1
+        anchors.add(slug if index == 0 else f"{slug}-{index}")
+    return anchors
+
+
 def relative_link_violations(root: str, files: Iterable[str]) -> list[str]:
     """校验 Markdown 相对链接与图片路径指向仓库内存在的文件或目录。"""
     out: list[str] = []
@@ -346,10 +374,11 @@ def relative_link_violations(root: str, files: Iterable[str]) -> list[str]:
             if in_fence:
                 continue
             for match in MD_LINK_RE.finditer(line):
-                target = match.group(1).strip().strip("<>")
-                if not target or target.startswith(LINK_IGNORE_PREFIXES):
+                raw_target = match.group(1).strip().strip("<>")
+                if not raw_target or raw_target.startswith(LINK_IGNORE_PREFIXES):
                     continue
-                target = target.split("#", 1)[0].split("?", 1)[0]
+                path_part, _, fragment = raw_target.partition("#")
+                target = path_part.split("?", 1)[0]
                 if not target:
                     continue
                 if target.startswith("/"):
@@ -359,6 +388,12 @@ def relative_link_violations(root: str, files: Iterable[str]) -> list[str]:
                 rel_resolved = os.path.relpath(resolved, root)
                 if rel_resolved.startswith("..") or not os.path.exists(resolved):
                     out.append(f"Markdown 链接目标不存在：{rel}:{lineno} -> {target}")
+                    continue
+                if fragment and target.endswith(".md"):
+                    expected = urllib.parse.unquote(fragment).strip().lower()
+                    anchors = heading_anchors(read_text(resolved))
+                    if expected not in anchors:
+                        out.append(f"Markdown 锚点不存在：{rel}:{lineno} -> {raw_target}")
     return out
 
 
@@ -410,6 +445,51 @@ def doc_standard_warnings(root: str, files: Iterable[str]) -> list[str]:
     return out
 
 
+def reference_template_violations(root: str, files: Iterable[str]) -> list[str]:
+    """校验 reference 文档包含标题、主文档回链与二级章节。"""
+    out: list[str] = []
+    for rel in markdown_files(root, files):
+        if not rel.startswith("skills/aoqi-guide/references/"):
+            continue
+        text = read_text(os.path.join(root, rel))
+        if not re.search(r"(?m)^# \S", text):
+            out.append(f"参考文档缺少一级标题：{rel}")
+        if "返回主文档：[SKILL.md](../SKILL.md)" not in text:
+            out.append(f"参考文档缺少主文档回链：{rel}")
+        if not re.search(r"(?m)^## \S", text):
+            out.append(f"参考文档缺少二级章节：{rel}")
+    return out
+
+
+def duplicate_doc_warnings(root: str, files: Iterable[str]) -> list[str]:
+    """报告跨文档重复出现的长句/长段落（忽略代码块、表格和标题）。"""
+    seen: dict[str, list[str]] = {}
+    for rel in markdown_files(root, files):
+        if rel.startswith("guides/"):
+            continue
+        in_fence = False
+        for line in read_text(os.path.join(root, rel)).splitlines():
+            if line.lstrip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("|", "#")):
+                continue
+            norm = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", stripped)
+            norm = re.sub(r"\s+", " ", norm)
+            if len(norm) < 60 or "http://" in norm or "https://" in norm:
+                continue
+            seen.setdefault(norm, []).append(rel)
+    out: list[str] = []
+    for norm, where in seen.items():
+        uniq = sorted(set(where))
+        if len(uniq) > 1:
+            out.append(f"跨文档重复长句：{norm[:80]}...（{', '.join(uniq)}）")
+    return out
+
+
 def check_repo(root: str = ROOT) -> list[str]:
     files = list_tracked_files(root)
     violations: list[str] = []
@@ -420,6 +500,7 @@ def check_repo(root: str = ROOT) -> list[str]:
     violations.extend(index_inventory_violations(root))
     violations.extend(readme_index_link_violations(root))
     violations.extend(relative_link_violations(root, files))
+    violations.extend(reference_template_violations(root, files))
     violations.extend(doc_standard_violations(root, files))
     return violations
 
@@ -446,21 +527,30 @@ def main(argv: list[str] | None = None) -> int:
             print(f"- {item}", file=sys.stderr)
         return 1
     warnings = doc_standard_warnings(root, files)
+    duplicates = duplicate_doc_warnings(root, files)
     if args.docs_report:
-        if warnings:
+        if warnings or duplicates:
             print("文档体检明细：")
             for item in warnings:
+                print(f"- {item}")
+            for item in duplicates:
                 print(f"- {item}")
         else:
             print("文档体检无提醒")
         return 0
-    if warnings:
+    if warnings or duplicates:
         size_count = sum(1 for item in warnings if item.startswith("文档超过"))
         line_count = len(warnings) - size_count
+        parts = [
+            f"{size_count} 个文件超过 {DOC_SIZE_WARN_BYTES // 1024}KB",
+            f"{line_count} 处超过 {DOC_LINE_WARN_CHARS} 字符",
+        ]
+        if duplicates:
+            parts.append(f"{len(duplicates)} 处跨文档重复长句")
         print(
-            f"仓库卫生检查通过（文档体检提醒：{size_count} 个文件超过 "
-            f"{DOC_SIZE_WARN_BYTES // 1024}KB，{line_count} 处超过 "
-            f"{DOC_LINE_WARN_CHARS} 字符；详情运行 make docs-report）"
+            "仓库卫生检查通过（文档体检提醒："
+            + "，".join(parts)
+            + "；详情运行 make docs-report）"
         )
     else:
         print("仓库卫生检查通过")

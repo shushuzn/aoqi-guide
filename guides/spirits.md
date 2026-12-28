@@ -2,7 +2,8 @@
 
 > 属性克制 · 职业分工 · 养成线。共 8 条。
 >
-> 资料更新至 2026-12-26（灵初时代（2025-05-30 开启），每周五版本更新）；精灵图鉴全量存档抓取于 2026-12-26。[← 返回 README](../README.md) · [在线攻略站](https://shushuzn.github.io/aoqi-guide/) · [精灵图鉴页](https://shushuzn.github.io/aoqi-guide/spirits.html)
+> 资料更新至 2026-12-26（灵初时代（2025-05-30 开启），每周五版本更新）；精灵图鉴全量存档抓取于 2026-12-26。[← 返回 README](../README.md) · [在线攻略站](https://shushuzn.github.io/aoqi-guide/) · [精灵图鉴页](https://
+> shushuzn.github.io/aoqi-guide/spirits.html)
 
 ## 速查 A：八大神属性克制速查
 
@@ -45,7 +46,8 @@
 - 截图识精灵：<https://shushuzn.github.io/aoqi-guide/scan.html> —— 上传游戏布阵 / 仓库截图，点一下或框住方形头像即可认出精灵（1305 只有头像指纹，来自 BWiki 半身像），候选点开直达图鉴；没有半身像的老精灵 / 皮肤识别不到，也不读精灵名字文字
 - 更新：`python3 scripts/archive_spirits.py`（增量抓新精灵与头图，`--refetch` 全量重抓，`--offline` 用缓存重建）；头像指纹 `python3 scripts/archive_avatars.py`（`--refetch` 重抓，`--offline` 用缓存重建）
 
-来源：官网 · 精灵大全 http://aoqi.100bt.com/jingling/daquan_list.html ；官网 · 精灵数值接口 http://service.100bt.com/aoqielf/getAll.jsonp ；BWiki · 精灵半身像 https://wiki.biligame.com/aoqi/（2026-12-26 抓取）
+来源：官网 · 精灵大全 http://aoqi.100bt.com/jingling/daquan_list.html ；官网 · 精灵数值接口 http://service.100bt.com/aoqielf/getAll.jsonp ；BWiki · 精灵半身像 https://wiki.biligame.com/aoqi/
+  （2026-12-26 抓取）
 
 ---
 

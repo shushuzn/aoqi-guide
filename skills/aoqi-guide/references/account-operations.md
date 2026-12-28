@@ -11,7 +11,8 @@
   python3 scripts/aoqi-scan.py --regen-pool
   ```
 - `aoqi-scan.py` 默认 `--need owned,pool`：只读背包 + 仓库列表并更新拥有清单/候选池，跳过仓库逐只 `viewSinglePet` 详情；`--need cards` 补昵称卡，`--need panels --panel-sids <sid,...>` 定点补抓面板，未请求的缓存域保留旧值。
-- 不确定刷新什么时用 `python3 scripts/aoqi-refresh.py --need owned,pool,panels --panel-sids 321581 --check` 查看新鲜度与最小命令；领取/选精灵前用 `scripts/aoqi-preclaim-refresh.py` 只刷新拥有身份字段（`refreshScope=["owned"]`），保留旧面板与昵称卡。
+- 不确定刷新什么时用 `python3 scripts/aoqi-refresh.py --need owned,pool,panels --panel-sids 321581 --check` 查看新鲜度与最小命令；领取/选精灵前用 `scripts/aoqi-preclaim-refresh.py` 只刷新拥有身份字段（
+  `refreshScope=["owned"]`），保留旧面板与昵称卡。
 - 账号扫描记录背包宠物的契约关系 `summonerId / summonerRaceId / summonedId`；候选池生成排除 `summonerId>0` 的契约兽，存在合法配对时本地求解/确认用 `--summon-pair` 补入并保持 7 人阵。
 - 检查保存的账号凭据用 `python3 scripts/aoqi-scan.py --check-credential`：只读校验 `.aoqi-login/account.json` 字段/权限并试换 `h5_auth_sid`，不启动浏览器、不扫描、不写缓存。
 - 已有登录页面的浏览器调试端口可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号；`--headless` 会换会话，仅用户明确允许时使用。
@@ -58,7 +59,8 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
 }
 ```
 
-- 方案必须先发给用户；只有收到用户明确确认的原话后，才用 `aoqi-op-guard.py propose` 记录候选、再 `approve --user-said "用户确认原话"` 并 `step --surface "选TA：候选名称"`。`step` 对「选TA / 确定 / 确认领取 / 兑换 / 提交」校验方案已确认且 `surface` 为具体选项名。
+- 方案必须先发给用户；只有收到用户明确确认的原话后，才用 `aoqi-op-guard.py propose` 记录候选、再 `approve --user-said "用户确认原话"` 并 `step --surface "选TA：候选名称"`。`step` 对「选TA / 确定 / 确认领取 / 兑换 / 提交」校验方案已确认且
+  `surface` 为具体选项名。
 - `aoqi-owned.json` / `aoqi-actual-panels.json` 只覆盖拥有精灵与六维面板，不含源兽/元魂/星神等级；不得用 `claim` / `nurture` 绕过 `select`，不得把攻略推荐 `rec` 当作账号当前养成；必须先点「选TA」「确定」再补方案的做法被禁止。
 - 每次进入新页面或点击新入口前都要跑 `step`；返回非 `0` 立即停止操作并汇报，不得继续点击或关闭无关页面试错。走错页面立即停止汇报，不得乱点翻页掩盖。
 - 出现“用户名在其他地方登录 / 连接被断开 / 一股神秘力量将你带出”等掉线提示时，立即停止操作，不自动重登抢号。
@@ -100,7 +102,8 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
   python3 scripts/aoqi-pet-organize.py --cdp http://127.0.0.1:9333 \
       --eras 灵初,神运 --apply --out ../aoqi-pet-organize-result.json
   ```
-- 默认目标时代 `[灵初]`、`[神运]`：把背包中非目标时代精灵经 `PetDataService.sendPet2Storage` 放回仓库，再把仓库中目标时代精灵经 `PetDataService.sendPet2Package` 取回背包；不调用 `PetWarehouseService.sendPetToPackageWithNoPanel` 自动替换满包精灵。
+- 默认目标时代 `[灵初]`、`[神运]`：把背包中非目标时代精灵经 `PetDataService.sendPet2Storage` 放回仓库，再把仓库中目标时代精灵经 `PetDataService.sendPet2Package` 取回背包；不调用
+  `PetWarehouseService.sendPetToPackageWithNoPanel` 自动替换满包精灵。
 - 背包预计数量超过容量直接拒绝，有租赁精灵直接报错停止；相邻请求约 1 秒；转移结果只写仓库外本地 JSON。
 
 ## 接口查询与调用（aoqi-api.py）
@@ -112,7 +115,8 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
   python3 scripts/aoqi-api.py describe <Service> [method]
   python3 scripts/aoqi-api.py events --namespace <XxxEvent>
   ```
-- 实时调用走 `call <Service>.<method> [参数...]` 或 `get <Service>.<property>`；事件回传方法用 `--event <事件名>`；默认经 `--cdp http://127.0.0.1:9333` 或 `AOQI_CDP` 复用登录页，`--headless` 会重新换会话并可能顶掉登录，非必要不用。
+- 实时调用走 `call <Service>.<method> [参数...]` 或 `get <Service>.<property>`；事件回传方法用 `--event <事件名>`；默认经 `--cdp http://127.0.0.1:9333` 或 `AOQI_CDP` 复用登录页，`--headless`
+  会重新换会话并可能顶掉登录，非必要不用。
 - 无头页面卡在“100% 正在加载游戏”时先看正文/加载资源与当前本地时间：夜间停服从凌晨 02:00 开始；只有正文出现“夜已经很深了 / 探险时间”或加载 `closed/closed*.mix` 才判停服；02:00 前按页面加载/会话/网络异常诊断，不直接判停服。
 - 只读查询可直接做；改变账号状态的接口（放生、转移、治疗、上阵、领取、购买、养成写操作等）必须用户点名后才可调用，只执行点名的养成项，不主动翻活动接口。
 - 批量调用相邻请求至少间隔约 1 秒，避免服务端限频导致回调超时；创建、删除、切换类操作不要拿来试探。

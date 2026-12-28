@@ -124,10 +124,16 @@ class HygieneTests(unittest.TestCase):
             with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
                 f.write("[ok](sub/doc.md) [anchor](sub/doc.md#x) [ext](https://example.com)\n")
             with open(os.path.join(td, "sub/doc.md"), "w", encoding="utf-8") as f:
-                f.write("[back](../README.md)\n")
+                f.write("## x\n\n[back](../README.md)\n")
             self.assertEqual(self.mod.relative_link_violations(td, files), [])
+            with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
+                f.write("[bad-anchor](sub/doc.md#missing)\n")
+            bad_anchor = self.mod.relative_link_violations(td, files)
+            self.assertTrue(any("锚点不存在" in x for x in bad_anchor), bad_anchor)
+            with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
+                f.write("[ok](sub/doc.md)\n")
             with open(os.path.join(td, "sub/doc.md"), "w", encoding="utf-8") as f:
-                f.write("[bad](missing.md)\n")
+                f.write("## x\n\n[bad](missing.md)\n")
             bad = self.mod.relative_link_violations(td, files)
             self.assertTrue(any("missing.md" in x for x in bad), bad)
             with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
@@ -153,7 +159,7 @@ class HygieneTests(unittest.TestCase):
                 f.write("x" * (15 * 1024 + 1))
             self.assertTrue(any("SKILL.md" in x for x in self.mod.doc_standard_violations(td, ["skills/aoqi-guide/SKILL.md"])))
             with open(os.path.join(td, "long.md"), "w", encoding="utf-8") as f:
-                f.write("x" * 301 + "\n| `a` | " + "y" * 301 + " |\n")
+                f.write("x" * 181 + "\n| `a` | " + "y" * 301 + " |\n")
             warnings2 = self.mod.doc_standard_warnings(td, ["long.md"])
             self.assertTrue(any(x.startswith("长行：long.md:1") for x in warnings2), warnings2)
             self.assertTrue(any(x.startswith("超长表格单元格：long.md:2") for x in warnings2), warnings2)
@@ -170,6 +176,32 @@ class HygieneTests(unittest.TestCase):
             with open(doc, "w", encoding="utf-8") as f:
                 f.write("禁止写“按当前技能描述更新”\n")
             self.assertEqual(cd.text_hygiene_violations(td), [])
+
+    def test_reference_template_violations(self):
+        with tempfile.TemporaryDirectory() as td:
+            ref_dir = os.path.join(td, "skills/aoqi-guide/references")
+            os.makedirs(ref_dir)
+            files = ["skills/aoqi-guide/references/a.md"]
+            p = os.path.join(td, files[0])
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("# A\n\n返回主文档：[SKILL.md](../SKILL.md)\n\n## 范围\n")
+            self.assertEqual(self.mod.reference_template_violations(td, files), [])
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("# A\n\n内容\n")
+            bad = self.mod.reference_template_violations(td, files)
+            self.assertTrue(any("主文档回链" in x for x in bad), bad)
+            self.assertTrue(any("二级章节" in x for x in bad), bad)
+
+    def test_duplicate_doc_warnings(self):
+        with tempfile.TemporaryDirectory() as td:
+            line = "重复长句" * 20 + "\n"
+            with open(os.path.join(td, "a.md"), "w", encoding="utf-8") as f:
+                f.write(line)
+            with open(os.path.join(td, "b.md"), "w", encoding="utf-8") as f:
+                f.write(line)
+            bad = self.mod.duplicate_doc_warnings(td, ["a.md", "b.md"])
+            self.assertEqual(len(bad), 1, bad)
+            self.assertTrue(any("跨文档重复长句" in x for x in bad), bad)
 
     def test_parallel_test_runner_reports_failures(self):
         import contextlib
