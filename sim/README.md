@@ -49,7 +49,7 @@ sim/
 | --- | --- |
 | `sid` / `name` / `attr` / `role` / `power` / `stats` | 图鉴身份与面板（`life/pa/pd/ma/md/speed`） |
 | `skills` | **整段技能原文**（`[{cat, name, effect}]`，照 `docs/data/spirits` 原文不改） |
-| `normal` / `super` | 普攻 / 超杀：`use` 物攻 `pa` 或魔攻 `ma`、`mult` 倍率、`targets` 目标数、`mode`：`row` 同横排 / `col` 同纵列 / `adjacent` 主目标 + 最近目标 / `front_each_row` 敌阵各横排站位最前的存活精灵 / `lowest_power_enemy` 敌阵战力最低者 / `all` 敌阵全部存活 / `prefer_active` 优先攻击可以行动（无无法行动）的精灵 / `highest_power_enemy` 敌阵极限战力（`power`）最高者 / `enemy_last` 敌阵站位最后者（`cell` 最大）；`bonus_if`：`{"cond": {...}, "mult": N}` 超杀满足 `cond` 时倍率改为 N（如「若自身有[免疫]则强化至 600%」）；`split_total`：把总倍率按实际目标数均摊（如「敌阵所有精灵合计 800%」）；`no_damage`: `true` 为辅助技不造成伤害 |
+| `normal` / `super` | 普攻 / 超杀：`use`、`mult`、`targets`、`mode`、`bonus_if`、`split_total`、`no_damage`；字段展开见下方「`normal` / `super` 字段说明」。 |
 | `no_disadvantage` | 为 `true` 时攻击逆克制属性的目标伤害不减少（按 1.0 倍计） |
 | `form_skills` / `transformed_skills` | 变形态（如爆破形态）/ 通灵后的技能 |
 | `extra_action_cap` | 每大回合额外出手上限（`[二段连击]` 等给 2） |
@@ -60,6 +60,11 @@ sim/
 | `soul` | 通灵师配置：阈值 / 魂上限 / 回魂来源 / 通灵时机（`periodic_rounds` 每 N 个大回合结束周期通灵、`check_on` 指定时机通灵） |
 | `notes` | 还没写进模型的部分、默认假设 |
 | `passive_flags`（引擎派生） | 不写进 JSON；`load_models()` 按官方原文固定条款识别的共享被动标记（`standard_passive` / `primary_negative_immune` / `control_immune` / `non_direct_immune` / `immune_unstoppable` / `dragon_lord_awakening`），详见「模型边界」 |
+
+- `normal` / `super` 字段说明：普攻 / 超杀：`use` 物攻 `pa` 或魔攻 `ma`、`mult` 倍率、`targets` 目标数、`mode`：`row` 同横排 / `col` 同纵列 / `adjacent` 主目标 +
+  最近目标 / `front_each_row` 敌阵各横排站位最前的存活精灵 / `lowest_power_enemy` 敌阵战力最低者 / `all` 敌阵全部存活 / `prefer_active` 优先攻击可以行动（无无法行动）的精灵 /
+  `highest_power_enemy` 敌阵极限战力（`power`）最高者 / `enemy_last` 敌阵站位最后者（`cell` 最大）；`bonus_if`：`{"cond": {...}, "mult": N}` 超杀满足 `cond`
+  时倍率改为 N（如「若自身有[免疫]则强化至 600%」）；`split_total`：把总倍率按实际目标数均摊（如「敌阵所有精灵合计 800%」）；`no_damage`: `true` 为辅助技不造成伤害
 
 - 时机 `on`：`battle_start` / `round_start` / `before_act`（出手前，带 `target`）/ `after_act`（出手后，带 `target` / `targets`）/
   `before_damage`（成为攻击目标时，带 `mult`/`elem`）/ `before_fatal`（本次伤害将打空生命+灵盾前，带 `attacker`/`incoming`）/ `ally_before_damage`（己阵任一精灵受击前，全队触发）/
@@ -85,14 +90,20 @@ sim/
 - 效果 `op`：`mod_dealt` 伤害提升、`mod_taken` 受伤降低(负)/提升(正)、`hit_mod` 按次数计数的增减伤
   （`hits` 次后失效；`kind: taken` 挂受击者，`kind: dealt` 挂攻击者并在每次命中后扣 1 次）、`stat_add`/`stat_mul`、`shield` 灵盾、`shield_flat` 固定值灵盾、`hp_loss` 扣血、
   `flat_dealt` [固伤提升]、`flat_taken` [固伤降低]（按倍率×100×N 从对方固伤里扣）、`attr_counter` 属性变为克制目标、`attr_set` 把 `who` 的属性改为 `v`、`true_damage` 毁灭伤害（`split: true` 时在目标横排均摊；`v_flag: [flag, k]` 按目标持有该 flag 次数×k；不属于非直接伤害，不会被标准被动降为 0）、`non_direct_damage` 预留非直接伤害（`v` 倍双攻最大值，`split` 均摊；
-    目标有「受到的非直接伤害降为0」时归 0；当前模型没有技能使用此 op，按与 `true_damage` 同口径作引擎约定，具体游戏口径待有原文样本再校准；毁灭伤害走 `true_damage`/`dot`）、`shield_src` 按来源生命上限比例给盾（`base: true` 用基础生命值上限 `base_life`，不含战斗内加成）、`shield_actor_src` 按 `ctx.actor` 的基础生命值上限比例给盾、`shield_src_split` 按来源生命上限比例在 `who` 目标间均摊给盾、`consume_block` 消耗[格挡之力]（点数 = 攻击倍率×100，
-    令本次受击伤害减半；攻击方有[无视格挡]时不消耗）、`crit_charge` / `crit_dmg_up` 给目标挂 1 次完整出手的[暴击蓄力]/[暴伤提升]（由 `_take_turn` 快照后清空）、`focus` 支持 `remove_when_shield_zero: true`（自身灵盾值归 0 时移除），`stun` 无法行动（`who` 取多个目标时用 `turns` 指定每个目标的无法行动次数，不写 `turns` 按 `n`）、`super_seal` 给目标叠[超杀封印]（下次出手只能放普攻并消耗 1 层）、`super_mult_add` 超杀倍率永久 +v、
+    目标有「受到的非直接伤害降为0」时归 0；当前模型没有技能使用此 op，按与 `true_damage` 同口径作引擎约定，具体游戏口径待有原文样本再校准；毁灭伤害走 `true_damage`/`dot`）、`shield_src` 按来源生命上限比例给盾（
+      `base: true` 用基础生命值上限 `base_life`，不含战斗内加成）、`shield_actor_src` 按 `ctx.actor` 的基础生命值上限比例给盾、`shield_src_split` 按来源生命上限比例在 `who` 目标间均摊给盾、
+      `consume_block` 消耗[格挡之力]（点数 = 攻击倍率×100，
+    令本次受击伤害减半；攻击方有[无视格挡]时不消耗）、`crit_charge` / `crit_dmg_up` 给目标挂 1 次完整出手的[暴击蓄力]/[暴伤提升]（由 `_take_turn` 快照后清空）、`focus` 支持
+      `remove_when_shield_zero: true`（自身灵盾值归 0 时移除），`stun` 无法行动（`who` 取多个目标时用 `turns` 指定每个目标的无法行动次数，不写 `turns` 按 `n`）、`super_seal`
+      给目标叠[超杀封印]（下次出手只能放普攻并消耗 1 层）、`super_mult_add` 超杀倍率永久 +v、
     `revive_self` 阵亡状态直接复活（`pct` 比例，`flag` 指定消耗的续命层名）、
   `soul` 加/减通灵之魂、`counter_to_soul` 按克制伤害累计换算魂、`soul_silence` [命运渺远]、
   `heal`、`heal_flat` 固定值回血、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
   `immune` 免疫受击（`charges` 次数，不写按 `n`）、`dot` 持续伤害、
   `stealth` 隐身、`form` 变形态、`flag` 计数（`total` 时在目标间轮流分配共 total 次；`cap` 可给累加值封顶）、`flag_add_mult`、`link` [连携]、`grant_revive`（带 `sid` 给该 sid 友军，不写 `sid` 时按 `who`）、`confuse` [灵力迷惑]（下次出手打自己）、`next_round_revive` [时光回溯]（下回合开始满血复活）、`next_round_heal`（`pct`：下 1 个大回合开始时目标存活则按来源生命上限比例回血、已死则复生，
-    `times` 计次）、`next_round_heal_flat`（`v`：下 1 个大回合开始时目标存活则恢复固定值生命）、`sacrifice_shield_flags`（`from_flag`/`to_flag`：献祭己阵带前者 flag 的存活友军全部当前生命值，令带后者 flag 的存活友军合计获得等量灵盾，均分）、`soul_per_ally_immune`（按己阵存活中 immune 次数盾 >0 的精灵数 × `delta` 加减敌阵通灵之魂）、`marked_strike`（对 `ctx[by]`（默认 `stunned`）身上带 `flag` 标记的目标结算 `v`×双攻最大值毁灭伤害，
+    `times` 计次）、`next_round_heal_flat`（`v`：下 1 个大回合开始时目标存活则恢复固定值生命）、`sacrifice_shield_flags`（`from_flag`/`to_flag`：献祭己阵带前者 flag 的存活友军全部当前生命值，
+      令带后者 flag 的存活友军合计获得等量灵盾，均分）、`soul_per_ally_immune`（按己阵存活中 immune 次数盾 >0 的精灵数 × `delta` 加减敌阵通灵之魂）、`marked_strike`（对 `ctx[by]`（默认 `stunned`
+      ）身上带 `flag` 标记的目标结算 `v`×双攻最大值毁灭伤害，
     累计 `max` 次清除该标记）、`soul_drain_tag`、`break_armor`（[崩甲]：按 `add` 叠层，每层超物防/超魔防 ×0.9，最多 6 层，永久）、`flag_set`（把 `name` flag 直接赋值为 `v`）、`hunt_accumulate`（按受到带[精英]标识攻击的倍率累计，每满 `per`% 触发一次护盾与永久增伤，`times` 上限）/ `defense_shield`（按 `frac`×（超物防+超魔防）加护盾）、`hit_guard`（一次性受击守卫：`reduce` 减伤、`hits` 次数、
     `soul_drain` 受击后降攻击方通灵之魂）、`heal_lowest_incl_dead`（令己阵生命比例最低的 `n` 位回血，阵亡者按来源 `pct` 生命上限复活）、`fiction_shield`（[虚构神力]按 `pct` 生命上限或 `hp_loss_pct` 受击掉血比例加灵盾并累计强化）、`fiction_domain_save`（[虚构领域]致命前给 `ctx.defender` 80 万灵盾并消耗 1 层）、`revive_flat`（阵亡目标原地复活并恢复 `v` 点生命，不超过生命上限）。
 - 选谁 `who`：`self` / `team` / `target` / `attacker` / `defender` / `lowest_ally`（`n` 位）/ `top_hp_ally` /
@@ -133,7 +144,9 @@ sim/
   `cycle` 仅作显式可选的轮转模式（每回合双方各 1 个主行动单位，`rule.cycle_first_side` 为 `"A"` 默认或 `"B"`）；`rule.role_stat_buffs`：按显式配置放大指定职业属性（`roles`/`stats`/`mult`/`add`，可指定 `sides` 或 `side`）；`rule.stun_kill_sides`：列表中的阵营成功施加无法行动（`stun`）时立即秒杀该敌方目标（免疫无法行动者不触发）；
     `rule.unmodeled_effects`：官方规则中尚未建模的条款，非空时 `sim/solve.py` 返回 `incomplete_rule_model`、
   `sim/confirm.py` 不给出 `confirmed`；`modes`：关卡模式列表（如「精英狩猎」），供 `stage_mode` 条件判断。同一侧多个单位的英雄技团队光环（`stat_add`/`mod_dealt`/`mod_taken` 对 `team`）只生效一次，后续英雄单位仅执行自身效果。
-- 官方规则字段：`scripts/data/newbietraining-stages.json` 保存 `LEVEL_CONFIG.rule` 原文（`rule` 字段）；回退脚本按 `mapId/nodeId/levelIndex` 读取并清洗标签后写入关卡 `rule.text` 与 `rule.officialRule.clauses`。`需 N 个大回合（内）击杀所有敌人/胜利` 转成 `rule.win_condition={type:"eliminate_all_within_rounds",rounds:N}` 与 `rule.round_start_winner={"side":"B","round":N+1}`；
+- 官方规则字段：`scripts/data/newbietraining-stages.json` 保存 `LEVEL_CONFIG.rule` 原文（`rule` 字段）；回退脚本按 `mapId/nodeId/levelIndex` 读取并清洗标签后写入关卡
+  `rule.text` 与 `rule.officialRule.clauses`。`需 N 个大回合（内）击杀所有敌人/胜利` 转成 `rule.win_condition={type:"eliminate_all_within_rounds",rounds:N}` 与
+  `rule.round_start_winner={"side":"B","round":N+1}`；
   `击杀所有敌人即可获胜` 转成 `eliminate_all`；职业强化只有含明确 `%/倍` 数值时才写入 `rule.role_stat_buffs`；`我方/敌方打出无法行动效果时，秒杀对手` 写入 `rule.stun_kill_sides`（`我方`→`"A"`、`敌方`→`"B"`）；`己阵生效X通灵技时，全阵双攻+N万，双防+M万` 解析为 `rule.soul_skills_sids`（按通灵师模型名称匹配）与字典 `rule.stats_add`；其余无法转换的条款一律列入 `rule.unmodeled_effects`（同行的复合条款也会逐段审计，
   不被回合限制分支吞掉）。
 - `constraints`：通灵师带上限、上阵精灵数上限。
@@ -167,16 +180,31 @@ sim/
 | 伤害公式 | `伤害 = 倍率 × (攻 − 防) + 5% 攻`，再 × 克制(1.5/1/0.5) × (1+伤害提升) × (1−受伤降低)；显式必暴时再 ×(2.0+暴伤提升)。倍率/加成叠乘。来源见 `sources.md` 的 B 站数值帖（神运口径，灵初沿用） |
 | 随机 | 面板外概率属性按固定种子掷骰：暴击率/防暴率、闪避率/命中率、格挡率/破击率差额截断到 `[0,1]`；暴击按 `2.0+暴伤提升` 倍、闪避使本次攻击落空、格挡使本次伤害减半。`--battle-seed` 默认 `1`，同种子同输入可复现；显式 `[暴击蓄力·100%]` 必暴且不被防暴率抵消；`[格挡之力]` 仍按消耗点数确定性减伤 50% |
 | 气势 | 基础起始 50；默认 `all` 模式下第 1 大回合普攻、第 2 大回合起每大回合超杀；`cycle` 模式下每个单位首次主行动按初始气势判定（之后主行动超杀），但标准被动/原文含「大回合开始时（自身）恢复满气势（第1大回合除外）」的精灵从第 2 大回合起首次主行动按满气势超杀。关卡 `own_initial_vigour` / `enemy_initial_vigour` 优先于星神计算；无该字段时带[回气储备]首回合超杀，星神「气吞山河」+50 / 「气贯星河」+80 按 `--stargod-file` 计入；神攻需 150 其余需 100 |
-| 灵初标准被动 | `load_models()` 按官方原文固定条款派生 `passive_flags`（不自动抽数值）：显式完整展开句「免疫初级负面效果、控制技，受到的非直接伤害降为0」或「拥有[灵初被动]」→ `standard_passive`；原文含「大回合开始时（自身）恢复满气势」→ `round_start_full_vigour`（`cycle` 模式第 2 大回合起首次主行动按满气势超杀；仅写 `拥有[灵初被动]` 未展开该句的模型不派生，按日志实测开场动作）；另记录 `primary_negative_immune`/`control_immune`/`non_direct_immune` 与显式「免疫无法行动效果」→ `immune_unstoppable`、含[龙尊觉醒]→ `dragon_lord_awakening`。标准被动对旧式初级负面/控制技仅保留标记（当前模型没有此类效果来源，未做行为拦截），不免疫灵初负面/高级负面（[灵力枷锁]等 `stun`、[灵力迷惑]、[超杀封印]、[受伤提升]、[疗愈衰减]、[强化消除]、[崩甲]等）与毁灭伤害（`true_damage`/`dot`）；`non_direct_damage` 才会被「非直接伤害降为0」免疫。原文明确免疫无法行动的精灵（如 318778/318786/316481）由 `immune_unstoppable` 屏蔽 `stun`。早期模型 `notes` 里「免疫初级负面/控制/非直接伤害降0/气势机制未建模」是当时单模型未手写时的记录，现在由引擎统一基线处理，边界以本表为准 |
+| 灵初标准被动 | `load_models()` 按官方原文固定条款派生 `passive_flags`（不自动抽数值）；派生标记、免疫边界与例外见下方「模型边界补充说明」。 |
 | 出手顺序 | 默认 `all`：每大回合所有存活单位按站位顺序（cell）交替行动 1 次；服务端 `csn` 是大回合编号、`pr` 是跨大回合累计主行动序号，回退校准不按 `pr` 推断 cycle；关卡显式 `rule.turn_mode="cycle"` 才按站位轮转，每大回合双方各 1 个主行动单位，死亡/不可选中跳过，额外出手/连携/通灵在该主行动内立即结算，`rule.cycle_first_side`（`"A"` 默认/`"B"`）指定每回合先手 |
 | 目标策略 | 默认「血最少优先」（`--policy kill`），另有 `threat`（打攻最高）/ `soul`（先打通灵师）/ `random`（按固定种子在存活敌阵中随机选目标）/ `column`（服务端日志口径：无特殊索敌模式的单体攻击优先同列最前，同列无存活目标时按固定种子随机存活目标） |
 | 面板 | 己方：`--panel-file` 覆盖实际六维（含星神等属性养成）；敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成），攻防截图没给，用图鉴极限属性 |
-| 星神与其它养成 | 属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势与概率属性由 `sim/stargod.py` + `--stargod-file` 按官方等级表接入；星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，按 `--battle-seed` 固定种子掷骰；元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维。敌方只采用 `enemy_panel` 与战斗日志推断写入的字段（`enemy_inference` 记录方法与样本数），未观测字段保留模型基础值并在 `enemy_build` 审计列出 `unmodeled`；不再按官方推荐/满配假设叠星神、星轨、元魂属性；抵抗/强化之力、无属性特殊触发文本、天煞孤星、源兽/天赋双星等缺精确数值的效果未纳入模拟 |
+| 星神与其它养成 | 属性加成全部由实际面板承载、不重复加；敌方只采用 `enemy_panel` 与战斗日志推断字段，未观测字段列入 `enemy_build.unmodeled`；完整口径见下方「模型边界补充说明」。 |
 | 神运生命归一 | 神运时代图鉴 life 比灵初小 10 倍（22 万 vs 220 万）→ 神运精灵（奈非利塔/龙神/炼金/哆啦）生命 ×10 |
 | 连续出手 | 技能可写 `hits: N`（如「连续出手 3 次」），一次出手内重复结算 N 次命中、每次命中前按目标策略重新选目标；[连携储备] 在下一次出手后转为[连携]立刻额外出手 1 次（每大回合全阵合计上限 4 次） |
 | 未建模项 | 逐只写在各自模型文件的 `notes` 里（例如概率项、契约召唤、[星月同辉] 等） |
 | 龙尊觉醒 | 战斗开始前对己阵有 `dragon_lord_awakening` 被动的阵营，按龙尊精灵（`dragon_lord: true` 或名称含龙尊/年费名）的极限战力 `power` 取前 2 名赋 `[龙尊权能]` flag |
 | 极限 | 回合上限在 solve 里放宽；双方都活着算平局（按血量差给分） |
+
+### 模型边界补充说明
+
+- 灵初标准被动：`load_models()` 按官方原文固定条款派生 `passive_flags`（不自动抽数值）：显式完整展开句「免疫初级负面效果、控制技，受到的非直接伤害降为0」或「拥有[灵初被动]」→ `standard_passive`；
+  原文含「大回合开始时（自身）恢复满气势」→ `round_start_full_vigour`（`cycle` 模式第 2 大回合起首次主行动按满气势超杀；仅写 `拥有[灵初被动]` 未展开该句的模型不派生，按日志实测开场动作）；另记录
+  `primary_negative_immune`/`control_immune`/`non_direct_immune` 与显式「免疫无法行动效果」→ `immune_unstoppable`、含[龙尊觉醒]→
+  `dragon_lord_awakening`。标准被动对旧式初级负面/控制技仅保留标记（当前模型没有此类效果来源，未做行为拦截），不免疫灵初负面/高级负面（[灵力枷锁]等 `stun`
+  、[灵力迷惑]、[超杀封印]、[受伤提升]、[疗愈衰减]、[强化消除]、[崩甲]等）与毁灭伤害（`true_damage`/`dot`）；`non_direct_damage` 才会被「非直接伤害降为0」免疫。原文明确免疫无法行动的精灵（如
+  318778/318786/316481）由 `immune_unstoppable` 屏蔽 `stun`。早期模型 `notes` 里「免疫初级负面/控制/非直接伤害降0/气势机制未建模」是当时单模型未手写时的记录，现在由引擎统一基线处理，边界以本表为准
+
+- 星神与其它养成口径：属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势与概率属性由 `sim/stargod.py` + `--stargod-file` 按官方等级表接入；
+  星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，按 `--battle-seed` 固定种子掷骰；
+  元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维。敌方只采用 `enemy_panel` 与战斗日志推断写入的字段（`enemy_inference` 记录方法与样本数），未观测字段保留模型基础值并在
+  `enemy_build` 审计列出 `unmodeled`；不再按官方推荐/满配假设叠星神、星轨、元魂属性；抵抗/强化之力、无属性特殊触发文本、天煞孤星、源兽/天赋双星等缺精确数值的效果未纳入模拟
+
 
 ## 加一只新精灵 / 新关卡
 

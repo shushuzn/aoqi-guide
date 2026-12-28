@@ -19,16 +19,24 @@
 1. 先读相关代码、模型、关卡、`sim/README.md` 与现有测试，按已有 op/flag 风格做最小扩展。
 2. 新规则必须补 `tests/test_sim.py` 回归用例（如模式规则、光环唯一性、存活判定等），并同步 `sim/README.md`。
 3. 求解器/确认目标必须按关卡规则结算；万化唯心/精英狩猎按存活数（[龙之力]）打分，不沿用普通关卡的击杀评分。
-4. 模拟引擎校准无需用户单独下达“改进”命令：依据服务端战斗日志/技能原文发现引擎或回退偏差时，直接修改 `sim/engine.py`/相关模型/测试/文档并提交推送；但不得借此发送兑换、领取、培养或挑战写请求。关卡可选 `rule.turn_mode`：默认 `all` 为全部单位每大回合按站位各行动一次（服务端 `csn` 是大回合编号、`pr` 是跨大回合累计主行动序号，`all` 与真实主队列一致）；`cycle` 仅作显式可选的轮转模式（双方每大回合各 1 个主行动单位，额外出手/连携/通灵在该主行动内立即结算，`rule.cycle_first_side`（`"A"` 默认或 `"B"`）指定每回合先手），
+4. 模拟引擎校准无需用户单独下达“改进”命令：依据服务端战斗日志/技能原文发现引擎或回退偏差时，直接修改 `sim/engine.py`/相关模型/测试/文档并提交推送；但不得借此发送兑换、领取、培养或挑战写请求。关卡可选 `rule.turn_mode`：默认 `all`
+   为全部单位每大回合按站位各行动一次（服务端 `csn` 是大回合编号、`pr` 是跨大回合累计主行动序号，`all` 与真实主队列一致）；`cycle` 仅作显式可选的轮转模式（双方每大回合各 1 个主行动单位，额外出手/连携/通灵在该主行动内立即结算，
+   `rule.cycle_first_side`（`"A"` 默认或 `"B"`）指定每回合先手），
    回退校准不得按 `pr` 推断 cycle；普通索敌按服务端日志用 `--policy column`（同列最前优先，同列无目标随机）校准，`sim/confirm.py` 与 `sim/solve.py` 均支持 `--policy column`。关卡 `own_initial_vigour` / `enemy_initial_vigour`（`{sid: vigour}`）来自日志实际进场气势，优先于星神开局加成；`cycle` 下每个单位首次主行动按初始气势判定普攻/超杀，之后主行动默认超杀；
    引擎 `Battle.action_trace` 记录每次主行动的 `round/side/cell/sid/name/kind`（额外连击/通灵出手不写入主行动序列），供战报回放门禁核对。
 5. 求解输出必须带完整养成配置：`solve.py` 输出 `profile`（输入文件哈希）、`battle_seed` 与 `results[].star_gods`（每只上场精灵的星神槽位、等级、已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；`confirm.py` 支持 `--astrolabe-file/--yuanhun-file/--effects-file/--battle-seed` 并在汇总结果中给出 `battle_seed` 与每关配置。
    `--stargod-search`（默认关闭，`--stargod-fixed` 保持原固定配置）在固定布阵上局部搜索非万变星神槽位重分配：副本来自 `--stargod-file` 全部 sid（含未上阵精灵）、不可重复分配、万变槽固定、同一精灵普通槽不重复同类星神；结果输出 `stargod_search` / `results[].stargod_search` 审计与最终 `star_gods`；`--stargod-max-steps` 默认 6，`--stargod-eval-budget` 默认 800 种不同效果配置。
    只模拟面板外效果，六维属性率随拆卸变化、职业限制/专用背包限制未建模，须按审计逐槽核对；本地可用 `confirm.py --stargod-file ... --stargod-plan-file <solve输出>`（支持 `--stargod-plan-index`）直接按方案重算确认，脚本会校验槽位覆盖/副本唯一/同类约束并输出 `stages[].stargod_plan` 审计；实际在游戏里重配后仍需重新导出 profile 再跑 `confirm.py` 做最终确认。
-   `--astrolabe-search`（默认关闭，`--astrolabe-fixed` 保持原配置）在固定布阵（及其星神方案）上搜索星轨闪耀选择：候选来自新版 `astrolabe.json.candidates`（每条链已点亮资深星迹，链不重复、选择数不超过 `maxTwinkleCount`），只重算面板外概率属性，替换 `effects.json` 中原 `astrolabe` 来源 chance 并保留元魂等阶/专属 chance/mods，避免重复叠加；`--astrolabe-max-steps` 默认 6、`--astrolabe-eval-budget` 默认 800、
+   `--astrolabe-search`（默认关闭，`--astrolabe-fixed` 保持原配置）在固定布阵（及其星神方案）上搜索星轨闪耀选择：候选来自新版 `astrolabe.json.candidates`（每条链已点亮资深星迹，链不重复、选择数不超过
+     `maxTwinkleCount`），只重算面板外概率属性，替换 `effects.json` 中原 `astrolabe` 来源 chance 并保留元魂等阶/专属 chance/mods，避免重复叠加；`--astrolabe-max-steps` 默认 6、
+     `--astrolabe-eval-budget` 默认 800、
    `--astrolabe-top-k` 默认 1；结果输出 `astrolabe_search` / `results[].astrolabe_search` 审计与最终 `astrolabe`；`confirm.py --astrolabe-file ... --effects-file ... --astrolabe-plan-file <solve输出>` 可校验方案并重算确认。**同时开启 `--stargod-search` 与 `--astrolabe-search`** 时走交替坐标搜索：每轮先固定当前星轨优化星神、再固定当前星神优化星轨，
-   直到整轮不再严格提升、达到 `--joint-max-rounds`（默认 2）或 `--joint-eval-budget`（默认 1600 场合计）即停；输出顶层 `joint_search`、`results[].joint_loadout` 与最终双方案，`confirm.py` 可同时传 `--stargod-plan-file` 与 `--astrolabe-plan-file` 联合重算并输出双审计。**最终候选多 seed 复评**：`--battle-seeds 1,2,3 --seed-top-k 3` 对排前最终方案按多 seed 重跑（`--seed-jobs N` 控制多进程并行复评，
-   默认 `min(4, 任务数)`，`1` 为顺序；`sim/confirm.py` 的 `--battle-seeds ... --jobs N` 同样在单进程内并行各 seed，输出 `seed_jobs` 与每关 `seed_sweep` 的 `clearedCount/winCount/clearedAll/surviveMin/surviveBySeed/results`；fork 进程池通过 initializer 每个 worker 只传一次共享上下文（`solve.py` 含 `rules/stage/enemy/policy/max_rounds/星神与星轨搜索空间/候选方案`，
+   直到整轮不再严格提升、达到 `--joint-max-rounds`（默认 2）或 `--joint-eval-budget`（默认 1600 场合计）即停；输出顶层 `joint_search`、`results[].joint_loadout` 与最终双方案，
+     `confirm.py` 可同时传 `--stargod-plan-file` 与 `--astrolabe-plan-file` 联合重算并输出双审计。**最终候选多 seed 复评**：`--battle-seeds 1,2,3 --seed-top-k 3`
+     对排前最终方案按多 seed 重跑（`--seed-jobs N` 控制多进程并行复评，
+   默认 `min(4, 任务数)`，`1` 为顺序；`sim/confirm.py` 的 `--battle-seeds ... --jobs N` 同样在单进程内并行各 seed，输出 `seed_jobs` 与每关 `seed_sweep` 的
+     `clearedCount/winCount/clearedAll/surviveMin/surviveBySeed/results`；fork 进程池通过 initializer 每个 worker 只传一次共享上下文（`solve.py` 含
+     `rules/stage/enemy/policy/max_rounds/星神与星轨搜索空间/候选方案`，
    `confirm.py` 含 `rules/panels/flags/max_rounds/policy` 与各关 `stage/lineup/stargods/effects`），任务列表只携带候选索引或关卡 sid 与 seed，顺序与非 fork 路径仍在任务内传完整参数），`results[].seed_sweep` 记录每个 seed 摘要与 `aggregate`（胜场/均分/最低分/平均伤害/稳健键），按 `winCount > scoreMin > scoreMean > damageMean > -heartMean` 排序；
    启用复评后只有全部复评 seed 都同时满足胜利与存活门槛才判 `solved`，部分 seed 达标或仅获胜但存活不足会在 `verdict_note` 明确标注；`solve.py` 的存活门槛与 `confirm.py` 对齐：默认取关卡 `rule.pass_survive_num`（累计[龙之力]类关卡单关求解也按该累计门槛判定，不会把单关获胜直接判 solved），可用 `--threshold N` 覆盖、`0` 只看胜负，输出 `survive_threshold`/`threshold_source`。
    元魂等阶/专属 jobId/jobLevel 绑定账号与精灵，当前保持固定输入（结果中 `yuanhunSearch.mode=fixed`），不宣称跨系统联合全局最优；星轨/星神的非概率文本、六维属性变化与未点亮星迹写入审计、不臆造。
@@ -117,12 +125,16 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 
 ### 逐梦之途挑战失败后的本地模拟回退
 
-- 直接单次实战（`--op challenge` / `challenge-boss` / `try-use-pass --apply`）响应 `br.win != 0` 时，`scripts/aoqi-newbietraining.py` 自动执行回退准备：按挑战前 `before` 状态（`curm/curn/ps`）与 `newbietraining-stages.json` 生成 `stopContext`（含 `levelIndex/enemyTeamId/stageId`），把失败场次 `br` 落盘到仓库外（`--battle-log-dir` 或输出文件同级 `<stem>-battlelogs/`），
+- 直接单次实战（`--op challenge` / `challenge-boss` / `try-use-pass --apply`）响应 `br.win != 0` 时，`scripts/aoqi-newbietraining.py` 自动执行回退准备：按挑战前
+  `before` 状态（`curm/curn/ps`）与 `newbietraining-stages.json` 生成 `stopContext`（含 `levelIndex/enemyTeamId/stageId`），把失败场次 `br` 落盘到仓库外（
+  `--battle-log-dir` 或输出文件同级 `<stem>-battlelogs/`），
   在同一只读会话查询敌方队伍 JSON，并把临时结果写入仓库外后调用 `scripts/aoqi-newbietraining-fallback.py`；`--fallback-mode background|sync|none` 控制回退方式：默认 `background` 用独立会话后台启动回退并写 `<fallbackOut>.log`，失败结果与战报落盘后立即退出（`fallback.status=running/pid/logPath`），不再被外层超时拖住；`sync` 保留旧同步阻塞，`none` 跳过；
   全程向 stderr 输出 `[progress +Xs]`。结果 JSON 写 `battleLost=true`、`stopReason=battle-lost`、`stopContext`、`battleLogPath`、`enemyTeamPath`、`steps` 与 `fallback`（状态/输出路径/`sim`）。回退只读本地数据，本身不发送新的挑战请求；但回退完成不是流程终点：按主 SKILL「挑战失败不得停止」，必须立即用背包内可上阵候选池（`bag=pack`，禁止直接用含仓库/租赁精灵的全量池；
   普通池排除 `summonerId>0` 契约兽，但背包存在合法契约配对时必须用 `--summon-pair 召唤师sid:契约兽sid` 把契约兽补入并求 7 位阵，禁止只出 6 人阵）在仓库外求解、运行多 seed `sim/confirm.py` 确认、把 sid 映射为背包实例 id 并 `set-formation` 回读校验后再次发起挑战；再次失败继续同一流程，直到通关；缺模型时必须按官方技能原文逐只整段补充建模、补测试并导出 `modeled-sids.json` 后重新求解，缺面板时补齐/刷新面板，均不得作为停止理由；
   只有本地无解、掉线、停服、凭据失效或用户明确打断等硬阻塞才停止。不得停在“已进入本地模拟”，不得等待用户再次下达“继续挑战”。
-- `scripts/aoqi-newbietraining.py auto-challenge --battle-log-dir <仓库外目录>` 会把每场实战回包中的服务端 `br` 落盘为逐回合日志（`battle-<seq>-<bi>.json`，保留 `raw` 与回合摘要；活动 `br.fr` 为分段列表时合并各段 `rl` 计算回合）。战斗失败步骤在结果中记录 `battleLogPath` / `battleLogSummary`，停止时在 `stopContext` 记录 `mapId/nodeId/nodeName/levelIndex/levelType/typeParams/enemyTeamId/stageId`。
+- `scripts/aoqi-newbietraining.py auto-challenge --battle-log-dir <仓库外目录>` 会把每场实战回包中的服务端 `br` 落盘为逐回合日志（`battle-<seq>-<bi>.json`，保留 `raw`
+  与回合摘要；活动 `br.fr` 为分段列表时合并各段 `rl` 计算回合）。战斗失败步骤在结果中记录 `battleLogPath` / `battleLogSummary`，停止时在 `stopContext` 记录
+  `mapId/nodeId/nodeName/levelIndex/levelType/typeParams/enemyTeamId/stageId`。
 - 直接单次挑战失败（`br.win != 0`）或启发式候选全部失败（`stopReason=battle-lost`）后必须运行 `scripts/aoqi-newbietraining-fallback.py`，它只读本地结果/敌队/日志，不连接游戏：
 
   ```bash
@@ -132,12 +144,16 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
       --out ../aoqi-newbietraining-fallback.json
   ```
 
-  - 优先读取已有 `sim/stages/<stageId>.json`，并用服务端日志校准敌方生命、双方初始气势（`enemy_initial_vigour` / `own_initial_vigour`）并删除旧的 `enemy_stargod_mode` 字段（不覆盖日志未观测的攻防字段）；校准同时按战斗日志伤害反推 `enemy_panel.pa/pd/ma/md`（每单位至少 3 条有效命中取中位数，2 条时仅当两者相差 ≤35% 取均值；按属性克制/暴击/格挡修正，排除击杀截断/免疫/未命中/非正样本），写入 `enemy_inference` 审计与 `calibrationDiffs`；
+  - 优先读取已有 `sim/stages/<stageId>.json`，并用服务端日志校准敌方生命、双方初始气势（`enemy_initial_vigour` / `own_initial_vigour`）并删除旧的 `enemy_stargod_mode`
+    字段（不覆盖日志未观测的攻防字段）；校准同时按战斗日志伤害反推 `enemy_panel.pa/pd/ma/md`（每单位至少 3 条有效命中取中位数，2 条时仅当两者相差 ≤35% 取均值；按属性克制/暴击/格挡修正，排除击杀截断/免疫/未命中/非正样本），写入
+    `enemy_inference` 审计与 `calibrationDiffs`；
     未达到样本门槛的字段保留模型基础值并列入 `unmodeled`；旧关卡里的 `rule.turn_mode="cycle"`/`rule.cycle_first_side` 会改回 `turn_mode="all"` 并移除 `cycle_first_side`，随后合并官方关卡规则；敌方生命校准后还会按引擎 `battle_start` 实际 `max_hp` 反推 `enemy_panel.life`：服务端 `br` 的 `maxHp` 已含英雄技光环（如 +50000）与模型自带生命倍率，脚本通过探测引擎对该单位 `panel.life` 的线性响应求真正前面板值，
     避免把战后 `maxHp` 直接写入面板导致光环/倍率重复叠加；
   - 本地关卡缺失时，用敌方队伍 `pose` 生成仓库外 `<stageId>.stage.json` 草稿：站位按 `cell = slot - 1`，敌方生命取服务端 `br.or.team[1]...cts[].maxHp`，初始气势按日志双方 `cts[].vigour` 写入 `own_initial_vigour` / `enemy_initial_vigour`（敌方 `vigour >= 100` 或 `vigour < 100` 但日志首次动作超杀时写入 `[回气储备]=1`），缺少敌方队伍 JSON 时从服务端战报 `or.team[1]` 快照恢复站位；
     敌方模型优先按 `raceId` 同名模型文件解析、关卡条目写入 `raceId`，模型声明 `contract_owner_raceId` 且日志出现伴随单位时写入 `enemy_contracts`，写入 `rule.turn_mode="all"`（旧草稿里的 `cycle`/`cycle_first_side` 在保存前改回并移除）；草稿生成后同样按战斗日志伤害反推敌方攻防面板并写入 `enemy_inference`，不写 `enemy_stargod_mode`；
-    并按 `mapId/nodeId/levelIndex` 从 `scripts/data/newbietraining-stages.json` 的官方 `LEVEL_CONFIG.rule` 写入 `rule.text`/`rule.officialRule`：`需N个大回合（内）击杀所有敌人或胜利` 转 `rule.win_condition` 与 `rule.round_start_winner={"side":"B","round":N+1}`，`击杀所有敌人即可获胜` 转 `eliminate_all`，职业强化仅有明确 `%/倍` 数值时写入 `rule.role_stat_buffs`，
+    并按 `mapId/nodeId/levelIndex` 从 `scripts/data/newbietraining-stages.json` 的官方 `LEVEL_CONFIG.rule` 写入 `rule.text`/`rule.officialRule`：
+      `需N个大回合（内）击杀所有敌人或胜利` 转 `rule.win_condition` 与 `rule.round_start_winner={"side":"B","round":N+1}`，`击杀所有敌人即可获胜` 转 `eliminate_all`，职业强化仅有明确
+      `%/倍` 数值时写入 `rule.role_stat_buffs`，
     `我方/敌方打出无法行动效果时，秒杀对手` 写入 `rule.stun_kill_sides`，`己阵生效X通灵技时，全阵双攻+N万，双防+M万` 解析为 `rule.soul_skills_sids` 与按属性字典 `rule.stats_add`（引擎在 `battle_start` 后对满足通灵师条件的己阵生效），其余未建模条款（如“神平衡职业双攻和双防大幅提升”无倍率）全部写入 `rule.unmodeled_effects`，同行复合条款逐段审计；
       回退求解默认传 `--policy column`，`--summon-pair 召唤师模型sid:契约兽模型sid` 可透传 `sim/solve.py` 并自动把普通位上阵数 +1（用于 7 位契约阵）；
     其余规则字段不臆造并在 `calibrationDiffs` 记录来源；
@@ -150,8 +166,12 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
   `[progress +Xs]` 进度，结果 JSON 记录 `battleAttempts`（直接挑战）或 `battle-retry` 步骤（auto-challenge / 闭环）与 `sameLineupTries`；
   中途获胜立即停止，刷满 10 次仍失败才切换下一候选阵、进入失败回退/校准换阵或判定 `battle-lost`。回包无 `br` 的未结算重试仍由 `--battle-retry-limit` 单独控制，不混入同阵刷关次数。闭环刷满后必须先读官方通用挑战攻略（见下条），只有无可用官方攻略时才进入本地校准/求解。
 - **官方通用挑战攻略读取（`normalchallengestrategies` / XT `1036_1`）**：`scripts/aoqi-challenge-strategies.py` 包装只读 `1036_1 {id: teamId}`（`scripts/aoqi-newbietraining.py --op strategy` 同一入口；参数 `--team-id` 或 `--map-id --node --level-index` 从关卡 `typeParams` 解析，结果只写仓库外）。
-  `ofl.ps` 的 9 段数字是槽位到 `ofl.cl` 中 `id`（1 基）的映射而不是 raceId；解析时按 `ps[i] -> cl[id]` 取 `r/s/n`。拥有判定按 `docs/data/pet-evo-config.json` 的 `requiredRaces` 构造无向进化链族并与背包+仓库快照比对（同官方 `PetDataService.getPetRelatives` 口径）；官方 `ofl.cl` 槽位按族判断已拥有后，若精确 raceId 有背包/仓库实例则映射为账号实例 id（优先背包，仓库实例加入 `moveToPack` 由闭环先 `sendPet2Package` 取回再写阵）；
-  所有槽位可映射时输出 `accountFormation.ps`（9 槽实例 id 串）供闭环写阵直接挑战，不先走本地校准。缺失精灵按 `evoType` 与逐梦之途当前状态判断：`evoType=1/3`（直接新获得/新获得或进化）须对应 `PetOpen` 节点已通过且当前地图 `curpo=true`、`curpg!=true`、且账号未拥有目标或沿 `requiredRaces` 有向边可达的后继进化形态，才输出 `directClaimAvailable=true`、`directClaimSources`（含 `1022_1 {pi:-1, ri, evi, ch:0}` 模板与 `scripts/aoqi-pet-evo.py --ri <raceId> --pi -1` 提示）和节点信息，
+  `ofl.ps` 的 9 段数字是槽位到 `ofl.cl` 中 `id`（1 基）的映射而不是 raceId；解析时按 `ps[i] -> cl[id]` 取 `r/s/n`。拥有判定按 `docs/data/pet-evo-config.json` 的
+    `requiredRaces` 构造无向进化链族并与背包+仓库快照比对（同官方 `PetDataService.getPetRelatives` 口径）；官方 `ofl.cl` 槽位按族判断已拥有后，若精确 raceId 有背包/仓库实例则映射为账号实例 id（优先背包，
+    仓库实例加入 `moveToPack` 由闭环先 `sendPet2Package` 取回再写阵）；
+  所有槽位可映射时输出 `accountFormation.ps`（9 槽实例 id 串）供闭环写阵直接挑战，不先走本地校准。缺失精灵按 `evoType` 与逐梦之途当前状态判断：`evoType=1/3`（直接新获得/新获得或进化）须对应 `PetOpen`
+    节点已通过且当前地图 `curpo=true`、`curpg!=true`、且账号未拥有目标或沿 `requiredRaces` 有向边可达的后继进化形态，才输出 `directClaimAvailable=true`、`directClaimSources`（含
+    `1022_1 {pi:-1, ri, evi, ch:0}` 模板与 `scripts/aoqi-pet-evo.py --ri <raceId> --pi -1` 提示）和节点信息，
   闭环以 `strategy-missing-pet-direct-claimable` 停下提示用户确认领取，不代发领取写请求；`curpo=false` 表示节点已通过但通关奖励 `1034_2_20` 未领，只提示先 `pass-reward`；`curpg=true` 或已拥有后继形态时不可再声称可直接新获得；非当前地图缺 `curpo/curpg` 记 `needs_verification`，不得把该缺精灵当“不可获得/无解”阻塞。
     完整只读汇总走 `scripts/aoqi-newbietraining.py --op claimable` 的 `claimablePets`（`directClaimablePets` 仅列 `direct_claim_available`）；
   `evoType=2` 缺前置时 `directClaimAvailable=false` 并写明前置进化路线。`1036_5/6/7` 写命令（上传模式/点赞/复制阵容）未包装，禁止发送。
@@ -164,7 +184,9 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 - **回放门禁** `sim/replay_gate.py`：每次实战失败并完成关卡校准后、重新求解/写阵/再次开战前必须运行，核对四类事实：①双方初始气势与日志 `cts[].vigour` 一致（`own_initial_vigour` 必须显式匹配，同格 owner+伴随单位按 `raceId` 匹配，敌方 `<100` 须显式或带 `回气储备`）；②契约复生：模型带 `revives` 且由 `grant_revive` 指向某契约 `sid` 时，该契约精灵必须在本阵；
   ③进场 `maxHp`：用引擎 `Battle` 执行 `_assign_dragon_lord_authority` + `battle_start` 后与日志 `maxHp` 比较（默认相对容差 2%）；④结果与主行动序列：在给定 seed 中至少一个 seed 复现真实胜负且前 `min(3, 实际主行动数)` 个主行动（阵营/站位/普攻或超杀）一致；服务端 `rl` 带 `seqa/seqb` 时按余队列还原固定循环队列（排除额外出手/伴随单位/多段重复），无余队列旧日志回退每方每 `pr` 首个动作。
   退出码 `0` 通过、`2` 不一致、`1` 输入错误；输出 `schema=aoqi-replay-gate/1`，结果写仓库外。门禁不一致时不得盲打；若己方 `maxHp` 不一致应先用 `aoqi-refresh.py --need panels --panel-sids ...` 刷新对应面板再复跑，仍不一致或气势/契约/行动序列异常则修模型/关卡。
-- **单命令闭环** `scripts/aoqi-newbietraining-loop.py`（账号挑战命令，只在用户明确要求继续挑战时运行；纯项目改进轮不得执行）：在同一 `AQLibClient` 浏览器会话内循环执行「发起挑战 → 战败落盘日志/敌队 → 优先只读读取官方攻略 `1036_1`（完整阵容映射实例并写阵继续挑战；缺可直接新获得精灵则停下提示用户确认领取）→ 无可用攻略时同步运行 `aoqi-newbietraining-fallback.py --no-solve` 校准关卡 → `sim/replay_gate.py` 门禁（己方进场生命不符时定点刷新面板）→ `sim/solve.py` 求解（stage/
+- **单命令闭环** `scripts/aoqi-newbietraining-loop.py`（账号挑战命令，只在用户明确要求继续挑战时运行；纯项目改进轮不得执行）：在同一 `AQLibClient` 浏览器会话内循环执行「发起挑战 → 战败落盘日志/敌队 →
+  优先只读读取官方攻略 `1036_1`（完整阵容映射实例并写阵继续挑战；缺可直接新获得精灵则停下提示用户确认领取）→ 无可用攻略时同步运行 `aoqi-newbietraining-fallback.py --no-solve` 校准关卡 →
+  `sim/replay_gate.py` 门禁（己方进场生命不符时定点刷新面板）→ `sim/solve.py` 求解（stage/
   pool/panel/profile/模型未变时命中仓库外 `solve-cache.json` 复用）→ 依序刷新候选面板并用 `sim/confirm.py --battle-seeds ... --jobs ...` 多 seed 并行确认 → 模型名映射背包实例 id → `set-formation` 写阵回读 → 立刻再次挑战」，
   直到通关或硬阻塞。同一小关同一阵容已结算战败默认连续刷关 10 次（`--same-lineup-tries`，中途获胜即停），刷满仍败才落盘日志并优先读取官方攻略，再进入校准换阵；官方攻略结果写入 `strategy-attempt<N>.json` 与 `loop-state.json` 的 `officialStrategy`；传 `--summon-pair 召唤师实例id:契约兽实例id` 时按快照配对解析玩家版模型 sid、总上阵数为有效 `--slots+1`（默认 7），solve/confirm 同步强制 `cell1`=召唤师、`cell2`=契约兽并纳入求解缓存键。
   每步向 stderr 输出 `[progress +Xs]` 并原子更新仓库外 `loop-state.json` 检查点（步骤、耗时、stopReason）；默认 `--max-attempts 0` 不限制次数，可用 `--max-attempts` / `--max-duration-sec` 做短批次。只有本地无解（`no-solution-found`）、回放门禁/确认失败（`replay-gate-failed`/`confirm-failed`）、缺数据/面板刷新失败、掉线/停服/凭据失效或用户中断（`user-interrupt`）等硬阻塞才停止，

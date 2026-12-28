@@ -36,7 +36,7 @@
 | --- | --- | --- | --- |
 |  `scripts/aoqi-activity.py` | 账号工具 | 见下文「 `scripts/aoqi-activity.py`」 | `tests/test_aoqi_activity.py`  |
 | `scripts/aoqi-api.py` | 账号工具 | 游戏 H5 接口统一包装：离线查接口目录、经 CDP 实时调用方法 / 读属性、等待事件或回调；无头页面关键资源 4xx/5xx 或请求失败时自动重载重试并输出资源错误诊断；目录在 `docs/data/aqlib-api.json` | `tests/test_aoqi_api.py` |
-| `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取/核对：从当前 H5 页面资源列表定位匹配 `--match`（默认 `r2026tab4dailytask`）的活动脚本并用页面 `fetch` 读取，解析 `ArrayData` 商品对象（`index/tabId/name/kind/comboType/candidates/grant/daibiId/cost/limit` 及 `PetOpen/PetGain/Choice`），默认与 `aoqi-activity.py` 的回归兑换 lv=4 静态表逐项比对，`--check` 不一致返回非零；支持 `--js-file` 离线复算与 `--url` 直取，结果只写仓库外 | `tests/test_aoqi_activity_config.py` |
+| `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 配置抓取核对：从 H5 页面资源列表匹配 `--match`（默认 `r2026tab4dailytask`）的活动脚本并 `fetch` 读取，解析 `ArrayData` 商品对象（`index/tabId/name/kind/comboType/candidates/grant/daibiId/cost/limit` 及 `PetOpen/PetGain/Choice`），默认与 `aoqi-activity.py` 的回归兑换 lv=4 静态表逐项比对，`--check` 不一致返回非零；支持 `--js-file` 离线复算与 `--url` 直取，结果只写仓库外 | `tests/test_aoqi_activity_config.py` |
 |  `scripts/aoqi-challenge-candidates.py` | 账号工具 | 见下文「 `scripts/aoqi-challenge-candidates.py`」 | `tests/test_aoqi_challenge_candidates.py`  |
 |  `scripts/aoqi-challenge-strategies.py` | 账号工具 | 见下文「 `scripts/aoqi-challenge-strategies.py`」 | `tests/test_aoqi_challenge_strategies.py`  |
 | `scripts/aoqi-challenge.py` | 账号工具 | 自动挑战最小闭环：`preview` 只读预览计划，`apply` 需计划指纹与用户确认原话，只发送一次、不循环、不自动重试，结果写仓库外 | `tests/test_aoqi_challenge.py` |
@@ -51,7 +51,7 @@
 |  `scripts/aoqi-vipgift.py` | 账号工具 | 见下文「 `scripts/aoqi-vipgift.py`」 | `tests/test_aoqi_vipgift.py`  |
 |  `scripts/aoqi-petskin.py` | 账号工具 | 见下文「 `scripts/aoqi-petskin.py`」 | `tests/test_aoqi_petskin.py`  |
 |  `scripts/aoqi-cultivate-pareto-auto.py` | 账号工具 | 见下文「 `scripts/aoqi-cultivate-pareto-auto.py`」 | `tests/test_aoqi_cultivate_pareto_auto.py`  |
-| `scripts/aoqi-cultivate-pareto.py` | 账号工具 | 基于账号实际培养状态计算精灵培养的帕累托前沿与下一步只读预览命令；默认按官方进化链保留每条链的已拥有最终形态（排除进化前位，保留无灵初版本的精灵与并行分支）；全部动作（等级/天赋/多星神槽/星轮点亮与突破与闪耀/源兽升星升阶/元魂升级觉醒/专精/装备空槽与已装备槽）带成本收益字段、priorityScore 与 priorityActions，扫描余额预检不足时阻断对应动作，按星神目录筛选空槽候选并多空槽/多候选贪心配对生成 equip 预览（stargodEquipTargets），源兽候选过滤 equipmentType 与零库存并多空槽/多候选按最高星级贪心配对（equipmentEquipTargets） | `tests/test_aoqi_cultivate_pareto.py` |
+| `scripts/aoqi-cultivate-pareto.py` | 账号工具 | 基于账号实际状态计算培养帕累托前沿与下一步预览；按官方进化链保留每条链的已拥有最终形态（排除进化前位，保留无灵初版本的精灵与并行分支）；全部动作（等级/天赋/多星神槽/星轮点亮与突破与闪耀/源兽升星升阶/元魂升级觉醒/专精/装备空槽与已装备槽）带成本收益字段、priorityScore 与 priorityActions，扫描余额预检不足时阻断对应动作，按星神目录筛选空槽候选并多空槽/多候选贪心配对生成 equip 预览（stargodEquipTargets），源兽候选过滤 equipmentType 与零库存并多空槽/多候选按最高星级贪心配对（equipmentEquipTargets） | `tests/test_aoqi_cultivate_pareto.py` |
 | `scripts/aoqi-cultivate.py` | 账号工具 | 用接口培养单只精灵（经验池升级 / 经验果转经验池 / 金币天赋培养 / 天赋双星星能分配与重组 / 星神槽升级 / 星神穿戴 / 星轮点亮 / 星轮闪耀 / 星轮突破 / 源兽神觉升星升阶 / 元魂升级觉醒 / 专精选择升级 / 装备源兽装配升星）：默认只读预览，显式 `--apply` 写入并回读校验 | `tests/test_aoqi_cultivate.py`、`tests/test_aoqi_cultivate_stargod.py`、`tests/test_aoqi_cultivate_source.py`、`tests/test_aoqi_cultivate_equipment.py` |
 | `scripts/aoqi-cultivation-scan.py` | 账号工具 | 一次只读接口调用采集目标时代精灵的完整培养状态（天赋 / 星神及星神目录库存 / 星轮 / 源兽及候选 equipmentType / 元魂等级与等级上限 / 专精 / 装备 / 职业 jobs / 六维 / 账号余额 balances 含金豆与材料）；支持 `pet_ids` 只扫指定实例与 `merge_scan_state` 合并局部重扫结果、最新余额和星神目录 | `tests/test_aoqi_cultivation_scan.py` |
 | `scripts/aoqi-gui.py` | 本地可视化服务 | 本地可视化服务（H5 操作固定流程） | `tests/test_aoqi_gui.py` |
@@ -64,7 +64,7 @@
 |  `scripts/aoqi-newbietraining-fallback.py` | 账号工具 | 见下文「 `scripts/aoqi-newbietraining-fallback.py`」 | `tests/test_aoqi_newbietraining_fallback.py`、`tests/test_aoqi_newbietraining_fallback_cli.py`  |
 |  `scripts/aoqi-newbietraining.py` | 账号工具 | 见下文「 `scripts/aoqi-newbietraining.py`」 | `tests/test_aoqi_newbietraining.py`、`tests/test_aoqi_newbietraining_fallback.py`  |
 | `scripts/aoqi-op-guard.py` | 任务契约门禁 | 账号操作任务契约、养成状态核验与方案确认门禁（GUI 操作前必须调用） | `tests/test_aoqi_op_guard.py` |
-| `scripts/aoqi-password-exchange.py` | 账号工具 | 秘密口令（`passwordexchange`，社区中心「口令&兑换码」）领取接口包装：XT `1008_20230113_spw_1`，请求体 `{pw:口令, ci:getNewChangeSetId()}`；只读预览读取 `--expect type:id:num,...` 当前材料库存，默认不发送写请求；`--apply --user-said <用户原话>` 才单次发送，写前记录库存、写后回读期望材料增量并读取 `AmountUpdateService` 该 `ci` 变更集，`r=-1` 口令错误 / `r=-2` 口令无效 / `r=-4` 已领取过 / 超时均立即停止且不重试；结果只写仓库外 | `tests/test_aoqi_password_exchange.py` |
+| `scripts/aoqi-password-exchange.py` | 账号工具 | 秘密口令（`passwordexchange`，社区中心「口令&兑换码」）领取：XT `1008_20230113_spw_1`，请求体 `{pw:口令, ci:getNewChangeSetId()}`；只读预览读取 `--expect type:id:num,...` 当前材料库存，默认不写；`--apply --user-said <用户原话>` 才单次发送，写前记录库存、写后回读期望材料增量并读取 `AmountUpdateService` 该 `ci` 变更集，`r=-1` 口令错误 / `r=-2` 口令无效 / `r=-4` 已领取过 / 超时均立即停止且不重试；结果只写仓库外 | `tests/test_aoqi_password_exchange.py` |
 |  `scripts/aoqi-pet-dict.py` | 账号工具 | 见下文「 `scripts/aoqi-pet-dict.py`」 | `tests/test_aoqi_pet_dict.py`  |
 |  `scripts/aoqi-pet-evo.py` | 账号工具 | 见下文「 `scripts/aoqi-pet-evo.py`」 | `tests/test_aoqi_pet_evo.py`  |
 | `scripts/aoqi-pet-move.py` | 账号工具 | 精灵仓库取回背包包装（`PetDataService.sendPet2Package(pi, 0)`）：默认只读预览，核对实例当前位置；显式 `--apply --user-said` 才发送并等待 `PACK_SEQUENCE_UPDATE`，写前检查背包容量，满包时不发送请求并提示先手动放回一只精灵，写后回读背包/仓库校验；供进化后或羁绊激活前把仓库精灵放回背包，结果写仓库外 JSON | `tests/test_aoqi_pet_move.py` |
@@ -82,8 +82,8 @@
 | `scripts/aoqi-stargod-scan.py` | 账号工具 | 只读采集灵初 / 神运两个时代的星神槽位、官方推荐红星与背包库存，生成仓库外的 `aoqi-stargod-state.json` | `tests/test_aoqi_stargod_scan.py` |
 | `scripts/archive_avatars.py` | 离线归档/导出 | 图鉴存档与头像指纹的抓取/构建脚本 | 手工归档工具（无独立离线测试） |
 | `scripts/archive_spirits.py` | 离线归档/导出 | 图鉴存档与头像指纹的抓取/构建脚本 | 手工归档工具（无独立离线测试） |
-| `scripts/check_data.py` | 校验门禁 | 校验仓库内 JSON 数据、静态站点引用、图鉴数据一致性与技能契约；已纳入 `make check` | `make data-check` |
-| `scripts/check_repo_hygiene.py` | 校验门禁 | 仓库卫生与项目管理门禁：禁止跟踪账号凭据/本地缓存/运行结果文件，检查冲突标记、必需文档、脚本索引、CI 与 `.gitignore`；已纳入 `make check` | `tests/test_check_repo_hygiene.py` |
+| `scripts/check_data.py` | 校验门禁 | 校验仓库内 JSON 数据、静态站点引用、图鉴数据一致性、技能契约与全 Markdown 文档过程套话；已纳入 `make check` | `make data-check` |
+| `scripts/check_repo_hygiene.py` | 校验门禁 | 仓库卫生与文档规范门禁：禁止跟踪账号凭据/本地缓存/运行结果文件，检查冲突标记、必需文档、Markdown 相对链接、文档体积上限、脚本索引、CI 与 `.gitignore`；`--docs-report` 列出体积与长行体检明细；已纳入 `make check` | `tests/test_check_repo_hygiene.py` |
 | `scripts/run_tests.py` | 校验门禁 | 并行运行 `tests/test_*.py` 的测试 runner：保持每个测试独立 Python 进程，按文件大小降序提交大测试优先执行，按文件输出耗时、失败输出与通过数汇总；由 `make test` 调用 | `tests/test_check_repo_hygiene.py` |
 | `scripts/export_modeled.py` | 离线归档/导出 | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` | `make data-check` |
 | `scripts/fetch_h5_evo_config.py` | 离线归档/导出 | 从官方 H5 静态配置 `config/pet/petevoconfig.json` 与 `petdictionarydata.json.aqz` 生成 `docs/data/pet-evo-config.json`（归档 evoType 2/3 的前置形态 raceId/名称、`cmdEvoId`（作 `1022_1` 的 `evi`）与“仅进化/新获得或进化”类型），支持 `--config` / `--dictionary` 离线重建 | 手工归档工具（输出由 `check_data.py` 校验） |

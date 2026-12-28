@@ -116,6 +116,61 @@ class HygieneTests(unittest.TestCase):
             bad2 = self.mod.index_inventory_violations(td)
             self.assertTrue(any("missing.py" in x for x in bad2), bad2)
 
+
+    def test_markdown_relative_links(self):
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "sub"))
+            files = ["README.md", "sub/doc.md"]
+            with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
+                f.write("[ok](sub/doc.md) [anchor](sub/doc.md#x) [ext](https://example.com)\n")
+            with open(os.path.join(td, "sub/doc.md"), "w", encoding="utf-8") as f:
+                f.write("[back](../README.md)\n")
+            self.assertEqual(self.mod.relative_link_violations(td, files), [])
+            with open(os.path.join(td, "sub/doc.md"), "w", encoding="utf-8") as f:
+                f.write("[bad](missing.md)\n")
+            bad = self.mod.relative_link_violations(td, files)
+            self.assertTrue(any("missing.md" in x for x in bad), bad)
+            with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
+                f.write("[outside](../outside.md)\n")
+            bad2 = self.mod.relative_link_violations(td, files)
+            self.assertTrue(any("outside.md" in x for x in bad2), bad2)
+
+    def test_doc_size_and_line_warnings(self):
+        with tempfile.TemporaryDirectory() as td:
+            skill_dir = os.path.join(td, "skills/aoqi-guide")
+            os.makedirs(skill_dir)
+            big = os.path.join(td, "big.md")
+            with open(big, "w", encoding="utf-8") as f:
+                f.write("x" * (20 * 1024 + 1))
+            self.assertEqual(self.mod.doc_standard_violations(td, ["big.md"]), [])
+            warnings = self.mod.doc_standard_warnings(td, ["big.md"])
+            self.assertTrue(any("文档超过" in x for x in warnings), warnings)
+            with open(big, "w", encoding="utf-8") as f:
+                f.write("x" * (50 * 1024 + 1))
+            self.assertTrue(any("超过 50KB" in x for x in self.mod.doc_standard_violations(td, ["big.md"])))
+            skill = os.path.join(skill_dir, "SKILL.md")
+            with open(skill, "w", encoding="utf-8") as f:
+                f.write("x" * (15 * 1024 + 1))
+            self.assertTrue(any("SKILL.md" in x for x in self.mod.doc_standard_violations(td, ["skills/aoqi-guide/SKILL.md"])))
+            with open(os.path.join(td, "long.md"), "w", encoding="utf-8") as f:
+                f.write("x" * 301 + "\n| `a` | " + "y" * 301 + " |\n")
+            warnings2 = self.mod.doc_standard_warnings(td, ["long.md"])
+            self.assertTrue(any(x.startswith("长行：long.md:1") for x in warnings2), warnings2)
+            self.assertTrue(any(x.startswith("超长表格单元格：long.md:2") for x in warnings2), warnings2)
+
+    def test_text_boilerplate_check(self):
+        spec = importlib.util.spec_from_file_location("check_data_t", os.path.join(ROOT, "scripts", "check_data.py"))
+        cd = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cd)
+        with tempfile.TemporaryDirectory() as td:
+            doc = os.path.join(td, "doc.md")
+            with open(doc, "w", encoding="utf-8") as f:
+                f.write("按当前技能描述更新\n")
+            self.assertTrue(cd.text_hygiene_violations(td), "positive clause should fail")
+            with open(doc, "w", encoding="utf-8") as f:
+                f.write("禁止写“按当前技能描述更新”\n")
+            self.assertEqual(cd.text_hygiene_violations(td), [])
+
     def test_parallel_test_runner_reports_failures(self):
         import contextlib
         import io

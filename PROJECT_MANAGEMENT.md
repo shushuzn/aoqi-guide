@@ -11,12 +11,55 @@
 - **改动落库**：可复用的修复要落到仓库代码、测试、文档或数据中，不在会话里留一次性脚本；任何 diff 通过 `make check` 后提交并推送 `origin/main`。
 - **公开仓库不夹带私密与结论**：账号凭据、实际面板、背包/培养快照、运行结果、具体配阵/通关解法/求解结论都不入库。
 
-## 文档分层
+## 文档分层与写作规范
 
-- `skills/aoqi-guide/SKILL.md` 只保留入口、硬约束、参考文档链接与推送流程，不再堆放长命令说明。
-- `README.md` 只提供场景入口并链接 `references/scripts-index.md`，不重复维护逐脚本长描述；脚本协议、参数、约束与测试对应关系只在脚本索引维护。
-- `skills/aoqi-guide/references/` 按主题维护细节：账号操作、培养与扫描、模拟器与挑战、脚本与目录索引；脚本索引顶部维护「问题关键词 → 脚本 → 测试」快速定位表，并登记每个脚本对应的测试或手工/校验入口。
-- 修改脚本或新增脚本时同步维护 `references/scripts-index.md`；新增或拆分测试时同步维护 `tests/README.md`；新增参考文档必须在 `SKILL.md` 登记，由 `check_repo_hygiene.py` 校验脚本/测试索引、引用与必需文件，`check_data.py` 联合校验全部分层文档的硬约束条款。
+| 文档 | 唯一职责 |
+| --- | --- |
+| `README.md` | 项目定位、快速开始、文档导航与场景入口；不写进度、模型数量、长规则或攻略细节 |
+| `guides/*.md` | 面向玩家的攻略正文；不写工程实现和脚本参数 |
+| `skills/aoqi-guide/SKILL.md` | Agent 授权范围、硬约束、参考文档路由与推送流程；不写完整命令和实现细节 |
+| `skills/aoqi-guide/references/*.md` | 按主题维护规则与操作事实，是各自主题的唯一事实来源；不复制其他 reference 的整段说明 |
+| `skills/aoqi-guide/references/scripts-index.md` | 脚本 → 测试/入口索引与用途速查；长参数说明放在分节说明或所属主题文档，不堆成巨型表格行 |
+| `sim/README.md` | 模型 schema、关卡规则与扩展模型流程；挑战命令、回读门禁与 `simulation-and-challenge.md` 互链 |
+| `CHANGELOG.md` | 版本变化与里程碑；不写长流水账和过程自述 |
+| `PROJECT_MANAGEMENT.md` | 项目管理、文档规范与协作流程；不写操作手册 |
+| `tests/README.md` | 测试分层、运行方式与测试主题索引 |
+| `sources.md` | 外部来源与归档位置 |
+
+### 写作规则
+
+- **单一事实来源**：一个事实只在一个文件维护；其他文档用相对链接引用，不复制正文。
+- **按职责落笔**：新增内容先选择唯一归属文件；新增参考文档必须在 `SKILL.md` 登记，并同步必要的索引与链接。
+- **命令与状态**：命令只保留标准入口与必要门禁，完整参数查脚本 `--help` 或所属 reference；当前状态写 `PROJECT_MANAGEMENT.md`，历史变化写 `CHANGELOG.md`，不在 README、SKILL 或 reference 重复。
+- **可读性**：普通段落和表格单元格避免超过 300 字符；过长内容拆成下方小节或归口到职责文件，不靠极端缩进或单行堆叠。
+- **事实性**：只写可验证事实，禁止“按当前游戏技能描述更新”“按当前技能描述更新”“本次优化了相关逻辑”这类套话；公开文档不写账号数据、凭据、数量统计或具体通关解法。
+- **链接有效**：Markdown 相对链接必须指向仓库内存在的文件或目录；禁止指向仓库外本地路径。
+
+### 新增参考文档模板
+
+```markdown
+# 主题名称
+
+返回主文档：[SKILL.md](../SKILL.md)
+
+## 目标与事实范围
+说明本文覆盖的规则、数据或操作边界。
+
+## 规则与操作
+按可执行步骤、参数约束和门禁记录事实。
+
+## 验证与相关文件
+列出对应脚本、测试、校验命令和其他 reference 链接。
+```
+
+新增后执行 `make check`，并把主题登记到 `SKILL.md` 与需要同步的索引。
+
+### 文档体检
+
+- 运行 `make docs-report` 查看超过 20KB 的文档、超过 300 字符的长行和超长表格单元格明细。
+- `make check` 中的 `scripts/check_repo_hygiene.py` 校验 Markdown 相对链接、文档体积和脚本/测试索引；普通文档超过 50KB、`SKILL.md` 超过 15KB 直接阻断，超过 20KB 或 300 字符给出体检提醒。
+- `scripts/check_data.py` 校验全部 Markdown 文档、模型 notes 与关卡说明中的过程套话。
+- 每个版本或每次文档改版运行一次 `make docs-report`；体积和长行提醒属于待整理项，新增文档不得继续增加超限项。
 
 ## 目录职责
 
@@ -62,7 +105,7 @@
 - `python -m compileall`（脚本/模拟器/测试字节码）
 - `node --check`（静态站 JS 语法）
 - `scripts/check_data.py` 与 `scripts/export_modeled.py --check`（公开数据一致性）
-- `scripts/check_repo_hygiene.py`（敏感文件、冲突标记、文档索引、CI 与忽略规则）
+- `scripts/check_repo_hygiene.py`（敏感文件、冲突标记、Markdown 相对链接、文档体积上限、脚本/测试索引、CI 与忽略规则）
 - `tests/` 全量离线回归测试（不连接游戏、不读账号凭据）
 
 新增脚本或命令必须：

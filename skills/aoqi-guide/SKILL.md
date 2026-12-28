@@ -39,6 +39,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - [培养与扫描](references/cultivation-and-scan.md)：培养状态扫描、单只精灵接口培养、帕累托前沿与自动培养参数。
 - [模拟器与挑战](references/simulation-and-challenge.md)：精灵建模、引擎/求解器、本地确认门禁、自动挑战闭环。
 - [脚本与目录索引](references/scripts-index.md)：全部脚本、数据目录与校验入口的用途速查。
+- [项目管理与文档规范](../../PROJECT_MANAGEMENT.md)：文档分层、写作规则、体检阈值与新增参考文档模板。
 
 ## 推送流程
 

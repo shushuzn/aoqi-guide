@@ -9,7 +9,7 @@
 - **模拟器详细说明**：[sim/README.md](sim/README.md)
 - **工程与操作约束**：[skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)（细节拆分在 `skills/aoqi-guide/references/`）
 - **资料来源**：[sources.md](sources.md)
-- **项目管理与协作规范**：[PROJECT_MANAGEMENT.md](PROJECT_MANAGEMENT.md)
+- **项目管理、文档规范与协作约束**：[PROJECT_MANAGEMENT.md](PROJECT_MANAGEMENT.md)
 - **变更记录**：[CHANGELOG.md](CHANGELOG.md)
 - **资料更新**：2026-12-27
 
@@ -85,6 +85,7 @@ make test      # 仅运行离线测试
 make lint      # 仅运行 Ruff
 make js-check  # 仅检查 docs/*.js 语法
 make hygiene   # 仅运行仓库卫生与项目管理门禁
+make docs-report  # 查看文档体积、长行与表格单元格体检明细
 make serve     # 本地预览 docs/
 ```
 
@@ -95,7 +96,7 @@ pip install -r requirements-browser.txt
 pip install -r requirements-archive.txt
 ```
 
-其中 `scripts/check_data.py` 与 `scripts/export_modeled.py --check` 负责公开数据一致性，`scripts/check_repo_hygiene.py` 负责阻止账号凭据/运行结果入库并检查文档索引、CI 与忽略规则。
+其中 `scripts/check_data.py` 与 `scripts/export_modeled.py --check` 负责公开数据一致性，`scripts/check_repo_hygiene.py` 负责阻止账号凭据/运行结果入库，并检查文档索引、Markdown 相对链接、文档体积、CI 与忽略规则；`make docs-report` 输出文档体检明细。
 
 ### 模拟器最小用法
 

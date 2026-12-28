@@ -195,35 +195,53 @@ def check_site_data() -> int:
     return failed
 
 
-FORBIDDEN_NOTE_PHRASES = ('按当前游戏技能描述更新',)
-TEXT_CHECK_FILES = ('README.md', 'sim/README.md')
-TEXT_CHECK_DIRS = ('sim/models', 'sim/stages')
+FORBIDDEN_NOTE_PHRASES = (
+    '按当前游戏技能描述更新',
+    '按当前技能描述更新',
+    '本次优化了相关逻辑',
+)
+TEXT_NEGATIONS = ('禁止', '不得', '严禁', '不要')
+TEXT_SCAN_SKIP_DIRS = {'.git', '.pytest_cache', '.ruff_cache', '__pycache__'}
+
+
+def iter_text_hygiene_files(base: str):
+    """遍历全部 Markdown 文档、模型/关卡 JSON 与 Markdown 说明。"""
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = sorted(d for d in dirnames if d not in TEXT_SCAN_SKIP_DIRS)
+        for name in sorted(filenames):
+            if not name.endswith(('.md', '.json')):
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, base).replace(os.sep, '/')
+            if name.endswith('.md') or name.endswith('.json') and rel.startswith(('sim/models/', 'sim/stages/')):
+                yield path, rel
+
+
+def text_hygiene_violations(base: str = ROOT) -> list[str]:
+    """检查文档与模型 notes 中的无信息过程套话；带禁止/不得等否定语气的条款不报错。"""
+    violations: list[str] = []
+    for path, rel in iter_text_hygiene_files(base):
+        try:
+            with open(path, 'r', encoding='utf-8') as fh:
+                lines = fh.read().splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for lineno, line in enumerate(lines, 1):
+            for phrase in FORBIDDEN_NOTE_PHRASES:
+                if phrase not in line:
+                    continue
+                if any(neg in line for neg in TEXT_NEGATIONS):
+                    continue
+                violations.append(f'文本含过程套话：{rel}:{lineno}：{phrase}')
+    return violations
 
 
 def check_text_hygiene() -> int:
-    """禁止在模型 notes、stage 与 README 中写入无信息过程措辞。"""
-    failed = 0
-    paths = []
-    for rel in TEXT_CHECK_FILES:
-        path = os.path.join(ROOT, rel)
-        if os.path.isfile(path):
-            paths.append(path)
-    for rel in TEXT_CHECK_DIRS:
-        base = os.path.join(ROOT, rel)
-        if not os.path.isdir(base):
-            continue
-        for name in sorted(os.listdir(base)):
-            path = os.path.join(base, name)
-            if os.path.isfile(path) and name.endswith(('.json', '.md')):
-                paths.append(path)
-    for path in paths:
-        with open(path, 'r', encoding='utf-8') as fh:
-            text = fh.read()
-        for phrase in FORBIDDEN_NOTE_PHRASES:
-            if phrase in text:
-                print(f'文本含过程套话：{os.path.relpath(path, ROOT)}：{phrase}')
-                failed += 1
-    return failed
+    """禁止在文档、模型 notes 与 stage 中写入无信息过程措辞。"""
+    violations = text_hygiene_violations(ROOT)
+    for item in violations:
+        print(item)
+    return len(violations)
 
 
 def check_skill_contract() -> int:

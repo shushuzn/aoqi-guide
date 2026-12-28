@@ -6,7 +6,7 @@ CHECK_JOBS ?= 4
 JS_FILES := $(wildcard docs/*.js)
 MAKEFLAGS += -j$(CHECK_JOBS)
 
-.PHONY: check lint compile js-check test data-check hygiene serve
+.PHONY: check lint compile js-check test data-check hygiene docs-report serve
 
 lint:
 	$(RUFF) check .
@@ -87,6 +87,9 @@ data-check:
 
 hygiene:
 	$(PYTHON) scripts/check_repo_hygiene.py
+
+docs-report:
+	$(PYTHON) scripts/check_repo_hygiene.py --docs-report
 
 check: lint compile js-check data-check hygiene test
 

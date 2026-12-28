@@ -7,6 +7,7 @@
 - 已跟踪文本文件不得残留冲突标记；
 - 关键项目文档、CI、PR/Issue 模板与项目管理文档必须存在；
 - README / SKILL 中必须能查到每个 scripts/*.py 的用途索引；
+- Markdown 相对链接必须指向仓库内存在的目标，文档体积与长行按阈值体检；
 - CI 必须执行 `make check`，且 Makefile 的 check 必须包含 hygiene 门禁；
 - `.gitignore` 必须覆盖本地账号缓存与根目录临时结果文件。
 """
@@ -79,6 +80,17 @@ SENSITIVE_BASENAME_PATTERNS = (
 
 CONFLICT_START = "<<<<<<<"
 CONFLICT_END = ">>>>>>>"
+
+DOC_SIZE_WARN_BYTES = 20 * 1024
+DOC_SIZE_FAIL_BYTES = 50 * 1024
+SKILL_SIZE_FAIL_BYTES = 15 * 1024
+DOC_LINE_WARN_CHARS = 300
+DOC_TABLE_CELL_WARN_CHARS = 300
+
+MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
+LINK_IGNORE_PREFIXES = (
+    "http://", "https://", "mailto:", "javascript:", "data:", "//", "#",
+)
 
 
 def list_tracked_files(root: str) -> list[str]:
@@ -309,6 +321,95 @@ def readme_index_link_violations(root: str) -> list[str]:
     return []
 
 
+def markdown_files(root: str, files: Iterable[str]) -> list[str]:
+    """返回已跟踪且存在的 Markdown 文件路径。"""
+    out: list[str] = []
+    for rel in files:
+        rel = str(rel).replace("\\", "/")
+        if not rel.endswith(".md"):
+            continue
+        if os.path.isfile(os.path.join(root, rel)):
+            out.append(rel)
+    return sorted(out)
+
+
+def relative_link_violations(root: str, files: Iterable[str]) -> list[str]:
+    """校验 Markdown 相对链接与图片路径指向仓库内存在的文件或目录。"""
+    out: list[str] = []
+    for rel in markdown_files(root, files):
+        text = read_text(os.path.join(root, rel))
+        in_fence = False
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if line.lstrip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            for match in MD_LINK_RE.finditer(line):
+                target = match.group(1).strip().strip("<>")
+                if not target or target.startswith(LINK_IGNORE_PREFIXES):
+                    continue
+                target = target.split("#", 1)[0].split("?", 1)[0]
+                if not target:
+                    continue
+                if target.startswith("/"):
+                    resolved = os.path.normpath(os.path.join(root, target.lstrip("/")))
+                else:
+                    resolved = os.path.normpath(os.path.join(root, os.path.dirname(rel), target))
+                rel_resolved = os.path.relpath(resolved, root)
+                if rel_resolved.startswith("..") or not os.path.exists(resolved):
+                    out.append(f"Markdown 链接目标不存在：{rel}:{lineno} -> {target}")
+    return out
+
+
+def doc_standard_violations(root: str, files: Iterable[str]) -> list[str]:
+    """校验文档硬性体积上限。"""
+    out: list[str] = []
+    for rel in markdown_files(root, files):
+        size = os.path.getsize(os.path.join(root, rel))
+        if rel == "skills/aoqi-guide/SKILL.md":
+            if size > SKILL_SIZE_FAIL_BYTES:
+                out.append(
+                    f"SKILL.md 超过 {SKILL_SIZE_FAIL_BYTES // 1024}KB：{size} 字节"
+                )
+        elif size > DOC_SIZE_FAIL_BYTES:
+            out.append(
+                f"文档超过 {DOC_SIZE_FAIL_BYTES // 1024}KB：{rel}（{size} 字节）"
+            )
+    return out
+
+
+def doc_standard_warnings(root: str, files: Iterable[str]) -> list[str]:
+    """返回文档体检提醒：>20KB、非代码块行或表格单元格 >300 字符。"""
+    out: list[str] = []
+    for rel in markdown_files(root, files):
+        path = os.path.join(root, rel)
+        size = os.path.getsize(path)
+        if size > DOC_SIZE_WARN_BYTES:
+            out.append(
+                f"文档超过 {DOC_SIZE_WARN_BYTES // 1024}KB：{rel}（{size / 1024:.1f}KB）"
+            )
+        text = read_text(path)
+        in_fence = False
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if line.lstrip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence or len(line) <= DOC_LINE_WARN_CHARS:
+                continue
+            stripped = line.strip()
+            if stripped.startswith("|") and not set(stripped.replace("|", "").strip()) <= set("-: "):
+                cells = [c.strip() for c in stripped.strip("|").split("|")]
+                cell_len = max((len(c) for c in cells), default=len(line))
+                if cell_len > DOC_TABLE_CELL_WARN_CHARS:
+                    out.append(
+                        f"超长表格单元格：{rel}:{lineno}（{cell_len} 字符）"
+                    )
+            else:
+                out.append(f"长行：{rel}:{lineno}（{len(line)} 字符）")
+    return out
+
+
 def check_repo(root: str = ROOT) -> list[str]:
     files = list_tracked_files(root)
     violations: list[str] = []
@@ -318,16 +419,24 @@ def check_repo(root: str = ROOT) -> list[str]:
     violations.extend(test_inventory_violations(root))
     violations.extend(index_inventory_violations(root))
     violations.extend(readme_index_link_violations(root))
+    violations.extend(relative_link_violations(root, files))
+    violations.extend(doc_standard_violations(root, files))
     return violations
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="仓库卫生与项目管理门禁")
     ap.add_argument("--root", default=ROOT, help="仓库根目录（默认脚本所在仓库）")
+    ap.add_argument(
+        "--docs-report",
+        action="store_true",
+        help="列出文档体积、长行与超长表格单元格体检明细",
+    )
     args = ap.parse_args(argv)
     root = os.path.abspath(args.root)
     try:
         violations = check_repo(root)
+        files = list_tracked_files(root)
     except RuntimeError as e:
         print(f"仓库卫生检查失败：{e}", file=sys.stderr)
         return 2
@@ -336,7 +445,25 @@ def main(argv: list[str] | None = None) -> int:
         for item in violations:
             print(f"- {item}", file=sys.stderr)
         return 1
-    print("仓库卫生检查通过")
+    warnings = doc_standard_warnings(root, files)
+    if args.docs_report:
+        if warnings:
+            print("文档体检明细：")
+            for item in warnings:
+                print(f"- {item}")
+        else:
+            print("文档体检无提醒")
+        return 0
+    if warnings:
+        size_count = sum(1 for item in warnings if item.startswith("文档超过"))
+        line_count = len(warnings) - size_count
+        print(
+            f"仓库卫生检查通过（文档体检提醒：{size_count} 个文件超过 "
+            f"{DOC_SIZE_WARN_BYTES // 1024}KB，{line_count} 处超过 "
+            f"{DOC_LINE_WARN_CHARS} 字符；详情运行 make docs-report）"
+        )
+    else:
+        print("仓库卫生检查通过")
     return 0
 
 
