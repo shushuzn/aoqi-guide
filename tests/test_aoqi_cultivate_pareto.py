@@ -99,6 +99,8 @@ def test_source_star_gap_and_breakthrough_actions(mod):
     p2["astrolabe"]["canBreakthrough"] = True
     p2["astrolabe"]["breakthrough"] = False
     rec2 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p2]})["allRecords"][0]
+    assert rec2["details"]["astrolabeBreakthroughGap"] == 1
+    assert rec2["objectives"]["subsystem_gap"] == 1
     bt = [a for a in rec2["nextActions"] if a["op"] == "starwheel-breakthrough"]
     assert bt and "--starwheel-action breakthrough" in bt[0]["command"]
 

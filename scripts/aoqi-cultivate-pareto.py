@@ -6,7 +6,7 @@
 
 1. current_power：精灵当前战力；
 2. power_gap：powerBreakdown 中各子系统最大战力减当前战力之和；
-3. subsystem_gap：未点亮星轮星迹 + 源兽神觉剩余星级与阶数 + 元魂等级缺口 + 未觉醒元魂专属数。
+3. subsystem_gap：未点亮星轮星迹 + 可突破未突破星轮 + 源兽神觉剩余星级与阶数 + 元魂等级缺口 + 未觉醒元魂专属数。
 
 先求帕累托前沿，再在前沿内按“主力战力优先”的字典序推荐；同时列出每只前沿精灵
 可由 `aoqi-cultivate.py` 只读预览的下一步动作命令，默认不执行写入。
@@ -34,7 +34,7 @@ ERA_RANK = {era: len(ERA_ORDER) - idx for idx, era in enumerate(ERA_ORDER)}
 OBJECTIVES = (
     ("current_power", "精灵当前战力"),
     ("power_gap", "powerBreakdown 中可量化子系统剩余战力空间之和"),
-    ("subsystem_gap", "未点亮星轮星迹 + 源兽神觉剩余星级与阶数 + 元魂等级缺口 + 未觉醒元魂专属数"),
+    ("subsystem_gap", "未点亮星轮星迹 + 可突破未突破星轮 + 源兽神觉剩余星级与阶数 + 元魂等级缺口 + 未觉醒元魂专属数"),
 )
 
 BREAKDOWN_GAP_FIELDS = (
@@ -90,7 +90,9 @@ def analyze_pet(pet: dict) -> dict:
         1 for slot in (pet.get("yuanhun") or {}).get("slots") or []
         if _int(slot.get("exclusiveId")) > 0 and not bool(slot.get("isActivateExclusive"))
     )
-    subsystem_gap = unlit + source_star_gap + source_stage_gap + yuanhun_job_gap + inactive_yuanhun
+    breakthrough_gap = 1 if bool(ast.get("canBreakthrough")) and not bool(ast.get("breakthrough")) else 0
+    subsystem_gap = (unlit + breakthrough_gap + source_star_gap + source_stage_gap
+                     + yuanhun_job_gap + inactive_yuanhun)
 
     actions = []
     pid = _int(pet.get("id"))
@@ -181,6 +183,7 @@ def analyze_pet(pet: dict) -> dict:
         "details": {
             "powerGaps": gaps,
             "astrolabeUnlit": unlit,
+            "astrolabeBreakthroughGap": breakthrough_gap,
             "sourceStarGap": source_star_gap,
             "sourceStageGap": source_stage_gap,
             "yuanhunJobGap": yuanhun_job_gap,
