@@ -1236,7 +1236,7 @@ def run_auto_challenge(
     """按地图/节点顺序推进逐梦之途：优先快速通过，失败则实战，完成后领节点奖励。
 
     可选传入 lineup_candidates（9 槽阵型串列表）：首次进入战斗前写入候选 0，
-    战斗失败时依次切换到下一候选重试同一小关；无候选时保持原阵型、失败即停。
+    战斗失败时依次切换到下一候选重试同一小关；无候选时保持原阵型并交回本地模拟回退，流程不得停止。
     """
     started_at = time.time()
     initial = client.eval(build_js(None, False, wait_ms))

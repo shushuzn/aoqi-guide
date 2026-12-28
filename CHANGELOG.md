@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 修正逐梦之途失败规则：删除“不得自动重试或发送新的挑战请求”的停止表述，明确“挑战失败不得停止”——直接单次或 `auto-challenge` 战斗失败在自动落盘日志与本地模拟回退后，必须立即用背包内可上阵候选池（`bag=pack` 且非契约兽）求解、多 seed `sim/confirm.py` 确认、映射背包实例并回读阵型后继续下一次挑战，直到小关通关或本地无解、缺模型/面板、掉线、停服、凭据失效、用户打断等硬阻塞；`scripts/check_data.py` 技能契约校验新增对应强制条款。
 - 契约兽上阵规则：`scripts/aoqi-scan.py` 记录背包宠物的实时契约字段 `summonerId/summonerRaceId/summonedId`，`aoqi-owned.json` 保留非零关系，候选池生成（`apply_scan_result`/`regen_pool_from_owned`）排除 `summonerId>0` 的契约兽；`scripts/aoqi-newbietraining-lineup.py` 未显式 `--summon-pair` 时自动排除契约兽，显式配对须与快照 `summonerId` 一致；`scripts/aoqi-newbietraining.py` 的 `set-formation` 与 `auto-challenge --lineup-file` 写前按 `--owned` 校验，阻断契约兽单独上阵、召唤师不在 2 号位或契约兽不在 3 号位。
 - `scripts/aoqi-api.py` 无头登录页增强：关键静态资源（document/script/stylesheet/xhr/fetch）返回 4xx/5xx 或请求失败、出现“浏览器版本较低”兜底提示时，自动重新加载页面最多 3 次（退避 1.5s/3s），汇总失败资源 URL 与状态码；夜间停服不重试并直接报错。
 - `scripts/aoqi-scan.py` 新增 `--check-credential` 只读凭据检查（校验字段/权限并试换 `h5_auth_sid`，不启动浏览器、不扫描、不写缓存）；`fetch_session_cookie` 对 HTTP 429/5xx 与网络异常做有限退避重试，重试耗尽提示登录服务暂时不可用、未判定凭据失效，仅 4xx 拒绝提示重新扫码；`scripts/aoqi-newbietraining.py` 的 `set-formation` 回读不一致时输出 `formationDiff`（丢弃/多出槽位与宠物 id）并提示账号阵型可能已部分变更、挑战前必须恢复校验。
