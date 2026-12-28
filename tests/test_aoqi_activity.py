@@ -993,7 +993,7 @@ const sock = {
         else if (m.comboType === '43') {
           const pet = state.pets.find((p) => p.id === Number(payload.pi));
           const slot = pet && pet.badgeSlots[Number(payload.x)];
-          if (!slot || slot.jobLevel >= MAX_BADGE) resp = { r: -1 };
+          if (!slot || payload.y !== 0 || slot.jobLevel >= MAX_BADGE) resp = { r: -1 };
           else {
             slot.jobLevel = MAX_BADGE;
             state.counts[String(payload.bi)] = Number(state.counts[String(payload.bi)] || 0) + 1;
@@ -1130,8 +1130,8 @@ def test_yp_preview_js_mock_flow():
     assert [c["cmd"] for c in r["calls"]] == ["1019_0", "1019_1", "1019_1", "1019_1", "1019_1", "1019_0"]
     writes = [c["payload"] for c in r["calls"] if c["cmd"] == "1019_1"]
     assert writes[0]["ai"] == 5919 and writes[0]["bi"] == 1 and writes[0]["ch"] == 0 and writes[0]["pi"] == 101
-    assert writes[0]["x"] == 0 and writes[0]["y"] == "" and writes[0].get("ci")
-    assert writes[1]["x"] == 1 and writes[1]["pi"] == 101
+    assert writes[0]["x"] == 0 and writes[0]["y"] == 0 and writes[0].get("ci")
+    assert writes[1]["x"] == 1 and writes[1]["y"] == 0 and writes[1]["pi"] == 101
     assert writes[2]["bi"] == 2 and writes[2]["n"] == 5 and "ch" not in writes[2]
     assert writes[3]["bi"] == 9 and writes[3]["si"] == 0 and writes[3]["di"] == 5001 and writes[3]["pi"] == 101
     final_state = r["state"]

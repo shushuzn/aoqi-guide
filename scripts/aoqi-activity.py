@@ -2141,7 +2141,7 @@ ACTIVITY_JS_TEMPLATE = r"""
             if (e.kind === 'Strengthen') {
               payload.ch = 0;
               payload.pi = e.prepared.petId;
-              if (e.comboType === '43') { payload.x = e.prepared.slot; payload.y = ''; }
+              if (e.comboType === '43') { payload.x = e.prepared.slot; payload.y = 0; }
               else if (e.comboType === '34') { payload.si = e.prepared.slot; payload.di = e.prepared.defineId; }
             } else {
               payload.n = e.qty;
