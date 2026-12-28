@@ -481,6 +481,65 @@ def test_auto_skips_talent_at_default_target():
     print("  ok  金币天赋当前值达到 900 时不再培养")
 
 
+def test_auto_talent_stops_on_regression_or_flat_and_caches():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_talent_guard", "aoqi-cultivate-pareto-auto.py")
+    cache = {}
+    cult = TalentTargetCult([790, 920])
+    out = mod.run_auto(object(), cult, TalentPareto(), target_state(800), apply=True,
+                       settle_seconds=0, max_actions=10, blocked_cache=cache)
+    assert len(cult.calls) == 1
+    assert out["actionCount"] == 1
+    assert any("回退" in r for r in out["stopReasons"])
+    assert "talent:9" in cache
+    again = mod.run_auto(object(), cult, TalentPareto(), target_state(800), apply=True,
+                         settle_seconds=0, max_actions=10, blocked_cache=cache)
+    assert len(cult.calls) == 1
+    assert again["skippedBlocked"] == 1
+
+    flat = TalentTargetCult([800, 900])
+    out_flat = mod.run_auto(object(), flat, TalentPareto(), target_state(800), apply=True,
+                            settle_seconds=0, max_actions=10)
+    assert len(flat.calls) == 1
+    assert any("未提升" in r for r in out_flat["stopReasons"])
+    print("  ok  金币天赋回退或持平立即停止并写入跨轮阻断缓存")
+
+
+class OrderPareto:
+    def analyze(self, state):
+        return {"frontier": [{"petId": 9, "nextActions": [
+            {"op": "talent"}, {"op": "starwheel"}]}]}
+
+
+class OrderCult:
+    def __init__(self):
+        self.calls = []
+
+    def run_starwheel_task(self, client, pid, chain, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append("starwheel")
+        return {"ok": False, "applied": False, "errors": ["材料不足"]}
+
+    def run_starwheel_breakthrough_task(self, client, pid, apply=False,
+                                        settle_seconds=0, timeout_ms=0):
+        self.calls.append("breakthrough")
+        return {"ok": False, "applied": False, "errors": ["材料不足"]}
+
+    def run_talent_task(self, client, pid, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append("talent")
+        return {"ok": True, "applied": apply, "errors": [],
+                "plan": {"petId": pid}, "after": {"talentPower": 900, "maxTalentPower": 972},
+                "delta": {"talentPower": 100}}
+
+
+def test_auto_runs_deterministic_ops_before_random_talent():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_order", "aoqi-cultivate-pareto-auto.py")
+    cult = OrderCult()
+    out = mod.run_auto(object(), cult, OrderPareto(), target_state(800), apply=True,
+                       settle_seconds=0, max_actions=10)
+    assert cult.calls == ["starwheel", "breakthrough", "talent"]
+    assert out["actions"][-1]["op"] == "talent"
+    print("  ok  确定性培养项先于随机金币天赋执行")
+
+
 
 def test_write_json_atomic(tmp_path=None):
     mod = load_mod("aoqi_cultivate_pareto_auto_for_atomic", "aoqi-cultivate-pareto-auto.py")
@@ -511,6 +570,8 @@ def main():
     test_stop_signal_saves_partial_checkpoint()
     test_auto_talent_stops_at_default_target()
     test_auto_skips_talent_at_default_target()
+    test_auto_talent_stops_on_regression_or_flat_and_caches()
+    test_auto_runs_deterministic_ops_before_random_talent()
     test_write_json_atomic()
     print("全部通过 ✓")
 

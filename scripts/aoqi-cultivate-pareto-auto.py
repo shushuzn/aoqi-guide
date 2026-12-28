@@ -9,7 +9,8 @@
 
 装备自动培养只执行升星与突破，不自动吸收仓库源兽、不自动替换装备，避免消耗需要
 用户决定的仓库素材。金币天赋为随机重随，可能降低当前天赋战力并持续消耗金币；默认
-目标天赋值固定为 900，当前天赋值低于 900 时执行，达到 900 后立即停止。
+目标天赋值固定为 900，排在确定性培养项之后执行，且仅在每次重随严格提升天赋战力时
+继续，出现回退或持平立即停止并把原因写入跨轮阻断缓存。
 """
 from __future__ import annotations
 
@@ -301,36 +302,6 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                     break
             if reached_limit():
                 break
-        if "talent" in ops:
-            breakdown = raw_pet.get("powerBreakdown") or {}
-            cur_power = int(breakdown.get("giftPower") or raw_pet.get("curGiftPower") or 0)
-            max_power = int(breakdown.get("maxGiftPower") or raw_pet.get("maxGiftPower") or 0)
-            if cur_power >= talent_target:
-                reason = f"精灵 {pid} 天赋值已达到目标 {talent_target}（当前 {cur_power}），停止金币培养"
-                if reason not in stop_reasons:
-                    stop_reasons.append(reason)
-            elif max_power and talent_target > max_power:
-                reason = f"精灵 {pid} 天赋目标 {talent_target} 超过上限 {max_power}，跳过金币培养"
-                if reason not in stop_reasons:
-                    stop_reasons.append(reason)
-            else:
-                while not reached_limit():
-                    e = do("talent", pid, lambda: cult.run_talent_task(
-                        client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                        cache_key=f"talent:{pid}")
-                    if e is None or not e.get("applied"):
-                        break
-                    after_power = e.get("afterTalentPower")
-                    if after_power is None:
-                        break
-                    cur_power = int(after_power)
-                    if cur_power >= talent_target:
-                        reason = f"精灵 {pid} 天赋值已达到目标 {talent_target}（当前 {cur_power}），停止金币培养"
-                        if reason not in stop_reasons:
-                            stop_reasons.append(reason)
-                        break
-            if reached_limit():
-                break
         if "stargod" in ops:
             slots = stargod_slots_from_snapshot(raw_pet, cult)
             if slots is None:
@@ -464,6 +435,45 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 cache_key=f"equipment-breakthrough:{pid}:{slot}")
             if reached_limit():
                 break
+        # 金币天赋为随机重随；放在确定性培养之后，且只在前一次培养严格提升天赋战力时继续，
+        # 回退或持平立即停止并把原因写入跨轮阻断缓存，避免连续消耗金币。
+        if "talent" in ops:
+            breakdown = raw_pet.get("powerBreakdown") or {}
+            cur_power = int(breakdown.get("giftPower") or raw_pet.get("curGiftPower") or 0)
+            max_power = int(breakdown.get("maxGiftPower") or raw_pet.get("maxGiftPower") or 0)
+            if cur_power >= talent_target:
+                reason = f"精灵 {pid} 天赋值已达到目标 {talent_target}（当前 {cur_power}），停止金币培养"
+                if reason not in stop_reasons:
+                    stop_reasons.append(reason)
+            elif max_power and talent_target > max_power:
+                reason = f"精灵 {pid} 天赋目标 {talent_target} 超过上限 {max_power}，跳过金币培养"
+                if reason not in stop_reasons:
+                    stop_reasons.append(reason)
+            else:
+                while not reached_limit():
+                    before_power = cur_power
+                    e = do("talent", pid, lambda: cult.run_talent_task(
+                        client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"talent:{pid}")
+                    if e is None or not e.get("applied"):
+                        break
+                    after_power = e.get("afterTalentPower")
+                    if after_power is None:
+                        break
+                    cur_power = int(after_power)
+                    if cur_power >= talent_target:
+                        reason = f"精灵 {pid} 天赋值已达到目标 {talent_target}（当前 {cur_power}），停止金币培养"
+                        if reason not in stop_reasons:
+                            stop_reasons.append(reason)
+                        break
+                    if cur_power <= before_power:
+                        change = "回退" if cur_power < before_power else "未提升"
+                        reason = (f"精灵 {pid} 金币天赋战力{change}（{before_power}→{cur_power}），"
+                                  "停止继续随机重随")
+                        if reason not in stop_reasons:
+                            stop_reasons.append(reason)
+                        blocked_cache[f"talent:{pid}"] = reason[:200]
+                        break
         if reached_limit():
             break
     except CultivationInterrupted:
