@@ -179,7 +179,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
   - 结果写入顶层 `stargod_search`（空间摘要）、`results[].stargod_search`（步数/评估场数/初始与最终审计）和 `results[].star_gods`（最终方案）；`profile.stargodSearch` 记录开关与步数；`--stargod-fixed` 可显式保持原固定配置（与默认一致，不改变旧结果哈希）；
   - 口径与限制：只模拟面板外效果（开局气势/概率属性）；己方六维已锁定在 `panels.json`，随拆卸产生的六维/属性率变化未建模；未纳入职业限制（`limitJobExclusion`/`limitJobNoAddZdl`）与专用星神背包限制，审计字段 `unmodeled` 会列出；把搜索方案应用到游戏前须按实际装备规则逐槽核对；本地可用 `confirm.py --stargod-file ... --stargod-plan-file <solve输出>` 直接验证该方案（无需先改账号），实际在游戏里重配后仍需重新导出 profile 再用新 profile 跑 `confirm.py` 做最终确认。元魂等阶/专属与未开启星轨搜索时仍为固定输入。
 
-- 候选池只读现成账号扫描输出，不允许在脚本里写死；缺模型或不在候选池的精灵直接拒绝。
+- 候选池只读现成账号扫描输出，不允许在脚本里写死；不在候选池的精灵直接拒绝；缺模型时按官方技能原文逐只整段补充建模并导出后再求解，不得以缺模型为由停止流程。
 - 退出码 `0` 仅在**全部关卡过关、累计存活达标且参战精灵六维面板均有实际覆盖**时返回（`confirmed`）；
   模拟过关但仍有精灵使用模型面板时返回 `3`（`provisional`），不算严格确认；模拟未过返回 `2`。
 - 脚本只读取关卡文件，不写入具体布阵、求解结论或账号数据；`--out` 请写到仓库外。
