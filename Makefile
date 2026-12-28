@@ -46,6 +46,7 @@ test:
 	$(PYTHON) tests/test_aoqi_pet_basic.py
 	$(PYTHON) tests/test_aoqi_multiform.py
 	$(PYTHON) tests/test_aoqi_vipgift.py
+	$(PYTHON) tests/test_aoqi_petskin.py
 	$(PYTHON) tests/test_aoqi_claim_apply.py
 	$(PYTHON) tests/test_aoqi_preclaim_refresh.py
 	$(PYTHON) tests/test_aoqi_refresh.py

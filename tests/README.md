@@ -39,6 +39,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_pet_basic.py` | 精灵基础操作接口包装：治疗费用公式、`2_1_17/27_4/2_1_12/2_1_30/2_1_R` 计划阻断、写入回读与 VIP/周年分支 |
 | `tests/test_aoqi_multiform.py` | 精灵多形态切换接口包装：`MultipleFormPetConfig` 形态组归一化、`1020_1_0` 切换计划/租借与异组阻断、`2_1_R` 回读与失败即停 |
 | `tests/test_aoqi_vipgift.py` | VIP 周/月礼包接口包装：等级礼包表、`33_3` 检查归一化、`33_2` 领取计划与月礼包 VIP 阻断、写后 `33_3` 回读与失败即停 |
+| `tests/test_aoqi_petskin.py` | 精灵皮肤接口包装：`1020_0` 状态与皮肤配置归一化、切换/试用/购买/兑换/分享计划与阻断、`2_1_R` 回读与失败即停 |
 | `tests/test_aoqi_claim_check.py` | 直接领取候选只读核验与前置判断 |
 | `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定与页面文本断言 |
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
