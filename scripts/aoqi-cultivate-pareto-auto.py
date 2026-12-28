@@ -202,6 +202,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
              max_loops_per_op: int = 20, log: list | None = None,
              blocked_cache: dict[str, str] | None = None,
              pet_ids: list[int] | None = None,
+             pet_action_cap: int = 0,
              progress=None, should_stop=None, on_action=None) -> dict:
     actions_log = log if log is not None else []
     if blocked_cache is None:
@@ -209,6 +210,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
     talent_target = DEFAULT_TALENT_TARGET if talent_target is None else int(talent_target)
     if talent_target <= 0:
         raise ValueError("talent_target 必须大于 0")
+    if pet_action_cap < 0:
+        raise ValueError("pet_action_cap 不能小于 0")
     result = pareto.analyze(state)
     if pet_ids:
         wanted = [int(x) for x in pet_ids]
@@ -224,17 +227,26 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         int(p.get("id") or 0): p for p in state.get("pets") or []
         if isinstance(p, dict) and int(p.get("id") or 0) > 0
     }
+    # 多精灵前沿下按前沿数量均分本次动作预算，避免第一只高战力精灵吃满 max_actions
+    # 导致后续精灵反复饥饿；单精灵或显式 --pet-ids 模式不启用自动均分。
+    active_frontier = sum(1 for r in frontier if r.get("nextActions"))
+    if pet_action_cap == 0 and not pet_ids and active_frontier > 1 and max_actions > 0:
+        pet_action_cap = max(1, max_actions // active_frontier)
     stop_reasons: list[str] = []
     action_count = 0
     skipped_blocked = 0
     skipped_by_op: dict[str, int] = {}
     limit_recorded = False
+    pet_start_count = 0
+
+    def pet_budget_reached() -> bool:
+        return pet_action_cap > 0 and action_count - pet_start_count >= pet_action_cap
 
     def do(op, pet_id, fn, cache_key: str | None = None):
         nonlocal action_count, skipped_blocked
         if should_stop and should_stop():
             raise CultivationInterrupted()
-        if action_count >= max_actions:
+        if action_count >= max_actions or pet_budget_reached():
             return None
         key = cache_key or f"{op}:{pet_id}"
         if key in blocked_cache:
@@ -281,6 +293,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             break
         if should_stop and should_stop():
             raise CultivationInterrupted()
+        pet_start_count = action_count
         pid = int(rec["petId"])
         raw_pet = raw_pets.get(pid) or {}
         ops = [a.get("op") for a in rec.get("nextActions") or []]
@@ -468,7 +481,13 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             breakdown = raw_pet.get("powerBreakdown") or {}
             cur_power = int(breakdown.get("giftPower") or raw_pet.get("curGiftPower") or 0)
             max_power = int(breakdown.get("maxGiftPower") or raw_pet.get("maxGiftPower") or 0)
-            if cur_power >= talent_target:
+            talent_info = raw_pet.get("talent") or {}
+            if bool(talent_info.get("isGiftPerfect")) or bool(talent_info.get("isGiftMaxMatch")):
+                label = "已极品" if talent_info.get("isGiftPerfect") else "已完美匹配"
+                reason = f"精灵 {pid} 天赋{label}，跳过金币随机培养"
+                if reason not in stop_reasons:
+                    stop_reasons.append(reason)
+            elif cur_power >= talent_target:
                 reason = f"精灵 {pid} 天赋值已达到目标 {talent_target}（当前 {cur_power}），停止金币培养"
                 if reason not in stop_reasons:
                     stop_reasons.append(reason)
@@ -518,6 +537,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         "skippedByOp": skipped_by_op,
         "blockedCacheSize": len(blocked_cache),
         "talentTarget": talent_target,
+        "petActionCap": pet_action_cap,
         "actions": actions_log,
         "stopReasons": stop_reasons,
     }
@@ -528,6 +548,7 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
                max_actions: int = 20, talent_target: int | None = DEFAULT_TALENT_TARGET,
                max_loops_per_op: int = 20, max_scan_age_minutes: float = 5.0,
                max_rounds: int = 1, pet_ids: list[int] | None = None,
+               pet_action_cap: int = 0,
                progress=None, checkpoint=None, should_stop=None) -> dict:
     """复用同一登录会话连续执行多轮“实时扫描 → 帕累托前沿 → 培养”。
 
@@ -541,6 +562,8 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
         raise ValueError("max_rounds 不能小于 0")
     if max_actions <= 0:
         raise ValueError("max_actions 必须大于 0")
+    if pet_action_cap < 0:
+        raise ValueError("pet_action_cap 不能小于 0")
     talent_target = DEFAULT_TALENT_TARGET if talent_target is None else int(talent_target)
     if talent_target <= 0:
         raise ValueError("talent_target 必须大于 0")
@@ -569,6 +592,7 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
             "skippedBlocked": total_skipped,
             "blockedCacheSize": len(blocked_cache),
             "talentTarget": talent_target,
+            "petActionCap": last_res.get("petActionCap", 0),
             "roundCount": len(rounds),
             "rounds": rounds,
             "actions": actions,
@@ -622,8 +646,9 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
                        settle_seconds=settle_seconds, timeout_ms=timeout_ms,
                        max_actions=remaining, talent_target=talent_target,
                        max_loops_per_op=max_loops_per_op, blocked_cache=blocked_cache,
-                       log=current_actions, pet_ids=pet_ids, progress=progress,
-                       should_stop=should_stop, on_action=_on_action if checkpoint else None)
+                       log=current_actions, pet_ids=pet_ids, pet_action_cap=pet_action_cap,
+                       progress=progress, should_stop=should_stop,
+                       on_action=_on_action if checkpoint else None)
         last_res = res
         round_actions = int(res.get("actionCount") or 0)
         round_skipped = int(res.get("skippedBlocked") or 0)
@@ -672,6 +697,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--timeout-ms", type=int, default=20000, help="单次接口等待超时（毫秒）")
     ap.add_argument("--max-actions", type=int, default=20, help="最多写入动作数（跨轮累计，默认 20，建议短批次）")
     ap.add_argument("--pet-ids", help="只培养指定精灵实例 id，逗号分隔（默认按帕累托前沿顺序）")
+    ap.add_argument("--pet-action-cap", type=int, default=0,
+                    help="单只精灵单次运行最多成功动作数；0=多精灵前沿按数量自动均分（防饥饿）")
     ap.add_argument("--rounds", type=int, default=1,
                     help="复用同一登录会话连续扫描培养的轮数；1=只跑一轮，0=直到某轮无写入（硬上限 20 轮）")
     ap.add_argument("--talent-target", type=int, default=DEFAULT_TALENT_TARGET,
@@ -709,6 +736,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.talent_target <= 0:
         print("错误：--talent-target 必须大于 0", file=sys.stderr)
+        return 2
+    if args.pet_action_cap < 0:
+        print("错误：--pet-action-cap 不能小于 0", file=sys.stderr)
         return 2
 
     stop_flag = {"requested": False}
@@ -768,6 +798,7 @@ def main(argv: list[str] | None = None) -> int:
                              max_loops_per_op=args.max_loops_per_op,
                              max_scan_age_minutes=args.max_scan_age_minutes,
                              max_rounds=args.rounds, pet_ids=pet_ids,
+                             pet_action_cap=args.pet_action_cap,
                              progress=_progress, checkpoint=_checkpoint,
                              should_stop=lambda: bool(stop_flag["requested"]))
     except (RuntimeError, ValueError) as exc:

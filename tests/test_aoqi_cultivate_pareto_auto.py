@@ -481,6 +481,45 @@ def test_auto_skips_talent_at_default_target():
     print("  ok  金币天赋当前值达到 900 时不再培养")
 
 
+def test_auto_skips_talent_when_gift_is_perfect_or_max_match():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_talent_quality", "aoqi-cultivate-pareto-auto.py")
+    for flag in ("isGiftPerfect", "isGiftMaxMatch"):
+        state = target_state(800)
+        state["pets"][0]["talent"] = {flag: True}
+        cult = TalentCult()
+        out = mod.run_auto(object(), cult, TalentPareto(), state, apply=True,
+                           settle_seconds=0, max_actions=10)
+        assert cult.calls == []
+        assert out["actionCount"] == 0
+        assert any("跳过金币随机培养" in r for r in out["stopReasons"])
+    assert mod.build_parser().parse_args([]).pet_action_cap == 0
+    assert mod.build_parser().parse_args(["--pet-action-cap", "3"]).pet_action_cap == 3
+    print("  ok  天赋已极品/完美匹配时跳过金币随机重随")
+
+
+class TwoTalentPareto:
+    def analyze(self, state):
+        return {"frontier": [
+            {"petId": 9, "nextActions": [{"op": "talent"}]},
+            {"petId": 246, "nextActions": [{"op": "talent"}]},
+        ]}
+
+
+def test_auto_fair_shares_actions_across_frontier_pets():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_fair_share", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [
+        {"id": 9, "name": "甲", "powerBreakdown": {"giftPower": 800, "maxGiftPower": 972}},
+        {"id": 246, "name": "乙", "powerBreakdown": {"giftPower": 800, "maxGiftPower": 972}},
+    ]}
+    cult = TalentTargetCult([820, 880, 899, 900])
+    out = mod.run_auto(object(), cult, TwoTalentPareto(), state, apply=True,
+                       settle_seconds=0, max_actions=4)
+    assert out["petActionCap"] == 2
+    assert [a["petId"] for a in out["actions"]] == [9, 9, 246, 246]
+    assert out["actionCount"] == 4
+    print("  ok  多精灵前沿按数量均分动作预算，避免首只精灵吃满上限")
+
+
 def test_auto_talent_stops_on_regression_or_flat_and_caches():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_talent_guard", "aoqi-cultivate-pareto-auto.py")
     cache = {}
@@ -693,6 +732,8 @@ def main():
     test_auto_talent_stops_at_default_target()
     test_auto_skips_talent_at_default_target()
     test_auto_talent_stops_on_regression_or_flat_and_caches()
+    test_auto_skips_talent_when_gift_is_perfect_or_max_match()
+    test_auto_fair_shares_actions_across_frontier_pets()
     test_auto_runs_deterministic_ops_before_random_talent()
     test_auto_cultivates_source_star_and_stage()
     test_auto_cultivates_starwheel_breakthrough_without_unlit_action()

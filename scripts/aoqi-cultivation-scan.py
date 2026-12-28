@@ -93,7 +93,12 @@ SCAN_JS_TEMPLATE = r"""
       desc: String((g.gift && g.gift.desc) || p.giftDesc || ''),
       sequence: String(g.sequence || ''),
       starsSequence: String(g.starsSequence || ''),
-      effective: g.effective !== false
+      effective: g.effective !== false,
+      gift: n(p.gift),
+      isGiftPerfect: !!p.isGiftPerfect,
+      isGiftMaxMatch: !!p.isGiftMaxMatch,
+      isGiftMaxLevel: !!p.isGiftMaxLevel,
+      hadOpenHigherGift: !!p.hadOpenHigherGift
     };
   }
   function readStargod(p) {

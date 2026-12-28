@@ -33,6 +33,8 @@ def test_eras_and_js():
     assert "subsystemCounts" in js and "warehouseSkippedOldEra" in js
     assert "hasAstrolabeBreakthrough" in js and "astrolabeMaxTwinkleCounts" in js
     assert "getBadgeJobDefine" in js and "jobMaxLevel" in js
+    assert "isGiftPerfect" in js and "isGiftMaxMatch" in js and "isGiftMaxLevel" in js
+    assert "hadOpenHigherGift" in js and "gift: n(p.gift)" in js
     assert "defineId: n(field(s, ['defineId', '_defineId'], 0))" in js
     print("  ok  培养状态统一查询默认限定时代、只读接口与培养子系统字段")
 

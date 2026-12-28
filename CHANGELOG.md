@@ -12,6 +12,8 @@
 - `sim/replay_gate.py` 主行动提取优先按服务端 `seqa/seqb` 余队列还原双方固定循环队列，排除额外出手/通灵/连携、伴随单位与同一技能多段记录；初始气势核对支持同格 owner+伴随单位按 `raceId` 匹配。`scripts/aoqi-newbietraining-fallback.py` 敌方模型优先按 `raceId` 同名模型文件解析、同名多形态优先非「敌方版本」模型；关卡草稿/校准写入敌方 `raceId` 与 `enemy_contracts`，并按日志首次动作超杀为低初始气势敌方写入 `[回气储备]=1`。`sim/engine.py` 支持关卡 `own_panel_mult`（在面板覆盖后、`battle_start` 光环前生效），并为原文显式含「大回合开始时（自身）恢复满气势（第1大回合除外）」的模型派生 `round_start_full_vigour`，`cycle` 模式下第 2 大回合起首次主行动按满气势超杀；新增伴随单位模型 `sim/models/6856.json`（秩序异灵）与 `sim/models/6862.json`（夏因神使正理），同步导出 `docs/data/modeled-sids.json`。
 
 ### 账号与活动工具链
+- 培养状态扫描补充 `talent.gift` 与 `talent.isGiftPerfect/isGiftMaxMatch/isGiftMaxLevel/hadOpenHigherGift`；自动培养在天赋已极品或已完美匹配时跳过金币随机重随，避免在完成态重复消耗金币。
+- 自动培养增加多精灵动作公平预算：未指定 `--pet-ids` 且前沿存在多只精灵时，按前沿数量均分 `--max-actions`（至少 1 个动作/只），并支持 `--pet-action-cap` 覆盖；单只精灵或显式 `--pet-ids` 模式保持原行为。
 - 帕累托 `subsystem_gap` 纳入可突破但尚未突破的星轮缺口并输出 `astrolabeBreakthroughGap` 明细，与星轮突破预览动作保持一致。
 - 自动培养减少无效探测：元魂槽按快照跳过已知 `jobLevel>=jobMaxLevel` 或无专属的槽位；星轮闪耀已达到快照 `maxTwinkleCounts` 时跳过实时读取与闪耀调用。
 - 培养算法效率优化：自动培养对源兽神觉星级/阶数先尝试一次 `max` 升满，材料不足再退回 `step` 逐级循环；帕累托星神预览跳过 `isMaxLevel=true` 的已满槽位，避免指向不可升级槽。
