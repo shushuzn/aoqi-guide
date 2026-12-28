@@ -548,6 +548,8 @@ class SourceCult:
     def run_source_task(self, client, pid, part, mode, apply=False,
                         settle_seconds=0, timeout_ms=0):
         self.calls.append((part, mode))
+        if mode == "max":
+            return {"ok": False, "applied": False, "errors": ["材料不足"], "plan": {"petId": pid, "part": part}}
         if part == "star" and self.star_calls == 0:
             self.star_calls += 1
             return {"ok": True, "applied": apply, "errors": [], "plan": {"petId": pid, "part": part},
@@ -565,10 +567,11 @@ def test_auto_cultivates_source_star_and_stage():
     cult = SourceCult()
     out = mod.run_auto(object(), cult, SourcePareto(), target_state(900), apply=True,
                        settle_seconds=0, max_actions=10, max_loops_per_op=2)
-    assert cult.calls[0] == ("star", "step") and cult.calls[1] == ("star", "step")
+    assert cult.calls[0] == ("star", "max") and cult.calls[1] == ("star", "step")
+    assert ("star", "step") in cult.calls and ("stage", "max") in cult.calls
     assert ("stage", "step") in cult.calls
     assert any(a.get("op") == "source" and a.get("applied") for a in out["actions"])
-    print("  ok  源兽神觉同时培养星级与阶数")
+    print("  ok  源兽神觉先试升满再逐级培养星级与阶数")
 
 
 class BreakthroughPareto:

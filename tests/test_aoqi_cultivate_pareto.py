@@ -110,7 +110,16 @@ def test_source_star_gap_and_breakthrough_actions(mod):
     assert rec3["objectives"]["subsystem_gap"] == 4
     badge = [a for a in rec3["nextActions"] if a["op"] == "badge"]
     assert badge and "--badge-action upgrade" in badge[0]["command"]
-    print("  ok  源兽星级/元魂等级缺口计入帕累托并生成对应预览命令")
+
+    p4 = pet(34, "[灵初]星神", 4000, breakdown(stargod=(90, 100)), unlit=0)
+    p4["stargod"]["slots"] = [
+        {"state": 1, "index": 0, "level": 8, "isMaxLevel": True},
+        {"state": 1, "index": 7, "level": 5, "isMaxLevel": False},
+    ]
+    rec4 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p4]})["allRecords"][0]
+    sg = [a for a in rec4["nextActions"] if a["op"] == "stargod"]
+    assert sg and "--slot 7" in sg[0]["command"]
+    print("  ok  源兽星级/元魂等级缺口与星神未满槽位生成正确预览命令")
 
 
 def graph_with(edges=(), extra_nodes=(), names=None):

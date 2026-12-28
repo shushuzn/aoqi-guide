@@ -108,9 +108,10 @@ def analyze_pet(pet: dict) -> dict:
         slots = (pet.get("stargod") or {}).get("slots") or []
         target = None
         for slot in slots:
-            if _int(slot.get("state")) == 1:
-                if target is None or _int(slot.get("level")) < _int(target.get("level")):
-                    target = slot
+            if _int(slot.get("state")) != 1 or bool(slot.get("isMaxLevel")):
+                continue
+            if target is None or _int(slot.get("level")) < _int(target.get("level")):
+                target = slot
         if target is not None:
             idx = _int(target.get("index"))
             actions.append({

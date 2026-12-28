@@ -348,10 +348,16 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 break
         if "source" in ops:
             for part in ("star", "stage"):
+                # 先尝试一次升满；不足时退回逐级升级
+                e = do("source", pid, lambda p=part: cult.run_source_task(
+                    client, pid, p, "max", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"source:{pid}:{part}:max")
+                if e is not None and e.get("applied"):
+                    continue
                 for _ in range(max_loops_per_op):
                     e = do("source", pid, lambda p=part: cult.run_source_task(
                         client, pid, p, "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                        cache_key=f"source:{pid}:{part}")
+                        cache_key=f"source:{pid}:{part}:step")
                     if e is None or not e.get("applied"):
                         break
                 if reached_limit():
