@@ -149,8 +149,10 @@ def test_reachable_stargod_gap_and_empty_equipment_preview(mod):
     assert eq_actions and "--equipment-action equip --equipment-define-id 7 --equipment-level 3" in eq_actions[0]["command"]
     p["equipment"]["candidates"].append({"defineId": 8, "name": "第二源兽", "maxLevel": 1, "levels": [1], "count": 1})
     rec3 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})["allRecords"][0]
-    assert not [a for a in rec3["nextActions"] if a["op"] == "equipment"]
-    print("  ok  可升级星神槽缺口按品质表计算；空装备槽仅唯一候选给预览命令")
+    eq3 = [a for a in rec3["nextActions"] if a["op"] == "equipment"]
+    assert eq3 and "--equipment-define-id 7 --equipment-level 3" in eq3[0]["command"]
+    assert rec3["details"]["equipmentEquipTarget"]["slot"] == 0
+    print("  ok  可升级星神槽缺口按品质表计算；空装备槽按最高星级候选给预览命令")
 
 
 def test_stargod_catalog_preview_preflight_and_cost_fields(mod):
@@ -174,11 +176,13 @@ def test_stargod_catalog_preview_preflight_and_cost_fields(mod):
     assert rec["details"]["stargodEmptySlots"] == [0]
     ids = [c["defineId"] for c in rec["details"]["stargodCandidates"]]
     assert ids == [31, 32] and 33 not in ids
-    assert rec["details"]["stargodEquipTarget"] is None
-    # 多个适配候选只预览，不生成唯一自动穿戴目标
-    assert not [a for a in rec["nextActions"] if "stargod-action equip" in a["command"]]
+    # 多个适配候选按库存降序优先选择 31
+    target = rec["details"]["stargodEquipTarget"]
+    assert target and target["slot"] == 0 and target["defineId"] == 31
+    equip_multi = [a for a in rec["nextActions"] if "stargod-action equip" in a["command"]]
+    assert equip_multi and "--stargod-define-id 31" in equip_multi[0]["command"]
 
-    # 唯一适配候选 + 可用余额：生成 equip 预览并带收益/成本
+    # 库存变化后仍按当前库存选择匹配候选，生成 equip 预览并带收益/成本
     catalog["inventory"]["32"] = 0
     rec2 = mod.analyze(state)["allRecords"][0]
     target = rec2["details"]["stargodEquipTarget"]
@@ -213,6 +217,60 @@ def test_equipment_candidate_type_compatibility(mod):
     assert rec["details"]["equipmentCandidates"] == []
     assert not [a for a in rec["nextActions"] if a["op"] == "equipment"]
     print("  ok  装备候选过滤非装备类型并保留唯一兼容预览")
+
+
+def test_priority_actions_cover_all_ops_and_multi_slot_targets(mod):
+    p = pet(60, "[灵初]全动作", 4000, breakdown(gift=(99, 100), stargod=(980, 1000)),
+            unlit=2, stage=(6, 7))
+    p["powerBreakdown"].update({"maxProficientPower": 100, "maxEquipmentPower": 100})
+    p["astrolabe"]["canBreakthrough"] = True
+    p["sourceBeast"]["slots"][0].update({"starLevel": 1, "maxStarLevel": 8})
+    p["jobs"] = [1]
+    p["stargod"] = {"maxLevel": 8, "slots": [
+        {"state": 1, "index": 0, "defineId": 11, "level": 5, "quality": 6},
+        {"state": 1, "index": 1, "defineId": 12, "level": 1, "quality": 6},
+        {"state": 1, "index": 2, "defineId": 0, "level": 0, "quality": 0, "changeable": False},
+        {"state": 1, "index": 3, "defineId": 0, "level": 0, "quality": 0, "changeable": False},
+    ]}
+    p["yuanhun"] = {"slotLength": 1, "slots": [
+        {"jobId": 1, "jobLevel": 1, "jobMaxLevel": 5, "exclusiveId": 10,
+         "isActivateExclusive": False}]}
+    p["proficient"] = {"id": 1}
+    p["equipment"] = {"effective": True,
+                      "slots": [{"slotState": 1, "equipment": None},
+                                {"slotState": 1, "equipment": None}],
+                      "candidates": [
+                          {"defineId": 7, "name": "装备甲", "maxLevel": 3,
+                           "levels": [1], "count": 1, "equipmentType": 0},
+                          {"defineId": 8, "name": "装备乙", "maxLevel": 1,
+                           "levels": [1], "count": 1, "equipmentType": 0}]}
+    catalog = {
+        "items": [
+            {"id": 31, "name": "红星甲", "quality": 6, "starGodType": 3,
+             "changeable": False, "limited": False},
+            {"id": 32, "name": "红星乙", "quality": 6, "starGodType": 4,
+             "changeable": False, "limited": False}],
+        "inventory": {"31": 2, "32": 1},
+    }
+    rec = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p],
+                       "stargodCatalog": catalog})["allRecords"][0]
+    ops = {a["op"] for a in rec["nextActions"]}
+    assert {"talent", "stargod", "starwheel", "starwheel-breakthrough",
+            "source", "badge", "proficient", "equipment"} <= ops
+    assert all(isinstance(a.get("priorityScore"), (int, float)) for a in rec["nextActions"])
+    assert all(a.get("feasible") is True for a in rec["nextActions"])
+    scores = [a["priorityScore"] for a in rec["priorityActions"]]
+    assert scores == sorted(scores, reverse=True)
+    # 两个空星神槽与两个空装备槽都给出配对目标，不再只在唯一候选时预览
+    sgt = rec["details"]["stargodEquipTargets"]
+    assert [(t["slot"], t["defineId"]) for t in sgt] == [(2, 31), (3, 32)]
+    eqt = rec["details"]["equipmentEquipTargets"]
+    assert [(t["slot"], t["defineId"], t["level"]) for t in eqt] == [(0, 7, 3), (1, 8, 1)]
+    # 星神槽 1 单位星元收益 70 高于槽 0 的 20，优先动作中排在前面
+    sg_cmds = [a["command"] for a in rec["priorityActions"]
+               if a["op"] == "stargod" and "--stargod-mode step" in a["command"]]
+    assert "--slot 1" in sg_cmds[0] and "--slot 0" in sg_cmds[1]
+    print("  ok  全动作带优先级分数；多星神/装备空槽自动配对并按单位收益排序")
 
 
 def graph_with(edges=(), extra_nodes=(), names=None):
@@ -355,6 +413,7 @@ def main():
     test_analyze_features_and_frontier(mod)
     test_action_commands_are_preview_only(mod)
     test_source_star_gap_and_breakthrough_actions(mod)
+    test_priority_actions_cover_all_ops_and_multi_slot_targets(mod)
     test_reachable_stargod_gap_and_empty_equipment_preview(mod)
     test_stargod_catalog_preview_preflight_and_cost_fields(mod)
     test_equipment_candidate_type_compatibility(mod)

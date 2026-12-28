@@ -211,6 +211,81 @@ def _stargod_catalog_candidates(pet: dict, catalog: dict | None) -> tuple[list[d
     return empty_slots, candidates
 
 
+def _assign_equipment_targets(empty_slots: list[int], candidates: list[dict]) -> list[dict]:
+    """把空装备槽与兼容源兽候选按最高星级贪心配对，同种源兽不重复占用。"""
+    if not empty_slots or not candidates:
+        return []
+    ordered = []
+    for cand in candidates:
+        did = _int(cand.get("defineId"))
+        lv = _int(cand.get("maxLevel") or ((cand.get("levels") or [0])[0]))
+        if did <= 0 or lv <= 0:
+            continue
+        ordered.append((lv, did, cand))
+    ordered.sort(key=lambda x: (-x[0], x[1]))
+    used = set()
+    out = []
+    for slot in sorted(empty_slots):
+        pick = None
+        for lv, did, cand in ordered:
+            if did in used:
+                continue
+            pick = (lv, did, cand)
+            break
+        if not pick:
+            break
+        lv, did, cand = pick
+        used.add(did)
+        out.append({"slot": slot, "defineId": did, "level": lv,
+                    "name": str(cand.get("name") or ""),
+                    "equipmentType": _int(cand.get("equipmentType"))})
+    return out
+
+
+def _assign_stargod_targets(empty_slots: list[dict], candidates: list[dict]) -> list[dict]:
+    """把空普通星神槽与候选红星按库存/defineId 贪心配对，同类型只装一次。"""
+    if not empty_slots or not candidates:
+        return []
+    used_types = set()
+    out = []
+    for slot in sorted(empty_slots, key=lambda s: _int(s.get("index"))):
+        pick = None
+        for cand in candidates:
+            star_type = _int(cand.get("starGodType"))
+            if star_type > 0 and star_type in used_types:
+                continue
+            pick = cand
+            break
+        if not pick:
+            break
+        did = _int(pick.get("defineId"))
+        if did <= 0:
+            break
+        star_type = _int(pick.get("starGodType"))
+        if star_type > 0:
+            used_types.add(star_type)
+        out.append({"slot": _int(slot.get("index")), "defineId": did,
+                    "name": pick.get("name") or "", "quality": pick.get("quality"),
+                    "starGodType": star_type})
+    return out
+
+
+def _priority_score(gain, cost, cost_unit: str | None) -> float:
+    """归一化优先级分数：已知成本按 1000 金币 / 960 微灵星元 / 1 件道具折算。"""
+    if gain is None:
+        return 0.0
+    try:
+        g = float(gain)
+    except (TypeError, ValueError):
+        return 0.0
+    if g <= 0:
+        return 0.0
+    if cost is not None and cost > 0 and cost_unit:
+        scale = {"金币": 1000.0, "微灵星元": 960.0}.get(str(cost_unit), 1.0)
+        return round(g / (float(cost) / scale), 4)
+    return round(g / 1000.0, 4)
+
+
 def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = None) -> dict:
     power = _int(pet.get("power"))
     pb = pet.get("powerBreakdown") or {}
@@ -286,7 +361,7 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
         actions.append({
             "op": "levelup", "args": ["--type", "max"], "reason": f"等级战力缺口 {gaps['levelPower']}",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op levelup --type max",
-            "expectedPowerGain": gaps["levelPower"], "estimatedCost": None, "costUnit": None,
+            "expectedPowerGain": gaps["levelPower"], "estimatedCost": None, "costUnit": "经验",
         })
     if gaps["giftPower"] > 0:
         talent_cost = _talent_gold_cost((talent or {}).get("level"))
@@ -304,39 +379,41 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
                 "expectedPowerGain": gaps["giftPower"], "estimatedCost": talent_cost, "costUnit": "金币",
             })
     if gaps["stargodPower"] > 0:
-        slots = (pet.get("stargod") or {}).get("slots") or []
-        target = None
+        star_item = _balance_value(balances, "", item_id=90)
+        sg = pet.get("stargod") or {}
+        slots = sg.get("slots") or []
+        max_level = _int(sg.get("maxLevel")) or 8
         for slot in slots:
             if _int(slot.get("state")) != 1 or bool(slot.get("isMaxLevel")):
                 continue
+            if _int(slot.get("level")) >= max_level:
+                continue
             if slot.get("defineId") is not None and _int(slot.get("defineId")) <= 0:
                 continue
-            if _int(slot.get("level")) <= 0:
+            level = _int(slot.get("level"))
+            if level <= 0:
                 continue
-            if target is None or _int(slot.get("level")) < _int(target.get("level")):
-                target = slot
-        if target is not None:
-            idx = _int(target.get("index"))
-            level = _int(target.get("level"))
-            quality = _int(target.get("quality"))
+            idx = _int(slot.get("index"))
+            quality = _int(slot.get("quality"))
             table = STARGOD_POWER_BY_QUALITY.get(quality)
             expected_gain = None
             if table and 1 <= level < len(table):
                 expected_gain = max(0, table[level] - table[level - 1])
             cost = STARGOD_UPGRADE_COST[level] if 0 <= level < len(STARGOD_UPGRADE_COST) else None
-            star_item = _balance_value(balances, "", item_id=90)
             if cost is not None and star_item is not None and star_item < cost:
                 blocked.append({
                     "op": "stargod",
-                    "reason": f"微灵星元不足：需要 {cost}，当前 {star_item}",
+                    "reason": f"微灵星元不足：槽 {idx} 需要 {cost}，当前 {star_item}",
                     "slot": idx, "estimatedCost": cost, "costUnit": "微灵星元",
                 })
             else:
                 actions.append({
-                    "op": "stargod", "args": ["--slot", str(idx), "--stargod-mode", "step"],
-                    "reason": f"星神战力缺口 {gaps['stargodPower']}，最低槽位等级 {level}",
+                    "op": "stargod", "slot": idx,
+                    "args": ["--slot", str(idx), "--stargod-mode", "step"],
+                    "reason": f"星神战力缺口 {gaps['stargodPower']}，槽 {idx} 当前等级 {level}",
                     "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op stargod --slot {idx} --stargod-mode step",
-                    "expectedPowerGain": expected_gain, "estimatedCost": cost, "costUnit": "微灵星元" if cost else None,
+                    "expectedPowerGain": expected_gain, "estimatedCost": cost,
+                    "costUnit": "微灵星元" if cost else None,
                 })
     if unlit > 0:
         chain = None
@@ -348,79 +425,129 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
         actions.append({
             "op": "starwheel", "args": args, "reason": f"还有 {unlit} 个未点亮星迹",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op starwheel" + (f" --chain {chain}" if chain is not None else ""),
+            "priorityScore": round(unlit_ratio * 100, 4),
         })
     if bool(ast.get("canBreakthrough")) and not bool(ast.get("breakthrough")):
         actions.append({
             "op": "starwheel-breakthrough", "args": ["--starwheel-action", "breakthrough"],
             "reason": "星轮可突破且尚未突破",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op starwheel --starwheel-action breakthrough",
+            "priorityScore": round(breakthrough_gap * 100.0, 4),
+        })
+    twinkle_max = _int(ast.get("maxTwinkleCounts"))
+    twinkled_cnt = _int(ast.get("twinkledCount"))
+    senior_available = [
+        _int(s.get("chainIndex")) for s in (ast.get("senior") or [])
+        if isinstance(s, dict) and bool(s.get("isLighted")) and not bool(s.get("isTwinkled"))
+        and _int(s.get("chainIndex")) > 0
+    ]
+    if twinkle_max > twinkled_cnt and senior_available:
+        chains_txt = ",".join(str(x) for x in sorted(set(senior_available)))
+        actions.append({
+            "op": "starwheel-twinkle", "args": ["--starwheel-action", "twinkle", "--starwheel-twinkle-chains", chains_txt],
+            "reason": f"可闪耀资深星迹链 {chains_txt}",
+            "command": (f"python3 scripts/aoqi-cultivate.py --pet {pid} --op starwheel "
+                        f"--starwheel-action twinkle --starwheel-twinkle-chains {chains_txt}"),
+            "priorityScore": 50.0,
         })
     if source_star_gap > 0:
         actions.append({
             "op": "source", "args": ["--source-part", "star", "--source-mode", "max"],
             "reason": f"源兽神觉剩余 {source_star_gap} 星",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op source --source-part star --source-mode max",
+            "priorityScore": round(source_star_ratio * 100, 4),
         })
     if source_stage_gap > 0:
         actions.append({
             "op": "source", "args": ["--source-part", "stage", "--source-mode", "max"],
             "reason": f"源兽神觉剩余 {source_stage_gap} 阶",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op source --source-part stage --source-mode max",
+            "priorityScore": round(source_stage_ratio * 100, 4),
         })
     for idx, slot in enumerate((pet.get("yuanhun") or {}).get("slots") or []):
-        if _int(slot.get("jobMaxLevel")) > 0 and _int(slot.get("jobLevel")) < _int(slot.get("jobMaxLevel")):
+        slot_max = _int(slot.get("jobMaxLevel"))
+        slot_cur = _int(slot.get("jobLevel"))
+        if slot_max > 0 and slot_cur < slot_max:
+            slot_ratio = (slot_max - slot_cur) / slot_max
             actions.append({
                 "op": "badge", "args": ["--slot", str(idx), "--badge-action", "upgrade"],
                 "reason": f"元魂等级 {slot.get('jobLevel')}/{slot.get('jobMaxLevel')}",
                 "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op badge --slot {idx} --badge-action upgrade",
+                "priorityScore": round(slot_ratio / yuanhun_slot_count * 100, 4),
             })
         if _int(slot.get("exclusiveId")) > 0 and not bool(slot.get("isActivateExclusive")):
             actions.append({
                 "op": "badge", "args": ["--slot", str(idx), "--badge-action", "activate"],
                 "reason": f"元魂专属 {slot.get('exclusiveId')} 未觉醒",
                 "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op badge --slot {idx} --badge-action activate",
+                "priorityScore": round(100.0 / yuanhun_slot_count, 4),
+            })
+    if gaps["proficientPower"] > 0:
+        prof_id = _int((pet.get("proficient") or {}).get("id"))
+        if prof_id <= 0:
+            actions.append({
+                "op": "proficient", "args": ["--proficient-action", "select"],
+                "reason": f"专精战力缺口 {gaps['proficientPower']}，尚未选择专精",
+                "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op proficient --proficient-action select",
+                "expectedPowerGain": gaps["proficientPower"], "estimatedCost": None, "costUnit": "专精",
+            })
+        else:
+            actions.append({
+                "op": "proficient", "args": ["--proficient-action", "upgrade", "--proficient-mode", "normal"],
+                "reason": f"专精战力缺口 {gaps['proficientPower']}",
+                "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op proficient --proficient-action upgrade --proficient-mode normal",
+                "expectedPowerGain": gaps["proficientPower"], "estimatedCost": None, "costUnit": "专精",
             })
 
     equipment_empty_slots = _empty_equipment_slots(pet)
     equipment_candidates = _compatible_equipment_candidates(eq)
-    equipment_equip_target = None
-    if len(equipment_empty_slots) == 1 and len(equipment_candidates) == 1:
-        idx = equipment_empty_slots[0]
-        cand = equipment_candidates[0]
-        did = _int(cand.get("defineId"))
-        lv = _int(cand.get("maxLevel") or ((cand.get("levels") or [0])[0]))
-        cname = str(cand.get("name") or "")
-        if did > 0 and lv > 0:
-            equipment_equip_target = {"slot": idx, "defineId": did, "level": lv,
-                                      "name": cname, "equipmentType": _int(cand.get("equipmentType"))}
+    equipment_equip_targets = _assign_equipment_targets(equipment_empty_slots, equipment_candidates)
+    equipment_equip_target = equipment_equip_targets[0] if len(equipment_equip_targets) == 1 else None
+    for target in equipment_equip_targets:
+        idx = target["slot"]
+        did = target["defineId"]
+        lv = target["level"]
+        cname = target["name"]
+        actions.append({
+            "op": "equipment",
+            "args": ["--slot", str(idx), "--equipment-action", "equip",
+                     "--equipment-define-id", str(did), "--equipment-level", str(lv)],
+            "reason": f"空装备槽 {idx} 适配源兽 {cname}（{did}，最高星级 {lv}）",
+            "command": (f"python3 scripts/aoqi-cultivate.py --pet {pid} --op equipment --slot {idx} "
+                        f"--equipment-action equip --equipment-define-id {did} --equipment-level {lv}"),
+            "expectedPowerGain": gaps.get("equipmentPower") if gaps.get("equipmentPower", 0) > 0 else None,
+            "estimatedCost": 1, "costUnit": "源兽",
+        })
+    active_eq_slots = [
+        idx for idx, slot in enumerate(eq.get("slots") or [])
+        if isinstance(slot, dict) and slot.get("equipment")
+    ]
+    if active_eq_slots and gaps.get("equipmentPower", 0) > 0:
+        share = max(1, gaps["equipmentPower"] // len(active_eq_slots))
+        for idx in active_eq_slots:
             actions.append({
                 "op": "equipment",
-                "args": ["--slot", str(idx), "--equipment-action", "equip",
-                         "--equipment-define-id", str(did), "--equipment-level", str(lv)],
-                "reason": f"空装备槽 {idx} 唯一适配源兽 {cname}（{did}，最高星级 {lv}）",
-                "command": (f"python3 scripts/aoqi-cultivate.py --pet {pid} --op equipment --slot {idx} "
-                            f"--equipment-action equip --equipment-define-id {did} --equipment-level {lv}"),
-                "expectedPowerGain": gaps.get("equipmentPower") if gaps.get("equipmentPower", 0) > 0 else None,
-                "estimatedCost": 1, "costUnit": "源兽",
+                "args": ["--slot", str(idx), "--equipment-action", "levelup"],
+                "slot": idx,
+                "reason": f"装备槽 {idx} 战力缺口 {gaps['equipmentPower']}",
+                "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op equipment --slot {idx} --equipment-action levelup",
+                "expectedPowerGain": share, "estimatedCost": None, "costUnit": "金豆/突破石",
             })
     stargod_empty_slots, stargod_candidates = _stargod_catalog_candidates(pet, catalog)
     stargod_empty_indices = [_int(slot.get("index")) for slot in stargod_empty_slots]
-    stargod_equip_target = None
-    if len(stargod_empty_slots) == 1 and len(stargod_candidates) == 1:
-        slot_idx = _int(stargod_empty_slots[0].get("index"))
-        cand = stargod_candidates[0]
-        did = _int(cand.get("defineId"))
-        stargod_equip_target = {"slot": slot_idx, "defineId": did,
-                                "name": cand.get("name") or "",
-                                "quality": cand.get("quality"),
-                                "starGodType": cand.get("starGodType")}
+    stargod_equip_targets = _assign_stargod_targets(stargod_empty_slots, stargod_candidates)
+    stargod_equip_target = stargod_equip_targets[0] if len(stargod_equip_targets) == 1 else None
+    for target in stargod_equip_targets:
+        slot_idx = target["slot"]
+        did = target["defineId"]
         actions.append({
-            "op": "stargod", "args": ["--slot", str(slot_idx), "--stargod-action", "equip",
-                                      "--stargod-define-id", str(did)],
-            "reason": f"空星神槽 {slot_idx} 唯一适配红星 {cand.get('name') or ''}（{did}）",
+            "op": "stargod", "slot": slot_idx,
+            "args": ["--slot", str(slot_idx), "--stargod-action", "equip",
+                     "--stargod-define-id", str(did)],
+            "reason": f"空星神槽 {slot_idx} 适配红星 {target.get('name') or ''}（{did}）",
             "command": (f"python3 scripts/aoqi-cultivate.py --pet {pid} --op stargod --slot {slot_idx} "
                         f"--stargod-action equip --stargod-define-id {did}"),
-            "expectedPowerGain": STARGOD_POWER_BY_QUALITY.get(6, (0,))[0] if cand.get("quality") == 6 else None,
+            "expectedPowerGain": STARGOD_POWER_BY_QUALITY.get(6, (0,))[0] if target.get("quality") == 6 else None,
             "estimatedCost": 1, "costUnit": "星神",
         })
     for action in actions:
@@ -428,13 +555,10 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
         cost = action.get("estimatedCost")
         if gain is not None and cost is not None and cost > 0:
             action["efficiency"] = round(gain / cost, 4)
-            action["priorityScore"] = action["efficiency"]
-        elif gain is not None and gain > 0:
-            action["efficiency"] = None
-            action["priorityScore"] = round(gain / 1000.0, 4)
         else:
             action["efficiency"] = None
-            action["priorityScore"] = 0.0
+        if "priorityScore" not in action:
+            action["priorityScore"] = _priority_score(gain, cost, action.get("costUnit"))
         action.setdefault("feasible", True)
     priority_actions = sorted(actions, key=lambda a: -float(a.get("priorityScore") or 0.0))
 
@@ -468,9 +592,11 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             "equipmentEmptySlots": equipment_empty_slots,
             "equipmentCandidates": equipment_candidates,
             "equipmentEquipTarget": equipment_equip_target,
+            "equipmentEquipTargets": equipment_equip_targets,
             "stargodEmptySlots": stargod_empty_indices,
             "stargodCandidates": stargod_candidates,
             "stargodEquipTarget": stargod_equip_target,
+            "stargodEquipTargets": stargod_equip_targets,
             "preflightBlocked": blocked,
         },
         "nextActions": actions,

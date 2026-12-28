@@ -44,8 +44,27 @@ def test_eras_and_js():
     assert "getStarGodItemById" in js and "getStarGodTypeData" in js and "getMyItemQuantityById" in js
     assert "starGodUniquePack" in js and "jobs: safeRead" in js
     assert "readBalances" in js and "getMoneyByMoneytpye(33)" in js
+    assert "[90, 1350, 1384, 1098, 2076, 2078, 3194]" in js
+    assert "onlyPetIds" in js and "allowedPid" in js
+    js_filtered = mod.build_scan_js(["灵初"], 0, [9, 246])
+    assert "const onlyPetIds = [9, 246];" in js_filtered
+    assert "allowedPid(p && (p.id || p._nPetId))" in js_filtered
     assert "equipmentType: n(info.equipmentType || 0)" in js
-    print("  ok  培养状态统一查询默认限定时代、只读接口与培养子系统字段")
+    print("  ok  培养状态统一查询默认限定时代、只读接口、petIds 过滤与培养子系统字段")
+
+
+def test_merge_scan_state_keeps_untouched_pets():
+    mod = load_mod()
+    prev = {"pets": [{"id": 1, "power": 100}, {"id": 2, "power": 200}],
+            "balances": {"gold": 1}, "collectedAt": "t1"}
+    new = {"pets": [{"id": 2, "power": 250}], "balances": {"gold": 0},
+           "stargodCatalog": {"items": []}, "collectedAt": "t2"}
+    merged = mod.merge_scan_state(prev, new)
+    by_id = {p["id"]: p for p in merged["pets"]}
+    assert by_id[1]["power"] == 100 and by_id[2]["power"] == 250
+    assert merged["balances"]["gold"] == 0 and merged["collectedAt"] == "t2"
+    assert merged["stargodCatalog"] == {"items": []}
+    print("  ok  局部重扫只替换目标精灵并合并最新余额/星神目录")
 
 
 def test_summarize():
@@ -74,6 +93,7 @@ def test_summarize():
 
 def main():
     test_eras_and_js()
+    test_merge_scan_state_keeps_untouched_pets()
     test_summarize()
     print("全部通过 ✓")
 

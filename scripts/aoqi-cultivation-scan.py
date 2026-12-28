@@ -41,6 +41,8 @@ SCAN_JS_TEMPLATE = r"""
   try { starGodSvc = SC.getService('StarGodItemService'); } catch (e) {}
   const eras = __ERAS__;
   const throttleMs = __THROTTLE_MS__;
+  const onlyPetIds = __PET_IDS__;
+  const allowedPid = (id) => onlyPetIds.length === 0 || onlyPetIds.indexOf(n(id)) >= 0;
   const out = {
     pets: [],
     errs: [],
@@ -354,7 +356,7 @@ SCAN_JS_TEMPLATE = r"""
     try {
       const is = SC.getService('ItemService');
       if (is) {
-        for (const id of [90, 1350, 1384, 1098]) {
+        for (const id of [90, 1350, 1384, 1098, 2076, 2078, 3194]) {
           try { outB.items[String(id)] = n(is.getMyItemQuantityById(id)); }
           catch (e) { outB.errors.push('item:' + id + ':' + ((e && e.message) || e)); }
         }
@@ -387,7 +389,7 @@ SCAN_JS_TEMPLATE = r"""
     const rid = n(pet.raceId || pet._nRaceId);
     const pid = n(pet.id || pet._nPetId);
     const name = String(pet.name || pet._sName || '');
-    if (!rid || !pid || !inEra(name)) return;
+    if (!rid || !pid || !inEra(name) || !allowedPid(pid)) return;
     const key = bag + ':' + pid;
     if (seen[key]) return;
     seen[key] = 1;
@@ -441,7 +443,7 @@ SCAN_JS_TEMPLATE = r"""
     out.packCount = pack.length;
     for (const p of pack) {
       const name = p && (p.name || p._sName);
-      if (inEra(name)) { out.packTargeted++; add(p, 'pack'); }
+      if (inEra(name) && allowedPid(p && (p.id || p._nPetId))) { out.packTargeted++; add(p, 'pack'); }
       else out.packSkippedOldEra++;
     }
   } catch (e) { out.errs.push('pack:' + ((e && e.message) || e)); }
@@ -458,7 +460,8 @@ SCAN_JS_TEMPLATE = r"""
     if (listed.err) out.errs.push('warehouse:' + listed.err);
     const wl = listed.list || [];
     out.warehouseCount = wl.length;
-    const targeted = wl.filter((it) => inEra(it && (it._sName || it.name)));
+    const targeted = wl.filter((it) => inEra(it && (it._sName || it.name))
+      && allowedPid(it && (it._nPetId || it.id)));
     out.warehouseTargeted = targeted.length;
     out.warehouseSkippedOldEra = wl.length - targeted.length;
     const evType = A.PetDataEvent && A.PetDataEvent.VIEW_SINGLE_PET;
@@ -516,10 +519,30 @@ def parse_eras(value: str) -> list[str]:
     return eras
 
 
-def build_scan_js(eras: list[str], throttle_ms: int) -> str:
+def build_scan_js(eras: list[str], throttle_ms: int, pet_ids: list[int] | None = None) -> str:
+    only = sorted({int(x) for x in (pet_ids or []) if int(x) > 0})
     return SCAN_JS_TEMPLATE.replace("__ERAS__", json.dumps(eras, ensure_ascii=False)).replace(
-        "__THROTTLE_MS__", str(max(0, int(throttle_ms)))
-    )
+        "__THROTTLE_MS__", str(max(0, int(throttle_ms)))).replace(
+        "__PET_IDS__", json.dumps(only))
+
+
+def merge_scan_state(prev: dict | None, new: dict) -> dict:
+    """将按 pet_ids 局部重扫的结果合并回上一轮完整快照；其余精灵沿用旧记录。"""
+    if not isinstance(prev, dict) or not prev.get("pets"):
+        return new
+    merged = dict(prev)
+    by_id = {}
+    for rec in prev.get("pets") or []:
+        if isinstance(rec, dict) and int(rec.get("id") or 0) > 0:
+            by_id[int(rec["id"])] = rec
+    for rec in new.get("pets") or []:
+        if isinstance(rec, dict) and int(rec.get("id") or 0) > 0:
+            by_id[int(rec["id"])] = rec
+    merged["pets"] = list(by_id.values())
+    for key in ("balances", "stargodCatalog", "collectedAt", "errs", "warehouseFailed"):
+        if key in new:
+            merged[key] = new[key]
+    return merged
 
 
 def summarize(val: dict) -> dict:

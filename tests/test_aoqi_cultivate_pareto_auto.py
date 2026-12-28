@@ -195,10 +195,20 @@ class FrontierPareto:
 class EquipCandidateCult:
     def __init__(self):
         self.calls = []
+        self.leveled = set()
+        self.broke = set()
 
     def run_equipment_task(self, client, pid, slot, action, define_id, level,
                            apply=False, settle_seconds=0, timeout_ms=0, equipment_materials=None):
         self.calls.append((action, pid, slot, define_id, level, apply))
+        if action == "levelup":
+            if slot in self.leveled:
+                return {"ok": False, "applied": False, "errors": ["已满级"]}
+            self.leveled.add(slot)
+        if action == "breakthrough":
+            if slot in self.broke:
+                return {"ok": False, "applied": False, "errors": ["已突破"]}
+            self.broke.add(slot)
         return {"ok": True, "applied": apply, "errors": [],
                 "plan": {"action": action, "slot": slot, "defineId": define_id, "level": level},
                 "after": {"battlePower": 2300}}
@@ -213,16 +223,20 @@ def test_auto_equips_unique_equipment_candidate_in_empty_slot():
                                                      "levels": [3, 2], "count": 2}]}}]}
     out = mod.run_auto(object(), cult, FrontierPareto(["equipment"]), state, apply=True,
                        settle_seconds=0, max_actions=10)
-    assert cult.calls == [("equip", 9, 0, 7, 3, True)]
-    assert out["actionCount"] == 1
+    assert cult.calls[0] == ("equip", 9, 0, 7, 3, True)
+    assert ("levelup", 9, 0, None, None, True) in cult.calls
+    assert ("breakthrough", 9, 0, None, None, True) in cult.calls
+    assert out["actionCount"] == 3
 
     cult2 = EquipCandidateCult()
+    state["pets"][0]["equipment"]["slots"] = [{"slotState": 1, "equipment": None}]
     state["pets"][0]["equipment"]["candidates"].append(
         {"defineId": 8, "name": "第二源兽", "maxLevel": 1, "levels": [1], "count": 1})
     out2 = mod.run_auto(object(), cult2, FrontierPareto(["equipment"]), state, apply=True,
                         settle_seconds=0, max_actions=10)
-    assert cult2.calls == [] and out2["actionCount"] == 0
-    print("  ok  空装备槽仅唯一适配源兽时保守自动装配")
+    assert cult2.calls[0] == ("equip", 9, 0, 7, 3, True)
+    assert out2["actionCount"] == 3
+    print("  ok  空装备槽按最高星级装配并在同轮继续升星/突破")
 
 
 def test_auto_twinkle_uses_snapshot_senior_without_live_read():
@@ -371,6 +385,255 @@ def test_allocate_action_caps_weights_actions_and_benefit():
     print("  ok  多精灵动作预算按可行动动作数与最高收益分加权分配")
 
 
+class PriorityScheduleCult:
+    def __init__(self):
+        self.calls = []
+
+    def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0,
+                 auto_convert_exp=False):
+        self.calls.append(("levelup", mode))
+        return {"ok": False, "applied": False, "errors": ["经验不足"]}
+
+    def run_source_task(self, client, pid, part, mode, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append(("source", part, mode))
+        return {"ok": False, "applied": False, "errors": ["材料不足"]}
+
+    def run_talent_task(self, client, pid, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append(("talent",))
+        return {"ok": False, "applied": False, "errors": ["金币不足"]}
+
+
+class PrioritySchedulePareto:
+    def analyze(self, state):
+        return {"frontier": [{
+            "petId": 9,
+            "nextActions": [{"op": "levelup"}, {"op": "source"}, {"op": "talent"}],
+            "priorityActions": [
+                {"op": "levelup", "priorityScore": 10},
+                {"op": "source", "priorityScore": 100},
+                {"op": "talent", "priorityScore": 999},
+            ],
+        }]}
+
+
+def test_schedule_orders_blocks_by_priority_and_keeps_talent_last():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_schedule", "aoqi-cultivate-pareto-auto.py")
+    cult = PriorityScheduleCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "talent": {"level": 1},
+                       "powerBreakdown": {"giftPower": 100, "maxGiftPower": 1000}}]}
+    out = mod.run_auto(object(), cult, PrioritySchedulePareto(), state, apply=True,
+                       settle_seconds=0, max_actions=10)
+    assert out["ok"] is True
+    # 源兽(100) 先于等级(10)，金币天赋即使分数最高也固定最后
+    assert [c[0] for c in cult.calls] == ["source", "source", "source", "source",
+                                          "levelup", "talent"]
+    # 等级 max 返回经验不足后不再依次探测 ten / one
+    assert [c for c in cult.calls if c[0] == "levelup"] == [("levelup", "max")]
+    print("  ok  各培养块按优先级调度，天赋固定最后且经验不足不再多模式探测")
+
+
+class StargodEquipThenUpgradeCult:
+    STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+
+    def __init__(self):
+        self.calls = []
+
+    def run_stargod_wear_task(self, client, pid, slot, action, define_id, apply=False,
+                              settle_seconds=0, timeout_ms=0):
+        self.calls.append(("equip", slot, define_id))
+        return {"ok": True, "applied": apply, "errors": [], "plan": {},
+                "after": {"battlePower": 2400}}
+
+    def run_stargod_task(self, client, pid, slot, mode, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append(("upgrade", slot, mode))
+        return {"ok": True, "applied": apply, "errors": [], "plan": {},
+                "after": {"battlePower": 2500}}
+
+
+class StargodTargetsPareto:
+    def analyze(self, state):
+        return {"frontier": [{
+            "petId": 9, "nextActions": [{"op": "stargod"}],
+            "details": {"stargodEquipTargets": [
+                {"slot": 0, "defineId": 31, "quality": 6},
+                {"slot": 1, "defineId": 32, "quality": 6},
+            ]},
+        }]}
+
+
+def test_auto_stargod_equip_updates_slots_and_upgrades_same_round():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_sg_equip", "aoqi-cultivate-pareto-auto.py")
+    cult = StargodEquipThenUpgradeCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {"maxLevel": 8, "slots": [
+        {"index": 0, "state": 1, "defineId": 0, "level": 0, "quality": 0},
+        {"index": 1, "state": 1, "defineId": 0, "level": 0, "quality": 0},
+    ]}}]}
+    out = mod.run_auto(object(), cult, StargodTargetsPareto(), state, apply=True,
+                       settle_seconds=0, max_actions=10)
+    assert cult.calls[:2] == [("equip", 0, 31), ("equip", 1, 32)]
+    assert ("upgrade", 0, "max") in cult.calls and ("upgrade", 1, "max") in cult.calls
+    assert out["actionCount"] >= 4
+    print("  ok  多空星神槽按类型配对穿戴后同轮继续升级")
+
+
+class NoCallPreflightCult:
+    def read_pet(self, *a, **k):
+        return {}
+
+    def run_starwheel_task(self, *a, **k):
+        raise AssertionError("星轮金豆为 0 时不应调用点亮接口")
+
+    def run_starwheel_breakthrough_task(self, *a, **k):
+        raise AssertionError("星轮突破石为 0 时不应调用突破接口")
+
+    def run_badge_task(self, *a, **k):
+        raise AssertionError("元魂材料为 0 时不应调用元魂接口")
+
+    def run_proficient_task(self, *a, **k):
+        raise AssertionError("潜能果为 0 时不应调用专精接口")
+
+    def run_equipment_task(self, *a, **k):
+        raise AssertionError("装备养成材料为 0 时不应调用装备接口")
+
+
+def test_preflight_skips_all_subsystem_calls_when_balances_zero():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_zero_preflight", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵",
+                       "astrolabe": {"canBreakthrough": True, "breakthrough": False,
+                                     "chainCount": 0, "slotCount": 0},
+                       "yuanhun": {"slotLength": 1, "slots": [
+                           {"jobLevel": 0, "jobMaxLevel": 5, "exclusiveId": 0,
+                            "isActivateExclusive": False}]},
+                       "proficient": {"id": 1, "maxPower": 100},
+                       "equipment": {"slots": [
+                           {"slotState": 1, "equipment": {"id": 5, "level": 1}}],
+                           "candidates": []}}],
+             "balances": {"gold": 0, "goldBean": 0,
+                          "items": {"90": 0, "1350": 0, "1384": 0, "1098": 0, "3194": 0}}}
+    ops = ["starwheel", "starwheel-breakthrough", "badge", "proficient", "equipment"]
+    out = mod.run_auto(object(), NoCallPreflightCult(), FrontierPareto(ops), state,
+                       apply=True, settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0
+    ops_hit = {b["op"] for b in out["preflightBlocks"]}
+    assert {"starwheel", "starwheel-breakthrough", "badge",
+            "equipment-levelup", "equipment-breakthrough", "proficient"} <= ops_hit
+    print("  ok  扫描余额预检覆盖星轮/元魂/专精/装备，余额为零时不调用写接口")
+
+
+def test_persistent_blocked_cache_roundtrip_and_balance_invalidation():
+    import json as _json
+    import tempfile
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_cache_io", "aoqi-cultivate-pareto-auto.py")
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "blocked.json")
+        cache = {"stargod:9:0:step": "微灵星元不足"}
+        meta = {"stargod:9:0:step": {"savedAt": 1000.0, "balanceHash": "aaa"}}
+        mod.save_blocked_cache(path, cache, meta)
+        loaded, lmeta = mod.load_blocked_cache(path, ttl_hours=24, now=1001.0)
+        assert loaded == cache and lmeta["stargod:9:0:step"]["balanceHash"] == "aaa"
+        assert mod.filter_blocked_cache(loaded, lmeta, "aaa", ttl_hours=24, now=1001.0) == cache
+        assert mod.filter_blocked_cache(loaded, lmeta, "bbb", ttl_hours=24, now=1001.0) == {}
+        assert mod.filter_blocked_cache(loaded, lmeta, "aaa", ttl_hours=24,
+                                        now=1000.0 + 25 * 3600) == {}
+        data = _json.load(open(path, encoding="utf-8"))
+        assert data["entries"]["stargod:9:0:step"]["reason"] == "微灵星元不足"
+    print("  ok  阻断缓存持久化读取、余额指纹失效与 TTL 过期")
+
+
+class PartialScan:
+    def __init__(self):
+        self.calls = []
+
+    def build_scan_js(self, eras, throttle_ms, pet_ids=None):
+        self.calls.append(list(pet_ids) if pet_ids else None)
+        return "js"
+
+
+class PartialClient:
+    def __init__(self, scan):
+        self.scan = scan
+        self.eval_calls = 0
+
+    def eval(self, js):
+        self.eval_calls += 1
+        if self.scan.calls[-1]:
+            return {"pets": [{"id": 9, "name": "测试精灵"}], "balances": {"gold": 100}}
+        return {"pets": [{"id": 9, "name": "测试精灵"}, {"id": 10, "name": "旁观精灵"}],
+                "balances": {"gold": 100}}
+
+
+def test_run_rounds_partial_rescan_and_preflight_audit():
+    import tempfile
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_partial_scan", "aoqi-cultivate-pareto-auto.py")
+    scan = PartialScan()
+    client = PartialClient(scan)
+    cult = SequenceCult()
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "blocked.json")
+        out = mod.run_rounds(client, cult, FakePareto(), scan, ["灵初"], apply=True,
+                             settle_seconds=0, max_actions=10, max_rounds=3,
+                             blocked_cache_path=path)
+        assert scan.calls[0] is None and scan.calls[1] == [9]
+        assert "attemptCount" in out and "preflightSkipped" in out
+        assert os.path.exists(path)
+    print("  ok  多轮第二轮起按上轮写入精灵局部重扫，并输出尝试/预检审计字段")
+
+
+def test_run_rounds_aggregates_preflight_audit():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_round_preflight", "aoqi-cultivate-pareto-auto.py")
+
+    class ProfPareto:
+        def analyze(self, state):
+            return {"frontier": [{"petId": 9, "nextActions": [{"op": "proficient"}]}]}
+
+        def state_freshness(self, state, max_age):
+            return {}
+
+    class ProfClient:
+        def eval(self, js):
+            return {"pets": [{"id": 9, "name": "测试精灵", "proficient": {"id": 1},
+                              "powerBreakdown": {"proficientPower": 0,
+                                                 "maxProficientPower": 100}}],
+                    "balances": {"items": {"1098": 0}}}
+
+    class ProfScan:
+        def build_scan_js(self, eras, throttle_ms):
+            return "js"
+
+    class ProfCult:
+        def run_proficient_task(self, *a, **k):
+            raise AssertionError("潜能果为 0 时不应调用专精写入")
+
+    out = mod.run_rounds(ProfClient(), ProfCult(), ProfPareto(), ProfScan(), ["灵初"],
+                         apply=True, settle_seconds=0, max_actions=10, max_rounds=0,
+                         blocked_cache_path=None)
+    assert out["preflightSkipped"] == 1
+    assert out["preflightBlocks"] and out["preflightBlocks"][0]["op"] == "proficient"
+    assert out["preflightBlocks"][0]["round"] == 1
+    assert out["rounds"][0]["preflightSkipped"] == 1
+    print("  ok  多轮结果聚合 preflight 跳过次数与阻断明细")
+
+
+def test_attempt_budget_stops_non_cacheable_retries():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_attempt_budget", "aoqi-cultivate-pareto-auto.py")
+
+    class RetryCult:
+        def __init__(self):
+            self.calls = 0
+
+        def run_source_task(self, client, pid, part, mode, apply=False, settle_seconds=0, timeout_ms=0):
+            self.calls += 1
+            return {"ok": False, "applied": False, "errors": ["星迹未点亮"]}
+
+    cult = RetryCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵"}]}
+    out = mod.run_auto(object(), cult, FrontierPareto(["source"]), state, apply=True,
+                       settle_seconds=0, max_actions=20, max_attempts=3)
+    assert cult.calls == 3 and out["attemptCount"] == 3 and out["maxAttempts"] == 3
+    assert any("尝试上限" in r for r in out["stopReasons"])
+    print("  ok  非缓存失败探测受尝试上限约束")
+
+
 def test_cacheable_block_error_classification():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_cache_rules", "aoqi-cultivate-pareto-auto.py")
     assert mod.is_cacheable_block_error(["微灵星元不足：需要 960，当前 681"])
@@ -391,16 +654,16 @@ def test_blocked_cache_skips_repeated_insufficient_probes():
     first = mod.run_auto(object(), cult, FakePareto(), sample_state(), apply=True,
                          settle_seconds=0, max_actions=10, blocked_cache=cache)
     assert first["actionCount"] == 0
-    assert [c[2] for c in cult.calls] == ["max", "ten", "one"]
-    assert len(cache) == 3
+    assert [c[2] for c in cult.calls] == ["max"]
+    assert len(cache) == 1
     calls_before = len(cult.calls)
     second = mod.run_auto(object(), cult, FakePareto(), sample_state(), apply=True,
                           settle_seconds=0, max_actions=10, blocked_cache=cache)
     assert second["actionCount"] == 0
-    assert second["skippedBlocked"] == 3
+    assert second["skippedBlocked"] == 1
     assert len(cult.calls) == calls_before
-    assert second["skippedByOp"] == {"levelup": 3}
-    print("  ok  材料不足阻断跨轮缓存，不再重复探测")
+    assert second["skippedByOp"] == {"levelup": 1}
+    print("  ok  经验池不足阻断仅探测 max 并跨轮缓存")
 
 
 def test_transient_error_is_not_cached():
@@ -505,8 +768,8 @@ def test_run_rounds_reuses_session_and_blocked_cache():
     assert out["roundCount"] == 3
     assert out["actionCount"] == 2
     assert [r["actionCount"] for r in out["rounds"]] == [1, 1, 0]
-    assert [r["skippedBlocked"] for r in out["rounds"]] == [0, 0, 3]
-    assert out["skippedBlocked"] == 3
+    assert [r["skippedBlocked"] for r in out["rounds"]] == [0, 0, 1]
+    assert out["skippedBlocked"] == 1
     assert out["blockedCacheSize"] == 3
     assert client.eval_calls == 3
     assert cult.calls == ["max", "max", "ten", "ten", "one"]
@@ -906,6 +1169,13 @@ def main():
     test_auto_preflight_skips_insufficient_balances()
     test_auto_uses_starwheel_result_senior_for_twinkle()
     test_allocate_action_caps_weights_actions_and_benefit()
+    test_schedule_orders_blocks_by_priority_and_keeps_talent_last()
+    test_auto_stargod_equip_updates_slots_and_upgrades_same_round()
+    test_preflight_skips_all_subsystem_calls_when_balances_zero()
+    test_persistent_blocked_cache_roundtrip_and_balance_invalidation()
+    test_run_rounds_partial_rescan_and_preflight_audit()
+    test_run_rounds_aggregates_preflight_audit()
+    test_attempt_budget_stops_non_cacheable_retries()
     test_cacheable_block_error_classification()
     test_blocked_cache_skips_repeated_insufficient_probes()
     test_transient_error_is_not_cached()
