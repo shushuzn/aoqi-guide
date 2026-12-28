@@ -33,6 +33,8 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
 | `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
 | `tests/test_aoqi_contract.py` | 契约兽绑定/解绑接口包装：`2_1_23` 契约信息、金币费用与材料前置、阻断条件、写后回读与前置失败即停 |
+| `tests/test_aoqi_daily.py` | 每日签到与每日/周活跃奖励接口包装：状态归一化、固定奖励与任选隔离、未知状态阻断、写入顺序/回读与失败即停 |
+| `tests/test_aoqi_formation.py` | 阵型方案管理接口包装：`2_2_10/2_2_11/2_2_19` 归一化、切换/改名计划、歧义与当前方案阻断、写入回读与敏感名称错误 |
 | `tests/test_aoqi_claim_check.py` | 直接领取候选只读核验与前置判断 |
 | `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定与页面文本断言 |
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |

@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""aoqi-daily.py 每日签到与每日活跃奖励接口包装测试。"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+def load_mod():
+    path = os.path.join(SCRIPTS, "aoqi-daily.py")
+    spec = importlib.util.spec_from_file_location("aoqi_daily_for_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def sign_raw(days=3, today=False, claimed=None):
+    claimed = claimed or {}
+    raw = {"t": days, "hs": today, "po": [], "pg": [], "so": []}
+    for si in range(1, 12):
+        raw[f"b{si}"] = {"oo": bool(claimed.get(si, False)), "v": False}
+    return raw
+
+
+def daily_raw(av=0, wav=0, bi=None, wbi=None):
+    return {
+        "av": av, "wav": wav,
+        "bi": list(bi if bi is not None else [False] * 5),
+        "wbi": list(wbi if wbi is not None else [False] * 5),
+    }
+
+
+def test_state_normalization_and_plans():
+    mod = load_mod()
+    raw_sign = sign_raw(days=3, today=False, claimed={1: True})
+    raw_daily = daily_raw(av=25, wav=350, bi=[True, False, False, False, False],
+                          wbi=[True, False, False, False, False])
+    state = mod.normalize_state({"ok": True, "sign": raw_sign, "daily": raw_daily})
+    sign = state["sign"]
+    assert sign["signDays"] == 3 and sign["todaySigned"] is False
+    assert [p["day"] for p in sign["needsSelect"]] == [2, 3]
+    assert sign["claimableFixed"] == []
+    daily = state["daily"]
+    assert [p["index"] for p in daily["claimableDay"]] == [1]
+    assert [p["index"] for p in daily["claimableWeek"]] == [1]
+
+    plan = mod.make_claim_plan(sign, daily)
+    assert plan["allowed"] is True and len(plan["items"]) == 2
+    assert [x["kind"] for x in plan["items"]] == ["dailyDay", "dailyWeek"]
+    assert plan["items"][0]["request"]["ext"] == "TimelinessActExtension"
+    assert plan["items"][0]["request"]["cmd"] == "1008_20170623_dt_1"
+    assert plan["items"][0]["request"]["payload"] == {"bi": 1}
+    assert plan["items"][0]["request"]["withCi"] is True
+    assert plan["items"][1]["request"]["cmd"] == "1008_20170623_dt_2"
+    assert plan["needsSignToday"] is True
+    assert [p["day"] for p in plan["pendingSelect"]] == [2, 3]
+
+    sp = mod.make_sign_plan(sign)
+    assert sp["allowed"] is True
+    assert sp["request"]["ext"] == "SignGetPrize"
+    assert sp["request"]["cmd"] == "1019_4"
+    assert sp["request"]["payload"] == {"ai": 5784, "name": "sign"}
+    assert mod.make_sign_plan(mod.normalize_sign_state(sign_raw(days=3, today=True)))["allowed"] is False
+    assert mod.make_sign_plan(mod.normalize_sign_state(sign_raw(days=11, today=False)))["allowed"] is False
+    print("  ok  状态归一化与签到/领取计划")
+
+
+def test_fixed_reward_only_and_unknown_block():
+    mod = load_mod()
+    # 第 11 天固定万变红星：已签到 11 天时可自动领取；1..10 天任选只标记 needsSelect。
+    sign = mod.normalize_sign_state(sign_raw(days=11, today=True, claimed={1: True, 2: True}))
+    daily = mod.normalize_daily_state(daily_raw())
+    plan = mod.make_claim_plan(sign, daily)
+    assert plan["allowed"] is True
+    assert len(plan["items"]) == 1
+    item = plan["items"][0]
+    assert item["kind"] == "signFixed" and item["index"] == 11
+    assert item["request"] == {
+        "type": "xt", "ext": "SignGetPrize", "cmd": "1019_1",
+        "payload": {"ai": 5784, "bi": 11}, "withCi": False,
+    }
+    assert "ch" not in item["request"]["payload"]
+    assert [p["day"] for p in plan["pendingSelect"]] == [3, 4, 5, 6, 7, 8, 9, 10]
+
+    # 缺少 b11.oo 时不能猜测，阻断整个固定奖励领取计划。
+    broken = sign_raw(days=11, today=True)
+    del broken["b11"]
+    sign2 = mod.normalize_sign_state(broken)
+    assert sign2["unknownFixed"] == [11]
+    plan2 = mod.make_claim_plan(sign2, daily)
+    assert plan2["allowed"] is False and plan2["items"] == []
+    assert any("bX.oo" in x for x in plan2["blockedReasons"])
+    print("  ok  固定奖励与任选隔离、状态未知阻断")
+
+
+def test_response_error_and_js_contract():
+    mod = load_mod()
+    assert mod._response_error({"r": 1}) is None
+    assert mod._response_error({}) is None
+    err = mod._response_error({"r": -3}, strict_one=True)
+    assert err == "活跃值不够"
+    assert mod._response_error({"r": -3}) == "活跃值不够"
+    assert mod._response_error({"__timeout": True}) == "等待服务器回包超时"
+    js = mod.build_read_js()
+    assert "1019_0" in js and "1008_20170623_dt_0" in js and "ExtMap" in js
+    wjs = mod.build_xt_js("TimelinessActExtension", "1008_20170623_dt_1", {"bi": 1}, with_change_set=True)
+    assert "TimelinessActExtension" in wjs and "getNewChangeSetId" in wjs and '"withCi": true' in wjs
+    sjs = mod.build_xt_js("SignGetPrize", "1019_1", {"ai": 5784, "bi": 11})
+    assert '"withCi": false' in sjs and "5784" in sjs
+    print("  ok  回包判定与 JS 构造")
+
+
+def test_live_sign_and_claim_apply():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    out_path = os.path.join(td, "daily.json")
+
+    class FakeClient:
+        sign_state = None
+        daily_state = None
+        calls = []
+        fail_dt = False
+        skip_flip = False
+
+        def __init__(self, **kwargs):
+            pass
+
+        def connect(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def close(self):
+            pass
+
+        def eval(self, js):
+            if "1019_0" in js and "1008_20170623_dt_0" in js:
+                return {"ok": True, "sign": json.loads(json.dumps(self.sign_state)),
+                        "daily": json.loads(json.dumps(self.daily_state))}
+            if "1008_20170623_dt_1" in js:
+                self.calls.append("dt_1")
+                if self.fail_dt:
+                    return {"r": -3}
+                if not self.skip_flip:
+                    self.daily_state["bi"][1] = True
+                return {"r": 1}
+            if "1008_20170623_dt_2" in js:
+                self.calls.append("dt_2")
+                if not self.skip_flip:
+                    self.daily_state["wbi"][1] = True
+                return {"r": 1}
+            if "1019_4" in js:
+                self.calls.append("sign")
+                self.sign_state["hs"] = True
+                self.sign_state["t"] += 1
+                return {"r": 1}
+            if "1019_1" in js:
+                self.calls.append("sign_bonus")
+                if not self.skip_flip:
+                    self.sign_state["b11"]["oo"] = True
+                return {"r": 1}
+            raise AssertionError("unexpected eval: " + js[:120])
+
+    mod.load_api_module = lambda: type("FakeAPI", (), {"AQLibClient": FakeClient})
+
+    def run(argv, fail_dt=False, skip_flip=False):
+        FakeClient.calls = []
+        FakeClient.fail_dt = fail_dt
+        FakeClient.skip_flip = skip_flip
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc = mod.main(argv + ["--out", out_path, "--throttle-ms", "0"])
+        with open(out_path, encoding="utf-8") as f:
+            return rc, json.load(f)
+
+    # 只读 info 不发写请求
+    FakeClient.sign_state = sign_raw(days=3, today=False)
+    FakeClient.daily_state = daily_raw(av=25, wav=350, bi=[True, False, False, False, False],
+                                      wbi=[True, False, False, False, False])
+    rc, data = run(["--op", "info"])
+    assert rc == 0 and data["op"] == "info" and FakeClient.calls == []
+    assert data["summary"]["daily"]["dayActiveValue"] == 25
+
+    # 签到写：发送一次 1019_4，回读 hs=true 与 t+1
+    FakeClient.sign_state = sign_raw(days=3, today=False)
+    rc, data = run(["--op", "sign", "--apply", "--user-said", "今日签到"])
+    assert rc == 0 and data["applied"] is True and data["verified"] is True
+    assert FakeClient.calls == ["sign"]
+    assert data["writes"][0]["request"]["payload"] == {"ai": 5784, "name": "sign"}
+    assert data["stateAfter"]["sign"]["todaySigned"] is True and data["stateAfter"]["sign"]["signDays"] == 4
+
+    # 预览不发送写请求
+    FakeClient.sign_state = sign_raw(days=11, today=True)
+    FakeClient.daily_state = daily_raw(av=25, wav=350, bi=[True, False, False, False, False],
+                                      wbi=[True, False, False, False, False])
+    rc, data = run(["--op", "claim"])
+    assert rc == 0 and data["readOnly"] is True and FakeClient.calls == []
+    assert len(data["plan"]["items"]) == 3
+
+    # 领取固定奖励：今日活跃 1 档、本周活跃 1 档、签到第 11 天万变红星；不含任选 ch
+    rc, data = run(["--op", "claim", "--apply", "--user-said", "领取"])
+    assert rc == 0 and data["applied"] is True and data["verified"] is True
+    assert FakeClient.calls == ["dt_1", "dt_2", "sign_bonus"]
+    assert data["summary"]["appliedCount"] == 3
+    assert data["stateAfter"]["daily"]["dayPrizes"][1]["claimed"] is True
+    assert data["stateAfter"]["daily"]["weekPrizes"][1]["claimed"] is True
+    assert data["stateAfter"]["sign"]["prizes"][10]["claimed"] is True
+    assert all("ch" not in (w.get("request") or {}).get("payload", {}) for w in data["writes"])
+
+    # 失败即停且不重试：dt_1 返回 -3 后不再发后续请求
+    FakeClient.sign_state = sign_raw(days=11, today=True)
+    FakeClient.daily_state = daily_raw(av=25, wav=350, bi=[True, False, False, False, False],
+                                      wbi=[True, False, False, False, False])
+    FakeClient.fail_dt = True
+    rc, data = run(["--op", "claim", "--apply", "--user-said", "领取"], fail_dt=True)
+    assert rc == 1 and data["ok"] is False and FakeClient.calls == ["dt_1"]
+    assert any("活跃值不够" in x for x in data["errors"])
+
+    # 回读不一致：写成功但状态未变，阻断并停止后续写入
+    FakeClient.sign_state = sign_raw(days=11, today=True)
+    FakeClient.daily_state = daily_raw(av=25, wav=350, bi=[True, False, False, False, False],
+                                      wbi=[True, False, False, False, False])
+    FakeClient.skip_flip = True
+    rc, data = run(["--op", "claim", "--apply", "--user-said", "领取"], skip_flip=True)
+    assert rc == 1 and data["verified"] is False and FakeClient.calls == ["dt_1"]
+    assert any("回读" in x for x in data["errors"])
+    print("  ok  签到/领取实时写入门禁、回读与失败即停")
+
+
+def test_cli_guards():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        assert mod.main(["--op", "sign", "--apply"]) == 2
+        assert mod.main(["--op", "claim", "--apply", "--out", os.path.join(td, "x.json")]) == 2
+        # 结果禁止写回仓库内
+        assert mod.main(["--op", "info", "--out", os.path.join(ROOT, "bad.json")]) == 2
+    print("  ok  CLI 写入门禁与仓库外输出约束")
+
+
+if __name__ == "__main__":
+    test_state_normalization_and_plans()
+    test_fixed_reward_only_and_unknown_block()
+    test_response_error_and_js_contract()
+    test_live_sign_and_claim_apply()
+    test_cli_guards()
+    print("aoqi-daily 测试全部通过")

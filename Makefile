@@ -40,6 +40,8 @@ test:
 	$(PYTHON) tests/test_aoqi_claim_check.py
 	$(PYTHON) tests/test_aoqi_pet_dict.py
 	$(PYTHON) tests/test_aoqi_contract.py
+	$(PYTHON) tests/test_aoqi_daily.py
+	$(PYTHON) tests/test_aoqi_formation.py
 	$(PYTHON) tests/test_aoqi_claim_apply.py
 	$(PYTHON) tests/test_aoqi_preclaim_refresh.py
 	$(PYTHON) tests/test_aoqi_refresh.py
