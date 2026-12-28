@@ -37,6 +37,8 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_formation.py` | 阵型方案管理接口包装：`2_2_10/2_2_11/2_2_19` 归一化、切换/改名计划、歧义与当前方案阻断、写入回读与敏感名称错误 |
 | `tests/test_aoqi_mail.py` | 邮件/离线附件接口包装：`62_2/62_4/62_3/62_6` 归一化、附件解析与分页、状态未知阻断、领取/已读/删除写入回读与部分领取停止 |
 | `tests/test_aoqi_pet_basic.py` | 精灵基础操作接口包装：治疗费用公式、`2_1_17/27_4/2_1_12/2_1_30/2_1_R` 计划阻断、写入回读与 VIP/周年分支 |
+| `tests/test_aoqi_multiform.py` | 精灵多形态切换接口包装：`MultipleFormPetConfig` 形态组归一化、`1020_1_0` 切换计划/租借与异组阻断、`2_1_R` 回读与失败即停 |
+| `tests/test_aoqi_vipgift.py` | VIP 周/月礼包接口包装：等级礼包表、`33_3` 检查归一化、`33_2` 领取计划与月礼包 VIP 阻断、写后 `33_3` 回读与失败即停 |
 | `tests/test_aoqi_claim_check.py` | 直接领取候选只读核验与前置判断 |
 | `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定与页面文本断言 |
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
