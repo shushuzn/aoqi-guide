@@ -366,24 +366,34 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 break
         if "badge" in ops:
             yuanhun = raw_pet.get("yuanhun") or {}
-            badge_slot_count = int(yuanhun.get("slotLength") or len(yuanhun.get("slots") or []) or 2)
+            yslots = yuanhun.get("slots") or []
+            badge_slot_count = int(yuanhun.get("slotLength") or len(yslots) or 2)
             for slot in range(max(1, badge_slot_count)):
-                for _ in range(max_loops_per_op):
-                    e = do("badge", pid, lambda s=slot: cult.run_badge_task(
-                        client, pid, s, "upgrade", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                        cache_key=f"badge:{pid}:{slot}")
-                    if e is None or not e.get("applied"):
+                slot_data = yslots[slot] if slot < len(yslots) and isinstance(yslots[slot], dict) else {}
+                job_level = int(slot_data.get("jobLevel") or 0)
+                job_max = int(slot_data.get("jobMaxLevel") or 0)
+                if job_max <= 0 or job_level < job_max:
+                    for _ in range(max_loops_per_op):
+                        e = do("badge", pid, lambda s=slot: cult.run_badge_task(
+                            client, pid, s, "upgrade", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                            cache_key=f"badge:{pid}:{slot}")
+                        if e is None or not e.get("applied"):
+                            break
+                excl_id = slot_data.get("exclusiveId")
+                excl_active = bool(slot_data.get("isActivateExclusive"))
+                if (excl_id is None or int(excl_id or 0) > 0) and not excl_active:
+                    e = do("badge-activate", pid, lambda s=slot: cult.run_badge_task(
+                        client, pid, s, "activate", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"badge-activate:{pid}:{slot}")
+                    if e is None:
                         break
-                e = do("badge-activate", pid, lambda s=slot: cult.run_badge_task(
-                    client, pid, s, "activate", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                    cache_key=f"badge-activate:{pid}:{slot}")
-                if e is None:
-                    break
             if reached_limit():
                 break
 
         # 星轮闪耀：每次读取实时星轮结构，补足可闪耀的资深星迹，保留原有已闪耀链。
-        if "starwheel" in ops or int(raw_ast.get("chainCount") or 0) > 0:
+        twinkle_max = int(raw_ast.get("maxTwinkleCounts") or 0)
+        twinkle_done = twinkle_max > 0 and int(raw_ast.get("twinkledCount") or 0) >= twinkle_max
+        if "starwheel" in ops or (int(raw_ast.get("chainCount") or 0) > 0 and not twinkle_done):
             try:
                 live_pet = cult.read_pet(client, pid, timeout_ms=timeout_ms)
                 chains = choose_twinkle_chains(

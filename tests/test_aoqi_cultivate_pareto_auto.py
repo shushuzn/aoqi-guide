@@ -629,6 +629,40 @@ def test_auto_traverses_badge_slots_from_snapshot():
     print("  ok  元魂槽按快照 slotLength 遍历而非硬编码两槽")
 
 
+def test_auto_skips_known_max_or_no_exclusive_badge_slots():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_badge_skip", "aoqi-cultivate-pareto-auto.py")
+    cult = BadgeCult()
+    state = target_state(900)
+    state["pets"][0]["yuanhun"] = {
+        "slotLength": 2, "slots": [
+            {"jobId": 1, "jobLevel": 7, "jobMaxLevel": 7, "exclusiveId": 0,
+             "isActivateExclusive": False},
+            {"jobId": 2, "jobLevel": 3, "jobMaxLevel": 7, "exclusiveId": 622,
+             "isActivateExclusive": False},
+        ]}
+    mod.run_auto(object(), cult, BadgePareto(), state, apply=True,
+                 settle_seconds=0, max_actions=10)
+    assert all(slot != 0 for slot, _ in cult.calls)
+    assert (1, "upgrade") in cult.calls and (1, "activate") in cult.calls
+    print("  ok  元魂已知满级或无专属槽位不再无效探测")
+
+
+class NoReadTwinkleCult:
+    def read_pet(self, client, pid, timeout_ms=0):
+        raise AssertionError("已满闪耀时不应再读取实时星轮")
+
+
+def test_auto_skips_twinkle_probe_when_maxed():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_twinkle_skip", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵",
+                       "astrolabe": {"chainCount": 2, "slotCount": 4, "lightedCount": 4,
+                                     "twinkledCount": 2, "maxTwinkleCounts": 2}}]}
+    out = mod.run_auto(object(), NoReadTwinkleCult(), EmptyPareto(), state, apply=True,
+                       settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0
+    print("  ok  星轮闪耀已满时跳过实时读取")
+
+
 def test_write_json_atomic(tmp_path=None):
     mod = load_mod("aoqi_cultivate_pareto_auto_for_atomic", "aoqi-cultivate-pareto-auto.py")
     import json
@@ -663,6 +697,8 @@ def main():
     test_auto_cultivates_source_star_and_stage()
     test_auto_cultivates_starwheel_breakthrough_without_unlit_action()
     test_auto_traverses_badge_slots_from_snapshot()
+    test_auto_skips_known_max_or_no_exclusive_badge_slots()
+    test_auto_skips_twinkle_probe_when_maxed()
     test_write_json_atomic()
     print("全部通过 ✓")
 
