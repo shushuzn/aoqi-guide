@@ -1840,10 +1840,48 @@ ACTIVITY_JS_TEMPLATE = r"""
     if (!respOk(raw)) throw new Error('年费预热宝库 getInfo 失败: ' + respErr(raw));
     return raw;
   }
+  function ypPreviewPackPets() {
+    const pd = ypSafe(() => A.ServiceContainer.getService('PetDataService'));
+    if (!pd || typeof pd.getMyPets !== 'function') return {pets: [], error: 'PetDataService 不可用'};
+    const pack = ypSafe(() => pd.getMyPets(0, true) || []);
+    if (!Array.isArray(pack)) return {pets: [], error: '背包精灵读取失败'};
+    return {pets: pack, error: ''};
+  }
+  function ypPreviewEligiblePets(g, pack) {
+    const out = [];
+    for (const p of (Array.isArray(pack) ? pack : [])) {
+      const snap = ypPreviewPetSnap(p);
+      if (!snap.raceId || !snap.name) continue;
+      if (Array.isArray(g.candidates) && g.candidates.length && g.candidates.indexOf(snap.raceId) < 0) continue;
+      if (g.kind === 'Strengthen' && g.comboType === '43') {
+        const missing = (snap.badgeSlots || []).filter((s) => s.jobId > 0 && s.maxLevel > 0 && s.jobLevel < s.maxLevel);
+        if (!missing.length) continue;
+        out.push({
+          petId: snap.id, raceId: snap.raceId, name: snap.name, level: snap.level,
+          missingBadgeSlots: missing.length, badgeSlotIndices: missing.map((s) => s.index),
+        });
+      } else if (g.kind === 'Strengthen' && g.comboType === '34') {
+        if (!snap.redStarPlan) continue;
+        out.push({
+          petId: snap.id, raceId: snap.raceId, name: snap.name, level: snap.level,
+          redStarPlan: {
+            slot: snap.redStarPlan.slot, defineId: snap.redStarPlan.defineId,
+            starName: snap.redStarPlan.name, gain: snap.redStarPlan.gain,
+            replacedSlot: !!snap.redStarPlan.replacedSlot,
+          },
+        });
+      } else {
+        out.push({petId: snap.id, raceId: snap.raceId, name: snap.name, level: snap.level});
+      }
+    }
+    out.sort((a, b) => (b.level - a.level) || (a.petId - b.petId));
+    return out;
+  }
   function ypPreviewState(raw) {
     const tc = Array.isArray(raw.tc) ? raw.tc.map(ypNum) : [];
     const dc = Array.isArray(raw.dc) ? raw.dc.map(ypNum) : [];
     const coins = ypPreviewCoinBalances();
+    const packInfo = ypPreviewPackPets();
     const weeks = cfg.ypPreviewWeeks.map((w) => {
       const i = ypNum(w.index);
       const total = ypNum(tc[i]);
@@ -1862,6 +1900,7 @@ ACTIVITY_JS_TEMPLATE = r"""
       const remaining = g.limit > 0 ? Math.max(0, g.limit - totalTake) : null;
       const balance = coins[g.tokenType] || 0;
       const affordableTimes = remaining === null ? Math.floor(balance / g.cost) : Math.min(remaining, Math.floor(balance / g.cost));
+      const eligiblePets = g.kind === 'Strengthen' ? ypPreviewEligiblePets(g, packInfo.pets) : [];
       return {
         index: g.index, serverIndex: g.serverIndex, tab: g.tab,
         weekName: (cfg.ypPreviewWeeks[g.tab] || {}).name || '',
@@ -1872,6 +1911,9 @@ ACTIVITY_JS_TEMPLATE = r"""
         tokenBalance: balance, affordable: remaining > 0 && balance >= g.cost,
         affordableTimes: Math.max(0, affordableTimes),
         requiresPet: g.kind === 'Strengthen',
+        eligiblePets: eligiblePets,
+        eligiblePetCount: eligiblePets.length,
+        eligibilityReadError: g.kind === 'Strengthen' ? packInfo.error : '',
         grant: g.grantType ? { type: g.grantType, id: g.grantId, count: g.grantCount } : null,
         simpleParams: g.simpleParams || '', openDate: g.openDate || '',
       };
@@ -1994,7 +2036,7 @@ ACTIVITY_JS_TEMPLATE = r"""
     const act = {
       activity: 'yp-preview', ok: false, readOnly: true, initial: null, weeks: [], goods: [],
       exchangeableGoods: [], claimable: [], needsSelect: [], claimed: [], failed: null, final: null,
-      note: '四期宝库只读展示四币余额与16项限购；兑换需用户确认计划后走 --yp-preview-plan/--yp-preview-target（kind:select 门禁），不自动兑换',
+      note: '四期宝库只读展示四币余额、16项限购及强化项候选目标精灵（eligiblePets）；强化项兑换必须用 --yp-preview-target index:petId[:raceId] 明确到精灵名称/raceId/实例，经用户确认计划后走 --apply 与 kind:select 门禁，不自动兑换',
     };
     try {
       const raw0 = await ypPreviewReadReward();
@@ -2033,6 +2075,11 @@ ACTIVITY_JS_TEMPLATE = r"""
             if (qty !== 1) { errors.push('强化项 index=' + g.index + ' 每次只能兑换 1 件'); continue; }
             const snap = snapPet(row.petId);
             if (!snap) { errors.push('背包中未找到目标精灵实例 id=' + row.petId); continue; }
+            if (!Number(row.petRaceId) || !String(row.petName || '').trim()) {
+              errors.push('强化商品 index=' + g.index + ' 必须明确目标精灵的 raceId 与名称（不能只写实例编号）');
+            } else if (snap.raceId !== Number(row.petRaceId) || snap.name !== String(row.petName).trim()) {
+              errors.push('目标精灵身份与计划不一致：计划 ' + row.petRaceId + ' ' + row.petName + '，背包实际 ' + snap.raceId + ' ' + snap.name);
+            }
             if (Array.isArray(g.candidates) && g.candidates.indexOf(snap.raceId) < 0) {
               errors.push('目标精灵 raceId=' + snap.raceId + ' 不在商品 index=' + g.index + ' 候选范围');
             } else if (g.comboType === '43') {
@@ -2100,7 +2147,16 @@ ACTIVITY_JS_TEMPLATE = r"""
               payload.n = e.qty;
             }
             const resp = await xt('1019_1', payload);
-            writes.push({ seq: e.seq, index: e.index, serverIndex: e.serverIndex, name: e.name, qty: e.qty, ok: respOk(resp), resp: resp, payload: payload });
+            writes.push({
+              seq: e.seq, index: e.index, serverIndex: e.serverIndex, name: e.name, qty: e.qty,
+              ok: respOk(resp), resp: resp, payload: payload,
+              petId: e.prepared ? e.prepared.petId : 0,
+              petRaceId: e.prepared ? e.prepared.raceId : 0,
+              petName: e.prepared ? e.prepared.petName : '',
+              slot: e.prepared ? e.prepared.slot : null,
+              defineId: e.prepared && e.prepared.defineId ? e.prepared.defineId : 0,
+              starName: e.prepared && e.prepared.starName ? e.prepared.starName : '',
+            });
             if (!respOk(resp)) {
               failedWrite = { seq: e.seq, index: e.index, name: e.name, error: respErr(resp), resp: resp };
               break;
@@ -2613,7 +2669,10 @@ def summarize(val: dict) -> dict:
             if act.get("writes") is not None:
                 item["writes"] = [
                     {"seq": w.get("seq"), "index": w.get("index"), "name": w.get("name"), "qty": w.get("qty"),
-                     "ok": w.get("ok"), "resp": w.get("resp")}
+                     "ok": w.get("ok"), "resp": w.get("resp"),
+                     "petId": w.get("petId", 0), "petRaceId": w.get("petRaceId", 0),
+                     "petName": w.get("petName", ""), "slot": w.get("slot"),
+                     "defineId": w.get("defineId", 0), "starName": w.get("starName", "")}
                     for w in (act.get("writes") or [])
                 ]
             if act.get("verify") is not None:
@@ -2717,10 +2776,50 @@ def guard_select_step(task_path: str, choice: str, prefix: str = "选TA：") -> 
         raise SystemExit("操作门禁未通过（" + surface + "）：" + msg)
 
 
+def _load_yp_preview_owned_pets(owned_path: str | None) -> list[dict]:
+    """读取拥有缓存，用于把强化项目标解析为明确的精灵 name/raceId/实例。"""
+    path = os.path.abspath(owned_path or os.environ.get("AOQI_OWNED_FILE")
+                           or os.path.join(os.path.dirname(REPO), "aoqi-owned.json"))
+    if not os.path.isfile(path):
+        raise SystemExit("强化商品必须明确指定是哪个精灵；缺少拥有缓存 aoqi-owned.json，请先刷新拥有缓存")
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except Exception as e:
+        raise SystemExit(f"拥有缓存读取失败（{path}）：{e}")
+    pets = data.get("pets") if isinstance(data, dict) else None
+    if not isinstance(pets, list) or not pets:
+        raise SystemExit(f"拥有缓存没有可用的精灵列表（{path}），无法确认强化项目标精灵身份")
+    return [p for p in pets if isinstance(p, dict)]
+
+
+def _resolve_yp_preview_target(pets: list[dict], idx: int, good: dict, pet_id: int,
+                               want_race: int | None) -> dict:
+    """解析并校验强化项目标；必须能在拥有缓存中唯一命中且明确写出 name/raceId/实例。"""
+    hits = [p for p in pets if int(p.get("id") or 0) == pet_id]
+    if not hits:
+        raise SystemExit(f"强化商品 index={idx} 指定的精灵实例 {pet_id} 不在拥有缓存中，必须明确指定已拥有的精灵")
+    if len(hits) > 1:
+        raise SystemExit(f"拥有缓存中精灵实例 {pet_id} 命中多条记录，无法唯一确认目标")
+    rec = hits[0]
+    bag = str(rec.get("bag") or "").strip()
+    if bag and bag != "pack":
+        raise SystemExit(f"强化商品 index={idx} 指定的精灵实例 {pet_id} 不在背包（bag={bag}）")
+    race = int(rec.get("raceId") or 0)
+    name = str(rec.get("name") or "").strip()
+    if race <= 0 or not name:
+        raise SystemExit(f"强化商品 index={idx} 指定的精灵实例 {pet_id} 缺少明确名称或 raceId")
+    if want_race is not None and race != want_race:
+        raise SystemExit(f"强化商品 index={idx} 目标精灵 raceId 不一致：拥有缓存为 {race}，参数为 {want_race}")
+    candidates = good.get("candidates") or []
+    if candidates and race not in candidates:
+        raise SystemExit(f"强化商品 index={idx} 的目标精灵「{name}」（raceId={race}）不在官方候选范围内")
+    return {"petId": pet_id, "raceId": race, "name": name, "bag": bag or "pack"}
+
+
 def build_yp_preview_plan_config(task_path: str | None, plan_spec: str | None,
                                   targets: list[str] | None, activities: list[str],
-                                  apply: bool) -> list[dict] | None:
-    """解析四期宝库兑换计划并逐项通过 kind:select 门禁校验。"""
+                                  apply: bool, owned_path: str | None = None) -> list[dict] | None:
+    """解析四期宝库兑换计划并逐项通过 kind:select 门禁校验；强化项目标必须明确到精灵名称/raceId/实例。"""
     targets = targets or []
     if not any([task_path, plan_spec, targets]):
         return None
@@ -2760,45 +2859,61 @@ def build_yp_preview_plan_config(task_path: str | None, plan_spec: str | None,
         planned.append((idx, qty))
     if not planned:
         raise SystemExit("--yp-preview-plan 不能为空")
-    target_map: dict[int, list[int]] = {}
+    raw_targets: dict[int, list[tuple[int, int | None]]] = {}
     for raw in targets:
         part = str(raw).strip()
         if not part:
             continue
         kv = part.split(":")
-        if len(kv) != 2:
-            raise SystemExit(f"--yp-preview-target 格式错误：{part!r}（应为 index:petId）")
+        if len(kv) not in (2, 3):
+            raise SystemExit(f"--yp-preview-target 格式错误：{part!r}（应为 index:petId[:raceId]）")
         try:
             idx = int(kv[0])
             pet_id = int(kv[1])
+            want_race = int(kv[2]) if len(kv) == 3 and kv[2] != "" else None
         except ValueError:
             raise SystemExit(f"--yp-preview-target 必须为整数：{part!r}")
         if idx not in good_map or good_map[idx]["kind"] != "Strengthen":
             raise SystemExit(f"--yp-preview-target 只能指向强化类商品 index，收到 {part!r}")
         if pet_id <= 0:
             raise SystemExit(f"--yp-preview-target 的 petId 必须为正整数：{part!r}")
-        target_map.setdefault(idx, []).append(pet_id)
+        if want_race is not None and want_race <= 0:
+            raise SystemExit(f"--yp-preview-target 的 raceId 必须为正整数：{part!r}")
+        raw_targets.setdefault(idx, []).append((pet_id, want_race))
+    owned_pets: list[dict] | None = None
+    resolved_targets: dict[int, list[dict]] = {}
+    for idx, items in raw_targets.items():
+        if idx not in seen_idx:
+            raise SystemExit(f"--yp-preview-target 指定了未在计划中的商品 index={idx}")
+        if owned_pets is None:
+            owned_pets = _load_yp_preview_owned_pets(owned_path)
+        g = good_map[idx]
+        resolved_targets[idx] = [
+            _resolve_yp_preview_target(owned_pets, idx, g, pet_id, want_race)
+            for pet_id, want_race in items
+        ]
     rows: list[dict] = []
     seq = 0
     for idx, qty in planned:
         g = good_map[idx]
         if g["kind"] == "Strengthen":
-            pet_ids = target_map.get(idx) or []
-            if len(pet_ids) != qty:
-                raise SystemExit(f"强化商品 index={idx} 计划兑换 {qty} 次，需要提供 {qty} 个 --yp-preview-target '{idx}:petId'（实际 {len(pet_ids)} 个）")
-            for k, pet_id in enumerate(pet_ids, start=1):
+            resolved = resolved_targets.get(idx) or []
+            if len(resolved) != qty:
+                raise SystemExit(f"强化商品 index={idx} 计划兑换 {qty} 次，需要提供 {qty} 个 --yp-preview-target '{idx}:petId[:raceId]'（实际 {len(resolved)} 个）；必须明确是哪个精灵")
+            for k, pet in enumerate(resolved, start=1):
                 seq += 1
                 suffix = f"[{k}/{qty}]" if qty > 1 else ""
-                guard_choice = f"{idx}:{g['name']}{suffix}→实例{pet_id}"
+                guard_choice = f"{idx}:{g['name']}{suffix}→{pet['raceId']} {pet['name']}（实例{pet['petId']}）"
                 guard_select_step(task_path, guard_choice, prefix="兑换：")
                 rows.append({
                     "seq": seq, "index": idx, "serverIndex": g["serverIndex"], "name": g["name"],
                     "kind": g["kind"], "comboType": g.get("comboType", ""), "qty": 1,
-                    "cost": g["cost"], "tokenType": g["tokenType"], "petId": pet_id,
+                    "cost": g["cost"], "tokenType": g["tokenType"], "petId": pet["petId"],
+                    "petRaceId": pet["raceId"], "petName": pet["name"],
                     "guardChoice": guard_choice,
                 })
         else:
-            if idx in target_map:
+            if idx in raw_targets:
                 raise SystemExit(f"非强化商品 index={idx} 不接受 --yp-preview-target")
             seq += 1
             guard_choice = f"{idx}:{g['name']}×{qty}"
@@ -2807,11 +2922,9 @@ def build_yp_preview_plan_config(task_path: str | None, plan_spec: str | None,
                 "seq": seq, "index": idx, "serverIndex": g["serverIndex"], "name": g["name"],
                 "kind": g["kind"], "comboType": g.get("comboType", ""), "qty": qty,
                 "cost": g["cost"], "tokenType": g["tokenType"], "petId": 0,
+                "petRaceId": 0, "petName": "",
                 "guardChoice": guard_choice,
             })
-    extra = [i for i in target_map if i not in seen_idx]
-    if extra:
-        raise SystemExit(f"--yp-preview-target 指定了未在计划中的商品 index={extra[0]}")
     return rows
 
 
@@ -3058,9 +3171,11 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("回归抽皮肤抽奖与 Choice 进度奖励不能在同一批执行：先抽奖并重新只读预览后再确认选择")
     if reback_skin_select and reback_skin_progress_select:
         raise SystemExit("回归抽皮肤皮肤任选与 Choice 进度奖励不能在同一批执行：分批选择并逐次回读确认")
+    yp_preview_owned_path = (args.owned_out or os.environ.get("AOQI_OWNED_FILE")
+                             or os.path.join(os.path.dirname(REPO), "aoqi-owned.json"))
     yp_preview_plan = build_yp_preview_plan_config(
         args.yp_preview_task, args.yp_preview_plan, args.yp_preview_target,
-        activities, bool(args.apply),
+        activities, bool(args.apply), yp_preview_owned_path,
     )
 
     api = load_api_module()

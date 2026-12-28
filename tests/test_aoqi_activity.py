@@ -859,57 +859,78 @@ def test_yp_preview_rules_and_config():
 
 def test_yp_preview_plan_config():
     mod = load_mod()
-    task = "/tmp/aoqi-test-yp-preview-task.json"
-    open(task, "w", encoding="utf-8").write("{}")
-    assert mod.build_yp_preview_plan_config(None, None, None, ["yp-preview"], False) is None
-    try:
-        mod.build_yp_preview_plan_config(task, "0:1", ["0:101"], ["yp-preview"], False)
-    except SystemExit:
-        pass
-    else:
-        raise AssertionError("缺少 --apply 应被拒绝")
-    calls = []
-    class R:
-        returncode = 0
-        stdout = ""; stderr = ""
-    old_run = mod.subprocess.run
-    def fake_run(cmd, **kw):
-        calls.append(cmd)
-        return R()
-    mod.subprocess.run = fake_run
-    try:
-        rows = mod.build_yp_preview_plan_config(
-            task, "0:2,1:5,4:1,8:1", ["0:101", "0:101", "8:102"], ["yp-preview"], True,
-        )
-        assert [r["index"] for r in rows] == [0, 0, 1, 4, 8]
-        assert [r["qty"] for r in rows] == [1, 1, 5, 1, 1]
-        assert [r["petId"] for r in rows] == [101, 101, 0, 0, 102]
-        assert rows[0]["guardChoice"] == "0:指定精灵单个元魂满级[1/2]→实例101"
-        assert rows[1]["guardChoice"] == "0:指定精灵单个元魂满级[2/2]→实例101"
-        assert rows[2]["guardChoice"] == "1:神觉水晶*40×5"
-        assert rows[4]["guardChoice"] == "8:指定精灵装备1颗红星→实例102"
-        assert all(c[-2:] == ["--surface", "兑换：" + row["guardChoice"]] for c, row in zip(calls, rows))
-        assert all("--task" in c for c in calls)
-        # 缺目标、非强化目标、重复 index、超限购、未知 index 均拒绝
-        for plan, targets in [
-            ("0:2", ["0:101"]),
-            ("1:1", ["1:101"]),
-            ("1:1,1:2", []),
-            ("0:3", ["0:101"] * 3),
-            ("8:2", ["8:101", "8:102"]),
-            ("99:1", []),
-        ]:
-            try:
-                mod.build_yp_preview_plan_config(task, plan, targets, ["yp-preview"], True)
-            except SystemExit:
-                pass
-            else:
-                raise AssertionError(f"非法计划未被拒绝：{plan} {targets}")
-    finally:
-        mod.subprocess.run = old_run
-    assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, rows) is True
-    assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, []) is False
-    print("  ok  四期宝库计划解析、强化目标与兑换门禁")
+    with tempfile.TemporaryDirectory() as td:
+        task = os.path.join(td, "task.json")
+        owned = os.path.join(td, "aoqi-owned.json")
+        with open(task, "w", encoding="utf-8") as f:
+            f.write("{}")
+        with open(owned, "w", encoding="utf-8") as f:
+            json.dump({"pets": [
+                {"id": 101, "raceId": 6471, "name": "[灵初]测试精灵甲", "bag": "pack"},
+                {"id": 102, "raceId": 6482, "name": "[灵初]测试精灵乙", "bag": "pack"},
+                {"id": 103, "raceId": 9999, "name": "[灵初]非候选精灵", "bag": "pack"},
+                {"id": 104, "raceId": 6471, "name": "[灵初]仓库精灵", "bag": "storage"},
+            ]}, f, ensure_ascii=False)
+        assert mod.build_yp_preview_plan_config(None, None, None, ["yp-preview"], False, owned) is None
+        try:
+            mod.build_yp_preview_plan_config(task, "0:1", ["0:101"], ["yp-preview"], False, owned)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("缺少 --apply 应被拒绝")
+        calls = []
+        class R:
+            returncode = 0
+            stdout = ""; stderr = ""
+        old_run = mod.subprocess.run
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return R()
+        mod.subprocess.run = fake_run
+        try:
+            rows = mod.build_yp_preview_plan_config(
+                task, "0:2,1:5,4:1,8:1", ["0:101", "0:101", "8:101"], ["yp-preview"], True, owned,
+            )
+            assert [r["index"] for r in rows] == [0, 0, 1, 4, 8]
+            assert [r["qty"] for r in rows] == [1, 1, 5, 1, 1]
+            assert [r["petId"] for r in rows] == [101, 101, 0, 0, 101]
+            assert [r["petRaceId"] for r in rows] == [6471, 6471, 0, 0, 6471]
+            assert [r["petName"] for r in rows] == ["[灵初]测试精灵甲", "[灵初]测试精灵甲", "", "", "[灵初]测试精灵甲"]
+            assert rows[0]["guardChoice"] == "0:指定精灵单个元魂满级[1/2]→6471 [灵初]测试精灵甲（实例101）"
+            assert rows[1]["guardChoice"] == "0:指定精灵单个元魂满级[2/2]→6471 [灵初]测试精灵甲（实例101）"
+            assert rows[2]["guardChoice"] == "1:神觉水晶*40×5"
+            assert rows[4]["guardChoice"] == "8:指定精灵装备1颗红星→6471 [灵初]测试精灵甲（实例101）"
+            assert all(c[-2:] == ["--surface", "兑换：" + row["guardChoice"]] for c, row in zip(calls, rows))
+            assert all("--task" in c for c in calls)
+            # 显式 raceId 可校验通过；raceId 不一致/缺失目标/非背包/非候选/重复 index/超限购/未知 index 均拒绝
+            rows_race = mod.build_yp_preview_plan_config(
+                task, "8:1", ["8:101:6471"], ["yp-preview"], True, owned,
+            )
+            assert rows_race[0]["petRaceId"] == 6471 and rows_race[0]["petName"] == "[灵初]测试精灵甲"
+            for plan, targets, owned_path in [
+                ("0:2", ["0:101"], owned),
+                ("1:1", ["1:101"], owned),
+                ("1:1,1:2", [], owned),
+                ("0:3", ["0:101"] * 3, owned),
+                ("8:2", ["8:101", "8:101"], owned),
+                ("99:1", [], owned),
+                ("0:1", ["0:999"], owned),
+                ("0:1", ["0:104"], owned),
+                ("8:1", ["8:103"], owned),
+                ("8:1", ["8:101:6482"], owned),
+                ("0:1", ["0:101"], os.path.join(td, "missing.json")),
+            ]:
+                try:
+                    mod.build_yp_preview_plan_config(task, plan, targets, ["yp-preview"], True, owned_path)
+                except SystemExit:
+                    pass
+                else:
+                    raise AssertionError(f"非法计划未被拒绝：{plan} {targets} {owned_path}")
+        finally:
+            mod.subprocess.run = old_run
+        assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, rows) is True
+        assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, []) is False
+    print("  ok  四期宝库计划解析、强化目标精灵身份解析与兑换门禁")
 
 
 def _run_yp_preview_js_with_mock(mod, js_text, state):
@@ -1075,8 +1096,19 @@ def test_yp_preview_js_mock_flow():
     assert act["goods"][0]["kind"] == "Strengthen" and act["goods"][0]["requiresPet"] is True
     assert act["goods"][0]["comboType"] == "43" and act["goods"][0]["remainingTimes"] == 2
     assert act["goods"][0]["affordableTimes"] == 2
+    assert act["goods"][0]["eligiblePetCount"] == 2 and act["goods"][0]["eligibilityReadError"] == ""
+    ep43 = act["goods"][0]["eligiblePets"]
+    assert [(p["petId"], p["raceId"], p["name"], p["missingBadgeSlots"]) for p in ep43] == [
+        (101, 6471, "测试精灵甲", 2), (102, 6482, "测试精灵乙", 1),
+    ]
     assert act["goods"][8]["comboType"] == "34" and act["goods"][8]["affordableTimes"] == 1
+    ep34 = act["goods"][8]["eligiblePets"]
+    assert act["goods"][8]["eligiblePetCount"] == 1
+    assert [(p["petId"], p["raceId"], p["name"], p["redStarPlan"]["defineId"], p["redStarPlan"]["slot"]) for p in ep34] == [
+        (101, 6471, "测试精灵甲", 5001, 0),
+    ]
     assert act["goods"][1]["name"] == "神觉水晶*40" and act["goods"][1]["grant"] == {"type": 4, "id": 3092, "count": 40}
+    assert act["goods"][1]["eligiblePets"] == [] and act["goods"][1]["eligiblePetCount"] == 0
     assert 0 in act["initial"]["exchangeableIndices"] and len(act["exchangeableGoods"]) == 16
     assert [c["cmd"] for c in r["calls"]] == ["1019_0"]
     assert r["calls"][0]["payload"] == {"ai": 5919}
@@ -1084,10 +1116,10 @@ def test_yp_preview_js_mock_flow():
     # 显式计划执行：组合43连续两次（槽0/槽1）+ 批量材料 + 组合34红星；写后回读校验
     state = _yp_preview_fixture_state()
     rows = [
-        {"seq": 1, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 101, "guardChoice": "0:指定精灵单个元魂满级[1/2]→实例101"},
-        {"seq": 2, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 101, "guardChoice": "0:指定精灵单个元魂满级[2/2]→实例101"},
-        {"seq": 3, "index": 1, "serverIndex": 2, "name": "神觉水晶*40", "kind": "BatchMaterial", "comboType": "", "qty": 5, "cost": 40, "tokenType": 0, "petId": 0, "guardChoice": "1:神觉水晶*40×5"},
-        {"seq": 4, "index": 8, "serverIndex": 9, "name": "指定精灵装备1颗红星", "kind": "Strengthen", "comboType": "34", "qty": 1, "cost": 200, "tokenType": 2, "petId": 101, "guardChoice": "8:指定精灵装备1颗红星→实例101"},
+        {"seq": 1, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 101, "petRaceId": 6471, "petName": "测试精灵甲", "guardChoice": "0:指定精灵单个元魂满级[1/2]→6471 测试精灵甲（实例101）"},
+        {"seq": 2, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 101, "petRaceId": 6471, "petName": "测试精灵甲", "guardChoice": "0:指定精灵单个元魂满级[2/2]→6471 测试精灵甲（实例101）"},
+        {"seq": 3, "index": 1, "serverIndex": 2, "name": "神觉水晶*40", "kind": "BatchMaterial", "comboType": "", "qty": 5, "cost": 40, "tokenType": 0, "petId": 0, "petRaceId": 0, "petName": "", "guardChoice": "1:神觉水晶*40×5"},
+        {"seq": 4, "index": 8, "serverIndex": 9, "name": "指定精灵装备1颗红星", "kind": "Strengthen", "comboType": "34", "qty": 1, "cost": 200, "tokenType": 2, "petId": 101, "petRaceId": 6471, "petName": "测试精灵甲", "guardChoice": "8:指定精灵装备1颗红星→6471 测试精灵甲（实例101）"},
     ]
     js = mod.build_activity_js(["yp-preview"], True, 0, 4000, yp_preview_plan=rows)
     r = _run_yp_preview_js_with_mock(mod, js, state)
@@ -1113,17 +1145,33 @@ def test_yp_preview_js_mock_flow():
     assert goods_after[2]["totalTake"] == 5 and goods_after[2]["remainingTimes"] == 0
     assert goods_after[9]["totalTake"] == 1 and goods_after[9]["remainingTimes"] == 0
     assert [w["seq"] for w in act["writes"]] == [1, 2, 3, 4]
+    assert act["plan"][0]["petRaceId"] == 6471 and act["plan"][0]["petName"] == "测试精灵甲"
+    assert act["writes"][0]["petRaceId"] == 6471 and act["writes"][0]["petName"] == "测试精灵甲"
+    assert act["writes"][3]["starName"] == "红命" and act["writes"][3]["slot"] == 0
     # 预检失败：目标精灵只剩 1 个未满元魂槽，但计划兑换 2 次，不得发送任何写请求
     state = _yp_preview_fixture_state()
     state["pets"][1]["badgeSlots"] = [{"jobId": 11, "jobLevel": 5}]
     rows_bad = [
-        {"seq": 1, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 102, "guardChoice": "0:指定精灵单个元魂满级[1/2]→实例102"},
-        {"seq": 2, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 102, "guardChoice": "0:指定精灵单个元魂满级[2/2]→实例102"},
+        {"seq": 1, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 102, "petRaceId": 6482, "petName": "测试精灵乙", "guardChoice": "0:指定精灵单个元魂满级[1/2]→6482 测试精灵乙（实例102）"},
+        {"seq": 2, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 102, "petRaceId": 6482, "petName": "测试精灵乙", "guardChoice": "0:指定精灵单个元魂满级[2/2]→6482 测试精灵乙（实例102）"},
     ]
     js = mod.build_activity_js(["yp-preview"], True, 0, 4000, yp_preview_plan=rows_bad)
     r = _run_yp_preview_js_with_mock(mod, js, state)
     out = r["out"]
     assert out["ok"] is False and out["activities"]["yp-preview"]["failed"]["stage"] == "preflight"
+    assert "没有足够的未满级元魂槽" in out["activities"]["yp-preview"]["failed"]["error"]
+    assert [c["cmd"] for c in r["calls"]] == ["1019_0"]
+    # 强化项目标缺少名称或与背包实际不一致时，预检直接阻断，不发送写请求
+    state = _yp_preview_fixture_state()
+    rows_identity = [
+        {"seq": 1, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 101, "petRaceId": 6471, "petName": "", "guardChoice": "0:指定精灵单个元魂满级→6471 （实例101）"},
+        {"seq": 2, "index": 8, "serverIndex": 9, "name": "指定精灵装备1颗红星", "kind": "Strengthen", "comboType": "34", "qty": 1, "cost": 200, "tokenType": 2, "petId": 101, "petRaceId": 6471, "petName": "错误名字", "guardChoice": "8:指定精灵装备1颗红星→6471 错误名字（实例101）"},
+    ]
+    js = mod.build_activity_js(["yp-preview"], True, 0, 4000, yp_preview_plan=rows_identity)
+    r = _run_yp_preview_js_with_mock(mod, js, state)
+    out = r["out"]
+    assert out["ok"] is False and out["activities"]["yp-preview"]["failed"]["stage"] == "preflight"
+    assert "必须明确目标精灵" in out["activities"]["yp-preview"]["failed"]["error"] or "与计划不一致" in out["activities"]["yp-preview"]["failed"]["error"]
     assert [c["cmd"] for c in r["calls"]] == ["1019_0"]
     # 汇总输出保留宝库字段
     summary = mod.summarize(out)
