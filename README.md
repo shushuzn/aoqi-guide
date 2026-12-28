@@ -41,22 +41,14 @@ Markdown 版攻略位于 `guides/`：
 
 账号脚本默认运行在本地，优先复用已登录的 H5 浏览器会话，账号凭据、实际面板、背包与培养快照都只保存在仓库外或已忽略的本地路径。
 
-| 场景 | 入口 |
-| --- | --- |
-| 登录扫描、缓存刷新与接口调用 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
-| 可视化操作与任务契约门禁 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
-| 培养状态扫描、单只培养与帕累托自动培养 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
-| 源兽/星神专项选择与库存查询 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
-| 活动领取、回归兑换、月福利与逐梦之途 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
-| 挑战闭环、候选核验与模拟画像导出 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
-| 图鉴归档、进化配置与数据校验入口 | 见[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md) |
+登录扫描、缓存刷新、接口调用、任务契约门禁、培养扫描与自动培养、源兽/星神选择、活动领取、逐梦之途、挑战闭环、图鉴归档与数据校验，统一从[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md)进入。
 
-账号操作遵循「先预览、再确认、后写入」：默认只读，任何写接口都必须有用户明确指令或已批准任务契约；遇到顶号、掉线或异常页面立即停止；活动入口只走用户点名的具体入口，不探索式点击。逐脚本的协议、参数、写操作约束和对应测试统一维护在[脚本与目录索引](skills/aoqi-guide/references/
-  scripts-index.md)，`README.md` 不再重复维护长表。
+账号操作遵循「先预览、再确认、后写入」：默认只读，任何写接口都必须有用户明确指令或已批准任务契约；遇到顶号、掉线或异常页面立即停止；活动入口只走用户点名的具体入口，不探索式点击。逐脚本的协议、参数、写操作约束和对应测试统一维护在[脚本与目录索引](skills/aoqi-guide/references/scripts-index.md)
+  ，`README.md` 不再重复维护长表。
 
 ### 离线战斗模拟与布阵求解
 
-`sim/` 提供纯 Python、无第三方依赖的战斗模拟与搜索工具，详细口径见 [sim/README.md](sim/README.md)。
+`sim/` 提供纯 Python、无第三方依赖的战斗模拟与搜索工具，详细口径见 [sim/README.md](sim/README.md)，关卡格式见 [sim/stages.md](sim/stages.md)。
 
 - **逐只精灵模型**：`sim/models/<sid>.json` 一只精灵一个文件，保留整段技能原文与人工翻译的可执行规则，不使用自动翻译或片段正则抽取。
 - **固定种子战斗引擎**：`sim/engine.py` 处理伤害、克制、护盾、通灵、状态、触发与概率掷骰；暴击/防暴、闪避/命中、格挡/破击等概率属性按 `--battle-seed` 固定种子结算，同种子同输入可复现。
@@ -125,7 +117,8 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
     --out /tmp/confirm.json
 ```
 
-账号脚本的完整参数、接口约定与操作流程见 [skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)，模拟器模型 schema 见 [sim/schema.md](sim/schema.md)，关卡与模型边界见 [sim/README.md](sim/README.md)。
+账号脚本的完整参数、接口约定与操作流程见 [skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)，模拟器模型 schema 见 [sim/schema.md](sim/schema.md)，关卡格式见 [sim/stages.md](sim/stages.md)，模型边界见
+  [sim/README.md](sim/README.md)。
 
 ## 目录结构
 

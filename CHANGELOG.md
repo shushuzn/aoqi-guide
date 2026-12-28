@@ -46,6 +46,9 @@
 - 文档结构再整理：拆出 `sim/schema.md`（模型字段、条件、`op`/`who` 与引擎状态）与 `scripts-index.md` 轻量索引（脚本参数查 `--help` 或对应 reference），
   精简 `cultivation-and-scan.md`；文档体检新增标题锚点、参考文档模板与跨文档重复长句检查，长行提醒阈值收紧为 180 字符，`tests/test_check_repo_hygiene.py` 同步补测试。
 
+- 文档再拆分与体检补漏：拆出 `skills/aoqi-guide/references/cultivation-pareto.md`（帕累托前沿与自动培养）和 `sim/stages.md`（关卡格式、万化唯心规则、求解与确认入口），
+  README 账号工具入口合并为单行；文档体检扫描改为包含未跟踪但未忽略文件，补上相应回归测试，并同步换行新文档中的超长段落。
+
 ## [0.1.0] - 2026-12-29
 
 ### 模拟与回放校准

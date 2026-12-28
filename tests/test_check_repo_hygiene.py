@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -140,6 +141,25 @@ class HygieneTests(unittest.TestCase):
                 f.write("[outside](../outside.md)\n")
             bad2 = self.mod.relative_link_violations(td, files)
             self.assertTrue(any("outside.md" in x for x in bad2), bad2)
+
+    def test_repo_files_include_untracked_markdown(self):
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(["git", "init", "-q", td], check=True)
+            with open(os.path.join(td, ".gitignore"), "w", encoding="utf-8") as f:
+                f.write("ignored.md\n")
+            with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
+                f.write("ok\n")
+            with open(os.path.join(td, "new.md"), "w", encoding="utf-8") as f:
+                f.write("x" * 181 + "\n")
+            with open(os.path.join(td, "ignored.md"), "w", encoding="utf-8") as f:
+                f.write("ignored\n")
+            subprocess.run(["git", "-C", td, "add", ".gitignore", "README.md"], check=True)
+            files = self.mod.list_repo_files(td)
+            self.assertIn("README.md", files)
+            self.assertIn("new.md", files)
+            self.assertNotIn("ignored.md", files)
+            warnings = self.mod.doc_standard_warnings(td, files)
+            self.assertTrue(any(x.startswith("长行：new.md:1") for x in warnings), warnings)
 
     def test_doc_size_and_line_warnings(self):
         with tempfile.TemporaryDirectory() as td:

@@ -40,7 +40,8 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 ## 参考文档
 
 - [账号操作与接口](references/account-operations.md)：拥有精灵、操作门禁、源兽/星神状态采集、背包整理与 `aoqi-api.py` 调用。
-- [培养与扫描](references/cultivation-and-scan.md)：培养状态扫描、单只精灵接口培养、帕累托前沿与自动培养参数。
+- [培养与扫描](references/cultivation-and-scan.md)：培养状态扫描与单只精灵接口培养。
+- [培养帕累托与自动培养](references/cultivation-pareto.md)：帕累托前沿、自动培养循环、预检与阻断缓存。
 - [模拟器与挑战](references/simulation-and-challenge.md)：精灵建模、引擎/求解器、本地确认门禁与通用挑战入口。
 - [逐梦之途挑战](references/newbietraining-challenge.md)：逐梦之途失败回退、单命令闭环与战报回放门禁。
 - [脚本与目录索引](references/scripts-index.md)：全部脚本、数据目录与校验入口的用途速查。

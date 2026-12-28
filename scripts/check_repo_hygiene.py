@@ -4,10 +4,10 @@
 
 检查项：
 - 已跟踪文件不得包含账号/运行结果/凭据等本地文件（见 SENSITIVE_PATH_PATTERNS）；
-- 已跟踪文本文件不得残留冲突标记；
+- 已跟踪及未忽略的未跟踪文本文件不得残留冲突标记；
 - 关键项目文档、CI、PR/Issue 模板与项目管理文档必须存在；
 - README / SKILL 中必须能查到每个 scripts/*.py 的用途索引；
-- Markdown 相对链接必须指向仓库内存在的目标，文档体积与长行按阈值体检；
+- Markdown 相对链接与标题锚点必须有效，参考文档模板、文档体积与长行按阈值体检（含未跟踪但未忽略的文件）；
 - CI 必须执行 `make check`，且 Makefile 的 check 必须包含 hygiene 门禁；
 - `.gitignore` 必须覆盖本地账号缓存与根目录临时结果文件。
 """
@@ -32,10 +32,12 @@ REQUIRED_FILES = [
     "CHANGELOG.md",
     "sources.md",
     "sim/README.md",
+    "sim/stages.md",
     "sim/schema.md",
     "skills/aoqi-guide/SKILL.md",
     "skills/aoqi-guide/references/account-operations.md",
     "skills/aoqi-guide/references/cultivation-and-scan.md",
+    "skills/aoqi-guide/references/cultivation-pareto.md",
     "skills/aoqi-guide/references/simulation-and-challenge.md",
     "skills/aoqi-guide/references/newbietraining-challenge.md",
     "skills/aoqi-guide/references/scripts-index.md",
@@ -108,6 +110,21 @@ def list_tracked_files(root: str) -> list[str]:
     return [p for p in proc.stdout.decode("utf-8", "replace").split("\0") if p]
 
 
+def list_repo_files(root: str) -> list[str]:
+    """返回仓库已跟踪及未忽略的未跟踪文件（相对路径，POSIX 分隔符）。"""
+    proc = subprocess.run(
+        ["git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            "git ls-files --cached --others --exclude-standard 失败："
+            + proc.stderr.decode("utf-8", "replace").strip()
+        )
+    return sorted({p for p in proc.stdout.decode("utf-8", "replace").split("\0") if p})
+
+
 def sensitive_tracked_violations(files: Iterable[str]) -> list[str]:
     out: list[str] = []
     for raw in files:
@@ -142,7 +159,7 @@ def conflict_marker_violations(root: str, files: Iterable[str]) -> list[str]:
     paths = [str(rel).replace("\\", "/") for rel in files]
     if paths and os.path.isdir(os.path.join(root, ".git")):
         proc = subprocess.run(
-            ["git", "-C", root, "grep", "-n", "-I", "-E",
+            ["git", "-C", root, "grep", "--untracked", "-n", "-I", "-E",
              f"^({CONFLICT_START}|{CONFLICT_END})", "--", "."],
             capture_output=True, text=True, check=False,
         )
@@ -325,7 +342,7 @@ def readme_index_link_violations(root: str) -> list[str]:
 
 
 def markdown_files(root: str, files: Iterable[str]) -> list[str]:
-    """返回已跟踪且存在的 Markdown 文件路径。"""
+    """返回存在且纳入文档检查的 Markdown 文件路径。"""
     out: list[str] = []
     for rel in files:
         rel = str(rel).replace("\\", "/")
@@ -491,9 +508,10 @@ def duplicate_doc_warnings(root: str, files: Iterable[str]) -> list[str]:
 
 
 def check_repo(root: str = ROOT) -> list[str]:
-    files = list_tracked_files(root)
+    tracked = list_tracked_files(root)
+    files = list_repo_files(root)
     violations: list[str] = []
-    violations.extend(sensitive_tracked_violations(files))
+    violations.extend(sensitive_tracked_violations(tracked))
     violations.extend(conflict_marker_violations(root, files))
     violations.extend(doc_inventory_violations(root, files))
     violations.extend(test_inventory_violations(root))
@@ -511,13 +529,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--docs-report",
         action="store_true",
-        help="列出文档体积、长行与超长表格单元格体检明细",
+        help="列出文档体积、长行、超长表格单元格与重复长句体检明细（含未跟踪但未忽略文件）",
     )
     args = ap.parse_args(argv)
     root = os.path.abspath(args.root)
     try:
         violations = check_repo(root)
-        files = list_tracked_files(root)
+        files = list_repo_files(root)
     except RuntimeError as e:
         print(f"仓库卫生检查失败：{e}", file=sys.stderr)
         return 2
