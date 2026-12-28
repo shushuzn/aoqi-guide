@@ -56,6 +56,7 @@ test:
 		tests/test_aoqi_activity_config.py \
 		tests/test_aoqi_newbietraining.py \
 		tests/test_aoqi_newbietraining_fallback.py \
+		tests/test_aoqi_newbietraining_fallback_cli.py \
 		tests/test_aoqi_newbietraining_loop.py \
 		tests/test_aoqi_relation.py \
 		tests/test_aoqi_pet_evo.py \
@@ -71,6 +72,8 @@ test:
 		tests/test_export_modeled.py \
 		tests/test_fetch_h5_evo_config.py \
 		tests/test_sim.py \
+		tests/test_sim_solve.py \
+		tests/test_sim_solve_own_file.py \
 		tests/test_sim_models_a.py \
 		tests/test_sim_models_b.py \
 		tests/test_sim_models_c.py \

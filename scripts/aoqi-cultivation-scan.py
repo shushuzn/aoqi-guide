@@ -57,10 +57,14 @@ SCAN_JS_TEMPLATE = r"""
     warehouseFailed: 0,
     subsystemCounts: { panel: 0, talent: 0, stargod: 0, astrolabe: 0, sourceBeast: 0, yuanhun: 0, proficient: 0, equipment: 0 },
     stargodCatalog: { items: [], typeRestrictions: {}, inventory: {}, errors: [] },
-    balances: { gold: null, diamond: null, goldBean: null, items: {}, errors: [] }
+    balances: { gold: null, diamond: null, goldBean: null, items: {}, sourceItems: {}, errors: [] }
   };
   const seen = {};
   const exclCache = {};
+  const badgeJobCache = new Map();
+  const sourceStarCostCache = new Map();
+  const sourceStageCostCache = new Map();
+  let allEquipmentCache = null;
   const extraItemIds = new Set();
   const extraSourceIds = new Set();
   const collectCostMaterialIds = (costs) => {
@@ -212,12 +216,28 @@ SCAN_JS_TEMPLATE = r"""
       const stageUpgradePlanId = n(s.stageUpgradePlanId);
       let nextStarCost = [], nextStageCost = [];
       if (svc && starUpgradePlanId > 0 && !(maxStarLevel > 0 && starLevel >= maxStarLevel)) {
-        try { nextStarCost = (svc.getStarUpgradeMaterial(starUpgradePlanId, starLevel) || []).map(String); }
-        catch (e) {}
+        const key = starUpgradePlanId + ':' + starLevel;
+        if (sourceStarCostCache.has(key)) nextStarCost = sourceStarCostCache.get(key).slice();
+        else {
+          let ok = false;
+          try {
+            nextStarCost = (svc.getStarUpgradeMaterial(starUpgradePlanId, starLevel) || []).map(String);
+            ok = true;
+          } catch (e) {}
+          if (ok) sourceStarCostCache.set(key, nextStarCost.slice());
+        }
       }
       if (svc && stageUpgradePlanId > 0 && !(maxStageLevel > 0 && stageLevel >= maxStageLevel)) {
-        try { nextStageCost = (svc.getStageUpgradeMaterial(defineId, stageUpgradePlanId, stageLevel) || []).map(String); }
-        catch (e) {}
+        const key = defineId + ':' + stageUpgradePlanId + ':' + stageLevel;
+        if (sourceStageCostCache.has(key)) nextStageCost = sourceStageCostCache.get(key).slice();
+        else {
+          let ok = false;
+          try {
+            nextStageCost = (svc.getStageUpgradeMaterial(defineId, stageUpgradePlanId, stageLevel) || []).map(String);
+            ok = true;
+          } catch (e) {}
+          if (ok) sourceStageCostCache.set(key, nextStageCost.slice());
+        }
       }
       collectCostMaterialIds(nextStarCost);
       collectCostMaterialIds(nextStageCost);
@@ -254,19 +274,34 @@ SCAN_JS_TEMPLATE = r"""
     exclCache[id] = v;
     return v;
   }
+  function readBadgeJob(jobId) {
+    if (!jobId) return null;
+    if (badgeJobCache.has(jobId)) return badgeJobCache.get(jobId);
+    let d = null;
+    try { d = bs.getBadgeJobDefine(jobId); } catch (e) { d = null; }
+    if (d) badgeJobCache.set(jobId, d);
+    return d;
+  }
   function readYuanhun(p) {
     const pb = p && (p.petBadge || (p.petBuild && p.petBuild.pro_badge && p.petBuild.pro_badge.badge));
     if (!pb) return null;
     const slots = (pb.slots || []).map((s) => {
       const exId = n(s.exclusiveId);
       const jobId = n(s.jobId);
-      let jobMaxLevel = 0;
-      try {
-        const d = AQLib.ServiceContainer.getService('PetBadgeService').getBadgeJobDefine(jobId);
-        jobMaxLevel = n(d && d.maxLevel);
-      } catch (e) {}
+      const jobLevel = n(s.jobLevel);
+      let jobMaxLevel = 0, nextUpgradeMaterial = '';
+      const d = readBadgeJob(jobId);
+      jobMaxLevel = n(d && d.maxLevel);
+      if (d && typeof d.getLevel === 'function' && jobLevel > 0 && jobLevel < jobMaxLevel) {
+        try {
+          const ld = d.getLevel(jobLevel + 1);
+          nextUpgradeMaterial = String(ld && ld.materialStrToUpgrade || '');
+        } catch (e) {}
+      }
+      if (nextUpgradeMaterial) collectCostMaterialIds(nextUpgradeMaterial.split('#'));
       return {
-        jobId: jobId, jobLevel: n(s.jobLevel), jobMaxLevel: jobMaxLevel, exclusiveId: exId,
+        jobId: jobId, jobLevel: jobLevel, jobMaxLevel: jobMaxLevel,
+        nextUpgradeMaterial: nextUpgradeMaterial, exclusiveId: exId,
         isActivateExclusive: !!s.isActivateExclusive, exclusive: readExclusive(exId)
       };
     });
@@ -279,7 +314,7 @@ SCAN_JS_TEMPLATE = r"""
     const inv = {}, infos = {};
     if (svc) {
       try {
-        const arr = svc.getAllEquipmentArr() || [];
+        const arr = getAllEquipmentCached();
         for (const it of arr) {
           const id = n(it && (it.defineId || it._defineId));
           const lv = n(it && (it.level || it._level));
@@ -378,6 +413,16 @@ SCAN_JS_TEMPLATE = r"""
     }
     return cat;
   }
+  function getAllEquipmentCached() {
+    if (allEquipmentCache) return allEquipmentCache;
+    let arr = [];
+    try {
+      const eq = SC.getService('Equipment4PetService');
+      if (eq) arr = eq.getAllEquipmentArr() || [];
+    } catch (e) { arr = []; }
+    allEquipmentCache = arr;
+    return allEquipmentCache;
+  }
   function readBalances() {
     const outB = { gold: null, diamond: null, goldBean: null, items: {}, sourceItems: {}, errors: [] };
     try {
@@ -403,7 +448,7 @@ SCAN_JS_TEMPLATE = r"""
         const eq = SC.getService('Equipment4PetService');
         if (eq) {
           const want = new Set(Array.from(extraSourceIds).map(String));
-          for (const it of (eq.getAllEquipmentArr() || [])) {
+          for (const it of getAllEquipmentCached()) {
             const did = String(n(it && (it.defineId || it._defineId)));
             if (!want.has(did)) continue;
             outB.sourceItems[did] = n(outB.sourceItems[did]) + 1;
@@ -418,9 +463,16 @@ SCAN_JS_TEMPLATE = r"""
     if (!eq) return null;
     const slots = (p.equipmentSlotVec || []).map((s) => {
       const e = s && s.equipment;
+      const rawExp = e ? field(e, ['curExp', '_curExp'], null) : null;
       return {
         slotState: n(s && s.slotState),
-        equipment: e ? { id: n(e.id || e._nEquipmentId), name: String(e.name || e._sName || ''), level: n(e.level || e._nLevel) } : null
+        equipment: e ? {
+          id: n(e.id || e._nEquipmentId),
+          defineId: n(e.defineId || e._defineId || e.id || e._nEquipmentId),
+          name: String(e.name || e._sName || ''),
+          level: n(e.level || e._nLevel),
+          curExp: rawExp === null ? null : n(rawExp)
+        } : null
       };
     });
     let candidates = [];

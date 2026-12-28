@@ -407,6 +407,7 @@ _PROFICIENT_CONFIG_CACHE: dict[int, dict] = {}
 _PROFICIENT_CANDIDATES_CACHE: dict[int, dict] = {}
 _EQUIPMENT_LEVEL_ROWS_CACHE: dict[int, list[dict]] = {}
 _EQUIPMENT_PROVIDE_ROWS_CACHE: dict[int, list[dict]] = {}
+_EQUIPMENT_STATIC_INFO_CACHE: dict[int, dict] = {}
 
 
 def clear_static_caches() -> None:
@@ -418,6 +419,7 @@ def clear_static_caches() -> None:
     _PROFICIENT_CANDIDATES_CACHE.clear()
     _EQUIPMENT_LEVEL_ROWS_CACHE.clear()
     _EQUIPMENT_PROVIDE_ROWS_CACHE.clear()
+    _EQUIPMENT_STATIC_INFO_CACHE.clear()
     _MATERIAL_NAME_CACHE.clear()
 
 
@@ -3193,7 +3195,11 @@ def read_equipment_inventory(client, define_ids: list[int], timeout_ms: int = 20
     return out
 
 
-def read_equipment_info(client, define_id: int, pet_id: int, timeout_ms: int = 20000) -> dict:
+def read_equipment_static_info(client, define_id: int, timeout_ms: int = 20000) -> dict:
+    """读取装备/源兽静态定义（不含宠物专属适配与可突破判定），按 defineId 缓存成功结果。"""
+    did = int(define_id)
+    if did in _EQUIPMENT_STATIC_INFO_CACHE:
+        return _EQUIPMENT_STATIC_INFO_CACHE[did]
     js = f"""async () => {{
       const id = {int(define_id)};
       const sc = AQLib.ServiceContainer, cfg = AQLib.ServiceConfig;
@@ -3203,24 +3209,14 @@ def read_equipment_info(client, define_id: int, pet_id: int, timeout_ms: int = 2
       let info = null;
       try {{ info = svc.getEquipmentInfoByDefineId(id); }} catch (e) {{ return {{error: String(e)}}; }}
       if (!info) return null;
-      let exclusiveOk = true, exclusive = false;
-      try {{ exclusive = info.isExclusive(); }} catch (e) {{}}
-      if (exclusive) {{
-        try {{
-          const pet = sc.getService(cfg.PetDataService).getMyPetByPetId({int(pet_id)});
-          exclusiveOk = !!info.validateExclusiveByRace(pet.dictData);
-        }} catch (e) {{ exclusiveOk = false; }}
-      }}
+      let exclusive = false;
+      try {{ exclusive = !!info.isExclusive(); }} catch (e) {{}}
       let maxLevel = 0;
       try {{ maxLevel = Number(svc.getTopLevelByDefineId(id) || 0); }} catch (e) {{}}
-      let idAfterBreak = 0, breakCostStoneNum = 0, breakable = false, breakTargetName = '';
+      let idAfterBreak = 0, breakCostStoneNum = 0, breakTargetName = '';
       try {{ idAfterBreak = Number(info.idAfterBreak || 0); }} catch (e) {{}}
       try {{ breakCostStoneNum = Number(info.breakCostStoneNum || 0); }} catch (e) {{}}
       if (idAfterBreak > 0) {{
-        try {{
-          const pet = sc.getService(cfg.PetDataService).getMyPetByPetId({int(pet_id)});
-          breakable = !!(pet && info.canBreakThrough(pet));
-        }} catch (e) {{ breakable = false; }}
         try {{
           const ti = svc.getEquipmentInfoByDefineId(idAfterBreak);
           breakTargetName = String(ti && ti.name || '');
@@ -3230,10 +3226,8 @@ def read_equipment_info(client, define_id: int, pet_id: int, timeout_ms: int = 2
         defineId: id, name: String(info.name || ''), desc: String(info.desc || ''),
         canEquip: !!info.canEquip, canAbsorbed: !!info.canAbsorbed,
         equipmentType: Number(info.equipmentType || 0), exclusive: exclusive,
-        exclusiveOk: exclusiveOk, equipable: !!info.canEquip && exclusiveOk,
         maxLevel: maxLevel, idAfterBreak: idAfterBreak,
-        breakCostStoneNum: breakCostStoneNum, breakable: breakable,
-        breakTargetName: breakTargetName
+        breakCostStoneNum: breakCostStoneNum, breakTargetName: breakTargetName
       }};
     }}"""
     res = client.eval(js)
@@ -3243,7 +3237,58 @@ def read_equipment_info(client, define_id: int, pet_id: int, timeout_ms: int = 2
         raise RuntimeError(f"读取源兽定义 {define_id} 失败：{res}")
     if res.get("error"):
         raise RuntimeError(str(res.get("error")))
+    _EQUIPMENT_STATIC_INFO_CACHE[did] = res
     return res
+
+
+def read_equipment_info(client, define_id: int, pet_id: int, timeout_ms: int = 20000) -> dict:
+    """读取装备/源兽完整定义：静态配置来自缓存，仅专属适配与可突破判定实时查询宠物。"""
+    static = read_equipment_static_info(client, define_id, timeout_ms=timeout_ms)
+    if not static:
+        return {}
+    out = dict(static)
+    out["exclusiveOk"] = True
+    out["equipable"] = bool(static.get("canEquip"))
+    out["breakable"] = False
+    if not static.get("exclusive") and int(static.get("idAfterBreak") or 0) <= 0:
+        return out
+    js = f"""async () => {{
+      const id = {int(define_id)};
+      const sc = AQLib.ServiceContainer, cfg = AQLib.ServiceConfig;
+      let svc = null;
+      try {{ svc = sc.getService(cfg.Equipment4PetService); }} catch (e) {{}}
+      if (!svc) return {{error: 'Equipment4PetService 未就绪'}};
+      let info = null;
+      try {{ info = svc.getEquipmentInfoByDefineId(id); }} catch (e) {{ return {{error: String(e)}}; }}
+      if (!info) return null;
+      let exclusiveOk = true, breakable = false;
+      try {{
+        if (info.isExclusive()) {{
+          const pet = sc.getService(cfg.PetDataService).getMyPetByPetId({int(pet_id)});
+          exclusiveOk = !!info.validateExclusiveByRace(pet.dictData);
+        }}
+      }} catch (e) {{ exclusiveOk = false; }}
+      let idAfterBreak = 0;
+      try {{ idAfterBreak = Number(info.idAfterBreak || 0); }} catch (e) {{}}
+      if (idAfterBreak > 0) {{
+        try {{
+          const pet = sc.getService(cfg.PetDataService).getMyPetByPetId({int(pet_id)});
+          breakable = !!(pet && info.canBreakThrough(pet));
+        }} catch (e) {{ breakable = false; }}
+      }}
+      return {{exclusiveOk: exclusiveOk, breakable: breakable}};
+    }}"""
+    res = client.eval(js)
+    if res is None:
+        return {}
+    if not isinstance(res, dict):
+        raise RuntimeError(f"读取源兽定义 {define_id} 失败：{res}")
+    if res.get("error"):
+        raise RuntimeError(str(res.get("error")))
+    out["exclusiveOk"] = bool(res.get("exclusiveOk", True))
+    out["breakable"] = bool(res.get("breakable", False))
+    out["equipable"] = bool(static.get("canEquip")) and out["exclusiveOk"]
+    return out
 
 
 def read_equipment_level_rows(client, define_id: int) -> list[dict]:

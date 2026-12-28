@@ -44,6 +44,10 @@ def test_eras_and_js():
     assert "getStarGodItemById" in js and "getStarGodTypeData" in js and "getMyItemQuantityById" in js
     assert "starGodUniquePack" in js and "jobs: safeRead" in js
     assert "readBalances" in js and "getMoneyByMoneytpye(33)" in js
+    assert "nextUpgradeMaterial" in js and "readBadgeJob" in js and "badgeJobCache" in js
+    assert "sourceStarCostCache" in js and "sourceStageCostCache" in js
+    assert "getAllEquipmentCached" in js
+    assert "defineId: n(e.defineId" in js and "curExp: rawExp === null" in js
     assert "[90, 1350, 1384, 1098, 2076, 2078, 3194]" in js
     assert "onlyPetIds" in js and "allowedPid" in js
     js_filtered = mod.build_scan_js(["灵初"], 0, [9, 246])

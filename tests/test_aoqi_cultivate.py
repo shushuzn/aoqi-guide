@@ -495,6 +495,51 @@ def test_talent_batch_readback_still_validates_unchanged_state():
     print("  ok  批量回读仍校验天赋次数与金币扣减")
 
 
+class EquipmentInfoClient:
+    """装备定义静态/动态分离读取假客户端。"""
+
+    def __init__(self):
+        self.evals = []
+
+    def call(self, service, method, *args, **kwargs):
+        return {"ok": False, "error": "unexpected call"}
+
+    def eval(self, js):
+        import re
+        self.evals.append(js)
+        if "getEquipmentInfoByDefineId" in js and "PetDataService" not in js:
+            did = int(re.search(r"const id = (\d+);", js).group(1))
+            return {
+                "defineId": did, "name": "杀破狼", "desc": "", "canEquip": True,
+                "canAbsorbed": False, "equipmentType": 0, "exclusive": True,
+                "maxLevel": 6, "idAfterBreak": 2, "breakCostStoneNum": 2,
+                "breakTargetName": "天狼",
+            }
+        if "validateExclusiveByRace" in js:
+            pet_id = int(re.search(r"getMyPetByPetId\((\d+)\)", js).group(1))
+            return {"exclusiveOk": pet_id != 9, "breakable": pet_id == 9}
+        return {"error": "unexpected eval"}
+
+
+def test_equipment_info_splits_static_cache_and_pet_checks():
+    mod = load_mod()
+    c = EquipmentInfoClient()
+    first = mod.read_equipment_info(c, 1, 9)
+    assert first["name"] == "杀破狼" and first["exclusiveOk"] is False
+    assert first["breakable"] is True and first["equipable"] is False
+    assert len(c.evals) == 2
+    second = mod.read_equipment_info(c, 1, 10)
+    assert second["exclusiveOk"] is True and second["breakable"] is False
+    assert second["equipable"] is True
+    assert len(c.evals) == 3, "同 defineId 的静态定义应命中缓存，只重查宠物相关字段"
+    assert mod.read_equipment_static_info(c, 1)["breakCostStoneNum"] == 2
+    assert len(c.evals) == 3
+    mod.clear_static_caches()
+    assert mod.read_equipment_static_info(c, 1)["name"] == "杀破狼"
+    assert len(c.evals) == 4
+    print("  ok  装备定义静态字段缓存复用，仅专属适配/可突破按宠物实时查询")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -522,6 +567,7 @@ def main():
     test_static_config_failures_are_not_cached()
     test_talent_uses_single_batch_before_and_after_write()
     test_talent_batch_readback_still_validates_unchanged_state()
+    test_equipment_info_splits_static_cache_and_pet_checks()
     print("全部通过 ✓")
 
 

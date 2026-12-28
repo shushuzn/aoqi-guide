@@ -57,10 +57,12 @@ def main(argv: list[str] | None = None) -> int:
         print("测试文件不存在：" + "、".join(missing), file=sys.stderr)
         return 1
     jobs = max(1, min(args.jobs if args.jobs > 0 else _default_jobs(), len(files)))
+    # 大文件/慢测试先提交，避免排在大量快例后面启动导致整体尾部拖长
+    scheduled = sorted(files, key=lambda rel: (-os.path.getsize(os.path.join(ROOT, rel)), rel))
     started = time.monotonic()
     results: list[dict] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        for res in pool.map(_run_one, files):
+        for res in pool.map(_run_one, scheduled):
             results.append(res)
             status = "ok" if res["returncode"] == 0 else f"FAIL({res['returncode']})"
             print(f"[{status}] {res['file']} ({res['seconds']:.1f}s)", flush=True)

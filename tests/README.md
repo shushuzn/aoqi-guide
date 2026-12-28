@@ -6,7 +6,7 @@
 make test
 ```
 
-`make test` 通过 `scripts/run_tests.py` 并行运行 `Makefile` 中登记的各个测试文件（每个文件仍是独立 Python 进程）；需要限制并发时可执行 `python3 scripts/run_tests.py -j 4 tests/test_aoqi_cultivate.py`。
+`make test` 通过 `scripts/run_tests.py` 并行运行 `Makefile` 中登记的各个测试文件（每个文件仍是独立 Python 进程，大文件优先提交执行）；需要限制并发时可执行 `python3 scripts/run_tests.py -j 4 tests/test_aoqi_cultivate.py`。
 
 单独运行任意测试：
 
@@ -50,6 +50,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_honor_medal.py` | 荣誉勋章/成就接口包装：`131_1/131_2/131_3` 状态归一化、成就等级与荣誉等级奖励计划、精灵/皮肤奖励 `pi`、写后回读校验与门禁 |
 | `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、官方攻略只读入口、PetOpen evoType=3 可直接新获得标签、离线阵容候选与直接单次失败自动回退 |
 | `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
+| `tests/test_aoqi_newbietraining_fallback_cli.py` | 逐梦之途回退日志观测、关卡草稿与 CLI 门禁/缺失模型拦截 |
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停 |
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
 | `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验 |
@@ -85,7 +86,9 @@ python3 tests/test_sim_models_a.py
 
 | 测试文件 | 覆盖内容 |
 | --- | --- |
-| `tests/test_sim.py` | sim 核心规则、关卡规则、求解器与基础引擎 |
+| `tests/test_sim.py` | sim 核心规则、关卡规则与基础引擎 |
+| `tests/test_sim_solve.py` | sim 求解器：候选池配置、结论判定、爬山/扰动/交叉与缓存 |
+| `tests/test_sim_solve_own_file.py` | sim 求解器外部输入 `--own-file` CLI 路径 |
 | `tests/test_sim_confirm.py` | sim 本地确认门禁、统计、多 seed 胜负判定与并行 `--jobs` 一致性 |
 | `tests/test_sim_models_a.py` | sim 精灵模型回归 A（批次 1-8） |
 | `tests/test_sim_models_b.py` | sim 精灵模型回归 B（批次 9-19） |

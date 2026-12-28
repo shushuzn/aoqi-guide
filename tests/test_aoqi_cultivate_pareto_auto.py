@@ -1487,6 +1487,72 @@ def test_auto_stargod_step_updates_cost_after_level_gain():
     print("  ok  星神逐级升级后按新等级更新下一步成本并在余额不足时停止")
 
 
+def test_auto_badge_upgrade_preflight_uses_material_string():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_badge_upgrade", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵", "yuanhun": {
+        "slotLength": 1, "slots": [{
+            "jobId": 1, "jobLevel": 3, "jobMaxLevel": 7,
+            "nextUpgradeMaterial": "4:1384:2#8:1:500",
+            "exclusiveId": 0, "isActivateExclusive": False,
+        }]}}], "balances": {"gold": 1000, "items": {"1384": 1}}}
+    out = mod.run_auto(object(), ExactBadgeCult(), FrontierPareto(["badge"]), state,
+                       apply=True, settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0
+    blocks = [b for b in out["preflightBlocks"] if b["op"] == "badge"]
+    assert blocks and "4:1384 不足：需要 2，当前 1" in blocks[0]["reason"]
+    assert not [b for b in out["preflightBlocks"] if b["op"] == "badge-activate"]
+    print("  ok  元魂升级按扫描下一级消耗串精确预检材料缺口")
+
+
+class ExactEquipmentCult:
+    def __init__(self):
+        self.calls = []
+
+    def read_equipment_level_rows(self, client, define_id):
+        return [
+            {"level": 1, "totalExp": 0, "costGoldBeen": ""},
+            {"level": 2, "totalExp": 40, "costGoldBeen": "8:33:500"},
+        ]
+
+    def parse_proficient_cost_strings(self, raw):
+        return [tuple(int(x) for x in token.split(":"))
+                for token in str(raw).split("#") if token]
+
+    def read_equipment_static_info(self, client, define_id, timeout_ms=0):
+        return {"defineId": define_id, "idAfterBreak": 2, "breakCostStoneNum": 2}
+
+    def run_equipment_task(self, *args, **kwargs):
+        raise AssertionError("升星金豆或突破石不足时不应调用装备接口")
+
+
+def test_auto_equipment_preflight_uses_level_cost_and_break_stone():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_equip_exact", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵", "equipment": {"slots": [{
+        "slotState": 1, "equipment": {"defineId": 1, "level": 1, "curExp": 40},
+    }]}}], "balances": {"goldBean": 100, "items": {"1350": 1}}}
+    out = mod.run_auto(object(), ExactEquipmentCult(), FrontierPareto(["equipment"]), state,
+                       apply=True, settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0 and out["preflightSkipped"] == 2
+    blocks = {b["op"]: b["reason"] for b in out["preflightBlocks"]}
+    assert "source" not in blocks
+    assert "8:33 不足：需要 500，当前 100" in blocks["equipment-levelup"]
+    assert "装备突破石不足：需要 2，当前 1" in blocks["equipment-breakthrough"]
+    print("  ok  装备升星按配置金豆消耗、突破按静态突破石数量精确预检")
+
+
+def test_auto_equipment_levelup_blocks_when_exp_not_full():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_equip_exp", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵", "equipment": {"slots": [{
+        "slotState": 1, "equipment": {"defineId": 1, "level": 1, "curExp": 0},
+    }]}}], "balances": {"goldBean": 1000, "items": {"1350": 10}}}
+    out = mod.run_auto(object(), ExactEquipmentCult(), FrontierPareto(["equipment"]), state,
+                       apply=True, settle_seconds=0, max_actions=10)
+    blocks = [b for b in out["preflightBlocks"] if b["op"] == "equipment-levelup"]
+    assert blocks and "源兽经验未满：0/40" in blocks[0]["reason"]
+    assert out["actionCount"] == 0
+    print("  ok  装备经验未满时预检跳过升星")
+
+
 def main():
     test_auto_applies_until_blocked_and_respects_apply_flag()
     test_auto_honors_max_actions()
@@ -1537,6 +1603,9 @@ def main():
     test_auto_source_preflight_uses_next_star_and_stage_cost()
     test_auto_badge_activate_preflight_uses_material_string()
     test_auto_stargod_step_updates_cost_after_level_gain()
+    test_auto_badge_upgrade_preflight_uses_material_string()
+    test_auto_equipment_preflight_uses_level_cost_and_break_stone()
+    test_auto_equipment_levelup_blocks_when_exp_not_full()
     print("全部通过 ✓")
 
 

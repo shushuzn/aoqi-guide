@@ -413,6 +413,118 @@ def _badge_activate_preflight_reason(slot_data: dict | None, balances: dict | No
     return "；".join(shortages) or None
 
 
+def _badge_upgrade_preflight_reason(slot_data: dict | None, balances: dict | None,
+                                     cult) -> str | None:
+    """按扫描到的元魂下一级升级消耗串预检库存。"""
+    if not isinstance(slot_data, dict):
+        return None
+    raw = str(slot_data.get("nextUpgradeMaterial") or "")
+    if not raw:
+        return None
+    parser = getattr(cult, "parse_badge_cost_strings", None)
+    if not callable(parser):
+        return None
+    try:
+        items = parser(raw)
+    except Exception:
+        return None
+    shortages = []
+    for mtype, mid, need in items or []:
+        need_i = int(need or 0)
+        if need_i <= 0:
+            continue
+        bal = _material_balance(balances, mtype, mid)
+        if bal is not None and bal < need_i:
+            shortages.append(
+                f"元魂升级材料 {int(mtype)}:{int(mid)} 不足：需要 {need_i}，当前 {bal}")
+    return "；".join(shortages) or None
+
+
+def _equipment_level_preflight_reason(slot_data: dict | None, balances: dict | None,
+                                      cult, client, timeout_ms: int) -> str | None:
+    """按装备升星配置与当前经验/余额预检下一级升星是否可执行。"""
+    equip = (slot_data or {}).get("equipment") if isinstance(slot_data, dict) else None
+    if not isinstance(equip, dict):
+        return None
+    did = int(equip.get("defineId") or equip.get("id") or 0)
+    level = int(equip.get("level") or 0)
+    if did <= 0 or level <= 0:
+        return None
+    reader = getattr(cult, "read_equipment_level_rows", None)
+    if not callable(reader):
+        return None
+    try:
+        rows = reader(client, did)
+    except Exception:
+        return None
+    if not isinstance(rows, list) or not rows:
+        return None
+    levels = [int(r.get("level") or 0) for r in rows if isinstance(r, dict)]
+    if not levels:
+        return None
+    max_level = max(levels)
+    if level >= max_level:
+        return f"源兽已满星：{level}/{max_level}"
+    next_row = next((r for r in rows
+                     if isinstance(r, dict) and int(r.get("level") or 0) == level + 1), None)
+    if next_row is None:
+        return None
+    if equip.get("curExp") is not None:
+        cur_exp = int(equip.get("curExp") or 0)
+        required = int(next_row.get("totalExp") or 0)
+        if cur_exp < required:
+            return f"源兽经验未满：{cur_exp}/{required}，跳过升星"
+    raw_cost = str(next_row.get("costGoldBeen") or "")
+    if not raw_cost:
+        return None
+    parser = getattr(cult, "parse_proficient_cost_strings", None)
+    if not callable(parser):
+        return None
+    try:
+        items = parser(raw_cost)
+    except Exception:
+        return None
+    shortages = []
+    for mtype, mid, need in items or []:
+        need_i = int(need or 0)
+        if need_i <= 0:
+            continue
+        bal = _material_balance(balances, mtype, mid)
+        if bal is not None and bal < need_i:
+            shortages.append(
+                f"源兽升星材料 {int(mtype)}:{int(mid)} 不足：需要 {need_i}，当前 {bal}")
+    return "；".join(shortages) or None
+
+
+def _equipment_breakthrough_preflight_reason(slot_data: dict | None, balances: dict | None,
+                                             cult, client, timeout_ms: int) -> str | None:
+    """按装备静态定义预检突破目标与突破石消耗。"""
+    equip = (slot_data or {}).get("equipment") if isinstance(slot_data, dict) else None
+    if not isinstance(equip, dict):
+        return None
+    did = int(equip.get("defineId") or equip.get("id") or 0)
+    if did <= 0:
+        return None
+    reader = getattr(cult, "read_equipment_static_info", None)
+    if not callable(reader):
+        return None
+    try:
+        info = reader(client, did, timeout_ms=timeout_ms)
+    except Exception:
+        return None
+    if not isinstance(info, dict) or not info:
+        return None
+    if int(info.get("idAfterBreak") or 0) <= 0:
+        return f"源兽 {did} 无突破目标"
+    stone_cost = int(info.get("breakCostStoneNum") or 0)
+    if stone_cost <= 0:
+        return None
+    bal = _material_balance(balances, 4, 1350)
+    if bal is not None and bal < stone_cost:
+        return f"装备突破石不足：需要 {stone_cost}，当前 {bal}"
+    return None
+
+
 def _stargod_level_cost(cult, level: int, max_level: int) -> tuple[int, int]:
     costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or (
         0, 960, 960, 1920, 3840, 3840, 5800, 6900)
@@ -486,6 +598,14 @@ def _stargod_step_costs(raw_pet: dict, cult) -> dict[int, tuple[int, int, int]]:
         full = sum(int(costs[i]) for i in range(level, min(max_level, len(costs))))
         out[int(idx)] = (level, step, full)
     return out
+
+
+def _equipment_slot_data(raw_pet: dict, slot: int) -> dict:
+    raw_eq = raw_pet.get("equipment") or {}
+    slots = raw_eq.get("slots") or []
+    if 0 <= int(slot) < len(slots) and isinstance(slots[int(slot)], dict):
+        return slots[int(slot)]
+    return {}
 
 
 def _active_equipment_slots(raw_pet: dict) -> list[int]:
@@ -1182,18 +1302,22 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                     job_level = int(slot_data.get("jobLevel") or 0)
                     job_max = int(slot_data.get("jobMaxLevel") or 0)
                     if job_max <= 0 or job_level < job_max:
-                        badge_mat = _balance_value(balances, "", item_id=1384)
-                        badge_gold = _balance_value(balances, "gold")
-                        if (badge_mat is not None and badge_mat <= 0) or (badge_gold is not None and badge_gold <= 0):
-                            record_preflight("badge", pid,
-                                             f"元魂升级材料不足：经验元魂 {badge_mat}，金币 {badge_gold}")
+                        upgrade_reason = _badge_upgrade_preflight_reason(slot_data, balances, cult)
+                        if upgrade_reason:
+                            record_preflight("badge", pid, upgrade_reason)
                         else:
-                            for _ in range(max_loops_per_op):
-                                e = do("badge", pid, lambda s=slot: cult.run_badge_task(
-                                    client, pid, s, "upgrade", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                                    cache_key=f"badge:{pid}:{slot}")
-                                if e is None or not e.get("applied"):
-                                    break
+                            badge_mat = _balance_value(balances, "", item_id=1384)
+                            badge_gold = _balance_value(balances, "gold")
+                            if (badge_mat is not None and badge_mat <= 0) or (badge_gold is not None and badge_gold <= 0):
+                                record_preflight("badge", pid,
+                                                 f"元魂升级材料不足：经验元魂 {badge_mat}，金币 {badge_gold}")
+                            else:
+                                for _ in range(max_loops_per_op):
+                                    e = do("badge", pid, lambda s=slot: cult.run_badge_task(
+                                        client, pid, s, "upgrade", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                                        cache_key=f"badge:{pid}:{slot}")
+                                    if e is None or not e.get("applied"):
+                                        break
                     excl_id = slot_data.get("exclusiveId")
                     excl_active = bool(slot_data.get("isActivateExclusive"))
                     if (excl_id is None or int(excl_id or 0) > 0) and not excl_active:
@@ -1281,6 +1405,12 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                         break
                 for slot in _active_equipment_slots(raw_pet):
                     for _ in range(max_loops_per_op):
+                        slot_data = _equipment_slot_data(raw_pet, slot)
+                        level_reason = _equipment_level_preflight_reason(
+                            slot_data, balances, cult, client, timeout_ms)
+                        if level_reason:
+                            record_preflight("equipment-levelup", pid, level_reason)
+                            break
                         gold_bean_eq = _balance_value(balances, "goldBean")
                         if gold_bean_eq is not None and gold_bean_eq <= 0:
                             record_preflight("equipment-levelup", pid,
@@ -1294,15 +1424,21 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                             break
                     if reached_limit():
                         break
-                    stone_eq = _balance_value(balances, "", item_id=1350)
-                    if stone_eq is not None and stone_eq <= 0:
-                        record_preflight("equipment-breakthrough", pid,
-                                         f"装备突破石不足：当前 {stone_eq}")
+                    slot_data = _equipment_slot_data(raw_pet, slot)
+                    break_reason = _equipment_breakthrough_preflight_reason(
+                        slot_data, balances, cult, client, timeout_ms)
+                    if break_reason:
+                        record_preflight("equipment-breakthrough", pid, break_reason)
                     else:
-                        do("equipment-breakthrough", pid, lambda s=slot: cult.run_equipment_task(
-                            client, pid, s, "breakthrough", None, None, apply=apply,
-                            settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                            cache_key=f"equipment-breakthrough:{pid}:{slot}")
+                        stone_eq = _balance_value(balances, "", item_id=1350)
+                        if stone_eq is not None and stone_eq <= 0:
+                            record_preflight("equipment-breakthrough", pid,
+                                             f"装备突破石不足：当前 {stone_eq}")
+                        else:
+                            do("equipment-breakthrough", pid, lambda s=slot: cult.run_equipment_task(
+                                client, pid, s, "breakthrough", None, None, apply=apply,
+                                settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                                cache_key=f"equipment-breakthrough:{pid}:{slot}")
                     if reached_limit():
                         break
             if block == "talent":
