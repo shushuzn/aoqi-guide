@@ -26,6 +26,7 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读 |
+| `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询与回包解析 |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读 |
 | `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序与候选分类 |

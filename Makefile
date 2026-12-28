@@ -40,6 +40,7 @@ test:
 	$(PYTHON) tests/test_aoqi_preclaim_refresh.py
 	$(PYTHON) tests/test_aoqi_refresh.py
 	$(PYTHON) tests/test_aoqi_activity.py
+	$(PYTHON) tests/test_aoqi_activity_config.py
 	$(PYTHON) tests/test_aoqi_newbietraining.py
 	$(PYTHON) tests/test_aoqi_newbietraining_fallback.py
 	$(PYTHON) tests/test_aoqi_relation.py
