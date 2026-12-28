@@ -31,7 +31,7 @@
 ### 工程与文档
 - 明确命令边界：账号兑换/领取/培养/挑战执行与项目程序改进是两条独立命令，禁止同轮混做；只下账号操作命令时不得改代码或提交推送，只下改进命令时不得发送账号写请求；`aoqi-reback-exchange-apply.py --apply` 写前检测到仓库未提交改动直接拒绝，防止同轮混合。
 - 建立 `Makefile` 统一校验、离线回归测试、GitHub Actions CI 与任务契约/操作门禁。
-- 主技能文档拆分到 `skills/aoqi-guide/references/`，并要求排查只检索目标目录、禁止全量 grep `docs/data/`；sim 与 cultivate 大测试按主题拆分，`Makefile` 登记全部测试文件并由仓库卫生检查校验一致性；金币天赋自动培养需显式设置目标天赋值，达到后立即停止。
+- 主技能文档拆分到 `skills/aoqi-guide/references/`，并要求排查只检索目标目录、禁止全量 grep `docs/data/`；sim 与 cultivate 大测试按主题拆分，`Makefile` 登记全部测试文件并由仓库卫生检查校验一致性；金币天赋自动培养默认目标天赋值固定为 900，当前值达到 900 后立即停止（`--talent-target` 可显式覆盖）。
 - 建立「功能 → 脚本 → 测试」索引：`scripts-index.md` 逐脚本登记类型、用途和对应测试/手工入口，新增 `tests/README.md` 汇总测试主题与运行方式，仓库卫生检查校验脚本和测试索引完整性。
 - `README.md` 精简为场景入口并统一链接 `scripts-index.md`，不再重复维护逐脚本长描述；仓库卫生检查校验 README 必须链接脚本索引。
 - `scripts-index.md` 增加问题关键词快速定位表，仓库卫生检查校验快速定位表存在且引用的脚本/测试路径真实有效。

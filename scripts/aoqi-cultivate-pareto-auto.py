@@ -8,8 +8,8 @@
 达到动作上限。默认只读，只有显式 `--apply` 才真正写入；结果只写仓库外。
 
 装备自动培养只执行升星与突破，不自动吸收仓库源兽、不自动替换装备，避免消耗需要
-用户决定的仓库素材。金币天赋为随机重随，可能降低当前天赋战力并持续消耗金币；只有
-显式传入 `--talent-target` 时才执行，并在当前天赋值达到目标后立即停止，未设目标不执行。
+用户决定的仓库素材。金币天赋为随机重随，可能降低当前天赋战力并持续消耗金币；默认
+目标天赋值固定为 900，当前天赋值低于 900 时执行，达到 900 后立即停止。
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivate-pareto-auto.json")
 DEFAULT_ERAS = "灵初,神运"
+DEFAULT_TALENT_TARGET = 900
 
 
 def load_mod(name: str, filename: str):
@@ -196,7 +197,7 @@ def merge_stop_reasons(*groups) -> list[str]:
 def run_auto(client, cult, pareto, state: dict, apply: bool = False,
              settle_seconds: float = 0.8, timeout_ms: int = 20000,
              max_actions: int = 150,
-             talent_target: int | None = None,
+             talent_target: int | None = DEFAULT_TALENT_TARGET,
              max_loops_per_op: int = 20, log: list | None = None,
              blocked_cache: dict[str, str] | None = None,
              pet_ids: list[int] | None = None,
@@ -204,6 +205,9 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
     actions_log = log if log is not None else []
     if blocked_cache is None:
         blocked_cache = {}
+    talent_target = DEFAULT_TALENT_TARGET if talent_target is None else int(talent_target)
+    if talent_target <= 0:
+        raise ValueError("talent_target 必须大于 0")
     result = pareto.analyze(state)
     if pet_ids:
         wanted = [int(x) for x in pet_ids]
@@ -298,37 +302,33 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             if reached_limit():
                 break
         if "talent" in ops:
-            if talent_target is None:
-                if "未设置金币天赋目标值，跳过金币天赋培养" not in stop_reasons:
-                    stop_reasons.append("未设置金币天赋目标值，跳过金币天赋培养")
+            breakdown = raw_pet.get("powerBreakdown") or {}
+            cur_power = int(breakdown.get("giftPower") or raw_pet.get("curGiftPower") or 0)
+            max_power = int(breakdown.get("maxGiftPower") or raw_pet.get("maxGiftPower") or 0)
+            if cur_power >= talent_target:
+                reason = f"精灵 {pid} 天赋值已达到目标 {talent_target}（当前 {cur_power}），停止金币培养"
+                if reason not in stop_reasons:
+                    stop_reasons.append(reason)
+            elif max_power and talent_target > max_power:
+                reason = f"精灵 {pid} 天赋目标 {talent_target} 超过上限 {max_power}，跳过金币培养"
+                if reason not in stop_reasons:
+                    stop_reasons.append(reason)
             else:
-                breakdown = raw_pet.get("powerBreakdown") or {}
-                cur_power = int(breakdown.get("giftPower") or raw_pet.get("curGiftPower") or 0)
-                max_power = int(breakdown.get("maxGiftPower") or raw_pet.get("maxGiftPower") or 0)
-                if cur_power >= talent_target:
-                    reason = f"精灵 {pid} 天赋值已达到目标 {talent_target}（当前 {cur_power}），停止金币培养"
-                    if reason not in stop_reasons:
-                        stop_reasons.append(reason)
-                elif max_power and talent_target > max_power:
-                    reason = f"精灵 {pid} 天赋目标 {talent_target} 超过上限 {max_power}，跳过金币培养"
-                    if reason not in stop_reasons:
-                        stop_reasons.append(reason)
-                else:
-                    while not reached_limit():
-                        e = do("talent", pid, lambda: cult.run_talent_task(
-                            client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                            cache_key=f"talent:{pid}")
-                        if e is None or not e.get("applied"):
-                            break
-                        after_power = e.get("afterTalentPower")
-                        if after_power is None:
-                            break
-                        cur_power = int(after_power)
-                        if cur_power >= talent_target:
-                            reason = f"精灵 {pid} 天赋值已达到目标 {talent_target}（当前 {cur_power}），停止金币培养"
-                            if reason not in stop_reasons:
-                                stop_reasons.append(reason)
-                            break
+                while not reached_limit():
+                    e = do("talent", pid, lambda: cult.run_talent_task(
+                        client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"talent:{pid}")
+                    if e is None or not e.get("applied"):
+                        break
+                    after_power = e.get("afterTalentPower")
+                    if after_power is None:
+                        break
+                    cur_power = int(after_power)
+                    if cur_power >= talent_target:
+                        reason = f"精灵 {pid} 天赋值已达到目标 {talent_target}（当前 {cur_power}），停止金币培养"
+                        if reason not in stop_reasons:
+                            stop_reasons.append(reason)
+                        break
             if reached_limit():
                 break
         if "stargod" in ops:
@@ -480,6 +480,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         "skippedBlocked": skipped_blocked,
         "skippedByOp": skipped_by_op,
         "blockedCacheSize": len(blocked_cache),
+        "talentTarget": talent_target,
         "actions": actions_log,
         "stopReasons": stop_reasons,
     }
@@ -487,7 +488,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
 
 def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = False,
                settle_seconds: float = 0.8, timeout_ms: int = 20000,
-               max_actions: int = 20, talent_target: int | None = None,
+               max_actions: int = 20, talent_target: int | None = DEFAULT_TALENT_TARGET,
                max_loops_per_op: int = 20, max_scan_age_minutes: float = 5.0,
                max_rounds: int = 1, pet_ids: list[int] | None = None,
                progress=None, checkpoint=None, should_stop=None) -> dict:
@@ -503,6 +504,9 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
         raise ValueError("max_rounds 不能小于 0")
     if max_actions <= 0:
         raise ValueError("max_actions 必须大于 0")
+    talent_target = DEFAULT_TALENT_TARGET if talent_target is None else int(talent_target)
+    if talent_target <= 0:
+        raise ValueError("talent_target 必须大于 0")
     hard_round_cap = max_rounds if max_rounds > 0 else 20
     blocked_cache: dict[str, str] = {}
     combined_actions: list = []
@@ -527,6 +531,7 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
             if partial else total_actions,
             "skippedBlocked": total_skipped,
             "blockedCacheSize": len(blocked_cache),
+            "talentTarget": talent_target,
             "roundCount": len(rounds),
             "rounds": rounds,
             "actions": actions,
@@ -632,8 +637,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--pet-ids", help="只培养指定精灵实例 id，逗号分隔（默认按帕累托前沿顺序）")
     ap.add_argument("--rounds", type=int, default=1,
                     help="复用同一登录会话连续扫描培养的轮数；1=只跑一轮，0=直到某轮无写入（硬上限 20 轮）")
-    ap.add_argument("--talent-target", type=int,
-                    help="金币天赋培养目标值（curGiftPower，达到后立即停止；不传则不执行金币天赋）")
+    ap.add_argument("--talent-target", type=int, default=DEFAULT_TALENT_TARGET,
+                    help=f"金币天赋培养目标值（curGiftPower，默认 {DEFAULT_TALENT_TARGET}，达到后立即停止）")
     ap.add_argument("--max-loops-per-op", type=int, default=20, help="单只精灵单项操作最多连续成功次数")
     ap.add_argument("--max-scan-age-minutes", type=float, default=5.0,
                     help="实时扫描结果时间戳超过该分钟数则拒绝继续（默认 5）")
@@ -665,7 +670,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.rounds < 0:
         print("错误：--rounds 不能小于 0", file=sys.stderr)
         return 2
-    if args.talent_target is not None and args.talent_target <= 0:
+    if args.talent_target <= 0:
         print("错误：--talent-target 必须大于 0", file=sys.stderr)
         return 2
 

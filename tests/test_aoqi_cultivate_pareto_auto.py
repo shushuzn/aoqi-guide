@@ -456,35 +456,29 @@ class TalentCult:
         raise AssertionError("自动培养不得调用金币天赋随机重随")
 
 
-def test_auto_talent_stops_at_target():
+def test_auto_talent_stops_at_default_target():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_talent_target", "aoqi-cultivate-pareto-auto.py")
-    cult = TalentTargetCult([820, 860, 900])
+    cult = TalentTargetCult([820, 880, 899, 900])
     out = mod.run_auto(object(), cult, TalentPareto(), target_state(800), apply=True,
-                       settle_seconds=0, max_actions=10, talent_target=850)
-    assert len(cult.calls) == 2
-    assert out["actionCount"] == 2
-    assert out["actions"][-1]["afterTalentPower"] == 860
-    assert any("达到目标 850" in r for r in out["stopReasons"])
-    print("  ok  金币天赋达到目标值后立即停止")
-
-    cult2 = TalentTargetCult([820, 860])
-    out2 = mod.run_auto(object(), cult2, TalentPareto(), target_state(860), apply=True,
-                        settle_seconds=0, max_actions=10, talent_target=850)
-    assert cult2.calls == []
-    assert out2["actionCount"] == 0
-    print("  ok  金币天赋当前值已达到目标时不再培养")
+                       settle_seconds=0, max_actions=10)
+    assert len(cult.calls) == 4
+    assert out["actionCount"] == 4
+    assert out["talentTarget"] == 900
+    assert out["actions"][-1]["afterTalentPower"] == 900
+    assert any("达到目标 900" in r for r in out["stopReasons"])
+    assert mod.build_parser().parse_args([]).talent_target == 900
+    print("  ok  金币天赋默认目标值为 900 并达到后立即停止")
 
 
-
-def test_auto_never_calls_random_talent():
+def test_auto_skips_talent_at_default_target():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_talent", "aoqi-cultivate-pareto-auto.py")
     cult = TalentCult()
-    out = mod.run_auto(object(), cult, TalentPareto(), sample_state(), apply=True,
+    out = mod.run_auto(object(), cult, TalentPareto(), target_state(900), apply=True,
                        settle_seconds=0, max_actions=10)
     assert cult.calls == []
     assert out["actionCount"] == 0
-    assert out["actions"] == []
-    print("  ok  自动培养跳过金币天赋随机重随")
+    assert out["talentTarget"] == 900
+    print("  ok  金币天赋当前值达到 900 时不再培养")
 
 
 
@@ -515,8 +509,8 @@ def main():
     test_run_rounds_single_round_default_and_action_cap()
     test_pet_ids_filter_progress_and_action_callback()
     test_stop_signal_saves_partial_checkpoint()
-    test_auto_never_calls_random_talent()
-    test_auto_talent_stops_at_target()
+    test_auto_talent_stops_at_default_target()
+    test_auto_skips_talent_at_default_target()
     test_write_json_atomic()
     print("全部通过 ✓")
 
