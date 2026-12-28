@@ -224,6 +224,8 @@ class PlanTests(unittest.TestCase):
         self.assertIn('"starDefine":70', js)
         self.assertIn("payload.si = slot", js)
         self.assertIn("payload.di = defineId", js)
+        self.assertIn("matching.length === 1 ? matching[0].index : -1", js)
+        self.assertIn("onlyIndex >= 0 && s.index !== onlyIndex", js)
 
     def test_js_builders_include_gate_payload(self):
         ex = self.mod.build_exchange_js(META[165], 8000, 1050)

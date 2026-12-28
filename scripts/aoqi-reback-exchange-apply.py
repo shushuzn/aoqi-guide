@@ -92,15 +92,13 @@ READ_JS_TEMPLATE = r"""
         if (!quality && defineId) quality = n(safe(() => sgs.getStarGodItemById(defineId)._quality));
       }
       const changeable = !!safe(() => s._changeable) || n(safe(() => s._defineIdSource)) === 79 || n(safe(() => s._defineIdSource)) === 80;
-      return {index: idx, state: state, defineId: defineId, quality: quality, level: state ? n(safe(() => s._level)) : 0, changeable: changeable};
-    });
-    const existingProps = new Set();
-    for (const s of entries) {
-      if (s.state && s.defineId) {
-        const pr = safe(() => sgSvc.getPropertyByDefineId(s.defineId));
-        if (pr !== null && pr !== undefined) existingProps.add(Number(pr));
+      let prop = null;
+      if (state && defineId) {
+        const pr = safe(() => sgSvc.getPropertyByDefineId(defineId));
+        if (pr !== null && pr !== undefined && Number.isFinite(Number(pr))) prop = Number(pr);
       }
-    }
+      return {index: idx, state: state, defineId: defineId, quality: quality, level: state ? n(safe(() => s._level)) : 0, changeable: changeable, prop: prop};
+    });
     const unique = new Set((safe(() => Array.from(p.starGodUniquePack || []).map(Number)) || []).filter(Boolean));
     for (const cid of recRedOf(raceId)) {
       if (unique.has(cid)) continue;
@@ -108,10 +106,14 @@ READ_JS_TEMPLATE = r"""
       if (!item || n(safe(() => item._quality)) !== 6 || safe(() => item._limited)) continue;
       if (Number(safe(() => sgSvc.checkCanEquipStargodOnPet(cid, raceId))) !== 1) continue;
       const prop = safe(() => sgSvc.getPropertyByDefineId(cid));
-      if (prop !== null && prop !== undefined && existingProps.has(Number(prop))) continue;
+      const pv = (prop === null || prop === undefined || !Number.isFinite(Number(prop))) ? null : Number(prop);
+      const matching = pv === null ? [] : entries.filter((s) => s.state && s.defineId && s.prop === pv);
+      if (matching.length > 1) continue;
+      const onlyIndex = matching.length === 1 ? matching[0].index : -1;
       const targets = [];
       for (const s of entries) {
         if (s.changeable) continue;
+        if (onlyIndex >= 0 && s.index !== onlyIndex) continue;
         if (s.state === 0) {
           targets.push({index: s.index, gain: redBp(6, 1), state: 0});
         } else if (s.quality > 0 && s.quality < 6) {
@@ -273,15 +275,13 @@ EXCHANGE_JS_TEMPLATE = r"""
         if (!quality && defineId) quality = n(safe(() => sgs.getStarGodItemById(defineId)._quality));
       }
       const changeable = !!safe(() => s._changeable) || n(safe(() => s._defineIdSource)) === 79 || n(safe(() => s._defineIdSource)) === 80;
-      return {index: idx, state: state, defineId: defineId, quality: quality, level: state ? n(safe(() => s._level)) : 0, changeable: changeable};
-    });
-    const existingProps = new Set();
-    for (const s of entries) {
-      if (s.state && s.defineId) {
-        const pr = safe(() => sgSvc.getPropertyByDefineId(s.defineId));
-        if (pr !== null && pr !== undefined) existingProps.add(Number(pr));
+      let prop = null;
+      if (state && defineId) {
+        const pr = safe(() => sgSvc.getPropertyByDefineId(defineId));
+        if (pr !== null && pr !== undefined && Number.isFinite(Number(pr))) prop = Number(pr);
       }
-    }
+      return {index: idx, state: state, defineId: defineId, quality: quality, level: state ? n(safe(() => s._level)) : 0, changeable: changeable, prop: prop};
+    });
     const unique = new Set((safe(() => Array.from(p.starGodUniquePack || []).map(Number)) || []).filter(Boolean));
     for (const cid of recRedOf(raceId)) {
       if (unique.has(cid)) continue;
@@ -289,10 +289,14 @@ EXCHANGE_JS_TEMPLATE = r"""
       if (!item || n(safe(() => item._quality)) !== 6 || safe(() => item._limited)) continue;
       if (Number(safe(() => sgSvc.checkCanEquipStargodOnPet(cid, raceId))) !== 1) continue;
       const prop = safe(() => sgSvc.getPropertyByDefineId(cid));
-      if (prop !== null && prop !== undefined && existingProps.has(Number(prop))) continue;
+      const pv = (prop === null || prop === undefined || !Number.isFinite(Number(prop))) ? null : Number(prop);
+      const matching = pv === null ? [] : entries.filter((s) => s.state && s.defineId && s.prop === pv);
+      if (matching.length > 1) continue;
+      const onlyIndex = matching.length === 1 ? matching[0].index : -1;
       const targets = [];
       for (const s of entries) {
         if (s.changeable) continue;
+        if (onlyIndex >= 0 && s.index !== onlyIndex) continue;
         if (s.state === 0) {
           targets.push({index: s.index, gain: redBp(6, 1), state: 0});
         } else if (s.quality > 0 && s.quality < 6) {
