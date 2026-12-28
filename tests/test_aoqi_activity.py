@@ -56,6 +56,16 @@ def test_rules_sanity():
     assert [r["cost"] for r in mod.QJFK_REWARDS] == [2000] * 6
     for idx in (2, 5):
         assert [o["rewardType"] for o in mod.QJFK_REWARDS[idx]["options"]] == ["Strengthen", "Strengthen"]
+    assert [o["rewardType"] for o in mod.QJFK_REWARDS[3]["options"]] == ["Material", "Material"]
+    assert [o["serverIndex"] for o in mod.QJFK_REWARDS[3]["options"]] == [0, 1]
+    assert [o["desc"] for o in mod.QJFK_REWARDS[3]["options"]] == ["经验元魂×200", "聚星石×200"]
+    assert mod.qjfk_material_grant("4:1384:200") == {
+        "type": 4, "id": 1384, "count": 200, "name": "经验元魂", "label": "经验元魂×200",
+    }
+    assert mod.qjfk_material_grant("4:2076:200")["name"] == "聚星石"
+    assert mod.qjfk_material_grant("4:2078:200")["name"] == "聚星精华"
+    assert mod.qjfk_material_grant("4:3091:2000")["name"] == "神觉源灵"
+    assert mod.qjfk_material_grant("bad") is None
     assert len(mod.QJFK_PUT_RACE_IDS) == 79 and len(set(mod.QJFK_PUT_RACE_IDS)) == 79
     assert mod.REBACK_SKIN_DRAW_COST == 20 and mod.REBACK_SKIN_BIG_PRIZE_PITY == 1300
     assert len(mod.REBACK_SKIN_BIG_PRIZE_OPTIONS) == 16
@@ -195,17 +205,46 @@ def test_select_constants_and_config():
     finally:
         mod.subprocess.run = old_run
     assert qcfg["index"] == 2 and qcfg["option"] == 1 and qcfg["pet"] == 218 and qcfg["race"] == 7067
+    assert qcfg["rewardType"] == "Strengthen" and qcfg["grant"] is None
     assert qcfg["params"] == "62?4:1248:1"
     assert calls[-1][-2:] == ["--surface", "选TA：指定精灵升至全满超凡入圣天赋*1（[灵初]薄暮夙夜·末炎）"]
     qjs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, qcfg)
     assert '"qjfkSelect":' in qjs and "5920" in qjs and "7067" in qjs
-    # 非 Strengthen 档位不允许走该接口
+    # 年费团队送豪礼 Material 自选配置（index 3：经验元魂×200 / 聚星石×200）
+    mod.subprocess.run = fake_run
     try:
-        mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", 0, 0, "x", 154, 6471, ["qjfk"], True)
+        mcfg = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 3, 1, "聚星石×200", None, None, ["qjfk"], True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    assert mcfg["index"] == 3 and mcfg["option"] == 1 and mcfg["pet"] == 0 and mcfg["race"] == 0
+    assert mcfg["rewardType"] == "Material" and mcfg["label"] == "聚星石×200"
+    assert mcfg["grant"] == {"type": 4, "id": 2076, "count": 200, "name": "聚星石", "label": "聚星石×200"}
+    assert mcfg["params"] == "4:2076:200"
+    assert calls[-1][-2:] == ["--surface", "选TA：聚星石×200"]
+    mjs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, mcfg)
+    assert '"qjfkSelect":' in mjs and '"rewardType":"Material"' in mjs
+    assert "getMyMaterilaById" in mjs and "ch: serverIndex" in mjs
+    # Material 选项不接受 --qjfk-pet / --qjfk-race，选项名不匹配也拒绝
+    for kwargs in (
+        dict(index=3, option=0, choice="经验元魂×200", pet=154, race=None),
+        dict(index=3, option=0, choice="聚星石×200", pet=None, race=None),
+        dict(index=3, option=0, choice="经验元魂×200", pet=None, race=6471),
+    ):
+        try:
+            mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", activities=["qjfk"], apply=True, **kwargs)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"Material 非法参数应被拒绝：{kwargs}")
+    # PetPool 等未包装档位不允许走该接口
+    try:
+        mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", 1, 0, "指定A/S/SS精灵任选1只", 154, 6471, ["qjfk"], True)
     except SystemExit:
         pass
     else:
-        raise AssertionError("非 Strengthen 档位应被拒绝")
+        raise AssertionError("PetPool 档位应被拒绝")
     # 缺少 --apply 应被拒绝
     try:
         mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", 2, 1, "x", 218, 7067, ["qjfk"], False)
@@ -930,6 +969,8 @@ def test_yp_preview_plan_config():
             mod.subprocess.run = old_run
         assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, rows) is True
         assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, []) is False
+        assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"rewardType": "Material"}) is False
+        assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"rewardType": "Strengthen"}) is True
     print("  ok  四期宝库计划解析、强化目标精灵身份解析与兑换门禁")
 
 
@@ -1180,6 +1221,146 @@ def test_yp_preview_js_mock_flow():
     print("  ok  四期宝库只读预览、批量/强化 plan 执行与写后回读（Node mock）")
 
 
+def _qjfk_mock_state(opened_index: int, material_key: str, initial_qty: int,
+                     expected_bi: int, expected_ch: int, delta: int):
+    raw = {"_cmd": "1019_0", "ai": 5920, "r": 1, "gc0": 1, "t": 0}
+    for r in mod_qjfk_rewards():
+        idx = r["index"]
+        raw[f"b{idx}"] = {f"b{idx}": 1 if idx == opened_index else 0}
+        raw[f"b{100 + idx}"] = {"oo": False}
+    return {
+        "raw": raw,
+        "materials": {material_key: initial_qty},
+        "expect": {"bi": expected_bi, "ch": expected_ch, "key": material_key, "delta": delta},
+    }
+
+
+def mod_qjfk_rewards():
+    return load_mod().QJFK_REWARDS
+
+
+def _run_qjfk_material_js_with_mock(js_text, state):
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const sc = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+let state = JSON.parse(JSON.stringify(sc));
+let ci = 100;
+const calls = [];
+const listeners = {};
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    calls.push({ cmd, payload: payload == null ? payload : JSON.parse(JSON.stringify(payload)) });
+    let resp = { r: 1 };
+    if (cmd === '1019_0') resp = JSON.parse(JSON.stringify(state.raw));
+    else if (cmd === '1019_1') {
+      const exp = state.expect;
+      const ok = payload && payload.bi === exp.bi && payload.ch === exp.ch &&
+        payload.ai === 5920 && payload.ci && !Object.prototype.hasOwnProperty.call(payload, 'pi');
+      if (!ok) resp = { r: -1 };
+      else {
+        state.raw['b' + exp.bi].oo = true;
+        state.materials[exp.key] = Number(state.materials[exp.key] || 0) + exp.delta;
+        resp = { r: 1, _cmd: '1019_1' };
+      }
+    }
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+global.window = { AQLib: {
+  ActUtil: {
+    getNewChangeSetId: () => ++ci,
+    getMyMaterilaById: (type, id) => {
+      const key = type + ':' + id;
+      return Object.prototype.hasOwnProperty.call(state.materials, key) ? state.materials[key] : 0;
+    },
+  },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: () => null },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out, calls, raw: state.raw, materials: state.materials }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "run.js")
+        state_path = os.path.join(td, "state.json")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_text)
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path, state_path],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        return json.loads(proc.stdout.strip())
+
+
+def test_qjfk_material_js_mock_flow():
+    mod = load_mod()
+    open("/tmp/aoqi-test-select-task.json", "w").write("{}")
+    calls = []
+    old_run = mod.subprocess.run
+
+    class R:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return R()
+
+    mod.subprocess.run = fake_run
+    try:
+        cfg = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 3, 1, "聚星石×200", None, None, ["qjfk"], True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    js = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg)
+    state = _qjfk_mock_state(3, "4:2076", 846, 103, 1, 200)
+    r = _run_qjfk_material_js_with_mock(js, state)
+    out = r["out"]
+    assert out["ok"] is True and out["applied"] is True, out
+    act = out["activities"]["qjfk"]
+    assert act["ok"] is True and act["failed"] is None and act["claimed"] == [3], act
+    sel = act["select"]
+    assert sel["ok"] is True and sel["verified"] is True and sel["rewardType"] == "Material", sel
+    assert sel["payload"] == {"ci": sel["payload"]["ci"], "ch": 1, "bi": 103, "ai": 5920}
+    assert "pi" not in sel["payload"]
+    assert sel["before"]["quantity"] == 846 and sel["after"]["quantity"] == 1046
+    assert sel["inventoryDelta"] == 200
+    writes = [c for c in r["calls"] if c["cmd"] == "1019_1"]
+    assert len(writes) == 1 and writes[0]["payload"]["ch"] == 1 and writes[0]["payload"]["bi"] == 103
+    assert r["raw"]["b103"]["oo"] is True and r["materials"]["4:2076"] == 1046
+    # index 1 选项 1 的 Material serverIndex=73，ch 必须取选项 serverIndex 而不是 option index
+    mod.subprocess.run = fake_run
+    try:
+        cfg2 = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 1, 1, "聚星精华×200", None, None, ["qjfk"], True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    js2 = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg2)
+    state2 = _qjfk_mock_state(1, "4:2078", 193, 101, 73, 200)
+    r2 = _run_qjfk_material_js_with_mock(js2, state2)
+    act2 = r2["out"]["activities"]["qjfk"]
+    assert act2["ok"] is True and act2["select"]["verified"] is True, act2
+    assert act2["select"]["payload"]["ch"] == 73 and act2["select"]["payload"]["bi"] == 101
+    assert "pi" not in act2["select"]["payload"]
+    assert r2["materials"]["4:2078"] == 393 and r2["raw"]["b101"]["oo"] is True
+    print("  ok  年费团队送豪礼 Material 自选领取协议与写后回读（Node mock）")
+
+
 def main():
     test_rules_sanity()
     test_build_js_switches()
@@ -1194,6 +1375,7 @@ def main():
     test_yp_preview_rules_and_config()
     test_yp_preview_plan_config()
     test_yp_preview_js_mock_flow()
+    test_qjfk_material_js_mock_flow()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")
 

@@ -363,30 +363,51 @@ YP_PREVIEW_GOODS = [
 QJFK_ACT_ID = 5920
 QJFK_REWARDS = [
     {"index": 0, "serverIndex": 0, "name": "啾莉亚豪礼2选1", "time": "20261211", "cost": 2000, "options": [
-        {"index": 0, "serverIndex": 0, "rewardType": "Material", "desc": "经验*4000000", "params": "140:1:4000000"},
-        {"index": 1, "serverIndex": 1, "rewardType": "Material", "desc": "材料 4:3091:2000", "params": "4:3091:2000"},
+        {"index": 0, "serverIndex": 0, "rewardType": "Material", "desc": "经验×4000000", "params": "140:1:4000000"},
+        {"index": 1, "serverIndex": 1, "rewardType": "Material", "desc": "神觉源灵×2000", "params": "4:3091:2000"},
     ]},
     {"index": 1, "serverIndex": 1, "name": "希文豪礼2选1", "time": "20261211", "cost": 2000, "options": [
         {"index": 0, "serverIndex": 0, "rewardType": "PetPool", "desc": "指定A/S/SS精灵任选1只", "params": "PetOpen:...|PetGain:..."},
-        {"index": 1, "serverIndex": 73, "rewardType": "Material", "desc": "材料 4:2078:200", "params": "4:2078:200"},
+        {"index": 1, "serverIndex": 73, "rewardType": "Material", "desc": "聚星精华×200", "params": "4:2078:200"},
     ]},
     {"index": 2, "serverIndex": 2, "name": "露弥安豪礼2选1", "time": "20261211", "cost": 2000, "options": [
         {"index": 0, "serverIndex": 0, "rewardType": "Strengthen", "desc": "指定精灵源兽升阶*1", "params": "92$1?4:1359:38"},
         {"index": 1, "serverIndex": 1, "rewardType": "Strengthen", "desc": "指定精灵升至全满超凡入圣天赋*1", "params": "62?4:1248:1"},
     ]},
     {"index": 3, "serverIndex": 3, "name": "啾莉亚豪礼2选1", "time": "20261218", "cost": 2000, "options": [
-        {"index": 0, "serverIndex": 0, "rewardType": "Material", "desc": "材料 4:1384:200", "params": "4:1384:200"},
-        {"index": 1, "serverIndex": 1, "rewardType": "Material", "desc": "材料 4:2076:200", "params": "4:2076:200"},
+        {"index": 0, "serverIndex": 0, "rewardType": "Material", "desc": "经验元魂×200", "params": "4:1384:200"},
+        {"index": 1, "serverIndex": 1, "rewardType": "Material", "desc": "聚星石×200", "params": "4:2076:200"},
     ]},
     {"index": 4, "serverIndex": 4, "name": "希文豪礼2选1", "time": "20261218", "cost": 2000, "options": [
         {"index": 0, "serverIndex": 0, "rewardType": "PetPool", "desc": "指定A/S/SS精灵任选1只", "params": "PetOpen:...|PetGain:..."},
-        {"index": 1, "serverIndex": 73, "rewardType": "Material", "desc": "材料 4:2078:200", "params": "4:2078:200"},
+        {"index": 1, "serverIndex": 73, "rewardType": "Material", "desc": "聚星精华×200", "params": "4:2078:200"},
     ]},
     {"index": 5, "serverIndex": 5, "name": "露弥安豪礼2选1", "time": "20261218", "cost": 2000, "options": [
         {"index": 0, "serverIndex": 0, "rewardType": "Strengthen", "desc": "指定精灵源兽升阶*1", "params": "92$1?4:1359:38"},
         {"index": 1, "serverIndex": 1, "rewardType": "Strengthen", "desc": "指定精灵升至全满超凡入圣天赋*1", "params": "62?4:1248:1"},
     ]},
 ]
+QJFK_MATERIAL_NAMES = {
+    "140:1": "经验", "4:3091": "神觉源灵", "4:2078": "聚星精华",
+    "4:1384": "经验元魂", "4:2076": "聚星石",
+}
+
+
+def qjfk_material_grant(params: str | None) -> dict | None:
+    parts = str(params or "").split(":")
+    if len(parts) != 3:
+        return None
+    try:
+        typ, iid, count = (int(x) for x in parts)
+    except ValueError:
+        return None
+    if typ <= 0 or iid <= 0 or count <= 0:
+        return None
+    key = f"{typ}:{iid}"
+    name = QJFK_MATERIAL_NAMES.get(key, f"材料 {key}")
+    return {"type": typ, "id": iid, "count": count, "name": name, "label": f"{name}×{count}"}
+
+
 # 官方 QJFKConfig.PUT_RACE_IDS_0：两档 Strengthen 自选奖励允许选择的精灵 raceId。
 QJFK_PUT_RACE_IDS = [
     6471, 6481, 6486, 6491, 6496, 6501, 6506, 6510, 6558, 6567, 6575, 6603,
@@ -1584,36 +1605,73 @@ ACTIVITY_JS_TEMPLATE = r"""
       sbMaxStar: slot ? Number(slot.maxStarLevel || 0) : -1
     };
   }
+  function qjfkMaterialQty(grant) {
+    if (!A.ActUtil || typeof A.ActUtil.getMyMaterilaById !== 'function') {
+      throw new Error('AQLib.ActUtil.getMyMaterilaById 不可用');
+    }
+    const val = A.ActUtil.getMyMaterilaById(Number(grant.type), Number(grant.id));
+    if (val === null || val === undefined) throw new Error('材料库存读取失败：' + grant.type + ':' + grant.id);
+    return Number(val);
+  }
   async function runQjfkSelect(st0) {
     const sel = cfg.qjfkSelect;
-    const res = { index: sel.index, option: sel.option, choice: sel.choice, petId: sel.pet, ok: false, verified: false, error: null };
+    const res = {
+      index: sel.index, option: sel.option, choice: sel.choice, rewardType: sel.rewardType || '',
+      petId: sel.pet || 0, ok: false, verified: false, error: null
+    };
     try {
       const reward = cfg.qjfkRewards[sel.index];
       const opt = reward && reward.options[sel.option];
       if (!reward || !opt) throw new Error('未知奖励档位或选项');
-      if (opt.rewardType !== 'Strengthen') throw new Error('仅 Strengthen 自选奖励支持接口直接领取');
+      const rewardType = opt.rewardType;
+      if (rewardType !== 'Strengthen' && rewardType !== 'Material') {
+        throw new Error('仅 Strengthen/Material 自选奖励支持接口直接领取，当前为 ' + rewardType);
+      }
       const initial = st0.rewards[sel.index];
       if (!initial) throw new Error('未读取到奖励档位 index=' + sel.index);
       if (initial.gained) throw new Error('奖励已领取 index=' + sel.index);
       if (!initial.opened) throw new Error('奖励尚未开启 index=' + sel.index);
-      const pd = A.ServiceContainer.getService('PetDataService');
-      if (!pd) throw new Error('PetDataService 不可用');
-      const pack = pd.getMyPets(0, true) || [];
-      const pet = pack.filter((p) => Number((p && (p.id || p._nPetId)) || 0) === sel.pet)[0];
-      if (!pet) throw new Error('背包中未找到目标精灵 pet=' + sel.pet);
-      const rid = Number(pet.raceId || pet._nRaceId || 0);
-      if (cfg.qjfkPutRaceIds.indexOf(rid) < 0) throw new Error('目标精灵 raceId 不在该奖励候选范围: ' + rid);
-      if (sel.race && rid !== sel.race) throw new Error('目标精灵 raceId 与确认参数不一致');
-      if (res.choice.indexOf(String(pet.name || pet._sName || '')) < 0) throw new Error('目标精灵名称与确认选项不一致');
-      res.before = qjfkPetSnap(pet);
-      if (sel.option === 0) {
-        if (!(res.before.sbStage >= 0 && res.before.sbStage < res.before.sbMaxStage)) throw new Error('目标精灵源兽神觉已满阶');
-      } else if (sel.option === 1) {
-        if (res.before.isGiftMaxMatch) throw new Error('目标精灵天赋已完美匹配');
+      let payload = null;
+      let strengthenCtx = null;
+      let materialCtx = null;
+      if (rewardType === 'Strengthen') {
+        const pd = A.ServiceContainer.getService('PetDataService');
+        if (!pd) throw new Error('PetDataService 不可用');
+        const pack = pd.getMyPets(0, true) || [];
+        const pet = pack.filter((p) => Number((p && (p.id || p._nPetId)) || 0) === sel.pet)[0];
+        if (!pet) throw new Error('背包中未找到目标精灵 pet=' + sel.pet);
+        const rid = Number(pet.raceId || pet._nRaceId || 0);
+        if (cfg.qjfkPutRaceIds.indexOf(rid) < 0) throw new Error('目标精灵 raceId 不在该奖励候选范围: ' + rid);
+        if (sel.race && rid !== sel.race) throw new Error('目标精灵 raceId 与确认参数不一致');
+        if (res.choice.indexOf(String(pet.name || pet._sName || '')) < 0) throw new Error('目标精灵名称与确认选项不一致');
+        res.before = qjfkPetSnap(pet);
+        if (sel.option === 0) {
+          if (!(res.before.sbStage >= 0 && res.before.sbStage < res.before.sbMaxStage)) throw new Error('目标精灵源兽神觉已满阶');
+        } else if (sel.option === 1) {
+          if (res.before.isGiftMaxMatch) throw new Error('目标精灵天赋已完美匹配');
+        } else {
+          throw new Error('不支持的 Strengthen 选项');
+        }
+        strengthenCtx = { pd: pd };
+        payload = { ci: freshCi(), ch: 2 * sel.option, bi: 100 + sel.index, pi: sel.pet, ai: 5920 };
       } else {
-        throw new Error('不支持的 Strengthen 选项');
+        if (sel.pet) throw new Error('Material 选项不使用 --qjfk-pet');
+        const grant = sel.grant || {};
+        if (!(Number(grant.type) > 0 && Number(grant.id) > 0 && Number(grant.count) > 0)) {
+          throw new Error('Material 选项缺少有效 grant 配置');
+        }
+        const serverIndex = Number(opt.serverIndex);
+        if (!Number.isFinite(serverIndex) || serverIndex < 0) {
+          throw new Error('Material 选项缺少有效 serverIndex');
+        }
+        const beforeQty = qjfkMaterialQty(grant);
+        materialCtx = { grant: grant, beforeQty: beforeQty };
+        res.before = {
+          type: Number(grant.type), id: Number(grant.id), name: grant.name || '',
+          count: Number(grant.count), quantity: beforeQty
+        };
+        payload = { ci: freshCi(), ch: serverIndex, bi: 100 + sel.index, ai: 5920 };
       }
-      const payload = { ci: freshCi(), ch: 2 * sel.option, bi: 100 + sel.index, pi: sel.pet, ai: 5920 };
       res.payload = payload;
       const resp = await xt('1019_1', payload);
       res.response = resp;
@@ -1622,14 +1680,29 @@ ACTIVITY_JS_TEMPLATE = r"""
       const st1 = await qjfkRead();
       const final = st1.rewards[sel.index];
       if (!(final && final.gained)) throw new Error('重读状态未变为已领取 index=' + sel.index);
-      const pack2 = pd.getMyPets(0, true) || [];
-      const pet2 = pack2.filter((p) => Number((p && (p.id || p._nPetId)) || 0) === sel.pet)[0];
-      if (!pet2) throw new Error('领取后未找到目标精灵 pet=' + sel.pet);
-      res.after = qjfkPetSnap(pet2);
-      if (sel.option === 0) {
-        if (!(res.after.sbStage === res.before.sbStage + 1)) throw new Error('领取后源兽神觉阶数未 +1');
-      } else if (!res.after.isGiftMaxMatch) {
-        throw new Error('领取后天赋仍未完美匹配');
+      if (rewardType === 'Strengthen') {
+        const pd = strengthenCtx.pd;
+        const pack2 = pd.getMyPets(0, true) || [];
+        const pet2 = pack2.filter((p) => Number((p && (p.id || p._nPetId)) || 0) === sel.pet)[0];
+        if (!pet2) throw new Error('领取后未找到目标精灵 pet=' + sel.pet);
+        res.after = qjfkPetSnap(pet2);
+        if (sel.option === 0) {
+          if (!(res.after.sbStage === res.before.sbStage + 1)) throw new Error('领取后源兽神觉阶数未 +1');
+        } else if (!res.after.isGiftMaxMatch) {
+          throw new Error('领取后天赋仍未完美匹配');
+        }
+      } else {
+        const grant = materialCtx.grant;
+        const afterQty = qjfkMaterialQty(grant);
+        res.after = {
+          type: Number(grant.type), id: Number(grant.id), name: grant.name || '',
+          count: Number(grant.count), quantity: afterQty, gained: true
+        };
+        const delta = afterQty - materialCtx.beforeQty;
+        res.inventoryDelta = delta;
+        if (delta < Number(grant.count)) {
+          throw new Error('领取后' + (grant.name || '材料') + '库存未按预期增加：' + materialCtx.beforeQty + ' → ' + afterQty + '（期望至少 +' + grant.count + '）');
+        }
       }
       res.verified = true;
       res.ok = true;
@@ -2284,8 +2357,8 @@ def load_preclaim_refresh_module():
 def needs_owned_refresh_before_apply(activities: list[str], select: dict | None,
                                      qjfk_select: dict | None,
                                      yp_preview_plan: list[dict] | None = None) -> bool:
-    """领取/选择精灵相关写操作前必须刷新拥有精灵；固定道具奖励不强制。"""
-    if select or qjfk_select:
+    """领取/选择精灵相关写操作前必须刷新拥有精灵；固定道具奖励与 qjfk Material 自选不强制。"""
+    if select or (qjfk_select and qjfk_select.get("rewardType") == "Strengthen"):
         return True
     if yp_preview_plan and any(r.get("kind") == "Strengthen" for r in yp_preview_plan):
         return True
@@ -3077,8 +3150,8 @@ def build_qjfk_select_config(task_path: str | None, index: int | None, option: i
         return None
     if not apply:
         raise SystemExit("年费团队送豪礼自选领取必须显式 --apply，并先完成 kind:select 用户确认")
-    if not task_path or index is None or option is None or not choice or pet is None:
-        raise SystemExit("年费团队送豪礼自选需要 --qjfk-task、--qjfk-index、--qjfk-option、--qjfk-choice、--qjfk-pet")
+    if not task_path or index is None or option is None or not choice:
+        raise SystemExit("年费团队送豪礼自选需要 --qjfk-task、--qjfk-index、--qjfk-option、--qjfk-choice（Strengthen 还需 --qjfk-pet）")
     if "qjfk" not in activities:
         raise SystemExit("--qjfk-* 只能配合 --activities 包含 qjfk 使用")
     reward = next((r for r in QJFK_REWARDS if r["index"] == int(index)), None)
@@ -3087,22 +3160,41 @@ def build_qjfk_select_config(task_path: str | None, index: int | None, option: i
     if not (0 <= int(option) < len(reward["options"])):
         raise SystemExit(f"档位 {index} 不支持选项 option={option}")
     opt = reward["options"][int(option)]
-    if opt["rewardType"] != "Strengthen":
-        raise SystemExit("当前仅支持年费团队送豪礼的 Strengthen 自选档位按契约领取（非 Strengthen 选项请按页面规则确认）")
-    if int(pet) <= 0:
-        raise SystemExit("--qjfk-pet 必须为正整数宠物实例 id")
-    if race is not None:
-        race = int(race)
-        if race not in QJFK_PUT_RACE_IDS:
-            raise SystemExit(f"raceId={race} 不在年费团队送豪礼候选范围内")
+    reward_type = opt["rewardType"]
+    grant = None
+    if reward_type == "Strengthen":
+        if pet is None:
+            raise SystemExit("年费团队送豪礼 Strengthen 自选需要 --qjfk-pet")
+        if int(pet) <= 0:
+            raise SystemExit("--qjfk-pet 必须为正整数宠物实例 id")
+        if race is not None:
+            race = int(race)
+            if race not in QJFK_PUT_RACE_IDS:
+                raise SystemExit(f"raceId={race} 不在年费团队送豪礼候选范围内")
+    elif reward_type == "Material":
+        if pet is not None or race is not None:
+            raise SystemExit("年费团队送豪礼 Material 选项不使用 --qjfk-pet / --qjfk-race")
+        grant = qjfk_material_grant(opt.get("params"))
+        if not grant:
+            raise SystemExit(f"档位 {index} 选项 {option} 的 Material 参数无法解析：{opt.get('params')}")
+        labels = [opt.get("desc") or "", str(opt.get("params") or ""), grant["label"],
+                  f"{grant['name']}*{grant['count']}"]
+        if not any(label and label in choice for label in labels):
+            raise SystemExit(f"--qjfk-choice 与档位 {index} 选项 {option} 不一致，选项为「{opt['desc']}」（{opt['params']}）")
+        pet, race = 0, 0
+    else:
+        raise SystemExit("当前仅支持年费团队送豪礼 Strengthen/Material 自选档位按契约领取（PetPool 等选项请按页面规则确认）")
     if not os.path.isfile(task_path):
         raise SystemExit(f"任务契约不存在：{task_path}")
     guard_select_step(task_path, choice)
     return {
         "task": os.path.abspath(task_path),
         "index": int(index), "option": int(option), "choice": choice,
-        "pet": int(pet), "race": race or 0,
-        "desc": opt["desc"], "params": opt["params"],
+        "rewardType": reward_type, "pet": int(pet) if pet is not None else 0,
+        "race": int(race) if race is not None else 0,
+        "grant": grant,
+        "desc": opt["desc"], "label": grant["label"] if grant else opt["desc"],
+        "params": opt["params"],
     }
 
 
@@ -3119,11 +3211,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--select-choice", help="已确认方案中的具体选项名，如「[灵初]业火虚无·伏妖」")
     ap.add_argument("--select-race", type=int, help="可选：强制校验目标精灵 raceId")
     ap.add_argument("--qjfk-task", help="年费团队送豪礼 kind:select 已批准任务契约")
-    ap.add_argument("--qjfk-index", type=int, help="年费团队送豪礼档位 index（当前支持 Strengthen 档位 2/5）")
-    ap.add_argument("--qjfk-option", type=int, help="年费团队送豪礼选项 index（0=源兽升阶，1=天赋全满）")
+    ap.add_argument("--qjfk-index", type=int, help="年费团队送豪礼档位 index（当前支持 Strengthen 档位 2/5 与 Material 档位 0/1/3/4）")
+    ap.add_argument("--qjfk-option", type=int, help="年费团队送豪礼选项 index（0/1；Strengthen 需配合 --qjfk-pet，Material 不需要）")
     ap.add_argument("--qjfk-choice", help="已确认方案中的具体选项名")
-    ap.add_argument("--qjfk-pet", type=int, help="目标精灵 pet 实例 id")
-    ap.add_argument("--qjfk-race", type=int, help="可选：强制校验目标精灵 raceId")
+    ap.add_argument("--qjfk-pet", type=int, help="Strengthen 目标精灵 pet 实例 id；Material 选项省略")
+    ap.add_argument("--qjfk-race", type=int, help="可选：Strengthen 强制校验目标精灵 raceId")
     ap.add_argument("--reback-skin-task", help="回归皮肤任选大奖 kind:select 已批准任务契约")
     ap.add_argument("--reback-skin-option", type=int, help="皮肤任选选项 index（0..15，15=皮肤碎片*100）")
     ap.add_argument("--reback-skin-choice", help="已确认方案中的具体选项名，如「P92·正理」")

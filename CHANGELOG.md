@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- `scripts/aoqi-activity.py` 的 `qjfk` 年费团队送豪礼补齐 Material 自选领取：Material 档位 0/1/3/4 按客户端发送 `{ai:5920,ci,ch:选项serverIndex,bi:100+index}` 且不发送 `pi`，`--qjfk-choice` 必须匹配选项名或参数；写前读取所选材料库存，写后回读档位 `gained=true` 且材料库存增量达到选项数量。Material 选项预览显示可读名称与数量，Material 自选不触发拥有精灵刷新；Strengthen 档位 2/5 维持 `{ai:5920,ci,ch:2*option,bi:100+index,pi}`，PetPool 等未包装选项仍只标记 `needsSelect`。
 - `scripts/aoqi-activity.py` 的 `yp-preview` 组合 43（指定精灵单个元魂满级）按客户端 `Badge_PutPetStrategy.onClickUpgrade` 发送 `{ch:0, pi, x, y:0}`（`y:0` 为升级；`y:""` 为选择元魂，原实现发送 `y:""` 与服务端升级动作不符）。
 - `scripts/aoqi-activity.py` 的 `yp-preview` 强化商品目标必须明确到精灵身份：只读预览新增 `eligiblePets`（候选背包精灵 `petId/raceId/name/level`，组合 43 附未满级元魂槽数量与下标，组合 34 附 `redStarPlan`）；`--yp-preview-target` 支持 `index:petId[:raceId]`，从 `aoqi-owned.json` 唯一解析并要求背包精灵、名称/raceId 非空、raceId 属于官方候选，`guardChoice` 改为 `{index}:{商品名}→{raceId} {精灵名}（实例{petId}）`；写前校验计划名称/raceId 与背包实际一致，`writes` 记录目标身份与槽位/星神，缺失或冲突直接阻断。
 - `scripts/aoqi-activity.py` 新增 2027年费预热四期宝库包装 `yp-preview`（`YPPV2026_Client`，活动键 `yearpaypreview2026`，读取 `1019_0` / 兑换 `1019_1`，`ai=5919`）：只读返回四币 `3299/3300/3301/3302` 余额、今日/累计获取与 16 项宝库限购；`--apply` 需已批准 `kind:select` 契约 `--yp-preview-task`、计划 `--yp-preview-plan index[:qty],...` 与强化项目标 `--yp-preview-target index:petId`，支持普通材料批量（`{ai,ci,bi,n}`）、组合 43 元魂满级（按未满元魂槽顺序预检并发送 `{ch:0,pi,x,y:0}`）与组合 34 红星（按官方推荐红星选槽并发送 `{ch:0,pi,si,di}`）；逐项通过门禁、写前校验限购/余额/候选 raceId/槽位，写后回读累计兑换数、余额与目标精灵状态，失败即停。

@@ -123,7 +123,8 @@ def test_claim_apply_and_activity_call_refresh_before_write():
     assert "needs_owned_refresh_before_apply" in act_src
     mod = load_mod("aoqi-activity.py", "aoqi_activity_refresh_gate_test")
     assert mod.needs_owned_refresh_before_apply(["reback-login"], {"choice": "x"}, None) is True
-    assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"choice": "x"}) is True
+    assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"choice": "x", "rewardType": "Strengthen"}) is True
+    assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"choice": "x", "rewardType": "Material"}) is False
     assert mod.needs_owned_refresh_before_apply(["reback-task"], None, None) is True
     assert mod.needs_owned_refresh_before_apply(["fiveday"], None, None) is False
     apply_mod = load_mod("aoqi-claim-apply.py", "aoqi_claim_apply_refresh_gate_test")
