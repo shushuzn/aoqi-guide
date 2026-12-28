@@ -65,8 +65,19 @@ def test_battle_log_observation_and_stage_draft():
     assert own_obs["found"] is True and own_obs["units"][0]["vigour"] == 130
     ctx = {"stageId": "newbietraining-m6n45l3", "mapId": 6, "nodeId": 45,
            "levelIndex": 3, "nodeName": "精英1-无敌进化", "enemyTeamId": 33258}
-    stage, diffs = mod.build_stage_draft(ctx["stageId"], ctx, resolved, obs, own_obs)
+    br_first = sample_raw_br()
+    br_first["fr"] = [{"rl": [
+        {"pr": 1, "cci": 100002, "si": 206953},
+        {"pr": 1, "cci": 1, "si": 106486},
+    ]}]
+    assert mod.observe_cycle_first_side(br_first) == "B"
+    stage, diffs = mod.build_stage_draft(ctx["stageId"], ctx, resolved, obs, own_obs,
+                                         log_br=br_first)
     assert stage["id"] == "newbietraining-m6n45l3"
+    assert stage["rule"]["cycle_first_side"] == "B"
+    assert stage["enemy_stargod_mode"] == "official_max"
+    assert any(d["field"] == "rule.cycle_first_side" and d["value"] == "B" for d in diffs)
+    assert any(d["field"] == "enemy_stargod_mode" and d["value"] == "official_max" for d in diffs)
     sid1, sid2 = resolved[0]["sid"], resolved[1]["sid"]
     assert stage["enemy"] == [{"cell": 1, "sid": sid1}, {"cell": 3, "sid": sid2}]
     assert stage["enemy_panel"][sid1]["life"] == 1234567
@@ -112,20 +123,29 @@ def test_calibrate_existing_stage_and_validation():
     mod = load_mod()
     units, missing = mod.resolve_enemy_models(mod.normalize_enemy_pose(sample_enemy_team()))
     assert not missing
-    obs = mod.extract_enemy_observations(sample_raw_br())
-    own_obs = mod.extract_own_observations(sample_raw_br())
+    br_first = sample_raw_br()
+    br_first["fr"] = [{"rl": [
+        {"pr": 1, "cci": 100002, "si": 206953},
+        {"pr": 1, "cci": 1, "si": 106486},
+    ]}]
+    obs = mod.extract_enemy_observations(br_first)
+    own_obs = mod.extract_own_observations(br_first)
     sid1 = units[0]["sid"]
     existing = {"id": "s", "enemy": [{"cell": 1, "sid": sid1}],
                 "enemy_panel": {sid1: {"life": 1, "pa": 999}}, "enemy_flags": {}}
-    stage, diffs = mod.calibrate_existing_stage(existing, units, obs, own_obs)
+    stage, diffs = mod.calibrate_existing_stage(existing, units, obs, own_obs, log_br=br_first)
     assert stage["enemy_panel"][sid1]["life"] == 1234567
     assert stage["enemy_panel"][sid1]["pa"] == 999, "日志没有的攻防字段必须保留"
     assert stage["enemy_flags"][sid1]["回气储备"] == 1
     assert stage["rule"]["turn_mode"] == "cycle"
+    assert stage["rule"]["cycle_first_side"] == "B"
+    assert stage["enemy_stargod_mode"] == "official_max"
     assert stage["enemy_initial_vigour"] == {sid1: 130, units[1]["sid"]: 50}
     assert stage["own_initial_vigour"] == {"318832": 130}
-    assert len(diffs) == 7 and any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
+    assert len(diffs) == 9 and any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
     assert any(d["field"] == "rule.turn_mode" for d in diffs)
+    assert any(d["field"] == "rule.cycle_first_side" and d["after"] == "B" for d in diffs)
+    assert any(d["field"] == "enemy_stargod_mode" and d["after"] == "official_max" for d in diffs)
     assert any(d["field"] == "own_initial_vigour" and d["sid"] == "318832" for d in diffs)
     for bad in ({}, {"pose": []}, {"pose": [{"slot": 1, "pet": None}]}):
         try:

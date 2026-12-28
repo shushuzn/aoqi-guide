@@ -208,6 +208,38 @@ def count_br_rounds(br: dict[str, Any]) -> int:
     return 0
 
 
+def observe_cycle_first_side(br: dict[str, Any] | None) -> str | None:
+    """从服务端 br 的首个主行动（pr 非空且有 cci）判定 cycle 模式先后手。"""
+    if not isinstance(br, dict):
+        return None
+    teams = ((br.get("or") or {}).get("team") or []) if isinstance(br.get("or"), dict) else []
+    if not isinstance(teams, list) or len(teams) < 2:
+        return None
+    team_ids: dict[str, set] = {"A": set(), "B": set()}
+    for side, team in zip(("A", "B"), teams):
+        if not isinstance(team, dict):
+            continue
+        for player in team.get("players") or []:
+            if isinstance(player, dict):
+                for c in player.get("cts") or []:
+                    if isinstance(c, dict) and c.get("id") is not None:
+                        team_ids[side].add(c.get("id"))
+    fr = br.get("fr")
+    segs = fr if isinstance(fr, list) else ([fr] if isinstance(fr, dict) else [])
+    for seg in segs:
+        if not isinstance(seg, dict):
+            continue
+        for step in seg.get("rl") or []:
+            if not isinstance(step, dict) or step.get("pr") is None or step.get("cci") is None:
+                continue
+            cci = step.get("cci")
+            if cci in team_ids["A"]:
+                return "A"
+            if cci in team_ids["B"]:
+                return "B"
+    return None
+
+
 def extract_team_observations(br: dict[str, Any] | None, team_index: int) -> dict[str, Any]:
     """从服务端 br 读取指定阵营（0=己方 1=敌方）实际站位/最大生命/起始气势。"""
     out: dict[str, Any] = {
@@ -336,6 +368,7 @@ def build_stage_draft(
     enemy_units: list[dict[str, Any]],
     log_obs: dict[str, Any],
     own_obs: dict[str, Any] | None = None,
+    log_br: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """用敌队配置 + 服务端日志生成可被 sim/solve.py 读取的最小关卡草稿。"""
     obs_by_race = {str(u.get("raceId")): u for u in log_obs.get("units") or [] if u.get("raceId") is not None}
@@ -378,6 +411,12 @@ def build_stage_draft(
         diffs.append({"sid": sid, "field": "enemy_initial_vigour", "value": vig, "source": "server_br.or.team[1]"})
     for sid, vig in own_initial_vigour.items():
         diffs.append({"sid": sid, "field": "own_initial_vigour", "value": vig, "source": "server_br.or.team[0]"})
+    first_side = observe_cycle_first_side(log_br)
+    if first_side:
+        diffs.append({"sid": None, "field": "rule.cycle_first_side", "value": first_side,
+                      "source": "server_br 首个主行动阵营"})
+    diffs.append({"sid": None, "field": "enemy_stargod_mode", "value": "official_max",
+                  "source": "逐梦之途敌方养成按官方推荐拉满口径"})
     stage = {
         "id": stage_id,
         "title": f"逐梦之途 {context.get('nodeName') or ''} 第{context.get('levelIndex')}小关（本地模拟草稿）",
@@ -393,13 +432,15 @@ def build_stage_draft(
         "rule": {
             "type": "newbietraining",
             "text": "逐梦之途关卡本地模拟草稿；规则文本未从服务端日志补齐，按通用胜负规则模拟。",
-            "note": "草稿仅填入日志可观测的站位/生命/初始气势与行动节奏（turn_mode=cycle）；攻防等未观测字段沿用模型默认，需用后续战斗日志继续校准。",
+            "note": "草稿填入日志可观测的站位/生命/初始气势与行动节奏（turn_mode=cycle 按 pr 口径双方每回合各 1 主行动，cycle_first_side 按日志首个主行动阵营判定）；敌方按 official_max 配套星神/星轨/元魂，未观测攻防由官方满配派生，需用后续战斗日志继续校准。",
             "turn_mode": "cycle",
+            **({"cycle_first_side": first_side} if first_side else {}),
         },
         "enemy": enemy,
         "enemy_panel": enemy_panel,
         "enemy_flags": enemy_flags,
         "enemy_flags_note": "起始气势>=100 按现有 m5boss 口径映射为[回气储备]；精确初始气势同时写入 enemy_initial_vigour。",
+        "enemy_stargod_mode": "official_max",
         "own_initial_vigour": own_initial_vigour,
         "enemy_initial_vigour": enemy_initial_vigour,
         "constraints": {"max_soul_masters": 1, "own_slots": 6},
@@ -421,6 +462,7 @@ def calibrate_existing_stage(
     enemy_units: list[dict[str, Any]],
     log_obs: dict[str, Any],
     own_obs: dict[str, Any] | None = None,
+    log_br: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """把服务器日志中可观测到的站位/生命/初始气势/行动节奏合并到已有本地关卡副本。"""
     out = json.loads(json.dumps(stage, ensure_ascii=False))
@@ -458,6 +500,15 @@ def calibrate_existing_stage(
     if isinstance(rule, dict) and rule.get("turn_mode") != "cycle":
         diffs.append({"sid": None, "field": "rule.turn_mode", "before": rule.get("turn_mode"), "after": "cycle", "source": "server_br pr cadence"})
         rule["turn_mode"] = "cycle"
+    first_side = observe_cycle_first_side(log_br)
+    if isinstance(rule, dict) and first_side and rule.get("cycle_first_side") != first_side:
+        diffs.append({"sid": None, "field": "rule.cycle_first_side", "before": rule.get("cycle_first_side"),
+                      "after": first_side, "source": "server_br 首个主行动阵营"})
+        rule["cycle_first_side"] = first_side
+    if out.get("enemy_stargod_mode") != "official_max":
+        diffs.append({"sid": None, "field": "enemy_stargod_mode", "before": out.get("enemy_stargod_mode"),
+                      "after": "official_max", "source": "逐梦之途敌方养成按官方推荐拉满口径"})
+        out["enemy_stargod_mode"] = "official_max"
     for field, obs, resolved in (("enemy_initial_vigour", log_obs, enemy_units),
                                 ("own_initial_vigour", own_obs, None)):
         observed = observe_initial_vigour(obs, resolved)
@@ -550,6 +601,7 @@ def run_local_solve(
         "--restarts", str(int(args.restarts)),
         "--max-rounds", str(int(args.max_rounds)),
         "--battle-seed", str(int(args.battle_seed)),
+        "--policy", "column",
         "--out", solve_out,
     ]
     for key, opt in (
@@ -649,6 +701,7 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     battle_log_path = find_failed_battle_log(result, args.battle_log)
     log_obs: dict[str, Any] = {"found": False, "units": []}
     own_obs: dict[str, Any] = {"found": False, "units": []}
+    br: dict[str, Any] | None = None
     if battle_log_path:
         br = extract_raw_br(load_json(battle_log_path))
         log_obs = extract_enemy_observations(br)
@@ -666,9 +719,9 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         stage = load_json(existing_stage_path)
         stage_source = "existing-stage"
         if enemy_units and log_obs.get("found"):
-            stage, calibration_diffs = calibrate_existing_stage(stage, enemy_units, log_obs, own_obs)
+            stage, calibration_diffs = calibrate_existing_stage(stage, enemy_units, log_obs, own_obs, log_br=br)
     else:
-        stage, calibration_diffs = build_stage_draft(stage_id, ctx, enemy_units, log_obs, own_obs)
+        stage, calibration_diffs = build_stage_draft(stage_id, ctx, enemy_units, log_obs, own_obs, log_br=br)
         stage_source = "server-log-draft"
     stage.setdefault("id", stage_id)
     stage_out = assert_outside_repo(

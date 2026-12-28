@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 逐梦之途模拟校准：`sim/engine.py` 支持 `rule.cycle_first_side` 指定 `cycle` 模式每回合先后手，新增 `--policy column` 按服务端日志复现无特殊索敌单体攻击的同列最前优先与同列无目标随机；`sim/confirm.py` 增加 `--policy`；回退脚本生成/校准关卡时写入 `enemy_stargod_mode="official_max"`、从首个 `pr` 主行动推断 `rule.cycle_first_side`，求解默认传 `--policy column`；补齐引擎与回退测试、README 和技能参考文档。
 - 修正缺模型停止规则：逐梦之途挑战失败后的回退/求解遇到 `missingModels` 或面板缺失时不再作为停止理由；缺模型须按官方技能原文逐只整段补充建模、补测试并导出 `modeled-sids.json` 后重新求解，缺面板先补齐/刷新面板，直到通关或本地无解、掉线、停服、凭据失效、用户打断等硬阻塞；`scripts/check_data.py` 技能契约校验新增对应条款。
 - 修正逐梦之途失败规则：删除“不得自动重试或发送新的挑战请求”的停止表述，明确“挑战失败不得停止”——直接单次或 `auto-challenge` 战斗失败在自动落盘日志与本地模拟回退后，必须立即用背包内可上阵候选池（`bag=pack` 且非契约兽）求解、多 seed `sim/confirm.py` 确认、映射背包实例并回读阵型后继续下一次挑战，直到小关通关或本地无解、缺模型/面板、掉线、停服、凭据失效、用户打断等硬阻塞；`scripts/check_data.py` 技能契约校验新增对应强制条款。
 - 契约兽上阵规则：`scripts/aoqi-scan.py` 记录背包宠物的实时契约字段 `summonerId/summonerRaceId/summonedId`，`aoqi-owned.json` 保留非零关系，候选池生成（`apply_scan_result`/`regen_pool_from_owned`）排除 `summonerId>0` 的契约兽；`scripts/aoqi-newbietraining-lineup.py` 未显式 `--summon-pair` 时自动排除契约兽，显式配对须与快照 `summonerId` 一致；`scripts/aoqi-newbietraining.py` 的 `set-formation` 与 `auto-challenge --lineup-file` 写前按 `--owned` 校验，阻断契约兽单独上阵、召唤师不在 2 号位或契约兽不在 3 号位。

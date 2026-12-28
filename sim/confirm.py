@@ -335,7 +335,7 @@ def apply_astrolabe_plan(space: dict, lineup: list[tuple[int, str]], plan,
 
 def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: dict,
              rules: dict, max_rounds: int, stargods: dict | None = None,
-             effects: dict | None = None, seed: int = 1) -> tuple[dict, object]:
+             effects: dict | None = None, seed: int = 1, policy: str = "kill") -> tuple[dict, object]:
     st = copy.deepcopy(stage)
     if panels:
         st["own_panel"] = panels
@@ -346,7 +346,7 @@ def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: di
     if effects:
         st["own_effects"] = effects
     enemy = [(e["cell"], e["sid"]) for e in st["enemy"]]
-    battle = Battle(rules, st, lineup, enemy, max_rounds=max_rounds, seed=seed)
+    battle = Battle(rules, st, lineup, enemy, max_rounds=max_rounds, seed=seed, policy=policy)
     res = battle.score()
     return res, battle
 
@@ -375,6 +375,8 @@ def main(argv=None) -> int:
     ap.add_argument("--lineup", default=None, help="所有关卡共用同一布阵：'0:sid,1:sid,...'")
     ap.add_argument("--threshold", type=int, default=None, help="累计[龙之力]门槛，默认读关卡 rule.pass_survive_num")
     ap.add_argument("--battle-seed", type=int, default=1, help="战斗概率掷骰种子（同种子可复现）")
+    ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul", "random", "column"],
+                    help="目标选择策略；column 按服务端日志口径优先同列最前、同列无目标随机")
     ap.add_argument("--max-rounds", type=int, default=30)
     ap.add_argument("--out", default=None, help="写出结构化确认结果 JSON（不要写进仓库）")
     ap.add_argument("--quiet", action="store_true")
@@ -463,7 +465,8 @@ def main(argv=None) -> int:
         stage_ast = stage_astrolabe.get(sid, astrolabe)
         stage_eff = stage_effects.get(sid, effects)
         res, _battle = evaluate(stages[sid], lineup, panels, flags, rules, args.max_rounds,
-                                stargods=stage_sg, effects=stage_eff, seed=args.battle_seed)
+                                stargods=stage_sg, effects=stage_eff, seed=args.battle_seed,
+                                policy=args.policy)
         survive = int(res.get("survive_a", 0))
         total_survive += survive
         cleared = res.get("winner") == "A"

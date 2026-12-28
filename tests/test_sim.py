@@ -304,12 +304,50 @@ def main() -> int:
     u_tmp.flags["回气储备"] = 1
     check("opening_turn_kind: 回气储备消耗 1 层补足首回合超杀",
           bc._opening_turn_kind(u_tmp) == "super" and u_tmp.flags.get("回气储备") == 0)
+    stage_cycle_b = {"rule": {"type": "newbietraining", "turn_mode": "cycle",
+                              "cycle_first_side": "B"},
+                     "own_initial_vigour": {"318832": 130},
+                     "enemy_initial_vigour": {"321760": 50, "321943": 150}}
+    bb = Battle(rules, stage_cycle_b, [(0, "318832"), (2, "318910")],
+                [(1, "321760"), (5, "321943")], max_rounds=1)
+    for u in bb.units:
+        tank(u)
+    order = []
+    orig_take = bb._take_turn
+    def rec_take(u):
+        order.append(u.side)
+        return orig_take(u)
+    bb._take_turn = rec_take
+    bb.run()
+    check("cycle_first_side=B: 每回合先由敌方主行动再轮到己方",
+          bb.cycle_first_side == "B" and order[:2] == ["B", "A"], f"order={order}")
     try:
         Battle(rules, {"rule": {"turn_mode": "bogus"}}, [(0, "318832")], [(4, "321760")])
     except ValueError:
         pass
     else:
         raise AssertionError("未知 turn_mode 应报错")
+    try:
+        Battle(rules, {"rule": {"cycle_first_side": "C"}}, [(0, "318832")], [(4, "321760")])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("未知 cycle_first_side 应报错")
+
+    # column 目标策略：优先同列站位最前；同列无存活目标时随机存活目标
+    bcol = Battle(rules, {}, [(1, "318792")],
+                  [(0, "319149"), (4, "319424")], policy="column", seed=1)
+    a_col = bcol.by_side["A"][0]
+    picked = bcol._pick_targets(a_col, bcol._skill_for(a_col, "normal"))
+    check("column 目标策略: 同列优先选站位最靠前目标",
+          len(picked) == 1 and picked[0].cell == 4, f"picked={[u.cell for u in picked]}")
+    bcol2 = Battle(rules, {}, [(2, "318792")],
+                   [(0, "319149"), (4, "319424")], policy="column", seed=1)
+    a_col2 = bcol2.by_side["A"][0]
+    picked2 = bcol2._pick_targets(a_col2, bcol2._skill_for(a_col2, "normal"))
+    check("column 目标策略: 同列无存活目标时从存活敌方选目标",
+          len(picked2) == 1 and picked2[0] in bcol2.by_side["B"],
+          f"picked={[u.cell for u in picked2]}")
 
     # 通灵师阵亡后满魂：按通灵技原文改为恢复 20% 生命值并立刻出手
     bt = Battle(rules, {}, [(0, "318792")], [(4, "321760")], max_rounds=2)

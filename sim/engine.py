@@ -12,9 +12,9 @@
 * **概率属性按固定种子掷骰**：面板外的暴击/防暴/命中/闪避/破击/格挡从 ``chance`` 读取，
   每场战斗用传入的整数种子初始化独立 RNG（同种子同布阵可复现）；未配置概率属性时不产生随机效果。
 * 气势：第 1 大回合普攻，第 2 大回合起每大回合超杀（对应「大回合开始时恢复满气势，第 1 大回合除外」）。
-* 出手顺序：默认 `all` 模式为每大回合场内所有存活单位按站位顺序各行动 1 次；关卡 `rule.turn_mode: "cycle"` 为按站位顺序轮转，每个大回合双方各 1 个主行动单位（战斗日志 `pr` 口径），额外出手/连携/通灵仍在该回合内立即结算。
+* 出手顺序：默认 `all` 模式为每大回合场内所有存活单位按站位顺序各行动 1 次；关卡 `rule.turn_mode: "cycle"` 为按站位顺序轮转，每个大回合双方各 1 个主行动单位（战斗日志 `pr` 口径），额外出手/连携/通灵仍在该回合内立即结算；`rule.cycle_first_side` 为 `"A"`（默认）或 `"B"`，指定每回合先后手。
 * 通灵：按通灵技写的魂来源累计，满魂即通灵（被 [命运渺远] 压制时不通灵）；存活时通灵给 30% 生命上限灵盾并立刻出手 1 次，阵亡满魂则改为恢复 20% 生命值并立刻出手。
-* 目标：默认「血最少优先」（斩杀），可换 policy（threat / soul）。
+* 目标：默认「血最少优先」（斩杀），可换 policy（threat / soul / column；column 按服务端日志口径优先同列最前、同列无目标随机）。
 * 每只精灵只翻译**写死的数值与状态**；模型技能原文里的概率类条件与需要临场选人的效果
   （契约召唤、幻梦成真、星月同辉等）逐条记在模型文件的 ``notes`` 里，不自动生成。
   养成来源的面板外概率属性走 ``chance``，按固定种子掷骰。
@@ -240,6 +240,10 @@ class Battle:
         self.turn_mode = str(rule.get("turn_mode") or stage.get("turn_mode") or "all")
         if self.turn_mode not in ("all", "cycle"):
             raise ValueError(f"未知 turn_mode: {self.turn_mode!r}")
+        self.cycle_first_side = str(
+            rule.get("cycle_first_side") or stage.get("cycle_first_side") or "A").upper()
+        if self.cycle_first_side not in ("A", "B"):
+            raise ValueError(f"未知 cycle_first_side: {self.cycle_first_side!r}")
         self.policy = policy
         self.max_rounds = max_rounds
         self.verbose = verbose
@@ -1868,6 +1872,26 @@ class Battle:
             self.rng.shuffle(pool)
             return pool[:max(1, min(n, len(pool)))]
 
+        if self.policy == "column":
+            # 服务端日志观测：无特殊索敌模式的单体攻击优先同列站位最前者（x 相同、y 小到大），
+            # 同列无存活目标时在存活敌方间随机（按固定种子可复现）。
+            col = att.cell % 3
+            same_col = [f for f in foes if f.cell % 3 == col]
+            if n <= 1:
+                if same_col:
+                    return [min(same_col, key=lambda f: (f.cell // 3, f.cell))]
+                return [self.rng.choice(foes)]
+            if same_col:
+                front = sorted(same_col, key=lambda f: (f.cell // 3, f.cell))[:max(1, n)]
+                rest = [f for f in foes if f not in front]
+                if len(front) < max(1, n):
+                    self.rng.shuffle(rest)
+                    front += rest[:max(1, n) - len(front)]
+                return front
+            pool = list(foes)
+            self.rng.shuffle(pool)
+            return pool[:max(1, min(n, len(pool)))]
+
         if mode == "lowest_power_enemy":
             return sorted(foes, key=lambda f: (f.power, f.cell))[:max(1, n)]
 
@@ -2669,8 +2693,9 @@ class Battle:
             self._round_start()
             if self.turn_mode == "cycle":
                 # 服务端战斗日志 pr 口径：每个大回合双方各 1 个主行动单位，按站位顺序轮转；
-                # 额外出手/连携/通灵在该主行动内立即结算。
-                for sd in ("A", "B"):
+                # 额外出手/连携/通灵在该主行动内立即结算；先后手由 cycle_first_side 指定。
+                sides = ("A", "B") if self.cycle_first_side == "A" else ("B", "A")
+                for sd in sides:
                     u = self._next_cycle_unit(sd)
                     if u is None:
                         continue
