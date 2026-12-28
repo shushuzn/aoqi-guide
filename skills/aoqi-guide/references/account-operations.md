@@ -5,6 +5,7 @@
 ## 拥有精灵与账号操作
 
 - **未包装接口停止领取并报告**：领取/兑换/培养/挑战前先确认目标活动、商品或接口已有仓库标准包装脚本；遇脚本不支持的活动、Choice 任选、商品或写接口时，停止在只读识别阶段并报告未包装接口与只读状态，禁止用 `aoqi-api.py eval`、临时脚本、手动协议调用或 GUI 点击绕过包装发送写请求；等用户另行下达改进命令后再补充包装。
+- **精灵图鉴获得方式只读查询**：用 `scripts/aoqi-pet-dict.py --race-id <raceId>` 或 `--name <精灵名>` 读取 `.spirits-cache/pet-dict.json`、`docs/data/pet-evo-config.json` 与 `aoqi-owned.json`，输出图鉴 `birth/send`、入口活动 `entryActivity`、获取方式分类与进化前置；`arrow_*` 入口的客户端动作是 `PetEvoPanelManager.tryEvoByPetDictionaryData -> toShowNewAct(entryActivity, "showEvolvePanel")`。需要核验入口是否在线时显式传 `--cdp`（复用已登录页面）或用户允许时 `--headless`，只读调用 `PetDictionaryDataService.getDataItemByRaceId` 与 `ActUtil.actIsOnline(entryActivity)`，`--raw-probe` 可离线回放；结果只写仓库外。`entry_offline`（入口活动不在线，点击走未开启提示）不能判可领取；`entry_online_unverified` 只表示活动配置存在，活动内领取条件与 `PetOpen` 未核验，也不能据此判可领取；`evoType=1/3` 的 `directOneLevelAvailable` 仅表示配置允许直接新获得，`petOpenVerified=false` / `directNewGainReady=null`，须按 `aoqi-pet-evo.py` 或对应活动包装确认 `PetOpen` 后另走用户确认。
 - 判断账号拥有哪些精灵：只用现成 `scripts/aoqi-scan.py` 及其缓存 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json`，**不要手动翻背包逐只查看**。
 - 新增模型后不需要重新登录账号，刷新候选池与实际面板用：
   ```bash
