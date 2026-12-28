@@ -36,6 +36,9 @@ SCAN_JS_TEMPLATE = r"""
   const pd = SC.getService('PetDataService');
   const ws = SC.getService('PetWarehouseService');
   const bs = SC.getService('PetBadgeService');
+  let dict = null, starGodSvc = null;
+  try { dict = SC.getService('PetDictionaryDataService'); } catch (e) {}
+  try { starGodSvc = SC.getService('StarGodItemService'); } catch (e) {}
   const eras = __ERAS__;
   const throttleMs = __THROTTLE_MS__;
   const out = {
@@ -50,7 +53,9 @@ SCAN_JS_TEMPLATE = r"""
     warehouseSkippedOldEra: 0,
     warehouseFetched: 0,
     warehouseFailed: 0,
-    subsystemCounts: { panel: 0, talent: 0, stargod: 0, astrolabe: 0, sourceBeast: 0, yuanhun: 0, proficient: 0, equipment: 0 }
+    subsystemCounts: { panel: 0, talent: 0, stargod: 0, astrolabe: 0, sourceBeast: 0, yuanhun: 0, proficient: 0, equipment: 0 },
+    stargodCatalog: { items: [], typeRestrictions: {}, inventory: {}, errors: [] },
+    balances: { gold: null, diamond: null, goldBean: null, items: {}, errors: [] }
   };
   const seen = {};
   const exclCache = {};
@@ -254,7 +259,7 @@ SCAN_JS_TEMPLATE = r"""
           let exclusive = false, canEquip = !!info.canEquip;
           try { exclusive = typeof info.isExclusive === 'function' ? !!info.isExclusive() : !!info.exclusive; } catch (e) { exclusive = false; }
           infos[id] = { defineId: id, name: String(info.name || ''), canEquip: canEquip,
-                        exclusive: exclusive, raw: info };
+                        exclusive: exclusive, equipmentType: n(info.equipmentType || 0), raw: info };
         }
       } catch (e) { out.errs.push('equipmentCatalog:' + ((e && e.message) || e)); }
     }
@@ -283,9 +288,79 @@ SCAN_JS_TEMPLATE = r"""
       let count = 0;
       for (const lv of levels) count += n(cat.inv[info.defineId + ':' + lv]);
       candidates.push({ defineId: n(info.defineId), name: info.name || '',
+                        equipmentType: n(info.equipmentType || 0),
                         maxLevel: levels[0], levels: levels, count: count });
     }
     return candidates;
+  }
+  function readStargodCatalog() {
+    const cat = { items: [], typeRestrictions: {}, inventory: {}, errors: [] };
+    if (!starGodSvc) return cat;
+    const ids = new Set();
+    for (let id = 1; id <= 200; id++) ids.add(id);
+    for (const key of ['GOLD_STARGOD_IDS', 'RED_STARGOD_IDS', 'RED_STARGOD_LIMITED_IDS', 'GOD_JOB_PET_STARGOD_IDS']) {
+      try {
+        const arr = starGodSvc[key] || [];
+        for (const val of arr) {
+          const id = n(val && (val.id || val.defineId) ? (val.id || val.defineId) : val);
+          if (id > 0) ids.add(id);
+        }
+      } catch (e) { cat.errors.push('ids:' + key + ':' + ((e && e.message) || e)); }
+    }
+    for (const id of Array.from(ids).sort((a, b) => a - b)) {
+      let it = null;
+      try { it = starGodSvc.getStarGodItemById(id); } catch (e) { continue; }
+      if (!it) continue;
+      try {
+        const typeId = n(it._starGodType);
+        const entry = { id: id, name: String(it._name || it.name || ''),
+                        quality: n(it._quality), starGodType: typeId,
+                        changeable: typeId === 24 || typeId === 25,
+                        limited: !!it._limited };
+        cat.items.push(entry);
+      } catch (e) { cat.errors.push('item:' + id + ':' + ((e && e.message) || e)); }
+    }
+    try {
+      const raw = starGodSvc.getStarGodTypeData() || [];
+      const list = Array.isArray(raw) ? raw : Object.values(raw);
+      for (const t of list) {
+        const id = n(t && (t._id || t.id));
+        if (!id) continue;
+        cat.typeRestrictions[String(id)] = {
+          id: id, name: String(t._name || t.name || ''),
+          limitJobExclusion: (t._limitJobExclusion || []).map(n).filter((x) => x > 0)
+        };
+      }
+    } catch (e) { cat.errors.push('types:' + ((e && e.message) || e)); }
+    for (const it of cat.items) {
+      if (it.quality !== 6 || it.changeable || it.limited) continue;
+      try {
+        const qty = n(starGodSvc.getMyItemQuantityById(it.id));
+        if (qty > 0) cat.inventory[String(it.id)] = qty;
+      } catch (e) { cat.errors.push('qty:' + it.id + ':' + ((e && e.message) || e)); }
+    }
+    return cat;
+  }
+  function readBalances() {
+    const outB = { gold: null, diamond: null, goldBean: null, items: {}, errors: [] };
+    try {
+      const ms = SC.getService('MoneyService');
+      if (ms) {
+        try { outB.gold = n(ms.getMoneyByMoneytpye(1)); } catch (e) { outB.errors.push('gold:' + ((e && e.message) || e)); }
+        try { outB.diamond = n(ms.getMoneyByMoneytpye(2)); } catch (e) { outB.errors.push('diamond:' + ((e && e.message) || e)); }
+        try { outB.goldBean = n(ms.getMoneyByMoneytpye(33)); } catch (e) { outB.errors.push('goldBean:' + ((e && e.message) || e)); }
+      }
+    } catch (e) { outB.errors.push('moneyService:' + ((e && e.message) || e)); }
+    try {
+      const is = SC.getService('ItemService');
+      if (is) {
+        for (const id of [90, 1350, 1384, 1098]) {
+          try { outB.items[String(id)] = n(is.getMyItemQuantityById(id)); }
+          catch (e) { outB.errors.push('item:' + id + ':' + ((e && e.message) || e)); }
+        }
+      }
+    } catch (e) { outB.errors.push('itemService:' + ((e && e.message) || e)); }
+    return outB;
   }
   function readEquipment(p) {
     const eq = p && p.petBuild && p.petBuild.pro_equipment;
@@ -325,6 +400,12 @@ SCAN_JS_TEMPLATE = r"""
     };
     const rec = {
       raceId: rid, id: pid, name: name,
+      jobs: safeRead('jobs', () => {
+        const d = dict ? dict.getDataItemByRaceId(rid) : null;
+        return ((d && d.jobs) || []).map(n).filter((x) => x > 0);
+      }),
+      starGodUniquePack: safeRead('starGodUniquePack', () =>
+        Array.from(pet.starGodUniquePack || []).map(n).filter((x) => x > 0)),
       level: n(pet.level || pet._nLevel), power: n(pet.battlePower || pet._nBattlePower),
       bag: bag, place: safeRead('place', () => n(pet.place)), isRentPet: safeRead('isRentPet', () => !!pet.isRentPet),
       panel: safeRead('panel', () => readPanel(pet)), talent: safeRead('talent', () => readTalent(pet)),
@@ -411,6 +492,10 @@ SCAN_JS_TEMPLATE = r"""
     }
   } catch (e) { out.errs.push('warehouse outer:' + ((e && e.message) || e)); }
 
+  try { out.stargodCatalog = readStargodCatalog(); }
+  catch (e) { out.stargodCatalog.errors.push('catalog:' + ((e && e.message) || e)); }
+  try { out.balances = readBalances(); }
+  catch (e) { out.balances.errors.push('balances:' + ((e && e.message) || e)); }
   return out;
 })()
 """
@@ -446,6 +531,8 @@ def summarize(val: dict) -> dict:
         "warehouseFetched": val.get("warehouseFetched"),
         "warehouseFailed": val.get("warehouseFailed"),
         "subsystemCounts": val.get("subsystemCounts"),
+        "stargodCatalogItems": len((val.get("stargodCatalog") or {}).get("items") or []),
+        "stargodInventoryKinds": len((val.get("stargodCatalog") or {}).get("inventory") or {}),
         "errs": val.get("errs") or [],
         "elapsedSec": val.get("elapsedSec"),
     }

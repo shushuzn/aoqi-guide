@@ -109,6 +109,7 @@ def test_starwheel_apply_and_readback():
     out = mod.run_starwheel_task(client, 9, None, apply=True, settle_seconds=0)
     assert out["ok"] is True and out["applied"] is True
     assert out["after"]["lightedCount"] == 2 and out["delta"]["lightedCount"] == 1
+    assert isinstance(out["after"]["senior"], list) and out["after"]["maxTwinkleCounts"] >= 0
     assert out["delta"]["battlePower"] == 210
     assert out["delta"]["materials"] == {"8:33": -6000, "4:2076": -100}
     assert client.xt_writes == 1
@@ -282,6 +283,7 @@ def test_starwheel_twinkle_preview_and_apply():
     out2 = mod.run_starwheel_twinkle_task(client, 9, "1,2", apply=True, settle_seconds=0)
     assert out2["ok"] is True and out2["applied"] is True and client.xt_writes == 1
     assert out2["after"]["twinkledChains"] == [1, 2]
+    assert isinstance(out2["after"]["senior"], list) and out2["after"]["maxTwinkleCounts"] >= 0
     assert out2["delta"]["twinkledChains"] == [1, 2]
     print("  ok  星轮闪耀只读预览不写入，写入一次并回读闪耀链")
 

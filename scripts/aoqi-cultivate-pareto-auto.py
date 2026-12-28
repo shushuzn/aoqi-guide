@@ -56,7 +56,8 @@ def write_json_atomic(path: str, data: dict) -> None:
 
 def compact_result(op: str, pet_id: int, res: dict) -> dict:
     plan = res.get("plan") or {}
-    return {
+    after = res.get("after") or {}
+    entry = {
         "op": op,
         "petId": pet_id,
         "ok": bool(res.get("ok")),
@@ -70,11 +71,14 @@ def compact_result(op: str, pet_id: int, res: dict) -> dict:
             ) if k in plan
         },
         "delta": res.get("delta"),
-        "afterBattlePower": (res.get("after") or {}).get("battlePower")
-        or (res.get("after") or {}).get("power"),
-        "afterTalentPower": (res.get("after") or {}).get("talentPower"),
-        "afterMaxTalentPower": (res.get("after") or {}).get("maxTalentPower"),
+        "afterBattlePower": after.get("battlePower") or after.get("power"),
+        "afterTalentPower": after.get("talentPower"),
+        "afterMaxTalentPower": after.get("maxTalentPower"),
     }
+    if isinstance(after.get("senior"), list):
+        entry["afterSenior"] = after["senior"]
+        entry["afterMaxTwinkleCounts"] = after.get("maxTwinkleCounts")
+    return entry
 
 
 def choose_proficient_id(candidates: dict) -> int:
@@ -150,6 +154,111 @@ def snapshot_twinkle_meta(raw_ast: dict) -> dict | None:
         "twinkledChains": twinkled,
         "senior": senior,
     }
+
+
+def _compatible_equipment_candidates(eq_info: dict) -> list[dict]:
+    out = []
+    for cand in (eq_info or {}).get("candidates") or []:
+        if not isinstance(cand, dict) or int(cand.get("defineId") or 0) <= 0:
+            continue
+        etype = cand.get("equipmentType")
+        if etype is not None and int(etype or 0) != 0:
+            continue
+        if cand.get("count") is not None and int(cand.get("count") or 0) <= 0:
+            continue
+        out.append(cand)
+    return out
+
+
+def _action_priority_score(action: dict) -> float:
+    try:
+        return max(0.0, float(action.get("priorityScore") or 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def allocate_action_caps(frontier: list[dict], max_actions: int) -> dict[int, int]:
+    """按可行动动作数与最高优先级收益分给前沿精灵分配动作上限。
+
+    每个有可行动作的精灵先保底 1 个；剩余预算按
+    `动作数 × (1 + min(1, 该精灵最高 priorityScore))` 的比例分配，最大余数补齐。
+    """
+    active = []
+    for rec in frontier or []:
+        actions = [
+            a for a in (rec.get("priorityActions") or rec.get("nextActions") or [])
+            if isinstance(a, dict) and a.get("feasible", True) is not False
+        ]
+        pid = int(rec.get("petId") or 0)
+        if pid <= 0 or not actions:
+            continue
+        best = max((_action_priority_score(a) for a in actions), default=0.0)
+        weight = max(1, len(actions)) * (1.0 + min(1.0, best))
+        active.append((pid, weight))
+    if len(active) <= 1 or max_actions <= 0:
+        return {}
+    caps = {pid: 1 for pid, _ in active}
+    remaining = max_actions - len(active)
+    if remaining <= 0:
+        return caps
+    total = sum(w for _, w in active)
+    raw = {pid: remaining * weight / total for pid, weight in active}
+    for pid, _ in active:
+        caps[pid] += int(raw[pid])
+    left = remaining - sum(int(raw[pid]) for pid, _ in active)
+    order = sorted(active, key=lambda x: (-(raw[x[0]] - int(raw[x[0]])), -x[1], x[0]))
+    for i in range(left):
+        caps[order[i % len(order)][0]] += 1
+    return caps
+
+
+def _balance_value(balances: dict | None, key: str, item_id: int | None = None):
+    if not isinstance(balances, dict):
+        return None
+    if item_id is not None:
+        items = balances.get("items")
+        if not isinstance(items, dict):
+            return None
+        for k in (str(item_id), item_id):
+            if k in items:
+                return int(items.get(k) or 0)
+        return None
+    if key not in balances or balances.get(key) is None:
+        return None
+    try:
+        return int(balances.get(key) or 0)
+    except (TypeError, ValueError):
+        return None
+
+
+def _talent_gold_cost(level) -> int:
+    costs = (1000, 2500, 5000, 10000, 15000, 20000)
+    try:
+        lv = int(level or 0)
+    except (TypeError, ValueError):
+        lv = 0
+    if lv < 0 or lv >= len(costs):
+        return costs[-1]
+    return costs[lv]
+
+
+def _stargod_step_costs(raw_pet: dict, cult) -> dict[int, tuple[int, int, int]]:
+    """返回槽位 -> (当前等级, 下一级消耗, 升满消耗)，数据不足的槽位不放入。"""
+    sg = (raw_pet or {}).get("stargod") or {}
+    costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+    max_level = int(sg.get("maxLevel") or len(costs) or 8)
+    out = {}
+    for slot in sg.get("slots") or []:
+        if not isinstance(slot, dict) or int(slot.get("state") or 0) != 1:
+            continue
+        idx = slot.get("index")
+        level = int(slot.get("level") or 0)
+        if idx is None or level <= 0 or level >= max_level:
+            continue
+        step = int(costs[level]) if 0 <= level < len(costs) else 0
+        full = sum(int(costs[i]) for i in range(level, min(max_level, len(costs))))
+        out[int(idx)] = (level, step, full)
+    return out
 
 
 def _active_equipment_slots(raw_pet: dict) -> list[int]:
@@ -275,20 +384,40 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         int(p.get("id") or 0): p for p in state.get("pets") or []
         if isinstance(p, dict) and int(p.get("id") or 0) > 0
     }
-    # 多精灵前沿下按前沿数量均分本次动作预算，避免第一只高战力精灵吃满 max_actions
-    # 导致后续精灵反复饥饿；单精灵或显式 --pet-ids 模式不启用自动均分。
-    active_frontier = sum(1 for r in frontier if r.get("nextActions"))
-    if pet_action_cap == 0 and not pet_ids and active_frontier > 1 and max_actions > 0:
-        pet_action_cap = max(1, max_actions // active_frontier)
+    balances = state.get("balances") if isinstance(state.get("balances"), dict) else {}
+    preflight_blocks: list[dict] = []
+    preflight_skipped = 0
+    pet_caps: dict[int, int] = {}
+    active_frontier = sum(
+        1 for r in frontier
+        if any(isinstance(a, dict) and a.get("feasible", True) is not False
+               for a in (r.get("nextActions") or []))
+    )
+    if pet_action_cap > 0:
+        pet_caps = {int(r.get("petId") or 0): pet_action_cap for r in frontier
+                    if int(r.get("petId") or 0) > 0}
+    elif not pet_ids and active_frontier > 1 and max_actions > 0:
+        pet_caps = allocate_action_caps(frontier, max_actions)
+        if pet_caps and len(set(pet_caps.values())) == 1:
+            pet_action_cap = next(iter(pet_caps.values()))
     stop_reasons: list[str] = []
     action_count = 0
     skipped_blocked = 0
     skipped_by_op: dict[str, int] = {}
     limit_recorded = False
     pet_start_count = 0
+    active_pet_id = 0
 
     def pet_budget_reached() -> bool:
-        return pet_action_cap > 0 and action_count - pet_start_count >= pet_action_cap
+        cap = pet_action_cap
+        if pet_caps and active_pet_id in pet_caps:
+            cap = pet_caps[active_pet_id]
+        return cap > 0 and action_count - pet_start_count >= cap
+
+    def record_preflight(op: str, pet_id: int, reason: str) -> None:
+        nonlocal preflight_skipped
+        preflight_skipped += 1
+        preflight_blocks.append({"op": op, "petId": pet_id, "reason": reason})
 
     def do(op, pet_id, fn, cache_key: str | None = None):
         nonlocal action_count, skipped_blocked
@@ -343,8 +472,10 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             raise CultivationInterrupted()
         pet_start_count = action_count
         pid = int(rec["petId"])
+        active_pet_id = pid
         raw_pet = raw_pets.get(pid) or {}
-        ops = [a.get("op") for a in rec.get("nextActions") or []]
+        ops = [a.get("op") for a in rec.get("nextActions") or []
+               if isinstance(a, dict) and a.get("feasible", True) is not False]
         if "levelup" in ops:
             done = False
             for mode in ("max", "ten", "one"):
@@ -364,6 +495,18 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             if reached_limit():
                 break
         if "stargod" in ops:
+            sg_target = (rec.get("details") or {}).get("stargodEquipTarget")
+            if (isinstance(sg_target, dict) and int(sg_target.get("defineId") or 0) > 0
+                    and int(sg_target.get("slot") if sg_target.get("slot") is not None else -1) >= 0
+                    and hasattr(cult, "run_stargod_wear_task")):
+                eq_slot = int(sg_target.get("slot"))
+                eq_define = int(sg_target.get("defineId"))
+                do("stargod-equip", pid, lambda: cult.run_stargod_wear_task(
+                    client, pid, eq_slot, "equip", eq_define, apply=apply,
+                    settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"stargod-equip:{pid}:{eq_slot}:{eq_define}")
+                if reached_limit():
+                    break
             slots = stargod_slots_from_snapshot(raw_pet, cult)
             if slots is None:
                 try:
@@ -371,15 +514,24 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 except Exception:
                     live_slots = []
                 slots = sorted({int(s.get("index") or 0) for s in live_slots if int(s.get("state") or 0) == 1})
+            star_balance = _balance_value(balances, "", item_id=90)
+            slot_costs = _stargod_step_costs(raw_pet, cult)
             for slot in slots:
-                # 先尝试一次 max，材料不足以升满时退回 step 循环
-                e = do("stargod", pid, lambda s=slot: cult.run_stargod_task(
-                    client, pid, s, "max", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                    cache_key=f"stargod:{pid}:{slot}:max")
-                if e is None:
-                    break
-                if e.get("applied"):
+                level, step_cost, full_cost = slot_costs.get(slot, (0, 0, 0))
+                if star_balance is not None and step_cost > 0 and star_balance < step_cost:
+                    record_preflight("stargod", pid,
+                                     f"微灵星元不足：槽 {slot} 升下一级需要 {step_cost}，当前 {star_balance}")
                     continue
+                # 余额已知且不足升满时无需先探测 max，直接进入 step 循环。
+                if star_balance is None or full_cost <= star_balance:
+                    # 先尝试一次 max，材料不足以升满时退回 step 循环
+                    e = do("stargod", pid, lambda s=slot: cult.run_stargod_task(
+                        client, pid, s, "max", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"stargod:{pid}:{slot}:max")
+                    if e is None:
+                        break
+                    if e.get("applied"):
+                        continue
                 for _ in range(max_loops_per_op):
                     e = do("stargod", pid, lambda s=slot: cult.run_stargod_task(
                         client, pid, s, "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
@@ -393,13 +545,23 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             "starwheel-breakthrough" in ops
             or (bool(raw_ast.get("canBreakthrough")) and not bool(raw_ast.get("breakthrough")))
         )
+        starwheel_changed = False
+        after_senior = None
+        after_max_twinkle = None
         if "starwheel" in ops or can_try_breakthrough:
             if "starwheel" in ops:
                 for _ in range(max_loops_per_op):
                     e = do("starwheel", pid, lambda: cult.run_starwheel_task(
                         client, pid, None, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
                         cache_key=f"starwheel:{pid}")
-                    if e is None or not e.get("applied"):
+                    if e is None:
+                        break
+                    if e.get("applied"):
+                        starwheel_changed = True
+                        if isinstance(e.get("afterSenior"), list):
+                            after_senior = e["afterSenior"]
+                            after_max_twinkle = e.get("afterMaxTwinkleCounts")
+                    if not e.get("applied"):
                         break
             if can_try_breakthrough:
                 e = do("starwheel-breakthrough", pid, lambda: cult.run_starwheel_breakthrough_task(
@@ -455,7 +617,16 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         twinkle_max = int(raw_ast.get("maxTwinkleCounts") or 0)
         twinkle_done = twinkle_max > 0 and int(raw_ast.get("twinkledCount") or 0) >= twinkle_max
         if "starwheel" in ops or (int(raw_ast.get("chainCount") or 0) > 0 and not twinkle_done):
-            snap_meta = None if "starwheel" in ops else snapshot_twinkle_meta(raw_ast)
+            effective_ast = raw_ast
+            if starwheel_changed and after_senior is not None:
+                effective_ast = dict(raw_ast)
+                effective_ast["senior"] = after_senior
+                if after_max_twinkle is not None:
+                    effective_ast["maxTwinkleCounts"] = after_max_twinkle
+            if not starwheel_changed or after_senior is not None:
+                snap_meta = snapshot_twinkle_meta(effective_ast)
+            else:
+                snap_meta = None
             if snap_meta is not None:
                 chains = choose_twinkle_chains(snap_meta)
             else:
@@ -515,10 +686,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         if "equipment" in ops:
             eq_info = raw_pet.get("equipment") or {}
             empty_slots = _empty_equipment_slots(raw_pet)
-            candidates = [
-                c for c in (eq_info.get("candidates") or [])
-                if isinstance(c, dict) and int(c.get("defineId") or 0) > 0
-            ]
+            candidates = _compatible_equipment_candidates(eq_info)
             equip_define_id = equip_level = 0
             if len(empty_slots) == 1 and len(candidates) == 1:
                 cand = candidates[0]
@@ -555,7 +723,12 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
             cur_power = int(breakdown.get("giftPower") or raw_pet.get("curGiftPower") or 0)
             max_power = int(breakdown.get("maxGiftPower") or raw_pet.get("maxGiftPower") or 0)
             talent_info = raw_pet.get("talent") or {}
-            if bool(talent_info.get("isGiftPerfect")) or bool(talent_info.get("isGiftMaxMatch")):
+            gold = _balance_value(balances, "gold")
+            gold_cost = _talent_gold_cost(talent_info.get("level"))
+            if gold is not None and gold < gold_cost:
+                record_preflight("talent", pid,
+                                 f"金币不足：天赋培养需要 {gold_cost}，当前 {gold}")
+            elif bool(talent_info.get("isGiftPerfect")) or bool(talent_info.get("isGiftMaxMatch")):
                 label = "已极品" if talent_info.get("isGiftPerfect") else "已完美匹配"
                 reason = f"精灵 {pid} 天赋{label}，跳过金币随机培养"
                 if reason not in stop_reasons:
@@ -607,10 +780,13 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         "frontierPetIds": [int(r["petId"]) for r in frontier],
         "actionCount": action_count,
         "skippedBlocked": skipped_blocked,
+        "preflightSkipped": preflight_skipped,
+        "preflightBlocks": preflight_blocks,
         "skippedByOp": skipped_by_op,
         "blockedCacheSize": len(blocked_cache),
         "talentTarget": talent_target,
         "petActionCap": pet_action_cap,
+        "petActionCaps": pet_caps,
         "actions": actions_log,
         "stopReasons": stop_reasons,
     }

@@ -153,6 +153,68 @@ def test_reachable_stargod_gap_and_empty_equipment_preview(mod):
     print("  ok  可升级星神槽缺口按品质表计算；空装备槽仅唯一候选给预览命令")
 
 
+def test_stargod_catalog_preview_preflight_and_cost_fields(mod):
+    p = pet(51, "[灵初]星神空槽", 4000, breakdown(stargod=(0, 100)), unlit=0)
+    p["jobs"] = [1]
+    p["stargod"] = {"maxLevel": 8, "slots": [
+        {"state": 1, "index": 0, "defineId": 0, "level": 0, "quality": 0, "changeable": False},
+        {"state": 1, "index": 1, "defineId": 11, "level": 1, "quality": 6, "changeable": False},
+    ]}
+    catalog = {
+        "items": [
+            {"id": 31, "name": "红星甲", "quality": 6, "starGodType": 3, "changeable": False, "limited": False},
+            {"id": 32, "name": "红星乙", "quality": 6, "starGodType": 4, "changeable": False, "limited": False},
+            {"id": 33, "name": "职业排除", "quality": 6, "starGodType": 5, "changeable": False, "limited": False},
+        ],
+        "typeRestrictions": {"5": {"limitJobExclusion": [1]}},
+        "inventory": {"31": 2, "32": 1, "33": 1},
+    }
+    state = {"collectedAt": "2026-01-01T00:00:00Z", "pets": [p], "stargodCatalog": catalog}
+    rec = mod.analyze(state)["allRecords"][0]
+    assert rec["details"]["stargodEmptySlots"] == [0]
+    ids = [c["defineId"] for c in rec["details"]["stargodCandidates"]]
+    assert ids == [31, 32] and 33 not in ids
+    assert rec["details"]["stargodEquipTarget"] is None
+    # 多个适配候选只预览，不生成唯一自动穿戴目标
+    assert not [a for a in rec["nextActions"] if "stargod-action equip" in a["command"]]
+
+    # 唯一适配候选 + 可用余额：生成 equip 预览并带收益/成本
+    catalog["inventory"]["32"] = 0
+    rec2 = mod.analyze(state)["allRecords"][0]
+    target = rec2["details"]["stargodEquipTarget"]
+    assert target and target["slot"] == 0 and target["defineId"] == 31
+    equip = [a for a in rec2["nextActions"] if "stargod-action equip" in a["command"]]
+    assert equip and equip[0]["expectedPowerGain"] == 140
+    assert equip[0]["estimatedCost"] == 1 and equip[0]["efficiency"] == 140.0
+    assert rec2["priorityActions"][0]["op"] == "stargod"
+
+    # 余额不足的升级与天赋写入 preflightBlocked，不进入 nextActions
+    p2 = pet(52, "[灵初]缺口", 4000, breakdown(gift=(80, 100), stargod=(3800, 4000)), unlit=0)
+    p2["talent"] = {"level": 0}
+    p2["stargod"] = {"maxLevel": 8, "slots": [
+        {"state": 1, "index": 0, "defineId": 11, "level": 8, "quality": 5},
+        {"state": 1, "index": 1, "defineId": 12, "level": 5, "quality": 6},
+    ]}
+    state2 = {"collectedAt": "2026-01-01T00:00:00Z", "pets": [p2],
+              "balances": {"gold": 500, "items": {"90": 100}}}
+    rec3 = mod.analyze(state2)["allRecords"][0]
+    blocked_ops = {b["op"] for b in rec3["details"]["preflightBlocked"]}
+    assert "talent" in blocked_ops and "stargod" in blocked_ops
+    assert not any(a["op"] in ("talent", "stargod") for a in rec3["nextActions"])
+    print("  ok  星神空槽候选/唯一自动预览、余额预检与成本收益字段")
+
+
+def test_equipment_candidate_type_compatibility(mod):
+    p = pet(53, "[灵初]源兽", 4000, breakdown(), unlit=0)
+    p["equipment"] = {"effective": True, "slots": [{"slotState": 1, "equipment": None}],
+                      "candidates": [{"defineId": 7, "name": "材料源兽", "maxLevel": 1,
+                                      "levels": [1], "count": 1, "equipmentType": 1}]}
+    rec = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})["allRecords"][0]
+    assert rec["details"]["equipmentCandidates"] == []
+    assert not [a for a in rec["nextActions"] if a["op"] == "equipment"]
+    print("  ok  装备候选过滤非装备类型并保留唯一兼容预览")
+
+
 def graph_with(edges=(), extra_nodes=(), names=None):
     parents = {}
     nodes = {int(x) for x in extra_nodes}
@@ -294,6 +356,8 @@ def main():
     test_action_commands_are_preview_only(mod)
     test_source_star_gap_and_breakthrough_actions(mod)
     test_reachable_stargod_gap_and_empty_equipment_preview(mod)
+    test_stargod_catalog_preview_preflight_and_cost_fields(mod)
+    test_equipment_candidate_type_compatibility(mod)
     test_evolution_lineage_filter_and_era_summary()
     test_lineage_allows_only_shenyun_and_parallel_forms()
     test_duplicate_instance_policy()

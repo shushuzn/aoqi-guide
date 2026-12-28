@@ -40,6 +40,11 @@ def test_eras_and_js():
     assert "readEquipmentCandidates" in js and "candidates: candidates" in js
     assert "maxLevel: n(p.dictData ? field(p.dictData, ['stargodSlotMaxLevel'], 0) : 0)" in js
     assert "changeable: changeable" in js
+    assert "stargodCatalog" in js and "readStargodCatalog" in js
+    assert "getStarGodItemById" in js and "getStarGodTypeData" in js and "getMyItemQuantityById" in js
+    assert "starGodUniquePack" in js and "jobs: safeRead" in js
+    assert "readBalances" in js and "getMoneyByMoneytpye(33)" in js
+    assert "equipmentType: n(info.equipmentType || 0)" in js
     print("  ok  培养状态统一查询默认限定时代、只读接口与培养子系统字段")
 
 
@@ -54,6 +59,7 @@ def test_summarize():
             "warehouseFetched": 0,
             "warehouseFailed": 0,
             "subsystemCounts": {"talent": 2, "stargod": 2},
+            "stargodCatalog": {"items": [{"id": 1}], "inventory": {"1": 2}},
             "errs": [],
             "elapsedSec": 1.2,
         }
@@ -61,6 +67,7 @@ def test_summarize():
     assert out["pets"] == 2 and out["packTargeted"] == 2
     assert out["warehouseSkippedOldEra"] == 5
     assert out["subsystemCounts"]["talent"] == 2
+    assert out["stargodCatalogItems"] == 1 and out["stargodInventoryKinds"] == 1
     assert out["elapsedSec"] == 1.2
     print("  ok  培养状态查询汇总")
 

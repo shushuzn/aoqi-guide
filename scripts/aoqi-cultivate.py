@@ -1574,6 +1574,9 @@ def run_starwheel_twinkle_task(client, pet_id: int, chains_raw: str | None, appl
     after_chains = meta_after["twinkledChains"]
     out["after"] = {
         "twinkledChains": after_chains,
+        "maxTwinkleCounts": int(meta_after["maxCount"]),
+        "senior": sorted(meta_after["senior"].values(),
+                         key=lambda x: int(x.get("chainIndex") or 0)),
         "battlePower": int(pet_after.get("battlePower") or 0),
         "starWheelPower": int(pet_after.get("curStarWheelPower") or 0),
     }
@@ -1710,6 +1713,7 @@ def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool
         out["errors"].append("点亮后回读不到精灵")
         return out
     state_after = parse_pet_astrolabe_state(pet_after)
+    meta_after = starwheel_twinkle_meta(pet_after)
     chain_after = next((c for c in state_after["chains"] if c["index"] == plan["chainIndex"]), None)
     slots_after = (chain_after or {}).get("slots") or []
     target_after = slots_after[plan["chainSlotIndex"]] if plan["chainSlotIndex"] < len(slots_after) else {}
@@ -1726,6 +1730,10 @@ def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool
         "lightedCount": int(state_after["lightedCount"]),
         "slotCount": int(state_after["slotCount"]),
         "chainSlots": slots_after,
+        "maxTwinkleCounts": int(meta_after["maxCount"]),
+        "twinkledChains": meta_after["twinkledChains"],
+        "senior": sorted(meta_after["senior"].values(),
+                         key=lambda x: int(x.get("chainIndex") or 0)),
         "battlePower": int(pet_after.get("battlePower") or 0),
         "materials": after_materials,
     }

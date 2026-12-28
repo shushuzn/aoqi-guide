@@ -263,6 +263,114 @@ def test_auto_twinkle_uses_snapshot_senior_without_live_read():
     print("  ok  星轮闪耀优先用快照资深星迹判断，无可闪耀时不读实时星轮")
 
 
+class StargodWearCult:
+    def __init__(self):
+        self.calls = []
+
+    def run_stargod_wear_task(self, client, pid, slot, action, define_id, apply=False,
+                              settle_seconds=0, timeout_ms=0):
+        self.calls.append((action, pid, slot, define_id, apply))
+        return {"ok": True, "applied": apply, "errors": [],
+                "plan": {"action": action, "slot": slot, "defineId": define_id},
+                "after": {"battlePower": 2400}}
+
+
+class StargodEquipPareto:
+    def analyze(self, state):
+        return {"frontier": [{
+            "petId": 9, "nextActions": [{"op": "stargod"}],
+            "details": {"stargodEquipTarget": {"slot": 0, "defineId": 31}},
+        }]}
+
+
+def test_auto_equips_stargod_from_snapshot_target():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_stargod_equip", "aoqi-cultivate-pareto-auto.py")
+    cult = StargodWearCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {"slots": [
+        {"index": 0, "state": 1, "defineId": 0, "level": 0, "quality": 0},
+    ]}}]}
+    out = mod.run_auto(object(), cult, StargodEquipPareto(), state, apply=True,
+                       settle_seconds=0, max_actions=10)
+    assert cult.calls == [("equip", 9, 0, 31, True)]
+    assert out["actionCount"] == 1
+    print("  ok  快照发现唯一适配星神时自动穿戴")
+
+
+class NoCallCult:
+    def run_talent_task(self, *args, **kwargs):
+        raise AssertionError("余额预检不足时不应调用天赋接口")
+
+    def run_stargod_task(self, *args, **kwargs):
+        raise AssertionError("余额预检不足时不应调用星神升级接口")
+
+
+def test_auto_preflight_skips_insufficient_balances():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_preflight", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵",
+                       "talent": {"level": 0},
+                       "powerBreakdown": {"giftPower": 800, "maxGiftPower": 972},
+                       "stargod": {"maxLevel": 8, "slots": [
+                           {"index": 0, "state": 1, "defineId": 11, "level": 1, "quality": 6}]}}],
+             "balances": {"gold": 500, "items": {"90": 100}}}
+    out = mod.run_auto(object(), NoCallCult(), FrontierPareto(["talent", "stargod"]), state,
+                       apply=True, settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0 and out["preflightSkipped"] == 2
+    reasons = {b["op"] for b in out["preflightBlocks"]}
+    assert reasons == {"talent", "stargod"}
+    print("  ok  扫描余额预检不足时不调用天赋与星神接口")
+
+
+class StarwheelAfterCult:
+    def __init__(self):
+        self.calls = []
+
+    def read_pet(self, client, pid, timeout_ms=0):
+        raise AssertionError("星轮点亮结果已回传 senior，不再实时读取")
+
+    def run_starwheel_task(self, client, pid, chain, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append(("starwheel", pid, apply))
+        return {"ok": True, "applied": apply, "errors": [], "plan": {},
+                "after": {"battlePower": 2200, "maxTwinkleCounts": 2, "senior": [
+                    {"chainIndex": 1, "slotIndex": 1, "defineId": 101, "isLighted": True, "isTwinkled": True},
+                    {"chainIndex": 2, "slotIndex": 1, "defineId": 102, "isLighted": True, "isTwinkled": False},
+                ]}, "delta": {"lightedCount": 1}}
+
+    def run_starwheel_twinkle_task(self, client, pid, chains_raw, apply=False,
+                                   settle_seconds=0, timeout_ms=0):
+        self.calls.append(("twinkle", pid, chains_raw, apply))
+        return {"ok": True, "applied": apply, "errors": [], "plan": {"twinkleChains": [1, 2]},
+                "after": {"battlePower": 2210}, "delta": {"twinkledChains": [2]}}
+
+
+def test_auto_uses_starwheel_result_senior_for_twinkle():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_starwheel_after", "aoqi-cultivate-pareto-auto.py")
+    cult = StarwheelAfterCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "astrolabe": {
+        "chainCount": 2, "slotCount": 4, "lightedCount": 3, "twinkledCount": 1, "maxTwinkleCounts": 2,
+        "chains": [{"index": 1, "slots": [{}, {}]}, {"index": 2, "slots": [{}, {}]}],
+        "senior": [{"chainIndex": 1, "slotIndex": 1, "isLighted": True, "isTwinkled": True}],
+    }}]}
+    out = mod.run_auto(object(), cult, FrontierPareto(["starwheel"]), state, apply=True,
+                       settle_seconds=0, max_actions=10, max_loops_per_op=1)
+    assert cult.calls == [("starwheel", 9, True), ("twinkle", 9, "1,2", True)]
+    assert out["actionCount"] == 2
+    print("  ok  星轮点亮结果回传 senior 后直接用于闪耀判断")
+
+
+def test_allocate_action_caps_weights_actions_and_benefit():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_caps", "aoqi-cultivate-pareto-auto.py")
+    frontier = [
+        {"petId": 1, "nextActions": [{"op": "levelup", "priorityScore": 0.1}]},
+        {"petId": 2, "nextActions": [{"op": "stargod", "priorityScore": 0.7},
+                                     {"op": "badge", "priorityScore": 0.2},
+                                     {"op": "source", "priorityScore": 0.2},
+                                     {"op": "equipment", "priorityScore": 0.1}]},
+    ]
+    caps = mod.allocate_action_caps(frontier, 5)
+    assert sum(caps.values()) == 5 and caps[2] > caps[1]
+    print("  ok  多精灵动作预算按可行动动作数与最高收益分加权分配")
+
+
 def test_cacheable_block_error_classification():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_cache_rules", "aoqi-cultivate-pareto-auto.py")
     assert mod.is_cacheable_block_error(["微灵星元不足：需要 960，当前 681"])
@@ -794,6 +902,10 @@ def main():
     test_auto_equipment_levelup_and_breakthrough_on_active_slots()
     test_auto_equips_unique_equipment_candidate_in_empty_slot()
     test_auto_twinkle_uses_snapshot_senior_without_live_read()
+    test_auto_equips_stargod_from_snapshot_target()
+    test_auto_preflight_skips_insufficient_balances()
+    test_auto_uses_starwheel_result_senior_for_twinkle()
+    test_allocate_action_caps_weights_actions_and_benefit()
     test_cacheable_block_error_classification()
     test_blocked_cache_skips_repeated_insufficient_probes()
     test_transient_error_is_not_cached()
