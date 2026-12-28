@@ -1672,6 +1672,16 @@ def main() -> int:
     fronts = {u.cell for u in bj.by_side["A"] if u.flags.get("虚构神力")}
     check("神运奈非利塔: 进战令己阵各纵列最前（前排整行 0/1/2）获得虚构神力",
           fronts == {0, 1, 2}, f"fronts={sorted(fronts)}")
+    b_solo = Battle(rules, {}, [(8, "317791")], [(4, "319150")], max_rounds=1)
+    b_lc = Battle(rules, {}, [(0, "318792"), (8, "317791")], [(4, "319150")], max_rounds=1)
+    for b_cur in (b_solo, b_lc):
+        for u in b_cur.units:
+            b_cur._fire("battle_start", u)
+    nf_solo = [u for u in b_solo.by_side["A"] if u.sid == "317791"][0]
+    nf_lc = [u for u in b_lc.by_side["A"] if u.sid == "317791"][0]
+    check("神运奈非利塔: 与灵初友军同阵时触发新时代额外生命乘区×1.312",
+          abs(nf_lc.max_hp / nf_solo.max_hp - 1.312) < 1e-6,
+          f"with_lingchu={nf_lc.max_hp:,.0f} solo={nf_solo.max_hp:,.0f}")
     front = [u for u in bj.by_side["A"] if u.cell == 2][0]
     foe = bj.by_side["B"][0]
     front.hp = 1e12
