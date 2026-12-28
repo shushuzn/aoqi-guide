@@ -854,7 +854,8 @@ def strengthen_precheck(pet: dict[str, Any], combo: str) -> str | None:
             return "目标精灵源兽神觉已满阶，无法继续兑换"
     if combo == "34":
         plan = pet.get("redStarPlan") or {}
-        if not plan or int(plan.get("defineId") or 0) <= 0 or int(plan.get("slot") or -1) < 0:
+        slot = plan.get("slot")
+        if not plan or int(plan.get("defineId") or 0) <= 0 or slot is None or int(slot) < 0:
             return "未找到可装备的官方推荐红星或可用非万变星神槽"
     return None
 

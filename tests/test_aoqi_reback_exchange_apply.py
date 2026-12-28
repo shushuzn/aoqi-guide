@@ -212,6 +212,9 @@ class PlanTests(unittest.TestCase):
         plan0 = self.mod.plan_items([152], META, EVO, raw0, goods, target_pet_id=601)
         self.assertFalse(plan0["canApply"])
         self.assertIn("未找到可装备的官方推荐红星", plan0["items"][0]["blockedReason"])
+        self.assertIsNone(self.mod.strengthen_precheck(
+            {"redStarPlan": {"slot": 0, "defineId": 66, "name": "气贯星河"}}, "34"))
+        self.assertIsNotNone(self.mod.strengthen_precheck({"redStarPlan": {"slot": -1, "defineId": 66}}, "34"))
         pet_ready = [{"id": 602, "raceId": race, "name": "红星就绪", "level": 120, "bag": "pack",
                       "redStarPlan": {"slot": 1, "defineId": 70, "name": "神圣命魂", "gain": 150}}]
         raw1 = snap(pet_ready, cn="1:1000#2:0")
