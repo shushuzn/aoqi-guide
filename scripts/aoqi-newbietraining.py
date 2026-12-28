@@ -1277,6 +1277,7 @@ def run_auto_challenge(
     max_lineup_tries: int | None = None,
     battle_interval_ms: int = 0,
     battle_retry_limit: int = 3,
+    same_lineup_tries: int = 10,
     progress_cb: Any = None,
     max_nodes: int = 0,
     hero_skill: int | None = None,
@@ -1291,6 +1292,7 @@ def run_auto_challenge(
     战斗失败时依次切换到下一候选重试同一小关；无候选时保持原阵型并交回本地模拟回退，流程不得停止。
     """
     started_at = time.time()
+    max_same_lineup_tries = max(1, int(same_lineup_tries or 1))
     initial = client.eval(build_js(None, False, wait_ms))
     raw = initial.get("before") if isinstance(initial, dict) else None
     before_raw = raw
@@ -1304,6 +1306,7 @@ def run_auto_challenge(
         "maps": maps,
         "lineupCandidatesCount": len(candidates),
         "maxLineupTries": max_tries if candidates else 0,
+        "sameLineupTries": max_same_lineup_tries,
         "plan": build_auto_plan(raw, stages, maps),
         "steps": [],
         "progress": [],
@@ -1560,6 +1563,7 @@ def run_auto_challenge(
                         battle_op = "challenge-boss" if level_type == 5 else "challenge"
                         lineup_attempts = 0
                         not_settled_attempts = 0
+                        same_lineup_losses = 0
                         while True:
                             if candidates and current_lineup_idx is None:
                                 if not apply_lineup(0):
@@ -1592,20 +1596,28 @@ def run_auto_challenge(
                                 break
                             not_settled_attempts = 0
                             reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关战斗失败（br.win={br.get('win')}）"
+                            same_lineup_losses += 1
+                            if same_lineup_losses < max_same_lineup_tries:
+                                emit(f"{reason}，同阵刷关 {same_lineup_losses}/{max_same_lineup_tries}（继续原阵第 {same_lineup_losses + 1} 次）",
+                                     event="battle-retry", mapId=map_id, nodeId=node_id, level=prog + 1,
+                                     lineup=current_lineup_ps(), sameLineupTry=same_lineup_losses,
+                                     maxTries=max_same_lineup_tries)
+                                continue
+                            same_lineup_losses = 0
                             lineup_attempts += 1
                             if candidates:
                                 next_idx = (current_lineup_idx if current_lineup_idx is not None else 0) + 1
                                 if next_idx < len(candidates) and lineup_attempts < max_tries:
-                                    emit(f"{reason}，切换阵容候选 {next_idx + 1}/{len(candidates)}", event="battle-lost", mapId=map_id, nodeId=node_id, level=prog + 1, lineup=current_lineup_ps())
+                                    emit(f"{reason}，同阵已刷 {max_same_lineup_tries} 次，切换阵容候选 {next_idx + 1}/{len(candidates)}", event="battle-lost", mapId=map_id, nodeId=node_id, level=prog + 1, lineup=current_lineup_ps())
                                     if apply_lineup(next_idx):
                                         continue
                                     stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
                                     break
                                 set_stop_context(map_id, node, node_id, prog, lvl)
-                                stop("battle-lost", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
+                                stop("battle-lost", reason + f"；每套阵容同阵刷关 {max_same_lineup_tries} 次，已尝试 {lineup_attempts} 个阵容候选")
                             else:
                                 set_stop_context(map_id, node, node_id, prog, lvl)
-                                stop("battle-lost", reason)
+                                stop("battle-lost", reason + f"；同阵已刷关 {max_same_lineup_tries} 次")
                             break
                         if out.get("stopReason"):
                             break
@@ -1627,6 +1639,7 @@ def run_auto_challenge(
                     # 快速通过失败：走 1034_2_7 通行证/助力挑战，payload 需合并当前阵型 toServerObj()。
                     lineup_attempts = 0
                     not_settled_attempts = 0
+                    same_lineup_losses = 0
                     while True:
                         if candidates and current_lineup_idx is None:
                             if not apply_lineup(0):
@@ -1658,20 +1671,28 @@ def run_auto_challenge(
                             break
                         not_settled_attempts = 0
                         reason = f"地图 {map_id} 节点 {node_id} 第 {prog + 1} 小关助力挑战失败（br.win={br.get('win')}）"
+                        same_lineup_losses += 1
+                        if same_lineup_losses < max_same_lineup_tries:
+                            emit(f"{reason}，同阵刷关 {same_lineup_losses}/{max_same_lineup_tries}（继续原阵第 {same_lineup_losses + 1} 次）",
+                                 event="battle-retry", mapId=map_id, nodeId=node_id, level=prog + 1,
+                                 lineup=current_lineup_ps(), sameLineupTry=same_lineup_losses,
+                                 maxTries=max_same_lineup_tries)
+                            continue
+                        same_lineup_losses = 0
                         lineup_attempts += 1
                         if candidates:
                             next_idx = (current_lineup_idx if current_lineup_idx is not None else 0) + 1
                             if next_idx < len(candidates) and lineup_attempts < max_tries:
-                                emit(f"{reason}，切换阵容候选 {next_idx + 1}/{len(candidates)}", event="battle-lost", mapId=map_id, nodeId=node_id, level=prog + 1, lineup=current_lineup_ps())
+                                emit(f"{reason}，同阵已刷 {max_same_lineup_tries} 次，切换阵容候选 {next_idx + 1}/{len(candidates)}", event="battle-lost", mapId=map_id, nodeId=node_id, level=prog + 1, lineup=current_lineup_ps())
                                 if apply_lineup(next_idx):
                                     continue
                                 stop("formation-failed", reason + f"；写入阵容候选 {next_idx} 失败")
                                 break
                             set_stop_context(map_id, node, node_id, prog, lvl)
-                            stop("battle-lost", reason + f"；已尝试 {lineup_attempts} 个阵容候选")
+                            stop("battle-lost", reason + f"；每套阵容同阵刷关 {max_same_lineup_tries} 次，已尝试 {lineup_attempts} 个阵容候选")
                         else:
                             set_stop_context(map_id, node, node_id, prog, lvl)
-                            stop("battle-lost", reason)
+                            stop("battle-lost", reason + f"；同阵已刷关 {max_same_lineup_tries} 次")
                         break
                     if out.get("stopReason"):
                         break
@@ -1828,6 +1849,7 @@ def summarize_auto(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None 
         "battleLossCount": val.get("battleLossCount"),
         "lineupCandidatesCount": val.get("lineupCandidatesCount"),
         "maxLineupTries": val.get("maxLineupTries"),
+        "sameLineupTries": val.get("sameLineupTries"),
         "changed": val.get("changed"),
         "lczdlBefore": val.get("lczdlBefore"),
         "lczdlAfter": val.get("lczdlAfter"),
@@ -1874,6 +1896,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-lineup-tries", type=int, default=0, help="配合 --lineup-file：单小关最多尝试的候选数（默认 0=全部候选）")
     ap.add_argument("--battle-interval-ms", type=int, default=6000, help="auto-challenge 相邻两次实战挑战的最小间隔毫秒数（默认 6000，避免挑战过频未结算）")
     ap.add_argument("--battle-retry-limit", type=int, default=3, help="挑战回包无 br（未结算）时同阵重试次数（默认 3）")
+    ap.add_argument("--same-lineup-tries", type=int, default=10,
+                    help="同一小关同一阵容连续刷关次数（默认 10）：已结算战败后继续原阵刷关，刷满才切换下一候选阵/停止；直接挑战与 auto-challenge 共用")
     ap.add_argument("--battle-log-dir", help="auto-challenge 或直接挑战可选：把服务端 br 保存为该目录下逐回合日志（请放仓库外）")
     ap.add_argument("--ps", help="set-formation 要写入的 9 槽阵型串，例如 1#2#3#0#5#6#0#8#9")
     ap.add_argument("--owned", default=DEFAULT_OWNED,
@@ -1997,6 +2021,7 @@ def main(argv: list[str] | None = None) -> int:
                 client, stages or {}, maps, apply=bool(args.apply), wait_ms=args.wait_ms,
                 lineup_candidates=lineup_candidates, max_lineup_tries=max_lineup_tries,
                 battle_interval_ms=args.battle_interval_ms, battle_retry_limit=args.battle_retry_limit,
+                same_lineup_tries=args.same_lineup_tries,
                 progress_cb=_progress_printer, max_nodes=max(0, int(args.max_nodes)),
                 hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
                 affix_attribute_id=args.affix, max_duration_sec=args.max_duration_sec,
@@ -2048,31 +2073,66 @@ def main(argv: list[str] | None = None) -> int:
             write_apply = bool(args.apply) and args.op not in READ_ONLY_OPS
             val = client.eval(build_js(action, write_apply, args.wait_ms))
             if write_apply and args.op in BATTLE_OPS:
+                max_same_tries = max(1, int(args.same_lineup_tries or 1))
+
+                def direct_attempt_summary(v: dict[str, Any], idx: int) -> dict[str, Any]:
+                    r = v.get("response") if isinstance(v, dict) and isinstance(v.get("response"), dict) else None
+                    b = battle_result(r)
+                    return {
+                        "attempt": idx,
+                        "ok": v.get("ok") if isinstance(v, dict) else False,
+                        "battleWin": b.get("win") if isinstance(b, dict) else None,
+                        "battleId": b.get("bi") if isinstance(b, dict) else None,
+                        "elapsedSec": v.get("elapsedSec") if isinstance(v, dict) else None,
+                    }
+
+                attempts = [direct_attempt_summary(val, 1)]
                 resp = val.get("response") if isinstance(val.get("response"), dict) else None
                 br = battle_result(resp)
+                win_code = None
                 if br is not None:
                     try:
                         win_code = int(br.get("win"))
                     except (TypeError, ValueError):
                         win_code = None
-                    if win_code is not None and win_code != 0:
-                        direct_failure = {"br": br, "win": win_code, "error": None}
+                # 同一阵容已结算战败后继续刷关，默认至少 10 次，中途获胜即停。
+                while (br is not None and win_code is not None and win_code != 0
+                       and len(attempts) < max_same_tries):
+                    if args.battle_interval_ms and args.battle_interval_ms > 0:
+                        time.sleep(float(args.battle_interval_ms) / 1000.0)
+                    emit_progress(f"同阵刷关：第 {len(attempts)}/{max_same_tries} 次挑战失败"
+                                  f"（battleId={br.get('bi')}），继续原阵第 {len(attempts) + 1} 次")
+                    val = client.eval(build_js(action, write_apply, args.wait_ms))
+                    attempts.append(direct_attempt_summary(val, len(attempts) + 1))
+                    resp = val.get("response") if isinstance(val.get("response"), dict) else None
+                    br = battle_result(resp)
+                    win_code = None
+                    if br is not None:
                         try:
-                            direct_failure["stopContext"] = derive_direct_failure_context(val.get("before"), load_stage_config())
+                            win_code = int(br.get("win"))
+                        except (TypeError, ValueError):
+                            win_code = None
+                if isinstance(val, dict):
+                    val["battleAttempts"] = attempts
+                    val["sameLineupTries"] = max_same_tries
+                if br is not None and win_code is not None and win_code != 0:
+                    direct_failure = {"br": br, "win": win_code, "error": None}
+                    try:
+                        direct_failure["stopContext"] = derive_direct_failure_context(val.get("before"), load_stage_config())
+                    except Exception as exc:
+                        direct_failure["error"] = f"{type(exc).__name__}: {exc}"
+                    team_id = (direct_failure.get("stopContext") or {}).get("enemyTeamId")
+                    if team_id:
+                        try:
+                            eres = client.eval(build_enemy_team_js(int(team_id)))
+                            if isinstance(eres, dict) and eres.get("ok"):
+                                direct_failure["enemyTeam"] = eres
+                            else:
+                                direct_failure["enemyTeamError"] = (
+                                    eres.get("error") if isinstance(eres, dict) else "敌方队伍查询返回为空"
+                                ) or "敌方队伍查询失败"
                         except Exception as exc:
-                            direct_failure["error"] = f"{type(exc).__name__}: {exc}"
-                        team_id = (direct_failure.get("stopContext") or {}).get("enemyTeamId")
-                        if team_id:
-                            try:
-                                eres = client.eval(build_enemy_team_js(int(team_id)))
-                                if isinstance(eres, dict) and eres.get("ok"):
-                                    direct_failure["enemyTeam"] = eres
-                                else:
-                                    direct_failure["enemyTeamError"] = (
-                                        eres.get("error") if isinstance(eres, dict) else "敌方队伍查询返回为空"
-                                    ) or "敌方队伍查询失败"
-                            except Exception as exc:
-                                direct_failure["enemyTeamError"] = f"{type(exc).__name__}: {exc}"
+                            direct_failure["enemyTeamError"] = f"{type(exc).__name__}: {exc}"
     val["schema"] = "aoqi-newbietraining/1"
     val["activity"] = ACTIVITY_NAME
     val["actId"] = ACT_ID

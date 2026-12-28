@@ -614,7 +614,7 @@ def test_run_auto_challenge_lineup_rotation():
     try:
         out = mod.run_auto_challenge(
             FakeClient(), stages, [1], apply=True, wait_ms=1000,
-            lineup_candidates=[cand_a, cand_b],
+            lineup_candidates=[cand_a, cand_b], same_lineup_tries=1,
         )
     finally:
         mod.build_js = old_build_js
@@ -657,7 +657,7 @@ def test_run_auto_challenge_lineup_rotation():
     try:
         out2 = mod.run_auto_challenge(
             AlwaysLoseClient(), stages, [1], apply=True, wait_ms=1000,
-            lineup_candidates=[cand_a],
+            lineup_candidates=[cand_a], same_lineup_tries=1,
         )
     finally:
         mod.build_js = old_build_js
@@ -713,6 +713,75 @@ def test_run_auto_challenge_lineup_rotation():
     assert battle_calls == [cand_a, cand_a], battle_calls
     assert out3["battleWinCount"] == 1
     print("  ok  自动挑战按候选阵轮换重试与失败战斗识别")
+
+
+def test_run_auto_challenge_same_lineup_grind():
+    """auto-challenge 默认同一小关同一阵容刷满 10 次，中途获胜才停，不提前轮换/报 battle-lost。"""
+    mod = load_mod()
+    stages = {
+        1: [{
+            "nodeId": 1, "name": "刷关测试", "nodeIndex": 1, "nodeType": 1,
+            "finishBonus": "", "preTask": 0,
+            "levels": [{"levelId": 1, "levelType": "1", "preTask": 0, "typeParams": ""}],
+        }]
+    }
+    state = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+    cand_a = "1#2#3#0#5#6#0#8#9"
+    cand_b = "11#12#13#0#15#16#0#18#19"
+    battles = []
+    applied = []
+
+    class GrindClient:
+        active_ps = None
+
+        def eval(self, spec):
+            nonlocal state
+            if spec is None or (isinstance(spec, dict) and spec.get("action") is None and "formation_ps" not in spec):
+                return {"ok": True, "before": dict(state)}
+            if isinstance(spec, dict) and "formation_ps" in spec:
+                self.active_ps = spec["formation_ps"]
+                applied.append(spec["formation_ps"])
+                return {"ok": True, "svc_ps": spec["formation_ps"], "svc_power": 123}
+            act = spec["action"]
+            before = dict(state)
+            op = act["op"]
+            if op == "quick-pass":
+                return {"ok": False, "applied": True, "payload": {}, "before": before,
+                        "response": {"r": -9}, "after": dict(state), "errors": ["write failed"]}
+            if op == "challenge":
+                battles.append(self.active_ps)
+                if len(battles) < 10:
+                    return {"ok": True, "applied": True, "payload": {}, "before": before,
+                            "response": {"r": -6, "br": {"win": 1, "bi": len(battles)}},
+                            "after": dict(state), "errors": []}
+                state["m1"] = [True]
+                state["ps"] = [1]
+                return {"ok": True, "applied": True, "payload": {}, "before": before,
+                        "response": {"r": -6, "br": {"win": 0, "bi": 10}},
+                        "after": dict(state), "errors": []}
+            return {"ok": True, "applied": True, "payload": {}, "before": before,
+                    "response": {"r": 1}, "after": dict(state), "errors": []}
+
+    events = []
+    old_build_js, old_build_formation_js = mod.build_js, mod.build_formation_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    try:
+        out = mod.run_auto_challenge(
+            GrindClient(), stages, [1], apply=True, wait_ms=1000,
+            lineup_candidates=[cand_a, cand_b],
+            progress_cb=lambda rec: events.append(rec),
+        )
+    finally:
+        mod.build_js = old_build_js
+        mod.build_formation_js = old_build_formation_js
+    assert out["ok"] is True, out
+    assert out["sameLineupTries"] == 10 and out["battleCount"] == 10, out
+    assert out["battleLossCount"] == 9 and out["battleWinCount"] == 1, out
+    assert battles == [cand_a] * 10 and applied == [cand_a], (battles, applied)
+    assert any(e.get("event") == "battle-retry" and "同阵刷关 9/10" in e.get("message", "") for e in events)
+    assert not any(e.get("event") == "battle-lost" for e in events)
+    print("  ok  auto-challenge 同关同阵默认刷关 10 次且中途获胜即停")
 
 
 def test_set_formation_preview():
@@ -1173,6 +1242,7 @@ def test_direct_challenge_failure_triggers_local_calibration():
             rc = mod.main([
                 "--op", "challenge", "--apply", "--user-said", "继续挑战",
                 "--out", out_path, "--battle-log-dir", log_dir, "--fallback-mode", "sync",
+                "--battle-interval-ms", "0",
             ])
             assert rc == 0, rc
             doc = json.load(open(out_path, encoding="utf-8"))
@@ -1181,6 +1251,8 @@ def test_direct_challenge_failure_triggers_local_calibration():
             assert os.path.exists(doc["battleLogPath"]) and doc["battleLogPath"].startswith(log_dir)
             assert doc["battleLogSummary"]["battleId"] == 987654 and doc["battleLogSummary"]["roundCount"] == 2
             assert doc["steps"][0]["op"] == "challenge" and doc["steps"][0]["battleWin"] == 1
+            assert len(doc.get("battleAttempts") or []) == 10 and doc.get("sameLineupTries") == 10
+            assert sum(1 for a in doc["battleAttempts"] if a.get("battleWin") == 1) == 10
             assert doc["steps"][0]["battleLogPath"] == doc["battleLogPath"]
             assert os.path.exists(doc["enemyTeamPath"])
             assert doc["fallback"]["triggered"] is True and doc["fallback"]["status"] == "ok"
@@ -1249,7 +1321,7 @@ def test_direct_challenge_failure_background_fallback_exits_fast():
             out_path = os.path.join(td, "aoqi-newbietraining-m6n46l3.json")
             rc = mod.main([
                 "--op", "challenge", "--apply", "--user-said", "继续挑战",
-                "--out", out_path,
+                "--out", out_path, "--battle-interval-ms", "0",
             ])
             assert rc == 0, rc
             doc = json.load(open(out_path, encoding="utf-8"))
@@ -1277,6 +1349,7 @@ def main():
     test_lineup_auto_excludes_contract_beast()
     test_set_formation_contract_validation()
     test_run_auto_challenge_lineup_rotation()
+    test_run_auto_challenge_same_lineup_grind()
     test_auto_challenge_max_nodes_and_formation_options()
     test_load_lineup_candidates_validation()
     test_auto_challenge_helper_level_fallback()

@@ -169,7 +169,7 @@ def test_loop_end_to_end_cache():
             "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
             "--slots", "1", "--restarts", "1", "--top-k", "1",
             "--confirm-seeds", "1,2", "--confirm-jobs", "2", "--max-rounds", "3",
-            "--max-attempts", "3",
+            "--max-attempts", "3", "--same-lineup-tries", "1",
         ])
         args._pending_ps = None
         code, state = loop_mod.run_loop(args)
@@ -200,7 +200,7 @@ def test_loop_end_to_end_cache():
             "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
             "--slots", "1", "--restarts", "1", "--top-k", "1",
             "--confirm-seeds", "1,2", "--confirm-jobs", "2", "--max-rounds", "3",
-            "--max-attempts", "3",
+            "--max-attempts", "3", "--same-lineup-tries", "1",
         ])
         args2._pending_ps = None
         code2, state2 = loop_mod.run_loop(args2)
@@ -235,6 +235,7 @@ def test_loop_stops_on_gate_failure():
             "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
             "--slots", "1", "--restarts", "1", "--top-k", "1",
             "--confirm-seeds", "1", "--max-rounds", "3", "--max-attempts", "2",
+            "--same-lineup-tries", "1",
         ])
         args._pending_ps = None
         code, state = loop_mod.run_loop(args)
@@ -243,6 +244,83 @@ def test_loop_stops_on_gate_failure():
               and "solve.py" not in [c["base"] for c in calls]
               and not any(str(c).startswith("FORM") for c in (FakeClient.last.eval_codes if FakeClient.last else [])),
               json.dumps(state, ensure_ascii=False)[:800])
+
+
+def test_loop_same_lineup_grind():
+    """闭环同一关同一阵容默认刷 10 次：前 9 次失败继续原阵，第 10 次获胜且不触发校准/换阵。"""
+    loop_mod = load_loop_module()
+    model = json.load(open(os.path.join(REPO, "sim", "models", "318831.json"), encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        owned = os.path.join(td, "owned.json")
+        with open(owned, "w", encoding="utf-8") as f:
+            json.dump({"pets": [{"id": 151, "raceId": model.get("raceId"), "name": model.get("name"),
+                                 "bag": "pack", "summonerId": 0}]}, f, ensure_ascii=False)
+        pool = os.path.join(td, "pool.json")
+        json.dump({"own_pool": ["318831"]}, open(pool, "w"))
+        panels = os.path.join(td, "panels.json")
+        json.dump({}, open(panels, "w"))
+        stage = os.path.join(td, "stage.json")
+        json.dump({"id": "test-stage"}, open(stage, "w"))
+        calls = []
+        install_fake_commands(loop_mod, calls)
+
+        class GrindClient:
+            instances = 0
+            last = None
+
+            def __init__(self, **kwargs):
+                GrindClient.instances += 1
+                GrindClient.last = self
+                self.challenge_calls = 0
+                self.eval_codes = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def eval(self, code):
+                self.eval_codes.append(code)
+                if str(code).startswith("FORM:"):
+                    return {"ok": True, "svc_ps": "151#0#0#0#0#0#0#0#0", "svc_power": 123}
+                if code == "CHALLENGE":
+                    self.challenge_calls += 1
+                    win = 0 if self.challenge_calls >= 10 else 1
+                    before = {"curm": 6, "curn": 46, "cmp": [5, 2, 0, 0, 0, 0, 0]}
+                    after = {"curm": 6, "curn": 46, "cmp": [5, 2, 0, 0, 0, 0, 1 if win == 0 else 0]}
+                    return {
+                        "ok": True, "applied": True, "before": before, "after": after,
+                        "response": {"br": {"bi": 100 + self.challenge_calls, "win": win}},
+                        "errors": [], "payload": {}, "elapsedSec": 0.5,
+                    }
+                return {"ok": False, "error": f"unexpected code {str(code)[:40]}"}
+
+        bt = make_fake_bt()
+        bt.load_api_module = lambda: types.SimpleNamespace(AQLibClient=GrindClient)
+        loop_mod.load_bt_module = lambda: bt
+        args = loop_mod.build_parser().parse_args([
+            "--user-said", "继续挑战", "--headless",
+            "--out-dir", os.path.join(td, "loop"), "--stage-file", stage,
+            "--pool-file", pool, "--owned-file", owned, "--panel-file", panels,
+            "--stargod-file", "", "--astrolabe-file", "", "--yuanhun-file", "", "--effects-file", "",
+            "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
+            "--slots", "1", "--restarts", "1", "--top-k", "1",
+            "--confirm-seeds", "1", "--max-rounds", "3", "--max-attempts", "0",
+        ])
+        args._pending_ps = None
+        code, state = loop_mod.run_loop(args)
+        events = [s["event"] for s in state["steps"]]
+        retry_steps = [s for s in state["steps"] if s["event"] == "battle-retry"]
+        check("闭环刷关: 默认同阵刷 10 次，第 10 次获胜",
+              code == 0 and state.get("sameLineupTries") == 10
+              and GrindClient.last.challenge_calls == 10 and state.get("attempt") == 10,
+              json.dumps(state, ensure_ascii=False)[:800])
+        check("闭环刷关: 前 9 次失败均输出同阵刷关进度且不触发校准换阵",
+              len(retry_steps) == 9 and events.count("battle-retry") == 9
+              and "calibrated" not in events and "solve.py" not in [c["base"] for c in calls]
+              and any("9/10" in s.get("message", "") for s in retry_steps),
+              str(events))
 
 
 def test_loop_summon_pair_helpers():
@@ -308,6 +386,7 @@ def test_loop_summon_pair_helpers():
 
 
 def main() -> int:
+    test_loop_same_lineup_grind()
     test_loop_summon_pair_helpers()
     test_loop_end_to_end_cache()
     test_loop_stops_on_gate_failure()

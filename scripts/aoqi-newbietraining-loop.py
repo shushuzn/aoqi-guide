@@ -408,6 +408,7 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
         "stopReason": None,
         "attempt": 0,
         "steps": [],
+        "sameLineupTries": max(1, int(getattr(args, "same_lineup_tries", 10) or 10)),
         "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
@@ -465,6 +466,9 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
     stages = bt.load_stage_config()
     challenge_seq = 0
     need_write_formation = False
+    same_lineup_losses = 0
+    same_lineup_key = None
+    max_same_lineup_tries = max(1, int(getattr(args, "same_lineup_tries", 10) or 10))
 
     try:
         with client:
@@ -503,6 +507,8 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                                       formation=form)
                     step("formation", f"已写入新阵并回读校验（战力 {res.get('svc_power')}）")
                     need_write_formation = False
+                    same_lineup_losses = 0
+                    same_lineup_key = None
 
                 # --- 发起一次实战挑战 ---
                 challenge_seq += 1
@@ -540,12 +546,31 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                     return finish(2, "challenge-bad-win", f"无法识别挑战结果 win={br.get('win')}",
                                   resultPath=result_path)
 
-                # --- 战败：落盘日志/敌队并校准关卡 ---
+                # --- 战败：同一关同一阵容先刷关，刷满次数后才进入本地校准换阵 ---
                 try:
                     ctx = bt.derive_direct_failure_context(val.get("before"), stages)
                 except Exception as exc:
                     return finish(2, "context-error", f"无法从挑战前状态定位失败关卡：{exc}",
                                   resultPath=result_path)
+                stage_key = (
+                    str(ctx.get("stageId") or ""), int(ctx.get("mapId") or 0),
+                    int(ctx.get("nodeId") or 0), int(ctx.get("levelIndex") or 0),
+                )
+                if same_lineup_key == stage_key:
+                    same_lineup_losses += 1
+                else:
+                    same_lineup_key = stage_key
+                    same_lineup_losses = 1
+                if same_lineup_losses < max_same_lineup_tries:
+                    result_doc["sameLineupAttempt"] = same_lineup_losses
+                    result_doc["sameLineupTries"] = max_same_lineup_tries
+                    write_json(result_path, result_doc)
+                    step("battle-retry",
+                         f"第 {attempt} 次挑战失败（battleId={br.get('bi')}），同阵刷关 "
+                         f"{same_lineup_losses}/{max_same_lineup_tries}，继续原阵挑战",
+                         battleId=br.get("bi"), sameLineupTry=same_lineup_losses,
+                         maxTries=max_same_lineup_tries, resultPath=result_path)
+                    continue
                 log_dir = os.path.join(out_dir, "battlelogs")
                 log_path, log_summary = bt.save_server_battle_log(br, log_dir, challenge_seq)
                 result_doc.update({
@@ -562,7 +587,8 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                     else:
                         result_doc["enemyTeamError"] = "敌方队伍查询失败"
                 write_json(result_path, result_doc)
-                step("battle-lost", f"第 {attempt} 次挑战失败（battleId={br.get('bi')}，耗时 {val.get('elapsedSec')}s），开始闭环校准")
+                step("battle-lost", f"第 {attempt} 次挑战失败（battleId={br.get('bi')}，耗时 {val.get('elapsedSec')}s），"
+                                    f"同阵已刷 {same_lineup_losses}/{max_same_lineup_tries} 次，开始闭环校准")
 
                 fb_out = os.path.join(out_dir, f"fallback-attempt{attempt}.json")
                 fb_stage = os.path.join(out_dir, f"stage-attempt{attempt}.json")
@@ -731,6 +757,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--affix", type=int, required=True, help="新阵阵法属性 id")
     ap.add_argument("--slots", type=int, default=6,
                     help="普通位上阵上限（默认 6）；传 --summon-pair 时实际总上阵数为该值+1")
+    ap.add_argument("--same-lineup-tries", type=int, default=10,
+                    help="同一关同一阵容连续刷关次数下限（默认 10，中途获胜即停；刷满仍失败才校准换阵）")
     ap.add_argument("--summon-pair", default=None,
                     help="契约配对：召唤师实例id:契约兽实例id（如 OWNER_PET_ID:CONTRACT_PET_ID）；"
                          "启用 7 人阵并固定 cell1=召唤师、cell2=契约兽，solve/confirm 同步强制配对")
