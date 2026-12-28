@@ -900,6 +900,72 @@ def build_formation_js(
 })()
 """.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
+def formation_ps_diff(requested: str, actual: Any) -> dict[str, Any] | None:
+    """比较请求阵型与回读阵型，返回按 1 基槽位编号的差异；回读缺失或格式异常返回 None。"""
+    if not isinstance(actual, str):
+        return None
+    try:
+        req_parts = [int(x) for x in str(requested or "").split("#")]
+        act_parts = [int(x) for x in actual.split("#")]
+    except (TypeError, ValueError):
+        return None
+    if len(req_parts) != 9 or len(act_parts) != 9:
+        return None
+    changed: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    unexpected: list[dict[str, Any]] = []
+    for idx, (req, act) in enumerate(zip(req_parts, act_parts)):
+        if req == act:
+            continue
+        item = {"slot": idx + 1, "requested": req, "actual": act}
+        changed.append(item)
+        if req != 0 and act == 0:
+            dropped.append(item)
+        elif req == 0 and act != 0:
+            unexpected.append(item)
+    return {"changed": changed, "dropped": dropped, "unexpected": unexpected}
+
+
+def build_set_formation_result(
+    requested_ps: str,
+    response: Any,
+    *,
+    hero_skill: int | None = None,
+    psychics_skill: int | None = None,
+    affix_attribute_id: int | None = None,
+) -> dict[str, Any]:
+    """整理 set-formation 回读结果；不一致时保留差异并提示当前阵型可能已部分变更。"""
+    res = response if isinstance(response, dict) else None
+    actual_ps = res.get("svc_ps") if res else None
+    ok = bool(res and res.get("ok")) and str(actual_ps) == requested_ps
+    diff = None if ok else formation_ps_diff(requested_ps, actual_ps)
+    errors: list[str] = []
+    if not ok:
+        err = (res or {}).get("error") if res else "empty response"
+        errors.append(f"阵型写入失败：{err or 'unknown'}")
+        if diff and diff.get("dropped"):
+            parts = "、".join(f"槽位{x['slot']}的{x['requested']}" for x in diff["dropped"])
+            errors.append(f"服务端回读丢弃：{parts}")
+        if diff and diff.get("unexpected"):
+            parts = "、".join(f"槽位{x['slot']}的{x['actual']}" for x in diff["unexpected"])
+            errors.append(f"服务端回读多出：{parts}")
+        if diff and diff.get("changed"):
+            errors.append("当前账号阵型已与请求不一致（可能已部分变更），挑战前必须恢复并重新校验有效阵容")
+    return {
+        "ok": ok,
+        "applied": True,
+        "before": None,
+        "after": {"r": 1 if ok else None, "ps": actual_ps},
+        "response": response,
+        "errors": errors,
+        "ps": requested_ps,
+        "formationDiff": diff,
+        "heroSkill": hero_skill,
+        "psychicsSkill": psychics_skill,
+        "affixAttributeId": affix_attribute_id,
+    }
+
+
 def load_lineup_candidates(path: str) -> list[str]:
     """读取 aoqi-newbietraining-lineup.py 生成的候选计划，返回去重后的 ps 列表。"""
     try:
@@ -1818,19 +1884,11 @@ def main(argv: list[str] | None = None) -> int:
                 args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
                 affix_attribute_id=args.affix,
             ))
-            ok = isinstance(res, dict) and bool(res.get("ok")) and str(res.get("svc_ps")) == args.ps
-            val = {
-                "ok": ok,
-                "applied": True,
-                "before": None,
-                "after": {"r": 1 if ok else None, "ps": (res or {}).get("svc_ps") if isinstance(res, dict) else None},
-                "response": res,
-                "errors": [] if ok else [f"阵型写入失败：{(res or {}).get('error') if isinstance(res, dict) else 'empty response'}"],
-                "ps": args.ps,
-                "heroSkill": args.hero_skill,
-                "psychicsSkill": args.psychics_skill,
-                "affixAttributeId": args.affix,
-            }
+            val = build_set_formation_result(
+                args.ps, res,
+                hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
+                affix_attribute_id=args.affix,
+            )
         elif args.op == "claim-tasks":
             val = dict(client.eval(build_js(action, False, args.wait_ms)))
             plan = build_claim_plan(val.get("before"), tasks) if val.get("ok") else []

@@ -2,10 +2,14 @@
 """scripts/aoqi-scan.py 候选池刷新回归测试。"""
 from __future__ import annotations
 
+import contextlib
+import email.message
 import importlib.util
+import io
 import json
 import os
 import tempfile
+import urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -236,6 +240,94 @@ def test_parse_needs_and_resolve_panel_targets():
     print("  ok  --need 范围解析与 --panel-sids 目标解析")
 
 
+def test_fetch_session_cookie_retries_transient_5xx_and_network_errors():
+    mod = load_scan()
+    acc = {"gameId": "7", "duoduoId": "12345678", "uuId": "u", "secretCode": "s"}
+
+    class FakeResp:
+        status = 302
+
+        def __init__(self, cookie):
+            self.headers = email.message.Message()
+            self.headers["Set-Cookie"] = cookie
+
+    class FakeOpener:
+        def __init__(self, results):
+            self.results = list(results)
+            self.calls = 0
+
+        def open(self, req, timeout=25):
+            item = self.results[min(self.calls, len(self.results) - 1)]
+            self.calls += 1
+            if isinstance(item, BaseException):
+                raise item
+            return item
+
+    hdr = email.message.Message()
+    err503 = urllib.error.HTTPError("https://cb", 503, "Unavailable", hdr, io.BytesIO(b""))
+    opener = FakeOpener([err503, err503, FakeResp("h5_auth_sid=abc%2B; Path=/")])
+    sleeps = []
+    sid = mod.fetch_session_cookie(acc, opener_factory=lambda: opener, sleep=sleeps.append)
+    assert sid == "abc%2B", sid
+    assert opener.calls == 3 and sleeps == [0.5, 1.0], (opener.calls, sleeps)
+
+    opener2 = FakeOpener([TimeoutError("timed out"), FakeResp("h5_auth_sid=ok; Path=/")])
+    sleeps2 = []
+    assert mod.fetch_session_cookie(acc, opener_factory=lambda: opener2, sleep=sleeps2.append) == "ok"
+    assert opener2.calls == 2 and sleeps2 == [0.5]
+
+    opener3 = FakeOpener([err503, err503, err503])
+    sleeps3 = []
+    try:
+        mod.fetch_session_cookie(acc, opener_factory=lambda: opener3, sleep=sleeps3.append)
+    except SystemExit as exc:
+        msg = str(exc)
+        assert "暂时不可用" in msg and "HTTP 503" in msg and "不要立即重新扫码" in msg, msg
+    else:
+        raise AssertionError("持续 503 应报错")
+    assert opener3.calls == 3 and sleeps3 == [0.5, 1.0], (opener3.calls, sleeps3)
+
+    hdr403 = email.message.Message()
+    err403 = urllib.error.HTTPError("https://cb", 403, "Forbidden", hdr403, io.BytesIO(b""))
+    opener4 = FakeOpener([err403])
+    sleeps4 = []
+    try:
+        mod.fetch_session_cookie(acc, opener_factory=lambda: opener4, sleep=sleeps4.append)
+    except SystemExit as exc:
+        msg = str(exc)
+        assert "保存的账号凭据可能已失效" in msg and "重新扫码" in msg, msg
+    else:
+        raise AssertionError("403 应报错")
+    assert opener4.calls == 1 and sleeps4 == []
+    print("  ok  fetch_session_cookie 对 5xx/网络异常有限重试，4xx 不重试且不误报失效")
+
+
+def test_check_credentials_reads_file_and_never_prints_secret():
+    mod = load_scan()
+    with tempfile.TemporaryDirectory() as td:
+        account_file = os.path.join(td, "account.json")
+        json.dump({"schema": "aoqi-account/1", "gameId": "7", "duoduoId": "12345678",
+                   "uuId": "secret-uuid", "secretCode": "secret-code",
+                   "savedAt": "2026-12-26T02:20:37Z", "source": "qq-h5-callback"},
+                  open(account_file, "w", encoding="utf-8"))
+        os.chmod(account_file, 0o600)
+        old_account, old_fetch = mod.ACCOUNT_FILE, mod.fetch_session_cookie
+        mod.ACCOUNT_FILE = account_file
+        mod.fetch_session_cookie = lambda acc: "fake-sid"
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                out = mod.check_credentials()
+        finally:
+            mod.ACCOUNT_FILE, mod.fetch_session_cookie = old_account, old_fetch
+        text = buf.getvalue()
+        assert out["ok"] is True and out["sessionCookie"] is True and out["wroteCache"] is False
+        assert "***78" in text and "12345678" not in text, text
+        assert "secret-uuid" not in text and "secret-code" not in text and "fake-sid" not in text, text
+        assert "凭据有效" in text, text
+    print("  ok  --check-credential 只读校验凭据并脱敏输出，不写缓存")
+
+
 def main():
     test_regen_prefers_current_pets_over_stale_owned()
     test_regen_falls_back_to_owned_without_pets()
@@ -246,6 +338,8 @@ def main():
     test_default_out_dir_is_outside_repo()
     test_need_refresh_only_requested_scopes()
     test_parse_needs_and_resolve_panel_targets()
+    test_fetch_session_cookie_retries_transient_5xx_and_network_errors()
+    test_check_credentials_reads_file_and_never_prints_secret()
     print("全部通过 ✓")
 
 

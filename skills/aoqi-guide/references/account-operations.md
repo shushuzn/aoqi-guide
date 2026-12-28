@@ -11,6 +11,7 @@
   python3 scripts/aoqi-scan.py --regen-pool
   ```
 - `aoqi-scan.py` 按需刷新，默认 `--need owned,pool`：只读背包 + 仓库列表并更新拥有清单/候选池（约 15 秒），跳过仓库逐只 `viewSinglePet` 详情补抓；未请求的 `cards` / `panels` 保持旧缓存，不再被空结果覆盖。
+- 检查保存的账号凭据用 `python3 scripts/aoqi-scan.py --check-credential`：只读校验 `.aoqi-login/account.json` 字段/权限并试换一次 `h5_auth_sid`，不启动浏览器、不扫描、不写缓存；登录回调对 HTTP 429/5xx 与网络异常有限重试，重试耗尽提示“登录服务暂时不可用、未判定凭据失效”，只有 4xx 拒绝才提示重新扫码。
 - 需要昵称卡用 `python3 scripts/aoqi-scan.py --need cards`；需要面板时先用 `python3 scripts/aoqi-scan.py --need panels`（背包面板 + 复用旧仓库面板，合并写入 `aoqi-own-panels.json`），只有养成/换装后确认某几只精灵面板才用 `python3 scripts/aoqi-scan.py --need panels --panel-sids 321581,322228` 定点补抓（只对命中的仓库精灵逐只 `viewSinglePet`）；`--refresh-panels` 才是全量补抓（耗时数分钟，非必要不用）。
 - 不确定该刷新什么时用 `python3 scripts/aoqi-refresh.py --need owned,pool,panels --panel-sids 321581 --check` 先检查新鲜度；去掉 `--check` 只刷新缺失/过期域。离线派生只用 `--regen-pool` / `--regen-panels`（不登录、不清空旧面板/昵称卡）。
 - 已有登录页面的浏览器调试端口时可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号。领取/选精灵前的刷新用 `scripts/aoqi-preclaim-refresh.py`：只刷新拥有身份字段，保留旧面板与昵称卡，候选池仅内容变化时重写。

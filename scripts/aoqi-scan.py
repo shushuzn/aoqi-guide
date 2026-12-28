@@ -9,6 +9,7 @@
   python3 scripts/aoqi-scan.py --regen-pool                  # 离线只刷新候选池
   python3 scripts/aoqi-scan.py --regen-panels                # 离线只刷新实际面板（合并旧面板）
   python3 scripts/aoqi-scan.py --bind-history --history /path/to/Chrome/Default/History
+  python3 scripts/aoqi-scan.py --check-credential              # 只读检查已保存凭据并试换登录会话
   python3 scripts/aoqi-scan.py --login-dir ~/.aoqi-login --out-dir ~/aoqi-out
 
 默认 --need owned,pool 快速刷新：只读取背包 + 仓库精灵列表并更新拥有清单/候选池，约 15 秒，
@@ -50,6 +51,9 @@ PANEL_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
 H5_URL = "https://aoqi.100bt.com/h5/index.html?gId=7"
 CB_URL = "https://account.100bt.com/qq/h5qqlogincallback.action"
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
+LOGIN_CALLBACK_ATTEMPTS = 3
+LOGIN_CALLBACK_RETRY_DELAY = 0.5
+LOGIN_CALLBACK_RETRYABLE_HTTP = frozenset({429, 500, 502, 503, 504})
 
 SCAN_JS = r"""
 (async () => {
@@ -359,22 +363,79 @@ def callback_url(acc: dict) -> str:
     return CB_URL + "?" + urllib.parse.urlencode(params)
 
 
-def fetch_session_cookie(acc: dict) -> str:
-    """调用 QQ 登录回调换取新的 h5_auth_sid（URL 编码值），失败则提示重新绑定。"""
+def fetch_session_cookie(
+    acc: dict,
+    *,
+    attempts: int = LOGIN_CALLBACK_ATTEMPTS,
+    retry_delay: float = LOGIN_CALLBACK_RETRY_DELAY,
+    sleep=time.sleep,
+    opener_factory=None,
+) -> str:
+    """调用 QQ 登录回调换取新的 h5_auth_sid（URL 编码值）。
+
+    对 HTTP 429/5xx 与网络异常做有限指数退避重试；仅明确的 4xx 拒绝提示
+    重新扫码，重试耗尽时提示登录服务暂时不可用而不是判定凭据失效。
+    """
     req = urllib.request.Request(callback_url(acc), headers={"User-Agent": UA})
-    try:
-        resp = urllib.request.build_opener(NoRedirect).open(req, timeout=25)
-        sc = resp.headers.get("Set-Cookie") or ""
-    except urllib.error.HTTPError as e:
-        sc = e.headers.get("Set-Cookie") or ""
-        if e.code not in (301, 302, 303, 307, 308) or "h5_auth_sid=" not in sc:
-            raise SystemExit(f"登录回调失败（HTTP {e.code}）：保存的账号凭据可能已失效，需要重新扫码登录后执行 --bind-history。")
-    except Exception as e:
-        raise SystemExit(f"登录回调请求失败：{type(e).__name__}: {e}")
-    m = re.search(r"h5_auth_sid=([^;]+)", sc)
-    if not m:
-        raise SystemExit("登录回调未返回 h5_auth_sid；保存的账号凭据可能已失效，需要重新扫码登录后执行 --bind-history。")
-    return m.group(1)
+    total = max(1, int(attempts))
+    make_opener = opener_factory or (lambda: urllib.request.build_opener(NoRedirect))
+    for attempt in range(1, total + 1):
+        try:
+            resp = make_opener().open(req, timeout=25)
+            sc = resp.headers.get("Set-Cookie") or ""
+        except urllib.error.HTTPError as e:
+            sc = e.headers.get("Set-Cookie") or ""
+            if e.code in (301, 302, 303, 307, 308) and "h5_auth_sid=" in sc:
+                pass
+            elif e.code in LOGIN_CALLBACK_RETRYABLE_HTTP:
+                if attempt < total:
+                    if retry_delay > 0:
+                        sleep(retry_delay * (2 ** (attempt - 1)))
+                    continue
+                raise SystemExit(
+                    f"登录回调暂时不可用（HTTP {e.code}，已尝试 {attempt} 次）："
+                    "未能判定保存的账号凭据失效；可能为登录服务瞬时故障，"
+                    "请稍后重试 --check-credential，不要立即重新扫码。"
+                )
+            else:
+                raise SystemExit(f"登录回调失败（HTTP {e.code}）：保存的账号凭据可能已失效，需要重新扫码登录后执行 --bind-history。")
+        except Exception as e:
+            if attempt < total:
+                if retry_delay > 0:
+                    sleep(retry_delay * (2 ** (attempt - 1)))
+                continue
+            raise SystemExit(
+                f"登录回调请求失败（已尝试 {attempt} 次，{type(e).__name__}: {e}）："
+                "未能判定保存的账号凭据失效；请检查网络或稍后重试 --check-credential。"
+            )
+        m = re.search(r"h5_auth_sid=([^;]+)", sc)
+        if not m:
+            raise SystemExit("登录回调未返回 h5_auth_sid；保存的账号凭据可能已失效，需要重新扫码登录后执行 --bind-history。")
+        return m.group(1)
+    raise SystemExit("登录回调未取得会话：未知状态")
+
+
+def check_credentials() -> dict:
+    """只读检查保存的账号凭据（字段/权限 + 试换登录回调会话），不启动浏览器、不写缓存。"""
+    acc = load_account()
+    st = os.stat(ACCOUNT_FILE)
+    mode = st.st_mode & 0o777
+    saved_at = acc.get("savedAt") or "unknown"
+    masked = str(acc.get("duoduoId") or "")[-2:]
+    print(f"凭证文件：{ACCOUNT_FILE}")
+    print(f"字段：gameId={acc.get('gameId')} duoduoId=***{masked} uuId/secretCode=已保存；savedAt={saved_at} mode={oct(mode)}")
+    fetch_session_cookie(acc)
+    print("登录回调：成功取得 h5_auth_sid（凭据有效；未进入游戏页面，未发送账号写请求）")
+    return {
+        "ok": True,
+        "path": ACCOUNT_FILE,
+        "savedAt": saved_at,
+        "mode": oct(mode),
+        "fields": ["gameId", "duoduoId", "uuId", "secretCode"],
+        "callback": "ok",
+        "sessionCookie": True,
+        "wroteCache": False,
+    }
 
 
 def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: int = 4,
@@ -900,6 +961,8 @@ def main() -> None:
     global LOGIN_DIR, ACCOUNT_FILE, LAST_SCAN_FILE, OWNED_FILE, POOL_FILE, PANELS_FILE
     ap = argparse.ArgumentParser(description="奥奇传说账号按需扫描刷新（只刷新需要的缓存域）")
     ap.add_argument("--bind-history", action="store_true", help="从 Chromium 历史提取最新 QQ 登录回调凭据并保存")
+    ap.add_argument("--check-credential", action="store_true",
+                    help="只读检查保存的账号凭据：校验字段并试换一次登录会话，不启动浏览器、不扫描、不写缓存")
     ap.add_argument("--history", help="指定 History 文件路径（配合 --bind-history）")
     ap.add_argument("--login-dir", default=os.environ.get("AOQI_LOGIN_DIR") or DEFAULT_LOGIN_DIR,
                     help="凭据保存目录（默认仓库根目录 .aoqi-login，已被 .gitignore 忽略）")
@@ -926,6 +989,12 @@ def main() -> None:
     OWNED_FILE = os.path.join(out_dir, "aoqi-owned.json")
     POOL_FILE = os.path.join(out_dir, "aoqi-own-pool.json")
     PANELS_FILE = os.path.join(out_dir, "aoqi-own-panels.json")
+
+    if args.check_credential:
+        if args.bind_history or args.regen_pool or args.regen_panels:
+            raise SystemExit("--check-credential 不能和 --bind-history / --regen-pool / --regen-panels 同时使用")
+        check_credentials()
+        return
 
     if args.regen_pool or args.regen_panels:
         if args.bind_history:
