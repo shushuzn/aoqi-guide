@@ -35,6 +35,8 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_contract.py` | 契约兽绑定/解绑接口包装：`2_1_23` 契约信息、金币费用与材料前置、阻断条件、写后回读与前置失败即停 |
 | `tests/test_aoqi_daily.py` | 每日签到与每日/周活跃奖励接口包装：状态归一化、固定奖励与任选隔离、未知状态阻断、写入顺序/回读与失败即停 |
 | `tests/test_aoqi_formation.py` | 阵型方案管理接口包装：`2_2_10/2_2_11/2_2_19` 归一化、切换/改名计划、歧义与当前方案阻断、写入回读与敏感名称错误 |
+| `tests/test_aoqi_mail.py` | 邮件/离线附件接口包装：`62_2/62_4/62_3/62_6` 归一化、附件解析与分页、状态未知阻断、领取/已读/删除写入回读与部分领取停止 |
+| `tests/test_aoqi_pet_basic.py` | 精灵基础操作接口包装：治疗费用公式、`2_1_17/27_4/2_1_12/2_1_30/2_1_R` 计划阻断、写入回读与 VIP/周年分支 |
 | `tests/test_aoqi_claim_check.py` | 直接领取候选只读核验与前置判断 |
 | `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定与页面文本断言 |
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
