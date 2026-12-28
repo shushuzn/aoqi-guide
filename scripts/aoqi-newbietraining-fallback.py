@@ -373,31 +373,31 @@ def observe_initial_vigour(
     return out
 
 
-def observe_first_actions(br: dict[str, Any] | None) -> dict[int, dict[Any, dict[str, Any]]]:
-    """按服务端 rl 动作流取每个队伍单位首次出手的类型（普攻/超杀）。
+def _load_replay_gate():
+    path = os.path.join(SIM_DIR, "replay_gate.py")
+    spec = importlib.util.spec_from_file_location("aoqi_replay_gate_for_fallback", path)
+    if spec is None or spec.loader is None:
+        raise FallbackError(f"无法加载 {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
-    用于识别「初始气势 < 100 但首个动作是超杀」的关卡初始回气储备。
+
+def observe_first_actions(br: dict[str, Any] | None) -> dict[int, dict[Any, dict[str, Any]]]:
+    """按服务端主行动序列取每个队伍单位首次出手的类型（普攻/超杀）。
+
+    额外出手/通灵连击/伴随单位的首次动作不代表主行动开场气势；仅取主行动。
+    用于识别「初始气势 < 100 但首次主行动是超杀」的关卡初始回气储备。
     """
     out: dict[int, dict[Any, dict[str, Any]]] = {0: {}, 1: {}}
     if not isinstance(br, dict):
         return out
-    fr = br.get("fr")
-    segs = fr if isinstance(fr, list) else ([fr] if isinstance(fr, dict) else [])
-    for seg in segs:
-        if not isinstance(seg, dict):
+    for action in _load_replay_gate().extract_main_actions(br):
+        side = 0 if action.get("side") == "A" else 1
+        uid = action.get("uid")
+        if uid is None or uid in out[side]:
             continue
-        for a in seg.get("rl") or []:
-            if not isinstance(a, dict):
-                continue
-            cti, cci, si = a.get("cti"), a.get("cci"), a.get("si")
-            if cti not in (0, 1) or cci is None or si is None:
-                continue
-            if cci in out[cti]:
-                continue
-            out[cti][cci] = {
-                "kind": "super" if str(si).startswith("2") else "normal",
-                "pr": a.get("pr"),
-            }
+        out[side][uid] = {"kind": action.get("kind"), "pr": action.get("pr")}
     return out
 
 

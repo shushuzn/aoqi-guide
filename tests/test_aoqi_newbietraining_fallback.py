@@ -141,6 +141,20 @@ def test_name_map_prefers_non_enemy_and_opening_super_flag():
     print("  ok  同名模型优先非敌方版本与低气势首动超杀回气储备")
 
 
+def test_observe_first_actions_uses_main_actions_only():
+    mod = load_mod()
+    br = sample_raw_br()
+    br["fr"] = [{"rl": [
+        {"pr": 1, "cti": 1, "cci": 100003, "si": 206953, "seqb": [100002, 100003]},
+        {"pr": 2, "cti": 1, "cci": 100002, "si": 106953, "seqb": [100003]},
+        {"pr": 3, "cti": 1, "cci": 100003, "si": 106953, "seqb": []},
+    ]}]
+    first = mod.observe_first_actions(br)
+    assert first[1][100002]["kind"] == "normal"
+    assert first[1][100003]["kind"] == "normal", "额外的超杀出手不能冒充首次主行动"
+    print("  ok  首次行动只统计主行动（排除额外超杀）")
+
+
 def test_calibrate_existing_stage_and_validation():
     mod = load_mod()
     units, missing = mod.resolve_enemy_models(mod.normalize_enemy_pose(sample_enemy_team()))

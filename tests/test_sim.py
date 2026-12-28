@@ -300,6 +300,7 @@ def main() -> int:
           and b_cell5.used.get("_supers:2", 0) >= 1,
           f"128_super={a_cell0.used.get('_supers:1', 0)} 50_super={b_cell1.used.get('_supers:1', 0)}")
     # 无日志初始气势时沿用星神口径：回气储备消耗 1 层转超杀
+    bc.round = 1
     u_tmp = a_cell0
     u_tmp.flags.pop("初始气势", None)
     u_tmp.flags["回气储备"] = 1
@@ -429,6 +430,19 @@ def main() -> int:
     check("关卡 own_panel_mult 在面板覆盖后、battle_start 光环前生效",
           abs(milkm.max_hp - (673639 * 1.5 * 2 + 50000)) < 1,
           f"maxHp={milkm.max_hp}")
+
+    # 标准被动：大回合开始恢复满气势（第1大回合除外）→ 首次主行动在 round>=2 也超杀
+    bv = Battle(rules, {"rule": {"turn_mode": "cycle"},
+                        "own_initial_vigour": {"319314": 130}},
+                [(2, "319314")], [(0, "321760")])
+    lz = [u for u in bv.by_side["A"] if u.sid == "319314"][0]
+    bv.round = 1
+    k1 = bv._opening_turn_kind(lz)
+    bv.round = 2
+    k2 = bv._opening_turn_kind(lz)
+    check("标准被动大回合回满气势: 神攻130第1回合普攻、第2回合起超杀",
+          lz.round_start_full_vigour and k1 == "normal" and k2 == "super",
+          f"r1={k1} r2={k2} flag={lz.round_start_full_vigour}")
 
     # 首次死亡但被自身死亡复生立即救回：仍触发通灵师首次死亡回魂 +2
     bfd = Battle(rules, {}, [(0, "318792"), (1, "319844")], [(4, "321760")])

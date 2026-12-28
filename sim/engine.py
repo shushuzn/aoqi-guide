@@ -92,8 +92,16 @@ def _passive_flags_from_skills(skills: list) -> dict:
     text = "\n".join(str(sk.get("effect") or "") for sk in skills or [])
     implicit = "拥有[灵初被动]" in text
     full_clause = "免疫初级负面效果、控制技，受到的非直接伤害降为0" in text
+    recover_vigour = any(
+        key in text for key in (
+            "大回合开始时自身恢复满气势",
+            "大回合开始时恢复满气势",
+            "大回合开始恢复满气势",
+        )
+    )
     return {
         "standard_passive": bool(implicit or full_clause),
+        "round_start_full_vigour": bool(recover_vigour),
         "primary_negative_immune": bool(implicit or "免疫初级负面效果" in text),
         "control_immune": bool(implicit or "免疫控制技" in text
                                or "免疫初级负面效果、控制技" in text),
@@ -187,6 +195,7 @@ class Unit:
     in_trans_turn: bool = False
     # 共享被动（由 load_models 从官方原文固定条款识别）
     standard_passive: bool = False
+    round_start_full_vigour: bool = False
     primary_negative_immune: bool = False
     control_immune: bool = False
     non_direct_immune: bool = False
@@ -398,6 +407,7 @@ class Battle:
             uid=self._uid, sid=sid, side=side, cell=cell, name=spec["name"],
             attr=attr, role=spec["role"], power=spec.get("power", 0), st=st,
             standard_passive=bool(pf.get("standard_passive")),
+            round_start_full_vigour=bool(pf.get("round_start_full_vigour")),
             primary_negative_immune=bool(pf.get("primary_negative_immune")),
             control_immune=bool(pf.get("control_immune")),
             non_direct_immune=bool(pf.get("non_direct_immune")),
@@ -2248,8 +2258,14 @@ class Battle:
 
     # ---------------- 回合 ----------------
     def _opening_turn_kind(self, u: Unit) -> str:
-        """首次行动的气势判定：服务端日志实际气势优先，其次星神开局势能/回气储备。"""
+        """首次行动的气势判定：服务端日志实际气势优先，其次星神开局势能/回气储备。
+
+        标准被动/原文含「大回合开始时（自身）恢复满气势（第 1 大回合除外）」的精灵，
+        从第 2 大回合起即使首次主行动也按满气势超杀。
+        """
         need = 150 if "神攻" in u.role else 100
+        if self.round >= 2 and u.round_start_full_vigour:
+            return "super"
         if u.flags.get("初始气势") is not None:
             if int(u.flags["初始气势"]) >= need:
                 return "super"
