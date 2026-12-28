@@ -6,6 +6,8 @@
 make test
 ```
 
+`make test` 通过 `scripts/run_tests.py` 并行运行 `Makefile` 中登记的各个测试文件（每个文件仍是独立 Python 进程）；需要限制并发时可执行 `python3 scripts/run_tests.py -j 4 tests/test_aoqi_cultivate.py`。
+
 单独运行任意测试：
 
 ```sh

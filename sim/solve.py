@@ -1245,16 +1245,25 @@ def main(argv=None):
         n_jobs = max(1, min(int(args.seed_jobs) if args.seed_jobs and args.seed_jobs > 0
                             else min(4, len(seed_tasks)), len(seed_tasks)))
         per_result: dict[int, list[dict]] = {idx: [] for idx in range(sweep_top)}
+        ctx = None
+        if n_jobs > 1 and len(seed_tasks) > 1:
+            try:
+                ctx = multiprocessing.get_context("fork")
+            except ValueError:
+                ctx = None
+            if ctx is not None:
+                for payload in seed_tasks:
+                    payload.pop("rules", None)
         if n_jobs <= 1 or len(seed_tasks) <= 1:
             for meta, payload in zip(seed_meta, seed_tasks):
                 res_sd = _seed_sweep_worker(payload)
                 per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
         else:
-            try:
-                ctx = multiprocessing.get_context("fork")
-            except ValueError:
-                ctx = None
-            with concurrent.futures.ProcessPoolExecutor(max_workers=n_jobs, mp_context=ctx) as executor:
+            pool_kwargs = {"max_workers": n_jobs, "mp_context": ctx}
+            if ctx is not None:
+                pool_kwargs["initializer"] = _seed_sweep_init
+                pool_kwargs["initargs"] = (rules,)
+            with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
                 for meta, res_sd in zip(seed_meta, executor.map(_seed_sweep_worker, seed_tasks)):
                     per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
         for idx, r in enumerate(results[:sweep_top]):
@@ -1490,10 +1499,22 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
                   seed=seed).score()
 
 
+_SEED_SWEEP_RULES = None
+
+
+def _seed_sweep_init(rules) -> None:
+    """fork 进程池 initializer：每个 worker 只接收一次规则对象。"""
+    global _SEED_SWEEP_RULES
+    _SEED_SWEEP_RULES = rules
+
+
 def _seed_sweep_worker(payload: dict) -> dict:
     """供多进程池调用的单候选单 seed 复评入口。"""
+    rules = payload.get("rules")
+    if rules is None:
+        rules = _SEED_SWEEP_RULES
     return evaluate_result_with_plans(
-        payload["r"], payload["seed"], payload["rules"], payload["stage"], payload["enemy"],
+        payload["r"], payload["seed"], rules, payload["stage"], payload["enemy"],
         policy=payload["policy"], max_rounds=payload["max_rounds"],
         stargod_space=payload.get("stargod_space"),
         astrolabe_space=payload.get("astrolabe_space"),

@@ -256,6 +256,81 @@ def test_levelup_auto_convert_exp():
     print("  ok  升级经验池不足时自动转换经验果并完成升级")
 
 
+class SinglePetClient:
+    """支持 getMyPetByPetId 单只读取的假客户端。"""
+
+    def __init__(self, pet):
+        self.pet = pet
+        self.calls = []
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args, kwargs))
+        if (service, method) == ("PetDataService", "getMyPetByPetId"):
+            return {"ok": True, "value": dict(self.pet) if int(args[0]) == int(self.pet["id"]) else None}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        return {"ok": False, "error": "unexpected eval"}
+
+
+class BatchMaterialClient:
+    """支持批量 eval 读取余额、逐项 getMaterialById 查询名称的假客户端。"""
+
+    def __init__(self):
+        self.calls = []
+        self.balances = {"8:33": 5000, "4:2078": 63}
+        self.names = {"8:33": "金豆", "4:2078": "聚星精华"}
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args))
+        if method == "getMaterialById":
+            prefix = "8" if service == "MoneyService" else "4"
+            mid = int(args[0])
+            return {"ok": True, "value": {"id": mid, "name": self.names.get(f"{prefix}:{mid}", "")}}
+        raise AssertionError(f"不应逐项调用余额接口：{service}.{method}")
+
+    def eval(self, js):
+        import json as _json
+        import re
+        m = re.search(r"const pairs = (\[\[.*?\]\]);", js)
+        pairs = _json.loads(m.group(1))
+        items = {f"{t}:{i}": self.balances.get(f"{t}:{i}", 0) for t, i in pairs}
+        return {"ok": True, "items": items, "errors": []}
+
+
+def test_read_pet_uses_single_pet_api_without_list_fallback():
+    mod = load_mod()
+    c = SinglePetClient({"id": 9, "level": 3})
+    pet = mod.read_pet(c, 9)
+    assert pet["level"] == 3
+    assert [(s, m) for s, m, _, _ in c.calls] == [("PetDataService", "getMyPetByPetId")]
+    assert mod.read_pet(c, 10) is None
+    assert len(c.calls) == 2
+    print("  ok  read_pet 优先单只读取，不存在时直接返回 None")
+
+
+def test_read_pet_falls_back_when_single_api_unavailable():
+    mod = load_mod()
+    c = FakeClient(pet={"id": 9, "level": 2})
+    pet = mod.read_pet(c, 9)
+    assert pet["level"] == 2
+    assert ("PetDataService", "getMyPets") in [(s, m) for s, m, _, _ in c.calls]
+    print("  ok  read_pet 单只接口不可用时回退整包读取")
+
+
+def test_read_materials_batches_quantities_and_caches_names():
+    mod = load_mod()
+    c = BatchMaterialClient()
+    balances, names = mod.read_materials(c, [(8, 33), (4, 2078), (4, 2078)])
+    assert balances == {"8:33": 5000, "4:2078": 63}
+    assert names == {"8:33": "金豆", "4:2078": "聚星精华"}
+    assert [m for _, m, _ in c.calls] == ["getMaterialById", "getMaterialById"]
+    second_balances, second_names = mod.read_materials(c, [(4, 2078)], timeout_ms=1)
+    assert second_balances == {"4:2078": 63} and second_names == {"4:2078": "聚星精华"}
+    assert len(c.calls) == 2
+    print("  ok  read_materials 单次批量读余额并在进程内缓存材料名")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -276,6 +351,9 @@ def main():
     test_exp_convert_preview_apply_and_readback()
     test_exp_convert_read_failure_not_zero()
     test_levelup_auto_convert_exp()
+    test_read_pet_uses_single_pet_api_without_list_fallback()
+    test_read_pet_falls_back_when_single_api_unavailable()
+    test_read_materials_batches_quantities_and_caches_names()
     print("全部通过 ✓")
 
 

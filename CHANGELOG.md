@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### 账号与活动工具链
+- 培养读取层批量化：`scripts/aoqi-cultivate.py` 的 `read_pet` 优先调用 `PetDataService.getMyPetByPetId` 单只读取（异常或返回不匹配时回退 `getMyPets` 整包），新增 `read_materials / read_plan_materials` 通过一次 `eval` 批量读取货币与道具材料数量并缓存名称（type 4/8 批量，type 24 走源兽库存批量，失败逐项回退），6 个培养任务的写前/写后循环统一改用批量读取。
+- 自动培养同轮状态与预检：`scripts/aoqi-cultivate-pareto-auto.py` 按动作 `delta` 扣减同轮本地余额（`materials` 的 `8:1/8:2/8:33`、`4:<id>`、`starItemBalance`、`goldBalance`）且不改写传入状态，星神/星轮/元魂/专精/装备/天赋循环每次迭代重新校验余额；新增星轮聚星石/聚星精华（`2076`/`2078`）同时为 0 跳过点亮与星迹未全部点亮跳过突破的预检；星轮点亮按 `delta.lightedCount` 更新本地快照后同轮继续判断突破；阻断缓存条目记录 `kind=permanent|resource`（`aoqi-cultivate-blocked-cache/2`，余额指纹仅失效 `resource`），多轮第二轮起按上轮写入精灵优先重排前沿，apply 模式零写入轮写入 `stopReasons` 明细；`compact_result` 的 `planSummary` 去掉重复字段。
+
+### 模拟与回放校准
+- `sim/solve.py` 多 seed 复评与 `sim/confirm.py` 多 seed 确认的 fork 进程池改用 initializer 每个 worker 只传一次 `rules`，任务 payload 不再逐项携带规则对象；顺序与非 fork 路径仍在任务内传 `rules`。
+
+### 工程与测试
+- 新增 `scripts/run_tests.py` 并行测试 runner：每个 `tests/test_*.py` 仍为独立 Python 进程，默认按 CPU 并行并输出逐文件耗时、失败输出与通过数汇总；`Makefile` 的 `test` 目标改为调用该 runner 并保留完整测试清单，`tests/README.md` 与 `skills/aoqi-guide/references/scripts-index.md` 同步登记，`tests/test_check_repo_hygiene.py` 新增 runner 通过/失败汇总回归测试。
+- 补充培养读取层与自动培养新回归测试：单只读取及回退、批量材料与名称缓存、同轮余额 delta、星轮 2076/2078 与星迹未全亮预检、点亮后同轮突破、阻断缓存永久态与资源不足区分、优先精灵排序、零写入 `stopReasons` 与阻断 `kind` 持久化。
+
 ## [0.1.0] - 2026-12-29
 
 ### 模拟与回放校准

@@ -84,6 +84,7 @@
 | `scripts/archive_spirits.py` | 离线归档/导出 | 图鉴存档与头像指纹的抓取/构建脚本 | 手工归档工具（无独立离线测试） |
 | `scripts/check_data.py` | 校验门禁 | 校验仓库内 JSON 数据、静态站点引用、图鉴数据一致性与技能契约；已纳入 `make check` | `make data-check` |
 | `scripts/check_repo_hygiene.py` | 校验门禁 | 仓库卫生与项目管理门禁：禁止跟踪账号凭据/本地缓存/运行结果文件，检查冲突标记、必需文档、脚本索引、CI 与 `.gitignore`；已纳入 `make check` | `tests/test_check_repo_hygiene.py` |
+| `scripts/run_tests.py` | 校验门禁 | 并行运行 `tests/test_*.py` 的测试 runner：保持每个测试独立 Python 进程，按文件输出耗时、失败输出与通过数汇总；由 `make test` 调用 | `tests/test_check_repo_hygiene.py` |
 | `scripts/export_modeled.py` | 离线归档/导出 | 从 `sim/models/` 导出已建模 id 列表 `docs/data/modeled-sids.json` | `make data-check` |
 | `scripts/fetch_h5_evo_config.py` | 离线归档/导出 | 从官方 H5 静态配置 `config/pet/petevoconfig.json` 与 `petdictionarydata.json.aqz` 生成 `docs/data/pet-evo-config.json`（归档 evoType 2/3 的前置形态 raceId/名称、`cmdEvoId`（作 `1022_1` 的 `evi`）与“仅进化/新获得或进化”类型），支持 `--config` / `--dictionary` 离线重建 | 手工归档工具（输出由 `check_data.py` 校验） |
 | `scripts/fetch_h5_pet.py` | 离线归档/导出 | 官方精灵图鉴/头图归档抓取脚本（手工执行） | 手工归档工具（无独立离线测试） |

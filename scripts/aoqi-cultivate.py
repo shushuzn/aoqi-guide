@@ -380,10 +380,22 @@ def run_exp_convert_task(client, target_gain: int | None, apply: bool,
 
 
 def read_pet(client, pet_id: int, timeout_ms: int = 20000) -> dict | None:
+    """优先用 getMyPetByPetId 单只读取，页面或客户端不支持时回退 getMyPets 整包读取。"""
+    pid = int(pet_id)
+    try:
+        res = client.call("PetDataService", "getMyPetByPetId", pid, timeout_ms=timeout_ms)
+    except Exception:
+        res = None
+    if isinstance(res, dict) and res.get("ok"):
+        pet = res.get("value")
+        if pet is None:
+            return None
+        if isinstance(pet, dict) and int(pet.get("id") or 0) == pid:
+            return pet
     res = _call_ok(client, "PetDataService", "getMyPets", 0, False, timeout_ms=timeout_ms)
     pets = res.get("value") or []
     for p in pets:
-        if int(p.get("id") or 0) == int(pet_id):
+        if int(p.get("id") or 0) == pid:
             return p
     return None
 
@@ -1328,31 +1340,78 @@ def read_trace_define(client, define_id: int, timeout_ms: int = 20000) -> dict:
     return value
 
 
-def read_material(client, mtype: int, mid: int, timeout_ms: int = 20000,
-                  inventory: list[dict] | None = None) -> tuple[int, str]:
+_MATERIAL_NAME_CACHE: dict[tuple[int, int], str] = {}
+
+
+def _batch_read_material_quantities(client, pairs: list[tuple[int, int]],
+                                    timeout_ms: int = 20000) -> dict[str, int]:
+    """单次页面调用批量读取金币/道具余额；页面不支持时返回空字典由调用方回退逐项读取。"""
+    uniq: list[list[int]] = []
+    seen = set()
+    for mtype, mid in pairs:
+        key = f"{int(mtype)}:{int(mid)}"
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append([int(mtype), int(mid)])
+    if not uniq:
+        return {}
+    js = f"""() => {{
+      const pairs = {json.dumps(uniq)};
+      const A = window.AQLib;
+      const sc = A && A.ServiceContainer;
+      if (!sc) return {{ok: false, error: 'AQLib 未就绪', items: {{}}}};
+      const items = {{}};
+      const errors = [];
+      const svcCache = {{}};
+      const getSvc = (name) => {{
+        if (!svcCache[name]) svcCache[name] = sc.getService(name);
+        return svcCache[name];
+      }};
+      for (const [mtype, mid] of pairs) {{
+        try {{
+          const svc = getSvc(mtype === 8 ? 'MoneyService' : 'ItemService');
+          const raw = mtype === 8 ? svc.getMoneyByMoneytpye(mid) : svc.getMyItemQuantityById(mid);
+          const n = Number(raw);
+          if (!Number.isFinite(n)) throw new Error('bad value');
+          items[mtype + ':' + mid] = n;
+        }} catch (e) {{
+          errors.push(mtype + ':' + mid + ':' + String((e && e.message) || e));
+        }}
+      }}
+      return {{ok: errors.length === 0, items: items, errors: errors}};
+    }}"""
+    try:
+        res = client.eval(js)
+    except Exception:
+        return {}
+    if not isinstance(res, dict):
+        return {}
+    raw_items = res.get("items")
+    if not isinstance(raw_items, dict):
+        return {}
+    out: dict[str, int] = {}
+    for key, val in raw_items.items():
+        try:
+            out[str(key)] = int(val)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _read_material_name(client, mtype: int, mid: int, timeout_ms: int = 20000) -> str:
+    """读取材料名称并在进程内缓存；静态名称不需要每次写前/写后重复查询。"""
+    cache_key = (int(mtype), int(mid))
+    if cache_key in _MATERIAL_NAME_CACHE:
+        return _MATERIAL_NAME_CACHE[cache_key]
     if int(mtype) == 8:
-        service, qty_method = "MoneyService", "getMoneyByMoneytpye"
+        service = "MoneyService"
     elif int(mtype) == 4:
-        service, qty_method = "ItemService", "getMyItemQuantityById"
+        service = "ItemService"
     elif int(mtype) == 24:
         service = "Equipment4PetItemService"
-        items = inventory if inventory is not None else read_source_inventory(client, [int(mid)], timeout_ms=timeout_ms)
-        value = sum(1 for it in items if int(it.get("defineId") or 0) == int(mid))
-        name = ""
-        try:
-            info = _call_ok(client, service, "getMaterialById", int(mid), timeout_ms=timeout_ms)
-            info_value = info.get("value")
-            if isinstance(info_value, dict):
-                name = str(info_value.get("name") or "")
-        except Exception:
-            name = ""
-        return int(value), name
     else:
         raise RuntimeError(f"不支持的材料类型：{mtype}")
-    res = _call_ok(client, service, qty_method, int(mid), timeout_ms=timeout_ms)
-    value = res.get("value")
-    if value is None:
-        raise RuntimeError(f"无法读取材料 {mtype}:{mid} 余额")
     name = ""
     try:
         info = _call_ok(client, service, "getMaterialById", int(mid), timeout_ms=timeout_ms)
@@ -1361,7 +1420,75 @@ def read_material(client, mtype: int, mid: int, timeout_ms: int = 20000,
             name = str(info_value.get("name") or "")
     except Exception:
         name = ""
-    return int(value), name
+    if name:
+        _MATERIAL_NAME_CACHE[cache_key] = name
+    return name
+
+
+def read_materials(client, specs, timeout_ms: int = 20000,
+                   inventory: list[dict] | None = None) -> tuple[dict[str, int], dict[str, str]]:
+    """批量读取材料余额与名称，返回 (balances, names)；键均为 "type:id"。"""
+    pairs: list[tuple[int, int]] = []
+    seen = set()
+    for item in specs or []:
+        if isinstance(item, dict):
+            mtype, mid = int(item.get("type") or 0), int(item.get("id") or 0)
+        else:
+            mtype, mid = int(item[0]), int(item[1])
+        if mtype not in (4, 8, 24):
+            raise RuntimeError(f"不支持的材料类型：{mtype}")
+        key = f"{mtype}:{mid}"
+        if key in seen:
+            continue
+        seen.add(key)
+        pairs.append((mtype, mid))
+    balances: dict[str, int] = {}
+    money_pairs = [(t, i) for t, i in pairs if t in (4, 8)]
+    if money_pairs:
+        batch = _batch_read_material_quantities(client, money_pairs, timeout_ms=timeout_ms)
+        for mtype, mid in money_pairs:
+            key = f"{mtype}:{mid}"
+            if key in batch:
+                balances[key] = int(batch[key])
+                continue
+            service, qty_method = (("MoneyService", "getMoneyByMoneytpye") if mtype == 8
+                                   else ("ItemService", "getMyItemQuantityById"))
+            res = _call_ok(client, service, qty_method, int(mid), timeout_ms=timeout_ms)
+            value = res.get("value")
+            if value is None:
+                raise RuntimeError(f"无法读取材料 {mtype}:{mid} 余额")
+            balances[key] = int(value)
+    source_ids = [mid for mtype, mid in pairs if mtype == 24]
+    if source_ids:
+        items = inventory if inventory is not None else read_source_inventory(
+            client, source_ids, timeout_ms=timeout_ms)
+        for mid in source_ids:
+            balances[f"24:{mid}"] = sum(1 for it in items if int(it.get("defineId") or 0) == int(mid))
+    names: dict[str, str] = {}
+    for mtype, mid in pairs:
+        name = _read_material_name(client, mtype, mid, timeout_ms=timeout_ms)
+        if name:
+            names[f"{mtype}:{mid}"] = name
+    return balances, names
+
+
+def read_plan_materials(client, materials: list[dict], timeout_ms: int = 20000,
+                        inventory: list[dict] | None = None) -> dict[str, int]:
+    """按 plan['materials'] 批量读取当前余额，返回 key -> 余额。"""
+    specs = [(int(m.get("type") or 0), int(m.get("id") or 0)) for m in (materials or [])]
+    balances, _ = read_materials(client, specs, timeout_ms=timeout_ms, inventory=inventory)
+    out: dict[str, int] = {}
+    for mat in materials or []:
+        key = str(mat.get("key") or f"{int(mat.get('type') or 0)}:{int(mat.get('id') or 0)}")
+        out[key] = int(balances.get(key) or 0)
+    return out
+
+
+def read_material(client, mtype: int, mid: int, timeout_ms: int = 20000,
+                  inventory: list[dict] | None = None) -> tuple[int, str]:
+    balances, names = read_materials(client, [(mtype, mid)], timeout_ms=timeout_ms, inventory=inventory)
+    key = f"{int(mtype)}:{int(mid)}"
+    return int(balances.get(key) or 0), str(names.get(key) or "")
 
 
 def starwheel_reject_reason(params: dict) -> str:
@@ -1601,15 +1728,8 @@ def run_starwheel_breakthrough_task(client, pet_id: int, apply: bool,
         return out
     costs = (pet_before.get("dictData") or {}).get("astrolabeBreakCosts") or []
     cost_items = parse_light_up_cost({"lightUpCostMaterials": [x for x in costs if x]}) if isinstance(costs, list) else []
-    balances, names = {}, {}
-    for mtype, mid, _need in cost_items:
-        key = f"{mtype}:{mid}"
-        if key in balances:
-            continue
-        qty, name = read_material(client, mtype, mid, timeout_ms=timeout_ms)
-        balances[key] = qty
-        if name:
-            names[key] = name
+    cost_specs = [(mtype, mid) for mtype, mid, _need in cost_items]
+    balances, names = read_materials(client, cost_specs, timeout_ms=timeout_ms)
     plan = make_starwheel_breakthrough_plan(pet_before, balances, names)
     out["plan"] = plan
     if not plan["feasible"]:
@@ -1632,8 +1752,9 @@ def run_starwheel_breakthrough_task(client, pet_id: int, apply: bool,
         return out
     after_mats = []
     mat_deltas = {}
+    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
-        qty_after, _ = read_material(client, int(mat["type"]), int(mat["id"]), timeout_ms=timeout_ms)
+        qty_after = int(after_balances.get(mat["key"]) or 0)
         after_mats.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
         mat_deltas[mat["key"]] = int(qty_after) - int(mat["balanceBefore"])
         if int(qty_after) > int(mat["balanceBefore"]) - int(mat["need"]):
@@ -1680,16 +1801,8 @@ def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool
     define_id = int(slot.get("defineId") or 0)
     define = read_trace_define(client, define_id, timeout_ms=timeout_ms)
     cost_items = parse_light_up_cost(define)
-    balances = {}
-    names = {}
-    for mtype, mid, _need in cost_items:
-        key = f"{mtype}:{mid}"
-        if key in balances:
-            continue
-        qty, name = read_material(client, mtype, mid, timeout_ms=timeout_ms)
-        balances[key] = qty
-        if name:
-            names[key] = name
+    cost_specs = [(mtype, mid) for mtype, mid, _need in cost_items]
+    balances, names = read_materials(client, cost_specs, timeout_ms=timeout_ms)
     plan = make_starwheel_plan(pet_before, chain_index, balances, {define_id: define}, names)
     out["plan"] = plan
     if not plan["feasible"]:
@@ -1719,8 +1832,9 @@ def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool
     target_after = slots_after[plan["chainSlotIndex"]] if plan["chainSlotIndex"] < len(slots_after) else {}
     after_materials = []
     material_deltas = {}
+    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
-        qty_after, _ = read_material(client, mat["type"], mat["id"], timeout_ms=timeout_ms)
+        qty_after = int(after_balances.get(mat["key"]) or 0)
         after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
         material_deltas[mat["key"]] = int(qty_after) - int(mat["balanceBefore"])
         if int(qty_after) > int(mat["balanceBefore"]) - int(mat["need"]):
@@ -1963,16 +2077,8 @@ def run_source_task(client, pet_id: int, part: str, mode: str, apply: bool,
     specs = aggregate_source_cost(cost_materials)
     source_define_ids = sorted({int(sp["id"]) for sp in specs if int(sp["type"]) == 24})
     inventory = read_source_inventory(client, source_define_ids, timeout_ms=timeout_ms) if source_define_ids else []
-    balances = {}
-    names = {}
-    for sp in specs:
-        key = sp["key"]
-        qty, name = read_material(client, int(sp["type"]), int(sp["id"]),
-                                  timeout_ms=timeout_ms,
-                                  inventory=inventory if int(sp["type"]) == 24 else None)
-        balances[key] = qty
-        if name:
-            names[key] = name
+    balances, names = read_materials(client, specs, timeout_ms=timeout_ms,
+                                     inventory=inventory if source_define_ids else None)
     plan = make_source_plan(pet_before, part, mode, cost_materials, balances, names, inventory)
     out["plan"] = plan
     if not plan["feasible"]:
@@ -2012,10 +2118,10 @@ def run_source_task(client, pet_id: int, part: str, mode: str, apply: bool,
 
     after_materials = []
     material_deltas = {}
+    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms,
+                                         inventory=inventory_after)
     for mat in plan["materials"]:
-        qty_after, _ = read_material(client, int(mat["type"]), int(mat["id"]),
-                                     timeout_ms=timeout_ms,
-                                     inventory=inventory_after if int(mat["type"]) == 24 else None)
+        qty_after = int(after_balances.get(mat["key"]) or 0)
         after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
         material_deltas[mat["key"]] = int(qty_after) - int(mat["balanceBefore"])
         if int(qty_after) > int(mat["balanceBefore"]) - int(mat["need"]):
@@ -2329,16 +2435,8 @@ def run_badge_task(client, pet_id: int, slot_index: int, action: str, apply: boo
         out["errors"].extend(out["plan"].get("errors") or [action_error])
         return out
     cost_items = parse_badge_cost_strings(meta.get("costStrings") or [])
-    balances = {}
-    names = {}
-    for mtype, mid, _need in cost_items:
-        key = f"{mtype}:{mid}"
-        if key in balances:
-            continue
-        qty, name = read_material(client, mtype, mid, timeout_ms=timeout_ms)
-        balances[key] = qty
-        if name:
-            names[key] = name
+    cost_specs = [(mtype, mid) for mtype, mid, _need in cost_items]
+    balances, names = read_materials(client, cost_specs, timeout_ms=timeout_ms)
     plan = make_badge_plan(pet_before, slot_index, action, defines, balances, names)
     out["plan"] = plan
     if not plan["feasible"]:
@@ -2368,8 +2466,9 @@ def run_badge_task(client, pet_id: int, slot_index: int, action: str, apply: boo
         out["errors"].append(after_slot_error)
     after_materials = []
     material_deltas = {}
+    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
-        qty_after, _ = read_material(client, int(mat["type"]), int(mat["id"]), timeout_ms=timeout_ms)
+        qty_after = int(after_balances.get(mat["key"]) or 0)
         after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
         material_deltas[mat["key"]] = int(qty_after) - int(mat["balanceBefore"])
         if int(qty_after) > int(mat["balanceBefore"]) - int(mat["need"]):
@@ -2656,16 +2755,8 @@ def run_proficient_task(client, pet_id: int, action: str, mode: str,
         config = read_proficient_config(client, config_id)
     draft = make_proficient_plan(pet_before, action, mode, proficient_id, keep_level,
                                  config, candidates, {}, {})
-    balances = {}
-    names = {}
-    for mat in draft.get("materials") or []:
-        key = mat["key"]
-        if key in balances:
-            continue
-        qty, name = read_material(client, int(mat["type"]), int(mat["id"]), timeout_ms=timeout_ms)
-        balances[key] = qty
-        if name:
-            names[key] = name
+    draft_specs = [(int(m.get("type") or 0), int(m.get("id") or 0)) for m in draft.get("materials") or []]
+    balances, names = read_materials(client, draft_specs, timeout_ms=timeout_ms)
     plan = make_proficient_plan(pet_before, action, mode, proficient_id, keep_level,
                                 config, candidates, balances, names)
     out["plan"] = plan
@@ -2696,8 +2787,9 @@ def run_proficient_task(client, pet_id: int, action: str, mode: str,
         return out
     after_materials = []
     material_deltas = {}
+    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
-        qty_after, _ = read_material(client, int(mat["type"]), int(mat["id"]), timeout_ms=timeout_ms)
+        qty_after = int(after_balances.get(mat["key"]) or 0)
         after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
         material_deltas[mat["key"]] = int(qty_after) - int(mat["balanceBefore"])
         if int(qty_after) > int(mat["balanceBefore"]) - int(mat["need"]):
@@ -3301,16 +3393,8 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
     draft = make_equipment_plan(pet_before, slot, action, info, level, inventory, rows, {}, {},
                                absorb_specs=absorb_specs, provide_rows_map=provide_rows_map,
                                material_infos=material_infos)
-    balances = {}
-    names = {}
-    for mat in draft.get("materials") or []:
-        key = mat["key"]
-        if key in balances:
-            continue
-        qty, name = read_material(client, int(mat["type"]), int(mat["id"]), timeout_ms=timeout_ms)
-        balances[key] = qty
-        if name:
-            names[key] = name
+    draft_specs = [(int(m.get("type") or 0), int(m.get("id") or 0)) for m in draft.get("materials") or []]
+    balances, names = read_materials(client, draft_specs, timeout_ms=timeout_ms)
     plan = make_equipment_plan(pet_before, slot, action, info, level, inventory, rows, balances, names,
                                absorb_specs=absorb_specs, provide_rows_map=provide_rows_map,
                                material_infos=material_infos)
@@ -3350,8 +3434,9 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
         return out
     after_materials = []
     material_deltas = {}
+    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
-        qty_after, _ = read_material(client, int(mat["type"]), int(mat["id"]), timeout_ms=timeout_ms)
+        qty_after = int(after_balances.get(mat["key"]) or 0)
         after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
         material_deltas[mat["key"]] = int(qty_after) - int(mat["balanceBefore"])
         if int(qty_after) > int(mat["balanceBefore"]) - int(mat["need"]):

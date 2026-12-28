@@ -69,7 +69,7 @@ def compact_result(op: str, pet_id: int, res: dict) -> dict:
         "errors": list(res.get("errors") or []),
         "planSummary": {
             k: plan.get(k) for k in (
-                "targetLevel", "goldCost", "slot", "chain", "targetStage", "targetLevel",
+                "targetLevel", "goldCost", "slot", "chain", "targetStage",
                 "badgeAction", "proficientId", "proficientName", "action", "mode",
                 "starwheelAction", "twinkleChains", "targetEquipment", "materials",
             ) if k in plan
@@ -264,6 +264,37 @@ def _balance_value(balances: dict | None, key: str, item_id: int | None = None):
         return None
 
 
+def _apply_balance_delta(balances: dict | None, delta: dict | None) -> None:
+    """按动作 delta 扣减同轮内的本地余额快照，避免后续槽位/循环继续按旧余额探测。"""
+    if not isinstance(balances, dict) or not isinstance(delta, dict):
+        return
+    field_by_money = {1: "gold", 2: "diamond", 33: "goldBean"}
+
+    def add_item(mid: int, change: int) -> None:
+        items = balances.get("items")
+        if isinstance(items, dict) and items.get(str(mid)) is not None:
+            items[str(mid)] = max(0, int(items[str(mid)]) + int(change))
+
+    mats = delta.get("materials")
+    if isinstance(mats, dict):
+        for key, change in mats.items():
+            try:
+                mtype, mid = (int(x) for x in str(key).split(":", 1))
+                val = int(change)
+            except (TypeError, ValueError):
+                continue
+            if mtype == 8:
+                field = field_by_money.get(mid)
+                if field and balances.get(field) is not None:
+                    balances[field] = max(0, int(balances[field]) + val)
+            elif mtype == 4:
+                add_item(mid, val)
+    if delta.get("starItemBalance") is not None:
+        add_item(90, int(delta["starItemBalance"]))
+    if delta.get("goldBalance") is not None and balances.get("gold") is not None:
+        balances["gold"] = max(0, int(balances["gold"]) + int(delta["goldBalance"]))
+
+
 def _talent_gold_cost(level) -> int:
     costs = (1000, 2500, 5000, 10000, 15000, 20000)
     try:
@@ -319,30 +350,40 @@ def _empty_equipment_slots(raw_pet: dict) -> list[int]:
     return out
 
 
-CACHEABLE_BLOCK_MARKERS = (
-    "不足", "已满级", "已觉醒", "已满", "满星", "已突破", "已获得", "无觉醒效果",
+PERMANENT_BLOCK_MARKERS = (
+    "已满级", "已觉醒", "已满", "满星", "已突破", "已获得", "无觉醒效果",
     "已满阶", "已达上限", "已疲惫", "不能再进行", "不需要",
 )
+RESOURCE_BLOCK_MARKER = "不足"
+CACHEABLE_BLOCK_MARKERS = (RESOURCE_BLOCK_MARKER,) + PERMANENT_BLOCK_MARKERS
 TRANSIENT_ERROR_MARKERS = (
     "超时", "timeout", "异常", "回读不一致", "未就绪", "限频", "无响应",
     "找不到", "通信", "timeout",
 )
 
 
-def is_cacheable_block_error(errors) -> bool:
-    """判断失败是否为“本次会话内不会自行恢复”的阻断，用于跨轮跳过重复探测。
+def classify_block_error(errors) -> str | None:
+    """把可缓存失败分为 permanent（已满级等状态）与 resource（材料不足）；不可缓存返回 None。
 
-    只缓存材料不足、已满级/已觉醒/今日上限等持久阻断；超时、异常、回读不一致和
-    “星迹未点亮”这类可能随本轮其他培养动作变化的阻断不缓存。
+    超时、异常、回读不一致和“星迹未点亮”这类可能随本轮其他培养动作变化的阻断不缓存。
     """
     text = "；".join(str(x) for x in (errors or []) if x)
     if not text:
-        return False
+        return None
     if any(m in text for m in TRANSIENT_ERROR_MARKERS):
-        return False
+        return None
     if "星迹" in text:
-        return False
-    return any(m in text for m in CACHEABLE_BLOCK_MARKERS)
+        return None
+    if RESOURCE_BLOCK_MARKER in text:
+        return "resource"
+    if any(m in text for m in PERMANENT_BLOCK_MARKERS):
+        return "permanent"
+    return None
+
+
+def is_cacheable_block_error(errors) -> bool:
+    """判断失败是否为“本次会话内不会自行恢复”的阻断，用于跨轮跳过重复探测。"""
+    return classify_block_error(errors) is not None
 
 
 def stargod_slots_from_snapshot(raw_pet: dict, cult) -> list[int] | None:
@@ -446,8 +487,12 @@ def load_blocked_cache(path: str | None, ttl_hours: float = DEFAULT_BLOCKED_CACH
         reason = str(entry.get("reason") or "")
         if not reason:
             continue
+        kind = str(entry.get("kind") or "resource")
+        if kind not in ("permanent", "resource"):
+            kind = "resource"
         cache[str(key)] = reason
-        meta[str(key)] = {"savedAt": saved, "balanceHash": str(entry.get("balanceHash") or "")}
+        meta[str(key)] = {"savedAt": saved, "balanceHash": str(entry.get("balanceHash") or ""),
+                          "kind": kind}
     return cache, meta
 
 
@@ -461,14 +506,15 @@ def save_blocked_cache(path: str | None, cache: dict[str, str], meta: dict) -> N
             "reason": str(reason),
             "savedAt": float(m.get("savedAt") or time.time()),
             "balanceHash": str(m.get("balanceHash") or ""),
+            "kind": str(m.get("kind") or "resource"),
         }
-    write_json_atomic(path, {"schema": "aoqi-cultivate-blocked-cache/1", "entries": entries})
+    write_json_atomic(path, {"schema": "aoqi-cultivate-blocked-cache/2", "entries": entries})
 
 
 def filter_blocked_cache(cache: dict[str, str], meta: dict, balance_hash: str,
                          ttl_hours: float = DEFAULT_BLOCKED_CACHE_TTL_HOURS,
                          now: float | None = None) -> dict[str, str]:
-    """过期或扫描余额指纹变化的阻断项失效，避免材料变化后仍跳过。"""
+    """过期阻断项失效；资源阻断在扫描余额指纹变化时失效，永久阻断只受 TTL 约束。"""
     now = time.time() if now is None else float(now)
     out: dict[str, str] = {}
     for key, reason in (cache or {}).items():
@@ -476,9 +522,10 @@ def filter_blocked_cache(cache: dict[str, str], meta: dict, balance_hash: str,
         saved = float(m.get("savedAt") or 0.0)
         if ttl_hours > 0 and saved > 0 and now - saved > ttl_hours * 3600.0:
             continue
-        old_hash = str(m.get("balanceHash") or "")
-        if balance_hash and old_hash and old_hash != balance_hash:
-            continue
+        if str(m.get("kind") or "resource") != "permanent":
+            old_hash = str(m.get("balanceHash") or "")
+            if balance_hash and old_hash and old_hash != balance_hash:
+                continue
         out[key] = reason
     return out
 
@@ -526,6 +573,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
              max_loops_per_op: int = 20, log: list | None = None,
              blocked_cache: dict[str, str] | None = None,
              pet_ids: list[int] | None = None,
+             priority_pet_ids: list[int] | None = None,
+             blocked_kinds: dict[str, str] | None = None,
              pet_action_cap: int = 0,
              progress=None, should_stop=None, on_action=None,
              max_attempts: int = 0) -> dict:
@@ -548,11 +597,19 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         frontier = [by_pid[pid] for pid in wanted]
     else:
         frontier = result.get("priorityFrontier") or result.get("frontier") or []
+    if priority_pet_ids:
+        prio = {int(x): i for i, x in enumerate(priority_pet_ids)}
+        ordered = sorted(enumerate(frontier),
+                         key=lambda pair: (prio.get(int(pair[1].get("petId") or 0), len(prio)), pair[0]))
+        frontier = [rec for _, rec in ordered]
     raw_pets = {
         int(p.get("id") or 0): p for p in state.get("pets") or []
         if isinstance(p, dict) and int(p.get("id") or 0) > 0
     }
-    balances = state.get("balances") if isinstance(state.get("balances"), dict) else {}
+    raw_balances = state.get("balances") if isinstance(state.get("balances"), dict) else {}
+    balances = dict(raw_balances)
+    if isinstance(raw_balances.get("items"), dict):
+        balances["items"] = dict(raw_balances["items"])
     preflight_blocks: list[dict] = []
     preflight_skipped = 0
     pet_caps: dict[int, int] = {}
@@ -623,8 +680,13 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
         actions_log.append(entry)
         if entry["applied"]:
             action_count += 1
+            _apply_balance_delta(balances, entry.get("delta"))
         elif is_cacheable_block_error(entry.get("errors")):
             blocked_cache[key] = str((entry.get("errors") or [""])[0])[:200]
+            if blocked_kinds is not None:
+                kind = classify_block_error(entry.get("errors"))
+                if kind:
+                    blocked_kinds[key] = kind
         if progress:
             progress(entry)
         if on_action:
@@ -769,12 +831,12 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                     except Exception:
                         live_slots = []
                     slots = sorted({int(s.get("index") or 0) for s in live_slots if int(s.get("state") or 0) == 1})
-                star_balance = _balance_value(balances, "", item_id=90)
                 slot_costs = _stargod_step_costs(raw_pet, cult)
                 slot_scores = _stargod_slot_scores(rec)
                 ordered_slots = sorted(slots, key=lambda s: (-float(slot_scores.get(int(s), 0.0) or 0.0), int(s)))
                 for slot in ordered_slots:
                     level, step_cost, full_cost = slot_costs.get(slot, (0, 0, 0))
+                    star_balance = _balance_value(balances, "", item_id=90)
                     if star_balance is not None and step_cost > 0 and star_balance < step_cost:
                         record_preflight("stargod", pid,
                                          f"微灵星元不足：槽 {slot} 升下一级需要 {step_cost}，当前 {star_balance}")
@@ -788,6 +850,11 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                         if e.get("applied"):
                             continue
                     for _ in range(max_loops_per_op):
+                        star_balance = _balance_value(balances, "", item_id=90)
+                        if star_balance is not None and step_cost > 0 and star_balance < step_cost:
+                            record_preflight("stargod", pid,
+                                             f"微灵星元不足：槽 {slot} 升下一级需要 {step_cost}，当前 {star_balance}")
+                            break
                         e = do("stargod", pid, lambda s=slot: cult.run_stargod_task(
                             client, pid, s, "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
                             cache_key=f"stargod:{pid}:{slot}:step")
@@ -798,11 +865,29 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 after_senior = None
                 after_max_twinkle = None
                 starwheel_gold = _balance_value(balances, "goldBean")
-                if "starwheel" in ops and starwheel_gold is not None and starwheel_gold <= 0:
+                sw_2076 = _balance_value(balances, "", item_id=2076)
+                sw_2078 = _balance_value(balances, "", item_id=2078)
+                sw_mats_empty = (sw_2076 is not None and sw_2078 is not None
+                                 and sw_2076 <= 0 and sw_2078 <= 0)
+                sw_gold_empty = starwheel_gold is not None and starwheel_gold <= 0
+                if "starwheel" in ops and sw_gold_empty:
                     record_preflight("starwheel", pid, f"金豆不足：当前 {starwheel_gold}")
-                if ("starwheel" in ops and not (starwheel_gold is not None and starwheel_gold <= 0)) or can_try_breakthrough:
-                    if "starwheel" in ops and not (starwheel_gold is not None and starwheel_gold <= 0):
+                elif "starwheel" in ops and sw_mats_empty:
+                    record_preflight("starwheel", pid,
+                                     f"聚星石与聚星精华均为 0（2076={sw_2076}，2078={sw_2078}）")
+                if ("starwheel" in ops and not sw_gold_empty and not sw_mats_empty) or can_try_breakthrough:
+                    if "starwheel" in ops and not sw_gold_empty and not sw_mats_empty:
                         for _ in range(max_loops_per_op):
+                            sw_gold = _balance_value(balances, "goldBean")
+                            sw_76 = _balance_value(balances, "", item_id=2076)
+                            sw_78 = _balance_value(balances, "", item_id=2078)
+                            if sw_gold is not None and sw_gold <= 0:
+                                record_preflight("starwheel", pid, f"金豆不足：当前 {sw_gold}")
+                                break
+                            if sw_76 is not None and sw_78 is not None and sw_76 <= 0 and sw_78 <= 0:
+                                record_preflight("starwheel", pid,
+                                                 f"聚星石与聚星精华均为 0（2076={sw_76}，2078={sw_78}）")
+                                break
                             e = do("starwheel", pid, lambda: cult.run_starwheel_task(
                                 client, pid, None, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
                                 cache_key=f"starwheel:{pid}")
@@ -810,14 +895,27 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                                 break
                             if e.get("applied"):
                                 starwheel_changed = True
+                                delta_lit = int((e.get("delta") or {}).get("lightedCount") or 0)
+                                if delta_lit:
+                                    raw_ast = dict(raw_ast)
+                                    raw_ast["lightedCount"] = int(raw_ast.get("lightedCount") or 0) + delta_lit
+                                    raw_pet["astrolabe"] = raw_ast
                                 if isinstance(e.get("afterSenior"), list):
                                     after_senior = e["afterSenior"]
                                     after_max_twinkle = e.get("afterMaxTwinkleCounts")
                             if not e.get("applied"):
                                 break
                     if can_try_breakthrough:
+                        slot_count = raw_ast.get("slotCount")
+                        lit_count = raw_ast.get("lightedCount")
+                        unlit = None
+                        if slot_count is not None and lit_count is not None:
+                            unlit = int(slot_count) - int(lit_count)
                         stone_balance = _balance_value(balances, "", item_id=3194)
-                        if stone_balance is not None and stone_balance <= 0:
+                        if unlit is not None and unlit > 0:
+                            record_preflight("starwheel-breakthrough", pid,
+                                             f"星迹未全部点亮：{lit_count}/{slot_count}")
+                        elif stone_balance is not None and stone_balance <= 0:
                             record_preflight("starwheel-breakthrough", pid,
                                              f"星轮突破石不足：当前 {stone_balance}")
                         else:
@@ -927,19 +1025,20 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                         if reached_limit():
                             break
                 if prof_id > 0:
-                    prof_mat = _balance_value(balances, "", item_id=1098)
-                    prof_gold = _balance_value(balances, "gold")
-                    if (prof_mat is not None and prof_mat <= 0) or (prof_gold is not None and prof_gold <= 0):
-                        record_preflight("proficient", pid,
-                                         f"专精升级材料不足：潜能果 {prof_mat}，金币 {prof_gold}")
-                    else:
-                        for _ in range(max_loops_per_op):
-                            e = do("proficient-upgrade", pid, lambda: cult.run_proficient_task(
-                                client, pid, "upgrade", "normal", None, False, apply=apply,
-                                settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                                cache_key=f"proficient-upgrade:{pid}")
-                            if e is None or not e.get("applied"):
-                                break
+                    for _ in range(max_loops_per_op):
+                        prof_mat = _balance_value(balances, "", item_id=1098)
+                        prof_gold = _balance_value(balances, "gold")
+                        if ((prof_mat is not None and prof_mat <= 0)
+                                or (prof_gold is not None and prof_gold <= 0)):
+                            record_preflight("proficient", pid,
+                                             f"专精升级材料不足：潜能果 {prof_mat}，金币 {prof_gold}")
+                            break
+                        e = do("proficient-upgrade", pid, lambda: cult.run_proficient_task(
+                            client, pid, "upgrade", "normal", None, False, apply=apply,
+                            settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                            cache_key=f"proficient-upgrade:{pid}")
+                        if e is None or not e.get("applied"):
+                            break
                     if reached_limit():
                         break
             if block == "equipment":
@@ -977,22 +1076,22 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                                 "level": equip_level}
                     if reached_limit():
                         break
-                gold_bean_eq = _balance_value(balances, "goldBean")
-                stone_eq = _balance_value(balances, "", item_id=1350)
                 for slot in _active_equipment_slots(raw_pet):
-                    if gold_bean_eq is not None and gold_bean_eq <= 0:
-                        record_preflight("equipment-levelup", pid,
-                                         f"金豆不足：当前 {gold_bean_eq}")
-                    else:
-                        for _ in range(max_loops_per_op):
-                            e = do("equipment-levelup", pid, lambda s=slot: cult.run_equipment_task(
-                                client, pid, s, "levelup", None, None, apply=apply,
-                                settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                                cache_key=f"equipment-levelup:{pid}:{slot}")
-                            if e is None or not e.get("applied"):
-                                break
+                    for _ in range(max_loops_per_op):
+                        gold_bean_eq = _balance_value(balances, "goldBean")
+                        if gold_bean_eq is not None and gold_bean_eq <= 0:
+                            record_preflight("equipment-levelup", pid,
+                                             f"金豆不足：当前 {gold_bean_eq}")
+                            break
+                        e = do("equipment-levelup", pid, lambda s=slot: cult.run_equipment_task(
+                            client, pid, s, "levelup", None, None, apply=apply,
+                            settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                            cache_key=f"equipment-levelup:{pid}:{slot}")
+                        if e is None or not e.get("applied"):
+                            break
                     if reached_limit():
                         break
+                    stone_eq = _balance_value(balances, "", item_id=1350)
                     if stone_eq is not None and stone_eq <= 0:
                         record_preflight("equipment-breakthrough", pid,
                                          f"装备突破石不足：当前 {stone_eq}")
@@ -1031,12 +1130,20 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                             stop_reasons.append(reason)
                     else:
                         while not reached_limit():
+                            gold = _balance_value(balances, "gold")
+                            if gold is not None and gold < gold_cost:
+                                record_preflight("talent", pid,
+                                                 f"金币不足：天赋培养需要 {gold_cost}，当前 {gold}")
+                                break
                             before_power = cur_power
                             e = do("talent", pid, lambda: cult.run_talent_task(
                                 client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
                                 cache_key=f"talent:{pid}")
                             if e is None or not e.get("applied"):
                                 break
+                            new_cost = int((e.get("planSummary") or {}).get("goldCost") or 0)
+                            if new_cost > 0:
+                                gold_cost = new_cost
                             after_power = e.get("afterTalentPower")
                             if after_power is None:
                                 break
@@ -1178,8 +1285,10 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
             merge_fn = getattr(scan, "merge_scan_state", None) or _merge_scan_states
             state = merge_fn(state, new_state)
             state["collectedAt"] = new_state["collectedAt"]
+            partial_rescanned = True
         else:
             state = new_state
+            partial_rescanned = False
         collected_at = state["collectedAt"]
         freshness = pareto.state_freshness(state, max_scan_age_minutes)
         if freshness.get("stale"):
@@ -1197,6 +1306,7 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
             blocked_cache = filtered
         current_actions: list = []
         keys_before = set(blocked_cache)
+        pending_kinds: dict[str, str] = {}
 
         def _on_action():
             if not checkpoint:
@@ -1226,6 +1336,8 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
                        max_actions=remaining, talent_target=talent_target,
                        max_loops_per_op=max_loops_per_op, blocked_cache=blocked_cache,
                        log=current_actions, pet_ids=pet_ids, pet_action_cap=pet_action_cap,
+                       priority_pet_ids=acted_pids if partial_rescanned else None,
+                       blocked_kinds=pending_kinds,
                        max_attempts=remaining_attempts,
                        progress=progress, should_stop=should_stop,
                        on_action=_on_action if checkpoint else None)
@@ -1248,8 +1360,20 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
         acted_pids = sorted({int(a.get("petId") or 0) for a in current_actions
                              if a.get("applied") and int(a.get("petId") or 0) > 0})
         for key in set(blocked_cache) - keys_before:
-            blocked_meta[key] = {"savedAt": time.time(), "balanceHash": balance_hash}
+            blocked_meta[key] = {"savedAt": time.time(), "balanceHash": balance_hash,
+                                 "kind": pending_kinds.get(key, "resource")}
         save_blocked_cache(blocked_cache_path, blocked_cache, blocked_meta)
+        round_stop_reasons = list(res.get("stopReasons") or [])
+        if apply and not res.get("interrupted") and round_actions == 0 and not round_stop_reasons:
+            details = []
+            if round_preflight:
+                details.append(f"预检跳过 {round_preflight}")
+            if round_skipped:
+                details.append(f"阻断缓存跳过 {round_skipped}")
+            if round_attempts:
+                details.append(f"尝试 {round_attempts} 次未写入")
+            suffix = f"（{'，'.join(details)}）" if details else ""
+            round_stop_reasons.append(f"本轮无可执行写入{suffix}")
         round_summaries.append({
             "round": round_index,
             "collectedAt": state["collectedAt"],
@@ -1260,10 +1384,10 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
             "skippedByOp": res.get("skippedByOp") or {},
             "preflightSkipped": round_preflight,
             "preflightBlocks": round_blocks,
-            "stopReasons": res.get("stopReasons") or [],
+            "stopReasons": round_stop_reasons,
             "interrupted": bool(res.get("interrupted")),
         })
-        stop_reasons = merge_stop_reasons(stop_reasons, res.get("stopReasons"))
+        stop_reasons = merge_stop_reasons(stop_reasons, round_stop_reasons)
         if res.get("interrupted"):
             interrupted = True
             break

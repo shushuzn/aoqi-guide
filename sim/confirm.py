@@ -408,11 +408,23 @@ def parse_battle_seeds(text: str | None, fallback_seed: int) -> list[int]:
     return out
 
 
+_SEED_EVAL_RULES = None
+
+
+def _seed_eval_init(rules) -> None:
+    """fork 进程池 initializer：每个 worker 只接收一次规则对象。"""
+    global _SEED_EVAL_RULES
+    _SEED_EVAL_RULES = rules
+
+
 def _seed_eval_worker(payload: dict) -> dict:
     """供多进程池调用的单 seed 评估入口（数据均为可序列化普通对象）。"""
+    rules = payload.get("rules")
+    if rules is None:
+        rules = _SEED_EVAL_RULES
     res, _battle = evaluate(
         payload["stage"], payload["lineup"], payload["panels"], payload["flags"],
-        payload["rules"], payload["max_rounds"], stargods=payload.get("stargods"),
+        rules, payload["max_rounds"], stargods=payload.get("stargods"),
         effects=payload.get("effects"), seed=payload["seed"], policy=payload["policy"],
     )
     return {
@@ -578,7 +590,13 @@ def main(argv=None) -> int:
             ctx = multiprocessing.get_context("fork")
         except ValueError:
             ctx = None
-        with concurrent.futures.ProcessPoolExecutor(max_workers=n_jobs, mp_context=ctx) as executor:
+        pool_kwargs = {"max_workers": n_jobs, "mp_context": ctx}
+        if ctx is not None:
+            for payload in tasks:
+                payload.pop("rules", None)
+            pool_kwargs["initializer"] = _seed_eval_init
+            pool_kwargs["initargs"] = (rules,)
+        with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
             for meta, out in zip(task_meta, executor.map(_seed_eval_worker, tasks)):
                 seed_results[meta] = out
 

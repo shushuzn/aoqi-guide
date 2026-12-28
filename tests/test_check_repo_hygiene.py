@@ -116,6 +116,33 @@ class HygieneTests(unittest.TestCase):
             bad2 = self.mod.index_inventory_violations(td)
             self.assertTrue(any("missing.py" in x for x in bad2), bad2)
 
+    def test_parallel_test_runner_reports_failures(self):
+        import contextlib
+        import io
+        spec = importlib.util.spec_from_file_location(
+            "run_tests_t", os.path.join(ROOT, "scripts", "run_tests.py"))
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with tempfile.TemporaryDirectory() as td:
+            os.mkdir(os.path.join(td, "tests"))
+            with open(os.path.join(td, "tests", "test_pass.py"), "w", encoding="utf-8") as f:
+                f.write("print('pass-case')\n")
+            with open(os.path.join(td, "tests", "test_fail.py"), "w", encoding="utf-8") as f:
+                f.write("raise SystemExit('boom-case')\n")
+            runner.ROOT = td
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                rc = runner.main(["tests/test_pass.py", "tests/test_fail.py", "-j", "2"])
+            out = buf.getvalue()
+            self.assertEqual(rc, 1)
+            self.assertIn("1/2 通过", out)
+            self.assertIn("tests/test_fail.py", out)
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = runner.main(["tests/test_pass.py"])
+            self.assertEqual(rc2, 0)
+            self.assertIn("1/1 通过", buf2.getvalue())
+
     def test_actual_repo_is_clean(self):
         violations = self.mod.check_repo(ROOT)
         self.assertEqual(violations, [], "\n".join(violations))

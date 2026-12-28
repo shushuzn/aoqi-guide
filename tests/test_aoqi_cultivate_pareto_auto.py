@@ -1144,6 +1144,205 @@ def test_auto_skips_twinkle_probe_when_maxed():
     print("  ok  星轮闪耀已满时跳过实时读取")
 
 
+class StargodDeltaCult:
+    STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+
+    def __init__(self):
+        self.calls = []
+
+    def run_stargod_task(self, client, pid, slot, mode, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append((slot, mode))
+        return {"ok": True, "applied": True, "errors": [], "plan": {"slot": slot},
+                "after": {"battlePower": 2100},
+                "delta": {"starItemBalance": -960, "battlePower": 100}}
+
+
+def test_auto_stargod_balance_delta_stops_repeat_attempts_in_same_round():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_sg_delta", "aoqi-cultivate-pareto-auto.py")
+    cult = StargodDeltaCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {"maxLevel": 8, "slots": [
+        {"index": 0, "state": 1, "defineId": 31, "level": 1},
+        {"index": 1, "state": 1, "defineId": 32, "level": 1},
+    ]}}], "balances": {"items": {"90": 1500}}}
+    out = mod.run_auto(object(), cult, FrontierPareto(["stargod"]), state, apply=True,
+                       settle_seconds=0, max_actions=10)
+    assert cult.calls == [(0, "step")]
+    assert out["actionCount"] == 1
+    assert out["preflightSkipped"] == 2
+    assert state["balances"]["items"]["90"] == 1500
+    print("  ok  星神同轮按 delta 扣减本地余额并预检后续槽位")
+
+
+class NoStarwheelCallCult:
+    def run_starwheel_task(self, *a, **k):
+        raise AssertionError("聚星石与聚星精华均为 0 时不应调用星轮点亮接口")
+
+    def run_starwheel_breakthrough_task(self, *a, **k):
+        raise AssertionError("星迹未全部点亮时不应调用星轮突破接口")
+
+
+def test_auto_starwheel_preflight_skips_empty_2076_2078():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_sw_mats", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵", "astrolabe": {
+        "chainCount": 2, "slotCount": 4, "lightedCount": 2, "twinkledCount": 1,
+        "maxTwinkleCounts": 1, "chains": [{"index": 1, "slots": [{}, {}]}, {"index": 2, "slots": [{}, {}]}],
+        "senior": [{"chainIndex": 1, "slotIndex": 1, "isLighted": True, "isTwinkled": True}],
+    }}], "balances": {"goldBean": 1000, "items": {"2076": 0, "2078": 0}}}
+    out = mod.run_auto(object(), NoStarwheelCallCult(), FrontierPareto(["starwheel"]), state,
+                       apply=True, settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0
+    blocks = [b for b in out["preflightBlocks"] if b["op"] == "starwheel"]
+    assert blocks and "2076=0" in blocks[0]["reason"] and "2078=0" in blocks[0]["reason"]
+    print("  ok  扫描余额显示聚星石与聚星精华均为 0 时跳过星轮点亮探测")
+
+
+def test_auto_starwheel_breakthrough_preflight_requires_all_slots_lighted():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_sw_break_preflight", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵", "astrolabe": {
+        "chainCount": 2, "slotCount": 4, "lightedCount": 2, "twinkledCount": 1,
+        "maxTwinkleCounts": 1, "canBreakthrough": True, "breakthrough": False,
+        "chains": [{"index": 1, "slots": [{}, {}]}, {"index": 2, "slots": [{}, {}]}],
+        "senior": [{"chainIndex": 1, "slotIndex": 1, "isLighted": True, "isTwinkled": True}],
+    }}], "balances": {"goldBean": 1000, "items": {"2076": 10, "2078": 0, "3194": 5}}}
+    out = mod.run_auto(object(), NoStarwheelCallCult(), FrontierPareto(["starwheel-breakthrough"]),
+                       state, apply=True, settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0
+    blocks = [b for b in out["preflightBlocks"] if b["op"] == "starwheel-breakthrough"]
+    assert blocks and "星迹未全部点亮：2/4" in blocks[0]["reason"]
+    print("  ok  星迹未全部点亮时预检跳过星轮突破")
+
+
+class StarwheelLightDeltaCult:
+    def __init__(self):
+        self.calls = []
+
+    def run_starwheel_task(self, client, pid, chain, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append("light")
+        return {"ok": True, "applied": apply, "errors": [], "plan": {},
+                "after": {"battlePower": 2200},
+                "afterSenior": [{"chainIndex": 1, "slotIndex": 1, "isLighted": True, "isTwinkled": True}],
+                "afterMaxTwinkleCounts": 1,
+                "delta": {"lightedCount": 1}}
+
+    def run_starwheel_breakthrough_task(self, client, pid, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append("breakthrough")
+        return {"ok": True, "applied": apply, "errors": [], "plan": {}, "after": {"battlePower": 2300}}
+
+
+def test_auto_starwheel_light_delta_unlocks_same_round_breakthrough():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_sw_delta", "aoqi-cultivate-pareto-auto.py")
+    cult = StarwheelLightDeltaCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "astrolabe": {
+        "chainCount": 2, "slotCount": 4, "lightedCount": 3, "twinkledCount": 1,
+        "maxTwinkleCounts": 1, "canBreakthrough": True, "breakthrough": False,
+        "chains": [{"index": 1, "slots": [{}, {}]}, {"index": 2, "slots": [{}, {}]}],
+        "senior": [],
+    }}], "balances": {"goldBean": 100, "items": {"2076": 5, "2078": 0, "3194": 2}}}
+    out = mod.run_auto(object(), cult, FrontierPareto(["starwheel", "starwheel-breakthrough"]),
+                       state, apply=True, settle_seconds=0, max_actions=10, max_loops_per_op=1)
+    assert cult.calls == ["light", "breakthrough"]
+    assert out["actionCount"] == 2
+    assert not [b for b in out["preflightBlocks"] if b["op"] == "starwheel-breakthrough"]
+    print("  ok  星轮点亮 delta 更新快照后同轮允许星轮突破")
+
+
+def test_blocked_cache_permanent_survives_balance_change_and_classification():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_block_kind", "aoqi-cultivate-pareto-auto.py")
+    cache = {"badge:9": "元魂已满级：7/7", "levelup:9": "经验池不足"}
+    meta = {"badge:9": {"savedAt": 1000.0, "balanceHash": "aaa", "kind": "permanent"},
+            "levelup:9": {"savedAt": 1000.0, "balanceHash": "aaa", "kind": "resource"}}
+    kept = mod.filter_blocked_cache(cache, meta, "bbb", ttl_hours=24, now=1001.0)
+    assert kept == {"badge:9": "元魂已满级：7/7"}
+    assert mod.classify_block_error(["元魂已满级：7/7"]) == "permanent"
+    assert mod.classify_block_error(["微灵星元不足：需要 960，当前 681"]) == "resource"
+    assert mod.classify_block_error(["需要激活所有非专属星迹后突破"]) is None
+    assert mod.classify_block_error(["请求超时"]) is None
+    print("  ok  阻断缓存区分永久态与资源不足，余额变化只失效资源不足")
+
+
+class TwoPetOrderPareto:
+    def analyze(self, state):
+        return {"frontier": [{"petId": 1, "nextActions": [{"op": "levelup"}]},
+                             {"petId": 2, "nextActions": [{"op": "levelup"}]}]}
+
+    def state_freshness(self, state, max_age):
+        return {}
+
+
+class PetOrderCult:
+    def __init__(self):
+        self.pids = []
+
+    def run_task(self, client, pid, mode, apply=False, settle_seconds=0, timeout_ms=0,
+                 auto_convert_exp=False):
+        self.pids.append(pid)
+        return {"ok": True, "applied": apply, "errors": [], "plan": {"targetLevel": 2},
+                "after": {"battlePower": 2000}, "delta": {"level": 1}}
+
+
+def test_auto_priority_pet_ids_reorders_frontier():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_priority", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 1, "name": "甲"}, {"id": 2, "name": "乙"}]}
+    first = PetOrderCult()
+    mod.run_auto(object(), first, TwoPetOrderPareto(), state, apply=True,
+                 settle_seconds=0, max_actions=1, priority_pet_ids=[2])
+    assert first.pids == [2]
+    second = PetOrderCult()
+    mod.run_auto(object(), second, TwoPetOrderPareto(), state, apply=True,
+                 settle_seconds=0, max_actions=1)
+    assert second.pids == [1]
+    print("  ok  指定优先精灵后前沿重排到前面")
+
+
+class BadgePermanentCult:
+    def __init__(self):
+        self.calls = 0
+
+    def run_badge_task(self, client, pid, slot, action, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls += 1
+        return {"ok": False, "applied": False, "errors": ["元魂已满级：7/7"], "plan": {}}
+
+
+class BadgeOnlyPareto:
+    def analyze(self, state):
+        return {"frontier": [{"petId": 9, "nextActions": [{"op": "badge"}]}]}
+
+    def state_freshness(self, state, max_age):
+        return {}
+
+
+class StaticStateClient:
+    def eval(self, js):
+        return {"pets": [{"id": 9, "name": "测试精灵",
+                          "yuanhun": {"slotLength": 1, "slots": [
+                              {"jobLevel": 0, "jobMaxLevel": 5, "exclusiveId": 0}]}}],
+                "balances": {"gold": 100, "items": {"1384": 1}}}
+
+
+class StaticScan:
+    def build_scan_js(self, eras, throttle_ms):
+        return "js"
+
+
+def test_run_rounds_persists_permanent_block_kind_and_zero_write_reason():
+    import tempfile
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_round_kind", "aoqi-cultivate-pareto-auto.py")
+    cult = BadgePermanentCult()
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "blocked.json")
+        out = mod.run_rounds(StaticStateClient(), cult, BadgeOnlyPareto(), StaticScan(), ["灵初"],
+                             apply=True, settle_seconds=0, max_actions=10, max_rounds=2,
+                             blocked_cache_path=path)
+        assert cult.calls == 1
+        assert out["actionCount"] == 0
+        assert out["rounds"][0]["stopReasons"] == ["本轮无可执行写入（尝试 1 次未写入）"]
+        assert out["stopReasons"][-1] == "本轮无可执行写入（尝试 1 次未写入）"
+        loaded, meta = mod.load_blocked_cache(path, ttl_hours=24)
+        assert loaded and "badge:9:0" in loaded
+        assert meta["badge:9:0"]["kind"] == "permanent"
+    print("  ok  多轮阻断缓存持久化永久态 kind 并记录零写入停止原因")
+
+
 def test_write_json_atomic(tmp_path=None):
     mod = load_mod("aoqi_cultivate_pareto_auto_for_atomic", "aoqi-cultivate-pareto-auto.py")
     import json
@@ -1195,6 +1394,13 @@ def main():
     test_auto_traverses_badge_slots_from_snapshot()
     test_auto_skips_known_max_or_no_exclusive_badge_slots()
     test_auto_skips_twinkle_probe_when_maxed()
+    test_auto_stargod_balance_delta_stops_repeat_attempts_in_same_round()
+    test_auto_starwheel_preflight_skips_empty_2076_2078()
+    test_auto_starwheel_breakthrough_preflight_requires_all_slots_lighted()
+    test_auto_starwheel_light_delta_unlocks_same_round_breakthrough()
+    test_blocked_cache_permanent_survives_balance_change_and_classification()
+    test_auto_priority_pet_ids_reorders_frontier()
+    test_run_rounds_persists_permanent_block_kind_and_zero_write_reason()
     test_write_json_atomic()
     print("全部通过 ✓")
 
