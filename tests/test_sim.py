@@ -272,6 +272,45 @@ def main() -> int:
     check("目标策略 random: 同种子目标可复现、不同种子产生不同目标",
           rt1 == rt1b and len(rts) > 1, f"unique={len(rts)}")
 
+    # 服务端战斗日志校准：cycle 模式每回合双方各 1 个主行动单位按站位轮转，初始气势按日志注入
+    stage_cycle = {"rule": {"type": "newbietraining", "turn_mode": "cycle"},
+                   "own_initial_vigour": {"318832": 130, "318910": 150},
+                   "enemy_initial_vigour": {"321760": 50, "321943": 150}}
+    bc = Battle(rules, stage_cycle, [(0, "318832"), (2, "318910")],
+                [(1, "321760"), (5, "321943")], max_rounds=2)
+    for u in bc.units:
+        tank(u)
+    rc = bc.run()
+    a_cell0 = [u for u in bc.by_side["A"] if u.cell == 0][0]
+    a_cell2 = [u for u in bc.by_side["A"] if u.cell == 2][0]
+    b_cell1 = [u for u in bc.by_side["B"] if u.cell == 1][0]
+    b_cell5 = [u for u in bc.by_side["B"] if u.cell == 5][0]
+    check("cycle 模式: 每回合双方各 1 个主行动单位并按站位轮转",
+          bc.turn_mode == "cycle" and rc["rounds"] == 2
+          and a_cell0.used.get("_main_turns") == 1 and a_cell2.used.get("_main_turns") == 1
+          and b_cell1.used.get("_main_turns") == 1 and b_cell5.used.get("_main_turns") == 1
+          and sum(u.used.get("_main_turns", 0) for u in bc.by_side["A"]) == 2
+          and sum(u.used.get("_main_turns", 0) for u in bc.by_side["B"]) == 2,
+          f"main_turns={[u.used.get('_main_turns') for u in bc.units]}")
+    check("cycle 模式: 初始气势达标超杀（含次回合首次主行动）、50 首行动普攻",
+          a_cell0.flags.get("初始气势") == 130 and a_cell0.used.get("_supers:1", 0) >= 1
+          and a_cell2.used.get("_supers:2", 0) >= 1
+          and b_cell1.flags.get("初始气势") == 50 and b_cell1.used.get("_supers:1", 0) == 0
+          and b_cell5.used.get("_supers:2", 0) >= 1,
+          f"128_super={a_cell0.used.get('_supers:1', 0)} 50_super={b_cell1.used.get('_supers:1', 0)}")
+    # 无日志初始气势时沿用星神口径：回气储备消耗 1 层转超杀
+    u_tmp = a_cell0
+    u_tmp.flags.pop("初始气势", None)
+    u_tmp.flags["回气储备"] = 1
+    check("opening_turn_kind: 回气储备消耗 1 层补足首回合超杀",
+          bc._opening_turn_kind(u_tmp) == "super" and u_tmp.flags.get("回气储备") == 0)
+    try:
+        Battle(rules, {"rule": {"turn_mode": "bogus"}}, [(0, "318832")], [(4, "321760")])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("未知 turn_mode 应报错")
+
     # 通灵师阵亡后满魂：按通灵技原文改为恢复 20% 生命值并立刻出手
     bt = Battle(rules, {}, [(0, "318792")], [(4, "321760")], max_rounds=2)
     for u in bt.units:

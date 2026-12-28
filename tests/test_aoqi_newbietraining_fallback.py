@@ -37,7 +37,8 @@ def sample_raw_br():
         "bi": 9001,
         "win": 1,
         "or": {"team": [
-            {"players": [{"nn": "me", "cts": [{"id": 1, "raceId": 7123, "name": "[灵初]己方", "x": 0, "y": 0}]}]},
+            {"players": [{"nn": "me", "cts": [{"id": 1, "raceId": 6486, "name": "[灵初]极睿知渊·哆啦", "attr": "神水",
+                  "maxHp": 3000000, "hp": 3000000, "vigour": 130, "x": 0, "y": 0}]}]},
             {"players": [{"cts": [
                 {"id": 100002, "raceId": 7078, "name": "[灵初]终愿希望·夏因", "attr": "23",
                  "maxHp": 1234567, "hp": 1234567, "vigour": 130, "x": 1, "y": 0, "bfs": "500073"},
@@ -56,13 +57,15 @@ def test_battle_log_observation_and_stage_draft():
     resolved, missing = mod.resolve_enemy_models(units)
     assert not missing and all(u["modelExists"] for u in resolved), resolved
     obs = mod.extract_enemy_observations(sample_raw_br())
+    own_obs = mod.extract_own_observations(sample_raw_br())
     assert obs["found"] is True and obs["battleId"] == 9001 and obs["roundCount"] == 2
     by_race = {str(u["raceId"]): u for u in obs["units"]}
     assert by_race["7078"]["cell"] == 1 and by_race["7078"]["maxHp"] == 1234567
     assert by_race["6833"]["cell"] == 3 and by_race["6833"]["vigour"] == 50
+    assert own_obs["found"] is True and own_obs["units"][0]["vigour"] == 130
     ctx = {"stageId": "newbietraining-m6n45l3", "mapId": 6, "nodeId": 45,
            "levelIndex": 3, "nodeName": "精英1-无敌进化", "enemyTeamId": 33258}
-    stage, diffs = mod.build_stage_draft(ctx["stageId"], ctx, resolved, obs)
+    stage, diffs = mod.build_stage_draft(ctx["stageId"], ctx, resolved, obs, own_obs)
     assert stage["id"] == "newbietraining-m6n45l3"
     sid1, sid2 = resolved[0]["sid"], resolved[1]["sid"]
     assert stage["enemy"] == [{"cell": 1, "sid": sid1}, {"cell": 3, "sid": sid2}]
@@ -70,8 +73,13 @@ def test_battle_log_observation_and_stage_draft():
     assert stage["enemy_panel"][sid2]["life"] == 2345678
     assert stage["enemy_flags"][sid1]["回气储备"] == 1
     assert "回气储备" not in stage["enemy_flags"].get(sid2, {})
+    assert stage["rule"]["turn_mode"] == "cycle"
+    assert stage["enemy_initial_vigour"] == {sid1: 130, sid2: 50}
+    assert stage["own_initial_vigour"] == {"318832": 130}
     assert stage["battleLogEvidence"]["found"] is True and stage["battleLogEvidence"]["roundCount"] == 2
+    assert stage["battleLogEvidence"]["observedOwnCount"] == 1
     assert any(d["field"] == "enemy_panel.life" and d["sid"] == sid1 for d in diffs)
+    assert any(d["field"] == "own_initial_vigour" and d["sid"] == "318832" for d in diffs)
     print("  ok  服务端日志敌阵观测与关卡草稿生成")
 
 
@@ -105,14 +113,20 @@ def test_calibrate_existing_stage_and_validation():
     units, missing = mod.resolve_enemy_models(mod.normalize_enemy_pose(sample_enemy_team()))
     assert not missing
     obs = mod.extract_enemy_observations(sample_raw_br())
+    own_obs = mod.extract_own_observations(sample_raw_br())
     sid1 = units[0]["sid"]
     existing = {"id": "s", "enemy": [{"cell": 1, "sid": sid1}],
                 "enemy_panel": {sid1: {"life": 1, "pa": 999}}, "enemy_flags": {}}
-    stage, diffs = mod.calibrate_existing_stage(existing, units, obs)
+    stage, diffs = mod.calibrate_existing_stage(existing, units, obs, own_obs)
     assert stage["enemy_panel"][sid1]["life"] == 1234567
     assert stage["enemy_panel"][sid1]["pa"] == 999, "日志没有的攻防字段必须保留"
     assert stage["enemy_flags"][sid1]["回气储备"] == 1
-    assert len(diffs) == 3 and any(d["sid"] == sid1 and d["field"] == "enemy_flags.回气储备" for d in diffs)
+    assert stage["rule"]["turn_mode"] == "cycle"
+    assert stage["enemy_initial_vigour"] == {sid1: 130, units[1]["sid"]: 50}
+    assert stage["own_initial_vigour"] == {"318832": 130}
+    assert len(diffs) == 7 and any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
+    assert any(d["field"] == "rule.turn_mode" for d in diffs)
+    assert any(d["field"] == "own_initial_vigour" and d["sid"] == "318832" for d in diffs)
     for bad in ({}, {"pose": []}, {"pose": [{"slot": 1, "pet": None}]}):
         try:
             mod.normalize_enemy_pose(bad)

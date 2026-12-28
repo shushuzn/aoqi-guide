@@ -12,7 +12,7 @@
 * **概率属性按固定种子掷骰**：面板外的暴击/防暴/命中/闪避/破击/格挡从 ``chance`` 读取，
   每场战斗用传入的整数种子初始化独立 RNG（同种子同布阵可复现）；未配置概率属性时不产生随机效果。
 * 气势：第 1 大回合普攻，第 2 大回合起每大回合超杀（对应「大回合开始时恢复满气势，第 1 大回合除外」）。
-* 出手顺序：速度降序，同速己阵先。
+* 出手顺序：默认 `all` 模式为每大回合场内所有存活单位按站位顺序各行动 1 次；关卡 `rule.turn_mode: "cycle"` 为按站位顺序轮转，每个大回合双方各 1 个主行动单位（战斗日志 `pr` 口径），额外出手/连携/通灵仍在该回合内立即结算。
 * 通灵：按通灵技写的魂来源累计，满魂即通灵（被 [命运渺远] 压制时不通灵）；存活时通灵给 30% 生命上限灵盾并立刻出手 1 次，阵亡满魂则改为恢复 20% 生命值并立刻出手。
 * 目标：默认「血最少优先」（斩杀），可换 policy（threat / soul）。
 * 每只精灵只翻译**写死的数值与状态**；模型技能原文里的概率类条件与需要临场选人的效果
@@ -236,6 +236,10 @@ class Battle:
                  seed: int = 1):
         self.rules = rules
         self.stage = stage
+        rule = stage.get("rule") if isinstance(stage.get("rule"), dict) else {}
+        self.turn_mode = str(rule.get("turn_mode") or stage.get("turn_mode") or "all")
+        if self.turn_mode not in ("all", "cycle"):
+            raise ValueError(f"未知 turn_mode: {self.turn_mode!r}")
         self.policy = policy
         self.max_rounds = max_rounds
         self.verbose = verbose
@@ -327,6 +331,17 @@ class Battle:
                     u.chance[str(k)] = round(float(u.chance.get(str(k), 0.0)) + float(v), 6)
                 except (TypeError, ValueError):
                     continue
+        # 服务端战斗日志观测到的进场实际气势（优先于星神/flag 近似，按需只在关卡草稿/校准中写入）
+        for side, key in (("A", "own_initial_vigour"), ("B", "enemy_initial_vigour")):
+            vmap = stage.get(key) if isinstance(stage.get(key), dict) else {}
+            for u in self.by_side[side]:
+                val = vmap.get(u.sid)
+                if val is None:
+                    continue
+                try:
+                    u.flags["初始气势"] = max(0, int(float(val)))
+                except (TypeError, ValueError):
+                    continue
         self._stage_rule_applied = False
         self.counter_pool = {"A": 0.0, "B": 0.0}   # 属性克制的攻击伤害累计（% 倍率）
         self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次
@@ -346,6 +361,7 @@ class Battle:
         self.damage_dealt = {"A": 0.0, "B": 0.0}
         self._wanhua_link_round = 0
         self._hero_aura_applied = {"A": False, "B": False}
+        self.turn_cursor = {"A": 0, "B": 0}
         self.elite = next((u for u in self.by_side["B"]
                            if u.flags.get("精英", 0) > 0), None)
 
@@ -2178,6 +2194,33 @@ class Battle:
                 self._gain_soul(u.side, gain)
 
     # ---------------- 回合 ----------------
+    def _opening_turn_kind(self, u: Unit) -> str:
+        """首次行动的气势判定：服务端日志实际气势优先，其次星神开局势能/回气储备。"""
+        need = 150 if "神攻" in u.role else 100
+        if u.flags.get("初始气势") is not None:
+            return "super" if int(u.flags["初始气势"]) >= need else "normal"
+        if u.flags.get("开局势能", 0) > 0:
+            if 50 + u.flags["开局势能"] >= need:
+                return "super"
+        if u.flags.get("回气储备", 0) > 0:
+            u.flags["回气储备"] -= 1   # [回气储备]：出手前气势不足 100 则恢复至 100 → 第 1 回合也能超杀
+            return "super"
+        return "normal"
+
+    def _next_cycle_unit(self, side: str) -> Optional[Unit]:
+        """cycle 模式：按站位顺序轮转取该侧下一位存活主行动单位。"""
+        order = sorted(self.by_side[side], key=lambda x: x.cell)
+        if not order:
+            return None
+        cur = int(self.turn_cursor.get(side, 0))
+        for off in range(len(order)):
+            u = order[(cur + off) % len(order)]
+            if u.alive and not u.untargetable:
+                self.turn_cursor[side] = (cur + off + 1) % len(order)
+                return u
+        self.turn_cursor[side] = cur
+        return None
+
     def _take_turn(self, u: Unit) -> None:
         if not u.alive:
             return
@@ -2185,14 +2228,15 @@ class Battle:
             u.stun -= 1
             self._log(f"R{self.round} {u.name}[{u.side}] 无法行动（剩余 {u.stun}）")
             return
-        kind = "super" if self.round >= 2 else "normal"
-        if kind == "normal" and self.round == 1 and u.flags.get("开局势能", 0) > 0:
-            need = 150 if "神攻" in u.role else 100
-            if 50 + u.flags["开局势能"] >= need:
+        if self.turn_mode == "cycle":
+            if u.used.get("_main_turns", 1) <= 1:
+                kind = self._opening_turn_kind(u)
+            else:
                 kind = "super"
-        if kind == "normal" and u.flags.get("回气储备", 0) > 0:
-            u.flags["回气储备"] -= 1   # [回气储备]：出手前气势不足 100 则恢复至 100 → 第 1 回合也能超杀
-            kind = "super"
+        else:
+            kind = "super" if self.round >= 2 else "normal"
+            if kind == "normal" and self.round <= 1:
+                kind = self._opening_turn_kind(u)
         if kind == "super" and u.flags.get("超杀封印", 0) > 0:
             u.flags["超杀封印"] -= 1   # [超杀封印]：本次出手只能释放普攻
             self._log(f"R{self.round} {u.name}[{u.side}] [超杀封印] 改为释放普攻")
@@ -2623,22 +2667,34 @@ class Battle:
                     self._log(f"第{r}大回合开始：关卡规则判定 {side} 方胜利")
                     break
             self._round_start()
-            queues = {sd: sorted([u for u in self.by_side[sd]
-                                  if u.alive and not u.untargetable],
-                                 key=lambda u: u.cell) for sd in ("A", "B")}
-            n_turn = max(len(queues["A"]), len(queues["B"]))
-            for idx in range(n_turn):
+            if self.turn_mode == "cycle":
+                # 服务端战斗日志 pr 口径：每个大回合双方各 1 个主行动单位，按站位顺序轮转；
+                # 额外出手/连携/通灵在该主行动内立即结算。
                 for sd in ("A", "B"):
-                    if idx >= len(queues[sd]):
+                    u = self._next_cycle_unit(sd)
+                    if u is None:
                         continue
-                    u = queues[sd][idx]
-                    if not u.alive:
-                        continue
+                    u.used["_main_turns"] = u.used.get("_main_turns", 0) + 1
                     self._take_turn(u)
                     if self._over():
                         break
-                if self._over():
-                    break
+            else:
+                queues = {sd: sorted([u for u in self.by_side[sd]
+                                      if u.alive and not u.untargetable],
+                                     key=lambda u: u.cell) for sd in ("A", "B")}
+                n_turn = max(len(queues["A"]), len(queues["B"]))
+                for idx in range(n_turn):
+                    for sd in ("A", "B"):
+                        if idx >= len(queues[sd]):
+                            continue
+                        u = queues[sd][idx]
+                        if not u.alive:
+                            continue
+                        self._take_turn(u)
+                        if self._over():
+                            break
+                    if self._over():
+                        break
             if self._over():
                 break
             self._round_end()

@@ -208,8 +208,8 @@ def count_br_rounds(br: dict[str, Any]) -> int:
     return 0
 
 
-def extract_enemy_observations(br: dict[str, Any] | None) -> dict[str, Any]:
-    """从服务端 br 读取敌方队伍实际站位/最大生命/起始气势。"""
+def extract_team_observations(br: dict[str, Any] | None, team_index: int) -> dict[str, Any]:
+    """从服务端 br 读取指定阵营（0=己方 1=敌方）实际站位/最大生命/起始气势。"""
     out: dict[str, Any] = {
         "found": False,
         "battleId": br.get("bi") if isinstance(br, dict) else None,
@@ -220,10 +220,10 @@ def extract_enemy_observations(br: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(br, dict):
         return out
     teams = ((br.get("or") or {}).get("team") or []) if isinstance(br.get("or"), dict) else []
-    if not isinstance(teams, list) or len(teams) < 2:
+    if not isinstance(teams, list) or len(teams) <= team_index:
         return out
-    enemy_team = teams[1] if isinstance(teams[1], dict) else {}
-    for player in enemy_team.get("players") or []:
+    team = teams[team_index] if isinstance(teams[team_index], dict) else {}
+    for player in team.get("players") or []:
         if not isinstance(player, dict):
             continue
         for c in player.get("cts") or []:
@@ -255,11 +255,87 @@ def extract_enemy_observations(br: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+def extract_enemy_observations(br: dict[str, Any] | None) -> dict[str, Any]:
+    """从服务端 br 读取敌方队伍实际站位/最大生命/起始气势。"""
+    return extract_team_observations(br, 1)
+
+
+def extract_own_observations(br: dict[str, Any] | None) -> dict[str, Any]:
+    """从服务端 br 读取己方队伍实际站位/起始气势（用于按日志初始化模拟气势）。"""
+    return extract_team_observations(br, 0)
+
+
+def build_model_name_map() -> dict[str, str]:
+    """模型名 → sid；仅保留名称唯一的模型，同名多形态不猜测。"""
+    names: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    models_dir = os.path.join(SIM_DIR, "models")
+    for fn in os.listdir(models_dir):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            md = load_json(os.path.join(models_dir, fn))
+        except Exception:
+            continue
+        name = str(md.get("name") or "")
+        sid = str(md.get("sid") or fn[:-5])
+        if not name:
+            continue
+        if name in names and names[name] != sid:
+            ambiguous.add(name)
+        else:
+            names[name] = sid
+    for name in ambiguous:
+        names.pop(name, None)
+    return names
+
+
+def observe_initial_vigour(
+    obs: dict[str, Any] | None,
+    resolved_units: list[dict[str, Any]] | None = None,
+) -> dict[str, int]:
+    """把服务端队伍快照中的 vigour 按模型 sid 汇总为初始气势映射。
+
+    敌方按 raceId/名称映射到已解析的敌方站位 sid；己方只接受名称唯一的模型名，
+    同名多形态无属性消歧时不猜测（保持缺失）。
+    """
+    if not isinstance(obs, dict):
+        return {}
+    units = obs.get("units") or []
+    by_race: dict[str, str] = {}
+    by_name: dict[str, str] = {}
+    if resolved_units:
+        for ru in resolved_units:
+            sid = ru.get("sid")
+            if not sid:
+                continue
+            if ru.get("raceId") is not None:
+                by_race[str(ru["raceId"])] = str(sid)
+            if ru.get("name"):
+                by_name[str(ru["name"])] = str(sid)
+    names = build_model_name_map() if not resolved_units else {}
+    out: dict[str, int] = {}
+    for unit in units:
+        if not isinstance(unit, dict) or unit.get("vigour") is None:
+            continue
+        name = str(unit.get("name") or "")
+        race = str(unit.get("raceId")) if unit.get("raceId") is not None else ""
+        sid = by_race.get(race) or by_name.get(name) or names.get(name)
+        if not sid:
+            continue
+        try:
+            out[str(sid)] = int(unit["vigour"])
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def build_stage_draft(
     stage_id: str,
     context: dict[str, Any],
     enemy_units: list[dict[str, Any]],
     log_obs: dict[str, Any],
+    own_obs: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """用敌队配置 + 服务端日志生成可被 sim/solve.py 读取的最小关卡草稿。"""
     obs_by_race = {str(u.get("raceId")): u for u in log_obs.get("units") or [] if u.get("raceId") is not None}
@@ -296,6 +372,12 @@ def build_stage_draft(
             enemy_flags.setdefault(str(sid), {})["回气储备"] = 1
             diffs.append({"sid": str(sid), "field": "enemy_flags.回气储备", "value": 1, "source": f"server_br vigour={vigour}"})
     enemy.sort(key=lambda x: x["cell"])
+    enemy_initial_vigour = observe_initial_vigour(log_obs, enemy_units)
+    own_initial_vigour = observe_initial_vigour(own_obs)
+    for sid, vig in enemy_initial_vigour.items():
+        diffs.append({"sid": sid, "field": "enemy_initial_vigour", "value": vig, "source": "server_br.or.team[1]"})
+    for sid, vig in own_initial_vigour.items():
+        diffs.append({"sid": sid, "field": "own_initial_vigour", "value": vig, "source": "server_br.or.team[0]"})
     stage = {
         "id": stage_id,
         "title": f"逐梦之途 {context.get('nodeName') or ''} 第{context.get('levelIndex')}小关（本地模拟草稿）",
@@ -311,12 +393,15 @@ def build_stage_draft(
         "rule": {
             "type": "newbietraining",
             "text": "逐梦之途关卡本地模拟草稿；规则文本未从服务端日志补齐，按通用胜负规则模拟。",
-            "note": "草稿仅填入日志可观测的敌方站位/生命/起始气势；攻防等未观测字段沿用模型默认，需用后续战斗日志继续校准。",
+            "note": "草稿仅填入日志可观测的站位/生命/初始气势与行动节奏（turn_mode=cycle）；攻防等未观测字段沿用模型默认，需用后续战斗日志继续校准。",
+            "turn_mode": "cycle",
         },
         "enemy": enemy,
         "enemy_panel": enemy_panel,
         "enemy_flags": enemy_flags,
-        "enemy_flags_note": "起始气势>=100 按现有 m5boss 口径映射为[回气储备]；无日志快照时为空。",
+        "enemy_flags_note": "起始气势>=100 按现有 m5boss 口径映射为[回气储备]；精确初始气势同时写入 enemy_initial_vigour。",
+        "own_initial_vigour": own_initial_vigour,
+        "enemy_initial_vigour": enemy_initial_vigour,
         "constraints": {"max_soul_masters": 1, "own_slots": 6},
         "battleLogEvidence": {
             "found": bool(log_obs.get("found")),
@@ -324,14 +409,20 @@ def build_stage_draft(
             "winnerRaw": log_obs.get("winnerRaw"),
             "roundCount": log_obs.get("roundCount"),
             "observedEnemyCount": len(log_obs.get("units") or []),
+            "observedOwnCount": len((own_obs or {}).get("units") or []),
         },
         "calibrationDiffs": diffs,
     }
     return stage, diffs
 
 
-def calibrate_existing_stage(stage: dict[str, Any], enemy_units: list[dict[str, Any]], log_obs: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """把服务器日志中可观测到的敌方生命/起始气势合并到已有本地关卡副本。"""
+def calibrate_existing_stage(
+    stage: dict[str, Any],
+    enemy_units: list[dict[str, Any]],
+    log_obs: dict[str, Any],
+    own_obs: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """把服务器日志中可观测到的站位/生命/初始气势/行动节奏合并到已有本地关卡副本。"""
     out = json.loads(json.dumps(stage, ensure_ascii=False))
     obs_by_race = {str(u.get("raceId")): u for u in log_obs.get("units") or [] if u.get("raceId") is not None}
     obs_by_name = {str(u.get("name") or ""): u for u in log_obs.get("units") or [] if u.get("name")}
@@ -363,6 +454,18 @@ def calibrate_existing_stage(stage: dict[str, Any], enemy_units: list[dict[str, 
             if flags.get("回气储备") != 1:
                 diffs.append({"sid": str(sid), "field": "enemy_flags.回气储备", "before": flags.get("回气储备"), "after": 1, "source": f"server_br vigour={vigour}"})
                 flags["回气储备"] = 1
+    rule = out.setdefault("rule", {})
+    if isinstance(rule, dict) and rule.get("turn_mode") != "cycle":
+        diffs.append({"sid": None, "field": "rule.turn_mode", "before": rule.get("turn_mode"), "after": "cycle", "source": "server_br pr cadence"})
+        rule["turn_mode"] = "cycle"
+    for field, obs, resolved in (("enemy_initial_vigour", log_obs, enemy_units),
+                                ("own_initial_vigour", own_obs, None)):
+        observed = observe_initial_vigour(obs, resolved)
+        target = out.setdefault(field, {})
+        for sid, vig in observed.items():
+            if target.get(str(sid)) != vig:
+                diffs.append({"sid": str(sid), "field": field, "before": target.get(str(sid)), "after": vig, "source": "server_br"})
+                target[str(sid)] = vig
     if diffs:
         out.setdefault("calibrationDiffs", []).extend(diffs)
     return out, diffs
@@ -545,9 +648,11 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
 
     battle_log_path = find_failed_battle_log(result, args.battle_log)
     log_obs: dict[str, Any] = {"found": False, "units": []}
+    own_obs: dict[str, Any] = {"found": False, "units": []}
     if battle_log_path:
         br = extract_raw_br(load_json(battle_log_path))
         log_obs = extract_enemy_observations(br)
+        own_obs = extract_own_observations(br)
     else:
         log_obs["note"] = "未找到失败场次服务端战斗日志（auto-challenge 需传 --battle-log-dir 才会落盘）"
 
@@ -561,9 +666,9 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         stage = load_json(existing_stage_path)
         stage_source = "existing-stage"
         if enemy_units and log_obs.get("found"):
-            stage, calibration_diffs = calibrate_existing_stage(stage, enemy_units, log_obs)
+            stage, calibration_diffs = calibrate_existing_stage(stage, enemy_units, log_obs, own_obs)
     else:
-        stage, calibration_diffs = build_stage_draft(stage_id, ctx, enemy_units, log_obs)
+        stage, calibration_diffs = build_stage_draft(stage_id, ctx, enemy_units, log_obs, own_obs)
         stage_source = "server-log-draft"
     stage.setdefault("id", stage_id)
     stage_out = assert_outside_repo(
