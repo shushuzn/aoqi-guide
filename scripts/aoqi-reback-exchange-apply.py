@@ -570,76 +570,6 @@ MOVE_JS_TEMPLATE = r"""
     name: String((p && (p.name || p._sName)) || ''), level: Number((p && (p.level) || 0))});
   const listPack = () => (pd.getMyPets(PK_PET, false) || []).map(slim).filter((p) => p.id && p.raceId);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const RED_POWER = {6:[140,210,280,350,420,490,570,650],5:[100,150,200,250,300,350,425,500],4:[60,90,120,150,180,210,240,260],3:[40,60,80,100,120,140,160,180],2:[20,30,40,50,60,70,80,90],1:[0]};
-  const redBp = (q, l) => { const t = RED_POWER[Number(q) || 0]; if (!t) return 0; const i = Math.max(0, Math.min(t.length, Number(l) || 1) - 1); return t[i]; };
-  const recRedCache = {};
-  const recRedOf = (raceId) => {
-    if (Object.prototype.hasOwnProperty.call(recRedCache, raceId)) return recRedCache[raceId];
-    let defs = [];
-    try {
-      const ideal = SC.getService('IdealPetService');
-      if (ideal && ideal.hasConfig && ideal.hasConfig(raceId)) {
-        const terms = (A.IdealPetEraTemplate && A.IdealPetEraTemplate._allValues) || [];
-        const term = terms.find((t) => Number(t.dataIndex) === 7) || terms.find((t) => String(t.name || '').indexOf('推荐红星') >= 0);
-        if (term) {
-          const hp = ideal.getHypotheticalPet(raceId, [term]);
-          const rawDefs = hp && hp.stargod && hp.stargod.getFullDefines ? hp.stargod.getFullDefines() : [];
-          defs = Array.from(new Set((rawDefs || []).map(Number).filter(Boolean)));
-        }
-      }
-    } catch (e) {}
-    recRedCache[raceId] = defs;
-    return defs;
-  };
-  const pickRedStar = (p) => {
-    const raceId = n(safe(() => p.raceId || p._nRaceId));
-    const sgs = SC.getService('StarGodItemService');
-    const sgSvc = SC.getService('StarGodService');
-    const sg = safe(() => p.starGod);
-    const slots = sg && sg.slots ? Array.from(sg.slots) : [];
-    const entries = slots.map((s, idx) => {
-      const state = n(safe(() => s.state));
-      const defineId = n(safe(() => s._defineId));
-      let quality = 0;
-      if (state) {
-        quality = n(safe(() => s.quality));
-        if (!quality && defineId) quality = n(safe(() => sgs.getStarGodItemById(defineId)._quality));
-      }
-      const changeable = !!safe(() => s._changeable) || n(safe(() => s._defineIdSource)) === 79 || n(safe(() => s._defineIdSource)) === 80;
-      return {index: idx, state: state, defineId: defineId, quality: quality, level: state ? n(safe(() => s._level)) : 0, changeable: changeable};
-    });
-    const existingProps = new Set();
-    for (const s of entries) {
-      if (s.state && s.defineId) {
-        const pr = safe(() => sgSvc.getPropertyByDefineId(s.defineId));
-        if (pr !== null && pr !== undefined) existingProps.add(Number(pr));
-      }
-    }
-    const unique = new Set((safe(() => Array.from(p.starGodUniquePack || []).map(Number)) || []).filter(Boolean));
-    for (const cid of recRedOf(raceId)) {
-      if (unique.has(cid)) continue;
-      const item = safe(() => sgs.getStarGodItemById(cid));
-      if (!item || n(safe(() => item._quality)) !== 6 || safe(() => item._limited)) continue;
-      if (Number(safe(() => sgSvc.checkCanEquipStargodOnPet(cid, raceId))) !== 1) continue;
-      const prop = safe(() => sgSvc.getPropertyByDefineId(cid));
-      if (prop !== null && prop !== undefined && existingProps.has(Number(prop))) continue;
-      const targets = [];
-      for (const s of entries) {
-        if (s.changeable) continue;
-        if (s.state === 0) {
-          targets.push({index: s.index, gain: redBp(6, 1), state: 0});
-        } else if (s.quality > 0 && s.quality < 6) {
-          const lv = s.level || 1;
-          const gain = redBp(6, lv) - redBp(s.quality, lv);
-          if (gain > 0) targets.push({index: s.index, gain: gain, state: 1});
-        }
-      }
-      targets.sort((a, b) => (b.gain - a.gain) || (b.state - a.state) || (a.index - b.index));
-      if (!targets.length) continue;
-      return {slot: targets[0].index, defineId: cid, name: String(safe(() => item._name) || ''), gain: targets[0].gain, replacedSlot: targets[0].state === 1};
-    }
-    return null;
-  };
   let pack = listPack();
   if (pack.some((p) => p.id === Number(cfg.predPetId))) {
     out.predInPack = true; out.ok = true; out.afterPack = pack; return out;
@@ -1108,6 +1038,20 @@ def activity_type_label(etype: str) -> str:
             "BatchMaterial": "批量材料", "CommonEnhancePrize": "指定精灵养成"}.get(etype, "未知")
 
 
+def dirty_worktree_files(repo_root: str = REPO) -> list[str]:
+    """返回仓库内已跟踪但未提交的文件变更（忽略未跟踪文件）。"""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", repo_root, "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except Exception:
+        return []
+    if proc.returncode != 0:
+        return []
+    return [line for line in proc.stdout.splitlines() if line.strip()]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="回归兑换商店精灵兑换+进化接口包装（默认只读预览，--apply 才写入）")
     grp = ap.add_mutually_exclusive_group()
@@ -1144,6 +1088,12 @@ def main(argv: list[str] | None = None) -> int:
         if not args.task or not os.path.isfile(args.task):
             raise SystemExit("--apply 必须提供已存在的 --task 任务契约（仓库外）")
         guard_check(args.task)
+        dirty = dirty_worktree_files()
+        if dirty:
+            raise SystemExit(
+                "仓库存在未提交改动，禁止在同一命令中混合程序改进与兑换写操作；"
+                "请先提交推送或清理工作区后再单独执行兑换。未发送任何写请求。"
+            )
 
     meta_map = load_meta()
     goods_map = load_goods_meta()

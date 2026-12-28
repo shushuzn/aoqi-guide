@@ -247,6 +247,21 @@ class PlanTests(unittest.TestCase):
             self.assertNotEqual(proc2.returncode, 0)
             self.assertIn("--task", proc2.stderr + proc2.stdout)
 
+    def test_dirty_worktree_files_blocks_mixed_command(self):
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(["git", "init", "-q"], cwd=td, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=td, check=True)
+            subprocess.run(["git", "config", "user.name", "t"], cwd=td, check=True)
+            p = os.path.join(td, "a.txt")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("a\n")
+            subprocess.run(["git", "add", "a.txt"], cwd=td, check=True)
+            subprocess.run(["git", "commit", "-qm", "init"], cwd=td, check=True)
+            self.assertEqual(self.mod.dirty_worktree_files(td), [])
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("b\n")
+            self.assertTrue(any("a.txt" in x for x in self.mod.dirty_worktree_files(td)))
+
     def test_out_must_be_outside_repo(self):
         out = os.path.join(ROOT, "should-not-write.json")
         proc = subprocess.run([sys.executable, SCRIPT, "--items", "165", "--out", out],
