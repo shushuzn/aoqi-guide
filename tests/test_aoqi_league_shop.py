@@ -313,6 +313,33 @@ def test_apply_gate_offline():
     print("  ok  --apply 写入门禁：缺 --user-said / --task 在连接游戏前拒绝")
 
 
+def test_guard_wrappers_invoke_cli():
+    mod = load_mod()
+    calls = []
+
+    class R:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    orig = mod.subprocess.run
+    def fake_run(cmd, **kw):
+        calls.append((cmd, kw))
+        return R()
+    mod.subprocess.run = fake_run
+    try:
+        mod.guard_check("/tmp/task.json")
+        mod.guard_step("/tmp/task.json", "联盟商店兑换：2:测试")
+    finally:
+        mod.subprocess.run = orig
+    assert len(calls) == 2
+    assert calls[0][0][2:] == ["check", "--task", "/tmp/task.json"]
+    assert calls[1][0][2:] == ["step", "--task", "/tmp/task.json", "--surface", "联盟商店兑换：2:测试"]
+    assert calls[0][0][1].endswith("aoqi-op-guard.py")
+    assert calls[0][1].get("capture_output") is True and calls[0][1].get("text") is True
+    print("  ok  guard_check/guard_step 经 aoqi-op-guard.py 子进程执行")
+
+
 def main():
     test_config()
     test_parse_picks()
@@ -321,6 +348,7 @@ def main():
     test_build_js_and_payload_rules()
     test_shop_overview_and_option_resolve()
     test_apply_gate_offline()
+    test_guard_wrappers_invoke_cli()
     print("aoqi-league-shop tests passed")
 
 

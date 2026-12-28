@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from typing import Any
@@ -572,13 +573,19 @@ def build_buy_js(row: dict[str, Any], items: dict[int, dict[str, Any]], wait_ms:
 
 
 def guard_check(task_path: str) -> None:
-    guard = load_module("aoqi_op_guard_for_league_shop", "aoqi-op-guard.py")
-    guard.check_task_file(task_path)
+    cmd = [sys.executable, GUARD, "check", "--task", os.path.abspath(task_path)]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout or "gate failed").strip()
+        raise SystemExit("任务契约校验未通过：" + msg)
 
 
 def guard_step(task_path: str, surface: str) -> None:
-    guard = load_module("aoqi_op_guard_for_league_shop_step", "aoqi-op-guard.py")
-    guard.step_task(task_path, surface)
+    cmd = [sys.executable, GUARD, "step", "--task", os.path.abspath(task_path), "--surface", surface]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout or "gate failed").strip()
+        raise SystemExit(f"操作门禁未通过（{surface}）：{msg}")
 
 
 def shop_overview(items: dict[int, dict[str, Any]], snapshot: dict[str, Any]) -> list[dict[str, Any]]:
