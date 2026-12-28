@@ -305,6 +305,11 @@ def main() -> int:
     u_tmp.flags["回气储备"] = 1
     check("opening_turn_kind: 回气储备消耗 1 层补足首回合超杀",
           bc._opening_turn_kind(u_tmp) == "super" and u_tmp.flags.get("回气储备") == 0)
+    u_tmp2 = [u for u in bc.by_side["A"] if u.cell == 2][0]
+    u_tmp2.flags["初始气势"] = 130
+    u_tmp2.flags["回气储备"] = 1
+    check("opening_turn_kind: 初始气势130神攻带回气储备消耗1层转超杀",
+          bc._opening_turn_kind(u_tmp2) == "super" and u_tmp2.flags.get("回气储备") == 0)
     stage_cycle_b = {"rule": {"type": "newbietraining", "turn_mode": "cycle",
                               "cycle_first_side": "B"},
                      "own_initial_vigour": {"318832": 130},
@@ -405,6 +410,48 @@ def main() -> int:
         brv2._fire("battle_start", u)
     jr2 = brv2.by_side["A"][0]
     check("正义未携带阿洛伊斯: 不获死亡复生", len(jr2.revives) == 0, str(jr2.revives))
+
+    # 英雄技团队 +50000 生命应在自身百分比生命倍率之后结算
+    bhp = Battle(rules, {"own_panel": {"318156": {"life": 673639}}},
+                 [(7, "319278"), (8, "318156")], [(4, "321760")])
+    tank(bhp.by_side["A"][0])
+    bhp._fire_battle_start()
+    milk = [u for u in bhp.by_side["A"] if u.sid == "318156"][0]
+    check("英雄技+50000生命在自身生命倍率之后结算",
+          abs(milk.max_hp - (673639 * 2 + 50000)) < 1,
+          f"maxHp={milk.max_hp}")
+
+    # 首次死亡但被自身死亡复生立即救回：仍触发通灵师首次死亡回魂 +2
+    bfd = Battle(rules, {}, [(0, "318792"), (1, "319844")], [(4, "321760")])
+    tank(bfd.by_side["B"][0])
+    darkm = [u for u in bfd.by_side["A"] if u.sid == "318792"][0]
+    milkn = [u for u in bfd.by_side["A"] if u.sid == "319844"][0]
+    milkn.hp = 1.0
+    bfd._kill(milkn)
+    check("首次死亡被复生救回仍回魂+2", darkm.soul == 2 and milkn.alive,
+          f"soul={darkm.soul} alive={milkn.alive}")
+
+    # mod_taken 正向上限：受伤提升·40% 最多叠到 150%
+    bcap = Battle(rules, {}, [(0, "321760")], [(4, "321760")])
+    src = bcap.by_side["A"][0]
+    dst = bcap.by_side["B"][0]
+    for _ in range(5):
+        bcap._do_op({"op": "mod_taken", "who": "target", "v": 0.4, "cap": 1.5},
+                    src, {"target": dst}, "cap")
+    check("mod_taken 正向叠加受 cap=1.5 限制",
+          abs(dst.mod_sum("taken", bcap.round) - 1.5) < 1e-9,
+          f"taken={dst.mod_sum('taken', bcap.round)}")
+
+    # 关卡级最大回合与超时判负（逐梦之途 Boss：15回合未击败判B胜）
+    btimeout = Battle(rules, {"rule": {"type": "newbietraining", "max_rounds": 1,
+                                        "timeout_winner": "B"}},
+                      [(0, "318831")], [(4, "321760")], max_rounds=30)
+    for u in btimeout.units:
+        tank(u)
+    rtout = btimeout.run()
+    check("关卡 max_rounds 覆盖并支持 timeout_winner=B",
+          rtout["winner"] == "B" and rtout["rounds"] == 1,
+          f"winner={rtout['winner']} rounds={rtout['rounds']}")
 
     return finish()
 

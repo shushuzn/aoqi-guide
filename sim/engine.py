@@ -1186,7 +1186,16 @@ class Battle:
                 t.mods.append(("dealt", float(op["v"]), self._until(op)))
         elif kind == "mod_taken":
             for t in targets:
-                t.mods.append(("taken", float(op["v"]), self._until(op)))
+                v = float(op["v"])
+                if "cap" in op and v > 0:
+                    cap = float(op["cap"])
+                    cur = sum(vv for k, vv, until in t.mods
+                              if k == "taken" and vv > 0
+                              and (until is None or until >= self.round))
+                    v = min(v, max(0.0, cap - cur))
+                    if v <= 0:
+                        continue
+                t.mods.append(("taken", v, self._until(op)))
         elif kind == "stat_add":
             for t in targets:
                 for k, v in op["v"].items():
@@ -1726,12 +1735,17 @@ class Battle:
         return (op.get("op") == "stat_add" and op.get("who") == "team") or (
             op.get("op") in ("mod_dealt", "mod_taken") and str(op.get("who", "")).startswith("team"))
 
-    def _fire(self, event: str, unit: Unit, ctx: Optional[dict] = None) -> None:
+    def _fire(self, event: str, unit: Unit, ctx: Optional[dict] = None,
+              hero_aura_filter: Optional[bool] = None) -> None:
         ctx = dict(ctx or {})
         trigs = unit.spec.get("triggers") or []
         for i, tr in enumerate(trigs):  # type: ignore[attr-defined]
             if tr.get("on") != event:
                 continue
+            if event == "battle_start" and hero_aura_filter is not None:
+                is_aura = self._is_hero_aura_trigger(tr)
+                if is_aura != hero_aura_filter:
+                    continue
             if not self._cond_ok(tr.get("cond"), unit, ctx):
                 continue
             # 同一侧只能有一个英雄技光环生效：若己方已有英雄光环，后续英雄单位只执行自身效果，不再叠加团队光环。
@@ -1768,8 +1782,9 @@ class Battle:
         sm.soul = max(0, sm.soul + delta)
         if "soul_cap" in sm.soul_cfg:
             sm.soul = min(sm.soul, int(sm.soul_cfg["soul_cap"]))
-        # 周期通灵 / 指定时机通灵：不在加魂瞬间检查，由回合结束或本回合时机钩子触发
-        if sm.soul_cfg.get("periodic_rounds") or sm.soul_cfg.get("check_on"):
+        # 周期通灵 / 指定时机通灵：存活时不在加魂瞬间检查，由回合结束或本回合时机钩子触发；
+        # 通灵师自身已阵亡且满魂时仍立即触发（恢复20%生命并出手）。
+        if sm.alive and (sm.soul_cfg.get("periodic_rounds") or sm.soul_cfg.get("check_on")):
             return
         self._check_transmigrate(sm)
 
@@ -2142,9 +2157,31 @@ class Battle:
                 if a.alive:
                     self._fire("team_after_hit", a, hctx)
 
+    def _first_death_soul(self, u: Unit) -> None:
+        """己阵首次死亡 → 通灵之魂 +2（即使本次由死亡复生立即救回也触发）。"""
+        sm = self._soul_master(u.side)
+        if not sm or u.first_death:
+            return
+        u.first_death = True
+        gain = 2
+        if u.flags.get("轮回止境", 0) > 0 and u.flags.get("轮回跃境", 0) > 0:
+            # [轮回止境] 与 [轮回跃境] 相抵消：均消耗，回魂仍为 2
+            u.flags["轮回止境"] -= 1
+            u.flags["轮回跃境"] -= 1
+        elif u.flags.get("轮回止境", 0) > 0:
+            u.flags["轮回止境"] -= 1
+            gain = 0
+        elif u.flags.get("轮回跃境", 0) > 0:
+            u.flags["轮回跃境"] -= 1
+            gain = 4
+        if gain:
+            self._gain_soul(u.side, gain)
+
     def _kill(self, u: Unit, killer: Optional[Unit] = None) -> None:
         if not u.alive:
             return
+        # 首次死亡回魂在复活分支前结算：死亡复生立即救回仍属于首次死亡
+        self._first_death_soul(u)
         # 复活（死亡复生 / 天命技复活）
         for rv in u.revives:
             if rv.get("times", 0) > 0:
@@ -2200,30 +2237,18 @@ class Battle:
             if x.alive:
                 self._fire("ally_death", x, {"dead": u, "killer": killer})
         self._fire("on_death", u)
-        # 己阵首次死亡 → 通灵之魂 +2（[轮回跃境]：改为 +4 并消耗）
-        sm = self._soul_master(u.side)
-        if sm and not u.first_death:
-            u.first_death = True
-            gain = 2
-            if u.flags.get("轮回止境", 0) > 0 and u.flags.get("轮回跃境", 0) > 0:
-                # [轮回止境] 与 [轮回跃境] 相抵消：均消耗，回魂仍为 2
-                u.flags["轮回止境"] -= 1
-                u.flags["轮回跃境"] -= 1
-            elif u.flags.get("轮回止境", 0) > 0:
-                u.flags["轮回止境"] -= 1
-                gain = 0
-            elif u.flags.get("轮回跃境", 0) > 0:
-                u.flags["轮回跃境"] -= 1
-                gain = 4
-            if gain:
-                self._gain_soul(u.side, gain)
 
     # ---------------- 回合 ----------------
     def _opening_turn_kind(self, u: Unit) -> str:
         """首次行动的气势判定：服务端日志实际气势优先，其次星神开局势能/回气储备。"""
         need = 150 if "神攻" in u.role else 100
         if u.flags.get("初始气势") is not None:
-            return "super" if int(u.flags["初始气势"]) >= need else "normal"
+            if int(u.flags["初始气势"]) >= need:
+                return "super"
+            if u.flags.get("回气储备", 0) > 0:
+                u.flags["回气储备"] -= 1
+                return "super"
+            return "normal"
         if u.flags.get("开局势能", 0) > 0:
             if 50 + u.flags["开局势能"] >= need:
                 return "super"
@@ -2679,16 +2704,29 @@ class Battle:
                 u.flags["龙尊权能"] = 1
                 self._log(f"进入战斗：{u.name}[{u.side}] 获得[龙尊权能]")
 
+    def _fire_battle_start(self) -> None:
+        """先结算自身与普通进战效果，再结算英雄技团队光环。
+
+        团队光环的固定生命/攻防加成在服务端口径中晚于自身百分比倍率生效；
+        不按站位顺序混算，避免自身生命倍率把 +50000 生命光环也乘倍。
+        """
+        for u in self.units:
+            self._fire("battle_start", u, hero_aura_filter=False)
+        for u in self.units:
+            self._fire("battle_start", u, hero_aura_filter=True)
+
     def run(self) -> dict:
         # 进入战斗
         self._assign_dragon_lord_authority()
-        for u in self.units:
-            self._fire("battle_start", u)
+        self._fire_battle_start()
         self._apply_stage_rule()
 
         winner = None
         rounds_played = 0
         hard_cap = min(self.max_rounds, 3) if self.wanhua else self.max_rounds
+        rule_max = (self.stage.get("rule") or {}).get("max_rounds")
+        if rule_max is not None:
+            hard_cap = min(hard_cap, int(rule_max))
         # 关卡规则可以在某个大回合「开始时」直接判定胜负（如 70062：第3大回合开始时
         # buffhost 阵型立即胜利）。这是一条阶段规则，不绑定任何具体精灵/阵容。
         round_start_winner = ((self.stage.get("rule") or {}).get("round_start_winner")
@@ -2740,6 +2778,10 @@ class Battle:
                 break
         if winner is None:
             winner = self._over() or "draw"
+        if winner == "draw":
+            timeout_winner = (self.stage.get("rule") or {}).get("timeout_winner")
+            if timeout_winner in ("A", "B"):
+                winner = timeout_winner
         if self.wanhua and winner == "draw":
             # 万化唯心/精英狩猎：第4大回合开始前结束，存活满3个大回合也视为挑战成功（[龙之力]按存活数结算）。
             winner = "A"

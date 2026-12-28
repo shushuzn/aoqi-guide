@@ -576,8 +576,7 @@ def align_enemy_panel_life_with_battle_start(
     def measure(st: dict[str, Any]) -> dict[str, float]:
         b = Battle(rules, st, [], enemy, max_rounds=1, seed=1, policy="column")
         b._assign_dragon_lord_authority()
-        for u in b.units:
-            b._fire("battle_start", u)
+        b._fire_battle_start()
         return {str(u.sid): float(u.max_hp) for u in b.units if u.side == "B"}
 
     before_life = {sid: panel.get(sid, {}).get("life") for sid in targets

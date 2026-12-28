@@ -237,8 +237,7 @@ def check_max_hp(stage: dict, own_obs: list[dict], enemy_obs: list[dict],
     enemy = [(e["cell"], e["sid"]) for e in st.get("enemy") or []]
     battle = Battle(rules, st, list(lineup), enemy, max_rounds=1, seed=1, policy="column")
     battle._assign_dragon_lord_authority()
-    for u in battle.units:
-        battle._fire("battle_start", u)
+    battle._fire_battle_start()
     obs_by_side_cell = {
         "A": {int(u["cell"]): u for u in own_obs if u.get("cell") is not None},
         "B": {int(u["cell"]): u for u in enemy_obs if u.get("cell") is not None},
