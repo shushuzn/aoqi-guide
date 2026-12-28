@@ -99,7 +99,7 @@
 | `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
 | `sim/solve.py` | 布阵爬山求解器，支持外部候选池、实际面板、星神槽位、星轨闪耀与初始 flag；`--stargod-search` / `--astrolabe-search` 可分别搜索星神槽位与星轨闪耀选择（均默认关闭，同时开启自动走交替联合搜索），`--battle-seeds` 可做最终候选多 seed 复评，`--seed-jobs` 并行复评进程数；`--summon-pair 召唤师sid:契约兽sid` 自动补入契约兽、固定 cell1=召唤师/cell2=契约兽并锁定搜索邻居/扰动/交叉，未显式 `--slots` 时上阵数为 `own_slots+1` |
 | `sim/stargod.py` | 星神模拟口径：己方属性已含在实际面板，按官方等级表接入开局气势与概率属性；星神副本池/重分配校验与审计 |
-| `sim/official_build.py` | 敌方官方推荐配置：按官方 `rec.星神推荐` 拉满星神，并按官方配置满配假设拉满星轨/元魂，输出审计 |
+| `sim/enemy_build.py` | 敌方养成审计：汇总 `enemy_panel` 与战斗日志 `enemy_inference` 的采用字段、来源、样本数与 `unmodeled` 缺口，不做满配假设 |
 | `sim/loadout.py` | 星轨（天迹星轮）与元魂等阶配置输出；星轨候选空间、方案替换 effects、合法性与审计 |
 | `sim/confirm.py` | 多关本地确认门禁与结构化判定；`--battle-seeds` 多 seed 复评，`--jobs` 单进程内并行进程数；`--summon-pair 召唤师sid:契约兽sid [--slots N]` 补入契约兽并强制配对双方上阵且固定 cell1/cell2 |
 | `sim/replay_gate.py` | 服务端战报回放门禁（初始气势/契约复生/进场生命/结果与主行动序列），退出码 0 通过 / 2 不一致 / 1 输入错误 |

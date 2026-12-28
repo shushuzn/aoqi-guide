@@ -41,7 +41,7 @@ python3 tests/test_sim.py         # 自测：模型文件完整性 + 引擎断�
 sim/
 ├── engine.py             # 固定种子概率战斗引擎（伤害/克制/灵盾/通灵/状态/触发/概率掷骰）
 ├── stargod.py            # 星神官方效果表（开局气势/概率属性/属性率）与配置输出
-├── official_build.py     # 敌方按官方推荐拉满星神+星轨+元魂与未建模审计
+├── enemy_build.py        # 敌方日志推断/关卡面板与未建模缺口审计
 ├── data/loadout_max_effects.json # 官方 astrolabeconfig/petbadgeconfig 派生满配表
 ├── data/stargod_effects.json # 官方 stargodconfig.json 派生表（开局气势/概率/属性率）
 ├── loadout.py            # 星轨（天迹星轮）与元魂等阶配置输出；星轨闪耀选择搜索空间/方案/审计
@@ -134,7 +134,7 @@ sim/
 - **非克制受击**：敌方单位受到来自己方的非克制攻击（属性倍率 ≤1.0）后，敌阵[心象] `+1`；克制攻击不增加。
 - **心象触发**：累计满 `3` 点消耗 3 点，令敌方各横排首位（每行最左格）获得 `100%` 生命上限灵盾，并令敌方随机 1 只获得[连携]与[回气储备]；随机目标的确定性代理为存活敌方中双攻最高者（同值取 cell 小者）。
 - **回合上限**：模式关卡强制在 `3` 大回合后结束（第 4 大回合开始即结束）；存活满 3 大回合或全歼敌阵均判挑战成功（`winner = "A"`）。结果额外返回 `survive_a`（己方存活数，即该场[龙之力]）与 `heart`，连续关卡通关要求累计 `survive_a ≥ 48`。
-- **敌方官方推荐拉满**：关卡设置 `"enemy_stargod_mode": "official_max"` 时，按「策划不为敌方逐只微调」的约定统一拉满：①星神按敌方模型精灵名匹配 `docs/data/spirits/*.json` 官方条目的 `rec.星神推荐`，逐个拉到官方最高等级（当前 8 级）；②星轨按核心（全属性率 +0.15）+4 连结（每条 +0.03）+按精灵名匹配的专属星灵/星运（没有匹配时跳过）+两条职业默认外圈星运（攻系 `星运·暴击Ⅱ`+`星运·破击Ⅱ`，守系 `星运·格挡Ⅱ`+`星运·防暴Ⅱ`，其它 `星运·命中Ⅱ`+`星运·破击Ⅱ`）；③元魂按职业（`神速度→神速`、`神召唤师→神召唤`、`神通灵师→神通灵`、`超级英雄→英雄` 归一）从官方 `petbadgeconfig.json` 取等级最高、再按 defineId 取前两个 `type=0` 职业魂，六维平值与概率属性按满级汇总。官方图鉴没有现代灵初敌方的逐只星轨/元魂/源兽推荐，因此星轨/元魂是「按官方配置满配假设」，采用项与 `unmodeled` 缺口都在 `solve.py` / `confirm.py` 的 `enemy_build` 审计中列出。战斗内：开局气势/星神概率属性、星轨元魂概率属性直接生效；`enemy_panel` 已采集字段（生命/速度等）保持原值不重复叠；未采集攻防用模型基础属性 ×（1 + 星神/星轨/元魂属性率之和）+ 元魂固定六维补齐。`enemy_stargod` 可按 sid 覆盖星神推荐；抵抗/强化之力、特殊触发文本与无精确数值效果列入 `unmodeled`。
+- **敌方日志推断与面板口径**：敌方不设 `official_max` 满配假设，也不按官方推荐生成星神/星轨/元魂配置。`enemy_panel` 中已采集字段（生命/速度/攻防等）直接生效且不重复叠；回退脚本从服务端战斗日志的敌方 `maxHp` 反推生命前面板值，并按引擎伤害公式 `raw = max(0, atk - def) * mult + 0.05 * atk`（反推前修正属性克制、暴击 2 倍、格挡 0.5 倍，排除击杀截断/免疫/未命中/非正样本）对同一敌方单位的多条有效命中取中位数，反解 `pa/pd/ma/md` 写入 `enemy_panel`；样本不足（少于 3 条且不满足 2 条相近）不写字段。反推方法与样本数写入关卡 `enemy_inference`，`solve.py` / `confirm.py` 的 `enemy_build` 审计列出采用字段、来源与 `unmodeled` 缺口（速度、概率属性、无样本攻防等）；概率属性只记录日志命中/暴击/格挡/未命中计数供审计，不换算为养成概率，也不补属性率。
 - **配置约定**：精英双攻/双防按规则用 `enemy_panel` 覆盖；精英生命采用游戏内面板显示原值，不做事后缩放假设；`标记` 单位先按敌方职业（通灵师/召唤师/幻元师/带转化技者）配置，实际角标以游戏内为准；各敌方模型仍保留各自 `notes` 里的未建模项。`stages/wanhua*.json` 只存关卡敌阵/规则/面板，不存我方具体布阵或通关结论。
 
 ### 本地确认门禁（`sim/confirm.py`）
@@ -185,7 +185,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
   - 确认支持：`confirm.py --astrolabe-file ... --effects-file ... --astrolabe-plan-file <solve输出> [--astrolabe-plan-index N]` 会校验方案覆盖该关全部有星轨数据的精灵、星迹键存在且不超过上限，按方案替换 `effects` 后重算，并输出 `stages[].astrolabe_plan` 审计与最终 `stages[].astrolabe`。`confirm.py` 可同时传入 `--stargod-plan-file` 与 `--astrolabe-plan-file`，按两套方案联合重算并分别输出 `stages[].stargod_plan` / `stages[].astrolabe_plan` 与最终 `star_gods` / `astrolabe`。
 - **星神+星轨交替联合搜索（同时开启 `--stargod-search` 与 `--astrolabe-search` 时自动启用）**：对排前 `--joint-top-k`（默认取星神/星轨 top-k 较大值）个布阵结果，每轮先在当前星轨方案下优化星神，再在当前星神方案下优化星轨；整轮不再严格提升、达到 `--joint-max-rounds`（默认 2）或 `--joint-eval-budget`（默认 1600 场合计）即停。结果在顶层写入 `joint_search`（开关/轮数/预算/口径说明）、`results[].joint_loadout`（实际轮数/提升轮数/合计评估/初始与最终评分键）与 `profile.jointSearch`，最终配置仍由 `results[].stargod_search` / `results[].astrolabe_search` 及 `star_gods` / `astrolabe` 输出。该流程是启发式坐标搜索，不宣称两系统联合全局最优。
 - **多 seed 复评（`--battle-seeds 1,2,3`，默认关闭）**：搜索完成后对排前 `--seed-top-k`（默认 3）个最终候选方案按给定 seed 列表（保留传入顺序、可重复）逐场重跑，`results[].seed_sweep` 输出 `seeds`、`perSeed`（每个 seed 的胜负/得分/存活/伤害等摘要）与 `aggregate`（胜场数、均分、最低分、最高分、平均伤害、平均心象与稳健键）；随后按 `winCount > scoreMin > scoreMean > damageMean > -heartMean` 重新排序。顶层写入 `battle_seeds`、`seed_sweep_top_k`、`seed_sweep` 与 `profile.seedSweep`。启用复评后 `solution_found` 只在复评的全部 seed 均同时满足胜利条件与存活门槛时记为 `solved`；仅部分 seed 达标或仅获胜但存活不足会在 `verdict_note` 中明确标注。`solve.py` 与 `confirm.py` 的存活门槛口径一致：默认读取关卡 `rule.pass_survive_num`（如万化唯心累计[龙之力]门槛；单关求解时该门槛为全关累计值，单关不达标不会判 solved），可用 `--threshold N` 覆盖，`0` 表示只看胜负；输出 `survive_threshold` 与 `threshold_source` 便于核对。
-- **无解/未找到可行解**：`solve.py` 输出 `solution_found`、`verdict`（`solved` / `no_solution_found`）与 `verdict_note`；未找到 `winner == "A"` 的布阵时明确标为 `no_solution_found`，提示可能是当前模型/候选池/敌方满配假设下无解，或启发式搜索未覆盖，不把它当作已证明无解，也不允许据此发起挑战；`confirm.py` 仍判定 `failed`。
+- **无解/未找到可行解**：`solve.py` 输出 `solution_found`、`verdict`（`solved` / `no_solution_found`）与 `verdict_note`；未找到 `winner == "A"` 的布阵时明确标为 `no_solution_found`，提示可能是当前模型/候选池/敌方日志推断口径下无解，或启发式搜索未覆盖，不把它当作已证明无解，也不允许据此发起挑战；`confirm.py` 仍判定 `failed`。
 - 求解结果会带完整养成配置：`results[].star_gods`（星神槽位/已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`（元魂槽位职业、等阶、概率属性）；顶层 `battle_seed` 记录战斗掷骰种子，`profile` 记录各输入文件路径与 sha256，便于复现。`confirm.py` 同样支持 `--astrolabe-file`、`--yuanhun-file`、`--effects-file`、`--battle-seed`，并在汇总结果里输出 `battle_seed` 与每关配置；支持 `--stargod-plan-file`（`solve.py --out` 输出，或 `{关卡id|all: [[slotKey, copyId], ...]}`；配合 `--stargod-plan-index` 选择 solve 输出中第几个带方案结果）按星神搜索方案重算，校验方案覆盖该关布阵全部非万变槽、副本不重复与同类约束，并在 `stages[].stargod_plan` 输出审计、`stages[].star_gods` 输出最终配置。
 - **星神配置搜索（`--stargod-search`，默认关闭）**：开启后对排前 `--stargod-top-k`（默认 1）个布阵结果，在固定布阵上用局部搜索重分配星神槽位（`--stargod-max-steps` 默认 6，`--stargod-eval-budget` 默认最多评估 800 种不同效果配置，达到预算即停止）：
   - 候选副本池来自 `--stargod-file` 全部 sid 的非万变槽（含未上阵/仓库精灵身上的星神）；每个副本最多分配到上阵精灵一个槽位；
@@ -236,7 +236,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 | 出手顺序 | 默认 `all`：每大回合所有存活单位按站位顺序（cell）交替行动 1 次；服务端 `csn` 是大回合编号、`pr` 是跨大回合累计主行动序号，回退校准不按 `pr` 推断 cycle；关卡显式 `rule.turn_mode="cycle"` 才按站位轮转，每大回合双方各 1 个主行动单位，死亡/不可选中跳过，额外出手/连携/通灵在该主行动内立即结算，`rule.cycle_first_side`（`"A"` 默认/`"B"`）指定每回合先手 |
 | 目标策略 | 默认「血最少优先」（`--policy kill`），另有 `threat`（打攻最高）/ `soul`（先打通灵师）/ `random`（按固定种子在存活敌阵中随机选目标）/ `column`（服务端日志口径：无特殊索敌模式的单体攻击优先同列最前，同列无存活目标时按固定种子随机存活目标） |
 | 面板 | 己方：`--panel-file` 覆盖实际六维（含星神等属性养成）；敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成），攻防截图没给，用图鉴极限属性 |
-| 星神与其它养成 | 属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势与概率属性由 `sim/stargod.py` + `--stargod-file` 按官方等级表接入；星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，按 `--battle-seed` 固定种子掷骰；元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维。敌方在关卡开启 `enemy_stargod_mode: official_max` 时按官方推荐拉满星神+星轨（核心+4连结+专属匹配+两条职业星运）+元魂（职业最高两个等阶），已采集的 `enemy_panel` 字段不重复叠，未采集攻防按三系统属性率之和与元魂固定六维补齐，采用配置与未建模项见 `enemy_build`；抵抗/强化之力、无属性特殊触发文本、天煞孤星、源兽/天赋双星等缺精确数值的效果未纳入模拟 |
+| 星神与其它养成 | 属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势与概率属性由 `sim/stargod.py` + `--stargod-file` 按官方等级表接入；星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，按 `--battle-seed` 固定种子掷骰；元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维。敌方只采用 `enemy_panel` 与战斗日志推断写入的字段（`enemy_inference` 记录方法与样本数），未观测字段保留模型基础值并在 `enemy_build` 审计列出 `unmodeled`；不再按官方推荐/满配假设叠星神、星轨、元魂属性；抵抗/强化之力、无属性特殊触发文本、天煞孤星、源兽/天赋双星等缺精确数值的效果未纳入模拟 |
 | 神运生命归一 | 神运时代图鉴 life 比灵初小 10 倍（22 万 vs 220 万）→ 神运精灵（奈非利塔/龙神/炼金/哆啦）生命 ×10 |
 | 连续出手 | 技能可写 `hits: N`（如「连续出手 3 次」），一次出手内重复结算 N 次命中、每次命中前按目标策略重新选目标；[连携储备] 在下一次出手后转为[连携]立刻额外出手 1 次（每大回合全阵合计上限 4 次） |
 | 未建模项 | 逐只写在各自模型文件的 `notes` 里（例如概率项、契约召唤、[星月同辉] 等） |

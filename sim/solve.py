@@ -39,6 +39,7 @@ import os
 import random
 import time
 
+from enemy_build import enemy_build_config
 from engine import Battle, load_json, load_rules, load_stage
 from loadout import (
     ASTROLABE_SEARCH_UNMODELED,
@@ -53,7 +54,6 @@ from loadout import (
     lineup_yuanhun_config,
     summarize_astrolabe_space,
 )
-from official_build import enemy_build_config
 from stargod import (
     build_stargod_space,
     lineup_stargod_config,
@@ -1594,7 +1594,7 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
             "solution_found": False,
             "verdict": "no_solution_found",
             "note": (f"本轮搜索在复评的全部 seed 下均未找到满足胜利条件{threshold_note}的布阵；"
-                     "可能是模型/候选池/敌方满配假设下本身无解，也可能是启发式搜索未覆盖，"
+                     "可能是模型/候选池/敌方日志推断口径下本身无解，也可能是启发式搜索未覆盖，"
                      "不能直接当作已证明无解，也不能发挑战。"),
         }
     qualified_results = [r for r in results
@@ -1616,7 +1616,7 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
     return {
         "solution_found": False,
         "verdict": "no_solution_found",
-        "note": ("本轮搜索未找到满足胜利条件的布阵；可能是当前模型/候选池/敌方满配假设下"
+        "note": ("本轮搜索未找到满足胜利条件的布阵；可能是当前模型/候选池/敌方日志推断口径下"
                  "本身无解，也可能是启发式搜索未覆盖，不能直接当作已证明无解，也不能发挑战。"),
     }
 

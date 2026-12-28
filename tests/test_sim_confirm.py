@@ -213,7 +213,7 @@ def test_stargod_sim():
           and abs(u.max_hp - 100000) < 1 and abs(u.st["pa"] - 1000) < 1,
           f"{u.chance} {u.max_hp} {u.st['pa']}")
 
-    # 敌方：按官方 rec 推荐把星神拉满（7213 对应官方 [灵初]煌耀璨金·龙尊）
+    # 敌方：只采用关卡面板字段，不按官方推荐/满配叠加任何隐藏属性率
     def badge_spec():
         return {"name": "[灵初]煌耀璨金·龙尊", "attr": "神无极", "role": "神平衡",
                 "stats": {"life": 100000, "pa": 1000, "pd": 1000, "ma": 1000, "md": 1000, "speed": 10},
@@ -221,39 +221,38 @@ def test_stargod_sim():
                 "super": {"label": "超杀", "use": "pa", "mult": 2.0, "targets": 1},
                 "notes": "test"}
     erules = {"spirits": {"e": badge_spec()}}
-    estage = {"enemy_stargod_mode": "official_max", "enemy_panel": {"e": {"life": 150000, "speed": 20}}}
+    estage = {
+        "enemy_stargod_mode": "official_max",  # 旧字段应被忽略
+        "enemy_panel": {"e": {"life": 150000, "speed": 20, "pa": 120000}},
+        "enemy_inference": {"units": {"e": {
+            "status": "battle_log_inferred", "source": "battle_log",
+            "fields": {"life": {"method": "server_maxHp_battle_start_inverse"},
+                       "pa": {"method": "damage_inversion_median", "samples": 3}},
+            "unmodeled": ["speed: 服务端战报无速度字段"],
+        }}},
+    }
     b = Battle(erules, estage, [], [(4, "e")], max_rounds=1)
     e = [x for x in b.units if x.sid == "e"][0]
-    from official_build import enemy_effects_for_unit, official_enemy_loadout
-    loadout = official_enemy_loadout("[灵初]煌耀璨金·龙尊", "神平衡")
-    astro = loadout["astrolabe"]
-    yh = loadout["yuanhun"]
-    eff = enemy_effects_for_unit(estage, "e", "[灵初]煌耀璨金·龙尊", "神平衡")
-    exp_pa = 1000 * (1 + eff["rates"]["pa"]) + eff["flat"].get("pa", 0)
-    exp_pd = 1000 * (1 + eff["rates"]["pd"]) + eff["flat"].get("pd", 0)
-    check("敌方官方推荐: 面板已有生命/速度不重复叠，缺失攻防按星神+星轨+元魂补齐",
+    check("敌方面板: 已采集/日志推断字段直接生效且无隐藏属性率补齐",
           abs(e.st["life"] - 150000) < 1 and abs(e.st["speed"] - 20) < 1
-          and abs(e.st["pa"] - exp_pa) < 1e-6
-          and abs(e.st["pd"] - exp_pd) < 1e-6, str(e.st))
-    check("敌方官方推荐: 星轨按核心+4连结+专属+两条职业星运拉满，元魂取职业最高两等阶",
-          astro["coreAllStatRate"] == 0.15 and astro["linkCount"] == 4
-          and astro["linkEachAllStatRate"] == 0.03
-          and astro["allStatRate"] == 0.36
-          and astro["selected"][0]["name"] == "星灵·龙尊圣主"
-          and [x["name"] for x in astro["selected"][1:]] == ["星运·格挡Ⅱ", "星运·防暴Ⅱ"]
-          and yh["jobRole"] == "神平衡"
-          and [j["level"] for j in yh["jobs"]] == [7, 7]
-          and yh["flat"]["pa"] == 32400 and yh["flat"]["life"] == 64800,
-          f"{astro['selected']} {yh['jobs']}")
-    check("敌方官方推荐: 开局气势/星神+星轨+元魂概率属性生效",
-          e.flags.get("开局势能") == 80
-          and all(abs(e.chance.get(k, 0) - v) < 1e-9 for k, v in eff["chance"].items())
-          and abs(e.chance.get("crit_rate", 0)
-                  - (0.42 + 0.21)) < 1e-9, f"{e.flags} {e.chance}")
-    b_off = Battle(erules, {"enemy_panel": {"e": {"life": 150000, "speed": 20}}}, [], [(4, "e")], max_rounds=1)
+          and abs(e.st["pa"] - 120000) < 1 and abs(e.st["pd"] - 1000) < 1,
+          str(e.st))
+    check("敌方面板: 不生成官方推荐配置/概率属性",
+          not e.chance and not e.flags and not hasattr(e, "officialId"),
+          f"{e.chance} {e.flags}")
+    from enemy_build import enemy_build_config
+    audit = enemy_build_config(estage, [(4, "e")], erules)[0]
+    check("敌方审计: enemy_build 记录采用字段与未建模缺口",
+          audit["status"] == "battle_log_inferred"
+          and [x["field"] for x in audit["adopted"]] == ["life", "pa", "speed"]
+          and "speed: 服务端战报无速度字段" in audit["unmodeled"]
+          and "officialId" not in audit and "star_gods" not in audit,
+          str(audit))
+    b_off = Battle(erules, {"enemy_panel": {"e": {"life": 150000}}}, [], [(4, "e")], max_rounds=1)
     e_off = [x for x in b_off.units if x.sid == "e"][0]
-    check("敌方官方推荐: 未开启 enemy_stargod_mode=official_max 时保持关闭",
-          abs(e_off.st["pa"] - 1000) < 1 and not e_off.chance and not e_off.flags, str(e_off.chance))
+    check("敌方面板: 未提供字段保留模型基础值且不触发假设",
+          abs(e_off.st["pa"] - 1000) < 1 and abs(e_off.st["life"] - 150000) < 1
+          and not e_off.chance, str(e_off.st))
 
     # 其他养成：面板之外的元魂增伤/减伤只进 mods，不改六维；未提供的 sid 不生效
     b = Battle(tiny, {"own_effects": {"t1": {"mods": [["dealt", 0.05], ["taken", -0.05]]}}},

@@ -79,10 +79,10 @@ def test_battle_log_observation_and_stage_draft():
     official_text = mod.clean_rule_text("1.己阵生效圣佑御魂·暗黑通灵技时，全阵双攻+40万，双防+20万\n2.推荐使用攻略阵容且全阵满级+满星神+满星源兽")
     assert stage["rule"]["text"] == official_text
     assert stage["rule"]["unmodeled_effects"] and stage["rule"]["unmodeled_effects"][0]["kind"] == "rule_clause"
-    assert stage["enemy_stargod_mode"] == "official_max"
+    assert "enemy_stargod_mode" not in stage
     assert any(d["field"] == "rule.officialRuleStatus" and d["after"] == "found" for d in diffs)
     assert any(d["field"] == "rule.text" and "圣佑御魂" in d["after"] for d in diffs)
-    assert any(d["field"] == "enemy_stargod_mode" and d["value"] == "official_max" for d in diffs)
+    assert not any(d["field"] == "enemy_stargod_mode" for d in diffs)
     sid1, sid2 = resolved[0]["sid"], resolved[1]["sid"]
     assert stage["enemy"] == [
         {"cell": 1, "sid": sid1, "raceId": 7078},
@@ -173,19 +173,20 @@ def test_calibrate_existing_stage_and_validation():
     own_obs = mod.extract_own_observations(br_first)
     sid1 = units[0]["sid"]
     existing = {"id": "s", "enemy": [{"cell": 1, "sid": sid1}],
-                "enemy_panel": {sid1: {"life": 1, "pa": 999}}, "enemy_flags": {}}
+                "enemy_panel": {sid1: {"life": 1, "pa": 999}}, "enemy_flags": {},
+                "enemy_stargod_mode": "official_max"}
     stage, diffs = mod.calibrate_existing_stage(existing, units, obs, own_obs, log_br=br_first)
     assert stage["enemy_panel"][sid1]["life"] == 1234567
     assert stage["enemy_panel"][sid1]["pa"] == 999, "日志没有的攻防字段必须保留"
     assert stage["enemy_flags"][sid1]["回气储备"] == 1
     assert "turn_mode" not in stage["rule"] and "cycle_first_side" not in stage["rule"]
-    assert stage["enemy_stargod_mode"] == "official_max"
+    assert "enemy_stargod_mode" not in stage
     assert stage["enemy_initial_vigour"] == {sid1: 130, units[1]["sid"]: 50}
     assert stage["own_initial_vigour"] == {"318832": 130}
-    assert len(diffs) == 9 and any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
+    assert any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
     assert any(d["field"] == "enemy.raceId" and d["sid"] == sid1 for d in diffs)
     assert any(d["field"] == "enemy" and d["sid"] == units[1]["sid"] for d in diffs)
-    assert any(d["field"] == "enemy_stargod_mode" and d["after"] == "official_max" for d in diffs)
+    assert any(d["field"] == "enemy_stargod_mode" and d["before"] == "official_max" and d["after"] is None for d in diffs)
     assert any(d["field"] == "own_initial_vigour" and d["sid"] == "318832" for d in diffs)
     # 旧校准写坏的 cycle 口径必须改回默认 all，并移除 pr 推断的 cycle_first_side
     existing_cycle = json.loads(json.dumps(existing, ensure_ascii=False))
@@ -202,6 +203,73 @@ def test_calibrate_existing_stage_and_validation():
         else:
             raise AssertionError(f"非法敌队 JSON 应报错：{bad}")
     print("  ok  已有本地关卡按日志校准并保留未观测字段")
+
+
+def test_battle_log_enemy_build_inference():
+    """伤害反推：按引擎公式与属性/暴击/格挡修正反解敌方攻防，样本不足不写字段。"""
+    mod = load_mod()
+    sys_path = os.path.join(ROOT, "sim")
+    import sys
+    if sys_path not in sys.path:
+        sys.path.insert(0, sys_path)
+    from engine import elem_mult
+
+    own_sid, enemy_sid = "318910", "6809"
+    own_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{own_sid}.json"), encoding="utf-8"))
+    enemy_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{enemy_sid}.json"), encoding="utf-8"))
+    own_panel = {own_sid: {"life": 1000000, "pa": 1000000, "pd": 500000,
+                           "ma": 100000, "md": 500000, "speed": 100}}
+    fd, panel_path = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    with open(panel_path, "w", encoding="utf-8") as f:
+        json.dump(own_panel, f)
+    enemy_def, enemy_atk = 300000.0, 800000.0
+    own_atk, own_def = own_panel[own_sid]["pa"], own_panel[own_sid]["pd"]
+    own_mult = float(own_model["normal"]["mult"])
+    enemy_mult = float(enemy_model["normal"]["mult"])
+    own_skill = int(str(own_model["normal"].get("id") or 106510))
+    if str(own_skill) != "106510":
+        own_skill = 106510
+    enemy_skill = 106809
+    k_oe = elem_mult(own_model["attr"], enemy_model["attr"])
+    k_eo = elem_mult(enemy_model["attr"], own_model["attr"])
+    dmg_own = ((own_atk - enemy_def) * own_mult + 0.05 * own_atk) * k_oe
+    dmg_enemy = ((enemy_atk - own_def) * enemy_mult + 0.05 * enemy_atk) * k_eo
+    br = {
+        "bi": 9002, "win": 1,
+        "or": {"team": [
+            {"players": [{"cts": [{
+                "id": 1, "raceId": 6510, "name": own_model["name"], "attr": "26",
+                "maxHp": 1000000, "hp": 1000000, "vigour": 130, "x": 0, "y": 0}]}]},
+            {"players": [{"cts": [{
+                "id": 2, "raceId": 6809, "name": enemy_model["name"], "attr": "23",
+                "maxHp": 2000000, "hp": 2000000, "vigour": 100, "x": 0, "y": 0}]}]},
+        ]},
+        "fr": [{"rl": [
+            {"cti": 0, "cci": 1, "si": own_skill,
+             "trl": [{"tti": 1, "tci": 2, "ishit": True, "isIm": False,
+                      "iscr": False, "isbl": False, "tn": {"att_hps": str(-int(dmg_own)), "ahp": 1000000}}]},
+            {"cti": 1, "cci": 2, "si": enemy_skill,
+             "trl": [{"tti": 0, "tci": 1, "ishit": True, "isIm": False,
+                      "iscr": False, "isbl": False, "tn": {"att_hps": str(-int(dmg_enemy)), "ahp": 1000000}}]},
+        ]} for _ in range(3)],
+    }
+    obs = mod.extract_enemy_observations(br)
+    own_obs = mod.extract_own_observations(br)
+    stage = {"enemy": [{"cell": 0, "sid": enemy_sid, "raceId": 6809}],
+             "enemy_panel": {enemy_sid: {"life": 2000000}}}
+    out, diffs = mod.infer_enemy_build_from_battle_log(stage, obs, own_obs, br, panel_path)
+    os.unlink(panel_path)
+    panel = out["enemy_panel"][enemy_sid]
+    assert abs(panel["pd"] - enemy_def) <= 2, panel
+    assert abs(panel["pa"] - enemy_atk) <= 2, panel
+    fields = out["enemy_inference"]["units"][enemy_sid]["fields"]
+    assert fields["pd"]["samples"] == 3 and fields["pa"]["samples"] == 3
+    assert out["enemy_inference"]["units"][enemy_sid]["status"] == "battle_log_inferred"
+    assert any(d["field"] == "enemy_panel.pd" for d in diffs)
+    assert any(d["field"] == "enemy_panel.pa" for d in diffs)
+    assert any("speed" in x for x in out["enemy_inference"]["units"][enemy_sid]["unmodeled"])
+    print("  ok  战斗日志伤害反推敌方攻防并写入 enemy_inference 审计")
 
 
 def test_official_rule_parse_and_apply():
@@ -422,6 +490,7 @@ def main():
     test_stage_draft_includes_log_only_enemy()
     test_name_map_prefers_non_enemy_and_opening_super_flag()
     test_calibrate_existing_stage_and_validation()
+    test_battle_log_enemy_build_inference()
     test_cli_no_solve_and_missing_model_status()
     test_enemy_life_alignment_accounts_battle_start()
     test_challenge_normalizes_fr_list_rounds()

@@ -657,8 +657,6 @@ def build_stage_draft(
         diffs.append({"sid": sid, "field": "enemy_initial_vigour", "value": vig, "source": "server_br.or.team[1]"})
     for sid, vig in own_initial_vigour.items():
         diffs.append({"sid": sid, "field": "own_initial_vigour", "value": vig, "source": "server_br.or.team[0]"})
-    diffs.append({"sid": None, "field": "enemy_stargod_mode", "value": "official_max",
-                  "source": "逐梦之途敌方养成按官方推荐拉满口径"})
     stage = {
         "id": stage_id,
         "title": f"逐梦之途 {context.get('nodeName') or ''} 第{context.get('levelIndex')}小关（本地模拟草稿）",
@@ -674,7 +672,7 @@ def build_stage_draft(
         "rule": {
             "type": "newbietraining",
             "text": "",
-            "note": "草稿填入日志可观测的站位/生命/初始气势；服务端 csn 是大回合编号、pr 是跨大回合累计主行动序号，按默认 all 大回合模式模拟（不再按 pr 推断 cycle）；敌方按 official_max 配套星神/星轨/元魂，未观测攻防由官方满配派生，官方规则文本与可建模条款在保存前合并。",
+            "note": "草稿填入日志可观测的站位/生命/初始气势，并按战斗日志伤害反推可观测的敌方攻防面板；服务端 csn 是大回合编号、pr 是跨大回合累计主行动序号，按默认 all 大回合模式模拟（不再按 pr 推断 cycle）；未观测属性保留模型基础值并写入 enemy_inference 未建模缺口，官方规则文本与可建模条款在保存前合并。",
             "turn_mode": "all",
         },
         "enemy": enemy,
@@ -682,7 +680,6 @@ def build_stage_draft(
         "enemy_panel": enemy_panel,
         "enemy_flags": enemy_flags,
         "enemy_flags_note": "起始气势>=100 或初始气势<100 但首次动作超杀时按[回气储备]=1 映射；精确初始气势同时写入 enemy_initial_vigour。",
-        "enemy_stargod_mode": "official_max",
         "own_initial_vigour": own_initial_vigour,
         "enemy_initial_vigour": enemy_initial_vigour,
         "constraints": {"max_soul_masters": 1, "own_slots": 6},
@@ -782,10 +779,10 @@ def calibrate_existing_stage(
         diffs.append({"sid": None, "field": "rule.cycle_first_side", "before": rule.get("cycle_first_side"),
                       "after": None, "source": "cycle_first_side 不再由回退脚本按 pr 推断"})
         rule.pop("cycle_first_side", None)
-    if out.get("enemy_stargod_mode") != "official_max":
-        diffs.append({"sid": None, "field": "enemy_stargod_mode", "before": out.get("enemy_stargod_mode"),
-                      "after": "official_max", "source": "逐梦之途敌方养成按官方推荐拉满口径"})
-        out["enemy_stargod_mode"] = "official_max"
+    if "enemy_stargod_mode" in out:
+        before = out.pop("enemy_stargod_mode")
+        diffs.append({"sid": None, "field": "enemy_stargod_mode", "before": before,
+                      "after": None, "source": "删除官方推荐/满配假设"})
     for field, obs, resolved in (("enemy_initial_vigour", log_obs, enemy_units),
                                 ("own_initial_vigour", own_obs, None)):
         observed = observe_initial_vigour(obs, resolved)
@@ -794,6 +791,355 @@ def calibrate_existing_stage(
             if target.get(str(sid)) != vig:
                 diffs.append({"sid": str(sid), "field": field, "before": target.get(str(sid)), "after": vig, "source": "server_br"})
                 target[str(sid)] = vig
+    if diffs:
+        out.setdefault("calibrationDiffs", []).extend(diffs)
+    return out, diffs
+
+
+def _load_model_json(sid: str | None) -> dict[str, Any] | None:
+    if not sid:
+        return None
+    path = os.path.join(SIM_DIR, "models", f"{sid}.json")
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _numeric_stat_panel(path: str | None) -> dict[str, dict[str, float]]:
+    if not path or not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out: dict[str, dict[str, float]] = {}
+    for sid, row in data.items():
+        if isinstance(row, dict):
+            out[str(sid)] = {k: float(v) for k, v in row.items()
+                             if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    return out
+
+
+def infer_enemy_build_from_battle_log(
+    stage: dict[str, Any],
+    log_obs: dict[str, Any],
+    own_obs: dict[str, Any] | None,
+    log_br: dict[str, Any] | None,
+    own_panel_file: str | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """从服务端战斗日志反推敌方有效面板，替代官方推荐/满配假设。
+
+    只写入有观测证据的字段：
+    - 生命：由 ``extract_enemy_observations`` 的 ``maxHp`` 经 battle_start 反推后已在
+      ``enemy_panel.life`` 对齐；
+    - 物防/魔防：己方攻击敌方时，按引擎伤害公式
+      ``raw = max(0, atk - def) * mult + 0.05 * atk`` 反解，取多命中位数；
+    - 物攻/魔攻：敌方攻击己方时，按同一公式反解，取多命中位数。
+    反解前按属性克制、暴击 2 倍、格挡 0.5 倍修正；目标被击杀导致的实际伤害截断、
+    免疫、未命中和非正样本不纳入。样本不足或分离不出技能附加效果时不写字段，
+    列入 ``unmodeled``；不猜测星神/星轨/元魂配置，也不按属性率补未观测属性。
+    """
+    if not isinstance(log_br, dict) or not isinstance(log_obs, dict) or not log_obs.get("found"):
+        return stage, []
+    try:
+        sys.path.insert(0, SIM_DIR)
+        from engine import STAT_KEYS, elem_mult  # type: ignore
+    except Exception:
+        return stage, []
+    out = json.loads(json.dumps(stage, ensure_ascii=False))
+    panels = out.setdefault("enemy_panel", {})
+    panel_file_map = _numeric_stat_panel(own_panel_file)
+    name_map = build_model_name_map()
+    if not isinstance(own_obs, dict):
+        own_obs = {}
+
+    enemy_entries = [e for e in (out.get("enemy") or []) if isinstance(e, dict)]
+    enemy_by_id: dict[Any, dict[str, Any]] = {}
+    for u in log_obs.get("units") or []:
+        if not isinstance(u, dict) or u.get("teamPetId") is None:
+            continue
+        race = str(u.get("raceId")) if u.get("raceId") is not None else ""
+        cell = u.get("cell")
+        candidates = [e for e in enemy_entries
+                      if str(e.get("sid")) and (e.get("raceId") is not None
+                      and str(e.get("raceId")) == race)]
+        exact = [e for e in candidates if cell is not None and int(e.get("cell", -1)) == int(cell)]
+        entry = (exact or candidates or [e for e in enemy_entries
+                 if str(e.get("sid")) == race])[0] if candidates or any(
+                 str(e.get("sid")) == race for e in enemy_entries) else None
+        if entry is None:
+            continue
+        sid = str(entry.get("sid"))
+        md = _load_model_json(sid)
+        if md is None:
+            continue
+        enemy_by_id[u["teamPetId"]] = {
+            "sid": sid, "model": md, "attr": md.get("attr") or "",
+            "stats": md.get("stats") if isinstance(md.get("stats"), dict) else {},
+        }
+
+    own_by_id: dict[Any, dict[str, Any]] = {}
+    for u in own_obs.get("units") or []:
+        if not isinstance(u, dict) or u.get("teamPetId") is None:
+            continue
+        sid = name_map.get(str(u.get("name") or ""))
+        md = _load_model_json(sid)
+        panel = panel_file_map.get(str(sid)) if sid else None
+        if not sid or md is None or not panel:
+            continue
+        own_by_id[u["teamPetId"]] = {
+            "sid": str(sid), "model": md, "attr": md.get("attr") or "",
+            "stats": panel,
+        }
+
+    def skill_spec(model: dict[str, Any], si: Any) -> dict[str, Any] | None:
+        key = "super" if str(si).startswith("2") else "normal"
+        sk = model.get(key)
+        if not isinstance(sk, dict):
+            return None
+        use = sk.get("use")
+        mult = float(sk.get("mult") or 0.0)
+        if use not in ("pa", "ma") or mult <= 0:
+            return None
+        return {"use": use, "mult": mult}
+
+    def damage_of(target: dict[str, Any]) -> float:
+        tn = target.get("tn") if isinstance(target.get("tn"), dict) else {}
+        try:
+            hp_loss = max(0.0, -float(tn.get("att_hps") or 0.0))
+            shield_loss = max(0.0, -float(tn.get("att_shps") or 0.0))
+            remain = tn.get("ahp")
+            if remain is not None and float(remain) <= 0.0:
+                return 0.0  # 击杀截断伤害失真，不纳入反推
+            return hp_loss + shield_loss
+        except (TypeError, ValueError):
+            return 0.0
+
+    samples: dict[str, dict[str, list[float]]] = {}
+    outcomes: dict[str, dict[str, dict[str, int]]] = {}
+    rejected: dict[str, dict[str, int]] = {}
+
+    def add_sample(sid: str, stat: str, value: float, *, adopted_stat: str) -> None:
+        if value <= 0.0 or value != value or value in (float("inf"), float("-inf")):
+            rejected.setdefault(sid, {})[stat] = rejected.setdefault(sid, {}).get(stat, 0) + 1
+            return
+        samples.setdefault(sid, {}).setdefault(stat, []).append(float(value))
+        _ = adopted_stat
+
+    for seg in log_br.get("fr") or []:
+        if not isinstance(seg, dict):
+            continue
+        for action in seg.get("rl") or []:
+            if not isinstance(action, dict) or action.get("si") is None:
+                continue
+            cti = action.get("cti")
+            cci = action.get("cci")
+            targets = action.get("trl")
+            if cti not in (0, 1) or cci is None or not isinstance(targets, list):
+                continue
+            if cti == 0:
+                attacker = own_by_id.get(cci)
+                if not attacker:
+                    continue
+                sk = skill_spec(attacker["model"], action.get("si"))
+                if not sk:
+                    continue
+                atk = float(attacker["stats"].get(sk["use"], 0.0) or 0.0)
+                if atk <= 0.0:
+                    continue
+                for target in targets:
+                    if not isinstance(target, dict) or target.get("tti") != 1:
+                        continue
+                    defender = enemy_by_id.get(target.get("tci"))
+                    if not defender:
+                        continue
+                    sid = defender["sid"]
+                    out_row = outcomes.setdefault(sid, {}).setdefault("taken", {"hits": 0, "crits": 0, "blocks": 0, "misses": 0})
+                    if target.get("ishit") is False:
+                        out_row["misses"] += 1
+                        continue
+                    if target.get("isIm"):
+                        continue
+                    out_row["hits"] += 1
+                    if target.get("iscr"):
+                        out_row["crits"] += 1
+                    if target.get("isbl"):
+                        out_row["blocks"] += 1
+                    dmg = damage_of(target)
+                    if dmg <= 0.0:
+                        continue
+                    k = float(elem_mult(attacker["attr"], defender["attr"]))
+                    if target.get("iscr"):
+                        k *= 2.0
+                    if target.get("isbl"):
+                        k *= 0.5
+                    if k <= 0.0:
+                        continue
+                    raw = dmg / k
+                    stat = "pd" if sk["use"] == "pa" else "md"
+                    # raw = (atk - def) * mult + 0.05 * atk
+                    implied = atk - (raw - 0.05 * atk) / sk["mult"]
+                    add_sample(sid, stat, implied, adopted_stat=stat)
+            else:
+                attacker = enemy_by_id.get(cci)
+                if not attacker:
+                    continue
+                sk = skill_spec(attacker["model"], action.get("si"))
+                if not sk:
+                    continue
+                for target in targets:
+                    if not isinstance(target, dict) or target.get("tti") != 0:
+                        continue
+                    defender = own_by_id.get(target.get("tci"))
+                    if not defender:
+                        continue
+                    sid = attacker["sid"]
+                    out_row = outcomes.setdefault(sid, {}).setdefault("dealt", {"hits": 0, "crits": 0, "blocks": 0, "misses": 0})
+                    if target.get("ishit") is False:
+                        out_row["misses"] += 1
+                        continue
+                    if target.get("isIm"):
+                        continue
+                    out_row["hits"] += 1
+                    if target.get("iscr"):
+                        out_row["crits"] += 1
+                    if target.get("isbl"):
+                        out_row["blocks"] += 1
+                    dmg = damage_of(target)
+                    if dmg <= 0.0:
+                        continue
+                    k = float(elem_mult(attacker["attr"], defender["attr"]))
+                    if target.get("iscr"):
+                        k *= 2.0
+                    if target.get("isbl"):
+                        k *= 0.5
+                    if k <= 0.0:
+                        continue
+                    raw = dmg / k
+                    dfn = float(defender["stats"].get("pd" if sk["use"] == "pa" else "md", 0.0) or 0.0)
+                    stat = "pa" if sk["use"] == "pa" else "ma"
+                    # raw = (atk - dfn) * mult + 0.05 * atk
+                    implied = (raw + sk["mult"] * dfn) / (sk["mult"] + 0.05)
+                    add_sample(sid, stat, implied, adopted_stat=stat)
+
+    first_actions = observe_first_actions(log_br)
+    obs_by_id = {u.get("teamPetId"): u for u in log_obs.get("units") or []
+                 if isinstance(u, dict) and u.get("teamPetId") is not None}
+    inference_units: dict[str, Any] = {}
+    diffs: list[dict[str, Any]] = []
+    for team_pet_id, info in enemy_by_id.items():
+        sid = info["sid"]
+        obs = obs_by_id.get(team_pet_id) or {}
+        panel = panels.get(sid) if isinstance(panels.get(sid), dict) else {}
+        fields: dict[str, Any] = {}
+        unit_samples = samples.get(sid) or {}
+        adopted_any = False
+        for stat in ("pa", "pd", "ma", "md"):
+            vals = unit_samples.get(stat) or []
+            if len(vals) >= 3:
+                value = float(sorted(vals)[len(vals) // 2]) if len(vals) % 2 else (
+                    sum(sorted(vals)[len(vals) // 2 - 1:len(vals) // 2 + 1]) / 2.0)
+                method = "damage_inversion_median"
+            elif len(vals) == 2 and min(vals) > 0 and max(vals) / min(vals) <= 1.35:
+                value = sum(vals) / 2.0
+                method = "damage_inversion_mean_2"
+            else:
+                continue
+            if value <= 0:
+                continue
+            value_int = int(round(value))
+            detail = {
+                "value": value_int,
+                "samples": len(vals),
+                "min": int(round(min(vals))),
+                "max": int(round(max(vals))),
+                "method": method,
+                "adopted": stat not in panel,
+            }
+            fields[stat] = detail
+            if stat in panel:
+                continue
+            panel[stat] = value_int
+            adopted_any = True
+            diffs.append({
+                "sid": sid, "field": f"enemy_panel.{stat}", "value": value_int,
+                "sampleCount": len(vals), "source": f"server_br 伤害反推{method}",
+            })
+        if "life" in panel:
+            fields["life"] = {
+                "value": panel.get("life"), "samples": 1,
+                "method": "server_maxHp_battle_start_inverse",
+                "adopted": True,
+                "observedMaxHp": obs.get("maxHp"),
+            }
+        if "speed" in panel:
+            fields["speed"] = {"value": panel.get("speed"), "samples": 1,
+                               "method": "stage.enemy_panel", "adopted": True}
+        unmodeled: list[str] = []
+        for stat in STAT_KEYS:
+            if stat in panel:
+                continue
+            if stat == "speed":
+                unmodeled.append("speed: 服务端战报无速度字段，主行动按站位轮转，保留模型基础值")
+            elif stat in ("pa", "pd", "ma", "md"):
+                n = len(unit_samples.get(stat) or [])
+                unmodeled.append(f"{stat}: 战斗日志伤害反推有效样本不足（n={n}）")
+            else:
+                unmodeled.append(f"{stat}: 未观测到可反推数据，保留模型基础值")
+        out_row = outcomes.get(sid) or {}
+        if out_row:
+            unmodeled.append(
+                "概率属性（暴击/格挡/命中/闪避/破击）未换算：日志样本 "
+                + ", ".join(f"{k} hits={v.get('hits', 0)}, crits={v.get('crits', 0)}, blocks={v.get('blocks', 0)}, misses={v.get('misses', 0)}"
+                            for k, v in sorted(out_row.items()))
+                + "，受技能必暴/必格挡/必中影响，不能与养成概率分离"
+            )
+        else:
+            unmodeled.append("概率属性（暴击/格挡/命中/闪避/破击）未换算：无有效出手/受击样本")
+        fa = (first_actions.get(1) or {}).get(team_pet_id)
+        fields_note = "battle_log_damage_inversion"
+        status = ("battle_log_inferred" if (adopted_any or any(
+            f.get("adopted") and f.get("method", "").startswith("damage_inversion")
+            for f in fields.values())) else ("observed_panel" if panel else "unobserved"))
+        inference_units[sid] = {
+            "status": status,
+            "source": fields_note if status == "battle_log_inferred" else "stage.enemy_panel",
+            "fields": fields,
+            "evidence": {
+                "battleId": log_obs.get("battleId"),
+                "maxHp": obs.get("maxHp"),
+                "vigour": obs.get("vigour"),
+                "firstAction": fa.get("kind") if isinstance(fa, dict) else None,
+                "modelStats": info["stats"],
+            },
+            "observed": {
+                "outcomes": out_row,
+                "rejectedSamples": rejected.get(sid) or {},
+            },
+            "unmodeled": unmodeled,
+        }
+        # 清掉已删除的旧官方模式字段，避免审计里继续出现假设口径。
+    if "enemy_stargod_mode" in out:
+        before = out.pop("enemy_stargod_mode")
+        diffs.append({
+            "sid": None, "field": "enemy_stargod_mode", "before": before, "after": None,
+            "source": "删除官方推荐/满配假设",
+        })
+    out["enemy_inference"] = {
+        "schema": "aoqi-enemy-inference/1",
+        "source": "battle_log",
+        "battleId": log_obs.get("battleId"),
+        "formula": "raw = max(0, atk - def) * mult + 0.05 * atk; 反推前按属性克制/暴击/格挡修正",
+        "units": inference_units,
+    }
     if diffs:
         out.setdefault("calibrationDiffs", []).extend(diffs)
     return out, diffs
@@ -1100,6 +1446,7 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         if extra_missing:
             missing_models.extend(extra_missing)
 
+    inputs, local_missing = detect_local_inputs(args)
     calibration_diffs: list[dict[str, Any]] = []
     if existing_stage_path:
         stage = load_json(existing_stage_path)
@@ -1112,6 +1459,10 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     if enemy_units and log_obs.get("found"):
         stage, life_diffs = align_enemy_panel_life_with_battle_start(stage, log_obs, enemy_units)
         calibration_diffs.extend(life_diffs)
+    if log_obs.get("found") and br is not None:
+        stage, infer_diffs = infer_enemy_build_from_battle_log(
+            stage, log_obs, own_obs, br, inputs.get("panel_file"))
+        calibration_diffs.extend(infer_diffs)
     apply_official_rule_to_stage(stage, ctx, calibration_diffs)
     stage.setdefault("id", stage_id)
     stage_out = assert_outside_repo(
@@ -1120,7 +1471,6 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     )
     write_json(stage_out, stage)
 
-    inputs, local_missing = detect_local_inputs(args)
     rule_gaps = (stage.get("rule") or {}).get("unmodeled_effects") or []
     missing_reasons = []
     if missing_models:

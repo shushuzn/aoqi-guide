@@ -38,6 +38,7 @@ import multiprocessing
 import os
 import re
 
+from enemy_build import enemy_build_config
 from engine import STAT_KEYS, Battle, load_json, load_rules, load_stage
 from loadout import (
     apply_astrolabe_plan_to_effects,
@@ -49,7 +50,6 @@ from loadout import (
     lineup_yuanhun_config,
     valid_astrolabe_plan,
 )
-from official_build import enemy_build_config
 from stargod import (
     build_stargod_space,
     lineup_stargod_config,
