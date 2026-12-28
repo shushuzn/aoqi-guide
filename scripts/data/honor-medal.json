@@ -1,0 +1,4347 @@
+{
+ "schema": "aoqi-honor-medal/1",
+ "source": "https://aoqi.100bt.com/h5/config/honormedal~2026060578437438.aqz honormedalconfig.json",
+ "capturedAt": "2026-12-28",
+ "achievement": [
+  {
+   "id": 1,
+   "name": "[星迹]肝帝",
+   "tab": "1",
+   "desc": "累计收集星迹精灵达到d%只",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 2,
+   "name": "精灵大师",
+   "tab": "1",
+   "desc": "累计收集精灵达到d%只",
+   "isOnline": 0,
+   "isNew": 0
+  },
+  {
+   "id": 3,
+   "name": "万人迷",
+   "tab": "1",
+   "desc": "累计收集服装d%件",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 4,
+   "name": "我全都要",
+   "tab": "1",
+   "desc": "累计收集典藏皮肤d%件",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 5,
+   "name": "膜拜大佬",
+   "tab": "1",
+   "desc": "累计收集绝品皮肤d%件",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 6,
+   "name": "珍稀超凡",
+   "tab": "1",
+   "desc": "累计收集珍品皮肤d%件",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 7,
+   "name": "精巧绝伦",
+   "tab": "1",
+   "desc": "累计收集精品皮肤d%件",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 8,
+   "name": "冒险之王",
+   "tab": "1",
+   "desc": "主线任务进度达到d%",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 9,
+   "name": "一举成名",
+   "tab": "2",
+   "desc": "精英竞技场成为第一名",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 10,
+   "name": "竞技战皇",
+   "tab": "2",
+   "desc": "精英竞技场领取每周战皇奖励",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 11,
+   "name": "冠绝一世",
+   "tab": "2",
+   "desc": "精英竞技场进入名人堂",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 12,
+   "name": "不败传说",
+   "tab": "2",
+   "desc": "赛季结算时处于传说段位",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 13,
+   "name": "竞技王者",
+   "tab": "2",
+   "desc": "赛季结算时处于王者段位",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 14,
+   "name": "最强王者",
+   "tab": "2",
+   "desc": "每届排位赛结束时成为最强王者",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 15,
+   "name": "周年王者",
+   "tab": "4",
+   "desc": "周年竞技大赛成为周年王者",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 16,
+   "name": "星神界的末日",
+   "tab": "3",
+   "desc": "累计猎星d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 17,
+   "name": "航行2万里",
+   "tab": "4",
+   "desc": "累计航海d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 18,
+   "name": "谢谢缤纷树",
+   "tab": "3",
+   "desc": "累计采摘缤纷树d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 19,
+   "name": "农作大师",
+   "tab": "3",
+   "desc": "累计收获d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 20,
+   "name": "捕捉大师",
+   "tab": "3",
+   "desc": "累计源兽捕捉d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 21,
+   "name": "秘境探险家",
+   "tab": "3",
+   "desc": "累计通过基础资源秘境d%层关卡",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 22,
+   "name": "来自深渊",
+   "tab": "3",
+   "desc": "累计通过进阶资源秘境d%层关卡",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 23,
+   "name": "挖穿大陆",
+   "tab": "3",
+   "desc": "累计参与传说石宝矿d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 24,
+   "name": "弹球大师",
+   "tab": "3",
+   "desc": "参与星轮探险d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 25,
+   "name": "超级雇佣兵",
+   "tab": "3",
+   "desc": "累计派遣佣兵团d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 26,
+   "name": "一路相随",
+   "tab": "4",
+   "desc": "2023年累计登录180天,已登录c%天",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 27,
+   "name": "联盟守护者",
+   "tab": "3",
+   "desc": "累计联盟报到次数达到d%",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 28,
+   "name": "专门定制",
+   "tab": "3",
+   "desc": "累计兑换d%次专属源兽",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 29,
+   "name": "秘境大师",
+   "tab": "3",
+   "desc": "在进阶次元秘境累计获得d%次前100名",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 30,
+   "name": "超值兑换",
+   "tab": "3",
+   "desc": "累计在传说石宝矿中转化指定传说石d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 31,
+   "name": "身轻如燕",
+   "tab": "4",
+   "desc": "在梦境迷宫大冒险活动中不触发陷阱通过第6关d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 32,
+   "name": "迷宫探索者",
+   "tab": "4",
+   "desc": "在梦境迷宫大冒险活动中累计找到d%个梦境宝箱",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 33,
+   "name": "养成大师",
+   "tab": "4",
+   "desc": "在梦境迷宫大冒险活动中将d%只梦梦升至满级",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 34,
+   "name": "深境征服者",
+   "tab": "4",
+   "desc": "深境探索活动结算时探索值排名前2500名d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 35,
+   "name": "噩梦的终结",
+   "tab": "4",
+   "desc": "通关深境探索噩梦难度d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 36,
+   "name": "异界首富",
+   "tab": "4",
+   "desc": "深境探索累计获得d%精华",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 37,
+   "name": "生存之王",
+   "tab": "4",
+   "desc": "奥奇生存之王-百人生存战中累计获得第一名d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 38,
+   "name": "以一当百",
+   "tab": "4",
+   "desc": "参加奥奇生存之王-百人生存战d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 39,
+   "name": "身经百战",
+   "tab": "4",
+   "desc": "参加奥奇生存之王-累计获得生存勋章d%个",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 40,
+   "name": "生存达人",
+   "tab": "4",
+   "desc": "参加买技生存战获得生存币d%个",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 41,
+   "name": "突破轮回",
+   "tab": "4",
+   "desc": "买技生存战通过第10轮d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 42,
+   "name": "买技王者",
+   "tab": "4",
+   "desc": "买技生存战赛季结束时排名前800名d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 43,
+   "name": "[神运]肝帝",
+   "tab": "1",
+   "desc": "累计收集神运精灵达到d%只",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 44,
+   "name": "一路同行",
+   "tab": "4",
+   "desc": "2024年累计登录200天,已登录c%天",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 45,
+   "name": "炸鸡大亨",
+   "tab": "4",
+   "desc": "炸鸡店累计营业额达到d%",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 46,
+   "name": "征服新大陆",
+   "tab": "4",
+   "desc": "每周四结算时登上排行榜总榜d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 47,
+   "name": "龙尊擂台王",
+   "tab": "4",
+   "desc": "每次结算时登上排行榜前5000名d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 48,
+   "name": "金玉满堂",
+   "tab": "1",
+   "desc": "累计收集圣品皮肤d%件",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 49,
+   "name": "斗技王者",
+   "tab": "2",
+   "desc": "全民斗技大赛获得8胜d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 50,
+   "name": "灭魔之人",
+   "tab": "4",
+   "desc": "决战时刻获得所有回忆之星d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 51,
+   "name": "漫漫成长路",
+   "tab": "4",
+   "desc": "游玩d%回合可获得",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 52,
+   "name": "超凡斗技王",
+   "tab": "2",
+   "desc": "全民斗技大赛赛季结算时登上排行榜前1500名d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 53,
+   "name": "一路相伴",
+   "tab": "4",
+   "desc": "2025年累计登录200天,已登录c%天",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 54,
+   "name": "成王之基",
+   "tab": "4",
+   "desc": "终王神阶首次通过d%个关卡的非挑战模式",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 55,
+   "name": "成王霸业",
+   "tab": "4",
+   "desc": "任意关卡挑战模式结算时排名达到前1000名d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 56,
+   "name": "无畏勇士",
+   "tab": "4",
+   "desc": "勇者角斗场结算时排名达到前1000名d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 57,
+   "name": "魂力猎人",
+   "tab": "4",
+   "desc": "勇者角斗场累计获得魂力达到d%",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 58,
+   "name": "征灵勇者",
+   "tab": "4",
+   "desc": "征灵神卷挑战模式通过难度d%",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 59,
+   "name": "掷骰大师",
+   "tab": "4",
+   "desc": "掷骰迷局领取d%个成就奖励",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 60,
+   "name": "征灵战神",
+   "tab": "4",
+   "desc": "结算时累计登上征灵神卷最高难度排行榜前1000名d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 61,
+   "name": "[灵初]肝帝",
+   "tab": "1",
+   "desc": "累计收集灵初精灵达到d%只",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 62,
+   "name": "百猜百中",
+   "tab": "3",
+   "desc": "资源秘境累计回答战斗知识王正确d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 63,
+   "name": "神谕天机",
+   "tab": "3",
+   "desc": "资源秘境累计预测进阶资源秘境成功d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 64,
+   "name": "员工好老板",
+   "tab": "4",
+   "desc": "累计升级员工d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 65,
+   "name": "打榜真大哥",
+   "tab": "4",
+   "desc": "人气达人成就d%级",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 66,
+   "name": "迷渊征服者",
+   "tab": "4",
+   "desc": "骰探迷渊通过一个新试炼d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 67,
+   "name": "迷渊之王",
+   "tab": "4",
+   "desc": "骰探迷渊领取排行榜奖励d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 68,
+   "name": "收集服装雪色幻梦",
+   "tab": "1",
+   "desc": "集齐曦光圣咏和湮世冥域套装单件奖励专属豪华插画—雪色幻梦",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 69,
+   "name": "风雨同舟",
+   "tab": "4",
+   "desc": "2026年累计登录200天,已登录c%天",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 70,
+   "name": "全民探险",
+   "tab": "4",
+   "desc": "累计通过任意难度任意区域d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 71,
+   "name": "真·铠甲勇士",
+   "tab": "4",
+   "desc": "累计通过4个区域炼狱难度30层以上关卡d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 72,
+   "name": "奇迹擂台王",
+   "tab": "4",
+   "desc": "每次结算时登上排行榜前5000名d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 73,
+   "name": "灵巧自如",
+   "tab": "4",
+   "desc": "在星球大冒险活动中不触发陷阱通过第6关d%次",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 74,
+   "name": "解谜行者",
+   "tab": "4",
+   "desc": "在星球大冒险活动中累计找到d%个梦境宝箱",
+   "isOnline": 1,
+   "isNew": 0
+  },
+  {
+   "id": 75,
+   "name": "成长导师",
+   "tab": "4",
+   "desc": "在星球大冒险活动中将d%个角色升至满级",
+   "isOnline": 1,
+   "isNew": 0
+  }
+ ],
+ "levelConfig": [
+  {
+   "id": 101,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 102,
+   "honorValue": 3,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 103,
+   "honorValue": 5,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 104,
+   "honorValue": 7,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 105,
+   "honorValue": 10,
+   "targetValue": 150,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 201,
+   "honorValue": 1,
+   "targetValue": 300,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 202,
+   "honorValue": 3,
+   "targetValue": 800,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 203,
+   "honorValue": 5,
+   "targetValue": 1500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 204,
+   "honorValue": 7,
+   "targetValue": 2500,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 205,
+   "honorValue": 10,
+   "targetValue": 3800,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 301,
+   "honorValue": 1,
+   "targetValue": 300,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 302,
+   "honorValue": 3,
+   "targetValue": 1500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 303,
+   "honorValue": 5,
+   "targetValue": 2500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 304,
+   "honorValue": 7,
+   "targetValue": 4000,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 305,
+   "honorValue": 10,
+   "targetValue": 5200,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 401,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 402,
+   "honorValue": 3,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 403,
+   "honorValue": 5,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 404,
+   "honorValue": 7,
+   "targetValue": 7,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 405,
+   "honorValue": 10,
+   "targetValue": 9,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 406,
+   "honorValue": 10,
+   "targetValue": 12,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 501,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 502,
+   "honorValue": 3,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 503,
+   "honorValue": 5,
+   "targetValue": 20,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 504,
+   "honorValue": 7,
+   "targetValue": 40,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 505,
+   "honorValue": 10,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 506,
+   "honorValue": 10,
+   "targetValue": 80,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 507,
+   "honorValue": 10,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 601,
+   "honorValue": 1,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 602,
+   "honorValue": 3,
+   "targetValue": 15,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 603,
+   "honorValue": 5,
+   "targetValue": 45,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 604,
+   "honorValue": 7,
+   "targetValue": 65,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 605,
+   "honorValue": 10,
+   "targetValue": 85,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 606,
+   "honorValue": 10,
+   "targetValue": 105,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 607,
+   "honorValue": 10,
+   "targetValue": 125,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 701,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 702,
+   "honorValue": 3,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 703,
+   "honorValue": 5,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 704,
+   "honorValue": 7,
+   "targetValue": 70,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 705,
+   "honorValue": 10,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 706,
+   "honorValue": 10,
+   "targetValue": 130,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 707,
+   "honorValue": 10,
+   "targetValue": 160,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 801,
+   "honorValue": 1,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 802,
+   "honorValue": 3,
+   "targetValue": 120,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 803,
+   "honorValue": 5,
+   "targetValue": 200,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 804,
+   "honorValue": 7,
+   "targetValue": 400,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 805,
+   "honorValue": 10,
+   "targetValue": 550,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 901,
+   "honorValue": 5,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 1001,
+   "honorValue": 5,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 1101,
+   "honorValue": 5,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 1201,
+   "honorValue": 5,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 1301,
+   "honorValue": 5,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 1401,
+   "honorValue": 5,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 1501,
+   "honorValue": 5,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 1601,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1602,
+   "honorValue": 3,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1603,
+   "honorValue": 5,
+   "targetValue": 150,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1604,
+   "honorValue": 7,
+   "targetValue": 200,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1605,
+   "honorValue": 10,
+   "targetValue": 350,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1606,
+   "honorValue": 10,
+   "targetValue": 500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1607,
+   "honorValue": 10,
+   "targetValue": 600,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1608,
+   "honorValue": 10,
+   "targetValue": 750,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1609,
+   "honorValue": 15,
+   "targetValue": 800,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1610,
+   "honorValue": 15,
+   "targetValue": 850,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1611,
+   "honorValue": 15,
+   "targetValue": 1300,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1701,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1702,
+   "honorValue": 3,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1703,
+   "honorValue": 5,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1704,
+   "honorValue": 7,
+   "targetValue": 150,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1705,
+   "honorValue": 10,
+   "targetValue": 240,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1706,
+   "honorValue": 10,
+   "targetValue": 320,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1707,
+   "honorValue": 10,
+   "targetValue": 400,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1708,
+   "honorValue": 10,
+   "targetValue": 480,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1801,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1802,
+   "honorValue": 3,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1803,
+   "honorValue": 5,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1804,
+   "honorValue": 7,
+   "targetValue": 150,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1805,
+   "honorValue": 10,
+   "targetValue": 240,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1806,
+   "honorValue": 10,
+   "targetValue": 320,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1807,
+   "honorValue": 10,
+   "targetValue": 400,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1808,
+   "honorValue": 10,
+   "targetValue": 480,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1809,
+   "honorValue": 15,
+   "targetValue": 530,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1810,
+   "honorValue": 15,
+   "targetValue": 580,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1811,
+   "honorValue": 15,
+   "targetValue": 900,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1901,
+   "honorValue": 1,
+   "targetValue": 144,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1902,
+   "honorValue": 3,
+   "targetValue": 600,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1903,
+   "honorValue": 5,
+   "targetValue": 1500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1904,
+   "honorValue": 7,
+   "targetValue": 2400,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1905,
+   "honorValue": 10,
+   "targetValue": 3300,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1906,
+   "honorValue": 10,
+   "targetValue": 5000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1907,
+   "honorValue": 10,
+   "targetValue": 6000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1908,
+   "honorValue": 10,
+   "targetValue": 7800,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1909,
+   "honorValue": 15,
+   "targetValue": 8300,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 1910,
+   "honorValue": 15,
+   "targetValue": 8800,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2001,
+   "honorValue": 1,
+   "targetValue": 8,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2002,
+   "honorValue": 3,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2003,
+   "honorValue": 5,
+   "targetValue": 80,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2004,
+   "honorValue": 7,
+   "targetValue": 120,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2005,
+   "honorValue": 10,
+   "targetValue": 180,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2006,
+   "honorValue": 10,
+   "targetValue": 250,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2007,
+   "honorValue": 10,
+   "targetValue": 300,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2008,
+   "honorValue": 10,
+   "targetValue": 380,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2009,
+   "honorValue": 15,
+   "targetValue": 420,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2010,
+   "honorValue": 15,
+   "targetValue": 470,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2011,
+   "honorValue": 15,
+   "targetValue": 770,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2101,
+   "honorValue": 1,
+   "targetValue": 25,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2102,
+   "honorValue": 3,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2103,
+   "honorValue": 5,
+   "targetValue": 250,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2104,
+   "honorValue": 7,
+   "targetValue": 400,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2105,
+   "honorValue": 10,
+   "targetValue": 600,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2106,
+   "honorValue": 10,
+   "targetValue": 800,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2107,
+   "honorValue": 10,
+   "targetValue": 1000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2108,
+   "honorValue": 10,
+   "targetValue": 1200,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2201,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2202,
+   "honorValue": 3,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2203,
+   "honorValue": 5,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2204,
+   "honorValue": 7,
+   "targetValue": 120,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2205,
+   "honorValue": 10,
+   "targetValue": 180,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2206,
+   "honorValue": 10,
+   "targetValue": 240,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2207,
+   "honorValue": 10,
+   "targetValue": 300,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2208,
+   "honorValue": 10,
+   "targetValue": 360,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2301,
+   "honorValue": 1,
+   "targetValue": 6,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2302,
+   "honorValue": 3,
+   "targetValue": 18,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2303,
+   "honorValue": 5,
+   "targetValue": 42,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2304,
+   "honorValue": 7,
+   "targetValue": 66,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2305,
+   "honorValue": 10,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2306,
+   "honorValue": 10,
+   "targetValue": 136,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2307,
+   "honorValue": 10,
+   "targetValue": 170,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2308,
+   "honorValue": 10,
+   "targetValue": 210,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2401,
+   "honorValue": 1,
+   "targetValue": 8,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2402,
+   "honorValue": 3,
+   "targetValue": 24,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2403,
+   "honorValue": 5,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2404,
+   "honorValue": 7,
+   "targetValue": 88,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2405,
+   "honorValue": 10,
+   "targetValue": 136,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2406,
+   "honorValue": 10,
+   "targetValue": 184,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2407,
+   "honorValue": 10,
+   "targetValue": 232,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2408,
+   "honorValue": 10,
+   "targetValue": 280,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2409,
+   "honorValue": 15,
+   "targetValue": 310,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2410,
+   "honorValue": 15,
+   "targetValue": 330,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2411,
+   "honorValue": 15,
+   "targetValue": 550,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2501,
+   "honorValue": 1,
+   "targetValue": 12,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2502,
+   "honorValue": 3,
+   "targetValue": 54,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2503,
+   "honorValue": 5,
+   "targetValue": 128,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2504,
+   "honorValue": 7,
+   "targetValue": 198,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2505,
+   "honorValue": 10,
+   "targetValue": 306,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2506,
+   "honorValue": 10,
+   "targetValue": 414,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2507,
+   "honorValue": 10,
+   "targetValue": 522,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2508,
+   "honorValue": 10,
+   "targetValue": 630,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2601,
+   "honorValue": 5,
+   "targetValue": 180,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": "皮肤,5141$补偿,113:58:1"
+  },
+  {
+   "id": 2701,
+   "honorValue": 1,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2702,
+   "honorValue": 3,
+   "targetValue": 20,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2703,
+   "honorValue": 5,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2704,
+   "honorValue": 7,
+   "targetValue": 80,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2705,
+   "honorValue": 10,
+   "targetValue": 120,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2706,
+   "honorValue": 10,
+   "targetValue": 160,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2707,
+   "honorValue": 10,
+   "targetValue": 200,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2708,
+   "honorValue": 10,
+   "targetValue": 250,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2801,
+   "honorValue": 1,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2802,
+   "honorValue": 3,
+   "targetValue": 8,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2803,
+   "honorValue": 5,
+   "targetValue": 20,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2804,
+   "honorValue": 7,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2805,
+   "honorValue": 10,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2806,
+   "honorValue": 10,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2807,
+   "honorValue": 10,
+   "targetValue": 70,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2808,
+   "honorValue": 10,
+   "targetValue": 90,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2901,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2902,
+   "honorValue": 3,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2903,
+   "honorValue": 5,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2904,
+   "honorValue": 7,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2905,
+   "honorValue": 10,
+   "targetValue": 15,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2906,
+   "honorValue": 10,
+   "targetValue": 20,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2907,
+   "honorValue": 10,
+   "targetValue": 25,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 2908,
+   "honorValue": 10,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3001,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3002,
+   "honorValue": 3,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3003,
+   "honorValue": 5,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3004,
+   "honorValue": 7,
+   "targetValue": 200,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3005,
+   "honorValue": 10,
+   "targetValue": 300,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3006,
+   "honorValue": 10,
+   "targetValue": 400,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3007,
+   "honorValue": 10,
+   "targetValue": 500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3008,
+   "honorValue": 10,
+   "targetValue": 600,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3101,
+   "honorValue": 1,
+   "targetValue": 8,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3102,
+   "honorValue": 3,
+   "targetValue": 16,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3103,
+   "honorValue": 3,
+   "targetValue": 32,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 3104,
+   "honorValue": 3,
+   "targetValue": 40,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3105,
+   "honorValue": 3,
+   "targetValue": 48,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3106,
+   "honorValue": 3,
+   "targetValue": 56,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3201,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3202,
+   "honorValue": 3,
+   "targetValue": 45,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3203,
+   "honorValue": 3,
+   "targetValue": 75,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3204,
+   "honorValue": 3,
+   "targetValue": 105,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3205,
+   "honorValue": 3,
+   "targetValue": 115,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3206,
+   "honorValue": 3,
+   "targetValue": 150,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3207,
+   "honorValue": 3,
+   "targetValue": 180,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3208,
+   "honorValue": 3,
+   "targetValue": 210,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3301,
+   "honorValue": 5,
+   "targetValue": 6,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3302,
+   "honorValue": 5,
+   "targetValue": 12,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3303,
+   "honorValue": 5,
+   "targetValue": 18,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3401,
+   "honorValue": 5,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3402,
+   "honorValue": 5,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 3501,
+   "honorValue": 2,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3502,
+   "honorValue": 2,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3503,
+   "honorValue": 2,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3601,
+   "honorValue": 1,
+   "targetValue": 1200,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3602,
+   "honorValue": 1,
+   "targetValue": 2400,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3603,
+   "honorValue": 1,
+   "targetValue": 3800,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3701,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3702,
+   "honorValue": 3,
+   "targetValue": 15,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3703,
+   "honorValue": 3,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 3801,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3802,
+   "honorValue": 2,
+   "targetValue": 20,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3803,
+   "honorValue": 3,
+   "targetValue": 40,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3804,
+   "honorValue": 3,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3901,
+   "honorValue": 1,
+   "targetValue": 600,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3902,
+   "honorValue": 1,
+   "targetValue": 4000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3903,
+   "honorValue": 1,
+   "targetValue": 8000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 3904,
+   "honorValue": 1,
+   "targetValue": 12000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4001,
+   "honorValue": 1,
+   "targetValue": 3500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4002,
+   "honorValue": 1,
+   "targetValue": 7000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4003,
+   "honorValue": 1,
+   "targetValue": 21000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4004,
+   "honorValue": 1,
+   "targetValue": 28000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4101,
+   "honorValue": 2,
+   "targetValue": 15,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4102,
+   "honorValue": 2,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4103,
+   "honorValue": 2,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4201,
+   "honorValue": 3,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4202,
+   "honorValue": 3,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4203,
+   "honorValue": 3,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4301,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4302,
+   "honorValue": 3,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4303,
+   "honorValue": 5,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4304,
+   "honorValue": 7,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4305,
+   "honorValue": 10,
+   "targetValue": 150,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4401,
+   "honorValue": 5,
+   "targetValue": 200,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": "皮肤,5554$补偿,113:58:1"
+  },
+  {
+   "id": 4501,
+   "honorValue": 1,
+   "targetValue": 200000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4502,
+   "honorValue": 1,
+   "targetValue": 900000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4503,
+   "honorValue": 1,
+   "targetValue": 2100000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4504,
+   "honorValue": 1,
+   "targetValue": 6000000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4505,
+   "honorValue": 1,
+   "targetValue": 10000000,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4601,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4602,
+   "honorValue": 1,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4603,
+   "honorValue": 1,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4604,
+   "honorValue": 1,
+   "targetValue": 4,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4605,
+   "honorValue": 1,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4701,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4702,
+   "honorValue": 1,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4703,
+   "honorValue": 1,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4704,
+   "honorValue": 1,
+   "targetValue": 4,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 4801,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4802,
+   "honorValue": 3,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4803,
+   "honorValue": 5,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4804,
+   "honorValue": 7,
+   "targetValue": 7,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4805,
+   "honorValue": 10,
+   "targetValue": 9,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4901,
+   "honorValue": 2,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4902,
+   "honorValue": 2,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4903,
+   "honorValue": 2,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4904,
+   "honorValue": 2,
+   "targetValue": 90,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4905,
+   "honorValue": 2,
+   "targetValue": 120,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4906,
+   "honorValue": 10,
+   "targetValue": 140,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 4907,
+   "honorValue": 10,
+   "targetValue": 160,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5001,
+   "honorValue": 2,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5002,
+   "honorValue": 2,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5003,
+   "honorValue": 2,
+   "targetValue": 15,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5004,
+   "honorValue": 2,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5005,
+   "honorValue": 2,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5101,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5102,
+   "honorValue": 1,
+   "targetValue": 20,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5103,
+   "honorValue": 1,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5104,
+   "honorValue": 1,
+   "targetValue": 40,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5105,
+   "honorValue": 1,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5106,
+   "honorValue": 1,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5201,
+   "honorValue": 2,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5202,
+   "honorValue": 2,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5203,
+   "honorValue": 2,
+   "targetValue": 6,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5204,
+   "honorValue": 2,
+   "targetValue": 9,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5205,
+   "honorValue": 2,
+   "targetValue": 15,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5206,
+   "honorValue": 2,
+   "targetValue": 20,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5301,
+   "honorValue": 5,
+   "targetValue": 200,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": "皮肤,6470$补偿,113:58:1"
+  },
+  {
+   "id": 5401,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5402,
+   "honorValue": 1,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5403,
+   "honorValue": 1,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5404,
+   "honorValue": 1,
+   "targetValue": 4,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5501,
+   "honorValue": 2,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5502,
+   "honorValue": 2,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5503,
+   "honorValue": 2,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5601,
+   "honorValue": 2,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5602,
+   "honorValue": 2,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5603,
+   "honorValue": 2,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5604,
+   "honorValue": 2,
+   "targetValue": 4,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5605,
+   "honorValue": 2,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 1000,
+   "playerNumOfSilverLight": 2000,
+   "rewardParams": ""
+  },
+  {
+   "id": 5701,
+   "honorValue": 2,
+   "targetValue": 1500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5702,
+   "honorValue": 2,
+   "targetValue": 2000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5703,
+   "honorValue": 2,
+   "targetValue": 2500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5704,
+   "honorValue": 2,
+   "targetValue": 3500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5801,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5802,
+   "honorValue": 2,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5803,
+   "honorValue": 3,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5901,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5902,
+   "honorValue": 1,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5903,
+   "honorValue": 1,
+   "targetValue": 8,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5904,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5905,
+   "honorValue": 1,
+   "targetValue": 15,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 5906,
+   "honorValue": 1,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6001,
+   "honorValue": 3,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6002,
+   "honorValue": 3,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6101,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6102,
+   "honorValue": 3,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6103,
+   "honorValue": 5,
+   "targetValue": 60,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6104,
+   "honorValue": 7,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 6105,
+   "honorValue": 10,
+   "targetValue": 150,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 6201,
+   "honorValue": 1,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6202,
+   "honorValue": 2,
+   "targetValue": 1000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6203,
+   "honorValue": 2,
+   "targetValue": 10000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6204,
+   "honorValue": 10,
+   "targetValue": 12000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6205,
+   "honorValue": 10,
+   "targetValue": 14000,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6301,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6302,
+   "honorValue": 2,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6303,
+   "honorValue": 2,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6304,
+   "honorValue": 2,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6305,
+   "honorValue": 2,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6306,
+   "honorValue": 2,
+   "targetValue": 500,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6307,
+   "honorValue": 10,
+   "targetValue": 700,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6308,
+   "honorValue": 10,
+   "targetValue": 900,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6401,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6402,
+   "honorValue": 1,
+   "targetValue": 25,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6403,
+   "honorValue": 1,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6404,
+   "honorValue": 1,
+   "targetValue": 75,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6405,
+   "honorValue": 1,
+   "targetValue": 100,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6501,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6502,
+   "honorValue": 1,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6503,
+   "honorValue": 1,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6504,
+   "honorValue": 1,
+   "targetValue": 4,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6505,
+   "honorValue": 1,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6601,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6602,
+   "honorValue": 2,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6603,
+   "honorValue": 2,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6604,
+   "honorValue": 2,
+   "targetValue": 4,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6605,
+   "honorValue": 2,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6606,
+   "honorValue": 2,
+   "targetValue": 6,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 6701,
+   "honorValue": 3,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 6702,
+   "honorValue": 3,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 6703,
+   "honorValue": 3,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 6704,
+   "honorValue": 3,
+   "targetValue": 4,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 6705,
+   "honorValue": 3,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 6801,
+   "honorValue": 8,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": "物品,120:1413:1"
+  },
+  {
+   "id": 6901,
+   "honorValue": 5,
+   "targetValue": 200,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": "皮肤,7270$补偿,113:58:1"
+  },
+  {
+   "id": 7001,
+   "honorValue": 3,
+   "targetValue": 15,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7002,
+   "honorValue": 4,
+   "targetValue": 30,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7003,
+   "honorValue": 5,
+   "targetValue": 50,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7101,
+   "honorValue": 5,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 7102,
+   "honorValue": 7,
+   "targetValue": 5,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 7103,
+   "honorValue": 9,
+   "targetValue": 8,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 7201,
+   "honorValue": 1,
+   "targetValue": 1,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7202,
+   "honorValue": 1,
+   "targetValue": 2,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7203,
+   "honorValue": 1,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7204,
+   "honorValue": 1,
+   "targetValue": 4,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7301,
+   "honorValue": 1,
+   "targetValue": 8,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7302,
+   "honorValue": 3,
+   "targetValue": 16,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7303,
+   "honorValue": 3,
+   "targetValue": 32,
+   "playerNumOfGoldenLight": 100,
+   "playerNumOfSilverLight": 1000,
+   "rewardParams": ""
+  },
+  {
+   "id": 7304,
+   "honorValue": 3,
+   "targetValue": 40,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7305,
+   "honorValue": 3,
+   "targetValue": 48,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7306,
+   "honorValue": 3,
+   "targetValue": 56,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7401,
+   "honorValue": 1,
+   "targetValue": 10,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7402,
+   "honorValue": 3,
+   "targetValue": 45,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7403,
+   "honorValue": 3,
+   "targetValue": 75,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7404,
+   "honorValue": 3,
+   "targetValue": 105,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7405,
+   "honorValue": 3,
+   "targetValue": 115,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7406,
+   "honorValue": 3,
+   "targetValue": 150,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7407,
+   "honorValue": 3,
+   "targetValue": 180,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7408,
+   "honorValue": 3,
+   "targetValue": 210,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7501,
+   "honorValue": 5,
+   "targetValue": 3,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7502,
+   "honorValue": 5,
+   "targetValue": 4,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  },
+  {
+   "id": 7503,
+   "honorValue": 5,
+   "targetValue": 6,
+   "playerNumOfGoldenLight": 0,
+   "playerNumOfSilverLight": 0,
+   "rewardParams": ""
+  }
+ ],
+ "medal": [
+  {
+   "id": 1,
+   "desc": "星迹精灵d%只",
+   "quality": 0,
+   "tips": "收集星迹精灵达到指定数量获得"
+  },
+  {
+   "id": 2,
+   "desc": "精灵d%只",
+   "quality": 0,
+   "tips": "收集精灵达到指定数量获得"
+  },
+  {
+   "id": 3,
+   "desc": "服装d%件",
+   "quality": 0,
+   "tips": "收集服装达到指定数量获得"
+  },
+  {
+   "id": 4,
+   "desc": "典藏皮肤d%件",
+   "quality": 2,
+   "tips": "收集典藏皮肤达到指定数量获得"
+  },
+  {
+   "id": 5,
+   "desc": "绝品皮肤d%件",
+   "quality": 1,
+   "tips": "收集绝品皮肤达到指定数量获得"
+  },
+  {
+   "id": 6,
+   "desc": "珍品皮肤d%件",
+   "quality": 0,
+   "tips": "收集珍品皮肤达到指定数量获得"
+  },
+  {
+   "id": 7,
+   "desc": "精品皮肤d%件",
+   "quality": 0,
+   "tips": "收集精品皮肤达到指定数量获得"
+  },
+  {
+   "id": 9,
+   "desc": "获得第一d%届",
+   "quality": 0,
+   "tips": "登上竞技场第一获得"
+  },
+  {
+   "id": 10,
+   "desc": "获得战皇d%次",
+   "quality": 1,
+   "tips": "获得周战皇奖励获得"
+  },
+  {
+   "id": 11,
+   "desc": "名人堂d%次",
+   "quality": 2,
+   "tips": "进入名人堂获得"
+  },
+  {
+   "id": 12,
+   "desc": "传说段位d%次",
+   "quality": 0,
+   "tips": "领取排位赛传说段位奖励获得"
+  },
+  {
+   "id": 13,
+   "desc": "王者段位d%次",
+   "quality": 1,
+   "tips": "领取排位赛王者段位奖励获得"
+  },
+  {
+   "id": 14,
+   "desc": "最强王者d%次",
+   "quality": 2,
+   "tips": "每届排位赛结算时成为最强王者获得"
+  },
+  {
+   "id": 15,
+   "desc": "周年王者d%次",
+   "quality": 0,
+   "tips": "周年竞技大赛成为最强王者获得"
+  },
+  {
+   "id": 26,
+   "desc": "2023登录d%天",
+   "quality": 1,
+   "tips": "2023年累计登录180天"
+  },
+  {
+   "id": 31,
+   "desc": "通过关卡d%次",
+   "quality": 0,
+   "tips": "在梦境迷宫大冒险活动中不触发陷阱通过第6关获得"
+  },
+  {
+   "id": 34,
+   "desc": "前2500d%次",
+   "quality": 0,
+   "tips": "肉鸽活动结算时探索值排名前2500获得"
+  },
+  {
+   "id": 37,
+   "desc": "第一名d%次",
+   "quality": 0,
+   "tips": "奥奇生存之王-百人生存战中成为第一名获得"
+  },
+  {
+   "id": 42,
+   "desc": "排名前500d%次",
+   "quality": 1,
+   "tips": "买技生存战赛季结束时排名前800名获得"
+  },
+  {
+   "id": 43,
+   "desc": "神运精灵d%只",
+   "quality": 0,
+   "tips": "收集神运精灵达到指定数量获得"
+  },
+  {
+   "id": 44,
+   "desc": "2024登录d%天",
+   "quality": 1,
+   "tips": "2024年累计登录200天"
+  },
+  {
+   "id": 45,
+   "desc": "营业额d%",
+   "quality": 0,
+   "tips": "华莱士炸鸡店累计营业额达到指定值获得"
+  },
+  {
+   "id": 46,
+   "desc": "登上总榜d%次",
+   "quality": 0,
+   "tips": "每周四结算时登上排行榜总榜"
+  },
+  {
+   "id": 47,
+   "desc": "登上排行榜d%次",
+   "quality": 0,
+   "tips": "龙尊擂台赛每周结算时登上排行榜"
+  },
+  {
+   "id": 48,
+   "desc": "圣品皮肤d%件",
+   "quality": 2,
+   "tips": "收集圣品皮肤达到指定数量获得"
+  },
+  {
+   "id": 49,
+   "desc": "斗技王者d%次",
+   "quality": 0,
+   "tips": "全民斗技大赛达成8胜获得"
+  },
+  {
+   "id": 50,
+   "desc": "满星通关d%次",
+   "quality": 1,
+   "tips": "决战时刻获得所有回忆之星获得"
+  },
+  {
+   "id": 52,
+   "desc": "前1500名d%次",
+   "quality": 2,
+   "tips": "全民斗技大赛赛季结算时登上排行榜前1500名获得"
+  },
+  {
+   "id": 53,
+   "desc": "2025登录d%天",
+   "quality": 1,
+   "tips": "2025年累计登录200天"
+  },
+  {
+   "id": 55,
+   "desc": "前1000名d%次",
+   "quality": 1,
+   "tips": "任意关卡挑战模式结算时排名达到前1000名获得"
+  },
+  {
+   "id": 56,
+   "desc": "前1000名d%次",
+   "quality": 1,
+   "tips": "勇者角斗场结算时排名达到前1000名获得"
+  },
+  {
+   "id": 60,
+   "desc": "征灵战神d%次",
+   "quality": 1,
+   "tips": "征灵神卷最高难度排行榜结算时达到前1000名获得"
+  },
+  {
+   "id": 61,
+   "desc": "灵初精灵d%只",
+   "quality": 0,
+   "tips": "收集灵初精灵达到指定数量获得"
+  },
+  {
+   "id": 63,
+   "desc": "预测成功d%次",
+   "quality": 0,
+   "tips": "预测进阶秘境成功获得"
+  },
+  {
+   "id": 65,
+   "desc": "人气达人d%级",
+   "quality": 0,
+   "tips": "达成奥奇综艺王人气达人成就获得"
+  },
+  {
+   "id": 67,
+   "desc": "深渊之王d%次",
+   "quality": 1,
+   "tips": "领取掷骰迷渊排行榜奖励获得"
+  },
+  {
+   "id": 69,
+   "desc": "2026登录d%天",
+   "quality": 1,
+   "tips": "2026年累计登录200天"
+  },
+  {
+   "id": 71,
+   "desc": "击破炼狱d%次",
+   "quality": 1,
+   "tips": "累计通过4个区域炼狱难度第30层指定次数获得"
+  },
+  {
+   "id": 72,
+   "desc": "登上排行榜d%次",
+   "quality": 0,
+   "tips": "奇迹擂台赛每周结算时登上排行榜前5000"
+  },
+  {
+   "id": 73,
+   "desc": "通过关卡d%次",
+   "quality": 0,
+   "tips": "在星球大冒险活动中不触发陷阱通过第6关获得"
+  }
+ ],
+ "stab": [
+  {
+   "tab": "1",
+   "name": "收集-总览"
+  },
+  {
+   "tab": "2",
+   "name": "竞技-总览"
+  },
+  {
+   "tab": "3",
+   "name": "养成-总览"
+  },
+  {
+   "tab": "4",
+   "name": "活动-总览"
+  }
+ ],
+ "v_to_level": [
+  {
+   "level": 1,
+   "valueNeed": 10,
+   "rewardParams": ""
+  },
+  {
+   "level": 2,
+   "valueNeed": 15,
+   "rewardParams": "物品,8:1:100000|物品,8:33:50000"
+  },
+  {
+   "level": 3,
+   "valueNeed": 20,
+   "rewardParams": ""
+  },
+  {
+   "level": 4,
+   "valueNeed": 25,
+   "rewardParams": ""
+  },
+  {
+   "level": 5,
+   "valueNeed": 30,
+   "rewardParams": ""
+  },
+  {
+   "level": 6,
+   "valueNeed": 35,
+   "rewardParams": ""
+  },
+  {
+   "level": 7,
+   "valueNeed": 40,
+   "rewardParams": ""
+  },
+  {
+   "level": 8,
+   "valueNeed": 45,
+   "rewardParams": ""
+  },
+  {
+   "level": 9,
+   "valueNeed": 50,
+   "rewardParams": ""
+  },
+  {
+   "level": 10,
+   "valueNeed": 55,
+   "rewardParams": "皮肤,4869"
+  },
+  {
+   "level": 11,
+   "valueNeed": 65,
+   "rewardParams": ""
+  },
+  {
+   "level": 12,
+   "valueNeed": 75,
+   "rewardParams": ""
+  },
+  {
+   "level": 13,
+   "valueNeed": 85,
+   "rewardParams": ""
+  },
+  {
+   "level": 14,
+   "valueNeed": 95,
+   "rewardParams": ""
+  },
+  {
+   "level": 15,
+   "valueNeed": 105,
+   "rewardParams": ""
+  },
+  {
+   "level": 16,
+   "valueNeed": 115,
+   "rewardParams": ""
+  },
+  {
+   "level": 17,
+   "valueNeed": 125,
+   "rewardParams": "物品,4:3063:100|物品,4:1197:1"
+  },
+  {
+   "level": 18,
+   "valueNeed": 135,
+   "rewardParams": ""
+  },
+  {
+   "level": 19,
+   "valueNeed": 145,
+   "rewardParams": ""
+  },
+  {
+   "level": 20,
+   "valueNeed": 155,
+   "rewardParams": ""
+  },
+  {
+   "level": 21,
+   "valueNeed": 175,
+   "rewardParams": ""
+  },
+  {
+   "level": 22,
+   "valueNeed": 195,
+   "rewardParams": ""
+  },
+  {
+   "level": 23,
+   "valueNeed": 215,
+   "rewardParams": "物品,4:1270:1|物品,4:3063:100"
+  },
+  {
+   "level": 24,
+   "valueNeed": 235,
+   "rewardParams": ""
+  },
+  {
+   "level": 25,
+   "valueNeed": 255,
+   "rewardParams": ""
+  },
+  {
+   "level": 26,
+   "valueNeed": 275,
+   "rewardParams": ""
+  },
+  {
+   "level": 27,
+   "valueNeed": 295,
+   "rewardParams": ""
+  },
+  {
+   "level": 28,
+   "valueNeed": 315,
+   "rewardParams": ""
+  },
+  {
+   "level": 29,
+   "valueNeed": 335,
+   "rewardParams": "物品,4:3063:100|物品,4:2078:1000"
+  },
+  {
+   "level": 30,
+   "valueNeed": 355,
+   "rewardParams": ""
+  },
+  {
+   "level": 31,
+   "valueNeed": 375,
+   "rewardParams": ""
+  },
+  {
+   "level": 32,
+   "valueNeed": 395,
+   "rewardParams": ""
+  },
+  {
+   "level": 33,
+   "valueNeed": 415,
+   "rewardParams": ""
+  },
+  {
+   "level": 34,
+   "valueNeed": 435,
+   "rewardParams": ""
+  },
+  {
+   "level": 35,
+   "valueNeed": 455,
+   "rewardParams": ""
+  },
+  {
+   "level": 36,
+   "valueNeed": 475,
+   "rewardParams": "物品,4:1359:200|物品,113:58:1#113:58:1#113:58:1"
+  },
+  {
+   "level": 37,
+   "valueNeed": 495,
+   "rewardParams": ""
+  },
+  {
+   "level": 38,
+   "valueNeed": 515,
+   "rewardParams": ""
+  },
+  {
+   "level": 39,
+   "valueNeed": 535,
+   "rewardParams": ""
+  },
+  {
+   "level": 40,
+   "valueNeed": 555,
+   "rewardParams": ""
+  },
+  {
+   "level": 41,
+   "valueNeed": 575,
+   "rewardParams": ""
+  },
+  {
+   "level": 42,
+   "valueNeed": 595,
+   "rewardParams": ""
+  },
+  {
+   "level": 43,
+   "valueNeed": 615,
+   "rewardParams": "物品,113:66:1|物品,4:1384:1000"
+  },
+  {
+   "level": 44,
+   "valueNeed": 635,
+   "rewardParams": ""
+  },
+  {
+   "level": 45,
+   "valueNeed": 655,
+   "rewardParams": ""
+  },
+  {
+   "level": 46,
+   "valueNeed": 675,
+   "rewardParams": ""
+  },
+  {
+   "level": 47,
+   "valueNeed": 695,
+   "rewardParams": ""
+  },
+  {
+   "level": 48,
+   "valueNeed": 715,
+   "rewardParams": ""
+  },
+  {
+   "level": 49,
+   "valueNeed": 735,
+   "rewardParams": ""
+  },
+  {
+   "level": 50,
+   "valueNeed": 755,
+   "rewardParams": "物品,113:80:1|物品,24:9:1#24:9:1#24:9:1#24:9:1#24:9:1"
+  },
+  {
+   "level": 51,
+   "valueNeed": 775,
+   "rewardParams": ""
+  },
+  {
+   "level": 52,
+   "valueNeed": 795,
+   "rewardParams": ""
+  },
+  {
+   "level": 53,
+   "valueNeed": 815,
+   "rewardParams": ""
+  },
+  {
+   "level": 54,
+   "valueNeed": 835,
+   "rewardParams": ""
+  },
+  {
+   "level": 55,
+   "valueNeed": 855,
+   "rewardParams": ""
+  },
+  {
+   "level": 56,
+   "valueNeed": 875,
+   "rewardParams": ""
+  },
+  {
+   "level": 57,
+   "valueNeed": 895,
+   "rewardParams": ""
+  },
+  {
+   "level": 58,
+   "valueNeed": 915,
+   "rewardParams": ""
+  },
+  {
+   "level": 59,
+   "valueNeed": 935,
+   "rewardParams": ""
+  },
+  {
+   "level": 60,
+   "valueNeed": 955,
+   "rewardParams": "物品,4:1270:1|物品,4:3090:100"
+  },
+  {
+   "level": 61,
+   "valueNeed": 975,
+   "rewardParams": ""
+  },
+  {
+   "level": 62,
+   "valueNeed": 995,
+   "rewardParams": ""
+  },
+  {
+   "level": 63,
+   "valueNeed": 1015,
+   "rewardParams": ""
+  },
+  {
+   "level": 64,
+   "valueNeed": 1035,
+   "rewardParams": ""
+  },
+  {
+   "level": 65,
+   "valueNeed": 1055,
+   "rewardParams": ""
+  },
+  {
+   "level": 66,
+   "valueNeed": 1075,
+   "rewardParams": ""
+  },
+  {
+   "level": 67,
+   "valueNeed": 1095,
+   "rewardParams": ""
+  },
+  {
+   "level": 68,
+   "valueNeed": 1115,
+   "rewardParams": ""
+  },
+  {
+   "level": 69,
+   "valueNeed": 1135,
+   "rewardParams": ""
+  },
+  {
+   "level": 70,
+   "valueNeed": 1155,
+   "rewardParams": "皮肤,6788"
+  },
+  {
+   "level": 71,
+   "valueNeed": 1175,
+   "rewardParams": ""
+  },
+  {
+   "level": 72,
+   "valueNeed": 1195,
+   "rewardParams": ""
+  },
+  {
+   "level": 73,
+   "valueNeed": 1215,
+   "rewardParams": ""
+  },
+  {
+   "level": 74,
+   "valueNeed": 1235,
+   "rewardParams": ""
+  },
+  {
+   "level": 75,
+   "valueNeed": 1255,
+   "rewardParams": ""
+  },
+  {
+   "level": 76,
+   "valueNeed": 1275,
+   "rewardParams": ""
+  },
+  {
+   "level": 77,
+   "valueNeed": 1295,
+   "rewardParams": ""
+  },
+  {
+   "level": 78,
+   "valueNeed": 1315,
+   "rewardParams": ""
+  },
+  {
+   "level": 79,
+   "valueNeed": 1335,
+   "rewardParams": ""
+  },
+  {
+   "level": 80,
+   "valueNeed": 1355,
+   "rewardParams": "物品,120:200069:1|物品,138:90:60000"
+  },
+  {
+   "level": 81,
+   "valueNeed": 1395,
+   "rewardParams": ""
+  },
+  {
+   "level": 82,
+   "valueNeed": 1435,
+   "rewardParams": ""
+  },
+  {
+   "level": 83,
+   "valueNeed": 1475,
+   "rewardParams": ""
+  },
+  {
+   "level": 84,
+   "valueNeed": 1515,
+   "rewardParams": ""
+  },
+  {
+   "level": 85,
+   "valueNeed": 1555,
+   "rewardParams": ""
+  },
+  {
+   "level": 86,
+   "valueNeed": 1595,
+   "rewardParams": ""
+  },
+  {
+   "level": 87,
+   "valueNeed": 1635,
+   "rewardParams": ""
+  },
+  {
+   "level": 88,
+   "valueNeed": 1675,
+   "rewardParams": ""
+  },
+  {
+   "level": 89,
+   "valueNeed": 1715,
+   "rewardParams": ""
+  },
+  {
+   "level": 90,
+   "valueNeed": 1755,
+   "rewardParams": "物品,120:200109:150|物品,4:3194:200"
+  },
+  {
+   "level": 91,
+   "valueNeed": 1795,
+   "rewardParams": ""
+  },
+  {
+   "level": 92,
+   "valueNeed": 1835,
+   "rewardParams": ""
+  },
+  {
+   "level": 93,
+   "valueNeed": 1875,
+   "rewardParams": ""
+  },
+  {
+   "level": 94,
+   "valueNeed": 1915,
+   "rewardParams": ""
+  },
+  {
+   "level": 95,
+   "valueNeed": 1955,
+   "rewardParams": ""
+  },
+  {
+   "level": 96,
+   "valueNeed": 1995,
+   "rewardParams": ""
+  },
+  {
+   "level": 97,
+   "valueNeed": 2035,
+   "rewardParams": ""
+  },
+  {
+   "level": 98,
+   "valueNeed": 2075,
+   "rewardParams": ""
+  },
+  {
+   "level": 99,
+   "valueNeed": 2115,
+   "rewardParams": ""
+  },
+  {
+   "level": 100,
+   "valueNeed": 2155,
+   "rewardParams": ""
+  }
+ ]
+}

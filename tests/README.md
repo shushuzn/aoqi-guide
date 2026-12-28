@@ -45,6 +45,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
 | `tests/test_aoqi_monthly_welfare.py` | 月福利中心商店预览、兑换门禁与回读 |
 | `tests/test_aoqi_league_shop.py` | 联盟商店（serverId=6）配置/限购周期、源兽升阶与元魂觉醒计划、个人贡献币与联盟解锁阻断、任选状态、写入 JS 与门禁 |
+| `tests/test_aoqi_honor_medal.py` | 荣誉勋章/成就接口包装：`131_1/131_2/131_3` 状态归一化、成就等级与荣誉等级奖励计划、精灵/皮肤奖励 `pi`、写后回读校验与门禁 |
 | `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、官方攻略只读入口、PetOpen evoType=3 可直接新获得标签、离线阵容候选与直接单次失败自动回退 |
 | `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停 |

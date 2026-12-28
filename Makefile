@@ -62,6 +62,7 @@ test:
 	$(PYTHON) tests/test_aoqi_reback_exchange_apply.py
 	$(PYTHON) tests/test_aoqi_monthly_welfare.py
 	$(PYTHON) tests/test_aoqi_league_shop.py
+	$(PYTHON) tests/test_aoqi_honor_medal.py
 	$(PYTHON) tests/test_aoqi_inventory.py
 	$(PYTHON) tests/test_check_repo_hygiene.py
 	$(PYTHON) tests/test_aoqi_sim_profile.py
