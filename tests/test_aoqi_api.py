@@ -237,6 +237,39 @@ def test_headless_page_load_retry_and_diagnostics():
     print("  ok  无头页面关键资源 503 自动重载重试，停服不重试并输出资源错误诊断")
 
 
+def test_batch_and_xt_bridge_requests():
+    mod = load_api()
+    assert "handleOne" in mod.BRIDGE_JS and "req.batch" in mod.BRIDGE_JS
+    xt = mod.build_xt_request("PJXExtension", "2_1_15_0", {}, timeout_ms=1234)
+    call = mod.build_request("MoneyService", "getMoneyByMoneytpye", [1])
+    batch = mod.build_batch_request([xt, call])
+    assert batch["batch"][0] == {
+        "action": "xt", "ext": "PJXExtension", "cmd": "2_1_15_0",
+        "payload": {}, "timeoutMs": 1234,
+    }
+    assert batch["batch"][1]["action"] == "call" and batch["batch"][1]["service"] == "MoneyService"
+
+    class Page:
+        def __init__(self):
+            self.requests = []
+
+        def evaluate(self, js, req):
+            self.requests.append((js, req))
+            return {"ok": True, "kind": "batch", "value": [
+                {"ok": True, "kind": "xt", "value": {"dtc": 4}},
+                {"ok": True, "kind": "return", "value": 100},
+            ]}
+
+    client = mod.AQLibClient()
+    page = Page()
+    client.page = page
+    res = client.call_batch([xt, call])
+    assert res["ok"] is True and len(res["value"]) == 2
+    assert page.requests and page.requests[0][0] == mod.BRIDGE_JS
+    assert page.requests[0][1] == {"batch": [xt, call]}
+    print("  ok  批量/XT 请求构造与 call_batch 单次页面调用")
+
+
 def main():
     test_catalog_contains_core_interfaces()
     test_parse_cli_arg()
@@ -245,6 +278,7 @@ def main():
     test_events_filter_and_offline_client()
     test_detect_maintenance_message()
     test_headless_page_load_retry_and_diagnostics()
+    test_batch_and_xt_bridge_requests()
     print("全部通过 ✓")
 
 

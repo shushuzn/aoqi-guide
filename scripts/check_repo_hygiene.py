@@ -124,8 +124,29 @@ def read_text(path: str, max_bytes: int = 2_000_000) -> str:
 
 
 def conflict_marker_violations(root: str, files: Iterable[str]) -> list[str]:
-    out: list[str] = []
-    for rel in files:
+    paths = [str(rel).replace("\\", "/") for rel in files]
+    if paths and os.path.isdir(os.path.join(root, ".git")):
+        proc = subprocess.run(
+            ["git", "-C", root, "grep", "-n", "-I", "-E",
+             f"^({CONFLICT_START}|{CONFLICT_END})", "--", "."],
+            capture_output=True, text=True, check=False,
+        )
+        if proc.returncode in (0, 1):
+            allowed = set(paths)
+            out: list[str] = []
+            for line in proc.stdout.splitlines():
+                parts = line.split(":", 2)
+                if len(parts) < 3:
+                    continue
+                rel = parts[0].replace("\\", "/")
+                while rel.startswith("./"):
+                    rel = rel[2:]
+                if rel not in allowed:
+                    continue
+                out.append(f"冲突标记：{rel}:{parts[1]}")
+            return out
+    out = []
+    for rel in paths:
         text = read_text(os.path.join(root, rel))
         if not text:
             continue

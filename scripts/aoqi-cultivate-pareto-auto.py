@@ -264,6 +264,165 @@ def _balance_value(balances: dict | None, key: str, item_id: int | None = None):
         return None
 
 
+def _material_balance(balances: dict | None, mtype: int, mid: int):
+    mtype, mid = int(mtype), int(mid)
+    if mtype == 8:
+        if mid == 1:
+            return _balance_value(balances, "gold")
+        if mid == 2:
+            return _balance_value(balances, "diamond")
+        if mid == 33:
+            return _balance_value(balances, "goldBean")
+        return None
+    if mtype == 4:
+        return _balance_value(balances, "", item_id=mid)
+    if mtype == 24:
+        items = (balances or {}).get("sourceItems") if isinstance(balances, dict) else None
+        if isinstance(items, dict) and str(mid) in items:
+            try:
+                return int(items.get(str(mid)) or 0)
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _next_starwheel_slot_define_id(raw_ast: dict | None) -> int:
+    if not isinstance(raw_ast, dict):
+        return 0
+    for chain in raw_ast.get("chains") or []:
+        if not isinstance(chain, dict):
+            continue
+        for slot in chain.get("slots") or []:
+            if not isinstance(slot, dict) or slot.get("isLighted"):
+                continue
+            did = int(slot.get("defineId") or 0)
+            if did > 0:
+                return did
+    return 0
+
+
+def _mark_next_starwheel_slot_lighted(raw_ast: dict) -> None:
+    changed = False
+    chains = []
+    for chain in raw_ast.get("chains") or []:
+        if not isinstance(chain, dict):
+            chains.append(chain)
+            continue
+        chain_copy = dict(chain)
+        slots = []
+        for slot in chain.get("slots") or []:
+            if not changed and isinstance(slot, dict) and not slot.get("isLighted"):
+                slot_copy = dict(slot)
+                slot_copy["isLighted"] = True
+                slots.append(slot_copy)
+                changed = True
+            else:
+                slots.append(slot)
+        chain_copy["slots"] = slots
+        chains.append(chain_copy)
+    if changed:
+        raw_ast["chains"] = chains
+
+
+def _starwheel_preflight_reason(raw_ast: dict | None, balances: dict | None, cult,
+                                client, timeout_ms: int) -> str | None:
+    """按下一未点亮星迹的真实点亮消耗做库存预检；配置不可得时返回 None。"""
+    did = _next_starwheel_slot_define_id(raw_ast)
+    if did <= 0:
+        return None
+    reader = getattr(cult, "read_trace_define", None)
+    parser = getattr(cult, "parse_light_up_cost", None)
+    if not callable(reader) or not callable(parser):
+        return None
+    try:
+        define = reader(client, did, timeout_ms=timeout_ms)
+        items = parser(define)
+    except Exception:
+        return None
+    shortages = []
+    for mtype, mid, need in items or []:
+        need_i = int(need or 0)
+        if need_i <= 0:
+            continue
+        bal = _material_balance(balances, mtype, mid)
+        if bal is not None and bal < need_i:
+            shortages.append(
+                f"星迹 {did} 材料 {int(mtype)}:{int(mid)} 不足：需要 {need_i}，当前 {bal}")
+    return "；".join(shortages) or None
+
+
+def _source_preflight_reason(slot: dict | None, part: str, balances: dict | None,
+                             cult) -> str | None:
+    """按扫描快照中的下一级源兽升级消耗预检库存。"""
+    if not isinstance(slot, dict):
+        return None
+    raw_costs = slot.get("nextStarCost" if part == "star" else "nextStageCost")
+    if not isinstance(raw_costs, list) or not raw_costs:
+        return None
+    parser = getattr(cult, "parse_source_material", None)
+    if not callable(parser):
+        return None
+    totals: dict[tuple[int, int], int] = {}
+    for raw in raw_costs:
+        try:
+            mtype, mid, num, _reserve = parser(str(raw))
+        except Exception:
+            continue
+        if int(num) <= 0:
+            continue
+        key = (int(mtype), int(mid))
+        totals[key] = totals.get(key, 0) + int(num)
+    if not totals:
+        return None
+    shortages = []
+    for (mtype, mid), need in sorted(totals.items()):
+        bal = _material_balance(balances, mtype, mid)
+        if bal is not None and bal < need:
+            shortages.append(
+                f"源兽升级材料 {mtype}:{mid} 不足：需要 {need}，当前 {bal}")
+    return "；".join(shortages) or None
+
+
+def _badge_activate_preflight_reason(slot_data: dict | None, balances: dict | None,
+                                     cult) -> str | None:
+    """按扫描到的元魂觉醒消耗串预检库存。"""
+    if not isinstance(slot_data, dict):
+        return None
+    excl = slot_data.get("exclusive")
+    if not isinstance(excl, dict):
+        return None
+    raw = str(excl.get("materialStrToActivate") or "")
+    if not raw:
+        return None
+    parser = getattr(cult, "parse_badge_cost_strings", None)
+    if not callable(parser):
+        return None
+    try:
+        items = parser(raw)
+    except Exception:
+        return None
+    shortages = []
+    for mtype, mid, need in items or []:
+        need_i = int(need or 0)
+        if need_i <= 0:
+            continue
+        bal = _material_balance(balances, mtype, mid)
+        if bal is not None and bal < need_i:
+            shortages.append(
+                f"元魂觉醒材料 {int(mtype)}:{int(mid)} 不足：需要 {need_i}，当前 {bal}")
+    return "；".join(shortages) or None
+
+
+def _stargod_level_cost(cult, level: int, max_level: int) -> tuple[int, int]:
+    costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or (
+        0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+    if level < 0 or level >= max_level or level >= len(costs):
+        return 0, 0
+    step = int(costs[level])
+    full = sum(int(costs[i]) for i in range(level, min(max_level, len(costs))))
+    return step, full
+
+
 def _apply_balance_delta(balances: dict | None, delta: dict | None) -> None:
     """按动作 delta 扣减同轮内的本地余额快照，避免后续槽位/循环继续按旧余额探测。"""
     if not isinstance(balances, dict) or not isinstance(delta, dict):
@@ -289,6 +448,10 @@ def _apply_balance_delta(balances: dict | None, delta: dict | None) -> None:
                     balances[field] = max(0, int(balances[field]) + val)
             elif mtype == 4:
                 add_item(mid, val)
+            elif mtype == 24:
+                source_items = balances.get("sourceItems")
+                if isinstance(source_items, dict) and source_items.get(str(mid)) is not None:
+                    source_items[str(mid)] = max(0, int(source_items[str(mid)]) + val)
     if delta.get("starItemBalance") is not None:
         add_item(90, int(delta["starItemBalance"]))
     if delta.get("goldBalance") is not None and balances.get("gold") is not None:
@@ -834,6 +997,10 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 slot_costs = _stargod_step_costs(raw_pet, cult)
                 slot_scores = _stargod_slot_scores(rec)
                 ordered_slots = sorted(slots, key=lambda s: (-float(slot_scores.get(int(s), 0.0) or 0.0), int(s)))
+                sg_meta = raw_pet.get("stargod") if isinstance(raw_pet.get("stargod"), dict) else {}
+                default_costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or (
+                    0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+                max_level = int(sg_meta.get("maxLevel") or 0) or len(default_costs)
                 for slot in ordered_slots:
                     level, step_cost, full_cost = slot_costs.get(slot, (0, 0, 0))
                     star_balance = _balance_value(balances, "", item_id=90)
@@ -860,33 +1027,55 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                             cache_key=f"stargod:{pid}:{slot}:step")
                         if e is None or not e.get("applied"):
                             break
+                        raw_gain = (e.get("delta") or {}).get("slotLevel")
+                        try:
+                            gained = int(raw_gain) if raw_gain is not None else 0
+                        except (TypeError, ValueError):
+                            gained = 0
+                        if gained <= 0:
+                            gained = 1
+                        level += gained
+                        if isinstance(sg_meta, dict):
+                            for slot_obj in sg_meta.get("slots") or []:
+                                if isinstance(slot_obj, dict) and int(slot_obj.get("index") or 0) == int(slot):
+                                    slot_obj["level"] = level
+                        if level >= max_level:
+                            step_cost = full_cost = 0
+                            break
+                        step_cost, full_cost = _stargod_level_cost(cult, level, max_level)
+                        if step_cost <= 0:
+                            break
             if block == "starwheel":
                 starwheel_changed = False
                 after_senior = None
                 after_max_twinkle = None
-                starwheel_gold = _balance_value(balances, "goldBean")
-                sw_2076 = _balance_value(balances, "", item_id=2076)
-                sw_2078 = _balance_value(balances, "", item_id=2078)
-                sw_mats_empty = (sw_2076 is not None and sw_2078 is not None
-                                 and sw_2076 <= 0 and sw_2078 <= 0)
-                sw_gold_empty = starwheel_gold is not None and starwheel_gold <= 0
-                if "starwheel" in ops and sw_gold_empty:
-                    record_preflight("starwheel", pid, f"金豆不足：当前 {starwheel_gold}")
-                elif "starwheel" in ops and sw_mats_empty:
-                    record_preflight("starwheel", pid,
-                                     f"聚星石与聚星精华均为 0（2076={sw_2076}，2078={sw_2078}）")
-                if ("starwheel" in ops and not sw_gold_empty and not sw_mats_empty) or can_try_breakthrough:
-                    if "starwheel" in ops and not sw_gold_empty and not sw_mats_empty:
+
+                def _sw_preflight_reason() -> str | None:
+                    gold_now = _balance_value(balances, "goldBean")
+                    if gold_now is not None and gold_now <= 0:
+                        return f"金豆不足：当前 {gold_now}"
+                    exact = _starwheel_preflight_reason(
+                        raw_ast, balances, cult, client, timeout_ms)
+                    if exact:
+                        return exact
+                    b76 = _balance_value(balances, "", item_id=2076)
+                    b78 = _balance_value(balances, "", item_id=2078)
+                    if b76 is not None and b78 is not None and b76 <= 0 and b78 <= 0:
+                        return f"聚星石与聚星精华均为 0（2076={b76}，2078={b78}）"
+                    return None
+
+                sw_preflight = None
+                if "starwheel" in ops:
+                    sw_preflight = _sw_preflight_reason()
+                    if sw_preflight:
+                        record_preflight("starwheel", pid, sw_preflight)
+                sw_ready = "starwheel" in ops and not sw_preflight
+                if sw_ready or can_try_breakthrough:
+                    if sw_ready:
                         for _ in range(max_loops_per_op):
-                            sw_gold = _balance_value(balances, "goldBean")
-                            sw_76 = _balance_value(balances, "", item_id=2076)
-                            sw_78 = _balance_value(balances, "", item_id=2078)
-                            if sw_gold is not None and sw_gold <= 0:
-                                record_preflight("starwheel", pid, f"金豆不足：当前 {sw_gold}")
-                                break
-                            if sw_76 is not None and sw_78 is not None and sw_76 <= 0 and sw_78 <= 0:
-                                record_preflight("starwheel", pid,
-                                                 f"聚星石与聚星精华均为 0（2076={sw_76}，2078={sw_78}）")
+                            sw_reason = _sw_preflight_reason()
+                            if sw_reason:
+                                record_preflight("starwheel", pid, sw_reason)
                                 break
                             e = do("starwheel", pid, lambda: cult.run_starwheel_task(
                                 client, pid, None, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
@@ -899,6 +1088,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                                 if delta_lit:
                                     raw_ast = dict(raw_ast)
                                     raw_ast["lightedCount"] = int(raw_ast.get("lightedCount") or 0) + delta_lit
+                                    _mark_next_starwheel_slot_lighted(raw_ast)
                                     raw_pet["astrolabe"] = raw_ast
                                 if isinstance(e.get("afterSenior"), list):
                                     after_senior = e["afterSenior"]
@@ -957,7 +1147,16 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                             break
 
             if block == "source":
+                raw_source = raw_pet.get("sourceBeast") or {}
+                source_slots = raw_source.get("slots") if isinstance(raw_source, dict) else []
+                source_slot = (source_slots[0]
+                               if isinstance(source_slots, list) and source_slots
+                               and isinstance(source_slots[0], dict) else {})
                 for part in ("star", "stage"):
+                    source_reason = _source_preflight_reason(source_slot, part, balances, cult)
+                    if source_reason:
+                        record_preflight("source", pid, source_reason)
+                        continue
                     # 先尝试一次升满；不足时退回逐级升级
                     e = do("source", pid, lambda p=part: cult.run_source_task(
                         client, pid, p, "max", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
@@ -998,11 +1197,15 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                     excl_id = slot_data.get("exclusiveId")
                     excl_active = bool(slot_data.get("isActivateExclusive"))
                     if (excl_id is None or int(excl_id or 0) > 0) and not excl_active:
-                        e = do("badge-activate", pid, lambda s=slot: cult.run_badge_task(
-                            client, pid, s, "activate", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                            cache_key=f"badge-activate:{pid}:{slot}")
-                        if e is None:
-                            break
+                        badge_reason = _badge_activate_preflight_reason(slot_data, balances, cult)
+                        if badge_reason:
+                            record_preflight("badge-activate", pid, badge_reason)
+                        else:
+                            e = do("badge-activate", pid, lambda s=slot: cult.run_badge_task(
+                                client, pid, s, "activate", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                                cache_key=f"badge-activate:{pid}:{slot}")
+                            if e is None:
+                                break
                 if reached_limit():
                     break
             if block == "proficient":

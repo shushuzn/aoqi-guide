@@ -61,6 +61,19 @@ SCAN_JS_TEMPLATE = r"""
   };
   const seen = {};
   const exclCache = {};
+  const extraItemIds = new Set();
+  const extraSourceIds = new Set();
+  const collectCostMaterialIds = (costs) => {
+    for (const raw of (costs || [])) {
+      try {
+        const parts = String(raw || '').split(':');
+        const mtype = Number(parts[0]), mid = Number(parts[1]);
+        if (!Number.isFinite(mtype) || !Number.isFinite(mid) || mid <= 0) continue;
+        if (mtype === 4) extraItemIds.add(mid);
+        else if (mtype === 24) extraSourceIds.add(mid);
+      } catch (e) {}
+    }
+  };
   const inEra = (name) => {
     const n = String(name || '');
     return eras.some((era) => n.indexOf('[' + era + ']') >= 0);
@@ -187,17 +200,38 @@ SCAN_JS_TEMPLATE = r"""
   function readSourceBeast(p) {
     const se = p && (p.petSacredEquipment || (p.petBuild && p.petBuild.pro_sacredEquipment && p.petBuild.pro_sacredEquipment.sacredEquipment));
     if (!se) return null;
+    let svc = null;
+    try { svc = SC.getService('SacredEquipmentService'); } catch (e) {}
     const slots = (se.slots || []).map((s) => {
       const info = s.sacredEquipmentInfo || {};
+      const defineId = n(s.defineId || info.defineId);
+      const starLevel = n(s.starLevel), stageLevel = n(s.stageLevel);
+      const maxStarLevel = n(s.maxStarLevel || info.maxStarLevel);
+      const maxStageLevel = n(s.maxStageLevel || info.maxStageLevel);
+      const starUpgradePlanId = n(s.starUpgradePlanId);
+      const stageUpgradePlanId = n(s.stageUpgradePlanId);
+      let nextStarCost = [], nextStageCost = [];
+      if (svc && starUpgradePlanId > 0 && !(maxStarLevel > 0 && starLevel >= maxStarLevel)) {
+        try { nextStarCost = (svc.getStarUpgradeMaterial(starUpgradePlanId, starLevel) || []).map(String); }
+        catch (e) {}
+      }
+      if (svc && stageUpgradePlanId > 0 && !(maxStageLevel > 0 && stageLevel >= maxStageLevel)) {
+        try { nextStageCost = (svc.getStageUpgradeMaterial(defineId, stageUpgradePlanId, stageLevel) || []).map(String); }
+        catch (e) {}
+      }
+      collectCostMaterialIds(nextStarCost);
+      collectCostMaterialIds(nextStageCost);
       return {
-        defineId: n(s.defineId || info.defineId),
+        defineId: defineId,
         equipmentName: String(s.equipmentName || info.name || ''),
         sourceId: String(info.sourceId || ''),
         desc: String(info.desc || ''),
-        starLevel: n(s.starLevel), stageLevel: n(s.stageLevel),
-        maxStarLevel: n(s.maxStarLevel || info.maxStarLevel),
-        maxStageLevel: n(s.maxStageLevel || info.maxStageLevel),
-        isStarLevelMax: !!s.isStarLevelMax, isStageLevelMax: !!s.isStageLevelMax
+        starLevel: starLevel, stageLevel: stageLevel,
+        maxStarLevel: maxStarLevel,
+        maxStageLevel: maxStageLevel,
+        isStarLevelMax: !!s.isStarLevelMax, isStageLevelMax: !!s.isStageLevelMax,
+        starUpgradePlanId: starUpgradePlanId, stageUpgradePlanId: stageUpgradePlanId,
+        nextStarCost: nextStarCost, nextStageCost: nextStageCost
       };
     });
     return { slotLength: n(se.slotLength || slots.length), raw: String(p.petSacredEquipmentStr || ''), slots: slots };
@@ -216,6 +250,7 @@ SCAN_JS_TEMPLATE = r"""
         };
       }
     } catch (e) { out.errs.push('exclusive:' + id + ':' + ((e && e.message) || e)); }
+    if (v && v.materialStrToActivate) collectCostMaterialIds(String(v.materialStrToActivate).split('#'));
     exclCache[id] = v;
     return v;
   }
@@ -344,7 +379,7 @@ SCAN_JS_TEMPLATE = r"""
     return cat;
   }
   function readBalances() {
-    const outB = { gold: null, diamond: null, goldBean: null, items: {}, errors: [] };
+    const outB = { gold: null, diamond: null, goldBean: null, items: {}, sourceItems: {}, errors: [] };
     try {
       const ms = SC.getService('MoneyService');
       if (ms) {
@@ -356,12 +391,26 @@ SCAN_JS_TEMPLATE = r"""
     try {
       const is = SC.getService('ItemService');
       if (is) {
-        for (const id of [90, 1350, 1384, 1098, 2076, 2078, 3194]) {
+        const itemIds = [90, 1350, 1384, 1098, 2076, 2078, 3194].concat(Array.from(extraItemIds));
+        for (const id of itemIds) {
           try { outB.items[String(id)] = n(is.getMyItemQuantityById(id)); }
           catch (e) { outB.errors.push('item:' + id + ':' + ((e && e.message) || e)); }
         }
       }
     } catch (e) { outB.errors.push('itemService:' + ((e && e.message) || e)); }
+    try {
+      if (extraSourceIds.size > 0) {
+        const eq = SC.getService('Equipment4PetService');
+        if (eq) {
+          const want = new Set(Array.from(extraSourceIds).map(String));
+          for (const it of (eq.getAllEquipmentArr() || [])) {
+            const did = String(n(it && (it.defineId || it._defineId)));
+            if (!want.has(did)) continue;
+            outB.sourceItems[did] = n(outB.sourceItems[did]) + 1;
+          }
+        }
+      }
+    } catch (e) { outB.errors.push('sourceItems:' + ((e && e.message) || e)); }
     return outB;
   }
   function readEquipment(p) {

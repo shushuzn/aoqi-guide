@@ -260,6 +260,32 @@ async (req) => {
       stack: String(e && e.stack || '').slice(0, 800)
     };
   }
+  async function handleOne(req) {
+  if (req.action === 'xt') {
+    const sock = A && A.SocketClient && A.SocketClient.instance;
+    if (!sock) return {ok: false, error: 'SocketClient 未就绪'};
+    const cmd = String(req.cmd || '');
+    const timeoutMs = Number(req.timeoutMs) > 0 ? Number(req.timeoutMs) : 10000;
+    return await new Promise((resolve) => {
+      let done = false;
+      let timer = null;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        try { sock.removeEventListener(cmd, h); } catch (e) {}
+        if (timer) clearTimeout(timer);
+        resolve(v);
+      };
+      const h = (e) => finish({ok: true, kind: 'xt', value: safe(e && e.params, 0)});
+      timer = setTimeout(() => finish({ok: false, error: 'XT timeout'}), timeoutMs);
+      try {
+        sock.addEventListener(cmd, h);
+        sock.sendXtMessage(req.ext, cmd, req.payload || {});
+      } catch (e) {
+        finish(errOf(e));
+      }
+    });
+  }
   let svc;
   try { svc = SC.getService(req.service); } catch (e) { return errOf(e); }
   if (!svc) return {ok: false, error: '未找到服务：' + req.service + '（可能尚未实例化）'};
@@ -354,6 +380,13 @@ async (req) => {
       }
     } catch (e) { finish(errOf(e)); }
   });
+  }
+  if (Array.isArray(req.batch)) {
+    const out = [];
+    for (const sub of req.batch) out.push(await handleOne(sub || {}));
+    return {ok: true, service: '__batch__', kind: 'batch', value: out};
+  }
+  return await handleOne(req);
 }
 """
 
@@ -426,6 +459,23 @@ def build_request(service: str, method: str, args: list | None = None, *, callba
     if include_private:
         req["includePrivate"] = True
     return req
+
+
+def build_xt_request(ext: str, cmd: str, payload: dict | None = None,
+                     timeout_ms: int = 10000) -> dict:
+    """构造通过页面 SocketClient 发送并等待同 cmd 响应的桥接子请求。"""
+    return {
+        "action": "xt",
+        "ext": str(ext or ""),
+        "cmd": str(cmd or ""),
+        "payload": dict(payload or {}),
+        "timeoutMs": int(timeout_ms),
+    }
+
+
+def build_batch_request(requests: list[dict]) -> dict:
+    """构造按顺序执行的批量桥接请求，单次 page.evaluate 返回 results 数组。"""
+    return {"batch": [dict(r or {}) for r in (requests or [])]}
 
 
 def load_catalog(path: str | None = None) -> dict:
@@ -920,6 +970,10 @@ class AQLibClient:
         service = kwargs.pop("service")
         method = kwargs.pop("method")
         return self.call(service, method, *(args or []), **kwargs)
+
+    def call_batch(self, requests: list[dict]) -> dict:
+        """在一次页面调用内顺序执行多个 service/xt 子请求，返回 {ok, value: [subresult...]}。"""
+        return self._bridge(build_batch_request(requests))
 
     def get(self, service: str, prop: str, max_keys: int | None = None, max_depth: int | None = None,
             include_private: bool = False) -> dict:

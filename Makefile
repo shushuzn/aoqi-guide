@@ -2,7 +2,9 @@ PYTHON ?= python3
 RUFF ?= ruff
 NODE ?= node
 SITE_PORT ?= 8080
+CHECK_JOBS ?= 4
 JS_FILES := $(wildcard docs/*.js)
+MAKEFLAGS += -j$(CHECK_JOBS)
 
 .PHONY: check lint compile js-check test data-check hygiene serve
 

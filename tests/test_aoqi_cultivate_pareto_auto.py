@@ -1356,6 +1356,137 @@ def test_write_json_atomic(tmp_path=None):
     print("  ok  结果 JSON 原子写入")
 
 
+class ExactStarwheelCult:
+    def __init__(self):
+        self.calls = []
+        self.reads = []
+
+    def read_trace_define(self, client, define_id, timeout_ms=0):
+        self.reads.append(int(define_id))
+        return {"defineId": int(define_id)}
+
+    def parse_light_up_cost(self, define):
+        return [(4, 2078, 100)] if int(define["defineId"]) == 350 else [(4, 2078, 500)]
+
+    def run_starwheel_task(self, client, pid, chain, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append((pid, apply))
+        return {"ok": True, "applied": apply, "errors": [], "plan": {},
+                "after": {"battlePower": 2200}, "afterSenior": [],
+                "afterMaxTwinkleCounts": 0, "delta": {"lightedCount": 1}}
+
+
+def test_auto_starwheel_exact_preflight_updates_next_slot_cost():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_exact_sw", "aoqi-cultivate-pareto-auto.py")
+    cult = ExactStarwheelCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "astrolabe": {
+        "chainCount": 1, "slotCount": 2, "lightedCount": 0, "twinkledCount": 0,
+        "maxTwinkleCounts": 0, "canBreakthrough": False, "breakthrough": False,
+        "chains": [{"index": 1, "slots": [
+            {"slotIndex": 1, "defineId": 350, "isLighted": False},
+            {"slotIndex": 2, "defineId": 351, "isLighted": False},
+        ]}],
+        "senior": [],
+    }}], "balances": {"goldBean": 100, "items": {"2076": 5, "2078": 100}}}
+    out = mod.run_auto(object(), cult, FrontierPareto(["starwheel"]), state,
+                       apply=True, settle_seconds=0, max_actions=10, max_loops_per_op=10)
+    assert cult.calls == [(9, True)]
+    assert out["actionCount"] == 1
+    blocks = [b for b in out["preflightBlocks"] if b["op"] == "starwheel"]
+    assert blocks and "星迹 351" in blocks[0]["reason"]
+    assert "需要 500，当前 100" in blocks[0]["reason"]
+    assert 350 in cult.reads and 351 in cult.reads
+    print("  ok  星轮点亮后按下一槽位 defineId 精确预检材料缺口")
+
+
+class ExactSourceCult:
+    def parse_source_material(self, raw):
+        parts = [int(x) for x in str(raw).split(":")]
+        assert len(parts) == 4
+        return tuple(parts)
+
+    def run_source_task(self, *args, **kwargs):
+        raise AssertionError("源兽下一级消耗材料不足时不应调用升级接口")
+
+
+def test_auto_source_preflight_uses_next_star_and_stage_cost():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_exact_source", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵", "sourceBeast": {"slots": [{
+        "defineId": 1107, "starLevel": 1, "stageLevel": 2,
+        "nextStarCost": ["24:107:1:1"], "nextStageCost": ["24:107:2:1"],
+    }]}}], "balances": {"sourceItems": {"107": 0}}}
+    out = mod.run_auto(object(), ExactSourceCult(), FrontierPareto(["source"]), state,
+                       apply=True, settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0 and out["preflightSkipped"] == 2
+    blocks = [b for b in out["preflightBlocks"] if b["op"] == "source"]
+    assert len(blocks) == 2
+    assert all("24:107 不足" in b["reason"] and "当前 0" in b["reason"] for b in blocks)
+    assert any("需要 1" in b["reason"] for b in blocks)
+    assert any("需要 2" in b["reason"] for b in blocks)
+    print("  ok  源兽按下一级星级/阶数消耗精确预检材料缺口")
+
+
+class ExactBadgeCult:
+    def parse_badge_cost_strings(self, raw):
+        out = []
+        for token in str(raw).split("#"):
+            if token:
+                out.append(tuple(int(x) for x in token.split(":")))
+        return out
+
+    def run_badge_task(self, *args, **kwargs):
+        raise AssertionError("元魂觉醒材料不足时不应调用觉醒接口")
+
+
+def test_auto_badge_activate_preflight_uses_material_string():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_exact_badge", "aoqi-cultivate-pareto-auto.py")
+    state = {"pets": [{"id": 9, "name": "测试精灵", "yuanhun": {
+        "slotLength": 1, "slots": [{
+            "jobId": 1, "jobLevel": 7, "jobMaxLevel": 7,
+            "exclusiveId": 621, "isActivateExclusive": False,
+            "exclusive": {"materialStrToActivate": "4:1444:1"},
+        }]}}], "balances": {"gold": 1000, "items": {"1444": 0}}}
+    out = mod.run_auto(object(), ExactBadgeCult(), FrontierPareto(["badge"]), state,
+                       apply=True, settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0
+    blocks = [b for b in out["preflightBlocks"] if b["op"] == "badge-activate"]
+    assert blocks and "4:1444 不足：需要 1，当前 0" in blocks[0]["reason"]
+    print("  ok  元魂觉醒按扫描消耗串精确预检材料缺口")
+
+
+class StargodStepCostCult:
+    STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+
+    def __init__(self):
+        self.calls = []
+        self.level = 2
+
+    def run_stargod_task(self, client, pid, slot, mode, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append((slot, mode))
+        if mode == "max":
+            return {"ok": False, "applied": False, "errors": ["材料不足"], "plan": {}}
+        cost = self.STARGOD_SLOT_UPGRADE_COST[self.level]
+        self.level += 1
+        return {"ok": True, "applied": apply, "errors": [], "plan": {},
+                "after": {"battlePower": 2100},
+                "delta": {"slotLevel": 1, "starItemBalance": -cost, "battlePower": 100}}
+
+
+def test_auto_stargod_step_updates_cost_after_level_gain():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_sg_step_cost", "aoqi-cultivate-pareto-auto.py")
+    cult = StargodStepCostCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {"maxLevel": 8, "slots": [
+        {"index": 0, "state": 1, "defineId": 31, "level": 2},
+    ]}}], "balances": {"items": {"90": 3000}}}
+    out = mod.run_auto(object(), cult, FrontierPareto(["stargod"]), state,
+                       apply=True, settle_seconds=0, max_actions=10, max_loops_per_op=10)
+    assert cult.calls == [(0, "step"), (0, "step")]
+    assert out["actionCount"] == 2
+    assert state["pets"][0]["stargod"]["slots"][0]["level"] == 4
+    blocks = [b for b in out["preflightBlocks"] if b["op"] == "stargod"]
+    assert blocks and "需要 3840，当前 120" in blocks[-1]["reason"]
+    print("  ok  星神逐级升级后按新等级更新下一步成本并在余额不足时停止")
+
+
 def main():
     test_auto_applies_until_blocked_and_respects_apply_flag()
     test_auto_honors_max_actions()
@@ -1402,6 +1533,10 @@ def main():
     test_auto_priority_pet_ids_reorders_frontier()
     test_run_rounds_persists_permanent_block_kind_and_zero_write_reason()
     test_write_json_atomic()
+    test_auto_starwheel_exact_preflight_updates_next_slot_cost()
+    test_auto_source_preflight_uses_next_star_and_stage_cost()
+    test_auto_badge_activate_preflight_uses_material_string()
+    test_auto_stargod_step_updates_cost_after_level_gain()
     print("全部通过 ✓")
 
 

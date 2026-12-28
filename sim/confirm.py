@@ -408,24 +408,49 @@ def parse_battle_seeds(text: str | None, fallback_seed: int) -> list[int]:
     return out
 
 
-_SEED_EVAL_RULES = None
+_SEED_EVAL_CONTEXT = None
 
 
-def _seed_eval_init(rules) -> None:
-    """fork 进程池 initializer：每个 worker 只接收一次规则对象。"""
-    global _SEED_EVAL_RULES
-    _SEED_EVAL_RULES = rules
+def _seed_eval_init(context: dict) -> None:
+    """fork 进程池 initializer：每个 worker 继承一次共享关卡/阵容/面板/规则上下文。"""
+    global _SEED_EVAL_CONTEXT
+    _SEED_EVAL_CONTEXT = context
 
 
 def _seed_eval_worker(payload: dict) -> dict:
     """供多进程池调用的单 seed 评估入口（数据均为可序列化普通对象）。"""
-    rules = payload.get("rules")
-    if rules is None:
-        rules = _SEED_EVAL_RULES
+    ctx = _SEED_EVAL_CONTEXT
+    if (ctx is not None and "sid" in payload and "stage" not in payload
+            and payload["sid"] in (ctx.get("stages") or {})):
+        sid = payload["sid"]
+        stage_ctx = ctx["stages"][sid]
+        rules = ctx["rules"]
+        stage = stage_ctx["stage"]
+        lineup = stage_ctx["lineup"]
+        panels = ctx["panels"]
+        flags = ctx["flags"]
+        max_rounds = ctx["max_rounds"]
+        stargods = stage_ctx.get("stargods")
+        effects = stage_ctx.get("effects")
+        policy = ctx["policy"]
+        seed = payload["seed"]
+    else:
+        rules = payload.get("rules")
+        if rules is None and ctx is not None:
+            rules = ctx.get("rules")
+        stage = payload["stage"]
+        lineup = payload["lineup"]
+        panels = payload["panels"]
+        flags = payload["flags"]
+        max_rounds = payload["max_rounds"]
+        stargods = payload.get("stargods")
+        effects = payload.get("effects")
+        policy = payload["policy"]
+        seed = payload["seed"]
     res, _battle = evaluate(
-        payload["stage"], payload["lineup"], payload["panels"], payload["flags"],
-        rules, payload["max_rounds"], stargods=payload.get("stargods"),
-        effects=payload.get("effects"), seed=payload["seed"], policy=payload["policy"],
+        stage, lineup, panels, flags,
+        rules, max_rounds, stargods=stargods,
+        effects=effects, seed=seed, policy=policy,
     )
     return {
         "seed": payload["seed"],
@@ -572,9 +597,14 @@ def main(argv=None) -> int:
     seed_results: dict[tuple[str, int], dict] = {}
     tasks: list[dict] = []
     task_meta: list[tuple[str, int]] = []
+    stage_contexts: dict[str, dict] = {}
     for sid in stage_ids:
         stage_sg = stage_stargods.get(sid, stargods)
         stage_eff = stage_effects.get(sid, effects)
+        stage_contexts[sid] = {
+            "stage": stages[sid], "lineup": lineups[sid],
+            "stargods": stage_sg, "effects": stage_eff,
+        }
         for seed in battle_seeds:
             task_meta.append((sid, seed))
             tasks.append({
@@ -591,13 +621,18 @@ def main(argv=None) -> int:
         except ValueError:
             ctx = None
         pool_kwargs = {"max_workers": n_jobs, "mp_context": ctx}
+        pool_tasks = tasks
         if ctx is not None:
-            for payload in tasks:
-                payload.pop("rules", None)
+            shared_context = {
+                "rules": rules, "panels": panels, "flags": flags,
+                "max_rounds": args.max_rounds, "policy": args.policy,
+                "stages": stage_contexts,
+            }
+            pool_tasks = [{"sid": sid, "seed": seed} for sid, seed in task_meta]
             pool_kwargs["initializer"] = _seed_eval_init
-            pool_kwargs["initargs"] = (rules,)
+            pool_kwargs["initargs"] = (shared_context,)
         with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
-            for meta, out in zip(task_meta, executor.map(_seed_eval_worker, tasks)):
+            for meta, out in zip(task_meta, executor.map(_seed_eval_worker, pool_tasks)):
                 seed_results[meta] = out
 
     rows = []

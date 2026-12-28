@@ -5,15 +5,18 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 培养静态配置缓存与组合页面调用：`scripts/aoqi-cultivate.py` 对等级经验表、星迹定义、元魂职业/觉醒定义、专精配置/候选、装备升星/源兽经验配置做进程内缓存（失败或空结果不缓存，`clear_static_caches()` 清空）；`scripts/aoqi-api.py` 的桥接支持 `action=xt` 与 `batch` 子请求，新增 `build_xt_request / build_batch_request / AQLibClient.call_batch`，天赋/天赋双星/等级及星轮/星迹/元魂/专精/装备任务把写前/写后多次读取合并为一次批量页面调用，无 `call_batch` 或子请求失败时回退逐项读取。
 - 培养读取层批量化：`scripts/aoqi-cultivate.py` 的 `read_pet` 优先调用 `PetDataService.getMyPetByPetId` 单只读取（异常或返回不匹配时回退 `getMyPets` 整包），新增 `read_materials / read_plan_materials` 通过一次 `eval` 批量读取货币与道具材料数量并缓存名称（type 4/8 批量，type 24 走源兽库存批量，失败逐项回退），6 个培养任务的写前/写后循环统一改用批量读取。
+- 自动培养精确预检：扫描 `readBalances` 收集源兽 `getStarUpgradeMaterial / getStageUpgradeMaterial` 的下一级消耗与元魂觉醒 `materialStrToActivate` 引用的材料 id，并将 `Equipment4PetService.getAllEquipmentArr()` 统计的 type 24 源兽库存写入 `balances.sourceItems`，源兽快照记录 `starUpgradePlanId/stageUpgradePlanId/nextStarCost/nextStageCost`；自动培养按下一未点亮星迹 `defineId` 的 `lightUpCostMaterials` 预检星轮材料并随点亮更新本地快照，按源兽 `nextStarCost/nextStageCost` 与元魂 `materialStrToActivate` 预检库存，星神 step 成功后按 `delta.slotLevel` 更新槽位等级与下一步成本并按 type 24 扣减 `sourceItems`。
 - 自动培养同轮状态与预检：`scripts/aoqi-cultivate-pareto-auto.py` 按动作 `delta` 扣减同轮本地余额（`materials` 的 `8:1/8:2/8:33`、`4:<id>`、`starItemBalance`、`goldBalance`）且不改写传入状态，星神/星轮/元魂/专精/装备/天赋循环每次迭代重新校验余额；新增星轮聚星石/聚星精华（`2076`/`2078`）同时为 0 跳过点亮与星迹未全部点亮跳过突破的预检；星轮点亮按 `delta.lightedCount` 更新本地快照后同轮继续判断突破；阻断缓存条目记录 `kind=permanent|resource`（`aoqi-cultivate-blocked-cache/2`，余额指纹仅失效 `resource`），多轮第二轮起按上轮写入精灵优先重排前沿，apply 模式零写入轮写入 `stopReasons` 明细；`compact_result` 的 `planSummary` 去掉重复字段。
 
 ### 模拟与回放校准
-- `sim/solve.py` 多 seed 复评与 `sim/confirm.py` 多 seed 确认的 fork 进程池改用 initializer 每个 worker 只传一次 `rules`，任务 payload 不再逐项携带规则对象；顺序与非 fork 路径仍在任务内传 `rules`。
+- `sim/solve.py` 多 seed 复评与 `sim/confirm.py` 多 seed 确认的 fork 进程池改用 initializer 每个 worker 只传一次共享上下文（solve 为 `rules/stage/enemy/policy/max_rounds/星神与星轨空间/候选方案`，confirm 为 `rules/panels/flags/max_rounds/policy` 与各关 `stage/lineup/stargods/effects`），任务 payload 只携带候选索引或关卡 sid 与 seed；顺序与非 fork 路径仍在任务内传完整参数。
 
 ### 工程与测试
+- `make check` 与检查脚本加速：`Makefile` 新增 `CHECK_JOBS ?= 4` 并通过 `MAKEFLAGS` 并行执行 `lint/compile/js-check/data-check/hygiene/test`；`scripts/check_repo_hygiene.py` 在 git 仓库内用 `git grep -n -I` 扫描冲突标记并回退逐文件读取；`scripts/aoqi-newbietraining-fallback.py` 缓存 sid 解析器、模型名索引、模型名映射与回放门禁加载，`tests/test_aoqi_newbietraining_fallback.py` 复用模块加载结果。
 - 新增 `scripts/run_tests.py` 并行测试 runner：每个 `tests/test_*.py` 仍为独立 Python 进程，默认按 CPU 并行并输出逐文件耗时、失败输出与通过数汇总；`Makefile` 的 `test` 目标改为调用该 runner 并保留完整测试清单，`tests/README.md` 与 `skills/aoqi-guide/references/scripts-index.md` 同步登记，`tests/test_check_repo_hygiene.py` 新增 runner 通过/失败汇总回归测试。
-- 补充培养读取层与自动培养新回归测试：单只读取及回退、批量材料与名称缓存、同轮余额 delta、星轮 2076/2078 与星迹未全亮预检、点亮后同轮突破、阻断缓存永久态与资源不足区分、优先精灵排序、零写入 `stopReasons` 与阻断 `kind` 持久化。
+- 补充培养读取层与自动培养新回归测试：单只读取及回退、批量材料与名称缓存、静态配置缓存命中/失败不缓存/清空、批量调用 `call_batch` 写前写后读取与回读校验、`build_xt_request / build_batch_request / call_batch` 桥接、同轮余额 delta、星轮 2076/2078 与星迹未全亮预检、点亮后同轮突破、星轮按下一槽位 defineId 精确预检、源兽与元魂觉醒消耗预检、星神 step 等级与成本更新、阻断缓存永久态与资源不足区分、优先精灵排序、零写入 `stopReasons` 与阻断 `kind` 持久化。
 
 ## [0.1.0] - 2026-12-29
 

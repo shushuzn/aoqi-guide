@@ -1230,41 +1230,52 @@ def main(argv=None):
     # 最终候选多 seed 复评：只对排在前面的方案重跑，按稳健键重新排序
     if battle_seeds:
         sweep_top = max(0, min(int(args.seed_top_k), len(results)))
+        candidates = [
+            {k: results[idx].get(k) for k in
+             ("state", "stargod_plan", "astrolabe_plan", "attr_override")}
+            for idx in range(sweep_top)
+        ]
         seed_tasks: list[dict] = []
         seed_meta: list[tuple[int, int]] = []
         for idx in range(sweep_top):
             for sd in battle_seeds:
                 seed_meta.append((idx, sd))
                 seed_tasks.append({
-                    "r": {k: results[idx].get(k) for k in
-                          ("state", "stargod_plan", "astrolabe_plan", "attr_override")},
-                    "seed": sd, "rules": rules, "stage": stage, "enemy": enemy,
-                    "policy": args.policy, "max_rounds": args.max_rounds,
+                    "r": candidates[idx], "seed": sd, "rules": rules,
+                    "stage": stage, "enemy": enemy, "policy": args.policy,
+                    "max_rounds": args.max_rounds,
                     "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
                 })
         n_jobs = max(1, min(int(args.seed_jobs) if args.seed_jobs and args.seed_jobs > 0
                             else min(4, len(seed_tasks)), len(seed_tasks)))
         per_result: dict[int, list[dict]] = {idx: [] for idx in range(sweep_top)}
         ctx = None
+        shared_context = None
+        pool_tasks = seed_tasks
         if n_jobs > 1 and len(seed_tasks) > 1:
             try:
                 ctx = multiprocessing.get_context("fork")
             except ValueError:
                 ctx = None
             if ctx is not None:
-                for payload in seed_tasks:
-                    payload.pop("rules", None)
+                shared_context = {
+                    "rules": rules, "stage": stage, "enemy": enemy,
+                    "policy": args.policy, "max_rounds": args.max_rounds,
+                    "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
+                    "candidates": candidates,
+                }
+                pool_tasks = [{"index": idx, "seed": sd} for idx, sd in seed_meta]
         if n_jobs <= 1 or len(seed_tasks) <= 1:
             for meta, payload in zip(seed_meta, seed_tasks):
                 res_sd = _seed_sweep_worker(payload)
                 per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
         else:
             pool_kwargs = {"max_workers": n_jobs, "mp_context": ctx}
-            if ctx is not None:
+            if shared_context is not None:
                 pool_kwargs["initializer"] = _seed_sweep_init
-                pool_kwargs["initargs"] = (rules,)
+                pool_kwargs["initargs"] = (shared_context,)
             with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
-                for meta, res_sd in zip(seed_meta, executor.map(_seed_sweep_worker, seed_tasks)):
+                for meta, res_sd in zip(seed_meta, executor.map(_seed_sweep_worker, pool_tasks)):
                     per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
         for idx, r in enumerate(results[:sweep_top]):
             r["seed_sweep"] = summarize_seed_sweep(battle_seeds, per_result[idx])
@@ -1499,20 +1510,29 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
                   seed=seed).score()
 
 
-_SEED_SWEEP_RULES = None
+_SEED_SWEEP_CONTEXT = None
 
 
-def _seed_sweep_init(rules) -> None:
-    """fork 进程池 initializer：每个 worker 只接收一次规则对象。"""
-    global _SEED_SWEEP_RULES
-    _SEED_SWEEP_RULES = rules
+def _seed_sweep_init(context: dict) -> None:
+    """fork 进程池 initializer：每个 worker 继承一次共享关卡/候选上下文。"""
+    global _SEED_SWEEP_CONTEXT
+    _SEED_SWEEP_CONTEXT = context
 
 
 def _seed_sweep_worker(payload: dict) -> dict:
     """供多进程池调用的单候选单 seed 复评入口。"""
+    ctx = _SEED_SWEEP_CONTEXT
+    if ctx is not None and "index" in payload and "r" not in payload:
+        r = (ctx.get("candidates") or [])[int(payload["index"])]
+        return evaluate_result_with_plans(
+            r, payload["seed"], ctx["rules"], ctx["stage"], ctx["enemy"],
+            policy=ctx["policy"], max_rounds=ctx["max_rounds"],
+            stargod_space=ctx.get("stargod_space"),
+            astrolabe_space=ctx.get("astrolabe_space"),
+        )
     rules = payload.get("rules")
-    if rules is None:
-        rules = _SEED_SWEEP_RULES
+    if rules is None and ctx is not None:
+        rules = ctx.get("rules")
     return evaluate_result_with_plans(
         payload["r"], payload["seed"], rules, payload["stage"], payload["enemy"],
         policy=payload["policy"], max_rounds=payload["max_rounds"],

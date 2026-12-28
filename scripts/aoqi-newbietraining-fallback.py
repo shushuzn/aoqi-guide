@@ -64,15 +64,22 @@ def assert_outside_repo(path: str, label: str) -> str:
     return p
 
 
+_SID_RESOLVER = None
+
+
 def load_sid_resolver():
-    """复用账号扫描的图鉴名称/属性 → 模型 sid 解析器。"""
+    """复用账号扫描的图鉴名称/属性 → 模型 sid 解析器（模块内缓存一次）。"""
+    global _SID_RESOLVER
+    if _SID_RESOLVER is not None:
+        return _SID_RESOLVER
     scan_path = os.path.join(HERE, "aoqi-scan.py")
     spec = importlib.util.spec_from_file_location("aoqi_scan_for_fallback", scan_path)
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.make_pet_sid_resolver()
+    _SID_RESOLVER = mod.make_pet_sid_resolver()
+    return _SID_RESOLVER
 
 
 def normalize_enemy_pose(enemy_team_doc: dict[str, Any]) -> list[dict[str, Any]]:
@@ -110,6 +117,33 @@ def normalize_enemy_pose(enemy_team_doc: dict[str, Any]) -> list[dict[str, Any]]
     return units
 
 
+_MODEL_NAME_INDEX = None
+
+
+def _model_name_index() -> dict[str, list[tuple[str, str]]]:
+    global _MODEL_NAME_INDEX
+    if _MODEL_NAME_INDEX is not None:
+        return _MODEL_NAME_INDEX
+    idx: dict[str, list[tuple[str, str]]] = {}
+    models_dir = os.path.join(SIM_DIR, "models")
+    try:
+        names = sorted(os.listdir(models_dir))
+    except OSError:
+        names = []
+    for fn in names:
+        if not fn.endswith(".json"):
+            continue
+        try:
+            md = load_json(os.path.join(models_dir, fn))
+        except Exception:
+            continue
+        name = str(md.get("name") or "")
+        sid = str(md.get("sid") or fn[:-5])
+        idx.setdefault(name, []).append((str(md.get("attr") or ""), sid))
+    _MODEL_NAME_INDEX = idx
+    return idx
+
+
 def resolve_enemy_models(units: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     resolver = load_sid_resolver()
     resolved: list[dict[str, Any]] = []
@@ -127,17 +161,10 @@ def resolve_enemy_models(units: list[dict[str, Any]]) -> tuple[list[dict[str, An
             sid = resolver({"name": u.get("name") or "", "attr": u.get("attr") or ""})
         if sid is None:
             # 兜底：用模型内 name/attr 唯一匹配（不自动翻译、不猜技能）。
-            matches = []
-            models_dir = os.path.join(SIM_DIR, "models")
-            for fn in os.listdir(models_dir):
-                if not fn.endswith(".json"):
-                    continue
-                try:
-                    md = load_json(os.path.join(models_dir, fn))
-                except Exception:
-                    continue
-                if md.get("name") == u.get("name") and (not u.get("attr") or md.get("attr") == u.get("attr")):
-                    matches.append(str(md.get("sid") or fn[:-5]))
+            matches = [
+                mid for mattr, mid in _model_name_index().get(str(u.get("name") or ""), [])
+                if not u.get("attr") or mattr == str(u.get("attr") or "")
+            ]
             if len(matches) == 1:
                 sid = matches[0]
         item = dict(u)
@@ -301,8 +328,14 @@ def extract_own_observations(br: dict[str, Any] | None) -> dict[str, Any]:
     return extract_team_observations(br, 0)
 
 
+_MODEL_NAME_MAP = None
+
+
 def build_model_name_map() -> dict[str, str]:
     """模型名 → sid；同名多形态优先非「敌方版本」的唯一模型，否则视为歧义不猜测。"""
+    global _MODEL_NAME_MAP
+    if _MODEL_NAME_MAP is not None:
+        return _MODEL_NAME_MAP
     groups: dict[str, list[tuple[str, bool]]] = {}
     models_dir = os.path.join(SIM_DIR, "models")
     for fn in os.listdir(models_dir):
@@ -327,6 +360,7 @@ def build_model_name_map() -> dict[str, str]:
         own_like = sorted({sid for sid, is_enemy in items if not is_enemy})
         if len(own_like) == 1:
             names[name] = own_like[0]
+    _MODEL_NAME_MAP = names
     return names
 
 
@@ -370,13 +404,20 @@ def observe_initial_vigour(
     return out
 
 
+_REPLAY_GATE = None
+
+
 def _load_replay_gate():
+    global _REPLAY_GATE
+    if _REPLAY_GATE is not None:
+        return _REPLAY_GATE
     path = os.path.join(SIM_DIR, "replay_gate.py")
     spec = importlib.util.spec_from_file_location("aoqi_replay_gate_for_fallback", path)
     if spec is None or spec.loader is None:
         raise FallbackError(f"无法加载 {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    _REPLAY_GATE = module
     return module
 
 

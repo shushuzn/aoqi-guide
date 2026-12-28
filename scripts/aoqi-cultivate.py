@@ -400,13 +400,39 @@ def read_pet(client, pet_id: int, timeout_ms: int = 20000) -> dict | None:
     return None
 
 
+_LEVEL_EXP_CACHE: dict[tuple[int, int], int] = {}
+_TRACE_DEFINE_CACHE: dict[int, dict] = {}
+_BADGE_DEFINES_CACHE: dict[tuple[tuple[int, ...], tuple[int, ...]], dict] = {}
+_PROFICIENT_CONFIG_CACHE: dict[int, dict] = {}
+_PROFICIENT_CANDIDATES_CACHE: dict[int, dict] = {}
+_EQUIPMENT_LEVEL_ROWS_CACHE: dict[int, list[dict]] = {}
+_EQUIPMENT_PROVIDE_ROWS_CACHE: dict[int, list[dict]] = {}
+
+
+def clear_static_caches() -> None:
+    """清空进程内静态配置/名称缓存，供测试隔离与长驻进程主动刷新。"""
+    _LEVEL_EXP_CACHE.clear()
+    _TRACE_DEFINE_CACHE.clear()
+    _BADGE_DEFINES_CACHE.clear()
+    _PROFICIENT_CONFIG_CACHE.clear()
+    _PROFICIENT_CANDIDATES_CACHE.clear()
+    _EQUIPMENT_LEVEL_ROWS_CACHE.clear()
+    _EQUIPMENT_PROVIDE_ROWS_CACHE.clear()
+    _MATERIAL_NAME_CACHE.clear()
+
+
 def read_level_exp(client, race_id: int, level: int, timeout_ms: int = 20000) -> int:
+    key = (int(race_id), int(level))
+    if key in _LEVEL_EXP_CACHE:
+        return _LEVEL_EXP_CACHE[key]
     res = _call_ok(client, "PetDataService", "getPetExpByRaceIdAndLevel", race_id, level,
                    timeout_ms=timeout_ms)
     value = res.get("value")
     if value is None:
         raise RuntimeError(f"无法读取 {race_id} 在 {level} 级的经验表")
-    return int(value)
+    out = int(value)
+    _LEVEL_EXP_CACHE[key] = out
+    return out
 
 
 def call_xt(client, ext: str, cmd: str, payload: dict, timeout_ms: int = 20000) -> dict:
@@ -611,12 +637,23 @@ def run_talent_star_task(client, pet_id: int, action: str, from_prop: int | None
     if action not in ("star-exchange", "star-recombine"):
         out["errors"].append(f"不支持的天赋双星操作：{action}")
         return out
-    pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    pre = _batch_read_pet_state(client, pet_id, [], timeout_ms=timeout_ms,
+                                include_gold=True, include_diamond=True,
+                                include_names=False)
+    if pre is not None:
+        pet_before = pre["pet"]
+        gold_before = int(pre["gold"])
+        diamond_before = int(pre["diamond"])
+    else:
+        pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_before is None:
+            out["errors"].append(f"背包中找不到精灵 id={pet_id}")
+            return out
+        gold_before = read_gold(client, timeout_ms=timeout_ms)
+        diamond_before = read_diamond(client, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
         return out
-    gold_before = read_gold(client, timeout_ms=timeout_ms)
-    diamond_before = read_diamond(client, timeout_ms=timeout_ms)
     plan = make_talent_star_plan(pet_before, action, from_prop, to_prop, gold_before, diamond_before)
     out["plan"] = plan
     if not plan["feasible"]:
@@ -643,12 +680,23 @@ def run_talent_star_task(client, pet_id: int, action: str, from_prop: int | None
     out["applied"] = True
     if settle_seconds > 0:
         time.sleep(settle_seconds)
-    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    post = _batch_read_pet_state(client, pet_id, [], timeout_ms=timeout_ms,
+                                 include_gold=True, include_diamond=True,
+                                 include_names=False)
+    if post is not None:
+        pet_after = post["pet"]
+        gold_after = int(post["gold"])
+        diamond_after = int(post["diamond"])
+    else:
+        pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_after is None:
+            out["errors"].append("天赋双星操作后回读不到精灵")
+            return out
+        gold_after = read_gold(client, timeout_ms=timeout_ms)
+        diamond_after = read_diamond(client, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("天赋双星操作后回读不到精灵")
         return out
-    gold_after = read_gold(client, timeout_ms=timeout_ms)
-    diamond_after = read_diamond(client, timeout_ms=timeout_ms)
     try:
         seq_after = parse_talent_stars_sequence(pet_after)
     except ValueError as exc:
@@ -696,12 +744,23 @@ def run_talent_task(client, pet_id: int, apply: bool,
                     settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
     out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
            "after": None, "delta": None, "errors": []}
-    pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    pre = _batch_read_pet_state(client, pet_id, [], timeout_ms=timeout_ms,
+                                include_gold=True, include_talent_dtc=True,
+                                include_names=False)
+    if pre is not None:
+        pet_before = pre["pet"]
+        gold_before = int(pre["gold"])
+        dtc_before = int(pre["talentDtc"])
+    else:
+        pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_before is None:
+            out["errors"].append(f"背包中找不到精灵 id={pet_id}")
+            return out
+        gold_before = read_gold(client, timeout_ms=timeout_ms)
+        dtc_before = read_talent_info(client, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
         return out
-    gold_before = read_gold(client, timeout_ms=timeout_ms)
-    dtc_before = read_talent_info(client, timeout_ms=timeout_ms)
     plan = make_talent_plan(pet_before, gold_before, dtc_before)
     out["plan"] = plan
     if not plan["feasible"]:
@@ -720,12 +779,23 @@ def run_talent_task(client, pet_id: int, apply: bool,
     out["applied"] = True
     if settle_seconds > 0:
         time.sleep(settle_seconds)
-    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    post = _batch_read_pet_state(client, pet_id, [], timeout_ms=timeout_ms,
+                                 include_gold=True, include_talent_dtc=True,
+                                 include_names=False)
+    if post is not None:
+        pet_after = post["pet"]
+        gold_after = int(post["gold"])
+        dtc_after = int(post["talentDtc"])
+    else:
+        pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_after is None:
+            out["errors"].append("培养后回读不到精灵")
+            return out
+        gold_after = read_gold(client, timeout_ms=timeout_ms)
+        dtc_after = read_talent_info(client, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("培养后回读不到精灵")
         return out
-    gold_after = read_gold(client, timeout_ms=timeout_ms)
-    dtc_after = read_talent_info(client, timeout_ms=timeout_ms)
     snap_before = pet_talent_snapshot(pet_before)
     snap_after = pet_talent_snapshot(pet_after)
     out["after"] = {
@@ -1333,10 +1403,14 @@ def make_starwheel_plan(pet: dict, chain_index: int | None, material_balances: d
 
 
 def read_trace_define(client, define_id: int, timeout_ms: int = 20000) -> dict:
-    res = _call_ok(client, "AstrolabeService", "getTraceDefine", int(define_id), timeout_ms=timeout_ms)
+    did = int(define_id)
+    if did in _TRACE_DEFINE_CACHE:
+        return _TRACE_DEFINE_CACHE[did]
+    res = _call_ok(client, "AstrolabeService", "getTraceDefine", did, timeout_ms=timeout_ms)
     value = res.get("value")
     if not isinstance(value, dict):
         raise RuntimeError(f"无法读取星迹 {define_id} 的定义")
+    _TRACE_DEFINE_CACHE[did] = value
     return value
 
 
@@ -1482,6 +1556,210 @@ def read_plan_materials(client, materials: list[dict], timeout_ms: int = 20000,
         key = str(mat.get("key") or f"{int(mat.get('type') or 0)}:{int(mat.get('id') or 0)}")
         out[key] = int(balances.get(key) or 0)
     return out
+
+
+def _svc_request(service: str, method: str, *args, timeout_ms: int = 20000) -> dict:
+    return {"action": "call", "service": service, "method": method, "args": list(args),
+            "waitFor": "return", "timeoutMs": int(timeout_ms)}
+
+
+def _xt_request(ext: str, cmd: str, payload: dict | None = None, timeout_ms: int = 20000) -> dict:
+    return {"action": "xt", "ext": str(ext or ""), "cmd": str(cmd or ""),
+            "payload": dict(payload or {}), "timeoutMs": int(timeout_ms)}
+
+
+def _call_batch(client, requests: list[dict]) -> list[dict] | None:
+    """一次页面调用执行子请求；客户端不支持或任一子请求失败时返回 None 走逐项回退。"""
+    fn = getattr(client, "call_batch", None)
+    if not callable(fn):
+        return None
+    try:
+        res = fn(requests)
+    except Exception:
+        return None
+    if not isinstance(res, dict) or not res.get("ok"):
+        return None
+    values = res.get("value")
+    if not isinstance(values, list) or len(values) != len(requests):
+        return None
+    for sub in values:
+        if not isinstance(sub, dict) or not sub.get("ok"):
+            return None
+    return values
+
+
+def _normalize_batch_material_pairs(specs) -> list[tuple[int, int]] | None:
+    pairs: list[tuple[int, int]] = []
+    seen: set[tuple[int, int]] = set()
+    for item in specs or []:
+        if isinstance(item, dict):
+            mtype, mid = int(item.get("type") or 0), int(item.get("id") or 0)
+        else:
+            try:
+                mtype, mid = int(item[0]), int(item[1])
+            except (TypeError, ValueError, IndexError):
+                return None
+        if mtype not in (4, 8):
+            return None
+        key = (mtype, mid)
+        if key in seen:
+            continue
+        seen.add(key)
+        pairs.append(key)
+    return pairs
+
+
+def _append_batch_material_requests(requests: list[dict], pairs: list[tuple[int, int]],
+                                    timeout_ms: int, include_names: bool) -> dict:
+    layout: dict[str, dict] = {"qty": {}, "name": {}}
+    for mtype, mid in pairs:
+        if mtype == 8:
+            requests.append(_svc_request("MoneyService", "getMoneyByMoneytpye", mid,
+                                         timeout_ms=timeout_ms))
+        else:
+            requests.append(_svc_request("ItemService", "getMyItemQuantityById", mid,
+                                         timeout_ms=timeout_ms))
+        layout["qty"][f"{mtype}:{mid}"] = len(requests) - 1
+    if include_names:
+        for mtype, mid in pairs:
+            if (mtype, mid) in _MATERIAL_NAME_CACHE:
+                continue
+            svc = "MoneyService" if mtype == 8 else "ItemService"
+            requests.append(_svc_request(svc, "getMaterialById", mid, timeout_ms=timeout_ms))
+            layout["name"][f"{mtype}:{mid}"] = len(requests) - 1
+    return layout
+
+
+def _parse_batch_material_values(values: list[dict], pairs: list[tuple[int, int]],
+                                 layout: dict) -> tuple[dict[str, int], dict[str, str]] | None:
+    balances: dict[str, int] = {}
+    names: dict[str, str] = {}
+    for mtype, mid in pairs:
+        key = f"{mtype}:{mid}"
+        try:
+            raw = values[layout["qty"][key]].get("value")
+            if raw is None:
+                return None
+            balances[key] = int(raw)
+        except (KeyError, TypeError, ValueError):
+            return None
+    for mtype, mid in pairs:
+        key = f"{mtype}:{mid}"
+        name = _MATERIAL_NAME_CACHE.get((mtype, mid), "")
+        if not name and key in layout["name"]:
+            raw_info = values[layout["name"][key]].get("value")
+            if isinstance(raw_info, dict):
+                name = str(raw_info.get("name") or "")
+                if name:
+                    _MATERIAL_NAME_CACHE[(mtype, mid)] = name
+        if name:
+            names[key] = name
+    return balances, names
+
+
+def _batch_read_pet_state(client, pet_id: int, specs=None, timeout_ms: int = 20000,
+                          *, include_gold: bool = False, include_diamond: bool = False,
+                          include_talent_dtc: bool = False,
+                          include_names: bool = True) -> dict | None:
+    """组合读取精灵、金币/钻石、道具余额、材料名与天赋次数；不支持时返回 None。"""
+    pairs = _normalize_batch_material_pairs(specs or [])
+    if pairs is None:
+        return None
+    requests = [_svc_request("PetDataService", "getMyPetByPetId", int(pet_id),
+                             timeout_ms=timeout_ms)]
+    gold_at = diamond_at = dtc_at = None
+    if include_gold:
+        requests.append(_svc_request("MoneyService", "getMoneyByMoneytpye", 1,
+                                     timeout_ms=timeout_ms))
+        gold_at = len(requests) - 1
+    if include_diamond:
+        requests.append(_svc_request("MoneyService", "getMoneyByMoneytpye", 2,
+                                     timeout_ms=timeout_ms))
+        diamond_at = len(requests) - 1
+    layout = _append_batch_material_requests(requests, pairs, timeout_ms, include_names)
+    if include_talent_dtc:
+        requests.append(_xt_request(TALENT_EXT, TALENT_INFO_CMD, {}, timeout_ms=timeout_ms))
+        dtc_at = len(requests) - 1
+    values = _call_batch(client, requests)
+    if values is None:
+        return None
+    pet = values[0].get("value")
+    if pet is not None and not isinstance(pet, dict):
+        return None
+    parsed = _parse_batch_material_values(values, pairs, layout)
+    if parsed is None:
+        return None
+    balances, names = parsed
+    out = {"pet": pet, "balances": balances, "names": names}
+    if include_gold:
+        raw_gold = values[gold_at].get("value")
+        if raw_gold is None:
+            return None
+        try:
+            out["gold"] = int(raw_gold)
+        except (TypeError, ValueError):
+            return None
+    if include_diamond:
+        raw_diamond = values[diamond_at].get("value")
+        if raw_diamond is None:
+            return None
+        try:
+            out["diamond"] = int(raw_diamond)
+        except (TypeError, ValueError):
+            return None
+    if include_talent_dtc:
+        params = values[dtc_at].get("value")
+        if not isinstance(params, dict) or "dtc" not in params:
+            return None
+        try:
+            out["talentDtc"] = int(params["dtc"])
+        except (TypeError, ValueError):
+            return None
+    return out
+
+
+def _plan_balances_from_map(balances: dict[str, int], materials: list[dict]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for mat in materials or []:
+        key = str(mat.get("key") or f"{int(mat.get('type') or 0)}:{int(mat.get('id') or 0)}")
+        out[key] = int((balances or {}).get(key) or 0)
+    return out
+
+
+def _batch_read_pet_exp_pool(client, pet_id: int, timeout_ms: int = 20000) -> dict | None:
+    """单次页面调用读取精灵与经验池（含 getInfo 回调就绪等待）。"""
+    requests = [
+        _svc_request("PetDataService", "getMyPetByPetId", int(pet_id), timeout_ms=timeout_ms),
+        {"action": "call", "service": "PetExpPoolService", "method": "getInfo", "args": [],
+         "waitFor": "callback", "timeoutMs": int(timeout_ms), "callback": True, "callbackAt": 0},
+        _svc_request("PetExpPoolService", "getMyExp", timeout_ms=timeout_ms),
+    ]
+    values = _call_batch(client, requests)
+    if values is None:
+        return None
+    pet = values[0].get("value")
+    if pet is not None and not isinstance(pet, dict):
+        return None
+    raw_exp = values[2].get("value")
+    if raw_exp is None:
+        return None
+    try:
+        exp_pool = int(raw_exp)
+    except (TypeError, ValueError):
+        return None
+    return {"pet": pet, "expPool": exp_pool}
+
+
+def _batch_read_pet_after(client, pet_id: int, materials: list[dict], timeout_ms: int = 20000):
+    """写入后组合读取精灵与计划材料余额；客户端不支持/类型不合适时返回 None。"""
+    specs = [(int(m.get("type") or 0), int(m.get("id") or 0)) for m in (materials or [])]
+    bundle = _batch_read_pet_state(client, pet_id, specs, timeout_ms=timeout_ms,
+                                   include_names=False)
+    if bundle is None:
+        return None
+    if bundle["pet"] is None:
+        return None
+    return bundle["pet"], _plan_balances_from_map(bundle["balances"], materials)
 
 
 def read_material(client, mtype: int, mid: int, timeout_ms: int = 20000,
@@ -1746,13 +2024,20 @@ def run_starwheel_breakthrough_task(client, pet_id: int, apply: bool,
     out["applied"] = True
     if settle_seconds > 0:
         time.sleep(settle_seconds)
-    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    batch_after = _batch_read_pet_after(client, pet_id, plan["materials"], timeout_ms=timeout_ms)
+    if batch_after is not None:
+        pet_after, after_balances = batch_after
+    else:
+        pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_after is None:
+            out["errors"].append("突破后回读不到精灵")
+            return out
+        after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("突破后回读不到精灵")
         return out
     after_mats = []
     mat_deltas = {}
-    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
         qty_after = int(after_balances.get(mat["key"]) or 0)
         after_mats.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
@@ -1821,7 +2106,15 @@ def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool
     out["applied"] = True
     if settle_seconds > 0:
         time.sleep(settle_seconds)
-    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    batch_after = _batch_read_pet_after(client, pet_id, plan["materials"], timeout_ms=timeout_ms)
+    if batch_after is not None:
+        pet_after, after_balances = batch_after
+    else:
+        pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_after is None:
+            out["errors"].append("点亮后回读不到精灵")
+            return out
+        after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("点亮后回读不到精灵")
         return out
@@ -1832,7 +2125,6 @@ def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool
     target_after = slots_after[plan["chainSlotIndex"]] if plan["chainSlotIndex"] < len(slots_after) else {}
     after_materials = []
     material_deltas = {}
-    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
         qty_after = int(after_balances.get(mat["key"]) or 0)
         after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
@@ -2176,6 +2468,9 @@ def read_badge_defines(client, job_ids: list[int], exclusive_ids: list[int]) -> 
     """通过 PetBadgeService 读取元魂职业 / 觉醒配置并压平成普通 JSON。"""
     jids = sorted({int(x) for x in job_ids if int(x or 0) > 0})
     eids = sorted({int(x) for x in exclusive_ids if int(x or 0) > 0})
+    cache_key = (tuple(jids), tuple(eids))
+    if cache_key in _BADGE_DEFINES_CACHE:
+        return _BADGE_DEFINES_CACHE[cache_key]
     js = f"""() => {{
       const svc = AQLib.ServiceContainer.getService('PetBadgeService');
       const jobIds = {json.dumps(jids)};
@@ -2234,7 +2529,9 @@ def read_badge_defines(client, job_ids: list[int], exclusive_ids: list[int]) -> 
     res = client.eval(js)
     if not isinstance(res, dict):
         raise RuntimeError(f"读取元魂配置失败：{res}")
-    return {"jobs": res.get("jobs") or {}, "exclusives": res.get("exclusives") or {}}
+    out = {"jobs": res.get("jobs") or {}, "exclusives": res.get("exclusives") or {}}
+    _BADGE_DEFINES_CACHE[cache_key] = out
+    return out
 
 
 def parse_badge_cost_strings(raw_materials) -> list[tuple[int, int, int]]:
@@ -2456,7 +2753,15 @@ def run_badge_task(client, pet_id: int, slot_index: int, action: str, apply: boo
     out["applied"] = True
     if settle_seconds > 0:
         time.sleep(settle_seconds)
-    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    batch_after = _batch_read_pet_after(client, pet_id, plan["materials"], timeout_ms=timeout_ms)
+    if batch_after is not None:
+        pet_after, after_balances = batch_after
+    else:
+        pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_after is None:
+            out["errors"].append("元魂养成后回读不到精灵")
+            return out
+        after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("元魂养成后回读不到精灵")
         return out
@@ -2466,7 +2771,6 @@ def run_badge_task(client, pet_id: int, slot_index: int, action: str, apply: boo
         out["errors"].append(after_slot_error)
     after_materials = []
     material_deltas = {}
-    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
         qty_after = int(after_balances.get(mat["key"]) or 0)
         after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
@@ -2523,6 +2827,9 @@ def read_proficient_config(client, proficient_id: int) -> dict:
     """从页面同源配置读取专精信息、升级消耗与战力表，返回普通 JSON。"""
     if int(proficient_id or 0) <= 0:
         return {}
+    pid = int(proficient_id)
+    if pid in _PROFICIENT_CONFIG_CACHE:
+        return _PROFICIENT_CONFIG_CACHE[pid]
     js = f"""async () => {{
       const id = {int(proficient_id)};
       let url = '';
@@ -2564,14 +2871,19 @@ def read_proficient_config(client, proficient_id: int) -> dict:
         raise RuntimeError(f"读取专精配置失败：{res}")
     if res.get("error"):
         raise RuntimeError(str(res.get("error")))
-    return res
+    out = dict(res)
+    _PROFICIENT_CONFIG_CACHE[pid] = out
+    return out
 
 
 def read_proficient_candidates(client, race_id: int, timeout_ms: int = 20000) -> dict:
-    res = _call_ok(client, "PetDictionaryDataService", "getDataItemByRaceId", int(race_id),
+    rid = int(race_id)
+    if rid in _PROFICIENT_CANDIDATES_CACHE:
+        return _PROFICIENT_CANDIDATES_CACHE[rid]
+    res = _call_ok(client, "PetDictionaryDataService", "getDataItemByRaceId", rid,
                    timeout_ms=timeout_ms)
     value = res.get("value")
-    out = {"raceId": int(race_id), "recProficient": 0, "suitProficient": []}
+    out = {"raceId": rid, "recProficient": 0, "suitProficient": []}
     if not isinstance(value, dict):
         return out
     out["recProficient"] = int(value.get("recProficient") or 0)
@@ -2590,6 +2902,7 @@ def read_proficient_candidates(client, race_id: int, timeout_ms: int = 20000) ->
             except (TypeError, ValueError):
                 continue
     out["suitProficient"] = sorted(set(suit))
+    _PROFICIENT_CANDIDATES_CACHE[rid] = out
     return out
 
 
@@ -2781,13 +3094,20 @@ def run_proficient_task(client, pet_id: int, action: str, mode: str,
     out["applied"] = True
     if settle_seconds > 0:
         time.sleep(settle_seconds)
-    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    batch_after = _batch_read_pet_after(client, pet_id, plan["materials"], timeout_ms=timeout_ms)
+    if batch_after is not None:
+        pet_after, after_balances = batch_after
+    else:
+        pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_after is None:
+            out["errors"].append("专精养成后回读不到精灵")
+            return out
+        after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("专精养成后回读不到精灵")
         return out
     after_materials = []
     material_deltas = {}
-    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
         qty_after = int(after_balances.get(mat["key"]) or 0)
         after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
@@ -2927,6 +3247,9 @@ def read_equipment_info(client, define_id: int, pet_id: int, timeout_ms: int = 2
 
 
 def read_equipment_level_rows(client, define_id: int) -> list[dict]:
+    did = int(define_id)
+    if did in _EQUIPMENT_LEVEL_ROWS_CACHE:
+        return _EQUIPMENT_LEVEL_ROWS_CACHE[did]
     js = f"""async () => {{
       const id = {int(define_id)};
       let url = '';
@@ -2948,16 +3271,25 @@ def read_equipment_level_rows(client, define_id: int) -> list[dict]:
     res = client.eval(js)
     if not isinstance(res, dict):
         if isinstance(res, list):
-            return [x for x in res if isinstance(x, dict)]
+            out = [x for x in res if isinstance(x, dict)]
+            if out:
+                _EQUIPMENT_LEVEL_ROWS_CACHE[did] = out
+            return out
         return []
     if res.get("error"):
         raise RuntimeError(str(res.get("error")))
     if not isinstance(res, list):
         return []
-    return [x for x in res if isinstance(x, dict)]
+    out = [x for x in res if isinstance(x, dict)]
+    if out:
+        _EQUIPMENT_LEVEL_ROWS_CACHE[did] = out
+    return out
 
 
 def read_equipment_provide_rows(client, define_id: int) -> list[dict]:
+    did = int(define_id)
+    if did in _EQUIPMENT_PROVIDE_ROWS_CACHE:
+        return _EQUIPMENT_PROVIDE_ROWS_CACHE[did]
     js = f"""async () => {{
       const id = {int(define_id)};
       let url = '';
@@ -2982,7 +3314,10 @@ def read_equipment_provide_rows(client, define_id: int) -> list[dict]:
         return []
     if not isinstance(res, list):
         return []
-    return [x for x in res if isinstance(x, dict)]
+    out = [x for x in res if isinstance(x, dict)]
+    if out:
+        _EQUIPMENT_PROVIDE_ROWS_CACHE[did] = out
+    return out
 
 
 def parse_equipment_materials(raw: str | None) -> list[tuple[int, int]]:
@@ -3428,13 +3763,20 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
     out["applied"] = True
     if settle_seconds > 0:
         time.sleep(settle_seconds)
-    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    batch_after = _batch_read_pet_after(client, pet_id, plan["materials"], timeout_ms=timeout_ms)
+    if batch_after is not None:
+        pet_after, after_balances = batch_after
+    else:
+        pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_after is None:
+            out["errors"].append("装备操作后回读不到精灵")
+            return out
+        after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("装备操作后回读不到精灵")
         return out
     after_materials = []
     material_deltas = {}
-    after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     for mat in plan["materials"]:
         qty_after = int(after_balances.get(mat["key"]) or 0)
         after_materials.append({"key": mat["key"], "name": mat["name"], "balance": int(qty_after)})
@@ -3556,11 +3898,19 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
     """执行一次预览或写入；auto_convert_exp=True 时经验池不足先转换经验果。"""
     out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
            "after": None, "delta": None, "errors": []}
-    pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    pre = _batch_read_pet_exp_pool(client, pet_id, timeout_ms=timeout_ms)
+    if pre is not None:
+        pet_before = pre["pet"]
+        exp_before = int(pre["expPool"])
+    else:
+        pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        if pet_before is None:
+            out["errors"].append(f"背包中找不到精灵 id={pet_id}")
+            return out
+        exp_before = read_exp_pool(client, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
         return out
-    exp_before = read_exp_pool(client, timeout_ms=timeout_ms)
     race_id = int(pet_before.get("raceId") or 0)
     level_before = int(pet_before.get("level") or 0)
     target_level = compute_target_level(level_before, upgrade_type)
@@ -3601,8 +3951,13 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
     out["applied"] = True
     if settle_seconds > 0:
         time.sleep(settle_seconds)
-    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
-    exp_after = read_exp_pool(client, timeout_ms=timeout_ms)
+    post = _batch_read_pet_exp_pool(client, pet_id, timeout_ms=timeout_ms)
+    if post is not None:
+        pet_after = post["pet"]
+        exp_after = int(post["expPool"])
+    else:
+        pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+        exp_after = read_exp_pool(client, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("升级后回读不到精灵")
         return out

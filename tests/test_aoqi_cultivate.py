@@ -331,6 +331,170 @@ def test_read_materials_batches_quantities_and_caches_names():
     print("  ok  read_materials 单次批量读余额并在进程内缓存材料名")
 
 
+class StaticCacheClient:
+    """静态配置读取假客户端：分别记录服务调用与页面 eval 次数。"""
+
+    def __init__(self):
+        self.calls = []
+        self.evals = []
+
+    def call(self, service, method, *args, **kwargs):
+        self.calls.append((service, method, args))
+        if (service, method) == ("PetDataService", "getPetExpByRaceIdAndLevel"):
+            return {"ok": True, "value": 1000}
+        if (service, method) == ("AstrolabeService", "getTraceDefine"):
+            return {"ok": True, "value": {"defineId": int(args[0]), "name": "测试星迹"}}
+        if (service, method) == ("PetDictionaryDataService", "getDataItemByRaceId"):
+            return {"ok": True, "value": {"recProficient": 5, "suitProficient": "5,6"}}
+        return {"ok": False, "error": f"unexpected {service}.{method}"}
+
+    def eval(self, js):
+        self.evals.append(js)
+        if "PetBadgeService" in js:
+            return {"jobs": {}, "exclusives": {}}
+        if "proficientinfo.json" in js:
+            return {"id": 123, "name": "测试专精"}
+        if "e4p_needexpinfos.json" in js:
+            return [{"level": 1, "needExp": 10}]
+        if "e4p_provideexpinfos.json" in js:
+            return [{"level": 1, "provideValue": 10}]
+        return {"error": f"unexpected eval: {js[:40]}"}
+
+
+def test_static_config_caches_reuse_and_reset():
+    mod = load_mod()
+    c = StaticCacheClient()
+    assert mod.read_level_exp(c, 100, 1) == 1000
+    assert mod.read_level_exp(c, 100, 1) == 1000
+    assert sum(1 for s, m, _ in c.calls if m == "getPetExpByRaceIdAndLevel") == 1
+    assert mod.read_trace_define(c, 350)["defineId"] == 350
+    assert mod.read_trace_define(c, 350)["defineId"] == 350
+    assert sum(1 for s, m, _ in c.calls if m == "getTraceDefine") == 1
+    cand = mod.read_proficient_candidates(c, 100)
+    assert cand["recProficient"] == 5 and mod.read_proficient_candidates(c, 100) == cand
+    assert sum(1 for s, m, _ in c.calls if m == "getDataItemByRaceId") == 1
+    assert mod.read_badge_defines(c, [1, 2], [621]) == {"jobs": {}, "exclusives": {}}
+    assert mod.read_badge_defines(c, [2, 1], [621]) == {"jobs": {}, "exclusives": {}}
+    assert sum(1 for js in c.evals if "PetBadgeService" in js) == 1
+    assert mod.read_proficient_config(c, 123)["id"] == 123
+    assert mod.read_proficient_config(c, 123)["id"] == 123
+    assert sum(1 for js in c.evals if "proficientinfo.json" in js) == 1
+    assert mod.read_equipment_level_rows(c, 11) == [{"level": 1, "needExp": 10}]
+    assert mod.read_equipment_level_rows(c, 11) == [{"level": 1, "needExp": 10}]
+    assert sum(1 for js in c.evals if "e4p_needexpinfos.json" in js) == 1
+    assert mod.read_equipment_provide_rows(c, 11) == [{"level": 1, "provideValue": 10}]
+    assert mod.read_equipment_provide_rows(c, 11) == [{"level": 1, "provideValue": 10}]
+    assert sum(1 for js in c.evals if "e4p_provideexpinfos.json" in js) == 1
+    mod.clear_static_caches()
+    c2 = StaticCacheClient()
+    assert mod.read_level_exp(c2, 100, 1) == 1000
+    assert len(c2.calls) == 1
+    print("  ok  静态配置读取命中进程内缓存，clear_static_caches 可清空重置")
+
+
+def test_static_config_failures_are_not_cached():
+    mod = load_mod()
+
+    class FlakyClient(StaticCacheClient):
+        def __init__(self):
+            super().__init__()
+            self.trace_attempts = 0
+
+        def call(self, service, method, *args, **kwargs):
+            self.calls.append((service, method, args))
+            if (service, method) == ("AstrolabeService", "getTraceDefine"):
+                self.trace_attempts += 1
+                if self.trace_attempts == 1:
+                    return {"ok": False, "error": "boom"}
+                return {"ok": True, "value": {"defineId": int(args[0])}}
+            return super().call(service, method, *args, **kwargs)
+
+    c = FlakyClient()
+    try:
+        mod.read_trace_define(c, 350)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("首次读取失败应抛 RuntimeError")
+    assert mod.read_trace_define(c, 350)["defineId"] == 350
+    assert c.trace_attempts == 2
+    print("  ok  静态配置读取失败不缓存，下次调用重新读取")
+
+
+class BatchTalentClient:
+    """支持组合批量读取的天赋培养假客户端，单接口 call 一律拒绝。"""
+
+    def __init__(self, pet=None, gold=20000, dtc=4, mutate=True):
+        self.pet = dict(pet or {})
+        self.gold = gold
+        self.dtc = dtc
+        self.mutate = mutate
+        self.batch_calls = []
+        self.xt_writes = 0
+
+    def call_batch(self, requests):
+        self.batch_calls.append(list(requests))
+        out = []
+        for req in requests:
+            if req.get("action") == "xt":
+                if req.get("cmd") == "2_1_15_0":
+                    out.append({"ok": True, "kind": "xt", "value": {"dtc": self.dtc}})
+                else:
+                    return {"ok": False, "error": f"unexpected batch xt {req.get('cmd')}"}
+                continue
+            service, method = req.get("service"), req.get("method")
+            args = req.get("args") or []
+            if (service, method) == ("PetDataService", "getMyPetByPetId"):
+                val = dict(self.pet) if int(args[0]) == int(self.pet["id"]) else None
+            elif (service, method) == ("MoneyService", "getMoneyByMoneytpye"):
+                val = self.gold if int(args[0]) == 1 else 0
+            else:
+                return {"ok": False, "error": f"unexpected batch call {service}.{method}"}
+            out.append({"ok": True, "value": val})
+        return {"ok": True, "kind": "batch", "value": out}
+
+    def call(self, service, method, *args, **kwargs):
+        raise AssertionError(f"批量读取应一次完成，不应逐项调用 {service}.{method}")
+
+    def eval(self, js):
+        if "2_1_14" in js:
+            self.xt_writes += 1
+            if self.mutate:
+                self.pet["curGiftPower"] = int(self.pet.get("curGiftPower") or 0) + 5
+                self.pet["giftDesc"] = "天赋变化后"
+                self.gold -= 15000
+                self.dtc += 1
+            return {"ok": True, "params": {"r": 1}}
+        return {"ok": False, "error": "unexpected eval"}
+
+
+def test_talent_uses_single_batch_before_and_after_write():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "gift": 4, "curGiftPower": 9,
+           "maxGiftPower": 972, "petBuild": {"pro_gifted": {"sequence": "1#2#3"}}}
+    c = BatchTalentClient(pet=pet, gold=20000, dtc=4)
+    out = mod.run_talent_task(c, 9, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True
+    assert out["after"]["talentPower"] == 14 and out["after"]["goldBalance"] == 5000
+    assert out["delta"]["talentPower"] == 5 and out["delta"]["cultivateCountToday"] == 1
+    assert len(c.batch_calls) == 2 and c.xt_writes == 1
+    assert len(c.batch_calls[0]) == 3 and len(c.batch_calls[1]) == 3
+    print("  ok  天赋培养前后各用一次批量读取替代逐项查询")
+
+
+def test_talent_batch_readback_still_validates_unchanged_state():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "gift": 4, "curGiftPower": 9,
+           "maxGiftPower": 972, "petBuild": {"pro_gifted": {"sequence": "1#2#3"}}}
+    c = BatchTalentClient(pet=pet, gold=20000, dtc=4, mutate=False)
+    out = mod.run_talent_task(c, 9, apply=True, settle_seconds=0)
+    assert out["applied"] is True and out["ok"] is False
+    assert any("今日培养次数未按预期" in e for e in out["errors"])
+    assert any("金币未按预期扣减" in e for e in out["errors"])
+    assert len(c.batch_calls) == 2 and c.xt_writes == 1
+    print("  ok  批量回读仍校验天赋次数与金币扣减")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -354,6 +518,10 @@ def main():
     test_read_pet_uses_single_pet_api_without_list_fallback()
     test_read_pet_falls_back_when_single_api_unavailable()
     test_read_materials_batches_quantities_and_caches_names()
+    test_static_config_caches_reuse_and_reset()
+    test_static_config_failures_are_not_cached()
+    test_talent_uses_single_batch_before_and_after_write()
+    test_talent_batch_readback_still_validates_unchanged_state()
     print("全部通过 ✓")
 
 
