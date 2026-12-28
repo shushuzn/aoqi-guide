@@ -365,6 +365,47 @@ def main() -> int:
           and any("阵亡通灵复活" in line for line in bt.logs),
           f"alive={sm.alive} hp={sm.hp:.0f}/{sm.max_hp:.0f} transformed={sm.transformed}")
 
+    # 显式技能索敌模式优先于阵型目标策略（policy=column 时 lowest_power_enemy 仍选战力最低者）
+    bmode = Battle(rules, {}, [(0, "320661")],
+                   [(0, "317791"), (1, "318156")], policy="column", seed=1)
+    att_mode = bmode.by_side["A"][0]
+    picked_mode = bmode._pick_targets(att_mode, att_mode.spec["normal"])
+    check("显式 lowest_power_enemy 优先于 column 策略",
+          len(picked_mode) == 1 and picked_mode[0].sid == "318156",
+          f"picked={[u.sid for u in picked_mode]}")
+
+    # 暗黑灵初梦之队回合回魂：仅统计存活且未持有[幻梦成真]的带 tag 精灵
+    bd = Battle(rules, {}, [(0, "318792"), (1, "318831"), (2, "318832")],
+                [(4, "321760")], max_rounds=1)
+    for u in bd.units:
+        tank(u)
+    dark = [u for u in bd.by_side["A"] if u.sid == "318792"][0]
+    hot = [u for u in bd.by_side["A"] if u.sid == "318831"][0]
+    duola = [u for u in bd.by_side["A"] if u.sid == "318832"][0]
+    hot.flags["幻梦成真"] = 1
+    duola.flags["幻梦成真"] = 1
+    hot.acted_round = 1
+    bd.round = 1
+    bd._round_end()
+    check("暗黑回合回魂: 计入未持有幻梦成真的存活梦之队",
+          dark.soul == 4, f"soul={dark.soul}")
+
+    # 正义携带契约精灵阿洛伊斯时自身与契约各获得 1 次死亡复生50%
+    brv = Battle(rules, {}, [(0, "322147"), (1, "319201")], [(4, "321760")])
+    for u in brv.units:
+        brv._fire("battle_start", u)
+    jr = [u for u in brv.by_side["A"] if u.sid == "322147"][0]
+    al = [u for u in brv.by_side["A"] if u.sid == "319201"][0]
+    check("正义携带阿洛伊斯: 双方各获1次50%死亡复生",
+          len(jr.revives) == 1 and jr.revives[0]["pct"] == 0.5
+          and len(al.revives) == 1 and al.revives[0]["pct"] == 0.5,
+          f"正义={jr.revives} 阿洛伊斯={al.revives}")
+    brv2 = Battle(rules, {}, [(0, "322147")], [(4, "321760")])
+    for u in brv2.units:
+        brv2._fire("battle_start", u)
+    jr2 = brv2.by_side["A"][0]
+    check("正义未携带阿洛伊斯: 不获死亡复生", len(jr2.revives) == 0, str(jr2.revives))
+
     return finish()
 
 

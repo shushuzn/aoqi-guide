@@ -1865,7 +1865,7 @@ class Battle:
                 return (0 if f.soul_master else 1, f.eff(), f.cell)
             return (f.eff(), -f.top_atk(), f.cell)
 
-        if self.policy == "random":
+        if mode is None and self.policy == "random":
             # 实战中「攻击1位精灵」的未指定目标在存活敌方间随机；按固定种子从 self.rng 抽取，保证可复现
             if n <= 1:
                 return [self.rng.choice(foes)]
@@ -1873,7 +1873,7 @@ class Battle:
             self.rng.shuffle(pool)
             return pool[:max(1, min(n, len(pool)))]
 
-        if self.policy == "column":
+        if mode is None and self.policy == "column":
             # 服务端日志观测：无特殊索敌模式的单体攻击优先同列站位最前者（x 相同、y 小到大），
             # 同列无存活目标时在存活敌方间随机（按固定种子可复现）。
             col = att.cell % 3
@@ -2570,7 +2570,14 @@ class Battle:
                 acted = [x for x in self.by_side[side]
                          if x.acted_round == self.round and tag in x.spec.get("tags", [])]
                 if acted:
-                    gain = int(cfg["round_end_gain"]) + int(cfg.get("round_end_gain_each", 0)) * len(acted)
+                    if cfg.get("round_end_gain_each", 0):
+                        unowned = [x for x in self.by_side[side]
+                                   if x.alive and tag in x.spec.get("tags", [])
+                                   and not x.flags.get("幻梦成真", 0)]
+                        each_n = len(unowned)
+                    else:
+                        each_n = 0
+                    gain = int(cfg["round_end_gain"]) + int(cfg.get("round_end_gain_each", 0)) * each_n
                     self._gain_soul(side, gain)
             if "round_end_if_role_acted" in cfg:
                 spec = cfg["round_end_if_role_acted"]
