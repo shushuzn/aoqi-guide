@@ -764,8 +764,12 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
                 "exchangeType": kind,
                 "exchangeTypeLabel": "批量材料" if kind == "BatchMaterial" else "指定精灵养成",
             })
+            if meta.get("priorityRank"):
+                row["priorityRank"] = int(meta["priorityRank"])
             blocked = None
-            if kind not in ("BatchMaterial", "CommonEnhancePrize"):
+            if meta.get("forbiddenReason"):
+                blocked = str(meta["forbiddenReason"])
+            elif kind not in ("BatchMaterial", "CommonEnhancePrize"):
                 blocked = f"不支持的兑换类型：{kind}"
             elif kind != "BatchMaterial" and unit_qty != 1:
                 blocked = "指定精灵养成商品每次只能兑换 1 个"
@@ -883,7 +887,7 @@ def main(argv: list[str] | None = None) -> int:
     grp.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333，不重新登录）")
     grp.add_argument("--headless", action="store_true", help="改用保存的账号凭据另起无头浏览器；仅用户允许时使用")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
-    ap.add_argument("--items", required=True, help="要兑换/进化的回归兑换商品 index，逗号分隔（如 165,172 或 147,155）")
+    ap.add_argument("--items", required=True, help="要兑换/进化的回归兑换商品 index，逗号分隔（如 165,172 或 147,152；155 金币已禁止兑换）")
     ap.add_argument("--qty", type=int, default=1, help="BatchMaterial 商品兑换数量（默认 1；精灵与 CommonEnhancePrize 只能为 1）")
     ap.add_argument("--pet-id", type=int, default=0, help="CommonEnhancePrize 目标精灵实例 id（必须在背包）")
     ap.add_argument("--pet-race", type=int, default=0, help="CommonEnhancePrize 目标精灵 raceId（背包唯一实例时可用）")

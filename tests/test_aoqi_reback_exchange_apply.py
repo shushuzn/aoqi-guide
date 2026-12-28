@@ -127,24 +127,27 @@ class PlanTests(unittest.TestCase):
     def test_plan_goods_batchmaterial_and_limit(self):
         goods = self.mod.load_goods_meta()
         self.assertEqual(sorted(goods), [147, 148, 149, 150, 151, 152, 153, 154, 155, 163])
-        raw = snap(self.pets, cn="1:10#2:30")
-        raw["exchangeRaw"]["bi155"] = {"tl": 0}
-        plan = self.mod.plan_items([155], META, EVO, raw, goods, qty=3)
+        self.assertEqual(goods[152]["priorityRank"], 1)
+        self.assertIn("禁止兑换金币", goods[155]["forbiddenReason"])
+        raw = snap(self.pets, cn="1:10#2:90")
+        raw["exchangeRaw"]["bi163"] = {"tl": 0}
+        plan = self.mod.plan_items([163], META, EVO, raw, goods, qty=2)
         self.assertTrue(plan["canApply"])
         row = plan["items"][0]
         self.assertEqual(row["kind"], "BatchMaterial")
-        self.assertEqual(row["qty"], 3)
-        self.assertEqual(row["costTotal"], 6)
-        self.assertEqual(row["grant"], {"type": 8, "id": 1, "num": 7000})
-        raw["exchangeRaw"]["bi155"] = {"tl": 268}
-        plan2 = self.mod.plan_items([155], META, EVO, raw, goods, qty=3)
+        self.assertEqual(row["qty"], 2)
+        self.assertEqual(row["costTotal"], 60)
+        self.assertEqual(row["grant"], {"type": 4, "id": 3063, "num": 1})
+        raw["exchangeRaw"]["bi163"] = {"tl": 99}
+        plan2 = self.mod.plan_items([163], META, EVO, raw, goods, qty=2)
         self.assertFalse(plan2["canApply"])
         self.assertIn("超过本期限购", plan2["items"][0]["blockedReason"])
-        raw["exchangeRaw"]["bi163"] = {"tl": 100}
-        raw["exchangeRaw"]["cn"] = "1:10#2:30"
-        plan3 = self.mod.plan_items([163], META, EVO, raw, goods)
-        self.assertFalse(plan3["canApply"])
-        self.assertIn("超过本期限购", plan3["items"][0]["blockedReason"])
+        raw["exchangeRaw"]["bi155"] = {"tl": 0}
+        raw["exchangeRaw"]["cn"] = "1:100#2:90"
+        plan_gold = self.mod.plan_items([155], META, EVO, raw, goods, qty=3)
+        self.assertFalse(plan_gold["canApply"])
+        self.assertIn("禁止兑换金币", plan_gold["items"][0]["blockedReason"])
+        self.assertIn("禁止兑换金币", " ".join(plan_gold["errors"]))
 
     def test_plan_common_enhance_requires_target_and_prechecks(self):
         goods = self.mod.load_goods_meta()
@@ -182,11 +185,13 @@ class PlanTests(unittest.TestCase):
 
     def test_js_builders_goods_include_payload(self):
         goods = self.mod.load_goods_meta()
-        row = self.mod.plan_items([155], META, EVO, snap(self.pets, cn="1:10#2:0"), goods, qty=2)["items"][0]
+        raw = snap(self.pets, cn="1:10#2:60")
+        raw["exchangeRaw"]["bi163"] = {"tl": 0}
+        row = self.mod.plan_items([163], META, EVO, raw, goods, qty=2)["items"][0]
         js = self.mod.build_exchange_js(row, 8000, 1050)
         self.assertIn('"kind":"BatchMaterial"', js)
         self.assertIn('"qty":2', js)
-        self.assertIn('"grant":{"type":8,"id":1,"num":7000}', js)
+        self.assertIn('"grant":{"type":4,"id":3063,"num":1}', js)
         row2 = self.mod.plan_items([147], META, EVO,
                                    snap([{"id": 501, "raceId": 7266, "name": "诺亚", "bag": "pack"}], cn="1:1000#2:0"),
                                    goods, target_pet_race=7266)["items"][0]

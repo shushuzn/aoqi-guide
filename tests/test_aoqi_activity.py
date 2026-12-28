@@ -216,6 +216,9 @@ def test_reback_exchange_goods_metadata():
     assert goods[155]["daibiId"] == 1 and goods[155]["cost"] == 2 and goods[155]["limit"] == 270
     assert goods[163]["grant"] == {"type": 4, "id": 3063, "num": 1} and goods[163]["daibiId"] == 2
     assert mod.REBACK_EXCHANGE_GOOD_KIND_LABELS["CommonEnhancePrize"] == "指定精灵养成"
+    assert 155 in mod.REBACK_EXCHANGE_FORBIDDEN_GOODS and goods[155]["forbiddenReason"]
+    assert mod.REBACK_EXCHANGE_GOODS_PRIORITY[0] == 152 and goods[152]["priorityRank"] == 1
+    assert "forbiddenReason" in mod.build_activity_js(["reback-task"], False, 1050, 8000)
 
 
 def test_reback_exchange_metadata():
