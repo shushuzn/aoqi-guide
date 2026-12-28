@@ -995,6 +995,14 @@ def test_reward_label_resolution():
     assert "女娲" in b["label"], b
     unknown = mod.describe_reward_code("PetOpen:99999999", names)
     assert unknown["label"] == "PetOpen:99999999", unknown
+    # evoType=3（新获得或进化）的 PetOpen 必须提示可直接新获得，不能只写“开启进化”被当成缺精灵阻塞
+    direct = mod.describe_reward_code("PetOpen:6515", names)
+    assert direct["directNewGain"] is True, direct
+    assert "可直接新获得" in direct["label"] and "开启进化" in direct["label"], direct
+    assert any("尼莫妮" in x for x in direct["names"]), direct
+    assert direct["items"][0]["evoType"] == 3
+    reward = mod.describe_reward_code("PetGain:6515", names)
+    assert reward["directNewGain"] is False and "直接获得" in reward["label"], reward
     stages = {
         1: [{
             "nodeId": 24, "name": "3-5大乔", "nodeIndex": 1, "nodeType": 1,
@@ -1336,6 +1344,25 @@ def test_direct_challenge_failure_background_fallback_exits_fast():
     print("  ok  默认后台回退启动后立即退出")
 
 
+def test_strategy_op_and_resolution():
+    mod = load_mod()
+    assert "strategy" in mod.OPS and "strategy" in mod.READ_ONLY_OPS
+    smod = mod.load_strategy_module()
+    assert "1036_1" in smod.build_query_js(33230, 1000)
+    stages = {
+        5: [{"nodeId": 38, "name": "职业特训", "nodeIndex": 38, "finishBonus": "",
+             "levels": [{"levelId": 1, "levelType": "1", "preTask": 0, "typeParams": "33230"}]}]
+    }
+    assert mod.resolve_stage_level_team_id(stages, 5, 38, 1) == 33230
+    try:
+        mod.main(["--op", "strategy", "--out", "/tmp/should-not-write.json"])
+    except SystemExit as e:
+        assert "--team-id" in str(e) and "--level-index" in str(e)
+    else:
+        raise AssertionError("strategy 缺参数应被拒绝")
+    print("  ok  strategy 只读操作登记、官方攻略 JS 与关卡 teamId 解析")
+
+
 def test_stage_config_official_rules_archived():
     """newbietraining-stages.json 必须保留官方 LEVEL_CONFIG.rule 文本（含职业特训节点38）。"""
     path = os.path.join(SCRIPTS, "data", "newbietraining-stages.json")
@@ -1378,6 +1405,7 @@ def main():
     test_auto_challenge_battle_log_dir_and_stop_context()
     test_direct_challenge_failure_triggers_local_calibration()
     test_direct_challenge_failure_background_fallback_exits_fast()
+    test_strategy_op_and_resolution()
     test_stage_config_official_rules_archived()
     print("aoqi-newbietraining tests passed")
 

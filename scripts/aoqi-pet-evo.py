@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi-pet-evo.py 通用精灵进化（1022_1，PetEvoPanelClient.evoPet）接口包装。
+"""aoqi-pet-evo.py 通用精灵进化/新获得（1022_1，PetEvoPanelClient.evoPet）接口包装。
 
 默认只读预览；只有显式 `--apply --user-said <用户原话>` 才写入：
 1. 先实时读取背包 + 仓库并刷新仓库外拥有缓存（`aoqi-preclaim-refresh.py` 门禁），刷新失败零写入中止；
-2. 校验目标 `raceId` 的官方进化配置（`docs/data/pet-evo-config.json` 的 `requiredRaces / cmdEvoId`）
-   及前置形态在背包/仓库；
-3. 前置在仓库时先 `PetDataService.sendPet2Package` 取回背包；
-4. 发送 `1022_1 {ci, pi, ri, evi, ch:1}`，失败不重试；
+2. 校验目标 `raceId` 的官方进化配置（`docs/data/pet-evo-config.json` 的 `evoType / requiredRaces / cmdEvoId`）：
+   - `evoType=2` 仅放入进化：必须有 `requiredRaces` 前置形态，发送 `pi=<前置实例>, ch:1`；
+   - `evoType=3` 新获得或进化：有前置时优先放入进化；无前置或显式 `--pi -1` 时发送
+     `pi=-1, ch:0` 直接新获得（前提是游戏内该精灵 `PetOpen` 面板已开启，例如逐梦之途节点奖励已领取）；
+   - `evoType=1` 仅新获得：只允许 `pi=-1, ch:0`；
+3. 前置在仓库时先 `PetDataService.sendPet2Package` 取回背包（直接新获得不需要取回）；
+4. 发送 `1022_1 {ci, pi, ri, evi, ch}`，失败不重试；
 5. 无论成败都重新读取背包 + 仓库做回读校验，结果只写仓库外 JSON。
 """
 from __future__ import annotations
@@ -153,7 +156,7 @@ APPLY_JS_TEMPLATE = r"""(async () => {
   if (out.errors.length === 0) {
     try {
       if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
-      const payload = {ci: A.ActUtil.getNewChangeSetId(), pi: Number(cfg.pi), ri: Number(cfg.ri), evi: Number(cfg.evi), ch: 1};
+      const payload = {ci: A.ActUtil.getNewChangeSetId(), pi: Number(cfg.pi), ri: Number(cfg.ri), evi: Number(cfg.evi), ch: __CH__};
       const resp = await xt('1022_1', payload);
       out.response = resp;
       if (!respOk(resp)) out.errors.push('1022_1 写入失败: ' + respErr(resp));
@@ -172,14 +175,17 @@ APPLY_JS_TEMPLATE = r"""(async () => {
 
 
 def build_apply_js(plan: dict[str, Any], wait_ms: int = 10000) -> str:
+    ch = int(plan.get("ch", 0 if plan.get("mode") == "new" else 1))
     cfg = {
         "pi": int(plan["pi"]),
         "ri": int(plan["targetRace"]),
         "evi": int(plan["evi"]),
+        "ch": ch,
         "needsMoveToBag": bool(plan.get("needsMoveToBag")),
         "waitMs": max(1000, int(wait_ms)),
     }
-    return APPLY_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+    template = APPLY_JS_TEMPLATE.replace("__CH__", str(ch))
+    return template.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
 def find_pet(pets: list[dict[str, Any]], pet_id: int) -> dict[str, Any] | None:
@@ -192,7 +198,13 @@ def find_pet(pets: list[dict[str, Any]], pet_id: int) -> dict[str, Any] | None:
 def plan_evolve(entry: dict[str, Any], pets: list[dict[str, Any]], target_race: int,
                 pet_id: int | None, evi: int | None = None) -> dict[str, Any]:
     required = [int(x) for x in (entry.get("requiredRaces") or []) if int(x) > 0]
-    if not required:
+    try:
+        evo_type = int(entry.get("evoType") or 0)
+    except (TypeError, ValueError):
+        evo_type = 0
+    evo_label = str(entry.get("evoTypeLabel") or "")
+    can_new = evo_type in (1, 3) or "新获得" in evo_label
+    if not required and not can_new:
         raise EvoError("官方配置缺少 requiredRaces，拒绝猜测进化条件")
     cfg_evi = int(entry.get("cmdEvoId") or 0)
     if not cfg_evi:
@@ -201,7 +213,14 @@ def plan_evolve(entry: dict[str, Any], pets: list[dict[str, Any]], target_race: 
         raise EvoError(f"--evi={evi} 与官方 cmdEvoId={cfg_evi} 不一致")
     target_before = sum(1 for p in pets if int(p.get("raceId") or 0) == int(target_race))
     pred: dict[str, Any] | None = None
-    if pet_id is not None:
+    direct_new = pet_id is not None and int(pet_id) == -1
+    if direct_new:
+        if not can_new:
+            raise EvoError(
+                f"目标 {target_race} 的官方 evoType={evo_type}（{evo_label or '未知'}）不支持直接新获得，"
+                f"必须使用 requiredRaces={required} 的前置形态放入进化"
+            )
+    elif pet_id is not None:
         pred = find_pet(pets, int(pet_id))
         if not pred:
             raise EvoError(f"背包/仓库未找到精灵实例 {pet_id}（可能缓存过期或实例不存在）")
@@ -209,25 +228,50 @@ def plan_evolve(entry: dict[str, Any], pets: list[dict[str, Any]], target_race: 
             raise EvoError(f"实例 {pet_id} 的 raceId={pred.get('raceId')} 不在官方 requiredRaces={required} 中")
     else:
         cands = [p for p in pets if int(p.get("raceId") or 0) in required]
-        if not cands:
+        if not cands and can_new:
+            direct_new = True
+        elif not cands:
             raise EvoError(f"未拥有可放入进化的前置形态 requiredRaces={required}")
-        cands.sort(key=lambda p: (0 if p.get("bag") == "pack" else 1, -int(p.get("level") or 0), int(p.get("id") or 0)))
-        pred = cands[0]
-    return {
+        else:
+            cands.sort(key=lambda p: (0 if p.get("bag") == "pack" else 1, -int(p.get("level") or 0), int(p.get("id") or 0)))
+            pred = cands[0]
+    base = {
         "targetRace": int(target_race),
         "targetName": str(entry.get("name") or ""),
         "evi": cfg_evi,
+        "evoType": evo_type,
+        "evoTypeLabel": evo_label,
         "requiredRaces": required,
         "requiredNames": entry.get("requiredNames") or [],
+        "targetCountBefore": target_before,
+    }
+    if direct_new:
+        base.update({
+            "mode": "new",
+            "ch": 0,
+            "pi": -1,
+            "predRace": 0,
+            "predName": "",
+            "predLevel": 0,
+            "predBag": "",
+            "needsMoveToBag": False,
+            "predCountBefore": 0,
+            "note": "官方 evoType 支持直接新获得（pi=-1, ch=0）；需游戏内 PetOpen 面板已开启",
+        })
+        return base
+    assert pred is not None
+    base.update({
+        "mode": "evolve",
+        "ch": 1,
         "pi": int(pred["id"]),
         "predRace": int(pred.get("raceId") or 0),
         "predName": str(pred.get("name") or ""),
         "predLevel": int(pred.get("level") or 0),
         "predBag": str(pred.get("bag") or ""),
         "needsMoveToBag": str(pred.get("bag") or "") != "pack",
-        "targetCountBefore": target_before,
         "predCountBefore": sum(1 for p in pets if int(p.get("raceId") or 0) == int(pred.get("raceId") or 0)),
-    }
+    })
+    return base
 
 
 def verify_after(plan: dict[str, Any], apply_result: dict[str, Any],
@@ -243,6 +287,10 @@ def verify_after(plan: dict[str, Any], apply_result: dict[str, Any],
     pred_before = int(plan.get("predCountBefore") or 0)
     if not target_after:
         errors.append(f"回读背包与仓库均未找到目标精灵 raceId={ri}")
+    if plan.get("mode") == "new":
+        if len(target_after) <= target_before:
+            errors.append(f"直接新获得后目标精灵数量未增加：before={target_before} after={len(target_after)}")
+        return (len(errors) == 0), errors
     pi_became_target = bool(pi_now and int(pi_now.get("raceId") or 0) == ri)
     if not pi_became_target and len(target_after) <= target_before:
         errors.append(f"目标精灵数量未增加：before={target_before} after={len(target_after)}")
@@ -262,7 +310,7 @@ def write_json(path: str, data: dict[str, Any]) -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="奥奇传说精灵进化 1022_1 接口包装（默认只读预览）")
     ap.add_argument("--ri", type=int, required=True, help="目标进化后精灵 raceId，例如 6547")
-    ap.add_argument("--pi", type=int, help="放入进化的前置精灵实例 id；省略则在拥有精灵里自动匹配 requiredRaces")
+    ap.add_argument("--pi", type=int, help="放入进化的前置精灵实例 id；省略自动匹配 requiredRaces（无前置且 evoType 支持时直接新获得）；-1 强制直接新获得（pi=-1, ch=0）")
     ap.add_argument("--evi", type=int, help="官方 pet-evo-config 的 cmdEvoId；省略时按目标 raceId 自动读取")
     ap.add_argument("--apply", action="store_true", help="发送 1022_1 写入（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
@@ -381,8 +429,13 @@ def main(argv: list[str] | None = None) -> int:
     write_json(args.out, result)
     if result.get("ok"):
         p = result.get("plan") or {}
-        print(f"目标 {p.get('targetRace')} {p.get('targetName')}：前置实例 {p.get('pi')}（{p.get('predName')} Lv{p.get('predLevel')}，{p.get('predBag')}）"
-              f" -> evi={p.get('evi')}，{ '已执行并回读通过' if result.get('applied') else '只读预览，未写入' }")
+        if p.get("mode") == "new":
+            mode_text = f"直接新获得 pi=-1 ch=0（PetOpen 需已开启） -> evi={p.get('evi')}"
+        else:
+            mode_text = (f"前置实例 {p.get('pi')}（{p.get('predName')} Lv{p.get('predLevel')}，{p.get('predBag')}）"
+                         f" -> evi={p.get('evi')}")
+        print(f"目标 {p.get('targetRace')} {p.get('targetName')}：{mode_text}，"
+              f"{'已执行并回读通过' if result.get('applied') else '只读预览，未写入'}")
     else:
         print("失败：" + "；".join(result.get("errors") or []), file=sys.stderr)
     timing_text = " ".join(f"{k}={v}s" for k, v in timings.items())

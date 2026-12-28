@@ -35,6 +35,7 @@ test:
 	$(PYTHON) tests/test_aoqi_cultivate_pareto.py
 	$(PYTHON) tests/test_aoqi_cultivate_pareto_auto.py
 	$(PYTHON) tests/test_aoqi_challenge.py
+	$(PYTHON) tests/test_aoqi_challenge_strategies.py
 	$(PYTHON) tests/test_aoqi_challenge_candidates.py
 	$(PYTHON) tests/test_aoqi_claim_check.py
 	$(PYTHON) tests/test_aoqi_claim_apply.py

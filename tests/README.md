@@ -30,17 +30,18 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询与回包解析 |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读 |
 | `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序与候选分类 |
+| `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回 |
 | `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
 | `tests/test_aoqi_claim_check.py` | 直接领取候选只读核验与前置判断 |
 | `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定与页面文本断言 |
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
 | `tests/test_aoqi_monthly_welfare.py` | 月福利中心商店预览、兑换门禁与回读 |
-| `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、离线阵容候选与直接单次失败自动回退 |
+| `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、官方攻略只读入口、PetOpen evoType=3 可直接新获得标签、离线阵容候选与直接单次失败自动回退 |
 | `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
-| `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、单浏览器会话复用、求解缓存与门禁硬停 |
+| `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停 |
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
 | `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验 |
-| `tests/test_aoqi_pet_evo.py` | 精灵进化接口与官方进化配置校验 |
+| `tests/test_aoqi_pet_evo.py` | 精灵进化/直接新获得（`pi=-1,ch:0`）接口与官方 evoType 配置校验 |
 | `tests/test_aoqi_pet_move.py` | 仓库取回背包、满包阻断与写后回读 |
 | `tests/test_aoqi_pet_organize.py` | 按时代整理背包/仓库 |
 | `tests/test_aoqi_preclaim_refresh.py` | 领取前拥有精灵刷新与缓存保留 |

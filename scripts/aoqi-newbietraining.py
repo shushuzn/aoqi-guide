@@ -41,6 +41,7 @@ from typing import Any
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining.json")
+DEFAULT_STRATEGY_OUT = os.path.join(os.path.dirname(REPO), "aoqi-challenge-strategy.json")
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_TASK_CONFIG = os.path.join(HERE, "data", "newbietraining-tasks.json")
 DEFAULT_STAGE_CONFIG = os.path.join(HERE, "data", "newbietraining-stages.json")
@@ -84,8 +85,8 @@ COMMANDS = {
     "old-player-bonus": CMD_OLD_PLAYER_COMPENSATE,
 }
 
-OPS = ["info", "claimable", "claim-tasks", "auto-challenge", "set-formation", "enemy-team", *COMMANDS.keys()]
-READ_ONLY_OPS = ("info", "claimable", "enemy-team")
+OPS = ["info", "claimable", "claim-tasks", "auto-challenge", "set-formation", "enemy-team", "strategy", *COMMANDS.keys()]
+READ_ONLY_OPS = ("info", "claimable", "enemy-team", "strategy")
 BATTLE_OPS = ("challenge", "challenge-boss", "try-use-pass")
 
 ERR_MESSAGES = {
@@ -120,6 +121,16 @@ def load_challenge_module():
     spec = importlib.util.spec_from_file_location("aoqi_challenge_for_newbie", path)
     if spec is None or spec.loader is None:
         raise ConfigError(f"无法加载战斗日志解析模块：{path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_strategy_module():
+    path = os.path.join(HERE, "aoqi-challenge-strategies.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_strategies_for_newbie", path)
+    if spec is None or spec.loader is None:
+        raise ConfigError(f"无法加载官方攻略模块：{path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -332,14 +343,29 @@ def load_pet_name_index(path: str | None = None) -> dict[int, str]:
     return out
 
 
-def describe_reward_code(code: Any, name_index: dict[int, str] | None = None) -> dict[str, Any]:
+def load_evo_entries(path: str | None = None) -> dict[str, dict[str, Any]]:
+    """读取官方 pet-evo-config.json 的 entries（raceId -> 官方进化/新获得配置）。"""
+    try:
+        with open(path or DEFAULT_EVO_CONFIG, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    entries = data.get("entries") if isinstance(data, dict) else {}
+    return entries if isinstance(entries, dict) else {}
+
+
+def describe_reward_code(code: Any, name_index: dict[int, str] | None = None,
+                         evo_entries: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """把 finishBonus 这类奖励编号翻译为可读名称，保留原始编号便于追溯。
 
     支持 PetOpen:<raceId> / PetGain:<raceId> / PetGainNewHand:<raceId>:<n> 等宠物类奖励；
+    PetOpen 额外读取官方 pet-evo-config 的 evoType：evoType=3（新获得或进化）标记
+    `directNewGain=True` 并在文案提示“可直接新获得”，避免把可领取精灵误当缺精灵阻塞；
     未收录或非宠物奖励原样保留，不猜测名称。
     """
     raw = str(code or "").strip()
     names = name_index if isinstance(name_index, dict) else load_pet_name_index()
+    evos = evo_entries if isinstance(evo_entries, dict) else load_evo_entries()
     items: list[dict[str, Any]] = []
     labels: list[str] = []
     for token in [x.strip() for x in raw.split("#") if x.strip()]:
@@ -350,19 +376,30 @@ def describe_reward_code(code: Any, name_index: dict[int, str] | None = None) ->
             rid = int(parts[1])
         kind_label = REWARD_KIND_LABELS.get(kind, "")
         pet_name = names.get(rid) if rid is not None else None
-        if kind_label and pet_name:
+        evo = evos.get(str(rid)) if rid is not None and isinstance(evos.get(str(rid)), dict) else {}
+        evo_type = int(evo.get("evoType") or 0) if evo else 0
+        evo_label = str(evo.get("evoTypeLabel") or "")
+        direct_new = bool(kind == "PetOpen" and (evo_type in (1, 3) or "新获得" in evo_label))
+        if kind == "PetOpen" and direct_new and pet_name:
+            label = f"{kind_label} / 可直接新获得 {pet_name}（{token}，evoType={evo_type}）"
+        elif kind_label and pet_name:
             label = f"{kind_label} {pet_name}（{token}）"
         elif pet_name:
             label = f"{pet_name}（{token}）"
         else:
             label = token
-        items.append({"raw": token, "kind": kind, "kindLabel": kind_label, "raceId": rid,
-                      "petName": pet_name, "label": label})
+        item = {"raw": token, "kind": kind, "kindLabel": kind_label, "raceId": rid,
+                "petName": pet_name, "label": label}
+        if kind == "PetOpen":
+            item.update({"evoType": evo_type or None, "evoTypeLabel": evo_label or None,
+                         "directNewGain": direct_new})
+        items.append(item)
         labels.append(label)
     return {
         "raw": raw,
         "items": items,
         "names": [it["petName"] for it in items if it.get("petName")],
+        "directNewGain": any(it.get("directNewGain") for it in items),
         "label": "、".join(labels) if labels else raw,
     }
 
@@ -383,6 +420,7 @@ def build_auto_plan(raw: Any, stages: dict[int, list[dict[str, Any]]], maps: lis
             # ps 只对当前地图有效；未切换到的地图不能拿当前地图进度套用。
             done = map_progress(raw, map_id, idx) if raw.get("curm") == map_id else 0
             total = len(node.get("levels") or [])
+            bonus_desc = describe_reward_code(node.get("finishBonus") or "")
             plan.append({
                 "mapId": map_id,
                 "nodeId": node.get("nodeId"),
@@ -391,7 +429,8 @@ def build_auto_plan(raw: Any, stages: dict[int, list[dict[str, Any]]], maps: lis
                 "doneLevels": done,
                 "totalLevels": total,
                 "finishBonus": node.get("finishBonus") or "",
-                "finishBonusLabel": describe_reward_code(node.get("finishBonus") or "")["label"],
+                "finishBonusLabel": bonus_desc["label"],
+                "finishBonusDirectNewGain": bool(bonus_desc.get("directNewGain")),
             })
     return plan
 
@@ -1882,10 +1921,10 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--headless", action="store_true", help="改用保存的账号凭据另起无头浏览器（会顶掉现有会话）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--op", default="info", choices=OPS, help="操作（默认 info 只读查询）")
-    ap.add_argument("--map-id", type=int, help="地图 id（change-map / move / pass-reward）")
-    ap.add_argument("--node", type=int, help="节点 id（move / pass-reward / enemy-team）")
-    ap.add_argument("--level-index", type=int, help="enemy-team 解析关卡敌队用的 1 基关卡序号")
-    ap.add_argument("--team-id", type=int, help="enemy-team 敌方队伍 id（省略时按 --map-id/--node/--level-index 解析）")
+    ap.add_argument("--map-id", type=int, help="地图 id（change-map / move / pass-reward / enemy-team / strategy）")
+    ap.add_argument("--node", type=int, help="节点 id（move / pass-reward / enemy-team / strategy）")
+    ap.add_argument("--level-index", type=int, help="enemy-team / strategy 解析关卡用的 1 基关卡序号")
+    ap.add_argument("--team-id", type=int, help="enemy-team / strategy 敌方队伍 id（省略时按 --map-id/--node/--level-index 解析）")
     ap.add_argument("--task-id", type=int, help="任务 id（task-prize）")
     ap.add_argument("--guide-id", type=int, help="引导任务 id（finish-introduce）")
     ap.add_argument("--ch", type=int, help="老玩家补偿选项（old-player-bonus）")
@@ -1918,6 +1957,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"提示：--op {args.op} 是只读查询，不需要 --apply。", file=sys.stderr)
     if args.apply and not str(args.user_said or "").strip():
         raise SystemExit("--apply 必须提供用户明确指令原话 --user-said")
+    strategy_team_id: int | None = None
     try:
         tasks = load_task_config()
         if args.op == "auto-challenge":
@@ -1954,6 +1994,20 @@ def main(argv: list[str] | None = None) -> int:
             maps = []
             lineup_candidates = []
             max_lineup_tries = None
+        elif args.op == "strategy":
+            action = None
+            stages = load_stage_config()
+            strategy_team_id = args.team_id
+            if strategy_team_id is None:
+                if args.map_id is None or args.node is None or args.level_index is None:
+                    raise ConfigError("strategy 需要 --team-id，或同时提供 --map-id、--node、--level-index")
+                strategy_team_id = resolve_stage_level_team_id(stages or {}, int(args.map_id), int(args.node), int(args.level_index))
+            if int(strategy_team_id) <= 0:
+                raise ConfigError(f"--team-id 必须为正整数：{strategy_team_id}")
+            load_strategy_module().build_query_js(int(strategy_team_id), args.wait_ms)
+            maps = []
+            lineup_candidates = []
+            max_lineup_tries = None
         else:
             enemy_team_id = None
             action = build_action(
@@ -1972,7 +2026,10 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as e:
         raise SystemExit(str(e))
 
-    out_path = os.path.abspath(args.out)
+    out_arg = args.out
+    if args.op == "strategy" and out_arg == DEFAULT_OUT:
+        out_arg = DEFAULT_STRATEGY_OUT
+    out_path = os.path.abspath(out_arg)
     if args.battle_log_dir:
         log_dir = os.path.abspath(args.battle_log_dir)
         if os.path.commonpath([REPO, log_dir]) == REPO:
@@ -2027,6 +2084,15 @@ def main(argv: list[str] | None = None) -> int:
                 affix_attribute_id=args.affix, max_duration_sec=args.max_duration_sec,
                 battle_log_dir=os.path.abspath(args.battle_log_dir) if args.battle_log_dir else None,
             )
+        elif args.op == "strategy":
+            smod = load_strategy_module()
+            raw_res = client.eval(smod.build_query_js(int(strategy_team_id or 0), args.wait_ms))
+            owned_pets = load_owned_pets(args.owned)
+            val = smod.build_strategy_doc(
+                raw_res, team_id=int(strategy_team_id or 0), owned_pets=owned_pets,
+                evo_entries=load_evo_entries(), stages=stages or {}, state=None,
+            )
+            val["applied"] = False
         elif args.op == "enemy-team":
             res = client.eval(build_enemy_team_js(enemy_team_id))
             if isinstance(res, dict):
@@ -2140,7 +2206,7 @@ def main(argv: list[str] | None = None) -> int:
     val["userSaid"] = args.user_said
     val["collectedAt"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     val["elapsedSec"] = round(time.time() - started, 1)
-    if args.op not in ("set-formation", "enemy-team"):
+    if args.op not in ("set-formation", "enemy-team", "strategy"):
         val["stateBefore"] = parse_state(val.get("before"), tasks)
         if val.get("after") is not None:
             val["stateAfter"] = parse_state(val.get("after"), tasks)
@@ -2261,6 +2327,34 @@ def main(argv: list[str] | None = None) -> int:
             "svcPsychicsSkill": res.get("svc_psychics_skill"),
             "svcAffix": res.get("svc_affix"),
             "error": res.get("error"),
+            "errors": val.get("errors") or [],
+        }
+    elif args.op == "strategy":
+        analysis = val.get("analysis") if isinstance(val.get("analysis"), dict) else {}
+        asummary = analysis.get("summary") if isinstance(analysis.get("summary"), dict) else {}
+        missing = []
+        for mp in analysis.get("missingPets") or []:
+            missing.append({
+                "raceId": mp.get("raceId"),
+                "name": mp.get("name"),
+                "directClaimAvailable": mp.get("directClaimAvailable"),
+                "directClaimSources": mp.get("directClaimSources") or [],
+            })
+        form = analysis.get("accountFormation") if isinstance(analysis.get("accountFormation"), dict) else {}
+        summary = {
+            "ok": val.get("ok"),
+            "applied": False,
+            "op": "strategy",
+            "teamId": val.get("teamId") or strategy_team_id,
+            "officialAvailable": analysis.get("officialAvailable"),
+            "totalPets": asummary.get("totalPets", 0),
+            "ownedCount": asummary.get("ownedCount", 0),
+            "missingCount": asummary.get("missingCount", 0),
+            "missingDirectClaimCount": asummary.get("missingDirectClaimCount", 0),
+            "missingPets": missing,
+            "formationValid": form.get("valid"),
+            "formationPs": form.get("ps"),
+            "error": val.get("error"),
             "errors": val.get("errors") or [],
         }
     elif args.op == "enemy-team":

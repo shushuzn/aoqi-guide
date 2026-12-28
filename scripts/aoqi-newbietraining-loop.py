@@ -45,6 +45,41 @@ def load_bt_module():
     return mod
 
 
+def load_strategy_module():
+    path = os.path.join(HERE, "aoqi-challenge-strategies.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_strategies_loop", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"无法加载官方攻略模块：{path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_pet_move_module():
+    path = os.path.join(HERE, "aoqi-pet-move.py")
+    spec = importlib.util.spec_from_file_location("aoqi_pet_move_loop", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"无法加载取回背包模块：{path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def query_official_strategy(client, team_id: int, args: argparse.Namespace, stages: dict,
+                            state_snapshot) -> dict:
+    """只读查询 1036_1 官方通用挑战攻略，并按拥有缓存/进化配置判定缺失精灵获取方式。"""
+    smod = load_strategy_module()
+    raw = client.eval(smod.build_query_js(int(team_id), args.wait_ms))
+    owned_doc = read_json(args.owned_file)
+    pets = owned_doc.get("pets") if isinstance(owned_doc, dict) else []
+    return smod.build_strategy_doc(
+        raw, team_id=int(team_id),
+        owned_pets=[p for p in pets if isinstance(p, dict)] if isinstance(pets, list) else [],
+        evo_entries=smod.load_evo_entries(os.path.join(REPO, "docs", "data", "pet-evo-config.json")),
+        stages=stages, state=state_snapshot,
+    )
+
+
 def write_json(path: str, data) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".tmp"
@@ -468,6 +503,7 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
     need_write_formation = False
     same_lineup_losses = 0
     same_lineup_key = None
+    strategy_checked_stage = None
     max_same_lineup_tries = max(1, int(getattr(args, "same_lineup_tries", 10) or 10))
 
     try:
@@ -588,7 +624,76 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                         result_doc["enemyTeamError"] = "敌方队伍查询失败"
                 write_json(result_path, result_doc)
                 step("battle-lost", f"第 {attempt} 次挑战失败（battleId={br.get('bi')}，耗时 {val.get('elapsedSec')}s），"
-                                    f"同阵已刷 {same_lineup_losses}/{max_same_lineup_tries} 次，开始闭环校准")
+                                    f"同阵已刷 {same_lineup_losses}/{max_same_lineup_tries} 次，优先读取官方攻略")
+
+                # --- 优先读取官方通用挑战攻略（1036_1，只读）：有完整可用阵容则直接写阵挑战；
+                # 缺失精灵若可直接新获得/领取则停下提示用户确认，不当作“缺精灵阻塞”直接进回退求解。
+                if team_id and strategy_checked_stage != stage_key:
+                    strategy_checked_stage = stage_key
+                    sdoc = query_official_strategy(client, int(team_id), args, stages, val.get("before"))
+                    strategy_path = os.path.join(out_dir, f"strategy-attempt{attempt}.json")
+                    write_json(strategy_path, sdoc)
+                    analysis = sdoc.get("analysis") if isinstance(sdoc.get("analysis"), dict) else {}
+                    state["officialStrategy"] = {
+                        "ok": sdoc.get("ok"),
+                        "path": strategy_path,
+                        "teamId": int(team_id),
+                        "summary": analysis.get("summary"),
+                    }
+                    if sdoc.get("ok") and analysis.get("officialAvailable"):
+                        missing = analysis.get("missingPets") or []
+                        direct_missing = [mp for mp in missing if mp.get("directClaimAvailable")]
+                        if direct_missing:
+                            names = "、".join(
+                                f"{mp.get('name') or mp.get('raceId')}（raceId={mp.get('raceId')}）"
+                                for mp in direct_missing
+                            )
+                            hints = []
+                            for mp in direct_missing:
+                                for src in mp.get("directClaimSources") or []:
+                                    hint = src.get("applyHint") or src.get("note")
+                                    if hint:
+                                        hints.append(f"raceId={mp.get('raceId')}：{hint}")
+                            return finish(
+                                2, "strategy-missing-pet-direct-claimable",
+                                f"官方攻略缺少精灵 {names}，但可直接新获得/领取；请用户确认后领取"
+                                f"（{'; '.join(hints)}），本闭环不代发领取",
+                                strategyPath=strategy_path, missingPets=direct_missing,
+                            )
+                        form = analysis.get("accountFormation") if isinstance(analysis.get("accountFormation"), dict) else {}
+                        if form.get("valid") and form.get("ps"):
+                            move_to_pack = form.get("moveToPack") or []
+                            if move_to_pack:
+                                pm = load_pet_move_module()
+                                for mv in move_to_pack:
+                                    pid = int(mv.get("petId") or 0)
+                                    mres = client.eval(pm.build_move_js(pid, args.wait_ms))
+                                    move_path = os.path.join(out_dir, f"strategy-move-attempt{attempt}-{pid}.json")
+                                    write_json(move_path, mres)
+                                    if not (isinstance(mres, dict) and mres.get("ok")):
+                                        errs = (mres or {}).get("errors") if isinstance(mres, dict) else None
+                                        return finish(
+                                            2, "official-strategy-move-failed",
+                                            f"官方攻略所需精灵 {mv.get('name')}（实例 {pid}）从仓库取回背包失败："
+                                            f"{errs or (mres or {}).get('response') if isinstance(mres, dict) else mres}",
+                                            strategyPath=strategy_path, movePath=move_path,
+                                        )
+                                step("move-to-pack",
+                                     f"官方攻略所需仓库精灵已取回背包：{len(move_to_pack)} 只",
+                                     petIds=[int(mv.get("petId") or 0) for mv in move_to_pack])
+                            args._pending_ps = form["ps"]
+                            need_write_formation = True
+                            same_lineup_losses = 0
+                            same_lineup_key = None
+                            step("official-strategy",
+                                 f"官方攻略 1036_1 可用：映射背包实例并写阵继续挑战（{strategy_path}）",
+                                 strategyPath=strategy_path, ps=form["ps"])
+                            continue
+                        step("official-strategy",
+                             f"官方攻略存在但账号无法直接组成完整阵型（缺 {len(analysis.get('missingPets') or [])} 只，{strategy_path}），继续本地模拟回退")
+                    else:
+                        step("official-strategy",
+                             f"官方攻略 1036_1 查询无可用阵容（{sdoc.get('error') or 'empty'}，{strategy_path}），继续本地模拟回退")
 
                 fb_out = os.path.join(out_dir, f"fallback-attempt{attempt}.json")
                 fb_stage = os.path.join(out_dir, f"stage-attempt{attempt}.json")

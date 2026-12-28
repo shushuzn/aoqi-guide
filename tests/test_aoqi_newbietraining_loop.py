@@ -323,6 +323,172 @@ def test_loop_same_lineup_grind():
               str(events))
 
 
+def _make_loop_args(loop_mod, td, owned_path, pool, panels, stage):
+    args = loop_mod.build_parser().parse_args([
+        "--user-said", "继续挑战", "--headless",
+        "--out-dir", os.path.join(td, "loop"), "--stage-file", stage,
+        "--pool-file", pool, "--owned-file", owned_path, "--panel-file", panels,
+        "--stargod-file", "", "--astrolabe-file", "", "--yuanhun-file", "", "--effects-file", "",
+        "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
+        "--slots", "1", "--restarts", "1", "--top-k", "1",
+        "--confirm-seeds", "1", "--max-rounds", "3", "--max-attempts", "0",
+        "--same-lineup-tries", "1",
+    ])
+    args._pending_ps = None
+    return loop_mod, args
+
+
+def test_loop_uses_official_strategy_before_fallback():
+    """同阵刷满失败后先读 1036_1 官方攻略：拥有齐全时直接映射写阵并继续挑战，不进本地校准。"""
+    loop_mod = load_loop_module()
+    model = json.load(open(os.path.join(REPO, "sim", "models", "318831.json"), encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        owned = os.path.join(td, "owned.json")
+        json.dump({"pets": [{"id": 151, "raceId": 318831, "name": model.get("name"),
+                             "bag": "vip", "summonerId": 0}]}, open(owned, "w"), ensure_ascii=False)
+        pool = os.path.join(td, "pool.json")
+        json.dump({"own_pool": ["318831"]}, open(pool, "w"))
+        panels = os.path.join(td, "panels.json")
+        json.dump({}, open(panels, "w"))
+        stage = os.path.join(td, "stage.json")
+        json.dump({"id": "test-stage"}, open(stage, "w"))
+        calls = []
+        install_fake_commands(loop_mod, calls)
+
+        class OfficialClient:
+            instances = 0
+            last = None
+
+            def __init__(self, **kwargs):
+                OfficialClient.instances += 1
+                OfficialClient.last = self
+                self.challenge_calls = 0
+                self.eval_codes = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def eval(self, code):
+                self.eval_codes.append(code)
+                text = str(code)
+                if "1036_1" in text:
+                    return {"ok": True, "params": {
+                        "r": 1, "is": True, "fl": [], "ofl": {
+                            "id": 17, "ps": "1#0#0#0#0#0#0#0#0", "hs": 111, "sp": 222,
+                            "cl": [{"id": 1, "r": 318831, "n": model.get("name"), "s": 318831}],
+                        },
+                    }}
+                if "sendPet2Package" in text:
+                    return {"ok": True, "moved": True, "response": {"ok": True}}
+                if text.startswith("FORM:151#"):
+                    return {"ok": True, "svc_ps": "151#0#0#0#0#0#0#0#0", "svc_power": 123}
+                if code == "CHALLENGE":
+                    self.challenge_calls += 1
+                    win = 1 if self.challenge_calls == 1 else 0
+                    before = {"curm": 6, "curn": 46, "cmp": [5, 2, 0, 0, 0, 0, 0],
+                              "m4": [True, True, True, True]}
+                    after = {"curm": 6, "curn": 46, "cmp": [5, 2, 0, 0, 0, 0, 1 if win == 0 else 0]}
+                    return {"ok": True, "applied": True, "before": before, "after": after,
+                            "response": {"br": {"bi": 400 + self.challenge_calls, "win": win}},
+                            "errors": [], "payload": {}, "elapsedSec": 0.5}
+                return {"ok": False, "error": f"unexpected code {text[:40]}"}
+
+        bt = make_fake_bt()
+        bt.load_api_module = lambda: types.SimpleNamespace(AQLibClient=OfficialClient)
+        loop_mod.load_bt_module = lambda: bt
+        _, args = _make_loop_args(loop_mod, td, owned, pool, panels, stage)
+        code, state = loop_mod.run_loop(args)
+        events = [s["event"] for s in state["steps"]]
+        check("闭环官方攻略: 刷满失败后读取 1036_1 并映射写阵继续挑战",
+              code == 0 and state.get("stopReason") is None
+              and OfficialClient.last.challenge_calls == 2
+              and "official-strategy" in events and "move-to-pack" in events
+              and "formation" in events and "cleared" in events
+              and any(str(c).startswith("FORM:151#") for c in OfficialClient.last.eval_codes)
+              and not any(c["base"] == "aoqi-newbietraining-fallback.py" for c in calls),
+              json.dumps(state, ensure_ascii=False)[:1000])
+        check("闭环官方攻略: 官方攻略结果落盘且摘要记录",
+              state.get("officialStrategy", {}).get("ok") is True
+              and os.path.exists(os.path.join(td, "loop", "strategy-attempt1.json")),
+              json.dumps(state.get("officialStrategy"), ensure_ascii=False)[:400])
+
+
+def test_loop_stops_when_official_strategy_missing_pet_direct_claimable():
+    """官方攻略缺失精灵但 evoType=3 可直接新获得时，闭环必须停下提示领取而不是报缺精灵阻塞/进回退。"""
+    loop_mod = load_loop_module()
+    with tempfile.TemporaryDirectory() as td:
+        owned = os.path.join(td, "owned.json")
+        json.dump({"pets": []}, open(owned, "w"))
+        pool = os.path.join(td, "pool.json")
+        json.dump({"own_pool": []}, open(pool, "w"))
+        panels = os.path.join(td, "panels.json")
+        json.dump({}, open(panels, "w"))
+        stage = os.path.join(td, "stage.json")
+        json.dump({"id": "test-stage"}, open(stage, "w"))
+        calls = []
+        install_fake_commands(loop_mod, calls)
+        ctx = {
+            "mapId": 5, "nodeId": 38, "nodeName": "职业特训", "nodeIndex": 38,
+            "levelIndex": 1, "levelId": 1, "levelType": 1,
+            "typeParams": "33230", "enemyTeamId": 33230, "stageId": "newbietraining-m5n38l1",
+        }
+
+        class MissingClient:
+            instances = 0
+            last = None
+
+            def __init__(self, **kwargs):
+                MissingClient.instances += 1
+                MissingClient.last = self
+                self.eval_codes = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def eval(self, code):
+                self.eval_codes.append(code)
+                text = str(code)
+                if "1036_1" in text:
+                    return {"ok": True, "params": {
+                        "r": 1, "is": True, "fl": [], "ofl": {
+                            "id": 17, "ps": "1#0#0#0#0#0#0#0#0",
+                            "cl": [{"id": 1, "r": 6515, "n": "[灵初]影帆破浪·尼莫妮", "s": 321581}],
+                        },
+                    }}
+                if code == "CHALLENGE":
+                    before = {"curm": 5, "curn": 38, "cmp": [5, 38, 0, 0, 0, 0, 0],
+                              "m4": [True, True, True, True]}
+                    return {"ok": True, "applied": True, "before": before,
+                            "after": {"curm": 5, "curn": 38}, "response": {"br": {"bi": 501, "win": 1}},
+                            "errors": [], "payload": {}, "elapsedSec": 0.5}
+                return {"ok": False, "error": f"unexpected code {text[:40]}"}
+
+        bt = make_fake_bt()
+        bt.derive_direct_failure_context = lambda state, stages: ctx
+        bt.load_api_module = lambda: types.SimpleNamespace(AQLibClient=MissingClient)
+        loop_mod.load_bt_module = lambda: bt
+        _, args = _make_loop_args(loop_mod, td, owned, pool, panels, stage)
+        code, state = loop_mod.run_loop(args)
+        missing = state.get("missingPets") or []
+        events = [s["event"] for s in state["steps"]]
+        check("闭环官方攻略: 缺 evoType=3 精灵时停下提示可直接新获得",
+              code == 2 and state.get("stopReason") == "strategy-missing-pet-direct-claimable"
+              and missing and missing[0].get("raceId") == 6515
+              and missing[0].get("directClaimAvailable") is True
+              and any(s.get("kind") == "pet-evo-new" and s.get("payloadTemplate", {}).get("pi") == -1
+                      for s in missing[0].get("directClaimSources") or [])
+              and "official-strategy" not in events
+              and not any(str(c).startswith("FORM") for c in MissingClient.last.eval_codes)
+              and not any(c["base"] == "aoqi-newbietraining-fallback.py" for c in calls),
+              json.dumps(state, ensure_ascii=False)[:1000])
+
+
 def test_loop_summon_pair_helpers():
     """闭环契约配对：快照双向校验、模型 sid 解析、实例映射、槽位数与缓存键。"""
     loop_mod = load_loop_module()
@@ -387,6 +553,8 @@ def test_loop_summon_pair_helpers():
 
 def main() -> int:
     test_loop_same_lineup_grind()
+    test_loop_uses_official_strategy_before_fallback()
+    test_loop_stops_when_official_strategy_missing_pet_direct_claimable()
     test_loop_summon_pair_helpers()
     test_loop_end_to_end_cache()
     test_loop_stops_on_gate_failure()

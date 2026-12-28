@@ -95,6 +95,50 @@ def test_verify_after_same_instance_and_new_instance():
     assert not ok3 and any("目标精灵" in x for x in errs3)
 
 
+def new_gain_entry():
+    return {
+        "raceId": 6515,
+        "name": "[灵初]影帆破浪·尼莫妮",
+        "evoType": 3,
+        "evoTypeLabel": "新获得或进化",
+        "requiredRaces": [5436],
+        "requiredNames": ["[神运]伟大航路·尼莫妮"],
+        "cmdEvoId": 697,
+    }
+
+
+def test_direct_new_gain_plan_and_js():
+    mod = load_mod()
+    plan = mod.plan_evolve(new_gain_entry(), [], 6515, None)
+    assert plan["mode"] == "new" and plan["pi"] == -1 and plan["ch"] == 0
+    assert plan["needsMoveToBag"] is False and plan["predCountBefore"] == 0
+    assert plan["evoType"] == 3 and plan["evi"] == 697
+    assert "新获得" in plan.get("note", "")
+    js = mod.build_apply_js(plan, 5000)
+    assert '"pi":-1' in js and '"ri":6515' in js and '"evi":697' in js and '"ch":0' in js
+    assert "ch: 0" in js and '"needsMoveToBag":false' in js
+    assert "sendPet2Package" in js  # 模板保留取回逻辑，但 needsMoveToBag=false 时不会执行
+    ok, errs = mod.verify_after(plan, {}, [{"id": 1, "raceId": 6515}])
+    assert ok and not errs
+    ok2, errs2 = mod.verify_after(plan, {}, [])
+    assert not ok2 and any("目标精灵" in x for x in errs2)
+    # 有前置时默认仍优先放入进化；显式 --pi -1 才强制直接新获得
+    pets = [{"id": 27, "raceId": 5436, "name": "[神运]伟大航路·尼莫妮", "level": 120, "bag": "pack"}]
+    auto = mod.plan_evolve(new_gain_entry(), pets, 6515, None)
+    assert auto["mode"] == "evolve" and auto["ch"] == 1 and auto["pi"] == 27
+    forced = mod.plan_evolve(new_gain_entry(), pets, 6515, -1)
+    assert forced["mode"] == "new" and forced["pi"] == -1 and forced["ch"] == 0
+    # 仅放入进化的 evoType=2 仍禁止直接新获得
+    old = new_gain_entry()
+    old.update({"evoType": 2, "evoTypeLabel": "放入前置进化"})
+    try:
+        mod.plan_evolve(old, [], 6515, -1)
+        raise AssertionError("evoType=2 不应允许直接新获得")
+    except mod.EvoError as e:
+        assert "不支持直接新获得" in str(e)
+    print("  ok  直接新获得 evoType=3 计划、ch:0 请求与回读校验")
+
+
 def test_cli_requires_user_said_with_apply():
     mod = load_mod()
     args = mod.parse_args(["--ri", "6547", "--apply"])
@@ -111,6 +155,7 @@ def main():
     test_plan_evolve_auto_and_explicit()
     test_build_apply_js()
     test_verify_after_same_instance_and_new_instance()
+    test_direct_new_gain_plan_and_js()
     test_cli_requires_user_said_with_apply()
     print("全部通过 ✓")
 
