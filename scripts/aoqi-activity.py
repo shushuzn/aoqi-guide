@@ -3,7 +3,8 @@
 
 默认只做只读查询：接收当前账号的「五日目标 / 关注Bilibili / 回归豪礼签到 /
 回归豪礼收集奖励 / 回归豪礼每日任务与兑换商店（含回归精灵可兑换项） /
-回归豪礼抽皮肤（皮肤任选）/ 年费团队送豪礼 / 年费福利中心抽年费、试炼熔炉、年费预约」状态，
+回归豪礼抽皮肤（皮肤任选）/ 年费团队送豪礼 / 年费福利中心抽年费、试炼熔炉、年费预约 /
+2027年费预热副本「禁忌之下，万古缄默」四期宝库」状态，
 列出可领取项并写入仓库外 JSON。
 只有显式 `--apply` 并点名 `--activities` 时才调用对应领取接口，相邻请求节流、
 任一步失败即停，最后重新查询状态逐项校验是否真的到账。
@@ -23,6 +24,10 @@
 - 年费福利中心 TAB1 抽年费 `yp-draw`、TAB3 试炼熔炉 `yp-forge`、TAB4 年费预约
   `yp-preorder` 只做只读状态预览，不自动抽奖、战斗、投票或领取；待领/待投票项
   标记为 `needsSelect` 或只读进度。
+- 2027年费预热四期宝库 `yp-preview`（YPPV2026_Client，活动键 yearpaypreview2026，
+  协议 1019_0/1019_1 ai=5919）：默认只读读取四币余额、今日/累计获取与 16 项宝库
+  限购；只有显式 `--apply` 且提供 `--yp-preview-task`（kind:select 已批准契约）、
+  `--yp-preview-plan` 与强化项 `--yp-preview-target` 才按计划逐笔兑换并回读校验。
 - 默认走已登录页面的 CDP；`--headless` 会另起登录并可能顶号，仅用户允许时使用。
 - 结果只写仓库外，禁止提交账号数据。
 """
@@ -40,7 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
 SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task", "reback-skin", "qjfk",
-             "yp-draw", "yp-forge", "yp-preorder"]
+             "yp-draw", "yp-forge", "yp-preorder", "yp-preview"]
 
 # 五日目标任务规则：来自官方 FiveDayGoalConfig（2026-12-25 版本）。
 # 只包含普通任务奖励（1-52，不含 46/47 的累计大奖）。
@@ -305,6 +310,51 @@ YP_PREORDER_NAMES = [
     "龙骨诏令血怒涤世 / 神骸焚灭燃以成昼",
     "铸神冕以龙骸之证 / 许征伐以不败之名",
     "碎龙魂·踏血登神 / 战神座·焚世不败",
+]
+
+
+# 2027年费预热副本「禁忌之下，万古缄默」四期宝库（活动键 yearpaypreview2026）：
+# YPPV2026_Client 继承 ClientSA，宝库读取=1019_0 {ai:5919}，兑换=1019_1 {ai:5919}。
+# 四币 3299/3300/3301/3302 分别对应四期宝库；16 项商品含 2 项 CommonEnhancePrize
+# （组合 43=指定精灵单个元魂满级，组合 34=指定精灵装备1颗红星），其余为批量/固定材料。
+YP_PREVIEW_ACT_ID = 5919
+YP_PREVIEW_COIN_IDS = [3299, 3300, 3301, 3302]
+YP_PREVIEW_COIN_NAMES = ["秘宝库货币", "银棘魔瞳", "无枝妄果", "裂变星核"]
+YP_PREVIEW_WEEKS = [
+    {"index": 0, "name": "第1周", "openDate": "2026-12-04", "dayMax": 820, "totalMax": 820},
+    {"index": 1, "name": "第2周", "openDate": "2026-12-11", "dayMax": 260, "totalMax": 870},
+    {"index": 2, "name": "第3周", "openDate": "2026-12-18", "dayMax": 260, "totalMax": 870},
+    {"index": 3, "name": "第4周", "openDate": "2026-12-25", "dayMax": 260, "totalMax": 870},
+]
+YP_PREVIEW_GOODS = [
+    {"index": 0, "serverIndex": 1, "tab": 0, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "cost": 100, "limit": 2, "tokenType": 0, "openDate": "2026-12-04", "simpleParams": "Choice,|CommonEnhancePrize,-1,1792,43,6471#6482#6486#6491#6496#6501#6506#6510#6547#6558#6567#6575#6603#6618#6621#6623#6631#6639#6643#6658#6686#6694#6699#6718#6777#6782#6789#6790#6799#6802#6809#6821#6833#6853#6855#6861#6874#6890#6898#6909#6913#6916#6919#6924#6933#6964#6974#6995#6996#7001#7006#7011#7012#7056#7067#7090#7094#7111#7115#7123#7131#7136#7148#7150#7152#7156#7185#7210#7217#7228#7253#7266#7268#7269#7271#7272#7346#7434#7395#7410#7495#7505#7516#7517#7523#7537#7549#7602#7616#7618#7664|Material,4:1384:50,45919", "candidates": [
+        6471, 6482, 6486, 6491, 6496, 6501, 6506, 6510, 6547, 6558, 6567, 6575, 6603, 6618, 6621, 6623,
+        6631, 6639, 6643, 6658, 6686, 6694, 6699, 6718, 6777, 6782, 6789, 6790, 6799, 6802, 6809, 6821,
+        6833, 6853, 6855, 6861, 6874, 6890, 6898, 6909, 6913, 6916, 6919, 6924, 6933, 6964, 6974, 6995,
+        6996, 7001, 7006, 7011, 7012, 7056, 7067, 7090, 7094, 7111, 7115, 7123, 7131, 7136, 7148, 7150,
+        7152, 7156, 7185, 7210, 7217, 7228, 7253, 7266, 7268, 7269, 7271, 7272, 7346, 7434, 7395, 7410,
+        7495, 7505, 7516, 7517, 7523, 7537, 7549, 7602, 7616, 7618, 7664,
+    ]},
+    {"index": 1, "serverIndex": 2, "tab": 0, "name": "神觉水晶*40", "kind": "BatchMaterial", "cost": 40, "limit": 5, "tokenType": 0, "openDate": "2026-12-04", "grantType": 4, "grantId": 3092, "grantCount": 40, "simpleParams": "BatchMaterial,4:3092:40,45919"},
+    {"index": 2, "serverIndex": 3, "tab": 0, "name": "拓星精华*20", "kind": "BatchMaterial", "cost": 45, "limit": 4, "tokenType": 0, "openDate": "2026-12-04", "grantType": 4, "grantId": 3194, "grantCount": 20, "simpleParams": "BatchMaterial,4:3194:20,45919"},
+    {"index": 3, "serverIndex": 4, "tab": 0, "name": "神觉源灵*500", "kind": "BatchMaterial", "cost": 40, "limit": 6, "tokenType": 0, "openDate": "2026-12-04", "grantType": 4, "grantId": 3091, "grantCount": 500, "simpleParams": "BatchMaterial,4:3091:500,45919"},
+    {"index": 4, "serverIndex": 5, "tab": 1, "name": "年费元魂任选礼包", "kind": "Material", "cost": 180, "limit": 1, "tokenType": 1, "openDate": "2025-12-11", "grantType": 139, "grantId": 20, "grantCount": 1, "simpleParams": "Material,139:20:1,45226,ValidAllAndGainWithMail"},
+    {"index": 5, "serverIndex": 6, "tab": 1, "name": "微灵星元*5000", "kind": "Material", "cost": 35, "limit": 10, "tokenType": 1, "openDate": "2025-12-11", "grantType": 138, "grantId": 90, "grantCount": 5000, "simpleParams": "Material,138:90:5000,45226,ValidAllAndGainWithMail"},
+    {"index": 6, "serverIndex": 7, "tab": 1, "name": "金豆*5000", "kind": "Material", "cost": 20, "limit": 12, "tokenType": 1, "openDate": "2025-12-11", "grantType": 8, "grantId": 33, "grantCount": 5000, "simpleParams": "Material,8:33:5000,45226,ValidAllAndGainWithMail"},
+    {"index": 7, "serverIndex": 8, "tab": 1, "name": "聚星石*40", "kind": "Material", "cost": 20, "limit": 5, "tokenType": 1, "openDate": "2025-12-11", "grantType": 4, "grantId": 2076, "grantCount": 40, "simpleParams": "Material,4:2076:40,45226,ValidAllAndGainWithMail"},
+    {"index": 8, "serverIndex": 9, "tab": 2, "name": "指定精灵装备1颗红星", "kind": "Strengthen", "comboType": "34", "cost": 200, "limit": 1, "tokenType": 2, "openDate": "2025-12-18", "simpleParams": "Choice,|CommonEnhancePrize,-1,1792,34,6471#6481#6486#6491#6496#6501#6506#6510#6558#6567#6575#6603#6618#6621#6639#6643#6658#6699#6718#6777#6782#6790#6802#6833#6853#6855#6861#6874#6913#6916#6919#6924#6933#6996#7001#7011#7012#7067#7090#7111#7131#7136#7152#7156#7185#7210#7217#7346#7434#7395#7410#7516#7523#7537#7549#7602#7618#7664#7683#7688|Material,138:90:20000,45919", "candidates": [
+        6471, 6481, 6486, 6491, 6496, 6501, 6506, 6510, 6558, 6567, 6575, 6603, 6618, 6621, 6639, 6643,
+        6658, 6699, 6718, 6777, 6782, 6790, 6802, 6833, 6853, 6855, 6861, 6874, 6913, 6916, 6919, 6924,
+        6933, 6996, 7001, 7011, 7012, 7067, 7090, 7111, 7131, 7136, 7152, 7156, 7185, 7210, 7217, 7346,
+        7434, 7395, 7410, 7516, 7523, 7537, 7549, 7602, 7618, 7664, 7683, 7688,
+    ]},
+    {"index": 9, "serverIndex": 10, "tab": 2, "name": "微灵星元*5000", "kind": "Material", "cost": 35, "limit": 10, "tokenType": 2, "openDate": "2025-12-18", "grantType": 138, "grantId": 90, "grantCount": 5000, "simpleParams": "Material,138:90:5000,45226,ValidAllAndGainWithMail"},
+    {"index": 10, "serverIndex": 11, "tab": 2, "name": "神觉源灵*500", "kind": "Material", "cost": 35, "limit": 4, "tokenType": 2, "openDate": "2025-12-18", "grantType": 4, "grantId": 3091, "grantCount": 500, "simpleParams": "Material,4:3091:500,45226,ValidAllAndGainWithMail"},
+    {"index": 11, "serverIndex": 12, "tab": 2, "name": "聚星石*40", "kind": "Material", "cost": 25, "limit": 5, "tokenType": 2, "openDate": "2025-12-18", "grantType": 4, "grantId": 2076, "grantCount": 40, "simpleParams": "Material,4:2076:40,45226,ValidAllAndGainWithMail"},
+    {"index": 12, "serverIndex": 13, "tab": 3, "name": "指定年费神源兽任选1只", "kind": "Material", "cost": 180, "limit": 1, "tokenType": 3, "openDate": "2025-12-25", "grantType": 139, "grantId": 21, "grantCount": 1, "simpleParams": "Material,139:21:1,45226,ValidAllAndGainWithMail"},
+    {"index": 13, "serverIndex": 14, "tab": 3, "name": "拓星精华*40", "kind": "Material", "cost": 45, "limit": 2, "tokenType": 3, "openDate": "2025-12-25", "grantType": 4, "grantId": 3194, "grantCount": 40, "simpleParams": "Material,4:3194:40,45226,ValidAllAndGainWithMail"},
+    {"index": 14, "serverIndex": 15, "tab": 3, "name": "经验*1000000", "kind": "Material", "cost": 30, "limit": 4, "tokenType": 3, "openDate": "2025-12-25", "grantType": 140, "grantId": 1, "grantCount": 1000000, "simpleParams": "Material,140:1:1000000,45226,ValidAllAndGainWithMail"},
+    {"index": 15, "serverIndex": 16, "tab": 3, "name": "聚星石*40", "kind": "Material", "cost": 20, "limit": 5, "tokenType": 3, "openDate": "2025-12-25", "grantType": 4, "grantId": 2076, "grantCount": 40, "simpleParams": "Material,4:2076:40,45226,ValidAllAndGainWithMail"},
 ]
 
 # 年费团队送豪礼（活动页「缄默禁庭——年费团队送豪礼」）：
@@ -1774,6 +1824,368 @@ ACTIVITY_JS_TEMPLATE = r"""
     out.activities['yp-preorder'] = act;
   }
 
+  // ---------- 2027年费预热四期宝库（YPPV2026_Client，1019_0/1019_1 ai=5919） ----------
+  const ypNum = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+  const ypSafe = (fn) => { try { return fn(); } catch (e) { return null; } };
+  function ypPreviewCoinBalances() {
+    const out = [];
+    for (let i = 0; i < cfg.ypPreviewCoinIds.length; i++) {
+      const v = ypSafe(() => A.ActUtil.getMyMaterilaById(4, cfg.ypPreviewCoinIds[i]));
+      out.push(ypNum(v));
+    }
+    return out;
+  }
+  async function ypPreviewReadReward() {
+    const raw = await xt('1019_0', { ai: cfg.ypPreviewActId });
+    if (!respOk(raw)) throw new Error('年费预热宝库 getInfo 失败: ' + respErr(raw));
+    return raw;
+  }
+  function ypPreviewState(raw) {
+    const tc = Array.isArray(raw.tc) ? raw.tc.map(ypNum) : [];
+    const dc = Array.isArray(raw.dc) ? raw.dc.map(ypNum) : [];
+    const coins = ypPreviewCoinBalances();
+    const weeks = cfg.ypPreviewWeeks.map((w) => {
+      const i = ypNum(w.index);
+      const total = ypNum(tc[i]);
+      const today = ypNum(dc[i]);
+      return {
+        index: i, name: w.name, openDate: w.openDate, dayMax: w.dayMax, totalMax: w.totalMax,
+        coinTypeId: cfg.ypPreviewCoinIds[i], coinName: cfg.ypPreviewCoinNames[i],
+        coinBalance: coins[i] || 0, totalCollected: total, todayCollected: today,
+        remainingTotal: Math.max(0, ypNum(w.totalMax) - total),
+        remainingToday: Math.max(0, ypNum(w.dayMax) - today),
+      };
+    });
+    const goods = cfg.ypPreviewGoods.map((g) => {
+      const st = raw['b' + g.serverIndex] || {};
+      const totalTake = ypNum(st['b' + g.serverIndex]);
+      const remaining = g.limit > 0 ? Math.max(0, g.limit - totalTake) : null;
+      const balance = coins[g.tokenType] || 0;
+      const affordableTimes = remaining === null ? Math.floor(balance / g.cost) : Math.min(remaining, Math.floor(balance / g.cost));
+      return {
+        index: g.index, serverIndex: g.serverIndex, tab: g.tab,
+        weekName: (cfg.ypPreviewWeeks[g.tab] || {}).name || '',
+        name: g.name, kind: g.kind, comboType: g.comboType || '',
+        candidateCount: Array.isArray(g.candidates) ? g.candidates.length : 0,
+        cost: g.cost, limit: g.limit, totalTake: totalTake, remainingTimes: remaining,
+        tokenType: g.tokenType, tokenName: cfg.ypPreviewCoinNames[g.tokenType] || '',
+        tokenBalance: balance, affordable: remaining > 0 && balance >= g.cost,
+        affordableTimes: Math.max(0, affordableTimes),
+        requiresPet: g.kind === 'Strengthen',
+        grant: g.grantType ? { type: g.grantType, id: g.grantId, count: g.grantCount } : null,
+        simpleParams: g.simpleParams || '', openDate: g.openDate || '',
+      };
+    });
+    const exchangeableGoods = goods.filter((g) => g.affordable && g.remainingTimes > 0);
+    return { coins: coins, weeks: weeks, goods: goods, exchangeableGoods: exchangeableGoods, tc: tc, dc: dc };
+  }
+  const YP_RED_POWER = {6:[140,210,280,350,420,490,570,650],5:[100,150,200,250,300,350,425,500],4:[60,90,120,150,180,210,240,260],3:[40,60,80,100,120,140,160,180],2:[20,30,40,50,60,70,80,90],1:[0]};
+  const ypRedBp = (q, l) => {
+    const t = YP_RED_POWER[ypNum(q)];
+    if (!t) return 0;
+    const i = Math.max(0, Math.min(t.length, ypNum(l) || 1) - 1);
+    return t[i];
+  };
+  const ypRecRedCache = {};
+  function ypRecRedOf(raceId) {
+    if (Object.prototype.hasOwnProperty.call(ypRecRedCache, raceId)) return ypRecRedCache[raceId];
+    const SC = A.ServiceContainer;
+    let defs = [];
+    try {
+      const ideal = SC.getService('IdealPetService');
+      if (ideal && typeof ideal.hasConfig === 'function' && ideal.hasConfig(raceId)) {
+        const terms = (A.IdealPetEraTemplate && A.IdealPetEraTemplate._allValues) || [];
+        const term = terms.find((t) => ypNum(t.dataIndex) === 7) || terms.find((t) => String(t.name || '').indexOf('推荐红星') >= 0);
+        if (term) {
+          const hp = ideal.getHypotheticalPet(raceId, [term]);
+          const rawDefs = hp && hp.stargod && hp.stargod.getFullDefines ? hp.stargod.getFullDefines() : [];
+          defs = Array.from(new Set((rawDefs || []).map(Number).filter(Boolean)));
+        }
+      }
+    } catch (e) {}
+    ypRecRedCache[raceId] = defs;
+    return defs;
+  }
+  function ypPickRedStar(p) {
+    const SC = A.ServiceContainer;
+    const raceId = ypNum(ypSafe(() => p.raceId || p._nRaceId));
+    const sgs = SC.getService('StarGodItemService');
+    const sgSvc = SC.getService('StarGodService');
+    const sg = ypSafe(() => p.starGod);
+    const slots = sg && sg.slots ? Array.from(sg.slots) : [];
+    const entries = slots.map((s, idx) => {
+      const state = ypNum(ypSafe(() => s.state));
+      const defineId = ypNum(ypSafe(() => s._defineId));
+      let quality = 0;
+      if (state) {
+        quality = ypNum(ypSafe(() => s.quality));
+        if (!quality && defineId) quality = ypNum(ypSafe(() => sgs.getStarGodItemById(defineId)._quality));
+      }
+      const changeable = !!ypSafe(() => s._changeable) || ypNum(ypSafe(() => s._defineIdSource)) === 79 || ypNum(ypSafe(() => s._defineIdSource)) === 80;
+      let prop = null;
+      if (state && defineId) {
+        const pr = ypSafe(() => sgSvc.getPropertyByDefineId(defineId));
+        if (pr !== null && pr !== undefined && Number.isFinite(Number(pr))) prop = Number(pr);
+      }
+      return {index: idx, state: state, defineId: defineId, quality: quality, level: state ? ypNum(ypSafe(() => s._level)) : 0, changeable: changeable, prop: prop};
+    });
+    const unique = new Set((ypSafe(() => Array.from(p.starGodUniquePack || []).map(Number)) || []).filter(Boolean));
+    for (const cid of ypRecRedOf(raceId)) {
+      if (unique.has(cid)) continue;
+      const item = ypSafe(() => sgs.getStarGodItemById(cid));
+      if (!item || ypNum(ypSafe(() => item._quality)) !== 6 || ypSafe(() => item._limited)) continue;
+      if (ypNum(ypSafe(() => sgSvc.checkCanEquipStargodOnPet(cid, raceId))) !== 1) continue;
+      const prop = ypSafe(() => sgSvc.getPropertyByDefineId(cid));
+      const pv = (prop === null || prop === undefined || !Number.isFinite(Number(prop))) ? null : Number(prop);
+      const matching = pv === null ? [] : entries.filter((s) => s.state && s.defineId && s.prop === pv);
+      if (matching.length > 1) continue;
+      const onlyIndex = matching.length === 1 ? matching[0].index : -1;
+      const targets = [];
+      for (const s of entries) {
+        if (s.changeable) continue;
+        if (onlyIndex >= 0 && s.index !== onlyIndex) continue;
+        if (s.state === 0) {
+          targets.push({index: s.index, gain: ypRedBp(6, 1), state: 0});
+        } else if (s.quality > 0 && s.quality < 6) {
+          const lv = s.level || 1;
+          const gain = ypRedBp(6, lv) - ypRedBp(s.quality, lv);
+          if (gain > 0) targets.push({index: s.index, gain: gain, state: 1});
+        }
+      }
+      targets.sort((a, b) => (b.gain - a.gain) || (b.state - a.state) || (a.index - b.index));
+      if (!targets.length) continue;
+      return {slot: targets[0].index, defineId: cid, name: String(ypSafe(() => item._name) || ''), gain: targets[0].gain, replacedSlot: targets[0].state === 1};
+    }
+    return null;
+  }
+  function ypPreviewPetSnap(p) {
+    const SC = A.ServiceContainer;
+    const pb = ypSafe(() => p.petBadge) || ypSafe(() => p.petBuild && p.petBuild.pro_badge && p.petBuild.pro_badge.badge);
+    const slots = pb && pb.slots ? Array.from(pb.slots) : [];
+    const badgeSvc = ypSafe(() => SC.getService('PetBadgeService'));
+    const badgeSlots = slots.map((s, idx) => {
+      const jobId = ypNum(ypSafe(() => (s && (typeof s.getJobId === 'function' ? s.getJobId() : s.jobId)) || 0));
+      const jobLevel = ypNum(ypSafe(() => (s && typeof s.getJobLevel === 'function' ? s.getJobLevel() : (s && s.jobLevel)) || 0));
+      let maxLevel = 0;
+      if (jobId > 0 && badgeSvc && typeof badgeSvc.getMaxLevel === 'function') {
+        maxLevel = ypNum(ypSafe(() => badgeSvc.getMaxLevel(jobId)));
+      }
+      return {
+        index: idx, jobId: jobId, jobLevel: jobLevel, maxLevel: maxLevel,
+        exclusiveId: ypNum(ypSafe(() => (s && (typeof s.getExclusiveId === 'function' ? s.getExclusiveId() : s.exclusiveId)) || 0)),
+        isActivateExclusive: !!ypSafe(() => s && s.isActivateExclusive),
+      };
+    });
+    const sg = ypSafe(() => p.starGod) || ypSafe(() => p.petBuild && p.petBuild.pro_stargod && p.petBuild.pro_stargod.stargod);
+    const starSlots = sg && sg.slots ? Array.from(sg.slots) : [];
+    const redStarSlots = starSlots.filter((s) => s && ypNum(ypSafe(() => s._nQuality || s.quality)) === 6).length;
+    return {
+      id: ypNum(ypSafe(() => p.id || p._nPetId)),
+      raceId: ypNum(ypSafe(() => p.raceId || p._nRaceId)),
+      name: String(ypSafe(() => p.name || p._sName) || ''),
+      level: ypNum(ypSafe(() => p.level || p._nLevel)),
+      badgeSlots: badgeSlots,
+      badgeSlotCount: slots.length,
+      redStarSlots: redStarSlots,
+      redStarPlan: ypPickRedStar(p),
+    };
+  }
+  async function runYpPreview() {
+    const act = {
+      activity: 'yp-preview', ok: false, readOnly: true, initial: null, weeks: [], goods: [],
+      exchangeableGoods: [], claimable: [], needsSelect: [], claimed: [], failed: null, final: null,
+      note: '四期宝库只读展示四币余额与16项限购；兑换需用户确认计划后走 --yp-preview-plan/--yp-preview-target（kind:select 门禁），不自动兑换',
+    };
+    try {
+      const raw0 = await ypPreviewReadReward();
+      const st0 = ypPreviewState(raw0);
+      act.initial = {
+        coins: st0.coins, tc: st0.tc, dc: st0.dc, weeks: st0.weeks, goods: st0.goods,
+        exchangeableGoodCount: st0.exchangeableGoods.length,
+        exchangeableIndices: st0.exchangeableGoods.map((g) => g.index),
+      };
+      act.weeks = st0.weeks;
+      act.goods = st0.goods;
+      act.exchangeableGoods = st0.exchangeableGoods;
+      const rows = Array.isArray(cfg.ypPreviewPlan) ? cfg.ypPreviewPlan : [];
+      if (APPLY && rows.length) {
+        act.readOnly = false;
+        const errors = [];
+        const execs = [];
+        const pd = A.ServiceContainer.getService('PetDataService');
+        const pack0 = pd && typeof pd.getMyPets === 'function' ? (pd.getMyPets(0, true) || []) : [];
+        const snapCache = {};
+        const snapPet = (petId) => {
+          if (!snapCache[petId]) {
+            const p = pack0.filter((x) => ypNum(ypSafe(() => x.id || x._nPetId)) === Number(petId))[0];
+            if (p) snapCache[petId] = ypPreviewPetSnap(p);
+          }
+          return snapCache[petId] || null;
+        };
+        const badgeCursor = {}, badgeSlotsByPet = {};
+        const limitSeen = {}, spent = [0, 0, 0, 0];
+        for (const row of rows) {
+          const g = cfg.ypPreviewGoods.filter((x) => Number(x.index) === Number(row.index))[0];
+          const qty = Math.max(1, ypNum(row.qty));
+          if (!g) { errors.push('未知商品 index=' + row.index); continue; }
+          let prepared = null;
+          if (g.kind === 'Strengthen') {
+            if (qty !== 1) { errors.push('强化项 index=' + g.index + ' 每次只能兑换 1 件'); continue; }
+            const snap = snapPet(row.petId);
+            if (!snap) { errors.push('背包中未找到目标精灵实例 id=' + row.petId); continue; }
+            if (Array.isArray(g.candidates) && g.candidates.indexOf(snap.raceId) < 0) {
+              errors.push('目标精灵 raceId=' + snap.raceId + ' 不在商品 index=' + g.index + ' 候选范围');
+            } else if (g.comboType === '43') {
+              if (!badgeSlotsByPet[snap.id]) {
+                badgeSlotsByPet[snap.id] = snap.badgeSlots.filter((s) => s.jobId > 0 && s.maxLevel > 0 && s.jobLevel < s.maxLevel);
+                badgeCursor[snap.id] = 0;
+              }
+              const slots = badgeSlotsByPet[snap.id];
+              const cur = badgeCursor[snap.id] || 0;
+              if (!slots[cur]) {
+                errors.push('目标精灵实例 ' + snap.id + ' 没有足够的未满级元魂槽（已选 ' + cur + ' 个）');
+              } else {
+                prepared = { petId: snap.id, raceId: snap.raceId, petName: snap.name, slot: slots[cur].index, slotBefore: slots[cur], beforeRedStarSlots: snap.redStarSlots };
+                badgeCursor[snap.id] = cur + 1;
+              }
+            } else if (g.comboType === '34') {
+              if (!snap.redStarPlan) {
+                errors.push('目标精灵实例 ' + snap.id + ' 未找到可装备的官方推荐红星或可用非万变星神槽');
+              } else {
+                prepared = { petId: snap.id, raceId: snap.raceId, petName: snap.name, slot: snap.redStarPlan.slot, defineId: snap.redStarPlan.defineId, starName: snap.redStarPlan.name, beforeRedStarSlots: snap.redStarSlots };
+              }
+            } else {
+              errors.push('不支持的强化组合 ' + (g.comboType || ''));
+            }
+          }
+          const prevLimit = limitSeen[g.serverIndex] || 0;
+          const g0 = st0.goods.filter((x) => x.serverIndex === g.serverIndex)[0];
+          const baseTake = g0 ? g0.totalTake : 0;
+          if (g.limit > 0 && baseTake + prevLimit + qty > g.limit) {
+            errors.push('商品 index=' + g.index + ' 超过限购：已兑换 ' + baseTake + '，计划 ' + (prevLimit + qty) + '，上限 ' + g.limit);
+          }
+          limitSeen[g.serverIndex] = prevLimit + qty;
+          const cost = g.cost * qty;
+          spent[g.tokenType] = (spent[g.tokenType] || 0) + cost;
+          if (spent[g.tokenType] > (st0.coins[g.tokenType] || 0)) {
+            errors.push((cfg.ypPreviewCoinNames[g.tokenType] || ('代币' + g.tokenType)) + '余额不足：当前 ' + (st0.coins[g.tokenType] || 0) + '，计划花费 ' + spent[g.tokenType]);
+          }
+          execs.push({
+            seq: ypNum(row.seq), index: g.index, serverIndex: g.serverIndex, name: g.name, kind: g.kind,
+            comboType: g.comboType || '', qty: qty, cost: g.cost, costTotal: cost, tokenType: g.tokenType,
+            tokenName: cfg.ypPreviewCoinNames[g.tokenType] || '', guardChoice: row.guardChoice || '', prepared: prepared,
+          });
+        }
+        if (errors.length) {
+          act.failed = { stage: 'preflight', error: errors[0], errors: errors };
+        } else {
+          act.plan = execs.map((e) => ({
+            seq: e.seq, index: e.index, name: e.name, qty: e.qty, cost: e.cost, costTotal: e.costTotal,
+            tokenType: e.tokenType, tokenName: e.tokenName, kind: e.kind, comboType: e.comboType,
+            guardChoice: e.guardChoice, petId: e.prepared ? e.prepared.petId : 0,
+            petRaceId: e.prepared ? e.prepared.raceId : 0, petName: e.prepared ? e.prepared.petName : '',
+            slot: e.prepared ? e.prepared.slot : null, defineId: e.prepared && e.prepared.defineId ? e.prepared.defineId : 0,
+            starName: e.prepared && e.prepared.starName ? e.prepared.starName : '',
+          }));
+          const writes = [];
+          let failedWrite = null;
+          for (const e of execs) {
+            const payload = { ci: freshCi(), bi: e.serverIndex, ai: cfg.ypPreviewActId };
+            if (e.kind === 'Strengthen') {
+              payload.ch = 0;
+              payload.pi = e.prepared.petId;
+              if (e.comboType === '43') { payload.x = e.prepared.slot; payload.y = ''; }
+              else if (e.comboType === '34') { payload.si = e.prepared.slot; payload.di = e.prepared.defineId; }
+            } else {
+              payload.n = e.qty;
+            }
+            const resp = await xt('1019_1', payload);
+            writes.push({ seq: e.seq, index: e.index, serverIndex: e.serverIndex, name: e.name, qty: e.qty, ok: respOk(resp), resp: resp, payload: payload });
+            if (!respOk(resp)) {
+              failedWrite = { seq: e.seq, index: e.index, name: e.name, error: respErr(resp), resp: resp };
+              break;
+            }
+            if (throttleMs > 0) await sleep(throttleMs);
+          }
+          act.writes = writes;
+          if (failedWrite) act.failed = { stage: 'write', error: failedWrite.error, row: failedWrite };
+          const raw1 = await ypPreviewReadReward();
+          const st1 = ypPreviewState(raw1);
+          act.final = {
+            coins: st1.coins, tc: st1.tc, dc: st1.dc, weeks: st1.weeks,
+            exchangeableGoodCount: st1.exchangeableGoods.length,
+            exchangeableIndices: st1.exchangeableGoods.map((g) => g.index),
+          };
+          act.weeks = st1.weeks;
+          act.goods = st1.goods;
+          act.exchangeableGoods = st1.exchangeableGoods;
+          const verifyErrors = [];
+          const okSeqs = {};
+          const expTake = {}, expSpend = [0, 0, 0, 0];
+          for (const w of writes) {
+            if (!w.ok) continue;
+            okSeqs[w.seq] = true;
+            expTake[w.serverIndex] = (expTake[w.serverIndex] || 0) + w.qty;
+          }
+          for (const e of execs) {
+            if (okSeqs[e.seq]) expSpend[e.tokenType] += e.costTotal;
+          }
+          for (const serverIndex of Object.keys(expTake)) {
+            const g0 = st0.goods.filter((g) => g.serverIndex === Number(serverIndex))[0];
+            const g1 = st1.goods.filter((g) => g.serverIndex === Number(serverIndex))[0];
+            const delta = (g1 ? g1.totalTake : 0) - (g0 ? g0.totalTake : 0);
+            if (delta !== expTake[serverIndex]) {
+              verifyErrors.push('商品 ' + (g1 ? g1.name : serverIndex) + ' 累计兑换数未按预期增加：' + (g0 ? g0.totalTake : 0) + ' -> ' + (g1 ? g1.totalTake : 0) + '，期望 +' + expTake[serverIndex]);
+            }
+          }
+          for (let t = 0; t < cfg.ypPreviewCoinIds.length; t++) {
+            if (!expSpend[t]) continue;
+            const b0 = st0.coins[t] || 0, b1 = st1.coins[t] || 0;
+            if (b0 - b1 < expSpend[t]) {
+              verifyErrors.push((cfg.ypPreviewCoinNames[t] || ('代币' + t)) + '余额未按预期扣减：' + b0 + ' -> ' + b1 + '，应扣 ' + expSpend[t]);
+            }
+          }
+          const pack1 = pd && typeof pd.getMyPets === 'function' ? (pd.getMyPets(0, true) || []) : [];
+          const snapAfter = {};
+          const getAfter = (pid) => {
+            if (!(pid in snapAfter)) {
+              const p = pack1.filter((x) => ypNum(ypSafe(() => x.id || x._nPetId)) === Number(pid))[0];
+              snapAfter[pid] = p ? ypPreviewPetSnap(p) : null;
+            }
+            return snapAfter[pid];
+          };
+          for (const e of execs) {
+            if (!okSeqs[e.seq] || e.kind !== 'Strengthen') continue;
+            const after = getAfter(e.prepared.petId);
+            if (!after) { verifyErrors.push('回读背包未找到目标精灵实例 id=' + e.prepared.petId); continue; }
+            if (e.comboType === '43') {
+              const slot = (after.badgeSlots || []).filter((s) => s.index === e.prepared.slot)[0];
+              if (!slot || !(slot.jobLevel > e.prepared.slotBefore.jobLevel && slot.jobLevel >= e.prepared.slotBefore.maxLevel)) {
+                verifyErrors.push('元魂满级未回读生效：实例 ' + e.prepared.petId + ' 槽位 ' + e.prepared.slot + ' 等级 ' + (slot ? slot.jobLevel + '/' + slot.maxLevel : '缺失'));
+              }
+            } else if (e.comboType === '34') {
+              if (!(after.redStarSlots > e.prepared.beforeRedStarSlots)) {
+                verifyErrors.push('红星兑换未回读生效：实例 ' + e.prepared.petId + ' 红色星神数 ' + e.prepared.beforeRedStarSlots + ' -> ' + after.redStarSlots);
+              }
+            }
+          }
+          act.verify = { ok: verifyErrors.length === 0, errors: verifyErrors };
+          if (verifyErrors.length) {
+            act.failed = act.failed || { stage: 'verify', error: verifyErrors[0] };
+          }
+          act.verified = verifyErrors.length === 0 && !act.failed;
+          act.claimed = writes.filter((w) => w.ok).map((w) => w.seq);
+        }
+      }
+      act.ok = !act.failed;
+    } catch (e) {
+      act.failed = { stage: 'exception', error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('yp-preview: ' + JSON.stringify(act.failed));
+    out.activities['yp-preview'] = act;
+  }
+
+
   try {
     if (cfg.activities.indexOf('fiveday') >= 0) await runFiveday();
     if (cfg.activities.indexOf('bilibili') >= 0) await runBilibili();
@@ -1785,6 +2197,7 @@ ACTIVITY_JS_TEMPLATE = r"""
     if (cfg.activities.indexOf('yp-draw') >= 0) await runYpDraw();
     if (cfg.activities.indexOf('yp-forge') >= 0) await runYpForge();
     if (cfg.activities.indexOf('yp-preorder') >= 0) await runYpPreorder();
+    if (cfg.activities.indexOf('yp-preview') >= 0) await runYpPreview();
     out.finishedAt = nowIso();
     out.ok = out.errors.length === 0;
   } catch (e) {
@@ -1813,9 +2226,12 @@ def load_preclaim_refresh_module():
 
 
 def needs_owned_refresh_before_apply(activities: list[str], select: dict | None,
-                                     qjfk_select: dict | None) -> bool:
+                                     qjfk_select: dict | None,
+                                     yp_preview_plan: list[dict] | None = None) -> bool:
     """领取/选择精灵相关写操作前必须刷新拥有精灵；固定道具奖励不强制。"""
     if select or qjfk_select:
+        return True
+    if yp_preview_plan and any(r.get("kind") == "Strengthen" for r in yp_preview_plan):
         return True
     return "reback-task" in (activities or [])
 
@@ -1839,7 +2255,8 @@ def parse_activities(value: str | None) -> list[str]:
 def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait_ms: int,
                       select: dict | None = None, qjfk_select: dict | None = None,
                       reback_skin_select: dict | None = None, reback_skin_draw: int = 0,
-                      reback_skin_progress_select: dict | None = None) -> str:
+                      reback_skin_progress_select: dict | None = None,
+                      yp_preview_plan: list[dict] | None = None) -> str:
     cfg = {
         "activities": activities,
         "apply": bool(apply),
@@ -1881,6 +2298,12 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "ypPreorderDeadline": YP_PREORDER_DEADLINE,
         "ypPreorderRounds": YP_PREORDER_ROUNDS,
         "ypPreorderNames": YP_PREORDER_NAMES,
+        "ypPreviewActId": YP_PREVIEW_ACT_ID,
+        "ypPreviewCoinIds": YP_PREVIEW_COIN_IDS,
+        "ypPreviewCoinNames": YP_PREVIEW_COIN_NAMES,
+        "ypPreviewWeeks": YP_PREVIEW_WEEKS,
+        "ypPreviewGoods": YP_PREVIEW_GOODS,
+        "ypPreviewPlan": yp_preview_plan or [],
     }
     if select:
         cfg["select"] = select
@@ -2173,6 +2596,32 @@ def summarize(val: dict) -> dict:
             item["remaining"] = item["claimable"]
             if act.get("note"):
                 item["note"] = act["note"]
+        elif name == "yp-preview":
+            ini = act.get("initial") or {}
+            item["readOnly"] = bool(act.get("readOnly"))
+            item["coins"] = act.get("coins") or ini.get("coins")
+            item["weeks"] = act.get("weeks") or ini.get("weeks") or []
+            item["goods"] = act.get("goods") or ini.get("goods") or []
+            item["exchangeableGoods"] = act.get("exchangeableGoods") or []
+            item["exchangeableGoodCount"] = len(item["exchangeableGoods"])
+            item["claimable"] = len(act.get("claimable") or [])
+            item["needsSelect"] = act.get("needsSelect") or []
+            item["claimed"] = act.get("claimed") or []
+            item["remaining"] = 0
+            if act.get("plan") is not None:
+                item["plan"] = act.get("plan")
+            if act.get("writes") is not None:
+                item["writes"] = [
+                    {"seq": w.get("seq"), "index": w.get("index"), "name": w.get("name"), "qty": w.get("qty"),
+                     "ok": w.get("ok"), "resp": w.get("resp")}
+                    for w in (act.get("writes") or [])
+                ]
+            if act.get("verify") is not None:
+                item["verify"] = act.get("verify")
+            if act.get("verified") is not None:
+                item["verified"] = act.get("verified")
+            if act.get("note"):
+                item["note"] = act["note"]
         elif name == "qjfk":
             item["coins"] = (act.get("initial") or {}).get("coins")
             item["dailyGames"] = (act.get("initial") or {}).get("dailyGames")
@@ -2194,6 +2643,18 @@ def summarize(val: dict) -> dict:
     for name, item in summary["activities"].items():
         if item.get("failed"):
             needs_action.append({"activity": name, "type": "failed", "detail": item["failed"]})
+            continue
+        if name == "yp-preview":
+            goods = item.get("exchangeableGoods") or []
+            if goods:
+                good_names = [
+                    f"{g.get('name')}[{g.get('kind')}]({g.get('cost')} {g.get('tokenName')})"
+                    for g in goods if isinstance(g, dict)
+                ]
+                needs_action.append({
+                    "activity": name, "type": "needsSelect", "kind": "exchangeGood",
+                    "count": len(goods), "items": good_names,
+                })
             continue
         if name == "reback-task":
             pets = item.get("exchangeablePets") or []
@@ -2245,14 +2706,113 @@ def summarize(val: dict) -> dict:
     return summary
 
 
-def guard_select_step(task_path: str, choice: str) -> None:
+def guard_select_step(task_path: str, choice: str, prefix: str = "选TA：") -> None:
     """在调用游戏写接口前，复用项目 kind:select 门禁校验用户确认与最终选项名。"""
     guard = os.path.join(HERE, "aoqi-op-guard.py")
-    cmd = [sys.executable, guard, "step", "--task", os.path.abspath(task_path), "--surface", f"选TA：{choice}"]
+    surface = f"{prefix}{choice}"
+    cmd = [sys.executable, guard, "step", "--task", os.path.abspath(task_path), "--surface", surface]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         msg = (proc.stderr or proc.stdout or "gate failed").strip()
-        raise SystemExit("自选奖励门禁未通过：" + msg)
+        raise SystemExit("操作门禁未通过（" + surface + "）：" + msg)
+
+
+def build_yp_preview_plan_config(task_path: str | None, plan_spec: str | None,
+                                  targets: list[str] | None, activities: list[str],
+                                  apply: bool) -> list[dict] | None:
+    """解析四期宝库兑换计划并逐项通过 kind:select 门禁校验。"""
+    targets = targets or []
+    if not any([task_path, plan_spec, targets]):
+        return None
+    if not apply:
+        raise SystemExit("四期宝库兑换必须显式 --apply，并先完成 kind:select 用户确认")
+    if not task_path or not plan_spec:
+        raise SystemExit("四期宝库兑换需要同时提供 --yp-preview-task 与 --yp-preview-plan")
+    if "yp-preview" not in activities:
+        raise SystemExit("--yp-preview-* 只能配合 --activities 包含 yp-preview 使用")
+    if not os.path.isfile(task_path):
+        raise SystemExit(f"任务契约不存在：{task_path}")
+    good_map = {g["index"]: g for g in YP_PREVIEW_GOODS}
+    planned: list[tuple[int, int]] = []
+    seen_idx: set[int] = set()
+    for raw in str(plan_spec).replace("，", ",").split(","):
+        part = raw.strip()
+        if not part:
+            continue
+        kv = part.split(":", 1)
+        try:
+            idx = int(kv[0])
+            qty = int(kv[1]) if len(kv) > 1 and kv[1] != "" else 1
+        except ValueError:
+            raise SystemExit(f"--yp-preview-plan 格式错误：{part!r}（应为 index[:qty]）")
+        if idx not in good_map:
+            raise SystemExit(f"不支持的宝库商品 index={idx}")
+        if qty <= 0:
+            raise SystemExit(f"宝库兑换数量必须为正：{part!r}")
+        if idx in seen_idx:
+            raise SystemExit(f"--yp-preview-plan 中商品 index={idx} 重复")
+        g = good_map[idx]
+        if g["limit"] > 0 and qty > g["limit"]:
+            raise SystemExit(f"商品 index={idx} 数量 {qty} 超过总限购 {g['limit']}")
+        if g["kind"] == "Strengthen" and qty > 1 and g.get("comboType") != "43":
+            raise SystemExit(f"商品 index={idx} 为强化项，当前只支持组合 43 单项多次兑换")
+        seen_idx.add(idx)
+        planned.append((idx, qty))
+    if not planned:
+        raise SystemExit("--yp-preview-plan 不能为空")
+    target_map: dict[int, list[int]] = {}
+    for raw in targets:
+        part = str(raw).strip()
+        if not part:
+            continue
+        kv = part.split(":")
+        if len(kv) != 2:
+            raise SystemExit(f"--yp-preview-target 格式错误：{part!r}（应为 index:petId）")
+        try:
+            idx = int(kv[0])
+            pet_id = int(kv[1])
+        except ValueError:
+            raise SystemExit(f"--yp-preview-target 必须为整数：{part!r}")
+        if idx not in good_map or good_map[idx]["kind"] != "Strengthen":
+            raise SystemExit(f"--yp-preview-target 只能指向强化类商品 index，收到 {part!r}")
+        if pet_id <= 0:
+            raise SystemExit(f"--yp-preview-target 的 petId 必须为正整数：{part!r}")
+        target_map.setdefault(idx, []).append(pet_id)
+    rows: list[dict] = []
+    seq = 0
+    for idx, qty in planned:
+        g = good_map[idx]
+        if g["kind"] == "Strengthen":
+            pet_ids = target_map.get(idx) or []
+            if len(pet_ids) != qty:
+                raise SystemExit(f"强化商品 index={idx} 计划兑换 {qty} 次，需要提供 {qty} 个 --yp-preview-target '{idx}:petId'（实际 {len(pet_ids)} 个）")
+            for k, pet_id in enumerate(pet_ids, start=1):
+                seq += 1
+                suffix = f"[{k}/{qty}]" if qty > 1 else ""
+                guard_choice = f"{idx}:{g['name']}{suffix}→实例{pet_id}"
+                guard_select_step(task_path, guard_choice, prefix="兑换：")
+                rows.append({
+                    "seq": seq, "index": idx, "serverIndex": g["serverIndex"], "name": g["name"],
+                    "kind": g["kind"], "comboType": g.get("comboType", ""), "qty": 1,
+                    "cost": g["cost"], "tokenType": g["tokenType"], "petId": pet_id,
+                    "guardChoice": guard_choice,
+                })
+        else:
+            if idx in target_map:
+                raise SystemExit(f"非强化商品 index={idx} 不接受 --yp-preview-target")
+            seq += 1
+            guard_choice = f"{idx}:{g['name']}×{qty}"
+            guard_select_step(task_path, guard_choice, prefix="兑换：")
+            rows.append({
+                "seq": seq, "index": idx, "serverIndex": g["serverIndex"], "name": g["name"],
+                "kind": g["kind"], "comboType": g.get("comboType", ""), "qty": qty,
+                "cost": g["cost"], "tokenType": g["tokenType"], "petId": 0,
+                "guardChoice": guard_choice,
+            })
+    extra = [i for i in target_map if i not in seen_idx]
+    if extra:
+        raise SystemExit(f"--yp-preview-target 指定了未在计划中的商品 index={extra[0]}")
+    return rows
 
 
 def build_reback_skin_select_config(task_path: str | None, option: int | None, choice: str | None,
@@ -2461,6 +3021,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--reback-skin-progress-choice", help="已确认方案中的具体进度选项名")
     ap.add_argument("--reback-skin-progress-pet", type=int, help="选择「放入精灵激活专属星迹」时的背包精灵实例 id")
     ap.add_argument("--reback-skin-progress-chain", type=int, help="可选：专属星迹链下标；未传时要求该精灵仅有一条未点亮专属星迹链")
+    ap.add_argument("--yp-preview-task", help="2027年费预热四期宝库兑换 kind:select 已批准任务契约")
+    ap.add_argument("--yp-preview-plan", help="宝库兑换计划：index[:qty] 逗号分隔，如 0:1,1:5,2:4")
+    ap.add_argument("--yp-preview-target", action="append", default=[], help="强化商品目标：index:petId，可重复（组合43多次兑换按目标顺序分配元魂槽）")
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻领取请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
@@ -2495,6 +3058,10 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("回归抽皮肤抽奖与 Choice 进度奖励不能在同一批执行：先抽奖并重新只读预览后再确认选择")
     if reback_skin_select and reback_skin_progress_select:
         raise SystemExit("回归抽皮肤皮肤任选与 Choice 进度奖励不能在同一批执行：分批选择并逐次回读确认")
+    yp_preview_plan = build_yp_preview_plan_config(
+        args.yp_preview_task, args.yp_preview_plan, args.yp_preview_target,
+        activities, bool(args.apply),
+    )
 
     api = load_api_module()
     client = api.AQLibClient(
@@ -2507,7 +3074,7 @@ def main(argv: list[str] | None = None) -> int:
     owned_refresh = None
     refresh_error = None
     with client:
-        if args.apply and needs_owned_refresh_before_apply(activities, select, qjfk_select):
+        if args.apply and needs_owned_refresh_before_apply(activities, select, qjfk_select, yp_preview_plan):
             refresh_mod = load_preclaim_refresh_module()
             try:
                 owned_refresh = refresh_mod.read_and_refresh_owned(
@@ -2521,11 +3088,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms,
                                                    select, qjfk_select, reback_skin_select, reback_skin_draw,
-                                                   reback_skin_progress_select))
+                                                   reback_skin_progress_select, yp_preview_plan))
         else:
             val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms,
                                                select, qjfk_select, reback_skin_select, reback_skin_draw,
-                                               reback_skin_progress_select))
+                                               reback_skin_progress_select, yp_preview_plan))
     if owned_refresh is not None:
         val["ownedRefresh"] = owned_refresh
     if refresh_error:

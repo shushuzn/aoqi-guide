@@ -835,6 +835,303 @@ def test_reback_skin_progress_choice_js_mock_flow():
     print("  ok  回归抽皮肤 Choice 进度奖励预览、选项 payload 与回读校验（Node mock）")
 
 
+
+def test_yp_preview_rules_and_config():
+    mod = load_mod()
+    assert mod.YP_PREVIEW_ACT_ID == 5919
+    assert mod.YP_PREVIEW_COIN_IDS == [3299, 3300, 3301, 3302]
+    assert mod.YP_PREVIEW_COIN_NAMES == ["秘宝库货币", "银棘魔瞳", "无枝妄果", "裂变星核"]
+    assert [w["totalMax"] for w in mod.YP_PREVIEW_WEEKS] == [820, 870, 870, 870]
+    assert len(mod.YP_PREVIEW_GOODS) == 16
+    goods = {g["index"]: g for g in mod.YP_PREVIEW_GOODS}
+    assert [g["serverIndex"] for g in mod.YP_PREVIEW_GOODS] == list(range(1, 17))
+    assert goods[0]["kind"] == "Strengthen" and goods[0]["comboType"] == "43" and goods[0]["limit"] == 2
+    assert 6471 in goods[0]["candidates"] and 7664 in goods[0]["candidates"]
+    assert goods[8]["kind"] == "Strengthen" and goods[8]["comboType"] == "34" and goods[8]["limit"] == 1
+    assert 6471 in goods[8]["candidates"] and 7688 in goods[8]["candidates"]
+    assert goods[1]["kind"] == "BatchMaterial" and goods[1]["grantId"] == 3092 and goods[1]["grantCount"] == 40
+    assert goods[4]["kind"] == "Material" and goods[4]["grantType"] == 139 and goods[4]["grantId"] == 20
+    assert goods[12]["grantId"] == 21 and goods[14]["grantId"] == 1 and goods[14]["grantCount"] == 1000000
+    assert sum(1 for g in mod.YP_PREVIEW_GOODS if g["kind"] == "Strengthen") == 2
+    assert "yp-preview" in mod.SUPPORTED
+    print("  ok  四期宝库活动配置与常量")
+
+
+def test_yp_preview_plan_config():
+    mod = load_mod()
+    task = "/tmp/aoqi-test-yp-preview-task.json"
+    open(task, "w", encoding="utf-8").write("{}")
+    assert mod.build_yp_preview_plan_config(None, None, None, ["yp-preview"], False) is None
+    try:
+        mod.build_yp_preview_plan_config(task, "0:1", ["0:101"], ["yp-preview"], False)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("缺少 --apply 应被拒绝")
+    calls = []
+    class R:
+        returncode = 0
+        stdout = ""; stderr = ""
+    old_run = mod.subprocess.run
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return R()
+    mod.subprocess.run = fake_run
+    try:
+        rows = mod.build_yp_preview_plan_config(
+            task, "0:2,1:5,4:1,8:1", ["0:101", "0:101", "8:102"], ["yp-preview"], True,
+        )
+        assert [r["index"] for r in rows] == [0, 0, 1, 4, 8]
+        assert [r["qty"] for r in rows] == [1, 1, 5, 1, 1]
+        assert [r["petId"] for r in rows] == [101, 101, 0, 0, 102]
+        assert rows[0]["guardChoice"] == "0:指定精灵单个元魂满级[1/2]→实例101"
+        assert rows[1]["guardChoice"] == "0:指定精灵单个元魂满级[2/2]→实例101"
+        assert rows[2]["guardChoice"] == "1:神觉水晶*40×5"
+        assert rows[4]["guardChoice"] == "8:指定精灵装备1颗红星→实例102"
+        assert all(c[-2:] == ["--surface", "兑换：" + row["guardChoice"]] for c, row in zip(calls, rows))
+        assert all("--task" in c for c in calls)
+        # 缺目标、非强化目标、重复 index、超限购、未知 index 均拒绝
+        for plan, targets in [
+            ("0:2", ["0:101"]),
+            ("1:1", ["1:101"]),
+            ("1:1,1:2", []),
+            ("0:3", ["0:101"] * 3),
+            ("8:2", ["8:101", "8:102"]),
+            ("99:1", []),
+        ]:
+            try:
+                mod.build_yp_preview_plan_config(task, plan, targets, ["yp-preview"], True)
+            except SystemExit:
+                pass
+            else:
+                raise AssertionError(f"非法计划未被拒绝：{plan} {targets}")
+    finally:
+        mod.subprocess.run = old_run
+    assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, rows) is True
+    assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, []) is False
+    print("  ok  四期宝库计划解析、强化目标与兑换门禁")
+
+
+def _run_yp_preview_js_with_mock(mod, js_text, state):
+    meta = {}
+    coin_ids = {}
+    for g in mod.YP_PREVIEW_GOODS:
+        meta[str(g["serverIndex"])] = {
+            "index": g["index"], "cost": g["cost"], "tokenType": g["tokenType"],
+            "limit": g["limit"], "kind": g["kind"], "comboType": g.get("comboType", ""),
+        }
+    for i, cid in enumerate(mod.YP_PREVIEW_COIN_IDS):
+        coin_ids[str(i)] = cid
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const sc = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const state = sc.state;
+const meta = sc.meta;
+const coinIds = sc.coinIds;
+const calls = [];
+let ci = 2000;
+const listeners = {};
+const MAX_BADGE = 100;
+function buildPets() {
+  return state.pets.map((p) => ({
+    id: p.id, raceId: p.raceId, name: p.name || ('精灵' + p.id), level: p.level || 120,
+    petBadge: { slots: (p.badgeSlots || []).map((s) => ({ jobId: s.jobId, jobLevel: s.jobLevel, exclusiveId: s.exclusiveId || 0, isActivateExclusive: !!s.isActivateExclusive })) },
+    starGod: { slots: (p.starGodSlots || []).map((s) => ({ state: s.state, _defineId: s._defineId, quality: s.quality || 0, _level: s._level || 0, _defineIdSource: s._defineIdSource || 0 })) },
+    starGodUniquePack: p.starGodUniquePack || [],
+  }));
+}
+function rewardRaw() {
+  const raw = { tc: state.tc.slice(), dc: state.dc.slice() };
+  for (let i = 1; i <= 16; i++) raw['b' + i] = { ['b' + i]: Number(state.counts[String(i)] || 0) };
+  return raw;
+}
+const services = {
+  PetDataService: { getMyPets: () => buildPets() },
+  PetBadgeService: { getMaxLevel: (jobId) => Number(jobId) > 0 ? MAX_BADGE : 0 },
+  IdealPetService: { hasConfig: () => true, getHypotheticalPet: () => ({ stargod: { getFullDefines: () => [5001] } }) },
+  StarGodItemService: { getStarGodItemById: (id) => Number(id) === 5001 ? { _quality: 6, _name: '红命', _limited: false } : (Number(id) === 9002 ? { _quality: 6, _name: '旧红', _limited: false } : null) },
+  StarGodService: {
+    getPropertyByDefineId: (id) => Number(id) === 5001 ? 1 : (Number(id) === 9002 ? 2 : 0),
+    checkCanEquipStargodOnPet: () => 1,
+  },
+};
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    calls.push({ cmd, payload: payload == null ? payload : JSON.parse(JSON.stringify(payload)) });
+    let resp = { r: 1 };
+    if (cmd === '1019_0') {
+      resp = payload && Number(payload.ai) === 5919 ? rewardRaw() : { r: -26 };
+    } else if (cmd === '1019_1') {
+      const m = meta[String(payload.bi)];
+      if (!m || Number(payload.ai) !== 5919) resp = { r: -26 };
+      else if (m.kind === 'Strengthen') {
+        if (Number(payload.ch) !== 0) resp = { r: -1 };
+        else if (m.comboType === '43') {
+          const pet = state.pets.find((p) => p.id === Number(payload.pi));
+          const slot = pet && pet.badgeSlots[Number(payload.x)];
+          if (!slot || slot.jobLevel >= MAX_BADGE) resp = { r: -1 };
+          else {
+            slot.jobLevel = MAX_BADGE;
+            state.counts[String(payload.bi)] = Number(state.counts[String(payload.bi)] || 0) + 1;
+            state.coins[String(coinIds[m.tokenType])] -= m.cost;
+            resp = { r: 1 };
+          }
+        } else if (m.comboType === '34') {
+          const pet = state.pets.find((p) => p.id === Number(payload.pi));
+          const slot = pet && pet.starGodSlots[Number(payload.si)];
+          if (!slot || !(Number(payload.di) > 0) || slot.state !== 0) resp = { r: -1 };
+          else {
+            pet.starGodSlots[Number(payload.si)] = { state: 1, _defineId: Number(payload.di), quality: 6, _level: 1 };
+            state.counts[String(payload.bi)] = Number(state.counts[String(payload.bi)] || 0) + 1;
+            state.coins[String(coinIds[m.tokenType])] -= m.cost;
+            resp = { r: 1 };
+          }
+        } else resp = { r: -1 };
+      } else {
+        const n = Number(payload.n || 0);
+        const used = Number(state.counts[String(payload.bi)] || 0);
+        const need = m.cost * n;
+        if (!(n > 0) || (m.limit > 0 && used + n > m.limit) || Number(state.coins[String(coinIds[m.tokenType])] || 0) < need) resp = { r: -1 };
+        else {
+          state.counts[String(payload.bi)] = used + n;
+          state.coins[String(coinIds[m.tokenType])] -= need;
+          resp = { r: 1 };
+        }
+      }
+    }
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => ++ci, getMyMaterilaById: (type, id) => Number(state.coins[String(id)] || 0) },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: (name) => services[name] || null },
+  IdealPetEraTemplate: { _allValues: [{ dataIndex: 7 }] },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out, calls, state }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "run.js")
+        state_path = os.path.join(td, "state.json")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_text)
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump({"state": state, "meta": meta, "coinIds": coin_ids}, f)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path, state_path],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        return json.loads(proc.stdout.strip())
+
+
+def _yp_preview_fixture_state():
+    return {
+        "tc": [750, 870, 460, 260],
+        "dc": [0, 210, 260, 260],
+        "coins": {"3299": 750, "3300": 870, "3301": 460, "3302": 260},
+        "counts": {str(i): 0 for i in range(1, 17)},
+        "pets": [
+            {"id": 101, "raceId": 6471, "name": "测试精灵甲",
+             "badgeSlots": [{"jobId": 11, "jobLevel": 10}, {"jobId": 12, "jobLevel": 60}, {"jobId": 0, "jobLevel": 0}],
+             "starGodSlots": [
+                 {"state": 0, "_defineId": 0, "quality": 0, "_level": 0},
+                 {"state": 1, "_defineId": 9002, "quality": 6, "_level": 1},
+                 {"state": 1, "_defineId": 9002, "quality": 6, "_level": 1},
+                 {"state": 1, "_defineId": 9002, "quality": 6, "_level": 1},
+                 {"state": 1, "_defineId": 9002, "quality": 6, "_level": 1},
+                 {"state": 1, "_defineId": 9002, "quality": 6, "_level": 1},
+             ]},
+            {"id": 102, "raceId": 6482, "name": "测试精灵乙",
+             "badgeSlots": [{"jobId": 11, "jobLevel": 5}],
+             "starGodSlots": [{"state": 0, "_defineId": 0, "quality": 0, "_level": 0}]},
+        ],
+    }
+
+
+def test_yp_preview_js_mock_flow():
+    mod = load_mod()
+    state = _yp_preview_fixture_state()
+    js = mod.build_activity_js(["yp-preview"], False, 0, 4000)
+    r = _run_yp_preview_js_with_mock(mod, js, state)
+    out = r["out"]
+    assert out["ok"] is True and out["applied"] is False
+    act = out["activities"]["yp-preview"]
+    assert act["readOnly"] is True and act["ok"] is True
+    assert act["initial"]["coins"] == [750, 870, 460, 260]
+    assert [w["coinBalance"] for w in act["weeks"]] == [750, 870, 460, 260]
+    assert [w["totalMax"] for w in act["weeks"]] == [820, 870, 870, 870]
+    assert len(act["goods"]) == 16
+    assert act["goods"][0]["kind"] == "Strengthen" and act["goods"][0]["requiresPet"] is True
+    assert act["goods"][0]["comboType"] == "43" and act["goods"][0]["remainingTimes"] == 2
+    assert act["goods"][0]["affordableTimes"] == 2
+    assert act["goods"][8]["comboType"] == "34" and act["goods"][8]["affordableTimes"] == 1
+    assert act["goods"][1]["name"] == "神觉水晶*40" and act["goods"][1]["grant"] == {"type": 4, "id": 3092, "count": 40}
+    assert 0 in act["initial"]["exchangeableIndices"] and len(act["exchangeableGoods"]) == 16
+    assert [c["cmd"] for c in r["calls"]] == ["1019_0"]
+    assert r["calls"][0]["payload"] == {"ai": 5919}
+
+    # 显式计划执行：组合43连续两次（槽0/槽1）+ 批量材料 + 组合34红星；写后回读校验
+    state = _yp_preview_fixture_state()
+    rows = [
+        {"seq": 1, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 101, "guardChoice": "0:指定精灵单个元魂满级[1/2]→实例101"},
+        {"seq": 2, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 101, "guardChoice": "0:指定精灵单个元魂满级[2/2]→实例101"},
+        {"seq": 3, "index": 1, "serverIndex": 2, "name": "神觉水晶*40", "kind": "BatchMaterial", "comboType": "", "qty": 5, "cost": 40, "tokenType": 0, "petId": 0, "guardChoice": "1:神觉水晶*40×5"},
+        {"seq": 4, "index": 8, "serverIndex": 9, "name": "指定精灵装备1颗红星", "kind": "Strengthen", "comboType": "34", "qty": 1, "cost": 200, "tokenType": 2, "petId": 101, "guardChoice": "8:指定精灵装备1颗红星→实例101"},
+    ]
+    js = mod.build_activity_js(["yp-preview"], True, 0, 4000, yp_preview_plan=rows)
+    r = _run_yp_preview_js_with_mock(mod, js, state)
+    out = r["out"]
+    assert out["ok"] is True and out["applied"] is True, out
+    act = out["activities"]["yp-preview"]
+    assert act["ok"] is True and act["verified"] is True and act["failed"] is None
+    assert [c["cmd"] for c in r["calls"]] == ["1019_0", "1019_1", "1019_1", "1019_1", "1019_1", "1019_0"]
+    writes = [c["payload"] for c in r["calls"] if c["cmd"] == "1019_1"]
+    assert writes[0]["ai"] == 5919 and writes[0]["bi"] == 1 and writes[0]["ch"] == 0 and writes[0]["pi"] == 101
+    assert writes[0]["x"] == 0 and writes[0]["y"] == "" and writes[0].get("ci")
+    assert writes[1]["x"] == 1 and writes[1]["pi"] == 101
+    assert writes[2]["bi"] == 2 and writes[2]["n"] == 5 and "ch" not in writes[2]
+    assert writes[3]["bi"] == 9 and writes[3]["si"] == 0 and writes[3]["di"] == 5001 and writes[3]["pi"] == 101
+    final_state = r["state"]
+    assert final_state["coins"]["3299"] == 350 and final_state["coins"]["3301"] == 260
+    assert final_state["pets"][0]["badgeSlots"][0]["jobLevel"] == 100
+    assert final_state["pets"][0]["badgeSlots"][1]["jobLevel"] == 100
+    assert final_state["pets"][0]["starGodSlots"][0]["quality"] == 6
+    assert act["final"]["coins"] == [350, 870, 260, 260]
+    goods_after = {g["serverIndex"]: g for g in act["goods"]}
+    assert goods_after[1]["totalTake"] == 2 and goods_after[1]["remainingTimes"] == 0
+    assert goods_after[2]["totalTake"] == 5 and goods_after[2]["remainingTimes"] == 0
+    assert goods_after[9]["totalTake"] == 1 and goods_after[9]["remainingTimes"] == 0
+    assert [w["seq"] for w in act["writes"]] == [1, 2, 3, 4]
+    # 预检失败：目标精灵只剩 1 个未满元魂槽，但计划兑换 2 次，不得发送任何写请求
+    state = _yp_preview_fixture_state()
+    state["pets"][1]["badgeSlots"] = [{"jobId": 11, "jobLevel": 5}]
+    rows_bad = [
+        {"seq": 1, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 102, "guardChoice": "0:指定精灵单个元魂满级[1/2]→实例102"},
+        {"seq": 2, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 102, "guardChoice": "0:指定精灵单个元魂满级[2/2]→实例102"},
+    ]
+    js = mod.build_activity_js(["yp-preview"], True, 0, 4000, yp_preview_plan=rows_bad)
+    r = _run_yp_preview_js_with_mock(mod, js, state)
+    out = r["out"]
+    assert out["ok"] is False and out["activities"]["yp-preview"]["failed"]["stage"] == "preflight"
+    assert [c["cmd"] for c in r["calls"]] == ["1019_0"]
+    # 汇总输出保留宝库字段
+    summary = mod.summarize(out)
+    yp = summary["activities"]["yp-preview"]
+    assert yp["ok"] is False and yp["failed"]["stage"] == "preflight"
+    print("  ok  四期宝库只读预览、批量/强化 plan 执行与写后回读（Node mock）")
+
+
 def main():
     test_rules_sanity()
     test_build_js_switches()
@@ -846,6 +1143,9 @@ def main():
     test_summarize()
     test_reback_skin_js_mock_flow()
     test_reback_skin_progress_choice_js_mock_flow()
+    test_yp_preview_rules_and_config()
+    test_yp_preview_plan_config()
+    test_yp_preview_js_mock_flow()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")
 
