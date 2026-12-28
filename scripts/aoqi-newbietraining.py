@@ -1124,15 +1124,14 @@ def direct_failure_paths(out_path: str, battle_log_dir: str | None = None) -> di
     }
 
 
-def run_direct_failure_fallback(
+def direct_failure_fallback_command(
     result_path: str,
     paths: dict[str, str],
     *,
     enemy_team_path: str | None = None,
     battle_log_path: str | None = None,
-    timeout: float = 240.0,
-) -> dict[str, Any]:
-    """直接单次挑战失败后自动调用本地模拟校准回退，只读账号数据、不发游戏写请求。"""
+) -> list[str]:
+    """构造直接单次挑战失败后的本地模拟校准命令。"""
     script = os.path.join(HERE, "aoqi-newbietraining-fallback.py")
     cmd = [
         sys.executable, script,
@@ -1144,6 +1143,59 @@ def run_direct_failure_fallback(
         cmd.extend(["--enemy-team", enemy_team_path])
     if battle_log_path:
         cmd.extend(["--battle-log", battle_log_path])
+    return cmd
+
+
+def start_direct_failure_fallback(
+    result_path: str,
+    paths: dict[str, str],
+    *,
+    enemy_team_path: str | None = None,
+    battle_log_path: str | None = None,
+) -> dict[str, Any]:
+    """挑战失败后异步启动本地回退，立即返回让外层进程在战斗结果落盘后退出。"""
+    cmd = direct_failure_fallback_command(
+        result_path, paths, enemy_team_path=enemy_team_path, battle_log_path=battle_log_path)
+    log_path = paths["fallbackOut"] + ".log"
+    out: dict[str, Any] = {
+        "triggered": True,
+        "status": "running",
+        "mode": "background",
+        "out": paths["fallbackOut"],
+        "stagePath": paths["fallbackStage"],
+        "enemyTeamPath": enemy_team_path,
+        "battleLogPath": battle_log_path,
+        "command": cmd,
+        "logPath": log_path,
+    }
+    try:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        log_file = open(log_path, "ab")
+        try:
+            proc = subprocess.Popen(
+                cmd, cwd=REPO, stdin=subprocess.DEVNULL, stdout=log_file,
+                stderr=subprocess.STDOUT, start_new_session=True,
+            )
+        finally:
+            log_file.close()
+    except OSError as exc:
+        out.update({"status": "failed", "error": f"{type(exc).__name__}: {exc}"})
+        return out
+    out["pid"] = proc.pid
+    return out
+
+
+def run_direct_failure_fallback(
+    result_path: str,
+    paths: dict[str, str],
+    *,
+    enemy_team_path: str | None = None,
+    battle_log_path: str | None = None,
+    timeout: float = 240.0,
+) -> dict[str, Any]:
+    """直接单次挑战失败后自动调用本地模拟校准回退，只读账号数据、不发游戏写请求。"""
+    cmd = direct_failure_fallback_command(
+        result_path, paths, enemy_team_path=enemy_team_path, battle_log_path=battle_log_path)
     out: dict[str, Any] = {
         "triggered": True,
         "out": paths["fallbackOut"],
@@ -1833,6 +1885,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包毫秒数（默认 8000）")
+    ap.add_argument("--fallback-mode", choices=["background", "sync", "none"], default="background",
+                    help="直接挑战失败后的本地回退方式：background=异步启动后立即退出（默认），sync=阻塞等待，none=不启动")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，建议放仓库外）")
     args = ap.parse_args(argv)
 
@@ -1927,8 +1981,14 @@ def main(argv: list[str] | None = None) -> int:
         startup_timeout=60,
     )
     started = time.time()
+
+    def emit_progress(message: str) -> None:
+        print(f"[progress +{time.time() - started:.1f}s] {message}", file=sys.stderr, flush=True)
+
     direct_failure: dict[str, Any] | None = None
+    emit_progress(f"开始 {args.op}（连接已登录会话）")
     with client:
+        emit_progress("会话已连接，发送请求")
         if args.op == "auto-challenge":
             def _progress_printer(rec: dict[str, Any]) -> None:
                 print(f"[progress +{rec.get('elapsedSec')}s] {rec.get('message')}", file=sys.stderr, flush=True)
@@ -2090,8 +2150,26 @@ def main(argv: list[str] | None = None) -> int:
                 "stagePath": direct_fallback_paths["fallbackStage"],
                 "error": val.get("battleLogError") or "未保存失败场次服务端战斗日志",
             }
-        else:
+        elif args.fallback_mode == "none":
+            val["fallback"] = {
+                "triggered": False,
+                "status": "skipped",
+                "mode": "none",
+                "out": direct_fallback_paths["fallbackOut"],
+                "stagePath": direct_fallback_paths["fallbackStage"],
+            }
+        elif args.fallback_mode == "sync":
             fallback = run_direct_failure_fallback(
+                out_path,
+                direct_fallback_paths,
+                enemy_team_path=val.get("enemyTeamPath"),
+                battle_log_path=val.get("battleLogPath"),
+            )
+            if val.get("enemyTeamError") and "enemyTeamError" not in fallback:
+                fallback["enemyTeamError"] = val["enemyTeamError"]
+            val["fallback"] = fallback
+        else:
+            fallback = start_direct_failure_fallback(
                 out_path,
                 direct_fallback_paths,
                 enemy_team_path=val.get("enemyTeamPath"),
@@ -2103,6 +2181,10 @@ def main(argv: list[str] | None = None) -> int:
         with open(out_path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(val, f, ensure_ascii=False, indent=1)
             f.write("\n")
+        if val.get("fallback", {}).get("status") == "running":
+            emit_progress(f"战败结果已落盘，本地回退后台运行 pid={val['fallback'].get('pid')}；立即退出")
+        else:
+            emit_progress(f"本地回退状态：{val.get('fallback', {}).get('status')}")
     if args.op == "auto-challenge":
         summary = summarize_auto(val, tasks)
         summary["appliedUserSaid"] = args.user_said

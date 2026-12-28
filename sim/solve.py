@@ -29,10 +29,12 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
 import itertools
 import json
 import math
+import multiprocessing
 import os
 import random
 import time
@@ -811,6 +813,8 @@ def main(argv=None):
                     help="最终候选方案多 seed 复评：逗号分隔 seed 列表（如 1,2,3）；不传则只用 --battle-seed")
     ap.add_argument("--seed-top-k", type=int, default=3,
                     help="对排前多少最终候选方案做多 seed 复评（默认 3）")
+    ap.add_argument("--seed-jobs", type=int, default=0,
+                    help="多 seed 复评并行进程数（默认 min(4,任务数)，1=顺序）")
     ap.add_argument("--threshold", type=int, default=None,
                     help="存活门槛覆盖（累计[龙之力]类关卡）；默认取关卡 rule.pass_survive_num，0 表示只看胜负")
     ap.add_argument("--max-rounds", type=int, default=30)
@@ -1079,16 +1083,35 @@ def main(argv=None):
     # 最终候选多 seed 复评：只对排在前面的方案重跑，按稳健键重新排序
     if battle_seeds:
         sweep_top = max(0, min(int(args.seed_top_k), len(results)))
-        for r in results[:sweep_top]:
-            per_seed = []
+        seed_tasks: list[dict] = []
+        seed_meta: list[tuple[int, int]] = []
+        for idx in range(sweep_top):
             for sd in battle_seeds:
-                res_sd = evaluate_result_with_plans(
-                    r, sd, rules, stage, enemy, policy=args.policy,
-                    max_rounds=args.max_rounds,
-                    stargod_space=stargod_space, astrolabe_space=astrolabe_space,
-                )
-                per_seed.append({"seed": sd, **_seed_res_summary(res_sd)})
-            r["seed_sweep"] = summarize_seed_sweep(battle_seeds, per_seed)
+                seed_meta.append((idx, sd))
+                seed_tasks.append({
+                    "r": {k: results[idx].get(k) for k in
+                          ("state", "stargod_plan", "astrolabe_plan", "attr_override")},
+                    "seed": sd, "rules": rules, "stage": stage, "enemy": enemy,
+                    "policy": args.policy, "max_rounds": args.max_rounds,
+                    "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
+                })
+        n_jobs = max(1, min(int(args.seed_jobs) if args.seed_jobs and args.seed_jobs > 0
+                            else min(4, len(seed_tasks)), len(seed_tasks)))
+        per_result: dict[int, list[dict]] = {idx: [] for idx in range(sweep_top)}
+        if n_jobs <= 1 or len(seed_tasks) <= 1:
+            for meta, payload in zip(seed_meta, seed_tasks):
+                res_sd = _seed_sweep_worker(payload)
+                per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
+        else:
+            try:
+                ctx = multiprocessing.get_context("fork")
+            except ValueError:
+                ctx = None
+            with concurrent.futures.ProcessPoolExecutor(max_workers=n_jobs, mp_context=ctx) as executor:
+                for meta, res_sd in zip(seed_meta, executor.map(_seed_sweep_worker, seed_tasks)):
+                    per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
+        for idx, r in enumerate(results[:sweep_top]):
+            r["seed_sweep"] = summarize_seed_sweep(battle_seeds, per_result[idx])
         results.sort(key=robust_search_key, reverse=True)
     if not args.quiet:
         for r in results:
@@ -1312,6 +1335,16 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
     return Battle(rules, st, list(r["state"]), enemy, policy=policy,
                   max_rounds=max_rounds, attr_override=r.get("attr_override"),
                   seed=seed).score()
+
+
+def _seed_sweep_worker(payload: dict) -> dict:
+    """供多进程池调用的单候选单 seed 复评入口。"""
+    return evaluate_result_with_plans(
+        payload["r"], payload["seed"], payload["rules"], payload["stage"], payload["enemy"],
+        policy=payload["policy"], max_rounds=payload["max_rounds"],
+        stargod_space=payload.get("stargod_space"),
+        astrolabe_space=payload.get("astrolabe_space"),
+    )
 
 
 def _result_qualifies(res: dict, threshold: int) -> bool:

@@ -1,0 +1,598 @@
+#!/usr/bin/env python3
+"""逐梦之途挑战失败自动闭环：解析战报 → 回放门禁 → 求解 → 多 seed 确认 → 写阵 → 继续挑战。
+
+与单次 `aoqi-newbietraining.py` 的区别：
+- 整个流程复用同一个 AQLibClient 浏览器会话（写阵后不重启浏览器直接挑战）；
+- 每次战斗失败自动调用 fallback 校准（异步脚本由本闭环同步等待，便于下一步门禁）；
+- 进入求解/开战前强制通过 `sim/replay_gate.py`，检查初始气势、契约复生、进场生命与主行动序列；
+- 多 seed 确认在单进程内并行执行，并缓存相同输入下的求解结果；
+- 每步向 stderr 输出带耗时的 `[progress +Xs]`，状态原子写入仓库外 loop-state.json；
+- 仅本地无解、掉线/停服/凭据失效、回放门禁不一致、缺数据或用户打断时停止。
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+SIM_DIR = os.path.join(REPO, "sim")
+DEFAULT_OUT_DIR = os.path.join(os.path.dirname(REPO), "aoqi-challenge-loop")
+DEFAULT_POOL = os.path.join(os.path.dirname(REPO), "aoqi-own-pool-pack-maxed.json")
+DEFAULT_PANELS = os.path.join(os.path.dirname(REPO), "aoqi-own-panels.json")
+DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
+DEFAULT_PROFILE = os.path.dirname(REPO) + "/aoqi-sim-profile"
+
+
+def assert_outside_repo(path: str, label: str) -> str:
+    p = os.path.abspath(path)
+    if os.path.commonpath([REPO, p]) == REPO:
+        raise SystemExit(f"{label} 必须位于仓库外：{p}")
+    return p
+
+
+def load_bt_module():
+    path = os.path.join(HERE, "aoqi-newbietraining.py")
+    spec = importlib.util.spec_from_file_location("aoqi_newbietraining_loop_bt", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def write_json(path: str, data) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def read_json(path: str):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def conn_flags(args: argparse.Namespace) -> list[str]:
+    if getattr(args, "cdp", None):
+        return ["--cdp", str(args.cdp)]
+    if getattr(args, "headless", False):
+        flags = ["--headless"]
+        if getattr(args, "chromium", None):
+            flags += ["--chromium", str(args.chromium)]
+        return flags
+    return []
+
+
+def file_digest(path: str | None) -> str:
+    if not path or not os.path.exists(path):
+        return "missing"
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def models_digest(models_dir: str) -> str:
+    h = hashlib.sha256()
+    if not os.path.isdir(models_dir):
+        return "missing"
+    for name in sorted(os.listdir(models_dir)):
+        if not name.endswith(".json"):
+            continue
+        p = os.path.join(models_dir, name)
+        st = os.stat(p)
+        h.update(name.encode())
+        h.update(str(st.st_size).encode())
+        h.update(str(st.st_mtime_ns).encode())
+    return h.hexdigest()
+
+
+def solve_cache_key(args: argparse.Namespace, stage_path: str) -> str:
+    parts = {
+        "stage": file_digest(stage_path),
+        "pool": file_digest(args.pool_file),
+        "panel": file_digest(args.panel_file),
+        "stargod": file_digest(args.stargod_file),
+        "astrolabe": file_digest(args.astrolabe_file),
+        "yuanhun": file_digest(args.yuanhun_file),
+        "effects": file_digest(args.effects_file),
+        "models": models_digest(os.path.join(SIM_DIR, "models")),
+        "slots": args.slots, "restarts": args.restarts, "max_rounds": args.max_rounds,
+        "battle_seed": args.battle_seed, "confirm_seeds": args.confirm_seeds,
+        "top_k": args.top_k,
+    }
+    raw = json.dumps(parts, sort_keys=True, ensure_ascii=False).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def map_sids_to_pet_ids(lineup, owned_path: str, models_dir: str) -> tuple[list[tuple[int, int]], dict]:
+    """把求解得到的 [[cell, sid], ...] 按模型名称映射为背包实例 [[cell, petId], ...]。"""
+    owned = read_json(owned_path)
+    pets = owned.get("pets") if isinstance(owned, dict) else None
+    if not isinstance(pets, list):
+        raise ValueError("aoqi-owned.json 缺少 pets 列表")
+    by_name: dict[str, list[dict]] = {}
+    for p in pets:
+        if not isinstance(p, dict):
+            continue
+        if str(p.get("bag")) != "pack":
+            continue
+        if int(p.get("summonerId") or 0) > 0:
+            continue
+        if p.get("id") is None or not p.get("name"):
+            continue
+        by_name.setdefault(str(p["name"]), []).append(p)
+    out: list[tuple[int, int]] = []
+    audit = []
+    for cell, sid in lineup:
+        model_path = os.path.join(models_dir, f"{sid}.json")
+        if not os.path.exists(model_path):
+            raise ValueError(f"缺少模型 {sid}.json")
+        md = read_json(model_path)
+        name = str(md.get("name") or "")
+        candidates = by_name.get(name) or []
+        if len(candidates) == 0:
+            raise ValueError(f"模型 {sid}「{name}」在背包中没有可用实例（需 bag=pack 且非契约兽）")
+        if len(candidates) > 1:
+            candidates = sorted(candidates, key=lambda p: int(p.get("id") or 0))
+        pet = candidates[0]
+        out.append((int(cell), int(pet["id"])))
+        audit.append({"cell": int(cell), "sid": str(sid), "name": name,
+                      "petId": int(pet["id"]), "raceId": pet.get("raceId"),
+                      "candidates": len(candidates)})
+    out.sort()
+    return out, {"mapped": audit}
+
+
+def ps_from_pet_lineup(lineup: list[tuple[int, int]]) -> str:
+    slots = ["0"] * 9
+    for cell, pet_id in lineup:
+        if 0 <= int(cell) < 9:
+            slots[int(cell)] = str(int(pet_id))
+    return "#".join(slots)
+
+
+def lineup_to_spec(lineup) -> str:
+    return ",".join(f"{int(c)}:{s}" for c, s in sorted((int(x[0]), str(x[1])) for x in lineup))
+
+
+def run_cmd(cmd: list[str], timeout: float, cwd: str | None = None) -> dict:
+    started = time.time()
+    try:
+        proc = subprocess.run(cmd, cwd=cwd or REPO, capture_output=True, text=True, timeout=float(timeout))
+        return {
+            "returncode": proc.returncode, "stdout": proc.stdout or "", "stderr": proc.stderr or "",
+            "elapsedSec": round(time.time() - started, 1), "timeout": False, "command": cmd,
+        }
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "returncode": 124, "stdout": str(exc.stdout or ""), "stderr": str(exc.stderr or ""),
+            "elapsedSec": round(time.time() - started, 1), "timeout": True, "command": cmd,
+            "error": f"timeout>{timeout}s",
+        }
+
+
+def parse_last_json(text: str) -> dict:
+    """命令输出可能带进度/日志，尝试取最后一个 JSON 对象。"""
+    text = (text or "").strip()
+    if not text:
+        return {}
+    try:
+        val = json.loads(text)
+        return val if isinstance(val, dict) else {}
+    except json.JSONDecodeError:
+        pass
+    idx = text.rfind("\n{")
+    while idx >= 0:
+        try:
+            val = json.loads(text[idx + 1:])
+            if isinstance(val, dict):
+                return val
+        except json.JSONDecodeError:
+            pass
+        idx = text.rfind("\n{", 0, idx)
+    return {}
+
+
+def sync_profile_args(args: argparse.Namespace) -> list[str]:
+    out: list[str] = []
+    for opt, attr in (
+        ("--stargod-file", "stargod_file"), ("--astrolabe-file", "astrolabe_file"),
+        ("--yuanhun-file", "yuanhun_file"), ("--effects-file", "effects_file"),
+    ):
+        if getattr(args, attr, None):
+            out += [opt, str(getattr(args, attr))]
+    return out
+
+
+def refresh_panels(args: argparse.Namespace, sids: list[str], timeout: float = 120.0,
+                   force: bool = False) -> dict:
+    cmd = [
+        sys.executable, os.path.join(HERE, "aoqi-refresh.py"),
+        "--need", "panels", "--panel-sids", ",".join(sorted(set(str(s) for s in sids))),
+        "--json",
+    ] + (["--force"] if force else []) + conn_flags(args)
+    return run_cmd(cmd, timeout=timeout, cwd=REPO)
+
+
+def run_replay_gate(args: argparse.Namespace, stage_path: str, log_path: str,
+                    lineup_path: str | None, out_path: str, seeds: str) -> tuple[int, dict]:
+    cmd = [
+        sys.executable, os.path.join(SIM_DIR, "replay_gate.py"),
+        "--battle-log", log_path, "--stage-file", stage_path,
+        "--panel-file", args.panel_file, "--seeds", str(seeds),
+        "--max-rounds", str(args.max_rounds), "--policy", "column",
+        "--out", out_path, "--quiet",
+    ]
+    if lineup_path:
+        cmd += ["--lineup-file", lineup_path]
+    for opt, attr in (("--stargod-file", "stargod_file"), ("--effects-file", "effects_file")):
+        if getattr(args, attr, None):
+            cmd += [opt, str(getattr(args, attr))]
+    res = run_cmd(cmd, timeout=args.replay_timeout, cwd=REPO)
+    data = read_json(out_path) if os.path.exists(out_path) else {}
+    return res["returncode"], data
+
+
+def choose_solve_candidate(solve_doc: dict) -> list[tuple[int, str]]:
+    results = solve_doc.get("results") if isinstance(solve_doc, dict) else None
+    if not isinstance(results, list):
+        return []
+    for r in results:
+        state = r.get("state") if isinstance(r, dict) else None
+        if isinstance(state, list) and state:
+            return sorted((int(x[0]), str(x[1])) for x in state)
+    return []
+
+
+def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
+    started = time.time()
+    out_dir = assert_outside_repo(args.out_dir, "--out-dir")
+    os.makedirs(out_dir, exist_ok=True)
+    state_path = os.path.join(out_dir, "loop-state.json")
+    state: dict = {
+        "schema": "aoqi-challenge-loop/1",
+        "ok": False,
+        "stopReason": None,
+        "attempt": 0,
+        "steps": [],
+        "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+
+    def step(event: str, message: str, **fields) -> None:
+        rec = {"elapsedSec": round(time.time() - started, 1), "event": event,
+               "message": message, **fields}
+        state["steps"].append(rec)
+        state["elapsedSec"] = rec["elapsedSec"]
+        write_json(state_path, state)
+        print(f"[progress +{rec['elapsedSec']}s] {message}", file=sys.stderr, flush=True)
+
+    def finish(code: int, reason: str | None, message: str, **fields) -> tuple[int, dict]:
+        state["ok"] = (code == 0)
+        state["stopReason"] = reason
+        state["message"] = message
+        state["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        state["elapsedSec"] = round(time.time() - started, 1)
+        state.update(fields)
+        write_json(state_path, state)
+        step("finish", message, stopReason=reason)
+        return code, state
+
+    stage_path = os.path.abspath(args.stage_file) if args.stage_file else None
+    lineup_path = os.path.abspath(args.lineup_file) if args.lineup_file else None
+    if args.hero_skill is None or args.psychics_skill is None or args.affix is None:
+        return finish(1, "missing-formation-config",
+                      "闭环写阵需要 --hero-skill、--psychics-skill、--affix，避免换阵清空配置")
+    if not os.path.exists(args.pool_file):
+        return finish(1, "missing-pool", f"找不到候选池 {args.pool_file}")
+    if not os.path.exists(args.panel_file):
+        return finish(1, "missing-panel", f"找不到面板文件 {args.panel_file}")
+    if not os.path.exists(args.owned_file):
+        return finish(1, "missing-owned", f"找不到拥有快照 {args.owned_file}")
+
+    bt = load_bt_module()
+    api = bt.load_api_module()
+    client = api.AQLibClient(
+        cdp=args.cdp, headless=bool(args.headless),
+        chromium=args.chromium or os.environ.get("AOQI_CHROMIUM"), startup_timeout=60,
+    )
+    stages = bt.load_stage_config()
+    models_dir = os.path.join(SIM_DIR, "models")
+    challenge_seq = 0
+    need_write_formation = False
+
+    try:
+        with client:
+            step("session", "已连接游戏会话，浏览器会话将在整个闭环中复用")
+            while True:
+                state["attempt"] += 1
+                attempt = int(state["attempt"])
+                if args.max_attempts and attempt > args.max_attempts:
+                    return finish(2, "max-attempts", f"达到最大尝试次数 {args.max_attempts}")
+                if args.max_duration_sec and time.time() - started > args.max_duration_sec:
+                    return finish(2, "duration-limit", f"达到单批时长上限 {args.max_duration_sec}s")
+
+                if need_write_formation:
+                    if not args._pending_ps:
+                        return finish(2, "missing-formation", "缺少待写入阵型")
+                    res = client.eval(bt.build_formation_js(
+                        args._pending_ps, args.wait_ms,
+                        hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
+                        affix_attribute_id=args.affix,
+                    ))
+                    form = bt.build_set_formation_result(
+                        args._pending_ps, res, hero_skill=args.hero_skill,
+                        psychics_skill=args.psychics_skill, affix_attribute_id=args.affix,
+                    )
+                    write_json(os.path.join(out_dir, f"formation-attempt{attempt}.json"), form)
+                    if not form.get("ok"):
+                        return finish(2, "formation-write-failed", "写阵/回读失败",
+                                      formation=form)
+                    step("formation", f"已写入新阵并回读校验（战力 {res.get('svc_power')}）")
+                    need_write_formation = False
+
+                # --- 发起一次实战挑战 ---
+                challenge_seq += 1
+                action = bt.build_action("challenge")
+                val = client.eval(bt.build_js(action, True, args.wait_ms))
+                result_path = os.path.join(out_dir, f"challenge-attempt{attempt}.json")
+                resp = val.get("response") if isinstance(val, dict) else None
+                br = bt.battle_result(resp)
+                result_doc = {
+                    "ok": val.get("ok") if isinstance(val, dict) else False,
+                    "applied": val.get("applied") if isinstance(val, dict) else False,
+                    "op": "challenge", "attempt": attempt,
+                    "response": resp, "before": val.get("before") if isinstance(val, dict) else None,
+                    "after": val.get("after") if isinstance(val, dict) else None,
+                    "errors": (val.get("errors") if isinstance(val, dict) else []) or [],
+                    "payload": val.get("payload") if isinstance(val, dict) else None,
+                    "elapsedSec": val.get("elapsedSec") if isinstance(val, dict) else None,
+                }
+                if br is None:
+                    write_json(result_path, result_doc)
+                    return finish(2, "challenge-no-result", "挑战回包没有 br 战斗结果",
+                                  resultPath=result_path)
+                try:
+                    win = int(br.get("win"))
+                except (TypeError, ValueError):
+                    win = None
+                result_doc["battleWin"] = win
+                write_json(result_path, result_doc)
+                if win == 0:
+                    step("cleared", f"第 {attempt} 次挑战获胜（battleId={br.get('bi')}）",
+                         battleId=br.get("bi"), resultPath=result_path)
+                    return finish(0, None, "挑战获胜", resultPath=result_path,
+                                  battleId=br.get("bi"))
+                if win is None:
+                    return finish(2, "challenge-bad-win", f"无法识别挑战结果 win={br.get('win')}",
+                                  resultPath=result_path)
+
+                # --- 战败：落盘日志/敌队并校准关卡 ---
+                try:
+                    ctx = bt.derive_direct_failure_context(val.get("before"), stages)
+                except Exception as exc:
+                    return finish(2, "context-error", f"无法从挑战前状态定位失败关卡：{exc}",
+                                  resultPath=result_path)
+                log_dir = os.path.join(out_dir, "battlelogs")
+                log_path, log_summary = bt.save_server_battle_log(br, log_dir, challenge_seq)
+                result_doc.update({
+                    "stopReason": "battle-lost", "battleLost": True,
+                    "stopContext": ctx, "battleLogPath": log_path,
+                    "battleLogSummary": log_summary,
+                })
+                enemy_path = os.path.join(out_dir, f"challenge-attempt{attempt}-enemy.json")
+                team_id = ctx.get("enemyTeamId")
+                if team_id:
+                    eres = client.eval(bt.build_enemy_team_js(int(team_id)))
+                    if isinstance(eres, dict) and eres.get("ok"):
+                        write_json(enemy_path, eres)
+                    else:
+                        result_doc["enemyTeamError"] = "敌方队伍查询失败"
+                write_json(result_path, result_doc)
+                step("battle-lost", f"第 {attempt} 次挑战失败（battleId={br.get('bi')}，耗时 {val.get('elapsedSec')}s），开始闭环校准")
+
+                fb_out = os.path.join(out_dir, f"fallback-attempt{attempt}.json")
+                fb_stage = os.path.join(out_dir, f"stage-attempt{attempt}.json")
+                fb_cmd = [
+                    sys.executable, os.path.join(HERE, "aoqi-newbietraining-fallback.py"),
+                    "--result", result_path, "--out", fb_out, "--stage-out", fb_stage,
+                    "--battle-log", log_path, "--own-file", args.pool_file,
+                    "--panel-file", args.panel_file, "--no-solve",
+                    "--timeout", str(args.solve_timeout),
+                ]
+                if os.path.exists(enemy_path):
+                    fb_cmd += ["--enemy-team", enemy_path]
+                if stage_path and os.path.exists(stage_path):
+                    fb_cmd += ["--stage-file", stage_path]
+                fb_cmd += sync_profile_args(args)
+                fb_res = run_cmd(fb_cmd, timeout=args.fallback_timeout, cwd=REPO)
+                fb_doc = read_json(fb_out) if os.path.exists(fb_out) else {}
+                if fb_res["returncode"] != 0 or fb_doc.get("ok") is False:
+                    return finish(2, "fallback-blocked",
+                                  f"本地回退未完成（rc={fb_res['returncode']}）",
+                                  fallback=fb_doc, fallbackStderr=fb_res.get("stderr", "")[-2000:])
+                stage_path = str(fb_doc.get("stagePath") or fb_stage)
+                step("calibrated", f"关卡已按战报校准：{stage_path}",
+                     calibrationDiffs=len(fb_doc.get("calibrationDiffs") or []))
+
+                # --- 战报回放门禁 ---
+                replay_out = os.path.join(out_dir, f"replay-attempt{attempt}.json")
+                gate_rc, gate_doc = run_replay_gate(
+                    args, stage_path, log_path, lineup_path, replay_out, args.confirm_seeds)
+                if gate_rc != 0:
+                    checks = (gate_doc.get("checks") or {})
+                    hp_mismatch = (checks.get("maxHp") or {}).get("mismatches") or []
+                    own_hp_bad = [x for x in hp_mismatch if x.get("side") == "A"]
+                    if own_hp_bad:
+                        sids = [str(x.get("sid")) for x in own_hp_bad if x.get("sid")]
+                        step("refresh-panels", f"回放门禁发现己方面板偏差，刷新面板：{','.join(sids)}")
+                        ref = refresh_panels(args, sids, timeout=args.refresh_timeout, force=True)
+                        if ref["returncode"] != 0:
+                            return finish(2, "panel-refresh-failed", "刷新面板失败",
+                                          refresh=ref)
+                        gate_rc, gate_doc = run_replay_gate(
+                            args, stage_path, log_path, lineup_path, replay_out, args.confirm_seeds)
+                if gate_rc != 0:
+                    return finish(2, "replay-gate-failed",
+                                  "回放门禁不一致，停止盲打", replayGate=gate_doc)
+                step("replay-gate", "战报回放门禁通过（初始气势/契约复生/进场生命/行动序列一致）",
+                     matchedSeeds=((gate_doc.get("checks") or {}).get("outcomeReplay") or {}).get("matchedSeeds"))
+
+                # --- 求解（相同输入命中缓存则复用） ---
+                work_dir = os.path.join(out_dir, f"solve-attempt{attempt}")
+                os.makedirs(work_dir, exist_ok=True)
+                cache_meta_path = os.path.join(out_dir, "solve-cache.json")
+                cache_meta = read_json(cache_meta_path) if os.path.exists(cache_meta_path) else {}
+                key = solve_cache_key(args, stage_path)
+                solve_path = os.path.join(work_dir, "solve.json")
+                if cache_meta.get("key") == key and cache_meta.get("out") and os.path.exists(cache_meta["out"]):
+                    solve_path = cache_meta["out"]
+                    solve_doc = read_json(solve_path)
+                    step("solve-cache", f"命中求解缓存：{solve_path}")
+                else:
+                    step("solve", "开始本地求解（多 seed 复评并行）")
+                    solve_cmd = [
+                        sys.executable, os.path.join(SIM_DIR, "solve.py"),
+                        "--stage-file", stage_path, "--own-file", args.pool_file,
+                        "--panel-file", args.panel_file, "--slots", str(args.slots),
+                        "--restarts", str(args.restarts), "--max-rounds", str(args.max_rounds),
+                        "--battle-seed", str(args.battle_seed), "--policy", "column",
+                        "--battle-seeds", args.confirm_seeds, "--seed-top-k", str(args.top_k),
+                        "--out", solve_path,
+                    ] + sync_profile_args(args)
+                    res = run_cmd(solve_cmd, timeout=args.solve_timeout, cwd=SIM_DIR)
+                    if res["returncode"] != 0 or not os.path.exists(solve_path):
+                        return finish(2, "solve-failed", f"本地求解失败（rc={res['returncode']}）",
+                                      solveResult=res)
+                    solve_doc = read_json(solve_path)
+                    if not solve_doc.get("solution_found"):
+                        return finish(2, "no-solution-found",
+                                      f"未找到可行解：{solve_doc.get('verdict_note') or solve_doc.get('verdict')}",
+                                      solvePath=solve_path)
+                    write_json(cache_meta_path, {"key": key, "out": solve_path})
+                    step("solve", f"求解完成：{solve_doc.get('verdict')}（{res['elapsedSec']}s，结果 {solve_path}）")
+                if not solve_doc.get("solution_found"):
+                    return finish(2, "no-solution-found",
+                                  solve_doc.get("verdict_note") or "未找到可行解", solvePath=solve_path)
+
+                # --- 选候选阵容 → 刷新候选面板 → 多 seed 并行确认 ---
+                chosen = None
+                candidates = solve_doc.get("results") or []
+                for idx, cand in enumerate(candidates[:max(1, int(args.top_k))]):
+                    raw_lineup = sorted((int(x[0]), str(x[1])) for x in (cand.get("state") or []))
+                    if not raw_lineup:
+                        continue
+                    try:
+                        pet_lineup, map_audit = map_sids_to_pet_ids(raw_lineup, args.owned_file, models_dir)
+                    except ValueError as exc:
+                        step("confirm", f"候选 {idx + 1} 无法映射背包实例：{exc}")
+                        continue
+                    sids = [s for _, s in raw_lineup]
+                    step("refresh-panels", f"刷新候选 {idx + 1} 上阵精灵面板：{','.join(sids)}")
+                    ref = refresh_panels(args, sids, timeout=args.refresh_timeout)
+                    if ref["returncode"] != 0:
+                        return finish(2, "panel-refresh-failed", "刷新候选面板失败", refresh=ref)
+                    confirm_out = os.path.join(work_dir, f"confirm-cand{idx + 1}.json")
+                    conf_cmd = [
+                        sys.executable, os.path.join(SIM_DIR, "confirm.py"),
+                        "--stage-file", stage_path, "--own-file", args.pool_file,
+                        "--panel-file", args.panel_file, "--lineup", lineup_to_spec(raw_lineup),
+                        "--battle-seeds", args.confirm_seeds, "--jobs", str(args.confirm_jobs),
+                        "--policy", "column", "--threshold", "0",
+                        "--max-rounds", str(args.max_rounds), "--out", confirm_out, "--quiet",
+                    ] + sync_profile_args(args)
+                    cres = run_cmd(conf_cmd, timeout=args.confirm_timeout, cwd=SIM_DIR)
+                    cdoc = read_json(confirm_out) if os.path.exists(confirm_out) else {}
+                    step("confirm", f"候选 {idx + 1} 多 seed 确认 rc={cres['returncode']}（{cres['elapsedSec']}s），"
+                                    f"verdict={cdoc.get('verdict')}")
+                    if cres["returncode"] == 0 and cdoc.get("verdict") == "confirmed":
+                        chosen = {
+                            "rawLineup": [[c, s] for c, s in raw_lineup],
+                            "petLineup": [[c, p] for c, p in pet_lineup],
+                            "ps": ps_from_pet_lineup(pet_lineup),
+                            "mapAudit": map_audit,
+                            "confirmPath": confirm_out,
+                        }
+                        break
+                if not chosen:
+                    return finish(2, "confirm-failed", "所有候选阵容均未通过多 seed 确认")
+
+                lineup_path = os.path.join(work_dir, "chosen-lineup.json")
+                write_json(lineup_path, {str(ctx.get("stageId")): chosen["rawLineup"]})
+                args._pending_ps = chosen["ps"]
+                need_write_formation = True
+                step("next", f"新阵已确认，写阵后直接继续挑战（ps={chosen['ps']}）",
+                     ps=chosen["ps"])
+    except KeyboardInterrupt:
+        return finish(130, "user-interrupt", "用户中断，已停止闭环")
+    except Exception as exc:
+        return finish(2, "exception", f"{type(exc).__name__}: {exc}")
+    return finish(2, "loop-ended", "循环结束")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description="逐梦之途挑战失败自动闭环（复用单浏览器会话）")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--cdp", help="已登录 H5 浏览器 CDP 地址（默认复用 127.0.0.1:9333）")
+    group.add_argument("--headless", action="store_true", help="用保存凭据启动无头浏览器")
+    ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
+    ap.add_argument("--user-said", required=True, help="用户明确要求继续挑战的原话")
+    ap.add_argument("--out-dir", default=DEFAULT_OUT_DIR, help="闭环状态/日志输出目录（仓库外）")
+    ap.add_argument("--stage-file", help="当前校准关卡 JSON（省略时由失败日志生成）")
+    ap.add_argument("--lineup-file", help="当前布阵 JSON（省略时由失败日志解析）")
+    ap.add_argument("--pool-file", default=DEFAULT_POOL, help="背包已建模候选池 JSON")
+    ap.add_argument("--owned-file", default=DEFAULT_OWNED, help="账号拥有快照 JSON")
+    ap.add_argument("--panel-file", default=DEFAULT_PANELS, help="己方实际面板 JSON")
+    ap.add_argument("--stargod-file", default=os.path.join(DEFAULT_PROFILE, "stargods.json"))
+    ap.add_argument("--astrolabe-file", default=os.path.join(DEFAULT_PROFILE, "astrolabe.json"))
+    ap.add_argument("--yuanhun-file", default=os.path.join(DEFAULT_PROFILE, "yuanhun.json"))
+    ap.add_argument("--effects-file", default=os.path.join(DEFAULT_PROFILE, "effects.json"))
+    ap.add_argument("--hero-skill", type=int, required=True, help="新阵英雄技 id")
+    ap.add_argument("--psychics-skill", type=int, required=True, help="新阵通灵/战术技 id")
+    ap.add_argument("--affix", type=int, required=True, help="新阵阵法属性 id")
+    ap.add_argument("--slots", type=int, default=6)
+    ap.add_argument("--restarts", type=int, default=12)
+    ap.add_argument("--top-k", type=int, default=3)
+    ap.add_argument("--battle-seed", type=int, default=1)
+    ap.add_argument("--confirm-seeds", default="1,2,3,4,5,6,7,8,9,10,42,60")
+    ap.add_argument("--confirm-jobs", type=int, default=4)
+    ap.add_argument("--max-rounds", type=int, default=30)
+    ap.add_argument("--max-attempts", type=int, default=0, help="最多挑战次数（0=一直循环到过关/硬阻塞）")
+    ap.add_argument("--max-duration-sec", type=float, default=0.0, help="单批时长上限（0=不限）")
+    ap.add_argument("--wait-ms", type=int, default=8000)
+    ap.add_argument("--fallback-timeout", type=float, default=60.0)
+    ap.add_argument("--replay-timeout", type=float, default=120.0)
+    ap.add_argument("--refresh-timeout", type=float, default=120.0)
+    ap.add_argument("--solve-timeout", type=float, default=300.0)
+    ap.add_argument("--confirm-timeout", type=float, default=180.0)
+    ap.add_argument("--out", help="最终闭环摘要输出 JSON（默认 out-dir/loop-result.json）")
+    return ap
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    if not str(args.user_said or "").strip():
+        raise SystemExit("--user-said 不能为空")
+    args._pending_ps = None
+    code, state = run_loop(args)
+    out_path = os.path.abspath(args.out or os.path.join(args.out_dir, "loop-result.json"))
+    assert_outside_repo(out_path, "--out")
+    write_json(out_path, state)
+    print(json.dumps({
+        "ok": code == 0, "code": code, "stopReason": state.get("stopReason"),
+        "message": state.get("message"), "attempt": state.get("attempt"),
+        "elapsedSec": state.get("elapsedSec"), "out": out_path,
+    }, ensure_ascii=False, indent=1))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

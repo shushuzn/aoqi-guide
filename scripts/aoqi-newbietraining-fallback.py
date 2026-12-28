@@ -522,6 +522,111 @@ def calibrate_existing_stage(
     return out, diffs
 
 
+def align_enemy_panel_life_with_battle_start(
+    stage: dict[str, Any],
+    log_obs: dict[str, Any],
+    enemy_units: list[dict[str, Any]],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """按引擎 battle_start 后 max_hp 对齐日志观测值。
+
+    服务端 br 的 maxHp 已包含进场属性光环（如英雄技+50000）以及模型自带的
+    生命上限倍率；直接把 maxHp 当 enemy_panel.life 会让引擎再乘一次倍率/再加一次
+    光环。这里用同一引擎探测单位对 panel.life 的线性响应，反推出真正的前面板值。
+    """
+    if not isinstance(log_obs, dict) or not log_obs.get("found"):
+        return stage, []
+    try:
+        sys.path.insert(0, SIM_DIR)
+        from engine import Battle, load_rules  # type: ignore
+        rules = load_rules()
+    except Exception:
+        return stage, []
+    out = json.loads(json.dumps(stage, ensure_ascii=False))
+    panel = out.setdefault("enemy_panel", {})
+    obs_by_race = {str(u.get("raceId")): u for u in log_obs.get("units") or []
+                   if isinstance(u, dict) and u.get("raceId") is not None}
+    obs_by_name = {str(u.get("name") or ""): u for u in log_obs.get("units") or []
+                   if isinstance(u, dict) and u.get("name")}
+    try:
+        enemy = [(int(e["cell"]), str(e["sid"])) for e in out.get("enemy") or []]
+        if not enemy:
+            return stage, []
+    except Exception:
+        return stage, []
+
+    targets: dict[str, float] = {}
+    for cell, sid in enemy:
+        unit_spec = next((x for x in enemy_units if str(x.get("sid")) == sid), None)
+        if unit_spec is None:
+            continue
+        obs = None
+        if unit_spec.get("raceId") is not None:
+            obs = obs_by_race.get(str(unit_spec["raceId"]))
+        if obs is None and unit_spec.get("name"):
+            obs = obs_by_name.get(str(unit_spec["name"]))
+        if obs is None or obs.get("maxHp") is None:
+            continue
+        try:
+            targets[sid] = float(obs["maxHp"])
+        except (TypeError, ValueError):
+            continue
+    if not targets:
+        return stage, []
+
+    def measure(st: dict[str, Any]) -> dict[str, float]:
+        b = Battle(rules, st, [], enemy, max_rounds=1, seed=1, policy="column")
+        b._assign_dragon_lord_authority()
+        for u in b.units:
+            b._fire("battle_start", u)
+        return {str(u.sid): float(u.max_hp) for u in b.units if u.side == "B"}
+
+    before_life = {sid: panel.get(sid, {}).get("life") for sid in targets
+                   if isinstance(panel.get(sid), dict)}
+    for _ in range(4):
+        cur_pred = measure(out)
+        probe = json.loads(json.dumps(out, ensure_ascii=False))
+        probe_panel = probe.setdefault("enemy_panel", {})
+        delta_life = 100000.0
+        for sid in targets:
+            if isinstance(probe_panel.get(sid), dict) and probe_panel[sid].get("life") is not None:
+                probe_panel[sid]["life"] = float(probe_panel[sid]["life"]) + delta_life
+        probe_pred = measure(probe)
+        changed = False
+        for sid, actual in targets.items():
+            if sid not in cur_pred or sid not in probe_pred:
+                continue
+            if not isinstance(panel.get(sid), dict) or panel[sid].get("life") is None:
+                continue
+            cur_life = float(panel[sid]["life"])
+            if abs(cur_pred[sid] - actual) <= max(1.0, actual * 0.0005):
+                continue
+            slope = (probe_pred[sid] - cur_pred[sid]) / delta_life
+            if slope <= 1e-9:
+                continue
+            new_life = cur_life + (actual - cur_pred[sid]) / slope
+            if new_life <= 0:
+                continue
+            new_int = int(round(new_life))
+            if new_int != int(cur_life):
+                panel[sid]["life"] = new_int
+                changed = True
+        if not changed:
+            break
+    diffs: list[dict[str, Any]] = []
+    for sid, actual in targets.items():
+        old = before_life.get(sid)
+        cur = panel.get(sid, {}).get("life")
+        if old is not None and cur is not None and int(old) != int(cur):
+            diffs.append({
+                "sid": sid, "field": "enemy_panel.life",
+                "before": old, "after": cur,
+                "source": "server_br.or.team[1] maxHp 经引擎 battle_start 线性反推前面板",
+            })
+    if diffs:
+        out.setdefault("calibrationDiffs", []).extend(diffs)
+    return out, diffs
+
+
 def find_existing_stage(stage_id: str, explicit: str | None) -> str | None:
     if explicit:
         if not os.path.exists(explicit):
@@ -723,6 +828,9 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     else:
         stage, calibration_diffs = build_stage_draft(stage_id, ctx, enemy_units, log_obs, own_obs, log_br=br)
         stage_source = "server-log-draft"
+    if enemy_units and log_obs.get("found"):
+        stage, life_diffs = align_enemy_panel_life_with_battle_start(stage, log_obs, enemy_units)
+        calibration_diffs.extend(life_diffs)
     stage.setdefault("id", stage_id)
     stage_out = assert_outside_repo(
         args.stage_out or os.path.join(os.path.dirname(out_path), f"{stage_id}.stage.json"),

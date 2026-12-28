@@ -1172,7 +1172,7 @@ def test_direct_challenge_failure_triggers_local_calibration():
             log_dir = os.path.join(td, "battlelogs")
             rc = mod.main([
                 "--op", "challenge", "--apply", "--user-said", "继续挑战",
-                "--out", out_path, "--battle-log-dir", log_dir,
+                "--out", out_path, "--battle-log-dir", log_dir, "--fallback-mode", "sync",
             ])
             assert rc == 0, rc
             doc = json.load(open(out_path, encoding="utf-8"))
@@ -1193,6 +1193,74 @@ def test_direct_challenge_failure_triggers_local_calibration():
         mod.build_js, mod.build_enemy_team_js = old_build_js, old_enemy_js
         mod.load_api_module, mod.run_direct_failure_fallback = old_api, old_fallback
     print("  ok  直接单次挑战失败自动落盘日志并调用本地模拟校准")
+
+
+def test_direct_challenge_failure_background_fallback_exits_fast():
+    import json
+    import tempfile
+    mod = load_mod()
+    br = {
+        "bi": 987655, "win": 1,
+        "or": {"team": [
+            {"players": [{"cts": [{"id": 1, "raceId": 318832, "name": "[灵初]极睿知渊·哆啦",
+                                    "maxHp": 4485486, "hp": 4485486, "vigour": 130, "x": 0, "y": 0}]}]},
+            {"players": [{"cts": [{"id": 2, "raceId": 33236, "name": "[灵初]终愿希望·夏因",
+                                    "maxHp": 3957285, "hp": 3957285, "vigour": 100, "x": 1, "y": 0}]}]},
+        ]},
+        "fr": [{"rl": [{"csn": 1}, {"csn": 2}]}],
+    }
+    state = {
+        "curm": 6, "curn": 46, "ps": [5, 2, 0, 0, 0, 0, 0],
+        "nodePassStates": {"m6": {"total": 7, "passed": 1}},
+        "mapNodes": {"m6": [True, False, False, False, False, False, False]},
+    }
+    class FakeClient:
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+        def eval(self, spec):
+            if isinstance(spec, dict) and spec.get("enemyTeamQuery"):
+                return {"ok": True, "teamId": 33263, "pose": []}
+            return {
+                "ok": True, "applied": True, "payload": spec["action"]["payload"],
+                "before": dict(state), "after": dict(state),
+                "response": {"r": -6, "br": br}, "errors": [],
+            }
+    class FakeApi:
+        @staticmethod
+        def AQLibClient(**kwargs):
+            return FakeClient()
+    seen = {}
+    def fake_start(result_path, paths, *, enemy_team_path=None, battle_log_path=None):
+        seen["result"] = json.load(open(result_path, encoding="utf-8"))
+        seen["paths"] = paths
+        return {"triggered": True, "status": "running", "mode": "background",
+                "pid": 4242, "out": paths["fallbackOut"], "stagePath": paths["fallbackStage"]}
+    old_build_js, old_enemy_js = mod.build_js, mod.build_enemy_team_js
+    old_api, old_start, old_sync = mod.load_api_module, mod.start_direct_failure_fallback, mod.run_direct_failure_fallback
+    mod.build_js = lambda action, apply, wait: {"directBattle": True, "action": action, "apply": apply}
+    mod.build_enemy_team_js = lambda tid: {"enemyTeamQuery": tid}
+    mod.load_api_module = lambda: FakeApi
+    mod.start_direct_failure_fallback = fake_start
+    mod.run_direct_failure_fallback = lambda *a, **k: (_ for _ in ()).throw(AssertionError("默认不应阻塞同步回退"))
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out_path = os.path.join(td, "aoqi-newbietraining-m6n46l3.json")
+            rc = mod.main([
+                "--op", "challenge", "--apply", "--user-said", "继续挑战",
+                "--out", out_path,
+            ])
+            assert rc == 0, rc
+            doc = json.load(open(out_path, encoding="utf-8"))
+            assert doc["battleLost"] is True and doc["stopReason"] == "battle-lost"
+            assert doc["fallback"]["triggered"] is True and doc["fallback"]["status"] == "running"
+            assert doc["fallback"]["mode"] == "background" and doc["fallback"]["pid"] == 4242
+            assert seen["result"]["stopReason"] == "battle-lost" and seen["result"]["fallback"]["status"] == "pending"
+    finally:
+        mod.build_js, mod.build_enemy_team_js = old_build_js, old_enemy_js
+        mod.load_api_module, mod.start_direct_failure_fallback, mod.run_direct_failure_fallback = old_api, old_start, old_sync
+    print("  ok  默认后台回退启动后立即退出")
 
 
 def main():
@@ -1219,6 +1287,7 @@ def main():
     test_enemy_team_resolution_and_js()
     test_auto_challenge_battle_log_dir_and_stop_context()
     test_direct_challenge_failure_triggers_local_calibration()
+    test_direct_challenge_failure_background_fallback_exits_fast()
     print("aoqi-newbietraining tests passed")
 
 

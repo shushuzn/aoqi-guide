@@ -315,9 +315,9 @@ def main() -> int:
         tank(u)
     order = []
     orig_take = bb._take_turn
-    def rec_take(u):
+    def rec_take(u, *args, **kwargs):
         order.append(u.side)
-        return orig_take(u)
+        return orig_take(u, *args, **kwargs)
     bb._take_turn = rec_take
     bb.run()
     check("cycle_first_side=B: 每回合先由敌方主行动再轮到己方",

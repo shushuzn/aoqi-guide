@@ -27,7 +27,9 @@ python3 sim/solve.py --astrolabe-file astrolabe.json --effects-file effects.json
 python3 sim/solve.py --stargod-file stargods.json --astrolabe-file astrolabe.json \
     --effects-file effects.json --stargod-search --astrolabe-search \
     --joint-max-rounds 2 --joint-eval-budget 1600   # 星神+星轨交替联合搜索（两开关同时开启时自动启用）
-python3 sim/solve.py --battle-seeds 1,2,3 --seed-top-k 3   # 最终候选多 seed 复评（默认关闭）
+python3 sim/solve.py --battle-seeds 1,2,3 --seed-top-k 3   # 最终候选多 seed 复评（默认关闭，--seed-jobs N 并行）
+python3 sim/confirm.py --stages wanhua1 --lineup-file lineups.json --battle-seeds 1,2,3 --jobs 4   # 多 seed 并行确认
+python3 sim/replay_gate.py --battle-log log.json --stage-file stage.json --lineup-file lineup.json --panel-file panels.json   # 战报回放门禁
 python3 tests/test_sim.py         # 自测：模型文件完整性 + 引擎断言 + 求解器断言
 ```
 
@@ -43,8 +45,16 @@ sim/
 ├── loadout.py            # 星轨（天迹星轮）与元魂等阶配置输出；星轨闪耀选择搜索空间/方案/审计
 ├── models/<sid>.json     # 每只精灵一份模型：整段技能原文 + 可执行模型
 ├── stages/wen1.json      # 关卡：敌阵站位、己阵候选池与默认阵、面板覆盖
+├── confirm.py            # 多关本地确认门禁、多 seed 复评与 --jobs 并行
+├── replay_gate.py        # 服务端战报回放门禁（初始气势/契约复生/进场生命/主行动序列）
 └── solve.py              # 布阵求解器：平台感知爬山 + 迭代局部搜索（候选池可外部传入）
 ```
+
+## 战报回放门禁与多 seed 并行
+
+- `engine.Battle.action_trace` 只记录每次主行动的 `round/side/cell/sid/name/kind`，额外连击/通灵/连携不写入主行动序列。
+- `replay_gate.py` 用真实服务端战报检查：初始气势与关卡配置一致（己方必须显式写入 `own_initial_vigour`）、模型无条件复生与契约精灵携带关系一致、引擎 `battle_start` 后进场 `maxHp` 与日志一致（默认 2% 容差）、至少一个给定 seed 复现真实胜负且前 3 个主行动一致；退出码 0/2/1。
+- `confirm.py --battle-seeds ... --jobs N` 在单进程内用 fork 进程池按 seed 并行计算，与顺序结果一致；`solve.py --battle-seeds ... --seed-jobs N` 对最终候选多 seed 复评并行。
 
 回归测试统一放在顶层 `tests/`，与 `sim/`、`scripts/` 分离。
 

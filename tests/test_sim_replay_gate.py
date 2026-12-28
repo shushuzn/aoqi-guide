@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""战报回放门禁回归：`python3 tests/test_sim_replay_gate.py`。"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import sys
+import tempfile
+
+from sim_test_common import SIM_DIR, check, finish
+
+sys.path.insert(0, SIM_DIR)
+import replay_gate as rg  # noqa: E402
+from engine import Battle, load_rules  # noqa: E402
+
+SID = "317791"
+STATS = {"life": 1000000, "pa": 100000, "pd": 100000,
+         "ma": 100000, "md": 100000, "speed": 1000}
+
+
+def make_stage():
+    return {
+        "id": "replay-gate-test",
+        "name": "replay-gate-test",
+        "modes": [],
+        "enemy": [{"cell": 0, "sid": SID}],
+        "enemy_panel": {SID: {**STATS, "life": 1000}},
+        "own_initial_vigour": {SID: 100},
+        "enemy_initial_vigour": {SID: 100},
+        "enemy_flags": {},
+        "rule": {},
+    }
+
+
+def make_log_from_sim(stage, panels):
+    rules = load_rules()
+    st = copy.deepcopy(stage)
+    st["own_panel"] = copy.deepcopy(panels)
+    b = Battle(rules, st, [(0, SID)], [(0, SID)], max_rounds=3, seed=1, policy="column")
+    b._assign_dragon_lord_authority()
+    for u in b.units:
+        b._fire("battle_start", u)
+    own_max = [u.max_hp for u in b.by_side["A"]][0]
+    enemy_max = [u.max_hp for u in b.by_side["B"]][0]
+    # 重新构造一场同 seed 对战并记录主行动 trace
+    b2 = Battle(rules, copy.deepcopy(st), [(0, SID)], [(0, SID)], max_rounds=30, seed=1, policy="column")
+    res = b2.run()
+    model = rg.load_json(os.path.join(SIM_DIR, "models", f"{SID}.json"))
+    name = model.get("name")
+    race = model.get("raceId")
+    br = {
+        "bi": 123456,
+        "win": 0 if res["winner"] == "A" else 1,
+        "or": {"team": [
+            {"players": [{"cts": [{"id": 151, "raceId": race, "name": name, "x": 0, "y": 0,
+                                    "maxHp": own_max, "hp": own_max, "vigour": 100}]}]},
+            {"players": [{"cts": [{"id": 25, "raceId": race, "name": name, "x": 0, "y": 0,
+                                    "maxHp": enemy_max, "hp": enemy_max, "vigour": 100}]}]},
+        ]},
+        "fr": [{"rl": []}],
+    }
+    # 按引擎主行动 trace 造服务端 rl；同一 pr 每方只保留第一次主行动
+    rl = []
+    seen = set()
+    for i, a in enumerate(b2.action_trace):
+        cti = 0 if a["side"] == "A" else 1
+        key = (a["round"], cti)
+        if key in seen:
+            continue
+        seen.add(key)
+        uid = 151 if cti == 0 else 25
+        rl.append({
+            "pr": len(seen), "cti": cti, "cci": uid,
+            "si": 206491 if a["kind"] == "super" else 106472,
+        })
+        if len(rl) >= 6:
+            break
+    br["fr"][0]["rl"] = rl
+    log = {"schema": "aoqi-server-battlelog/1", "raw": br}
+    return log, res, b2.action_trace
+
+
+def test_extract_actions_and_vigour():
+    br = {
+        "or": {"team": [
+            {"players": [{"cts": [{"id": 10, "x": 1, "y": 0, "vigour": 130, "maxHp": 100}]}]},
+            {"players": [{"cts": [{"id": 20, "x": 2, "y": 1, "vigour": 80, "maxHp": 200}]}]},
+        ]},
+        "fr": [{"rl": [
+            {"pr": 1, "cti": 0, "cci": 10, "si": 206491},
+            {"pr": 1, "cti": 0, "cci": 10, "si": 106472},
+            {"pr": 1, "cti": 1, "cci": 20, "si": 106472},
+        ]}],
+    }
+    actions = rg.extract_main_actions(br)
+    check("动作提取: 每方每 pr 只取首个主行动并映射站位/普超",
+          len(actions) == 2 and actions[0]["cell"] == 1 and actions[0]["kind"] == "super"
+          and actions[1]["cell"] == 5 and actions[1]["kind"] == "normal", str(actions))
+    own = rg.extract_team_obs(br, 0)
+    enemy = rg.extract_team_obs(br, 1)
+    stage = {"own_initial_vigour": {}, "enemy": [{"cell": 5, "sid": "20"}],
+             "enemy_initial_vigour": {}, "enemy_flags": {}}
+    mis, _ = rg.check_initial_vigour(stage, own, enemy, [(1, "10")])
+    fields = {(m["field"], m["sid"], m["stage"]) for m in mis}
+    check("初始气势: 己方缺显式条目与敌方<100无回气储备均报错",
+          ("own_initial_vigour", "10", None) in fields
+          and ("enemy_initial_vigour", "20", None) in fields, str(mis))
+    stage["own_initial_vigour"] = {"10": 130}
+    stage["enemy_initial_vigour"] = {"20": 80}
+    mis2, _ = rg.check_initial_vigour(stage, own, enemy, [(1, "10")])
+    check("初始气势: 显式匹配通过", mis2 == [], str(mis2))
+
+
+def test_contract_revive_audit():
+    with tempfile.TemporaryDirectory() as td:
+        model = {
+            "sid": "100", "name": "带契约复生测试",
+            "revives": [{"pct": 1.0}],
+            "triggers": [{"on": "battle_start", "do": [
+                {"op": "grant_revive", "sid": "200", "times": 1}]}],
+        }
+        with open(os.path.join(td, "100.json"), "w", encoding="utf-8") as f:
+            json.dump(model, f, ensure_ascii=False)
+        issues = rg.audit_contract_revive([(0, "100")], td)
+        check("契约复生: 未带契约目标时无条件 revives 被拦截",
+              len(issues) == 1 and issues[0]["missingContracts"] == ["200"], str(issues))
+        ok = rg.audit_contract_revive([(0, "100"), (1, "200")], td)
+        check("契约复生: 契约目标在阵时放行", ok == [], str(ok))
+
+
+def test_replay_gate_cli_roundtrip():
+    stage = make_stage()
+    panels = {SID: dict(STATS)}
+    log, res, trace = make_log_from_sim(stage, panels)
+    check("回放门禁夹具: 引擎产出主行动 trace", len(trace) > 0, str(trace))
+    with tempfile.TemporaryDirectory() as td:
+        stage_path = os.path.join(td, "stage.json")
+        log_path = os.path.join(td, "log.json")
+        panel_path = os.path.join(td, "panels.json")
+        out_path = os.path.join(td, "gate.json")
+        with open(stage_path, "w", encoding="utf-8") as f:
+            json.dump(stage, f)
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump(log, f)
+        with open(panel_path, "w", encoding="utf-8") as f:
+            json.dump(panels, f)
+        rc = rg.main([
+            "--battle-log", log_path, "--stage-file", stage_path,
+            "--panel-file", panel_path, "--seeds", "1",
+            "--max-rounds", "30", "--out", out_path, "--quiet",
+        ])
+        doc = json.load(open(out_path, encoding="utf-8"))
+        check("回放门禁: 与引擎同源战报通过四类核对",
+              rc == 0 and doc.get("ok") is True, str(doc))
+
+        # 初始气势缺项必须拦截
+        bad_stage = copy.deepcopy(stage)
+        bad_stage["own_initial_vigour"] = {}
+        with open(stage_path, "w", encoding="utf-8") as f:
+            json.dump(bad_stage, f)
+        rc2 = rg.main([
+            "--battle-log", log_path, "--stage-file", stage_path,
+            "--panel-file", panel_path, "--seeds", "1",
+            "--max-rounds", "30", "--out", out_path, "--quiet",
+        ])
+        doc2 = json.load(open(out_path, encoding="utf-8"))
+        check("回放门禁: 初始气势缺项返回 2 并列出 mismatch",
+              rc2 == 2 and doc2.get("ok") is False
+              and any(m.get("field") == "own_initial_vigour"
+                      for m in doc2["checks"]["initialVigour"]["mismatches"]), str(doc2))
+
+
+def test_compare_trace():
+    real = [{"side": "A", "cell": 0, "kind": "super"},
+            {"side": "B", "cell": 0, "kind": "normal"},
+            {"side": "A", "cell": 1, "kind": "normal"}]
+    same = rg.compare_trace(real, [dict(x) for x in real])
+    check("trace 对比: 前3主行动一致通过", same["passed"] and same["matchedPrefix"] == 3, str(same))
+    drift = rg.compare_trace(real, [real[0], {"side": "B", "cell": 0, "kind": "super"}])
+    check("trace 对比: 类型漂移在第三项前即失败", not drift["passed"], str(drift))
+
+
+def main() -> int:
+    test_extract_actions_and_vigour()
+    test_contract_revive_audit()
+    test_replay_gate_cli_roundtrip()
+    test_compare_trace()
+    print("sim replay_gate tests passed")
+    return finish()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

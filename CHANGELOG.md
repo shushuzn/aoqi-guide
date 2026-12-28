@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 逐梦之途挑战闭环工程化：`scripts/aoqi-newbietraining.py` 新增 `--fallback-mode background|sync|none`（默认 background，战败落盘后立即退出，后台启动回退并输出 `[progress +Xs]`）；新增单命令闭环 `scripts/aoqi-newbietraining-loop.py`，复用同一 `AQLibClient` 会话完成挑战→失败落盘→校准→`sim/replay_gate.py` 回放门禁→带缓存求解→多 seed 并行确认→写阵回读→继续挑战，状态/日志写仓库外检查点，仅在无解/门禁或确认失败/缺数据/掉线/停服/凭据失效/用户中断时停止；`scripts/aoqi-newbietraining-fallback.py` 敌方生命校准改为按引擎 `battle_start` 线性反推面板，避免日志 `maxHp` 中的光环与生命倍率重复叠加。
 - 逐梦之途模拟校准：`sim/engine.py` 支持 `rule.cycle_first_side` 指定 `cycle` 模式每回合先后手，新增 `--policy column` 按服务端日志复现无特殊索敌单体攻击的同列最前优先与同列无目标随机；`sim/confirm.py` 增加 `--policy`；回退脚本生成/校准关卡时写入 `enemy_stargod_mode="official_max"`、从首个 `pr` 主行动推断 `rule.cycle_first_side`，求解默认传 `--policy column`；补齐引擎与回退测试、README 和技能参考文档。
 - 修正缺模型停止规则：逐梦之途挑战失败后的回退/求解遇到 `missingModels` 或面板缺失时不再作为停止理由；缺模型须按官方技能原文逐只整段补充建模、补测试并导出 `modeled-sids.json` 后重新求解，缺面板先补齐/刷新面板，直到通关或本地无解、掉线、停服、凭据失效、用户打断等硬阻塞；`scripts/check_data.py` 技能契约校验新增对应条款。
 - 修正逐梦之途失败规则：删除“不得自动重试或发送新的挑战请求”的停止表述，明确“挑战失败不得停止”——直接单次或 `auto-challenge` 战斗失败在自动落盘日志与本地模拟回退后，必须立即用背包内可上阵候选池（`bag=pack` 且非契约兽）求解、多 seed `sim/confirm.py` 确认、映射背包实例并回读阵型后继续下一次挑战，直到小关通关或本地无解、缺模型/面板、掉线、停服、凭据失效、用户打断等硬阻塞；`scripts/check_data.py` 技能契约校验新增对应强制条款。
@@ -30,6 +31,7 @@
 - 逐梦之途新增离线阵容候选算法（战力与属性克制打分、九槽位、可选召唤搭档 7 人阵），自动挑战支持按候选阵轮换重试、助力关 `1034_2_7` 自动实战，并修正同时带 `br` 与 `r`/`$` 的战斗回包胜负判定；新增挑战间隔节流与无 `br` 回包同阵重试，避免挑战过频时误轮换阵容；自动挑战每完成一小关、领奖或失败换阵输出带耗时进度并写入结果 `progress`，长任务必须分阶段汇报；新增 `set-formation` 阵型恢复入口；节点通关奖励 `PetOpen` / `PetGain` 等编号自动翻译为精灵名称与获取方式，预览与进度事件不再只输出裸编号；官方 `pet-evo-config` 目标名优先取图鉴字典全名；逐梦之途新增只读 `enemy-team` 查询，按敌方队伍 id 或关卡定位解析 `ConfigureFormation` 敌队与图鉴属性为 `pose` JSON，可直接接入离线阵容 `--enemy-team`；自动挑战新增 `--battle-log-dir` 保存每场服务端 `br` 并支持分段 `fr` 回合归一化，`battle-lost` 写入 `stopContext`；新增 `aoqi-newbietraining-fallback.py` 承接启发式失败后的本地模拟回退，缺失本地关卡时用敌队配置+服务端日志生成仓库外关卡草稿并校准可观测生命/起始气势，模型与账号面板齐全时调用 `sim/solve.py --stage-file` 求解（`solve.py`/`confirm.py` 支持仓库外 `--stage-file`）。
 
 ### 模拟与确认
+- 新增服务端战报回放门禁 `sim/replay_gate.py`（核对初始气势、契约复生、进场 `maxHp` 与结果/主行动序列，退出码 0/2/1）；`sim/engine.py` 新增 `Battle.action_trace` 记录主行动；`sim/confirm.py` 新增 `--battle-seeds/--jobs` 多 seed 单进程并行确认与 `seed_sweep` 字段，`sim/solve.py` 新增 `--seed-jobs` 并行多 seed 复评。
 - 战斗模拟引擎新增关卡级 `rule.turn_mode="cycle"`（每大回合双方各 1 个主行动单位按站位轮转，额外行动在本次主行动内结算）与 `own_initial_vigour` / `enemy_initial_vigour`（日志实际进场气势优先于星神开局加成，cycle 下按每个单位首次主行动判定普攻/超杀）；默认仍为 `all` 保持旧关卡行为。
 - 逐梦之途回退脚本按服务端战斗日志同时提取我方/敌方初始气势，并为生成的关卡草稿及校准草稿启用 `rule.turn_mode="cycle"`；模拟引擎校准改进无需用户单独下达改进命令（见 SKILL 硬约束）。
 - 战斗模拟接入固定种子概率掷骰、实际面板唯一来源、星神/星轨/元魂配置输出与审计。

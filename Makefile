@@ -43,6 +43,7 @@ test:
 	$(PYTHON) tests/test_aoqi_activity_config.py
 	$(PYTHON) tests/test_aoqi_newbietraining.py
 	$(PYTHON) tests/test_aoqi_newbietraining_fallback.py
+	$(PYTHON) tests/test_aoqi_newbietraining_loop.py
 	$(PYTHON) tests/test_aoqi_relation.py
 	$(PYTHON) tests/test_aoqi_pet_evo.py
 	$(PYTHON) tests/test_aoqi_pet_move.py
@@ -59,6 +60,7 @@ test:
 	$(PYTHON) tests/test_sim_models_b.py
 	$(PYTHON) tests/test_sim_models_c.py
 	$(PYTHON) tests/test_sim_confirm.py
+	$(PYTHON) tests/test_sim_replay_gate.py
 	$(PYTHON) tests/test_sim_search.py
 
 data-check:

@@ -30,9 +30,11 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import copy
 import glob
 import json
+import multiprocessing
 import os
 import re
 
@@ -351,6 +353,43 @@ def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: di
     return res, battle
 
 
+def parse_battle_seeds(text: str | None, fallback_seed: int) -> list[int]:
+    """解析 --battle-seeds；未提供时沿用单个 --battle-seed。"""
+    if not text:
+        return [int(fallback_seed)]
+    out: list[int] = []
+    for part in str(text).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        val = int(part)
+        if val not in out:
+            out.append(val)
+    if not out:
+        raise SystemExit("--battle-seeds 至少需要一个整数种子")
+    return out
+
+
+def _seed_eval_worker(payload: dict) -> dict:
+    """供多进程池调用的单 seed 评估入口（数据均为可序列化普通对象）。"""
+    res, _battle = evaluate(
+        payload["stage"], payload["lineup"], payload["panels"], payload["flags"],
+        payload["rules"], payload["max_rounds"], stargods=payload.get("stargods"),
+        effects=payload.get("effects"), seed=payload["seed"], policy=payload["policy"],
+    )
+    return {
+        "seed": payload["seed"],
+        "cleared": res.get("winner") == "A",
+        "survive_a": int(res.get("survive_a", 0) or 0),
+        "alive_a": res.get("alive_a"),
+        "alive_b": res.get("alive_b"),
+        "rounds": res.get("rounds"),
+        "heart": res.get("heart"),
+        "a_hp_frac": res.get("a_hp_frac"),
+        "winner": res.get("winner"),
+    }
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="多关挑战本地确认门禁")
     ap.add_argument("--stages", default=None, help="逗号分隔关卡 id，默认发现 sim/stages/wanhua*.json")
@@ -375,12 +414,18 @@ def main(argv=None) -> int:
     ap.add_argument("--lineup", default=None, help="所有关卡共用同一布阵：'0:sid,1:sid,...'")
     ap.add_argument("--threshold", type=int, default=None, help="累计[龙之力]门槛，默认读关卡 rule.pass_survive_num")
     ap.add_argument("--battle-seed", type=int, default=1, help="战斗概率掷骰种子（同种子可复现）")
+    ap.add_argument("--battle-seeds", default=None,
+                    help="逗号分隔多个战斗种子（如 1,2,3,4）；一次性在同进程/进程池全部确认")
+    ap.add_argument("--jobs", type=int, default=0,
+                    help="多 seed 并行进程数（默认 min(4,种子数)，1=顺序）")
     ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul", "random", "column"],
                     help="目标选择策略；column 按服务端日志口径优先同列最前、同列无目标随机")
     ap.add_argument("--max-rounds", type=int, default=30)
     ap.add_argument("--out", default=None, help="写出结构化确认结果 JSON（不要写进仓库）")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+    battle_seeds = parse_battle_seeds(args.battle_seeds, args.battle_seed)
+    n_jobs = max(1, min(int(args.jobs) if args.jobs and args.jobs > 0 else min(4, len(battle_seeds)), len(battle_seeds)))
 
     rules = load_rules()
     if args.stage_file:
@@ -454,28 +499,63 @@ def main(argv=None) -> int:
                 effects, astrolabe, ast_space, ast_plan,
                 sids={str(s) for _, s in lineups[sid]})
 
+    # 同一批种子一次性评估：多 seed 时用进程池并行；结果按 seed 保留供审计。
+    seed_results: dict[tuple[str, int], dict] = {}
+    tasks: list[dict] = []
+    task_meta: list[tuple[str, int]] = []
+    for sid in stage_ids:
+        stage_sg = stage_stargods.get(sid, stargods)
+        stage_eff = stage_effects.get(sid, effects)
+        for seed in battle_seeds:
+            task_meta.append((sid, seed))
+            tasks.append({
+                "stage": stages[sid], "lineup": lineups[sid], "panels": panels, "flags": flags,
+                "rules": rules, "max_rounds": args.max_rounds, "stargods": stage_sg,
+                "effects": stage_eff, "seed": seed, "policy": args.policy,
+            })
+    if len(tasks) == 1 or n_jobs <= 1:
+        for meta, payload in zip(task_meta, tasks):
+            seed_results[meta] = _seed_eval_worker(payload)
+    else:
+        try:
+            ctx = multiprocessing.get_context("fork")
+        except ValueError:
+            ctx = None
+        with concurrent.futures.ProcessPoolExecutor(max_workers=n_jobs, mp_context=ctx) as executor:
+            for meta, out in zip(task_meta, executor.map(_seed_eval_worker, tasks)):
+                seed_results[meta] = out
+
     rows = []
-    total_survive = 0
-    all_clear = True
     used_sids: set[str] = set()
+    per_seed_total = {seed: 0 for seed in battle_seeds}
+    all_clear = True
     for sid in stage_ids:
         lineup = lineups[sid]
         used_sids.update(x[1] for x in lineup)
         stage_sg = stage_stargods.get(sid, stargods)
         stage_ast = stage_astrolabe.get(sid, astrolabe)
-        stage_eff = stage_effects.get(sid, effects)
-        res, _battle = evaluate(stages[sid], lineup, panels, flags, rules, args.max_rounds,
-                                stargods=stage_sg, effects=stage_eff, seed=args.battle_seed,
-                                policy=args.policy)
-        survive = int(res.get("survive_a", 0))
-        total_survive += survive
-        cleared = res.get("winner") == "A"
+        per_stage = [seed_results[(sid, seed)] for seed in battle_seeds]
+        for item in per_stage:
+            per_seed_total[item["seed"]] += item["survive_a"]
+        res = per_stage[0]
+        survive = min(item["survive_a"] for item in per_stage)
+        cleared = all(item["cleared"] for item in per_stage)
         all_clear = all_clear and cleared
         enemy = [(e["cell"], e["sid"]) for e in stages[sid].get("enemy") or []]
         rows.append({"stage": sid, "cleared": cleared, "survive_a": survive,
                      "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
                      "rounds": res.get("rounds"), "heart": res.get("heart"),
                      "a_hp_frac": res.get("a_hp_frac"), "lineup": [[c, s] for c, s in lineup],
+                     "seed_sweep": {
+                         "seeds": list(battle_seeds),
+                         "count": len(per_stage),
+                         "clearedCount": sum(1 for x in per_stage if x["cleared"]),
+                         "winCount": sum(1 for x in per_stage if x["cleared"]),
+                         "clearedAll": cleared,
+                         "surviveMin": survive,
+                         "surviveBySeed": {str(x["seed"]): x["survive_a"] for x in per_stage},
+                         "results": per_stage,
+                     },
                      "star_gods": lineup_stargod_config(lineup, stage_sg),
                      "stargod_plan": (
                          {"used": True, "source": os.path.abspath(args.stargod_plan_file),
@@ -494,6 +574,7 @@ def main(argv=None) -> int:
             print(f"{sid}: {'过关' if cleared else '失败'} | 存活 {survive}/{len(lineup)} | "
                   f"{res.get('rounds')} 回合 | 心象 {res.get('heart')} | 己血 {res.get('a_hp_frac', 0):.0%}")
 
+    total_survive = min(per_seed_total.values()) if per_seed_total else 0
     clears_threshold = all_clear and total_survive >= threshold
     panel_gaps = {}
     for sid in sorted(used_sids):
@@ -507,6 +588,16 @@ def main(argv=None) -> int:
         "verdict": verdict,
         "confirmed": confirmed,
         "battle_seed": args.battle_seed,
+        "battle_seeds": list(battle_seeds),
+        "seed_jobs": n_jobs,
+        "seed_sweep": {
+            "enabled": len(battle_seeds) > 1,
+            "seeds": list(battle_seeds),
+            "count": len(battle_seeds),
+            "allStagesCleared": all_clear,
+            "surviveMin": total_survive,
+            "surviveBySeed": {str(k): v for k, v in per_seed_total.items()},
+        },
         "clears_threshold": clears_threshold,
         "all_stages_cleared": all_clear,
         "total_survive_a": total_survive,

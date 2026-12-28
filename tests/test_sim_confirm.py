@@ -649,6 +649,37 @@ def test_seed_sweep():
             raised = str(e)
         check("多 seed 复评: 拒绝非法 --battle-seeds", "--battle-seeds" in raised, raised)
 
+def test_confirm_multi_seed_parallel():
+    """confirm 多 seed 单进程并行：--jobs=2 与顺序执行结果一致并写入 seed_jobs。"""
+    import confirm as confirm_mod  # noqa: E402
+    pool = {"318877", "318792", "316429", "316740", "318875", "316481", "317791"}
+    spec_line = "0:318877,1:318792,2:316429,4:316740,5:318875,7:316481,8:317791"
+    with tempfile.TemporaryDirectory() as td:
+        own = os.path.join(td, "own.json")
+        with open(own, "w", encoding="utf-8") as f:
+            json.dump({"own_pool": sorted(pool)}, f)
+        outs = {}
+        for jobs in (1, 2):
+            out = os.path.join(td, f"confirm-j{jobs}.json")
+            rc = confirm_mod.main([
+                "--stages", "wanhua1", "--own-file", own, "--lineup", spec_line,
+                "--battle-seeds", "1,2", "--jobs", str(jobs), "--max-rounds", "2",
+                "--out", out, "--quiet",
+            ])
+            outs[jobs] = (rc, json.load(open(out, encoding="utf-8")))
+        rc1, d1 = outs[1]
+        rc2, d2 = outs[2]
+        s1 = d1["stages"][0]["seed_sweep"]
+        s2 = d2["stages"][0]["seed_sweep"]
+        check("多 seed 并行: --jobs=2 与顺序结果一致",
+              rc1 == rc2 and d2.get("seed_jobs") == 2 and d1.get("seed_jobs") == 1
+              and s1["clearedCount"] == s2["clearedCount"]
+              and s1["winCount"] == s2["winCount"]
+              and s1["surviveBySeed"] == s2["surviveBySeed"]
+              and [r["seed"] for r in s2["results"]] == [1, 2],
+              str((s1, s2)))
+
+
 def test_verdict_threshold():
     """solve 胜负判定与 confirm 存活门槛对齐：单结果与多 seed 均需 winner=A 且存活达标。"""
     from solve import solution_verdict, summarize_seed_sweep
@@ -722,6 +753,7 @@ def main() -> int:
     test_loadout_and_chance_stats()
     test_seeded_chance_rolls()
     test_seed_sweep()
+    test_confirm_multi_seed_parallel()
     test_verdict_threshold()
     return finish()
 

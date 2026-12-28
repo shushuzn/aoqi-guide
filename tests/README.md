@@ -36,7 +36,8 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
 | `tests/test_aoqi_monthly_welfare.py` | 月福利中心商店预览、兑换门禁与回读 |
 | `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、离线阵容候选与直接单次失败自动回退 |
-| `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准与缺数据拦截 |
+| `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
+| `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、单浏览器会话复用、求解缓存与门禁硬停 |
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
 | `tests/test_aoqi_pet_evo.py` | 精灵进化接口与官方进化配置校验 |
 | `tests/test_aoqi_pet_move.py` | 仓库取回背包、满包阻断与写后回读 |
@@ -70,10 +71,11 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_sim.py` | sim 核心规则、关卡规则、求解器与基础引擎 |
-| `tests/test_sim_confirm.py` | sim 本地确认门禁、统计与多 seed 胜负判定 |
+| `tests/test_sim_confirm.py` | sim 本地确认门禁、统计、多 seed 胜负判定与并行 `--jobs` 一致性 |
 | `tests/test_sim_models_a.py` | sim 精灵模型回归 A（批次 1-8） |
 | `tests/test_sim_models_b.py` | sim 精灵模型回归 B（批次 9-19） |
 | `tests/test_sim_models_c.py` | sim 精灵模型回归 C（批次 20 及后续） |
+| `tests/test_sim_replay_gate.py` | 服务端战报回放门禁：初始气势、契约复生、进场生命与主行动序列核对 |
 | `tests/test_sim_search.py` | sim 星神、星轨/星盘与联携配置搜索 |
 
 ### 工程门禁

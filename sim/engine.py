@@ -252,6 +252,7 @@ class Battle:
         self.chance_rolls = {"crit": [0, 0], "dodge": [0, 0], "block": [0, 0]}
         self.round = 0
         self.logs: list[str] = []
+        self.action_trace: list[dict] = []
         self.units: list[Unit] = []
         self.attr_override = attr_override or {}
         self._uid = 0
@@ -2245,7 +2246,7 @@ class Battle:
         self.turn_cursor[side] = cur
         return None
 
-    def _take_turn(self, u: Unit) -> None:
+    def _take_turn(self, u: Unit, main: bool = False) -> None:
         if not u.alive:
             return
         if u.stun > 0:
@@ -2265,6 +2266,11 @@ class Battle:
             u.flags["超杀封印"] -= 1   # [超杀封印]：本次出手只能释放普攻
             self._log(f"R{self.round} {u.name}[{u.side}] [超杀封印] 改为释放普攻")
             kind = "normal"
+        if main:
+            self.action_trace.append({
+                "round": self.round, "side": u.side, "cell": u.cell,
+                "sid": u.sid, "name": u.name, "kind": kind,
+            })
         reserved = False
         if u.flags.get("连携储备", 0) > 0:   # [连携储备]：下 1 次出手后，获得[连携]
             u.flags["连携储备"] -= 1
@@ -2700,7 +2706,7 @@ class Battle:
                     if u is None:
                         continue
                     u.used["_main_turns"] = u.used.get("_main_turns", 0) + 1
-                    self._take_turn(u)
+                    self._take_turn(u, main=True)
                     if self._over():
                         break
             else:
@@ -2715,7 +2721,7 @@ class Battle:
                         u = queues[sd][idx]
                         if not u.alive:
                             continue
-                        self._take_turn(u)
+                        self._take_turn(u, main=True)
                         if self._over():
                             break
                     if self._over():

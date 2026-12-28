@@ -227,6 +227,49 @@ def test_cli_no_solve_and_missing_model_status():
     print("  ok  CLI 无求解模式、门禁与缺失模型拦截")
 
 
+def test_enemy_life_alignment_accounts_battle_start():
+    """日志 maxHp 已含进场光环时，校准不能直接把光环写进 enemy_panel.life 再叠一次。"""
+    import sys
+    sim_dir = os.path.join(ROOT, "sim")
+    if sim_dir not in sys.path:
+        sys.path.insert(0, sim_dir)
+    from engine import Battle, load_rules
+    mod = load_mod()
+    stage = {
+        "id": "align-test", "name": "align-test", "modes": [], "rule": {},
+        "enemy": [{"cell": 0, "sid": "317791"}, {"cell": 1, "sid": "311295"}],
+        "enemy_panel": {
+            "317791": {"life": 100000, "pa": 1000, "pd": 1000, "ma": 1000, "md": 1000, "speed": 100},
+            "311295": {"life": 200000, "pa": 1000, "pd": 1000, "ma": 1000, "md": 1000, "speed": 90},
+        },
+    }
+    rules = load_rules()
+    b = Battle(rules, stage, [], [(0, "317791"), (1, "311295")], max_rounds=1)
+    b._assign_dragon_lord_authority()
+    for u in b.units:
+        b._fire("battle_start", u)
+    full = {u.sid: u.max_hp for u in b.units}
+    # 模拟旧行为：calibrate_existing_stage 把战后 maxHp 直接写进 enemy_panel（多写了一次光环）
+    dirty = json.loads(json.dumps(stage, ensure_ascii=False))
+    for sid, hp in full.items():
+        dirty["enemy_panel"][sid]["life"] = hp
+    m317 = json.load(open(os.path.join(sim_dir, "models", "317791.json"), encoding="utf-8"))
+    m311 = json.load(open(os.path.join(sim_dir, "models", "311295.json"), encoding="utf-8"))
+    enemy_units = [
+        {"slot": 1, "sid": "317791", "raceId": m317.get("raceId"), "name": m317.get("name")},
+        {"slot": 2, "sid": "311295", "raceId": m311.get("raceId"), "name": m311.get("name")},
+    ]
+    log_obs = {"found": True, "units": [
+        {"cell": 0, "raceId": m317.get("raceId"), "name": m317.get("name"), "maxHp": full["317791"]},
+        {"cell": 1, "raceId": m311.get("raceId"), "name": m311.get("name"), "maxHp": full["311295"]},
+    ]}
+    fixed, diffs = mod.align_enemy_panel_life_with_battle_start(dirty, log_obs, enemy_units)
+    if not (diffs and fixed["enemy_panel"]["317791"]["life"] == 100000
+            and fixed["enemy_panel"]["311295"]["life"] == 200000):
+        raise AssertionError((diffs, fixed["enemy_panel"]))
+    print("  ok  敌方面板生命按 battle_start 后 max_hp 反推校准（不重复叠加光环）")
+
+
 def test_challenge_normalizes_fr_list_rounds():
     path = os.path.join(ROOT, "scripts", "aoqi-challenge.py")
     spec = importlib.util.spec_from_file_location("aoqi_challenge_for_fallback_test", path)
@@ -243,6 +286,7 @@ def main():
     test_stage_draft_includes_log_only_enemy()
     test_calibrate_existing_stage_and_validation()
     test_cli_no_solve_and_missing_model_status()
+    test_enemy_life_alignment_accounts_battle_start()
     test_challenge_normalizes_fr_list_rounds()
     print("aoqi-newbietraining-fallback tests passed")
 

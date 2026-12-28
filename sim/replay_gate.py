@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""服务端战报回放门禁：真实挑战后、再次求解/开战前核对本地模拟口径。
+
+核对四类事实：
+1. 初始气势：服务端 br 双方 cts[].vigour 与关卡 own_initial_vigour / enemy_initial_vigour 一致；
+2. 契约复生：未携带契约精灵时，模型不得保留无条件 revives；
+3. 进场生命：关卡面板经 battle_start 后的 maxHp 与服务端 br 的 maxHp 一致（容差 2%）；
+4. 结果与主行动序列：在给定 seed 集合中，至少一个 seed 复现真实胜负且前 3 个主行动
+   （阵营/站位/普攻或超杀）一致；否则说明模型或关卡口径仍与实战不一致。
+
+退出码：0=门禁通过；2=存在不一致；1=输入错误。
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+REPO = os.path.dirname(HERE)
+
+from engine import Battle, load_rules  # noqa: E402
+
+
+def load_json(path: str):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def extract_raw_br(log_doc) -> dict:
+    if isinstance(log_doc, dict):
+        if isinstance(log_doc.get("raw"), dict):
+            return log_doc["raw"]
+        if isinstance(log_doc.get("br"), dict):
+            return log_doc["br"]
+        if "or" in log_doc or "fr" in log_doc:
+            return log_doc
+    raise ValueError("战斗日志缺少 raw/br 战斗对象")
+
+
+def _cell_of(c: dict):
+    try:
+        x, y = int(c.get("x")), int(c.get("y"))
+        if 0 <= x <= 2 and 0 <= y <= 2:
+            return y * 3 + x
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def extract_team_obs(br: dict, team_index: int) -> list[dict]:
+    teams = ((br.get("or") or {}).get("team") or [])
+    if not isinstance(teams, list) or len(teams) <= team_index:
+        return []
+    out = []
+    team = teams[team_index] if isinstance(teams[team_index], dict) else {}
+    for player in team.get("players") or []:
+        for c in (player.get("cts") or []) if isinstance(player, dict) else []:
+            if not isinstance(c, dict):
+                continue
+            try:
+                vigour = int(c.get("vigour"))
+            except (TypeError, ValueError):
+                vigour = None
+            out.append({
+                "id": c.get("id"), "raceId": c.get("raceId"), "name": c.get("name") or "",
+                "cell": _cell_of(c), "maxHp": c.get("maxHp"), "hp": c.get("hp"),
+                "vigour": vigour,
+            })
+    return out
+
+
+def extract_main_actions(br: dict) -> list[dict]:
+    """从服务端 rl 动作流提取每个 pr 双方的首个主行动（忽略额外连击）。"""
+    id_to_cell = {}
+    for team_index in (0, 1):
+        for u in extract_team_obs(br, team_index):
+            if u.get("id") is not None:
+                id_to_cell[(team_index, u["id"])] = u.get("cell")
+    actions: list[dict] = []
+    seen: set[tuple] = set()
+    for seg in br.get("fr") or []:
+        if not isinstance(seg, dict):
+            continue
+        for a in seg.get("rl") or []:
+            if not isinstance(a, dict):
+                continue
+            cti = a.get("cti")
+            cci = a.get("cci")
+            si = a.get("si")
+            pr = a.get("pr")
+            if cti not in (0, 1) or cci is None or si is None or pr is None:
+                continue
+            key = (pr, cti)
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                is_super = int(str(si)[0]) == 2
+            except (TypeError, ValueError):
+                is_super = str(si).startswith("2")
+            actions.append({
+                "pr": pr, "side": "A" if cti == 0 else "B",
+                "cell": id_to_cell.get((cti, cci)), "uid": cci, "si": si,
+                "kind": "super" if is_super else "normal",
+            })
+    return actions
+
+
+def build_model_maps(models_dir: str) -> tuple[dict[str, str], dict[str, str]]:
+    by_name: dict[str, str] = {}
+    by_race: dict[str, str] = {}
+    ambiguous_names: set[str] = set()
+    for fn in sorted(os.listdir(models_dir)):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            md = load_json(os.path.join(models_dir, fn))
+        except Exception:
+            continue
+        sid = str(md.get("sid") or fn[:-5])
+        name = str(md.get("name") or "")
+        race = md.get("raceId")
+        if race is not None:
+            by_race.setdefault(str(race), sid)
+        if name:
+            if name in by_name and by_name[name] != sid:
+                ambiguous_names.add(name)
+            else:
+                by_name[name] = sid
+    for name in ambiguous_names:
+        by_name.pop(name, None)
+    return by_name, by_race
+
+
+def derive_lineup_from_log(br: dict, models_dir: str) -> list[tuple[int, str]]:
+    by_name, _ = build_model_maps(models_dir)
+    lineup: list[tuple[int, str]] = []
+    for u in extract_team_obs(br, 0):
+        sid = by_name.get(str(u.get("name") or ""))
+        if u.get("cell") is None or not sid:
+            raise ValueError(f"无法从日志解析己方精灵：cell={u.get('cell')} name={u.get('name')!r}")
+        lineup.append((int(u["cell"]), sid))
+    if not lineup:
+        raise ValueError("战斗日志中没有己方队伍")
+    return sorted(lineup)
+
+
+def check_initial_vigour(stage: dict, own_obs: list[dict], enemy_obs: list[dict],
+                         lineup: list[tuple[int, str]]) -> tuple[list[dict], list[dict]]:
+    mismatches: list[dict] = []
+    warnings: list[dict] = []
+    own_cell_sid = {int(c): str(s) for c, s in lineup}
+    for u in own_obs:
+        cell = u.get("cell")
+        sid = own_cell_sid.get(int(cell)) if cell is not None else None
+        if not sid or u.get("vigour") is None:
+            continue
+        actual = stage.get("own_initial_vigour") or {}
+        got = actual.get(str(sid))
+        if got is None or int(got) != int(u["vigour"]):
+            mismatches.append({
+                "field": "own_initial_vigour", "sid": str(sid), "cell": cell,
+                "stage": got, "log": int(u["vigour"]),
+            })
+    enemy_map = {int(e["cell"]): str(e["sid"]) for e in stage.get("enemy") or []}
+    explicit = stage.get("enemy_initial_vigour") or {}
+    flags = stage.get("enemy_flags") or {}
+    seen_cells: set[tuple] = set()
+    for u in enemy_obs:
+        cell = u.get("cell")
+        sid = enemy_map.get(int(cell)) if cell is not None else None
+        if not sid or u.get("vigour") is None:
+            continue
+        key = (int(cell), str(sid))
+        if key in seen_cells:
+            continue
+        seen_cells.add(key)
+        vig = int(u["vigour"])
+        got = explicit.get(str(sid))
+        flag_ok = vig >= 100 and int((flags.get(str(sid)) or {}).get("回气储备", 0) or 0) >= 1
+        if got is not None and int(got) != vig:
+            mismatches.append({
+                "field": "enemy_initial_vigour", "sid": str(sid), "cell": cell,
+                "stage": got, "log": vig,
+            })
+        elif got is None and vig < 100 and not flag_ok:
+            mismatches.append({
+                "field": "enemy_initial_vigour", "sid": str(sid), "cell": cell,
+                "stage": None, "log": vig,
+            })
+    return mismatches, warnings
+
+
+def audit_contract_revive(lineup: list[tuple[int, str]], models_dir: str) -> list[dict]:
+    """未携带契约精灵时，模型若有 revives 且由 grant_revive 触发对应契约 sid，判为模拟虚高。"""
+    lineup_sids = {str(sid) for _, sid in lineup}
+    issues: list[dict] = []
+    for _, sid in lineup:
+        path = os.path.join(models_dir, f"{sid}.json")
+        if not os.path.exists(path):
+            continue
+        md = load_json(path)
+        if not md.get("revives"):
+            continue
+        contract_targets: set[str] = set()
+        for trig in md.get("triggers") or []:
+            for op in (trig.get("do") or []) if isinstance(trig, dict) else []:
+                if isinstance(op, dict) and op.get("op") == "grant_revive" and op.get("sid") is not None:
+                    contract_targets.add(str(op["sid"]))
+        missing_contracts = sorted(contract_targets - lineup_sids)
+        if contract_targets and missing_contracts:
+            issues.append({
+                "sid": str(sid), "name": md.get("name"),
+                "reason": "模型带无条件 revives，但其 grant_revive 目标契约精灵不在本阵",
+                "contractTargets": sorted(contract_targets),
+                "missingContracts": missing_contracts,
+            })
+    return issues
+
+
+def check_max_hp(stage: dict, own_obs: list[dict], enemy_obs: list[dict],
+                 lineup: list[tuple[int, str]], panels: dict | None,
+                 stargods: dict | None, effects: dict | None,
+                 rules: dict, rel_tol: float = 0.02) -> list[dict]:
+    st = copy.deepcopy(stage)
+    if panels:
+        st["own_panel"] = panels
+    if stargods:
+        st["own_stargod"] = stargods
+    if effects:
+        st["own_effects"] = effects
+    enemy = [(e["cell"], e["sid"]) for e in st.get("enemy") or []]
+    battle = Battle(rules, st, list(lineup), enemy, max_rounds=1, seed=1, policy="column")
+    battle._assign_dragon_lord_authority()
+    for u in battle.units:
+        battle._fire("battle_start", u)
+    obs_by_side_cell = {
+        "A": {int(u["cell"]): u for u in own_obs if u.get("cell") is not None},
+        "B": {int(u["cell"]): u for u in enemy_obs if u.get("cell") is not None},
+    }
+    mismatches: list[dict] = []
+    for u in battle.units:
+        obs = obs_by_side_cell.get(u.side, {}).get(int(u.cell))
+        if not obs:
+            continue
+        try:
+            actual = float(obs.get("maxHp"))
+        except (TypeError, ValueError):
+            continue
+        if actual <= 0:
+            continue
+        diff = abs(float(u.max_hp) - actual)
+        if diff > max(1.0, actual * rel_tol):
+            mismatches.append({
+                "side": u.side, "cell": u.cell, "sid": u.sid,
+                "simulated": round(float(u.max_hp), 1), "log": round(actual, 1),
+                "diff": round(float(u.max_hp) - actual, 1),
+            })
+    return mismatches
+
+
+def compare_trace(real_actions: list[dict], sim_trace: list[dict]) -> dict:
+    limit = min(len(real_actions), 8)
+    matched = 0
+    for i in range(limit):
+        r = real_actions[i]
+        if i >= len(sim_trace):
+            break
+        s = sim_trace[i]
+        if (r.get("side") == s.get("side") and r.get("cell") == s.get("cell")
+                and r.get("kind") == s.get("kind")):
+            matched += 1
+        else:
+            break
+    required = min(len(real_actions), 3)
+    return {
+        "matchedPrefix": matched,
+        "requiredPrefix": required,
+        "totalReal": len(real_actions),
+        "passed": matched >= required and required > 0,
+        "realPrefix": real_actions[:limit],
+        "simPrefix": sim_trace[:limit],
+    }
+
+
+def simulate_seed(stage: dict, lineup, panels, stargods, effects, rules,
+                  seed: int, max_rounds: int, policy: str) -> tuple[dict, list[dict]]:
+    st = copy.deepcopy(stage)
+    if panels:
+        st["own_panel"] = panels
+    if stargods:
+        st["own_stargod"] = stargods
+    if effects:
+        st["own_effects"] = effects
+    enemy = [(e["cell"], e["sid"]) for e in st.get("enemy") or []]
+    battle = Battle(rules, st, list(lineup), enemy, max_rounds=max_rounds, seed=seed, policy=policy)
+    res = battle.score()
+    return res, list(battle.action_trace)
+
+
+def load_lineup_file(path: str, stage_id: str, br: dict, models_dir: str) -> list[tuple[int, str]]:
+    if not path:
+        return derive_lineup_from_log(br, models_dir)
+    doc = load_json(path)
+    raw = None
+    if isinstance(doc, dict):
+        if stage_id in doc:
+            raw = doc[stage_id]
+        elif "all" in doc:
+            raw = doc["all"]
+        elif "lineup" in doc:
+            raw = doc["lineup"]
+    else:
+        raw = doc
+    if raw is None:
+        raise ValueError(f"布阵文件里找不到关卡 {stage_id}（需要该键或 all）")
+    if isinstance(raw, str):
+        out = []
+        for part in raw.split(","):
+            if part.strip():
+                c, s = part.split(":", 1)
+                out.append((int(c), str(s).strip()))
+        return sorted(out)
+    out = [(int(x[0]), str(x[1])) for x in raw]
+    return sorted(out)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description="服务端战报回放门禁")
+    ap.add_argument("--battle-log", required=True, help="服务端战斗日志 JSON（仓库外）")
+    ap.add_argument("--stage-file", required=True, help="校准后的关卡文件（仓库外或 sim/stages）")
+    ap.add_argument("--lineup-file", help="当前布阵 JSON；省略时按日志己方名称解析")
+    ap.add_argument("--own-file", help="己方候选池（仅用于检查 sid 是否存在，可不传）")
+    ap.add_argument("--panel-file", help="己方实际面板 JSON")
+    ap.add_argument("--stargod-file", help="己方星神槽位 JSON")
+    ap.add_argument("--effects-file", help="己方非战斗外效果 JSON")
+    ap.add_argument("--seeds", default="1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16",
+                    help="待搜索/回放验证的 seed 列表")
+    ap.add_argument("--max-rounds", type=int, default=30)
+    ap.add_argument("--policy", default="column",
+                    choices=["kill", "threat", "soul", "random", "column"])
+    ap.add_argument("--max-hp-rel-tol", type=float, default=0.02)
+    ap.add_argument("--out", help="回放门禁结果 JSON（建议仓库外）")
+    ap.add_argument("--quiet", action="store_true")
+    return ap
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        log_doc = load_json(args.battle_log)
+        br = extract_raw_br(log_doc)
+        stage = load_json(args.stage_file)
+        stage_id = str(stage.get("id") or os.path.splitext(os.path.basename(args.stage_file))[0])
+        models_dir = os.path.join(HERE, "models")
+        lineup = load_lineup_file(args.lineup_file, stage_id, br, models_dir)
+        own_obs = extract_team_obs(br, 0)
+        enemy_obs = extract_team_obs(br, 1)
+        real_actions = extract_main_actions(br)
+        panels = load_json(args.panel_file) if args.panel_file else {}
+        stargods = load_json(args.stargod_file) if args.stargod_file else {}
+        effects = load_json(args.effects_file) if args.effects_file else {}
+        rules = load_rules()
+    except Exception as exc:
+        print(f"回放门禁输入错误：{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+
+    actual_winner = "A" if str(br.get("win")) in ("0", "A", "a") or br.get("win") == 0 else "B"
+    vig_mismatch, vig_warnings = check_initial_vigour(stage, own_obs, enemy_obs, lineup)
+    contract_issues = audit_contract_revive(lineup, models_dir)
+    hp_mismatch = check_max_hp(
+        stage, own_obs, enemy_obs, lineup, panels, stargods, effects, rules,
+        rel_tol=float(args.max_hp_rel_tol))
+    seeds: list[int] = []
+    for part in str(args.seeds).split(","):
+        if part.strip():
+            val = int(part.strip())
+            if val not in seeds:
+                seeds.append(val)
+    seed_rows = []
+    matched_seeds = []
+    for seed in seeds:
+        res, trace = simulate_seed(
+            stage, lineup, panels, stargods, effects, rules,
+            seed=seed, max_rounds=int(args.max_rounds), policy=args.policy)
+        trace_cmp = compare_trace(real_actions, trace)
+        outcome_ok = res.get("winner") == actual_winner
+        seed_rows.append({
+            "seed": seed, "winner": res.get("winner"), "aliveA": res.get("alive_a"),
+            "aliveB": res.get("alive_b"), "rounds": res.get("rounds"),
+            "outcomeMatches": outcome_ok, "trace": trace_cmp,
+        })
+        if outcome_ok and trace_cmp["passed"]:
+            matched_seeds.append(seed)
+    outcome_ok = bool(matched_seeds)
+    ok = (not vig_mismatch) and (not contract_issues) and (not hp_mismatch) and outcome_ok
+    summary = {
+        "schema": "aoqi-replay-gate/1",
+        "ok": ok,
+        "stageFile": os.path.abspath(args.stage_file),
+        "battleLog": os.path.abspath(args.battle_log),
+        "battleId": br.get("bi"),
+        "lineup": [[c, s] for c, s in lineup],
+        "checks": {
+            "initialVigour": {"ok": not vig_mismatch, "mismatches": vig_mismatch,
+                              "warnings": vig_warnings},
+            "contractRevive": {"ok": not contract_issues, "issues": contract_issues},
+            "maxHp": {"ok": not hp_mismatch, "mismatches": hp_mismatch,
+                      "relTol": float(args.max_hp_rel_tol)},
+            "outcomeReplay": {
+                "ok": outcome_ok, "actualWinner": actual_winner,
+                "matchedSeeds": matched_seeds, "seeds": seed_rows,
+                "realMainActions": real_actions[:16],
+            },
+        },
+    }
+    out_path = args.out
+    if out_path:
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(summary, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    if not args.quiet:
+        print(json.dumps({
+            "ok": ok, "battleId": br.get("bi"), "stage": stage_id,
+            "initialVigourMismatches": len(vig_mismatch),
+            "contractIssues": len(contract_issues),
+            "maxHpMismatches": len(hp_mismatch),
+            "actualWinner": actual_winner, "matchedSeeds": matched_seeds,
+            "out": os.path.abspath(out_path) if out_path else None,
+        }, ensure_ascii=False, indent=1))
+    return 0 if ok else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
