@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
-- `scripts/aoqi-activity.py` 新增回归豪礼 TAB3 抽皮肤接口包装 `reback-skin`：只读解析 `1039_1_0` 的代币、皮肤任选大奖待选次数/保底进度、16 个皮肤任选选项（15 皮肤 + 皮肤碎片*100，含已拥有状态）与进度奖励；`--apply` 领取固定进度奖励 `1039_1_3`，Choice 进度奖励标记 `needsSelect`；抽奖 `1039_1_1` 需显式 `--reback-skin-draw N` 并按 20 代币/抽回读校验；皮肤任选大奖 `1039_1_2` 需已批准 `kind:select` 契约与 `--reback-skin-task / --reback-skin-option / --reback-skin-choice`，写前校验待选状态与已拥有皮肤，写后回读待选清空及所选皮肤已获得。
+- `scripts/aoqi-activity.py` 新增回归豪礼 TAB3 抽皮肤接口包装 `reback-skin`：只读解析 `1039_1_0` 的代币、皮肤任选大奖待选次数/保底进度、16 个皮肤任选选项（15 皮肤 + 皮肤碎片*100，含已拥有状态）与进度奖励；`--apply` 领取固定进度奖励 `1039_1_3`，Choice 进度奖励默认标记 `needsSelect` 并展开选项（`index 0` 昵称卡二选一；`index 1/2/3/5/7` 专属星迹 `StrengthenCombo 83` 的放入精灵激活或聚星精华*50 补偿）及可用的背包候选精灵 `eligiblePets`；Choice 进度奖励支持已批准 `kind:select` 契约的 `--reback-skin-progress-task / -index / -option / -choice / -pet / -chain` 选择领取，按客户端协议发送 `ch/pi/i/bi` 并写后回读 `pb` 与专属星迹点亮状态；抽奖 `1039_1_1` 需显式 `--reback-skin-draw N` 并按 20 代币/抽回读校验；皮肤任选大奖 `1039_1_2` 需已批准 `kind:select` 契约与 `--reback-skin-task / --reback-skin-option / --reback-skin-choice`，写前校验待选状态与已拥有皮肤，写后回读待选清空及所选皮肤已获得；抽奖、皮肤任选与 Choice 进度奖励禁止同批执行。
 - 回归兑换商店区分 `PetOpen`（开启进化）、`PetGain`（直接获得）与 `Choice`（任选），校验前置形态与可获取状态。
 - 回归兑换商店新增账号规则：禁止兑换金币（`index 155`，预览排除且 `apply` 阻断）；红星（`index 152`）设为最高优先级（`priorityRank=1`），预览商品按优先级排序。
 - 回归兑换脚本支持 `--pet-ids` 批量目标：同一商品多个精灵复用单个浏览器会话，逐目标重新读取商店/精灵快照、刷新拥有状态、门禁与回读校验，避免每笔重新启动浏览器。

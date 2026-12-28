@@ -65,6 +65,15 @@ def test_rules_sanity():
     assert len(mod.REBACK_SKIN_PROGRESS_RULES_LV4) == 8
     assert [r["kind"] for r in mod.REBACK_SKIN_PROGRESS_RULES_LV4].count("fixed") == 2
     assert next(r for r in mod.REBACK_SKIN_PROGRESS_RULES_LV4 if r["index"] == 1)["need"] == 680
+    assert len(mod.REBACK_SKIN_EXCLUSIVE_TRACE_RACE_IDS) == 57
+    assert len(set(mod.REBACK_SKIN_EXCLUSIVE_TRACE_RACE_IDS)) == 57
+    assert 7272 in mod.REBACK_SKIN_EXCLUSIVE_TRACE_RACE_IDS and 6471 in mod.REBACK_SKIN_EXCLUSIVE_TRACE_RACE_IDS
+    rule0 = mod.REBACK_SKIN_PROGRESS_RULES_LV4[0]
+    assert rule0["choiceType"] == "nickname" and [o["name"] for o in rule0["options"]] == ["昵称卡#46", "林踪传奇昵称卡"]
+    rule1 = mod.REBACK_SKIN_PROGRESS_RULES_LV4[1]
+    assert rule1["choiceType"] == "strengthenCombo" and rule1["combo"] == "83"
+    assert [o["name"] for o in rule1["options"]] == ["放入精灵激活专属星迹", "聚星精华*50"]
+    assert rule1["options"][0]["raceIds"] is mod.REBACK_SKIN_EXCLUSIVE_TRACE_RACE_IDS
     assert 7067 in mod.QJFK_PUT_RACE_IDS and 7115 in mod.QJFK_PUT_RACE_IDS
     assert mod.YP_DRAW_ACT_ID == 5906 and mod.YP_DRAW_RECEIVE_BI == 4
     assert [r["index"] for r in mod.YP_DRAW_REWARDS] == list(range(1, 8))
@@ -235,6 +244,38 @@ def test_select_constants_and_config():
         mod.subprocess.run = old_run
     assert scfg["option"] == 11 and scfg["name"] == "P92·正理" and scfg["kind"] == "PetSkin"
     assert calls[-1][-2:] == ["--surface", "选TA：P92·正理"]
+    assert mod.build_reback_skin_progress_select_config(
+        None, None, None, None, None, None, ["reback-skin"], False) is None
+    mod.subprocess.run = fake_run
+    try:
+        pcfg_nick = mod.build_reback_skin_progress_select_config(
+            "/tmp/aoqi-test-select-task.json", 0, 1, "林踪传奇昵称卡", None, None, ["reback-skin"], True)
+        pcfg_pet = mod.build_reback_skin_progress_select_config(
+            "/tmp/aoqi-test-select-task.json", 1, 0, "放入精灵激活专属星迹", 501, None, ["reback-skin"], True)
+        pcfg_mat = mod.build_reback_skin_progress_select_config(
+            "/tmp/aoqi-test-select-task.json", 1, 1, "聚星精华*50", None, None, ["reback-skin"], True)
+    finally:
+        mod.subprocess.run = old_run
+    assert pcfg_nick["kind"] == "Material" and pcfg_nick["choiceType"] == "nickname" and pcfg_nick["material"] == "128:2:1"
+    assert pcfg_pet["kind"] == "StrengthenCombo" and pcfg_pet["choiceType"] == "strengthenCombo"
+    assert pcfg_pet["pet"] == 501 and pcfg_pet["chain"] == -1 and pcfg_pet["combo"] == "83"
+    assert pcfg_mat["kind"] == "Material" and pcfg_mat["material"] == "4:2078:50" and "pet" not in pcfg_mat
+    assert calls[-1][-2:] == ["--surface", "选TA：聚星精华*50"]
+    for args in (
+        ("/tmp/aoqi-test-select-task.json", 0, 1, "林踪传奇昵称卡", None, None, ["reback-skin"], False),
+        ("/tmp/aoqi-test-select-task.json", 0, 1, "林踪传奇昵称卡", None, None, ["fiveday"], True),
+        ("/tmp/aoqi-test-select-task.json", 0, 1, "错误名称", None, None, ["reback-skin"], True),
+        ("/tmp/aoqi-test-select-task.json", 4, 0, "元魂经验*1200", None, None, ["reback-skin"], True),
+        ("/tmp/aoqi-test-select-task.json", 1, 0, "放入精灵激活专属星迹", None, None, ["reback-skin"], True),
+        ("/tmp/aoqi-test-select-task.json", 1, 1, "聚星精华*50", 501, None, ["reback-skin"], True),
+        ("/tmp/aoqi-test-select-task.json", 1, 2, "x", 501, None, ["reback-skin"], True),
+    ):
+        try:
+            mod.build_reback_skin_progress_select_config(*args)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("非法回归抽皮肤 Choice 进度参数应被拒绝: %r" % (args,))
     sjs = mod.build_activity_js(["reback-skin"], True, 1050, 8000,
                                 reback_skin_select=scfg, reback_skin_draw=0)
     assert '"rebackSkinSelect":' in sjs and '"rebackSkinDraw":0' in sjs
@@ -524,16 +565,29 @@ def _reback_skin_fixture_state(td=2380, pb=None, cc="", gc="0:1280", tn=40, pl_o
     }
 
 
-def _run_activity_js_with_mock(mod, js_text, state, draw_queue=None):
+def _run_activity_js_with_mock(mod, js_text, state, draw_queue=None, pets=None):
     node_script = r"""
 const fs = require('fs');
 const code = fs.readFileSync(process.argv[2], 'utf8');
 const sc = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
 let state = JSON.parse(JSON.stringify(sc.state));
+let petState = JSON.parse(JSON.stringify(sc.pets || []));
 let drawQueue = (sc.drawQueue || []).slice();
 let ci = 1000;
 const calls = [];
 const listeners = {};
+function buildPets() {
+  return petState.map((p) => ({
+    id: p.id, raceId: p.raceId, name: p.name || ('精灵' + p.id), level: p.level || 120,
+    petAstrolabe: { chains: (p.chains || []).map((ch, ci) => {
+      const idx = ch.index !== undefined ? ch.index : ci;
+      return { index: idx, slots: (ch.slots || []).map((s, si) => ({
+        chainIndex: idx, isLighted: !!s.lit, _defineId: s.defineId || (1000 + si),
+        getTraceDefine: () => ({ isExclusive: !!s.ex, id: s.defineId || (1000 + si) }),
+      })) };
+    }) },
+  }));
+}
 const sock = {
   addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
   removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
@@ -563,7 +617,22 @@ const sock = {
       }
     } else if (cmd === '1039_1_3') {
       if (state.pb[payload.id]) resp = { r: -1 };
-      else { state.pb[payload.id] = true; resp = { r: 1 }; }
+      else if (payload.ch === 0 && payload.pi !== undefined && payload.pi >= 0) {
+        const pet = petState.find((p) => p.id === payload.pi);
+        let lit = false;
+        if (pet) {
+          for (let ci = 0; ci < (pet.chains || []).length && !lit; ci++) {
+            const chain = pet.chains[ci];
+            const idx = chain.index !== undefined ? chain.index : ci;
+            if (Number(idx) !== Number(payload.i)) continue;
+            for (const slot of (chain.slots || [])) {
+              if (slot.ex && !slot.lit) { slot.lit = true; lit = true; break; }
+            }
+          }
+        }
+        if (!lit) resp = { r: -2 };
+        else { state.pb[payload.id] = true; resp = { r: 1 }; }
+      } else { state.pb[payload.id] = true; resp = { r: 1 }; }
     }
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
     setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
@@ -573,10 +642,11 @@ global.window = { AQLib: {
   ActUtil: { getNewChangeSetId: () => ++ci },
   ExtMap: { getExtNameFromCmd: (c) => c },
   SocketClient: { instance: sock },
+  ServiceContainer: { getService: (name) => name === 'PetDataService' ? { getMyPets: () => buildPets() } : null },
 } };
 (async () => {
   const out = await eval(code);
-  console.log(JSON.stringify({ out, calls }));
+  console.log(JSON.stringify({ out, calls, state, pets: petState }));
 })();
 """
     with tempfile.TemporaryDirectory() as td:
@@ -586,7 +656,7 @@ global.window = { AQLib: {
         with open(js_path, "w", encoding="utf-8") as f:
             f.write(js_text)
         with open(state_path, "w", encoding="utf-8") as f:
-            json.dump({"state": state, "drawQueue": draw_queue or []}, f)
+            json.dump({"state": state, "drawQueue": draw_queue or [], "pets": pets or []}, f)
         with open(node_path, "w", encoding="utf-8") as f:
             f.write(node_script)
         proc = subprocess.run(["node", node_path, js_path, state_path],
@@ -652,6 +722,119 @@ def test_reback_skin_js_mock_flow():
     print("  ok  回归抽皮肤只读预览、显式抽奖、固定进度领取与皮肤任选回读（Node mock）")
 
 
+def _reback_skin_progress_pets():
+    return [
+        {"id": 501, "raceId": 7272, "name": "候选精灵甲",
+         "chains": [{"index": 0, "slots": [{"ex": True, "lit": False, "defineId": 9001}]}]},
+        {"id": 502, "raceId": 7272, "name": "候选精灵乙",
+         "chains": [{"index": 0, "slots": [{"ex": True, "lit": False, "defineId": 9002}]},
+                    {"index": 1, "slots": [{"ex": True, "lit": False, "defineId": 9003}]}]},
+        {"id": 503, "raceId": 7272, "name": "已激活精灵",
+         "chains": [{"index": 0, "slots": [{"ex": True, "lit": True, "defineId": 9004}]}]},
+        {"id": 504, "raceId": 1234, "name": "非候选精灵",
+         "chains": [{"index": 0, "slots": [{"ex": True, "lit": False, "defineId": 9005}]}]},
+    ]
+
+
+def test_reback_skin_progress_choice_js_mock_flow():
+    mod = load_mod()
+    pets = _reback_skin_progress_pets()
+    # 只读预览：Choice 进度奖励展开选项与可激活专属星迹的背包候选精灵
+    state = _reback_skin_fixture_state(
+        td=800, pb=[True, False, True, True, True, True, True, True])
+    js = mod.build_activity_js(["reback-skin"], False, 0, 8000)
+    r = _run_activity_js_with_mock(mod, js, state, pets=pets)
+    out = r["out"]
+    assert out["ok"] is True
+    act = out["activities"]["reback-skin"]
+    assert [p["id"] for p in act["eligiblePets"]] == [501, 502]
+    assert act["eligiblePets"][0]["chains"] == [0] and act["eligiblePets"][1]["chains"] == [0, 1]
+    assert len(act["needsSelect"]) == 1
+    need = act["needsSelect"][0]
+    assert need["kind"] == "skinProgress" and need["index"] == 1
+    assert need["options"] == ["放入精灵激活专属星迹", "聚星精华*50"]
+    assert [o["kind"] for o in need["optionDetails"]] == ["StrengthenCombo", "Material"]
+    assert [p["id"] for p in need["eligiblePets"]] == [501, 502]
+    assert all(c["cmd"] == "1039_1_0" for c in r["calls"])
+
+    # 昵称卡 Choice：按 FUSION_OR 选项下标发送 ch，写后回读 pb
+    state = _reback_skin_fixture_state(
+        td=340, pb=[False, True, True, True, True, True, True, True])
+    cfg = {"task": "/tmp/x", "index": 0, "option": 1, "choice": "林踪传奇昵称卡",
+           "name": "林踪传奇昵称卡", "kind": "Material", "choiceType": "nickname", "material": "128:2:1"}
+    js = mod.build_activity_js(["reback-skin"], True, 0, 8000, reback_skin_progress_select=cfg)
+    r = _run_activity_js_with_mock(mod, js, state, pets=pets)
+    out = r["out"]
+    assert out["ok"] is True
+    act = out["activities"]["reback-skin"]
+    assert [c["cmd"] for c in r["calls"]] == ["1039_1_0", "1039_1_3", "1039_1_0", "1039_1_0"]
+    payload = r["calls"][1]["payload"]
+    assert payload["id"] == 0 and payload["ch"] == 1 and payload.get("ci") and "pi" not in payload and "bi" not in payload
+    assert act["progressSelect"]["ok"] is True and act["progressSelect"]["verified"] is True
+    assert r["state"]["pb"][0] is True and act["claimed"] == [0]
+
+    # 专属星迹精灵分支：ch=0 + pi + 未点亮专属星迹链 i，写后回读 pb 与该链点亮
+    state = _reback_skin_fixture_state(
+        td=800, pb=[True, False, True, True, True, True, True, True])
+    cfg = {"task": "/tmp/x", "index": 1, "option": 0, "choice": "放入精灵激活专属星迹",
+           "name": "放入精灵激活专属星迹", "kind": "StrengthenCombo", "choiceType": "strengthenCombo",
+           "combo": "83", "pet": 501, "chain": -1}
+    js = mod.build_activity_js(["reback-skin"], True, 0, 8000, reback_skin_progress_select=cfg)
+    r = _run_activity_js_with_mock(mod, js, state, pets=pets)
+    out = r["out"]
+    assert out["ok"] is True
+    act = out["activities"]["reback-skin"]
+    assert [c["cmd"] for c in r["calls"]] == ["1039_1_0", "1039_1_3", "1039_1_0", "1039_1_0"]
+    payload = r["calls"][1]["payload"]
+    assert payload["id"] == 1 and payload["ch"] == 0 and payload["pi"] == 501 and payload["i"] == 0
+    assert payload["bi"] == 0 and payload.get("ci")
+    assert act["progressSelect"]["verified"] is True
+    assert act["progressSelect"]["petAfter"] == {"id": 501, "remainingUnlitExclusiveChains": []}
+    assert r["pets"][0]["chains"][0]["slots"][0]["lit"] is True
+    assert [p["id"] for p in act["finalEligiblePets"]] == [502]
+    assert act["claimed"] == [1]
+
+    # 专属星迹材料补偿分支：ch=1、pi=-1、bi=0
+    state = _reback_skin_fixture_state(
+        td=800, pb=[True, False, True, True, True, True, True, True])
+    cfg = {"task": "/tmp/x", "index": 1, "option": 1, "choice": "聚星精华*50",
+           "name": "聚星精华*50", "kind": "Material", "choiceType": "strengthenCombo",
+           "combo": "83", "material": "4:2078:50"}
+    js = mod.build_activity_js(["reback-skin"], True, 0, 8000, reback_skin_progress_select=cfg)
+    r = _run_activity_js_with_mock(mod, js, state, pets=pets)
+    out = r["out"]
+    assert out["ok"] is True
+    act = out["activities"]["reback-skin"]
+    payload = next(c["payload"] for c in r["calls"] if c["cmd"] == "1039_1_3")
+    assert payload["id"] == 1 and payload["ch"] == 1 and payload["pi"] == -1 and payload["bi"] == 0
+    assert act["progressSelect"]["verified"] is True and act["claimed"] == [1]
+
+    # 多条未点亮专属星迹链且未指定 chain：拒绝写请求
+    state = _reback_skin_fixture_state(
+        td=800, pb=[True, False, True, True, True, True, True, True])
+    cfg = {"task": "/tmp/x", "index": 1, "option": 0, "choice": "放入精灵激活专属星迹",
+           "name": "放入精灵激活专属星迹", "kind": "StrengthenCombo", "choiceType": "strengthenCombo",
+           "combo": "83", "pet": 502, "chain": -1}
+    js = mod.build_activity_js(["reback-skin"], True, 0, 8000, reback_skin_progress_select=cfg)
+    r = _run_activity_js_with_mock(mod, js, state, pets=pets)
+    out = r["out"]
+    assert out["ok"] is False and "多条未点亮专属星迹链" in out["activities"]["reback-skin"]["failed"]["error"]
+    assert [c["cmd"] for c in r["calls"]] == ["1039_1_0"]
+
+    # 已全部激活专属星迹的精灵不可选：拒绝写请求
+    state = _reback_skin_fixture_state(
+        td=800, pb=[True, False, True, True, True, True, True, True])
+    cfg = {"task": "/tmp/x", "index": 1, "option": 0, "choice": "放入精灵激活专属星迹",
+           "name": "放入精灵激活专属星迹", "kind": "StrengthenCombo", "choiceType": "strengthenCombo",
+           "combo": "83", "pet": 503, "chain": -1}
+    js = mod.build_activity_js(["reback-skin"], True, 0, 8000, reback_skin_progress_select=cfg)
+    r = _run_activity_js_with_mock(mod, js, state, pets=pets)
+    out = r["out"]
+    assert out["ok"] is False and "已激活全部专属星迹" in out["activities"]["reback-skin"]["failed"]["error"]
+    assert [c["cmd"] for c in r["calls"]] == ["1039_1_0"]
+    print("  ok  回归抽皮肤 Choice 进度奖励预览、选项 payload 与回读校验（Node mock）")
+
+
 def main():
     test_rules_sanity()
     test_build_js_switches()
@@ -662,6 +845,7 @@ def main():
     test_annotate_reback_exchange()
     test_summarize()
     test_reback_skin_js_mock_flow()
+    test_reback_skin_progress_choice_js_mock_flow()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")
 
