@@ -2,7 +2,7 @@
 """按帕累托前沿自动培养精灵，直到各项材料不足或培养完成。
 
 流程：只读采集当前培养状态 → 计算帕累托前沿 → 按前沿顺序逐只尝试可执行培养项
-（等级 / 星神槽 / 星轮点亮、闪耀与突破 / 源兽神觉升阶 / 元魂升级与觉醒 /
+（等级 / 星神槽 / 星轮点亮、闪耀与突破 / 源兽神觉升星与升阶 / 元魂升级与觉醒 /
 专精选择与升级 / 装备升星与突破），每次写入都复用 `aoqi-cultivate.py` 的预览阻断与
 回读校验；某项被材料或条件阻断后停止该项并继续下一项，直到前沿精灵都无可行动作或
 达到动作上限。默认只读，只有显式 `--apply` 才真正写入；结果只写仓库外。
@@ -327,29 +327,41 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                         break
             if reached_limit():
                 break
-        if "starwheel" in ops:
-            for _ in range(max_loops_per_op):
-                e = do("starwheel", pid, lambda: cult.run_starwheel_task(
-                    client, pid, None, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                    cache_key=f"starwheel:{pid}")
-                if e is None or not e.get("applied"):
-                    break
-            e = do("starwheel-breakthrough", pid, lambda: cult.run_starwheel_breakthrough_task(
-                client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                cache_key=f"starwheel-breakthrough:{pid}")
+        raw_ast = raw_pet.get("astrolabe") or {}
+        can_try_breakthrough = (
+            "starwheel-breakthrough" in ops
+            or (bool(raw_ast.get("canBreakthrough")) and not bool(raw_ast.get("breakthrough")))
+        )
+        if "starwheel" in ops or can_try_breakthrough:
+            if "starwheel" in ops:
+                for _ in range(max_loops_per_op):
+                    e = do("starwheel", pid, lambda: cult.run_starwheel_task(
+                        client, pid, None, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"starwheel:{pid}")
+                    if e is None or not e.get("applied"):
+                        break
+            if can_try_breakthrough:
+                e = do("starwheel-breakthrough", pid, lambda: cult.run_starwheel_breakthrough_task(
+                    client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                    cache_key=f"starwheel-breakthrough:{pid}")
             if reached_limit():
                 break
         if "source" in ops:
-            for _ in range(max_loops_per_op):
-                e = do("source", pid, lambda: cult.run_source_task(
-                    client, pid, "stage", "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
-                    cache_key=f"source:{pid}")
-                if e is None or not e.get("applied"):
+            for part in ("star", "stage"):
+                for _ in range(max_loops_per_op):
+                    e = do("source", pid, lambda p=part: cult.run_source_task(
+                        client, pid, p, "step", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
+                        cache_key=f"source:{pid}:{part}")
+                    if e is None or not e.get("applied"):
+                        break
+                if reached_limit():
                     break
             if reached_limit():
                 break
         if "badge" in ops:
-            for slot in (0, 1):
+            yuanhun = raw_pet.get("yuanhun") or {}
+            badge_slot_count = int(yuanhun.get("slotLength") or len(yuanhun.get("slots") or []) or 2)
+            for slot in range(max(1, badge_slot_count)):
                 for _ in range(max_loops_per_op):
                     e = do("badge", pid, lambda s=slot: cult.run_badge_task(
                         client, pid, s, "upgrade", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
@@ -365,7 +377,6 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 break
 
         # 星轮闪耀：每次读取实时星轮结构，补足可闪耀的资深星迹，保留原有已闪耀链。
-        raw_ast = raw_pet.get("astrolabe") or {}
         if "starwheel" in ops or int(raw_ast.get("chainCount") or 0) > 0:
             try:
                 live_pet = cult.read_pet(client, pid, timeout_ms=timeout_ms)

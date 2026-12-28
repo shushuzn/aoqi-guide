@@ -6,7 +6,7 @@
 
 1. current_power：精灵当前战力；
 2. power_gap：powerBreakdown 中各子系统最大战力减当前战力之和；
-3. subsystem_gap：未点亮星轮星迹 + 源兽神觉剩余阶数 + 未觉醒元魂专属数。
+3. subsystem_gap：未点亮星轮星迹 + 源兽神觉剩余星级与阶数 + 未觉醒元魂专属数。
 
 先求帕累托前沿，再在前沿内按“主力战力优先”的字典序推荐；同时列出每只前沿精灵
 可由 `aoqi-cultivate.py` 只读预览的下一步动作命令，默认不执行写入。
@@ -34,7 +34,7 @@ ERA_RANK = {era: len(ERA_ORDER) - idx for idx, era in enumerate(ERA_ORDER)}
 OBJECTIVES = (
     ("current_power", "精灵当前战力"),
     ("power_gap", "powerBreakdown 中可量化子系统剩余战力空间之和"),
-    ("subsystem_gap", "未点亮星轮星迹 + 源兽神觉剩余阶数 + 未觉醒元魂专属数"),
+    ("subsystem_gap", "未点亮星轮星迹 + 源兽神觉剩余星级与阶数 + 未觉醒元魂专属数"),
 )
 
 BREAKDOWN_GAP_FIELDS = (
@@ -75,14 +75,16 @@ def analyze_pet(pet: dict) -> dict:
 
     ast = pet.get("astrolabe") or {}
     unlit = max(0, _int(ast.get("slotCount")) - _int(ast.get("lightedCount")))
+    source_star_gap = 0
     source_stage_gap = 0
     for slot in (pet.get("sourceBeast") or {}).get("slots") or []:
+        source_star_gap += max(0, _int(slot.get("maxStarLevel")) - _int(slot.get("starLevel")))
         source_stage_gap += max(0, _int(slot.get("maxStageLevel")) - _int(slot.get("stageLevel")))
     inactive_yuanhun = sum(
         1 for slot in (pet.get("yuanhun") or {}).get("slots") or []
         if _int(slot.get("exclusiveId")) > 0 and not bool(slot.get("isActivateExclusive"))
     )
-    subsystem_gap = unlit + source_stage_gap + inactive_yuanhun
+    subsystem_gap = unlit + source_star_gap + source_stage_gap + inactive_yuanhun
 
     actions = []
     pid = _int(pet.get("id"))
@@ -121,6 +123,18 @@ def analyze_pet(pet: dict) -> dict:
             "op": "starwheel", "args": args, "reason": f"还有 {unlit} 个未点亮星迹",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op starwheel" + (f" --chain {chain}" if chain is not None else ""),
         })
+    if bool(ast.get("canBreakthrough")) and not bool(ast.get("breakthrough")):
+        actions.append({
+            "op": "starwheel-breakthrough", "args": ["--starwheel-action", "breakthrough"],
+            "reason": "星轮可突破且尚未突破",
+            "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op starwheel --starwheel-action breakthrough",
+        })
+    if source_star_gap > 0:
+        actions.append({
+            "op": "source", "args": ["--source-part", "star", "--source-mode", "max"],
+            "reason": f"源兽神觉剩余 {source_star_gap} 星",
+            "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op source --source-part star --source-mode max",
+        })
     if source_stage_gap > 0:
         actions.append({
             "op": "source", "args": ["--source-part", "stage", "--source-mode", "max"],
@@ -154,6 +168,7 @@ def analyze_pet(pet: dict) -> dict:
         "details": {
             "powerGaps": gaps,
             "astrolabeUnlit": unlit,
+            "sourceStarGap": source_star_gap,
             "sourceStageGap": source_stage_gap,
             "yuanhunInactive": inactive_yuanhun,
         },

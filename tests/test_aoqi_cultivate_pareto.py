@@ -84,6 +84,26 @@ def test_action_commands_are_preview_only(mod):
     print("  ok  下一步仅生成只读预览命令，不带 --apply")
 
 
+def test_source_star_gap_and_breakthrough_actions(mod):
+    p = pet(31, "[灵初]星兽", 4000, breakdown(), unlit=0)
+    p["sourceBeast"]["slots"][0].update({
+        "starLevel": 1, "maxStarLevel": 8, "stageLevel": 7, "maxStageLevel": 7})
+    res = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})
+    rec = res["allRecords"][0]
+    assert rec["details"]["sourceStarGap"] == 7
+    assert rec["objectives"]["subsystem_gap"] == 7
+    source_actions = [a for a in rec["nextActions"] if a["op"] == "source"]
+    assert source_actions and "--source-part star" in source_actions[0]["command"]
+
+    p2 = pet(32, "[灵初]突破", 4000, breakdown(), unlit=0)
+    p2["astrolabe"]["canBreakthrough"] = True
+    p2["astrolabe"]["breakthrough"] = False
+    rec2 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p2]})["allRecords"][0]
+    bt = [a for a in rec2["nextActions"] if a["op"] == "starwheel-breakthrough"]
+    assert bt and "--starwheel-action breakthrough" in bt[0]["command"]
+    print("  ok  源兽星级缺口计入帕累托并生成升星/星轮突破预览命令")
+
+
 def graph_with(edges=(), extra_nodes=(), names=None):
     parents = {}
     nodes = {int(x) for x in extra_nodes}
@@ -223,6 +243,7 @@ def main():
     mod = load_mod()
     test_analyze_features_and_frontier(mod)
     test_action_commands_are_preview_only(mod)
+    test_source_star_gap_and_breakthrough_actions(mod)
     test_evolution_lineage_filter_and_era_summary()
     test_lineage_allows_only_shenyun_and_parallel_forms()
     test_duplicate_instance_policy()

@@ -535,9 +535,67 @@ def test_auto_runs_deterministic_ops_before_random_talent():
     cult = OrderCult()
     out = mod.run_auto(object(), cult, OrderPareto(), target_state(800), apply=True,
                        settle_seconds=0, max_actions=10)
-    assert cult.calls == ["starwheel", "breakthrough", "talent"]
+    assert cult.calls == ["starwheel", "talent"]
     assert out["actions"][-1]["op"] == "talent"
     print("  ok  确定性培养项先于随机金币天赋执行")
+
+
+class SourceCult:
+    def __init__(self):
+        self.calls = []
+        self.star_calls = 0
+
+    def run_source_task(self, client, pid, part, mode, apply=False,
+                        settle_seconds=0, timeout_ms=0):
+        self.calls.append((part, mode))
+        if part == "star" and self.star_calls == 0:
+            self.star_calls += 1
+            return {"ok": True, "applied": apply, "errors": [], "plan": {"petId": pid, "part": part},
+                    "after": {"starLevel": 2, "stageLevel": 1}, "delta": {"battlePower": 10}}
+        return {"ok": False, "applied": False, "errors": ["材料不足"], "plan": {"petId": pid, "part": part}}
+
+
+class SourcePareto:
+    def analyze(self, state):
+        return {"frontier": [{"petId": 9, "nextActions": [{"op": "source"}]}]}
+
+
+def test_auto_cultivates_source_star_and_stage():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_source", "aoqi-cultivate-pareto-auto.py")
+    cult = SourceCult()
+    out = mod.run_auto(object(), cult, SourcePareto(), target_state(900), apply=True,
+                       settle_seconds=0, max_actions=10, max_loops_per_op=2)
+    assert cult.calls[0] == ("star", "step") and cult.calls[1] == ("star", "step")
+    assert ("stage", "step") in cult.calls
+    assert any(a.get("op") == "source" and a.get("applied") for a in out["actions"])
+    print("  ok  源兽神觉同时培养星级与阶数")
+
+
+class BreakthroughPareto:
+    def analyze(self, state):
+        return {"frontier": [{"petId": 9, "nextActions": [{"op": "starwheel-breakthrough"}]}]}
+
+
+class BreakthroughCult:
+    def __init__(self):
+        self.calls = []
+
+    def run_starwheel_breakthrough_task(self, client, pid, apply=False,
+                                        settle_seconds=0, timeout_ms=0):
+        self.calls.append("breakthrough")
+        return {"ok": False, "applied": False, "errors": ["材料不足"], "plan": {"petId": pid}}
+
+
+def test_auto_cultivates_starwheel_breakthrough_without_unlit_action():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_breakthrough", "aoqi-cultivate-pareto-auto.py")
+    cult = BreakthroughCult()
+    state = target_state(900)
+    state["pets"][0]["astrolabe"] = {
+        "chainCount": 0, "canBreakthrough": True, "breakthrough": False}
+    mod.run_auto(object(), cult, BreakthroughPareto(), state, apply=True,
+                 settle_seconds=0, max_actions=10)
+    assert cult.calls == ["breakthrough"]
+    print("  ok  无未点亮星迹时仍会执行星轮突破")
 
 
 
@@ -572,6 +630,8 @@ def main():
     test_auto_skips_talent_at_default_target()
     test_auto_talent_stops_on_regression_or_flat_and_caches()
     test_auto_runs_deterministic_ops_before_random_talent()
+    test_auto_cultivates_source_star_and_stage()
+    test_auto_cultivates_starwheel_breakthrough_without_unlit_action()
     test_write_json_atomic()
     print("全部通过 ✓")
 
