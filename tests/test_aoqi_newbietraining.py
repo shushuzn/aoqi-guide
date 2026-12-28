@@ -423,6 +423,97 @@ def test_lineup_planner():
     print("  ok  阵容候选启发式打分、九槽位/召唤搭档与克制锁")
 
 
+def test_lineup_auto_excludes_contract_beast():
+    lp = load_lineup_mod()
+    owned_raw = {
+        "pets": [
+            *[
+                {"id": 300 + i, "raceId": 400 + i, "name": f"[灵初]普通{i}", "attr": attr,
+                 "power": 10000 + i * 100, "level": 120, "bag": "pack"}
+                for i, attr in enumerate(["神草", "神火", "神水", "神光", "神暗", "神幻", "神灵"])
+            ],
+            {"id": 224, "raceId": 6711, "name": "[灵初]御鼎龙尊·圣主", "attr": "神光",
+             "power": 9000, "level": 120, "bag": "pack", "summonedId": 205},
+            {"id": 205, "raceId": 6645, "name": "[灵初]御界次元·龙尊", "attr": "神光",
+             "power": 30000, "level": 120, "bag": "pack", "summonerId": 224, "summonerRaceId": 6711},
+        ]
+    }
+    owned = lp.normalize_owned(owned_raw)
+    c205 = next(p for p in owned if p["id"] == 205)
+    assert c205["summonerId"] == 224 and c205["summonerRaceId"] == 6711
+    # 未显式配对时，高战契约兽也必须被自动排除，不能进入普通位。
+    cands = lp.rank_lineup_candidates(owned, [], summon_pair=None, limit=6)
+    assert cands
+    assert all("205" not in c["ps"].split("#") for c in cands)
+    assert all(sum(1 for x in c["ps"].split("#") if int(x) > 0) == 6 for c in cands)
+    try:
+        lp.rank_lineup_candidates(owned, [], summon_pair=None, include_ids={205}, limit=2)
+    except lp.ConfigError as exc:
+        assert "契约兽" in str(exc) and "--summon-pair" in str(exc), str(exc)
+    else:
+        raise AssertionError("契约兽不得单独强制上阵")
+    # 显式配对符合快照关系时，保留 7 人阵：召唤师 2 号位、契约兽 3 号位。
+    paired = lp.rank_lineup_candidates(owned, [], summon_pair=(224, 205), limit=2)
+    assert paired
+    for c in paired:
+        parts = c["ps"].split("#")
+        assert len(parts) == 9 and int(parts[1]) == 224 and int(parts[2]) == 205
+        assert sum(1 for x in parts if int(x) > 0) == 7
+    try:
+        lp.rank_lineup_candidates(owned, [], summon_pair=(300, 205), limit=2)
+    except lp.ConfigError as exc:
+        assert "不一致" in str(exc) and "224" in str(exc), str(exc)
+    else:
+        raise AssertionError("与快照不一致的召唤搭档应被拒绝")
+    print("  ok  阵容候选自动排除未配对契约兽，显式召唤搭档校验快照关系")
+
+
+def test_set_formation_contract_validation():
+    import json
+    import tempfile
+    mod = load_mod()
+    pets = [
+        {"id": 154, "raceId": 6471, "name": "[灵初]圣佑御魂·暗黑", "bag": "pack"},
+        {"id": 224, "raceId": 6711, "name": "[灵初]御鼎龙尊·圣主", "bag": "pack", "summonedId": 205},
+        {"id": 205, "raceId": 6645, "name": "[灵初]御界次元·龙尊", "bag": "pack", "summonerId": 224},
+    ]
+    valid = mod.validate_formation_contracts("154#224#205#0#0#0#0#0#0", pets)
+    assert valid == [{"slot": 3, "contractId": 205, "summonerId": 224}]
+    assert mod.validate_formation_contracts("154#0#0#265#210#23#66#0#0", pets) == []
+    bad_cases = [
+        "154#0#0#265#210#23#66#205#0",
+        "154#205#224#0#0#0#0#0#0",
+        "154#224#0#0#0#0#0#205#0",
+    ]
+    for ps in bad_cases:
+        try:
+            mod.validate_formation_contracts(ps, pets)
+        except mod.ConfigError as exc:
+            msg = str(exc)
+            assert "契约兽实例 205" in msg and ("2号位" in msg or "3号位" in msg), msg
+        else:
+            raise AssertionError(f"非法契约兽阵型应被拒绝：{ps}")
+    with tempfile.TemporaryDirectory() as td:
+        owned_path = os.path.join(td, "aoqi-owned.json")
+        out = os.path.join(td, "preview.json")
+        json.dump({"schema": "aoqi-owned/1", "pets": pets}, open(owned_path, "w", encoding="utf-8"), ensure_ascii=False)
+        try:
+            mod.main(["--op", "set-formation", "--ps", bad_cases[0], "--owned", owned_path, "--out", out])
+        except SystemExit as exc:
+            assert "契约兽校验失败" in str(exc) and "224" in str(exc), str(exc)
+        else:
+            raise AssertionError("set-formation 应在连接游戏前拦截契约兽单独上阵")
+        lineup_file = os.path.join(td, "lineup.json")
+        json.dump({"candidates": [{"ps": bad_cases[0]}]}, open(lineup_file, "w", encoding="utf-8"), ensure_ascii=False)
+        try:
+            mod.main(["--op", "auto-challenge", "--lineup-file", lineup_file, "--owned", owned_path, "--out", out])
+        except SystemExit as exc:
+            assert "契约兽校验失败" in str(exc) and "224" in str(exc), str(exc)
+        else:
+            raise AssertionError("auto-challenge 应在连接游戏前拦截含契约兽的阵容候选")
+    print("  ok  set-formation 与 auto-challenge 写前拦截契约兽单独上阵与槽位错误")
+
+
 def test_run_auto_challenge_quick_pass_progress_error_falls_back():
     """快速通过返回 r=-4（节点关卡进度错误）时也应回退到实战而不是直接停止。"""
     mod = load_mod()
@@ -1115,6 +1206,8 @@ def main():
     test_run_auto_challenge_fallback_and_pass_reward()
     test_battle_response_with_br_and_formation_js()
     test_lineup_planner()
+    test_lineup_auto_excludes_contract_beast()
+    test_set_formation_contract_validation()
     test_run_auto_challenge_lineup_rotation()
     test_auto_challenge_max_nodes_and_formation_options()
     test_load_lineup_candidates_validation()

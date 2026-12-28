@@ -9,6 +9,7 @@
   1/2/3/5/6/8/9（4/7 留 0）。
 - 召唤搭档：可选 `--summon-pair 召唤师实例id:召唤兽实例id`（例如 42:43），
   两者都在背包时保留 6 个普通位 + 1 个召唤位；召唤师固定 2 号位、召唤兽固定 3 号位。
+  快照中带 `summonerId` 的契约兽未配对时自动排除，禁止单独进入普通位。
 - 多档权重：均衡 / 纯战力 / 克制优先，以及针对敌方主属性的克制补充位与替补变体，
   输出按启发式分数排序的候选列表；这只是候选排序，不保证实战必胜，也不替代本地模拟确认。
 
@@ -140,6 +141,24 @@ def normalize_owned(raw: Any) -> list[dict[str, Any]]:
             "level": level,
             "era": era_rank(name),
         }
+        try:
+            summoner_id = int(item.get("summonerId") or item.get("_summonerId") or 0)
+        except (TypeError, ValueError):
+            summoner_id = 0
+        if summoner_id > 0:
+            pet["summonerId"] = summoner_id
+            try:
+                summoner_race = int(item.get("summonerRaceId") or item.get("_summonerRaceId") or 0)
+            except (TypeError, ValueError):
+                summoner_race = 0
+            if summoner_race > 0:
+                pet["summonerRaceId"] = summoner_race
+        try:
+            summoned_id = int(item.get("summonedId") or item.get("_summonedId") or 0)
+        except (TypeError, ValueError):
+            summoned_id = 0
+        if summoned_id > 0:
+            pet["summonedId"] = summoned_id
         old = best.get(race_id)
         if old is None or (pet["power"], pet["level"], pet["id"]) > (old["power"], old["level"], old["id"]):
             best[race_id] = pet
@@ -411,6 +430,10 @@ def rank_lineup_candidates(
     attr_req = {normalize_attr(k): int(v) for k, v in (require_attrs or {}).items()}
     if any(v <= 0 for v in attr_req.values()):
         raise ConfigError("--require-attr 人数必须为正整数")
+    contract_ids = {
+        int(u["id"]) for u in owned
+        if int(u.get("summonerId") or 0) > 0
+    }
     summoner = summon = None
     pair_valid = False
     if summon_pair:
@@ -423,11 +446,23 @@ def rank_lineup_candidates(
             )
         if {s0, s1} & excluded:
             raise ConfigError("--summon-pair 与 --exclude-ids 冲突")
+        linked = int(by_id[s1].get("summonerId") or 0)
+        if linked > 0 and linked != s0:
+            raise ConfigError(
+                f"--summon-pair {s0}:{s1} 与账号快照不一致：实例 {s1} 的召唤师是 {linked}"
+            )
         summoner = dict(by_id[s0])
         summon = dict(by_id[s1])
         pair_valid = True
     pair_ids = {int(summoner["id"]), int(summon["id"])} if pair_valid else set()
-    regular_pool = [u for u in owned if int(u["id"]) not in pair_ids and int(u["id"]) not in excluded]
+    # 未显式配成召唤搭档的契约兽一律不得进入普通位，避免单独上阵被服务端清空。
+    auto_excluded = set(contract_ids) - pair_ids
+    regular_pool = [
+        u for u in owned
+        if int(u["id"]) not in pair_ids
+        and int(u["id"]) not in excluded
+        and int(u["id"]) not in auto_excluded
+    ]
     slots_needed = REGULAR_SLOTS - (1 if pair_valid else 0)
     max_slots = slots_needed + (2 if pair_valid else 0)
     required_regular_ids = {x for x in forced_include if x not in pair_ids}
@@ -443,8 +478,11 @@ def rank_lineup_candidates(
     pair_attr_counts = Counter(
         str(u.get("attr") or "") for u in ([summoner, summon] if pair_valid else [])
     )
-    if any(int(x) in pair_ids for x in forced_include) and not pair_valid:
-        raise ConfigError("--include-ids 命中了不可单独上阵的召唤兽/召唤师")
+    if not pair_valid and (forced_include & contract_ids):
+        bad = sorted(forced_include & contract_ids)
+        raise ConfigError(
+            f"--include-ids 命中了契约兽 {bad}；契约兽不能单独上阵，必须用 --summon-pair 召唤师:契约兽 一起上阵"
+        )
     dominant_attr = None
     if enemy_attrs:
         attr, cnt = Counter(enemy_attrs).most_common(1)[0]
@@ -614,7 +652,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="逐梦之途离线阵容候选算法（只读，不连接游戏）")
     ap.add_argument("--owned", default=DEFAULT_OWNED, help="aoqi-owned.json 路径（仓库外）")
     ap.add_argument("--enemy-team", help="可选：ConfigurationFormationService.getFormationObjByTeamId 的 JSON 输出")
-    ap.add_argument("--summon-pair", help="可选：召唤师实例id:召唤兽实例id，例如 42:43；两者都在背包时启用 7 人阵，缺一即报错")
+    ap.add_argument("--summon-pair", help="可选：召唤师实例id:召唤兽实例id，例如 42:43；两者都在背包时启用 7 人阵，缺一即报错；未配对契约兽自动排除")
     ap.add_argument("--exclude-ids", help="可选：逗号分隔的实例 id，从普通位排除（例如召唤兽 43 需由 --summon-pair 携带，不能单独上阵）")
     ap.add_argument("--include-ids", help="可选：必须上阵的实例 id（逗号分隔，用于依赖特定机制的低战力精灵）；缺失或与排除冲突直接报错")
     ap.add_argument("--require-attr", help="可选：属性人数下限，如 神暗:4 或 神暗:4,神火:2；不满足直接报错")

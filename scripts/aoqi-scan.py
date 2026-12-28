@@ -105,6 +105,14 @@ SCAN_JS = r"""
     seen[k] = 1;
     const rec = {raceId: rid, id: pid, name: String(p.name || ''), level: Number(p.level) || 0,
                  power: Number(p.battlePower) || 0, bag: bag};
+    const summonerId = Number(p._summonerId || p.summonerId || 0);
+    const summonerRaceId = Number(p._summonerRaceId || p.summonerRaceId || 0);
+    const summonedId = Number(p._summonedId || p.summonedId || 0);
+    if (Number.isFinite(summonerId) && summonerId > 0) {
+      rec.summonerId = summonerId;
+      if (Number.isFinite(summonerRaceId) && summonerRaceId > 0) rec.summonerRaceId = summonerRaceId;
+    }
+    if (Number.isFinite(summonedId) && summonedId > 0) rec.summonedId = summonedId;
     const attr = readAttr(p);
     if (attr) rec.attr = attr;
     const panel = readPanel(p);
@@ -189,6 +197,12 @@ SCAN_JS = r"""
           if (Number(detail.level)) item.level = Number(detail.level);
           if (Number(detail.battlePower)) item.power = Number(detail.battlePower);
           if (detail.name) item.name = String(detail.name);
+          const detailSummonerId = Number(detail._summonerId || detail.summonerId || 0);
+          if (Number.isFinite(detailSummonerId) && detailSummonerId > 0) {
+            item.summonerId = detailSummonerId;
+            const detailSummonerRaceId = Number(detail._summonerRaceId || detail.summonerRaceId || 0);
+            if (Number.isFinite(detailSummonerRaceId) && detailSummonerRaceId > 0) item.summonerRaceId = detailSummonerRaceId;
+          }
           const attr = readAttr(detail);
           if (attr) item.attr = attr;
           out.panelFetched++;
@@ -675,6 +689,29 @@ def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
     return sorted(owned, key=lambda x: int(x)), unmatched
 
 
+def summoner_id_of(pet: dict) -> int:
+    """读取账号精灵的契约召唤师实例 id；普通精灵返回 0。"""
+    if not isinstance(pet, dict):
+        return 0
+    try:
+        return int(pet.get("summonerId") or pet.get("_summonerId") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def deployable_owned_sids(pets: list[dict]) -> list[str]:
+    """返回可直接上阵的已拥有图鉴 sid（排除契约兽：summonerId > 0）。"""
+    resolver = make_pet_sid_resolver()
+    sids = set()
+    for pet in pets or []:
+        if not isinstance(pet, dict) or summoner_id_of(pet) > 0:
+            continue
+        sid = resolver(pet)
+        if sid:
+            sids.add(str(sid))
+    return sorted(sids, key=lambda x: int(x))
+
+
 def normalize_panel(raw) -> dict | None:
     """六维面板接受齐全的 life/pa/pd/ma/md/speed；允许 1 级纪念宠的 0 防御，生命须为正。"""
     if not isinstance(raw, dict):
@@ -882,10 +919,12 @@ def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: st
 
     out_owned = [str(x) for x in (out.get("owned") or [])]
     if "pool" in needs_set:
-        if not out_owned:
+        out_pets = out.get("pets") if isinstance(out.get("pets"), list) else []
+        pool_source = deployable_owned_sids(out_pets) if out_pets else out_owned
+        if not out_owned and not pool_source:
             raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
         modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
-        pool = sorted(set(out_owned) & modeled, key=lambda x: int(x))
+        pool = sorted(set(pool_source) & modeled, key=lambda x: int(x))
         os.makedirs(os.path.dirname(os.path.abspath(pool_file)), exist_ok=True)
         with open(pool_file, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool}, f, ensure_ascii=False, indent=2)
@@ -942,14 +981,15 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
     data = json.load(open(owned_file, encoding="utf-8"))
     pets = data.get("pets")
     if pets:
-        # 以当前图鉴索引重新匹配原始精灵列表，避免旧缓存里的 owned 字段漏掉后来补录的图鉴条目
-        owned, _unmatched = match_pets(pets)
+        # 以当前图鉴索引重新匹配原始精灵列表，避免旧缓存里的 owned 字段漏掉后来补录的图鉴条目；
+        # 候选池只保留可直接上阵精灵，契约兽（summonerId > 0）不得单独进入求解/阵型。
+        owned = deployable_owned_sids(pets)
     else:
         owned = data.get("owned")
-    if not owned:
+    if not owned and not pets:
         raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
     modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
-    pool = sorted({str(x) for x in owned} & modeled, key=lambda x: int(x))
+    pool = sorted({str(x) for x in (owned or [])} & modeled, key=lambda x: int(x))
     os.makedirs(os.path.dirname(os.path.abspath(pool_file)), exist_ok=True)
     with open(pool_file, "w", encoding="utf-8") as f:
         json.dump({"schema": "aoqi-own-pool/1", "updatedAt": now_utc(), "own_pool": pool},

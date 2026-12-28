@@ -41,6 +41,7 @@ from typing import Any
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining.json")
+DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_TASK_CONFIG = os.path.join(HERE, "data", "newbietraining-tasks.json")
 DEFAULT_STAGE_CONFIG = os.path.join(HERE, "data", "newbietraining-stages.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
@@ -926,6 +927,72 @@ def formation_ps_diff(requested: str, actual: Any) -> dict[str, Any] | None:
     return {"changed": changed, "dropped": dropped, "unexpected": unexpected}
 
 
+def load_owned_pets(path: str) -> list[dict[str, Any]]:
+    """读取仓库外 aoqi-owned.json 的 pets 列表；文件缺失时返回空列表。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return []
+    except ValueError as exc:
+        raise ConfigError(f"拥有快照不是合法 JSON：{path}（{exc}）") from exc
+    pets = data.get("pets") if isinstance(data, dict) else data
+    if not isinstance(pets, list):
+        return []
+    return [p for p in pets if isinstance(p, dict)]
+
+
+def validate_formation_contracts(ps: str, owned_pets: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """校验阵型中的契约兽：必须与召唤师同时上阵，召唤师在2号位、契约兽在3号位。"""
+    try:
+        parts = [int(x) for x in str(ps or "").split("#")]
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"阵型串格式应为 9 段数字：{ps!r}") from exc
+    if len(parts) != 9:
+        raise ConfigError(f"阵型串格式应为 9 段数字：{ps!r}")
+    by_id: dict[int, dict[str, Any]] = {}
+    for pet in owned_pets or []:
+        try:
+            pid = int(pet.get("id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pid > 0:
+            by_id[pid] = pet
+    contracts: list[tuple[int, int, int, str]] = []
+    for slot, pid in enumerate(parts, start=1):
+        if pid <= 0:
+            continue
+        pet = by_id.get(pid)
+        if not pet:
+            continue
+        try:
+            owner = int(pet.get("summonerId") or pet.get("_summonerId") or 0)
+        except (TypeError, ValueError):
+            owner = 0
+        if owner > 0:
+            contracts.append((slot, pid, owner, str(pet.get("name") or "")))
+    if not contracts:
+        return []
+    errors: list[str] = []
+    slot2 = parts[1]
+    for slot, pid, owner, contract_name in contracts:
+        owner_pet = by_id.get(owner)
+        owner_name = str(owner_pet.get("name") or "") if owner_pet else ""
+        owner_label = f"实例 {owner}" + (f"（{owner_name}）" if owner_name else "")
+        if slot != 3:
+            errors.append(f"契约兽实例 {pid}（{contract_name}）固定在3号位，当前在{slot}号位")
+        if slot2 != owner:
+            errors.append(f"契约兽实例 {pid} 的召唤师{owner_label}必须在2号位，当前2号位是 {slot2 or '空'}")
+    if errors:
+        raise ConfigError("阵型契约兽校验失败：" + "；".join(errors))
+    return [
+        {"slot": 3, "contractId": pid, "summonerId": owner}
+        for _slot, pid, owner, _name in contracts
+    ]
+
+
 def build_set_formation_result(
     requested_ps: str,
     response: Any,
@@ -1757,6 +1824,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--battle-retry-limit", type=int, default=3, help="挑战回包无 br（未结算）时同阵重试次数（默认 3）")
     ap.add_argument("--battle-log-dir", help="auto-challenge 或直接挑战可选：把服务端 br 保存为该目录下逐回合日志（请放仓库外）")
     ap.add_argument("--ps", help="set-formation 要写入的 9 槽阵型串，例如 1#2#3#0#5#6#0#8#9")
+    ap.add_argument("--owned", default=DEFAULT_OWNED,
+                    help=f"拥有精灵快照路径（用于阵型契约兽校验，默认 {DEFAULT_OWNED}）")
     ap.add_argument("--hero-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置英雄技 id")
     ap.add_argument("--psychics-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置通灵/战术技 id")
     ap.add_argument("--affix", type=int, help="set-formation / auto-challenge 阵容写入时可选：阵法属性 id（0..9，0=无）")
@@ -1779,10 +1848,14 @@ def main(argv: list[str] | None = None) -> int:
             maps = parse_maps(args.maps)
             lineup_candidates = load_lineup_candidates(args.lineup_file) if args.lineup_file else []
             max_lineup_tries = args.max_lineup_tries if args.max_lineup_tries > 0 else None
+            owned_pets = load_owned_pets(args.owned)
+            for candidate_ps in lineup_candidates:
+                validate_formation_contracts(candidate_ps, owned_pets)
         elif args.op == "set-formation":
             if not args.ps:
                 raise ConfigError("set-formation 需要 --ps")
             build_formation_js(args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill, affix_attribute_id=args.affix)
+            validate_formation_contracts(args.ps, load_owned_pets(args.owned))
             action = None
             stages = None
             maps = []

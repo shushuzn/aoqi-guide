@@ -50,6 +50,39 @@ def test_regen_prefers_current_pets_over_stale_owned():
     print("  ok  regen_pool_from_owned 用 pets 重新匹配，不沿用过期 owned 字段")
 
 
+def test_pool_excludes_contract_pets_and_scan_collects_summoner_fields():
+    mod = load_scan()
+    assert "_summonerId" in mod.SCAN_JS and "rec.summonerId" in mod.SCAN_JS
+    assert "rec.summonedId" in mod.SCAN_JS
+    idx = json.load(open(mod.INDEX_FILE, encoding="utf-8"))
+    row0, row1 = idx["rows"][0], idx["rows"][1]
+    normal = {"raceId": 1, "id": 101, "name": row0[1], "attr": row0[3] if len(row0) > 3 else "", "bag": "pack"}
+    contract = {"raceId": 2, "id": 102, "name": row1[1], "attr": row1[3] if len(row1) > 3 else "",
+                "bag": "pack", "summonerId": 101, "summonedId": 0}
+    resolver = mod.make_pet_sid_resolver()
+    normal_sid, contract_sid = resolver(normal), resolver(contract)
+    assert normal_sid and contract_sid, (normal_sid, contract_sid)
+    assert mod.deployable_owned_sids([normal, contract]) == sorted([normal_sid], key=int)
+    with tempfile.TemporaryDirectory() as td:
+        owned_path = os.path.join(td, "aoqi-owned.json")
+        pool_path = os.path.join(td, "aoqi-own-pool.json")
+        modeled_path = os.path.join(td, "modeled.json")
+        json.dump({"schema": "aoqi-owned/1", "pets": [normal, contract],
+                   "owned": sorted({normal_sid, contract_sid}, key=int)},
+                  open(owned_path, "w", encoding="utf-8"), ensure_ascii=False)
+        json.dump({"ids": sorted({normal_sid, contract_sid}, key=int)},
+                  open(modeled_path, "w", encoding="utf-8"), ensure_ascii=False)
+        old_modeled = mod.MODELED_FILE
+        mod.MODELED_FILE = modeled_path
+        try:
+            pool = mod.regen_pool_from_owned(owned_path, pool_path)
+        finally:
+            mod.MODELED_FILE = old_modeled
+        assert pool == sorted([normal_sid], key=int), pool
+        assert contract_sid not in pool
+    print("  ok  账号扫描采集契约召唤师字段，候选池自动排除契约兽")
+
+
 def test_regen_falls_back_to_owned_without_pets():
     mod = load_scan()
     with tempfile.TemporaryDirectory() as td:
@@ -330,6 +363,7 @@ def test_check_credentials_reads_file_and_never_prints_secret():
 
 def main():
     test_regen_prefers_current_pets_over_stale_owned()
+    test_pool_excludes_contract_pets_and_scan_collects_summoner_fields()
     test_regen_falls_back_to_owned_without_pets()
     test_panels_from_pets_maps_complete_panel_by_sid()
     test_panels_from_pets_disambiguates_attr_and_allows_zero_defence()
