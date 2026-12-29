@@ -129,9 +129,25 @@ def test_detect_maintenance_message():
     assert after and "02:00" in after and "停服" in after, after
     assert mod.diagnose_loading_stall(text, dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz)) is None
     assert mod.diagnose_loading_stall("正常游戏画面", dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz)) is None
+    no_webgl = mod.diagnose_loading_stall(
+        "20% 正在加载游戏，请稍候...", dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz), webgl_available=False
+    )
+    assert no_webgl and "WebGL" in no_webgl and "--disable-gpu" in no_webgl
+    with_webgl = mod.diagnose_loading_stall(
+        loading, dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz), webgl_available=True
+    )
+    assert with_webgl and "WebGL" not in with_webgl
+    assert mod.diagnose_page_readiness({"aqLib": True, "socket": True, "connected": False})
+    assert "SocketClient 未连接" in mod.diagnose_page_readiness(
+        {"aqLib": True, "socket": True, "connected": False}
+    )
+    assert mod.diagnose_page_readiness({"aqLib": True, "socket": True, "connected": True}) is None
+    assert mod.diagnose_page_readiness(None) is None
     assert "ExtMap" in mod.READY_CHECK_JS and "sendXtMessage" in mod.READY_CHECK_JS
     assert "_socketServerClient" in mod.READY_CHECK_JS and "isConnected" in mod.READY_CHECK_JS
     assert "querySelector('.page')" in mod.READY_CHECK_JS and "opacity" in mod.READY_CHECK_JS
+    assert "webgl" in mod.WEBGL_CHECK_JS and "experimental-webgl" in mod.WEBGL_CHECK_JS
+    assert "_socketServerClient" in mod.PAGE_STATE_JS
     urls = ["https://aoqi.100bt.com/h5/js/main~1.js",
             "https://aoqi.100bt.com/h5/closed/closed~20211126.mix"]
     assert "停服" in (mod.detect_maintenance_assets(urls) or "")
@@ -147,9 +163,10 @@ def test_find_chromium_and_headless_launch_kwargs():
     try:
         mod.shutil.which = lambda name: None
         mod.os.path.exists = lambda path: path == "/usr/local/bin/chromium"
-        assert mod.headless_launch_kwargs() == {
-            "headless": True, "executable_path": "/usr/local/bin/chromium",
-        }
+        kwargs = mod.headless_launch_kwargs()
+        assert kwargs["headless"] is True and kwargs["executable_path"] == "/usr/local/bin/chromium"
+        assert "--enable-unsafe-swiftshader" in kwargs["args"]
+        assert "--use-angle=swiftshader" in kwargs["args"] and "--ignore-gpu-blocklist" in kwargs["args"]
         assert mod.headless_launch_kwargs("/opt/custom/chrome")["executable_path"] == "/opt/custom/chrome"
         os.environ["AOQI_CHROMIUM"] = "/opt/env/chromium"
         assert mod.headless_launch_kwargs()["executable_path"] == "/opt/env/chromium"
@@ -162,6 +179,31 @@ def test_find_chromium_and_headless_launch_kwargs():
         else:
             os.environ["AOQI_CHROMIUM"] = old_env
     print("  ok  Chromium 路径回退与无头启动参数")
+
+
+def test_connect_error_message_and_webgl_probe():
+    mod = load_api()
+    err = ValueError("launch failed")
+    headless = mod.connect_error_message(True, "http://127.0.0.1:9333", err)
+    assert headless.startswith("无头浏览器启动/加载失败：") and "127.0.0.1:9333" not in headless
+    cdp = mod.connect_error_message(False, "http://127.0.0.1:9333", err)
+    assert cdp.startswith("连接 http://127.0.0.1:9333 失败：")
+
+    class Page:
+        def __init__(self, value=None, exc=None):
+            self.value = value
+            self.exc = exc
+
+        def evaluate(self, script):
+            if self.exc:
+                raise self.exc
+            return self.value
+
+    assert mod.probe_webgl(Page(True)) is True
+    assert mod.probe_webgl(Page(False)) is False
+    assert mod.probe_webgl(Page(None)) is None
+    assert mod.probe_webgl(Page(exc=RuntimeError("boom"))) is None
+    print("  ok  连接错误分类与 WebGL 探测")
 
 
 def test_headless_page_load_retry_and_diagnostics():
@@ -304,6 +346,7 @@ def main():
     test_events_filter_and_offline_client()
     test_detect_maintenance_message()
     test_find_chromium_and_headless_launch_kwargs()
+    test_connect_error_message_and_webgl_probe()
     test_headless_page_load_retry_and_diagnostics()
     test_batch_and_xt_bridge_requests()
     print("全部通过 ✓")

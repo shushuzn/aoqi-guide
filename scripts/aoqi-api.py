@@ -83,11 +83,25 @@ def find_chromium(explicit: str | None = None) -> str | None:
 
 def headless_launch_kwargs(chromium: str | None = None) -> dict:
     """构造 Playwright 无头浏览器启动参数；未指定时自动使用系统 Chromium。"""
-    kwargs: dict = {"headless": True}
+    kwargs: dict = {
+        "headless": True,
+        "args": [
+            "--use-gl=angle",
+            "--use-angle=swiftshader",
+            "--enable-unsafe-swiftshader",
+            "--ignore-gpu-blocklist",
+        ],
+    }
     exe = find_chromium(chromium)
     if exe:
         kwargs["executable_path"] = exe
     return kwargs
+
+
+def connect_error_message(headless: bool, cdp: str, exc: Exception) -> str:
+    """按连接方式区分 CDP 连接失败与无头浏览器启动/加载失败。"""
+    label = "无头浏览器启动/加载失败" if headless else f"连接 {cdp} 失败"
+    return f"{label}：{type(exc).__name__}: {exc}"
 H5_URL = "https://aoqi.100bt.com/h5/index.html?gId=7"
 CATALOG_SCHEMA = "aqlib-api/1"
 BASE_METHODS = [
@@ -627,6 +641,17 @@ READY_CHECK_JS = (
     "return !!(A && A.ServiceContainer && s && link && typeof s.sendXtMessage === 'function' "
     "&& A.ExtMap && typeof A.ExtMap.getExtNameFromCmd === 'function'); } catch (e) { return false; } }"
 )
+PAGE_STATE_JS = (
+    "() => { try { const A = window.AQLib; const s = A && A.SocketClient && A.SocketClient.instance; "
+    "const ss = s && s._socketServerClient; "
+    "const connected = !!(ss && (typeof ss.isConnected === 'function' ? ss.isConnected() : ss.connected)); "
+    "return {aqLib: !!A, service: !!(A && A.ServiceContainer), extMap: !!(A && A.ExtMap), "
+    "socket: !!s, connected}; } catch (e) { return null; } }"
+)
+WEBGL_CHECK_JS = (
+    "() => { try { const c = document.createElement('canvas'); "
+    "return !!(c.getContext('webgl') || c.getContext('experimental-webgl')); } catch (e) { return false; } }"
+)
 
 
 def detect_maintenance_message(page_text: str) -> str | None:
@@ -637,8 +662,9 @@ def detect_maintenance_message(page_text: str) -> str | None:
     return None
 
 
-def diagnose_loading_stall(page_text: str, now: dt.datetime | None = None) -> str | None:
-    """页面停在 100% 加载阶段时的诊断；02:00 前不得判为夜间停服。"""
+def diagnose_loading_stall(page_text: str, now: dt.datetime | None = None, *,
+                           webgl_available: bool | None = None) -> str | None:
+    """页面停在加载阶段时的诊断；02:00 前不得判为夜间停服。"""
     text = str(page_text or "")
     if detect_maintenance_message(text):
         return None
@@ -649,11 +675,23 @@ def diagnose_loading_stall(page_text: str, now: dt.datetime | None = None) -> st
     elif now.tzinfo is not None:
         now = now.astimezone(dt.timezone(dt.timedelta(hours=8)))
     hhmm = now.strftime("%H:%M")
+    if webgl_available is False:
+        return (f"检测到浏览器 WebGL 不可用（可能由 --disable-gpu 启动导致），游戏无法初始化；"
+                f"页面停在加载阶段（{text.strip()[:40]}）；请改用可启用 WebGL 的浏览器页面或 --headless")
     if now.hour < MAINTENANCE_START_HOUR:
         return (f"页面停在加载阶段（{text.strip()[:40]}）；当前本地时间 {hhmm} 早于夜间停服 "
                 f"02:00，不是停服，按页面加载/登录会话/网络异常排查，不要反复重登")
     return (f"页面停在加载阶段（{text.strip()[:40]}）；夜间停服从 02:00 开始，但只有出现停服文案 "
             f"或 closed 资源时才判为停服，当前先按页面加载/会话/网络异常排查")
+
+
+def diagnose_page_readiness(state: dict | None) -> str | None:
+    """识别已加载框架但网络连接未建立的页面状态。"""
+    if not isinstance(state, dict):
+        return None
+    if state.get("aqLib") and state.get("socket") and not state.get("connected"):
+        return "AQLib 已就绪，但 SocketClient 未连接（登录会话未建立或已掉线）"
+    return None
 
 
 def detect_maintenance_assets(resource_urls) -> str | None:
@@ -711,9 +749,30 @@ def _page_body_text(page) -> str:
         return ""
 
 
+def probe_webgl(page) -> bool | None:
+    """检查页面能否创建 WebGL 上下文；无法读取检查结果时返回 None。"""
+    try:
+        value = page.evaluate(WEBGL_CHECK_JS)
+    except Exception:
+        return None
+    return value if isinstance(value, bool) else None
+
+
+def _page_ready_diagnostic(page) -> str | None:
+    """检查页面是否存在 AQLib 就绪但 SocketClient 未连接的状态。"""
+    try:
+        state = page.evaluate(PAGE_STATE_JS)
+    except Exception:
+        return None
+    return diagnose_page_readiness(state if isinstance(state, dict) else None)
+
+
 def _page_loading_stall_message(page) -> str | None:
-    """检查页面是否卡在加载阶段并返回带时间判断的诊断。"""
-    return diagnose_loading_stall(_page_body_text(page))
+    """检查页面是否卡在加载阶段并返回带时间/WebGL 判断的诊断。"""
+    text = _page_body_text(page)
+    if diagnose_loading_stall(text) is None:
+        return None
+    return diagnose_loading_stall(text, webgl_available=probe_webgl(page))
 
 
 def _page_maintenance_message(page) -> str | None:
@@ -825,7 +884,8 @@ def _load_headless_game_page(page, url: str, *, startup_timeout: float,
             elif goto_error:
                 attempt_diag = goto_error
             else:
-                attempt_diag = "H5 未加载出完整游戏框架（AQLib/ExtMap/SocketClient 未就绪）"
+                ready_diag = _page_ready_diagnostic(page)
+                attempt_diag = ready_diag or "H5 未加载出完整游戏框架（AQLib/ExtMap/SocketClient 未就绪）"
         res_msg = summarize_page_load_failures(bad_responses, failed_requests)
         if res_msg:
             attempt_diag = f"{attempt_diag}；{res_msg}"
@@ -877,7 +937,7 @@ class AQLibClient:
             self.close()
             if isinstance(exc, RuntimeError):
                 raise
-            raise RuntimeError(f"连接 {self.cdp} 失败：{type(exc).__name__}: {exc}") from exc
+            raise RuntimeError(connect_error_message(self.headless, self.cdp, exc)) from exc
         return self
 
     def _find_game_page(self, deadline: float | None = None):
@@ -924,6 +984,17 @@ class AQLibClient:
             loading = None
         if loading:
             raise RuntimeError(f"{self.cdp} 中没有已就绪的奥奇传说游戏页面：{loading}")
+        ready_diag = None
+        try:
+            for pg in pages:
+                if "aoqi.100bt.com" in (pg.url or ""):
+                    ready_diag = _page_ready_diagnostic(pg)
+                    if ready_diag:
+                        break
+        except Exception:
+            ready_diag = None
+        if ready_diag:
+            raise RuntimeError(f"{self.cdp} 中没有已就绪的奥奇传说游戏页面：{ready_diag}")
         raise RuntimeError(f"{self.cdp} 中没有已就绪的奥奇传说游戏页面{detail}；请先在虚拟屏登录并进入主界面")
 
     def _open_headless_page(self):
@@ -938,6 +1009,10 @@ class AQLibClient:
                 "httpOnly": False, "secure": True,
             }])
             page = ctx.new_page()
+            if probe_webgl(page) is False:
+                raise RuntimeError(
+                    "无头浏览器 WebGL 不可用，无法初始化游戏；需启用 SwiftShader 或使用支持 WebGL 的 Chromium"
+                )
             _load_headless_game_page(page, scan.H5_URL, startup_timeout=self.startup_timeout)
             if self.settle_sec > 0:
                 time.sleep(self.settle_sec)
