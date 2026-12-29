@@ -1068,18 +1068,19 @@ def main(argv: list[str] | None = None) -> int:
     WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
 
     if not args.apply:
-        st = result.get("stateBefore") or {}
-        rank = (st.get("rank") or {})
-        print(
-            f"排位状态：{rank.get('name')} 星数={st.get('stars')} 战绩={st.get('wins')}/{st.get('totalFights')} "
-            f"周进度={st.get('weekProgress')} 守阵={'已设置' if (st.get('defendFormation') or {}).get('hasFormation') else '未设置'}"
-        )
-        if result.get("blockedReasons"):
-            print("当前暂不可开赛：")
-            for reason in result["blockedReasons"]:
-                print(f"  - {reason}")
-        else:
-            print("当前可开赛；执行一局请使用 --apply --user-said \"用户原话\"")
+        st = result.get("stateBefore")
+        if result.get("ok") and isinstance(st, dict):
+            rank = (st.get("rank") or {})
+            print(
+                f"排位状态：{rank.get('name')} 星数={st.get('stars')} 战绩={st.get('wins')}/{st.get('totalFights')} "
+                f"周进度={st.get('weekProgress')} 守阵={'已设置' if (st.get('defendFormation') or {}).get('hasFormation') else '未设置'}"
+            )
+            if result.get("blockedReasons"):
+                print("当前暂不可开赛：")
+                for reason in result["blockedReasons"]:
+                    print(f"  - {reason}")
+            else:
+                print("当前可开赛；执行一局请使用 --apply --user-said \"用户原话\"")
     elif result.get("blocked"):
         print("已阻断，未发送任何写请求：")
         for reason in result.get("blockedReasons") or []:

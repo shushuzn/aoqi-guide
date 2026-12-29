@@ -466,7 +466,35 @@ def test_main_preview_and_gates():
         with contextlib.redirect_stderr(io.StringIO()):
             rc5 = mod.main(["--out", os.path.join(ROOT, "tmp-q.json")])
         assert rc5 == 2
-    print("  ok  CLI 只读预览、apply 用户原话门禁、阻断零写与仓库外输出")
+
+        # 连接失败时不得打印“排位状态：None/当前可开赛”
+        class BrokenClient:
+            def __init__(self, **kwargs):
+                self.connected = False
+                self.closed = False
+
+            def connect(self):
+                raise RuntimeError("连接 http://127.0.0.1:9333 失败：页面未就绪")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def eval(self, js):
+                return {"ok": True}
+
+            def close(self):
+                self.closed = True
+
+        out6 = os.path.join(td, "q6.json")
+        rc6, stdout6, stderr6, client6 = run_main(mod, ["--out", out6], BrokenClient)
+        assert rc6 == 1
+        assert "当前可开赛" not in stdout6 and "排位状态：" not in stdout6
+        assert "连接 http://127.0.0.1:9333 失败" in stderr6
+        assert "结果：" in stdout6 and client6.closed
+    print("  ok  CLI 只读预览、apply 用户原话门禁、阻断零写、连接失败输出与仓库外输出")
 
 
 def test_main_apply_win_and_ambiguous_ready():

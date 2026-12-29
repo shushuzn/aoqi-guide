@@ -130,12 +130,38 @@ def test_detect_maintenance_message():
     assert mod.diagnose_loading_stall(text, dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz)) is None
     assert mod.diagnose_loading_stall("正常游戏画面", dt.datetime(2026, 12, 28, 1, 8, tzinfo=tz)) is None
     assert "ExtMap" in mod.READY_CHECK_JS and "sendXtMessage" in mod.READY_CHECK_JS
+    assert "_socketServerClient" in mod.READY_CHECK_JS and "isConnected" in mod.READY_CHECK_JS
     assert "querySelector('.page')" in mod.READY_CHECK_JS and "opacity" in mod.READY_CHECK_JS
     urls = ["https://aoqi.100bt.com/h5/js/main~1.js",
             "https://aoqi.100bt.com/h5/closed/closed~20211126.mix"]
     assert "停服" in (mod.detect_maintenance_assets(urls) or "")
     assert mod.detect_maintenance_assets(["https://aoqi.100bt.com/h5/js/main~1.js"]) is None
     print("  ok  识别夜间停服文案与 closed 停服资源，02:00 前加载卡住不判停服")
+
+
+def test_find_chromium_and_headless_launch_kwargs():
+    mod = load_api()
+    old_env = os.environ.pop("AOQI_CHROMIUM", None)
+    old_exists = os.path.exists
+    old_which = mod.shutil.which
+    try:
+        mod.shutil.which = lambda name: None
+        mod.os.path.exists = lambda path: path == "/usr/local/bin/chromium"
+        assert mod.headless_launch_kwargs() == {
+            "headless": True, "executable_path": "/usr/local/bin/chromium",
+        }
+        assert mod.headless_launch_kwargs("/opt/custom/chrome")["executable_path"] == "/opt/custom/chrome"
+        os.environ["AOQI_CHROMIUM"] = "/opt/env/chromium"
+        assert mod.headless_launch_kwargs()["executable_path"] == "/opt/env/chromium"
+        assert mod.find_chromium("/opt/explicit/chrome") == "/opt/explicit/chrome"
+    finally:
+        mod.os.path.exists = old_exists
+        mod.shutil.which = old_which
+        if old_env is None:
+            os.environ.pop("AOQI_CHROMIUM", None)
+        else:
+            os.environ["AOQI_CHROMIUM"] = old_env
+    print("  ok  Chromium 路径回退与无头启动参数")
 
 
 def test_headless_page_load_retry_and_diagnostics():
@@ -277,6 +303,7 @@ def main():
     test_build_request_modes()
     test_events_filter_and_offline_client()
     test_detect_maintenance_message()
+    test_find_chromium_and_headless_launch_kwargs()
     test_headless_page_load_retry_and_diagnostics()
     test_batch_and_xt_bridge_requests()
     print("全部通过 ✓")

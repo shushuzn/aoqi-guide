@@ -40,7 +40,7 @@
 | 脚本 | 类型 | 用途 | 对应测试 / 入口 |
 | --- | --- | --- | --- |
 | `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
-| `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；资源加载失败重载诊断 | `tests/test_aoqi_api.py` |
+| `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；资源加载失败重载诊断；无头模式回退系统 Chromium 并校验 SocketClient 连接 | `tests/test_aoqi_api.py` |
 | `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取与回归兑换表核对；支持离线 JS/URL 复算，结果仓库外 | `tests/test_aoqi_activity_config.py` |
 | `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：分类评分，输出 `nextAction`/`recommendation`/`prereqChain`/`firstMissing`/`chainTruncated` 与 `prereqSummary`；官方进化配置名称 + raceId 双匹配前置（最多 16 层与节点状态，缺失降权）；`schema /2` 图鉴多形态候选（规范 id/名称/缩略图、按图鉴 id 排除已拥有、缺字段标图鉴未收录并中性评分）；支持 `--challenges-only`、`--sort benefit\|priority`、`--evo-config-file`、`--stats-scope modern\|all`、`--prereq-filter all\|met\|actionable\|blocked\|check` | `tests/test_aoqi_challenge_candidates.py` |
 | `scripts/aoqi-challenge-strategies.py` | 账号工具 | 官方通用挑战攻略 `1036_1` 只读解析与缺失精灵可获取判定；不发送 `1036_5/6/7` 写命令 | `tests/test_aoqi_challenge_strategies.py` |

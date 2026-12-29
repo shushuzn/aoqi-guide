@@ -35,6 +35,7 @@ import functools
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import time
 
@@ -53,6 +54,40 @@ WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 CATALOG_FILE = os.path.join(REPO, "docs", "data", "aqlib-api.json")
 DEFAULT_CDP = "http://127.0.0.1:9333"
+CHROMIUM_CANDIDATES = (
+    "/usr/local/bin/chromium",
+    "chromium",
+    "chromium-browser",
+    "google-chrome",
+    "google-chrome-stable",
+)
+
+
+def find_chromium(explicit: str | None = None) -> str | None:
+    """定位 Chromium：显式路径优先，其次 AOQI_CHROMIUM，再回退系统常见路径。"""
+    if explicit:
+        return explicit
+    env = os.environ.get("AOQI_CHROMIUM")
+    if env:
+        return env
+    for cand in CHROMIUM_CANDIDATES:
+        if os.path.isabs(cand):
+            if os.path.exists(cand):
+                return cand
+            continue
+        found = shutil.which(cand)
+        if found:
+            return found
+    return None
+
+
+def headless_launch_kwargs(chromium: str | None = None) -> dict:
+    """构造 Playwright 无头浏览器启动参数；未指定时自动使用系统 Chromium。"""
+    kwargs: dict = {"headless": True}
+    exe = find_chromium(chromium)
+    if exe:
+        kwargs["executable_path"] = exe
+    return kwargs
 H5_URL = "https://aoqi.100bt.com/h5/index.html?gId=7"
 CATALOG_SCHEMA = "aqlib-api/1"
 BASE_METHODS = [
@@ -587,7 +622,9 @@ READY_CHECK_JS = (
     "() => { try { const A = window.AQLib; const s = A && A.SocketClient && A.SocketClient.instance; "
     "const lp = document.querySelector('.page'); "
     "if (lp) { const cs = getComputedStyle(lp); if (cs.display !== 'none' && parseFloat(cs.opacity || '1') > 0.05) return false; } "
-    "return !!(A && A.ServiceContainer && s && typeof s.sendXtMessage === 'function' "
+    "const ss = s && s._socketServerClient; "
+    "const link = !!(ss && (typeof ss.isConnected === 'function' ? ss.isConnected() : ss.connected)); "
+    "return !!(A && A.ServiceContainer && s && link && typeof s.sendXtMessage === 'function' "
     "&& A.ExtMap && typeof A.ExtMap.getExtNameFromCmd === 'function'); } catch (e) { return false; } }"
 )
 
@@ -893,11 +930,7 @@ class AQLibClient:
         scan = _load_scan_module()
         acc = scan.load_account()
         sid = scan.fetch_session_cookie(acc)
-        exe = self.chromium or os.environ.get("AOQI_CHROMIUM")
-        launch_kwargs = {"headless": True}
-        if exe:
-            launch_kwargs["executable_path"] = exe
-        browser = self._pw.chromium.launch(**launch_kwargs)
+        browser = self._pw.chromium.launch(**headless_launch_kwargs(self.chromium))
         try:
             ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="zh-CN", user_agent=scan.UA)
             ctx.add_cookies([{
@@ -1202,7 +1235,7 @@ def _add_live_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--cdp", help=f"已登录浏览器的 CDP 地址（默认环境变量 AOQI_CDP 或 {DEFAULT_CDP}）")
     ap.add_argument("--headless", action="store_true",
                     help="不用 CDP，改用保存的账号凭据另起无头浏览器（会顶掉现有会话，非必要不要用）")
-    ap.add_argument("--chromium", help="配合 --headless 指定浏览器可执行文件（默认读取 AOQI_CHROMIUM 或 Playwright 自带）")
+    ap.add_argument("--chromium", help="配合 --headless 指定浏览器可执行文件（默认读取 AOQI_CHROMIUM 或系统 Chromium）")
     ap.add_argument("--out", help="把结果 JSON 写到指定文件（仓库外临时路径），stdout 只打印文件路径")
     ap.add_argument("--compact", action="store_true", help="紧凑 JSON 输出")
 

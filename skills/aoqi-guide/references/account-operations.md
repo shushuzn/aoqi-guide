@@ -16,6 +16,7 @@
 - 账号扫描记录背包宠物的契约关系 `summonerId / summonerRaceId / summonedId`；候选池生成排除 `summonerId>0` 的契约兽，存在合法配对时本地求解/确认用 `--summon-pair` 补入并保持 7 人阵。
 - 检查保存的账号凭据用 `python3 scripts/aoqi-scan.py --check-credential`：只读校验默认仓库上级 `.aoqi-login/account.json` 字段/权限并试换 `h5_auth_sid`（默认路径缺失时自动从旧仓库内 `.aoqi-login` 复制迁移），不启动浏览器、不扫描、不写缓存。
 - 已有登录页面的浏览器调试端口可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号；`--headless` 会换会话，仅用户明确允许时使用。
+  无头模式未指定 `--chromium` 时按 `AOQI_CHROMIUM` → `/usr/local/bin/chromium` → 系统 Chromium 回退，并等待 `SocketClient._socketServerClient` 连接就绪后才查询接口。
 
 ## 账号操作门禁（点击前必做）
 

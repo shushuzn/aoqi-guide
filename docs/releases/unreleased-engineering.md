@@ -3,6 +3,9 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
 ## 工程与文档
+- 无头页面就绪与环境修复：`scripts/aoqi-api.py` 的 `READY_CHECK_JS` 增加
+  `SocketClient._socketServerClient` 连接校验，未指定 Chromium 时按 `AOQI_CHROMIUM` → `/usr/local/bin/chromium` → 系统常见路径回退；
+  `scripts/aoqi-qualifying.py` 连接/读取失败时不再打印「排位状态：None」「当前可开赛」；`tests/test_aoqi_api.py`、`tests/test_aoqi_qualifying.py` 补对应回归测试。
 - 排位赛单局包装：新增 `scripts/aoqi-qualifying.py`（协议 `16_6_0` 只读状态、`16_6_5/16_6_7` 匹配与准备、
   `16_6_11/16_6_12/16_6_13` 事件解析、`16_6_6/16_6_14` 超时清理），默认只读预览，`--apply --user-said` 才执行一局并回读
   `16_6_0` 校验战绩/段位/周进度；守阵缺失、非开放时间与匹配冷却阻断，不自动改守阵；结果只写仓库外；
