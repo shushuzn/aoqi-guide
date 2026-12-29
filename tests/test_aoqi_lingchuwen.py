@@ -597,12 +597,29 @@ def test_solve_cacheable_and_confirm_summary():
                                  "reason": "eval_budget_exhausted"}],
     }
     payload["sensitivity_blockers"] = ["incomplete_seed_sweep"]
+    payload["policy"] = "column"
     summary = mod.build_prepare_confirm_summary(payload, "/tmp/confirm.json")
     assert summary["seed_sweep"] == payload["seed_sweep"], summary
     assert summary["eval_guard"] == payload["evalGuard"], summary
     assert summary["sensitivity_incomplete"] is True and summary["confirmed"] is False
     assert summary["skipped_sensitivity"] == payload["skipped_sensitivity"], summary
     assert summary["sensitivity_blockers"] == ["incomplete_seed_sweep"], summary
+    assert summary["policy"] == "column", summary
+    args_to = mod.build_parser().parse_args([
+        "--op", "prepare", "--stage", "2", "--solve-timeout", "180", "--solve-time-limit", "600"])
+    assert mod.solve_command_timeout(args_to) == 630, mod.solve_command_timeout(args_to)
+    with tempfile.TemporaryDirectory() as td:
+        args_a = mod.build_parser().parse_args([
+            "--op", "prepare", "--stage", "2", "--policy", "column",
+            "--own-file", os.path.join(td, "own"), "--panel-file", os.path.join(td, "panel"),
+            "--owned-file", os.path.join(td, "owned")])
+        args_b = mod.build_parser().parse_args([
+            "--op", "prepare", "--stage", "2", "--policy", "kill",
+            "--own-file", os.path.join(td, "own"), "--panel-file", os.path.join(td, "panel"),
+            "--owned-file", os.path.join(td, "owned")])
+        key_a = mod.prepare_solve_cache_key(args_a, {}, {"files": {}}, None)
+        key_b = mod.prepare_solve_cache_key(args_b, {}, {"files": {}}, None)
+        assert key_a != key_b, (key_a, key_b)
     code, msg = mod.classify_prepare_failure(
         [{"verdict": "incomplete_seed_sweep"}], [{"code": "seed_sweep_incomplete"}])
     assert code == "incomplete_seed_sweep" and "不能判定无解" in msg and "重试" in msg, (code, msg)
@@ -657,7 +674,7 @@ def test_build_solve_and_confirm_commands():
             "--solve-progress-every", "5", "--solve-prune-assumption-uses",
             "--solve-max-rounds", "4",
             "--confirm-max-evals", "12", "--confirm-time-limit", "9",
-            "--confirm-progress-every", "2",
+            "--confirm-progress-every", "2", "--policy", "kill",
         ])
         for attr, val in (("confirm_max_evals", 12), ("confirm_time_limit", 9),
                           ("confirm_progress_every", 2)):
@@ -676,6 +693,7 @@ def test_build_solve_and_confirm_commands():
         assert cmd[cmd.index("--progress-every") + 1] == "5"
         assert cmd[cmd.index("--max-rounds") + 1] == "4"
         assert "--prune-assumption-uses" in cmd and "--quiet" in cmd
+        assert cmd[cmd.index("--policy") + 1] == "kill", cmd
         assert prefix == "[solve:stagepair1] ", prefix
         explicit_pair = {"owner": "319497", "contract": "319314"}
         cmd2, _ = mod.build_solve_command(
@@ -698,6 +716,7 @@ def test_build_solve_and_confirm_commands():
         assert ccmd[ccmd.index("--max-rounds") + 1] == "4"
         assert ccmd[ccmd.index("--slots") + 1] == "7"
         assert ccmd[ccmd.index("--summon-pair") + 1] == "319497:319314"
+        assert ccmd[ccmd.index("--policy") + 1] == "kill", ccmd
         assert cprefix == "[confirm] ", cprefix
         ccmd2, _ = mod.build_confirm_command(
             args, stage_file=None, stage_name="2", profile_flags=[],

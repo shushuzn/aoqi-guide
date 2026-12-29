@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -243,7 +244,8 @@ class Battle:
     def __init__(self, rules: dict, stage: dict, own, enemy,
                  policy: str = "kill", max_rounds: int = 20,
                  attr_override: Optional[dict] = None, verbose: bool = False,
-                 seed: int = 1, stop_on_assumption: bool = False):
+                 seed: int = 1, stop_on_assumption: bool = False,
+                 deadline: float | None = None):
         self.rules = rules
         self.stage = stage
         rule = stage.get("rule") if isinstance(stage.get("rule"), dict) else {}
@@ -409,8 +411,17 @@ class Battle:
         self.assumption_uses: list = []
         self.stop_on_assumption = bool(stop_on_assumption)
         self._stopped_on_assumption = False
+        self.deadline = float(deadline) if deadline else None
+        self.deadline_exceeded = False
         self.elite = next((u for u in self.by_side["B"]
                            if u.flags.get("精英", 0) > 0), None)
+
+    def _deadline_hit(self) -> bool:
+        """墙钟时限只在回合/主行动边界检查，超时后标记本场中止并交由上层按 skipped 处理。"""
+        if self.deadline is not None and time.time() >= self.deadline:
+            self.deadline_exceeded = True
+            return True
+        return False
 
     # ---------------- 构建 ----------------
     def _make_unit(self, side: str, cell: int, sid: str) -> Unit:
@@ -2928,13 +2939,15 @@ class Battle:
             self._fire("battle_start", u, hero_aura_filter=True)
 
     def run(self) -> dict:
-        # 进入战斗
-        self._assign_dragon_lord_authority()
-        self._fire_battle_start()
-        # 服务端战斗日志观测到的进场灵盾（shp）：按战斗开始后的实际护盾值写入关卡，
-        # 覆盖模型推算的同类开局护盾，避免与模型触发重复叠加。
-        self._apply_initial_shields()
-        self._apply_stage_rule()
+        self.deadline_exceeded = False
+        # 进入战斗；若进入前已到墙钟时限，直接按中止返回，不再执行开场触发。
+        if not self._deadline_hit():
+            self._assign_dragon_lord_authority()
+            self._fire_battle_start()
+            # 服务端战斗日志观测到的进场灵盾（shp）：按战斗开始后的实际护盾值写入关卡，
+            # 覆盖模型推算的同类开局护盾，避免与模型触发重复叠加。
+            self._apply_initial_shields()
+            self._apply_stage_rule()
 
         winner = None
         rounds_played = 0
@@ -2946,7 +2959,9 @@ class Battle:
         # buffhost 阵型立即胜利）。这是一条阶段规则，不绑定任何具体精灵/阵容。
         round_start_winner = ((self.stage.get("rule") or {}).get("round_start_winner")
                               or self.stage.get("round_start_winner"))
-        for r in range(1, hard_cap + 1):
+        for r in (range(1, hard_cap + 1) if not self.deadline_exceeded else ()):
+            if self._deadline_hit():
+                break
             self.round = r
             rounds_played = r
             if round_start_winner:
@@ -2968,6 +2983,8 @@ class Battle:
                     u.used["_main_turns"] = u.used.get("_main_turns", 0) + 1
                     self._take_turn(u, main=True)
                     if self._over():
+                        break
+                    if self._deadline_hit():
                         break
                     if self.stop_on_assumption and self.assumption_uses:
                         self._stopped_on_assumption = True
@@ -2994,23 +3011,29 @@ class Battle:
                         self._take_turn(u, main=True)
                         if self._over():
                             break
+                        if self._deadline_hit():
+                            break
                         if self.stop_on_assumption and self.assumption_uses:
                             self._stopped_on_assumption = True
                             break
-                    if self._over() or self._stopped_on_assumption:
+                    if self._over() or self._stopped_on_assumption or self.deadline_exceeded:
                         break
-            if self._over() or self._stopped_on_assumption:
+            if self._over() or self._stopped_on_assumption or self.deadline_exceeded:
+                break
+            if self._deadline_hit():
                 break
             self._round_end()
-            if self._over():
+            if self._over() or self._deadline_hit():
                 break
-        if winner is None:
+        if self.deadline_exceeded:
+            winner = None
+        elif winner is None:
             winner = self._over() or ("B" if self._stopped_on_assumption else "draw")
-        if winner == "draw":
+        if winner == "draw" and not self.deadline_exceeded:
             timeout_winner = (self.stage.get("rule") or {}).get("timeout_winner")
             if timeout_winner in ("A", "B"):
                 winner = timeout_winner
-        if self.wanhua and winner == "draw":
+        if self.wanhua and winner == "draw" and not self.deadline_exceeded:
             # 万化唯心/精英狩猎：第4大回合开始前结束，存活满3个大回合也视为挑战成功（[龙之力]按存活数结算）。
             winner = "A"
         a_hp = sum(u.eff() for u in self.by_side["A"])
@@ -3040,12 +3063,18 @@ class Battle:
             res["model_assumption_uses"] = list(self.assumption_uses)
         if self._stopped_on_assumption:
             res["stopped_on_assumption"] = True
+        if self.deadline_exceeded:
+            res["deadline_exceeded"] = True
+            res["aborted"] = True
         return res
 
     def score(self) -> dict:
         """打一场并打分：普通关卡胜 +1000000、血差 ×10000、回合数扣分；
         万化唯心/精英狩猎按挑战目标打分：存活数（[龙之力]）优先，其次己方血量比例。"""
         res = self.run()
+        if res.get("deadline_exceeded"):
+            res["score"] = -1e15
+            return res
         if self.wanhua:
             s = res["survive_a"] * 1_000_000 + res["a_hp_frac"] * 10000 - res["b_hp_frac"] * 100
         else:

@@ -160,6 +160,30 @@ def _profile_flags(args) -> list[str]:
     return flags
 
 
+def _owned_pair_count(path: str) -> int:
+    try:
+        doc = read_json(path)
+    except Exception:
+        return 0
+    pairs = doc.get("pairs") if isinstance(doc, dict) else None
+    if not isinstance(pairs, list):
+        return 0
+    return sum(1 for p in pairs if isinstance(p, dict))
+
+
+def estimate_prepare_timeout(args) -> float:
+    """按候选数/并行度覆盖求解各波次与确认阶段，避免多候选串行时外层提前杀父进程。"""
+    pairs = _owned_pair_count(getattr(args, "owned_file", ""))
+    solve_candidates = 1 + max(0, pairs)
+    jobs = max(1, int(getattr(args, "solve_jobs", 1) or 1))
+    waves = (solve_candidates + jobs - 1) // jobs
+    solve_per = max(float(getattr(args, "solve_timeout", 0) or 0),
+                    float(getattr(args, "solve_time_limit", 0) or 0) + 30.0)
+    confirm_per = max(float(getattr(args, "solve_timeout", 0) or 0),
+                      float(getattr(args, "confirm_time_limit", 0) or 0) + 30.0)
+    return max(120.0, solve_per * waves + confirm_per + 30.0)
+
+
 def _loop_stage_file(args, stage: int) -> str:
     if getattr(args, "stage_file", ""):
         return args.stage_file
@@ -254,6 +278,8 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
             cmd += ["--confirm-time-limit", str(int(args.confirm_time_limit))]
         if getattr(args, "confirm_progress_every", 0):
             cmd += ["--confirm-progress-every", str(int(args.confirm_progress_every))]
+        if getattr(args, "policy", ""):
+            cmd += ["--policy", str(args.policy)]
         if stage_file:
             cmd += ["--stage-file", stage_file]
         if replay_file:
@@ -264,9 +290,7 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
             if args.refresh_missing_panels:
                 cmd += ["--refresh-missing-panels"]
             cmd += conn_flags(args)
-        prep_timeout = max(120.0, float(args.solve_timeout) * 2.0,
-                           float(getattr(args, "solve_time_limit", 0) or 0) + 60.0,
-                           float(getattr(args, "confirm_time_limit", 0) or 0) + 60.0)
+        prep_timeout = estimate_prepare_timeout(args)
         payload = runner(cmd, out, prep_timeout)
         record("prepare", bool(not payload.get("__error") and payload.get("ok") and not payload.get("blocked")),
                out=out, returncode=payload.get("__returncode"),
@@ -471,6 +495,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--confirm-max-evals", type=int, default=0, help="透传 prepare/confirm 确认任务上限（0 不限）")
     ap.add_argument("--confirm-time-limit", type=int, default=0, help="透传 prepare/confirm 确认墙钟时限秒（0 不限）")
     ap.add_argument("--confirm-progress-every", type=int, default=0, help="透传 prepare/confirm 确认进度间隔（0 关闭）")
+    ap.add_argument("--policy", default="column", choices=["kill", "threat", "soul", "random", "column"],
+                    help="透传 prepare/solve/confirm 共用的目标选择策略（默认 column）")
     ap.add_argument("--replay-seeds", default="1,2,3")
     ap.add_argument("--replay-timeout", type=float, default=180.0)
     ap.add_argument("--command-timeout", type=float, default=120.0, help="info/fight/set-formation/calibrate 子进程超时秒数")

@@ -208,7 +208,7 @@ def test_profile_flags_and_solve_options_passthrough():
             "--solve-progress-every", "10", "--solve-prune-assumption-uses",
             "--solve-max-rounds", "4",
             "--confirm-max-evals", "11", "--confirm-time-limit", "12",
-            "--confirm-progress-every", "3",
+            "--confirm-progress-every", "3", "--policy", "kill",
         ])
         flags = mod._profile_flags(args)
         for flag, fn in (("--stargod-file", "stargods.json"), ("--flags-file", "flags.json"),
@@ -236,11 +236,26 @@ def test_profile_flags_and_solve_options_passthrough():
         for flag, val in (("--solve-max-evals", "50"), ("--solve-time-limit", "30"),
                           ("--solve-progress-every", "10"), ("--solve-max-rounds", "4"),
                           ("--confirm-max-evals", "11"), ("--confirm-time-limit", "12"),
-                          ("--confirm-progress-every", "3")):
+                          ("--confirm-progress-every", "3"), ("--policy", "kill")):
             assert cmd[cmd.index(flag) + 1] == val, (flag, cmd)
         assert "--solve-prune-assumption-uses" in cmd
         assert timeout >= 102, timeout
         print("  ok  loop 完整养成档案参数与求解/确认预算进度参数透传")
+
+
+def test_prepare_timeout_scales_with_candidates():
+    """loop 外层 prepare 超时按候选波次与确认阶段累加，多契约候选串行不会提前被父进程杀掉。"""
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        owned = os.path.join(td, "owned.json")
+        json.dump({"available": True, "pairs": [
+            {"owner": "o1", "contract": "c1"}, {"owner": "o2", "contract": "c2"},
+            {"owner": "o3", "contract": "c3"}]}, open(owned, "w", encoding="utf-8"))
+        args = mod.build_parser().parse_args([
+            "--owned-file", owned, "--solve-jobs", "1", "--solve-timeout", "100",
+            "--solve-time-limit", "200", "--confirm-time-limit", "50"])
+        assert mod.estimate_prepare_timeout(args) == 1050.0, mod.estimate_prepare_timeout(args)
+    print("  ok  loop prepare 外层超时覆盖多候选波次与确认阶段")
 
 
 def test_run_json_command_forwards_progress_lines():
@@ -302,6 +317,7 @@ def main():
     test_replay_failure_stops_without_second_fight()
     test_cli_requires_user_said_and_rejects_offline_apply()
     test_profile_flags_and_solve_options_passthrough()
+    test_prepare_timeout_scales_with_candidates()
     test_run_json_command_forwards_progress_lines()
     test_run_json_command_timeout_kills_process_group()
     print("aoqi-lingchuwen-loop tests passed")

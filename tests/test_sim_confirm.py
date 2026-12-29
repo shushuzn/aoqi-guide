@@ -1148,8 +1148,53 @@ def test_stage_own_contracts_validation():
     check("confirm stage own_contracts: 关卡配对允许候选池含契约兽",
           errs3 == [], str(errs3))
 
+def test_battle_deadline_and_panel_gap_verdict():
+    """单场 Battle 到墙钟时限立即中止；面板缺口单独判 incomplete_panels 而非 sensitivity_risk。"""
+    import time
+
+    import confirm as confirm_mod
+    rules = load_rules()
+    stage = {"id": "panel-gap-test", "enemy": [{"cell": 4, "sid": "319666"}],
+             "constraints": {"own_slots": 1, "max_soul_masters": 1},
+             "rule": {"round_start_winner": {"side": "A", "round": 1}}}
+    b = Battle(rules, stage, [(0, "321299")], [(4, "319666")],
+               max_rounds=30, deadline=time.time())
+    res = b.score()
+    check("engine: Battle 到墙钟时限立即中止并标记 deadline_exceeded",
+          res.get("deadline_exceeded") is True and res.get("winner") is None
+          and res.get("rounds") == 0 and res.get("score") == -1e15, str(res))
+    ev_res, ev_b = confirm_mod.evaluate(
+        stage, [(0, "321299")], {}, {}, rules, 30, deadline=time.time())
+    check("confirm: evaluate 透传 deadline 给 Battle",
+          getattr(ev_b, "deadline_exceeded", False) is True
+          and ev_res.get("deadline_exceeded") is True, str(ev_res))
+    with tempfile.TemporaryDirectory() as td:
+        stage_path = os.path.join(td, "stage.json")
+        own = os.path.join(td, "own.json")
+        panel = os.path.join(td, "panel.json")
+        out = os.path.join(td, "out.json")
+        json.dump(stage, open(stage_path, "w", encoding="utf-8"))
+        json.dump({"own_pool": ["321299"]}, open(own, "w", encoding="utf-8"))
+        json.dump({}, open(panel, "w", encoding="utf-8"))
+        rc = confirm_mod.main([
+            "--stage-file", stage_path, "--own-file", own, "--panel-file", panel,
+            "--lineup", "0:321299", "--out", out, "--quiet"])
+        data = json.load(open(out, encoding="utf-8"))
+        check("confirm: 面板缺口单独判 incomplete_panels 且敏感性跳过原因一致",
+              rc == 3 and data["verdict"] == "incomplete_panels"
+              and data["confirmed"] is False
+              and data["panels_complete"] is False
+              and data.get("sensitivity_skipped_reason") == "panel_gaps"
+              and data.get("sensitivity_blockers") == ["panel_gaps"]
+              and len(data.get("skipped_sensitivity") or []) == 2
+              and all(x.get("skipped") and x.get("skipReason") == "panel_gaps"
+                      for x in data["enemy_attack_sensitivity"]["panel-gap-test"]),
+              str((rc, data.get("verdict"), data.get("sensitivity_blockers"))))
+
+
 def main() -> int:
     test_confirm_constraints_and_default_policy()
+    test_battle_deadline_and_panel_gap_verdict()
     test_lineup_model_assumptions_helper()
     test_wanghua_heart_elite_rules()
     test_summon_pair_validation()

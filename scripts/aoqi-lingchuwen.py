@@ -499,6 +499,12 @@ def _model_playable(models_dir: str, sid: str) -> bool:
     return bool(data.get("normal") and data.get("super"))
 
 
+def solve_command_timeout(args) -> int:
+    """求解子进程超时需覆盖 --solve-time-limit，避免父进程提前杀掉求解器。"""
+    return max(30, int(getattr(args, "solve_timeout", 0) or 0),
+               int(getattr(args, "solve_time_limit", 0) or 0) + 30)
+
+
 def build_solve_command(args, *, stage_file: str | None, stage_name: str,
                         profile_flags: list[str], battle_seeds: list[int],
                         seed_top_k: int, stage_slots: int, out_path: str,
@@ -526,6 +532,9 @@ def build_solve_command(args, *, stage_file: str | None, stage_name: str,
         cmd += ["--prune-assumption-uses"]
     if solve_max_rounds > 0:
         cmd += ["--max-rounds", str(solve_max_rounds)]
+    policy = str(getattr(args, "policy", "") or "")
+    if policy:
+        cmd += ["--policy", policy]
     if stage_file:
         cmd += ["--stage-file", stage_file]
     else:
@@ -569,6 +578,9 @@ def build_confirm_command(args, *, stage_file: str | None, stage_name: str,
         cmd += ["--time-limit", str(confirm_time_limit)]
     if confirm_progress_every > 0:
         cmd += ["--progress-every", str(confirm_progress_every)]
+    policy = str(getattr(args, "policy", "") or "")
+    if policy:
+        cmd += ["--policy", policy]
     if chosen_pair:
         cmd += ["--slots", str(stage_slots),
                 "--summon-pair", f"{chosen_pair['owner']}:{chosen_pair['contract']}"]
@@ -819,6 +831,7 @@ def build_prepare_confirm_summary(payload: dict[str, Any], confirm_out: str) -> 
     return {
         "confirmed": bool(payload.get("confirmed")),
         "verdict": payload.get("verdict"),
+        "policy": payload.get("policy"),
         "threshold": payload.get("threshold"),
         "threshold_source": payload.get("threshold_source"),
         "panels_complete": payload.get("panels_complete"),
@@ -855,6 +868,7 @@ def prepare_solve_cache_key(args, stage_obj: dict, profile: dict, pair: dict | N
         "restarts": int(args.restarts),
         "battleSeeds": parse_prepare_battle_seeds(args),
         "seedTopK": int(getattr(args, "seed_top_k", 1) or 1),
+        "policy": str(getattr(args, "policy", "") or ""),
         "summonPair": (f"{pair['owner']}:{pair['contract']}" if pair else None),
         "solveLimits": {
             "maxEvals": int(getattr(args, "solve_max_evals", 0) or 0),
@@ -1126,7 +1140,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
                 stage_name=stage_name, profile_flags=profile_flags,
                 battle_seeds=battle_seeds, seed_top_k=seed_top_k,
                 stage_slots=stage_slots, out_path=out_path, tag=tag, pair=pair)
-            payload = _run_json_command(cmd, out_path, int(args.solve_timeout),
+            payload = _run_json_command(cmd, out_path, solve_command_timeout(args),
                                         stream_prefix=stream_prefix)
             if use_cache and solve_payload_cacheable(payload):
                 try:
@@ -1220,6 +1234,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "teamId": NORMAL_STAGE_TEAMS[stage - 1],
         "guard": guard,
         "attemptPolicy": policy,
+        "policy": str(getattr(args, "policy", "") or ""),
         "validSummonPairs": [{"owner": p["owner"], "contract": p["contract"],
                               "ownerName": p.get("ownerName"), "contractName": p.get("contractName"),
                               "ownerPower": p.get("ownerPower"), "contractPower": p.get("contractPower")}
@@ -1231,6 +1246,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
             "progressEvery": solve_progress_every or None,
             "pruneAssumptionUses": bool(getattr(args, "solve_prune_assumption_uses", False)),
             "maxRounds": solve_max_rounds or None,
+            "policy": str(getattr(args, "policy", "") or ""),
+            "subprocessTimeout": solve_command_timeout(args),
         },
         "comparison": comparison,
         "simProfile": {
@@ -1644,6 +1661,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="透传 confirm.py --time-limit，多 seed 确认墙钟时限秒（0 不限）")
     ap.add_argument("--confirm-progress-every", type=int, default=0,
                     help="透传 confirm.py --progress-every，并实时转发确认进度到 stderr（0 关闭）")
+    ap.add_argument("--policy", default="column", choices=["kill", "threat", "soul", "random", "column"],
+                    help="求解与确认共用的目标选择策略（默认 column，与确认服务端日志口径一致）")
     ap.add_argument("--cache-dir", default="", help="prepare 求解缓存目录（默认 panel-file 同目录 aoqi-lingchuwen-solve-cache，必须仓库外）")
     ap.add_argument("--no-solve-cache", action="store_true", help="prepare 不使用求解缓存（强制重算）")
     ap.add_argument("--refresh-missing-panels", action="store_true", help="prepare 在求解前按缺失候选池 sid 定点刷新实际面板（需已登录浏览器）")

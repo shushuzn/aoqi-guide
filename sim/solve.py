@@ -598,9 +598,17 @@ def _guarded_battle_eval(rules, stage, state, enemy, policy="kill", max_rounds=3
         return None
     b = Battle(rules, stage, list(state), enemy, policy=policy,
                max_rounds=max_rounds, attr_override=attr_override,
-               seed=battle_seed, stop_on_assumption=prune)
+               seed=battle_seed, stop_on_assumption=prune,
+               deadline=(g.deadline if g is not None else None))
     r = b.score()
-    if prune and r.get("model_assumption_uses"):
+    if getattr(b, "deadline_exceeded", False):
+        r = dict(r)
+        r["deadline_exceeded"] = True
+        r["score"] = -1e15
+        r["winner"] = None
+        if g is not None:
+            g.release("time_limit_exceeded")
+    elif prune and r.get("model_assumption_uses"):
         r = dict(r)
         r["score"] = -1e15
         r["winner"] = None
@@ -636,9 +644,17 @@ class Evaluator:
         b = Battle(self.rules, self.stage, list(state), self.enemy,
                    policy=self.policy, max_rounds=self.max_rounds,
                    attr_override=self.attr_override, seed=self.battle_seed,
-                   stop_on_assumption=prune)
+                   stop_on_assumption=prune,
+                   deadline=(self.guard.deadline if self.guard is not None else None))
         r = b.score()
-        if prune and r.get("model_assumption_uses"):
+        if getattr(b, "deadline_exceeded", False):
+            r = dict(r)
+            r["deadline_exceeded"] = True
+            r["score"] = -1e15
+            r["winner"] = None
+            if self.guard is not None:
+                self.guard.release("time_limit_exceeded")
+        elif prune and r.get("model_assumption_uses"):
             r = dict(r)
             r["score"] = -1e15
             r["winner"] = None
@@ -684,9 +700,18 @@ class PoolEvaluator:
             b = Battle(self.rules, self.stage, list(state), self.enemy,
                        policy=self.policy, max_rounds=self.max_rounds,
                        attr_override=ov, seed=self.battle_seed,
-                       stop_on_assumption=prune)
+                       stop_on_assumption=prune,
+                       deadline=(self.guard.deadline if self.guard is not None else None))
             r = b.score()
-            if prune and r.get("model_assumption_uses"):
+            deadline_hit = getattr(b, "deadline_exceeded", False)
+            if deadline_hit:
+                r = dict(r)
+                r["deadline_exceeded"] = True
+                r["score"] = -1e15
+                r["winner"] = None
+                if self.guard is not None:
+                    self.guard.release("time_limit_exceeded")
+            elif prune and r.get("model_assumption_uses"):
                 r = dict(r)
                 r["score"] = -1e15
                 r["winner"] = None
@@ -697,6 +722,8 @@ class PoolEvaluator:
             r["_attr"] = ov
             if best is None or search_key(r) > search_key(best):
                 best = r
+            if deadline_hit:
+                break
         self.cache[key] = best or _dummy_exhausted_result()
         return self.cache[key]
 
@@ -2027,7 +2054,8 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
                                enemy, policy: str = "kill", max_rounds: int = 30,
                                stargod_space: dict | None = None,
                                astrolabe_space: dict | None = None,
-                               stop_on_assumption: bool = False) -> dict:
+                               stop_on_assumption: bool = False,
+                               deadline: float | None = None) -> dict:
     """按结果最终星神/星轨方案与给定 battle seed 重跑一场战斗。"""
     st = dict(stage)
     lineup_sids = {str(s) for _, s in r["state"]}
@@ -2042,7 +2070,10 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
         st["own_astrolabe"] = astrolabe_for_plan(astrolabe_space, plan_ast, sids=lineup_sids)
     res = Battle(rules, st, list(r["state"]), enemy, policy=policy,
                  max_rounds=max_rounds, attr_override=r.get("attr_override"),
-                 seed=seed, stop_on_assumption=bool(stop_on_assumption)).score()
+                 seed=seed, stop_on_assumption=bool(stop_on_assumption),
+                 deadline=deadline).score()
+    if res.get("deadline_exceeded"):
+        return res
     if stop_on_assumption and res.get("model_assumption_uses"):
         res = dict(res)
         res["score"] = -1e15
@@ -2085,23 +2116,27 @@ def _seed_sweep_worker(payload: dict) -> dict:
     prune = bool(prune)
     if ctx is not None and "index" in payload and "r" not in payload:
         r = (ctx.get("candidates") or [])[int(payload["index"])]
-        return evaluate_result_with_plans(
+        res = evaluate_result_with_plans(
             r, payload["seed"], ctx["rules"], ctx["stage"], ctx["enemy"],
             policy=ctx["policy"], max_rounds=ctx["max_rounds"],
             stargod_space=ctx.get("stargod_space"),
             astrolabe_space=ctx.get("astrolabe_space"),
-            stop_on_assumption=prune,
+            stop_on_assumption=prune, deadline=deadline,
         )
-    rules = payload.get("rules")
-    if rules is None and ctx is not None:
-        rules = ctx.get("rules")
-    return evaluate_result_with_plans(
-        payload["r"], payload["seed"], rules, payload["stage"], payload["enemy"],
-        policy=payload["policy"], max_rounds=payload["max_rounds"],
-        stargod_space=payload.get("stargod_space"),
-        astrolabe_space=payload.get("astrolabe_space"),
-        stop_on_assumption=prune,
-    )
+    else:
+        rules = payload.get("rules")
+        if rules is None and ctx is not None:
+            rules = ctx.get("rules")
+        res = evaluate_result_with_plans(
+            payload["r"], payload["seed"], rules, payload["stage"], payload["enemy"],
+            policy=payload["policy"], max_rounds=payload["max_rounds"],
+            stargod_space=payload.get("stargod_space"),
+            astrolabe_space=payload.get("astrolabe_space"),
+            stop_on_assumption=prune, deadline=deadline,
+        )
+    if res.get("deadline_exceeded"):
+        return _skipped_seed_sweep_result(payload["seed"], "time_limit_exceeded")
+    return res
 
 
 def _result_qualifies(res: dict, threshold: int) -> bool:

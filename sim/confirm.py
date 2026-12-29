@@ -473,7 +473,8 @@ def apply_astrolabe_plan(space: dict, lineup: list[tuple[int, str]], plan,
 
 def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: dict,
              rules: dict, max_rounds: int, stargods: dict | None = None,
-             effects: dict | None = None, seed: int = 1, policy: str = "column") -> tuple[dict, object]:
+             effects: dict | None = None, seed: int = 1, policy: str = "column",
+             deadline: float | None = None) -> tuple[dict, object]:
     st = copy.deepcopy(stage)
     if panels:
         st["own_panel"] = panels
@@ -484,8 +485,12 @@ def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: di
     if effects:
         st["own_effects"] = effects
     enemy = [(e["cell"], e["sid"]) for e in st["enemy"]]
-    battle = Battle(rules, st, lineup, enemy, max_rounds=max_rounds, seed=seed, policy=policy)
+    battle = Battle(rules, st, lineup, enemy, max_rounds=max_rounds, seed=seed,
+                    policy=policy, deadline=deadline)
     res = battle.score()
+    if getattr(battle, "deadline_exceeded", False):
+        res = dict(res)
+        res["deadline_exceeded"] = True
     return res, battle
 
 
@@ -633,8 +638,10 @@ def _seed_eval_worker(payload: dict) -> dict:
     res, battle = evaluate(
         stage, lineup, panels, flags,
         rules, max_rounds, stargods=stargods,
-        effects=effects, seed=seed, policy=policy,
+        effects=effects, seed=seed, policy=policy, deadline=deadline,
     )
+    if getattr(battle, "deadline_exceeded", False) or res.get("deadline_exceeded"):
+        return _skipped_seed_result(payload["seed"], "time_limit_exceeded")
     return {
         "seed": payload["seed"],
         "cleared": res.get("winner") == "A",
@@ -740,8 +747,18 @@ def enemy_attack_sensitivity(stage: dict, lineup, panels, flags, rules,
             for k in ("pa", "ma"):
                 cur[k] = float(cur.get(k, 1.0) or 1.0) * float(mult)
             em[sid] = cur
-        res, _battle = evaluate(st, lineup, panels, flags, rules, max_rounds,
-                                stargods=stargods, effects=effects, seed=seed, policy=policy)
+        res, battle = evaluate(st, lineup, panels, flags, rules, max_rounds,
+                               stargods=stargods, effects=effects, seed=seed, policy=policy,
+                               deadline=(guard.deadline if guard is not None else None))
+        if getattr(battle, "deadline_exceeded", False) or res.get("deadline_exceeded"):
+            row = {"attackMult": mult, "cleared": False, "alive_a": None, "alive_b": None,
+                   "rounds": None, "winner": None, "skipped": True,
+                   "skipReason": "time_limit_exceeded"}
+            rows.append(row)
+            if guard is not None:
+                guard.release("time_limit_exceeded")
+                guard.record(label, row)
+            continue
         row = {
             "attackMult": mult, "cleared": res.get("winner") == "A",
             "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
@@ -1256,6 +1273,8 @@ def main(argv=None) -> int:
         verdict = "incomplete_replay"
     elif seed_sweep_incomplete:
         verdict = "incomplete_seed_sweep"
+    elif not panels_complete and clears_threshold:
+        verdict = "incomplete_panels"
     elif sensitivity_incomplete:
         verdict = "incomplete_sensitivity"
     elif confirmed:
@@ -1267,6 +1286,7 @@ def main(argv=None) -> int:
     summary = {
         "verdict": verdict,
         "confirmed": confirmed,
+        "policy": args.policy,
         "battle_seed": args.battle_seed,
         "battle_seeds": list(battle_seeds),
         "seed_jobs": n_jobs,
