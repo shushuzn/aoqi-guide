@@ -87,6 +87,7 @@ Promise.resolve(eval(js)).then((out) => console.log(JSON.stringify(out)));
     assert out["ok"] is True, out
     assert out["writeAttempted"] == 2 and out["writeOk"] == 0, out
     assert out["ambiguousWrite"] == 2 and out["ambiguousConfirmedWrite"] == 2, out
+    assert out["ambiguousPendingWrite"] == 0, out
     assert out["verifiedByReadback"] is True and len(out["warnings"]) == 2, out
     assert len(out["phaseA"]["moved"]) == 1 and len(out["phaseB"]["fetched"]) == 1, out
     summary = mod.summarize(out)

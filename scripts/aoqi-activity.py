@@ -869,7 +869,8 @@ ACTIVITY_JS_TEMPLATE = r"""
   const waitMs = Math.max(1000, Number(cfg.waitMs) || 8000);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const out = { applied: APPLY, writeOk: 0, writeAttempted: 0, ambiguousWrite: 0,
-                ambiguousConfirmedWrite: 0, warnings: [], activities: {}, errors: [] };
+                ambiguousConfirmedWrite: 0, ambiguousPendingWrite: 0,
+                warnings: [], activities: {}, errors: [] };
   const WRITE_CMDS = new Set([
     '1008_20211105_fdt_1', '1019_1', '1039_0_1', '1039_2_1', '1039_1_1',
     '1039_1_2', '1039_1_3', '1039_3_1', '1022_1'
@@ -899,7 +900,10 @@ __WRITE_RESP_CLASSIFIER__
       out.writeOk = Number(out.writeOk || 0) + 1;
       return;
     }
-    if (!status.definiteFail) out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
+    if (!status.definiteFail) {
+      out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
+      out.ambiguousPendingWrite = Number(out.ambiguousPendingWrite || 0) + 1;
+    }
   }
   // 直接监听 socket 回包，避免错误响应不触发回调导致一直等待。
   function xt(cmd, payload) {
@@ -1856,6 +1860,7 @@ __WRITE_RESP_CLASSIFIER__
   async function qjfkEvolvePetOpen(sel, ctx, owned1) {
     const evo = {
       ok: false, verified: false, ambiguousWrite: false, verifiedByReadback: false,
+      ambiguousConfirmedWrite: 0, ambiguousPendingWrite: 0,
       ri: Number(ctx.raceId), evi: Number(sel.evolveEvi || 0),
       requestedPet: Number(sel.evolvePet || 0), pi: 0, predRace: 0, predName: '', predLevel: 0, predBag: '',
       move: null, payload: null, response: null, writeStatus: null,
@@ -1918,6 +1923,7 @@ __WRITE_RESP_CLASSIFIER__
       const wroteOk = writeStatus.ok;
       evo.writeStatus = writeStatus;
       evo.ambiguousWrite = writeStatus.ambiguous;
+      evo.ambiguousPendingWrite = writeStatus.ambiguous ? 1 : 0;
       if (wroteOk) {
         await sleep(Math.max(400, throttleMs));
       }
@@ -1948,11 +1954,14 @@ __WRITE_RESP_CLASSIFIER__
         }
         if (verifiedByReadback) {
           evo.verifiedByReadback = true;
+          evo.ambiguousConfirmedWrite = 1;
+          evo.ambiguousPendingWrite = 0;
           const msg = '写响应不确定（' + writeStatus.error
             + '），但写后背包/仓库回读已证明进化完成，已按回读确认成功';
           evo.warnings.push(msg);
           if (out.warnings && out.warnings.indexOf(msg) < 0) out.warnings.push(msg);
           out.ambiguousConfirmedWrite = Number(out.ambiguousConfirmedWrite || 0) + 1;
+          out.ambiguousPendingWrite = Math.max(0, Number(out.ambiguousPendingWrite || 0) - 1);
         } else if (!wroteOk) {
           evo.errors.push(writeStatus.ambiguous
             ? '1022_1 写入结果不确定（' + writeStatus.error + '）'
@@ -1984,6 +1993,7 @@ __WRITE_RESP_CLASSIFIER__
       petId: sel.pet || 0, raceId: sel.race || 0, poolIndex: sel.poolIndex ?? -1,
       poolKind: sel.poolKind || '', label: sel.label || '',
       ok: false, claimOk: false, claimVerified: false, verified: false, error: null,
+      ambiguousWrite: 0, ambiguousConfirmedWrite: 0, ambiguousPendingWrite: 0,
       evolutionRequired: false, evolutionPending: false, nextAction: null
     };
     try {
@@ -2130,6 +2140,9 @@ __WRITE_RESP_CLASSIFIER__
               delete evoRaw._owned;
               res.evolution = evoRaw;
               res.verifiedByReadback = !!evoRaw.verifiedByReadback;
+              res.ambiguousWrite = evoRaw.ambiguousWrite ? 1 : 0;
+              res.ambiguousConfirmedWrite = Number(evoRaw.ambiguousConfirmedWrite || 0);
+              res.ambiguousPendingWrite = Number(evoRaw.ambiguousPendingWrite || 0);
               res.warnings = (evoRaw.warnings || []).slice();
               if (ownedFinal) {
                 res.after = {
@@ -2160,6 +2173,7 @@ __WRITE_RESP_CLASSIFIER__
               const msg = (e && e.message) || String(e);
               res.evolution = {
                 ok: false, verified: false, ambiguousWrite: false, verifiedByReadback: false,
+                ambiguousConfirmedWrite: 0, ambiguousPendingWrite: 0,
                 ri: petPoolCtx.raceId, evi: Number(sel.evolveEvi || 0),
                 requestedPet: Number(sel.evolvePet || 0), pi: 0, move: null, payload: null,
                 response: null, error: msg, errors: [msg], warnings: []

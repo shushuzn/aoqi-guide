@@ -1949,9 +1949,11 @@ def test_qjfk_petopen_evolve_js_mock_flow():
         selamb = actamb["select"]
         assert outamb["ok"] is False and actamb["ok"] is False and actamb["claimed"] == [4], actamb
         assert outamb["writeAttempted"] == 2 and outamb["writeOk"] == 1 and outamb["ambiguousWrite"] == 1, outamb
+        assert outamb["ambiguousConfirmedWrite"] == 0 and outamb["ambiguousPendingWrite"] == 1, outamb
         assert selamb["claimOk"] is True and selamb["claimVerified"] is True
         assert selamb["evolutionPending"] is True and selamb["verified"] is False
         assert selamb["evolution"]["ok"] is False and selamb["evolution"]["ambiguousWrite"] is True
+        assert selamb["evolution"]["ambiguousPendingWrite"] == 1 and selamb["ambiguousPendingWrite"] == 1
         assert err_fragment in selamb["error"], selamb
         na_amb = selamb["nextAction"]
         assert na_amb["type"] == "verifyEvolution" and na_amb["action"] == "verifyReadOnly", na_amb
@@ -1980,11 +1982,14 @@ def test_qjfk_petopen_evolve_js_mock_flow():
     assert outok["ok"] is True and actok["ok"] is True and actok["claimed"] == [4], outok
     assert outok["writeAttempted"] == 2 and outok["writeOk"] == 1, outok
     assert outok["ambiguousWrite"] == 1 and outok["ambiguousConfirmedWrite"] == 1, outok
+    assert outok["ambiguousPendingWrite"] == 0, outok
+    assert selok["ambiguousConfirmedWrite"] == 1 and selok["ambiguousPendingWrite"] == 0
     assert selok["ok"] is True and selok["verified"] is True and selok["evolutionPending"] is False
     assert selok["verifiedByReadback"] is True and selok["nextAction"] is None
     evo_ok = selok["evolution"]
     assert evo_ok["ok"] is True and evo_ok["verifiedByReadback"] is True
     assert evo_ok["ambiguousWrite"] is True and evo_ok["errors"] == []
+    assert evo_ok["ambiguousConfirmedWrite"] == 1 and evo_ok["ambiguousPendingWrite"] == 0
     assert evo_ok["warnings"] and "回读确认成功" in evo_ok["warnings"][0]
     assert any("回读确认成功" in w for w in outok["warnings"])
     sumok = mod.summarize(outok)

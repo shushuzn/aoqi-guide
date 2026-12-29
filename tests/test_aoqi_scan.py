@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import urllib.error
 
@@ -422,6 +423,38 @@ def test_default_login_dir_outside_repo_and_legacy_migration():
     print("  ok  默认登录目录位于仓库外，旧仓库内凭据自动复制迁移且保留旧文件")
 
 
+def test_bind_history_falls_back_to_legacy_profile_when_default_empty():
+    mod = load_scan()
+    with tempfile.TemporaryDirectory() as td:
+        new_dir = os.path.join(td, "outside", ".aoqi-login")
+        old_dir = os.path.join(td, "repo", ".aoqi-login")
+        hist_dir = os.path.join(old_dir, "profile", "Default")
+        os.makedirs(hist_dir)
+        hist_path = os.path.join(hist_dir, "History")
+        cred = {"gameId": "7", "duoduoId": "12345678", "uuId": "u", "secretCode": "s"}
+        con = sqlite3.connect(hist_path)
+        con.execute("create table urls(url text, last_visit_time integer)")
+        con.execute("insert into urls values (?, ?)", (mod.callback_url(cred), 1))
+        con.commit()
+        con.close()
+        old = (mod.DEFAULT_LOGIN_DIR, mod.LEGACY_LOGIN_DIR, mod.LOGIN_DIR,
+               mod.ACCOUNT_FILE, mod.fetch_session_cookie)
+        mod.DEFAULT_LOGIN_DIR = new_dir
+        mod.LEGACY_LOGIN_DIR = old_dir
+        mod.LOGIN_DIR = new_dir
+        mod.ACCOUNT_FILE = os.path.join(new_dir, "account.json")
+        mod.fetch_session_cookie = lambda acc: "fake-sid"
+        try:
+            account = mod.bind_from_history()
+            assert account["duoduoId"] == "12345678", account
+            assert os.path.exists(mod.ACCOUNT_FILE)
+            assert (os.stat(mod.ACCOUNT_FILE).st_mode & 0o777) == 0o600
+        finally:
+            (mod.DEFAULT_LOGIN_DIR, mod.LEGACY_LOGIN_DIR, mod.LOGIN_DIR,
+             mod.ACCOUNT_FILE, mod.fetch_session_cookie) = old
+    print("  ok  --bind-history 默认路径无历史时回退读取旧仓库内 profile/Default/History")
+
+
 def main():
     test_regen_prefers_current_pets_over_stale_owned()
     test_pool_excludes_contract_pets_and_scan_collects_summoner_fields()
@@ -437,6 +470,7 @@ def main():
     test_check_credentials_reads_file_and_never_prints_secret()
     test_atomic_write_helper_preserves_old_file_and_credential_mode()
     test_default_login_dir_outside_repo_and_legacy_migration()
+    test_bind_history_falls_back_to_legacy_profile_when_default_empty()
     print("全部通过 ✓")
 
 

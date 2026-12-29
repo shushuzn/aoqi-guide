@@ -37,7 +37,7 @@
 
 | 脚本 | 类型 | 用途 | 对应测试 / 入口 |
 | --- | --- | --- | --- |
-| `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；详见「活动工具补充说明」 | `tests/test_aoqi_activity.py` |
+| `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
 | `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；资源加载失败重载诊断 | `tests/test_aoqi_api.py` |
 | `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取与回归兑换表核对；支持离线 JS/URL 复算，结果仓库外 | `tests/test_aoqi_activity_config.py` |
 | `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：区分直接挑战/挑战进化/活动进化/直接领取并评分，仅用离线数据 | `tests/test_aoqi_challenge_candidates.py` |
@@ -69,7 +69,7 @@
 | `scripts/aoqi-op-guard.py` | 任务契约门禁 | 账号操作任务契约、状态核验与方案确认门禁（GUI/写操作前必须调用） | `tests/test_aoqi_op_guard.py` |
 | `scripts/aoqi-password-exchange.py` | 账号工具 | 秘密口令兑换包装：默认只读核对库存，`--apply --user-said` 才单次发送并回读 | `tests/test_aoqi_password_exchange.py` |
 | `scripts/aoqi-pet-dict.py` | 账号工具 | 精灵图鉴获得方式只读查询与入口活动在线核验，区分离线/在线/已拥有/未核验 | `tests/test_aoqi_pet_dict.py` |
-| `scripts/aoqi-pet-evo.py` | 账号工具 | 精灵进化/新获得 `1022_1` 包装：校验 `evoType`/前置，写前/写后刷新拥有缓存，复用共享写响应分类并支持回读确认成功；详见「精灵进化工具补充说明」 | `tests/test_aoqi_pet_evo.py` |
+| `scripts/aoqi-pet-evo.py` | 账号工具 | 精灵进化/新获得 `1022_1` 包装：校验 `evoType`/前置，写前/写后刷新拥有缓存，复用共享写响应分类并支持回读确认成功；详见[精灵进化工具补充说明](repo-reference.md#精灵进化工具) | `tests/test_aoqi_pet_evo.py` |
 | `scripts/aoqi-pet-move.py` | 账号工具 | 精灵仓库取回背包包装：默认只读，满包阻断，`--apply --user-said` 写入并回读，输出不确定写两态计数与告警 | `tests/test_aoqi_pet_move.py` |
 | `scripts/aoqi-pet-organize.py` | 账号工具 | 按时代整理精灵背包与仓库：默认只读预览，`--apply` 才移动 | `tests/test_aoqi_pet_organize.py` |
 | `scripts/aoqi-preclaim-refresh.py` | 账号工具 | 领取前/写后拥有精灵刷新：只刷新身份字段，写前失败或快照异常拒绝领取；拥有缓存与候选池改用 `aoqi-write-utils.py` 的原子写入（临时文件 + `fsync` + `os.replace`） | `tests/test_aoqi_preclaim_refresh.py` |

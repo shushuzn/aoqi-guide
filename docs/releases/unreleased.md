@@ -1,0 +1,90 @@
+# 未发布变更明细
+
+返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
+
+### 账号与活动工具链
+- 登录历史与 JS 两态字段：`scripts/aoqi-scan.py` 的 `bind_from_history` 在默认登录目录无历史时回退读取旧仓库内 `.aoqi-login/profile/Default/History`；
+  `scripts/aoqi-activity.py`、`scripts/aoqi-pet-organize.py` 的 JS 输出与活动 `select.evolution` 嵌套结果补齐 `ambiguousConfirmedWrite/ambiguousPendingWrite`
+  并在回读确认时同步扣减；`scripts-index.md` 的脚本补充说明改为指向 `repo-reference.md` 章节锚点，`tests/test_aoqi_write_utils.py` 静态护栏按次级路径参数逐项校验。
+- 写结果与输出路径统一收口：`scripts/aoqi-write-utils.py` 新增 `finalize_write_result`，统一补齐 `ambiguousConfirmedWrite/ambiguousPendingWrite`、
+  `writeUncertain/verifiedByReadback` 并幂等追加不确定写告警；`scripts/aoqi-cultivate.py`、`aoqi-newbietraining.py`、`aoqi-pet-evo.py`、`aoqi-pet-organize.py`、
+  `aoqi-pet-move.py`、`aoqi-activity.py` 及单写脚本全部接入公共助手，`aoqi-pet-evo.py` 保留旧 `ambiguousConfirmedByReadback` 兼容字段；
+  `scripts/aoqi-preclaim-refresh.py` 拥有缓存路径与 `scripts/aoqi-cultivate-pareto-auto.py --blocked-cache` 统一经过 `assert_outside_repo` 仓库外校验，
+  `tests/test_aoqi_write_utils.py` 静态护栏覆盖 `--owned-out/--blocked-cache/--stage-out/--battle-log-out/--battle-log-dir` 与两态统计助手接入。
+- 账号凭据目录迁移：`scripts/aoqi-scan.py` 与 `scripts/aoqi-gui.py` 默认凭据目录改为仓库上级 `.aoqi-login`，默认路径缺少 `account.json` 而旧仓库内 `.aoqi-login`
+  存在时由 `load_account` 复制迁移并保持 600 权限（保留旧文件），`scripts/fetch_h5_pet.py` 同步优先读取仓库上级目录。
+- 写闭环与回读确认补全：`scripts/aoqi-cultivate.py` 的经验果转换、等级、天赋、双星、星神、星轮、源兽、元魂、专精、装备写链路统一接入共享 `classify_write_resp`，
+  新增 `call_xt_write / call_service_write / record_write_status / finish_after_write`，XT 写响应严格校验 `r`，服务写按无 `r` 兼容，明确失败不再继续回读，
+  超时/缺 `r`/`$`/异常按不确定写等待写后回读并以 `verifiedByReadback` 决定成败、累计 `writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/warnings`，自动转换经验果结果合并到等级任务写统计；
+  `scripts/aoqi-pet-move.py` 新增 `apply_move_result` 对写响应分类并在取回超时但回读背包确认到位时判成功，保留非写读回错误；`scripts/aoqi-pet-organize.py` JS 模板注入共享 `classifyWriteResp`，
+  搬回仓库/取回背包响应异常时先以 `listPack` 回读确认已移动/已到背包再继续并累计不确定写统计与告警；`scripts/aoqi-newbietraining.py` 新增 `evaluate_formation_write` 与 `verify_op_effect_by_state`，
+  阵型超时但回读 `svc_ps` 匹配、普通写/自动挑战不确定但写后 `1034_2_0` 状态变化确认、批量领取不确定但写后 `tr` 已含任务时判回读确认成功并清理对应写错误，阵型/首领战/自动挑战步骤与摘要统一暴露写统计和 `warnings`，直接战斗多次尝试累计写计数。
+- 写响应分类与结果原子写收口：`scripts/aoqi-contract.py`、`aoqi-daily.py`、`aoqi-formation.py`、`aoqi-mail.py`、`aoqi-pet-basic.py`、
+  `aoqi-petskin.py`、`aoqi-multiform.py`、`aoqi-vipgift.py`、`aoqi-honor-medal.py`、`aoqi-relation.py`、`aoqi-password-exchange.py`、
+  `aoqi-newbietraining.py` 接入共享写响应分类器（区分明确失败与不确定写，按脚本兼容历史 `r=0`），不确定写在可行路径继续回读确认并统计
+  `writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/verifiedByReadback`；所有脚本含 `classifyWriteResp` 的 JS 模板统一通过
+  `__WRITE_RESP_CLASSIFIER__` 占位符由 `inject_write_resp_classifier` 注入，缺占位符报错；`scripts/aoqi-pet-evo.py` 回读确认成功时同步写
+  `writeResponse.confirmedByReadback/effectiveOk`；结果 JSON 写入统一走 `WRITE_UTILS.atomic_write_json`（含 `archive_avatars.py` 与各本地
+  `write_json` 助手），`scripts/aoqi-preclaim-refresh.py` 候选池刷新失败不再静默，结果返回 `poolError/warnings` 并由 `attach_refresh_status`
+  与活动/领取/进化结果合并暴露告警；静态测试扫描直写结果文件、本地 JSON 助手残留直写与 JS 分类器缺占位符注入。
+- 写闭环与公共写工具收口：新增 `scripts/aoqi-write-utils.py`，集中提供原子文本/JSON 写入、Python/JS 写响应分类口径
+  （JS/Python 均可配置 `requireR` 严格分支）、`refresh_is_stale/attach_refresh_status/result_exit_code` 与 JS 分类器片段；
+  `scripts/aoqi-claim-apply.py`、`aoqi-activity.py`、`aoqi-league-shop.py`、`aoqi-monthly-welfare.py`、`aoqi-reback-exchange-apply.py`、
+  `aoqi-pet-evo.py` 的结果 JSON 改由原子写入，`aoqi-preclaim-refresh.py`、`aoqi-scan.py` 的原子写函数迁移到公共模块。
+  `scripts/aoqi-pet-evo.py` 改用共享写响应分类器并补充 `writeAttempted/writeOk/ambiguousWrite` 计数，`1022_1` 超时/不确定写
+  在写后背包/仓库回读证明进化完成时按 `verifiedByReadback/ambiguousConfirmedByReadback` 确认成功并告警；回读未证明时保持失败。
+  `scripts/aoqi-claim-apply.py` 在 `uncertainConfirmedByReadback=true` 时 summary `errors` 不再拼接已确认的写错误，原始写错误保留在 `applyErrors`。
+  `scripts/aoqi-activity.py` 的 `qjfkEvolvePetOpen` 对超时/不确定写使用写后 `owned2` 快照判定 `verifiedByReadback`，回读证明目标已进化且前置已消耗时
+  按成功处理、`nextAction=null`，并新增 `ambiguousConfirmedWrite/ambiguousPendingWrite` 计数供 `summarize` 仅对未确认写生成 `verify` 告警与待办。
+- 写回包分类与只读复核闭环补强：`scripts/aoqi-claim-apply.py` 统一 `classifyWriteResp` 分类，写响应统计 `writeAttempted/writeOk/ambiguousWrite`，
+  不确定写回包由回读判定成功（`verifiedByReadback/uncertainConfirmedByReadback`）并输出 `writeUncertain` 警告；`scripts/aoqi-league-shop.py`、
+  `scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-reback-exchange-apply.py` 同步统一 `$`/超时/空回包分类，修复不确定写先写入 `errors`
+  导致回读成功仍判失败的死代码，汇总补充写计数与不确定写告警；`scripts/aoqi-pet-evo.py` 新增 `evaluate_evolve_state` 只读状态判定
+  （`targetOwned/piFound/piRaceId/verdict=already_evolved|not_evolved|unknown`），1022_1 超时后只读复核明确区分已完成进化与未执行；
+  `scripts/aoqi-preclaim-refresh.py` 与 `scripts/aoqi-scan.py` 的拥有缓存、候选池、面板、账号凭据统一改为临时文件 + `fsync` + `os.replace`
+  原子写入，失败清理临时文件并保留旧文件，凭据文件保持 600 权限。
+- 写后缓存与不确定写闭环统一：`scripts/aoqi-claim-apply.py` 写后使用回读背包/仓库快照刷新拥有缓存并新增 `ownedRefreshAfter/cacheStale/warnings/--strict-refresh`；
+  `scripts/aoqi-league-shop.py`、`scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-reback-exchange-apply.py` 的写后 `ownedRefreshAfter` 失败
+  不再静默，统一进入 `cacheStale/warnings` 与严格刷新退出码 3；`scripts/aoqi-activity.py` 摘要暴露 `writeAttempted/writeOk/ambiguousWrite`，
+  不确定写回包即使写后刷新成功也输出 `verify` 待办，且活动与进化执行统一拒绝带 `$` 的成功回包；`PetOpen` 进化 `1022_1` 超时/不确定时
+  `nextAction` 改为 `verifyEvolution`（`args` 只读复核，不直接提示重试 `--apply`）。
+- 年费进化前置预检与写后刷新收紧：`scripts/aoqi-activity.py` 在 `1019_1` 领取前校验 `--qjfk-evolve-pet` 实例存在且属于官方前置范围，
+  `nextAction` 补充 `petId/requestedPet/retrievedToPack/args`（失败时保留已取回背包与失败原因）；写请求统计新增
+  `writeAttempted/ambiguousWrite`，超时或不确定回包同样触发写后拥有缓存刷新；汇总新增 `cacheStale` 与 `--strict-refresh`（刷新失败退出码 3），
+  `scripts/aoqi-pet-evo.py` 同步支持 `cacheStale` 与 `--strict-refresh`。
+- 年费自选与写后刷新补强：`scripts/aoqi-activity.py` 新增 `--qjfk-evolve-pet` 指定放入进化的前置实例并校验官方 `evoType`
+  支持放入进化；`PetOpen` 进化失败保留 `move`/前后置状态与位置提示，汇总可同时输出 `failed` 与 `needsEvolution`；
+  活动 JS 统计成功写请求 `writeOk`，仅实际写入后刷新拥有缓存，刷新失败进入 `warnings` 与 `refreshFailed` 待办；
+  `scripts/aoqi-pet-evo.py` 写后刷新失败记录 `warnings`。
+- 年费团队送豪礼自选领取与进化闭环：`scripts/aoqi-activity.py` 的 `qjfk` 汇总在存在 `final` 时改用终结快照的
+  `coins/dailyGames/openedIndices/gainedIndices/claimableCount/needsSelect/remaining`，`runQjfk` 在 `final` 写入剩余可选项；
+  `select` 新增 `claimOk/claimVerified/evolutionRequired/evolutionPending/nextAction/evolution` 区分活动已领取、
+  `PetOpen` 待进化与进化失败，汇总新增 `needsEvolution` 待办；PetPool 新增 `--qjfk-evolve`，`PetOpen` 领取成功后同会话
+  校验/取回前置、按 `docs/data/pet-evo-config.json` 的 `cmdEvoId` 发送 `1022_1` 并回读目标与前置；活动 `--apply` 写后自动刷新拥有缓存并输出 `ownedRefreshAfter`。
+- 精灵进化写后缓存刷新：`scripts/aoqi-pet-evo.py` 在 `1022_1` 写后使用回读的背包/仓库快照刷新 `aoqi-owned.json`（`ownedRefreshAfter`），
+  离线测试覆盖年费领取后汇总、`PetOpen` 自动进化成功/失败保留领取状态、活动与进化的写后拥有缓存刷新。
+- 年费团队送豪礼 PetPool 精灵自选包装：`scripts/aoqi-activity.py` 固化官方 `希文豪礼2选1` 精灵池 73 项顺序、
+  `PetOpen`/`PetGain` 类型与 `PetOpen` 官方进化前置，`--qjfk-index/--qjfk-option 0/--qjfk-race/--qjfk-choice`
+  通过 `kind:select` 门禁提交 `ch=池索引, bi=100+档位`；写前刷新并校验目标未拥有、`PetOpen` 前置已拥有，
+  写后回读 `oo` 并校验 `PetGain` 目标入库；PetPool 不走固定单选项自动领取，领取前刷新拥有缓存，预览输出候选池元数据。
+- 培养静态配置缓存与组合页面调用：`scripts/aoqi-cultivate.py` 对等级经验表、星迹定义、元魂职业/觉醒定义、专精配置/候选、装备升星/源兽经验配置做进程内缓存（失败或空结果不缓存，`clear_static_caches()` 清空），装备/源兽定义拆分为按 `defineId` 缓存的
+  `read_equipment_static_info` 与按宠物实时查询的专属适配/可突破判定，`read_equipment_info` 合并两者；`scripts/aoqi-api.py` 的桥接支持 `action=xt` 与 `batch` 子请求，
+  新增 `build_xt_request / build_batch_request / AQLibClient.call_batch`，天赋/天赋双星/等级及星轮/星迹/元魂/专精/装备任务把写前/写后多次读取合并为一次批量页面调用，无 `call_batch` 或子请求失败时回退逐项读取。
+- 培养读取层批量化：`scripts/aoqi-cultivate.py` 的 `read_pet` 优先调用 `PetDataService.getMyPetByPetId` 单只读取（异常或返回不匹配时回退 `getMyPets` 整包），新增 `read_materials / read_plan_materials` 通过一次
+  `eval` 批量读取货币与道具材料数量并缓存名称（type 4/8 批量，type 24 走源兽库存批量，失败逐项回退），6 个培养任务的写前/写后循环统一改用批量读取。
+- 自动培养精确预检：扫描 `readBalances` 收集源兽 `getStarUpgradeMaterial / getStageUpgradeMaterial` 的下一级消耗与元魂升级/觉醒消耗引用的材料 id，并将 `Equipment4PetService.getAllEquipmentArr()` 统计的 type 24
+  源兽库存写入 `balances.sourceItems`，源兽快照记录 `starUpgradePlanId/stageUpgradePlanId/nextStarCost/nextStageCost`，装备槽位记录 `defineId/curExp`，
+  元魂槽位记录 `nextUpgradeMaterial`；扫描对源兽升级材料与 `getBadgeJobDefine` 定义做页面内跨精灵缓存并复用一次 `getAllEquipmentArr()` 结果；自动培养按下一未点亮星迹 `defineId` 的
+    `lightUpCostMaterials` 预检星轮材料并随点亮更新本地快照，按源兽 `nextStarCost/nextStageCost`、元魂升级/觉醒材料串、装备升星配置 `costGoldBeen/curExp` 与静态突破 `breakCostStoneNum`
+    预检库存，星神 step 成功后按 `delta.slotLevel` 更新槽位等级与下一步成本并按 type 24 扣减 `sourceItems`。
+- 自动培养同轮状态与预检：`scripts/aoqi-cultivate-pareto-auto.py` 按动作 `delta` 扣减同轮本地余额（`materials` 的 `8:1/8:2/8:33`、`4:<id>`、`starItemBalance`、`goldBalance`）且不改写传入状态，星神/星轮/元魂/专精/装备/
+  天赋循环每次迭代重新校验余额；新增星轮聚星石/聚星精华（`2076`/`2078`）同时为 0 跳过点亮与星迹未全部点亮跳过突破的预检；星轮点亮按 `delta.lightedCount` 更新本地快照后同轮继续判断突破；
+  阻断缓存条目记录 `kind=permanent|resource`（`aoqi-cultivate-blocked-cache/2`，余额指纹仅失效 `resource`），多轮第二轮起按上轮写入精灵优先重排前沿，apply 模式零写入轮写入 `stopReasons` 明细；`compact_result` 的
+    `planSummary` 去掉重复字段。
+
+### 模拟与回放校准
+- `sim/solve.py` 多 seed 复评与 `sim/confirm.py` 多 seed 确认的 fork 进程池改用 initializer 每个 worker 只传一次共享上下文（solve 为 `rules/stage/enemy/policy/max_rounds/星神与星轨空间/候选方案`，confirm 为
+  `rules/panels/flags/max_rounds/policy` 与各关 `stage/lineup/stargods/effects`），任务 payload 只携带候选索引或关卡 sid 与 seed；
+  顺序与非 fork 路径仍在任务内传完整参数。
+
+工程与测试、工程与文档明细见 [unreleased-engineering.md](unreleased-engineering.md)。

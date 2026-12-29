@@ -89,6 +89,7 @@ __WRITE_RESP_CLASSIFIER__
     writeOk: 0,
     ambiguousWrite: 0,
     ambiguousConfirmedWrite: 0,
+    ambiguousPendingWrite: 0,
     verifiedByReadback: false,
     warnings: [],
     final: null,
@@ -220,7 +221,7 @@ __WRITE_RESP_CLASSIFIER__
     out.writeAttempted++;
     const wst = classifyMoveResp(res);
     if (wst.ok) out.writeOk++;
-    else if (wst.ambiguous) out.ambiguousWrite++;
+    else if (wst.ambiguous) { out.ambiguousWrite++; out.ambiguousPendingWrite++; }
     if (!res.ok) {
       let confirmed = false;
       if (wst.ambiguous) {
@@ -228,6 +229,7 @@ __WRITE_RESP_CLASSIFIER__
         if (!listPack().some((p) => p.id === pet.id)) {
           confirmed = true;
           out.ambiguousConfirmedWrite++;
+          out.ambiguousPendingWrite = Math.max(0, Number(out.ambiguousPendingWrite || 0) - 1);
           out.verifiedByReadback = true;
           out.warnings.push('写响应不确定（' + String(wst.error || res.error || 'unknown') + '），但写后回读已确认成功');
         }
@@ -267,7 +269,7 @@ __WRITE_RESP_CLASSIFIER__
     out.writeAttempted++;
     const wst = classifyMoveResp(res);
     if (wst.ok) out.writeOk++;
-    else if (wst.ambiguous) out.ambiguousWrite++;
+    else if (wst.ambiguous) { out.ambiguousWrite++; out.ambiguousPendingWrite++; }
     if (!res.ok) {
       let confirmed = false;
       if (wst.ambiguous) {
@@ -275,6 +277,7 @@ __WRITE_RESP_CLASSIFIER__
         if (listPack().some((p) => p.id === pet.id)) {
           confirmed = true;
           out.ambiguousConfirmedWrite++;
+          out.ambiguousPendingWrite = Math.max(0, Number(out.ambiguousPendingWrite || 0) - 1);
           out.verifiedByReadback = true;
           out.warnings.push('写响应不确定（' + String(wst.error || res.error || 'unknown') + '），但写后回读已确认成功');
         }

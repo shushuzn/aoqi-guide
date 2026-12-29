@@ -1,0 +1,46 @@
+# 未发布变更明细：工程与文档
+
+返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
+
+## 工程与测试
+- 原子写静态护栏全覆盖：`scripts/aoqi-op-guard.py` 任务契约保存、`scripts/aoqi-sim-profile.py` 六份导出 JSON、`scripts/archive_spirits.py` 分桶/索引/缓存 JSON、
+  `scripts/export_modeled.py` 的 `modeled-sids.json` 全部改用 `WRITE_UTILS.atomic_write_json`；
+  `tests/test_aoqi_write_utils.py` 静态护栏扩展为除写工具外全部脚本禁止 `open(..., 'w'/'a')` 文本直写与 `json.dump(`，并保留本地 JSON 助手和 JS 分类器占位符检查；新增培养写超时/缺 `r`/`$`、取回超时回读、整理 JS 异常回读、
+  阵型/普通写/批量领取/自动挑战状态回读确认用例。
+- 测试关键路径拆分：`tests/test_sim.py` 拆出求解器用例到 `tests/test_sim_solve.py` 与 `tests/test_sim_solve_own_file.py`，`tests/test_aoqi_newbietraining_fallback.py` 拆出日志观测/CLI 门禁用例到
+  `tests/test_aoqi_newbietraining_fallback_cli.py`，拆分后的测试在 `make check` 中并行执行；
+  `scripts/run_tests.py` 按测试文件大小降序提交大文件优先启动，`Makefile`、`tests/README.md` 与 `scripts-index.md` 同步登记。
+- `make check` 与检查脚本加速：`Makefile` 新增 `CHECK_JOBS ?= 4` 并通过 `MAKEFLAGS` 并行执行 `lint/compile/js-check/data-check/hygiene/test`；
+  `scripts/check_repo_hygiene.py` 在 git 仓库内用 `git grep -n -I` 扫描冲突标记并回退逐文件读取；`scripts/aoqi-newbietraining-fallback.py` 缓存 sid
+  解析器、模型名索引、模型名映射与回放门禁加载，`tests/test_aoqi_newbietraining_fallback.py` 复用模块加载结果。
+- 新增 `scripts/run_tests.py` 并行测试 runner：每个 `tests/test_*.py` 仍为独立 Python 进程，默认按 CPU 并行并输出逐文件耗时、失败输出与通过数汇总；`Makefile` 的 `test` 目标改为调用该 runner 并保留完整测试清单，`tests/README.md` 与
+  `skills/aoqi-guide/references/scripts-index.md` 同步登记，`tests/test_check_repo_hygiene.py` 新增 runner 通过/失败汇总回归测试。
+- 补充培养读取层与自动培养新回归测试：单只读取及回退、批量材料与名称缓存、静态配置缓存命中/失败不缓存/清空、装备定义静态缓存与宠物动态判定分离、批量调用 `call_batch` 写前写后读取与回读校验、`build_xt_request / build_batch_request / call_batch` 桥接、
+  同轮余额 delta、
+  星轮 2076/2078 与星迹未全亮预检、点亮后同轮突破、星轮按下一槽位 defineId 精确预检、源兽与元魂升级/觉醒消耗预检、装备升星金豆/经验与突破石预检、星神 step 等级与成本更新、阻断缓存永久态与资源不足区分、
+  优先精灵排序、零写入 `stopReasons` 与阻断 `kind` 持久化。
+
+## 工程与文档
+- 未发布变更归档：`CHANGELOG.md` 的 `Unreleased` 长篇明细迁移至 `docs/releases/unreleased.md`，主变更记录保留按主题的摘要与明细链接，避免主文档体积触发体检提醒。
+- 脚本文档拆分：`skills/aoqi-guide/references/scripts-index.md` 的「脚本补充说明」「目录与模拟器」移至新参考文档 `skills/aoqi-guide/references/repo-reference.md`，
+  `SKILL.md` 登记新参考文档，主索引保留全部脚本登记表与问题关键词定位表。
+- 文档规范门禁：`scripts/check_repo_hygiene.py` 校验 Markdown 相对链接、文档体积上限，并新增 `--docs-report` 输出 >20KB 文件与 >300 字符长行/表格单元格体检明细；
+  `scripts/check_data.py` 将过程套话检查扩展到全部 Markdown 文档，`Makefile` 新增 `docs-report` 目标，`tests/test_check_repo_hygiene.py` 补充对应回归测试。
+- `PROJECT_MANAGEMENT.md` 补充文档分工表、写作规则、新增参考文档模板与文档体检流程；`SKILL.md`、`README.md`、`tests/README.md` 与脚本索引同步入口。
+
+- 文档结构再整理：拆出 `sim/schema.md`（模型字段、条件、`op`/`who` 与引擎状态）与 `scripts-index.md` 轻量索引（脚本参数查 `--help` 或对应 reference），
+  精简 `cultivation-and-scan.md`；文档体检新增标题锚点、参考文档模板与跨文档重复长句检查，长行提醒阈值收紧为 180 字符，`tests/test_check_repo_hygiene.py` 同步补测试。
+
+- 文档再拆分与体检补漏：拆出 `skills/aoqi-guide/references/cultivation-pareto.md`（帕累托前沿与自动培养）和 `sim/stages.md`（关卡格式、万化唯心规则、求解与确认入口），
+  README 账号工具入口合并为单行；文档体检扫描改为包含未跟踪但未忽略文件，补上相应回归测试，并同步换行新文档中的超长段落。
+
+- 文档可读性与检查脚本优化：`sim/schema.md` 拆出 `sim/schema-enums.md`（`on`/`cond`/`op`/`who` 枚举），
+  `simulation-and-challenge.md` 拆出 `sim/extending.md`（引擎/求解器扩展流程与求解输出口径），逐梦之途参考补三级章节；
+  `scripts/check_repo_hygiene.py` 增加跨行/未闭合 Markdown 链接检测，复用文件列表并只对未跟踪文件补扫冲突标记。
+
+- 不确定写两态统计与共享仓库外输出校验：`aoqi-write-utils.py` 新增 `summarize_write_counts`、`write_uncertainty_warnings` 与
+  `assert_outside_repo`；`aoqi-claim-apply.py`、`aoqi-league-shop.py`、`aoqi-monthly-welfare.py`、`aoqi-reback-exchange-apply.py`
+  与 `aoqi-pet-move.py` 统一输出 `ambiguousConfirmedWrite/ambiguousPendingWrite/verifiedByReadback`，并区分“已通过回读确认成功”与
+  “未确认回包”告警；所有声明 `--out` 的账号脚本统一调用 `assert_outside_repo`（`aoqi-reback-exchange-plan.py` 由仅提示改为阻断，
+  `aoqi-cultivate.py` 结果写入失败返回错误退出码）；新增 `tests/test_archive_scripts.py` 覆盖 `archive_spirits.py`、`archive_avatars.py`、
+  `fetch_h5_pet.py` 的离线重建、缺失缓存退出码与原子失败清理。

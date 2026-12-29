@@ -342,6 +342,10 @@ def bind_from_history(history_path: str | None = None) -> dict:
         paths = [history_path]
     else:
         paths = [os.path.join(LOGIN_DIR, "profile", "Default", "History")]
+        same_as_default = os.path.realpath(LOGIN_DIR) == os.path.realpath(DEFAULT_LOGIN_DIR)
+        legacy_differs = os.path.realpath(LEGACY_LOGIN_DIR) != os.path.realpath(LOGIN_DIR)
+        if same_as_default and legacy_differs:
+            paths.append(os.path.join(LEGACY_LOGIN_DIR, "profile", "Default", "History"))
         paths = [p for p in paths if os.path.exists(p)]
     best = None
     for path in paths:

@@ -168,16 +168,36 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
         secondary_paths = re.findall(
             r'add_argument\(\s*["\'](--(?:owned-out|blocked-cache|stage-out|battle-log-out|battle-log-dir))',
             src)
-        if (secondary_paths and path != "aoqi-write-utils.py" and path not in public_data_builders
-                and "assert_outside_repo" not in src):
-            problems.append(f"{path}: 次级写路径参数 {secondary_paths} 未调用共享 assert_outside_repo")
+        if secondary_paths and path != "aoqi-write-utils.py" and path not in public_data_builders:
+            if "assert_outside_repo" not in src:
+                problems.append(f"{path}: 次级写路径参数 {secondary_paths} 未调用共享 assert_outside_repo")
+            for arg in secondary_paths:
+                if arg == "--owned-out":
+                    if "args.owned_out" not in src or not (
+                            "refresh_owned_from_snapshot" in src or "read_and_refresh_owned" in src):
+                        problems.append(f"{path}: --owned-out 未接入拥有刷新路径校验")
+                elif arg == "--blocked-cache":
+                    if 'label="--blocked-cache"' not in src:
+                        problems.append(f"{path}: --blocked-cache 未显式走仓库外校验")
+                elif arg == "--stage-out":
+                    if "args.stage_out" not in src:
+                        problems.append(f"{path}: --stage-out 未显式走仓库外校验")
+                elif arg == "--battle-log-out":
+                    if "battle_log_out" not in src:
+                        problems.append(f"{path}: --battle-log-out 未显式走仓库外校验")
+                elif arg == "--battle-log-dir":
+                    if 'label="--battle-log-dir"' not in src:
+                        problems.append(f"{path}: --battle-log-dir 未显式走仓库外校验")
+        if path == "aoqi-preclaim-refresh.py":
+            if 'WRITE_UTILS.assert_outside_repo(path, label="拥有缓存路径", repo_root=REPO)' not in src:
+                problems.append("aoqi-preclaim-refresh.py: 拥有缓存写入缺少共享仓库外校验")
         if path != "aoqi-write-utils.py" and "ambiguousConfirmedWrite" in src:
             if "finalize_write_result" not in src and "write_uncertainty_warnings" not in src:
                 problems.append(f"{path}: 不确定写告警未收口到公共助手")
             if "finalize_write_result" not in src and "ambiguousPendingWrite" not in src:
                 problems.append(f"{path}: 不确定写结果缺少 ambiguousPendingWrite 两态字段")
     assert not problems, problems
-    print("  ok  静态护栏：全部脚本 JSON 均走原子写，JS 分类器统一占位符注入，次级写路径与不确定写统一收口")
+    print("  ok  静态护栏：全部脚本 JSON 均走原子写，JS 分类器统一占位符注入，次级写路径逐参数校验与不确定写统一收口")
 
 
 def test_refresh_status_and_exit_code():
