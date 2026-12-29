@@ -785,6 +785,7 @@ def load_blocked_cache(path: str | None, ttl_hours: float = DEFAULT_BLOCKED_CACH
 def save_blocked_cache(path: str | None, cache: dict[str, str], meta: dict) -> None:
     if not path:
         return
+    path = WRITE_UTILS.assert_outside_repo(path, label="阻断缓存路径", repo_root=REPO)
     entries = {}
     for key, reason in (cache or {}).items():
         m = (meta or {}).get(key) or {}
@@ -1783,6 +1784,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+        blocked_cache_path = WRITE_UTILS.assert_outside_repo(
+            args.blocked_cache, label="--blocked-cache", repo_root=REPO)
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
@@ -1880,7 +1883,7 @@ def main(argv: list[str] | None = None) -> int:
                              max_rounds=args.rounds, pet_ids=pet_ids,
                              pet_action_cap=args.pet_action_cap,
                              max_attempts=args.max_attempts,
-                             blocked_cache_path=(args.blocked_cache or None),
+                             blocked_cache_path=blocked_cache_path,
                              blocked_cache_ttl_hours=args.blocked_cache_ttl_hours,
                              progress=_progress, checkpoint=_checkpoint,
                              should_stop=lambda: bool(stop_flag["requested"]))

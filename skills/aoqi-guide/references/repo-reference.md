@@ -1,0 +1,49 @@
+# 仓库目录与补充说明
+
+返回主文档：[SKILL.md](../SKILL.md)
+
+本文件承接从 [脚本与目录索引](scripts-index.md) 拆出的脚本专题补充说明、模拟器求解参数与仓库目录/模拟器文件表；脚本到测试的完整登记表仍以索引文档为准。
+
+## 脚本补充说明
+
+### 活动工具
+
+`scripts/aoqi-activity.py` 支持五日目标、回归签到与兑换、回归皮肤、年费预热、团队豪礼（含 PetPool 精灵池顺序、
+`--qjfk-evolve [--qjfk-evolve-pet]` 领取前实例预检与同会话进化）等；默认只读，固定奖励 `--apply` 领取，自选/兑换须配
+`kind:select` 已批准契约，成功/不确定写回包后刷新拥有缓存，摘要暴露
+`writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/ambiguousPendingWrite` 并仅对未确认写给出 `verify` 待办；
+PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `verifiedByReadback`，回读证明进化完成时按成功处理并输出警告，
+`--strict-refresh` 返回退出码 3。
+
+### 精灵进化工具
+
+`scripts/aoqi-pet-evo.py` 写前/写后刷新拥有缓存（`cacheStale/warnings`，`--strict-refresh` 返回退出码 3）；复用共享
+`classifyWriteResp`（`requireR=true`）并统计 `writeAttempted/writeOk/ambiguousWrite`，超时/不确定写由写后背包/仓库回读证明进化完成时
+按 `verifiedByReadback/ambiguousConfirmedByReadback` 确认成功并告警，结果 JSON 原子写入；`evaluate_evolve_state` 只读判定
+`verdict=already_evolved|not_evolved|unknown` 供超时复核。
+
+### 模拟器求解参数
+
+`sim/solve.py` 支持 `--stargod-search` / `--astrolabe-search` 分别搜索星神槽位与星轨闪耀选择（均默认关闭，同时开启自动走
+交替联合搜索），`--battle-seeds` 做最终候选多 seed 复评，`--seed-jobs` 指定并行复评进程数；`--summon-pair 召唤师sid:契约兽sid`
+自动补入契约兽、固定 cell1=召唤师/cell2=契约兽并锁定搜索邻居/扰动/交叉，未显式 `--slots` 时上阵数为 `own_slots+1`。
+
+## 目录与模拟器
+
+| 路径 | 用途 |
+| --- | --- |
+| `guides/` | Markdown 攻略：新手、精灵与养成、PVE、PVP |
+| `docs/` | GitHub Pages 静态站与生成数据（`docs/data/`） |
+| `sim/schema.md` | 模型 JSON 顶层字段、引擎原生状态与通灵师 schema |
+| `sim/schema-enums.md` | 模型 `on`/`cond`/`op`/`who` 枚举 |
+| `sim/extending.md` | 引擎/求解器扩展流程与求解输出口径 |
+| `sim/engine.py` | 固定种子概率战斗引擎与技能 op 集合 |
+| `sim/models/<sid>.json` | 每只精灵一份独立模型文件 |
+| `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
+| `sim/solve.py` | 布阵爬山求解器：外部候选池、实际面板、星神/星轨搜索与多 seed 复评；求解参数见「模拟器求解参数」 |
+| `sim/stargod.py` | 星神模拟口径：己方属性已含在实际面板，按官方等级表接入开局气势与概率属性；星神副本池/重分配校验与审计 |
+| `sim/enemy_build.py` | 敌方养成审计：汇总 `enemy_panel` 与战斗日志 `enemy_inference` 的采用字段、来源、样本数与 `unmodeled` 缺口，不做满配假设 |
+| `sim/loadout.py` | 星轨（天迹星轮）与元魂等阶配置输出；星轨候选空间、方案替换 effects、合法性与审计 |
+| `sim/confirm.py` | 多关本地确认门禁与结构化判定；`--battle-seeds` 多 seed 复评，`--jobs` 单进程内并行进程数；`--summon-pair 召唤师sid:契约兽sid [--slots N]` 补入契约兽并强制配对双方上阵且固定 cell1/cell2 |
+| `sim/replay_gate.py` | 服务端战报回放门禁（初始气势/契约复生/进场生命/结果与主行动序列），退出码 0 通过 / 2 不一致 / 1 输入错误 |
+| `tests/README.md` | 测试分层、主题说明与单独运行命令 |

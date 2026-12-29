@@ -251,6 +251,7 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
         assert saved["ok"] is True and saved["applied"] is True, saved
         assert saved["writeAttempted"] == 1 and saved["writeOk"] == 0 and saved["ambiguousWrite"] == 1
         assert saved["verifiedByReadback"] is True and saved["ambiguousConfirmedByReadback"] is True
+        assert saved["ambiguousPendingWrite"] == 0 and saved["ambiguousConfirmedWrite"] == 1
         assert saved["verify"]["verified"] is True and saved["errors"] == []
         assert any("回读确认成功" in w for w in saved["warnings"]), saved["warnings"]
         assert saved["writeResponse"]["class"]["ambiguous"] is True
@@ -266,6 +267,7 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
         saved2 = json.load(open(out, encoding="utf-8"))
         assert saved2["ok"] is False and saved2["verifiedByReadback"] is False
         assert saved2["ambiguousWrite"] == 1 and saved2["ambiguousConfirmedByReadback"] is False
+        assert saved2["ambiguousPendingWrite"] == 1 and saved2["ambiguousConfirmedWrite"] == 0
         assert saved2["writeResponse"]["confirmedByReadback"] is False
         assert saved2["writeResponse"]["effectiveOk"] is False
         assert any("timeout" in e for e in saved2["errors"]) and any("目标精灵" in e for e in saved2["errors"])

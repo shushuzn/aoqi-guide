@@ -516,6 +516,7 @@ def main(argv: list[str] | None = None) -> int:
     result["elapsedSec"] = round((dt.datetime.now(dt.timezone.utc) - started).total_seconds(), 1)
     timings["totalSec"] = result["elapsedSec"]
     result["timings"] = timings
+    WRITE_UTILS.finalize_write_result(result, action="请先只读复核口令兑换结果")
     write_json(out_path, result)
     if result.get("ok"):
         print(result.get("summary") or "")

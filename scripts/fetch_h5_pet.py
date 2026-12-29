@@ -226,11 +226,14 @@ def main() -> int:
     else:
         login_dir = args.login_dir or os.environ.get("AOQI_LOGIN_DIR")
         if not login_dir:
-            login_dir = os.path.join(repo, ".aoqi-login")
-            if not os.path.exists(os.path.join(login_dir, "account.json")):
-                sibling = os.path.join(os.path.dirname(repo), ".aoqi-login")
-                if os.path.exists(os.path.join(sibling, "account.json")):
-                    login_dir = sibling
+            sibling = os.path.join(os.path.dirname(repo), ".aoqi-login")
+            legacy = os.path.join(repo, ".aoqi-login")
+            if os.path.exists(os.path.join(sibling, "account.json")):
+                login_dir = sibling
+            elif os.path.exists(os.path.join(legacy, "account.json")):
+                login_dir = legacy
+            else:
+                login_dir = sibling
         dict_rows, links = fetch_via_browser(repo, cache, login_dir)
 
     with open(index_path, encoding="utf-8") as fh:

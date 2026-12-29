@@ -6,7 +6,7 @@
 
 动作仍全部是可视化操作（鼠标 / 键盘），但文字断言默认读 Laya 画面节点的文本树，
 不再每次动作后跑全屏 OCR（OCR 单张截图可能耗时十几秒，仅保留为显式可选）。
-账号凭据复用 aoqi-scan.py 保存在 .aoqi-login/account.json 的 QQ 登录回调，
+账号凭据复用 aoqi-scan.py 保存在仓库上级 .aoqi-login/account.json 的 QQ 登录回调（兼容旧仓库内 .aoqi-login），
 不把 h5_auth_sid 写入磁盘，也不写入仓库。
 
 默认依赖：playwright、Chromium。显示文本断言不需要 tesseract；只有显式请求
@@ -14,7 +14,7 @@ OCR 区域（"ocr": [[x,y,w,h], ...]）时才需要 Pillow + tesseract（chi_sim
 
 用法：
   python3 scripts/aoqi-gui.py
-  python3 scripts/aoqi-gui.py --port 8765 --login-dir .aoqi-login
+  python3 scripts/aoqi-gui.py --port 8765 --login-dir ../.aoqi-login
 
 HTTP 接口（默认仅监听 127.0.0.1）：
   GET  /health   -> {ok, locked, idle, kick_check, text_ok, state_ms, kicked}
@@ -59,7 +59,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_LOGIN_DIR = os.path.join(REPO, ".aoqi-login")
+DEFAULT_LOGIN_DIR = os.path.join(os.path.dirname(REPO), ".aoqi-login")
 H5_URL = "https://aoqi.100bt.com/h5/index.html?gId=7"
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
 VIEWPORT = {"width": 1400, "height": 900}
@@ -775,7 +775,7 @@ def parse_args(argv=None):
     ap.add_argument("--host", default=os.environ.get("AOQI_GUI_HOST", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("AOQI_GUI_PORT", "8765")))
     ap.add_argument("--login-dir", default=os.environ.get("AOQI_LOGIN_DIR", DEFAULT_LOGIN_DIR),
-                    help="cookie 凭据目录（默认仓库根目录 .aoqi-login）")
+                    help="cookie 凭据目录（默认仓库上级 .aoqi-login，兼容旧仓库内 .aoqi-login）")
     ap.add_argument("--chromium", default=os.environ.get("AOQI_CHROMIUM"),
                     help="Chromium 可执行文件路径")
     ap.add_argument("--tesseract", default=os.environ.get("AOQI_TESSERACT", "tesseract"))

@@ -5,6 +5,13 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 写结果与输出路径统一收口：`scripts/aoqi-write-utils.py` 新增 `finalize_write_result`，统一补齐 `ambiguousConfirmedWrite/ambiguousPendingWrite`、
+  `writeUncertain/verifiedByReadback` 并幂等追加不确定写告警；`scripts/aoqi-cultivate.py`、`aoqi-newbietraining.py`、`aoqi-pet-evo.py`、`aoqi-pet-organize.py`、
+  `aoqi-pet-move.py`、`aoqi-activity.py` 及单写脚本全部接入公共助手，`aoqi-pet-evo.py` 保留旧 `ambiguousConfirmedByReadback` 兼容字段；
+  `scripts/aoqi-preclaim-refresh.py` 拥有缓存路径与 `scripts/aoqi-cultivate-pareto-auto.py --blocked-cache` 统一经过 `assert_outside_repo` 仓库外校验，
+  `tests/test_aoqi_write_utils.py` 静态护栏覆盖 `--owned-out/--blocked-cache/--stage-out/--battle-log-out/--battle-log-dir` 与两态统计助手接入。
+- 账号凭据目录迁移：`scripts/aoqi-scan.py` 与 `scripts/aoqi-gui.py` 默认凭据目录改为仓库上级 `.aoqi-login`，默认路径缺少 `account.json` 而旧仓库内 `.aoqi-login`
+  存在时由 `load_account` 复制迁移并保持 600 权限（保留旧文件），`scripts/fetch_h5_pet.py` 同步优先读取仓库上级目录。
 - 写闭环与回读确认补全：`scripts/aoqi-cultivate.py` 的经验果转换、等级、天赋、双星、星神、星轮、源兽、元魂、专精、装备写链路统一接入共享 `classify_write_resp`，
   新增 `call_xt_write / call_service_write / record_write_status / finish_after_write`，XT 写响应严格校验 `r`，服务写按无 `r` 兼容，明确失败不再继续回读，
   超时/缺 `r`/`$`/异常按不确定写等待写后回读并以 `verifiedByReadback` 决定成败、累计 `writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/warnings`，自动转换经验果结果合并到等级任务写统计；
@@ -98,6 +105,8 @@
   优先精灵排序、零写入 `stopReasons` 与阻断 `kind` 持久化。
 
 ### 工程与文档
+- 脚本文档拆分：`skills/aoqi-guide/references/scripts-index.md` 的「脚本补充说明」「目录与模拟器」移至新参考文档 `skills/aoqi-guide/references/repo-reference.md`，
+  `SKILL.md` 登记新参考文档，主索引保留全部脚本登记表与问题关键词定位表。
 - 文档规范门禁：`scripts/check_repo_hygiene.py` 校验 Markdown 相对链接、文档体积上限，并新增 `--docs-report` 输出 >20KB 文件与 >300 字符长行/表格单元格体检明细；
   `scripts/check_data.py` 将过程套话检查扩展到全部 Markdown 文档，`Makefile` 新增 `docs-report` 目标，`tests/test_check_repo_hygiene.py` 补充对应回归测试。
 - `PROJECT_MANAGEMENT.md` 补充文档分工表、写作规则、新增参考文档模板与文档体检流程；`SKILL.md`、`README.md`、`tests/README.md` 与脚本索引同步入口。

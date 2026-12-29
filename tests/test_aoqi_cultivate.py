@@ -563,12 +563,14 @@ def test_write_timeout_readback_confirmation():
     assert out_ok["ok"] is True and out_ok["applied"] is True
     assert out_ok["writeAttempted"] == 1 and out_ok["writeOk"] == 0
     assert out_ok["ambiguousWrite"] == 1 and out_ok["ambiguousConfirmedWrite"] == 1
+    assert out_ok["ambiguousPendingWrite"] == 0
     assert out_ok["verifiedByReadback"] is True and out_ok["warnings"]
     assert out_ok["after"]["level"] == 2 and out_ok["delta"]["level"] == 1
 
     out_bad = mod.run_task(TimeoutLevelClient(False), 9, "one", apply=True, settle_seconds=0)
     assert out_bad["ok"] is False and out_bad["ambiguousWrite"] == 1
-    assert out_bad["ambiguousConfirmedWrite"] == 0 and out_bad["verifiedByReadback"] is False
+    assert out_bad["ambiguousConfirmedWrite"] == 0 and out_bad["ambiguousPendingWrite"] == 1
+    assert out_bad["verifiedByReadback"] is False
     assert any("写后回读未确认成功" in e for e in out_bad["errors"])
     print("  ok  升级写超时：回读生效确认成功，回读未变报不确定失败")
 
@@ -587,7 +589,8 @@ def test_service_write_timeout_and_ambiguous_r_readback():
     out1 = mod.run_exp_convert_task(c1, 450000, apply=True, settle_seconds=0)
     assert out1["ok"] is True and out1["applied"] is True
     assert out1["writeAttempted"] == 1 and out1["ambiguousWrite"] == 1
-    assert out1["ambiguousConfirmedWrite"] == 1 and out1["verifiedByReadback"] is True
+    assert out1["ambiguousConfirmedWrite"] == 1 and out1["ambiguousPendingWrite"] == 0
+    assert out1["verifiedByReadback"] is True
     assert out1["after"]["expPool"] > 450000
 
     class MissingRTalentClient(FakeTalentClient):

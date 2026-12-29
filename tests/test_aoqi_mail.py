@@ -278,6 +278,7 @@ def test_live_claim_read_delete():
     assert rc == 0 and data["ok"] is True and data["verified"] is True
     assert data["writeAttempted"] == 1 and data["writeOk"] == 0
     assert data["ambiguousWrite"] == 1 and data["ambiguousConfirmedWrite"] == 1
+    assert data["ambiguousPendingWrite"] == 0
     assert data["verifiedByReadback"] is True
     assert data["writes"][0]["verifiedByReadback"] is True
 

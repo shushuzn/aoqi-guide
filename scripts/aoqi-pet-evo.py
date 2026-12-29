@@ -484,6 +484,7 @@ def main(argv: list[str] | None = None) -> int:
         "targetRace": args.ri, "targetName": entry.get("name"), "plan": None,
         "ownedRefresh": None, "ownedRefreshAfter": None, "writeResponse": None, "after": None, "verify": None,
         "writeAttempted": 0, "writeOk": 0, "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0, "ambiguousPendingWrite": 0,
         "verifiedByReadback": False, "ambiguousConfirmedByReadback": False,
         "errors": [], "warnings": [], "cacheStale": False, "schema": "aoqi-pet-evo/1",
     }
@@ -590,6 +591,7 @@ def main(argv: list[str] | None = None) -> int:
                 consumed_ok = bool(not other_errors and (response_ok or readback_confirmed) and verified)
                 result["verifiedByReadback"] = readback_confirmed
                 result["ambiguousConfirmedByReadback"] = readback_confirmed
+                result["ambiguousConfirmedWrite"] = 1 if readback_confirmed else 0
                 write_resp["confirmedByReadback"] = readback_confirmed
                 write_resp["effectiveOk"] = consumed_ok
                 result["verify"] = {"verified": consumed_ok, "errors": v_errors}
@@ -625,6 +627,8 @@ def main(argv: list[str] | None = None) -> int:
     result["elapsedSec"] = round((dt.datetime.now(dt.timezone.utc) - started).total_seconds(), 2)
     timings["totalSec"] = result["elapsedSec"]
     result["timings"] = timings
+    WRITE_UTILS.finalize_write_result(result, action="请先只读复核进化结果")
+    result["ambiguousConfirmedByReadback"] = result["verifiedByReadback"]
     write_json(out_path, result)
     if result.get("ok"):
         p = result.get("plan") or {}

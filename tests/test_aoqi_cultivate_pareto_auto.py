@@ -520,6 +520,22 @@ def test_preflight_skips_all_subsystem_calls_when_balances_zero():
     print("  ok  扫描余额预检覆盖星轮/元魂/专精/装备，余额为零时不调用写接口")
 
 
+def test_blocked_cache_rejects_repo_inside_path():
+    mod = load_mod("aoqi_cultivate_pareto_auto_blocked_guard", "aoqi-cultivate-pareto-auto.py")
+    inside = os.path.join(ROOT, "blocked-cache-inside-test.json")
+    try:
+        mod.save_blocked_cache(inside, {"x": "timeout"}, {"savedAt": 1})
+    except ValueError as e:
+        assert "仓库外" in str(e), str(e)
+    else:
+        raise AssertionError("阻断缓存写入仓库内路径必须被拒绝")
+    assert not os.path.exists(inside)
+    src_path = os.path.join(SCRIPTS, "aoqi-cultivate-pareto-auto.py")
+    src = open(src_path, encoding="utf-8").read()
+    assert 'label="--blocked-cache"' in src and "assert_outside_repo" in src
+    print("  ok  阻断缓存仓库内路径被拒绝，--blocked-cache 走共享仓库外校验")
+
+
 def test_persistent_blocked_cache_roundtrip_and_balance_invalidation():
     import json as _json
     import tempfile
@@ -1568,6 +1584,7 @@ def main():
     test_schedule_orders_blocks_by_priority_and_keeps_talent_last()
     test_auto_stargod_equip_updates_slots_and_upgrades_same_round()
     test_preflight_skips_all_subsystem_calls_when_balances_zero()
+    test_blocked_cache_rejects_repo_inside_path()
     test_persistent_blocked_cache_roundtrip_and_balance_invalidation()
     test_run_rounds_partial_rescan_and_preflight_audit()
     test_run_rounds_aggregates_preflight_audit()

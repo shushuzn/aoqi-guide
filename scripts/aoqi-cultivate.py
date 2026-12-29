@@ -545,6 +545,7 @@ def init_write_fields(out: dict) -> dict:
     out.setdefault("writeOk", 0)
     out.setdefault("ambiguousWrite", 0)
     out.setdefault("ambiguousConfirmedWrite", 0)
+    out.setdefault("ambiguousPendingWrite", 0)
     out.setdefault("verifiedByReadback", False)
     out.setdefault("warnings", [])
     return out
@@ -553,7 +554,8 @@ def init_write_fields(out: dict) -> dict:
 def merge_write_fields(out: dict, child: dict | None) -> None:
     if not isinstance(child, dict):
         return
-    for key in ("writeAttempted", "writeOk", "ambiguousWrite", "ambiguousConfirmedWrite"):
+    for key in ("writeAttempted", "writeOk", "ambiguousWrite", "ambiguousConfirmedWrite",
+                "ambiguousPendingWrite"):
         out[key] = int(out.get(key) or 0) + int(child.get(key) or 0)
     if child.get("verifiedByReadback"):
         out["verifiedByReadback"] = True
@@ -570,6 +572,7 @@ def record_write_status(out: dict, resp: dict, *, require_r: bool = True) -> dic
         out["writeOk"] = int(out.get("writeOk") or 0) + 1
     elif status["ambiguous"]:
         out["ambiguousWrite"] = int(out.get("ambiguousWrite") or 0) + 1
+        out["ambiguousPendingWrite"] = int(out.get("ambiguousPendingWrite") or 0) + 1
     return status
 
 
@@ -581,6 +584,7 @@ def finish_after_write(out: dict, status: dict, *, verified: bool | None = None)
     if status and status.get("ambiguous") and not status.get("ok"):
         if verified:
             out["ambiguousConfirmedWrite"] = int(out.get("ambiguousConfirmedWrite") or 0) + 1
+            out["ambiguousPendingWrite"] = max(0, int(out.get("ambiguousPendingWrite") or 0) - 1)
             out["verifiedByReadback"] = True
             msg = "写响应不确定（" + str(status.get("error") or "unknown") + "），但写后回读已确认成功"
             warnings = out.setdefault("warnings", [])
@@ -4293,6 +4297,7 @@ def main(argv: list[str] | None = None) -> int:
                                     "after": None, "delta": None,
                                     "errors": [f"{type(exc).__name__}: {exc}"]})
 
+    WRITE_UTILS.finalize_write_result(result, action="请先只读复核培养结果")
     write_failed = False
     try:
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)

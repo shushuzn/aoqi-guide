@@ -212,6 +212,32 @@ def write_uncertainty_warnings(counts: dict[str, Any], *, action: str = "请只�
     return warnings
 
 
+def finalize_write_result(result: dict[str, Any], *, action: str = "请只读复核",
+                          add_warnings: bool = True) -> dict[str, Any]:
+    """在写脚本结果对象上统一补齐两态写统计、回读确认标记与汇总告警。"""
+    counts = summarize_write_counts(
+        result.get("writeAttempted"),
+        result.get("writeOk"),
+        result.get("ambiguousWrite"),
+        result.get("ambiguousConfirmedWrite"),
+    )
+    result.update(counts)
+    result["writeUncertain"] = counts["ambiguousWrite"] > 0
+    result["verifiedByReadback"] = bool(
+        counts["ambiguousWrite"] > 0
+        and counts["ambiguousConfirmedWrite"] == counts["ambiguousWrite"]
+    )
+    if add_warnings:
+        warnings = result.get("warnings")
+        if not isinstance(warnings, list):
+            warnings = []
+            result["warnings"] = warnings
+        for msg in write_uncertainty_warnings(counts, action=action):
+            if msg not in warnings:
+                warnings.append(msg)
+    return result
+
+
 def assert_outside_repo(path: str, *, label: str = "输出文件", repo_root: str | None = None) -> str:
     """校验输出路径不在仓库目录内（解析符号链接后按路径前缀判断），返回绝对路径。"""
     repo = os.path.realpath(repo_root or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))

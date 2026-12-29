@@ -677,6 +677,7 @@ def main(argv: list[str] | None = None) -> int:
         "writeOk": 0,
         "ambiguousWrite": 0,
         "ambiguousConfirmedWrite": 0,
+        "ambiguousPendingWrite": 0,
         "verifiedByReadback": False,
     }
     plan: dict[str, Any] = {"op": args.op, "canApply": False, "errors": []}
@@ -698,6 +699,7 @@ def main(argv: list[str] | None = None) -> int:
             result["ok"] = False
             result["elapsedSec"] = round(time.time() - started, 1)
             os.makedirs(os.path.dirname(out_path), exist_ok=True)
+            WRITE_UTILS.finalize_write_result(result, action="请先只读复核荣誉勋章结果")
             WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
             print(build_summary(result))
             print(out_path)
@@ -709,6 +711,7 @@ def main(argv: list[str] | None = None) -> int:
             result["ok"] = False
             result["elapsedSec"] = round(time.time() - started, 1)
             os.makedirs(os.path.dirname(out_path), exist_ok=True)
+            WRITE_UTILS.finalize_write_result(result, action="请先只读复核荣誉勋章结果")
             WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
             print(f"荣誉勋章状态解析失败：{e}")
             print(out_path)
@@ -779,6 +782,7 @@ def main(argv: list[str] | None = None) -> int:
 
     result["elapsedSec"] = round(time.time() - started, 1)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    WRITE_UTILS.finalize_write_result(result, action="请先只读复核荣誉勋章结果")
     WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
     print(build_summary(result))
     print(out_path)

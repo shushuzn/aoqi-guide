@@ -821,6 +821,7 @@ def test_activity_main_postwrite_refresh_flow():
         assert rc == 0 and state["sources"] == ["aoqi-activity postwrite"]
         saved = json.load(open(out_path, encoding="utf-8"))
         assert saved["ownedRefreshAfter"]["ok"] is True and saved["cacheStale"] is False
+        assert saved["ambiguousPendingWrite"] == 1 and saved["ambiguousConfirmedWrite"] == 0
         summary = json.loads(buf.getvalue().strip().splitlines()[-1])
         assert summary["writeAttempted"] == 1 and summary["writeOk"] == 0 and summary["ambiguousWrite"] == 1
         assert summary["cacheStale"] is False and summary["hasPendingAction"] is True

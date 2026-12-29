@@ -424,6 +424,7 @@ def test_live_ops():
     assert rc == 0 and data["ok"] is True and data["verified"] is True
     assert data["writeAttempted"] == 1 and data["writeOk"] == 0
     assert data["ambiguousWrite"] == 1 and data["ambiguousConfirmedWrite"] == 1
+    assert data["ambiguousPendingWrite"] == 0
     assert data["verifiedByReadback"] is True
 
     # 阻断条件不发写请求

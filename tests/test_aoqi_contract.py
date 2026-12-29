@@ -292,6 +292,7 @@ def test_live_apply_order_and_pre_failure_stop():
     assert rc == 0 and out["ok"] is True and out["verified"] is True
     assert out["writeAttempted"] == 3 and out["writeOk"] == 2
     assert out["ambiguousWrite"] == 1 and out["ambiguousConfirmedWrite"] == 1
+    assert out["ambiguousPendingWrite"] == 0
     assert out["verifiedByReadback"] is True
     print("  ok  在线绑定先材料后契约、前置失败即停及超时写回读确认")
 

@@ -293,6 +293,7 @@ def test_apply_already_claimed_and_mismatch_and_timeout_no_retry():
         assert data["ok"] is True and data["applied"] is True
         assert data["writeAttempted"] == 1 and data["writeOk"] == 0
         assert data["ambiguousWrite"] == 1 and data["ambiguousConfirmedWrite"] == 1
+        assert data["ambiguousPendingWrite"] == 0
         assert data["verifiedByReadback"] is True and data["verdict"]["status"] == "confirmed-by-readback"
 
 

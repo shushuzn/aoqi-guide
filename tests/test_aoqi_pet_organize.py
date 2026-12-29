@@ -90,7 +90,8 @@ Promise.resolve(eval(js)).then((out) => console.log(JSON.stringify(out)));
     assert out["verifiedByReadback"] is True and len(out["warnings"]) == 2, out
     assert len(out["phaseA"]["moved"]) == 1 and len(out["phaseB"]["fetched"]) == 1, out
     summary = mod.summarize(out)
-    assert summary["ambiguousConfirmedWrite"] == 2 and summary["verifiedByReadback"] is True
+    assert summary["ambiguousConfirmedWrite"] == 2 and summary["ambiguousPendingWrite"] == 0
+    assert summary["verifiedByReadback"] is True
     assert len(summary["warnings"]) == 2
     print("  ok  整理背包写后异常按状态回读确认并累计写统计")
 

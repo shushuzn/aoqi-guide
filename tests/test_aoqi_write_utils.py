@@ -165,8 +165,19 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
         if (path != "aoqi-write-utils.py" and path not in public_data_builders
                 and 'add_argument("--out' in src and "assert_outside_repo" not in src):
             problems.append(f"{path}: 声明输出路径参数但未调用共享 assert_outside_repo")
+        secondary_paths = re.findall(
+            r'add_argument\(\s*["\'](--(?:owned-out|blocked-cache|stage-out|battle-log-out|battle-log-dir))',
+            src)
+        if (secondary_paths and path != "aoqi-write-utils.py" and path not in public_data_builders
+                and "assert_outside_repo" not in src):
+            problems.append(f"{path}: 次级写路径参数 {secondary_paths} 未调用共享 assert_outside_repo")
+        if path != "aoqi-write-utils.py" and "ambiguousConfirmedWrite" in src:
+            if "finalize_write_result" not in src and "write_uncertainty_warnings" not in src:
+                problems.append(f"{path}: 不确定写告警未收口到公共助手")
+            if "finalize_write_result" not in src and "ambiguousPendingWrite" not in src:
+                problems.append(f"{path}: 不确定写结果缺少 ambiguousPendingWrite 两态字段")
     assert not problems, problems
-    print("  ok  静态护栏：全部脚本 JSON 均走原子写，JS 分类器统一占位符注入")
+    print("  ok  静态护栏：全部脚本 JSON 均走原子写，JS 分类器统一占位符注入，次级写路径与不确定写统一收口")
 
 
 def test_refresh_status_and_exit_code():
@@ -227,6 +238,23 @@ def test_summarize_write_counts_and_uncertainty_warnings():
     print("  ok  写统计拆分为回读已确认/待确认并生成对应告警")
 
 
+def test_finalize_write_result_unifies_pending_fields_and_warnings():
+    mod = load_mod()
+    result = {"writeAttempted": 2, "writeOk": 1, "ambiguousWrite": 1, "warnings": []}
+    mod.finalize_write_result(result, action="请人工核对")
+    assert result["ambiguousConfirmedWrite"] == 0 and result["ambiguousPendingWrite"] == 1
+    assert result["writeUncertain"] is True and result["verifiedByReadback"] is False
+    assert result["warnings"] == ["写响应不确定：1 个写请求未确认回包，请人工核对"]
+    mod.finalize_write_result(result, action="请人工核对")
+    assert result["warnings"] == ["写响应不确定：1 个写请求未确认回包，请人工核对"]
+    confirmed = mod.finalize_write_result({"ambiguousWrite": 1, "ambiguousConfirmedWrite": 1})
+    assert confirmed["ambiguousPendingWrite"] == 0 and confirmed["verifiedByReadback"] is True
+    assert confirmed["warnings"] == ["写响应不确定：1 个写请求已通过回读确认成功"]
+    clean = mod.finalize_write_result({"writeAttempted": 1, "writeOk": 1})
+    assert clean["writeUncertain"] is False and clean["ambiguousPendingWrite"] == 0 and clean["warnings"] == []
+    print("  ok  finalize_write_result 统一补齐两态字段/回读确认标记并幂等追加告警")
+
+
 def test_assert_outside_repo():
     mod = load_mod()
     with tempfile.TemporaryDirectory() as td:
@@ -266,6 +294,7 @@ def main():
     test_result_json_atomic_write_and_js_injection_static_guard()
     test_refresh_status_and_exit_code()
     test_summarize_write_counts_and_uncertainty_warnings()
+    test_finalize_write_result_unifies_pending_fields_and_warnings()
     test_assert_outside_repo()
     print("全部通过 ✓")
 

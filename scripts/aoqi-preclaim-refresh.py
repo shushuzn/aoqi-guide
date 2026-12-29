@@ -175,6 +175,10 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
         raise RefreshError("拥有精灵快照为空（可能登录失效或读取失败）")
 
     path = os.path.abspath(out_path or os.environ.get("AOQI_OWNED_FILE") or DEFAULT_OWNED_FILE)
+    try:
+        path = WRITE_UTILS.assert_outside_repo(path, label="拥有缓存路径", repo_root=REPO)
+    except ValueError as exc:
+        raise RefreshError(str(exc)) from exc
     old_data = _read_old_data(path)
     old_names, old_scanned = _read_old_names(path)
     new_names = {p["name"] for p in pets if p.get("name")}

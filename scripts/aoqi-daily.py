@@ -691,6 +691,7 @@ def main(argv: list[str] | None = None) -> int:
     ended = dt.datetime.now(dt.timezone.utc)
     result["timings"] = dict(timings, totalSec=round((ended - started).total_seconds(), 2))
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    WRITE_UTILS.finalize_write_result(result, action="请先只读复核单写结果")
     WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
 
     if args.op == "info":

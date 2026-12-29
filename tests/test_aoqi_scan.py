@@ -392,6 +392,36 @@ def test_check_credentials_reads_file_and_never_prints_secret():
     print("  ok  --check-credential 只读校验凭据并脱敏输出，不写缓存")
 
 
+def test_default_login_dir_outside_repo_and_legacy_migration():
+    mod = load_scan()
+    assert os.path.realpath(mod.DEFAULT_LOGIN_DIR) == os.path.realpath(
+        os.path.join(os.path.dirname(mod.REPO), ".aoqi-login"))
+    with tempfile.TemporaryDirectory() as td:
+        new_dir = os.path.join(td, "outside", ".aoqi-login")
+        old_dir = os.path.join(td, "repo", ".aoqi-login")
+        os.makedirs(old_dir)
+        legacy_file = os.path.join(old_dir, "account.json")
+        cred = {"schema": "aoqi-account/1", "gameId": "7", "duoduoId": "12345678",
+                "uuId": "u", "secretCode": "s", "savedAt": "t", "source": "qq-h5-callback"}
+        with open(legacy_file, "w", encoding="utf-8") as fh:
+            json.dump(cred, fh)
+        old = (mod.DEFAULT_LOGIN_DIR, mod.LEGACY_LOGIN_DIR, mod.LOGIN_DIR, mod.ACCOUNT_FILE)
+        mod.DEFAULT_LOGIN_DIR = new_dir
+        mod.LEGACY_LOGIN_DIR = old_dir
+        mod.LOGIN_DIR = new_dir
+        mod.ACCOUNT_FILE = os.path.join(new_dir, "account.json")
+        try:
+            loaded = mod.load_account()
+            assert loaded["duoduoId"] == "12345678"
+            assert os.path.exists(mod.ACCOUNT_FILE)
+            assert (os.stat(mod.ACCOUNT_FILE).st_mode & 0o777) == 0o600
+            assert open(mod.ACCOUNT_FILE, encoding="utf-8").read() == open(legacy_file, encoding="utf-8").read()
+            assert os.path.exists(legacy_file), "迁移必须保留旧文件"
+        finally:
+            mod.DEFAULT_LOGIN_DIR, mod.LEGACY_LOGIN_DIR, mod.LOGIN_DIR, mod.ACCOUNT_FILE = old
+    print("  ok  默认登录目录位于仓库外，旧仓库内凭据自动复制迁移且保留旧文件")
+
+
 def main():
     test_regen_prefers_current_pets_over_stale_owned()
     test_pool_excludes_contract_pets_and_scan_collects_summoner_fields()
@@ -406,6 +436,7 @@ def main():
     test_fetch_session_cookie_retries_transient_5xx_and_network_errors()
     test_check_credentials_reads_file_and_never_prints_secret()
     test_atomic_write_helper_preserves_old_file_and_credential_mode()
+    test_default_login_dir_outside_repo_and_legacy_migration()
     print("全部通过 ✓")
 
 

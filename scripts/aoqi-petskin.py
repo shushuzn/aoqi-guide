@@ -1264,6 +1264,7 @@ def main(argv: list[str] | None = None) -> int:
     result["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
     result.setdefault("ok", False)
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    WRITE_UTILS.finalize_write_result(result, action="请先只读复核单写结果")
     WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
     status = "OK" if result.get("ok") else "FAILED"
     print(f"{status} op={args.op} out={out_path}")

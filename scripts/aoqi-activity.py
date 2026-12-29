@@ -3079,17 +3079,20 @@ def _nonneg_int(value: object) -> int:
 
 def summarize(val: dict) -> dict:
     acts = val.get("activities") or {}
+    counts = WRITE_UTILS.summarize_write_counts(
+        _nonneg_int(val.get("writeAttempted")), _nonneg_int(val.get("writeOk")),
+        _nonneg_int(val.get("ambiguousWrite")), _nonneg_int(val.get("ambiguousConfirmedWrite")),
+    )
     summary: dict = {
         "ok": bool(val.get("ok")),
         "applied": bool(val.get("applied")),
         "activities": {},
         "errors": val.get("errors") or [],
-        "writeAttempted": _nonneg_int(val.get("writeAttempted")),
-        "writeOk": _nonneg_int(val.get("writeOk")),
-        "ambiguousWrite": _nonneg_int(val.get("ambiguousWrite")),
-        "ambiguousConfirmedWrite": _nonneg_int(val.get("ambiguousConfirmedWrite")),
-        "ambiguousPendingWrite": max(0, _nonneg_int(val.get("ambiguousWrite"))
-                                     - _nonneg_int(val.get("ambiguousConfirmedWrite"))),
+        "writeAttempted": counts["writeAttempted"],
+        "writeOk": counts["writeOk"],
+        "ambiguousWrite": counts["ambiguousWrite"],
+        "ambiguousConfirmedWrite": counts["ambiguousConfirmedWrite"],
+        "ambiguousPendingWrite": counts["ambiguousPendingWrite"],
     }
     for name, act in acts.items():
         item: dict = {"ok": act.get("ok"), "failed": act.get("failed")}
@@ -3365,14 +3368,13 @@ def summarize(val: dict) -> dict:
         if msg not in warnings:
             warnings.append(msg)
         needs_action.append({"activity": "owned-refresh", "type": "refreshFailed", "detail": msg})
-    confirmed_ambiguous = summary["ambiguousConfirmedWrite"]
-    pending_ambiguous = summary["ambiguousPendingWrite"]
-    if confirmed_ambiguous > 0 and not any("回读确认" in str(w) for w in warnings):
-        warnings.append(f"写响应不确定：{confirmed_ambiguous} 个写请求已通过回读确认成功")
-    if pending_ambiguous > 0:
-        msg = f"写响应不确定：{pending_ambiguous} 个写请求未确认回包，请先只读复核领取/进化结果"
+    pending_ambiguous = counts["ambiguousPendingWrite"]
+    verify_action = "请先只读复核领取/进化结果"
+    for msg in WRITE_UTILS.write_uncertainty_warnings(counts, action=verify_action):
         if msg not in warnings:
             warnings.append(msg)
+    if pending_ambiguous > 0:
+        msg = f"写响应不确定：{pending_ambiguous} 个写请求未确认回包，{verify_action}"
         needs_action.append({
             "activity": "activity-write", "type": "verify",
             "count": pending_ambiguous, "detail": msg,
@@ -3964,6 +3966,7 @@ def main(argv: list[str] | None = None) -> int:
     val["activitiesRequested"] = activities
     attach_fiveday_details(val)
     annotate_reback_exchange(val, args.owned_out or DEFAULT_OWNED_PATH)
+    WRITE_UTILS.finalize_write_result(val, action="请先只读复核领取/进化结果")
     WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
     summary = summarize(val)
     summary["out"] = out_path

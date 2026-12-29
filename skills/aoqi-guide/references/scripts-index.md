@@ -5,6 +5,8 @@
 本文件维护「功能 → 脚本 → 测试」轻量索引：每个 `scripts/*.py` 必须在此登记，并标明对应测试或手工/校验入口；每个 `tests/test_*.py` 必须在 [tests/README.md](../../../tests/README.md) 登记。脚本完整参数与协议细节查
   `python3 scripts/<脚本> --help` 或对应主题 reference。
 
+脚本专题补充说明（活动/进化工具、模拟器求解参数）与仓库目录/模拟器文件表见 [仓库目录与补充说明](repo-reference.md)。
+
 ## 问题关键词快速定位
 
 | 关键词 / 问题 | 优先查看 | 对应测试 |
@@ -55,7 +57,7 @@
 | `scripts/aoqi-cultivate-pareto.py` | 账号工具 | 基于账号实际状态计算培养帕累托前沿与下一步只读预览；进化链过滤、实例去重、缺口预检与动作排序 | `tests/test_aoqi_cultivate_pareto.py` |
 | `scripts/aoqi-cultivate.py` | 账号工具 | 单只精灵接口培养（等级/天赋/星神/星轮/源兽/元魂/专精/装备）：默认只读预览，`--apply` 写入并回读 | `tests/test_aoqi_cultivate.py`、`tests/test_aoqi_cultivate_stargod.py`、`tests/test_aoqi_cultivate_source.py`、`tests/test_aoqi_cultivate_equipment.py` |
 | `scripts/aoqi-cultivation-scan.py` | 账号工具 | 一次只读采集目标时代完整培养状态、余额与星神目录；支持 `pet_ids` 局部扫描与状态合并 | `tests/test_aoqi_cultivation_scan.py` |
-| `scripts/aoqi-gui.py` | 本地可视化服务 | 本地可视化服务与 H5 固定操作流程支持 | `tests/test_aoqi_gui.py` |
+| `scripts/aoqi-gui.py` | 本地可视化服务 | 本地可视化服务与 H5 固定操作流程支持；凭据默认读仓库上级 `.aoqi-login` 并兼容旧目录 | `tests/test_aoqi_gui.py` |
 | `scripts/aoqi-inventory.py` | 账号工具 | 只读查询经验果目录与账号材料库存，缺项显式报错 | `tests/test_aoqi_inventory.py` |
 | `scripts/aoqi-monthly-welfare.py` | 账号工具 | 月福利中心商店查询/兑换：默认只读，`--apply` 走 `kind:select` 门禁并回读限购、货币与目标养成；共用写响应分类、刷新助手、JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后刷新拥有缓存（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_monthly_welfare.py` |
 | `scripts/aoqi-league-shop.py` | 账号工具 | 联盟商店查询/兑换：校验联盟等级与限购，Choice 需 `kind:select` 契约，共用写响应分类、刷新助手、JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后回读并刷新拥有缓存（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_league_shop.py` |
@@ -75,7 +77,7 @@
 | `scripts/aoqi-reback-exchange-plan.py` | 账号工具 | 回归兑换只读可行组合规划：区分 PetOpen/PetGain、前置拥有与可获取状态 | `tests/test_aoqi_reback_exchange_plan.py` |
 | `scripts/aoqi-refresh.py` | 账号工具 | 按需刷新规划器：检查缓存域新鲜度，只刷新缺失/过期域并输出最小扫描命令 | `tests/test_aoqi_refresh.py` |
 | `scripts/aoqi-relation.py` | 账号工具 | 精灵羁绊/团队信息、激活与阶段奖励：默认只读，写操作需确认与回读 | `tests/test_aoqi_relation.py` |
-| `scripts/aoqi-scan.py` | 账号工具 | 按需扫描账号：记录契约关系并生成拥有/候选池/面板快照，排除未配对契约兽，缓存写仓库外；拥有缓存/候选池/面板/账号凭据改用 `aoqi-write-utils.py` 的原子写入（凭据保持 600 权限） | `tests/test_aoqi_scan.py` |
+| `scripts/aoqi-scan.py` | 账号工具 | 按需扫描账号：记录契约关系并生成拥有/候选池/面板快照，排除未配对契约兽，缓存写仓库外；拥有缓存/候选池/面板/账号凭据改用 `aoqi-write-utils.py` 的原子写入（凭据默认存仓库上级 `.aoqi-login`，保持 600 权限，自动复制迁移旧仓库内凭据） | `tests/test_aoqi_scan.py` |
 | `scripts/aoqi-sim-profile.py` | 账号工具 | 从培养/星神快照导出模拟器输入 panels/stargods/astrolabe/yuanhun/effects 到仓库外 | `tests/test_aoqi_sim_profile.py` |
 | `scripts/aoqi-source-pareto.py` | 账号工具 | 基于实际源兽阶数与候选池计算神源兽任选帕累托前沿 | `tests/test_aoqi_source_pareto.py` |
 | `scripts/aoqi-source-scan.py` | 账号工具 | 只读采集灵初/神运两时代源兽神觉状态到仓库外 | `tests/test_aoqi_source_scan.py` |
@@ -90,47 +92,3 @@
 | `scripts/export_modeled.py` | 离线归档/导出 | 从 `sim/models/` 导出已建模 id 列表到 `docs/data/modeled-sids.json` | `make data-check` |
 | `scripts/fetch_h5_evo_config.py` | 离线归档/导出 | 从官方 H5 配置离线生成 `docs/data/pet-evo-config.json`（evoType 与前置形态） | 手工归档工具（输出由 `check_data.py` 校验） |
 | `scripts/fetch_h5_pet.py` | 离线归档/导出 | H5 精灵获取方式与进化链生成脚本，支持离线缓存重建与原子 JSON 写入 | `tests/test_archive_scripts.py` |
-
-## 脚本补充说明
-
-### 活动工具
-
-`scripts/aoqi-activity.py` 支持五日目标、回归签到与兑换、回归皮肤、年费预热、团队豪礼（含 PetPool 精灵池顺序、
-`--qjfk-evolve [--qjfk-evolve-pet]` 领取前实例预检与同会话进化）等；默认只读，固定奖励 `--apply` 领取，自选/兑换须配
-`kind:select` 已批准契约，成功/不确定写回包后刷新拥有缓存，摘要暴露
-`writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/ambiguousPendingWrite` 并仅对未确认写给出 `verify` 待办；
-PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `verifiedByReadback`，回读证明进化完成时按成功处理并输出警告，
-`--strict-refresh` 返回退出码 3。
-
-### 精灵进化工具
-
-`scripts/aoqi-pet-evo.py` 写前/写后刷新拥有缓存（`cacheStale/warnings`，`--strict-refresh` 返回退出码 3）；复用共享
-`classifyWriteResp`（`requireR=true`）并统计 `writeAttempted/writeOk/ambiguousWrite`，超时/不确定写由写后背包/仓库回读证明进化完成时
-按 `verifiedByReadback/ambiguousConfirmedByReadback` 确认成功并告警，结果 JSON 原子写入；`evaluate_evolve_state` 只读判定
-`verdict=already_evolved|not_evolved|unknown` 供超时复核。
-
-### 模拟器求解参数
-
-`sim/solve.py` 支持 `--stargod-search` / `--astrolabe-search` 分别搜索星神槽位与星轨闪耀选择（均默认关闭，同时开启自动走
-交替联合搜索），`--battle-seeds` 做最终候选多 seed 复评，`--seed-jobs` 指定并行复评进程数；`--summon-pair 召唤师sid:契约兽sid`
-自动补入契约兽、固定 cell1=召唤师/cell2=契约兽并锁定搜索邻居/扰动/交叉，未显式 `--slots` 时上阵数为 `own_slots+1`。
-
-## 目录与模拟器
-
-| 路径 | 用途 |
-| --- | --- |
-| `guides/` | Markdown 攻略：新手、精灵与养成、PVE、PVP |
-| `docs/` | GitHub Pages 静态站与生成数据（`docs/data/`） |
-| `sim/schema.md` | 模型 JSON 顶层字段、引擎原生状态与通灵师 schema |
-| `sim/schema-enums.md` | 模型 `on`/`cond`/`op`/`who` 枚举 |
-| `sim/extending.md` | 引擎/求解器扩展流程与求解输出口径 |
-| `sim/engine.py` | 固定种子概率战斗引擎与技能 op 集合 |
-| `sim/models/<sid>.json` | 每只精灵一份独立模型文件 |
-| `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
-| `sim/solve.py` | 布阵爬山求解器：外部候选池、实际面板、星神/星轨搜索与多 seed 复评；求解参数见「模拟器求解参数」 |
-| `sim/stargod.py` | 星神模拟口径：己方属性已含在实际面板，按官方等级表接入开局气势与概率属性；星神副本池/重分配校验与审计 |
-| `sim/enemy_build.py` | 敌方养成审计：汇总 `enemy_panel` 与战斗日志 `enemy_inference` 的采用字段、来源、样本数与 `unmodeled` 缺口，不做满配假设 |
-| `sim/loadout.py` | 星轨（天迹星轮）与元魂等阶配置输出；星轨候选空间、方案替换 effects、合法性与审计 |
-| `sim/confirm.py` | 多关本地确认门禁与结构化判定；`--battle-seeds` 多 seed 复评，`--jobs` 单进程内并行进程数；`--summon-pair 召唤师sid:契约兽sid [--slots N]` 补入契约兽并强制配对双方上阵且固定 cell1/cell2 |
-| `sim/replay_gate.py` | 服务端战报回放门禁（初始气势/契约复生/进场生命/结果与主行动序列），退出码 0 通过 / 2 不一致 / 1 输入错误 |
-| `tests/README.md` | 测试分层、主题说明与单独运行命令 |

@@ -210,6 +210,7 @@ def test_live_sign_and_claim_apply():
     assert rc == 0 and data["ok"] is True and data["verified"] is True
     assert data["writeAttempted"] == 1 and data["writeOk"] == 0
     assert data["ambiguousWrite"] == 1 and data["ambiguousConfirmedWrite"] == 1
+    assert data["ambiguousPendingWrite"] == 0
     assert data["verifiedByReadback"] is True
 
     # 预览不发送写请求

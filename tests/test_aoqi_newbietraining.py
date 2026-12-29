@@ -1400,6 +1400,7 @@ def test_formation_timeout_confirmed_and_unconfirmed():
     ev = mod.evaluate_formation_write(ps, {"ok": False, "timeout": True, "svc_ps": ps, "error": "timeout"})
     assert ev["ok"] is True and ev["writeAttempted"] == 1 and ev["writeOk"] == 0
     assert ev["ambiguousWrite"] == 1 and ev["ambiguousConfirmedWrite"] == 1
+    assert ev["ambiguousPendingWrite"] == 0
     assert ev["verifiedByReadback"] is True and ev["warnings"]
     assert ev["errors"] == [] and ev["diff"] is None
     res = mod.build_set_formation_result(ps, {"ok": False, "timeout": True, "svc_ps": ps, "error": "timeout"})
@@ -1410,6 +1411,7 @@ def test_formation_timeout_confirmed_and_unconfirmed():
     unconfirmed = mod.build_set_formation_result(ps, {"ok": False, "timeout": True, "error": "timeout"})
     assert unconfirmed["ok"] is False and unconfirmed["errors"] == ["阵型写入失败：timeout"]
     assert unconfirmed["ambiguousWrite"] == 1 and unconfirmed["ambiguousConfirmedWrite"] == 0
+    assert unconfirmed["ambiguousPendingWrite"] == 1
     assert unconfirmed["verifiedByReadback"] is False
     print("  ok  阵型写超时在回读阵型匹配时确认成功，无回读保持失败")
 
@@ -1454,6 +1456,7 @@ def test_annotate_generic_write_result_ambiguous_confirm():
     mod.annotate_generic_write_result(val, "task-prize", action)
     assert val["ok"] is True and val["errors"] == []
     assert val["ambiguousWrite"] == 1 and val["ambiguousConfirmedWrite"] == 1
+    assert val["ambiguousPendingWrite"] == 0
     assert val["verifiedByReadback"] is True and val["warnings"]
     val_bad = {
         "ok": False, "before": before, "after": before, "payload": {"tk": 4},
@@ -1461,6 +1464,7 @@ def test_annotate_generic_write_result_ambiguous_confirm():
     }
     mod.annotate_generic_write_result(val_bad, "task-prize", action)
     assert val_bad["ok"] is False and val_bad["ambiguousConfirmedWrite"] == 0
+    assert val_bad["ambiguousPendingWrite"] == 1
     assert val_bad["verifiedByReadback"] is False
     print("  ok  普通写命令超时按写后状态确认，未生效保持失败")
 
@@ -1546,7 +1550,8 @@ def test_auto_challenge_exec_op_and_formation_readback_stats():
         mod.build_js = old_build_js
     assert out["ok"] is True, out
     assert out["writeAttempted"] == 1 and out["ambiguousWrite"] == 1
-    assert out["ambiguousConfirmedWrite"] == 1 and out["verifiedByReadback"] is True
+    assert out["ambiguousConfirmedWrite"] == 1 and out["ambiguousPendingWrite"] == 0
+    assert out["verifiedByReadback"] is True
     step = out["steps"][0]
     assert step["ok"] is True and step["ambiguousConfirmedWrite"] is True
     assert step["verifiedByReadback"] is True and step["error"] is None
@@ -1587,6 +1592,7 @@ def test_auto_challenge_exec_op_and_formation_readback_stats():
     assert out2["ok"] is True, out2
     assert out2["writeAttempted"] == 3 and out2["writeOk"] == 1, out2["steps"]
     assert out2["ambiguousWrite"] == 1 and out2["ambiguousConfirmedWrite"] == 1
+    assert out2["ambiguousPendingWrite"] == 0
     assert out2["verifiedByReadback"] is True and out2["warnings"]
     form_step = next(st for st in out2["steps"] if st.get("op") == "set-formation")
     assert form_step["ok"] is True and form_step["ambiguousConfirmedWrite"] == 1

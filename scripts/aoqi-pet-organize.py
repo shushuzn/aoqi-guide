@@ -347,6 +347,10 @@ def build_organize_js(eras: list[str], apply: bool, throttle_ms: int, wait_ms: i
 
 
 def summarize(val: dict) -> dict:
+    counts = WRITE_UTILS.summarize_write_counts(
+        val.get("writeAttempted"), val.get("writeOk"),
+        val.get("ambiguousWrite"), val.get("ambiguousConfirmedWrite"),
+    )
     if val.get("applied"):
         return {
             "ok": val.get("ok"),
@@ -355,10 +359,11 @@ def summarize(val: dict) -> dict:
             "fetchedToBag": len((val.get("phaseB") or {}).get("fetched") or []),
             "failed": (val.get("phaseA") or {}).get("failed") or (val.get("phaseB") or {}).get("failed"),
             "final": val.get("final"),
-            "writeAttempted": int(val.get("writeAttempted") or 0),
-            "writeOk": int(val.get("writeOk") or 0),
-            "ambiguousWrite": int(val.get("ambiguousWrite") or 0),
-            "ambiguousConfirmedWrite": int(val.get("ambiguousConfirmedWrite") or 0),
+            "writeAttempted": counts["writeAttempted"],
+            "writeOk": counts["writeOk"],
+            "ambiguousWrite": counts["ambiguousWrite"],
+            "ambiguousConfirmedWrite": counts["ambiguousConfirmedWrite"],
+            "ambiguousPendingWrite": counts["ambiguousPendingWrite"],
             "verifiedByReadback": bool(val.get("verifiedByReadback")),
             "warnings": val.get("warnings") or [],
             "errors": val.get("errors") or [],
@@ -372,10 +377,11 @@ def summarize(val: dict) -> dict:
         "stayInPack": plan.get("stayInPackCount"),
         "projectedPackCount": plan.get("projectedPackCount"),
         "capacity": val.get("capacity"),
-        "writeAttempted": int(val.get("writeAttempted") or 0),
-        "writeOk": int(val.get("writeOk") or 0),
-        "ambiguousWrite": int(val.get("ambiguousWrite") or 0),
-        "ambiguousConfirmedWrite": int(val.get("ambiguousConfirmedWrite") or 0),
+        "writeAttempted": counts["writeAttempted"],
+        "writeOk": counts["writeOk"],
+        "ambiguousWrite": counts["ambiguousWrite"],
+        "ambiguousConfirmedWrite": counts["ambiguousConfirmedWrite"],
+        "ambiguousPendingWrite": counts["ambiguousPendingWrite"],
         "verifiedByReadback": bool(val.get("verifiedByReadback")),
         "warnings": val.get("warnings") or [],
         "errors": val.get("errors") or [],
@@ -419,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
     val["schema"] = "aoqi-pet-organize/1"
     val["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     val["elapsedSec"] = round(time.time() - started, 1)
+    WRITE_UTILS.finalize_write_result(val, action="请先只读复核整理结果")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
     summary = summarize(val)

@@ -1140,6 +1140,7 @@ def evaluate_formation_write(requested_ps: str, response: Any) -> dict[str, Any]
         "writeOk": 0,
         "ambiguousWrite": 0,
         "ambiguousConfirmedWrite": 0,
+        "ambiguousPendingWrite": 0,
         "verifiedByReadback": False,
         "warnings": [],
     }
@@ -1152,6 +1153,7 @@ def evaluate_formation_write(requested_ps: str, response: Any) -> dict[str, Any]
             "ok": True,
             "ambiguousWrite": 1,
             "ambiguousConfirmedWrite": 1,
+            "ambiguousPendingWrite": 0,
             "verifiedByReadback": True,
             "warnings": [msg],
             "errors": [],
@@ -1160,6 +1162,7 @@ def evaluate_formation_write(requested_ps: str, response: Any) -> dict[str, Any]
     timeout = bool(res and (res.get("timeout") or res.get("__timeout")))
     if timeout:
         stats["ambiguousWrite"] = 1
+        stats["ambiguousPendingWrite"] = 1
     diff = formation_ps_diff(requested_ps, actual_ps)
     errors: list[str] = []
     err = (res or {}).get("error") if res else "empty response"
@@ -1206,6 +1209,7 @@ def build_set_formation_result(
         "writeOk": ev["writeOk"],
         "ambiguousWrite": ev["ambiguousWrite"],
         "ambiguousConfirmedWrite": ev["ambiguousConfirmedWrite"],
+        "ambiguousPendingWrite": ev["ambiguousPendingWrite"],
         "verifiedByReadback": ev["verifiedByReadback"],
         "warnings": ev["warnings"],
     }
@@ -1493,6 +1497,7 @@ def run_auto_challenge(
         "writeOk": 0,
         "ambiguousWrite": 0,
         "ambiguousConfirmedWrite": 0,
+        "ambiguousPendingWrite": 0,
         "verifiedByReadback": False,
         "warnings": [],
         "errors": [],
@@ -1561,11 +1566,13 @@ def run_auto_challenge(
                 out["writeOk"] = int(out.get("writeOk") or 0) + 1
             elif write_status["ambiguous"]:
                 out["ambiguousWrite"] = int(out.get("ambiguousWrite") or 0) + 1
+                out["ambiguousPendingWrite"] = int(out.get("ambiguousPendingWrite") or 0) + 1
                 payload = val.get("payload") if isinstance(val, dict) and isinstance(val.get("payload"), dict) else action.get("payload")
                 before_raw = val.get("before") if isinstance(val, dict) else None
                 if readback_ok and verify_op_effect_by_state(op, payload, before_raw, new_raw):
                     confirmed_ambiguous = True
                     out["ambiguousConfirmedWrite"] = int(out.get("ambiguousConfirmedWrite") or 0) + 1
+                    out["ambiguousPendingWrite"] = max(0, int(out.get("ambiguousPendingWrite") or 0) - 1)
                     out["verifiedByReadback"] = True
                     msg = f"写响应不确定（{response_error(resp)}），但写后回读已确认成功"
                     warnings = out.setdefault("warnings", [])
@@ -1668,6 +1675,7 @@ def run_auto_challenge(
         out["writeOk"] = int(out.get("writeOk") or 0) + int(ev["writeOk"])
         out["ambiguousWrite"] = int(out.get("ambiguousWrite") or 0) + int(ev["ambiguousWrite"])
         out["ambiguousConfirmedWrite"] = int(out.get("ambiguousConfirmedWrite") or 0) + int(ev["ambiguousConfirmedWrite"])
+        out["ambiguousPendingWrite"] = int(out.get("ambiguousPendingWrite") or 0) + int(ev.get("ambiguousPendingWrite") or 0)
         if ev["verifiedByReadback"]:
             out["verifiedByReadback"] = True
         for msg in ev.get("warnings") or []:
@@ -1683,6 +1691,7 @@ def run_auto_challenge(
             "writeOk": ev["writeOk"],
             "ambiguousWrite": ev["ambiguousWrite"],
             "ambiguousConfirmedWrite": ev["ambiguousConfirmedWrite"],
+            "ambiguousPendingWrite": ev.get("ambiguousPendingWrite", 0),
             "verifiedByReadback": ev["verifiedByReadback"],
             "warnings": ev["warnings"],
             "battleWin": None,
@@ -1993,6 +2002,7 @@ def annotate_generic_write_result(val: dict[str, Any], op: str, action: dict[str
     val["writeOk"] = 1 if wstatus["ok"] else 0
     val["ambiguousWrite"] = 1 if (wstatus["ambiguous"] and not wstatus["ok"]) else 0
     val["ambiguousConfirmedWrite"] = 0
+    val["ambiguousPendingWrite"] = 1 if (wstatus["ambiguous"] and not wstatus["ok"]) else 0
     val["verifiedByReadback"] = False
     val["warnings"] = list(val.get("warnings") or [])
     if wstatus["ambiguous"] and not wstatus["ok"]:
@@ -2005,6 +2015,7 @@ def annotate_generic_write_result(val: dict[str, Any], op: str, action: dict[str
         payload = val.get("payload") if isinstance(val.get("payload"), dict) else (action or {}).get("payload")
         if before_ok and after_ok and verify_op_effect_by_state(op, payload, before_raw, after_raw):
             val["ambiguousConfirmedWrite"] = 1
+            val["ambiguousPendingWrite"] = 0
             val["verifiedByReadback"] = True
             val["errors"] = [
                 e for e in (val.get("errors") or [])
@@ -2018,6 +2029,10 @@ def annotate_generic_write_result(val: dict[str, Any], op: str, action: dict[str
 
 
 def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
+    counts = WRITE_UTILS.summarize_write_counts(
+        val.get("writeAttempted"), val.get("writeOk"),
+        val.get("ambiguousWrite"), val.get("ambiguousConfirmedWrite"),
+    )
     before = parse_state(val.get("before"), tasks) if val.get("before") is not None else None
     after = parse_state(val.get("after"), tasks) if val.get("after") is not None else None
     response = val.get("response") if isinstance(val.get("response"), dict) else None
@@ -2084,10 +2099,11 @@ def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = Non
         "stopContext": val.get("stopContext"),
         "battleLogPath": val.get("battleLogPath"),
         "fallback": val.get("fallback"),
-        "writeAttempted": int(val.get("writeAttempted") or 0),
-        "writeOk": int(val.get("writeOk") or 0),
-        "ambiguousWrite": int(val.get("ambiguousWrite") or 0),
-        "ambiguousConfirmedWrite": int(val.get("ambiguousConfirmedWrite") or 0),
+        "writeAttempted": counts["writeAttempted"],
+        "writeOk": counts["writeOk"],
+        "ambiguousWrite": counts["ambiguousWrite"],
+        "ambiguousConfirmedWrite": counts["ambiguousConfirmedWrite"],
+        "ambiguousPendingWrite": counts["ambiguousPendingWrite"],
         "verifiedByReadback": bool(val.get("verifiedByReadback")),
         "warnings": val.get("warnings") or [],
         "errors": val.get("errors") or [],
@@ -2095,6 +2111,10 @@ def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = Non
 
 
 def summarize_auto(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
+    counts = WRITE_UTILS.summarize_write_counts(
+        val.get("writeAttempted"), val.get("writeOk"),
+        val.get("ambiguousWrite"), val.get("ambiguousConfirmedWrite"),
+    )
     before = parse_state(val.get("before"), tasks)
     after = parse_state(val.get("after"), tasks)
     steps = list(val.get("steps") or [])
@@ -2116,10 +2136,11 @@ def summarize_auto(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None 
         "lineupCandidatesCount": val.get("lineupCandidatesCount"),
         "maxLineupTries": val.get("maxLineupTries"),
         "sameLineupTries": val.get("sameLineupTries"),
-        "writeAttempted": int(val.get("writeAttempted") or 0),
-        "writeOk": int(val.get("writeOk") or 0),
-        "ambiguousWrite": int(val.get("ambiguousWrite") or 0),
-        "ambiguousConfirmedWrite": int(val.get("ambiguousConfirmedWrite") or 0),
+        "writeAttempted": counts["writeAttempted"],
+        "writeOk": counts["writeOk"],
+        "ambiguousWrite": counts["ambiguousWrite"],
+        "ambiguousConfirmedWrite": counts["ambiguousConfirmedWrite"],
+        "ambiguousPendingWrite": counts["ambiguousPendingWrite"],
         "verifiedByReadback": bool(val.get("verifiedByReadback")),
         "warnings": val.get("warnings") or [],
         "changed": val.get("changed"),
@@ -2281,6 +2302,7 @@ def main(argv: list[str] | None = None) -> int:
             "writeOk": 0,
             "ambiguousWrite": 0,
             "ambiguousConfirmedWrite": 0,
+            "ambiguousPendingWrite": 0,
             "verifiedByReadback": False,
             "warnings": [],
             "note": "只读预览，未连接游戏；加 --apply --user-said 才写入阵型",
@@ -2400,6 +2422,7 @@ def main(argv: list[str] | None = None) -> int:
                 val["writeOk"] = sum(1 for st in claim_statuses if st["ok"])
                 val["ambiguousWrite"] = sum(1 for st in claim_statuses if st["ambiguous"] and not st["ok"])
                 val["ambiguousConfirmedWrite"] = len(confirmed_ids)
+                val["ambiguousPendingWrite"] = max(0, val["ambiguousWrite"] - len(confirmed_ids))
                 val["verifiedByReadback"] = bool(confirmed_ids)
                 val["warnings"] = list(val.get("warnings") or [])
                 if confirmed_ids:
@@ -2428,6 +2451,7 @@ def main(argv: list[str] | None = None) -> int:
                     "writeOk": int((val or {}).get("writeOk") or 0) if isinstance(val, dict) else 0,
                     "ambiguousWrite": int((val or {}).get("ambiguousWrite") or 0) if isinstance(val, dict) else 0,
                     "ambiguousConfirmedWrite": int((val or {}).get("ambiguousConfirmedWrite") or 0) if isinstance(val, dict) else 0,
+                    "ambiguousPendingWrite": int((val or {}).get("ambiguousPendingWrite") or 0) if isinstance(val, dict) else 0,
                     "verifiedByReadback": bool((val or {}).get("verifiedByReadback")) if isinstance(val, dict) else False,
                     "warnings": list((val or {}).get("warnings") or []) if isinstance(val, dict) else [],
                 }
@@ -2462,7 +2486,8 @@ def main(argv: list[str] | None = None) -> int:
                     val = client.eval(build_js(action, write_apply, args.wait_ms))
                     if isinstance(val, dict):
                         annotate_generic_write_result(val, args.op, action)
-                        for key in ("writeAttempted", "writeOk", "ambiguousWrite", "ambiguousConfirmedWrite"):
+                        for key in ("writeAttempted", "writeOk", "ambiguousWrite", "ambiguousConfirmedWrite",
+                                    "ambiguousPendingWrite"):
                             write_totals[key] += int(val.get(key) or 0)
                         if val.get("verifiedByReadback"):
                             write_totals["verifiedByReadback"] = True
@@ -2568,6 +2593,7 @@ def main(argv: list[str] | None = None) -> int:
                 val["enemyTeamError"] = f"{type(exc).__name__}: {exc}"
         elif direct_failure.get("enemyTeamError"):
             val["enemyTeamError"] = direct_failure["enemyTeamError"]
+    WRITE_UTILS.finalize_write_result(val, action="请先只读复核逐梦之途结果")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
     if direct_failure is not None and direct_fallback_paths is not None:
@@ -2615,6 +2641,7 @@ def main(argv: list[str] | None = None) -> int:
             if val.get("enemyTeamError") and "enemyTeamError" not in fallback:
                 fallback["enemyTeamError"] = val["enemyTeamError"]
             val["fallback"] = fallback
+        WRITE_UTILS.finalize_write_result(val, action="请先只读复核逐梦之途结果")
         WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
         if val.get("fallback", {}).get("status") == "running":
             emit_progress(f"战败结果已落盘，本地回退后台运行 pid={val['fallback'].get('pid')}；立即退出")

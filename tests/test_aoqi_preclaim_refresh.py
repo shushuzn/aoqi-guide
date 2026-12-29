@@ -141,7 +141,15 @@ def test_pool_refresh_failure_reports_warning_without_failing_cache():
     fields = mod.WRITE_UTILS.attach_refresh_status(result, wrote=True)
     assert fields["cacheStale"] is False
     assert result["warnings"] == ["候选池刷新失败：pool disk full"]
-    print("  ok  候选池刷新失败保留拥有缓存并返回 poolError/warnings")
+    inside = os.path.join(ROOT, "owned-inside-test.json")
+    try:
+        mod.refresh_owned_from_snapshot(snapshot(), out_path=inside, source="inside-test")
+    except mod.RefreshError as e:
+        assert "仓库外" in str(e), str(e)
+    else:
+        raise AssertionError("拥有缓存写入仓库内路径必须被拒绝")
+    assert not os.path.exists(inside)
+    print("  ok  候选池刷新失败保留拥有缓存并返回 poolError/warnings，仓库内输出路径被拒绝")
 
 
 def test_atomic_write_preserves_old_cache_on_replace_failure():

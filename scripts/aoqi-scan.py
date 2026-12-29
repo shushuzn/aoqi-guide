@@ -16,7 +16,7 @@
 未要求刷新的 cards / panels 保留旧缓存；--need panels 时可先读背包面板并复用旧仓库面板，
 只有 --panel-sids 定点或 --refresh-panels 全量才逐只 viewSinglePet 补抓仓库详情。
 
-凭据默认保存在仓库根目录 .aoqi-login/account.json（权限 600，已被 .gitignore 忽略，切勿提交）。
+凭据默认保存在仓库上级 .aoqi-login/account.json（权限 600），旧仓库内 .aoqi-login 会在默认读取时自动复制迁移。
 扫描依赖 Playwright 与 Chromium；可用 --chromium PATH 或环境变量 AOQI_CHROMIUM 指定浏览器路径。
 """
 from __future__ import annotations
@@ -39,7 +39,8 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_LOGIN_DIR = os.path.join(REPO, ".aoqi-login")
+LEGACY_LOGIN_DIR = os.path.join(REPO, ".aoqi-login")
+DEFAULT_LOGIN_DIR = os.path.join(os.path.dirname(REPO), ".aoqi-login")
 DEFAULT_OUT_DIR = os.path.dirname(REPO)
 LOGIN_DIR = DEFAULT_LOGIN_DIR
 ACCOUNT_FILE = os.path.join(LOGIN_DIR, "account.json")
@@ -370,10 +371,31 @@ def bind_from_history(history_path: str | None = None) -> dict:
     return account
 
 
+def migrate_legacy_login_if_needed() -> bool:
+    """默认凭据目录在仓库外；默认路径缺失而旧仓库内凭据存在时复制迁移（保留旧文件）。"""
+    if os.path.exists(ACCOUNT_FILE):
+        return False
+    if os.path.realpath(LOGIN_DIR) != os.path.realpath(DEFAULT_LOGIN_DIR):
+        return False
+    legacy_account = os.path.join(LEGACY_LOGIN_DIR, "account.json")
+    if not os.path.exists(legacy_account):
+        return False
+    os.makedirs(LOGIN_DIR, exist_ok=True)
+    with open(legacy_account, encoding="utf-8") as fh:
+        raw = fh.read()
+    atomic_write_text(ACCOUNT_FILE, raw, mode=0o600)
+    print(f"已将旧账号凭据从仓库内目录复制迁移到仓库外：{ACCOUNT_FILE}", file=sys.stderr)
+    return True
+
+
 def load_account() -> dict:
+    migrate_legacy_login_if_needed()
     if not os.path.exists(ACCOUNT_FILE):
-        raise SystemExit("缺少 .aoqi-login/account.json；请先执行 python3 aoqi-scan.py --bind-history（或重新扫码登录）。")
-    acc = json.load(open(ACCOUNT_FILE, encoding="utf-8"))
+        raise SystemExit(
+            f"缺少账号凭据：{ACCOUNT_FILE}；请先执行 python3 aoqi-scan.py --bind-history（或重新扫码登录）。"
+        )
+    with open(ACCOUNT_FILE, encoding="utf-8") as fh:
+        acc = json.load(fh)
     for k in ("gameId", "duoduoId", "uuId", "secretCode"):
         if not acc.get(k):
             raise SystemExit(f"账号凭据字段缺失：{k}")
@@ -1018,7 +1040,7 @@ def main() -> None:
                     help="只读检查保存的账号凭据：校验字段并试换一次登录会话，不启动浏览器、不扫描、不写缓存")
     ap.add_argument("--history", help="指定 History 文件路径（配合 --bind-history）")
     ap.add_argument("--login-dir", default=os.environ.get("AOQI_LOGIN_DIR") or DEFAULT_LOGIN_DIR,
-                    help="凭据保存目录（默认仓库根目录 .aoqi-login，已被 .gitignore 忽略）")
+                    help="凭据保存目录（默认仓库上级 .aoqi-login，自动兼容旧仓库内 .aoqi-login）")
     ap.add_argument("--out-dir", default=os.environ.get("AOQI_OUT_DIR") or DEFAULT_OUT_DIR,
                     help="aoqi-owned.json / aoqi-own-pool.json / aoqi-own-panels.json 输出目录（默认仓库上级目录，仓库外）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径（默认自动查找，也读取 AOQI_CHROMIUM）")
