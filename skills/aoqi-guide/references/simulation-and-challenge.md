@@ -15,47 +15,9 @@
    ```
 5. 本地确认必须使用真实关卡完整敌阵、规则与双方模型；禁止用单只测试敌阵冒充确认。
 
-## 改引擎或求解器
+## 扩展引擎与求解器
 
-1. 先读相关代码、模型、关卡、`sim/README.md` 与现有测试，按已有 op/flag 风格做最小扩展。
-2. 新规则必须补 `tests/test_sim.py` 回归用例（如模式规则、光环唯一性、存活判定等），并同步 `sim/README.md`。
-3. 求解器/确认目标必须按关卡规则结算；万化唯心/精英狩猎按存活数（[龙之力]）打分，不沿用普通关卡的击杀评分。
-4. 模拟引擎校准无需用户单独下达“改进”命令：依据服务端战斗日志/技能原文发现引擎或回退偏差时，直接修改 `sim/engine.py`/相关模型/测试/文档并提交推送；但不得借此发送兑换、领取、培养或挑战写请求。关卡可选 `rule.turn_mode`：默认 `all`
-   为全部单位每大回合按站位各行动一次（服务端 `csn` 是大回合编号、`pr` 是跨大回合累计主行动序号，`all` 与真实主队列一致）；`cycle` 仅作显式可选的轮转模式（双方每大回合各 1 个主行动单位，额外出手/连携/通灵在该主行动内立即结算，
-   `rule.cycle_first_side`（`"A"` 默认或 `"B"`）指定每回合先手），
-   回退校准不得按 `pr` 推断 cycle；普通索敌按服务端日志用 `--policy column`（同列最前优先，同列无目标随机）校准，`sim/confirm.py` 与 `sim/solve.py` 均支持 `--policy column`。关卡 `own_initial_vigour` /
-     `enemy_initial_vigour`（`{sid: vigour}`）来自日志实际进场气势，优先于星神开局加成；`cycle` 下每个单位首次主行动按初始气势判定普攻/超杀，之后主行动默认超杀；
-   引擎 `Battle.action_trace` 记录每次主行动的 `round/side/cell/sid/name/kind`（额外连击/通灵出手不写入主行动序列），供战报回放门禁核对。
-5. 求解输出必须带完整养成配置：`solve.py` 输出 `profile`（输入文件哈希）、`battle_seed` 与 `results[].star_gods`（每只上场精灵的星神槽位、等级、已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`
-   （元魂槽位职业、等阶、概率属性）；`confirm.py` 支持 `--astrolabe-file/--yuanhun-file/--effects-file/--battle-seed` 并在汇总结果中给出 `battle_seed` 与每关配置。
-   `--stargod-search`（默认关闭，`--stargod-fixed` 保持原固定配置）在固定布阵上局部搜索非万变星神槽位重分配：副本来自 `--stargod-file` 全部 sid（含未上阵精灵）、不可重复分配、万变槽固定、同一精灵普通槽不重复同类星神；结果输出 `stargod_search` /
-     `results[].stargod_search` 审计与最终 `star_gods`；`--stargod-max-steps` 默认 6，`--stargod-eval-budget` 默认 800 种不同效果配置。
-   只模拟面板外效果，六维属性率随拆卸变化、职业限制/专用背包限制未建模，须按审计逐槽核对；本地可用 `confirm.py --stargod-file ... --stargod-plan-file <solve输出>`（支持 `--stargod-plan-index`）直接按方案重算确认，脚本会校验槽位覆盖/副本唯一/同类约束并输出
-     `stages[].stargod_plan` 审计；实际在游戏里重配后仍需重新导出 profile 再跑 `confirm.py` 做最终确认。
-   `--astrolabe-search`（默认关闭，`--astrolabe-fixed` 保持原配置）在固定布阵（及其星神方案）上搜索星轨闪耀选择：候选来自新版 `astrolabe.json.candidates`（每条链已点亮资深星迹，链不重复、选择数不超过
-     `maxTwinkleCount`），只重算面板外概率属性，替换 `effects.json` 中原 `astrolabe` 来源 chance 并保留元魂等阶/专属 chance/mods，避免重复叠加；`--astrolabe-max-steps` 默认 6、
-     `--astrolabe-eval-budget` 默认 800、
-   `--astrolabe-top-k` 默认 1；结果输出 `astrolabe_search` / `results[].astrolabe_search` 审计与最终 `astrolabe`；
-     `confirm.py --astrolabe-file ... --effects-file ... --astrolabe-plan-file <solve输出>` 可校验方案并重算确认。**同时开启 `--stargod-search` 与 `--astrolabe-search`** 时走交替坐标搜索：每轮先固定当前星轨优化星神、
-     再固定当前星神优化星轨，
-   直到整轮不再严格提升、达到 `--joint-max-rounds`（默认 2）或 `--joint-eval-budget`（默认 1600 场合计）即停；输出顶层 `joint_search`、`results[].joint_loadout` 与最终双方案，
-     `confirm.py` 可同时传 `--stargod-plan-file` 与 `--astrolabe-plan-file` 联合重算并输出双审计。**最终候选多 seed 复评**：`--battle-seeds 1,2,3 --seed-top-k 3`
-     对排前最终方案按多 seed 重跑（`--seed-jobs N` 控制多进程并行复评，
-   默认 `min(4, 任务数)`，`1` 为顺序；`sim/confirm.py` 的 `--battle-seeds ... --jobs N` 同样在单进程内并行各 seed，输出 `seed_jobs` 与每关 `seed_sweep` 的
-     `clearedCount/winCount/clearedAll/surviveMin/surviveBySeed/results`；fork 进程池通过 initializer 每个 worker 只传一次共享上下文（`solve.py` 含
-     `rules/stage/enemy/policy/max_rounds/星神与星轨搜索空间/候选方案`，
-   `confirm.py` 含 `rules/panels/flags/max_rounds/policy` 与各关 `stage/lineup/stargods/effects`），任务列表只携带候选索引或关卡 sid 与 seed，顺序与非 fork 路径仍在任务内传完整参数），`results[].seed_sweep` 记录每个
-     seed 摘要与 `aggregate`（胜场/均分/最低分/平均伤害/稳健键），按 `winCount > scoreMin > scoreMean > damageMean > -heartMean` 排序；
-   启用复评后只有全部复评 seed 都同时满足胜利与存活门槛才判 `solved`，部分 seed 达标或仅获胜但存活不足会在 `verdict_note` 明确标注；`solve.py` 的存活门槛与 `confirm.py` 对齐：默认取关卡 `rule.pass_survive_num`
-     （累计[龙之力]类关卡单关求解也按该累计门槛判定，不会把单关获胜直接判 solved），可用 `--threshold N` 覆盖、`0` 只看胜负，输出 `survive_threshold`/`threshold_source`。
-   元魂等阶/专属 jobId/jobLevel 绑定账号与精灵，当前保持固定输入（结果中 `yuanhunSearch.mode=fixed`），不宣称跨系统联合全局最优；星轨/星神的非概率文本、六维属性变化与未点亮星迹写入审计、不臆造。
-6. 防重复计算口径：`--panel-file` 的实际六维是唯一属性来源（已包含等级、天赋、星神、星轮、源兽、元魂、专精、装备的属性加成），任何代码不得再叠加子系统属性；面板之外只接入有明确来源的效果：`sim/stargod.py` 按官方等级表接入开局气势（气吞山河/气贯星河 8 级 +80，按神攻 150、其余 100 判定第 1
-   回合超杀）与概率属性（暴击/防暴/命中/闪避/破击/格挡）；敌方只采用 `enemy_panel` 与战斗日志推断出的有效属性并输出 `enemy_build` 审计（采用字段、来源、样本数与 `unmodeled` 缺口），
-   不按官方推荐/满配假设生成星神+星轨+元魂，也不按三系统属性率补齐未采集面板；`--astrolabe-file` / `--yuanhun-file` 结合官方 `astrolabeconfig.json` / `petbadgeconfig.json` 解析选中星迹与元魂等阶（`jobLevel`）里的暴击/防暴/命中/闪避/破击/
-     格挡，汇总到 `effects.json.chance` 并挂到单位，模拟时按 `--battle-seed` 固定种子掷骰（默认 1；
-   暴击/防暴、闪避/命中、格挡/破击差额截断 [0,1]；同种子可复现；显式暴击蓄力必暴不受防暴率抵扣；结果记录 `seed`/`chance_rolls`）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；抵抗/强化之力、特殊触发文本、
-     天煞孤星及无精确数值的星神（如诛敌不息）保留配置/审计记录但不臆造。
-7. 改完运行 `make check`（lint、compile、js-check、data-check、hygiene、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
+引擎或求解器扩展流程、求解输出口径、星神/星轨搜索与多 seed 复评见 [扩展模拟引擎与求解器](../../../sim/extending.md)。
 
 ## 本地确认门禁（点击挑战前必做）
 

@@ -16,8 +16,8 @@
 
 ## 运行与参考
 
-求解、确认、搜索参数与本地门禁命令见 [模拟器与挑战参考](../skills/aoqi-guide/references/simulation-and-challenge.md) 和 [脚本索引](../skills/aoqi-guide/references/scripts-index.md)；模型边界见本文件，关卡字段见
-  [stages.md](stages.md)。
+求解、确认、搜索参数与本地门禁命令见 [模拟器与挑战参考](../skills/aoqi-guide/references/simulation-and-challenge.md) 和
+  [脚本索引](../skills/aoqi-guide/references/scripts-index.md)；模型边界见本文件，关卡字段见 [stages.md](stages.md)，扩展见 [extending.md](extending.md)。
   自测运行 `python3 tests/test_sim.py`、`python3 tests/test_sim_solve.py` 与 `python3 tests/test_sim_solve_own_file.py`。
 
 ## 目录
@@ -45,7 +45,7 @@ sim/
 
 ## 模型文件怎么读
 
-模型字段、触发时机、`cond` / `op` / `who` 枚举与引擎原生状态见 [模型 schema](schema.md)；关卡格式、万化唯心规则与求解入口见 [关卡文件怎么读](stages.md)。
+模型字段、引擎原生状态与通灵师配置见 [模型 schema](schema.md)，`on` / `cond` / `op` / `who` 枚举见 [模型枚举](schema-enums.md)，引擎/求解器扩展见 [扩展模拟引擎与求解器](extending.md)；关卡格式、万化唯心规则与求解入口见 [关卡文件怎么读](stages.md)。
 
 ## 关卡文件怎么读
 

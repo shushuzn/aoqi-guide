@@ -96,7 +96,9 @@
 | --- | --- |
 | `guides/` | Markdown 攻略：新手、精灵与养成、PVE、PVP |
 | `docs/` | GitHub Pages 静态站与生成数据（`docs/data/`） |
-| `sim/schema.md` | 模型 JSON 字段、触发/条件/`op`/`who` 与引擎原生状态 schema |
+| `sim/schema.md` | 模型 JSON 顶层字段、引擎原生状态与通灵师 schema |
+| `sim/schema-enums.md` | 模型 `on`/`cond`/`op`/`who` 枚举 |
+| `sim/extending.md` | 引擎/求解器扩展流程与求解输出口径 |
 | `sim/engine.py` | 固定种子概率战斗引擎与技能 op 集合 |
 | `sim/models/<sid>.json` | 每只精灵一份独立模型文件 |
 | `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |

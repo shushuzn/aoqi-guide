@@ -141,6 +141,10 @@ class HygieneTests(unittest.TestCase):
                 f.write("[outside](../outside.md)\n")
             bad2 = self.mod.relative_link_violations(td, files)
             self.assertTrue(any("outside.md" in x for x in bad2), bad2)
+            with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
+                f.write("[broken](sub/\n  doc.md)\n")
+            bad3 = self.mod.relative_link_violations(td, files)
+            self.assertTrue(any("未闭合或跨行" in x for x in bad3), bad3)
 
     def test_repo_files_include_untracked_markdown(self):
         with tempfile.TemporaryDirectory() as td:
@@ -160,6 +164,10 @@ class HygieneTests(unittest.TestCase):
             self.assertNotIn("ignored.md", files)
             warnings = self.mod.doc_standard_warnings(td, files)
             self.assertTrue(any(x.startswith("长行：new.md:1") for x in warnings), warnings)
+            with open(os.path.join(td, "new.md"), "w", encoding="utf-8") as f:
+                f.write("<<<<<<< HEAD\n")
+            markers = self.mod.conflict_marker_violations(td, files, untracked=["new.md"])
+            self.assertTrue(any("new.md:1" in x for x in markers), markers)
 
     def test_doc_size_and_line_warnings(self):
         with tempfile.TemporaryDirectory() as td:

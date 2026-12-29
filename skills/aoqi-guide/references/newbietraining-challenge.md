@@ -6,6 +6,8 @@
 
 ## 逐梦之途挑战失败后的本地模拟回退
 
+### 直接单次挑战与后台回退
+
 - 直接单次实战（`--op challenge` / `challenge-boss` / `try-use-pass --apply`）响应 `br.win != 0` 时，`scripts/aoqi-newbietraining.py` 自动执行回退准备：按挑战前
   `before` 状态（`curm/curn/ps`）与 `newbietraining-stages.json` 生成 `stopContext`（含 `levelIndex/enemyTeamId/stageId`），把失败场次 `br` 落盘到仓库外（
   `--battle-log-dir` 或输出文件同级 `<stem>-battlelogs/`），
@@ -19,6 +21,8 @@
 - `scripts/aoqi-newbietraining.py auto-challenge --battle-log-dir <仓库外目录>` 会把每场实战回包中的服务端 `br` 落盘为逐回合日志（`battle-<seq>-<bi>.json`，保留 `raw`
   与回合摘要；活动 `br.fr` 为分段列表时合并各段 `rl` 计算回合）。战斗失败步骤在结果中记录 `battleLogPath` / `battleLogSummary`，停止时在 `stopContext` 记录
   `mapId/nodeId/nodeName/levelIndex/levelType/typeParams/enemyTeamId/stageId`。
+### 回退脚本与关卡校准
+
 - 直接单次挑战失败（`br.win != 0`）或启发式候选全部失败（`stopReason=battle-lost`）后必须运行 `scripts/aoqi-newbietraining-fallback.py`，它只读本地结果/敌队/日志，不连接游戏：
 
   ```bash
@@ -52,6 +56,8 @@
     对这类关卡返回 `incomplete_rule_model` 而不是 `no_solution_found`，`sim/confirm.py` 列入 `rule_gaps` 且不得给出 `confirmed`。
     必须先补齐规则数值/引擎建模（`rule.role_stat_buffs` 等）再求解，不能臆造倍率或把不完整模拟当成无解。
   - `--no-solve` 只生成/校准关卡；`--stage-file` 同样可用于 `sim/solve.py` 与 `sim/confirm.py`，允许直接验证仓库外草稿，不把草稿写回仓库。
+### 同阵刷关与官方通用攻略
+
 - **同阵刷关默认至少 10 次**：直接单次 `challenge` / `challenge-boss` / `try-use-pass --apply` 与本文件涉及的 `auto-challenge`、`scripts/aoqi-newbietraining-loop.py` 对同一小关同一阵容的已结算战败默认连续刷关 10 次（
   `--same-lineup-tries`，默认 10）：每次失败继续原阵再战并输出 `battle-retry` /
   `[progress +Xs]` 进度，结果 JSON 记录 `battleAttempts`（直接挑战）或 `battle-retry` 步骤（auto-challenge / 闭环）与 `sameLineupTries`；
@@ -68,6 +74,8 @@
     `curpo/curpg` 记 `needs_verification`，不得把该缺精灵当“不可获得/无解”阻塞。
     完整只读汇总走 `scripts/aoqi-newbietraining.py --op claimable` 的 `claimablePets`（`directClaimablePets` 仅列 `direct_claim_available`）；
   `evoType=2` 缺前置时 `directClaimAvailable=false` 并写明前置进化路线。`1036_5/6/7` 写命令（上传模式/点赞/复制阵容）未包装，禁止发送。
+### 战报日志捕获
+
 - 挑战响应中的服务端战斗日志可在 `apply` 追加 `--battle-log-out <仓库外 JSON>` 捕获：从 XT 响应 `params.br`（或 service 请求参数中的 `br`）提取原始战斗结果，写入 `raw` 原始对象及
   `battleId/winnerRaw/isWin/roundCount/rounds/dropsRaw/expRaw` 摘要；未找到 `br` 时在 `battleLogError` 记录原因且不改写发送成功状态。日志文件必须仓库外且拒绝覆盖已有文件；
   service 响应若只返回序列化对象且请求参数不含 `br`，需另设捕获层，脚本不擅自增加全局 socket 拦截。
@@ -75,12 +83,16 @@
 
 ## 挑战失败单命令闭环与战报回放门禁
 
+### 回放门禁
+
 - **回放门禁** `sim/replay_gate.py`：每次实战失败并完成关卡校准后、重新求解/写阵/再次开战前必须运行，核对四类事实：①双方初始气势与日志 `cts[].vigour` 一致（`own_initial_vigour` 必须显式匹配，同格 owner+伴随单位按 `raceId` 匹配，敌方 `<100` 须显式或带
   `回气储备`）；②契约复生：模型带 `revives` 且由 `grant_revive` 指向某契约 `sid` 时，该契约精灵必须在本阵；
   ③进场 `maxHp`：用引擎 `Battle` 执行 `_assign_dragon_lord_authority` + `battle_start` 后与日志 `maxHp` 比较（默认相对容差 2%）；④结果与主行动序列：在给定 seed 中至少一个 seed 复现真实胜负且前 `min(3, 实际主行动数)` 个主行动（阵营/
     站位/普攻或超杀）一致；服务端 `rl` 带 `seqa/seqb` 时按余队列还原固定循环队列（排除额外出手/伴随单位/多段重复），无余队列旧日志回退每方每 `pr` 首个动作。
   退出码 `0` 通过、`2` 不一致、`1` 输入错误；输出 `schema=aoqi-replay-gate/1`，结果写仓库外。门禁不一致时不得盲打；若己方 `maxHp` 不一致应先用 `aoqi-refresh.py --need panels --panel-sids ...` 刷新对应面板再复跑，仍不一致或气势/契约/
     行动序列异常则修模型/关卡。
+### 单命令闭环
+
 - **单命令闭环** `scripts/aoqi-newbietraining-loop.py`（账号挑战命令，只在用户明确要求继续挑战时运行；纯项目改进轮不得执行）：在同一 `AQLibClient` 浏览器会话内循环执行「发起挑战 → 战败落盘日志/敌队 →
   优先只读读取官方攻略 `1036_1`（完整阵容映射实例并写阵继续挑战；缺可直接新获得精灵则停下提示用户确认领取）→ 无可用攻略时同步运行 `aoqi-newbietraining-fallback.py --no-solve` 校准关卡 →
   `sim/replay_gate.py` 门禁（己方进场生命不符时定点刷新面板）→ `sim/solve.py` 求解（stage/

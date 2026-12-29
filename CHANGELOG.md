@@ -49,6 +49,10 @@
 - 文档再拆分与体检补漏：拆出 `skills/aoqi-guide/references/cultivation-pareto.md`（帕累托前沿与自动培养）和 `sim/stages.md`（关卡格式、万化唯心规则、求解与确认入口），
   README 账号工具入口合并为单行；文档体检扫描改为包含未跟踪但未忽略文件，补上相应回归测试，并同步换行新文档中的超长段落。
 
+- 文档可读性与检查脚本优化：`sim/schema.md` 拆出 `sim/schema-enums.md`（`on`/`cond`/`op`/`who` 枚举），
+  `simulation-and-challenge.md` 拆出 `sim/extending.md`（引擎/求解器扩展流程与求解输出口径），逐梦之途参考补三级章节；
+  `scripts/check_repo_hygiene.py` 增加跨行/未闭合 Markdown 链接检测，复用文件列表并只对未跟踪文件补扫冲突标记。
+
 ## [0.1.0] - 2026-12-29
 
 ### 模拟与回放校准

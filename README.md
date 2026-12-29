@@ -117,7 +117,8 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
     --out /tmp/confirm.json
 ```
 
-账号脚本的完整参数、接口约定与操作流程见 [skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)，模拟器模型 schema 见 [sim/schema.md](sim/schema.md)，关卡格式见 [sim/stages.md](sim/stages.md)，模型边界见
+账号脚本的完整参数、接口约定与操作流程见 [skills/aoqi-guide/SKILL.md](skills/aoqi-guide/SKILL.md)，模拟器模型 schema 见 [sim/schema.md](sim/schema.md)
+  （枚举见 [sim/schema-enums.md](sim/schema-enums.md)），引擎扩展见 [sim/extending.md](sim/extending.md)，关卡格式见 [sim/stages.md](sim/stages.md)，模型边界见
   [sim/README.md](sim/README.md)。
 
 ## 目录结构

@@ -33,7 +33,9 @@ REQUIRED_FILES = [
     "sources.md",
     "sim/README.md",
     "sim/stages.md",
+    "sim/extending.md",
     "sim/schema.md",
+    "sim/schema-enums.md",
     "skills/aoqi-guide/SKILL.md",
     "skills/aoqi-guide/references/account-operations.md",
     "skills/aoqi-guide/references/cultivation-and-scan.md",
@@ -155,11 +157,13 @@ def read_text(path: str, max_bytes: int = 2_000_000) -> str:
     return raw.decode("utf-8", "replace")
 
 
-def conflict_marker_violations(root: str, files: Iterable[str]) -> list[str]:
+def conflict_marker_violations(
+    root: str, files: Iterable[str], untracked: Iterable[str] = ()
+) -> list[str]:
     paths = [str(rel).replace("\\", "/") for rel in files]
     if paths and os.path.isdir(os.path.join(root, ".git")):
         proc = subprocess.run(
-            ["git", "-C", root, "grep", "--untracked", "-n", "-I", "-E",
+            ["git", "-C", root, "grep", "-n", "-I", "-E",
              f"^({CONFLICT_START}|{CONFLICT_END})", "--", "."],
             capture_output=True, text=True, check=False,
         )
@@ -176,6 +180,13 @@ def conflict_marker_violations(root: str, files: Iterable[str]) -> list[str]:
                 if rel not in allowed:
                     continue
                 out.append(f"冲突标记：{rel}:{parts[1]}")
+            for rel in sorted(set(str(x).replace("\\", "/") for x in untracked)):
+                if rel not in allowed:
+                    continue
+                text = read_text(os.path.join(root, rel))
+                for lineno, line in enumerate(text.splitlines(), 1):
+                    if line.startswith(CONFLICT_START) or line.startswith(CONFLICT_END):
+                        out.append(f"冲突标记：{rel}:{lineno}")
             return out
     out = []
     for rel in paths:
@@ -390,6 +401,17 @@ def relative_link_violations(root: str, files: Iterable[str]) -> list[str]:
                 continue
             if in_fence:
                 continue
+            masked = re.sub(r"`[^`]*`", "", line)
+            cursor = 0
+            while True:
+                idx = masked.find("](", cursor)
+                if idx < 0:
+                    break
+                close = masked.find(")", idx + 2)
+                if close < 0:
+                    out.append(f"Markdown 链接未闭合或跨行：{rel}:{lineno}")
+                    break
+                cursor = close + 1
             for match in MD_LINK_RE.finditer(line):
                 raw_target = match.group(1).strip().strip("<>")
                 if not raw_target or raw_target.startswith(LINK_IGNORE_PREFIXES):
@@ -507,12 +529,15 @@ def duplicate_doc_warnings(root: str, files: Iterable[str]) -> list[str]:
     return out
 
 
-def check_repo(root: str = ROOT) -> list[str]:
+def check_repo(root: str = ROOT, files: Iterable[str] | None = None) -> list[str]:
     tracked = list_tracked_files(root)
-    files = list_repo_files(root)
+    if files is None:
+        files = list_repo_files(root)
+    files = list(files)
+    untracked = sorted(set(files) - set(tracked))
     violations: list[str] = []
     violations.extend(sensitive_tracked_violations(tracked))
-    violations.extend(conflict_marker_violations(root, files))
+    violations.extend(conflict_marker_violations(root, files, untracked))
     violations.extend(doc_inventory_violations(root, files))
     violations.extend(test_inventory_violations(root))
     violations.extend(index_inventory_violations(root))
@@ -534,8 +559,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     root = os.path.abspath(args.root)
     try:
-        violations = check_repo(root)
         files = list_repo_files(root)
+        violations = check_repo(root, files=files)
     except RuntimeError as e:
         print(f"仓库卫生检查失败：{e}", file=sys.stderr)
         return 2

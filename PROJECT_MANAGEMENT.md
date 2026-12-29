@@ -22,7 +22,9 @@
 | `skills/aoqi-guide/references/scripts-index.md` | 轻量脚本 → 测试/入口索引与用途速查；完整参数查脚本 `--help` 或所属主题 reference |
 | `sim/README.md` | 目录、运行参考、战报回放门禁与模型边界；挑战命令与 `simulation-and-challenge.md` 互链 |
 | `sim/stages.md` | 关卡 JSON 字段、万化唯心规则、求解与确认入口；与 `sim/README.md` 互链 |
-| `sim/schema.md` | 精灵模型 JSON 字段、触发/条件/`op`/`who` 枚举与引擎原生状态 schema，与 `sim/README.md` 互链 |
+| `sim/schema.md` | 精灵模型 JSON 顶层字段、`normal`/`super`、引擎原生状态与通灵师 schema；枚举拆到 `sim/schema-enums.md` |
+| `sim/schema-enums.md` | 模型 `on` 触发时机、`cond` 条件、`op` 效果与 `who` 目标选择枚举，与 `sim/schema.md` 互链 |
+| `sim/extending.md` | 扩展引擎或求解器的流程、求解输出口径、星神/星轨搜索与多 seed 复评 |
 | `CHANGELOG.md` | 版本变化与里程碑；不写长流水账和过程自述 |
 | `PROJECT_MANAGEMENT.md` | 项目管理、文档规范与协作流程；不写操作手册 |
 | `tests/README.md` | 测试分层、运行方式与测试主题索引 |
@@ -59,7 +61,8 @@
 ### 文档体检
 
 - 运行 `make docs-report` 查看超过 20KB 的文档、超过 180 字符的长行、跨文档重复长句以及超长表格单元格明细。
-- `make check` 中的 `scripts/check_repo_hygiene.py` 校验 Markdown 相对链接与标题锚点、参考文档模板、文档体积、脚本/测试索引（文档体检同时扫描未跟踪但未忽略的文件）；普通文档超过 50KB 或 `SKILL.md` 超过 15KB 阻断，超过 20KB、180 字符或重复长句给出体检提醒。
+- `make check` 中的 `scripts/check_repo_hygiene.py` 校验 Markdown 相对链接、跨行/未闭合链接与标题锚点、参考文档模板、文档体积、脚本/测试索引
+  （文档体检同时扫描未跟踪但未忽略的文件）；普通文档超过 50KB 或 `SKILL.md` 超过 15KB 阻断，超过 20KB、180 字符或重复长句给出体检提醒。
 - `scripts/check_data.py` 校验全部 Markdown 文档、模型 notes 与关卡说明中的过程套话。
 - 每个版本或每次文档改版运行一次 `make docs-report`；体积和长行提醒属于待整理项，新增文档不得继续增加超限项。
 
