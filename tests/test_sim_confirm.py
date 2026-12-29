@@ -996,6 +996,20 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
               and data["replay_ok"] is True and data["sensitivity_safe"] is True
               and all(r["attackMult"] == 1.5 for r in data["enemy_attack_sensitivity"]["gate-test"][:1]),
               str(data.get("verdict")))
+        # 敏感性复测接入预算守卫：seed 用掉唯一预算后，两档敏感性任务标记 skipped 并判 incomplete_sensitivity
+        rc_sens = confirm_mod.main(argv + ["--replay-file", replay, "--max-evals", "1"])
+        data_sens = json.load(open(out, encoding="utf-8"))
+        check("confirm 敏感性: 预算耗尽标记 skipped 且判 incomplete_sensitivity",
+              rc_sens == 3 and data_sens["verdict"] == "incomplete_sensitivity"
+              and data_sens["confirmed"] is False
+              and data_sens.get("sensitivity_incomplete") is True
+              and data_sens["sensitivity_safe"] is False
+              and data_sens["evalGuard"]["skippedEvals"] == 2
+              and all(r.get("skipped") and r.get("skipReason") == "eval_budget_exhausted"
+                      for r in data_sens["enemy_attack_sensitivity"]["gate-test"])
+              and len(data_sens.get("skipped_sensitivity") or []) == 2,
+              str((rc_sens, data_sens.get("verdict"), data_sens.get("evalGuard"),
+                   data_sens.get("enemy_attack_sensitivity"))))
         # 战报原文缺失
         os.remove(log)
         rc = confirm_mod.main(argv + ["--replay-file", replay])
@@ -1010,9 +1024,12 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
         json.dump(gap_stage, open(stage_path, "w", encoding="utf-8"))
         rc = confirm_mod.main(argv + ["--replay-file", replay])
         data = json.load(open(out, encoding="utf-8"))
-        check("confirm: 开场模型缺口阻断 confirmed",
-              rc == 3 and data["verdict"] == "incomplete_model" and not data["confirmed"],
-              str(data.get("verdict")))
+        check("confirm: 开场模型缺口阻断 confirmed 并跳过敏感性复测",
+              rc == 3 and data["verdict"] == "incomplete_model" and not data["confirmed"]
+              and data.get("sensitivity_skipped_reason") == "model_gaps"
+              and all(r.get("skipped") and r.get("skipReason") == "model_gaps"
+                      for r in data["enemy_attack_sensitivity"]["gate-test"]),
+              str((data.get("verdict"), data.get("sensitivity_skipped_reason"))))
         sens = confirm_mod.enemy_attack_sensitivity(
             base_stage, [(0, "321299")],
             {"321299": {"life": 10000000, "pa": 10000000, "pd": 10000000,

@@ -266,6 +266,36 @@ def test_run_json_command_forwards_progress_lines():
         print("  ok  loop 子进程求解/确认进度行实时转发")
 
 
+def test_run_json_command_timeout_kills_process_group():
+    """loop 子进程超时 kill 整个进程组，不留下 prepare 派生的子进程。"""
+    mod = load_mod()
+    import time
+    with tempfile.TemporaryDirectory() as td:
+        script = os.path.join(td, "spawn.py")
+        pid_file = os.path.join(td, "child.pid")
+        out_path = os.path.join(td, "out.json")
+        open(script, "w", encoding="utf-8").write(
+            "import subprocess, sys, time\n"
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+            "open(sys.argv[2], 'w', encoding='utf-8').write(str(p.pid))\n"
+            "time.sleep(30)\n")
+        payload = mod.run_json_command(
+            [sys.executable, script, out_path, pid_file], out_path, 0.4)
+        assert payload.get("__timeout") is True, payload
+        child_pid = int(open(pid_file, encoding="utf-8").read())
+        alive = True
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            try:
+                os.kill(child_pid, 0)
+            except ProcessLookupError:
+                alive = False
+                break
+            time.sleep(0.05)
+        assert alive is False, f"子进程 {child_pid} 仍存活"
+        print("  ok  loop 超时清理整棵子进程树")
+
+
 def main():
     test_preview_readonly_runs_info_and_prepare_only()
     test_apply_failure_calibrate_replay_then_win_until_complete()
@@ -273,6 +303,7 @@ def main():
     test_cli_requires_user_said_and_rejects_offline_apply()
     test_profile_flags_and_solve_options_passthrough()
     test_run_json_command_forwards_progress_lines()
+    test_run_json_command_timeout_kills_process_group()
     print("aoqi-lingchuwen-loop tests passed")
 
 

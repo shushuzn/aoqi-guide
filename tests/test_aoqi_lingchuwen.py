@@ -572,6 +572,38 @@ def test_solve_command_stream_and_prepare_parser():
     print("  ok  prepare 求解子进程流式进度/限制参数解析")
 
 
+def test_solve_cacheable_and_confirm_summary():
+    """不缓存超时/预算不足/未完成复评结果；prepare 确认摘要保留 seed_sweep/evalGuard/敏感性状态。"""
+    mod = load_mod()
+    ok_payload = {"solution_found": True, "results": [{"seed_sweep": {"incomplete": False}}],
+                  "evalGuard": {"timedOut": False, "budgetExhausted": False}}
+    assert mod.solve_payload_cacheable(ok_payload) is True
+    for bad in (
+        {"__error": "timeout"},
+        {"verdict": "incomplete_seed_sweep"},
+        {"evalGuard": {"timedOut": True}},
+        {"evalGuard": {"budgetExhausted": True}},
+        {"seed_sweep": {"incomplete": True}},
+        {"results": [{"seed_sweep": {"incomplete": True}}]},
+    ):
+        assert mod.solve_payload_cacheable(bad) is False, bad
+    payload = {
+        "confirmed": False, "verdict": "incomplete_sensitivity",
+        "seed_sweep": {"incomplete": False, "skippedCount": 0},
+        "evalGuard": {"usedEvals": 2, "timedOut": False, "budgetExhausted": True},
+        "sensitivity_safe": False, "sensitivity_incomplete": True,
+        "sensitivity_skipped_reason": None,
+        "skipped_sensitivity": [{"stage": "s", "attackMult": 1.5,
+                                 "reason": "eval_budget_exhausted"}],
+    }
+    summary = mod.build_prepare_confirm_summary(payload, "/tmp/confirm.json")
+    assert summary["seed_sweep"] == payload["seed_sweep"], summary
+    assert summary["eval_guard"] == payload["evalGuard"], summary
+    assert summary["sensitivity_incomplete"] is True and summary["confirmed"] is False
+    assert summary["skipped_sensitivity"] == payload["skipped_sensitivity"], summary
+    print("  ok  求解缓存拒绝不完整结果；prepare 确认摘要保留预算与敏感性审计")
+
+
 def test_build_solve_and_confirm_commands():
     """prepare 实际子进程命令构造：关卡单配对不手工传 --summon-pair、显式配对传参、confirm 限制与进度前缀。"""
     mod = load_mod()

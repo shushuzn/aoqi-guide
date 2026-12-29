@@ -16,6 +16,7 @@ import importlib.util
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -638,7 +639,7 @@ def _run_json_command_streaming(cmd: list[str], out_path: str, timeout: int,
                                 stream_prefix: str) -> dict[str, Any]:
     """执行子进程并把其 stderr 进度行实时转发到当前 stderr（超时只保留错误摘要）。"""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, bufsize=1)
+                            text=True, bufsize=1, start_new_session=(os.name == "posix"))
     chunks: dict[str, list[str]] = {"stdout": [], "stderr": []}
 
     def drain(name: str, pipe, forward: bool) -> None:
@@ -662,7 +663,13 @@ def _run_json_command_streaming(cmd: list[str], out_path: str, timeout: int,
     try:
         proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        if os.name == "posix":
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            proc.kill()
         proc.wait()
         for t in threads:
             t.join(timeout=2)
@@ -756,6 +763,51 @@ def _sim_solver_digest() -> str:
     for name in names:
         h.update(name.encode() + b"\0" + _sha256_file(os.path.join(models_dir, name)).encode() + b"\0")
     return h.hexdigest()
+
+
+def solve_payload_cacheable(payload: dict[str, Any]) -> bool:
+    """只缓存完整求解结果：错误、预算/时限耗尽或未完成的多 seed 复评均不落缓存。"""
+    if not isinstance(payload, dict) or payload.get("__error"):
+        return False
+    guard = payload.get("evalGuard") if isinstance(payload.get("evalGuard"), dict) else {}
+    if guard.get("timedOut") or guard.get("budgetExhausted"):
+        return False
+    if payload.get("verdict") == "incomplete_seed_sweep":
+        return False
+    top_sw = payload.get("seed_sweep") if isinstance(payload.get("seed_sweep"), dict) else {}
+    if top_sw.get("incomplete"):
+        return False
+    for r in payload.get("results") or []:
+        sw = (r or {}).get("seed_sweep") if isinstance((r or {}).get("seed_sweep"), dict) else {}
+        if sw.get("incomplete"):
+            return False
+    return True
+
+
+def build_prepare_confirm_summary(payload: dict[str, Any], confirm_out: str) -> dict[str, Any]:
+    """提取 prepare 确认阶段的判定、预算审计与敏感性状态，避免只留下临时 confirmFile 路径。"""
+    return {
+        "confirmed": bool(payload.get("confirmed")),
+        "verdict": payload.get("verdict"),
+        "threshold": payload.get("threshold"),
+        "threshold_source": payload.get("threshold_source"),
+        "panels_complete": payload.get("panels_complete"),
+        "panel_gaps": payload.get("panel_gaps"),
+        "rule_gaps": payload.get("rule_gaps"),
+        "model_gaps": payload.get("model_gaps"),
+        "replay_ok": payload.get("replay_ok"),
+        "replay_issues": payload.get("replay_issues"),
+        "enemy_attack_sensitivity": payload.get("enemy_attack_sensitivity"),
+        "sensitivity_safe": payload.get("sensitivity_safe"),
+        "sensitivity_incomplete": payload.get("sensitivity_incomplete"),
+        "sensitivity_skipped_reason": payload.get("sensitivity_skipped_reason"),
+        "skipped_sensitivity": payload.get("skipped_sensitivity"),
+        "seed_sweep": payload.get("seed_sweep"),
+        "eval_guard": payload.get("evalGuard"),
+        "model_assumptions": payload.get("model_assumptions"),
+        "model_assumption_uses": payload.get("model_assumption_uses"),
+        "confirmFile": confirm_out,
+    }
 
 
 def prepare_solve_cache_key(args, stage_obj: dict, profile: dict, pair: dict | None) -> str:
@@ -1029,7 +1081,9 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         if use_cache and os.path.isfile(cache_file):
             try:
                 cached = json.load(open(cache_file, encoding="utf-8"))
-                if isinstance(cached, dict) and cached.get("key") == cache_key and isinstance(cached.get("payload"), dict):
+                if (isinstance(cached, dict) and cached.get("key") == cache_key
+                        and isinstance(cached.get("payload"), dict)
+                        and solve_payload_cacheable(cached["payload"])):
                     payload = cached["payload"]
                     cache_hit = True
                     load_write_utils().atomic_write_json(out_path, payload, indent=1)
@@ -1043,7 +1097,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
                 stage_slots=stage_slots, out_path=out_path, tag=tag, pair=pair)
             payload = _run_json_command(cmd, out_path, int(args.solve_timeout),
                                         stream_prefix=stream_prefix)
-            if use_cache and not payload.get("__error"):
+            if use_cache and solve_payload_cacheable(payload):
                 try:
                     os.makedirs(cache_dir, exist_ok=True)
                     load_write_utils().atomic_write_json(cache_file, {
@@ -1222,23 +1276,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     if payload.get("__error"):
         raise RuntimeError(f"本地确认失败：{payload['__error']}")
     confirmed = bool(payload.get("confirmed"))
-    prepare["confirm"] = {
-        "confirmed": confirmed,
-        "verdict": payload.get("verdict"),
-        "threshold": payload.get("threshold"),
-        "threshold_source": payload.get("threshold_source"),
-        "panels_complete": payload.get("panels_complete"),
-        "panel_gaps": payload.get("panel_gaps"),
-        "rule_gaps": payload.get("rule_gaps"),
-        "model_gaps": payload.get("model_gaps"),
-        "replay_ok": payload.get("replay_ok"),
-        "replay_issues": payload.get("replay_issues"),
-        "enemy_attack_sensitivity": payload.get("enemy_attack_sensitivity"),
-        "sensitivity_safe": payload.get("sensitivity_safe"),
-        "model_assumptions": payload.get("model_assumptions"),
-        "model_assumption_uses": payload.get("model_assumption_uses"),
-        "confirmFile": confirm_out,
-    }
+    prepare["confirm"] = build_prepare_confirm_summary(payload, confirm_out)
     if not confirmed:
         confirm_reasons = []
         if payload.get("verdict"):
@@ -1272,11 +1310,18 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
                 "panelGaps": payload.get("panel_gaps"),
             })
         if payload.get("sensitivity_safe") is False:
-            confirm_reasons.append({
-                "code": "sensitivity_failed",
-                "message": "敌方攻击敏感性检查未通过",
-                "sensitivity": payload.get("enemy_attack_sensitivity"),
-            })
+            if payload.get("sensitivity_incomplete"):
+                confirm_reasons.append({
+                    "code": "sensitivity_incomplete",
+                    "message": "敌方攻击敏感性复测未在预算/时限内完成",
+                    "skipped": payload.get("skipped_sensitivity"),
+                })
+            elif not payload.get("sensitivity_skipped_reason"):
+                confirm_reasons.append({
+                    "code": "sensitivity_failed",
+                    "message": "敌方攻击敏感性检查未通过",
+                    "sensitivity": payload.get("enemy_attack_sensitivity"),
+                })
         if not confirm_reasons:
             confirm_reasons.append({
                 "code": "confirm_failed",
@@ -1311,6 +1356,13 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "simProfileWarnings": profile["warnings"],
         "solveCache": cache_stats,
         "modelAssumptions": payload.get("model_assumptions"),
+        "confirmSeedSweep": payload.get("seed_sweep"),
+        "confirmEvalGuard": payload.get("evalGuard"),
+        "confirmSensitivity": {
+            "safe": payload.get("sensitivity_safe"),
+            "incomplete": payload.get("sensitivity_incomplete"),
+            "skippedReason": payload.get("sensitivity_skipped_reason"),
+        },
     }
     timings["prepareSec"] = round(time.time() - t0, 2)
 

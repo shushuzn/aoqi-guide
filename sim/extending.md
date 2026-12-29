@@ -28,7 +28,7 @@
    直到整轮不再严格提升、达到 `--joint-max-rounds`（默认 2）或 `--joint-eval-budget`（默认 1600 场合计）即停；输出顶层 `joint_search`、`results[].joint_loadout` 与最终双方案，
      `confirm.py` 可同时传 `--stargod-plan-file` 与 `--astrolabe-plan-file` 联合重算并输出双审计。**最终候选多 seed 复评**：`--battle-seeds 1,2,3 --seed-top-k 3`
      对排前最终方案按多 seed 重跑（`--seed-jobs N` 控制多进程并行复评，
-   默认 `min(4, 任务数)`，`1` 为顺序；每次复评 seed 计入 `EvalGuard` 预算，达到 `--max-evals`/`--time-limit` 后未执行的 seed 标记 `skipped`，`seed_sweep.incomplete=true` 并使求解结论返回 `incomplete_seed_sweep`；`sim/confirm.py` 的 `--battle-seeds ... --jobs N` 同样在单进程内并行各 seed，输出 `seed_jobs` 与每关 `seed_sweep` 的
+   默认 `min(4, 任务数)`，`1` 为顺序；每次复评 seed 在顺序路径执行前计入 `EvalGuard` 预算、并行路径向 worker 传递 `deadline`/`stop_on_assumption`，达到 `--max-evals`/`--time-limit` 后未执行或到点的 seed 标记 `skipped`/`time_limit_exceeded` 并退回预留预算，`seed_sweep.incomplete=true` 并使求解结论返回 `incomplete_seed_sweep`；`sim/confirm.py` 的 `--battle-seeds ... --jobs N` 同样在单进程内并行各 seed，输出 `seed_jobs` 与每关 `seed_sweep` 的
      `clearedCount/winCount/clearedAll/surviveMin/surviveBySeed/results`；fork 进程池通过 initializer 每个 worker 只传一次共享上下文（`solve.py` 含
      `rules/stage/enemy/policy/max_rounds/星神与星轨搜索空间/候选方案`，
    `confirm.py` 含 `rules/panels/flags/max_rounds/policy` 与各关 `stage/lineup/stargods/effects`），任务列表只携带候选索引或关卡 sid 与 seed，顺序与非 fork 路径仍在任务内传完整参数），`results[].seed_sweep` 记录每个

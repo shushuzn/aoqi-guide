@@ -538,6 +538,16 @@ class EvalGuard:
             self.budget_stopped = True
         return True
 
+    def release(self, reason: str | None = None) -> None:
+        """退回一次已预留但实际跳过（未模拟）的预算。"""
+        if self.used > 0:
+            self.used -= 1
+        if self.max_evals is not None and self.used < int(self.max_evals):
+            self.budget_stopped = False
+        if reason == "time_limit_exceeded":
+            self.timed_out = True
+        self.exhausted = bool(self.timed_out or self.budget_stopped)
+
     def record(self, res: dict) -> None:
         if self.prune_assumption_uses and (res or {}).get("model_assumption_uses"):
             self.pruned += 1
@@ -1679,54 +1689,79 @@ def main(argv=None):
         seed_meta: list[tuple[int, int]] = []
         skipped_meta: list[tuple[int, int, str]] = []
         guard = _EVAL_GUARD
-        for idx in range(sweep_top):
-            for sd in battle_seeds:
+        deadline = guard.deadline if guard is not None else None
+        prune = bool(guard is not None and guard.prune_assumption_uses)
+        all_pairs = [(idx, sd) for idx in range(sweep_top) for sd in battle_seeds]
+        planned_jobs = int(args.seed_jobs) if args.seed_jobs and args.seed_jobs > 0 else min(4, len(all_pairs))
+        use_pool = planned_jobs > 1 and len(all_pairs) > 1
+
+        def _skip_reason() -> str:
+            return "time_limit_exceeded" if (guard is not None and guard.timed_out) else "eval_budget_exhausted"
+
+        def _seed_payload(idx: int, sd: int) -> dict:
+            return {
+                "r": candidates[idx], "seed": sd, "rules": rules,
+                "stage": stage, "enemy": enemy, "policy": args.policy,
+                "max_rounds": args.max_rounds,
+                "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
+                "deadline": deadline, "stop_on_assumption": prune,
+            }
+
+        per_result: dict[int, list[dict]] = {idx: [] for idx in range(sweep_top)}
+        if not use_pool:
+            for idx, sd in all_pairs:
                 if guard is not None and not guard.begin():
-                    reason = "time_limit_exceeded" if guard.timed_out else "eval_budget_exhausted"
+                    skipped_meta.append((idx, sd, _skip_reason()))
+                    continue
+                res_sd = _seed_sweep_worker(_seed_payload(idx, sd))
+                if res_sd.get("skipped"):
+                    reason = str(res_sd.get("reason") or "time_limit_exceeded")
+                    if guard is not None:
+                        guard.release(reason)
                     skipped_meta.append((idx, sd, reason))
                     continue
-                seed_meta.append((idx, sd))
-                seed_tasks.append({
-                    "r": candidates[idx], "seed": sd, "rules": rules,
-                    "stage": stage, "enemy": enemy, "policy": args.policy,
-                    "max_rounds": args.max_rounds,
-                    "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
-                })
-        n_jobs = max(1, min(int(args.seed_jobs) if args.seed_jobs and args.seed_jobs > 0
-                            else min(4, len(seed_tasks)), max(1, len(seed_tasks))))
-        per_result: dict[int, list[dict]] = {idx: [] for idx in range(sweep_top)}
-        ctx = None
-        shared_context = None
-        pool_tasks = seed_tasks
-        if n_jobs > 1 and len(seed_tasks) > 1:
-            try:
-                ctx = multiprocessing.get_context("fork")
-            except ValueError:
-                ctx = None
-            if ctx is not None:
-                shared_context = {
-                    "rules": rules, "stage": stage, "enemy": enemy,
-                    "policy": args.policy, "max_rounds": args.max_rounds,
-                    "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
-                    "candidates": candidates,
-                }
-                pool_tasks = [{"index": idx, "seed": sd} for idx, sd in seed_meta]
-        if n_jobs <= 1 or len(seed_tasks) <= 1:
-            for meta, payload in zip(seed_meta, seed_tasks):
-                res_sd = _seed_sweep_worker(payload)
                 if guard is not None:
                     guard.record(res_sd)
-                per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
+                per_result[idx].append({"seed": sd, **_seed_res_summary(res_sd)})
         else:
-            pool_kwargs = {"max_workers": n_jobs, "mp_context": ctx}
-            if shared_context is not None:
-                pool_kwargs["initializer"] = _seed_sweep_init
-                pool_kwargs["initargs"] = (shared_context,)
-            with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
-                for meta, res_sd in zip(seed_meta, executor.map(_seed_sweep_worker, pool_tasks)):
-                    if guard is not None:
-                        guard.record(res_sd)
-                    per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
+            for idx, sd in all_pairs:
+                if guard is not None and not guard.begin():
+                    skipped_meta.append((idx, sd, _skip_reason()))
+                    continue
+                seed_meta.append((idx, sd))
+                seed_tasks.append(_seed_payload(idx, sd))
+            ctx = None
+            shared_context = None
+            pool_tasks = seed_tasks
+            if seed_tasks:
+                try:
+                    ctx = multiprocessing.get_context("fork")
+                except ValueError:
+                    ctx = None
+                if ctx is not None:
+                    shared_context = {
+                        "rules": rules, "stage": stage, "enemy": enemy,
+                        "policy": args.policy, "max_rounds": args.max_rounds,
+                        "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
+                        "candidates": candidates, "deadline": deadline,
+                        "stop_on_assumption": prune,
+                    }
+                    pool_tasks = [{"index": idx, "seed": sd} for idx, sd in seed_meta]
+                pool_kwargs = {"max_workers": min(planned_jobs, len(seed_tasks)), "mp_context": ctx}
+                if shared_context is not None:
+                    pool_kwargs["initializer"] = _seed_sweep_init
+                    pool_kwargs["initargs"] = (shared_context,)
+                with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
+                    for meta, res_sd in zip(seed_meta, executor.map(_seed_sweep_worker, pool_tasks)):
+                        if res_sd.get("skipped"):
+                            reason = str(res_sd.get("reason") or "time_limit_exceeded")
+                            if guard is not None:
+                                guard.release(reason)
+                            skipped_meta.append((meta[0], meta[1], reason))
+                            continue
+                        if guard is not None:
+                            guard.record(res_sd)
+                        per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
         for idx, sd, reason in skipped_meta:
             per_result[idx].append({"seed": sd, "skipped": True, "reason": reason,
                                     "winner": None, "score": None,
@@ -1991,7 +2026,8 @@ def robust_search_key(r: dict) -> tuple:
 def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
                                enemy, policy: str = "kill", max_rounds: int = 30,
                                stargod_space: dict | None = None,
-                               astrolabe_space: dict | None = None) -> dict:
+                               astrolabe_space: dict | None = None,
+                               stop_on_assumption: bool = False) -> dict:
     """按结果最终星神/星轨方案与给定 battle seed 重跑一场战斗。"""
     st = dict(stage)
     lineup_sids = {str(s) for _, s in r["state"]}
@@ -2004,9 +2040,26 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
             stage.get("own_effects") or {}, stage.get("own_astrolabe") or {},
             astrolabe_space, plan_ast, sids=lineup_sids)
         st["own_astrolabe"] = astrolabe_for_plan(astrolabe_space, plan_ast, sids=lineup_sids)
-    return Battle(rules, st, list(r["state"]), enemy, policy=policy,
-                  max_rounds=max_rounds, attr_override=r.get("attr_override"),
-                  seed=seed).score()
+    res = Battle(rules, st, list(r["state"]), enemy, policy=policy,
+                 max_rounds=max_rounds, attr_override=r.get("attr_override"),
+                 seed=seed, stop_on_assumption=bool(stop_on_assumption)).score()
+    if stop_on_assumption and res.get("model_assumption_uses"):
+        res = dict(res)
+        res["score"] = -1e15
+        res["winner"] = None
+        res["pruned"] = True
+        res["prune_reason"] = "model_assumption_used"
+    return res
+
+
+def _skipped_seed_sweep_result(seed: int, reason: str) -> dict:
+    return {
+        "seed": seed, "skipped": True, "reason": reason, "skipReason": reason,
+        "winner": None, "score": None, "assumptionCount": 0,
+        "survive_a": 0, "alive_a": 0, "alive_b": 0, "rounds": 0,
+        "heart": 0, "damage_dealt_a": 0.0, "a_hp_frac": 0.0, "b_hp_frac": 0.0,
+        "model_assumption_uses": [],
+    }
 
 
 _SEED_SWEEP_CONTEXT = None
@@ -2019,8 +2072,17 @@ def _seed_sweep_init(context: dict) -> None:
 
 
 def _seed_sweep_worker(payload: dict) -> dict:
-    """供多进程池调用的单候选单 seed 复评入口。"""
+    """供多进程池调用的单候选单 seed 复评入口；到点未开始则标记 skipped。"""
     ctx = _SEED_SWEEP_CONTEXT
+    deadline = payload.get("deadline")
+    if deadline is None and ctx is not None:
+        deadline = ctx.get("deadline")
+    if deadline is not None and time.time() >= float(deadline):
+        return _skipped_seed_sweep_result(payload["seed"], "time_limit_exceeded")
+    prune = payload.get("stop_on_assumption")
+    if prune is None and ctx is not None:
+        prune = ctx.get("stop_on_assumption")
+    prune = bool(prune)
     if ctx is not None and "index" in payload and "r" not in payload:
         r = (ctx.get("candidates") or [])[int(payload["index"])]
         return evaluate_result_with_plans(
@@ -2028,6 +2090,7 @@ def _seed_sweep_worker(payload: dict) -> dict:
             policy=ctx["policy"], max_rounds=ctx["max_rounds"],
             stargod_space=ctx.get("stargod_space"),
             astrolabe_space=ctx.get("astrolabe_space"),
+            stop_on_assumption=prune,
         )
     rules = payload.get("rules")
     if rules is None and ctx is not None:
@@ -2037,6 +2100,7 @@ def _seed_sweep_worker(payload: dict) -> dict:
         policy=payload["policy"], max_rounds=payload["max_rounds"],
         stargod_space=payload.get("stargod_space"),
         astrolabe_space=payload.get("astrolabe_space"),
+        stop_on_assumption=prune,
     )
 
 

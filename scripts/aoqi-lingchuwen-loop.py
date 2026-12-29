@@ -15,6 +15,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -88,7 +89,7 @@ def run_json_command(cmd: list[str], out_path: str, timeout: float) -> dict[str,
     except FileNotFoundError:
         pass
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, bufsize=1)
+                            text=True, bufsize=1, start_new_session=(os.name == "posix"))
     chunks: dict[str, list[str]] = {"stdout": [], "stderr": []}
 
     def drain(name: str, pipe, forward: bool) -> None:
@@ -112,7 +113,13 @@ def run_json_command(cmd: list[str], out_path: str, timeout: float) -> dict[str,
     try:
         proc.wait(timeout=float(timeout))
     except subprocess.TimeoutExpired:
-        proc.kill()
+        if os.name == "posix":
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            proc.kill()
         proc.wait()
         for t in threads:
             t.join(timeout=2)

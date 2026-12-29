@@ -253,6 +253,55 @@ def test_stage_contracts_time_limit_and_seed_budget():
             solve_mod._EVAL_GUARD = None
 
 
+def test_seed_sweep_deadline_and_prune():
+    """最终多 seed 复评：worker 到点返回 skipped、占位假设可剪枝、EvalGuard 可退回跳过预算。"""
+    import time as _time
+    rules = {"spirits": {
+        "root": {
+            "name": "根", "attr": "光", "role": "神攻", "power": 1,
+            "stats": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10},
+            "normal": {"label": "普", "use": "pa", "mult": 1.0, "targets": 1},
+            "super": {"label": "超", "use": "pa", "mult": 2.0, "targets": 1},
+            "triggers": [{"on": "round_start",
+                          "do": [{"op": "transform", "sid": "assumed"}]}],
+        },
+        "assumed": {
+            "name": "占位", "attr": "光", "role": "神攻", "power": 1,
+            "stats": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10},
+            "normal": {"label": "普", "use": "pa", "mult": 1.0, "targets": 1},
+            "super": {"label": "超", "use": "pa", "mult": 2.0, "targets": 1},
+            "model_assumptions": ["占位倍率"],
+        },
+        "foe": {"name": "敌", "attr": "暗", "role": "平衡", "power": 1,
+                "stats": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10},
+                "normal": {"label": "普", "use": "pa", "mult": 1.0, "targets": 1},
+                "super": {"label": "超", "use": "pa", "mult": 2.0, "targets": 1}},
+    }}
+    stage = {"id": "t", "enemy": [{"cell": 0, "sid": "foe"}],
+             "constraints": {"own_slots": 1, "max_soul_masters": 1}, "rule": {}}
+    r = {"state": [(0, "root")]}
+    pruned = solve_mod.evaluate_result_with_plans(
+        r, 1, rules, stage, [(0, "foe")], max_rounds=2, stop_on_assumption=True)
+    check("solve: 最终复评支持占位假设实际出手即剪枝",
+          pruned.get("pruned") is True and pruned.get("stopped_on_assumption") is True
+          and pruned.get("winner") is None and pruned.get("score", 0) < 0, str(pruned))
+    skipped = solve_mod._seed_sweep_worker({
+        "r": r, "seed": 1, "rules": rules, "stage": stage, "enemy": [(0, "foe")],
+        "policy": "kill", "max_rounds": 2, "deadline": _time.time() - 1,
+        "stop_on_assumption": True,
+    })
+    check("solve: 最终复评 worker 在墙钟时限到点后直接返回 skipped",
+          skipped.get("skipped") is True and skipped.get("reason") == "time_limit_exceeded",
+          str(skipped))
+    guard = solve_mod.EvalGuard(max_evals=1)
+    assert guard.begin() is True and guard.used == 1 and guard.exhausted is True
+    guard.release("time_limit_exceeded")
+    summary = guard.summary()
+    check("solve: EvalGuard 退回跳过任务预算并标记超时",
+          summary["usedEvals"] == 0 and summary["timedOut"] is True
+          and summary["budgetExhausted"] is False and summary["exhausted"] is True, str(summary))
+
+
 def main() -> int:
     test_assumption_prefilter_and_block_reasons()
     rules = load_rules("wen1")
@@ -347,6 +396,7 @@ def main() -> int:
     test_pool_top_and_contract_validation()
     test_eval_guard_budget_and_prune()
     test_stage_contracts_time_limit_and_seed_budget()
+    test_seed_sweep_deadline_and_prune()
     return finish()
 
 

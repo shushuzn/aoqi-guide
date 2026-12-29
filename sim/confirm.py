@@ -545,9 +545,11 @@ class ConfirmEvalGuard:
         else:
             self.completed += 1
         if self.progress_every and (self.completed + self.skipped) % self.progress_every == 0:
-            print(f"[confirm] 已处理 {self.completed + self.skipped}/{self.total_tasks} 个 stage-seed 任务，"
-                  f"用时 {time.time() - self.started:.1f}s，最近 {sid} seed={out.get('seed')} "
-                  f"{'跳过(' + str(out.get('skipReason')) + ')' if out.get('skipped') else 'cleared=' + str(bool(out.get('cleared')))}",
+            seed_text = f" seed={out.get('seed')}" if out.get("seed") is not None else ""
+            status = (f"跳过({out.get('skipReason')})" if out.get("skipped")
+                      else f"cleared={bool(out.get('cleared'))}")
+            print(f"[confirm] 已处理 {self.completed + self.skipped}/{self.total_tasks} 个确认任务，"
+                  f"用时 {time.time() - self.started:.1f}s，最近 {sid}{seed_text} {status}",
                   file=sys.stderr, flush=True)
 
     def summary(self) -> dict:
@@ -690,10 +692,19 @@ def collect_model_gaps(stages: dict[str, dict], models_dir: str | None = None) -
 def enemy_attack_sensitivity(stage: dict, lineup, panels, flags, rules,
                              max_rounds: int, stargods=None, effects=None,
                              seed: int = 1, policy: str = "column",
-                             mults=(1.5, 2.0)) -> list[dict]:
+                             mults=(1.5, 2.0), guard=None,
+                             task_prefix: str | None = None) -> list[dict]:
     """敌方攻击上调 1.5x / 2.0x 复测；任一档不再过关即视为模拟结论脆弱。"""
     rows: list[dict] = []
     for mult in mults:
+        label = f"{task_prefix or 'sensitivity'}@{mult}x"
+        if guard is not None and not guard.begin():
+            reason = "time_limit_exceeded" if guard.timed_out else "eval_budget_exhausted"
+            row = {"attackMult": mult, "cleared": False, "alive_a": None, "alive_b": None,
+                   "rounds": None, "winner": None, "skipped": True, "skipReason": reason}
+            rows.append(row)
+            guard.record(label, row)
+            continue
         st = copy.deepcopy(stage)
         em = st.setdefault("enemy_panel_mult", {})
         for e in st.get("enemy") or []:
@@ -704,11 +715,14 @@ def enemy_attack_sensitivity(stage: dict, lineup, panels, flags, rules,
             em[sid] = cur
         res, _battle = evaluate(st, lineup, panels, flags, rules, max_rounds,
                                 stargods=stargods, effects=effects, seed=seed, policy=policy)
-        rows.append({
+        row = {
             "attackMult": mult, "cleared": res.get("winner") == "A",
             "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
             "rounds": res.get("rounds"), "winner": res.get("winner"),
-        })
+        }
+        rows.append(row)
+        if guard is not None:
+            guard.record(label, row)
     return rows
 
 
@@ -1150,18 +1164,55 @@ def main(argv=None) -> int:
         replay_ok = None
 
     sensitivity: dict[str, list] = {}
-    if not seed_sweep_incomplete:
+    sensitivity_incomplete = False
+    sensitivity_skipped_reason = None
+    skipped_sensitivity: list[dict] = []
+    if seed_sweep_incomplete:
+        sensitivity_skipped_reason = "incomplete_seed_sweep"
+    elif rule_gaps:
+        sensitivity_skipped_reason = "rule_gaps"
+    elif model_gaps:
+        sensitivity_skipped_reason = "model_gaps"
+    elif calibrated_ids and not replay_ok:
+        sensitivity_skipped_reason = "incomplete_replay"
+    elif not panels_complete:
+        sensitivity_skipped_reason = "panel_gaps"
+    if sensitivity_skipped_reason is not None:
         for sid in stage_ids:
-            sensitivity[sid] = enemy_attack_sensitivity(
+            sens_rows = []
+            for mult in (1.5, 2.0):
+                sens_rows.append({"attackMult": mult, "cleared": False, "alive_a": None,
+                                  "alive_b": None, "rounds": None, "winner": None,
+                                  "skipped": True, "skipReason": sensitivity_skipped_reason})
+                skipped_sensitivity.append({
+                    "stage": sid, "attackMult": mult,
+                    "reason": sensitivity_skipped_reason,
+                })
+            sensitivity[sid] = sens_rows
+    else:
+        guard.total_tasks += len(stage_ids) * 2
+        for sid in stage_ids:
+            sens_rows = enemy_attack_sensitivity(
                 stages[sid], lineups[sid], panels, flags, rules, int(args.max_rounds),
                 stargods=stage_stargods.get(sid, stargods),
                 effects=stage_effects.get(sid, effects),
-                seed=int(args.battle_seed), policy=args.policy)
-    sensitivity_safe = (not seed_sweep_incomplete
+                seed=int(args.battle_seed), policy=args.policy,
+                guard=guard, task_prefix=sid)
+            sensitivity[sid] = sens_rows
+            for row in sens_rows:
+                if row.get("skipped"):
+                    reason = str(row.get("skipReason") or "eval_budget_exhausted")
+                    skipped_sensitivity.append({
+                        "stage": sid, "attackMult": row.get("attackMult"), "reason": reason,
+                    })
+                    if reason in ("time_limit_exceeded", "eval_budget_exhausted"):
+                        sensitivity_incomplete = True
+    sensitivity_safe = (not seed_sweep_incomplete and not sensitivity_incomplete
                         and all(row.get("cleared") for rows in sensitivity.values() for row in rows))
 
     confirmed = (clears_threshold and panels_complete and rules_complete
-                 and models_complete and replay_ok is not False and sensitivity_safe)
+                 and models_complete and replay_ok is not False and sensitivity_safe
+                 and not sensitivity_incomplete)
     if rule_gaps:
         verdict = "incomplete_rule_model"
     elif model_gaps:
@@ -1170,6 +1221,8 @@ def main(argv=None) -> int:
         verdict = "incomplete_replay"
     elif seed_sweep_incomplete:
         verdict = "incomplete_seed_sweep"
+    elif sensitivity_incomplete:
+        verdict = "incomplete_sensitivity"
     elif confirmed:
         verdict = "confirmed"
     elif clears_threshold and not sensitivity_safe:
@@ -1212,6 +1265,9 @@ def main(argv=None) -> int:
         "calibrated_stages": calibrated_ids,
         "enemy_attack_sensitivity": sensitivity,
         "sensitivity_safe": sensitivity_safe,
+        "sensitivity_incomplete": sensitivity_incomplete,
+        "sensitivity_skipped_reason": sensitivity_skipped_reason,
+        "skipped_sensitivity": skipped_sensitivity,
         "own_pool_size": len(pool_list),
         "summon_pair": (
             {"owner": summon_pair[0], "contract": summon_pair[1],
@@ -1256,7 +1312,13 @@ def main(argv=None) -> int:
         if seed_sweep_incomplete:
             print("多 seed 确认未在预算/时限内完成，跳过任务不能当作通过：" +
                   ", ".join(f"{x['stage']}#{x['seed']}({x['reason']})" for x in skipped_seed_details))
-        if not sensitivity_safe and not seed_sweep_incomplete:
+        if sensitivity_incomplete:
+            print("敏感性复测未在预算/时限内完成，跳过项不能当作通过：" +
+                  ", ".join(f"{x['stage']}@{x['attackMult']}x({x['reason']})"
+                            for x in skipped_sensitivity))
+        elif sensitivity_skipped_reason and sensitivity_skipped_reason != "incomplete_seed_sweep":
+            print(f"敏感性复测已跳过：{sensitivity_skipped_reason}")
+        elif not sensitivity_safe and not seed_sweep_incomplete:
             print("敏感性风险：敌方攻击上调 1.5x/2.0x 后不再稳定过关，不能算 confirmed")
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -1264,7 +1326,7 @@ def main(argv=None) -> int:
             json.dump(summary, f, ensure_ascii=False, indent=2)
     if confirmed:
         return 0
-    if seed_sweep_incomplete or clears_threshold:
+    if seed_sweep_incomplete or sensitivity_incomplete or clears_threshold:
         return 3
     return 2
 
