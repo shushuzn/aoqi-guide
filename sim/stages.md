@@ -15,7 +15,7 @@
 - `enemy`：敌阵的格位（0–8 = 上左→下右，`row = cell // 3`，`col = cell % 3`）。
 - `enemy_panel` / `own_panel`：截图 / 归一后的面板覆盖（见下）。
 - `own_panel_mult`：`{sid: {stat: 倍率}}` 关卡专属己方面板倍率，在 `own_panel` 覆盖后、`battle_start` 团队光环前生效；只写仓库外关卡草稿，不改模型。
-- `enemy_panel_mult`：`{sid: {stat: 倍率}}` 敌方外推属性倍率，在 `enemy_panel` 覆盖后生效；`confirm.py` 用它对敌方双攻做 1.5x / 2.0x 敏感性复测，`enemy_panel.min_pa/min_ma` 下界同样按该倍率缩放。
+- `enemy_panel_mult`：`{sid: {stat: 倍率}}` 敌方外推属性倍率，在 `enemy_panel` 覆盖后生效；`confirm.py` 用它对敌方双攻做 1.5x / 2.0x 敏感性复测，`solve.py --gate-search` 用同一缩放口径参与搜索排序，`enemy_panel.min_pa/min_ma` 下界同样按该倍率缩放。
 - `own_contracts`：`[{owner, contract}]`；契约兽进场生命只在条目显式提供 `lifeMult`/`life_mult` 时按该倍率放大，缺省不放大。
 - `opening` / `model_gaps`：校准脚本从服务端日志 `orrt=2`（`si=None`）进场前动作解析出的变身与未知事件；变身目标 race 无模型或开局动作未建模时 `replay_gate.py` 返回不一致、`confirm.py` 列入 `model_gaps` 并阻断 `confirmed`。
 - `calibratedFrom`：校准关卡来源（含 `fightFile`）；带该字段的关卡运行 `confirm.py` 必须同时传 `--replay-file`，且回放结果 `ok=true` 与来源战报一致才可能 `confirmed`。

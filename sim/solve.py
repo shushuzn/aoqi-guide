@@ -42,7 +42,7 @@ import time
 
 from affix import affix_info, normalize_affix_id
 from enemy_build import enemy_build_config
-from engine import Battle, load_json, load_rules, load_stage
+from engine import Battle, load_json, load_rules, load_stage, with_enemy_attack_mult
 from loadout import (
     ASTROLABE_SEARCH_UNMODELED,
     apply_astrolabe_plan_to_effects,
@@ -342,18 +342,61 @@ def _assumption_count(res: dict | None) -> int:
     return len((res or {}).get("model_assumption_uses") or [])
 
 
+def parse_attack_mults(text: str | None) -> tuple[float, ...]:
+    """解析 --gate-mults：逗号分隔的正数倍率（如 1.5,2.0）。"""
+    if not text:
+        return (1.5, 2.0)
+    out: list[float] = []
+    for part in str(text).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            val = float(part)
+        except ValueError:
+            raise SystemExit(f"--gate-mults 需要逗号分隔的正数倍率：{text!r}")
+        if val <= 0:
+            raise SystemExit("--gate-mults 倍率必须大于 0")
+        if val not in out:
+            out.append(val)
+    if not out:
+        raise SystemExit("--gate-mults 至少需要一个倍率")
+    return tuple(out)
+
+
+def _sensitivity_state(res: dict | None) -> str:
+    """返回 confirm 敏感性门禁对齐状态：none/safe/risk/incomplete。"""
+    rows = (res or {}).get("enemy_attack_sensitivity")
+    if not isinstance(rows, list) or not rows:
+        return "none"
+    if any(r.get("skipped") for r in rows):
+        return "incomplete"
+    if (res or {}).get("winner") == "A" and all(r.get("cleared") for r in rows):
+        return "safe"
+    return "risk"
+
+
 def search_key(res: dict) -> tuple:
-    """搜索排序键：胜负优先，其次避开占位模型出手，再看分数与伤害。
+    """搜索排序键：严格门禁通过优先，其次避开占位模型出手，再看分数与伤害。
 
     万化唯心的敌阵灵盾会把 ``b_hp_frac`` 顶回 1.0，导致大量阵型同为 -100 分；
     只看 score 的爬山会被卡死在平台期，连「首回合能打掉对面多少血」都分辨不出来。
     占位模型实际出手会被 confirm 判为 ``model_assumption_exercised``，因此同胜负下
     优先选择未触发 ``model_assumptions`` 的阵型，避免搜索只给出必然被确认门禁拦截的候选。
+    ``--gate-search`` 开启时，带 ``gate`` 的结果还会把跨 seed 基础通过数与敌方攻击
+    敏感性通过数放在基础胜负之前，保证优先收敛到 confirm 可确认的合法候选。
     """
     uses = _assumption_count(res)
-    return (1 if res.get("winner") == "A" else 0,
+    base = (1 if res.get("winner") == "A" else 0,
             1 if uses == 0 else 0, -uses,
             res.get("score", 0.0), res.get("damage_dealt_a", 0.0), -res.get("heart", 0))
+    gate = res.get("gate") if isinstance(res.get("gate"), dict) else None
+    if gate:
+        return (1 if gate.get("allSafe") else 0,
+                int(gate.get("baseClearedCount") or 0),
+                int(gate.get("sensitivityCleared") or 0),
+                1 if gate.get("complete") else 0) + base
+    return base
 
 
 # ---------------------------------------------------------------------------
@@ -727,6 +770,141 @@ class PoolEvaluator:
                 break
         self.cache[key] = best or _dummy_exhausted_result()
         return self.cache[key]
+
+
+class GateEvaluator:
+    """在固定布阵搜索中同时评估基础 seeds 与敌方攻击敏感性倍率。
+
+    - 基础评估使用 ``base_seeds``（默认仅 ``battle_seed``）全部种子；
+    - 敏感性评估使用主种子 ``battle_seed`` 与 ``mults``（与 confirm 的
+      敌方双攻敏感性复测口径一致）；
+    - 聚合结果保留主基础结果字段，并附加 ``enemy_attack_sensitivity``、
+      ``sensitivity_safe`` 与 ``gate`` 审计，保证搜索排序与 confirm 门禁对齐。
+    """
+
+    def __init__(self, base_ev, rules: dict, stage: dict, enemy, policy: str = "kill",
+                 max_rounds: int = 30, battle_seed: int = 1, guard=None,
+                 mults=(1.5, 2.0), base_seeds=None, threshold: int = 0,
+                 pool_mode: bool = False):
+        self.base_ev = base_ev
+        self.rules, self.stage, self.enemy = rules, stage, enemy
+        self.policy = policy
+        self.max_rounds = max_rounds
+        self.guard = guard if guard is not None else _EVAL_GUARD
+        self.mults = tuple(float(m) for m in mults)
+        self.primary_seed = int(battle_seed)
+        seeds = []
+        for x in (base_seeds or [self.primary_seed]):
+            val = int(x)
+            if val not in seeds:
+                seeds.append(val)
+        self.base_seeds = seeds
+        self.threshold = max(0, int(threshold or 0))
+        self.pool_mode = bool(pool_mode)
+        cls = PoolEvaluator if self.pool_mode else Evaluator
+        kwargs = {}
+        if not self.pool_mode:
+            kwargs["attr_override"] = getattr(base_ev, "attr_override", None) or {}
+        # 每个基础 seed 一个独立 Evaluator；主 seed 在 base_seeds 中时复用调用方传入的 base_ev。
+        self.base_evs = {}
+        for seed in self.base_seeds:
+            if seed == self.primary_seed:
+                self.base_evs[seed] = base_ev
+            else:
+                self.base_evs[seed] = cls(self.rules, self.stage, self.enemy,
+                                          policy=self.policy, max_rounds=self.max_rounds,
+                                          battle_seed=seed, guard=self.guard, **kwargs)
+        self.sens_evs = []
+        for mult in self.mults:
+            self.sens_evs.append((mult, cls(
+                self.rules, with_enemy_attack_mult(self.stage, mult), self.enemy,
+                policy=self.policy, max_rounds=self.max_rounds,
+                battle_seed=self.primary_seed, guard=self.guard, **kwargs)))
+        self.cache: dict = {}
+        self.cache_hits = 0
+
+    @property
+    def calls(self) -> int:
+        return (sum(ev.calls for ev in self.base_evs.values())
+                + sum(ev.calls for _m, ev in self.sens_evs))
+
+    @staticmethod
+    def _skipped_result(res: dict) -> bool:
+        return bool((res or {}).get("budget_exhausted")
+                    or (res or {}).get("deadline_exceeded")
+                    or (res or {}).get("skipped"))
+
+    def __call__(self, state) -> dict:
+        key = tuple(state)
+        if key in self.cache:
+            self.cache_hits += 1
+            return self.cache[key]
+        base_results: dict[int, dict] = {}
+        seed_rows: list[dict] = []
+        base_cleared = 0
+        complete = True
+        for seed in self.base_seeds:
+            r = self.base_evs[seed](state)
+            base_results[seed] = r
+            cleared = _result_qualifies(r, self.threshold)
+            if not self._skipped_result(r):
+                if cleared:
+                    base_cleared += 1
+            else:
+                complete = False
+            seed_rows.append({"seed": seed, **_seed_res_summary(r)})
+        primary_res = base_results.get(self.primary_seed) or next(iter(base_results.values()))
+        sens_rows: list[dict] = []
+        sens_cleared = 0
+        assumption_uses = list(primary_res.get("model_assumption_uses") or [])
+        seen_uses = {json.dumps(x, sort_keys=True, default=str) for x in assumption_uses}
+        for mult, ev in self.sens_evs:
+            r = ev(state)
+            skipped = self._skipped_result(r)
+            if skipped:
+                complete = False
+                reason = ("time_limit_exceeded" if r.get("deadline_exceeded")
+                          else "eval_budget_exhausted")
+                row = {"attackMult": mult, "cleared": False, "alive_a": None,
+                       "alive_b": None, "rounds": None, "winner": None,
+                       "skipped": True, "skipReason": reason}
+            else:
+                cleared = r.get("winner") == "A"
+                if cleared:
+                    sens_cleared += 1
+                row = {"attackMult": mult, "cleared": cleared,
+                       "alive_a": r.get("alive_a"), "alive_b": r.get("alive_b"),
+                       "rounds": r.get("rounds"), "winner": r.get("winner")}
+            sens_rows.append(row)
+            for use in r.get("model_assumption_uses") or []:
+                sig = json.dumps(use, sort_keys=True, default=str)
+                if sig not in seen_uses:
+                    seen_uses.add(sig)
+                    assumption_uses.append(use)
+        all_base = base_cleared == len(self.base_seeds)
+        all_sens = (len(sens_rows) == len(self.mults)
+                    and sens_cleared == len(self.mults))
+        all_safe = bool(complete and all_base and all_sens)
+        agg = dict(primary_res)
+        if assumption_uses:
+            agg["model_assumption_uses"] = assumption_uses
+        agg["enemy_attack_sensitivity"] = sens_rows
+        agg["sensitivity_safe"] = bool(all_sens and complete)
+        agg["gate"] = {
+            "baseSeeds": list(self.base_seeds),
+            "primarySeed": self.primary_seed,
+            "attackMults": list(self.mults),
+            "baseClearedCount": base_cleared,
+            "baseTotal": len(self.base_seeds),
+            "sensitivityCleared": sens_cleared,
+            "sensitivityTotal": len(self.mults),
+            "complete": bool(complete),
+            "allSafe": all_safe,
+            "seedRows": seed_rows,
+            "sensitivity": sens_rows,
+        }
+        self.cache[key] = agg
+        return agg
 
 
 def hill_climb(start: tuple, ev, neighbor_fn=None, max_steps: int = 80):
@@ -1352,6 +1530,11 @@ def main(argv=None):
                     help="布阵求解后对前 --affix-top-k 个候选用 --battle-seed 比较 1..9 号百变阵加成并选最佳")
     ap.add_argument("--affix-top-k", type=int, default=3,
                     help="--affix-search 参与比较的候选数（默认 3）")
+    ap.add_argument("--gate-search", action="store_true",
+                    help="布阵搜索同时按 --battle-seeds 基础门禁与敌方双攻敏感性（默认 1.5x/2.0x）"
+                         "排序并输出 gate 审计；当前只支持固定星神/星轨/百变阵配置")
+    ap.add_argument("--gate-mults", default="1.5,2.0",
+                    help="--gate-search 的敌方攻击倍率列表（默认 1.5,2.0）")
     ap.add_argument("--restarts", type=int, default=8)
     ap.add_argument("--seed", type=int, default=7, help="搜索起点/扰动随机种子（不影响战斗掷骰）")
     ap.add_argument("--battle-seed", type=int, default=1, help="战斗概率掷骰种子（同种子同布阵可复现）")
@@ -1393,6 +1576,12 @@ def main(argv=None):
         if not battle_seeds:
             raise SystemExit("--battle-seeds 至少需要一个整数种子")
     args.battle_seeds = battle_seeds
+    gate_mults = parse_attack_mults(args.gate_mults) if args.gate_search else ()
+    if args.gate_search and (args.affix_search or args.stargod_search or args.astrolabe_search):
+        raise SystemExit(
+            "--gate-search 当前只支持固定星神/星轨/百变阵配置，不能与 "
+            "--stargod-search / --astrolabe-search / --affix-search 同用；"
+            "百变阵请用 --affix 指定")
 
     rules = load_rules()          # sim/models/：一只精灵一个模型文件
     if args.stage_file:
@@ -1533,18 +1722,26 @@ def main(argv=None):
             n_variants *= len(v)
     use_enum = n_combos * min(n_variants, 2) <= ENUM_LIMIT
 
+    def _make_ev(cls, **kw):
+        ev = cls(rules, stage, enemy, policy=args.policy,
+                 max_rounds=args.max_rounds, battle_seed=args.battle_seed, **kw)
+        if gate_mults:
+            ev = GateEvaluator(ev, rules, stage, enemy, policy=args.policy,
+                               max_rounds=args.max_rounds, battle_seed=args.battle_seed,
+                               guard=_EVAL_GUARD, mults=gate_mults,
+                               base_seeds=battle_seeds, threshold=survive_threshold,
+                               pool_mode=(cls is PoolEvaluator))
+        return ev
+
     results = []
     if use_enum:
         # 小候选池：枚举候选配置，各自爬山
-        base_ev = Evaluator(rules, stage, enemy, policy=args.policy,
-                            max_rounds=args.max_rounds, battle_seed=args.battle_seed)
+        base_ev = _make_ev(Evaluator)
         base = base_ev(default_state) if default_state else None
         if base is not None and not args.quiet:
             print(f"【基线】截图原阵：{fmt(base)}")
         for cfg in make_configs(rules, stage, pool=pool, slots=slots, summon_pair=summon_pair):
-            ev = Evaluator(rules, stage, enemy, policy=args.policy,
-                           attr_override=cfg["attr_override"], max_rounds=args.max_rounds,
-                           battle_seed=args.battle_seed)
+            ev = _make_ev(Evaluator, attr_override=cfg["attr_override"])
             sids = cfg["sids"]
             if default_state:
                 starts = start_states_from_default(default_state, sids, slots, rng, args.restarts,
@@ -1572,8 +1769,7 @@ def main(argv=None):
                 print(f"【{cfg['tag']}】最佳 {fmt(best_res)}  (评估 {ev.calls} 场)")
     else:
         # 大候选池：不做组合枚举，直接在池子上爬山（换人 / 换位 / 挪空格）
-        ev = PoolEvaluator(rules, stage, enemy, policy=args.policy,
-                           max_rounds=args.max_rounds, battle_seed=args.battle_seed)
+        ev = _make_ev(PoolEvaluator)
         nbr = lambda st: pool_neighbours(st, pool, rules, max_sm, summon_pair=summon_pair)  # noqa: E731
         total_starts = max(1, args.restarts)
         best_state, best_res = None, None
@@ -1756,8 +1952,18 @@ def main(argv=None):
             "criterion": "seed_sweep robustKey on --battle-seeds (or --battle-seed); ties keep lower affix id",
         }
 
-    # 最终候选多 seed 复评：只对排在前面的方案重跑，按稳健键重新排序
-    if battle_seeds:
+    # 最终候选多 seed 复评：--gate-search 已在搜索中评估全部 --battle-seeds，
+    # 这里直接汇总每个结果的基础 seed 行，不重复模拟；未开启 gate-search 时保持原逻辑。
+    if battle_seeds and gate_mults:
+        wanted = set(int(x) for x in battle_seeds)
+        for r in results:
+            gate = (r.get("res") or {}).get("gate")
+            seed_rows = (gate or {}).get("seedRows") if isinstance(gate, dict) else None
+            if seed_rows:
+                per_seed = [row for row in seed_rows if int(row.get("seed")) in wanted]
+                r["seed_sweep"] = summarize_seed_sweep(battle_seeds, per_seed)
+        results.sort(key=robust_search_key, reverse=True)
+    elif battle_seeds:
         sweep_top = max(0, min(int(args.seed_top_k), len(results)))
         candidates = [
             {k: results[idx].get(k) for k in
@@ -1869,6 +2075,11 @@ def main(argv=None):
                 agg = r["seed_sweep"]["aggregate"]
                 print(f"多 seed 复评（{r['tag']}）：胜 {agg['winCount']}/{agg['count']}，"
                       f"均分 {agg['scoreMean']:.2f}，最低 {agg['scoreMin']:.2f}")
+            gate = (r.get("res") or {}).get("gate")
+            if isinstance(gate, dict):
+                print(f"门禁敏感性（{r['tag']}）：基础 {gate['baseClearedCount']}/{gate['baseTotal']}，"
+                      f"敌方双攻 {gate['sensitivityCleared']}/{gate['sensitivityTotal']}，"
+                      f"allSafe={gate.get('allSafe')}")
         print()
         print("=" * 64)
         total_calls = sum(r.get("calls", 0) for r in results)
@@ -1953,6 +2164,16 @@ def main(argv=None):
             "battle_seed": args.battle_seed,
             "battle_seeds": battle_seeds,
             "seed_sweep_top_k": int(args.seed_top_k) if battle_seeds else None,
+            "gateSearch": {
+                "enabled": bool(gate_mults),
+                "attackMults": list(gate_mults),
+                "baseSeeds": (battle_seeds if battle_seeds else
+                              ([args.battle_seed] if gate_mults else [])),
+                "primarySeed": args.battle_seed if gate_mults else None,
+                "searchEvaluatedAllSeeds": bool(gate_mults and battle_seeds),
+                "criterion": ("allSafe > baseClearedCount > sensitivityCleared > complete > "
+                              "winner/clean/score/damage" if gate_mults else None),
+            },
             "survive_threshold": survive_threshold,
             "threshold_source": threshold_source,
             "restarts": args.restarts,
@@ -2100,21 +2321,34 @@ def summarize_seed_sweep(seeds: list[int], per_seed: list[dict]) -> dict:
             "skippedSeeds": [{"seed": p.get("seed"), "reason": p.get("reason")} for p in skipped]}
 
 
+def _gate_rank_prefix(res: dict | None) -> tuple:
+    gate = (res or {}).get("gate") if isinstance((res or {}).get("gate"), dict) else None
+    if not gate:
+        return ()
+    return (1 if gate.get("allSafe") else 0,
+            int(gate.get("baseClearedCount") or 0),
+            int(gate.get("sensitivityCleared") or 0),
+            1 if gate.get("complete") else 0)
+
+
 def robust_search_key(r: dict) -> tuple:
     sweep = r.get("seed_sweep")
+    res = r.get("res") or {}
+    prefix = _gate_rank_prefix(res)
     if isinstance(sweep, dict):
         agg = sweep.get("aggregate") or {}
-        return (int(agg.get("winCount") or 0), int(agg.get("cleanCount") or 0),
+        base = (int(agg.get("winCount") or 0), int(agg.get("cleanCount") or 0),
                 -int(agg.get("assumptionCount") or 0),
                 float(agg.get("scoreMin") or 0.0),
                 float(agg.get("scoreMean") or 0.0), float(agg.get("damageMean") or 0.0),
                 -float(agg.get("heartMean") or 0.0))
-    res = r.get("res") or {}
+        return prefix + base
     score = float(res.get("score") or 0.0)
     uses = _assumption_count(res)
-    return (1 if res.get("winner") == "A" else 0, 1 if uses == 0 else 0, -uses,
+    base = (1 if res.get("winner") == "A" else 0, 1 if uses == 0 else 0, -uses,
             score, score, float(res.get("damage_dealt_a") or 0.0),
             -float(res.get("heart") or 0.0))
+    return prefix + base
 
 
 def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
@@ -2391,6 +2625,8 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
     swept = [r for r in results if isinstance(r.get("seed_sweep"), dict)]
     if swept:
         robust = []
+        robust_sens_incomplete = []
+        robust_sens_risk = []
         assumption_bound = []
         partial = []
         partial_details = []
@@ -2400,7 +2636,13 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
             qualified, wins, total = _seed_sweep_qualified(sw, threshold)
             if total > 0 and qualified == total:
                 if _sweep_assumptions(sw) == 0:
-                    robust.append(r)
+                    sens_state = _sensitivity_state(r.get("res"))
+                    if sens_state == "incomplete":
+                        robust_sens_incomplete.append(r)
+                    elif sens_state == "risk":
+                        robust_sens_risk.append(r)
+                    else:
+                        robust.append(r)
                 else:
                     assumption_bound.append(r)
             elif qualified > 0:
@@ -2417,6 +2659,32 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
                 "verdict": "solved",
                 "note": f"至少一个候选方案在复评的全部 battle seed 下满足胜利条件{threshold_note}，且全程未触发占位模型。",
                 "blockReasons": [],
+            }
+        if robust_sens_incomplete:
+            tags = [r.get("tag") for r in robust_sens_incomplete]
+            return {
+                "solution_found": False,
+                "verdict": "incomplete_sensitivity",
+                "note": ("存在复评全部 seed 过关的布阵，但敌方攻击敏感性复测未完成"
+                         "（预算/时限不足），不能当作已确认方案。"),
+                "blockReasons": [reason(
+                    "sensitivity_incomplete",
+                    "敌方攻击敏感性复测未完成，不能确认",
+                    candidateTags=tags, threshold=threshold)],
+            }
+        if robust_sens_risk:
+            tags = [r.get("tag") for r in robust_sens_risk]
+            rows = [(r.get("res") or {}).get("enemy_attack_sensitivity") or []
+                    for r in robust_sens_risk]
+            return {
+                "solution_found": False,
+                "verdict": "sensitivity_risk",
+                "note": ("存在复评全部 seed 过关的布阵，但敌方双攻 1.5x/2.0x 敏感性复测"
+                         "未全部通过，按 confirm 门禁不能当作已确认方案。"),
+                "blockReasons": [reason(
+                    "sensitivity_risk",
+                    "敌方攻击敏感性复测未全部通过，按 confirm 门禁不能确认",
+                    candidateTags=tags, sensitivity=rows, threshold=threshold)],
             }
         incomplete_sweeps = [r for r in swept if (r.get("seed_sweep") or {}).get("incomplete")]
         if incomplete_sweeps:
@@ -2483,12 +2751,44 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
                      if _result_qualifies(r.get("res") or {}, threshold)]
     qualified_clean = [r for r in qualified_all
                        if _assumption_count(r.get("res")) == 0]
-    if qualified_clean:
+    qualified_safe = [r for r in qualified_clean
+                      if _sensitivity_state(r.get("res")) in ("none", "safe")]
+    if qualified_safe:
         return {
             "solution_found": True,
             "verdict": "solved",
             "note": f"至少找到一个在本轮模拟中满足胜利条件{threshold_note}、且未触发占位模型的布阵。",
             "blockReasons": [],
+        }
+    sens_incomplete = [r for r in qualified_clean
+                       if _sensitivity_state(r.get("res")) == "incomplete"]
+    if sens_incomplete:
+        tags = [r.get("tag") for r in sens_incomplete]
+        return {
+            "solution_found": False,
+            "verdict": "incomplete_sensitivity",
+            "note": ("存在满足胜利条件的布阵，但敌方攻击敏感性复测未完成"
+                     "（预算/时限不足），不能当作已确认方案。"),
+            "blockReasons": [reason(
+                "sensitivity_incomplete",
+                "敌方攻击敏感性复测未完成，不能确认",
+                candidateTags=tags, threshold=threshold)],
+        }
+    sens_risk = [r for r in qualified_clean
+                 if _sensitivity_state(r.get("res")) == "risk"]
+    if sens_risk:
+        tags = [r.get("tag") for r in sens_risk]
+        rows = [(r.get("res") or {}).get("enemy_attack_sensitivity") or []
+                for r in sens_risk]
+        return {
+            "solution_found": False,
+            "verdict": "sensitivity_risk",
+            "note": ("存在满足胜利条件的布阵，但敌方双攻 1.5x/2.0x 敏感性复测"
+                     "未全部通过，按 confirm 门禁不能当作已确认方案。"),
+            "blockReasons": [reason(
+                "sensitivity_risk",
+                "敌方攻击敏感性复测未全部通过，按 confirm 门禁不能确认",
+                candidateTags=tags, sensitivity=rows, threshold=threshold)],
         }
     if qualified_all:
         tags = [r.get("tag") for r in qualified_all]

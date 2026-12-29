@@ -349,7 +349,115 @@ def test_affix_search_uses_multi_seed_robust_key():
           and picked["rankKey"][1] == 3, str(picked.get("rankKey")))
 
 
+def test_gate_search_and_sensitivity_verdict():
+    """--gate-search：搜索按敌方双攻敏感性排序，结论对齐 confirm 敏感性门禁。"""
+    import json as _json
+    import os as _os
+    import tempfile as _tempfile
+    base_spirit = {
+        "attr": "光", "role": "神攻", "power": 1,
+        "stats": {"life": 100, "pa": 10, "pd": 0, "ma": 0, "md": 0, "speed": 10},
+        "normal": {"label": "普", "use": "pa", "mult": 1.0, "targets": 1},
+        "super": {"label": "超", "use": "pa", "mult": 2.0, "targets": 1},
+    }
+    rules = {"spirits": {
+        "risky": dict(base_spirit, name="低血", stats={
+            "life": 250, "pa": 1000, "pd": 0, "ma": 0, "md": 0, "speed": 100}),
+        "safe": dict(base_spirit, name="高血", stats={
+            "life": 5000, "pa": 1000, "pd": 0, "ma": 0, "md": 0, "speed": 100}),
+        "foe": dict(base_spirit, name="敌", role="平衡", stats={
+            "life": 1500, "pa": 100, "pd": 0, "ma": 0, "md": 0, "speed": 50},
+            normal={"label": "普", "use": "pa", "mult": 2.0, "targets": 1}),
+    }}
+    stage = {"id": "gate-test", "enemy": [{"cell": 0, "sid": "foe"}],
+             "constraints": {"own_slots": 1, "max_soul_masters": 1}, "rule": {}}
+    enemy = [(0, "foe")]
+    scaled = solve_mod.with_enemy_attack_mult(stage, 1.5)
+    check("engine: with_enemy_attack_mult 缩放 pa/ma 且不修改原关卡",
+          scaled["enemy_panel_mult"]["foe"]["pa"] == 1.5
+          and scaled["enemy_panel_mult"]["foe"]["ma"] == 1.5
+          and "enemy_panel_mult" not in stage, str(scaled.get("enemy_panel_mult")))
+
+    guard = solve_mod.EvalGuard()
+    gb = solve_mod.GateEvaluator(
+        solve_mod.Evaluator(rules, stage, enemy, max_rounds=3, battle_seed=1, guard=guard),
+        rules, stage, enemy, max_rounds=3, battle_seed=1, guard=guard,
+        mults=(1.5, 2.0), base_seeds=[1, 2], threshold=0)
+    r_risk = gb(((0, "risky"),))
+    r_safe = gb(((0, "safe"),))
+    check("solve: GateEvaluator 输出基础 seed 与敏感性审计",
+          r_risk["gate"]["baseClearedCount"] == 2 and r_risk["gate"]["baseTotal"] == 2
+          and r_risk["gate"]["sensitivityCleared"] == 0
+          and r_risk["sensitivity_safe"] is False
+          and [x["attackMult"] for x in r_risk["enemy_attack_sensitivity"]] == [1.5, 2.0]
+          and r_safe["gate"]["allSafe"] is True and r_safe["sensitivity_safe"] is True,
+          str(r_risk.get("gate")))
+    check("solve: 搜索键优先严格门禁全通过候选而非基础高伤候选",
+          solve_mod.search_key(r_safe) > solve_mod.search_key(r_risk),
+          f"{solve_mod.search_key(r_safe)} vs {solve_mod.search_key(r_risk)}")
+    v_risk = solve_mod.solution_verdict([{"tag": "risky", "res": r_risk}])
+    v_safe = solve_mod.solution_verdict([{"tag": "safe", "res": r_safe}])
+    check("solve: 单结果基础过关但敏感性失败返回 sensitivity_risk",
+          v_risk["solution_found"] is False and v_risk["verdict"] == "sensitivity_risk"
+          and v_risk["blockReasons"][0]["code"] == "sensitivity_risk", str(v_risk))
+    check("solve: 严格门禁全通过候选判 solved", v_safe["solution_found"] is True
+          and v_safe["verdict"] == "solved", str(v_safe))
+    r_risk_sweep = {"tag": "risky", "res": r_risk,
+                    "seed_sweep": solve_mod.summarize_seed_sweep(
+                        [1, 2], r_risk["gate"]["seedRows"])}
+    v_sweep = solve_mod.solution_verdict([r_risk_sweep])
+    check("solve: 多 seed 全胜但敏感性失败仍判 sensitivity_risk",
+          v_sweep["solution_found"] is False and v_sweep["verdict"] == "sensitivity_risk",
+          str(v_sweep))
+    r_mock_incomplete = dict(r_risk)
+    r_mock_incomplete["enemy_attack_sensitivity"] = [
+        {"attackMult": 1.5, "cleared": False, "skipped": True,
+         "skipReason": "eval_budget_exhausted"}]
+    v_incomplete = solve_mod.solution_verdict([
+        {"tag": "x", "res": dict(r_mock_incomplete, winner="A")}])
+    check("solve: 敏感性预算跳过返回 incomplete_sensitivity 而非 solved",
+          v_incomplete["verdict"] == "incomplete_sensitivity"
+          and v_incomplete["solution_found"] is False, str(v_incomplete))
+
+    with _tempfile.TemporaryDirectory() as td:
+        stage_path = _os.path.join(td, "stage.json")
+        out_path = _os.path.join(td, "out.json")
+        _json.dump(stage, open(stage_path, "w", encoding="utf-8"))
+        orig_load_rules = solve_mod.load_rules
+        solve_mod.load_rules = lambda *a, **k: rules
+        try:
+            rc = solve_mod.main([
+                "--stage-file", stage_path, "--own", "risky", "--slots", "1",
+                "--restarts", "1", "--max-rounds", "3", "--policy", "kill",
+                "--gate-search", "--battle-seeds", "1,2", "--quiet", "--out", out_path])
+            payload = _json.load(open(out_path, encoding="utf-8"))
+            res0 = payload["results"][0]["res"]
+            check("solve: CLI --gate-search 输出 gateSearch 且结论为 sensitivity_risk",
+                  rc == 0 and payload["gateSearch"]["enabled"] is True
+                  and payload["gateSearch"]["searchEvaluatedAllSeeds"] is True
+                  and payload["gateSearch"]["attackMults"] == [1.5, 2.0]
+                  and res0.get("sensitivity_safe") is False
+                  and [x["attackMult"] for x in res0["enemy_attack_sensitivity"]] == [1.5, 2.0]
+                  and payload["verdict"] == "sensitivity_risk"
+                  and payload["results"][0]["seed_sweep"]["aggregate"]["winCount"] == 2,
+                  str((payload.get("verdict"), payload.get("gateSearch"),
+                       res0.get("enemy_attack_sensitivity"))))
+            blocked = False
+            try:
+                solve_mod.main([
+                    "--stage-file", stage_path, "--own", "risky", "--slots", "1",
+                    "--restarts", "1", "--gate-search", "--affix-search", "--quiet"])
+            except SystemExit as exc:
+                blocked = "固定星神/星轨/百变阵配置" in str(exc)
+            check("solve: --gate-search 与 --affix-search 不支持的组合被拒绝",
+                  blocked, "未拒绝")
+        finally:
+            solve_mod.load_rules = orig_load_rules
+            solve_mod._EVAL_GUARD = None
+
+
 def main() -> int:
+    test_gate_search_and_sensitivity_verdict()
     test_assumption_prefilter_and_block_reasons()
     test_affix_search_uses_multi_seed_robust_key()
     rules = load_rules("wen1")

@@ -43,7 +43,7 @@ import time
 
 from affix import affix_info, normalize_affix_id
 from enemy_build import enemy_build_config
-from engine import STAT_KEYS, Battle, load_json, load_rules, load_stage
+from engine import STAT_KEYS, Battle, load_json, load_rules, load_stage, with_enemy_attack_mult
 from loadout import (
     apply_astrolabe_plan_to_effects,
     astrolabe_for_plan,
@@ -740,14 +740,7 @@ def enemy_attack_sensitivity(stage: dict, lineup, panels, flags, rules,
             rows.append(row)
             guard.record(label, row)
             continue
-        st = copy.deepcopy(stage)
-        em = st.setdefault("enemy_panel_mult", {})
-        for e in st.get("enemy") or []:
-            sid = str(e.get("sid"))
-            cur = dict(em.get(sid) or {}) if isinstance(em.get(sid), dict) else {}
-            for k in ("pa", "ma"):
-                cur[k] = float(cur.get(k, 1.0) or 1.0) * float(mult)
-            em[sid] = cur
+        st = with_enemy_attack_mult(stage, mult)
         res, battle = evaluate(st, lineup, panels, flags, rules, max_rounds,
                                stargods=stargods, effects=effects, seed=seed, policy=policy,
                                deadline=(guard.deadline if guard is not None else None))

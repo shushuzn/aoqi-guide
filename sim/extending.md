@@ -46,7 +46,8 @@
 8. 占位假设诊断字段：`assumption_uses` 每项含 `round/side/cell/modelSid/name/kind/mainTurn/alreadyActedThisRound/assumptions`；`Battle(stop_on_assumption=True)` 首次记录后中止该场（`stopped_on_assumption=True`），`solve.py --prune-assumption-uses` 把该场按剪枝处理，`Evaluator`/`PoolEvaluator` 共享 `EvalGuard` 的 `--max-evals`/`--time-limit`/`--progress-every` 预算、时限与进度。
 9. 旧式变身模板 `sim/models/713.json`（小天）旧版图鉴无倍率数值，按仓库内旧式精灵统一标准单体普攻 1.0 / 超杀 2.0 建模且不声明 `model_assumptions`；现有战报只记录到变身来源 `200713`/`100713`、无 713 实际出手伤害样本，H5 配置也只有效果描述无倍率字段，故 1.0/2.0 尚无官方数值或战报样本可进一步核验；其 `transform_only: true` 不可直接上阵。
 10. 关卡可带 `own_contracts: [{owner, contract}]`：`solve.py` 无显式 `--summon-pair` 时自动采用关卡单配对（多配对需显式指定覆盖），`confirm.py` 与 `replay_gate.py` 校验同时上阵时固定 cell1/cell2，可选配对允许召唤师单独上阵；`aoqi-lingchuwen.py calibrate` 从战报己方实例 id 与拥有清单推导生效配对写入校准关卡（`ownContractsSource=battleLog+owned`），站位不符写入 `ownContractIssues` 且不写入。
-11. 改完运行 `make check`（lint、compile、js-check、data-check、hygiene、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
+11. `solve.py --gate-search`（默认关闭）：布阵搜索按 `--battle-seeds`（缺省仅 `--battle-seed`）基础门禁与 `--gate-mults`（默认 1.5,2.0）敌方双攻敏感性联合打分，结果输出 `gate`/`enemy_attack_sensitivity`/`sensitivity_safe`，`seed_sweep` 由搜索时各基础 seed 行汇总而不重复模拟；`solution_verdict` 增加 `sensitivity_risk`/`incomplete_sensitivity` 阻断并与 confirm 敏感性门禁对齐。当前只支持固定星神/星轨/百变阵配置（百变阵用 `--affix` 固定），不能与 `--stargod-search`/`--astrolabe-search`/`--affix-search` 同用。
+12. 改完运行 `make check`（lint、compile、js-check、data-check、hygiene、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
 
 ## 开场动作与确认门禁补充
 

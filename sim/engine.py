@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import random
@@ -3159,3 +3160,21 @@ class Battle:
 # ---------------------------------------------------------------------------
 def simulate(rules: dict, stage: dict, own, enemy, **kw) -> dict:
     return Battle(rules, stage, own, enemy, **kw).score()
+
+
+def with_enemy_attack_mult(stage: dict, mult: float) -> dict:
+    """返回敌方双攻按 ``mult`` 缩放后的关卡副本（不修改原关卡）。
+
+    只缩放 ``enemy_panel_mult`` 的 pa/ma；``enemy_panel`` 覆盖与
+    ``min_pa/min_ma`` 攻击下界都在升级后的倍率下生效，口径与 confirm 的
+    敌方攻击敏感性复测一致。
+    """
+    st = copy.deepcopy(stage)
+    em = st.setdefault("enemy_panel_mult", {})
+    for e in st.get("enemy") or []:
+        sid = str(e.get("sid"))
+        cur = dict(em.get(sid) or {}) if isinstance(em.get(sid), dict) else {}
+        for k in ("pa", "ma"):
+            cur[k] = float(cur.get(k, 1.0) or 1.0) * float(mult)
+        em[sid] = cur
+    return st
