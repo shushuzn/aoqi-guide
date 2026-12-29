@@ -28,6 +28,13 @@
   协议 1019_0/1019_1 ai=5919）：默认只读读取四币余额、今日/累计获取与 16 项宝库
   限购；只有显式 `--apply` 且提供 `--yp-preview-task`（kind:select 已批准契约）、
   `--yp-preview-plan` 与强化项 `--yp-preview-target` 才按计划逐笔兑换并回读校验。
+- 小诺生日会福利中心 TAB7「小诺生日通行证」`xnb-pass`（anniversarypass@20261127，
+  协议 1019_0/1019_1 ai=5924）：默认只读读取进度、3 项任务与 30 档免费/付费奖励；
+  `--apply` 只自动领取已达成的免费固定材料奖励，付费档固定奖励需另加
+  `--xnb-pass-include-paid` 且账号已购买同心臻礼；第 30 档免费强化（指定精灵源兽神觉
+  提升1阶或源兽碎片×38 补偿）与付费任选奖励只标记 needsSelect，必须另走 `kind:select`
+  已批准契约并通过 `--xnb-pass-task / --xnb-pass-level / --xnb-pass-tier / --xnb-pass-option /
+  --xnb-pass-choice`（强化选项另配 `--xnb-pass-pet`）显式领取并回读校验。
 - 年费团队送豪礼 `PetOpen` 可加 `--qjfk-evolve`（可选 `--qjfk-evolve-pet` 指定前置实例，
   领取前即校验实例与前置范围）在领取成功后同会话发送官方 `1022_1` 进化并回读；成功写请求或
   超时/不确定写回包后自动刷新拥有缓存，刷新失败写入 `warnings/cacheStale` 与 `refreshFailed`
@@ -49,7 +56,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
 SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task", "reback-skin", "qjfk",
-             "yp-draw", "yp-forge", "yp-preorder", "yp-preview"]
+             "yp-draw", "yp-forge", "yp-preorder", "yp-preview", "xnb-pass"]
 
 
 def _load_write_utils():
@@ -859,6 +866,209 @@ REBACK_SKIN_PROGRESS_RULES_LV4 = [
     {"index": 7, "desc": "放入精灵激活专属星迹", "need": 2800, "kind": "choice", "choiceType": "strengthenCombo",
      "combo": REBACK_SKIN_STRENGTHEN_COMBO, "options": REBACK_SKIN_STRENGTHEN_OPTIONS},
 ]
+
+XNB_PASS_ACT_ID = 5924
+XNB_PASS_SUB_ACT_ID = 5925
+XNB_PASS_MAX_PROGRESS = 3000
+XNB_PASS_NAMES = {
+    '4:731': '100万经验果',
+    '4:1098': '潜能果',
+    '4:1359': '源兽碎片',
+    '4:1384': '经验元魂',
+    '4:1389': '元魂觉醒碎片',
+    '4:1391': '希望之神元魂',
+    '4:1401': '正理元魂',
+    '4:1404': '双生元魂',
+    '4:1406': '秩序元魂',
+    '4:1408': '终湮神元魂',
+    '4:1410': '极元魂',
+    '4:1412': '艾希元魂',
+    '4:1414': '蜜蕊可元魂',
+    '4:1415': '雷女元魂',
+    '4:1419': '安元魂',
+    '4:1422': '归墟噬神元魂',
+    '4:1424': '盖西瑞元魂',
+    '4:1425': '黛安娜元魂',
+    '4:1426': '璨金之王元魂',
+    '4:1428': '但丁元魂',
+    '4:1432': '命运神元魂',
+    '4:1433': '乐律之神元魂',
+    '4:1434': '尼莫妮元魂',
+    '4:1437': '小亚咪元魂',
+    '4:1438': '虚构之神元魂',
+    '4:1439': '勇者小队元魂',
+    '4:1440': '不灭末日元魂',
+    '4:1442': '死令元魂',
+    '4:1443': '瑟柏娜元魂',
+    '4:1445': '戒神小队元魂',
+    '4:1448': '七虹御龙元魂',
+    '4:2076': '聚星石',
+    '4:2080': '雷女精华',
+    '4:2084': '正理精华',
+    '4:2085': '希望精华',
+    '4:2092': '安精华',
+    '4:2093': '弥娅精华',
+    '4:2097': '薄伽丘精华',
+    '4:2099': '记忆精华',
+    '4:2100': '路因加德精华',
+    '4:2103': '盖西瑞精华',
+    '4:2105': '极精华',
+    '4:2107': '黛安娜精华',
+    '4:2108': '秩序精华',
+    '4:2109': '璨金精华',
+    '4:2110': '双生精华',
+    '4:2113': '星绛精华',
+    '4:2116': '未来精华',
+    '4:2117': '维蕾塔精华',
+    '4:2118': '艾希精华',
+    '4:2119': '但丁精华',
+    '4:2121': '蜜蕊可精华',
+    '4:2124': '命运精华',
+    '4:2125': '音织精华',
+    '4:2126': '尼莫妮精华',
+    '4:2128': '龙尊圣主精华',
+    '4:2129': '亚咪精华',
+    '4:2130': '虚构之神精华',
+    '4:2131': '勇者小队精华',
+    '4:2132': '不灭末日精华',
+    '4:2134': '死令精华',
+    '4:2135': '瑟柏娜精华',
+    '4:2137': '戒神小队精华',
+    '4:2140': '七虹御龙精华',
+    '4:3063': '皮肤碎片',
+    '4:3091': '神觉源灵',
+    '4:3092': '神觉水晶',
+    '8:1': '金币',
+    '8:33': '金豆',
+    '138:90': '微灵星元',
+}
+XNB_PASS_TASKS = [
+    {'index': 0, 'id': 1, 'name': '每日登录', 'desc': '每日登录可使小诺前进125米', 'active': 125, 'maxDaily': 1, 'maxWeekly': 0, 'maxTotal': 0},
+    {'index': 1, 'id': 2, 'name': '每日签到领红钻', 'desc': '每领取一次红钻可使小诺前进125米', 'active': 125, 'maxDaily': 1, 'maxWeekly': 0, 'maxTotal': 0},
+    {'index': 2, 'id': 3, 'name': 'VIP周礼包', 'desc': '每领取一次VIP周礼包可使小诺前进250米', 'active': 250, 'maxDaily': 1, 'maxWeekly': 1, 'maxTotal': 0},
+]
+XNB_PASS_FREE_RAW = [
+    (1, 'Material', '8:1:40000'),
+    (2, 'Material', '4:731:1'),
+    (3, 'Material', '138:90:8000'),
+    (4, 'Material', '4:3091:400'),
+    (5, 'Material', '4:1384:40'),
+    (6, 'Material', '8:33:4000'),
+    (7, 'Material', '4:2076:50'),
+    (8, 'Material', '8:1:40000'),
+    (9, 'Material', '4:3092:40'),
+    (10, 'Material', '4:3063:20'),
+    (11, 'Material', '8:1:40000'),
+    (12, 'Material', '4:731:1'),
+    (13, 'Material', '138:90:8000'),
+    (14, 'Material', '4:3091:400'),
+    (15, 'Material', '4:1384:40'),
+    (16, 'Material', '8:33:4000'),
+    (17, 'Material', '4:2076:50'),
+    (18, 'Material', '8:1:40000'),
+    (19, 'Material', '4:3092:40'),
+    (20, 'Material', '4:3063:20'),
+    (21, 'Material', '8:1:40000'),
+    (22, 'Material', '4:731:1'),
+    (23, 'Material', '138:90:8000'),
+    (24, 'Material', '4:3091:400'),
+    (25, 'Material', '4:1384:40'),
+    (26, 'Material', '8:33:4000'),
+    (27, 'Material', '4:2076:50'),
+    (28, 'Material', '8:1:40000'),
+    (29, 'Material', '4:3092:40'),
+    (30, 'Strengthen', '92', '4:1359:38', [6471, 6481, 6486, 6491, 6496, 6501, 6506, 6510, 6553, 6558, 6567, 6575, 6603, 6618, 6621, 6623, 6631, 6639, 6643, 6645, 6658, 6699, 6718, 6777, 6782, 6790, 6802, 6809, 6821, 6833, 6840, 6847, 6853, 6855, 6861, 6874, 6890, 6898, 6909, 6913, 6916, 6919, 6924, 6933, 6964, 6974, 6996, 7001, 7011, 7012, 7028, 7042, 7056, 7067, 7090, 7111, 7115, 7123, 7131, 7134, 7136, 7148, 7152, 7156, 7170, 7185, 7210, 7217, 7225, 7257, 7266, 7268, 7269, 7271, 7272, 7346, 7434, 7395, 7397, 7410, 7447, 7471, 7516, 7517, 7523, 7537, 7549, 7552, 7560, 7602, 7616, 7618, 7664, 5237, 5261, 5291, 5306, 5307, 5388, 5367, 5395, 5412, 5430, 5466, 5513, 5524, 5553, 5675, 5757, 5767, 5773, 5780, 5792, 5810, 5864, 5873, 5930, 5931, 5966, 5967, 5987, 6024, 6220, 6225, 6312, 6360, 6457, 6469]),
+]
+XNB_PASS_PAID_RAW = [
+    (1, 'Choice', ['24:51:1', '24:106:1', '24:105:1', '24:103:1', '24:108:1', '24:54:1', '24:56:1', '24:57:1', '24:59:1', '24:64:1', '24:71:1', '24:74:1', '24:77:1', '24:79:1', '24:80:1', '24:81:1', '24:83:1', '24:85:1', '24:89:1', '24:91:1', '24:90:1', '24:92:1', '24:87:1', '24:97:1', '24:100:1', '24:96:1', '24:102:1', '24:98:1', '24:101:1', '24:111:1']),
+    (2, 'Material', '4:1359:2'),
+    (3, 'Material', '4:1389:2'),
+    (4, 'Material', '4:1359:2'),
+    (5, 'Material', '4:1389:2'),
+    (6, 'Material', '4:1359:2'),
+    (7, 'Material', '4:1389:2'),
+    (8, 'Material', '4:1359:2'),
+    (9, 'Material', '4:1389:2'),
+    (10, 'Choice', ['4:2080:70', '4:2084:70', '4:2092:70', '4:2099:70', '4:2103:70', '4:2105:70', '4:2109:70', '4:2113:70', '4:2116:70', '4:2108:70', '4:2110:70', '4:2117:70', '4:2118:70', '4:2125:70', '4:2093:70', '4:2128:70', '4:2129:70', '4:2131:70', '4:2085:70', '4:2121:70', '4:2107:70', '4:2119:70', '4:2126:70', '4:2132:70', '4:2137:70', '4:2100:70', '4:2097:70', '4:2124:70', '4:2130:70', '4:2134:70', '4:2135:70', '4:2140:70']),
+    (11, 'Material', '4:1359:2'),
+    (12, 'Material', '4:1389:2'),
+    (13, 'Material', '4:1359:2'),
+    (14, 'Material', '4:1389:2'),
+    (15, 'Material', '4:1359:2'),
+    (16, 'Material', '4:1389:2'),
+    (17, 'Material', '4:1359:2'),
+    (18, 'Material', '4:1389:2'),
+    (19, 'Material', '4:1359:2'),
+    (20, 'Choice', ['4:1391:1', '4:1401:1', '4:1404:1', '4:1406:1', '4:1408:1', '4:1410:1', '4:1412:1', '4:1414:1', '4:1415:1', '4:1419:1', '4:1424:1', '4:1426:1', '4:1433:1', '4:1422:1', '4:1437:1', '4:1439:1', '4:1425:1', '4:1432:1', '4:1428:1', '4:1434:1', '4:1438:1', '4:1440:1', '4:1445:1', '4:1442:1', '4:1443:1', '4:1448:1']),
+    (21, 'Material', '4:1359:2'),
+    (22, 'Material', '4:1389:2'),
+    (23, 'Material', '4:1359:2'),
+    (24, 'Material', '4:1389:2'),
+    (25, 'Material', '4:1359:2'),
+    (26, 'Material', '4:1389:2'),
+    (27, 'Material', '4:1359:2'),
+    (28, 'Material', '4:1389:2'),
+    (29, 'Material', '4:1359:2'),
+    (30, 'ChoiceCompensate', ['5453', '5464', '5467', '120:200069:2']),
+]
+
+
+def xnb_pass_material_grant(params: str) -> dict:
+    """解析官方 Material 奖励串 type:id:count（忽略尾部附加标记）。"""
+    parts = str(params or "").split(",")[0].split(":")
+    if len(parts) < 3:
+        raise ValueError(f"Material 参数格式错误：{params!r}")
+    typ, iid, count = int(parts[0]), int(parts[1]), int(parts[2])
+    name = XNB_PASS_NAMES.get(f"{typ}:{iid}")
+    if not name and typ == 24:
+        name = f"源兽{iid}"
+    if not name and typ == 120:
+        name = "随机守护石"
+    if not name:
+        name = f"类型{typ}#{iid}"
+    return {"type": typ, "id": iid, "count": count, "name": name, "label": f"{name}×{count}"}
+
+
+def _build_xnb_pass_levels() -> tuple[list[dict], list[dict]]:
+    free_levels: list[dict] = []
+    for raw in XNB_PASS_FREE_RAW:
+        level, kind, params = int(raw[0]), str(raw[1]), str(raw[2])
+        rec: dict = {"level": level, "serverIndex": level, "need": level * 100, "kind": kind}
+        if kind == "Strengthen":
+            rec.update({
+                "combo": params,
+                "label": "指定精灵源兽神觉提升1阶",
+                "candidates": [int(x) for x in raw[4]],
+                "compensation": xnb_pass_material_grant(raw[3]),
+            })
+        else:
+            grant = xnb_pass_material_grant(params)
+            rec.update({"params": params, "grant": grant, "label": grant["label"]})
+        free_levels.append(rec)
+    paid_levels: list[dict] = []
+    for raw in XNB_PASS_PAID_RAW:
+        level, kind, payload = int(raw[0]), str(raw[1]), raw[2]
+        rec = {"level": level, "serverIndex": 30 + level, "need": level * 100, "kind": kind}
+        if kind == "Material":
+            grant = xnb_pass_material_grant(payload)
+            rec.update({"params": payload, "grant": grant, "label": grant["label"]})
+        else:
+            options: list[dict] = []
+            for idx, code in enumerate(payload):
+                code = str(code)
+                if code.isdigit():
+                    options.append({"option": idx, "kind": "PetSkin", "skinId": int(code), "label": f"皮肤 {code}"})
+                else:
+                    grant = xnb_pass_material_grant(code)
+                    options.append({"option": idx, "kind": "Material", "params": code,
+                                    "grant": grant, "label": grant["label"]})
+            rec.update({"label": "任选奖励", "options": options})
+        paid_levels.append(rec)
+    return free_levels, paid_levels
+
+
+XNB_PASS_FREE, XNB_PASS_PAID = _build_xnb_pass_levels()
+
 
 ACTIVITY_JS_TEMPLATE = r"""
 (async () => {
@@ -2809,6 +3019,213 @@ __WRITE_RESP_CLASSIFIER__
   }
 
 
+  // ---------- 小诺生日会福利中心 TAB7 小诺生日通行证（anniversarypass@20261127） ----------
+  function xnbPassPetStage(p) {
+    try {
+      const pe = p && (p.petSacredEquipment || p._petSacredEquipment);
+      const slot = pe && (typeof pe.getSlot === 'function' ? pe.getSlot() : (pe.slot || pe._slot));
+      if (!slot) return { has: false, stageLevel: 0, maxStageLevel: 0, starLevel: 0 };
+      const stage = Number(slot.stageLevel != null ? slot.stageLevel : (slot._stageLevel || 0));
+      const maxStage = Number(slot.maxStageLevel != null ? slot.maxStageLevel : (slot._maxStageLevel || 0));
+      const star = Number(slot.starLevel != null ? slot.starLevel : (slot._starLevel || 0));
+      return { has: true, stageLevel: stage, maxStageLevel: maxStage, starLevel: star };
+    } catch (e) {
+      return { has: false, stageLevel: 0, maxStageLevel: 0, starLevel: 0 };
+    }
+  }
+  async function xnbPassRead() {
+    const raw = await xt('1019_0', { ai: cfg.xnbPassActId });
+    if (!respOk(raw)) throw new Error('小诺生日通行证 getInfo 失败: ' + respErr(raw));
+    const c = Number(raw.c || 0);
+    const spp = Number(raw.spp || 0);
+    const paidAvailable = spp > 0;
+    const ext = raw['ext' + cfg.xnbPassSubActId] || {};
+    const taskRaw = Array.isArray(ext.e) ? ext.e : [];
+    const tasks = (cfg.xnbPassTasks || []).map((t) => {
+      const st = taskRaw[t.index] || {};
+      const al2 = st.al2 || {};
+      return { index: t.index, id: t.id, name: t.name, desc: t.desc, active: t.active,
+               daily: Number(al2.rd || 0), weekly: Number(al2.wk || 0), total: Number(al2.lt || 0) };
+    });
+    const progress = Math.max(0, Math.min(c, cfg.xnbPassMaxProgress));
+    const claimable = [];
+    const needsSelect = [];
+    const paidFixedClaimable = [];
+    const rewards = [];
+    for (let i = 0; i < cfg.xnbPassFree.length; i++) {
+      const f = cfg.xnbPassFree[i];
+      const p = cfg.xnbPassPaid[i];
+      const fb = raw['b' + f.serverIndex] || {};
+      const pb = raw['b' + p.serverIndex] || {};
+      const reach = c >= Number(f.need || 0);
+      const freeClaimed = !!fb['oo' + f.serverIndex];
+      const paidClaimed = !!pb['oo' + p.serverIndex];
+      const free = {
+        serverIndex: f.serverIndex, kind: f.kind, label: f.label, need: f.need,
+        reached: reach, claimed: freeClaimed,
+        claimable: reach && !freeClaimed && f.kind === 'Material',
+        needsSelect: reach && !freeClaimed && f.kind !== 'Material',
+      };
+      if (f.kind === 'Strengthen') {
+        free.compensation = f.compensation;
+        free.options = [
+          { option: 0, kind: 'Strengthen', combo: f.combo, label: f.label, petRequired: true },
+          { option: 1, kind: 'Material', label: f.compensation.label, grant: f.compensation, compensation: true },
+        ];
+      } else if (f.grant) free.grant = f.grant;
+      const paid = {
+        serverIndex: p.serverIndex, kind: p.kind, label: p.kind === 'Material' ? p.label : '任选奖励',
+        need: p.need, reached: reach, claimed: paidClaimed,
+        needsSelect: reach && !paidClaimed && paidAvailable && p.kind !== 'Material',
+        claimable: reach && !paidClaimed && paidAvailable && !!cfg.xnbPassIncludePaid && p.kind === 'Material',
+        needsPaidFlag: reach && !paidClaimed && paidAvailable && !cfg.xnbPassIncludePaid && p.kind === 'Material',
+        lockedNoPass: reach && !paidClaimed && !paidAvailable,
+      };
+      if (p.kind === 'Material') paid.grant = p.grant;
+      else paid.options = p.options || [];
+      const reward = { level: f.level, need: f.need, reached: reach, free: free, paid: paid };
+      rewards.push(reward);
+      if (free.claimable) claimable.push({ level: reward.level, tier: 'free', serverIndex: free.serverIndex, label: free.label, kind: free.kind, grant: free.grant });
+      if (free.needsSelect) needsSelect.push({ level: reward.level, tier: 'free', serverIndex: free.serverIndex, label: free.label, kind: free.kind, options: free.options });
+      if (paid.claimable) claimable.push({ level: reward.level, tier: 'paid', serverIndex: paid.serverIndex, label: paid.label, kind: paid.kind, grant: paid.grant });
+      if (paid.needsSelect) needsSelect.push({ level: reward.level, tier: 'paid', serverIndex: paid.serverIndex, label: paid.label, kind: paid.kind, options: paid.options });
+      if (paid.needsPaidFlag) paidFixedClaimable.push({ level: reward.level, tier: 'paid', serverIndex: paid.serverIndex, label: paid.label, kind: paid.kind, grant: paid.grant });
+    }
+    return { raw: raw, progress: progress, rawProgress: c, spp: spp, paidAvailable: paidAvailable,
+             tasks: tasks, rewards: rewards, claimable: claimable, needsSelect: needsSelect,
+             paidFixedClaimable: paidFixedClaimable };
+  }
+  async function runXnbPass() {
+    const act = { activity: 'xnb-pass', ok: false, initial: null, claimable: [], needsSelect: [],
+                  paidFixedClaimable: [], claimed: [], writes: [], select: null, failed: null, final: null };
+    try {
+      const st0 = await xnbPassRead();
+      act.initial = {
+        progress: st0.progress, rawProgress: st0.rawProgress, spp: st0.spp, paidAvailable: st0.paidAvailable,
+        tasks: st0.tasks, rewards: st0.rewards, claimable: st0.claimable,
+        needsSelect: st0.needsSelect, paidFixedClaimable: st0.paidFixedClaimable,
+      };
+      act.claimable = st0.claimable;
+      act.needsSelect = st0.needsSelect;
+      act.paidFixedClaimable = st0.paidFixedClaimable;
+      if (APPLY) {
+        for (const item of st0.claimable) {
+          const payload = { ai: cfg.xnbPassActId, bi: item.serverIndex, ci: freshCi() };
+          const resp = await xt('1019_1', payload);
+          act.writes.push({ level: item.level, tier: item.tier, serverIndex: item.serverIndex, label: item.label,
+                            payload: payload, ok: respOk(resp), resp: resp });
+          if (!respOk(resp)) {
+            act.failed = { stage: 'claim', level: item.level, tier: item.tier, error: respErr(resp), resp: resp };
+            break;
+          }
+          if (throttleMs > 0) await sleep(throttleMs);
+        }
+        let st1 = await xnbPassRead();
+        if (!act.failed && cfg.xnbPassSelect) {
+          const sel = cfg.xnbPassSelect;
+          const selRes = { level: sel.level, tier: sel.tier, option: sel.option, choice: sel.choice,
+                           petId: Number(sel.petId || 0), ok: false, verified: false, error: null,
+                           payload: null, before: null, after: null };
+          try {
+            const reward = (st1.rewards || []).filter((r) => r.level === sel.level)[0];
+            if (!reward) throw new Error('未找到通行证档位 ' + sel.level);
+            const tier = sel.tier === 'paid' ? reward.paid : reward.free;
+            if (tier.claimed) throw new Error('该档位奖励已领取');
+            if (!reward.reached) throw new Error('通行证进度不足：' + st1.progress + '/' + reward.need);
+            if (sel.tier === 'paid' && !st1.paidAvailable) throw new Error('未购买同心臻礼（付费通行证），拒绝领取付费档');
+            if (tier.kind === 'Material') throw new Error('固定奖励不走自选领取');
+            let payload;
+            if (sel.tier === 'free' && tier.kind === 'Strengthen') {
+              if (sel.option === 1) {
+                payload = { ai: cfg.xnbPassActId, bi: tier.serverIndex, ch: 1, ci: freshCi() };
+              } else if (sel.option === 0) {
+                if (!sel.petId) throw new Error('选择指定精灵源兽神觉提升1阶必须提供 petId');
+                const pd = A.ServiceContainer.getService('PetDataService');
+                if (!pd || typeof pd.getMyPets !== 'function') throw new Error('PetDataService 不可用');
+                const pack = pd.getMyPets(0, true) || [];
+                const pet = pack.filter((p) => Number(p.id || p._nPetId) === Number(sel.petId))[0];
+                if (!pet) throw new Error('背包中未找到目标精灵实例 ' + sel.petId);
+                const rid = Number(pet.raceId || pet._nRaceId || 0);
+                if (sel.raceId && rid !== Number(sel.raceId)) throw new Error('目标精灵 raceId 不一致');
+                if (sel.candidates && sel.candidates.length && sel.candidates.indexOf(rid) < 0) {
+                  throw new Error('目标精灵 raceId=' + rid + ' 不在官方候选范围');
+                }
+                const snap = xnbPassPetStage(pet);
+                selRes.before = snap;
+                if (snap.has && snap.maxStageLevel > 0 && snap.stageLevel >= snap.maxStageLevel) {
+                  throw new Error('目标精灵源兽神觉已满阶，不能选择提升1阶');
+                }
+                payload = { ai: cfg.xnbPassActId, bi: tier.serverIndex, ch: 0, pi: Number(sel.petId), ci: freshCi() };
+              } else {
+                throw new Error('不支持的免费强化选项 option=' + sel.option);
+              }
+            } else {
+              const opts = tier.options || [];
+              const opt = opts.filter((o) => o.option === sel.option)[0];
+              if (!opt) throw new Error('档位 ' + sel.level + ' 不支持选项 option=' + sel.option);
+              if (opt.kind === 'Strengthen') throw new Error('强化选项需按指定流程处理');
+              payload = { ai: cfg.xnbPassActId, bi: tier.serverIndex, ch: sel.option, ci: freshCi() };
+            }
+            selRes.payload = payload;
+            const resp = await xt('1019_1', payload);
+            act.writes.push({ select: true, level: sel.level, tier: sel.tier, serverIndex: tier.serverIndex,
+                              label: sel.choice, option: sel.option, payload: payload, ok: respOk(resp), resp: resp });
+            if (!respOk(resp)) throw new Error('领取接口失败: ' + respErr(resp));
+            if (throttleMs > 0) await sleep(throttleMs);
+            const st2 = await xnbPassRead();
+            const reward2 = (st2.rewards || []).filter((r) => r.level === sel.level)[0];
+            const tier2 = sel.tier === 'paid' ? (reward2 ? reward2.paid : null) : (reward2 ? reward2.free : null);
+            if (!tier2 || !tier2.claimed) throw new Error('重读状态未变为已领取');
+            if (sel.tier === 'free' && sel.option === 0) {
+              const pd2 = A.ServiceContainer.getService('PetDataService');
+              const pack2 = pd2 && typeof pd2.getMyPets === 'function' ? (pd2.getMyPets(0, true) || []) : [];
+              const pet2 = pack2.filter((p) => Number(p.id || p._nPetId) === Number(sel.petId))[0];
+              selRes.after = pet2 ? xnbPassPetStage(pet2) : null;
+              if (selRes.before && selRes.before.has && selRes.after && selRes.after.has) {
+                if (!(selRes.after.stageLevel > selRes.before.stageLevel)) {
+                  throw new Error('源兽神觉阶数未回读提升：' + selRes.before.stageLevel + ' -> ' + selRes.after.stageLevel);
+                }
+              }
+            }
+            selRes.verified = true;
+            selRes.ok = true;
+            st1 = st2;
+          } catch (e) {
+            selRes.error = (e && e.message) || String(e);
+          }
+          act.select = selRes;
+          if (!selRes.ok) {
+            act.failed = { stage: 'select', level: sel.level, tier: sel.tier, error: 'select: ' + selRes.error, select: selRes };
+          }
+        }
+        act.final = {
+          progress: st1.progress, rawProgress: st1.rawProgress, spp: st1.spp, paidAvailable: st1.paidAvailable,
+          tasks: st1.tasks, claimable: st1.claimable, needsSelect: st1.needsSelect,
+          paidFixedClaimable: st1.paidFixedClaimable,
+        };
+        if (!act.failed) {
+          const verifyErrors = [];
+          for (const w of act.writes) {
+            if (!w.ok) continue;
+            const rw = (st1.rewards || []).filter((r) => r.level === w.level)[0];
+            const tr = rw ? (w.tier === 'paid' ? rw.paid : rw.free) : null;
+            if (!tr || !tr.claimed) verifyErrors.push((w.tier === 'paid' ? '付费' : '免费') + '档 Lv.' + w.level + ' 未在重读状态中变为已领');
+          }
+          if (verifyErrors.length) act.failed = { stage: 'verify', error: verifyErrors[0], verifyErrors: verifyErrors };
+        }
+        act.claimed = act.writes.filter((w) => w.ok).map((w) => ({
+          level: w.level, tier: w.tier, serverIndex: w.serverIndex, label: w.label, option: w.option || null,
+        }));
+      }
+      act.ok = !act.failed;
+    } catch (e) {
+      act.failed = { stage: 'exception', error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('xnb-pass: ' + JSON.stringify(act.failed));
+    out.activities['xnb-pass'] = act;
+  }
+
+
   try {
     if (cfg.activities.indexOf('fiveday') >= 0) await runFiveday();
     if (cfg.activities.indexOf('bilibili') >= 0) await runBilibili();
@@ -2821,6 +3238,7 @@ __WRITE_RESP_CLASSIFIER__
     if (cfg.activities.indexOf('yp-forge') >= 0) await runYpForge();
     if (cfg.activities.indexOf('yp-preorder') >= 0) await runYpPreorder();
     if (cfg.activities.indexOf('yp-preview') >= 0) await runYpPreview();
+    if (cfg.activities.indexOf('xnb-pass') >= 0) await runXnbPass();
     out.finishedAt = nowIso();
     out.ok = out.errors.length === 0;
   } catch (e) {
@@ -2850,9 +3268,10 @@ def load_preclaim_refresh_module():
 
 def needs_owned_refresh_before_apply(activities: list[str], select: dict | None,
                                      qjfk_select: dict | None,
-                                     yp_preview_plan: list[dict] | None = None) -> bool:
+                                     yp_preview_plan: list[dict] | None = None,
+                                     xnb_pass_select: dict | None = None) -> bool:
     """领取/选择精灵相关写操作前必须刷新拥有精灵；固定道具奖励与 qjfk Material 自选不强制。"""
-    if select or (qjfk_select and qjfk_select.get("rewardType") in ("Strengthen", "PetPool")):
+    if select or xnb_pass_select or (qjfk_select and qjfk_select.get("rewardType") in ("Strengthen", "PetPool")):
         return True
     if yp_preview_plan and any(r.get("kind") == "Strengthen" for r in yp_preview_plan):
         return True
@@ -2879,7 +3298,9 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
                       select: dict | None = None, qjfk_select: dict | None = None,
                       reback_skin_select: dict | None = None, reback_skin_draw: int = 0,
                       reback_skin_progress_select: dict | None = None,
-                      yp_preview_plan: list[dict] | None = None) -> str:
+                      yp_preview_plan: list[dict] | None = None,
+                      xnb_pass_include_paid: bool = False,
+                      xnb_pass_select: dict | None = None) -> str:
     cfg = {
         "activities": activities,
         "apply": bool(apply),
@@ -2928,7 +3349,16 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "ypPreviewWeeks": YP_PREVIEW_WEEKS,
         "ypPreviewGoods": YP_PREVIEW_GOODS,
         "ypPreviewPlan": yp_preview_plan or [],
+        "xnbPassActId": XNB_PASS_ACT_ID,
+        "xnbPassSubActId": XNB_PASS_SUB_ACT_ID,
+        "xnbPassMaxProgress": XNB_PASS_MAX_PROGRESS,
+        "xnbPassTasks": XNB_PASS_TASKS,
+        "xnbPassFree": XNB_PASS_FREE,
+        "xnbPassPaid": XNB_PASS_PAID,
+        "xnbPassIncludePaid": bool(xnb_pass_include_paid),
     }
+    if xnb_pass_select:
+        cfg["xnbPassSelect"] = xnb_pass_select
     if select:
         cfg["select"] = select
     if qjfk_select:
@@ -3266,6 +3696,32 @@ def summarize(val: dict) -> dict:
                 item["verified"] = act.get("verified")
             if act.get("note"):
                 item["note"] = act["note"]
+        elif name == "xnb-pass":
+            ini = act.get("initial") or {}
+            final = act.get("final") if isinstance(act.get("final"), dict) else {}
+            state = final or ini
+            item["readOnly"] = not bool(val.get("applied"))
+            item["progress"] = state.get("progress", ini.get("progress"))
+            item["rawProgress"] = state.get("rawProgress", ini.get("rawProgress"))
+            item["spp"] = state.get("spp", ini.get("spp"))
+            item["paidPassAvailable"] = state.get("paidAvailable", ini.get("paidAvailable"))
+            item["tasks"] = state.get("tasks") or ini.get("tasks") or []
+            item["claimable"] = len(act.get("claimable") or [])
+            item["needsSelect"] = act.get("needsSelect") or []
+            item["paidFixedClaimable"] = act.get("paidFixedClaimable") or []
+            item["claimed"] = act.get("claimed") or []
+            item["claimedCount"] = len(item["claimed"])
+            item["remaining"] = len(final.get("claimable") or []) if final else item["claimable"]
+            item["remainingPaidFixed"] = (len(final.get("paidFixedClaimable") or [])
+                                          if final else len(item["paidFixedClaimable"]))
+            if act.get("select"):
+                sel = act["select"]
+                item["select"] = {
+                    "ok": sel.get("ok"), "level": sel.get("level"), "tier": sel.get("tier"),
+                    "option": sel.get("option"), "choice": sel.get("choice"),
+                    "verified": sel.get("verified"), "error": sel.get("error"),
+                    "petId": sel.get("petId"), "before": sel.get("before"), "after": sel.get("after"),
+                }
         elif name == "qjfk":
             final = act.get("final") if isinstance(act.get("final"), dict) else None
             state = final or act.get("initial") or {}
@@ -3302,6 +3758,25 @@ def summarize(val: dict) -> dict:
                 needs_action.append({
                     "activity": name, "type": "needsEvolution", "count": 1,
                     "detail": item.get("nextAction") or {},
+                })
+            continue
+        if name == "xnb-pass":
+            if isinstance(item.get("remaining"), int) and item["remaining"] > 0:
+                needs_action.append({"activity": name, "type": "claimable", "count": item["remaining"]})
+            if item.get("needsSelect"):
+                items = []
+                for x in item["needsSelect"]:
+                    if isinstance(x, dict):
+                        items.append(f"{x.get('tier')} Lv.{x.get('level')} {x.get('label')}")
+                needs_action.append({
+                    "activity": name, "type": "needsSelect", "kind": "birthdayPass",
+                    "count": len(item["needsSelect"]), "items": items,
+                })
+            if isinstance(item.get("remainingPaidFixed"), int) and item["remainingPaidFixed"] > 0:
+                needs_action.append({
+                    "activity": name, "type": "needsSelect", "kind": "paidTier",
+                    "count": item["remainingPaidFixed"],
+                    "items": ["已购同心臻礼付费档固定奖励需 --xnb-pass-include-paid 显式领取"],
                 })
             continue
         if name == "yp-preview":
@@ -3826,6 +4301,85 @@ def build_qjfk_select_config(task_path: str | None, index: int | None, option: i
         "params": opt["params"],
     }
 
+def build_xnb_pass_select_config(task_path: str | None, level: int | None, tier: str | None,
+                                 option: int | None, choice: str | None, pet: int | None,
+                                 race: int | None, activities: list[str], apply: bool) -> dict | None:
+    """解析小诺生日通行证自选奖励并校验 kind:select 门禁与选项身份。"""
+    if not any([task_path, level is not None, tier, option is not None, choice,
+                pet is not None, race is not None]):
+        return None
+    if not apply:
+        raise SystemExit("小诺生日通行证自选奖励必须显式 --apply，并先完成 kind:select 用户确认")
+    if "xnb-pass" not in activities:
+        raise SystemExit("--xnb-pass-* 只能配合 --activities 包含 xnb-pass 使用")
+    if not task_path or level is None or not tier or option is None or not choice:
+        raise SystemExit("小诺生日通行证自选需要 --xnb-pass-task、--xnb-pass-level、--xnb-pass-tier、"
+                         "--xnb-pass-option、--xnb-pass-choice")
+    try:
+        lv = int(level)
+        opt = int(option)
+    except (TypeError, ValueError):
+        raise SystemExit("--xnb-pass-level 与 --xnb-pass-option 必须为整数")
+    if tier not in ("free", "paid"):
+        raise SystemExit("--xnb-pass-tier 只能为 free 或 paid")
+    if lv < 1 or lv > 30:
+        raise SystemExit("--xnb-pass-level 必须在 1..30 之间")
+    free_rec = next((r for r in XNB_PASS_FREE if r["level"] == lv), None)
+    paid_rec = next((r for r in XNB_PASS_PAID if r["level"] == lv), None)
+    rec = free_rec if tier == "free" else paid_rec
+    if not rec:
+        raise SystemExit(f"小诺生日通行证缺少第 {lv} 档配置")
+    pet_id = 0
+    race_id = 0
+    combo = ""
+    candidates: list[int] = []
+    kind = rec["kind"]
+    if tier == "free":
+        if lv != 30 or kind != "Strengthen":
+            raise SystemExit(f"小诺生日通行证第 {lv} 档免费奖励为固定材料，不走自选领取")
+        if opt not in (0, 1):
+            raise SystemExit("第 30 档免费强化仅支持 option=0（指定精灵源兽神觉提升1阶）或 option=1（源兽碎片×38 补偿）")
+        combo = rec.get("combo") or "92"
+        candidates = list(rec.get("candidates") or [])
+        if opt == 1:
+            expected = rec["compensation"]["label"]
+            if pet is not None or race is not None:
+                raise SystemExit("选择源兽碎片×38 补偿不使用 --xnb-pass-pet / --xnb-pass-race")
+            if expected not in choice and "*38" not in choice:
+                raise SystemExit(f"--xnb-pass-choice 与第 30 档补偿选项不一致，应为「{expected}」")
+            pet_id = 0
+        else:
+            expected = rec["label"]
+            if pet is None or int(pet) <= 0:
+                raise SystemExit("选择指定精灵源兽神觉提升1阶必须提供 --xnb-pass-pet（背包精灵实例 id）")
+            pet_id = int(pet)
+            if race is not None:
+                race_id = int(race)
+                if race_id not in candidates:
+                    raise SystemExit(f"raceId={race_id} 不在第 30 档免费强化候选范围内")
+            if expected not in choice:
+                raise SystemExit(f"--xnb-pass-choice 与第 30 档强化选项不一致，应为含「{expected}」的选项名")
+    else:
+        if kind == "Material":
+            raise SystemExit(f"小诺生日通行证第 {lv} 档付费奖励为固定材料，不走自选领取")
+        opts = rec.get("options") or []
+        if opt < 0 or opt >= len(opts):
+            raise SystemExit(f"第 {lv} 档付费任选不支持 option={opt}（可选 0..{len(opts)-1}）")
+        expected = opts[opt]["label"]
+        if pet is not None or race is not None:
+            raise SystemExit("付费任选选项不使用 --xnb-pass-pet / --xnb-pass-race")
+        if expected not in choice and choice != str(opts[opt].get("params") or ""):
+            raise SystemExit(f"--xnb-pass-choice 与第 {lv} 档付费选项 {opt} 不一致，应为「{expected}」")
+    if not os.path.isfile(task_path):
+        raise SystemExit(f"任务契约不存在：{task_path}")
+    guard_select_step(task_path, choice)
+    return {
+        "task": os.path.abspath(task_path), "level": lv, "tier": tier, "option": opt,
+        "choice": choice, "name": expected, "kind": kind, "combo": combo,
+        "petId": pet_id, "raceId": race_id, "candidates": candidates,
+    }
+
+
 def has_successful_activity_write(val: dict) -> bool:
     """判断活动执行结果是否真的发生过成功写请求。"""
     try:
@@ -3877,6 +4431,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--yp-preview-task", help="2027年费预热四期宝库兑换 kind:select 已批准任务契约")
     ap.add_argument("--yp-preview-plan", help="宝库兑换计划：index[:qty] 逗号分隔，如 0:1,1:5,2:4")
     ap.add_argument("--yp-preview-target", action="append", default=[], help="强化商品目标：index:petId，可重复（组合43多次兑换按目标顺序分配元魂槽）")
+    ap.add_argument("--xnb-pass-task", help="小诺生日通行证自选奖励 kind:select 已批准任务契约")
+    ap.add_argument("--xnb-pass-level", type=int, help="小诺生日通行证档位 1..30（免费自选仅第 30 档）")
+    ap.add_argument("--xnb-pass-tier", choices=["free", "paid"], help="通行证档位：free=同游赠礼，paid=同心臻礼（需已购买）")
+    ap.add_argument("--xnb-pass-option", type=int, help="选项 index：免费第30档 0=指定精灵源兽神觉提升1阶/1=源兽碎片×38；付费档按预览 options")
+    ap.add_argument("--xnb-pass-choice", help="已确认方案中的具体选项名")
+    ap.add_argument("--xnb-pass-pet", type=int, help="免费第30档 option=0 的背包精灵实例 id")
+    ap.add_argument("--xnb-pass-race", type=int, help="可选：校验免费第30档目标精灵 raceId 在官方候选内")
+    ap.add_argument("--xnb-pass-include-paid", action="store_true", help="付费档固定材料奖励随 --apply 一并领取（仅账号已购买同心臻礼时生效）")
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻领取请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
@@ -3920,6 +4482,11 @@ def main(argv: list[str] | None = None) -> int:
         args.yp_preview_task, args.yp_preview_plan, args.yp_preview_target,
         activities, bool(args.apply), yp_preview_owned_path,
     )
+    xnb_pass_select = build_xnb_pass_select_config(
+        args.xnb_pass_task, args.xnb_pass_level, args.xnb_pass_tier, args.xnb_pass_option,
+        args.xnb_pass_choice, args.xnb_pass_pet, args.xnb_pass_race,
+        activities, bool(args.apply),
+    )
 
     api = load_api_module()
     client = api.AQLibClient(
@@ -3932,7 +4499,8 @@ def main(argv: list[str] | None = None) -> int:
     owned_refresh = None
     refresh_error = None
     with client:
-        if args.apply and needs_owned_refresh_before_apply(activities, select, qjfk_select, yp_preview_plan):
+        if args.apply and needs_owned_refresh_before_apply(activities, select, qjfk_select, yp_preview_plan,
+                                                            xnb_pass_select):
             refresh_mod = load_preclaim_refresh_module()
             try:
                 owned_refresh = refresh_mod.read_and_refresh_owned(
@@ -3946,11 +4514,13 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms,
                                                    select, qjfk_select, reback_skin_select, reback_skin_draw,
-                                                   reback_skin_progress_select, yp_preview_plan))
+                                                   reback_skin_progress_select, yp_preview_plan,
+                                                   bool(args.xnb_pass_include_paid), xnb_pass_select))
         else:
             val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms,
                                                select, qjfk_select, reback_skin_select, reback_skin_draw,
-                                               reback_skin_progress_select, yp_preview_plan))
+                                               reback_skin_progress_select, yp_preview_plan,
+                                               bool(args.xnb_pass_include_paid), xnb_pass_select))
         if args.apply and should_refresh_owned_after_activity(val) and not refresh_error:
             refresh_mod = load_preclaim_refresh_module()
             try:

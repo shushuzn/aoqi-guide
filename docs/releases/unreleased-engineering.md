@@ -3,6 +3,10 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
 ## 工程与文档
+- 小诺生日会福利中心 `xnb-pass`（`anniversarypass@20261127`，`1019_0/1019_1 ai=5924`）：`scripts/aoqi-activity.py` 支持只读进度/任务/
+  30 档免费与付费奖励解析，`--apply` 领取免费固定材料、`--xnb-pass-include-paid` 在已购同心臻礼时领付费固定材料，第 30 档免费强化
+  与付费任选走 `kind:select` 契约和 `--xnb-pass-*` 选择并回读校验；`tests/test_aoqi_activity.py` 覆盖规则配置、只读预览、固定领取、
+  免费强化/补偿、满阶与未购拒绝。
 - 挑战选择推荐：新增 `scripts/export_challenge_pool.py` 导出 `docs/data/challenge-pool.json`（复用 `aoqi-challenge-candidates.py` 获取方式分类与本地关卡匹配口径，
   `--check` 纳入 `make data-check`）；新增 `docs/challenge-rank.js`，`docs/owned.js` 在导入拥有清单后按账号本地计算并展示挑战优先候选、理由、下一步与筛选；
   `guides/pve.md`、`docs/data.js`、`docs/index.html`、`docs/owned.html` 与 `README.md` 同步入口与说明；`tests/test_challenge_picker.py` 校验导出过滤及 JS/Python 评分一致。

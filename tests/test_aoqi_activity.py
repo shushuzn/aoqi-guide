@@ -2002,6 +2002,285 @@ def test_qjfk_petopen_evolve_js_mock_flow():
     print("  ok  年费团队送豪礼 PetOpen 领取后同会话进化、失败保留领取状态与汇总（Node mock）")
 
 
+def _run_xnb_pass_js_with_mock(js_text, state):
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const sc = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+let state = JSON.parse(JSON.stringify(sc));
+let ci = 500;
+const calls = [];
+const listeners = {};
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    const p = payload == null ? payload : JSON.parse(JSON.stringify(payload));
+    calls.push({ cmd, payload: p });
+    let resp = { r: 1 };
+    if (cmd === '1019_0') {
+      if (payload.ai !== 5924) resp = { r: -1 };
+      else resp = JSON.parse(JSON.stringify(state.raw));
+    } else if (cmd === '1019_1') {
+      const exp = state.expect || {};
+      const key = 'b' + p.bi;
+      if (p.ai !== 5924) resp = { r: -1 };
+      else if (exp.select && p.bi === exp.select.bi && p.ch === exp.select.ch &&
+               (exp.select.pi === undefined || p.pi === exp.select.pi) &&
+               (exp.select.pi === undefined || !Object.prototype.hasOwnProperty.call(p, 'ch2'))) {
+        if (state.raw[key] && state.raw[key]['oo' + p.bi]) resp = { r: -2 };
+        else {
+          state.raw[key] = state.raw[key] || {};
+          state.raw[key]['oo' + p.bi] = true;
+          if (exp.select.pi !== undefined) {
+            const pet = (state.pets || []).find((x) => x.id === exp.select.pi);
+            if (pet) pet.stageLevel = Number(pet.stageLevel || 0) + 1;
+          }
+          resp = { r: 1 };
+        }
+      } else if (exp.fixedBi && exp.fixedBi.indexOf(p.bi) >= 0) {
+        if (state.raw[key] && state.raw[key]['oo' + p.bi]) resp = { r: -2 };
+        else {
+          state.raw[key] = state.raw[key] || {};
+          state.raw[key]['oo' + p.bi] = true;
+          resp = { r: 1 };
+        }
+      } else resp = { r: -9 };
+    }
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+const petData = { getMyPets: () => (state.pets || []).map((p) => ({
+  id: p.id, raceId: p.raceId, name: p.name || ('精灵' + p.id),
+  petSacredEquipment: { getSlot: () => ({ stageLevel: p.stageLevel, maxStageLevel: p.maxStageLevel || 5, starLevel: 1 }) },
+})) };
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => ++ci },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: (name) => name === 'PetDataService' ? petData : null },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out, calls, raw: state.raw, pets: state.pets }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "run.js")
+        state_path = os.path.join(td, "state.json")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_text)
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path, state_path],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        return json.loads(proc.stdout.strip())
+
+
+def test_xnb_pass_rules_and_config():
+    mod = load_mod()
+    assert "xnb-pass" in mod.SUPPORTED
+    assert mod.XNB_PASS_ACT_ID == 5924 and mod.XNB_PASS_SUB_ACT_ID == 5925
+    assert len(mod.XNB_PASS_FREE) == 30 and len(mod.XNB_PASS_PAID) == 30
+    assert [x["level"] for x in mod.XNB_PASS_FREE] == list(range(1, 31))
+    assert [x["need"] for x in mod.XNB_PASS_FREE] == [i * 100 for i in range(1, 31)]
+    assert mod.XNB_PASS_FREE[29]["kind"] == "Strengthen"
+    assert mod.XNB_PASS_FREE[29]["compensation"]["label"] == "源兽碎片×38"
+    assert len(mod.XNB_PASS_FREE[29]["candidates"]) == 128
+    assert mod.XNB_PASS_PAID[0]["kind"] == "Choice" and len(mod.XNB_PASS_PAID[0]["options"]) == 30
+    assert mod.XNB_PASS_PAID[9]["kind"] == "Choice" and len(mod.XNB_PASS_PAID[9]["options"]) == 32
+    assert mod.XNB_PASS_PAID[19]["kind"] == "Choice" and len(mod.XNB_PASS_PAID[19]["options"]) == 26
+    assert mod.XNB_PASS_PAID[29]["kind"] == "ChoiceCompensate"
+    assert [o["kind"] for o in mod.XNB_PASS_PAID[29]["options"]] == ["PetSkin", "PetSkin", "PetSkin", "Material"]
+    assert mod.XNB_PASS_PAID[29]["options"][3]["grant"]["label"] == "随机守护石×2"
+    assert sum(1 for x in mod.XNB_PASS_FREE if x["kind"] == "Material") == 29
+    assert sum(1 for x in mod.XNB_PASS_PAID if x["kind"] == "Material") == 26
+    assert [t["name"] for t in mod.XNB_PASS_TASKS] == ["每日登录", "每日签到领红钻", "VIP周礼包"]
+    js = mod.build_activity_js(["xnb-pass"], False, 1050, 8000)
+    for key in ('"xnbPassActId":5924', '"xnbPassSubActId":5925', '"xnbPassMaxProgress":3000',
+                '"xnbPassFree":', '"xnbPassPaid":', '"xnbPassIncludePaid":false'):
+        assert key in js, key
+    assert mod.needs_owned_refresh_before_apply(["xnb-pass"], None, None, None, {"level": 30}) is True
+    assert mod.needs_owned_refresh_before_apply(["xnb-pass"], None, None, None, None) is False
+    # 自选配置必须显式 --apply、kind:select 门禁、校验档位与选项
+    assert "/tmp/aoqi-test-xnb-task.json" not in mod.build_activity_js(["xnb-pass"], False, 1050, 8000)
+    open("/tmp/aoqi-test-xnb-task.json", "w").write("{}")
+    for kw in (
+        dict(task_path="/tmp/aoqi-test-xnb-task.json", level=30, tier="free", option=1,
+             choice="源兽碎片×38", pet=None, race=None, activities=["xnb-pass"], apply=False),
+        dict(task_path="/tmp/aoqi-test-xnb-task.json", level=1, tier="free", option=0,
+             choice="x", pet=1, race=None, activities=["xnb-pass"], apply=True),
+        dict(task_path="/tmp/aoqi-test-xnb-task.json", level=30, tier="free", option=0,
+             choice="指定精灵源兽神觉提升1阶", pet=None, race=None, activities=["xnb-pass"], apply=True),
+        dict(task_path="/tmp/aoqi-test-xnb-task.json", level=30, tier="free", option=0,
+             choice="指定精灵源兽神觉提升1阶", pet=7, race=1, activities=["xnb-pass"], apply=True),
+        dict(task_path="/tmp/aoqi-test-xnb-task.json", level=2, tier="paid", option=0,
+             choice="x", pet=None, race=None, activities=["xnb-pass"], apply=True),
+        dict(task_path="/tmp/aoqi-test-xnb-task.json", level=1, tier="paid", option=99,
+             choice="x", pet=None, race=None, activities=["xnb-pass"], apply=True),
+    ):
+        try:
+            mod.build_xnb_pass_select_config(**kw)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"应被拒绝: {kw}")
+    calls = []
+    old_run = mod.subprocess.run
+    class R:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return R()
+    mod.subprocess.run = fake_run
+    try:
+        c1 = mod.build_xnb_pass_select_config(
+            "/tmp/aoqi-test-xnb-task.json", 30, "free", 0,
+            "指定精灵源兽神觉提升1阶", 55, 6471, ["xnb-pass"], True)
+        c2 = mod.build_xnb_pass_select_config(
+            "/tmp/aoqi-test-xnb-task.json", 30, "free", 1,
+            "源兽碎片×38", None, None, ["xnb-pass"], True)
+        c3 = mod.build_xnb_pass_select_config(
+            "/tmp/aoqi-test-xnb-task.json", 1, "paid", 0,
+            "源兽51×1", None, None, ["xnb-pass"], True)
+    finally:
+        mod.subprocess.run = old_run
+    assert c1["petId"] == 55 and c1["raceId"] == 6471 and c1["combo"] == "92" and len(c1["candidates"]) == 128
+    assert c2["option"] == 1 and c2["petId"] == 0 and c2["choice"] == "源兽碎片×38"
+    assert c3["level"] == 1 and c3["option"] == 0 and c3["tier"] == "paid" and c3["choice"] == "源兽51×1"
+    assert calls and all(c[-2] == "--surface" for c in calls)
+    js2 = mod.build_activity_js(["xnb-pass"], True, 1050, 8000, None, None, None, 0, None, None, True, c1)
+    assert '"xnbPassSelect":' in js2 and '"xnbPassIncludePaid":true' in js2
+
+
+def test_xnb_pass_js_mock_flow():
+    mod = load_mod()
+    # 1) 只读预览：进度 500 未购付费通行证，免费前 5 档固定材料可领，付费档全部锁定
+    raw = {"r": 1, "c": 500, "spp": 0, "ext5925": {"e": [
+        {"al2": {"rd": 1, "wk": 2, "lt": 3}}, {"al2": {"rd": 1, "wk": 1, "lt": 2}}, {"al2": {"rd": 0, "wk": 1, "lt": 1}},
+    ]}}
+    st = {"raw": raw, "pets": [], "expect": {}}
+    js = mod.build_activity_js(["xnb-pass"], False, 0, 1000)
+    r = _run_xnb_pass_js_with_mock(js, st)
+    out = r["out"]; act = out["activities"]["xnb-pass"]
+    assert out["ok"] is True and act["ok"] is True and act["initial"]["progress"] == 500
+    assert len(act["claimable"]) == 5 and all(x["tier"] == "free" for x in act["claimable"])
+    assert act["needsSelect"] == [] and act["paidFixedClaimable"] == []
+    assert act["initial"]["paidAvailable"] is False
+    assert act["initial"]["tasks"] == [
+        {"index": 0, "id": 1, "name": "每日登录", "desc": "每日登录可使小诺前进125米", "active": 125,
+         "daily": 1, "weekly": 2, "total": 3},
+        {"index": 1, "id": 2, "name": "每日签到领红钻", "desc": "每领取一次红钻可使小诺前进125米", "active": 125,
+         "daily": 1, "weekly": 1, "total": 2},
+        {"index": 2, "id": 3, "name": "VIP周礼包", "desc": "每领取一次VIP周礼包可使小诺前进250米", "active": 250,
+         "daily": 0, "weekly": 1, "total": 1},
+    ]
+    assert not any(c["cmd"] == "1019_1" for c in r["calls"])
+    sm = mod.summarize(out)["activities"]["xnb-pass"]
+    assert sm["readOnly"] is True and sm["progress"] == 500 and sm["claimable"] == 5 and sm["remaining"] == 5
+    assert sm["needsSelect"] == [] and sm["paidFixedClaimable"] == []
+    na = mod.summarize(out)["needsAction"]
+    assert na == [{"activity": "xnb-pass", "type": "claimable", "count": 5}]
+    # 2) --apply 未带 include-paid：只领免费固定材料，付费固定与付费自选保留待办
+    raw2 = {"r": 1, "c": 300, "spp": 1, "ext5925": {"e": []}}
+    st2 = {"raw": raw2, "pets": [], "expect": {"fixedBi": [1, 2, 3]}}
+    js2 = mod.build_activity_js(["xnb-pass"], True, 0, 1000)
+    r2 = _run_xnb_pass_js_with_mock(js2, st2)
+    out2 = r2["out"]; act2 = out2["activities"]["xnb-pass"]
+    assert out2["ok"] is True and act2["ok"] is True
+    writes = [c for c in r2["calls"] if c["cmd"] == "1019_1"]
+    assert [w["payload"]["bi"] for w in writes] == [1, 2, 3]
+    assert [w["payload"]["ci"] for w in writes] == sorted(set(w["payload"]["ci"] for w in writes))
+    assert act2["final"]["paidFixedClaimable"] and len(act2["final"]["paidFixedClaimable"]) == 2
+    assert len(act2["final"]["needsSelect"]) == 1 and act2["final"]["needsSelect"][0]["level"] == 1
+    assert act2["final"]["needsSelect"][0]["tier"] == "paid"
+    assert act2["final"]["claimable"] == []
+    s2 = mod.summarize(out2); sm2 = s2["activities"]["xnb-pass"]
+    assert sm2["claimedCount"] == 3 and sm2["remaining"] == 0 and sm2["remainingPaidFixed"] == 2
+    assert any(a.get("kind") == "paidTier" and a.get("count") == 2 for a in s2["needsAction"])
+    assert any(a.get("kind") == "birthdayPass" and a.get("count") == 1 for a in s2["needsAction"])
+    # 3) --apply + --xnb-pass-include-paid：已购付费通行证时固定材料一起领
+    st3 = {"raw": {"r": 1, "c": 300, "spp": 1, "ext5925": {"e": []}}, "pets": [],
+           "expect": {"fixedBi": [1, 2, 3, 32, 33]}}
+    js3 = mod.build_activity_js(["xnb-pass"], True, 0, 1000, None, None, None, 0, None, None, True)
+    r3 = _run_xnb_pass_js_with_mock(js3, st3)
+    out3 = r3["out"]; act3 = out3["activities"]["xnb-pass"]
+    assert out3["ok"] is True and act3["ok"] is True
+    assert sorted(w["payload"]["bi"] for w in (c for c in r3["calls"] if c["cmd"] == "1019_1")) == [1, 2, 3, 32, 33]
+    assert act3["final"]["paidFixedClaimable"] == [] and act3["final"]["claimable"] == []
+    # 4) 免费第 30 档选择源兽神觉提升1阶：自动先领免费固定材料，再写强化并校验阶数 +1
+    raw4 = {"r": 1, "c": 3000, "spp": 0, "ext5925": {"e": []}}
+    for i in range(1, 30):
+        raw4["b" + str(i)] = {"oo" + str(i): True}
+    st4 = {"raw": raw4, "pets": [{"id": 55, "raceId": 6471, "stageLevel": 1, "maxStageLevel": 5}],
+           "expect": {"select": {"bi": 30, "ch": 0, "pi": 55}}}
+    sel4 = {"level": 30, "tier": "free", "option": 0, "choice": "指定精灵源兽神觉提升1阶",
+            "kind": "Strengthen", "combo": "92", "petId": 55, "raceId": 6471,
+            "candidates": mod.XNB_PASS_FREE[29]["candidates"]}
+    js4 = mod.build_activity_js(["xnb-pass"], True, 0, 1000, None, None, None, 0, None, None, False, sel4)
+    r4 = _run_xnb_pass_js_with_mock(js4, st4)
+    out4 = r4["out"]; act4 = out4["activities"]["xnb-pass"]
+    assert out4["ok"] is True and act4["ok"] is True and act4["select"]["ok"] is True
+    assert act4["select"]["verified"] is True and act4["select"]["before"]["stageLevel"] == 1
+    assert act4["select"]["after"]["stageLevel"] == 2
+    sel_calls = [c for c in r4["calls"] if c["cmd"] == "1019_1" and c["payload"]["bi"] == 30]
+    assert len(sel_calls) == 1 and sel_calls[0]["payload"]["ch"] == 0 and sel_calls[0]["payload"]["pi"] == 55
+    assert act4["claimable"] == [] and act4["final"]["claimable"] == []
+    s4 = mod.summarize(out4); sm4 = s4["activities"]["xnb-pass"]
+    assert sm4["select"]["verified"] is True and sm4["select"]["option"] == 0 and sm4["select"]["petId"] == 55
+    assert sm4["remaining"] == 0 and not any(a.get("type") == "claimable" for a in s4["needsAction"])
+    # 5) 免费第 30 档选择源兽碎片×38 补偿：不需要 pet，写 bi=30/ch=1
+    st5 = {"raw": json.loads(json.dumps(raw4)), "pets": [],
+           "expect": {"select": {"bi": 30, "ch": 1}}}
+    sel5 = {"level": 30, "tier": "free", "option": 1, "choice": "源兽碎片×38",
+            "kind": "Strengthen", "combo": "92", "petId": 0, "raceId": 0, "candidates": []}
+    js5 = mod.build_activity_js(["xnb-pass"], True, 0, 1000, None, None, None, 0, None, None, False, sel5)
+    r5 = _run_xnb_pass_js_with_mock(js5, st5)
+    out5 = r5["out"]; act5 = out5["activities"]["xnb-pass"]
+    assert out5["ok"] is True and act5["ok"] is True and act5["select"]["verified"] is True
+    sel5_calls = [c for c in r5["calls"] if c["cmd"] == "1019_1" and c["payload"]["bi"] == 30]
+    assert len(sel5_calls) == 1 and sel5_calls[0]["payload"]["ch"] == 1
+    assert "pi" not in sel5_calls[0]["payload"]
+    # 6) 免费第 30 档目标源兽已满阶：拒绝写入
+    st6 = {"raw": json.loads(json.dumps(raw4)),
+           "pets": [{"id": 55, "raceId": 6471, "stageLevel": 5, "maxStageLevel": 5}],
+           "expect": {}}
+    js6 = mod.build_activity_js(["xnb-pass"], True, 0, 1000, None, None, None, 0, None, None, False, sel4)
+    r6 = _run_xnb_pass_js_with_mock(js6, st6)
+    act6 = r6["out"]["activities"]["xnb-pass"]
+    assert r6["out"]["ok"] is False and act6["ok"] is False and act6["select"]["ok"] is False
+    assert "满阶" in act6["select"]["error"]
+    assert not any(c["cmd"] == "1019_1" and c["payload"]["bi"] == 30 for c in r6["calls"])
+    # 7) 付费第 1 档 Choice：已购通行证时写 bi=31/ch=0 并回读校验
+    raw7 = {"r": 1, "c": 100, "spp": 1, "ext5925": {"e": []}, "b1": {"oo1": True}}
+    st7 = {"raw": raw7, "pets": [], "expect": {"select": {"bi": 31, "ch": 0}}}
+    sel7 = {"level": 1, "tier": "paid", "option": 0, "choice": "源兽51×1",
+            "kind": "Choice", "combo": "", "petId": 0, "raceId": 0, "candidates": []}
+    js7 = mod.build_activity_js(["xnb-pass"], True, 0, 1000, None, None, None, 0, None, None, False, sel7)
+    r7 = _run_xnb_pass_js_with_mock(js7, st7)
+    out7 = r7["out"]; act7 = out7["activities"]["xnb-pass"]
+    assert out7["ok"] is True and act7["ok"] is True and act7["select"]["verified"] is True
+    w7 = [c for c in r7["calls"] if c["cmd"] == "1019_1"]
+    assert len(w7) == 1 and w7[0]["payload"]["bi"] == 31 and w7[0]["payload"]["ch"] == 0
+    assert "pi" not in w7[0]["payload"]
+    # 8) 未购买通行证却尝试付费档：拒绝写入
+    st8 = {"raw": {"r": 1, "c": 100, "spp": 0, "ext5925": {"e": []}, "b1": {"oo1": True}},
+           "pets": [], "expect": {}}
+    r8 = _run_xnb_pass_js_with_mock(js7, st8)
+    act8 = r8["out"]["activities"]["xnb-pass"]
+    assert r8["out"]["ok"] is False and "未购买同心臻礼" in act8["select"]["error"]
+    assert not any(c["cmd"] == "1019_1" for c in r8["calls"])
+    print("  ok  小诺生日通行证规则、配置与 Node mock 只读/固定领取/免费强化/付费任选/满阶与未购拒绝校验")
+
+
 def main():
     test_rules_sanity()
     test_build_js_switches()
@@ -2019,6 +2298,8 @@ def main():
     test_qjfk_material_js_mock_flow()
     test_qjfk_petpool_js_mock_flow()
     test_qjfk_petopen_evolve_js_mock_flow()
+    test_xnb_pass_rules_and_config()
+    test_xnb_pass_js_mock_flow()
     test_activity_main_postwrite_refresh_flow()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")

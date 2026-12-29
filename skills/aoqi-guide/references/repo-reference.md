@@ -9,7 +9,11 @@
 ### 活动工具
 
 `scripts/aoqi-activity.py` 支持五日目标、回归签到与兑换、回归皮肤、年费预热、团队豪礼（含 PetPool 精灵池顺序、
-`--qjfk-evolve [--qjfk-evolve-pet]` 领取前实例预检与同会话进化）等；默认只读，固定奖励 `--apply` 领取，自选/兑换须配
+`--qjfk-evolve [--qjfk-evolve-pet]` 领取前实例预检与同会话进化）、小诺生日会福利中心 TAB7 小诺生日通行证 `xnb-pass`
+（`anniversarypass@20261127`，协议 `1019_0/1019_1 ai=5924`）等；通行证只读解析进度、3 项任务与 30 档免费/付费奖励，
+`--apply` 仅自动领取已达成的免费固定材料，付费固定材料需账号已购买同心臻礼并显式 `--xnb-pass-include-paid`；
+第 30 档免费强化与付费任选只标记 `needsSelect`，须另走 `kind:select` 已批准契约并通过 `--xnb-pass-level/tier/option/choice`（强化另配 `--xnb-pass-pet`）领取回读；
+默认只读，固定奖励 `--apply` 领取，自选/兑换须配
 `kind:select` 已批准契约，成功/不确定写回包后刷新拥有缓存，摘要暴露
 `writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/ambiguousPendingWrite` 并仅对未确认写给出 `verify` 待办；
 PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `verifiedByReadback`，回读证明进化完成时按成功处理并输出警告，
