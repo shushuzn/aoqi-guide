@@ -26,7 +26,7 @@
 | [攻略首页](docs/index.html) | 攻略卡片按板块分 tab，支持搜索、克制速查、来源展开、明暗主题与一键复制提问话术 |
 | [精灵图鉴](docs/spirits.html) | 官网精灵图鉴本地存档，支持按时代、属性、职业、名称筛选与排序，展示技能、强化推荐、极限属性、成长故事与官方头图 |
 | [截图识精灵](docs/scan.html) | 上传游戏内布阵或仓库截图，点击或框选精灵头像匹配候选精灵与相似度 |
-| [我的精灵](docs/owned.html) | 导入官方 H5 扫描结果，在图鉴中标记与筛选「已拥有」，并导出模拟器候选池 |
+| [我的精灵](docs/owned.html) | 导入官方 H5 扫描结果，在图鉴中标记与筛选「已拥有」，按账号算出先挑战哪个，并导出模拟器候选池 |
 
 Markdown 版攻略位于 `guides/`：
 
@@ -34,7 +34,7 @@ Markdown 版攻略位于 `guides/`：
 | --- | --- |
 | 新手开荒 | [guides/beginner.md](guides/beginner.md) |
 | 精灵图鉴与培养 | [guides/spirits.md](guides/spirits.md) |
-| PVE 关卡机制与流程 | [guides/pve.md](guides/pve.md) |
+| PVE 关卡机制、挑战选择与流程 | [guides/pve.md](guides/pve.md) |
 | 竞技场与 PVP | [guides/pvp.md](guides/pvp.md) |
 
 ### 账号辅助工具链

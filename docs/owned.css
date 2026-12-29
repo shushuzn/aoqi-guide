@@ -213,3 +213,206 @@
 .ow-owned-chip:hover { border-color: var(--accent); color: var(--text); }
 .ow-owned-chip.is-unmodeled { opacity: 0.62; border-style: dashed; }
 .ow-link { color: var(--accent); }
+/* 挑战推荐 */
+.ow-recommend {
+  margin: 12px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.ow-rec-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.ow-rec-title-row h2 { margin: 0 0 4px; }
+.ow-rec-title-row .ow-note { margin: 0; }
+.ow-rec-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 6px;
+}
+.ow-rec-filter {
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text-2);
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.ow-rec-filter:hover { border-color: var(--line-strong); color: var(--text); }
+.ow-rec-filter.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
+}
+.ow-rec-summary {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+.ow-rec-topcard {
+  border: 1px solid var(--accent-line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow);
+}
+.ow-rec-kicker {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.ow-rec-headline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ow-rec-name {
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+  color: var(--text);
+}
+.ow-rec-name:hover { color: var(--accent); text-decoration: none; }
+.ow-rec-score {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ow-rec-tags,
+.ow-rec-reasons,
+.ow-rec-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ow-rec-tag,
+.ow-rec-reason,
+.ow-rec-mini-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  line-height: 18px;
+}
+.ow-rec-tag {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.ow-rec-tag.is-type {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ow-rec-obtain {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 19px;
+  color: var(--text-2);
+}
+.ow-rec-reason {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ow-rec-step {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 19px;
+  color: var(--text-2);
+}
+.ow-rec-card-foot .btn { padding: 4px 10px; font-size: 12px; line-height: 18px; border-radius: 8px; }
+.ow-rec-score-note { font-size: 11px; line-height: 18px; color: var(--text-3); }
+.ow-rec-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ow-rec-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 8px 10px;
+}
+.ow-rec-rank {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 22px;
+  text-align: center;
+}
+.ow-rec-info { min-width: 0; flex: 1; }
+.ow-rec-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ow-rec-row-name {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text);
+}
+.ow-rec-row-name:hover { color: var(--accent); text-decoration: none; }
+.ow-rec-row-score {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.ow-rec-row-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.ow-rec-mini-tag {
+  padding: 0 6px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  line-height: 17px;
+}
+.ow-rec-row-reasons {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--text-3);
+  word-break: break-word;
+}
+.ow-rec-more {
+  padding: 2px 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+.ow-rec-empty {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 19px;
+  color: var(--text-3);
+}
+.ow-rec-why { margin-top: 10px; }

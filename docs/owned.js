@@ -6,12 +6,25 @@
   const THEME_KEY = 'aoqi-guide-theme';
   const INDEX_URL = './data/spirits-index.json';
   const MODELED_URL = './data/modeled-sids.json';
+  const POOL_URL = './data/challenge-pool.json';
+  const CHALLENGE_FILTERS = [
+    { id: 'challenge', label: '挑战优先', types: ['direct_challenge', 'evolution_challenge'] },
+    { id: 'direct_challenge', label: '直接挑战', types: ['direct_challenge'] },
+    { id: 'evolution_challenge', label: '挑战进化', types: ['evolution_challenge'] },
+    { id: 'event_evolution', label: '活动进化', types: ['event_evolution'] },
+    { id: 'direct_claim', label: '直接领取', types: ['direct_claim'] },
+    { id: 'all', label: '全部可获取', types: null },
+  ];
+  const REC_LIMIT = 10;
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const state = {
     index: null,        // { rows: [...], byName: Map, byBase: Map, eras: Map }
     modeled: new Set(),
+    pool: null,         // 公开挑战候选池（docs/data/challenge-pool.json）
     saved: null,        // { schema, importedAt, scannedAt, pets, owned, unmatched }
+    challengeFilter: 'challenge',
+    challengeRanked: [],
     toastTimer: 0,
   };
 
@@ -136,6 +149,7 @@
     const idx = state.index;
     if (!idx) return { owned: [], unmatched: [] };
     const owned = new Set();
+    const powerById = {};
     const unmatched = [];
     const cache = new Map();
 
@@ -182,11 +196,13 @@
       }
       ids.forEach((sid) => {
         owned.add(sid);
+        const power = Number(p && p.power) || 0;
+        if (power > (powerById[sid] || 0)) powerById[sid] = power;
       });
     });
 
     const ownedList = [...owned].sort((a, b) => Number(a) - Number(b));
-    return { owned: ownedList, unmatched };
+    return { owned: ownedList, unmatched, powerById };
   }
 
   /* ---------- 存储 ---------- */
@@ -411,6 +427,141 @@
     link.classList.toggle('is-ready', true);
   }
 
+  /* ---------- 挑战推荐（本机计算，不上传） ---------- */
+  function challengeFilter() {
+    return CHALLENGE_FILTERS.find((f) => f.id === state.challengeFilter) || CHALLENGE_FILTERS[0];
+  }
+
+  function candidateObtain(c) {
+    return String(c.primaryObtain || (Array.isArray(c.obtain) ? c.obtain.join('；') : '') || '见游戏内图鉴');
+  }
+
+  function renderRecommendations(saved, ownedRows) {
+    const Rank = window.AOQIChallengeRank;
+    if (!Rank || !state.pool || !Array.isArray(state.pool.items)) {
+      state.challengeRanked = [];
+      renderRecommendView(true);
+      return;
+    }
+    const matched = matchPets(saved.pets || []);
+    const powerById = matched.powerById || {};
+    const ownedStats = Rank.buildOwnedStats(ownedRows || [], powerById);
+    const ownedSet = new Set((saved.owned || []).map(String));
+    const eras = Array.isArray(state.pool.eras) ? state.pool.eras : ['灵初', '神运'];
+    state.challengeRanked = Rank.rankCandidates(state.pool.items, ownedStats, {
+      eras,
+      excludeIds: ownedSet,
+      types: null,
+    });
+    renderRecommendView(false);
+  }
+
+  function renderRecommendView(poolFailed) {
+    const host = $('#ow-recommend');
+    const filtersBox = $('#ow-rec-filters');
+    const summary = $('#ow-rec-summary');
+    const topBox = $('#ow-rec-top');
+    const listBox = $('#ow-rec-list');
+    const emptyBox = $('#ow-rec-empty');
+    if (!host || !filtersBox || !summary || !topBox || !listBox || !emptyBox) return;
+    filtersBox.textContent = '';
+    topBox.textContent = '';
+    listBox.textContent = '';
+    if (poolFailed) {
+      summary.textContent = '';
+      emptyBox.hidden = false;
+      emptyBox.textContent = '挑战候选池未加载：请刷新页面重试；不影响下方已拥有清单与候选池导出。';
+      return;
+    }
+
+    const Rank = window.AOQIChallengeRank;
+    const all = state.challengeRanked || [];
+    const def = challengeFilter();
+    const list = def.types ? all.filter((c) => def.types.includes(c.acquisitionType)) : all.slice();
+
+    CHALLENGE_FILTERS.forEach((f) => {
+      const count = f.types ? all.filter((c) => f.types.includes(c.acquisitionType)).length : all.length;
+      const btn = make('button', 'ow-rec-filter', `${f.label} ${count}`);
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(def.id === f.id));
+      if (def.id === f.id) btn.classList.add('is-active');
+      btn.addEventListener('click', () => {
+        state.challengeFilter = f.id;
+        renderRecommendView(false);
+      });
+      filtersBox.appendChild(btn);
+    });
+
+    summary.textContent = `已排除已拥有精灵；共 ${all.length} 只可获取候选，当前筛选 ${list.length} 只。`;
+    if (!list.length) {
+      emptyBox.hidden = false;
+      emptyBox.textContent = all.length
+        ? '当前筛选下没有候选，可切换其他类型或「全部可获取」。'
+        : '公开图鉴里暂无可供该账号评估的可获取候选（可能都已拥有，或获取方式未归类）；仍可在游戏内图鉴逐个核对。';
+      return;
+    }
+    emptyBox.hidden = true;
+    emptyBox.textContent = '';
+
+    const top = list[0];
+    const card = make('div', 'ow-rec-topcard');
+    card.appendChild(make('div', 'ow-rec-kicker', '优先看这只'));
+    const headline = make('div', 'ow-rec-headline');
+    const nameLink = make('a', 'ow-rec-name', top.name);
+    nameLink.href = `./spirits.html#id=${top.id}`;
+    headline.appendChild(nameLink);
+    headline.appendChild(make('span', 'ow-rec-score', `推荐分 ${top.priorityScore}`));
+    card.appendChild(headline);
+
+    const tags = make('div', 'ow-rec-tags');
+    [top.era, top.role, top.attr, top.acquisitionLabel || Rank.ACQUISITION_LABELS[top.acquisitionType] || ''].forEach((t, i) => {
+      if (t) tags.appendChild(make('span', `ow-rec-tag${i === 3 ? ' is-type' : ''}`, t));
+    });
+    card.appendChild(tags);
+    card.appendChild(make('p', 'ow-rec-obtain', `获取方式：${candidateObtain(top)}`));
+
+    const reasons = make('div', 'ow-rec-reasons');
+    (top.reasons || []).forEach((r) => reasons.appendChild(make('span', 'ow-rec-reason', r)));
+    card.appendChild(reasons);
+    card.appendChild(make('p', 'ow-rec-step', `下一步：${Rank.nextStep(top)}`));
+
+    const foot = make('div', 'ow-rec-card-foot');
+    const detail = make('a', 'btn', '打开图鉴详情 →');
+    detail.href = `./spirits.html#id=${top.id}`;
+    foot.appendChild(detail);
+    foot.appendChild(make('span', 'ow-rec-score-note', `收益分 ${top.benefitScore} · 本地可执行 ${top.readinessScore}`));
+    card.appendChild(foot);
+    topBox.appendChild(card);
+
+    const visible = list.slice(0, REC_LIMIT);
+    visible.forEach((c, idx) => {
+      const li = make('li', 'ow-rec-row');
+      li.appendChild(make('span', 'ow-rec-rank', String(idx + 1)));
+      const info = make('div', 'ow-rec-info');
+      const head = make('div', 'ow-rec-row-head');
+      const link = make('a', 'ow-rec-row-name', c.name);
+      link.href = `./spirits.html#id=${c.id}`;
+      head.appendChild(link);
+      head.appendChild(make('span', 'ow-rec-row-score', `推荐分 ${c.priorityScore}`));
+      info.appendChild(head);
+      const rowTags = make('div', 'ow-rec-row-tags');
+      [
+        c.acquisitionLabel || Rank.ACQUISITION_LABELS[c.acquisitionType] || '',
+        `${c.era} · ${c.role} · ${c.attr}`,
+      ].forEach((t) => {
+        if (t) rowTags.appendChild(make('span', 'ow-rec-mini-tag', t));
+      });
+      info.appendChild(rowTags);
+      info.appendChild(make('div', 'ow-rec-row-reasons', (c.reasons || []).slice(0, 4).join(' · ')));
+      li.appendChild(info);
+      listBox.appendChild(li);
+    });
+    if (list.length > visible.length) {
+      listBox.appendChild(make('li', 'ow-rec-more', `共 ${list.length} 只，当前显示前 ${visible.length} 只；切换筛选可缩小范围。`));
+    }
+  }
+
   function downloadJson(filename, data) {
     try {
       const blob = new Blob([JSON.stringify(data, null, 1) + '\n'], { type: 'application/json' });
@@ -486,6 +637,8 @@
       parts.push('导入于 ' + new Date(saved.importedAt).toLocaleString('zh-CN'));
       scanAt.textContent = parts.join(' · ');
     }
+
+    renderRecommendations(saved, ownedRows);
 
     const unmatchedBox = $('#ow-unmatched');
     unmatchedBox.textContent = '';
@@ -641,15 +794,24 @@
     bindEvents();
 
     try {
-      const [idxRes, modelRes] = await Promise.all([
+      const [idxRes, modelRes, poolRes] = await Promise.all([
         fetch(INDEX_URL),
         fetch(MODELED_URL).catch(() => null),
+        fetch(POOL_URL).catch(() => null),
       ]);
       if (!idxRes.ok) throw new Error(`HTTP ${idxRes.status}`);
       state.index = buildIndex(await idxRes.json());
       if (modelRes && modelRes.ok) {
         const m = await modelRes.json();
         state.modeled = new Set((m.ids || []).map(String));
+      }
+      if (poolRes && poolRes.ok) {
+        try {
+          const pool = await poolRes.json();
+          if (pool && pool.schema === 'aoqi-challenge-pool/1' && Array.isArray(pool.items)) {
+            state.pool = pool;
+          }
+        } catch (err) { /* 候选池异常不影响清单展示 */ }
       }
     } catch (err) {
       setStatus('图鉴索引加载失败：请刷新重试。', true);
@@ -664,6 +826,10 @@
     }
     renderBookmarkletHint();
     setStatus(state.saved ? '已读取本机保存的拥有清单。' : '还没有导入清单：先按上面三步扫描，再回来导入。', false);
+    if (state.saved && window.location && window.location.hash === '#ow-recommend') {
+      const rec = $('#ow-recommend');
+      if (rec) setTimeout(() => rec.scrollIntoView({ block: 'start' }), 50);
+    }
   }
 
   init();

@@ -2,7 +2,10 @@
 
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
-## 工程与测试
+## 工程与文档
+- 挑战选择推荐：新增 `scripts/export_challenge_pool.py` 导出 `docs/data/challenge-pool.json`（复用 `aoqi-challenge-candidates.py` 获取方式分类与本地关卡匹配口径，
+  `--check` 纳入 `make data-check`）；新增 `docs/challenge-rank.js`，`docs/owned.js` 在导入拥有清单后按账号本地计算并展示挑战优先候选、理由、下一步与筛选；
+  `guides/pve.md`、`docs/data.js`、`docs/index.html`、`docs/owned.html` 与 `README.md` 同步入口与说明；`tests/test_challenge_picker.py` 校验导出过滤及 JS/Python 评分一致。
 - 原子写静态护栏全覆盖：`scripts/aoqi-op-guard.py` 任务契约保存、`scripts/aoqi-sim-profile.py` 六份导出 JSON、`scripts/archive_spirits.py` 分桶/索引/缓存 JSON、
   `scripts/export_modeled.py` 的 `modeled-sids.json` 全部改用 `WRITE_UTILS.atomic_write_json`；
   `tests/test_aoqi_write_utils.py` 静态护栏扩展为除写工具外全部脚本禁止 `open(..., 'w'/'a')` 文本直写与 `json.dump(`，并保留本地 JSON 助手和 JS 分类器占位符检查；新增培养写超时/缺 `r`/`$`、取回超时回读、整理 JS 异常回读、

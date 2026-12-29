@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>我的精灵 · 奥奇传说页游攻略</title>
-<meta name="description" content="登录官方 H5 游戏后一键扫描账号拥有的精灵（精灵背包 + 精灵仓库），导入攻略站后在图鉴里标注并筛选「已拥有」，还能导出布阵求解器可用的我方候选池。">
+<meta name="description" content="登录官方 H5 游戏后一键扫描账号拥有的精灵（精灵背包 + 精灵仓库），导入攻略站后在图鉴里标注并筛选「已拥有」，按账号算出先挑战哪个，还能导出布阵求解器可用的我方候选池。">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css">
 <link rel="stylesheet" href="./owned.css">
@@ -43,7 +43,7 @@
     <ol class="ow-steps">
       <li><b>打开官方 H5 游戏并登录</b>：用电脑浏览器打开 <a class="ow-link" href="https://aoqi.100bt.com/h5/" target="_blank" rel="noopener">aoqi.100bt.com/h5</a>，登录百田账号并进入游戏主界面。</li>
       <li><b>运行扫描</b>：把下面金色按钮「扫描拥有的精灵」拖到浏览器书签栏，回到游戏页点一下书签（或展开下方控制台代码，在游戏页 F12 → Console 粘贴回车）。脚本会读出账号的精灵背包与精灵仓库，自动下载 <code>aoqi-owned.json</code>。</li>
-      <li><b>回来导入</b>：把 <code>aoqi-owned.json</code> 拖进下方导入框；之后图鉴页会标注并筛选「已拥有」，还可以导出布阵求解器用的我方候选池。</li>
+      <li><b>回来导入</b>：把 <code>aoqi-owned.json</code> 拖进下方导入框；页面会按账号算出「先挑战哪个」，图鉴页会标注并筛选「已拥有」，还可以导出布阵求解器用的我方候选池。</li>
     </ol>
     <p class="ow-note">为什么不在本站直接登录：攻略站是纯静态页面（GitHub Pages，无后端），浏览器不允许跨站读取百田登录态。所以扫描只在已登录的官方 H5 游戏页里、你的浏览器本机完成，账号和清单都不会上传。</p>
     <div class="ow-actions">
@@ -80,6 +80,23 @@
     <h2>我拥有的精灵</h2>
     <div class="ow-stats" id="ow-stats"></div>
     <p class="ow-scan-at" id="ow-scan-at"></p>
+    <section class="ow-recommend" id="ow-recommend" aria-labelledby="ow-rec-title">
+      <div class="ow-rec-title-row">
+        <div>
+          <h2 id="ow-rec-title">先挑战哪个？</h2>
+          <p class="ow-note">按账号已拥有精灵在本机浏览器计算候选优先级；只读评分，不验证游戏内入口是否仍开放，也不上传任何数据。</p>
+        </div>
+      </div>
+      <div class="ow-rec-filters" id="ow-rec-filters" role="tablist" aria-label="候选类型"></div>
+      <p class="ow-rec-summary" id="ow-rec-summary"></p>
+      <div id="ow-rec-top"></div>
+      <ol class="ow-rec-list" id="ow-rec-list"></ol>
+      <p class="ow-rec-empty" id="ow-rec-empty" hidden></p>
+      <details class="ow-details ow-rec-why">
+        <summary>推荐分怎么算？</summary>
+        <p class="ow-note">收益分 = 35% 时代（灵初 100 / 神运 65）+ 25% 图鉴战力 + 25% 职业缺口 + 15% 属性覆盖；推荐分 = 75% 收益分 + 25% 本地可执行性。已拥有精灵与已下线/付费/皮肤类途径不进入候选；本地关卡已建模只影响本地求解支持度，不代表游戏内难度。</p>
+      </details>
+    </section>
     <div class="ow-actions">
       <button class="btn" id="ow-dl-owned" type="button">下载已拥有清单 JSON</button>
       <button class="btn" id="ow-dl-pool" type="button">下载求解器候选池</button>
@@ -106,6 +123,7 @@
 </div>
 
 <div class="toast" id="ow-toast" role="status" aria-live="polite"></div>
+<script src="./challenge-rank.js"></script>
 <script src="./owned.js"></script>
 </body>
 </html>

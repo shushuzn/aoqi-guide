@@ -39,6 +39,7 @@ test:
 		tests/test_aoqi_challenge.py \
 		tests/test_aoqi_challenge_strategies.py \
 		tests/test_aoqi_challenge_candidates.py \
+		tests/test_challenge_picker.py \
 		tests/test_aoqi_claim_check.py \
 		tests/test_aoqi_pet_dict.py \
 		tests/test_aoqi_contract.py \
@@ -86,6 +87,7 @@ test:
 data-check:
 	$(PYTHON) scripts/check_data.py
 	$(PYTHON) scripts/export_modeled.py --check
+	$(PYTHON) scripts/export_challenge_pool.py --check
 
 hygiene:
 	$(PYTHON) scripts/check_repo_hygiene.py

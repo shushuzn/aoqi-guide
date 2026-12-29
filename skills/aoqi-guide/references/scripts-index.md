@@ -28,6 +28,7 @@
 | VIP 每周礼包、VIP 每月礼包、礼包领取状态 | `scripts/aoqi-vipgift.py` | `tests/test_aoqi_vipgift.py` |
 | 精灵皮肤、皮肤切换、体验卡、皮肤购买/兑换、分享奖励 | `scripts/aoqi-petskin.py` | `tests/test_aoqi_petskin.py` |
 | 精灵领取、候选核验、进化、仓库取回、官方挑战攻略 | `scripts/aoqi-challenge-candidates.py`、`scripts/aoqi-claim-check.py`、`scripts/aoqi-claim-apply.py`、`scripts/aoqi-pet-evo.py` | `tests/test_aoqi_claim_check.py`、`tests/test_aoqi_claim_apply.py` |
+| 挑战选哪个、公开候选池、获取方式分类、本地评分一致 | `scripts/export_challenge_pool.py`、`docs/challenge-rank.js`、`docs/owned.js` | `tests/test_challenge_picker.py` |
 | 账号扫描、缓存刷新、拥有精灵、操作门禁 | `scripts/aoqi-scan.py`、`scripts/aoqi-refresh.py`、`scripts/aoqi-preclaim-refresh.py`、`scripts/aoqi-op-guard.py` | `tests/test_aoqi_scan.py`、`tests/test_aoqi_refresh.py`、`tests/test_aoqi_preclaim_refresh.py`、`tests/test_aoqi_op_guard.py` |
 | 背包/仓库整理、模拟画像导出 | `scripts/aoqi-pet-organize.py`、`scripts/aoqi-sim-profile.py` | `tests/test_aoqi_pet_organize.py`、`tests/test_aoqi_sim_profile.py` |
 | 官方进化配置生成、已建模 id 导出 | `scripts/fetch_h5_evo_config.py`、`scripts/export_modeled.py` | `tests/test_fetch_h5_evo_config.py`、`tests/test_export_modeled.py` |
@@ -90,5 +91,6 @@
 | `scripts/check_repo_hygiene.py` | 校验门禁 | 仓库卫生与文档规范门禁：敏感文件、链接/锚点、模板、体积、索引、CI 与忽略规则 | `tests/test_check_repo_hygiene.py` |
 | `scripts/run_tests.py` | 校验门禁 | 并行测试 runner：按文件大小调度并汇总耗时与结果，由 `make test` 调用 | `tests/test_check_repo_hygiene.py` |
 | `scripts/export_modeled.py` | 离线归档/导出 | 从 `sim/models/` 导出已建模 id 列表到 `docs/data/modeled-sids.json` | `make data-check` |
+| `scripts/export_challenge_pool.py` | 离线归档/导出 | 从公开图鉴/关卡归档导出挑战候选池到 `docs/data/challenge-pool.json`，含获取方式分类与本地建模标记 | `tests/test_challenge_picker.py`、`make data-check` |
 | `scripts/fetch_h5_evo_config.py` | 离线归档/导出 | 从官方 H5 配置离线生成 `docs/data/pet-evo-config.json`（evoType 与前置形态） | 手工归档工具（输出由 `check_data.py` 校验） |
 | `scripts/fetch_h5_pet.py` | 离线归档/导出 | H5 精灵获取方式与进化链生成脚本，支持离线缓存重建与原子 JSON 写入 | `tests/test_archive_scripts.py` |

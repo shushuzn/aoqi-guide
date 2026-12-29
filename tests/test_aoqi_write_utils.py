@@ -161,7 +161,7 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
         if path != "aoqi-write-utils.py" and "classifyWriteResp" in src:
             if "__WRITE_RESP_CLASSIFIER__" not in src or "inject_write_resp_classifier" not in src:
                 problems.append(f"{path}: JS 模板缺少分类器占位符注入校验")
-        public_data_builders = {"fetch_h5_pet.py", "fetch_h5_evo_config.py"}
+        public_data_builders = {"fetch_h5_pet.py", "fetch_h5_evo_config.py", "export_challenge_pool.py"}
         if (path != "aoqi-write-utils.py" and path not in public_data_builders
                 and 'add_argument("--out' in src and "assert_outside_repo" not in src):
             problems.append(f"{path}: 声明输出路径参数但未调用共享 assert_outside_repo")
