@@ -589,6 +589,87 @@ def test_annotate_reback_exchange():
     print("  ok  回归兑换预览区分直接获得/开启进化/任选，并按拥有缓存标注前置状态")
 
 
+def test_reback_task_progress_and_login_details_js():
+    mod = load_mod()
+    js_text = mod.build_activity_js(["reback-login", "reback-task"], False, 1050, 8000)
+    tl = []
+    for t in range(10):
+        tl.append({"go": [False], "tp": 0})
+    tl[0] = {"go": [True, False, False], "tp": 3}
+    tl[5] = {"go": [True, True, True], "tp": 450}
+    tl[9] = {"go": [], "tp": 0}
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const sc = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const listeners = {};
+const calls = [];
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    calls.push(cmd);
+    let resp = { r: 1 };
+    if (cmd === '1039_0_0') resp = { r: 1, ld: 3, go: [0] };
+    else if (cmd === '1039_3_0') resp = { r: 1, lv: 4, tl: sc.tl };
+    else if (cmd === '1008_20260313_es_2') resp = { r: 1, cn: '1:0#2:0' };
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => 1 },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: () => null },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out, calls }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "run.js")
+        state_path = os.path.join(td, "state.json")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_text)
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump({"tl": tl}, f)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path, state_path],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        payload = json.loads(proc.stdout.strip())
+    act_login = payload["out"]["activities"]["reback-login"]
+    assert act_login["ok"] is True
+    assert act_login["claimable"] == [1]
+    assert act_login["claimableDetails"] == [
+        {"index": 1, "day": 2, "desc": "随机红色星神", "rewardDesc": "随机红色星神×1"}
+    ]
+    assert act_login["needsSelect"] == [
+        {"index": 2, "day": 3, "desc": "指定精灵神运极品", "rewardDesc": "指定精灵神运极品"}
+    ]
+    act_task = payload["out"]["activities"]["reback-task"]
+    assert act_task["ok"] is True
+    tp = {row["type"]: row for row in act_task["initial"]["taskProgress"]}
+    assert len(tp) == 10
+    assert tp[0]["name"] == "登录" and tp[0]["unit"] == "天" and tp[0]["progress"] == 3
+    assert tp[0]["claimedCount"] == 1 and tp[0]["totalCount"] == 14
+    assert tp[0]["claimableIndexes"] == [1, 2]
+    assert tp[0]["nextIndex"] == 1 and tp[0]["nextNeed"] == 2 and tp[0]["nextRemaining"] == 0
+    assert tp[0]["nextRewardDesc"] == "回归养成币*100、回归精灵币*66"
+    assert tp[0]["allClaimed"] is False
+    assert tp[5]["name"] == "获得竞技金币" and tp[5]["progress"] == 450
+    assert tp[5]["nextIndex"] == 3 and tp[5]["nextRemaining"] == 150
+    assert tp[9]["name"] == "获得永恒战勋" and tp[9]["nextIndex"] == 0
+    assert tp[9]["nextNeed"] == 100 and tp[9]["nextRemaining"] == 100
+    assert tp[9]["nextRewardDesc"] == "回归养成币*65、回归精灵币*45"
+    print("  ok  回归每日任务逐项进度与回归签到奖励明细 JS 回读")
+
+
 def test_summarize():
     mod = load_mod()
     preview = mod.summarize({
@@ -599,7 +680,10 @@ def test_summarize():
             "bilibili": {"ok": True, "claimable": [0, 1], "claimed": [], "initial": {"fans": 363169}, "final": None},
             "reback-login": {
                 "ok": True, "claimable": [], "claimed": [],
-                "needsSelect": [{"index": 2, "day": 3, "desc": "指定精灵神运极品"}], "final": None,
+                "claimableDetails": [{"index": 1, "day": 2, "desc": "随机红色星神", "rewardDesc": "随机红色星神×1"}],
+                "needsSelect": [{"index": 2, "day": 3, "desc": "指定精灵神运极品", "rewardDesc": "指定精灵神运极品"}],
+                "claimedDetails": [{"index": 0, "day": 1, "desc": "通灵师任选", "rewardDesc": "通灵师任选"}],
+                "final": None,
                 "select": {"ok": True, "choice": "[灵初]业火虚无·伏妖", "petId": 217, "verified": True,
                            "error": None, "before": {"reachCombo": False}, "after": {"reachCombo": True}},
             },
@@ -611,6 +695,11 @@ def test_summarize():
                 "ok": True, "claimable": [], "claimableTasks": [], "claimed": [],
                 "initial": {
                     "lv": 4, "dailyClaimableCount": 0, "dailyDoneCount": 80,
+                    "taskProgress": [{"type": 0, "name": "登录", "unit": "天", "progress": 3,
+                                      "claimedCount": 1, "totalCount": 14, "claimableIndexes": [1, 2, 3],
+                                      "nextIndex": 1, "nextNeed": 2, "nextRemaining": 0,
+                                      "nextReward": "1:100#2:66",
+                                      "nextRewardDesc": "回归养成币*100、回归精灵币*66", "allClaimed": False}],
                     "exchangeCurrencies": {1: 4985, 2: 831}, "exchangeablePetCount": 2,
                     "exchangeablePetIndices": [162, 194],
                 },
@@ -660,6 +749,11 @@ def test_summarize():
     assert preview["activities"]["fiveday"]["claimable"] == 2
     assert preview["activities"]["bilibili"]["fans"] == 363169
     assert preview["activities"]["reback-login"]["needsSelect"][0]["desc"] == "指定精灵神运极品"
+    assert preview["activities"]["reback-login"]["needsSelect"][0]["rewardDesc"] == "指定精灵神运极品"
+    assert preview["activities"]["reback-login"]["claimableDetails"][0]["rewardDesc"] == "随机红色星神×1"
+    assert preview["activities"]["reback-login"]["claimedDetails"][0]["day"] == 1
+    assert preview["activities"]["reback-task"]["taskProgress"][0]["name"] == "登录"
+    assert preview["activities"]["reback-task"]["taskProgress"][0]["nextRemaining"] == 0
     assert preview["activities"]["reback-login"]["select"]["verified"] is True
     assert preview["activities"]["reback-login"]["select"]["after"]["reachCombo"] is True
     assert preview["activities"]["qjfk"]["coins"] == 869
@@ -2478,6 +2572,7 @@ def main():
     test_reback_exchange_goods_metadata()
     test_reback_exchange_metadata()
     test_annotate_reback_exchange()
+    test_reback_task_progress_and_login_details_js()
     test_summarize()
     test_reback_skin_js_mock_flow()
     test_reback_skin_progress_choice_js_mock_flow()

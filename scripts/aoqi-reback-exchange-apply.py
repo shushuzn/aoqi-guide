@@ -1355,13 +1355,17 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 snapshot, out_path=args.owned_out, source="aoqi-reback-exchange-apply prewrite",
             )
             refresh_mod.require_refresh_ok(owned_refresh, "回归兑换/进化")
-        except refresh_mod.RefreshError as e:
+        except Exception as e:
             owned_refresh = {"ok": False, "error": str(e)}
             plan["canApply"] = False
             apply_error = f"写前拥有精灵刷新失败，未发送任何写请求：{e}"
     elif args.apply and not plan.get("canApply"):
         apply_error = "计划不可执行（存在错误或阻断项），未发送任何写请求"
     outcomes: list[dict[str, Any]] = []
+
+    class _ItemStop(Exception):
+        pass
+
     if args.apply and plan.get("canApply"):
         for row in plan["items"]:
             item_out: dict[str, Any] = {
@@ -1369,69 +1373,82 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 "action": row.get("action"), "exchange": None, "move": None, "evolve": None,
                 "verified": False, "errors": [],
             }
-            target_suffix = item_target_suffix(row)
-            surface = f"兑换：{row.get('name')}{target_suffix}"
-            if int(row.get("qty") or 1) > 1:
-                surface += f"×{row['qty']}"
-            guard_step(args.task, surface)
-            ex = client.eval(build_exchange_js(row, args.wait_ms, args.throttle_ms))
-            item_out["exchange"] = ex
-            item_out["errors"].extend(x for x in (ex.get("errors") or []))
-            if not ex.get("ok"):
-                outcomes.append(item_out)
-                break
-            if row.get("action") == "exchange_then_evolve":
-                direct_new = bool(row.get("directNew"))
-                done_surface = f"确定：{row.get('name')}{target_suffix}{'新获得' if direct_new else '进化'}"
-                if row.get("needsMoveToBag"):
-                    guard_step(args.task, done_surface)
-                    mv = client.eval(build_move_js(int(row["pi"]), args.wait_ms, args.throttle_ms))
-                    item_out["move"] = mv
-                    item_out["errors"].extend(x for x in (mv.get("errors") or []))
-                    if not mv.get("ok"):
-                        outcomes.append(item_out)
-                        break
-                else:
-                    guard_step(args.task, done_surface)
-                pred_race = int(row.get("predRaceId") or row.get("prereqRaceId") or 0)
-                ev = client.eval(build_evolve_js(int(row["pi"]), pred_race,
-                                                 int(row["ri"]), int(row["evi"]),
-                                                 args.wait_ms, args.throttle_ms,
-                                                 ch=0 if direct_new else 1))
-                item_out["evolve"] = ev
-                item_out["errors"].extend(x for x in (ev.get("errors") or []))
-                if not ev.get("ok"):
-                    outcomes.append(item_out)
-                    break
-                item_out["verified"] = True
-            elif (row.get("targetExchangeType") or row.get("exchangeType")) == "PetGain":
-                guard_step(args.task, f"确定：{row.get('name')}{target_suffix}兑换完成")
-                verify_snap = client.eval(build_read_js(args.wait_ms))
-                item_out["verifySnapshot"] = {
-                    "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
-                    "targetOwned": any(int(p.get("raceId") or 0) == int(row.get("ri") or 0)
-                                       for p in (verify_snap.get("pets") or [])),
-                }
-                if item_out["verifySnapshot"]["targetOwned"]:
+            try:
+                target_suffix = item_target_suffix(row)
+                surface = f"兑换：{row.get('name')}{target_suffix}"
+                if int(row.get("qty") or 1) > 1:
+                    surface += f"×{row['qty']}"
+                guard_step(args.task, surface)
+                ex = client.eval(build_exchange_js(row, args.wait_ms, args.throttle_ms))
+                item_out["exchange"] = ex
+                item_out["errors"].extend(x for x in (ex.get("errors") or []))
+                if not ex.get("ok"):
+                    if not item_out["errors"]:
+                        item_out["errors"].append("兑换写请求或回读校验未通过")
+                    raise _ItemStop()
+                if row.get("action") == "exchange_then_evolve":
+                    direct_new = bool(row.get("directNew"))
+                    done_surface = f"确定：{row.get('name')}{target_suffix}{'新获得' if direct_new else '进化'}"
+                    if row.get("needsMoveToBag"):
+                        guard_step(args.task, done_surface)
+                        mv = client.eval(build_move_js(int(row["pi"]), args.wait_ms, args.throttle_ms))
+                        item_out["move"] = mv
+                        item_out["errors"].extend(x for x in (mv.get("errors") or []))
+                        if not mv.get("ok"):
+                            if not item_out["errors"]:
+                                item_out["errors"].append("前置精灵取回背包未通过")
+                            raise _ItemStop()
+                    else:
+                        guard_step(args.task, done_surface)
+                    pred_race = int(row.get("predRaceId") or row.get("prereqRaceId") or 0)
+                    ev = client.eval(build_evolve_js(int(row["pi"]), pred_race,
+                                                     int(row["ri"]), int(row["evi"]),
+                                                     args.wait_ms, args.throttle_ms,
+                                                     ch=0 if direct_new else 1))
+                    item_out["evolve"] = ev
+                    item_out["errors"].extend(x for x in (ev.get("errors") or []))
+                    if not ev.get("ok"):
+                        if not item_out["errors"]:
+                            item_out["errors"].append("进化写请求或回读校验未通过")
+                        raise _ItemStop()
                     item_out["verified"] = True
+                elif (row.get("targetExchangeType") or row.get("exchangeType")) == "PetGain":
+                    guard_step(args.task, f"确定：{row.get('name')}{target_suffix}兑换完成")
+                    verify_snap = client.eval(build_read_js(args.wait_ms))
+                    item_out["verifySnapshot"] = {
+                        "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
+                        "targetOwned": any(int(p.get("raceId") or 0) == int(row.get("ri") or 0)
+                                           for p in (verify_snap.get("pets") or [])),
+                    }
+                    if item_out["verifySnapshot"]["targetOwned"]:
+                        item_out["verified"] = True
+                    else:
+                        item_out["errors"].append("回读背包/仓库未找到目标精灵")
+                        raise _ItemStop()
                 else:
-                    item_out["errors"].append("回读背包/仓库未找到目标精灵")
-            else:
-                guard_step(args.task, f"确定：{row.get('name')}{target_suffix}兑换完成")
-                verify_snap = client.eval(build_read_js(args.wait_ms))
-                raw_after = verify_snap.get("exchangeRaw") or {}
-                st_after = item_state(raw_after, int(row["index"]))
-                before_tl = int((row.get("shopState") or {}).get("tl") or 0)
-                target_tl = before_tl + int(row.get("qty") or 1)
-                item_out["verifySnapshot"] = {
-                    "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
-                    "shopStateAfter": st_after, "targetTl": target_tl,
-                }
-                if st_after["tl"] >= target_tl:
-                    item_out["verified"] = True
-                else:
-                    item_out["errors"].append(
-                        f"回读商店限购计数未增加：{before_tl} -> {st_after['tl']}，期望至少 {target_tl}")
+                    guard_step(args.task, f"确定：{row.get('name')}{target_suffix}兑换完成")
+                    verify_snap = client.eval(build_read_js(args.wait_ms))
+                    raw_after = verify_snap.get("exchangeRaw") or {}
+                    st_after = item_state(raw_after, int(row["index"]))
+                    before_tl = int((row.get("shopState") or {}).get("tl") or 0)
+                    target_tl = before_tl + int(row.get("qty") or 1)
+                    item_out["verifySnapshot"] = {
+                        "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
+                        "shopStateAfter": st_after, "targetTl": target_tl,
+                    }
+                    if st_after["tl"] >= target_tl:
+                        item_out["verified"] = True
+                    else:
+                        item_out["errors"].append(
+                            f"回读商店限购计数未增加：{before_tl} -> {st_after['tl']}，期望至少 {target_tl}")
+                        raise _ItemStop()
+            except _ItemStop:
+                pass
+            except (SystemExit, Exception) as exc:
+                msg = str(exc) or exc.__class__.__name__
+                item_out["errors"].append(f"执行中断：{msg}")
+                if apply_error is None:
+                    apply_error = f"第 {row['index']} 项执行中断：{msg}"
             outcomes.append(item_out)
             if item_out["errors"]:
                 break

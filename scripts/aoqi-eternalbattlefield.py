@@ -278,6 +278,8 @@ def build_plan(op: str, state: dict[str, Any], *, campaign: int = 24, big_level:
     """根据只读状态生成写前计划与阻断原因（纯函数）。"""
     if op not in OPS:
         return {"allowed": False, "blockedReasons": [f"不支持的操作：{op}"]}
+    if op == "info":
+        return {"allowed": True, "kind": "info", "campaign": int(campaign)}
     camp = get_campaign_state(state, campaign)
     if camp is None:
         return {"allowed": False, "blockedReasons": [f"当前状态没有第 {campaign} 期永恒战场数据"]}
@@ -517,9 +519,17 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
 
     if op == "claim-progress":
         if not status["ok"]:
-            out["errors"].append(f"写请求失败：{status.get('error')}")
+            if status.get("ambiguous"):
+                out["errors"].append(
+                    "写请求响应不确定"
+                    f"（{status.get('error')}）；ebf0 回包没有进度奖励已领标记字段，无法回读确认是否领取，"
+                    "禁止自动重试，请人工核对奖励状态"
+                )
+            else:
+                out["errors"].append(f"写请求失败：{status.get('error')}")
             return out
         out["verified"] = True
+        out["verifiedByReadback"] = False
         return out
 
     out["errors"].append(f"不支持评估的操作：{op}")

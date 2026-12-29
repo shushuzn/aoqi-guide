@@ -465,6 +465,97 @@ class PlanTests(unittest.TestCase):
         self.assertIn('result["ambiguousPendingWrite"]', src)
         self.assertIn('result["verifiedByReadback"]', src)
 
+    def test_execute_plan_midway_guard_failure_preserves_outcomes(self):
+        from types import SimpleNamespace
+        mod = self.mod
+        row1 = {"index": 165, "name": "测试商品", "kind": "BatchMaterial",
+                "exchangeType": "BatchMaterial", "qty": 1, "shopState": {"tl": 0}, "action": "exchange"}
+        row2 = dict(row1, index=166, name="第二商品")
+        snapshot = {"ok": True, "errors": [], "pets": [], "packCount": 0, "capacity": 20,
+                    "exchangeRaw": {"bi165": {"tl": 0}, "bi166": {"tl": 0}}}
+
+        class FakeClient:
+            def eval(self, js):
+                if js == "EXCHANGE":
+                    return {"ok": True, "errors": []}
+                if js == "READ":
+                    return {"ok": True, "errors": [], "pets": [],
+                            "exchangeRaw": {"bi165": {"tl": 1}, "bi166": {"tl": 0}}}
+                raise AssertionError(js)
+
+        guard_calls = []
+
+        def fake_guard(task, surface):
+            guard_calls.append(surface)
+            if surface.startswith("兑换：第二商品"):
+                raise SystemExit("操作门禁未通过（兑换：第二商品）：选项未确认")
+
+        refresh = SimpleNamespace(
+            refresh_owned_from_snapshot=lambda *a, **k: {"ok": True},
+            require_refresh_ok=lambda *a, **k: None,
+            RefreshError=RuntimeError,
+        )
+        args = SimpleNamespace(apply=True, task="task.json", owned_out="x",
+                               wait_ms=1000, throttle_ms=0)
+        orig = (mod.plan_items, mod.guard_step, mod.build_exchange_js, mod.build_read_js)
+        mod.plan_items = lambda *a, **k: {"canApply": True, "items": [row1, row2]}
+        mod.guard_step = fake_guard
+        mod.build_exchange_js = lambda *a, **k: "EXCHANGE"
+        mod.build_read_js = lambda *a, **k: "READ"
+        try:
+            _plan, _owned, apply_error, outcomes = mod.execute_plan_on_snapshot(
+                FakeClient(), snapshot, [165, 166], {}, {}, {}, 0, 0, 1, args, refresh, "out.json")
+        finally:
+            (mod.plan_items, mod.guard_step, mod.build_exchange_js, mod.build_read_js) = orig
+        self.assertEqual(len(outcomes), 2)
+        self.assertTrue(outcomes[0]["verified"])
+        self.assertEqual(outcomes[0]["exchange"], {"ok": True, "errors": []})
+        self.assertIn("操作门禁未通过", outcomes[1]["errors"][0])
+        self.assertIn("执行中断", outcomes[1]["errors"][0])
+        self.assertTrue(apply_error and "第 166 项" in apply_error)
+        self.assertEqual(guard_calls[:3], ["兑换：测试商品", "确定：测试商品兑换完成", "兑换：第二商品"])
+
+    def test_execute_plan_guard_failure_after_exchange_keeps_write_result(self):
+        from types import SimpleNamespace
+        mod = self.mod
+        row = {"index": 165, "name": "测试商品", "kind": "BatchMaterial",
+               "exchangeType": "BatchMaterial", "qty": 1, "shopState": {"tl": 0}, "action": "exchange"}
+        snapshot = {"ok": True, "errors": [], "pets": [], "packCount": 0, "capacity": 20,
+                    "exchangeRaw": {"bi165": {"tl": 0}}}
+
+        class FakeClient:
+            def eval(self, js):
+                if js == "EXCHANGE":
+                    return {"ok": True, "errors": [], "r": 1}
+                raise AssertionError(js)
+
+        def fake_guard(task, surface):
+            if surface.startswith("确定："):
+                raise SystemExit("操作门禁未通过（确定：测试商品兑换完成）：缺少确认")
+
+        refresh = SimpleNamespace(
+            refresh_owned_from_snapshot=lambda *a, **k: {"ok": True},
+            require_refresh_ok=lambda *a, **k: None,
+            RefreshError=RuntimeError,
+        )
+        args = SimpleNamespace(apply=True, task="task.json", owned_out="x",
+                               wait_ms=1000, throttle_ms=0)
+        orig = (mod.plan_items, mod.guard_step, mod.build_exchange_js, mod.build_read_js)
+        mod.plan_items = lambda *a, **k: {"canApply": True, "items": [row]}
+        mod.guard_step = fake_guard
+        mod.build_exchange_js = lambda *a, **k: "EXCHANGE"
+        mod.build_read_js = lambda *a, **k: "READ"
+        try:
+            _plan, _owned, apply_error, outcomes = mod.execute_plan_on_snapshot(
+                FakeClient(), snapshot, [165], {}, {}, {}, 0, 0, 1, args, refresh, "out.json")
+        finally:
+            (mod.plan_items, mod.guard_step, mod.build_exchange_js, mod.build_read_js) = orig
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["exchange"], {"ok": True, "errors": [], "r": 1})
+        self.assertFalse(outcomes[0]["verified"])
+        self.assertIn("操作门禁未通过", outcomes[0]["errors"][0])
+        self.assertTrue(apply_error and "第 165 项" in apply_error)
+
     def test_item_target_suffix_includes_confirmed_target_name(self):
         row = {"kind": "CommonEnhancePrize", "pet": {"name": "[灵初]溯游忆梦·弥梦离", "raceId": 6531}}
         self.assertEqual(self.mod.item_target_suffix(row), "→[灵初]溯游忆梦·弥梦离[6531]")

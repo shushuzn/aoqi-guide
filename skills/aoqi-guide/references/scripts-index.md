@@ -19,7 +19,7 @@
 | 活动领取、回归兑换、月福利、联盟商店、逐梦之途、永恒战场、离线阵容 | `scripts/aoqi-activity.py`、`scripts/aoqi-newbietraining.py`、`scripts/aoqi-eternalbattlefield.py`、`scripts/aoqi-reback-exchange-plan.py` | `tests/test_aoqi_activity.py`、`tests/test_aoqi_newbietraining.py`、`tests/test_aoqi_eternalbattlefield.py` |
 | 精灵图鉴、获得方式、开启进化入口、图鉴入口活动不在线 | `scripts/aoqi-pet-dict.py` | `tests/test_aoqi_pet_dict.py` |
 | 契约兽绑定、解绑、契约材料、金币契约费用 | `scripts/aoqi-contract.py` | `tests/test_aoqi_contract.py` |
-| 每日签到、签到固定奖励、今日/本周活跃度奖励 | `scripts/aoqi-daily.py` | `tests/test_aoqi_daily.py` |
+| 每日签到、签到任选奖励、今日/本周活跃度奖励 | `scripts/aoqi-daily.py` | `tests/test_aoqi_daily.py` |
 | 荣誉勋章、成就等级奖励、荣誉等级奖励 | `scripts/aoqi-honor-medal.py` | `tests/test_aoqi_honor_medal.py` |
 | 阵型方案列表、切换当前方案、重命名方案 | `scripts/aoqi-formation.py` | `tests/test_aoqi_formation.py` |
 | 排位赛状态、守阵校验、匹配准备出战、单局排位、超时取消 | `scripts/aoqi-qualifying.py` | `tests/test_aoqi_qualifying.py` |
@@ -40,10 +40,10 @@
 
 | 脚本 | 类型 | 用途 | 对应测试 / 入口 |
 | --- | --- | --- | --- |
-| `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
+| `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；回归签到输出 `claimableDetails/rewardDesc/claimedDetails`，回归每日任务按任务类型输出 `taskProgress`（进度/已领档位/可领档位/下一档需求与奖励）；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
 | `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；共享 `create_game_context/open_game_page`、`wait_aqlib_ready/launch_game_page`（Cookie/WebGL 预检与就绪超时）；资源加载与 WebGL 失败诊断；无头模式回退系统 Chromium、启用 SwiftShader 并校验 SocketClient 连接 | `tests/test_aoqi_api.py` |
 | `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取与回归兑换表核对；支持离线 JS/URL 复算，结果仓库外 | `tests/test_aoqi_activity_config.py` |
-| `scripts/aoqi-eternalbattlefield.py` | 账号工具 | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态、普通关卡挑战、周挑战与进度奖励；默认只读预览，`--apply --user-said` 才写并回读校验，结果仓库外 | `tests/test_aoqi_eternalbattlefield.py` |
+| `scripts/aoqi-eternalbattlefield.py` | 账号工具 | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态、普通关卡挑战、周挑战与进度奖励；`--op info` 计划为只读 allowed；默认只读预览，`--apply --user-said` 才写并回读校验，`claim-progress` 回包不确定时提示 ebf0 无已领核验字段且禁止自动重试，结果仓库外 | `tests/test_aoqi_eternalbattlefield.py` |
 | `scripts/aoqi-challenge-bridge.py` | 账号工具（只读） | 挑战→培养桥接：读取培养状态、可选求解/确认/战报/候选目标，按 sid/同名映射阵容实例，输出 `confirmStatus`、`lineupPets`、`bottlenecks`、只读 `recommendedActions`、`nextCommand` 与刷新命令；schema `aoqi-challenge-bridge/1`，状态/面板新鲜度校验，输出仓库外 | `tests/test_aoqi_challenge_bridge.py` |
 | `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：分类评分，输出 `nextAction`/`recommendation`/`prereqChain`/`firstMissing`/`chainTruncated` 与 `prereqSummary`；官方进化配置名称 + raceId 双匹配前置（最多 16 层与节点状态，缺失降权）；`--bridge-file` 按 `stageId` 合并 `cultivationBridge` 并把未确认/无解细化为 `cultivate_for_stage`、`confirmed` 才给 `ready_to_challenge`；`schema /2` 图鉴多形态候选（规范 id/名称/缩略图、按图鉴 id 排除已拥有、缺字段标图鉴未收录并中性评分）；支持 `--challenges-only`、`--sort benefit\|priority`、`--evo-config-file`、`--stats-scope modern\|all`、`--prereq-filter all\|met\|actionable\|blocked\|check` | `tests/test_aoqi_challenge_candidates.py` |
 | `scripts/aoqi-challenge-strategies.py` | 账号工具 | 官方通用挑战攻略 `1036_1` 只读解析与缺失精灵可获取判定；不发送 `1036_5/6/7` 写命令 | `tests/test_aoqi_challenge_strategies.py` |
@@ -51,7 +51,7 @@
 | `scripts/aoqi-claim-apply.py` | 账号工具 | 活动精灵领取/进化 `1022_1` 包装：默认预览，`--apply` 需已批准活动列表与用户原话，逐只写入并回读；共用写响应分类、刷新助手与不确定写两态统计/告警，回读确认（`verifiedByReadback`），结果 JSON 原子写入（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_claim_apply.py` |
 | `scripts/aoqi-claim-check.py` | 账号工具 | 只读核验直接领取候选的活动状态、前置形态与进化路线，输出证据与可领取判定 | `tests/test_aoqi_claim_check.py` |
 | `scripts/aoqi-contract.py` | 账号工具 | 契约兽绑定/解绑：默认只读；绑定仅走金币路线、不自动补钻，写前重读、写后双向校验 | `tests/test_aoqi_contract.py` |
-| `scripts/aoqi-daily.py` | 账号工具 | 每日签到与每日/周活跃固定奖励：默认只读，`--apply --user-said` 才写；任选仅标 `needsSelect` | `tests/test_aoqi_daily.py` |
+| `scripts/aoqi-daily.py` | 账号工具 | 每日签到与每日/周活跃固定奖励：默认只读，`--apply --user-said` 才写；`--op claim` 只领固定奖励并列出 `needsSelect`；`--op select` 为签到任选标准包装（`1019_1 {ai,bi,ch}`，官方 80 精灵+材料补偿/神运极品选项表），需 `kind:select` 契约 `--select-task` 与 `--select-choice`，写后回读 `bX.oo` 及 `po`/`pg` | `tests/test_aoqi_daily.py` |
 | `scripts/aoqi-formation.py` | 账号工具 | 阵型方案列表/切换/改名：默认只读，写操作需 `--apply --user-said`，写后回读当前方案 | `tests/test_aoqi_formation.py` |
 | `scripts/aoqi-qualifying.py` | 账号工具 | 排位赛单局：默认只读预览；`--apply --user-said` 才匹配 `16_6_5`→准备 `16_6_7`→等待 `16_6_12`→回读 `16_6_0`，开放时间/冷却/守阵阻断，守阵上阵数/空位/重复槽位与对手强度非阻断告警（`strengthComparison.basis`），共享战斗摘要 `battleSummary` 与结算实战对比 `actualBattleComparison`（控制台单次输出），`--battle-log-out` 原始日志（拒绝覆盖与写失败容错，仅结算缺 `br` 时提示），超时自动取消/认输清理与 `cleanupStatus`，不自动改守阵 | `tests/test_aoqi_qualifying.py` |
 | `scripts/aoqi-mail.py` | 账号工具 | 邮件与离线附件查询/领取/已读/删除：默认只读，分批处理，部分成功即停并回读 | `tests/test_aoqi_mail.py` |
@@ -81,7 +81,7 @@
 | `scripts/aoqi-pet-move.py` | 账号工具 | 精灵仓库取回背包包装：默认只读，满包阻断，`--apply --user-said` 写入并回读，输出不确定写两态计数与告警 | `tests/test_aoqi_pet_move.py` |
 | `scripts/aoqi-pet-organize.py` | 账号工具 | 按时代整理精灵背包与仓库：默认只读预览，`--apply` 才移动 | `tests/test_aoqi_pet_organize.py` |
 | `scripts/aoqi-preclaim-refresh.py` | 账号工具 | 领取前/写后拥有精灵刷新：只刷新身份字段，写前失败或快照异常拒绝领取；拥有缓存与候选池改用 `aoqi-write-utils.py` 的原子写入（临时文件 + `fsync` + `os.replace`） | `tests/test_aoqi_preclaim_refresh.py` |
-| `scripts/aoqi-reback-exchange-apply.py` | 账号工具 | 回归兑换+进化写包装：支持 PetOpen/PetGain/Choice（`--choice-race`）、PetOpen `directNew` 用 `1022_1 {pi:-1,ch:0}`、商品154 `--star-trace-count` 按未点亮普通星迹链连续兑换；`kind:select` 契约、刷新拥有缓存、逐笔发送并回读；共用写响应分类、刷新助手、兑换/进化 JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后刷新失败进入 `cacheStale/warnings`（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_reback_exchange_apply.py` |
+| `scripts/aoqi-reback-exchange-apply.py` | 账号工具 | 回归兑换+进化写包装：支持 PetOpen/PetGain/Choice（`--choice-race`）、PetOpen `directNew` 用 `1022_1 {pi:-1,ch:0}`、商品154 `--star-trace-count` 按未点亮普通星迹链连续兑换；`kind:select` 契约、刷新拥有缓存、逐笔发送并回读；执行中任一校验/门禁异常仍保留已完成项 outcomes 并继续写后回读/缓存刷新；共用写响应分类、刷新助手、兑换/进化 JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后刷新失败进入 `cacheStale/warnings`（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_reback_exchange_apply.py` |
 | `scripts/aoqi-reback-exchange-plan.py` | 账号工具 | 回归兑换只读可行组合规划：区分 PetOpen/PetGain/Choice、`directNew` 免前置直接新获得、evoType=2 前置拥有与可获取状态 | `tests/test_aoqi_reback_exchange_plan.py` |
 | `scripts/aoqi-refresh.py` | 账号工具 | 按需刷新规划器：检查缓存域新鲜度，只刷新缺失/过期域并输出最小扫描命令；panels 刷新成功后原子同步 `aoqi-sim-profile/panels.json` 与 `meta.json`，检测档案面板缺项/内容不一致 | `tests/test_aoqi_refresh.py` |
 | `scripts/aoqi-relation.py` | 账号工具 | 精灵羁绊/团队信息、激活与阶段奖励：默认只读，写操作需确认与回读 | `tests/test_aoqi_relation.py` |

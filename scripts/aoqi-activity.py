@@ -256,20 +256,20 @@ BILI_PRIZES = [
 
 # 回归豪礼 TAB2 回归签到（1039_0_*）：day 1-14；Choice 奖励不自动领取。
 REBACK_LOGIN_RULES = [
-    {"index": 0, "day": 1, "desc": "通灵师任选", "choice": True},
-    {"index": 1, "day": 2, "desc": "随机红色星神", "choice": False},
-    {"index": 2, "day": 3, "desc": "指定精灵神运极品", "choice": True},
-    {"index": 3, "day": 4, "desc": "养成道具", "choice": False},
-    {"index": 4, "day": 5, "desc": "养成道具", "choice": False},
-    {"index": 5, "day": 6, "desc": "养成道具", "choice": False},
-    {"index": 6, "day": 7, "desc": "四大年费任选", "choice": True},
-    {"index": 7, "day": 8, "desc": "养成道具", "choice": False},
-    {"index": 8, "day": 9, "desc": "随机红色星神", "choice": False},
-    {"index": 9, "day": 10, "desc": "指定精灵神运极品", "choice": True},
-    {"index": 10, "day": 11, "desc": "养成道具", "choice": False},
-    {"index": 11, "day": 12, "desc": "养成道具", "choice": False},
-    {"index": 12, "day": 13, "desc": "养成道具", "choice": False},
-    {"index": 13, "day": 14, "desc": "红星+神源兽", "choice": False},
+    {"index": 0, "day": 1, "desc": "通灵师任选", "choice": True, "rewardDesc": "通灵师任选"},
+    {"index": 1, "day": 2, "desc": "随机红色星神", "choice": False, "rewardDesc": "随机红色星神×1"},
+    {"index": 2, "day": 3, "desc": "指定精灵神运极品", "choice": True, "rewardDesc": "指定精灵神运极品"},
+    {"index": 3, "day": 4, "desc": "养成道具", "choice": False, "rewardDesc": "金豆×100000、神觉源灵×9000"},
+    {"index": 4, "day": 5, "desc": "养成道具", "choice": False, "rewardDesc": "聚星石×400、聚星精华×200"},
+    {"index": 5, "day": 6, "desc": "养成道具", "choice": False, "rewardDesc": "元魂觉醒碎片×100、经验元魂×800"},
+    {"index": 6, "day": 7, "desc": "四大年费任选", "choice": True, "rewardDesc": "四大年费任选"},
+    {"index": 7, "day": 8, "desc": "养成道具", "choice": False, "rewardDesc": "经验×20000000、金币×160000"},
+    {"index": 8, "day": 9, "desc": "随机红色星神", "choice": False, "rewardDesc": "随机红色星神×1"},
+    {"index": 9, "day": 10, "desc": "指定精灵神运极品", "choice": True, "rewardDesc": "指定精灵神运极品"},
+    {"index": 10, "day": 11, "desc": "养成道具", "choice": False, "rewardDesc": "金豆×100000、神觉源灵×9000"},
+    {"index": 11, "day": 12, "desc": "养成道具", "choice": False, "rewardDesc": "聚星石×400、聚星精华×200"},
+    {"index": 12, "day": 13, "desc": "养成道具", "choice": False, "rewardDesc": "元魂觉醒碎片×100、经验元魂×800"},
+    {"index": 13, "day": 14, "desc": "红星+神源兽", "choice": False, "rewardDesc": "红星×1、神源兽×4"},
 ]
 
 # 回归签到「指定精灵神运极品」自选强化组合（CommonEnhancePrize）：
@@ -620,6 +620,7 @@ def build_reback_task_rules() -> list[dict]:
             rules.append({
                 "type": t["type"], "index": idx, "need": need,
                 "desc": f"{t['name']}{need}{t['unit']}", "reward": t["reward"],
+                "taskName": t["name"], "unit": t["unit"],
             })
     return rules
 
@@ -1757,43 +1758,57 @@ __WRITE_RESP_CLASSIFIER__
     const ld = Number(raw.ld || 0);
     const go = Array.isArray(raw.go) ? raw.go.map(Number) : [];
     const claimable = [];
+    const claimableDetails = [];
     const needsSelect = [];
-    for (const r of cfg.rebackLoginRules) {
+    const ruleByIndex = {};
+    for (const r of (cfg.rebackLoginRules || [])) {
+      ruleByIndex[r.index] = r;
       if (r.day <= ld && go.indexOf(r.index) < 0) {
-        if (r.choice) needsSelect.push({ index: r.index, day: r.day, desc: r.desc });
-        else claimable.push(r.index);
+        const detail = { index: r.index, day: r.day, desc: r.desc, rewardDesc: r.rewardDesc || r.desc };
+        if (r.choice) needsSelect.push(detail);
+        else { claimable.push(r.index); claimableDetails.push(detail); }
       }
     }
-    return { raw: raw, ld: ld, go: go, claimable: claimable, needsSelect: needsSelect };
+    return { raw: raw, ld: ld, go: go, claimable: claimable, claimableDetails: claimableDetails,
+             needsSelect: needsSelect, ruleByIndex: ruleByIndex };
   }
   async function runRebackLogin() {
     const act = { activity: 'reback-login', ok: false, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
     try {
       const st0 = await rLoginRead();
-      act.initial = { ld: st0.ld, claimedIndices: st0.go, claimableCount: st0.claimable.length, needsSelectCount: st0.needsSelect.length };
+      act.initial = { ld: st0.ld, claimedIndices: st0.go, claimableCount: st0.claimable.length,
+                      claimableDetails: st0.claimableDetails, needsSelectCount: st0.needsSelect.length };
       act.claimable = st0.claimable;
+      act.claimableDetails = st0.claimableDetails;
       act.needsSelect = st0.needsSelect;
       const done = new Set();
       if (APPLY) {
         for (const idx of st0.claimable) {
           const payload = { id: idx, ci: freshCi() };
           const resp = await xt('1039_0_1', payload);
+          const rule = st0.ruleByIndex[idx] || {};
+          const detail = { id: idx, day: rule.day, desc: rule.desc, rewardDesc: rule.rewardDesc || rule.desc };
           act.claims = act.claims || [];
-          act.claims.push({ id: idx, ok: respOk(resp), resp: resp });
+          act.claims.push(Object.assign({}, detail, { ok: respOk(resp), resp: resp }));
           if (!respOk(resp)) {
-            act.failed = { id: idx, error: respErr(resp), resp: resp };
+            act.failed = Object.assign({}, detail, { error: respErr(resp), resp: resp });
             break;
           }
           done.add(idx);
           if (throttleMs > 0) await sleep(throttleMs);
         }
         const st1 = await rLoginRead();
-        act.final = { ld: st1.ld, claimedIndices: st1.go, claimableCount: st1.claimable.length, needsSelectCount: st1.needsSelect.length };
+        act.final = { ld: st1.ld, claimedIndices: st1.go, claimableCount: st1.claimable.length,
+                      claimableDetails: st1.claimableDetails, needsSelectCount: st1.needsSelect.length };
         if (!act.failed) {
           const left = st1.claimable.filter((i) => done.has(i));
           if (left.length) act.failed = { id: left[0], error: '未在重读状态中变为已领' };
         }
         act.claimed = Array.from(done).filter((i) => st1.go.indexOf(i) >= 0);
+        act.claimedDetails = act.claimed.map((i) => {
+          const r = st1.ruleByIndex[i] || {};
+          return { index: i, day: r.day, desc: r.desc, rewardDesc: r.rewardDesc || r.desc };
+        });
         if (cfg.select && !act.failed) {
           const selRes = await runRebackSelect(st1);
           act.select = selRes;
@@ -2252,7 +2267,37 @@ __WRITE_RESP_CLASSIFIER__
         });
       }
     }
-    return { raw: raw, lv: lv, claimable: claimable, doneCount: doneCount };
+    const progressMap = {};
+    for (const rule of rules) {
+      let row = progressMap[rule.type];
+      if (!row) {
+        const st = tl[rule.type] || {};
+        row = progressMap[rule.type] = {
+          type: rule.type, name: rule.taskName || String(rule.type), unit: rule.unit || '',
+          progress: Number(st.tp || 0), claimedCount: 0, totalCount: 0, claimableIndexes: [],
+          nextIndex: null, nextNeed: null, nextRemaining: null,
+          nextReward: null, nextRewardDesc: null,
+        };
+      }
+      row.totalCount += 1;
+      const st = tl[rule.type] || {};
+      const go = Array.isArray(st.go) ? st.go : [];
+      if (go[rule.index]) row.claimedCount += 1;
+      else if (row.nextIndex === null) {
+        row.nextIndex = rule.index;
+        row.nextNeed = rule.need;
+        row.nextReward = rule.reward;
+        row.nextRewardDesc = rTaskRewardDesc(rule.reward);
+      }
+      if (!go[rule.index] && row.progress >= rule.need) row.claimableIndexes.push(rule.index);
+    }
+    const taskProgress = Object.keys(progressMap).map((k) => progressMap[k])
+      .sort((a, b) => a.type - b.type)
+      .map((row) => Object.assign({}, row, {
+        allClaimed: row.nextIndex === null,
+        nextRemaining: row.nextIndex === null ? null : Math.max(0, row.nextNeed - row.progress),
+      }));
+    return { raw: raw, lv: lv, claimable: claimable, doneCount: doneCount, taskProgress: taskProgress };
   }
   async function rExchangeRead() {
     const raw = await xt('1008_20260313_es_2', { i: cfg.rebackExchangeShopId });
@@ -2321,6 +2366,7 @@ __WRITE_RESP_CLASSIFIER__
       const ex0 = await rExchangeRead();
       act.initial = {
         lv: st0.lv, dailyClaimableCount: st0.claimable.length, dailyDoneCount: st0.doneCount,
+        taskProgress: st0.taskProgress,
         exchangeCurrencies: ex0.currencies, exchangeablePetCount: ex0.pets.length,
         exchangeablePetIndices: ex0.pets.map((p) => p.index),
         exchangeableGoodCount: ex0.goods.length,
@@ -2348,6 +2394,7 @@ __WRITE_RESP_CLASSIFIER__
         const ex1 = await rExchangeRead();
         act.final = {
           lv: st1.lv, dailyClaimableCount: st1.claimable.length, dailyDoneCount: st1.doneCount,
+          taskProgress: st1.taskProgress,
           exchangeCurrencies: ex1.currencies, exchangeablePetCount: ex1.pets.length,
           exchangeablePetIndices: ex1.pets.map((p) => p.index),
           exchangeableGoodCount: ex1.goods.length,
@@ -4122,8 +4169,10 @@ def summarize(val: dict) -> dict:
             item["remaining"] = (act.get("final") or {}).get("claimableCount", item["claimable"])
         elif name == "reback-login":
             item["claimableFixed"] = len(act.get("claimable") or [])
+            item["claimableDetails"] = act.get("claimableDetails") or []
             item["needsSelect"] = act.get("needsSelect") or []
             item["claimed"] = len(act.get("claimed") or [])
+            item["claimedDetails"] = act.get("claimedDetails") or []
             item["remainingFixed"] = (act.get("final") or {}).get("claimableCount", item["claimable"]) if act.get("final") else len(act.get("claimable") or [])
             if act.get("select"):
                 sel = act["select"]
@@ -4184,6 +4233,7 @@ def summarize(val: dict) -> dict:
             item["claimedTasks"] = act.get("claimed") or []
             item["remaining"] = (act.get("final") or {}).get("dailyClaimableCount", item["claimable"]) if act.get("final") else item["claimable"]
             item["dailyDoneCount"] = (act.get("final") or {}).get("dailyDoneCount", ini.get("dailyDoneCount"))
+            item["taskProgress"] = (act.get("final") or {}).get("taskProgress", ini.get("taskProgress"))
             item["exchangeCurrencies"] = (act.get("final") or {}).get("exchangeCurrencies", ini.get("exchangeCurrencies") or {})
             item["exchangeablePets"] = pets
             item["exchangeablePetCount"] = len(pets)

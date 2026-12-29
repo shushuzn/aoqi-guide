@@ -17,10 +17,14 @@
 
 行为：
 - 默认只读预览；任何写操作必须显式 `--apply --user-said <用户原话>`；
-- `--op info`：只读汇总签到状态、每日/周活跃奖励可领与已领状态；
+- `--op info`：只读汇总签到状态、每日/周活跃奖励可领与已领状态，签到状态同时解析 `po`/`pg` 精灵状态数组；
 - `--op sign`：今日签到（已签或已满 11 天时阻断；写后回读 hs/t 校验）；
-- `--op claim`：只领取固定奖励（当前签到第 11 天固定奖励 + 今日/本周活跃奖励）；
+- `--op claim`：只领取固定奖励（签到第 11 天固定奖励 + 今日/本周活跃奖励）；
   任选签到奖励只列出 needsSelect，不发送 `ch`；写前校验、逐笔回读状态，任一失败立即停止且不重试；
+- `--op select`：签到任选奖励标准包装（`1019_1 {ai:5784, bi:<serverIndex>, ch:<optionIndex>}`）；
+  选项按官方 `SignGetPrize` 配置生成（第 1/3/5/7/9 天 80 精灵选项 + 材料补偿选项，第 2/4/6/8/10 天神运极品 + 材料补偿，
+  选项下标 `ch` 0 起）；默认只读列出待选档位/选项；`--apply --user-said` 需 `kind:select` 已批准契约与 `--select-task`，
+  按 `aoqi-op-guard.py step --surface "选TA：<选项名>"` 门禁发送，写后回读 `bX.oo` 并对 PetOpen/PetGain 校验 `po`/`pg`；
 - 结果只写仓库外 JSON。
 """
 from __future__ import annotations
@@ -30,6 +34,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import time
 from typing import Any
@@ -70,6 +75,107 @@ SIGN_REWARDS = [
     {"day": 10, "serverIndex": 10, "type": 2, "desc": "指定A/S/SS精灵神运极品"},
     {"day": 11, "serverIndex": 11, "type": 1, "desc": "万变红星*1"},
 ]
+
+# 官方 SignGetPrize PRIZE_CONFIG（20220429）中第 1/3/5/7/9 天自选档位的 80 个精灵选项
+# 与 ITEMS_SELECT_ONE_IDS 顺序一致；ch 为选项下标（含末尾材料补偿选项 index=80）。
+SIGN_PET_OPTION_RAW = (
+    "PetOpen:6547|PetOpen:6631|PetOpen:6686|PetOpen:6694|PetOpen:6789|PetOpen:6799|"
+    "PetOpen:6821|PetOpen:6898|PetOpen:6909|PetOpen:6974|PetOpen:6995|PetOpen:7006|"
+    "PetOpen:7056|PetOpen:7094|PetOpen:7123|PetOpen:7148|PetOpen:7150|PetOpen:7228|"
+    "PetOpen:7253|PetOpen:7266|PetOpen:7268|PetOpen:7269|PetOpen:7271|PetOpen:7272|"
+    "PetOpen:7495|PetOpen:6481|PetOpen:6496|PetOpen:6558|PetOpen:6567|PetOpen:6603|"
+    "PetOpen:6618|PetOpen:6623|PetOpen:6643|PetOpen:6658|PetOpen:6699|PetOpen:6718|"
+    "PetOpen:6777|PetGain:6782|PetOpen:6790|PetOpen:6809|PetOpen:6833|PetOpen:6853|"
+    "PetOpen:6855|PetOpen:6861|PetOpen:6874|PetOpen:6890|PetOpen:6913|PetOpen:6919|"
+    "PetOpen:6924|PetOpen:6964|PetOpen:6996|PetOpen:7001|PetGain:7011|PetOpen:7012|"
+    "PetOpen:7067|PetOpen:7090|PetOpen:7115|PetOpen:7131|PetOpen:7136|PetOpen:7152|"
+    "PetOpen:7185|PetGain:7210|PetOpen:7217|PetOpen:7434|PetOpen:6471|PetOpen:6486|"
+    "PetOpen:6491|PetOpen:6501|PetOpen:6506|PetOpen:6510|PetOpen:6575|PetOpen:6621|"
+    "PetGain:6639|PetOpen:6802|PetOpen:6916|PetOpen:6933|PetOpen:7111|PetOpen:7156|"
+    "PetOpen:7395|PetOpen:7410"
+)
+SIGN_PET_OPTION_SPECS = [
+    (seg.split(":")[0], int(seg.split(":")[1])) for seg in SIGN_PET_OPTION_RAW.split("|")
+]
+SIGN_PET_RACE_IDS = [race for _, race in SIGN_PET_OPTION_SPECS]
+SIGN_COMMON_ENHANCE_RACES = [
+    6547, 6631, 6789, 6799, 6821, 6898, 6909, 6974, 6995, 7006, 7056, 7094, 7123, 7148,
+    7150, 7266, 7268, 7269, 7271, 7272, 7495, 6481, 6496, 6558, 6567, 6603, 6618, 6623,
+    6643, 6658, 6699, 6718, 6777, 6782, 6790, 6809, 6833, 6853, 6855, 6861, 6874, 6890,
+    6913, 6919, 6924, 6964, 6996, 7001, 7011, 7012, 7067, 7090, 7115, 7131, 7136, 7152,
+    7185, 7210, 7217, 7434, 6471, 6486, 6491, 6501, 6506, 6510, 6575, 6621, 6639, 6802,
+    6916, 6933, 7111, 7156, 7395, 7410,
+]
+SIGN_MATERIAL_NAMES = {
+    "138:90": "微灵星元", "8:33": "金豆", "4:1384": "经验元魂",
+    "8:1": "金币", "120:200069": "随机红色星神", "4:1389": "元魂觉醒碎片",
+    "4:2076": "聚星石", "4:2078": "聚星精华", "4:3091": "神觉源灵",
+}
+SIGN_DAY1_MATERIAL_RAW = "138:90:20000#8:33:10000"
+SIGN_DAY_EVEN_MATERIAL_RAW = "138:90:20000#4:1384:100"
+
+
+def material_desc(raw: str) -> str:
+    text = str(raw or "").strip()
+    if text.endswith(",4"):
+        text = text[:-2]
+    parts = []
+    for seg in text.split("#"):
+        kv = seg.split(":")
+        if len(kv) < 3:
+            continue
+        key = f"{kv[0]}:{kv[1]}"
+        try:
+            count = int(kv[2])
+        except ValueError:
+            continue
+        parts.append(f"{SIGN_MATERIAL_NAMES.get(key, key)}×{count}")
+    return "、".join(parts)
+
+
+def build_sign_select_options(day: int, pet_names: dict | None = None) -> list[dict]:
+    names = pet_names or {}
+    if day in (1, 3, 5, 7, 9):
+        options = []
+        for idx, (kind, race) in enumerate(SIGN_PET_OPTION_SPECS):
+            name = str(names.get(str(race)) or names.get(race) or "").strip()
+            label = f"{name}({kind}:{race})" if name else f"{kind}:{race}"
+            options.append({
+                "option": idx, "kind": kind, "raceId": race, "name": name,
+                "label": label, "petIndex": idx,
+            })
+        options.append({
+            "option": len(SIGN_PET_OPTION_SPECS), "kind": "Material", "raceId": 0,
+            "name": "", "label": material_desc(SIGN_DAY1_MATERIAL_RAW),
+            "materialDesc": material_desc(SIGN_DAY1_MATERIAL_RAW),
+        })
+        return options
+    if day in (2, 4, 6, 8, 10):
+        return [
+            {
+                "option": 0, "kind": "CommonEnhancePrize", "raceId": 0, "name": "",
+                "label": "指定A/S/SS精灵神运极品", "itemId": 45784,
+                "comboTypes": "11-91-31-62-41",
+                "candidateRaceIds": list(SIGN_COMMON_ENHANCE_RACES),
+            },
+            {
+                "option": 1, "kind": "Material", "raceId": 0, "name": "",
+                "label": material_desc(SIGN_DAY_EVEN_MATERIAL_RAW),
+                "materialDesc": material_desc(SIGN_DAY_EVEN_MATERIAL_RAW),
+            },
+        ]
+    return []
+
+
+def sign_option_aliases(option: dict) -> list[str]:
+    out = [str(option.get("label") or "")]
+    if option.get("name"):
+        out.append(str(option["name"]))
+    if option.get("materialDesc"):
+        out.append(str(option["materialDesc"]))
+    if option.get("raceId"):
+        out.extend([f"{option.get('kind')}:{option['raceId']}", str(option["raceId"])])
+    return [x for x in out if x]
 
 DAILY_EXT = "TimelinessActExtension"
 DAILY_CMD_INFO = "1008_20170623_dt_0"
@@ -123,7 +229,21 @@ def build_read_js(wait_ms: int = 8000) -> str:
   (async () => {{
     const sign = await xt('{SIGN_CMD_INFO}', {{ ai: {SIGN_ACT_ID} }});
     const daily = await xt('{DAILY_CMD_INFO}', {{}});
-    resolve({{ ok: true, sign: sign, daily: daily }});
+    const petRaces = {json.dumps(SIGN_PET_RACE_IDS)};
+    const petNames = {{}};
+    try {{
+      const pd = A.ServiceContainer && typeof A.ServiceContainer.getService === 'function'
+        ? A.ServiceContainer.getService('PetDictionaryDataService') : null;
+      if (pd && typeof pd.getDataItemByRaceId === 'function') {{
+        for (const rid of petRaces) {{
+          try {{
+            const item = pd.getDataItemByRaceId(rid);
+            if (item) petNames[String(rid)] = String(item.name || item.orgName || '');
+          }} catch (e2) {{}}
+        }}
+      }}
+    }} catch (e) {{}}
+    resolve({{ ok: true, sign: sign, daily: daily, petNames: petNames }});
   }})();
 }}))()"""
 
@@ -194,7 +314,19 @@ def _as_int(value: Any) -> int | None:
         return None
 
 
-def normalize_sign_state(raw: Any) -> dict[str, Any]:
+def _as_bool_list(value: Any) -> list[bool] | None:
+    if not isinstance(value, list):
+        return None
+    out = []
+    for item in value:
+        b = _as_bool(item)
+        if b is None:
+            return None
+        out.append(bool(b))
+    return out
+
+
+def normalize_sign_state(raw: Any, pet_names: dict | None = None) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise RuntimeError(f"签到查询回包不是对象：{raw!r}")
     if raw.get("__timeout"):
@@ -209,6 +341,8 @@ def normalize_sign_state(raw: Any) -> dict[str, Any]:
     today_signed = _as_bool(raw.get("hs"))
     if sign_days is None or today_signed is None:
         raise RuntimeError(f"签到状态缺少 t/hs：{raw!r}")
+    pet_open = _as_bool_list(raw.get("po")) or []
+    pet_get = _as_bool_list(raw.get("pg")) or []
     prizes = []
     for rule in SIGN_REWARDS:
         si = int(rule["serverIndex"])
@@ -226,6 +360,8 @@ def normalize_sign_state(raw: Any) -> dict[str, Any]:
             "claimed": claimed,
             "eligible": sign_days >= int(rule["day"]),
         }
+        if kind == "select":
+            prize["selectOptions"] = build_sign_select_options(int(rule["day"]), pet_names)
         prize["claimableFixed"] = bool(prize["eligible"] and kind == "fixed" and claimed is False)
         prize["needsSelect"] = bool(prize["eligible"] and kind == "select" and claimed is False)
         prizes.append(prize)
@@ -238,6 +374,9 @@ def normalize_sign_state(raw: Any) -> dict[str, Any]:
         "needsSelect": [p for p in prizes if p["needsSelect"]],
         "unknownFixed": [p["serverIndex"] for p in prizes
                          if p["eligible"] and p["kind"] == "fixed" and p["claimed"] is None],
+        "petOpen": pet_open,
+        "petGet": pet_get,
+        "petNames": dict(pet_names or {}),
     }
 
 
@@ -293,7 +432,7 @@ def normalize_state(raw: Any) -> dict[str, Any]:
         error = raw.get("error") if isinstance(raw, dict) else None
         raise RuntimeError(f"读取每日/签到状态失败：{error or raw!r}")
     return {
-        "sign": normalize_sign_state(raw.get("sign")),
+        "sign": normalize_sign_state(raw.get("sign"), raw.get("petNames") if isinstance(raw.get("petNames"), dict) else None),
         "daily": normalize_daily_state(raw.get("daily")),
     }
 
@@ -402,14 +541,141 @@ def make_claim_plan(sign_state: dict[str, Any], daily_state: dict[str, Any]) -> 
     }
 
 
-def make_plan(op: str, state: dict[str, Any]) -> dict[str, Any]:
+def sign_pet_index(race_id: int) -> int | None:
+    try:
+        return SIGN_PET_RACE_IDS.index(int(race_id))
+    except (ValueError, TypeError):
+        return None
+
+
+def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
+                     choice: str | None = None, race: int | None = None,
+                     option: int | None = None) -> dict[str, Any]:
+    plan: dict[str, Any] = {
+        "op": "select", "allowed": False, "blockedReasons": [],
+        "needsWrite": False, "pendingSelect": [], "options": [], "target": None,
+    }
+    pending = [p for p in sign_state.get("prizes") or []
+               if p.get("kind") == "select" and p.get("eligible") and p.get("claimed") is False]
+    plan["pendingSelect"] = [
+        {"day": p["day"], "serverIndex": p["serverIndex"], "desc": p["desc"]} for p in pending
+    ]
+    if index is None:
+        if not pending:
+            plan["blockedReasons"].append("当前没有可领取的签到任选奖励")
+        else:
+            plan["allowed"] = True
+        return plan
+    prize = next((p for p in (sign_state.get("prizes") or [])
+                  if int(p.get("serverIndex", -1)) == int(index)), None)
+    if prize is None:
+        plan["blockedReasons"].append(f"签到奖励 serverIndex={index} 不存在")
+    elif prize.get("kind") != "select":
+        plan["blockedReasons"].append(f"签到第 {prize.get('day')} 天不是任选奖励")
+    elif not prize.get("eligible"):
+        plan["blockedReasons"].append(f"签到第 {prize.get('day')} 天尚未达到（当前签到 {sign_state.get('signDays')} 天）")
+    elif prize.get("claimed") is True:
+        plan["blockedReasons"].append(f"签到第 {prize.get('day')} 天奖励已领取")
+    elif prize.get("claimed") is not False:
+        plan["blockedReasons"].append(f"签到第 {prize.get('day')} 天领取状态无法确认（缺少 b{prize.get('serverIndex')}.oo）")
+    if plan["blockedReasons"]:
+        return plan
+    options = build_sign_select_options(int(prize["day"]), sign_state.get("petNames"))
+    plan["options"] = options
+    chosen = None
+    if option is not None:
+        if 0 <= int(option) < len(options):
+            chosen = options[int(option)]
+        else:
+            plan["blockedReasons"].append(
+                f"签到第 {prize['day']} 天选项下标越界：{option}（可选 0..{len(options) - 1}）"
+            )
+    elif race is not None:
+        hits = [o for o in options if o.get("raceId") == int(race)]
+        if len(hits) == 1:
+            chosen = hits[0]
+        else:
+            plan["blockedReasons"].append(f"签到第 {prize['day']} 天选项中没有 raceId={race} 的精灵")
+    elif choice:
+        text = str(choice).strip()
+        hits = [o for o in options if text in sign_option_aliases(o)]
+        if len(hits) == 1:
+            chosen = hits[0]
+        elif not hits:
+            plan["blockedReasons"].append(f"签到第 {prize['day']} 天选项中未匹配到：{text}")
+        else:
+            plan["blockedReasons"].append(f"签到第 {prize['day']} 天选项名称不唯一：{text}")
+    if race is not None and option is not None and chosen is not None and chosen.get("raceId") != int(race):
+        plan["blockedReasons"].append(
+            f"--select-race={race} 与 --select-option={option} 不一致（选项 raceId={chosen.get('raceId')}）"
+        )
+    if plan["blockedReasons"]:
+        return plan
+    if chosen is None:
+        if choice:
+            plan["blockedReasons"].append(f"签到第 {prize['day']} 天选项中未匹配到：{choice}")
+        else:
+            plan["allowed"] = True
+            plan["blockedReasons"] = []
+        return plan
+    aliases = sign_option_aliases(chosen)
+    if choice and str(choice).strip() not in aliases:
+        plan["blockedReasons"].append(f"选项名称不匹配：已选 {chosen['label']}，传入 {choice}")
+        return plan
+    choice_out = str(chosen.get("label") or "").strip()
+    if not choice_out:
+        plan["blockedReasons"].append("缺少 --select-choice 选项名称")
+        return plan
+    payload = {"ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]), "ch": int(chosen["option"])}
+    item: dict[str, Any] = {
+        "kind": "signSelect",
+        "index": int(prize["serverIndex"]),
+        "day": int(prize["day"]),
+        "desc": prize["desc"],
+        "label": f"签到第 {prize['day']} 天任选：{chosen['label']}",
+        "choice": choice_out,
+        "selectKind": chosen.get("kind"),
+        "raceId": int(chosen.get("raceId") or 0),
+        "option": int(chosen["option"]),
+        "petIndex": sign_pet_index(int(chosen.get("raceId") or 0)),
+        "request": {
+            "type": "xt", "ext": SIGN_EXT, "cmd": SIGN_CMD_BONUS,
+            "payload": payload, "withCi": False,
+        },
+    }
+    plan["target"] = item
+    plan["allowed"] = True
+    plan["needsWrite"] = True
+    return plan
+
+
+def make_plan(op: str, state: dict[str, Any], *, select_index: int | None = None,
+              select_choice: str | None = None, select_race: int | None = None,
+              select_option: int | None = None) -> dict[str, Any]:
     if op == "info":
         return {"op": "info", "allowed": True, "blockedReasons": [], "needsWrite": False}
     if op == "sign":
         return make_sign_plan(state["sign"])
     if op == "claim":
         return make_claim_plan(state["sign"], state["daily"])
+    if op == "select":
+        return make_select_plan(
+            state["sign"], index=select_index, choice=select_choice,
+            race=select_race, option=select_option,
+        )
     raise ValueError(f"未知 op：{op}")
+
+
+def guard_select_step(task_path: str, choice: str) -> str:
+    if not os.path.isfile(task_path):
+        raise RuntimeError(f"任务契约文件不存在：{task_path}")
+    guard = os.path.join(HERE, "aoqi-op-guard.py")
+    cmd = [sys.executable, guard, "step", "--task", task_path, "--surface", f"选TA：{choice}"]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip() or f"rc={proc.returncode}"
+        raise RuntimeError(f"任务契约 step 校验失败：{detail}")
+    return (proc.stdout or "").strip()
 
 
 def _classify_response(resp: Any, strict_one: bool = False) -> dict[str, Any]:
@@ -465,6 +731,24 @@ def verify_claim_item(state: dict[str, Any], item: dict[str, Any]) -> tuple[bool
             if int(prize["serverIndex"]) == idx:
                 return bool(prize["claimed"]), (None if prize["claimed"] is True else "回读签到奖励领取状态仍为未领")
         return False, f"回读缺少签到奖励 serverIndex={idx}"
+    if kind == "signSelect":
+        for prize in state["sign"]["prizes"]:
+            if int(prize["serverIndex"]) != idx:
+                continue
+            if prize.get("claimed") is not True:
+                return False, "回读签到奖励领取状态仍为未领"
+            select_kind = item.get("selectKind")
+            pet_index = item.get("petIndex")
+            if select_kind in ("PetOpen", "PetGain") and pet_index is not None and int(pet_index) >= 0:
+                pi = int(pet_index)
+                po = state["sign"].get("petOpen") or []
+                pg = state["sign"].get("petGet") or []
+                open_ok = pi < len(po) and bool(po[pi])
+                get_ok = pi < len(pg) and bool(pg[pi])
+                if not (open_ok or get_ok):
+                    return False, f"回读签到奖励已领但 po/pg 未显示目标精灵状态（petIndex={pi}）"
+            return True, None
+        return False, f"回读缺少签到奖励 serverIndex={idx}"
     return False, f"未知领取项类型：{kind}"
 
 
@@ -477,14 +761,22 @@ def item_still_claimable(state: dict[str, Any], item: dict[str, Any]) -> bool:
         return any(int(p["index"]) == idx and p["claimable"] for p in state["daily"]["weekPrizes"])
     if kind == "signFixed":
         return any(int(p["serverIndex"]) == idx and p["claimableFixed"] for p in state["sign"]["prizes"])
+    if kind == "signSelect":
+        return any(int(p["serverIndex"]) == idx and p["needsSelect"] for p in state["sign"]["prizes"])
     return False
 
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="每日签到与每日活跃奖励接口包装（只读预览；写操作须 --apply --user-said）")
-    ap.add_argument("--op", choices=["info", "sign", "claim"], default="info", help="info / sign / claim")
+    ap.add_argument("--op", choices=["info", "sign", "claim", "select"], default="info",
+                    help="info / sign / claim / select")
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
+    ap.add_argument("--select-task", help="签到自选任务契约 JSON（aoqi-op-guard.py 任务文件，放在仓库外）")
+    ap.add_argument("--select-index", type=int, help="签到任选奖励 serverIndex（即第 N 天奖励档位 1..10）")
+    ap.add_argument("--select-choice", help="运行契约 step 的界面选项名称（如「选TA：...」中的文字）")
+    ap.add_argument("--select-race", type=int, help="目标精灵 raceId（按官方选项表匹配 ch）")
+    ap.add_argument("--select-option", type=int, help="官方选项下标 ch（0..80/1，含材料补偿项）")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
@@ -502,6 +794,28 @@ def main(argv: list[str] | None = None) -> int:
     if args.apply and not str(args.user_said or "").strip():
         print("错误：--apply 必须提供用户明确指令原话 --user-said", file=sys.stderr)
         return 2
+    select_args = (args.select_index is not None or args.select_choice is not None
+                   or args.select_race is not None or args.select_option is not None
+                   or bool(args.select_task))
+    if args.op != "select" and select_args:
+        print("错误：--select-* 参数只能配合 --op select 使用", file=sys.stderr)
+        return 2
+    if args.op == "select":
+        if args.select_index is None and (args.select_choice or args.select_race is not None
+                                          or args.select_option is not None):
+            print("错误：指定 --select-choice/--select-race/--select-option 时必须同时提供 --select-index",
+                  file=sys.stderr)
+            return 2
+        if args.apply:
+            if args.select_index is None:
+                print("错误：--op select --apply 必须提供 --select-index", file=sys.stderr)
+                return 2
+            if not str(args.select_choice or "").strip():
+                print("错误：--op select --apply 必须提供 --select-choice（界面选项名）", file=sys.stderr)
+                return 2
+            if not str(args.select_task or "").strip() or not os.path.isfile(args.select_task):
+                print("错误：--op select --apply 必须提供存在的 --select-task 任务契约文件", file=sys.stderr)
+                return 2
 
     try:
         out_path = WRITE_UTILS.assert_outside_repo(args.out, label="结果 JSON", repo_root=REPO)
@@ -560,7 +874,10 @@ def main(argv: list[str] | None = None) -> int:
 
         state = read_state()
         result["stateBefore"] = summarize_state(state)
-        plan = make_plan(args.op, state)
+        plan = make_plan(
+            args.op, state, select_index=args.select_index, select_choice=args.select_choice,
+            select_race=args.select_race, select_option=args.select_option,
+        )
         result["plan"] = plan
 
         if args.op == "info":
@@ -575,11 +892,17 @@ def main(argv: list[str] | None = None) -> int:
                 "blockedReasons": plan.get("blockedReasons") or [],
                 "items": len(plan.get("items") or []),
                 "pendingSelect": plan.get("pendingSelect") or [],
+                "target": plan.get("target"),
+                "options": plan.get("options") or [],
             }
         elif not plan.get("allowed"):
             result["ok"] = True
             result["blocked"] = True
-            result["summary"] = {"blockedReasons": plan.get("blockedReasons") or []}
+            result["summary"] = {
+                "blockedReasons": plan.get("blockedReasons") or [],
+                "pendingSelect": plan.get("pendingSelect") or [],
+                "options": plan.get("options") or [],
+            }
         elif args.op == "sign":
             req = plan["request"]
             resp = send_xt(req)
@@ -613,6 +936,76 @@ def main(argv: list[str] | None = None) -> int:
                     if status["ambiguous"]:
                         result["verifiedByReadback"] = True
                         result["ambiguousConfirmedWrite"] += 1
+        elif args.op == "select":
+            target = plan.get("target")
+            current = read_state()
+            if not target or not item_still_claimable(current, target):
+                result["ok"] = True
+                result["blocked"] = True
+                result["summary"] = {
+                    "blockedReasons": ["写前重读确认目标签到任选奖励已不可领取"],
+                    "pendingSelect": plan.get("pendingSelect") or [],
+                }
+            else:
+                try:
+                    guard_select_step(args.select_task, target["choice"])
+                except Exception as exc:
+                    result["errors"].append(str(exc))
+                    result["ok"] = False
+                    target = None
+                if target is not None:
+                    req = target["request"]
+                    resp = send_xt(req)
+                    result["writes"].append({
+                        "kind": target["kind"], "index": target["index"], "day": target["day"],
+                        "label": target["label"], "choice": target["choice"],
+                        "request": req, "response": resp,
+                    })
+                    result["writeAttempted"] += 1
+                    status = _classify_response(resp)
+                    if status["ok"]:
+                        result["writeOk"] += 1
+                    elif status["ambiguous"]:
+                        result["ambiguousWrite"] += 1
+                    err = _response_error(resp)
+                    if err and not status["ambiguous"]:
+                        result["errors"].append(f"{target['label']} 领取失败：{err}")
+                        result["ok"] = False
+                    else:
+                        time.sleep(max(0, args.throttle_ms) / 1000.0)
+                        current = read_state()
+                        result["stateAfter"] = summarize_state(current)
+                        verified, verr = verify_claim_item(current, target)
+                        if not verified:
+                            prefix = "写响应不确定且" if status["ambiguous"] else ""
+                            result["errors"].append(
+                                f"{target['label']} {prefix}回读校验失败：{verr or '未知原因'}"
+                            )
+                            result["ok"] = False
+                        else:
+                            result["applied"] = True
+                            result["verified"] = True
+                            result["ok"] = True
+                            if status["ambiguous"]:
+                                result["verifiedByReadback"] = True
+                                result["ambiguousConfirmedWrite"] += 1
+                                result["writes"][-1]["verifiedByReadback"] = True
+                            remain = [p for p in plan.get("pendingSelect") or []
+                                      if int(p["serverIndex"]) != int(target["index"])]
+                            result["summary"] = {
+                                "appliedCount": 1,
+                                "applied": {
+                                    "day": target["day"], "serverIndex": target["index"],
+                                    "label": target["label"], "choice": target["choice"],
+                                    "option": target["option"], "kind": target["selectKind"],
+                                    "raceId": target["raceId"],
+                                },
+                                "pendingSelect": remain,
+                            }
+            if result.get("stateAfter") is None:
+                result["stateAfter"] = summarize_state(current)
+            if "verified" not in result or result["verified"] is None:
+                result["verified"] = False
         else:  # claim --apply
             items = list(plan.get("items") or [])
             if not items:
@@ -715,12 +1108,29 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {item['label']}")
         for reason in plan.get("blockedReasons") or []:
             print(f"  - 阻断：{reason}")
+    elif args.op == "select" and not args.apply:
+        plan = result["plan"]
+        pending = plan.get("pendingSelect") or []
+        print(f"签到自选预览：待选 {len(pending)} 项")
+        for p in pending:
+            print(f"  - 第 {p['day']} 天（bi {p['serverIndex']}）：{p['desc']}")
+        target = plan.get("target")
+        if target:
+            print(f"  目标：第 {target['day']} 天 {target['label']}，ch={target['option']}")
+        elif plan.get("options"):
+            print("  可选操作项：")
+            for opt in plan["options"]:
+                print(f"    ch={opt['option']} {opt['label']}")
+        for reason in plan.get("blockedReasons") or []:
+            print(f"  - 阻断：{reason}")
     elif args.apply:
         print(f"{args.op}：{'成功' if result.get('ok') else '失败'} verified={result.get('verified')} "
               f"applied={result.get('applied')}")
         summary = result.get("summary") or {}
         if summary.get("appliedCount") is not None:
             print(f"  已领取 {summary.get('appliedCount')} 项，任选待处理 {len(summary.get('pendingSelect') or [])} 项")
+        if summary.get("applied"):
+            print(f"  已选：{summary['applied'].get('label')}")
         for err in result.get("errors") or []:
             print(f"  - {err}")
     for err in result.get("errors") or []:

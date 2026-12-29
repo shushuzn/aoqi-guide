@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
 
 ### 账号与活动工具链
+- 回归/签到工具链补强：`scripts/aoqi-reback-exchange-apply.py` 执行中门禁或校验异常时保留已完成项 outcomes 并继续写后回读与缓存刷新，结果不再丢失；`scripts/aoqi-activity.py` 为回归每日任务输出按类型聚合的 `taskProgress`（当前进度/已领档位/可领档位/下一档需求与奖励），回归签到输出 `rewardDesc`、`claimableDetails` 与 `claimedDetails`；`scripts/aoqi-daily.py` 新增 `--op select` 签到任选自选奖励包装，按官方 `SignGetPrize` 配置生成 80 精灵选项+材料补偿及神运极品选项表，校验 `kind:select` 契约 `step` 后发送 `1019_1 {ai:5784, bi, ch}` 并回读 `bX.oo`/`po`/`pg`；`scripts/aoqi-eternalbattlefield.py` 修正 `--op info` 计划为只读 allowed，`claim-progress` 不确定写明确提示 ebf0 无进度已领核验字段且禁止自动重试；同步测试、索引与说明。
 - 回归兑换元数据与写包装按官方 simpleParams/evoType 修正：`scripts/aoqi-activity.py` 保留官方 `PetOpen`/`PetGain`/`Choice` 类型，`PetOpen` 中 `evoType=1/3` 标记 `directNew` 免前置、`evoType=2` 才要求已拥有前置；`scripts/aoqi-reback-exchange-plan.py` 按 `directNew` 标注新获得或进化；`scripts/aoqi-reback-exchange-apply.py` 新增 `--choice-race` 支持任选商品 `ch` 选项，PetOpen `directNew` 使用 `1022_1 {pi:-1, ch:0}` 并在兑换后进化/回读；`tests/test_aoqi_activity.py` 逐项对照官方配置校验分类，`tests/test_aoqi_reback_exchange_apply.py` 覆盖任选与直接新获得，账号操作与脚本索引同步说明。
 - `scripts/aoqi-reback-exchange-apply.py` 新增 `--star-trace-count N`：商品 `154` 对同一目标精灵按未点亮非专属星迹链依次生成多条兑换步骤并检查条数/限购/余额，单会话逐条发送并校验星迹链索引与回读；兑换完成门禁 surface 同步携带目标精灵名；补充对应单测与账号操作说明。
 - 回归兑换商店禁换皮肤碎片（163）：`scripts/aoqi-activity.py` 将其加入 `REBACK_EXCHANGE_FORBIDDEN_GOODS`，只读预览过滤、apply 端硬阻断；补充对应回归测试与账号操作说明。

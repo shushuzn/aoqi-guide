@@ -85,6 +85,8 @@ def test_parse_info_and_metadata():
 def test_plan_rules_and_payloads():
     mod = load_mod()
     state = mod.parse_info_response(make_raw())
+    info = mod.build_plan("info", state, campaign=24)
+    assert info["allowed"] is True and info["kind"] == "info"
     p = mod.build_plan("fight", state, campaign=24, big_level=0, sub_level=0)
     assert p["allowed"] is True and p["buff"] == 44
     assert p["request"]["cmd"] == "1008_20240705_ebf4"
@@ -158,7 +160,10 @@ def test_outcome_verification():
     cout = mod.evaluate_outcome("claim-progress", cplan, before, before, {"r": 1})
     assert cout["verified"] is True
     cfail = mod.evaluate_outcome("claim-progress", cplan, before, before, {"r": 0})
-    assert cfail["verified"] is False
+    assert cfail["verified"] is False and any("写请求失败" in x for x in cfail["errors"])
+    ctimeout = mod.evaluate_outcome("claim-progress", cplan, before, before, {"__timeout": True})
+    assert ctimeout["verified"] is False and ctimeout["verifiedByReadback"] is False
+    assert any("禁止自动重试" in x and "无法回读确认" in x for x in ctimeout["errors"])
 
 
 def test_cli_readonly_and_gates():
@@ -171,6 +176,7 @@ def test_cli_readonly_and_gates():
         assert r.returncode == 0, (r.stdout, r.stderr)
         data = json.load(open(out_path, encoding="utf-8"))
         assert data["ok"] is True and data["readOnly"] is True and data["writeAttempted"] == 0
+        assert data["plan"]["allowed"] is True and data["plan"]["kind"] == "info"
         assert data["stateBefore"]["nextFight"]["subLevelId"] == 326
 
         r2 = run_cli(["--op", "fight", "--big-level", "0", "--sub-level", "0",
