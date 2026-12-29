@@ -338,16 +338,24 @@ class Battle:
         # 敌方属性只来自关卡面板（含战斗日志推断并写入的字段）；未采集字段保留模型基础值，
         # 不再按官方推荐/满配模板叠加任何星神、星轨、元魂属性率或固定属性。
         enemy_panel = stage.get("enemy_panel") if isinstance(stage.get("enemy_panel"), dict) else {}
+        enemy_chance = stage.get("enemy_chance") if isinstance(stage.get("enemy_chance"), dict) else {}
         enemy_inference = stage.get("enemy_inference") if isinstance(stage.get("enemy_inference"), dict) else {}
         infer_units = enemy_inference.get("units") if isinstance(enemy_inference.get("units"), dict) else {}
         self.enemy_build = {}
         for u in self.by_side["B"]:
             panel_fields = sorted(k for k in (enemy_panel.get(u.sid) or {}) if k in u.st)
+            chance_spec = enemy_chance.get(u.sid) if isinstance(enemy_chance.get(u.sid), dict) else {}
+            for k, v in chance_spec.items():
+                try:
+                    u.chance[str(k)] = round(float(u.chance.get(str(k), 0.0)) + float(v), 6)
+                except (TypeError, ValueError):
+                    continue
             info = infer_units.get(u.sid) if isinstance(infer_units.get(u.sid), dict) else {}
             self.enemy_build[u.sid] = {
-                "status": info.get("status") or ("observed_panel" if panel_fields else "model_base"),
+                "status": info.get("status") or ("observed_panel" if (panel_fields or chance_spec) else "model_base"),
                 "source": info.get("source") or ("stage.enemy_panel" if panel_fields else "model_stat"),
                 "panel_fields": panel_fields,
+                "chance_fields": sorted(chance_spec),
                 "unmodeled": list(info.get("unmodeled") or []),
             }
         # 其他养成的非面板战斗效果；只改增减伤/概率配置，不改六维
@@ -2929,10 +2937,12 @@ class Battle:
                 add_f = float(add or 0)
                 for u in self.by_side["A"]:
                     for k in STAT_KEYS:
+                        if k == "speed":
+                            continue
                         u.st[k] += add_f
                     u.hp += add_f
                 applied = True
-                self._log(f"关卡规则生效：己阵全属性 +{add_f:,.0f}")
+                self._log(f"关卡规则生效：己阵全属性（不含速度） +{add_f:,.0f}")
         if applied:
             self._stage_rule_applied = True
 

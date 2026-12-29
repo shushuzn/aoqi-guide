@@ -92,7 +92,7 @@ sim/
 
 - 星神与其它养成口径：属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势与概率属性由 `sim/stargod.py` + `--stargod-file` 按官方等级表接入；
   星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，按 `--battle-seed` 固定种子掷骰；
-  元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维。敌方只采用 `enemy_panel` 与战斗日志推断写入的字段（`enemy_inference` 记录方法与样本数；致死伤害只写 `min_pa/min_ma` 攻击下界），未观测字段保留模型基础值并在
+  元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维。敌方只采用 `enemy_panel`/`enemy_chance` 与战斗日志推断写入的字段（`enemy_inference` 记录方法与样本数；致死伤害只写 `min_pa/min_ma` 攻击下界，命中/暴击/格挡按战报结果写 `enemy_chance` 下界），未观测字段保留模型基础值并在
   `enemy_build` 审计列出 `unmodeled`；不再按官方推荐/满配假设叠星神、星轨、元魂属性；星神命中/闪避概率属性按灵初规则派生抵抗之力/强化之力并计入单位 flag，星轨/元魂面板外属性行中明示的 `抵抗之力+N`/`强化之力+N` 由 `aoqi-sim-profile.py` 写入 `astrolabe.json`/`yuanhun.json` 并经 `effects.json.flags` 汇总（用于 `unless_flag`/`flag_cost` 检查）；无属性特殊触发文本、天煞孤星、源兽/天赋双星等缺精确数值的效果未纳入模拟
 
 

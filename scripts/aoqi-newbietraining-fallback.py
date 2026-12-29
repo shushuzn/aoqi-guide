@@ -1075,6 +1075,37 @@ def _numeric_stat_panel(path: str | None) -> dict[str, dict[str, float]]:
     return out
 
 
+def build_own_chance_map(
+    effects: dict[str, Any] | None,
+    stargods: dict[str, Any] | None,
+    affix_id: int | None = 0,
+) -> dict[str, dict[str, float]]:
+    """按引擎口径汇总己方星神/效果/百变阵的 chance，用于从战报结果反推敌方概率下界。"""
+    if SIM_DIR not in sys.path:
+        sys.path.insert(0, SIM_DIR)
+    from affix import get_affix  # type: ignore
+    from stargod import star_god_effects  # type: ignore
+
+    out: dict[str, dict[str, float]] = {}
+    for sid in set(effects or {}) | set(stargods or {}):
+        ch: dict[str, float] = {}
+        sg = star_god_effects((stargods or {}).get(sid))
+        for k, v in (sg.get("chance") or {}).items():
+            ch[str(k)] = round(ch.get(str(k), 0.0) + float(v), 6)
+        eff = (effects or {}).get(sid) if isinstance((effects or {}).get(sid), dict) else {}
+        for k, v in (eff.get("chance") or {}).items():
+            try:
+                ch[str(k)] = round(ch.get(str(k), 0.0) + float(v), 6)
+            except (TypeError, ValueError):
+                continue
+        affix = get_affix(affix_id)
+        for k, v in (affix.get("chance") or {}).items():
+            ch[str(k)] = round(ch.get(str(k), 0.0) + float(v), 6)
+        if ch:
+            out[str(sid)] = ch
+    return out
+
+
 def infer_enemy_build_from_battle_log(
     stage: dict[str, Any],
     log_obs: dict[str, Any],
@@ -1082,6 +1113,7 @@ def infer_enemy_build_from_battle_log(
     log_br: dict[str, Any] | None,
     own_panel_file: str | None = None,
     allow_single_sample: bool = False,
+    own_chance: dict[str, dict[str, float]] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """从服务端战斗日志反推敌方有效面板，替代官方推荐/满配假设。
 
@@ -1148,7 +1180,7 @@ def infer_enemy_build_from_battle_log(
             continue
         own_by_id[u["teamPetId"]] = {
             "sid": str(sid), "model": md, "attr": md.get("attr") or "",
-            "stats": panel,
+            "stats": panel, "chance": (own_chance or {}).get(str(sid)) or {},
         }
 
     def skill_spec(model: dict[str, Any], si: Any) -> dict[str, Any] | None:
@@ -1177,6 +1209,7 @@ def infer_enemy_build_from_battle_log(
     lower_samples: dict[str, dict[str, list[float]]] = {}
     outcomes: dict[str, dict[str, dict[str, int]]] = {}
     rejected: dict[str, dict[str, int]] = {}
+    chance_bounds: dict[str, dict[str, float]] = {}
     attacker_bonus_by_sid: dict[str, tuple[float, list[str]]] = {}
 
     def _valid_value(value: float) -> bool:
@@ -1236,6 +1269,15 @@ def infer_enemy_build_from_battle_log(
                         out_row["crits"] += 1
                     if target.get("isbl"):
                         out_row["blocks"] += 1
+                    own_ch = attacker["chance"]
+                    if not target.get("iscr") and own_ch.get("crit_rate"):
+                        need = round(float(own_ch["crit_rate"]) + 0.01, 4)
+                        row = chance_bounds.setdefault(sid, {})
+                        row["anti_crit_rate"] = max(float(row.get("anti_crit_rate", 0.0)), need)
+                    if target.get("isbl") and own_ch.get("pierce_rate"):
+                        need = round(float(own_ch["pierce_rate"]) + 0.01, 4)
+                        row = chance_bounds.setdefault(sid, {})
+                        row["block_rate"] = max(float(row.get("block_rate", 0.0)), need)
                     dmg, lethal = damage_of(target)
                     if dmg <= 0.0 or lethal:
                         # 己方击杀敌方属于伤害截断，不能反推敌方防御
@@ -1281,6 +1323,15 @@ def infer_enemy_build_from_battle_log(
                         out_row["crits"] += 1
                     if target.get("isbl"):
                         out_row["blocks"] += 1
+                    def_ch = defender["chance"]
+                    if def_ch.get("dodge_rate"):
+                        need = round(float(def_ch["dodge_rate"]) + 0.01, 4)
+                        row = chance_bounds.setdefault(sid, {})
+                        row["hit_rate"] = max(float(row.get("hit_rate", 0.0)), need)
+                    if target.get("iscr") and def_ch.get("anti_crit_rate"):
+                        need = round(float(def_ch["anti_crit_rate"]) + 0.01, 4)
+                        row = chance_bounds.setdefault(sid, {})
+                        row["crit_rate"] = max(float(row.get("crit_rate", 0.0)), need)
                     dmg, lethal = damage_of(target)
                     if dmg <= 0.0:
                         continue
@@ -1378,6 +1429,26 @@ def infer_enemy_build_from_battle_log(
                     "sampleCount": len(vals),
                     "source": "server_br 致死伤害反推攻击力下界",
                 })
+        out_row = outcomes.get(sid) or {}
+        chance_row = chance_bounds.get(sid) or {}
+        if chance_row:
+            target_chance = out.setdefault("enemy_chance", {}).setdefault(sid, {})
+            for key, value in sorted(chance_row.items()):
+                rounded = round(float(value), 4)
+                fields[f"chance.{key}"] = {
+                    "value": rounded,
+                    "samples": sum(int((out_row.get(side) or {}).get("hits", 0)) for side in ("dealt", "taken")),
+                    "method": "battle_log_outcome_lower_bound",
+                    "adopted": True,
+                    "lowerBound": True,
+                }
+                if target_chance.get(key) != rounded:
+                    diffs.append({
+                        "sid": sid, "field": f"enemy_chance.{key}", "value": rounded,
+                        "source": "server_br 命中/暴击/格挡结果下界",
+                    })
+                    target_chance[key] = rounded
+            adopted_any = True
         if "life" in panel:
             fields["life"] = {
                 "value": panel.get("life"), "samples": 1,
@@ -1403,16 +1474,23 @@ def infer_enemy_build_from_battle_log(
                     unmodeled.append(f"{stat}: 战斗日志伤害反推有效样本不足（n={n}）")
             else:
                 unmodeled.append(f"{stat}: 未观测到可反推数据，保留模型基础值")
-        out_row = outcomes.get(sid) or {}
-        if out_row:
+        if chance_row:
+            rest = sorted(set(("hit_rate", "dodge_rate", "crit_rate", "anti_crit_rate",
+                               "pierce_rate", "block_rate")) - set(chance_row))
             unmodeled.append(
-                "概率属性（暴击/格挡/命中/闪避/破击）未换算：日志样本 "
+                "概率属性精确值未知；按日志命中/暴击/格挡结果写入下界 "
+                + ", ".join(f"{k}={round(float(v), 4)}" for k, v in sorted(chance_row.items()))
+                + (f"；其余未观测概率保留模型基础值：{','.join(rest)}" if rest else "")
+            )
+        elif out_row:
+            unmodeled.append(
+                "概率属性（暴击/格挡/命中/闪避/破击）未取得可反推样本：日志样本 "
                 + ", ".join(f"{k} hits={v.get('hits', 0)}, crits={v.get('crits', 0)}, blocks={v.get('blocks', 0)}, misses={v.get('misses', 0)}"
                             for k, v in sorted(out_row.items()))
                 + "，受技能必暴/必格挡/必中影响，不能与养成概率分离"
             )
         else:
-            unmodeled.append("概率属性（暴击/格挡/命中/闪避/破击）未换算：无有效出手/受击样本")
+            unmodeled.append("概率属性（暴击/格挡/命中/闪避/破击）未取得可反推样本：无有效出手/受击样本")
         fa = (first_actions.get(1) or {}).get(team_pet_id)
         fields_note = "battle_log_damage_inversion"
         status = ("battle_log_inferred" if (adopted_any or any(
@@ -1446,7 +1524,7 @@ def infer_enemy_build_from_battle_log(
         "schema": "aoqi-enemy-inference/1",
         "source": "battle_log",
         "battleId": log_obs.get("battleId"),
-        "formula": "raw = max(0, atk - def) * mult + 0.05 * atk; 反推前按属性克制/暴击/格挡修正",
+        "formula": "raw = max(0, atk - def) * mult + 0.05 * atk; 反推前按属性克制/暴击/格挡修正; 概率字段按日志结果反推下界",
         "units": inference_units,
     }
     if diffs:

@@ -84,6 +84,7 @@ test:
 		tests/test_sim_models_a.py \
 		tests/test_sim_models_b.py \
 		tests/test_sim_models_c.py \
+		tests/test_sim_all_attr.py \
 		tests/test_sim_confirm.py \
 		tests/test_sim_replay_gate.py \
 		tests/test_sim_search.py

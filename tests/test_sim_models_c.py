@@ -984,9 +984,9 @@ def main() -> int:
     ag = [u for u in b.units if u.sid == "319314"][0]
     foe = [u for u in b.units if u.sid == "319150"][0]
     b._fire("battle_start", hj)
-    check("灼灼此夜·黄金: 英雄技全属性+25000/生命+50000/+25%/-20%，自身受伤-45%",
+    check("灼灼此夜·黄金: 英雄技四维+25000(不含速度)/生命+50000/+25%/-20%，自身受伤-45%",
           abs(ag.st["pa"] - (sp["319314"]["stats"]["pa"] + 25000)) < 1
-          and abs(ag.st["speed"] - (sp["319314"]["stats"]["speed"] + 25000)) < 1
+          and abs(ag.st["speed"] - sp["319314"]["stats"]["speed"]) < 1
           and abs(hj.st["life"] - (sp["318786"]["stats"]["life"] + 50000)) < 1
           and abs(ag.mod_sum("dealt", 1) - 0.25) < 1e-6
           and abs(hj.mod_sum("taken", 1) + 0.65) < 1e-6,

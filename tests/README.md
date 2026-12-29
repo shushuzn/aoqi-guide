@@ -98,6 +98,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_sim_models_a.py` | sim 精灵模型回归 A（批次 1-8） |
 | `tests/test_sim_models_b.py` | sim 精灵模型回归 B（批次 9-19） |
 | `tests/test_sim_models_c.py` | sim 精灵模型回归 C（批次 20 及后续） |
+| `tests/test_sim_all_attr.py` | sim「全属性」不含速度与 `enemy_chance` 注入回归 |
 | `tests/test_sim_replay_gate.py` | 服务端战报回放门禁：初始气势、契约复生、契约配对注入与进场生命、主行动序列核对 |
 | `tests/test_sim_search.py` | sim 星神、星轨/星盘与联携配置搜索 |
 

@@ -1580,9 +1580,22 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
         calibrated, enemy_obs, units)
     panel_file = args.panel_file if args.panel_file and os.path.isfile(args.panel_file) else None
     if panel_file:
+        profile_dir = args.sim_profile_dir or os.path.join(os.path.dirname(panel_file), "aoqi-sim-profile")
+        profile_data: dict[str, Any] = {}
+        for name, fname in (("effects", "effects.json"), ("stargods", "stargods.json")):
+            path = os.path.join(profile_dir, fname)
+            if os.path.isfile(path):
+                try:
+                    profile_data[name] = json.load(open(path, encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    profile_data[name] = {}
+        own_chance = fb.build_own_chance_map(profile_data.get("effects"), profile_data.get("stargods"),
+                                             affix_id=args.affix)
+        if args.affix is not None:
+            calibrated["own_affix"] = int(args.affix)
         calibrated, d3 = fb.infer_enemy_build_from_battle_log(
             calibrated, enemy_obs, own_obs, br, own_panel_file=panel_file,
-            allow_single_sample=True)
+            allow_single_sample=True, own_chance=own_chance)
     else:
         d3 = []
     if cal_contracts:

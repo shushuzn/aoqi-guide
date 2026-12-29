@@ -7,7 +7,7 @@
 1. 一只精灵一份 `sim/models/<sid>.json`，完整读该精灵整段技能原文后手工翻译，禁止自动翻译或只正则抽取片段；不要拆分文件偷工减料。
 2. 模型包含 `stats`、`normal`、`super`、`triggers`、`skills` 原文与 `notes`。`notes` 明确写已建模与未建模项（未建模不能默默省略）。
 3. 敌方模型同样按关卡原文逐项校准；关卡专属玩法通过 `modes`、`own_flags`/`enemy_flags`、`enemy_panel` 表达，不在引擎里写死某一关阵容。敌方不设满配假设，只采用 `enemy_panel` 已采集字段与战斗日志推断写入的字段（`enemy_inference` 记录生命/攻防反推方法与样本数），
-   未观测字段保留模型基础值；未按官方推荐生成星神/星轨/元魂配置，采用字段与 `unmodeled` 缺口在 `enemy_build` 审计。
+   战报命中/暴击/格挡结果按结果下界写入 `enemy_chance`（`battle_log_outcome_lower_bound`），未观测字段保留模型基础值；未按官方推荐生成星神/星轨/元魂配置，采用字段与 `unmodeled` 缺口在 `enemy_build` 审计。
 4. 新增或修改模型后执行：
    ```bash
    python3 scripts/export_modeled.py

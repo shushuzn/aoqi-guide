@@ -286,6 +286,63 @@ def test_infer_enemy_single_sample_opt_in():
     print("  ok  单样本伤害反推默认关闭，显式开启后采纳并标 method")
 
 
+def test_enemy_chance_lower_bounds_from_battle_log():
+    """按战报命中/暴击/格挡结果反推敌方概率下界并写入 enemy_chance。"""
+    mod = load_mod()
+    sys_path = os.path.join(ROOT, "sim")
+    import sys
+    if sys_path not in sys.path:
+        sys.path.insert(0, sys_path)
+    own_sid, enemy_sid = "318910", "6809"
+    own_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{own_sid}.json"), encoding="utf-8"))
+    enemy_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{enemy_sid}.json"), encoding="utf-8"))
+    own_panel = {own_sid: {"life": 1000000, "pa": 1000000, "pd": 500000,
+                           "ma": 100000, "md": 500000, "speed": 100}}
+    fd, panel_path = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    with open(panel_path, "w", encoding="utf-8") as f:
+        json.dump(own_panel, f)
+    own_skill = 106510
+    enemy_skill = 106809
+    br = {
+        "bi": 9003, "win": 1,
+        "or": {"team": [
+            {"players": [{"cts": [{
+                "id": 1, "raceId": 6510, "name": own_model["name"], "attr": "26",
+                "maxHp": 1000000, "hp": 1000000, "vigour": 130, "x": 0, "y": 0}]}]},
+            {"players": [{"cts": [{
+                "id": 2, "raceId": 6809, "name": enemy_model["name"], "attr": "23",
+                "maxHp": 2000000, "hp": 2000000, "vigour": 100, "x": 0, "y": 0}]}]},
+        ]},
+        "fr": [{"rl": [
+            {"cti": 0, "cci": 1, "si": own_skill,
+             "trl": [{"tti": 1, "tci": 2, "ishit": True, "isIm": False,
+                      "iscr": False, "isbl": True, "tn": {"att_hps": "-100000", "ahp": 1900000}}]},
+            {"cti": 1, "cci": 2, "si": enemy_skill,
+             "trl": [{"tti": 0, "tci": 1, "ishit": True, "isIm": False,
+                      "iscr": True, "isbl": False, "tn": {"att_hps": "-100000", "ahp": 900000}}]},
+        ]} for _ in range(3)],
+    }
+    obs = mod.extract_enemy_observations(br)
+    own_obs = mod.extract_own_observations(br)
+    own_chance = {own_sid: {"dodge_rate": 0.5, "anti_crit_rate": 0.7,
+                            "crit_rate": 0.8, "pierce_rate": 0.9}}
+    stage = {"enemy": [{"cell": 0, "sid": enemy_sid, "raceId": 6809}],
+             "enemy_panel": {enemy_sid: {"life": 2000000}}}
+    out, diffs = mod.infer_enemy_build_from_battle_log(
+        stage, obs, own_obs, br, panel_path, own_chance=own_chance)
+    os.unlink(panel_path)
+    ch = out["enemy_chance"][enemy_sid]
+    assert abs(ch["hit_rate"] - 0.51) < 1e-6, ch
+    assert abs(ch["crit_rate"] - 0.71) < 1e-6, ch
+    assert abs(ch["anti_crit_rate"] - 0.81) < 1e-6, ch
+    assert abs(ch["block_rate"] - 0.91) < 1e-6, ch
+    fields = out["enemy_inference"]["units"][enemy_sid]["fields"]
+    assert fields["chance.hit_rate"]["lowerBound"] is True
+    assert any(d["field"] == "enemy_chance.hit_rate" for d in diffs)
+    print("  ok  战报结果反推敌方概率下界并写入 enemy_chance 审计")
+
+
 def test_lethal_damage_infers_attack_lower_bound_and_opening():
     """敌方击杀己方的伤害只反推攻击力下界；进场前变身写入 opening/model_gaps。"""
     mod = load_mod()
@@ -590,6 +647,7 @@ def main():
     test_name_map_prefers_non_enemy_and_opening_super_flag()
     test_calibrate_existing_stage_and_validation()
     test_battle_log_enemy_build_inference()
+    test_enemy_chance_lower_bounds_from_battle_log()
     test_lethal_damage_infers_attack_lower_bound_and_opening()
     test_lethal_damage_infers_attack_lower_bound_deducts_dealt_bonus()
     test_log_only_enemy_pose_when_enemy_team_missing()
