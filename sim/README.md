@@ -45,7 +45,7 @@ sim/
 - `confirm.py --replay-file <回放结果>`：带 `calibratedFrom` 的校准关卡必须附带回放结果且 `ok=true`、战报来源一致；另做敌方双攻 1.5x/2.0x 敏感性复测，任一档不过或存在 `model_gaps` 均不得 `confirmed`。
 - 模型可声明 `model_assumptions`（占位倍率/近似项）；`confirm.py` 会汇总上阵模型及其 `transform` 可达目标模型的假设并输出 `model_assumptions`。若占位模型实际出手（`assumption_uses` 非空），自动升级为 `model_gaps`（`model_assumption_exercised`）阻断 `confirmed`，避免静默按占位倍率确认。
 - 候选池仅包含 `bag=pack` 的背包精灵；仓库（`bag=vip`）精灵需先取回背包并重新扫描。
-- `solve.py --battle-seeds ... --seed-jobs N` 与 `confirm.py --battle-seeds ... --jobs N` 支持多 seed 复评/并行确认；回归测试统一放在顶层 `tests/`。
+- `solve.py --battle-seeds ... --seed-jobs N` 与 `confirm.py --battle-seeds ... --jobs N` 支持多 seed 复评/并行确认；`solve.py` 搜索排序把「占位模型实际出手」作为劣后条件，`seed_sweep` 聚合输出 `cleanCount`/`assumptionCount`，任一复评 seed 触发占位模型则判 `incomplete_model`；`aoqi-lingchuwen.py prepare` 默认按 `--battle-seeds 1,2,3 --seed-top-k 1` 对最终方案多种子复评，并按全种子无假设优先挑选候选；回归测试统一放在顶层 `tests/`。
 
 ## 模型文件怎么读
 
@@ -85,7 +85,7 @@ sim/
 - 星神与其它养成口径：属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势与概率属性由 `sim/stargod.py` + `--stargod-file` 按官方等级表接入；
   星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，按 `--battle-seed` 固定种子掷骰；
   元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维。敌方只采用 `enemy_panel` 与战斗日志推断写入的字段（`enemy_inference` 记录方法与样本数；致死伤害只写 `min_pa/min_ma` 攻击下界），未观测字段保留模型基础值并在
-  `enemy_build` 审计列出 `unmodeled`；不再按官方推荐/满配假设叠星神、星轨、元魂属性；抵抗/强化之力、无属性特殊触发文本、天煞孤星、源兽/天赋双星等缺精确数值的效果未纳入模拟
+  `enemy_build` 审计列出 `unmodeled`；不再按官方推荐/满配假设叠星神、星轨、元魂属性；星神命中/闪避概率属性按灵初规则派生抵抗之力/强化之力并计入单位 flag，星轨/元魂面板外属性行中明示的 `抵抗之力+N`/`强化之力+N` 由 `aoqi-sim-profile.py` 写入 `astrolabe.json`/`yuanhun.json` 并经 `effects.json.flags` 汇总（用于 `unless_flag`/`flag_cost` 检查）；无属性特殊触发文本、天煞孤星、源兽/天赋双星等缺精确数值的效果未纳入模拟
 
 
 ## 加一只新精灵 / 新关卡

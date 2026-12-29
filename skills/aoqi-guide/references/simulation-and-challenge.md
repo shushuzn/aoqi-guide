@@ -46,7 +46,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
     --lineup-file /tmp/lineups.json --out /tmp/confirm.json
 #    若 solve 输出带星神/星轨搜索方案：加 --stargod-file ... --stargod-plan-file /tmp/wanhua1.json
 #    星轨方案另需 --astrolabe-file ../aoqi-sim-profile/astrolabe.json --effects-file ../aoqi-sim-profile/effects.json --astrolabe-plan-file /tmp/wanhua1.json
-#    多 seed 复评可在 solve 加 --battle-seeds 1,2,3 --seed-top-k 3（结果写仓库外）
+#    多 seed 复评可在 solve 加 --battle-seeds 1,2,3 --seed-top-k 3（结果写仓库外）；prepare/confirm 同样支持 --battle-seeds（prepare 默认 1,2,3，结果写仓库外）
 ```
 
 - `aoqi-own-panels.json` 是 `{sid: {life, pa, pd, ma, md, speed}}` 映射，来自 `aoqi-owned.json` 的 `pets[].panel`，按 sid 合并保留未复刷的旧面板；缺哪些就用
@@ -57,7 +57,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
   自动传入同目录 `aoqi-sim-profile` 的星神/星轨/元魂/效果档案（缺失或早于拥有清单时写入 `simProfile.warnings`，不阻断），
   读取账号拥有清单的合法契约配对，并行跑普通阵与各配对（`--pool-top` 预筛，`--solve-jobs` 控制并发；按关卡/面板/候选池/拥有清单/养成档案/模拟器哈希写入 `--cache-dir` 缓存，`--no-solve-cache` 强制重算）并比较模拟结果，再对选中阵型跑 `sim/confirm.py`；
   候选池缺少实际六维面板时默认明确阻断并给出 `aoqi-refresh.py --need panels --panel-sids ...` 命令（`--refresh-missing-panels` 可自动定点刷新后再求解，`--allow-panel-fallback` 才允许回退图鉴基础值）；
-  `confirm` 结果透出 `model_assumptions`（阵容经 `transform` 可达模型的占位/近似项）与 `model_assumption_uses`，占位模型实际出手时按 `model_gaps` 阻断 `confirmed`；
+  `confirm` 结果透出 `model_assumptions`（阵容经 `transform` 可达模型的占位/近似项）与 `model_assumption_uses`，占位模型实际出手时按 `model_gaps` 阻断 `confirmed`，`solve` 对任一复评 seed 触发占位模型判 `incomplete_model` 且排序时规避假设出手；星神命中/闪避派生 `抵抗之力`/`强化之力`，`aoqi-sim-profile.py` 导出 `astrolabe/yuanhun/effects` 的 `flags` 供 `unless_flag`/`flag_cost` 使用（如星绛变身被 264 点抵抗之力抵消）；
   输出 `formationPreview.ps`（模拟格位与游戏 9 槽一一对应，`cell = 槽位 - 1`）与写阵/挑战下一步命令；`attemptPolicy` 写明每日 3 次胜场上限与
   同阵一次获胜即停，不套用通用同阵至少刷 10 次规则；需要连续推进时用单命令闭环 `python3 scripts/aoqi-lingchuwen-loop.py`（默认只读预览，`--apply --user-said` 才写阵/挑战）。
 - 战斗失败后可运行 `python3 scripts/aoqi-lingchuwen.py --op calibrate --stage <N> --fight-file <fight输出>`：

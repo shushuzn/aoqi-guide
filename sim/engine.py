@@ -311,6 +311,8 @@ class Battle:
                 for fname, fv in spec.items():
                     u.flags[fname] = int(fv)
         # 星神：开局气势/概率属性按官方等级表接入；己方六维已在面板里，不重复加属性。
+        # 灵初 2.0 口径：增加命中率的星神同时等额增加[抵抗之力]，增加闪避率的星神等额增加[强化之力]。
+        derived_flags: dict[str, dict[str, int]] = {}
         for u in self.by_side["A"]:
             entries = (stage.get("own_stargod") or {}).get(u.sid)
             if entries:
@@ -319,6 +321,11 @@ class Battle:
                     u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
                 for k, v in (sg.get("chance") or {}).items():
                     u.chance[k] = round(float(u.chance.get(k, 0.0)) + float(v), 6)
+                sg_flags = derived_flags.setdefault(u.sid, {})
+                if sg["chance"].get("hit_rate"):
+                    sg_flags["抵抗之力"] = int(round(float(sg["chance"]["hit_rate"]) * 100))
+                if sg["chance"].get("dodge_rate"):
+                    sg_flags["强化之力"] = int(round(float(sg["chance"]["dodge_rate"]) * 100))
         # 敌方属性只来自关卡面板（含战斗日志推断并写入的字段）；未采集字段保留模型基础值，
         # 不再按官方推荐/满配模板叠加任何星神、星轨、元魂属性率或固定属性。
         enemy_panel = stage.get("enemy_panel") if isinstance(stage.get("enemy_panel"), dict) else {}
@@ -347,6 +354,17 @@ class Battle:
                     u.chance[str(k)] = round(float(u.chance.get(str(k), 0.0)) + float(v), 6)
                 except (TypeError, ValueError):
                     continue
+            # 星轨/元魂等养成档案中已明示的[抵抗之力]/[强化之力]（非由 chance 反推，避免重复计算）。
+            flag_add = dict(derived_flags.get(u.sid) or {})
+            for fname, fv in (eff.get("flags") or {}).items():
+                if fname in ("抵抗之力", "强化之力"):
+                    try:
+                        flag_add[fname] = flag_add.get(fname, 0) + int(fv)
+                    except (TypeError, ValueError):
+                        continue
+            for fname, fv in flag_add.items():
+                if fv:
+                    u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
         # 服务端战斗日志观测到的进场实际气势（优先于星神/flag 近似，按需只在关卡草稿/校准中写入）
         for side, key in (("A", "own_initial_vigour"), ("B", "enemy_initial_vigour")):
             vmap = stage.get(key) if isinstance(stage.get(key), dict) else {}
@@ -2966,6 +2984,8 @@ class Battle:
             res["survive_a"] = alive_a   # 破阵成功时每存活1只己方获得1点[龙之力]
             res["heart"] = self.heart
         res["damage_dealt_a"] = round(self.damage_dealt["A"], 1)
+        if self.assumption_uses:
+            res["model_assumption_uses"] = list(self.assumption_uses)
         return res
 
     def score(self) -> dict:

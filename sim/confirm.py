@@ -820,6 +820,8 @@ def main(argv=None) -> int:
                          "clearedAll": cleared,
                          "surviveMin": survive,
                          "surviveBySeed": {str(x["seed"]): x["survive_a"] for x in per_stage},
+                         "assumptionBySeed": {str(x["seed"]): len(x.get("assumptionUses") or []) for x in per_stage},
+                         "assumptionCount": sum(len(x.get("assumptionUses") or []) for x in per_stage),
                          "results": per_stage,
                      },
                      "star_gods": lineup_stargod_config(lineup, stage_sg),

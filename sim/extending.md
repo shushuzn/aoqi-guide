@@ -32,15 +32,15 @@
      `clearedCount/winCount/clearedAll/surviveMin/surviveBySeed/results`；fork 进程池通过 initializer 每个 worker 只传一次共享上下文（`solve.py` 含
      `rules/stage/enemy/policy/max_rounds/星神与星轨搜索空间/候选方案`，
    `confirm.py` 含 `rules/panels/flags/max_rounds/policy` 与各关 `stage/lineup/stargods/effects`），任务列表只携带候选索引或关卡 sid 与 seed，顺序与非 fork 路径仍在任务内传完整参数），`results[].seed_sweep` 记录每个
-     seed 摘要与 `aggregate`（胜场/均分/最低分/平均伤害/稳健键），按 `winCount > scoreMin > scoreMean > damageMean > -heartMean` 排序；
-   启用复评后只有全部复评 seed 都同时满足胜利与存活门槛才判 `solved`，部分 seed 达标或仅获胜但存活不足会在 `verdict_note` 明确标注；`solve.py` 的存活门槛与 `confirm.py` 对齐：默认取关卡 `rule.pass_survive_num`
+     seed 摘要与 `aggregate`（胜场/无假设场次 `cleanCount`/占位假设次数 `assumptionCount`/均分/最低分/平均伤害/稳健键），按 `winCount > cleanCount > -assumptionCount > scoreMin > scoreMean > damageMean > -heartMean` 排序；
+   单结果或多种子复评只要占位模型实际出手（`model_assumption_uses` 非空）即判 `solution_found=false`、`verdict="incomplete_model"`，不再算 solved；全部复评 seed 同时满足胜利与存活门槛且无占位模型出手才判 `solved`，部分 seed 达标或仅获胜但存活不足会在 `verdict_note` 明确标注；`solve.py` 的存活门槛与 `confirm.py` 对齐：默认取关卡 `rule.pass_survive_num`
      （累计[龙之力]类关卡单关求解也按该累计门槛判定，不会把单关获胜直接判 solved），可用 `--threshold N` 覆盖、`0` 只看胜负，输出 `survive_threshold`/`threshold_source`。
    元魂等阶/专属 jobId/jobLevel 绑定账号与精灵，当前保持固定输入（结果中 `yuanhunSearch.mode=fixed`），不宣称跨系统联合全局最优；星轨/星神的非概率文本、六维属性变化与未点亮星迹写入审计、不臆造。
 6. 防重复计算口径：`--panel-file` 的实际六维是唯一属性来源（已包含等级、天赋、星神、星轮、源兽、元魂、专精、装备的属性加成），任何代码不得再叠加子系统属性；面板之外只接入有明确来源的效果：`sim/stargod.py` 按官方等级表接入开局气势（气吞山河/气贯星河 8 级 +80，按神攻 150、其余 100 判定第 1
    回合超杀）与概率属性（暴击/防暴/命中/闪避/破击/格挡）；敌方只采用 `enemy_panel` 与战斗日志推断出的有效属性并输出 `enemy_build` 审计（采用字段、来源、样本数与 `unmodeled` 缺口），
    不按官方推荐/满配假设生成星神+星轨+元魂，也不按三系统属性率补齐未采集面板；`--astrolabe-file` / `--yuanhun-file` 结合官方 `astrolabeconfig.json` / `petbadgeconfig.json` 解析选中星迹与元魂等阶（`jobLevel`）里的暴击/防暴/命中/闪避/破击/
      格挡，汇总到 `effects.json.chance` 并挂到单位，模拟时按 `--battle-seed` 固定种子掷骰（默认 1；
-   暴击/防暴、闪避/命中、格挡/破击差额截断 [0,1]；同种子可复现；显式暴击蓄力必暴不受防暴率抵扣；结果记录 `seed`/`chance_rolls`）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；抵抗/强化之力、特殊触发文本、
+   暴击/防暴、闪避/命中、格挡/破击差额截断 [0,1]；同种子可复现；显式暴击蓄力必暴不受防暴率抵扣；结果记录 `seed`/`chance_rolls`）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；星神命中/闪避属性按灵初规则派生 `抵抗之力`/`强化之力` 并写入单位 flags，星轨/元魂属性行中的 `抵抗之力+N`/`强化之力+N` 由 `extract_flag_points()` 提取到 `astrolabe.json.flags`/`yuanhun.json.flags` 并经 `effects.json.flags` 汇总（与 `own_flags` 取最大，用于 `unless_flag`/`flag_cost`）；特殊触发文本、
      天煞孤星及无精确数值的星神（如诛敌不息）保留配置/审计记录但不臆造。
 7. 改完运行 `make check`（lint、compile、js-check、data-check、hygiene、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
 
@@ -50,4 +50,4 @@
 - `sim/replay_gate.py` 将开场缺口写入 `checks.openingActions` 并计入 `ok`；`confirm.py` 对带 `calibratedFrom` 的关卡要求 `--replay-file` 且回放 `ok=true`、`battleLog` 与校准来源一致，并运行 `enemy_attack_sensitivity`（1.5x/2.0x 敌方双攻）复测。
 - `confirm.py` 的 `verdict` 在 `rule_gaps` 之外新增 `model_gaps`/回放未通过/敏感性风险分支，退出码仍为 `0/3/2/1`；候选池校验与 `valid_summon_pairs()` 只接受 `pack_sids`（背包）精灵。
 - 引擎 `op=transform` 替换目标 `sid` 模型（技能/属性）并保留原六维与生命，持续 1 次出手后还原，支持 `unless_flag`/`flag_cost`；`transform_only: true` 的模板模型禁止直接上阵；`op=copy_buffs` 复制目标正面 `mod`（`dealt>0` / `taken<0`）给自身，不改动目标，flag 类资源需在模型 notes 说明未建模。
-- 模型 `model_assumptions` 声明占位/近似项；`confirm.py` 汇总上阵与 `transform` 可达模型的假设，并在占位模型实际出手时写入 `model_assumption_uses` 与 `model_gaps`（`model_assumption_exercised`）阻断 `confirmed`。
+- 模型 `model_assumptions` 声明占位/近似项；`engine.Battle.score()` 输出非空 `model_assumption_uses`；`confirm.py` 汇总上阵与 `transform` 可达模型的假设，并在占位模型实际出手时写入 `model_assumption_uses` 与 `model_gaps`（`model_assumption_exercised`）阻断 `confirmed`；`solve.py` 的 `search_key` 优先无假设方案，`seed_sweep` 输出 `assumptionBySeed`/`assumptionCount`；`aoqi-lingchuwen.py prepare` 透出 `seedSweep`/`cleanCount`/`assumptionCount`/`verdictNote`/`modelAssumptionUses`，默认多种子复评 `--battle-seeds 1,2,3`，全部候选因占位模型无法确认时返回 `incomplete_model` 错误。

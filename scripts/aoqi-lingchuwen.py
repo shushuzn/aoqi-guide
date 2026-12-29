@@ -456,6 +456,7 @@ def solve_rank_key(entry: dict[str, Any]):
     res = entry.get("res") or {}
     return (
         1 if entry.get("solution_found") else 0,
+        1 if int(entry.get("cleanCount") or 0) == int(entry.get("seedCount") or 0) else 0,
         1 if res.get("winner") == "A" else 0,
         int(res.get("alive_a") or 0),
         float(res.get("a_hp_frac") or 0),
@@ -463,6 +464,18 @@ def solve_rank_key(entry: dict[str, Any]):
         float(res.get("damage_dealt_a") or 0),
         float(res.get("score") or 0),
     )
+
+
+def parse_prepare_battle_seeds(args) -> list[int]:
+    """解析 prepare 的多种子复评列表；默认 1,2,3，非法输入直接报错。"""
+    raw = str(getattr(args, "battle_seeds", "") or "1,2,3")
+    try:
+        seeds = [int(x.strip()) for x in raw.split(",") if x.strip()]
+    except ValueError:
+        raise RuntimeError(f"--battle-seeds 需要逗号分隔的整数种子，例如 1,2,3：{raw!r}")
+    if not seeds:
+        raise RuntimeError("--battle-seeds 至少需要一个整数种子")
+    return seeds
 
 
 def choose_best_solve_candidate(candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -603,6 +616,8 @@ def prepare_solve_cache_key(args, stage_obj: dict, profile: dict, pair: dict | N
                     for k in ("stargods", "astrolabe", "yuanhun", "effects")},
         "poolTop": int(args.pool_top),
         "restarts": int(args.restarts),
+        "battleSeeds": parse_prepare_battle_seeds(args),
+        "seedTopK": int(getattr(args, "seed_top_k", 1) or 1),
         "summonPair": (f"{pair['owner']}:{pair['contract']}" if pair else None),
         "solver": _sim_solver_digest(),
     }
@@ -763,12 +778,16 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         profile.setdefault("warnings", []).append(
             f"已按 --allow-panel-fallback 允许 {len(panel_missing)} 只缺面板候选回退图鉴基础值")
     pairs = valid_summon_pairs(owned_info, pool, models_dir)
+    battle_seeds = parse_prepare_battle_seeds(args)
+    seed_top_k = max(1, int(getattr(args, "seed_top_k", 1) or 1))
     work_dir = tempfile.mkdtemp(prefix="aoqi-lingchuwen-prepare-")
     base_cmd = [
         sys.executable, os.path.join(REPO, "sim", "solve.py"),
         "--own-file", args.own_file, "--panel-file", args.panel_file,
         "--owned-file", args.owned_file, "--pool-top", str(int(args.pool_top)),
         "--restarts", str(int(args.restarts)), "--slots", str(stage_slots), "--quiet",
+        "--battle-seeds", ",".join(str(x) for x in battle_seeds),
+        "--seed-top-k", str(seed_top_k),
     ] + profile_flags
     if args.stage_file:
         base_cmd += ["--stage-file", stage_file]
@@ -822,9 +841,12 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
             return entry
         results = payload.get("results") or []
         first = results[0] if results else {}
+        seed_sweep = first.get("seed_sweep") if isinstance(first.get("seed_sweep"), dict) else {}
+        aggregate = seed_sweep.get("aggregate") if isinstance(seed_sweep.get("aggregate"), dict) else {}
         entry.update({
             "solutionFound": bool(payload.get("solution_found")),
             "verdict": payload.get("verdict"),
+            "verdictNote": payload.get("verdict_note"),
             "lineup": first.get("state") or [],
             "res": first.get("res"),
             "poolSize": len(payload.get("pool") or []),
@@ -832,6 +854,15 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
             "summonPair": payload.get("summon_pair"),
             "poolTop": payload.get("pool_top"),
             "poolBeforeTop": payload.get("pool_before_top"),
+            "seedSweep": aggregate,
+            "seedCount": int(aggregate.get("count") or len(seed_sweep.get("seeds") or []) or 0),
+            "cleanCount": int(aggregate.get("cleanCount") or 0),
+            "assumptionCount": int(aggregate.get("assumptionCount") or 0),
+            "modelAssumptionUses": [
+                {"seed": p.get("seed"), **(u or {})}
+                for p in (seed_sweep.get("perSeed") or [])
+                for u in (p.get("model_assumption_uses") or [])
+            ],
         })
         return entry
 
@@ -854,6 +885,10 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "res": ({k: (c.get("res") or {}).get(k) for k in
                  ("winner", "alive_a", "alive_b", "rounds", "a_hp_frac", "damage_dealt_a", "score")}
                 if c.get("res") else None),
+        "seedSweep": c.get("seedSweep"),
+        "cleanCount": c.get("cleanCount"),
+        "assumptionCount": c.get("assumptionCount"),
+        "verdictNote": c.get("verdictNote"),
         "error": c.get("error"),
         "solveFile": c.get("solveFile"),
         "cacheHit": c.get("cacheHit"),
@@ -883,6 +918,10 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     }
     result["prepare"] = prepare
     if chosen is None or not chosen.get("solutionFound"):
+        assumption_bound = [c for c in candidates if c.get("verdict") == "incomplete_model"]
+        if assumption_bound:
+            names = ", ".join(c.get("mode") or "?" for c in assumption_bound)
+            raise RuntimeError(f"候选在多种子复评中触发占位模型（incomplete_model）：{names}")
         raise RuntimeError("所有候选（普通阵与契约配对）均未找到可行解")
     prepare["chosen"] = {
         "mode": chosen.get("mode"),
@@ -895,7 +934,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "pairCandidates": len(pairs),
         "pairFound": sum(1 for c in candidates[1:] if c.get("solutionFound")),
         "chosenMode": chosen.get("mode"),
-        "selectionOrder": "solutionFound > winner==A > alive_a > a_hp_frac > -rounds > damage_dealt_a > score",
+        "battleSeeds": battle_seeds,
+        "selectionOrder": "solutionFound > cleanAllSeeds > winner==A > alive_a > a_hp_frac > -rounds > damage_dealt_a > score",
     }
 
     lineup_obj = {stage_id: [[int(c), str(s)] for c, s in chosen["lineup"]]}
@@ -914,6 +954,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         confirm_cmd += ["--stages", stage_name]
     if getattr(args, "replay_file", ""):
         confirm_cmd += ["--replay-file", args.replay_file]
+    confirm_cmd += ["--battle-seeds", ",".join(str(x) for x in battle_seeds),
+                    "--jobs", str(min(max(1, int(args.solve_jobs or 4)), len(battle_seeds)))]
     if chosen.get("summonPair"):
         confirm_cmd += ["--slots", str(stage_slots),
                         "--summon-pair", f"{chosen['summonPair']['owner']}:{chosen['summonPair']['contract']}"]
@@ -1168,6 +1210,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--sim-profile-dir", default="", help="账号养成档案目录（默认取 panel-file 同目录下的 aoqi-sim-profile）")
     ap.add_argument("--pool-top", type=int, default=20, help="prepare 求解候选池按战力预筛前 N 只（默认 20）")
     ap.add_argument("--restarts", type=int, default=8, help="prepare 传给 solve.py 的重启次数（默认 8）")
+    ap.add_argument("--battle-seeds", default="1,2,3",
+                    help="prepare 多种子复评种子（逗号分隔，默认 1,2,3；求解与确认共用）")
+    ap.add_argument("--seed-top-k", type=int, default=1,
+                    help="prepare 传给 solve.py 的 --seed-top-k（默认 1）")
     ap.add_argument("--solve-timeout", type=int, default=180, help="prepare 单次求解/确认子进程超时秒数（默认 180）")
     ap.add_argument("--solve-jobs", type=int, default=4, help="prepare 并行求解普通阵/各契约配对的进程数（默认 4）")
     ap.add_argument("--cache-dir", default="", help="prepare 求解缓存目录（默认 panel-file 同目录 aoqi-lingchuwen-solve-cache，必须仓库外）")

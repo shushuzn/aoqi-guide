@@ -252,6 +252,7 @@ def test_export_profile_with_astrolabe_and_yuanhun():
         eff = json.load(open(os.path.join(out_dir, "effects.json"), encoding="utf-8"))["1"]
         assert eff["mods"] == [["dealt", 0.05]], eff
         assert eff["chance"] == {"crit_rate": 0.6}, eff  # 星迹 45% + 元魂等阶 15%，不含生命率/六维
+        assert eff["flags"] == {"抵抗之力": 76}, eff  # 元魂等阶明示的抵抗之力原值导出为 flag
         astro = json.load(open(os.path.join(out_dir, "astrolabe.json"), encoding="utf-8"))["1"]
         assert len(astro["selected"]) == 2 and astro["chance"] == {"crit_rate": 0.45}, astro
         assert [c["defineId"] for c in astro["candidates"]] == [70, 94], astro["candidates"]

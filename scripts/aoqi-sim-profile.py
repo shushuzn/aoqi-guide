@@ -6,14 +6,15 @@
 - stargods.json   {sid: [{index, defineId, name, quality, level, starGodType, ...}]}  星神槽位
 - astrolabe.json  {sid: {raw, breakthrough, twinkleCount, selected: [...], chance: {...}}}  星轨（天迹星轮）选中星迹
 - yuanhun.json    {sid: {slots: [{jobId, jobName, jobLevel, effectDesc, chance, ...}], chance: {...}}}  元魂等阶
-- effects.json    {sid: {"mods": [...], "chance": {...}, "sources": [...]}}  面板之外已确认的战斗效果
+- effects.json    {sid: {"mods": [...], "chance": {...}, "flags": {...}, "sources": [...]}}  面板之外已确认的战斗效果
 - meta.json       来源快照时间、导出数量、各养成系统的防重复计算口径
 
 防重复计算口径：
 - 六维属性只读 ``panels.json``（实际 battleProperty 已聚合等级/天赋/星神/星轮/源兽/元魂/专精/装备）；
 - 星轮选中星迹与元魂等阶里的暴击/防暴/命中/闪避/破击/格挡属于面板外概率属性，
   汇总到 ``effects.json.chance``；生命率/攻防/速度等仍跳过，不重复叠；
-- 星轮/元魂等阶里的抵抗之力、强化之力与特殊触发文本暂不硬猜，写入审计字段。
+- 星轮/元魂等阶里的抵抗之力、强化之力按官方属性串原值汇总到 ``effects.json.flags``；
+  特殊触发文本暂不硬猜，写入审计字段。
 
 只读本地快照与官方公开配置，不连接游戏、不写账号、不写入仓库。
 用法::
@@ -327,6 +328,20 @@ def _astrolabe_define_view(define: dict) -> dict:
     }
 
 
+_FLAG_PROPS = ("抵抗之力", "强化之力")
+
+
+def extract_flag_points(lines) -> dict[str, int]:
+    """从面板外属性串（如 ``抵抗之力+60``）中提取可加和的引擎初始 flag。"""
+    out: dict[str, int] = {}
+    for line in lines or []:
+        m = re.match(r"^\s*(抵抗之力|强化之力)\+\s*([0-9]+)\s*$", str(line))
+        if not m:
+            continue
+        out[m.group(1)] = out.get(m.group(1), 0) + int(m.group(2))
+    return out
+
+
 def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
                     raw_meta: dict[str, dict] | None = None,
                     keep_sids: set[str] | None = None, sid_of=None) -> tuple[dict, dict]:
@@ -393,12 +408,15 @@ def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
                 candidates.append(view)
         selected = []
         chance: dict[str, float] = {}
+        flags: dict[str, int] = {}
         for sl in twinkled:
             view = build_view(sl)
             if view is None:
                 continue
             for k, v in view["chance"].items():
                 chance[k] = round(chance.get(k, 0.0) + v, 6)
+            for k, v in extract_flag_points(view.get("unmodeled")).items():
+                flags[k] = flags.get(k, 0) + v
             selected.append(view)
         if not raw and not selected:
             continue
@@ -424,6 +442,7 @@ def load_astrolabe(state: dict, config_map: dict[int, dict] | None,
             "selected": selected,
             "candidates": candidates,
             "chance": chance,
+            "flags": flags,
         }
         out[sid] = entry
         if selected:
@@ -465,6 +484,7 @@ def load_yuanhun_grades(state: dict, badge_map: dict[int, dict] | None,
             continue
         slots = []
         pet_chance: dict[str, float] = {}
+        pet_flags: dict[str, int] = {}
         for sl in in_slots:
             jid = _as_int(sl.get("jobId"))
             lvl = _as_int(sl.get("jobLevel"))
@@ -494,6 +514,8 @@ def load_yuanhun_grades(state: dict, badge_map: dict[int, dict] | None,
                         audit["unmodeledProps"].append(line)
             for k, v in chance.items():
                 pet_chance[k] = round(pet_chance.get(k, 0.0) + v, 6)
+            for k, v in extract_flag_points(unmodeled).items():
+                pet_flags[k] = pet_flags.get(k, 0) + v
             slots.append({
                 "jobId": jid,
                 "jobName": job.get("name") or "",
@@ -506,7 +528,8 @@ def load_yuanhun_grades(state: dict, badge_map: dict[int, dict] | None,
             })
         if not slots:
             continue
-        out[sid] = {"raw": yh.get("raw") or "", "slots": slots, "chance": pet_chance}
+        out[sid] = {"raw": yh.get("raw") or "", "slots": slots, "chance": pet_chance,
+                    "flags": pet_flags}
         audit["petsWithGrades"] += 1
         audit["gradeSlots"] += len(slots)
     return out, audit
@@ -621,6 +644,15 @@ def _merge_chance(effects: dict, sid: str, chance: dict[str, float], source: dic
     eff.setdefault("sources", []).append(source)
 
 
+def _merge_flags(effects: dict, sid: str, flags: dict[str, int]) -> None:
+    if not flags:
+        return
+    eff = effects.setdefault(sid, {"mods": [], "sources": []})
+    cur = eff.setdefault("flags", {})
+    for k, v in flags.items():
+        cur[k] = int(cur.get(k, 0)) + int(v)
+
+
 def export_profile(state_path: str, stargod_path: str | None, out_dir: str,
                    eras: list[str] | None = None,
                    astrolabe_config: dict[int, dict] | None = None,
@@ -654,6 +686,7 @@ def export_profile(state_path: str, stargod_path: str | None, out_dir: str,
                 "selected": [{"defineId": t.get("defineId"), "name": t.get("name")} for t in a.get("selected") or []],
                 "chance": a["chance"],
             })
+        _merge_flags(effects, sid, a.get("flags") or {})
     for sid, y in yuanhun.items():
         if y.get("chance"):
             _merge_chance(effects, sid, y["chance"], {
@@ -663,6 +696,7 @@ def export_profile(state_path: str, stargod_path: str | None, out_dir: str,
                           for sl in y.get("slots") or [] if sl.get("chance")],
                 "chance": y["chance"],
             })
+        _merge_flags(effects, sid, y.get("flags") or {})
     # 按 sid 稳定排序，便于复现
     effects = {k: effects[k] for k in sorted(effects, key=lambda x: (len(x), x))}
 
@@ -716,14 +750,16 @@ def export_profile(state_path: str, stargod_path: str | None, out_dir: str,
                 "yuanhun": [
                     "已激活专属的伤害+% / 减伤+%（effects.json.mods）",
                     "元魂等阶（jobLevel）的面板外概率属性：暴击/防暴/命中/闪避/破击/格挡（effects.json.chance，yuanhun.json）",
+                    "元魂等阶明示的抵抗之力/强化之力（effects.json.flags，yuanhun.json）",
                 ],
                 "astrolabe": [
                     "天迹星轮选中星迹的面板外概率属性：暴击/防暴/命中/闪避/破击/格挡（effects.json.chance，astrolabe.json）",
+                    "星轨选中星迹明示的抵抗之力/强化之力（effects.json.flags，astrolabe.json）",
                 ],
             },
             "nonPanelUnmodeled": [
                 "模型技能原文里尚未手工建模的概率触发（当前 chance 覆盖星轨/元魂等阶/星神等面板外养成概率属性）",
-                "星轮/元魂等阶里的抵抗之力、强化之力与特殊触发文本（当前账号配置未出现可用的确定数值触发）",
+                "星轮/元魂等阶里的特殊触发文本（无确定数值时保持未建模）",
                 "天煞孤星等需要逐回合气势状态的特殊星神",
                 "未取得精确数值的星神（如诛敌不息）",
                 "未接入的设备/专精/装备特殊效果（当前账号为空或快照无描述）",

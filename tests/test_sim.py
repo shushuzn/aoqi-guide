@@ -510,16 +510,28 @@ def main() -> int:
           len(copied) == 2 and len(tgt_c.mods) == before_t
           and not any(m[0] == "dealt" and m[1] == -0.3 for m in att_c.mods),
           f"att_mods={att_c.mods} tgt_mods={tgt_c.mods}")
-    # model_assumptions 在实际出手时记录；未出手不记录
+    # 灵初 2.0 命中率/闪避率养成转抵抗之力/强化之力（profile flags 按原值累加）
+    bres = Battle(rules, {
+        "own_stargod": {"318910": [{"name": "命中注定", "level": 8}, {"name": "神隐", "level": 8}]},
+        "own_effects": {"318910": {"flags": {"抵抗之力": 60, "强化之力": 50}}},
+    }, [(0, "318910")], [(4, "321760")], max_rounds=1)
+    ares = [u for u in bres.by_side["A"] if u.sid == "318910"][0]
+    check("命中/闪避星神与效果 flags 汇总为抵抗之力/强化之力",
+          ares.flags.get("抵抗之力") == 124 and ares.flags.get("强化之力") == 98,
+          f"flags={ares.flags}")
+    # model_assumptions 在实际出手时记录；未出手不记录；score() 透出该记录
     rules["spirits"]["318910"]["model_assumptions"] = ["测试占位倍率"]
     try:
         bass = Battle(rules, {}, [(0, "318910")], [(4, "321760")], max_rounds=1)
         for u in bass.units:
             tank(u)
-        bass.run()
-        check("model_assumptions 实际出手写入 assumption_uses",
+        bass_res = bass.score()
+        check("model_assumptions 实际出手写入 assumption_uses 与 score()",
               any(x.get("modelSid") == "318910" and x.get("assumptions") == ["测试占位倍率"]
-                  for x in bass.assumption_uses), str(bass.assumption_uses))
+                  for x in bass.assumption_uses)
+              and any(x.get("modelSid") == "318910"
+                      for x in bass_res.get("model_assumption_uses") or []),
+              str(bass_res.get("model_assumption_uses")))
     finally:
         rules["spirits"]["318910"].pop("model_assumptions", None)
     # all 模式 A 先手边界

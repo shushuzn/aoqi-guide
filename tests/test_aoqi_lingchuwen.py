@@ -331,6 +331,49 @@ def test_prepare_panel_gap_gate_and_solve_cache_key():
         print("  ok  prepare 缺实际面板明确阻断并给刷新命令；求解缓存键随输入变化")
 
 
+def test_prepare_multiseed_ranking_and_cache():
+    """prepare 多种子：默认种子列表/非法拒绝，无占位模型候选优先，缓存键随种子变化。"""
+    mod = load_mod()
+    import argparse
+    class Args:
+        pass
+    a = Args()
+    assert mod.parse_prepare_battle_seeds(a) == [1, 2, 3]
+    a.battle_seeds = "2,4"
+    assert mod.parse_prepare_battle_seeds(a) == [2, 4]
+    a.battle_seeds = "1,x"
+    raised = ""
+    try:
+        mod.parse_prepare_battle_seeds(a)
+    except RuntimeError as exc:
+        raised = str(exc)
+    assert "--battle-seeds" in raised, raised
+
+    clean = {"solution_found": True, "seedCount": 3, "cleanCount": 3, "assumptionCount": 0,
+             "res": {"winner": "A", "alive_a": 6, "a_hp_frac": 1.0, "rounds": 1}}
+    dirty = {"solution_found": False, "seedCount": 3, "cleanCount": 2, "assumptionCount": 1,
+             "verdict": "incomplete_model",
+             "res": {"winner": "A", "alive_a": 7, "a_hp_frac": 1.0, "rounds": 1}}
+    chosen = mod.choose_best_solve_candidate([dirty, clean])
+    assert chosen is clean and chosen.get("cleanCount") == 3
+
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "x")
+        json.dump({}, open(p, "w", encoding="utf-8"))
+        stage_obj = {"id": "wen1", "enemy": [], "rule": {}}
+        profile = {"files": {k: p for k in ("stargods", "astrolabe", "yuanhun", "effects")}}
+        base = argparse.Namespace(own_file=p, panel_file=p, owned_file=p, pool_top=20,
+                                  restarts=8, battle_seeds="1,2,3", seed_top_k=1)
+        k1 = mod.prepare_solve_cache_key(base, stage_obj, profile, None)
+        base.battle_seeds = "1,2,3,4"
+        k2 = mod.prepare_solve_cache_key(base, stage_obj, profile, None)
+        assert k1 != k2
+        base.battle_seeds = "1,2,3"
+        base.seed_top_k = 2
+        assert mod.prepare_solve_cache_key(base, stage_obj, profile, None) != k1
+    print("  ok  prepare 多种子参数/解析/候选排序/缓存键")
+
+
 def test_calibrate_cli_from_write_response_br():
     mod = load_mod()
     own_sid, enemy_sid = "318910", "6809"

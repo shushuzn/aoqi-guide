@@ -185,13 +185,22 @@ def short_name(rules: dict, sid: str) -> str:
     return rules["spirits"][sid]["name"].split("·")[-1]
 
 
+def _assumption_count(res: dict | None) -> int:
+    return len((res or {}).get("model_assumption_uses") or [])
+
+
 def search_key(res: dict) -> tuple:
-    """搜索排序键：不只看最终分，还在同分平台上用「造成伤害 / 压低心象」继续爬。
+    """搜索排序键：胜负优先，其次避开占位模型出手，再看分数与伤害。
 
     万化唯心的敌阵灵盾会把 ``b_hp_frac`` 顶回 1.0，导致大量阵型同为 -100 分；
     只看 score 的爬山会被卡死在平台期，连「首回合能打掉对面多少血」都分辨不出来。
+    占位模型实际出手会被 confirm 判为 ``model_assumption_exercised``，因此同胜负下
+    优先选择未触发 ``model_assumptions`` 的阵型，避免搜索只给出必然被确认门禁拦截的候选。
     """
-    return (res.get("score", 0.0), res.get("damage_dealt_a", 0.0), -res.get("heart", 0))
+    uses = _assumption_count(res)
+    return (1 if res.get("winner") == "A" else 0,
+            1 if uses == 0 else 0, -uses,
+            res.get("score", 0.0), res.get("damage_dealt_a", 0.0), -res.get("heart", 0))
 
 
 # ---------------------------------------------------------------------------
@@ -1507,7 +1516,7 @@ def main(argv=None):
                 "enabled": bool(battle_seeds),
                 "seeds": battle_seeds,
                 "topK": int(args.seed_top_k) if battle_seeds else None,
-                "ranking": "winCount > scoreMin > scoreMean > damageMean > -heartMean" if battle_seeds else None,
+                "ranking": "winCount > cleanCount > -assumptionCount > scoreMin > scoreMean > damageMean > -heartMean" if battle_seeds else None,
             },
             "results": out_results,
         }
@@ -1520,6 +1529,7 @@ def main(argv=None):
 
 
 def _seed_res_summary(res: dict) -> dict:
+    uses = list(res.get("model_assumption_uses") or [])
     return {
         "winner": res.get("winner"),
         "score": res.get("score"),
@@ -1531,6 +1541,8 @@ def _seed_res_summary(res: dict) -> dict:
         "damage_dealt_a": res.get("damage_dealt_a"),
         "a_hp_frac": res.get("a_hp_frac"),
         "b_hp_frac": res.get("b_hp_frac"),
+        "assumptionCount": len(uses),
+        "model_assumption_uses": uses,
     }
 
 
@@ -1539,6 +1551,9 @@ def summarize_seed_sweep(seeds: list[int], per_seed: list[dict]) -> dict:
     damages = [float(p.get("damage_dealt_a") or 0.0) for p in per_seed]
     hearts = [float(p.get("heart") or 0.0) for p in per_seed]
     wins = sum(1 for p in per_seed if p.get("winner") == "A")
+    assumption_counts = [int(p.get("assumptionCount", _assumption_count(p))) for p in per_seed]
+    assumption_count = sum(assumption_counts)
+    clean_count = sum(1 for c in assumption_counts if c == 0)
     score_mean = round(sum(scores) / len(scores), 6) if scores else 0.0
     damage_mean = round(sum(damages) / len(damages), 6) if damages else 0.0
     heart_mean = round(sum(hearts) / len(hearts), 6) if hearts else 0.0
@@ -1547,12 +1562,15 @@ def summarize_seed_sweep(seeds: list[int], per_seed: list[dict]) -> dict:
     aggregate = {
         "count": len(per_seed),
         "winCount": wins,
+        "cleanCount": clean_count,
+        "assumptionCount": assumption_count,
         "scoreMean": score_mean,
         "scoreMin": score_min,
         "scoreMax": score_max,
         "damageMean": damage_mean,
         "heartMean": heart_mean,
-        "robustKey": [wins, score_min, score_mean, damage_mean, -heart_mean],
+        "robustKey": [wins, clean_count, -assumption_count, score_min, score_mean,
+                      damage_mean, -heart_mean],
     }
     return {"seeds": list(seeds), "perSeed": per_seed, "aggregate": aggregate}
 
@@ -1561,13 +1579,17 @@ def robust_search_key(r: dict) -> tuple:
     sweep = r.get("seed_sweep")
     if isinstance(sweep, dict):
         agg = sweep.get("aggregate") or {}
-        return (int(agg.get("winCount") or 0), float(agg.get("scoreMin") or 0.0),
+        return (int(agg.get("winCount") or 0), int(agg.get("cleanCount") or 0),
+                -int(agg.get("assumptionCount") or 0),
+                float(agg.get("scoreMin") or 0.0),
                 float(agg.get("scoreMean") or 0.0), float(agg.get("damageMean") or 0.0),
                 -float(agg.get("heartMean") or 0.0))
     res = r.get("res") or {}
     score = float(res.get("score") or 0.0)
-    return (1 if res.get("winner") == "A" else 0, score, score,
-            float(res.get("damage_dealt_a") or 0.0), -float(res.get("heart") or 0.0))
+    uses = _assumption_count(res)
+    return (1 if res.get("winner") == "A" else 0, 1 if uses == 0 else 0, -uses,
+            score, score, float(res.get("damage_dealt_a") or 0.0),
+            -float(res.get("heart") or 0.0))
 
 
 def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
@@ -1668,6 +1690,14 @@ def unmodeled_rule_verdict(stage: dict) -> dict | None:
     }
 
 
+def _sweep_assumptions(sw: dict) -> int:
+    agg = sw.get("aggregate") or {}
+    if "assumptionCount" in agg:
+        return int(agg.get("assumptionCount") or 0)
+    per_seed = sw.get("perSeed") or []
+    return sum(int(p.get("assumptionCount", _assumption_count(p))) for p in per_seed)
+
+
 def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
     """汇总搜索是否找到满足关卡胜利条件（及可选存活门槛）的布阵。
 
@@ -1677,19 +1707,25 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
     胜负与存活门槛才记为 solved，部分达标会明确标注为未稳健达标。
     threshold>0 时（如累计[龙之力]类关卡的 pass_survive_num），要求
     ``winner == "A"`` 且 ``survive_a >= threshold``，与 confirm 口径对齐。
+    任何复评或候选实际触发了 ``model_assumptions``（占位倍率等），都不能
+    判 solved，而返回 ``incomplete_model``，与 confirm 的 model_gaps 门禁对齐。
     """
     threshold = max(0, int(threshold or 0))
     threshold_note = f"且存活达到门槛 {threshold}" if threshold > 0 else ""
     swept = [r for r in results if isinstance(r.get("seed_sweep"), dict)]
     if swept:
         robust = []
+        assumption_bound = []
         partial = []
         any_win_below_threshold = False
         for r in swept:
             sw = r["seed_sweep"]
             qualified, wins, total = _seed_sweep_qualified(sw, threshold)
             if total > 0 and qualified == total:
-                robust.append(r)
+                if _sweep_assumptions(sw) == 0:
+                    robust.append(r)
+                else:
+                    assumption_bound.append(r)
             elif qualified > 0:
                 partial.append(r)
             elif wins > 0 and threshold > 0:
@@ -1698,7 +1734,15 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
             return {
                 "solution_found": True,
                 "verdict": "solved",
-                "note": f"至少一个候选方案在复评的全部 battle seed 下满足胜利条件{threshold_note}。",
+                "note": f"至少一个候选方案在复评的全部 battle seed 下满足胜利条件{threshold_note}，且全程未触发占位模型。",
+            }
+        if assumption_bound:
+            return {
+                "solution_found": False,
+                "verdict": "incomplete_model",
+                "note": ("存在在复评的全部 seed 下过关的布阵，但实际触发了模型占位假设"
+                         "（model_assumption_uses），按 confirm 门禁不能当作已确认；"
+                         "需补齐该模型或换用不触发假设的布阵。"),
             }
         if partial:
             return {
@@ -1721,13 +1765,23 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
                      "可能是模型/候选池/敌方日志推断口径下本身无解，也可能是启发式搜索未覆盖，"
                      "不能直接当作已证明无解，也不能发挑战。"),
         }
-    qualified_results = [r for r in results
-                         if _result_qualifies(r.get("res") or {}, threshold)]
-    if qualified_results:
+    qualified_all = [r for r in results
+                     if _result_qualifies(r.get("res") or {}, threshold)]
+    qualified_clean = [r for r in qualified_all
+                       if _assumption_count(r.get("res")) == 0]
+    if qualified_clean:
         return {
             "solution_found": True,
             "verdict": "solved",
-            "note": f"至少找到一个在本轮模拟中满足胜利条件{threshold_note}的布阵。",
+            "note": f"至少找到一个在本轮模拟中满足胜利条件{threshold_note}、且未触发占位模型的布阵。",
+        }
+    if qualified_all:
+        return {
+            "solution_found": False,
+            "verdict": "incomplete_model",
+            "note": ("存在满足胜利条件的布阵，但实际触发了模型占位假设"
+                     "（model_assumption_uses），按 confirm 门禁不能当作已确认；"
+                     "需补齐该模型或换用不触发假设的布阵。"),
         }
     any_winner = any((r.get("res") or {}).get("winner") == "A" for r in results)
     if any_winner and threshold > 0:
@@ -1743,7 +1797,6 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
         "note": ("本轮搜索未找到满足胜利条件的布阵；可能是当前模型/候选池/敌方日志推断口径下"
                  "本身无解，也可能是启发式搜索未覆盖，不能直接当作已证明无解，也不能发挑战。"),
     }
-
 
 def fmt(r: dict) -> str:
     w = {"A": "胜", "B": "负", "draw": "平"}[r["winner"]]

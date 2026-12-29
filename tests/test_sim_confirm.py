@@ -604,11 +604,12 @@ def test_seed_sweep():
           agg["count"] == 2 and agg["winCount"] == 1
           and agg["scoreMean"] == 10.0 and agg["scoreMin"] == 0.0
           and agg["scoreMax"] == 20.0 and agg["damageMean"] == 750.0
-          and agg["robustKey"] == [1, 0.0, 10.0, 750.0, 1.5],
+          and agg["cleanCount"] == 2 and agg["assumptionCount"] == 0
+          and agg["robustKey"] == [1, 2, 0, 0.0, 10.0, 750.0, 1.5],
           str(agg))
     r_partial = {"res": per[0], "seed_sweep": sw}
     check("多 seed 复评: 部分 seed 可胜不判 solved",
-          robust_search_key(r_partial) == (1, 0.0, 10.0, 750.0, 1.5)
+          robust_search_key(r_partial) == (1, 2, 0, 0.0, 10.0, 750.0, 1.5)
           and solution_verdict([r_partial])["solution_found"] is False
           and "未在全部" in solution_verdict([r_partial])["note"],
           str(solution_verdict([r_partial])))
@@ -627,6 +628,28 @@ def test_seed_sweep():
     check("多 seed 复评: 按稳健键排序（全胜优先于部分胜）",
           robust_search_key(r_good) > robust_search_key(r_bad),
           f"{robust_search_key(r_good)} vs {robust_search_key(r_bad)}")
+    # 占位模型出手：单结果/多种子都不得判 solved，且无假设方案排序更高
+    clean_res = {"winner": "A", "score": 100.0, "damage_dealt_a": 10.0}
+    dirty_res = {"winner": "A", "score": 100.0, "damage_dealt_a": 10.0,
+                 "model_assumption_uses": [{"modelSid": "713", "kind": "super", "round": 1}]}
+    v_dirty = solution_verdict([{"res": dirty_res}])
+    check("模型假设: 单结果触发占位模型返回 incomplete_model 而非 solved",
+          v_dirty["solution_found"] is False and v_dirty["verdict"] == "incomplete_model"
+          and "占位" in v_dirty["note"], str(v_dirty))
+    sw_dirty = summarize_seed_sweep([1, 2], [
+        {"seed": 1, **clean_res}, {"seed": 2, **dirty_res, "assumptionCount": 1}])
+    v_sw_dirty = solution_verdict([{"res": clean_res, "seed_sweep": sw_dirty}])
+    check("模型假设: 多种子任一 seed 触发占位模型返回 incomplete_model",
+          sw_dirty["aggregate"]["cleanCount"] == 1 and sw_dirty["aggregate"]["assumptionCount"] == 1
+          and v_sw_dirty["solution_found"] is False and v_sw_dirty["verdict"] == "incomplete_model",
+          str((sw_dirty["aggregate"], v_sw_dirty)))
+    sw_clean = summarize_seed_sweep([1, 2], [
+        {"seed": 1, **clean_res}, {"seed": 2, **clean_res}])
+    check("模型假设: 无占位模型方案优先于触发占位模型方案",
+          robust_search_key({"res": clean_res, "seed_sweep": sw_clean})
+          > robust_search_key({"res": clean_res, "seed_sweep": sw_dirty}),
+          f"{robust_search_key({'res': clean_res, 'seed_sweep': sw_clean})} vs "
+          f"{robust_search_key({'res': clean_res, 'seed_sweep': sw_dirty})}")
 
     astro, effects = _astro_test_data()
     with tempfile.TemporaryDirectory() as td:
