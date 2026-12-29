@@ -467,3 +467,43 @@
 .ow-rec-mini-tag.is-warn { background: #fef3c7; color: #92400e; }
 [data-theme="dark"] .ow-rec-prereq.is-warn { color: #fbbf24; }
 [data-theme="dark"] .ow-rec-mini-tag.is-warn { background: #422006; color: #fcd34d; }
+
+.ow-rec-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ow-rec-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+.ow-rec-control select,
+.ow-rec-search-row input {
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+.ow-rec-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+.ow-rec-search-row input { flex: 1; min-width: 160px; max-width: 320px; }
+.ow-rec-search-hint { font-size: 11px; line-height: 18px; color: var(--text-3); }
+.ow-rec-chain { display: block; margin-top: 2px; }
+.ow-rec-chain-step.is-missing { color: #b45309; }
+.ow-rec-chain-step.is-owned { color: var(--text-3); }
+.ow-rec-chain-link { color: var(--accent); }
+[data-theme="dark"] .ow-rec-chain-step.is-missing { color: #fbbf24; }

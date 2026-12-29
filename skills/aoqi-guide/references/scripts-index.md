@@ -41,7 +41,7 @@
 | `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
 | `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；资源加载失败重载诊断 | `tests/test_aoqi_api.py` |
 | `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取与回归兑换表核对；支持离线 JS/URL 复算，结果仓库外 | `tests/test_aoqi_activity_config.py` |
-| `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：区分直接挑战/挑战进化/活动进化/直接领取并评分，输出 `nextAction`/`recommendation`，支持 `--challenges-only`、`--sort benefit\|priority` | `tests/test_aoqi_challenge_candidates.py` |
+| `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：区分直接挑战/挑战进化/活动进化/直接领取并评分，输出 `nextAction`/`recommendation`；按官方进化配置名称 + raceId 双匹配校验前置（缺失 `get_prerequisite` 并降权），支持 `--challenges-only`、`--sort benefit\|priority`、`--evo-config-file`、`--stats-scope modern\|all` | `tests/test_aoqi_challenge_candidates.py` |
 | `scripts/aoqi-challenge-strategies.py` | 账号工具 | 官方通用挑战攻略 `1036_1` 只读解析与缺失精灵可获取判定；不发送 `1036_5/6/7` 写命令 | `tests/test_aoqi_challenge_strategies.py` |
 | `scripts/aoqi-challenge.py` | 账号工具 | 单次挑战闭环：`preview` 只读预览，`apply` 需计划指纹与用户确认原话，只发送一次、不重试 | `tests/test_aoqi_challenge.py` |
 | `scripts/aoqi-claim-apply.py` | 账号工具 | 活动精灵领取/进化 `1022_1` 包装：默认预览，`--apply` 需已批准活动列表与用户原话，逐只写入并回读；共用写响应分类、刷新助手与不确定写两态统计/告警，回读确认（`verifiedByReadback`），结果 JSON 原子写入（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_claim_apply.py` |
@@ -91,6 +91,6 @@
 | `scripts/check_repo_hygiene.py` | 校验门禁 | 仓库卫生与文档规范门禁：敏感文件、链接/锚点、模板、体积、索引、CI 与忽略规则 | `tests/test_check_repo_hygiene.py` |
 | `scripts/run_tests.py` | 校验门禁 | 并行测试 runner：按文件大小调度并汇总耗时与结果，由 `make test` 调用 | `tests/test_check_repo_hygiene.py` |
 | `scripts/export_modeled.py` | 离线归档/导出 | 从 `sim/models/` 导出已建模 id 列表到 `docs/data/modeled-sids.json` | `make data-check` |
-| `scripts/export_challenge_pool.py` | 离线归档/导出 | 从公开图鉴/关卡/进化配置归档导出挑战候选池到 `docs/data/challenge-pool.json`，含获取方式分类、本地建模标记、缩略图与进化前置 | `tests/test_challenge_picker.py`、`make data-check` |
+| `scripts/export_challenge_pool.py` | 离线归档/导出 | 从公开图鉴/关卡/进化配置归档导出挑战候选池到 `docs/data/challenge-pool.json`，含获取方式分类、本地建模标记、缩略图、前置 raceId 与多步前置链 | `tests/test_challenge_picker.py`、`make data-check` |
 | `scripts/fetch_h5_evo_config.py` | 离线归档/导出 | 从官方 H5 配置离线生成 `docs/data/pet-evo-config.json`（evoType 与前置形态） | 手工归档工具（输出由 `check_data.py` 校验） |
 | `scripts/fetch_h5_pet.py` | 离线归档/导出 | H5 精灵获取方式与进化链生成脚本，支持离线缓存重建与原子 JSON 写入 | `tests/test_archive_scripts.py` |

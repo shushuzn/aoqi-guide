@@ -8,6 +8,7 @@
   'use strict';
 
   const ERA_SCORE = { '灵初': 100, '神运': 65 };
+  const MODERN_ERAS = ['灵初', '神运'];
   const ACQUISITION_TYPES = ['direct_challenge', 'evolution_challenge', 'event_evolution', 'direct_claim'];
   const ACQUISITION_LABELS = {
     direct_challenge: '直接挑战',
@@ -33,9 +34,31 @@
     return String(name || '').replace(/[（(][^()（）]*[）)]$/, '').trim();
   }
 
-  function buildOwnedStats(ownedRows, powerById) {
+  function coreName(name) {
+    return String(name || '').replace(/^\[[^\]]+\]/, '').trim().split('·').pop().trim();
+  }
+
+  function matchesQuery(candidate, query) {
+    const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return true;
+    const haystack = `${candidate && candidate.name || ''} ${coreName(candidate && candidate.name)}`.toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  }
+
+  function rowEra(row, name) {
+    const direct = String(row && row.era || '').trim();
+    if (direct) return direct;
+    const m = /^\[([^\]]+)\]/.exec(String(name || ''));
+    return m ? m[1] : '';
+  }
+
+  function buildOwnedStats(ownedRows, powerById, options) {
+    const opts = options || {};
+    const statsScope = opts.statsScope === 'all' ? 'all' : 'modern';
     const stats = {
       ownedCount: 0,
+      scopedCount: 0,
+      statsScope,
       maxPower: 0,
       roleCounts: {},
       roleBestPower: {},
@@ -48,6 +71,9 @@
       const actual = powerById && powerById[id] != null ? Number(powerById[id]) : 0;
       const power = actual > 0 ? actual : (Number(row.power) || 0);
       stats.maxPower = Math.max(stats.maxPower, power);
+      const era = rowEra(row, row.name);
+      if (statsScope === 'modern' && era && !MODERN_ERAS.includes(era)) return;
+      stats.scopedCount += 1;
       const role = String(row.role || '未知').trim() || '未知';
       const attr = String(row.attr || '未知').trim() || '未知';
       stats.roleCounts[role] = (stats.roleCounts[role] || 0) + 1;
@@ -114,19 +140,66 @@
     };
   }
 
-  function prerequisiteState(candidate, ownedNames) {
+  function prerequisiteState(candidate, ownedNames, ownedRaceIds) {
     if (!candidate || !EVOLUTION_TYPES.has(candidate.acquisitionType)) {
-      return { applicable: false, known: false, met: true, missing: [] };
+      return { applicable: false, known: false, met: true, missing: [], chain: [], firstMissing: null };
     }
-    const reqs = Array.isArray(candidate.prereqNames) ? candidate.prereqNames : [];
-    if (!candidate.prereqKnown || !reqs.length) {
-      return { applicable: true, known: false, met: null, missing: [] };
+    const reqNames = Array.isArray(candidate.prereqNames) ? candidate.prereqNames : [];
+    const reqRaces = Array.isArray(candidate.prereqRaces) ? candidate.prereqRaces : [];
+    const rawChain = Array.isArray(candidate.prereqChain) ? candidate.prereqChain : [];
+    if (!candidate.prereqKnown || !(reqNames.length || reqRaces.length || rawChain.length)) {
+      return { applicable: true, known: false, met: null, missing: [], chain: [], firstMissing: null };
     }
-    let ownedSet;
-    if (ownedNames instanceof Set) ownedSet = ownedNames;
-    else ownedSet = new Set(Array.from(ownedNames || []).map(normalizeName));
-    const missing = reqs.filter((name) => !ownedSet.has(normalizeName(name)));
-    return { applicable: true, known: true, met: missing.length === 0, missing };
+    const ownedSet = new Set(Array.from(ownedNames || []).map(normalizeName));
+    const ownedRaceSet = new Set(Array.from(ownedRaceIds || []).map((x) => String(x)));
+    const stepOwned = (name, raceId) => Boolean(
+      (name && ownedSet.has(normalizeName(name))) ||
+      (raceId != null && raceId !== '' && ownedRaceSet.has(String(raceId)))
+    );
+    let chain = [];
+    if (rawChain.length) {
+      chain = rawChain.map((step) => {
+        const name = String(step && step.name || '');
+        const raceId = step && step.raceId != null ? String(step.raceId) : '';
+        return {
+          name,
+          raceId,
+          id: step && step.id != null ? String(step.id) : '',
+          acquisitionType: step && step.acquisitionType ? String(step.acquisitionType) : '',
+          owned: stepOwned(name, raceId),
+        };
+      });
+    }
+    const directCount = Math.max(reqNames.length, reqRaces.length);
+    const missing = [];
+    for (let i = 0; i < directCount; i += 1) {
+      const name = String(reqNames[i] || '');
+      const raceId = reqRaces[i] != null ? String(reqRaces[i]) : '';
+      if (!stepOwned(name, raceId)) missing.push(name || `raceId ${raceId}`);
+    }
+    if (!chain.length) {
+      for (let i = 0; i < directCount; i += 1) {
+        const name = String(reqNames[i] || '');
+        const raceId = reqRaces[i] != null ? String(reqRaces[i]) : '';
+        chain.push({
+          name: name || `raceId ${raceId}`,
+          raceId,
+          id: '',
+          acquisitionType: '',
+          owned: stepOwned(name, raceId),
+        });
+      }
+    }
+    const chainMet = chain.every((step) => step.owned);
+    let met;
+    if (directCount > 0) met = missing.length === 0;
+    else if (chain.length) met = chainMet;
+    else met = null;
+    const firstMissing = met === false
+      ? (chain.find((step) => !step.owned) ||
+        (missing.length ? { name: missing[0], raceId: '', id: '', acquisitionType: '', owned: false } : null))
+      : null;
+    return { applicable: true, known: true, met, missing, chain, firstMissing };
   }
 
   function rankCandidates(items, ownedStats, options) {
@@ -136,11 +209,13 @@
     const owned = opts.excludeIds
       ? (opts.excludeIds instanceof Set ? opts.excludeIds : new Set(Array.from(opts.excludeIds).map(String)))
       : null;
-    const ownedNames = opts.ownedNames
-      ? (opts.ownedNames instanceof Set ? opts.ownedNames : new Set(Array.from(opts.ownedNames).map(normalizeName)))
+    const ownedNames = opts.ownedNames ? new Set(Array.from(opts.ownedNames).map(normalizeName)) : null;
+    const ownedRaceIds = opts.ownedRaceIds || opts.ownedRaces
+      ? new Set(Array.from(opts.ownedRaceIds || opts.ownedRaces).map(String))
       : null;
-    const localOnly = Boolean(opts.localOnly);
+    const localFilter = opts.localFilter || (opts.localOnly ? 'modeled' : 'all');
     const sortBy = opts.sortBy === 'priority' ? 'priority' : 'benefit';
+    const query = String(opts.query || '').trim();
     const out = [];
     (items || []).forEach((item) => {
       if (!item) return;
@@ -148,12 +223,14 @@
       if (owned && owned.has(id)) return;
       if (eras && !eras.has(item.era)) return;
       if (types && !types.has(item.acquisitionType)) return;
-      if (localOnly && !(item.localStage || item.modeled)) return;
+      if (localFilter === 'stage' && !item.localStage) return;
+      if (localFilter === 'modeled' && !(item.localStage || item.modeled)) return;
+      if (query && !matchesQuery(item, query)) return;
       out.push(Object.assign({}, item, scoreCandidate(item, ownedStats || {}), {
-        prereq: prerequisiteState(item, ownedNames),
+        prereq: prerequisiteState(item, ownedNames, ownedRaceIds),
       }));
     });
-    const needsPrereq = (item) => (item.prereq && item.prereq.known && !item.prereq.met ? 1 : 0);
+    const needsPrereq = (item) => (item.prereq && item.prereq.known && item.prereq.met === false ? 1 : 0);
     out.sort((a, b) => {
       const pre = needsPrereq(a) - needsPrereq(b);
       if (pre !== 0) return pre;
@@ -173,8 +250,11 @@
   function nextStep(candidate, prereq) {
     const type = candidate && candidate.acquisitionType;
     const state = prereq || (candidate && candidate.prereq) || prerequisiteState(candidate, []);
-    if (EVOLUTION_TYPES.has(type) && state.known && !state.met) {
-      const missing = (state.missing || []).join(' / ');
+    if (EVOLUTION_TYPES.has(type) && state.known && state.met === false) {
+      const first = state.firstMissing || { name: (state.missing || []).join(' / '), acquisitionType: '' };
+      const how = first.acquisitionType && ACQUISITION_LABELS[first.acquisitionType]
+        ? `（${ACQUISITION_LABELS[first.acquisitionType]}）` : '';
+      const missing = `${first.name || ''}${how}`;
       if (type === 'evolution_challenge') {
         return `先获取前置形态：${missing}，再走「精灵图鉴 → 获得方式 → 挑战进化」入口。`;
       }
@@ -204,7 +284,8 @@
     const list = Array.isArray(candidates) ? candidates : [];
     const filterLabel = opts.filterLabel || '挑战优先';
     const ownedText = opts.ownedCount != null ? `，已拥有 ${opts.ownedCount} 只` : '';
-    const header = `我在看《奥奇传说》页游挑战推荐（我的精灵页本地计算${ownedText}，筛选：${filterLabel}，${opts.sortLabel || '按收益分'}）。`;
+    const scopeText = opts.statsScopeLabel ? `，统计口径：${opts.statsScopeLabel}` : '';
+    const header = `我在看《奥奇传说》页游挑战推荐（我的精灵页本地计算${ownedText}，筛选：${filterLabel}，${opts.sortLabel || '按收益分'}${scopeText}）。`;
     if (!list.length) return `${header}\n当前筛选下没有可推荐候选。`;
     const lines = [header];
     list.slice(0, opts.limit || 3).forEach((item, index) => {
@@ -212,7 +293,12 @@
       let line = `${index + 1}. ${item.name}（${label}）｜收益分 ${item.benefitScore} / 综合分 ${item.priorityScore}`;
       if (item.reasons && item.reasons.length) line += `｜理由：${item.reasons.join('、')}`;
       const prereq = item.prereq;
-      if (prereq && prereq.known && !prereq.met) line += `｜前置未拥有：${prereq.missing.join('、')}`;
+      if (prereq && prereq.known && prereq.met === false) {
+        const first = prereq.firstMissing || { name: (prereq.missing || []).join('、'), acquisitionType: '' };
+        const how = first.acquisitionType && ACQUISITION_LABELS[first.acquisitionType]
+          ? `（${ACQUISITION_LABELS[first.acquisitionType]}）` : '';
+        line += `｜需先补前置：${first.name || ''}${how}`;
+      }
       lines.push(line);
       lines.push(`   下一步：${nextStep(item, prereq)}`);
     });
@@ -222,10 +308,13 @@
 
   return {
     ERA_SCORE,
+    MODERN_ERAS,
     ACQUISITION_TYPES,
     ACQUISITION_LABELS,
     clamp,
     normalizeName,
+    coreName,
+    matchesQuery,
     buildOwnedStats,
     scoreCandidate,
     prerequisiteState,

@@ -6,7 +6,7 @@
 - 按公开获取方式文字分类为直接挑战 / 挑战进化 / 活动进化 / 直接领取（复用
   aoqi-challenge-candidates.py 的分类与评分口径逻辑，但不读取账号数据）；
 - 排除已下线/已绝版、付费/皮肤/商城/抽奖等未归类途径与非灵初/神运精灵；
-- 补头像路径与官方进化前置形态名称，供「我的精灵」页在浏览器本地计算候选优先级；
+- 补头像路径、官方进化前置名称/raceId 与多步进化前置链，供「我的精灵」页在浏览器本地计算候选优先级；
 - 只保留页面计算所需字段，去掉可由获取方式推导的冗余标记。
 
 用法::
@@ -53,7 +53,7 @@ MODELED_PATH = os.path.join(ROOT, "docs", "data", "modeled-sids.json")
 EVO_CONFIG_PATH = os.path.join(ROOT, "docs", "data", "pet-evo-config.json")
 OUT_PATH = os.path.join(ROOT, "docs", "data", "challenge-pool.json")
 
-SCHEMA = "aoqi-challenge-pool/2"
+SCHEMA = "aoqi-challenge-pool/3"
 ERAS = ("灵初", "神运")
 ACQUISITION_TYPES = CANDIDATES.ACQUISITION_TYPES
 ACQUISITION_LABELS = CANDIDATES.ACQUISITION_LABELS
@@ -94,21 +94,84 @@ def normalize_name(name: str) -> str:
     return re.sub(r"[（(][^()（）]*[）)]$", "", str(name or "")).strip()
 
 
-def load_evo_prereqs(path: str) -> dict[str, list[str]]:
-    """按规范化名称索引官方进化前置形态名称。"""
+def load_evo_prereqs(path: str) -> dict[str, dict[str, Any]]:
+    """按规范化名称索引官方进化配置的前置名称、前置 raceId 与自身 raceId。"""
     data = read_json(path)
     entries = data.get("entries") if isinstance(data, dict) else {}
-    index: dict[str, list[str]] = {}
+    index: dict[str, dict[str, Any]] = {}
     if not isinstance(entries, dict):
         return index
     for entry in entries.values():
         if not isinstance(entry, dict):
             continue
         name = normalize_name(entry.get("name") or "")
-        reqs = [str(x).strip() for x in (entry.get("requiredNames") or []) if str(x).strip()]
-        if name and reqs:
-            index[name] = reqs
+        req_names = [str(x).strip() for x in (entry.get("requiredNames") or []) if str(x).strip()]
+        req_races: list[int] = []
+        for raw in entry.get("requiredRaces") or []:
+            try:
+                req_races.append(int(raw))
+            except (TypeError, ValueError):
+                continue
+        if name and (req_names or req_races):
+            race_raw = entry.get("raceId")
+            try:
+                race_id = int(race_raw) if race_raw is not None else None
+            except (TypeError, ValueError):
+                race_id = None
+            index[name] = {
+                "name": str(entry.get("name") or "").strip(),
+                "raceId": race_id,
+                "requiredNames": req_names,
+                "requiredRaces": req_races,
+            }
     return index
+
+
+def build_prereq_chain(target_name: str, evo_prereqs: dict[str, dict[str, Any]],
+                       items_by_norm: dict[str, dict[str, Any]],
+                       docs_by_norm: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """从官方配置按前置形态递归展开，返回从最早形态到直接前置的链。"""
+    chain: list[dict[str, Any]] = []
+    seen = {normalize_name(target_name)}
+    cur = evo_prereqs.get(normalize_name(target_name))
+    depth = 0
+    while cur and depth < 6:
+        names = cur.get("requiredNames") or []
+        races = cur.get("requiredRaces") or []
+        count = max(len(names), len(races))
+        if not count:
+            break
+        next_entry = None
+        next_norm = ""
+        for i in range(count):
+            req_name = names[i] if i < len(names) else ""
+            req_race = races[i] if i < len(races) else None
+            norm_req = normalize_name(req_name)
+            pool_item = items_by_norm.get(norm_req) if norm_req else None
+            doc = docs_by_norm.get(norm_req) if norm_req else None
+            display_name = (doc or {}).get("name") or req_name or (f"raceId {req_race}" if req_race is not None else "")
+            node: dict[str, Any] = {"name": display_name}
+            if req_race is not None:
+                node["raceId"] = req_race
+            if pool_item:
+                node["id"] = pool_item["id"]
+                node["acquisitionType"] = pool_item["acquisitionType"]
+            elif doc:
+                node["id"] = doc["id"]
+                acq, _ = classify_obtain(doc.get("obtain") or [])
+                if acq:
+                    node["acquisitionType"] = acq
+            chain.append(node)
+            if norm_req and norm_req not in seen and evo_prereqs.get(norm_req):
+                next_norm = norm_req
+                next_entry = evo_prereqs.get(norm_req)
+        if not next_entry or not next_norm:
+            break
+        seen.add(next_norm)
+        cur = next_entry
+        depth += 1
+    chain.reverse()
+    return chain
 
 
 def find_stages(item: dict[str, Any], stage_targets: dict[str, dict[str, list[str]]]) -> list[str]:
@@ -129,8 +192,22 @@ def build_payload(spirits_dir: str = SPIRITS_DIR, stages_dir: str = STAGES_DIR,
     modeled_ids = CANDIDATES.load_modeled_ids(modeled_path)
     stage_targets = CANDIDATES.load_stage_targets(stages_dir)
     evo_prereqs = load_evo_prereqs(evo_config_path)
+    all_raw = list(iter_spirit_items(spirits_dir))
+    docs_by_norm: dict[str, dict[str, Any]] = {}
+    for raw in all_raw:
+        sid = str(raw.get("id") or "").strip()
+        name = str(raw.get("name") or "").strip()
+        if not sid or not name:
+            continue
+        norm = normalize_name(name)
+        if norm and norm not in docs_by_norm:
+            docs_by_norm[norm] = {
+                "id": sid,
+                "name": name,
+                "obtain": [str(x).strip() for x in (raw.get("obtain") or []) if str(x).strip()],
+            }
     items: dict[str, dict[str, Any]] = {}
-    for raw in iter_spirit_items(spirits_dir):
+    for raw in all_raw:
         sid = str(raw.get("id") or "").strip()
         name = str(raw.get("name") or "").strip()
         if not sid or not name:
@@ -160,10 +237,21 @@ def build_payload(spirits_dir: str = SPIRITS_DIR, stages_dir: str = STAGES_DIR,
         if thumb:
             item["thumb"] = thumb
         if acquisition_type in ("evolution_challenge", "event_evolution"):
-            prereqs = evo_prereqs.get(normalize_name(name)) or []
-            item["prereqKnown"] = bool(prereqs)
-            item["prereqNames"] = prereqs
+            prereq_entry = evo_prereqs.get(normalize_name(name)) or {}
+            req_names = list(prereq_entry.get("requiredNames") or [])
+            req_races = list(prereq_entry.get("requiredRaces") or [])
+            item["prereqKnown"] = bool(req_names or req_races)
+            item["prereqNames"] = req_names
+            if req_races:
+                item["prereqRaces"] = req_races
         items[sid] = item
+    items_by_norm = {normalize_name(item["name"]): item for item in items.values()}
+    for item in items.values():
+        if item["acquisitionType"] not in ("evolution_challenge", "event_evolution") or not item.get("prereqKnown"):
+            continue
+        chain = build_prereq_chain(item["name"], evo_prereqs, items_by_norm, docs_by_norm)
+        if chain:
+            item["prereqChain"] = chain
     ordered = [items[sid] for sid in sorted(items, key=lambda x: (int(x) if x.isdigit() else 10**12, x))]
     return {
         "schema": SCHEMA,

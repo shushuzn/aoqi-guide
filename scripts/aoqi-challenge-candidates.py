@@ -17,10 +17,13 @@
   - 属性覆盖：账号同属性越少得分越高；
 - readinessScore（可执行性）= 70% 本地关卡建模 + 30% 入口识别；
 - priorityScore = 75% benefitScore + 25% readinessScore。
+- 职业/属性缺口默认只统计灵初/神运已拥有精灵（`--stats-scope modern`），`--stats-scope all` 改为统计全部拥有；战力基准仍取账号最高战力。
 
 默认按 priorityScore 排序；传 `--sort benefit` 可改按 benefitScore 排序，`--challenges-only`
 只看直接挑战与挑战进化。每个候选附带 nextAction / nextActionHint，结果顶层附 recommendation，
-明确下一步是可本地确认、补关卡模型、补前置/核入口还是走直接领取核验。
+明确下一步是可本地确认、补关卡模型、补前置/核入口还是走直接领取核验。进化类候选按官方
+`pet-evo-config.json` 输出 prereqKnown / prereqNames / prereqRaces / prereqMet / prereqMissing，
+并用名称与 raceId 双匹配拥有清单；前置未满足时 nextAction=get_prerequisite 并降权。
 
 注意：本脚本只做本地只读评估，不验证活动入口当前是否在线，也不发送挑战请求。
 即使排第一，也只有 canLocalConfirm=true 且属于挑战类（direct_challenge / evolution_challenge）
@@ -56,10 +59,13 @@ DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json
 DEFAULT_DICT = os.path.join(REPO, ".spirits-cache", "pet-dict.json")
 DEFAULT_DOCS_DIR = os.path.join(REPO, "docs", "data", "spirits")
 DEFAULT_MODELED = os.path.join(REPO, "docs", "data", "modeled-sids.json")
+DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 DEFAULT_STAGES_DIR = os.path.join(REPO, "sim", "stages")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-challenge-candidates.json")
 
 ERA_SCORE = {"灵初": 100.0, "神运": 65.0}
+MODERN_ERAS = ("灵初", "神运")
+EVOLUTION_TYPES = ("evolution_challenge", "event_evolution")
 OFFLINE_MARKERS = ("已下线", "已绝版")
 ERA_RE = re.compile(r"^\[([^\]]+)\]")
 ACQUISITION_TYPES = ("direct_challenge", "evolution_challenge", "event_evolution", "direct_claim")
@@ -179,6 +185,58 @@ def load_stage_targets(stages_dir: str) -> dict[str, dict[str, list[str]]]:
         for ids in bucket.values():
             ids.sort()
     return out
+
+
+def normalize_name(name: str) -> str:
+    """去掉末尾形态括号（如「(神平衡)」）后再匹配官方进化配置。"""
+    return re.sub(r"[（(][^()（）]*[）)]$", "", str(name or "")).strip()
+
+
+def load_evo_config(path: str) -> dict[str, dict[str, Any]]:
+    """按规范化名称索引官方进化配置的前置形态名称与 raceId。"""
+    if not os.path.exists(path):
+        raise ValueError(f"官方进化配置不存在：{path}")
+    data = read_json(path)
+    entries = data.get("entries") if isinstance(data, dict) else {}
+    index: dict[str, dict[str, Any]] = {}
+    if not isinstance(entries, dict):
+        return index
+    for entry in entries.values():
+        if not isinstance(entry, dict):
+            continue
+        name = normalize_name(entry.get("name") or "")
+        req_names = [str(x).strip() for x in (entry.get("requiredNames") or []) if str(x).strip()]
+        req_races: list[int] = []
+        for raw in entry.get("requiredRaces") or []:
+            try:
+                req_races.append(int(raw))
+            except (TypeError, ValueError):
+                continue
+        if name and (req_names or req_races):
+            index[name] = {"name": str(entry.get("name") or "").strip(),
+                           "requiredNames": req_names, "requiredRaces": req_races}
+    return index
+
+
+def evaluate_prereq(name: str, evo_index: dict[str, dict[str, Any]],
+                    owned_names_norm: set[str], owned_race_ids: set[str]) -> dict[str, Any]:
+    """按名称 + raceId 双匹配判断进化前置是否已拥有。"""
+    entry = evo_index.get(normalize_name(name)) if evo_index else None
+    names = list((entry or {}).get("requiredNames") or [])
+    races = list((entry or {}).get("requiredRaces") or [])
+    if not (names or races):
+        return {"prereqKnown": False, "prereqNames": [], "prereqRaces": [],
+                "prereqMet": None, "prereqMissing": []}
+    missing: list[str] = []
+    for i in range(max(len(names), len(races))):
+        req_name = names[i] if i < len(names) else ""
+        req_race = races[i] if i < len(races) else None
+        met = bool((req_name and normalize_name(req_name) in owned_names_norm)
+                   or (req_race is not None and str(req_race) in owned_race_ids))
+        if not met:
+            missing.append(req_name or f"raceId {req_race}")
+    return {"prereqKnown": True, "prereqNames": names, "prereqRaces": races,
+            "prereqMet": not missing, "prereqMissing": missing}
 
 
 def parse_era(name: str, details: dict[str, Any] | None = None) -> str:
@@ -316,23 +374,35 @@ def score_candidate(candidate: dict[str, Any], owned_stats: dict[str, Any]) -> d
 def next_action(candidate: dict[str, Any]) -> tuple[str, str]:
     """按候选状态给出下一步只读动作代码与中文提示。"""
     acq = candidate.get("acquisitionType")
+    prereq_met = candidate.get("prereqMet")
+    if acq in EVOLUTION_TYPES and candidate.get("prereqKnown") and prereq_met is False:
+        missing = " / ".join(candidate.get("prereqMissing") or candidate.get("prereqNames") or [])
+        return "get_prerequisite", f"先获取前置形态：{missing}；之后再回来核对进化入口与条件。"
+    prefix = ""
+    if acq in EVOLUTION_TYPES:
+        prefix = "前置形态已拥有；" if prereq_met is True else "前置形态待核对；"
     if acq == "direct_claim":
         return "claim_check", "用 scripts/aoqi-claim-check.py 只读核验活动当前是否可领取；离线图鉴记录不等于现在能领。"
     if candidate.get("canLocalConfirm"):
-        return "solve_confirm", "本地已有该关卡模型，可先做本地求解/确认预览，再决定是否进游戏挑战。"
+        return "solve_confirm", f"{prefix}本地已有该关卡模型，可先做本地求解/确认预览，再决定是否进游戏挑战。"
     if candidate.get("modeled"):
-        return "add_stage_model", "已有技能模型但缺关卡模型；先补关卡建模，或在游戏内核对入口与规则。"
-    if acq in ("evolution_challenge", "event_evolution"):
-        return "live_check_evolution", "先核对进化前置形态及活动/入口是否开放，再补技能与关卡模型。"
+        return "add_stage_model", f"{prefix}已有技能模型但缺关卡模型；先补关卡建模，或在游戏内核对入口与规则。"
+    if acq in EVOLUTION_TYPES:
+        return "live_check_evolution", f"{prefix}先核对活动/入口是否开放，再补技能与关卡模型。"
     return "live_check", "先在游戏内核对挑战入口是否仍开放，再补技能与关卡模型。"
 
 
 def sort_candidates(candidates: list[dict[str, Any]], sort_by: str = "priority") -> list[dict[str, Any]]:
-    """按 priority（综合分）或 benefit（收益分）降序排序。"""
+    """前置未满足的候选降权，其余按 priority（综合分）或 benefit（收益分）降序排序。"""
+    def needs_prereq(c: dict[str, Any]) -> int:
+        return 1 if c.get("prereqKnown") and c.get("prereqMet") is False else 0
+
     if sort_by == "benefit":
-        candidates.sort(key=lambda c: (-c["benefitScore"], -c["priorityScore"], -int(c["power"]), c["name"]))
+        candidates.sort(key=lambda c: (needs_prereq(c), -c["benefitScore"], -c["priorityScore"],
+                                       -int(c["power"]), c["name"]))
     else:
-        candidates.sort(key=lambda c: (-c["priorityScore"], -c["benefitScore"], -int(c["power"]), c["name"]))
+        candidates.sort(key=lambda c: (needs_prereq(c), -c["priorityScore"], -c["benefitScore"],
+                                       -int(c["power"]), c["name"]))
     return candidates
 
 
@@ -340,26 +410,37 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
                      docs: dict[str, dict[str, Any]], modeled_ids: set[str],
                      stage_targets: dict[str, dict[str, list[str]]], eras: tuple[str, ...] | None = None,
                      acquisition_types: tuple[str, ...] | None = None,
-                     sort_by: str = "priority") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                     sort_by: str = "priority",
+                     evo_index: dict[str, dict[str, Any]] | None = None,
+                     stats_scope: str = "modern") -> tuple[list[dict[str, Any]], dict[str, Any]]:
     pets = state.get("pets") if isinstance(state, dict) else state
     pets = [p for p in (pets or []) if isinstance(p, dict)]
 
     owned_names: set[str] = set()
+    owned_names_norm: set[str] = set()
     owned_race_ids: set[str] = set()
     owned_role_counts: dict[str, int] = {}
     owned_role_best: dict[str, float] = {}
     owned_attr_counts: dict[str, int] = {}
     max_power = 0.0
+    scoped_count = 0
+    scope_mode = "all" if stats_scope == "all" else "modern"
+    evo_index = evo_index or {}
     for pet in pets:
         name = str(pet.get("name") or "").strip()
         if name:
             owned_names.add(name)
+            owned_names_norm.add(normalize_name(name))
         race_id = pet.get("raceId")
         if race_id is not None:
             owned_race_ids.add(str(race_id))
         details = docs.get(name) or {}
         power = float(pet.get("power") or details.get("power") or 0)
         max_power = max(max_power, power)
+        pet_era = parse_era(name, details)
+        if scope_mode == "modern" and pet_era not in ("", "未知") and pet_era not in MODERN_ERAS:
+            continue
+        scoped_count += 1
         role = str(details.get("role") or "未知").strip()
         attr = str(details.get("attr") or "未知").strip()
         owned_role_counts[role] = owned_role_counts.get(role, 0) + 1
@@ -368,6 +449,8 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
 
     owned_stats = {
         "ownedCount": len(pets),
+        "scopedCount": scoped_count,
+        "statsScope": scope_mode,
         "maxPower": max_power,
         "roleCounts": owned_role_counts,
         "roleBestPower": owned_role_best,
@@ -458,17 +541,44 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
             "requiresLiveCheck": True,
         }
         candidate.update(score_candidate(candidate, owned_stats))
+        if acquisition_type in EVOLUTION_TYPES:
+            prereq = evaluate_prereq(name, evo_index, owned_names_norm, owned_race_ids)
+        else:
+            prereq = {"prereqKnown": False, "prereqNames": [], "prereqRaces": [],
+                      "prereqMet": None, "prereqMissing": []}
+        candidate.update(prereq)
+        if acquisition_type in EVOLUTION_TYPES:
+            if not prereq["prereqKnown"]:
+                candidate["reasons"].append("前置形态待核对（官方进化配置未匹配）")
+            elif prereq["prereqMet"]:
+                req_text = " / ".join(prereq["prereqNames"]) or " / ".join(str(x) for x in prereq["prereqRaces"])
+                candidate["reasons"].append(f"前置形态已拥有：{req_text}")
+            else:
+                candidate["reasons"].append(f"前置形态未拥有：{' / '.join(prereq['prereqMissing'])}")
         action, hint = next_action(candidate)
         candidate["nextAction"] = action
         candidate["nextActionHint"] = hint
         candidates.append(candidate)
 
     sort_candidates(candidates, sort_by)
+    prereq_summary = {"known": 0, "met": 0, "missing": 0, "unknown": 0}
+    for c in candidates:
+        if c["acquisitionType"] not in EVOLUTION_TYPES:
+            continue
+        if not c["prereqKnown"]:
+            prereq_summary["unknown"] += 1
+            continue
+        prereq_summary["known"] += 1
+        if c["prereqMet"]:
+            prereq_summary["met"] += 1
+        else:
+            prereq_summary["missing"] += 1
     summary = {
         "ownedSummary": owned_stats,
         "dictionaryCount": len(dictionary),
         "excluded": excluded,
         "acquisitionSummary": acquisition_summary,
+        "prereqSummary": prereq_summary,
         "candidateCount": len(candidates),
     }
     return candidates, summary
@@ -488,6 +598,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help=f"图鉴字典 JSON（含 birth/send；默认 {DEFAULT_DICT}）")
     ap.add_argument("--docs-dir", default=DEFAULT_DOCS_DIR, help="图鉴归档目录（docs/data/spirits）")
     ap.add_argument("--modeled-file", default=DEFAULT_MODELED, help="已建模 sid 列表 JSON")
+    ap.add_argument("--evo-config-file", default=DEFAULT_EVO_CONFIG,
+                    help=f"官方进化配置（默认 {DEFAULT_EVO_CONFIG}）")
     ap.add_argument("--stages-dir", default=DEFAULT_STAGES_DIR, help="关卡目录（sim/stages）")
     ap.add_argument("--eras", default="灵初,神运",
                     help="纳入候选的时代，逗号分隔；传 all 表示不过滤时代（默认 灵初,神运）")
@@ -498,6 +610,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--claims-only", action="store_true", help="只看直接领取/参与领取类（direct_claim）")
     ap.add_argument("--sort", choices=("priority", "benefit"), default="priority",
                     help="排序方式：priority 综合分（默认）或 benefit 收益分")
+    ap.add_argument("--stats-scope", choices=("modern", "all"), default="modern",
+                    help="职业/属性缺口统计口径：modern 仅灵初/神运（默认）或 all 全部拥有")
     ap.add_argument("--top", type=int, default=10, help="控制台显示前 N 名（默认 10）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"结构化结果输出（仓库外，默认 {DEFAULT_OUT}）")
     return ap
@@ -511,6 +625,7 @@ def main(argv: list[str] | None = None) -> int:
         dictionary = load_dictionary(args.dict_file)
         docs = load_docs_details(args.docs_dir)
         modeled = load_modeled_ids(args.modeled_file)
+        evo_index = load_evo_config(args.evo_config_file)
         stage_targets = load_stage_targets(args.stages_dir)
         era_arg = str(args.eras or "").strip()
         eras = None if era_arg.lower() in ("all", "*", "") else tuple(
@@ -539,6 +654,7 @@ def main(argv: list[str] | None = None) -> int:
         candidates, summary = build_candidates(
             state, dictionary, docs, modeled, stage_targets, eras=eras,
             acquisition_types=acquisition_types, sort_by=args.sort,
+            evo_index=evo_index, stats_scope=args.stats_scope,
         )
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -552,10 +668,12 @@ def main(argv: list[str] | None = None) -> int:
             "dictFile": os.path.abspath(args.dict_file),
             "docsDir": os.path.abspath(args.docs_dir),
             "modeledFile": os.path.abspath(args.modeled_file),
+            "evoConfigFile": os.path.abspath(args.evo_config_file),
             "stagesDir": os.path.abspath(args.stages_dir),
             "eras": list(eras) if eras is not None else "all",
             "acquisitionTypes": list(acquisition_types) if acquisition_types is not None else list(ACQUISITION_TYPES),
             "sortBy": args.sort,
+            "statsScope": args.stats_scope,
         },
         **summary,
         "scoringNote": "只读收益估计，不代表官方强度结论；requiresLiveCheck=true 表示入口在线状态需另行核对。",
@@ -564,7 +682,8 @@ def main(argv: list[str] | None = None) -> int:
             key: candidates[0][key]
             for key in ("name", "acquisitionType", "acquisitionLabel", "benefitScore",
                         "readinessScore", "priorityScore", "canLocalConfirm",
-                        "requiresLiveCheck", "nextAction", "nextActionHint")
+                        "requiresLiveCheck", "prereqKnown", "prereqNames", "prereqRaces",
+                        "prereqMet", "prereqMissing", "nextAction", "nextActionHint")
         } if candidates else None),
         "candidates": candidates,
     }

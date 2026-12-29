@@ -10,6 +10,11 @@
   精简冗余字段并补 `thumb` 与官方进化前置（读取 `pet-evo-config.json`），挑战进化/活动进化前置未拥有时标注并降权；新增「复制推荐给助手」按钮；
   `aoqi-challenge-candidates.py` 补 `--challenges-only`、`--sort` 与 `nextAction`/`recommendation` 输出；`tests/test_challenge_picker.py` 增加页面静态约束断言，
   `simulation-and-challenge.md` 补网页版与 CLI 分工。
+- 挑战推荐三期优化：`docs/data/challenge-pool.json` 升至 `aoqi-challenge-pool/3`，进化类候选补 `prereqRaces` 与多步 `prereqChain`（节点含名称、raceId、图鉴 id、获取方式），
+  未匹配官方配置时保留 `prereqKnown=false` 不猜测；网页本地模型筛选拆为「全部候选 / 仅本地可求解 / 已有本地模型」三档，职业/属性缺口统计增加
+  「仅灵初/神运（默认）/ 全部拥有」口径切换，新增按名称或核心名搜索，前置展示展开最早缺失形态与图鉴链接；`aoqi-challenge-candidates.py` 补
+  `--evo-config-file`、`--stats-scope`，按名称 + raceId 双匹配判断前置，缺失时 `nextAction=get_prerequisite` 并降权；`tests/test_challenge_picker.py`、
+  `tests/test_aoqi_challenge_candidates.py` 覆盖新口径与前置链。
 - 原子写静态护栏全覆盖：`scripts/aoqi-op-guard.py` 任务契约保存、`scripts/aoqi-sim-profile.py` 六份导出 JSON、`scripts/archive_spirits.py` 分桶/索引/缓存 JSON、
   `scripts/export_modeled.py` 的 `modeled-sids.json` 全部改用 `WRITE_UTILS.atomic_write_json`；
   `tests/test_aoqi_write_utils.py` 静态护栏扩展为除写工具外全部脚本禁止 `open(..., 'w'/'a')` 文本直写与 `json.dump(`，并保留本地 JSON 助手和 JS 分类器占位符检查；新增培养写超时/缺 `r`/`$`、取回超时回读、整理 JS 异常回读、

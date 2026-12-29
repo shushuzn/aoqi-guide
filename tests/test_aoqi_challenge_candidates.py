@@ -204,9 +204,135 @@ def test_outside_repo_and_cli():
     print("  ok  CLI 输出仓库外 JSON、--challenges-only/--sort 与 nextAction/recommendation")
 
 
+def test_prereq_and_stats_scope():
+    mod = load_mod()
+    td, state, dictionary, docs_dir, modeled_file, stages_dir = make_fixtures()
+    docs = mod.load_docs_details(docs_dir)
+    modeled = mod.load_modeled_ids(modeled_file)
+    stages = mod.load_stage_targets(stages_dir)
+    evo_index = {
+        mod.normalize_name("[灵初]活动进化·壬"): {
+            "name": "[灵初]活动进化·壬",
+            "requiredNames": ["[灵初]不存在的前置名"],
+            "requiredRaces": [1001],  # 账号拥有 raceId 1001，名称不匹配也应满足
+        },
+        mod.normalize_name("[灵初]挑战进化·癸"): {
+            "name": "[灵初]挑战进化·癸",
+            "requiredNames": ["[灵初]前置·子"],
+            "requiredRaces": [9999],
+        },
+    }
+    cands, summary = mod.build_candidates(
+        state, dictionary, docs, modeled, stages, eras=("灵初",),
+        evo_index=evo_index,
+    )
+    event_evo = next(c for c in cands if c["name"] == "[灵初]活动进化·壬")
+    assert event_evo["prereqKnown"] is True and event_evo["prereqMet"] is True
+    assert event_evo["prereqRaces"] == [1001] and event_evo["prereqMissing"] == []
+    assert event_evo["nextAction"] != "get_prerequisite"
+    assert "前置形态已拥有" in event_evo["nextActionHint"]
+    challenge_evo = next(c for c in cands if c["name"] == "[灵初]挑战进化·癸")
+    assert challenge_evo["prereqKnown"] is True and challenge_evo["prereqMet"] is False
+    assert challenge_evo["prereqMissing"] == ["[灵初]前置·子"]
+    assert challenge_evo["nextAction"] == "get_prerequisite"
+    assert "先获取前置形态：[灵初]前置·子" in challenge_evo["nextActionHint"]
+    assert any("前置形态未拥有" in reason for reason in challenge_evo["reasons"])
+    assert summary["prereqSummary"] == {"known": 2, "met": 1, "missing": 1, "unknown": 0}
+
+    # 名称去末尾形态括号后匹配；raceId 单独命中也可满足
+    owned_names_norm = {"[灵初]已拥有·甲"}
+    owned_race_ids = {"1001"}
+    by_name = mod.evaluate_prereq(
+        "[测试]目标", {mod.normalize_name("[测试]目标"): {
+            "requiredNames": ["[灵初]已拥有·甲(神盾)"], "requiredRaces": []}},
+        owned_names_norm, set(),
+    )
+    assert by_name["prereqKnown"] is True and by_name["prereqMet"] is True
+    by_race = mod.evaluate_prereq(
+        "[测试]目标", {mod.normalize_name("[测试]目标"): {
+            "requiredNames": ["[不存在]前置"], "requiredRaces": [1001]}},
+        set(), owned_race_ids,
+    )
+    assert by_race["prereqMet"] is True
+    unknown = mod.evaluate_prereq("[测试]目标", {}, owned_names_norm, owned_race_ids)
+    assert unknown["prereqKnown"] is False and unknown["prereqMet"] is None
+
+    # 前置未满足的候选在排序中降权，即使综合分更高也排在已满足之后
+    missing = {"name": "缺前置", "priorityScore": 90, "benefitScore": 90, "power": 100,
+               "prereqKnown": True, "prereqMet": False}
+    ready = {"name": "可确认", "priorityScore": 20, "benefitScore": 20, "power": 100}
+    ordered = mod.sort_candidates([dict(missing), dict(ready)], "priority")
+    assert [c["name"] for c in ordered] == ["可确认", "缺前置"]
+    assert mod.sort_candidates([dict(missing), dict(ready)], "benefit")[0]["name"] == "可确认"
+
+    # 缺官方进化配置时标为待核对，不猜测前置
+    no_cfg_cands, no_cfg_summary = mod.build_candidates(
+        state, dictionary, docs, modeled, stages, eras=("灵初",), evo_index={},
+    )
+    no_cfg_evo = next(c for c in no_cfg_cands if c["name"] == "[灵初]挑战进化·癸")
+    assert no_cfg_evo["prereqKnown"] is False and no_cfg_evo["prereqMet"] is None
+    assert no_cfg_evo["nextAction"] != "get_prerequisite"
+    assert "前置形态待核对" in no_cfg_evo["nextActionHint"]
+    assert no_cfg_summary["prereqSummary"]["unknown"] == 2
+
+    # 职业/属性缺口默认只统计灵初/神运；all 统计全部拥有，但战力基准始终取全部拥有最高战力
+    state_with_old = {"pets": state["pets"] + [
+        {"raceId": 1099, "name": "[星迹]旧时代·己", "power": 50000},
+    ]}
+    modern_cands, modern_summary = mod.build_candidates(
+        state_with_old, dictionary, docs, modeled, stages, eras=("灵初", "神运"),
+        stats_scope="modern",
+    )
+    all_cands, all_summary = mod.build_candidates(
+        state_with_old, dictionary, docs, modeled, stages, eras=("灵初", "神运"),
+        stats_scope="all",
+    )
+    m_stats = modern_summary["ownedSummary"]
+    a_stats = all_summary["ownedSummary"]
+    assert m_stats["ownedCount"] == 3 and m_stats["scopedCount"] == 2 and m_stats["statsScope"] == "modern"
+    assert m_stats["maxPower"] == 50000
+    assert m_stats["roleCounts"] == {"神盾": 1, "未知": 1}
+    assert m_stats["attrCounts"] == {"神灵": 1, "未知": 1}
+    assert a_stats["ownedCount"] == 3 and a_stats["scopedCount"] == 3 and a_stats["statsScope"] == "all"
+    assert a_stats["maxPower"] == 50000
+    assert a_stats["roleCounts"] == {"神盾": 1, "未知": 2}
+    assert a_stats["attrCounts"] == {"神灵": 1, "未知": 2}
+
+    # CLI：--evo-config-file / --stats-scope 透传到输出，前置缺失给出 get_prerequisite
+    state_path = os.path.join(td, "state.json")
+    dict_path = os.path.join(td, "dict.json")
+    evo_path = os.path.join(td, "pet-evo-config.json")
+    out_path = os.path.join(td, "out", "candidates-prereq.json")
+    write(state_path, state)
+    write(dict_path, dictionary)
+    write(evo_path, {"schema": "aoqi-pet-evo-config/1", "entries": {
+        "1009": {"raceId": 1009, "name": "[灵初]活动进化·壬",
+                 "requiredNames": ["[不存在]前置名"], "requiredRaces": [1001]},
+        "1010": {"raceId": 1010, "name": "[灵初]挑战进化·癸",
+                 "requiredNames": ["[灵初]前置·子"], "requiredRaces": [9999]},
+    }})
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = mod.main([
+            "--state", state_path, "--dict-file", dict_path, "--docs-dir", docs_dir,
+            "--modeled-file", modeled_file, "--stages-dir", stages_dir, "--out", out_path,
+            "--eras", "灵初", "--evo-config-file", evo_path, "--stats-scope", "all",
+        ])
+    assert rc == 0
+    result = json.load(open(out_path, encoding="utf-8"))
+    assert result["inputs"]["evoConfigFile"] == os.path.abspath(evo_path)
+    assert result["inputs"]["statsScope"] == "all"
+    assert result["ownedSummary"]["statsScope"] == "all"
+    assert result["prereqSummary"] == {"known": 2, "met": 1, "missing": 1, "unknown": 0}
+    cli_missing = next(c for c in result["candidates"] if c["name"] == "[灵初]挑战进化·癸")
+    assert cli_missing["nextAction"] == "get_prerequisite"
+    assert cli_missing["prereqMet"] is False
+    print("  ok  进化前置名称+raceId 双匹配、缺失降权/get_prerequisite、未知前置不猜测与 statsScope 口径")
+
+
 def main():
     test_filters_and_ranks()
     test_outside_repo_and_cli()
+    test_prereq_and_stats_scope()
     print("全部通过 ✓")
 
 
