@@ -340,6 +340,31 @@ def test_guard_wrappers_invoke_cli():
     print("  ok  guard_check/guard_step 经 aoqi-op-guard.py 子进程执行")
 
 
+def test_postwrite_refresh_status_and_strict_exit():
+    mod = load_mod()
+    ok_result = {"ownedRefreshAfter": {"ok": True, "source": "postwrite"}}
+    fields = mod.attach_refresh_status(ok_result, True, True)
+    assert fields == {
+        "ownedRefreshAfter": {"ok": True, "source": "postwrite"},
+        "cacheStale": False, "warnings": [], "strictRefresh": True,
+    }
+    assert ok_result["cacheStale"] is False and ok_result["warnings"] == []
+    bad_result = {"ownedRefreshAfter": {"ok": False, "error": "timeout"}}
+    fields = mod.attach_refresh_status(bad_result, True, True)
+    assert fields["cacheStale"] is True and fields["strictRefresh"] is True
+    assert fields["warnings"] == ["写后拥有缓存刷新失败：timeout"]
+    assert bad_result["cacheStale"] is True
+    # 只读预览未尝试写后刷新：不能误报 cacheStale
+    ro_result = {"ownedRefreshAfter": None}
+    fields = mod.attach_refresh_status(ro_result, False, True)
+    assert fields["cacheStale"] is False and fields["warnings"] == []
+    assert mod.result_exit_code(True, True, False) == 0
+    assert mod.result_exit_code(True, True, True) == 3
+    assert mod.result_exit_code(False, True, True) == 2
+    assert mod.result_exit_code(True, False, True) == 0
+    print("  ok  写后拥有缓存刷新失败汇总、cacheStale 与 --strict-refresh 退出码")
+
+
 def main():
     test_config()
     test_parse_picks()
@@ -349,6 +374,7 @@ def main():
     test_shop_overview_and_option_resolve()
     test_apply_gate_offline()
     test_guard_wrappers_invoke_cli()
+    test_postwrite_refresh_status_and_strict_exit()
     print("aoqi-league-shop tests passed")
 
 

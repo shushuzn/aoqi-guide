@@ -302,6 +302,29 @@ def test_shop_overview_and_option_resolve():
     print("  ok  商店总览、解锁/限购状态与任选解析")
 
 
+def test_postwrite_refresh_status_and_strict_exit():
+    mod = load_mod()
+    ok_result = {"ownedRefreshAfter": {"ok": True, "source": "postwrite"}}
+    fields = mod.attach_refresh_status(ok_result, True, True)
+    assert fields == {
+        "ownedRefreshAfter": {"ok": True, "source": "postwrite"},
+        "cacheStale": False, "warnings": [], "strictRefresh": True,
+    }
+    bad_result = {"ownedRefreshAfter": {"ok": False, "error": "timeout"}}
+    fields = mod.attach_refresh_status(bad_result, True, True)
+    assert fields["cacheStale"] is True and fields["strictRefresh"] is True
+    assert fields["warnings"] == ["写后拥有缓存刷新失败：timeout"]
+    assert bad_result["cacheStale"] is True
+    ro_result = {"ownedRefreshAfter": None}
+    fields = mod.attach_refresh_status(ro_result, False, True)
+    assert fields["cacheStale"] is False and fields["warnings"] == []
+    assert mod.result_exit_code(True, True, False) == 0
+    assert mod.result_exit_code(True, True, True) == 3
+    assert mod.result_exit_code(False, True, True) == 2
+    assert mod.result_exit_code(True, False, True) == 0
+    print("  ok  写后拥有缓存刷新失败汇总、cacheStale 与 --strict-refresh 退出码")
+
+
 def main():
     test_config_and_option_indices()
     test_parse_picks()
@@ -310,6 +333,7 @@ def main():
     test_experience_fruit_stock_warning()
     test_build_js_and_payload_rules()
     test_shop_overview_and_option_resolve()
+    test_postwrite_refresh_status_and_strict_exit()
     print("aoqi-monthly-welfare tests passed")
 
 

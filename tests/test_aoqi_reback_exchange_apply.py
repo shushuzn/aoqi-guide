@@ -327,6 +327,27 @@ class PlanTests(unittest.TestCase):
                 f.write("b\n")
             self.assertTrue(any("a.txt" in x for x in self.mod.dirty_worktree_files(td)))
 
+    def test_postwrite_refresh_status_and_strict_exit(self):
+        ok_result = {"ownedRefreshAfter": {"ok": True, "source": "postwrite"}}
+        fields = self.mod.attach_refresh_status(ok_result, True, True)
+        self.assertEqual(fields, {
+            "ownedRefreshAfter": {"ok": True, "source": "postwrite"},
+            "cacheStale": False, "warnings": [], "strictRefresh": True,
+        })
+        bad_result = {"ownedRefreshAfter": {"ok": False, "error": "timeout"}}
+        fields = self.mod.attach_refresh_status(bad_result, True, True)
+        self.assertTrue(fields["cacheStale"])
+        self.assertTrue(bad_result["cacheStale"])
+        self.assertEqual(fields["warnings"], ["写后拥有缓存刷新失败：timeout"])
+        ro_result = {"ownedRefreshAfter": None}
+        fields = self.mod.attach_refresh_status(ro_result, False, True)
+        self.assertFalse(fields["cacheStale"])
+        self.assertEqual(fields["warnings"], [])
+        self.assertEqual(self.mod.result_exit_code(True, True, False), 0)
+        self.assertEqual(self.mod.result_exit_code(True, True, True), 3)
+        self.assertEqual(self.mod.result_exit_code(False, True, True), 2)
+        self.assertEqual(self.mod.result_exit_code(True, False, True), 0)
+
     def test_out_must_be_outside_repo(self):
         out = os.path.join(ROOT, "should-not-write.json")
         proc = subprocess.run([sys.executable, SCRIPT, "--items", "165", "--out", out],

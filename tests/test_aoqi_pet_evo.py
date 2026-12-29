@@ -81,6 +81,10 @@ def test_build_apply_js():
     assert "1022_1" in js and "sendPet2Package" in js and "PACK_SEQUENCE_UPDATE" in js
     assert '"pi":27' in js and '"ri":6547' in js and '"evi":701' in js
     assert '"waitMs":5000' in js and "ch: 1" in js
+    # 带服务端错误字段 $ 的回包即使 r=1 也不能算成功
+    assert "r.$ === undefined" in js
+    src = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
+    assert "resp_has_dollar" in src
 
 
 def test_verify_after_same_instance_and_new_instance():

@@ -870,32 +870,32 @@ ACTIVITY_JS_TEMPLATE = r"""
     }
     return A.ActUtil.getNewChangeSetId();
   }
+  function classifyWriteResp(r) {
+    if (!r) return { ok: false, definiteFail: false, ambiguous: true, error: 'empty response' };
+    if (r.__timeout) return { ok: false, definiteFail: false, ambiguous: true, error: 'timeout' };
+    if (r.__error) return { ok: false, definiteFail: false, ambiguous: true, error: String(r.__error) };
+    if (r.$ !== undefined) return { ok: false, definiteFail: false, ambiguous: true, error: 'server $=' + String(r.$) };
+    if (r.r === undefined || r.r === null) return { ok: true, definiteFail: false, ambiguous: false, error: '' };
+    if (Number(r.r) === 1) return { ok: true, definiteFail: false, ambiguous: false, error: '' };
+    return { ok: false, definiteFail: true, ambiguous: false, error: 'server r=' + String(r.r) };
+  }
   function respOk(r) {
-    if (!r || r.__timeout || r.__error) return false;
-    if (r.r === undefined || r.r === null) return true;
-    return Number(r.r) === 1;
+    return classifyWriteResp(r).ok;
   }
   function respErr(r) {
-    if (!r) return 'empty response';
-    if (r.__timeout) return 'timeout';
-    if (r.__error) return String(r.__error);
-    if (r.$ !== undefined) return 'server $=' + String(r.$);
-    if (r.r !== undefined && r.r !== null && Number(r.r) !== 1) return 'server r=' + String(r.r);
-    return 'unknown';
+    return classifyWriteResp(r).error || 'unknown';
   }
   function noteWriteAttempt(cmd) {
     if (WRITE_CMDS.has(cmd)) out.writeAttempted = Number(out.writeAttempted || 0) + 1;
   }
   function noteWriteResp(cmd, resp) {
     if (!WRITE_CMDS.has(cmd)) return;
-    const hasDollar = !!(resp && resp.$ !== undefined);
-    if (respOk(resp) && !hasDollar) {
+    const status = classifyWriteResp(resp);
+    if (status.ok) {
       out.writeOk = Number(out.writeOk || 0) + 1;
       return;
     }
-    const definiteFail = !!(resp && !resp.__timeout && !resp.__error && !hasDollar &&
-      resp.r !== undefined && resp.r !== null && Number(resp.r) !== 1);
-    if (!definiteFail) out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
+    if (!status.definiteFail) out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
   }
   // 直接监听 socket 回包，避免错误响应不触发回调导致一直等待。
   function xt(cmd, payload) {
@@ -1830,22 +1830,28 @@ ACTIVITY_JS_TEMPLATE = r"""
     extra = extra || {};
     const evi = Number(sel.evolveEvi || 0);
     const petId = Number(extra.petId || 0);
+    const ambiguous = !!extra.ambiguousWrite;
     const args = ['--ri', String(ctx.raceId)];
     if (petId > 0) args.push('--pi', String(petId));
     if (evi > 0) args.push('--evi', String(evi));
     return {
-      type: 'evolve', command: 'aoqi-pet-evo.py', targetRace: Number(ctx.raceId),
+      type: ambiguous ? 'verifyEvolution' : 'evolve',
+      action: ambiguous ? 'verifyReadOnly' : 'applyEvolution',
+      ambiguousWrite: ambiguous,
+      command: 'aoqi-pet-evo.py', targetRace: Number(ctx.raceId),
       prereqRaces: ctx.prereq.slice(), evi: evi, petId: petId,
       requestedPet: Number(sel.evolvePet || 0),
       retrievedToPack: !!(extra.retrievedToPack),
       args: args,
-      applyNote: '确认后加 --apply --user-said <用户原话>',
+      applyNote: ambiguous
+        ? '写响应不确定：先只读执行上述参数核对目标与前置状态，勿直接重复写；确认未进化且前置仍在后再加 --apply --user-said <用户原话>'
+        : '确认后加 --apply --user-said <用户原话>',
       reason: extra.reason || 'PetOpen 仅开启进化入口，需使用已拥有前置进入进化面板'
     };
   }
   async function qjfkEvolvePetOpen(sel, ctx, owned1) {
     const evo = {
-      ok: false, verified: false, ri: Number(ctx.raceId), evi: Number(sel.evolveEvi || 0),
+      ok: false, verified: false, ambiguousWrite: false, ri: Number(ctx.raceId), evi: Number(sel.evolveEvi || 0),
       requestedPet: Number(sel.evolvePet || 0), pi: 0, predRace: 0, predName: '', predLevel: 0, predBag: '',
       move: null, payload: null, response: null, errors: [], after: null
     };
@@ -1902,9 +1908,13 @@ ACTIVITY_JS_TEMPLATE = r"""
       evo.payload = payload;
       const resp = await xt('1022_1', payload);
       evo.response = resp;
-      const wroteOk = respOk(resp);
+      const writeStatus = classifyWriteResp(resp);
+      const wroteOk = writeStatus.ok;
       if (!wroteOk) {
-        evo.errors.push('1022_1 写入失败: ' + respErr(resp));
+        evo.ambiguousWrite = writeStatus.ambiguous;
+        evo.errors.push(writeStatus.ambiguous
+          ? '1022_1 写入结果不确定（' + writeStatus.error + '）'
+          : '1022_1 写入失败: ' + writeStatus.error);
       } else {
         await sleep(Math.max(400, throttleMs));
       }
@@ -2111,6 +2121,7 @@ ACTIVITY_JS_TEMPLATE = r"""
                 res.nextAction = qjfkEvolveNextAction(sel, petPoolCtx, {
                   petId: Number(evoRaw.pi || sel.evolvePet || 0),
                   retrievedToPack: !!(evoRaw.move && evoRaw.move.ok),
+                  ambiguousWrite: !!evoRaw.ambiguousWrite,
                   reason: 'PetOpen 进化失败：' + errText
                 });
                 return res;
@@ -2120,9 +2131,9 @@ ACTIVITY_JS_TEMPLATE = r"""
             } catch (e) {
               const msg = (e && e.message) || String(e);
               res.evolution = {
-                ok: false, verified: false, ri: petPoolCtx.raceId, evi: Number(sel.evolveEvi || 0),
-                requestedPet: Number(sel.evolvePet || 0), pi: 0, move: null, payload: null, response: null,
-                error: msg, errors: [msg]
+                ok: false, verified: false, ambiguousWrite: false, ri: petPoolCtx.raceId,
+                evi: Number(sel.evolveEvi || 0), requestedPet: Number(sel.evolvePet || 0),
+                pi: 0, move: null, payload: null, response: null, error: msg, errors: [msg]
               };
               res.evolutionPending = true;
               res.verified = false;
@@ -2130,6 +2141,7 @@ ACTIVITY_JS_TEMPLATE = r"""
               res.error = '活动已领取，但 PetOpen 进化失败: ' + msg;
               res.nextAction = qjfkEvolveNextAction(sel, petPoolCtx, {
                 petId: Number(sel.evolvePet || 0),
+                ambiguousWrite: false,
                 reason: 'PetOpen 进化失败：' + msg
               });
               return res;
@@ -3028,6 +3040,13 @@ def annotate_reback_exchange(val: dict, owned_path: str | None = None) -> dict |
     return summary
 
 
+def _nonneg_int(value: object) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def summarize(val: dict) -> dict:
     acts = val.get("activities") or {}
     summary: dict = {
@@ -3035,6 +3054,9 @@ def summarize(val: dict) -> dict:
         "applied": bool(val.get("applied")),
         "activities": {},
         "errors": val.get("errors") or [],
+        "writeAttempted": _nonneg_int(val.get("writeAttempted")),
+        "writeOk": _nonneg_int(val.get("writeOk")),
+        "ambiguousWrite": _nonneg_int(val.get("ambiguousWrite")),
     }
     for name, act in acts.items():
         item: dict = {"ok": act.get("ok"), "failed": act.get("failed")}
@@ -3295,12 +3317,24 @@ def summarize(val: dict) -> dict:
             needs_action.append({"activity": name, "type": "claimable", "count": claimable})
     warnings = list(val.get("warnings") or [])
     refresh_after = val.get("ownedRefreshAfter")
-    cache_stale = isinstance(refresh_after, dict) and refresh_after.get("ok") is not True
+    cache_stale = bool(val.get("cacheStale")) or (
+        isinstance(refresh_after, dict) and refresh_after.get("ok") is not True
+    )
     if cache_stale:
-        msg = "写后拥有缓存刷新失败：" + str(refresh_after.get("error") or "未知错误")
+        detail = refresh_after.get("error") if isinstance(refresh_after, dict) else None
+        msg = "写后拥有缓存刷新失败：" + str(detail or "未知错误")
         if msg not in warnings:
             warnings.append(msg)
         needs_action.append({"activity": "owned-refresh", "type": "refreshFailed", "detail": msg})
+    ambiguous = summary["ambiguousWrite"]
+    if ambiguous > 0:
+        msg = f"写响应不确定：{ambiguous} 个写请求未确认回包，请先只读复核领取/进化结果"
+        if msg not in warnings:
+            warnings.append(msg)
+        needs_action.append({
+            "activity": "activity-write", "type": "verify",
+            "count": ambiguous, "detail": msg,
+        })
     summary["cacheStale"] = cache_stale
     summary["warnings"] = warnings
     summary["needsAction"] = needs_action

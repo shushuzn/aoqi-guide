@@ -97,7 +97,7 @@ APPLY_JS_TEMPLATE = r"""(async () => {
     level: Number((p && p.level) || 0),
     bag: bag,
   });
-  const respOk = (r) => !!r && !r.__timeout && !r.__error && Number(r.r) === 1;
+  const respOk = (r) => !!r && !r.__timeout && !r.__error && r.$ === undefined && Number(r.r) === 1;
   const respErr = (r) => {
     if (!r) return 'empty response';
     if (r.__timeout) return 'timeout';
@@ -440,7 +440,9 @@ def main(argv: list[str] | None = None) -> int:
                     resp_r = int((resp or {}).get("r")) if isinstance(resp, dict) and (resp or {}).get("r") is not None else None
                 except Exception:
                     resp_r = None
+                resp_has_dollar = isinstance(resp, dict) and "$" in resp
                 consumed_ok = bool(isinstance(ar, dict) and ar.get("ok") and resp_r == 1
+                                   and not resp_has_dollar
                                    and not result["writeResponse"].get("errors"))
                 verified, v_errors = verify_after(plan, ar if isinstance(ar, dict) else {}, after_pets)
                 result["verify"] = {"verified": verified and consumed_ok, "errors": v_errors}

@@ -711,6 +711,7 @@ def test_summarize():
     assert q["select"]["claimOk"] is True and q["select"]["evolutionPending"] is False
     assert qapplied["hasPendingAction"] is False and qapplied["needsAction"] == []
     assert qapplied["warnings"] == [] and qapplied["cacheStale"] is False
+    assert qapplied["writeAttempted"] == 0 and qapplied["writeOk"] == 0 and qapplied["ambiguousWrite"] == 0
     # 写后拥有缓存刷新失败必须进入 warnings、待办与 cacheStale，不能静默通过
     warned = mod.summarize({
         "ok": True, "applied": True, "activities": {},
@@ -722,6 +723,18 @@ def test_summarize():
     assert warned["needsAction"] == [{
         "activity": "owned-refresh", "type": "refreshFailed",
         "detail": "写后拥有缓存刷新失败：timeout",
+    }]
+    # 写响应不确定（即使刷新成功）也必须暴露计数、警告与只读复核待办
+    amb = mod.summarize({
+        "ok": True, "applied": True, "writeAttempted": 1, "writeOk": 0, "ambiguousWrite": 1,
+        "activities": {}, "ownedRefreshAfter": {"ok": True},
+    })
+    amb_msg = "写响应不确定：1 个写请求未确认回包，请先只读复核领取/进化结果"
+    assert amb["writeAttempted"] == 1 and amb["writeOk"] == 0 and amb["ambiguousWrite"] == 1
+    assert amb["cacheStale"] is False and amb["warnings"] == [amb_msg]
+    assert amb["hasPendingAction"] is True
+    assert amb["needsAction"] == [{
+        "activity": "activity-write", "type": "verify", "count": 1, "detail": amb_msg,
     }]
     # 成功写请求或超时/不确定写回包都触发写后刷新；纯预览/明确拒绝不触发
     assert mod.has_successful_activity_write({"writeOk": 0}) is False
@@ -754,6 +767,7 @@ def test_activity_main_postwrite_refresh_flow():
         def eval(self, js):
             return {
                 "ok": True, "applied": True, "writeOk": state["writeOk"],
+                "writeAttempted": state.get("writeAttempted", state["writeOk"] + state["ambiguousWrite"]),
                 "ambiguousWrite": state["ambiguousWrite"],
                 "activities": {
                     "fiveday": {
@@ -796,6 +810,12 @@ def test_activity_main_postwrite_refresh_flow():
         assert rc == 0 and state["sources"] == ["aoqi-activity postwrite"]
         saved = json.load(open(out_path, encoding="utf-8"))
         assert saved["ownedRefreshAfter"]["ok"] is True and saved["cacheStale"] is False
+        summary = json.loads(buf.getvalue().strip().splitlines()[-1])
+        assert summary["writeAttempted"] == 1 and summary["writeOk"] == 0 and summary["ambiguousWrite"] == 1
+        assert summary["cacheStale"] is False and summary["hasPendingAction"] is True
+        assert any(a.get("type") == "verify" and a.get("activity") == "activity-write"
+                   for a in summary["needsAction"]), summary
+        assert any("写响应不确定" in w for w in summary["warnings"]), summary
         # 成功写请求后触发写后刷新
         state.update({"writeOk": 1, "ambiguousWrite": 0, "failAfter": False, "sources": []})
         buf = io.StringIO()
@@ -1545,14 +1565,20 @@ const sock = {
       }
     } else if (cmd === '1022_1') {
       const ev = state.expect.evolve || {};
-      const ok = !state.expect.evolveFail && payload && payload.pi === ev.pi && payload.ri === ev.ri &&
-        payload.evi === ev.evi && payload.ch === (ev.ch ?? 1) && payload.ci &&
-        !Object.prototype.hasOwnProperty.call(payload, 'bi');
-      if (!ok) resp = { r: -1 };
-      else {
-        const pet = (state.pets || []).find((p) => p.id === payload.pi);
-        if (pet) pet.raceId = payload.ri;
-        resp = { r: 1, _cmd: '1022_1' };
+      if (state.expect.evolveAmbiguous) {
+        resp = { __timeout: true };
+      } else if (state.expect.evolveDollar) {
+        resp = { r: 1, $: -1 };
+      } else {
+        const ok = !state.expect.evolveFail && payload && payload.pi === ev.pi && payload.ri === ev.ri &&
+          payload.evi === ev.evi && payload.ch === (ev.ch ?? 1) && payload.ci &&
+          !Object.prototype.hasOwnProperty.call(payload, 'bi');
+        if (!ok) resp = { r: -1 };
+        else {
+          const pet = (state.pets || []).find((p) => p.id === payload.pi);
+          if (pet) pet.raceId = payload.ri;
+          resp = { r: 1, _cmd: '1022_1' };
+        }
       }
     }
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
@@ -1888,6 +1914,37 @@ def test_qjfk_petopen_evolve_js_mock_flow():
     assert qf["claimed"] == [4] and qf["needsEvolution"] is True
     q_actions = [a["type"] for a in fsum["needsAction"] if a["activity"] == "qjfk"]
     assert q_actions == ["failed", "needsEvolution"], fsum["needsAction"]
+    # 1022_1 超时 / 带 $ 不确定回包：计入 ambiguousWrite，nextAction 必须改为只读复核而非直接重试
+    for flag, err_fragment in (("evolveAmbiguous", "写入结果不确定（timeout）"),
+                               ("evolveDollar", "写入结果不确定（server $=-1）")):
+        state_amb = _qjfk_petpool_mock_state(
+            4, [
+                {"raceId": 5264, "id": 11, "name": "[神运]造灵王者·以撒", "level": 1, "bag": "pack"},
+                {"raceId": 5264, "id": 12, "name": "[神运]造灵王者·以撒", "level": 120, "bag": "vip"},
+            ],
+            104, 6,
+        )
+        state_amb["expect"]["evolve"] = {"pi": 12, "ri": 7006, "evi": 769, "ch": 1}
+        state_amb["expect"][flag] = True
+        ramb = _run_qjfk_material_js_with_mock(js, state_amb)
+        outamb = ramb["out"]
+        actamb = outamb["activities"]["qjfk"]
+        selamb = actamb["select"]
+        assert outamb["ok"] is False and actamb["ok"] is False and actamb["claimed"] == [4], actamb
+        assert outamb["writeAttempted"] == 2 and outamb["writeOk"] == 1 and outamb["ambiguousWrite"] == 1, outamb
+        assert selamb["claimOk"] is True and selamb["claimVerified"] is True
+        assert selamb["evolutionPending"] is True and selamb["verified"] is False
+        assert selamb["evolution"]["ok"] is False and selamb["evolution"]["ambiguousWrite"] is True
+        assert err_fragment in selamb["error"], selamb
+        na_amb = selamb["nextAction"]
+        assert na_amb["type"] == "verifyEvolution" and na_amb["action"] == "verifyReadOnly", na_amb
+        assert na_amb["ambiguousWrite"] is True and na_amb["petId"] == 12
+        assert na_amb["args"] == ["--ri", "7006", "--pi", "12", "--evi", "769"], na_amb
+        assert "先只读" in na_amb["applyNote"] and "勿直接重复写" in na_amb["applyNote"], na_amb
+        asum = mod.summarize(outamb)
+        assert asum["ambiguousWrite"] == 1 and asum["hasPendingAction"] is True
+        assert any(a.get("activity") == "activity-write" and a.get("type") == "verify" for a in asum["needsAction"])
+        assert any("写响应不确定" in w for w in asum["warnings"])
     print("  ok  年费团队送豪礼 PetOpen 领取后同会话进化、失败保留领取状态与汇总（Node mock）")
 
 

@@ -194,6 +194,105 @@ def test_apply_cli_gate_and_output_outside_repo():
     assert out.endswith("out.json")
 
 
+def test_postwrite_refresh_and_strict_refresh():
+    import contextlib
+    import io
+    import types
+    mod = load_mod("aoqi-claim-apply.py", "aoqi_claim_apply_for_postwrite_test")
+    td = tempfile.mkdtemp()
+    out_path = os.path.join(td, "out.json")
+    snap = make_snapshot()
+    after = make_after_snapshot(pred_evolved=True)
+    after["pack"] = after.pop("pets")
+    after["warehouse"] = []
+    claims = [{"activity": a, "label": a, "path": "direct_one_level", "ok": True, "resp": {"r": 1}}
+              for a in mod.SUPPORTED]
+    state = {"fail_after": True, "sources": [], "evals": 0}
+
+    class FakeClient:
+        def __init__(self, cdp=None, headless=False, chromium=None, startup_timeout=60):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def eval(self, js):
+            state["evals"] += 1
+            if state["evals"] == 1:
+                return json.loads(json.dumps(snap))
+            return {"ok": True, "errors": [], "claims": json.loads(json.dumps(claims)),
+                    "after": json.loads(json.dumps(after)), "moves": []}
+
+    class RefreshError(RuntimeError):
+        pass
+
+    def fake_refresh_from_snapshot(snapshot, out_path=None, source="preclaim"):
+        state["sources"].append(source)
+        if state["fail_after"] and "postwrite" in source:
+            return {"ok": False, "error": "disk full"}
+        return {"ok": True, "source": source, "petCount": 5}
+
+    fake_refresh = types.SimpleNamespace(
+        RefreshError=RefreshError,
+        refresh_owned_from_snapshot=fake_refresh_from_snapshot,
+        require_refresh_ok=lambda info, action="": info,
+    )
+    old_api = mod.load_api_module
+    old_refresh = mod.load_refresh_module
+    mod.load_api_module = lambda: types.SimpleNamespace(AQLibClient=FakeClient)
+    mod.load_refresh_module = lambda: fake_refresh
+    try:
+        state.update({"fail_after": True, "sources": [], "evals": 0})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["--mode", "direct", "--apply", "--user-said", "测试领取",
+                           "--activities", ",".join(mod.SUPPORTED),
+                           "--out", out_path, "--throttle-ms", "0"])
+        assert rc == 0, buf.getvalue()
+        assert state["sources"] == ["aoqi-claim-apply preclaim", "aoqi-claim-apply postwrite"], state
+        saved = json.load(open(out_path, encoding="utf-8"))
+        assert saved["ok"] is True and saved["cacheStale"] is True
+        assert saved["ownedRefreshAfter"]["ok"] is False
+        assert saved["warnings"] == ["写后拥有缓存刷新失败：disk full"]
+        summary = json.loads(buf.getvalue().strip().splitlines()[-1])
+        assert summary["ok"] is True and summary["cacheStale"] is True
+        assert summary["warnings"] == ["写后拥有缓存刷新失败：disk full"]
+        assert summary["strictRefresh"] is False and summary["ownedRefreshAfter"]["ok"] is False
+        # --strict-refresh：写后刷新失败返回独立退出码 3
+        state.update({"fail_after": True, "sources": [], "evals": 0})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["--mode", "direct", "--apply", "--user-said", "测试领取",
+                           "--activities", ",".join(mod.SUPPORTED), "--strict-refresh",
+                           "--out", out_path, "--throttle-ms", "0"])
+        assert rc == 3
+        summary = json.loads(buf.getvalue().strip().splitlines()[-1])
+        assert summary["strictRefresh"] is True and summary["cacheStale"] is True
+        # 写后刷新成功：cacheStale=false、无警告、严格模式退出码 0
+        state.update({"fail_after": False, "sources": [], "evals": 0})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["--mode", "direct", "--apply", "--user-said", "测试领取",
+                           "--activities", ",".join(mod.SUPPORTED), "--strict-refresh",
+                           "--out", out_path, "--throttle-ms", "0"])
+        assert rc == 0
+        summary = json.loads(buf.getvalue().strip().splitlines()[-1])
+        assert summary["cacheStale"] is False and summary["warnings"] == []
+        assert summary["ownedRefreshAfter"]["source"] == "aoqi-claim-apply postwrite"
+        # 工具函数边界：失败优先返回 2，成功且严格刷新陈旧返回 3
+        assert mod.result_exit_code(True, True, False) == 0
+        assert mod.result_exit_code(True, True, True) == 3
+        assert mod.result_exit_code(False, True, True) == 2
+        assert mod.result_exit_code(True, False, True) == 0
+    finally:
+        mod.load_api_module = old_api
+        mod.load_refresh_module = old_refresh
+    print("  ok  claim-apply 写后刷新、cacheStale 警告与严格退出码")
+
+
 def run():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

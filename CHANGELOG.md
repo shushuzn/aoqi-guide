@@ -5,6 +5,11 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 写后缓存与不确定写闭环统一：`scripts/aoqi-claim-apply.py` 写后使用回读背包/仓库快照刷新拥有缓存并新增 `ownedRefreshAfter/cacheStale/warnings/--strict-refresh`；
+  `scripts/aoqi-league-shop.py`、`scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-reback-exchange-apply.py` 的写后 `ownedRefreshAfter` 失败
+  不再静默，统一进入 `cacheStale/warnings` 与严格刷新退出码 3；`scripts/aoqi-activity.py` 摘要暴露 `writeAttempted/writeOk/ambiguousWrite`，
+  不确定写回包即使写后刷新成功也输出 `verify` 待办，且活动与进化执行统一拒绝带 `$` 的成功回包；`PetOpen` 进化 `1022_1` 超时/不确定时
+  `nextAction` 改为 `verifyEvolution`（`args` 只读复核，不直接提示重试 `--apply`）。
 - 年费进化前置预检与写后刷新收紧：`scripts/aoqi-activity.py` 在 `1019_1` 领取前校验 `--qjfk-evolve-pet` 实例存在且属于官方前置范围，
   `nextAction` 补充 `petId/requestedPet/retrievedToPack/args`（失败时保留已取回背包与失败原因）；写请求统计新增
   `writeAttempted/ambiguousWrite`，超时或不确定回包同样触发写后拥有缓存刷新；汇总新增 `cacheStale` 与 `--strict-refresh`（刷新失败退出码 3），

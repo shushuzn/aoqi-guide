@@ -313,6 +313,36 @@ def load_refresh_module():
     return mod
 
 
+def refresh_is_stale(info: Any) -> bool:
+    return not (isinstance(info, dict) and info.get("ok") is True)
+
+
+def attach_refresh_status(result: dict[str, Any], wrote: bool, strict_refresh: bool = False) -> dict[str, Any]:
+    """把写后拥有缓存刷新结果转成可汇总的 cacheStale/warnings/strictRefresh。"""
+    info = result.get("ownedRefreshAfter")
+    cache_stale = bool(wrote and refresh_is_stale(info))
+    warnings = []
+    if cache_stale:
+        detail = info.get("error") if isinstance(info, dict) else "缺少写后拥有缓存刷新记录"
+        warnings.append("写后拥有缓存刷新失败：" + str(detail or "未知错误"))
+    result["cacheStale"] = cache_stale
+    result["warnings"] = warnings
+    return {
+        "ownedRefreshAfter": info,
+        "cacheStale": cache_stale,
+        "warnings": warnings,
+        "strictRefresh": bool(strict_refresh),
+    }
+
+
+def result_exit_code(ok: bool, cache_stale: bool, strict_refresh: bool = False) -> int:
+    if not ok:
+        return 2
+    if strict_refresh and cache_stale:
+        return 3
+    return 0
+
+
 def read_json(path: str) -> Any:
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -715,6 +745,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--evo-config", default=DEFAULT_EVO_CONFIG, help="官方 pet-evo-config.json 路径")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须在仓库外）")
     ap.add_argument("--owned-out", help="领取前刷新的拥有精灵缓存路径（默认仓库上级 aoqi-owned.json）")
+    ap.add_argument("--strict-refresh", action="store_true", help="写后拥有缓存刷新失败时返回独立非零退出码 3")
     args = ap.parse_args(argv)
 
     out_path = os.path.abspath(args.out)
@@ -809,6 +840,20 @@ def main(argv: list[str] | None = None) -> int:
                 if apply_result.get("after"):
                     verify = verify_plan(plan, apply_result, apply_result["after"], targets, check_mod)
     result["verify"] = verify
+    wrote = bool(args.apply and apply_result is not None)
+    if wrote:
+        refresh_mod = load_refresh_module()
+        after_snapshot = apply_result.get("after") if isinstance(apply_result, dict) else None
+        if isinstance(after_snapshot, dict):
+            try:
+                owned_after = refresh_mod.refresh_owned_from_snapshot(
+                    after_snapshot, out_path=args.owned_out, source="aoqi-claim-apply postwrite",
+                )
+            except Exception as e:
+                owned_after = {"ok": False, "error": str(e)}
+        else:
+            owned_after = {"ok": False, "error": "缺少写后回读快照，未刷新拥有缓存"}
+        result["ownedRefreshAfter"] = owned_after
     if args.apply:
         result["ok"] = bool(
             not plan.get("errors") and isinstance(verify, dict) and verify.get("verified")
@@ -817,6 +862,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         result["ok"] = bool(not plan.get("errors") and plan.get("claimCount") is not None)
+    refresh_fields = attach_refresh_status(result, wrote, bool(args.strict_refresh))
     result["elapsedSec"] = round(time.time() - started, 1)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
@@ -827,11 +873,10 @@ def main(argv: list[str] | None = None) -> int:
     summary["ok"] = result["ok"]
     summary["applyError"] = result.get("applyError")
     summary["ownedRefresh"] = result.get("ownedRefresh")
+    summary.update(refresh_fields)
     summary["errors"] = list(plan.get("errors") or []) + list(result.get("apply", {}).get("errors") or [])
     print(json.dumps(summary, ensure_ascii=False))
-    if not result["ok"]:
-        return 2
-    return 0
+    return result_exit_code(bool(result["ok"]), bool(result["cacheStale"]), bool(args.strict_refresh))
 
 
 if __name__ == "__main__":

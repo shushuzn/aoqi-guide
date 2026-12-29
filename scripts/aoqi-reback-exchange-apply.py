@@ -1269,6 +1269,36 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
     return plan, owned_refresh, apply_error, outcomes
 
 
+def refresh_is_stale(info: Any) -> bool:
+    return not (isinstance(info, dict) and info.get("ok") is True)
+
+
+def attach_refresh_status(result: dict[str, Any], wrote: bool, strict_refresh: bool = False) -> dict[str, Any]:
+    """把写后拥有缓存刷新结果转成可汇总的 cacheStale/warnings/strictRefresh。"""
+    info = result.get("ownedRefreshAfter")
+    cache_stale = bool(wrote and refresh_is_stale(info))
+    warnings = []
+    if cache_stale:
+        detail = info.get("error") if isinstance(info, dict) else "缺少写后拥有缓存刷新记录"
+        warnings.append("写后拥有缓存刷新失败：" + str(detail or "未知错误"))
+    result["cacheStale"] = cache_stale
+    result["warnings"] = warnings
+    return {
+        "ownedRefreshAfter": info,
+        "cacheStale": cache_stale,
+        "warnings": warnings,
+        "strictRefresh": bool(strict_refresh),
+    }
+
+
+def result_exit_code(ok: bool, cache_stale: bool, strict_refresh: bool = False) -> int:
+    if not ok:
+        return 2
+    if strict_refresh and cache_stale:
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="回归兑换商店精灵兑换+进化接口包装（默认只读预览，--apply 才写入）")
     grp = ap.add_mutually_exclusive_group()
@@ -1288,6 +1318,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--evo-config", default=DEFAULT_EVO_CONFIG, help="官方 pet-evo-config.json 路径")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须在仓库外）")
     ap.add_argument("--owned-out", help="写前刷新的拥有精灵缓存路径（默认仓库上级 aoqi-owned.json）")
+    ap.add_argument("--strict-refresh", action="store_true", help="写后拥有缓存刷新失败时返回独立非零退出码 3")
     args = ap.parse_args(argv)
 
     claim_check = load_module("aoqi_claim_check_for_reback_apply", "aoqi-claim-check.py")
@@ -1423,6 +1454,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         final_status = bool(plan.get("canApply"))
     result["ok"] = final_status
+    refresh_fields = attach_refresh_status(result, bool(args.apply), bool(args.strict_refresh))
     result["elapsedSec"] = round(time.time() - started, 1)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
@@ -1446,8 +1478,9 @@ def main(argv: list[str] | None = None) -> int:
         "errors": list(plan.get("errors") or []) + ([result.get("applyError")] if result.get("applyError") else []),
         "ownedRefresh": result.get("ownedRefresh"),
     }
+    summary.update(refresh_fields)
     print(json.dumps(summary, ensure_ascii=False))
-    return 0 if final_status else 2
+    return result_exit_code(final_status, bool(refresh_fields["cacheStale"]), bool(args.strict_refresh))
 
 
 if __name__ == "__main__":
