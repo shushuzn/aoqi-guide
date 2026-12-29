@@ -1900,6 +1900,15 @@ def main() -> int:
     check("极: 超杀灵盾按自身100%基础生命上限（另加龙炎超杀30%最大生命盾）",
           abs(ji.shield - exp_shield) < 2,
           f"shield={ji.shield:.0f} exp={exp_shield:.0f} base={ji.base_life:.0f} max={ji.max_hp:.0f}")
+
+    # 318243 图鲁斯：战报校准入场生命上限 ×1.04
+    bt = Battle(rules, {}, [(0, "318243")], [(0, "321760")])
+    tu = [u for u in bt.by_side["A"] if u.sid == "318243"][0]
+    base_life = tu.base_life
+    bt._fire_battle_start()
+    check("图鲁斯: 入场生命上限为面板×1.04",
+          abs(tu.max_hp - base_life * 1.04) < 1e-6,
+          f"max_hp={tu.max_hp:.1f} base={base_life:.1f}")
     return finish()
 
 
