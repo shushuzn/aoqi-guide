@@ -18,6 +18,10 @@
 - readinessScore（可执行性）= 70% 本地关卡建模 + 30% 入口识别；
 - priorityScore = 75% benefitScore + 25% readinessScore。
 
+默认按 priorityScore 排序；传 `--sort benefit` 可改按 benefitScore 排序，`--challenges-only`
+只看直接挑战与挑战进化。每个候选附带 nextAction / nextActionHint，结果顶层附 recommendation，
+明确下一步是可本地确认、补关卡模型、补前置/核入口还是走直接领取核验。
+
 注意：本脚本只做本地只读评估，不验证活动入口当前是否在线，也不发送挑战请求。
 即使排第一，也只有 canLocalConfirm=true 且属于挑战类（direct_challenge / evolution_challenge）
 的候选才可继续走 solve/confirm；入口是否仍开放、活动进化的具体规则与领取条件需在已登录游戏页面只读核对。
@@ -59,6 +63,7 @@ ERA_SCORE = {"灵初": 100.0, "神运": 65.0}
 OFFLINE_MARKERS = ("已下线", "已绝版")
 ERA_RE = re.compile(r"^\[([^\]]+)\]")
 ACQUISITION_TYPES = ("direct_challenge", "evolution_challenge", "event_evolution", "direct_claim")
+CHALLENGE_TYPES = ("direct_challenge", "evolution_challenge")
 ACQUISITION_LABELS = {
     "direct_challenge": "直接挑战",
     "evolution_challenge": "挑战进化",
@@ -308,10 +313,34 @@ def score_candidate(candidate: dict[str, Any], owned_stats: dict[str, Any]) -> d
     }
 
 
+def next_action(candidate: dict[str, Any]) -> tuple[str, str]:
+    """按候选状态给出下一步只读动作代码与中文提示。"""
+    acq = candidate.get("acquisitionType")
+    if acq == "direct_claim":
+        return "claim_check", "用 scripts/aoqi-claim-check.py 只读核验活动当前是否可领取；离线图鉴记录不等于现在能领。"
+    if candidate.get("canLocalConfirm"):
+        return "solve_confirm", "本地已有该关卡模型，可先做本地求解/确认预览，再决定是否进游戏挑战。"
+    if candidate.get("modeled"):
+        return "add_stage_model", "已有技能模型但缺关卡模型；先补关卡建模，或在游戏内核对入口与规则。"
+    if acq in ("evolution_challenge", "event_evolution"):
+        return "live_check_evolution", "先核对进化前置形态及活动/入口是否开放，再补技能与关卡模型。"
+    return "live_check", "先在游戏内核对挑战入口是否仍开放，再补技能与关卡模型。"
+
+
+def sort_candidates(candidates: list[dict[str, Any]], sort_by: str = "priority") -> list[dict[str, Any]]:
+    """按 priority（综合分）或 benefit（收益分）降序排序。"""
+    if sort_by == "benefit":
+        candidates.sort(key=lambda c: (-c["benefitScore"], -c["priorityScore"], -int(c["power"]), c["name"]))
+    else:
+        candidates.sort(key=lambda c: (-c["priorityScore"], -c["benefitScore"], -int(c["power"]), c["name"]))
+    return candidates
+
+
 def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[str, Any]],
                      docs: dict[str, dict[str, Any]], modeled_ids: set[str],
                      stage_targets: dict[str, dict[str, list[str]]], eras: tuple[str, ...] | None = None,
-                     acquisition_types: tuple[str, ...] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                     acquisition_types: tuple[str, ...] | None = None,
+                     sort_by: str = "priority") -> tuple[list[dict[str, Any]], dict[str, Any]]:
     pets = state.get("pets") if isinstance(state, dict) else state
     pets = [p for p in (pets or []) if isinstance(p, dict)]
 
@@ -429,9 +458,12 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
             "requiresLiveCheck": True,
         }
         candidate.update(score_candidate(candidate, owned_stats))
+        action, hint = next_action(candidate)
+        candidate["nextAction"] = action
+        candidate["nextActionHint"] = hint
         candidates.append(candidate)
 
-    candidates.sort(key=lambda c: (-c["priorityScore"], -c["benefitScore"], -int(c["power"]), c["name"]))
+    sort_candidates(candidates, sort_by)
     summary = {
         "ownedSummary": owned_stats,
         "dictionaryCount": len(dictionary),
@@ -461,8 +493,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="纳入候选的时代，逗号分隔；传 all 表示不过滤时代（默认 灵初,神运）")
     ap.add_argument("--acquisition-types", default="",
                     help="只筛指定获取方式，逗号分隔：direct_challenge,evolution_challenge,event_evolution,direct_claim；默认四类全含")
+    ap.add_argument("--challenges-only", action="store_true", help="只看直接挑战与挑战进化类（direct_challenge,evolution_challenge）")
     ap.add_argument("--evolutions-only", action="store_true", help="只看进化类（evolution_challenge,event_evolution）")
     ap.add_argument("--claims-only", action="store_true", help="只看直接领取/参与领取类（direct_claim）")
+    ap.add_argument("--sort", choices=("priority", "benefit"), default="priority",
+                    help="排序方式：priority 综合分（默认）或 benefit 收益分")
     ap.add_argument("--top", type=int, default=10, help="控制台显示前 N 名（默认 10）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"结构化结果输出（仓库外，默认 {DEFAULT_OUT}）")
     return ap
@@ -481,10 +516,15 @@ def main(argv: list[str] | None = None) -> int:
         eras = None if era_arg.lower() in ("all", "*", "") else tuple(
             x.strip() for x in era_arg.split(",") if x.strip()
         )
-        if args.evolutions_only and args.claims_only:
-            raise ValueError("--evolutions-only 与 --claims-only 不能同时使用")
-        if args.evolutions_only:
-            acquisition_types: tuple[str, ...] | None = ("evolution_challenge", "event_evolution")
+        shortcuts = (args.challenges_only, args.evolutions_only, args.claims_only)
+        if sum(1 for x in shortcuts if x) > 1:
+            raise ValueError("--challenges-only / --evolutions-only / --claims-only 只能选一个")
+        if any(shortcuts) and str(args.acquisition_types or "").strip():
+            raise ValueError("--acquisition-types 不能与 --challenges-only / --evolutions-only / --claims-only 同时使用")
+        if args.challenges_only:
+            acquisition_types: tuple[str, ...] | None = CHALLENGE_TYPES
+        elif args.evolutions_only:
+            acquisition_types = ("evolution_challenge", "event_evolution")
         elif args.claims_only:
             acquisition_types = ("direct_claim",)
         elif str(args.acquisition_types or "").strip():
@@ -498,7 +538,7 @@ def main(argv: list[str] | None = None) -> int:
             acquisition_types = None
         candidates, summary = build_candidates(
             state, dictionary, docs, modeled, stage_targets, eras=eras,
-            acquisition_types=acquisition_types,
+            acquisition_types=acquisition_types, sort_by=args.sort,
         )
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -515,10 +555,17 @@ def main(argv: list[str] | None = None) -> int:
             "stagesDir": os.path.abspath(args.stages_dir),
             "eras": list(eras) if eras is not None else "all",
             "acquisitionTypes": list(acquisition_types) if acquisition_types is not None else list(ACQUISITION_TYPES),
+            "sortBy": args.sort,
         },
         **summary,
         "scoringNote": "只读收益估计，不代表官方强度结论；requiresLiveCheck=true 表示入口在线状态需另行核对。",
         "top": candidates[:1],
+        "recommendation": ({
+            key: candidates[0][key]
+            for key in ("name", "acquisitionType", "acquisitionLabel", "benefitScore",
+                        "readinessScore", "priorityScore", "canLocalConfirm",
+                        "requiresLiveCheck", "nextAction", "nextActionHint")
+        } if candidates else None),
         "candidates": candidates,
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
@@ -536,6 +583,7 @@ def main(argv: list[str] | None = None) -> int:
     if candidates:
         top = candidates[0]
         print(f"推荐优先核对：{top['name']}（{top['acquisitionLabel']}）；canLocalConfirm={top['canLocalConfirm']}")
+        print(f"下一步：{top['nextActionHint']}（nextAction={top['nextAction']}）")
     return 0
 
 

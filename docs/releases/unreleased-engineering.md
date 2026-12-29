@@ -6,6 +6,10 @@
 - 挑战选择推荐：新增 `scripts/export_challenge_pool.py` 导出 `docs/data/challenge-pool.json`（复用 `aoqi-challenge-candidates.py` 获取方式分类与本地关卡匹配口径，
   `--check` 纳入 `make data-check`）；新增 `docs/challenge-rank.js`，`docs/owned.js` 在导入拥有清单后按账号本地计算并展示挑战优先候选、理由、下一步与筛选；
   `guides/pve.md`、`docs/data.js`、`docs/index.html`、`docs/owned.html` 与 `README.md` 同步入口与说明；`tests/test_challenge_picker.py` 校验导出过滤及 JS/Python 评分一致。
+- 挑战推荐二期优化：网页默认按收益分排序，本地可执行性独立展示并可切换综合分排序或只看本地已建模；`docs/data/challenge-pool.json` 升至 `aoqi-challenge-pool/2`，
+  精简冗余字段并补 `thumb` 与官方进化前置（读取 `pet-evo-config.json`），挑战进化/活动进化前置未拥有时标注并降权；新增「复制推荐给助手」按钮；
+  `aoqi-challenge-candidates.py` 补 `--challenges-only`、`--sort` 与 `nextAction`/`recommendation` 输出；`tests/test_challenge_picker.py` 增加页面静态约束断言，
+  `simulation-and-challenge.md` 补网页版与 CLI 分工。
 - 原子写静态护栏全覆盖：`scripts/aoqi-op-guard.py` 任务契约保存、`scripts/aoqi-sim-profile.py` 六份导出 JSON、`scripts/archive_spirits.py` 分桶/索引/缓存 JSON、
   `scripts/export_modeled.py` 的 `modeled-sids.json` 全部改用 `WRITE_UTILS.atomic_write_json`；
   `tests/test_aoqi_write_utils.py` 静态护栏扩展为除写工具外全部脚本禁止 `open(..., 'w'/'a')` 文本直写与 `json.dump(`，并保留本地 JSON 助手和 JS 分类器占位符检查；新增培养写超时/缺 `r`/`$`、取回超时回读、整理 JS 异常回读、

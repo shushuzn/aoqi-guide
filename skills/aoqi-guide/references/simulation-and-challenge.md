@@ -76,7 +76,9 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
   ```
   排行按时代、图鉴战力、职业缺口、属性覆盖与本地关卡可执行性综合评分；`acquisitionType` 区分直接挑战/挑战进化/活动进化/直接领取（直接领取仅纳入免费活动参与类，排除充值 VIP、皮肤抽奖、商城/兑钻/通行证等付费途径）；`--claims-only` 只看直接领取、`--evolutions-only` 只看挑战/
     活动进化。`requiresLiveCheck=true` 表示入口是否仍开放、领取条件与进化规则需在已登录游戏内核对，`canLocalConfirm=false` 表示尚无本地关卡模型，不能直接 solve/confirm 或发挑战。
-    默认只筛 `[灵初]`、`[神运]` 两个时代。
+    默认只筛 `[灵初]`、`[神运]` 两个时代；`--challenges-only` 只看直接挑战与挑战进化，`--sort benefit` 改按收益分排序，结果顶层 `recommendation` 与候选 `nextAction`/`nextActionHint` 给出下一步动作。
+- 网页版与 CLI 分工：网页版「我的精灵」挑战推荐适合用户在浏览器导入拥有清单后查看，默认按收益分排序、本地可执行性单独展示，可按综合分排序或只看本地已建模，并按官方 `pet-evo-config.json` 标注进化前置、支持复制推荐文本；
+  CLI 适合脚本/助手直接读取 `aoqi-challenge-candidates.json`。两者都只读离线数据，入口是否开放与前置核验仍需在游戏内或实时核验。
 - 直接领取候选要用 `scripts/aoqi-claim-check.py` 做只读实时核验，不能把离线 `direct_claim` 当成已确认可领取：
   ```bash
   python3 scripts/aoqi-claim-check.py --candidates ../aoqi-challenge-candidates.json \

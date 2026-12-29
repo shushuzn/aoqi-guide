@@ -15,6 +15,10 @@
     { id: 'direct_claim', label: '直接领取', types: ['direct_claim'] },
     { id: 'all', label: '全部可获取', types: null },
   ];
+  const CHALLENGE_SORTS = [
+    { id: 'benefit', label: '按收益分' },
+    { id: 'priority', label: '按综合分' },
+  ];
   const REC_LIMIT = 10;
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -24,7 +28,16 @@
     pool: null,         // 公开挑战候选池（docs/data/challenge-pool.json）
     saved: null,        // { schema, importedAt, scannedAt, pets, owned, unmatched }
     challengeFilter: 'challenge',
+    challengeSort: 'benefit',
+    challengeLocalOnly: false,
     challengeRanked: [],
+    challengeView: [],
+    challengeOwnedCount: 0,
+    challengeFilterLabel: '',
+    challengeStats: {},
+    challengeOwnedSet: null,
+    challengeOwnedNames: null,
+    challengeEras: ['灵初', '神运'],
     toastTimer: 0,
   };
 
@@ -436,37 +449,81 @@
     return String(c.primaryObtain || (Array.isArray(c.obtain) ? c.obtain.join('；') : '') || '见游戏内图鉴');
   }
 
+  function computeChallengeRanked() {
+    const Rank = window.AOQIChallengeRank;
+    state.challengeRanked = Rank.rankCandidates(state.pool.items, state.challengeStats, {
+      eras: state.challengeEras,
+      excludeIds: state.challengeOwnedSet,
+      ownedNames: state.challengeOwnedNames,
+      sortBy: state.challengeSort,
+      types: null,
+    });
+  }
+
   function renderRecommendations(saved, ownedRows) {
     const Rank = window.AOQIChallengeRank;
     if (!Rank || !state.pool || !Array.isArray(state.pool.items)) {
       state.challengeRanked = [];
+      state.challengeView = [];
       renderRecommendView(true);
       return;
     }
     const matched = matchPets(saved.pets || []);
     const powerById = matched.powerById || {};
     const ownedStats = Rank.buildOwnedStats(ownedRows || [], powerById);
-    const ownedSet = new Set((saved.owned || []).map(String));
-    const eras = Array.isArray(state.pool.eras) ? state.pool.eras : ['灵初', '神运'];
-    state.challengeRanked = Rank.rankCandidates(state.pool.items, ownedStats, {
-      eras,
-      excludeIds: ownedSet,
-      types: null,
-    });
+    state.challengeStats = ownedStats;
+    state.challengeOwnedCount = ownedStats.ownedCount;
+    state.challengeOwnedSet = new Set((saved.owned || []).map(String));
+    state.challengeOwnedNames = new Set((ownedRows || []).map((r) => Rank.normalizeName(r && r.name)));
+    state.challengeEras = Array.isArray(state.pool.eras) ? state.pool.eras : ['灵初', '神运'];
+    computeChallengeRanked();
     renderRecommendView(false);
+  }
+
+  function prereqLine(c) {
+    const pre = c && c.prereq;
+    if (!pre || !pre.applicable) return '';
+    if (pre.known && !pre.met) return `需先获取前置形态：${(pre.missing || []).join(' / ')}`;
+    if (pre.known && pre.met) return `前置形态已拥有：${(c.prereqNames || []).join(' / ')}`;
+    return '前置形态暂未核对（官方进化配置未匹配，进游戏前先确认）';
+  }
+
+  function copyRecommendation() {
+    const Rank = window.AOQIChallengeRank;
+    const list = state.challengeView || [];
+    if (!Rank || !list.length) {
+      showToast('当前没有可复制的推荐');
+      return;
+    }
+    const sortLabel = state.challengeSort === 'priority' ? '按综合分' : '按收益分';
+    const filterLabel = `${state.challengeFilterLabel}${state.challengeLocalOnly ? '·只看本地已建模' : ''}`;
+    const text = Rank.buildRecommendationText(list, {
+      ownedCount: state.challengeOwnedCount,
+      filterLabel,
+      sortLabel,
+      limit: 3,
+    });
+    copyText(text, '已复制推荐给助手');
   }
 
   function renderRecommendView(poolFailed) {
     const host = $('#ow-recommend');
     const filtersBox = $('#ow-rec-filters');
+    const sortsBox = $('#ow-rec-sorts');
+    const localToggle = $('#ow-rec-local-only');
+    const copyBtn = $('#ow-rec-copy');
     const summary = $('#ow-rec-summary');
     const topBox = $('#ow-rec-top');
     const listBox = $('#ow-rec-list');
     const emptyBox = $('#ow-rec-empty');
-    if (!host || !filtersBox || !summary || !topBox || !listBox || !emptyBox) return;
+    if (!host || !filtersBox || !sortsBox || !summary || !topBox || !listBox || !emptyBox) return;
     filtersBox.textContent = '';
+    sortsBox.textContent = '';
     topBox.textContent = '';
     listBox.textContent = '';
+    state.challengeView = [];
+    if (localToggle) localToggle.checked = state.challengeLocalOnly;
+    if (copyBtn) copyBtn.disabled = true;
     if (poolFailed) {
       summary.textContent = '';
       emptyBox.hidden = false;
@@ -477,7 +534,10 @@
     const Rank = window.AOQIChallengeRank;
     const all = state.challengeRanked || [];
     const def = challengeFilter();
-    const list = def.types ? all.filter((c) => def.types.includes(c.acquisitionType)) : all.slice();
+    state.challengeFilterLabel = def.label;
+    let list = def.types ? all.filter((c) => def.types.includes(c.acquisitionType)) : all.slice();
+    if (state.challengeLocalOnly) list = list.filter((c) => c.localStage || c.modeled);
+    state.challengeView = list;
 
     CHALLENGE_FILTERS.forEach((f) => {
       const count = f.types ? all.filter((c) => f.types.includes(c.acquisitionType)).length : all.length;
@@ -493,65 +553,124 @@
       filtersBox.appendChild(btn);
     });
 
-    summary.textContent = `已排除已拥有精灵；共 ${all.length} 只可获取候选，当前筛选 ${list.length} 只。`;
+    CHALLENGE_SORTS.forEach((s) => {
+      const btn = make('button', 'ow-rec-filter', s.label);
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(state.challengeSort === s.id));
+      if (state.challengeSort === s.id) btn.classList.add('is-active');
+      btn.addEventListener('click', () => {
+        if (state.challengeSort === s.id) return;
+        state.challengeSort = s.id;
+        computeChallengeRanked();
+        renderRecommendView(false);
+      });
+      sortsBox.appendChild(btn);
+    });
+
+    summary.textContent = `已排除已拥有精灵（已拥有 ${state.challengeOwnedCount} 只）；共 ${all.length} 只可获取候选，当前筛选 ${list.length} 只${state.challengeLocalOnly ? '（仅看本地已建模）' : ''}。`;
     if (!list.length) {
       emptyBox.hidden = false;
       emptyBox.textContent = all.length
-        ? '当前筛选下没有候选，可切换其他类型或「全部可获取」。'
+        ? '当前筛选下没有候选，可切换其他类型、关闭「只看本地已建模」或选「全部可获取」。'
         : '公开图鉴里暂无可供该账号评估的可获取候选（可能都已拥有，或获取方式未归类）；仍可在游戏内图鉴逐个核对。';
       return;
     }
     emptyBox.hidden = true;
     emptyBox.textContent = '';
+    if (copyBtn) copyBtn.disabled = false;
 
     const top = list[0];
     const card = make('div', 'ow-rec-topcard');
-    card.appendChild(make('div', 'ow-rec-kicker', '优先看这只'));
+    const topMain = make('div', 'ow-rec-top-main');
+    if (top.thumb) {
+      const thumb = make('img', 'ow-rec-thumb');
+      thumb.src = `./data/${top.thumb}`;
+      thumb.alt = '';
+      thumb.loading = 'lazy';
+      thumb.addEventListener('error', () => thumb.remove());
+      topMain.appendChild(thumb);
+    }
+    const topBody = make('div', 'ow-rec-top-body');
+    topBody.appendChild(make('div', 'ow-rec-kicker', '优先看这只'));
     const headline = make('div', 'ow-rec-headline');
     const nameLink = make('a', 'ow-rec-name', top.name);
     nameLink.href = `./spirits.html#id=${top.id}`;
     headline.appendChild(nameLink);
-    headline.appendChild(make('span', 'ow-rec-score', `推荐分 ${top.priorityScore}`));
-    card.appendChild(headline);
+    const mainScore = state.challengeSort === 'priority'
+      ? `综合分 ${top.priorityScore}`
+      : `收益分 ${top.benefitScore}`;
+    headline.appendChild(make('span', 'ow-rec-score', mainScore));
+    topBody.appendChild(headline);
 
     const tags = make('div', 'ow-rec-tags');
-    [top.era, top.role, top.attr, top.acquisitionLabel || Rank.ACQUISITION_LABELS[top.acquisitionType] || ''].forEach((t, i) => {
+    [top.era, top.role, top.attr, Rank.ACQUISITION_LABELS[top.acquisitionType] || ''].forEach((t, i) => {
       if (t) tags.appendChild(make('span', `ow-rec-tag${i === 3 ? ' is-type' : ''}`, t));
     });
-    card.appendChild(tags);
-    card.appendChild(make('p', 'ow-rec-obtain', `获取方式：${candidateObtain(top)}`));
+    topBody.appendChild(tags);
+    topBody.appendChild(make('p', 'ow-rec-obtain', `获取方式：${candidateObtain(top)}`));
+    const preLine = prereqLine(top);
+    if (preLine) {
+      const preClass = top.prereq && top.prereq.known && !top.prereq.met ? ' is-warn' : '';
+      topBody.appendChild(make('p', `ow-rec-prereq${preClass}`, preLine));
+    }
 
     const reasons = make('div', 'ow-rec-reasons');
     (top.reasons || []).forEach((r) => reasons.appendChild(make('span', 'ow-rec-reason', r)));
-    card.appendChild(reasons);
-    card.appendChild(make('p', 'ow-rec-step', `下一步：${Rank.nextStep(top)}`));
+    topBody.appendChild(reasons);
+    topBody.appendChild(make('p', 'ow-rec-step', `下一步：${Rank.nextStep(top, top.prereq)}`));
 
     const foot = make('div', 'ow-rec-card-foot');
     const detail = make('a', 'btn', '打开图鉴详情 →');
     detail.href = `./spirits.html#id=${top.id}`;
     foot.appendChild(detail);
-    foot.appendChild(make('span', 'ow-rec-score-note', `收益分 ${top.benefitScore} · 本地可执行 ${top.readinessScore}`));
-    card.appendChild(foot);
+    const altScore = state.challengeSort === 'priority'
+      ? `收益分 ${top.benefitScore}`
+      : `综合分 ${top.priorityScore}`;
+    foot.appendChild(make('span', 'ow-rec-score-note', `${altScore} · 本地可执行分 ${top.readinessScore}`));
+    topBody.appendChild(foot);
+    topMain.appendChild(topBody);
+    card.appendChild(topMain);
     topBox.appendChild(card);
 
     const visible = list.slice(0, REC_LIMIT);
     visible.forEach((c, idx) => {
       const li = make('li', 'ow-rec-row');
       li.appendChild(make('span', 'ow-rec-rank', String(idx + 1)));
+      if (c.thumb) {
+        const thumb = make('img', 'ow-rec-row-thumb');
+        thumb.src = `./data/${c.thumb}`;
+        thumb.alt = '';
+        thumb.loading = 'lazy';
+        thumb.addEventListener('error', () => thumb.remove());
+        li.appendChild(thumb);
+      }
       const info = make('div', 'ow-rec-info');
       const head = make('div', 'ow-rec-row-head');
       const link = make('a', 'ow-rec-row-name', c.name);
       link.href = `./spirits.html#id=${c.id}`;
       head.appendChild(link);
-      head.appendChild(make('span', 'ow-rec-row-score', `推荐分 ${c.priorityScore}`));
+      head.appendChild(make('span', 'ow-rec-row-score', `收益 ${c.benefitScore} · 综合 ${c.priorityScore}`));
       info.appendChild(head);
       const rowTags = make('div', 'ow-rec-row-tags');
-      [
-        c.acquisitionLabel || Rank.ACQUISITION_LABELS[c.acquisitionType] || '',
+      const tagTexts = [
+        Rank.ACQUISITION_LABELS[c.acquisitionType] || '',
         `${c.era} · ${c.role} · ${c.attr}`,
-      ].forEach((t) => {
+        c.localStage ? '本地关卡已建模' : (c.modeled ? '仅有技能模型' : '无本地模型'),
+      ];
+      const pre = c.prereq;
+      let preTag = '';
+      if (pre && pre.applicable) {
+        if (pre.known && !pre.met) preTag = '需补前置';
+        else if (pre.known && pre.met) preTag = '前置已拥有';
+        else preTag = '前置待核对';
+      }
+      tagTexts.forEach((t) => {
         if (t) rowTags.appendChild(make('span', 'ow-rec-mini-tag', t));
       });
+      if (preTag) {
+        const warn = pre && pre.known && !pre.met;
+        rowTags.appendChild(make('span', `ow-rec-mini-tag${warn ? ' is-warn' : ''}`, preTag));
+      }
       info.appendChild(rowTags);
       info.appendChild(make('div', 'ow-rec-row-reasons', (c.reasons || []).slice(0, 4).join(' · ')));
       li.appendChild(info);
@@ -777,6 +896,15 @@
     if (dlPool) dlPool.addEventListener('click', downloadPool);
     const copyPool = $('#ow-copy-pool');
     if (copyPool) copyPool.addEventListener('click', copyPoolText);
+    const copyRec = $('#ow-rec-copy');
+    if (copyRec) copyRec.addEventListener('click', copyRecommendation);
+    const localToggle = $('#ow-rec-local-only');
+    if (localToggle) {
+      localToggle.addEventListener('change', () => {
+        state.challengeLocalOnly = Boolean(localToggle.checked);
+        renderRecommendView(false);
+      });
+    }
     const clear = $('#ow-clear');
     if (clear) clear.addEventListener('click', clearSaved);
     const link = $('#ow-bookmarklet');
@@ -808,7 +936,7 @@
       if (poolRes && poolRes.ok) {
         try {
           const pool = await poolRes.json();
-          if (pool && pool.schema === 'aoqi-challenge-pool/1' && Array.isArray(pool.items)) {
+          if (pool && pool.schema === 'aoqi-challenge-pool/2' && Array.isArray(pool.items)) {
             state.pool = pool;
           }
         } catch (err) { /* 候选池异常不影响清单展示 */ }

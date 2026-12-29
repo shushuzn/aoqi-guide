@@ -15,13 +15,22 @@
     event_evolution: '活动进化',
     direct_claim: '直接领取/参与领取',
   };
+  const EVOLUTION_TYPES = new Set(['evolution_challenge', 'event_evolution']);
 
   function clamp(value, low = 0, high = 100) {
     return Math.max(low, Math.min(high, value));
   }
 
   function round2(value) {
-    return Math.round(value * 100) / 100;
+    const scaled = value * 100;
+    const floor = Math.floor(scaled);
+    const diff = scaled - floor;
+    if (Math.abs(diff - 0.5) < 1e-9) return (floor % 2 === 0 ? floor : floor + 1) / 100;
+    return Math.round(scaled) / 100;
+  }
+
+  function normalizeName(name) {
+    return String(name || '').replace(/[（(][^()（）]*[）)]$/, '').trim();
   }
 
   function buildOwnedStats(ownedRows, powerById) {
@@ -105,6 +114,21 @@
     };
   }
 
+  function prerequisiteState(candidate, ownedNames) {
+    if (!candidate || !EVOLUTION_TYPES.has(candidate.acquisitionType)) {
+      return { applicable: false, known: false, met: true, missing: [] };
+    }
+    const reqs = Array.isArray(candidate.prereqNames) ? candidate.prereqNames : [];
+    if (!candidate.prereqKnown || !reqs.length) {
+      return { applicable: true, known: false, met: null, missing: [] };
+    }
+    let ownedSet;
+    if (ownedNames instanceof Set) ownedSet = ownedNames;
+    else ownedSet = new Set(Array.from(ownedNames || []).map(normalizeName));
+    const missing = reqs.filter((name) => !ownedSet.has(normalizeName(name)));
+    return { applicable: true, known: true, met: missing.length === 0, missing };
+  }
+
   function rankCandidates(items, ownedStats, options) {
     const opts = options || {};
     const eras = opts.eras ? new Set(opts.eras) : null;
@@ -112,6 +136,11 @@
     const owned = opts.excludeIds
       ? (opts.excludeIds instanceof Set ? opts.excludeIds : new Set(Array.from(opts.excludeIds).map(String)))
       : null;
+    const ownedNames = opts.ownedNames
+      ? (opts.ownedNames instanceof Set ? opts.ownedNames : new Set(Array.from(opts.ownedNames).map(normalizeName)))
+      : null;
+    const localOnly = Boolean(opts.localOnly);
+    const sortBy = opts.sortBy === 'priority' ? 'priority' : 'benefit';
     const out = [];
     (items || []).forEach((item) => {
       if (!item) return;
@@ -119,27 +148,50 @@
       if (owned && owned.has(id)) return;
       if (eras && !eras.has(item.era)) return;
       if (types && !types.has(item.acquisitionType)) return;
-      out.push(Object.assign({}, item, scoreCandidate(item, ownedStats || {})));
+      if (localOnly && !(item.localStage || item.modeled)) return;
+      out.push(Object.assign({}, item, scoreCandidate(item, ownedStats || {}), {
+        prereq: prerequisiteState(item, ownedNames),
+      }));
     });
-    out.sort((a, b) => (
-      b.priorityScore - a.priorityScore ||
-      b.benefitScore - a.benefitScore ||
-      (Number(b.power) || 0) - (Number(a.power) || 0) ||
-      String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN')
-    ));
+    const needsPrereq = (item) => (item.prereq && item.prereq.known && !item.prereq.met ? 1 : 0);
+    out.sort((a, b) => {
+      const pre = needsPrereq(a) - needsPrereq(b);
+      if (pre !== 0) return pre;
+      if (sortBy === 'priority') {
+        if (b.priorityScore !== a.priorityScore) return b.priorityScore - a.priorityScore;
+        if (b.benefitScore !== a.benefitScore) return b.benefitScore - a.benefitScore;
+      } else {
+        if (b.benefitScore !== a.benefitScore) return b.benefitScore - a.benefitScore;
+        if (b.priorityScore !== a.priorityScore) return b.priorityScore - a.priorityScore;
+      }
+      return (Number(b.power) || 0) - (Number(a.power) || 0) ||
+        String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
+    });
     return out;
   }
 
-  function nextStep(candidate) {
+  function nextStep(candidate, prereq) {
     const type = candidate && candidate.acquisitionType;
+    const state = prereq || (candidate && candidate.prereq) || prerequisiteState(candidate, []);
+    if (EVOLUTION_TYPES.has(type) && state.known && !state.met) {
+      const missing = (state.missing || []).join(' / ');
+      if (type === 'evolution_challenge') {
+        return `先获取前置形态：${missing}，再走「精灵图鉴 → 获得方式 → 挑战进化」入口。`;
+      }
+      return `先获取前置形态：${missing}，再确认活动仍开放并进入对应活动进化入口。`;
+    }
     if (type === 'direct_challenge') {
       return '进游戏走「精灵图鉴 → 获得方式 → 挑战」，先确认入口仍开放。';
     }
     if (type === 'evolution_challenge') {
-      return '先确认前置形态已拥有，再走「精灵图鉴 → 获得方式 → 挑战进化」入口。';
+      return state.known && state.met
+        ? '前置形态已拥有，走「精灵图鉴 → 获得方式 → 挑战进化」入口。'
+        : '先确认前置形态已拥有，再走「精灵图鉴 → 获得方式 → 挑战进化」入口。';
     }
     if (type === 'event_evolution') {
-      return '先确认活动仍开放、前置形态已拥有，再进入对应活动进化入口。';
+      return state.known && state.met
+        ? '前置形态已拥有；先确认活动仍开放，再进入对应活动进化入口。'
+        : '先确认活动仍开放、前置形态已拥有，再进入对应活动进化入口。';
     }
     if (type === 'direct_claim') {
       return '先在活动页核对当前是否可领取；离线图鉴记录不等于现在能领。';
@@ -147,14 +199,38 @@
     return '先在游戏内图鉴核对获取入口与条件，再决定是否挑战。';
   }
 
+  function buildRecommendationText(candidates, options) {
+    const opts = options || {};
+    const list = Array.isArray(candidates) ? candidates : [];
+    const filterLabel = opts.filterLabel || '挑战优先';
+    const ownedText = opts.ownedCount != null ? `，已拥有 ${opts.ownedCount} 只` : '';
+    const header = `我在看《奥奇传说》页游挑战推荐（我的精灵页本地计算${ownedText}，筛选：${filterLabel}，${opts.sortLabel || '按收益分'}）。`;
+    if (!list.length) return `${header}\n当前筛选下没有可推荐候选。`;
+    const lines = [header];
+    list.slice(0, opts.limit || 3).forEach((item, index) => {
+      const label = ACQUISITION_LABELS[item.acquisitionType] || item.acquisitionType || '未知';
+      let line = `${index + 1}. ${item.name}（${label}）｜收益分 ${item.benefitScore} / 综合分 ${item.priorityScore}`;
+      if (item.reasons && item.reasons.length) line += `｜理由：${item.reasons.join('、')}`;
+      const prereq = item.prereq;
+      if (prereq && prereq.known && !prereq.met) line += `｜前置未拥有：${prereq.missing.join('、')}`;
+      lines.push(line);
+      lines.push(`   下一步：${nextStep(item, prereq)}`);
+    });
+    lines.push('请帮我核对游戏内入口是否开放、按这个顺序继续，或指出需要先补的前置/模型。');
+    return lines.join('\n');
+  }
+
   return {
     ERA_SCORE,
     ACQUISITION_TYPES,
     ACQUISITION_LABELS,
     clamp,
+    normalizeName,
     buildOwnedStats,
     scoreCandidate,
+    prerequisiteState,
     rankCandidates,
     nextStep,
+    buildRecommendationText,
   };
 });

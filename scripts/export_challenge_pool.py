@@ -6,7 +6,8 @@
 - 按公开获取方式文字分类为直接挑战 / 挑战进化 / 活动进化 / 直接领取（复用
   aoqi-challenge-candidates.py 的分类与评分口径逻辑，但不读取账号数据）；
 - 排除已下线/已绝版、付费/皮肤/商城/抽奖等未归类途径与非灵初/神运精灵；
-- 记录本地技能模型与关卡建模标记，供「我的精灵」页在浏览器本地计算候选优先级。
+- 补头像路径与官方进化前置形态名称，供「我的精灵」页在浏览器本地计算候选优先级；
+- 只保留页面计算所需字段，去掉可由获取方式推导的冗余标记。
 
 用法::
 
@@ -20,6 +21,7 @@ import glob
 import importlib.util
 import json
 import os
+import re
 import sys
 from typing import Any
 
@@ -48,9 +50,10 @@ CANDIDATES = _load_candidates_module()
 SPIRITS_DIR = os.path.join(ROOT, "docs", "data", "spirits")
 STAGES_DIR = os.path.join(ROOT, "sim", "stages")
 MODELED_PATH = os.path.join(ROOT, "docs", "data", "modeled-sids.json")
+EVO_CONFIG_PATH = os.path.join(ROOT, "docs", "data", "pet-evo-config.json")
 OUT_PATH = os.path.join(ROOT, "docs", "data", "challenge-pool.json")
 
-SCHEMA = "aoqi-challenge-pool/1"
+SCHEMA = "aoqi-challenge-pool/2"
 ERAS = ("灵初", "神运")
 ACQUISITION_TYPES = CANDIDATES.ACQUISITION_TYPES
 ACQUISITION_LABELS = CANDIDATES.ACQUISITION_LABELS
@@ -86,6 +89,28 @@ def classify_obtain(obtains: list[str]) -> tuple[str | None, str]:
     return None, ""
 
 
+def normalize_name(name: str) -> str:
+    """去掉末尾形态括号（如「(神平衡)」）后再匹配官方进化配置。"""
+    return re.sub(r"[（(][^()（）]*[）)]$", "", str(name or "")).strip()
+
+
+def load_evo_prereqs(path: str) -> dict[str, list[str]]:
+    """按规范化名称索引官方进化前置形态名称。"""
+    data = read_json(path)
+    entries = data.get("entries") if isinstance(data, dict) else {}
+    index: dict[str, list[str]] = {}
+    if not isinstance(entries, dict):
+        return index
+    for entry in entries.values():
+        if not isinstance(entry, dict):
+            continue
+        name = normalize_name(entry.get("name") or "")
+        reqs = [str(x).strip() for x in (entry.get("requiredNames") or []) if str(x).strip()]
+        if name and reqs:
+            index[name] = reqs
+    return index
+
+
 def find_stages(item: dict[str, Any], stage_targets: dict[str, dict[str, list[str]]]) -> list[str]:
     name = str(item.get("name") or "").strip()
     sid = str(item.get("id") or "").strip()
@@ -99,9 +124,11 @@ def find_stages(item: dict[str, Any], stage_targets: dict[str, dict[str, list[st
 
 
 def build_payload(spirits_dir: str = SPIRITS_DIR, stages_dir: str = STAGES_DIR,
-                  modeled_path: str = MODELED_PATH) -> dict[str, Any]:
+                  modeled_path: str = MODELED_PATH,
+                  evo_config_path: str = EVO_CONFIG_PATH) -> dict[str, Any]:
     modeled_ids = CANDIDATES.load_modeled_ids(modeled_path)
     stage_targets = CANDIDATES.load_stage_targets(stages_dir)
+    evo_prereqs = load_evo_prereqs(evo_config_path)
     items: dict[str, dict[str, Any]] = {}
     for raw in iter_spirit_items(spirits_dir):
         sid = str(raw.get("id") or "").strip()
@@ -116,31 +143,32 @@ def build_payload(spirits_dir: str = SPIRITS_DIR, stages_dir: str = STAGES_DIR,
         if not acquisition_type:
             continue
         stages = find_stages(raw, stage_targets)
-        items[sid] = {
+        item: dict[str, Any] = {
             "id": sid,
             "name": name,
             "era": era,
             "attr": str(raw.get("attr") or "未知").strip() or "未知",
             "role": str(raw.get("role") or "未知").strip() or "未知",
             "power": int(raw.get("power") or 0),
-            "release": str(raw.get("release") or ""),
-            "obtain": obtains,
             "primaryObtain": primary_obtain,
             "acquisitionType": acquisition_type,
-            "acquisitionLabel": ACQUISITION_LABELS[acquisition_type],
-            "isChallenge": acquisition_type in ("direct_challenge", "evolution_challenge"),
-            "isDirectClaim": acquisition_type == "direct_claim",
-            "needsEvolution": acquisition_type in ("evolution_challenge", "event_evolution"),
             "modeled": sid in modeled_ids,
             "localStage": bool(stages),
-            "canLocalConfirm": bool(stages),
             "requiresLiveCheck": True,
         }
+        thumb = str(raw.get("thumb") or "").strip()
+        if thumb:
+            item["thumb"] = thumb
+        if acquisition_type in ("evolution_challenge", "event_evolution"):
+            prereqs = evo_prereqs.get(normalize_name(name)) or []
+            item["prereqKnown"] = bool(prereqs)
+            item["prereqNames"] = prereqs
+        items[sid] = item
     ordered = [items[sid] for sid in sorted(items, key=lambda x: (int(x) if x.isdigit() else 10**12, x))]
     return {
         "schema": SCHEMA,
         "eras": list(ERAS),
-        "source": "docs/data/spirits/*.json + sim/stages/*.json + docs/data/modeled-sids.json",
+        "source": "docs/data/spirits/*.json + sim/stages/*.json + docs/data/modeled-sids.json + docs/data/pet-evo-config.json",
         "scoring": {
             "benefit": {"era": 0.35, "power": 0.25, "roleGap": 0.25, "attrGap": 0.15},
             "readiness": {"stageModel": 0.7, "entry": 0.3},
@@ -155,6 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--spirits-dir", default=SPIRITS_DIR, help=f"图鉴归档目录（默认 {SPIRITS_DIR}）")
     ap.add_argument("--stages-dir", default=STAGES_DIR, help=f"关卡目录（默认 {STAGES_DIR}）")
     ap.add_argument("--modeled-file", default=MODELED_PATH, help=f"已建模 sid 列表（默认 {MODELED_PATH}）")
+    ap.add_argument("--evo-config-file", default=EVO_CONFIG_PATH, help=f"官方进化配置（默认 {EVO_CONFIG_PATH}）")
     ap.add_argument("--out", default=OUT_PATH, help=f"输出 JSON（默认 {OUT_PATH}）")
     ap.add_argument("--check", action="store_true", help="只校验是否与公开图鉴一致，不写文件")
     return ap
@@ -162,7 +191,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    payload = build_payload(args.spirits_dir, args.stages_dir, args.modeled_file)
+    payload = build_payload(args.spirits_dir, args.stages_dir, args.modeled_file, args.evo_config_file)
     if args.check:
         try:
             current = read_json(args.out)

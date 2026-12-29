@@ -104,12 +104,14 @@ def test_filters_and_ranks():
     top = cands[0]
     assert top["name"] == "[灵初]已建模·丙"
     assert top["canLocalConfirm"] is True and top["stages"] == ["stage1"]
+    assert top["nextAction"] == "solve_confirm" and "本地求解" in top["nextActionHint"]
     assert 0 <= top["benefitScore"] <= 100 and 0 <= top["readinessScore"] <= 100
     same_core = next(c for c in cands if c["name"] == "[灵初]同名异体·丙")
     assert same_core["stages"] == [] and same_core["canLocalConfirm"] is False  # 关卡声明 sid 时不按核心名误匹配
     claim = next(c for c in cands if c["name"] == "[灵初]直接领取·辛")
     assert claim["acquisitionType"] == "direct_claim" and claim["isDirectClaim"] is True
     assert claim["isChallenge"] is False and claim["needsEvolution"] is False
+    assert claim["nextAction"] == "claim_check" and "aoqi-claim-check.py" in claim["nextActionHint"]
     event_evo = next(c for c in cands if c["name"] == "[灵初]活动进化·壬")
     assert event_evo["acquisitionType"] == "event_evolution" and event_evo["needsEvolution"] is True
     challenge_evo = next(c for c in cands if c["name"] == "[灵初]挑战进化·癸")
@@ -157,6 +159,10 @@ def test_outside_repo_and_cli():
     assert result["schema"] == "aoqi-challenge-candidates/1"
     assert result["top"][0]["name"] == "[灵初]已建模·丙"
     assert result["candidateCount"] == len(result["candidates"])
+    assert result["inputs"]["sortBy"] == "priority"
+    assert result["recommendation"]["name"] == result["top"][0]["name"]
+    assert result["recommendation"]["nextAction"] == result["top"][0]["nextAction"]
+    assert "下一步：" in buf.getvalue()
     assert "仅本地只读评估" in buf.getvalue()
     # 只看直接领取类时只返回 direct_claim
     out_claims = os.path.join(td, "claims.json")
@@ -170,7 +176,32 @@ def test_outside_repo_and_cli():
     claims = json.load(open(out_claims, encoding="utf-8"))
     assert [c["name"] for c in claims["candidates"]] == ["[灵初]直接领取·辛"]
     assert claims["acquisitionSummary"]["direct_claim"] == 1
-    print("  ok  CLI 输出仓库外 JSON 与可读排行说明")
+    assert claims["recommendation"]["nextAction"] == "claim_check"
+    # 只看挑战类排除直接领取；按收益分排序时分数单调递减
+    out_ch = os.path.join(td, "challenges.json")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc3 = mod.main([
+            "--state", state_path, "--dict-file", dict_path, "--docs-dir", docs_dir,
+            "--modeled-file", modeled_file, "--stages-dir", stages_dir, "--out", out_ch,
+            "--eras", "灵初", "--challenges-only", "--sort", "benefit",
+        ])
+    assert rc3 == 0
+    ch = json.load(open(out_ch, encoding="utf-8"))
+    assert ch["inputs"]["sortBy"] == "benefit"
+    assert "[灵初]直接领取·辛" not in [c["name"] for c in ch["candidates"]]
+    assert all(c["acquisitionType"] in ("direct_challenge", "evolution_challenge") for c in ch["candidates"])
+    benefits = [c["benefitScore"] for c in ch["candidates"]]
+    assert benefits == sorted(benefits, reverse=True)
+    assert ch["recommendation"]["name"] == ch["candidates"][0]["name"]
+    # 互斥筛选参数应拒绝
+    with contextlib.redirect_stderr(io.StringIO()):
+        rc4 = mod.main([
+            "--state", state_path, "--dict-file", dict_path, "--docs-dir", docs_dir,
+            "--modeled-file", modeled_file, "--stages-dir", stages_dir, "--out", out_ch,
+            "--challenges-only", "--claims-only",
+        ])
+    assert rc4 == 1
+    print("  ok  CLI 输出仓库外 JSON、--challenges-only/--sort 与 nextAction/recommendation")
 
 
 def main():

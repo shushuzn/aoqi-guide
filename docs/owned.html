@@ -84,17 +84,22 @@
       <div class="ow-rec-title-row">
         <div>
           <h2 id="ow-rec-title">先挑战哪个？</h2>
-          <p class="ow-note">按账号已拥有精灵在本机浏览器计算候选优先级；只读评分，不验证游戏内入口是否仍开放，也不上传任何数据。</p>
+          <p class="ow-note">按账号已拥有精灵在本机浏览器计算候选；默认按收益分排序，本地可执行性单独显示，不验证游戏内入口是否仍开放，也不上传任何数据。</p>
         </div>
+        <button class="btn ow-rec-copy" id="ow-rec-copy" type="button">复制推荐给助手</button>
       </div>
       <div class="ow-rec-filters" id="ow-rec-filters" role="tablist" aria-label="候选类型"></div>
+      <div class="ow-rec-toolbar">
+        <div class="ow-rec-sorts" id="ow-rec-sorts" role="group" aria-label="排序方式"></div>
+        <label class="ow-rec-local-toggle"><input type="checkbox" id="ow-rec-local-only"> 只看本地已建模</label>
+      </div>
       <p class="ow-rec-summary" id="ow-rec-summary"></p>
       <div id="ow-rec-top"></div>
       <ol class="ow-rec-list" id="ow-rec-list"></ol>
       <p class="ow-rec-empty" id="ow-rec-empty" hidden></p>
       <details class="ow-details ow-rec-why">
-        <summary>推荐分怎么算？</summary>
-        <p class="ow-note">收益分 = 35% 时代（灵初 100 / 神运 65）+ 25% 图鉴战力 + 25% 职业缺口 + 15% 属性覆盖；推荐分 = 75% 收益分 + 25% 本地可执行性。已拥有精灵与已下线/付费/皮肤类途径不进入候选；本地关卡已建模只影响本地求解支持度，不代表游戏内难度。</p>
+        <summary>收益分、综合分和前置怎么算？</summary>
+        <p class="ow-note">收益分 = 35% 时代（灵初 100 / 神运 65）+ 25% 图鉴战力 + 25% 职业缺口 + 15% 属性覆盖；综合分 = 75% 收益分 + 25% 本地可执行性（本地关卡已建模 100 / 仅有技能模型 60 / 无模型 15，入口分按 100 计）。默认按收益分排序；挑战进化/活动进化候选会核对官方进化配置，前置形态未拥有时标注并排在已满足/未知之后。已拥有精灵与已下线/付费/皮肤类途径不进入候选；本地建模只影响本地求解支持度，不代表游戏内难度。</p>
       </details>
     </section>
     <div class="ow-actions">

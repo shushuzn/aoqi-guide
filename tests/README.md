@@ -102,7 +102,7 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_check_repo_hygiene.py` | 仓库卫生、Markdown 链接（含跨行/未闭合）/锚点/模板/体积/长行/重复体检（含未跟踪未忽略文件）、文档与测试索引、过程套话与项目管理门禁 |
-| `tests/test_challenge_picker.py` | 公开挑战候选池导出过滤、本地建模/关卡标记、JS/Python 评分一致与切换筛选排序 |
+| `tests/test_challenge_picker.py` | 公开挑战候选池导出过滤、本地建模/关卡/缩略图/进化前置、JS/Python 评分一致、收益/综合排序、本地筛选、复制文案与页面静态约束 |
 | `tests/test_export_modeled.py` | 已建模 id 收集、`modeled-sids.json` 导出与 `--check` 一致校验 |
 | `tests/test_archive_scripts.py` | 图鉴/头像/H5 归档脚本离线重建、缺失缓存退出码、原子写失败清理与结果结构 |
 | `tests/test_fetch_h5_evo_config.py` | 官方进化配置解析、aqz 字典读取与离线生成 CLI |
