@@ -67,6 +67,22 @@ def test_rules_sanity():
     assert mod.qjfk_material_grant("4:3091:2000")["name"] == "神觉源灵"
     assert mod.qjfk_material_grant("bad") is None
     assert len(mod.QJFK_PUT_RACE_IDS) == 79 and len(set(mod.QJFK_PUT_RACE_IDS)) == 79
+    assert len(mod.QJFK_PET_POOL) == 73
+    assert [p["poolIndex"] for p in mod.QJFK_PET_POOL] == list(range(73))
+    assert [p["raceId"] for p in mod.QJFK_PET_POOL if p["kind"] == "PetGain"] == [6782, 7011, 7210, 7602]
+    assert mod.qjfk_pet_pool_candidate(7006) == {
+        "poolIndex": 6, "kind": "PetOpen", "raceId": 7006,
+        "name": "[灵初]造赋王者·以撒", "prereq": [5264],
+    }
+    assert mod.qjfk_pet_pool_candidate(7011) == {
+        "poolIndex": 41, "kind": "PetGain", "raceId": 7011,
+        "name": "[灵初]玄秘洞微·玄皇", "prereq": [],
+    }
+    assert mod.qjfk_pet_pool_candidate(999999) is None
+    assert all(p["prereq"] for p in mod.QJFK_PET_POOL if p["kind"] == "PetOpen")
+    assert mod.QJFK_REWARDS[1]["options"][0]["params"] == mod.QJFK_PET_POOL_PARAMS
+    assert mod.QJFK_REWARDS[4]["options"][0]["params"] == mod.QJFK_PET_POOL_PARAMS
+    assert len(mod.QJFK_PET_POOL_PARAMS.split("|")) == 73
     assert mod.REBACK_SKIN_DRAW_COST == 20 and mod.REBACK_SKIN_BIG_PRIZE_PITY == 1300
     assert len(mod.REBACK_SKIN_BIG_PRIZE_OPTIONS) == 16
     skin_opts = {o["index"]: o for o in mod.REBACK_SKIN_BIG_PRIZE_OPTIONS}
@@ -238,13 +254,47 @@ def test_select_constants_and_config():
             pass
         else:
             raise AssertionError(f"Material 非法参数应被拒绝：{kwargs}")
-    # PetPool 等未包装档位不允许走该接口
+    # 年费团队送豪礼 PetPool 精灵自选配置（官方池内顺序 ch 与前置校验元数据）
+    mod.subprocess.run = fake_run
     try:
-        mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", 1, 0, "指定A/S/SS精灵任选1只", 154, 6471, ["qjfk"], True)
-    except SystemExit:
-        pass
-    else:
-        raise AssertionError("PetPool 档位应被拒绝")
+        pcfg = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 4, 0,
+            "指定A/S/SS精灵任选1只（[灵初]造赋王者·以撒）", None, 7006,
+            ["qjfk"], True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    assert pcfg["index"] == 4 and pcfg["option"] == 0 and pcfg["pet"] == 0 and pcfg["race"] == 7006
+    assert pcfg["rewardType"] == "PetPool" and pcfg["label"] == "[灵初]造赋王者·以撒"
+    assert pcfg["poolIndex"] == 6 and pcfg["poolKind"] == "PetOpen" and pcfg["prereq"] == [5264]
+    assert pcfg["choice"] == "指定A/S/SS精灵任选1只（[灵初]造赋王者·以撒）"
+    assert calls[-1][-2:] == ["--surface", "选TA：指定A/S/SS精灵任选1只（[灵初]造赋王者·以撒）"]
+    pjs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, pcfg)
+    assert '"qjfkSelect":' in pjs and '"rewardType":"PetPool"' in pjs
+    assert '"qjfkPetPool":' in pjs and '"poolIndex":6' in pjs
+    # PetPool PetGain 候选（直接获得，不需要前置）
+    mod.subprocess.run = fake_run
+    try:
+        gcfg = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 1, 0,
+            "[灵初]玄秘洞微·玄皇", None, 7011, ["qjfk"], True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    assert gcfg["poolIndex"] == 41 and gcfg["poolKind"] == "PetGain" and gcfg["prereq"] == [] and gcfg["race"] == 7011
+    # PetPool 非法参数：不接受 --qjfk-pet，必须给候选 raceId 且 choice 包含候选名
+    for kwargs in (
+        dict(index=4, option=0, choice="[灵初]造赋王者·以撒", pet=154, race=7006),
+        dict(index=4, option=0, choice="[灵初]造赋王者·以撒", pet=None, race=None),
+        dict(index=4, option=0, choice="指定A/S/SS精灵任选1只", pet=None, race=7006),
+        dict(index=4, option=0, choice="[灵初]魅影惑心·曼陀罗", pet=None, race=6471),
+    ):
+        try:
+            mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", activities=["qjfk"], apply=True, **kwargs)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"PetPool 非法参数应被拒绝：{kwargs}")
     # 缺少 --apply 应被拒绝
     try:
         mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", 2, 1, "x", 218, 7067, ["qjfk"], False)
@@ -971,6 +1021,7 @@ def test_yp_preview_plan_config():
         assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, []) is False
         assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"rewardType": "Material"}) is False
         assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"rewardType": "Strengthen"}) is True
+        assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"rewardType": "PetPool"}) is True
     print("  ok  四期宝库计划解析、强化目标精灵身份解析与兑换门禁")
 
 
@@ -1262,7 +1313,11 @@ const sock = {
       if (!ok) resp = { r: -1 };
       else {
         state.raw['b' + exp.bi].oo = true;
-        state.materials[exp.key] = Number(state.materials[exp.key] || 0) + exp.delta;
+        if (exp.key) state.materials[exp.key] = Number(state.materials[exp.key] || 0) + exp.delta;
+        if (exp.addPet) {
+          if (!Array.isArray(state.pets)) state.pets = [];
+          state.pets.push(exp.addPet);
+        }
         resp = { r: 1, _cmd: '1019_1' };
       }
     }
@@ -1280,7 +1335,15 @@ global.window = { AQLib: {
   },
   ExtMap: { getExtNameFromCmd: (c) => c },
   SocketClient: { instance: sock },
-  ServiceContainer: { getService: () => null },
+  ServiceContainer: { getService: (name) => {
+    if (name === 'PetDataService') {
+      return { getMyPets: () => (state.pets || []).filter((p) => p.bag === 'pack') };
+    }
+    if (name === 'PetWarehouseService') {
+      return { viewAllPetInWarehouse: (cb) => setImmediate(() => cb((state.pets || []).filter((p) => p.bag === 'vip'))) };
+    }
+    return null;
+  } },
 } };
 (async () => {
   const out = await eval(code);
@@ -1361,6 +1424,95 @@ def test_qjfk_material_js_mock_flow():
     print("  ok  年费团队送豪礼 Material 自选领取协议与写后回读（Node mock）")
 
 
+def _qjfk_petpool_mock_state(opened_index: int, pets: list[dict],
+                             expected_bi: int, expected_ch: int,
+                             add_pet: dict | None = None):
+    state = _qjfk_mock_state(opened_index, "4:2078", 0, expected_bi, expected_ch, 0)
+    state["pets"] = pets
+    state["expect"]["addPet"] = add_pet
+    return state
+
+
+def test_qjfk_petpool_js_mock_flow():
+    mod = load_mod()
+    open("/tmp/aoqi-test-select-task.json", "w").write("{}")
+    calls = []
+    old_run = mod.subprocess.run
+
+    class R:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return R()
+
+    mod.subprocess.run = fake_run
+    try:
+        cfg = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 4, 0,
+            "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    js = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg)
+    # PetOpen：拥有前置 5264，写入 ch=官方池索引 6、bi=104，回读已领取
+    state = _qjfk_petpool_mock_state(4, [{"raceId": 5264, "id": 11, "bag": "pack"}], 104, 6)
+    r = _run_qjfk_material_js_with_mock(js, state)
+    out = r["out"]
+    act = out["activities"]["qjfk"]
+    assert out["ok"] is True and out["applied"] is True, out
+    assert act["ok"] is True and act["failed"] is None and act["claimed"] == [4], act
+    sel = act["select"]
+    assert sel["ok"] is True and sel["verified"] is True and sel["rewardType"] == "PetPool", sel
+    assert sel["poolKind"] == "PetOpen" and sel["poolIndex"] == 6 and sel["raceId"] == 7006
+    assert sel["payload"] == {"ci": sel["payload"]["ci"], "ch": 6, "bi": 104, "ai": 5920}
+    assert "pi" not in sel["payload"]
+    assert sel["before"]["prereq"] == [{"raceId": 5264, "owned": True}]
+    assert sel["after"]["targetOwned"] is False and sel["after"]["prereq"] == [{"raceId": 5264, "owned": True}]
+    assert r["raw"]["b104"]["oo"] is True
+    # PetOpen：缺少进化前置时禁止写请求
+    state_bad = _qjfk_petpool_mock_state(4, [{"raceId": 6547, "id": 12, "bag": "vip"}], 104, 6)
+    r_bad = _run_qjfk_material_js_with_mock(js, state_bad)
+    act_bad = r_bad["out"]["activities"]["qjfk"]
+    assert r_bad["out"]["ok"] is False and act_bad["ok"] is False
+    assert "未拥有进化前置" in act_bad["select"]["error"]
+    assert not [c for c in r_bad["calls"] if c["cmd"] == "1019_1"]
+    assert r_bad["raw"]["b104"]["oo"] is False
+    # 已拥有目标精灵时禁止重复领取
+    state_own = _qjfk_petpool_mock_state(
+        4, [{"raceId": 5264, "id": 11, "bag": "pack"}, {"raceId": 7006, "id": 13, "bag": "vip"}], 104, 6,
+    )
+    r_own = _run_qjfk_material_js_with_mock(js, state_own)
+    act_own = r_own["out"]["activities"]["qjfk"]
+    assert act_own["ok"] is False and "已拥有目标精灵" in act_own["select"]["error"]
+    assert not [c for c in r_own["calls"] if c["cmd"] == "1019_1"]
+    # PetGain：直接获得候选（池索引 41，bi=101），写后确认目标进入背包
+    mod.subprocess.run = fake_run
+    try:
+        gcfg = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 1, 0,
+            "[灵初]玄秘洞微·玄皇", None, 7011, ["qjfk"], True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    gjs = mod.build_activity_js(["qjfk"], True, 0, 4000, None, gcfg)
+    gstate = _qjfk_petpool_mock_state(
+        1, [{"raceId": 6547, "id": 12, "bag": "vip"}], 101, 41,
+        add_pet={"raceId": 7011, "id": 9901, "bag": "pack"},
+    )
+    gr = _run_qjfk_material_js_with_mock(gjs, gstate)
+    gact = gr["out"]["activities"]["qjfk"]
+    assert gr["out"]["ok"] is True and gact["ok"] is True and gact["claimed"] == [1], gr["out"]
+    gsel = gact["select"]
+    assert gsel["verified"] is True and gsel["poolKind"] == "PetGain" and gsel["poolIndex"] == 41
+    assert gsel["before"]["prereq"] == [] and gsel["after"]["targetOwned"] is True
+    assert gsel["payload"] == {"ci": gsel["payload"]["ci"], "ch": 41, "bi": 101, "ai": 5920}
+    assert gr["raw"]["b101"]["oo"] is True
+    print("  ok  年费团队送豪礼 PetPool 精灵自选领取、前置校验与写后回读（Node mock）")
+
+
 def main():
     test_rules_sanity()
     test_build_js_switches()
@@ -1376,6 +1528,7 @@ def main():
     test_yp_preview_plan_config()
     test_yp_preview_js_mock_flow()
     test_qjfk_material_js_mock_flow()
+    test_qjfk_petpool_js_mock_flow()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")
 

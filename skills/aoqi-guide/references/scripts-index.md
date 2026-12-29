@@ -35,7 +35,7 @@
 
 | 脚本 | 类型 | 用途 | 对应测试 / 入口 |
 | --- | --- | --- | --- |
-| `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：五日目标、回归签到与兑换、回归皮肤、年费预热、团队豪礼等；默认只读，`--apply --user-said` 才写，任选走 `kind:select` 契约并回读 | `tests/test_aoqi_activity.py` |
+| `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：五日目标、回归签到与兑换、回归皮肤、年费预热、团队豪礼（含 PetPool 精灵池顺序与进化前置校验）等；默认只读，`--apply --user-said` 才写，任选走 `kind:select` 契约并回读 | `tests/test_aoqi_activity.py` |
 | `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；资源加载失败重载诊断 | `tests/test_aoqi_api.py` |
 | `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取与回归兑换表核对；支持离线 JS/URL 复算，结果仓库外 | `tests/test_aoqi_activity_config.py` |
 | `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：区分直接挑战/挑战进化/活动进化/直接领取并评分，仅用离线数据 | `tests/test_aoqi_challenge_candidates.py` |

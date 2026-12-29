@@ -5,6 +5,10 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 年费团队送豪礼 PetPool 精灵自选包装：`scripts/aoqi-activity.py` 固化官方 `希文豪礼2选1` 精灵池 73 项顺序、
+  `PetOpen`/`PetGain` 类型与 `PetOpen` 官方进化前置，`--qjfk-index/--qjfk-option 0/--qjfk-race/--qjfk-choice`
+  通过 `kind:select` 门禁提交 `ch=池索引, bi=100+档位`；写前刷新并校验目标未拥有、`PetOpen` 前置已拥有，
+  写后回读 `oo` 并校验 `PetGain` 目标入库；PetPool 不走固定单选项自动领取，领取前刷新拥有缓存，预览输出候选池元数据。
 - 培养静态配置缓存与组合页面调用：`scripts/aoqi-cultivate.py` 对等级经验表、星迹定义、元魂职业/觉醒定义、专精配置/候选、装备升星/源兽经验配置做进程内缓存（失败或空结果不缓存，`clear_static_caches()` 清空），装备/源兽定义拆分为按 `defineId` 缓存的
   `read_equipment_static_info` 与按宠物实时查询的专属适配/可突破判定，`read_equipment_info` 合并两者；`scripts/aoqi-api.py` 的桥接支持 `action=xt` 与 `batch` 子请求，
   新增 `build_xt_request / build_batch_request / AQLibClient.call_batch`，天赋/天赋双星/等级及星轮/星迹/元魂/专精/装备任务把写前/写后多次读取合并为一次批量页面调用，无 `call_batch` 或子请求失败时回退逐项读取。
