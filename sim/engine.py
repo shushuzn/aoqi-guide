@@ -1488,7 +1488,9 @@ class Battle:
             self._gain_soul(side, int(op["delta"]))
         elif kind == "heal":
             for t in targets:
-                amt = unit.max_hp * float(op["pct"])
+                # 默认按效果来源最大生命；base=true 按被治疗者基础生命上限（[生命补给·x%] 口径）
+                heal_base = t.base_life if op.get("base") else unit.max_hp
+                amt = heal_base * float(op["pct"])
                 if t.heal_decay:
                     ent = t.heal_decay[0]
                     amt = max(0.0, amt - ent[0] * ent[1])
@@ -1610,6 +1612,10 @@ class Battle:
                     t.name = str(spec.get("name"))
                 if spec.get("attr"):
                     t.attr = str(spec.get("attr"))
+                # after_act 触发的变身服务于之后的额外出手：本次出手结束时不立即还原，
+                # 等下一次完整出手结束后由 _expire_transform 还原。
+                if "kind" in ctx:
+                    t.used["_transform_fresh"] = 1
                 self._log(f"R{self.round} {t.name}[{t.side}] 变身为 {spec.get('name')}（持续 1 次出手）")
         elif kind == "flag":
             name = op["name"]
@@ -2570,11 +2576,8 @@ class Battle:
             u.used["_first_act_done"] = 1
             self._check_transmigrate(u)
         self._expire_transform(u)
-        # [连携储备]：本次出手结束后获得[连携] → 立刻额外出手 1 次（本阵每大回合合计上限 4）
-        if reserved and u.alive and self.link_gained[u.side] < 4:
-            self.link_gained[u.side] += 1
-            u.flags["extra_actions"] = u.flags.get("extra_actions", 0) + 1
-            self._log(f"R{self.round} {u.name}[{u.side}] [连携储备]触发[连携]：额外出手 1 次")
+        # [连携储备]：本次出手结束时才转化为[连携]；必须等下一次己阵精灵出手后触发，
+        # 不能在本次出手的 _run_links(u) 里立刻自我触发（本阵每大回合合计上限 4 次）。
         # 连击 / 二段连击（额外出手）：每大回合至多 spec.extra_action_cap 次（默认 1）
         cap = int(u.spec.get("extra_action_cap", 1))  # type: ignore[attr-defined]
         key = f"_extra_used:{self.round}"
@@ -2593,6 +2596,10 @@ class Battle:
                 self.elite.used["_links"] = self.elite.used.get("_links", 0) + 1
                 self._log(f"R{self.round} 标记精灵 {u.name} 出手 → 精英 {self.elite.name} 获得[连携]")
         self._run_links(u)
+        if reserved and u.alive and self.link_gained[u.side] < 4:
+            self.link_gained[u.side] += 1
+            u.used["_links"] = u.used.get("_links", 0) + 1
+            self._log(f"R{self.round} {u.name}[{u.side}] [连携储备]获得[连携]（下一次己阵精灵出手后触发）")
         for cu in self.contracts_by_owner.get(u.sid, []):
             if cu.alive and not cu.used.get(f"contract_act:{self.round}") and not self._over():
                 cu.used[f"contract_act:{self.round}"] = 1
@@ -2601,6 +2608,8 @@ class Battle:
 
     def _expire_transform(self, u: Unit) -> None:
         """变身持续 1 次出手：出手结束后还原模型/技能/属性（生命与护盾保持不变）。"""
+        if u.used.pop("_transform_fresh", 0):
+            return
         snap = u.used.pop("_transform", None)
         if not snap:
             return
@@ -2873,6 +2882,23 @@ class Battle:
                 u.flags["龙尊权能"] = 1
                 self._log(f"进入战斗：{u.name}[{u.side}] 获得[龙尊权能]")
 
+    def _apply_initial_shields(self) -> None:
+        """按服务端战报观测到的进场灵盾（shp）覆盖开局护盾。
+
+        必须在 battle_start 全部结算（含英雄技光环与模型开局护盾）之后调用，
+        避免与模型同类触发重复叠加。
+        """
+        for side, key in (("A", "own_initial_shield"), ("B", "enemy_initial_shield")):
+            shield_map = self.stage.get(key) if isinstance(self.stage.get(key), dict) else {}
+            for u in self.by_side[side]:
+                val = shield_map.get(u.sid)
+                if val is None:
+                    continue
+                try:
+                    u.shield = max(0.0, float(val))
+                except (TypeError, ValueError):
+                    continue
+
     def _fire_battle_start(self) -> None:
         """先结算自身与普通进战效果，再结算英雄技团队光环。
 
@@ -2888,6 +2914,9 @@ class Battle:
         # 进入战斗
         self._assign_dragon_lord_authority()
         self._fire_battle_start()
+        # 服务端战斗日志观测到的进场灵盾（shp）：按战斗开始后的实际护盾值写入关卡，
+        # 覆盖模型推算的同类开局护盾，避免与模型触发重复叠加。
+        self._apply_initial_shields()
         self._apply_stage_rule()
 
         winner = None

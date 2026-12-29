@@ -36,11 +36,13 @@ def main() -> int:
     check("御界次元·龙尊: 普攻连续 2 次、超杀连续 3 次", len(n1) == 2 and len(n2) == 3,
           f"{len(n1)} {len(n2)}")
 
-    # 龙尊[御界次元]：敌阵死亡获得[连携储备]，下一次出手后转[连携]立刻额外出手1次
-    b = Battle(rules, {}, [(0, "319314")], [(4, "321760"), (5, "321760")], max_rounds=1)
+    # 龙尊[御界次元]：敌阵死亡获得[连携储备]，自身出手结束才转[连携]，
+    # 必须等下一次己阵精灵出手后触发，不能在同一次出手末尾自我连携。
+    b = Battle(rules, {}, [(0, "319314"), (1, "321760")], [(4, "321760"), (5, "321760")], max_rounds=1)
     lgx = [u for u in b.units if u.sid == "319314"][0]
+    ally_x = [u for u in b.by_side["A"] if u.sid == "321760"][0]
     foes_x = b.by_side["B"]
-    for u in foes_x:
+    for u in b.units:
         tank(u)
     lgx.flags["龙尊权能"] = 1
     b._fire("battle_start", lgx)
@@ -53,9 +55,16 @@ def main() -> int:
     b.logs.clear()
     b._take_turn(lgx)
     hit_logs = [l for l in b.logs if "[A0]→" in l]
-    check("御界次元·龙尊: 超杀3击 + 连携储备触发额外普攻2击 = 5击",
-          len(hit_logs) == 5 and lgx.flags.get("连携储备", 0) == 0,
-          f"hits={len(hit_logs)} flags={lgx.flags}")
+    check("御界次元·龙尊: 超杀3击后只获得[连携]，同次出手不立刻额外出手",
+          len(hit_logs) == 3 and lgx.flags.get("连携储备", 0) == 0
+          and lgx.used.get("_links") == 1,
+          f"hits={len(hit_logs)} flags={lgx.flags} used={lgx.used}")
+    b.logs.clear()
+    b._take_turn(ally_x)
+    hit_logs2 = [l for l in b.logs if "[A0]→" in l]
+    check("御界次元·龙尊: 下一次己阵精灵出手后触发[连携]额外普攻2击",
+          len(hit_logs2) == 2 and lgx.used.get("_links") == 0,
+          f"hits={len(hit_logs2)} used={lgx.used}")
 
     # 319278 我自不动：英雄技双职业条件、站位最前/最后贴标记、献祭转盾与连携储备
     b = Battle(rules, {},
@@ -1850,6 +1859,43 @@ def main() -> int:
     check("超能: 新回合可再次消耗2点超能之力获得连携",
           cn.flags.get("超能之力") == 0 and cn.flags.get("extra_actions") == 2,
           f"超能之力={cn.flags.get('超能之力')} extra={cn.flags.get('extra_actions')}")
+
+    # 321815 极：复制契约龙炎神运技减伤/前3回合生命补给；超杀变身+100%基础生命盾
+    # +1连携，额外出手结束时解锁变身且保留自身六维。
+    bj = Battle(rules, {}, [(0, "321815"), (1, "319091")], [(4, "321760")], max_rounds=3)
+    for u in bj.units:
+        tank(u)
+    ji = [u for u in bj.by_side["A"] if u.sid == "321815"][0]
+    dr = [u for u in bj.by_side["A"] if u.sid == "319091"][0]
+    bj._fire("battle_start", ji)
+    check("极: 复制契约龙炎神运技获得[受伤降低·30%]",
+          abs(ji.mod_sum("taken", 2) + 0.3) < 1e-6, str(ji.mods))
+    bj._fire("battle_start", dr)
+    # 人为拉开 max_hp 与 base_life，验证灵盾与生命补给按各自基础生命上限结算
+    ji.st["life"] = ji.base_life + 50000
+    ji.hp = 1.0
+    dr.hp = 1.0
+    bj.round = 1
+    bj._round_start()
+    check("极: 前3大回合开始自身与契约龙炎各获25%基础生命上限生命补给",
+          abs(ji.hp - (1.0 + 0.25 * ji.base_life)) < 2
+          and abs(dr.hp - (1.0 + 0.25 * dr.base_life)) < 2,
+          f"极={ji.hp:.0f}/{ji.base_life:.0f} 龙炎={dr.hp:.0f}/{dr.base_life:.0f}")
+    before_st = dict(ji.st)
+    bj.logs.clear()
+    bj.round = 2
+    bj._take_turn(ji)
+    # 极超杀：100% base_life 盾 + 变身为龙炎立刻额外出手1次（extra_actions；本回合因回气储备打超杀，
+    # 龙炎超杀后+30% max_hp 盾）+ 1次[连携]留待下一次己阵精灵出手后触发。
+    exp_shield = ji.base_life + 0.3 * ji.max_hp
+    check("极: 超杀后变身龙炎立刻额外出手1次，随后恢复原形态且保留自身六维与[连携]",
+          ji.spec is sp["321815"] and ji.st == before_st
+          and ji.flags.get("契约超杀次数") == 1 and ji.used.get("_links") == 1
+          and ji.used.get("_supers:2") == 2,
+          f"spec={ji.spec.get('sid')} flags={ji.flags} used={ji.used}")
+    check("极: 超杀灵盾按自身100%基础生命上限（另加龙炎超杀30%最大生命盾）",
+          abs(ji.shield - exp_shield) < 2,
+          f"shield={ji.shield:.0f} exp={exp_shield:.0f} base={ji.base_life:.0f} max={ji.max_hp:.0f}")
     return finish()
 
 

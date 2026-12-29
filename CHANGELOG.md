@@ -22,6 +22,7 @@
   共享 `launch_game_page` 登录上下文与就绪超时 helper；挑战推荐网页版补本地模型三档筛选、多步进化前置链、搜索、统计口径切换与复制推荐，CLI 补进化前置校验、`nextAction=get_prerequisite` 与 `--stats-scope`。
 - 挑战推荐四期：共享前置节点 `schema /4`、16 层前置链与截断标记、节点获取状态、网页/CLI 统一拥有统计口径。
 - 挑战推荐五期：CLI/网页统一图鉴多形态候选实体与 id 排除、缺字段理由改标图鉴未收录、前置状态分布与筛选、网页显示更多/收起与复制条数选择、候选池结构校验。
+- 模拟校准与门禁补强：`[连携储备]` 改为拥有者出手结束后转为 `[连携]`、下一次己阵精灵出手才触发额外出手；`321815` 极补齐契约龙炎神运技减伤与前 3 回合基础生命上限生命补给、超杀灵盾按基础生命计算、变身后立刻额外出手 1 次（`extra_actions`，另保留 1 次[连携]待下一次己阵精灵出手触发）；校准从战报 `shp` 写入 `enemy_initial_shield`/`own_initial_shield` 并修复 `calibrationDiffs` 重复追加，`replay_gate` 增加进场灵盾校验；`confirm` 默认策略与 `replay_gate` 统一为 `column` 并强制 `max_soul_masters` 门禁。
 
 - 模拟与回放校准：多 seed 复评与战报回放门禁，详见未发布变更明细；全民挑战 `prepare` 接入账号养成档案/过期告警，新增 `calibrate` 战报校准，
   超杀门槛统一 100 气势，`replay_gate` 支持契约配对注入与 `writeResponse.br`，官方阵型 `ps` 映射回归测试固定 `all + B 先手（first_side=B）`。

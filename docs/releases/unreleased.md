@@ -83,6 +83,7 @@
     `planSummary` 去掉重复字段。
 
 ### 模拟与回放校准
+- 模拟口径与门禁补强：`sim/engine.py` 的[连携储备]在拥有者出手结束后转为 `used["_links"]`，不在同一次出手末尾自我连携；`sim/models/321815.json` 补齐复制契约龙炎神运技的 `[受伤降低·30%]` 与前 3 大回合 `[生命补给·25%]`（自身与契约龙炎按各自基础生命上限），超杀灵盾按基础生命上限，变身契约精灵后立刻额外出手 1 次（`extra_actions+1`）并保留 1 次[连携]；`heal` 与 `shield_src` 支持 `base: true`；关卡 `own_initial_shield`/`enemy_initial_shield` 在 `battle_start` 后覆盖开局护盾，`sim/replay_gate.py` 新增 `shp` 进场灵盾校验；`scripts/aoqi-newbietraining-fallback.py` 从队伍快照 `shp` 写入初始灵盾并修复 `calibrationDiffs` 重复追加；`sim/confirm.py` 默认策略统一为 `column`，`validate_lineup` 强制 `constraints.max_soul_masters` 通灵师数量门禁；补充引擎/模型/回放/校准/确认回归测试与文档。
 - `sim/solve.py` 多 seed 复评与 `sim/confirm.py` 多 seed 确认的 fork 进程池改用 initializer 每个 worker 只传一次共享上下文（solve 为 `rules/stage/enemy/policy/max_rounds/星神与星轨空间/候选方案`，confirm 为
   `rules/panels/flags/max_rounds/policy` 与各关 `stage/lineup/stargods/effects`），任务 payload 只携带候选索引或关卡 sid 与 seed；
   顺序与非 fork 路径仍在任务内传完整参数。

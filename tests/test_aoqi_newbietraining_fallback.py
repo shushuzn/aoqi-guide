@@ -124,6 +124,7 @@ def test_calibrate_existing_stage_and_validation():
         {"pr": 1, "cci": 100002, "si": 206953},
         {"pr": 1, "cci": 1, "si": 106486},
     ]}]
+    br_first["or"]["team"][1]["players"][0]["cts"][0]["shp"] = 111222
     obs = mod.extract_enemy_observations(br_first)
     own_obs = mod.extract_own_observations(br_first)
     sid1 = units[0]["sid"]
@@ -137,6 +138,7 @@ def test_calibrate_existing_stage_and_validation():
     assert "turn_mode" not in stage["rule"] and "cycle_first_side" not in stage["rule"]
     assert "enemy_stargod_mode" not in stage
     assert stage["enemy_initial_vigour"] == {sid1: 130, units[1]["sid"]: 50}
+    assert stage["enemy_initial_shield"] == {sid1: 111222}
     assert stage["own_initial_vigour"] == {"318832": 130}
     assert any(d["field"] == "enemy_flags.回气储备" and d["sid"] == sid1 for d in diffs)
     assert any(d["field"] == "enemy.raceId" and d["sid"] == sid1 for d in diffs)
@@ -553,7 +555,22 @@ def test_enemy_life_alignment_accounts_battle_start():
     if not (diffs and fixed["enemy_panel"]["317791"]["life"] == 100000
             and fixed["enemy_panel"]["311295"]["life"] == 200000):
         raise AssertionError((diffs, fixed["enemy_panel"]))
+    if len(fixed.get("calibrationDiffs") or []) != len(diffs):
+        raise AssertionError(("重复追加 calibrationDiffs", diffs, fixed.get("calibrationDiffs")))
     print("  ok  敌方面板生命按 battle_start 后 max_hp 反推校准（不重复叠加光环）")
+
+
+def test_observe_initial_shield_from_log():
+    mod = load_mod()
+    sim_dir = os.path.join(ROOT, "sim")
+    m = json.load(open(os.path.join(sim_dir, "models", "317791.json"), encoding="utf-8"))
+    observed = mod.observe_initial_shield({"units": [
+        {"raceId": m.get("raceId"), "name": m.get("name"), "shp": 4003949},
+        {"raceId": 999999, "name": "未知", "shp": 100},
+    ]})
+    if observed != {"317791": 4003949}:
+        raise AssertionError(observed)
+    print("  ok  服务端 shp 按模型 sid 汇总为进场灵盾映射")
 
 
 def test_challenge_normalizes_fr_list_rounds():
@@ -577,6 +594,7 @@ def main():
     test_lethal_damage_infers_attack_lower_bound_deducts_dealt_bonus()
     test_log_only_enemy_pose_when_enemy_team_missing()
     test_enemy_life_alignment_accounts_battle_start()
+    test_observe_initial_shield_from_log()
     test_challenge_normalizes_fr_list_rounds()
     print("aoqi-newbietraining-fallback tests passed")
 

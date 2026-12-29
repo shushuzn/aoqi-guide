@@ -41,8 +41,8 @@ sim/
 ## 战报回放门禁与多 seed 并行
 
 - `engine.Battle.action_trace` 只记录每次主行动的 `round/side/cell/sid/name/kind`，额外连击/通灵/连携不写入主行动序列。
-- `replay_gate.py` 用真实服务端战报检查初始气势、契约复生、进场 `maxHp`（2% 容差）、进场前动作（`orrt=2` 变身/未知事件转 `openingActions` 缺口）与至少一个 seed 的前 3 个主行动一致，退出码 `0/2/1`；日志阵容优先按拥有清单实例 id 映射规范 sid，避免同名模型歧义。
-- `confirm.py --replay-file <回放结果>`：带 `calibratedFrom` 的校准关卡必须附带回放结果且 `ok=true`、战报来源一致；另做敌方双攻 1.5x/2.0x 敏感性复测，任一档不过或存在 `model_gaps` 均不得 `confirmed`。
+- `replay_gate.py` 用真实服务端战报检查初始气势、契约复生、进场 `maxHp` 与进场灵盾 `shp`（均 2% 容差，关卡 `own_initial_shield`/`enemy_initial_shield` 在 `battle_start` 后覆盖开局护盾）、进场前动作（`orrt=2` 变身/未知事件转 `openingActions` 缺口）与至少一个 seed 的前 3 个主行动一致，退出码 `0/2/1`；日志阵容优先按拥有清单实例 id 映射规范 sid，避免同名模型歧义。
+- `confirm.py --replay-file <回放结果>`：带 `calibratedFrom` 的校准关卡必须附带回放结果且 `ok=true`、战报来源一致；另做敌方双攻 1.5x/2.0x 敏感性复测，任一档不过或存在 `model_gaps` 均不得 `confirmed`；`confirm.py` 默认与 `replay_gate.py` 统一为 `--policy column`，并强制关卡 `constraints.max_soul_masters` 上阵通灵师数量门禁。
 - 模型可声明 `model_assumptions`（占位倍率/近似项）；`confirm.py` 会汇总上阵模型及其 `transform` 可达目标模型的假设并输出 `model_assumptions`。若占位模型实际出手（`assumption_uses` 非空），自动升级为 `model_gaps`（`model_assumption_exercised`）阻断 `confirmed`，避免静默按占位倍率确认。
 - 候选池仅包含 `bag=pack` 的背包精灵；仓库（`bag=vip`）精灵需先取回背包并重新扫描。
 - `solve.py --battle-seeds ... --seed-jobs N` 与 `confirm.py --battle-seeds ... --jobs N` 支持多 seed 复评/并行确认；`solve.py` 搜索排序把「占位模型实际出手」作为劣后条件，`seed_sweep` 聚合输出 `cleanCount`/`assumptionCount`，任一复评 seed 触发占位模型则判 `incomplete_model`；`aoqi-lingchuwen.py prepare` 默认按 `--battle-seeds 1,2,3 --seed-top-k 1` 对最终方案多种子复评，并按全种子无假设优先挑选候选；回归测试统一放在顶层 `tests/`。
@@ -64,11 +64,11 @@ sim/
 | 气势 | 基础起始 50；默认 `all` 模式下第 1 大回合普攻、第 2 大回合起每大回合超杀；`cycle` 模式下每个单位首次主行动按初始气势判定（之后主行动超杀），但标准被动/原文含「大回合开始时（自身）恢复满气势（第1大回合除外）」的精灵从第 2 大回合起首次主行动按满气势超杀。关卡 `own_initial_vigour` / `enemy_initial_vigour` 优先于星神计算；无该字段时带[回气储备]首回合超杀，星神「气吞山河」+50 / 「气贯星河」+80 按 `--stargod-file` 计入；所有职业超杀均需 100 气势（神攻气势上限 150） |
 | 灵初标准被动 | `load_models()` 按官方原文固定条款派生 `passive_flags`（不自动抽数值）；派生标记、免疫边界与例外见下方「模型边界补充说明」。 |
 | 出手顺序 | 默认 `all`：每大回合所有存活单位按站位顺序（cell）交替行动 1 次，可用 `rule.first_side`（`"A"` 默认/`"B"`）指定先手；同侧待行动单位在轮到前死亡/不可选中时，由该侧下一位存活单位接替本次主行动；`rule.turn_mode="cycle"` 仅作显式可选的轮转模式（每回合双方各 1 个主行动单位，`rule.cycle_first_side` 指定先手）；额外出手/连携/通灵在对应主行动内立即结算 |
-| 目标策略 | 默认「血最少优先」（`--policy kill`），另有 `threat`（打攻最高）/ `soul`（先打通灵师）/ `random`（按固定种子在存活敌阵中随机选目标）/ `column`（服务端日志口径：无特殊索敌模式的单体攻击优先同列最前，同列无存活目标时按固定种子随机存活目标） |
+| 目标策略 | `solve.py` 默认「血最少优先」（`--policy kill`）；`confirm.py` / `replay_gate.py` 默认 `--policy column`（服务端日志口径：无特殊索敌模式的单体攻击优先同列最前，同列无存活目标时按固定种子随机存活目标）。另有 `threat`（打攻最高）/ `soul`（先打通灵师）/ `random`（按固定种子在存活敌阵中随机选目标） |
 | 面板 | 己方：`--panel-file` 覆盖实际六维（含星神等属性养成）；敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成），攻防截图没给，用图鉴极限属性 |
 | 星神与其它养成 | 属性加成全部由实际面板承载、不重复加；敌方只采用 `enemy_panel` 与战斗日志推断字段，未观测字段列入 `enemy_build.unmodeled`；完整口径见下方「模型边界补充说明」。 |
 | 神运生命归一 | 神运时代图鉴 life 比灵初小 10 倍（22 万 vs 220 万）→ 神运精灵（奈非利塔/龙神/炼金/哆啦）生命 ×10 |
-| 连续出手 | 技能可写 `hits: N`（如「连续出手 3 次」），一次出手内重复结算 N 次命中、每次命中前按目标策略重新选目标；[连携储备] 在下一次出手后转为[连携]立刻额外出手 1 次（每大回合全阵合计上限 4 次） |
+| 连续出手 | 技能可写 `hits: N`（如「连续出手 3 次」），一次出手内重复结算 N 次命中、每次命中前按目标策略重新选目标；[连携储备] 在拥有者下一次出手结束后获得[连携]，等下一次己阵精灵出手后立刻额外出手 1 次（不在同一次出手末尾自我触发；每大回合全阵合计上限 4 次） |
 | 未建模项 | 逐只写在各自模型文件的 `notes` 里（例如概率项、契约召唤、[星月同辉] 等）；占位/近似数值用 `model_assumptions` 声明，实际出手时 `confirm` 按 `model_gaps` 阻断 |
 | 龙尊觉醒 | 战斗开始前对己阵有 `dragon_lord_awakening` 被动的阵营，按龙尊精灵（`dragon_lord: true` 或名称含龙尊/年费名）的极限战力 `power` 取前 2 名赋 `[龙尊权能]` flag |
 | 极限 | 回合上限在 solve 里放宽；双方都活着算平局（按血量差给分） |

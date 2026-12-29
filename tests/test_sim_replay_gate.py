@@ -54,9 +54,9 @@ def make_log_from_sim(stage, panels):
         "win": 0 if res["winner"] == "A" else 1,
         "or": {"team": [
             {"players": [{"cts": [{"id": 151, "raceId": race, "name": name, "x": 0, "y": 0,
-                                    "maxHp": own_max, "hp": own_max, "vigour": 100}]}]},
+                                    "maxHp": own_max, "hp": own_max, "vigour": 100, "shp": 0}]}]},
             {"players": [{"cts": [{"id": 25, "raceId": race, "name": name, "x": 0, "y": 0,
-                                    "maxHp": enemy_max, "hp": enemy_max, "vigour": 100}]}]},
+                                    "maxHp": enemy_max, "hp": enemy_max, "vigour": 100, "shp": 0}]}]},
         ]},
         "fr": [{"rl": []}],
     }
@@ -288,6 +288,24 @@ def test_compare_trace():
     check("trace 对比: 类型漂移在第三项前即失败", not drift["passed"], str(drift))
 
 
+def test_initial_shield_check():
+    stage = make_stage()
+    stage["enemy_initial_shield"] = {SID: 500}
+    rules = load_rules()
+    own = [{"cell": 0, "shp": 0}]
+    enemy = [{"cell": 0, "shp": 500}]
+    ok = rg.check_initial_shield(stage, own, enemy, [(0, SID)], {}, {}, {}, rules)
+    bad = rg.check_initial_shield(stage, own, [{"cell": 0, "shp": 900}],
+                                  [(0, SID)], {}, {}, {}, rules)
+    check("回放门禁: 进场灵盾 shp 与关卡初始灵盾一致通过、不一致报错",
+          ok == [] and len(bad) == 1 and bad[0]["sid"] == SID,
+          f"ok={ok} bad={bad}")
+    br = {"or": {"team": [{"players": [{"cts": [
+        {"id": 1, "raceId": 1, "name": "x", "x": 0, "y": 0, "shp": 123}]}]}]}}
+    check("回放门禁: extract_team_obs 提取 shp",
+          rg.extract_team_obs(br, 0)[0].get("shp") == 123, str(rg.extract_team_obs(br, 0)))
+
+
 def main() -> int:
     test_extract_actions_and_vigour()
     test_extract_actions_uses_seq_queue_and_duplicate_cells()
@@ -296,6 +314,7 @@ def main() -> int:
     test_replay_gate_cli_roundtrip()
     test_log_lineup_resolution_and_opening()
     test_compare_trace()
+    test_initial_shield_check()
     print("sim replay_gate tests passed")
     return finish()
 

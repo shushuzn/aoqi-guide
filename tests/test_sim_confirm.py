@@ -935,6 +935,50 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
               [r["attackMult"] for r in sens] == [1.5, 2.0], str(sens))
 
 
+def test_confirm_constraints_and_default_policy():
+    """confirm 强制 max_soul_masters 门禁，默认策略与回放门禁统一为 column。"""
+    import confirm as confirm_mod
+    rules = {"spirits": {
+        "s1": {"name": "s1", "role": "通灵师", "normal": {"mult": 1.0}, "super": {"mult": 2.0}},
+        "s2": {"name": "s2", "role": "通灵师", "normal": {"mult": 1.0}, "super": {"mult": 2.0}},
+        "a": {"name": "a", "role": "平衡", "normal": {"mult": 1.0}, "super": {"mult": 2.0}},
+    }}
+    stage = {"constraints": {"own_slots": 2, "max_soul_masters": 1}}
+    errs = confirm_mod.validate_lineup(stage, [(0, "s1"), (1, "s2")], {"s1", "s2"}, rules)
+    check("confirm: 上阵通灵师数量超过 max_soul_masters 被拒绝",
+          any("通灵师" in e and "max" not in e for e in errs), str(errs))
+    stage2 = {"constraints": {"own_slots": 2, "max_soul_masters": 2}}
+    check("confirm: max_soul_masters=2 时两名通灵师通过",
+          confirm_mod.validate_lineup(stage2, [(0, "s1"), (1, "s2")], {"s1", "s2"}, rules) == [], "")
+    with tempfile.TemporaryDirectory() as td:
+        stage_path = os.path.join(td, "stage.json")
+        own = os.path.join(td, "own.json")
+        panel = os.path.join(td, "panel.json")
+        out = os.path.join(td, "out.json")
+        json.dump({"id": "policy-default-test", "enemy": [{"cell": 4, "sid": "319666"}],
+                   "constraints": {"own_slots": 1, "max_soul_masters": 1}, "rule": {}},
+                  open(stage_path, "w", encoding="utf-8"))
+        json.dump({"own_pool": ["321299"]}, open(own, "w", encoding="utf-8"))
+        json.dump({"321299": {"life": 10000000, "pa": 10000000, "pd": 10000000,
+                              "ma": 10000000, "md": 10000000, "speed": 9999}},
+                  open(panel, "w", encoding="utf-8"))
+        seen = {}
+        orig_battle = confirm_mod.Battle
+        class SpyBattle(orig_battle):
+            def __init__(self, *args, **kwargs):
+                seen.setdefault("policy", kwargs.get("policy"))
+                super().__init__(*args, **kwargs)
+        confirm_mod.Battle = SpyBattle
+        try:
+            rc = confirm_mod.main(["--stage-file", stage_path, "--own-file", own,
+                                   "--panel-file", panel, "--lineup", "0:321299",
+                                   "--out", out, "--quiet"])
+        finally:
+            confirm_mod.Battle = orig_battle
+        check("confirm: 命令行默认策略为 column",
+              rc == 0 and seen.get("policy") == "column", f"rc={rc} seen={seen}")
+
+
 def test_lineup_model_assumptions_helper():
     import confirm as confirm_mod
     rules = load_rules()
@@ -948,6 +992,7 @@ def test_lineup_model_assumptions_helper():
 
 
 def main() -> int:
+    test_confirm_constraints_and_default_policy()
     test_lineup_model_assumptions_helper()
     test_wanghua_heart_elite_rules()
     test_summon_pair_validation()

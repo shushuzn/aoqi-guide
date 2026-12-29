@@ -32,8 +32,8 @@
       --out ../aoqi-newbietraining-fallback.json
   ```
 
-  - 优先读取已有 `sim/stages/<stageId>.json`，并用服务端日志校准敌方生命、双方初始气势（`enemy_initial_vigour` / `own_initial_vigour`）并删除旧的 `enemy_stargod_mode`
-    字段（不覆盖日志未观测的攻防字段）；校准同时按战斗日志伤害反推 `enemy_panel.pa/pd/ma/md`（每单位至少 3 条非致死有效命中取中位数，2 条时仅当两者相差 ≤35% 取均值；按属性克制/暴击/格挡修正并扣除攻击方 `battle_start` 无条件 `mod_dealt self/team` 增伤，排除免疫/未命中/非正样本），敌方击杀己方的致死伤害仅反推攻击力下界写入 `enemy_panel.min_pa/min_ma`（`lowerBound=true`，字段审计记录 `attackerDealtBonus`/`attackerBonusSources`），写入
+  - 优先读取已有 `sim/stages/<stageId>.json`，并用服务端日志校准敌方生命、双方初始气势（`enemy_initial_vigour` / `own_initial_vigour`）与进场灵盾（队伍快照 `cts[].shp` → `enemy_initial_shield` / `own_initial_shield`）并删除旧的 `enemy_stargod_mode`
+    字段（不覆盖日志未观测的攻防字段；同一校准差异只追加一次 `calibrationDiffs`）；校准同时按战斗日志伤害反推 `enemy_panel.pa/pd/ma/md`（每单位至少 3 条非致死有效命中取中位数，2 条时仅当两者相差 ≤35% 取均值；按属性克制/暴击/格挡修正——日志 `isbl` 为格挡标记、本次伤害减半，护盾吸收看 `att_shps`/`shp`，不混作格挡——并扣除攻击方 `battle_start` 无条件 `mod_dealt self/team` 增伤，排除免疫/未命中/非正样本），敌方击杀己方的致死伤害仅反推攻击力下界写入 `enemy_panel.min_pa/min_ma`（`lowerBound=true`，字段审计记录 `attackerDealtBonus`/`attackerBonusSources`），写入
     `enemy_inference` 审计与 `calibrationDiffs`；同时解析 `orrt=2`/`si=None` 进场前动作写入 `opening` 与 `model_gaps`；
     未达到样本门槛的字段保留模型基础值并列入 `unmodeled`；旧关卡里的 `rule.turn_mode="cycle"`/`rule.cycle_first_side` 会改回 `turn_mode="all"` 并移除 `cycle_first_side`，随后合并官方关卡规则；敌方生命校准后还会按引擎
       `battle_start` 实际 `max_hp` 反推 `enemy_panel.life`：服务端 `br` 的 `maxHp` 已含英雄技光环（如 +50000）与模型自带生命倍率，脚本通过探测引擎对该单位 `panel.life` 的线性响应求真正前面板值，
@@ -87,7 +87,7 @@
 
 - **回放门禁** `sim/replay_gate.py`：每次实战失败并完成关卡校准后、重新求解/写阵/再次开战前必须运行，核对四类事实：①双方初始气势与日志 `cts[].vigour` 一致（`own_initial_vigour` 必须显式匹配，同格 owner+伴随单位按 `raceId` 匹配，敌方 `<100` 须显式或带
   `回气储备`）；②契约复生：模型带 `revives` 且由 `grant_revive` 指向某契约 `sid` 时，该契约精灵必须在本阵；
-  ③进场 `maxHp`：用引擎 `Battle` 执行 `_assign_dragon_lord_authority` + `battle_start` 后与日志 `maxHp` 比较（默认相对容差 2%）；④结果与主行动序列：在给定 seed 中至少一个 seed 复现真实胜负且前 `min(3, 实际主行动数)` 个主行动（阵营/
+  ③进场 `maxHp` 与进场灵盾：用引擎 `Battle` 执行 `_assign_dragon_lord_authority` + `battle_start`（并按关卡 `own_initial_shield` / `enemy_initial_shield` 覆盖开局护盾）后分别与日志 `maxHp`、`shp` 比较（默认相对容差 2%）；④结果与主行动序列：在给定 seed 中至少一个 seed 复现真实胜负且前 `min(3, 实际主行动数)` 个主行动（阵营/
     站位/普攻或超杀）一致；服务端 `rl` 带 `seqa/seqb` 时按余队列还原固定循环队列（排除额外出手/伴随单位/多段重复），无余队列旧日志回退每方每 `pr` 首个动作。
   退出码 `0` 通过、`2` 不一致、`1` 输入错误；输出 `schema=aoqi-replay-gate/1`，结果写仓库外。门禁不一致时不得盲打；若己方 `maxHp` 不一致应先用 `aoqi-refresh.py --need panels --panel-sids ...` 刷新对应面板再复跑，仍不一致或气势/契约/
     行动序列异常则修模型/关卡。

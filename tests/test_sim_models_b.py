@@ -421,10 +421,13 @@ def main() -> int:
           and tg.used.get("_supers:2", 0) == _sk_b,
           f"{tg.flags.get('超杀封印')} {tg.used.get('_supers:2', 0)}")
 
-    # 321815 极：契约分支未建模，仅普攻/超杀
-    check("极: 普攻200%/超杀400% + 无契约触发",
+    # 321815 极：普攻/超杀固定倍率，契约相关触发全部要求同队存在契约龙炎 319091
+    check("极: 普攻200%/超杀400% + 契约触发均要求同队319091",
           sp["321815"]["super"]["mult"] == 4.0 and sp["321815"]["normal"]["mult"] == 2.0
-          and sp["321815"]["triggers"] == [])
+          and bool(sp["321815"]["triggers"])
+          and all((t.get("cond") or {}).get("team_has_sid") == "319091"
+                  for t in sp["321815"]["triggers"]),
+          str(sp["321815"]["triggers"]))
 
     # 320135 帝一鸣：英雄技光环 + 进战1次免疫 + 超杀后免疫(3次)
     b = Battle(rules, {}, [(0, "320135"), (1, "321760")], [(4, "321760")], max_rounds=2)

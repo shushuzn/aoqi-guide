@@ -210,6 +210,11 @@ def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], 
     if len(set(cells)) != len(cells) or any(c < 0 or c > 8 for c in cells):
         errs.append(f"站位格必须是 0..8 且不重复：{cells}")
     sp = rules["spirits"]
+    max_sm = int((stage.get("constraints") or {}).get("max_soul_masters", 1))
+    sm_count = sum(1 for _c, sid in lineup
+                   if sid in sp and "通灵" in str(sp[sid].get("role") or ""))
+    if sm_count > max_sm:
+        errs.append(f"关卡限制最多上阵 {max_sm} 名通灵师，当前 {sm_count} 名")
     for cell, sid in lineup:
         if sid not in pool:
             errs.append(f"格{cell} {sid} 不在账号扫描候选池里（先 --regen-pool 或先建模）")
@@ -435,7 +440,7 @@ def apply_astrolabe_plan(space: dict, lineup: list[tuple[int, str]], plan,
 
 def evaluate(stage: dict, lineup: list[tuple[int, str]], panels: dict, flags: dict,
              rules: dict, max_rounds: int, stargods: dict | None = None,
-             effects: dict | None = None, seed: int = 1, policy: str = "kill") -> tuple[dict, object]:
+             effects: dict | None = None, seed: int = 1, policy: str = "column") -> tuple[dict, object]:
     st = copy.deepcopy(stage)
     if panels:
         st["own_panel"] = panels
@@ -578,7 +583,7 @@ def collect_model_gaps(stages: dict[str, dict], models_dir: str | None = None) -
 
 def enemy_attack_sensitivity(stage: dict, lineup, panels, flags, rules,
                              max_rounds: int, stargods=None, effects=None,
-                             seed: int = 1, policy: str = "kill",
+                             seed: int = 1, policy: str = "column",
                              mults=(1.5, 2.0)) -> list[dict]:
     """敌方攻击上调 1.5x / 2.0x 复测；任一档不再过关即视为模拟结论脆弱。"""
     rows: list[dict] = []
@@ -635,7 +640,7 @@ def main(argv=None) -> int:
                     help="逗号分隔多个战斗种子（如 1,2,3,4）；一次性在同进程/进程池全部确认")
     ap.add_argument("--jobs", type=int, default=0,
                     help="多 seed 并行进程数（默认 min(4,种子数)，1=顺序）")
-    ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul", "random", "column"],
+    ap.add_argument("--policy", default="column", choices=["kill", "threat", "soul", "random", "column"],
                     help="目标选择策略；column 按服务端日志口径优先同列最前、同列无目标随机")
     ap.add_argument("--max-rounds", type=int, default=30)
     ap.add_argument("--replay-file", default=None,

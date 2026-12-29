@@ -73,7 +73,7 @@ def extract_team_obs(br: dict, team_index: int) -> list[dict]:
             out.append({
                 "id": c.get("id"), "raceId": c.get("raceId"), "name": c.get("name") or "",
                 "cell": _cell_of(c), "maxHp": c.get("maxHp"), "hp": c.get("hp"),
-                "vigour": vigour,
+                "vigour": vigour, "shp": c.get("shp"),
             })
     return out
 
@@ -443,6 +443,49 @@ def check_max_hp(stage: dict, own_obs: list[dict], enemy_obs: list[dict],
     return mismatches
 
 
+def check_initial_shield(stage: dict, own_obs: list[dict], enemy_obs: list[dict],
+                         lineup: list[tuple[int, str]], panels: dict | None,
+                         stargods: dict | None, effects: dict | None,
+                         rules: dict, rel_tol: float = 0.02,
+                         owned: dict | None = None) -> list[dict]:
+    """核对进场灵盾：按战报 shp（缺省跳过）与模拟 battle_start + 关卡初始灵盾覆盖比对。"""
+    st = apply_owned_contracts(stage, resolve_lineup_contracts(lineup, owned))
+    if panels:
+        st["own_panel"] = panels
+    if stargods:
+        st["own_stargod"] = stargods
+    if effects:
+        st["own_effects"] = effects
+    enemy = [(e["cell"], e["sid"]) for e in st.get("enemy") or []]
+    battle = Battle(rules, st, list(lineup), enemy, max_rounds=1, seed=1, policy="column")
+    battle._assign_dragon_lord_authority()
+    battle._fire_battle_start()
+    battle._apply_initial_shields()
+    obs_by_side_cell = {
+        "A": {int(u["cell"]): u for u in own_obs if u.get("cell") is not None},
+        "B": {int(u["cell"]): u for u in enemy_obs if u.get("cell") is not None},
+    }
+    mismatches: list[dict] = []
+    for u in battle.units:
+        obs = obs_by_side_cell.get(u.side, {}).get(int(u.cell))
+        if not obs or obs.get("shp") is None:
+            continue
+        try:
+            actual = float(obs.get("shp"))
+        except (TypeError, ValueError):
+            continue
+        if actual < 0:
+            continue
+        sim = float(u.shield)
+        if abs(sim - actual) > max(1.0, max(actual, sim) * rel_tol):
+            mismatches.append({
+                "side": u.side, "cell": u.cell, "sid": u.sid,
+                "simulated": round(sim, 1), "log": round(actual, 1),
+                "diff": round(sim - actual, 1),
+            })
+    return mismatches
+
+
 def compare_trace(real_actions: list[dict], sim_trace: list[dict]) -> dict:
     limit = min(len(real_actions), 8)
     matched = 0
@@ -565,6 +608,9 @@ def main(argv=None) -> int:
     hp_mismatch = check_max_hp(
         stage, own_obs, enemy_obs, lineup, panels, stargods, effects, rules,
         rel_tol=float(args.max_hp_rel_tol), owned=owned)
+    shield_mismatch = check_initial_shield(
+        stage, own_obs, enemy_obs, lineup, panels, stargods, effects, rules,
+        rel_tol=float(args.max_hp_rel_tol), owned=owned)
     seeds: list[int] = []
     for part in str(args.seeds).split(","):
         if part.strip():
@@ -589,7 +635,7 @@ def main(argv=None) -> int:
             matched_seeds.append(seed)
     outcome_ok = bool(matched_seeds)
     ok = ((not vig_mismatch) and (not contract_issues) and (not hp_mismatch)
-          and (not opening_gaps) and outcome_ok)
+          and (not shield_mismatch) and (not opening_gaps) and outcome_ok)
     summary = {
         "schema": "aoqi-replay-gate/1",
         "ok": ok,
@@ -607,6 +653,8 @@ def main(argv=None) -> int:
             },
             "maxHp": {"ok": not hp_mismatch, "mismatches": hp_mismatch,
                       "relTol": float(args.max_hp_rel_tol)},
+            "initialShield": {"ok": not shield_mismatch, "mismatches": shield_mismatch,
+                              "relTol": float(args.max_hp_rel_tol)},
             "openingActions": {"ok": not opening_gaps, "available": opening.get("available"),
                                "actionCount": opening.get("actionCount"),
                                "transforms": opening.get("transforms") or [],

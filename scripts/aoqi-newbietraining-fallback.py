@@ -319,6 +319,7 @@ def extract_team_observations(br: dict[str, Any] | None, team_index: int) -> dic
                 "cell": cell,
                 "maxHp": c.get("maxHp"),
                 "hp": c.get("hp"),
+                "shp": c.get("shp"),
                 "vigour": vigour,
                 "bfs": c.get("bfs") or "",
                 "uskills": c.get("uskills") or "",
@@ -410,6 +411,44 @@ def observe_initial_vigour(
             out[str(sid)] = int(unit["vigour"])
         except (TypeError, ValueError):
             continue
+    return out
+
+
+def observe_initial_shield(
+    obs: dict[str, Any] | None,
+    resolved_units: list[dict[str, Any]] | None = None,
+) -> dict[str, int]:
+    """把服务端队伍快照中的进场灵盾 shp 按模型 sid 汇总为正整数映射。"""
+    if not isinstance(obs, dict):
+        return {}
+    units = obs.get("units") or []
+    by_race: dict[str, str] = {}
+    by_name: dict[str, str] = {}
+    if resolved_units:
+        for ru in resolved_units:
+            sid = ru.get("sid")
+            if not sid:
+                continue
+            if ru.get("raceId") is not None:
+                by_race[str(ru["raceId"])] = str(sid)
+            if ru.get("name"):
+                by_name[str(ru["name"])] = str(sid)
+    names = build_model_name_map() if not resolved_units else {}
+    out: dict[str, int] = {}
+    for unit in units:
+        if not isinstance(unit, dict) or unit.get("shp") is None:
+            continue
+        name = str(unit.get("name") or "")
+        race = str(unit.get("raceId")) if unit.get("raceId") is not None else ""
+        sid = by_race.get(race) or by_name.get(name) or names.get(name)
+        if not sid:
+            continue
+        try:
+            val = int(float(unit["shp"]))
+        except (TypeError, ValueError):
+            continue
+        if val > 0:
+            out[str(sid)] = val
     return out
 
 
@@ -806,10 +845,16 @@ def build_stage_draft(
                       "source": "模型 contract_owner_raceId 与日志伴随单位"})
     enemy_initial_vigour = observe_initial_vigour(log_obs, enemy_units)
     own_initial_vigour = observe_initial_vigour(own_obs)
+    enemy_initial_shield = observe_initial_shield(log_obs, enemy_units)
+    own_initial_shield = observe_initial_shield(own_obs)
     for sid, vig in enemy_initial_vigour.items():
         diffs.append({"sid": sid, "field": "enemy_initial_vigour", "value": vig, "source": "server_br.or.team[1]"})
     for sid, vig in own_initial_vigour.items():
         diffs.append({"sid": sid, "field": "own_initial_vigour", "value": vig, "source": "server_br.or.team[0]"})
+    for sid, val in enemy_initial_shield.items():
+        diffs.append({"sid": sid, "field": "enemy_initial_shield", "value": val, "source": "server_br.or.team[1] shp"})
+    for sid, val in own_initial_shield.items():
+        diffs.append({"sid": sid, "field": "own_initial_shield", "value": val, "source": "server_br.or.team[0] shp"})
     stage = {
         "id": stage_id,
         "title": f"逐梦之途 {context.get('nodeName') or ''} 第{context.get('levelIndex')}小关（本地模拟草稿）",
@@ -835,6 +880,8 @@ def build_stage_draft(
         "enemy_flags_note": "起始气势>=100 或初始气势<100 但首次动作超杀时按[回气储备]=1 映射；精确初始气势同时写入 enemy_initial_vigour。",
         "own_initial_vigour": own_initial_vigour,
         "enemy_initial_vigour": enemy_initial_vigour,
+        "own_initial_shield": own_initial_shield,
+        "enemy_initial_shield": enemy_initial_shield,
         "constraints": {"max_soul_masters": 1, "own_slots": 6},
         **({"own_contracts": [{"owner": summon_pair.split(":", 1)[0].strip(),
                               "contract": summon_pair.split(":", 1)[1].strip()}]}
@@ -948,6 +995,14 @@ def calibrate_existing_stage(
             if target.get(str(sid)) != vig:
                 diffs.append({"sid": str(sid), "field": field, "before": target.get(str(sid)), "after": vig, "source": "server_br"})
                 target[str(sid)] = vig
+    for field, obs, resolved in (("enemy_initial_shield", log_obs, enemy_units),
+                                ("own_initial_shield", own_obs, None)):
+        observed = observe_initial_shield(obs, resolved)
+        target = out.setdefault(field, {})
+        for sid, val in observed.items():
+            if target.get(str(sid)) != val:
+                diffs.append({"sid": str(sid), "field": field, "before": target.get(str(sid)), "after": val, "source": "server_br shp"})
+                target[str(sid)] = val
     if diffs:
         out.setdefault("calibrationDiffs", []).extend(diffs)
     try:
@@ -1188,6 +1243,7 @@ def infer_enemy_build_from_battle_log(
                     k = float(elem_mult(attacker["attr"], defender["attr"]))
                     if target.get("iscr"):
                         k *= 2.0
+                    # 服务端 isbl 是格挡标记（本次伤害减半）；护盾吸收另见 att_shps/shp，不是 isbl。
                     if target.get("isbl"):
                         k *= 0.5
                     if k <= 0.0:
@@ -1497,8 +1553,6 @@ def align_enemy_panel_life_with_battle_start(
                 "before": old, "after": cur,
                 "source": "server_br.or.team[1] maxHp 经引擎 battle_start 线性反推前面板",
             })
-    if diffs:
-        out.setdefault("calibrationDiffs", []).extend(diffs)
     if diffs:
         out.setdefault("calibrationDiffs", []).extend(diffs)
     return out, diffs

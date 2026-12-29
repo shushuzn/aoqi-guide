@@ -56,7 +56,7 @@
       给目标叠[超杀封印]（下次出手只能放普攻并消耗 1 层）、`super_mult_add` 超杀倍率永久 +v、
     `revive_self` 阵亡状态直接复活（`pct` 比例，`flag` 指定消耗的续命层名）、
   `soul` 加/减通灵之魂、`counter_to_soul` 按克制伤害累计换算魂、`soul_silence` [命运渺远]、
-  `heal`、`heal_flat` 固定值回血、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
+  `heal`（`pct` 默认按效果来源最大生命回血，`base: true` 按被治疗者基础生命上限 `base_life`）、`heal_flat` 固定值回血、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
   `immune` 免疫受击（`charges` 次数，不写按 `n`）、`dot` 持续伤害、
   `stealth` 隐身、`form` 变形态、`copy_buffs`（复制 `who` 目标正面 `mod`：`dealt>0` / `taken<0` 追加给自身，不改动目标；flag 类增益未纳入）、`transform`（把 `who` 目标替换为 `sid` 目标模型，保留原六维/生命，持续 1 次出手后还原；`unless_flag`/`flag_cost` 可令变身无效并扣 flag）、`flag` 计数（`total` 时在目标间轮流分配共 total 次；`cap` 可给累加值封顶）、`flag_add_mult`、`link` [连携]、`grant_revive`（带 `sid` 给该 sid 友军，不写 `sid` 时按 `who`）、`confuse`
     [灵力迷惑]（下次出手打自己）、`next_round_revive` [时光回溯]（下回合开始满血复活）、`next_round_heal`（`pct`：下 1 个大回合开始时目标存活则按来源生命上限比例回血、已死则复生，
