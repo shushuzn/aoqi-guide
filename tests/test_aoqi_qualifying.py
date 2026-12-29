@@ -586,14 +586,19 @@ def test_main_preview_and_gates():
     now = cst_ms(2026, 12, 29, 12, 0, 0)
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, "q.json")
+        preview_blog = os.path.join(td, "preview-battle.json")
         fake = make_fake_client(mod, [envelope(raw_state(), now)])
-        rc, stdout, stderr, client = run_main(mod, ["--out", out], fake)
+        rc, stdout, stderr, client = run_main(
+            mod, ["--out", out, "--battle-log-out", preview_blog], fake
+        )
         assert rc == 0 and os.path.isfile(out)
         res = json.load(open(out, encoding="utf-8"))
         assert res["ok"] is True and res["readOnly"] is True and res["writeAttempted"] == 0
         assert res["stateBefore"]["rank"]["name"] == "黄金3"
         assert res["stateBefore"]["defendFormation"]["filledSlots"] == 2
         assert any("仅上阵 2/9 格" in w for w in res["warnings"])
+        assert not any("未收到可保存的完整战斗日志" in w for w in res["warnings"])
+        assert not os.path.exists(preview_blog)
         assert res["cleanupStatus"] == "not_needed"
         assert "当前可开赛" in stdout and "结果：" in stdout
         assert "守阵=已设置（2/9 格，战力 123456，速度 1200，空位 3,4,5,6,7,8,9）" in stdout
@@ -741,6 +746,26 @@ def test_main_apply_win_and_ambiguous_ready():
         assert res2["ambiguousWrite"] == 1 and res2["ambiguousConfirmedWrite"] == 1
         assert res2["verifiedByReadback"] is True
         assert any("准备出战回包不确定" in w for w in res2["warnings"])
+
+        # --apply 实际结算但回包缺 br 时只提示一次；预览/未结算不提示
+        fx_no_br = finish_fixture("win")
+        fx_no_br.pop("br", None)
+        out3 = os.path.join(td, "no-br.json")
+        blog3 = os.path.join(td, "no-br-battle.json")
+        fake3 = make_fake_client(mod, [before, match_env, poll_match, ready_env,
+                                       {"state": "finished", "finish": fx_no_br}, after])
+        rc, stdout, stderr, client = run_main(
+            mod,
+            ["--apply", "--user-said", "去打一局排位", "--out", out3, "--battle-log-out", blog3,
+             "--match-timeout", "2", "--ready-timeout", "2", "--poll-ms", "50"],
+            fake3,
+        )
+        assert rc == 0, (rc, stdout, stderr)
+        res3 = json.load(open(out3, encoding="utf-8"))
+        assert res3["ok"] is True and res3["matched"] is True
+        assert any("未收到可保存的完整战斗日志 br" in w for w in res3["warnings"])
+        assert not os.path.exists(blog3)
+        assert stderr.count("未收到可保存的完整战斗日志 br") == 1
     print("  ok  CLI apply 单局胜负流程与不确定回包由结果确认")
 
 
@@ -824,6 +849,10 @@ def test_real_shape_finish_battle_summary_and_battle_log():
         assert actual["rivalPower"] == 379241 and actual["warnings"] == []
         assert res["summary"]["actualBattleComparison"]["myPower"] == 366193
         assert "战斗摘要" in stdout and "最高单次" in stdout and "实战面板对比" in stdout
+        assert stdout.count("战斗摘要：") == 1
+        assert stdout.count("实战面板对比：") == 1
+        for warning in res["warnings"]:
+            assert stderr.count(warning) == 1, (warning, stderr)
         # --battle-log-out 不允许写进仓库、与 --out 同路径或覆盖已有文件
         with contextlib.redirect_stderr(io.StringIO()):
             rc_bad = mod.main([

@@ -18,9 +18,7 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -134,58 +132,46 @@ def fetch_via_browser(repo: str, cache: str, login_dir: str) -> tuple[list[dict]
     mod.ACCOUNT_FILE = os.path.join(mod.LOGIN_DIR, "account.json")
     acc = mod.load_account()
     sid = mod.fetch_session_cookie(acc)
+    api = mod._load_api_module()
 
     from playwright.sync_api import sync_playwright
 
-    exe = next((c for c in ("/usr/local/bin/chromium", shutil.which("chromium"),
-                            shutil.which("chromium-browser"), shutil.which("google-chrome"))
-                if c and os.path.exists(c)), None)
     with sync_playwright() as p:
-        kw = {"headless": True}
-        if exe:
-            kw["executable_path"] = exe
-        browser = p.chromium.launch(**kw)
-        ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="zh-CN", user_agent=mod.UA)
-        ctx.add_cookies([{"name": "h5_auth_sid", "value": sid, "domain": ".100bt.com",
-                          "path": "/", "httpOnly": False, "secure": True}])
-        pg = ctx.new_page()
-        pg.goto(mod.H5_URL, wait_until="domcontentloaded", timeout=60000)
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                if pg.evaluate("() => !!(window.AQLib && window.AQLib.ServiceContainer)"):
-                    break
-            except Exception:
-                pass
-            time.sleep(0.5)
-        time.sleep(11)
-        dict_rows = pg.evaluate("""() => {
-          const SC = window.AQLib.ServiceContainer;
-          const d = SC.getService('PetDictionaryDataService');
-          const all = d.getAllDatas() || {};
-          const out = [];
-          for (const k of Object.keys(all)) {
-            const it = all[k] || {};
-            out.push({raceId: Number(it._raceId || k), name: String(it._orgName || ''),
-                      birth: String(it._birthPlace || ''), send: String(it._sendPlace || ''),
-                      evoInfo: String(it._evolutionInfo || ''), tool: String(it._evolutionTool || '')});
-          }
-          return out;
-        }""")
-        links_raw = pg.evaluate("""() => {
-          const SC = window.AQLib.ServiceContainer;
-          const s = SC.getService('PetDataService');
-          const d = SC.getService('PetDictionaryDataService');
-          const all = d.getAllDatas() || {};
-          const out = {};
-          for (const k of Object.keys(all)) {
-            let order = [];
-            try { order = s.getPetOrderEvoLink(Number(k)) || []; } catch (e) {}
-            if (Array.isArray(order) && order.length > 1) out[k] = order;
-          }
-          return out;
-        }""")
-        browser.close()
+        try:
+            browser, pg = api.launch_game_page(
+                p, sid, user_agent=mod.UA, url=mod.H5_URL, settle_sec=11
+            )
+        except (RuntimeError, TimeoutError) as exc:
+            raise SystemExit(f"自动登录失败：{exc}") from exc
+        try:
+            dict_rows = pg.evaluate("""() => {
+              const SC = window.AQLib.ServiceContainer;
+              const d = SC.getService('PetDictionaryDataService');
+              const all = d.getAllDatas() || {};
+              const out = [];
+              for (const k of Object.keys(all)) {
+                const it = all[k] || {};
+                out.push({raceId: Number(it._raceId || k), name: String(it._orgName || ''),
+                          birth: String(it._birthPlace || ''), send: String(it._sendPlace || ''),
+                          evoInfo: String(it._evolutionInfo || ''), tool: String(it._evolutionTool || '')});
+              }
+              return out;
+            }""")
+            links_raw = pg.evaluate("""() => {
+              const SC = window.AQLib.ServiceContainer;
+              const s = SC.getService('PetDataService');
+              const d = SC.getService('PetDictionaryDataService');
+              const all = d.getAllDatas() || {};
+              const out = {};
+              for (const k of Object.keys(all)) {
+                let order = [];
+                try { order = s.getPetOrderEvoLink(Number(k)) || []; } catch (e) {}
+                if (Array.isArray(order) && order.length > 1) out[k] = order;
+              }
+              return out;
+            }""")
+        finally:
+            browser.close()
 
     links = {int(k): [int(x) for x in v] for k, v in links_raw.items()}
     os.makedirs(cache, exist_ok=True)

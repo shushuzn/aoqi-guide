@@ -793,6 +793,54 @@ def open_game_page(browser, sid: str, *, viewport: dict, user_agent: str):
     return ctx, page
 
 
+AQLIB_READY_JS = "() => !!(window.AQLib && window.AQLib.ServiceContainer)"
+
+
+def wait_aqlib_ready(page, *, timeout: float = 30.0, poll_interval: float = 0.5,
+                     sleep=time.sleep, monotonic=time.monotonic) -> None:
+    """等待页面出现 AQLib.ServiceContainer；超时抛出 TimeoutError。"""
+    deadline = monotonic() + max(0.0, float(timeout))
+    while True:
+        try:
+            if page.evaluate(AQLIB_READY_JS):
+                return
+        except Exception:
+            pass
+        if monotonic() >= deadline:
+            break
+        sleep(poll_interval)
+    raise TimeoutError("H5 游戏框架加载超时：AQLib.ServiceContainer 未就绪")
+
+
+def launch_game_page(playwright, sid: str, *, user_agent: str, chromium: str | None = None,
+                     viewport: dict | None = None, url: str = H5_URL,
+                     ready_timeout: float = 30.0, poll_interval: float = 0.5,
+                     settle_sec: float = 0.0, sleep=time.sleep,
+                     monotonic=time.monotonic):
+    """启动共享 SwiftShader 无头浏览器并打开已登录游戏页；失败关闭浏览器后抛错。"""
+    browser = playwright.chromium.launch(**headless_launch_kwargs(chromium))
+    try:
+        _ctx, page = open_game_page(
+            browser, sid,
+            viewport=viewport or {"width": 1280, "height": 800},
+            user_agent=user_agent,
+        )
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        wait_aqlib_ready(
+            page, timeout=ready_timeout, poll_interval=poll_interval,
+            sleep=sleep, monotonic=monotonic,
+        )
+        if settle_sec > 0:
+            sleep(settle_sec)
+    except Exception:
+        try:
+            browser.close()
+        except Exception:
+            pass
+        raise
+    return browser, page
+
+
 def _page_ready_diagnostic(page) -> str | None:
     """检查页面是否存在 AQLib 就绪但 SocketClient 未连接的状态。"""
     try:

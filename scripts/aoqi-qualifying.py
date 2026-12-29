@@ -1110,8 +1110,6 @@ def run_flow(client: Any, args: argparse.Namespace, result: dict[str, Any], timi
             f"{match_info.get('rivalStars')} 星",
             flush=True,
         )
-        for warning in comparison.get("warnings") or []:
-            print(f"[qualifying] 警告：{warning}", flush=True)
     else:
         result["matched"] = False
         result["matchCompleted"] = False
@@ -1195,7 +1193,6 @@ def run_flow(client: Any, args: argparse.Namespace, result: dict[str, Any], timi
                         print("[qualifying] " + format_actual_battle_comparison(actual), flush=True)
                         for warning in actual.get("warnings") or []:
                             result["warnings"].append(warning)
-                            print(f"[qualifying] 警告：{warning}", flush=True)
         result["finishWait"] = finish_for_result
         if finish_wait.get("state") == "finished":
             confirm_ambiguous(result, result.get("ready"))
@@ -1379,7 +1376,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             else:
                 result["battleLogPath"] = battle_log_out
-        else:
+        elif args.apply and result.get("applied") and (result.get("finishWait") or {}).get("state") == "finished":
             result["warnings"].append("未收到可保存的完整战斗日志 br，未写入 --battle-log-out")
     result["cleanupStatus"] = cleanup_status(result)
 
@@ -1421,17 +1418,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {reason}")
     else:
         print(f"排位单局：ok={result.get('ok')} outcome={result.get('outcome')} verified={result.get('verified')}")
-        if isinstance(result.get("battleSummary"), dict):
-            print(format_battle_summary(result["battleSummary"]))
-        if isinstance(result.get("actualBattleComparison"), dict):
-            print(format_actual_battle_comparison(result["actualBattleComparison"]))
         if result.get("cleanupStatus") not in (None, "not_needed"):
             print(f"清理状态：{result['cleanupStatus']}")
         rb = result.get("readback") or {}
         if rb.get("deltas"):
             print(f"回读变化：{json.dumps(rb['deltas'], ensure_ascii=False)}")
-        for err in result.get("errors") or []:
-            print(f"  - {err}")
     for warn in result.get("warnings") or []:
         print(f"警告：{warn}", file=sys.stderr)
     for err in result.get("errors") or []:

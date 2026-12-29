@@ -407,6 +407,109 @@ def test_open_game_page_helper():
     print("  ok  共享游戏登录上下文与 WebGL 预检 helper")
 
 
+def test_launch_game_page_helper_and_timeout():
+    mod = load_api()
+
+    class Ctx:
+        def __init__(self, page):
+            self.page = page
+            self.cookies = []
+            self.closed = False
+
+        def add_cookies(self, cookies):
+            self.cookies.extend(cookies)
+
+        def new_page(self):
+            return self.page
+
+        def close(self):
+            self.closed = True
+
+    class Page:
+        def __init__(self, webgl=True, ready=True):
+            self.webgl = webgl
+            self.ready = ready
+            self.evals = []
+            self.goto_calls = []
+
+        def evaluate(self, js):
+            self.evals.append(js)
+            if js == mod.WEBGL_CHECK_JS:
+                return self.webgl
+            if js == mod.AQLIB_READY_JS:
+                return self.ready
+            return None
+
+        def goto(self, url, **kwargs):
+            self.goto_calls.append((url, kwargs))
+
+    class Browser:
+        def __init__(self, page):
+            self.page = page
+            self.contexts = []
+            self.closed = False
+
+        def new_context(self, **kwargs):
+            ctx = Ctx(self.page)
+            self.contexts.append((kwargs, ctx))
+            return ctx
+
+        def close(self):
+            self.closed = True
+
+    class PW:
+        def __init__(self, page):
+            self.page = page
+            self.chromium = self
+            self.launch_calls = []
+
+        def launch(self, **kwargs):
+            self.launch_calls.append(kwargs)
+            self.browser = Browser(self.page)
+            return self.browser
+
+    page = Page()
+    pw = PW(page)
+    sleeps = []
+    browser, opened = mod.launch_game_page(
+        pw, "sid-test", user_agent="UA-Test", chromium="/opt/fake-chromium",
+        settle_sec=3, sleep=sleeps.append, ready_timeout=10,
+    )
+    assert opened is page and browser.closed is False
+    assert sleeps == [3]
+    assert pw.launch_calls[0]["headless"] is True
+    assert pw.launch_calls[0]["executable_path"] == "/opt/fake-chromium"
+    assert "--use-angle=swiftshader" in pw.launch_calls[0]["args"]
+    assert "--enable-unsafe-swiftshader" in pw.launch_calls[0]["args"]
+    ctx_kwargs, ctx = browser.contexts[0]
+    assert ctx_kwargs["viewport"] == {"width": 1280, "height": 800}
+    assert ctx_kwargs["user_agent"] == "UA-Test"
+    assert ctx.cookies[0]["name"] == "h5_auth_sid" and ctx.cookies[0]["value"] == "sid-test"
+    assert page.goto_calls == [(mod.H5_URL, {"wait_until": "domcontentloaded", "timeout": 60000})]
+    assert mod.AQLIB_READY_JS in page.evals
+
+    bad_page = Page(ready=False)
+    bad_pw = PW(bad_page)
+    try:
+        mod.launch_game_page(bad_pw, "sid-test", user_agent="UA", ready_timeout=0)
+    except TimeoutError as exc:
+        assert "加载超时" in str(exc)
+    else:
+        raise AssertionError("AQLib 等待超时应抛 TimeoutError")
+    assert bad_pw.browser.closed is True
+
+    webgl_page = Page(webgl=False)
+    webgl_pw = PW(webgl_page)
+    try:
+        mod.launch_game_page(webgl_pw, "sid-test", user_agent="UA")
+    except RuntimeError as exc:
+        assert "WebGL 不可用" in str(exc)
+    else:
+        raise AssertionError("WebGL 不可用应抛 RuntimeError")
+    assert webgl_pw.browser.closed is True and webgl_pw.browser.contexts[0][1].closed is True
+    print("  ok  共享 launch_game_page 复用启动/Cookie/WebGL 预检、就绪等待与超时清理")
+
+
 def main():
     test_catalog_contains_core_interfaces()
     test_parse_cli_arg()
@@ -417,6 +520,7 @@ def main():
     test_find_chromium_and_headless_launch_kwargs()
     test_connect_error_message_and_webgl_probe()
     test_open_game_page_helper()
+    test_launch_game_page_helper_and_timeout()
     test_headless_page_load_retry_and_diagnostics()
     test_batch_and_xt_bridge_requests()
     print("全部通过 ✓")

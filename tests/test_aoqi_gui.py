@@ -179,7 +179,13 @@ def test_login_uses_shared_swiftshader_and_webgl_probe(mod):
         assert page.goto_calls and page.goto_calls[0][0] == mod.H5_URL
         assert page.mouse.events == [("click", 1290, 105), ("click", 1290, 105)]
         assert sess.pg is page
-        # WebGL 不可用时在加载页面前直接报错
+        ctx0 = pw.browser.contexts[0][1]
+        assert ctx0.cookies == [{
+            "name": "h5_auth_sid", "value": "sid-test", "domain": ".100bt.com", "path": "/",
+            "httpOnly": False, "secure": True,
+        }]
+        assert ctx0.closed is False
+        # WebGL 不可用时在加载页面前直接报错并关闭上下文
         sess2 = mod.VisualSession(args, LoginScan())
         pw2 = LoginPW()
         pw2.browser.page = LoginPage(webgl=False)
@@ -190,6 +196,7 @@ def test_login_uses_shared_swiftshader_and_webgl_probe(mod):
         except RuntimeError as exc:
             assert "WebGL 不可用" in str(exc)
         assert pw2.browser.page.goto_calls == []
+        assert pw2.browser.contexts[0][1].closed is True
     finally:
         mod.time.sleep = orig_sleep
 

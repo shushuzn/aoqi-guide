@@ -3,6 +3,12 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
 ## 工程与文档
+- 排位与共享无头登录收口：`scripts/aoqi-challenge.py` 的 `--battle-log-out` 在写占位前拒绝与 `--out` 同路径；
+  `scripts/aoqi-qualifying.py` 控制台 `battleSummary`/`actualBattleComparison` 只打印一次，warning/error 统一结尾输出，
+  `--battle-log-out` 缺 `br` 告警只在 `--apply` 收到结算时产生（预览/未结算不误报）；`scripts/aoqi-api.py` 新增
+  `wait_aqlib_ready`/`launch_game_page`（共享 Chromium 回退、SwiftShader、Cookie、WebGL 预检与就绪超时，失败关闭浏览器），
+  `scripts/aoqi-scan.py` 与 `scripts/fetch_h5_pet.py` 自动登录复用该 helper 并在异常时关闭浏览器；补同路径拒绝、单次输出/预览不误报、
+  共享启动/超时与 GUI 登录 Cookie/失败关闭 context 断言。
 - 排位赛单局与战报增强：`scripts/aoqi-challenge.py` 的 `build_battle_report` 为每个单位补
   `damageDealt/damageTaken/deathCount/deathTurns/reviveCount/reviveTurns/finalHp/aliveAtEnd`，输出 `topDamageUnits/topDamageTakenUnits`
   与命中双方 `sourceUnitId/targetUnitId`；`aoqi-challenge.py apply` 结果新增 `battleLogReport`；`scripts/aoqi-qualifying.py`

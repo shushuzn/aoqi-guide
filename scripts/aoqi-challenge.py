@@ -785,19 +785,21 @@ def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: st
     """执行一次挑战请求；测试可注入 sender。battle_log_out 可选，用于保存原始 br 与解析摘要。"""
     if not str(user_said or "").strip():
         raise PlanError("必须提供 --user-said 记录用户明确确认原话")
-    _assert_outside_repo(out_path)
-    if os.path.exists(out_path):
+    out_abs = _assert_outside_repo(out_path)
+    if os.path.exists(out_abs):
         raise PlanError(f"执行记录已存在，拒绝重复发送：{out_path}")
     battle_log_target: str | None = None
     if battle_log_out:
         battle_log_target = _assert_outside_repo(battle_log_out)
+        if battle_log_target == out_abs:
+            raise PlanError("--battle-log-out 不能与 --out 指向同一文件")
         if os.path.exists(battle_log_target):
             raise PlanError(f"战斗日志文件已存在，拒绝覆盖：{battle_log_out}")
     plan = validate_plan(load_plan(plan_path), guard_task_path=guard_task_path)
     fp = plan_hash(plan)
     if str(confirm_hash or "").strip() != fp:
         raise PlanError("计划指纹不匹配：先重新执行 preview 并让用户确认最新计划")
-    out = os.path.abspath(out_path)
+    out = out_abs
     os.makedirs(os.path.dirname(out), exist_ok=True)
     # 先占位，避免执行期间或异常后重复发送；任何结果都保留为单次尝试记录。
     _write_json(out, {

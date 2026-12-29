@@ -69,6 +69,16 @@ def _load_write_utils():
 
 WRITE_UTILS = _load_write_utils()
 
+
+def _load_api_module():
+    path = os.path.join(HERE, "aoqi-api.py")
+    spec = importlib.util.spec_from_file_location("aoqi_api_for_scan", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("找不到 aoqi-api.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
 SCAN_JS = r"""
 (async () => {
   const A = window.AQLib;
@@ -554,45 +564,19 @@ def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None
 
     sid = fetch_session_cookie(acc)
     exe = chromium or os.environ.get("AOQI_CHROMIUM")
-    if not exe:
-        for cand in ("/usr/local/bin/chromium", shutil.which("chromium"),
-                     shutil.which("chromium-browser"), shutil.which("google-chrome")):
-            if cand and os.path.exists(cand):
-                exe = cand
-                break
+    api = _load_api_module()
     with sync_playwright() as p:
-        launch_kwargs = {"headless": True}
-        if exe:
-            launch_kwargs["executable_path"] = exe
-        browser = p.chromium.launch(**launch_kwargs)
-        ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="zh-CN", user_agent=UA)
-        ctx.add_cookies([{
-            "name": "h5_auth_sid", "value": sid, "domain": ".100bt.com", "path": "/",
-            "httpOnly": False, "secure": True,
-        }])
-        pg = ctx.new_page()
-        pg.goto(H5_URL, wait_until="domcontentloaded", timeout=60000)
-        # 等 AQLib 出现后固定等待资源与配置初始化完成；不要提前反复调用 getMyPets，
-        # 否则首次读取发生在配置未就绪时会抛 basicZhanDouLi 错误。
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            try:
-                if pg.evaluate("() => !!(window.AQLib && window.AQLib.ServiceContainer)"):
-                    break
-            except Exception:
-                pass
-            time.sleep(0.5)
-        else:
-            browser.close()
-            raise SystemExit("自动登录超时：H5 未加载出游戏框架。")
-        time.sleep(11)
+        try:
+            browser, pg = api.launch_game_page(
+                p, sid, chromium=exe, user_agent=UA, url=H5_URL, settle_sec=11
+            )
+        except (RuntimeError, TimeoutError) as exc:
+            raise SystemExit(f"自动登录失败：{exc}") from exc
         try:
             val = collect_scan_from_page(pg, known_panels, skip_panels=skip_panels,
                                          need_cards=need_cards, panel_targets=panel_targets)
-        except BaseException:
+        finally:
             browser.close()
-            raise
-        browser.close()
     return val
 
 

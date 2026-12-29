@@ -303,6 +303,15 @@ def test_battle_log_out_guards():
     else:
         raise AssertionError("仓库内战斗日志应拒绝")
     assert calls == []
+    same = os.path.join(td, "same.json")
+    try:
+        mod.execute_once(plan_path, fp, "确认执行", same, sender=fake_sender,
+                         battle_log_out=same)
+    except mod.PlanError as exc:
+        assert "同一文件" in str(exc)
+    else:
+        raise AssertionError("与 --out 同路径的战斗日志应拒绝")
+    assert calls == [] and not os.path.exists(same)
 
     existing = os.path.join(td, "existing.json")
     with open(existing, "w", encoding="utf-8") as f:
@@ -315,7 +324,7 @@ def test_battle_log_out_guards():
     else:
         raise AssertionError("已存在的战斗日志应拒绝覆盖")
     assert calls == [] and json.load(open(existing, encoding="utf-8")) == {"keep": True}
-    print("  ok  战斗日志必须写仓库外且不覆盖已有文件")
+    print("  ok  战斗日志必须写仓库外且不覆盖已有文件或与 --out 同路径")
 
 
 def test_build_battle_report_variants():

@@ -40,17 +40,17 @@
 | 脚本 | 类型 | 用途 | 对应测试 / 入口 |
 | --- | --- | --- | --- |
 | `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
-| `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；共享 `create_game_context/open_game_page`（Cookie/WebGL 预检）；资源加载与 WebGL 失败诊断；无头模式回退系统 Chromium、启用 SwiftShader 并校验 SocketClient 连接 | `tests/test_aoqi_api.py` |
+| `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；共享 `create_game_context/open_game_page`、`wait_aqlib_ready/launch_game_page`（Cookie/WebGL 预检与就绪超时）；资源加载与 WebGL 失败诊断；无头模式回退系统 Chromium、启用 SwiftShader 并校验 SocketClient 连接 | `tests/test_aoqi_api.py` |
 | `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取与回归兑换表核对；支持离线 JS/URL 复算，结果仓库外 | `tests/test_aoqi_activity_config.py` |
 | `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：分类评分，输出 `nextAction`/`recommendation`/`prereqChain`/`firstMissing`/`chainTruncated` 与 `prereqSummary`；官方进化配置名称 + raceId 双匹配前置（最多 16 层与节点状态，缺失降权）；`schema /2` 图鉴多形态候选（规范 id/名称/缩略图、按图鉴 id 排除已拥有、缺字段标图鉴未收录并中性评分）；支持 `--challenges-only`、`--sort benefit\|priority`、`--evo-config-file`、`--stats-scope modern\|all`、`--prereq-filter all\|met\|actionable\|blocked\|check` | `tests/test_aoqi_challenge_candidates.py` |
 | `scripts/aoqi-challenge-strategies.py` | 账号工具 | 官方通用挑战攻略 `1036_1` 只读解析与缺失精灵可获取判定；不发送 `1036_5/6/7` 写命令 | `tests/test_aoqi_challenge_strategies.py` |
-| `scripts/aoqi-challenge.py` | 账号工具 | 单次挑战闭环：`preview` 只读预览，`apply` 需计划指纹与用户确认原话，只发送一次、不重试；输出共享 `battleLogReport`（单精灵输出/承伤/死亡/复活/存活统计） | `tests/test_aoqi_challenge.py` |
+| `scripts/aoqi-challenge.py` | 账号工具 | 单次挑战闭环：`preview` 只读预览，`apply` 需计划指纹与用户确认原话，只发送一次、不重试；输出共享 `battleLogReport`（单精灵输出/承伤/死亡/复活/存活统计），`--battle-log-out` 拒绝仓库内/已有文件/与 `--out` 同路径 | `tests/test_aoqi_challenge.py` |
 | `scripts/aoqi-claim-apply.py` | 账号工具 | 活动精灵领取/进化 `1022_1` 包装：默认预览，`--apply` 需已批准活动列表与用户原话，逐只写入并回读；共用写响应分类、刷新助手与不确定写两态统计/告警，回读确认（`verifiedByReadback`），结果 JSON 原子写入（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_claim_apply.py` |
 | `scripts/aoqi-claim-check.py` | 账号工具 | 只读核验直接领取候选的活动状态、前置形态与进化路线，输出证据与可领取判定 | `tests/test_aoqi_claim_check.py` |
 | `scripts/aoqi-contract.py` | 账号工具 | 契约兽绑定/解绑：默认只读；绑定仅走金币路线、不自动补钻，写前重读、写后双向校验 | `tests/test_aoqi_contract.py` |
 | `scripts/aoqi-daily.py` | 账号工具 | 每日签到与每日/周活跃固定奖励：默认只读，`--apply --user-said` 才写；任选仅标 `needsSelect` | `tests/test_aoqi_daily.py` |
 | `scripts/aoqi-formation.py` | 账号工具 | 阵型方案列表/切换/改名：默认只读，写操作需 `--apply --user-said`，写后回读当前方案 | `tests/test_aoqi_formation.py` |
-| `scripts/aoqi-qualifying.py` | 账号工具 | 排位赛单局：默认只读预览；`--apply --user-said` 才匹配 `16_6_5`→准备 `16_6_7`→等待 `16_6_12`→回读 `16_6_0`，开放时间/冷却/守阵阻断，守阵上阵数/空位/重复槽位与对手强度非阻断告警（`strengthComparison.basis`），共享战斗摘要 `battleSummary` 与结算实战对比 `actualBattleComparison`，`--battle-log-out` 原始日志（拒绝覆盖与写失败容错），超时自动取消/认输清理与 `cleanupStatus`，不自动改守阵 | `tests/test_aoqi_qualifying.py` |
+| `scripts/aoqi-qualifying.py` | 账号工具 | 排位赛单局：默认只读预览；`--apply --user-said` 才匹配 `16_6_5`→准备 `16_6_7`→等待 `16_6_12`→回读 `16_6_0`，开放时间/冷却/守阵阻断，守阵上阵数/空位/重复槽位与对手强度非阻断告警（`strengthComparison.basis`），共享战斗摘要 `battleSummary` 与结算实战对比 `actualBattleComparison`（控制台单次输出），`--battle-log-out` 原始日志（拒绝覆盖与写失败容错，仅结算缺 `br` 时提示），超时自动取消/认输清理与 `cleanupStatus`，不自动改守阵 | `tests/test_aoqi_qualifying.py` |
 | `scripts/aoqi-mail.py` | 账号工具 | 邮件与离线附件查询/领取/已读/删除：默认只读，分批处理，部分成功即停并回读 | `tests/test_aoqi_mail.py` |
 | `scripts/aoqi-pet-basic.py` | 账号工具 | 精灵治疗/跟随/改名：默认只读，VIP/金币费用计算与写后回读 | `tests/test_aoqi_pet_basic.py` |
 | `scripts/aoqi-multiform.py` | 账号工具 | 精灵多形态组查询与切换：校验同组与非租借，写前重读、写后双回读 | `tests/test_aoqi_multiform.py` |
@@ -80,7 +80,7 @@
 | `scripts/aoqi-reback-exchange-plan.py` | 账号工具 | 回归兑换只读可行组合规划：区分 PetOpen/PetGain、前置拥有与可获取状态 | `tests/test_aoqi_reback_exchange_plan.py` |
 | `scripts/aoqi-refresh.py` | 账号工具 | 按需刷新规划器：检查缓存域新鲜度，只刷新缺失/过期域并输出最小扫描命令 | `tests/test_aoqi_refresh.py` |
 | `scripts/aoqi-relation.py` | 账号工具 | 精灵羁绊/团队信息、激活与阶段奖励：默认只读，写操作需确认与回读 | `tests/test_aoqi_relation.py` |
-| `scripts/aoqi-scan.py` | 账号工具 | 按需扫描账号：记录契约关系并生成拥有/候选池/面板快照，排除未配对契约兽，缓存写仓库外；拥有缓存/候选池/面板/账号凭据改用 `aoqi-write-utils.py` 的原子写入（凭据默认存仓库上级 `.aoqi-login`，保持 600 权限，自动复制迁移旧仓库内凭据） | `tests/test_aoqi_scan.py` |
+| `scripts/aoqi-scan.py` | 账号工具 | 按需扫描账号：记录契约关系并生成拥有/候选池/面板快照，排除未配对契约兽，缓存写仓库外；无头登录复用共享 `launch_game_page` 并在异常时关闭浏览器；拥有缓存/候选池/面板/账号凭据改用 `aoqi-write-utils.py` 的原子写入（凭据默认存仓库上级 `.aoqi-login`，保持 600 权限，自动复制迁移旧仓库内凭据） | `tests/test_aoqi_scan.py` |
 | `scripts/aoqi-sim-profile.py` | 账号工具 | 从培养/星神快照导出模拟器输入 panels/stargods/astrolabe/yuanhun/effects 到仓库外 | `tests/test_aoqi_sim_profile.py` |
 | `scripts/aoqi-source-pareto.py` | 账号工具 | 基于实际源兽阶数与候选池计算神源兽任选帕累托前沿 | `tests/test_aoqi_source_pareto.py` |
 | `scripts/aoqi-source-scan.py` | 账号工具 | 只读采集灵初/神运两时代源兽神觉状态到仓库外 | `tests/test_aoqi_source_scan.py` |
@@ -95,4 +95,4 @@
 | `scripts/export_modeled.py` | 离线归档/导出 | 从 `sim/models/` 导出已建模 id 列表到 `docs/data/modeled-sids.json` | `make data-check` |
 | `scripts/export_challenge_pool.py` | 离线归档/导出 | 从公开图鉴/关卡/进化配置归档导出挑战候选池到 `docs/data/challenge-pool.json`（schema `/4`），含获取方式分类、本地建模标记、缩略图、前置 raceId、共享 `prereqNodes` 节点字典、多步前置链与截断标记、节点获取状态；导出与 `--check` 前校验 schema、唯一 id、节点引用、状态枚举与截断深度 | `tests/test_challenge_picker.py`、`make data-check` |
 | `scripts/fetch_h5_evo_config.py` | 离线归档/导出 | 从官方 H5 配置离线生成 `docs/data/pet-evo-config.json`（evoType 与前置形态） | 手工归档工具（输出由 `check_data.py` 校验） |
-| `scripts/fetch_h5_pet.py` | 离线归档/导出 | H5 精灵获取方式与进化链生成脚本，支持离线缓存重建与原子 JSON 写入 | `tests/test_archive_scripts.py` |
+| `scripts/fetch_h5_pet.py` | 离线归档/导出 | H5 精灵获取方式与进化链生成脚本，支持离线缓存重建与原子 JSON 写入；自动登录复用共享 `launch_game_page`，AQLib 就绪超时报错并关闭浏览器 | `tests/test_fetch_h5_evo_config.py` |

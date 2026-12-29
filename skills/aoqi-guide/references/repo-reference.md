@@ -35,7 +35,15 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 结算输出共享 `battleSummary`（双方阵容/战力/速度/存活、动作/回合、总伤害、最高单次、每单位输出/承伤/死亡回合/复活回合/最终血量与存活、
 `topDamageUnits/topDamageTakenUnits`、死亡与复活事件，复用 `scripts/aoqi-challenge.py` 的 `build_battle_report`），并按 `battleSummary.teams`
 补 `actualBattleComparison`（`basis: battleReport`、`preMatchBasis`、双方战力/速度差与告警）；主结果 `finishWait.finish` 不保留完整原始 `br`，
-需原始日志时用 `--battle-log-out` 另存仓库外 JSON（拒绝与 `--out` 同路径、拒绝覆盖已有文件，写入失败仅记 warning 不阻断主结果）；超时/认输清理输出 `cleanupStatus` 枚举并对不确定回包告警。
+需原始日志时用 `--battle-log-out` 另存仓库外 JSON（拒绝与 `--out` 同路径、拒绝覆盖已有文件，写入失败仅记 warning 不阻断主结果，
+缺少 `br` 的提示只在 `--apply` 收到结算时产生）；控制台摘要/实战对比只打印一次，warning/error 统一在结尾输出一次；
+超时/认输清理输出 `cleanupStatus` 枚举并对不确定回包告警。
+
+### 共享无头登录
+
+`scripts/aoqi-api.py` 提供 `wait_aqlib_ready` 与 `launch_game_page`（`find_chromium` 回退、`headless_launch_kwargs` SwiftShader、
+`open_game_page` Cookie 与 WebGL 预检、就绪等待超时并在失败时关闭浏览器）；`scripts/aoqi-scan.py` 与 `scripts/fetch_h5_pet.py`
+自动登录复用该 helper 并在异常时关闭浏览器。
 
 ### 精灵进化工具
 

@@ -9,7 +9,9 @@ import io
 import json
 import os
 import sqlite3
+import sys
 import tempfile
+import types
 import urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -455,6 +457,79 @@ def test_bind_history_falls_back_to_legacy_profile_when_default_empty():
     print("  ok  --bind-history 默认路径无历史时回退读取旧仓库内 profile/Default/History")
 
 
+def test_fetch_scan_reuses_shared_launch_helper():
+    mod = load_scan()
+    calls = {}
+
+    class FakeBrowser:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeApi:
+        def launch_game_page(self, p, sid, **kwargs):
+            calls["args"] = (p, sid, kwargs)
+            calls["browser"] = FakeBrowser()
+            return calls["browser"], "FAKE_PAGE"
+
+    class TimeoutApi:
+        def launch_game_page(self, p, sid, **kwargs):
+            raise TimeoutError("H5 游戏框架加载超时：AQLib.ServiceContainer 未就绪")
+
+    class FakePW:
+        def __enter__(self):
+            return "PW"
+
+        def __exit__(self, *exc):
+            return False
+
+    fake_sync = types.ModuleType("playwright.sync_api")
+    fake_sync.sync_playwright = lambda: FakePW()
+    fake_pkg = types.ModuleType("playwright")
+    fake_pkg.sync_api = fake_sync
+    saved_modules = {name: sys.modules.get(name) for name in ("playwright", "playwright.sync_api")}
+    old_loader = mod._load_api_module
+    old_collect = mod.collect_scan_from_page
+    old_cookie = mod.fetch_session_cookie
+    try:
+        sys.modules["playwright"] = fake_pkg
+        sys.modules["playwright.sync_api"] = fake_sync
+        mod._load_api_module = lambda: FakeApi()
+        mod.fetch_session_cookie = lambda acc: "sid-test"
+        mod.collect_scan_from_page = lambda pg, known_panels, **kw: {
+            "page": pg, "skip_panels": kw["skip_panels"],
+        }
+        val = mod.fetch_scan({"uin": 1}, chromium="/opt/fake-chromium", skip_panels=False)
+        assert val == {"page": "FAKE_PAGE", "skip_panels": False}
+        p, sid, kwargs = calls["args"]
+        assert p == "PW" and sid == "sid-test"
+        assert kwargs == {
+            "chromium": "/opt/fake-chromium", "user_agent": mod.UA,
+            "url": mod.H5_URL, "settle_sec": 11,
+        }
+        assert calls["browser"].closed is True
+
+        mod._load_api_module = lambda: TimeoutApi()
+        try:
+            mod.fetch_scan({"uin": 1}, skip_panels=False)
+        except SystemExit as exc:
+            assert "自动登录失败" in str(exc) and "AQLib.ServiceContainer" in str(exc)
+        else:
+            raise AssertionError("共享启动超时应转换为 SystemExit")
+    finally:
+        mod._load_api_module = old_loader
+        mod.collect_scan_from_page = old_collect
+        mod.fetch_session_cookie = old_cookie
+        for name, value in saved_modules.items():
+            if value is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = value
+    print("  ok  fetch_scan 复用共享 launch_game_page、异常关闭浏览器与超时提示")
+
+
 def main():
     test_regen_prefers_current_pets_over_stale_owned()
     test_pool_excludes_contract_pets_and_scan_collects_summoner_fields()
@@ -471,6 +546,7 @@ def main():
     test_atomic_write_helper_preserves_old_file_and_credential_mode()
     test_default_login_dir_outside_repo_and_legacy_migration()
     test_bind_history_falls_back_to_legacy_profile_when_default_empty()
+    test_fetch_scan_reuses_shared_launch_helper()
     print("全部通过 ✓")
 
 
