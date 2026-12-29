@@ -14,8 +14,9 @@
   无头页面就绪检查补充 SocketClient 连接校验与系统 Chromium 路径回退，无头启动启用 SwiftShader 并预检 WebGL，
   连接失败区分 CDP 与无头浏览器模式，加载卡住诊断补充 WebGL 不可用与未连接状态，排位预览连接失败不再打印“当前可开赛”。
 - 工程与文档：脚本文档拆分与索引链接、未发布变更明细归档、静态护栏细化到次级输出参数；排位单局新增共享战斗摘要 `battleSummary`、
-  原始 `br` 可选 `--battle-log-out` 独立文件、守阵上阵数与对手强度非阻断告警及清理状态输出，可视化/培养脚本复用统一 Chromium
-  SwiftShader/WebGL 预检 helper；挑战推荐网页版补本地模型三档筛选、多步进化前置链、搜索、统计口径切换与复制推荐，CLI 补进化前置校验、`nextAction=get_prerequisite` 与 `--stats-scope`。
+  原始 `br` 可选 `--battle-log-out` 独立文件、守阵上阵数/空位与重复槽位及对手强度非阻断告警和清理状态输出，结算补实战面板对比
+  `actualBattleComparison`（匹配强度对比标明 `basis`），单精灵战报统计与 `battleLogReport`，战斗日志拒绝覆盖/写失败降级为 warning；
+  可视化/培养脚本复用统一 Chromium SwiftShader/WebGL 预检与登录上下文 helper；挑战推荐网页版补本地模型三档筛选、多步进化前置链、搜索、统计口径切换与复制推荐，CLI 补进化前置校验、`nextAction=get_prerequisite` 与 `--stats-scope`。
 - 挑战推荐四期：共享前置节点 `schema /4`、16 层前置链与截断标记、节点获取状态、网页/CLI 统一拥有统计口径。
 - 挑战推荐五期：CLI/网页统一图鉴多形态候选实体与 id 排除、缺字段理由改标图鉴未收录、前置状态分布与筛选、网页显示更多/收起与复制条数选择、候选池结构校验。
 

@@ -338,6 +338,75 @@ def test_batch_and_xt_bridge_requests():
     print("  ok  批量/XT 请求构造与 call_batch 单次页面调用")
 
 
+def test_open_game_page_helper():
+    mod = load_api()
+
+    class Ctx:
+        def __init__(self, page):
+            self.page = page
+            self.cookies = []
+            self.closed = False
+
+        def add_cookies(self, cookies):
+            self.cookies.extend(cookies)
+
+        def new_page(self):
+            return self.page
+
+        def close(self):
+            self.closed = True
+
+    class Page:
+        def __init__(self, webgl):
+            self.webgl = webgl
+            self.evals = []
+
+        def evaluate(self, js):
+            self.evals.append(js)
+            return self.webgl
+
+    class Browser:
+        def __init__(self, page):
+            self.page = page
+            self.calls = []
+            self.ctx = None
+
+        def new_context(self, **kwargs):
+            self.calls.append(kwargs)
+            self.ctx = Ctx(self.page)
+            return self.ctx
+
+    page = Page(True)
+    browser = Browser(page)
+    ctx, opened = mod.open_game_page(
+        browser, "sid-test", viewport={"width": 1400, "height": 900}, user_agent="UA-Test"
+    )
+    assert opened is page and ctx is browser.ctx and ctx.closed is False
+    assert browser.calls == [{
+        "viewport": {"width": 1400, "height": 900},
+        "locale": "zh-CN",
+        "user_agent": "UA-Test",
+    }]
+    assert ctx.cookies == [{
+        "name": "h5_auth_sid", "value": "sid-test", "domain": ".100bt.com", "path": "/",
+        "httpOnly": False, "secure": True,
+    }]
+    assert page.evals == [mod.WEBGL_CHECK_JS]
+
+    bad_page = Page(False)
+    bad_browser = Browser(bad_page)
+    try:
+        mod.open_game_page(
+            bad_browser, "sid-test", viewport={"width": 1280, "height": 800}, user_agent="UA"
+        )
+    except RuntimeError as exc:
+        assert "WebGL 不可用" in str(exc)
+    else:
+        raise AssertionError("WebGL 不可用应抛错")
+    assert bad_browser.ctx.closed is True
+    print("  ok  共享游戏登录上下文与 WebGL 预检 helper")
+
+
 def main():
     test_catalog_contains_core_interfaces()
     test_parse_cli_arg()
@@ -347,6 +416,7 @@ def main():
     test_detect_maintenance_message()
     test_find_chromium_and_headless_launch_kwargs()
     test_connect_error_message_and_webgl_probe()
+    test_open_game_page_helper()
     test_headless_page_load_retry_and_diagnostics()
     test_batch_and_xt_bridge_requests()
     print("全部通过 ✓")

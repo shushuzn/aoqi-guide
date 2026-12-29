@@ -324,20 +324,9 @@ class VisualSession:
                 self.ctx.close()
             except Exception:
                 pass
-        self.ctx = self.browser.new_context(viewport=VIEWPORT, locale="zh-CN", user_agent=UA)
-        self.ctx.add_cookies([{
-            "name": "h5_auth_sid",
-            "value": sid,
-            "domain": ".100bt.com",
-            "path": "/",
-            "httpOnly": False,
-            "secure": True,
-        }])
-        pg = self.ctx.new_page()
-        if self.api_mod.probe_webgl(pg) is False:
-            raise RuntimeError(
-                "无头浏览器 WebGL 不可用，无法初始化游戏；需启用 SwiftShader 或使用支持 WebGL 的 Chromium"
-            )
+        self.ctx, pg = self.api_mod.open_game_page(
+            self.browser, sid, viewport=VIEWPORT, user_agent=UA
+        )
         pg.goto(H5_URL, wait_until="domcontentloaded", timeout=60000)
         time.sleep(max(0.0, self.args.boot_wait))
         # 关闭进入游戏后的前两个浮层；坐标以默认 1400×900 视口为准。

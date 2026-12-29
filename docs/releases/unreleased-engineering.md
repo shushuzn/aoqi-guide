@@ -3,6 +3,15 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
 ## 工程与文档
+- 排位赛单局与战报增强：`scripts/aoqi-challenge.py` 的 `build_battle_report` 为每个单位补
+  `damageDealt/damageTaken/deathCount/deathTurns/reviveCount/reviveTurns/finalHp/aliveAtEnd`，输出 `topDamageUnits/topDamageTakenUnits`
+  与命中双方 `sourceUnitId/targetUnitId`；`aoqi-challenge.py apply` 结果新增 `battleLogReport`；`scripts/aoqi-qualifying.py`
+  的 `strengthComparison` 增加 `basis: defendFormation` 并改写按守阵/段位面板的口径，结算后按 `battleSummary.teams` 增加
+  `actualBattleComparison`（`basis: battleReport`、`preMatchBasis`、战力/速度差与告警）；守阵检查补充 `emptySlotIndexes`、`duplicateSlotIds`
+  与重复槽位非阻断警告，预览显示空位位置；`--battle-log-out` 新增与 `--out` 同路径拒绝、已有文件拒绝覆盖与写入失败仅记 warning 不阻断主结果；
+  `scripts/aoqi-api.py` 抽取 `create_game_context/open_game_page` 供无头接口与 `scripts/aoqi-gui.py` 登录复用；同步更新
+  `tests/test_aoqi_qualifying.py`、`tests/test_aoqi_challenge.py`、`tests/test_aoqi_api.py` 覆盖单精灵统计、`fr` 列表/对象、实战对比、
+  重复槽位、日志覆盖/写失败容错与共享上下文 helper。
 - 排位赛单局增强：`scripts/aoqi-challenge.py` 新增 `build_battle_report` 共享战斗摘要；`scripts/aoqi-qualifying.py` 输出
   `battleSummary`（双方阵容/战力/速度/存活、动作/回合、总伤害、最高单次、死亡与复活事件），`finishWait.finish` 剥离完整原始
   `br`，需要原始日志时用 `--battle-log-out` 另存到仓库外独立 JSON；`16_6_0` 守阵补 `slotCount/filledSlots/emptySlots`，

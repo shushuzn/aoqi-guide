@@ -264,10 +264,13 @@ def test_apply_saves_battle_log_outside_repo():
     rec = mod.execute_once(plan_path, fp, "确认执行", out_path, sender=fake_sender, battle_log_out=log_path)
     assert rec["applied"] is True and rec["battleLogFound"] is True
     assert rec["battleLogPath"] == log_path and os.path.exists(log_path)
+    assert rec["battleLogReport"]["schema"] == "aoqi-battle-report/1"
+    assert rec["battleLogReport"]["teamCount"] == 2
     saved = json.load(open(log_path, encoding="utf-8"))
     assert saved["raw"] == br and saved["isWin"] is True and saved["rounds"][0]["targets"][0]["hit"] == 1
     saved_rec = json.load(open(out_path, encoding="utf-8"))
     assert saved_rec["battleLogPath"] == log_path and saved_rec["battleLogSummary"]["roundCount"] == 1
+    assert saved_rec["battleLogReport"]["actionCount"] == 1
 
     # 响应里没有 br 时不改变成功状态，但明确记录日志缺失原因
     out2 = os.path.join(td, "result2.json")
@@ -315,6 +318,56 @@ def test_battle_log_out_guards():
     print("  ok  战斗日志必须写仓库外且不覆盖已有文件")
 
 
+def test_build_battle_report_variants():
+    mod = load_mod()
+    rl = [
+        {"cti": 0, "cpn": "甲", "si": 100010, "pr": 1,
+         "trl": [{"tci": 2, "tn": {"ahp": 0, "att_hps": "-200"}}]},
+        {"cti": 1, "cpn": "乙", "si": 20, "pr": 1,
+         "trl": [{"tci": 1, "tn": {"ahp": 50, "att_hps": "-50"}}]},
+        {"cti": 1, "cpn": "乙", "si": 20, "pr": 2,
+         "trl": [{"tci": 2, "tn": {"ahp": 200}}]},
+    ]
+    teams = [
+        {"id": 0, "players": [{"nn": "甲", "fp": 1000, "sp": 100, "cts": [
+            {"id": 1, "raceId": 11, "name": "A", "maxHp": 100, "nskill": 10}]}]},
+        {"id": 1, "players": [{"nn": "乙", "fp": 2000, "sp": 200, "cts": [
+            {"id": 2, "raceId": 22, "name": "B", "maxHp": 200, "nskill": 20}]}]},
+    ]
+    dict_report = mod.build_battle_report({
+        "bi": 9, "win": 0, "pve": 1,
+        "or": {"team": teams}, "fr": {"rl": rl},
+    })
+    list_report = mod.build_battle_report({
+        "bi": 9, "win": 0, "pve": 1,
+        "or": {"team": teams}, "fr": [{"rl": rl}],
+    })
+    for report in (dict_report, list_report):
+        assert report["schema"] == "aoqi-battle-report/1"
+        assert report["teamCount"] == 2 and report["actionCount"] == 3 and report["turnCount"] == 2
+        assert report["damageTotal"] == {"me": 200, "rival": 50}
+        assert report["deathCount"] == 1 and report["reviveCount"] == 1
+        top = report["topDamageUnits"][0]
+        assert top["name"] == "A" and top["damageDealt"] == 200 and top["teamSide"] == "me"
+        me_units = {u["name"]: u for u in report["teams"][0]["units"]}
+        rival_units = {u["name"]: u for u in report["teams"][1]["units"]}
+        assert me_units["A"]["damageTaken"] == 50 and me_units["A"]["finalHp"] == 50
+        assert me_units["A"]["aliveAtEnd"] is True
+        assert rival_units["B"]["deathTurns"] == [1] and rival_units["B"]["reviveTurns"] == [2]
+        assert rival_units["B"]["aliveAtEnd"] is True and rival_units["B"]["finalHp"] == 200
+    empty = mod.build_battle_report({"bi": 1, "win": 1})
+    assert empty["teamCount"] == 0 and empty["actionCount"] == 0
+    assert empty["damageTotal"] == {} and empty["topDamageUnits"] == []
+    # 指定 my_name 时，即使我方不在第一个队伍也能正确区分 side
+    swapped = mod.build_battle_report({
+        "bi": 9, "win": 0, "pve": 1,
+        "or": {"team": list(reversed(teams))}, "fr": [{"rl": rl}],
+    }, my_name="甲")
+    sides = {t["name"]: t["side"] for t in swapped["teams"]}
+    assert sides == {"乙": "rival", "甲": "me"}
+    print("  ok  build_battle_report 支持 fr 列表/对象、单精灵统计、复活与缺省结构")
+
+
 def main():
     test_validate_and_hash()
     test_rejects_generic_or_banned_entry()
@@ -326,6 +379,7 @@ def main():
     test_battle_log_extract_and_normalize()
     test_apply_saves_battle_log_outside_repo()
     test_battle_log_out_guards()
+    test_build_battle_report_variants()
     print("全部通过 ✓")
 
 

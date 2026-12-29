@@ -29,11 +29,13 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 `16_6_13` 为匹配/准备超时事件；匹配超时按官方 120 秒逻辑发送 `16_6_6` 取消，准备/结果等待超时发送 `16_6_14` 退出。
 默认只读预览；`--apply --user-said` 才执行一局并回读 `16_6_0` 校验战绩/段位/周进度变化。写前校验守阵已设置、
 服务器时间在 03:00-05:00/08:00-22:00 与匹配 20 秒冷却，任一项不满足即阻断且不自动改守阵；结果只写仓库外 JSON。
-只读状态守阵补充 `slotCount/filledSlots/emptySlots`，守阵上阵不足 7 格时计划输出非阻断 `warnings`，预览打印守阵人数/战力/速度；
-匹配成功打印对手战力/速度/段位并输出 `strengthComparison`（战力/速度差、段位星差与越级/高战力非阻断告警，不自动取消）。
-结算输出共享 `battleSummary`（双方阵容/战力/速度/存活、动作/回合、总伤害、最高单次、死亡与复活事件，复用
-`scripts/aoqi-challenge.py` 的 `build_battle_report`），主结果 `finishWait.finish` 不保留完整原始 `br`，需原始日志时用
-`--battle-log-out` 另存仓库外 JSON；超时/认输清理输出 `cleanupStatus` 枚举并对不确定回包告警。
+只读状态守阵补充 `slotCount/filledSlots/emptySlots/emptySlotIndexes/duplicateSlotIds`，守阵上阵不足 7 格或存在重复槽位 id 时计划输出
+非阻断 `warnings`，预览打印守阵人数/战力/速度/空位位置；
+匹配成功打印对手战力/速度/段位并输出 `strengthComparison`（`basis: defendFormation`，按守阵或段位面板区分的战力/速度差、段位星差与越级/高战力非阻断告警，不自动取消）。
+结算输出共享 `battleSummary`（双方阵容/战力/速度/存活、动作/回合、总伤害、最高单次、每单位输出/承伤/死亡回合/复活回合/最终血量与存活、
+`topDamageUnits/topDamageTakenUnits`、死亡与复活事件，复用 `scripts/aoqi-challenge.py` 的 `build_battle_report`），并按 `battleSummary.teams`
+补 `actualBattleComparison`（`basis: battleReport`、`preMatchBasis`、双方战力/速度差与告警）；主结果 `finishWait.finish` 不保留完整原始 `br`，
+需原始日志时用 `--battle-log-out` 另存仓库外 JSON（拒绝与 `--out` 同路径、拒绝覆盖已有文件，写入失败仅记 warning 不阻断主结果）；超时/认输清理输出 `cleanupStatus` 枚举并对不确定回包告警。
 
 ### 精灵进化工具
 

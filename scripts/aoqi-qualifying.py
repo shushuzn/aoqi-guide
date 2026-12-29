@@ -155,10 +155,35 @@ def format_battle_summary(report: dict[str, Any]) -> str:
         )
     deaths = report.get("deaths") or []
     revives = report.get("revives") or []
+    top_units = report.get("topDamageUnits") or []
+    if top_units:
+        top_unit = top_units[0]
+        parts.append(
+            f"最高输出单位：{top_unit.get('name')} 伤害 {top_unit.get('damageDealt')}"
+            f"（承伤 {top_unit.get('damageTaken')}，死亡 {top_unit.get('deathCount', 0)} 次）"
+        )
     parts.append(f"死亡事件 {report.get('deathCount', len(deaths))}，复活事件 {report.get('reviveCount', len(revives))}")
     if deaths:
         names = "、".join(str(d.get("unitName") or "") for d in deaths[:4])
         parts.append(f"阵亡：{names}")
+    if revives:
+        names = "、".join(str(r.get("unitName") or "") for r in revives[:4])
+        parts.append(f"复活：{names}")
+    return "；".join(parts)
+
+
+def format_actual_battle_comparison(comparison: dict[str, Any]) -> str:
+    power_gap = comparison.get("powerGap")
+    speed_gap = comparison.get("speedGap")
+    parts = [
+        f"实战面板对比：我方 {comparison.get('myTeam') or '-'} 战力 {comparison.get('myPower', 0)}/"
+        f"速度 {comparison.get('mySpeed', 0)} vs 对手 {comparison.get('rivalTeam') or '-'} 战力 "
+        f"{comparison.get('rivalPower', 0)}/速度 {comparison.get('rivalSpeed', 0)}",
+        f"战力差 {power_gap:+d}" if isinstance(power_gap, int) else "战力差 -",
+        f"速度差 {speed_gap:+d}" if isinstance(speed_gap, int) else "速度差 -",
+        f"存活 {comparison.get('myAliveAtEnd')}/{comparison.get('myUnitCount')} vs "
+        f"{comparison.get('rivalAliveAtEnd')}/{comparison.get('rivalUnitCount')}",
+    ]
     return "；".join(parts)
 
 
@@ -253,10 +278,18 @@ def normalize_read_envelope(envelope: Any, *, now_ms: int | None = None) -> dict
     cf = p.get("cf") if isinstance(p.get("cf"), dict) else {}
     ps = str(cf.get("ps") or "") if isinstance(cf, dict) else ""
     slot_values = [seg.strip() for seg in ps.split("#")] if ps.strip() else []
-    filled_slots = sum(1 for seg in slot_values if seg not in {"", "0", "-1"})
+    filled_slot_values = [seg for seg in slot_values if seg not in {"", "0", "-1"}]
+    filled_slots = len(filled_slot_values)
     has_formation = filled_slots > 0
     slot_count = len(slot_values)
     empty_slots = max(0, slot_count - filled_slots) if slot_values else 0
+    empty_slot_indexes = [
+        idx + 1 for idx, seg in enumerate(slot_values) if seg in {"", "0", "-1"}
+    ]
+    slot_counts: dict[str, int] = {}
+    for seg in filled_slot_values:
+        slot_counts[seg] = slot_counts.get(seg, 0) + 1
+    duplicate_slot_ids = sorted(seg for seg, count in slot_counts.items() if count > 1)
     lmt = _as_int(raw.get("lmt"), 0) or 0
     cooldown_remaining = 0
     if lmt > 0:
@@ -294,6 +327,8 @@ def normalize_read_envelope(envelope: Any, *, now_ms: int | None = None) -> dict
             "slotCount": slot_count,
             "filledSlots": filled_slots,
             "emptySlots": empty_slots,
+            "emptySlotIndexes": empty_slot_indexes,
+            "duplicateSlotIds": duplicate_slot_ids,
         },
         "canMatch": bool(has_formation and not blocked_hour and cooldown_remaining == 0),
     }
@@ -311,9 +346,15 @@ def build_plan(state: dict[str, Any]) -> dict[str, Any]:
     if not formation["hasFormation"]:
         reasons.append("未设置排位守阵：请先在游戏内排位赛设置守阵，脚本不会自动改阵")
     elif int(formation.get("filledSlots") or 0) < 7:
+        empty_text = ",".join(str(i) for i in formation.get("emptySlotIndexes") or []) or "-"
         warnings.append(
             f"排位守阵仅上阵 {formation.get('filledSlots', 0)}/{formation.get('slotCount', 0)} 格"
-            "（常规满编为 7 格），请检查是否漏上阵；脚本不会自动改阵"
+            f"（常规满编为 7 格；空位 {empty_text}），请检查是否漏上阵；脚本不会自动改阵"
+        )
+    duplicates = formation.get("duplicateSlotIds") or []
+    if duplicates:
+        warnings.append(
+            f"排位守阵存在重复上阵槽位 id：{','.join(duplicates)}，请检查是否重复上阵；脚本不会自动改阵"
         )
     if not state["withinOpenHours"]:
         reasons.append(
@@ -359,12 +400,12 @@ def build_strength_comparison(state: dict[str, Any], match_info: dict[str, Any])
     warnings: list[str] = []
     if own_power > 0 and rival_power > 0 and rival_power > own_power * 1.15:
         warnings.append(
-            f"对手战力明显高于我方守阵：{rival_power} vs {own_power}"
+            f"按守阵面板对比，对手战力明显高于我方守阵：{rival_power} vs {own_power}"
             f"（+{rival_power - own_power}，+{power_pct}%）；脚本不自动取消匹配"
         )
     if own_speed > 0 and rival_speed > 0 and rival_speed > own_speed * 1.15:
         warnings.append(
-            f"对手速度明显高于我方守阵：{rival_speed} vs {own_speed}"
+            f"按守阵面板对比，对手速度明显高于我方守阵：{rival_speed} vs {own_speed}"
             f"（+{rival_speed - own_speed}，+{speed_pct}%）；脚本不自动取消匹配"
         )
     rival_higher_rank = None
@@ -372,10 +413,11 @@ def build_strength_comparison(state: dict[str, Any], match_info: dict[str, Any])
         rival_higher_rank = rival_stars > my_stars
     if rival_stars - my_stars >= 5:
         warnings.append(
-            f"对手段位/星数明显高于我方：{rival_rank.get('name') or '-'} {rival_stars} 星"
+            f"按段位面板对比，对手段位/星数明显高于我方：{rival_rank.get('name') or '-'} {rival_stars} 星"
             f" vs {my_rank.get('name') or '-'} {my_stars} 星（越级挑战）；脚本不自动取消匹配"
         )
     return {
+        "basis": "defendFormation",
         "myRank": my_rank,
         "myStars": my_stars,
         "rivalRank": rival_rank,
@@ -390,6 +432,65 @@ def build_strength_comparison(state: dict[str, Any], match_info: dict[str, Any])
         "rivalSpeed": rival_speed,
         "speedGap": rival_speed - own_speed if own_speed and rival_speed else None,
         "speedGapPct": speed_pct,
+        "warnings": warnings,
+    }
+
+
+def build_actual_battle_comparison(state: dict[str, Any], pre_match: dict[str, Any] | None,
+                                   battle_summary: dict[str, Any] | None) -> dict[str, Any]:
+    teams = {
+        t.get("side"): t for t in (battle_summary or {}).get("teams") or []
+        if isinstance(t, dict)
+    }
+    me = teams.get("me") or {}
+    rival = teams.get("rival") or {}
+    my_power = int(me.get("power") or 0)
+    rival_power = int(rival.get("power") or 0)
+    my_speed = int(me.get("speed") or 0)
+    rival_speed = int(rival.get("speed") or 0)
+
+    def gap_pct(rival_value: int, own_value: int) -> float | None:
+        if rival_value <= 0 or own_value <= 0:
+            return None
+        return round((rival_value - own_value) * 100.0 / own_value, 1)
+
+    power_pct = gap_pct(rival_power, my_power)
+    speed_pct = gap_pct(rival_speed, my_speed)
+    warnings: list[str] = []
+    if my_power > 0 and rival_power > 0 and rival_power > my_power * 1.15:
+        warnings.append(
+            f"按结算实战面板对比，对手战力明显高于我方：{rival_power} vs {my_power}"
+            f"（+{rival_power - my_power}，+{power_pct}%）；脚本不自动取消匹配"
+        )
+    if my_speed > 0 and rival_speed > 0 and rival_speed > my_speed * 1.15:
+        warnings.append(
+            f"按结算实战面板对比，对手速度明显高于我方：{rival_speed} vs {my_speed}"
+            f"（+{rival_speed - my_speed}，+{speed_pct}%）；脚本不自动取消匹配"
+        )
+    pre = pre_match or {}
+    return {
+        "basis": "battleReport",
+        "preMatchBasis": pre.get("basis"),
+        "myTeam": str(me.get("name") or ""),
+        "rivalTeam": str(rival.get("name") or ""),
+        "myRank": state.get("rank"),
+        "myStars": state.get("stars"),
+        "rivalRank": pre.get("rivalRank"),
+        "rivalStars": pre.get("rivalStars"),
+        "rankGapStars": pre.get("rankGapStars"),
+        "rivalHigherRank": pre.get("rivalHigherRank"),
+        "myPower": my_power,
+        "rivalPower": rival_power,
+        "powerGap": rival_power - my_power if my_power and rival_power else None,
+        "powerGapPct": power_pct,
+        "mySpeed": my_speed,
+        "rivalSpeed": rival_speed,
+        "speedGap": rival_speed - my_speed if my_speed and rival_speed else None,
+        "speedGapPct": speed_pct,
+        "myUnitCount": me.get("unitCount"),
+        "myAliveAtEnd": me.get("aliveAtEnd"),
+        "rivalUnitCount": rival.get("unitCount"),
+        "rivalAliveAtEnd": rival.get("aliveAtEnd"),
         "warnings": warnings,
     }
 
@@ -1087,6 +1188,14 @@ def run_flow(client: Any, args: argparse.Namespace, result: dict[str, Any], timi
                     else:
                         result["battleSummary"] = summary
                         print("[qualifying] " + format_battle_summary(summary), flush=True)
+                        actual = build_actual_battle_comparison(
+                            before, result.get("strengthComparison"), summary
+                        )
+                        result["actualBattleComparison"] = actual
+                        print("[qualifying] " + format_actual_battle_comparison(actual), flush=True)
+                        for warning in actual.get("warnings") or []:
+                            result["warnings"].append(warning)
+                            print(f"[qualifying] 警告：{warning}", flush=True)
         result["finishWait"] = finish_for_result
         if finish_wait.get("state") == "finished":
             confirm_ambiguous(result, result.get("ready"))
@@ -1128,6 +1237,9 @@ def run_flow(client: Any, args: argparse.Namespace, result: dict[str, Any], timi
         "outcome": result.get("outcome"),
         "matchCompleted": bool(result.get("matchCompleted")),
         "readbackVerified": result.get("verified"),
+        "battleSummary": result.get("battleSummary"),
+        "actualBattleComparison": result.get("actualBattleComparison"),
+        "cleanupStatus": cleanup_status(result),
         "stateAfter": result.get("stateAfter"),
         "readback": result.get("readback"),
     }
@@ -1173,6 +1285,12 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"错误：{exc}", file=sys.stderr)
             return 2
+        if battle_log_out == out_path:
+            print("错误：--battle-log-out 不能与 --out 指向同一文件", file=sys.stderr)
+            return 2
+        if os.path.exists(battle_log_out):
+            print(f"错误：战斗日志文件已存在，拒绝覆盖：{args.battle_log_out}", file=sys.stderr)
+            return 2
 
     started = dt.datetime.now(dt.timezone.utc)
     timings: dict[str, float] = {}
@@ -1191,6 +1309,7 @@ def main(argv: list[str] | None = None) -> int:
         "match": None,
         "matched": False,
         "strengthComparison": None,
+        "actualBattleComparison": None,
         "ready": None,
         "finish": None,
         "finishWait": None,
@@ -1247,12 +1366,19 @@ def main(argv: list[str] | None = None) -> int:
             battle_payload = {
                 "schema": "aoqi-qualifying-battle-log/1",
                 "generatedAt": started.isoformat(),
-                "battleId": (result.get("finish") or {}).get("battleId"),
+                "battleId": (result.get("finish") or {}).get("battleId")
+                or raw_battle.get("bi"),
                 "br": raw_battle,
             }
-            os.makedirs(os.path.dirname(battle_log_out), exist_ok=True)
-            WRITE_UTILS.atomic_write_json(battle_log_out, battle_payload, indent=2)
-            result["battleLogPath"] = battle_log_out
+            try:
+                os.makedirs(os.path.dirname(battle_log_out), exist_ok=True)
+                WRITE_UTILS.atomic_write_json(battle_log_out, battle_payload, indent=2)
+            except Exception as exc:
+                result["warnings"].append(
+                    f"写入 --battle-log-out 失败：{type(exc).__name__}: {exc}"
+                )
+            else:
+                result["battleLogPath"] = battle_log_out
         else:
             result["warnings"].append("未收到可保存的完整战斗日志 br，未写入 --battle-log-out")
     result["cleanupStatus"] = cleanup_status(result)
@@ -1271,9 +1397,11 @@ def main(argv: list[str] | None = None) -> int:
             rank = (st.get("rank") or {})
             formation = st.get("defendFormation") or {}
             if formation.get("hasFormation"):
+                empty_indexes = formation.get("emptySlotIndexes") or []
+                empty_text = f"，空位 {','.join(str(i) for i in empty_indexes)}" if empty_indexes else ""
                 formation_text = (
                     f"已设置（{formation.get('filledSlots', 0)}/{formation.get('slotCount', 0)} 格，"
-                    f"战力 {formation.get('power', 0)}，速度 {formation.get('speed', 0)}）"
+                    f"战力 {formation.get('power', 0)}，速度 {formation.get('speed', 0)}{empty_text}）"
                 )
             else:
                 formation_text = "未设置"
@@ -1295,6 +1423,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"排位单局：ok={result.get('ok')} outcome={result.get('outcome')} verified={result.get('verified')}")
         if isinstance(result.get("battleSummary"), dict):
             print(format_battle_summary(result["battleSummary"]))
+        if isinstance(result.get("actualBattleComparison"), dict):
+            print(format_actual_battle_comparison(result["actualBattleComparison"]))
         if result.get("cleanupStatus") not in (None, "not_needed"):
             print(f"清理状态：{result['cleanupStatus']}")
         rb = result.get("readback") or {}

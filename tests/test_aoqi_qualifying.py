@@ -172,10 +172,12 @@ def test_state_normalization_and_plan():
     assert st["defendFormation"]["slotCount"] == 9
     assert st["defendFormation"]["filledSlots"] == 2
     assert st["defendFormation"]["emptySlots"] == 7
+    assert st["defendFormation"]["emptySlotIndexes"] == [3, 4, 5, 6, 7, 8, 9]
+    assert st["defendFormation"]["duplicateSlotIds"] == []
     assert st["matchCooldownRemainingSec"] == 0 and st["canMatch"] is True
     plan = mod.build_plan(st)
     assert plan["allowed"] is True and plan["autoSetDefendFormation"] is False
-    assert any("仅上阵 2/9 格" in w for w in plan["warnings"])
+    assert any("仅上阵 2/9 格" in w and "空位 3,4,5,6,7,8,9" in w for w in plan["warnings"])
     # 6/9 上阵（常见半空位阵型）也提示但不阻断
     six_slots = {"bi": 3, "p": {"n": "排位守阵", "sp": 7142,
                                  "cf": {"ps": "43#-1#42#25#37#-1#51#-1#52", "zdl": 260251}}}
@@ -183,9 +185,19 @@ def test_state_normalization_and_plan():
     assert st_six["defendFormation"]["slotCount"] == 9
     assert st_six["defendFormation"]["filledSlots"] == 6
     assert st_six["defendFormation"]["emptySlots"] == 3
+    assert st_six["defendFormation"]["emptySlotIndexes"] == [2, 6, 8]
     plan_six = mod.build_plan(st_six)
     assert plan_six["allowed"] is True
     assert any("仅上阵 6/9 格" in w for w in plan_six["warnings"])
+    # 重复槽位 id 只给非阻断提醒
+    dup_slots = {"bi": 3, "p": {"n": "排位守阵", "sp": 1200,
+                                 "cf": {"ps": "101#101#0#0#0#0#101#0#0", "zdl": 123456}}}
+    st_dup = mod.normalize_read_envelope(envelope(raw_state(dinfo=dup_slots), now))
+    assert st_dup["defendFormation"]["duplicateSlotIds"] == ["101"]
+    assert st_dup["defendFormation"]["filledSlots"] == 3
+    plan_dup = mod.build_plan(st_dup)
+    assert plan_dup["allowed"] is True
+    assert any("重复上阵槽位 id：101" in w for w in plan_dup["warnings"])
 
     # 冷却中：lmt 为上一场匹配时间，20 秒冷却
     st_cd = mod.normalize_read_envelope(envelope(raw_state(lmt=now - 5000), now))
@@ -210,6 +222,7 @@ def test_state_normalization_and_plan():
     assert st_nd["defendFormation"]["slotCount"] == 9
     assert st_nd["defendFormation"]["filledSlots"] == 0
     assert st_nd["defendFormation"]["emptySlots"] == 9
+    assert st_nd["defendFormation"]["emptySlotIndexes"] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
     plan_nd = mod.build_plan(st_nd)
     assert any("未设置排位守阵" in x for x in plan_nd["blockedReasons"])
     assert plan_nd["autoSetDefendFormation"] is False
@@ -285,15 +298,16 @@ def test_strength_comparison_and_cleanup_status():
         "p": {"sp": 9324, "cf": {"ps": "1#2#0", "zdl": 379241}},
     })
     comp = mod.build_strength_comparison(state, match_info)
+    assert comp["basis"] == "defendFormation"
     assert comp["myStars"] == 12 and comp["rivalStars"] == 24
     assert comp["rankGapStars"] == 12 and comp["rivalHigherRank"] is True
     assert comp["powerGap"] == 379241 - 123456
     assert comp["powerGapPct"] == round((379241 - 123456) * 100.0 / 123456, 1)
     assert comp["speedGap"] == 9324 - 1200
     assert comp["speedGapPct"] == round((9324 - 1200) * 100.0 / 1200, 1)
-    assert any("战力明显高于" in w for w in comp["warnings"])
-    assert any("速度明显高于" in w for w in comp["warnings"])
-    assert any("越级挑战" in w for w in comp["warnings"])
+    assert any("按守阵面板对比，对手战力明显高于" in w for w in comp["warnings"])
+    assert any("按守阵面板对比，对手速度明显高于" in w for w in comp["warnings"])
+    assert any("按段位面板对比" in w and "越级挑战" in w for w in comp["warnings"])
     assert all("不自动取消匹配" in w for w in comp["warnings"])
 
     weak_match = mod.normalize_match_event({
@@ -301,6 +315,22 @@ def test_strength_comparison_and_cleanup_status():
         "p": {"sp": 1200, "cf": {"ps": "1#2#0", "zdl": 123456}},
     })
     assert mod.build_strength_comparison(state, weak_match)["warnings"] == []
+    report = mod.build_battle_summary(real_shape_finish_fixture()["br"], my_name="玩家甲")
+    actual = mod.build_actual_battle_comparison(state, comp, report)
+    assert actual["basis"] == "battleReport" and actual["preMatchBasis"] == "defendFormation"
+    assert actual["myPower"] == 366193 and actual["rivalPower"] == 379241
+    assert actual["powerGap"] == 379241 - 366193
+    assert actual["powerGapPct"] == round((379241 - 366193) * 100.0 / 366193, 1)
+    assert actual["speedGap"] == 9324 - 9036
+    assert actual["warnings"] == []
+    assert "实战面板对比" in mod.format_actual_battle_comparison(actual)
+    heavy_report = dict(report, teams=[
+        report["teams"][0],
+        {**report["teams"][1], "power": 800000, "speed": 15000},
+    ])
+    actual_warn = mod.build_actual_battle_comparison(state, comp, heavy_report)
+    assert any("按结算实战面板对比" in w and "战力明显高于" in w for w in actual_warn["warnings"])
+    assert any("按结算实战面板对比" in w and "速度明显高于" in w for w in actual_warn["warnings"])
 
     assert mod.cleanup_status({}) == "not_needed"
     assert mod.cleanup_status({"canceled": True, "cancelMatch": {"ok": True}}) == "cancel_ok"
@@ -566,7 +596,7 @@ def test_main_preview_and_gates():
         assert any("仅上阵 2/9 格" in w for w in res["warnings"])
         assert res["cleanupStatus"] == "not_needed"
         assert "当前可开赛" in stdout and "结果：" in stdout
-        assert "守阵=已设置（2/9 格，战力 123456，速度 1200）" in stdout
+        assert "守阵=已设置（2/9 格，战力 123456，速度 1200，空位 3,4,5,6,7,8,9）" in stdout
         assert client is not None and client.connected and client.closed
         assert len(client.evals) == 2  # 1 次只读 + cleanup
         assert all("16_6_5" not in js and "16_6_7" not in js for js in client.evals)
@@ -735,8 +765,28 @@ def test_real_shape_finish_battle_summary_and_battle_log():
     assert top["damage"] == 4000000
     assert report["deathCount"] == 3 and report["reviveCount"] == 1
     assert any(e["unitName"] == "[灵初]对手主力" for e in report["revives"])
+    me_units = {u["name"]: u for u in teams["me"]["units"]}
+    rival_units = {u["name"]: u for u in teams["rival"]["units"]}
+    assert me_units["[灵初]精灵甲"]["damageTaken"] == 4000000
+    assert me_units["[灵初]精灵甲"]["deathCount"] == 1
+    assert me_units["[灵初]精灵甲"]["deathTurns"] == [1]
+    assert me_units["[灵初]精灵甲"]["aliveAtEnd"] is False
+    assert me_units["[灵初]精灵乙"]["damageDealt"] == 3300000
+    assert me_units["[灵初]精灵乙"]["damageTaken"] == 3000000
+    assert me_units["[灵初]精灵乙"]["deathTurns"] == [2]
+    assert rival_units["[灵初]对手主力"]["damageDealt"] == 7000000
+    assert rival_units["[灵初]对手主力"]["deathCount"] == 1
+    assert rival_units["[灵初]对手主力"]["reviveCount"] == 1
+    assert rival_units["[灵初]对手主力"]["deathTurns"] == [1]
+    assert rival_units["[灵初]对手主力"]["reviveTurns"] == [2]
+    assert rival_units["[灵初]对手主力"]["aliveAtEnd"] is True
+    assert report["topDamageUnits"][0]["name"] == "[灵初]对手主力"
+    assert report["topDamageUnits"][0]["damageDealt"] == 7000000
+    assert report["topDamageTakenUnits"][0]["name"] == "[灵初]精灵甲"
+    assert report["topDamageTakenUnits"][0]["damageTaken"] == 4000000
     text = mod.format_battle_summary(report)
     assert "战斗摘要" in text and "最高单次" in text and "死亡事件 3" in text
+    assert "最高输出单位：[灵初]对手主力" in text and "复活：[灵初]对手主力" in text
 
     now = cst_ms(2026, 12, 29, 12, 0, 0)
     before = envelope(raw_state(tc=12, wc=7, st=12, wp=30), now)
@@ -768,15 +818,72 @@ def test_real_shape_finish_battle_summary_and_battle_log():
         assert saved["schema"] == "aoqi-qualifying-battle-log/1"
         assert saved["battleId"] == 45328866430
         assert saved["br"]["or"]["team"][0]["players"][0]["nn"] == "玩家甲"
-        assert any("战力明显高于" in w for w in res["warnings"])
-        assert "战斗摘要" in stdout and "最高单次" in stdout
-        # --battle-log-out 不允许写进仓库
+        assert any("按守阵面板对比" in w and "战力明显高于" in w for w in res["warnings"])
+        actual = res["actualBattleComparison"]
+        assert actual["basis"] == "battleReport" and actual["myPower"] == 366193
+        assert actual["rivalPower"] == 379241 and actual["warnings"] == []
+        assert res["summary"]["actualBattleComparison"]["myPower"] == 366193
+        assert "战斗摘要" in stdout and "最高单次" in stdout and "实战面板对比" in stdout
+        # --battle-log-out 不允许写进仓库、与 --out 同路径或覆盖已有文件
         with contextlib.redirect_stderr(io.StringIO()):
             rc_bad = mod.main([
                 "--out", out, "--battle-log-out", os.path.join(ROOT, "tmp-battle-log.json")
             ])
         assert rc_bad == 2
-    print("  ok  真实形状 16_6_12 脱敏夹具、战斗摘要与 --battle-log-out 剥离")
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc_same = mod.main(["--out", out, "--battle-log-out", out])
+        assert rc_same == 2
+        existing_blog = os.path.join(td, "existing-battle.json")
+        with open(existing_blog, "w", encoding="utf-8") as f:
+            json.dump({"keep": True}, f)
+        out_existing = os.path.join(td, "out-existing.json")
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc_existing = mod.main(["--out", out_existing, "--battle-log-out", existing_blog])
+        assert rc_existing == 2 and not os.path.exists(out_existing)
+        assert json.load(open(existing_blog, encoding="utf-8")) == {"keep": True}
+    print("  ok  真实形状 16_6_12 脱敏夹具、战斗摘要、实战对比与 --battle-log-out 剥离")
+
+
+def test_battle_log_write_failure_keeps_main_result():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    before = envelope(raw_state(tc=12, wc=7, st=12, wp=30), now)
+    after = envelope(raw_state(tc=13, wc=7, st=11, wp=40, ws=0, lmt=now), now + 1000)
+    match_env = {"sent": True, "ack": {"r": 1}}
+    poll_match = {"state": "matched", "match": {
+        "rn": "玩家乙", "rs": 24, "score": 200, "isk": 0, "lmt": now,
+        "p": {"sp": 9324, "cf": {"ps": "1#2#0", "zdl": 379241}},
+    }}
+    ready_env = {"sent": True, "ci": 101, "payload": {"ci": 101, "to": None}, "ack": {"r": 1}}
+    poll_finish = {"state": "finished", "finish": real_shape_finish_fixture()}
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "res.json")
+        blog = os.path.join(td, "fail-battle.json")
+        fake = make_fake_client(mod, [before, match_env, poll_match, ready_env, poll_finish, after])
+        old_write = mod.WRITE_UTILS.atomic_write_json
+
+        def failing_write(path, payload, **kwargs):
+            if os.path.realpath(path) == os.path.realpath(blog):
+                raise OSError("disk full")
+            return old_write(path, payload, **kwargs)
+
+        mod.WRITE_UTILS.atomic_write_json = failing_write
+        try:
+            rc, stdout, stderr, client = run_main(
+                mod,
+                ["--apply", "--user-said", "去打一局排位", "--out", out, "--battle-log-out", blog,
+                 "--match-timeout", "2", "--ready-timeout", "2", "--poll-ms", "50"],
+                fake,
+            )
+        finally:
+            mod.WRITE_UTILS.atomic_write_json = old_write
+        assert rc == 0, (rc, stdout, stderr)
+        res = json.load(open(out, encoding="utf-8"))
+        assert res["ok"] is True and res["battleLogPath"] is None
+        assert res["battleSummary"]["damageTotal"] == {"me": 3300000, "rival": 7000000}
+        assert any("写入 --battle-log-out 失败" in w and "disk full" in w for w in res["warnings"])
+        assert not os.path.exists(blog)
+    print("  ok  --battle-log-out 写入失败记 warning 且主结果仍落盘")
 
 
 def test_give_up_ambiguous_cleanup_status():
@@ -906,6 +1013,7 @@ if __name__ == "__main__":
     test_main_preview_and_gates()
     test_main_apply_win_and_ambiguous_ready()
     test_real_shape_finish_battle_summary_and_battle_log()
+    test_battle_log_write_failure_keeps_main_result()
     test_give_up_ambiguous_cleanup_status()
     test_main_match_timeout_cancel_and_opponent_left()
     test_ready_failure_gives_up()

@@ -29,22 +29,22 @@ python3 tests/test_sim_models_a.py
 | --- | --- |
 | `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读 |
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
-| `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询与回包解析 |
-| `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读 |
+| `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检 helper |
+| `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析 |
 | `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序、候选分类、图鉴多形态解析与 id 排除、缺字段中性评分、前置状态汇总/筛选、前置链与统一拥有统计 |
 | `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
 | `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
 | `tests/test_aoqi_contract.py` | 契约兽绑定/解绑接口包装：`2_1_23` 契约信息、金币费用与材料前置、阻断条件、写后回读与前置失败即停 |
 | `tests/test_aoqi_daily.py` | 每日签到与每日/周活跃奖励接口包装：状态归一化、固定奖励与任选隔离、未知状态阻断、写入顺序/回读与失败即停 |
 | `tests/test_aoqi_formation.py` | 阵型方案管理接口包装：`2_2_10/2_2_11/2_2_19` 归一化、切换/改名计划、歧义与当前方案阻断、写入回读与敏感名称错误 |
-| `tests/test_aoqi_qualifying.py` | 排位赛单局包装：`16_6_0` 状态与守阵归一化（含槽位数/上阵数）、开放时间/冷却/守阵阻断与少上阵告警、`16_6_5/16_6_7` 匹配与准备、`16_6_11/16_6_12/16_6_13` 事件解析（含真实形状脱敏夹具）、对手强度对比、共享战斗摘要与 `--battle-log-out`、胜负/对方离开/回读校验、超时取消与认输清理及 `cleanupStatus`、Node mock 与 CLI 门禁 |
+| `tests/test_aoqi_qualifying.py` | 排位赛单局包装：`16_6_0` 状态与守阵归一化（含槽位数/上阵数/空位位置/重复槽位）、开放时间/冷却/守阵阻断与少上阵/重复槽位告警、`16_6_5/16_6_7` 匹配与准备、`16_6_11/16_6_12/16_6_13` 事件解析（含真实形状脱敏夹具）、按守阵面板的对手强度对比、共享战斗摘要（含单精灵统计）与结算实战面板对比、`--battle-log-out` 剥离/拒绝覆盖/写失败容错、胜负/对方离开/回读校验、超时取消与认输清理及 `cleanupStatus`、Node mock 与 CLI 门禁 |
 | `tests/test_aoqi_mail.py` | 邮件/离线附件接口包装：`62_2/62_4/62_3/62_6` 归一化、附件解析与分页、状态未知阻断、领取/已读/删除写入回读与部分领取停止 |
 | `tests/test_aoqi_pet_basic.py` | 精灵基础操作接口包装：治疗费用公式、`2_1_17/27_4/2_1_12/2_1_30/2_1_R` 计划阻断、写入回读与 VIP/周年分支 |
 | `tests/test_aoqi_multiform.py` | 精灵多形态切换接口包装：`MultipleFormPetConfig` 形态组归一化、`1020_1_0` 切换计划/租借与异组阻断、`2_1_R` 回读与失败即停 |
 | `tests/test_aoqi_vipgift.py` | VIP 周/月礼包接口包装：等级礼包表、`33_3` 检查归一化、`33_2` 领取计划与月礼包 VIP 阻断、写后 `33_3` 回读与失败即停 |
 | `tests/test_aoqi_petskin.py` | 精灵皮肤接口包装：`1020_0` 状态与皮肤配置归一化、切换/试用/购买/兑换/分享计划与阻断、`2_1_R` 回读与失败即停 |
 | `tests/test_aoqi_claim_check.py` | 直接领取候选只读核验与前置判断 |
-| `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定、页面文本断言与共享 Chromium/SwiftShader 登录预检 |
+| `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定、页面文本断言与共享 Chromium/SwiftShader 登录预检及登录上下文 helper |
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
 | `tests/test_aoqi_monthly_welfare.py` | 月福利中心商店预览、兑换门禁与回读 |
 | `tests/test_aoqi_league_shop.py` | 联盟商店（serverId=6）配置/限购周期、源兽升阶与元魂觉醒计划、个人贡献币与联盟解锁阻断、任选状态、写入 JS 与门禁 |

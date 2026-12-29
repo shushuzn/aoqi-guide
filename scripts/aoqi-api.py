@@ -758,6 +758,41 @@ def probe_webgl(page) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
+WEBGL_UNAVAILABLE_MESSAGE = (
+    "无头浏览器 WebGL 不可用，无法初始化游戏；需启用 SwiftShader 或使用支持 WebGL 的 Chromium"
+)
+
+
+def create_game_context(browser, sid: str, *, viewport: dict, user_agent: str):
+    """创建已注入 h5_auth_sid 的游戏页面上下文。"""
+    ctx = browser.new_context(viewport=viewport, locale="zh-CN", user_agent=user_agent)
+    ctx.add_cookies([{
+        "name": "h5_auth_sid",
+        "value": sid,
+        "domain": ".100bt.com",
+        "path": "/",
+        "httpOnly": False,
+        "secure": True,
+    }])
+    return ctx
+
+
+def open_game_page(browser, sid: str, *, viewport: dict, user_agent: str):
+    """创建登录上下文与页面并预检 WebGL；失败时关闭上下文后抛错。"""
+    ctx = create_game_context(browser, sid, viewport=viewport, user_agent=user_agent)
+    try:
+        page = ctx.new_page()
+        if probe_webgl(page) is False:
+            raise RuntimeError(WEBGL_UNAVAILABLE_MESSAGE)
+    except Exception:
+        try:
+            ctx.close()
+        except Exception:
+            pass
+        raise
+    return ctx, page
+
+
 def _page_ready_diagnostic(page) -> str | None:
     """检查页面是否存在 AQLib 就绪但 SocketClient 未连接的状态。"""
     try:
@@ -1003,16 +1038,10 @@ class AQLibClient:
         sid = scan.fetch_session_cookie(acc)
         browser = self._pw.chromium.launch(**headless_launch_kwargs(self.chromium))
         try:
-            ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="zh-CN", user_agent=scan.UA)
-            ctx.add_cookies([{
-                "name": "h5_auth_sid", "value": sid, "domain": ".100bt.com", "path": "/",
-                "httpOnly": False, "secure": True,
-            }])
-            page = ctx.new_page()
-            if probe_webgl(page) is False:
-                raise RuntimeError(
-                    "无头浏览器 WebGL 不可用，无法初始化游戏；需启用 SwiftShader 或使用支持 WebGL 的 Chromium"
-                )
+            _ctx, page = open_game_page(
+                browser, sid,
+                viewport={"width": 1280, "height": 800}, user_agent=scan.UA,
+            )
             _load_headless_game_page(page, scan.H5_URL, startup_timeout=self.startup_timeout)
             if self.settle_sec > 0:
                 time.sleep(self.settle_sec)

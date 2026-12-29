@@ -596,13 +596,29 @@ def build_battle_report(br: dict[str, Any], *, my_name: str | None = None) -> di
                 "name": str(c.get("name") or ""),
                 "maxHp": max_hp,
                 "nskill": nskill,
+                "damageDealt": 0,
+                "damageTaken": 0,
+                "deathCount": 0,
+                "deathTurns": [],
+                "reviveCount": 0,
+                "reviveTurns": [],
+                "finalHp": max_hp,
+                "aliveAtEnd": max_hp > 0,
             }
             units.append(unit)
             if uid is not None:
-                unit_map[uid] = {"teamIndex": ti, "name": unit["name"], "maxHp": max_hp, "nskill": nskill}
+                entry = {
+                    "teamIndex": ti,
+                    "name": unit["name"],
+                    "maxHp": max_hp,
+                    "nskill": nskill,
+                    "uid": uid,
+                    "unit": unit,
+                }
+                unit_map[uid] = entry
                 if nskill is not None:
-                    skill_map[(ti, nskill)] = unit_map[uid]
-                    skill_map[(ti, nskill + 100000)] = unit_map[uid]
+                    skill_map[(ti, nskill)] = entry
+                    skill_map[(ti, nskill + 100000)] = entry
         teams.append({
             "teamIndex": ti,
             "name": str(player.get("nn") or ""),
@@ -643,6 +659,7 @@ def build_battle_report(br: dict[str, Any], *, my_name: str | None = None) -> di
             source = skill_map.get((source_team, skill_id))
         source_side = side_by_index.get(source_team) if source_team is not None else None
         source_name = (source or {}).get("name") or str(action.get("cpn") or "")
+        source_uid = (source or {}).get("uid")
         targets = action.get("trl") if isinstance(action.get("trl"), list) else []
         for target in targets:
             if not isinstance(target, dict):
@@ -651,17 +668,24 @@ def build_battle_report(br: dict[str, Any], *, my_name: str | None = None) -> di
             uid = _battle_int(target.get("tci"))
             if uid is None or uid not in unit_map:
                 continue
+            target_unit = unit_map[uid]["unit"]
             damage = _battle_damage(tn)
-            if damage and source_side is not None:
-                damage_total[source_side] = damage_total.get(source_side, 0) + damage
+            if damage:
+                if source_side is not None:
+                    damage_total[source_side] = damage_total.get(source_side, 0) + damage
+                if source_uid in unit_map:
+                    unit_map[source_uid]["unit"]["damageDealt"] += damage
+                target_unit["damageTaken"] += damage
                 top_hits.append({
                     "actionIndex": action_index,
                     "turn": turn,
                     "sourceSide": source_side,
                     "sourceName": source_name,
+                    "sourceUnitId": source_uid,
                     "skillId": skill_id,
                     "targetSide": side_by_index.get(unit_map[uid]["teamIndex"]),
                     "targetName": unit_map[uid]["name"],
+                    "targetUnitId": uid,
                     "damage": damage,
                 })
             new_hp = _battle_int(tn.get("ahp"))
@@ -682,17 +706,52 @@ def build_battle_report(br: dict[str, Any], *, my_name: str | None = None) -> di
             }
             if prev > 0 and new_hp <= 0:
                 deaths.append(event)
+                target_unit["deathCount"] += 1
+                if turn is not None:
+                    target_unit["deathTurns"].append(turn)
             elif prev <= 0 and new_hp > 0:
                 revives.append(event)
+                target_unit["reviveCount"] += 1
+                if turn is not None:
+                    target_unit["reviveTurns"].append(turn)
             hp_state[uid] = new_hp
     for team in teams:
         alive = 0
         for unit in team["units"]:
             uid = unit.get("id")
-            if uid is not None and hp_state.get(uid, unit.get("maxHp") or 0) > 0:
+            final_hp = hp_state.get(uid, unit.get("maxHp") or 0) if uid is not None else 0
+            unit["finalHp"] = final_hp
+            unit["aliveAtEnd"] = final_hp > 0
+            if final_hp > 0:
                 alive += 1
         team["aliveAtEnd"] = alive
     top_hits.sort(key=lambda item: (-item["damage"], item["actionIndex"]))
+    all_units = []
+    for team in teams:
+        for unit in team["units"]:
+            all_units.append({
+                "teamIndex": team["teamIndex"],
+                "teamSide": team.get("side"),
+                "unitId": unit.get("id"),
+                "raceId": unit.get("raceId"),
+                "name": unit.get("name"),
+                "damageDealt": unit.get("damageDealt", 0),
+                "damageTaken": unit.get("damageTaken", 0),
+                "deathCount": unit.get("deathCount", 0),
+                "deathTurns": list(unit.get("deathTurns") or []),
+                "reviveCount": unit.get("reviveCount", 0),
+                "reviveTurns": list(unit.get("reviveTurns") or []),
+                "finalHp": unit.get("finalHp", 0),
+                "aliveAtEnd": bool(unit.get("aliveAtEnd")),
+            })
+    top_damage_units = sorted(
+        (u for u in all_units if u["damageDealt"] > 0),
+        key=lambda item: (-item["damageDealt"], item["teamIndex"], item["unitId"] or 0),
+    )[:8]
+    top_damage_taken_units = sorted(
+        (u for u in all_units if u["damageTaken"] > 0),
+        key=lambda item: (-item["damageTaken"], item["teamIndex"], item["unitId"] or 0),
+    )[:8]
     is_win = log.get("isWin")
     winner_side = None
     if len(teams) == 2 and isinstance(is_win, bool):
@@ -710,6 +769,8 @@ def build_battle_report(br: dict[str, Any], *, my_name: str | None = None) -> di
         "teams": teams,
         "damageTotal": damage_total,
         "topHits": top_hits[:8],
+        "topDamageUnits": top_damage_units,
+        "topDamageTakenUnits": top_damage_taken_units,
         "deaths": deaths[:40],
         "revives": revives[:40],
         "deathCount": len(deaths),
@@ -764,6 +825,7 @@ def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: st
         "battleLogFound": False,
         "battleLogPath": None,
         "battleLogSummary": None,
+        "battleLogReport": None,
         "battleLogError": None,
     }
     try:
@@ -785,6 +847,7 @@ def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: st
                 log = normalize_battle_log(battle)
                 record["battleLogFound"] = True
                 record["battleLogSummary"] = summarize_battle_log(log)
+                record["battleLogReport"] = build_battle_report(battle)
                 if battle_log_target:
                     _write_json(battle_log_target, log)
                     record["battleLogPath"] = battle_log_target
@@ -868,6 +931,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
         "error": record["error"],
         "battleLogPath": record.get("battleLogPath"),
         "battleLogSummary": record.get("battleLogSummary"),
+        "battleLogReport": record.get("battleLogReport"),
         "battleLogError": record.get("battleLogError"),
     }, ensure_ascii=False, indent=2))
     return EXIT_OK if record["ok"] and record["applied"] else EXIT_BLOCKED
