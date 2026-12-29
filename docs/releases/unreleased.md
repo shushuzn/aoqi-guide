@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
 
 ### 账号与活动工具链
+- 回归兑换元数据按官方 evoType 修正：`scripts/aoqi-activity.py` 将 `docs/data/pet-evo-config.json` 中 `evoType=3`「新获得或进化」的回归兑换精灵与 SSS 任选选项改为 `PetGain` 并清空前置字段，仅 `evoType=2`「仅放入进化」保留 `PetOpen` 前置校验；`tests/test_aoqi_activity.py` 改为逐项对照官方配置校验 `evoType=2/3` 分类，账号操作说明补充对应判定规则。
 - 回归兑换商店禁换皮肤碎片（163）：`scripts/aoqi-activity.py` 将其加入 `REBACK_EXCHANGE_FORBIDDEN_GOODS`，只读预览过滤、apply 端硬阻断；补充对应回归测试与账号操作说明。
 - 登录历史与 JS 两态字段：`scripts/aoqi-scan.py` 的 `bind_from_history` 在默认登录目录无历史时回退读取旧仓库内 `.aoqi-login/profile/Default/History`；
   `scripts/aoqi-activity.py`、`scripts/aoqi-pet-organize.py` 的 JS 输出与活动 `select.evolution` 嵌套结果补齐 `ambiguousConfirmedWrite/ambiguousPendingWrite`

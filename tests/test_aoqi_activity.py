@@ -470,32 +470,40 @@ def test_reback_exchange_metadata():
     assert all(p.get("exchangeType") in ("PetOpen", "PetGain", "Choice") for p in pets.values())
     assert pets[164]["exchangeType"] == "PetOpen" and pets[164]["raceId"] == 6631
     assert pets[164]["prereqRaceId"] == 6623 and pets[164]["prereqName"] == "[灵初]创迹清玄·昆仑"
-    assert pets[171]["exchangeType"] == "PetOpen" and pets[171]["prereqRaceId"] == 6009
+    assert pets[171]["exchangeType"] == "PetGain" and pets[171]["prereqRaceId"] == 0
     assert pets[172]["exchangeType"] == "PetOpen" and pets[172]["prereqRaceId"] == 7115
-    assert pets[181]["exchangeType"] == "PetOpen" and pets[181]["prereqRaceId"] == 5275
+    assert pets[181]["exchangeType"] == "PetGain" and pets[181]["prereqRaceId"] == 0
     assert pets[185]["exchangeType"] == "PetGain" and pets[185]["raceId"] == 7011
     assert pets[185]["prereqRaceId"] == 0
     choice = pets[162]
     assert choice["exchangeType"] == "Choice" and len(choice["options"]) == 6
     opts = {o["raceId"]: o for o in choice["options"]}
     assert opts[6780]["exchangeType"] == "PetGain" and opts[6780]["name"] == "[灵初]十字幻梦·妮卡"
-    assert all(opts[r]["exchangeType"] == "PetOpen" for r in (6705, 6521, 7042, 6531, 6612))
-    assert opts[7042]["prereqRaceId"] == 7028 and opts[6612]["prereqRaceId"] == 5455
-    # 与仓库内官方进化配置核对已覆盖项的前置 raceId，防止手工元数据漂移。
+    assert all(opts[r]["exchangeType"] == "PetOpen" for r in (6705, 6521, 7042))
+    assert opts[6531]["exchangeType"] == "PetGain" and opts[6531]["name"] == "[灵初]溯游忆梦·弥梦离"
+    assert opts[6612]["exchangeType"] == "PetGain" and opts[6612]["prereqRaceId"] == 0
+    assert opts[7042]["prereqRaceId"] == 7028
+    # 与仓库内官方进化配置核对：evoType=2「仅放入进化」才是 PetOpen，evoType=3「新获得或进化」按 PetGain。
     evo_path = os.path.join(ROOT, "docs", "data", "pet-evo-config.json")
     with open(evo_path, encoding="utf-8") as f:
         evo = json.load(f)["entries"]
-    checked = 0
-    for p in pets.values():
-        if p["exchangeType"] != "PetOpen":
+    checked_open = checked_gain = 0
+    items = list(pets.values()) + list(choice["options"])
+    for p in items:
+        if p.get("exchangeType") == "Choice":
             continue
         e = evo.get(str(p["raceId"]))
         if not e:
             continue
-        assert e["requiredRaces"] and e["requiredRaces"][0] == p["prereqRaceId"], p["name"]
-        checked += 1
-    assert checked >= 30
-    print("  ok  回归兑换商品携带 PetOpen/PetGain/Choice 元数据并与官方前置配置一致")
+        if e.get("evoType") == 2:
+            assert p["exchangeType"] == "PetOpen", p["name"]
+            assert e["requiredRaces"] and e["requiredRaces"][0] == p["prereqRaceId"], p["name"]
+            checked_open += 1
+        elif e.get("evoType") == 3:
+            assert p["exchangeType"] == "PetGain" and p["prereqRaceId"] == 0, p["name"]
+            checked_gain += 1
+    assert checked_open >= 7 and checked_gain >= 35
+    print("  ok  回归兑换商品按官方 evoType 区分 PetOpen/PetGain，evoType=3 可直接获得")
 
 
 def test_annotate_reback_exchange():
