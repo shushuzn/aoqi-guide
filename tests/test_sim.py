@@ -434,6 +434,28 @@ def main() -> int:
                   [(0, "318832"), (2, "318913")], [(4, "321760")])
     cbm2 = [u for u in bcb2.by_side["A"] if u.sid == "318832"][0]
     check("契约兽显式 lifeMult=1.3 生效", abs(cbm2.max_hp - 130000) < 1e-6, str(cbm2.max_hp))
+    # 己方契约兽与敌方同为伴随单位：不可选中、拥有者出手后跟随出手、拥有者阵亡时同死
+    bpair = Battle(rules, {"own_panel": {"318832": {"life": 100000}, "318913": {"life": 100000}},
+                           "own_contracts": [{"owner": "318913", "contract": "318832"}]},
+                   [(1, "318913"), (2, "318832")], [(4, "321760")])
+    c_owner = [u for u in bpair.by_side["A"] if u.sid == "318913"][0]
+    c_pet = [u for u in bpair.by_side["A"] if u.sid == "318832"][0]
+    check("己方契约兽标记 untargetable", c_pet.untargetable is True, str(c_pet.untargetable))
+    check("己方契约兽登记到拥有者", c_pet in bpair.contracts_by_owner.get("318913", []),
+          str(list(bpair.contracts_by_owner)))
+    for u in bpair.units:
+        tank(u)
+    bpair.round = 1
+    bpair._take_turn(c_owner)
+    check("己方契约兽随拥有者出手", any("随 [灵初]坚毅磐心·炼金 出手" in line for line in bpair.logs), "\n".join(bpair.logs))
+    bdead = Battle(rules, {"own_panel": {"318832": {"life": 100000}, "318913": {"life": 100000}},
+                           "own_contracts": [{"owner": "318913", "contract": "318832"}]},
+                   [(1, "318913"), (2, "318832")], [(4, "321760")])
+    d_owner = [u for u in bdead.by_side["A"] if u.sid == "318913"][0]
+    d_pet = [u for u in bdead.by_side["A"] if u.sid == "318832"][0]
+    bdead._kill(d_owner)
+    check("己方契约兽随拥有者阵亡", (not d_pet.alive) and d_pet.hp == 0,
+          f"alive={d_pet.alive} hp={d_pet.hp}")
     # 敌方攻击力下界 min_pa 生效，且受 enemy_panel_mult 缩放
     bmin = Battle(rules, {"enemy_panel": {"321760": {"pa": 100, "ma": 100, "min_pa": 50000, "min_ma": 60000}},
                           "enemy_panel_mult": {"321760": {"pa": 1.5, "ma": 1.5}}},

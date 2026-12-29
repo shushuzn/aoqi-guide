@@ -273,6 +273,21 @@ class Battle:
             "A": [u for u in self.units if u.side == "A"],
             "B": [u for u in self.units if u.side == "B"],
         }
+        # 神使 / 契约伴随单位：不被选中、不进入常规行动队列；拥有者出手后跟随出手1次，
+        # 拥有者阵亡时随契约主人阵亡。己方与敌方采用同一伴随规则。
+        self.contracts_by_owner: dict = {}
+        for side, contracts_key, sid_key in (("A", "own_contracts", "contract"),
+                                             ("B", "enemy_contracts", "sid")):
+            for spec in (self.stage.get(contracts_key) or []):
+                csid = str(spec.get(sid_key, ""))
+                osid = str(spec.get("owner", ""))
+                for cu in self.by_side[side]:
+                    if cu.sid == csid:
+                        cu.untargetable = True
+                if csid and osid:
+                    cu = next((x for x in self.by_side[side] if x.sid == csid), None)
+                    if cu is not None:
+                        self.contracts_by_owner.setdefault(osid, []).append(cu)
         # 己方契约兽生命倍率只按关卡显式配置生效（lifeMult/life_mult，缺省 1.0）。
         # 不能把所有契约兽默认 ×1.3：战报中不同契约兽口径不同，泛化倍率会造成进场 maxHp 虚高。
         for spec in (self.stage.get("own_contracts") or []):
@@ -291,18 +306,6 @@ class Battle:
                     cu.st["life"] = cu.st["life"] * mult
                     cu.base_life = cu.st["life"]
                     cu.hp = cu.st["life"]
-        # 神使 / 契约伴随单位：不被选中、不进入常规行动队列；拥有者出手后跟随出手1次
-        self.contracts_by_owner: dict = {}
-        for spec in (self.stage.get("enemy_contracts") or []):
-            csid = str(spec.get("sid", ""))
-            osid = str(spec.get("owner", ""))
-            for cu in self.by_side["B"]:
-                if cu.sid == csid:
-                    cu.untargetable = True
-            if csid and osid:
-                cu = next((x for x in self.by_side["B"] if x.sid == csid), None)
-                if cu is not None:
-                    self.contracts_by_owner.setdefault(osid, []).append(cu)
         for side, skey in (("A", "own_flags"), ("B", "enemy_flags")):
             for u in self.by_side[side]:
                 spec = (stage.get(skey) or {}).get(u.sid) or {}
