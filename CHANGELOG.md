@@ -5,6 +5,13 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 年费团队送豪礼自选领取与进化闭环：`scripts/aoqi-activity.py` 的 `qjfk` 汇总在存在 `final` 时改用终结快照的
+  `coins/dailyGames/openedIndices/gainedIndices/claimableCount/needsSelect/remaining`，`runQjfk` 在 `final` 写入剩余可选项；
+  `select` 新增 `claimOk/claimVerified/evolutionRequired/evolutionPending/nextAction/evolution` 区分活动已领取、
+  `PetOpen` 待进化与进化失败，汇总新增 `needsEvolution` 待办；PetPool 新增 `--qjfk-evolve`，`PetOpen` 领取成功后同会话
+  校验/取回前置、按 `docs/data/pet-evo-config.json` 的 `cmdEvoId` 发送 `1022_1` 并回读目标与前置；活动 `--apply` 写后自动刷新拥有缓存并输出 `ownedRefreshAfter`。
+- 精灵进化写后缓存刷新：`scripts/aoqi-pet-evo.py` 在 `1022_1` 写后使用回读的背包/仓库快照刷新 `aoqi-owned.json`（`ownedRefreshAfter`），
+  离线测试覆盖年费领取后汇总、`PetOpen` 自动进化成功/失败保留领取状态、活动与进化的写后拥有缓存刷新。
 - 年费团队送豪礼 PetPool 精灵自选包装：`scripts/aoqi-activity.py` 固化官方 `希文豪礼2选1` 精灵池 73 项顺序、
   `PetOpen`/`PetGain` 类型与 `PetOpen` 官方进化前置，`--qjfk-index/--qjfk-option 0/--qjfk-race/--qjfk-choice`
   通过 `kind:select` 门禁提交 `ch=池索引, bi=100+档位`；写前刷新并校验目标未拥有、`PetOpen` 前置已拥有，

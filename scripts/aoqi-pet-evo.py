@@ -299,6 +299,22 @@ def verify_after(plan: dict[str, Any], apply_result: dict[str, Any],
     return (len(errors) == 0), errors
 
 
+def refresh_owned_after_apply(preclaim: Any, after: Any, out_path: str | None = None) -> dict[str, Any]:
+    """把 1022_1 写后回读到的背包/仓库快照写回拥有缓存，避免缓存停留在进化前。"""
+    if not isinstance(after, dict):
+        return {"ok": False, "error": "缺少写后背包/仓库快照，未刷新拥有缓存"}
+    snapshot = {"pack": after.get("pack") or [], "warehouse": after.get("warehouse") or []}
+    try:
+        pets = preclaim.snapshot_pets(snapshot)
+        if not pets:
+            return {"ok": False, "error": "写后快照为空，未刷新拥有缓存"}
+        return preclaim.refresh_owned_from_snapshot(
+            snapshot, out_path=out_path, source="aoqi-pet-evo postwrite"
+        )
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 def write_json(path: str, data: dict[str, Any]) -> None:
     p = os.path.abspath(path)
     os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -343,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
     result: dict[str, Any] = {
         "ok": False, "op": "evolve", "command": CMD_EVO, "applied": False,
         "targetRace": args.ri, "targetName": entry.get("name"), "plan": None,
-        "ownedRefresh": None, "writeResponse": None, "after": None, "verify": None,
+        "ownedRefresh": None, "ownedRefreshAfter": None, "writeResponse": None, "after": None, "verify": None,
         "errors": [], "schema": "aoqi-pet-evo/1",
     }
     client = api.AQLibClient(
@@ -407,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
                 verified, v_errors = verify_after(plan, ar if isinstance(ar, dict) else {}, after_pets)
                 result["verify"] = {"verified": verified and consumed_ok, "errors": v_errors}
                 result["applied"] = True
+                result["ownedRefreshAfter"] = refresh_owned_after_apply(preclaim, after, args.owned_out)
                 if not consumed_ok:
                     result["errors"] = list(result["writeResponse"]["errors"] or ["1022_1 响应失败"])
                 elif not verified:

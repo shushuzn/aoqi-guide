@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -139,6 +141,36 @@ def test_direct_new_gain_plan_and_js():
     print("  ok  直接新获得 evoType=3 计划、ch:0 请求与回读校验")
 
 
+def test_refresh_owned_after_apply_snapshot():
+    mod = load_mod()
+    preclaim = mod.load_module("aoqi_preclaim_for_evo_posttest", "aoqi-preclaim-refresh.py")
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "aoqi-owned.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"schema": "aoqi-owned/1", "pets": [
+            {"id": 11, "raceId": 5264, "name": "[神运]造灵王者·以撒", "level": 120, "bag": "pack"}
+        ]}, f, ensure_ascii=False)
+    after = {
+        "pack": [
+            {"id": 11, "raceId": 7006, "name": "[灵初]造赋王者·以撒", "level": 120, "bag": "pack"},
+        ],
+        "warehouse": [
+            {"id": 12, "raceId": 6547, "name": "[灵初]千金铸运·金玉", "level": 1, "bag": "vip"},
+        ],
+    }
+    info = mod.refresh_owned_after_apply(preclaim, after, path)
+    assert info["ok"] is True and info["source"] == "aoqi-pet-evo postwrite", info
+    assert " ".join(info["added"]) and info["removed"] == ["[神运]造灵王者·以撒"], info
+    data = json.load(open(path, encoding="utf-8"))
+    assert data["refreshSource"] == "aoqi-pet-evo postwrite"
+    assert any(int(p["raceId"]) == 7006 and p["bag"] == "pack" for p in data["pets"])
+    assert any(int(p["raceId"]) == 6547 and p["bag"] == "vip" for p in data["pets"])
+    bad = mod.refresh_owned_after_apply(preclaim, {"pack": [], "warehouse": []}, path)
+    assert bad["ok"] is False and "为空" in bad["error"]
+    assert mod.refresh_owned_after_apply(preclaim, None, path)["ok"] is False
+    print("  ok  进化写后拥有缓存自动刷新与失败保护")
+
+
 def test_cli_requires_user_said_with_apply():
     mod = load_mod()
     args = mod.parse_args(["--ri", "6547", "--apply"])
@@ -156,6 +188,7 @@ def main():
     test_build_apply_js()
     test_verify_after_same_instance_and_new_instance()
     test_direct_new_gain_plan_and_js()
+    test_refresh_owned_after_apply_snapshot()
     test_cli_requires_user_said_with_apply()
     print("全部通过 ✓")
 

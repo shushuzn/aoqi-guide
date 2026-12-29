@@ -267,6 +267,7 @@ def test_select_constants_and_config():
     assert pcfg["index"] == 4 and pcfg["option"] == 0 and pcfg["pet"] == 0 and pcfg["race"] == 7006
     assert pcfg["rewardType"] == "PetPool" and pcfg["label"] == "[灵初]造赋王者·以撒"
     assert pcfg["poolIndex"] == 6 and pcfg["poolKind"] == "PetOpen" and pcfg["prereq"] == [5264]
+    assert pcfg["evolve"] is False and pcfg["evolveEvi"] == 769 and pcfg["evolveRequiredRaces"] == [5264]
     assert pcfg["choice"] == "指定A/S/SS精灵任选1只（[灵初]造赋王者·以撒）"
     assert calls[-1][-2:] == ["--surface", "选TA：指定A/S/SS精灵任选1只（[灵初]造赋王者·以撒）"]
     pjs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, pcfg)
@@ -282,6 +283,29 @@ def test_select_constants_and_config():
     finally:
         mod.subprocess.run = old_run
     assert gcfg["poolIndex"] == 41 and gcfg["poolKind"] == "PetGain" and gcfg["prereq"] == [] and gcfg["race"] == 7011
+    assert gcfg["evolve"] is False and gcfg["evolveEvi"] == 0
+    # --qjfk-evolve 只允许 PetOpen；PetGain 直接入库、Material/Strengthen 非精灵池均拒绝
+    mod.subprocess.run = fake_run
+    try:
+        ecfg = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 4, 0,
+            "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    assert ecfg["evolve"] is True and ecfg["evolveEvi"] == 769 and ecfg["evolveRequiredRaces"] == [5264]
+    ejs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, ecfg)
+    assert '"evolve":true' in ejs and '"evolveEvi":769' in ejs
+    for kwargs in (
+        dict(index=1, option=0, choice="[灵初]玄秘洞微·玄皇", pet=None, race=7011, evolve=True),
+        dict(index=3, option=1, choice="聚星石×200", pet=None, race=None, evolve=True),
+    ):
+        try:
+            mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", activities=["qjfk"], apply=True, **kwargs)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"--qjfk-evolve 非 PetOpen 应被拒绝：{kwargs}")
     # PetPool 非法参数：不接受 --qjfk-pet，必须给候选 raceId 且 choice 包含候选名
     for kwargs in (
         dict(index=4, option=0, choice="[灵初]造赋王者·以撒", pet=154, race=7006),
@@ -612,6 +636,41 @@ def test_summarize():
     assert applied["activities"]["fiveday"]["remaining"] == 1
     assert applied["activities"]["fiveday"]["failed"]["error"] == "server r=-1"
     assert applied["hasPendingAction"] is True and applied["needsAction"][0]["type"] == "failed"
+    # 年费 post-apply：顶层汇总必须用 final 的已领/剩余状态，不能残留 initial 的 needsSelect
+    qapplied = mod.summarize({
+        "ok": True,
+        "applied": True,
+        "activities": {
+            "qjfk": {
+                "ok": True, "failed": None,
+                "initial": {
+                    "coins": 946, "dailyGames": 5, "openedIndices": [0, 1, 2, 3, 4],
+                    "gainedIndices": [0, 1, 2, 3], "claimableCount": 1,
+                },
+                "claimable": [4],
+                "needsSelect": [{"index": 4, "name": "希文豪礼2选1", "options": ["选项A", "选项B"]}],
+                "claimed": [4],
+                "final": {
+                    "coins": 0, "dailyGames": 5, "openedIndices": [0, 1, 2, 3, 4],
+                    "gainedIndices": [0, 1, 2, 3, 4], "claimableCount": 0,
+                    "claimableIndices": [], "needsSelect": [],
+                },
+                "select": {
+                    "ok": True, "claimOk": True, "claimVerified": True, "verified": True,
+                    "choice": "指定A/S/SS精灵任选1只（[灵初]造赋王者·以撒）", "petId": 0,
+                    "error": None, "evolutionRequired": True, "evolutionPending": False,
+                    "nextAction": None, "evolution": {"ok": True, "ri": 7006, "evi": 769},
+                    "before": {}, "after": {},
+                },
+            },
+        },
+        "errors": [],
+    })
+    q = qapplied["activities"]["qjfk"]
+    assert q["gained"] == [0, 1, 2, 3, 4] and q["remaining"] == 0 and q["needsSelect"] == []
+    assert q["claimed"] == [4] and q["needsEvolution"] is False and q["nextAction"] is None
+    assert q["select"]["claimOk"] is True and q["select"]["evolutionPending"] is False
+    assert qapplied["hasPendingAction"] is False and qapplied["needsAction"] == []
     print("  ok  预览与执行结果汇总")
 
 
@@ -1299,6 +1358,7 @@ let state = JSON.parse(JSON.stringify(sc));
 let ci = 100;
 const calls = [];
 const listeners = {};
+const petListeners = {};
 const sock = {
   addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
   removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
@@ -1320,9 +1380,32 @@ const sock = {
         }
         resp = { r: 1, _cmd: '1019_1' };
       }
+    } else if (cmd === '1022_1') {
+      const ev = state.expect.evolve || {};
+      const ok = !state.expect.evolveFail && payload && payload.pi === ev.pi && payload.ri === ev.ri &&
+        payload.evi === ev.evi && payload.ch === (ev.ch ?? 1) && payload.ci &&
+        !Object.prototype.hasOwnProperty.call(payload, 'bi');
+      if (!ok) resp = { r: -1 };
+      else {
+        const pet = (state.pets || []).find((p) => p.id === payload.pi);
+        if (pet) pet.raceId = payload.ri;
+        resp = { r: 1, _cmd: '1022_1' };
+      }
     }
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
     setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+const petData = {
+  getMyPets: () => (state.pets || []).filter((p) => p.bag === 'pack'),
+  addEventListener: (cmd, fn) => { (petListeners[cmd] = petListeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (petListeners[cmd]) petListeners[cmd].delete(fn); },
+  sendPet2Package: (id, pk) => {
+    const pet = (state.pets || []).find((p) => p.id === id);
+    if (!pet || pk !== 0) return;
+    pet.bag = 'pack';
+    const fns = petListeners['PACK_SEQUENCE_UPDATE'] ? Array.from(petListeners['PACK_SEQUENCE_UPDATE']) : [];
+    setImmediate(() => fns.forEach((fn) => fn({})));
   },
 };
 global.window = { AQLib: {
@@ -1335,10 +1418,10 @@ global.window = { AQLib: {
   },
   ExtMap: { getExtNameFromCmd: (c) => c },
   SocketClient: { instance: sock },
+  PetDataType: { PK_PET: 0 },
+  PetDataEvent: { PACK_SEQUENCE_UPDATE: 'PACK_SEQUENCE_UPDATE' },
   ServiceContainer: { getService: (name) => {
-    if (name === 'PetDataService') {
-      return { getMyPets: () => (state.pets || []).filter((p) => p.bag === 'pack') };
-    }
+    if (name === 'PetDataService') return petData;
     if (name === 'PetWarehouseService') {
       return { viewAllPetInWarehouse: (cb) => setImmediate(() => cb((state.pets || []).filter((p) => p.bag === 'vip'))) };
     }
@@ -1471,6 +1554,18 @@ def test_qjfk_petpool_js_mock_flow():
     assert "pi" not in sel["payload"]
     assert sel["before"]["prereq"] == [{"raceId": 5264, "owned": True}]
     assert sel["after"]["targetOwned"] is False and sel["after"]["prereq"] == [{"raceId": 5264, "owned": True}]
+    assert sel["claimOk"] is True and sel["claimVerified"] is True
+    assert sel["evolutionRequired"] is True and sel["evolutionPending"] is True
+    assert sel["nextAction"]["type"] == "evolve" and sel["nextAction"]["targetRace"] == 7006
+    assert sel["nextAction"]["prereqRaces"] == [5264] and sel["nextAction"]["evi"] == 769
+    assert "1022_1" not in [c["cmd"] for c in r["calls"]]
+    summary = mod.summarize(out)
+    q = summary["activities"]["qjfk"]
+    assert q["gained"] == [4] and q["remaining"] == 0 and q["needsSelect"] == []
+    assert q["claimed"] == [4] and q["needsEvolution"] is True
+    assert q["nextAction"]["command"] == "aoqi-pet-evo.py"
+    assert summary["hasPendingAction"] is True
+    assert [a for a in summary["needsAction"] if a["activity"] == "qjfk"][0]["type"] == "needsEvolution"
     assert r["raw"]["b104"]["oo"] is True
     # PetOpen：缺少进化前置时禁止写请求
     state_bad = _qjfk_petpool_mock_state(4, [{"raceId": 6547, "id": 12, "bag": "vip"}], 104, 6)
@@ -1509,8 +1604,85 @@ def test_qjfk_petpool_js_mock_flow():
     assert gsel["verified"] is True and gsel["poolKind"] == "PetGain" and gsel["poolIndex"] == 41
     assert gsel["before"]["prereq"] == [] and gsel["after"]["targetOwned"] is True
     assert gsel["payload"] == {"ci": gsel["payload"]["ci"], "ch": 41, "bi": 101, "ai": 5920}
+    assert gsel["evolutionRequired"] is False and gsel["evolutionPending"] is False
     assert gr["raw"]["b101"]["oo"] is True
+    gsum = mod.summarize(gr["out"])
+    assert gsum["activities"]["qjfk"]["remaining"] == 0 and gsum["activities"]["qjfk"]["needsSelect"] == []
+    assert gsum["hasPendingAction"] is False and gsum["needsAction"] == []
     print("  ok  年费团队送豪礼 PetPool 精灵自选领取、前置校验与写后回读（Node mock）")
+
+
+def test_qjfk_petopen_evolve_js_mock_flow():
+    mod = load_mod()
+    open("/tmp/aoqi-test-select-task.json", "w").write("{}")
+    calls = []
+    old_run = mod.subprocess.run
+
+    class R:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return R()
+
+    mod.subprocess.run = fake_run
+    try:
+        cfg = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 4, 0,
+            "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    js = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg)
+    # PetOpen + --qjfk-evolve：前置在仓库，先取回背包再 1022_1 进化并回读目标
+    state = _qjfk_petpool_mock_state(
+        4, [{"raceId": 5264, "id": 11, "name": "[神运]造灵王者·以撒", "level": 120, "bag": "vip"}],
+        104, 6,
+    )
+    state["expect"]["evolve"] = {"pi": 11, "ri": 7006, "evi": 769, "ch": 1}
+    r = _run_qjfk_material_js_with_mock(js, state)
+    out = r["out"]
+    assert out["ok"] is True and out["applied"] is True, out
+    act = out["activities"]["qjfk"]
+    assert act["ok"] is True and act["failed"] is None and act["claimed"] == [4], act
+    sel = act["select"]
+    assert sel["claimOk"] is True and sel["claimVerified"] is True and sel["verified"] is True
+    assert sel["evolutionRequired"] is True and sel["evolutionPending"] is False
+    assert sel["nextAction"] is None and sel["evolution"]["ok"] is True
+    assert sel["evolution"]["evi"] == 769 and sel["evolution"]["move"]["ok"] is True
+    assert sel["after"]["targetOwned"] is True and sel["after"]["prereq"] == [{"raceId": 5264, "owned": False}]
+    cmds = [c["cmd"] for c in r["calls"]]
+    assert cmds.count("1019_1") == 1 and cmds.count("1022_1") == 1
+    evo_call = [c for c in r["calls"] if c["cmd"] == "1022_1"][0]["payload"]
+    assert evo_call["pi"] == 11 and evo_call["ri"] == 7006 and evo_call["evi"] == 769 and evo_call["ch"] == 1
+    assert [p for p in r["out"]["activities"]["qjfk"]["select"].get("evolution", {}).get("errors", [])] == []
+    summary = mod.summarize(out)
+    q = summary["activities"]["qjfk"]
+    assert q["gained"] == [4] and q["remaining"] == 0 and q["needsSelect"] == []
+    assert q["needsEvolution"] is False and q["nextAction"] is None
+    assert summary["hasPendingAction"] is False and summary["needsAction"] == []
+    # PetOpen + --qjfk-evolve：进化接口失败时保留“活动已领取”，汇总不误报未领但标记待进化
+    state_fail = _qjfk_petpool_mock_state(
+        4, [{"raceId": 5264, "id": 11, "name": "[神运]造灵王者·以撒", "level": 120, "bag": "pack"}],
+        104, 6,
+    )
+    state_fail["expect"]["evolve"] = {"pi": 11, "ri": 7006, "evi": 769, "ch": 1}
+    state_fail["expect"]["evolveFail"] = True
+    rf = _run_qjfk_material_js_with_mock(js, state_fail)
+    outf = rf["out"]
+    actf = outf["activities"]["qjfk"]
+    self_ = actf["select"]
+    assert outf["ok"] is False and actf["ok"] is False and actf["claimed"] == [4], actf
+    assert self_["claimOk"] is True and self_["claimVerified"] is True
+    assert self_["ok"] is False and self_["verified"] is False and self_["evolutionPending"] is True
+    assert "活动已领取" in self_["error"] and "1022_1" in self_["error"]
+    assert self_["evolution"]["ok"] is False
+    qf = mod.summarize(outf)["activities"]["qjfk"]
+    assert qf["gained"] == [4] and qf["remaining"] == 0 and qf["needsSelect"] == []
+    assert qf["claimed"] == [4]
+    print("  ok  年费团队送豪礼 PetOpen 领取后同会话进化、失败保留领取状态与汇总（Node mock）")
 
 
 def main():
@@ -1529,6 +1701,7 @@ def main():
     test_yp_preview_js_mock_flow()
     test_qjfk_material_js_mock_flow()
     test_qjfk_petpool_js_mock_flow()
+    test_qjfk_petopen_evolve_js_mock_flow()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")
 

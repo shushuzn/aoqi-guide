@@ -121,6 +121,9 @@ def test_claim_apply_and_activity_call_refresh_before_write():
     assert "领取前拥有精灵刷新失败，未发送任何写请求" in apply_src
     assert "read_and_refresh_owned" in act_src
     assert "needs_owned_refresh_before_apply" in act_src
+    assert "aoqi-activity postwrite" in act_src and "ownedRefreshAfter" in act_src
+    evo_src = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
+    assert "aoqi-pet-evo postwrite" in evo_src and "ownedRefreshAfter" in evo_src
     mod = load_mod("aoqi-activity.py", "aoqi_activity_refresh_gate_test")
     assert mod.needs_owned_refresh_before_apply(["reback-login"], {"choice": "x"}, None) is True
     assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"choice": "x", "rewardType": "Strengthen"}) is True
