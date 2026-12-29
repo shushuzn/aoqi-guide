@@ -19,6 +19,10 @@
   无头模式未指定 `--chromium` 时按 `AOQI_CHROMIUM` → `/usr/local/bin/chromium` → 系统 Chromium 回退，启用 SwiftShader 并预检 WebGL，
   等待 `SocketClient._socketServerClient` 连接就绪后才查询接口；CDP 页面加载卡住时会检查 WebGL 是否可用并区分连接未建立状态。
 
+## 未包装接口处理
+
+账号操作发现目标活动、商品或写接口尚无仓库标准包装时，不得用 `aoqi-api.py eval`、临时脚本、手动协议调用或 GUI 点击绕过包装发送写请求；应自行判断并直接补齐所必需的最小标准包装（脚本、离线测试、索引与文档，按需更新 `Makefile` 与 `CHANGELOG`），无需等待用户另行确认或单独下达改进命令。补齐后运行 `make check`，有 diff 必须提交并推送 `origin/main`，再按原账号操作命令的写入门禁继续（需要用户确认原话的写操作仍以原命令为准）。不得借补齐包装之名顺手改动无关接口或攻略内容。
+
 ## 账号操作门禁（点击前必做）
 
 任何账号 GUI / 写操作前，把用户原话要点写成任务契约 `/tmp/aoqi-task.json`（仓库外），先通过门禁：
