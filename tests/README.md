@@ -31,7 +31,8 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
-| `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序、候选分类、图鉴多形态解析与 id 排除、缺字段中性评分、前置状态汇总/筛选、前置链与统一拥有统计 |
+| `tests/test_aoqi_challenge_bridge.py` | 挑战→培养只读桥接：状态/面板新鲜度门禁、确认状态区分、战报瓶颈与只读动作、候选/CLI 组装与仓库外输出拒绝 |
+| `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序、候选分类、图鉴多形态解析与 id 排除、缺字段中性评分、前置状态汇总/筛选、前置链与统一拥有统计、桥接结果合并与 `nextAction` 细化 |
 | `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
 | `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
 | `tests/test_aoqi_contract.py` | 契约兽绑定/解绑接口包装：`2_1_23` 契约信息、金币费用与材料前置、阻断条件、写后回读与前置失败即停 |
@@ -52,7 +53,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、官方攻略只读入口、PetOpen evoType=3 可直接新获得标签、离线阵容候选与直接单次失败自动回退 |
 | `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
 | `tests/test_aoqi_newbietraining_fallback_cli.py` | 逐梦之途回退日志观测、关卡草稿与 CLI 门禁/缺失模型拦截 |
-| `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停 |
+| `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停、无解/确认失败输出只读培养计划 |
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
 | `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验 |
 | `tests/test_aoqi_pet_dict.py` | 精灵图鉴获得方式只读查询、入口活动在线核验与 PetOpen 语义 |
@@ -73,7 +74,7 @@ python3 tests/test_sim_models_a.py
 | --- | --- |
 | `tests/test_aoqi_cultivate.py` | 等级、经验池、经验转换、金币天赋目标值、天赋双星与共享 Chromium helper 复用 |
 | `tests/test_aoqi_cultivate_equipment.py` | 装备装配/升星/突破与吸收预览 |
-| `tests/test_aoqi_cultivate_pareto.py` | 培养状态帕累托前沿、源兽星级与元魂等级缺口、星轮突破预览与候选过滤 |
+| `tests/test_aoqi_cultivate_pareto.py` | 培养状态帕累托前沿、源兽星级与元魂等级缺口、星轮突破预览与候选过滤、挑战目标加权与目标前沿排序 |
 | `tests/test_aoqi_cultivate_pareto_auto.py` | 自动培养短批次、进度、金币天赋默认目标 900、回退/持平止损、确定性项优先、源兽升星/星轮突破与检查点 |
 | `tests/test_aoqi_cultivate_source.py` | 源兽、徽章、专精培养接口 |
 | `tests/test_aoqi_cultivate_stargod.py` | 星神槽/穿戴与星轮点亮/闪耀/突破 |

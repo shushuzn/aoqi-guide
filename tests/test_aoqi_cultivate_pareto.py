@@ -382,6 +382,32 @@ def test_official_graph_keeps_parallel_lingchu_branches():
 
 
 
+def test_challenge_goal_weighting():
+    mod = load_mod()
+    state = sample_state()
+    default = mod.analyze(state)
+    assert default["recommendation"]["petId"] == 1
+    weighted = mod.analyze(state, goal_pet_ids=[2])
+    assert weighted["challengeGoalWeighted"] is True
+    assert weighted["goalPetIds"] == [2]
+    assert weighted["goalMatchedPetIds"] == [2]
+    assert weighted["recommendation"]["petId"] == 2
+    assert weighted["priorityFrontier"][0]["petId"] == 2
+    recs = {r["petId"]: r for r in weighted["allRecords"]}
+    assert recs[2]["challengeGoal"] is True and recs[1]["challengeGoal"] is False
+    assert all(a["challengeRelevance"] == 2 for a in recs[2]["priorityActions"])
+    assert all(a["challengeRelevance"] == 0 for a in recs[1]["priorityActions"])
+
+    with tempfile.TemporaryDirectory() as tmp:
+        goal_path = os.path.join(tmp, "bridge.json")
+        with open(goal_path, "w", encoding="utf-8") as fh:
+            json.dump({"schema": "aoqi-challenge-bridge/1",
+                       "lineupPets": [{"petId": 2, "name": "目标"}]}, fh)
+        assert mod.extract_goal_pet_ids(goal_path) == [2]
+        assert mod.extract_goal_pet_ids(None, "1, 2,bad") == [1, 2]
+    print("  ok  挑战目标加权：仅目标模式标记 challengeGoal/challengeRelevance 并优先目标推荐")
+
+
 def test_state_freshness_gate_and_cli_override():
     mod = load_mod()
     fresh = mod.state_freshness({"collectedAt": "2026-01-01T00:00:00Z"}, 30,
@@ -421,6 +447,7 @@ def main():
     test_lineage_allows_only_shenyun_and_parallel_forms()
     test_duplicate_instance_policy()
     test_official_graph_keeps_parallel_lingchu_branches()
+    test_challenge_goal_weighting()
     test_state_freshness_gate_and_cli_override()
     print("全部通过 ✓")
 

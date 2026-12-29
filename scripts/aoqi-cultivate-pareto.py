@@ -1000,8 +1000,49 @@ def state_freshness(state: dict, max_age_minutes: float = 30,
     return out
 
 
+def extract_goal_pet_ids(goal_file: str | None = None,
+                         goal_pet_ids_arg: str | list | None = None) -> list[int]:
+    """从桥接输出 JSON 或逗号列表提取目标精灵实例 petId。"""
+    ids: list[int] = []
+
+    def add(raw) -> None:
+        if isinstance(raw, (list, tuple, set)):
+            for item in raw:
+                add(item)
+            return
+        if isinstance(raw, str):
+            for part in raw.split(","):
+                n = _int(part.strip())
+                if n > 0 and n not in ids:
+                    ids.append(n)
+            return
+        n = _int(raw)
+        if n > 0 and n not in ids:
+            ids.append(n)
+
+    add(goal_pet_ids_arg)
+    if goal_file:
+        with open(os.path.abspath(goal_file), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, list):
+            add(data)
+        elif isinstance(data, dict):
+            for key in ("petIds", "goalPetIds"):
+                add(data.get(key))
+            for bucket in ("lineupPets", "bottlenecks", "goalPets"):
+                items = data.get(bucket)
+                if isinstance(items, list):
+                    for item in items:
+                        if isinstance(item, dict):
+                            add(item.get("petId"))
+            if isinstance(data.get("target"), dict):
+                add(data["target"].get("petId"))
+    return ids
+
+
 def analyze(state: dict, era_priority: str = "latest", graph: dict | None = None,
-            instance_policy: str = "best") -> dict:
+            instance_policy: str = "best",
+            goal_pet_ids: list[int] | None = None) -> dict:
     pets = state.get("pets") or []
     catalog = state.get("stargodCatalog")
     balances = state.get("balances")
@@ -1023,8 +1064,29 @@ def analyze(state: dict, era_priority: str = "latest", graph: dict | None = None
         if rec.get("eligible") and not rec["onFrontier"]:
             rec["status"] = "dominated"
             rec["statusReason"] = "在帕累托目标向量上被其他候选支配"
+    goal_ids = sorted({_int(x) for x in (goal_pet_ids or []) if _int(x) > 0})
     priority_frontier = list(frontier)
+    goal_matched: list[int] = []
+    if goal_ids:
+        goal_set = set(goal_ids)
+        for rec in records:
+            is_goal = rec["petId"] in goal_set
+            rec["challengeGoal"] = is_goal
+            if is_goal:
+                goal_matched.append(rec["petId"])
+            for act in rec.get("priorityActions") or []:
+                act["challengeGoal"] = is_goal
+                act["challengeRelevance"] = 2 if is_goal else 0
+        goal_matched.sort()
+        priority_frontier = sorted(frontier, key=lambda r: (
+            0 if r.get("challengeGoal") else 1,
+            -r["objectives"]["current_power"],
+            -r["objectives"]["power_gap"],
+            -r["objectives"]["subsystem_gap"],
+            r["petId"],
+        ))
     recommendation = priority_frontier[0] if priority_frontier else None
+    goal_frontier_ids = sorted(r["petId"] for r in priority_frontier if r.get("challengeGoal"))
     era_summary = build_era_summary(records, frontier, latest_era)
     obsolete_eras = [e["era"] for e in era_summary if e["obsolete"]]
     excluded_by_reason = lineage_info.get("excludedByReason") or {}
@@ -1055,6 +1117,10 @@ def analyze(state: dict, era_priority: str = "latest", graph: dict | None = None
         "frontier": frontier,
         "priorityFrontier": priority_frontier,
         "recommendation": recommendation,
+        "challengeGoalWeighted": bool(goal_ids),
+        "goalPetIds": goal_ids,
+        "goalMatchedPetIds": goal_matched,
+        "goalFrontierPetIds": goal_frontier_ids,
         "lineages": build_lineages(records, graph),
         "crossEraSameBase": cross_era_same_base(records, latest_era),
         "allRecords": sort_records(records),
@@ -1073,9 +1139,18 @@ def main(argv: list[str] | None = None) -> int:
                     help="培养状态缓存有效期（分钟，默认 30）；过期时拒绝计算并提示重扫")
     ap.add_argument("--allow-stale", action="store_true",
                     help="显式允许使用已过期的培养状态缓存")
+    ap.add_argument("--goal-file", default=None,
+                    help="挑战桥接结果 JSON（提取 lineupPets/bottlenecks 的 petId 做目标加权；只读）")
+    ap.add_argument("--goal-pet-ids", default="",
+                    help="挑战目标精灵实例 petId，逗号分隔（与 --goal-file 合并）")
     args = ap.parse_args(argv)
     with open(os.path.abspath(args.state), "r", encoding="utf-8") as fh:
         state = json.load(fh)
+    try:
+        goal_ids = extract_goal_pet_ids(args.goal_file, args.goal_pet_ids)
+    except (OSError, ValueError) as exc:
+        print(f"错误：无法读取目标文件：{exc}", file=sys.stderr)
+        return 2
     if not args.allow_stale:
         fresh = state_freshness(state, args.max_state_age_minutes)
         if fresh["stale"]:
@@ -1086,7 +1161,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
     result = analyze(state, era_priority=args.era_priority,
-                     instance_policy=args.instance_policy)
+                     instance_policy=args.instance_policy,
+                     goal_pet_ids=goal_ids)
     try:
         out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
     except ValueError as exc:
@@ -1099,6 +1175,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"帕累托前沿 {result['frontierCount']} 只，推荐：{rec['name']}（id={rec['petId']}，战力={rec['objectives']['current_power']}）")
     else:
         print("没有可评估的精灵")
+    if goal_ids:
+        print(f"挑战目标加权：目标 {len(goal_ids)} 只，匹配 {len(result.get('goalMatchedPetIds') or [])} 只，"
+              f"目标前沿 {len(result.get('goalFrontierPetIds') or [])} 只（仅作目标优先级提示，不改写通用前沿结论）")
     print(f"结果：{out_path}")
     return 0
 

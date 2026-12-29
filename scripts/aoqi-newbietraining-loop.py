@@ -38,6 +38,7 @@ DEFAULT_OUT_DIR = os.path.join(os.path.dirname(REPO), "aoqi-challenge-loop")
 DEFAULT_POOL = os.path.join(os.path.dirname(REPO), "aoqi-own-pool-pack-maxed.json")
 DEFAULT_PANELS = os.path.join(os.path.dirname(REPO), "aoqi-own-panels.json")
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
+DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json")
 DEFAULT_PROFILE = os.path.dirname(REPO) + "/aoqi-sim-profile"
 
 
@@ -61,6 +62,16 @@ def load_strategy_module():
     spec = importlib.util.spec_from_file_location("aoqi_challenge_strategies_loop", path)
     if spec is None or spec.loader is None:
         raise SystemExit(f"无法加载官方攻略模块：{path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_bridge_module():
+    path = os.path.join(HERE, "aoqi-challenge-bridge.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_bridge_loop", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"无法加载挑战-培养桥接模块：{path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -438,6 +449,94 @@ def choose_solve_candidate(solve_doc: dict) -> list[tuple[int, str]]:
     return []
 
 
+def extract_lineup_sids_from_file(path: str | None) -> list[list]:
+    if not path or not os.path.exists(path):
+        return []
+    try:
+        doc = read_json(path)
+    except (OSError, ValueError):
+        return []
+    raw = None
+    if isinstance(doc, list):
+        raw = doc
+    elif isinstance(doc, dict):
+        if isinstance(doc.get("state"), list):
+            raw = doc["state"]
+        else:
+            for value in doc.values():
+                if isinstance(value, list) and value:
+                    raw = value
+                    break
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            out.append([int(item[0]), str(item[1])])
+    return sorted(out, key=lambda x: (x[0], x[1]))
+
+
+def battle_report_from_br(br: dict | None) -> dict | None:
+    if not isinstance(br, dict):
+        return None
+    try:
+        path = os.path.join(HERE, "aoqi-challenge.py")
+        spec = importlib.util.spec_from_file_location("aoqi_challenge_for_bridge", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.build_battle_report(br)
+    except Exception:
+        return None
+
+
+def write_cultivation_plan(out_dir: str, args: argparse.Namespace, *, reason: str,
+                           stage_path: str | None = None, solve_doc: dict | None = None,
+                           confirm_doc: dict | None = None, lineup_sids: list | None = None,
+                           battle_report: dict | None = None,
+                           resolved_pair=None, state_path: str | None = None) -> tuple[str, dict]:
+    """在失败/无解节点生成只读 cultivation-plan.json，不发送任何培养或挑战写请求。"""
+    plan_path = os.path.join(out_dir, "cultivation-plan.json")
+    state_file = state_path or getattr(args, "state_file", None) or DEFAULT_STATE
+    try:
+        bridge = load_bridge_module()
+        state = read_json(state_file) if state_file and os.path.exists(state_file) else {
+            "collectedAt": None, "pets": []}
+        stage = read_json(stage_path) if stage_path and os.path.exists(stage_path) else None
+        lineup_pet_ids: list[int] = []
+        if lineup_sids:
+            try:
+                mapped, _ = map_sids_to_pet_ids(
+                    [(int(c), str(s)) for c, s in lineup_sids],
+                    args.owned_file, os.path.join(SIM_DIR, "models"),
+                    summon_pair=resolved_pair,
+                )
+                lineup_pet_ids = sorted({int(pid) for _, pid in mapped if int(pid) > 0})
+            except Exception:
+                lineup_pet_ids = []
+        plan = bridge.build_plan(
+            state=state, stage=stage, stage_path=stage_path,
+            stage_id=str(stage.get("id")) if isinstance(stage, dict) else None,
+            solve_doc=solve_doc, confirm_doc=confirm_doc, battle_report=battle_report,
+            lineup_sids=lineup_sids, goal_pet_ids=lineup_pet_ids,
+            state_path=state_file if state_file and os.path.exists(state_file) else None,
+            panel_file=getattr(args, "panel_file", None),
+            pool_file=getattr(args, "pool_file", None),
+            source_reason=reason,
+        )
+        plan["ok"] = True
+        plan["trigger"] = reason
+    except Exception as exc:
+        plan = {
+            "schema": "aoqi-challenge-bridge/1",
+            "ok": False,
+            "readOnly": True,
+            "trigger": reason,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+    write_json(plan_path, plan)
+    return plan_path, plan
+
+
 def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
     started = time.time()
     out_dir = assert_outside_repo(args.out_dir, "--out-dir")
@@ -480,7 +579,14 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
     if not os.path.exists(args.pool_file):
         return finish(1, "missing-pool", f"找不到候选池 {args.pool_file}")
     if not os.path.exists(args.panel_file):
-        return finish(1, "missing-panel", f"找不到面板文件 {args.panel_file}")
+        plan_sids = extract_lineup_sids_from_file(lineup_path)
+        plan_path, plan = write_cultivation_plan(
+            out_dir, args, reason="missing-panel", stage_path=stage_path,
+            lineup_sids=plan_sids)
+        step("cultivation-plan", f"已生成只读培养计划（缺面板）：{plan_path}")
+        return finish(1, "missing-panel", f"找不到面板文件 {args.panel_file}",
+                      cultivationPlanPath=plan_path,
+                      cultivationPlanStatus=plan.get("confirmStatus") if plan.get("ok") else "error")
     if not os.path.exists(args.owned_file):
         return finish(1, "missing-owned", f"找不到拥有快照 {args.owned_file}")
 
@@ -511,6 +617,7 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
     same_lineup_key = None
     strategy_checked_stage = None
     max_same_lineup_tries = max(1, int(getattr(args, "same_lineup_tries", 10) or 10))
+    last_battle_report = None
 
     try:
         with client:
@@ -629,6 +736,7 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                     else:
                         result_doc["enemyTeamError"] = "敌方队伍查询失败"
                 write_json(result_path, result_doc)
+                last_battle_report = battle_report_from_br(br)
                 step("battle-lost", f"第 {attempt} 次挑战失败（battleId={br.get('bi')}，耗时 {val.get('elapsedSec')}s），"
                                     f"同阵已刷 {same_lineup_losses}/{max_same_lineup_tries} 次，优先读取官方攻略")
 
@@ -778,17 +886,37 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                                       solveResult=res)
                     solve_doc = read_json(solve_path)
                     if not solve_doc.get("solution_found"):
+                        plan_sids = extract_lineup_sids_from_file(lineup_path) or choose_solve_candidate(solve_doc)
+                        plan_path, plan = write_cultivation_plan(
+                            out_dir, args, reason="no-solution-found", stage_path=stage_path,
+                            solve_doc=solve_doc, lineup_sids=plan_sids,
+                            battle_report=last_battle_report, resolved_pair=resolved_pair)
+                        step("cultivation-plan", f"已生成只读培养计划：{plan_path}"
+                             f"（confirmStatus={plan.get('confirmStatus') if plan.get('ok') else 'error'}，"
+                             f"actions={plan.get('recommendedActionCount', 0) if plan.get('ok') else 0}）")
                         return finish(2, "no-solution-found",
                                       f"未找到可行解：{solve_doc.get('verdict_note') or solve_doc.get('verdict')}",
-                                      solvePath=solve_path)
+                                      solvePath=solve_path, cultivationPlanPath=plan_path,
+                                      cultivationPlanStatus=plan.get("confirmStatus") if plan.get("ok") else "error")
                     write_json(cache_meta_path, {"key": key, "out": solve_path})
                     step("solve", f"求解完成：{solve_doc.get('verdict')}（{res['elapsedSec']}s，结果 {solve_path}）")
                 if not solve_doc.get("solution_found"):
+                    plan_sids = extract_lineup_sids_from_file(lineup_path) or choose_solve_candidate(solve_doc)
+                    plan_path, plan = write_cultivation_plan(
+                        out_dir, args, reason="no-solution-found", stage_path=stage_path,
+                        solve_doc=solve_doc, lineup_sids=plan_sids,
+                        battle_report=last_battle_report, resolved_pair=resolved_pair)
+                    step("cultivation-plan", f"已生成只读培养计划：{plan_path}"
+                         f"（confirmStatus={plan.get('confirmStatus') if plan.get('ok') else 'error'}，"
+                         f"actions={plan.get('recommendedActionCount', 0) if plan.get('ok') else 0}）")
                     return finish(2, "no-solution-found",
-                                  solve_doc.get("verdict_note") or "未找到可行解", solvePath=solve_path)
+                                  solve_doc.get("verdict_note") or "未找到可行解", solvePath=solve_path,
+                                  cultivationPlanPath=plan_path,
+                                  cultivationPlanStatus=plan.get("confirmStatus") if plan.get("ok") else "error")
 
                 # --- 选候选阵容 → 刷新候选面板 → 多 seed 并行确认 ---
                 chosen = None
+                last_confirm_doc = None
                 candidates = solve_doc.get("results") or []
                 for idx, cand in enumerate(candidates[:max(1, int(args.top_k))]):
                     raw_lineup = sorted((int(x[0]), str(x[1])) for x in (cand.get("state") or []))
@@ -819,6 +947,7 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                         conf_cmd += ["--summon-pair", f"{resolved_pair[0]}:{resolved_pair[1]}"]
                     cres = run_cmd(conf_cmd, timeout=args.confirm_timeout, cwd=SIM_DIR)
                     cdoc = read_json(confirm_out) if os.path.exists(confirm_out) else {}
+                    last_confirm_doc = cdoc
                     step("confirm", f"候选 {idx + 1} 多 seed 确认 rc={cres['returncode']}（{cres['elapsedSec']}s），"
                                     f"verdict={cdoc.get('verdict')}")
                     if cres["returncode"] == 0 and cdoc.get("verdict") == "confirmed":
@@ -831,7 +960,18 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                         }
                         break
                 if not chosen:
-                    return finish(2, "confirm-failed", "所有候选阵容均未通过多 seed 确认")
+                    plan_sids = extract_lineup_sids_from_file(lineup_path) or choose_solve_candidate(solve_doc)
+                    plan_path, plan = write_cultivation_plan(
+                        out_dir, args, reason="confirm-failed", stage_path=stage_path,
+                        solve_doc=solve_doc, confirm_doc=last_confirm_doc,
+                        lineup_sids=plan_sids, battle_report=last_battle_report,
+                        resolved_pair=resolved_pair)
+                    step("cultivation-plan", f"已生成只读培养计划：{plan_path}"
+                         f"（confirmStatus={plan.get('confirmStatus') if plan.get('ok') else 'error'}，"
+                         f"actions={plan.get('recommendedActionCount', 0) if plan.get('ok') else 0}）")
+                    return finish(2, "confirm-failed", "所有候选阵容均未通过多 seed 确认",
+                                  cultivationPlanPath=plan_path,
+                                  cultivationPlanStatus=plan.get("confirmStatus") if plan.get("ok") else "error")
 
                 lineup_path = os.path.join(work_dir, "chosen-lineup.json")
                 write_json(lineup_path, {str(ctx.get("stageId")): chosen["rawLineup"]})
@@ -858,6 +998,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--lineup-file", help="当前布阵 JSON（省略时由失败日志解析）")
     ap.add_argument("--pool-file", default=DEFAULT_POOL, help="背包已建模候选池 JSON")
     ap.add_argument("--owned-file", default=DEFAULT_OWNED, help="账号拥有快照 JSON")
+    ap.add_argument("--state-file", default=DEFAULT_STATE,
+                    help="账号培养状态 JSON（用于生成只读培养计划；缺省尝试仓库外默认快照）")
     ap.add_argument("--panel-file", default=DEFAULT_PANELS, help="己方实际面板 JSON")
     ap.add_argument("--stargod-file", default=os.path.join(DEFAULT_PROFILE, "stargods.json"))
     ap.add_argument("--astrolabe-file", default=os.path.join(DEFAULT_PROFILE, "astrolabe.json"))

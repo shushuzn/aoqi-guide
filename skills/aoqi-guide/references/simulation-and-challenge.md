@@ -111,4 +111,19 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
     逐只发送、相邻约 1 秒、任一失败立即停止不重试；不消耗钻石、不碰其它活动；无论成败都回读活动 `ho/hg`、背包与仓库，校验目标精灵入包且活动转为已获得，结果与账号数据只写仓库外。
 
 
+## 挑战 → 培养桥接（只读）
+
+- 新增 `scripts/aoqi-challenge-bridge.py`，输出 schema `aoqi-challenge-bridge/1` 到仓库外。输入账号培养状态 `--state`、可选 `--stage`/`--stage-file`、`--solve-file`、`--confirm-file`、
+  `--battle-report`、`--candidate-file`、`--goal-pet-ids`；按模型 sid 或官方索引同名把求解阵容映射到账号实例 `petId`，区分 `confirmStatus`（`needs_solve` / `needs_confirm` / `confirmed` /
+  `provisional` / `failed` / `no_solution_found` / `unmodeled_rule`）。
+- 输出 `target`、`lineupPets`、`bottlenecks`（结合培养缺口与战报 `diedEarly` / `zeroDamage` / `died` 等标记）、`recommendedActions`（复用 `aoqi-cultivate-pareto.analyze_pet` 的
+  `priorityScore / expectedPowerGain / estimatedCost / feasible`，命令均为只读预览、不带 `--apply`）与 `nextCommand`。培养状态过期时 `stateStale=true` 且不再生成动作，面板文件缺失/过期时
+  `panelFreshness.status=missing|stale`，两者都会给出刷新命令；`confirmed` 也只提示本地确认通过，不代表可跳过用户授权或指定入口。
+- `aoqi-challenge-candidates.py --bridge-file <bridge.json>` 按 `stageId` 合并 `cultivationBridge`：未确认/无解/临时确认等状态把候选 `nextAction` 细化为 `cultivate_for_stage`；规则未建模给
+  `add_stage_model`；只有 `confirmed` 给 `ready_to_challenge`；不传 `--bridge-file` 时行为不变。
+- `aoqi-newbietraining-loop.py` 在缺面板、求解无解/规则未建模、候选确认失败时写 `<out-dir>/cultivation-plan.json`，结果记录 `cultivationPlanPath` 与 `cultivation-plan` 进度步；计划只读，
+  不自动调用 `aoqi-cultivate.py --apply` 或任何账号写接口；`--state-file` 可指定培养状态快照，缺省尝试仓库外默认快照。
+- `aoqi-cultivate-pareto.py --goal-file <bridge.json>` 或 `--goal-pet-ids` 启用目标加权：从 `lineupPets` / `bottlenecks` 提取 `petId`，仅在目标模式给记录/动作标 `challengeGoal` 与
+  `challengeRelevance`（2=目标，0=非目标），`priorityFrontier` 把目标前沿排前；输出 `challengeGoalWeighted` / `goalPetIds` / `goalMatchedPetIds` / `goalFrontierPetIds`，不改写通用前沿集合与结论。
+
 - 逐梦之途失败后的本地模拟回退、单命令闭环与战报回放门禁见 [逐梦之途挑战参考](newbietraining-challenge.md)。

@@ -39,6 +39,7 @@ test:
 		tests/test_aoqi_challenge.py \
 		tests/test_aoqi_challenge_strategies.py \
 		tests/test_aoqi_challenge_candidates.py \
+		tests/test_aoqi_challenge_bridge.py \
 		tests/test_challenge_picker.py \
 		tests/test_aoqi_claim_check.py \
 		tests/test_aoqi_pet_dict.py \

@@ -805,6 +805,57 @@ def score_candidate(candidate: dict[str, Any], owned_stats: dict[str, Any]) -> d
     }
 
 
+def load_bridge_index(path: str | None) -> dict[str, dict[str, Any]]:
+    """读取一个或多个 aoqi-challenge-bridge/1 结果，按 stageId 建索引。"""
+    if not path:
+        return {}
+    data = read_json(path)
+    entries: list[dict[str, Any]] = []
+    if isinstance(data, dict) and data.get("schema") == "aoqi-challenge-bridge/1":
+        entries = [data]
+    elif isinstance(data, list):
+        entries = [x for x in data if isinstance(x, dict)]
+    elif isinstance(data, dict):
+        for key in ("bridges", "results", "plans"):
+            if isinstance(data.get(key), list):
+                entries.extend(x for x in data[key] if isinstance(x, dict))
+        if not entries and isinstance(data.get("byStage"), dict):
+            for stage_id, item in data["byStage"].items():
+                if isinstance(item, dict):
+                    entries.append({**item, "stageId": item.get("stageId") or stage_id})
+    index: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        target = entry.get("target") if isinstance(entry.get("target"), dict) else {}
+        stage = entry.get("stage") if isinstance(entry.get("stage"), dict) else {}
+        stage_id = str(entry.get("stageId") or target.get("stageId") or stage.get("id") or "").strip()
+        if not stage_id:
+            continue
+        actions = entry.get("recommendedActions") if isinstance(entry.get("recommendedActions"), list) else []
+        top = actions[0] if actions and isinstance(actions[0], dict) else None
+        bottlenecks = entry.get("bottlenecks") if isinstance(entry.get("bottlenecks"), list) else []
+        index[stage_id] = {
+            "stageId": stage_id,
+            "confirmStatus": entry.get("confirmStatus"),
+            "solveVerdict": entry.get("solveVerdict"),
+            "lineupPetCount": len(entry.get("lineupPets") or []),
+            "bottleneckPets": [
+                {"petId": b.get("petId"), "name": b.get("name"), "severity": b.get("severity")}
+                for b in bottlenecks[:5] if isinstance(b, dict)
+            ],
+            "recommendedActionCount": len(actions),
+            "topAction": ({
+                "petId": top.get("petId"), "name": top.get("name"), "op": top.get("op"),
+                "command": top.get("command"), "priorityScore": top.get("priorityScore"),
+                "expectedPowerGain": top.get("expectedPowerGain"),
+            } if top else None),
+            "nextCommand": entry.get("nextCommand") if isinstance(entry.get("nextCommand"), dict) else {},
+            "stateStale": bool(entry.get("stateStale")),
+            "battleReportApplied": bool(entry.get("battleReportApplied")),
+            "readOnly": entry.get("readOnly", True),
+        }
+    return index
+
+
 def next_action(candidate: dict[str, Any]) -> tuple[str, str]:
     """按候选状态给出下一步只读动作代码与中文提示。"""
     acq = candidate.get("acquisitionType")
@@ -820,6 +871,28 @@ def next_action(candidate: dict[str, Any]) -> tuple[str, str]:
         prefix = "前置形态已拥有；" if prereq_met is True else "前置形态待核对；"
     if acq == "direct_claim":
         return "claim_check", "用 scripts/aoqi-claim-check.py 只读核验活动当前是否可领取；离线图鉴记录不等于现在能领。"
+    bridge = candidate.get("cultivationBridge") if isinstance(candidate.get("cultivationBridge"), dict) else None
+    if bridge:
+        status = str(bridge.get("confirmStatus") or "")
+        if status == "confirmed":
+            return "ready_to_challenge", (
+                f"{prefix}本地确认已通过（{bridge.get('stageId')}）；仍需用户明确授权并从指定入口进入挑战。")
+        if status in ("no_solution_found", "failed", "provisional", "unmodeled_rule",
+                      "missing_panel", "missing_model", "needs_refresh", "needs_confirm", "stale_state"):
+            top = bridge.get("topAction") if isinstance(bridge.get("topAction"), dict) else {}
+            cmd = str(top.get("command") or "").strip()
+            if cmd:
+                return "cultivate_for_stage", (
+                    f"{prefix}本地确认未通过（{status}）；先按桥接计划培养目标精灵：{cmd}"
+                    "（只读预览命令，写操作需用户单独明确授权），完成后重跑本地求解/确认。")
+            hint = (bridge.get("nextCommand") or {}).get("hint") if isinstance(bridge.get("nextCommand"), dict) else ""
+            if status in ("no_solution_found", "failed", "provisional"):
+                return "cultivate_for_stage", (
+                    f"{prefix}本地确认未通过（{status}）；{hint or '先补齐瓶颈精灵培养或刷新状态/面板后重跑确认。'}")
+            if status == "unmodeled_rule":
+                return "add_stage_model", f"{prefix}关卡规则模型不完整；先补齐官方规则建模再做本地确认。"
+            if status in ("missing_panel", "needs_refresh", "stale_state"):
+                return "refresh_state", f"{prefix}{hint or '先刷新账号状态或面板画像。'}"
     if candidate.get("canLocalConfirm"):
         return "solve_confirm", f"{prefix}本地已有该关卡模型，可先做本地求解/确认预览，再决定是否进游戏挑战。"
     if candidate.get("modeled"):
@@ -851,7 +924,8 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
                      evo_index: dict[str, dict[str, Any]] | None = None,
                      stats_scope: str = "modern",
                      index_rows: list[dict[str, Any]] | None = None,
-                     prereq_filter: str = "all") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                     prereq_filter: str = "all",
+                     bridge_index: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if prereq_filter not in PREREQ_FILTERS:
         raise ValueError(f"未知前置筛选：{prereq_filter}（可选 {', '.join(PREREQ_FILTERS)}）")
     pets = state.get("pets") if isinstance(state, dict) else state
@@ -1041,6 +1115,11 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
             thumb = str(details.get("thumb") or "").strip()
             if thumb:
                 candidate["thumb"] = thumb
+            if bridge_index:
+                for stage_id in stages:
+                    if stage_id in bridge_index:
+                        candidate["cultivationBridge"] = bridge_index[stage_id]
+                        break
             candidate.update(score_candidate(candidate, owned_stats))
             if acquisition_type in EVOLUTION_TYPES:
                 prereq = evaluate_prereq(canonical_name, evo_index, owned_names_norm, owned_race_ids)
@@ -1102,6 +1181,7 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
         "prereqSummary": prereq_summary,
         "prereqFilter": prereq_filter,
         "candidateCount": len(candidates),
+        "bridgeAppliedCount": sum(1 for c in candidates if c.get("cultivationBridge")),
     }
     return candidates, summary
 
@@ -1136,6 +1216,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--prereq-filter", choices=PREREQ_FILTERS, default="all",
                     help="前置筛选：all 全部（默认）/ met 前置已满足 / actionable 前置可补 / blocked 前置已断 / check 前置待核对")
     ap.add_argument("--top", type=int, default=10, help="控制台显示前 N 名（默认 10）")
+    ap.add_argument("--bridge-file", default=None,
+                    help="aoqi-challenge-bridge.py 输出 JSON；按 stageId 合并 cultivationBridge 并细化 nextAction")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"结构化结果输出（仓库外，默认 {DEFAULT_OUT}）")
     return ap
 
@@ -1150,6 +1232,7 @@ def main(argv: list[str] | None = None) -> int:
         modeled = load_modeled_ids(args.modeled_file)
         evo_index = load_evo_config(args.evo_config_file)
         stage_targets = load_stage_targets(args.stages_dir)
+        bridge_index = load_bridge_index(args.bridge_file)
         index_path = os.path.join(os.path.dirname(os.path.abspath(args.docs_dir)), "spirits-index.json")
         index_rows = load_spirits_index(index_path)
         era_arg = str(args.eras or "").strip()
@@ -1180,7 +1263,7 @@ def main(argv: list[str] | None = None) -> int:
             state, dictionary, docs, modeled, stage_targets, eras=eras,
             acquisition_types=acquisition_types, sort_by=args.sort,
             evo_index=evo_index, stats_scope=args.stats_scope, index_rows=index_rows,
-            prereq_filter=args.prereq_filter,
+            prereq_filter=args.prereq_filter, bridge_index=bridge_index,
         )
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -1195,6 +1278,7 @@ def main(argv: list[str] | None = None) -> int:
             "docsDir": os.path.abspath(args.docs_dir),
             "modeledFile": os.path.abspath(args.modeled_file),
             "evoConfigFile": os.path.abspath(args.evo_config_file),
+            "bridgeFile": os.path.abspath(args.bridge_file) if args.bridge_file else None,
             "stagesDir": os.path.abspath(args.stages_dir),
             "eras": list(eras) if eras is not None else "all",
             "acquisitionTypes": list(acquisition_types) if acquisition_types is not None else list(ACQUISITION_TYPES),
@@ -1208,12 +1292,12 @@ def main(argv: list[str] | None = None) -> int:
         "scoringNote": "只读收益估计，不代表官方强度结论；requiresLiveCheck=true 表示入口在线状态需另行核对。",
         "top": candidates[:1],
         "recommendation": ({
-            key: candidates[0][key]
+            key: candidates[0].get(key)
             for key in ("name", "acquisitionType", "acquisitionLabel", "benefitScore",
                         "readinessScore", "priorityScore", "canLocalConfirm",
                         "requiresLiveCheck", "prereqKnown", "prereqNames", "prereqRaces",
                         "prereqMet", "prereqMissing", "prereqChain", "firstMissing",
-                        "chainTruncated", "nextAction", "nextActionHint")
+                        "chainTruncated", "cultivationBridge", "nextAction", "nextActionHint")
         } if candidates else None),
         "candidates": candidates,
     }

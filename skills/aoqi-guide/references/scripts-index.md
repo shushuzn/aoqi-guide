@@ -30,6 +30,7 @@
 | 精灵皮肤、皮肤切换、体验卡、皮肤购买/兑换、分享奖励 | `scripts/aoqi-petskin.py` | `tests/test_aoqi_petskin.py` |
 | 精灵领取、候选核验、进化、仓库取回、官方挑战攻略 | `scripts/aoqi-challenge-candidates.py`、`scripts/aoqi-claim-check.py`、`scripts/aoqi-claim-apply.py`、`scripts/aoqi-pet-evo.py` | `tests/test_aoqi_challenge_candidates.py`、`tests/test_aoqi_claim_check.py`、`tests/test_aoqi_claim_apply.py` |
 | 挑战选哪个、公开候选池、获取方式分类、统一拥有统计、本地评分一致 | `scripts/export_challenge_pool.py`、`docs/challenge-rank.js`、`docs/owned.js` | `tests/test_challenge_picker.py` |
+| 挑战瓶颈、失败培养计划、目标加权、桥接候选 | `scripts/aoqi-challenge-bridge.py`、`scripts/aoqi-cultivate-pareto.py`、`scripts/aoqi-newbietraining-loop.py` | `tests/test_aoqi_challenge_bridge.py`、`tests/test_aoqi_cultivate_pareto.py`、`tests/test_aoqi_newbietraining_loop.py` |
 | 账号扫描、缓存刷新、拥有精灵、操作门禁 | `scripts/aoqi-scan.py`、`scripts/aoqi-refresh.py`、`scripts/aoqi-preclaim-refresh.py`、`scripts/aoqi-op-guard.py` | `tests/test_aoqi_scan.py`、`tests/test_aoqi_refresh.py`、`tests/test_aoqi_preclaim_refresh.py`、`tests/test_aoqi_op_guard.py` |
 | 背包/仓库整理、模拟画像导出 | `scripts/aoqi-pet-organize.py`、`scripts/aoqi-sim-profile.py` | `tests/test_aoqi_pet_organize.py`、`tests/test_aoqi_sim_profile.py` |
 | 官方进化配置生成、已建模 id 导出 | `scripts/fetch_h5_evo_config.py`、`scripts/export_modeled.py` | `tests/test_fetch_h5_evo_config.py`、`tests/test_export_modeled.py` |
@@ -42,7 +43,8 @@
 | `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
 | `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；共享 `create_game_context/open_game_page`、`wait_aqlib_ready/launch_game_page`（Cookie/WebGL 预检与就绪超时）；资源加载与 WebGL 失败诊断；无头模式回退系统 Chromium、启用 SwiftShader 并校验 SocketClient 连接 | `tests/test_aoqi_api.py` |
 | `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取与回归兑换表核对；支持离线 JS/URL 复算，结果仓库外 | `tests/test_aoqi_activity_config.py` |
-| `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：分类评分，输出 `nextAction`/`recommendation`/`prereqChain`/`firstMissing`/`chainTruncated` 与 `prereqSummary`；官方进化配置名称 + raceId 双匹配前置（最多 16 层与节点状态，缺失降权）；`schema /2` 图鉴多形态候选（规范 id/名称/缩略图、按图鉴 id 排除已拥有、缺字段标图鉴未收录并中性评分）；支持 `--challenges-only`、`--sort benefit\|priority`、`--evo-config-file`、`--stats-scope modern\|all`、`--prereq-filter all\|met\|actionable\|blocked\|check` | `tests/test_aoqi_challenge_candidates.py` |
+| `scripts/aoqi-challenge-bridge.py` | 账号工具（只读） | 挑战→培养桥接：读取培养状态、可选求解/确认/战报/候选目标，按 sid/同名映射阵容实例，输出 `confirmStatus`、`lineupPets`、`bottlenecks`、只读 `recommendedActions`、`nextCommand` 与刷新命令；schema `aoqi-challenge-bridge/1`，状态/面板新鲜度校验，输出仓库外 | `tests/test_aoqi_challenge_bridge.py` |
+| `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：分类评分，输出 `nextAction`/`recommendation`/`prereqChain`/`firstMissing`/`chainTruncated` 与 `prereqSummary`；官方进化配置名称 + raceId 双匹配前置（最多 16 层与节点状态，缺失降权）；`--bridge-file` 按 `stageId` 合并 `cultivationBridge` 并把未确认/无解细化为 `cultivate_for_stage`、`confirmed` 才给 `ready_to_challenge`；`schema /2` 图鉴多形态候选（规范 id/名称/缩略图、按图鉴 id 排除已拥有、缺字段标图鉴未收录并中性评分）；支持 `--challenges-only`、`--sort benefit\|priority`、`--evo-config-file`、`--stats-scope modern\|all`、`--prereq-filter all\|met\|actionable\|blocked\|check` | `tests/test_aoqi_challenge_candidates.py` |
 | `scripts/aoqi-challenge-strategies.py` | 账号工具 | 官方通用挑战攻略 `1036_1` 只读解析与缺失精灵可获取判定；不发送 `1036_5/6/7` 写命令 | `tests/test_aoqi_challenge_strategies.py` |
 | `scripts/aoqi-challenge.py` | 账号工具 | 单次挑战闭环：`preview` 只读预览，`apply` 需计划指纹与用户确认原话，只发送一次、不重试；输出共享 `battleLogReport`（单精灵输出/承伤/死亡/复活/存活统计），`--battle-log-out` 拒绝仓库内/已有文件/与 `--out` 同路径 | `tests/test_aoqi_challenge.py` |
 | `scripts/aoqi-claim-apply.py` | 账号工具 | 活动精灵领取/进化 `1022_1` 包装：默认预览，`--apply` 需已批准活动列表与用户原话，逐只写入并回读；共用写响应分类、刷新助手与不确定写两态统计/告警，回读确认（`verifiedByReadback`），结果 JSON 原子写入（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_claim_apply.py` |
@@ -57,7 +59,7 @@
 | `scripts/aoqi-vipgift.py` | 账号工具 | VIP 周/月礼包查询与领取：校验月礼包条件，默认只读，逐项回读、失败即停 | `tests/test_aoqi_vipgift.py` |
 | `scripts/aoqi-petskin.py` | 账号工具 | 精灵皮肤查询/切换/试用/购买/兑换/分享：校验状态与余额材料，写后回读 | `tests/test_aoqi_petskin.py` |
 | `scripts/aoqi-cultivate-pareto-auto.py` | 账号工具 | 按帕累托前沿自动培养：短批次与检查点、同轮余额扣减、金币天赋默认目标 900 达到即停、阻断缓存与跨轮局部重扫 | `tests/test_aoqi_cultivate_pareto_auto.py` |
-| `scripts/aoqi-cultivate-pareto.py` | 账号工具 | 基于账号实际状态计算培养帕累托前沿与下一步只读预览；进化链过滤、实例去重、缺口预检与动作排序 | `tests/test_aoqi_cultivate_pareto.py` |
+| `scripts/aoqi-cultivate-pareto.py` | 账号工具 | 基于账号实际状态计算培养帕累托前沿与下一步只读预览；进化链过滤、实例去重、缺口预检与动作排序；支持 `--goal-file`/`--goal-pet-ids` 目标加权（`challengeGoal`/`challengeRelevance` 与目标前沿排序） | `tests/test_aoqi_cultivate_pareto.py` |
 | `scripts/aoqi-cultivate.py` | 账号工具 | 单只精灵接口培养（等级/天赋/星神/星轮/源兽/元魂/专精/装备）：默认只读预览，`--apply` 写入并回读 | `tests/test_aoqi_cultivate.py`、`tests/test_aoqi_cultivate_stargod.py`、`tests/test_aoqi_cultivate_source.py`、`tests/test_aoqi_cultivate_equipment.py` |
 | `scripts/aoqi-cultivation-scan.py` | 账号工具 | 一次只读采集目标时代完整培养状态、余额与星神目录；支持 `pet_ids` 局部扫描与状态合并 | `tests/test_aoqi_cultivation_scan.py` |
 | `scripts/aoqi-gui.py` | 本地可视化服务 | 本地可视化服务与 H5 固定操作流程支持；凭据默认读仓库上级 `.aoqi-login` 并兼容旧目录；登录复用共享 Chromium/SwiftShader 启动参数与 WebGL 预检 | `tests/test_aoqi_gui.py` |
@@ -66,7 +68,7 @@
 | `scripts/aoqi-league-shop.py` | 账号工具 | 联盟商店查询/兑换：校验联盟等级与限购，Choice 需 `kind:select` 契约，共用写响应分类、刷新助手、JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后回读并刷新拥有缓存（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_league_shop.py` |
 | `scripts/aoqi-honor-medal.py` | 账号工具 | 荣誉勋章/成就等级奖励查询与领取：未达成或已领取阻断，写后回读 | `tests/test_aoqi_honor_medal.py` |
 | `scripts/aoqi-newbietraining-lineup.py` | 账号工具 | 逐梦之途离线阵容候选生成（纯只读）：按战力、属性与契约配对输出九槽候选，结果仓库外 | `tests/test_aoqi_newbietraining.py` |
-| `scripts/aoqi-newbietraining-loop.py` | 账号工具 | 逐梦之途单命令挑战闭环：详见 [逐梦之途挑战参考](newbietraining-challenge.md) | `tests/test_aoqi_newbietraining_loop.py` |
+| `scripts/aoqi-newbietraining-loop.py` | 账号工具 | 逐梦之途单命令挑战闭环：详见 [逐梦之途挑战参考](newbietraining-challenge.md)；缺面板/无解/确认失败时输出只读 `<out-dir>/cultivation-plan.json` 并记录 `cultivationPlanPath` | `tests/test_aoqi_newbietraining_loop.py` |
 | `scripts/aoqi-newbietraining-fallback.py` | 账号工具 | 逐梦之途失败后本地回退校准与关卡草稿：详见 [逐梦之途挑战参考](newbietraining-challenge.md) | `tests/test_aoqi_newbietraining_fallback.py`、`tests/test_aoqi_newbietraining_fallback_cli.py` |
 | `scripts/aoqi-newbietraining.py` | 账号工具 | 逐梦之途查询/领取/自动挑战与战报落盘：详见 [逐梦之途挑战参考](newbietraining-challenge.md) | `tests/test_aoqi_newbietraining.py`、`tests/test_aoqi_newbietraining_fallback.py` |
 | `scripts/aoqi-op-guard.py` | 任务契约门禁 | 账号操作任务契约、状态核验与方案确认门禁（GUI/写操作前必须调用） | `tests/test_aoqi_op_guard.py` |

@@ -3,6 +3,12 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
 ## 工程与文档
+- 挑战-培养桥接：新增只读 `scripts/aoqi-challenge-bridge.py`（schema `aoqi-challenge-bridge/1`），读取培养状态、可选求解/多 seed 确认/战报/候选目标，按模型 sid 或官方索引同名映射阵容实例，
+  输出 `target`、`confirmStatus`、`lineupPets`、`bottlenecks`、只读 `recommendedActions`、`nextCommand` 与状态/面板刷新命令；培养状态过期时阻断动作，输出均写仓库外。
+  `scripts/aoqi-cultivate-pareto.py` 新增 `--goal-file`/`--goal-pet-ids` 目标加权（`challengeGoal`/`challengeRelevance`、目标前沿排序，通用无目标输出不变）；
+  `scripts/aoqi-challenge-candidates.py` 新增 `--bridge-file` 按 `stageId` 合并 `cultivationBridge`，未确认/无解细化为 `cultivate_for_stage`、`confirmed` 才给 `ready_to_challenge`；
+  `scripts/aoqi-newbietraining-loop.py` 在缺面板/无解/确认失败时写出只读 `<out-dir>/cultivation-plan.json` 并记录 `cultivationPlanPath`，不发送培养写请求。
+  新增 `tests/test_aoqi_challenge_bridge.py`，并补帕累托目标加权、候选桥接合并与闭环培养计划回归测试。
 - 排位与共享无头登录收口：`scripts/aoqi-challenge.py` 的 `--battle-log-out` 在写占位前拒绝与 `--out` 同路径；
   `scripts/aoqi-qualifying.py` 控制台 `battleSummary`/`actualBattleComparison` 只打印一次，warning/error 统一结尾输出，
   `--battle-log-out` 缺 `br` 告警只在 `--apply` 收到结算时产生（预览/未结算不误报）；`scripts/aoqi-api.py` 新增

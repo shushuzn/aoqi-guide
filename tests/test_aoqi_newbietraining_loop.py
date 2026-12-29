@@ -551,10 +551,100 @@ def test_loop_summon_pair_helpers():
         check("闭环配对: 缓存键区分是否契约配对", key1 != key2, "")
 
 
+def test_loop_generates_cultivation_plan_on_no_solution():
+    """求解启发式无解时停止挑战，输出只读 cultivation-plan.json，不自动发送培养写请求。"""
+    import datetime as dt
+    loop_mod = load_loop_module()
+    model = json.load(open(os.path.join(REPO, "sim", "models", "318831.json"), encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        owned = os.path.join(td, "owned.json")
+        with open(owned, "w", encoding="utf-8") as f:
+            json.dump({"pets": [{"id": 151, "raceId": model.get("raceId"), "name": model.get("name"),
+                                 "bag": "pack", "summonerId": 0}]}, f, ensure_ascii=False)
+        state_file = os.path.join(td, "state.json")
+        with open(state_file, "w", encoding="utf-8") as f:
+            json.dump({
+                "collectedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "pets": [{
+                    "id": 151, "raceId": model.get("raceId"), "sid": "318831",
+                    "name": model.get("name"), "power": 5000, "level": 120, "bag": "pack",
+                    "powerBreakdown": {"levelPower": 100, "maxLevelPower": 100,
+                                       "giftPower": 80, "maxGiftPower": 100,
+                                       "stargodPower": 100, "maxStargodPower": 100},
+                    "astrolabe": {"slotCount": 2, "lightedCount": 1,
+                                  "chains": [{"index": 1, "slots": [
+                                      {"index": 0, "isLighted": True}, {"index": 1, "isLighted": False}]}]},
+                    "sourceBeast": {"slots": []}, "yuanhun": {"slots": []},
+                    "stargod": {"slots": []},
+                }],
+            }, f, ensure_ascii=False)
+        pool = os.path.join(td, "pool.json")
+        json.dump({"own_pool": ["318831"]}, open(pool, "w"))
+        panels = os.path.join(td, "panels.json")
+        json.dump({}, open(panels, "w"))
+        stage = os.path.join(td, "stage.json")
+        json.dump({"id": "test-stage"}, open(stage, "w"))
+        lineup = os.path.join(td, "lineup.json")
+        json.dump({"test-stage": [[0, "318831"]]}, open(lineup, "w"))
+        calls = []
+        FakeClient.instances = 0
+        install_fake_commands(loop_mod, calls)
+        real_run = loop_mod.run_cmd
+
+        def fake_unsolved(cmd, timeout, cwd=None):
+            res = real_run(cmd, timeout, cwd)
+            base = os.path.basename(cmd[1]) if len(cmd) > 1 else os.path.basename(cmd[0])
+            if base == "solve.py":
+                out = cmd[cmd.index("--out") + 1]
+                with open(out, "w", encoding="utf-8") as f:
+                    json.dump({"solution_found": False, "verdict": "no_solution_found",
+                               "verdict_note": "启发式未找到", "results": []}, f, ensure_ascii=False)
+                return {"returncode": 0, "stdout": "", "stderr": "", "elapsedSec": 0.1,
+                        "timeout": False, "command": cmd}
+            return res
+
+        loop_mod.run_cmd = fake_unsolved
+        loop_mod.load_bt_module = make_fake_bt
+        args = loop_mod.build_parser().parse_args([
+            "--user-said", "继续挑战", "--headless",
+            "--out-dir", os.path.join(td, "loop"), "--stage-file", stage, "--lineup-file", lineup,
+            "--pool-file", pool, "--owned-file", owned, "--panel-file", panels,
+            "--state-file", state_file,
+            "--stargod-file", "", "--astrolabe-file", "", "--yuanhun-file", "", "--effects-file", "",
+            "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
+            "--slots", "1", "--restarts", "1", "--top-k", "1",
+            "--confirm-seeds", "1", "--confirm-jobs", "1", "--max-rounds", "3",
+            "--max-attempts", "2", "--same-lineup-tries", "1",
+        ])
+        args._pending_ps = None
+        code, state = loop_mod.run_loop(args)
+        plan_path = state.get("cultivationPlanPath")
+        plan = json.load(open(plan_path, encoding="utf-8")) if plan_path and os.path.exists(plan_path) else {}
+        check("闭环培养计划: 无解停止并写出 cultivation-plan.json",
+              code == 2 and state.get("stopReason") == "no-solution-found"
+              and plan_path == os.path.join(td, "loop", "cultivation-plan.json")
+              and os.path.exists(plan_path) and plan.get("ok") is True,
+              json.dumps({"state": state, "plan": plan}, ensure_ascii=False)[:1200])
+        check("闭环培养计划: 只读、带触发原因、目标实例与下一步动作",
+              plan.get("schema") == "aoqi-challenge-bridge/1"
+              and plan.get("trigger") == "no-solution-found"
+              and plan.get("readOnly") is True
+              and any(p.get("petId") == 151 for p in plan.get("lineupPets") or [])
+              and plan.get("nextCommand", {}).get("type") == "cultivate"
+              and all("--apply" not in (a.get("command") or "")
+                      for a in plan.get("recommendedActions") or []),
+              json.dumps(plan, ensure_ascii=False)[:1200])
+        check("闭环培养计划: 不进入确认/写阵步骤",
+              "confirm.py" not in [c["base"] for c in calls]
+              and not any(str(c).startswith("FORM") for c in (FakeClient.last.eval_codes if FakeClient.last else [])),
+              str([c["base"] for c in calls]))
+
+
 def main() -> int:
     test_loop_same_lineup_grind()
     test_loop_uses_official_strategy_before_fallback()
     test_loop_stops_when_official_strategy_missing_pet_direct_claimable()
+    test_loop_generates_cultivation_plan_on_no_solution()
     test_loop_summon_pair_helpers()
     test_loop_end_to_end_cache()
     test_loop_stops_on_gate_failure()

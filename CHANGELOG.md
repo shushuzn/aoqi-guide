@@ -13,7 +13,9 @@
   写闭环、不确定写两态字段与仓库外输出校验统一，凭据目录迁移与旧登录历史回退，活动/整理 JS 输出补齐 pending 字段；
   无头页面就绪检查补充 SocketClient 连接校验与系统 Chromium 路径回退，无头启动启用 SwiftShader 并预检 WebGL，
   连接失败区分 CDP 与无头浏览器模式，加载卡住诊断补充 WebGL 不可用与未连接状态，排位预览连接失败不再打印“当前可开赛”。
-- 工程与文档：脚本文档拆分与索引链接、未发布变更明细归档、静态护栏细化到次级输出参数；排位单局新增共享战斗摘要 `battleSummary`、
+- 工程与文档：新增挑战→培养只读桥接 `scripts/aoqi-challenge-bridge.py`（阵容瓶颈、战报标记、只读培养动作与刷新命令）、帕累托 `--goal-file`/`--goal-pet-ids` 目标加权、
+  候选 `--bridge-file` 合并（`cultivate_for_stage`/`ready_to_challenge`）与逐梦之途闭环失败时输出只读 `cultivation-plan.json`；
+  脚本文档拆分与索引链接、未发布变更明细归档、静态护栏细化到次级输出参数；排位单局新增共享战斗摘要 `battleSummary`、
   原始 `br` 可选 `--battle-log-out` 独立文件、守阵上阵数/空位与重复槽位及对手强度非阻断告警和清理状态输出，结算补实战面板对比
   `actualBattleComparison`（匹配强度对比标明 `basis`），单精灵战报统计与 `battleLogReport`，战斗日志拒绝覆盖/与结果同路径/写失败降级；
   排位摘要单次输出且只在结算缺 `br` 时提示日志缺失；可视化/培养/扫描/字典抓取复用统一 Chromium SwiftShader/WebGL 预检、

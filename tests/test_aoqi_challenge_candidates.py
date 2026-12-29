@@ -468,11 +468,65 @@ def test_catalog_forms_and_unknown_fields():
     print("  ok  图鉴多形态拆分、旧后缀/错字归并、图鉴 id 去重与已拥有排除、缺字段理由修正")
 
 
+def test_bridge_merge_and_next_action():
+    mod = load_mod()
+    td, state, dictionary, docs_dir, modeled_file, stages_dir = make_fixtures()
+    docs = mod.load_docs_details(docs_dir)
+    bridge_path = os.path.join(td, "bridge.json")
+    write(bridge_path, {
+        "schema": "aoqi-challenge-bridge/1",
+        "stageId": "stage1",
+        "confirmStatus": "no_solution_found",
+        "solveVerdict": "no_solution_found",
+        "lineupPets": [{"petId": 1, "name": "[灵初]已建模·丙"}],
+        "bottlenecks": [{"petId": 1, "name": "[灵初]已建模·丙", "severity": 0}],
+        "recommendedActions": [{
+            "petId": 1, "name": "[灵初]已建模·丙", "op": "talent",
+            "command": "python3 scripts/aoqi-cultivate.py --pet 1 --op talent",
+            "priorityScore": 10, "expectedPowerGain": 20,
+        }],
+        "nextCommand": {"type": "cultivate", "command": "python3 scripts/aoqi-cultivate.py --pet 1 --op talent",
+                        "hint": "先培养瓶颈精灵"},
+        "readOnly": True,
+    })
+    bridge_index = mod.load_bridge_index(bridge_path)
+    assert "stage1" in bridge_index and bridge_index["stage1"]["topAction"]["op"] == "talent"
+    cands, summary = mod.build_candidates(
+        state, dictionary, docs, mod.load_modeled_ids(modeled_file),
+        mod.load_stage_targets(stages_dir), eras=("灵初", "神运"),
+        bridge_index=bridge_index,
+    )
+    c = next(x for x in cands if x["name"] == "[灵初]已建模·丙")
+    assert c["cultivationBridge"]["confirmStatus"] == "no_solution_found"
+    assert c["nextAction"] == "cultivate_for_stage"
+    assert "aoqi-cultivate.py --pet 1 --op talent" in c["nextActionHint"]
+    assert summary["bridgeAppliedCount"] == 1
+    unchanged = next(x for x in cands if x["name"] == "[灵初]高分·乙")
+    assert "cultivationBridge" not in unchanged and unchanged["nextAction"] == "add_stage_model"
+
+    write(bridge_path, {
+        "schema": "aoqi-challenge-bridge/1", "stageId": "stage1",
+        "confirmStatus": "confirmed", "readOnly": True,
+        "lineupPets": [], "bottlenecks": [], "recommendedActions": [],
+        "nextCommand": {"type": "challenge", "command": None, "hint": "本地确认已通过"},
+    })
+    cands2, _ = mod.build_candidates(
+        state, dictionary, docs, mod.load_modeled_ids(modeled_file),
+        mod.load_stage_targets(stages_dir), eras=("灵初", "神运"),
+        bridge_index=mod.load_bridge_index(bridge_path),
+    )
+    c2 = next(x for x in cands2 if x["name"] == "[灵初]已建模·丙")
+    assert c2["nextAction"] == "ready_to_challenge"
+    assert "本地确认已通过" in c2["nextActionHint"]
+    print("  ok  桥接合并：候选附 cultivationBridge，未确认细化为 cultivate_for_stage，confirmed 才提示可挑战")
+
+
 def main():
     test_filters_and_ranks()
     test_outside_repo_and_cli()
     test_prereq_and_stats_scope()
     test_catalog_forms_and_unknown_fields()
+    test_bridge_merge_and_next_action()
     print("全部通过 ✓")
 
 
