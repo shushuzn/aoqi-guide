@@ -3,6 +3,16 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
 ## 工程与文档
+- 排位赛单局增强：`scripts/aoqi-challenge.py` 新增 `build_battle_report` 共享战斗摘要；`scripts/aoqi-qualifying.py` 输出
+  `battleSummary`（双方阵容/战力/速度/存活、动作/回合、总伤害、最高单次、死亡与复活事件），`finishWait.finish` 剥离完整原始
+  `br`，需要原始日志时用 `--battle-log-out` 另存到仓库外独立 JSON；`16_6_0` 守阵补 `slotCount/filledSlots/emptySlots`，
+  `build_plan` 对守阵不足 7 格给出非阻断 `warnings`，预览打印守阵人数/战力/速度；匹配后输出 `strengthComparison`（战力/速度差、段位星差、
+  越级/高战力非阻断告警，不自动取消）；认输清理不确定回包补告警并统一输出 `cleanupStatus`
+  （`not_needed/cancel_ok/cancel_uncertain/cancel_failed/giveup_ok/giveup_uncertain/giveup_failed`）；`tests/test_aoqi_qualifying.py`
+  补真实 `16_6_12` 脱敏夹具（`rec` 缺省 `newStar/newScore/nr`）、战斗摘要、强度对比、守阵告警、战斗日志剥离与清理状态测试。
+- 浏览器启动统一：`scripts/aoqi-cultivate.py` 与 `scripts/aoqi-gui.py` 的 `find_chromium` 委托 `aoqi-api.py`；
+  `scripts/aoqi-gui.py` 登录复用 `headless_launch_kwargs`（SwiftShader 参数）并在页面加载前 `probe_webgl` 预检，不可用直接报错；
+  `tests/test_aoqi_cultivate.py`、`tests/test_aoqi_gui.py` 补共享 helper 参数与登录启动测试。
 - 无头页面就绪与环境修复：`scripts/aoqi-api.py` 的 `READY_CHECK_JS` 增加
   `SocketClient._socketServerClient` 连接校验，未指定 Chromium 时按 `AOQI_CHROMIUM` → `/usr/local/bin/chromium` → 系统常见路径回退；
   无头启动参数启用 SwiftShader（`--use-gl=angle`、`--use-angle=swiftshader`、`--enable-unsafe-swiftshader`、`--ignore-gpu-blocklist`）

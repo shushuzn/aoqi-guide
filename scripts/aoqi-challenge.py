@@ -529,6 +529,194 @@ def summarize_battle_log(log: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _battle_int(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _battle_raw_actions(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    fr = raw.get("fr")
+    actions: list[Any] = []
+    if isinstance(fr, list):
+        for seg in fr:
+            if isinstance(seg, dict) and isinstance(seg.get("rl"), list):
+                actions.extend(seg["rl"])
+    elif isinstance(fr, dict) and isinstance(fr.get("rl"), list):
+        actions.extend(fr["rl"])
+    elif isinstance(raw.get("rl"), list):
+        actions.extend(raw["rl"])
+    return [a for a in actions if isinstance(a, dict)]
+
+
+def _battle_damage(tn: Any) -> int:
+    if not isinstance(tn, dict):
+        return 0
+    value = tn.get("att_hps")
+    if isinstance(value, bool) or value is None:
+        return 0
+    if isinstance(value, str):
+        text = value.strip()
+        if not text.lstrip("-").isdigit():
+            return 0
+        value = int(text)
+    if isinstance(value, (int, float)) and value < 0:
+        return abs(int(value))
+    return 0
+
+
+def build_battle_report(br: dict[str, Any], *, my_name: str | None = None) -> dict[str, Any]:
+    """把服务端战斗结果 br 汇总为双方阵容、伤害与死亡/复生存档摘要。"""
+    log = normalize_battle_log(br)
+    raw = log["raw"] if isinstance(log.get("raw"), dict) else {}
+    or_obj = raw.get("or") if isinstance(raw.get("or"), dict) else {}
+    teams_raw = or_obj.get("team") if isinstance(or_obj.get("team"), list) else (
+        or_obj.get("teams") if isinstance(or_obj.get("teams"), list) else [])
+    teams: list[dict[str, Any]] = []
+    unit_map: dict[int, dict[str, Any]] = {}
+    skill_map: dict[int, dict[str, Any]] = {}
+    for ti, team_raw in enumerate(teams_raw):
+        if not isinstance(team_raw, dict):
+            continue
+        players = team_raw.get("players") if isinstance(team_raw.get("players"), list) else []
+        player = players[0] if players and isinstance(players[0], dict) else {}
+        units: list[dict[str, Any]] = []
+        for c in player.get("cts") or []:
+            if not isinstance(c, dict):
+                continue
+            uid = _battle_int(c.get("id"))
+            max_hp = _battle_int(c.get("maxHp")) or _battle_int(c.get("hp")) or 0
+            nskill = _battle_int(c.get("nskill"))
+            unit = {
+                "id": uid,
+                "raceId": _battle_int(c.get("raceId")),
+                "name": str(c.get("name") or ""),
+                "maxHp": max_hp,
+                "nskill": nskill,
+            }
+            units.append(unit)
+            if uid is not None:
+                unit_map[uid] = {"teamIndex": ti, "name": unit["name"], "maxHp": max_hp, "nskill": nskill}
+                if nskill is not None:
+                    skill_map[(ti, nskill)] = unit_map[uid]
+                    skill_map[(ti, nskill + 100000)] = unit_map[uid]
+        teams.append({
+            "teamIndex": ti,
+            "name": str(player.get("nn") or ""),
+            "power": _battle_int(player.get("fp")) or 0,
+            "speed": _battle_int(player.get("sp")) or 0,
+            "unitCount": len(units),
+            "units": units,
+        })
+    my_index = 0
+    if my_name:
+        for ti, team in enumerate(teams):
+            if team["name"] == my_name:
+                my_index = ti
+                break
+    side_by_index: dict[int, str] = {}
+    for ti, team in enumerate(teams):
+        side = ("me" if ti == my_index else "rival") if len(teams) == 2 else f"team{ti}"
+        side_by_index[ti] = side
+        team["side"] = side
+    actions = _battle_raw_actions(raw)
+    hp_state = {uid: info["maxHp"] for uid, info in unit_map.items()}
+    damage_total: dict[str, int] = {side: 0 for side in side_by_index.values()}
+    top_hits: list[dict[str, Any]] = []
+    deaths: list[dict[str, Any]] = []
+    revives: list[dict[str, Any]] = []
+    turns: list[int] = []
+    for action_index, action in enumerate(actions):
+        turn = _battle_int(action.get("pr"))
+        if turn is not None:
+            turns.append(turn)
+        source_team = _battle_int(action.get("cti"))
+        source = None
+        source_unit_id = _battle_int(action.get("cci"))
+        if source_unit_id is not None:
+            source = unit_map.get(source_unit_id)
+        skill_id = _battle_int(action.get("si"))
+        if source is None and source_team is not None and skill_id is not None:
+            source = skill_map.get((source_team, skill_id))
+        source_side = side_by_index.get(source_team) if source_team is not None else None
+        source_name = (source or {}).get("name") or str(action.get("cpn") or "")
+        targets = action.get("trl") if isinstance(action.get("trl"), list) else []
+        for target in targets:
+            if not isinstance(target, dict):
+                continue
+            tn = target.get("tn") if isinstance(target.get("tn"), dict) else {}
+            uid = _battle_int(target.get("tci"))
+            if uid is None or uid not in unit_map:
+                continue
+            damage = _battle_damage(tn)
+            if damage and source_side is not None:
+                damage_total[source_side] = damage_total.get(source_side, 0) + damage
+                top_hits.append({
+                    "actionIndex": action_index,
+                    "turn": turn,
+                    "sourceSide": source_side,
+                    "sourceName": source_name,
+                    "skillId": skill_id,
+                    "targetSide": side_by_index.get(unit_map[uid]["teamIndex"]),
+                    "targetName": unit_map[uid]["name"],
+                    "damage": damage,
+                })
+            new_hp = _battle_int(tn.get("ahp"))
+            if new_hp is None:
+                continue
+            prev = hp_state.get(uid, unit_map[uid]["maxHp"])
+            event = {
+                "actionIndex": action_index,
+                "turn": turn,
+                "unitId": uid,
+                "unitName": unit_map[uid]["name"],
+                "teamSide": side_by_index.get(unit_map[uid]["teamIndex"]),
+                "sourceName": source_name,
+                "sourceSide": source_side,
+                "skillId": skill_id,
+                "hpBefore": prev,
+                "hpAfter": new_hp,
+            }
+            if prev > 0 and new_hp <= 0:
+                deaths.append(event)
+            elif prev <= 0 and new_hp > 0:
+                revives.append(event)
+            hp_state[uid] = new_hp
+    for team in teams:
+        alive = 0
+        for unit in team["units"]:
+            uid = unit.get("id")
+            if uid is not None and hp_state.get(uid, unit.get("maxHp") or 0) > 0:
+                alive += 1
+        team["aliveAtEnd"] = alive
+    top_hits.sort(key=lambda item: (-item["damage"], item["actionIndex"]))
+    is_win = log.get("isWin")
+    winner_side = None
+    if len(teams) == 2 and isinstance(is_win, bool):
+        winner_side = "me" if is_win else "rival"
+    return {
+        "schema": "aoqi-battle-report/1",
+        "battleId": log.get("battleId"),
+        "isWin": is_win,
+        "winnerRaw": log.get("winnerRaw"),
+        "winnerSide": winner_side,
+        "pve": log.get("pve"),
+        "teamCount": len(teams),
+        "actionCount": len(actions),
+        "turnCount": max(turns) if turns else 0,
+        "teams": teams,
+        "damageTotal": damage_total,
+        "topHits": top_hits[:8],
+        "deaths": deaths[:40],
+        "revives": revives[:40],
+        "deathCount": len(deaths),
+        "reviveCount": len(revives),
+    }
+
+
 def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: str,
                  *, guard_task_path: str | None = None, sender: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
                  cdp: str | None = None, headless: bool = False, chromium: str | None = None,

@@ -56,7 +56,6 @@ import argparse
 import importlib.util
 import json
 import os
-import shutil
 import sys
 import time
 
@@ -138,15 +137,7 @@ def load_api_module():
 
 
 def find_chromium(explicit: str | None) -> str | None:
-    if explicit:
-        return explicit
-    if os.environ.get("AOQI_CHROMIUM"):
-        return os.environ["AOQI_CHROMIUM"]
-    for cand in ("/usr/local/bin/chromium", shutil.which("chromium"),
-                 shutil.which("chromium-browser"), shutil.which("google-chrome")):
-        if cand and os.path.exists(cand):
-            return cand
-    return None
+    return load_api_module().find_chromium(explicit)
 
 
 def compute_target_level(current_level: int, upgrade_type: str, max_level: int = MAX_LEVEL) -> int:

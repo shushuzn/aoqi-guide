@@ -121,6 +121,47 @@ def load_api_module() -> Any:
     return mod
 
 
+def load_challenge_module() -> Any:
+    path = os.path.join(HERE, "aoqi-challenge.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_for_qualifying", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"无法加载 aoqi-challenge.py：{path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def build_battle_summary(br: Any, *, my_name: str | None = None) -> dict[str, Any]:
+    return load_challenge_module().build_battle_report(br, my_name=my_name)
+
+
+def format_battle_summary(report: dict[str, Any]) -> str:
+    teams = {t.get("side"): t for t in report.get("teams") or [] if isinstance(t, dict)}
+    me = teams.get("me") or {}
+    rival = teams.get("rival") or {}
+    damage = report.get("damageTotal") or {}
+    parts = [
+        f"战斗摘要：我方 {me.get('name') or '-'}（{me.get('unitCount', 0)}只/存活{me.get('aliveAtEnd', 0)}，"
+        f"战力{me.get('power', 0)}/速度{me.get('speed', 0)}） vs 对手 {rival.get('name') or '-'}"
+        f"（{rival.get('unitCount', 0)}只/存活{rival.get('aliveAtEnd', 0)}，战力{rival.get('power', 0)}/速度{rival.get('speed', 0)}）；"
+        f"动作 {report.get('actionCount', 0)}，回合 {report.get('turnCount', 0)}，"
+        f"伤害 我方{damage.get('me', 0)} / 对手{damage.get('rival', 0)}"
+    ]
+    top_hits = report.get("topHits") or []
+    if top_hits:
+        top = top_hits[0]
+        parts.append(
+            f"最高单次：{top.get('sourceName')} → {top.get('targetName')} {top.get('damage')}"
+        )
+    deaths = report.get("deaths") or []
+    revives = report.get("revives") or []
+    parts.append(f"死亡事件 {report.get('deathCount', len(deaths))}，复活事件 {report.get('reviveCount', len(revives))}")
+    if deaths:
+        names = "、".join(str(d.get("unitName") or "") for d in deaths[:4])
+        parts.append(f"阵亡：{names}")
+    return "；".join(parts)
+
+
 def _as_int(value: Any, default: int | None = None) -> int | None:
     if value is None or value == "":
         return default
@@ -211,7 +252,11 @@ def normalize_read_envelope(envelope: Any, *, now_ms: int | None = None) -> dict
     p = dinfo.get("p") if isinstance(dinfo.get("p"), dict) else {}
     cf = p.get("cf") if isinstance(p.get("cf"), dict) else {}
     ps = str(cf.get("ps") or "") if isinstance(cf, dict) else ""
-    has_formation = bool(ps.strip() and any(seg.strip() not in {"", "0"} for seg in ps.split("#")))
+    slot_values = [seg.strip() for seg in ps.split("#")] if ps.strip() else []
+    filled_slots = sum(1 for seg in slot_values if seg not in {"", "0", "-1"})
+    has_formation = filled_slots > 0
+    slot_count = len(slot_values)
+    empty_slots = max(0, slot_count - filled_slots) if slot_values else 0
     lmt = _as_int(raw.get("lmt"), 0) or 0
     cooldown_remaining = 0
     if lmt > 0:
@@ -246,6 +291,9 @@ def normalize_read_envelope(envelope: Any, *, now_ms: int | None = None) -> dict
             "speed": _as_int(p.get("sp"), 0) or 0,
             "buffId": _as_int(dinfo.get("bi"), _as_int(dinfo.get("b"), -1)),
             "slots": ps,
+            "slotCount": slot_count,
+            "filledSlots": filled_slots,
+            "emptySlots": empty_slots,
         },
         "canMatch": bool(has_formation and not blocked_hour and cooldown_remaining == 0),
     }
@@ -258,8 +306,15 @@ def summarize_state(state: dict[str, Any]) -> dict[str, Any]:
 
 def build_plan(state: dict[str, Any]) -> dict[str, Any]:
     reasons: list[str] = []
-    if not state["defendFormation"]["hasFormation"]:
+    warnings: list[str] = []
+    formation = state["defendFormation"]
+    if not formation["hasFormation"]:
         reasons.append("未设置排位守阵：请先在游戏内排位赛设置守阵，脚本不会自动改阵")
+    elif int(formation.get("filledSlots") or 0) < 7:
+        warnings.append(
+            f"排位守阵仅上阵 {formation.get('filledSlots', 0)}/{formation.get('slotCount', 0)} 格"
+            "（常规满编为 7 格），请检查是否漏上阵；脚本不会自动改阵"
+        )
     if not state["withinOpenHours"]:
         reasons.append(
             f"未到排位开放时间（当前服务器 {state['serverHour']}:00；开放 03:00-05:00、08:00-22:00）"
@@ -270,6 +325,7 @@ def build_plan(state: dict[str, Any]) -> dict[str, Any]:
     return {
         "allowed": not reasons,
         "blockedReasons": reasons,
+        "warnings": warnings,
         "needsWrite": True,
         "steps": [CMD_MATCH, CMD_READY, EVENT_FINISH, CMD_GET_INFO],
         "request": {
@@ -280,6 +336,80 @@ def build_plan(state: dict[str, Any]) -> dict[str, Any]:
         },
         "autoSetDefendFormation": False,
     }
+
+
+def build_strength_comparison(state: dict[str, Any], match_info: dict[str, Any]) -> dict[str, Any]:
+    formation = state.get("defendFormation") or {}
+    own_power = int(formation.get("power") or 0)
+    own_speed = int(formation.get("speed") or 0)
+    rival_power = int((match_info or {}).get("rivalPower") or 0)
+    rival_speed = int((match_info or {}).get("rivalSpeed") or 0)
+    my_rank = state.get("rank") or {}
+    rival_rank = (match_info or {}).get("rivalRank") or {}
+    my_stars = int(state.get("stars") or 0)
+    rival_stars = int((match_info or {}).get("rivalStars") or 0)
+
+    def gap_pct(rival: int, own: int) -> float | None:
+        if rival <= 0 or own <= 0:
+            return None
+        return round((rival - own) * 100.0 / own, 1)
+
+    power_pct = gap_pct(rival_power, own_power)
+    speed_pct = gap_pct(rival_speed, own_speed)
+    warnings: list[str] = []
+    if own_power > 0 and rival_power > 0 and rival_power > own_power * 1.15:
+        warnings.append(
+            f"对手战力明显高于我方守阵：{rival_power} vs {own_power}"
+            f"（+{rival_power - own_power}，+{power_pct}%）；脚本不自动取消匹配"
+        )
+    if own_speed > 0 and rival_speed > 0 and rival_speed > own_speed * 1.15:
+        warnings.append(
+            f"对手速度明显高于我方守阵：{rival_speed} vs {own_speed}"
+            f"（+{rival_speed - own_speed}，+{speed_pct}%）；脚本不自动取消匹配"
+        )
+    rival_higher_rank = None
+    if rival_stars > 0 or my_stars > 0:
+        rival_higher_rank = rival_stars > my_stars
+    if rival_stars - my_stars >= 5:
+        warnings.append(
+            f"对手段位/星数明显高于我方：{rival_rank.get('name') or '-'} {rival_stars} 星"
+            f" vs {my_rank.get('name') or '-'} {my_stars} 星（越级挑战）；脚本不自动取消匹配"
+        )
+    return {
+        "myRank": my_rank,
+        "myStars": my_stars,
+        "rivalRank": rival_rank,
+        "rivalStars": rival_stars,
+        "rankGapStars": rival_stars - my_stars,
+        "rivalHigherRank": rival_higher_rank,
+        "myPower": own_power,
+        "rivalPower": rival_power,
+        "powerGap": rival_power - own_power if own_power and rival_power else None,
+        "powerGapPct": power_pct,
+        "mySpeed": own_speed,
+        "rivalSpeed": rival_speed,
+        "speedGap": rival_speed - own_speed if own_speed and rival_speed else None,
+        "speedGapPct": speed_pct,
+        "warnings": warnings,
+    }
+
+
+def cleanup_status(result: dict[str, Any]) -> str:
+    if result.get("canceled"):
+        item = result.get("cancelMatch") or {}
+        if item.get("ok"):
+            return "cancel_ok"
+        if item.get("ambiguous"):
+            return "cancel_uncertain"
+        return "cancel_failed"
+    if result.get("giveUpSent"):
+        item = result.get("giveUp") or {}
+        if item.get("ok"):
+            return "giveup_ok"
+        if item.get("ambiguous"):
+            return "giveup_uncertain"
+        return "giveup_failed"
+    return "not_needed"
 
 
 def normalize_match_event(raw: Any) -> dict[str, Any]:
@@ -330,6 +460,8 @@ def normalize_finish_event(raw: Any) -> dict[str, Any]:
     new_my_rank = _as_int(rec.get("nr") if rec.get("nr") is not None else raw.get("nr"))
     gain_coin = _as_int(rec.get("gc") if rec.get("gc") is not None else raw.get("gc"), 0) or 0
     battle_id = rec.get("bi") if rec.get("bi") is not None else raw.get("bi")
+    if battle_id is None and isinstance(br, dict) and br.get("bi") is not None:
+        battle_id = br.get("bi")
     return {
         "r": r_code,
         "opponentLeft": opponent_left,
@@ -795,6 +927,8 @@ def attempt_give_up(client: Any, result: dict[str, Any], wait_ms: int) -> dict[s
         result["errors"].append(f"认输清理发送失败：{item.get('error')}")
     elif item["definiteFail"]:
         result["errors"].append(f"认输清理失败：{item.get('error')}")
+    elif item["ambiguous"]:
+        result["warnings"].append("认输清理回包不确定，请只读复核对局状态")
     return item
 
 
@@ -823,12 +957,15 @@ def run_flow(client: Any, args: argparse.Namespace, result: dict[str, Any], timi
     plan = build_plan(before)
     result["plan"] = plan
     result["blockedReasons"] = list(plan["blockedReasons"])
+    for warning in plan.get("warnings") or []:
+        result["warnings"].append(warning)
     if not args.apply:
         result["ok"] = True
         result["summary"] = {
             "readOnly": True,
             "canMatch": before["canMatch"],
             "blockedReasons": plan["blockedReasons"],
+            "warnings": list(plan.get("warnings") or []),
             "state": summarize_state(before),
         }
         return
@@ -861,8 +998,19 @@ def run_flow(client: Any, args: argparse.Namespace, result: dict[str, Any], timi
         match_info = normalize_match_event(match_wait.get("match"))
         result["match"] = match_info
         result["matched"] = True
+        comparison = build_strength_comparison(before, match_info)
+        result["strengthComparison"] = comparison
+        for warning in comparison.get("warnings") or []:
+            result["warnings"].append(warning)
         rival = match_info.get("rivalNick") or "未知对手"
-        print(f"[qualifying] 匹配成功：对手 {rival} 战力 {match_info.get('rivalPower')}", flush=True)
+        print(
+            f"[qualifying] 匹配成功：对手 {rival} 战力 {match_info.get('rivalPower')} "
+            f"速度 {match_info.get('rivalSpeed')} 段位 {(match_info.get('rivalRank') or {}).get('name')} "
+            f"{match_info.get('rivalStars')} 星",
+            flush=True,
+        )
+        for warning in comparison.get("warnings") or []:
+            print(f"[qualifying] 警告：{warning}", flush=True)
     else:
         result["matched"] = False
         result["matchCompleted"] = False
@@ -920,7 +1068,26 @@ def run_flow(client: Any, args: argparse.Namespace, result: dict[str, Any], timi
         if ready_ack["ambiguous"]:
             result["warnings"].append("准备出战回包不确定，继续等待服务端战斗结果推送")
         finish_wait = wait_finish_result(client, args, result, timings)
-        result["finishWait"] = finish_wait
+        finish_for_result = dict(finish_wait)
+        if finish_wait.get("state") == "finished":
+            finish_raw = finish_wait.get("finish") or {}
+            raw_battle = finish_raw.get("br") if isinstance(finish_raw.get("br"), dict) else None
+            if isinstance(finish_raw, dict):
+                finish_for_result["finish"] = {k: v for k, v in finish_raw.items() if k != "br"}
+            if isinstance(raw_battle, dict) and raw_battle:
+                result["_rawBattleLog"] = raw_battle
+                if "or" in raw_battle or "fr" in raw_battle:
+                    try:
+                        summary = build_battle_summary(
+                            raw_battle,
+                            my_name=(before.get("defendFormation") or {}).get("name") or None,
+                        )
+                    except Exception as exc:
+                        result["warnings"].append(f"战斗摘要解析失败：{type(exc).__name__}: {exc}")
+                    else:
+                        result["battleSummary"] = summary
+                        print("[qualifying] " + format_battle_summary(summary), flush=True)
+        result["finishWait"] = finish_for_result
         if finish_wait.get("state") == "finished":
             confirm_ambiguous(result, result.get("ready"))
             finish_raw = finish_wait.get("finish") or {}
@@ -980,6 +1147,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--match-timeout", type=int, default=MATCH_TIMEOUT_SEC, help="匹配超时秒数（默认 130）")
     ap.add_argument("--ready-timeout", type=int, default=READY_TIMEOUT_SEC, help="准备与战斗结果超时秒数（默认 130）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
+    ap.add_argument("--battle-log-out", help="可选：把 16_6_12 的完整原始战斗 br 另存为独立 JSON（必须放仓库外）")
     return ap
 
 
@@ -996,6 +1164,15 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
+    battle_log_out = None
+    if args.battle_log_out:
+        try:
+            battle_log_out = WRITE_UTILS.assert_outside_repo(
+                args.battle_log_out, label="战斗日志 JSON", repo_root=REPO
+            )
+        except ValueError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 2
 
     started = dt.datetime.now(dt.timezone.utc)
     timings: dict[str, float] = {}
@@ -1013,8 +1190,12 @@ def main(argv: list[str] | None = None) -> int:
         "matchAck": None,
         "match": None,
         "matched": False,
+        "strengthComparison": None,
         "ready": None,
         "finish": None,
+        "finishWait": None,
+        "battleSummary": None,
+        "battleLogPath": None,
         "outcome": None,
         "matchCompleted": False,
         "verified": None,
@@ -1023,6 +1204,7 @@ def main(argv: list[str] | None = None) -> int:
         "cancelMatch": None,
         "giveUpSent": False,
         "giveUp": None,
+        "cleanupStatus": "not_needed",
         "writeAttempted": 0,
         "writeOk": 0,
         "ambiguousWrite": 0,
@@ -1059,6 +1241,22 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:
                 pass
 
+    raw_battle = result.pop("_rawBattleLog", None)
+    if battle_log_out:
+        if isinstance(raw_battle, dict):
+            battle_payload = {
+                "schema": "aoqi-qualifying-battle-log/1",
+                "generatedAt": started.isoformat(),
+                "battleId": (result.get("finish") or {}).get("battleId"),
+                "br": raw_battle,
+            }
+            os.makedirs(os.path.dirname(battle_log_out), exist_ok=True)
+            WRITE_UTILS.atomic_write_json(battle_log_out, battle_payload, indent=2)
+            result["battleLogPath"] = battle_log_out
+        else:
+            result["warnings"].append("未收到可保存的完整战斗日志 br，未写入 --battle-log-out")
+    result["cleanupStatus"] = cleanup_status(result)
+
     ended = dt.datetime.now(dt.timezone.utc)
     result["timings"] = dict(timings, totalSec=round((ended - started).total_seconds(), 2))
     if not result.get("blockedReasons"):
@@ -1071,9 +1269,17 @@ def main(argv: list[str] | None = None) -> int:
         st = result.get("stateBefore")
         if result.get("ok") and isinstance(st, dict):
             rank = (st.get("rank") or {})
+            formation = st.get("defendFormation") or {}
+            if formation.get("hasFormation"):
+                formation_text = (
+                    f"已设置（{formation.get('filledSlots', 0)}/{formation.get('slotCount', 0)} 格，"
+                    f"战力 {formation.get('power', 0)}，速度 {formation.get('speed', 0)}）"
+                )
+            else:
+                formation_text = "未设置"
             print(
                 f"排位状态：{rank.get('name')} 星数={st.get('stars')} 战绩={st.get('wins')}/{st.get('totalFights')} "
-                f"周进度={st.get('weekProgress')} 守阵={'已设置' if (st.get('defendFormation') or {}).get('hasFormation') else '未设置'}"
+                f"周进度={st.get('weekProgress')} 守阵={formation_text}"
             )
             if result.get("blockedReasons"):
                 print("当前暂不可开赛：")
@@ -1087,6 +1293,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {reason}")
     else:
         print(f"排位单局：ok={result.get('ok')} outcome={result.get('outcome')} verified={result.get('verified')}")
+        if isinstance(result.get("battleSummary"), dict):
+            print(format_battle_summary(result["battleSummary"]))
+        if result.get("cleanupStatus") not in (None, "not_needed"):
+            print(f"清理状态：{result['cleanupStatus']}")
         rb = result.get("readback") or {}
         if rb.get("deltas"):
             print(f"回读变化：{json.dumps(rb['deltas'], ensure_ascii=False)}")

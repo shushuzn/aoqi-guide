@@ -65,6 +65,102 @@ def finish_fixture(outcome="win"):
     raise ValueError(outcome)
 
 
+def real_shape_finish_fixture():
+    """真实 16_6_12 回包形状（账号昵称/精灵名已脱敏）：rec 缺省 newStar/newScore/nr，带完整 br。"""
+    return {
+        "r": 1,
+        "rec": {
+            "wcl": "脱敏记录",
+            "abid": 9001,
+            "as": 0,
+            "ds": 7,
+            "wn": 0,
+            "dbid": 9000,
+            "rcl": "脱敏对手",
+            "rn": "玩家乙",
+            "wdi": 1,
+            "iw": -7,
+            "fi": {"afi": [], "dfi": []},
+        },
+        "br": {
+            "ver": 1,
+            "bi": 45328866430,
+            "win": 1,
+            "pve": False,
+            "or": {
+                "team": [
+                    {
+                        "id": 0,
+                        "players": [{
+                            "nn": "玩家甲",
+                            "fp": 366193,
+                            "sp": 9036,
+                            "hs": 306486,
+                            "cts": [
+                                {"id": 1, "raceId": 1001, "name": "[灵初]精灵甲", "maxHp": 4000000, "nskill": 100101},
+                                {"id": 2, "raceId": 1002, "name": "[灵初]精灵乙", "maxHp": 3000000, "nskill": 100201},
+                            ],
+                        }],
+                    },
+                    {
+                        "id": 1,
+                        "players": [{
+                            "nn": "玩家乙",
+                            "fp": 379241,
+                            "sp": 9324,
+                            "hs": 307217,
+                            "cts": [
+                                {"id": 11, "raceId": 2001, "name": "[灵初]对手主力", "maxHp": 3300000, "nskill": 107238},
+                                {"id": 12, "raceId": 2002, "name": "[灵初]对手契约", "maxHp": 500000, "nskill": 107239},
+                            ],
+                        }],
+                    },
+                ],
+            },
+            "fr": [{
+                "bfn": 0,
+                "isf": True,
+                "pr": {"dl": [], "ml": []},
+                "rl": [
+                    {
+                        "cpn": "玩家乙", "cti": 1, "si": 107238, "pr": 1,
+                        "trl": [{
+                            "tci": 1, "tpn": "玩家甲", "ishi": True,
+                            "tn": {"ahp": 0, "att_hps": "-4000000"},
+                        }],
+                        "csn": 1,
+                    },
+                    {
+                        "cpn": "玩家甲", "cti": 0, "si": 100201, "pr": 1,
+                        "trl": [{
+                            "tci": 11, "tpn": "玩家乙", "ishi": True,
+                            "tn": {"ahp": 0, "att_hps": "-3300000"},
+                        }],
+                        "csn": 1,
+                    },
+                    {
+                        "cpn": "玩家乙", "cti": 1, "si": 107239, "pr": 2,
+                        "trl": [{
+                            "tci": 11, "tpn": "玩家乙", "ishi": True,
+                            "tn": {"ahp": 3300000},
+                        }],
+                        "csn": 1,
+                    },
+                    {
+                        "cpn": "玩家乙", "cti": 1, "si": 107238, "pr": 2,
+                        "trl": [{
+                            "tci": 2, "tpn": "玩家甲", "ishi": True,
+                            "tn": {"ahp": 0, "att_hps": "-3000000"},
+                        }],
+                        "csn": 1,
+                    },
+                ],
+            }],
+        },
+        "srd": 0,
+    }
+
+
 def test_state_normalization_and_plan():
     mod = load_mod()
     now = cst_ms(2026, 12, 29, 12, 0, 0)
@@ -73,9 +169,23 @@ def test_state_normalization_and_plan():
     assert st["rank"]["name"] == "黄金3" and st["rank"]["starInRank"] == 3
     assert st["defendFormation"]["hasFormation"] is True
     assert st["defendFormation"]["power"] == 123456 and st["defendFormation"]["speed"] == 1200
+    assert st["defendFormation"]["slotCount"] == 9
+    assert st["defendFormation"]["filledSlots"] == 2
+    assert st["defendFormation"]["emptySlots"] == 7
     assert st["matchCooldownRemainingSec"] == 0 and st["canMatch"] is True
     plan = mod.build_plan(st)
     assert plan["allowed"] is True and plan["autoSetDefendFormation"] is False
+    assert any("仅上阵 2/9 格" in w for w in plan["warnings"])
+    # 6/9 上阵（常见半空位阵型）也提示但不阻断
+    six_slots = {"bi": 3, "p": {"n": "排位守阵", "sp": 7142,
+                                 "cf": {"ps": "43#-1#42#25#37#-1#51#-1#52", "zdl": 260251}}}
+    st_six = mod.normalize_read_envelope(envelope(raw_state(dinfo=six_slots), now))
+    assert st_six["defendFormation"]["slotCount"] == 9
+    assert st_six["defendFormation"]["filledSlots"] == 6
+    assert st_six["defendFormation"]["emptySlots"] == 3
+    plan_six = mod.build_plan(st_six)
+    assert plan_six["allowed"] is True
+    assert any("仅上阵 6/9 格" in w for w in plan_six["warnings"])
 
     # 冷却中：lmt 为上一场匹配时间，20 秒冷却
     st_cd = mod.normalize_read_envelope(envelope(raw_state(lmt=now - 5000), now))
@@ -97,6 +207,9 @@ def test_state_normalization_and_plan():
     no_def = {"bi": 0, "p": {"sp": 0, "cf": {"ps": "0#0#0#0#0#0#0#0#0", "zdl": 0}}}
     st_nd = mod.normalize_read_envelope(envelope(raw_state(dinfo=no_def), now))
     assert st_nd["defendFormation"]["hasFormation"] is False and st_nd["canMatch"] is False
+    assert st_nd["defendFormation"]["slotCount"] == 9
+    assert st_nd["defendFormation"]["filledSlots"] == 0
+    assert st_nd["defendFormation"]["emptySlots"] == 9
     plan_nd = mod.build_plan(st_nd)
     assert any("未设置排位守阵" in x for x in plan_nd["blockedReasons"])
     assert plan_nd["autoSetDefendFormation"] is False
@@ -161,6 +274,42 @@ def test_match_finish_normalization_and_readback():
     assert rb_left["verified"] is True and rb_left["terminalOutcome"] is True
     assert mod.build_readback(before, before, left)["verified"] is False
     print("  ok  匹配/结算归一化、胜负判定与回读校验")
+
+
+def test_strength_comparison_and_cleanup_status():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    state = mod.normalize_read_envelope(envelope(raw_state(st=12), now))
+    match_info = mod.normalize_match_event({
+        "rn": "高战力对手", "rs": 24, "score": 200, "isk": 0, "lmt": now,
+        "p": {"sp": 9324, "cf": {"ps": "1#2#0", "zdl": 379241}},
+    })
+    comp = mod.build_strength_comparison(state, match_info)
+    assert comp["myStars"] == 12 and comp["rivalStars"] == 24
+    assert comp["rankGapStars"] == 12 and comp["rivalHigherRank"] is True
+    assert comp["powerGap"] == 379241 - 123456
+    assert comp["powerGapPct"] == round((379241 - 123456) * 100.0 / 123456, 1)
+    assert comp["speedGap"] == 9324 - 1200
+    assert comp["speedGapPct"] == round((9324 - 1200) * 100.0 / 1200, 1)
+    assert any("战力明显高于" in w for w in comp["warnings"])
+    assert any("速度明显高于" in w for w in comp["warnings"])
+    assert any("越级挑战" in w for w in comp["warnings"])
+    assert all("不自动取消匹配" in w for w in comp["warnings"])
+
+    weak_match = mod.normalize_match_event({
+        "rn": "低战力对手", "rs": 12, "score": 10, "isk": 0, "lmt": now,
+        "p": {"sp": 1200, "cf": {"ps": "1#2#0", "zdl": 123456}},
+    })
+    assert mod.build_strength_comparison(state, weak_match)["warnings"] == []
+
+    assert mod.cleanup_status({}) == "not_needed"
+    assert mod.cleanup_status({"canceled": True, "cancelMatch": {"ok": True}}) == "cancel_ok"
+    assert mod.cleanup_status({"canceled": True, "cancelMatch": {"ambiguous": True}}) == "cancel_uncertain"
+    assert mod.cleanup_status({"canceled": True, "cancelMatch": {"sent": False}}) == "cancel_failed"
+    assert mod.cleanup_status({"giveUpSent": True, "giveUp": {"ok": True}}) == "giveup_ok"
+    assert mod.cleanup_status({"giveUpSent": True, "giveUp": {"ambiguous": True}}) == "giveup_uncertain"
+    assert mod.cleanup_status({"giveUpSent": True, "giveUp": {"definiteFail": True}}) == "giveup_failed"
+    print("  ok  对手强度对比告警与清理状态枚举")
 
 
 def test_js_builders_contract():
@@ -413,7 +562,11 @@ def test_main_preview_and_gates():
         res = json.load(open(out, encoding="utf-8"))
         assert res["ok"] is True and res["readOnly"] is True and res["writeAttempted"] == 0
         assert res["stateBefore"]["rank"]["name"] == "黄金3"
+        assert res["stateBefore"]["defendFormation"]["filledSlots"] == 2
+        assert any("仅上阵 2/9 格" in w for w in res["warnings"])
+        assert res["cleanupStatus"] == "not_needed"
         assert "当前可开赛" in stdout and "结果：" in stdout
+        assert "守阵=已设置（2/9 格，战力 123456，速度 1200）" in stdout
         assert client is not None and client.connected and client.closed
         assert len(client.evals) == 2  # 1 次只读 + cleanup
         assert all("16_6_5" not in js and "16_6_7" not in js for js in client.evals)
@@ -530,6 +683,12 @@ def test_main_apply_win_and_ambiguous_ready():
         assert res["readback"]["deltas"]["weekProgress"] == 10
         assert res["writeAttempted"] == 2 and res["writeOk"] == 2
         assert res["ready"]["ci"] == 101 and res["ready"]["payload"] == {"ci": 101, "to": None}
+        assert res["cleanupStatus"] == "not_needed"
+        assert res["battleSummary"] is None
+        assert "br" not in (res.get("finishWait") or {}).get("finish", {"br": None})
+        comparison = res.get("strengthComparison") or {}
+        assert comparison.get("powerGap") == 99999 - 123456
+        assert comparison.get("speedGap") == 1300 - 1200
         assert "排位单局：ok=True outcome=win" in stdout and "回读变化" in stdout
         assert any("'16_6_7'" in js or "16_6_7" in js for js in client.evals)
         assert all("16_6_3" not in js and "16_6_4" not in js for js in client.evals)
@@ -553,6 +712,102 @@ def test_main_apply_win_and_ambiguous_ready():
         assert res2["verifiedByReadback"] is True
         assert any("准备出战回包不确定" in w for w in res2["warnings"])
     print("  ok  CLI apply 单局胜负流程与不确定回包由结果确认")
+
+
+def test_real_shape_finish_battle_summary_and_battle_log():
+    mod = load_mod()
+    fx = real_shape_finish_fixture()
+    fin = mod.normalize_finish_event(fx)
+    assert fin["outcome"] == "lose" and fin["matchCompleted"] is True
+    assert fin["mySurvivals"] == 0 and fin["rivalSurvivals"] == 7
+    assert fin["newStar"] is None and fin["newScore"] is None and fin["newMyRank"] is None
+    assert "rec" in fin["rawKeys"] and "br" in fin["rawKeys"]
+    report = mod.build_battle_summary(fx["br"], my_name="玩家甲")
+    assert report["schema"] == "aoqi-battle-report/1"
+    assert report["teamCount"] == 2 and report["actionCount"] == 4 and report["turnCount"] == 2
+    teams = {t["side"]: t for t in report["teams"]}
+    assert teams["me"]["name"] == "玩家甲" and teams["me"]["unitCount"] == 2
+    assert teams["me"]["aliveAtEnd"] == 0
+    assert teams["rival"]["name"] == "玩家乙" and teams["rival"]["aliveAtEnd"] == 2
+    assert report["damageTotal"] == {"me": 3300000, "rival": 7000000}
+    top = report["topHits"][0]
+    assert top["sourceName"] == "[灵初]对手主力" and top["targetName"] == "[灵初]精灵甲"
+    assert top["damage"] == 4000000
+    assert report["deathCount"] == 3 and report["reviveCount"] == 1
+    assert any(e["unitName"] == "[灵初]对手主力" for e in report["revives"])
+    text = mod.format_battle_summary(report)
+    assert "战斗摘要" in text and "最高单次" in text and "死亡事件 3" in text
+
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    before = envelope(raw_state(tc=12, wc=7, st=12, wp=30), now)
+    after = envelope(raw_state(tc=13, wc=7, st=11, wp=40, ws=0, lmt=now), now + 1000)
+    match_env = {"sent": True, "ack": {"r": 1}}
+    poll_match = {"state": "matched", "match": {
+        "rn": "玩家乙", "rs": 24, "score": 200, "isk": 0, "lmt": now,
+        "p": {"sp": 9324, "cf": {"ps": "1#2#0", "zdl": 379241}},
+    }}
+    ready_env = {"sent": True, "ci": 101, "payload": {"ci": 101, "to": None}, "ack": {"r": 1}}
+    poll_finish = {"state": "finished", "finish": fx}
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "real.json")
+        blog = os.path.join(td, "battle-log.json")
+        fake = make_fake_client(mod, [before, match_env, poll_match, ready_env, poll_finish, after])
+        rc, stdout, stderr, client = run_main(
+            mod,
+            ["--apply", "--user-said", "去打一局排位", "--out", out, "--battle-log-out", blog,
+             "--match-timeout", "2", "--ready-timeout", "2", "--poll-ms", "50"],
+            fake,
+        )
+        assert rc == 0, (rc, stdout, stderr)
+        res = json.load(open(out, encoding="utf-8"))
+        assert res["ok"] is True and res["outcome"] == "lose" and res["verified"] is True
+        assert res["battleSummary"]["damageTotal"] == {"me": 3300000, "rival": 7000000}
+        assert "br" not in res["finishWait"]["finish"]
+        assert res["battleLogPath"] == blog and os.path.isfile(blog)
+        saved = json.load(open(blog, encoding="utf-8"))
+        assert saved["schema"] == "aoqi-qualifying-battle-log/1"
+        assert saved["battleId"] == 45328866430
+        assert saved["br"]["or"]["team"][0]["players"][0]["nn"] == "玩家甲"
+        assert any("战力明显高于" in w for w in res["warnings"])
+        assert "战斗摘要" in stdout and "最高单次" in stdout
+        # --battle-log-out 不允许写进仓库
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc_bad = mod.main([
+                "--out", out, "--battle-log-out", os.path.join(ROOT, "tmp-battle-log.json")
+            ])
+        assert rc_bad == 2
+    print("  ok  真实形状 16_6_12 脱敏夹具、战斗摘要与 --battle-log-out 剥离")
+
+
+def test_give_up_ambiguous_cleanup_status():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    before = envelope(raw_state(), now)
+    after = envelope(raw_state(lmt=now), now + 1000)
+    match_env = {"sent": True, "ack": {"r": 1}}
+    poll_match = {"state": "matched", "match": {
+        "rn": "对手C", "rs": 0, "score": 0, "isk": 0, "lmt": now,
+        "p": {"sp": 1000, "cf": {"ps": "1#2#0", "zdl": 10000}},
+    }}
+    ready_env = {"sent": True, "ci": 101, "payload": {"ci": 101, "to": None}, "ack": {"r": -106}}
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "giveup-amb.json")
+        fake = make_fake_client(
+            mod, [before, match_env, poll_match, ready_env, after],
+            give_up_response={"sent": True, "ack": {"__timeout": True}},
+        )
+        rc, stdout, stderr, client = run_main(
+            mod,
+            ["--apply", "--user-said", "去打一局排位", "--out", out,
+             "--match-timeout", "2", "--ready-timeout", "2", "--poll-ms", "50"],
+            fake,
+        )
+        assert rc == 1
+        res = json.load(open(out, encoding="utf-8"))
+        assert res["giveUp"]["ambiguous"] is True
+        assert res["cleanupStatus"] == "giveup_uncertain"
+        assert any("认输清理回包不确定" in w for w in res["warnings"])
+    print("  ok  CLI 认输清理不确定回包告警与 cleanupStatus=giveup_uncertain")
 
 
 def test_main_match_timeout_cancel_and_opponent_left():
@@ -580,6 +835,7 @@ def test_main_match_timeout_cancel_and_opponent_left():
         assert res["ok"] is True and res["matched"] is False and res["matchCompleted"] is False
         assert res["outcome"] == "match_timeout" and res["canceled"] is True
         assert res["cancelMatch"]["ok"] is True
+        assert res["cleanupStatus"] == "cancel_ok"
         assert res["writeAttempted"] == 2  # match + cancel
         assert any("自动取消匹配" in w for w in res["warnings"])
         assert any('const cfg = {"cmd": "16_6_6"' in js for js in client.evals)
@@ -635,6 +891,7 @@ def test_ready_failure_gives_up():
         res = json.load(open(out, encoding="utf-8"))
         assert res["ok"] is False and res["outcome"] == "ready_failed"
         assert res["giveUpSent"] is True and res["giveUp"]["sent"] is True
+        assert res["cleanupStatus"] == "giveup_ok"
         assert any("设置阵型失败" in e for e in res["errors"])
         assert any('const cfg = {"cmd": "16_6_14"' in js for js in client.evals)
     print("  ok  CLI 准备失败发送 16_6_14 清理并报错")
@@ -643,10 +900,13 @@ def test_ready_failure_gives_up():
 if __name__ == "__main__":
     test_state_normalization_and_plan()
     test_match_finish_normalization_and_readback()
+    test_strength_comparison_and_cleanup_status()
     test_js_builders_contract()
     test_js_mock_flow()
     test_main_preview_and_gates()
     test_main_apply_win_and_ambiguous_ready()
+    test_real_shape_finish_battle_summary_and_battle_log()
+    test_give_up_ambiguous_cleanup_status()
     test_main_match_timeout_cancel_and_opponent_left()
     test_ready_failure_gives_up()
     print("ALL PASS")

@@ -21,6 +21,18 @@ def test_compute_target_level():
     print("  ok  升级目标等级计算（one / ten / max 与满级截断）")
 
 
+def test_browser_helper_delegation():
+    mod = load_mod()
+    assert mod.find_chromium("/opt/test-chromium") == "/opt/test-chromium"
+    api = mod.load_api_module()
+    kwargs = api.headless_launch_kwargs("/opt/test-chromium")
+    assert kwargs["headless"] is True and kwargs["executable_path"] == "/opt/test-chromium"
+    assert "--use-gl=angle" in kwargs["args"]
+    assert "--use-angle=swiftshader" in kwargs["args"]
+    assert "--enable-unsafe-swiftshader" in kwargs["args"]
+    print("  ok  Chromium 查找与无头 SwiftShader 启动参数复用共享接口 helper")
+
+
 def test_make_plan_blocks_full_and_insufficient_exp():
     mod = load_mod()
     pet = {"id": 9, "raceId": 100, "name": "测试精灵", "level": 1, "battlePower": 10}
@@ -637,6 +649,7 @@ def test_definite_fail_does_not_readback():
 
 def main():
     test_compute_target_level()
+    test_browser_helper_delegation()
     test_make_plan_blocks_full_and_insufficient_exp()
     test_preview_does_not_write()
     test_apply_and_readback()

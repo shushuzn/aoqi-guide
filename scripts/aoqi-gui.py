@@ -200,20 +200,18 @@ def load_scan_module(login_dir: str):
     return mod
 
 
+def load_api_module():
+    path = os.path.join(HERE, "aoqi-api.py")
+    spec = importlib.util.spec_from_file_location("aoqi_api_for_gui", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"找不到接口脚本：{path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def find_chromium(explicit: str | None) -> str | None:
-    if explicit:
-        return explicit
-    if os.environ.get("AOQI_CHROMIUM"):
-        return os.environ["AOQI_CHROMIUM"]
-    for cand in (
-        "/usr/local/bin/chromium",
-        shutil.which("chromium"),
-        shutil.which("chromium-browser"),
-        shutil.which("google-chrome"),
-    ):
-        if cand and os.path.exists(cand):
-            return cand
-    return None
+    return load_api_module().find_chromium(explicit)
 
 
 def compact_text(text: str) -> str:
@@ -271,7 +269,8 @@ class VisualSession:
     def __init__(self, args, scan_mod):
         self.args = args
         self.scan_mod = scan_mod
-        self.chromium = find_chromium(args.chromium)
+        self.api_mod = load_api_module()
+        self.chromium = self.api_mod.find_chromium(args.chromium)
         self.tesseract = shutil.which(args.tesseract) if not os.path.isabs(args.tesseract) else (
             args.tesseract if os.path.exists(args.tesseract) else None
         )
@@ -319,10 +318,7 @@ class VisualSession:
         acc = self.scan_mod.load_account()
         sid = self.scan_mod.fetch_session_cookie(acc)
         if self.browser is None:
-            kwargs = {"headless": True}
-            if self.chromium:
-                kwargs["executable_path"] = self.chromium
-            self.browser = self.pw.chromium.launch(**kwargs)
+            self.browser = self.pw.chromium.launch(**self.api_mod.headless_launch_kwargs(self.chromium))
         if self.ctx is not None:
             try:
                 self.ctx.close()
@@ -338,6 +334,10 @@ class VisualSession:
             "secure": True,
         }])
         pg = self.ctx.new_page()
+        if self.api_mod.probe_webgl(pg) is False:
+            raise RuntimeError(
+                "无头浏览器 WebGL 不可用，无法初始化游戏；需启用 SwiftShader 或使用支持 WebGL 的 Chromium"
+            )
         pg.goto(H5_URL, wait_until="domcontentloaded", timeout=60000)
         time.sleep(max(0.0, self.args.boot_wait))
         # 关闭进入游戏后的前两个浮层；坐标以默认 1400×900 视口为准。

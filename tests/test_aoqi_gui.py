@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -101,11 +102,104 @@ def test_search_and_drag_actions(mod):
         mod.time.sleep = orig_sleep
 
 
+def test_login_uses_shared_swiftshader_and_webgl_probe(mod):
+    assert mod.find_chromium("/opt/x") == "/opt/x"
+    class LoginPage(FakePage):
+        def __init__(self, webgl=True):
+            super().__init__()
+            self.webgl = webgl
+            self.goto_calls = []
+            self.evaluate_calls = []
+
+        def evaluate(self, script):
+            self.evaluate_calls.append(script)
+            return self.webgl
+
+        def goto(self, url, **kwargs):
+            self.goto_calls.append((url, kwargs))
+
+    class LoginCtx:
+        def __init__(self, page):
+            self.page = page
+            self.cookies = []
+            self.closed = False
+
+        def add_cookies(self, cookies):
+            self.cookies.extend(cookies)
+
+        def new_page(self):
+            return self.page
+
+        def close(self):
+            self.closed = True
+
+    class LoginBrowser:
+        def __init__(self):
+            self.page = LoginPage()
+            self.contexts = []
+
+        def new_context(self, **kwargs):
+            ctx = LoginCtx(self.page)
+            self.contexts.append((kwargs, ctx))
+            return ctx
+
+    class LoginPW:
+        def __init__(self):
+            self.chromium = SimpleNamespace(launch=self._launch)
+            self.launches = []
+            self.browser = LoginBrowser()
+
+        def _launch(self, **kwargs):
+            self.launches.append(kwargs)
+            return self.browser
+
+    class LoginScan:
+        def load_account(self):
+            return {"uin": 1}
+
+        def fetch_session_cookie(self, acc):
+            return "sid-test"
+
+    args = SimpleNamespace(chromium="/opt/fake-chromium", tesseract="/bin/false",
+                           no_kick_check=True, boot_wait=0)
+    sess = mod.VisualSession(args, LoginScan())
+    pw = LoginPW()
+    sess.pw = pw
+    orig_sleep = mod.time.sleep
+    mod.time.sleep = lambda _: None
+    try:
+        sess.login()
+        assert len(pw.launches) == 1
+        kwargs = pw.launches[0]
+        assert kwargs["headless"] is True and kwargs["executable_path"] == "/opt/fake-chromium"
+        assert "--use-angle=swiftshader" in kwargs["args"]
+        assert "--enable-unsafe-swiftshader" in kwargs["args"]
+        page = pw.browser.page
+        assert page.evaluate_calls and "webgl" in page.evaluate_calls[0].lower()
+        assert page.goto_calls and page.goto_calls[0][0] == mod.H5_URL
+        assert page.mouse.events == [("click", 1290, 105), ("click", 1290, 105)]
+        assert sess.pg is page
+        # WebGL 不可用时在加载页面前直接报错
+        sess2 = mod.VisualSession(args, LoginScan())
+        pw2 = LoginPW()
+        pw2.browser.page = LoginPage(webgl=False)
+        sess2.pw = pw2
+        try:
+            sess2.login()
+            raise AssertionError("WebGL 不可用应报错")
+        except RuntimeError as exc:
+            assert "WebGL 不可用" in str(exc)
+        assert pw2.browser.page.goto_calls == []
+    finally:
+        mod.time.sleep = orig_sleep
+
+
 def main():
     mod = load_gui_module()
     test_text_selection(mod)
     test_helpers(mod)
     test_search_and_drag_actions(mod)
+    test_login_uses_shared_swiftshader_and_webgl_probe(mod)
     print("aoqi-gui tests ok")
 
 
