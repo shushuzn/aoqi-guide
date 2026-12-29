@@ -38,6 +38,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_petskin", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-petskin.json")
 
@@ -898,19 +909,20 @@ def make_plan(op: str, state: dict[str, Any], pet_id: int | None = None,
     return base
 
 
+def _classify_response(resp: Any) -> dict[str, Any]:
+    # 皮肤写命令历史接受缺失 r/空串/0/1。
+    return WRITE_UTILS.classify_write_resp(resp, require_r=False, allow_r_zero=True)
+
+
 def _response_error(resp: Any) -> str | None:
-    if not isinstance(resp, dict):
-        return "回包不是对象"
-    if resp.get("__timeout"):
-        return "等待服务器回包超时"
-    if resp.get("__error"):
-        return str(resp.get("__error"))
-    if resp.get("$") is not None and str(resp.get("$")) != "":
-        return f"服务端异常 $={resp.get('$')}"
-    r = resp.get("r")
-    if r is not None and str(r) not in ("", "0", "1"):
-        return f"服务端返回失败 r={r!r}"
-    return None
+    status = _classify_response(resp)
+    if status["ok"]:
+        return None
+    return WRITE_UTILS.write_resp_error_text(
+        resp, status, empty_text="回包不是对象", timeout_text="等待服务器回包超时",
+        dollar_prefix="服务端异常", missing_r_text="回包缺少 r",
+        r_formatter=lambda r: f"服务端返回失败 r={r!r}",
+    )
 
 
 def parse_view_pet(resp: Any) -> dict[str, Any]:
@@ -998,6 +1010,11 @@ def main(argv: list[str] | None = None) -> int:
         "verification": {},
         "stateAfter": None,
         "verified": None,
+        "writeAttempted": 0,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
         "errors": [],
     }
 
@@ -1074,9 +1091,17 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 req = replan["request"]
                 resp = send_xt(req)
-                result["writes"].append({"request": req, "response": resp})
+                write_entry = {"request": req, "response": resp}
+                result["writes"].append(write_entry)
+                result["writeAttempted"] += 1
+                status = _classify_response(resp)
+                if status["ok"]:
+                    result["writeOk"] += 1
+                elif status["ambiguous"]:
+                    result["ambiguousWrite"] += 1
+                    write_entry["ambiguous"] = True
                 err = _response_error(resp)
-                if err:
+                if err and not status["ambiguous"]:
                     result["errors"].append(f"皮肤操作失败：{err}")
                     result["ok"] = False
                 else:
@@ -1208,6 +1233,8 @@ def main(argv: list[str] | None = None) -> int:
                         }
                     _verify_common(result["errors"], checks)
                     if checks:
+                        if status["ambiguous"]:
+                            result["errors"].append("写响应不确定且回读校验未通过")
                         result["verified"] = False
                         result["ok"] = False
                     else:
@@ -1217,6 +1244,10 @@ def main(argv: list[str] | None = None) -> int:
                         result["summary"] = compact_plan(replan) | {
                             "verified": True,
                         }
+                        if status["ambiguous"]:
+                            result["verifiedByReadback"] = True
+                            result["ambiguousConfirmedWrite"] += 1
+                            write_entry["verifiedByReadback"] = True
 
     except Exception as exc:
         result["ok"] = False
@@ -1232,8 +1263,7 @@ def main(argv: list[str] | None = None) -> int:
     result["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
     result.setdefault("ok", False)
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
     status = "OK" if result.get("ok") else "FAILED"
     print(f"{status} op={args.op} out={out_path}")
     if result.get("summary") and isinstance(result["summary"], dict):

@@ -18,6 +18,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_pet_move", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-pet-move.json")
 
@@ -144,11 +155,7 @@ def verify_after(plan: dict[str, Any], ar: dict[str, Any]) -> tuple[bool, list[s
 
 
 def write_json(path: str, data: dict[str, Any]) -> None:
-    p = os.path.abspath(path)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(path, data, indent=1)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

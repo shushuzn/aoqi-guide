@@ -33,6 +33,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_pet_basic", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-pet-basic.json")
 
@@ -429,28 +440,31 @@ def make_plan(op: str, state: dict[str, Any], pet_id: int | None = None,
     raise ValueError(f"未知 op：{op}")
 
 
+def _classify_response(resp: Any, mode: str) -> dict[str, Any]:
+    # rename 兼容缺失 r 但 r=0 视为失败；heal/follow 历史兼容 r=0/空串/缺失 r。
+    return WRITE_UTILS.classify_write_resp(
+        resp, require_r=False, allow_r_zero=(mode in ("heal", "follow")),
+    )
+
+
 def _response_error(resp: Any, mode: str) -> str | None:
-    if not isinstance(resp, dict):
-        return "回包不是对象"
-    if resp.get("__timeout"):
-        return "等待服务器回包超时"
-    if resp.get("__error"):
-        return str(resp.get("__error"))
-    if resp.get("$") is not None and str(resp.get("$")) != "":
-        return f"服务端异常 $={resp.get('$')}"
-    r = resp.get("r")
-    if mode == "rename":
-        if r is None or r in (1, "1"):
-            return None
-        code = _as_int(r)
-        if code == NAME_CONFLICT_CODE:
-            return "名字有违规字符，无法使用"
-        return f"改名失败：r={r!r}"
-    if mode in ("heal", "follow"):
-        if r is None or r in (0, 1, "0", "1", ""):
-            return None
+    if mode not in ("rename", "heal", "follow"):
+        return None
+    status = _classify_response(resp, mode)
+    if status["ok"]:
+        return None
+
+    def _r_text(r: Any) -> str:
+        if mode == "rename":
+            if _as_int(r) == NAME_CONFLICT_CODE:
+                return "名字有违规字符，无法使用"
+            return f"改名失败：r={r!r}"
         return f"操作失败：r={r!r}"
-    return None
+
+    return WRITE_UTILS.write_resp_error_text(
+        resp, status, empty_text="回包不是对象", timeout_text="等待服务器回包超时",
+        dollar_prefix="服务端异常", missing_r_text="回包缺少 r", r_formatter=_r_text,
+    )
 
 
 def parse_view_pet(resp: Any) -> dict[str, Any]:
@@ -520,6 +534,11 @@ def main(argv: list[str] | None = None) -> int:
         "verification": {},
         "stateAfter": None,
         "verified": None,
+        "writeAttempted": 0,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
         "errors": [],
     }
 
@@ -589,9 +608,17 @@ def main(argv: list[str] | None = None) -> int:
                 planned_targets = list(replan.get("targets") or [])
                 req = replan["request"]
                 resp = send_xt(req)
-                result["writes"].append({"request": req, "response": resp})
+                write_entry = {"request": req, "response": resp}
+                result["writes"].append(write_entry)
+                result["writeAttempted"] += 1
+                status = _classify_response(resp, "heal")
+                if status["ok"]:
+                    result["writeOk"] += 1
+                elif status["ambiguous"]:
+                    result["ambiguousWrite"] += 1
+                    write_entry["ambiguous"] = True
                 err = _response_error(resp, "heal")
-                if err:
+                if err and not status["ambiguous"]:
                     result["errors"].append(f"精灵治疗失败：{err}")
                     result["ok"] = False
                 else:
@@ -613,12 +640,17 @@ def main(argv: list[str] | None = None) -> int:
                             })
                     result["verification"] = {"mode": replan.get("mode"), "pets": verified_pets}
                     if bad:
-                        result["errors"].append("精灵治疗回读校验失败：" + "；".join(bad))
+                        prefix = "写响应不确定且" if status["ambiguous"] else ""
+                        result["errors"].append(f"{prefix}精灵治疗回读校验失败：" + "；".join(bad))
                         result["verified"] = False
                         result["ok"] = False
                     else:
                         result["verified"] = True
                         result["applied"] = True
+                        if status["ambiguous"]:
+                            result["verifiedByReadback"] = True
+                            result["ambiguousConfirmedWrite"] += 1
+                            write_entry["verifiedByReadback"] = True
                         try:
                             result["stateAfter"] = summarize_state(read_state())
                         except Exception as exc:
@@ -641,9 +673,17 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 req = replan["request"]
                 resp = send_xt(req)
-                result["writes"].append({"request": req, "response": resp})
+                write_entry = {"request": req, "response": resp}
+                result["writes"].append(write_entry)
+                result["writeAttempted"] += 1
+                status = _classify_response(resp, "follow")
+                if status["ok"]:
+                    result["writeOk"] += 1
+                elif status["ambiguous"]:
+                    result["ambiguousWrite"] += 1
+                    write_entry["ambiguous"] = True
                 err = _response_error(resp, "follow")
-                if err:
+                if err and not status["ambiguous"]:
                     result["errors"].append(f"设置跟随失败：{err}")
                     result["ok"] = False
                 else:
@@ -665,12 +705,17 @@ def main(argv: list[str] | None = None) -> int:
                     }
                     result["stateAfter"] = summarize_state(state_after)
                     if checks:
-                        result["errors"].append("设置跟随回读校验失败：" + "；".join(checks))
+                        prefix = "写响应不确定且" if status["ambiguous"] else ""
+                        result["errors"].append(f"{prefix}设置跟随回读校验失败：" + "；".join(checks))
                         result["verified"] = False
                         result["ok"] = False
                     else:
                         result["verified"] = True
                         result["applied"] = True
+                        if status["ambiguous"]:
+                            result["verifiedByReadback"] = True
+                            result["ambiguousConfirmedWrite"] += 1
+                            write_entry["verifiedByReadback"] = True
                         result["summary"] = {
                             "targetId": target_id, "followBefore": plan.get("followBefore"),
                             "followAfter": follow_after,
@@ -687,9 +732,17 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 req = replan["request"]
                 resp = send_xt(req)
-                result["writes"].append({"request": req, "response": resp})
+                write_entry = {"request": req, "response": resp}
+                result["writes"].append(write_entry)
+                result["writeAttempted"] += 1
+                status = _classify_response(resp, "rename")
+                if status["ok"]:
+                    result["writeOk"] += 1
+                elif status["ambiguous"]:
+                    result["ambiguousWrite"] += 1
+                    write_entry["ambiguous"] = True
                 err = _response_error(resp, "rename")
-                if err:
+                if err and not status["ambiguous"]:
                     result["errors"].append(f"精灵改名失败：{err}")
                     result["ok"] = False
                 else:
@@ -701,14 +754,19 @@ def main(argv: list[str] | None = None) -> int:
                         "nameAfter": name_after, "targetName": args.name,
                     }
                     if name_after != args.name:
+                        prefix = "写响应不确定且" if status["ambiguous"] else ""
                         result["errors"].append(
-                            f"精灵改名回读校验失败：回读名称 {name_after!r} 与目标 {args.name!r} 不一致"
+                            f"{prefix}精灵改名回读校验失败：回读名称 {name_after!r} 与目标 {args.name!r} 不一致"
                         )
                         result["verified"] = False
                         result["ok"] = False
                     else:
                         result["verified"] = True
                         result["applied"] = True
+                        if status["ambiguous"]:
+                            result["verifiedByReadback"] = True
+                            result["ambiguousConfirmedWrite"] += 1
+                            write_entry["verifiedByReadback"] = True
                         try:
                             result["stateAfter"] = summarize_state(read_state())
                         except Exception as exc:
@@ -733,8 +791,7 @@ def main(argv: list[str] | None = None) -> int:
     result["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
     result.setdefault("ok", False)
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
     status = "OK" if result.get("ok") else "FAILED"
     print(f"{status} op={args.op} out={out_path}")
     if result.get("summary") and isinstance(result["summary"], dict):

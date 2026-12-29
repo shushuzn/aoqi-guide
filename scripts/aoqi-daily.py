@@ -35,6 +35,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_daily", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-daily.json")
 
@@ -401,31 +412,29 @@ def make_plan(op: str, state: dict[str, Any]) -> dict[str, Any]:
     raise ValueError(f"未知 op：{op}")
 
 
+def _classify_response(resp: Any, strict_one: bool = False) -> dict[str, Any]:
+    # 非 strict 写命令历史兼容 r=0/空串/缺失 r；strict 仅认可 r=1。
+    return WRITE_UTILS.classify_write_resp(
+        resp, require_r=strict_one, allow_r_zero=not strict_one,
+    )
+
+
 def _response_error(resp: Any, strict_one: bool = False) -> str | None:
-    if not isinstance(resp, dict):
-        return "回包不是对象"
-    if resp.get("__timeout"):
-        return "等待服务器回包超时"
-    if resp.get("__error"):
-        return str(resp.get("__error"))
-    if resp.get("$") is not None:
-        return f"服务端异常 $={resp.get('$')}"
-    r = resp.get("r")
-    if strict_one:
-        if r == 1 or r == "1":
-            return None
+    status = _classify_response(resp, strict_one=strict_one)
+    if status["ok"]:
+        return None
+
+    def _r_text(r: Any) -> str:
         try:
             code = int(r)
         except Exception:
             return f"服务器返回失败 r={r!r}"
         return DAILY_ERRORS.get(code, f"服务器返回失败 r={code}")
-    if r is None or r in (0, 1, "0", "1", ""):
-        return None
-    try:
-        code = int(r)
-    except Exception:
-        return f"服务器返回失败 r={r!r}"
-    return DAILY_ERRORS.get(code, f"服务器返回失败 r={code}")
+
+    return WRITE_UTILS.write_resp_error_text(
+        resp, status, empty_text="回包不是对象", timeout_text="等待服务器回包超时",
+        dollar_prefix="服务端异常", missing_r_text="服务器返回失败 r=None", r_formatter=_r_text,
+    )
 
 
 def verify_sign_write(state: dict[str, Any], op: str, before: dict[str, Any]) -> tuple[bool, str | None]:
@@ -512,6 +521,11 @@ def main(argv: list[str] | None = None) -> int:
         "writes": [],
         "stateAfter": None,
         "verified": None,
+        "writeAttempted": 0,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
         "errors": [],
     }
 
@@ -569,8 +583,14 @@ def main(argv: list[str] | None = None) -> int:
             req = plan["request"]
             resp = send_xt(req)
             result["writes"].append({"request": req, "response": resp})
+            result["writeAttempted"] += 1
+            status = _classify_response(resp)
+            if status["ok"]:
+                result["writeOk"] += 1
+            elif status["ambiguous"]:
+                result["ambiguousWrite"] += 1
             err = _response_error(resp)
-            if err:
+            if err and not status["ambiguous"]:
                 result["errors"].append(f"签到失败：{err}")
                 result["ok"] = False
             else:
@@ -580,12 +600,18 @@ def main(argv: list[str] | None = None) -> int:
                 verified, verr = verify_sign_write(state_after, "sign", state)
                 result["verified"] = verified
                 if not verified:
-                    result["errors"].append(verr or "签到回读校验失败")
+                    msg = verr or "签到回读校验失败"
+                    if status["ambiguous"]:
+                        msg = f"写响应不确定且{msg}"
+                    result["errors"].append(msg)
                     result["ok"] = False
                 else:
                     result["applied"] = True
                     result["summary"] = result["stateAfter"]
                     result["ok"] = True
+                    if status["ambiguous"]:
+                        result["verifiedByReadback"] = True
+                        result["ambiguousConfirmedWrite"] += 1
         else:  # claim --apply
             items = list(plan.get("items") or [])
             if not items:
@@ -616,8 +642,14 @@ def main(argv: list[str] | None = None) -> int:
                         "request": req, "response": resp,
                     })
                     strict_one = item["kind"] in ("dailyDay", "dailyWeek")
+                    result["writeAttempted"] += 1
+                    status = _classify_response(resp, strict_one=strict_one)
+                    if status["ok"]:
+                        result["writeOk"] += 1
+                    elif status["ambiguous"]:
+                        result["ambiguousWrite"] += 1
                     err = _response_error(resp, strict_one=strict_one)
-                    if err:
+                    if err and not status["ambiguous"]:
                         result["errors"].append(f"{item['label']} 领取失败：{err}")
                         all_verified = False
                         break
@@ -625,10 +657,17 @@ def main(argv: list[str] | None = None) -> int:
                     current = read_state()
                     verified, verr = verify_claim_item(current, item)
                     if not verified:
-                        result["errors"].append(f"{item['label']} 回读校验失败：{verr or '未知原因'}")
+                        prefix = "写响应不确定且" if status["ambiguous"] else ""
+                        result["errors"].append(
+                            f"{item['label']} {prefix}回读校验失败：{verr or '未知原因'}"
+                        )
                         all_verified = False
                         break
                     applied_count += 1
+                    if status["ambiguous"]:
+                        result["verifiedByReadback"] = True
+                        result["ambiguousConfirmedWrite"] += 1
+                        result["writes"][-1]["verifiedByReadback"] = True
                 result["stateAfter"] = summarize_state(current)
                 result["verified"] = all_verified
                 result["applied"] = applied_count > 0
@@ -651,9 +690,7 @@ def main(argv: list[str] | None = None) -> int:
     ended = dt.datetime.now(dt.timezone.utc)
     result["timings"] = dict(timings, totalSec=round((ended - started).total_seconds(), 2))
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
 
     if args.op == "info":
         s = result["summary"]

@@ -254,6 +254,8 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
         assert saved["verify"]["verified"] is True and saved["errors"] == []
         assert any("回读确认成功" in w for w in saved["warnings"]), saved["warnings"]
         assert saved["writeResponse"]["class"]["ambiguous"] is True
+        assert saved["writeResponse"]["confirmedByReadback"] is True
+        assert saved["writeResponse"]["effectiveOk"] is True
 
         # 超时但回读快照未证明进化成功：保持失败并要求只读复核
         state["after"] = {"pack": [{"id": 27, "raceId": 5257, "name": "[神运]神愿千金·金玉", "level": 8, "bag": "pack"}], "warehouse": []}
@@ -264,6 +266,8 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
         saved2 = json.load(open(out, encoding="utf-8"))
         assert saved2["ok"] is False and saved2["verifiedByReadback"] is False
         assert saved2["ambiguousWrite"] == 1 and saved2["ambiguousConfirmedByReadback"] is False
+        assert saved2["writeResponse"]["confirmedByReadback"] is False
+        assert saved2["writeResponse"]["effectiveOk"] is False
         assert any("timeout" in e for e in saved2["errors"]) and any("目标精灵" in e for e in saved2["errors"])
 
         # 明确失败（r=-1）即使快照已出现目标也不按"不确定写"回读确认
@@ -282,6 +286,17 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
     finally:
         mod.load_module = real_loader
     print("  ok  pet-evo 超时不确定写回读确认成功、未确认失败与明确失败不误判")
+
+
+def test_owned_refresh_pool_warning_exposed():
+    mod = load_mod()
+    result = {}
+    info = {"ok": True, "poolError": "permission denied",
+            "warnings": ["候选池刷新失败：permission denied"]}
+    mod.add_owned_refresh_warning(result, info)
+    assert result["warnings"] == ["候选池刷新失败：permission denied"]
+    assert "cacheStale" not in result
+    print("  ok  进化结果暴露候选池刷新告警且不误标缓存过期")
 
 
 def test_evaluate_evolve_state_verdicts():
@@ -390,6 +405,7 @@ def main():
     test_direct_new_gain_plan_and_js()
     test_refresh_owned_after_apply_snapshot()
     test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure()
+    test_owned_refresh_pool_warning_exposed()
     test_evaluate_evolve_state_verdicts()
     test_readonly_recheck_reports_already_evolved()
     test_cli_requires_user_said_with_apply()

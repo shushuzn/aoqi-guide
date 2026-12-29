@@ -599,7 +599,7 @@ def build_apply_js(plan: dict[str, Any], targets: list[dict[str, Any]],
             for t in targets
         ],
     }
-    js = APPLY_JS_TEMPLATE.replace("__WRITE_RESP_CLASSIFIER__", WRITE_UTILS.WRITE_RESP_CLASSIFIER_JS)
+    js = WRITE_UTILS.inject_write_resp_classifier(APPLY_JS_TEMPLATE)
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 

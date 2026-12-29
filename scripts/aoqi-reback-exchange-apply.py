@@ -937,7 +937,7 @@ def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> s
         "grant": meta.get("grant") if kind == "BatchMaterial" else None,
         "exchangeCmd": EXCHANGE_CMD, "exchangeReadCmd": EXCHANGE_READ_CMD,
     }
-    js = EXCHANGE_JS_TEMPLATE.replace("__WRITE_RESP_CLASSIFIER__", WRITE_UTILS.WRITE_RESP_CLASSIFIER_JS)
+    js = WRITE_UTILS.inject_write_resp_classifier(EXCHANGE_JS_TEMPLATE)
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -950,7 +950,7 @@ def build_move_js(pred_id: int, wait_ms: int, throttle_ms: int) -> str:
 def build_evolve_js(pi: int, pred_race: int, ri: int, evi: int, wait_ms: int, throttle_ms: int) -> str:
     cfg = {"waitMs": max(1000, int(wait_ms)), "throttleMs": max(0, int(throttle_ms)),
            "pi": int(pi), "predRace": int(pred_race), "ri": int(ri), "evi": int(evi), "evoCmd": EVO_CMD}
-    js = EVOLVE_JS_TEMPLATE.replace("__WRITE_RESP_CLASSIFIER__", WRITE_UTILS.WRITE_RESP_CLASSIFIER_JS)
+    js = WRITE_UTILS.inject_write_resp_classifier(EVOLVE_JS_TEMPLATE)
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 

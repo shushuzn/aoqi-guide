@@ -193,6 +193,8 @@ def test_write_response_and_js_contract():
     assert not ok and "超时" in err
     ok, err = mod.write_response_ok({"__error": "socket closed"})
     assert not ok and "socket closed" in err
+    ok, err = mod.write_response_ok({"r": 1, "$": 2})
+    assert not ok and "服务端异常" in err and "$=2" in err
     js = mod.build_write_js("2_1_19", {"serid": 1001, "sedid": 1002, "ud": False, "p": "-1#-1"})
     assert "PJXExtension" in js and "2_1_19" in js and "sendXtMessage" in js
     state_js = mod.build_state_js()
@@ -215,6 +217,7 @@ def test_live_apply_order_and_pre_failure_stop():
     class FakeClient:
         raw_state = raw_before
         fail_pre = False
+        main_response = {"r": 1}
         calls = []
         wrote_main = False
 
@@ -246,7 +249,7 @@ def test_live_apply_order_and_pre_failure_stop():
             if "2_1_19" in js:
                 self.calls.append("2_1_19")
                 self.wrote_main = True
-                return {"r": 1}
+                return dict(self.main_response)
             raise AssertionError("unexpected eval: " + js[:80])
 
     mod.load_api_module = lambda: type("FakeAPI", (), {"AQLibClient": FakeClient})
@@ -255,6 +258,7 @@ def test_live_apply_order_and_pre_failure_stop():
         FakeClient.calls = []
         FakeClient.wrote_main = False
         FakeClient.fail_pre = False
+        FakeClient.main_response = {"r": 1}
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = mod.main(apply_args + ["--out", out_path])
         data = json.load(open(out_path, encoding="utf-8"))
@@ -277,7 +281,19 @@ def test_live_apply_order_and_pre_failure_stop():
     assert FakeClient.calls == ["2_1_28"]
     assert out["writeResponse"] is None and len(out["preWriteResponses"]) == 1
     assert any("2_1_28" in e for e in out["errors"])
-    print("  ok  在线绑定先材料后契约且前置失败即停")
+
+    # 主写回包超时：写后状态回读确认绑定成功，并记录不确定写计数
+    FakeClient.fail_pre = False
+    FakeClient.main_response = {"__timeout": True}
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        rc = mod.main(["--op", "bind", "--summoner-id", "1001", "--summoned-id", "1002",
+                       "--apply", "--user-said", "绑定契约", "--out", out_path])
+    out = json.load(open(out_path, encoding="utf-8"))
+    assert rc == 0 and out["ok"] is True and out["verified"] is True
+    assert out["writeAttempted"] == 3 and out["writeOk"] == 2
+    assert out["ambiguousWrite"] == 1 and out["ambiguousConfirmedWrite"] == 1
+    assert out["verifiedByReadback"] is True
+    print("  ok  在线绑定先材料后契约、前置失败即停及超时写回读确认")
 
 
 def test_cli_offline_and_output_guard():

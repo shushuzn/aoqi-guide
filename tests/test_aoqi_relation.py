@@ -64,6 +64,19 @@ def test_constants_and_commands():
     }
 
 
+def test_response_classification_uses_shared_rules():
+    mod = load_mod()
+    assert mod.response_ok({"r": 1}) is True
+    assert mod.response_ok({}) is False
+    assert mod.response_ok({"r": 1, "$": 2}) is False
+    assert mod.response_ok({"__timeout": True}) is False
+    assert "$=2" in mod.response_error({"r": 1, "$": 2})
+    assert mod.response_error({"r": -3}) == "r=-3"
+    assert mod.response_error({"__timeout": True}) == "timeout"
+    assert mod.response_error({}) == "missing r"
+    print("  ok  羁绊写响应统一拒绝 $/缺失 r 并保留错误文案")
+
+
 def test_build_js_contains_commands_and_payloads():
     mod = load_mod()
     state_js = mod.build_state_js(70, 3000, [6575, 6547])
@@ -217,6 +230,7 @@ def test_parse_pids_and_load_extra_race_ids(tmp_path):
 
 def main():
     test_constants_and_commands()
+    test_response_classification_uses_shared_rules()
     test_build_js_contains_commands_and_payloads()
     test_normalize_state_and_summary()
     test_plan_activate_auto_and_explicit()

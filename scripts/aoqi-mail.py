@@ -34,6 +34,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_mail", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-mail.json")
 
@@ -466,43 +477,34 @@ def make_plan(op: str, state: dict[str, Any], mail_ids: list[int] | None = None)
     raise ValueError(f"未知 op：{op}")
 
 
-def _response_error(resp: Any, mode: str) -> str | None:
-    if not isinstance(resp, dict):
-        return "回包不是对象"
-    if resp.get("__timeout"):
-        return "等待服务器回包超时"
-    if resp.get("__error"):
-        return str(resp.get("__error"))
-    mark = resp.get("$")
-    if mark is not None and str(mark) != "":
-        if str(mark) == "1-1000":
-            return "由于黑暗力量的影响，请明天再来领取邮件"
-        return f"服务端异常 $={mark}"
-    r = resp.get("r")
+def _classify_response(resp: Any, mode: str) -> dict[str, Any]:
+    # delete 仅认可 r=1；read 历史兼容 r=0/空串/缺失 r；claim 兼容缺失 r 但 r=0 视为失败。
     if mode == "delete":
-        if r in (1, "1"):
-            return None
-        try:
-            code = int(r)
-        except Exception:
-            return f"删除邮件失败：r={r!r}"
-        return MAIL_ERRORS.get(code, f"删除邮件失败：r={code}")
+        return WRITE_UTILS.classify_write_resp(resp, require_r=True, allow_r_zero=False)
     if mode == "read":
-        if r is None or r in (0, 1, "0", "1", ""):
-            return None
+        return WRITE_UTILS.classify_write_resp(resp, require_r=False, allow_r_zero=True)
+    return WRITE_UTILS.classify_write_resp(resp, require_r=False, allow_r_zero=False)
+
+
+def _response_error(resp: Any, mode: str) -> str | None:
+    status = _classify_response(resp, mode)
+    if status["ok"]:
+        return None
+    if status.get("kind") == "dollar" and str((resp or {}).get("$")) == "1-1000":
+        return "由于黑暗力量的影响，请明天再来领取邮件"
+    prefix = {"delete": "删除邮件失败：", "read": "标记已读失败："}.get(mode, "领取邮件失败：")
+
+    def _r_text(r: Any) -> str:
         try:
             code = int(r)
         except Exception:
-            return f"标记已读失败：r={r!r}"
-        return MAIL_ERRORS.get(code, f"标记已读失败：r={code}")
-    # claim：客户端按 r 缺省或 r==1 判定成功
-    if r is None or r in (1, "1"):
-        return None
-    try:
-        code = int(r)
-    except Exception:
-        return f"领取邮件失败：r={r!r}"
-    return MAIL_ERRORS.get(code, f"领取邮件失败：r={code}")
+            return f"{prefix}r={r!r}"
+        return MAIL_ERRORS.get(code, f"{prefix}r={code}")
+
+    return WRITE_UTILS.write_resp_error_text(
+        resp, status, empty_text="回包不是对象", timeout_text="等待服务器回包超时",
+        dollar_prefix="服务端异常", missing_r_text=f"{prefix}r=None", r_formatter=_r_text,
+    )
 
 
 def _parse_id_list(value: Any) -> list[int] | None:
@@ -581,6 +583,11 @@ def main(argv: list[str] | None = None) -> int:
         "writes": [],
         "stateAfter": None,
         "verified": None,
+        "writeAttempted": 0,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
         "errors": [],
     }
 
@@ -655,13 +662,24 @@ def main(argv: list[str] | None = None) -> int:
                     "payload": chunk["payload"], "withCi": True,
                 }
                 resp = send_xt(req)
-                result["writes"].append({"mailIds": ids, "request": req, "response": resp})
+                write_entry = {"mailIds": ids, "request": req, "response": resp}
+                result["writes"].append(write_entry)
+                result["writeAttempted"] += 1
+                status = _classify_response(resp, "claim")
+                if status["ok"]:
+                    result["writeOk"] += 1
+                elif status["ambiguous"]:
+                    result["ambiguousWrite"] += 1
+                    write_entry["ambiguous"] = True
                 err = _response_error(resp, "claim")
-                if err:
+                if err and not status["ambiguous"]:
                     result["errors"].append(f"领取邮件失败：{err}")
                     result["ok"] = False
                     break
                 returned = _parse_id_list(resp.get("lis")) if isinstance(resp, dict) else None
+                if status["ambiguous"] and not returned:
+                    # 回包不确定且缺少 lis：以请求的全部邮件编号做写后回读确认。
+                    returned = list(ids)
                 if not returned:
                     result["errors"].append("领取回包缺少实际领取的邮件编号 lis，无法回读确认")
                     result["ok"] = False
@@ -683,11 +701,16 @@ def main(argv: list[str] | None = None) -> int:
                     elif mail["gotten"] is not True:
                         bad.append(f"li={letter_id} 回读 gt 仍为 {mail['gotten']!r}")
                 if bad:
-                    result["errors"].append("邮件附件回读校验失败：" + "；".join(bad))
+                    prefix = "写响应不确定且" if status["ambiguous"] else ""
+                    result["errors"].append(f"{prefix}邮件附件回读校验失败：" + "；".join(bad))
                     result["verified"] = False
                     result["ok"] = False
                     break
                 verified_ids.extend(returned)
+                if status["ambiguous"] and set(returned) == set(ids):
+                    result["ambiguousConfirmedWrite"] += 1
+                    result["verifiedByReadback"] = True
+                    write_entry["verifiedByReadback"] = True
                 if set(returned) != set(ids):
                     missing = [x for x in ids if x not in set(returned)]
                     partial = True
@@ -726,11 +749,17 @@ def main(argv: list[str] | None = None) -> int:
                     break
                 req = item["request"]
                 resp = send_xt(req)
-                result["writes"].append({
-                    "letterId": letter_id, "request": req, "response": resp,
-                })
+                write_entry = {"letterId": letter_id, "request": req, "response": resp}
+                result["writes"].append(write_entry)
+                result["writeAttempted"] += 1
+                status = _classify_response(resp, "read")
+                if status["ok"]:
+                    result["writeOk"] += 1
+                elif status["ambiguous"]:
+                    result["ambiguousWrite"] += 1
+                    write_entry["ambiguous"] = True
                 err = _response_error(resp, "read")
-                if err:
+                if err and not status["ambiguous"]:
                     result["errors"].append(f"标记已读失败 li={letter_id}：{err}")
                     result["ok"] = False
                     break
@@ -738,11 +767,16 @@ def main(argv: list[str] | None = None) -> int:
                 current = read_state()
                 mail_after = _mail_by_id(current, letter_id)
                 if mail_after is None or mail_after["read"] is not True:
-                    result["errors"].append(f"标记已读回读校验失败：li={letter_id} rd 未变为 true")
+                    prefix = "写响应不确定且" if status["ambiguous"] else ""
+                    result["errors"].append(f"{prefix}标记已读回读校验失败：li={letter_id} rd 未变为 true")
                     result["verified"] = False
                     result["ok"] = False
                     break
                 read_ids.append(letter_id)
+                if status["ambiguous"]:
+                    result["ambiguousConfirmedWrite"] += 1
+                    result["verifiedByReadback"] = True
+                    write_entry["verifiedByReadback"] = True
             result["stateAfter"] = summarize_state(current)
             result["verifiedReadIds"] = read_ids
             if not result["errors"]:
@@ -769,13 +803,23 @@ def main(argv: list[str] | None = None) -> int:
                     "payload": chunk["payload"], "withCi": False,
                 }
                 resp = send_xt(req)
-                result["writes"].append({"mailIds": ids, "request": req, "response": resp})
+                write_entry = {"mailIds": ids, "request": req, "response": resp}
+                result["writes"].append(write_entry)
+                result["writeAttempted"] += 1
+                status = _classify_response(resp, "delete")
+                if status["ok"]:
+                    result["writeOk"] += 1
+                elif status["ambiguous"]:
+                    result["ambiguousWrite"] += 1
+                    write_entry["ambiguous"] = True
                 err = _response_error(resp, "delete")
-                if err:
+                if err and not status["ambiguous"]:
                     result["errors"].append(f"删除邮件失败：{err}")
                     result["ok"] = False
                     break
                 returned = _parse_id_list(resp.get("lis")) if isinstance(resp, dict) else None
+                if status["ambiguous"] and not returned:
+                    returned = list(ids)
                 if not returned:
                     result["errors"].append("删除回包缺少实际删除的邮件编号 lis，无法回读确认")
                     result["ok"] = False
@@ -788,13 +832,18 @@ def main(argv: list[str] | None = None) -> int:
                 current = read_state()
                 bad = [x for x in returned if _mail_by_id(current, x) is not None]
                 if bad:
+                    prefix = "写响应不确定且" if status["ambiguous"] else ""
                     result["errors"].append(
-                        "删除邮件回读校验失败：仍存在 li=" + ",".join(str(x) for x in bad)
+                        f"{prefix}删除邮件回读校验失败：仍存在 li=" + ",".join(str(x) for x in bad)
                     )
                     result["verified"] = False
                     result["ok"] = False
                     break
                 deleted_ids.extend(returned)
+                if status["ambiguous"] and set(returned) == set(ids):
+                    result["ambiguousConfirmedWrite"] += 1
+                    result["verifiedByReadback"] = True
+                    write_entry["verifiedByReadback"] = True
                 if set(returned) != set(ids):
                     missing = [x for x in ids if x not in set(returned)]
                     partial = True
@@ -834,8 +883,7 @@ def main(argv: list[str] | None = None) -> int:
     result["finishedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
     result.setdefault("ok", False)
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
     status = "OK" if result.get("ok") else "FAILED"
     print(f"{status} op={args.op} out={out_path}")
     if result.get("summary") and isinstance(result["summary"], dict):

@@ -109,6 +109,11 @@ def test_response_error_and_js_contract():
     assert err == "活跃值不够"
     assert mod._response_error({"r": -3}) == "活跃值不够"
     assert mod._response_error({"__timeout": True}) == "等待服务器回包超时"
+    err = mod._response_error({"r": 1, "$": 2})
+    assert err is not None and "服务端异常" in err and "$=2" in err
+    assert mod._response_error({"r": 0}) is None
+    assert mod._response_error({"r": 0}, strict_one=True) is not None
+    assert mod._response_error({}, strict_one=True) is not None
     js = mod.build_read_js()
     assert "1019_0" in js and "1008_20170623_dt_0" in js and "ExtMap" in js
     wjs = mod.build_xt_js("TimelinessActExtension", "1008_20170623_dt_1", {"bi": 1}, with_change_set=True)
@@ -129,6 +134,7 @@ def test_live_sign_and_claim_apply():
         calls = []
         fail_dt = False
         skip_flip = False
+        sign_timeout = False
 
         def __init__(self, **kwargs):
             pass
@@ -162,7 +168,7 @@ def test_live_sign_and_claim_apply():
                 self.calls.append("sign")
                 self.sign_state["hs"] = True
                 self.sign_state["t"] += 1
-                return {"r": 1}
+                return {"__timeout": True} if self.sign_timeout else {"r": 1}
             if "1019_1" in js:
                 self.calls.append("sign_bonus")
                 if not self.skip_flip:
@@ -172,10 +178,11 @@ def test_live_sign_and_claim_apply():
 
     mod.load_api_module = lambda: type("FakeAPI", (), {"AQLibClient": FakeClient})
 
-    def run(argv, fail_dt=False, skip_flip=False):
+    def run(argv, fail_dt=False, skip_flip=False, sign_timeout=False):
         FakeClient.calls = []
         FakeClient.fail_dt = fail_dt
         FakeClient.skip_flip = skip_flip
+        FakeClient.sign_timeout = sign_timeout
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = mod.main(argv + ["--out", out_path, "--throttle-ms", "0"])
         with open(out_path, encoding="utf-8") as f:
@@ -196,6 +203,14 @@ def test_live_sign_and_claim_apply():
     assert FakeClient.calls == ["sign"]
     assert data["writes"][0]["request"]["payload"] == {"ai": 5784, "name": "sign"}
     assert data["stateAfter"]["sign"]["todaySigned"] is True and data["stateAfter"]["sign"]["signDays"] == 4
+
+    # 签到回包超时：回读状态确认成功并计数
+    FakeClient.sign_state = sign_raw(days=3, today=False)
+    rc, data = run(["--op", "sign", "--apply", "--user-said", "今日签到"], sign_timeout=True)
+    assert rc == 0 and data["ok"] is True and data["verified"] is True
+    assert data["writeAttempted"] == 1 and data["writeOk"] == 0
+    assert data["ambiguousWrite"] == 1 and data["ambiguousConfirmedWrite"] == 1
+    assert data["verifiedByReadback"] is True
 
     # 预览不发送写请求
     FakeClient.sign_state = sign_raw(days=11, today=True)

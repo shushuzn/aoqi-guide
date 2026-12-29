@@ -18,6 +18,17 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_reback_exchange_plan", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_PREVIEW = os.path.join(os.path.dirname(REPO), "aoqi-activity-reback-task-preview.json")
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
@@ -261,9 +272,7 @@ def main(argv: list[str] | None = None) -> int:
         "note": "只读规划，不发送任何游戏请求；PetOpen 仅开启进化入口，兑换后仍需使用已拥有前置精灵进入进化面板；unknown/状态未知项一律排除。执行兑换仍需用户确认并走既有门禁。",
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(result, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
     print(json.dumps({
         "ok": True, "out": out_path, "budget": budget,
         "candidateCount": len(candidates), "blockedCount": len(blocked), "unknownCount": len(unknown),

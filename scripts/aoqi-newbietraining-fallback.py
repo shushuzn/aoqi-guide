@@ -28,6 +28,17 @@ import sys
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_newbietraining_fallback", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 SIM_DIR = os.path.join(REPO, "sim")
 SCHEMA = "aoqi-newbietraining-fallback/1"
@@ -50,11 +61,7 @@ def load_json(path: str) -> Any:
 
 
 def write_json(path: str, data: Any) -> None:
-    out_dir = os.path.dirname(os.path.abspath(path))
-    os.makedirs(out_dir, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(path, data, indent=1)
 
 
 def assert_outside_repo(path: str, label: str) -> str:

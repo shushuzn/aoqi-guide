@@ -23,6 +23,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_password_exchange", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 DEFAULT_OUT = os.path.join(os.path.dirname(HERE), "..", "aoqi-password-exchange.json")
 
 CMD_EXCHANGE = "1008_20230113_spw_1"
@@ -91,37 +102,59 @@ def format_expect(expect: list[dict[str, int]]) -> str:
     return ",".join(f"{x['type']}:{x['id']}:{x['num']}" for x in expect)
 
 
+def _classify_response(resp: Any) -> dict[str, Any]:
+    # 口令兑换历史把缺失 r 视为成功，r=0 视为失败。
+    return WRITE_UTILS.classify_write_resp(resp, require_r=False, allow_r_zero=False)
+
+
 def response_code(resp: Any) -> int | None:
     if not isinstance(resp, dict):
         return None
-    r = resp.get("r")
-    if r is None:
-        return 1
-    try:
-        return int(r)
-    except (TypeError, ValueError):
-        return None
+    status = _classify_response(resp)
+    if status["ok"]:
+        r = resp.get("r")
+        if r is None:
+            return 1
+        try:
+            return int(r)
+        except (TypeError, ValueError):
+            return None
+    if status.get("kind") == "r":
+        try:
+            return int(resp.get("r"))
+        except (TypeError, ValueError):
+            return None
+    return None
 
 
 def response_ok(resp: Any) -> bool:
-    return response_code(resp) == 1
+    return bool(_classify_response(resp)["ok"])
 
 
 def classify_response(resp: Any) -> dict[str, Any]:
     if not isinstance(resp, dict):
         return {"ok": False, "status": "bad-response", "errorCode": None, "message": "回包为空或格式错误"}
-    code = response_code(resp)
-    if code == 1:
+    status = _classify_response(resp)
+    if status["ok"]:
         return {"ok": True, "status": "success", "errorCode": 1, "message": "口令正确！成功领取大礼包"}
-    if code in ERROR_MESSAGES:
-        status = {-1: "wrong-code", -2: "invalid-code", -4: "already-claimed"}[code]
-        return {"ok": False, "status": status, "errorCode": code, "message": ERROR_MESSAGES[code]}
-    return {
-        "ok": False,
-        "status": "server-error",
-        "errorCode": code,
-        "message": f"服务端返回失败 r={resp.get('r') if code is None else code}",
-    }
+    kind = status.get("kind")
+    if kind == "r":
+        code = response_code(resp)
+        if code in ERROR_MESSAGES:
+            mapped = {-1: "wrong-code", -2: "invalid-code", -4: "already-claimed"}[code]
+            return {"ok": False, "status": mapped, "errorCode": code, "message": ERROR_MESSAGES[code]}
+        return {
+            "ok": False,
+            "status": "server-error",
+            "errorCode": code,
+            "message": f"服务端返回失败 r={resp.get('r') if code is None else code}",
+        }
+    message = WRITE_UTILS.write_resp_error_text(
+        resp, status, empty_text="回包为空或格式错误", timeout_text="等待口令回包超时",
+        dollar_prefix="服务端异常", missing_r_text="回包缺少 r",
+    )
+    return {"ok": False, "status": "server-error", "errorCode": None, "message": message,
+            "ambiguous": bool(status["ambiguous"]), "kind": kind}
 
 
 def fill_item_names(items: Any) -> Any:
@@ -142,17 +175,8 @@ def material_label(item: dict[str, Any]) -> str:
     return f"{name}（{key}）" if name else key
 
 
-def verify_exchange_result(raw: dict[str, Any], expect: list[dict[str, int]]) -> dict[str, Any]:
-    """按写前/写后库存回读和可选期望明细校验。"""
+def _verify_items_delta(items: list[Any], expect: list[dict[str, int]]) -> dict[str, Any]:
     errors: list[str] = []
-    if not isinstance(raw, dict) or not raw.get("ok"):
-        errors.append("口令请求未正常返回" + (f"：{raw.get('error')}" if isinstance(raw, dict) and raw.get("error") else ""))
-        return {"checked": bool(expect), "ok": False, "errors": errors}
-    verdict = classify_response(raw.get("response"))
-    if not verdict["ok"]:
-        errors.append(f"{verdict['message']}（r={verdict['errorCode']}）")
-        return {"checked": bool(expect), "ok": False, "errors": errors}
-    items = raw.get("items") or []
     if expect:
         by_key = {(int(x.get("type") or 0), int(x.get("id") or 0)): x for x in items if isinstance(x, dict)}
         for exp in expect:
@@ -171,6 +195,19 @@ def verify_exchange_result(raw: dict[str, Any], expect: list[dict[str, int]]) ->
                     f"实际 {delta:+d}（{before}→{after}）"
                 )
     return {"checked": bool(expect), "ok": not errors, "errors": errors}
+
+
+def verify_exchange_result(raw: dict[str, Any], expect: list[dict[str, int]]) -> dict[str, Any]:
+    """按写前/写后库存回读和可选期望明细校验。"""
+    errors: list[str] = []
+    if not isinstance(raw, dict) or not raw.get("ok"):
+        errors.append("口令请求未正常返回" + (f"：{raw.get('error')}" if isinstance(raw, dict) and raw.get("error") else ""))
+        return {"checked": bool(expect), "ok": False, "errors": errors}
+    verdict = classify_response(raw.get("response"))
+    if not verdict["ok"]:
+        errors.append(f"{verdict['message']}（r={verdict['errorCode']}）")
+        return {"checked": bool(expect), "ok": False, "errors": errors}
+    return _verify_items_delta(raw.get("items") or [], expect)
 
 
 def build_materials_js(expect: list[dict[str, int]], timeout_ms: int = 10000) -> str:
@@ -277,8 +314,8 @@ def build_exchange_js(code: str, expect: list[dict[str, int]], timeout_ms: int =
         finish({{ ok: false, sent: sent, error: String(err && err.message || err) }});
       }}
     }});
-    if (!result.ok) return result;
-    // 服务端材料变化包与口令回包可能相邻到达：轮询库存至期望增量出现或 3 秒超时。
+    if (!result.ok && !(result.sent && result.timeout)) return result;
+    // 服务端材料变化包与口令回包可能相邻到达：轮询库存至期望增量出现或 3 秒超时；超时也回读一次。
     const waitStart = Date.now();
     try {{
       do {{
@@ -340,11 +377,7 @@ def summarize_success(raw: dict[str, Any]) -> str:
 
 
 def write_json(path: str, data: dict[str, Any]) -> None:
-    p = os.path.abspath(path)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(path, data, indent=1)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -392,6 +425,11 @@ def main(argv: list[str] | None = None) -> int:
         "exchange": None,
         "verdict": None,
         "verify": None,
+        "writeAttempted": 0,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
         "errors": [],
     }
     try:
@@ -419,16 +457,38 @@ def main(argv: list[str] | None = None) -> int:
                 if not isinstance(raw, dict):
                     raise PasswordExchangeError(f"{CMD_EXCHANGE} 返回格式错误")
                 result["requestSent"] = bool(raw.get("sent"))
+                if raw.get("sent"):
+                    result["writeAttempted"] = 1
                 if not raw.get("ok"):
                     if raw.get("sent"):
-                        raise PasswordExchangeError(
-                            "请求已发送但结果未确认，可能已领取；禁止自动重试，"
-                            f"请先只读预览库存确认（{raw.get('error')}）"
-                        )
+                        status = _classify_response(raw.get("response") if isinstance(raw.get("response"), dict) else {"__timeout": True})
+                        if not status["ambiguous"]:
+                            status = {"ok": False, "ambiguous": True, "kind": raw.get("kind") or "sent-unconfirmed"}
+                        result["ambiguousWrite"] = 1 if status["ambiguous"] else 0
+                        fill_item_names(raw.get("items") or [])
+                        delta_check = _verify_items_delta(raw.get("items") or [], expect) if expect else {
+                            "checked": False, "ok": False, "errors": ["未提供期望奖励，无法用库存回读确认"]}
+                        if status["ambiguous"] and delta_check["ok"]:
+                            result["applied"] = True
+                            result["ok"] = True
+                            result["verifiedByReadback"] = True
+                            result["ambiguousConfirmedWrite"] = 1
+                            result["verdict"] = {"ok": True, "status": "confirmed-by-readback", "errorCode": 1,
+                                                 "message": "写回包不确定，但库存回读确认已到账"}
+                            result["verify"] = delta_check
+                            result["summary"] = summarize_success(raw)
+                        else:
+                            raise PasswordExchangeError(
+                                "请求已发送但结果未确认，可能已领取；禁止自动重试，"
+                                f"请先只读预览库存确认（{raw.get('error')}）"
+                            )
                     raise PasswordExchangeError(f"{CMD_EXCHANGE} 写入失败：{raw.get('error')}")
                 fill_item_names(raw.get("items") or [])
                 verdict = classify_response(raw.get("response"))
                 result["verdict"] = verdict
+                result["writeOk"] = 1 if verdict.get("ok") else 0
+                if verdict.get("ambiguous") or verdict.get("kind") in ("timeout", "dollar"):
+                    result["ambiguousWrite"] = 1
                 verify = verify_exchange_result(raw, expect)
                 result["verify"] = verify
                 if not verdict["ok"]:

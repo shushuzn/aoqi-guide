@@ -24,6 +24,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_relation", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 DEFAULT_OUT = os.path.join(os.path.dirname(HERE), "..", "aoqi-relation.json")
 
 CMD_GET_INFO = "2_43_1"
@@ -249,21 +260,25 @@ def build_command_js(cmd: str, payload: dict[str, Any], timeout_ms: int = 10000)
 }})()"""
 
 
+def _classify_response(raw: Any) -> dict[str, Any]:
+    # 羁绊写命令要求显式 r=1。
+    return WRITE_UTILS.classify_write_resp(raw, require_r=True, allow_r_zero=False)
+
+
 def response_ok(raw: Any) -> bool:
-    return isinstance(raw, dict) and not raw.get("__timeout") and not raw.get("__error") and raw.get("r") == 1
+    return bool(_classify_response(raw)["ok"])
 
 
 def response_error(raw: Any) -> str:
-    if not isinstance(raw, dict):
-        return "empty response"
-    if raw.get("__timeout"):
-        return "timeout"
-    if raw.get("__error"):
-        return str(raw.get("__error"))
-    r = raw.get("r")
-    if r is not None and r != 1:
-        return f"r={r}"
-    return "unknown error"
+    status = _classify_response(raw)
+    if status["ok"]:
+        return "unknown error"
+    if status.get("kind") == "missing_r":
+        return "missing r"
+    return WRITE_UTILS.write_resp_error_text(
+        raw, status, empty_text="empty response", timeout_text="timeout",
+        dollar_prefix="server", missing_r_text="missing r", r_formatter=lambda r: f"r={r}",
+    )
 
 
 def normalize_state(raw: Any) -> dict[str, Any]:
@@ -548,11 +563,7 @@ def summarize_state(state: dict[str, Any], team_ids: list[int] | None = None) ->
 
 
 def write_json(path: str, data: dict[str, Any]) -> None:
-    p = os.path.abspath(path)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(path, data, indent=1)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -608,6 +619,11 @@ def main(argv: list[str] | None = None) -> int:
         "stateBefore": None,
         "writeResponse": None,
         "stateAfter": None,
+        "writeAttempted": 0,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
         "errors": [],
     }
     try:
@@ -655,8 +671,22 @@ def main(argv: list[str] | None = None) -> int:
                     wr = client.eval(build_command_js(cmd, payload, args.wait_ms))
                     timings["writeSec"] = round(time.time() - t0, 2)
                     result["writeResponse"] = wr
-                    if not isinstance(wr, dict) or not wr.get("ok") or not response_ok(wr.get("params")):
-                        raise RelationError(f"{cmd} 写入失败：{response_error(wr.get('params') if isinstance(wr, dict) and wr.get('params') is not None else wr)}")
+                    result["writeAttempted"] += 1
+                    if isinstance(wr, dict) and wr.get("ok"):
+                        raw_resp = wr.get("params") if wr.get("params") is not None else wr
+                        status = _classify_response(raw_resp)
+                        if status["ok"]:
+                            result["writeOk"] += 1
+                        elif status["ambiguous"]:
+                            result["ambiguousWrite"] += 1
+                        else:
+                            raise RelationError(f"{cmd} 写入失败：{response_error(raw_resp)}")
+                    elif isinstance(wr, dict) and wr.get("timeout"):
+                        status = {"ok": False, "ambiguous": True, "kind": "timeout"}
+                        result["ambiguousWrite"] += 1
+                    else:
+                        raw_resp = wr.get("params") if isinstance(wr, dict) and wr.get("params") is not None else wr
+                        raise RelationError(f"{cmd} 写入失败：{response_error(raw_resp)}")
                     t0 = time.time()
                     raw_after = client.eval(build_state_js(
                         team_id=args.team_id, timeout_ms=args.wait_ms, fallback_race_ids=extra_race_ids
@@ -676,6 +706,9 @@ def main(argv: list[str] | None = None) -> int:
                         raise RelationError("写后回读校验失败：" + "；".join(errs))
                     result["ok"] = True
                     result["summary"] = summarize_state(after, [int(args.team_id)])
+                    if status.get("ambiguous"):
+                        result["verifiedByReadback"] = True
+                        result["ambiguousConfirmedWrite"] += 1
     except RelationError as e:
         result["errors"] = [str(e)]
     except Exception as e:

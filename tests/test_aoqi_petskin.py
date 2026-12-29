@@ -218,6 +218,7 @@ def test_response_and_view():
     assert "r=7" in mod._response_error({"r": 7})
     assert "超时" in mod._response_error({"__timeout": True})
     assert "异常" in mod._response_error({"$": "1-100"})
+    assert "异常" in mod._response_error({"r": 1, "$": "1-100"})
     view = mod.parse_view_pet({"p": {"id": 1, "r": 1002, "n": "皮肤二"}})
     assert mod.pet_view_race_id(view) == 1002
     assert mod.pet_view_race_id({"raceId": 1001}) == 1001
@@ -274,6 +275,11 @@ def test_live_ops():
                 pet = find_pet(self.state, payload["pi"])
                 return {"p": {"id": pet["id"], "r": pet["raceId"], "n": pet["name"]}}
             self.calls.append((cfg["cmd"], ext, payload))
+            if self.fail_write == "timeout":
+                if cmd == "1020_2":
+                    g = self.state["raceToGroup"][str(payload["si"])]
+                    ensure_account(self.state, g)["shared"] = True
+                return {"__timeout": True}
             if self.fail_write is not None:
                 return {"r": self.fail_write}
             if self.no_flip:
@@ -410,6 +416,15 @@ def test_live_ops():
         ("read",),
     ]
     assert data["verification"]["sharedAfter"] is True
+
+    # 写回包超时但回读确认分享奖励已领：按成功处理并计数
+    FakeClient.state = make_raw()
+    rc, data = run(["--op", "share", "--skin-race-id", "1002",
+                    "--apply", "--user-said", "领取皮肤分享奖励"], fail_write="timeout")
+    assert rc == 0 and data["ok"] is True and data["verified"] is True
+    assert data["writeAttempted"] == 1 and data["writeOk"] == 0
+    assert data["ambiguousWrite"] == 1 and data["ambiguousConfirmedWrite"] == 1
+    assert data["verifiedByReadback"] is True
 
     # 阻断条件不发写请求
     FakeClient.state = make_raw()

@@ -139,6 +139,8 @@ def test_response_error_and_js():
     assert "没有奖励" in mod._response_error({"r": 10}, "claim")
     assert "r=0" in mod._response_error({"r": 0}, "claim")
     assert "超时" in mod._response_error({"__timeout": True}, "claim")
+    err = mod._response_error({"r": 1, "$": 2}, "claim")
+    assert err is not None and "服务端异常" in err
     assert mod._response_error({"r": 1}, "delete") is None
     assert mod._response_error({"r": 0}, "delete") is not None
     assert mod._response_error({"r": 0}, "read") is None
@@ -160,6 +162,7 @@ def test_live_claim_read_delete():
         claim_partial = False
         claim_error = None
         claim_no_flip = False
+        claim_dollar_flip = False
         delete_no_remove = False
 
         def __init__(self, **kwargs):
@@ -188,6 +191,10 @@ def test_live_claim_read_delete():
                 ids = [int(x) for x in str(payload["lis"]).split(",")]
                 self.calls.append(("claim", ids, bool(cfg["withCi"])))
                 if self.claim_error is not None:
+                    if self.claim_error == "$" and self.claim_dollar_flip:
+                        for mail in self.state["al"]:
+                            if mail["li"] in ids:
+                                mail["gt"] = True
                     return {"r": self.claim_error} if self.claim_error != "$" else {"$": "1-1000"}
                 done = ids[:1] if self.claim_partial else ids
                 if not self.claim_no_flip:
@@ -216,6 +223,7 @@ def test_live_claim_read_delete():
         FakeClient.claim_partial = flags.get("claim_partial", False)
         FakeClient.claim_error = flags.get("claim_error")
         FakeClient.claim_no_flip = flags.get("claim_no_flip", False)
+        FakeClient.claim_dollar_flip = flags.get("claim_dollar_flip", False)
         FakeClient.delete_no_remove = flags.get("delete_no_remove", False)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = mod.main(argv + ["--out", out_path, "--throttle-ms", "0"])
@@ -262,6 +270,16 @@ def test_live_claim_read_delete():
     assert rc == 1 and data["ok"] is False
     assert any("最大拥有量" in x for x in data["errors"])
     assert FakeClient.calls == [("read",), ("read",), ("claim", [1, 2], True)]
+
+    # 回包带 $ 但写后状态已领取：回读确认成功并计数
+    FakeClient.state = raw_state()
+    rc, data = run(["--op", "claim", "--apply", "--user-said", "领取邮件"],
+                   claim_error="$", claim_dollar_flip=True)
+    assert rc == 0 and data["ok"] is True and data["verified"] is True
+    assert data["writeAttempted"] == 1 and data["writeOk"] == 0
+    assert data["ambiguousWrite"] == 1 and data["ambiguousConfirmedWrite"] == 1
+    assert data["verifiedByReadback"] is True
+    assert data["writes"][0]["verifiedByReadback"] is True
 
     # 回读不一致
     FakeClient.state = raw_state()

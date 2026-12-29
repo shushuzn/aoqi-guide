@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
@@ -27,6 +28,17 @@ from collections import Counter
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_newbietraining_lineup", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining-lineup.json")
@@ -678,9 +690,7 @@ def main(argv: list[str] | None = None) -> int:
         parent = os.path.dirname(out_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        with open(out_path, "w", encoding="utf-8") as f:
-            json.dump(plan, f, ensure_ascii=False, indent=2)
-            f.write("\n")
+        WRITE_UTILS.atomic_write_json(out_path, plan, indent=2)
     except OSError as e:
         print(f"错误：写入输出失败：{e}", file=sys.stderr)
         return 1

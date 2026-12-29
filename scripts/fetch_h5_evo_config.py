@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import importlib.util
 import io
 import json
 import os
@@ -26,6 +27,17 @@ import urllib.request
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_fetch_h5_evo_config", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 EVO_CONFIG_URL = "https://aoqi.100bt.com/h5/config/pet/petevoconfig.json"
@@ -112,9 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         "entries": entries,
     }
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
-        json.dump(out, fh, ensure_ascii=False, separators=(",", ":"))
-        fh.write("\n")
+    WRITE_UTILS.atomic_write_json(args.out, out, indent=None, separators=(",", ":"))
     print(f"已生成 {args.out}：{len(entries)} 条 evoType 2/3 进化配置")
     return 0
 

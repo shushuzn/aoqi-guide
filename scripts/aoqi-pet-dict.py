@@ -29,6 +29,17 @@ import sys
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_pet_dict", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_DICT = os.path.join(REPO, ".spirits-cache", "pet-dict.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
@@ -409,9 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         "pet": pet,
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
 
     print(f"图鉴只读查询：{pet['name']}（{pet['raceId']}）| 状态={pet['status']} | "
           f"claimable={pet['claimable']} | 入口={pet['send'] or '无'} | 模式={mode}")

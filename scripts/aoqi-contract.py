@@ -39,6 +39,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_contract", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 DEFAULT_OWNED = os.path.join(os.path.dirname(HERE), "..", "aoqi-owned.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(HERE), "..", "aoqi-contract.json")
 
@@ -612,21 +623,27 @@ def make_plan(op: str, state: dict[str, Any], summoner_id: int | None, summoned_
     return plan
 
 
+def classify_write_response(resp: Any) -> dict[str, Any]:
+    # 契约命令历史兼容 r=0 / 缺失 r，仍在共享分类器中显式声明。
+    return WRITE_UTILS.classify_write_resp(resp, require_r=False, allow_r_zero=True)
+
+
 def write_response_ok(resp: Any) -> tuple[bool, str | None]:
-    if not isinstance(resp, dict):
-        return False, "回包不是对象"
-    if resp.get("__timeout"):
-        return False, "等待服务器回包超时"
-    if resp.get("__error"):
-        return False, str(resp.get("__error"))
-    r = resp.get("r")
-    if r is None or r in (0, 1, "0", "1"):
+    status = classify_write_response(resp)
+    if status["ok"]:
         return True, None
-    try:
-        code = int(r)
-    except Exception:
-        return False, f"服务器返回失败 r={r!r}"
-    return False, SUMMON_ERRORS.get(code, f"服务器返回失败 r={code}")
+
+    def _r_text(r: Any) -> str:
+        try:
+            code = int(r)
+        except Exception:
+            return f"服务器返回失败 r={r!r}"
+        return SUMMON_ERRORS.get(code, f"服务器返回失败 r={code}")
+
+    return False, WRITE_UTILS.write_resp_error_text(
+        resp, status, empty_text="回包不是对象", timeout_text="等待服务器回包超时",
+        dollar_prefix="服务端异常", r_formatter=_r_text,
+    )
 
 
 def summarize_state(state: dict[str, Any]) -> dict[str, Any]:
@@ -711,6 +728,11 @@ def main(argv: list[str] | None = None) -> int:
         "writeResponse": None,
         "stateAfter": None,
         "verified": None,
+        "writeAttempted": 0,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
         "errors": [],
     }
 
@@ -770,6 +792,12 @@ def main(argv: list[str] | None = None) -> int:
                 timings.setdefault("preWriteSec", 0.0)
                 timings["preWriteSec"] = round(timings["preWriteSec"] + time.time() - t0, 2)
                 result["preWriteResponses"].append(pre_resp)
+                result["writeAttempted"] += 1
+                pre_status = classify_write_response(pre_resp)
+                if pre_status["ok"]:
+                    result["writeOk"] += 1
+                elif pre_status["ambiguous"]:
+                    result["ambiguousWrite"] += 1
                 ok_pre, err_pre = write_response_ok(pre_resp)
                 if not ok_pre:
                     result["errors"].append(f"材料准备命令 {pre['cmd']} 失败：{err_pre or '未知错误'}")
@@ -782,8 +810,14 @@ def main(argv: list[str] | None = None) -> int:
                 resp = client.eval(build_write_js(plan["request"]["cmd"], plan["request"]["payload"], args.wait_ms))
                 timings["writeSec"] = round(time.time() - t0, 2)
                 result["writeResponse"] = resp
+                result["writeAttempted"] += 1
+                write_status = classify_write_response(resp)
+                if write_status["ok"]:
+                    result["writeOk"] += 1
+                elif write_status["ambiguous"]:
+                    result["ambiguousWrite"] += 1
                 ok_write, err = write_response_ok(resp)
-                if not ok_write:
+                if not ok_write and not write_status["ambiguous"]:
                     result["errors"].append(err or "写请求失败")
                     result["ok"] = False
                 else:
@@ -798,12 +832,18 @@ def main(argv: list[str] | None = None) -> int:
                     want_bound = args.op == "bind"
                     result["verified"] = bool(rel.get("bound") == want_bound)
                     if not result["verified"]:
+                        prefix = "写响应不确定且写后回读未确认" if write_status["ambiguous"] else "写后回读未确认"
                         result["errors"].append(
-                            f"写后回读未确认：期望 bound={want_bound}，实际 {rel}"
+                            f"{prefix}：期望 bound={want_bound}，实际 {rel}"
                         )
                         result["ok"] = False
                     else:
                         result["ok"] = True
+                        if write_status["ambiguous"]:
+                            result["verifiedByReadback"] = True
+                            result["ambiguousConfirmedWrite"] += 1
+                        elif not write_status["ok"]:
+                            result["verifiedByReadback"] = True
     except Exception as exc:
         result["errors"].append(f"{type(exc).__name__}: {exc}")
         result["ok"] = False
@@ -817,9 +857,7 @@ def main(argv: list[str] | None = None) -> int:
     ended = dt.datetime.now(dt.timezone.utc)
     result["timings"] = dict(timings, totalSec=round((ended - started).total_seconds(), 2))
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
 
     if args.op == "info":
         summary = result.get("summary") or {}

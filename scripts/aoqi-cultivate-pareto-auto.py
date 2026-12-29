@@ -24,6 +24,17 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_cultivate_pareto_auto", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivate-pareto-auto.json")
 DEFAULT_BLOCKED_CACHE = os.path.join(os.path.dirname(REPO), "aoqi-cultivate-blocked-cache.json")
@@ -47,15 +58,7 @@ class CultivationInterrupted(Exception):
 
 def write_json_atomic(path: str, data: dict) -> None:
     """原子写结果 JSON，避免进程被终止时留下半截文件。"""
-    out_path = os.path.abspath(path)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    tmp_path = out_path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=1)
-        fh.write("\n")
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp_path, out_path)
+    WRITE_UTILS.atomic_write_json(path, data, indent=1)
 
 
 def compact_result(op: str, pet_id: int, res: dict) -> dict:

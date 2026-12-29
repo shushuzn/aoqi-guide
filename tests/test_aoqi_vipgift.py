@@ -117,6 +117,7 @@ def test_plans_and_response():
     assert "r=9" in mod._response_error({"r": 9})
     assert "超时" in mod._response_error({"__timeout": True})
     assert "异常" in mod._response_error({"$": "1-1000"})
+    assert "异常" in mod._response_error({"r": 1, "$": "1-1000"})
     print("  ok  VIP 礼包计划、跳过条件与回包判定")
 
 

@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -36,6 +37,17 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_challenge_candidates", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json")
 DEFAULT_DICT = os.path.join(REPO, ".spirits-cache", "pet-dict.json")
 DEFAULT_DOCS_DIR = os.path.join(REPO, "docs", "data", "spirits")
@@ -511,9 +523,7 @@ def main(argv: list[str] | None = None) -> int:
         "candidates": candidates,
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
 
     type_counts = summary.get("acquisitionSummary") or {}
     type_text = "，".join(f"{ACQUISITION_LABELS[k]} {type_counts.get(k, 0)}" for k in ACQUISITION_TYPES)

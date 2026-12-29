@@ -39,6 +39,17 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_api", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 CATALOG_FILE = os.path.join(REPO, "docs", "data", "aqlib-api.json")
 DEFAULT_CDP = "http://127.0.0.1:9333"
@@ -1012,9 +1023,7 @@ def _emit(payload, args) -> None:
     text = json.dumps(payload, ensure_ascii=False, indent=None if getattr(args, "compact", False) else 2)
     out = getattr(args, "out", None)
     if out:
-        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        with open(out, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text + "\n")
+        WRITE_UTILS.atomic_write_text(out, text + "\n")
         print(os.path.abspath(out))
     else:
         print(text)
@@ -1175,10 +1184,7 @@ def cmd_dump_catalog(args) -> int:
         "events": res.get("events") or {},
     }
     out = os.path.abspath(args.out or CATALOG_FILE)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(cat, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out, cat, indent=1)
     n_methods = sum(len(s.get("methods") or {}) for s in cat["services"].values())
     n_props = sum(len(s.get("properties") or {}) for s in cat["services"].values())
     n_events = sum(len(v) for v in cat["events"].values())

@@ -97,6 +97,8 @@ def test_classify_response():
     assert mod.response_ok({"r": "1"}) is True
     assert mod.response_ok({"r": -4}) is False
     assert mod.response_ok({"r": 0}) is False
+    assert mod.response_ok({"r": 1, "$": 2}) is False
+    assert mod.response_ok({"__timeout": True}) is False
 
     assert mod.classify_response({"r": 1})["status"] == "success"
     assert mod.classify_response({})["ok"] is True
@@ -111,6 +113,8 @@ def test_classify_response():
     assert other["ok"] is False and other["status"] == "server-error"
     assert "500" in other["message"]
     assert mod.classify_response(None)["status"] == "bad-response"
+    dollar = mod.classify_response({"r": 1, "$": 2})
+    assert dollar["ok"] is False and dollar["status"] == "server-error" and "服务端异常" in dollar["message"]
 
 
 def test_fill_item_names_fallback():
@@ -272,6 +276,24 @@ def test_apply_already_claimed_and_mismatch_and_timeout_no_retry():
         data = json.load(open(out_path, encoding="utf-8"))
         assert data["ok"] is False and data["requestSent"] is True and data["applied"] is False
         assert any("禁止自动重试" in x for x in data["errors"])
+
+        # 超时但同一求值内已轮询到库存增量：回读确认成功并计数
+        out_path = os.path.join(td, "timeout-confirmed.json")
+        install_fake_api(mod, [{
+            "ok": False, "sent": True, "timeout": True, "error": "等待口令回包超时",
+            "items": [{"type": 138, "id": 90, "name": "微灵星元", "expected": 30000,
+                       "before": 50, "after": 30050, "delta": 30000, "matched": True}],
+        }])
+        code, stdout, stderr = run_main(mod, [
+            "--code", "口令", "--expect", "138:90:30000", "--apply",
+            "--user-said", "领取", "--out", out_path,
+        ])
+        assert code == 0, (code, stdout, stderr)
+        data = json.load(open(out_path, encoding="utf-8"))
+        assert data["ok"] is True and data["applied"] is True
+        assert data["writeAttempted"] == 1 and data["writeOk"] == 0
+        assert data["ambiguousWrite"] == 1 and data["ambiguousConfirmedWrite"] == 1
+        assert data["verifiedByReadback"] is True and data["verdict"]["status"] == "confirmed-by-readback"
 
 
 def main():

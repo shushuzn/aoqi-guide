@@ -117,6 +117,7 @@ def test_response_and_view():
     assert "r=7" in mod._response_error({"r": 7})
     assert "超时" in mod._response_error({"__timeout": True})
     assert "异常" in mod._response_error({"$": "1-100"})
+    assert "异常" in mod._response_error({"r": 1, "$": "1-100"})
     view = mod.parse_view_pet({"p": {"id": 1, "r": 3096, "n": "进阶形态", "customName": "改名"}})
     assert mod.pet_view_race_id(view) == 3096
     assert mod.pet_view_name(view) == "改名"

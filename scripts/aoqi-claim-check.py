@@ -35,6 +35,17 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_claim_check", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 DEFAULT_CANDIDATES = os.path.join(os.path.dirname(REPO), "aoqi-challenge-candidates.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-claim-check.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
@@ -668,9 +679,7 @@ def main(argv: list[str] | None = None) -> int:
         "candidates": results,
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
 
     print(f"已只读核验 {len(results)} 只 direct_claim 候选：可领取 {summary['claimable']}，"
           f"未达标 {summary['notReady']}，已获得 {summary['alreadyObtained']}，"

@@ -161,6 +161,21 @@ def test_claim_tasks_js_and_gate():
     print("  ok  批量领取 JS 模板与写入门禁")
 
 
+def test_response_classifier_shared_rules_and_js_injection():
+    mod = load_mod()
+    assert mod.response_ok({"r": 1}) is True and mod.response_ok({}) is True
+    assert mod.response_ok({"r": 0}) is False
+    assert mod.response_ok({"r": 1, "$": 2}) is False
+    assert mod.response_ok({"__timeout": True}) is False
+    assert mod.response_ok({"r": -6, "$": 2, "br": {"win": 0}}) is True
+    assert "server $=2" in mod.response_error({"r": -4, "$": 2})
+    js = mod.build_js({"cmd": "1_1", "payload": {}}, True, 1000)
+    assert "function classifyWriteResp" in js and "__WRITE_RESP_CLASSIFIER__" not in js
+    cjs = mod.build_claim_tasks_js([1], 1000)
+    assert "function classifyWriteResp" in cjs and "__WRITE_RESP_CLASSIFIER__" not in cjs
+    print("  ok  新手训练写响应统一分类并注入 JS 分类器")
+
+
 def test_build_js_and_safety():
     mod = load_mod()
     a = mod.build_action("pass-reward", map_id=1, node=4, ci="777")
@@ -1385,6 +1400,7 @@ def main():
     test_parse_state_and_errors()
     test_task_config_and_claim_plan()
     test_claim_tasks_js_and_gate()
+    test_response_classifier_shared_rules_and_js_injection()
     test_build_js_and_safety()
     test_stage_config_and_auto_plan()
     test_run_auto_challenge_fallback_and_pass_reward()

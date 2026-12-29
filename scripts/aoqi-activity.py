@@ -2923,7 +2923,7 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         cfg["rebackSkinSelect"] = reback_skin_select
     if reback_skin_progress_select:
         cfg["rebackSkinProgressSelect"] = reback_skin_progress_select
-    js = ACTIVITY_JS_TEMPLATE.replace("__WRITE_RESP_CLASSIFIER__", WRITE_UTILS.WRITE_RESP_CLASSIFIER_JS)
+    js = WRITE_UTILS.inject_write_resp_classifier(ACTIVITY_JS_TEMPLATE)
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -3351,6 +3351,10 @@ def summarize(val: dict) -> dict:
         if isinstance(claimable, int) and claimable > 0:
             needs_action.append({"activity": name, "type": "claimable", "count": claimable})
     warnings = list(val.get("warnings") or [])
+    for refresh_info in (val.get("ownedRefresh"), val.get("ownedRefreshAfter")):
+        for msg in WRITE_UTILS.refresh_warning_messages(refresh_info):
+            if msg not in warnings:
+                warnings.append(msg)
     refresh_after = val.get("ownedRefreshAfter")
     cache_stale = bool(val.get("cacheStale")) or (
         isinstance(refresh_after, dict) and refresh_after.get("ok") is not True
@@ -3943,6 +3947,15 @@ def main(argv: list[str] | None = None) -> int:
         val["ownedRefresh"] = owned_refresh
     if refresh_error:
         val["applyError"] = f"领取前拥有精灵刷新失败，未发送任何写请求：{refresh_error}"
+    refresh_warnings = []
+    for refresh_info in (val.get("ownedRefresh"), val.get("ownedRefreshAfter")):
+        refresh_warnings.extend(WRITE_UTILS.refresh_warning_messages(refresh_info))
+    if refresh_warnings:
+        existing_warnings = list(val.get("warnings") or [])
+        for msg in refresh_warnings:
+            if msg not in existing_warnings:
+                existing_warnings.append(msg)
+        val["warnings"] = existing_warnings
     val["schema"] = "aoqi-activity/1"
     val["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     val["elapsedSec"] = round(time.time() - started, 1)

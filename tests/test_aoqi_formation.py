@@ -99,6 +99,9 @@ def test_response_error_and_js_contract():
     assert mod.response_error({}, "switch") is None
     assert mod.response_error({"r": 0}, "switch") is None
     assert "超时" in mod.response_error({"__timeout": True}, "switch")
+    err = mod.response_error({"r": 1, "$": 2}, "switch")
+    assert err is not None and "服务端异常" in err
+    assert mod.response_error({"r": 0}, "rename") is not None
     assert mod.response_error({"r": 1}, "rename") is None
     assert "敏感文字" in mod.response_error({"r": 104}, "rename")
     assert "改名失败" in mod.response_error({"r": -1}, "rename")

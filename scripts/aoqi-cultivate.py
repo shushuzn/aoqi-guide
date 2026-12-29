@@ -61,6 +61,17 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_cultivate", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivate.json")
 DEFAULT_CDP = "http://127.0.0.1:9333"
@@ -4161,8 +4172,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-        with open(args.out, "w", encoding="utf-8") as f:
-            json.dump(result, f, ensure_ascii=False, indent=2)
+        WRITE_UTILS.atomic_write_json(args.out, result, indent=2)
     except OSError as exc:
         print(f"写结果失败：{exc}", file=sys.stderr)
     print(json.dumps(result, ensure_ascii=False, indent=2))

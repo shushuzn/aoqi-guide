@@ -24,6 +24,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_honor_medal", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-honor-medal.json")
 DEFAULT_CONFIG = os.path.join(HERE, "data", "honor-medal.json")
@@ -431,11 +442,12 @@ def build_info_js(wait_ms: int = 8000) -> str:
 
 def build_claim_js(cmd: str, payload: dict[str, Any], wait_ms: int = 8000) -> str:
     cfg = {"cmd": cmd, "payload": payload, "waitMs": max(1000, int(wait_ms))}
-    return """
+    return WRITE_UTILS.inject_write_resp_classifier("""
 (async () => {
   const cfg = __CONFIG__;
+  __WRITE_RESP_CLASSIFIER__
   const A = window.AQLib;
-  const out = {ok: false, sent: false, cmd: cfg.cmd, payload: cfg.payload, resp: null, error: null, at: new Date().toISOString()};
+  const out = {ok: false, sent: false, ambiguous: false, cmd: cfg.cmd, payload: cfg.payload, resp: null, error: null, at: new Date().toISOString()};
   if (!A || !A.SocketClient || !A.ExtMap) { out.error = 'AQLib unavailable'; return out; }
   const sock = A.SocketClient && A.SocketClient.instance;
   if (!sock) { out.error = 'SocketClient.instance unavailable'; return out; }
@@ -455,13 +467,17 @@ def build_claim_js(cmd: str, payload: dict[str, Any], wait_ms: int = 8000) -> st
     }
   });
   out.resp = raw;
-  if (raw && raw.__timeout) out.error = cfg.cmd + ' timeout';
-  else if (raw && raw.__error) out.error = cfg.cmd + ' error: ' + raw.__error;
-  else if (raw && raw.r !== undefined && raw.r !== null && Number(raw.r) !== 1) out.error = cfg.cmd + ' r=' + raw.r;
+  const status = classifyWriteResp(raw, true, false);
+  out.ambiguous = !!status.ambiguous;
+  if (status.kind === 'timeout') out.error = cfg.cmd + ' timeout';
+  else if (status.kind === 'error') out.error = cfg.cmd + ' error: ' + String(raw && raw.__error);
+  else if (status.kind === 'dollar') out.error = cfg.cmd + ' $=' + String(raw && raw.$);
+  else if (status.kind === 'r') out.error = cfg.cmd + ' r=' + String(raw && raw.r);
+  else if (!status.ok) out.error = cfg.cmd + ' ' + status.error;
   else out.ok = true;
   return out;
 })()
-""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":"))))
 
 
 def verify_claim_achievement(plan: dict[str, Any], before: dict[str, Any], after: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
@@ -540,21 +556,32 @@ def config_reward_raw(overview: dict[str, Any], level: int) -> str:
     return "|".join(r.get("raw", "") for r in row.get("rewards") or [])
 
 
+def _classify_response(resp: Any) -> dict[str, Any]:
+    # 荣誉勋章命令要求显式 r=1，缺失 r 视为不确定响应。
+    return WRITE_UTILS.classify_write_resp(resp, require_r=True, allow_r_zero=False)
+
+
 def response_error_message(resp: Any) -> str | None:
-    if not isinstance(resp, dict):
+    status = _classify_response(resp)
+    if status["ok"]:
+        return None
+    kind = status.get("kind")
+    if kind == "empty_response":
         return "回包不是对象"
-    if resp.get("__timeout"):
+    if kind == "timeout":
         return "请求超时"
-    if resp.get("__error"):
-        return f"请求异常：{resp.get('__error')}"
-    if resp.get("r") is not None and as_int(resp.get("r")) != 1:
-        try:
-            r = int(resp.get("r"))
-        except (TypeError, ValueError):
-            r = None
-        msg = ERROR_MESSAGES.get(r)
-        return f"服务端返回 r={resp.get('r')}" + (f"（{msg}）" if msg else "")
-    return None
+    if kind == "error":
+        return f"请求异常：{(resp or {}).get('__error')}"
+    if kind == "dollar":
+        return f"服务端异常 $={(resp or {}).get('$')}"
+    if kind == "missing_r":
+        return "回包缺少 r"
+    try:
+        r = int(resp.get("r"))
+    except (TypeError, ValueError):
+        r = None
+    msg = ERROR_MESSAGES.get(r)
+    return f"服务端返回 r={(resp or {}).get('r')}" + (f"（{msg}）" if msg else "")
 
 
 def build_summary(result: dict[str, Any]) -> str:
@@ -646,6 +673,11 @@ def main(argv: list[str] | None = None) -> int:
         "op": args.op,
         "achievementId": args.achievement_id,
         "level": args.level,
+        "writeAttempted": 0,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
     }
     plan: dict[str, Any] = {"op": args.op, "canApply": False, "errors": []}
     outcome: dict[str, Any] | None = None
@@ -666,8 +698,7 @@ def main(argv: list[str] | None = None) -> int:
             result["ok"] = False
             result["elapsedSec"] = round(time.time() - started, 1)
             os.makedirs(os.path.dirname(out_path), exist_ok=True)
-            with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-                json.dump(result, f, ensure_ascii=False, indent=1)
+            WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
             print(build_summary(result))
             print(out_path)
             return 2
@@ -678,8 +709,7 @@ def main(argv: list[str] | None = None) -> int:
             result["ok"] = False
             result["elapsedSec"] = round(time.time() - started, 1)
             os.makedirs(os.path.dirname(out_path), exist_ok=True)
-            with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-                json.dump(result, f, ensure_ascii=False, indent=1)
+            WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
             print(f"荣誉勋章状态解析失败：{e}")
             print(out_path)
             return 2
@@ -697,8 +727,19 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as e:  # noqa: BLE001
                 outcome = {"ok": False, "sent": False, "error": f"eval exception: {e}"}
             result["outcome"] = outcome
-            if not outcome.get("ok"):
-                verify = {"error": outcome.get("error") or response_error_message(outcome.get("resp")) or "写入失败"}
+            raw_resp = outcome.get("resp") if isinstance(outcome, dict) else None
+            status = _classify_response(raw_resp)
+            result["writeAttempted"] = 1
+            if isinstance(outcome, dict) and outcome.get("ok"):
+                result["writeOk"] = 1
+                proceed_readback = True
+            elif isinstance(outcome, dict) and outcome.get("sent") and status["ambiguous"]:
+                result["ambiguousWrite"] = 1
+                proceed_readback = True
+            else:
+                proceed_readback = False
+            if not proceed_readback:
+                verify = {"error": outcome.get("error") or response_error_message(raw_resp) or "写入失败"}
             else:
                 time.sleep(0.6)
                 after_res = client.eval(build_info_js(args.wait_ms))
@@ -723,6 +764,10 @@ def main(argv: list[str] | None = None) -> int:
                             verify_ok, verify = verify_claim_level(plan, before_overview, after_overview)
                         result["verify"] = verify
                         result["ok"] = bool(verify_ok)
+                        if verify_ok and status["ambiguous"]:
+                            result["verifiedByReadback"] = True
+                            result["ambiguousConfirmedWrite"] = 1
+                            result["verify"]["verifiedByReadback"] = True
                 else:
                     verify = {"error": "写后回读失败：" + str(result["after"].get("error"))}
                     result["verify"] = verify
@@ -734,8 +779,7 @@ def main(argv: list[str] | None = None) -> int:
 
     result["elapsedSec"] = round(time.time() - started, 1)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(result, f, ensure_ascii=False, indent=1)
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
     print(build_summary(result))
     print(out_path)
     return 0 if result.get("ok") else 1

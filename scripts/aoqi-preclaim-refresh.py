@@ -241,8 +241,9 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
                            ensure_ascii=False, indent=2),
             )
         pool_info = {"poolPath": pool_path, "poolCount": len(pool), "poolUpdated": pool_updated}
-    except Exception:
-        pool_info = {}
+    except Exception as e:
+        pool_error = str(e)
+        pool_info = {"poolError": pool_error, "warnings": ["候选池刷新失败：" + pool_error]}
     return {
         "ok": True,
         "path": path,

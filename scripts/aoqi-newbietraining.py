@@ -39,6 +39,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_newbietraining", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining.json")
 DEFAULT_STRATEGY_OUT = os.path.join(os.path.dirname(REPO), "aoqi-challenge-strategy.json")
@@ -147,9 +158,7 @@ def save_server_battle_log(br: dict[str, Any], battle_log_dir: str, seq: int) ->
     while os.path.exists(path):
         suffix += 1
         path = os.path.join(battle_log_dir, f"{base}-{suffix}.json")
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(log, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(path, log, indent=1)
     return path, mod.summarize_battle_log(log)
 
 def battle_result(raw: Any) -> dict[str, Any] | None:
@@ -162,21 +171,18 @@ def battle_result(raw: Any) -> dict[str, Any] | None:
     return None
 
 
-def response_ok(raw: Any) -> bool:
-    if not isinstance(raw, dict):
-        return False
-    if raw.get("__timeout") or raw.get("__error"):
-        return False
+def classify_response(raw: Any) -> dict[str, Any]:
     # 战斗回包可能同时带 r=-6 / $ 等字段，但 br 才是有效战斗结果，不能当成协议错误。
-    if battle_result(raw) is not None:
-        return True
-    r = raw.get("r")
-    if r is None:
-        return True
-    try:
-        return int(r) == 1
-    except (TypeError, ValueError):
-        return False
+    if isinstance(raw, dict) and not raw.get("__timeout") and not raw.get("__error"):
+        if battle_result(raw) is not None:
+            return {"ok": True, "definiteFail": False, "ambiguous": False,
+                    "kind": "battle", "error": ""}
+    # 其它响应历史兼容缺失 r / r=1，r=0 视为失败。
+    return WRITE_UTILS.classify_write_resp(raw, require_r=False, allow_r_zero=False)
+
+
+def response_ok(raw: Any) -> bool:
+    return bool(classify_response(raw)["ok"])
 
 
 def response_error(raw: Any) -> str:
@@ -196,17 +202,19 @@ def response_error(raw: Any) -> str:
         if code != 0:
             return f"battle lost（br.win={code}）"
         return "battle response"
-    if raw.get("$") is not None:
+    status = classify_response(raw)
+    if status["ok"]:
+        return "unknown"
+    if status.get("kind") == "dollar":
         return f"server $={raw.get('$')}"
-    r = raw.get("r")
-    if r is not None:
+    if status.get("kind") == "r":
+        r = raw.get("r")
         try:
             code = int(r)
         except (TypeError, ValueError):
             return f"server r={r}"
-        if code != 1:
-            return f"server r={code}（{ERR_MESSAGES.get(code, '未知错误')}）"
-    return "unknown"
+        return f"server r={code}（{ERR_MESSAGES.get(code, '未知错误')}）"
+    return status.get("error") or "unknown"
 
 
 def load_task_config(path: str = DEFAULT_TASK_CONFIG) -> dict[int, dict[str, Any]]:
@@ -592,10 +600,11 @@ def build_js(action: dict[str, Any] | None, apply: bool, wait_ms: int) -> str:
         "apply": bool(apply),
         "waitMs": max(1000, int(wait_ms)),
     }
-    return r"""
+    return WRITE_UTILS.inject_write_resp_classifier(r"""
 (async () => {
   const A = window.AQLib;
   const cfg = __CONFIG__;
+  __WRITE_RESP_CLASSIFIER__
   const out = {
     ok: false,
     applied: !!cfg.apply,
@@ -656,8 +665,7 @@ def build_js(action: dict[str, Any] | None, apply: bool, wait_ms: int) -> str:
   function ok(r) {
     if (!r || r.__timeout || r.__error) return false;
     if (r.br && typeof r.br === 'object') return true;
-    if (r.r === undefined || r.r === null) return true;
-    return Number(r.r) === 1;
+    return classifyWriteResp(r, false, false).ok;
   }
   try {
     if (!sock) throw new Error('SocketClient 未就绪');
@@ -692,15 +700,16 @@ def build_js(action: dict[str, Any] | None, apply: bool, wait_ms: int) -> str:
   }
   return out;
 })()
-""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
+""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False)))
 
 
 def build_claim_tasks_js(task_ids: list[int], wait_ms: int) -> str:
     cfg = {"taskIds": [int(x) for x in task_ids], "waitMs": max(1000, int(wait_ms))}
-    return r"""
+    return WRITE_UTILS.inject_write_resp_classifier(r"""
 (async () => {
   const A = window.AQLib;
   const cfg = __CONFIG__;
+  __WRITE_RESP_CLASSIFIER__
   const out = { ok: false, applied: true, command: '1034_2_21', taskIds: cfg.taskIds, claims: [], after: null, errors: [] };
   const sock = A && A.SocketClient && A.SocketClient.instance;
   function xt(cmd, payload) {
@@ -742,8 +751,7 @@ def build_claim_tasks_js(task_ids: list[int], wait_ms: int) -> str:
   function ok(r) {
     if (!r || r.__timeout || r.__error) return false;
     if (r.br && typeof r.br === 'object') return true;
-    if (r.r === undefined || r.r === null) return true;
-    return Number(r.r) === 1;
+    return classifyWriteResp(r, false, false).ok;
   }
   try {
     if (!sock) throw new Error('SocketClient 未就绪');
@@ -769,7 +777,7 @@ def build_claim_tasks_js(task_ids: list[int], wait_ms: int) -> str:
   }
   return out;
 })()
-""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
+""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False)))
 
 def build_enemy_team_js(team_id: int) -> str:
     """查询敌方队伍配置并解析成可与离线阵容脚本对接的 pose 结构（只读）。"""
@@ -1350,6 +1358,11 @@ def run_auto_challenge(
         "steps": [],
         "progress": [],
         "stopReason": None,
+        "writeAttempted": 0,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
         "errors": [],
         "batchLimitReached": False,
         "timeBudgetReached": False,
@@ -1407,11 +1420,20 @@ def run_auto_challenge(
         resp_dict = resp if isinstance(resp, dict) else {}
         br = resp_dict.get("br") if isinstance(resp_dict.get("br"), dict) else {}
         new_raw = val.get("after") if isinstance(val, dict) else None
+        write_status = classify_response(resp) if resp is not None else None
+        if write_status is not None:
+            out["writeAttempted"] = int(out.get("writeAttempted") or 0) + 1
+            if write_status["ok"]:
+                out["writeOk"] = int(out.get("writeOk") or 0) + 1
+            elif write_status["ambiguous"]:
+                out["ambiguousWrite"] = int(out.get("ambiguousWrite") or 0) + 1
         entry = {
             "op": op,
             "payload": val.get("payload") if isinstance(val, dict) else action.get("payload"),
             "ok": bool(val.get("ok")) if isinstance(val, dict) else False,
             "r": resp_dict.get("r") if resp else None,
+            "ambiguousWrite": bool(write_status and write_status.get("ambiguous")),
+            "readbackAvailable": bool(isinstance(new_raw, dict) and response_ok(new_raw)),
             "error": (response_error(resp) if resp is not None and not response_ok(resp) else None),
             "battleWin": br.get("win") if br else None,
             "battleId": br.get("bi") if br else None,
@@ -2048,9 +2070,7 @@ def main(argv: list[str] | None = None) -> int:
             "note": "只读预览，未连接游戏；加 --apply --user-said 才写入阵型",
         }
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
-        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(preview, f, ensure_ascii=False, indent=1)
-            f.write("\n")
+        WRITE_UTILS.atomic_write_json(out_path, preview, indent=1)
         print(json.dumps(preview, ensure_ascii=False, indent=1))
         return 0
 
@@ -2130,6 +2150,12 @@ def main(argv: list[str] | None = None) -> int:
                 val["afterOk"] = batch.get("afterOk")
                 val["errors"] = list(val.get("errors") or []) + list(batch.get("errors") or [])
                 val["ok"] = bool(val.get("ok")) and bool(batch.get("ok"))
+                claim_statuses = [classify_response(x.get("response")) for x in val["claims"] if isinstance(x, dict)]
+                val["writeAttempted"] = len(claim_statuses)
+                val["writeOk"] = sum(1 for st in claim_statuses if st["ok"])
+                val["ambiguousWrite"] = sum(1 for st in claim_statuses if st["ambiguous"] and not st["ok"])
+                val["ambiguousConfirmedWrite"] = 0
+                val["verifiedByReadback"] = False
             elif args.apply and val.get("ok") and not plan:
                 val["ok"] = True
                 val["errors"] = []
@@ -2138,6 +2164,13 @@ def main(argv: list[str] | None = None) -> int:
         else:
             write_apply = bool(args.apply) and args.op not in READ_ONLY_OPS
             val = client.eval(build_js(action, write_apply, args.wait_ms))
+            if write_apply and isinstance(val, dict):
+                wstatus = classify_response(val.get("response"))
+                val["writeAttempted"] = 1
+                val["writeOk"] = 1 if wstatus["ok"] else 0
+                val["ambiguousWrite"] = 1 if (wstatus["ambiguous"] and not wstatus["ok"]) else 0
+                val["ambiguousConfirmedWrite"] = 0
+                val["verifiedByReadback"] = False
             if write_apply and args.op in BATTLE_OPS:
                 max_same_tries = max(1, int(args.same_lineup_tries or 1))
 
@@ -2261,19 +2294,14 @@ def main(argv: list[str] | None = None) -> int:
         if direct_failure.get("enemyTeam"):
             try:
                 enemy_path = direct_fallback_paths["enemyTeamPath"]
-                os.makedirs(os.path.dirname(enemy_path), exist_ok=True)
-                with open(enemy_path, "w", encoding="utf-8", newline="\n") as f:
-                    json.dump(direct_failure["enemyTeam"], f, ensure_ascii=False, indent=1)
-                    f.write("\n")
+                WRITE_UTILS.atomic_write_json(enemy_path, direct_failure["enemyTeam"], indent=1)
                 val["enemyTeamPath"] = enemy_path
             except OSError as exc:
                 val["enemyTeamError"] = f"{type(exc).__name__}: {exc}"
         elif direct_failure.get("enemyTeamError"):
             val["enemyTeamError"] = direct_failure["enemyTeamError"]
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(val, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
     if direct_failure is not None and direct_fallback_paths is not None:
         if direct_failure.get("error") or not val.get("stopContext"):
             val["fallback"] = {
@@ -2319,9 +2347,7 @@ def main(argv: list[str] | None = None) -> int:
             if val.get("enemyTeamError") and "enemyTeamError" not in fallback:
                 fallback["enemyTeamError"] = val["enemyTeamError"]
             val["fallback"] = fallback
-        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(val, f, ensure_ascii=False, indent=1)
-            f.write("\n")
+        WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
         if val.get("fallback", {}).get("status") == "running":
             emit_progress(f"战败结果已落盘，本地回退后台运行 pid={val['fallback'].get('pid')}；立即退出")
         else:

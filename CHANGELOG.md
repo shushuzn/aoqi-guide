@@ -5,6 +5,14 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 写响应分类与结果原子写收口：`scripts/aoqi-contract.py`、`aoqi-daily.py`、`aoqi-formation.py`、`aoqi-mail.py`、`aoqi-pet-basic.py`、
+  `aoqi-petskin.py`、`aoqi-multiform.py`、`aoqi-vipgift.py`、`aoqi-honor-medal.py`、`aoqi-relation.py`、`aoqi-password-exchange.py`、
+  `aoqi-newbietraining.py` 接入共享写响应分类器（区分明确失败与不确定写，按脚本兼容历史 `r=0`），不确定写在可行路径继续回读确认并统计
+  `writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/verifiedByReadback`；所有脚本含 `classifyWriteResp` 的 JS 模板统一通过
+  `__WRITE_RESP_CLASSIFIER__` 占位符由 `inject_write_resp_classifier` 注入，缺占位符报错；`scripts/aoqi-pet-evo.py` 回读确认成功时同步写
+  `writeResponse.confirmedByReadback/effectiveOk`；结果 JSON 写入统一走 `WRITE_UTILS.atomic_write_json`（含 `archive_avatars.py` 与各本地
+  `write_json` 助手），`scripts/aoqi-preclaim-refresh.py` 候选池刷新失败不再静默，结果返回 `poolError/warnings` 并由 `attach_refresh_status`
+  与活动/领取/进化结果合并暴露告警；静态测试扫描直写结果文件、本地 JSON 助手残留直写与 JS 分类器缺占位符注入。
 - 写闭环与公共写工具收口：新增 `scripts/aoqi-write-utils.py`，集中提供原子文本/JSON 写入、Python/JS 写响应分类口径
   （JS/Python 均可配置 `requireR` 严格分支）、`refresh_is_stale/attach_refresh_status/result_exit_code` 与 JS 分类器片段；
   `scripts/aoqi-claim-apply.py`、`aoqi-activity.py`、`aoqi-league-shop.py`、`aoqi-monthly-welfare.py`、`aoqi-reback-exchange-apply.py`、

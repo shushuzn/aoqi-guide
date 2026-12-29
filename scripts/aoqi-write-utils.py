@@ -9,17 +9,21 @@ import stat
 import tempfile
 from typing import Any
 
-WRITE_RESP_CLASSIFIER_JS = r"""  function classifyWriteResp(r, requireR) {
-    if (!r) return {ok: false, definiteFail: false, ambiguous: true, error: 'empty response'};
-    if (r.__timeout) return {ok: false, definiteFail: false, ambiguous: true, error: 'timeout'};
-    if (r.__error) return {ok: false, definiteFail: false, ambiguous: true, error: String(r.__error)};
-    if (r.$ !== undefined) return {ok: false, definiteFail: false, ambiguous: true, error: 'server $=' + String(r.$)};
+WRITE_RESP_CLASSIFIER_JS = r"""  function classifyWriteResp(r, requireR, allowRZero) {
+    if (!r) return {ok: false, definiteFail: false, ambiguous: true, kind: 'empty_response', error: 'empty response'};
+    if (r.__timeout) return {ok: false, definiteFail: false, ambiguous: true, kind: 'timeout', error: 'timeout'};
+    if (r.__error) return {ok: false, definiteFail: false, ambiguous: true, kind: 'error', error: String(r.__error)};
+    if (r.$ !== undefined) return {ok: false, definiteFail: false, ambiguous: true, kind: 'dollar', error: 'server $=' + String(r.$)};
     if (r.r === undefined || r.r === null) {
-      if (requireR) return {ok: false, definiteFail: false, ambiguous: true, error: 'missing r'};
-      return {ok: true, definiteFail: false, ambiguous: false, error: ''};
+      if (requireR) return {ok: false, definiteFail: false, ambiguous: true, kind: 'missing_r', error: 'missing r'};
+      return {ok: true, definiteFail: false, ambiguous: false, kind: 'ok', error: ''};
     }
-    if (Number(r.r) === 1) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
-    return {ok: false, definiteFail: true, ambiguous: false, error: 'server r=' + String(r.r)};
+    const rawR = r.r;
+    if (allowRZero && (rawR === '' || (typeof rawR === 'string' && rawR.trim() === '') || Number(rawR) === 0)) {
+      return {ok: true, definiteFail: false, ambiguous: false, kind: 'ok', error: ''};
+    }
+    if (Number(rawR) === 1) return {ok: true, definiteFail: false, ambiguous: false, kind: 'ok', error: ''};
+    return {ok: false, definiteFail: true, ambiguous: false, kind: 'r', error: 'server r=' + String(rawR)};
   }"""
 
 
@@ -57,48 +61,110 @@ def atomic_write_text(path: str, content: str, mode: int | None = None) -> None:
         pass
 
 
-def atomic_write_json(path: str, data: Any, *, indent: int = 1, mode: int | None = None,
-                      ensure_ascii: bool = False) -> None:
+def atomic_write_json(path: str, data: Any, *, indent: int | None = 1, mode: int | None = None,
+                      ensure_ascii: bool = False, separators: tuple[str, str] | None = None) -> None:
     """原子写入 JSON 文本（末尾带换行），供账号写操作结果与缓存文件统一使用。"""
-    text = json.dumps(data, ensure_ascii=ensure_ascii, indent=indent) + "\n"
+    kwargs: dict[str, Any] = {"ensure_ascii": ensure_ascii, "indent": indent}
+    if separators is not None:
+        kwargs["separators"] = separators
+    text = json.dumps(data, **kwargs) + "\n"
     atomic_write_text(path, text, mode=mode)
 
 
-def classify_write_resp(resp: Any, require_r: bool = False) -> dict[str, Any]:
-    """Python 版写回包分类，与 JS classifyWriteResp 保持同一判定口径。"""
+def classify_write_resp(resp: Any, require_r: bool = False, allow_r_zero: bool = False) -> dict[str, Any]:
+    """Python 版写回包分类，与 JS classifyWriteResp 保持同一判定口径。
+
+    require_r=True 时缺失 r 归为不确定写；allow_r_zero=True 时保留历史脚本把 r=0/空串
+    视为成功的口径（仅应用于已确认该命令兼容 r=0 的脚本）。
+    """
     if not isinstance(resp, dict):
-        return {"ok": False, "definiteFail": False, "ambiguous": True, "error": "empty response"}
+        return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "empty_response", "error": "empty response"}
     if resp.get("__timeout"):
-        return {"ok": False, "definiteFail": False, "ambiguous": True, "error": "timeout"}
+        return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "timeout", "error": "timeout"}
     if resp.get("__error"):
-        return {"ok": False, "definiteFail": False, "ambiguous": True, "error": str(resp["__error"])}
+        return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "error", "error": str(resp["__error"])}
     if "$" in resp:
-        return {"ok": False, "definiteFail": False, "ambiguous": True, "error": "server $=" + str(resp["$"])}
-    if resp.get("r") is None:
+        return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "dollar",
+                "error": "server $=" + str(resp["$"])}
+    raw_r = resp.get("r")
+    if raw_r is None:
         if require_r:
-            return {"ok": False, "definiteFail": False, "ambiguous": True, "error": "missing r"}
-        return {"ok": True, "definiteFail": False, "ambiguous": False, "error": ""}
+            return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "missing_r", "error": "missing r"}
+        return {"ok": True, "definiteFail": False, "ambiguous": False, "kind": "ok", "error": ""}
+    if allow_r_zero and (raw_r == "" or (isinstance(raw_r, str) and raw_r.strip() == "")):
+        return {"ok": True, "definiteFail": False, "ambiguous": False, "kind": "ok", "error": ""}
     try:
-        r_value = float(resp["r"])
+        r_value = float(raw_r)
     except (TypeError, ValueError):
         r_value = None
     if r_value == 1:
-        return {"ok": True, "definiteFail": False, "ambiguous": False, "error": ""}
-    return {"ok": False, "definiteFail": True, "ambiguous": False, "error": "server r=" + str(resp["r"])}
+        return {"ok": True, "definiteFail": False, "ambiguous": False, "kind": "ok", "error": ""}
+    if allow_r_zero and r_value == 0:
+        return {"ok": True, "definiteFail": False, "ambiguous": False, "kind": "ok", "error": ""}
+    return {"ok": False, "definiteFail": True, "ambiguous": False, "kind": "r", "error": "server r=" + str(raw_r)}
+
+
+def inject_write_resp_classifier(template: str) -> str:
+    """把共享 JS 分类器注入模板；缺少占位符时立即报错，避免运行时缺函数。"""
+    if "__WRITE_RESP_CLASSIFIER__" not in template:
+        raise ValueError("JS 模板缺少 __WRITE_RESP_CLASSIFIER__ 占位符")
+    return template.replace("__WRITE_RESP_CLASSIFIER__", WRITE_RESP_CLASSIFIER_JS, 1)
+
+
+def write_resp_error_text(resp: Any, status: dict[str, Any], *, empty_text: str = "回包不是对象",
+                          timeout_text: str = "等待服务器回包超时", dollar_prefix: str = "服务端异常",
+                          missing_r_text: str = "回包缺少 r", r_formatter: Any = None) -> str | None:
+    """按分类结果生成兼容各脚本话术的错误文本；ok 时返回 None。"""
+    if status.get("ok"):
+        return None
+    kind = status.get("kind")
+    if kind == "empty_response":
+        return empty_text
+    if kind == "timeout":
+        return timeout_text
+    if kind == "error":
+        return str((resp or {}).get("__error")) if isinstance(resp, dict) else empty_text
+    if kind == "dollar":
+        return f"{dollar_prefix} $={(resp or {}).get('$')}" if isinstance(resp, dict) else empty_text
+    if kind == "missing_r":
+        return missing_r_text
+    if r_formatter is not None:
+        return r_formatter((resp or {}).get("r") if isinstance(resp, dict) else None)
+    r_value = (resp or {}).get("r") if isinstance(resp, dict) else None
+    return f"服务器返回失败 r={r_value!r}"
 
 
 def refresh_is_stale(info: Any) -> bool:
     return not (isinstance(info, dict) and info.get("ok") is True)
 
 
+def refresh_warning_messages(info: Any) -> list[str]:
+    """提取拥有缓存刷新附带的候选池失败告警（不改变缓存本身是否 ok 的判定）。"""
+    if not isinstance(info, dict):
+        return []
+    messages = [str(w) for w in (info.get("warnings") or []) if str(w)]
+    pool_error = info.get("poolError")
+    if pool_error:
+        msg = "候选池刷新失败：" + str(pool_error)
+        if msg not in messages:
+            messages.append(msg)
+    return messages
+
+
 def attach_refresh_status(result: dict[str, Any], wrote: bool, strict_refresh: bool = False) -> dict[str, Any]:
     """把写后拥有缓存刷新结果转成可汇总的 cacheStale/warnings/strictRefresh。"""
     info = result.get("ownedRefreshAfter")
     cache_stale = bool(wrote and refresh_is_stale(info))
-    warnings = []
+    warnings: list[str] = []
+    for refresh_info in (result.get("ownedRefresh"), info):
+        for msg in refresh_warning_messages(refresh_info):
+            if msg not in warnings:
+                warnings.append(msg)
     if cache_stale:
         detail = info.get("error") if isinstance(info, dict) else "缺少写后拥有缓存刷新记录"
-        warnings.append("写后拥有缓存刷新失败：" + str(detail or "未知错误"))
+        msg = "写后拥有缓存刷新失败：" + str(detail or "未知错误")
+        if msg not in warnings:
+            warnings.append(msg)
     result["cacheStale"] = cache_stale
     result["warnings"] = warnings
     return {

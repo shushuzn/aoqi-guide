@@ -141,6 +141,8 @@ def test_response_error_and_view():
     assert mod._response_error({"r": 1}, "heal") is None
     assert "超时" in mod._response_error({"__timeout": True}, "heal")
     assert mod._response_error({"r": 1}, "follow") is None
+    err = mod._response_error({"r": 1, "$": 2}, "heal")
+    assert err is not None and "服务端异常" in err
     pet = mod.parse_view_pet({"p": {"id": 1, "n": "base", "customName": "新名", "chp": 100}})
     assert mod.pet_display_name(pet) == "新名"
     assert mod.pet_display_name({"n": "base"}) == "base"

@@ -114,6 +114,36 @@ def test_read_and_refresh_uses_live_client_and_require_gate():
             raise AssertionError(f"门禁应拒绝：{bad}")
 
 
+def test_pool_refresh_failure_reports_warning_without_failing_cache():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_pool_fail_test")
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "aoqi-owned.json")
+    orig_write = mod.atomic_write_text
+
+    def fail_pool(target, content, mode=None):
+        if str(target).endswith("aoqi-own-pool.json"):
+            raise OSError("pool disk full")
+        return orig_write(target, content, mode=mode)
+
+    mod.atomic_write_text = fail_pool
+    try:
+        info = mod.refresh_owned_from_snapshot(snapshot(), out_path=path, source="pool-fail")
+    finally:
+        mod.atomic_write_text = orig_write
+    assert info["ok"] is True
+    assert info["poolError"] == "pool disk full"
+    assert info["warnings"] == ["候选池刷新失败：pool disk full"]
+    assert os.path.exists(path) and not os.path.exists(os.path.join(td, "aoqi-own-pool.json"))
+    data = json.load(open(path, encoding="utf-8"))
+    assert data["scannedAt"] == info["scannedAt"]
+    assert mod.WRITE_UTILS.refresh_warning_messages(info) == ["候选池刷新失败：pool disk full"]
+    result = {"ownedRefreshAfter": info}
+    fields = mod.WRITE_UTILS.attach_refresh_status(result, wrote=True)
+    assert fields["cacheStale"] is False
+    assert result["warnings"] == ["候选池刷新失败：pool disk full"]
+    print("  ok  候选池刷新失败保留拥有缓存并返回 poolError/warnings")
+
+
 def test_atomic_write_preserves_old_cache_on_replace_failure():
     mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_atomic_test")
     td = tempfile.mkdtemp()

@@ -163,6 +163,12 @@ def test_state_errors_and_gates():
     else:
         raise AssertionError("超时应报错")
     assert mod.response_error_message({"r": -3}) and "已领取" in mod.response_error_message({"r": -3})
+    err = mod.response_error_message({"r": 1, "$": 2})
+    assert err is not None and "服务端异常" in err
+    assert mod.response_error_message({"__timeout": True}) == "请求超时"
+    assert mod.response_error_message({"__error": "boom"}) == "请求异常：boom"
+    claim_js = mod.build_claim_js("131_1", {"x": 1})
+    assert "function classifyWriteResp" in claim_js and "__WRITE_RESP_CLASSIFIER__" not in claim_js
     try:
         mod.assert_outside_repo(os.path.join(SCRIPTS, "tmp.json"))
     except ValueError:

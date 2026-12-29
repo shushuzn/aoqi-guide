@@ -22,12 +22,24 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_stargod_pareto", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-stargod-state.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-stargod-pareto.json")
@@ -397,9 +409,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     out_path = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
-        json.dump(result, fh, ensure_ascii=False, indent=1)
-        fh.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
     rec = result.get("recommendation")
     print(json.dumps({
         "out": out_path,

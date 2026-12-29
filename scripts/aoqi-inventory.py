@@ -21,6 +21,17 @@ import os
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_inventory", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_CATALOG = os.path.join(HERE, "data", "experience-fruits.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-inventory.json")
@@ -201,9 +212,7 @@ def main(argv: list[str] | None = None) -> int:
         **summarize(snapshot, items, label),
     }
     result["out"] = out_path
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
     print(json.dumps({"ok": result["ok"], "out": out_path, "label": label,
                       "totalCount": result["totalCount"], "nonzeroCount": result["nonzeroCount"],
                       "items": result["items"], "errors": result["errors"]}, ensure_ascii=False))

@@ -657,7 +657,7 @@ def build_buy_js(row: dict[str, Any], items: dict[int, dict[str, Any]], wait_ms:
         "grant": item.get("grant") if item["kind"] == "BatchMaterial" else None,
         "storageKey": f"aoqi-monthly-welfare:{int(row['index'])}:{row.get('seq', 0)}",
     }
-    js = BUY_JS_TEMPLATE.replace("__WRITE_RESP_CLASSIFIER__", WRITE_UTILS.WRITE_RESP_CLASSIFIER_JS)
+    js = WRITE_UTILS.inject_write_resp_classifier(BUY_JS_TEMPLATE)
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 

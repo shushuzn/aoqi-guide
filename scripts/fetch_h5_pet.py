@@ -23,6 +23,17 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_fetch_h5_pet", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 CST = datetime.timezone(datetime.timedelta(hours=8))
 
@@ -111,8 +122,7 @@ def write_output(out_path: str, items: dict, updated_at: str) -> None:
         "updatedAt": updated_at,
         "items": items,
     }
-    with open(out_path, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
+    WRITE_UTILS.atomic_write_json(out_path, data, indent=None, separators=(",", ":"))
 
 
 def fetch_via_browser(repo: str, cache: str, login_dir: str) -> tuple[list[dict], dict[int, list[int]]]:
@@ -179,10 +189,9 @@ def fetch_via_browser(repo: str, cache: str, login_dir: str) -> tuple[list[dict]
 
     links = {int(k): [int(x) for x in v] for k, v in links_raw.items()}
     os.makedirs(cache, exist_ok=True)
-    with open(os.path.join(cache, "pet-dict.json"), "w", encoding="utf-8") as fh:
-        json.dump(dict_rows, fh, ensure_ascii=False)
-    with open(os.path.join(cache, "pet-evolinks.json"), "w", encoding="utf-8") as fh:
-        json.dump({str(k): v for k, v in links.items()}, fh, ensure_ascii=False)
+    WRITE_UTILS.atomic_write_json(os.path.join(cache, "pet-dict.json"), dict_rows, indent=None)
+    WRITE_UTILS.atomic_write_json(os.path.join(cache, "pet-evolinks.json"),
+                                  {str(k): v for k, v in links.items()}, indent=None)
     return dict_rows, links
 
 

@@ -35,6 +35,9 @@ def test_atomic_write_text_and_json():
     mod.atomic_write_json(json_path, {"ok": True, "msg": "中文"}, indent=1)
     raw = open(json_path, encoding="utf-8").read()
     assert raw.endswith("\n") and json.loads(raw) == {"ok": True, "msg": "中文"}
+    compact_path = os.path.join(td, "compact.json")
+    mod.atomic_write_json(compact_path, {"a": 1, "b": "中文"}, indent=None, separators=(",", ":"))
+    assert open(compact_path, encoding="utf-8").read() == '{"a":1,"b":"中文"}\n'
     orig_replace = mod.os.replace
     mod.os.replace = lambda src, dst: (_ for _ in ()).throw(OSError("disk full"))
     try:
@@ -60,38 +63,101 @@ def test_atomic_write_text_and_json():
 def test_classify_write_resp_python_and_js_parity():
     mod = load_mod()
     cases = [
-        [None, False],
-        [{}, False],
-        [{}, True],
-        [{"__timeout": True}, False],
-        [{"__error": "boom"}, False],
-        [{"r": 1, "$": -1}, False],
-        [{"r": 1}, False],
-        [{"r": "1"}, False],
-        [{"r": -1}, False],
-        [{"r": "abc"}, True],
+        [None, False, False],
+        [{}, False, False],
+        [{}, True, False],
+        [{"__timeout": True}, False, False],
+        [{"__error": "boom"}, False, False],
+        [{"r": 1, "$": -1}, False, False],
+        [{"r": 1}, False, False],
+        [{"r": "1"}, False, False],
+        [{"r": -1}, False, False],
+        [{"r": "abc"}, True, False],
+        [{"r": 0}, False, False],
+        [{"r": 0}, False, True],
+        [{"r": "0"}, False, True],
+        [{"r": ""}, False, True],
+        [{"r": ""}, False, False],
     ]
-    py_out = [mod.classify_write_resp(resp, require_r=req) for resp, req in cases]
-    assert py_out[0]["ambiguous"] is True and py_out[0]["ok"] is False
-    assert py_out[1]["ok"] is True and py_out[1]["ambiguous"] is False
-    assert py_out[2]["ok"] is False and py_out[2]["ambiguous"] is True
-    assert py_out[3]["error"] == "timeout" and py_out[3]["ambiguous"] is True
-    assert py_out[4]["error"] == "boom" and py_out[4]["ambiguous"] is True
-    assert py_out[5]["error"] == "server $=-1" and py_out[5]["ambiguous"] is True
-    assert py_out[6]["ok"] is True and py_out[8]["definiteFail"] is True
+    py_out = [mod.classify_write_resp(resp, require_r=req, allow_r_zero=zero)
+              for resp, req, zero in cases]
+    assert py_out[0]["ambiguous"] is True and py_out[0]["ok"] is False and py_out[0]["kind"] == "empty_response"
+    assert py_out[1]["ok"] is True and py_out[1]["ambiguous"] is False and py_out[1]["kind"] == "ok"
+    assert py_out[2]["ok"] is False and py_out[2]["ambiguous"] is True and py_out[2]["kind"] == "missing_r"
+    assert py_out[3]["error"] == "timeout" and py_out[3]["ambiguous"] is True and py_out[3]["kind"] == "timeout"
+    assert py_out[4]["error"] == "boom" and py_out[4]["ambiguous"] is True and py_out[4]["kind"] == "error"
+    assert py_out[5]["error"] == "server $=-1" and py_out[5]["ambiguous"] is True and py_out[5]["kind"] == "dollar"
+    assert py_out[6]["ok"] is True and py_out[8]["definiteFail"] is True and py_out[8]["kind"] == "r"
     assert py_out[9]["definiteFail"] is True
+    assert py_out[10]["ok"] is False and py_out[10]["definiteFail"] is True
+    assert py_out[11]["ok"] is True and py_out[12]["ok"] is True and py_out[13]["ok"] is True
+    assert py_out[14]["definiteFail"] is True
     node_script = (
         "const fs = require('fs');\n"
         + mod.WRITE_RESP_CLASSIFIER_JS + "\n"
         + "const cases = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
-        + "console.log(JSON.stringify(cases.map(([r, req]) => classifyWriteResp(r, req))));\n"
+        + "console.log(JSON.stringify(cases.map(([r, req, zero]) => classifyWriteResp(r, req, zero))));\n"
     )
     proc = subprocess.run(["node", "-e", node_script], input=json.dumps(cases),
                           capture_output=True, text=True, timeout=10)
     assert proc.returncode == 0, proc.stderr
     js_out = json.loads(proc.stdout)
     assert js_out == py_out, (js_out, py_out)
-    print("  ok  Python/JS 写响应分类口径一致（含 require_r）")
+    print("  ok  Python/JS 写响应分类口径一致（含 require_r/allowRZero/kind）")
+
+
+def test_inject_error_text_and_refresh_warnings():
+    mod = load_mod()
+    injected = mod.inject_write_resp_classifier("before __WRITE_RESP_CLASSIFIER__ after")
+    assert "function classifyWriteResp" in injected and "allowRZero" in injected
+    try:
+        mod.inject_write_resp_classifier("missing placeholder")
+    except ValueError as e:
+        assert "__WRITE_RESP_CLASSIFIER__" in str(e)
+    else:
+        raise AssertionError("缺少占位符必须报错")
+    assert mod.write_resp_error_text({"r": 1}, mod.classify_write_resp({"r": 1})) is None
+    assert mod.write_resp_error_text(None, mod.classify_write_resp(None), empty_text="empty response") == "empty response"
+    assert mod.write_resp_error_text({"__timeout": True}, mod.classify_write_resp({"__timeout": True}),
+                                     timeout_text="超时") == "超时"
+    assert mod.write_resp_error_text({"__error": "boom"}, mod.classify_write_resp({"__error": "boom"})) == "boom"
+    assert mod.write_resp_error_text({"$": "1-99"}, mod.classify_write_resp({"$": "1-99"}),
+                                     dollar_prefix="服务端异常") == "服务端异常 $=1-99"
+    assert mod.write_resp_error_text({}, mod.classify_write_resp({}, require_r=True),
+                                     missing_r_text="缺少 r") == "缺少 r"
+    assert mod.write_resp_error_text({"r": -7}, mod.classify_write_resp({"r": -7}),
+                                     r_formatter=lambda r: f"失败 r={r}") == "失败 r=-7"
+    assert mod.refresh_warning_messages(None) == []
+    assert mod.refresh_warning_messages({"warnings": ["w1"]}) == ["w1"]
+    assert mod.refresh_warning_messages({"poolError": "disk", "warnings": []}) == ["候选池刷新失败：disk"]
+    assert mod.refresh_warning_messages({"poolError": "disk", "warnings": ["候选池刷新失败：disk"]}) == [
+        "候选池刷新失败：disk"]
+    result = {"ownedRefresh": {"ok": True, "warnings": ["候选池刷新失败：disk"]},
+              "ownedRefreshAfter": {"ok": True, "poolError": "denied", "warnings": ["候选池刷新失败：disk"]}}
+    fields = mod.attach_refresh_status(result, wrote=True)
+    assert fields["cacheStale"] is False
+    assert result["warnings"] == ["候选池刷新失败：disk", "候选池刷新失败：denied"], result["warnings"]
+    print("  ok  JS 模板注入、错误文案生成与候选池告警汇总")
+
+
+def test_result_json_atomic_write_and_js_injection_static_guard():
+    import re
+    problems = []
+    for path in sorted(os.listdir(SCRIPTS)):
+        if not path.endswith(".py"):
+            continue
+        src = open(os.path.join(SCRIPTS, path), encoding="utf-8").read()
+        if re.search(r'open\(\s*(?:out_path|args\.out)\s*,\s*["\']w', src):
+            problems.append(f"{path}: 直接写 out_path/args.out")
+        for m in re.finditer(r'(?ms)^def\s+(?:write_json|write_json_atomic|_write_json)\b.*?(?=^\S|\Z)', src):
+            block = m.group(0)
+            if "open(" in block or "json.dump(" in block:
+                problems.append(f"{path}: 本地 JSON 写助手仍直接写文件")
+        if path != "aoqi-write-utils.py" and "classifyWriteResp" in src:
+            if "__WRITE_RESP_CLASSIFIER__" not in src or "inject_write_resp_classifier" not in src:
+                problems.append(f"{path}: JS 模板缺少分类器占位符注入校验")
+    assert not problems, problems
+    print("  ok  静态护栏：结果 JSON 均走原子写，JS 分类器统一占位符注入")
 
 
 def test_refresh_status_and_exit_code():
@@ -124,6 +190,8 @@ def test_refresh_status_and_exit_code():
 def main():
     test_atomic_write_text_and_json()
     test_classify_write_resp_python_and_js_parity()
+    test_inject_error_text_and_refresh_warnings()
+    test_result_json_atomic_write_and_js_injection_static_guard()
     test_refresh_status_and_exit_code()
     print("全部通过 ✓")
 

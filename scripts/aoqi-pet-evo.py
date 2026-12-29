@@ -188,7 +188,7 @@ def build_apply_js(plan: dict[str, Any], wait_ms: int = 10000) -> str:
         "needsMoveToBag": bool(plan.get("needsMoveToBag")),
         "waitMs": max(1000, int(wait_ms)),
     }
-    template = APPLY_JS_TEMPLATE.replace("__WRITE_RESP_CLASSIFIER__", WRITE_UTILS.WRITE_RESP_CLASSIFIER_JS)
+    template = WRITE_UTILS.inject_write_resp_classifier(APPLY_JS_TEMPLATE)
     template = template.replace("__CH__", str(ch))
     return template.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
@@ -417,12 +417,15 @@ def refresh_owned_after_apply(preclaim: Any, after: Any, out_path: str | None = 
 
 
 def add_owned_refresh_warning(result: dict[str, Any], info: Any) -> dict[str, Any]:
-    """写后拥有缓存刷新失败时记录明确警告与 cacheStale，不伪装成进化失败。"""
+    """写后拥有缓存刷新失败或候选池刷新失败时记录警告；缓存失败额外标记 cacheStale。"""
+    warnings = result.setdefault("warnings", [])
+    for msg in WRITE_UTILS.refresh_warning_messages(info):
+        if msg not in warnings:
+            warnings.append(msg)
     if isinstance(info, dict) and info.get("ok") is True:
         return result
     detail = info.get("error") if isinstance(info, dict) else "缺少写后刷新结果"
     msg = "写后拥有缓存刷新失败：" + str(detail or "未知错误")
-    warnings = result.setdefault("warnings", [])
     if msg not in warnings:
         warnings.append(msg)
     result["cacheStale"] = True
@@ -536,6 +539,7 @@ def main(argv: list[str] | None = None) -> int:
                     snapshot, out_path=args.owned_out, source="aoqi-pet-evo preclaim"
                 )
                 result["ownedRefresh"] = refresh
+                add_owned_refresh_warning(result, refresh)
                 preclaim.require_refresh_ok(refresh, action="精灵进化")
                 t0 = time.time()
                 ar = client.eval(build_apply_js(plan, args.wait_ms))
@@ -581,6 +585,8 @@ def main(argv: list[str] | None = None) -> int:
                 consumed_ok = bool(not other_errors and (response_ok or readback_confirmed) and verified)
                 result["verifiedByReadback"] = readback_confirmed
                 result["ambiguousConfirmedByReadback"] = readback_confirmed
+                write_resp["confirmedByReadback"] = readback_confirmed
+                write_resp["effectiveOk"] = consumed_ok
                 result["verify"] = {"verified": consumed_ok, "errors": v_errors}
                 result["applied"] = True
                 if readback_confirmed:

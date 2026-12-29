@@ -27,6 +27,7 @@ import argparse
 import base64
 import concurrent.futures
 import datetime
+import importlib.util
 import json
 import os
 import re
@@ -36,6 +37,19 @@ import urllib.parse
 import urllib.request
 
 from PIL import Image
+
+
+def _load_write_utils():
+    spec = importlib.util.spec_from_file_location(
+        "aoqi_write_utils_for_archive_avatars",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "aoqi-write-utils.py"),
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+WRITE_UTILS = _load_write_utils()
 
 API = 'https://wiki.biligame.com/aoqi/api.php'
 UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
@@ -225,7 +239,7 @@ def main() -> int:
         titles = json.load(open(titles_path, encoding='utf-8'))
     elif args.refetch or not os.path.exists(titles_path):
         titles = fetch_bwiki_titles()
-        json.dump(titles, open(titles_path, 'w', encoding='utf-8'), ensure_ascii=False)
+        WRITE_UTILS.atomic_write_json(titles_path, titles, indent=None)
     else:
         titles = json.load(open(titles_path, encoding='utf-8'))
     print(f'[1/4] BWiki「半身」文件：{len(titles)} 个', flush=True)
@@ -250,7 +264,7 @@ def main() -> int:
         thumbs = json.load(open(thumbs_path, encoding='utf-8'))
     if not args.offline:
         thumbs = fetch_thumb_urls(list(id_by_title), thumbs)
-        json.dump(thumbs, open(thumbs_path, 'w', encoding='utf-8'), ensure_ascii=False)
+        WRITE_UTILS.atomic_write_json(thumbs_path, thumbs, indent=None)
     failed = [] if args.offline else download_raw(raw_dir, id_by_title, thumbs, args.refetch, args.workers)
     print(f'[3/4] 半身像缓存：{len(id_by_title) - len(failed)} 张可用', flush=True)
 
@@ -280,8 +294,7 @@ def main() -> int:
     }
     out_dir = os.path.join(repo, 'docs', 'data')
     out_path = os.path.join(out_dir, 'spirits-avatars.json')
-    with open(out_path, 'w', encoding='utf-8') as fh:
-        json.dump(out, fh, ensure_ascii=False, separators=(',', ':'))
+    WRITE_UTILS.atomic_write_json(out_path, out, indent=None, separators=(',', ':'))
     print(f'[4/4] 写出 {out_path}：{len(items)} 只精灵头像指纹，{os.path.getsize(out_path) / 1024 / 1024:.2f} MB，updatedAt={updated_at}', flush=True)
     return 0
 
