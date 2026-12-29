@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import os
 import subprocess
@@ -104,6 +105,57 @@ def _freshness(at_raw, now: dt.datetime, max_age_minutes: float | None, exists: 
     return {"fresh": True, "at": at_raw, "ageMinutes": round(age, 2), "reason": ""}
 
 
+
+def load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_refresh", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _atomic_write_json(path: str, data, indent: int = 2) -> None:
+    load_write_utils().atomic_write_json(path, data, indent=indent)
+
+
+def diff_profile_panels(own_panels, profile_panels) -> dict:
+    """比较账号面板与养成档案 panels.json：返回缺失 sid 与内容不一致 sid。"""
+    if not isinstance(own_panels, dict):
+        own_panels = {}
+    if not isinstance(profile_panels, dict):
+        profile_panels = {}
+    missing = sorted(sid for sid in own_panels if sid not in profile_panels)
+    mismatched = sorted(sid for sid in own_panels
+                        if sid in profile_panels and profile_panels.get(sid) != own_panels.get(sid))
+    return {"missing": missing, "mismatched": mismatched}
+
+
+def sync_sim_profile_panels(cache_dir: str) -> dict:
+    """把 aoqi-own-panels.json 原子同步到 aoqi-sim-profile/panels.json 与 meta.json。"""
+    cache_dir = os.path.abspath(cache_dir)
+    own_path = os.path.join(cache_dir, SCOPE_FILES["panels"])
+    profile_dir = os.path.join(cache_dir, "aoqi-sim-profile")
+    profile_path = os.path.join(profile_dir, "panels.json")
+    meta_path = os.path.join(profile_dir, "meta.json")
+    if not os.path.isdir(profile_dir):
+        return {"synced": False, "reason": "养成档案目录不存在", "profileDir": profile_dir}
+    panels = _load_json(own_path)
+    if not isinstance(panels, dict):
+        return {"synced": False, "reason": "账号面板缓存不存在或格式非法", "ownPanels": own_path}
+    _atomic_write_json(profile_path, panels)
+    synced_at = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    meta = _load_json(meta_path)
+    if not isinstance(meta, dict):
+        meta = {}
+    meta["panelsSyncedAt"] = synced_at
+    counts = meta.get("counts") if isinstance(meta.get("counts"), dict) else {}
+    counts["panels"] = len(panels)
+    meta["counts"] = counts
+    _atomic_write_json(meta_path, meta)
+    return {"synced": True, "profilePanels": profile_path, "meta": meta_path,
+            "count": len(panels), "syncedAt": synced_at}
+
+
 def check_freshness(cache_dir: str, scopes: list[str], *, max_age_minutes: float | None = 30,
                     now: dt.datetime | None = None, panel_sids: list[str] | None = None) -> dict:
     """检查各缓存域是否可用/新鲜。只读本地文件，不登录账号。"""
@@ -150,6 +202,23 @@ def check_freshness(cache_dir: str, scopes: list[str], *, max_age_minutes: float
                         out.update(_freshness(oldest, now, max_age_minutes, True))
             else:
                 out.update(_freshness(refresh.get("panelsAt"), now, max_age_minutes, exists))
+            profile_path = os.path.join(cache_dir, "aoqi-sim-profile", "panels.json")
+            if exists and os.path.isfile(profile_path):
+                profile_panels = _load_json(profile_path)
+                diff = diff_profile_panels(panels, profile_panels)
+                if diff["missing"] or diff["mismatched"]:
+                    detail = []
+                    if diff["missing"]:
+                        detail.append(f"缺 {len(diff['missing'])} 只（{','.join(diff['missing'][:6])}）")
+                    if diff["mismatched"]:
+                        detail.append(f"内容不一致 {len(diff['mismatched'])} 只（{','.join(diff['mismatched'][:6])}）")
+                    reason = "养成档案 panels.json 未同步：" + "，".join(detail)
+                    prev = str(out.get("reason") or "").strip()
+                    out.update({"fresh": False,
+                                "reason": f"{prev}；{reason}" if prev else reason,
+                                "profileMissing": diff["missing"],
+                                "profileMismatched": diff["mismatched"]})
+                    out.setdefault("profilePath", profile_path)
         elif scope == "cards":
             cards = owned.get("nicknameCards") if isinstance(owned.get("nicknameCards"), dict) else {}
             exists = bool(owned) and isinstance(cards.get("owned"), list)
@@ -277,6 +346,10 @@ def main(argv: list[str] | None = None) -> int:
         if rc != 0:
             print(f"刷新失败（退出码 {rc}）：{cmd[1]}", file=sys.stderr)
             return rc
+    if "panels" in to_refresh:
+        synced = sync_sim_profile_panels(args.cache_dir)
+        if synced.get("synced"):
+            print(f"已同步养成档案面板：{synced['profilePanels']}（{synced['count']} 只）")
     return 0
 
 

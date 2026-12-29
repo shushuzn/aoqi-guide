@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import sys
@@ -206,8 +207,15 @@ def test_replay_gate_cli_roundtrip():
             "--max-rounds", "30", "--out", out_path, "--quiet",
         ])
         doc = json.load(open(out_path, encoding="utf-8"))
+        log_sha = hashlib.sha256(open(log_path, "rb").read()).hexdigest()
         check("回放门禁: 与引擎同源战报通过四类核对",
-              rc == 0 and doc.get("ok") is True, str(doc))
+              rc == 0 and doc.get("ok") is True
+              and doc.get("schema") == "aoqi-replay-gate/1"
+              and doc.get("stage") == "replay-gate-test"
+              and doc.get("battleLogSha256") == log_sha
+              and all(doc["checks"][k]["ok"] for k in
+                      ("initialVigour", "contractRevive", "maxHp", "initialShield",
+                       "openingActions", "outcomeReplay")), str(doc))
 
         # 初始气势缺项必须拦截
         bad_stage = copy.deepcopy(stage)

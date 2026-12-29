@@ -2,6 +2,7 @@
 """sim 确认门禁与统计回归：`python3 tests/test_sim_confirm.py`。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -897,19 +898,49 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
         json.dump({"321299": {"life": 10000000, "pa": 10000000, "pd": 10000000,
                               "ma": 10000000, "md": 10000000, "speed": 9999}},
                   open(panel, "w", encoding="utf-8"))
-        json.dump({"ok": True, "battleLog": log}, open(replay, "w", encoding="utf-8"))
-        json.dump({}, open(log, "w", encoding="utf-8"))
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("{}\n")
+        log_sha = hashlib.sha256(open(log, "rb").read()).hexdigest()
+        replay_doc = {
+            "schema": "aoqi-replay-gate/1", "ok": True, "stage": "gate-test",
+            "battleLog": log, "battleLogSha256": log_sha, "battleId": 123,
+            "checks": {
+                "initialVigour": {"ok": True}, "contractRevive": {"ok": True},
+                "contracts": {"ok": True}, "maxHp": {"ok": True},
+                "initialShield": {"ok": True}, "openingActions": {"ok": True},
+                "outcomeReplay": {"ok": True, "actualWinner": "A", "matchedSeeds": [1]},
+            },
+        }
+        json.dump(replay_doc, open(replay, "w", encoding="utf-8"))
         argv = ["--stage-file", stage_path, "--own-file", own, "--panel-file", panel,
                 "--lineup", "0:321299", "--out", out, "--quiet"]
         # 校准关卡未附回放：不得 confirmed
-        cal = dict(base_stage, calibratedFrom={"fightFile": log})
+        cal = dict(base_stage, calibratedFrom={
+            "fightFile": log, "fightFileSha256": log_sha, "battleId": 123})
         json.dump(cal, open(stage_path, "w", encoding="utf-8"))
         rc = confirm_mod.main(argv)
         data = json.load(open(out, encoding="utf-8"))
         check("confirm: 校准关卡缺回放阻断 confirmed",
               rc == 3 and data["verdict"] == "incomplete_replay" and not data["confirmed"],
               str(data.get("verdict")))
-        # 回放 ok=true 且来源匹配：恢复 confirmed；敏感性结果写入
+        # 强校验：缺 schema/checks、battleId 不符、sha 不符、战报原文缺失均阻断
+        for label, patch in (
+            ("旧摘要无 checks/schema", {"schema": None, "checks": None, "battleLogSha256": None}),
+            ("battleId 不一致", {"battleId": 999}),
+            ("battleLogSha256 不一致", {"battleLogSha256": "0" * 64}),
+            ("某 check 失败", {"checks": dict(replay_doc["checks"], maxHp={"ok": False})}),
+        ):
+            bad = dict(replay_doc)
+            bad.update(patch)
+            json.dump(bad, open(replay, "w", encoding="utf-8"))
+            rc_bad = confirm_mod.main(argv + ["--replay-file", replay])
+            data_bad = json.load(open(out, encoding="utf-8"))
+            check(f"confirm: 回放强校验拦截（{label}）",
+                  rc_bad == 3 and data_bad["verdict"] == "incomplete_replay"
+                  and data_bad["replay_ok"] is False and not data_bad["confirmed"],
+                  str(data_bad.get("replay_issues")))
+        json.dump(replay_doc, open(replay, "w", encoding="utf-8"))
+        # 回放强校验通过且来源匹配：恢复 confirmed；敏感性结果写入
         rc = confirm_mod.main(argv + ["--replay-file", replay])
         data = json.load(open(out, encoding="utf-8"))
         check("confirm: 回放通过且敏感性安全时 confirmed",
@@ -917,6 +948,14 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
               and data["replay_ok"] is True and data["sensitivity_safe"] is True
               and all(r["attackMult"] == 1.5 for r in data["enemy_attack_sensitivity"]["gate-test"][:1]),
               str(data.get("verdict")))
+        # 战报原文缺失
+        os.remove(log)
+        rc = confirm_mod.main(argv + ["--replay-file", replay])
+        data = json.load(open(out, encoding="utf-8"))
+        check("confirm: 回放战报原文缺失阻断 confirmed",
+              rc == 3 and data["verdict"] == "incomplete_replay"
+              and any("不存在" in x for x in data["replay_issues"]),
+              str(data.get("replay_issues")))
         # 开场模型缺口阻断
         gap_stage = dict(cal, model_gaps=[{"kind": "opening_transform_model_missing",
                                            "targetId": 1, "toRace": 713}])

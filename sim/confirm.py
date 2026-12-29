@@ -33,6 +33,7 @@ import argparse
 import concurrent.futures
 import copy
 import glob
+import hashlib
 import json
 import multiprocessing
 import os
@@ -606,6 +607,101 @@ def enemy_attack_sensitivity(stage: dict, lineup, panels, flags, rules,
     return rows
 
 
+
+REPLAY_REQUIRED_CHECKS = (
+    "initialVigour", "contractRevive", "maxHp", "initialShield",
+    "openingActions", "outcomeReplay",
+)
+
+
+def _file_sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def validate_replay_doc(replay_doc, replay_path: str, calibrated_ids: list[str],
+                        stages: dict[str, dict]) -> list[str]:
+    """强校验 replay_gate 摘要：schema/检查项/结果/战报原文存在与 sha256/校准来源一致。"""
+    issues: list[str] = []
+    if not isinstance(replay_doc, dict):
+        return [f"回放门禁结果不是 JSON 对象：{replay_path}"]
+    if replay_doc.get("schema") != "aoqi-replay-gate/1":
+        issues.append(f"回放门禁 schema 非法：{replay_doc.get('schema')!r}")
+    if replay_doc.get("ok") is not True:
+        issues.append(f"回放门禁未通过：{replay_path}")
+    doc_stage = str(replay_doc.get("stage") or "")
+    if not doc_stage:
+        issues.append("回放门禁缺少 stage")
+    checks = replay_doc.get("checks")
+    if not isinstance(checks, dict):
+        issues.append("回放门禁缺少 checks")
+        checks = {}
+    for name in REPLAY_REQUIRED_CHECKS:
+        chk = checks.get(name)
+        if not isinstance(chk, dict) or chk.get("ok") is not True:
+            issues.append(f"回放门禁检查项未通过或缺项：{name}")
+    if "contracts" in checks:
+        cchk = checks.get("contracts")
+        if not isinstance(cchk, dict) or cchk.get("ok") is not True:
+            issues.append("回放门禁检查项未通过：contracts")
+    outcome = checks.get("outcomeReplay") if isinstance(checks.get("outcomeReplay"), dict) else {}
+    matched = outcome.get("matchedSeeds")
+    if not isinstance(matched, list) or not matched:
+        issues.append("回放门禁 outcomeReplay.matchedSeeds 为空")
+    if outcome.get("actualWinner") not in ("A", "B"):
+        issues.append("回放门禁 outcomeReplay.actualWinner 非法")
+    doc_bid = replay_doc.get("battleId")
+    if doc_bid in (None, ""):
+        issues.append("回放门禁缺少 battleId")
+
+    battle_log = str(replay_doc.get("battleLog") or "")
+    actual_log_sha = ""
+    if not battle_log:
+        issues.append("回放门禁缺少 battleLog")
+    elif not os.path.isfile(battle_log):
+        issues.append(f"回放战报原文不存在：{battle_log}")
+    else:
+        actual_log_sha = _file_sha256(battle_log)
+    doc_sha = str(replay_doc.get("battleLogSha256") or "")
+    if not doc_sha:
+        issues.append("回放门禁缺少 battleLogSha256")
+    elif actual_log_sha and doc_sha != actual_log_sha:
+        issues.append(f"回放战报 sha256 与摘要不一致：{battle_log}")
+    rlog = os.path.abspath(battle_log) if battle_log else ""
+
+    for sid in calibrated_ids:
+        cf = stages[sid].get("calibratedFrom") or {}
+        if doc_stage and doc_stage != str(sid):
+            issues.append(f"[{sid}] 回放门禁 stage={doc_stage} 与校准关卡不一致")
+        if doc_bid not in (None, "") and cf.get("battleId") not in (None, "") \
+                and str(cf.get("battleId")) != str(doc_bid):
+            issues.append(f"[{sid}] 回放门禁 battleId 与 calibratedFrom.battleId 不一致")
+        src = str(cf.get("fightFile") or "")
+        if not src:
+            issues.append(f"[{sid}] calibratedFrom 缺少 fightFile")
+            continue
+        src_abs = os.path.abspath(src)
+        if rlog and src_abs != rlog:
+            issues.append(f"[{sid}] 回放战报 {rlog} 不是校准来源战报 {src_abs}")
+        if not os.path.isfile(src_abs):
+            issues.append(f"[{sid}] 校准来源战报不存在：{src_abs}")
+            continue
+        src_actual = _file_sha256(src_abs)
+        src_sha = str(cf.get("fightFileSha256") or "")
+        if not src_sha:
+            issues.append(f"[{sid}] calibratedFrom 缺少 fightFileSha256")
+        elif src_sha != src_actual:
+            issues.append(f"[{sid}] 校准来源战报 sha256 不一致：{src_abs}")
+        if doc_sha and doc_sha != src_actual:
+            issues.append(f"[{sid}] 回放摘要 sha256 与校准来源战报不一致")
+        if actual_log_sha and actual_log_sha != src_actual:
+            issues.append(f"[{sid}] 回放战报原文与校准来源战报 sha256 不一致")
+    return issues
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="多关挑战本地确认门禁")
     ap.add_argument("--stages", default=None, help="逗号分隔关卡 id，默认发现 sim/stages/wanhua*.json")
@@ -886,13 +982,7 @@ def main(argv=None) -> int:
         if not os.path.isfile(args.replay_file):
             raise SystemExit(f"找不到回放门禁结果：{args.replay_file}")
         replay_doc = load_json(args.replay_file)
-        if not isinstance(replay_doc, dict) or replay_doc.get("ok") is not True:
-            replay_issues.append(f"回放门禁未通过：{args.replay_file}")
-        rlog = os.path.abspath(str(replay_doc.get("battleLog") or "")) if replay_doc.get("battleLog") else ""
-        for sid in calibrated_ids:
-            src = (stages[sid].get("calibratedFrom") or {}).get("fightFile")
-            if src and rlog and os.path.abspath(str(src)) != rlog:
-                replay_issues.append(f"[{sid}] 回放战报 {rlog} 不是校准来源战报 {os.path.abspath(str(src))}")
+        replay_issues.extend(validate_replay_doc(replay_doc, args.replay_file, calibrated_ids, stages))
     elif calibrated_ids:
         replay_issues.append("校准关卡缺少 --replay-file 回放门禁结果：" + ", ".join(calibrated_ids))
     replay_ok = not replay_issues

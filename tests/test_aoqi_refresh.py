@@ -109,10 +109,54 @@ def test_other_scopes_freshness_and_scope_parsing():
     print("  ok  其他状态缓存按 collectedAt 检查新鲜度，缺失域才刷新")
 
 
+def test_profile_panels_sync_and_mismatch_detection():
+    mod = load_mod()
+    now = dt.datetime(2026, 12, 27, 8, 0, tzinfo=dt.UTC)
+    with tempfile.TemporaryDirectory() as td:
+        own_panels = {
+            "123": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10},
+            "456": {"life": 200, "pa": 20, "pd": 20, "ma": 20, "md": 20, "speed": 20},
+        }
+        write(os.path.join(td, "aoqi-own-panels.json"), own_panels)
+        write(os.path.join(td, "aoqi-owned.json"), {
+            "pets": [{"id": 1}],
+            "refresh": {"ownedAt": "2026-12-27T07:50:00Z",
+                        "panelsAt": "2026-12-27T07:50:00Z"},
+        })
+        pdir = os.path.join(td, "aoqi-sim-profile")
+        os.makedirs(pdir)
+        write(os.path.join(pdir, "panels.json"), {"123": own_panels["123"]})
+        write(os.path.join(pdir, "meta.json"), {"counts": {"panels": 1}})
+
+        checks = mod.check_freshness(td, ["panels"], max_age_minutes=30, now=now)
+        assert checks["panels"]["fresh"] is False
+        assert "未同步" in checks["panels"]["reason"]
+        assert checks["panels"]["profileMissing"] == ["456"]
+        assert mod.plan_refresh(checks, ["panels"]) == ["panels"]
+
+        own_panels["123"]["pa"] = 11
+        write(os.path.join(td, "aoqi-own-panels.json"), own_panels)
+        checks2 = mod.check_freshness(td, ["panels"], max_age_minutes=30, now=now)
+        assert checks2["panels"]["fresh"] is False
+        assert checks2["panels"]["profileMismatched"] == ["123"]
+        assert "内容不一致" in checks2["panels"]["reason"]
+
+        synced = mod.sync_sim_profile_panels(td)
+        assert synced["synced"] is True and synced["count"] == 2
+        profile_panels = json.load(open(os.path.join(pdir, "panels.json"), encoding="utf-8"))
+        assert profile_panels == own_panels
+        meta = json.load(open(os.path.join(pdir, "meta.json"), encoding="utf-8"))
+        assert meta["counts"]["panels"] == 2 and meta.get("panelsSyncedAt")
+        checks3 = mod.check_freshness(td, ["panels"], max_age_minutes=30, now=now)
+        assert checks3["panels"]["fresh"] is True, checks3
+    print("  ok  panels 刷新后同步养成档案 panels.json/meta，内容不一致会判过期")
+
+
 def main():
     test_check_and_plan_only_refresh_stale_needed_scopes()
     test_build_commands_minimal_and_targeted()
     test_other_scopes_freshness_and_scope_parsing()
+    test_profile_panels_sync_and_mismatch_detection()
     print("aoqi-refresh 测试通过 ✓")
 
 

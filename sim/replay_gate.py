@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 import sys
@@ -636,11 +637,15 @@ def main(argv=None) -> int:
     outcome_ok = bool(matched_seeds)
     ok = ((not vig_mismatch) and (not contract_issues) and (not hp_mismatch)
           and (not shield_mismatch) and (not opening_gaps) and outcome_ok)
+    with open(args.battle_log, "rb") as _bf:
+        _battle_log_sha256 = hashlib.sha256(_bf.read()).hexdigest()
     summary = {
         "schema": "aoqi-replay-gate/1",
         "ok": ok,
+        "stage": stage_id,
         "stageFile": os.path.abspath(args.stage_file),
         "battleLog": os.path.abspath(args.battle_log),
+        "battleLogSha256": _battle_log_sha256,
         "battleId": br.get("bi"),
         "lineup": [[c, s] for c, s in lineup],
         "checks": {

@@ -81,6 +81,145 @@ def parse_summon_pair(spec: str | None) -> tuple[str, str] | None:
     return parts[0], parts[1]
 
 
+
+def _transform_op_targets(spec: dict):
+    """列出模型 triggers 里 transform 操作的目标模型 sid（去重保持顺序）。"""
+    out = []
+    for tr in spec.get("triggers") or []:
+        if not isinstance(tr, dict):
+            continue
+        for op in tr.get("do") or []:
+            if not isinstance(op, dict) or op.get("op") != "transform":
+                continue
+            target = op.get("sid") or op.get("to_sid") or op.get("target_sid")
+            if target is not None:
+                target = str(target)
+                if target not in out:
+                    out.append(target)
+    return out
+
+
+def _race_to_model_sid_cache(rules: dict) -> dict[str, str]:
+    """raceId → 模型 sid：优先同 sid/文件名，其次按官方 pet-evo-config 名称匹配同名模型。"""
+    sp = rules.get("spirits") or {}
+    by_name: dict[str, list[str]] = {}
+    for sid, spec in sp.items():
+        name = (spec or {}).get("name")
+        if name:
+            by_name.setdefault(str(name), []).append(str(sid))
+    out: dict[str, str] = {}
+    for sid in sp:
+        out[str(sid)] = str(sid)
+    cfg_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "docs", "data", "pet-evo-config.json")
+    try:
+        with open(cfg_path, encoding="utf-8") as f:
+            entries = (json.load(f) or {}).get("entries") or {}
+    except Exception:
+        entries = {}
+    for race, entry in entries.items():
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        sids = by_name.get(str(name)) if name else None
+        if sids and len(sids) == 1 and str(race) not in out:
+            out[str(race)] = sids[0]
+    return out
+
+
+def collect_assumption_risks(rules: dict, stage: dict, pool: list[str]) -> dict:
+    """候选阶段标记/剔除 transform 可达占位模型的池精灵，并扫描关卡敌方/开场变身风险。"""
+    sp = rules.get("spirits") or {}
+    assumption_sids = {str(sid) for sid, spec in sp.items()
+                       if isinstance(spec, dict) and spec.get("model_assumptions")}
+    race_map = _race_to_model_sid_cache(rules)
+    excluded: dict[str, dict] = {}
+    stage_risks: list[dict] = []
+
+    def add_reason(sid: str, reason: dict):
+        if sid not in sp:
+            return
+        rec = excluded.setdefault(str(sid), {
+            "sid": str(sid), "name": sp[str(sid)].get("name") or str(sid),
+            "reasons": [],
+        })
+        if reason not in rec["reasons"]:
+            rec["reasons"].append(reason)
+
+    for root in pool:
+        root = str(root)
+        if root not in sp:
+            continue
+        queue = [(root, [root])]
+        visited = {root}
+        while queue:
+            cur, path = queue.pop(0)
+            spec = sp.get(cur) or {}
+            if spec.get("model_assumptions"):
+                add_reason(root, {
+                    "kind": "modelTransformReachable" if len(path) > 1 else "modelAssumptions",
+                    "targetModel": cur, "targetName": spec.get("name"),
+                    "path": list(path), "assumptions": spec.get("model_assumptions"),
+                })
+                break
+            for target in _transform_op_targets(spec):
+                if target in sp and target not in visited:
+                    visited.add(target)
+                    queue.append((target, path + [target]))
+
+    for e in stage.get("enemy") or []:
+        esid = str(e.get("sid")) if isinstance(e, dict) else None
+        if not esid or esid not in sp:
+            continue
+        espec = sp.get(esid) or {}
+        for tr in espec.get("triggers") or []:
+            if not isinstance(tr, dict):
+                continue
+            for op in tr.get("do") or []:
+                if not isinstance(op, dict) or op.get("op") != "transform":
+                    continue
+                target = str(op.get("sid") or op.get("to_sid") or "")
+                if target in assumption_sids:
+                    stage_risks.append({
+                        "kind": "enemyTransform", "enemySid": esid,
+                        "enemyName": espec.get("name"), "trigger": tr.get("on"),
+                        "who": op.get("who"), "targetModel": target,
+                        "targetName": (sp.get(target) or {}).get("name"),
+                    })
+
+    opening = stage.get("opening") if isinstance(stage.get("opening"), dict) else {}
+    for item in opening.get("transforms") or []:
+        if not isinstance(item, dict):
+            continue
+        to_race = item.get("toRace")
+        from_race = item.get("fromRace")
+        target_sid = race_map.get(str(to_race)) if to_race is not None else None
+        if target_sid in assumption_sids:
+            from_sid = race_map.get(str(from_race)) if from_race is not None else None
+            risk = {
+                "kind": "openingTransform", "side": item.get("side"),
+                "targetModel": target_sid,
+                "targetName": (sp.get(target_sid) or {}).get("name"),
+                "fromRace": from_race, "toRace": to_race,
+                "fromModel": from_sid,
+                "name": item.get("name"), "targetId": item.get("targetId"),
+            }
+            stage_risks.append(risk)
+            if item.get("side") == "A" and from_sid in pool and from_sid in sp:
+                add_reason(from_sid, {
+                    "kind": "stageOpeningTransform", "targetModel": target_sid,
+                    "targetName": (sp.get(target_sid) or {}).get("name"),
+                    "path": [from_sid, target_sid],
+                    "fromRace": from_race, "toRace": to_race,
+                    "source": "stage.opening.transforms",
+                })
+    return {
+        "assumptionModels": sorted(assumption_sids),
+        "excluded": [excluded[sid] for sid in sorted(excluded)],
+        "stageRisks": stage_risks,
+    }
+
+
 def pair_locked_cells(summon_pair) -> set[int]:
     return set(SUMMON_PAIR_CELLS) if summon_pair else set()
 
@@ -959,6 +1098,8 @@ def main(argv=None):
     ap.add_argument("--own-file", default=None, help="我方候选池 JSON 文件（sid 列表 / {own_pool:[...]}）")
     ap.add_argument("--owned-file", default=None,
                     help="账号拥有清单 aoqi-owned.json（默认自动取候选池同目录或仓库上级）；用于校验契约兽归属")
+    ap.add_argument("--allow-model-assumptions", action="store_true",
+                    help="保留 transform 可达占位模型的候选（默认候选阶段预剔除，避免模拟后才发现 model_assumption_exercised）")
     ap.add_argument("--pool-top", type=int, default=0,
                     help="按账号战力（无则图鉴战力）预筛候选池前 N 只；0=不预筛；契约配对固定保留")
     ap.add_argument("--enemy", default=None, help="敌阵覆盖：'0:319150,1:319059,...'（cell:sid）")
@@ -1098,15 +1239,38 @@ def main(argv=None):
         stage["own_contracts"] = [{"owner": summon_pair[0], "contract": summon_pair[1]}]
     pool = ensure_summon_pair_pool(pool, rules, summon_pair)
     validate_pool_contracts(pool, rules, summon_pair, owned_info)
-    pool_before_top = len(pool)
-    if args.pool_top > 0:
-        pool = trim_pool(pool, rules, args.pool_top, summon_pair=summon_pair, owned_info=owned_info,
-                         panel_sids=set((stage.get("own_panel") or {}).keys()))
+    pool_loaded = len(pool)
+    risk_info = collect_assumption_risks(rules, stage, pool)
+    assumption_excluded = risk_info["excluded"]
+    assumption_retained = []
+    if assumption_excluded and not getattr(args, "allow_model_assumptions", False):
+        excluded_sids = {x["sid"] for x in assumption_excluded}
+        if summon_pair:
+            for member, label in ((summon_pair[0], "召唤师"), (summon_pair[1], "契约兽")):
+                if str(member) in excluded_sids:
+                    raise SystemExit(
+                        f"契约配对{label} {member} 的模型存在占位假设（transform 可达），"
+                        "默认候选阶段预剔除；补齐模型或显式加 --allow-model-assumptions")
+        kept = [sid for sid in pool if str(sid) not in excluded_sids]
+        if len(kept) < len(pool):
+            assumption_excluded = [x for x in assumption_excluded if x["sid"] in excluded_sids]
+        pool = kept
+    elif assumption_excluded:
+        assumption_retained = assumption_excluded
+        assumption_excluded = []
     base_slots = args.slots if args.slots is not None else int(
         (stage.get("constraints") or {}).get("own_slots", 7))
     slots = int(base_slots) + (1 if (summon_pair and args.slots is None) else 0)
     if summon_pair and slots < 2:
         raise SystemExit("--summon-pair 至少需要 2 个上阵位")
+    if len(pool) < slots:
+        raise SystemExit(
+            f"候选池按占位模型预剔除后仅剩 {len(pool)} 只，少于上阵位 {slots}；"
+            "需补齐这些模型或使用 --allow-model-assumptions 保留候选")
+    pool_before_top = len(pool)
+    if args.pool_top > 0:
+        pool = trim_pool(pool, rules, args.pool_top, summon_pair=summon_pair, owned_info=owned_info,
+                         panel_sids=set((stage.get("own_panel") or {}).keys()))
     max_sm = int((stage.get("constraints") or {}).get("max_soul_masters", 1))
     validate_pool(rules, pool, slots)
 
@@ -1480,6 +1644,22 @@ def main(argv=None):
             "solution_found": verdict["solution_found"],
             "verdict": verdict["verdict"],
             "verdict_note": verdict["note"],
+            "blockReasons": verdict.get("blockReasons") or [],
+            "assumptionExcluded": assumption_excluded,
+            "assumptionRetained": assumption_retained,
+            "stageAssumptionRisks": risk_info["stageRisks"],
+            "candidateStats": {
+                "poolLoaded": pool_loaded,
+                "assumptionExcluded": len(assumption_excluded),
+                "assumptionRetained": len(assumption_retained),
+                "poolAfterAssumptionFilter": pool_loaded - len(assumption_excluded),
+                "poolBeforeTop": pool_before_top,
+                "poolAfterTop": len(pool),
+                "slots": slots,
+                "candidateConfigs": len(results),
+                "simulationCalls": sum(int(r.get("calls") or 0) for r in results),
+                "stageAssumptionRisks": len(risk_info["stageRisks"]),
+            },
             "ruleUnmodeledEffects": (stage.get("rule") or {}).get("unmodeled_effects") or [],
             "enemy_build": enemy_build_config(stage, enemy, rules),
             "stargod_search": {
@@ -1687,6 +1867,11 @@ def unmodeled_rule_verdict(stage: dict) -> dict | None:
         "verdict": "incomplete_rule_model",
         "note": ("官方关卡规则存在尚未建模的条款：" + "；".join(texts)
                  + "。本轮求解结果不能当作无解，也不能据此确认或发起挑战；先补齐规则参数/引擎建模。"),
+        "blockReasons": [{
+            "code": "incomplete_rule_model",
+            "message": "关卡规则存在尚未建模条款，不能据此判定无解或发起挑战",
+            "ruleGaps": texts,
+        }],
     }
 
 
@@ -1709,14 +1894,22 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
     ``winner == "A"`` 且 ``survive_a >= threshold``，与 confirm 口径对齐。
     任何复评或候选实际触发了 ``model_assumptions``（占位倍率等），都不能
     判 solved，而返回 ``incomplete_model``，与 confirm 的 model_gaps 门禁对齐。
+    ``blockReasons`` 给出结构化阻断原因，便于 prepare/上层门禁直接消费。
     """
     threshold = max(0, int(threshold or 0))
     threshold_note = f"且存活达到门槛 {threshold}" if threshold > 0 else ""
+
+    def reason(code: str, message: str, **detail) -> dict:
+        out = {"code": code, "message": message}
+        out.update(detail)
+        return out
+
     swept = [r for r in results if isinstance(r.get("seed_sweep"), dict)]
     if swept:
         robust = []
         assumption_bound = []
         partial = []
+        partial_details = []
         any_win_below_threshold = False
         for r in swept:
             sw = r["seed_sweep"]
@@ -1728,6 +1921,10 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
                     assumption_bound.append(r)
             elif qualified > 0:
                 partial.append(r)
+                partial_details.append({
+                    "tag": r.get("tag"), "qualifiedSeeds": qualified,
+                    "totalSeeds": total, "threshold": threshold,
+                })
             elif wins > 0 and threshold > 0:
                 any_win_below_threshold = True
         if robust:
@@ -1735,14 +1932,20 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
                 "solution_found": True,
                 "verdict": "solved",
                 "note": f"至少一个候选方案在复评的全部 battle seed 下满足胜利条件{threshold_note}，且全程未触发占位模型。",
+                "blockReasons": [],
             }
         if assumption_bound:
+            tags = [r.get("tag") for r in assumption_bound]
             return {
                 "solution_found": False,
                 "verdict": "incomplete_model",
                 "note": ("存在在复评的全部 seed 下过关的布阵，但实际触发了模型占位假设"
                          "（model_assumption_uses），按 confirm 门禁不能当作已确认；"
                          "需补齐该模型或换用不触发假设的布阵。"),
+                "blockReasons": [reason(
+                    "model_assumption_exercised",
+                    "复评过关的布阵触发了模型占位假设，不能作为已确认方案",
+                    candidateTags=tags, threshold=threshold)],
             }
         if partial:
             return {
@@ -1750,6 +1953,10 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
                 "verdict": "no_solution_found",
                 "note": (f"部分复评 seed 满足胜利条件{threshold_note}，但未在全部复评 seed 下复现，"
                          "不能当作稳健过关；也可能是其他布阵未进入复评范围或启发式搜索未覆盖，仍需复核。"),
+                "blockReasons": [reason(
+                    "seed_partial",
+                    "部分复评 seed 满足胜利条件，但未在全部 seed 下复现",
+                    threshold=threshold, candidates=partial_details)],
             }
         if any_win_below_threshold:
             return {
@@ -1757,6 +1964,10 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
                 "verdict": "no_solution_found",
                 "note": (f"复评 seed 中有获胜记录但存活未达到门槛 {threshold}，"
                          "按 confirm 的累计存活门槛口径不算过关。"),
+                "blockReasons": [reason(
+                    "threshold_not_met",
+                    f"复评 seed 中有获胜记录但存活未达到门槛 {threshold}",
+                    threshold=threshold)],
             }
         return {
             "solution_found": False,
@@ -1764,6 +1975,10 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
             "note": (f"本轮搜索在复评的全部 seed 下均未找到满足胜利条件{threshold_note}的布阵；"
                      "可能是模型/候选池/敌方日志推断口径下本身无解，也可能是启发式搜索未覆盖，"
                      "不能直接当作已证明无解，也不能发挑战。"),
+            "blockReasons": [reason(
+                "no_qualifying_lineup",
+                f"复评的全部 seed 下没有满足胜利条件{threshold_note}的布阵",
+                threshold=threshold, candidates=len(swept))],
         }
     qualified_all = [r for r in results
                      if _result_qualifies(r.get("res") or {}, threshold)]
@@ -1774,14 +1989,20 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
             "solution_found": True,
             "verdict": "solved",
             "note": f"至少找到一个在本轮模拟中满足胜利条件{threshold_note}、且未触发占位模型的布阵。",
+            "blockReasons": [],
         }
     if qualified_all:
+        tags = [r.get("tag") for r in qualified_all]
         return {
             "solution_found": False,
             "verdict": "incomplete_model",
             "note": ("存在满足胜利条件的布阵，但实际触发了模型占位假设"
                      "（model_assumption_uses），按 confirm 门禁不能当作已确认；"
                      "需补齐该模型或换用不触发假设的布阵。"),
+            "blockReasons": [reason(
+                "model_assumption_exercised",
+                "满足胜利条件的布阵触发了模型占位假设，不能作为已确认方案",
+                candidateTags=tags, threshold=threshold)],
         }
     any_winner = any((r.get("res") or {}).get("winner") == "A" for r in results)
     if any_winner and threshold > 0:
@@ -1790,13 +2011,22 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
             "verdict": "no_solution_found",
             "note": (f"本轮有布阵获胜但存活未达到门槛 {threshold}，"
                      "按 confirm 的累计存活门槛口径不算过关。"),
+            "blockReasons": [reason(
+                "threshold_not_met",
+                f"本轮有布阵获胜但存活未达到门槛 {threshold}",
+                threshold=threshold)],
         }
     return {
         "solution_found": False,
         "verdict": "no_solution_found",
         "note": ("本轮搜索未找到满足胜利条件的布阵；可能是当前模型/候选池/敌方日志推断口径下"
                  "本身无解，也可能是启发式搜索未覆盖，不能直接当作已证明无解，也不能发挑战。"),
+        "blockReasons": [reason(
+            "no_qualifying_lineup",
+            f"本轮搜索未找到满足胜利条件{threshold_note}的布阵",
+            threshold=threshold, candidates=len(results))],
     }
+
 
 def fmt(r: dict) -> str:
     w = {"A": "胜", "B": "负", "draw": "平"}[r["winner"]]

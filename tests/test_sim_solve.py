@@ -53,7 +53,78 @@ def test_pool_top_and_contract_validation():
     check("solve: 合法契约配对校验通过", True)
 
 
+def test_assumption_prefilter_and_block_reasons():
+    rules = solve_mod.load_rules("wen2")
+    stage = {"enemy": [], "opening": {"transforms": [
+        {"side": "A", "fromRace": 7758, "toRace": 713, "name": "测试"},
+    ]}}
+    risk = solve_mod.collect_assumption_risks(rules, stage, ["322484", "319497"])
+    excluded = {x["sid"]: x for x in risk["excluded"]}
+    check("solve: 开场 transform 可达占位模型的候选被标记剔除",
+          "322484" in excluded and "319497" not in excluded
+          and excluded["322484"]["reasons"][0]["kind"] == "stageOpeningTransform"
+          and excluded["322484"]["reasons"][0]["targetModel"] == "713",
+          str(risk))
+    check("solve: 关卡敌方/开场 transform 占位风险写入 stageRisks",
+          any(x.get("kind") == "openingTransform" and x.get("targetModel") == "713"
+              for x in risk["stageRisks"]), str(risk["stageRisks"]))
+    synthetic = {
+        "spirits": {
+            "root": {"name": "根", "triggers": [
+                {"on": "round_start", "do": [{"op": "transform", "sid": "assumed"}]}]},
+            "assumed": {"name": "占位", "model_assumptions": ["占位倍率"]},
+        }
+    }
+    risk2 = solve_mod.collect_assumption_risks(synthetic, {}, ["root"])
+    check("solve: 候选自身 transform 链可达占位模型时预剔除",
+          risk2["excluded"] and risk2["excluded"][0]["sid"] == "root"
+          and risk2["excluded"][0]["reasons"][0]["path"] == ["root", "assumed"],
+          str(risk2))
+    v_none = solve_mod.solution_verdict([{"res": {"winner": "B"}}])
+    check("solve: no_solution_found 带结构化 blockReasons",
+          v_none["blockReasons"][0]["code"] == "no_qualifying_lineup", str(v_none))
+    v_dirty = solve_mod.solution_verdict([{
+        "res": {"winner": "A", "model_assumption_uses": [{"modelSid": "713"}]}
+    }])
+    check("solve: 占位模型触发返回 model_assumption_exercised blockReasons",
+          v_dirty["blockReasons"][0]["code"] == "model_assumption_exercised", str(v_dirty))
+    v_threshold = solve_mod.solution_verdict([{"res": {"winner": "A", "survive_a": 1}}], threshold=7)
+    check("solve: 门槛未达返回 threshold_not_met blockReasons",
+          v_threshold["blockReasons"][0]["code"] == "threshold_not_met", str(v_threshold))
+    import json as _json
+    import os as _os
+    import tempfile as _tempfile
+    with _tempfile.TemporaryDirectory() as td:
+        stage_path = _os.path.join(td, "stage.json")
+        out_path = _os.path.join(td, "out.json")
+        _json.dump({
+            "id": "t", "enemy": [],
+            "constraints": {"own_slots": 1, "max_soul_masters": 1}, "rule": {},
+            "opening": {"transforms": [{"side": "A", "fromRace": 7758, "toRace": 713}]},
+        }, open(stage_path, "w", encoding="utf-8"))
+        blocked = False
+        try:
+            solve_mod.main(["--stage-file", stage_path, "--own", "322484", "--slots", "1",
+                            "--restarts", "1", "--max-rounds", "2", "--quiet", "--out", out_path])
+        except SystemExit as exc:
+            blocked = True
+            check("solve: CLI 默认剔除占位模型候选并明确报错",
+                  "占位模型预剔除" in str(exc) and "--allow-model-assumptions" in str(exc),
+                  str(exc))
+        check("solve: CLI 默认预剔除确实阻断", blocked, "未阻断")
+        rc = solve_mod.main(["--stage-file", stage_path, "--own", "322484", "--slots", "1",
+                             "--restarts", "1", "--max-rounds", "2", "--quiet",
+                             "--allow-model-assumptions", "--out", out_path])
+        payload = _json.load(open(out_path, encoding="utf-8"))
+        check("solve: --allow-model-assumptions 保留候选并输出候选统计",
+              rc == 0 and payload["assumptionExcluded"] == []
+              and payload["assumptionRetained"] and payload["candidateStats"]["poolLoaded"] == 1
+              and payload["candidateStats"]["assumptionRetained"] == 1
+              and payload["stageAssumptionRisks"], str(payload.get("candidateStats")))
+
+
 def main() -> int:
+    test_assumption_prefilter_and_block_reasons()
     rules = load_rules("wen1")
     stage = load_stage("wen1")
     enemy = [(e["cell"], e["sid"]) for e in stage["enemy"]]

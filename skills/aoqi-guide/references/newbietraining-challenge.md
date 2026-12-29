@@ -89,7 +89,7 @@
   `回气储备`）；②契约复生：模型带 `revives` 且由 `grant_revive` 指向某契约 `sid` 时，该契约精灵必须在本阵；
   ③进场 `maxHp` 与进场灵盾：用引擎 `Battle` 执行 `_assign_dragon_lord_authority` + `battle_start`（并按关卡 `own_initial_shield` / `enemy_initial_shield` 覆盖开局护盾）后分别与日志 `maxHp`、`shp` 比较（默认相对容差 2%）；④结果与主行动序列：在给定 seed 中至少一个 seed 复现真实胜负且前 `min(3, 实际主行动数)` 个主行动（阵营/
     站位/普攻或超杀）一致；服务端 `rl` 带 `seqa/seqb` 时按余队列还原固定循环队列（排除额外出手/伴随单位/多段重复），无余队列旧日志回退每方每 `pr` 首个动作。
-  退出码 `0` 通过、`2` 不一致、`1` 输入错误；输出 `schema=aoqi-replay-gate/1`，结果写仓库外。门禁不一致时不得盲打；若己方 `maxHp` 不一致应先用 `aoqi-refresh.py --need panels --panel-sids ...` 刷新对应面板再复跑，仍不一致或气势/契约/
+  退出码 `0` 通过、`2` 不一致、`1` 输入错误；输出 `schema=aoqi-replay-gate/1`（含 `stage`、`battleLog`、`battleLogSha256`、`battleId` 与各项 checks），结果写仓库外；`confirm.py` 加载 `--replay-file` 时强校验 schema、六项必需 checks、`outcomeReplay.matchedSeeds/actualWinner`、battleId、战报原文存在与 sha256，以及 `calibratedFrom.fightFile/fightFileSha256` 一致，任一缺失或不符都阻断 `confirmed`。门禁不一致时不得盲打；若己方 `maxHp` 不一致应先用 `aoqi-refresh.py --need panels --panel-sids ...` 刷新对应面板再复跑（刷新成功会同步 `aoqi-sim-profile/panels.json` 与 `meta.json`），仍不一致或气势/契约/
     行动序列异常则修模型/关卡。
 ### 单命令闭环
 

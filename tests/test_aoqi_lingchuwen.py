@@ -279,7 +279,18 @@ def test_sim_profile_resolution_warns_stale_and_missing_panel():
         assert info["stale"] is True
         assert info["missingInPanels"] == ["b"]
         assert any("缺少候选池精灵" in w for w in info["warnings"])
-        print("  ok  prepare 自动解析养成档案并提示过期/缺面板")
+        # 内容差异（同一 sid 面板值不同）单独报 mismatchedPanels 并提示刷新同步
+        json.dump({"a": {"life": 2}}, open(panel_file, "w", encoding="utf-8"))
+        info2 = mod.resolve_sim_profile(args)
+        assert info2["mismatchedPanels"] == ["a"]
+        assert any("内容不一致" in w and "aoqi-refresh.py --need panels --force" in w
+                   for w in info2["warnings"]), info2["warnings"]
+        # 默认输出目录在仓库外持久目录，不在 /tmp
+        assert mod.DEFAULT_ARTIFACT_DIR.endswith("aoqi-lingchuwen-artifacts")
+        assert mod.DEFAULT_ARTIFACT_DIR.startswith(mod.DATA_DIR)
+        assert mod.DEFAULT_OUT.startswith(mod.DEFAULT_ARTIFACT_DIR)
+        assert not mod.DEFAULT_OUT.startswith("/tmp")
+        print("  ok  prepare 自动解析养成档案并提示过期/缺面板/内容不一致")
 
 
 def test_prepare_panel_gap_gate_and_solve_cache_key():
@@ -307,6 +318,9 @@ def test_prepare_panel_gap_gate_and_solve_cache_key():
         gaps = data["prepare"]["panelGaps"]
         assert gaps["missing"] == ["b"] and gaps["missingCount"] == 1
         assert "--panel-sids b" in (gaps.get("refreshCommand") or "")
+        assert data["blockReasons"][0]["code"] == "panel_gaps"
+        assert data["prepare"]["blockReasons"][0]["code"] == "panel_gaps"
+        assert data["blockReasons"][0]["missing"] == ["b"]
         # 面板补全后可以通过门禁（只测 helper，不启动真实求解）
         json.dump({"a": complete, "b": complete}, open(panel_path, "w", encoding="utf-8"))
         assert mod.missing_panel_sids(["a", "b"], panel_path) == []

@@ -4,7 +4,7 @@
 
 只读默认：`--op info` 查询活动状态；`--op fight/restart` 只生成预览计划，不发送写请求。
 写操作必须显式 `--apply --user-said "<用户原话>"`，写后自动重新读取 `1019_0` 做回读校验。
-结果 JSON 默认写到仓库外（`/tmp/aoqi-lingchuwen.json`）。
+结果 JSON 默认写到仓库外持久目录（`../aoqi-lingchuwen-artifacts/aoqi-lingchuwen.json`）。
 """
 from __future__ import annotations
 
@@ -24,8 +24,9 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_OUT = "/tmp/aoqi-lingchuwen.json"
 DATA_DIR = os.path.dirname(REPO)
+DEFAULT_ARTIFACT_DIR = os.path.join(DATA_DIR, "aoqi-lingchuwen-artifacts")
+DEFAULT_OUT = os.path.join(DEFAULT_ARTIFACT_DIR, "aoqi-lingchuwen.json")
 DEFAULT_OWN_FILE = os.path.join(DATA_DIR, "aoqi-own-pool.json")
 DEFAULT_PANEL_FILE = os.path.join(DATA_DIR, "aoqi-own-panels.json")
 DEFAULT_OWNED_FILE = os.path.join(DATA_DIR, "aoqi-owned.json")
@@ -652,12 +653,23 @@ def resolve_sim_profile(args) -> dict[str, Any]:
     if not any(present[k] for k in ("stargods", "astrolabe", "yuanhun", "effects")):
         warnings.append(f"未找到账号养成档案：{profile_dir}（求解/确认将退回图鉴面板与模型默认值）")
     missing_pool: list[str] = []
+    mismatched_panels: list[str] = []
     if present["panels"]:
         try:
             profile_panels = json.load(open(files["panels"], encoding="utf-8"))
             if isinstance(profile_panels, dict):
                 pool = load_pool_sids(args.own_file)
                 missing_pool = [sid for sid in pool if sid not in profile_panels]
+                own_panels = {}
+                if args.panel_file and os.path.isfile(args.panel_file):
+                    try:
+                        own_panels = json.load(open(args.panel_file, encoding="utf-8"))
+                    except Exception:
+                        own_panels = {}
+                if isinstance(own_panels, dict):
+                    mismatched_panels = sorted(
+                        sid for sid, panel in own_panels.items()
+                        if sid in profile_panels and profile_panels.get(sid) != panel)
         except Exception as exc:
             warnings.append(f"读取成长档案 panels.json 失败：{type(exc).__name__}: {exc}")
     if missing_pool:
@@ -665,6 +677,12 @@ def resolve_sim_profile(args) -> dict[str, Any]:
         shown = ", ".join(missing_pool[:8])
         more = "" if len(missing_pool) <= 8 else f" 等 {len(missing_pool)} 只"
         warnings.append(f"养成档案缺少候选池精灵的实际面板：{shown}{more}；这些精灵会退回图鉴基础值")
+    if mismatched_panels:
+        stale = True
+        shown = ", ".join(mismatched_panels[:8])
+        more = "" if len(mismatched_panels) <= 8 else f" 等 {len(mismatched_panels)} 只"
+        warnings.append(f"养成档案 panels.json 与 {os.path.basename(args.panel_file)} 内容不一致：{shown}{more}；"
+                        "请运行 scripts/aoqi-refresh.py --need panels --force 同步档案或重整养成档案")
     return {
         "dir": profile_dir,
         "files": files,
@@ -674,6 +692,7 @@ def resolve_sim_profile(args) -> dict[str, Any]:
         "ownedMtime": owned_mtime,
         "metaMtime": meta_mtime,
         "missingInPanels": missing_pool,
+        "mismatchedPanels": mismatched_panels,
     }
 
 
@@ -762,14 +781,22 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     if panel_missing and not panel_gate["fallbackAllowed"]:
         reasons = [f"候选池缺少实际六维面板：{', '.join(panel_missing[:10])}"
                    + (f" 等 {len(panel_missing)} 只" if len(panel_missing) > 10 else "")]
+        block_reasons = [{
+            "code": "panel_gaps",
+            "message": "候选池缺少实际六维面板，需刷新面板后重试",
+            "missing": panel_missing[:30],
+            "missingCount": len(panel_missing),
+        }]
         result["ok"] = True
         result["blocked"] = True
+        result["blockReasons"] = block_reasons
         result["prepare"] = {
             "stage": stage,
             "stageId": stage_id,
             "guard": guard,
             "attemptPolicy": policy,
             "panelGaps": panel_gate,
+            "blockReasons": block_reasons,
         }
         result["summary"] = {"blockedReasons": reasons, "panelGaps": panel_gate}
         timings["prepareSec"] = round(time.time() - t0, 2)
@@ -838,6 +865,9 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         }
         if payload.get("__error"):
             entry["error"] = payload["__error"]
+            err_text = str(payload["__error"])
+            code = "model_assumption_exercised" if "占位假设" in err_text or "预剔除" in err_text else "solve_error"
+            entry["blockReasons"] = [{"code": code, "message": err_text}]
             return entry
         results = payload.get("results") or []
         first = results[0] if results else {}
@@ -854,6 +884,11 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
             "summonPair": payload.get("summon_pair"),
             "poolTop": payload.get("pool_top"),
             "poolBeforeTop": payload.get("pool_before_top"),
+            "blockReasons": payload.get("blockReasons") or [],
+            "candidateStats": payload.get("candidateStats"),
+            "assumptionExcluded": payload.get("assumptionExcluded") or [],
+            "assumptionRetained": payload.get("assumptionRetained") or [],
+            "stageAssumptionRisks": payload.get("stageAssumptionRisks") or [],
             "seedSweep": aggregate,
             "seedCount": int(aggregate.get("count") or len(seed_sweep.get("seeds") or []) or 0),
             "cleanCount": int(aggregate.get("cleanCount") or 0),
@@ -889,6 +924,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "cleanCount": c.get("cleanCount"),
         "assumptionCount": c.get("assumptionCount"),
         "verdictNote": c.get("verdictNote"),
+        "blockReasons": c.get("blockReasons") or [],
+        "candidateStats": c.get("candidateStats"),
         "error": c.get("error"),
         "solveFile": c.get("solveFile"),
         "cacheHit": c.get("cacheHit"),
@@ -910,6 +947,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
             "stale": profile["stale"],
             "warnings": profile["warnings"],
             "missingInPanels": profile["missingInPanels"][:20],
+            "mismatchedPanels": (profile.get("mismatchedPanels") or [])[:20],
             "passedArgs": profile_flags,
         },
         "workDir": work_dir,
@@ -919,10 +957,25 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     result["prepare"] = prepare
     if chosen is None or not chosen.get("solutionFound"):
         assumption_bound = [c for c in candidates if c.get("verdict") == "incomplete_model"]
+        failed_reasons = []
+        for c in candidates:
+            for br in c.get("blockReasons") or []:
+                item = dict(br) if isinstance(br, dict) else {"code": "unknown", "message": str(br)}
+                item["mode"] = c.get("mode")
+                if item not in failed_reasons:
+                    failed_reasons.append(item)
+        if not failed_reasons:
+            failed_reasons.append({
+                "code": "no_qualifying_lineup",
+                "message": "所有候选（普通阵与契约配对）均未找到可行解",
+            })
+        prepare["blockReasons"] = failed_reasons
+        result["blockReasons"] = failed_reasons
         if assumption_bound:
             names = ", ".join(c.get("mode") or "?" for c in assumption_bound)
             raise RuntimeError(f"候选在多种子复评中触发占位模型（incomplete_model）：{names}")
-        raise RuntimeError("所有候选（普通阵与契约配对）均未找到可行解")
+        codes = ",".join(sorted({str(x.get("code")) for x in failed_reasons}))
+        raise RuntimeError(f"所有候选（普通阵与契约配对）均未找到可行解（blockReasons={codes}）")
     prepare["chosen"] = {
         "mode": chosen.get("mode"),
         "summonPair": chosen.get("summonPair"),
@@ -981,6 +1034,51 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "confirmFile": confirm_out,
     }
     if not confirmed:
+        confirm_reasons = []
+        if payload.get("verdict"):
+            confirm_reasons.append({
+                "code": str(payload.get("verdict")),
+                "message": f"本地确认未通过：{payload.get('verdict')}",
+                "verdict": payload.get("verdict"),
+            })
+        if payload.get("replay_issues"):
+            confirm_reasons.append({
+                "code": "replay_gate_failed",
+                "message": "回放门禁结果强校验未通过",
+                "issues": payload.get("replay_issues"),
+            })
+        if payload.get("model_gaps"):
+            confirm_reasons.append({
+                "code": "model_gaps",
+                "message": "模型缺口阻断确认",
+                "modelGaps": payload.get("model_gaps"),
+            })
+        if payload.get("rule_gaps"):
+            confirm_reasons.append({
+                "code": "rule_gaps",
+                "message": "关卡规则缺口阻断确认",
+                "ruleGaps": payload.get("rule_gaps"),
+            })
+        if payload.get("panel_gaps"):
+            confirm_reasons.append({
+                "code": "panel_gaps",
+                "message": "面板缺口阻断确认",
+                "panelGaps": payload.get("panel_gaps"),
+            })
+        if payload.get("sensitivity_safe") is False:
+            confirm_reasons.append({
+                "code": "sensitivity_failed",
+                "message": "敌方攻击敏感性检查未通过",
+                "sensitivity": payload.get("enemy_attack_sensitivity"),
+            })
+        if not confirm_reasons:
+            confirm_reasons.append({
+                "code": "confirm_failed",
+                "message": f"本地确认未通过：{payload.get('verdict')}",
+                "verdict": payload.get("verdict"),
+            })
+        prepare["blockReasons"] = confirm_reasons
+        result["blockReasons"] = confirm_reasons
         raise RuntimeError(f"本地确认未通过：{payload.get('verdict')}")
 
     formation = lineup_to_ps(chosen["lineup"], owned_info.get("pet_by_sid") or {})
@@ -988,11 +1086,13 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     if formation.get("missingPetIds"):
         raise RuntimeError("缺少上阵精灵实例 id，无法生成阵型串：" + ", ".join(formation["missingPetIds"]))
     ps_q = shlex.quote(formation["ps"])
+    set_formation_out = os.path.join(DEFAULT_ARTIFACT_DIR, "aoqi-set-formation.json")
+    fight_out = os.path.join(DEFAULT_ARTIFACT_DIR, "aoqi-lingchuwen-fight.json")
     prepare["nextSteps"] = {
-        "setFormationPreview": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --out /tmp/aoqi-set-formation.json",
-        "setFormationApply": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --apply --user-said '<用户原话>' --out /tmp/aoqi-set-formation.json",
-        "fightPreview": f"python3 scripts/aoqi-lingchuwen.py --op fight --stage {stage} --out /tmp/aoqi-lingchuwen-fight.json",
-        "fightApply": f"python3 scripts/aoqi-lingchuwen.py --op fight --stage {stage} --apply --user-said '<用户原话>' --out /tmp/aoqi-lingchuwen-fight.json",
+        "setFormationPreview": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --out {shlex.quote(set_formation_out)}",
+        "setFormationApply": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --apply --user-said '<用户原话>' --out {shlex.quote(set_formation_out)}",
+        "fightPreview": f"python3 scripts/aoqi-lingchuwen.py --op fight --stage {stage} --out {shlex.quote(fight_out)}",
+        "fightApply": f"python3 scripts/aoqi-lingchuwen.py --op fight --stage {stage} --apply --user-said '<用户原话>' --out {shlex.quote(fight_out)}",
     }
     result["ok"] = True
     result["summary"] = {
@@ -1117,13 +1217,14 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
         d3 = []
     calibrated["calibratedFrom"] = {
         "fightFile": os.path.abspath(args.fight_file),
+        "fightFileSha256": _sha256_file(args.fight_file),
         "stageFile": os.path.abspath(stage_file),
         "battleId": enemy_obs.get("battleId"),
         "serverWin": br.get("win"),
         "note": "账号私有校准副本，禁止提交到公开仓库",
     }
     calibrated_out = args.calibrated_out or os.path.join(
-        tempfile.gettempdir(), f"aoqi-lingchuwen-stage{stage}-calibrated.json")
+        DEFAULT_ARTIFACT_DIR, f"aoqi-lingchuwen-stage{stage}-calibrated.json")
     wu = load_write_utils()
     calibrated_out = wu.assert_outside_repo(calibrated_out, label="校准关卡", repo_root=REPO)
     wu.atomic_write_json(calibrated_out, calibrated, indent=2)
@@ -1182,14 +1283,15 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
         "replayGate": (
             f"python3 sim/replay_gate.py --battle-log {shlex.quote(os.path.abspath(args.fight_file))}"
             f" --stage-file {cal_q} --panel-file {shlex.quote(args.panel_file)}"
-            f" --owned-file {shlex.quote(args.owned_file)} --out /tmp/aoqi-replay-gate.json"
+            f" --owned-file {shlex.quote(args.owned_file)}"
+            f" --out {shlex.quote(os.path.join(DEFAULT_ARTIFACT_DIR, 'aoqi-replay-gate.json'))}"
         ),
         "preparePreview": (
             f"python3 scripts/aoqi-lingchuwen.py --op prepare --stage {stage}{state_arg}"
-            f" --stage-file {cal_q} --replay-file /tmp/aoqi-replay-gate.json"
+            f" --stage-file {cal_q} --replay-file {shlex.quote(os.path.join(DEFAULT_ARTIFACT_DIR, 'aoqi-replay-gate.json'))}"
             f" --own-file {shlex.quote(args.own_file)}"
             f" --panel-file {shlex.quote(args.panel_file)} --owned-file {shlex.quote(args.owned_file)}"
-            f" --out /tmp/aoqi-lingchuwen-prepare.json"
+            f" --out {shlex.quote(os.path.join(DEFAULT_ARTIFACT_DIR, 'aoqi-lingchuwen-prepare.json'))}"
         ),
     }
     timings["calibrateSec"] = round(time.time() - t0, 2)
@@ -1200,7 +1302,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--op", choices=["info", "fight", "restart", "prepare", "calibrate"], default="info",
                     help="操作：info 只读状态（默认）/ fight 挑战普通阵 / restart 重置最近通关普通阵 / prepare 本地求解确认与阵型预览 / calibrate 用战报校准本地关卡")
     ap.add_argument("--fight-file", default="", help="calibrate 必填：--op fight 的输出 JSON（含 writeResponse.br）")
-    ap.add_argument("--calibrated-out", default="", help="calibrate 输出校准关卡路径（默认 /tmp/aoqi-lingchuwen-stageN-calibrated.json，必须放仓库外）")
+    ap.add_argument("--calibrated-out", default="", help="calibrate 输出校准关卡路径（默认 ../aoqi-lingchuwen-artifacts/aoqi-lingchuwen-stageN-calibrated.json，必须放仓库外）")
     ap.add_argument("--stage", type=int, default=None, help="普通挑战第 1..15 阵（fight/restart/prepare 必填）")
     ap.add_argument("--stage-file", default="", help="prepare 可选：仓库外关卡 JSON 覆盖 sim/stages/wenN.json")
     ap.add_argument("--replay-file", default="", help="prepare 可选：sim/replay_gate.py 输出 JSON（校准关卡必填且需 ok=true）")
