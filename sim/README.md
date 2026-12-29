@@ -47,6 +47,8 @@ sim/
 - 模型可声明 `model_assumptions`（占位倍率/近似项）；`confirm.py` 会汇总上阵模型及其 `transform` 可达目标模型的假设并输出 `model_assumptions`。若占位模型实际出手（`assumption_uses` 非空），自动升级为 `model_gaps`（`model_assumption_exercised`）阻断 `confirmed`，避免静默按占位倍率确认。
 - 契约伴随单位随主人阵亡后不进入普通复活目标（`revive_flat`/`revive_from_src`/`top_hp_dead_ally`/治疗复活选择/挂起复活），避免形成不可选中存活单位；`Battle(stop_on_assumption=True)` 在首次占位假设实际出手后中止该场（`stopped_on_assumption`），供求解剪枝。
 - 候选池仅包含 `bag=pack` 的背包精灵；仓库（`bag=vip`）精灵需先取回背包并重新扫描。
+- 星神/星轨/交替联合搜索（`optimize_stargod_plan`/`optimize_astrolabe_plan`/`optimize_joint_loadout`）与 `Evaluator`/`PoolEvaluator` 共用同一个 `EvalGuard`：搜索邻居与交替轮次消耗 `--max-evals`/`--time-limit`，触发 `--prune-assumption-uses` 的场次按剪枝处理，预算耗尽即停并输出 `budgetExhausted`。
+- `confirm.py` 新增 `--max-evals N`/`--time-limit S`/`--progress-every N`：按 `(stage, seed)` 任务计入预算与墙钟时限，超限或超时未执行的任务标记 `skipped`/`skipReason`，不冒充通过或失败；此时 `confirmed=false`、`verdict=incomplete_seed_sweep`、退出码 3，顶层输出 `seed_sweep.incomplete`/`skippedSeeds`/`completedCount` 与 `summary.evalGuard`，进度行写 stderr。
 - `solve.py` 新增 `--max-evals N`（整轮模拟预算，输出 `evalGuard`）、`--time-limit S`（墙钟时限，含多 seed 复评）、`--progress-every N`（stderr 进度）、`--prune-assumption-uses`（占位假设实际出手即中止该场并剪枝）；`--max-rounds 3` 可作为清场回合上限约束。未显式传 `--summon-pair` 时自动读取关卡 `own_contracts`（单配对直接生效，多配对要求显式指定覆盖）；多 seed 复评每次复评消耗一份预算，预算/时限耗尽被跳过的 seed 标记 `skipped` 且 `seed_sweep.incomplete=true`，结论为 `incomplete_seed_sweep` 而不是 `solved`/无解。
 - `solve.py --battle-seeds ... --seed-jobs N` 与 `confirm.py --battle-seeds ... --jobs N` 支持多 seed 复评/并行确认；`solve.py` 搜索排序把「占位模型实际出手」作为劣后条件，`seed_sweep` 聚合输出 `cleanCount`/`assumptionCount`，任一复评 seed 触发占位模型则判 `incomplete_model`；`aoqi-lingchuwen.py prepare` 默认按 `--battle-seeds 1,2,3 --seed-top-k 1` 对最终方案多种子复评，并按全种子无假设优先挑选候选；回归测试统一放在顶层 `tests/`。
 

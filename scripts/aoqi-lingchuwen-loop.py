@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Callable
 
@@ -71,17 +72,55 @@ def conn_flags(args) -> list[str]:
     return []
 
 
+_STREAM_LOCK = threading.Lock()
+_PROGRESS_PREFIXES = ("[progress", "[solve", "[confirm")
+
+
+def _is_progress_line(line: str) -> bool:
+    return line.lstrip().startswith(_PROGRESS_PREFIXES)
+
+
 def run_json_command(cmd: list[str], out_path: str, timeout: float) -> dict[str, Any]:
-    """执行只读/写命令并读取其 JSON 输出；超时或崩溃返回 __error 对象。"""
+    """执行只读/写命令并读取其 JSON 输出；实时转发子进程进度行，超时或崩溃返回 __error 对象。"""
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     try:
         os.unlink(out_path)
     except FileNotFoundError:
         pass
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, bufsize=1)
+    chunks: dict[str, list[str]] = {"stdout": [], "stderr": []}
+
+    def drain(name: str, pipe, forward: bool) -> None:
+        try:
+            for line in iter(pipe.readline, ""):
+                chunks[name].append(line)
+                if forward and _is_progress_line(line):
+                    with _STREAM_LOCK:
+                        sys.stderr.write(line if line.endswith("\n") else line + "\n")
+                        sys.stderr.flush()
+        finally:
+            try:
+                pipe.close()
+            except Exception:
+                pass
+
+    threads = [threading.Thread(target=drain, args=("stdout", proc.stdout, False), daemon=True),
+               threading.Thread(target=drain, args=("stderr", proc.stderr, True), daemon=True)]
+    for t in threads:
+        t.start()
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=float(timeout))
+        proc.wait(timeout=float(timeout))
     except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        for t in threads:
+            t.join(timeout=2)
         return {"__error": f"命令超时（{timeout}s）", "__timeout": True, "__returncode": None}
+    for t in threads:
+        t.join()
+    stdout_text = "".join(chunks["stdout"])
+    stderr_text = "".join(chunks["stderr"])
     payload: dict[str, Any] = {}
     if os.path.isfile(out_path):
         try:
@@ -91,11 +130,11 @@ def run_json_command(cmd: list[str], out_path: str, timeout: float) -> dict[str,
         except Exception as exc:
             payload = {"__error": f"读取输出失败：{type(exc).__name__}: {exc}"}
     if not payload:
-        payload = {"__error": f"命令无 JSON 输出（rc={proc.returncode}）：{(proc.stderr or proc.stdout or '')[-400:]}"}
+        payload = {"__error": f"命令无 JSON 输出（rc={proc.returncode}）：{(stderr_text or stdout_text)[-400:]}"}
     payload.setdefault("__returncode", proc.returncode)
     payload["__outPath"] = out_path
     if proc.returncode != 0:
-        payload.setdefault("__stderrTail", (proc.stderr or "")[-400:])
+        payload.setdefault("__stderrTail", stderr_text[-400:])
     return payload
 
 
@@ -202,6 +241,12 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
             cmd += ["--solve-prune-assumption-uses"]
         if getattr(args, "solve_max_rounds", 0):
             cmd += ["--solve-max-rounds", str(int(args.solve_max_rounds))]
+        if getattr(args, "confirm_max_evals", 0):
+            cmd += ["--confirm-max-evals", str(int(args.confirm_max_evals))]
+        if getattr(args, "confirm_time_limit", 0):
+            cmd += ["--confirm-time-limit", str(int(args.confirm_time_limit))]
+        if getattr(args, "confirm_progress_every", 0):
+            cmd += ["--confirm-progress-every", str(int(args.confirm_progress_every))]
         if stage_file:
             cmd += ["--stage-file", stage_file]
         if replay_file:
@@ -213,7 +258,8 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
                 cmd += ["--refresh-missing-panels"]
             cmd += conn_flags(args)
         prep_timeout = max(120.0, float(args.solve_timeout) * 2.0,
-                           float(getattr(args, "solve_time_limit", 0) or 0) + 60.0)
+                           float(getattr(args, "solve_time_limit", 0) or 0) + 60.0,
+                           float(getattr(args, "confirm_time_limit", 0) or 0) + 60.0)
         payload = runner(cmd, out, prep_timeout)
         record("prepare", bool(not payload.get("__error") and payload.get("ok") and not payload.get("blocked")),
                out=out, returncode=payload.get("__returncode"),
@@ -415,6 +461,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--solve-progress-every", type=int, default=0, help="透传 prepare/solve 进度间隔（0 关闭）")
     ap.add_argument("--solve-prune-assumption-uses", action="store_true", help="透传 prepare/solve 占位假设剪枝")
     ap.add_argument("--solve-max-rounds", type=int, default=0, help="透传 prepare/solve 清场回合上限（0 默认）")
+    ap.add_argument("--confirm-max-evals", type=int, default=0, help="透传 prepare/confirm 确认任务上限（0 不限）")
+    ap.add_argument("--confirm-time-limit", type=int, default=0, help="透传 prepare/confirm 确认墙钟时限秒（0 不限）")
+    ap.add_argument("--confirm-progress-every", type=int, default=0, help="透传 prepare/confirm 确认进度间隔（0 关闭）")
     ap.add_argument("--replay-seeds", default="1,2,3")
     ap.add_argument("--replay-timeout", type=float, default=180.0)
     ap.add_argument("--command-timeout", type=float, default=120.0, help="info/fight/set-formation/calibrate 子进程超时秒数")
@@ -446,7 +495,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.offline and not args.state_file:
         print("错误：--offline 需要 --state-file", file=sys.stderr)
         return 2
-    for name in ("solve_max_evals", "solve_time_limit", "solve_progress_every", "solve_max_rounds"):
+    for name in ("solve_max_evals", "solve_time_limit", "solve_progress_every", "solve_max_rounds",
+                 "confirm_max_evals", "confirm_time_limit", "confirm_progress_every"):
         if int(getattr(args, name, 0) or 0) < 0:
             print(f"错误：--{name.replace('_', '-')} 不能为负数", file=sys.stderr)
             return 2

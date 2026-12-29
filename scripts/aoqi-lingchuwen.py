@@ -498,6 +498,80 @@ def _model_playable(models_dir: str, sid: str) -> bool:
     return bool(data.get("normal") and data.get("super"))
 
 
+def build_solve_command(args, *, stage_file: str | None, stage_name: str,
+                        profile_flags: list[str], battle_seeds: list[int],
+                        seed_top_k: int, stage_slots: int, out_path: str,
+                        tag: str, pair: dict[str, Any] | None):
+    """构造单次 solve.py 子进程命令与流式进度前缀（供 prepare 与离线断言共用）。"""
+    cmd = [
+        sys.executable, os.path.join(REPO, "sim", "solve.py"),
+        "--own-file", args.own_file, "--panel-file", args.panel_file,
+        "--owned-file", args.owned_file, "--pool-top", str(int(args.pool_top)),
+        "--restarts", str(int(args.restarts)), "--slots", str(stage_slots), "--quiet",
+        "--battle-seeds", ",".join(str(x) for x in battle_seeds),
+        "--seed-top-k", str(seed_top_k),
+    ] + list(profile_flags)
+    solve_max_evals = int(getattr(args, "solve_max_evals", 0) or 0)
+    solve_time_limit = int(getattr(args, "solve_time_limit", 0) or 0)
+    solve_progress_every = int(getattr(args, "solve_progress_every", 0) or 0)
+    solve_max_rounds = int(getattr(args, "solve_max_rounds", 0) or 0)
+    if solve_max_evals > 0:
+        cmd += ["--max-evals", str(solve_max_evals)]
+    if solve_time_limit > 0:
+        cmd += ["--time-limit", str(solve_time_limit)]
+    if solve_progress_every > 0:
+        cmd += ["--progress-every", str(solve_progress_every)]
+    if getattr(args, "solve_prune_assumption_uses", False):
+        cmd += ["--prune-assumption-uses"]
+    if solve_max_rounds > 0:
+        cmd += ["--max-rounds", str(solve_max_rounds)]
+    if stage_file:
+        cmd += ["--stage-file", stage_file]
+    else:
+        cmd += ["--stage", stage_name]
+    cmd += ["--out", out_path]
+    if pair and not pair.get("_fromStage"):
+        cmd += ["--summon-pair", f"{pair['owner']}:{pair['contract']}"]
+    stream_prefix = f"[solve:{tag}] " if solve_progress_every > 0 else ""
+    return cmd, stream_prefix
+
+
+def build_confirm_command(args, *, stage_file: str | None, stage_name: str,
+                          profile_flags: list[str], battle_seeds: list[int],
+                          stage_slots: int, out_path: str,
+                          chosen_pair: dict[str, Any] | None):
+    """构造 confirm.py 子进程命令与流式进度前缀。"""
+    cmd = [
+        sys.executable, os.path.join(REPO, "sim", "confirm.py"),
+        "--own-file", args.own_file, "--panel-file", args.panel_file,
+        "--owned-file", args.owned_file, "--lineup-file", os.path.join(
+            os.path.dirname(out_path), "lineup.json"),
+        "--out", out_path, "--quiet",
+    ] + list(profile_flags)
+    if stage_file:
+        cmd += ["--stage-file", stage_file]
+    else:
+        cmd += ["--stages", stage_name]
+    if getattr(args, "replay_file", ""):
+        cmd += ["--replay-file", args.replay_file]
+    cmd += ["--battle-seeds", ",".join(str(x) for x in battle_seeds),
+            "--jobs", str(min(max(1, int(args.solve_jobs or 4)), len(battle_seeds)))]
+    confirm_max_evals = int(getattr(args, "confirm_max_evals", 0) or 0)
+    confirm_time_limit = int(getattr(args, "confirm_time_limit", 0) or 0)
+    confirm_progress_every = int(getattr(args, "confirm_progress_every", 0) or 0)
+    if confirm_max_evals > 0:
+        cmd += ["--max-evals", str(confirm_max_evals)]
+    if confirm_time_limit > 0:
+        cmd += ["--time-limit", str(confirm_time_limit)]
+    if confirm_progress_every > 0:
+        cmd += ["--progress-every", str(confirm_progress_every)]
+    if chosen_pair:
+        cmd += ["--slots", str(stage_slots),
+                "--summon-pair", f"{chosen_pair['owner']}:{chosen_pair['contract']}"]
+    stream_prefix = "[confirm] " if confirm_progress_every > 0 else ""
+    return cmd, stream_prefix
+
+
 def prepare_solve_tasks(stage_obj: dict[str, Any], pairs: list[dict[str, Any]]):
     """关卡已有 own_contracts 时只跑关卡固定配对（单配对由 solve 自动读取，不手工注入）；否则 baseline+全部配对。"""
     stage_pairs = _stage_contract_pairs(stage_obj)
@@ -938,32 +1012,10 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     battle_seeds = parse_prepare_battle_seeds(args)
     seed_top_k = max(1, int(getattr(args, "seed_top_k", 1) or 1))
     work_dir = tempfile.mkdtemp(prefix="aoqi-lingchuwen-prepare-")
-    base_cmd = [
-        sys.executable, os.path.join(REPO, "sim", "solve.py"),
-        "--own-file", args.own_file, "--panel-file", args.panel_file,
-        "--owned-file", args.owned_file, "--pool-top", str(int(args.pool_top)),
-        "--restarts", str(int(args.restarts)), "--slots", str(stage_slots), "--quiet",
-        "--battle-seeds", ",".join(str(x) for x in battle_seeds),
-        "--seed-top-k", str(seed_top_k),
-    ] + profile_flags
     solve_max_evals = int(getattr(args, "solve_max_evals", 0) or 0)
     solve_time_limit = int(getattr(args, "solve_time_limit", 0) or 0)
     solve_progress_every = int(getattr(args, "solve_progress_every", 0) or 0)
     solve_max_rounds = int(getattr(args, "solve_max_rounds", 0) or 0)
-    if solve_max_evals > 0:
-        base_cmd += ["--max-evals", str(solve_max_evals)]
-    if solve_time_limit > 0:
-        base_cmd += ["--time-limit", str(solve_time_limit)]
-    if solve_progress_every > 0:
-        base_cmd += ["--progress-every", str(solve_progress_every)]
-    if getattr(args, "solve_prune_assumption_uses", False):
-        base_cmd += ["--prune-assumption-uses"]
-    if solve_max_rounds > 0:
-        base_cmd += ["--max-rounds", str(solve_max_rounds)]
-    if args.stage_file:
-        base_cmd += ["--stage-file", stage_file]
-    else:
-        base_cmd += ["--stage", stage_name]
 
     use_cache = not bool(getattr(args, "no_solve_cache", False))
     cache_stats = {"enabled": use_cache, "dir": cache_dir, "hits": 0, "misses": 0}
@@ -984,10 +1036,11 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
             except Exception:
                 payload = None
         if payload is None:
-            cmd = base_cmd + ["--out", out_path]
-            if pair and not pair.get("_fromStage"):
-                cmd += ["--summon-pair", f"{pair['owner']}:{pair['contract']}"]
-            stream_prefix = f"[solve:{tag}] " if solve_progress_every > 0 else ""
+            cmd, stream_prefix = build_solve_command(
+                args, stage_file=stage_file if args.stage_file else None,
+                stage_name=stage_name, profile_flags=profile_flags,
+                battle_seeds=battle_seeds, seed_top_k=seed_top_k,
+                stage_slots=stage_slots, out_path=out_path, tag=tag, pair=pair)
             payload = _run_json_command(cmd, out_path, int(args.solve_timeout),
                                         stream_prefix=stream_prefix)
             if use_cache and not payload.get("__error"):
@@ -1157,24 +1210,15 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     lineup_path = os.path.join(work_dir, "lineup.json")
     load_write_utils().atomic_write_json(lineup_path, lineup_obj, indent=2)
     confirm_out = os.path.join(work_dir, "confirm.json")
-    confirm_cmd = [
-        sys.executable, os.path.join(REPO, "sim", "confirm.py"),
-        "--own-file", args.own_file, "--panel-file", args.panel_file,
-        "--owned-file", args.owned_file, "--lineup-file", lineup_path,
-        "--out", confirm_out, "--quiet",
-    ] + profile_flags
-    if args.stage_file:
-        confirm_cmd += ["--stage-file", stage_file]
-    else:
-        confirm_cmd += ["--stages", stage_name]
-    if getattr(args, "replay_file", ""):
-        confirm_cmd += ["--replay-file", args.replay_file]
-    confirm_cmd += ["--battle-seeds", ",".join(str(x) for x in battle_seeds),
-                    "--jobs", str(min(max(1, int(args.solve_jobs or 4)), len(battle_seeds)))]
-    if chosen.get("summonPair"):
-        confirm_cmd += ["--slots", str(stage_slots),
-                        "--summon-pair", f"{chosen['summonPair']['owner']}:{chosen['summonPair']['contract']}"]
-    payload = _run_json_command(confirm_cmd, confirm_out, int(args.solve_timeout))
+    confirm_cmd, confirm_prefix = build_confirm_command(
+        args, stage_file=stage_file if args.stage_file else None,
+        stage_name=stage_name, profile_flags=profile_flags,
+        battle_seeds=battle_seeds, stage_slots=stage_slots,
+        out_path=confirm_out, chosen_pair=chosen.get("summonPair"))
+    confirm_timeout = max(int(args.solve_timeout),
+                          int(getattr(args, "confirm_time_limit", 0) or 0) + 30)
+    payload = _run_json_command(confirm_cmd, confirm_out, confirm_timeout,
+                                stream_prefix=confirm_prefix)
     if payload.get("__error"):
         raise RuntimeError(f"本地确认失败：{payload['__error']}")
     confirmed = bool(payload.get("confirmed"))
@@ -1508,6 +1552,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="透传 solve.py --prune-assumption-uses，首次触发占位假设即剪枝该场")
     ap.add_argument("--solve-max-rounds", type=int, default=0,
                     help="透传 solve.py --max-rounds，清场回合上限（0 用 solve 默认 30）")
+    ap.add_argument("--confirm-max-evals", type=int, default=0,
+                    help="透传 confirm.py --max-evals，多 stage/seed 确认任务上限（0 不限）")
+    ap.add_argument("--confirm-time-limit", type=int, default=0,
+                    help="透传 confirm.py --time-limit，多 seed 确认墙钟时限秒（0 不限）")
+    ap.add_argument("--confirm-progress-every", type=int, default=0,
+                    help="透传 confirm.py --progress-every，并实时转发确认进度到 stderr（0 关闭）")
     ap.add_argument("--cache-dir", default="", help="prepare 求解缓存目录（默认 panel-file 同目录 aoqi-lingchuwen-solve-cache，必须仓库外）")
     ap.add_argument("--no-solve-cache", action="store_true", help="prepare 不使用求解缓存（强制重算）")
     ap.add_argument("--refresh-missing-panels", action="store_true", help="prepare 在求解前按缺失候选池 sid 定点刷新实际面板（需已登录浏览器）")
@@ -1527,7 +1577,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    for name in ("solve_max_evals", "solve_time_limit", "solve_progress_every", "solve_max_rounds"):
+    for name in ("solve_max_evals", "solve_time_limit", "solve_progress_every", "solve_max_rounds",
+                 "confirm_max_evals", "confirm_time_limit", "confirm_progress_every"):
         if int(getattr(args, name, 0) or 0) < 0:
             print(f"错误：--{name.replace('_', '-')} 不能为负数", file=sys.stderr)
             return 2

@@ -572,6 +572,70 @@ def test_solve_command_stream_and_prepare_parser():
     print("  ok  prepare 求解子进程流式进度/限制参数解析")
 
 
+def test_build_solve_and_confirm_commands():
+    """prepare 实际子进程命令构造：关卡单配对不手工传 --summon-pair、显式配对传参、confirm 限制与进度前缀。"""
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        out_path = os.path.join(td, "solve.json")
+        args = mod.build_parser().parse_args([
+            "--op", "prepare", "--stage", "2",
+            "--own-file", os.path.join(td, "own.json"),
+            "--panel-file", os.path.join(td, "panels.json"),
+            "--owned-file", os.path.join(td, "owned.json"),
+            "--replay-file", os.path.join(td, "replay.json"),
+            "--solve-max-evals", "40", "--solve-time-limit", "20",
+            "--solve-progress-every", "5", "--solve-prune-assumption-uses",
+            "--solve-max-rounds", "4",
+            "--confirm-max-evals", "12", "--confirm-time-limit", "9",
+            "--confirm-progress-every", "2",
+        ])
+        for attr, val in (("confirm_max_evals", 12), ("confirm_time_limit", 9),
+                          ("confirm_progress_every", 2)):
+            assert getattr(args, attr) == val, (attr, getattr(args, attr))
+        stage_pair = {"owner": "319497", "contract": "319314", "_fromStage": True}
+        cmd, prefix = mod.build_solve_command(
+            args, stage_file=os.path.join(td, "stage.json"), stage_name="wen2",
+            profile_flags=["--stargod-file", "sg.json"], battle_seeds=[1, 2],
+            seed_top_k=1, stage_slots=7, out_path=out_path, tag="stagepair1",
+            pair=stage_pair)
+        assert "--summon-pair" not in cmd, cmd
+        assert cmd[cmd.index("--slots") + 1] == "7", cmd
+        assert cmd[cmd.index("--stage-file") + 1] == os.path.join(td, "stage.json")
+        assert cmd[cmd.index("--max-evals") + 1] == "40"
+        assert cmd[cmd.index("--time-limit") + 1] == "20"
+        assert cmd[cmd.index("--progress-every") + 1] == "5"
+        assert cmd[cmd.index("--max-rounds") + 1] == "4"
+        assert "--prune-assumption-uses" in cmd and "--quiet" in cmd
+        assert prefix == "[solve:stagepair1] ", prefix
+        explicit_pair = {"owner": "319497", "contract": "319314"}
+        cmd2, _ = mod.build_solve_command(
+            args, stage_file=None, stage_name="2", profile_flags=[],
+            battle_seeds=[1], seed_top_k=1, stage_slots=6, out_path=out_path,
+            tag="pair1", pair=explicit_pair)
+        assert cmd2[cmd2.index("--stage") + 1] == "2", cmd2
+        assert cmd2[cmd2.index("--summon-pair") + 1] == "319497:319314", cmd2
+        confirm_out = os.path.join(td, "confirm.json")
+        ccmd, cprefix = mod.build_confirm_command(
+            args, stage_file=os.path.join(td, "stage.json"), stage_name="wen2",
+            profile_flags=["--stargod-file", "sg.json"], battle_seeds=[1, 2],
+            stage_slots=7, out_path=confirm_out, chosen_pair=explicit_pair)
+        assert ccmd[ccmd.index("--lineup-file") + 1] == os.path.join(td, "lineup.json"), ccmd
+        assert ccmd[ccmd.index("--stage-file") + 1] == os.path.join(td, "stage.json")
+        assert ccmd[ccmd.index("--replay-file") + 1] == os.path.join(td, "replay.json")
+        assert ccmd[ccmd.index("--max-evals") + 1] == "12"
+        assert ccmd[ccmd.index("--time-limit") + 1] == "9"
+        assert ccmd[ccmd.index("--progress-every") + 1] == "2"
+        assert ccmd[ccmd.index("--slots") + 1] == "7"
+        assert ccmd[ccmd.index("--summon-pair") + 1] == "319497:319314"
+        assert cprefix == "[confirm] ", cprefix
+        ccmd2, _ = mod.build_confirm_command(
+            args, stage_file=None, stage_name="2", profile_flags=[],
+            battle_seeds=[1], stage_slots=6, out_path=confirm_out, chosen_pair=None)
+        assert ccmd2[ccmd2.index("--stages") + 1] == "2", ccmd2
+        assert "--slots" not in ccmd2 and "--summon-pair" not in ccmd2, ccmd2
+    print("  ok  prepare solve/confirm 命令构造与参数前缀")
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

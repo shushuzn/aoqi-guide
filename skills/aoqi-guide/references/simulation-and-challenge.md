@@ -51,6 +51,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 
 - `aoqi-own-panels.json` 是 `{sid: {life, pa, pd, ma, md, speed}}` 映射，来自 `aoqi-owned.json` 的 `pets[].panel`，按 sid 合并保留未复刷的旧面板；缺哪些就用
   `aoqi-refresh.py --need panels --panel-sids <sid,...> --cdp ...` 定点补抓，不要默认全量重扫；刷新成功后自动同步 `aoqi-sim-profile/panels.json` 与 `meta.json`，`check_freshness`/`resolve_sim_profile` 会对档案面板缺项或内容不一致判过期并提示 `--need panels --force`。
+- `solve.py` 的星神/星轨/交替联合搜索与候选评估共用 `EvalGuard`（`--max-evals/--time-limit/--prune-assumption-uses/--progress-every`），预算耗尽即停并输出 `budgetExhausted`。`confirm.py` 支持 `--max-evals/--time-limit/--progress-every` 约束多 stage/seed 确认任务，超限任务记 `skipped`，未覆盖全部任务时判 `incomplete_seed_sweep`（退出码 3）且输出 `seed_sweep.incomplete`/`evalGuard`。
 - `solve.py` / `confirm.py` 支持 `--owned-file`（省略时取候选池同目录 `aoqi-owned.json`；显式指定其它候选池路径时不再回退仓库外账号缓存）：读取账号契约关系与 `pack_sids`（背包 sid 集合），候选池/布阵中出现仓库精灵或 `summonerId>0` 的契约兽而未用 `--summon-pair 召唤师sid:契约兽sid` 声明时直接拒绝；声明后校验双方都在背包且归属一致，避免把仓库精灵或契约兽单独上阵。`confirm.py` 同时读取关卡固化 `own_contracts` 为可选配对（仅召唤师上阵不强制契约兽；契约兽在阵则校验 cell1=召唤师、cell2=契约兽，并把生效配对自动补入校验池），`calibrate` 会从战报与拥有清单推导生效配对写入校准关卡。
 - `sim/confirm.py` 在关卡没有 `rule.pass_survive_num` 时默认按门槛 0（只看胜负）确认并记录 `threshold_source=none`；关卡门槛不一致时仍要求 `--threshold`。
 - 全民挑战·温本地预检可用 `python3 scripts/aoqi-lingchuwen.py --op prepare --stage <N> [--state-file /tmp/aoqi-lingchuwen-info.json]`：

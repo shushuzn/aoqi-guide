@@ -723,6 +723,54 @@ def test_confirm_multi_seed_parallel():
               str((s1, s2)))
 
 
+def test_confirm_seed_budget_time_and_progress():
+    """confirm 多 seed 预算/时限：跳过任务显式标记、返回 incomplete_seed_sweep 且不冒充失败/确认。"""
+    import contextlib  # noqa: E402
+    import io  # noqa: E402
+
+    import confirm as confirm_mod  # noqa: E402
+    pool = {"318877", "318792", "316429", "316740", "318875", "316481", "317791"}
+    spec_line = "0:318877,1:318792,2:316429,4:316740,5:318875,7:316481,8:317791"
+    with tempfile.TemporaryDirectory() as td:
+        own = os.path.join(td, "own.json")
+        with open(own, "w", encoding="utf-8") as f:
+            json.dump({"own_pool": sorted(pool)}, f)
+        out = os.path.join(td, "confirm-budget.json")
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            rc = confirm_mod.main([
+                "--stages", "wanhua1", "--own-file", own, "--lineup", spec_line,
+                "--battle-seeds", "1,2,3", "--jobs", "1", "--max-rounds", "2",
+                "--max-evals", "1", "--progress-every", "1", "--out", out, "--quiet",
+            ])
+        d = json.load(open(out, encoding="utf-8"))
+        sw = d["seed_sweep"]
+        check("confirm 预算: 多 seed 超出 --max-evals 的记录 skipped 且不当作通过",
+              rc == 3 and d.get("verdict") == "incomplete_seed_sweep"
+              and d.get("confirmed") is False
+              and sw.get("incomplete") is True and sw.get("skippedCount") == 2
+              and sw.get("completedCount") == 1
+              and all(r.get("skipped") and r.get("cleared") is False
+                      for r in d["stages"][0]["seed_sweep"]["results"][1:])
+              and d.get("evalGuard", {}).get("usedEvals") == 1
+              and d.get("evalGuard", {}).get("skippedEvals") == 2
+              and "[confirm]" in buf.getvalue(),
+              str((rc, d.get("verdict"), sw, d.get("evalGuard"))))
+        out2 = os.path.join(td, "confirm-timeout.json")
+        rc2 = confirm_mod.main([
+            "--stages", "wanhua1", "--own-file", own, "--lineup", spec_line,
+            "--battle-seeds", "1,2", "--jobs", "1", "--max-rounds", "2",
+            "--time-limit", "0.000001", "--out", out2, "--quiet",
+        ])
+        d2 = json.load(open(out2, encoding="utf-8"))
+        check("confirm 时限: 墙钟时限到点后未开始任务标记 skipped 并返回 incomplete_seed_sweep",
+              rc2 == 3 and d2.get("verdict") == "incomplete_seed_sweep"
+              and d2.get("seed_sweep", {}).get("skippedCount") == 2
+              and all(r.get("skipReason") == "time_limit_exceeded"
+                      for r in d2["stages"][0]["seed_sweep"]["results"]),
+              str((rc2, d2.get("verdict"), d2.get("seed_sweep"))))
+
+
 def test_verdict_threshold():
     """solve 胜负判定与 confirm 存活门槛对齐：单结果与多 seed 均需 winner=A 且存活达标。"""
     from solve import solution_verdict, summarize_seed_sweep
@@ -1083,6 +1131,7 @@ def main() -> int:
     test_seeded_chance_rolls()
     test_seed_sweep()
     test_confirm_multi_seed_parallel()
+    test_confirm_seed_budget_time_and_progress()
     test_verdict_threshold()
     return finish()
 

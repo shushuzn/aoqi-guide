@@ -136,6 +136,15 @@ def test_stargod_search():
         max_rounds=1, space=build_stargod_space(base_own()), max_steps=3, eval_budget=2)
     check("星神搜索: eval-budget 限制不同效果配置的评估数",
           opt_budget["evaluations"] <= 2, str(opt_budget["evaluations"]))
+    g_sg = solve_mod.EvalGuard(max_evals=1)
+    opt_guard = solve_mod.optimize_stargod_plan(
+        [(0, "t2")], trules, {"own_stargod": base_own()}, tenemy,
+        max_rounds=1, space=build_stargod_space(base_own()), max_steps=3, guard=g_sg)
+    check("星神搜索: 共享 EvalGuard 预算覆盖星神重配评估",
+          bool(opt_guard and opt_guard["evaluations"] == 1 and opt_guard["steps"] == 0
+               and g_sg.used == 1 and g_sg.exhausted is True
+               and opt_guard.get("budgetExhausted") is True),
+          str((opt_guard and opt_guard.get("evaluations"), g_sg.summary())))
 
     # CLI 集成：--stargod-search 输出方案审计，--stargod-fixed 保持固定配置
     with tempfile.TemporaryDirectory() as td:
@@ -245,6 +254,15 @@ def test_astrolabe_search():
         [(4, "e")], max_rounds=1)
     check("星轨搜索: 旧 profile 无 candidates 时降级为固定输入",
           legacy_space["sids"]["t2"]["searchable"] is False and legacy_opt is None, "")
+    g_ast = solve_mod.EvalGuard(max_evals=1)
+    opt_guard = solve_mod.optimize_astrolabe_plan(
+        [(0, "t2")], trules, st, [(4, "e")], max_rounds=1,
+        space=build_astrolabe_space(astro), max_steps=2, guard=g_ast)
+    check("星轨搜索: 共享 EvalGuard 预算覆盖星轨选择评估",
+          bool(opt_guard and opt_guard["evaluations"] == 1 and opt_guard["steps"] == 0
+               and g_ast.used == 1 and g_ast.exhausted is True
+               and opt_guard.get("budgetExhausted") is True),
+          str((opt_guard and opt_guard.get("evaluations"), g_ast.summary())))
 
     # CLI 集成：--astrolabe-search 输出方案审计；--astrolabe-fixed 保持原配置
     with tempfile.TemporaryDirectory() as td:
@@ -459,6 +477,17 @@ def test_joint_loadout_search():
     )
     check("联合搜索: joint-eval-budget 严格限制合计评估数",
           bool(tight and tight["evaluations"] <= 1), str(tight and tight["evaluations"]))
+    g_joint = solve_mod.EvalGuard(max_evals=1)
+    guarded = solve_mod.optimize_joint_loadout(
+        [(0, "t2")], trules, stage, [(4, "e")], max_rounds=1, battle_seed=1,
+        stargod_space=sg_space, astrolabe_space=ast_space,
+        joint_max_rounds=2, joint_eval_budget=500, guard=g_joint)
+    check("联合搜索: 共享 EvalGuard 预算覆盖联合搜索并保留初始结果",
+          bool(guarded and guarded["evaluations"] == 0 and guarded["rounds"] == 0
+               and guarded.get("budgetExhausted") is True
+               and g_joint.used == 1 and g_joint.exhausted is True
+               and guarded["res"] == base_res),
+          str(guarded and {k: guarded.get(k) for k in ("evaluations", "rounds", "budgetExhausted")}))
 
     # 用 confirm 的双方案入口重算，应复现联合搜索的最终结果
     sg_mapping, sg_audit = confirm_mod.apply_stargod_plan(

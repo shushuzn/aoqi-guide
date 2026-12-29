@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -206,6 +207,8 @@ def test_profile_flags_and_solve_options_passthrough():
             "--solve-max-evals", "50", "--solve-time-limit", "30",
             "--solve-progress-every", "10", "--solve-prune-assumption-uses",
             "--solve-max-rounds", "4",
+            "--confirm-max-evals", "11", "--confirm-time-limit", "12",
+            "--confirm-progress-every", "3",
         ])
         flags = mod._profile_flags(args)
         for flag, fn in (("--stargod-file", "stargods.json"), ("--flags-file", "flags.json"),
@@ -231,11 +234,36 @@ def test_profile_flags_and_solve_options_passthrough():
         assert code == 0 and state["stopReason"] == "preview-ready", state
         cmd, timeout = seen[0]
         for flag, val in (("--solve-max-evals", "50"), ("--solve-time-limit", "30"),
-                          ("--solve-progress-every", "10"), ("--solve-max-rounds", "4")):
+                          ("--solve-progress-every", "10"), ("--solve-max-rounds", "4"),
+                          ("--confirm-max-evals", "11"), ("--confirm-time-limit", "12"),
+                          ("--confirm-progress-every", "3")):
             assert cmd[cmd.index(flag) + 1] == val, (flag, cmd)
         assert "--solve-prune-assumption-uses" in cmd
-        assert timeout >= 90, timeout
-        print("  ok  loop 完整养成档案参数与求解预算/进度参数透传")
+        assert timeout >= 102, timeout
+        print("  ok  loop 完整养成档案参数与求解/确认预算进度参数透传")
+
+
+def test_run_json_command_forwards_progress_lines():
+    """loop 子进程执行器实时转发 [progress]/[solve]/[confirm] 行，不转发普通 stderr 噪音并读回 JSON。"""
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        script = os.path.join(td, "emit.py")
+        out_path = os.path.join(td, "out.json")
+        open(script, "w", encoding="utf-8").write(
+            "import json, sys\n"
+            "print('[progress] 1/2', file=sys.stderr, flush=True)\n"
+            "print('[solve:p1] 已模拟 1/2 场', file=sys.stderr, flush=True)\n"
+            "print('[confirm] 已处理 1/2', file=sys.stderr, flush=True)\n"
+            "print('noise line', file=sys.stderr, flush=True)\n"
+            "json.dump({'ok': True}, open(sys.argv[1], 'w', encoding='utf-8'))\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            payload = mod.run_json_command([sys.executable, script, out_path], out_path, 10)
+        err = buf.getvalue()
+        assert payload.get("ok") is True, payload
+        assert "[progress] 1/2" in err and "[solve:p1] 已模拟 1/2 场" in err, err
+        assert "[confirm] 已处理 1/2" in err and "noise line" not in err, err
+        print("  ok  loop 子进程求解/确认进度行实时转发")
 
 
 def main():
@@ -244,6 +272,7 @@ def main():
     test_replay_failure_stops_without_second_fight()
     test_cli_requires_user_said_and_rejects_offline_apply()
     test_profile_flags_and_solve_options_passthrough()
+    test_run_json_command_forwards_progress_lines()
     print("aoqi-lingchuwen-loop tests passed")
 
 

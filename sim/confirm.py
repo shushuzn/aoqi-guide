@@ -38,6 +38,8 @@ import json
 import multiprocessing
 import os
 import re
+import sys
+import time
 
 from enemy_build import enemy_build_config
 from engine import STAT_KEYS, Battle, load_json, load_rules, load_stage
@@ -504,6 +506,74 @@ def parse_battle_seeds(text: str | None, fallback_seed: int) -> list[int]:
     return out
 
 
+class ConfirmEvalGuard:
+    """多 stage/seed 确认任务共享的场次预算、墙钟时限与分批进度。"""
+
+    def __init__(self, max_evals: int | None = None, progress_every: int = 0,
+                 time_limit: float | None = None, total_tasks: int = 0):
+        self.max_evals = max_evals
+        self.progress_every = max(0, int(progress_every or 0))
+        self.time_limit = float(time_limit) if time_limit else None
+        self.total_tasks = int(total_tasks or 0)
+        self.used = 0
+        self.completed = 0
+        self.skipped = 0
+        self.exhausted = False
+        self.budget_stopped = False
+        self.timed_out = False
+        self.started = time.time()
+        self.deadline = (self.started + self.time_limit) if self.time_limit else None
+
+    def begin(self) -> bool:
+        if self.deadline is not None and time.time() >= self.deadline:
+            self.exhausted = True
+            self.timed_out = True
+            return False
+        if self.max_evals is not None and self.used >= int(self.max_evals):
+            self.exhausted = True
+            self.budget_stopped = True
+            return False
+        self.used += 1
+        if self.max_evals is not None and self.used >= int(self.max_evals):
+            self.exhausted = True
+            self.budget_stopped = True
+        return True
+
+    def record(self, sid: str, out: dict) -> None:
+        if out.get("skipped"):
+            self.skipped += 1
+        else:
+            self.completed += 1
+        if self.progress_every and (self.completed + self.skipped) % self.progress_every == 0:
+            print(f"[confirm] 已处理 {self.completed + self.skipped}/{self.total_tasks} 个 stage-seed 任务，"
+                  f"用时 {time.time() - self.started:.1f}s，最近 {sid} seed={out.get('seed')} "
+                  f"{'跳过(' + str(out.get('skipReason')) + ')' if out.get('skipped') else 'cleared=' + str(bool(out.get('cleared')))}",
+                  file=sys.stderr, flush=True)
+
+    def summary(self) -> dict:
+        return {
+            "maxEvals": self.max_evals,
+            "usedEvals": self.used,
+            "completedEvals": self.completed,
+            "skippedEvals": self.skipped,
+            "totalTasks": self.total_tasks,
+            "exhausted": self.exhausted,
+            "budgetExhausted": self.budget_stopped,
+            "timedOut": self.timed_out,
+            "timeLimitSec": self.time_limit,
+            "progressEvery": self.progress_every,
+            "elapsedSec": round(time.time() - self.started, 2),
+        }
+
+
+def _skipped_seed_result(seed: int, reason: str) -> dict:
+    return {
+        "seed": seed, "cleared": False, "survive_a": 0, "alive_a": 0, "alive_b": 0,
+        "rounds": 0, "heart": 0, "a_hp_frac": 0.0, "winner": None,
+        "assumptionUses": [], "skipped": True, "skipReason": reason,
+    }
+
+
 _SEED_EVAL_CONTEXT = None
 
 
@@ -543,6 +613,11 @@ def _seed_eval_worker(payload: dict) -> dict:
         effects = payload.get("effects")
         policy = payload["policy"]
         seed = payload["seed"]
+    deadline = payload.get("deadline")
+    if deadline is None and ctx is not None:
+        deadline = ctx.get("deadline")
+    if deadline is not None and time.time() >= float(deadline):
+        return _skipped_seed_result(payload["seed"], "time_limit_exceeded")
     res, battle = evaluate(
         stage, lineup, panels, flags,
         rules, max_rounds, stargods=stargods,
@@ -769,11 +844,23 @@ def main(argv=None) -> int:
     ap.add_argument("--policy", default="column", choices=["kill", "threat", "soul", "random", "column"],
                     help="目标选择策略；column 按服务端日志口径优先同列最前、同列无目标随机")
     ap.add_argument("--max-rounds", type=int, default=30)
+    ap.add_argument("--max-evals", type=int, default=None,
+                    help="多 stage/seed 确认任务总数上限（超出任务标记 skipped，不当作通过）")
+    ap.add_argument("--time-limit", type=float, default=None,
+                    help="多 stage/seed 确认墙钟时限秒（到点后未开始的任务标记 skipped）")
+    ap.add_argument("--progress-every", type=int, default=0,
+                    help="每处理 N 个 stage-seed 任务向 stderr 输出一次进度（默认 0）")
     ap.add_argument("--replay-file", default=None,
                     help="校准关卡对应的 sim/replay_gate.py 输出 JSON；存在 calibratedFrom 时必填且需 ok=true")
     ap.add_argument("--out", default=None, help="写出结构化确认结果 JSON（不要写进仓库）")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+    if args.max_evals is not None and args.max_evals < 0:
+        raise SystemExit("--max-evals 不能为负数")
+    if args.progress_every < 0:
+        raise SystemExit("--progress-every 不能为负数")
+    if args.time_limit is not None and args.time_limit <= 0:
+        raise SystemExit("--time-limit 必须大于 0")
     battle_seeds = parse_battle_seeds(args.battle_seeds, args.battle_seed)
     n_jobs = max(1, min(int(args.jobs) if args.jobs and args.jobs > 0 else min(4, len(battle_seeds)), len(battle_seeds)))
 
@@ -902,6 +989,8 @@ def main(argv=None) -> int:
     tasks: list[dict] = []
     task_meta: list[tuple[str, int]] = []
     stage_contexts: dict[str, dict] = {}
+    guard = ConfirmEvalGuard(args.max_evals, args.progress_every, args.time_limit,
+                             total_tasks=len(stage_ids) * len(battle_seeds))
     for sid in stage_ids:
         stage_sg = stage_stargods.get(sid, stargods)
         stage_eff = stage_effects.get(sid, effects)
@@ -910,16 +999,25 @@ def main(argv=None) -> int:
             "stargods": stage_sg, "effects": stage_eff,
         }
         for seed in battle_seeds:
+            if not guard.begin():
+                reason = "time_limit_exceeded" if guard.timed_out else "eval_budget_exhausted"
+                out = _skipped_seed_result(seed, reason)
+                seed_results[(sid, seed)] = out
+                guard.record(sid, out)
+                continue
             task_meta.append((sid, seed))
             tasks.append({
                 "stage": stages[sid], "lineup": lineups[sid], "panels": panels, "flags": flags,
                 "rules": rules, "max_rounds": args.max_rounds, "stargods": stage_sg,
                 "effects": stage_eff, "seed": seed, "policy": args.policy,
+                "deadline": guard.deadline,
             })
     if len(tasks) == 1 or n_jobs <= 1:
         for meta, payload in zip(task_meta, tasks):
-            seed_results[meta] = _seed_eval_worker(payload)
-    else:
+            out = _seed_eval_worker(payload)
+            seed_results[meta] = out
+            guard.record(meta[0], out)
+    elif tasks:
         try:
             ctx = multiprocessing.get_context("fork")
         except ValueError:
@@ -930,7 +1028,7 @@ def main(argv=None) -> int:
             shared_context = {
                 "rules": rules, "panels": panels, "flags": flags,
                 "max_rounds": args.max_rounds, "policy": args.policy,
-                "stages": stage_contexts,
+                "stages": stage_contexts, "deadline": guard.deadline,
             }
             pool_tasks = [{"sid": sid, "seed": seed} for sid, seed in task_meta]
             pool_kwargs["initializer"] = _seed_eval_init
@@ -938,6 +1036,16 @@ def main(argv=None) -> int:
         with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
             for meta, out in zip(task_meta, executor.map(_seed_eval_worker, pool_tasks)):
                 seed_results[meta] = out
+                guard.record(meta[0], out)
+    seed_sweep_incomplete = any(
+        bool((seed_results.get((sid, seed)) or {}).get("skipped"))
+        for sid in stage_ids for seed in battle_seeds)
+    skipped_seed_details = [
+        {"stage": sid, "seed": seed,
+         "reason": (seed_results.get((sid, seed)) or {}).get("skipReason")}
+        for sid in stage_ids for seed in battle_seeds
+        if (seed_results.get((sid, seed)) or {}).get("skipped")
+    ]
 
     rows = []
     used_sids: set[str] = set()
@@ -971,6 +1079,8 @@ def main(argv=None) -> int:
                          "surviveBySeed": {str(x["seed"]): x["survive_a"] for x in per_stage},
                          "assumptionBySeed": {str(x["seed"]): len(x.get("assumptionUses") or []) for x in per_stage},
                          "assumptionCount": sum(len(x.get("assumptionUses") or []) for x in per_stage),
+                         "skippedCount": sum(1 for x in per_stage if x.get("skipped")),
+                         "incomplete": any(bool(x.get("skipped")) for x in per_stage),
                          "results": per_stage,
                      },
                      "star_gods": lineup_stargod_config(lineup, stage_sg),
@@ -1040,13 +1150,15 @@ def main(argv=None) -> int:
         replay_ok = None
 
     sensitivity: dict[str, list] = {}
-    for sid in stage_ids:
-        sensitivity[sid] = enemy_attack_sensitivity(
-            stages[sid], lineups[sid], panels, flags, rules, int(args.max_rounds),
-            stargods=stage_stargods.get(sid, stargods),
-            effects=stage_effects.get(sid, effects),
-            seed=int(args.battle_seed), policy=args.policy)
-    sensitivity_safe = all(row.get("cleared") for rows in sensitivity.values() for row in rows)
+    if not seed_sweep_incomplete:
+        for sid in stage_ids:
+            sensitivity[sid] = enemy_attack_sensitivity(
+                stages[sid], lineups[sid], panels, flags, rules, int(args.max_rounds),
+                stargods=stage_stargods.get(sid, stargods),
+                effects=stage_effects.get(sid, effects),
+                seed=int(args.battle_seed), policy=args.policy)
+    sensitivity_safe = (not seed_sweep_incomplete
+                        and all(row.get("cleared") for rows in sensitivity.values() for row in rows))
 
     confirmed = (clears_threshold and panels_complete and rules_complete
                  and models_complete and replay_ok is not False and sensitivity_safe)
@@ -1056,6 +1168,8 @@ def main(argv=None) -> int:
         verdict = "incomplete_model"
     elif calibrated_ids and not replay_ok:
         verdict = "incomplete_replay"
+    elif seed_sweep_incomplete:
+        verdict = "incomplete_seed_sweep"
     elif confirmed:
         verdict = "confirmed"
     elif clears_threshold and not sensitivity_safe:
@@ -1072,10 +1186,15 @@ def main(argv=None) -> int:
             "enabled": len(battle_seeds) > 1,
             "seeds": list(battle_seeds),
             "count": len(battle_seeds),
+            "completedCount": max(0, len(stage_ids) * len(battle_seeds) - len(skipped_seed_details)),
+            "skippedCount": len(skipped_seed_details),
+            "skippedSeeds": skipped_seed_details,
+            "incomplete": seed_sweep_incomplete,
             "allStagesCleared": all_clear,
             "surviveMin": total_survive,
             "surviveBySeed": {str(k): v for k, v in per_seed_total.items()},
         },
+        "evalGuard": guard.summary(),
         "clears_threshold": clears_threshold,
         "all_stages_cleared": all_clear,
         "total_survive_a": total_survive,
@@ -1134,7 +1253,10 @@ def main(argv=None) -> int:
             print("模型缺口（开场变身/未建模事件，不能算 confirmed）：" + ", ".join(sorted(model_gaps)))
         if replay_issues:
             print("回放缺口：" + "；".join(replay_issues))
-        if not sensitivity_safe:
+        if seed_sweep_incomplete:
+            print("多 seed 确认未在预算/时限内完成，跳过任务不能当作通过：" +
+                  ", ".join(f"{x['stage']}#{x['seed']}({x['reason']})" for x in skipped_seed_details))
+        if not sensitivity_safe and not seed_sweep_incomplete:
             print("敏感性风险：敌方攻击上调 1.5x/2.0x 后不再稳定过关，不能算 confirmed")
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -1142,7 +1264,7 @@ def main(argv=None) -> int:
             json.dump(summary, f, ensure_ascii=False, indent=2)
     if confirmed:
         return 0
-    if clears_threshold:
+    if seed_sweep_incomplete or clears_threshold:
         return 3
     return 2
 

@@ -579,6 +579,28 @@ def _dummy_exhausted_result() -> dict:
     }
 
 
+def _guarded_battle_eval(rules, stage, state, enemy, policy="kill", max_rounds=30,
+                         attr_override=None, battle_seed=1, guard=None):
+    """星神/星轨/联合搜索共享的受守卫单场模拟；预算或时限耗尽返回 None。"""
+    g = guard if guard is not None else _EVAL_GUARD
+    prune = bool(g and g.prune_assumption_uses)
+    if g is not None and not g.begin():
+        return None
+    b = Battle(rules, stage, list(state), enemy, policy=policy,
+               max_rounds=max_rounds, attr_override=attr_override,
+               seed=battle_seed, stop_on_assumption=prune)
+    r = b.score()
+    if prune and r.get("model_assumption_uses"):
+        r = dict(r)
+        r["score"] = -1e15
+        r["winner"] = None
+        r["pruned"] = True
+        r["prune_reason"] = "model_assumption_used"
+    if g is not None:
+        g.record(r)
+    return r
+
+
 class Evaluator:
     def __init__(self, rules, stage, enemy, policy="kill", attr_override=None,
                  max_rounds=30, battle_seed=1, guard: EvalGuard | None = None):
@@ -824,7 +846,7 @@ def start_states_from_default(default_state: tuple, sids, slots, rng, restarts,
 def optimize_stargod_plan(state, rules, stage, enemy, policy="kill",
                           max_rounds=30, battle_seed=1, attr_override=None,
                           space=None, max_steps=6, eval_budget=None,
-                          initial_plan=None):
+                          initial_plan=None, guard=None):
     """固定布阵后搜索更优的星神重分配方案（仅面板外效果口径）。
 
     - 初始方案：默认上阵精灵保留各自原有非万变星神；传入 ``initial_plan`` 时
@@ -844,6 +866,7 @@ def optimize_stargod_plan(state, rules, stage, enemy, policy="kill",
         if not initial:
             initial = baseline
     cache: dict = {}
+    g = guard if guard is not None else _EVAL_GUARD
 
     def evaluate(plan):
         sig = stargod_plan_signature(space, plan, sids=lineup_sids)
@@ -851,24 +874,32 @@ def optimize_stargod_plan(state, rules, stage, enemy, policy="kill",
             return cache[sig]
         st = dict(stage)
         st["own_stargod"] = stargod_for_plan(space, plan, sids=lineup_sids)
-        r = Battle(rules, st, list(state), enemy, policy=policy,
-                   max_rounds=max_rounds, attr_override=attr_override,
-                   seed=battle_seed).score()
+        r = _guarded_battle_eval(rules, st, state, enemy, policy=policy,
+                                 max_rounds=max_rounds, attr_override=attr_override,
+                                 battle_seed=battle_seed, guard=g)
+        if r is None:
+            return None
         cache[sig] = r
         return r
 
     cur = tuple(initial)
     cur_res = evaluate(cur)
+    if cur_res is None:
+        return None
     cur_key = search_key(cur_res)
     steps = 0
     while steps < max(0, int(max_steps)):
         if eval_budget is not None and len(cache) >= int(eval_budget):
+            break
+        if g is not None and g.exhausted:
             break
         best_plan, best_res, best_key = None, None, cur_key
         for nb in stargod_plan_neighbors(space, cur):
             if eval_budget is not None and len(cache) >= int(eval_budget):
                 break
             r = evaluate(nb)
+            if r is None:
+                break
             k = search_key(r)
             if k > best_key:
                 best_plan, best_res, best_key = nb, r, k
@@ -884,6 +915,7 @@ def optimize_stargod_plan(state, rules, stage, enemy, policy="kill",
         "steps": steps,
         "improved": steps > 0,
         "evaluations": len(cache),
+        "budgetExhausted": bool(g and g.exhausted),
         "baselinePlan": [[a, b] for a, b in baseline],
         "initial": stargod_plan_audit(space, baseline),
         "audit": stargod_plan_audit(space, cur),
@@ -893,7 +925,7 @@ def optimize_stargod_plan(state, rules, stage, enemy, policy="kill",
 def optimize_astrolabe_plan(state, rules, stage, enemy, policy="kill",
                             max_rounds=30, battle_seed=1, attr_override=None,
                             space=None, max_steps=6, eval_budget=None,
-                            initial_plan=None):
+                            initial_plan=None, guard=None):
     """固定布阵后，搜索更优的星轨闪耀选择方案（仅面板外 chance 口径）。
 
     - 星轨闪耀只在同一只精灵自身各链的资深星迹间做合法子集选择；
@@ -916,6 +948,7 @@ def optimize_astrolabe_plan(state, rules, stage, enemy, policy="kill",
     base_effects = stage.get("own_effects") or {}
     own_astrolabe = stage.get("own_astrolabe") or {}
     cache: dict = {}
+    g = guard if guard is not None else _EVAL_GUARD
 
     def evaluate(plan):
         sig = astrolabe_plan_signature(space, plan, sids=lineup_sids)
@@ -925,24 +958,32 @@ def optimize_astrolabe_plan(state, rules, stage, enemy, policy="kill",
         st["own_effects"] = apply_astrolabe_plan_to_effects(
             base_effects, own_astrolabe, space, plan, sids=lineup_sids)
         st["own_astrolabe"] = astrolabe_for_plan(space, plan, sids=lineup_sids)
-        r = Battle(rules, st, list(state), enemy, policy=policy,
-                   max_rounds=max_rounds, attr_override=attr_override,
-                   seed=battle_seed).score()
+        r = _guarded_battle_eval(rules, st, state, enemy, policy=policy,
+                                 max_rounds=max_rounds, attr_override=attr_override,
+                                 battle_seed=battle_seed, guard=g)
+        if r is None:
+            return None
         cache[sig] = r
         return r
 
     cur = {sid: list(initial.get(sid) or []) for sid in sorted(initial)}
     cur_res = evaluate(cur)
+    if cur_res is None:
+        return None
     cur_key = search_key(cur_res)
     steps = 0
     while steps < max(0, int(max_steps)):
         if eval_budget is not None and len(cache) >= int(eval_budget):
+            break
+        if g is not None and g.exhausted:
             break
         best_plan, best_res, best_key = None, None, cur_key
         for nb in astrolabe_plan_neighbors(space, cur):
             if eval_budget is not None and len(cache) >= int(eval_budget):
                 break
             r = evaluate(nb)
+            if r is None:
+                break
             k = search_key(r)
             if k > best_key:
                 best_plan, best_res, best_key = nb, r, k
@@ -958,6 +999,7 @@ def optimize_astrolabe_plan(state, rules, stage, enemy, policy="kill",
         "steps": steps,
         "improved": steps > 0,
         "evaluations": len(cache),
+        "budgetExhausted": bool(g and g.exhausted),
         "baselinePlan": {sid: list(keys) for sid, keys in sorted(baseline.items())},
         "initial": astrolabe_plan_audit(space, baseline, sids=lineup_sids),
         "audit": astrolabe_plan_audit(space, cur, baseline, sids=lineup_sids),
@@ -974,7 +1016,7 @@ def optimize_joint_loadout(state, rules, stage, enemy, policy="kill",
                            stargod_space=None, astrolabe_space=None,
                            stargod_max_steps=6, astrolabe_max_steps=6,
                            stargod_eval_budget=None, astrolabe_eval_budget=None,
-                           joint_max_rounds=2, joint_eval_budget=1600):
+                           joint_max_rounds=2, joint_eval_budget=1600, guard=None):
     """星神槽位重分配 + 星轨闪耀选择的交替坐标搜索。
 
     每轮先在当前星轨方案下优化星神，再在当前星神方案下优化星轨，
@@ -1011,11 +1053,14 @@ def optimize_joint_loadout(state, rules, stage, enemy, policy="kill",
         return st
 
     # 初始结果（双方都取账号当前配置）
+    g = guard if guard is not None else _EVAL_GUARD
     init_stage = stage_for_sg(cur_ast)
     init_stage["own_stargod"] = stargod_for_plan(sg_space, cur_sg, sids=lineup_sids)
-    initial_res = Battle(rules, init_stage, list(state), enemy, policy=policy,
-                         max_rounds=max_rounds, attr_override=attr_override,
-                         seed=battle_seed).score()
+    initial_res = _guarded_battle_eval(rules, init_stage, state, enemy, policy=policy,
+                                       max_rounds=max_rounds, attr_override=attr_override,
+                                       battle_seed=battle_seed, guard=g)
+    if initial_res is None:
+        return None
     initial_key = search_key(initial_res)
     best_key = initial_key
     best_res = initial_res
@@ -1025,6 +1070,8 @@ def optimize_joint_loadout(state, rules, stage, enemy, policy="kill",
     improving_rounds = 0
 
     for _rnd in range(max(0, int(joint_max_rounds))):
+        if g is not None and g.exhausted:
+            break
         remaining = (int(joint_eval_budget) - total_evals) if joint_eval_budget is not None else None
         if remaining is not None and remaining <= 0:
             break
@@ -1038,7 +1085,7 @@ def optimize_joint_loadout(state, rules, stage, enemy, policy="kill",
             attr_override=attr_override, space=sg_space,
             max_steps=stargod_max_steps,
             eval_budget=_cap_eval_budget(stargod_eval_budget, remaining),
-            initial_plan=cur_sg,
+            initial_plan=cur_sg, guard=g,
         )
         if sg_opt:
             cur_sg = [tuple(x) for x in sg_opt.get("plan") or []]
@@ -1055,7 +1102,7 @@ def optimize_joint_loadout(state, rules, stage, enemy, policy="kill",
                 attr_override=attr_override, space=ast_space,
                 max_steps=astrolabe_max_steps,
                 eval_budget=_cap_eval_budget(astrolabe_eval_budget, remaining),
-                initial_plan=cur_ast,
+                initial_plan=cur_ast, guard=g,
             )
             if ast_opt:
                 cur_ast = {str(sid): [str(k) for k in (keys or [])]
@@ -1108,6 +1155,7 @@ def optimize_joint_loadout(state, rules, stage, enemy, policy="kill",
         "initialKey": list(initial_key),
         "finalKey": list(best_key),
         "res": best_res,
+        "budgetExhausted": bool(g and g.exhausted),
         "stargod_plan": best_sg_opt,
         "astrolabe_plan": best_ast_opt,
     }
