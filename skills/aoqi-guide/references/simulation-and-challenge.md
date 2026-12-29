@@ -55,9 +55,14 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
   `summonerId>0` 的契约兽而未用 `--summon-pair 召唤师sid:契约兽sid` 声明时直接拒绝；声明后校验归属一致，避免把契约兽单独上阵。
 - `sim/confirm.py` 在关卡没有 `rule.pass_survive_num` 时默认按门槛 0（只看胜负）确认并记录 `threshold_source=none`；关卡门槛不一致时仍要求 `--threshold`。
 - 全民挑战·温本地预检可用 `python3 scripts/aoqi-lingchuwen.py --op prepare --stage <N> [--state-file /tmp/aoqi-lingchuwen-info.json]`：
-  自动读取账号拥有清单的合法契约配对，分别跑普通阵与各配对（`--pool-top` 预筛）并比较模拟结果，再对选中阵型跑 `sim/confirm.py`，
+  自动传入同目录 `aoqi-sim-profile` 的星神/星轨/元魂/效果档案（缺失或早于拥有清单时写入 `simProfile.warnings`，不阻断），
+  读取账号拥有清单的合法契约配对，分别跑普通阵与各配对（`--pool-top` 预筛）并比较模拟结果，再对选中阵型跑 `sim/confirm.py`，
   输出 `formationPreview.ps`（模拟格位与游戏 9 槽一一对应，`cell = 槽位 - 1`）与写阵/挑战下一步命令；`attemptPolicy` 写明每日 3 次胜场上限与
   同阵一次获胜即停，不套用通用同阵至少刷 10 次规则。
+- 战斗失败后可运行 `python3 scripts/aoqi-lingchuwen.py --op calibrate --stage <N> --fight-file <fight输出>`：
+  从 `writeResponse.br` 读取敌方格位/生命/初始气势、按关卡 `raceId`/`cell` 映射到既有 sid（不因同名模型新增重复单位），
+  反推可观测伤害字段，固定全民挑战主行动为 `cycle + B 先手`，把校准关卡与状态文件写到仓库外并给出 `replay_gate`/`prepare` 命令；
+  回放时同时传 `--panel-file --owned-file --stargod-file --effects-file`，否则契约兽进场生命与账号养成会缺失。
 
 - `sim/confirm.py` 的候选池只读扫描输出，不在脚本里写死；候选池外或未建模精灵直接拒绝。`--summon-pair 召唤师sid:契约兽sid` 会把契约兽补入本次校验用候选池（扫描候选池仍排除契约兽），并强制双方同时上阵且固定在 cell1=召唤师、cell2=契约兽；未显式 `--slots` 时 required
   slots=`constraints.own_slots+1`，显式 `--slots` 优先。

@@ -169,6 +169,21 @@ def test_contract_revive_audit():
         check("契约复生: 契约目标在阵时放行", ok == [], str(ok))
 
 
+def test_owned_contracts_injection():
+    owned = {"available": True, "pairs": [
+        {"owner": "318913", "contract": "318832"},
+        {"owner": "9001", "contract": "9002"},
+    ]}
+    contracts = rg.resolve_lineup_contracts([(3, "318913"), (6, "318832"), (0, "318910")], owned)
+    check("契约注入: 只取双方都在本阵的配对",
+          contracts == [{"owner": "318913", "contract": "318832"}], str(contracts))
+    st = rg.apply_owned_contracts({"id": "x"}, contracts)
+    check("契约注入: 写入 own_contracts 且不修改原关卡",
+          st.get("own_contracts") == contracts and "own_contracts" not in {"id": "x"}, str(st))
+    check("契约注入: 未传拥有清单时不生成 own_contracts",
+          rg.resolve_lineup_contracts([(3, "318913"), (6, "318832")], {}) == [])
+
+
 def test_replay_gate_cli_roundtrip():
     stage = make_stage()
     panels = {SID: dict(STATS)}

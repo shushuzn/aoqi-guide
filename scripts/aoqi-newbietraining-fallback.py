@@ -260,6 +260,8 @@ def extract_raw_br(log_doc: Any) -> dict[str, Any] | None:
         return log_doc["raw"]
     if isinstance(log_doc.get("response"), dict) and isinstance(log_doc["response"].get("br"), dict):
         return log_doc["response"]["br"]
+    if isinstance(log_doc.get("writeResponse"), dict) and isinstance(log_doc["writeResponse"].get("br"), dict):
+        return log_doc["writeResponse"]["br"]
     if isinstance(log_doc.get("br"), dict):
         return log_doc["br"]
     if isinstance(log_doc.get("or"), dict) or isinstance(log_doc.get("fr"), (dict, list)):
@@ -989,6 +991,7 @@ def infer_enemy_build_from_battle_log(
     own_obs: dict[str, Any] | None,
     log_br: dict[str, Any] | None,
     own_panel_file: str | None = None,
+    allow_single_sample: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """从服务端战斗日志反推敌方有效面板，替代官方推荐/满配假设。
 
@@ -1206,6 +1209,9 @@ def infer_enemy_build_from_battle_log(
             elif len(vals) == 2 and min(vals) > 0 and max(vals) / min(vals) <= 1.35:
                 value = sum(vals) / 2.0
                 method = "damage_inversion_mean_2"
+            elif allow_single_sample and len(vals) == 1:
+                value = float(vals[0])
+                method = "damage_inversion_single_sample"
             else:
                 continue
             if value <= 0:

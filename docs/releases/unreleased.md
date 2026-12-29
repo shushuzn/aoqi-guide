@@ -88,6 +88,10 @@
   顺序与非 fork 路径仍在任务内传完整参数。
 
 - 模拟预检与全民挑战流水线：`sim/solve.py` 新增 `--pool-top`（实际面板优先、账号战力/图鉴战力次之预筛，契约配对固定保留）与 `--owned-file`（读取 `aoqi-owned.json` 校验契约兽归属，单独上阵或错配直接拒绝）；`sim/confirm.py` 新增 `--owned-file` 契约校验，无 `rule.pass_survive_num` 关卡默认门槛 0 并记录 `threshold_source`；新增 `sim/owned_contracts.py` 解析账号契约配对与实例 id；`scripts/aoqi-lingchuwen.py` 新增 `--op prepare`，本地比较普通阵与各合法契约配对求解结果后确认，输出阵型 `ps` 预览与写阵/挑战下一步命令，内置每日 3 次胜场硬限制与同阵一次获胜即停策略；离线测试覆盖预筛、契约校验、无门槛确认、配对选择与 `prepare` 门禁。
+- 全民挑战·温校准与模拟口径：`scripts/aoqi-lingchuwen.py` 的 `prepare` 自动传入 `aoqi-sim-profile` 的星神/星轨/元魂/效果档案并在档案过期或候选池缺面板时告警；
+  新增 `--op calibrate --fight-file`，从 `writeResponse.br` 复用回退脚本的敌方观测/生命对齐/伤害反推（启用单样本模式）生成仓库外校准关卡与状态文件，
+  按关卡 `raceId/cell` 映射既有 sid，固定主行动规则 `cycle + B 先手`；`sim/engine.py` 超杀门槛统一为 100 气势（神攻 150 为气势上限），
+  `sim/replay_gate.py` 支持 `--owned-file` 注入契约兽配对并兼容 `writeResponse.br`；`tests/fixtures/lingchuwen_normal_teams.json` 与回归测试锁定官方 `ps` 到三关格位/raceId 的直接映射。
 - 全民挑战·温包装与前 3 阵：新增 `scripts/aoqi-lingchuwen.py`（`info` 读取 `1019_0`，`fight`/`restart` 预览并可由 `--apply --user-said` 发送 `1019_1_0`/`1019_1_2`，写后回读 `p2/ft` 校验）；补齐 `sim/stages/wen2.json`/`wen3.json`（灵初昆吾/弥娅通灵技 +60w 规则）与 `sim/models/319012.json`（金玉普攻 1 位 200%、超杀 3 位 220% + 4 次金玉团子，记录未建模项），离线测试覆盖状态解析、计划门禁、载荷与回读判定。
 - 账号未包装接口规则调整：遇到未包装接口时不再停下等待单独改进命令，改为自行判断并补齐必需的最小标准包装（脚本、测试、索引、文档），`make check` 后推送再继续原账号操作命令。
 

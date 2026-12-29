@@ -187,14 +187,14 @@ def test_stargod_sim():
     b._take_turn(u)
     check("星神: 神平衡带气吞山河第1回合超杀",
           any(" x2 " in l for l in b.logs) and not any(" x1 " in l for l in b.logs), str(b.logs))
-    # 神攻 150 门槛：气吞山河 +50 仍不足 → 第 1 回合普攻
+    # 神攻超杀门槛同为 100 气势（150 是神攻气势上限），130 气势第 1 回合可超杀
     b = Battle(tiny, {"own_stargod": {"t2": [{"name": "气吞山河", "level": 8}]}},
                [(0, "t2")], enemy, max_rounds=1)
     u = [x for x in b.units if x.sid == "t2"][0]
     b.round = 1
     b._take_turn(u)
-    check("星神: 神攻带气吞山河第1回合仍普攻（130<150）",
-          any(" x1 " in l for l in b.logs) and not any(" x2 " in l for l in b.logs), str(b.logs))
+    check("星神: 神攻带气吞山河第1回合超杀（130>=100）",
+          any(" x2 " in l for l in b.logs) and not any(" x1 " in l for l in b.logs), str(b.logs))
     # 不带星神 → 第 1 回合普攻
     b = Battle(tiny, {}, [(0, "t1")], enemy, max_rounds=1)
     u = [x for x in b.units if x.sid == "t1"][0]

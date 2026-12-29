@@ -227,6 +227,63 @@ def test_battle_log_enemy_build_inference():
     print("  ok  战斗日志伤害反推敌方攻防并写入 enemy_inference 审计")
 
 
+def test_infer_enemy_single_sample_opt_in():
+    """单次命中样本默认不采纳；显式 allow_single_sample 时以单样本反推并标 method。"""
+    mod = load_mod()
+    sys_path = os.path.join(ROOT, "sim")
+    import sys
+    if sys_path not in sys.path:
+        sys.path.insert(0, sys_path)
+    from engine import elem_mult
+    own_sid, enemy_sid = "318910", "6809"
+    own_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{own_sid}.json"), encoding="utf-8"))
+    enemy_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{enemy_sid}.json"), encoding="utf-8"))
+    own_panel = {own_sid: {"life": 1000000, "pa": 1000000, "pd": 500000,
+                           "ma": 100000, "md": 500000, "speed": 100}}
+    fd, panel_path = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    json.dump(own_panel, open(panel_path, "w", encoding="utf-8"))
+    enemy_def, enemy_atk = 300000.0, 800000.0
+    own_atk, own_def = own_panel[own_sid]["pa"], own_panel[own_sid]["pd"]
+    own_mult = float(own_model["normal"]["mult"])
+    enemy_mult = float(enemy_model["normal"]["mult"])
+    dmg_own = ((own_atk - enemy_def) * own_mult + 0.05 * own_atk) * elem_mult(own_model["attr"], enemy_model["attr"])
+    dmg_enemy = ((enemy_atk - own_def) * enemy_mult + 0.05 * enemy_atk) * elem_mult(enemy_model["attr"], own_model["attr"])
+    br = {
+        "bi": 9003, "win": 1,
+        "or": {"team": [
+            {"players": [{"cts": [{"id": 1, "raceId": 6510, "name": own_model["name"], "attr": "26",
+                                    "maxHp": 1000000, "hp": 1000000, "vigour": 130, "x": 0, "y": 0}]}]},
+            {"players": [{"cts": [{"id": 2, "raceId": 6809, "name": enemy_model["name"], "attr": "23",
+                                    "maxHp": 2000000, "hp": 2000000, "vigour": 100, "x": 0, "y": 0}]}]},
+        ]},
+        "fr": [{"rl": [
+            {"cti": 0, "cci": 1, "si": 106510,
+             "trl": [{"tti": 1, "tci": 2, "ishit": True, "isIm": False, "iscr": False, "isbl": False,
+                      "tn": {"att_hps": str(-int(dmg_own)), "ahp": 1000000}}]},
+            {"cti": 1, "cci": 2, "si": 106809,
+             "trl": [{"tti": 0, "tci": 1, "ishit": True, "isIm": False, "iscr": False, "isbl": False,
+                      "tn": {"att_hps": str(-int(dmg_enemy)), "ahp": 1000000}}]},
+        ]}],
+    }
+    obs = mod.extract_enemy_observations(br)
+    own_obs = mod.extract_own_observations(br)
+    stage = {"enemy": [{"cell": 0, "sid": enemy_sid, "raceId": 6809}],
+             "enemy_panel": {enemy_sid: {"life": 2000000}}}
+    strict, _ = mod.infer_enemy_build_from_battle_log(stage, obs, own_obs, br, panel_path)
+    assert "pd" not in strict["enemy_panel"][enemy_sid]
+    assert "pa" not in strict["enemy_panel"][enemy_sid]
+    loose, _ = mod.infer_enemy_build_from_battle_log(
+        stage, obs, own_obs, br, panel_path, allow_single_sample=True)
+    panel = loose["enemy_panel"][enemy_sid]
+    assert abs(panel["pd"] - enemy_def) <= 2 and abs(panel["pa"] - enemy_atk) <= 2, panel
+    fields = loose["enemy_inference"]["units"][enemy_sid]["fields"]
+    assert fields["pd"]["method"] == "damage_inversion_single_sample"
+    assert fields["pa"]["method"] == "damage_inversion_single_sample"
+    os.unlink(panel_path)
+    print("  ok  单样本伤害反推默认关闭，显式开启后采纳并标 method")
+
+
 def test_official_rule_parse_and_apply():
     """官方规则文本：回合限制转 round_start_winner；无数值职业强化列入未建模；简单胜利规则无缺口。"""
     mod = load_mod()

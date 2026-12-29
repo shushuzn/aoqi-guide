@@ -73,8 +73,10 @@ def main() -> int:
     nuoya = [u for u in b2.by_side["A"] if u.sid == "321610"][0]
     check("命运渺远 压住诺雅通灵", nuoya.silence_until >= 1, str(nuoya.silence_until))
 
-    # --- 7. 我自不休 4 条命（45% × 3 次复活）---
-    b3 = Battle(rules, stage, own_nuoya, enemy,
+    # --- 7. 我自不休 4 条命（45% × 3 次复活；用 all 轮转确保打满复活次数）---
+    stage_all = {**stage, "rule": {k: v for k, v in (stage.get("rule") or {}).items()
+                                  if k not in ("turn_mode", "cycle_first_side")}}
+    b3 = Battle(rules, stage_all, own_nuoya, enemy,
                 attr_override={("A", "321610"): "神灵"})
     b3.run()
     revives = sum(1 for line in b3.logs if "我自不休" in line and "复活" in line)
@@ -239,8 +241,8 @@ def main() -> int:
     u_tmp2 = [u for u in bc.by_side["A"] if u.cell == 2][0]
     u_tmp2.flags["初始气势"] = 130
     u_tmp2.flags["回气储备"] = 1
-    check("opening_turn_kind: 初始气势130神攻带回气储备消耗1层转超杀",
-          bc._opening_turn_kind(u_tmp2) == "super" and u_tmp2.flags.get("回气储备") == 0)
+    check("opening_turn_kind: 初始气势130神攻直接超杀且不消耗回气储备",
+          bc._opening_turn_kind(u_tmp2) == "super" and u_tmp2.flags.get("回气储备") == 1)
     stage_cycle_b = {"rule": {"type": "newbietraining", "turn_mode": "cycle",
                               "cycle_first_side": "B"},
                      "own_initial_vigour": {"318832": 130},
@@ -363,14 +365,14 @@ def main() -> int:
 
     # 标准被动：大回合开始恢复满气势（第1大回合除外）→ 首次主行动在 round>=2 也超杀
     bv = Battle(rules, {"rule": {"turn_mode": "cycle"},
-                        "own_initial_vigour": {"319314": 130}},
+                        "own_initial_vigour": {"319314": 80}},
                 [(2, "319314")], [(0, "321760")])
     lz = [u for u in bv.by_side["A"] if u.sid == "319314"][0]
     bv.round = 1
     k1 = bv._opening_turn_kind(lz)
     bv.round = 2
     k2 = bv._opening_turn_kind(lz)
-    check("标准被动大回合回满气势: 神攻130第1回合普攻、第2回合起超杀",
+    check("标准被动大回合回满气势: 神攻80第1回合普攻、第2回合起超杀",
           lz.round_start_full_vigour and k1 == "normal" and k2 == "super",
           f"r1={k1} r2={k2} flag={lz.round_start_full_vigour}")
 

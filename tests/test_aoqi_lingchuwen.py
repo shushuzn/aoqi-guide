@@ -220,6 +220,110 @@ def test_prepare_helpers_and_gates():
         assert r2.returncode == 2
 
 
+def test_official_team_fixture_matches_stage_enemy_cells():
+    """官方 ConfigureFormationDefines 到模拟器 enemy 格位：cell 直接映射且与三关数据一致。"""
+    mod = load_mod()
+    fixture_path = os.path.join(ROOT, "tests", "fixtures", "lingchuwen_normal_teams.json")
+    fixture = json.load(open(fixture_path, encoding="utf-8"))
+    for stage_no, team_id in ((1, "34225"), (2, "34226"), (3, "34227")):
+        team = fixture[team_id]
+        official = mod.enemy_slots_from_team_config(team)
+        stage = json.load(open(os.path.join(ROOT, "sim", "stages", f"wen{stage_no}.json"), encoding="utf-8"))
+        enemies = sorted(stage["enemy"], key=lambda e: int(e["cell"]))
+        got = [(int(e["cell"]), int(e["raceId"]), str(e["sid"])) for e in enemies]
+        want = [(int(e["cell"]), int(e["raceId"]), None) for e in official]
+        assert [(a, b) for a, b, _ in got] == [(a, b) for a, b, _ in want], (stage_no, got, want)
+        assert all(sid for _, _, sid in got)
+        assert stage["rule"].get("turn_mode") == "cycle"
+        assert stage["rule"].get("cycle_first_side") == "B"
+    # 反例：转置映射会把 cell1 精灵写进 cell3
+    team = fixture["34226"]
+    assert mod.enemy_slots_from_team_config(team)[1]["cell"] == 1
+    assert "1#2#3#4#5#-1#6#7#8" == team["ps"]
+    print("  ok  官方阵型 ps 与三关敌方格位/raceId 一致，且固定 cycle/B 先手")
+
+
+def test_sim_profile_resolution_warns_stale_and_missing_panel():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        panel_file = os.path.join(td, "aoqi-own-panels.json")
+        own_file = os.path.join(td, "aoqi-own-pool.json")
+        owned_file = os.path.join(td, "aoqi-owned.json")
+        json.dump({"a": {}}, open(panel_file, "w", encoding="utf-8"))
+        json.dump([{"sid": "a"}, {"sid": "b"}], open(own_file, "w", encoding="utf-8"))
+        json.dump({"pets": []}, open(owned_file, "w", encoding="utf-8"))
+        pdir = os.path.join(td, "aoqi-sim-profile")
+        os.makedirs(pdir)
+        json.dump({"a": {"life": 1}}, open(os.path.join(pdir, "panels.json"), "w", encoding="utf-8"))
+        for fn in ("stargods.json", "astrolabe.json", "yuanhun.json", "effects.json", "meta.json"):
+            json.dump({}, open(os.path.join(pdir, fn), "w", encoding="utf-8"))
+        os.utime(os.path.join(pdir, "meta.json"), (1000, 1000))
+        os.utime(os.path.join(pdir, "panels.json"), (1000, 1000))
+        os.utime(owned_file, (2000, 2000))
+        class Args:
+            pass
+        args = Args()
+        args.sim_profile_dir = ""
+        args.panel_file = panel_file
+        args.own_file = own_file
+        args.owned_file = owned_file
+        info = mod.resolve_sim_profile(args)
+        assert info["present"]["stargods"] and info["present"]["panels"]
+        assert info["stale"] is True
+        assert info["missingInPanels"] == ["b"]
+        assert any("缺少候选池精灵" in w for w in info["warnings"])
+        print("  ok  prepare 自动解析养成档案并提示过期/缺面板")
+
+
+def test_calibrate_cli_from_write_response_br():
+    mod = load_mod()
+    own_sid, enemy_sid = "318910", "6809"
+    own_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{own_sid}.json"), encoding="utf-8"))
+    enemy_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{enemy_sid}.json"), encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        stage_file = os.path.join(td, "stage.json")
+        fight_file = os.path.join(td, "fight.json")
+        panel_file = os.path.join(td, "panels.json")
+        out_file = os.path.join(td, "calibrate.json")
+        cal_file = os.path.join(td, "calibrated.json")
+        json.dump({"id": "wen2", "enemy": [{"cell": 0, "sid": enemy_sid, "raceId": 6809}],
+                   "enemy_panel": {}, "rule": {"turn_mode": "cycle", "cycle_first_side": "B"}},
+                  open(stage_file, "w", encoding="utf-8"))
+        json.dump({own_sid: {"life": 1000000, "pa": 1000000, "pd": 500000,
+                             "ma": 100000, "md": 500000, "speed": 100}},
+                  open(panel_file, "w", encoding="utf-8"))
+        br = {"bi": 777, "win": 1, "or": {"team": [
+            {"players": [{"cts": [{"id": 1, "raceId": 6510, "name": own_model["name"], "attr": "26",
+                                    "maxHp": 1000000, "hp": 1000000, "vigour": 130, "x": 0, "y": 0}]}]},
+            {"players": [{"cts": [{"id": 2, "raceId": 6809, "name": enemy_model["name"], "attr": "23",
+                                    "maxHp": 2000000, "hp": 2000000, "vigour": 100, "x": 0, "y": 0}]}]},
+        ]}, "fr": []}
+        json.dump({"writeResponse": {"br": br},
+                   "stateAfter": {"passed": 1, "total": 15, "nextStage": 2,
+                                  "remainingWins": 2, "usedWins": 1}},
+                  open(fight_file, "w", encoding="utf-8"))
+        r = run_cli(["--op", "calibrate", "--stage", "2", "--stage-file", stage_file,
+                     "--fight-file", fight_file, "--panel-file", panel_file,
+                     "--out", out_file, "--calibrated-out", cal_file])
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        result = json.load(open(out_file, encoding="utf-8"))
+        cal = json.load(open(cal_file, encoding="utf-8"))
+        assert result["ok"] is True and result["calibrate"]["enemyCount"] == 1
+        assert result["calibrate"]["missingEnemyUnits"] == []
+        assert cal["rule"]["turn_mode"] == "cycle" and cal["rule"]["cycle_first_side"] == "B"
+        assert cal["enemy_panel"][enemy_sid]["life"] > 0
+        assert cal["own_initial_vigour"][own_sid] == 130
+        assert "state-file" in result["nextSteps"]["preparePreview"]
+        assert os.path.isfile(result["calibrate"]["stateFile"])
+        print("  ok  calibrate 从 fight 的 writeResponse.br 生成仓库外校准关卡并固定 cycle/B")
+        # enemy 日志格位映射到 stage 已有 sid，不因同名模型另起重复 cell
+        fb = mod.load_fallback_module()
+        log_obs = fb.extract_enemy_observations(br)
+        models_dir = os.path.join(ROOT, "sim", "models")
+        units, missing = mod.enemy_units_for_calibration(cal, log_obs, models_dir)
+        assert len(units) == 1 and units[0]["sid"] == enemy_sid and missing == []
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

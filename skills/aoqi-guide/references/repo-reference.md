@@ -76,5 +76,5 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 | `sim/loadout.py` | 星轨（天迹星轮）与元魂等阶配置输出；星轨候选空间、方案替换 effects、合法性与审计 |
 | `sim/confirm.py` | 多关本地确认门禁与结构化判定；`--battle-seeds` 多 seed 复评，`--jobs` 单进程内并行进程数；`--owned-file` 校验契约兽归属，`--summon-pair 召唤师sid:契约兽sid [--slots N]` 补入契约兽并强制配对双方上阵且固定 cell1/cell2；无 `pass_survive_num` 关卡默认门槛 0 |
 | `sim/owned_contracts.py` | 只读解析 `aoqi-owned.json` 的契约兽→召唤师归属、合法配对与实例 id，供求解/确认契约校验与全民挑战预检使用 |
-| `sim/replay_gate.py` | 服务端战报回放门禁（初始气势/契约复生/进场生命/结果与主行动序列），退出码 0 通过 / 2 不一致 / 1 输入错误 |
+| `sim/replay_gate.py` | 服务端战报回放门禁（初始气势/契约复生/契约兽进场生命/结果与主行动序列），支持 `--owned-file` 注入本阵契约配对与 `writeResponse.br` 输入，退出码 0 通过 / 2 不一致 / 1 输入错误 |
 | `tests/README.md` | 测试分层、主题说明与单独运行命令 |

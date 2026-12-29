@@ -73,7 +73,7 @@
 | `scripts/aoqi-newbietraining.py` | 账号工具 | 逐梦之途查询/领取/自动挑战与战报落盘：详见 [逐梦之途挑战参考](newbietraining-challenge.md) | `tests/test_aoqi_newbietraining.py`、`tests/test_aoqi_newbietraining_fallback.py` |
 | `scripts/aoqi-op-guard.py` | 任务契约门禁 | 账号操作任务契约、状态核验与方案确认门禁（GUI/写操作前必须调用） | `tests/test_aoqi_op_guard.py` |
 | `scripts/aoqi-password-exchange.py` | 账号工具 | 秘密口令兑换包装：默认只读核对库存，`--apply --user-said` 才单次发送并回读 | `tests/test_aoqi_password_exchange.py` |
-| `scripts/aoqi-lingchuwen.py` | 账号工具 | 全民挑战·温（`5955`）活动包装：`--op info/fight/restart` 默认只读预览，`--apply --user-said` 才发送 `1019_1_0`/`1019_1_2` 并回读 `1019_0` 校验；`--op prepare` 本地只读预检：候选池按实际面板/战力预筛 `--pool-top`，普通阵与合法契约配对分别求解比较后确认，输出写阵 `ps` 预览与下一步命令，内置每日 3 次胜场硬限制与同阵一次获胜即停策略 | `tests/test_aoqi_lingchuwen.py` |
+| `scripts/aoqi-lingchuwen.py` | 账号工具 | 全民挑战·温（`5955`）活动包装：`--op info/fight/restart` 默认只读预览，`--apply --user-said` 才发送 `1019_1_0`/`1019_1_2` 并回读 `1019_0` 校验；`--op prepare` 本地只读预检：自动传入同目录 `aoqi-sim-profile` 的星神/星轨/元魂/效果档案并提示档案过期或候选池缺面板，候选池按实际面板/战力预筛 `--pool-top`，普通阵与合法契约配对分别求解比较后确认，输出写阵 `ps` 预览与下一步命令，内置每日 3 次胜场硬限制与同阵一次获胜即停策略；`--op calibrate --fight-file <fight输出>` 从 `writeResponse.br` 反推敌方站立/生命/初始气势与伤害样本，生成本地校准关卡和状态文件并给出回放/prepare 命令 | `tests/test_aoqi_lingchuwen.py` |
 | `scripts/aoqi-pet-dict.py` | 账号工具 | 精灵图鉴获得方式只读查询与入口活动在线核验，区分离线/在线/已拥有/未核验 | `tests/test_aoqi_pet_dict.py` |
 | `scripts/aoqi-pet-evo.py` | 账号工具 | 精灵进化/新获得 `1022_1` 包装：校验 `evoType`/前置，写前/写后刷新拥有缓存，复用共享写响应分类并支持回读确认成功；详见[精灵进化工具补充说明](repo-reference.md#精灵进化工具) | `tests/test_aoqi_pet_evo.py` |
 | `scripts/aoqi-pet-move.py` | 账号工具 | 精灵仓库取回背包包装：默认只读，满包阻断，`--apply --user-said` 写入并回读，输出不确定写两态计数与告警 | `tests/test_aoqi_pet_move.py` |

@@ -24,6 +24,7 @@ if HERE not in sys.path:
 REPO = os.path.dirname(HERE)
 
 from engine import Battle, load_rules  # noqa: E402
+from owned_contracts import find_owned_file, load_owned_contracts  # noqa: E402
 
 
 def load_json(path: str):
@@ -35,6 +36,8 @@ def extract_raw_br(log_doc) -> dict:
     if isinstance(log_doc, dict):
         if isinstance(log_doc.get("raw"), dict):
             return log_doc["raw"]
+        if isinstance(log_doc.get("writeResponse"), dict) and isinstance(log_doc["writeResponse"].get("br"), dict):
+            return log_doc["writeResponse"]["br"]
         if isinstance(log_doc.get("br"), dict):
             return log_doc["br"]
         if "or" in log_doc or "fr" in log_doc:
@@ -304,11 +307,44 @@ def audit_contract_revive(lineup: list[tuple[int, str]], models_dir: str) -> lis
     return issues
 
 
+def resolve_lineup_contracts(lineup: list[tuple[int, str]], owned: dict | None) -> list[dict]:
+    """本阵同时上阵的召唤师-契约兽配对；未提供拥有清单时为空。"""
+    if not isinstance(owned, dict) or not owned.get("available"):
+        return []
+    lineup_sids = {str(sid) for _, sid in lineup}
+    out: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for pair in owned.get("pairs") or []:
+        owner, contract = str(pair.get("owner")), str(pair.get("contract"))
+        key = (owner, contract)
+        if owner in lineup_sids and contract in lineup_sids and key not in seen:
+            seen.add(key)
+            out.append({"owner": owner, "contract": contract})
+    return out
+
+
+def apply_owned_contracts(stage: dict, contracts: list[dict]) -> dict:
+    """把本阵生效的契约关系写入关卡副本，让引擎给契约兽进场生命 ×1.3。"""
+    st = copy.deepcopy(stage)
+    if contracts:
+        existing = [x for x in (st.get("own_contracts") or []) if isinstance(x, dict)]
+        merged: list[dict] = []
+        seen: set[tuple[str, str]] = set()
+        for spec in existing + contracts:
+            key = (str(spec.get("owner")), str(spec.get("contract")))
+            if key[0] and key[1] and key not in seen:
+                seen.add(key)
+                merged.append({"owner": key[0], "contract": key[1]})
+        st["own_contracts"] = merged
+    return st
+
+
 def check_max_hp(stage: dict, own_obs: list[dict], enemy_obs: list[dict],
                  lineup: list[tuple[int, str]], panels: dict | None,
                  stargods: dict | None, effects: dict | None,
-                 rules: dict, rel_tol: float = 0.02) -> list[dict]:
-    st = copy.deepcopy(stage)
+                 rules: dict, rel_tol: float = 0.02,
+                 owned: dict | None = None) -> list[dict]:
+    st = apply_owned_contracts(stage, resolve_lineup_contracts(lineup, owned))
     if panels:
         st["own_panel"] = panels
     if stargods:
@@ -369,8 +405,9 @@ def compare_trace(real_actions: list[dict], sim_trace: list[dict]) -> dict:
 
 
 def simulate_seed(stage: dict, lineup, panels, stargods, effects, rules,
-                  seed: int, max_rounds: int, policy: str) -> tuple[dict, list[dict]]:
-    st = copy.deepcopy(stage)
+                  seed: int, max_rounds: int, policy: str,
+                  owned: dict | None = None) -> tuple[dict, list[dict]]:
+    st = apply_owned_contracts(stage, resolve_lineup_contracts(lineup, owned))
     if panels:
         st["own_panel"] = panels
     if stargods:
@@ -419,6 +456,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--panel-file", help="己方实际面板 JSON")
     ap.add_argument("--stargod-file", help="己方星神槽位 JSON")
     ap.add_argument("--effects-file", help="己方非战斗外效果 JSON")
+    ap.add_argument("--owned-file", help="己方拥有清单 aoqi-owned.json（用于识别本阵契约兽进场生命 ×1.3；省略时按 --own-file 同目录自动查找）")
     ap.add_argument("--seeds", default="1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16",
                     help="待搜索/回放验证的 seed 列表")
     ap.add_argument("--max-rounds", type=int, default=30)
@@ -445,6 +483,10 @@ def main(argv=None) -> int:
         panels = load_json(args.panel_file) if args.panel_file else {}
         stargods = load_json(args.stargod_file) if args.stargod_file else {}
         effects = load_json(args.effects_file) if args.effects_file else {}
+        owned_path = args.owned_file or find_owned_file(args.own_file)
+        if args.owned_file and not os.path.isfile(args.owned_file):
+            raise ValueError(f"找不到拥有清单：{args.owned_file}")
+        owned = load_owned_contracts(owned_path) if owned_path else {}
         rules = load_rules()
     except Exception as exc:
         print(f"回放门禁输入错误：{type(exc).__name__}: {exc}", file=sys.stderr)
@@ -453,9 +495,10 @@ def main(argv=None) -> int:
     actual_winner = "A" if str(br.get("win")) in ("0", "A", "a") or br.get("win") == 0 else "B"
     vig_mismatch, vig_warnings = check_initial_vigour(stage, own_obs, enemy_obs, lineup)
     contract_issues = audit_contract_revive(lineup, models_dir)
+    active_contracts = resolve_lineup_contracts(lineup, owned)
     hp_mismatch = check_max_hp(
         stage, own_obs, enemy_obs, lineup, panels, stargods, effects, rules,
-        rel_tol=float(args.max_hp_rel_tol))
+        rel_tol=float(args.max_hp_rel_tol), owned=owned)
     seeds: list[int] = []
     for part in str(args.seeds).split(","):
         if part.strip():
@@ -467,7 +510,8 @@ def main(argv=None) -> int:
     for seed in seeds:
         res, trace = simulate_seed(
             stage, lineup, panels, stargods, effects, rules,
-            seed=seed, max_rounds=int(args.max_rounds), policy=args.policy)
+            seed=seed, max_rounds=int(args.max_rounds), policy=args.policy,
+            owned=owned)
         trace_cmp = compare_trace(real_actions, trace)
         outcome_ok = res.get("winner") == actual_winner
         seed_rows.append({
@@ -490,6 +534,10 @@ def main(argv=None) -> int:
             "initialVigour": {"ok": not vig_mismatch, "mismatches": vig_mismatch,
                               "warnings": vig_warnings},
             "contractRevive": {"ok": not contract_issues, "issues": contract_issues},
+            "contracts": {
+                "ok": True, "ownedFile": owned_path, "available": bool(owned.get("available")),
+                "active": active_contracts,
+            },
             "maxHp": {"ok": not hp_mismatch, "mismatches": hp_mismatch,
                       "relTol": float(args.max_hp_rel_tol)},
             "outcomeReplay": {
@@ -510,6 +558,7 @@ def main(argv=None) -> int:
             "ok": ok, "battleId": br.get("bi"), "stage": stage_id,
             "initialVigourMismatches": len(vig_mismatch),
             "contractIssues": len(contract_issues),
+            "activeContracts": active_contracts,
             "maxHpMismatches": len(hp_mismatch),
             "actualWinner": actual_winner, "matchedSeeds": matched_seeds,
             "out": os.path.abspath(out_path) if out_path else None,

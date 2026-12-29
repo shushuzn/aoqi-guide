@@ -54,6 +54,7 @@ COMMANDS = {
     "fight": CMD_FIGHT,
     "restart": CMD_RESTART,
     "prepare": None,
+    "calibrate": None,
 }
 ACTIVITY_POLICY = {
     "dailyWins": DAILY_WINS,
@@ -395,6 +396,27 @@ def grid_to_ps_index(cell: int) -> int:
     return c
 
 
+def enemy_slots_from_team_config(team: dict[str, Any]) -> list[dict[str, Any]]:
+    """官方 ConfigureFormationDefines.ps → 敌方格位（槽位下标即行优先 cell，不转置）。"""
+    pets = {int(p["id"]): p for p in (team.get("pets") or [])
+            if isinstance(p, dict) and p.get("id") is not None}
+    slots = str(team.get("ps") or "").split("#")
+    out: list[dict[str, Any]] = []
+    for cell, raw in enumerate(slots):
+        token = str(raw).strip()
+        if token in ("", "-1", "0"):
+            continue
+        pet = pets.get(int(token))
+        if pet is None:
+            raise ValueError(f"ps 第 {cell} 槽引用不存在的宠物 id={token}")
+        out.append({
+            "cell": cell, "petId": int(token),
+            "raceId": int(pet["r"]) if pet.get("r") is not None else None,
+            "name": str(pet.get("n") or ""),
+        })
+    return out
+
+
 def lineup_to_ps(lineup: list, pet_by_sid: dict[str, dict]) -> dict[str, Any]:
     """把 [[cell, sid], ...] 转成游戏 9 槽 ps 串与逐槽实例 id 信息。"""
     slots = ["0"] * 9
@@ -494,6 +516,58 @@ def _run_json_command(cmd: list[str], out_path: str, timeout: int) -> dict[str, 
     return payload if isinstance(payload, dict) else {"__error": "输出 JSON 不是对象"}
 
 
+def resolve_sim_profile(args) -> dict[str, Any]:
+    """定位账号养成档案（星神/星轨/元魂/效果/面板），并检查是否落后于拥有清单。"""
+    profile_dir = args.sim_profile_dir or os.path.join(
+        os.path.dirname(os.path.abspath(args.panel_file)), "aoqi-sim-profile")
+    names = {
+        "stargods": "stargods.json",
+        "astrolabe": "astrolabe.json",
+        "yuanhun": "yuanhun.json",
+        "effects": "effects.json",
+        "panels": "panels.json",
+        "meta": "meta.json",
+    }
+    files = {k: os.path.join(profile_dir, fn) for k, fn in names.items()}
+    present = {k: os.path.isfile(path) for k, path in files.items()}
+    warnings: list[str] = []
+    owned_mtime = os.path.getmtime(args.owned_file) if os.path.isfile(args.owned_file) else None
+    meta_mtime = os.path.getmtime(files["meta"]) if present["meta"] else None
+    summary_mtime = max([os.path.getmtime(files[k]) for k in ("stargods", "astrolabe", "yuanhun", "effects", "panels")
+                         if present[k]] or [0.0])
+    stale = False
+    if (owned_mtime is not None and summary_mtime > 0 and owned_mtime > summary_mtime + 1.0) or (
+            owned_mtime is not None and meta_mtime is not None and owned_mtime > meta_mtime + 1.0):
+        stale = True
+        warnings.append("养成档案早于拥有清单（可能有新获得精灵未进档案），建议先刷新 scripts/aoqi-sim-profile.py")
+    if not any(present[k] for k in ("stargods", "astrolabe", "yuanhun", "effects")):
+        warnings.append(f"未找到账号养成档案：{profile_dir}（求解/确认将退回图鉴面板与模型默认值）")
+    missing_pool: list[str] = []
+    if present["panels"]:
+        try:
+            profile_panels = json.load(open(files["panels"], encoding="utf-8"))
+            if isinstance(profile_panels, dict):
+                pool = load_pool_sids(args.own_file)
+                missing_pool = [sid for sid in pool if sid not in profile_panels]
+        except Exception as exc:
+            warnings.append(f"读取成长档案 panels.json 失败：{type(exc).__name__}: {exc}")
+    if missing_pool:
+        stale = True
+        shown = ", ".join(missing_pool[:8])
+        more = "" if len(missing_pool) <= 8 else f" 等 {len(missing_pool)} 只"
+        warnings.append(f"养成档案缺少候选池精灵的实际面板：{shown}{more}；这些精灵会退回图鉴基础值")
+    return {
+        "dir": profile_dir,
+        "files": files,
+        "present": present,
+        "stale": stale,
+        "warnings": warnings,
+        "ownedMtime": owned_mtime,
+        "metaMtime": meta_mtime,
+        "missingInPanels": missing_pool,
+    }
+
+
 def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None:
     """本地只读预检：普通阵 vs 契约配对求解比较 → confirm → 写阵 ps 预览与下一步命令。"""
     t0 = time.time()
@@ -535,6 +609,12 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     if not owned_info.get("available"):
         raise RuntimeError(f"无法读取账号拥有清单：{args.owned_file}")
     pool = load_pool_sids(args.own_file)
+    profile = resolve_sim_profile(args)
+    profile_flags: list[str] = []
+    for key, flag in (("stargods", "--stargod-file"), ("astrolabe", "--astrolabe-file"),
+                      ("yuanhun", "--yuanhun-file"), ("effects", "--effects-file")):
+        if profile["present"].get(key):
+            profile_flags += [flag, profile["files"][key]]
     models_dir = os.path.join(REPO, "sim", "models")
     pairs = valid_summon_pairs(owned_info, pool, models_dir)
     work_dir = tempfile.mkdtemp(prefix="aoqi-lingchuwen-prepare-")
@@ -543,7 +623,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "--own-file", args.own_file, "--panel-file", args.panel_file,
         "--owned-file", args.owned_file, "--pool-top", str(int(args.pool_top)),
         "--restarts", str(int(args.restarts)), "--slots", str(stage_slots), "--quiet",
-    ]
+    ] + profile_flags
     if args.stage_file:
         base_cmd += ["--stage-file", stage_file]
     else:
@@ -606,6 +686,14 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
                               "ownerPower": p.get("ownerPower"), "contractPower": p.get("contractPower")}
                              for p in pairs],
         "comparison": comparison,
+        "simProfile": {
+            "dir": profile["dir"],
+            "present": profile["present"],
+            "stale": profile["stale"],
+            "warnings": profile["warnings"],
+            "missingInPanels": profile["missingInPanels"][:20],
+            "passedArgs": profile_flags,
+        },
         "workDir": work_dir,
     }
     result["prepare"] = prepare
@@ -634,7 +722,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "--own-file", args.own_file, "--panel-file", args.panel_file,
         "--owned-file", args.owned_file, "--lineup-file", lineup_path,
         "--out", confirm_out, "--quiet",
-    ]
+    ] + profile_flags
     if args.stage_file:
         confirm_cmd += ["--stage-file", stage_file]
     else:
@@ -677,19 +765,206 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "confirmed": True,
         "ps": formation["ps"],
         "comparisonSummary": prepare["comparisonSummary"],
+        "simProfileStale": profile["stale"],
+        "simProfileWarnings": profile["warnings"],
     }
     timings["prepareSec"] = round(time.time() - t0, 2)
 
 
+def load_fallback_module():
+    path = os.path.join(HERE, "aoqi-newbietraining-fallback.py")
+    spec = importlib.util.spec_from_file_location("newbietraining_fallback_lcw", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def enemy_units_for_calibration(stage: dict[str, Any], log_obs: dict[str, Any], models_dir: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """把日志敌方观测映射到关卡已有条目（按 raceId/cell），避免同名模型产生重复格位。"""
+    fb = load_fallback_module()
+    try:
+        resolved, _ = fb.enemy_units_from_log_observations(log_obs)
+    except Exception:
+        resolved = []
+    resolved_by_obs: dict[tuple[Any, Any], dict[str, Any]] = {}
+    for u in resolved or []:
+        if not isinstance(u, dict):
+            continue
+        key = (u.get("cell"), str(u.get("raceId")) if u.get("raceId") is not None else None)
+        resolved_by_obs.setdefault(key, u)
+    entries = [e for e in (stage.get("enemy") or []) if isinstance(e, dict)]
+    out: list[dict[str, Any]] = []
+    missing: list[str] = []
+    seen: set[tuple[int, str]] = set()
+    for obs in log_obs.get("units") or []:
+        if not isinstance(obs, dict) or obs.get("cell") is None:
+            continue
+        cell = int(obs["cell"])
+        race = str(obs.get("raceId")) if obs.get("raceId") is not None else ""
+        match = [e for e in entries if str(e.get("raceId") or "") == race and race]
+        exact = [e for e in match if int(e.get("cell", -1)) == cell]
+        entry = (exact or match or [e for e in entries if int(e.get("cell", -1)) == cell])[0] if entries else None
+        sid = str(entry.get("sid")) if entry and entry.get("sid") else None
+        if not sid or not os.path.isfile(os.path.join(models_dir, f"{sid}.json")):
+            fallback = resolved_by_obs.get((cell, race)) or resolved_by_obs.get((cell, None))
+            if fallback and fallback.get("sid") and os.path.isfile(os.path.join(models_dir, f"{fallback['sid']}.json")):
+                sid = str(fallback["sid"])
+        if not sid:
+            missing.append(f"cell={cell} raceId={race} name={obs.get('name')!r}")
+            continue
+        key = (cell, sid)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "slot": cell + 1, "cell": cell,
+            "raceId": obs.get("raceId") if obs.get("raceId") is not None else (entry or {}).get("raceId"),
+            "sid": sid, "name": str(obs.get("name") or ""), "attr": "",
+            "job": None, "pos": None, "modelExists": True, "source": "server_br+stage",
+        })
+    return out, missing
+
+
+def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> None:
+    """本地只读校准：从 fight 输出的 writeResponse.br 反推敌方面板/初始气势并生成本地关卡副本。"""
+    t0 = time.time()
+    stage = normalize_stage(args.stage)
+    if stage is None:
+        raise RuntimeError("--op calibrate 需要 --stage 1..15")
+    if not args.fight_file:
+        raise RuntimeError("--op calibrate 需要 --fight-file（--op fight 的输出 JSON）")
+    if not os.path.isfile(args.fight_file):
+        raise RuntimeError(f"找不到战斗输出：{args.fight_file}")
+    stage_name = f"wen{stage}"
+    stage_file = args.stage_file or os.path.join(REPO, "sim", "stages", f"{stage_name}.json")
+    if not os.path.isfile(stage_file):
+        raise RuntimeError(f"找不到关卡文件：{stage_file}")
+    base = json.load(open(stage_file, encoding="utf-8"))
+    fight_doc = json.load(open(args.fight_file, encoding="utf-8"))
+    fb = load_fallback_module()
+    br = fb.extract_raw_br(fight_doc)
+    if not isinstance(br, dict):
+        raise RuntimeError("战斗输出缺少 writeResponse.br，无法校准")
+    enemy_obs = fb.extract_enemy_observations(br)
+    own_obs = fb.extract_own_observations(br)
+    if not enemy_obs.get("found"):
+        raise RuntimeError("服务端战报中没有敌方观测数据")
+    models_dir = os.path.join(REPO, "sim", "models")
+    units, missing = enemy_units_for_calibration(base, enemy_obs, models_dir)
+
+    base_for_fallback = json.loads(json.dumps(base, ensure_ascii=False))
+    fb_rule = base_for_fallback.setdefault("rule", {})
+    fb_rule.pop("cycle_first_side", None)
+    fb_rule["turn_mode"] = "all"
+    calibrated, d1 = fb.calibrate_existing_stage(
+        base_for_fallback, units, enemy_obs, own_obs=own_obs, log_br=br)
+    rule = calibrated.setdefault("rule", {})
+    rule["turn_mode"] = "cycle"
+    rule["cycle_first_side"] = "B"
+    d1 = list(d1 or []) + [
+        {"sid": None, "field": "rule.turn_mode", "before": None, "after": "cycle",
+         "source": "服务端主行动顺序：B 先手、每大回合双方各 1 次主行动（站位顺序轮转）"},
+        {"sid": None, "field": "rule.cycle_first_side", "before": None, "after": "B",
+         "source": "服务端首条主行动来自敌方 B 方 cell0"},
+    ]
+    calibrated, d2 = fb.align_enemy_panel_life_with_battle_start(
+        calibrated, enemy_obs, units)
+    panel_file = args.panel_file if args.panel_file and os.path.isfile(args.panel_file) else None
+    if panel_file:
+        calibrated, d3 = fb.infer_enemy_build_from_battle_log(
+            calibrated, enemy_obs, own_obs, br, own_panel_file=panel_file,
+            allow_single_sample=True)
+    else:
+        d3 = []
+    calibrated["calibratedFrom"] = {
+        "fightFile": os.path.abspath(args.fight_file),
+        "stageFile": os.path.abspath(stage_file),
+        "battleId": enemy_obs.get("battleId"),
+        "serverWin": br.get("win"),
+        "note": "账号私有校准副本，禁止提交到公开仓库",
+    }
+    calibrated_out = args.calibrated_out or os.path.join(
+        tempfile.gettempdir(), f"aoqi-lingchuwen-stage{stage}-calibrated.json")
+    wu = load_write_utils()
+    calibrated_out = wu.assert_outside_repo(calibrated_out, label="校准关卡", repo_root=REPO)
+    wu.atomic_write_json(calibrated_out, calibrated, indent=2)
+
+    state_file_out = ""
+    raw_state = fight_doc.get("stateAfter") or fight_doc.get("stateBefore") if isinstance(fight_doc, dict) else None
+    if isinstance(raw_state, dict) and "passed" in raw_state:
+        state_file_out = wu.assert_outside_repo(
+            os.path.splitext(calibrated_out)[0] + ".state.json", label="状态文件", repo_root=REPO)
+        wu.atomic_write_json(state_file_out, raw_state, indent=2)
+
+    inference = calibrated.get("enemy_inference") or {}
+    inference_summary = {}
+    for sid, info in (inference.get("units") or {}).items():
+        fields = info.get("fields") or {}
+        inference_summary[sid] = {
+            "status": info.get("status"),
+            "fields": {k: {"value": v.get("value"), "samples": v.get("samples"),
+                           "method": v.get("method"), "adopted": v.get("adopted")}
+                       for k, v in fields.items() if isinstance(v, dict)},
+        }
+    enemy_summary = [{"cell": int(e["cell"]), "sid": str(e["sid"]),
+                      "raceId": e.get("raceId"), "panelLife": (calibrated.get("enemy_panel") or {}).get(str(e["sid"]), {}).get("life")}
+                     for e in calibrated.get("enemy") or [] if isinstance(e, dict)]
+    diffs = list(d1 or []) + list(d2 or []) + list(d3 or [])
+    state_arg = f" --state-file {shlex.quote(state_file_out)}" if state_file_out else ""
+    cal_q = shlex.quote(calibrated_out)
+    result["stage"] = stage
+    result["teamId"] = NORMAL_STAGE_TEAMS[stage - 1]
+    result["calibrate"] = {
+        "stageFile": os.path.abspath(stage_file),
+        "fightFile": os.path.abspath(args.fight_file),
+        "calibratedStageFile": calibrated_out,
+        "stateFile": state_file_out or None,
+        "battleId": enemy_obs.get("battleId"),
+        "serverWin": br.get("win"),
+        "enemyCount": len(enemy_summary),
+        "enemy": enemy_summary,
+        "missingEnemyUnits": missing,
+        "enemyInference": inference_summary,
+        "diffs": diffs,
+    }
+    result["ok"] = True
+    result["summary"] = {
+        "stage": stage,
+        "battleId": enemy_obs.get("battleId"),
+        "enemyCount": len(enemy_summary),
+        "missingEnemyUnits": len(missing),
+        "diffCount": len(diffs),
+        "calibratedStageFile": calibrated_out,
+        "stateFile": state_file_out or None,
+    }
+    result["nextSteps"] = {
+        "replayGate": (
+            f"python3 sim/replay_gate.py --battle-log {shlex.quote(os.path.abspath(args.fight_file))}"
+            f" --stage-file {cal_q} --panel-file {shlex.quote(args.panel_file)}"
+            f" --owned-file {shlex.quote(args.owned_file)} --out /tmp/aoqi-replay-gate.json"
+        ),
+        "preparePreview": (
+            f"python3 scripts/aoqi-lingchuwen.py --op prepare --stage {stage}{state_arg}"
+            f" --stage-file {cal_q} --own-file {shlex.quote(args.own_file)}"
+            f" --panel-file {shlex.quote(args.panel_file)} --owned-file {shlex.quote(args.owned_file)}"
+            f" --out /tmp/aoqi-lingchuwen-prepare.json"
+        ),
+    }
+    timings["calibrateSec"] = round(time.time() - t0, 2)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="全民挑战·温（lingchuwen，5955）标准接口包装")
-    ap.add_argument("--op", choices=["info", "fight", "restart", "prepare"], default="info",
-                    help="操作：info 只读状态（默认）/ fight 挑战普通阵 / restart 重置最近通关普通阵 / prepare 本地求解确认与阵型预览")
+    ap.add_argument("--op", choices=["info", "fight", "restart", "prepare", "calibrate"], default="info",
+                    help="操作：info 只读状态（默认）/ fight 挑战普通阵 / restart 重置最近通关普通阵 / prepare 本地求解确认与阵型预览 / calibrate 用战报校准本地关卡")
+    ap.add_argument("--fight-file", default="", help="calibrate 必填：--op fight 的输出 JSON（含 writeResponse.br）")
+    ap.add_argument("--calibrated-out", default="", help="calibrate 输出校准关卡路径（默认 /tmp/aoqi-lingchuwen-stageN-calibrated.json，必须放仓库外）")
     ap.add_argument("--stage", type=int, default=None, help="普通挑战第 1..15 阵（fight/restart/prepare 必填）")
     ap.add_argument("--stage-file", default="", help="prepare 可选：仓库外关卡 JSON 覆盖 sim/stages/wenN.json")
     ap.add_argument("--own-file", default=DEFAULT_OWN_FILE, help="prepare 候选池 JSON（默认 ../aoqi-own-pool.json）")
     ap.add_argument("--panel-file", default=DEFAULT_PANEL_FILE, help="prepare 实际面板 JSON（默认 ../aoqi-own-panels.json）")
     ap.add_argument("--owned-file", default=DEFAULT_OWNED_FILE, help="prepare 拥有清单 aoqi-owned.json")
+    ap.add_argument("--sim-profile-dir", default="", help="账号养成档案目录（默认取 panel-file 同目录下的 aoqi-sim-profile）")
     ap.add_argument("--pool-top", type=int, default=20, help="prepare 求解候选池按战力预筛前 N 只（默认 20）")
     ap.add_argument("--restarts", type=int, default=8, help="prepare 传给 solve.py 的重启次数（默认 8）")
     ap.add_argument("--solve-timeout", type=int, default=180, help="prepare 单次求解/确认子进程超时秒数（默认 180）")
@@ -712,8 +987,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.apply and args.op == "info":
         print("提示：--op info 是只读查询，不需要 --apply。", file=sys.stderr)
         args.apply = False
-    if args.apply and args.op == "prepare":
-        print("错误：--op prepare 是只读本地预检，不支持 --apply", file=sys.stderr)
+    if args.apply and args.op in ("prepare", "calibrate"):
+        print(f"错误：--op {args.op} 是只读本地流程，不支持 --apply", file=sys.stderr)
         return 2
     if args.apply and not str(args.user_said or "").strip():
         print("错误：--apply 必须提供用户明确指令原话 --user-said", file=sys.stderr)
@@ -765,6 +1040,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.op == "prepare":
             run_prepare(args, result, timings)
             result["ok"] = bool(result.get("ok"))
+        elif args.op == "calibrate":
+            run_calibrate(args, result, timings)
+            result["ok"] = bool(result.get("ok"))
         elif args.offline:
             if not args.state_file:
                 result["errors"].append("--offline 需要 --state-file")
@@ -797,7 +1075,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError(f"读取活动状态失败：{raw_state!r}")
             state = parse_info_response(raw_state.get("response"), raw_state.get("gold"))
 
-        if args.op != "prepare":
+        if args.op not in ("prepare", "calibrate"):
             result["stateBefore"] = state
             stage = normalize_stage(args.stage)
             plan = build_plan(args.op, state, stage)
@@ -898,6 +1176,14 @@ def main(argv: list[str] | None = None) -> int:
                       f"选中 {cs.get('chosenMode')}")
         for err in result.get("errors") or []:
             print(f"错误：{err}", file=sys.stderr)
+    elif args.op == "calibrate":
+        if result.get("ok"):
+            s = result.get("summary") or {}
+            print(f"全民挑战·温 第 {s.get('stage')} 阵战报校准：敌方 {s.get('enemyCount')} 只，"
+                  f"缺失 {s.get('missingEnemyUnits')} 只，差异 {s.get('diffCount')} 项")
+            print(f"校准关卡：{s.get('calibratedStageFile')}")
+        for err in result.get("errors") or []:
+            print(f"错误：{err}", file=sys.stderr)
     elif result.get("blocked"):
         print(describe_plan(result["plan"], args.op))
     elif args.apply:
@@ -908,7 +1194,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("预览：" + describe_plan(result["plan"], args.op))
         print("需 --apply --user-said 才会发送写请求")
-    if args.op != "prepare" and result.get("errors") and not (args.apply and result.get("ok")):
+    if args.op not in ("prepare", "calibrate") and result.get("errors") and not (args.apply and result.get("ok")):
         for err in result.get("errors") or []:
             print(f"错误：{err}", file=sys.stderr)
     print(f"结果：{out_path}")

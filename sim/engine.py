@@ -2260,7 +2260,7 @@ class Battle:
         标准被动/原文含「大回合开始时（自身）恢复满气势（第 1 大回合除外）」的精灵，
         从第 2 大回合起即使首次主行动也按满气势超杀。
         """
-        need = 150 if "神攻" in u.role else 100
+        need = 100  # 超杀统一 100 气势；神攻 150 是气势上限，不是超杀门槛
         if self.round >= 2 and u.round_start_full_vigour:
             return "super"
         if u.flags.get("初始气势") is not None:
