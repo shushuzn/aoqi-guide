@@ -59,7 +59,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_pet_move.py` | 仓库取回背包、满包阻断与写后回读 |
 | `tests/test_aoqi_pet_organize.py` | 按时代整理背包/仓库 |
 | `tests/test_aoqi_preclaim_refresh.py` | 领取前拥有精灵刷新与缓存保留 |
-| `tests/test_aoqi_write_utils.py` | 账号写操作公共工具：原子文本/JSON 写入、Python/JS 写响应分类口径、刷新状态与严格退出码 |
+| `tests/test_aoqi_write_utils.py` | 账号写操作公共工具：原子文本/JSON 写入、Python/JS 写响应分类口径、刷新状态与严格退出码、不确定写两态统计/告警、共享仓库外路径校验 |
 | `tests/test_aoqi_reback_exchange_apply.py` | 回归兑换+进化写包装与门禁 |
 | `tests/test_aoqi_reback_exchange_plan.py` | 回归兑换只读可行组合规划 |
 | `tests/test_aoqi_refresh.py` | 按需刷新缓存域与新鲜度判断 |
@@ -103,5 +103,6 @@ python3 tests/test_sim_models_a.py
 | --- | --- |
 | `tests/test_check_repo_hygiene.py` | 仓库卫生、Markdown 链接（含跨行/未闭合）/锚点/模板/体积/长行/重复体检（含未跟踪未忽略文件）、文档与测试索引、过程套话与项目管理门禁 |
 | `tests/test_export_modeled.py` | 已建模 id 收集、`modeled-sids.json` 导出与 `--check` 一致校验 |
+| `tests/test_archive_scripts.py` | 图鉴/头像/H5 归档脚本离线重建、缺失缓存退出码、原子写失败清理与结果结构 |
 | `tests/test_fetch_h5_evo_config.py` | 官方进化配置解析、aqz 字典读取与离线生成 CLI |
 

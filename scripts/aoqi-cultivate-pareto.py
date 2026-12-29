@@ -1064,7 +1064,7 @@ def analyze(state: dict, era_priority: str = "latest", graph: dict | None = None
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="基于账号培养状态计算精灵培养的帕累托前沿")
     ap.add_argument("--state", default=DEFAULT_STATE, help=f"培养状态 JSON 路径（默认 {DEFAULT_STATE}）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
     ap.add_argument("--era-priority", choices=("latest", "all"), default="latest",
                     help="范围：latest=按官方进化链只保留每条链的已拥有最终形态（默认，已有后代则排除前位，并行分支保留），all=全时代全部纳入")
     ap.add_argument("--instance-policy", choices=("best", "all"), default="best",
@@ -1087,7 +1087,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     result = analyze(state, era_priority=args.era_priority,
                      instance_policy=args.instance_policy)
-    out_path = os.path.abspath(args.out)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
     rec = result.get("recommendation")

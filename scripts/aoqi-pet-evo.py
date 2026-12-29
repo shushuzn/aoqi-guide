@@ -460,6 +460,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     if args.apply and not str(args.user_said or "").strip():
         raise SystemExit("--apply 必须提供用户明确指令原话 --user-said")
     api = load_module("aoqi_api_for_pet_evo", "aoqi-api.py")
@@ -620,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     result["elapsedSec"] = round((dt.datetime.now(dt.timezone.utc) - started).total_seconds(), 2)
     timings["totalSec"] = result["elapsedSec"]
     result["timings"] = timings
-    write_json(args.out, result)
+    write_json(out_path, result)
     if result.get("ok"):
         p = result.get("plan") or {}
         if result.get("alreadyEvolved") and not p:
@@ -638,7 +643,7 @@ def main(argv: list[str] | None = None) -> int:
     if result.get("warnings"):
         print("警告：" + "；".join(str(w) for w in result["warnings"]), file=sys.stderr)
     timing_text = " ".join(f"{k}={v}s" for k, v in timings.items())
-    print(f"已写入 {os.path.abspath(args.out)}（{timing_text}）", file=sys.stderr)
+    print(f"已写入 {out_path}（{timing_text}）", file=sys.stderr)
     return result_exit_code(result, bool(args.strict_refresh))
 
 

@@ -3863,13 +3863,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--yp-preview-target", action="append", default=[], help="强化商品目标：index:petId，可重复（组合43多次兑换按目标顺序分配元魂槽）")
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻领取请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
     ap.add_argument("--owned-out", help="预览标注/领取前刷新所使用的拥有精灵缓存路径（默认仓库上级 aoqi-owned.json）")
     args = ap.parse_args(argv)
 
-    out_path = os.path.abspath(args.out)
-    if os.path.commonpath([REPO, out_path]) == REPO:
-        print("提示：输出在仓库目录内，请确认该文件已被 .gitignore 忽略，禁止提交账号数据。", file=sys.stderr)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     activities = parse_activities(args.activities)
     select = build_select_config(
         args.select_task, args.select_index, args.select_choice,

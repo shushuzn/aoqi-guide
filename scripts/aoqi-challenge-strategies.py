@@ -59,10 +59,10 @@ def read_json(path: str) -> Any:
 
 
 def assert_outside_repo(path: str) -> str:
-    target = os.path.abspath(path)
-    if os.path.commonpath([REPO, target]) == REPO:
-        raise ValueError(f"输出必须位于仓库外，避免提交账号/攻略运行数据：{path}")
-    return target
+    try:
+        return WRITE_UTILS.assert_outside_repo(path, label="输出", repo_root=REPO)
+    except ValueError as exc:
+        raise ValueError(f"输出必须位于仓库外，避免提交账号/攻略运行数据：{path}") from exc
 
 
 def build_query_js(team_id: int, wait_ms: int = 8000) -> str:

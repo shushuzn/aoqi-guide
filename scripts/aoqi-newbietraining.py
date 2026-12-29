@@ -2183,7 +2183,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包毫秒数（默认 8000）")
     ap.add_argument("--fallback-mode", choices=["background", "sync", "none"], default="background",
                     help="直接挑战失败后的本地回退方式：background=异步启动后立即退出（默认），sync=阻塞等待，none=不启动")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
     args = ap.parse_args(argv)
 
     if args.apply and args.op in READ_ONLY_OPS:
@@ -2262,13 +2262,12 @@ def main(argv: list[str] | None = None) -> int:
     out_arg = args.out
     if args.op == "strategy" and out_arg == DEFAULT_OUT:
         out_arg = DEFAULT_STRATEGY_OUT
-    out_path = os.path.abspath(out_arg)
-    if args.battle_log_dir:
-        log_dir = os.path.abspath(args.battle_log_dir)
-        if os.path.commonpath([REPO, log_dir]) == REPO:
-            raise SystemExit("--battle-log-dir 必须位于仓库外，禁止把服务端战斗日志提交到仓库")
-    if os.path.commonpath([REPO, out_path]) == REPO:
-        print("提示：输出在仓库目录内，请确认该文件已被 .gitignore 忽略，禁止提交账号数据。", file=sys.stderr)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(out_arg, label="--out", repo_root=REPO)
+        if args.battle_log_dir:
+            WRITE_UTILS.assert_outside_repo(args.battle_log_dir, label="--battle-log-dir", repo_root=REPO)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     if args.op == "set-formation" and not args.apply:
         preview = {
             "ok": True,

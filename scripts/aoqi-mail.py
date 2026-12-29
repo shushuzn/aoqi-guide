@@ -542,7 +542,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包毫秒数（默认 8000）")
     ap.add_argument("--throttle-ms", type=int, default=1000, help="相邻写请求间隔毫秒数（默认 1000）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
     return ap
 
 
@@ -565,9 +565,10 @@ def main(argv: list[str] | None = None) -> int:
         print("提示：--op info 忽略 --mail-ids。", file=sys.stderr)
         mail_ids = None
 
-    out_path = os.path.realpath(os.path.abspath(args.out))
-    if out_path == REPO or out_path.startswith(REPO + os.sep):
-        print("错误：结果 JSON 必须写到仓库外", file=sys.stderr)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="结果 JSON", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
         return 2
 
     started = dt.datetime.now(dt.timezone.utc)

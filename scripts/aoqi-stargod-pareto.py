@@ -394,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="取红色星神候选池前 N 项（按 defineId 排序；省略为全部非限定普通红星）")
     ap.add_argument("--candidate-ids", default=None,
                     help="显式指定候选 defineId，逗号分隔（与 --candidate-count 互斥）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
     args = ap.parse_args(argv)
 
     if args.candidate_count is not None and args.candidate_ids:
@@ -407,7 +407,11 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
-    out_path = os.path.abspath(args.out)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
     rec = result.get("recommendation")

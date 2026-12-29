@@ -181,3 +181,45 @@ def result_exit_code(ok: bool, cache_stale: bool, strict_refresh: bool = False) 
     if strict_refresh and cache_stale:
         return 3
     return 0
+
+def summarize_write_counts(attempted: Any = 0, ok: Any = 0, ambiguous: Any = 0, confirmed: Any = 0) -> dict[str, int]:
+    """统一账号写统计字段，并把不确定写拆成回读已确认与仍待确认两部分。"""
+    def _n(value: Any) -> int:
+        try:
+            return max(0, int(value or 0))
+        except (TypeError, ValueError):
+            return 0
+    attempted_n, ok_n, ambiguous_n = _n(attempted), _n(ok), _n(ambiguous)
+    confirmed_n = min(ambiguous_n, _n(confirmed))
+    return {
+        "writeAttempted": attempted_n,
+        "writeOk": ok_n,
+        "ambiguousWrite": ambiguous_n,
+        "ambiguousConfirmedWrite": confirmed_n,
+        "ambiguousPendingWrite": ambiguous_n - confirmed_n,
+    }
+
+
+def write_uncertainty_warnings(counts: dict[str, Any], *, action: str = "请只读复核") -> list[str]:
+    """按汇总写统计生成区分「回读已确认」与「仍待复核」的告警列表。"""
+    confirmed = int(counts.get("ambiguousConfirmedWrite") or 0)
+    pending = int(counts.get("ambiguousPendingWrite") or 0)
+    warnings: list[str] = []
+    if confirmed > 0:
+        warnings.append(f"写响应不确定：{confirmed} 个写请求已通过回读确认成功")
+    if pending > 0:
+        warnings.append(f"写响应不确定：{pending} 个写请求未确认回包，{action}")
+    return warnings
+
+
+def assert_outside_repo(path: str, *, label: str = "输出文件", repo_root: str | None = None) -> str:
+    """校验输出路径不在仓库目录内（解析符号链接后按路径前缀判断），返回绝对路径。"""
+    repo = os.path.realpath(repo_root or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    target = os.path.realpath(os.path.abspath(os.path.expanduser(path)))
+    try:
+        inside = os.path.commonpath([repo, target]) == repo
+    except ValueError:
+        inside = False
+    if inside:
+        raise ValueError(f"{label}必须位于仓库外：{path}")
+    return target

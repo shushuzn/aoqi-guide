@@ -267,7 +267,7 @@ EXCHANGE_JS_TEMPLATE = r"""
 (async () => {
   const cfg = __CONFIG__;
   const A = window.AQLib;
-  const out = {ok: false, sent: false, precheckOk: false, errors: [], warnings: [], before: null, after: null, resp: null, payload: null, writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false, respError: null};
+  const out = {ok: false, sent: false, precheckOk: false, errors: [], warnings: [], before: null, after: null, resp: null, payload: null, writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false, respError: null, ambiguousConfirmedWrite: 0, verifiedByReadback: false};
   if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
   const SC = A.ServiceContainer;
   const pd = SC.getService('PetDataService');
@@ -662,7 +662,9 @@ __WRITE_RESP_CLASSIFIER__
   }
   out.ok = out.errors.length === 0;
   if (out.ambiguous && out.ok) {
-    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但兑换商店与背包/货币回读一致，已按回读确认并标记为需人工确认');
+    out.ambiguousConfirmedWrite = Number(out.ambiguousConfirmedWrite || 0) + 1;
+    out.verifiedByReadback = true;
+    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但兑换商店与背包/货币回读一致，已按回读确认成功');
   }
   return out;
 })()
@@ -717,7 +719,7 @@ EVOLVE_JS_TEMPLATE = r"""
 (async () => {
   const cfg = __CONFIG__;
   const A = window.AQLib;
-  const out = {ok: false, sent: false, resp: null, beforePets: [], afterPets: [], targetFound: false, predConsumed: false, errors: [], warnings: [], writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false, respError: null};
+  const out = {ok: false, sent: false, resp: null, beforePets: [], afterPets: [], targetFound: false, predConsumed: false, errors: [], warnings: [], writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false, respError: null, ambiguousConfirmedWrite: 0, verifiedByReadback: false};
   if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
   const SC = A.ServiceContainer;
   const pd = SC.getService('PetDataService');
@@ -792,7 +794,9 @@ __WRITE_RESP_CLASSIFIER__
   }
   out.ok = out.errors.length === 0;
   if (out.ambiguous && out.ok) {
-    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但目标精灵与前置实例回读一致，已按回读确认并标记为需人工确认');
+    out.ambiguousConfirmedWrite = Number(out.ambiguousConfirmedWrite || 0) + 1;
+    out.verifiedByReadback = true;
+    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但目标精灵与前置实例回读一致，已按回读确认成功');
   }
   return out;
 })()
@@ -1467,19 +1471,28 @@ def main(argv: list[str] | None = None) -> int:
         o["writeAttempted"] = int(ex.get("writeAttempted") or 0) + int(ev.get("writeAttempted") or 0)
         o["writeOk"] = int(ex.get("writeOk") or 0) + int(ev.get("writeOk") or 0)
         o["ambiguousWrite"] = int(ex.get("ambiguousWrite") or 0) + int(ev.get("ambiguousWrite") or 0)
+        o["ambiguousConfirmedWrite"] = int(ex.get("ambiguousConfirmedWrite") or 0) + int(ev.get("ambiguousConfirmedWrite") or 0)
+        o["verifiedByReadback"] = bool(o["ambiguousWrite"] > 0 and o["ambiguousConfirmedWrite"] == o["ambiguousWrite"])
         o["ambiguous"] = bool(ex.get("ambiguous") or ev.get("ambiguous"))
     write_attempted = sum(int(o.get("writeAttempted") or 0) for o in outcomes)
     write_ok = sum(int(o.get("writeOk") or 0) for o in outcomes)
     write_ambiguous = sum(int(o.get("ambiguousWrite") or 0) for o in outcomes)
-    result["writeAttempted"] = write_attempted
-    result["writeOk"] = write_ok
-    result["ambiguousWrite"] = write_ambiguous
+    write_confirmed = sum(int(o.get("ambiguousConfirmedWrite") or 0) for o in outcomes)
+    write_counts = WRITE_UTILS.summarize_write_counts(
+        write_attempted, write_ok, write_ambiguous, write_confirmed)
+    result["writeAttempted"] = write_counts["writeAttempted"]
+    result["writeOk"] = write_counts["writeOk"]
+    result["ambiguousWrite"] = write_counts["ambiguousWrite"]
+    result["ambiguousConfirmedWrite"] = write_counts["ambiguousConfirmedWrite"]
+    result["ambiguousPendingWrite"] = write_counts["ambiguousPendingWrite"]
+    result["verifiedByReadback"] = bool(write_ambiguous > 0 and write_confirmed == write_ambiguous)
     result["writeUncertain"] = write_ambiguous > 0
     result["ok"] = final_status
     refresh_fields = attach_refresh_status(result, bool(args.apply), bool(args.strict_refresh))
+    for msg in WRITE_UTILS.write_uncertainty_warnings(write_counts):
+        if msg not in result["warnings"]:
+            result["warnings"].append(msg)
     if write_ambiguous > 0:
-        msg = f"写响应不确定：{write_ambiguous} 个写请求未确认回包，已按写后回读结果判定，请保留复核记录"
-        result["warnings"].append(msg)
         refresh_fields["warnings"] = result["warnings"]
     result["elapsedSec"] = round(time.time() - started, 1)
     WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
@@ -1497,6 +1510,9 @@ def main(argv: list[str] | None = None) -> int:
         "writeAttempted": write_attempted,
         "writeOk": write_ok,
         "ambiguousWrite": write_ambiguous,
+        "ambiguousConfirmedWrite": write_counts["ambiguousConfirmedWrite"],
+        "ambiguousPendingWrite": write_counts["ambiguousPendingWrite"],
+        "verifiedByReadback": bool(result.get("verifiedByReadback")),
         "outcomes": [
             {"index": o["index"], "name": o.get("name"), "verified": o.get("verified"),
              "errors": o.get("errors"),
@@ -1505,6 +1521,8 @@ def main(argv: list[str] | None = None) -> int:
              "writeAttempted": int(o.get("writeAttempted") or 0),
              "writeOk": int(o.get("writeOk") or 0),
              "ambiguousWrite": int(o.get("ambiguousWrite") or 0),
+             "ambiguousConfirmedWrite": int(o.get("ambiguousConfirmedWrite") or 0),
+             "verifiedByReadback": bool(o.get("verifiedByReadback")),
              "ambiguous": bool(o.get("ambiguous"))} for o in outcomes
         ],
         "errors": list(plan.get("errors") or []) + ([result.get("applyError")] if result.get("applyError") else []),

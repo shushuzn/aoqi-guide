@@ -4218,6 +4218,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return EXIT_ERROR
     if args.op != "exp-convert" and args.pet is None:
         parser.error("--pet 必填（仅 --op exp-convert 可省略）")
     if args.op == "stargod" and args.slot is None:
@@ -4288,12 +4293,16 @@ def main(argv: list[str] | None = None) -> int:
                                     "after": None, "delta": None,
                                     "errors": [f"{type(exc).__name__}: {exc}"]})
 
+    write_failed = False
     try:
-        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-        WRITE_UTILS.atomic_write_json(args.out, result, indent=2)
+        os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+        WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
     except OSError as exc:
         print(f"写结果失败：{exc}", file=sys.stderr)
+        write_failed = True
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if write_failed:
+        return EXIT_ERROR
     if result.get("ok"):
         return EXIT_OK
     return EXIT_BLOCKED if result.get("plan") is not None or result.get("applied") else EXIT_ERROR

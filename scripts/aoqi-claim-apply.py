@@ -875,14 +875,25 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         result["ok"] = bool(not plan.get("errors") and plan.get("claimCount") is not None)
+    verify_results = verify.get("results") if isinstance(verify, dict) else None
+    confirmed_ambiguous = sum(
+        1 for r in (verify_results or [])
+        if isinstance(r, dict) and r.get("claimAmbiguous") and r.get("verifiedByReadback")
+    ) if args.apply else 0
+    write_counts = WRITE_UTILS.summarize_write_counts(
+        write_attempted, write_ok, write_ambiguous, confirmed_ambiguous,
+    )
+    result["writeAttempted"] = write_counts["writeAttempted"]
+    result["writeOk"] = write_counts["writeOk"]
+    result["ambiguousWrite"] = write_counts["ambiguousWrite"]
+    result["ambiguousConfirmedWrite"] = write_counts["ambiguousConfirmedWrite"]
+    result["ambiguousPendingWrite"] = write_counts["ambiguousPendingWrite"]
+    result["verifiedByReadback"] = bool(result.get("uncertainConfirmedByReadback"))
     refresh_fields = attach_refresh_status(result, wrote, bool(args.strict_refresh))
-    if write_ambiguous > 0:
-        if result.get("ok") and isinstance(verify, dict) and verify.get("verified"):
-            write_msg = f"写响应不确定：{write_ambiguous} 个写请求未确认回包，已通过回读确认成功，请保留复核记录"
-        else:
-            write_msg = f"写响应不确定：{write_ambiguous} 个写请求未确认回包，回读未能完全确认，请只读复核"
+    for write_msg in WRITE_UTILS.write_uncertainty_warnings(write_counts):
         if write_msg not in result["warnings"]:
             result["warnings"].append(write_msg)
+    if write_ambiguous > 0:
         refresh_fields["warnings"] = result["warnings"]
     result["elapsedSec"] = round(time.time() - started, 1)
     WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
@@ -894,6 +905,9 @@ def main(argv: list[str] | None = None) -> int:
     summary["writeAttempted"] = write_attempted
     summary["writeOk"] = write_ok
     summary["ambiguousWrite"] = write_ambiguous
+    summary["ambiguousConfirmedWrite"] = write_counts["ambiguousConfirmedWrite"]
+    summary["ambiguousPendingWrite"] = write_counts["ambiguousPendingWrite"]
+    summary["verifiedByReadback"] = bool(result.get("verifiedByReadback"))
     summary["writeUncertain"] = write_ambiguous > 0
     summary["uncertainConfirmedByReadback"] = bool(result.get("uncertainConfirmedByReadback"))
     summary.update(refresh_fields)

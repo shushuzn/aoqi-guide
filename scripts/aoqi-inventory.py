@@ -166,11 +166,10 @@ def summarize(snapshot: dict[str, Any], items: list[dict[str, Any]], label: str)
 
 
 def ensure_outside_repo(path: str) -> str:
-    resolved = os.path.realpath(path)
-    repo = os.path.realpath(REPO)
-    if resolved == repo or resolved.startswith(repo + os.sep):
-        raise ValueError(f"输出路径不能在仓库内：{path}")
-    return resolved
+    try:
+        return WRITE_UTILS.assert_outside_repo(path, label="输出路径", repo_root=REPO)
+    except ValueError as exc:
+        raise ValueError(f"输出路径不能在仓库内：{path}") from exc
 
 
 def make_client(args):

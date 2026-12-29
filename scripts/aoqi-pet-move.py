@@ -173,6 +173,7 @@ def apply_move_result(result: dict[str, Any], ar: dict[str, Any]) -> dict[str, A
     result.setdefault("writeOk", 0)
     result.setdefault("ambiguousWrite", 0)
     result.setdefault("ambiguousConfirmedWrite", 0)
+    result.setdefault("ambiguousPendingWrite", 0)
     result.setdefault("verifiedByReadback", False)
     warnings = result.setdefault("warnings", [])
     response = result.get("response") if isinstance(result.get("response"), dict) else {}
@@ -183,6 +184,7 @@ def apply_move_result(result: dict[str, Any], ar: dict[str, Any]) -> dict[str, A
         result["writeOk"] = int(result.get("writeOk") or 0) + 1
     elif status["ambiguous"]:
         result["ambiguousWrite"] = int(result.get("ambiguousWrite") or 0) + 1
+        result["ambiguousPendingWrite"] = int(result.get("ambiguousPendingWrite") or 0) + 1
     result["applied"] = True
     ok, errs = verify_after(result.get("plan") or {}, ar if isinstance(ar, dict) else {})
     result["verify"] = {"verified": ok, "errors": errs}
@@ -206,7 +208,7 @@ def apply_move_result(result: dict[str, Any], ar: dict[str, Any]) -> dict[str, A
         result["errors"] = []
         return result
 
-    if response.get("ok") and ok:
+    if response.get("ok") and ok and not status["ambiguous"]:
         result["ok"] = True
         result["errors"] = []
         return result
@@ -214,6 +216,7 @@ def apply_move_result(result: dict[str, Any], ar: dict[str, Any]) -> dict[str, A
     if status["ambiguous"]:
         if ok and not read_errors:
             result["ambiguousConfirmedWrite"] = int(result.get("ambiguousConfirmedWrite") or 0) + 1
+            result["ambiguousPendingWrite"] = max(0, int(result.get("ambiguousPendingWrite") or 0) - 1)
             result["verifiedByReadback"] = True
             msg = f"写响应不确定（{status.get('error') or 'unknown'}），但写后回读已确认成功"
             if msg not in warnings:
@@ -255,7 +258,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=10000, help="等待事件/接口回包毫秒数（默认 10000）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
     return ap.parse_args(argv)
 
 
@@ -263,6 +266,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.apply and not str(args.user_said or "").strip():
         raise SystemExit("--apply 必须提供用户明确指令原话 --user-said")
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     api = load_module("aoqi_api_for_pet_move", "aoqi-api.py")
     preclaim = load_module("aoqi_preclaim_for_pet_move", "aoqi-preclaim-refresh.py")
     started = dt.datetime.now(dt.timezone.utc)
@@ -271,7 +279,8 @@ def main(argv: list[str] | None = None) -> int:
         "ok": False, "op": "move-to-pack", "applied": False, "petId": args.pet_id,
         "before": None, "response": None, "after": None, "verify": None, "errors": [],
         "writeAttempted": 0, "writeOk": 0, "ambiguousWrite": 0,
-        "ambiguousConfirmedWrite": 0, "verifiedByReadback": False, "warnings": [],
+        "ambiguousConfirmedWrite": 0, "ambiguousPendingWrite": 0,
+        "verifiedByReadback": False, "warnings": [],
         "schema": "aoqi-pet-move/1",
     }
     client = api.AQLibClient(
@@ -335,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     result["elapsedSec"] = round((dt.datetime.now(dt.timezone.utc) - started).total_seconds(), 2)
     timings["totalSec"] = result["elapsedSec"]
     result["timings"] = timings
-    write_json(args.out, result)
+    write_json(out_path, result)
     if result.get("ok"):
         b = result.get("before") or {}
         verify = result.get("verify") or {}
@@ -343,8 +352,10 @@ def main(argv: list[str] | None = None) -> int:
               f"{'已取回背包并回读通过' if result.get('applied') else ('已在背包，无需移动' if verify.get('skipped') else '在仓库，预览未写入')}")
     else:
         print("失败：" + "；".join(result.get("errors") or []), file=sys.stderr)
+    if result.get("warnings"):
+        print("写告警：" + "；".join(str(w) for w in result["warnings"]), file=sys.stderr)
     timing_text = " ".join(f"{k}={v}s" for k, v in timings.items())
-    print(f"已写入 {os.path.abspath(args.out)}（{timing_text}）", file=sys.stderr)
+    print(f"已写入 {out_path}（{timing_text}）", file=sys.stderr)
     return 0 if result.get("ok") else 2
 
 

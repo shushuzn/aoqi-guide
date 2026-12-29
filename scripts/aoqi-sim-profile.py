@@ -32,9 +32,11 @@ import importlib.util
 import json
 import os
 import re
+import sys
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
 
 
 def _load_write_utils():
@@ -749,6 +751,11 @@ def main(argv=None) -> int:
     ap.add_argument("--eras", default="", help="只导出这些时代的精灵，逗号分隔；留空=全部")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+    try:
+        out_dir = WRITE_UTILS.assert_outside_repo(args.out_dir, label="--out-dir", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     eras = [x.strip() for x in args.eras.replace("，", ",").split(",") if x.strip()] or None
 
     astro_cfg = badge_cfg = None
@@ -762,7 +769,7 @@ def main(argv=None) -> int:
             badge_cfg = load_config_data(args.badge_config, BADGE_CONFIG_URL, "元魂配置")
         except Exception as exc:
             raise SystemExit(f"无法读取元魂配置：{exc}；可用 --badge-config 指定本地 petbadgeconfig.json")
-    out = export_profile(args.state, args.stargod_state, args.out_dir, eras,
+    out = export_profile(args.state, args.stargod_state, out_dir, eras,
                          astrolabe_config=astro_cfg, badge_config=badge_cfg,
                          raw_pets_path=args.raw_pets)
     if not args.quiet:

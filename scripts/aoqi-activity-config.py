@@ -267,10 +267,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须在仓库外）")
     args = ap.parse_args(argv)
 
-    repo_real = os.path.realpath(REPO)
-    out_real = os.path.realpath(os.path.abspath(args.out))
-    if os.path.commonpath([repo_real, out_real]) == repo_real:
-        raise SystemExit("--out 必须写到仓库外，禁止把运行结果或官方配置快照写入版本库")
+    try:
+        WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        raise SystemExit("--out 必须写到仓库外，禁止把运行结果或官方配置快照写入版本库") from exc
 
     if args.js_file:
         with open(args.js_file, encoding="utf-8") as f:

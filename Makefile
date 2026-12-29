@@ -71,6 +71,7 @@ test:
 		tests/test_check_repo_hygiene.py \
 		tests/test_aoqi_sim_profile.py \
 		tests/test_export_modeled.py \
+		tests/test_archive_scripts.py \
 		tests/test_fetch_h5_evo_config.py \
 		tests/test_sim.py \
 		tests/test_sim_solve.py \

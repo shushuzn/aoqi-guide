@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 import time
 import urllib.error
@@ -1037,7 +1038,11 @@ def main() -> None:
     LOGIN_DIR = os.path.abspath(args.login_dir)
     ACCOUNT_FILE = os.path.join(LOGIN_DIR, "account.json")
     LAST_SCAN_FILE = os.path.join(LOGIN_DIR, "last-scan.json")
-    out_dir = os.path.abspath(args.out_dir)
+    try:
+        out_dir = WRITE_UTILS.assert_outside_repo(args.out_dir, label="--out-dir", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return
     OWNED_FILE = os.path.join(out_dir, "aoqi-owned.json")
     POOL_FILE = os.path.join(out_dir, "aoqi-own-pool.json")
     PANELS_FILE = os.path.join(out_dir, "aoqi-own-panels.json")

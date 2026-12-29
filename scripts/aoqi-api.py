@@ -1023,8 +1023,12 @@ def _emit(payload, args) -> None:
     text = json.dumps(payload, ensure_ascii=False, indent=None if getattr(args, "compact", False) else 2)
     out = getattr(args, "out", None)
     if out:
+        try:
+            out = WRITE_UTILS.assert_outside_repo(out, label="--out", repo_root=REPO)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
         WRITE_UTILS.atomic_write_text(out, text + "\n")
-        print(os.path.abspath(out))
+        print(out)
     else:
         print(text)
 

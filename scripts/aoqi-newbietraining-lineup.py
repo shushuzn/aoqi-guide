@@ -685,7 +685,11 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as e:
         print(f"错误：{e}", file=sys.stderr)
         return 2
-    out_path = os.path.abspath(args.out)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     try:
         parent = os.path.dirname(out_path)
         if parent:

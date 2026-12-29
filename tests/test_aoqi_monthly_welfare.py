@@ -331,6 +331,9 @@ def test_postwrite_refresh_status_and_strict_exit():
     assert '"writeAttempted": write_attempted' in src and '"ambiguousWrite": write_ambiguous' in src
     assert 'row_out["ambiguousWrite"]' in src and 'row_out["ambiguous"]' in src
     assert 'if (out.ambiguous && out.ok)' in src
+    assert 'out.ambiguousConfirmedWrite = Number(out.ambiguousConfirmedWrite || 0) + 1;' in src
+    assert 'write_uncertainty_warnings(write_counts)' in src
+    assert 'result["ambiguousPendingWrite"]' in src and 'result["verifiedByReadback"]' in src
     print("  ok  写后拥有缓存刷新失败汇总、cacheStale 与 --strict-refresh 退出码")
 
 

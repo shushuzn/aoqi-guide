@@ -70,6 +70,7 @@ def test_apply_move_result_timeout_and_readback():
     assert confirmed["ok"] is True and confirmed["applied"] is True
     assert confirmed["writeAttempted"] == 1 and confirmed["writeOk"] == 0
     assert confirmed["ambiguousWrite"] == 1 and confirmed["ambiguousConfirmedWrite"] == 1
+    assert confirmed["ambiguousPendingWrite"] == 0
     assert confirmed["verifiedByReadback"] is True
     assert confirmed["warnings"] and confirmed["verify"]["verified"] is True
 
@@ -87,7 +88,8 @@ def test_apply_move_result_timeout_and_readback():
     }
     mod.apply_move_result(failed, failed_ar)
     assert failed["ok"] is False and failed["ambiguousWrite"] == 1
-    assert failed["ambiguousConfirmedWrite"] == 0 and failed["verifiedByReadback"] is False
+    assert failed["ambiguousConfirmedWrite"] == 0 and failed["ambiguousPendingWrite"] == 1
+    assert failed["verifiedByReadback"] is False
     assert any("写后回读未确认成功" in e for e in failed["errors"])
     assert any("回读仓库失败" in e for e in failed["errors"])
 
@@ -99,6 +101,7 @@ def test_apply_move_result_timeout_and_readback():
     }
     mod.apply_move_result(ok_res, ok_ar)
     assert ok_res["ok"] is True and ok_res["writeOk"] == 1 and ok_res["ambiguousWrite"] == 0
+    assert ok_res["ambiguousConfirmedWrite"] == 0 and ok_res["ambiguousPendingWrite"] == 0
     assert ok_res["warnings"] == []
     print("  ok  取回背包写超时按回读确认成功，未确认保留读错误，正常回包写统计")
 
@@ -114,7 +117,8 @@ def test_apply_move_result_definite_fail():
     mod.apply_move_result(result, {"ok": False, "errors": ["背包空间已满，未发送取回请求；请先手动放回一只背包精灵"],
                                    "after": {"pack": [], "warehouse": [{"id": 261}]}})
     assert result["ok"] is False and result["ambiguousWrite"] == 1
-    assert result["ambiguousConfirmedWrite"] == 0 and result["verifiedByReadback"] is False
+    assert result["ambiguousConfirmedWrite"] == 0 and result["ambiguousPendingWrite"] == 1
+    assert result["verifiedByReadback"] is False
     assert any("背包空间已满" in e for e in result["errors"])
     print("  ok  取回背包跳过（满包）未回读确认保持失败并保留原因")
 

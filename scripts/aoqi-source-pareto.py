@@ -218,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--state", default=DEFAULT_STATE, help=f"aoqi-source-state.json 路径（默认 {DEFAULT_STATE}）")
     ap.add_argument("--candidate-count", type=int, default=None,
                     help="取在线源兽配置前 N 项作为候选池（如活动写 68 种时传 68；省略为全部在线项）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
     args = ap.parse_args(argv)
 
     with open(os.path.abspath(args.state), "r", encoding="utf-8") as fh:
@@ -228,7 +228,11 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
-    out_path = os.path.abspath(args.out)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
     rec = result.get("recommendation")

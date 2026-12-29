@@ -1775,12 +1775,17 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--max-loops-per-op", type=int, default=20, help="单只精灵单项操作最多连续成功次数")
     ap.add_argument("--max-scan-age-minutes", type=float, default=5.0,
                     help="实时扫描结果时间戳超过该分钟数则拒绝继续（默认 5）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"结果输出路径（默认 {DEFAULT_OUT}；建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"结果输出路径（默认 {DEFAULT_OUT}；必须放仓库外）")
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     pet_ids = None
     if args.pet_ids:
         try:
@@ -1863,7 +1868,7 @@ def main(argv: list[str] | None = None) -> int:
         data["checkpoint"] = True
         data["checkpointIndex"] = checkpoint_counter["n"]
         data["elapsedSec"] = round(time.monotonic() - started, 2)
-        write_json_atomic(args.out, data)
+        write_json_atomic(out_path, data)
 
     try:
         with client:
@@ -1885,7 +1890,6 @@ def main(argv: list[str] | None = None) -> int:
     res["checkpoint"] = False
     res["elapsedSec"] = round(time.monotonic() - started, 2)
     res["checkpointsWritten"] = checkpoint_counter["n"]
-    out_path = os.path.abspath(args.out)
     write_json_atomic(out_path, res)
     print(json.dumps({"frontierCount": res["frontierCount"], "actionCount": res["actionCount"],
                       "skippedBlocked": res.get("skippedBlocked", 0),

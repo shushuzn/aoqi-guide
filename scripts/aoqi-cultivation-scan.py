@@ -685,12 +685,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--eras", default=DEFAULT_ERAS, help=f"只采集这些时代的精灵，逗号分隔（默认 {DEFAULT_ERAS}）")
     ap.add_argument("--throttle-ms", type=int, default=1000, help="仓库目标时代精灵逐只 viewSinglePet 的间隔毫秒数（默认 1000）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
     args = ap.parse_args(argv)
 
-    out_path = os.path.abspath(args.out)
-    if os.path.commonpath([REPO, out_path]) == REPO:
-        print("提示：输出在仓库目录内，请确认该文件已被 .gitignore 忽略，禁止提交账号数据。", file=sys.stderr)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
 
     eras = parse_eras(args.eras)
     api = load_api_module()

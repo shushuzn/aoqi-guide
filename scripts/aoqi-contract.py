@@ -39,6 +39,7 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
 
 
 def _load_write_utils():
@@ -686,7 +687,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=10000, help="等待接口回包毫秒数（默认 10000）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
     return ap
 
 
@@ -705,10 +706,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：--op {args.op} 必须提供 --summoner-id 与 --summoned-id", file=sys.stderr)
         return 2
 
-    out_path = os.path.realpath(os.path.abspath(args.out))
-    repo = os.path.realpath(HERE + os.sep + "..")
-    if out_path == repo or out_path.startswith(repo + os.sep):
-        print("错误：结果 JSON 必须写到仓库外", file=sys.stderr)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="结果 JSON", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
         return 2
 
     started = dt.datetime.now(dt.timezone.utc)

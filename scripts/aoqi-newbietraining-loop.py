@@ -42,10 +42,10 @@ DEFAULT_PROFILE = os.path.dirname(REPO) + "/aoqi-sim-profile"
 
 
 def assert_outside_repo(path: str, label: str) -> str:
-    p = os.path.abspath(path)
-    if os.path.commonpath([REPO, p]) == REPO:
-        raise SystemExit(f"{label} 必须位于仓库外：{p}")
-    return p
+    try:
+        return WRITE_UTILS.assert_outside_repo(path, label=label, repo_root=REPO)
+    except ValueError as exc:
+        raise SystemExit(f"{label} 必须位于仓库外：{path}") from exc
 
 
 def load_bt_module():

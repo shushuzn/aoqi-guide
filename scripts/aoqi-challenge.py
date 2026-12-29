@@ -376,11 +376,10 @@ def _write_json(path: str, data: dict[str, Any]) -> None:
 
 
 def _assert_outside_repo(path: str) -> str:
-    target = os.path.realpath(os.path.abspath(path))
-    repo = os.path.realpath(REPO)
-    if target == repo or target.startswith(repo + os.sep):
-        raise PlanError(f"挑战结果必须写到仓库外：{path}")
-    return target
+    try:
+        return WRITE_UTILS.assert_outside_repo(path, label="挑战结果", repo_root=REPO)
+    except ValueError as exc:
+        raise PlanError(f"挑战结果必须写到仓库外：{path}") from exc
 
 
 

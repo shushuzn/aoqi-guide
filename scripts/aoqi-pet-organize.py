@@ -396,12 +396,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--apply", action="store_true", help="执行转移；不传时只读预览计划，不改账号")
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻转移请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待仓库列表与转移事件回包的毫秒数（默认 8000）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
     args = ap.parse_args(argv)
 
-    out_path = os.path.abspath(args.out)
-    if os.path.commonpath([REPO, out_path]) == REPO:
-        print("提示：输出在仓库目录内，请确认该文件已被 .gitignore 忽略，禁止提交账号数据。", file=sys.stderr)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
 
     eras = parse_eras(args.eras)
     api = load_api_module()

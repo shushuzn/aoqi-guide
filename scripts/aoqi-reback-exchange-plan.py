@@ -217,9 +217,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--spirits-index", default=DEFAULT_SPIRITS, help="精灵图鉴索引（用于补偿战力排序）")
     args = ap.parse_args(argv)
 
-    out_path = os.path.abspath(args.out)
-    if os.path.commonpath([REPO, out_path]) == REPO:
-        print("提示：输出在仓库目录内，请确认该文件已被 .gitignore 忽略，禁止提交账号数据。", file=sys.stderr)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     if not os.path.isfile(args.preview):
         print(json.dumps({"ok": False, "error": f"预览文件不存在：{args.preview}"}, ensure_ascii=False))
         return 2

@@ -5,7 +5,12 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
-- 写闭环与回读确认补全：`scripts/aoqi-cultivate.py` 的经验果转换、等级、天赋、双星、星神、星轮、源兽、元魂、专精、装备写链路统一接入共享 `classify_write_resp`，新增 `call_xt_write / call_service_write / record_write_status / finish_after_write`，XT 写响应严格校验 `r`，服务写按无 `r` 兼容，明确失败不再继续回读，超时/缺 `r`/`$`/异常按不确定写等待写后回读并以 `verifiedByReadback` 决定成败、累计 `writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/warnings`，自动转换经验果结果合并到等级任务写统计；`scripts/aoqi-pet-move.py` 新增 `apply_move_result` 对写响应分类并在取回超时但回读背包确认到位时判成功，保留非写读回错误；`scripts/aoqi-pet-organize.py` JS 模板注入共享 `classifyWriteResp`，搬回仓库/取回背包响应异常时先以 `listPack` 回读确认已移动/已到背包再继续并累计不确定写统计与告警；`scripts/aoqi-newbietraining.py` 新增 `evaluate_formation_write` 与 `verify_op_effect_by_state`，阵型超时但回读 `svc_ps` 匹配、普通写/自动挑战不确定但写后 `1034_2_0` 状态变化确认、批量领取不确定但写后 `tr` 已含任务时判回读确认成功并清理对应写错误，阵型/首领战/自动挑战步骤与摘要统一暴露写统计和 `warnings`，直接战斗多次尝试累计写计数。
+- 写闭环与回读确认补全：`scripts/aoqi-cultivate.py` 的经验果转换、等级、天赋、双星、星神、星轮、源兽、元魂、专精、装备写链路统一接入共享 `classify_write_resp`，
+  新增 `call_xt_write / call_service_write / record_write_status / finish_after_write`，XT 写响应严格校验 `r`，服务写按无 `r` 兼容，明确失败不再继续回读，
+  超时/缺 `r`/`$`/异常按不确定写等待写后回读并以 `verifiedByReadback` 决定成败、累计 `writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/warnings`，自动转换经验果结果合并到等级任务写统计；
+  `scripts/aoqi-pet-move.py` 新增 `apply_move_result` 对写响应分类并在取回超时但回读背包确认到位时判成功，保留非写读回错误；`scripts/aoqi-pet-organize.py` JS 模板注入共享 `classifyWriteResp`，
+  搬回仓库/取回背包响应异常时先以 `listPack` 回读确认已移动/已到背包再继续并累计不确定写统计与告警；`scripts/aoqi-newbietraining.py` 新增 `evaluate_formation_write` 与 `verify_op_effect_by_state`，
+  阵型超时但回读 `svc_ps` 匹配、普通写/自动挑战不确定但写后 `1034_2_0` 状态变化确认、批量领取不确定但写后 `tr` 已含任务时判回读确认成功并清理对应写错误，阵型/首领战/自动挑战步骤与摘要统一暴露写统计和 `warnings`，直接战斗多次尝试累计写计数。
 - 写响应分类与结果原子写收口：`scripts/aoqi-contract.py`、`aoqi-daily.py`、`aoqi-formation.py`、`aoqi-mail.py`、`aoqi-pet-basic.py`、
   `aoqi-petskin.py`、`aoqi-multiform.py`、`aoqi-vipgift.py`、`aoqi-honor-medal.py`、`aoqi-relation.py`、`aoqi-password-exchange.py`、
   `aoqi-newbietraining.py` 接入共享写响应分类器（区分明确失败与不确定写，按脚本兼容历史 `r=0`），不确定写在可行路径继续回读确认并统计
@@ -75,7 +80,10 @@
   顺序与非 fork 路径仍在任务内传完整参数。
 
 ### 工程与测试
-- 原子写静态护栏全覆盖：`scripts/aoqi-op-guard.py` 任务契约保存、`scripts/aoqi-sim-profile.py` 六份导出 JSON、`scripts/archive_spirits.py` 分桶/索引/缓存 JSON、`scripts/export_modeled.py` 的 `modeled-sids.json` 全部改用 `WRITE_UTILS.atomic_write_json`；`tests/test_aoqi_write_utils.py` 静态护栏扩展为除写工具外全部脚本禁止 `open(..., 'w'/'a')` 文本直写与 `json.dump(`，并保留本地 JSON 助手和 JS 分类器占位符检查；新增培养写超时/缺 `r`/`$`、取回超时回读、整理 JS 异常回读、阵型/普通写/批量领取/自动挑战状态回读确认用例。
+- 原子写静态护栏全覆盖：`scripts/aoqi-op-guard.py` 任务契约保存、`scripts/aoqi-sim-profile.py` 六份导出 JSON、`scripts/archive_spirits.py` 分桶/索引/缓存 JSON、
+  `scripts/export_modeled.py` 的 `modeled-sids.json` 全部改用 `WRITE_UTILS.atomic_write_json`；
+  `tests/test_aoqi_write_utils.py` 静态护栏扩展为除写工具外全部脚本禁止 `open(..., 'w'/'a')` 文本直写与 `json.dump(`，并保留本地 JSON 助手和 JS 分类器占位符检查；新增培养写超时/缺 `r`/`$`、取回超时回读、整理 JS 异常回读、
+  阵型/普通写/批量领取/自动挑战状态回读确认用例。
 - 测试关键路径拆分：`tests/test_sim.py` 拆出求解器用例到 `tests/test_sim_solve.py` 与 `tests/test_sim_solve_own_file.py`，`tests/test_aoqi_newbietraining_fallback.py` 拆出日志观测/CLI 门禁用例到
   `tests/test_aoqi_newbietraining_fallback_cli.py`，拆分后的测试在 `make check` 中并行执行；
   `scripts/run_tests.py` 按测试文件大小降序提交大文件优先启动，`Makefile`、`tests/README.md` 与 `scripts-index.md` 同步登记。
@@ -84,7 +92,8 @@
   解析器、模型名索引、模型名映射与回放门禁加载，`tests/test_aoqi_newbietraining_fallback.py` 复用模块加载结果。
 - 新增 `scripts/run_tests.py` 并行测试 runner：每个 `tests/test_*.py` 仍为独立 Python 进程，默认按 CPU 并行并输出逐文件耗时、失败输出与通过数汇总；`Makefile` 的 `test` 目标改为调用该 runner 并保留完整测试清单，`tests/README.md` 与
   `skills/aoqi-guide/references/scripts-index.md` 同步登记，`tests/test_check_repo_hygiene.py` 新增 runner 通过/失败汇总回归测试。
-- 补充培养读取层与自动培养新回归测试：单只读取及回退、批量材料与名称缓存、静态配置缓存命中/失败不缓存/清空、装备定义静态缓存与宠物动态判定分离、批量调用 `call_batch` 写前写后读取与回读校验、`build_xt_request / build_batch_request / call_batch` 桥接、同轮余额 delta、
+- 补充培养读取层与自动培养新回归测试：单只读取及回退、批量材料与名称缓存、静态配置缓存命中/失败不缓存/清空、装备定义静态缓存与宠物动态判定分离、批量调用 `call_batch` 写前写后读取与回读校验、`build_xt_request / build_batch_request / call_batch` 桥接、
+  同轮余额 delta、
   星轮 2076/2078 与星迹未全亮预检、点亮后同轮突破、星轮按下一槽位 defineId 精确预检、源兽与元魂升级/觉醒消耗预检、装备升星金豆/经验与突破石预检、星神 step 等级与成本更新、阻断缓存永久态与资源不足区分、
   优先精灵排序、零写入 `stopReasons` 与阻断 `kind` 持久化。
 
@@ -103,39 +112,16 @@
   `simulation-and-challenge.md` 拆出 `sim/extending.md`（引擎/求解器扩展流程与求解输出口径），逐梦之途参考补三级章节；
   `scripts/check_repo_hygiene.py` 增加跨行/未闭合 Markdown 链接检测，复用文件列表并只对未跟踪文件补扫冲突标记。
 
+- 不确定写两态统计与共享仓库外输出校验：`aoqi-write-utils.py` 新增 `summarize_write_counts`、`write_uncertainty_warnings` 与
+  `assert_outside_repo`；`aoqi-claim-apply.py`、`aoqi-league-shop.py`、`aoqi-monthly-welfare.py`、`aoqi-reback-exchange-apply.py`
+  与 `aoqi-pet-move.py` 统一输出 `ambiguousConfirmedWrite/ambiguousPendingWrite/verifiedByReadback`，并区分“已通过回读确认成功”与
+  “未确认回包”告警；所有声明 `--out` 的账号脚本统一调用 `assert_outside_repo`（`aoqi-reback-exchange-plan.py` 由仅提示改为阻断，
+  `aoqi-cultivate.py` 结果写入失败返回错误退出码）；新增 `tests/test_archive_scripts.py` 覆盖 `archive_spirits.py`、`archive_avatars.py`、
+  `fetch_h5_pet.py` 的离线重建、缺失缓存退出码与原子失败清理。
+
 ## [0.1.0] - 2026-12-29
 
-### 模拟与回放校准
-- 新增 `sim/replay_gate.py` 服务端战报回放门禁（初始气势、契约复生、进场 `maxHp`、结果与主行动序列，退出码 0/2/1），以及 `sim/engine.py` 固定种子概率掷骰、`--policy column`、`rule.turn_mode`（默认 `all`，可选 `cycle`）、
-  `own_initial_vigour/enemy_initial_vigour` 与关卡专属规则字段。
-- 模拟属性口径统一为实际面板唯一来源，面板外只接入星神开局气势/概率属性、星轨与元魂概率属性、已激活元魂专属增减伤；求解器支持星神槽位搜索、星轨闪耀搜索、交替联合搜索、多 seed 复评与 `--summon-pair` 契约 7 人阵确认。
-- 敌方不采用官方推荐/满配假设：移除 `official_max` 与 `sim/official_build.py`，只采用 `enemy_panel` 与战斗日志反推字段并输出 `enemy_build` 审计；
-  `scripts/data/newbietraining-stages.json` 归档官方关卡规则并解析为
-  `rule.win_condition/round_start_winner/role_stat_buffs/stun_kill_sides/soul_skills_sids/stats_add`，未建模条款进入 `rule.unmodeled_effects` 阻断确认。
-- 逐梦之途回退脚本支持已有 `stages` 校准与服务端日志生成关卡草稿：按 `battle_start` 实际 `max_hp` 线性反推敌方生命面板，按命中样本中位数反推攻防并写入 `enemy_inference`，支持 `--no-solve`、`--stage-file` 与缺模型/面板阻断状态；`sim/confirm.py`
-  支持多 seed 并行确认与退出码 0/3/2/1 门禁。
-
-### 账号与活动工具链
-- 账号脚本统一默认只读、写操作显式确认、结果写仓库外；按需刷新拥有/候选池/面板/昵称卡/专项状态，新增 `scripts/aoqi-refresh.py`、`aoqi-preclaim-refresh.py`、凭据检查与掉线/停服门禁。
-- 新增任务契约门禁 `scripts/aoqi-op-guard.py`（`check/step/propose/approve`）；GUI 与账号写操作按 `kind: evolve|challenge|nurture|claim|select` 约束入口、状态核验与用户确认；`aoqi-scan.py` 记录契约兽关系并在候选池与写阵校验契约配对规则。
-- 新增账号工具包装：`aoqi-activity.py`（五日目标、回归任务、口令、回归豪礼、`reback-skin`、`yp-preview`、年费团队豪礼、回归兑换等）、`aoqi-activity-config.py`、`aoqi-claim-check.py`、
-  `aoqi-claim-apply.py`、`aoqi-reback-exchange-plan.py`、`aoqi-reback-exchange-apply.py`、`aoqi-pet-evo.py`、`aoqi-pet-dict.py`、`aoqi-pet-move.py`
-  、`aoqi-pet-organize.py`、
-  `aoqi-pet-basic.py`、`aoqi-contract.py`、`aoqi-daily.py`、`aoqi-formation.py`、`aoqi-mail.py`、`aoqi-multiform.py`、`aoqi-petskin.py`、`aoqi-vipgift.py`、
-    `aoqi-password-exchange.py`、`aoqi-relation.py`、`aoqi-monthly-welfare.py`、`aoqi-league-shop.py`、`aoqi-honor-medal.py`、`aoqi-inventory.py`、
-  `aoqi-challenge-candidates.py`、`aoqi-challenge-strategies.py`、`aoqi-challenge.py` 与 `aoqi-sim-profile.py`。
-- 培养状态扫描 `aoqi-cultivation-scan.py` 一次只读采集等级/天赋/星神/星轮/源兽/元魂/专精/装备，`aoqi-cultivate.py` 接入经验池升级、天赋、星神、星轮、源兽、元魂、专精与装备接口培养；`aoqi-cultivate-pareto.py`/
-  `aoqi-cultivate-pareto-auto.py` 基于实际状态计算帕累托前沿与自动培养，增加精确预检、同轮余额扣减、金币天赋目标阈值、来源/元魂/星神专项采集与帕累托选择。
-- 逐梦之途：`aoqi-newbietraining.py` 接入 `1034_2_*` 查询/领取/自动挑战/阵型与战报落盘，同阵刷关默认 10 次，失败后自动回退本地校准；`aoqi-newbietraining-loop.py` 串联官方攻略读取、回放门禁、求解、多 seed 确认、写阵与再挑战；
-  `aoqi-newbietraining-fallback.py` 支持日志校准、关卡草稿与 7 人契约阵求解。
-- 回归兑换商店区分 `PetOpen`/`PetGain`/`Choice`，禁止兑换金币（155）并优先红星（152），支持 `--pet-ids` 批量目标与逐目标刷新校验；所有账号输出与快照保留在仓库外。
-
-### 工程与文档
-- 建立 `Makefile` 统一校验目标、离线回归测试 runner 与 GitHub Actions CI；新增仓库卫生检查 `scripts/check_repo_hygiene.py`、数据校验 `scripts/check_data.py` 与任务契约/操作门禁测试。
-- 主技能文档拆分到 `skills/aoqi-guide/references/`（账号操作、培养与扫描、模拟器与挑战、脚本与目录索引），`README.md` 精简为场景入口并链接索引，`tests/README.md` 汇总测试主题与运行方式，新增 `PROJECT_MANAGEMENT.md`、`sources.md` 与
-  `.gitignore` 账号数据隔离规则。
-- 离线文档/归档：静态攻略站、图鉴存档、截图识精灵、我的精灵页面与 `docs/data/` 生成数据持续同步；新增 `fetch_h5_evo_config.py`、`export_modeled.py`、`archive_spirits.py`、`archive_avatars.py` 与 `fetch_h5_pet.py` 离线工具。
-- 修正夜间停服口径为凌晨 02:00 开始，02:00 前停在“100% 正在加载游戏”按页面加载/会话/网络异常诊断；无头页面关键资源失败或浏览器兜底提示时自动重载重试。
+发布记录见 [docs/releases/0.1.0.md](docs/releases/0.1.0.md)。
 
 ## 记录约定
 

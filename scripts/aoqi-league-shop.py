@@ -819,6 +819,7 @@ BUY_JS_TEMPLATE = r"""
     itemName: cfg.itemName, kind: cfg.kind, qty: cfg.qty,
     payload: null, resp: null, before: null, after: null, verify: {},
     writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false, respError: null,
+    ambiguousConfirmedWrite: 0, verifiedByReadback: false,
     at: new Date().toISOString(),
   };
   if (!A || !A.ServiceContainer || !A.SocketClient) {
@@ -1136,7 +1137,9 @@ __WRITE_RESP_CLASSIFIER__
   }
   out.ok = out.errors.length === 0;
   if (out.ambiguous && out.ok) {
-    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但商店扣费与限购计数回读一致，已按回读确认并标记为需人工确认');
+    out.ambiguousConfirmedWrite = Number(out.ambiguousConfirmedWrite || 0) + 1;
+    out.verifiedByReadback = true;
+    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但商店扣费与限购计数回读一致，已按回读确认成功');
   }
   return out;
 })()
@@ -1263,6 +1266,8 @@ def main(argv: list[str] | None = None) -> int:
                 row_out["writeAttempted"] = int((buy or {}).get("writeAttempted") or 0)
                 row_out["writeOk"] = int((buy or {}).get("writeOk") or 0)
                 row_out["ambiguousWrite"] = int((buy or {}).get("ambiguousWrite") or 0)
+                row_out["ambiguousConfirmedWrite"] = int((buy or {}).get("ambiguousConfirmedWrite") or 0)
+                row_out["verifiedByReadback"] = bool((buy or {}).get("verifiedByReadback"))
                 row_out["ambiguous"] = bool((buy or {}).get("ambiguous"))
                 row_out["errors"].extend(x for x in (buy.get("errors") or []))
                 row_out["verified"] = bool(buy.get("ok"))
@@ -1310,15 +1315,22 @@ def main(argv: list[str] | None = None) -> int:
     write_attempted = sum(int(o.get("writeAttempted") or 0) for o in outcomes)
     write_ok = sum(int(o.get("writeOk") or 0) for o in outcomes)
     write_ambiguous = sum(int(o.get("ambiguousWrite") or 0) for o in outcomes)
-    result["writeAttempted"] = write_attempted
-    result["writeOk"] = write_ok
-    result["ambiguousWrite"] = write_ambiguous
+    write_confirmed = sum(int(o.get("ambiguousConfirmedWrite") or 0) for o in outcomes)
+    write_counts = WRITE_UTILS.summarize_write_counts(
+        write_attempted, write_ok, write_ambiguous, write_confirmed)
+    result["writeAttempted"] = write_counts["writeAttempted"]
+    result["writeOk"] = write_counts["writeOk"]
+    result["ambiguousWrite"] = write_counts["ambiguousWrite"]
+    result["ambiguousConfirmedWrite"] = write_counts["ambiguousConfirmedWrite"]
+    result["ambiguousPendingWrite"] = write_counts["ambiguousPendingWrite"]
+    result["verifiedByReadback"] = bool(write_ambiguous > 0 and write_confirmed == write_ambiguous)
     result["writeUncertain"] = write_ambiguous > 0
     result["ok"] = final_status
     refresh_fields = attach_refresh_status(result, bool(args.apply), bool(args.strict_refresh))
+    for msg in WRITE_UTILS.write_uncertainty_warnings(write_counts):
+        if msg not in result["warnings"]:
+            result["warnings"].append(msg)
     if write_ambiguous > 0:
-        msg = f"写响应不确定：{write_ambiguous} 个写请求未确认回包，已按写后回读结果判定，请保留复核记录"
-        result["warnings"].append(msg)
         refresh_fields["warnings"] = result["warnings"]
     result["elapsedSec"] = round(time.time() - started, 1)
     WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
@@ -1337,6 +1349,9 @@ def main(argv: list[str] | None = None) -> int:
         "writeAttempted": write_attempted,
         "writeOk": write_ok,
         "ambiguousWrite": write_ambiguous,
+        "ambiguousConfirmedWrite": write_counts["ambiguousConfirmedWrite"],
+        "ambiguousPendingWrite": write_counts["ambiguousPendingWrite"],
+        "verifiedByReadback": bool(result.get("verifiedByReadback")),
         "outcomes": [
             {"seq": o["seq"], "index": o["index"], "name": o["name"], "verified": o["verified"],
              "sent": (o.get("buy") or {}).get("sent"), "errors": o["errors"],
@@ -1344,6 +1359,8 @@ def main(argv: list[str] | None = None) -> int:
              "writeAttempted": int((o.get("buy") or {}).get("writeAttempted") or 0),
              "writeOk": int((o.get("buy") or {}).get("writeOk") or 0),
              "ambiguousWrite": int((o.get("buy") or {}).get("ambiguousWrite") or 0),
+             "ambiguousConfirmedWrite": int((o.get("buy") or {}).get("ambiguousConfirmedWrite") or 0),
+             "verifiedByReadback": bool((o.get("buy") or {}).get("verifiedByReadback")),
              "ambiguous": bool((o.get("buy") or {}).get("ambiguous"))}
             for o in outcomes
         ],

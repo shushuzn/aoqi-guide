@@ -65,10 +65,10 @@ def write_json(path: str, data: Any) -> None:
 
 
 def assert_outside_repo(path: str, label: str) -> str:
-    p = os.path.abspath(path)
-    if os.path.commonpath([REPO, p]) == REPO:
-        raise FallbackError(f"{label} 必须写在仓库外：{path}")
-    return p
+    try:
+        return WRITE_UTILS.assert_outside_repo(path, label=label, repo_root=REPO)
+    except ValueError as exc:
+        raise FallbackError(f"{label} 必须写在仓库外：{path}") from exc
 
 
 _SID_RESOLVER = None

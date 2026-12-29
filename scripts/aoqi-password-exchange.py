@@ -23,6 +23,7 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
 
 
 def _load_write_utils():
@@ -390,12 +391,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=10000, help="等待接口回包毫秒数（默认 10000）")
-    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，建议放仓库外）")
+    ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
     return ap.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    try:
+        out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     try:
         code = normalize_code(args.code)
         expect = parse_expect(args.expect)
@@ -510,13 +516,13 @@ def main(argv: list[str] | None = None) -> int:
     result["elapsedSec"] = round((dt.datetime.now(dt.timezone.utc) - started).total_seconds(), 1)
     timings["totalSec"] = result["elapsedSec"]
     result["timings"] = timings
-    write_json(args.out, result)
+    write_json(out_path, result)
     if result.get("ok"):
         print(result.get("summary") or "")
     else:
         print("失败：" + "；".join(result.get("errors") or []), file=sys.stderr)
     timing_text = " ".join(f"{k}={v}s" for k, v in timings.items())
-    print(f"已写入 {os.path.abspath(args.out)}（{result['elapsedSec']}s；{timing_text}）", file=sys.stderr)
+    print(f"已写入 {out_path}（{result['elapsedSec']}s；{timing_text}）", file=sys.stderr)
     return 0 if result.get("ok") else 2
 
 

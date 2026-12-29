@@ -69,10 +69,10 @@ def load_module(name: str, filename: str):
 
 
 def assert_outside_repo(path: str) -> str:
-    target = os.path.realpath(os.path.abspath(path))
-    if target == REPO or target.startswith(REPO + os.sep):
-        raise ValueError(f"输出文件必须写到仓库外：{path}")
-    return target
+    try:
+        return WRITE_UTILS.assert_outside_repo(path, label="输出文件", repo_root=REPO)
+    except ValueError as exc:
+        raise ValueError(f"输出文件必须写到仓库外：{path}") from exc
 
 
 def as_int(value: Any) -> int | None:

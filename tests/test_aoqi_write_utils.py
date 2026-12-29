@@ -161,6 +161,10 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
         if path != "aoqi-write-utils.py" and "classifyWriteResp" in src:
             if "__WRITE_RESP_CLASSIFIER__" not in src or "inject_write_resp_classifier" not in src:
                 problems.append(f"{path}: JS 模板缺少分类器占位符注入校验")
+        public_data_builders = {"fetch_h5_pet.py", "fetch_h5_evo_config.py"}
+        if (path != "aoqi-write-utils.py" and path not in public_data_builders
+                and 'add_argument("--out' in src and "assert_outside_repo" not in src):
+            problems.append(f"{path}: 声明输出路径参数但未调用共享 assert_outside_repo")
     assert not problems, problems
     print("  ok  静态护栏：全部脚本 JSON 均走原子写，JS 分类器统一占位符注入")
 
@@ -192,12 +196,77 @@ def test_refresh_status_and_exit_code():
     print("  ok  刷新状态汇总与严格退出码")
 
 
+def test_summarize_write_counts_and_uncertainty_warnings():
+    mod = load_mod()
+    counts = mod.summarize_write_counts(3, 2, 2, 1)
+    assert counts == {
+        "writeAttempted": 3, "writeOk": 2, "ambiguousWrite": 2,
+        "ambiguousConfirmedWrite": 1, "ambiguousPendingWrite": 1,
+    }, counts
+    assert mod.summarize_write_counts(-1, "x", None, "") == {
+        "writeAttempted": 0, "writeOk": 0, "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0, "ambiguousPendingWrite": 0,
+    }
+    clamped = mod.summarize_write_counts(1, 0, 1, 5)
+    assert clamped["ambiguousConfirmedWrite"] == 1 and clamped["ambiguousPendingWrite"] == 0
+    pending_clamped = mod.summarize_write_counts(2, 0, 2, -3)
+    assert pending_clamped["ambiguousConfirmedWrite"] == 0 and pending_clamped["ambiguousPendingWrite"] == 2
+    assert mod.write_uncertainty_warnings({}) == []
+    assert mod.write_uncertainty_warnings(counts) == [
+        "写响应不确定：1 个写请求已通过回读确认成功",
+        "写响应不确定：1 个写请求未确认回包，请只读复核",
+    ]
+    assert mod.write_uncertainty_warnings(
+        {"ambiguousConfirmedWrite": 2, "ambiguousPendingWrite": 0}) == [
+        "写响应不确定：2 个写请求已通过回读确认成功",
+    ]
+    assert mod.write_uncertainty_warnings(
+        {"ambiguousConfirmedWrite": 0, "ambiguousPendingWrite": 3}, action="请人工核对") == [
+        "写响应不确定：3 个写请求未确认回包，请人工核对",
+    ]
+    print("  ok  写统计拆分为回读已确认/待确认并生成对应告警")
+
+
+def test_assert_outside_repo():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        outside = os.path.join(td, "ok.json")
+        assert mod.assert_outside_repo(outside) == os.path.realpath(outside)
+        assert mod.assert_outside_repo("~/aoqi-outside.json") == os.path.realpath(
+            os.path.expanduser("~/aoqi-outside.json"))
+        inside = os.path.join(ROOT, "inside-output.json")
+        try:
+            mod.assert_outside_repo(inside, label="结果 JSON")
+        except ValueError as exc:
+            assert str(exc) == f"结果 JSON必须位于仓库外：{inside}"
+        else:
+            raise AssertionError("仓库内路径必须拒绝")
+        repo_root = os.path.join(ROOT, "scripts")
+        try:
+            mod.assert_outside_repo(os.path.join(repo_root, "x.json"), repo_root=repo_root)
+        except ValueError as exc:
+            assert "必须位于仓库外" in str(exc)
+        else:
+            raise AssertionError("自定义 repo_root 内部路径必须拒绝")
+        link = os.path.join(td, "repo-link")
+        os.symlink(ROOT, link)
+        try:
+            mod.assert_outside_repo(os.path.join(link, "via-link.json"))
+        except ValueError as exc:
+            assert "必须位于仓库外" in str(exc)
+        else:
+            raise AssertionError("经符号链接指向仓库内的路径必须拒绝")
+    print("  ok  共享仓库外路径校验拒绝仓库内/符号链接目标并返回 realpath")
+
+
 def main():
     test_atomic_write_text_and_json()
     test_classify_write_resp_python_and_js_parity()
     test_inject_error_text_and_refresh_warnings()
     test_result_json_atomic_write_and_js_injection_static_guard()
     test_refresh_status_and_exit_code()
+    test_summarize_write_counts_and_uncertainty_warnings()
+    test_assert_outside_repo()
     print("全部通过 ✓")
 
 

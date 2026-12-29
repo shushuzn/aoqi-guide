@@ -360,11 +360,16 @@ class PlanTests(unittest.TestCase):
             self.assertIn("写请求回包不确定（", js)
             self.assertIn("out.errors.length > 0", js)
             self.assertNotIn("if (!respOk(resp)) out.errors.push", js)
-        src = open(SCRIPT, encoding="utf-8").read()
+        with open(SCRIPT, encoding="utf-8") as fh:
+            src = fh.read()
         self.assertIn('result["writeAttempted"]', src)
         self.assertIn('result["ambiguousWrite"]', src)
         self.assertIn('"writeAttempted": write_attempted', src)
         self.assertIn('o["ambiguousWrite"]', src)
+        self.assertIn('out.ambiguousConfirmedWrite = Number(out.ambiguousConfirmedWrite || 0) + 1;', src)
+        self.assertIn('write_uncertainty_warnings(write_counts)', src)
+        self.assertIn('result["ambiguousPendingWrite"]', src)
+        self.assertIn('result["verifiedByReadback"]', src)
 
     def test_out_must_be_outside_repo(self):
         out = os.path.join(ROOT, "should-not-write.json")

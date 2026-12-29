@@ -383,18 +383,38 @@ def test_uncertain_claim_apply_exit_and_summary():
         saved = json.load(open(out_path, encoding="utf-8"))
         assert saved["ok"] is True and saved["uncertainConfirmedByReadback"] is True
         assert saved["writeAttempted"] == 1 and saved["writeOk"] == 0 and saved["ambiguousWrite"] == 1
+        assert saved["ambiguousConfirmedWrite"] == 1 and saved["ambiguousPendingWrite"] == 0
+        assert saved["verifiedByReadback"] is True
         assert saved["writeUncertain"] is True
         assert any("已通过回读确认成功" in w for w in saved["warnings"]), saved["warnings"]
         summary = json.loads(buf.getvalue().strip().splitlines()[-1])
         assert summary["ok"] is True and summary["ambiguousWrite"] == 1
+        assert summary["ambiguousConfirmedWrite"] == 1 and summary["ambiguousPendingWrite"] == 0
+        assert summary["verifiedByReadback"] is True
         assert summary["writeAttempted"] == 1 and summary["writeUncertain"] is True
         assert summary["uncertainConfirmedByReadback"] is True
         assert summary["errors"] == []
         assert summary["applyErrors"] == ["apply stopped: timeout"]
+        # 回读未确认成功：不确定写应保留为待确认，不能因已尝试写就当成成功
+        after["pack"] = []
+        after["warehouse"] = []
+        out_pending = os.path.join(td, "out-pending.json")
+        buf2 = io.StringIO()
+        with contextlib.redirect_stdout(buf2):
+            rc2 = mod.main(["--mode", "auto", "--apply", "--user-said", "测试领取",
+                            "--activities", "lingchuuriel", "--out", out_pending, "--throttle-ms", "0"])
+        assert rc2 == 2, buf2.getvalue()
+        saved2 = json.load(open(out_pending, encoding="utf-8"))
+        assert saved2["ok"] is False and saved2["ambiguousWrite"] == 1
+        assert saved2["ambiguousConfirmedWrite"] == 0 and saved2["ambiguousPendingWrite"] == 1
+        assert saved2["verifiedByReadback"] is False
+        assert any("未确认回包" in w for w in saved2["warnings"]), saved2["warnings"]
+        summary2 = json.loads(buf2.getvalue().strip().splitlines()[-1])
+        assert summary2["ambiguousConfirmedWrite"] == 0 and summary2["ambiguousPendingWrite"] == 1
     finally:
         mod.load_api_module = old_api
         mod.load_refresh_module = old_refresh
-    print("  ok  claim-apply 不确定写回读确认成功时退出码 0 并输出写计数与警告")
+    print("  ok  claim-apply 不确定写回读确认/待确认两态计数、告警与退出码")
 
 
 def run():
