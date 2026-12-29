@@ -1394,6 +1394,206 @@ def test_stage_config_official_rules_archived():
     print("  ok  逐梦之途关卡官方规则文本已归档（含职业特训 3 小关）")
 
 
+def test_formation_timeout_confirmed_and_unconfirmed():
+    mod = load_mod()
+    ps = "154#205#0#265#210#23#66#0#0"
+    ev = mod.evaluate_formation_write(ps, {"ok": False, "timeout": True, "svc_ps": ps, "error": "timeout"})
+    assert ev["ok"] is True and ev["writeAttempted"] == 1 and ev["writeOk"] == 0
+    assert ev["ambiguousWrite"] == 1 and ev["ambiguousConfirmedWrite"] == 1
+    assert ev["verifiedByReadback"] is True and ev["warnings"]
+    assert ev["errors"] == [] and ev["diff"] is None
+    res = mod.build_set_formation_result(ps, {"ok": False, "timeout": True, "svc_ps": ps, "error": "timeout"})
+    assert res["ok"] is True and res["errors"] == []
+    assert res["ambiguousConfirmedWrite"] == 1 and res["verifiedByReadback"] is True
+    assert res["after"] == {"r": 1, "ps": ps}
+
+    unconfirmed = mod.build_set_formation_result(ps, {"ok": False, "timeout": True, "error": "timeout"})
+    assert unconfirmed["ok"] is False and unconfirmed["errors"] == ["阵型写入失败：timeout"]
+    assert unconfirmed["ambiguousWrite"] == 1 and unconfirmed["ambiguousConfirmedWrite"] == 0
+    assert unconfirmed["verifiedByReadback"] is False
+    print("  ok  阵型写超时在回读阵型匹配时确认成功，无回读保持失败")
+
+
+def test_verify_op_effect_by_state_cases():
+    mod = load_mod()
+    base = {"r": 1, "curm": 1, "curn": 4, "ps": [0, 0], "m1": [False, False],
+            "tr": [], "in": [False, False], "ohp1": {"ohp": False}}
+    assert mod.verify_op_effect_by_state("change-map", {"mapId": 2}, base, {**base, "curm": 2}) is True
+    assert mod.verify_op_effect_by_state("change-map", {"mapId": 3}, base, {**base, "curm": 2}) is False
+    assert mod.verify_op_effect_by_state("move", {"mapId": 2, "node": 7}, base,
+                                         {**base, "curm": 2, "curn": 7}) is True
+    assert mod.verify_op_effect_by_state("move", {"mapId": 2, "node": 7}, base,
+                                         {**base, "curm": 2, "curn": 8}) is False
+    assert mod.verify_op_effect_by_state("pass-reward", {"mi": 1, "ni": 2}, base,
+                                         {**base, "m1": [False, True]}) is True
+    assert mod.verify_op_effect_by_state("pass-reward", {"mi": 1, "ni": 2}, base,
+                                         {**base, "m1": [False, False]}) is False
+    assert mod.verify_op_effect_by_state("task-prize", {"tk": 4}, base, {**base, "tr": [4]}) is True
+    assert mod.verify_op_effect_by_state("task-prize", {"tk": 5}, base, {**base, "tr": [4]}) is False
+    assert mod.verify_op_effect_by_state("finish-introduce", {"id": 1}, base, {**base, "in": [False, True]}) is True
+    assert mod.verify_op_effect_by_state("finish-introduce", {"id": 0}, base, {**base, "in": [False, True]}) is False
+    assert mod.verify_op_effect_by_state("quick-pass", {}, base, {**base, "ps": [1, 0]}) is True
+    assert mod.verify_op_effect_by_state("challenge-boss", {}, base,
+                                         {**base, "m1": [True, False]}) is True
+    assert mod.verify_op_effect_by_state("open-box", {}, base, base) is False
+    assert mod.verify_op_effect_by_state("old-player-bonus", {"ch": 1}, base,
+                                         {**base, "ohp1": {"ohp": True}}) is True
+    assert mod.verify_op_effect_by_state("old-player-bonus", {"ch": 1}, base, base) is False
+    print("  ok  写后状态确认覆盖地图/移动/节点奖励/任务/引导/关卡/老玩家补偿")
+
+
+def test_annotate_generic_write_result_ambiguous_confirm():
+    mod = load_mod()
+    before = {"r": 1, "tr": []}
+    after_ok = {"r": 1, "tr": [4]}
+    action = {"payload": {"tk": 4}}
+    val = {
+        "ok": False, "before": before, "after": after_ok, "payload": {"tk": 4},
+        "response": {"__timeout": True}, "errors": ["写命令失败：timeout"], "applied": True,
+    }
+    mod.annotate_generic_write_result(val, "task-prize", action)
+    assert val["ok"] is True and val["errors"] == []
+    assert val["ambiguousWrite"] == 1 and val["ambiguousConfirmedWrite"] == 1
+    assert val["verifiedByReadback"] is True and val["warnings"]
+    val_bad = {
+        "ok": False, "before": before, "after": before, "payload": {"tk": 4},
+        "response": {"__timeout": True}, "errors": ["写命令失败：timeout"], "applied": True,
+    }
+    mod.annotate_generic_write_result(val_bad, "task-prize", action)
+    assert val_bad["ok"] is False and val_bad["ambiguousConfirmedWrite"] == 0
+    assert val_bad["verifiedByReadback"] is False
+    print("  ok  普通写命令超时按写后状态确认，未生效保持失败")
+
+
+def test_claim_tasks_timeout_confirmed_by_after_state():
+    import tempfile
+    mod = load_mod()
+    before = {"r": 1, "curm": 1, "curn": 4, "tr": [], "tk4": "1:1", "tk43": "0:60000",
+              "m1": [False, False]}
+    cases = [
+        (True, {"r": 1, "curm": 1, "curn": 4, "tr": [4], "tk4": "1:1", "tk43": "0:60000",
+                "m1": [True, False]}, True),
+        (False, dict(before), False),
+    ]
+    for confirmed, after_raw, expect_ok in cases:
+        class FakeClient:
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def eval(self, spec):
+                if isinstance(spec, dict) and spec.get("pre"):
+                    return {"ok": True, "before": dict(before), "errors": []}
+                return {
+                    "ok": expect_ok, "applied": True,
+                    "claims": [{"taskId": 4, "ok": False, "response": {"__timeout": True}}],
+                    "after": dict(after_raw), "afterOk": True,
+                    "errors": ["任务 4 领取失败：{\"__timeout\": true}"],
+                }
+        class FakeApi:
+            @staticmethod
+            def AQLibClient(**kwargs):
+                return FakeClient()
+        old_build_js, old_claim_js, old_api = mod.build_js, mod.build_claim_tasks_js, mod.load_api_module
+        mod.build_js = lambda action, apply, wait: {"pre": True}
+        mod.build_claim_tasks_js = lambda ids, wait: {"claim": ids}
+        mod.load_api_module = lambda: FakeApi
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                out_path = os.path.join(td, "claim.json")
+                rc = mod.main(["--op", "claim-tasks", "--apply", "--user-said", "领取奖励", "--out", out_path])
+                doc = json.load(open(out_path, encoding="utf-8"))
+                assert rc == (0 if expect_ok else 2), (rc, doc)
+                assert doc["ok"] is expect_ok, doc
+                assert doc["claims"][0]["ok"] is expect_ok
+                assert doc["writeAttempted"] == 1 and doc["writeOk"] == 0
+                assert doc["ambiguousWrite"] == 1
+                assert doc["ambiguousConfirmedWrite"] == (1 if confirmed else 0)
+                assert doc["verifiedByReadback"] is confirmed
+                if confirmed:
+                    assert doc["errors"] == [] and doc["warnings"]
+                else:
+                    assert any("任务 4 领取失败" in e for e in doc["errors"])
+        finally:
+            mod.build_js, mod.build_claim_tasks_js, mod.load_api_module = old_build_js, old_claim_js, old_api
+    print("  ok  批量领取不确定写按写后 tr 确认，未到账保持失败")
+
+
+def test_auto_challenge_exec_op_and_formation_readback_stats():
+    mod = load_mod()
+    stages = {1: [{"nodeId": 1, "name": "测试节点", "nodeIndex": 1, "nodeType": 1,
+                   "finishBonus": "", "preTask": 0,
+                   "levels": [{"levelId": 1, "levelType": "1", "preTask": 0, "typeParams": ""}]}]}
+    state = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+
+    class TimeoutExecClient:
+        def eval(self, spec):
+            if spec is None or (isinstance(spec, dict) and spec.get("action") is None):
+                return {"ok": True, "before": dict(state)}
+            act = spec["action"]
+            before = dict(state)
+            state["ps"] = [1]
+            state["m1"] = [True]
+            return {"ok": False, "applied": True, "payload": act.get("payload"), "before": before,
+                    "response": {"__timeout": True}, "after": dict(state),
+                    "errors": ["写命令失败：timeout"]}
+
+    old_build_js = mod.build_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    try:
+        out = mod.run_auto_challenge(TimeoutExecClient(), stages, [1], apply=True, wait_ms=1000)
+    finally:
+        mod.build_js = old_build_js
+    assert out["ok"] is True, out
+    assert out["writeAttempted"] == 1 and out["ambiguousWrite"] == 1
+    assert out["ambiguousConfirmedWrite"] == 1 and out["verifiedByReadback"] is True
+    step = out["steps"][0]
+    assert step["ok"] is True and step["ambiguousConfirmedWrite"] is True
+    assert step["verifiedByReadback"] is True and step["error"] is None
+
+    # 阵型写超时但回读 svc_ps 已匹配：apply_lineup 复用回读确认并累计 out 统计。
+    state2 = {"r": 1, "curm": 1, "curn": 1, "lczdl": 100, "ps": [0], "m1": [False]}
+    cand = "1#2#3#0#5#6#0#8#9"
+
+    class FormationTimeoutClient:
+        active_ps = None
+        def eval(self, spec):
+            nonlocal state2
+            if spec is None or (isinstance(spec, dict) and spec.get("action") is None and "formation_ps" not in spec):
+                return {"ok": True, "before": dict(state2)}
+            if isinstance(spec, dict) and "formation_ps" in spec:
+                ps = spec["formation_ps"]
+                self.active_ps = ps
+                return {"ok": False, "timeout": True, "svc_ps": ps, "error": "timeout"}
+            act = spec["action"]
+            before = dict(state2)
+            if act["op"] == "quick-pass":
+                return {"ok": False, "applied": True, "payload": act.get("payload"), "before": before,
+                        "response": {"r": -9}, "after": dict(state2), "errors": ["write failed"]}
+            state2["ps"] = [1]
+            state2["m1"] = [True]
+            return {"ok": True, "applied": True, "payload": act.get("payload"), "before": before,
+                    "response": {"r": 1, "br": {"win": 0, "bi": 9}}, "after": dict(state2), "errors": []}
+
+    old_build_js, old_form = mod.build_js, mod.build_formation_js
+    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    try:
+        out2 = mod.run_auto_challenge(
+            FormationTimeoutClient(), stages, [1], apply=True, wait_ms=1000,
+            lineup_candidates=[cand], same_lineup_tries=1)
+    finally:
+        mod.build_js, mod.build_formation_js = old_build_js, old_form
+    assert out2["ok"] is True, out2
+    assert out2["writeAttempted"] == 3 and out2["writeOk"] == 1, out2["steps"]
+    assert out2["ambiguousWrite"] == 1 and out2["ambiguousConfirmedWrite"] == 1
+    assert out2["verifiedByReadback"] is True and out2["warnings"]
+    form_step = next(st for st in out2["steps"] if st.get("op") == "set-formation")
+    assert form_step["ok"] is True and form_step["ambiguousConfirmedWrite"] == 1
+    assert form_step["verifiedByReadback"] is True and form_step["warnings"]
+    print("  ok  auto-challenge 不确定写与阵型回读确认计入统计")
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -1423,6 +1623,11 @@ def main():
     test_direct_challenge_failure_background_fallback_exits_fast()
     test_strategy_op_and_resolution()
     test_stage_config_official_rules_archived()
+    test_formation_timeout_confirmed_and_unconfirmed()
+    test_verify_op_effect_by_state_cases()
+    test_annotate_generic_write_result_ambiguous_confirm()
+    test_claim_tasks_timeout_confirmed_by_after_state()
+    test_auto_challenge_exec_op_and_formation_readback_stats()
     print("aoqi-newbietraining tests passed")
 
 

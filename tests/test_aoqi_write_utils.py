@@ -149,6 +149,11 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
         src = open(os.path.join(SCRIPTS, path), encoding="utf-8").read()
         if re.search(r'open\(\s*(?:out_path|args\.out)\s*,\s*["\']w', src):
             problems.append(f"{path}: 直接写 out_path/args.out")
+        if path != "aoqi-write-utils.py":
+            if re.search(r'open\([^\n]*?,\s*["\'](?:w|a)["\']', src):
+                problems.append(f"{path}: 存在 open(..., 'w'/'a') 非原子文本写")
+            if re.search(r'\bjson\.dump\s*\(', src):
+                problems.append(f"{path}: 存在 json.dump 非原子写")
         for m in re.finditer(r'(?ms)^def\s+(?:write_json|write_json_atomic|_write_json)\b.*?(?=^\S|\Z)', src):
             block = m.group(0)
             if "open(" in block or "json.dump(" in block:
@@ -157,7 +162,7 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
             if "__WRITE_RESP_CLASSIFIER__" not in src or "inject_write_resp_classifier" not in src:
                 problems.append(f"{path}: JS 模板缺少分类器占位符注入校验")
     assert not problems, problems
-    print("  ok  静态护栏：结果 JSON 均走原子写，JS 分类器统一占位符注入")
+    print("  ok  静态护栏：全部脚本 JSON 均走原子写，JS 分类器统一占位符注入")
 
 
 def test_refresh_status_and_exit_code():

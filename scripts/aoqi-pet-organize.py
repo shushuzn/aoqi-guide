@@ -56,6 +56,16 @@ ORGANIZE_JS_TEMPLATE = r"""
   const waitMs = __WAIT_MS__;
   const capacity = Number(pd.getPackCapacity());
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+__WRITE_RESP_CLASSIFIER__
+  function classifyMoveResp(res) {
+    if (!res) return classifyWriteResp(null, true, false);
+    if (res.ok) return classifyWriteResp({r: 1}, true, false);
+    const errorText = String(res.error || '');
+    if (/timeout|超时/i.test(errorText) || res.timedOut) {
+      return classifyWriteResp({__timeout: true}, true, false);
+    }
+    return classifyWriteResp({__error: errorText || 'move failed'}, true, false);
+  }
   const isTargetEra = (name) => {
     const n = String(name || '');
     return eras.some((era) => n.indexOf('[' + era + ']') >= 0);
@@ -75,6 +85,12 @@ ORGANIZE_JS_TEMPLATE = r"""
     plan: null,
     phaseA: { attempted: 0, moved: [], failed: null },
     phaseB: { attempted: 0, fetched: [], failed: null },
+    writeAttempted: 0,
+    writeOk: 0,
+    ambiguousWrite: 0,
+    ambiguousConfirmedWrite: 0,
+    verifiedByReadback: false,
+    warnings: [],
     final: null,
     ok: false
   };
@@ -201,9 +217,25 @@ ORGANIZE_JS_TEMPLATE = r"""
       break;
     }
     const res = await waitSeq(() => pd.sendPet2Storage(pet.id, PK_PET));
+    out.writeAttempted++;
+    const wst = classifyMoveResp(res);
+    if (wst.ok) out.writeOk++;
+    else if (wst.ambiguous) out.ambiguousWrite++;
     if (!res.ok) {
-      out.phaseA.failed = { id: pet.id, name: pet.name, error: res.error };
-      break;
+      let confirmed = false;
+      if (wst.ambiguous) {
+        await sleep(300);
+        if (!listPack().some((p) => p.id === pet.id)) {
+          confirmed = true;
+          out.ambiguousConfirmedWrite++;
+          out.verifiedByReadback = true;
+          out.warnings.push('写响应不确定（' + String(wst.error || res.error || 'unknown') + '），但写后回读已确认成功');
+        }
+      }
+      if (!confirmed) {
+        out.phaseA.failed = { id: pet.id, name: pet.name, error: res.error };
+        break;
+      }
     }
     if (throttleMs > 0) await sleep(throttleMs);
     if (listPack().some((p) => p.id === pet.id)) {
@@ -232,9 +264,25 @@ ORGANIZE_JS_TEMPLATE = r"""
       break;
     }
     const res = await waitSeq(() => pd.sendPet2Package(pet.id, PK_PET));
+    out.writeAttempted++;
+    const wst = classifyMoveResp(res);
+    if (wst.ok) out.writeOk++;
+    else if (wst.ambiguous) out.ambiguousWrite++;
     if (!res.ok) {
-      out.phaseB.failed = { id: pet.id, name: pet.name, error: res.error };
-      break;
+      let confirmed = false;
+      if (wst.ambiguous) {
+        await sleep(300);
+        if (listPack().some((p) => p.id === pet.id)) {
+          confirmed = true;
+          out.ambiguousConfirmedWrite++;
+          out.verifiedByReadback = true;
+          out.warnings.push('写响应不确定（' + String(wst.error || res.error || 'unknown') + '），但写后回读已确认成功');
+        }
+      }
+      if (!confirmed) {
+        out.phaseB.failed = { id: pet.id, name: pet.name, error: res.error };
+        break;
+      }
     }
     if (throttleMs > 0) await sleep(throttleMs);
     if (!listPack().some((p) => p.id === pet.id)) {
@@ -289,8 +337,9 @@ def parse_eras(value: str) -> list[str]:
 
 
 def build_organize_js(eras: list[str], apply: bool, throttle_ms: int, wait_ms: int) -> str:
+    template = WRITE_UTILS.inject_write_resp_classifier(ORGANIZE_JS_TEMPLATE)
     return (
-        ORGANIZE_JS_TEMPLATE.replace("__ERAS__", json.dumps(eras, ensure_ascii=False))
+        template.replace("__ERAS__", json.dumps(eras, ensure_ascii=False))
         .replace("__APPLY__", "true" if apply else "false")
         .replace("__THROTTLE_MS__", str(max(0, int(throttle_ms))))
         .replace("__WAIT_MS__", str(max(1000, int(wait_ms))))
@@ -306,6 +355,12 @@ def summarize(val: dict) -> dict:
             "fetchedToBag": len((val.get("phaseB") or {}).get("fetched") or []),
             "failed": (val.get("phaseA") or {}).get("failed") or (val.get("phaseB") or {}).get("failed"),
             "final": val.get("final"),
+            "writeAttempted": int(val.get("writeAttempted") or 0),
+            "writeOk": int(val.get("writeOk") or 0),
+            "ambiguousWrite": int(val.get("ambiguousWrite") or 0),
+            "ambiguousConfirmedWrite": int(val.get("ambiguousConfirmedWrite") or 0),
+            "verifiedByReadback": bool(val.get("verifiedByReadback")),
+            "warnings": val.get("warnings") or [],
             "errors": val.get("errors") or [],
         }
     plan = val.get("plan") or {}
@@ -317,6 +372,12 @@ def summarize(val: dict) -> dict:
         "stayInPack": plan.get("stayInPackCount"),
         "projectedPackCount": plan.get("projectedPackCount"),
         "capacity": val.get("capacity"),
+        "writeAttempted": int(val.get("writeAttempted") or 0),
+        "writeOk": int(val.get("writeOk") or 0),
+        "ambiguousWrite": int(val.get("ambiguousWrite") or 0),
+        "ambiguousConfirmedWrite": int(val.get("ambiguousConfirmedWrite") or 0),
+        "verifiedByReadback": bool(val.get("verifiedByReadback")),
+        "warnings": val.get("warnings") or [],
         "errors": val.get("errors") or [],
     }
 

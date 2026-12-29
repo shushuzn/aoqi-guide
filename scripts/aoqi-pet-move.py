@@ -154,6 +154,94 @@ def verify_after(plan: dict[str, Any], ar: dict[str, Any]) -> tuple[bool, list[s
     return (len(errors) == 0), errors
 
 
+def classify_move_response(response: Any) -> dict[str, Any]:
+    if not isinstance(response, dict):
+        return {"__error": "empty response"}
+    if response.get("ok"):
+        return {"r": 1}
+    detail = str(response.get("error") or "")
+    if response.get("timedOut") or "timeout" in detail.lower() or "超时" in detail:
+        return {"__timeout": True}
+    if response.get("skipped"):
+        return {"__error": f"{response.get('skipped')}: {detail}" if detail else str(response.get("skipped"))}
+    return {"__error": detail or "sendPet2Package 失败"}
+
+
+def apply_move_result(result: dict[str, Any], ar: dict[str, Any]) -> dict[str, Any]:
+    """按共享写响应分类器收口取回结果；超时但写后回读已进背包时视为回读确认成功。"""
+    result.setdefault("writeAttempted", 0)
+    result.setdefault("writeOk", 0)
+    result.setdefault("ambiguousWrite", 0)
+    result.setdefault("ambiguousConfirmedWrite", 0)
+    result.setdefault("verifiedByReadback", False)
+    warnings = result.setdefault("warnings", [])
+    response = result.get("response") if isinstance(result.get("response"), dict) else {}
+    raw_response = response.get("response") if isinstance(response.get("response"), dict) else response
+    status = WRITE_UTILS.classify_write_resp(classify_move_response(raw_response), require_r=True)
+    result["writeAttempted"] = int(result.get("writeAttempted") or 0) + 1
+    if status["ok"]:
+        result["writeOk"] = int(result.get("writeOk") or 0) + 1
+    elif status["ambiguous"]:
+        result["ambiguousWrite"] = int(result.get("ambiguousWrite") or 0) + 1
+    result["applied"] = True
+    ok, errs = verify_after(result.get("plan") or {}, ar if isinstance(ar, dict) else {})
+    result["verify"] = {"verified": ok, "errors": errs}
+    raw_errors = (ar or {}).get("errors") if isinstance(ar, dict) else ["empty result"]
+    read_errors = [str(e) for e in (raw_errors or []) if not str(e).startswith("取回背包失败:")]
+
+    if status["ok"]:
+        if not response.get("ok"):
+            if ok and not read_errors:
+                result["ok"] = True
+                result["errors"] = []
+            else:
+                result["ok"] = False
+                result["errors"] = (list(response.get("errors") or []) + read_errors) or errs or ["取回失败"]
+            return result
+        if not ok:
+            result["ok"] = False
+            result["errors"] = errs
+            return result
+        result["ok"] = True
+        result["errors"] = []
+        return result
+
+    if response.get("ok") and ok:
+        result["ok"] = True
+        result["errors"] = []
+        return result
+
+    if status["ambiguous"]:
+        if ok and not read_errors:
+            result["ambiguousConfirmedWrite"] = int(result.get("ambiguousConfirmedWrite") or 0) + 1
+            result["verifiedByReadback"] = True
+            msg = f"写响应不确定（{status.get('error') or 'unknown'}），但写后回读已确认成功"
+            if msg not in warnings:
+                warnings.append(msg)
+            result["ok"] = True
+            result["errors"] = []
+            return result
+        msg = f"写响应不确定（{status.get('error') or 'unknown'}）且写后回读未确认成功"
+        result["ok"] = False
+        result["errors"] = [msg] + read_errors + errs
+        return result
+
+    if status["definiteFail"]:
+        detail = response.get("errors") or [f"sendPet2Package 被服务端拒绝（{status.get('error') or 'unknown'}）"]
+        result["ok"] = False
+        result["errors"] = list(detail)
+        return result
+
+    # 写响应成功但外层脚本超时/异常时，仍要求回读校验通过且无额外读错误。
+    if ok and not read_errors:
+        result["ok"] = True
+        result["errors"] = []
+    else:
+        result["ok"] = False
+        result["errors"] = read_errors + errs or ["取回失败"]
+    return result
+
+
 def write_json(path: str, data: dict[str, Any]) -> None:
     WRITE_UTILS.atomic_write_json(path, data, indent=1)
 
@@ -182,6 +270,8 @@ def main(argv: list[str] | None = None) -> int:
     result: dict[str, Any] = {
         "ok": False, "op": "move-to-pack", "applied": False, "petId": args.pet_id,
         "before": None, "response": None, "after": None, "verify": None, "errors": [],
+        "writeAttempted": 0, "writeOk": 0, "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0, "verifiedByReadback": False, "warnings": [],
         "schema": "aoqi-pet-move/1",
     }
     client = api.AQLibClient(
@@ -233,15 +323,7 @@ def main(argv: list[str] | None = None) -> int:
                     result["after"] = {"pet": next((p for p in after_pets if int(p.get("id") or 0) == args.pet_id), None)}
                 else:
                     result["after"] = None
-                ok, errs = verify_after(plan, ar if isinstance(ar, dict) else {})
-                result["verify"] = {"verified": ok, "errors": errs}
-                result["applied"] = True
-                if not result["response"]["ok"]:
-                    result["errors"] = list(result["response"]["errors"] or ["sendPet2Package 失败"])
-                elif not ok:
-                    result["errors"] = errs
-                else:
-                    result["ok"] = True
+                apply_move_result(result, ar if isinstance(ar, dict) else {})
     except Exception as e:
         result["errors"] = [str(e)]
     finally:

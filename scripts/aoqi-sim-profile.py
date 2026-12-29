@@ -34,6 +34,19 @@ import os
 import re
 import urllib.request
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_sim_profile", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
+
 STAT_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
 
 # 面板外概率属性：配置 propsStr 字段名 → 引擎/JSON 键名
@@ -720,8 +733,7 @@ def export_profile(state_path: str, stargod_path: str | None, out_dir: str,
     }
     for key, data in (("panels", panels), ("stargods", stargods), ("astrolabe", astrolabe),
                       ("yuanhun", yuanhun), ("effects", effects), ("meta", meta)):
-        with open(paths[key], "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        WRITE_UTILS.atomic_write_json(paths[key], data, indent=2)
     return {"outDir": os.path.abspath(out_dir), **meta["counts"], "paths": paths}
 
 

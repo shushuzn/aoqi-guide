@@ -326,6 +326,96 @@ def map_progress(raw: Any, map_id: int, node_index: int) -> int:
         return 0
 
 
+def _state_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def verify_op_effect_by_state(
+    op: str,
+    payload: Any,
+    before_raw: Any,
+    after_raw: Any,
+) -> bool:
+    """用写前/写后 1034_2_0 状态变化确认不确定写是否实际生效。"""
+    if not isinstance(before_raw, dict) or not isinstance(after_raw, dict):
+        return False
+    if not response_ok(after_raw):
+        return False
+    pl = payload if isinstance(payload, dict) else {}
+    if op == "change-map":
+        map_id = _state_int(pl.get("mapId"))
+        return map_id is not None and _state_int(after_raw.get("curm")) == map_id
+    if op == "move":
+        map_id = _state_int(pl.get("mapId"))
+        node = _state_int(pl.get("node"))
+        return (
+            map_id is not None and node is not None
+            and _state_int(after_raw.get("curm")) == map_id
+            and _state_int(after_raw.get("curn")) == node
+        )
+    if op == "pass-reward":
+        map_id = _state_int(pl.get("mi"))
+        node = _state_int(pl.get("ni"))
+        if map_id is None or node is None:
+            return False
+        flags_before = map_node_list(before_raw, map_id)
+        flags_after = map_node_list(after_raw, map_id)
+        idx = node - 1
+        if 0 <= idx < len(flags_after):
+            before_flag = bool(flags_before[idx]) if idx < len(flags_before) else False
+            if bool(flags_after[idx]) and not before_flag:
+                return True
+        # nodeId 与 nodeIndex 不一定相同；当前节点匹配且恰有节点位翻真时也视为生效。
+        return (
+            _state_int(after_raw.get("curn")) == node
+            and any(bool(flags_after[i]) and not (bool(flags_before[i]) if i < len(flags_before) else False)
+                    for i in range(len(flags_after)))
+        )
+    if op == "task-prize":
+        tk = _state_int(pl.get("tk"))
+        if tk is None:
+            return False
+        return any(_state_int(x) == tk for x in (after_raw.get("tr") or []))
+    if op == "finish-introduce":
+        guide_id = _state_int(pl.get("id"))
+        if guide_id is None:
+            return False
+        states = after_raw.get("in")
+        return isinstance(states, list) and 0 <= guide_id < len(states) and bool(states[guide_id])
+    if op == "old-player-bonus":
+        ch = _state_int(pl.get("ch"))
+        if ch is None:
+            return False
+        key = f"ohp{ch}"
+        if key not in after_raw:
+            return False
+        return before_raw.get(key) != after_raw.get(key)
+    if op in ("open-box", "quick-pass", "try-use-pass", "challenge", "challenge-boss", "video"):
+        ps_before = before_raw.get("ps")
+        ps_after = after_raw.get("ps")
+        if isinstance(ps_before, list) and isinstance(ps_after, list):
+            if len(ps_after) > len(ps_before):
+                return True
+            for b, a in zip(ps_before, ps_after):
+                bi, ai = _state_int(b), _state_int(a)
+                if bi is not None and ai is not None and ai > bi:
+                    return True
+        map_id = _state_int(after_raw.get("curm")) or _state_int(before_raw.get("curm"))
+        if map_id is None:
+            return False
+        flags_before = map_node_list(before_raw, map_id)
+        flags_after = map_node_list(after_raw, map_id)
+        for i, flag in enumerate(flags_after):
+            was = bool(flags_before[i]) if i < len(flags_before) else False
+            if bool(flag) and not was:
+                return True
+        return False
+    return False
+
+
 def load_pet_name_index(path: str | None = None) -> dict[int, str]:
     """读取官方 pet-evo-config.json，返回 raceId -> 精灵名，用于把奖励编号翻译成人名/精灵名。"""
     path = path or DEFAULT_EVO_CONFIG
@@ -1040,6 +1130,53 @@ def validate_formation_contracts(ps: str, owned_pets: list[dict[str, Any]] | Non
     ]
 
 
+def evaluate_formation_write(requested_ps: str, response: Any) -> dict[str, Any]:
+    """分类阵型写响应并结合服务端回读阵型判定是否生效。"""
+    res = response if isinstance(response, dict) else None
+    actual_ps = res.get("svc_ps") if res else None
+    matched = res is not None and isinstance(actual_ps, str) and str(actual_ps) == str(requested_ps)
+    stats = {
+        "writeAttempted": 1,
+        "writeOk": 0,
+        "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0,
+        "verifiedByReadback": False,
+        "warnings": [],
+    }
+    if res and res.get("ok") and matched:
+        return {**stats, "ok": True, "writeOk": 1, "errors": [], "diff": None}
+    if res and res.get("timeout") and matched:
+        msg = "写响应不确定（timeout），但写后回读已确认成功"
+        return {
+            **stats,
+            "ok": True,
+            "ambiguousWrite": 1,
+            "ambiguousConfirmedWrite": 1,
+            "verifiedByReadback": True,
+            "warnings": [msg],
+            "errors": [],
+            "diff": None,
+        }
+    timeout = bool(res and (res.get("timeout") or res.get("__timeout")))
+    if timeout:
+        stats["ambiguousWrite"] = 1
+    diff = formation_ps_diff(requested_ps, actual_ps)
+    errors: list[str] = []
+    err = (res or {}).get("error") if res else "empty response"
+    if timeout and not err:
+        err = "timeout"
+    errors.append(f"阵型写入失败：{err or 'unknown'}")
+    if diff and diff.get("dropped"):
+        parts = "、".join(f"槽位{x['slot']}的{x['requested']}" for x in diff["dropped"])
+        errors.append(f"服务端回读丢弃：{parts}")
+    if diff and diff.get("unexpected"):
+        parts = "、".join(f"槽位{x['slot']}的{x['actual']}" for x in diff["unexpected"])
+        errors.append(f"服务端回读多出：{parts}")
+    if diff and diff.get("changed"):
+        errors.append("当前账号阵型已与请求不一致（可能已部分变更），挑战前必须恢复并重新校验有效阵容")
+    return {**stats, "ok": False, "errors": errors, "diff": diff}
+
+
 def build_set_formation_result(
     requested_ps: str,
     response: Any,
@@ -1051,32 +1188,26 @@ def build_set_formation_result(
     """整理 set-formation 回读结果；不一致时保留差异并提示当前阵型可能已部分变更。"""
     res = response if isinstance(response, dict) else None
     actual_ps = res.get("svc_ps") if res else None
-    ok = bool(res and res.get("ok")) and str(actual_ps) == requested_ps
-    diff = None if ok else formation_ps_diff(requested_ps, actual_ps)
-    errors: list[str] = []
-    if not ok:
-        err = (res or {}).get("error") if res else "empty response"
-        errors.append(f"阵型写入失败：{err or 'unknown'}")
-        if diff and diff.get("dropped"):
-            parts = "、".join(f"槽位{x['slot']}的{x['requested']}" for x in diff["dropped"])
-            errors.append(f"服务端回读丢弃：{parts}")
-        if diff and diff.get("unexpected"):
-            parts = "、".join(f"槽位{x['slot']}的{x['actual']}" for x in diff["unexpected"])
-            errors.append(f"服务端回读多出：{parts}")
-        if diff and diff.get("changed"):
-            errors.append("当前账号阵型已与请求不一致（可能已部分变更），挑战前必须恢复并重新校验有效阵容")
+    ev = evaluate_formation_write(requested_ps, response)
+    ok = bool(ev["ok"])
     return {
         "ok": ok,
         "applied": True,
         "before": None,
         "after": {"r": 1 if ok else None, "ps": actual_ps},
         "response": response,
-        "errors": errors,
+        "errors": ev["errors"],
         "ps": requested_ps,
-        "formationDiff": diff,
+        "formationDiff": ev["diff"],
         "heroSkill": hero_skill,
         "psychicsSkill": psychics_skill,
         "affixAttributeId": affix_attribute_id,
+        "writeAttempted": ev["writeAttempted"],
+        "writeOk": ev["writeOk"],
+        "ambiguousWrite": ev["ambiguousWrite"],
+        "ambiguousConfirmedWrite": ev["ambiguousConfirmedWrite"],
+        "verifiedByReadback": ev["verifiedByReadback"],
+        "warnings": ev["warnings"],
     }
 
 
@@ -1363,6 +1494,7 @@ def run_auto_challenge(
         "ambiguousWrite": 0,
         "ambiguousConfirmedWrite": 0,
         "verifiedByReadback": False,
+        "warnings": [],
         "errors": [],
         "batchLimitReached": False,
         "timeBudgetReached": False,
@@ -1421,20 +1553,38 @@ def run_auto_challenge(
         br = resp_dict.get("br") if isinstance(resp_dict.get("br"), dict) else {}
         new_raw = val.get("after") if isinstance(val, dict) else None
         write_status = classify_response(resp) if resp is not None else None
+        readback_ok = bool(isinstance(new_raw, dict) and response_ok(new_raw))
+        confirmed_ambiguous = False
         if write_status is not None:
             out["writeAttempted"] = int(out.get("writeAttempted") or 0) + 1
             if write_status["ok"]:
                 out["writeOk"] = int(out.get("writeOk") or 0) + 1
             elif write_status["ambiguous"]:
                 out["ambiguousWrite"] = int(out.get("ambiguousWrite") or 0) + 1
+                payload = val.get("payload") if isinstance(val, dict) and isinstance(val.get("payload"), dict) else action.get("payload")
+                before_raw = val.get("before") if isinstance(val, dict) else None
+                if readback_ok and verify_op_effect_by_state(op, payload, before_raw, new_raw):
+                    confirmed_ambiguous = True
+                    out["ambiguousConfirmedWrite"] = int(out.get("ambiguousConfirmedWrite") or 0) + 1
+                    out["verifiedByReadback"] = True
+                    msg = f"写响应不确定（{response_error(resp)}），但写后回读已确认成功"
+                    warnings = out.setdefault("warnings", [])
+                    if msg not in warnings:
+                        warnings.append(msg)
+                    if isinstance(val, dict):
+                        val["ok"] = True
+                        errs = [e for e in (val.get("errors") or []) if not str(e).startswith("写命令失败：")]
+                        val["errors"] = errs
         entry = {
             "op": op,
             "payload": val.get("payload") if isinstance(val, dict) else action.get("payload"),
             "ok": bool(val.get("ok")) if isinstance(val, dict) else False,
             "r": resp_dict.get("r") if resp else None,
-            "ambiguousWrite": bool(write_status and write_status.get("ambiguous")),
-            "readbackAvailable": bool(isinstance(new_raw, dict) and response_ok(new_raw)),
-            "error": (response_error(resp) if resp is not None and not response_ok(resp) else None),
+            "ambiguousWrite": bool(write_status and write_status.get("ambiguous") and not write_status.get("ok")),
+            "ambiguousConfirmedWrite": confirmed_ambiguous,
+            "verifiedByReadback": confirmed_ambiguous,
+            "readbackAvailable": readback_ok,
+            "error": (None if confirmed_ambiguous else (response_error(resp) if resp is not None and not response_ok(resp) else None)),
             "battleWin": br.get("win") if br else None,
             "battleId": br.get("bi") if br else None,
             "battleLogPath": None,
@@ -1512,13 +1662,29 @@ def run_auto_challenge(
         nonlocal current_lineup_idx
         ps = candidates[idx]
         res = client.eval(build_formation_js(ps, wait_ms, **formation_opts))
-        ok = isinstance(res, dict) and bool(res.get("ok")) and str(res.get("svc_ps")) == ps
+        ev = evaluate_formation_write(ps, res)
+        ok = bool(ev["ok"])
+        out["writeAttempted"] = int(out.get("writeAttempted") or 0) + int(ev["writeAttempted"])
+        out["writeOk"] = int(out.get("writeOk") or 0) + int(ev["writeOk"])
+        out["ambiguousWrite"] = int(out.get("ambiguousWrite") or 0) + int(ev["ambiguousWrite"])
+        out["ambiguousConfirmedWrite"] = int(out.get("ambiguousConfirmedWrite") or 0) + int(ev["ambiguousConfirmedWrite"])
+        if ev["verifiedByReadback"]:
+            out["verifiedByReadback"] = True
+        for msg in ev.get("warnings") or []:
+            if msg not in out.setdefault("warnings", []):
+                out["warnings"].append(msg)
         entry = {
             "op": "set-formation",
             "payload": {"lineupIndex": idx, "ps": ps, **formation_opts},
             "ok": ok,
             "r": None,
             "error": None if ok else ((res or {}).get("error") if isinstance(res, dict) else "formation response missing"),
+            "writeAttempted": ev["writeAttempted"],
+            "writeOk": ev["writeOk"],
+            "ambiguousWrite": ev["ambiguousWrite"],
+            "ambiguousConfirmedWrite": ev["ambiguousConfirmedWrite"],
+            "verifiedByReadback": ev["verifiedByReadback"],
+            "warnings": ev["warnings"],
             "battleWin": None,
             "battleId": None,
             "progressAfter": None,
@@ -1818,6 +1984,39 @@ def run_auto_challenge(
     out["battleLossCount"] = sum(1 for st in out["steps"] if st.get("op") in battle_ops and st.get("ok") and st.get("battleWin") == 1)
     return out
 
+def annotate_generic_write_result(val: dict[str, Any], op: str, action: dict[str, Any]) -> dict[str, Any]:
+    """给普通写回包补齐写统计，并用写后状态确认不确定写。"""
+    if not isinstance(val, dict):
+        return val
+    wstatus = classify_response(val.get("response"))
+    val["writeAttempted"] = 1
+    val["writeOk"] = 1 if wstatus["ok"] else 0
+    val["ambiguousWrite"] = 1 if (wstatus["ambiguous"] and not wstatus["ok"]) else 0
+    val["ambiguousConfirmedWrite"] = 0
+    val["verifiedByReadback"] = False
+    val["warnings"] = list(val.get("warnings") or [])
+    if wstatus["ambiguous"] and not wstatus["ok"]:
+        before_raw = val.get("before")
+        after_raw = val.get("after")
+        before_ok = (val.get("beforeOk") if "beforeOk" in val
+                     else bool(isinstance(before_raw, dict) and response_ok(before_raw)))
+        after_ok = (val.get("afterOk") if "afterOk" in val
+                    else bool(isinstance(after_raw, dict) and response_ok(after_raw)))
+        payload = val.get("payload") if isinstance(val.get("payload"), dict) else (action or {}).get("payload")
+        if before_ok and after_ok and verify_op_effect_by_state(op, payload, before_raw, after_raw):
+            val["ambiguousConfirmedWrite"] = 1
+            val["verifiedByReadback"] = True
+            val["errors"] = [
+                e for e in (val.get("errors") or [])
+                if not str(e).startswith("写命令失败：")
+            ]
+            msg = f"写响应不确定（{response_error(val.get('response'))}），但写后回读已确认成功"
+            if msg not in val["warnings"]:
+                val["warnings"].append(msg)
+            val["ok"] = bool(before_ok and after_ok and not val["errors"])
+    return val
+
+
 def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
     before = parse_state(val.get("before"), tasks) if val.get("before") is not None else None
     after = parse_state(val.get("after"), tasks) if val.get("after") is not None else None
@@ -1885,6 +2084,12 @@ def summarize(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None = Non
         "stopContext": val.get("stopContext"),
         "battleLogPath": val.get("battleLogPath"),
         "fallback": val.get("fallback"),
+        "writeAttempted": int(val.get("writeAttempted") or 0),
+        "writeOk": int(val.get("writeOk") or 0),
+        "ambiguousWrite": int(val.get("ambiguousWrite") or 0),
+        "ambiguousConfirmedWrite": int(val.get("ambiguousConfirmedWrite") or 0),
+        "verifiedByReadback": bool(val.get("verifiedByReadback")),
+        "warnings": val.get("warnings") or [],
         "errors": val.get("errors") or [],
     }
 
@@ -1911,6 +2116,12 @@ def summarize_auto(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None 
         "lineupCandidatesCount": val.get("lineupCandidatesCount"),
         "maxLineupTries": val.get("maxLineupTries"),
         "sameLineupTries": val.get("sameLineupTries"),
+        "writeAttempted": int(val.get("writeAttempted") or 0),
+        "writeOk": int(val.get("writeOk") or 0),
+        "ambiguousWrite": int(val.get("ambiguousWrite") or 0),
+        "ambiguousConfirmedWrite": int(val.get("ambiguousConfirmedWrite") or 0),
+        "verifiedByReadback": bool(val.get("verifiedByReadback")),
+        "warnings": val.get("warnings") or [],
         "changed": val.get("changed"),
         "lczdlBefore": val.get("lczdlBefore"),
         "lczdlAfter": val.get("lczdlAfter"),
@@ -2067,6 +2278,12 @@ def main(argv: list[str] | None = None) -> int:
             "heroSkill": args.hero_skill,
             "psychicsSkill": args.psychics_skill,
             "affixAttributeId": args.affix,
+            "writeAttempted": 0,
+            "writeOk": 0,
+            "ambiguousWrite": 0,
+            "ambiguousConfirmedWrite": 0,
+            "verifiedByReadback": False,
+            "warnings": [],
             "note": "只读预览，未连接游戏；加 --apply --user-said 才写入阵型",
         }
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
@@ -2148,14 +2365,53 @@ def main(argv: list[str] | None = None) -> int:
                 val["claims"] = batch.get("claims") or []
                 val["after"] = batch.get("after")
                 val["afterOk"] = batch.get("afterOk")
-                val["errors"] = list(val.get("errors") or []) + list(batch.get("errors") or [])
-                val["ok"] = bool(val.get("ok")) and bool(batch.get("ok"))
-                claim_statuses = [classify_response(x.get("response")) for x in val["claims"] if isinstance(x, dict)]
+                raw_errors = list(val.get("errors") or []) + list(batch.get("errors") or [])
+                after_raw = val.get("after")
+                after_ok = bool(isinstance(after_raw, dict) and response_ok(after_raw))
+                claimed_ids = set()
+                if after_ok:
+                    for x in after_raw.get("tr") or []:
+                        tid = _state_int(x)
+                        if tid is not None:
+                            claimed_ids.add(tid)
+                claim_statuses: list[dict[str, Any]] = []
+                claimed_effective: list[bool] = []
+                attempted_ids: list[int] = []
+                confirmed_ids: set[int] = set()
+                for claim in val["claims"]:
+                    if not isinstance(claim, dict):
+                        continue
+                    st = classify_response(claim.get("response"))
+                    claim_statuses.append(st)
+                    tid = _state_int(claim.get("taskId")) or 0
+                    attempted_ids.append(tid)
+                    eff_ok = bool(st["ok"])
+                    if not eff_ok and st["ambiguous"] and tid in claimed_ids:
+                        eff_ok = True
+                        confirmed_ids.add(tid)
+                        claim["ok"] = True
+                        claim["verifiedByReadback"] = True
+                        claim["ambiguousConfirmedWrite"] = True
+                    claimed_effective.append(eff_ok)
+                val["errors"] = [
+                    e for e in raw_errors
+                    if not any(str(e).startswith(f"任务 {tid} 领取失败：") for tid in confirmed_ids)
+                ]
                 val["writeAttempted"] = len(claim_statuses)
                 val["writeOk"] = sum(1 for st in claim_statuses if st["ok"])
                 val["ambiguousWrite"] = sum(1 for st in claim_statuses if st["ambiguous"] and not st["ok"])
-                val["ambiguousConfirmedWrite"] = 0
-                val["verifiedByReadback"] = False
+                val["ambiguousConfirmedWrite"] = len(confirmed_ids)
+                val["verifiedByReadback"] = bool(confirmed_ids)
+                val["warnings"] = list(val.get("warnings") or [])
+                if confirmed_ids:
+                    msg = f"写响应不确定（共 {len(confirmed_ids)} 个任务），但写后回读 tr 已确认领取成功"
+                    if msg not in val["warnings"]:
+                        val["warnings"].append(msg)
+                plan_ids = [int(x["taskId"]) for x in plan]
+                all_attempted = sorted(attempted_ids) == sorted(plan_ids) and len(attempted_ids) == len(plan_ids)
+                all_effective_ok = bool(claimed_effective) and all(claimed_effective)
+                effective_ok = after_ok and all_attempted and all_effective_ok and not val["errors"]
+                val["ok"] = bool(val.get("ok")) and (bool(batch.get("ok")) or effective_ok)
             elif args.apply and val.get("ok") and not plan:
                 val["ok"] = True
                 val["errors"] = []
@@ -2165,14 +2421,17 @@ def main(argv: list[str] | None = None) -> int:
             write_apply = bool(args.apply) and args.op not in READ_ONLY_OPS
             val = client.eval(build_js(action, write_apply, args.wait_ms))
             if write_apply and isinstance(val, dict):
-                wstatus = classify_response(val.get("response"))
-                val["writeAttempted"] = 1
-                val["writeOk"] = 1 if wstatus["ok"] else 0
-                val["ambiguousWrite"] = 1 if (wstatus["ambiguous"] and not wstatus["ok"]) else 0
-                val["ambiguousConfirmedWrite"] = 0
-                val["verifiedByReadback"] = False
+                annotate_generic_write_result(val, args.op, action)
             if write_apply and args.op in BATTLE_OPS:
                 max_same_tries = max(1, int(args.same_lineup_tries or 1))
+                write_totals = {
+                    "writeAttempted": int((val or {}).get("writeAttempted") or 0) if isinstance(val, dict) else 0,
+                    "writeOk": int((val or {}).get("writeOk") or 0) if isinstance(val, dict) else 0,
+                    "ambiguousWrite": int((val or {}).get("ambiguousWrite") or 0) if isinstance(val, dict) else 0,
+                    "ambiguousConfirmedWrite": int((val or {}).get("ambiguousConfirmedWrite") or 0) if isinstance(val, dict) else 0,
+                    "verifiedByReadback": bool((val or {}).get("verifiedByReadback")) if isinstance(val, dict) else False,
+                    "warnings": list((val or {}).get("warnings") or []) if isinstance(val, dict) else [],
+                }
 
                 def direct_attempt_summary(v: dict[str, Any], idx: int) -> dict[str, Any]:
                     r = v.get("response") if isinstance(v, dict) and isinstance(v.get("response"), dict) else None
@@ -2202,6 +2461,15 @@ def main(argv: list[str] | None = None) -> int:
                     emit_progress(f"同阵刷关：第 {len(attempts)}/{max_same_tries} 次挑战失败"
                                   f"（battleId={br.get('bi')}），继续原阵第 {len(attempts) + 1} 次")
                     val = client.eval(build_js(action, write_apply, args.wait_ms))
+                    if isinstance(val, dict):
+                        annotate_generic_write_result(val, args.op, action)
+                        for key in ("writeAttempted", "writeOk", "ambiguousWrite", "ambiguousConfirmedWrite"):
+                            write_totals[key] += int(val.get(key) or 0)
+                        if val.get("verifiedByReadback"):
+                            write_totals["verifiedByReadback"] = True
+                        for msg in val.get("warnings") or []:
+                            if msg not in write_totals["warnings"]:
+                                write_totals["warnings"].append(msg)
                     attempts.append(direct_attempt_summary(val, len(attempts) + 1))
                     resp = val.get("response") if isinstance(val.get("response"), dict) else None
                     br = battle_result(resp)
@@ -2212,6 +2480,7 @@ def main(argv: list[str] | None = None) -> int:
                         except (TypeError, ValueError):
                             win_code = None
                 if isinstance(val, dict):
+                    val.update(write_totals)
                     val["battleAttempts"] = attempts
                     val["sameLineupTries"] = max_same_tries
                 if br is not None and win_code is not None and win_code != 0:

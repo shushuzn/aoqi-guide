@@ -24,6 +24,7 @@ import collections
 import concurrent.futures
 import datetime
 import html
+import importlib.util
 import json
 import os
 import re
@@ -35,6 +36,19 @@ import urllib.request
 
 from bs4 import BeautifulSoup
 from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_archive_spirits", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 
 LIST_URL = 'http://aoqi.100bt.com/jingling/daquan_list.html'
 PAGE_URL = 'http://aoqi.100bt.com/jingling/{id}.html'
@@ -581,17 +595,19 @@ def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updat
         buckets[int(rec['id']) // BUCKET_SIZE].append(rec)
     for b, items in buckets.items():
         items.sort(key=lambda x: int(x['id']), reverse=True)
-        with open(os.path.join(spirit_dir, f'{b}.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'bucket': b, 'items': items}, fh, ensure_ascii=False, separators=(',', ':'))
+        WRITE_UTILS.atomic_write_json(
+            os.path.join(spirit_dir, f'{b}.json'),
+            {'bucket': b, 'items': items}, separators=(',', ':'))
 
     roster_names = {norm_name(r['listName']) for r in records}
     extras = sorted(
         [api_extra_record(x) for x in api_list if norm_name(x['elfName']) not in roster_names],
         key=lambda d: d['name'],
     )
-    with open(os.path.join(spirit_dir, 'api-extra.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'schema': EXTRA_SCHEMA, 'source': API_URL, 'count': len(extras), 'items': extras},
-                  fh, ensure_ascii=False, separators=(',', ':'))
+    WRITE_UTILS.atomic_write_json(
+        os.path.join(spirit_dir, 'api-extra.json'),
+        {'schema': EXTRA_SCHEMA, 'source': API_URL, 'count': len(extras), 'items': extras},
+        separators=(',', ':'))
 
     rows = []
     for rec in sorted(out_recs, key=lambda x: int(x['id']), reverse=True):
@@ -614,8 +630,8 @@ def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updat
         'cols': INDEX_COLS,
         'rows': rows,
     }
-    with open(os.path.join(out_dir, 'spirits-index.json'), 'w', encoding='utf-8') as fh:
-        json.dump(index, fh, ensure_ascii=False, separators=(',', ':'))
+    WRITE_UTILS.atomic_write_json(
+        os.path.join(out_dir, 'spirits-index.json'), index, separators=(',', ':'))
 
     return {'records': len(out_recs), 'buckets': len(buckets), 'extras': len(extras),
             'withStats': index['withStats'], 'withThumbs': index['withThumbs']}
@@ -668,14 +684,12 @@ def main() -> int:
         print('解析精灵大全列表失败：没有找到任何 li.daquanItem 条目', file=sys.stderr)
         return 1
     roster, aliases = build_roster(entries)
-    with open(os.path.join(cache, 'roster.json'), 'w', encoding='utf-8') as fh:
-        json.dump(roster, fh, ensure_ascii=False, indent=0)
+    WRITE_UTILS.atomic_write_json(os.path.join(cache, 'roster.json'), roster, indent=0)
     thumbs_src: dict[str, str] = {}
     for eid, _name, src in entries:
         if src:
             thumbs_src[eid] = src  # 同一 id 多条时取最后一条（与主名规则一致）
-    with open(os.path.join(cache, 'thumbs_src.json'), 'w', encoding='utf-8') as fh:
-        json.dump(thumbs_src, fh, ensure_ascii=False)
+    WRITE_UTILS.atomic_write_json(os.path.join(cache, 'thumbs_src.json'), thumbs_src, indent=None)
     print(f'[1/5] 精灵大全列表：{len(entries)} 条记录 → {len(roster)} 只精灵（别名 {len(aliases)} 条，头图地址 {len(thumbs_src)} 条）', flush=True)
 
     # 2) 官方数值接口

@@ -339,8 +339,8 @@ def make_exp_convert_plan(exp_pool: int, exp_items: list[dict], target_gain: int
 def run_exp_convert_task(client, target_gain: int | None, apply: bool,
                          settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
     """预览或执行经验果转经验池；仅显式 apply 才调用 PetExpPoolService.switchExp。"""
-    out = {"ok": False, "applied": False, "op": "exp-convert", "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "op": "exp-convert", "plan": None,
+                             "after": None, "delta": None, "errors": []})
     try:
         exp_before = read_exp_pool(client, timeout_ms=timeout_ms)
         items_before = read_exp_fruits(client, timeout_ms=timeout_ms)
@@ -357,17 +357,21 @@ def run_exp_convert_task(client, target_gain: int | None, apply: bool,
     if not apply:
         out["ok"] = True
         return out
+    resp = call_service_write(client, "PetExpPoolService", "switchExp", plan["payload"],
+                              callback=True, callback_at=1, wait_for="callback", timeout_ms=timeout_ms)
+    status = record_write_status(out, resp, require_r=False)
+    if status["definiteFail"]:
+        out["errors"].append(f"经验果转换被服务端拒绝（{status['error']}）")
+        return out
+    out["applied"] = True
+    if settle_seconds > 0:
+        time.sleep(settle_seconds)
     try:
-        _call_ok(client, "PetExpPoolService", "switchExp", plan["payload"],
-                 callback=True, callback_at=1, wait_for="callback", timeout_ms=timeout_ms)
-        out["applied"] = True
-        if settle_seconds > 0:
-            time.sleep(settle_seconds)
         exp_after = read_exp_pool(client, timeout_ms=timeout_ms)
         items_after = read_exp_fruits(client, timeout_ms=timeout_ms)
     except Exception as exc:
         out["errors"].append(f"{type(exc).__name__}: {exc}")
-        return out
+        return finish_after_write(out, status, verified=False)
     after_by_id = {int(x["id"]): int(x["count"]) for x in items_after}
     expected_after = {int(x["id"]): int(x["countBefore"]) - int(x["take"]) for x in plan["selected"]}
     for x in plan["selected"]:
@@ -386,8 +390,7 @@ def run_exp_convert_task(client, target_gain: int | None, apply: bool,
         "fruits": {str(x["id"]): after_by_id.get(int(x["id"]), 0) - int(x["countBefore"])
                    for x in plan["selected"]},
     }
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def read_pet(client, pet_id: int, timeout_ms: int = 20000) -> dict | None:
@@ -448,8 +451,7 @@ def read_level_exp(client, race_id: int, level: int, timeout_ms: int = 20000) ->
     return out
 
 
-def call_xt(client, ext: str, cmd: str, payload: dict, timeout_ms: int = 20000) -> dict:
-    """通过页面 SocketClient 发送一条 XT 请求并等待同 cmd 的响应。"""
+def _call_xt_raw(client, ext: str | None, cmd: str, payload: dict, timeout_ms: int = 20000):
     js = f"""() => new Promise((resolve) => {{
       const sc = AQLib.SocketClient.instance;
       const cmd = {json.dumps(cmd)};
@@ -463,7 +465,7 @@ def call_xt(client, ext: str, cmd: str, payload: dict, timeout_ms: int = 20000) 
         resolve(v);
       }};
       const h = (e) => finish({{ok: true, params: e && e.params}});
-      t = setTimeout(() => finish({{ok: false, error: 'XT timeout'}}), {int(timeout_ms)});
+      t = setTimeout(() => finish({{ok: false, timedOut: true, error: 'XT timeout'}}), {int(timeout_ms)});
       try {{
         sc.addEventListener(cmd, h);
         sc.sendXtMessage({json.dumps(ext)}, cmd, {json.dumps(payload)});
@@ -471,11 +473,133 @@ def call_xt(client, ext: str, cmd: str, payload: dict, timeout_ms: int = 20000) 
         finish({{ok: false, error: String(e)}});
       }}
     }})"""
-    res = client.eval(js)
+    return client.eval(js)
+
+
+def call_xt(client, ext: str | None, cmd: str, payload: dict, timeout_ms: int = 20000) -> dict:
+    """通过页面 SocketClient 发送一条 XT 请求并等待同 cmd 的响应（只读调用）。"""
+    res = _call_xt_raw(client, ext, cmd, payload, timeout_ms)
     if not isinstance(res, dict) or not res.get("ok"):
         detail = res.get("error") if isinstance(res, dict) else str(res)
         raise RuntimeError(f"XT {cmd} 调用失败：{detail}")
     return res.get("params") or {}
+
+
+def call_xt_write(client, ext: str | None, cmd: str, payload: dict,
+                  timeout_ms: int = 20000) -> dict:
+    """发送 XT 写请求并归一化为写响应分类器可识别的对象，不因超时/异常提前抛出。"""
+    try:
+        res = _call_xt_raw(client, ext, cmd, payload, timeout_ms)
+    except Exception as exc:
+        return {"__error": f"{type(exc).__name__}: {exc}"}
+    if not isinstance(res, dict):
+        return {"__error": "empty response"}
+    if not res.get("ok"):
+        detail = str(res.get("error") or "")
+        if res.get("timedOut") or "timeout" in detail.lower() or "超时" in detail:
+            return {"__timeout": True}
+        return {"__error": detail or "XT 调用失败"}
+    params = res.get("params")
+    return params if isinstance(params, dict) else {}
+
+
+def _extract_server_write_resp(res: dict) -> dict | None:
+    candidates = []
+    for key in ("callbackArgs", "events"):
+        items = res.get(key)
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict):
+                    candidates.append(item)
+                elif isinstance(item, list):
+                    candidates.extend(x for x in item if isinstance(x, dict))
+    value = res.get("value")
+    if isinstance(value, dict):
+        candidates.append(value)
+    for cand in candidates:
+        if "r" in cand or "$" in cand:
+            return cand
+    return None
+
+
+def call_service_write(client, service: str, method: str, *args,
+                       timeout_ms: int = 20000, **kwargs) -> dict:
+    """发送服务写请求并归一化为写响应分类器可识别的对象，不因超时/异常提前抛出。"""
+    try:
+        res = client.call(service, method, *args, timeout_ms=timeout_ms, **kwargs)
+    except Exception as exc:
+        return {"__error": f"{type(exc).__name__}: {exc}"}
+    if not isinstance(res, dict):
+        return {"__error": "empty response"}
+    if not res.get("ok"):
+        detail = str(res.get("error") or "")
+        if res.get("timedOut") or "timeout" in detail.lower() or "超时" in detail:
+            return {"__timeout": True}
+        return {"__error": detail or "service call failed"}
+    extracted = _extract_server_write_resp(res)
+    return extracted if extracted is not None else {}
+
+
+def init_write_fields(out: dict) -> dict:
+    out.setdefault("writeAttempted", 0)
+    out.setdefault("writeOk", 0)
+    out.setdefault("ambiguousWrite", 0)
+    out.setdefault("ambiguousConfirmedWrite", 0)
+    out.setdefault("verifiedByReadback", False)
+    out.setdefault("warnings", [])
+    return out
+
+
+def merge_write_fields(out: dict, child: dict | None) -> None:
+    if not isinstance(child, dict):
+        return
+    for key in ("writeAttempted", "writeOk", "ambiguousWrite", "ambiguousConfirmedWrite"):
+        out[key] = int(out.get(key) or 0) + int(child.get(key) or 0)
+    if child.get("verifiedByReadback"):
+        out["verifiedByReadback"] = True
+    warnings = out.setdefault("warnings", [])
+    for msg in child.get("warnings") or []:
+        if msg not in warnings:
+            warnings.append(msg)
+
+
+def record_write_status(out: dict, resp: dict, *, require_r: bool = True) -> dict:
+    status = WRITE_UTILS.classify_write_resp(resp, require_r=require_r)
+    out["writeAttempted"] = int(out.get("writeAttempted") or 0) + 1
+    if status["ok"]:
+        out["writeOk"] = int(out.get("writeOk") or 0) + 1
+    elif status["ambiguous"]:
+        out["ambiguousWrite"] = int(out.get("ambiguousWrite") or 0) + 1
+    return status
+
+
+def finish_after_write(out: dict, status: dict, *, verified: bool | None = None) -> dict:
+    """写后回读收口：不确定写只有回读校验通过才确认成功并计数。"""
+    if verified is None:
+        verified = not (out.get("errors") or [])
+    errors = out.setdefault("errors", [])
+    if status and status.get("ambiguous") and not status.get("ok"):
+        if verified:
+            out["ambiguousConfirmedWrite"] = int(out.get("ambiguousConfirmedWrite") or 0) + 1
+            out["verifiedByReadback"] = True
+            msg = "写响应不确定（" + str(status.get("error") or "unknown") + "），但写后回读已确认成功"
+            warnings = out.setdefault("warnings", [])
+            if msg not in warnings:
+                warnings.append(msg)
+        else:
+            msg = "写响应不确定（" + str(status.get("error") or "unknown") + "）且写后回读未确认成功"
+            if msg not in errors:
+                errors.insert(0, msg)
+    out["ok"] = bool(verified) and not errors
+    return out
+
+
+def _r_int_value(resp: dict) -> int | None:
+    raw = resp.get("r") if isinstance(resp, dict) else None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def read_gold(client, timeout_ms: int = 20000) -> int:
@@ -645,8 +769,8 @@ def talent_star_reject_reason(code: int, action: str) -> str:
 def run_talent_star_task(client, pet_id: int, action: str, from_prop: int | None,
                          to_prop: int | None, apply: bool,
                          settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     if action not in ("star-exchange", "star-recombine"):
         out["errors"].append(f"不支持的天赋双星操作：{action}")
         return out
@@ -680,14 +804,12 @@ def run_talent_star_task(client, pet_id: int, action: str, from_prop: int | None
                    "dp": f"{int(from_prop)}#{int(to_prop)}"}
     else:
         payload = {"pi": int(pet_id), "ud": False}
-    params = call_xt(client, TALENT_EXT, TALENT_STAR_CMD, payload, timeout_ms=timeout_ms)
-    reason = (
-        talent_star_reject_reason(int(params.get("r") or 0), action)
-        if params.get("r") != 1 else ""
-    )
-    if not reason and params.get("$"):
-        reason = f"天赋双星操作被服务端拒绝（errors={params.get('$')}）"
-    if reason:
+    params = call_xt_write(client, TALENT_EXT, TALENT_STAR_CMD, payload, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        r_code = _r_int_value(params)
+        reason = (talent_star_reject_reason(r_code, action) if r_code is not None
+                  else f"天赋双星操作被服务端拒绝（{status['error']}）")
         out["errors"].append(reason)
         return out
     out["applied"] = True
@@ -704,12 +826,12 @@ def run_talent_star_task(client, pet_id: int, action: str, from_prop: int | None
         pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
         if pet_after is None:
             out["errors"].append("天赋双星操作后回读不到精灵")
-            return out
+            return finish_after_write(out, status, verified=False)
         gold_after = read_gold(client, timeout_ms=timeout_ms)
         diamond_after = read_diamond(client, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("天赋双星操作后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     try:
         seq_after = parse_talent_stars_sequence(pet_after)
     except ValueError as exc:
@@ -749,14 +871,13 @@ def run_talent_star_task(client, pet_id: int, action: str, from_prop: int | None
         if int(gold_after) > int(gold_before) - TALENT_STAR_RECOMBINE_GOLD:
             out["errors"].append(
                 f"金币未按预期扣减：before={gold_before}，after={gold_after}")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def run_talent_task(client, pet_id: int, apply: bool,
                     settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     pre = _batch_read_pet_state(client, pet_id, [], timeout_ms=timeout_ms,
                                 include_gold=True, include_talent_dtc=True,
                                 include_names=False)
@@ -783,11 +904,13 @@ def run_talent_task(client, pet_id: int, apply: bool,
         out["ok"] = True
         return out
 
-    params = call_xt(client, TALENT_EXT, TALENT_CULTIVATE_CMD, {"id": int(pet_id)},
-                     timeout_ms=timeout_ms)
-    r = int(params.get("r") or 0)
-    if r != 1:
-        out["errors"].append(talent_reject_reason(r))
+    params = call_xt_write(client, TALENT_EXT, TALENT_CULTIVATE_CMD, {"id": int(pet_id)},
+                           timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        r_code = _r_int_value(params)
+        out["errors"].append(talent_reject_reason(r_code) if r_code is not None
+                             else f"天赋培养失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -803,12 +926,12 @@ def run_talent_task(client, pet_id: int, apply: bool,
         pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
         if pet_after is None:
             out["errors"].append("培养后回读不到精灵")
-            return out
+            return finish_after_write(out, status, verified=False)
         gold_after = read_gold(client, timeout_ms=timeout_ms)
         dtc_after = read_talent_info(client, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("培养后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     snap_before = pet_talent_snapshot(pet_before)
     snap_after = pet_talent_snapshot(pet_after)
     out["after"] = {
@@ -826,8 +949,7 @@ def run_talent_task(client, pet_id: int, apply: bool,
             f"今日培养次数未按预期 +1：before={dtc_before}, after={dtc_after}")
     if out["delta"]["goldBalance"] >= 0:
         out["errors"].append(f"金币未按预期扣减：delta={out['delta']['goldBalance']}")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def read_stargod_exp_item(client, timeout_ms: int = 20000) -> int:
@@ -1137,8 +1259,8 @@ def read_stargod_slot(pet: dict, slot_index: int) -> dict:
 
 def run_stargod_task(client, pet_id: int, slot_index: int, mode: str, apply: bool,
                      settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
@@ -1155,10 +1277,10 @@ def run_stargod_task(client, pet_id: int, slot_index: int, mode: str, apply: boo
 
     payload = {"pi": int(pet_id), "slotId": int(slot_index),
                "type": 2 if mode == "max" else 1}
-    params = call_xt(client, None, STARGOD_SLOT_UPGRADE_CMD, payload, timeout_ms=timeout_ms)
-    reason = stargod_reject_reason(params)
-    if reason:
-        out["errors"].append(reason)
+    params = call_xt_write(client, None, STARGOD_SLOT_UPGRADE_CMD, payload, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(stargod_reject_reason(params) or f"星神槽升级失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -1166,7 +1288,7 @@ def run_stargod_task(client, pet_id: int, slot_index: int, mode: str, apply: boo
     pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("升级后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     qty_after = read_stargod_exp_item(client, timeout_ms=timeout_ms)
     slot_after = read_stargod_slot(pet_after, slot_index)
     out["after"] = {
@@ -1186,15 +1308,14 @@ def run_stargod_task(client, pet_id: int, slot_index: int, mode: str, apply: boo
             f"星神槽等级回读不一致：期望 {plan['targetLevel']}，实际 {slot_after.get('level')}")
     if out["delta"]["starItemBalance"] >= 0:
         out["errors"].append(f"{STARGOD_EXP_ITEM_NAME}未按预期扣减：delta={out['delta']['starItemBalance']}")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def run_stargod_wear_task(client, pet_id: int, slot_index: int, action: str,
                           define_id: int | None, apply: bool, settle_seconds: float = 1.0,
                           timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     if action not in ("equip", "unload"):
         out["errors"].append(f"不支持的星神操作：{action}")
         return out
@@ -1248,10 +1369,10 @@ def run_stargod_wear_task(client, pet_id: int, slot_index: int, action: str,
     else:
         cmd = STARGOD_UNLOAD_CMD
         payload = {"pi": int(pet_id), "sl": int(slot_index)}
-    params = call_xt(client, None, cmd, payload, timeout_ms=timeout_ms)
-    reason = stargod_wear_reject_reason(params)
-    if reason:
-        out["errors"].append(reason)
+    params = call_xt_write(client, None, cmd, payload, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(stargod_wear_reject_reason(params) or f"星神操作失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -1259,7 +1380,7 @@ def run_stargod_wear_task(client, pet_id: int, slot_index: int, action: str,
     pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("星神操作后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     slots_after = read_stargod_slots_live(client, pet_id, timeout_ms=timeout_ms)
     slot_after = stargod_live_slot(slots_after, slot_index) or {}
     after_def = int(slot_after.get("defineId") or 0)
@@ -1298,8 +1419,7 @@ def run_stargod_wear_task(client, pet_id: int, slot_index: int, action: str,
         "starGodPower": out["after"]["starGodPower"] - int(plan["starGodPowerBefore"]),
         "battlePower": out["after"]["battlePower"] - int(plan["battlePowerBefore"]),
     }
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def parse_pet_astrolabe_state(pet: dict) -> dict:
@@ -1956,8 +2076,8 @@ def make_starwheel_twinkle_plan(pet: dict, chains: list[int], material_balances:
 
 def run_starwheel_twinkle_task(client, pet_id: int, chains_raw: str | None, apply: bool,
                                settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     try:
         chains = parse_starwheel_chains(chains_raw)
     except ValueError as exc:
@@ -1976,10 +2096,10 @@ def run_starwheel_twinkle_task(client, pet_id: int, chains_raw: str | None, appl
         out["ok"] = True
         return out
     payload = {"pi": int(pet_id), "pos": ",".join(str(x) for x in plan["twinkleChains"])}
-    params = call_xt(client, None, STARWHEEL_TWINKLE_CMD, payload, timeout_ms=timeout_ms)
-    reason = starwheel_reject_reason(params)
-    if reason:
-        out["errors"].append(reason)
+    params = call_xt_write(client, None, STARWHEEL_TWINKLE_CMD, payload, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(starwheel_reject_reason(params) or f"星轮闪耀失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -1987,7 +2107,7 @@ def run_starwheel_twinkle_task(client, pet_id: int, chains_raw: str | None, appl
     pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("闪耀后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     meta_after = starwheel_twinkle_meta(pet_after)
     after_chains = meta_after["twinkledChains"]
     out["after"] = {
@@ -2005,14 +2125,13 @@ def run_starwheel_twinkle_task(client, pet_id: int, chains_raw: str | None, appl
     if sorted(after_chains) != sorted(plan["twinkleChains"]):
         out["errors"].append(
             f"星轮闪耀回读不一致：期望 {plan['twinkleChains']}，实际 {after_chains}")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def run_starwheel_breakthrough_task(client, pet_id: int, apply: bool,
                                     settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
@@ -2029,10 +2148,10 @@ def run_starwheel_breakthrough_task(client, pet_id: int, apply: bool,
     if not apply:
         out["ok"] = True
         return out
-    params = call_xt(client, None, STARWHEEL_BREAKTHROUGH_CMD, {"pi": int(pet_id)}, timeout_ms=timeout_ms)
-    reason = starwheel_reject_reason(params)
-    if reason:
-        out["errors"].append(reason)
+    params = call_xt_write(client, None, STARWHEEL_BREAKTHROUGH_CMD, {"pi": int(pet_id)}, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(starwheel_reject_reason(params) or f"星轮突破失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -2044,11 +2163,11 @@ def run_starwheel_breakthrough_task(client, pet_id: int, apply: bool,
         pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
         if pet_after is None:
             out["errors"].append("突破后回读不到精灵")
-            return out
+            return finish_after_write(out, status, verified=False)
         after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("突破后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     after_mats = []
     mat_deltas = {}
     for mat in plan["materials"]:
@@ -2071,14 +2190,13 @@ def run_starwheel_breakthrough_task(client, pet_id: int, apply: bool,
     }
     if not pet_after.get("hasAstrolabeBreakthrough"):
         out["errors"].append("星轮突破后回读 hasAstrolabeBreakthrough 仍为 false")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool,
                        settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
@@ -2110,11 +2228,11 @@ def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool
         out["ok"] = True
         return out
 
-    params = call_xt(client, None, STARWHEEL_LIGHT_CMD,
-                     {"pi": int(pet_id), "i": int(plan["chainIndex"])}, timeout_ms=timeout_ms)
-    reason = starwheel_reject_reason(params)
-    if reason:
-        out["errors"].append(reason)
+    params = call_xt_write(client, None, STARWHEEL_LIGHT_CMD,
+                           {"pi": int(pet_id), "i": int(plan["chainIndex"])}, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(starwheel_reject_reason(params) or f"星轮点亮失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -2126,11 +2244,11 @@ def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool
         pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
         if pet_after is None:
             out["errors"].append("点亮后回读不到精灵")
-            return out
+            return finish_after_write(out, status, verified=False)
         after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("点亮后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     state_after = parse_pet_astrolabe_state(pet_after)
     meta_after = starwheel_twinkle_meta(pet_after)
     chain_after = next((c for c in state_after["chains"] if c["index"] == plan["chainIndex"]), None)
@@ -2170,8 +2288,7 @@ def run_starwheel_task(client, pet_id: int, chain_index: int | None, apply: bool
     if out["delta"]["lightedCount"] != 1:
         out["errors"].append(
             f"已点亮星迹数量未按预期 +1：delta={out['delta']['lightedCount']}")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def source_slot_snapshot(pet: dict) -> dict | None:
@@ -2362,8 +2479,8 @@ def source_reject_reason(params: dict) -> str:
 
 def run_source_task(client, pet_id: int, part: str, mode: str, apply: bool,
                     settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
@@ -2405,10 +2522,10 @@ def run_source_task(client, pet_id: int, part: str, mode: str, apply: bool,
             "sourceIds": plan["sourceIds"],
             "toLevel": 0 if full else int(plan["targetLevel"]),
         }
-    params = call_xt(client, None, cmd, payload, timeout_ms=timeout_ms)
-    reason = source_reject_reason(params)
-    if reason:
-        out["errors"].append(reason)
+    params = call_xt_write(client, None, cmd, payload, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(source_reject_reason(params) or f"源兽升级失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -2416,7 +2533,7 @@ def run_source_task(client, pet_id: int, part: str, mode: str, apply: bool,
     pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("升级后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     slot_after = source_slot_snapshot(pet_after) or {}
     remaining_ids = sorted({int(m.get("id") or 0) for m in plan["materials"] if int(m.get("type") or 0) == 24})
     inventory_after = read_source_inventory(client, remaining_ids, timeout_ms=timeout_ms) if remaining_ids else []
@@ -2450,8 +2567,7 @@ def run_source_task(client, pet_id: int, part: str, mode: str, apply: bool,
         label = "星级" if part == "star" else "阶数"
         out["errors"].append(
             f"源兽{label}回读不一致：期望 {plan['targetLevel']}，实际 {actual_level}")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def badge_slot_snapshot(pet: dict, slot_index: int) -> tuple[dict | None, str]:
@@ -2723,8 +2839,8 @@ def badge_reject_reason(params: dict) -> str:
 
 def run_badge_task(client, pet_id: int, slot_index: int, action: str, apply: bool,
                    settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
@@ -2758,10 +2874,10 @@ def run_badge_task(client, pet_id: int, slot_index: int, action: str, apply: boo
 
     cmd = BADGE_UPGRADE_CMD if action == "upgrade" else BADGE_ACTIVATE_CMD
     payload = {"x": int(slot_index), "y": 0 if action == "upgrade" else 1, "pi": int(pet_id)}
-    params = call_xt(client, None, cmd, payload, timeout_ms=timeout_ms)
-    reason = badge_reject_reason(params)
-    if reason:
-        out["errors"].append(reason)
+    params = call_xt_write(client, None, cmd, payload, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(badge_reject_reason(params) or f"元魂养成失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -2773,11 +2889,11 @@ def run_badge_task(client, pet_id: int, slot_index: int, action: str, apply: boo
         pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
         if pet_after is None:
             out["errors"].append("元魂养成后回读不到精灵")
-            return out
+            return finish_after_write(out, status, verified=False)
         after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("元魂养成后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     slot_after, after_slot_error = badge_slot_snapshot(pet_after, slot_index)
     slot_after = slot_after or {}
     if after_slot_error:
@@ -2811,8 +2927,7 @@ def run_badge_task(client, pet_id: int, slot_index: int, action: str, apply: boo
             f"元魂等级回读不一致：期望 {plan['targetLevel']}，实际 {out['after']['level']}")
     if action == "activate" and not out["after"]["isActivateExclusive"]:
         out["errors"].append("元魂觉醒状态回读仍为未觉醒")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def parse_proficient_cost_strings(raw_materials) -> list[tuple[int, int, int]]:
@@ -3067,8 +3182,8 @@ def proficient_reject_reason(params: dict) -> str:
 def run_proficient_task(client, pet_id: int, action: str, mode: str,
                         proficient_id: int | None, keep_level: bool, apply: bool,
                         settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
@@ -3099,10 +3214,10 @@ def run_proficient_task(client, pet_id: int, action: str, mode: str,
     else:
         cmd = PROFICIENT_UPGRADE_CMD
         payload = {"pi": int(pet_id), "sf": mode == "steady"}
-    params = call_xt(client, TALENT_EXT, cmd, payload, timeout_ms=timeout_ms)
-    reason = proficient_reject_reason(params)
-    if reason:
-        out["errors"].append(reason)
+    params = call_xt_write(client, TALENT_EXT, cmd, payload, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(proficient_reject_reason(params) or f"专精养成失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -3114,11 +3229,11 @@ def run_proficient_task(client, pet_id: int, action: str, mode: str,
         pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
         if pet_after is None:
             out["errors"].append("专精养成后回读不到精灵")
-            return out
+            return finish_after_write(out, status, verified=False)
         after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("专精养成后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     after_materials = []
     material_deltas = {}
     for mat in plan["materials"]:
@@ -3151,8 +3266,7 @@ def run_proficient_task(client, pet_id: int, action: str, mode: str,
     if action == "upgrade" and out["after"]["proficientId"] != int(plan["currentProficientId"]):
         out["errors"].append(
             f"专精升级后编号变化异常：before={plan['currentProficientId']}，after={out['after']['proficientId']}")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def equipment_slot_state(pet: dict, slot: int) -> tuple[bool, dict | None]:
@@ -3722,8 +3836,8 @@ def equipment_reject_reason(params: dict) -> str:
 def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: int | None,
                        level: int | None, apply: bool, settle_seconds: float = 1.0,
                        timeout_ms: int = 20000, equipment_materials: str | None = None) -> dict:
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
     if pet_before is None:
         out["errors"].append(f"背包中找不到精灵 id={pet_id}")
@@ -3811,10 +3925,10 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
     else:
         cmd = EQUIPMENT_LEVELUP_CMD
         payload = {"pi": int(pet_id), "sti": int(slot)}
-    params = call_xt(client, TALENT_EXT, cmd, payload, timeout_ms=timeout_ms)
-    reason = equipment_reject_reason(params)
-    if reason:
-        out["errors"].append(reason)
+    params = call_xt_write(client, TALENT_EXT, cmd, payload, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(equipment_reject_reason(params) or f"装备操作失败（{status['error']}）")
         return out
     out["applied"] = True
     if settle_seconds > 0:
@@ -3826,11 +3940,11 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
         pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
         if pet_after is None:
             out["errors"].append("装备操作后回读不到精灵")
-            return out
+            return finish_after_write(out, status, verified=False)
         after_balances = read_plan_materials(client, plan["materials"], timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("装备操作后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     after_materials = []
     material_deltas = {}
     for mat in plan["materials"]:
@@ -3944,16 +4058,15 @@ def run_equipment_task(client, pet_id: int, slot: int, action: str, define_id: i
             if int(eq_after["level"]) != int(plan["targetLevel"]):
                 out["errors"].append(
                     f"升星后星级回读不一致：期望 {plan['targetLevel']}，实际 {eq_after['level']}")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
              settle_seconds: float = 1.0, timeout_ms: int = 20000,
              auto_convert_exp: bool = False) -> dict:
     """执行一次预览或写入；auto_convert_exp=True 时经验池不足先转换经验果。"""
-    out = {"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
-           "after": None, "delta": None, "errors": []}
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
     pre = _batch_read_pet_exp_pool(client, pet_id, timeout_ms=timeout_ms)
     if pre is not None:
         pet_before = pre["pet"]
@@ -3981,6 +4094,7 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
             conv = run_exp_convert_task(client, shortage, apply=apply,
                                         settle_seconds=settle_seconds, timeout_ms=timeout_ms)
             out["expConvert"] = conv
+            merge_write_fields(out, conv)
             if not conv.get("ok"):
                 out["errors"].extend(conv.get("errors") or ["经验果转换失败"])
                 return out
@@ -4002,8 +4116,12 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
         out["ok"] = True
         return out
 
-    _call_ok(client, "PetExpPoolService", "levelUp", pet_id, upgrade_type,
-             callback=True, callback_at=2, wait_for="callback", timeout_ms=timeout_ms)
+    resp = call_service_write(client, "PetExpPoolService", "levelUp", pet_id, upgrade_type,
+                              callback=True, callback_at=2, wait_for="callback", timeout_ms=timeout_ms)
+    status = record_write_status(out, resp, require_r=False)
+    if status["definiteFail"]:
+        out["errors"].append(f"升级被服务端拒绝（{status['error']}）")
+        return out
     out["applied"] = True
     if settle_seconds > 0:
         time.sleep(settle_seconds)
@@ -4016,7 +4134,7 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
         exp_after = read_exp_pool(client, timeout_ms=timeout_ms)
     if pet_after is None:
         out["errors"].append("升级后回读不到精灵")
-        return out
+        return finish_after_write(out, status, verified=False)
     out["after"] = {
         "level": int(pet_after.get("level") or 0),
         "battlePower": int(pet_after.get("battlePower") or 0),
@@ -4032,8 +4150,7 @@ def run_task(client, pet_id: int, upgrade_type: str, apply: bool,
             f"升级回读不一致：期望 {target_level} 级，实际 {out['after']['level']} 级")
     if out["delta"]["expPool"] >= 0:
         out["errors"].append(f"经验池未按预期扣减：delta={out['delta']['expPool']}")
-    out["ok"] = not out["errors"]
-    return out
+    return finish_after_write(out, status)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -4167,8 +4284,9 @@ def main(argv: list[str] | None = None) -> int:
                                   settle_seconds=args.settle, timeout_ms=args.timeout_ms,
                                   auto_convert_exp=args.auto_convert_exp)
     except Exception as exc:
-        result = {"ok": False, "applied": False, "petId": args.pet, "plan": None,
-                  "after": None, "delta": None, "errors": [f"{type(exc).__name__}: {exc}"]}
+        result = init_write_fields({"ok": False, "applied": False, "petId": args.pet, "plan": None,
+                                    "after": None, "delta": None,
+                                    "errors": [f"{type(exc).__name__}: {exc}"]})
 
     try:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)

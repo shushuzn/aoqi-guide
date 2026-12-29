@@ -540,6 +540,98 @@ def test_equipment_info_splits_static_cache_and_pet_checks():
     print("  ok  装备定义静态字段缓存复用，仅专属适配/可突破按宠物实时查询")
 
 
+def test_write_timeout_readback_confirmation():
+    mod = load_mod()
+
+    class TimeoutLevelClient(FakeClient):
+        def __init__(self, confirmed):
+            super().__init__(
+                pet={"id": 9, "raceId": 100, "name": "测试精灵", "level": 1, "battlePower": 10},
+                exp_pool=1000, exp_table={1: 100, 2: 300})
+            self.confirmed = confirmed
+
+        def call(self, service, method, *args, **kwargs):
+            if (service, method) == ("PetExpPoolService", "levelUp"):
+                if self.confirmed:
+                    super().call(service, method, *args, **kwargs)
+                else:
+                    self.calls.append((service, method, args, kwargs))
+                return {"ok": False, "error": "XT timeout"}
+            return super().call(service, method, *args, **kwargs)
+
+    out_ok = mod.run_task(TimeoutLevelClient(True), 9, "one", apply=True, settle_seconds=0)
+    assert out_ok["ok"] is True and out_ok["applied"] is True
+    assert out_ok["writeAttempted"] == 1 and out_ok["writeOk"] == 0
+    assert out_ok["ambiguousWrite"] == 1 and out_ok["ambiguousConfirmedWrite"] == 1
+    assert out_ok["verifiedByReadback"] is True and out_ok["warnings"]
+    assert out_ok["after"]["level"] == 2 and out_ok["delta"]["level"] == 1
+
+    out_bad = mod.run_task(TimeoutLevelClient(False), 9, "one", apply=True, settle_seconds=0)
+    assert out_bad["ok"] is False and out_bad["ambiguousWrite"] == 1
+    assert out_bad["ambiguousConfirmedWrite"] == 0 and out_bad["verifiedByReadback"] is False
+    assert any("写后回读未确认成功" in e for e in out_bad["errors"])
+    print("  ok  升级写超时：回读生效确认成功，回读未变报不确定失败")
+
+
+def test_service_write_timeout_and_ambiguous_r_readback():
+    mod = load_mod()
+
+    class TimeoutExpClient(FakeClient):
+        def call(self, service, method, *args, **kwargs):
+            if (service, method) == ("PetExpPoolService", "switchExp"):
+                super().call(service, method, *args, **kwargs)
+                return {"ok": False, "error": "timeout"}
+            return super().call(service, method, *args, **kwargs)
+
+    c1 = TimeoutExpClient(exp_pool=603, exp_fruits={177: 11, 974: 44})
+    out1 = mod.run_exp_convert_task(c1, 450000, apply=True, settle_seconds=0)
+    assert out1["ok"] is True and out1["applied"] is True
+    assert out1["writeAttempted"] == 1 and out1["ambiguousWrite"] == 1
+    assert out1["ambiguousConfirmedWrite"] == 1 and out1["verifiedByReadback"] is True
+    assert out1["after"]["expPool"] > 450000
+
+    class MissingRTalentClient(FakeTalentClient):
+        def eval(self, js):
+            res = super().eval(js)
+            if "2_1_14" in js:
+                return {"ok": True, "params": {}}
+            return res
+
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "gift": 4, "curGiftPower": 9,
+           "maxGiftPower": 972, "petBuild": {"pro_gifted": {"sequence": "1#2#3"}}}
+    c2 = MissingRTalentClient(pet=pet, gold=20000, dtc=4)
+    out2 = mod.run_talent_task(c2, 9, apply=True, settle_seconds=0)
+    assert out2["ok"] is True and out2["applied"] is True
+    assert out2["ambiguousWrite"] == 1 and out2["ambiguousConfirmedWrite"] == 1
+    assert out2["verifiedByReadback"] is True and out2["warnings"]
+
+    class DollarTalentClient(FakeTalentClient):
+        def eval(self, js):
+            res = super().eval(js)
+            if "2_1_14" in js:
+                return {"ok": True, "params": {"r": 1, "$": 2}}
+            return res
+
+    c3 = DollarTalentClient(pet=pet, gold=20000, dtc=4)
+    out3 = mod.run_talent_task(c3, 9, apply=True, settle_seconds=0)
+    assert out3["ok"] is True and out3["ambiguousWrite"] == 1
+    assert out3["ambiguousConfirmedWrite"] == 1 and out3["verifiedByReadback"] is True
+    print("  ok  服务写超时/缺 r/$ 回包按不确定写处理并由回读确认")
+
+
+def test_definite_fail_does_not_readback():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "gift": 4, "curGiftPower": 9,
+           "maxGiftPower": 972, "petBuild": {"pro_gifted": {"sequence": "1#2#3"}}}
+    client = FakeTalentClient(pet=pet, gold=20000, dtc=4, reject_code=3)
+    out = mod.run_talent_task(client, 9, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False
+    assert out["writeAttempted"] == 1 and out["writeOk"] == 0
+    assert out["ambiguousWrite"] == 0 and out["ambiguousConfirmedWrite"] == 0
+    assert out["verifiedByReadback"] is False
+    print("  ok  服务端明确拒绝（r!=1）不进入回读确认")
+
+
 def main():
     test_compute_target_level()
     test_make_plan_blocks_full_and_insufficient_exp()
@@ -568,6 +660,9 @@ def main():
     test_talent_uses_single_batch_before_and_after_write()
     test_talent_batch_readback_still_validates_unchanged_state()
     test_equipment_info_splits_static_cache_and_pet_checks()
+    test_write_timeout_readback_confirmation()
+    test_service_write_timeout_and_ambiguous_r_readback()
+    test_definite_fail_does_not_readback()
     print("全部通过 ✓")
 
 

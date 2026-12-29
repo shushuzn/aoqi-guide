@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 写闭环与回读确认补全：`scripts/aoqi-cultivate.py` 的经验果转换、等级、天赋、双星、星神、星轮、源兽、元魂、专精、装备写链路统一接入共享 `classify_write_resp`，新增 `call_xt_write / call_service_write / record_write_status / finish_after_write`，XT 写响应严格校验 `r`，服务写按无 `r` 兼容，明确失败不再继续回读，超时/缺 `r`/`$`/异常按不确定写等待写后回读并以 `verifiedByReadback` 决定成败、累计 `writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/warnings`，自动转换经验果结果合并到等级任务写统计；`scripts/aoqi-pet-move.py` 新增 `apply_move_result` 对写响应分类并在取回超时但回读背包确认到位时判成功，保留非写读回错误；`scripts/aoqi-pet-organize.py` JS 模板注入共享 `classifyWriteResp`，搬回仓库/取回背包响应异常时先以 `listPack` 回读确认已移动/已到背包再继续并累计不确定写统计与告警；`scripts/aoqi-newbietraining.py` 新增 `evaluate_formation_write` 与 `verify_op_effect_by_state`，阵型超时但回读 `svc_ps` 匹配、普通写/自动挑战不确定但写后 `1034_2_0` 状态变化确认、批量领取不确定但写后 `tr` 已含任务时判回读确认成功并清理对应写错误，阵型/首领战/自动挑战步骤与摘要统一暴露写统计和 `warnings`，直接战斗多次尝试累计写计数。
 - 写响应分类与结果原子写收口：`scripts/aoqi-contract.py`、`aoqi-daily.py`、`aoqi-formation.py`、`aoqi-mail.py`、`aoqi-pet-basic.py`、
   `aoqi-petskin.py`、`aoqi-multiform.py`、`aoqi-vipgift.py`、`aoqi-honor-medal.py`、`aoqi-relation.py`、`aoqi-password-exchange.py`、
   `aoqi-newbietraining.py` 接入共享写响应分类器（区分明确失败与不确定写，按脚本兼容历史 `r=0`），不确定写在可行路径继续回读确认并统计
@@ -74,6 +75,7 @@
   顺序与非 fork 路径仍在任务内传完整参数。
 
 ### 工程与测试
+- 原子写静态护栏全覆盖：`scripts/aoqi-op-guard.py` 任务契约保存、`scripts/aoqi-sim-profile.py` 六份导出 JSON、`scripts/archive_spirits.py` 分桶/索引/缓存 JSON、`scripts/export_modeled.py` 的 `modeled-sids.json` 全部改用 `WRITE_UTILS.atomic_write_json`；`tests/test_aoqi_write_utils.py` 静态护栏扩展为除写工具外全部脚本禁止 `open(..., 'w'/'a')` 文本直写与 `json.dump(`，并保留本地 JSON 助手和 JS 分类器占位符检查；新增培养写超时/缺 `r`/`$`、取回超时回读、整理 JS 异常回读、阵型/普通写/批量领取/自动挑战状态回读确认用例。
 - 测试关键路径拆分：`tests/test_sim.py` 拆出求解器用例到 `tests/test_sim_solve.py` 与 `tests/test_sim_solve_own_file.py`，`tests/test_aoqi_newbietraining_fallback.py` 拆出日志观测/CLI 门禁用例到
   `tests/test_aoqi_newbietraining_fallback_cli.py`，拆分后的测试在 `make check` 中并行执行；
   `scripts/run_tests.py` 按测试文件大小降序提交大文件优先启动，`Makefile`、`tests/README.md` 与 `scripts-index.md` 同步登记。

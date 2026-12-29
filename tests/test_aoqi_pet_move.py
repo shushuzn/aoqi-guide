@@ -52,10 +52,79 @@ def test_cli_requires_user_said_with_apply():
         assert "user-said" in str(e)
 
 
+def test_apply_move_result_timeout_and_readback():
+    mod = load_mod()
+    plan = {"petId": 261}
+    confirmed_ar = {
+        "ok": False,
+        "errors": ["取回背包失败: PACK_SEQUENCE_UPDATE timeout"],
+        "after": {"pack": [{"id": 261}], "warehouse": []},
+    }
+    confirmed = {
+        "plan": plan,
+        "response": {"ok": False, "response": {"ok": False, "error": "PACK_SEQUENCE_UPDATE timeout"},
+                     "errors": ["取回背包失败: PACK_SEQUENCE_UPDATE timeout"]},
+        "errors": [],
+    }
+    mod.apply_move_result(confirmed, confirmed_ar)
+    assert confirmed["ok"] is True and confirmed["applied"] is True
+    assert confirmed["writeAttempted"] == 1 and confirmed["writeOk"] == 0
+    assert confirmed["ambiguousWrite"] == 1 and confirmed["ambiguousConfirmedWrite"] == 1
+    assert confirmed["verifiedByReadback"] is True
+    assert confirmed["warnings"] and confirmed["verify"]["verified"] is True
+
+    failed_ar = {
+        "ok": False,
+        "errors": ["取回背包失败: PACK_SEQUENCE_UPDATE timeout",
+                   "回读仓库失败: viewAllPetInWarehouse timeout"],
+        "after": {"pack": [], "warehouse": [{"id": 261}]},
+    }
+    failed = {
+        "plan": plan,
+        "response": {"ok": False, "response": {"ok": False, "error": "PACK_SEQUENCE_UPDATE timeout"},
+                     "errors": ["取回背包失败: PACK_SEQUENCE_UPDATE timeout"]},
+        "errors": [],
+    }
+    mod.apply_move_result(failed, failed_ar)
+    assert failed["ok"] is False and failed["ambiguousWrite"] == 1
+    assert failed["ambiguousConfirmedWrite"] == 0 and failed["verifiedByReadback"] is False
+    assert any("写后回读未确认成功" in e for e in failed["errors"])
+    assert any("回读仓库失败" in e for e in failed["errors"])
+
+    ok_ar = {"ok": True, "errors": [], "after": {"pack": [{"id": 261}], "warehouse": []}}
+    ok_res = {
+        "plan": plan,
+        "response": {"ok": True, "response": {"ok": True}, "errors": []},
+        "errors": [],
+    }
+    mod.apply_move_result(ok_res, ok_ar)
+    assert ok_res["ok"] is True and ok_res["writeOk"] == 1 and ok_res["ambiguousWrite"] == 0
+    assert ok_res["warnings"] == []
+    print("  ok  取回背包写超时按回读确认成功，未确认保留读错误，正常回包写统计")
+
+
+def test_apply_move_result_definite_fail():
+    mod = load_mod()
+    result = {
+        "plan": {"petId": 261},
+        "response": {"ok": False, "response": {"ok": False, "skipped": "pack_full", "error": "背包已满"},
+                     "errors": ["背包空间已满，未发送取回请求；请先手动放回一只背包精灵"]},
+        "errors": [],
+    }
+    mod.apply_move_result(result, {"ok": False, "errors": ["背包空间已满，未发送取回请求；请先手动放回一只背包精灵"],
+                                   "after": {"pack": [], "warehouse": [{"id": 261}]}})
+    assert result["ok"] is False and result["ambiguousWrite"] == 1
+    assert result["ambiguousConfirmedWrite"] == 0 and result["verifiedByReadback"] is False
+    assert any("背包空间已满" in e for e in result["errors"])
+    print("  ok  取回背包跳过（满包）未回读确认保持失败并保留原因")
+
+
 def main():
     test_build_move_js()
     test_verify_after()
     test_cli_requires_user_said_with_apply()
+    test_apply_move_result_timeout_and_readback()
+    test_apply_move_result_definite_fail()
     print("全部通过 ✓")
 
 

@@ -13,11 +13,23 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _load_write_utils():
+    path = os.path.join(ROOT, "scripts", "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_export_modeled", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 MODELS_DIR = os.path.join(ROOT, 'sim', 'models')
 OUT_PATH = os.path.join(ROOT, 'docs', 'data', 'modeled-sids.json')
 
@@ -37,7 +49,6 @@ def main() -> int:
 
     ids = collect_ids()
     payload = {'schema': 'aoqi-modeled-sids/1', 'ids': ids}
-    text = json.dumps(payload, ensure_ascii=False, indent=1) + '\n'
 
     if args.check:
         try:
@@ -52,8 +63,7 @@ def main() -> int:
         print('modeled-sids.json 与 sim/models 一致 ✓')
         return 0
 
-    with open(OUT_PATH, 'w', encoding='utf-8') as fh:
-        fh.write(text)
+    WRITE_UTILS.atomic_write_json(OUT_PATH, payload, indent=1)
     print(f'已写出 {OUT_PATH}（{len(ids)} 个 id）')
     return 0
 

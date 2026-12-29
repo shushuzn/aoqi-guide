@@ -55,9 +55,24 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
+import os
 import sys
 from typing import Any
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_op_guard", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 
 KINDS = ("evolve", "challenge", "nurture", "claim", "select")
 EVOLVE_ENTRY = ["精灵图鉴", "获得方式", "挑战"]
@@ -395,9 +410,7 @@ def load_task(path: str) -> dict[str, Any]:
 
 def save_task(path: str, task: dict[str, Any]) -> None:
     try:
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(task, fh, ensure_ascii=False, indent=2)
-            fh.write("\n")
+        WRITE_UTILS.atomic_write_json(path, task, indent=2)
     except Exception as exc:  # noqa: BLE001 - 统一转成门禁错误
         raise GuardError(f"任务契约写入失败：{path}：{exc}") from exc
 

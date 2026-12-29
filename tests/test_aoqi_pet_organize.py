@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -42,7 +44,55 @@ def test_js_dry_run_and_apply_switch():
     assert "const APPLY = true;" in apply
     assert "const throttleMs = 1200;" in apply
     assert "const waitMs = 9000;" in apply
-    print("  ok  默认只读预览、显式 --apply 与不满包替换的安全开关")
+    assert "function classifyWriteResp" in apply and "__WRITE_RESP_CLASSIFIER__" not in apply
+    assert "classifyMoveResp" in apply and "ambiguousConfirmedWrite" in apply
+    print("  ok  默认只读预览、显式 --apply、共享 JS 分类器注入与不满包替换的安全开关")
+
+
+def test_js_ambiguous_write_confirm_by_readback():
+    mod = load_mod()
+    js = mod.build_organize_js(["灵初"], True, 0, 1500)
+    runner = r"""
+const fs = require('fs');
+const js = fs.readFileSync(0, 'utf8');
+let pack = [{id: 1, name: '[神运]旧宠', isRentPet: false}];
+const wh = [{id: 2, name: '[灵初]新宠', isRentPet: false}];
+const pd = {
+  getPackCapacity: () => 10,
+  getMyPets: () => pack.map((p) => Object.assign({}, p)),
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  sendPet2Storage: (id) => {
+    pack = pack.filter((p) => p.id !== id);
+    wh.push({id: 1, name: '[神运]旧宠', isRentPet: false});
+    throw new Error('post-storage disconnect');
+  },
+  sendPet2Package: (id) => {
+    const idx = wh.findIndex((p) => p.id === id);
+    if (idx >= 0) pack.push(wh.splice(idx, 1)[0]);
+    throw new Error('post-package disconnect');
+  },
+};
+const ws = { viewAllPetInWarehouse: (cb) => cb(wh.map((p) => Object.assign({}, p))) };
+global.window = { AQLib: {
+  ServiceContainer: { getService: (name) => (name === 'PetDataService' ? pd : ws) },
+  PetDataType: { PK_PET: 0 },
+  PetDataEvent: { PACK_SEQUENCE_UPDATE: 'evt' },
+} };
+Promise.resolve(eval(js)).then((out) => console.log(JSON.stringify(out)));
+"""
+    proc = subprocess.run(["node", "-e", runner], input=js, text=True,
+                          capture_output=True, timeout=15, check=True)
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert out["ok"] is True, out
+    assert out["writeAttempted"] == 2 and out["writeOk"] == 0, out
+    assert out["ambiguousWrite"] == 2 and out["ambiguousConfirmedWrite"] == 2, out
+    assert out["verifiedByReadback"] is True and len(out["warnings"]) == 2, out
+    assert len(out["phaseA"]["moved"]) == 1 and len(out["phaseB"]["fetched"]) == 1, out
+    summary = mod.summarize(out)
+    assert summary["ambiguousConfirmedWrite"] == 2 and summary["verifiedByReadback"] is True
+    assert len(summary["warnings"]) == 2
+    print("  ok  整理背包写后异常按状态回读确认并累计写统计")
 
 
 def test_summarize():
@@ -84,6 +134,7 @@ def test_summarize():
 def main():
     test_parse_eras()
     test_js_dry_run_and_apply_switch()
+    test_js_ambiguous_write_confirm_by_readback()
     test_summarize()
     print("全部通过 ✓")
 
