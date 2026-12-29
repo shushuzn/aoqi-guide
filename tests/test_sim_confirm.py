@@ -839,10 +839,84 @@ def test_confirm_no_threshold_and_contracts():
               and data["threshold"] == 0 and data["threshold_source"] == "none", str(data.get("threshold")))
 
 
+def test_confirm_pack_replay_model_gaps_sensitivity():
+    """候选池只认背包；校准关卡需回放通过；开场模型缺口与攻击敏感性阻断 confirmed。"""
+    import confirm as confirm_mod
+    rules = load_rules()
+    info = {
+        "available": True,
+        "contract_sids": ["318832"],
+        "contract_to_owner": {"318832": "318913"},
+        "owned_sids": ["318913", "318832"],
+        "pack_sids": ["318913"],
+        "pet_by_sid": {},
+    }
+    errs = confirm_mod.validate_pool_contracts(["318913", "318832"], rules, None, info)
+    check("confirm: 仓库中的契约兽不能进入候选池",
+          any("仓库" in e for e in errs), str(errs))
+    errs_line = confirm_mod.validate_lineup(
+        {"constraints": {"own_slots": 1}, "rule": {}},
+        [(0, "318832")], {"318832"}, rules,
+        owned_info=dict(info, contract_sids=[]))
+    check("confirm: 仓库中的精灵不能直接上阵",
+          any("仓库" in e for e in errs_line), str(errs_line))
+
+    with tempfile.TemporaryDirectory() as td:
+        stage_path = os.path.join(td, "stage.json")
+        own = os.path.join(td, "own.json")
+        panel = os.path.join(td, "panel.json")
+        out = os.path.join(td, "out.json")
+        replay = os.path.join(td, "replay.json")
+        log = os.path.join(td, "fight.json")
+        base_stage = {"id": "gate-test", "enemy": [{"cell": 4, "sid": "319666"}],
+                      "constraints": {"own_slots": 1, "max_soul_masters": 1}, "rule": {}}
+        json.dump({"own_pool": ["321299"]}, open(own, "w", encoding="utf-8"))
+        json.dump({"321299": {"life": 10000000, "pa": 10000000, "pd": 10000000,
+                              "ma": 10000000, "md": 10000000, "speed": 9999}},
+                  open(panel, "w", encoding="utf-8"))
+        json.dump({"ok": True, "battleLog": log}, open(replay, "w", encoding="utf-8"))
+        json.dump({}, open(log, "w", encoding="utf-8"))
+        argv = ["--stage-file", stage_path, "--own-file", own, "--panel-file", panel,
+                "--lineup", "0:321299", "--out", out, "--quiet"]
+        # 校准关卡未附回放：不得 confirmed
+        cal = dict(base_stage, calibratedFrom={"fightFile": log})
+        json.dump(cal, open(stage_path, "w", encoding="utf-8"))
+        rc = confirm_mod.main(argv)
+        data = json.load(open(out, encoding="utf-8"))
+        check("confirm: 校准关卡缺回放阻断 confirmed",
+              rc == 3 and data["verdict"] == "incomplete_replay" and not data["confirmed"],
+              str(data.get("verdict")))
+        # 回放 ok=true 且来源匹配：恢复 confirmed；敏感性结果写入
+        rc = confirm_mod.main(argv + ["--replay-file", replay])
+        data = json.load(open(out, encoding="utf-8"))
+        check("confirm: 回放通过且敏感性安全时 confirmed",
+              rc == 0 and data["verdict"] == "confirmed"
+              and data["replay_ok"] is True and data["sensitivity_safe"] is True
+              and all(r["attackMult"] == 1.5 for r in data["enemy_attack_sensitivity"]["gate-test"][:1]),
+              str(data.get("verdict")))
+        # 开场模型缺口阻断
+        gap_stage = dict(cal, model_gaps=[{"kind": "opening_transform_model_missing",
+                                           "targetId": 1, "toRace": 713}])
+        json.dump(gap_stage, open(stage_path, "w", encoding="utf-8"))
+        rc = confirm_mod.main(argv + ["--replay-file", replay])
+        data = json.load(open(out, encoding="utf-8"))
+        check("confirm: 开场模型缺口阻断 confirmed",
+              rc == 3 and data["verdict"] == "incomplete_model" and not data["confirmed"],
+              str(data.get("verdict")))
+        sens = confirm_mod.enemy_attack_sensitivity(
+            base_stage, [(0, "321299")],
+            {"321299": {"life": 10000000, "pa": 10000000, "pd": 10000000,
+                        "ma": 10000000, "md": 10000000, "speed": 9999}},
+            {}, rules, 30)
+        check("confirm: 敌方攻击敏感性测试覆盖 1.5x/2.0x",
+              [r["attackMult"] for r in sens] == [1.5, 2.0], str(sens))
+
+
 def main() -> int:
     test_wanghua_heart_elite_rules()
     test_summon_pair_validation()
     test_confirm_no_threshold_and_contracts()
+    test_confirm_pack_replay_model_gaps_sensitivity()
     test_confirm_gate_helpers()
     test_stargod_sim()
     test_confirm_stargod_plan()

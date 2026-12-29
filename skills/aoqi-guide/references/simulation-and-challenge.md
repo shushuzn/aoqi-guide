@@ -51,8 +51,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 
 - `aoqi-own-panels.json` 是 `{sid: {life, pa, pd, ma, md, speed}}` 映射，来自 `aoqi-owned.json` 的 `pets[].panel`，按 sid 合并保留未复刷的旧面板；缺哪些就用
   `aoqi-refresh.py --need panels --panel-sids <sid,...> --cdp ...` 定点补抓，不要默认全量重扫。
-- `solve.py` / `confirm.py` 支持 `--owned-file`（默认自动取候选池同目录或仓库上级 `aoqi-owned.json`）：读取账号契约关系，候选池/布阵中出现
-  `summonerId>0` 的契约兽而未用 `--summon-pair 召唤师sid:契约兽sid` 声明时直接拒绝；声明后校验归属一致，避免把契约兽单独上阵。
+- `solve.py` / `confirm.py` 支持 `--owned-file`（默认自动取候选池同目录或仓库上级 `aoqi-owned.json`）：读取账号契约关系与 `pack_sids`（背包 sid 集合），候选池/布阵中出现仓库精灵或 `summonerId>0` 的契约兽而未用 `--summon-pair 召唤师sid:契约兽sid` 声明时直接拒绝；声明后校验双方都在背包且归属一致，避免把仓库精灵或契约兽单独上阵。
 - `sim/confirm.py` 在关卡没有 `rule.pass_survive_num` 时默认按门槛 0（只看胜负）确认并记录 `threshold_source=none`；关卡门槛不一致时仍要求 `--threshold`。
 - 全民挑战·温本地预检可用 `python3 scripts/aoqi-lingchuwen.py --op prepare --stage <N> [--state-file /tmp/aoqi-lingchuwen-info.json]`：
   自动传入同目录 `aoqi-sim-profile` 的星神/星轨/元魂/效果档案（缺失或早于拥有清单时写入 `simProfile.warnings`，不阻断），
@@ -62,12 +61,12 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 - 战斗失败后可运行 `python3 scripts/aoqi-lingchuwen.py --op calibrate --stage <N> --fight-file <fight输出>`：
   从 `writeResponse.br` 读取敌方格位/生命/初始气势、按关卡 `raceId`/`cell` 映射到既有 sid（不因同名模型新增重复单位），
   反推可观测伤害字段，固定全民挑战主行动为 `cycle + B 先手`，把校准关卡与状态文件写到仓库外并给出 `replay_gate`/`prepare` 命令；
-  回放时同时传 `--panel-file --owned-file --stargod-file --effects-file`，否则契约兽进场生命与账号养成会缺失。
+  回放时同时传 `--panel-file --owned-file --stargod-file --effects-file`，否则契约兽生命口径与账号养成会缺失。校准同时解析 `orrt=2`/`si=None` 进场前动作写入 `opening` 与 `model_gaps`（变身目标 race 无模型或未知事件）；`prepare` 对校准关卡要求 `--replay-file` 且回放 `ok=true`，`confirm.py` 另做敌方双攻 1.5x/2.0x 敏感性复测，存在 `model_gaps`、回放未通过或敏感性不过均不得 `confirmed`；致命伤害反推只写 `enemy_panel.min_pa/min_ma` 攻击下界。
 
 - `sim/confirm.py` 的候选池只读扫描输出，不在脚本里写死；候选池外或未建模精灵直接拒绝。`--summon-pair 召唤师sid:契约兽sid` 会把契约兽补入本次校验用候选池（扫描候选池仍排除契约兽），并强制双方同时上阵且固定在 cell1=召唤师、cell2=契约兽；未显式 `--slots` 时 required
   slots=`constraints.own_slots+1`，显式 `--slots` 优先。
 - 退出码 `0` = `confirmed`：全部关卡过关、累计存活达标、参战精灵六维面板均有实际覆盖；只有此时才允许进入挑战。
-- 退出码 `3` = `provisional`：模拟过关但仍有精灵使用模型图鉴面板，不算严格确认；需补齐实际面板后重跑。
+- 退出码 `3` = 暂定未确认：模拟过关但仍有面板缺口、规则缺口（`incomplete_rule_model`）、开场模型缺口（`incomplete_model`）、回放未通过（`incomplete_replay`）或攻击敏感性风险（`sensitivity_risk`），不算严格确认；需补齐后重跑。
 - 退出码 `2` = `failed`：未通关或未达门槛；退出码 `1` = 输入/校验错误。都不要开战。
 - `solve.py` 输出 `solution_found` / `verdict`（`solved` 或 `no_solution_found`）/ `verdict_note`：未找到可行布阵时如实汇报“未找到可行解”，可能对应当前模型/候选池/敌方日志推断口径下无解或搜索未覆盖，不能把启发式搜索说成证明无解，也不能据此发挑战。
 - 汇报时明确给出 `verdict`、累计存活、门槛与面板缺口；不要把 `provisional` 说成确认通过。

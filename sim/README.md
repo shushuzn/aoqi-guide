@@ -33,14 +33,17 @@ sim/
 ├── models/<sid>.json     # 每只精灵一份模型：整段技能原文 + 可执行模型
 ├── stages/wen1.json      # 关卡：敌阵站位、己阵候选池与默认阵、面板覆盖
 ├── confirm.py            # 多关本地确认门禁、多 seed 复评与 --jobs 并行
-├── replay_gate.py        # 服务端战报回放门禁（初始气势/契约复生/进场生命/主行动序列）
+├── replay_gate.py        # 服务端战报回放门禁（初始气势/契约复生/进场生命/开场动作/主行动序列）
+├── log_events.py         # 服务端日志进场前动作（orrt=2）解析与模型缺口标注
 └── solve.py              # 布阵求解器：平台感知爬山 + 迭代局部搜索（候选池可外部传入）
 ```
 
 ## 战报回放门禁与多 seed 并行
 
 - `engine.Battle.action_trace` 只记录每次主行动的 `round/side/cell/sid/name/kind`，额外连击/通灵/连携不写入主行动序列。
-- `replay_gate.py` 用真实服务端战报检查初始气势、契约复生、进场 `maxHp`（2% 容差）与至少一个 seed 的前 3 个主行动一致，退出码 `0/2/1`。
+- `replay_gate.py` 用真实服务端战报检查初始气势、契约复生、进场 `maxHp`（2% 容差）、进场前动作（`orrt=2` 变身/未知事件转 `openingActions` 缺口）与至少一个 seed 的前 3 个主行动一致，退出码 `0/2/1`；日志阵容优先按拥有清单实例 id 映射规范 sid，避免同名模型歧义。
+- `confirm.py --replay-file <回放结果>`：带 `calibratedFrom` 的校准关卡必须附带回放结果且 `ok=true`、战报来源一致；另做敌方双攻 1.5x/2.0x 敏感性复测，任一档不过或存在 `model_gaps` 均不得 `confirmed`。
+- 候选池仅包含 `bag=pack` 的背包精灵；仓库（`bag=vip`）精灵需先取回背包并重新扫描。
 - `solve.py --battle-seeds ... --seed-jobs N` 与 `confirm.py --battle-seeds ... --jobs N` 支持多 seed 复评/并行确认；回归测试统一放在顶层 `tests/`。
 
 ## 模型文件怎么读
@@ -80,7 +83,7 @@ sim/
 
 - 星神与其它养成口径：属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势与概率属性由 `sim/stargod.py` + `--stargod-file` 按官方等级表接入；
   星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，按 `--battle-seed` 固定种子掷骰；
-  元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维。敌方只采用 `enemy_panel` 与战斗日志推断写入的字段（`enemy_inference` 记录方法与样本数），未观测字段保留模型基础值并在
+  元魂已激活专属的增减伤由 `--effects-file` 接入且只改 mods 不改六维。敌方只采用 `enemy_panel` 与战斗日志推断写入的字段（`enemy_inference` 记录方法与样本数；致死伤害只写 `min_pa/min_ma` 攻击下界），未观测字段保留模型基础值并在
   `enemy_build` 审计列出 `unmodeled`；不再按官方推荐/满配假设叠星神、星轨、元魂属性；抵抗/强化之力、无属性特殊触发文本、天煞孤星、源兽/天赋双星等缺精确数值的效果未纳入模拟
 
 

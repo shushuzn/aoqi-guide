@@ -50,6 +50,7 @@ from loadout import (
     lineup_yuanhun_config,
     valid_astrolabe_plan,
 )
+from log_events import opening_model_gaps
 from owned_contracts import find_owned_file, format_contract_owner, load_owned_contracts
 from stargod import (
     build_stargod_space,
@@ -165,8 +166,19 @@ def validate_pool_contracts(pool_list: list[str], rules: dict, summon_pair,
             owner = (owned_info.get("contract_to_owner") or {}).get(sid)
             hint = f"，如确需使用请改用 --summon-pair {owner}:{sid}" if owner else ""
             errs.append(f"候选池包含契约兽 {sid}（{name}，{format_contract_owner(sid, owned_info)}），不能单独上阵{hint}")
+    raw_pack = owned_info.get("pack_sids")
+    pack_sids = set(raw_pack) if isinstance(raw_pack, list) else None
+    if pack_sids is not None:
+        for sid in pool_list:
+            if sid not in pack_sids:
+                name = sp.get(sid, {}).get("name") or owned_info.get("pet_by_sid", {}).get(sid, {}).get("name") or sid
+                errs.append(f"候选池包含仓库中的精灵 {sid}（{name}），需先取回背包并重新扫描候选池")
     if summon_pair:
         owner, contract = summon_pair
+        if pack_sids is not None:
+            for label, sid in (("配对召唤师", owner), ("契约兽", contract)):
+                if sid not in pack_sids:
+                    errs.append(f"{label} {sid} 在仓库中，需先取回背包并重新扫描")
         if owner in contract_sids:
             errs.append(f"配对召唤师 {owner} 本身是契约兽，不能作为召唤师上阵")
         mapped = (owned_info.get("contract_to_owner") or {}).get(contract)
@@ -208,7 +220,12 @@ def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], 
     if owned_info and owned_info.get("available"):
         contract_sids = set(owned_info.get("contract_sids") or [])
         allowed = {summon_pair[1]} if summon_pair else set()
+        raw_pack = owned_info.get("pack_sids")
+        pack_sids = set(raw_pack) if isinstance(raw_pack, list) else None
         for cell, sid in lineup:
+            if pack_sids is not None and sid not in pack_sids:
+                name = sp.get(sid, {}).get("name") or owned_info.get("pet_by_sid", {}).get(sid, {}).get("name") or sid
+                errs.append(f"格{cell} {sid}（{name}）在仓库中，需先取回背包并重新扫描才能上阵")
             if sid in contract_sids and sid not in allowed:
                 owner = (owned_info.get("contract_to_owner") or {}).get(sid)
                 errs.append(f"格{cell} {sid} 是契约兽（{format_contract_owner(sid, owned_info)}），不能单独上阵"
@@ -508,6 +525,51 @@ def _seed_eval_worker(payload: dict) -> dict:
     }
 
 
+def collect_model_gaps(stages: dict[str, dict], models_dir: str | None = None) -> dict[str, list]:
+    gaps: dict[str, list] = {}
+    if models_dir is None:
+        models_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+    for sid, stage in stages.items():
+        stage_gaps = list(stage.get("model_gaps") or [])
+        opening = stage.get("opening")
+        if isinstance(opening, dict):
+            derived = opening_model_gaps(opening, models_dir)
+            seen = {(g.get("kind"), g.get("targetId"), g.get("toRace")) for g in stage_gaps}
+            for g in derived:
+                key = (g.get("kind"), g.get("targetId"), g.get("toRace"))
+                if key not in seen:
+                    stage_gaps.append(g)
+                    seen.add(key)
+        if stage_gaps:
+            gaps[sid] = stage_gaps
+    return gaps
+
+
+def enemy_attack_sensitivity(stage: dict, lineup, panels, flags, rules,
+                             max_rounds: int, stargods=None, effects=None,
+                             seed: int = 1, policy: str = "kill",
+                             mults=(1.5, 2.0)) -> list[dict]:
+    """敌方攻击上调 1.5x / 2.0x 复测；任一档不再过关即视为模拟结论脆弱。"""
+    rows: list[dict] = []
+    for mult in mults:
+        st = copy.deepcopy(stage)
+        em = st.setdefault("enemy_panel_mult", {})
+        for e in st.get("enemy") or []:
+            sid = str(e.get("sid"))
+            cur = dict(em.get(sid) or {}) if isinstance(em.get(sid), dict) else {}
+            for k in ("pa", "ma"):
+                cur[k] = float(cur.get(k, 1.0) or 1.0) * float(mult)
+            em[sid] = cur
+        res, _battle = evaluate(st, lineup, panels, flags, rules, max_rounds,
+                                stargods=stargods, effects=effects, seed=seed, policy=policy)
+        rows.append({
+            "attackMult": mult, "cleared": res.get("winner") == "A",
+            "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
+            "rounds": res.get("rounds"), "winner": res.get("winner"),
+        })
+    return rows
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="多关挑战本地确认门禁")
     ap.add_argument("--stages", default=None, help="逗号分隔关卡 id，默认发现 sim/stages/wanhua*.json")
@@ -545,6 +607,8 @@ def main(argv=None) -> int:
     ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul", "random", "column"],
                     help="目标选择策略；column 按服务端日志口径优先同列最前、同列无目标随机")
     ap.add_argument("--max-rounds", type=int, default=30)
+    ap.add_argument("--replay-file", default=None,
+                    help="校准关卡对应的 sim/replay_gate.py 输出 JSON；存在 calibratedFrom 时必填且需 ok=true")
     ap.add_argument("--out", default=None, help="写出结构化确认结果 JSON（不要写进仓库）")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
@@ -753,9 +817,53 @@ def main(argv=None) -> int:
     panels_complete = not panel_gaps
     rule_gaps = unmodeled_rule_gaps({sid: stages[sid] for sid in stage_ids})
     rules_complete = not rule_gaps
-    confirmed = clears_threshold and panels_complete and rules_complete
-    verdict = ("incomplete_rule_model" if rule_gaps
-               else ("confirmed" if confirmed else ("provisional" if clears_threshold else "failed")))
+    model_gaps = collect_model_gaps({sid: stages[sid] for sid in stage_ids})
+    models_complete = not model_gaps
+
+    # 回放门禁：账号私有校准关卡必须附带回放结果且 ok=true；否则不得 confirmed。
+    calibrated_ids = [sid for sid in stage_ids if isinstance(stages[sid].get("calibratedFrom"), dict)]
+    replay_issues: list[str] = []
+    replay_doc = None
+    if args.replay_file:
+        if not os.path.isfile(args.replay_file):
+            raise SystemExit(f"找不到回放门禁结果：{args.replay_file}")
+        replay_doc = load_json(args.replay_file)
+        if not isinstance(replay_doc, dict) or replay_doc.get("ok") is not True:
+            replay_issues.append(f"回放门禁未通过：{args.replay_file}")
+        rlog = os.path.abspath(str(replay_doc.get("battleLog") or "")) if replay_doc.get("battleLog") else ""
+        for sid in calibrated_ids:
+            src = (stages[sid].get("calibratedFrom") or {}).get("fightFile")
+            if src and rlog and os.path.abspath(str(src)) != rlog:
+                replay_issues.append(f"[{sid}] 回放战报 {rlog} 不是校准来源战报 {os.path.abspath(str(src))}")
+    elif calibrated_ids:
+        replay_issues.append("校准关卡缺少 --replay-file 回放门禁结果：" + ", ".join(calibrated_ids))
+    replay_ok = not replay_issues
+    if not calibrated_ids and not args.replay_file:
+        replay_ok = None
+
+    sensitivity: dict[str, list] = {}
+    for sid in stage_ids:
+        sensitivity[sid] = enemy_attack_sensitivity(
+            stages[sid], lineups[sid], panels, flags, rules, int(args.max_rounds),
+            stargods=stage_stargods.get(sid, stargods),
+            effects=stage_effects.get(sid, effects),
+            seed=int(args.battle_seed), policy=args.policy)
+    sensitivity_safe = all(row.get("cleared") for rows in sensitivity.values() for row in rows)
+
+    confirmed = (clears_threshold and panels_complete and rules_complete
+                 and models_complete and replay_ok is not False and sensitivity_safe)
+    if rule_gaps:
+        verdict = "incomplete_rule_model"
+    elif model_gaps:
+        verdict = "incomplete_model"
+    elif calibrated_ids and not replay_ok:
+        verdict = "incomplete_replay"
+    elif confirmed:
+        verdict = "confirmed"
+    elif clears_threshold and not sensitivity_safe:
+        verdict = "sensitivity_risk"
+    else:
+        verdict = "provisional" if clears_threshold else "failed"
     summary = {
         "verdict": verdict,
         "confirmed": confirmed,
@@ -778,6 +886,13 @@ def main(argv=None) -> int:
         "panels_complete": panels_complete,
         "panel_gaps": panel_gaps,
         "rule_gaps": rule_gaps,
+        "model_gaps": model_gaps,
+        "models_complete": models_complete,
+        "replay_ok": replay_ok,
+        "replay_issues": replay_issues,
+        "calibrated_stages": calibrated_ids,
+        "enemy_attack_sensitivity": sensitivity,
+        "sensitivity_safe": sensitivity_safe,
         "own_pool_size": len(pool_list),
         "summon_pair": (
             {"owner": summon_pair[0], "contract": summon_pair[1],
@@ -797,6 +912,12 @@ def main(argv=None) -> int:
             print("面板缺口（这些 sid 仍在用模型图鉴面板，不能算严格确认）：" + ", ".join(sorted(panel_gaps)))
         if rule_gaps:
             print("规则缺口（存在尚未建模的官方规则条款，不能算 confirmed）：" + ", ".join(sorted(rule_gaps)))
+        if model_gaps:
+            print("模型缺口（开场变身/未建模事件，不能算 confirmed）：" + ", ".join(sorted(model_gaps)))
+        if replay_issues:
+            print("回放缺口：" + "；".join(replay_issues))
+        if not sensitivity_safe:
+            print("敏感性风险：敌方攻击上调 1.5x/2.0x 后不再稳定过关，不能算 confirmed")
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as f:

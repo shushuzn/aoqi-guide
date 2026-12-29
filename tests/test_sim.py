@@ -420,15 +420,28 @@ def main() -> int:
           bsk_immune.alive and bsk_immune.hp == bsk_immune.max_hp and bsk_immune.stun == 0,
           f"alive={bsk_immune.alive} hp={bsk_immune.hp} stun={bsk_immune.stun}")
 
-    # 己方契约兽：面板生命进场 +30%（召唤师本体不叠加）
+    # 己方契约兽：未显式配置 lifeMult 时不放大；只有关卡显式 lifeMult 才生效（召唤师本体不叠加）
     bcb = Battle(rules, {"own_panel": {"318832": {"life": 100000}, "318913": {"life": 100000}},
                          "own_contracts": [{"owner": "318913", "contract": "318832"}]},
                  [(0, "318832"), (2, "318913")], [(4, "321760")])
     cbm = [u for u in bcb.by_side["A"] if u.sid == "318832"][0]
     cbo = [u for u in bcb.by_side["A"] if u.sid == "318913"][0]
-    check("契约兽进场生命+30%", abs(cbm.max_hp - 130000) < 1e-6,
+    check("契约兽未显式配置 lifeMult 时生命不放大", abs(cbm.max_hp - 100000) < 1e-6,
           f"contract={cbm.max_hp} owner={cbo.max_hp}")
     check("契约召唤师生命不叠加", abs(cbo.max_hp - 100000) < 1e-6, str(cbo.max_hp))
+    bcb2 = Battle(rules, {"own_panel": {"318832": {"life": 100000}, "318913": {"life": 100000}},
+                          "own_contracts": [{"owner": "318913", "contract": "318832", "lifeMult": 1.3}]},
+                  [(0, "318832"), (2, "318913")], [(4, "321760")])
+    cbm2 = [u for u in bcb2.by_side["A"] if u.sid == "318832"][0]
+    check("契约兽显式 lifeMult=1.3 生效", abs(cbm2.max_hp - 130000) < 1e-6, str(cbm2.max_hp))
+    # 敌方攻击力下界 min_pa 生效，且受 enemy_panel_mult 缩放
+    bmin = Battle(rules, {"enemy_panel": {"321760": {"pa": 100, "ma": 100, "min_pa": 50000, "min_ma": 60000}},
+                          "enemy_panel_mult": {"321760": {"pa": 1.5, "ma": 1.5}}},
+                  [(0, "321760")], [(4, "321760")])
+    emin = [u for u in bmin.by_side["B"] if u.sid == "321760"][0]
+    check("敌方面板 min_pa/min_ma 作为攻击下界并按倍率缩放",
+          abs(emin.st["pa"] - 75000) < 1e-6 and abs(emin.st["ma"] - 90000) < 1e-6,
+          f"pa={emin.st['pa']} ma={emin.st['ma']}")
 
     # 关卡级最大回合与超时判负（逐梦之途 Boss：15回合未击败判B胜）
     btimeout = Battle(rules, {"rule": {"type": "newbietraining", "max_rounds": 1,

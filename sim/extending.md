@@ -43,3 +43,9 @@
    暴击/防暴、闪避/命中、格挡/破击差额截断 [0,1]；同种子可复现；显式暴击蓄力必暴不受防暴率抵扣；结果记录 `seed`/`chance_rolls`）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；抵抗/强化之力、特殊触发文本、
      天煞孤星及无精确数值的星神（如诛敌不息）保留配置/审计记录但不臆造。
 7. 改完运行 `make check`（lint、compile、js-check、data-check、hygiene、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
+
+## 开场动作与确认门禁补充
+
+- 服务端 `fr[].rl` 中 `orrt=2` / `si=None` 的进场前动作由 `sim/log_events.py` 解析：`tn.rl` 的 `cf/cr` 变化记为 `transforms`，其余事件与未知 op 列入 `unknown`；`opening_model_gaps()` 将变身目标 race 缺模型或未建模事件转成 `model_gaps`。
+- `sim/replay_gate.py` 将开场缺口写入 `checks.openingActions` 并计入 `ok`；`confirm.py` 对带 `calibratedFrom` 的关卡要求 `--replay-file` 且回放 `ok=true`、`battleLog` 与校准来源一致，并运行 `enemy_attack_sensitivity`（1.5x/2.0x 敌方双攻）复测。
+- `confirm.py` 的 `verdict` 在 `rule_gaps` 之外新增 `model_gaps`/回放未通过/敏感性风险分支，退出码仍为 `0/3/2/1`；候选池校验与 `valid_summon_pairs()` 只接受 `pack_sids`（背包）精灵。

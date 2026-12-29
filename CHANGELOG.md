@@ -25,6 +25,9 @@
 
 - 模拟与回放校准：多 seed 复评与战报回放门禁，详见未发布变更明细；全民挑战 `prepare` 接入账号养成档案/过期告警，新增 `calibrate` 战报校准，
   超杀门槛统一 100 气势，`replay_gate` 支持契约配对注入与 `writeResponse.br`，官方阵型 `ps` 映射回归测试固定 `cycle + B 先手`。
+  候选池只接受背包 `bag=pack` 精灵（仓库精灵需先取回背包重扫），契约兽进场生命改为显式 `lifeMult` 才放大；致死伤害反推攻击力下界
+  `min_pa/min_ma`；新增 `sim/log_events.py` 解析 `orrt=2` 开场动作并产出 `model_gaps`；`confirm.py` 增加 `--replay-file`、
+  开场模型缺口与敌方双攻 1.5x/2.0x 敏感性门禁；`replay_gate.py` 按实例 id 解析日志阵容。
 - 全民挑战·温（lingchuwen）：新增 `scripts/aoqi-lingchuwen.py`（`1019_0` 状态、`1019_1_0` 普通阵挑战、`1019_1_2` 重置，默认只读预览，写操作 `--apply --user-said` 并回读校验；`--op prepare` 本地比较普通阵与合法契约配对求解结果后确认并输出阵型 `ps` 预览与下一步命令，内置每日胜场硬限制）；`sim/solve.py` 新增 `--pool-top` 预筛与 `--owned-file` 契约校验，`sim/confirm.py` 新增 `--owned-file` 契约校验与无门槛关卡默认门槛 0，新增 `sim/owned_contracts.py`；补齐前 3 阵关卡 `sim/stages/wen2.json`/`wen3.json` 与金玉 `sim/models/319012.json`；新增离线测试并更新脚本/测试索引。
 
 ## [0.1.0] - 2026-12-29

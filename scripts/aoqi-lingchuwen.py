@@ -486,10 +486,14 @@ def valid_summon_pairs(owned_info: dict[str, Any], pool: list[str], models_dir: 
     if not owned_info or not owned_info.get("available"):
         return []
     pool_set = set(pool)
+    pack_sids = owned_info.get("pack_sids")
+    pack_set = set(pack_sids) if isinstance(pack_sids, list) else None
     out = []
     for pair in owned_info.get("pairs") or []:
         owner, contract = str(pair.get("owner")), str(pair.get("contract"))
         if owner not in pool_set:
+            continue
+        if pack_set is not None and (owner not in pack_set or contract not in pack_set):
             continue
         if not (_model_playable(models_dir, owner) and _model_playable(models_dir, contract)):
             continue
@@ -727,6 +731,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         confirm_cmd += ["--stage-file", stage_file]
     else:
         confirm_cmd += ["--stages", stage_name]
+    if getattr(args, "replay_file", ""):
+        confirm_cmd += ["--replay-file", args.replay_file]
     if chosen.get("summonPair"):
         confirm_cmd += ["--slots", str(stage_slots),
                         "--summon-pair", f"{chosen['summonPair']['owner']}:{chosen['summonPair']['contract']}"]
@@ -742,6 +748,11 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "panels_complete": payload.get("panels_complete"),
         "panel_gaps": payload.get("panel_gaps"),
         "rule_gaps": payload.get("rule_gaps"),
+        "model_gaps": payload.get("model_gaps"),
+        "replay_ok": payload.get("replay_ok"),
+        "replay_issues": payload.get("replay_issues"),
+        "enemy_attack_sensitivity": payload.get("enemy_attack_sensitivity"),
+        "sensitivity_safe": payload.get("sensitivity_safe"),
         "confirmFile": confirm_out,
     }
     if not confirmed:
@@ -925,6 +936,8 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
         "enemy": enemy_summary,
         "missingEnemyUnits": missing,
         "enemyInference": inference_summary,
+        "opening": calibrated.get("opening"),
+        "modelGaps": calibrated.get("model_gaps"),
         "diffs": diffs,
     }
     result["ok"] = True
@@ -945,7 +958,8 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
         ),
         "preparePreview": (
             f"python3 scripts/aoqi-lingchuwen.py --op prepare --stage {stage}{state_arg}"
-            f" --stage-file {cal_q} --own-file {shlex.quote(args.own_file)}"
+            f" --stage-file {cal_q} --replay-file /tmp/aoqi-replay-gate.json"
+            f" --own-file {shlex.quote(args.own_file)}"
             f" --panel-file {shlex.quote(args.panel_file)} --owned-file {shlex.quote(args.owned_file)}"
             f" --out /tmp/aoqi-lingchuwen-prepare.json"
         ),
@@ -961,6 +975,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--calibrated-out", default="", help="calibrate 输出校准关卡路径（默认 /tmp/aoqi-lingchuwen-stageN-calibrated.json，必须放仓库外）")
     ap.add_argument("--stage", type=int, default=None, help="普通挑战第 1..15 阵（fight/restart/prepare 必填）")
     ap.add_argument("--stage-file", default="", help="prepare 可选：仓库外关卡 JSON 覆盖 sim/stages/wenN.json")
+    ap.add_argument("--replay-file", default="", help="prepare 可选：sim/replay_gate.py 输出 JSON（校准关卡必填且需 ok=true）")
     ap.add_argument("--own-file", default=DEFAULT_OWN_FILE, help="prepare 候选池 JSON（默认 ../aoqi-own-pool.json）")
     ap.add_argument("--panel-file", default=DEFAULT_PANEL_FILE, help="prepare 实际面板 JSON（默认 ../aoqi-own-panels.json）")
     ap.add_argument("--owned-file", default=DEFAULT_OWNED_FILE, help="prepare 拥有清单 aoqi-owned.json")

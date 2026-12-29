@@ -34,7 +34,7 @@
 | 账号扫描、缓存刷新、拥有精灵、操作门禁 | `scripts/aoqi-scan.py`、`scripts/aoqi-refresh.py`、`scripts/aoqi-preclaim-refresh.py`、`scripts/aoqi-op-guard.py` | `tests/test_aoqi_scan.py`、`tests/test_aoqi_refresh.py`、`tests/test_aoqi_preclaim_refresh.py`、`tests/test_aoqi_op_guard.py` |
 | 背包/仓库整理、模拟画像导出 | `scripts/aoqi-pet-organize.py`、`scripts/aoqi-sim-profile.py` | `tests/test_aoqi_pet_organize.py`、`tests/test_aoqi_sim_profile.py` |
 | 官方进化配置生成、已建模 id 导出 | `scripts/fetch_h5_evo_config.py`、`scripts/export_modeled.py` | `tests/test_fetch_h5_evo_config.py`、`tests/test_export_modeled.py` |
-| 挑战、本地确认、模拟器、求解器、战报回放门禁 | `scripts/aoqi-challenge.py`、`scripts/aoqi-newbietraining-loop.py`、`sim/engine.py`、`sim/solve.py`、`sim/confirm.py` | `tests/test_aoqi_challenge.py`、`tests/test_sim.py`、`tests/test_sim_solve.py`、`tests/test_sim_confirm.py` |
+| 挑战、本地确认、模拟器、求解器、战报回放门禁、开场动作解析 | `scripts/aoqi-challenge.py`、`scripts/aoqi-newbietraining-loop.py`、`sim/engine.py`、`sim/solve.py`、`sim/confirm.py`、`sim/replay_gate.py`、`sim/log_events.py` | `tests/test_aoqi_challenge.py`、`tests/test_sim.py`、`tests/test_sim_solve.py`、`tests/test_sim_confirm.py`、`tests/test_sim_replay_gate.py` |
 
 ## 脚本 → 测试索引
 

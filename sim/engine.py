@@ -272,14 +272,22 @@ class Battle:
             "A": [u for u in self.units if u.side == "A"],
             "B": [u for u in self.units if u.side == "B"],
         }
-        # 己方契约兽：进场最大生命 +30%（面板覆盖与关卡倍率之后、战前光环之前）。
+        # 己方契约兽生命倍率只按关卡显式配置生效（lifeMult/life_mult，缺省 1.0）。
+        # 不能把所有契约兽默认 ×1.3：战报中不同契约兽口径不同，泛化倍率会造成进场 maxHp 虚高。
         for spec in (self.stage.get("own_contracts") or []):
             csid = str(spec.get("contract", ""))
             if not csid:
                 continue
+            raw_mult = spec.get("lifeMult", spec.get("life_mult", 1.0))
+            try:
+                mult = float(raw_mult)
+            except (TypeError, ValueError):
+                mult = 1.0
+            if mult <= 0 or abs(mult - 1.0) < 1e-9:
+                continue
             for cu in self.by_side["A"]:
                 if cu.sid == csid:
-                    cu.st["life"] = cu.st["life"] * 1.3
+                    cu.st["life"] = cu.st["life"] * mult
                     cu.base_life = cu.st["life"]
                     cu.hp = cu.st["life"]
         # 神使 / 契约伴随单位：不被选中、不进入常规行动队列；拥有者出手后跟随出手1次
@@ -394,6 +402,23 @@ class Battle:
                 for k, m in mults.items():
                     if k in st:
                         st[k] = st[k] * float(m)
+        else:
+            # 敏感性测试/关卡倍率：只对外推敌方属性，不改模型基础值。
+            mults = (self.stage.get("enemy_panel_mult") or {}).get(sid)
+            if isinstance(mults, dict):
+                for k, m in mults.items():
+                    if k in st:
+                        st[k] = st[k] * float(m)
+            # 致死伤害只能反推出攻击力下界；显式覆盖 min_pa/min_ma，避免模型低估必杀伤害。
+            mults = mults if isinstance(mults, dict) else {}
+            for k in ("pa", "ma"):
+                try:
+                    lb = float((panel or {}).get(f"min_{k}"))
+                except (TypeError, ValueError):
+                    continue
+                lb *= float(mults.get(k, 1.0) or 1.0)
+                if lb > st[k]:
+                    st[k] = lb
         attr = self.attr_override.get((side, sid), spec["attr"])
         pf = spec.get("passive_flags") or {}
         u = Unit(

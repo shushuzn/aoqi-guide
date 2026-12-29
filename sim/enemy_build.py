@@ -27,6 +27,17 @@ def enemy_build_config(stage: dict, enemy: list[tuple[int, str]], rules: dict) -
                 "value": panel.get(k),
                 "source": adopted_source,
             })
+        lower_bounds = {}
+        for k in ("min_pa", "min_ma"):
+            if k in panel:
+                lower_bounds[k] = panel[k]
+                detail = fields.get(k) if isinstance(fields.get(k), dict) else {}
+                adopted.append({
+                    "field": k,
+                    "value": panel[k],
+                    "source": detail.get("method") or "stage.enemy_panel",
+                    "lowerBound": True,
+                })
         unmodeled = list(info.get("unmodeled") or [])
         if not unmodeled:
             missing = [k for k in sorted(STAT_KEYS) if k not in panel_fields]
@@ -44,6 +55,7 @@ def enemy_build_config(stage: dict, enemy: list[tuple[int, str]], rules: dict) -
             "inferred": fields,
             "panel": {k: panel[k] for k in panel_fields},
             "panel_fields": panel_fields,
+            "lower_bounds": lower_bounds,
             "evidence": info.get("evidence") or {},
             "observed": info.get("observed") or {},
             "unmodeled": unmodeled,

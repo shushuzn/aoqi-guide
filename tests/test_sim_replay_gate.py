@@ -225,6 +225,54 @@ def test_replay_gate_cli_roundtrip():
               and any(m.get("field") == "own_initial_vigour"
                       for m in doc2["checks"]["initialVigour"]["mismatches"]), str(doc2))
 
+        # 进场前变身未建模必须拦截
+        opening_log = copy.deepcopy(log)
+        opening_log["raw"]["fr"][0]["rl"].insert(0, {
+            "orrt": 2, "si": None,
+            "trl": [{"tci": 151, "tn": {"rl": [{"cf": 317791, "cr": 9999, "o": 1, "t": 1}]}}],
+        })
+        with open(stage_path, "w", encoding="utf-8") as f:
+            json.dump(stage, f)
+        with open(log_path, "w", encoding="utf-8") as f:
+            json.dump(opening_log, f)
+        rc3 = rg.main([
+            "--battle-log", log_path, "--stage-file", stage_path,
+            "--panel-file", panel_path, "--seeds", "1",
+            "--max-rounds", "30", "--out", out_path, "--quiet",
+        ])
+        doc3 = json.load(open(out_path, encoding="utf-8"))
+        check("回放门禁: 开场变身未建模阻断 ok",
+              rc3 == 2 and doc3.get("ok") is False
+              and doc3["checks"]["openingActions"]["ok"] is False
+              and any(g["kind"] == "opening_transform_model_missing"
+                      for g in doc3["checks"]["openingActions"]["gaps"]), str(doc3))
+
+
+def test_log_lineup_resolution_and_opening():
+    br = {
+        "or": {"team": [{"players": [{"cts": [{
+            "id": 224, "raceId": 6711, "name": "[灵初]御鼎龙尊·圣主", "x": 1, "y": 0}]}]}]},
+        "fr": [{"rl": [
+            {"orrt": 2, "si": None, "trl": [{"tci": 224, "tpn": "[灵初]御鼎龙尊·圣主",
+                                              "tn": {"rl": [{"cf": 6711, "cr": 9001, "o": 1, "t": 1}]}}]},
+        ]}],
+    }
+    models_dir = os.path.join(SIM_DIR, "models")
+    res_no_owned = rg.derive_lineup_from_log(br, models_dir)
+    check("日志阵容解析: 同名模型按 raceId 排除别名 sid",
+          len(res_no_owned) == 1 and res_no_owned[0][1] == "319497", str(res_no_owned))
+    owned = {"available": True, "pet_by_sid": {"319497": {"id": 224}}}
+    res_owned = rg.derive_lineup_from_log(br, models_dir, owned=owned)
+    check("日志阵容解析: 拥有清单实例 id 优先映射规范 sid",
+          res_owned == res_no_owned, str(res_owned))
+    from log_events import extract_opening_actions, opening_model_gaps
+    op = extract_opening_actions(br)
+    gaps = opening_model_gaps(op, models_dir)
+    check("开场动作解析: 变身事件转成模型缺口",
+          op.get("available") and op["transforms"][0]["side"] == "A"
+          and any(g["kind"] == "opening_transform_model_missing" for g in gaps),
+          str(gaps))
+
 
 def test_compare_trace():
     real = [{"side": "A", "cell": 0, "kind": "super"},
@@ -240,7 +288,9 @@ def main() -> int:
     test_extract_actions_and_vigour()
     test_extract_actions_uses_seq_queue_and_duplicate_cells()
     test_contract_revive_audit()
+    test_owned_contracts_injection()
     test_replay_gate_cli_roundtrip()
+    test_log_lineup_resolution_and_opening()
     test_compare_trace()
     print("sim replay_gate tests passed")
     return finish()

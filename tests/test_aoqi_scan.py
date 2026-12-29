@@ -38,7 +38,7 @@ def test_regen_prefers_current_pets_over_stale_owned():
         pool_path = os.path.join(td, "aoqi-own-pool.json")
         modeled_path = os.path.join(td, "modeled.json")
         # 旧缓存 owned 字段里只有过期 id；pets 里才是当前可匹配的完整列表
-        json.dump({"schema": "aoqi-owned/1", "pets": [{"name": name, "raceId": 1}], "owned": [other_sid]},
+        json.dump({"schema": "aoqi-owned/1", "pets": [{"name": name, "raceId": 1, "bag": "pack"}], "owned": [other_sid]},
                   open(owned_path, "w", encoding="utf-8"), ensure_ascii=False)
         json.dump({"ids": [sid, other_sid]}, open(modeled_path, "w", encoding="utf-8"), ensure_ascii=False)
         old_modeled = mod.MODELED_FILE
@@ -65,7 +65,8 @@ def test_pool_excludes_contract_pets_and_scan_collects_summoner_fields():
     resolver = mod.make_pet_sid_resolver()
     normal_sid, contract_sid = resolver(normal), resolver(contract)
     assert normal_sid and contract_sid, (normal_sid, contract_sid)
-    assert mod.deployable_owned_sids([normal, contract]) == sorted([normal_sid], key=int)
+    warehouse = {"raceId": 1, "id": 103, "name": row0[1], "attr": row0[3] if len(row0) > 3 else "", "bag": "vip"}
+    assert mod.deployable_owned_sids([normal, contract, warehouse]) == sorted([normal_sid], key=int)
     with tempfile.TemporaryDirectory() as td:
         owned_path = os.path.join(td, "aoqi-owned.json")
         pool_path = os.path.join(td, "aoqi-own-pool.json")
@@ -230,7 +231,8 @@ def test_need_refresh_only_requested_scopes():
                                             pool_file=pool_path, panels_file=panels_path,
                                             ts="2026-12-27T00:00:00Z")
             data = json.load(open(owned_path, encoding="utf-8"))
-            assert sorted(data["owned"]) == sorted([sid0, sid1]) and summary["poolCount"] == 2
+            assert sorted(data["owned"]) == sorted([sid0, sid1]) and summary["poolCount"] == 1
+            assert json.load(open(pool_path, encoding="utf-8"))["own_pool"] == [sid0]
             assert data["nicknameCards"]["owned"][0]["name"] == "旧卡"
             assert data["refresh"]["ownedAt"] == "2026-12-27T00:00:00Z"
             assert data["refresh"]["panelsAt"] == "2026-12-26T00:00:00Z"

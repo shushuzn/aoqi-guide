@@ -13,7 +13,7 @@
 - `aoqi-scan.py` 默认 `--need owned,pool`：只读背包 + 仓库列表并更新拥有清单/候选池，跳过仓库逐只 `viewSinglePet` 详情；`--need cards` 补昵称卡，`--need panels --panel-sids <sid,...>` 定点补抓面板，未请求的缓存域保留旧值。
 - 不确定刷新什么时用 `python3 scripts/aoqi-refresh.py --need owned,pool,panels --panel-sids 321581 --check` 查看新鲜度与最小命令；领取/选精灵前用 `scripts/aoqi-preclaim-refresh.py` 只刷新拥有身份字段（
   `refreshScope=["owned"]`），保留旧面板与昵称卡。
-- 账号扫描记录背包宠物的契约关系 `summonerId / summonerRaceId / summonedId`；候选池生成排除 `summonerId>0` 的契约兽，存在合法配对时本地求解/确认用 `--summon-pair` 补入并保持 7 人阵。
+- 账号扫描记录背包宠物的契约关系 `summonerId / summonerRaceId / summonedId`；候选池只包含 `bag=pack` 的背包精灵（`bag=vip` 仓库精灵不进入候选池），并排除 `summonerId>0` 的契约兽；需要使用仓库精灵时先在游戏内取回背包并重新扫描候选池。存在合法背包配对时本地求解/确认用 `--summon-pair` 补入并保持 7 人阵。
 - 检查保存的账号凭据用 `python3 scripts/aoqi-scan.py --check-credential`：只读校验默认仓库上级 `.aoqi-login/account.json` 字段/权限并试换 `h5_auth_sid`（默认路径缺失时自动从旧仓库内 `.aoqi-login` 复制迁移），不启动浏览器、不扫描、不写缓存。
 - 已有登录页面的浏览器调试端口可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号；`--headless` 会换会话，仅用户明确允许时使用。
   无头模式未指定 `--chromium` 时按 `AOQI_CHROMIUM` → `/usr/local/bin/chromium` → 系统 Chromium 回退，启用 SwiftShader 并预检 WebGL，

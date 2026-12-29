@@ -49,14 +49,12 @@ def _resolve_pet_sid(pet: dict, by_name: dict[str, list[str]], attr_by_sid: dict
 
 def find_owned_file(own_file: str | None = None) -> str | None:
     """优先取候选池同目录的 aoqi-owned.json，其次取仓库上级账号缓存。"""
-    candidates: list[str] = []
     if own_file:
-        candidates.append(os.path.join(os.path.dirname(os.path.abspath(own_file)), "aoqi-owned.json"))
-    candidates.append(os.path.join(os.path.dirname(REPO), "aoqi-owned.json"))
-    for path in candidates:
-        if os.path.isfile(path):
-            return path
-    return None
+        # 显式候选池只认同目录拥有清单；避免离线夹具/测试误用仓库外的真实账号缓存。
+        path = os.path.join(os.path.dirname(os.path.abspath(own_file)), "aoqi-owned.json")
+        return path if os.path.isfile(path) else None
+    path = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
+    return path if os.path.isfile(path) else None
 
 
 def load_owned_contracts(path: str | None, *, index_path: str | None = None) -> dict:
@@ -70,6 +68,7 @@ def load_owned_contracts(path: str | None, *, index_path: str | None = None) -> 
         "unowned_contract_sids": [],
         "pet_by_sid": {},
         "owned_sids": [],
+        "pack_sids": [],
     }
     if not path:
         return out
@@ -109,6 +108,9 @@ def load_owned_contracts(path: str | None, *, index_path: str | None = None) -> 
         if rec["raceId"]:
             by_race.setdefault(rec["raceId"], (pet, sid))
 
+    pack_sids = sorted({sid for pet, sid in resolved if str(pet.get("bag") or "") == "pack"},
+                       key=lambda x: int(x))
+    out["pack_sids"] = pack_sids
     contract_to_owner: dict[str, str] = {}
     pairs_by_key: dict[tuple[str, str], dict] = {}
     unowned_contracts: set[str] = set()

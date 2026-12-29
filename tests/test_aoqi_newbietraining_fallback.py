@@ -284,6 +284,67 @@ def test_infer_enemy_single_sample_opt_in():
     print("  ok  单样本伤害反推默认关闭，显式开启后采纳并标 method")
 
 
+def test_lethal_damage_infers_attack_lower_bound_and_opening():
+    """敌方击杀己方的伤害只反推攻击力下界；进场前变身写入 opening/model_gaps。"""
+    mod = load_mod()
+    sys_path = os.path.join(ROOT, "sim")
+    import sys
+    if sys_path not in sys.path:
+        sys.path.insert(0, sys_path)
+    from engine import elem_mult
+    from log_events import extract_opening_actions, opening_model_gaps
+    own_sid, enemy_sid = "318910", "6809"
+    own_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{own_sid}.json"), encoding="utf-8"))
+    enemy_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{enemy_sid}.json"), encoding="utf-8"))
+    own_panel = {own_sid: {"life": 1000000, "pa": 1000000, "pd": 500000,
+                           "ma": 100000, "md": 500000, "speed": 100}}
+    fd, panel_path = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    json.dump(own_panel, open(panel_path, "w", encoding="utf-8"))
+    enemy_atk = 800000.0
+    own_def = own_panel[own_sid]["pd"]
+    enemy_mult = float(enemy_model["normal"]["mult"])
+    k_eo = elem_mult(enemy_model["attr"], own_model["attr"])
+    dmg_enemy = ((enemy_atk - own_def) * enemy_mult + 0.05 * enemy_atk) * k_eo
+    br = {
+        "bi": 9010, "win": 1,
+        "or": {"team": [
+            {"players": [{"cts": [{"id": 153, "raceId": 6510, "name": own_model["name"], "attr": "26",
+                                    "maxHp": 1000000, "hp": 0, "vigour": 130, "x": 0, "y": 0}]}]},
+            {"players": [{"cts": [{"id": 2, "raceId": 6809, "name": enemy_model["name"], "attr": "23",
+                                    "maxHp": 2000000, "hp": 2000000, "vigour": 100, "x": 0, "y": 0}]}]},
+        ]},
+        "fr": [{"rl": [
+            {"orrt": 2, "si": None, "trl": [{"tci": 153, "tpn": own_model["name"],
+                                              "tn": {"ahp": 900000, "rl": [
+                                                  {"cu": "200713", "or": 6510, "of": 6510,
+                                                   "cf": 713, "cr": 713, "o": 1, "t": 1}]}}]},
+            {"cti": 1, "cci": 2, "si": 106809,
+             "trl": [{"tti": 0, "tci": 153, "ishit": True, "isIm": False,
+                      "iscr": False, "isbl": False,
+                      "tn": {"att_hps": str(-int(dmg_enemy)), "ahp": 0}}]},
+        ]}],
+    }
+    obs = mod.extract_enemy_observations(br)
+    own_obs = mod.extract_own_observations(br)
+    stage = {"enemy": [{"cell": 0, "sid": enemy_sid, "raceId": 6809}],
+             "enemy_panel": {enemy_sid: {"life": 2000000}}}
+    out, _diffs = mod.infer_enemy_build_from_battle_log(stage, obs, own_obs, br, panel_path)
+    os.unlink(panel_path)
+    panel = out["enemy_panel"][enemy_sid]
+    assert "pa" not in panel and panel.get("min_pa", 0) >= int(enemy_atk) - 2, panel
+    fields = out["enemy_inference"]["units"][enemy_sid]["fields"]
+    assert fields["min_pa"]["method"] == "damage_inversion_lethal_lower_bound"
+    assert fields["min_pa"]["lowerBound"] is True
+    assert any("min_pa" in x for x in out["enemy_inference"]["units"][enemy_sid]["unmodeled"])
+    opening = extract_opening_actions(br)
+    assert opening["available"] and len(opening["transforms"]) == 1
+    assert opening["transforms"][0]["side"] == "A" and str(opening["transforms"][0]["toRace"]) == "713"
+    gaps = opening_model_gaps(opening, os.path.join(ROOT, "sim", "models"))
+    assert any(g["kind"] == "opening_transform_model_missing" for g in gaps), gaps
+    print("  ok  致死伤害反推 min_pa 下界；orrt=2 进场变身解析为 model_gaps")
+
+
 def test_official_rule_parse_and_apply():
     """官方规则文本：回合限制转 round_start_winner；无数值职业强化列入未建模；简单胜利规则无缺口。"""
     mod = load_mod()
@@ -461,6 +522,7 @@ def main():
     test_name_map_prefers_non_enemy_and_opening_super_flag()
     test_calibrate_existing_stage_and_validation()
     test_battle_log_enemy_build_inference()
+    test_lethal_damage_infers_attack_lower_bound_and_opening()
     test_log_only_enemy_pose_when_enemy_team_missing()
     test_enemy_life_alignment_accounts_battle_start()
     test_challenge_normalizes_fr_list_rounds()

@@ -190,6 +190,11 @@ def test_prepare_helpers_and_gates():
             {"owner": "x", "contract": "c"},
         ]}
         assert mod.valid_summon_pairs(info, ["o", "a"], models) == [{"owner": "o", "contract": "c"}]
+        info_pack = {"available": True, "pairs": [{"owner": "o", "contract": "c"}],
+                     "pack_sids": ["o"]}
+        assert mod.valid_summon_pairs(info_pack, ["o", "a"], models) == []
+        info_all_pack = dict(info_pack, pack_sids=["o", "c"])
+        assert mod.valid_summon_pairs(info_all_pack, ["o", "a"], models) == [{"owner": "o", "contract": "c"}]
 
         oc = mod.load_owned_contracts_module()
         idx = os.path.join(td, "index.json")
@@ -206,6 +211,7 @@ def test_prepare_helpers_and_gates():
         assert loaded["available"] is True and loaded["contract_to_owner"] == {"101": "100"}
         assert loaded["pairs"][0]["owner"] == "100" and loaded["pairs"][0]["contract"] == "101"
         assert loaded["pet_by_sid"]["101"]["id"] == 2
+        assert loaded["pack_sids"] == ["100", "101"], loaded["pack_sids"]
 
         state_path = os.path.join(td, "state.json")
         out_path = os.path.join(td, "out.json")

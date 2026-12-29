@@ -96,3 +96,5 @@
 - 账号未包装接口规则调整：遇到未包装接口时不再停下等待单独改进命令，改为自行判断并补齐必需的最小标准包装（脚本、测试、索引、文档），`make check` 后推送再继续原账号操作命令。
 
 工程与测试、工程与文档明细见 [unreleased-engineering.md](unreleased-engineering.md)。
+
+- 模拟校准与门禁收紧：`sim/engine.py` 契约兽生命只按显式 `lifeMult`/`life_mult` 生效，支持 `enemy_panel_mult` 与 `enemy_panel.min_pa/min_ma` 攻击下界；`scripts/aoqi-newbietraining-fallback.py` 将敌方击杀己方的致死伤害反推为 `min_pa/min_ma` 并记录 `lowerBound`；新增 `sim/log_events.py` 解析 `orrt=2`/`si=None` 进场前变身与未知事件，`replay_gate.py` 输出 `openingActions` 并阻断缺口，`derive_lineup_from_log()` 优先按拥有清单实例 id 映射规范 sid；`sim/confirm.py` 支持 `--replay-file`，对 `calibratedFrom` 校准关卡强制回放 `ok=true` 且来源一致，新增 `model_gaps`、`enemy_attack_sensitivity`（1.5x/2.0x）门禁与 `incomplete_model`/`incomplete_replay`/`sensitivity_risk` 判定；`scripts/aoqi-scan.py` 与 `sim/owned_contracts.py`/`confirm.py` 候选池与配对校验只接受 `bag=pack` 背包精灵并拒绝仓库精灵，`find_owned_file()` 显式候选池不再回退仓库外真实账号缓存；补充离线回归测试与文档索引。

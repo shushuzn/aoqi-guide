@@ -24,6 +24,7 @@ if HERE not in sys.path:
 REPO = os.path.dirname(HERE)
 
 from engine import Battle, load_rules  # noqa: E402
+from log_events import extract_opening_actions, opening_model_gaps  # noqa: E402
 from owned_contracts import find_owned_file, load_owned_contracts  # noqa: E402
 
 
@@ -171,9 +172,11 @@ def extract_main_actions(br: dict) -> list[dict]:
     return actions
 
 
-def build_model_maps(models_dir: str) -> tuple[dict[str, str], dict[str, str]]:
+def _build_model_index(models_dir: str) -> tuple[dict[str, str], dict[str, str], dict[str, list[str]]]:
+    """返回唯一名称映射、race 映射与同名 sid 组；同名组用于按 raceId 排除别名模型。"""
     by_name: dict[str, str] = {}
     by_race: dict[str, str] = {}
+    groups: dict[str, list[str]] = {}
     ambiguous_names: set[str] = set()
     for fn in sorted(os.listdir(models_dir)):
         if not fn.endswith(".json"):
@@ -188,22 +191,73 @@ def build_model_maps(models_dir: str) -> tuple[dict[str, str], dict[str, str]]:
         if race is not None:
             by_race.setdefault(str(race), sid)
         if name:
+            group = groups.setdefault(name, [])
+            if sid not in group:
+                group.append(sid)
             if name in by_name and by_name[name] != sid:
                 ambiguous_names.add(name)
             else:
                 by_name[name] = sid
     for name in ambiguous_names:
         by_name.pop(name, None)
+    return by_name, by_race, groups
+
+
+def build_model_maps(models_dir: str) -> tuple[dict[str, str], dict[str, str]]:
+    by_name, by_race, _ = _build_model_index(models_dir)
     return by_name, by_race
 
 
-def derive_lineup_from_log(br: dict, models_dir: str) -> list[tuple[int, str]]:
-    by_name, _ = build_model_maps(models_dir)
+def _resolve_log_sid(unit: dict, by_name: dict[str, str], by_race: dict[str, str],
+                     groups: dict[str, list[str]], owned_by_id: dict[int, str]) -> tuple[str | None, str]:
+    """解析日志己方单位 sid：优先拥有清单实例 id，其次唯一名称，最后同名组 + raceId。"""
+    try:
+        uid = int(unit.get("id"))
+    except (TypeError, ValueError):
+        uid = None
+    if uid is not None and uid in owned_by_id:
+        return owned_by_id[uid], "owned-id"
+    name = str(unit.get("name") or "")
+    if name in by_name:
+        return by_name[name], "name"
+    race = str(unit.get("raceId")) if unit.get("raceId") is not None else ""
+    if race and race in by_race:
+        sid = by_race[race]
+        # 若 race 映射到别名文件，优先同名组中排除别名后的唯一实体
+        group = groups.get(name) or []
+        non_alias = [x for x in group if x != race]
+        if len(non_alias) == 1:
+            return non_alias[0], "race-non-alias"
+        return sid, "race"
+    group = groups.get(name) or []
+    if len(group) == 1:
+        return group[0], "name-group"
+    non_alias = [x for x in group if x != race]
+    if len(non_alias) == 1:
+        return non_alias[0], "race-non-alias"
+    return None, "unresolved"
+
+
+def derive_lineup_from_log(br: dict, models_dir: str, owned: dict | None = None) -> list[tuple[int, str]]:
+    by_name, by_race, groups = _build_model_index(models_dir)
+    owned_by_id: dict[int, str] = {}
+    if isinstance(owned, dict) and owned.get("available"):
+        for sid, rec in (owned.get("pet_by_sid") or {}).items():
+            if not isinstance(rec, dict):
+                continue
+            try:
+                uid = int(rec.get("id"))
+            except (TypeError, ValueError):
+                continue
+            if uid:
+                owned_by_id[uid] = str(sid)
     lineup: list[tuple[int, str]] = []
     for u in extract_team_obs(br, 0):
-        sid = by_name.get(str(u.get("name") or ""))
+        sid, how = _resolve_log_sid(u, by_name, by_race, groups, owned_by_id)
         if u.get("cell") is None or not sid:
-            raise ValueError(f"无法从日志解析己方精灵：cell={u.get('cell')} name={u.get('name')!r}")
+            raise ValueError(
+                f"无法从日志解析己方精灵：cell={u.get('cell')} id={u.get('id')} "
+                f"raceId={u.get('raceId')} name={u.get('name')!r}")
         lineup.append((int(u["cell"]), sid))
     if not lineup:
         raise ValueError("战斗日志中没有己方队伍")
@@ -324,17 +378,26 @@ def resolve_lineup_contracts(lineup: list[tuple[int, str]], owned: dict | None) 
 
 
 def apply_owned_contracts(stage: dict, contracts: list[dict]) -> dict:
-    """把本阵生效的契约关系写入关卡副本，让引擎给契约兽进场生命 ×1.3。"""
+    """把本阵生效的契约关系写入关卡副本；生命倍率仅保留关卡显式配置，不默认 ×1.3。"""
     st = copy.deepcopy(stage)
     if contracts:
         existing = [x for x in (st.get("own_contracts") or []) if isinstance(x, dict)]
+        explicit_mult = {}
+        for spec in existing:
+            key = (str(spec.get("owner")), str(spec.get("contract")))
+            mult = spec.get("lifeMult", spec.get("life_mult"))
+            if mult is not None:
+                explicit_mult[key] = mult
         merged: list[dict] = []
         seen: set[tuple[str, str]] = set()
         for spec in existing + contracts:
             key = (str(spec.get("owner")), str(spec.get("contract")))
             if key[0] and key[1] and key not in seen:
                 seen.add(key)
-                merged.append({"owner": key[0], "contract": key[1]})
+                row = {"owner": key[0], "contract": key[1]}
+                if key in explicit_mult:
+                    row["lifeMult"] = explicit_mult[key]
+                merged.append(row)
         st["own_contracts"] = merged
     return st
 
@@ -420,9 +483,10 @@ def simulate_seed(stage: dict, lineup, panels, stargods, effects, rules,
     return res, list(battle.action_trace)
 
 
-def load_lineup_file(path: str, stage_id: str, br: dict, models_dir: str) -> list[tuple[int, str]]:
+def load_lineup_file(path: str, stage_id: str, br: dict, models_dir: str,
+                     owned: dict | None = None) -> list[tuple[int, str]]:
     if not path:
-        return derive_lineup_from_log(br, models_dir)
+        return derive_lineup_from_log(br, models_dir, owned=owned)
     doc = load_json(path)
     raw = None
     if isinstance(doc, dict):
@@ -451,12 +515,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="服务端战报回放门禁")
     ap.add_argument("--battle-log", required=True, help="服务端战斗日志 JSON（仓库外）")
     ap.add_argument("--stage-file", required=True, help="校准后的关卡文件（仓库外或 sim/stages）")
-    ap.add_argument("--lineup-file", help="当前布阵 JSON；省略时按日志己方名称解析")
+    ap.add_argument("--lineup-file", help="当前布阵 JSON；省略时按日志己方实例 id/拥有清单解析")
     ap.add_argument("--own-file", help="己方候选池（仅用于检查 sid 是否存在，可不传）")
     ap.add_argument("--panel-file", help="己方实际面板 JSON")
     ap.add_argument("--stargod-file", help="己方星神槽位 JSON")
     ap.add_argument("--effects-file", help="己方非战斗外效果 JSON")
-    ap.add_argument("--owned-file", help="己方拥有清单 aoqi-owned.json（用于识别本阵契约兽进场生命 ×1.3；省略时按 --own-file 同目录自动查找）")
+    ap.add_argument("--owned-file", help="己方拥有清单 aoqi-owned.json（用于解析日志阵容实例 id 与契约兽配对；省略时按 --own-file 同目录自动查找）")
     ap.add_argument("--seeds", default="1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16",
                     help="待搜索/回放验证的 seed 列表")
     ap.add_argument("--max-rounds", type=int, default=30)
@@ -476,17 +540,19 @@ def main(argv=None) -> int:
         stage = load_json(args.stage_file)
         stage_id = str(stage.get("id") or os.path.splitext(os.path.basename(args.stage_file))[0])
         models_dir = os.path.join(HERE, "models")
-        lineup = load_lineup_file(args.lineup_file, stage_id, br, models_dir)
-        own_obs = extract_team_obs(br, 0)
-        enemy_obs = extract_team_obs(br, 1)
-        real_actions = extract_main_actions(br)
-        panels = load_json(args.panel_file) if args.panel_file else {}
-        stargods = load_json(args.stargod_file) if args.stargod_file else {}
-        effects = load_json(args.effects_file) if args.effects_file else {}
-        owned_path = args.owned_file or find_owned_file(args.own_file)
+        owned_path = args.owned_file or (find_owned_file(args.own_file) if args.own_file else None)
         if args.owned_file and not os.path.isfile(args.owned_file):
             raise ValueError(f"找不到拥有清单：{args.owned_file}")
         owned = load_owned_contracts(owned_path) if owned_path else {}
+        lineup = load_lineup_file(args.lineup_file, stage_id, br, models_dir, owned=owned)
+        own_obs = extract_team_obs(br, 0)
+        enemy_obs = extract_team_obs(br, 1)
+        real_actions = extract_main_actions(br)
+        opening = extract_opening_actions(br)
+        opening_gaps = opening_model_gaps(opening, models_dir)
+        panels = load_json(args.panel_file) if args.panel_file else {}
+        stargods = load_json(args.stargod_file) if args.stargod_file else {}
+        effects = load_json(args.effects_file) if args.effects_file else {}
         rules = load_rules()
     except Exception as exc:
         print(f"回放门禁输入错误：{type(exc).__name__}: {exc}", file=sys.stderr)
@@ -522,7 +588,8 @@ def main(argv=None) -> int:
         if outcome_ok and trace_cmp["passed"]:
             matched_seeds.append(seed)
     outcome_ok = bool(matched_seeds)
-    ok = (not vig_mismatch) and (not contract_issues) and (not hp_mismatch) and outcome_ok
+    ok = ((not vig_mismatch) and (not contract_issues) and (not hp_mismatch)
+          and (not opening_gaps) and outcome_ok)
     summary = {
         "schema": "aoqi-replay-gate/1",
         "ok": ok,
@@ -540,6 +607,10 @@ def main(argv=None) -> int:
             },
             "maxHp": {"ok": not hp_mismatch, "mismatches": hp_mismatch,
                       "relTol": float(args.max_hp_rel_tol)},
+            "openingActions": {"ok": not opening_gaps, "available": opening.get("available"),
+                               "actionCount": opening.get("actionCount"),
+                               "transforms": opening.get("transforms") or [],
+                               "gaps": opening_gaps},
             "outcomeReplay": {
                 "ok": outcome_ok, "actualWinner": actual_winner,
                 "matchedSeeds": matched_seeds, "seeds": seed_rows,
@@ -560,6 +631,7 @@ def main(argv=None) -> int:
             "contractIssues": len(contract_issues),
             "activeContracts": active_contracts,
             "maxHpMismatches": len(hp_mismatch),
+            "openingModelGaps": len(opening_gaps),
             "actualWinner": actual_winner, "matchedSeeds": matched_seeds,
             "out": os.path.abspath(out_path) if out_path else None,
         }, ensure_ascii=False, indent=1))

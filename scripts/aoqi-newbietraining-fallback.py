@@ -950,6 +950,17 @@ def calibrate_existing_stage(
                 target[str(sid)] = vig
     if diffs:
         out.setdefault("calibrationDiffs", []).extend(diffs)
+    try:
+        if SIM_DIR not in sys.path:
+            sys.path.insert(0, SIM_DIR)
+        from log_events import extract_opening_actions, opening_model_gaps
+        if isinstance(log_br, dict):
+            opening = extract_opening_actions(log_br)
+            out["opening"] = opening
+            out["model_gaps"] = opening_model_gaps(opening, os.path.join(SIM_DIR, "models"))
+    except Exception as exc:
+        out["opening"] = {"available": False, "error": str(exc)}
+        out["model_gaps"] = [{"kind": "opening_parse_error", "detail": str(exc)}]
     return out, diffs
 
 
@@ -1001,9 +1012,11 @@ def infer_enemy_build_from_battle_log(
     - 物防/魔防：己方攻击敌方时，按引擎伤害公式
       ``raw = max(0, atk - def) * mult + 0.05 * atk`` 反解，取多命中位数；
     - 物攻/魔攻：敌方攻击己方时，按同一公式反解，取多命中位数。
-    反解前按属性克制、暴击 2 倍、格挡 0.5 倍修正；目标被击杀导致的实际伤害截断、
-    免疫、未命中和非正样本不纳入。样本不足或分离不出技能附加效果时不写字段，
-    列入 ``unmodeled``；不猜测星神/星轨/元魂配置，也不按属性率补未观测属性。
+    反解前按属性克制、暴击 2 倍、格挡 0.5 倍修正；目标被击杀导致的实际伤害截断
+    不能作为精确样本，但敌方击杀己方时的伤害可作为攻击力下界写入
+    ``min_pa/min_ma``（引擎取其与模型/面板攻击的较大值）。免疫、未命中和非正样本不纳入。
+    样本不足或分离不出技能附加效果时不写字段，列入 ``unmodeled``；不猜测星神/星轨/
+    元魂配置，也不按属性率补未观测属性。
     """
     if not isinstance(log_br, dict) or not isinstance(log_obs, dict) or not log_obs.get("found"):
         return stage, []
@@ -1069,28 +1082,37 @@ def infer_enemy_build_from_battle_log(
             return None
         return {"use": use, "mult": mult}
 
-    def damage_of(target: dict[str, Any]) -> float:
+    def damage_of(target: dict[str, Any]) -> tuple[float, bool]:
         tn = target.get("tn") if isinstance(target.get("tn"), dict) else {}
         try:
             hp_loss = max(0.0, -float(tn.get("att_hps") or 0.0))
             shield_loss = max(0.0, -float(tn.get("att_shps") or 0.0))
             remain = tn.get("ahp")
-            if remain is not None and float(remain) <= 0.0:
-                return 0.0  # 击杀截断伤害失真，不纳入反推
-            return hp_loss + shield_loss
+            lethal = remain is not None and float(remain) <= 0.0
+            return hp_loss + shield_loss, lethal
         except (TypeError, ValueError):
-            return 0.0
+            return 0.0, False
 
     samples: dict[str, dict[str, list[float]]] = {}
+    lower_samples: dict[str, dict[str, list[float]]] = {}
     outcomes: dict[str, dict[str, dict[str, int]]] = {}
     rejected: dict[str, dict[str, int]] = {}
 
+    def _valid_value(value: float) -> bool:
+        return value > 0.0 and value == value and value not in (float("inf"), float("-inf"))
+
     def add_sample(sid: str, stat: str, value: float, *, adopted_stat: str) -> None:
-        if value <= 0.0 or value != value or value in (float("inf"), float("-inf")):
+        if not _valid_value(value):
             rejected.setdefault(sid, {})[stat] = rejected.setdefault(sid, {}).get(stat, 0) + 1
             return
         samples.setdefault(sid, {}).setdefault(stat, []).append(float(value))
         _ = adopted_stat
+
+    def add_lower_bound(sid: str, stat: str, value: float) -> None:
+        if not _valid_value(value):
+            rejected.setdefault(sid, {})[stat] = rejected.setdefault(sid, {}).get(stat, 0) + 1
+            return
+        lower_samples.setdefault(sid, {}).setdefault(stat, []).append(float(value))
 
     for seg in log_br.get("fr") or []:
         if not isinstance(seg, dict):
@@ -1131,8 +1153,9 @@ def infer_enemy_build_from_battle_log(
                         out_row["crits"] += 1
                     if target.get("isbl"):
                         out_row["blocks"] += 1
-                    dmg = damage_of(target)
-                    if dmg <= 0.0:
+                    dmg, lethal = damage_of(target)
+                    if dmg <= 0.0 or lethal:
+                        # 己方击杀敌方属于伤害截断，不能反推敌方防御
                         continue
                     k = float(elem_mult(attacker["attr"], defender["attr"]))
                     if target.get("iscr"):
@@ -1171,7 +1194,7 @@ def infer_enemy_build_from_battle_log(
                         out_row["crits"] += 1
                     if target.get("isbl"):
                         out_row["blocks"] += 1
-                    dmg = damage_of(target)
+                    dmg, lethal = damage_of(target)
                     if dmg <= 0.0:
                         continue
                     k = float(elem_mult(attacker["attr"], defender["attr"]))
@@ -1186,7 +1209,11 @@ def infer_enemy_build_from_battle_log(
                     stat = "pa" if sk["use"] == "pa" else "ma"
                     # raw = (atk - dfn) * mult + 0.05 * atk
                     implied = (raw + sk["mult"] * dfn) / (sk["mult"] + 0.05)
-                    add_sample(sid, stat, implied, adopted_stat=stat)
+                    if lethal:
+                        # 击杀时日志 att_hps 是至少打出的生命损失，反推值只作攻击力下界
+                        add_lower_bound(sid, stat, implied)
+                    else:
+                        add_sample(sid, stat, implied, adopted_stat=stat)
 
     first_actions = observe_first_actions(log_br)
     obs_by_id = {u.get("teamPetId"): u for u in log_obs.get("units") or []
@@ -1234,6 +1261,30 @@ def infer_enemy_build_from_battle_log(
                 "sid": sid, "field": f"enemy_panel.{stat}", "value": value_int,
                 "sampleCount": len(vals), "source": f"server_br 伤害反推{method}",
             })
+        for stat in ("pa", "ma"):
+            vals = (lower_samples.get(sid) or {}).get(stat) or []
+            if not vals:
+                continue
+            lb = int(round(max(vals)))
+            if lb <= 0:
+                continue
+            key = f"min_{stat}"
+            old_lb = panel.get(key)
+            detail = {
+                "value": lb, "samples": len(vals),
+                "min": int(round(min(vals))), "max": lb,
+                "method": "damage_inversion_lethal_lower_bound",
+                "adopted": True, "lowerBound": True,
+            }
+            fields[key] = detail
+            if old_lb is None or float(old_lb) != float(lb):
+                panel[key] = lb
+                adopted_any = True
+                diffs.append({
+                    "sid": sid, "field": f"enemy_panel.{key}", "value": lb,
+                    "sampleCount": len(vals),
+                    "source": "server_br 致死伤害反推攻击力下界",
+                })
         if "life" in panel:
             fields["life"] = {
                 "value": panel.get("life"), "samples": 1,
@@ -1252,7 +1303,11 @@ def infer_enemy_build_from_battle_log(
                 unmodeled.append("speed: 服务端战报无速度字段，主行动按站位轮转，保留模型基础值")
             elif stat in ("pa", "pd", "ma", "md"):
                 n = len(unit_samples.get(stat) or [])
-                unmodeled.append(f"{stat}: 战斗日志伤害反推有效样本不足（n={n}）")
+                lb = panel.get(f"min_{stat}") if stat in ("pa", "ma") else None
+                if lb is not None:
+                    unmodeled.append(f"{stat}: 仅有致死伤害下界 min_{stat}={lb}，缺少非致死精确样本（n={n}）")
+                else:
+                    unmodeled.append(f"{stat}: 战斗日志伤害反推有效样本不足（n={n}）")
             else:
                 unmodeled.append(f"{stat}: 未观测到可反推数据，保留模型基础值")
         out_row = outcomes.get(sid) or {}
@@ -1405,6 +1460,8 @@ def align_enemy_panel_life_with_battle_start(
                 "before": old, "after": cur,
                 "source": "server_br.or.team[1] maxHp 经引擎 battle_start 线性反推前面板",
             })
+    if diffs:
+        out.setdefault("calibrationDiffs", []).extend(diffs)
     if diffs:
         out.setdefault("calibrationDiffs", []).extend(diffs)
     return out, diffs

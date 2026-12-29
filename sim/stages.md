@@ -15,6 +15,10 @@
 - `enemy`：敌阵的格位（0–8 = 上左→下右，`row = cell // 3`，`col = cell % 3`）。
 - `enemy_panel` / `own_panel`：截图 / 归一后的面板覆盖（见下）。
 - `own_panel_mult`：`{sid: {stat: 倍率}}` 关卡专属己方面板倍率，在 `own_panel` 覆盖后、`battle_start` 团队光环前生效；只写仓库外关卡草稿，不改模型。
+- `enemy_panel_mult`：`{sid: {stat: 倍率}}` 敌方外推属性倍率，在 `enemy_panel` 覆盖后生效；`confirm.py` 用它对敌方双攻做 1.5x / 2.0x 敏感性复测，`enemy_panel.min_pa/min_ma` 下界同样按该倍率缩放。
+- `own_contracts`：`[{owner, contract}]`；契约兽进场生命只在条目显式提供 `lifeMult`/`life_mult` 时按该倍率放大，缺省不放大。
+- `opening` / `model_gaps`：校准脚本从服务端日志 `orrt=2`（`si=None`）进场前动作解析出的变身与未知事件；变身目标 race 无模型或开局动作未建模时 `replay_gate.py` 返回不一致、`confirm.py` 列入 `model_gaps` 并阻断 `confirmed`。
+- `calibratedFrom`：校准关卡来源（含 `fightFile`）；带该字段的关卡运行 `confirm.py` 必须同时传 `--replay-file`，且回放结果 `ok=true` 与来源战报一致才可能 `confirmed`。
 - `own_pool`：可供选择的候选；`own_default`：截图里的阵。
 - `own_flags` / `enemy_flags`：开局前赋予指定 sid 精灵的初始 flag（列表或 `{flag: 层数}`），用于表示进场前已确定的赋能/形态等状态；`own_initial_vigour` / `enemy_initial_vigour`：`{sid: vigour}`
   服务端日志观测的进场实际气势（优先于星神开局加成）；`rule.turn_mode`：默认 `all`（服务端 `csn` 为大回合编号、`pr` 为跨大回合累计主行动序号，回退校准按默认 all 大回合模拟，不再按 `pr` 推断 cycle）；
@@ -47,8 +51,9 @@
 - **心象触发**：累计满 `3` 点消耗 3 点，令敌方各横排首位（每行最左格）获得 `100%` 生命上限灵盾，并令敌方随机 1 只获得[连携]与[回气储备]；随机目标的确定性代理为存活敌方中双攻最高者（同值取 cell 小者）。
 - **回合上限**：模式关卡强制在 `3` 大回合后结束（第 4 大回合开始即结束）；存活满 3 大回合或全歼敌阵均判挑战成功（`winner = "A"`）。结果额外返回 `survive_a`（己方存活数，即该场[龙之力]）与 `heart`，连续关卡通关要求累计 `survive_a ≥ 48`。
 - **敌方日志推断与面板口径**：敌方不设 `official_max` 满配假设，也不按官方推荐生成星神/星轨/元魂配置。`enemy_panel` 中已采集字段（生命/速度/攻防等）直接生效且不重复叠；回退脚本从服务端战斗日志的敌方 `maxHp` 反推生命前面板值，并按引擎伤害公式
-  `raw = max(0, atk - def) * mult + 0.05 * atk`（反推前修正属性克制、暴击 2 倍、格挡 0.5 倍，排除击杀截断/免疫/未命中/非正样本）对同一敌方单位的多条有效命中取中位数，反解 `pa/pd/ma/md` 写入 `enemy_panel`；
-  样本不足（少于 3 条且不满足 2 条相近）不写字段。反推方法与样本数写入关卡 `enemy_inference`，`solve.py` / `confirm.py` 的 `enemy_build` 审计列出采用字段、来源与 `unmodeled` 缺口（速度、概率属性、无样本攻防等）；概率属性只记录日志命中/暴击/格挡/
+  `raw = max(0, atk - def) * mult + 0.05 * atk`（反推前修正属性克制、暴击 2 倍、格挡 0.5 倍，排除免疫/未命中/非正样本）对同一敌方单位的多条非致死有效命中取中位数，反解 `pa/pd/ma/md` 写入 `enemy_panel`；
+  敌方击杀己方的致死伤害属于截断样本，不用于精确反推，仅反解攻击力下界写入 `enemy_panel.min_pa/min_ma`（`enemy_inference` 记录 `method=damage_inversion_lethal_lower_bound`、`lowerBound=true`，引擎将其与模型/面板攻击取较大值）；
+  样本不足（少于 3 条且不满足 2 条相近）不写精确字段。反推方法与样本数写入关卡 `enemy_inference`，`solve.py` / `confirm.py` 的 `enemy_build` 审计列出采用字段、`lower_bounds`、来源与 `unmodeled` 缺口（速度、概率属性、无样本攻防等）；概率属性只记录日志命中/暴击/格挡/
     未命中计数供审计，不换算为养成概率，也不补属性率。
 - **配置约定**：精英双攻/双防按规则用 `enemy_panel` 覆盖；精英生命采用游戏内面板显示原值，不做事后缩放假设；`标记` 单位先按敌方职业（通灵师/召唤师/幻元师/带转化技者）配置，实际角标以游戏内为准；各敌方模型仍保留各自 `notes` 里的未建模项。`stages/wanhua*.json` 只存关卡敌阵/规则/面板，
   不存我方具体布阵或通关结论。
@@ -58,6 +63,8 @@
 - 完整命令、搜索开关（星神槽位/星轨闪耀/联合搜索/多 seed/契约配对）与本地确认门禁见 [模拟器与挑战参考](../skills/aoqi-guide/references/simulation-and-challenge.md)，逐脚本参数见
   [脚本索引](../skills/aoqi-guide/references/scripts-index.md)。
 - 候选池来自 `--own/--own-file` 或关卡 `own_pool`，未建模 sid 由 `validate_pool` 拒绝；求解结果 `no_solution_found` 表示当前模型/候选池/搜索下未找到，不等于证明无解。
-- `confirm.py` 退出码：`0` 全部关卡确认通过、`3` 仍有精灵使用模型面板的暂定结果、`2` 未过关或未达存活门槛、`1` 输入/校验错误；开战前只接受 `0`。
+- `confirm.py` 退出码：`0` 全部关卡确认通过、`3` 通过模拟但仍有面板缺口/规则缺口/模型缺口/回放未通过/攻击敏感性不过的暂定结果、`2` 未过关或未达存活门槛、`1` 输入/校验错误；开战前只接受 `0`。
+  汇总输出含 `model_gaps`、`replay_ok`/`replay_issues`、`enemy_attack_sensitivity`（逐关 1.5x / 2.0x 敌方双攻复测）与 `sensitivity_safe`；`verdict` 可为 `confirmed`、`incomplete_rule_model`、`incomplete_model`、`incomplete_replay`、`sensitivity_risk`、`provisional`、`failed`。
+  候选池只接受 `bag=pack` 的背包精灵（排除契约兽）；仓库精灵需先在游戏内取回背包并重新扫描候选池。
 - 防重复计算：`--panel-file` 实际六维是唯一属性来源；面板外只接入星神开局气势/概率属性、星轨与元魂概率属性及已激活元魂专属增减伤，未接入项写入审计。
 - 挑战候选排行与战报日志字段见 `scripts-index.md` 中 `aoqi-challenge-candidates.py`、`aoqi-challenge.py`。
