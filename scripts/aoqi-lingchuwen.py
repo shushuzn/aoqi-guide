@@ -78,6 +78,15 @@ def load_write_utils():
     return mod
 
 
+def affix_info(affix_id):
+    """读取 sim/affix.py 的百变阵加成摘要。"""
+    path = os.path.join(REPO, "sim", "affix.py")
+    spec = importlib.util.spec_from_file_location("aoqi_affix_lcw", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.affix_info(affix_id)
+
+
 def load_api_module():
     path = os.path.join(HERE, "aoqi-api.py")
     spec = importlib.util.spec_from_file_location("aoqi_api_lcw", path)
@@ -535,6 +544,11 @@ def build_solve_command(args, *, stage_file: str | None, stage_name: str,
     policy = str(getattr(args, "policy", "") or "")
     if policy:
         cmd += ["--policy", policy]
+    affix = getattr(args, "affix", None)
+    if affix is not None:
+        cmd += ["--affix", str(int(affix))]
+    else:
+        cmd += ["--affix-search"]
     if stage_file:
         cmd += ["--stage-file", stage_file]
     else:
@@ -549,7 +563,8 @@ def build_solve_command(args, *, stage_file: str | None, stage_name: str,
 def build_confirm_command(args, *, stage_file: str | None, stage_name: str,
                           profile_flags: list[str], battle_seeds: list[int],
                           stage_slots: int, out_path: str,
-                          chosen_pair: dict[str, Any] | None):
+                          chosen_pair: dict[str, Any] | None,
+                          affix: int | None = None):
     """构造 confirm.py 子进程命令与流式进度前缀。"""
     cmd = [
         sys.executable, os.path.join(REPO, "sim", "confirm.py"),
@@ -581,6 +596,8 @@ def build_confirm_command(args, *, stage_file: str | None, stage_name: str,
     policy = str(getattr(args, "policy", "") or "")
     if policy:
         cmd += ["--policy", policy]
+    if affix is not None:
+        cmd += ["--affix", str(int(affix))]
     if chosen_pair:
         cmd += ["--slots", str(stage_slots),
                 "--summon-pair", f"{chosen_pair['owner']}:{chosen_pair['contract']}"]
@@ -803,9 +820,15 @@ def solve_payload_cacheable(payload: dict[str, Any]) -> bool:
     top_sw = payload.get("seed_sweep") if isinstance(payload.get("seed_sweep"), dict) else {}
     if top_sw.get("incomplete"):
         return False
+    affix_search = payload.get("affixSearch") if isinstance(payload.get("affixSearch"), dict) else {}
+    if affix_search.get("incomplete"):
+        return False
     for r in payload.get("results") or []:
         sw = (r or {}).get("seed_sweep") if isinstance((r or {}).get("seed_sweep"), dict) else {}
         if sw.get("incomplete"):
+            return False
+        r_affix = (r or {}).get("affix_search") if isinstance((r or {}).get("affix_search"), dict) else {}
+        if r_affix.get("incomplete"):
             return False
     return True
 
@@ -832,6 +855,7 @@ def build_prepare_confirm_summary(payload: dict[str, Any], confirm_out: str) -> 
         "confirmed": bool(payload.get("confirmed")),
         "verdict": payload.get("verdict"),
         "policy": payload.get("policy"),
+        "ownAffix": payload.get("ownAffix"),
         "threshold": payload.get("threshold"),
         "threshold_source": payload.get("threshold_source"),
         "panels_complete": payload.get("panels_complete"),
@@ -869,6 +893,8 @@ def prepare_solve_cache_key(args, stage_obj: dict, profile: dict, pair: dict | N
         "battleSeeds": parse_prepare_battle_seeds(args),
         "seedTopK": int(getattr(args, "seed_top_k", 1) or 1),
         "policy": str(getattr(args, "policy", "") or ""),
+        "affix": (int(args.affix) if getattr(args, "affix", None) is not None else "auto"),
+        "affixSearch": getattr(args, "affix", None) is None,
         "summonPair": (f"{pair['owner']}:{pair['contract']}" if pair else None),
         "solveLimits": {
             "maxEvals": int(getattr(args, "solve_max_evals", 0) or 0),
@@ -1171,12 +1197,19 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         first = results[0] if results else {}
         seed_sweep = first.get("seed_sweep") if isinstance(first.get("seed_sweep"), dict) else {}
         aggregate = seed_sweep.get("aggregate") if isinstance(seed_sweep.get("aggregate"), dict) else {}
+        affix_obj = first.get("ownAffix") if isinstance(first.get("ownAffix"), dict) else None
+        affix_id = first.get("affix") if first.get("affix") is not None else getattr(args, "affix", None)
+        if affix_obj is None and affix_id is not None:
+            affix_obj = affix_info(affix_id)
         entry.update({
             "solutionFound": bool(payload.get("solution_found")),
             "verdict": payload.get("verdict"),
             "verdictNote": payload.get("verdict_note"),
             "lineup": first.get("state") or [],
             "res": first.get("res"),
+            "affix": (int(affix_id) if affix_id is not None else 0),
+            "ownAffix": affix_obj,
+            "affixSearch": payload.get("affixSearch") or first.get("affix_search"),
             "poolSize": len(payload.get("pool") or []),
             "slots": payload.get("slots"),
             "summonPair": payload.get("summon_pair"),
@@ -1212,6 +1245,9 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     comparison = [{
         "mode": c.get("mode"),
         "summonPair": c.get("summonPair"),
+        "affix": c.get("affix"),
+        "ownAffix": c.get("ownAffix"),
+        "affixSearch": c.get("affixSearch"),
         "solutionFound": c.get("solutionFound"),
         "verdict": c.get("verdict"),
         "lineup": c.get("lineup"),
@@ -1235,6 +1271,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "guard": guard,
         "attemptPolicy": policy,
         "policy": str(getattr(args, "policy", "") or ""),
+        "ownAffix": None,
         "validSummonPairs": [{"owner": p["owner"], "contract": p["contract"],
                               "ownerName": p.get("ownerName"), "contractName": p.get("contractName"),
                               "ownerPower": p.get("ownerPower"), "contractPower": p.get("contractPower")}
@@ -1288,10 +1325,20 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         prepare["failureCode"] = failure_code
         prepare["retryable"] = failure_code == "incomplete_seed_sweep"
         raise RuntimeError(failure_message)
+    chosen_affix = chosen.get("affix")
+    if chosen_affix is None:
+        chosen_affix = int(args.affix) if getattr(args, "affix", None) is not None else 0
+    chosen_affix = int(chosen_affix)
+    chosen_own_affix = chosen.get("ownAffix") if isinstance(chosen.get("ownAffix"), dict) else affix_info(chosen_affix)
+    prepare["affix"] = chosen_affix
+    prepare["ownAffix"] = chosen_own_affix
+    prepare["affixSearch"] = chosen.get("affixSearch")
     prepare["chosen"] = {
         "mode": chosen.get("mode"),
         "summonPair": chosen.get("summonPair"),
         "lineup": chosen.get("lineup"),
+        "affix": chosen_affix,
+        "ownAffix": chosen_own_affix,
         "res": comparison[candidates.index(chosen)]["res"] if chosen in candidates else None,
     }
     if stage_task_pairs:
@@ -1319,7 +1366,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         args, stage_file=stage_file if args.stage_file else None,
         stage_name=stage_name, profile_flags=profile_flags,
         battle_seeds=battle_seeds, stage_slots=stage_slots,
-        out_path=confirm_out, chosen_pair=chosen.get("summonPair"))
+        out_path=confirm_out, chosen_pair=chosen.get("summonPair"),
+        affix=chosen_affix)
     confirm_timeout = max(int(args.solve_timeout),
                           int(getattr(args, "confirm_time_limit", 0) or 0) + 30)
     payload = _run_json_command(confirm_cmd, confirm_out, confirm_timeout,
@@ -1390,9 +1438,10 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     ps_q = shlex.quote(formation["ps"])
     set_formation_out = os.path.join(DEFAULT_ARTIFACT_DIR, "aoqi-set-formation.json")
     fight_out = os.path.join(DEFAULT_ARTIFACT_DIR, "aoqi-lingchuwen-fight.json")
+    affix_q = str(chosen_affix)
     prepare["nextSteps"] = {
-        "setFormationPreview": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --out {shlex.quote(set_formation_out)}",
-        "setFormationApply": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --apply --user-said '<用户原话>' --out {shlex.quote(set_formation_out)}",
+        "setFormationPreview": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --affix {affix_q} --out {shlex.quote(set_formation_out)}",
+        "setFormationApply": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --affix {affix_q} --apply --user-said '<用户原话>' --out {shlex.quote(set_formation_out)}",
         "fightPreview": f"python3 scripts/aoqi-lingchuwen.py --op fight --stage {stage} --out {shlex.quote(fight_out)}",
         "fightApply": f"python3 scripts/aoqi-lingchuwen.py --op fight --stage {stage} --apply --user-said '<用户原话>' --out {shlex.quote(fight_out)}",
     }
@@ -1402,6 +1451,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "mode": chosen.get("mode"),
         "confirmed": True,
         "ps": formation["ps"],
+        "affix": chosen_affix,
+        "ownAffix": chosen_own_affix,
         "comparisonSummary": prepare["comparisonSummary"],
         "simProfileStale": profile["stale"],
         "simProfileWarnings": profile["warnings"],
@@ -1663,6 +1714,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="透传 confirm.py --progress-every，并实时转发确认进度到 stderr（0 关闭）")
     ap.add_argument("--policy", default="column", choices=["kill", "threat", "soul", "random", "column"],
                     help="求解与确认共用的目标选择策略（默认 column，与确认服务端日志口径一致）")
+    ap.add_argument("--affix", type=int, default=None, choices=list(range(10)),
+                    help="百变阵加成 id：0=无，1..9 固定；省略时求解比较 1..9 自动选择并传给确认")
     ap.add_argument("--cache-dir", default="", help="prepare 求解缓存目录（默认 panel-file 同目录 aoqi-lingchuwen-solve-cache，必须仓库外）")
     ap.add_argument("--no-solve-cache", action="store_true", help="prepare 不使用求解缓存（强制重算）")
     ap.add_argument("--refresh-missing-panels", action="store_true", help="prepare 在求解前按缺失候选池 sid 定点刷新实际面板（需已登录浏览器）")
@@ -1871,8 +1924,10 @@ def main(argv: list[str] | None = None) -> int:
         elif result.get("ok"):
             prep = result.get("prepare") or {}
             summary = result.get("summary") or {}
+            affix = summary.get("ownAffix") or {}
             print(f"全民挑战·温 第 {summary.get('stage')} 阵本地预检：确认 confirmed，"
-                  f"方案 {summary.get('mode')}，阵型串 {summary.get('ps')}")
+                  f"方案 {summary.get('mode')}，阵型串 {summary.get('ps')}，"
+                  f"百变阵加成 {affix.get('id', 0)}({affix.get('desc', '')})")
             if prep.get("comparisonSummary"):
                 cs = prep["comparisonSummary"]
                 print(f"配对比较：普通阵 {'可行' if cs.get('baselineFound') else '未找到'}，"

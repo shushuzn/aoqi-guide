@@ -694,6 +694,7 @@ def test_build_solve_and_confirm_commands():
         assert cmd[cmd.index("--max-rounds") + 1] == "4"
         assert "--prune-assumption-uses" in cmd and "--quiet" in cmd
         assert cmd[cmd.index("--policy") + 1] == "kill", cmd
+        assert "--affix-search" in cmd and "--affix" not in cmd, cmd
         assert prefix == "[solve:stagepair1] ", prefix
         explicit_pair = {"owner": "319497", "contract": "319314"}
         cmd2, _ = mod.build_solve_command(
@@ -723,7 +724,66 @@ def test_build_solve_and_confirm_commands():
             battle_seeds=[1], stage_slots=6, out_path=confirm_out, chosen_pair=None)
         assert ccmd2[ccmd2.index("--stages") + 1] == "2", ccmd2
         assert "--slots" not in ccmd2 and "--summon-pair" not in ccmd2, ccmd2
+        args.affix = 4
+        acmd, _ = mod.build_solve_command(
+            args, stage_file=None, stage_name="2", profile_flags=[],
+            battle_seeds=[1], seed_top_k=1, stage_slots=6, out_path=out_path,
+            tag="pair1", pair=explicit_pair)
+        assert acmd[acmd.index("--affix") + 1] == "4" and "--affix-search" not in acmd, acmd
+        ccmd3, _ = mod.build_confirm_command(
+            args, stage_file=None, stage_name="2", profile_flags=[],
+            battle_seeds=[1], stage_slots=6, out_path=confirm_out,
+            chosen_pair=None, affix=4)
+        assert ccmd3[ccmd3.index("--affix") + 1] == "4", ccmd3
+    default_args = mod.build_parser().parse_args(["--op", "prepare", "--stage", "2"])
+    assert default_args.policy == "column" and default_args.affix is None, default_args
     print("  ok  prepare solve/confirm 命令构造与参数前缀")
+
+
+def test_prepare_offline_e2e_policy_and_timeout():
+    """prepare 离线端到端：policy 同时传给 solve/confirm，求解子进程超时覆盖 --solve-time-limit。"""
+    with tempfile.TemporaryDirectory() as td:
+        stage = os.path.join(td, "stage.json")
+        own = os.path.join(td, "own.json")
+        panel = os.path.join(td, "panel.json")
+        owned = os.path.join(td, "owned.json")
+        out = os.path.join(td, "out.json")
+        json.dump({"id": "prep-e2e",
+                   "enemy": [{"cell": 4, "sid": "319666"}],
+                   "constraints": {"own_slots": 1, "max_soul_masters": 1},
+                   "rule": {"round_start_winner": {"side": "A", "round": 1}}},
+                  open(stage, "w", encoding="utf-8"))
+        json.dump({"own_pool": ["321299"]}, open(own, "w", encoding="utf-8"))
+        json.dump({"321299": {"life": 10000000, "pa": 10000000, "pd": 10000000,
+                              "ma": 10000000, "md": 10000000, "speed": 9999}},
+                  open(panel, "w", encoding="utf-8"))
+        json.dump({"pets": [{"id": 1, "raceId": 321299, "name": "[灵初]万灵圣冕·究",
+                             "attr": "神无极", "bag": "pack", "power": 1000}]},
+                  open(owned, "w", encoding="utf-8"), ensure_ascii=False)
+        r = run_cli([
+            "--op", "prepare", "--stage", "2", "--stage-file", stage,
+            "--own-file", own, "--panel-file", panel, "--owned-file", owned,
+            "--solve-jobs", "1", "--restarts", "1", "--seed-top-k", "1",
+            "--battle-seeds", "1", "--solve-max-rounds", "3", "--policy", "kill",
+            "--solve-time-limit", "600", "--no-solve-cache", "--out", out,
+        ])
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        data = json.load(open(out, encoding="utf-8"))
+        prep = data.get("prepare") or {}
+        confirm = prep.get("confirm") or {}
+        assert data.get("ok") is True and data.get("blocked") is not True, data
+        assert prep.get("policy") == "kill" and confirm.get("policy") == "kill", (prep.get("policy"), confirm.get("policy"))
+        limits = prep.get("solveLimits") or {}
+        assert limits.get("policy") == "kill" and limits.get("subprocessTimeout") == 630, limits
+        assert confirm.get("confirmed") is True and confirm.get("verdict") == "confirmed", confirm
+        affix = prep.get("ownAffix") or {}
+        assert 1 <= int(affix.get("id") or 0) <= 9, prep.get("ownAffix")
+        assert prep.get("affix") == affix.get("id") and confirm.get("ownAffix") == affix, (prep, confirm)
+        assert data.get("summary", {}).get("ownAffix") == affix, data.get("summary")
+        steps = prep.get("nextSteps") or {}
+        assert f"--affix {affix['id']}" in steps.get("setFormationPreview", ""), steps
+        assert f"--affix {affix['id']}" in steps.get("setFormationApply", ""), steps
+        print("  ok  prepare 离线端到端覆盖 policy 透传、求解超时与百变阵加成选择")
 
 
 def main():

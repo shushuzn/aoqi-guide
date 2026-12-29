@@ -26,6 +26,7 @@
 sim/
 ├── engine.py             # 固定种子概率战斗引擎（伤害/克制/灵盾/通灵/状态/触发/概率掷骰）
 ├── stargod.py            # 星神官方效果表（开局气势/概率属性/属性率）与配置输出
+├── affix.py              # 百变阵加成（阵法属性）0..9 官方描述与效果表
 ├── enemy_build.py        # 敌方日志推断/关卡面板与未建模缺口审计
 ├── data/loadout_max_effects.json # 官方 astrolabeconfig/petbadgeconfig 派生满配表
 ├── data/stargod_effects.json # 官方 stargodconfig.json 派生表（开局气势/概率/属性率）
@@ -44,6 +45,7 @@ sim/
 - `replay_gate.py` 用真实服务端战报检查初始气势、契约复生、进场 `maxHp` 与进场灵盾 `shp`（均 2% 容差，关卡 `own_initial_shield`/`enemy_initial_shield` 在 `battle_start` 后覆盖开局护盾）、进场前动作（`orrt=2` 变身/未知事件转 `openingActions` 缺口）与至少一个 seed 的前 3 个主行动一致，退出码 `0/2/1`；日志阵容优先按拥有清单实例 id 映射规范 sid，避免同名模型歧义。与 `confirm.py` 统一支持 `--panel-file --flags-file --stargod-file --astrolabe-file --yuanhun-file --effects-file --owned-file`，摘要 `profileFiles` 记录档案路径与计数；`checks.contracts.stageIssues` 校验关卡 `own_contracts` 与阵型站位（同时上阵固定在 cell1/cell2）。
 - `confirm.py` 与 `solve.py` 接受关卡固化 `own_contracts`（可选配对：仅召唤师上阵不强制契约兽；契约兽在阵则必须召唤师在 cell1、契约兽在 cell2），并把生效契约配对自动补入校验池与模型检查；模型假设明细输出 `round/side/cell/modelSid/kind/mainTurn/alreadyActedThisRound`。
 - `confirm.py --replay-file <回放结果>`：带 `calibratedFrom` 的校准关卡必须附带回放结果且 `ok=true`、战报来源一致；另做敌方双攻 1.5x/2.0x 敏感性复测，任一档不过或存在 `model_gaps` 均不得 `confirmed`；`confirm.py` 默认与 `replay_gate.py` 统一为 `--policy column`，并强制关卡 `constraints.max_soul_masters` 上阵通灵师数量门禁；`prepare --policy`（默认 `column`）同时传给求解与确认并纳入缓存键。
+- 百变阵加成：`sim/affix.py` 固化官方 0..9 号阵法属性描述与效果，`Battle` 读取 `stage.own_affix` 只作用于己方 A 侧；`solve.py --affix/--affix-search/--affix-top-k` 可固定或比较前 K 个候选的 1..9 号加成，`confirm.py --affix` 透传并回显 `ownAffix`；`prepare --affix` 省略时自动选择并把选中 id 写入 `prepare.ownAffix`、确认命令和下一步 `set-formation --affix` 命令，`aoqi-lingchuwen-loop.py` 同步把该加成传给写阵。
 - 模型可声明 `model_assumptions`（占位倍率/近似项）；`confirm.py` 会汇总上阵模型及其 `transform` 可达目标模型的假设并输出 `model_assumptions`。若占位模型实际出手（`assumption_uses` 非空），自动升级为 `model_gaps`（`model_assumption_exercised`）阻断 `confirmed`，避免静默按占位倍率确认。
 - 契约伴随单位随主人阵亡后不进入普通复活目标（`revive_flat`/`revive_from_src`/`top_hp_dead_ally`/治疗复活选择/挂起复活），避免形成不可选中存活单位；`Battle(stop_on_assumption=True)` 在首次占位假设实际出手后中止该场（`stopped_on_assumption`），供求解剪枝。
 - 候选池仅包含 `bag=pack` 的背包精灵；仓库（`bag=vip`）精灵需先取回背包并重新扫描。

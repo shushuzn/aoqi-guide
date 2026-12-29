@@ -139,6 +139,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 ├── sim/                     # 战斗引擎、逐只精灵模型、关卡、求解器与确认门禁
 │   ├── engine.py
 │   ├── stargod.py
+│   ├── affix.py
 │   ├── enemy_build.py
 │   ├── solve.py
 │   ├── confirm.py

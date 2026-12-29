@@ -40,6 +40,7 @@ import random
 import sys
 import time
 
+from affix import affix_info, normalize_affix_id
 from enemy_build import enemy_build_config
 from engine import Battle, load_json, load_rules, load_stage
 from loadout import (
@@ -1345,6 +1346,12 @@ def main(argv=None):
                     help="契约配对：召唤师模型sid:契约兽模型sid（如 OWNER_SID:CONTRACT_SID）；"
                          "固定 cell1=召唤师、cell2=契约兽，候选池缺契约兽时自动补入")
     ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul", "random", "column"])
+    ap.add_argument("--affix", type=int, default=None, choices=list(range(10)),
+                    help="己方百变阵加成（阵法属性）id：0=无，1..9 见 sim/affix.py")
+    ap.add_argument("--affix-search", action="store_true",
+                    help="布阵求解后对前 --affix-top-k 个候选用 --battle-seed 比较 1..9 号百变阵加成并选最佳")
+    ap.add_argument("--affix-top-k", type=int, default=3,
+                    help="--affix-search 参与比较的候选数（默认 3）")
     ap.add_argument("--restarts", type=int, default=8)
     ap.add_argument("--seed", type=int, default=7, help="搜索起点/扰动随机种子（不影响战斗掷骰）")
     ap.add_argument("--battle-seed", type=int, default=1, help="战斗概率掷骰种子（同种子同布阵可复现）")
@@ -1394,6 +1401,13 @@ def main(argv=None):
         stage = load_json(args.stage_file)
     else:
         stage = load_stage(args.stage)
+    if args.affix is not None:
+        if args.affix_search:
+            raise SystemExit("--affix 与 --affix-search 不能同时使用")
+        stage["own_affix"] = int(args.affix)
+    stage["own_affix"] = normalize_affix_id(stage.get("own_affix"))
+    if args.affix_search and args.affix_top_k <= 0:
+        raise SystemExit("--affix-top-k 必须大于 0")
     if args.threshold is not None:
         if args.threshold < 0:
             raise SystemExit("--threshold 不能为负数")
@@ -1704,12 +1718,41 @@ def main(argv=None):
                     r["res"] = opt["res"]
         results.sort(key=lambda x: search_key(x["res"]), reverse=True)
 
+    # 百变阵加成搜索：对前 K 个候选比较 1..9 号加成，不改变未开启时的旧输出。
+    affix_search_meta = None
+    if args.affix_search and results:
+        results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+        top_n = min(len(results), max(1, int(args.affix_top_k)))
+        affix_incomplete = False
+        for r in results[:top_n]:
+            picked = pick_best_affix(
+                r, rules, stage, enemy, args,
+                stargod_space=stargod_space if "stargod_space" in locals() else None,
+                astrolabe_space=astrolabe_space if "astrolabe_space" in locals() else None)
+            r["calls"] = int(r.get("calls") or 0) + int(picked.get("calls") or 0)
+            audit = {k: picked.get(k) for k in
+                     ("chosen", "chosenDesc", "incomplete", "criterion", "base", "options")}
+            r["affix_search"] = audit
+            if picked.get("chosen") is not None:
+                r["affix"] = int(picked["chosen"])
+            if picked.get("res"):
+                r["res"] = picked["res"]
+            if picked.get("incomplete"):
+                affix_incomplete = True
+        results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+        affix_search_meta = {
+            "enabled": True,
+            "topK": top_n,
+            "incomplete": affix_incomplete,
+            "criterion": "search_key on --battle-seed; ties keep lower affix id",
+        }
+
     # 最终候选多 seed 复评：只对排在前面的方案重跑，按稳健键重新排序
     if battle_seeds:
         sweep_top = max(0, min(int(args.seed_top_k), len(results)))
         candidates = [
             {k: results[idx].get(k) for k in
-             ("state", "stargod_plan", "astrolabe_plan", "attr_override")}
+             ("state", "stargod_plan", "astrolabe_plan", "attr_override", "affix")}
             for idx in range(sweep_top)
         ]
         seed_tasks: list[dict] = []
@@ -1871,10 +1914,16 @@ def main(argv=None):
                 result_own_astrolabe = astrolabe_for_plan(
                     astrolabe_space, ap.get("plan") or {},
                     sids={str(s) for _, s in r["state"]})
+            fixed_affix = stage.get("own_affix") if not args.affix_search else None
+            result_affix = int(r.get("affix") if r.get("affix") is not None
+                               else (fixed_affix or 0))
             out_results.append({
                 "tag": r["tag"],
                 "state": [list(x) for x in r["state"]],
                 "res": r["res"],
+                "affix": result_affix,
+                "ownAffix": affix_info(result_affix),
+                "affix_search": r.get("affix_search"),
                 "star_gods": lineup_stargod_config(r["state"], result_own_stargod),
                 "stargod_search": sg_out,
                 "astrolabe": lineup_astrolabe_config(r["state"], result_own_astrolabe),
@@ -1909,6 +1958,15 @@ def main(argv=None):
                 if summon_pair else None
             ),
             "profile": _profile_meta(args),
+            "ownAffix": affix_info(
+                (stage.get("own_affix") if not args.affix_search
+                 else (results[0].get("affix") if results and results[0].get("affix") is not None else 0))),
+            "affixSearch": affix_search_meta or {
+                "enabled": False,
+                "topK": None,
+                "incomplete": False,
+                "criterion": None,
+            },
             "solution_found": verdict["solution_found"],
             "verdict": verdict["verdict"],
             "verdict_note": verdict["note"],
@@ -2055,9 +2113,14 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
                                stargod_space: dict | None = None,
                                astrolabe_space: dict | None = None,
                                stop_on_assumption: bool = False,
-                               deadline: float | None = None) -> dict:
-    """按结果最终星神/星轨方案与给定 battle seed 重跑一场战斗。"""
+                               deadline: float | None = None,
+                               affix: int | None = None) -> dict:
+    """按结果最终星神/星轨方案、百变阵加成与给定 battle seed 重跑一场战斗。"""
     st = dict(stage)
+    if affix is None:
+        affix = r.get("affix")
+    if affix is not None:
+        st["own_affix"] = normalize_affix_id(affix)
     lineup_sids = {str(s) for _, s in r["state"]}
     if r.get("stargod_plan") and stargod_space:
         plan_sg = [tuple(x) for x in r["stargod_plan"].get("plan") or []]
@@ -2081,6 +2144,59 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
         res["pruned"] = True
         res["prune_reason"] = "model_assumption_used"
     return res
+
+
+def pick_best_affix(r: dict, rules: dict, stage: dict, enemy, args,
+                     stargod_space: dict | None = None,
+                     astrolabe_space: dict | None = None) -> dict:
+    """对单个候选依次模拟 1..9 号百变阵加成，按 search_key 选最佳（平手保留较小 id）。"""
+    guard = _EVAL_GUARD
+    deadline = guard.deadline if guard is not None else None
+    prune = bool(guard is not None and guard.prune_assumption_uses)
+    rows: list[dict] = []
+    best_id: int | None = None
+    best_res: dict | None = None
+    calls = 0
+    incomplete = False
+    for aid in range(1, 10):
+        if guard is not None and not guard.begin():
+            incomplete = True
+            break
+        res = evaluate_result_with_plans(
+            r, args.battle_seed, rules, stage, enemy, policy=args.policy,
+            max_rounds=args.max_rounds, stargod_space=stargod_space,
+            astrolabe_space=astrolabe_space, stop_on_assumption=prune,
+            deadline=deadline, affix=aid)
+        if res.get("deadline_exceeded"):
+            incomplete = True
+            if guard is not None:
+                guard.release("time_limit_exceeded")
+            break
+        if guard is not None:
+            guard.record(res)
+        calls += 1
+        rows.append({
+            "id": aid, "desc": affix_info(aid)["desc"],
+            "winner": res.get("winner"), "score": res.get("score"),
+            "rounds": res.get("rounds"), "damage_dealt_a": res.get("damage_dealt_a"),
+            "a_hp_frac": res.get("a_hp_frac"), "b_hp_frac": res.get("b_hp_frac"),
+        })
+        if best_res is None or search_key(res) > search_key(best_res):
+            best_id, best_res = aid, res
+    base = r.get("res") or {}
+    return {
+        "chosen": best_id,
+        "chosenDesc": affix_info(best_id)["desc"] if best_id is not None else None,
+        "res": best_res,
+        "calls": calls,
+        "incomplete": incomplete or best_id is None,
+        "criterion": "search_key on --battle-seed; ties keep lower affix id",
+        "base": {
+            "winner": base.get("winner"), "score": base.get("score"),
+            "rounds": base.get("rounds"), "damage_dealt_a": base.get("damage_dealt_a"),
+        },
+        "options": rows,
+    }
 
 
 def _skipped_seed_sweep_result(seed: int, reason: str) -> dict:

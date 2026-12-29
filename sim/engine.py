@@ -29,6 +29,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from affix import get_affix
 from stargod import star_god_effects
 
 # ---------------------------------------------------------------------------
@@ -375,6 +376,18 @@ class Battle:
             for fname, fv in flag_add.items():
                 if fv:
                     u.flags[fname] = max(int(u.flags.get(fname, 0)), int(fv))
+        # 百变阵加成（阵法属性）：只作用于己方 A 侧，面板/星神/养成效果之后叠加。
+        affix = get_affix(stage.get("own_affix"))
+        self.own_affix = int(affix["id"])
+        if self.own_affix:
+            for u in self.by_side["A"]:
+                for stat, mult in (affix.get("statMul") or {}).items():
+                    if stat in u.st:
+                        u.st[stat] = float(u.st[stat]) * float(mult)
+                for key, value in (affix.get("chance") or {}).items():
+                    u.chance[key] = round(float(u.chance.get(key, 0.0)) + float(value), 6)
+                for fname, value in (affix.get("flags") or {}).items():
+                    u.flags[fname] = int(u.flags.get(fname, 0)) + int(value)
         # 服务端战斗日志观测到的进场实际气势（优先于星神/flag 近似，按需只在关卡草稿/校准中写入）
         for side, key in (("A", "own_initial_vigour"), ("B", "enemy_initial_vigour")):
             vmap = stage.get(key) if isinstance(stage.get(key), dict) else {}
@@ -417,7 +430,9 @@ class Battle:
                            if u.flags.get("精英", 0) > 0), None)
 
     def _deadline_hit(self) -> bool:
-        """墙钟时限只在回合/主行动边界检查，超时后标记本场中止并交由上层按 skipped 处理。"""
+        """墙钟时限在回合/主行动及出手内部连携/额外出手边界检查，超时后标记中止。"""
+        if self.deadline_exceeded:
+            return True
         if self.deadline is not None and time.time() >= self.deadline:
             self.deadline_exceeded = True
             return True
@@ -2416,7 +2431,7 @@ class Battle:
         return None
 
     def _take_turn(self, u: Unit, main: bool = False) -> None:
-        if not u.alive:
+        if self._deadline_hit() or not u.alive:
             return
         if u.stun > 0:
             u.stun -= 1
@@ -2522,15 +2537,21 @@ class Battle:
             sk["mult"] = 1.0
         n_hits = max(1, int(sk.get("hits", 1)))
         for hit_idx in range(n_hits):
+            if self._deadline_hit():
+                return
             if hit_idx > 0:
                 # 连续出手：每次命中前重新选目标（前一击击杀后转火）
                 targets = self._pick_targets(u, sk)
                 if not targets:
                     break
             for t in targets:
-                if not u.alive:
+                if self._deadline_hit() or not u.alive:
                     break
                 self._hit(u, t, sk, kind)
+                if self.deadline_exceeded:
+                    return
+        if self._deadline_hit():
+            return
         if elite_strike:
             # 规则3：出手后若任一受击精灵血量不足受击前的75% → +2[心象]，否则 +1
             low = any(t.hp < 0.75 * pre_hp.get(t.uid, t.hp) - 1e-6 for t in targets)
@@ -2609,9 +2630,13 @@ class Battle:
         key = f"_extra_used:{self.round}"
         while (u.alive and u.flags.get("extra_actions", 0) > 0
                and u.used.get(key, 0) < cap):
+            if self._deadline_hit():
+                return
             u.used[key] = u.used.get(key, 0) + 1
             u.flags["extra_actions"] -= 1
             self._take_turn(u)
+            if self.deadline_exceeded:
+                return
         if (self.wanhua and u.side == "B" and u.alive and u is not self.elite
                 and u.flags.get("标记", 0) > 0 and self.elite and self.elite.alive
                 and self._wanhua_link_round != self.round):
@@ -2622,15 +2647,21 @@ class Battle:
                 self.elite.used["_links"] = self.elite.used.get("_links", 0) + 1
                 self._log(f"R{self.round} 标记精灵 {u.name} 出手 → 精英 {self.elite.name} 获得[连携]")
         self._run_links(u)
+        if self.deadline_exceeded:
+            return
         if reserved and u.alive and self.link_gained[u.side] < 4:
             self.link_gained[u.side] += 1
             u.used["_links"] = u.used.get("_links", 0) + 1
             self._log(f"R{self.round} {u.name}[{u.side}] [连携储备]获得[连携]（下一次己阵精灵出手后触发）")
         for cu in self.contracts_by_owner.get(u.sid, []):
+            if self._deadline_hit():
+                return
             if cu.alive and not cu.used.get(f"contract_act:{self.round}") and not self._over():
                 cu.used[f"contract_act:{self.round}"] = 1
                 self._log(f"R{self.round} 神使 {cu.name} 随 {u.name} 出手")
                 self._take_turn(cu)
+                if self.deadline_exceeded:
+                    return
 
     def _expire_transform(self, u: Unit) -> None:
         """变身持续 1 次出手：出手结束后还原模型/技能/属性（生命与护盾保持不变）。"""
@@ -2646,9 +2677,11 @@ class Battle:
 
     def _run_links(self, actor: Unit) -> None:
         """[连携]：己阵精灵出手后，立刻出手 1 次。"""
-        if self._link_depth > 20:
+        if self._link_depth > 20 or self._deadline_hit():
             return
         for a in list(self.by_side[actor.side]):
+            if self._deadline_hit():
+                return
             if a is actor or not a.alive:
                 continue
             if a.used.get("_links", 0) > 0:
@@ -2659,7 +2692,7 @@ class Battle:
                     self._take_turn(a)
                 finally:
                     self._link_depth -= 1
-                if self._over():
+                if self._over() or self.deadline_exceeded:
                     return
 
     def _round_start(self) -> None:
@@ -3063,6 +3096,8 @@ class Battle:
             res["model_assumption_uses"] = list(self.assumption_uses)
         if self._stopped_on_assumption:
             res["stopped_on_assumption"] = True
+        if self.own_affix:
+            res["own_affix"] = self.own_affix
         if self.deadline_exceeded:
             res["deadline_exceeded"] = True
             res["aborted"] = True

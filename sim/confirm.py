@@ -41,6 +41,7 @@ import re
 import sys
 import time
 
+from affix import affix_info, normalize_affix_id
 from enemy_build import enemy_build_config
 from engine import STAT_KEYS, Battle, load_json, load_rules, load_stage
 from loadout import (
@@ -901,6 +902,8 @@ def main(argv=None) -> int:
                     help="多 seed 并行进程数（默认 min(4,种子数)，1=顺序）")
     ap.add_argument("--policy", default="column", choices=["kill", "threat", "soul", "random", "column"],
                     help="目标选择策略；column 按服务端日志口径优先同列最前、同列无目标随机")
+    ap.add_argument("--affix", type=int, default=None, choices=list(range(10)),
+                    help="己方百变阵加成（阵法属性）id：0=无，1..9 见 sim/affix.py；覆盖 stage.own_affix")
     ap.add_argument("--max-rounds", type=int, default=30)
     ap.add_argument("--max-evals", type=int, default=None,
                     help="多 stage/seed 确认任务总数上限（超出任务标记 skipped，不当作通过）")
@@ -933,6 +936,10 @@ def main(argv=None) -> int:
     else:
         stage_ids = discover_stages(args.stages)
         stages = {sid: load_stage(sid) for sid in stage_ids}
+    for sid in stage_ids:
+        if args.affix is not None:
+            stages[sid]["own_affix"] = int(args.affix)
+        stages[sid]["own_affix"] = normalize_affix_id(stages[sid].get("own_affix"))
     summon_pair = parse_summon_pair(args.summon_pair)
     if summon_pair:
         for st in stages.values():
@@ -1138,6 +1145,7 @@ def main(argv=None) -> int:
         enemy = [(e["cell"], e["sid"]) for e in stages[sid].get("enemy") or []]
         rows.append({"stage": sid, "cleared": cleared, "survive_a": survive,
                      "alive_a": res.get("alive_a"), "alive_b": res.get("alive_b"),
+                     "ownAffix": affix_info(stages[sid].get("own_affix")),
                      "rounds": res.get("rounds"), "heart": res.get("heart"),
                      "a_hp_frac": res.get("a_hp_frac"), "lineup": [[c, s] for c, s in lineup],
                      "seed_sweep": {
@@ -1283,10 +1291,13 @@ def main(argv=None) -> int:
         verdict = "sensitivity_risk"
     else:
         verdict = "provisional" if clears_threshold else "failed"
+    own_affix_id = (args.affix if args.affix is not None
+                    else (stages[stage_ids[0]].get("own_affix") if len(stage_ids) == 1 else 0))
     summary = {
         "verdict": verdict,
         "confirmed": confirmed,
         "policy": args.policy,
+        "ownAffix": affix_info(own_affix_id),
         "battle_seed": args.battle_seed,
         "battle_seeds": list(battle_seeds),
         "seed_jobs": n_jobs,

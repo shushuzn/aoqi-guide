@@ -1168,6 +1168,13 @@ def test_battle_deadline_and_panel_gap_verdict():
     check("confirm: evaluate 透传 deadline 给 Battle",
           getattr(ev_b, "deadline_exceeded", False) is True
           and ev_res.get("deadline_exceeded") is True, str(ev_res))
+    b_turn = Battle(rules, stage, [(0, "321299")], [(4, "319666")], max_rounds=30)
+    b_turn.deadline_exceeded = True
+    before_hp = [u.hp for u in b_turn.units]
+    b_turn._take_turn(b_turn.by_side["A"][0], main=True)
+    check("engine: _take_turn 入口与内部连携/额外出手遵循 deadline_exceeded 不继续出手",
+          b_turn.action_trace == [] and [u.hp for u in b_turn.units] == before_hp,
+          str((b_turn.action_trace, [u.hp for u in b_turn.units], before_hp)))
     with tempfile.TemporaryDirectory() as td:
         stage_path = os.path.join(td, "stage.json")
         own = os.path.join(td, "own.json")
@@ -1192,9 +1199,78 @@ def test_battle_deadline_and_panel_gap_verdict():
               str((rc, data.get("verdict"), data.get("sensitivity_blockers"))))
 
 
+
+def test_own_affix_model_and_confirm():
+    """百变阵加成 1..9：六维/概率/flag 只作用己方，并可经 confirm --affix 透传与回显。"""
+    import confirm as confirm_mod
+
+    rules = load_rules()
+    base_stage = {
+        "id": "affix-test",
+        "enemy": [{"cell": 4, "sid": "319666"}],
+        "constraints": {"own_slots": 1, "max_soul_masters": 1},
+        "rule": {"round_start_winner": {"side": "A", "round": 1}},
+        "own_panel": {"321299": {"life": 1000, "pa": 100, "pd": 100,
+                                  "ma": 100, "md": 100, "speed": 100}},
+    }
+    own = [(0, "321299")]
+    enemy = [(4, "319666")]
+    b0 = Battle(rules, base_stage, own, enemy, max_rounds=1)
+    a0 = b0.by_side["A"][0]
+    check("affix: 默认 0 不改六维与概率",
+          a0.st["pa"] == 100 and a0.st["pd"] == 100 and not a0.chance, str((a0.st, a0.chance)))
+    mul_cases = [(1, {"pa": 105.0}), (2, {"ma": 105.0}),
+                 (3, {"pd": 110.0, "md": 110.0})]
+    for aid, expected in mul_cases:
+        b = Battle(rules, {**base_stage, "own_affix": aid}, own, enemy, max_rounds=1)
+        a = b.by_side["A"][0]
+        ok = all(abs(a.st[k] - v) < 1e-6 for k, v in expected.items())
+        check(f"affix: {aid} 号乘法加成应用于己方 {expected}", ok, str((aid, a.st)))
+    chance_cases = [(4, "crit_rate", 0.15, None, None),
+                    (5, "anti_crit_rate", 0.20, None, None),
+                    (6, "hit_rate", 0.20, "抵抗之力", 20),
+                    (7, "dodge_rate", 0.20, "强化之力", 50),
+                    (8, "pierce_rate", 0.20, None, None),
+                    (9, "block_rate", 0.20, None, None)]
+    for aid, key, val, flag, fval in chance_cases:
+        b = Battle(rules, {**base_stage, "own_affix": aid}, own, enemy, max_rounds=1)
+        a = b.by_side["A"][0]
+        ok = abs(float(a.chance.get(key, 0.0)) - val) < 1e-9
+        if flag:
+            ok = ok and int(a.flags.get(flag, 0)) == fval
+        check(f"affix: {aid} 号概率属性 {key}={val}" + (f" 且 {flag}+{fval}" if flag else ""),
+              ok, str((aid, a.chance, a.flags)))
+    bad = False
+    try:
+        Battle(rules, {**base_stage, "own_affix": 10}, own, enemy, max_rounds=1)
+    except ValueError:
+        bad = True
+    check("affix: 非法 id 被拒绝", bad)
+
+    with tempfile.TemporaryDirectory() as td:
+        stage_path = os.path.join(td, "stage.json")
+        own_path = os.path.join(td, "own.json")
+        panel_path = os.path.join(td, "panel.json")
+        out = os.path.join(td, "out.json")
+        json.dump(base_stage, open(stage_path, "w", encoding="utf-8"))
+        json.dump({"own_pool": ["321299"]}, open(own_path, "w", encoding="utf-8"))
+        json.dump(base_stage["own_panel"], open(panel_path, "w", encoding="utf-8"))
+        rc = confirm_mod.main([
+            "--stage-file", stage_path, "--own-file", own_path,
+            "--panel-file", panel_path, "--lineup", "0:321299",
+            "--affix", "4", "--out", out, "--quiet"])
+        data = json.load(open(out, encoding="utf-8"))
+        check("confirm: --affix 4 透传并回显到摘要与关卡行",
+              rc == 0 and data.get("ownAffix") == {"id": 4, "desc": "暴击率+15%"}
+              and data["stages"][0]["ownAffix"]["id"] == 4,
+              str((rc, data.get("ownAffix"), data.get("stages"))))
+
+
+
 def main() -> int:
     test_confirm_constraints_and_default_policy()
     test_battle_deadline_and_panel_gap_verdict()
+    test_own_affix_model_and_confirm()
     test_lineup_model_assumptions_helper()
     test_wanghua_heart_elite_rules()
     test_summon_pair_validation()

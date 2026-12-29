@@ -100,9 +100,12 @@ def test_apply_failure_calibrate_replay_then_win_until_complete():
                     sf = cmd[cmd.index("--stage-file") + 1]
                     assert sf.endswith("stage-2-calibrated-1.stage.json"), sf
                 ps = "1#2#0#0#0#0#0#0#0" if state["prep"] == 1 else "3#4#0#0#0#0#0#0#0"
-                return {"ok": True, "blocked": False, "summary": {"stage": 2, "mode": "baseline", "ps": ps}}
+                return {"ok": True, "blocked": False,
+                        "summary": {"stage": 2, "mode": "baseline", "ps": ps,
+                                    "affix": 4, "ownAffix": {"id": 4, "desc": "暴击率+15%"}}}
             if kind == "set-formation":
                 assert "--apply" in cmd and cmd[cmd.index("--user-said") + 1] == "继续挑战"
+                assert cmd[cmd.index("--affix") + 1] == "4", cmd
                 return {"ok": True, "applied": True}
             if kind == "fight":
                 state["fight"] += 1
@@ -209,6 +212,7 @@ def test_profile_flags_and_solve_options_passthrough():
             "--solve-max-rounds", "4",
             "--confirm-max-evals", "11", "--confirm-time-limit", "12",
             "--confirm-progress-every", "3", "--policy", "kill",
+            "--affix", "4",
         ])
         flags = mod._profile_flags(args)
         for flag, fn in (("--stargod-file", "stargods.json"), ("--flags-file", "flags.json"),
@@ -236,7 +240,8 @@ def test_profile_flags_and_solve_options_passthrough():
         for flag, val in (("--solve-max-evals", "50"), ("--solve-time-limit", "30"),
                           ("--solve-progress-every", "10"), ("--solve-max-rounds", "4"),
                           ("--confirm-max-evals", "11"), ("--confirm-time-limit", "12"),
-                          ("--confirm-progress-every", "3"), ("--policy", "kill")):
+                          ("--confirm-progress-every", "3"), ("--policy", "kill"),
+                          ("--affix", "4")):
             assert cmd[cmd.index(flag) + 1] == val, (flag, cmd)
         assert "--solve-prune-assumption-uses" in cmd
         assert timeout >= 102, timeout

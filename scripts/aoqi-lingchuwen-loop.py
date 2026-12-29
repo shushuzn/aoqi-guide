@@ -280,6 +280,8 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
             cmd += ["--confirm-progress-every", str(int(args.confirm_progress_every))]
         if getattr(args, "policy", ""):
             cmd += ["--policy", str(args.policy)]
+        if getattr(args, "affix", None) is not None:
+            cmd += ["--affix", str(int(args.affix))]
         if stage_file:
             cmd += ["--stage-file", stage_file]
         if replay_file:
@@ -297,7 +299,7 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
                blocked=bool(payload.get("blocked")), verdict=(payload.get("prepare") or {}).get("confirm", {}).get("verdict"))
         return payload
 
-    def run_set_formation(ps: str, stage: int) -> dict[str, Any]:
+    def run_set_formation(ps: str, stage: int, affix: int | None = None) -> dict[str, Any]:
         out = next_out(f"set-formation-stage{stage}")
         cmd = [
             sys.executable, NEWBIE, "--op", "set-formation", "--ps", ps,
@@ -308,8 +310,9 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
             cmd += ["--hero-skill", str(args.hero_skill)]
         if args.psychics_skill is not None:
             cmd += ["--psychics-skill", str(args.psychics_skill)]
-        if args.affix is not None:
-            cmd += ["--affix", str(args.affix)]
+        chosen_affix = affix if affix is not None else args.affix
+        if chosen_affix is not None:
+            cmd += ["--affix", str(int(chosen_affix))]
         payload = runner(cmd, out, args.command_timeout)
         record("set-formation", bool(not payload.get("__error") and payload.get("ok")), out=out,
                returncode=payload.get("__returncode"), errors=payload.get("errors"))
@@ -398,13 +401,18 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
             ps = str(summary.get("ps") or "")
             if not ps:
                 return finish(2, "prepare-no-formation", "prepare 未返回阵型串 ps")
+            chosen_affix = summary.get("affix")
+            if chosen_affix is None:
+                chosen_affix = args.affix
             if not args.apply:
                 return finish(0, "preview-ready", f"第 {stage} 阵本地确认通过，可写阵 ps={ps}",
                               preview={"stage": stage, "ps": ps, "mode": summary.get("mode"),
+                                       "affix": chosen_affix,
+                                       "ownAffix": summary.get("ownAffix"),
                                        "prepareFile": prep.get("__outPath"),
                                        "nextSteps": (prep.get("prepare") or {}).get("nextSteps")})
             progress(f"第 {stage} 阵本地确认通过（{summary.get('mode')}），写入阵型并挑战")
-            form = run_set_formation(ps, stage)
+            form = run_set_formation(ps, stage, chosen_affix)
             if form.get("__error") or not form.get("ok"):
                 return finish(2, "set-formation-failed",
                               str(form.get("__error") or "；".join(form.get("errors") or []) or "写阵回读失败"))
@@ -512,7 +520,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--wait-ms", type=int, default=15000)
     ap.add_argument("--hero-skill", type=int, default=None, help="写阵时可选更新英雄技 id（省略沿用当前）")
     ap.add_argument("--psychics-skill", type=int, default=None, help="写阵时可选更新通灵/战术技 id（省略沿用当前）")
-    ap.add_argument("--affix", type=int, default=None, help="写阵时可选更新阵法属性 id（省略沿用当前）")
+    ap.add_argument("--affix", type=int, default=None, choices=list(range(10)),
+                    help="百变阵加成 id（省略由 prepare 自动比较 1..9 选择并用于写阵）")
     return ap
 
 
