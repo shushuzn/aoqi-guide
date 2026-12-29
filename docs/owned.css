@@ -258,6 +258,12 @@
   line-height: 18px;
   color: var(--text-3);
 }
+.ow-rec-prereq-summary {
+  margin: -4px 0 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+}
 .ow-rec-topcard {
   border: 1px solid var(--accent-line);
   border-radius: 12px;
@@ -404,11 +410,13 @@
   word-break: break-word;
 }
 .ow-rec-more {
-  padding: 2px 4px;
+  padding: 4px;
   font-size: 12px;
   line-height: 18px;
   color: var(--text-3);
+  text-align: center;
 }
+.ow-rec-more-btn { padding: 4px 10px; font-size: 12px; line-height: 18px; border-radius: 8px; }
 .ow-rec-empty {
   margin: 8px 0 0;
   font-size: 12px;
@@ -417,6 +425,7 @@
 }
 .ow-rec-why { margin-top: 10px; }
 
+.ow-rec-copy-tools { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .ow-rec-copy { flex: none; padding: 4px 10px; font-size: 12px; line-height: 18px; border-radius: 8px; }
 .ow-rec-toolbar {
   display: flex;

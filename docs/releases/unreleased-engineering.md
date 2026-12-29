@@ -18,6 +18,10 @@
 - 挑战推荐四期优化：`docs/data/challenge-pool.json` 升至 `aoqi-challenge-pool/4`，前置链节点抽为顶层共享 `prereqNodes` 字典去重，展开深度上限由 6 提至 16 并输出 `prereqChainTruncated` 截断标记，
   节点补充获取状态（旧时代/已下线/付费商城/获取方式待核对/图鉴未找到）；网页与 CLI 统一拥有统计口径（已拥有总数、图鉴匹配数、未匹配数，职业/属性只统计匹配公开图鉴的精灵），
   CLI 补 `prereqChain`/`firstMissing`/`chainTruncated` 并复用公开图鉴索引匹配；`tests/test_challenge_picker.py`、`tests/test_aoqi_challenge_candidates.py` 覆盖前置链深度/状态/截断与统计口径。
+- 挑战推荐五期优化：`aoqi-challenge-candidates.py` 输出升至 `schema /2`，按公开图鉴拆分多形态候选（旧后缀与同时代近似错字归并）并补规范 `id`/名称/职业/属性/战力/缩略图，按图鉴 id 去重并排除已拥有，与网页候选集合一致；
+  缺职业/属性/战力时理由改标「图鉴未收录」并保持中性分；新增 `prereqSummary` 前置状态分布（已满足/可补/已断/待核对）与 `--prereq-filter` 筛选；
+  网页新增前置筛选、分布摘要、列表显示更多/收起与复制条数选择；`export_challenge_pool.py` 增加候选池 schema/唯一 id/节点引用/状态枚举/截断深度校验；
+  `tests/test_challenge_picker.py`、`tests/test_aoqi_challenge_candidates.py` 补图鉴多形态、缺字段理由、候选池校验与 JS/Python 前置汇总一致测试。
 - 原子写静态护栏全覆盖：`scripts/aoqi-op-guard.py` 任务契约保存、`scripts/aoqi-sim-profile.py` 六份导出 JSON、`scripts/archive_spirits.py` 分桶/索引/缓存 JSON、
   `scripts/export_modeled.py` 的 `modeled-sids.json` 全部改用 `WRITE_UTILS.atomic_write_json`；
   `tests/test_aoqi_write_utils.py` 静态护栏扩展为除写工具外全部脚本禁止 `open(..., 'w'/'a')` 文本直写与 `json.dump(`，并保留本地 JSON 助手和 JS 分类器占位符检查；新增培养写超时/缺 `r`/`$`、取回超时回读、整理 JS 异常回读、

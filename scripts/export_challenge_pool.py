@@ -104,6 +104,62 @@ def find_stages(item: dict[str, Any], stage_targets: dict[str, dict[str, list[st
     return sorted(dict.fromkeys(stages))
 
 
+def validate_challenge_pool(payload: dict[str, Any]) -> dict[str, Any]:
+    """校验公开候选池结构：共享节点引用完整、状态枚举合法、链无重复且截断与深度上限一致。"""
+    if not isinstance(payload, dict) or payload.get("schema") != SCHEMA:
+        raise ValueError(f"challenge-pool schema 必须为 {SCHEMA}")
+    items = payload.get("items")
+    nodes = payload.get("prereqNodes")
+    if not isinstance(items, list) or not items:
+        raise ValueError("challenge-pool.items 必须是非空数组")
+    if not isinstance(nodes, dict):
+        raise ValueError("challenge-pool.prereqNodes 必须是对象")
+    allowed_status = set(CANDIDATES.OBTAIN_STATUS_SUMMARY_LABELS)
+    for key, node in nodes.items():
+        if not isinstance(key, str) or not key:
+            raise ValueError("prereqNodes 存在空键")
+        if not isinstance(node, dict) or not str(node.get("name") or "").strip():
+            raise ValueError(f"前置节点缺少 name：{key}")
+        if node.get("obtainStatus") is not None and node["obtainStatus"] not in allowed_status:
+            raise ValueError(f"前置节点状态非法：{key} -> {node.get('obtainStatus')}")
+        if node.get("acquisitionType") is not None and node["acquisitionType"] not in ACQUISITION_TYPES:
+            raise ValueError(f"前置节点获取方式非法：{key} -> {node.get('acquisitionType')}")
+        if str(key).isdigit() and node.get("raceId") is not None and str(node["raceId"]) != str(key):
+            raise ValueError(f"前置节点键与 raceId 不一致：{key} / {node['raceId']}")
+    seen_ids: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("challenge-pool.items 存在非对象条目")
+        sid = str(item.get("id") or "").strip()
+        name = str(item.get("name") or "").strip()
+        if not sid or not name:
+            raise ValueError("候选条目缺少 id 或 name")
+        if sid in seen_ids:
+            raise ValueError(f"候选 id 重复：{sid}")
+        seen_ids.add(sid)
+        if item.get("acquisitionType") not in ACQUISITION_TYPES:
+            raise ValueError(f"候选获取方式非法：{sid} -> {item.get('acquisitionType')}")
+        if "prereqChainTruncated" in item and item["prereqChainTruncated"] is not True:
+            raise ValueError(f"prereqChainTruncated 只允许为 true：{sid}")
+        chain = item.get("prereqChain")
+        if "prereqChainTruncated" in item and chain is None:
+            raise ValueError(f"prereqChainTruncated 缺少前置链：{sid}")
+        if chain is None:
+            continue
+        if not isinstance(chain, list) or not chain:
+            raise ValueError(f"prereqChain 必须是非空数组：{sid}")
+        if len(chain) > CANDIDATES.MAX_CHAIN_DEPTH:
+            raise ValueError(f"prereqChain 超过深度上限：{sid}")
+        if len(set(chain)) != len(chain):
+            raise ValueError(f"prereqChain 存在重复节点或环：{sid}")
+        for ref in chain:
+            if not isinstance(ref, str) or ref not in nodes:
+                raise ValueError(f"prereqChain 引用了缺失节点：{sid} -> {ref}")
+        if item.get("prereqChainTruncated") is True and len(chain) != CANDIDATES.MAX_CHAIN_DEPTH:
+            raise ValueError(f"prereqChainTruncated 与链深度不一致：{sid}")
+    return payload
+
+
 def build_payload(spirits_dir: str = SPIRITS_DIR, stages_dir: str = STAGES_DIR,
                   modeled_path: str = MODELED_PATH,
                   evo_config_path: str = EVO_CONFIG_PATH) -> dict[str, Any]:
@@ -183,7 +239,7 @@ def build_payload(spirits_dir: str = SPIRITS_DIR, stages_dir: str = STAGES_DIR,
                 item["prereqChainTruncated"] = True
     ordered = [items[sid] for sid in sorted(items, key=lambda x: (int(x) if x.isdigit() else 10**12, x))]
     ordered_nodes = {key: prereq_nodes[key] for key in sorted(prereq_nodes)}
-    return {
+    payload = {
         "schema": SCHEMA,
         "eras": list(ERAS),
         "source": "docs/data/spirits/*.json + sim/stages/*.json + docs/data/modeled-sids.json + docs/data/pet-evo-config.json",
@@ -195,6 +251,7 @@ def build_payload(spirits_dir: str = SPIRITS_DIR, stages_dir: str = STAGES_DIR,
         "prereqNodes": ordered_nodes,
         "items": ordered,
     }
+    return validate_challenge_pool(payload)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -210,7 +267,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    payload = build_payload(args.spirits_dir, args.stages_dir, args.modeled_file, args.evo_config_file)
+    try:
+        payload = build_payload(args.spirits_dir, args.stages_dir, args.modeled_file, args.evo_config_file)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
     if args.check:
         try:
             current = read_json(args.out)

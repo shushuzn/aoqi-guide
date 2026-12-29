@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import importlib.util
 import io
 import json
@@ -96,6 +97,28 @@ def test_export_pool_filters_and_classifies():
         for retired in ("obtain", "release", "acquisitionLabel", "isChallenge", "isDirectClaim",
                         "needsEvolution", "canLocalConfirm"):
             assert all(retired not in item for item in payload["items"]), retired
+
+        # 结构校验：共享节点引用完整、状态枚举合法、链无重复且截断与深度上限一致
+        assert mod.validate_challenge_pool(copy.deepcopy(payload))["schema"] == "aoqi-challenge-pool/4"
+
+        def expect_invalid(mutator, fragment):
+            sample = copy.deepcopy(payload)
+            mutator(sample)
+            try:
+                mod.validate_challenge_pool(sample)
+            except ValueError as exc:
+                assert fragment in str(exc), str(exc)
+            else:
+                raise AssertionError(f"应校验失败：{fragment}")
+
+        def evolution_item(sample):
+            return next(item for item in sample["items"] if item["id"] == "1002")
+
+        expect_invalid(lambda s: evolution_item(s)["prereqChain"].append("no-such-node"), "缺失节点")
+        expect_invalid(lambda s: s["prereqNodes"]["777"].update({"obtainStatus": "broken"}), "状态非法")
+        expect_invalid(lambda s: evolution_item(s)["prereqChain"].append("777"), "重复节点")
+        expect_invalid(lambda s: evolution_item(s).update({"prereqChainTruncated": True}), "链深度不一致")
+        expect_invalid(lambda s: s.update({"schema": "aoqi-challenge-pool/3"}), "schema")
 
         out = os.path.join(td, "out", "challenge-pool.json")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -228,7 +251,10 @@ def test_js_rank_matches_python_scoring_and_filters():
         "core: Rank.coreName('[灵初]无上今绝·无敌'), "
         "matchCore: Rank.matchesQuery({name: '[灵初]无上今绝·无敌'}, '无敌'), "
         "matchToken: Rank.matchesQuery({name: '[灵初]无上今绝·无敌'}, '无上 今绝'), "
-        "stepLabel: Rank.chainStepLabel({obtainStatus: 'old_era', acquisitionType: 'direct_challenge'}) }));\n"
+        "stepLabel: Rank.chainStepLabel({obtainStatus: 'old_era', acquisitionType: 'direct_challenge'}), "
+        "unknown: Rank.scoreCandidate({era: '灵初', power: 0, role: '未知', attr: '未知', entryType: 'activity'}, stats), "
+        "preSummary: Rank.summarizePrereq(ranked), "
+        "preFilterIds: Rank.PREREQ_FILTERS.reduce((o, f) => { o[f] = ranked.filter((c) => Rank.matchesPrereqFilter(c, f)).map((c) => c.id); return o; }, {}) }));\n"
     )
     rank_js = os.path.join(ROOT, "docs", "challenge-rank.js")
 
@@ -251,6 +277,21 @@ def test_js_rank_matches_python_scoring_and_filters():
     assert all_out["labels"]["evolution_challenge"] == "挑战进化"
     assert all_out["core"] == "无敌" and all_out["matchCore"] and all_out["matchToken"]
     assert all_out["stepLabel"] == "旧时代·直接挑战"
+    assert all_out["unknown"]["scores"]["roleGap"] == 30
+    assert all_out["unknown"]["scores"]["attrGap"] == 30 and all_out["unknown"]["scores"]["power"] == 0
+    assert "图鉴未收录职业" in all_out["unknown"]["reasons"]
+    assert "图鉴未收录属性" in all_out["unknown"]["reasons"]
+    assert "图鉴未收录战力" in all_out["unknown"]["reasons"]
+    assert not any("补缺职业" in r or "补缺属性" in r for r in all_out["unknown"]["reasons"])
+    pre_sum = all_out["preSummary"]
+    assert pre_sum["known"] == 2 and pre_sum["missing"] == 2 and pre_sum["unknown"] == 1
+    assert pre_sum["missingByStatus"]["old_era"] == 1 and pre_sum["missingByStatus"]["unknown"] == 1
+    assert pre_sum["categories"]["blocked"] == 1 and pre_sum["categories"]["check"] == 2
+    assert pre_sum["categories"]["none"] == 2 and pre_sum["chainTruncated"] == 1
+    assert all_out["preFilterIds"]["all"] == [c["id"] for c in all_out["ranked"]]
+    assert all_out["preFilterIds"]["blocked"] == ["20"]
+    assert sorted(all_out["preFilterIds"]["check"]) == ["11", "13"]
+    assert all_out["preFilterIds"]["met"] == [] and all_out["preFilterIds"]["actionable"] == []
 
     stats_all = run_js({"eras": ["灵初", "神运"], "excludeIds": ["2"], "types": None},
                        stats_options={"statsScope": "all"})["stats"]
@@ -276,6 +317,11 @@ def test_js_rank_matches_python_scoring_and_filters():
         "roleBestPower": {"神攻": 31000, "神盾": 28000},
         "attrCounts": {"神暗": 1, "神光": 1},
     }
+    py_unknown = candidates_mod.score_candidate(
+        {"era": "灵初", "power": 0, "role": "未知", "attr": "未知", "entryType": "activity"}, py_stats)
+    assert py_unknown["scores"] == all_out["unknown"]["scores"]
+    assert "图鉴未收录职业" in py_unknown["reasons"] and "图鉴未收录属性" in py_unknown["reasons"]
+    assert "图鉴未收录战力" in py_unknown["reasons"]
     expected = []
     for item in items:
         if item["id"] == "2":
@@ -319,6 +365,8 @@ def test_js_rank_matches_python_scoring_and_filters():
     benefits = [c["benefitScore"] for c in by_benefit["ranked"]]
     assert benefits == sorted(benefits, reverse=True)
     assert by_benefit["ranked"][0]["id"] == "20"
+    assert sorted(by_benefit["preFilterIds"]["met"]) == ["11", "20"]
+    assert by_benefit["preFilterIds"]["blocked"] == [] and by_benefit["preFilterIds"]["actionable"] == []
     by_priority = run_js({"eras": ["灵初", "神运"], "excludeIds": ["2"], "types": None,
                           "ownedNames": owned_prereqs, "sortBy": "priority"})
     priorities = [c["priorityScore"] for c in by_priority["ranked"]]
@@ -392,19 +440,25 @@ def test_site_static_constraints():
     owned_js = open(os.path.join(ROOT, "docs", "owned.js"), encoding="utf-8").read()
     assert html.index("./challenge-rank.js") < html.index("./owned.js")
     for dom_id in ("ow-recommend", "ow-rec-filters", "ow-rec-sorts", "ow-rec-local-filter",
-                   "ow-rec-stats-scope", "ow-rec-search", "ow-rec-search-hint", "ow-rec-copy",
+                   "ow-rec-stats-scope", "ow-rec-prereq-filter", "ow-rec-prereq-summary",
+                   "ow-rec-copy-limit", "ow-rec-search", "ow-rec-search-hint", "ow-rec-copy",
                    "ow-rec-summary", "ow-rec-top", "ow-rec-list", "ow-rec-empty"):
         assert f'id="{dom_id}"' in html, dom_id
     assert 'id="ow-rec-local-only"' not in html
     for label in ("全部候选", "仅本地可求解", "已有本地模型", "仅灵初/神运", "全部拥有",
+                  "全部前置", "前置已满足", "前置可补", "前置已断", "前置待核对",
+                  "复制前 3 条", "复制前 5 条", "复制前 10 条", "复制当前全部",
                   'type="search"', "旧时代", "已下线", "付费/商城", "获取方式待核对", "图鉴未找到"):
         assert label in html, label
     assert "./owned.html#ow-recommend" in index_html
     assert "aoqi-challenge-pool/4" in owned_js
     assert "challengeLocalOnly" not in owned_js
     for token in ("challengeLocalFilter", "challengeStatsScope", "challengeSearch",
+                  "challengePrereqFilter", "challengeVisibleLimit", "challengeCopyLimit",
                   "renderPrereqInfo", "./spirits.html#id=", "prereqNodes",
-                  "chainStepLabel", "prereqChainTruncated", "matchedCount"):
+                  "chainStepLabel", "prereqChainTruncated", "matchedCount",
+                  "matchesPrereqFilter", "summarizePrereq", "PREREQ_FILTER_LABELS",
+                  "ow-rec-more-btn", "显示更多"):
         assert token in owned_js, token
 
     pool = json.load(open(os.path.join(ROOT, "docs", "data", "challenge-pool.json"), encoding="utf-8"))

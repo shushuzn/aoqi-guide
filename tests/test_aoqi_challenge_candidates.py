@@ -50,15 +50,24 @@ def make_fixtures():
     ]
     docs_dir = os.path.join(td, "spirits")
     write(os.path.join(docs_dir, "1.json"), {"items": [
-        {"id": 1, "name": "[灵初]已拥有·甲", "era": "灵初", "role": "神盾", "attr": "神灵", "power": 30000},
-        {"id": 2, "name": "[灵初]高分·乙", "era": "灵初", "role": "神盾", "attr": "神暗", "power": 32000},
-        {"id": 3, "name": "[灵初]已建模·丙", "era": "灵初", "role": "元素", "attr": "灵初", "power": 25000},
-        {"id": 33, "name": "[灵初]同名异体·丙", "era": "灵初", "role": "元素", "attr": "灵初", "power": 26000},
-        {"id": 38, "name": "[灵初]直接领取·辛", "era": "灵初", "role": "元素师", "attr": "神光", "power": 24000},
-        {"id": 39, "name": "[灵初]活动进化·壬", "era": "灵初", "role": "元素师", "attr": "神光", "power": 24000},
-        {"id": 40, "name": "[灵初]挑战进化·癸", "era": "灵初", "role": "元素师", "attr": "神光", "power": 24000},
-        {"id": 4, "name": "[神运]旧时代·丁", "era": "神运", "role": "神盾", "attr": "神暗", "power": 40000},
-        {"id": 6, "name": "[星迹]旧时代·己", "era": "星迹", "role": "神攻", "attr": "神暗", "power": 45000},
+        {"id": 1, "name": "[灵初]已拥有·甲", "era": "灵初", "role": "神盾", "attr": "神灵", "power": 30000,
+         "obtain": ["挑战甲获得"]},
+        {"id": 2, "name": "[灵初]高分·乙", "era": "灵初", "role": "神盾", "attr": "神暗", "power": 32000,
+         "obtain": ["挑战乙获得"]},
+        {"id": 3, "name": "[灵初]已建模·丙", "era": "灵初", "role": "元素", "attr": "灵初", "power": 25000,
+         "obtain": ["挑战丙获得"]},
+        {"id": 33, "name": "[灵初]同名异体·丙", "era": "灵初", "role": "元素", "attr": "灵初", "power": 26000,
+         "obtain": ["挑战丙获得"]},
+        {"id": 38, "name": "[灵初]直接领取·辛", "era": "灵初", "role": "元素师", "attr": "神光", "power": 24000,
+         "obtain": ["点亮文字得灵初辛"]},
+        {"id": 39, "name": "[灵初]活动进化·壬", "era": "灵初", "role": "元素师", "attr": "神光", "power": 24000,
+         "obtain": ["活动壬灵初进化获得"]},
+        {"id": 40, "name": "[灵初]挑战进化·癸", "era": "灵初", "role": "元素师", "attr": "神光", "power": 24000,
+         "obtain": ["挑战癸灵初进化获得"]},
+        {"id": 4, "name": "[神运]旧时代·丁", "era": "神运", "role": "神盾", "attr": "神暗", "power": 40000,
+         "obtain": ["挑战丁获得"]},
+        {"id": 6, "name": "[星迹]旧时代·己", "era": "星迹", "role": "神攻", "attr": "神暗", "power": 45000,
+         "obtain": ["挑战己获得"]},
     ]})
     modeled_file = os.path.join(td, "modeled.json")
     write(modeled_file, {"schema": "x", "ids": ["2", "3"]})
@@ -157,7 +166,7 @@ def test_outside_repo_and_cli():
         ])
     assert rc == 0 and os.path.exists(out_path)
     result = json.load(open(out_path, encoding="utf-8"))
-    assert result["schema"] == "aoqi-challenge-candidates/1"
+    assert result["schema"] == "aoqi-challenge-candidates/2"
     assert result["top"][0]["name"] == "[灵初]已建模·丙"
     assert result["candidateCount"] == len(result["candidates"])
     assert result["inputs"]["sortBy"] == "priority"
@@ -250,7 +259,11 @@ def test_prereq_and_stats_scope():
     assert "先获取前置形态：[灵初]前置·子（图鉴未找到）" in challenge_evo["nextActionHint"]
     assert any("前置形态未拥有" in reason for reason in challenge_evo["reasons"])
     assert any("最早缺失形态：[灵初]前置·子" in reason for reason in challenge_evo["reasons"])
-    assert summary["prereqSummary"] == {"known": 2, "met": 1, "missing": 1, "unknown": 0, "chainTruncated": 0}
+    assert summary["prereqSummary"] == {
+        "known": 2, "met": 1, "missing": 1, "unknown": 0, "chainTruncated": 0,
+        "missingByStatus": {"available": 0, "old_era": 0, "offline": 0, "paid": 0, "unknown": 0, "missing": 1},
+        "categories": {"met": 1, "actionable": 0, "blocked": 1, "check": 0, "none": 4},
+    }
     direct = next(c for c in cands if c["name"] == "[灵初]已建模·丙")
     assert direct["prereqChain"] == [] and direct["firstMissing"] is None and direct["chainTruncated"] is False
 
@@ -290,6 +303,10 @@ def test_prereq_and_stats_scope():
     assert no_cfg_evo["nextAction"] != "get_prerequisite"
     assert "前置形态待核对" in no_cfg_evo["nextActionHint"]
     assert no_cfg_summary["prereqSummary"]["unknown"] == 2
+    assert no_cfg_summary["prereqSummary"]["categories"]["check"] == 2
+    assert mod.prereq_category(event_evo) == "met"
+    assert mod.prereq_category(challenge_evo) == "blocked"
+    assert mod.prereq_category(direct) == "none"
 
     # 职业/属性缺口默认只统计灵初/神运；all 统计全部拥有，但战力基准始终取全部拥有最高战力
     state_with_old = {"pets": state["pets"] + [
@@ -342,7 +359,11 @@ def test_prereq_and_stats_scope():
     assert result["ownedSummary"]["statsScope"] == "all"
     assert result["ownedSummary"]["ownedCount"] == 2
     assert result["ownedSummary"]["matchedCount"] == 1 and result["ownedSummary"]["unmatchedCount"] == 1
-    assert result["prereqSummary"] == {"known": 2, "met": 1, "missing": 1, "unknown": 0, "chainTruncated": 0}
+    assert result["prereqSummary"] == {
+        "known": 2, "met": 1, "missing": 1, "unknown": 0, "chainTruncated": 0,
+        "missingByStatus": {"available": 0, "old_era": 0, "offline": 0, "paid": 0, "unknown": 0, "missing": 1},
+        "categories": {"met": 1, "actionable": 0, "blocked": 1, "check": 0, "none": 4},
+    }
     cli_missing = next(c for c in result["candidates"] if c["name"] == "[灵初]挑战进化·癸")
     assert cli_missing["nextAction"] == "get_prerequisite"
     assert cli_missing["prereqMet"] is False
@@ -351,13 +372,107 @@ def test_prereq_and_stats_scope():
     assert cli_missing["chainTruncated"] is False
     assert result["recommendation"]["firstMissing"] is None or isinstance(result["recommendation"]["firstMissing"], dict)
     assert "chainTruncated" in result["recommendation"]
-    print("  ok  进化前置名称+raceId 双匹配、多步链/最早缺失/状态、缺失降权/get_prerequisite、未匹配计数与 statsScope 口径")
+    assert result["inputs"]["prereqFilter"] == "all" and result["inputs"]["prereqFilterLabel"] == "全部前置"
+
+    # --prereq-filter：前置已满足 / 前置已断只保留对应分类并重算汇总
+    out_met = os.path.join(td, "out", "candidates-met.json")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc_met = mod.main([
+            "--state", state_path, "--dict-file", dict_path, "--docs-dir", docs_dir,
+            "--modeled-file", modeled_file, "--stages-dir", stages_dir, "--out", out_met,
+            "--eras", "灵初", "--evo-config-file", evo_path, "--prereq-filter", "met",
+        ])
+    assert rc_met == 0
+    met_result = json.load(open(out_met, encoding="utf-8"))
+    assert [c["name"] for c in met_result["candidates"]] == ["[灵初]活动进化·壬"]
+    assert met_result["inputs"]["prereqFilter"] == "met" and met_result["inputs"]["prereqFilterLabel"] == "前置已满足"
+    assert met_result["prereqSummary"]["categories"] == {"met": 1, "actionable": 0, "blocked": 0, "check": 0, "none": 0}
+    out_blocked = os.path.join(td, "out", "candidates-blocked.json")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc_blocked = mod.main([
+            "--state", state_path, "--dict-file", dict_path, "--docs-dir", docs_dir,
+            "--modeled-file", modeled_file, "--stages-dir", stages_dir, "--out", out_blocked,
+            "--eras", "灵初", "--evo-config-file", evo_path, "--prereq-filter", "blocked",
+        ])
+    assert rc_blocked == 0
+    blocked_result = json.load(open(out_blocked, encoding="utf-8"))
+    assert [c["name"] for c in blocked_result["candidates"]] == ["[灵初]挑战进化·癸"]
+    assert blocked_result["prereqSummary"]["missingByStatus"]["missing"] == 1
+    assert blocked_result["prereqSummary"]["categories"]["blocked"] == 1
+    print("  ok  进化前置名称+raceId 双匹配、多步链/最早缺失/状态、缺失降权/get_prerequisite、前置筛选汇总与 statsScope 口径")
+
+
+def test_catalog_forms_and_unknown_fields():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    state = {"pets": [
+        {"raceId": 9001, "name": "[灵初]已拥有形态·丙（神光）", "power": 30000},
+    ]}
+    dictionary = [
+        {"raceId": 8001, "name": "[灵初]已拥有形态·丙", "birth": "挑战丙获得", "send": "arrow_ownform"},
+        {"raceId": 8002, "name": "[灵初]多形态·壬", "birth": "挑战壬获得", "send": "arrow_duo"},
+        {"raceId": 8003, "name": "[灵初]旧名形态·癸", "birth": "挑战癸获得", "send": "arrow_old"},
+        {"raceId": 8004, "name": "[灵初]旧名形态·癸（旧）", "birth": "挑战癸获得", "send": "arrow_old2"},
+        {"raceId": 8006, "name": "[灵初]涤穹·龙尊", "birth": "挑战龙尊获得", "send": "arrow_typo2"},
+        {"raceId": 8007, "name": "[灵初]无档形态·丑", "birth": "挑战丑获得", "send": "arrow_missing"},
+        {"raceId": 8008, "name": "[灵初]空档形态·寅", "birth": "挑战寅获得", "send": "arrow_empty"},
+        {"raceId": 8009, "name": "[灵初]缺字段·卯", "birth": "挑战卯获得", "send": "arrow_unknown"},
+    ]
+    docs_dir = os.path.join(td, "spirits")
+    write(os.path.join(docs_dir, "1.json"), {"items": [
+        {"id": 61, "name": "[灵初]已拥有形态·丙（神光）", "era": "灵初", "role": "神盾", "attr": "神灵",
+         "power": 32000, "obtain": ["挑战丙获得"]},
+        {"id": 62, "name": "[灵初]已拥有形态·丙（神暗）", "era": "灵初", "role": "神攻", "attr": "神暗",
+         "power": 31000, "obtain": ["挑战丙获得"]},
+        {"id": 70, "name": "[灵初]多形态·壬（神光）", "era": "灵初", "role": "神盾", "attr": "神光",
+         "power": 30000, "obtain": ["挑战壬获得"], "thumb": "thumbs/70.webp"},
+        {"id": 71, "name": "[灵初]多形态·壬（神暗）", "era": "灵初", "role": "神攻", "attr": "神暗",
+         "power": 30000, "obtain": ["挑战壬获得"], "thumb": "thumbs/71.webp"},
+        {"id": 80, "name": "[灵初]旧名形态·癸", "era": "灵初", "role": "神速度", "attr": "神灵",
+         "power": 29000, "obtain": ["挑战癸获得"]},
+        {"id": 95, "name": "[灵初]净穹·龙尊", "era": "灵初", "role": "神攻", "attr": "神光",
+         "power": 30900, "obtain": ["挑战龙尊获得"], "thumb": "thumbs/95.webp"},
+        {"id": 96, "name": "[灵初]空档形态·寅", "era": "灵初", "role": "神盾", "attr": "神暗",
+         "power": 28000, "obtain": None},
+        {"id": 97, "name": "[灵初]缺字段·卯", "era": "灵初", "role": "", "attr": "", "power": 0,
+         "obtain": ["挑战卯获得"]},
+    ]})
+    modeled = os.path.join(td, "modeled.json")
+    write(modeled, {"ids": []})
+    stages = os.path.join(td, "stages")
+    os.makedirs(stages, exist_ok=True)
+    docs = mod.load_docs_details(docs_dir)
+    cands, summary = mod.build_candidates(
+        state, dictionary, docs, set(), mod.load_stage_targets(stages), eras=("灵初",),
+    )
+    by_id = {c["id"]: c for c in cands}
+    assert sorted(by_id) == ["62", "70", "71", "80", "95", "97"], sorted(by_id)
+    assert by_id["62"]["name"] == "[灵初]已拥有形态·丙（神暗）"
+    assert by_id["70"]["name"] == "[灵初]多形态·壬（神光）" and by_id["70"]["thumb"] == "thumbs/70.webp"
+    assert by_id["71"]["name"] == "[灵初]多形态·壬（神暗）"
+    assert sum(1 for c in cands if c["id"] in ("70", "71")) == 2
+    assert by_id["80"]["name"] == "[灵初]旧名形态·癸"
+    assert by_id["95"]["name"] == "[灵初]净穹·龙尊" and by_id["95"]["dictName"] == "[灵初]涤穹·龙尊"
+    unknown = by_id["97"]
+    assert unknown["role"] == "未知" and unknown["attr"] == "未知" and unknown["power"] == 0
+    assert "图鉴未收录职业" in unknown["reasons"] and "图鉴未收录属性" in unknown["reasons"]
+    assert "图鉴未收录战力" in unknown["reasons"]
+    assert not any("补缺职业" in r or "补缺属性" in r for r in unknown["reasons"])
+    assert unknown["scores"]["roleGap"] == 30 and unknown["scores"]["attrGap"] == 30 and unknown["scores"]["power"] == 0
+    assert summary["excluded"]["alreadyOwned"] == 1
+    assert summary["excluded"]["duplicate"] == 1
+    assert summary["excluded"]["notInPublicCatalog"] == 1
+    assert summary["excluded"]["publicCatalogUnavailable"] == 1
+    assert summary["acquisitionSummary"]["direct_challenge"] == len(cands)
+    assert all(c["id"] for c in cands)
+    print("  ok  图鉴多形态拆分、旧后缀/错字归并、图鉴 id 去重与已拥有排除、缺字段理由修正")
 
 
 def main():
     test_filters_and_ranks()
     test_outside_repo_and_cli()
     test_prereq_and_stats_scope()
+    test_catalog_forms_and_unknown_fields()
     print("全部通过 ✓")
 
 

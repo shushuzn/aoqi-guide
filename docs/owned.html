@@ -86,7 +86,15 @@
           <h2 id="ow-rec-title">先挑战哪个？</h2>
           <p class="ow-note">按账号已拥有精灵在本机浏览器计算候选；默认按收益分排序，职业/属性缺口默认只统计灵初/神运已拥有精灵，本地可执行性单独显示，不验证游戏内入口是否仍开放，也不上传任何数据。</p>
         </div>
-        <button class="btn ow-rec-copy" id="ow-rec-copy" type="button">复制推荐给助手</button>
+        <div class="ow-rec-copy-tools">
+          <select id="ow-rec-copy-limit" aria-label="复制推荐条数">
+            <option value="3">复制前 3 条</option>
+            <option value="5">复制前 5 条</option>
+            <option value="10">复制前 10 条</option>
+            <option value="all">复制当前全部</option>
+          </select>
+          <button class="btn ow-rec-copy" id="ow-rec-copy" type="button">复制推荐给助手</button>
+        </div>
       </div>
       <div class="ow-rec-filters" id="ow-rec-filters" role="tablist" aria-label="候选类型"></div>
       <div class="ow-rec-toolbar">
@@ -105,6 +113,15 @@
               <option value="all">全部拥有</option>
             </select>
           </label>
+          <label class="ow-rec-control"><span>前置</span>
+            <select id="ow-rec-prereq-filter" aria-label="前置筛选">
+              <option value="all">全部前置</option>
+              <option value="met">前置已满足</option>
+              <option value="actionable">前置可补</option>
+              <option value="blocked">前置已断</option>
+              <option value="check">前置待核对</option>
+            </select>
+          </label>
         </div>
       </div>
       <div class="ow-rec-search-row">
@@ -112,12 +129,13 @@
         <span class="ow-rec-search-hint" id="ow-rec-search-hint"></span>
       </div>
       <p class="ow-rec-summary" id="ow-rec-summary"></p>
+      <p class="ow-rec-prereq-summary" id="ow-rec-prereq-summary"></p>
       <div id="ow-rec-top"></div>
       <ol class="ow-rec-list" id="ow-rec-list"></ol>
       <p class="ow-rec-empty" id="ow-rec-empty" hidden></p>
       <details class="ow-details ow-rec-why">
         <summary>收益分、综合分和前置怎么算？</summary>
-        <p class="ow-note">收益分 = 35% 时代（灵初 100 / 神运 65）+ 25% 图鉴战力 + 25% 职业缺口 + 15% 属性覆盖；职业/属性缺口默认只统计灵初/神运已拥有精灵（可切换全部拥有），只统计匹配公开图鉴的精灵，摘要分别显示已拥有总数、图鉴匹配数、未匹配数与纳入统计数，战力基准取账号最高战力。综合分 = 75% 收益分 + 25% 本地可执行性（本地关卡已建模 100 / 仅有技能模型 60 / 无模型 15，入口分按 100 计）。默认按收益分排序；挑战进化/活动进化候选会核对官方进化配置并展开多步前置链，标出最早缺失形态及旧时代、已下线、付费/商城、获取方式待核对、图鉴未找到等节点状态，链超过深度上限时提示已截断；前置未满足时排在已满足/未知之后。已拥有精灵与已下线/付费/皮肤类途径不进入候选；本地建模只影响本地求解支持度，不代表游戏内难度。</p>
+        <p class="ow-note">收益分 = 35% 时代（灵初 100 / 神运 65）+ 25% 图鉴战力 + 25% 职业缺口 + 15% 属性覆盖；职业/属性缺口默认只统计灵初/神运已拥有精灵（可切换全部拥有），只统计匹配公开图鉴的精灵，摘要分别显示已拥有总数、图鉴匹配数、未匹配数与纳入统计数，战力基准取账号最高战力。综合分 = 75% 收益分 + 25% 本地可执行性（本地关卡已建模 100 / 仅有技能模型 60 / 无模型 15，入口分按 100 计）。默认按收益分排序；图鉴未收录职业、属性或战力时不按账号缺口加分，也不显示「补缺」文案，对应理由标为图鉴未收录。挑战进化/活动进化候选会核对官方进化配置并展开最多 16 层多步前置链，标出最早缺失形态及旧时代、已下线、付费/商城、获取方式待核对、图鉴未找到等节点状态，链超过深度上限时提示已截断；前置未满足时排在已满足/未知之后，可按前置已满足、前置可补、前置已断、前置待核对筛选，摘要显示前置状态分布。已拥有精灵与已下线/付费/皮肤类途径不进入候选；候选列表默认显示前 10 只，可展开更多或收起，复制条数可选前 3 / 5 / 10 条或当前全部；本地建模只影响本地求解支持度，不代表游戏内难度。</p>
       </details>
     </section>
     <div class="ow-actions">

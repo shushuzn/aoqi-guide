@@ -23,6 +23,17 @@
     unknown: '获取方式待核对',
     missing: '图鉴未找到',
   };
+  const OBTAIN_STATUS_SUMMARY_LABELS = Object.assign({ available: '已可用' }, OBTAIN_STATUS_LABELS);
+  const OBTAIN_STATUS_ORDER = ['available', 'old_era', 'offline', 'paid', 'unknown', 'missing'];
+  const PREREQ_FILTER_LABELS = {
+    all: '全部前置',
+    met: '前置已满足',
+    actionable: '前置可补',
+    blocked: '前置已断',
+    check: '前置待核对',
+  };
+  const PREREQ_FILTERS = ['all', 'met', 'actionable', 'blocked', 'check'];
+  const PREREQ_CATEGORIES = ['met', 'actionable', 'blocked', 'check', 'none'];
   const EVOLUTION_TYPES = new Set(['evolution_challenge', 'event_evolution']);
 
   function clamp(value, low = 0, high = 100) {
@@ -134,9 +145,14 @@
     const priority = 0.75 * benefit + 0.25 * readiness;
 
     const reasons = [`时代 ${era}`];
-    reasons.push(roleCount === 0 ? `补缺职业 ${role}` : `职业 ${role}（已有 ${roleCount} 只）`);
-    reasons.push(attrCount === 0 ? `补缺属性 ${attr}` : `属性 ${attr}（已有 ${attrCount} 只）`);
+    if (role === '未知') reasons.push('图鉴未收录职业');
+    else if (roleCount === 0) reasons.push(`补缺职业 ${role}`);
+    else reasons.push(`职业 ${role}（已有 ${roleCount} 只）`);
+    if (attr === '未知') reasons.push('图鉴未收录属性');
+    else if (attrCount === 0) reasons.push(`补缺属性 ${attr}`);
+    else reasons.push(`属性 ${attr}（已有 ${attrCount} 只）`);
     if (power > 0) reasons.push(`图鉴战力 ${Math.round(power)}`);
+    else reasons.push('图鉴未收录战力');
     if (candidate.localStage) reasons.push('本地关卡已建模');
     else if (candidate.modeled) reasons.push('仅有技能模型');
 
@@ -164,6 +180,66 @@
     const acq = String(step.acquisitionType || '');
     if (ACQUISITION_LABELS[acq]) parts.push(ACQUISITION_LABELS[acq]);
     return parts.join('·');
+  }
+
+  function chainNodeStatus(node) {
+    if (!node || typeof node !== 'object') return 'unknown';
+    const status = String(node.obtainStatus || '');
+    if (OBTAIN_STATUS_SUMMARY_LABELS[status]) return status;
+    if (ACQUISITION_TYPES.includes(String(node.acquisitionType || ''))) return 'available';
+    return 'unknown';
+  }
+
+  function prereqCategory(candidate) {
+    if (!candidate || !EVOLUTION_TYPES.has(candidate.acquisitionType)) return 'none';
+    const pre = candidate.prereq || {};
+    if (!pre.known) return 'check';
+    if (pre.met) return 'met';
+    const status = chainNodeStatus(pre.firstMissing || {});
+    if (status === 'available') return 'actionable';
+    if (status === 'old_era' || status === 'offline' || status === 'missing') return 'blocked';
+    return 'check';
+  }
+
+  function matchesPrereqFilter(candidate, filterId) {
+    const id = String(filterId || 'all');
+    if (!PREREQ_FILTER_LABELS[id] || id === 'all') return true;
+    return prereqCategory(candidate) === id;
+  }
+
+  function summarizePrereq(candidates) {
+    const summary = {
+      known: 0,
+      met: 0,
+      missing: 0,
+      unknown: 0,
+      chainTruncated: 0,
+      missingByStatus: {},
+      categories: {},
+    };
+    OBTAIN_STATUS_ORDER.forEach((key) => { summary.missingByStatus[key] = 0; });
+    PREREQ_CATEGORIES.forEach((key) => { summary.categories[key] = 0; });
+    (candidates || []).forEach((candidate) => {
+      if (!candidate) return;
+      const cat = prereqCategory(candidate);
+      summary.categories[cat] = (summary.categories[cat] || 0) + 1;
+      if (candidate.prereqChainTruncated) summary.chainTruncated += 1;
+      if (!EVOLUTION_TYPES.has(candidate.acquisitionType)) return;
+      const pre = candidate.prereq || {};
+      if (!pre.known) {
+        summary.unknown += 1;
+        return;
+      }
+      summary.known += 1;
+      if (pre.met) {
+        summary.met += 1;
+        return;
+      }
+      summary.missing += 1;
+      const status = chainNodeStatus(pre.firstMissing || {});
+      summary.missingByStatus[status] = (summary.missingByStatus[status] || 0) + 1;
+    });
+    return summary;
   }
 
   function prerequisiteState(candidate, ownedNames, ownedRaceIds) {
@@ -345,11 +421,18 @@
     ACQUISITION_TYPES,
     ACQUISITION_LABELS,
     OBTAIN_STATUS_LABELS,
+    OBTAIN_STATUS_SUMMARY_LABELS,
+    PREREQ_FILTER_LABELS,
+    PREREQ_FILTERS,
     clamp,
     normalizeName,
     coreName,
     matchesQuery,
     chainStepLabel,
+    chainNodeStatus,
+    prereqCategory,
+    matchesPrereqFilter,
+    summarizePrereq,
     buildOwnedStats,
     scoreCandidate,
     prerequisiteState,

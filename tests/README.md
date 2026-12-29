@@ -31,7 +31,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询与回包解析 |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读 |
-| `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序、候选分类、前置链与统一拥有统计 |
+| `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序、候选分类、图鉴多形态解析与 id 排除、缺字段中性评分、前置状态汇总/筛选、前置链与统一拥有统计 |
 | `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
 | `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
 | `tests/test_aoqi_contract.py` | 契约兽绑定/解绑接口包装：`2_1_23` 契约信息、金币费用与材料前置、阻断条件、写后回读与前置失败即停 |
@@ -102,7 +102,7 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_check_repo_hygiene.py` | 仓库卫生、Markdown 链接（含跨行/未闭合）/锚点/模板/体积/长行/重复体检（含未跟踪未忽略文件）、文档与测试索引、过程套话与项目管理门禁 |
-| `tests/test_challenge_picker.py` | 公开挑战候选池 /4 导出过滤、本地建模/关卡/缩略图、共享前置节点与多步前置链（深度/截断/获取状态）、raceId 双匹配、JS/Python 评分与统计口径一致、收益/综合排序、本地三档筛选、搜索、前置降权、复制文案与页面静态约束 |
+| `tests/test_challenge_picker.py` | 公开挑战候选池 /4 导出过滤、本地建模/关卡/缩略图、共享前置节点与多步前置链（深度/截断/获取状态）、候选池结构校验、raceId 双匹配、JS/Python 评分与统计口径一致、未知字段理由、前置汇总/筛选、收益/综合排序、本地三档筛选、搜索、前置降权、复制文案与页面静态约束 |
 | `tests/test_export_modeled.py` | 已建模 id 收集、`modeled-sids.json` 导出与 `--check` 一致校验 |
 | `tests/test_archive_scripts.py` | 图鉴/头像/H5 归档脚本离线重建、缺失缓存退出码、原子写失败清理与结果结构 |
 | `tests/test_fetch_h5_evo_config.py` | 官方进化配置解析、aqz 字典读取与离线生成 CLI |

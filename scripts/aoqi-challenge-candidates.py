@@ -77,6 +77,17 @@ OBTAIN_STATUS_LABELS = {
     "unknown": "获取方式待核对",
     "missing": "图鉴未找到",
 }
+OBTAIN_STATUS_SUMMARY_LABELS = {"available": "已可用", **OBTAIN_STATUS_LABELS}
+OBTAIN_STATUS_ORDER = ("available", "old_era", "offline", "paid", "unknown", "missing")
+PREREQ_FILTER_LABELS = {
+    "all": "全部前置",
+    "met": "前置已满足",
+    "actionable": "前置可补",
+    "blocked": "前置已断",
+    "check": "前置待核对",
+}
+PREREQ_FILTERS = tuple(PREREQ_FILTER_LABELS)
+PREREQ_CATEGORIES = ("met", "actionable", "blocked", "check", "none")
 ACQUISITION_TYPES = ("direct_challenge", "evolution_challenge", "event_evolution", "direct_claim")
 CHALLENGE_TYPES = ("direct_challenge", "evolution_challenge")
 ACQUISITION_LABELS = {
@@ -361,6 +372,83 @@ def match_owned_to_catalog(pets: list[dict[str, Any]], index_rows: list[dict[str
     return matched, unmatched_count
 
 
+def build_docs_lookup(docs: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
+    """建立公开图鉴名称索引，供 CLI 把字典候选解析为规范图鉴形态。"""
+    by_id: dict[str, dict[str, Any]] = {}
+    by_name: dict[str, list[str]] = {}
+    by_suffix_base: dict[str, list[str]] = {}
+    by_era: dict[str, list[dict[str, str]]] = {}
+
+    def add_unique(mapping: dict[str, list[str]], key: str, rid: str) -> None:
+        if not key:
+            return
+        bucket = mapping.setdefault(key, [])
+        if rid not in bucket:
+            bucket.append(rid)
+
+    for doc_name, item in (docs or {}).items():
+        if not isinstance(item, dict):
+            continue
+        rid = str(item.get("id") or "").strip()
+        name = str(item.get("name") or doc_name or "").strip()
+        if not rid or not name:
+            continue
+        key = norm_match_name(name)
+        if not key:
+            continue
+        era = str(item.get("era") or "").strip() or parse_era(name, item)
+        by_id[rid] = {"id": rid, "name": name, "era": era, "doc": item}
+        add_unique(by_name, key, rid)
+        base = re.sub(r"\([^()]*\)$", "", key)
+        if base and base != key:
+            add_unique(by_suffix_base, base, rid)
+        by_era.setdefault(era, []).append({"id": rid, "base": strip_era_prefix(key)})
+    return {"by_id": by_id, "by_name": by_name, "by_suffix_base": by_suffix_base, "by_era": by_era}
+
+
+def resolve_docs_forms(name: str, lookup: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """把字典名解析为一个或多个公开图鉴形态：精确名、去（旧）后缀、去形态括号、同时代错字唯一匹配。"""
+    if not lookup:
+        return []
+    by_id = lookup.get("by_id") or {}
+    by_name = lookup.get("by_name") or {}
+    by_suffix_base = lookup.get("by_suffix_base") or {}
+    by_era = lookup.get("by_era") or {}
+    key = norm_match_name(name)
+    stripped = re.sub(r"\(旧\)$", "", key)
+    ids: list[str] | None = None
+    if key in by_name:
+        ids = list(by_name[key])
+    elif stripped != key and stripped in by_name:
+        ids = list(by_name[stripped])
+    if ids is None and stripped in by_suffix_base:
+        ids = list(by_suffix_base[stripped])
+    if ids is None:
+        era_match = re.match(r"^\[([^\]]+)\]", stripped)
+        era = era_match.group(1) if era_match else "历代"
+        base = strip_era_prefix(stripped)
+        cands = [c for c in by_era.get(era, []) if levenshtein(base, c["base"]) <= 1]
+        if len(cands) == 1:
+            ids = [cands[0]["id"]]
+    return [by_id[rid] for rid in (ids or []) if rid in by_id]
+
+
+def docs_form_available(row: dict[str, Any]) -> bool:
+    """公开图鉴条目必须有可归类的公开获取方式，才与公开候选池实体一致。"""
+    item = row.get("doc") or {}
+    raw = item.get("obtain")
+    if isinstance(raw, str):
+        obtains = [raw]
+    elif isinstance(raw, list):
+        obtains = [str(x).strip() for x in raw if str(x).strip()]
+    else:
+        obtains = []
+    if not obtains:
+        return False
+    acquisition_type, _ = classify_obtain(obtains)
+    return bool(acquisition_type)
+
+
 def normalize_name(name: str) -> str:
     """去掉末尾形态括号（如「(神平衡)」）后再匹配官方进化配置。"""
     return re.sub(r"[（(][^()（）]*[）)]$", "", str(name or "")).strip()
@@ -540,6 +628,64 @@ def chain_step_label(step: dict[str, Any] | None) -> str:
     return "·".join(parts)
 
 
+def chain_node_status_key(node: dict[str, Any] | None) -> str:
+    """把节点归入汇总状态键：available/old_era/offline/paid/unknown/missing。"""
+    if not isinstance(node, dict):
+        return "unknown"
+    status = str(node.get("obtainStatus") or "")
+    if status in OBTAIN_STATUS_SUMMARY_LABELS:
+        return status
+    if str(node.get("acquisitionType") or "") in ACQUISITION_TYPES:
+        return "available"
+    return "unknown"
+
+
+def prereq_category(candidate: dict[str, Any] | None) -> str:
+    if not isinstance(candidate, dict):
+        return "none"
+    if candidate.get("acquisitionType") not in EVOLUTION_TYPES:
+        return "none"
+    if not candidate.get("prereqKnown"):
+        return "check"
+    if candidate.get("prereqMet"):
+        return "met"
+    status = chain_node_status_key(candidate.get("firstMissing"))
+    if status == "available":
+        return "actionable"
+    if status in ("old_era", "offline", "missing"):
+        return "blocked"
+    return "check"
+
+
+def summarize_prereq(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    summary: dict[str, Any] = {
+        "known": 0,
+        "met": 0,
+        "missing": 0,
+        "unknown": 0,
+        "chainTruncated": 0,
+        "missingByStatus": {key: 0 for key in OBTAIN_STATUS_ORDER},
+        "categories": {key: 0 for key in PREREQ_CATEGORIES},
+    }
+    for c in candidates or []:
+        summary["categories"][prereq_category(c)] += 1
+        if c.get("chainTruncated"):
+            summary["chainTruncated"] += 1
+        if c.get("acquisitionType") not in EVOLUTION_TYPES:
+            continue
+        if not c.get("prereqKnown"):
+            summary["unknown"] += 1
+            continue
+        summary["known"] += 1
+        if c.get("prereqMet"):
+            summary["met"] += 1
+            continue
+        summary["missing"] += 1
+        status = chain_node_status_key(c.get("firstMissing"))
+        summary["missingByStatus"][status] += 1
+    return summary
+
+
 def core_name(name: str) -> str:
     text = ERA_RE.sub("", str(name or "").strip(), count=1).strip()
     if "·" in text:
@@ -623,15 +769,26 @@ def score_candidate(candidate: dict[str, Any], owned_stats: dict[str, Any]) -> d
     readiness = 0.7 * stage_score + 0.3 * entry_score
     priority = 0.75 * benefit + 0.25 * readiness
 
-    reasons = [
-        f"时代 {era}",
-        f"职业 {role}（账号同职业 {role_count} 只，最高战力 {int(role_best)}）",
-        f"属性 {attr}（账号同属性 {attr_count} 只）",
-        f"图鉴战力 {int(power)}（账号最高 {int(max_owned_power)}）",
+    reasons = [f"时代 {era}"]
+    if role == "未知":
+        reasons.append("图鉴未收录职业")
+    elif role_count == 0:
+        reasons.append(f"补缺职业 {role}")
+    else:
+        reasons.append(f"职业 {role}（已有 {role_count} 只）")
+    if attr == "未知":
+        reasons.append("图鉴未收录属性")
+    else:
+        reasons.append(f"属性 {attr}（已有 {attr_count} 只）")
+    if power > 0:
+        reasons.append(f"图鉴战力 {int(power)}")
+    else:
+        reasons.append("图鉴未收录战力")
+    reasons.extend([
         (f"本地关卡已建模：{','.join(candidate.get('stages') or [])}" if stage_count
          else ("仅有技能模型，尚未建关卡" if candidate.get("modeled") else "尚无本地模型/关卡")),
         f"获得方式：{candidate.get('birth') or '未知'}",
-    ]
+    ])
     return {
         "benefitScore": round(benefit, 2),
         "readinessScore": round(readiness, 2),
@@ -693,17 +850,28 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
                      sort_by: str = "priority",
                      evo_index: dict[str, dict[str, Any]] | None = None,
                      stats_scope: str = "modern",
-                     index_rows: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                     index_rows: list[dict[str, Any]] | None = None,
+                     prereq_filter: str = "all") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    if prereq_filter not in PREREQ_FILTERS:
+        raise ValueError(f"未知前置筛选：{prereq_filter}（可选 {', '.join(PREREQ_FILTERS)}）")
     pets = state.get("pets") if isinstance(state, dict) else state
     pets = [p for p in (pets or []) if isinstance(p, dict)]
 
     owned_names: set[str] = set()
     owned_names_norm: set[str] = set()
     owned_race_ids: set[str] = set()
+    for pet in pets:
+        name = str(pet.get("name") or "").strip()
+        if name:
+            owned_names.add(name)
+            owned_names_norm.add(normalize_name(name))
+        race_id = str(pet.get("raceId") or "").strip()
+        if race_id:
+            owned_race_ids.add(race_id)
+
     owned_role_counts: dict[str, int] = {}
     owned_role_best: dict[str, float] = {}
     owned_attr_counts: dict[str, int] = {}
-    max_power = 0.0
     scoped_count = 0
     scope_mode = "all" if stats_scope == "all" else "modern"
     evo_index = evo_index or {}
@@ -715,15 +883,6 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
         norm = normalize_name(item_name)
         if norm and norm not in catalog_by_norm:
             catalog_by_norm[norm] = {**item, "name": item_name}
-
-    for pet in pets:
-        name = str(pet.get("name") or "").strip()
-        if name:
-            owned_names.add(name)
-            owned_names_norm.add(normalize_name(name))
-        race_id = str(pet.get("raceId") or "").strip()
-        if race_id:
-            owned_race_ids.add(race_id)
 
     # 已拥有统计：职业/属性只统计匹配公开图鉴的去重精灵，未匹配记录单独计数，不制造“未知”职业/属性。
     # 匹配规则与网页 matchPets 一致（含别名、末尾形态括号、同时代编辑距离容错）。
@@ -766,13 +925,16 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
         "oldEra": 0,
         "alreadyOwned": 0,
         "duplicate": 0,
+        "notInPublicCatalog": 0,
+        "publicCatalogUnavailable": 0,
     }
-    acquisition_summary: dict[str, int] = {key: 0 for key in ACQUISITION_TYPES}
     allowed_types = set(acquisition_types) if acquisition_types is not None else set(ACQUISITION_TYPES)
-    seen_names: set[str] = set()
+    seen_raw_names: set[str] = set()
+    seen_candidate_keys: set[str] = set()
+    docs_lookup = build_docs_lookup(docs)
     for row in dictionary:
-        name = str(row.get("name") or "").strip()
-        if not name:
+        raw_name = str(row.get("name") or "").strip()
+        if not raw_name:
             continue
         birth = str(row.get("birth") or "").strip()
         send = str(row.get("send") or "").strip()
@@ -792,125 +954,156 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
         if not send:
             excluded["noEntry"] += 1
             continue
-        details = docs.get(name) or {}
-        era = parse_era(name, details)
-        if eras is not None and era not in eras:
+        raw_details = docs.get(raw_name) or {}
+        raw_era = parse_era(raw_name, raw_details)
+        if eras is not None and raw_era not in eras:
             excluded["oldEra"] += 1
             continue
-        if name in owned_names or (race_id and race_id in owned_race_ids):
+        if raw_name in owned_names or (race_id and race_id in owned_race_ids):
             excluded["alreadyOwned"] += 1
             continue
-        if name in seen_names:
+        if raw_name in seen_raw_names:
             excluded["duplicate"] += 1
             continue
-        seen_names.add(name)
-        acquisition_summary[acquisition_type] += 1
+        seen_raw_names.add(raw_name)
+
+        forms = resolve_docs_forms(raw_name, docs_lookup)
+        if not forms:
+            excluded["notInPublicCatalog"] += 1
+            continue
+        available_forms = [form for form in forms if docs_form_available(form)]
+        if not available_forms:
+            excluded["publicCatalogUnavailable"] += 1
+            continue
+        kept_forms: list[dict[str, Any]] = []
+        for form in available_forms:
+            sid = str(form.get("id") or "")
+            if sid in matched_rows:
+                excluded["alreadyOwned"] += 1
+                continue
+            if sid in seen_candidate_keys:
+                excluded["duplicate"] += 1
+                continue
+            seen_candidate_keys.add(sid)
+            kept_forms.append(form)
+        if not kept_forms:
+            continue
 
         entry = parse_entry(send)
-        model_sid = str(details.get("id") or "").strip() or None
-        target = core_name(name)
-        stages: list[str] = []
-        stages.extend((stage_targets.get("names") or {}).get(target) or [])
-        if name in (stage_targets.get("names") or {}):
-            stages.extend(stage_targets["names"][name])
-        if model_sid:
-            stages.extend((stage_targets.get("sids") or {}).get(model_sid) or [])
-        if race_id:
-            stages.extend((stage_targets.get("raceIds") or {}).get(race_id) or [])
-        stages = sorted(dict.fromkeys(stages))
-        candidate: dict[str, Any] = {
-            "name": name,
-            "coreName": target,
-            "dictRaceId": race_raw,
-            "modelSid": model_sid,
-            "era": era,
-            "role": str(details.get("role") or "未知").strip(),
-            "attr": str(details.get("attr") or "未知").strip(),
-            "power": int(details.get("power") or 0),
-            "birth": birth,
-            "send": send,
-            "acquisitionType": acquisition_type,
-            "acquisitionLabel": ACQUISITION_LABELS[acquisition_type],
-            "isChallenge": acquisition_type in ("direct_challenge", "evolution_challenge"),
-            "isDirectClaim": acquisition_type == "direct_claim",
-            "needsEvolution": acquisition_type in ("evolution_challenge", "event_evolution"),
-            **entry,
-            "modeled": bool(model_sid and model_sid in modeled_ids),
-            "stages": stages,
-            "canLocalConfirm": bool(stages),
-            "requiresLiveCheck": True,
-        }
-        candidate.update(score_candidate(candidate, owned_stats))
-        if acquisition_type in EVOLUTION_TYPES:
-            prereq = evaluate_prereq(name, evo_index, owned_names_norm, owned_race_ids)
-            chain, chain_truncated = build_prereq_chain(name, evo_index, catalog_by_norm)
-            for node in chain:
-                node_name = str(node.get("name") or "")
-                node_race = node.get("raceId")
-                node["owned"] = bool(
-                    (node_name and normalize_name(node_name) in owned_names_norm)
-                    or (node_race is not None and str(node_race) in owned_race_ids)
-                )
-            candidate.update(prereq)
-            first_missing = None
-            if prereq["prereqKnown"] and prereq["prereqMet"] is False:
-                first_missing = next((n for n in chain if not n["owned"]), None)
-                if first_missing is None:
-                    missing_name = (prereq["prereqMissing"] or [""])[0]
-                    first_missing = {"name": missing_name, "owned": False}
-            candidate["prereqChain"] = chain
-            candidate["firstMissing"] = first_missing
-            candidate["chainTruncated"] = bool(chain_truncated)
-        else:
-            prereq = {"prereqKnown": False, "prereqNames": [], "prereqRaces": [],
-                      "prereqMet": None, "prereqMissing": []}
-            candidate.update(prereq)
-            candidate["prereqChain"] = []
-            candidate["firstMissing"] = None
-            candidate["chainTruncated"] = False
-        if acquisition_type in EVOLUTION_TYPES:
-            if not prereq["prereqKnown"]:
-                candidate["reasons"].append("前置形态待核对（官方进化配置未匹配）")
-            elif prereq["prereqMet"]:
-                req_text = " / ".join(prereq["prereqNames"]) or " / ".join(str(x) for x in prereq["prereqRaces"])
-                candidate["reasons"].append(f"前置形态已拥有：{req_text}")
+        for form in kept_forms:
+            canonical_name = str(form.get("name") or raw_name)
+            details = form.get("doc") or {}
+            model_sid = str(form.get("id") or "").strip() or None
+            era = str(form.get("era") or "").strip() or raw_era
+            target = core_name(canonical_name)
+            raw_target = core_name(raw_name)
+            stages: list[str] = []
+            names_map = stage_targets.get("names") or {}
+            for key in dict.fromkeys([target, raw_target]):
+                if key:
+                    stages.extend(names_map.get(key) or [])
+            for key in dict.fromkeys([canonical_name, raw_name]):
+                if key:
+                    stages.extend(names_map.get(key) or [])
+            if model_sid:
+                stages.extend((stage_targets.get("sids") or {}).get(model_sid) or [])
+            if race_id:
+                stages.extend((stage_targets.get("raceIds") or {}).get(race_id) or [])
+            stages = sorted(dict.fromkeys(stages))
+            role = str(details.get("role") or "").strip() or "未知"
+            attr = str(details.get("attr") or "").strip() or "未知"
+            power = int(details.get("power") or 0)
+            candidate: dict[str, Any] = {
+                "id": model_sid or "",
+                "name": canonical_name,
+                "coreName": target,
+                "dictRaceId": race_raw,
+                "modelSid": model_sid,
+                "era": era,
+                "role": role,
+                "attr": attr,
+                "power": power,
+                "birth": birth,
+                "send": send,
+                "acquisitionType": acquisition_type,
+                "acquisitionLabel": ACQUISITION_LABELS[acquisition_type],
+                "isChallenge": acquisition_type in ("direct_challenge", "evolution_challenge"),
+                "isDirectClaim": acquisition_type == "direct_claim",
+                "needsEvolution": acquisition_type in ("evolution_challenge", "event_evolution"),
+                **entry,
+                "modeled": bool(model_sid and model_sid in modeled_ids),
+                "stages": stages,
+                "canLocalConfirm": bool(stages),
+                "requiresLiveCheck": True,
+            }
+            if canonical_name != raw_name:
+                candidate["dictName"] = raw_name
+            thumb = str(details.get("thumb") or "").strip()
+            if thumb:
+                candidate["thumb"] = thumb
+            candidate.update(score_candidate(candidate, owned_stats))
+            if acquisition_type in EVOLUTION_TYPES:
+                prereq = evaluate_prereq(canonical_name, evo_index, owned_names_norm, owned_race_ids)
+                chain, chain_truncated = build_prereq_chain(canonical_name, evo_index, catalog_by_norm)
+                for node in chain:
+                    node_name = str(node.get("name") or "")
+                    node_race = node.get("raceId")
+                    node["owned"] = bool(
+                        (node_name and normalize_name(node_name) in owned_names_norm)
+                        or (node_race is not None and str(node_race) in owned_race_ids)
+                    )
+                candidate.update(prereq)
+                first_missing = None
+                if prereq["prereqKnown"] and prereq["prereqMet"] is False:
+                    first_missing = next((n for n in chain if not n["owned"]), None)
+                    if first_missing is None:
+                        missing_name = (prereq["prereqMissing"] or [""])[0]
+                        first_missing = {"name": missing_name, "owned": False}
+                candidate["prereqChain"] = chain
+                candidate["firstMissing"] = first_missing
+                candidate["chainTruncated"] = bool(chain_truncated)
             else:
-                candidate["reasons"].append(f"前置形态未拥有：{' / '.join(prereq['prereqMissing'])}")
-                if candidate.get("firstMissing"):
-                    fm = candidate["firstMissing"]
-                    label = chain_step_label(fm)
-                    how = f"（{label}）" if label else ""
-                    candidate["reasons"].append(f"最早缺失形态：{fm['name']}{how}")
-        action, hint = next_action(candidate)
-        candidate["nextAction"] = action
-        candidate["nextActionHint"] = hint
-        candidates.append(candidate)
+                prereq = {"prereqKnown": False, "prereqNames": [], "prereqRaces": [],
+                          "prereqMet": None, "prereqMissing": []}
+                candidate.update(prereq)
+                candidate["prereqChain"] = []
+                candidate["firstMissing"] = None
+                candidate["chainTruncated"] = False
+            if acquisition_type in EVOLUTION_TYPES:
+                if not prereq["prereqKnown"]:
+                    candidate["reasons"].append("前置形态待核对（官方进化配置未匹配）")
+                elif prereq["prereqMet"]:
+                    req_text = " / ".join(prereq["prereqNames"]) or " / ".join(str(x) for x in prereq["prereqRaces"])
+                    candidate["reasons"].append(f"前置形态已拥有：{req_text}")
+                else:
+                    candidate["reasons"].append(f"前置形态未拥有：{' / '.join(prereq['prereqMissing'])}")
+                    if candidate.get("firstMissing"):
+                        fm = candidate["firstMissing"]
+                        label = chain_step_label(fm)
+                        how = f"（{label}）" if label else ""
+                        candidate["reasons"].append(f"最早缺失形态：{fm['name']}{how}")
+            action, hint = next_action(candidate)
+            candidate["nextAction"] = action
+            candidate["nextActionHint"] = hint
+            candidates.append(candidate)
 
-    sort_candidates(candidates, sort_by)
-    prereq_summary = {"known": 0, "met": 0, "missing": 0, "unknown": 0, "chainTruncated": 0}
+    if prereq_filter != "all":
+        candidates = [c for c in candidates if prereq_category(c) == prereq_filter]
+    acquisition_summary = {key: 0 for key in ACQUISITION_TYPES}
     for c in candidates:
-        if c["acquisitionType"] not in EVOLUTION_TYPES:
-            continue
-        if c.get("chainTruncated"):
-            prereq_summary["chainTruncated"] += 1
-        if not c["prereqKnown"]:
-            prereq_summary["unknown"] += 1
-            continue
-        prereq_summary["known"] += 1
-        if c["prereqMet"]:
-            prereq_summary["met"] += 1
-        else:
-            prereq_summary["missing"] += 1
+        acquisition_summary[c["acquisitionType"]] += 1
+    sort_candidates(candidates, sort_by)
+    prereq_summary = summarize_prereq(candidates)
     summary = {
         "ownedSummary": owned_stats,
         "dictionaryCount": len(dictionary),
         "excluded": excluded,
         "acquisitionSummary": acquisition_summary,
         "prereqSummary": prereq_summary,
+        "prereqFilter": prereq_filter,
         "candidateCount": len(candidates),
     }
     return candidates, summary
-
 
 def assert_outside_repo(path: str) -> str:
     try:
@@ -940,6 +1133,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="排序方式：priority 综合分（默认）或 benefit 收益分")
     ap.add_argument("--stats-scope", choices=("modern", "all"), default="modern",
                     help="职业/属性缺口统计口径：modern 仅灵初/神运（默认）或 all 全部拥有")
+    ap.add_argument("--prereq-filter", choices=PREREQ_FILTERS, default="all",
+                    help="前置筛选：all 全部（默认）/ met 前置已满足 / actionable 前置可补 / blocked 前置已断 / check 前置待核对")
     ap.add_argument("--top", type=int, default=10, help="控制台显示前 N 名（默认 10）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"结构化结果输出（仓库外，默认 {DEFAULT_OUT}）")
     return ap
@@ -985,13 +1180,14 @@ def main(argv: list[str] | None = None) -> int:
             state, dictionary, docs, modeled, stage_targets, eras=eras,
             acquisition_types=acquisition_types, sort_by=args.sort,
             evo_index=evo_index, stats_scope=args.stats_scope, index_rows=index_rows,
+            prereq_filter=args.prereq_filter,
         )
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 
     result = {
-        "schema": "aoqi-challenge-candidates/1",
+        "schema": "aoqi-challenge-candidates/2",
         "generatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
         "inputs": {
             "state": os.path.abspath(args.state),
@@ -1004,6 +1200,8 @@ def main(argv: list[str] | None = None) -> int:
             "acquisitionTypes": list(acquisition_types) if acquisition_types is not None else list(ACQUISITION_TYPES),
             "sortBy": args.sort,
             "statsScope": args.stats_scope,
+            "prereqFilter": args.prereq_filter,
+            "prereqFilterLabel": PREREQ_FILTER_LABELS[args.prereq_filter],
             "indexFile": index_path if index_rows is not None else None,
         },
         **summary,
