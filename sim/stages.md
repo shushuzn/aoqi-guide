@@ -35,7 +35,7 @@
 
 - `wen2` 规则为「己阵生效灵初昆吾通灵技 → 全属性 +60w」，`soul_skills_sids=["321902","321903"]`（昆吾两形态）。
 - `wen3` 规则为「己阵生效灵初弥娅通灵技 → 全属性 +60w」，`soul_skills_sids=["322148","322149"]`（弥娅两形态），敌方含金玉 `319012`。
-- `wen2`/`wen3` 按官方 `ConfigureFormationDefines` 敌队 `ps` 转置到 `enemy` 格位；`enemy_panel` 暂为空（未采集游戏内详情面板），只用模型图鉴极限属性计算，待后续实战日志校准。
+- `wen1`–`wen3` 按官方 `ConfigureFormationDefines` 敌队 `ps` 直接写入 `enemy` 格位（`ps` 槽位索引 = 行优先 cell）；`enemy_panel` 未采集时用模型图鉴属性，实战后按服务端战报日志校准。
 
 ## 万化唯心挑战模式（`stages/wanhua*.json`）
 

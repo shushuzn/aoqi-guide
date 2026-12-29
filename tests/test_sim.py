@@ -54,12 +54,13 @@ def main() -> int:
     check("诺雅当通灵师：关卡规则生效", r1["rule_applied"] is True)
 
     # --- 5. 开局触发：阿瑞斯同格敌阵精灵[受伤提升·20%]，不再转移[集中] ---
-    b = Battle(rules, stage, base, enemy)
+    own_same = [x for x in base if x[0] not in (5, 7)] + [(7, "316481")]
+    b = Battle(rules, stage, own_same, enemy)
     for u in b.units:
         b._fire("battle_start", u)
-    a5 = [u for u in b.by_side["A"] if u.cell == 5][0]
-    check("阿瑞斯 同格敌阵 受伤提升+20%", ("taken", 0.2, None) in a5.mods, str(a5.mods))
-    check("阿瑞斯 不再把[集中]贴到 5 号格", a5.focus_until is None, a5.name)
+    a7 = [u for u in b.by_side["A"] if u.cell == 7][0]
+    check("阿瑞斯 同格敌阵 受伤提升+20%", ("taken", 0.2, None) in a7.mods, str(a7.mods))
+    check("阿瑞斯 不再把[集中]贴到 7 号格", a7.focus_until is None, a7.name)
 
     # --- 6. [命运渺远]：第 1 大回合开始，诺雅被沉默 ---
     b2 = Battle(rules, stage, own_nuoya, enemy,

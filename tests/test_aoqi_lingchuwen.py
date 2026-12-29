@@ -127,14 +127,14 @@ def test_stage_and_model_data_for_first_three():
     assert mod.NORMAL_RULE_SIDS[2] == ["321902", "321903"]
     assert mod.NORMAL_RULE_SIDS[3] == ["322148", "322149"]
     expected = {
-        "wen1": {"cells": {0: "319150", 1: "319059", 2: "320511", 4: "319201",
-                           5: "319582", 6: "320133", 7: "322457", 8: "322147"},
+        "wen1": {"cells": {0: "319150", 2: "320133", 3: "319059", 4: "319201",
+                           5: "322457", 6: "320511", 7: "319582", 8: "322147"},
                  "rule": ["321610", "321609"]},
-        "wen2": {"cells": {0: "320229", 1: "319059", 2: "318955", 3: "321815",
-                           4: "322485", 5: "318877", 6: "319091", 8: "321472"},
+        "wen2": {"cells": {0: "320229", 1: "321815", 2: "319091", 3: "319059",
+                           4: "322485", 6: "318955", 7: "318877", 8: "321472"},
                  "rule": ["321902", "321903"]},
-        "wen3": {"cells": {0: "320933", 2: "322332", 3: "320135", 4: "319560",
-                           5: "320765", 6: "319012", 7: "320229", 8: "319246"},
+        "wen3": {"cells": {0: "320933", 1: "320135", 2: "319012", 4: "319560",
+                           5: "320229", 6: "322332", 7: "320765", 8: "319246"},
                  "rule": ["322148", "322149"]},
     }
     for name, exp in expected.items():
@@ -157,11 +157,11 @@ def test_stage_and_model_data_for_first_three():
 
 def test_prepare_helpers_and_gates():
     mod = load_mod()
-    assert [mod.grid_to_ps_index(c) for c in range(9)] == [0, 3, 6, 1, 4, 7, 2, 5, 8]
+    assert [mod.grid_to_ps_index(c) for c in range(9)] == list(range(9))
     plan = mod.lineup_to_ps(
         [[0, "a"], [1, "b"], [3, "c"]],
         {"a": {"id": 11, "name": "A"}, "b": {"id": 22, "name": "B"}, "c": {"id": 33, "name": "C"}})
-    assert plan["ps"] == "11#33#0#22#0#0#0#0#0", plan
+    assert plan["ps"] == "11#22#0#33#0#0#0#0#0", plan
     assert plan["missingPetIds"] == []
     plan_missing = mod.lineup_to_ps([[4, "z"]], {})
     assert plan_missing["ps"] == "0#0#0#0#0#0#0#0#0" and plan_missing["missingPetIds"] == ["z"]

@@ -9,7 +9,7 @@
     7779
   ],
   "date": "2026-12-29",
-  "source": "官方活动脚本 lingchuwen.js BATTLE_DEFINE + ConfigureFormationDefines 队伍 34226",
+  "source": "官方活动脚本 lingchuwen.js BATTLE_DEFINE + ConfigureFormationDefines 队伍 34226（ps 槽位与九宫格格位一一对应，站位已按服务端战报校准）",
   "rule": {
     "text": "若己阵生效灵初昆吾通灵技，则己阵精灵全属性提高 60w 点",
     "soul_skills_sids": [
@@ -22,35 +22,43 @@
   "enemy": [
     {
       "cell": 0,
-      "sid": "320229"
+      "sid": "320229",
+      "raceId": 7011
     },
     {
       "cell": 1,
-      "sid": "319059"
+      "sid": "321815",
+      "raceId": 7532
     },
     {
       "cell": 2,
-      "sid": "318955"
+      "sid": "319091",
+      "raceId": 6567
     },
     {
       "cell": 3,
-      "sid": "321815"
+      "sid": "319059",
+      "raceId": 6558
     },
     {
       "cell": 4,
-      "sid": "322485"
-    },
-    {
-      "cell": 5,
-      "sid": "318877"
+      "sid": "322485",
+      "raceId": 7752
     },
     {
       "cell": 6,
-      "sid": "319091"
+      "sid": "318955",
+      "raceId": 6521
+    },
+    {
+      "cell": 7,
+      "sid": "318877",
+      "raceId": 6496
     },
     {
       "cell": 8,
-      "sid": "321472"
+      "sid": "321472",
+      "raceId": 7390
     }
   ],
   "enemy_panel": {},

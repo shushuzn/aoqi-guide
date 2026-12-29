@@ -9,7 +9,7 @@
     7779
   ],
   "date": "2026-12-29",
-  "source": "官方活动脚本 lingchuwen.js BATTLE_DEFINE + ConfigureFormationDefines 队伍 34227",
+  "source": "官方活动脚本 lingchuwen.js BATTLE_DEFINE + ConfigureFormationDefines 队伍 34227（ps 槽位与九宫格格位一一对应，站位已按服务端战报校准）",
   "rule": {
     "text": "若己阵生效灵初弥娅通灵技，则己阵精灵全属性提高 60w 点",
     "soul_skills_sids": [
@@ -22,35 +22,43 @@
   "enemy": [
     {
       "cell": 0,
-      "sid": "320933"
+      "sid": "320933",
+      "raceId": 7253
+    },
+    {
+      "cell": 1,
+      "sid": "320135",
+      "raceId": 7001
     },
     {
       "cell": 2,
-      "sid": "322332"
-    },
-    {
-      "cell": 3,
-      "sid": "320135"
+      "sid": "319012",
+      "raceId": 6547
     },
     {
       "cell": 4,
-      "sid": "319560"
+      "sid": "319560",
+      "raceId": 6782
     },
     {
       "cell": 5,
-      "sid": "320765"
+      "sid": "320229",
+      "raceId": 7011
     },
     {
       "cell": 6,
-      "sid": "319012"
+      "sid": "322332",
+      "raceId": 7700
     },
     {
       "cell": 7,
-      "sid": "320229"
+      "sid": "320765",
+      "raceId": 7188
     },
     {
       "cell": 8,
-      "sid": "319246"
+      "sid": "319246",
+      "raceId": 6631
     }
   ],
   "enemy_panel": {},

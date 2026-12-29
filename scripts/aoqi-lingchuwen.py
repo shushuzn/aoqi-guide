@@ -388,11 +388,11 @@ def build_prepare_guard(stage: int, state: dict[str, Any] | None) -> dict[str, A
 
 
 def grid_to_ps_index(cell: int) -> int:
-    """模拟器九宫格 cell（行优先）→ 游戏阵型 ps 列表下标（列优先，转置）。"""
+    """模拟器九宫格 cell（行优先）→ 游戏阵型 ps 列表下标（一一对应）。"""
     c = int(cell)
     if c < 0 or c > 8:
         raise ValueError(f"格位必须在 0..8：{cell}")
-    return (c % 3) * 3 + (c // 3)
+    return c
 
 
 def lineup_to_ps(lineup: list, pet_by_sid: dict[str, dict]) -> dict[str, Any]:

@@ -56,7 +56,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 - `sim/confirm.py` 在关卡没有 `rule.pass_survive_num` 时默认按门槛 0（只看胜负）确认并记录 `threshold_source=none`；关卡门槛不一致时仍要求 `--threshold`。
 - 全民挑战·温本地预检可用 `python3 scripts/aoqi-lingchuwen.py --op prepare --stage <N> [--state-file /tmp/aoqi-lingchuwen-info.json]`：
   自动读取账号拥有清单的合法契约配对，分别跑普通阵与各配对（`--pool-top` 预筛）并比较模拟结果，再对选中阵型跑 `sim/confirm.py`，
-  输出 `formationPreview.ps`（模拟格位已按转置公式映射到游戏 9 槽）与写阵/挑战下一步命令；`attemptPolicy` 写明每日 3 次胜场上限与
+  输出 `formationPreview.ps`（模拟格位与游戏 9 槽一一对应，`cell = 槽位 - 1`）与写阵/挑战下一步命令；`attemptPolicy` 写明每日 3 次胜场上限与
   同阵一次获胜即停，不套用通用同阵至少刷 10 次规则。
 
 - `sim/confirm.py` 的候选池只读扫描输出，不在脚本里写死；候选池外或未建模精灵直接拒绝。`--summon-pair 召唤师sid:契约兽sid` 会把契约兽补入本次校验用候选池（扫描候选池仍排除契约兽），并强制双方同时上阵且固定在 cell1=召唤师、cell2=契约兽；未显式 `--slots` 时 required
