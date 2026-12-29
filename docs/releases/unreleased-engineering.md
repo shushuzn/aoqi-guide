@@ -3,6 +3,10 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
 ## 工程与文档
+- 排位赛单局包装：新增 `scripts/aoqi-qualifying.py`（协议 `16_6_0` 只读状态、`16_6_5/16_6_7` 匹配与准备、
+  `16_6_11/16_6_12/16_6_13` 事件解析、`16_6_6/16_6_14` 超时清理），默认只读预览，`--apply --user-said` 才执行一局并回读
+  `16_6_0` 校验战绩/段位/周进度；守阵缺失、非开放时间与匹配冷却阻断，不自动改守阵；结果只写仓库外；
+  `tests/test_aoqi_qualifying.py` 覆盖归一化、阻断、JS 协议构造、Node mock 流程与 CLI 写门禁。
 - 奥奇之星 `star-rank`（排位之星/战力之星/斗技之星/战场之星等，`1008_20260327_aqs_0/1/2`）：`scripts/aoqi-activity.py`
   只读解析全部 `act<id>` 进度与宝箱次数，`--apply` 逐活动领取进度奖励并开启宝箱后回读校验；`tests/test_aoqi_activity.py`
   覆盖 43 期配置、只读预览、进度+宝箱领取、无写请求与失败/回读失败路径。

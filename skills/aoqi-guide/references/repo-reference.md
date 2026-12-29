@@ -21,6 +21,15 @@
 PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `verifiedByReadback`，回读证明进化完成时按成功处理并输出警告，
 `--strict-refresh` 返回退出码 3。
 
+### 排位赛单局
+
+`scripts/aoqi-qualifying.py` 封装 `QualifyingCompetitionService` 协议 `16_6_*`：`16_6_0` 只读返回赛季进度、段位星数、
+匹配冷却 `lmt` 与守阵 `dinfo`；`16_6_5` 发起匹配（无 payload），`16_6_11` 推送对手与开局信息；准备出战发送
+`16_6_7 {ci, to:null}`（`ci` 来自 `ActUtil.getNewChangeSetId()`），`16_6_12` 推送结算（`r=-104` 为对方离开），
+`16_6_13` 为匹配/准备超时事件；匹配超时按官方 120 秒逻辑发送 `16_6_6` 取消，准备/结果等待超时发送 `16_6_14` 退出。
+默认只读预览；`--apply --user-said` 才执行一局并回读 `16_6_0` 校验战绩/段位/周进度变化。写前校验守阵已设置、
+服务器时间在 03:00-05:00/08:00-22:00 与匹配 20 秒冷却，任一项不满足即阻断且不自动改守阵；结果只写仓库外 JSON。
+
 ### 精灵进化工具
 
 `scripts/aoqi-pet-evo.py` 写前/写后刷新拥有缓存（`cacheStale/warnings`，`--strict-refresh` 返回退出码 3）；复用共享

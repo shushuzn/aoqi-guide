@@ -22,6 +22,7 @@
 | 每日签到、签到固定奖励、今日/本周活跃度奖励 | `scripts/aoqi-daily.py` | `tests/test_aoqi_daily.py` |
 | 荣誉勋章、成就等级奖励、荣誉等级奖励 | `scripts/aoqi-honor-medal.py` | `tests/test_aoqi_honor_medal.py` |
 | 阵型方案列表、切换当前方案、重命名方案 | `scripts/aoqi-formation.py` | `tests/test_aoqi_formation.py` |
+| 排位赛状态、守阵校验、匹配准备出战、单局排位、超时取消 | `scripts/aoqi-qualifying.py` | `tests/test_aoqi_qualifying.py` |
 | 邮件、离线附件、一键领附件、标记已读、删除邮件 | `scripts/aoqi-mail.py` | `tests/test_aoqi_mail.py` |
 | 精灵治疗、跟随精灵、修改精灵名 | `scripts/aoqi-pet-basic.py` | `tests/test_aoqi_pet_basic.py` |
 | 精灵多形态切换、形态组、切换形态 | `scripts/aoqi-multiform.py` | `tests/test_aoqi_multiform.py` |
@@ -49,6 +50,7 @@
 | `scripts/aoqi-contract.py` | 账号工具 | 契约兽绑定/解绑：默认只读；绑定仅走金币路线、不自动补钻，写前重读、写后双向校验 | `tests/test_aoqi_contract.py` |
 | `scripts/aoqi-daily.py` | 账号工具 | 每日签到与每日/周活跃固定奖励：默认只读，`--apply --user-said` 才写；任选仅标 `needsSelect` | `tests/test_aoqi_daily.py` |
 | `scripts/aoqi-formation.py` | 账号工具 | 阵型方案列表/切换/改名：默认只读，写操作需 `--apply --user-said`，写后回读当前方案 | `tests/test_aoqi_formation.py` |
+| `scripts/aoqi-qualifying.py` | 账号工具 | 排位赛单局：默认只读预览；`--apply --user-said` 才匹配 `16_6_5`→准备 `16_6_7`→等待 `16_6_12`→回读 `16_6_0`，开放时间/冷却/守阵阻断，超时自动取消或认输，不自动改守阵 | `tests/test_aoqi_qualifying.py` |
 | `scripts/aoqi-mail.py` | 账号工具 | 邮件与离线附件查询/领取/已读/删除：默认只读，分批处理，部分成功即停并回读 | `tests/test_aoqi_mail.py` |
 | `scripts/aoqi-pet-basic.py` | 账号工具 | 精灵治疗/跟随/改名：默认只读，VIP/金币费用计算与写后回读 | `tests/test_aoqi_pet_basic.py` |
 | `scripts/aoqi-multiform.py` | 账号工具 | 精灵多形态组查询与切换：校验同组与非租借，写前重读、写后双回读 | `tests/test_aoqi_multiform.py` |

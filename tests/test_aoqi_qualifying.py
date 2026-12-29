@@ -1,0 +1,624 @@
+#!/usr/bin/env python3
+"""aoqi-qualifying.py 排位赛单局包装测试。"""
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+def load_mod():
+    path = os.path.join(SCRIPTS, "aoqi-qualifying.py")
+    spec = importlib.util.spec_from_file_location("aoqi_qualifying_for_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def cst_ms(*args):
+    return int(dt.datetime(*args, tzinfo=dt.timezone(dt.timedelta(hours=8))).timestamp() * 1000)
+
+
+def raw_state(*, wp=30, lt=2, lmt=0, tc=12, st=12, ws=1, wc=7, sc=4, ur=100, isk=0,
+              dinfo=None):
+    if dinfo is None:
+        dinfo = {
+            "bi": 3,
+            "p": {
+                "n": "排位守阵",
+                "sp": 1200,
+                "cf": {"ps": "101#102#0#0#0#0#0#0#0", "zdl": 123456},
+            },
+        }
+    return {
+        "r": 1, "wp": wp, "lt": lt, "lmt": lmt, "tc": tc, "st": st, "ws": ws, "wc": wc,
+        "sc": sc, "ur": ur, "isk": isk, "ebs": st, "lst": 10, "islsk": 0, "ifo": 0,
+        "dinfo": dinfo,
+    }
+
+
+def envelope(raw, now_ms):
+    return {"ok": True, "resp": raw, "serverNowMs": now_ms}
+
+
+def finish_fixture(outcome="win"):
+    if outcome == "win":
+        return {"r": 1, "rec": {"as": 6, "ds": 2, "newStar": 13, "newScore": 5, "nr": 123, "gc": 10, "bi": 777},
+                "br": {"win": 0}, "srd": 0}
+    if outcome == "lose":
+        return {"r": 1, "rec": {"as": 1, "ds": 6, "newStar": 11, "newScore": 3, "nr": 124, "gc": 5, "bi": 778},
+                "br": {"win": 1}, "srd": 0}
+    if outcome == "draw":
+        return {"r": 1, "rec": {"as": 3, "ds": 3, "newStar": 12, "newScore": 4, "nr": 123, "gc": 0, "bi": 779},
+                "br": {"win": 2}, "srd": 0}
+    if outcome == "opponent_left":
+        return {"r": -104, "rec": {"as": 0, "ds": 0, "bi": 780}}
+    raise ValueError(outcome)
+
+
+def test_state_normalization_and_plan():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    st = mod.normalize_read_envelope(envelope(raw_state(), now))
+    assert st["serverHour"] == 12 and st["withinOpenHours"] is True
+    assert st["rank"]["name"] == "黄金3" and st["rank"]["starInRank"] == 3
+    assert st["defendFormation"]["hasFormation"] is True
+    assert st["defendFormation"]["power"] == 123456 and st["defendFormation"]["speed"] == 1200
+    assert st["matchCooldownRemainingSec"] == 0 and st["canMatch"] is True
+    plan = mod.build_plan(st)
+    assert plan["allowed"] is True and plan["autoSetDefendFormation"] is False
+
+    # 冷却中：lmt 为上一场匹配时间，20 秒冷却
+    st_cd = mod.normalize_read_envelope(envelope(raw_state(lmt=now - 5000), now))
+    assert st_cd["matchCooldownRemainingSec"] == 15 and st_cd["canMatch"] is False
+    assert any("匹配冷却中" in x for x in mod.build_plan(st_cd)["blockedReasons"])
+
+    # 官方开放时间：03:00-05:00、08:00-22:00
+    assert mod.normalize_read_envelope(envelope(raw_state(), cst_ms(2026, 12, 29, 3, 0)))["withinOpenHours"] is True
+    for hour in (0, 2, 5, 7, 22, 23):
+        st_h = mod.normalize_read_envelope(envelope(raw_state(), cst_ms(2026, 12, 29, hour, 0)))
+        assert st_h["withinOpenHours"] is False, hour
+        assert any("未到排位开放时间" in x for x in mod.build_plan(st_h)["blockedReasons"])
+    for hour in (4, 8, 12, 21):
+        assert mod.normalize_read_envelope(
+            envelope(raw_state(), cst_ms(2026, 12, 29, hour, 0))
+        )["withinOpenHours"] is True, hour
+
+    # 未设置守阵（全 0 ps / 空 dinfo）阻断，脚本不自动改阵
+    no_def = {"bi": 0, "p": {"sp": 0, "cf": {"ps": "0#0#0#0#0#0#0#0#0", "zdl": 0}}}
+    st_nd = mod.normalize_read_envelope(envelope(raw_state(dinfo=no_def), now))
+    assert st_nd["defendFormation"]["hasFormation"] is False and st_nd["canMatch"] is False
+    plan_nd = mod.build_plan(st_nd)
+    assert any("未设置排位守阵" in x for x in plan_nd["blockedReasons"])
+    assert plan_nd["autoSetDefendFormation"] is False
+    st_empty = mod.normalize_read_envelope(envelope(raw_state(dinfo={}), now))
+    assert st_empty["defendFormation"]["hasFormation"] is False
+
+    # 王者标记 / 无段位
+    wk = mod.normalize_read_envelope(envelope(raw_state(st=31, isk=1), now))
+    assert wk["rank"]["name"] == "王者" and wk["rank"]["id"] == 12
+    wl = mod.normalize_read_envelope(envelope(raw_state(st=31, isk=0), now))
+    assert wl["rank"]["name"] == "传说"
+    wn = mod.normalize_read_envelope(envelope(raw_state(st=0), now))
+    assert wn["rank"]["name"] == "无段位"
+    print("  ok  排位状态归一化、开放时间、冷却与守阵阻断")
+
+
+def test_match_finish_normalization_and_readback():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    before = mod.normalize_read_envelope(envelope(raw_state(tc=12, wc=7, st=12, wp=30), now))
+    after = mod.normalize_read_envelope(
+        envelope(raw_state(tc=13, wc=8, st=13, wp=40, ws=2, lmt=now), now + 1000)
+    )
+    info = mod.normalize_match_event({
+        "rn": "对手A", "rs": 14, "score": 88, "isk": 0, "ai": 0, "lmt": now,
+        "p": {"sp": 1300, "cf": {"ps": "1#2#0", "zdl": 99999}},
+    })
+    assert info["rivalNick"] == "对手A" and info["rivalPower"] == 99999
+    assert info["rivalRank"]["name"] == "黄金2" and info["hasRivalFormation"] is True
+
+    win = mod.normalize_finish_event(finish_fixture("win"))
+    assert win["outcome"] == "win" and win["matchCompleted"] is True
+    assert win["mySurvivals"] == 6 and win["rivalSurvivals"] == 2
+    assert win["newStar"] == 13 and win["newStarRank"]["name"] == "黄金2"
+    assert win["newScore"] == 5 and win["newMyRank"] == 123 and win["gainCoin"] == 10
+    assert win["newStarRank"]["name"] == "黄金2"
+
+    lose = mod.normalize_finish_event(finish_fixture("lose"))
+    assert lose["outcome"] == "lose" and lose["matchCompleted"] is True
+    draw = mod.normalize_finish_event(finish_fixture("draw"))
+    assert draw["outcome"] == "draw" and draw["matchCompleted"] is True
+    left = mod.normalize_finish_event(finish_fixture("opponent_left"))
+    assert left["outcome"] == "opponent_left" and left["opponentLeft"] is True
+    assert left["matchCompleted"] is False
+    # 没有 rec.as/ds 时从 br.win 兜底
+    br_finish = mod.normalize_finish_event({"r": 1, "br": {"win": 0}})
+    assert br_finish["outcome"] == "win"
+    # 未知回包不猜测胜负
+    unknown = mod.normalize_finish_event({"r": 1, "rec": {}})
+    assert unknown["outcome"] == "unknown" and unknown["matchCompleted"] is False
+
+    rb = mod.build_readback(before, after, win)
+    assert rb["verified"] is True and rb["terminalOutcome"] is True
+    assert rb["deltas"] == {
+        "totalFights": 1, "wins": 1, "stars": 1, "score": 0, "weekProgress": 10, "winStreak": 1
+    }
+    # 没有状态变化时回读不通过
+    rb_same = mod.build_readback(before, before, win)
+    assert rb_same["verified"] is False
+    # 对方离开也要求回读有匹配时间或战绩变化
+    rb_left = mod.build_readback(before, after, left)
+    assert rb_left["verified"] is True and rb_left["terminalOutcome"] is True
+    assert mod.build_readback(before, before, left)["verified"] is False
+    print("  ok  匹配/结算归一化、胜负判定与回读校验")
+
+
+def test_js_builders_contract():
+    mod = load_mod()
+    all_js = {
+        "read": mod.build_read_js(),
+        "matchStart": mod.build_match_start_js(),
+        "matchPoll": mod.build_match_poll_js(),
+        "cancel": mod.build_cancel_match_js(),
+        "ready": mod.build_ready_start_js(),
+        "finishPoll": mod.build_finish_poll_js(),
+        "giveUp": mod.build_give_up_js(),
+        "cleanup": mod.build_cleanup_js(),
+    }
+    assert "16_6_0" in all_js["read"] and "sendXtMessage" in all_js["read"]
+    assert "DateUtil.getServerTimeInMS" in all_js["read"]
+    assert "16_6_5" in all_js["matchStart"] and "16_6_11" in all_js["matchStart"]
+    assert "16_6_13" in all_js["matchStart"]
+    assert "16_6_11" in all_js["matchPoll"] and "16_6_13" in all_js["matchPoll"]
+    assert "16_6_6" in all_js["cancel"]
+    ready = all_js["ready"]
+    assert "16_6_7" in ready and "getNewChangeSetId" in ready and "to: null" in ready
+    assert "16_6_12" in ready and "16_6_13" in ready
+    assert "16_6_12" in all_js["finishPoll"] and "16_6_13" in all_js["finishPoll"]
+    assert "16_6_14" in all_js["giveUp"]
+    assert "removeEventListener" in all_js["cleanup"]
+    # 只包装出战流程，不包含自动改守阵/改默认阵等写命令
+    joined = "\n".join(all_js.values())
+    for forbidden in ("16_6_2", "16_6_3", "16_6_4", "16_6_9", "16_6_30"):
+        assert forbidden not in joined, forbidden
+    print("  ok  JS 协议构造与不碰守阵/奖励命令")
+
+
+def run_js_sequence(mod, js_list, scenario):
+    """用 Node mock 在同一 window 上顺序执行多段 JS，验证跨调用事件监听。"""
+    node_script = r"""
+const fs = require('fs');
+const scripts = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const sc = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+let state = JSON.parse(JSON.stringify(sc.stateBefore));
+const stateAfter = JSON.parse(JSON.stringify(sc.stateAfter));
+const listeners = {};
+const calls = [];
+let ci = 100;
+let canceled = false;
+let gaveUp = false;
+function dispatch(cmd, params) {
+  const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+  setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(params)) })));
+}
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    calls.push({ ext, cmd, payload: payload == null ? null : JSON.parse(JSON.stringify(payload)) });
+    if (cmd === '16_6_0') {
+      dispatch(cmd, state);
+    } else if (cmd === '16_6_5') {
+      if (sc.matchError) {
+        dispatch(cmd, { r: sc.matchError });
+        return;
+      }
+      dispatch(cmd, { r: 1 });
+      if (!sc.noMatch) {
+        setTimeout(() => dispatch('16_6_11', sc.match), 20);
+      }
+    } else if (cmd === '16_6_6') {
+      canceled = true;
+      dispatch(cmd, { r: 1 });
+    } else if (cmd === '16_6_7') {
+      if (sc.readyError) {
+        dispatch(cmd, { r: sc.readyError });
+        return;
+      }
+      dispatch(cmd, { r: 1 });
+      setTimeout(() => {
+        if (sc.finish) {
+          dispatch('16_6_12', sc.finish);
+          state = JSON.parse(JSON.stringify(stateAfter));
+        }
+      }, 20);
+    } else if (cmd === '16_6_14') {
+      gaveUp = true;
+      dispatch(cmd, { r: 1 });
+    } else {
+      dispatch(cmd, { r: -99 });
+    }
+  },
+};
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => ++ci },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  DateUtil: { getServerTimeInMS: () => sc.nowMs },
+  SocketClient: { instance: sock },
+} };
+(async () => {
+  const outs = [];
+  for (const code of scripts) outs.push(await eval(code));
+  console.log(JSON.stringify({ outs, calls, canceled, gaveUp, listeners: Object.keys(listeners).filter((k) => listeners[k].size > 0) }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        scripts_path = os.path.join(td, "scripts.json")
+        scenario_path = os.path.join(td, "scenario.json")
+        node_path = os.path.join(td, "mock.js")
+        with open(scripts_path, "w", encoding="utf-8") as f:
+            json.dump(js_list, f, ensure_ascii=False)
+        with open(scenario_path, "w", encoding="utf-8") as f:
+            json.dump(scenario, f, ensure_ascii=False)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, scripts_path, scenario_path],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        return json.loads(proc.stdout.strip())
+
+
+def test_js_mock_flow():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    scenario = {
+        "nowMs": now,
+        "stateBefore": raw_state(tc=12, wc=7, st=12, wp=30),
+        "stateAfter": raw_state(tc=13, wc=8, st=13, wp=40, ws=2, lmt=now),
+        "match": {"rn": "对手A", "rs": 14, "score": 88, "isk": 0, "lmt": now,
+                  "p": {"sp": 1300, "cf": {"ps": "1#2#0", "zdl": 99999}}},
+        "finish": finish_fixture("win"),
+    }
+    seq = [
+        mod.build_read_js(500), mod.build_match_start_js(500), mod.build_match_poll_js(500),
+        mod.build_ready_start_js(500), mod.build_finish_poll_js(500), mod.build_read_js(500),
+        mod.build_cleanup_js(),
+    ]
+    out = run_js_sequence(mod, seq, scenario)
+    outs = out["outs"]
+    assert outs[0]["ok"] is True and outs[0]["resp"]["r"] == 1 and outs[0]["resp"]["tc"] == 12
+    assert outs[1]["sent"] is True and outs[1]["ack"]["r"] == 1
+    assert outs[2]["state"] == "matched" and outs[2]["match"]["rn"] == "对手A"
+    assert outs[3]["sent"] is True and outs[3]["ack"]["r"] == 1
+    assert outs[3]["ci"] == 101 and outs[3]["payload"] == {"ci": 101, "to": None}
+    assert outs[4]["state"] == "finished" and outs[4]["finish"]["rec"]["as"] == 6
+    assert outs[5]["resp"]["tc"] == 13 and outs[5]["resp"]["st"] == 13
+    assert outs[6] == {"ok": True}
+    assert [c["cmd"] for c in out["calls"]] == ["16_6_0", "16_6_5", "16_6_7", "16_6_0"]
+    assert out["calls"][1]["payload"] is None and out["calls"][2]["payload"] == {"ci": 101, "to": None}
+    assert out["canceled"] is False and out["gaveUp"] is False
+    assert out["listeners"] == []
+
+    # 匹配超时：不匹配时不发送 16_6_6，由脚本在 deadline 后调用 cancel 段
+    scenario_to = {
+        "nowMs": now, "stateBefore": raw_state(), "stateAfter": raw_state(),
+        "noMatch": True, "match": {},
+    }
+    seq_to = [mod.build_read_js(500), mod.build_match_start_js(500), mod.build_match_poll_js(50),
+              mod.build_cancel_match_js(500), mod.build_read_js(500), mod.build_cleanup_js()]
+    out_to = run_js_sequence(mod, seq_to, scenario_to)
+    assert out_to["outs"][2]["state"] == "waiting"
+    assert out_to["outs"][3]["sent"] is True and out_to["outs"][3]["ack"]["r"] == 1
+    assert out_to["canceled"] is True
+    assert [c["cmd"] for c in out_to["calls"]] == ["16_6_0", "16_6_5", "16_6_6", "16_6_0"]
+    assert out_to["listeners"] == []
+
+    # 对方离开：16_6_12 r=-104 原样解析为 opponent_left
+    scenario_left = {
+        "nowMs": now, "stateBefore": raw_state(lmt=0), "stateAfter": raw_state(lmt=now),
+        "match": scenario["match"], "finish": finish_fixture("opponent_left"),
+    }
+    seq_left = [mod.build_read_js(500), mod.build_match_start_js(500), mod.build_match_poll_js(500),
+                mod.build_ready_start_js(500), mod.build_finish_poll_js(500), mod.build_cleanup_js()]
+    out_left = run_js_sequence(mod, seq_left, scenario_left)
+    fin = out_left["outs"][4]
+    assert fin["state"] == "finished" and fin["finish"]["r"] == -104
+    assert mod.normalize_finish_event(fin["finish"])["outcome"] == "opponent_left"
+    print("  ok  Node mock：匹配→准备→结算、超时取消、对方离开")
+
+
+def make_fake_client(mod, responses, *, match_poll_default=None, cancel_response=None,
+                     give_up_response=None):
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.evals = []
+            self.responses = list(responses)
+            self.closed = False
+            self.connected = False
+            self.match_poll_default = match_poll_default
+
+        def connect(self):
+            self.connected = True
+            return self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def eval(self, js):
+            self.evals.append(js)
+            if "delete window.__aoqiQualifying" in js:
+                return {"ok": True}
+            if 'const cfg = {"cmd": "16_6_6"' in js:
+                return cancel_response or {"sent": True, "ack": {"r": 1}}
+            if 'const cfg = {"cmd": "16_6_14"' in js:
+                return give_up_response or {"sent": True, "ack": {"r": 1}}
+            if "if (ev.cmd === '16_6_11')" in js:
+                if self.match_poll_default is not None:
+                    return self.match_poll_default
+                return self.responses.pop(0)
+            if "if (ev.cmd === '16_6_12')" in js:
+                return self.responses.pop(0)
+            return self.responses.pop(0)
+
+        def close(self):
+            self.closed = True
+
+    return FakeClient
+
+
+def run_main(mod, argv, fake_cls):
+    fake_holder = {}
+    fake_module = type("FakeApi", (), {})()
+
+    def make_client(**kwargs):
+        c = fake_cls(**kwargs)
+        fake_holder["client"] = c
+        return c
+
+    fake_module.AQLibClient = make_client
+    old = mod.load_api_module
+    mod.load_api_module = lambda: fake_module
+    stdout, stderr = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            rc = mod.main(argv)
+    finally:
+        mod.load_api_module = old
+    return rc, stdout.getvalue(), stderr.getvalue(), fake_holder.get("client")
+
+
+def test_main_preview_and_gates():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "q.json")
+        fake = make_fake_client(mod, [envelope(raw_state(), now)])
+        rc, stdout, stderr, client = run_main(mod, ["--out", out], fake)
+        assert rc == 0 and os.path.isfile(out)
+        res = json.load(open(out, encoding="utf-8"))
+        assert res["ok"] is True and res["readOnly"] is True and res["writeAttempted"] == 0
+        assert res["stateBefore"]["rank"]["name"] == "黄金3"
+        assert "当前可开赛" in stdout and "结果：" in stdout
+        assert client is not None and client.connected and client.closed
+        assert len(client.evals) == 2  # 1 次只读 + cleanup
+        assert all("16_6_5" not in js and "16_6_7" not in js for js in client.evals)
+
+        # 冷却中只读预览：显示阻断但不发写请求
+        out2 = os.path.join(td, "q2.json")
+        fake2 = make_fake_client(mod, [envelope(raw_state(lmt=now - 5000), now)])
+        rc, stdout, stderr, client2 = run_main(mod, ["--out", out2], fake2)
+        assert rc == 0
+        res2 = json.load(open(out2, encoding="utf-8"))
+        assert res2["ok"] is True and res2["blockedReasons"]
+        assert any("匹配冷却中" in x for x in res2["blockedReasons"])
+        assert "当前暂不可开赛" in stdout and "当前可开赛" not in stdout
+        assert res2["writeAttempted"] == 0
+
+        # apply 必须带 --user-said，且不得连接客户端
+        called = {"n": 0}
+
+        def bad_make(**kwargs):
+            called["n"] += 1
+            raise AssertionError("不应连接")
+
+        fake_module = type("FakeApi", (), {})()
+        fake_module.AQLibClient = bad_make
+        old = mod.load_api_module
+        mod.load_api_module = lambda: fake_module
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                rc3 = mod.main(["--apply", "--out", os.path.join(td, "q3.json")])
+        finally:
+            mod.load_api_module = old
+        assert rc3 == 2 and called["n"] == 0
+
+        # 预览阻断（未设守阵）时 apply 直接阻断，零写请求
+        out4 = os.path.join(td, "q4.json")
+        no_def = {"bi": 0, "p": {"sp": 0, "cf": {"ps": "0#0#0#0#0#0#0#0#0", "zdl": 0}}}
+        fake4 = make_fake_client(mod, [envelope(raw_state(dinfo=no_def), now)])
+        rc, stdout, stderr, client4 = run_main(
+            mod, ["--apply", "--user-said", "去打一局排位", "--out", out4], fake4
+        )
+        assert rc == 0
+        res4 = json.load(open(out4, encoding="utf-8"))
+        assert res4["ok"] is True and res4["blocked"] is True and res4["applied"] is False
+        assert res4["writeAttempted"] == 0
+        assert "已阻断" in stdout and "未发送任何写请求" in stdout
+        assert len(client4.evals) == 2
+        assert all("16_6_5" not in js and "16_6_7" not in js for js in client4.evals)
+
+        # 输出落到仓库内被拒绝
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc5 = mod.main(["--out", os.path.join(ROOT, "tmp-q.json")])
+        assert rc5 == 2
+    print("  ok  CLI 只读预览、apply 用户原话门禁、阻断零写与仓库外输出")
+
+
+def test_main_apply_win_and_ambiguous_ready():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    before = envelope(raw_state(tc=12, wc=7, st=12, wp=30), now)
+    after = envelope(raw_state(tc=13, wc=8, st=13, wp=40, ws=2, lmt=now), now + 1000)
+    match_env = {"sent": True, "ack": {"r": 1}}
+    poll_match = {"state": "matched", "match": {
+        "rn": "对手A", "rs": 14, "score": 88, "isk": 0, "lmt": now,
+        "p": {"sp": 1300, "cf": {"ps": "1#2#0", "zdl": 99999}},
+    }}
+    ready_env = {"sent": True, "ci": 101, "payload": {"ci": 101, "to": None}, "ack": {"r": 1}}
+    poll_finish = {"state": "finished", "finish": finish_fixture("win")}
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "win.json")
+        fake = make_fake_client(mod, [before, match_env, poll_match, ready_env, poll_finish, after])
+        rc, stdout, stderr, client = run_main(
+            mod,
+            ["--apply", "--user-said", "去打一局排位", "--out", out,
+             "--match-timeout", "2", "--ready-timeout", "2", "--poll-ms", "50"],
+            fake,
+        )
+        assert rc == 0, (rc, stdout, stderr)
+        res = json.load(open(out, encoding="utf-8"))
+        assert res["ok"] is True and res["applied"] is True and res["matched"] is True
+        assert res["outcome"] == "win" and res["matchCompleted"] is True
+        assert res["verified"] is True and res["match"]["rivalNick"] == "对手A"
+        assert res["finish"]["mySurvivals"] == 6 and res["finish"]["newMyRank"] == 123
+        assert res["readback"]["deltas"]["totalFights"] == 1
+        assert res["readback"]["deltas"]["wins"] == 1
+        assert res["readback"]["deltas"]["stars"] == 1
+        assert res["readback"]["deltas"]["weekProgress"] == 10
+        assert res["writeAttempted"] == 2 and res["writeOk"] == 2
+        assert res["ready"]["ci"] == 101 and res["ready"]["payload"] == {"ci": 101, "to": None}
+        assert "排位单局：ok=True outcome=win" in stdout and "回读变化" in stdout
+        assert any("'16_6_7'" in js or "16_6_7" in js for js in client.evals)
+        assert all("16_6_3" not in js and "16_6_4" not in js for js in client.evals)
+
+        # 准备回包超时但 16_6_12 已到：回包不确定但由结果事件确认
+        out2 = os.path.join(td, "amb.json")
+        ready_amb = {"sent": True, "ci": 101, "payload": {"ci": 101, "to": None},
+                     "ack": {"__timeout": True}}
+        fake2 = make_fake_client(mod, [before, match_env, poll_match, ready_amb, poll_finish, after])
+        rc, stdout, stderr, client = run_main(
+            mod,
+            ["--apply", "--user-said", "去打一局排位", "--out", out2,
+             "--match-timeout", "2", "--ready-timeout", "2", "--poll-ms", "50"],
+            fake2,
+        )
+        assert rc == 0, (rc, stdout, stderr)
+        res2 = json.load(open(out2, encoding="utf-8"))
+        assert res2["ok"] is True and res2["matched"] is True
+        assert res2["writeAttempted"] == 2 and res2["writeOk"] == 1
+        assert res2["ambiguousWrite"] == 1 and res2["ambiguousConfirmedWrite"] == 1
+        assert res2["verifiedByReadback"] is True
+        assert any("准备出战回包不确定" in w for w in res2["warnings"])
+    print("  ok  CLI apply 单局胜负流程与不确定回包由结果确认")
+
+
+def test_main_match_timeout_cancel_and_opponent_left():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    before = envelope(raw_state(), now)
+    after = envelope(raw_state(lmt=now + 1000), now + 2000)
+    match_env = {"sent": True, "ack": {"r": 1}}
+    with tempfile.TemporaryDirectory() as td:
+        # 匹配一直 waiting，超时后自动 16_6_6 取消，只读回读 lmt 变化
+        out = os.path.join(td, "timeout.json")
+        cancel_env = {"sent": True, "ack": {"r": 1}}
+        fake = make_fake_client(
+            mod, [before, match_env, after], match_poll_default={"state": "waiting"},
+            cancel_response=cancel_env,
+        )
+        rc, stdout, stderr, client = run_main(
+            mod,
+            ["--apply", "--user-said", "去打一局排位", "--out", out,
+             "--match-timeout", "1", "--ready-timeout", "1", "--poll-ms", "20"],
+            fake,
+        )
+        assert rc == 0, (rc, stdout, stderr)
+        res = json.load(open(out, encoding="utf-8"))
+        assert res["ok"] is True and res["matched"] is False and res["matchCompleted"] is False
+        assert res["outcome"] == "match_timeout" and res["canceled"] is True
+        assert res["cancelMatch"]["ok"] is True
+        assert res["writeAttempted"] == 2  # match + cancel
+        assert any("自动取消匹配" in w for w in res["warnings"])
+        assert any('const cfg = {"cmd": "16_6_6"' in js for js in client.evals)
+        assert "已发送匹配请求" in stdout
+
+        # 对方离开：16_6_12 r=-104，不计胜负但读取回读确认
+        before_left = envelope(raw_state(lmt=0), now)
+        after_left = envelope(raw_state(lmt=now), now + 1000)
+        poll_match = {"state": "matched", "match": {
+            "rn": "对手B", "rs": 0, "score": 0, "isk": 0, "lmt": now,
+            "p": {"sp": 1000, "cf": {"ps": "1#2#0", "zdl": 10000}},
+        }}
+        ready_env = {"sent": True, "ci": 101, "payload": {"ci": 101, "to": None}, "ack": {"r": 1}}
+        poll_left = {"state": "finished", "finish": finish_fixture("opponent_left")}
+        out2 = os.path.join(td, "left.json")
+        fake2 = make_fake_client(mod, [before_left, match_env, poll_match, ready_env, poll_left, after_left])
+        rc, stdout, stderr, client = run_main(
+            mod,
+            ["--apply", "--user-said", "去打一局排位", "--out", out2,
+             "--match-timeout", "2", "--ready-timeout", "2", "--poll-ms", "50"],
+            fake2,
+        )
+        assert rc == 0, (rc, stdout, stderr)
+        res2 = json.load(open(out2, encoding="utf-8"))
+        assert res2["ok"] is True and res2["matched"] is True
+        assert res2["outcome"] == "opponent_left" and res2["matchCompleted"] is False
+        assert res2["verified"] is True
+        assert any("对方已离开" in w for w in res2["warnings"])
+    print("  ok  CLI 匹配超时自动取消与对方离开结算")
+
+
+def test_ready_failure_gives_up():
+    mod = load_mod()
+    now = cst_ms(2026, 12, 29, 12, 0, 0)
+    before = envelope(raw_state(), now)
+    after = envelope(raw_state(lmt=now), now + 1000)
+    match_env = {"sent": True, "ack": {"r": 1}}
+    poll_match = {"state": "matched", "match": {
+        "rn": "对手C", "rs": 0, "score": 0, "isk": 0, "lmt": now,
+        "p": {"sp": 1000, "cf": {"ps": "1#2#0", "zdl": 10000}},
+    }}
+    ready_env = {"sent": True, "ci": 101, "payload": {"ci": 101, "to": None}, "ack": {"r": -106}}
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "readyfail.json")
+        fake = make_fake_client(mod, [before, match_env, poll_match, ready_env, after])
+        rc, stdout, stderr, client = run_main(
+            mod,
+            ["--apply", "--user-said", "去打一局排位", "--out", out,
+             "--match-timeout", "2", "--ready-timeout", "2", "--poll-ms", "50"],
+            fake,
+        )
+        assert rc == 1
+        res = json.load(open(out, encoding="utf-8"))
+        assert res["ok"] is False and res["outcome"] == "ready_failed"
+        assert res["giveUpSent"] is True and res["giveUp"]["sent"] is True
+        assert any("设置阵型失败" in e for e in res["errors"])
+        assert any('const cfg = {"cmd": "16_6_14"' in js for js in client.evals)
+    print("  ok  CLI 准备失败发送 16_6_14 清理并报错")
+
+
+if __name__ == "__main__":
+    test_state_normalization_and_plan()
+    test_match_finish_normalization_and_readback()
+    test_js_builders_contract()
+    test_js_mock_flow()
+    test_main_preview_and_gates()
+    test_main_apply_win_and_ambiguous_ready()
+    test_main_match_timeout_cancel_and_opponent_left()
+    test_ready_failure_gives_up()
+    print("ALL PASS")
