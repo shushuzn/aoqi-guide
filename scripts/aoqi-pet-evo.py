@@ -315,6 +315,18 @@ def refresh_owned_after_apply(preclaim: Any, after: Any, out_path: str | None = 
         return {"ok": False, "error": str(e)}
 
 
+def add_owned_refresh_warning(result: dict[str, Any], info: Any) -> dict[str, Any]:
+    """写后拥有缓存刷新失败时记录明确警告，不伪装成进化失败。"""
+    if isinstance(info, dict) and info.get("ok") is True:
+        return result
+    detail = info.get("error") if isinstance(info, dict) else "缺少写后刷新结果"
+    msg = "写后拥有缓存刷新失败：" + str(detail or "未知错误")
+    warnings = result.setdefault("warnings", [])
+    if msg not in warnings:
+        warnings.append(msg)
+    return result
+
+
 def write_json(path: str, data: dict[str, Any]) -> None:
     p = os.path.abspath(path)
     os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -360,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
         "ok": False, "op": "evolve", "command": CMD_EVO, "applied": False,
         "targetRace": args.ri, "targetName": entry.get("name"), "plan": None,
         "ownedRefresh": None, "ownedRefreshAfter": None, "writeResponse": None, "after": None, "verify": None,
-        "errors": [], "schema": "aoqi-pet-evo/1",
+        "errors": [], "warnings": [], "schema": "aoqi-pet-evo/1",
     }
     client = api.AQLibClient(
         cdp=args.cdp, headless=bool(args.headless),
@@ -424,6 +436,7 @@ def main(argv: list[str] | None = None) -> int:
                 result["verify"] = {"verified": verified and consumed_ok, "errors": v_errors}
                 result["applied"] = True
                 result["ownedRefreshAfter"] = refresh_owned_after_apply(preclaim, after, args.owned_out)
+                add_owned_refresh_warning(result, result["ownedRefreshAfter"])
                 if not consumed_ok:
                     result["errors"] = list(result["writeResponse"]["errors"] or ["1022_1 响应失败"])
                 elif not verified:
@@ -455,6 +468,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{'已执行并回读通过' if result.get('applied') else '只读预览，未写入'}")
     else:
         print("失败：" + "；".join(result.get("errors") or []), file=sys.stderr)
+    if result.get("warnings"):
+        print("警告：" + "；".join(str(w) for w in result["warnings"]), file=sys.stderr)
     timing_text = " ".join(f"{k}={v}s" for k, v in timings.items())
     print(f"已写入 {os.path.abspath(args.out)}（{timing_text}）", file=sys.stderr)
     return 0 if result.get("ok") else 2

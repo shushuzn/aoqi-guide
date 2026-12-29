@@ -5,6 +5,10 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 年费自选与写后刷新补强：`scripts/aoqi-activity.py` 新增 `--qjfk-evolve-pet` 指定放入进化的前置实例并校验官方 `evoType`
+  支持放入进化；`PetOpen` 进化失败保留 `move`/前后置状态与位置提示，汇总可同时输出 `failed` 与 `needsEvolution`；
+  活动 JS 统计成功写请求 `writeOk`，仅实际写入后刷新拥有缓存，刷新失败进入 `warnings` 与 `refreshFailed` 待办；
+  `scripts/aoqi-pet-evo.py` 写后刷新失败记录 `warnings`。
 - 年费团队送豪礼自选领取与进化闭环：`scripts/aoqi-activity.py` 的 `qjfk` 汇总在存在 `final` 时改用终结快照的
   `coins/dailyGames/openedIndices/gainedIndices/claimableCount/needsSelect/remaining`，`runQjfk` 在 `final` 写入剩余可选项；
   `select` 新增 `claimOk/claimVerified/evolutionRequired/evolutionPending/nextAction/evolution` 区分活动已领取、

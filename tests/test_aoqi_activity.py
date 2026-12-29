@@ -2,11 +2,14 @@
 """aoqi-activity.py 活动领取包装的规则、开关与汇总逻辑离线回归测试。"""
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
 import tempfile
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -268,6 +271,7 @@ def test_select_constants_and_config():
     assert pcfg["rewardType"] == "PetPool" and pcfg["label"] == "[灵初]造赋王者·以撒"
     assert pcfg["poolIndex"] == 6 and pcfg["poolKind"] == "PetOpen" and pcfg["prereq"] == [5264]
     assert pcfg["evolve"] is False and pcfg["evolveEvi"] == 769 and pcfg["evolveRequiredRaces"] == [5264]
+    assert pcfg["evolvePet"] == 0 and pcfg["evolveType"] == 3
     assert pcfg["choice"] == "指定A/S/SS精灵任选1只（[灵初]造赋王者·以撒）"
     assert calls[-1][-2:] == ["--surface", "选TA：指定A/S/SS精灵任选1只（[灵初]造赋王者·以撒）"]
     pjs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, pcfg)
@@ -294,18 +298,52 @@ def test_select_constants_and_config():
     finally:
         mod.subprocess.run = old_run
     assert ecfg["evolve"] is True and ecfg["evolveEvi"] == 769 and ecfg["evolveRequiredRaces"] == [5264]
+    assert ecfg["evolvePet"] == 0 and ecfg["evolveType"] == 3
     ejs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, ecfg)
     assert '"evolve":true' in ejs and '"evolveEvi":769' in ejs
+    mod.subprocess.run = fake_run
+    try:
+        ecfg_pet = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 4, 0,
+            "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True, 11,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    assert ecfg_pet["evolvePet"] == 11
+    epjs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, ecfg_pet)
+    assert '"evolvePet":11' in epjs
     for kwargs in (
         dict(index=1, option=0, choice="[灵初]玄秘洞微·玄皇", pet=None, race=7011, evolve=True),
+        dict(index=1, option=0, choice="[灵初]玄秘洞微·玄皇", pet=None, race=7011, evolve=True, evolve_pet=11),
         dict(index=3, option=1, choice="聚星石×200", pet=None, race=None, evolve=True),
+        dict(index=4, option=0, choice="指定A/S/SS精灵任选1只（[灵初]造赋王者·以撒）", pet=None, race=7006,
+             evolve=False, evolve_pet=11),
     ):
         try:
             mod.build_qjfk_select_config("/tmp/aoqi-test-select-task.json", activities=["qjfk"], apply=True, **kwargs)
         except SystemExit:
             pass
         else:
-            raise AssertionError(f"--qjfk-evolve 非 PetOpen 应被拒绝：{kwargs}")
+            raise AssertionError(f"--qjfk-evolve 非法组合应被拒绝：{kwargs}")
+    # 官方 evoType=1（仅新获得）不允许放入前置进化
+    orig_entry = mod.qjfk_pet_evo_entry
+    mod.qjfk_pet_evo_entry = lambda race_id: {
+        "cmdEvoId": 769, "requiredRaces": [5264], "evoType": 1, "evoTypeLabel": "仅新获得",
+    }
+    mod.subprocess.run = fake_run
+    try:
+        try:
+            mod.build_qjfk_select_config(
+                "/tmp/aoqi-test-select-task.json", 4, 0,
+                "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True,
+            )
+        except SystemExit as e:
+            assert "evoType=1" in str(e)
+        else:
+            raise AssertionError("evoType=1 不允许 --qjfk-evolve")
+    finally:
+        mod.qjfk_pet_evo_entry = orig_entry
+        mod.subprocess.run = old_run
     # PetPool 非法参数：不接受 --qjfk-pet，必须给候选 raceId 且 choice 包含候选名
     for kwargs in (
         dict(index=4, option=0, choice="[灵初]造赋王者·以撒", pet=154, race=7006),
@@ -664,6 +702,7 @@ def test_summarize():
                 },
             },
         },
+        "ownedRefreshAfter": {"ok": True, "source": "aoqi-activity postwrite"},
         "errors": [],
     })
     q = qapplied["activities"]["qjfk"]
@@ -671,7 +710,102 @@ def test_summarize():
     assert q["claimed"] == [4] and q["needsEvolution"] is False and q["nextAction"] is None
     assert q["select"]["claimOk"] is True and q["select"]["evolutionPending"] is False
     assert qapplied["hasPendingAction"] is False and qapplied["needsAction"] == []
+    assert qapplied["warnings"] == []
+    # 写后拥有缓存刷新失败必须进入 warnings 与待办，不能静默通过
+    warned = mod.summarize({
+        "ok": True, "applied": True, "activities": {},
+        "ownedRefreshAfter": {"ok": False, "error": "timeout"},
+    })
+    assert warned["warnings"] == ["写后拥有缓存刷新失败：timeout"]
+    assert warned["hasPendingAction"] is True
+    assert warned["needsAction"] == [{
+        "activity": "owned-refresh", "type": "refreshFailed",
+        "detail": "写后拥有缓存刷新失败：timeout",
+    }]
+    # 仅成功写请求后才算实际写入；预览/零写入不触发写后刷新
+    assert mod.has_successful_activity_write({"writeOk": 0}) is False
+    assert mod.has_successful_activity_write({}) is False
+    assert mod.has_successful_activity_write({"writeOk": 1}) is True
+    assert mod.has_successful_activity_write({"writeOk": 2}) is True
     print("  ok  预览与执行结果汇总")
+
+
+def test_activity_main_postwrite_refresh_flow():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    out_path = os.path.join(td, "activity.json")
+    state = {"writeOk": 1, "failAfter": False, "sources": []}
+
+    class FakeClient:
+        def __init__(self, cdp=None, headless=False, chromium=None, startup_timeout=60):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def eval(self, js):
+            return {
+                "ok": True, "applied": True, "writeOk": state["writeOk"],
+                "activities": {
+                    "fiveday": {
+                        "ok": True, "claimable": 0, "claimed": [], "failed": None,
+                        "initial": {"claimableCount": 0}, "final": {"claimableCount": 0},
+                    },
+                },
+            }
+
+    class RefreshError(RuntimeError):
+        pass
+
+    fake_refresh = types.SimpleNamespace(
+        RefreshError=RefreshError,
+        read_and_refresh_owned=lambda client, out_path=None, source="", wait_ms=8000: (
+            state["sources"].append(source) or (
+                {"ok": False, "error": "timeout", "source": source} if state["failAfter"]
+                else {"ok": True, "source": source, "petCount": 2}
+            )
+        ),
+        require_refresh_ok=lambda info, action="": info,
+    )
+    old_api = mod.load_api_module
+    old_refresh = mod.load_preclaim_refresh_module
+    mod.load_api_module = lambda: types.SimpleNamespace(AQLibClient=FakeClient)
+    mod.load_preclaim_refresh_module = lambda: fake_refresh
+    try:
+        # 零写入 --apply 不触发写后刷新
+        state.update({"writeOk": 0, "failAfter": False, "sources": []})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["--activities", "fiveday", "--apply", "--out", out_path, "--throttle-ms", "0"])
+        assert rc == 0 and state["sources"] == []
+        assert json.load(open(out_path, encoding="utf-8")).get("ownedRefreshAfter") is None
+        # 成功写请求后触发写后刷新
+        state.update({"writeOk": 1, "failAfter": False, "sources": []})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["--activities", "fiveday", "--apply", "--out", out_path, "--throttle-ms", "0"])
+        assert rc == 0 and state["sources"] == ["aoqi-activity postwrite"]
+        saved = json.load(open(out_path, encoding="utf-8"))
+        assert saved["ownedRefreshAfter"]["ok"] is True
+        summary = json.loads(buf.getvalue().strip().splitlines()[-1])
+        assert summary["warnings"] == [] and summary["hasPendingAction"] is False
+        # 写后刷新失败必须在汇总里出现 warnings 与 refreshFailed 待办
+        state.update({"writeOk": 1, "failAfter": True, "sources": []})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["--activities", "fiveday", "--apply", "--out", out_path, "--throttle-ms", "0"])
+        assert rc == 0 and state["sources"] == ["aoqi-activity postwrite"]
+        summary = json.loads(buf.getvalue().strip().splitlines()[-1])
+        assert summary["warnings"] == ["写后拥有缓存刷新失败：timeout"]
+        assert summary["hasPendingAction"] is True
+        assert summary["needsAction"][-1]["type"] == "refreshFailed"
+    finally:
+        mod.load_api_module = old_api
+        mod.load_preclaim_refresh_module = old_refresh
+    print("  ok  活动主流程按成功写请求触发写后刷新并暴露刷新失败警告")
 
 
 def test_fiveday_task_details_and_post_claim_summary():
@@ -1476,7 +1610,7 @@ def test_qjfk_material_js_mock_flow():
     state = _qjfk_mock_state(3, "4:2076", 846, 103, 1, 200)
     r = _run_qjfk_material_js_with_mock(js, state)
     out = r["out"]
-    assert out["ok"] is True and out["applied"] is True, out
+    assert out["ok"] is True and out["applied"] is True and out["writeOk"] == 1, out
     act = out["activities"]["qjfk"]
     assert act["ok"] is True and act["failed"] is None and act["claimed"] == [3], act
     sel = act["select"]
@@ -1545,7 +1679,7 @@ def test_qjfk_petpool_js_mock_flow():
     r = _run_qjfk_material_js_with_mock(js, state)
     out = r["out"]
     act = out["activities"]["qjfk"]
-    assert out["ok"] is True and out["applied"] is True, out
+    assert out["ok"] is True and out["applied"] is True and out["writeOk"] == 1, out
     assert act["ok"] is True and act["failed"] is None and act["claimed"] == [4], act
     sel = act["select"]
     assert sel["ok"] is True and sel["verified"] is True and sel["rewardType"] == "PetPool", sel
@@ -1631,20 +1765,24 @@ def test_qjfk_petopen_evolve_js_mock_flow():
     try:
         cfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 4, 0,
-            "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True,
+            "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True, 12,
         )
     finally:
         mod.subprocess.run = old_run
+    assert cfg["evolvePet"] == 12
     js = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg)
-    # PetOpen + --qjfk-evolve：前置在仓库，先取回背包再 1022_1 进化并回读目标
+    # PetOpen + --qjfk-evolve --qjfk-evolve-pet 12：背包有 11 仍必须指定仓库 12，先取回再 1022_1 进化并回读
     state = _qjfk_petpool_mock_state(
-        4, [{"raceId": 5264, "id": 11, "name": "[神运]造灵王者·以撒", "level": 120, "bag": "vip"}],
+        4, [
+            {"raceId": 5264, "id": 11, "name": "[神运]造灵王者·以撒", "level": 1, "bag": "pack"},
+            {"raceId": 5264, "id": 12, "name": "[神运]造灵王者·以撒", "level": 120, "bag": "vip"},
+        ],
         104, 6,
     )
-    state["expect"]["evolve"] = {"pi": 11, "ri": 7006, "evi": 769, "ch": 1}
+    state["expect"]["evolve"] = {"pi": 12, "ri": 7006, "evi": 769, "ch": 1}
     r = _run_qjfk_material_js_with_mock(js, state)
     out = r["out"]
-    assert out["ok"] is True and out["applied"] is True, out
+    assert out["ok"] is True and out["applied"] is True and out["writeOk"] == 2, out
     act = out["activities"]["qjfk"]
     assert act["ok"] is True and act["failed"] is None and act["claimed"] == [4], act
     sel = act["select"]
@@ -1652,23 +1790,27 @@ def test_qjfk_petopen_evolve_js_mock_flow():
     assert sel["evolutionRequired"] is True and sel["evolutionPending"] is False
     assert sel["nextAction"] is None and sel["evolution"]["ok"] is True
     assert sel["evolution"]["evi"] == 769 and sel["evolution"]["move"]["ok"] is True
-    assert sel["after"]["targetOwned"] is True and sel["after"]["prereq"] == [{"raceId": 5264, "owned": False}]
+    assert sel["evolution"]["pi"] == 12 and sel["evolution"]["requestedPet"] == 12
+    assert sel["after"]["targetOwned"] is True and sel["after"]["prereq"] == [{"raceId": 5264, "owned": True}]
     cmds = [c["cmd"] for c in r["calls"]]
     assert cmds.count("1019_1") == 1 and cmds.count("1022_1") == 1
     evo_call = [c for c in r["calls"] if c["cmd"] == "1022_1"][0]["payload"]
-    assert evo_call["pi"] == 11 and evo_call["ri"] == 7006 and evo_call["evi"] == 769 and evo_call["ch"] == 1
+    assert evo_call["pi"] == 12 and evo_call["ri"] == 7006 and evo_call["evi"] == 769 and evo_call["ch"] == 1
     assert [p for p in r["out"]["activities"]["qjfk"]["select"].get("evolution", {}).get("errors", [])] == []
     summary = mod.summarize(out)
     q = summary["activities"]["qjfk"]
     assert q["gained"] == [4] and q["remaining"] == 0 and q["needsSelect"] == []
     assert q["needsEvolution"] is False and q["nextAction"] is None
     assert summary["hasPendingAction"] is False and summary["needsAction"] == []
-    # PetOpen + --qjfk-evolve：进化接口失败时保留“活动已领取”，汇总不误报未领但标记待进化
+    # PetOpen + --qjfk-evolve：进化接口失败时保留“活动已领取”、前置取回动作与待进化/失败双待办
     state_fail = _qjfk_petpool_mock_state(
-        4, [{"raceId": 5264, "id": 11, "name": "[神运]造灵王者·以撒", "level": 120, "bag": "pack"}],
+        4, [
+            {"raceId": 5264, "id": 11, "name": "[神运]造灵王者·以撒", "level": 1, "bag": "pack"},
+            {"raceId": 5264, "id": 12, "name": "[神运]造灵王者·以撒", "level": 120, "bag": "vip"},
+        ],
         104, 6,
     )
-    state_fail["expect"]["evolve"] = {"pi": 11, "ri": 7006, "evi": 769, "ch": 1}
+    state_fail["expect"]["evolve"] = {"pi": 12, "ri": 7006, "evi": 769, "ch": 1}
     state_fail["expect"]["evolveFail"] = True
     rf = _run_qjfk_material_js_with_mock(js, state_fail)
     outf = rf["out"]
@@ -1678,10 +1820,16 @@ def test_qjfk_petopen_evolve_js_mock_flow():
     assert self_["claimOk"] is True and self_["claimVerified"] is True
     assert self_["ok"] is False and self_["verified"] is False and self_["evolutionPending"] is True
     assert "活动已领取" in self_["error"] and "1022_1" in self_["error"]
+    assert "已取回背包" in self_["error"] and "pet=12" in self_["error"]
     assert self_["evolution"]["ok"] is False
-    qf = mod.summarize(outf)["activities"]["qjfk"]
+    assert self_["evolution"]["move"]["ok"] is True and self_["evolution"]["pi"] == 12
+    assert self_["evolution"]["predBag"] == "vip"
+    fsum = mod.summarize(outf)
+    qf = fsum["activities"]["qjfk"]
     assert qf["gained"] == [4] and qf["remaining"] == 0 and qf["needsSelect"] == []
-    assert qf["claimed"] == [4]
+    assert qf["claimed"] == [4] and qf["needsEvolution"] is True
+    q_actions = [a["type"] for a in fsum["needsAction"] if a["activity"] == "qjfk"]
+    assert q_actions == ["failed", "needsEvolution"], fsum["needsAction"]
     print("  ok  年费团队送豪礼 PetOpen 领取后同会话进化、失败保留领取状态与汇总（Node mock）")
 
 
@@ -1702,6 +1850,7 @@ def main():
     test_qjfk_material_js_mock_flow()
     test_qjfk_petpool_js_mock_flow()
     test_qjfk_petopen_evolve_js_mock_flow()
+    test_activity_main_postwrite_refresh_flow()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")
 

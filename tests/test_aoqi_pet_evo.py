@@ -168,7 +168,13 @@ def test_refresh_owned_after_apply_snapshot():
     bad = mod.refresh_owned_after_apply(preclaim, {"pack": [], "warehouse": []}, path)
     assert bad["ok"] is False and "为空" in bad["error"]
     assert mod.refresh_owned_after_apply(preclaim, None, path)["ok"] is False
-    print("  ok  进化写后拥有缓存自动刷新与失败保护")
+    result = {"warnings": []}
+    mod.add_owned_refresh_warning(result, bad)
+    assert result["warnings"] == ["写后拥有缓存刷新失败：写后快照为空，未刷新拥有缓存"]
+    ok_result = {"warnings": []}
+    mod.add_owned_refresh_warning(ok_result, info)
+    assert ok_result["warnings"] == []
+    print("  ok  进化写后拥有缓存自动刷新与失败警告")
 
 
 def test_cli_requires_user_said_with_apply():

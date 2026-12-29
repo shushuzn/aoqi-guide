@@ -28,6 +28,9 @@
   协议 1019_0/1019_1 ai=5919）：默认只读读取四币余额、今日/累计获取与 16 项宝库
   限购；只有显式 `--apply` 且提供 `--yp-preview-task`（kind:select 已批准契约）、
   `--yp-preview-plan` 与强化项 `--yp-preview-target` 才按计划逐笔兑换并回读校验。
+- 年费团队送豪礼 `PetOpen` 可加 `--qjfk-evolve`（可选 `--qjfk-evolve-pet` 指定前置实例）
+  在领取成功后同会话发送官方 `1022_1` 进化并回读；实际成功写请求后自动刷新拥有缓存，
+  刷新失败写入 `warnings` 与 `refreshFailed` 待办。
 - 默认走已登录页面的 CDP；`--headless` 会另起登录并可能顶号，仅用户允许时使用。
 - 结果只写仓库外，禁止提交账号数据。
 """
@@ -853,7 +856,11 @@ ACTIVITY_JS_TEMPLATE = r"""
   const throttleMs = Math.max(0, Number(cfg.throttleMs) || 0);
   const waitMs = Math.max(1000, Number(cfg.waitMs) || 8000);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const out = { applied: APPLY, activities: {}, errors: [] };
+  const out = { applied: APPLY, writeOk: 0, activities: {}, errors: [] };
+  const WRITE_CMDS = new Set([
+    '1008_20211105_fdt_1', '1019_1', '1039_0_1', '1039_2_1', '1039_1_1',
+    '1039_1_2', '1039_1_3', '1039_3_1', '1022_1'
+  ]);
 
   function nowIso() { return new Date().toISOString(); }
   function freshCi() {
@@ -888,7 +895,9 @@ ACTIVITY_JS_TEMPLATE = r"""
         if (done) return;
         done = true;
         cleanup();
-        resolve((e && e.params) ? e.params : (e || {}));
+        const resp = (e && e.params) ? e.params : (e || {});
+        if (WRITE_CMDS.has(cmd) && respOk(resp)) out.writeOk = Number(out.writeOk || 0) + 1;
+        resolve(resp);
       };
       const t = setTimeout(() => {
         if (done) return;
@@ -1798,58 +1807,102 @@ ACTIVITY_JS_TEMPLATE = r"""
     });
   }
   async function qjfkEvolvePetOpen(sel, ctx, owned1) {
-    const SC = A.ServiceContainer;
-    const pd = SC && SC.getService('PetDataService');
-    const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
-    if (!pd) throw new Error('PetDataService 不可用');
-    const evi = Number(sel.evolveEvi || 0);
-    if (!(evi > 0)) throw new Error('缺少官方 cmdEvoId，无法执行 PetOpen 进化');
-    const rows = (owned1.pets || []).filter((p) => ctx.prereq.indexOf(Number(p.raceId)) >= 0);
-    if (!rows.length) throw new Error('未找到可放入进化的前置精灵');
-    rows.sort((a, b) => {
-      const ab = a.bag === 'pack' ? 0 : 1;
-      const bb = b.bag === 'pack' ? 0 : 1;
-      if (ab !== bb) return ab - bb;
-      if ((b.level || 0) !== (a.level || 0)) return (b.level || 0) - (a.level || 0);
-      return (a.id || 0) - (b.id || 0);
-    });
-    const pred = rows[0];
-    const predBefore = (owned1.pets || []).filter((p) => Number(p.raceId) === Number(pred.raceId)).length;
-    let move = null;
-    if (pred.bag !== 'pack') {
-      if (PK_PET !== 0) throw new Error('PetDataType.PK_PET 未就绪');
-      const mv = await qjfkPackSequenceWait(pd, () => pd.sendPet2Package(Number(pred.id), PK_PET));
-      move = { ok: !!mv.ok, error: mv.error || null };
-      if (!mv.ok) throw new Error('前置取回背包失败: ' + (mv.error || 'unknown'));
-      if (throttleMs > 0) await sleep(throttleMs);
-    }
-    const payload = { ci: freshCi(), pi: Number(pred.id), ri: Number(ctx.raceId), evi: evi, ch: 1 };
-    const resp = await xt('1022_1', payload);
-    if (!respOk(resp)) throw new Error('1022_1 写入失败: ' + respErr(resp));
-    await sleep(Math.max(400, throttleMs));
-    const owned2 = await qjfkOwnedRaceIds();
-    const targetRows = (owned2.pets || []).filter((p) => Number(p.raceId) === Number(ctx.raceId));
-    const predRows = (owned2.pets || []).filter((p) => Number(p.raceId) === Number(pred.raceId));
-    const piRow = (owned2.pets || []).filter((p) => Number(p.id) === Number(pred.id))[0] || null;
-    const errors = [];
-    if (!targetRows.length) errors.push('回读背包与仓库均未找到目标精灵 raceId=' + ctx.raceId);
-    const piBecameTarget = !!(piRow && Number(piRow.raceId) === Number(ctx.raceId));
-    if (!piBecameTarget && predRows.length >= predBefore) {
-      errors.push('前置精灵数量未减少：before=' + predBefore + ' after=' + predRows.length);
-    }
-    if (piRow && ctx.prereq.indexOf(Number(piRow.raceId)) >= 0) errors.push('前置实例未消耗 pet=' + pred.id);
-    const ok = errors.length === 0;
-    return {
-      ok: ok, verified: ok, ri: Number(ctx.raceId), evi: evi, pi: Number(pred.id),
-      predRace: Number(pred.raceId), predBag: pred.bag, move: move,
-      payload: payload, response: resp, errors: errors,
-      after: {
-        targetOwned: targetRows.length > 0, targetCount: targetRows.length,
-        prereqCount: predRows.length, packCount: owned2.packCount, vipCount: owned2.vipCount,
-        ownedRaceCount: owned2.ids.size
-      },
-      _owned: owned2
+    const evo = {
+      ok: false, verified: false, ri: Number(ctx.raceId), evi: Number(sel.evolveEvi || 0),
+      requestedPet: Number(sel.evolvePet || 0), pi: 0, predRace: 0, predName: '', predLevel: 0, predBag: '',
+      move: null, payload: null, response: null, errors: [], after: null
     };
+    let owned2 = null;
+    try {
+      const SC = A.ServiceContainer;
+      const pd = SC && SC.getService('PetDataService');
+      const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
+      if (!pd) { evo.errors.push('PetDataService 不可用'); return evo; }
+      const evi = Number(evo.evi || 0);
+      if (!(evi > 0)) { evo.errors.push('缺少官方 cmdEvoId，无法执行 PetOpen 进化'); return evo; }
+      const rows = (owned1.pets || []).filter((p) => ctx.prereq.indexOf(Number(p.raceId)) >= 0);
+      let pred = null;
+      if (evo.requestedPet > 0) {
+        pred = rows.filter((p) => Number(p.id) === evo.requestedPet)[0] || null;
+        if (!pred) {
+          const anyPet = (owned1.pets || []).filter((p) => Number(p.id) === evo.requestedPet)[0];
+          if (anyPet) {
+            evo.errors.push('指定前置精灵实例 raceId=' + anyPet.raceId + ' 不在官方进化前置范围 '
+              + ctx.prereq.join(',') + '：pet=' + evo.requestedPet);
+          } else {
+            evo.errors.push('未找到指定的前置精灵实例 pet=' + evo.requestedPet);
+          }
+          return evo;
+        }
+      } else {
+        if (!rows.length) { evo.errors.push('未找到可放入进化的前置精灵'); return evo; }
+        rows.sort((a, b) => {
+          const ab = a.bag === 'pack' ? 0 : 1;
+          const bb = b.bag === 'pack' ? 0 : 1;
+          if (ab !== bb) return ab - bb;
+          if ((b.level || 0) !== (a.level || 0)) return (b.level || 0) - (a.level || 0);
+          return (a.id || 0) - (b.id || 0);
+        });
+        pred = rows[0];
+      }
+      evo.pi = Number(pred.id);
+      evo.predRace = Number(pred.raceId);
+      evo.predName = String(pred.name || '');
+      evo.predLevel = Number(pred.level || 0);
+      evo.predBag = String(pred.bag || '');
+      const predBefore = (owned1.pets || []).filter((p) => Number(p.raceId) === Number(pred.raceId)).length;
+      if (pred.bag !== 'pack') {
+        if (PK_PET !== 0) { evo.errors.push('PetDataType.PK_PET 未就绪'); return evo; }
+        const mv = await qjfkPackSequenceWait(pd, () => pd.sendPet2Package(Number(pred.id), PK_PET));
+        evo.move = { ok: !!mv.ok, error: mv.error || null };
+        if (!mv.ok) {
+          evo.errors.push('前置取回背包失败: ' + (mv.error || 'unknown'));
+          return evo;
+        }
+        if (throttleMs > 0) await sleep(throttleMs);
+      }
+      const payload = { ci: freshCi(), pi: Number(pred.id), ri: Number(ctx.raceId), evi: evi, ch: 1 };
+      evo.payload = payload;
+      const resp = await xt('1022_1', payload);
+      evo.response = resp;
+      const wroteOk = respOk(resp);
+      if (!wroteOk) {
+        evo.errors.push('1022_1 写入失败: ' + respErr(resp));
+      } else {
+        await sleep(Math.max(400, throttleMs));
+      }
+      try {
+        owned2 = await qjfkOwnedRaceIds();
+      } catch (re) {
+        evo.errors.push('写后读取背包/仓库失败: ' + ((re && re.message) || String(re)));
+      }
+      if (owned2) {
+        const targetRows = (owned2.pets || []).filter((p) => Number(p.raceId) === Number(ctx.raceId));
+        const predRows = (owned2.pets || []).filter((p) => Number(p.raceId) === Number(pred.raceId));
+        const piRow = (owned2.pets || []).filter((p) => Number(p.id) === Number(pred.id))[0] || null;
+        if (wroteOk) {
+          if (!targetRows.length) evo.errors.push('回读背包与仓库均未找到目标精灵 raceId=' + ctx.raceId);
+          const piBecameTarget = !!(piRow && Number(piRow.raceId) === Number(ctx.raceId));
+          if (!piBecameTarget && predRows.length >= predBefore) {
+            evo.errors.push('前置精灵数量未减少：before=' + predBefore + ' after=' + predRows.length);
+          }
+          if (piRow && ctx.prereq.indexOf(Number(piRow.raceId)) >= 0) {
+            evo.errors.push('前置实例未消耗 pet=' + pred.id);
+          }
+        }
+        evo.after = {
+          targetOwned: targetRows.length > 0, targetCount: targetRows.length,
+          prereqCount: predRows.length, packCount: owned2.packCount, vipCount: owned2.vipCount,
+          ownedRaceCount: owned2.ids.size
+        };
+        evo._owned = owned2;
+      }
+      evo.verified = wroteOk && !!owned2 && evo.errors.length === 0;
+      evo.ok = evo.verified;
+    } catch (e) {
+      evo.errors.push((e && e.message) || String(e));
+    }
+    return evo;
   }
   async function runQjfkSelect(st0) {
     const sel = cfg.qjfkSelect;
@@ -1998,16 +2051,20 @@ ACTIVITY_JS_TEMPLATE = r"""
               const ownedFinal = evoRaw._owned;
               delete evoRaw._owned;
               res.evolution = evoRaw;
-              res.after = {
-                ownedRaceCount: ownedFinal.ids.size, packCount: ownedFinal.packCount, vipCount: ownedFinal.vipCount,
-                targetOwned: ownedFinal.ids.has(petPoolCtx.raceId),
-                prereq: petPoolCtx.prereq.map((id) => ({ raceId: id, owned: ownedFinal.ids.has(id) }))
-              };
+              if (ownedFinal) {
+                res.after = {
+                  ownedRaceCount: ownedFinal.ids.size, packCount: ownedFinal.packCount, vipCount: ownedFinal.vipCount,
+                  targetOwned: ownedFinal.ids.has(petPoolCtx.raceId),
+                  prereq: petPoolCtx.prereq.map((id) => ({ raceId: id, owned: ownedFinal.ids.has(id) }))
+                };
+              }
               if (!evoRaw.ok) {
                 res.evolutionPending = true;
                 res.verified = false;
                 res.ok = false;
-                res.error = '活动已领取，但 PetOpen 进化失败: ' + (evoRaw.errors || []).join('；');
+                const movedNote = (evoRaw.move && evoRaw.move.ok)
+                  ? '（前置 pet=' + evoRaw.pi + ' 已取回背包）' : '';
+                res.error = '活动已领取，但 PetOpen 进化失败: ' + (evoRaw.errors || []).join('；') + movedNote;
                 return res;
               }
               res.evolutionPending = false;
@@ -2016,6 +2073,7 @@ ACTIVITY_JS_TEMPLATE = r"""
               const msg = (e && e.message) || String(e);
               res.evolution = {
                 ok: false, verified: false, ri: petPoolCtx.raceId, evi: Number(sel.evolveEvi || 0),
+                requestedPet: Number(sel.evolvePet || 0), pi: 0, move: null, payload: null, response: null,
                 error: msg, errors: [msg]
               };
               res.evolutionPending = true;
@@ -3114,6 +3172,11 @@ def summarize(val: dict) -> dict:
     for name, item in summary["activities"].items():
         if item.get("failed"):
             needs_action.append({"activity": name, "type": "failed", "detail": item["failed"]})
+            if name == "qjfk" and item.get("needsEvolution"):
+                needs_action.append({
+                    "activity": name, "type": "needsEvolution", "count": 1,
+                    "detail": item.get("nextAction") or {},
+                })
             continue
         if name == "yp-preview":
             goods = item.get("exchangeableGoods") or []
@@ -3178,6 +3241,14 @@ def summarize(val: dict) -> dict:
         claimable = item.get("remaining") if isinstance(item.get("remaining"), int) else item.get("claimable")
         if isinstance(claimable, int) and claimable > 0:
             needs_action.append({"activity": name, "type": "claimable", "count": claimable})
+    warnings = list(val.get("warnings") or [])
+    refresh_after = val.get("ownedRefreshAfter")
+    if isinstance(refresh_after, dict) and refresh_after.get("ok") is not True:
+        msg = "写后拥有缓存刷新失败：" + str(refresh_after.get("error") or "未知错误")
+        if msg not in warnings:
+            warnings.append(msg)
+        needs_action.append({"activity": "owned-refresh", "type": "refreshFailed", "detail": msg})
+    summary["warnings"] = warnings
     summary["needsAction"] = needs_action
     summary["hasPendingAction"] = bool(needs_action)
     return summary
@@ -3490,11 +3561,18 @@ def build_select_config(task_path: str | None, index: int | None, choice: str | 
 
 def build_qjfk_select_config(task_path: str | None, index: int | None, option: int | None,
                              choice: str | None, pet: int | None, race: int | None,
-                             activities: list[str], apply: bool, evolve: bool = False) -> dict | None:
-    if not any([task_path, index is not None, option is not None, choice, pet is not None, race is not None, evolve]):
+                             activities: list[str], apply: bool, evolve: bool = False,
+                             evolve_pet: int | None = None) -> dict | None:
+    if not any([task_path, index is not None, option is not None, choice, pet is not None, race is not None,
+                evolve, evolve_pet is not None]):
         return None
     if not apply:
         raise SystemExit("年费团队送豪礼自选领取必须显式 --apply，并先完成 kind:select 用户确认")
+    if evolve_pet is not None:
+        if not evolve:
+            raise SystemExit("--qjfk-evolve-pet 必须配合 --qjfk-evolve 使用")
+        if int(evolve_pet) <= 0:
+            raise SystemExit("--qjfk-evolve-pet 必须为正整数宠物实例 id")
     if not task_path or index is None or option is None or not choice:
         raise SystemExit("年费团队送豪礼自选需要 --qjfk-task、--qjfk-index、--qjfk-option、--qjfk-choice（Strengthen 还需 --qjfk-pet，PetPool 还需 --qjfk-race）")
     if "qjfk" not in activities:
@@ -3514,6 +3592,8 @@ def build_qjfk_select_config(task_path: str | None, index: int | None, option: i
     prereq: list[int] = []
     evolve_evi = 0
     evolve_required_races: list[int] = []
+    evolve_type = 0
+    evolve_type_label = ""
     label = ""
     if reward_type == "Strengthen":
         if pet is None:
@@ -3564,9 +3644,18 @@ def build_qjfk_select_config(task_path: str | None, index: int | None, option: i
         except (TypeError, ValueError):
             evolve_evi = 0
         evolve_required_races = [int(x) for x in (evo_entry.get("requiredRaces") or []) if int(x) > 0]
+        try:
+            evolve_type = int(evo_entry.get("evoType") or 0)
+        except (TypeError, ValueError):
+            evolve_type = 0
+        evolve_type_label = str(evo_entry.get("evoTypeLabel") or "")
         if evolve:
             if pool_kind != "PetOpen":
                 raise SystemExit("--qjfk-evolve 仅支持 PetPool 的 PetOpen 候选（PetGain 已直接入库）")
+            if not (evolve_type in (2, 3) or "进化" in evolve_type_label):
+                raise SystemExit(
+                    f"raceId={race} 官方 evoType={evolve_type}（{evolve_type_label or '未知'}）不支持放入前置进化，拒绝执行 --qjfk-evolve"
+                )
             if evolve_evi <= 0:
                 raise SystemExit(f"raceId={race} 缺少官方 cmdEvoId，无法执行 --qjfk-evolve")
             if not evolve_required_races or not set(prereq).issubset(set(evolve_required_races)):
@@ -3584,10 +3673,20 @@ def build_qjfk_select_config(task_path: str | None, index: int | None, option: i
         "poolIndex": pool_index, "poolKind": pool_kind, "prereq": prereq,
         "evolve": bool(evolve), "evolveEvi": evolve_evi,
         "evolveRequiredRaces": evolve_required_races,
+        "evolveType": evolve_type, "evolveTypeLabel": evolve_type_label,
+        "evolvePet": int(evolve_pet) if (evolve and evolve_pet is not None) else 0,
         "grant": grant,
         "desc": opt["desc"], "label": label,
         "params": opt["params"],
     }
+
+def has_successful_activity_write(val: dict) -> bool:
+    """判断活动执行结果是否真的发生过成功写请求；预览或仅有读请求时不做写后缓存刷新。"""
+    try:
+        return int((val or {}).get("writeOk") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="活动奖励只读预览与固定奖励领取（默认只读，--apply 才领固定奖励，自选奖励不自动领）")
@@ -3608,6 +3707,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--qjfk-pet", type=int, help="Strengthen 目标精灵 pet 实例 id；Material/PetPool 不使用")
     ap.add_argument("--qjfk-race", type=int, help="PetPool 必填：候选精灵 raceId；Strengthen 可选：强制校验目标精灵 raceId")
     ap.add_argument("--qjfk-evolve", action="store_true", help="PetPool 的 PetOpen 候选领取成功后在活动会话内执行官方 1022_1 进化并回读")
+    ap.add_argument("--qjfk-evolve-pet", type=int, help="配合 --qjfk-evolve 指定放入进化的前置精灵实例 id；不传时按背包优先/等级/实例自动选择")
     ap.add_argument("--reback-skin-task", help="回归皮肤任选大奖 kind:select 已批准任务契约")
     ap.add_argument("--reback-skin-option", type=int, help="皮肤任选选项 index（0..15，15=皮肤碎片*100）")
     ap.add_argument("--reback-skin-choice", help="已确认方案中的具体选项名，如「P92·正理」")
@@ -3638,6 +3738,7 @@ def main(argv: list[str] | None = None) -> int:
     qjfk_select = build_qjfk_select_config(
         args.qjfk_task, args.qjfk_index, args.qjfk_option, args.qjfk_choice,
         args.qjfk_pet, args.qjfk_race, activities, bool(args.apply), bool(args.qjfk_evolve),
+        args.qjfk_evolve_pet,
     )
     reback_skin_draw = build_reback_skin_draw_config(args.reback_skin_draw, activities, bool(args.apply))
     reback_skin_select = build_reback_skin_select_config(
@@ -3692,7 +3793,7 @@ def main(argv: list[str] | None = None) -> int:
             val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms,
                                                select, qjfk_select, reback_skin_select, reback_skin_draw,
                                                reback_skin_progress_select, yp_preview_plan))
-        if args.apply and val.get("applied") and not refresh_error:
+        if args.apply and has_successful_activity_write(val) and not refresh_error:
             refresh_mod = load_preclaim_refresh_module()
             try:
                 owned_refresh_after = refresh_mod.read_and_refresh_owned(
