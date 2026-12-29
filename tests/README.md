@@ -29,6 +29,7 @@ python3 tests/test_sim_models_a.py
 | --- | --- |
 | `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读 |
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
+| `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、关卡解锁与小关门禁、周挑战/进度奖励载荷、写后回读判定与离线 CLI 门禁 |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
 | `tests/test_aoqi_challenge_bridge.py` | 挑战→培养只读桥接：状态/面板新鲜度门禁、确认状态区分、战报瓶颈与只读动作、候选/CLI 组装与仓库外输出拒绝 |

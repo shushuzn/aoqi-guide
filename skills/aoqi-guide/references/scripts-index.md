@@ -16,7 +16,7 @@
 | 培养状态扫描、天赋/星神/星轮/元魂/专精/装备状态 | `scripts/aoqi-cultivation-scan.py` | `tests/test_aoqi_cultivation_scan.py` |
 | 星神、星轮、星神推荐与红色星神选择 | `scripts/aoqi-cultivate.py`、`scripts/aoqi-stargod-scan.py`、`scripts/aoqi-stargod-pareto.py` | `tests/test_aoqi_cultivate_stargod.py`、`tests/test_aoqi_stargod_scan.py`、`tests/test_aoqi_stargod_pareto.py` |
 | 源兽神觉、徽章、专精、装备 | `scripts/aoqi-cultivate.py`、`scripts/aoqi-source-scan.py`、`scripts/aoqi-source-pareto.py` | `tests/test_aoqi_cultivate_source.py`、`tests/test_aoqi_cultivate_equipment.py`、`tests/test_aoqi_source_scan.py`、`tests/test_aoqi_source_pareto.py` |
-| 活动领取、回归兑换、月福利、联盟商店、逐梦之途、离线阵容 | `scripts/aoqi-activity.py`、`scripts/aoqi-newbietraining.py`、`scripts/aoqi-reback-exchange-plan.py` | `tests/test_aoqi_activity.py`、`tests/test_aoqi_newbietraining.py` |
+| 活动领取、回归兑换、月福利、联盟商店、逐梦之途、永恒战场、离线阵容 | `scripts/aoqi-activity.py`、`scripts/aoqi-newbietraining.py`、`scripts/aoqi-eternalbattlefield.py`、`scripts/aoqi-reback-exchange-plan.py` | `tests/test_aoqi_activity.py`、`tests/test_aoqi_newbietraining.py`、`tests/test_aoqi_eternalbattlefield.py` |
 | 精灵图鉴、获得方式、开启进化入口、图鉴入口活动不在线 | `scripts/aoqi-pet-dict.py` | `tests/test_aoqi_pet_dict.py` |
 | 契约兽绑定、解绑、契约材料、金币契约费用 | `scripts/aoqi-contract.py` | `tests/test_aoqi_contract.py` |
 | 每日签到、签到固定奖励、今日/本周活跃度奖励 | `scripts/aoqi-daily.py` | `tests/test_aoqi_daily.py` |
@@ -43,6 +43,7 @@
 | `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
 | `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；共享 `create_game_context/open_game_page`、`wait_aqlib_ready/launch_game_page`（Cookie/WebGL 预检与就绪超时）；资源加载与 WebGL 失败诊断；无头模式回退系统 Chromium、启用 SwiftShader 并校验 SocketClient 连接 | `tests/test_aoqi_api.py` |
 | `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取与回归兑换表核对；支持离线 JS/URL 复算，结果仓库外 | `tests/test_aoqi_activity_config.py` |
+| `scripts/aoqi-eternalbattlefield.py` | 账号工具 | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态、普通关卡挑战、周挑战与进度奖励；默认只读预览，`--apply --user-said` 才写并回读校验，结果仓库外 | `tests/test_aoqi_eternalbattlefield.py` |
 | `scripts/aoqi-challenge-bridge.py` | 账号工具（只读） | 挑战→培养桥接：读取培养状态、可选求解/确认/战报/候选目标，按 sid/同名映射阵容实例，输出 `confirmStatus`、`lineupPets`、`bottlenecks`、只读 `recommendedActions`、`nextCommand` 与刷新命令；schema `aoqi-challenge-bridge/1`，状态/面板新鲜度校验，输出仓库外 | `tests/test_aoqi_challenge_bridge.py` |
 | `scripts/aoqi-challenge-candidates.py` | 账号工具 | 只读获取候选排行：分类评分，输出 `nextAction`/`recommendation`/`prereqChain`/`firstMissing`/`chainTruncated` 与 `prereqSummary`；官方进化配置名称 + raceId 双匹配前置（最多 16 层与节点状态，缺失降权）；`--bridge-file` 按 `stageId` 合并 `cultivationBridge` 并把未确认/无解细化为 `cultivate_for_stage`、`confirmed` 才给 `ready_to_challenge`；`schema /2` 图鉴多形态候选（规范 id/名称/缩略图、按图鉴 id 排除已拥有、缺字段标图鉴未收录并中性评分）；支持 `--challenges-only`、`--sort benefit\|priority`、`--evo-config-file`、`--stats-scope modern\|all`、`--prereq-filter all\|met\|actionable\|blocked\|check` | `tests/test_aoqi_challenge_candidates.py` |
 | `scripts/aoqi-challenge-strategies.py` | 账号工具 | 官方通用挑战攻略 `1036_1` 只读解析与缺失精灵可获取判定；不发送 `1036_5/6/7` 写命令 | `tests/test_aoqi_challenge_strategies.py` |

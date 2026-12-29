@@ -6,7 +6,8 @@
 
 详细变更见 [docs/releases/unreleased.md](docs/releases/unreleased.md)。
 
-- 账号与活动工具链：新增排位赛单局 `scripts/aoqi-qualifying.py`（`16_6_0` 状态、`16_6_5/16_6_7` 匹配准备、
+- 账号与活动工具链：新增永恒战场 `scripts/aoqi-eternalbattlefield.py`（`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态、普通关卡挑战、周挑战与进度奖励，默认只读预览，`--apply --user-said` 写后回读校验）；
+  新增排位赛单局 `scripts/aoqi-qualifying.py`（`16_6_0` 状态、`16_6_5/16_6_7` 匹配准备、
   `16_6_11/16_6_12/16_6_13` 事件与超时 `16_6_6/16_6_14` 清理），默认只读预览，`--apply --user-said` 才执行一局并回读校验，
   未设守阵/非开放时间/匹配冷却阻断且不自动改守阵；新增奥奇之星 `star-rank`（排位之星等 43 期）进度奖励与宝箱读写包装；新增小诺生日通行证 `xnb-pass` 活动包装（只读进度/任务/30 档奖励、免费固定材料 `--apply`、
   已购付费档固定材料 `--xnb-pass-include-paid`、免费第 30 档强化与付费任选 `kind:select` 回读校验）；
