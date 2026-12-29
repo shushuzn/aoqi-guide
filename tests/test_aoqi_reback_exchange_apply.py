@@ -348,6 +348,24 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.mod.result_exit_code(False, True, True), 2)
         self.assertEqual(self.mod.result_exit_code(True, False, True), 0)
 
+    def test_write_response_classification_and_counts(self):
+        ex = self.mod.build_exchange_js(META[165], 8000, 1050)
+        ev = self.mod.build_evolve_js(101, 5493, 6623, 712, 8000, 1050)
+        for js in (ex, ev):
+            self.assertIn("classifyWriteResp", js)
+            self.assertIn("r.$ !== undefined", js)
+            self.assertIn("writeAttempted", js)
+            self.assertIn("writeOk", js)
+            self.assertIn("ambiguousWrite", js)
+            self.assertIn("写请求回包不确定（", js)
+            self.assertIn("out.errors.length > 0", js)
+            self.assertNotIn("if (!respOk(resp)) out.errors.push", js)
+        src = open(SCRIPT, encoding="utf-8").read()
+        self.assertIn('result["writeAttempted"]', src)
+        self.assertIn('result["ambiguousWrite"]', src)
+        self.assertIn('"writeAttempted": write_attempted', src)
+        self.assertIn('o["ambiguousWrite"]', src)
+
     def test_out_must_be_outside_repo(self):
         out = os.path.join(ROOT, "should-not-write.json")
         proc = subprocess.run([sys.executable, SCRIPT, "--items", "165", "--out", out],

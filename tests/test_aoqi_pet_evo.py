@@ -186,6 +186,92 @@ def test_refresh_owned_after_apply_snapshot():
     print("  ok  进化写后拥有缓存自动刷新、失败警告与严格退出码")
 
 
+def test_evaluate_evolve_state_verdicts():
+    mod = load_mod()
+    entry = sample_entry()
+    evolved = mod.evaluate_evolve_state(entry, [{"id": 27, "raceId": 6547, "bag": "pack"}], 6547, 27)
+    assert evolved["verdict"] == "already_evolved" and evolved["confidence"] == "high"
+    assert evolved["targetOwned"] is True and evolved["piRaceId"] == 6547 and evolved["piFound"] is True
+    pending = mod.evaluate_evolve_state(entry, sample_pets(), 6547, 27)
+    assert pending["verdict"] == "not_evolved" and pending["piRaceId"] == 5257
+    assert pending["targetOwned"] is False and pending["confidence"] == "high"
+    missing = mod.evaluate_evolve_state(entry, [{"id": 99, "raceId": 6547}], 6547, 27)
+    assert missing["verdict"] == "already_evolved" and missing["confidence"] == "medium"
+    assert missing["piFound"] is False and missing["piRaceId"] is None and missing["targetOwned"] is True
+    unknown = mod.evaluate_evolve_state(entry, [], 6547, 27)
+    assert unknown["verdict"] == "unknown" and unknown["targetOwned"] is False
+    assert "无法确认" in unknown["reason"]
+    direct_done = mod.evaluate_evolve_state(new_gain_entry(), [{"id": 1, "raceId": 6515}], 6515, -1)
+    assert direct_done["verdict"] == "already_evolved" and direct_done["targetOwned"] is True
+    direct_todo = mod.evaluate_evolve_state(new_gain_entry(), [], 6515, -1)
+    assert direct_todo["verdict"] == "not_evolved"
+    auto_pending = mod.evaluate_evolve_state(new_gain_entry(), sample_pets(), 6515, None)
+    assert auto_pending["verdict"] == "not_evolved" and auto_pending["requiredFoundCount"] == 0
+    print("  ok  只读状态判定区分 already_evolved / not_evolved / unknown 并输出 piRaceId")
+
+
+def test_readonly_recheck_reports_already_evolved():
+    import contextlib
+    import io
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    out = os.path.join(td, "out.json")
+    real_loader = mod.load_module
+    state = {"pets": [{"id": 27, "raceId": 6547, "name": "[灵初]千金铸运·金玉", "level": 8, "bag": "pack"}]}
+
+    class FakeClient:
+        def __init__(self, cdp=None, headless=False, chromium=None, startup_timeout=60, settle_sec=0):
+            pass
+
+        def connect(self):
+            return None
+
+        def close(self):
+            return None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def eval(self, js):
+            if "wait_ready" in js or "AQLib/ServiceContainer" in js:
+                return {"ok": True, "packCount": 1}
+            return {"ok": True, "errors": [], "pets": json.loads(json.dumps(state["pets"]))}
+
+    class FakeAPI:
+        AQLibClient = FakeClient
+
+    def fake_loader(name, filename):
+        if filename == "aoqi-api.py":
+            return FakeAPI
+        return real_loader(name, filename)
+
+    mod.load_module = fake_loader
+    try:
+        for stderr_buf in (io.StringIO(),):
+            with contextlib.redirect_stderr(stderr_buf):
+                rc = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--out", out])
+        assert rc == 0
+        saved = json.load(open(out, encoding="utf-8"))
+        assert saved["ok"] is True and saved["alreadyEvolved"] is True
+        assert saved["state"]["verdict"] == "already_evolved" and saved["state"]["piRaceId"] == 6547
+        assert saved["plan"] is None and saved["errors"] == []
+        # 未找到前置且目标不存在：明确报 unknown，不退化为通用错误
+        state["pets"] = []
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            rc2 = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--out", out])
+        assert rc2 == 2
+        saved2 = json.load(open(out, encoding="utf-8"))
+        assert saved2["ok"] is False and saved2["state"]["verdict"] == "unknown"
+        assert any("只读状态判定 verdict=unknown" in e for e in saved2["errors"])
+    finally:
+        mod.load_module = real_loader
+    print("  ok  1022_1 超时后只读复核直接给出已进化/未知结论")
+
+
 def test_cli_requires_user_said_with_apply():
     mod = load_mod()
     args = mod.parse_args(["--ri", "6547", "--apply"])
@@ -205,6 +291,8 @@ def main():
     test_verify_after_same_instance_and_new_instance()
     test_direct_new_gain_plan_and_js()
     test_refresh_owned_after_apply_snapshot()
+    test_evaluate_evolve_state_verdicts()
+    test_readonly_recheck_reports_already_evolved()
     test_cli_requires_user_said_with_apply()
     print("全部通过 ✓")
 

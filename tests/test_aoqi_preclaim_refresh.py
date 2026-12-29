@@ -114,6 +114,40 @@ def test_read_and_refresh_uses_live_client_and_require_gate():
             raise AssertionError(f"门禁应拒绝：{bad}")
 
 
+def test_atomic_write_preserves_old_cache_on_replace_failure():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_atomic_test")
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "aoqi-owned.json")
+    old_text = json.dumps({
+        "schema": "aoqi-owned/1", "scannedAt": "old",
+        "pets": [{"raceId": 1, "name": "旧精灵"}],
+    }, ensure_ascii=False)
+    mod.atomic_write_text(path, old_text)
+    orig_replace = mod.os.replace
+
+    def boom(src, dst):
+        raise OSError("disk full")
+
+    mod.os.replace = boom
+    try:
+        try:
+            mod.refresh_owned_from_snapshot(snapshot(), out_path=path, source="atomic-fail")
+        except mod.RefreshError as e:
+            assert "disk full" in str(e)
+        else:
+            raise AssertionError("原子替换失败应抛 RefreshError")
+    finally:
+        mod.os.replace = orig_replace
+    assert open(path, encoding="utf-8").read() == old_text
+    leftovers = [f for f in os.listdir(td) if f.startswith(".aoqi-owned.json.")]
+    assert leftovers == [], leftovers
+    assert not os.path.exists(os.path.join(td, "aoqi-own-pool.json"))
+    src = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
+    assert 'with open(path, "w"' not in src and 'with open(pool_path, "w"' not in src
+    assert "os.replace(tmp, target)" in src and "os.fsync(f.fileno())" in src
+    print("  ok  原子写入失败时清理临时文件并保留旧拥有缓存/候选池")
+
+
 def test_claim_apply_and_activity_call_refresh_before_write():
     apply_src = open(os.path.join(SCRIPTS, "aoqi-claim-apply.py"), encoding="utf-8").read()
     act_src = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()

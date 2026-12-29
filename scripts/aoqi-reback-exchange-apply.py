@@ -256,7 +256,7 @@ EXCHANGE_JS_TEMPLATE = r"""
 (async () => {
   const cfg = __CONFIG__;
   const A = window.AQLib;
-  const out = {ok: false, sent: false, precheckOk: false, errors: [], warnings: [], before: null, after: null, resp: null, payload: null};
+  const out = {ok: false, sent: false, precheckOk: false, errors: [], warnings: [], before: null, after: null, resp: null, payload: null, writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false, respError: null};
   if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
   const SC = A.ServiceContainer;
   const pd = SC.getService('PetDataService');
@@ -340,18 +340,20 @@ EXCHANGE_JS_TEMPLATE = r"""
     if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
     return A.ActUtil.getNewChangeSetId();
   }
+  function classifyWriteResp(r) {
+    if (!r) return {ok: false, definiteFail: false, ambiguous: true, error: 'empty response'};
+    if (r.__timeout) return {ok: false, definiteFail: false, ambiguous: true, error: 'timeout'};
+    if (r.__error) return {ok: false, definiteFail: false, ambiguous: true, error: String(r.__error)};
+    if (r.$ !== undefined) return {ok: false, definiteFail: false, ambiguous: true, error: 'server $=' + String(r.$)};
+    if (r.r === undefined || r.r === null) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
+    if (Number(r.r) === 1) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
+    return {ok: false, definiteFail: true, ambiguous: false, error: 'server r=' + String(r.r)};
+  }
   function respOk(r) {
-    if (!r || r.__timeout || r.__error) return false;
-    if (r.r === undefined || r.r === null) return true;
-    return Number(r.r) === 1;
+    return classifyWriteResp(r).ok;
   }
   function respErr(r) {
-    if (!r) return 'empty response';
-    if (r.__timeout) return 'timeout';
-    if (r.__error) return String(r.__error);
-    if (r.$ !== undefined) return 'server $=' + String(r.$);
-    if (r.r !== undefined && r.r !== null && Number(r.r) !== 1) return 'server r=' + String(r.r);
-    return 'unknown';
+    return classifyWriteResp(r).error || 'unknown';
   }
   function xt(cmd, payload) {
     return new Promise((resolve) => {
@@ -566,7 +568,17 @@ EXCHANGE_JS_TEMPLATE = r"""
   const resp = await xt(cfg.exchangeCmd, payload);
   out.sent = true;
   out.resp = resp;
-  if (!respOk(resp)) out.errors.push('兑换请求失败：' + respErr(resp));
+  out.writeAttempted = Number(out.writeAttempted || 0) + 1;
+  const writeStatus = classifyWriteResp(resp);
+  if (writeStatus.ok) {
+    out.writeOk = Number(out.writeOk || 0) + 1;
+  } else if (writeStatus.ambiguous) {
+    out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
+    out.ambiguous = true;
+    out.respError = writeStatus.error;
+  } else {
+    out.errors.push('兑换请求失败：' + writeStatus.error);
+  }
   if (cfg.throttleMs > 0) await sleep(cfg.throttleMs);
   const raw1 = await xt(cfg.exchangeReadCmd, {i: cfg.shopId});
   if (!raw1 || raw1.__timeout || raw1.__error) {
@@ -642,7 +654,13 @@ EXCHANGE_JS_TEMPLATE = r"""
       out.warnings.push('库存增量小于期望（' + (grantAfter - grantBefore) + ' < ' + (Number((cfg.grant || {}).num || 1) * qty) + '），以商店限购计数与余额扣减为准');
     }
   }
+  if (out.ambiguous && out.errors.length > 0) {
+    out.errors.push('写请求回包不确定且回读未确认：' + (out.respError || 'unknown'));
+  }
   out.ok = out.errors.length === 0;
+  if (out.ambiguous && out.ok) {
+    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但兑换商店与背包/货币回读一致，已按回读确认并标记为需人工确认');
+  }
   return out;
 })()
 """
@@ -696,7 +714,7 @@ EVOLVE_JS_TEMPLATE = r"""
 (async () => {
   const cfg = __CONFIG__;
   const A = window.AQLib;
-  const out = {ok: false, sent: false, resp: null, beforePets: [], afterPets: [], targetFound: false, predConsumed: false, errors: []};
+  const out = {ok: false, sent: false, resp: null, beforePets: [], afterPets: [], targetFound: false, predConsumed: false, errors: [], warnings: [], writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false, respError: null};
   if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
   const SC = A.ServiceContainer;
   const pd = SC.getService('PetDataService');
@@ -710,18 +728,20 @@ EVOLVE_JS_TEMPLATE = r"""
     if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
     return A.ActUtil.getNewChangeSetId();
   }
+  function classifyWriteResp(r) {
+    if (!r) return {ok: false, definiteFail: false, ambiguous: true, error: 'empty response'};
+    if (r.__timeout) return {ok: false, definiteFail: false, ambiguous: true, error: 'timeout'};
+    if (r.__error) return {ok: false, definiteFail: false, ambiguous: true, error: String(r.__error)};
+    if (r.$ !== undefined) return {ok: false, definiteFail: false, ambiguous: true, error: 'server $=' + String(r.$)};
+    if (r.r === undefined || r.r === null) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
+    if (Number(r.r) === 1) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
+    return {ok: false, definiteFail: true, ambiguous: false, error: 'server r=' + String(r.r)};
+  }
   function respOk(r) {
-    if (!r || r.__timeout || r.__error) return false;
-    if (r.r === undefined || r.r === null) return true;
-    return Number(r.r) === 1;
+    return classifyWriteResp(r).ok;
   }
   function respErr(r) {
-    if (!r) return 'empty response';
-    if (r.__timeout) return 'timeout';
-    if (r.__error) return String(r.__error);
-    if (r.$ !== undefined) return 'server $=' + String(r.$);
-    if (r.r !== undefined && r.r !== null && Number(r.r) !== 1) return 'server r=' + String(r.r);
-    return 'unknown';
+    return classifyWriteResp(r).error || 'unknown';
   }
   function xt(cmd, payload) {
     return new Promise((resolve) => {
@@ -755,14 +775,30 @@ EVOLVE_JS_TEMPLATE = r"""
   const resp = await xt(cfg.evoCmd, payload);
   out.sent = true;
   out.resp = resp;
-  if (!respOk(resp)) out.errors.push('进化请求失败：' + respErr(resp));
+  out.writeAttempted = Number(out.writeAttempted || 0) + 1;
+  const writeStatus = classifyWriteResp(resp);
+  if (writeStatus.ok) {
+    out.writeOk = Number(out.writeOk || 0) + 1;
+  } else if (writeStatus.ambiguous) {
+    out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
+    out.ambiguous = true;
+    out.respError = writeStatus.error;
+  } else {
+    out.errors.push('进化请求失败：' + writeStatus.error);
+  }
   if (cfg.throttleMs > 0) await sleep(cfg.throttleMs);
   out.afterPets = await listAll();
   out.targetFound = out.afterPets.some((p) => p.raceId === Number(cfg.ri));
   out.predConsumed = !out.afterPets.some((p) => p.id === Number(cfg.pi) && p.raceId === Number(cfg.predRace));
   if (!out.targetFound) out.errors.push('回读背包/仓库未找到目标精灵 raceId=' + cfg.ri);
   if (!out.predConsumed) out.errors.push('回读背包/仓库仍存在未进化的前置实例 id=' + cfg.pi + ' raceId=' + cfg.predRace);
+  if (out.ambiguous && out.errors.length > 0) {
+    out.errors.push('写请求回包不确定且回读未确认：' + (out.respError || 'unknown'));
+  }
   out.ok = out.errors.length === 0;
+  if (out.ambiguous && out.ok) {
+    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但目标精灵与前置实例回读一致，已按回读确认并标记为需人工确认');
+  }
   return out;
 })()
 """
@@ -1453,8 +1489,26 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         final_status = bool(plan.get("canApply"))
+    for o in outcomes:
+        ex = o.get("exchange") or {}
+        ev = o.get("evolve") or {}
+        o["writeAttempted"] = int(ex.get("writeAttempted") or 0) + int(ev.get("writeAttempted") or 0)
+        o["writeOk"] = int(ex.get("writeOk") or 0) + int(ev.get("writeOk") or 0)
+        o["ambiguousWrite"] = int(ex.get("ambiguousWrite") or 0) + int(ev.get("ambiguousWrite") or 0)
+        o["ambiguous"] = bool(ex.get("ambiguous") or ev.get("ambiguous"))
+    write_attempted = sum(int(o.get("writeAttempted") or 0) for o in outcomes)
+    write_ok = sum(int(o.get("writeOk") or 0) for o in outcomes)
+    write_ambiguous = sum(int(o.get("ambiguousWrite") or 0) for o in outcomes)
+    result["writeAttempted"] = write_attempted
+    result["writeOk"] = write_ok
+    result["ambiguousWrite"] = write_ambiguous
+    result["writeUncertain"] = write_ambiguous > 0
     result["ok"] = final_status
     refresh_fields = attach_refresh_status(result, bool(args.apply), bool(args.strict_refresh))
+    if write_ambiguous > 0:
+        msg = f"写响应不确定：{write_ambiguous} 个写请求未确认回包，已按写后回读结果判定，请保留复核记录"
+        result["warnings"].append(msg)
+        refresh_fields["warnings"] = result["warnings"]
     result["elapsedSec"] = round(time.time() - started, 1)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
@@ -1471,9 +1525,18 @@ def main(argv: list[str] | None = None) -> int:
         ],
         "currenciesBefore": plan.get("currencies"),
         "currenciesAfter": (result.get("after") or {}).get("currencies"),
+        "writeAttempted": write_attempted,
+        "writeOk": write_ok,
+        "ambiguousWrite": write_ambiguous,
         "outcomes": [
             {"index": o["index"], "name": o.get("name"), "verified": o.get("verified"),
-             "errors": o.get("errors")} for o in outcomes
+             "errors": o.get("errors"),
+             "warnings": list((o.get("exchange") or {}).get("warnings") or [])
+                         + list((o.get("evolve") or {}).get("warnings") or []),
+             "writeAttempted": int(o.get("writeAttempted") or 0),
+             "writeOk": int(o.get("writeOk") or 0),
+             "ambiguousWrite": int(o.get("ambiguousWrite") or 0),
+             "ambiguous": bool(o.get("ambiguous"))} for o in outcomes
         ],
         "errors": list(plan.get("errors") or []) + ([result.get("applyError")] if result.get("applyError") else []),
         "ownedRefresh": result.get("ownedRefresh"),

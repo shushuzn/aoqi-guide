@@ -263,6 +263,10 @@ def test_build_js_and_payload_rules():
     assert "SocketClient.instance" in js_strengthen and "A.NetworkUtil" not in js_strengthen
     assert "getNewChangeSetId" in js_strengthen and "usedDelta" in js_strengthen
     assert "pre-read shop failed" in js_strengthen and "post-read shop failed" in js_strengthen
+    assert "classifyWriteResp" in js_strengthen and "r.$ !== undefined" in js_strengthen
+    assert "writeAttempted" in js_strengthen and "writeOk" in js_strengthen and "ambiguousWrite" in js_strengthen
+    assert "写请求回包不确定（" in js_strengthen and "out.errors.length > 0" in js_strengthen
+    assert "out.errors.push('写请求失败/超时：'" not in js_strengthen
     # 专属元魂觉醒 payload 需按客户端发送 pi + x(槽位下标) + y=1
     js_badge = mod.build_buy_js(plan["rows"][5], items)
     assert '"comboType":"44"' in js_badge and "payload.x = Number(cand[0].index)" in js_badge
@@ -322,6 +326,11 @@ def test_postwrite_refresh_status_and_strict_exit():
     assert mod.result_exit_code(True, True, True) == 3
     assert mod.result_exit_code(False, True, True) == 2
     assert mod.result_exit_code(True, False, True) == 0
+    src = open(os.path.join(ROOT, "scripts", "aoqi-monthly-welfare.py"), encoding="utf-8").read()
+    assert 'result["writeAttempted"]' in src and 'result["ambiguousWrite"]' in src
+    assert '"writeAttempted": write_attempted' in src and '"ambiguousWrite": write_ambiguous' in src
+    assert 'row_out["ambiguousWrite"]' in src and 'row_out["ambiguous"]' in src
+    assert 'if (out.ambiguous && out.ok)' in src
     print("  ok  写后拥有缓存刷新失败汇总、cacheStale 与 --strict-refresh 退出码")
 
 

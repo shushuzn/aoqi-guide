@@ -242,6 +242,10 @@ def test_build_js_and_payload_rules():
     assert "hasLeague" in js_source and "个人贡献币不足" in js_source and "超过限购" in js_source
     assert "getNewChangeSetId" in js_source and "usedDelta" in js_source
     assert "pre-read shop failed" in js_source and "post-read shop failed" in js_source
+    assert "classifyWriteResp" in js_source and "r.$ !== undefined" in js_source
+    assert "writeAttempted" in js_source and "writeOk" in js_source and "ambiguousWrite" in js_source
+    assert "写请求回包不确定（" in js_source and "out.errors.length > 0" in js_source
+    assert "out.errors.push('写请求失败/超时：'" not in js_source
     js_badge = mod.build_buy_js(plan["rows"][1], items)
     assert '"comboType":"44"' in js_badge
     assert "payload.x = Number(cand[0].index)" in js_badge and "payload.y = 1" in js_badge
@@ -362,6 +366,11 @@ def test_postwrite_refresh_status_and_strict_exit():
     assert mod.result_exit_code(True, True, True) == 3
     assert mod.result_exit_code(False, True, True) == 2
     assert mod.result_exit_code(True, False, True) == 0
+    src = open(os.path.join(ROOT, "scripts", "aoqi-league-shop.py"), encoding="utf-8").read()
+    assert 'result["writeAttempted"]' in src and 'result["ambiguousWrite"]' in src
+    assert '"writeAttempted": write_attempted' in src and '"ambiguousWrite": write_ambiguous' in src
+    assert 'row_out["ambiguousWrite"]' in src and 'row_out["ambiguous"]' in src
+    assert 'if (out.ambiguous && out.ok)' in src
     print("  ok  写后拥有缓存刷新失败汇总、cacheStale 与 --strict-refresh 退出码")
 
 

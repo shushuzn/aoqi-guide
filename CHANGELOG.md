@@ -5,6 +5,13 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 写回包分类与只读复核闭环补强：`scripts/aoqi-claim-apply.py` 统一 `classifyWriteResp` 分类，写响应统计 `writeAttempted/writeOk/ambiguousWrite`，
+  不确定写回包由回读判定成功（`verifiedByReadback/uncertainConfirmedByReadback`）并输出 `writeUncertain` 警告；`scripts/aoqi-league-shop.py`、
+  `scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-reback-exchange-apply.py` 同步统一 `$`/超时/空回包分类，修复不确定写先写入 `errors`
+  导致回读成功仍判失败的死代码，汇总补充写计数与不确定写告警；`scripts/aoqi-pet-evo.py` 新增 `evaluate_evolve_state` 只读状态判定
+  （`targetOwned/piFound/piRaceId/verdict=already_evolved|not_evolved|unknown`），1022_1 超时后只读复核明确区分已完成进化与未执行；
+  `scripts/aoqi-preclaim-refresh.py` 与 `scripts/aoqi-scan.py` 的拥有缓存、候选池、面板、账号凭据统一改为临时文件 + `fsync` + `os.replace`
+  原子写入，失败清理临时文件并保留旧文件，凭据文件保持 600 权限。
 - 写后缓存与不确定写闭环统一：`scripts/aoqi-claim-apply.py` 写后使用回读背包/仓库快照刷新拥有缓存并新增 `ownedRefreshAfter/cacheStale/warnings/--strict-refresh`；
   `scripts/aoqi-league-shop.py`、`scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-reback-exchange-apply.py` 的写后 `ownedRefreshAfter` 失败
   不再静默，统一进入 `cacheStale/warnings` 与严格刷新退出码 3；`scripts/aoqi-activity.py` 摘要暴露 `writeAttempted/writeOk/ambiguousWrite`，

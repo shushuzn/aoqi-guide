@@ -172,6 +172,44 @@ def test_verify_plan_success_and_failure_detection():
     assert any("活动回读状态" in n for n in xi["notes"])
 
 
+def test_ambiguous_write_confirmed_by_readback():
+    snap = make_snapshot(pred_bag="warehouse")
+    plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
+    plan["beforePets"] = MOD.snapshot_pets(snap)
+    after_readback = make_after_snapshot(pred_evolved=True)
+    after_readback["pack"] = after_readback.pop("pets")
+    after_readback["warehouse"] = []
+    first = plan["targets"][0]
+    claims = []
+    for item in plan["targets"]:
+        if item["activity"] == first["activity"]:
+            claims.append({"activity": item["activity"], "label": item["label"], "path": item["path"],
+                           "ok": False, "ambiguous": True, "error": "timeout", "resp": {"__timeout": True}})
+        else:
+            claims.append({"activity": item["activity"], "label": item["label"], "path": item["path"],
+                           "ok": True, "resp": {"r": 1}})
+    apply_result = {"ok": False, "errors": ["apply stopped: timeout"], "claims": claims,
+                    "failed": {"activity": first["activity"], "stage": "1022_1", "error": "timeout",
+                               "ambiguous": True}, "after": after_readback}
+    verify = MOD.verify_plan(plan, apply_result, after_readback, TARGETS, CHECK)
+    assert verify["verified"] is True
+    first_res = next(r for r in verify["results"] if r["activity"] == first["activity"])
+    assert first_res["claimRespOk"] is False and first_res["claimAmbiguous"] is True
+    assert first_res["verified"] is True and first_res["verifiedByReadback"] is True
+    assert first_res["notes"] == []
+    bad_after = json.loads(json.dumps(after_readback))
+    bad_after["pack"] = [p for p in bad_after["pack"] if p["raceId"] != int(first["targetRace"])]
+    verify_bad = MOD.verify_plan(plan, apply_result, bad_after, TARGETS, CHECK)
+    assert verify_bad["verified"] is False
+    first_bad = next(r for r in verify_bad["results"] if r["activity"] == first["activity"])
+    assert first_bad["verified"] is False and first_bad["verifiedByReadback"] is False
+    assert any("回包不确定且回读未确认：timeout" in n for n in first_bad["notes"])
+    js = MOD.build_apply_js(plan, TARGETS, 1050, 8000)
+    assert "classifyWriteResp" in js and "r.$ !== undefined" in js
+    assert "writeAttempted" in js and "writeOk" in js and "ambiguousWrite" in js
+    print("  ok  不确定写回包由回读确认，未确认时保留明确告警")
+
+
 def test_apply_cli_gate_and_output_outside_repo():
     for argv in (
         ["--apply", "--activities", "lingchukala"],
@@ -291,6 +329,70 @@ def test_postwrite_refresh_and_strict_refresh():
         mod.load_api_module = old_api
         mod.load_refresh_module = old_refresh
     print("  ok  claim-apply 写后刷新、cacheStale 警告与严格退出码")
+
+
+def test_uncertain_claim_apply_exit_and_summary():
+    import contextlib
+    import io
+    import types
+    mod = load_mod("aoqi-claim-apply.py", "aoqi_claim_apply_for_ambiguous_test")
+    td = tempfile.mkdtemp()
+    out_path = os.path.join(td, "out.json")
+    snap = make_snapshot(pred_bag="warehouse")
+    after = make_after_snapshot(pred_evolved=True)
+    after["pack"] = after.pop("pets")
+    after["warehouse"] = []
+    claims = [{"activity": "lingchuuriel", "label": "尤列尔", "path": "evolve_inherit",
+               "ok": False, "ambiguous": True, "error": "timeout", "resp": {"__timeout": True}}]
+
+    class FakeClient:
+        def __init__(self, cdp=None, headless=False, chromium=None, startup_timeout=60):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def eval(self, js):
+            if "writeAttempted" in js or "1022_1" in js and "apply" in js.lower() and "claims" in js:
+                return {"ok": False, "errors": ["apply stopped: timeout"], "claims": json.loads(json.dumps(claims)),
+                        "failed": {"activity": "lingchuuriel", "stage": "1022_1", "error": "timeout",
+                                   "ambiguous": True},
+                        "after": json.loads(json.dumps(after)),
+                        "writeAttempted": 1, "writeOk": 0, "ambiguousWrite": 1, "moves": []}
+            return json.loads(json.dumps(snap))
+
+    fake_refresh = types.SimpleNamespace(
+        RefreshError=RuntimeError,
+        refresh_owned_from_snapshot=lambda snapshot, out_path=None, source="preclaim":
+            {"ok": True, "source": source, "petCount": 6},
+        require_refresh_ok=lambda info, action="": info,
+    )
+    old_api = mod.load_api_module
+    old_refresh = mod.load_refresh_module
+    mod.load_api_module = lambda: types.SimpleNamespace(AQLibClient=FakeClient)
+    mod.load_refresh_module = lambda: fake_refresh
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["--mode", "auto", "--apply", "--user-said", "测试领取",
+                           "--activities", "lingchuuriel", "--out", out_path, "--throttle-ms", "0"])
+        assert rc == 0, buf.getvalue()
+        saved = json.load(open(out_path, encoding="utf-8"))
+        assert saved["ok"] is True and saved["uncertainConfirmedByReadback"] is True
+        assert saved["writeAttempted"] == 1 and saved["writeOk"] == 0 and saved["ambiguousWrite"] == 1
+        assert saved["writeUncertain"] is True
+        assert any("已通过回读确认成功" in w for w in saved["warnings"]), saved["warnings"]
+        summary = json.loads(buf.getvalue().strip().splitlines()[-1])
+        assert summary["ok"] is True and summary["ambiguousWrite"] == 1
+        assert summary["writeAttempted"] == 1 and summary["writeUncertain"] is True
+        assert summary["uncertainConfirmedByReadback"] is True
+    finally:
+        mod.load_api_module = old_api
+        mod.load_refresh_module = old_refresh
+    print("  ok  claim-apply 不确定写回读确认成功时退出码 0 并输出写计数与警告")
 
 
 def run():

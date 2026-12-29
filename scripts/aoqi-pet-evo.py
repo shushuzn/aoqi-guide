@@ -195,6 +195,102 @@ def find_pet(pets: list[dict[str, Any]], pet_id: int) -> dict[str, Any] | None:
     return None
 
 
+def evaluate_evolve_state(entry: dict[str, Any], pets: list[dict[str, Any]], target_race: int,
+                          pet_id: int | None = None) -> dict[str, Any]:
+    """只读判定目标是否已进化：供写响应不确定后的复核使用，不发送任何写请求。"""
+    required = [int(x) for x in (entry.get("requiredRaces") or []) if int(x) > 0]
+    try:
+        evo_type = int(entry.get("evoType") or 0)
+    except (TypeError, ValueError):
+        evo_type = 0
+    evo_label = str(entry.get("evoTypeLabel") or "")
+    can_new = evo_type in (1, 3) or "新获得" in evo_label
+    target_count = sum(1 for p in pets if int(p.get("raceId") or 0) == int(target_race))
+    target_owned = target_count > 0
+    explicit_pi = int(pet_id) if pet_id is not None and int(pet_id) >= 0 else None
+    found = find_pet(pets, explicit_pi) if explicit_pi is not None else None
+    pi_race = int(found.get("raceId") or 0) if found else None
+    cands = [p for p in pets if int(p.get("raceId") or 0) in required]
+    state: dict[str, Any] = {
+        "targetRace": int(target_race),
+        "targetOwned": target_owned,
+        "targetCount": target_count,
+        "pi": explicit_pi if explicit_pi is not None else (int(pet_id) if pet_id is not None else None),
+        "piFound": bool(found),
+        "piRaceId": pi_race,
+        "requiredRaces": required,
+        "requiredFoundCount": len(cands),
+        "canNew": can_new,
+        "verdict": "unknown",
+        "confidence": "low",
+        "reason": "只读快照不足以判断目标是否已进化",
+    }
+    if explicit_pi is not None:
+        if found:
+            if pi_race == int(target_race):
+                state.update({
+                    "verdict": "already_evolved",
+                    "confidence": "high",
+                    "reason": f"前置实例 {explicit_pi} 当前 raceId={pi_race}，已变为目标精灵",
+                })
+            elif pi_race in required:
+                state.update({
+                    "verdict": "not_evolved",
+                    "confidence": "high",
+                    "reason": f"前置实例 {explicit_pi} 仍为 requiredRaces 中的 raceId={pi_race}，尚未进化",
+                })
+            else:
+                state.update({
+                    "verdict": "unknown",
+                    "confidence": "low",
+                    "reason": f"实例 {explicit_pi} 当前 raceId={pi_race}，既不是目标 {target_race} 也不在 requiredRaces={required} 中",
+                })
+        elif target_owned:
+            state.update({
+                "verdict": "already_evolved",
+                "confidence": "medium",
+                "reason": f"未找到前置实例 {explicit_pi}，但目标 raceId={target_race} 已拥有 {target_count} 只，可能已完成进化",
+            })
+        else:
+            state.update({
+                "verdict": "unknown",
+                "confidence": "low",
+                "reason": f"未找到前置实例 {explicit_pi} 且未拥有目标 raceId={target_race}，无法确认是否已进化",
+            })
+    elif pet_id is not None and int(pet_id) == -1:
+        if target_owned:
+            state.update({
+                "verdict": "already_evolved",
+                "confidence": "medium",
+                "reason": f"直接新获得目标 raceId={target_race} 已拥有 {target_count} 只，可能已完成",
+            })
+        else:
+            state.update({
+                "verdict": "not_evolved",
+                "confidence": "medium",
+                "reason": f"未拥有目标 raceId={target_race}，直接新获得尚未生效",
+            })
+    elif cands:
+        state.update({
+            "verdict": "not_evolved",
+            "confidence": "high",
+            "reason": f"仍拥有 requiredRaces={required} 的前置精灵 {len(cands)} 只，尚未检测到进化消耗",
+        })
+    elif target_owned:
+        state.update({
+            "verdict": "already_evolved",
+            "confidence": "medium",
+            "reason": f"未找到 requiredRaces={required} 的前置精灵，且已拥有目标 raceId={target_race} {target_count} 只，可能已完成进化",
+        })
+    elif can_new:
+        state.update({
+            "verdict": "not_evolved",
+            "confidence": "medium",
+            "reason": f"未拥有目标 raceId={target_race} 且支持直接新获得，目标尚未获得",
+        })
+    return state
+
+
 def plan_evolve(entry: dict[str, Any], pets: list[dict[str, Any]], target_race: int,
                 pet_id: int | None, evi: int | None = None) -> dict[str, Any]:
     required = [int(x) for x in (entry.get("requiredRaces") or []) if int(x) > 0]
@@ -405,14 +501,36 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(snapshot, dict) or not snapshot.get("ok"):
                 raise EvoError(f"读取背包/仓库失败：{(snapshot or {}).get('errors') if isinstance(snapshot, dict) else snapshot}")
             before_pets = preclaim.snapshot_pets(snapshot)
-            plan = plan_evolve(entry, before_pets, args.ri, args.pi, args.evi)
+            state = evaluate_evolve_state(entry, before_pets, args.ri, args.pi)
+            result["state"] = state
+            plan = None
+            try:
+                plan = plan_evolve(entry, before_pets, args.ri, args.pi, args.evi)
+            except EvoError as e:
+                evi_bad = args.evi is not None and int(args.evi) != int(entry.get("cmdEvoId") or 0)
+                if state.get("verdict") == "already_evolved" and not evi_bad:
+                    result["alreadyEvolved"] = True
+                    result["note"] = state.get("reason")
+                    if not args.apply:
+                        result["ok"] = True
+                    else:
+                        result["errors"] = [
+                            f"{e}；只读状态判定：{state.get('reason')}（目标已处于进化后状态，未发送写请求，勿重复写）"
+                        ]
+                else:
+                    raise EvoError(
+                        f"{e}；只读状态判定 verdict={state.get('verdict')}：{state.get('reason')}"
+                    )
             result["plan"] = plan
-            result["before"] = {
-                "matchedPet": find_pet(before_pets, plan["pi"]),
-                "targetCount": plan["targetCountBefore"],
-                "predCount": plan["predCountBefore"],
-            }
-            if not args.apply:
+            if plan is not None:
+                result["before"] = {
+                    "matchedPet": find_pet(before_pets, plan["pi"]),
+                    "targetCount": plan["targetCountBefore"],
+                    "predCount": plan["predCountBefore"],
+                }
+            if plan is None:
+                pass
+            elif not args.apply:
                 result["ok"] = True
             else:
                 refresh = preclaim.refresh_owned_from_snapshot(
@@ -434,6 +552,7 @@ def main(argv: list[str] | None = None) -> int:
                 if isinstance(after, dict):
                     after_pets = preclaim.snapshot_pets({"pack": after.get("pack") or [], "warehouse": after.get("warehouse") or []})
                 result["after"] = {"pets": after_pets}
+                result["stateAfter"] = evaluate_evolve_state(entry, after_pets, args.ri, plan["pi"])
                 resp = result["writeResponse"].get("response") if isinstance(result["writeResponse"], dict) else None
                 resp_r = None
                 try:
@@ -471,13 +590,16 @@ def main(argv: list[str] | None = None) -> int:
     write_json(args.out, result)
     if result.get("ok"):
         p = result.get("plan") or {}
-        if p.get("mode") == "new":
-            mode_text = f"直接新获得 pi=-1 ch=0（PetOpen 需已开启） -> evi={p.get('evi')}"
+        if result.get("alreadyEvolved") and not p:
+            print(f"只读复核：目标 {args.ri} {entry.get('name')} 已处于目标状态：{result.get('note')}")
         else:
-            mode_text = (f"前置实例 {p.get('pi')}（{p.get('predName')} Lv{p.get('predLevel')}，{p.get('predBag')}）"
-                         f" -> evi={p.get('evi')}")
-        print(f"目标 {p.get('targetRace')} {p.get('targetName')}：{mode_text}，"
-              f"{'已执行并回读通过' if result.get('applied') else '只读预览，未写入'}")
+            if p.get("mode") == "new":
+                mode_text = f"直接新获得 pi=-1 ch=0（PetOpen 需已开启） -> evi={p.get('evi')}"
+            else:
+                mode_text = (f"前置实例 {p.get('pi')}（{p.get('predName')} Lv{p.get('predLevel')}，{p.get('predBag')}）"
+                             f" -> evi={p.get('evi')}")
+            print(f"目标 {p.get('targetRace')} {p.get('targetName')}：{mode_text}，"
+                  f"{'已执行并回读通过' if result.get('applied') else '只读预览，未写入'}")
     else:
         print("失败：" + "；".join(result.get("errors") or []), file=sys.stderr)
     if result.get("warnings"):

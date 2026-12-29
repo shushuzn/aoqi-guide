@@ -14,6 +14,8 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import stat
+import tempfile
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -138,6 +140,40 @@ def _read_old_data(path: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def atomic_write_text(path: str, content: str, mode: int | None = None) -> None:
+    """同目录临时文件 + flush/fsync + os.replace 原子写入；失败清理临时文件并保留旧文件。"""
+    target = os.path.abspath(path)
+    directory = os.path.dirname(target) or "."
+    os.makedirs(directory, exist_ok=True)
+    if mode is None:
+        try:
+            mode = stat.S_IMODE(os.stat(target).st_mode)
+        except OSError:
+            mode = 0o644
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(target) + ".", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    try:
+        dfd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
+
+
 def _read_old_names(path: str) -> tuple[set[str], str | None]:
     data = _read_old_data(path)
     names = {str(p.get("name") or "") for p in data.get("pets") or [] if isinstance(p, dict)}
@@ -204,9 +240,7 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
         "refreshSource": source,
     }
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(out, f, ensure_ascii=False, indent=2)
+        atomic_write_text(path, json.dumps(out, ensure_ascii=False, indent=2))
     except OSError as e:
         raise RefreshError(f"写入拥有精灵缓存失败：{e}") from e
     pool_info: dict[str, Any] = {}
@@ -223,8 +257,11 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
                 old_pool = None
         pool_updated = old_pool != pool or not os.path.isfile(pool_path)
         if pool_updated:
-            with open(pool_path, "w", encoding="utf-8", newline="\n") as f:
-                json.dump({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool}, f, ensure_ascii=False, indent=2)
+            atomic_write_text(
+                pool_path,
+                json.dumps({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool},
+                           ensure_ascii=False, indent=2),
+            )
         pool_info = {"poolPath": pool_path, "poolCount": len(pool), "poolUpdated": pool_updated}
     except Exception:
         pool_info = {}

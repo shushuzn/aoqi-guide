@@ -129,7 +129,7 @@ APPLY_JS_TEMPLATE = r"""
 (async () => {
   const cfg = __CONFIG__;
   const A = window.AQLib;
-  const out = {ok: false, applied: true, errors: [], moves: [], claims: [], after: null};
+  const out = {ok: false, applied: true, errors: [], moves: [], claims: [], after: null, writeAttempted: 0, writeOk: 0, ambiguousWrite: 0};
   if (!A || !A.ServiceContainer) {
     out.errors.push('AQLib unavailable');
     return out;
@@ -153,18 +153,20 @@ APPLY_JS_TEMPLATE = r"""
     if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
     return A.ActUtil.getNewChangeSetId();
   }
+  function classifyWriteResp(r) {
+    if (!r) return {ok: false, definiteFail: false, ambiguous: true, error: 'empty response'};
+    if (r.__timeout) return {ok: false, definiteFail: false, ambiguous: true, error: 'timeout'};
+    if (r.__error) return {ok: false, definiteFail: false, ambiguous: true, error: String(r.__error)};
+    if (r.$ !== undefined) return {ok: false, definiteFail: false, ambiguous: true, error: 'server $=' + String(r.$)};
+    if (r.r === undefined || r.r === null) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
+    if (Number(r.r) === 1) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
+    return {ok: false, definiteFail: true, ambiguous: false, error: 'server r=' + String(r.r)};
+  }
   function respOk(r) {
-    if (!r || r.__timeout || r.__error) return false;
-    if (r.r === undefined || r.r === null) return true;
-    return Number(r.r) === 1;
+    return classifyWriteResp(r).ok;
   }
   function respErr(r) {
-    if (!r) return 'empty response';
-    if (r.__timeout) return 'timeout';
-    if (r.__error) return String(r.__error);
-    if (r.$ !== undefined) return 'server $=' + String(r.$);
-    if (r.r !== undefined && r.r !== null && Number(r.r) !== 1) return 'server r=' + String(r.r);
-    return 'unknown';
+    return classifyWriteResp(r).error || 'unknown';
   }
   function xt(cmd, payload) {
     return new Promise((resolve) => {
@@ -258,11 +260,19 @@ APPLY_JS_TEMPLATE = r"""
       failed = {activity: t.activity, stage: 'payload', error: (e && e.message) || String(e)};
       break;
     }
+    out.writeAttempted = Number(out.writeAttempted || 0) + 1;
     const resp = await xt('1022_1', payload);
-    const ok = respOk(resp);
-    out.claims.push({activity: t.activity, label: t.label, path: t.path, payload: {pi: payload.pi, ri: payload.ri, evi: payload.evi, ch: payload.ch}, ok: ok, resp: resp});
+    const status = classifyWriteResp(resp);
+    const ok = status.ok;
+    if (ok) out.writeOk = Number(out.writeOk || 0) + 1;
+    else if (status.ambiguous) out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
+    out.claims.push({
+      activity: t.activity, label: t.label, path: t.path,
+      payload: {pi: payload.pi, ri: payload.ri, evi: payload.evi, ch: payload.ch},
+      ok: ok, ambiguous: !!status.ambiguous, error: status.error || null, resp: resp
+    });
     if (!ok) {
-      failed = {activity: t.activity, stage: '1022_1', error: respErr(resp), resp: resp};
+      failed = {activity: t.activity, stage: '1022_1', error: status.error, ambiguous: !!status.ambiguous, resp: resp};
       break;
     }
     if (throttleMs > 0) await sleep(throttleMs);
@@ -658,6 +668,8 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
             continue
         claim = claims_by_activity.get(activity) or {}
         entry["claimRespOk"] = bool(claim.get("ok"))
+        entry["claimAmbiguous"] = bool(claim.get("ambiguous"))
+        entry["claimRespError"] = claim.get("error")
         raw = after_acts.get(activity)
         claimable, status, reason, evidence = evaluate_activity(raw, check_mod)
         entry["afterStatus"] = status
@@ -672,7 +684,7 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
         entry["newTargetPet"] = len(after_target) > len(before_target)
         entry["afterTargetPets"] = after_target
         notes = []
-        if not entry["claimRespOk"]:
+        if not entry["claimRespOk"] and not entry["claimAmbiguous"]:
             notes.append("1022_1 回包未成功")
         if status != "already_obtained":
             notes.append(f"活动回读状态为 {status}（{reason}）")
@@ -681,6 +693,9 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
         if not entry["newTargetPet"] and not before_target:
             notes.append("回读目标精灵数量未增加")
         entry["verified"] = len(notes) == 0
+        entry["verifiedByReadback"] = bool(entry["claimAmbiguous"] and entry["verified"])
+        if entry["claimAmbiguous"] and not entry["verified"]:
+            notes.append("1022_1 回包不确定且回读未确认：" + str(entry.get("claimRespError") or "unknown"))
         entry["notes"] = notes
         results.append(entry)
     applied = [r for r in results if r.get("action") == "claim"]
@@ -840,6 +855,14 @@ def main(argv: list[str] | None = None) -> int:
                 if apply_result.get("after"):
                     verify = verify_plan(plan, apply_result, apply_result["after"], targets, check_mod)
     result["verify"] = verify
+    apply_info = apply_result if isinstance(apply_result, dict) else {}
+    write_attempted = int(apply_info.get("writeAttempted") or 0)
+    write_ok = int(apply_info.get("writeOk") or 0)
+    write_ambiguous = int(apply_info.get("ambiguousWrite") or 0)
+    result["writeAttempted"] = write_attempted
+    result["writeOk"] = write_ok
+    result["ambiguousWrite"] = write_ambiguous
+    result["writeUncertain"] = write_ambiguous > 0
     wrote = bool(args.apply and apply_result is not None)
     if wrote:
         refresh_mod = load_refresh_module()
@@ -855,14 +878,33 @@ def main(argv: list[str] | None = None) -> int:
             owned_after = {"ok": False, "error": "缺少写后回读快照，未刷新拥有缓存"}
         result["ownedRefreshAfter"] = owned_after
     if args.apply:
+        verify_ok = isinstance(verify, dict) and verify.get("verified")
+        apply_errors = apply_info.get("errors") or []
+        failed = apply_info.get("failed")
+        claims = apply_info.get("claims") or []
+        uncertain_confirmed = bool(
+            verify_ok and not plan.get("errors") and not result.get("applyError")
+            and write_ambiguous > 0
+            and isinstance(failed, dict) and failed.get("stage") == "1022_1"
+            and len(apply_errors) == 1 and str(apply_errors[0]).startswith("apply stopped:")
+            and claims and all(c.get("ok") is True or c.get("ambiguous") is True for c in claims)
+        )
+        result["uncertainConfirmedByReadback"] = uncertain_confirmed
         result["ok"] = bool(
-            not plan.get("errors") and isinstance(verify, dict) and verify.get("verified")
-            and not (apply_result or {}).get("errors")
-            and not result.get("applyError")
+            verify_ok and not plan.get("errors") and not result.get("applyError")
+            and (not apply_errors or uncertain_confirmed)
         )
     else:
         result["ok"] = bool(not plan.get("errors") and plan.get("claimCount") is not None)
     refresh_fields = attach_refresh_status(result, wrote, bool(args.strict_refresh))
+    if write_ambiguous > 0:
+        if result.get("ok") and isinstance(verify, dict) and verify.get("verified"):
+            write_msg = f"写响应不确定：{write_ambiguous} 个写请求未确认回包，已通过回读确认成功，请保留复核记录"
+        else:
+            write_msg = f"写响应不确定：{write_ambiguous} 个写请求未确认回包，回读未能完全确认，请只读复核"
+        if write_msg not in result["warnings"]:
+            result["warnings"].append(write_msg)
+        refresh_fields["warnings"] = result["warnings"]
     result["elapsedSec"] = round(time.time() - started, 1)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
@@ -873,6 +915,11 @@ def main(argv: list[str] | None = None) -> int:
     summary["ok"] = result["ok"]
     summary["applyError"] = result.get("applyError")
     summary["ownedRefresh"] = result.get("ownedRefresh")
+    summary["writeAttempted"] = write_attempted
+    summary["writeOk"] = write_ok
+    summary["ambiguousWrite"] = write_ambiguous
+    summary["writeUncertain"] = write_ambiguous > 0
+    summary["uncertainConfirmedByReadback"] = bool(result.get("uncertainConfirmedByReadback"))
     summary.update(refresh_fields)
     summary["errors"] = list(plan.get("errors") or []) + list(result.get("apply", {}).get("errors") or [])
     print(json.dumps(summary, ensure_ascii=False))

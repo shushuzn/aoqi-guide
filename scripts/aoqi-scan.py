@@ -29,6 +29,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
 import time
 import urllib.error
@@ -320,6 +321,40 @@ def _history_urls(path: str) -> list[str]:
             os.remove(tmp)
 
 
+def atomic_write_text(path: str, content: str, mode: int | None = None) -> None:
+    """同目录临时文件 + flush/fsync + os.replace 原子写入；失败清理临时文件并保留旧文件。"""
+    target = os.path.abspath(path)
+    directory = os.path.dirname(target) or "."
+    os.makedirs(directory, exist_ok=True)
+    if mode is None:
+        try:
+            mode = stat.S_IMODE(os.stat(target).st_mode)
+        except OSError:
+            mode = 0o644
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(target) + ".", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    try:
+        dfd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
+
+
 def bind_from_history(history_path: str | None = None) -> dict:
     if history_path:
         paths = [history_path]
@@ -349,9 +384,7 @@ def bind_from_history(history_path: str | None = None) -> dict:
     fetch_session_cookie(best)
     os.makedirs(LOGIN_DIR, exist_ok=True)
     account = {"schema": "aoqi-account/1", **best, "savedAt": now_utc(), "source": "qq-h5-callback"}
-    with open(ACCOUNT_FILE, "w", encoding="utf-8") as f:
-        json.dump(account, f, ensure_ascii=False, indent=2)
-    os.chmod(ACCOUNT_FILE, 0o600)
+    atomic_write_text(ACCOUNT_FILE, json.dumps(account, ensure_ascii=False, indent=2), mode=0o600)
     print(f"已保存账号凭据：duoduoId=***{str(best['duoduoId'])[-2:]}（后续可自动换新会话）")
     return account
 
@@ -854,9 +887,7 @@ def write_panels_file(pets: list[dict], panels_file: str, merge_existing: bool =
     panels = panels_from_pets(pets)
     if merge_existing:
         panels = merge_panels(load_json_dict(panels_file), panels, keep_sids=keep_sids)
-    os.makedirs(os.path.dirname(os.path.abspath(panels_file)), exist_ok=True)
-    with open(panels_file, "w", encoding="utf-8") as f:
-        json.dump(panels, f, ensure_ascii=False, indent=2)
+    atomic_write_text(panels_file, json.dumps(panels, ensure_ascii=False, indent=2))
     return panels
 
 
@@ -925,9 +956,11 @@ def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: st
             raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
         modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
         pool = sorted(set(pool_source) & modeled, key=lambda x: int(x))
-        os.makedirs(os.path.dirname(os.path.abspath(pool_file)), exist_ok=True)
-        with open(pool_file, "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool}, f, ensure_ascii=False, indent=2)
+        atomic_write_text(
+            pool_file,
+            json.dumps({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool},
+                       ensure_ascii=False, indent=2),
+        )
         refresh["poolAt"] = ts
         summary["poolCount"] = len(pool)
 
@@ -965,9 +998,7 @@ def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: st
     if "owned" in needs_set:
         out["refreshSource"] = "scan"
     if needs_set - {"pool"}:
-        os.makedirs(os.path.dirname(os.path.abspath(owned_file)), exist_ok=True)
-        with open(owned_file, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(out, f, ensure_ascii=False, indent=2)
+        atomic_write_text(owned_file, json.dumps(out, ensure_ascii=False, indent=2))
     summary["refresh"] = refresh
     summary["nicknameCards"] = out.get("nicknameCards") if isinstance(out.get("nicknameCards"), dict) else {}
     summary["unmatched"] = out.get("unmatched") or []
@@ -990,10 +1021,11 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
         raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
     modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
     pool = sorted({str(x) for x in (owned or [])} & modeled, key=lambda x: int(x))
-    os.makedirs(os.path.dirname(os.path.abspath(pool_file)), exist_ok=True)
-    with open(pool_file, "w", encoding="utf-8") as f:
-        json.dump({"schema": "aoqi-own-pool/1", "updatedAt": now_utc(), "own_pool": pool},
-                  f, ensure_ascii=False, indent=2)
+    atomic_write_text(
+        pool_file,
+        json.dumps({"schema": "aoqi-own-pool/1", "updatedAt": now_utc(), "own_pool": pool},
+                   ensure_ascii=False, indent=2),
+    )
     return pool
 
 
@@ -1081,9 +1113,7 @@ def main() -> None:
         print("扫描告警：", "；".join(scan["errs"]))
 
     os.makedirs(LOGIN_DIR, exist_ok=True)
-    with open(LAST_SCAN_FILE, "w", encoding="utf-8") as f:
-        json.dump(scan, f, ensure_ascii=False, indent=1)
-    os.chmod(LAST_SCAN_FILE, 0o600)
+    atomic_write_text(LAST_SCAN_FILE, json.dumps(scan, ensure_ascii=False, indent=1), mode=0o600)
 
     summary = apply_scan_result(
         scan, needs, owned_file=OWNED_FILE, pool_file=POOL_FILE, panels_file=PANELS_FILE,

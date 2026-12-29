@@ -861,6 +861,7 @@ BUY_JS_TEMPLATE = r"""
     ok: false, sent: false, errors: [], warnings: [], itemIndex: cfg.itemIndex,
     itemName: cfg.itemName, kind: cfg.kind, qty: cfg.qty, storageKey: cfg.storageKey,
     payload: null, resp: null, before: null, after: null, verify: {},
+    writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false, respError: null,
     at: new Date().toISOString(),
   };
   if (!A || !A.ServiceContainer || !A.SocketClient) {
@@ -908,7 +909,16 @@ BUY_JS_TEMPLATE = r"""
       resolve({__error: (e && e.message) || String(e), cmd: cmd});
     }
   });
-  const respOk = (r) => !!r && !r.__timeout && !r.__error && (r.r === undefined || r.r === null || Number(r.r) === 1);
+  function classifyWriteResp(r) {
+    if (!r) return {ok: false, definiteFail: false, ambiguous: true, error: 'empty response'};
+    if (r.__timeout) return {ok: false, definiteFail: false, ambiguous: true, error: 'timeout'};
+    if (r.__error) return {ok: false, definiteFail: false, ambiguous: true, error: String(r.__error)};
+    if (r.$ !== undefined) return {ok: false, definiteFail: false, ambiguous: true, error: 'server $=' + String(r.$)};
+    if (r.r === undefined || r.r === null) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
+    if (Number(r.r) === 1) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
+    return {ok: false, definiteFail: true, ambiguous: false, error: 'server r=' + String(r.r)};
+  }
+  const respOk = (r) => classifyWriteResp(r).ok;
   const shopOf = (raw) => (raw && raw.si5) || {};
   const stateOf = (raw) => {
     const st = shopOf(raw)['bi' + cfg.itemIndex] || {};
@@ -1085,10 +1095,16 @@ BUY_JS_TEMPLATE = r"""
   const resp = await xt(cfg.buyCmd, payload);
   out.sent = true;
   out.resp = resp;
-  if (!respOk(resp)) {
-    out.errors.push('写请求失败/超时：' + JSON.stringify(resp));
-    // 超时也需要做一次回读，避免把实际已成功的请求误判为失败（不重试）
-    out.ambiguous = !!resp && !!resp.__timeout;
+  out.writeAttempted = Number(out.writeAttempted || 0) + 1;
+  const writeStatus = classifyWriteResp(resp);
+  if (writeStatus.ok) {
+    out.writeOk = Number(out.writeOk || 0) + 1;
+  } else if (writeStatus.ambiguous) {
+    out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
+    out.ambiguous = true;
+    out.respError = writeStatus.error;
+  } else {
+    out.errors.push('写请求失败：' + writeStatus.error);
   }
   await sleep(Math.max(0, Number(cfg.throttleMs) || 0));
 
@@ -1191,10 +1207,13 @@ BUY_JS_TEMPLATE = r"""
     }
   }
   out.verify.summary = verify;
+  if (out.ambiguous && out.errors.length > 0) {
+    out.errors.push('写请求回包不确定且回读未确认：' + (out.respError || 'unknown'));
+  }
   out.ok = out.errors.length === 0;
-  // 写请求超时但回读证明已生效时，视为生效但保留 ambiguous 标记供人工核对
+  // 写请求回包不确定但回读证明已生效时，视为生效但保留 ambiguous 标记供人工核对
   if (out.ambiguous && out.ok) {
-    out.warnings.push('写请求回包超时，但商店扣费与限购计数回读一致，已标记为需人工确认');
+    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但商店扣费与限购计数回读一致，已按回读确认并标记为需人工确认');
   }
   return out;
 })()
@@ -1359,6 +1378,10 @@ def main(argv: list[str] | None = None) -> int:
                 except Exception as e:  # noqa: BLE001
                     buy = {"ok": False, "sent": False, "errors": [f"eval exception: {e}"]}
                 row_out["buy"] = buy
+                row_out["writeAttempted"] = int((buy or {}).get("writeAttempted") or 0)
+                row_out["writeOk"] = int((buy or {}).get("writeOk") or 0)
+                row_out["ambiguousWrite"] = int((buy or {}).get("ambiguousWrite") or 0)
+                row_out["ambiguous"] = bool((buy or {}).get("ambiguous"))
                 row_out["errors"].extend(x for x in (buy.get("errors") or []))
                 row_out["verified"] = bool(buy.get("ok"))
                 outcomes.append(row_out)
@@ -1403,8 +1426,19 @@ def main(argv: list[str] | None = None) -> int:
             final_status = False
     else:
         final_status = bool(snapshot.get("ok")) and bool(plan.get("canApply")) if picks else bool(snapshot.get("ok"))
+    write_attempted = sum(int(o.get("writeAttempted") or 0) for o in outcomes)
+    write_ok = sum(int(o.get("writeOk") or 0) for o in outcomes)
+    write_ambiguous = sum(int(o.get("ambiguousWrite") or 0) for o in outcomes)
+    result["writeAttempted"] = write_attempted
+    result["writeOk"] = write_ok
+    result["ambiguousWrite"] = write_ambiguous
+    result["writeUncertain"] = write_ambiguous > 0
     result["ok"] = final_status
     refresh_fields = attach_refresh_status(result, bool(args.apply), bool(args.strict_refresh))
+    if write_ambiguous > 0:
+        msg = f"写响应不确定：{write_ambiguous} 个写请求未确认回包，已按写后回读结果判定，请保留复核记录"
+        result["warnings"].append(msg)
+        refresh_fields["warnings"] = result["warnings"]
     result["elapsedSec"] = round(time.time() - started, 1)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
@@ -1422,10 +1456,17 @@ def main(argv: list[str] | None = None) -> int:
              "cost": r.get("costTotal"), "blockedReason": r.get("blockedReason")}
             for r in plan.get("rows", [])
         ],
+        "writeAttempted": write_attempted,
+        "writeOk": write_ok,
+        "ambiguousWrite": write_ambiguous,
         "outcomes": [
             {"seq": o["seq"], "index": o["index"], "name": o["name"], "verified": o["verified"],
              "sent": (o.get("buy") or {}).get("sent"), "errors": o["errors"],
-             "warnings": (o.get("buy") or {}).get("warnings")}
+             "warnings": (o.get("buy") or {}).get("warnings"),
+             "writeAttempted": int((o.get("buy") or {}).get("writeAttempted") or 0),
+             "writeOk": int((o.get("buy") or {}).get("writeOk") or 0),
+             "ambiguousWrite": int((o.get("buy") or {}).get("ambiguousWrite") or 0),
+             "ambiguous": bool((o.get("buy") or {}).get("ambiguous"))}
             for o in outcomes
         ],
         "errors": list(plan.get("errors") or []) + ([result.get("applyError")] if result.get("applyError") else []),

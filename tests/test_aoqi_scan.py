@@ -335,6 +335,35 @@ def test_fetch_session_cookie_retries_transient_5xx_and_network_errors():
     print("  ok  fetch_session_cookie 对 5xx/网络异常有限重试，4xx 不重试且不误报失效")
 
 
+def test_atomic_write_helper_preserves_old_file_and_credential_mode():
+    mod = load_scan()
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "account.json")
+        old = '{"keep": true}'
+        mod.atomic_write_text(path, old, mode=0o600)
+        assert open(path, encoding="utf-8").read() == old
+        assert (os.stat(path).st_mode & 0o777) == 0o600
+        orig_replace = mod.os.replace
+        mod.os.replace = lambda src, dst: (_ for _ in ()).throw(OSError("disk full"))
+        try:
+            try:
+                mod.atomic_write_text(path, '{"keep": false}', mode=0o600)
+            except OSError as e:
+                assert "disk full" in str(e)
+            else:
+                raise AssertionError("原子替换失败应抛 OSError")
+        finally:
+            mod.os.replace = orig_replace
+        assert open(path, encoding="utf-8").read() == old
+        assert (os.stat(path).st_mode & 0o777) == 0o600
+        assert not [f for f in os.listdir(td) if f.startswith(".account.json.")]
+    src = open(os.path.join(SCRIPTS, "aoqi-scan.py"), encoding="utf-8").read()
+    assert 'with open(ACCOUNT_FILE, "w"' not in src
+    assert 'atomic_write_text(ACCOUNT_FILE, json.dumps(account, ensure_ascii=False, indent=2), mode=0o600)' in src
+    assert 'os.replace(tmp, target)' in src and 'os.fsync(f.fileno())' in src
+    print("  ok  扫描缓存/凭据原子写入：失败保留旧文件，凭据保持 600 权限")
+
+
 def test_check_credentials_reads_file_and_never_prints_secret():
     mod = load_scan()
     with tempfile.TemporaryDirectory() as td:
@@ -374,6 +403,7 @@ def main():
     test_parse_needs_and_resolve_panel_targets()
     test_fetch_session_cookie_retries_transient_5xx_and_network_errors()
     test_check_credentials_reads_file_and_never_prints_secret()
+    test_atomic_write_helper_preserves_old_file_and_credential_mode()
     print("全部通过 ✓")
 
 
