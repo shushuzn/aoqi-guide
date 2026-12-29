@@ -216,14 +216,21 @@ def test_prepare_helpers_and_gates():
 
         state_path = os.path.join(td, "state.json")
         out_path = os.path.join(td, "out.json")
+        pool_path = os.path.join(td, "pool.json")
+        panel_path = os.path.join(td, "panel.json")
         json.dump({"response": {"p2": 0, "ft": 0}, "gold": 0},
                   open(state_path, "w", encoding="utf-8"))
-        r = run_cli(["--op", "prepare", "--stage", "2", "--state-file", state_path, "--out", out_path])
+        json.dump({"own_pool": []}, open(pool_path, "w", encoding="utf-8"))
+        json.dump({}, open(panel_path, "w", encoding="utf-8"))
+        fixture_args = ["--state-file", state_path, "--own-file", pool_path,
+                        "--panel-file", panel_path, "--owned-file", owned]
+        r = run_cli(["--op", "prepare", "--stage", "2", *fixture_args, "--out", out_path])
         assert r.returncode == 0, (r.stdout, r.stderr)
         data = json.load(open(out_path, encoding="utf-8"))
         assert data["blocked"] is True and data["prepare"]["attemptPolicy"]["dailyWins"] == 3
         assert data["prepare"]["attemptPolicy"]["sameLineupMinTries"] == 1
-        r2 = run_cli(["--op", "prepare", "--stage", "1", "--apply", "--user-said", "x", "--out", out_path])
+        r2 = run_cli(["--op", "prepare", "--stage", "1", "--apply", "--user-said", "x",
+                      *fixture_args, "--out", out_path])
         assert r2.returncode == 2
 
 
