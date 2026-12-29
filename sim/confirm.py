@@ -539,6 +539,16 @@ class ConfirmEvalGuard:
             self.budget_stopped = True
         return True
 
+    def release(self, reason: str | None = None) -> None:
+        """退回一次已预留但实际跳过（未模拟）的预算。"""
+        if self.used > 0:
+            self.used -= 1
+        if self.max_evals is not None and self.used < int(self.max_evals):
+            self.budget_stopped = False
+        if reason == "time_limit_exceeded":
+            self.timed_out = True
+        self.exhausted = bool(self.timed_out or self.budget_stopped)
+
     def record(self, sid: str, out: dict) -> None:
         if out.get("skipped"):
             self.skipped += 1
@@ -687,6 +697,23 @@ def collect_model_gaps(stages: dict[str, dict], models_dir: str | None = None) -
         if stage_gaps:
             gaps[sid] = stage_gaps
     return gaps
+
+
+def collect_sensitivity_blockers(rule_gaps, model_gaps, calibrated_ids, replay_ok,
+                                 seed_sweep_incomplete, panels_complete) -> list[str]:
+    """按确认 verdict 的优先级列出需要跳过敏感性复测的阻断原因。"""
+    blockers: list[str] = []
+    if rule_gaps:
+        blockers.append("rule_gaps")
+    if model_gaps:
+        blockers.append("model_gaps")
+    if calibrated_ids and not replay_ok:
+        blockers.append("incomplete_replay")
+    if seed_sweep_incomplete:
+        blockers.append("incomplete_seed_sweep")
+    if not panels_complete:
+        blockers.append("panel_gaps")
+    return blockers
 
 
 def enemy_attack_sensitivity(stage: dict, lineup, panels, flags, rules,
@@ -997,7 +1024,7 @@ def main(argv=None) -> int:
                 effects, astrolabe, ast_space, ast_plan,
                 sids={str(s) for _, s in lineups[sid]})
 
-    # 同一批种子一次性评估：多 seed 时用进程池并行；结果按 seed 保留供审计。
+    # 同一批种子：顺序路径逐任务执行前检查预算/时限，并行路径先预留预算并在跳过时退回。
     seed_results: dict[tuple[str, int], dict] = {}
     seed_results_by_stage: dict[str, list[dict]] = {}
     tasks: list[dict] = []
@@ -1006,51 +1033,64 @@ def main(argv=None) -> int:
     guard = ConfirmEvalGuard(args.max_evals, args.progress_every, args.time_limit,
                              total_tasks=len(stage_ids) * len(battle_seeds))
     for sid in stage_ids:
-        stage_sg = stage_stargods.get(sid, stargods)
-        stage_eff = stage_effects.get(sid, effects)
         stage_contexts[sid] = {
             "stage": stages[sid], "lineup": lineups[sid],
-            "stargods": stage_sg, "effects": stage_eff,
+            "stargods": stage_stargods.get(sid, stargods),
+            "effects": stage_effects.get(sid, effects),
         }
-        for seed in battle_seeds:
+    all_pairs = [(sid, seed) for sid in stage_ids for seed in battle_seeds]
+    use_pool = n_jobs > 1 and len(all_pairs) > 1
+
+    def _seed_payload(sid: str, seed: int) -> dict:
+        ctx_row = stage_contexts[sid]
+        return {
+            "stage": ctx_row["stage"], "lineup": ctx_row["lineup"],
+            "panels": panels, "flags": flags, "rules": rules,
+            "max_rounds": args.max_rounds, "stargods": ctx_row["stargods"],
+            "effects": ctx_row["effects"], "seed": seed, "policy": args.policy,
+            "deadline": guard.deadline,
+        }
+
+    def _record_seed_out(sid: str, seed: int, out: dict, *, reserved: bool = True) -> None:
+        seed_results[(sid, seed)] = out
+        if reserved and out.get("skipped"):
+            guard.release(str(out.get("skipReason") or "time_limit_exceeded"))
+        guard.record(sid, out)
+
+    if not use_pool:
+        for sid, seed in all_pairs:
             if not guard.begin():
                 reason = "time_limit_exceeded" if guard.timed_out else "eval_budget_exhausted"
-                out = _skipped_seed_result(seed, reason)
-                seed_results[(sid, seed)] = out
-                guard.record(sid, out)
+                _record_seed_out(sid, seed, _skipped_seed_result(seed, reason), reserved=False)
+                continue
+            _record_seed_out(sid, seed, _seed_eval_worker(_seed_payload(sid, seed)))
+    else:
+        for sid, seed in all_pairs:
+            if not guard.begin():
+                reason = "time_limit_exceeded" if guard.timed_out else "eval_budget_exhausted"
+                _record_seed_out(sid, seed, _skipped_seed_result(seed, reason), reserved=False)
                 continue
             task_meta.append((sid, seed))
-            tasks.append({
-                "stage": stages[sid], "lineup": lineups[sid], "panels": panels, "flags": flags,
-                "rules": rules, "max_rounds": args.max_rounds, "stargods": stage_sg,
-                "effects": stage_eff, "seed": seed, "policy": args.policy,
-                "deadline": guard.deadline,
-            })
-    if len(tasks) == 1 or n_jobs <= 1:
-        for meta, payload in zip(task_meta, tasks):
-            out = _seed_eval_worker(payload)
-            seed_results[meta] = out
-            guard.record(meta[0], out)
-    elif tasks:
-        try:
-            ctx = multiprocessing.get_context("fork")
-        except ValueError:
-            ctx = None
-        pool_kwargs = {"max_workers": n_jobs, "mp_context": ctx}
-        pool_tasks = tasks
-        if ctx is not None:
-            shared_context = {
-                "rules": rules, "panels": panels, "flags": flags,
-                "max_rounds": args.max_rounds, "policy": args.policy,
-                "stages": stage_contexts, "deadline": guard.deadline,
-            }
-            pool_tasks = [{"sid": sid, "seed": seed} for sid, seed in task_meta]
-            pool_kwargs["initializer"] = _seed_eval_init
-            pool_kwargs["initargs"] = (shared_context,)
-        with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
-            for meta, out in zip(task_meta, executor.map(_seed_eval_worker, pool_tasks)):
-                seed_results[meta] = out
-                guard.record(meta[0], out)
+            tasks.append(_seed_payload(sid, seed))
+        if tasks:
+            try:
+                ctx = multiprocessing.get_context("fork")
+            except ValueError:
+                ctx = None
+            pool_kwargs = {"max_workers": min(n_jobs, len(tasks)), "mp_context": ctx}
+            pool_tasks = tasks
+            if ctx is not None:
+                shared_context = {
+                    "rules": rules, "panels": panels, "flags": flags,
+                    "max_rounds": args.max_rounds, "policy": args.policy,
+                    "stages": stage_contexts, "deadline": guard.deadline,
+                }
+                pool_tasks = [{"sid": sid, "seed": seed} for sid, seed in task_meta]
+                pool_kwargs["initializer"] = _seed_eval_init
+                pool_kwargs["initargs"] = (shared_context,)
+            with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
+                for meta, out in zip(task_meta, executor.map(_seed_eval_worker, pool_tasks)):
+                    _record_seed_out(meta[0], meta[1], out)
     seed_sweep_incomplete = any(
         bool((seed_results.get((sid, seed)) or {}).get("skipped"))
         for sid in stage_ids for seed in battle_seeds)
@@ -1167,16 +1207,11 @@ def main(argv=None) -> int:
     sensitivity_incomplete = False
     sensitivity_skipped_reason = None
     skipped_sensitivity: list[dict] = []
-    if seed_sweep_incomplete:
-        sensitivity_skipped_reason = "incomplete_seed_sweep"
-    elif rule_gaps:
-        sensitivity_skipped_reason = "rule_gaps"
-    elif model_gaps:
-        sensitivity_skipped_reason = "model_gaps"
-    elif calibrated_ids and not replay_ok:
-        sensitivity_skipped_reason = "incomplete_replay"
-    elif not panels_complete:
-        sensitivity_skipped_reason = "panel_gaps"
+    sensitivity_blockers = collect_sensitivity_blockers(
+        rule_gaps, model_gaps, calibrated_ids, replay_ok,
+        seed_sweep_incomplete, panels_complete)
+    if sensitivity_blockers:
+        sensitivity_skipped_reason = sensitivity_blockers[0]
     if sensitivity_skipped_reason is not None:
         for sid in stage_ids:
             sens_rows = []
@@ -1267,6 +1302,7 @@ def main(argv=None) -> int:
         "sensitivity_safe": sensitivity_safe,
         "sensitivity_incomplete": sensitivity_incomplete,
         "sensitivity_skipped_reason": sensitivity_skipped_reason,
+        "sensitivity_blockers": sensitivity_blockers,
         "skipped_sensitivity": skipped_sensitivity,
         "own_pool_size": len(pool_list),
         "summon_pair": (

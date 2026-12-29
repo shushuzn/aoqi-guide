@@ -766,9 +766,23 @@ def test_confirm_seed_budget_time_and_progress():
         check("confirm 时限: 墙钟时限到点后未开始任务标记 skipped 并返回 incomplete_seed_sweep",
               rc2 == 3 and d2.get("verdict") == "incomplete_seed_sweep"
               and d2.get("seed_sweep", {}).get("skippedCount") == 2
+              and d2.get("evalGuard", {}).get("usedEvals") == 0
+              and d2.get("evalGuard", {}).get("timedOut") is True
               and all(r.get("skipReason") == "time_limit_exceeded"
                       for r in d2["stages"][0]["seed_sweep"]["results"]),
-              str((rc2, d2.get("verdict"), d2.get("seed_sweep"))))
+              str((rc2, d2.get("verdict"), d2.get("seed_sweep"), d2.get("evalGuard"))))
+    g = confirm_mod.ConfirmEvalGuard(max_evals=1)
+    assert g.begin() is True and g.used == 1 and g.exhausted is True
+    g.release("time_limit_exceeded")
+    gsum = g.summary()
+    check("confirm 预算: 跳过任务可退回预留预算并标记超时",
+          gsum["usedEvals"] == 0 and gsum["timedOut"] is True
+          and gsum["budgetExhausted"] is False and gsum["exhausted"] is True, str(gsum))
+    blockers = confirm_mod.collect_sensitivity_blockers(
+        {"s": ["gap"]}, {"s": [{"kind": "x"}]}, ["s"], False, True, True)
+    check("confirm 敏感性: 阻断原因按 verdict 优先级排序",
+          blockers == ["rule_gaps", "model_gaps", "incomplete_replay", "incomplete_seed_sweep"],
+          str(blockers))
 
 
 def test_verdict_threshold():
@@ -1004,6 +1018,7 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
               and data_sens["confirmed"] is False
               and data_sens.get("sensitivity_incomplete") is True
               and data_sens["sensitivity_safe"] is False
+              and data_sens["evalGuard"]["usedEvals"] == 1
               and data_sens["evalGuard"]["skippedEvals"] == 2
               and all(r.get("skipped") and r.get("skipReason") == "eval_budget_exhausted"
                       for r in data_sens["enemy_attack_sensitivity"]["gate-test"])

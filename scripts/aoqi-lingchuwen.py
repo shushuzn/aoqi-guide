@@ -557,6 +557,9 @@ def build_confirm_command(args, *, stage_file: str | None, stage_name: str,
         cmd += ["--replay-file", args.replay_file]
     cmd += ["--battle-seeds", ",".join(str(x) for x in battle_seeds),
             "--jobs", str(min(max(1, int(args.solve_jobs or 4)), len(battle_seeds)))]
+    solve_max_rounds = int(getattr(args, "solve_max_rounds", 0) or 0)
+    if solve_max_rounds > 0:
+        cmd += ["--max-rounds", str(solve_max_rounds)]
     confirm_max_evals = int(getattr(args, "confirm_max_evals", 0) or 0)
     confirm_time_limit = int(getattr(args, "confirm_time_limit", 0) or 0)
     confirm_progress_every = int(getattr(args, "confirm_progress_every", 0) or 0)
@@ -624,15 +627,32 @@ def valid_summon_pairs(owned_info: dict[str, Any], pool: list[str], models_dir: 
 _STREAM_STDERR_LOCK = threading.Lock()
 
 
+def _kill_process_group(proc: subprocess.Popen) -> None:
+    if os.name == "posix":
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    else:
+        proc.kill()
+
+
 def _run_json_command(cmd: list[str], out_path: str, timeout: int,
                       stream_prefix: str = "") -> dict[str, Any]:
     if stream_prefix:
         return _run_json_command_streaming(cmd, out_path, timeout, stream_prefix)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, start_new_session=(os.name == "posix"))
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        _kill_process_group(proc)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
         return {"__error": f"命令超时（{timeout}s）：{' '.join(cmd[:2])}"}
-    return _read_command_payload(cmd, out_path, proc.returncode, proc.stderr or "", proc.stdout or "")
+    return _read_command_payload(cmd, out_path, proc.returncode, stderr or "", stdout or "")
 
 
 def _run_json_command_streaming(cmd: list[str], out_path: str, timeout: int,
@@ -663,13 +683,7 @@ def _run_json_command_streaming(cmd: list[str], out_path: str, timeout: int,
     try:
         proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        if os.name == "posix":
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        else:
-            proc.kill()
+        _kill_process_group(proc)
         proc.wait()
         for t in threads:
             t.join(timeout=2)
@@ -784,6 +798,22 @@ def solve_payload_cacheable(payload: dict[str, Any]) -> bool:
     return True
 
 
+def classify_prepare_failure(candidates: list[dict[str, Any]],
+                             failed_reasons: list[dict[str, Any]]) -> tuple[str, str]:
+    """区分未完成求解与无解，避免把预算/时限不足误报成未找到可行解。"""
+    verdicts = {str(c.get("verdict")) for c in candidates if not c.get("error")}
+    codes = ",".join(sorted({str(x.get("code")) for x in failed_reasons}))
+    if "incomplete_seed_sweep" in verdicts or any(
+            x.get("code") == "seed_sweep_incomplete" for x in failed_reasons):
+        return ("incomplete_seed_sweep",
+                "存在候选未在预算/时限内完成多 seed 复评（incomplete_seed_sweep），"
+                "不能判定无解；请提高 --solve-max-evals/--solve-time-limit 后重试")
+    if "incomplete_model" in verdicts:
+        return ("incomplete_model", "候选在多种子复评中触发占位模型（incomplete_model）")
+    return ("no_qualifying_lineup",
+            f"所有候选（普通阵与契约配对）均未找到可行解（blockReasons={codes}）")
+
+
 def build_prepare_confirm_summary(payload: dict[str, Any], confirm_out: str) -> dict[str, Any]:
     """提取 prepare 确认阶段的判定、预算审计与敏感性状态，避免只留下临时 confirmFile 路径。"""
     return {
@@ -801,6 +831,7 @@ def build_prepare_confirm_summary(payload: dict[str, Any], confirm_out: str) -> 
         "sensitivity_safe": payload.get("sensitivity_safe"),
         "sensitivity_incomplete": payload.get("sensitivity_incomplete"),
         "sensitivity_skipped_reason": payload.get("sensitivity_skipped_reason"),
+        "sensitivity_blockers": payload.get("sensitivity_blockers"),
         "skipped_sensitivity": payload.get("skipped_sensitivity"),
         "seed_sweep": payload.get("seed_sweep"),
         "eval_guard": payload.get("evalGuard"),
@@ -1234,9 +1265,12 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         result["blockReasons"] = failed_reasons
         if assumption_bound:
             names = ", ".join(c.get("mode") or "?" for c in assumption_bound)
+            prepare["failureCode"] = "incomplete_model"
             raise RuntimeError(f"候选在多种子复评中触发占位模型（incomplete_model）：{names}")
-        codes = ",".join(sorted({str(x.get("code")) for x in failed_reasons}))
-        raise RuntimeError(f"所有候选（普通阵与契约配对）均未找到可行解（blockReasons={codes}）")
+        failure_code, failure_message = classify_prepare_failure(candidates, failed_reasons)
+        prepare["failureCode"] = failure_code
+        prepare["retryable"] = failure_code == "incomplete_seed_sweep"
+        raise RuntimeError(failure_message)
     prepare["chosen"] = {
         "mode": chosen.get("mode"),
         "summonPair": chosen.get("summonPair"),

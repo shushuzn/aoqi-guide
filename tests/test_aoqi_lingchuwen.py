@@ -596,12 +596,50 @@ def test_solve_cacheable_and_confirm_summary():
         "skipped_sensitivity": [{"stage": "s", "attackMult": 1.5,
                                  "reason": "eval_budget_exhausted"}],
     }
+    payload["sensitivity_blockers"] = ["incomplete_seed_sweep"]
     summary = mod.build_prepare_confirm_summary(payload, "/tmp/confirm.json")
     assert summary["seed_sweep"] == payload["seed_sweep"], summary
     assert summary["eval_guard"] == payload["evalGuard"], summary
     assert summary["sensitivity_incomplete"] is True and summary["confirmed"] is False
     assert summary["skipped_sensitivity"] == payload["skipped_sensitivity"], summary
-    print("  ok  求解缓存拒绝不完整结果；prepare 确认摘要保留预算与敏感性审计")
+    assert summary["sensitivity_blockers"] == ["incomplete_seed_sweep"], summary
+    code, msg = mod.classify_prepare_failure(
+        [{"verdict": "incomplete_seed_sweep"}], [{"code": "seed_sweep_incomplete"}])
+    assert code == "incomplete_seed_sweep" and "不能判定无解" in msg and "重试" in msg, (code, msg)
+    code2, msg2 = mod.classify_prepare_failure(
+        [{"verdict": "no_solution_found"}], [{"code": "no_qualifying_lineup"}])
+    assert code2 == "no_qualifying_lineup" and "未找到可行解" in msg2, (code2, msg2)
+    print("  ok  求解缓存拒绝不完整结果；prepare 确认摘要/失败分类保留预算与未完成语义")
+
+
+def test_non_streaming_timeout_kills_process_group():
+    """prepare 非流式子进程超时同样按进程组清理，不遗留 solve/confirm 子进程。"""
+    mod = load_mod()
+    import time
+    with tempfile.TemporaryDirectory() as td:
+        script = os.path.join(td, "spawn.py")
+        pid_file = os.path.join(td, "child.pid")
+        out_path = os.path.join(td, "out.json")
+        open(script, "w", encoding="utf-8").write(
+            "import subprocess, sys, time\n"
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+            "open(sys.argv[2], 'w', encoding='utf-8').write(str(p.pid))\n"
+            "time.sleep(30)\n")
+        payload = mod._run_json_command(
+            [sys.executable, script, out_path, pid_file], out_path, 0.4)
+        assert "命令超时" in str(payload.get("__error")), payload
+        child_pid = int(open(pid_file, encoding="utf-8").read())
+        alive = True
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            try:
+                os.kill(child_pid, 0)
+            except ProcessLookupError:
+                alive = False
+                break
+            time.sleep(0.05)
+        assert alive is False, f"子进程 {child_pid} 仍存活"
+        print("  ok  prepare 非流式超时清理整棵子进程树")
 
 
 def test_build_solve_and_confirm_commands():
@@ -657,6 +695,7 @@ def test_build_solve_and_confirm_commands():
         assert ccmd[ccmd.index("--max-evals") + 1] == "12"
         assert ccmd[ccmd.index("--time-limit") + 1] == "9"
         assert ccmd[ccmd.index("--progress-every") + 1] == "2"
+        assert ccmd[ccmd.index("--max-rounds") + 1] == "4"
         assert ccmd[ccmd.index("--slots") + 1] == "7"
         assert ccmd[ccmd.index("--summon-pair") + 1] == "319497:319314"
         assert cprefix == "[confirm] ", cprefix
