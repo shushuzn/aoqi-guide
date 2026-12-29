@@ -54,6 +54,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
 | `tests/test_aoqi_newbietraining_fallback_cli.py` | 逐梦之途回退日志观测、关卡草稿与 CLI 门禁/缺失模型拦截 |
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停、无解/确认失败输出只读培养计划 |
+| `tests/test_aoqi_lingchuwen.py` | 全民挑战·温活动包装：`1019_0/1019_1_0/1019_1_2` 协议、状态解析、挑战/重置门禁与载荷、写回读判定、前 3 阵队伍/规则及金玉模型数据 |
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
 | `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验 |
 | `tests/test_aoqi_pet_dict.py` | 精灵图鉴获得方式只读查询、入口活动在线核验与 PetOpen 语义 |

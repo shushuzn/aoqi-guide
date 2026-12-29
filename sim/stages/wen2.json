@@ -1,0 +1,69 @@
+{
+  "id": "wen2",
+  "title": "灵初温全民挑战 · 第 2/15 阵",
+  "target_name": "温",
+  "target_sids": [
+    "322524"
+  ],
+  "target_race_ids": [
+    7779
+  ],
+  "date": "2026-12-29",
+  "source": "官方活动脚本 lingchuwen.js BATTLE_DEFINE + ConfigureFormationDefines 队伍 34226",
+  "rule": {
+    "text": "若己阵生效灵初昆吾通灵技，则己阵精灵全属性提高 60w 点",
+    "soul_skills_sids": [
+      "321902",
+      "321903"
+    ],
+    "stats_add": 600000,
+    "note": "判定为「己阵的通灵师是带灵初昆吾通灵技的昆吾」（321902 / 321903）：上阵当通灵师即生效。"
+  },
+  "enemy": [
+    {
+      "cell": 0,
+      "sid": "320229"
+    },
+    {
+      "cell": 1,
+      "sid": "319059"
+    },
+    {
+      "cell": 2,
+      "sid": "318955"
+    },
+    {
+      "cell": 3,
+      "sid": "321815"
+    },
+    {
+      "cell": 4,
+      "sid": "322485"
+    },
+    {
+      "cell": 5,
+      "sid": "318877"
+    },
+    {
+      "cell": 6,
+      "sid": "319091"
+    },
+    {
+      "cell": 8,
+      "sid": "321472"
+    }
+  ],
+  "enemy_panel": {},
+  "enemy_panel_note": "第 2 阵游戏内精灵详情面板尚未采集；暂不使用敌方面板覆盖字段，模拟按模型图鉴极限属性计算，待后续实战日志校准。",
+  "own_default": [],
+  "own_pool": [],
+  "own_panel": {},
+  "own_panel_note": "本轮只补关卡数据，不含账号面板。",
+  "attr_variants": {},
+  "attr_variants_note": "待有账号候选池或求解输入时再补；本文件仅记录关卡敌方与规则。",
+  "constraints": {
+    "max_soul_masters": 1,
+    "own_slots": 7,
+    "note": "阵中只能带 1 名通灵师；7 人上 9 格，空 2 格。"
+  }
+}

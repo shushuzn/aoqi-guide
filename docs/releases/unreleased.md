@@ -87,4 +87,7 @@
   `rules/panels/flags/max_rounds/policy` 与各关 `stage/lineup/stargods/effects`），任务 payload 只携带候选索引或关卡 sid 与 seed；
   顺序与非 fork 路径仍在任务内传完整参数。
 
+- 全民挑战·温包装与前 3 阵：新增 `scripts/aoqi-lingchuwen.py`（`info` 读取 `1019_0`，`fight`/`restart` 预览并可由 `--apply --user-said` 发送 `1019_1_0`/`1019_1_2`，写后回读 `p2/ft` 校验）；补齐 `sim/stages/wen2.json`/`wen3.json`（灵初昆吾/弥娅通灵技 +60w 规则）与 `sim/models/319012.json`（金玉普攻 1 位 200%、超杀 3 位 220% + 4 次金玉团子，记录未建模项），离线测试覆盖状态解析、计划门禁、载荷与回读判定。
+- 账号未包装接口规则调整：遇到未包装接口时不再停下等待单独改进命令，改为自行判断并补齐必需的最小标准包装（脚本、测试、索引、文档），`make check` 后推送再继续原账号操作命令。
+
 工程与测试、工程与文档明细见 [unreleased-engineering.md](unreleased-engineering.md)。
