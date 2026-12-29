@@ -22,6 +22,8 @@
 | `revives` | 复活次数与比例（`[死亡复生·x%]`） |
 | `soul` | 通灵师配置：阈值 / 魂上限 / 回魂来源 / 通灵时机（`periodic_rounds` 每 N 个大回合结束周期通灵、`check_on` 指定时机通灵） |
 | `notes` | 还没写进模型的部分、默认假设 |
+| `model_assumptions` | 可选字符串列表：占位倍率/近似建模假设；`confirm.py` 在上阵或经 `transform` 可达时输出，实际出手即按模型缺口阻断 `confirmed` |
+| `transform_only` | 可选 `true`：仅作 `op=transform` 目标模板（如 713 小天），禁止直接上阵 |
 | `passive_flags`（引擎派生） | 不写进 JSON；`load_models()` 按官方原文固定条款识别的共享被动标记（`standard_passive` / `primary_negative_immune` / `control_immune` / `non_direct_immune` / `immune_unstoppable` / `dragon_lord_awakening`），详见「模型边界」 |
 
 - `normal` / `super` 字段说明：普攻 / 超杀：`use` 物攻 `pa` 或魔攻 `ma`、`mult` 倍率、`targets` 目标数、`mode`：`row` 同横排 / `col` 同纵列 / `adjacent` 主目标 +

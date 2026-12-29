@@ -43,6 +43,7 @@ sim/
 - `engine.Battle.action_trace` 只记录每次主行动的 `round/side/cell/sid/name/kind`，额外连击/通灵/连携不写入主行动序列。
 - `replay_gate.py` 用真实服务端战报检查初始气势、契约复生、进场 `maxHp`（2% 容差）、进场前动作（`orrt=2` 变身/未知事件转 `openingActions` 缺口）与至少一个 seed 的前 3 个主行动一致，退出码 `0/2/1`；日志阵容优先按拥有清单实例 id 映射规范 sid，避免同名模型歧义。
 - `confirm.py --replay-file <回放结果>`：带 `calibratedFrom` 的校准关卡必须附带回放结果且 `ok=true`、战报来源一致；另做敌方双攻 1.5x/2.0x 敏感性复测，任一档不过或存在 `model_gaps` 均不得 `confirmed`。
+- 模型可声明 `model_assumptions`（占位倍率/近似项）；`confirm.py` 会汇总上阵模型及其 `transform` 可达目标模型的假设并输出 `model_assumptions`。若占位模型实际出手（`assumption_uses` 非空），自动升级为 `model_gaps`（`model_assumption_exercised`）阻断 `confirmed`，避免静默按占位倍率确认。
 - 候选池仅包含 `bag=pack` 的背包精灵；仓库（`bag=vip`）精灵需先取回背包并重新扫描。
 - `solve.py --battle-seeds ... --seed-jobs N` 与 `confirm.py --battle-seeds ... --jobs N` 支持多 seed 复评/并行确认；回归测试统一放在顶层 `tests/`。
 
@@ -68,7 +69,7 @@ sim/
 | 星神与其它养成 | 属性加成全部由实际面板承载、不重复加；敌方只采用 `enemy_panel` 与战斗日志推断字段，未观测字段列入 `enemy_build.unmodeled`；完整口径见下方「模型边界补充说明」。 |
 | 神运生命归一 | 神运时代图鉴 life 比灵初小 10 倍（22 万 vs 220 万）→ 神运精灵（奈非利塔/龙神/炼金/哆啦）生命 ×10 |
 | 连续出手 | 技能可写 `hits: N`（如「连续出手 3 次」），一次出手内重复结算 N 次命中、每次命中前按目标策略重新选目标；[连携储备] 在下一次出手后转为[连携]立刻额外出手 1 次（每大回合全阵合计上限 4 次） |
-| 未建模项 | 逐只写在各自模型文件的 `notes` 里（例如概率项、契约召唤、[星月同辉] 等） |
+| 未建模项 | 逐只写在各自模型文件的 `notes` 里（例如概率项、契约召唤、[星月同辉] 等）；占位/近似数值用 `model_assumptions` 声明，实际出手时 `confirm` 按 `model_gaps` 阻断 |
 | 龙尊觉醒 | 战斗开始前对己阵有 `dragon_lord_awakening` 被动的阵营，按龙尊精灵（`dragon_lord: true` 或名称含龙尊/年费名）的极限战力 `power` 取前 2 名赋 `[龙尊权能]` flag |
 | 极限 | 回合上限在 solve 里放宽；双方都活着算平局（按血量差给分） |
 

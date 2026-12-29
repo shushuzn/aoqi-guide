@@ -345,6 +345,57 @@ def test_lethal_damage_infers_attack_lower_bound_and_opening():
     print("  ok  致死伤害反推 min_pa 下界；orrt=2 进场变身解析为 model_gaps")
 
 
+def test_lethal_damage_infers_attack_lower_bound_deducts_dealt_bonus():
+    """致死伤害反推攻击下界时扣除攻击方 battle_start mod_dealt 增伤（玄皇 +40%）。"""
+    mod = load_mod()
+    sys_path = os.path.join(ROOT, "sim")
+    import sys
+    if sys_path not in sys.path:
+        sys.path.insert(0, sys_path)
+    from engine import elem_mult
+    own_sid, enemy_sid = "318910", "320229"
+    own_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{own_sid}.json"), encoding="utf-8"))
+    enemy_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{enemy_sid}.json"), encoding="utf-8"))
+    bonus, sources = mod._model_battle_start_dealt_bonus(enemy_model)
+    assert abs(bonus - 0.4) < 1e-9 and any("0.4" in x for x in sources), (bonus, sources)
+    own_panel = {own_sid: {"life": 1000000, "pa": 1000000, "pd": 500000,
+                           "ma": 100000, "md": 500000, "speed": 100}}
+    fd, panel_path = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    json.dump(own_panel, open(panel_path, "w", encoding="utf-8"))
+    enemy_atk = 800000.0
+    own_def = own_panel[own_sid]["pd"]
+    enemy_mult = float(enemy_model["normal"]["mult"])
+    k_eo = elem_mult(enemy_model["attr"], own_model["attr"])
+    dmg_enemy = ((enemy_atk - own_def) * enemy_mult + 0.05 * enemy_atk) * k_eo * (1.0 + bonus)
+    br = {
+        "bi": 9011, "win": 1,
+        "or": {"team": [
+            {"players": [{"cts": [{"id": 153, "raceId": 6510, "name": own_model["name"], "attr": "26",
+                                    "maxHp": 1000000, "hp": 0, "vigour": 130, "x": 0, "y": 0}]}]},
+            {"players": [{"cts": [{"id": 2, "raceId": 7011, "name": enemy_model["name"], "attr": "23",
+                                    "maxHp": 2000000, "hp": 2000000, "vigour": 100, "x": 0, "y": 0}]}]},
+        ]},
+        "fr": [{"rl": [
+            {"cti": 1, "cci": 2, "si": 107011,
+             "trl": [{"tti": 0, "tci": 153, "ishit": True, "isIm": False,
+                      "iscr": False, "isbl": False,
+                      "tn": {"att_hps": str(-int(dmg_enemy)), "ahp": 0}}]},
+        ]}],
+    }
+    obs = mod.extract_enemy_observations(br)
+    own_obs = mod.extract_own_observations(br)
+    stage = {"enemy": [{"cell": 0, "sid": enemy_sid, "raceId": 7011}],
+             "enemy_panel": {enemy_sid: {"life": 2000000}}}
+    out, _diffs = mod.infer_enemy_build_from_battle_log(stage, obs, own_obs, br, panel_path)
+    os.unlink(panel_path)
+    panel = out["enemy_panel"][enemy_sid]
+    fields = out["enemy_inference"]["units"][enemy_sid]["fields"]
+    assert panel.get("min_pa", 0) <= int(enemy_atk) + 2 and panel.get("min_pa", 0) >= int(enemy_atk) - 2, panel
+    assert abs(float(fields["min_pa"].get("attackerDealtBonus") or 0) - 0.4) < 1e-9, fields["min_pa"]
+    print("  ok  致死伤害反推 min_pa 时扣除攻击方 mod_dealt 增伤并记录审计字段")
+
+
 def test_official_rule_parse_and_apply():
     """官方规则文本：回合限制转 round_start_winner；无数值职业强化列入未建模；简单胜利规则无缺口。"""
     mod = load_mod()
@@ -523,6 +574,7 @@ def main():
     test_calibrate_existing_stage_and_validation()
     test_battle_log_enemy_build_inference()
     test_lethal_damage_infers_attack_lower_bound_and_opening()
+    test_lethal_damage_infers_attack_lower_bound_deducts_dealt_bonus()
     test_log_only_enemy_pose_when_enemy_team_missing()
     test_enemy_life_alignment_accounts_battle_start()
     test_challenge_normalizes_fr_list_rounds()

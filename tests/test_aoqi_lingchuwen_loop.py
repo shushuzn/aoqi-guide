@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""aoqi-lingchuwen-loop.py 离线编排测试：预览、写阵/挑战门禁、失败校准→回放→再准备顺序。"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "scripts", "aoqi-lingchuwen-loop.py")
+
+
+def load_mod():
+    spec = importlib.util.spec_from_file_location("aoqi_lingchuwen_loop_test_mod", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _cmd_kind(cmd):
+    if any("replay_gate.py" in str(x) for x in cmd):
+        return "replay"
+    if any("aoqi-newbietraining.py" in str(x) for x in cmd):
+        return "set-formation"
+    for i, x in enumerate(cmd):
+        if str(x).endswith("aoqi-lingchuwen.py") and i + 1 < len(cmd) and cmd[i + 1] == "--op":
+            return cmd[i + 2]
+    return "other"
+
+
+def test_preview_readonly_runs_info_and_prepare_only():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        state_path = os.path.join(td, "state.json")
+        json.dump({"response": {"p2": 1, "ft": 1}, "gold": 0},
+                  open(state_path, "w", encoding="utf-8"))
+        args = mod.build_parser().parse_args([
+            "--offline", "--state-file", state_path, "--own-file", os.path.join(td, "pool.json"),
+            "--panel-file", os.path.join(td, "panels.json"), "--owned-file", os.path.join(td, "owned.json"),
+            "--out-dir", os.path.join(td, "loop"),
+        ])
+        calls = []
+
+        def runner(cmd, out_path, timeout):
+            kind = _cmd_kind(cmd)
+            calls.append((kind, cmd))
+            if kind == "info":
+                return {"ok": True, "stateBefore": {"passed": 1, "total": 15, "complete": False,
+                                                    "nextStage": 2, "remainingWins": 2, "usedWins": 1}}
+            if kind == "prepare":
+                return {"ok": True, "blocked": False,
+                        "summary": {"stage": 2, "mode": "baseline", "ps": "1#2#0#0#0#0#0#0#0"},
+                        "prepare": {"nextSteps": {"setFormationPreview": "demo"}}}
+            raise AssertionError(f"只读预览不应调用 {kind}")
+
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code, state = mod.run_loop(args, runner=runner)
+        assert code == 0 and state["stopReason"] == "preview-ready", state
+        assert [k for k, _ in calls] == ["info", "prepare"], calls
+        assert state["preview"]["ps"] == "1#2#0#0#0#0#0#0#0"
+        assert state["battles"] == 0
+        assert "--offline" in calls[1][1] and "--stage" in calls[1][1]
+        assert os.path.isfile(os.path.join(args.out_dir, "loop-state.json"))
+        print("  ok  loop 只读预览只执行 info+prepare，不写阵不挑战")
+
+
+def test_apply_failure_calibrate_replay_then_win_until_complete():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        for name in ("pool.json", "panels.json", "owned.json"):
+            open(os.path.join(td, name), "w", encoding="utf-8").write("{}")
+        args = mod.build_parser().parse_args([
+            "--apply", "--user-said", "继续挑战", "--stage", "2", "--max-battles", "3",
+            "--own-file", os.path.join(td, "pool.json"), "--panel-file", os.path.join(td, "panels.json"),
+            "--owned-file", os.path.join(td, "owned.json"), "--out-dir", os.path.join(td, "loop"),
+        ])
+        steps = []
+        state = {"prep": 0, "fight": 0}
+        fight_cmds = []
+
+        def runner(cmd, out_path, timeout):
+            kind = _cmd_kind(cmd)
+            steps.append(kind)
+            if kind == "info":
+                return {"ok": True, "stateBefore": {"passed": 1, "total": 15, "complete": False,
+                                                    "nextStage": 2, "remainingWins": 2, "usedWins": 1}}
+            if kind == "prepare":
+                state["prep"] += 1
+                assert "--state-file" in cmd
+                if state["prep"] == 1:
+                    assert "--stage-file" not in cmd and "--replay-file" not in cmd
+                else:
+                    assert "--stage-file" in cmd and "--replay-file" in cmd
+                    sf = cmd[cmd.index("--stage-file") + 1]
+                    assert sf.endswith("stage-2-calibrated-1.stage.json"), sf
+                ps = "1#2#0#0#0#0#0#0#0" if state["prep"] == 1 else "3#4#0#0#0#0#0#0#0"
+                return {"ok": True, "blocked": False, "summary": {"stage": 2, "mode": "baseline", "ps": ps}}
+            if kind == "set-formation":
+                assert "--apply" in cmd and cmd[cmd.index("--user-said") + 1] == "继续挑战"
+                return {"ok": True, "applied": True}
+            if kind == "fight":
+                state["fight"] += 1
+                fight_cmds.append(cmd)
+                assert "--apply" in cmd and cmd[cmd.index("--user-said") + 1] == "继续挑战"
+                if state["fight"] == 1:
+                    return {"ok": True, "verified": True, "won": False,
+                            "stateAfter": {"passed": 1, "total": 15, "nextStage": 2, "remainingWins": 2}}
+                return {"ok": True, "verified": True, "won": True,
+                        "stateAfter": {"passed": 15, "total": 15, "complete": True,
+                                       "nextStage": None, "remainingWins": 1}}
+            if kind == "calibrate":
+                return {"ok": True, "summary": {"calibratedStageFile": cmd[cmd.index("--calibrated-out") + 1]}}
+            if kind == "replay":
+                assert "--battle-log" in cmd and "--stage-file" in cmd
+                return {"ok": True, "issues": []}
+            raise AssertionError(f"未知步骤 {kind}")
+
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code, result = mod.run_loop(args, runner=runner)
+        assert code == 0 and result["stopReason"] == "complete", result
+        assert result["battles"] == 2
+        assert steps == ["info", "prepare", "set-formation", "fight", "calibrate", "replay",
+                         "info", "prepare", "set-formation", "fight"], steps
+        assert len(fight_cmds) == 2
+        print("  ok  loop 失败→校准→回放门禁→重新 prepare→再挑战，胜利后推进到 complete")
+
+
+def test_replay_failure_stops_without_second_fight():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        for name in ("pool.json", "panels.json", "owned.json"):
+            open(os.path.join(td, name), "w", encoding="utf-8").write("{}")
+        args = mod.build_parser().parse_args([
+            "--apply", "--user-said", "继续挑战", "--stage", "2",
+            "--own-file", os.path.join(td, "pool.json"), "--panel-file", os.path.join(td, "panels.json"),
+            "--owned-file", os.path.join(td, "owned.json"), "--out-dir", os.path.join(td, "loop"),
+        ])
+        steps = []
+
+        def runner(cmd, out_path, timeout):
+            kind = _cmd_kind(cmd)
+            steps.append(kind)
+            if kind == "info":
+                return {"ok": True, "stateBefore": {"passed": 1, "complete": False,
+                                                    "nextStage": 2, "remainingWins": 2}}
+            if kind == "prepare":
+                return {"ok": True, "blocked": False, "summary": {"stage": 2, "ps": "1#0#0#0#0#0#0#0#0"}}
+            if kind == "set-formation":
+                return {"ok": True}
+            if kind == "fight":
+                return {"ok": True, "verified": True, "won": False, "stateAfter": {}}
+            if kind == "calibrate":
+                return {"ok": True, "summary": {"calibratedStageFile": cmd[cmd.index("--calibrated-out") + 1]}}
+            if kind == "replay":
+                return {"ok": False, "issues": ["主行动序列不一致"]}
+            raise AssertionError(kind)
+
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code, res = mod.run_loop(args, runner=runner)
+        assert code == 2 and res["stopReason"] == "replay-gate-failed", res
+        assert steps.count("fight") == 1 and steps[-1] == "replay"
+        print("  ok  loop 回放门禁失败立即停止，不发送第二次挑战")
+
+
+def test_cli_requires_user_said_and_rejects_offline_apply():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        out_dir = os.path.join(td, "loop")
+        r = mod.main(["--apply", "--stage", "2", "--out-dir", out_dir])
+        assert r == 2
+        r2 = mod.main(["--apply", "--user-said", "继续挑战", "--offline", "--state-file", "x", "--out-dir", out_dir])
+        assert r2 == 2
+        state_path = os.path.join(td, "state.json")
+        json.dump({"response": {"p2": 15, "ft": 1}, "gold": 0}, open(state_path, "w", encoding="utf-8"))
+        r3 = mod.main(["--offline", "--state-file", state_path, "--out-dir", out_dir])
+        assert r3 == 0, r3
+        print("  ok  loop CLI 要求写操作 --user-said 且拒绝 --offline --apply")
+
+
+def main():
+    test_preview_readonly_runs_info_and_prepare_only()
+    test_apply_failure_calibrate_replay_then_win_until_complete()
+    test_replay_failure_stops_without_second_fight()
+    test_cli_requires_user_said_and_rejects_offline_apply()
+    print("aoqi-lingchuwen-loop tests passed")
+
+
+if __name__ == "__main__":
+    main()

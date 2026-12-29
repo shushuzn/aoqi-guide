@@ -49,3 +49,5 @@
 - 服务端 `fr[].rl` 中**首条主行动之前**的 `orrt=2` / `si=None` 动作由 `sim/log_events.py` 解析（中段 `orrt=2` 是通灵/连携/额外行动，不能当开场动作）：`tn.rl` 的 `cf/cr` 变化记为 `transforms`，其余事件列入 `unknown` 仅作诊断；`opening_model_gaps()` 仅在变身目标 race 缺模型或来源技能未声明 `op=transform` 时转成 `model_gaps`。
 - `sim/replay_gate.py` 将开场缺口写入 `checks.openingActions` 并计入 `ok`；`confirm.py` 对带 `calibratedFrom` 的关卡要求 `--replay-file` 且回放 `ok=true`、`battleLog` 与校准来源一致，并运行 `enemy_attack_sensitivity`（1.5x/2.0x 敌方双攻）复测。
 - `confirm.py` 的 `verdict` 在 `rule_gaps` 之外新增 `model_gaps`/回放未通过/敏感性风险分支，退出码仍为 `0/3/2/1`；候选池校验与 `valid_summon_pairs()` 只接受 `pack_sids`（背包）精灵。
+- 引擎 `op=transform` 替换目标 `sid` 模型（技能/属性）并保留原六维与生命，持续 1 次出手后还原，支持 `unless_flag`/`flag_cost`；`transform_only: true` 的模板模型禁止直接上阵；`op=copy_buffs` 复制目标正面 `mod`（`dealt>0` / `taken<0`）给自身，不改动目标，flag 类资源需在模型 notes 说明未建模。
+- 模型 `model_assumptions` 声明占位/近似项；`confirm.py` 汇总上阵与 `transform` 可达模型的假设，并在占位模型实际出手时写入 `model_assumption_uses` 与 `model_gaps`（`model_assumption_exercised`）阻断 `confirmed`。

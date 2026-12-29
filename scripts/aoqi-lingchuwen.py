@@ -9,7 +9,9 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime as dt
+import hashlib
 import importlib.util
 import json
 import os
@@ -520,6 +522,94 @@ def _run_json_command(cmd: list[str], out_path: str, timeout: int) -> dict[str, 
     return payload if isinstance(payload, dict) else {"__error": "输出 JSON 不是对象"}
 
 
+PANEL_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
+
+
+def missing_panel_sids(pool: list[str], panel_file: str) -> list[str]:
+    """候选池中缺少完整实际六维面板的图鉴 sid（无法安全用图鉴基础值代替）。"""
+    try:
+        panels = json.load(open(panel_file, encoding="utf-8"))
+    except Exception:
+        panels = {}
+    if not isinstance(panels, dict):
+        panels = {}
+    missing: list[str] = []
+    for sid in pool:
+        row = panels.get(str(sid))
+        ok = isinstance(row, dict)
+        if ok:
+            for key in PANEL_KEYS:
+                try:
+                    val = float(row.get(key) or 0)
+                except (TypeError, ValueError):
+                    val = 0.0
+                if val <= 0:
+                    ok = False
+                    break
+        if not ok:
+            missing.append(str(sid))
+    return missing
+
+
+def panel_refresh_command(missing: list[str], args, cache_dir: str | None = None) -> str:
+    cdp = getattr(args, "cdp", "") or ""
+    parts = [sys.executable, os.path.join(HERE, "aoqi-refresh.py"),
+             "--need", "panels", "--panel-sids", ",".join(missing)]
+    if cache_dir:
+        parts += ["--cache-dir", cache_dir]
+    if cdp:
+        parts += ["--cdp", cdp]
+    elif getattr(args, "headless", False):
+        parts += ["--headless"]
+        if getattr(args, "chromium", ""):
+            parts += ["--chromium", args.chromium]
+    return " ".join(shlex.quote(str(x)) for x in parts)
+
+
+def _sha256_file(path: str | None) -> str:
+    if not path or not os.path.isfile(path):
+        return "missing"
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _sim_solver_digest() -> str:
+    h = hashlib.sha256()
+    for rel in ("sim/solve.py", "sim/engine.py", "sim/owned_contracts.py"):
+        path = os.path.join(REPO, rel)
+        h.update(rel.encode() + b"\0" + _sha256_file(path).encode() + b"\0")
+    models_dir = os.path.join(REPO, "sim", "models")
+    try:
+        names = sorted(n for n in os.listdir(models_dir) if n.endswith(".json"))
+    except OSError:
+        names = []
+    for name in names:
+        h.update(name.encode() + b"\0" + _sha256_file(os.path.join(models_dir, name)).encode() + b"\0")
+    return h.hexdigest()
+
+
+def prepare_solve_cache_key(args, stage_obj: dict, profile: dict, pair: dict | None) -> str:
+    """按关卡、面板、候选池、拥有清单、养成档案与模拟器版本生成求解缓存键。"""
+    payload = {
+        "schema": "aoqi-lingchuwen-solve-cache/1",
+        "stage": stage_obj,
+        "ownFile": _sha256_file(args.own_file),
+        "panelFile": _sha256_file(args.panel_file),
+        "ownedFile": _sha256_file(args.owned_file),
+        "profile": {k: _sha256_file((profile.get("files") or {}).get(k))
+                    for k in ("stargods", "astrolabe", "yuanhun", "effects")},
+        "poolTop": int(args.pool_top),
+        "restarts": int(args.restarts),
+        "summonPair": (f"{pair['owner']}:{pair['contract']}" if pair else None),
+        "solver": _sim_solver_digest(),
+    }
+    blob = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
 def resolve_sim_profile(args) -> dict[str, Any]:
     """定位账号养成档案（星神/星轨/元魂/效果/面板），并检查是否落后于拥有清单。"""
     profile_dir = args.sim_profile_dir or os.path.join(
@@ -620,6 +710,58 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         if profile["present"].get(key):
             profile_flags += [flag, profile["files"][key]]
     models_dir = os.path.join(REPO, "sim", "models")
+    cache_dir = os.path.abspath(args.cache_dir or os.path.join(
+        os.path.dirname(os.path.abspath(args.panel_file)), "aoqi-lingchuwen-solve-cache"))
+    try:
+        load_write_utils().assert_outside_repo(cache_dir, label="求解缓存目录", repo_root=REPO)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+    panel_missing = missing_panel_sids(pool, args.panel_file)
+    panel_gate: dict[str, Any] = {
+        "poolCount": len(pool),
+        "missingCount": len(panel_missing),
+        "missing": panel_missing[:30],
+        "refreshCommand": panel_refresh_command(panel_missing, args) if panel_missing else None,
+        "refreshAttempt": None,
+        "fallbackAllowed": bool(getattr(args, "allow_panel_fallback", False)),
+    }
+    if panel_missing and getattr(args, "refresh_missing_panels", False) and not args.offline:
+        cmd = [sys.executable, os.path.join(HERE, "aoqi-refresh.py"), "--need", "panels",
+               "--panel-sids", ",".join(panel_missing),
+               "--cache-dir", os.path.dirname(os.path.abspath(args.panel_file))]
+        if getattr(args, "cdp", ""):
+            cmd += ["--cdp", args.cdp]
+        elif getattr(args, "headless", False):
+            cmd += ["--headless"]
+            if getattr(args, "chromium", ""):
+                cmd += ["--chromium", args.chromium]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(30, int(args.solve_timeout)))
+        panel_missing = missing_panel_sids(pool, args.panel_file)
+        panel_gate["refreshAttempt"] = {"command": " ".join(shlex.quote(str(x)) for x in cmd),
+                                        "returncode": r.returncode,
+                                        "ok": r.returncode == 0 and not panel_missing,
+                                        "missingAfter": panel_missing[:30]}
+        panel_gate["missingCount"] = len(panel_missing)
+        panel_gate["missing"] = panel_missing[:30]
+        panel_gate["refreshCommand"] = panel_refresh_command(panel_missing, args) if panel_missing else None
+    if panel_missing and not panel_gate["fallbackAllowed"]:
+        reasons = [f"候选池缺少实际六维面板：{', '.join(panel_missing[:10])}"
+                   + (f" 等 {len(panel_missing)} 只" if len(panel_missing) > 10 else "")]
+        result["ok"] = True
+        result["blocked"] = True
+        result["prepare"] = {
+            "stage": stage,
+            "stageId": stage_id,
+            "guard": guard,
+            "attemptPolicy": policy,
+            "panelGaps": panel_gate,
+        }
+        result["summary"] = {"blockedReasons": reasons, "panelGaps": panel_gate}
+        timings["prepareSec"] = round(time.time() - t0, 2)
+        return
+    if panel_missing:
+        profile.setdefault("warnings", []).append(
+            f"已按 --allow-panel-fallback 允许 {len(panel_missing)} 只缺面板候选回退图鉴基础值")
     pairs = valid_summon_pairs(owned_info, pool, models_dir)
     work_dir = tempfile.mkdtemp(prefix="aoqi-lingchuwen-prepare-")
     base_cmd = [
@@ -633,17 +775,47 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     else:
         base_cmd += ["--stage", stage_name]
 
+    use_cache = not bool(getattr(args, "no_solve_cache", False))
+    cache_stats = {"enabled": use_cache, "dir": cache_dir, "hits": 0, "misses": 0}
+
     def solve_one(tag: str, pair: dict[str, Any] | None) -> dict[str, Any]:
         out_path = os.path.join(work_dir, f"solve-{tag}.json")
-        cmd = base_cmd + ["--out", out_path]
-        if pair:
-            cmd += ["--summon-pair", f"{pair['owner']}:{pair['contract']}"]
-        payload = _run_json_command(cmd, out_path, int(args.solve_timeout))
+        cache_key = prepare_solve_cache_key(args, stage_obj, profile, pair)
+        cache_file = os.path.join(cache_dir, f"{cache_key}.json")
+        payload = None
+        cache_hit = False
+        if use_cache and os.path.isfile(cache_file):
+            try:
+                cached = json.load(open(cache_file, encoding="utf-8"))
+                if isinstance(cached, dict) and cached.get("key") == cache_key and isinstance(cached.get("payload"), dict):
+                    payload = cached["payload"]
+                    cache_hit = True
+                    load_write_utils().atomic_write_json(out_path, payload, indent=1)
+            except Exception:
+                payload = None
+        if payload is None:
+            cmd = base_cmd + ["--out", out_path]
+            if pair:
+                cmd += ["--summon-pair", f"{pair['owner']}:{pair['contract']}"]
+            payload = _run_json_command(cmd, out_path, int(args.solve_timeout))
+            if use_cache and not payload.get("__error"):
+                try:
+                    os.makedirs(cache_dir, exist_ok=True)
+                    load_write_utils().atomic_write_json(cache_file, {
+                        "schema": "aoqi-lingchuwen-solve-cache/1",
+                        "key": cache_key,
+                        "createdAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+                        "payload": payload,
+                    }, indent=1)
+                except Exception:
+                    pass
         entry: dict[str, Any] = {
             "mode": "summon_pair" if pair else "baseline",
             "summonPair": ({"owner": pair["owner"], "contract": pair["contract"]}
                            if pair else None),
             "solveFile": out_path,
+            "cacheHit": cache_hit,
+            "cacheKey": cache_key,
         }
         if payload.get("__error"):
             entry["error"] = payload["__error"]
@@ -663,9 +835,15 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         })
         return entry
 
-    candidates = [solve_one("baseline", None)]
-    for idx, pair in enumerate(pairs, 1):
-        candidates.append(solve_one(f"pair{idx}", pair))
+    tasks = [("baseline", None)] + [(f"pair{idx}", pair) for idx, pair in enumerate(pairs, 1)]
+    jobs = max(1, min(int(getattr(args, "solve_jobs", 4) or 4), len(tasks)))
+    if jobs == 1:
+        candidates = [solve_one(tag, pair) for tag, pair in tasks]
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool_exec:
+            candidates = list(pool_exec.map(lambda item: solve_one(*item), tasks))
+    cache_stats["hits"] = sum(1 for c in candidates if c.get("cacheHit"))
+    cache_stats["misses"] = sum(1 for c in candidates if not c.get("cacheHit"))
     chosen = choose_best_solve_candidate(candidates)
     comparison = [{
         "mode": c.get("mode"),
@@ -678,6 +856,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
                 if c.get("res") else None),
         "error": c.get("error"),
         "solveFile": c.get("solveFile"),
+        "cacheHit": c.get("cacheHit"),
     } for c in candidates]
     prepare = {
         "stage": stage,
@@ -699,6 +878,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
             "passedArgs": profile_flags,
         },
         "workDir": work_dir,
+        "panelGaps": panel_gate,
+        "solveCache": cache_stats,
     }
     result["prepare"] = prepare
     if chosen is None or not chosen.get("solutionFound"):
@@ -753,6 +934,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "replay_issues": payload.get("replay_issues"),
         "enemy_attack_sensitivity": payload.get("enemy_attack_sensitivity"),
         "sensitivity_safe": payload.get("sensitivity_safe"),
+        "model_assumptions": payload.get("model_assumptions"),
+        "model_assumption_uses": payload.get("model_assumption_uses"),
         "confirmFile": confirm_out,
     }
     if not confirmed:
@@ -778,6 +961,8 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "comparisonSummary": prepare["comparisonSummary"],
         "simProfileStale": profile["stale"],
         "simProfileWarnings": profile["warnings"],
+        "solveCache": cache_stats,
+        "modelAssumptions": payload.get("model_assumptions"),
     }
     timings["prepareSec"] = round(time.time() - t0, 2)
 
@@ -984,6 +1169,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--pool-top", type=int, default=20, help="prepare 求解候选池按战力预筛前 N 只（默认 20）")
     ap.add_argument("--restarts", type=int, default=8, help="prepare 传给 solve.py 的重启次数（默认 8）")
     ap.add_argument("--solve-timeout", type=int, default=180, help="prepare 单次求解/确认子进程超时秒数（默认 180）")
+    ap.add_argument("--solve-jobs", type=int, default=4, help="prepare 并行求解普通阵/各契约配对的进程数（默认 4）")
+    ap.add_argument("--cache-dir", default="", help="prepare 求解缓存目录（默认 panel-file 同目录 aoqi-lingchuwen-solve-cache，必须仓库外）")
+    ap.add_argument("--no-solve-cache", action="store_true", help="prepare 不使用求解缓存（强制重算）")
+    ap.add_argument("--refresh-missing-panels", action="store_true", help="prepare 在求解前按缺失候选池 sid 定点刷新实际面板（需已登录浏览器）")
+    ap.add_argument("--allow-panel-fallback", action="store_true", help="prepare 允许缺实际面板的候选回退图鉴基础值（默认明确阻断）")
     ap.add_argument("--apply", action="store_true", help="真正发送写请求（需同时 --user-said）")
     ap.add_argument("--user-said", default="", help="用户明确指令原话（写操作必填）")
     ap.add_argument("--offline", action="store_true", help="离线模式：仅加载模拟状态/文件，不连接游戏")

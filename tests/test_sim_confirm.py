@@ -912,7 +912,20 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
               [r["attackMult"] for r in sens] == [1.5, 2.0], str(sens))
 
 
+def test_lineup_model_assumptions_helper():
+    import confirm as confirm_mod
+    rules = load_rules()
+    lineups = {"wen2": [[0, "322485"], [1, "318910"]]}
+    out = confirm_mod.collect_lineup_assumptions({"wen2": {}}, lineups, rules)
+    rows = out.get("wen2") or []
+    assert any(x["sid"] == "713" and x.get("assumptions") for x in rows), rows
+    assert confirm_mod.collect_lineup_assumptions(
+        {"wen2": {}}, {"wen2": [[0, "318910"]]}, rules) == {}
+    print("  ok  confirm 列出上阵阵容经 transform 可达模型的 model_assumptions")
+
+
 def main() -> int:
+    test_lineup_model_assumptions_helper()
     test_wanghua_heart_elite_rules()
     test_summon_pair_validation()
     test_confirm_no_threshold_and_contracts()

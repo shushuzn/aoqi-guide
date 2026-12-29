@@ -473,11 +473,64 @@ def main() -> int:
     btr._round_start()
     enemy_u = btr.by_side["B"][0]
     check("星绛大回合开始令敌阵最前变身为小天",
-          enemy_u.name == "小天" and enemy_u.spec is rules["spirits"]["713"],
-          f"name={enemy_u.name} sid={enemy_u.spec.get('sid')}")
+          enemy_u.name == "小天" and enemy_u.spec is rules["spirits"]["713"]
+          and enemy_u.spec.get("_model_sid") == "713",
+          f"name={enemy_u.name} model_sid={enemy_u.spec.get('_model_sid')}")
     check("battle_start/round_start 快照避免被变身单位同回合重复触发",
           sum(1 for line in btr.logs if "变身为 小天" in line) == 1,
           str([line for line in btr.logs if "变身" in line]))
+    btr._expire_transform(enemy_u)
+    check("op=transform 持续 1 次出手后还原原形态",
+          enemy_u.name == "[灵初]奥秘栖心·小亚咪" and enemy_u.spec is not rules["spirits"]["713"],
+          f"name={enemy_u.name} model_sid={enemy_u.spec.get('_model_sid')}")
+    # 抵抗之力 264 点令星绛变身无效并消耗 264
+    btr_res = Battle(rules, {}, [(0, "322485")], [(0, "321472")], max_rounds=1)
+    enemy_res = btr_res.by_side["B"][0]
+    enemy_res.flags["抵抗之力"] = 264
+    btr_res._round_start()
+    check("op=transform 支持 unless_flag/flag_cost：抵抗之力阻断变身并扣费",
+          enemy_res.name == "[灵初]奥秘栖心·小亚咪" and enemy_res.flags.get("抵抗之力") == 0,
+          f"name={enemy_res.name} flag={enemy_res.flags.get('抵抗之力')}")
+    try:
+        Battle(rules, {}, [(0, "713")], [(0, "321472")])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("transform_only 模板 713 不允许直接上阵")
+    # copy_buffs 只复制目标正面 mod 给自身，不改动目标
+    bcopy = Battle(rules, {}, [(0, "318910")], [(0, "320229")])
+    att_c, tgt_c = bcopy.by_side["A"][0], bcopy.by_side["B"][0]
+    tgt_c.mods.append(("dealt", 0.4, None))
+    tgt_c.mods.append(("taken", -0.2, None))
+    tgt_c.mods.append(("dealt", -0.3, None))
+    before_t = len(tgt_c.mods)
+    bcopy._do_op({"op": "copy_buffs", "who": "target"}, att_c, {"target": tgt_c}, "test")
+    copied = [m for m in att_c.mods if m[0] == "dealt" and m[1] == 0.4 or m[0] == "taken" and m[1] == -0.2]
+    check("op=copy_buffs 复制目标正面 mod 且不删除目标 buff",
+          len(copied) == 2 and len(tgt_c.mods) == before_t
+          and not any(m[0] == "dealt" and m[1] == -0.3 for m in att_c.mods),
+          f"att_mods={att_c.mods} tgt_mods={tgt_c.mods}")
+    # model_assumptions 在实际出手时记录；未出手不记录
+    rules["spirits"]["318910"]["model_assumptions"] = ["测试占位倍率"]
+    try:
+        bass = Battle(rules, {}, [(0, "318910")], [(4, "321760")], max_rounds=1)
+        for u in bass.units:
+            tank(u)
+        bass.run()
+        check("model_assumptions 实际出手写入 assumption_uses",
+              any(x.get("modelSid") == "318910" and x.get("assumptions") == ["测试占位倍率"]
+                  for x in bass.assumption_uses), str(bass.assumption_uses))
+    finally:
+        rules["spirits"]["318910"].pop("model_assumptions", None)
+    # all 模式 A 先手边界
+    ba = Battle(rules, {"rule": {"turn_mode": "all", "first_side": "A"}},
+                [(0, "318910")], [(0, "318831"), (1, "318831")], max_rounds=1)
+    for u in ba.units:
+        tank(u)
+    ba.run()
+    a_order = [(t["side"], t["cell"]) for t in ba.action_trace[:2]]
+    check("all 模式 A 先手边界按 first_side=A 起手",
+          a_order[0] == ("A", 0), str(a_order))
 
     return finish()
 

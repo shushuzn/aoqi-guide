@@ -282,6 +282,55 @@ def test_sim_profile_resolution_warns_stale_and_missing_panel():
         print("  ok  prepare 自动解析养成档案并提示过期/缺面板")
 
 
+def test_prepare_panel_gap_gate_and_solve_cache_key():
+    mod = load_mod()
+    import argparse
+    with tempfile.TemporaryDirectory() as td:
+        state_path = os.path.join(td, "state.json")
+        json.dump({"response": {"p2": 0, "ft": 0}, "gold": 0},
+                  open(state_path, "w", encoding="utf-8"))
+        pool_path = os.path.join(td, "own-pool.json")
+        json.dump([{"sid": "a"}, {"sid": "b"}], open(pool_path, "w", encoding="utf-8"))
+        owned_path = os.path.join(td, "owned.json")
+        json.dump({"pets": []}, open(owned_path, "w", encoding="utf-8"))
+        panel_path = os.path.join(td, "panels.json")
+        complete = {"life": 1, "pa": 1, "pd": 1, "ma": 1, "md": 1, "speed": 1}
+        json.dump({"a": complete}, open(panel_path, "w", encoding="utf-8"))
+        assert mod.missing_panel_sids(["a", "b"], panel_path) == ["b"]
+        out_path = os.path.join(td, "out.json")
+        r = run_cli(["--op", "prepare", "--stage", "1", "--state-file", state_path,
+                     "--own-file", pool_path, "--panel-file", panel_path,
+                     "--owned-file", owned_path, "--out", out_path])
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        data = json.load(open(out_path, encoding="utf-8"))
+        assert data.get("blocked") is True, data.get("summary")
+        gaps = data["prepare"]["panelGaps"]
+        assert gaps["missing"] == ["b"] and gaps["missingCount"] == 1
+        assert "--panel-sids b" in (gaps.get("refreshCommand") or "")
+        # 面板补全后可以通过门禁（只测 helper，不启动真实求解）
+        json.dump({"a": complete, "b": complete}, open(panel_path, "w", encoding="utf-8"))
+        assert mod.missing_panel_sids(["a", "b"], panel_path) == []
+
+        # 求解缓存键：输入不变则稳定；面板/契约配对/关卡变化则换键
+        args = argparse.Namespace(own_file=pool_path, panel_file=panel_path,
+                                  owned_file=owned_path, pool_top=20, restarts=8)
+        stage_obj = {"id": "wen1", "enemy": [], "rule": {}}
+        profile = {"files": {"stargods": os.path.join(td, "none1"),
+                             "astrolabe": os.path.join(td, "none2"),
+                             "yuanhun": os.path.join(td, "none3"),
+                             "effects": os.path.join(td, "none4")}}
+        k1 = mod.prepare_solve_cache_key(args, stage_obj, profile, None)
+        k2 = mod.prepare_solve_cache_key(args, stage_obj, profile, None)
+        assert k1 == k2
+        kp = mod.prepare_solve_cache_key(args, stage_obj, profile, {"owner": "o", "contract": "c"})
+        assert kp != k1
+        json.dump({"a": complete, "b": dict(complete, pa=2)}, open(panel_path, "w", encoding="utf-8"))
+        k3 = mod.prepare_solve_cache_key(args, stage_obj, profile, None)
+        assert k3 != k1
+        assert mod.prepare_solve_cache_key(args, dict(stage_obj, id="wen2"), profile, None) !=             mod.prepare_solve_cache_key(args, stage_obj, profile, None)
+        print("  ok  prepare 缺实际面板明确阻断并给刷新命令；求解缓存键随输入变化")
+
+
 def test_calibrate_cli_from_write_response_br():
     mod = load_mod()
     own_sid, enemy_sid = "318910", "6809"

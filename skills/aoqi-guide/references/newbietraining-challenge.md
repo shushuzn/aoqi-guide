@@ -33,7 +33,7 @@
   ```
 
   - 优先读取已有 `sim/stages/<stageId>.json`，并用服务端日志校准敌方生命、双方初始气势（`enemy_initial_vigour` / `own_initial_vigour`）并删除旧的 `enemy_stargod_mode`
-    字段（不覆盖日志未观测的攻防字段）；校准同时按战斗日志伤害反推 `enemy_panel.pa/pd/ma/md`（每单位至少 3 条非致死有效命中取中位数，2 条时仅当两者相差 ≤35% 取均值；按属性克制/暴击/格挡修正，排除免疫/未命中/非正样本），敌方击杀己方的致死伤害仅反推攻击力下界写入 `enemy_panel.min_pa/min_ma`（`lowerBound=true`），写入
+    字段（不覆盖日志未观测的攻防字段）；校准同时按战斗日志伤害反推 `enemy_panel.pa/pd/ma/md`（每单位至少 3 条非致死有效命中取中位数，2 条时仅当两者相差 ≤35% 取均值；按属性克制/暴击/格挡修正并扣除攻击方 `battle_start` 无条件 `mod_dealt self/team` 增伤，排除免疫/未命中/非正样本），敌方击杀己方的致死伤害仅反推攻击力下界写入 `enemy_panel.min_pa/min_ma`（`lowerBound=true`，字段审计记录 `attackerDealtBonus`/`attackerBonusSources`），写入
     `enemy_inference` 审计与 `calibrationDiffs`；同时解析 `orrt=2`/`si=None` 进场前动作写入 `opening` 与 `model_gaps`；
     未达到样本门槛的字段保留模型基础值并列入 `unmodeled`；旧关卡里的 `rule.turn_mode="cycle"`/`rule.cycle_first_side` 会改回 `turn_mode="all"` 并移除 `cycle_first_side`，随后合并官方关卡规则；敌方生命校准后还会按引擎
       `battle_start` 实际 `max_hp` 反推 `enemy_panel.life`：服务端 `br` 的 `maxHp` 已含英雄技光环（如 +50000）与模型自带生命倍率，脚本通过探测引擎对该单位 `panel.life` 的线性响应求真正前面板值，

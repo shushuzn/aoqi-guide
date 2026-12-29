@@ -130,6 +130,7 @@ def load_models() -> dict:
         spec["passive_flags"] = _passive_flags_from_skills(m.get("skills") or [])
         spec.pop("skills", None)      # 原文留作对照，不进引擎
         spec.pop("sid", None)
+        spec["_model_sid"] = sid
         spirits[sid] = spec
     return {"schema": "aoqi-sim-models/1", "spirits": spirits}
 
@@ -377,6 +378,9 @@ class Battle:
         self._wanhua_link_round = 0
         self._hero_aura_applied = {"A": False, "B": False}
         self.turn_cursor = {"A": 0, "B": 0}
+        # 实际出手时使用到 ``model_assumptions``（占位倍率等）的单位记录；
+        # confirm 会将其升级为模型缺口，避免静默用占位倍率确认通过。
+        self.assumption_uses: list = []
         self.elite = next((u for u in self.by_side["B"]
                            if u.flags.get("精英", 0) > 0), None)
 
@@ -1428,6 +1432,19 @@ class Battle:
                 if cost > 0 and have + 1e-6 >= cost:
                     t.flags[fname] = have - cost
                     t.immune += int(op.get("charges", 1))
+        elif kind == "copy_buffs":
+            # 复制目标身上的正面 mod（正向 dealt / 负向 taken）给自身；不改动目标。
+            # 其他 flag 类资源/状态未纳入复制，模型 notes 需写明。
+            copied = 0
+            for t in targets:
+                if not t.alive:
+                    continue
+                for kk, vv, until in list(t.mods):
+                    if (kk == "dealt" and vv > 0) or (kk == "taken" and vv < 0):
+                        unit.mods.append((kk, vv, until))
+                        copied += 1
+            if copied:
+                self._log(f"R{self.round} {unit.name}[{unit.side}] 领悟目标增益 {copied} 项")
         elif kind == "dispel_buff":
             # [强化消除]：按现有 mod 近似移除 1 层正面增伤/减伤（优先 dealt，其次 taken）
             n_disp = int(op.get("n", 1))
@@ -2379,6 +2396,14 @@ class Battle:
             u.flags["连携储备"] -= 1
             reserved = True
         skill = self._skill_for(u, kind)
+        assumptions = u.spec.get("model_assumptions") or []
+        if assumptions and not skill.get("no_damage"):
+            self.assumption_uses.append({
+                "round": self.round, "side": u.side, "cell": u.cell,
+                "modelSid": str(u.spec.get("_model_sid") or u.sid),
+                "name": u.name, "kind": kind,
+                "assumptions": [str(x) for x in assumptions],
+            })
         elite_strike = bool(self.wanhua and "精英狩猎" in (self.stage.get("modes") or [])
                             and u is self.elite)
         if elite_strike:

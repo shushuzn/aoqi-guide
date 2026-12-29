@@ -29,7 +29,7 @@
   `min_pa/min_ma`；新增 `sim/log_events.py` 解析首条主行动前 `orrt=2` 开场动作并产出 `model_gaps`；`confirm.py` 增加 `--replay-file`、
   开场模型缺口与敌方双攻 1.5x/2.0x 敏感性门禁；`replay_gate.py` 按实例 id 解析日志阵容；`sim/engine.py` 的 `all` 模式支持 `rule.first_side` 先手与
   跳过本轮死亡单位接替主行动，新增 `op=transform` 单次出手变身与大回合开始形态快照，`sim/models/322485.json` 建模星绛大回合变身；`
-  `scripts/aoqi-lingchuwen.py` 校准改回 `all + first_side=B`。
+  `scripts/aoqi-lingchuwen.py` 校准改回 `all + first_side=B`；`model_assumptions` 声明占位倍率，占位模型实际出手时由 `confirm.py` 升级为模型缺口；`op=copy_buffs` 与 `transform_only` 模板保护；致死伤害反推扣除攻击方 `battle_start` 增伤；`aoqi-lingchuwen.py prepare` 缺实际面板默认阻断并支持定点刷新、并行求解与缓存；新增 `scripts/aoqi-lingchuwen-loop.py` 单命令编排闭环。
 - 全民挑战·温（lingchuwen）：新增 `scripts/aoqi-lingchuwen.py`（`1019_0` 状态、`1019_1_0` 普通阵挑战、`1019_1_2` 重置，默认只读预览，写操作 `--apply --user-said` 并回读校验；`--op prepare` 本地比较普通阵与合法契约配对求解结果后确认并输出阵型 `ps` 预览与下一步命令，内置每日胜场硬限制）；`sim/solve.py` 新增 `--pool-top` 预筛与 `--owned-file` 契约校验，`sim/confirm.py` 新增 `--owned-file` 契约校验与无门槛关卡默认门槛 0，新增 `sim/owned_contracts.py`；补齐前 3 阵关卡 `sim/stages/wen2.json`/`wen3.json` 与金玉 `sim/models/319012.json`；新增离线测试并更新脚本/测试索引。
 
 ## [0.1.0] - 2026-12-29

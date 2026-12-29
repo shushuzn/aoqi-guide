@@ -55,13 +55,15 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 - `sim/confirm.py` 在关卡没有 `rule.pass_survive_num` 时默认按门槛 0（只看胜负）确认并记录 `threshold_source=none`；关卡门槛不一致时仍要求 `--threshold`。
 - 全民挑战·温本地预检可用 `python3 scripts/aoqi-lingchuwen.py --op prepare --stage <N> [--state-file /tmp/aoqi-lingchuwen-info.json]`：
   自动传入同目录 `aoqi-sim-profile` 的星神/星轨/元魂/效果档案（缺失或早于拥有清单时写入 `simProfile.warnings`，不阻断），
-  读取账号拥有清单的合法契约配对，分别跑普通阵与各配对（`--pool-top` 预筛）并比较模拟结果，再对选中阵型跑 `sim/confirm.py`，
+  读取账号拥有清单的合法契约配对，并行跑普通阵与各配对（`--pool-top` 预筛，`--solve-jobs` 控制并发；按关卡/面板/候选池/拥有清单/养成档案/模拟器哈希写入 `--cache-dir` 缓存，`--no-solve-cache` 强制重算）并比较模拟结果，再对选中阵型跑 `sim/confirm.py`；
+  候选池缺少实际六维面板时默认明确阻断并给出 `aoqi-refresh.py --need panels --panel-sids ...` 命令（`--refresh-missing-panels` 可自动定点刷新后再求解，`--allow-panel-fallback` 才允许回退图鉴基础值）；
+  `confirm` 结果透出 `model_assumptions`（阵容经 `transform` 可达模型的占位/近似项）与 `model_assumption_uses`，占位模型实际出手时按 `model_gaps` 阻断 `confirmed`；
   输出 `formationPreview.ps`（模拟格位与游戏 9 槽一一对应，`cell = 槽位 - 1`）与写阵/挑战下一步命令；`attemptPolicy` 写明每日 3 次胜场上限与
-  同阵一次获胜即停，不套用通用同阵至少刷 10 次规则。
+  同阵一次获胜即停，不套用通用同阵至少刷 10 次规则；需要连续推进时用单命令闭环 `python3 scripts/aoqi-lingchuwen-loop.py`（默认只读预览，`--apply --user-said` 才写阵/挑战）。
 - 战斗失败后可运行 `python3 scripts/aoqi-lingchuwen.py --op calibrate --stage <N> --fight-file <fight输出>`：
   从 `writeResponse.br` 读取敌方格位/生命/初始气势、按关卡 `raceId`/`cell` 映射到既有 sid（不因同名模型新增重复单位），
   反推可观测伤害字段，固定全民挑战主行动为 `all + B 先手（first_side=B）`，把校准关卡与状态文件写到仓库外并给出 `replay_gate`/`prepare` 命令；
-  回放时同时传 `--panel-file --owned-file --stargod-file --effects-file`，否则契约兽生命口径与账号养成会缺失。校准同时解析 `orrt=2`/`si=None` 进场前动作写入 `opening` 与 `model_gaps`（变身目标 race 无模型或未知事件）；`prepare` 对校准关卡要求 `--replay-file` 且回放 `ok=true`，`confirm.py` 另做敌方双攻 1.5x/2.0x 敏感性复测，存在 `model_gaps`、回放未通过或敏感性不过均不得 `confirmed`；致命伤害反推只写 `enemy_panel.min_pa/min_ma` 攻击下界。
+  回放时同时传 `--panel-file --owned-file --stargod-file --effects-file`，否则契约兽生命口径与账号养成会缺失。校准同时解析 `orrt=2`/`si=None` 进场前动作写入 `opening` 与 `model_gaps`（变身目标 race 无模型或未知事件）；`prepare` 对校准关卡要求 `--replay-file` 且回放 `ok=true`，`confirm.py` 另做敌方双攻 1.5x/2.0x 敏感性复测，存在 `model_gaps`（含占位模型实际出手）、回放未通过或敏感性不过均不得 `confirmed`；伤害反推按攻击方 `battle_start` 无条件 `mod_dealt self/team` 增伤还原基础攻击，致命伤害反推只写 `enemy_panel.min_pa/min_ma` 攻击下界并在字段审计记录 `attackerDealtBonus`/`attackerBonusSources`。
 
 - `sim/confirm.py` 的候选池只读扫描输出，不在脚本里写死；候选池外或未建模精灵直接拒绝。`--summon-pair 召唤师sid:契约兽sid` 会把契约兽补入本次校验用候选池（扫描候选池仍排除契约兽），并强制双方同时上阵且固定在 cell1=召唤师、cell2=契约兽；未显式 `--slots` 时 required
   slots=`constraints.own_slots+1`，显式 `--slots` 优先。

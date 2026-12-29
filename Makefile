@@ -63,6 +63,7 @@ test:
 		tests/test_aoqi_newbietraining_fallback_cli.py \
 		tests/test_aoqi_newbietraining_loop.py \
 		tests/test_aoqi_lingchuwen.py \
+		tests/test_aoqi_lingchuwen_loop.py \
 		tests/test_aoqi_relation.py \
 		tests/test_aoqi_pet_evo.py \
 		tests/test_aoqi_pet_move.py \

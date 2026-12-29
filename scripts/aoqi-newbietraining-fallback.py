@@ -964,6 +964,30 @@ def calibrate_existing_stage(
     return out, diffs
 
 
+def _model_battle_start_dealt_bonus(model: dict[str, Any]) -> tuple[float, list[str]]:
+    """模型在战斗开始无条件获得的增伤（mod_dealt self/team），用于伤害反推修正。"""
+    bonus = 0.0
+    sources: list[str] = []
+    for tr in model.get("triggers") or []:
+        if not isinstance(tr, dict) or tr.get("on") != "battle_start":
+            continue
+        if tr.get("cond"):
+            continue
+        for op in tr.get("do") or []:
+            if not isinstance(op, dict) or op.get("op") != "mod_dealt":
+                continue
+            if op.get("who") not in ("self", "team"):
+                continue
+            try:
+                v = float(op.get("v") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if v:
+                bonus += v
+                sources.append(f"battle_start:{op.get('who')}:{v:g}")
+    return bonus, sources
+
+
 def _load_model_json(sid: str | None) -> dict[str, Any] | None:
     if not sid:
         return None
@@ -1012,7 +1036,8 @@ def infer_enemy_build_from_battle_log(
     - 物防/魔防：己方攻击敌方时，按引擎伤害公式
       ``raw = max(0, atk - def) * mult + 0.05 * atk`` 反解，取多命中位数；
     - 物攻/魔攻：敌方攻击己方时，按同一公式反解，取多命中位数。
-    反解前按属性克制、暴击 2 倍、格挡 0.5 倍修正；目标被击杀导致的实际伤害截断
+    反解前按属性克制、暴击 2 倍、格挡 0.5 倍修正，并扣除攻击方模型在 battle_start
+    无条件获得的 mod_dealt 增伤（self/team）；目标被击杀导致的实际伤害截断
     不能作为精确样本，但敌方击杀己方时的伤害可作为攻击力下界写入
     ``min_pa/min_ma``（引擎取其与模型/面板攻击的较大值）。免疫、未命中和非正样本不纳入。
     样本不足或分离不出技能附加效果时不写字段，列入 ``unmodeled``；不猜测星神/星轨/
@@ -1097,6 +1122,7 @@ def infer_enemy_build_from_battle_log(
     lower_samples: dict[str, dict[str, list[float]]] = {}
     outcomes: dict[str, dict[str, dict[str, int]]] = {}
     rejected: dict[str, dict[str, int]] = {}
+    attacker_bonus_by_sid: dict[str, tuple[float, list[str]]] = {}
 
     def _valid_value(value: float) -> bool:
         return value > 0.0 and value == value and value not in (float("inf"), float("-inf"))
@@ -1135,6 +1161,8 @@ def infer_enemy_build_from_battle_log(
                 atk = float(attacker["stats"].get(sk["use"], 0.0) or 0.0)
                 if atk <= 0.0:
                     continue
+                att_bonus, _att_src = _model_battle_start_dealt_bonus(attacker["model"])
+                att_factor = max(0.05, 1.0 + att_bonus)
                 for target in targets:
                     if not isinstance(target, dict) or target.get("tti") != 1:
                         continue
@@ -1164,7 +1192,7 @@ def infer_enemy_build_from_battle_log(
                         k *= 0.5
                     if k <= 0.0:
                         continue
-                    raw = dmg / k
+                    raw = dmg / (k * att_factor)
                     stat = "pd" if sk["use"] == "pa" else "md"
                     # raw = (atk - def) * mult + 0.05 * atk
                     implied = atk - (raw - 0.05 * atk) / sk["mult"]
@@ -1176,6 +1204,9 @@ def infer_enemy_build_from_battle_log(
                 sk = skill_spec(attacker["model"], action.get("si"))
                 if not sk:
                     continue
+                att_bonus, att_src = _model_battle_start_dealt_bonus(attacker["model"])
+                attacker_bonus_by_sid[attacker["sid"]] = (att_bonus, att_src)
+                att_factor = max(0.05, 1.0 + att_bonus)
                 for target in targets:
                     if not isinstance(target, dict) or target.get("tti") != 0:
                         continue
@@ -1204,7 +1235,7 @@ def infer_enemy_build_from_battle_log(
                         k *= 0.5
                     if k <= 0.0:
                         continue
-                    raw = dmg / k
+                    raw = dmg / (k * att_factor)
                     dfn = float(defender["stats"].get("pd" if sk["use"] == "pa" else "md", 0.0) or 0.0)
                     stat = "pa" if sk["use"] == "pa" else "ma"
                     # raw = (atk - dfn) * mult + 0.05 * atk
@@ -1252,6 +1283,9 @@ def infer_enemy_build_from_battle_log(
                 "method": method,
                 "adopted": stat not in panel,
             }
+            if sid in attacker_bonus_by_sid and attacker_bonus_by_sid[sid][0]:
+                detail["attackerDealtBonus"] = round(attacker_bonus_by_sid[sid][0], 4)
+                detail["attackerBonusSources"] = attacker_bonus_by_sid[sid][1]
             fields[stat] = detail
             if stat in panel:
                 continue
@@ -1276,6 +1310,9 @@ def infer_enemy_build_from_battle_log(
                 "method": "damage_inversion_lethal_lower_bound",
                 "adopted": True, "lowerBound": True,
             }
+            if sid in attacker_bonus_by_sid and attacker_bonus_by_sid[sid][0]:
+                detail["attackerDealtBonus"] = round(attacker_bonus_by_sid[sid][0], 4)
+                detail["attackerBonusSources"] = attacker_bonus_by_sid[sid][1]
             fields[key] = detail
             if old_lb is None or float(old_lb) != float(lb):
                 panel[key] = lb

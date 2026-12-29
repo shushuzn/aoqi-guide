@@ -507,7 +507,7 @@ def _seed_eval_worker(payload: dict) -> dict:
         effects = payload.get("effects")
         policy = payload["policy"]
         seed = payload["seed"]
-    res, _battle = evaluate(
+    res, battle = evaluate(
         stage, lineup, panels, flags,
         rules, max_rounds, stargods=stargods,
         effects=effects, seed=seed, policy=policy,
@@ -522,7 +522,38 @@ def _seed_eval_worker(payload: dict) -> dict:
         "heart": res.get("heart"),
         "a_hp_frac": res.get("a_hp_frac"),
         "winner": res.get("winner"),
+        "assumptionUses": list(getattr(battle, "assumption_uses", []) or []),
     }
+
+
+def collect_lineup_assumptions(stages: dict[str, dict], lineups: dict[str, list],
+                               rules: dict) -> dict[str, list]:
+    """列出关卡上阵模型及其 transform 可达目标模型声明的 model_assumptions。"""
+    spirits = rules.get("spirits") or {}
+    out: dict[str, list] = {}
+    for sid in stages:
+        queue = [str(m_sid) for _c, m_sid in (lineups.get(sid) or [])]
+        seen: set[str] = set()
+        found: dict[str, dict] = {}
+        while queue:
+            msid = queue.pop(0)
+            if msid in seen:
+                continue
+            seen.add(msid)
+            spec = spirits.get(msid) or {}
+            assumptions = spec.get("model_assumptions") or []
+            if assumptions:
+                found[msid] = {"sid": msid, "name": spec.get("name") or msid,
+                               "assumptions": [str(x) for x in assumptions]}
+            for tr in spec.get("triggers") or []:
+                for op in tr.get("do") or []:
+                    if op.get("op") == "transform":
+                        target = str(op.get("sid") or op.get("to_sid") or "")
+                        if target and target not in seen:
+                            queue.append(target)
+        if found:
+            out[sid] = list(found.values())
+    return out
 
 
 def collect_model_gaps(stages: dict[str, dict], models_dir: str | None = None) -> dict[str, list]:
@@ -718,6 +749,7 @@ def main(argv=None) -> int:
 
     # 同一批种子一次性评估：多 seed 时用进程池并行；结果按 seed 保留供审计。
     seed_results: dict[tuple[str, int], dict] = {}
+    seed_results_by_stage: dict[str, list[dict]] = {}
     tasks: list[dict] = []
     task_meta: list[tuple[str, int]] = []
     stage_contexts: dict[str, dict] = {}
@@ -768,6 +800,7 @@ def main(argv=None) -> int:
         stage_sg = stage_stargods.get(sid, stargods)
         stage_ast = stage_astrolabe.get(sid, astrolabe)
         per_stage = [seed_results[(sid, seed)] for seed in battle_seeds]
+        seed_results_by_stage[sid] = per_stage
         for item in per_stage:
             per_seed_total[item["seed"]] += item["survive_a"]
         res = per_stage[0]
@@ -809,6 +842,14 @@ def main(argv=None) -> int:
 
     total_survive = min(per_seed_total.values()) if per_seed_total else 0
     clears_threshold = all_clear and total_survive >= threshold
+    lineup_assumptions = collect_lineup_assumptions(
+        {sid: stages[sid] for sid in stage_ids},
+        {sid: lineups[sid] for sid in stage_ids}, rules)
+    assumption_uses: list[dict] = []
+    for sid in stage_ids:
+        for item in seed_results_by_stage.get(sid, []):
+            for use in item.get("assumptionUses") or []:
+                assumption_uses.append({"stage": sid, "seed": item.get("seed"), **use})
     panel_gaps = {}
     for sid in sorted(used_sids):
         miss = missing_panel_fields([(0, sid)], panels).get(sid)
@@ -818,6 +859,16 @@ def main(argv=None) -> int:
     rule_gaps = unmodeled_rule_gaps({sid: stages[sid] for sid in stage_ids})
     rules_complete = not rule_gaps
     model_gaps = collect_model_gaps({sid: stages[sid] for sid in stage_ids})
+    for use in assumption_uses:
+        gaps = model_gaps.setdefault(use["stage"], [])
+        if not any(g.get("kind") == "model_assumption_exercised"
+                   and g.get("modelSid") == use.get("modelSid") for g in gaps):
+            gaps.append({
+                "kind": "model_assumption_exercised",
+                "modelSid": use.get("modelSid"), "name": use.get("name"),
+                "actionKind": use.get("kind"), "round": use.get("round"),
+                "assumptions": use.get("assumptions") or [],
+            })
     models_complete = not model_gaps
 
     # 回放门禁：账号私有校准关卡必须附带回放结果且 ok=true；否则不得 confirmed。
@@ -887,6 +938,8 @@ def main(argv=None) -> int:
         "panel_gaps": panel_gaps,
         "rule_gaps": rule_gaps,
         "model_gaps": model_gaps,
+        "model_assumptions": lineup_assumptions,
+        "model_assumption_uses": assumption_uses,
         "models_complete": models_complete,
         "replay_ok": replay_ok,
         "replay_issues": replay_issues,
@@ -912,6 +965,14 @@ def main(argv=None) -> int:
             print("面板缺口（这些 sid 仍在用模型图鉴面板，不能算严格确认）：" + ", ".join(sorted(panel_gaps)))
         if rule_gaps:
             print("规则缺口（存在尚未建模的官方规则条款，不能算 confirmed）：" + ", ".join(sorted(rule_gaps)))
+        if lineup_assumptions:
+            names = []
+            for rows in lineup_assumptions.values():
+                names.extend(f"{x['sid']}:{x['name']}" for x in rows)
+            print("模型假设（近似/占位项，若实际出手将按模型缺口处理）：" + ", ".join(sorted(set(names))))
+        if assumption_uses:
+            print("模型假设已被本场出手实际使用，不能算 confirmed："
+                  + ", ".join(sorted({f"{x.get('modelSid')}:{x.get('name')}" for x in assumption_uses})))
         if model_gaps:
             print("模型缺口（开场变身/未建模事件，不能算 confirmed）：" + ", ".join(sorted(model_gaps)))
         if replay_issues:
