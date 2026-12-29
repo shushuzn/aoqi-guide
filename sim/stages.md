@@ -22,7 +22,7 @@
 - `own_pool`：可供选择的候选；`own_default`：截图里的阵。
 - `own_flags` / `enemy_flags`：开局前赋予指定 sid 精灵的初始 flag（列表或 `{flag: 层数}`），用于表示进场前已确定的赋能/形态等状态；`own_initial_vigour` / `enemy_initial_vigour`：`{sid: vigour}`
   服务端日志观测的进场实际气势（优先于星神开局加成）；`rule.turn_mode`：默认 `all`（服务端 `csn` 为大回合编号、`pr` 为跨大回合累计主行动序号，回退校准按默认 all 大回合模拟，不再按 `pr` 推断 cycle）；
-  `cycle` 仅作显式可选的轮转模式（每回合双方各 1 个主行动单位，`rule.cycle_first_side` 为 `"A"` 默认或 `"B"`）；`rule.role_stat_buffs`：按显式配置放大指定职业属性（`roles`/`stats`/`mult`/`add`，可指定 `sides` 或 `side`）；
+  `rule.first_side`（`"A"` 默认或 `"B"`）指定 `all` 模式每轮先手；`cycle` 仅作显式可选的轮转模式（每回合双方各 1 个主行动单位，`rule.cycle_first_side` 为 `"A"` 默认或 `"B"`）；`rule.role_stat_buffs`：按显式配置放大指定职业属性（`roles`/`stats`/`mult`/`add`，可指定 `sides` 或 `side`）；
     `rule.stun_kill_sides`：列表中的阵营成功施加无法行动（`stun`）时立即秒杀该敌方目标（免疫无法行动者不触发）；
     `rule.unmodeled_effects`：官方规则中尚未建模的条款，非空时 `sim/solve.py` 返回 `incomplete_rule_model`、
   `sim/confirm.py` 不给出 `confirmed`；`modes`：关卡模式列表（如「精英狩猎」），供 `stage_mode` 条件判断。同一侧多个单位的英雄技团队光环（`stat_add`/`mod_dealt`/`mod_taken` 对 `team`）只生效一次，后续英雄单位仅执行自身效果。

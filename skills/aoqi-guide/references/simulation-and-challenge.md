@@ -60,7 +60,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
   同阵一次获胜即停，不套用通用同阵至少刷 10 次规则。
 - 战斗失败后可运行 `python3 scripts/aoqi-lingchuwen.py --op calibrate --stage <N> --fight-file <fight输出>`：
   从 `writeResponse.br` 读取敌方格位/生命/初始气势、按关卡 `raceId`/`cell` 映射到既有 sid（不因同名模型新增重复单位），
-  反推可观测伤害字段，固定全民挑战主行动为 `cycle + B 先手`，把校准关卡与状态文件写到仓库外并给出 `replay_gate`/`prepare` 命令；
+  反推可观测伤害字段，固定全民挑战主行动为 `all + B 先手（first_side=B）`，把校准关卡与状态文件写到仓库外并给出 `replay_gate`/`prepare` 命令；
   回放时同时传 `--panel-file --owned-file --stargod-file --effects-file`，否则契约兽生命口径与账号养成会缺失。校准同时解析 `orrt=2`/`si=None` 进场前动作写入 `opening` 与 `model_gaps`（变身目标 race 无模型或未知事件）；`prepare` 对校准关卡要求 `--replay-file` 且回放 `ok=true`，`confirm.py` 另做敌方双攻 1.5x/2.0x 敏感性复测，存在 `model_gaps`、回放未通过或敏感性不过均不得 `confirmed`；致命伤害反推只写 `enemy_panel.min_pa/min_ma` 攻击下界。
 
 - `sim/confirm.py` 的候选池只读扫描输出，不在脚本里写死；候选池外或未建模精灵直接拒绝。`--summon-pair 召唤师sid:契约兽sid` 会把契约兽补入本次校验用候选池（扫描候选池仍排除契约兽），并强制双方同时上阵且固定在 cell1=召唤师、cell2=契约兽；未显式 `--slots` 时 required

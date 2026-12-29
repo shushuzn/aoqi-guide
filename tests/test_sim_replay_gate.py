@@ -255,6 +255,9 @@ def test_log_lineup_resolution_and_opening():
         "fr": [{"rl": [
             {"orrt": 2, "si": None, "trl": [{"tci": 224, "tpn": "[灵初]御鼎龙尊·圣主",
                                               "tn": {"rl": [{"cf": 6711, "cr": 9001, "o": 1, "t": 1}]}}]},
+            {"orrt": 1, "si": 106711, "cti": 0, "cci": 224, "trl": []},
+            {"orrt": 2, "si": None, "trl": [{"tci": 224, "tpn": "[灵初]御鼎龙尊·圣主",
+                                              "tn": {"rl": [{"cf": 9001, "cr": 8888, "o": 1, "t": 1}]}}]},
         ]}],
     }
     models_dir = os.path.join(SIM_DIR, "models")
@@ -268,8 +271,9 @@ def test_log_lineup_resolution_and_opening():
     from log_events import extract_opening_actions, opening_model_gaps
     op = extract_opening_actions(br)
     gaps = opening_model_gaps(op, models_dir)
-    check("开场动作解析: 变身事件转成模型缺口",
-          op.get("available") and op["transforms"][0]["side"] == "A"
+    check("开场动作解析: 只解析首条主行动前变身并转成模型缺口",
+          op.get("available") and op["actionCount"] == 1 and len(op["transforms"]) == 1
+          and op["transforms"][0]["side"] == "A"
           and any(g["kind"] == "opening_transform_model_missing" for g in gaps),
           str(gaps))
 

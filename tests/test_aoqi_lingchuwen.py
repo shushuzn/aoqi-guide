@@ -240,13 +240,14 @@ def test_official_team_fixture_matches_stage_enemy_cells():
         want = [(int(e["cell"]), int(e["raceId"]), None) for e in official]
         assert [(a, b) for a, b, _ in got] == [(a, b) for a, b, _ in want], (stage_no, got, want)
         assert all(sid for _, _, sid in got)
-        assert stage["rule"].get("turn_mode") == "cycle"
-        assert stage["rule"].get("cycle_first_side") == "B"
+        assert stage["rule"].get("turn_mode") == "all"
+        assert stage["rule"].get("first_side") == "B"
+        assert "cycle_first_side" not in stage["rule"]
     # 反例：转置映射会把 cell1 精灵写进 cell3
     team = fixture["34226"]
     assert mod.enemy_slots_from_team_config(team)[1]["cell"] == 1
     assert "1#2#3#4#5#-1#6#7#8" == team["ps"]
-    print("  ok  官方阵型 ps 与三关敌方格位/raceId 一致，且固定 cycle/B 先手")
+    print("  ok  官方阵型 ps 与三关敌方格位/raceId 一致，且固定 all/first_side=B")
 
 
 def test_sim_profile_resolution_warns_stale_and_missing_panel():
@@ -316,12 +317,13 @@ def test_calibrate_cli_from_write_response_br():
         cal = json.load(open(cal_file, encoding="utf-8"))
         assert result["ok"] is True and result["calibrate"]["enemyCount"] == 1
         assert result["calibrate"]["missingEnemyUnits"] == []
-        assert cal["rule"]["turn_mode"] == "cycle" and cal["rule"]["cycle_first_side"] == "B"
+        assert cal["rule"]["turn_mode"] == "all" and cal["rule"]["first_side"] == "B"
+        assert "cycle_first_side" not in cal["rule"]
         assert cal["enemy_panel"][enemy_sid]["life"] > 0
         assert cal["own_initial_vigour"][own_sid] == 130
         assert "state-file" in result["nextSteps"]["preparePreview"]
         assert os.path.isfile(result["calibrate"]["stateFile"])
-        print("  ok  calibrate 从 fight 的 writeResponse.br 生成仓库外校准关卡并固定 cycle/B")
+        print("  ok  calibrate 从 fight 的 writeResponse.br 生成仓库外校准关卡并固定 all/B 先手")
         # enemy 日志格位映射到 stage 已有 sid，不因同名模型另起重复 cell
         fb = mod.load_fallback_module()
         log_obs = fb.extract_enemy_observations(br)

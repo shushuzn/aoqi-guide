@@ -454,6 +454,31 @@ def main() -> int:
           rtout["winner"] == "B" and rtout["rounds"] == 1,
           f"winner={rtout['winner']} rounds={rtout['rounds']}")
 
+    # all 模式 B 先手：B0 击杀 A0 后，本轮 A 侧由下一位存活单位接替主行动，而不是跳到下一 cell 槽
+    bord = Battle(rules, {"rule": {"turn_mode": "all", "first_side": "B"},
+                          "enemy_panel": {"318831": {"pa": 1e9, "ma": 1e9}},
+                          "enemy_initial_vigour": {"318831": 130}},
+                  [(0, "318910"), (1, "318910")], [(0, "318831"), (1, "318831")], max_rounds=1)
+    for u in bord.units:
+        tank(u)
+    bord.by_side["A"][0].st["life"] = 1.0
+    bord.by_side["A"][0].hp = 1.0
+    bord.run()
+    order = [(t["side"], t["cell"]) for t in bord.action_trace[:3]]
+    check("all 模式 B 先手且跳过本轮死亡单位由下一位接替",
+          order == [("B", 0), ("A", 1), ("B", 1)], str(order))
+
+    # 星绛大回合开始变身：己阵最后变星绛、敌阵最前变小天，且本回合内不再触发被变身形态的 round_start
+    btr = Battle(rules, {}, [(0, "322485")], [(0, "321472")], max_rounds=1)
+    btr._round_start()
+    enemy_u = btr.by_side["B"][0]
+    check("星绛大回合开始令敌阵最前变身为小天",
+          enemy_u.name == "小天" and enemy_u.spec is rules["spirits"]["713"],
+          f"name={enemy_u.name} sid={enemy_u.spec.get('sid')}")
+    check("battle_start/round_start 快照避免被变身单位同回合重复触发",
+          sum(1 for line in btr.logs if "变身为 小天" in line) == 1,
+          str([line for line in btr.logs if "变身" in line]))
+
     return finish()
 
 

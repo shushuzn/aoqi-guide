@@ -870,13 +870,14 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
     calibrated, d1 = fb.calibrate_existing_stage(
         base_for_fallback, units, enemy_obs, own_obs=own_obs, log_br=br)
     rule = calibrated.setdefault("rule", {})
-    rule["turn_mode"] = "cycle"
-    rule["cycle_first_side"] = "B"
+    rule.pop("cycle_first_side", None)
+    rule["turn_mode"] = "all"
+    rule["first_side"] = "B"
     d1 = list(d1 or []) + [
-        {"sid": None, "field": "rule.turn_mode", "before": None, "after": "cycle",
-         "source": "服务端主行动顺序：B 先手、每大回合双方各 1 次主行动（站位顺序轮转）"},
-        {"sid": None, "field": "rule.cycle_first_side", "before": None, "after": "B",
-         "source": "服务端首条主行动来自敌方 B 方 cell0"},
+        {"sid": None, "field": "rule.turn_mode", "before": None, "after": "all",
+         "source": "服务端 csn 为大回合号，每个大回合全部存活单位按站位各行动一次"},
+        {"sid": None, "field": "rule.first_side", "before": None, "after": "B",
+         "source": "服务端每个站位槽主行动由敌方 B 方先手"},
     ]
     calibrated, d2 = fb.align_enemy_panel_life_with_battle_start(
         calibrated, enemy_obs, units)

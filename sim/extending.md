@@ -46,6 +46,6 @@
 
 ## 开场动作与确认门禁补充
 
-- 服务端 `fr[].rl` 中 `orrt=2` / `si=None` 的进场前动作由 `sim/log_events.py` 解析：`tn.rl` 的 `cf/cr` 变化记为 `transforms`，其余事件与未知 op 列入 `unknown`；`opening_model_gaps()` 将变身目标 race 缺模型或未建模事件转成 `model_gaps`。
+- 服务端 `fr[].rl` 中**首条主行动之前**的 `orrt=2` / `si=None` 动作由 `sim/log_events.py` 解析（中段 `orrt=2` 是通灵/连携/额外行动，不能当开场动作）：`tn.rl` 的 `cf/cr` 变化记为 `transforms`，其余事件列入 `unknown` 仅作诊断；`opening_model_gaps()` 仅在变身目标 race 缺模型或来源技能未声明 `op=transform` 时转成 `model_gaps`。
 - `sim/replay_gate.py` 将开场缺口写入 `checks.openingActions` 并计入 `ok`；`confirm.py` 对带 `calibratedFrom` 的关卡要求 `--replay-file` 且回放 `ok=true`、`battleLog` 与校准来源一致，并运行 `enemy_attack_sensitivity`（1.5x/2.0x 敌方双攻）复测。
 - `confirm.py` 的 `verdict` 在 `rule_gaps` 之外新增 `model_gaps`/回放未通过/敏感性风险分支，退出码仍为 `0/3/2/1`；候选池校验与 `valid_summon_pairs()` 只接受 `pack_sids`（背包）精灵。

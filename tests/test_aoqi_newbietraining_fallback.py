@@ -318,7 +318,7 @@ def test_lethal_damage_infers_attack_lower_bound_and_opening():
             {"orrt": 2, "si": None, "trl": [{"tci": 153, "tpn": own_model["name"],
                                               "tn": {"ahp": 900000, "rl": [
                                                   {"cu": "200713", "or": 6510, "of": 6510,
-                                                   "cf": 713, "cr": 713, "o": 1, "t": 1}]}}]},
+                                                   "cf": 9999, "cr": 9999, "o": 1, "t": 1}]}}]},
             {"cti": 1, "cci": 2, "si": 106809,
              "trl": [{"tti": 0, "tci": 153, "ishit": True, "isIm": False,
                       "iscr": False, "isbl": False,
@@ -339,7 +339,7 @@ def test_lethal_damage_infers_attack_lower_bound_and_opening():
     assert any("min_pa" in x for x in out["enemy_inference"]["units"][enemy_sid]["unmodeled"])
     opening = extract_opening_actions(br)
     assert opening["available"] and len(opening["transforms"]) == 1
-    assert opening["transforms"][0]["side"] == "A" and str(opening["transforms"][0]["toRace"]) == "713"
+    assert opening["transforms"][0]["side"] == "A" and str(opening["transforms"][0]["toRace"]) == "9999"
     gaps = opening_model_gaps(opening, os.path.join(ROOT, "sim", "models"))
     assert any(g["kind"] == "opening_transform_model_missing" for g in gaps), gaps
     print("  ok  致死伤害反推 min_pa 下界；orrt=2 进场变身解析为 model_gaps")

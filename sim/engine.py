@@ -383,6 +383,8 @@ class Battle:
     # ---------------- 构建 ----------------
     def _make_unit(self, side: str, cell: int, sid: str) -> Unit:
         spec = self.rules["spirits"][sid]
+        if spec.get("transform_only"):
+            raise ValueError(f"模型 {sid} 是变身模板，不能直接上阵")
         st = {k: float(spec["stats"][k]) for k in STAT_KEYS}
         # 面板覆盖（截图读到的 生命 / 速度）
         panel = None
@@ -942,6 +944,9 @@ class Battle:
             return al[:n]
         if who == "ally_sid":
             return [x for x in self.allies(unit) if x.sid == str((op or {}).get("sid", ""))]
+        if who == "ally_last":
+            al = sorted(self.allies(unit), key=lambda x: -x.cell)
+            return al[:n]
         if who == "team_attr":
             attrs = (op or {}).get("attrs") or []
             xs = [x for x in self.allies(unit) if x.attr in attrs]
@@ -1544,6 +1549,33 @@ class Battle:
                 t.stealth_until = self.round + int(op.get("rounds", 1))
         elif kind == "form":
             unit.flags["form"] = op["value"]
+        elif kind == "transform":
+            # 变身（持续 1 次出手）：只替换目标模型/技能与属性，保留六维与生命条；
+            # 下次完整出手结束后由 _expire_transform 还原。目标模型缺失则不生效并记录。
+            tsid = str(op.get("sid") or op.get("to_sid") or "")
+            spec = (self.rules.get("spirits") or {}).get(tsid)
+            if not spec:
+                self._log(f"R{self.round} 变身目标模型 {tsid} 缺失：{unit.name}")
+                return
+            flag = str(op.get("unless_flag") or "")
+            cost = int(op.get("flag_cost", 0) or 0)
+            for t in targets:
+                if not t.alive:
+                    continue
+                if flag and t.flags.get(flag, 0) >= cost:
+                    t.flags[flag] -= cost
+                    self._log(f"R{self.round} {t.name}[{t.side}] 消耗 {cost} 点[{flag}]令变身无效")
+                    continue
+                if "_transform" not in t.used:
+                    t.used["_transform"] = {
+                        "spec": t.spec, "name": t.name, "attr": t.attr,
+                    }
+                t.spec = spec
+                if spec.get("name"):
+                    t.name = str(spec.get("name"))
+                if spec.get("attr"):
+                    t.attr = str(spec.get("attr"))
+                self._log(f"R{self.round} {t.name}[{t.side}] 变身为 {spec.get('name')}（持续 1 次出手）")
         elif kind == "flag":
             name = op["name"]
             if op.get("total") is not None:
@@ -2494,6 +2526,7 @@ class Battle:
                 and not u.in_trans_turn and not u.used.get("_first_act_done")):
             u.used["_first_act_done"] = 1
             self._check_transmigrate(u)
+        self._expire_transform(u)
         # [连携储备]：本次出手结束后获得[连携] → 立刻额外出手 1 次（本阵每大回合合计上限 4）
         if reserved and u.alive and self.link_gained[u.side] < 4:
             self.link_gained[u.side] += 1
@@ -2522,6 +2555,16 @@ class Battle:
                 cu.used[f"contract_act:{self.round}"] = 1
                 self._log(f"R{self.round} 神使 {cu.name} 随 {u.name} 出手")
                 self._take_turn(cu)
+
+    def _expire_transform(self, u: Unit) -> None:
+        """变身持续 1 次出手：出手结束后还原模型/技能/属性（生命与护盾保持不变）。"""
+        snap = u.used.pop("_transform", None)
+        if not snap:
+            return
+        u.spec = snap["spec"]
+        u.name = snap["name"]
+        u.attr = snap["attr"]
+        self._log(f"R{self.round} {u.name}[{u.side}] 变身结束，恢复原形态")
 
     def _run_links(self, actor: Unit) -> None:
         """[连携]：己阵精灵出手后，立刻出手 1 次。"""
@@ -2594,8 +2637,10 @@ class Battle:
                 if t.alive:
                     t.hp = min(t.max_hp, t.hp + amt)
                     self._fire("after_heal", t, {"src": src})
+        # 大回合开始触发按回合开始时的形态快照触发；本回合内被变身的单位不再追加触发新形态的 round_start。
+        start_specs = {u.uid: u.spec for u in self.units if u.alive}
         for u in list(self.units):
-            if u.alive:
+            if u.alive and u.spec is start_specs.get(u.uid):
                 self._fire("round_start", u)
 
     def _round_end(self) -> None:
@@ -2836,17 +2881,24 @@ class Battle:
                     if self._over():
                         break
             else:
+                first_side = str((self.stage.get("rule") or {}).get("first_side")
+                                 or (self.stage.get("rule") or {}).get("cycle_first_side")
+                                 or self.stage.get("first_side") or "A").upper()
+                if first_side not in ("A", "B"):
+                    first_side = "A"
+                sides_all = ("A", "B") if first_side == "A" else ("B", "A")
                 queues = {sd: sorted([u for u in self.by_side[sd]
                                       if u.alive and not u.untargetable],
                                      key=lambda u: u.cell) for sd in ("A", "B")}
                 n_turn = max(len(queues["A"]), len(queues["B"]))
-                for idx in range(n_turn):
-                    for sd in ("A", "B"):
-                        if idx >= len(queues[sd]):
+                for _idx in range(n_turn):
+                    for sd in sides_all:
+                        # 跳过本轮已死亡/不可选中的待行动单位，由该侧下一位存活单位接替本次主行动。
+                        while queues[sd] and (not queues[sd][0].alive or queues[sd][0].untargetable):
+                            queues[sd].pop(0)
+                        if not queues[sd]:
                             continue
-                        u = queues[sd][idx]
-                        if not u.alive:
-                            continue
+                        u = queues[sd].pop(0)
                         self._take_turn(u, main=True)
                         if self._over():
                             break
