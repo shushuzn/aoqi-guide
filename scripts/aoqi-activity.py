@@ -28,6 +28,10 @@
   协议 1019_0/1019_1 ai=5919）：默认只读读取四币余额、今日/累计获取与 16 项宝库
   限购；只有显式 `--apply` 且提供 `--yp-preview-task`（kind:select 已批准契约）、
   `--yp-preview-plan` 与强化项 `--yp-preview-target` 才按计划逐笔兑换并回读校验。
+- 奥奇之星 `star-rank`（排位之星/永恒之星/战力之星等 43 期配置，
+  协议 `1008_20260327_aqs_0/1/2`）：单次 `_0` 返回全部 `act<id>` 状态，默认只读解析
+  各活动进度奖励与宝箱次数；`--apply` 逐个活动调用 `_1` 领取全部已达进度奖励、
+  `_2` 开启已有宝箱并回读校验，不处理排行榜结算奖励（结算后发奖）。
 - 小诺生日会福利中心 TAB7「小诺生日通行证」`xnb-pass`（anniversarypass@20261127，
   协议 1019_0/1019_1 ai=5924）：默认只读读取进度、3 项任务与 30 档免费/付费奖励；
   `--apply` 只自动领取已达成的免费固定材料奖励，付费档固定奖励需另加
@@ -56,7 +60,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
 SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task", "reback-skin", "qjfk",
-             "yp-draw", "yp-forge", "yp-preorder", "yp-preview", "xnb-pass"]
+             "yp-draw", "yp-forge", "yp-preorder", "yp-preview", "xnb-pass", "star-rank"]
 
 
 def _load_write_utils():
@@ -1070,6 +1074,424 @@ def _build_xnb_pass_levels() -> tuple[list[dict], list[dict]]:
 XNB_PASS_FREE, XNB_PASS_PAID = _build_xnb_pass_levels()
 
 
+# 奥奇之星（排位之星 / 永恒之星等）协议与官方配置（2026-12-24 H5 静态资源
+# js/activities/20260327/aoqistarrank.js，活动 1008_20260327_aqs；配置含 1..43 期）。
+AQSTAR_GET_INFO_CMD = "1008_20260327_aqs_0"
+AQSTAR_GET_PRIZE_CMD = "1008_20260327_aqs_1"
+AQSTAR_GET_TREASURE_CMD = "1008_20260327_aqs_2"
+AQSTAR_CONFIG = {1: {'name': '竞技之星',
+     'rankName': '竞技场',
+     'scoreName': '当前积分',
+     'countName': '分',
+     'boxStep': 10000,
+     'boxLimit': 20,
+     'progress': [(1, 1500, '经验元魂*50'), (2, 4500, '元魂觉醒碎片*5'), (3, 9000, '奇星碎片*20'), (4, 13500, '经验元魂*50'),
+                  (5, 18000, '元魂觉醒碎片*5'), (6, 24000, '奇星碎片*20'), (7, 30000, '经验元魂*50'), (8, 36000, '元魂觉醒碎片*10'),
+                  (9, 42000, '奇星碎片*20'), (10, 48000, '经验元魂*100'), (11, 54000, '元魂觉醒碎片*10'), (12, 60000, '奇星碎片*20')]},
+ 2: {'name': '排位之星',
+     'rankName': '排位赛',
+     'scoreName': '当前次数',
+     'countName': '次',
+     'boxStep': 2,
+     'boxLimit': 20,
+     'progress': [(1, 1, '聚星石*20'), (2, 2, '聚星精华*10'), (3, 3, '奇星碎片*50'), (4, 4, '聚星石*20'), (5, 5, '聚星精华*10'),
+                  (6, 6, '奇星碎片*50'), (7, 7, '聚星石*20'), (8, 8, '聚星精华*10'), (9, 10, '奇星碎片*50'), (10, 12, '聚星石*20'),
+                  (11, 14, '聚星精华*10'), (12, 16, '奇星碎片*60')]},
+ 3: {'name': '战力之星',
+     'rankName': '战斗力',
+     'scoreName': '当前积分',
+     'countName': '分',
+     'boxStep': 10000,
+     'boxLimit': 20,
+     'progress': [(1, 5000, '微灵星元*10000'), (2, 10000, '神觉源灵*800'), (3, 15000, '聚星精华*15'), (4, 20000, '奇星碎片*75'),
+                  (5, 25000, '微灵星元*10000'), (6, 30000, '神觉源灵*800'), (7, 40000, '聚星精华*15'), (8, 50000, '奇星碎片*75'),
+                  (9, 60000, '微灵星元*10000'), (10, 70000, '神觉源灵*800'), (11, 80000, '聚星精华*15'), (12, 90000, '奇星碎片*75'),
+                  (13, 100000, '微灵星元*10000'), (14, 110000, '神觉源灵*800'), (15, 120000, '聚星精华*15'),
+                  (16, 130000, '奇星碎片*90')]},
+ 4: {'name': '战场之星',
+     'rankName': '永恒战场',
+     'scoreName': '当前积分',
+     'countName': '分',
+     'boxStep': 73500000,
+     'boxLimit': 20,
+     'progress': [(1, 2000000, '金币*10000'), (2, 10000000, '微灵星元*5000'), (3, 30000000, '奇星碎片*50'),
+                  (4, 40000000, '金币*10000'), (5, 50000000, '微灵星元*5000'), (6, 60000000, '奇星碎片*50'),
+                  (7, 80000000, '金币*20000'), (8, 100000000, '微灵星元*5000'), (9, 120000000, '奇星碎片*50'),
+                  (10, 140000000, '金币*20000'), (11, 160000000, '微灵星元*5000'), (12, 180000000, '奇星碎片*60')]},
+ 5: {'name': '斗技之星',
+     'rankName': '全民斗技',
+     'scoreName': '战斗场次',
+     'countName': '次',
+     'boxStep': 2,
+     'boxLimit': 20,
+     'progress': [(1, 1, '奇星碎片*210'), (2, 2, '10万经验果*5'), (3, 3, '神觉源灵*400'), (4, 4, '10万经验果*5'), (5, 5, '神觉源灵*400'),
+                  (6, 6, '10万经验果*5'), (7, 7, '神觉源灵*400'), (8, 8, '10万经验果*5'), (9, 10, '神觉源灵*400'), (10, 12, '10万经验果*5'),
+                  (11, 14, '神觉源灵*400'), (12, 16, '奇星徽章*5')]},
+ 6: {'name': '送花之星',
+     'rankName': '送花',
+     'scoreName': '当前积分',
+     'countName': '分',
+     'boxStep': 900,
+     'boxLimit': 20,
+     'progress': [(1, 100, '奇星碎片*50'), (2, 200, '金币*10000'), (3, 400, '经验元魂*20'), (4, 700, '奇星碎片*50'),
+                  (5, 1000, '金币*10000'), (6, 1500, '经验元魂*20'), (7, 2000, '奇星碎片*50'), (8, 2500, '金币*10000'),
+                  (9, 3000, '经验元魂*20'), (10, 4000, '奇星碎片*60'), (11, 5000, '金币*10000'), (12, 6000, '奇星徽章*5')]},
+ 7: {'name': '竞技之星',
+     'rankName': '竞技场',
+     'scoreName': '战斗场次',
+     'countName': '次',
+     'boxStep': 2,
+     'boxLimit': 20,
+     'progress': [(1, 1, '奇星碎片*210'), (2, 4, '经验元魂*40'), (3, 6, '元魂觉醒碎片*4'), (4, 8, '经验元魂*40'), (5, 10, '元魂觉醒碎片*4'),
+                  (6, 12, '经验元魂*40'), (7, 14, '元魂觉醒碎片*4'), (8, 16, '经验元魂*40'), (9, 20, '元魂觉醒碎片*4'), (10, 24, '经验元魂*40'),
+                  (11, 28, '元魂觉醒碎片*4'), (12, 32, '奇星徽章*5')]},
+ 8: {'name': '排位之星',
+     'rankName': '排位赛',
+     'scoreName': '战斗场次',
+     'countName': '次',
+     'boxStep': 2,
+     'boxLimit': 20,
+     'progress': [(1, 1, '奇星碎片*210'), (2, 2, '聚星精华*8'), (3, 3, '聚星石*15'), (4, 4, '聚星精华*8'), (5, 5, '聚星石*15'),
+                  (6, 6, '聚星精华*8'), (7, 7, '聚星石*15'), (8, 8, '聚星精华*8'), (9, 10, '聚星石*15'), (10, 12, '聚星精华*8'),
+                  (11, 14, '聚星石*15'), (12, 16, '奇星徽章*5')]},
+ 9: {'name': '战力之星',
+     'rankName': '战斗力',
+     'scoreName': '当前积分',
+     'countName': '分',
+     'boxStep': 10000,
+     'boxLimit': 20,
+     'progress': [(1, 5000, '微灵星元*10000'), (2, 10000, '神觉源灵*800'), (3, 15000, '聚星精华*15'), (4, 20000, '奇星碎片*75'),
+                  (5, 25000, '微灵星元*10000'), (6, 30000, '神觉源灵*800'), (7, 40000, '聚星精华*15'), (8, 50000, '奇星碎片*75'),
+                  (9, 60000, '微灵星元*10000'), (10, 70000, '神觉源灵*800'), (11, 80000, '聚星精华*15'), (12, 90000, '奇星碎片*75'),
+                  (13, 100000, '微灵星元*10000'), (14, 110000, '神觉源灵*800'), (15, 120000, '聚星精华*15'),
+                  (16, 130000, '奇星碎片*90')]},
+ 10: {'name': '斗技之星',
+      'rankName': '全民斗技',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '10万经验果*5'), (3, 3, '神觉源灵*400'), (4, 4, '10万经验果*5'), (5, 5, '神觉源灵*400'),
+                   (6, 6, '10万经验果*5'), (7, 7, '神觉源灵*400'), (8, 8, '10万经验果*5'), (9, 10, '神觉源灵*400'),
+                   (10, 12, '10万经验果*5'), (11, 14, '神觉源灵*400'), (12, 16, '奇星徽章*5')]},
+ 11: {'name': '战场之星',
+      'rankName': '永恒战场',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 73500000,
+      'boxLimit': 20,
+      'progress': [(1, 100000, '金币*10000'), (2, 20000000, '微灵星元*5000'), (3, 60000000, '奇星碎片*50'),
+                   (4, 120000000, '金币*10000'), (5, 200000000, '微灵星元*5000'), (6, 280000000, '奇星碎片*50'),
+                   (7, 320000000, '金币*20000'), (8, 360000000, '微灵星元*5000'), (9, 400000000, '奇星碎片*50'),
+                   (10, 500000000, '金币*20000'), (11, 600000000, '微灵星元*5000'), (12, 700000000, '奇星碎片*60')]},
+ 12: {'name': '竞技之星',
+      'rankName': '竞技场',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 4, '经验元魂*40'), (3, 6, '元魂觉醒碎片*4'), (4, 8, '经验元魂*40'), (5, 10, '元魂觉醒碎片*4'),
+                   (6, 12, '经验元魂*40'), (7, 14, '元魂觉醒碎片*4'), (8, 16, '经验元魂*40'), (9, 20, '元魂觉醒碎片*4'),
+                   (10, 24, '经验元魂*40'), (11, 28, '元魂觉醒碎片*4'), (12, 32, '奇星徽章*5')]},
+ 13: {'name': '排位之星',
+      'rankName': '排位赛',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '聚星精华*8'), (3, 3, '聚星石*15'), (4, 4, '聚星精华*8'), (5, 5, '聚星石*15'),
+                   (6, 6, '聚星精华*8'), (7, 7, '聚星石*15'), (8, 8, '聚星精华*8'), (9, 10, '聚星石*15'), (10, 12, '聚星精华*8'),
+                   (11, 14, '聚星石*15'), (12, 16, '奇星徽章*5')]},
+ 14: {'name': '战力之星',
+      'rankName': '战斗力',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 10000,
+      'boxLimit': 20,
+      'progress': [(1, 5000, '微灵星元*10000'), (2, 10000, '神觉源灵*800'), (3, 15000, '聚星精华*15'), (4, 20000, '奇星碎片*75'),
+                   (5, 25000, '微灵星元*10000'), (6, 30000, '神觉源灵*800'), (7, 40000, '聚星精华*15'), (8, 50000, '奇星碎片*75'),
+                   (9, 60000, '微灵星元*10000'), (10, 70000, '神觉源灵*800'), (11, 80000, '聚星精华*15'), (12, 90000, '奇星碎片*75'),
+                   (13, 100000, '微灵星元*10000'), (14, 110000, '神觉源灵*800'), (15, 120000, '聚星精华*15'),
+                   (16, 130000, '奇星碎片*90')]},
+ 15: {'name': '斗技之星',
+      'rankName': '全民斗技',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '10万经验果*5'), (3, 3, '神觉源灵*400'), (4, 4, '10万经验果*5'), (5, 5, '神觉源灵*400'),
+                   (6, 6, '10万经验果*5'), (7, 7, '神觉源灵*400'), (8, 8, '10万经验果*5'), (9, 10, '神觉源灵*400'),
+                   (10, 12, '10万经验果*5'), (11, 14, '神觉源灵*400'), (12, 16, '奇星徽章*5')]},
+ 16: {'name': '战场之星',
+      'rankName': '永恒战场',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 73500000,
+      'boxLimit': 20,
+      'progress': [(1, 200000, '金币*10000'), (2, 80000000, '微灵星元*5000'), (3, 160000000, '奇星碎片*50'),
+                   (4, 220000000, '金币*10000'), (5, 300000000, '微灵星元*5000'), (6, 380000000, '奇星碎片*50'),
+                   (7, 420000000, '金币*20000'), (8, 460000000, '微灵星元*5000'), (9, 500000000, '奇星碎片*50'),
+                   (10, 600000000, '金币*20000'), (11, 700000000, '微灵星元*5000'), (12, 850000000, '奇星碎片*60')]},
+ 17: {'name': '竞技之星',
+      'rankName': '竞技场',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 4, '经验元魂*40'), (3, 6, '元魂觉醒碎片*4'), (4, 8, '经验元魂*40'), (5, 10, '元魂觉醒碎片*4'),
+                   (6, 12, '经验元魂*40'), (7, 14, '元魂觉醒碎片*4'), (8, 16, '经验元魂*40'), (9, 20, '元魂觉醒碎片*4'),
+                   (10, 24, '经验元魂*40'), (11, 28, '元魂觉醒碎片*4'), (12, 32, '奇星徽章*5')]},
+ 18: {'name': '排位之星',
+      'rankName': '排位赛',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '聚星精华*8'), (3, 3, '聚星石*15'), (4, 4, '聚星精华*8'), (5, 5, '聚星石*15'),
+                   (6, 6, '聚星精华*8'), (7, 7, '聚星石*15'), (8, 8, '聚星精华*8'), (9, 10, '聚星石*15'), (10, 12, '聚星精华*8'),
+                   (11, 14, '聚星石*15'), (12, 16, '奇星徽章*5')]},
+ 19: {'name': '战力之星',
+      'rankName': '战斗力',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 10000,
+      'boxLimit': 20,
+      'progress': [(1, 5000, '微灵星元*10000'), (2, 10000, '神觉源灵*800'), (3, 15000, '聚星精华*15'), (4, 20000, '奇星碎片*75'),
+                   (5, 25000, '微灵星元*10000'), (6, 30000, '神觉源灵*800'), (7, 40000, '聚星精华*15'), (8, 50000, '奇星碎片*75'),
+                   (9, 60000, '微灵星元*10000'), (10, 70000, '神觉源灵*800'), (11, 80000, '聚星精华*15'), (12, 90000, '奇星碎片*75'),
+                   (13, 100000, '微灵星元*10000'), (14, 110000, '神觉源灵*800'), (15, 120000, '聚星精华*15'),
+                   (16, 130000, '奇星碎片*90')]},
+ 20: {'name': '斗技之星',
+      'rankName': '全民斗技',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '10万经验果*5'), (3, 3, '神觉源灵*400'), (4, 4, '10万经验果*5'), (5, 5, '神觉源灵*400'),
+                   (6, 6, '10万经验果*5'), (7, 7, '神觉源灵*400'), (8, 8, '10万经验果*5'), (9, 10, '神觉源灵*400'),
+                   (10, 12, '10万经验果*5'), (11, 14, '神觉源灵*400'), (12, 16, '奇星徽章*5')]},
+ 21: {'name': '魅力之星',
+      'rankName': '魅力',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 900,
+      'boxLimit': 20,
+      'progress': [(1, 50, '奇星碎片*25'), (2, 100, '金币*10000'), (3, 250, '经验元魂*20'), (4, 500, '奇星碎片*25'),
+                   (5, 750, '金币*10000'), (6, 1000, '经验元魂*20'), (7, 1200, '奇星碎片*25'), (8, 1500, '金币*10000'),
+                   (9, 2000, '经验元魂*20'), (10, 2500, '奇星碎片*30'), (11, 3000, '金币*10000'), (12, 4000, '服装单件')]},
+ 22: {'name': '战场之星',
+      'rankName': '永恒战场',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 73500000,
+      'boxLimit': 20,
+      'progress': [(1, 200000, '金币*10000'), (2, 80000000, '微灵星元*5000'), (3, 160000000, '奇星碎片*50'),
+                   (4, 220000000, '金币*10000'), (5, 300000000, '微灵星元*5000'), (6, 380000000, '奇星碎片*50'),
+                   (7, 420000000, '金币*20000'), (8, 460000000, '微灵星元*5000'), (9, 500000000, '奇星碎片*50'),
+                   (10, 600000000, '金币*20000'), (11, 700000000, '微灵星元*5000'), (12, 850000000, '奇星碎片*60')]},
+ 23: {'name': '送花之星',
+      'rankName': '送花',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 900,
+      'boxLimit': 20,
+      'progress': [(1, 100, '奇星碎片*25'), (2, 200, '金币*10000'), (3, 400, '经验元魂*20'), (4, 700, '奇星碎片*25'),
+                   (5, 1000, '金币*10000'), (6, 1500, '经验元魂*20'), (7, 2000, '奇星碎片*25'), (8, 2500, '金币*10000'),
+                   (9, 3000, '经验元魂*20'), (10, 4000, '奇星碎片*30'), (11, 5000, '金币*10000'), (12, 6000, '服装单件')]},
+ 24: {'name': '竞技之星',
+      'rankName': '竞技场',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 4, '经验元魂*40'), (3, 6, '元魂觉醒碎片*4'), (4, 8, '经验元魂*40'), (5, 10, '元魂觉醒碎片*4'),
+                   (6, 12, '经验元魂*40'), (7, 14, '元魂觉醒碎片*4'), (8, 16, '经验元魂*40'), (9, 20, '元魂觉醒碎片*4'),
+                   (10, 24, '经验元魂*40'), (11, 28, '元魂觉醒碎片*4'), (12, 32, '奇星徽章*5')]},
+ 25: {'name': '排位之星',
+      'rankName': '排位赛',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '聚星精华*8'), (3, 3, '聚星石*15'), (4, 4, '聚星精华*8'), (5, 5, '聚星石*15'),
+                   (6, 6, '聚星精华*8'), (7, 7, '聚星石*15'), (8, 8, '聚星精华*8'), (9, 10, '聚星石*15'), (10, 12, '聚星精华*8'),
+                   (11, 14, '聚星石*15'), (12, 16, '奇星徽章*5')]},
+ 26: {'name': '战力之星',
+      'rankName': '战斗力',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 10000,
+      'boxLimit': 20,
+      'progress': [(1, 5000, '微灵星元*10000'), (2, 10000, '神觉源灵*800'), (3, 15000, '聚星精华*15'), (4, 20000, '奇星碎片*75'),
+                   (5, 25000, '微灵星元*10000'), (6, 30000, '神觉源灵*800'), (7, 40000, '聚星精华*15'), (8, 50000, '奇星碎片*75'),
+                   (9, 60000, '微灵星元*10000'), (10, 70000, '神觉源灵*800'), (11, 80000, '聚星精华*15'), (12, 90000, '奇星碎片*75'),
+                   (13, 100000, '微灵星元*10000'), (14, 110000, '神觉源灵*800'), (15, 120000, '聚星精华*15'),
+                   (16, 130000, '奇星碎片*90')]},
+ 27: {'name': '斗技之星',
+      'rankName': '全民斗技',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '10万经验果*5'), (3, 3, '神觉源灵*400'), (4, 4, '10万经验果*5'), (5, 5, '神觉源灵*400'),
+                   (6, 6, '10万经验果*5'), (7, 7, '神觉源灵*400'), (8, 8, '10万经验果*5'), (9, 10, '神觉源灵*400'),
+                   (10, 12, '10万经验果*5'), (11, 14, '神觉源灵*400'), (12, 16, '奇星徽章*5')]},
+ 28: {'name': '战场之星',
+      'rankName': '永恒战场',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 73500000,
+      'boxLimit': 20,
+      'progress': [(1, 200000, '金币*10000'), (2, 80000000, '微灵星元*5000'), (3, 160000000, '奇星碎片*50'),
+                   (4, 220000000, '金币*10000'), (5, 300000000, '微灵星元*5000'), (6, 380000000, '奇星碎片*50'),
+                   (7, 420000000, '金币*20000'), (8, 460000000, '微灵星元*5000'), (9, 500000000, '奇星碎片*50'),
+                   (10, 600000000, '金币*20000'), (11, 700000000, '微灵星元*5000'), (12, 850000000, '奇星碎片*60')]},
+ 29: {'name': '竞技之星',
+      'rankName': '竞技场',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 4, '经验元魂*40'), (3, 6, '元魂觉醒碎片*4'), (4, 8, '经验元魂*40'), (5, 10, '元魂觉醒碎片*4'),
+                   (6, 12, '经验元魂*40'), (7, 14, '元魂觉醒碎片*4'), (8, 16, '经验元魂*40'), (9, 20, '元魂觉醒碎片*4'),
+                   (10, 24, '经验元魂*40'), (11, 28, '元魂觉醒碎片*4'), (12, 32, '奇星徽章*5')]},
+ 30: {'name': '排位之星',
+      'rankName': '排位赛',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '聚星精华*8'), (3, 3, '聚星石*15'), (4, 4, '聚星精华*8'), (5, 5, '聚星石*15'),
+                   (6, 6, '聚星精华*8'), (7, 7, '聚星石*15'), (8, 8, '聚星精华*8'), (9, 10, '聚星石*15'), (10, 12, '聚星精华*8'),
+                   (11, 14, '聚星石*15'), (12, 16, '奇星徽章*5')]},
+ 31: {'name': '战力之星',
+      'rankName': '战斗力',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 10000,
+      'boxLimit': 20,
+      'progress': [(1, 5000, '微灵星元*10000'), (2, 10000, '神觉源灵*800'), (3, 15000, '聚星精华*15'), (4, 20000, '奇星碎片*75'),
+                   (5, 25000, '微灵星元*10000'), (6, 30000, '神觉源灵*800'), (7, 40000, '聚星精华*15'), (8, 50000, '奇星碎片*75'),
+                   (9, 60000, '微灵星元*10000'), (10, 70000, '神觉源灵*800'), (11, 80000, '聚星精华*15'), (12, 90000, '奇星碎片*75'),
+                   (13, 100000, '微灵星元*10000'), (14, 110000, '神觉源灵*800'), (15, 120000, '聚星精华*15'),
+                   (16, 130000, '奇星碎片*90')]},
+ 32: {'name': '斗技之星',
+      'rankName': '全民斗技',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '10万经验果*5'), (3, 3, '神觉源灵*400'), (4, 4, '10万经验果*5'), (5, 5, '神觉源灵*400'),
+                   (6, 6, '10万经验果*5'), (7, 7, '神觉源灵*400'), (8, 8, '10万经验果*5'), (9, 10, '神觉源灵*400'),
+                   (10, 12, '10万经验果*5'), (11, 14, '神觉源灵*400'), (12, 16, '奇星徽章*5')]},
+ 33: {'name': '战场之星',
+      'rankName': '永恒战场',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 73500000,
+      'boxLimit': 20,
+      'progress': [(1, 200000, '金币*10000'), (2, 80000000, '微灵星元*5000'), (3, 160000000, '奇星碎片*50'),
+                   (4, 220000000, '金币*10000'), (5, 260000000, '微灵星元*5000'), (6, 300000000, '奇星碎片*50'),
+                   (7, 350000000, '金币*20000'), (8, 380000000, '微灵星元*5000'), (9, 400000000, '奇星碎片*50'),
+                   (10, 420000000, '金币*20000'), (11, 460000000, '微灵星元*5000'), (12, 500000000, '奇星碎片*60')]},
+ 34: {'name': '竞技之星',
+      'rankName': '竞技场',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 4, '经验元魂*40'), (3, 6, '元魂觉醒碎片*4'), (4, 8, '经验元魂*40'), (5, 10, '元魂觉醒碎片*4'),
+                   (6, 12, '经验元魂*40'), (7, 14, '元魂觉醒碎片*4'), (8, 16, '经验元魂*40'), (9, 20, '元魂觉醒碎片*4'),
+                   (10, 24, '经验元魂*40'), (11, 28, '元魂觉醒碎片*4'), (12, 32, '奇星徽章*5')]},
+ 35: {'name': '排位之星',
+      'rankName': '排位赛',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '聚星精华*8'), (3, 3, '聚星石*15'), (4, 4, '聚星精华*8'), (5, 5, '聚星石*15'),
+                   (6, 6, '聚星精华*8'), (7, 7, '聚星石*15'), (8, 8, '聚星精华*8'), (9, 10, '聚星石*15'), (10, 12, '聚星精华*8'),
+                   (11, 14, '聚星石*15'), (12, 16, '奇星徽章*5')]},
+ 36: {'name': '战力之星',
+      'rankName': '战斗力',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 10000,
+      'boxLimit': 20,
+      'progress': [(1, 5000, '微灵星元*10000'), (2, 10000, '神觉源灵*800'), (3, 15000, '聚星精华*15'), (4, 20000, '奇星碎片*75'),
+                   (5, 25000, '微灵星元*10000'), (6, 30000, '神觉源灵*800'), (7, 40000, '聚星精华*15'), (8, 50000, '奇星碎片*75'),
+                   (9, 60000, '微灵星元*10000'), (10, 70000, '神觉源灵*800'), (11, 80000, '聚星精华*15'), (12, 90000, '奇星碎片*75'),
+                   (13, 100000, '微灵星元*10000'), (14, 110000, '神觉源灵*800'), (15, 120000, '聚星精华*15'),
+                   (16, 130000, '奇星碎片*90')]},
+ 37: {'name': '斗技之星',
+      'rankName': '全民斗技',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '10万经验果*5'), (3, 3, '神觉源灵*400'), (4, 4, '10万经验果*5'), (5, 5, '神觉源灵*400'),
+                   (6, 6, '10万经验果*5'), (7, 7, '神觉源灵*400'), (8, 8, '10万经验果*5'), (9, 10, '神觉源灵*400'),
+                   (10, 12, '10万经验果*5'), (11, 14, '神觉源灵*400'), (12, 16, '奇星徽章*5')]},
+ 38: {'name': '战场之星',
+      'rankName': '永恒战场',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 73500000,
+      'boxLimit': 20,
+      'progress': [(1, 200000, '金币*10000'), (2, 80000000, '微灵星元*5000'), (3, 160000000, '奇星碎片*50'),
+                   (4, 220000000, '金币*10000'), (5, 260000000, '微灵星元*5000'), (6, 300000000, '奇星碎片*50'),
+                   (7, 350000000, '金币*20000'), (8, 380000000, '微灵星元*5000'), (9, 400000000, '奇星碎片*50'),
+                   (10, 420000000, '金币*20000'), (11, 460000000, '微灵星元*5000'), (12, 500000000, '奇星碎片*60')]},
+ 39: {'name': '竞技之星',
+      'rankName': '竞技场',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 4, '经验元魂*40'), (3, 6, '元魂觉醒碎片*4'), (4, 8, '经验元魂*40'), (5, 10, '元魂觉醒碎片*4'),
+                   (6, 12, '经验元魂*40'), (7, 14, '元魂觉醒碎片*4'), (8, 16, '经验元魂*40'), (9, 20, '元魂觉醒碎片*4'),
+                   (10, 24, '经验元魂*40'), (11, 28, '元魂觉醒碎片*4'), (12, 32, '奇星徽章*5')]},
+ 40: {'name': '排位之星',
+      'rankName': '排位赛',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '聚星精华*8'), (3, 3, '聚星石*15'), (4, 4, '聚星精华*8'), (5, 5, '聚星石*15'),
+                   (6, 6, '聚星精华*8'), (7, 7, '聚星石*15'), (8, 8, '聚星精华*8'), (9, 10, '聚星石*15'), (10, 12, '聚星精华*8'),
+                   (11, 14, '聚星石*15'), (12, 16, '奇星徽章*5')]},
+ 41: {'name': '战力之星',
+      'rankName': '战斗力',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 10000,
+      'boxLimit': 20,
+      'progress': [(1, 5000, '微灵星元*10000'), (2, 10000, '神觉源灵*800'), (3, 15000, '聚星精华*15'), (4, 20000, '奇星碎片*75'),
+                   (5, 25000, '微灵星元*10000'), (6, 30000, '神觉源灵*800'), (7, 40000, '聚星精华*15'), (8, 50000, '奇星碎片*75'),
+                   (9, 60000, '微灵星元*10000'), (10, 70000, '神觉源灵*800'), (11, 80000, '聚星精华*15'), (12, 90000, '奇星碎片*75'),
+                   (13, 100000, '微灵星元*10000'), (14, 110000, '神觉源灵*800'), (15, 120000, '聚星精华*15'),
+                   (16, 130000, '奇星碎片*90')]},
+ 42: {'name': '斗技之星',
+      'rankName': '全民斗技',
+      'scoreName': '战斗场次',
+      'countName': '次',
+      'boxStep': 2,
+      'boxLimit': 20,
+      'progress': [(1, 1, '奇星碎片*210'), (2, 2, '10万经验果*5'), (3, 3, '神觉源灵*400'), (4, 4, '10万经验果*5'), (5, 5, '神觉源灵*400'),
+                   (6, 6, '10万经验果*5'), (7, 7, '神觉源灵*400'), (8, 8, '10万经验果*5'), (9, 10, '神觉源灵*400'),
+                   (10, 12, '10万经验果*5'), (11, 14, '神觉源灵*400'), (12, 16, '奇星徽章*5')]},
+ 43: {'name': '战场之星',
+      'rankName': '永恒战场',
+      'scoreName': '当前积分',
+      'countName': '分',
+      'boxStep': 73500000,
+      'boxLimit': 20,
+      'progress': [(1, 200000, '金币*10000'), (2, 80000000, '微灵星元*5000'), (3, 160000000, '奇星碎片*50'),
+                   (4, 220000000, '金币*10000'), (5, 260000000, '微灵星元*5000'), (6, 300000000, '奇星碎片*50'),
+                   (7, 350000000, '金币*20000'), (8, 380000000, '微灵星元*5000'), (9, 400000000, '奇星碎片*50'),
+                   (10, 420000000, '金币*20000'), (11, 460000000, '微灵星元*5000'), (12, 500000000, '奇星碎片*60')]}}
+
+
 ACTIVITY_JS_TEMPLATE = r"""
 (async () => {
   const A = window.AQLib;
@@ -1083,7 +1505,8 @@ ACTIVITY_JS_TEMPLATE = r"""
                 warnings: [], activities: {}, errors: [] };
   const WRITE_CMDS = new Set([
     '1008_20211105_fdt_1', '1019_1', '1039_0_1', '1039_2_1', '1039_1_1',
-    '1039_1_2', '1039_1_3', '1039_3_1', '1022_1'
+    '1039_1_2', '1039_1_3', '1039_3_1', '1022_1',
+    '1008_20260327_aqs_1', '1008_20260327_aqs_2'
   ]);
 
   function nowIso() { return new Date().toISOString(); }
@@ -3226,6 +3649,135 @@ __WRITE_RESP_CLASSIFIER__
   }
 
 
+
+  // ---------- 奥奇之星（排位之星等） ----------
+  async function aqsrRead() {
+    const raw = await xt(cfg.starRankGetInfoCmd, null);
+    if (!respOk(raw)) throw new Error('奥奇之星 getInfo 失败: ' + respErr(raw));
+    const entries = [];
+    for (const key of Object.keys(raw || {})) {
+      const m = /^act(\d+)$/.exec(key);
+      if (!m) continue;
+      const id = Number(m[1]);
+      const info = raw[key] || {};
+      const rc = (cfg.starRankConfig || {})[String(id)];
+      if (!rc) {
+        out.warnings.push('奥奇之星配置缺少活动 id=' + id);
+        continue;
+      }
+      const score = Number(info.sp || 0);
+      const marks = Array.isArray(info.pm) ? info.pm : [];
+      const claimable = [];
+      for (let i = 0; i < rc.progress.length; i++) {
+        const p = rc.progress[i];
+        if (score >= Number(p[1]) && marks[i] !== 1 && marks[i] !== true) {
+          claimable.push({ progressId: p[0], needScore: p[1], reward: p[2] });
+        }
+      }
+      entries.push({
+        id: id, name: rc.name, rankName: rc.rankName, scoreName: rc.scoreName, countName: rc.countName,
+        score: score, progress: score, progressMarks: marks,
+        claimable: claimable, claimableCount: claimable.length,
+        treasureTimes: Math.max(0, Math.floor(Number(info.tt || 0))),
+        group: Number(info.g || 0), boxStep: rc.boxStep, boxLimit: rc.boxLimit,
+        taskScore: Number(info.s || 0),
+      });
+    }
+    entries.sort((a, b) => a.id - b.id);
+    const flatClaims = [];
+    const treasure = [];
+    for (const e of entries) {
+      for (const c of e.claimable) {
+        flatClaims.push({ activityId: e.id, starName: e.name, rankName: e.rankName,
+                          progressId: c.progressId, needScore: c.needScore, reward: c.reward });
+      }
+      if (e.treasureTimes > 0) {
+        treasure.push({ activityId: e.id, starName: e.name, rankName: e.rankName, treasureTimes: e.treasureTimes });
+      }
+    }
+    return {
+      entries: entries, claimable: flatClaims, claimableCount: flatClaims.length,
+      treasure: treasure, treasureActivityCount: treasure.length,
+      treasureTimesTotal: treasure.reduce((a, x) => a + x.treasureTimes, 0),
+    };
+  }
+  async function runStarRank() {
+    const act = { activity: 'star-rank', ok: false, initial: null, claimable: [], treasure: [],
+                  claims: [], treasures: [], claimed: [], treasureClaimed: [], failed: null, final: null };
+    try {
+      const st0 = await aqsrRead();
+      act.initial = st0;
+      act.claimable = st0.claimable;
+      act.treasure = st0.treasure;
+      if (APPLY) {
+        for (const e of st0.entries) {
+          if (!e.claimable.length) continue;
+          const resp = await xt(cfg.starRankGetPrizeCmd, { ai: e.id, ci: freshCi() });
+          const ok = respOk(resp);
+          act.claims.push({ activityId: e.id, starName: e.name, ok: ok, resp: resp,
+                            items: e.claimable.map((c) => ({ progressId: c.progressId, needScore: c.needScore, reward: c.reward })) });
+          if (!ok) {
+            act.failed = { stage: 'claim', activityId: e.id, starName: e.name, error: respErr(resp), resp: resp };
+            break;
+          }
+          if (throttleMs > 0) await sleep(throttleMs);
+        }
+        if (!act.failed) {
+          for (const e of st0.entries) {
+            if (!(e.treasureTimes > 0)) continue;
+            const resp = await xt(cfg.starRankGetTreasureCmd, { ai: e.id, ci: freshCi() });
+            const ok = respOk(resp);
+            act.treasures.push({ activityId: e.id, starName: e.name, ok: ok, times: e.treasureTimes, resp: resp });
+            if (!ok) {
+              act.failed = { stage: 'treasure', activityId: e.id, starName: e.name, error: respErr(resp), resp: resp };
+              break;
+            }
+            if (throttleMs > 0) await sleep(throttleMs);
+          }
+        }
+        const st1 = await aqsrRead();
+        act.final = {
+          entries: st1.entries, claimableCount: st1.claimableCount,
+          treasure: st1.treasure, treasureActivityCount: st1.treasureActivityCount,
+          treasureTimesTotal: st1.treasureTimesTotal,
+        };
+        if (!act.failed) {
+          const verifyErrors = [];
+          for (const c of act.claims) {
+            if (!c.ok) continue;
+            const row = st1.entries.filter((e) => e.id === c.activityId)[0];
+            if (row && row.claimableCount > 0) {
+              verifyErrors.push(c.starName + ' 重读仍有 ' + row.claimableCount + ' 项进度奖励可领');
+            }
+          }
+          for (const t of act.treasures) {
+            if (!t.ok) continue;
+            const row = st1.entries.filter((e) => e.id === t.activityId)[0];
+            if (row && row.treasureTimes > 0) {
+              verifyErrors.push(t.starName + ' 重读宝箱次数仍为 ' + row.treasureTimes);
+            }
+          }
+          if (verifyErrors.length) act.failed = { stage: 'verify', error: verifyErrors[0], verifyErrors: verifyErrors };
+        }
+        act.claimed = [];
+        for (const c of act.claims) {
+          if (!c.ok) continue;
+          for (const it of c.items) act.claimed.push({ activityId: c.activityId, starName: c.starName,
+            progressId: it.progressId, needScore: it.needScore, reward: it.reward });
+        }
+        act.treasureClaimed = act.treasures.filter((t) => t.ok).map((t) => ({
+          activityId: t.activityId, starName: t.starName, times: t.times,
+        }));
+      }
+      act.ok = !act.failed;
+    } catch (e) {
+      act.failed = { stage: 'exception', error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('star-rank: ' + JSON.stringify(act.failed));
+    out.activities['star-rank'] = act;
+  }
+
+
   try {
     if (cfg.activities.indexOf('fiveday') >= 0) await runFiveday();
     if (cfg.activities.indexOf('bilibili') >= 0) await runBilibili();
@@ -3239,6 +3791,7 @@ __WRITE_RESP_CLASSIFIER__
     if (cfg.activities.indexOf('yp-preorder') >= 0) await runYpPreorder();
     if (cfg.activities.indexOf('yp-preview') >= 0) await runYpPreview();
     if (cfg.activities.indexOf('xnb-pass') >= 0) await runXnbPass();
+    if (cfg.activities.indexOf('star-rank') >= 0) await runStarRank();
     out.finishedAt = nowIso();
     out.ok = out.errors.length === 0;
   } catch (e) {
@@ -3356,6 +3909,10 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "xnbPassFree": XNB_PASS_FREE,
         "xnbPassPaid": XNB_PASS_PAID,
         "xnbPassIncludePaid": bool(xnb_pass_include_paid),
+        "starRankGetInfoCmd": AQSTAR_GET_INFO_CMD,
+        "starRankGetPrizeCmd": AQSTAR_GET_PRIZE_CMD,
+        "starRankGetTreasureCmd": AQSTAR_GET_TREASURE_CMD,
+        "starRankConfig": AQSTAR_CONFIG,
     }
     if xnb_pass_select:
         cfg["xnbPassSelect"] = xnb_pass_select
@@ -3696,6 +4253,25 @@ def summarize(val: dict) -> dict:
                 item["verified"] = act.get("verified")
             if act.get("note"):
                 item["note"] = act["note"]
+        elif name == "star-rank":
+            ini = act.get("initial") or {}
+            final = act.get("final") if isinstance(act.get("final"), dict) else {}
+            state = final or ini
+            item["readOnly"] = not bool(val.get("applied"))
+            item["entries"] = state.get("entries") or ini.get("entries") or []
+            item["claimable"] = act.get("claimable") or []
+            item["claimableCount"] = len(item["claimable"])
+            item["treasure"] = act.get("treasure") or []
+            item["treasureActivityCount"] = len(item["treasure"])
+            item["treasureTimesTotal"] = sum(int(x.get("treasureTimes") or 0) for x in item["treasure"])
+            item["claimed"] = act.get("claimed") or []
+            item["claimedCount"] = len(item["claimed"])
+            item["treasureClaimed"] = act.get("treasureClaimed") or []
+            item["remaining"] = state.get("claimableCount", item["claimableCount"]) if final else item["claimableCount"]
+            item["remainingTreasureActivityCount"] = (state.get("treasureActivityCount", item["treasureActivityCount"])
+                                                       if final else item["treasureActivityCount"])
+            item["remainingTreasureTimes"] = (state.get("treasureTimesTotal", item["treasureTimesTotal"])
+                                              if final else item["treasureTimesTotal"])
         elif name == "xnb-pass":
             ini = act.get("initial") or {}
             final = act.get("final") if isinstance(act.get("final"), dict) else {}
@@ -3759,6 +4335,22 @@ def summarize(val: dict) -> dict:
                     "activity": name, "type": "needsEvolution", "count": 1,
                     "detail": item.get("nextAction") or {},
                 })
+            continue
+        if name == "star-rank":
+            if isinstance(item.get("remaining"), int) and item["remaining"] > 0:
+                claim_items = [
+                    f"{c.get('starName')}: {c.get('reward')}（需{c.get('needScore')}）"
+                    for c in (item.get("claimable") or []) if isinstance(c, dict)
+                ]
+                needs_action.append({"activity": name, "type": "claimable", "kind": "progress",
+                                     "count": item["remaining"], "items": claim_items})
+            if isinstance(item.get("remainingTreasureTimes"), int) and item["remainingTreasureTimes"] > 0:
+                treasure_items = [
+                    f"{t.get('starName')}: 宝箱×{t.get('treasureTimes')}"
+                    for t in (item.get("treasure") or []) if isinstance(t, dict)
+                ]
+                needs_action.append({"activity": name, "type": "claimable", "kind": "treasure",
+                                     "count": item["remainingTreasureTimes"], "items": treasure_items})
             continue
         if name == "xnb-pass":
             if isinstance(item.get("remaining"), int) and item["remaining"] > 0:

@@ -13,6 +13,8 @@
 （`anniversarypass@20261127`，协议 `1019_0/1019_1 ai=5924`）等；通行证只读解析进度、3 项任务与 30 档免费/付费奖励，
 `--apply` 仅自动领取已达成的免费固定材料，付费固定材料需账号已购买同心臻礼并显式 `--xnb-pass-include-paid`；
 第 30 档免费强化与付费任选只标记 `needsSelect`，须另走 `kind:select` 已批准契约并通过 `--xnb-pass-level/tier/option/choice`（强化另配 `--xnb-pass-pet`）领取回读；
+奥奇之星 `star-rank`（`1008_20260327_aqs_0/1/2`，配置含 1..43 期排位之星/战力之星/斗技之星/战场之星等）单次 `_0`
+解析各 `act<id>` 进度奖励与宝箱次数，`--apply` 对每个有可领进度或宝箱的活动分别调用 `_1`/`_2` 并回读校验，排行榜结算奖励不在此接口；
 默认只读，固定奖励 `--apply` 领取，自选/兑换须配
 `kind:select` 已批准契约，成功/不确定写回包后刷新拥有缓存，摘要暴露
 `writeAttempted/writeOk/ambiguousWrite/ambiguousConfirmedWrite/ambiguousPendingWrite` 并仅对未确认写给出 `verify` 待办；

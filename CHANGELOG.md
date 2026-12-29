@@ -6,7 +6,7 @@
 
 详细变更见 [docs/releases/unreleased.md](docs/releases/unreleased.md)。
 
-- 账号与活动工具链：新增小诺生日通行证 `xnb-pass` 活动包装（只读进度/任务/30 档奖励、免费固定材料 `--apply`、
+- 账号与活动工具链：新增奥奇之星 `star-rank`（排位之星等 43 期）进度奖励与宝箱读写包装；新增小诺生日通行证 `xnb-pass` 活动包装（只读进度/任务/30 档奖励、免费固定材料 `--apply`、
   已购付费档固定材料 `--xnb-pass-include-paid`、免费第 30 档强化与付费任选 `kind:select` 回读校验）；
   写闭环、不确定写两态字段与仓库外输出校验统一，凭据目录迁移与旧登录历史回退，活动/整理 JS 输出补齐 pending 字段。
 - 工程与文档：脚本文档拆分与索引链接、未发布变更明细归档、静态护栏细化到次级输出参数；挑战推荐网页版补本地模型三档筛选、多步进化前置链、搜索、统计口径切换与复制推荐，CLI 补进化前置校验、`nextAction=get_prerequisite` 与 `--stats-scope`。

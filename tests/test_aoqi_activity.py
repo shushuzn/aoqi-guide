@@ -2281,6 +2281,169 @@ def test_xnb_pass_js_mock_flow():
     print("  ok  小诺生日通行证规则、配置与 Node mock 只读/固定领取/免费强化/付费任选/满阶与未购拒绝校验")
 
 
+def _run_star_rank_js_with_mock(js_text, state):
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+let state = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+let ci = 700;
+const calls = [];
+const listeners = {};
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    const p = payload == null ? payload : JSON.parse(JSON.stringify(payload));
+    calls.push({ cmd, payload: p });
+    let resp = { r: 1 };
+    if (cmd === '1008_20260327_aqs_0') {
+      resp = JSON.parse(JSON.stringify(state.raw));
+    } else if (cmd === '1008_20260327_aqs_1') {
+      if (state.failCmd === cmd || !p || !p.ci) resp = { r: -110 };
+      else if (state.ignoreWrites) resp = { r: 1 };
+      else {
+        const key = 'act' + p.ai;
+        const info = state.raw[key] || {};
+        const cfgList = (state.progress || {})[String(p.ai)] || [];
+        const sp = Number(info.sp || 0);
+        const marks = Array.isArray(info.pm) ? info.pm.slice() : [];
+        for (let i = 0; i < cfgList.length; i++) {
+          while (marks.length <= i) marks.push(0);
+          if (sp >= cfgList[i][1]) marks[i] = 1;
+        }
+        info.pm = marks;
+        state.raw[key] = info;
+        resp = { r: 1 };
+      }
+    } else if (cmd === '1008_20260327_aqs_2') {
+      if (state.failCmd === cmd || !p || !p.ci) resp = { r: -110 };
+      else if (state.ignoreWrites) resp = { r: 1 };
+      else {
+        const key = 'act' + p.ai;
+        const info = state.raw[key] || {};
+        info.tt = 0;
+        state.raw[key] = info;
+        resp = { r: 1 };
+      }
+    }
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => ++ci },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: () => null },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out, calls, raw: state.raw }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "run.js")
+        state_path = os.path.join(td, "state.json")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_text)
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path, state_path],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        return json.loads(proc.stdout.strip())
+
+
+def test_star_rank_rules_and_config():
+    mod = load_mod()
+    assert "star-rank" in mod.SUPPORTED
+    assert mod.AQSTAR_GET_INFO_CMD == "1008_20260327_aqs_0"
+    assert mod.AQSTAR_GET_PRIZE_CMD == "1008_20260327_aqs_1"
+    assert mod.AQSTAR_GET_TREASURE_CMD == "1008_20260327_aqs_2"
+    assert len(mod.AQSTAR_CONFIG) == 43
+    assert mod.AQSTAR_CONFIG[40]["name"] == "排位之星"
+    assert mod.AQSTAR_CONFIG[40]["rankName"] == "排位赛"
+    assert mod.AQSTAR_CONFIG[40]["boxStep"] == 2 and mod.AQSTAR_CONFIG[40]["boxLimit"] == 20
+    assert len(mod.AQSTAR_CONFIG[40]["progress"]) == 12
+    assert mod.AQSTAR_CONFIG[40]["progress"][0] == (1, 1, "奇星碎片*210")
+    assert mod.AQSTAR_CONFIG[40]["progress"][11] == (12, 16, "奇星徽章*5")
+    assert mod.AQSTAR_CONFIG[43]["name"] == "战场之星" and mod.AQSTAR_CONFIG[43]["rankName"] == "永恒战场"
+    js = mod.build_activity_js(["star-rank"], False, 1050, 8000)
+    for key in ('"starRankGetInfoCmd":"1008_20260327_aqs_0"',
+                '"starRankGetPrizeCmd":"1008_20260327_aqs_1"',
+                '"starRankGetTreasureCmd":"1008_20260327_aqs_2"',
+                '"starRankConfig":'):
+        assert key in js, key
+    print("  ok  奥奇之星（排位之星/永恒之星等）规则与配置校验")
+
+
+def test_star_rank_js_mock_flow():
+    mod = load_mod()
+    prog = {str(k): [(p[0], p[1]) for p in v["progress"]] for k, v in mod.AQSTAR_CONFIG.items()}
+    # 1) 只读预览：排位之星 5 次参与 + 2 个宝箱；前 1 档已领，余 4 档进度可领
+    raw1 = {"act40": {"sp": 5, "pm": [1, 0, 0, 0], "tt": 2, "g": 1, "s": 6}}
+    js1 = mod.build_activity_js(["star-rank"], False, 0, 1000)
+    r1 = _run_star_rank_js_with_mock(js1, {"raw": raw1, "progress": prog})
+    out1 = r1["out"]; act1 = out1["activities"]["star-rank"]
+    assert out1["ok"] is True and act1["ok"] is True
+    assert act1["initial"]["claimableCount"] == 4 and act1["initial"]["treasureTimesTotal"] == 2
+    assert [c["progressId"] for c in act1["claimable"]] == [2, 3, 4, 5]
+    assert act1["claimable"][0]["starName"] == "排位之星" and act1["claimable"][0]["reward"] == "聚星精华*8"
+    assert act1["treasure"] == [{"activityId": 40, "starName": "排位之星", "rankName": "排位赛", "treasureTimes": 2}]
+    assert [c["cmd"] for c in r1["calls"]] == ["1008_20260327_aqs_0"]
+    s1 = mod.summarize(out1); sm1 = s1["activities"]["star-rank"]
+    assert sm1["readOnly"] is True and sm1["claimableCount"] == 4 and sm1["remaining"] == 4
+    assert sm1["treasureTimesTotal"] == 2 and sm1["remainingTreasureTimes"] == 2
+    assert sm1["entries"][0]["name"] == "排位之星" and sm1["entries"][0]["score"] == 5
+    assert {"activity": "star-rank", "type": "claimable", "kind": "progress", "count": 4,
+            "items": ["排位之星: 聚星精华*8（需2）", "排位之星: 聚星石*15（需3）",
+                      "排位之星: 聚星精华*8（需4）", "排位之星: 聚星石*15（需5）"]} in s1["needsAction"]
+    assert any(a.get("activity") == "star-rank" and a.get("kind") == "treasure" and a.get("count") == 2
+               for a in s1["needsAction"])
+    # 2) --apply：领取排位之星进度奖励 + 开启宝箱，回读后均清零
+    raw2 = {"act40": {"sp": 5, "pm": [1, 0, 0, 0], "tt": 2, "g": 1, "s": 6},
+            "act43": {"sp": 300000000, "pm": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "tt": 0, "g": 2, "s": 9}}
+    js2 = mod.build_activity_js(["star-rank"], True, 0, 1000)
+    r2 = _run_star_rank_js_with_mock(js2, {"raw": raw2, "progress": prog})
+    out2 = r2["out"]; act2 = out2["activities"]["star-rank"]
+    assert out2["ok"] is True and act2["ok"] is True and act2["failed"] is None
+    writes = [c for c in r2["calls"] if c["cmd"] != "1008_20260327_aqs_0"]
+    assert [(w["cmd"], w["payload"]["ai"]) for w in writes] == [
+        ("1008_20260327_aqs_1", 40), ("1008_20260327_aqs_1", 43), ("1008_20260327_aqs_2", 40)]
+    assert all(isinstance(w["payload"]["ci"], int) for w in writes)
+    assert len(act2["claimed"]) == 4 + 6
+    assert act2["final"]["claimableCount"] == 0 and act2["final"]["treasureTimesTotal"] == 0
+    assert act2["treasureClaimed"] == [{"activityId": 40, "starName": "排位之星", "times": 2}]
+    assert out2["writeAttempted"] == 3 and out2["writeOk"] == 3
+    s2 = mod.summarize(out2); sm2 = s2["activities"]["star-rank"]
+    assert sm2["remaining"] == 0 and sm2["remainingTreasureTimes"] == 0 and sm2["claimedCount"] == 10
+    assert not any(a.get("activity") == "star-rank" for a in s2["needsAction"])
+    # 3) --apply 但无可领进度与宝箱：只读一次，不发送写请求
+    st3 = {"raw": {"act43": {"sp": 100000, "pm": [1, 0, 0, 0, 0, 0], "tt": 0, "g": 2, "s": 9}}, "progress": prog}
+    r3 = _run_star_rank_js_with_mock(js2, st3)
+    assert r3["out"]["ok"] is True and r3["out"]["writeAttempted"] == 0
+    assert len(r3["out"]["activities"]["star-rank"]["claimed"]) == 0
+    # 4) 领取响应失败：记录 failed，不再开宝箱，保留错误
+    st4 = {"raw": json.loads(json.dumps(raw1)), "progress": prog, "failCmd": "1008_20260327_aqs_1"}
+    r4 = _run_star_rank_js_with_mock(js2, st4)
+    out4 = r4["out"]; act4 = out4["activities"]["star-rank"]
+    assert out4["ok"] is False and act4["ok"] is False
+    assert act4["failed"]["stage"] == "claim" and act4["failed"]["activityId"] == 40
+    assert [c["cmd"] for c in r4["calls"]].count("1008_20260327_aqs_2") == 0
+    assert out4["writeAttempted"] == 1 and out4["writeOk"] == 0
+    # 5) 写成功但重读未变化：verify 阶段失败
+    st5 = {"raw": json.loads(json.dumps(raw1)), "progress": prog, "ignoreWrites": True}
+    r5 = _run_star_rank_js_with_mock(js2, st5)
+    act5 = r5["out"]["activities"]["star-rank"]
+    assert r5["out"]["ok"] is False and act5["failed"]["stage"] == "verify"
+    assert "重读仍有 4 项进度奖励可领" in act5["failed"]["error"]
+    print("  ok  奥奇之星（排位之星/永恒之星）Node mock 只读/进度+宝箱领取/失败与回读校验")
+
+
 def main():
     test_rules_sanity()
     test_build_js_switches()
@@ -2300,6 +2463,8 @@ def main():
     test_qjfk_petopen_evolve_js_mock_flow()
     test_xnb_pass_rules_and_config()
     test_xnb_pass_js_mock_flow()
+    test_star_rank_rules_and_config()
+    test_star_rank_js_mock_flow()
     test_activity_main_postwrite_refresh_flow()
     test_fiveday_task_details_and_post_claim_summary()
     print("全部通过 ✓")

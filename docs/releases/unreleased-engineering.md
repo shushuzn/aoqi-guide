@@ -3,6 +3,9 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
 ## 工程与文档
+- 奥奇之星 `star-rank`（排位之星/战力之星/斗技之星/战场之星等，`1008_20260327_aqs_0/1/2`）：`scripts/aoqi-activity.py`
+  只读解析全部 `act<id>` 进度与宝箱次数，`--apply` 逐活动领取进度奖励并开启宝箱后回读校验；`tests/test_aoqi_activity.py`
+  覆盖 43 期配置、只读预览、进度+宝箱领取、无写请求与失败/回读失败路径。
 - 小诺生日会福利中心 `xnb-pass`（`anniversarypass@20261127`，`1019_0/1019_1 ai=5924`）：`scripts/aoqi-activity.py` 支持只读进度/任务/
   30 档免费与付费奖励解析，`--apply` 领取免费固定材料、`--xnb-pass-include-paid` 在已购同心臻礼时领付费固定材料，第 30 档免费强化
   与付费任选走 `kind:select` 契约和 `--xnb-pass-*` 选择并回读校验；`tests/test_aoqi_activity.py` 覆盖规则配置、只读预览、固定领取、
