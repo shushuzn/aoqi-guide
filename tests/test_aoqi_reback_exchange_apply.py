@@ -465,6 +465,11 @@ class PlanTests(unittest.TestCase):
         self.assertIn('result["ambiguousPendingWrite"]', src)
         self.assertIn('result["verifiedByReadback"]', src)
 
+    def test_item_target_suffix_includes_confirmed_target_name(self):
+        row = {"kind": "CommonEnhancePrize", "pet": {"name": "[灵初]溯游忆梦·弥梦离", "raceId": 6531}}
+        self.assertEqual(self.mod.item_target_suffix(row), "→[灵初]溯游忆梦·弥梦离[6531]")
+        self.assertEqual(self.mod.item_target_suffix({"kind": "Choice", "pet": {"name": "x", "raceId": 1}}), "")
+
     def test_out_must_be_outside_repo(self):
         out = os.path.join(ROOT, "should-not-write.json")
         proc = subprocess.run([sys.executable, SCRIPT, "--items", "165", "--out", out],

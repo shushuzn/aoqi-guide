@@ -4,7 +4,7 @@
 
 ### 账号与活动工具链
 - 回归兑换元数据与写包装按官方 simpleParams/evoType 修正：`scripts/aoqi-activity.py` 保留官方 `PetOpen`/`PetGain`/`Choice` 类型，`PetOpen` 中 `evoType=1/3` 标记 `directNew` 免前置、`evoType=2` 才要求已拥有前置；`scripts/aoqi-reback-exchange-plan.py` 按 `directNew` 标注新获得或进化；`scripts/aoqi-reback-exchange-apply.py` 新增 `--choice-race` 支持任选商品 `ch` 选项，PetOpen `directNew` 使用 `1022_1 {pi:-1, ch:0}` 并在兑换后进化/回读；`tests/test_aoqi_activity.py` 逐项对照官方配置校验分类，`tests/test_aoqi_reback_exchange_apply.py` 覆盖任选与直接新获得，账号操作与脚本索引同步说明。
-- `scripts/aoqi-reback-exchange-apply.py` 新增 `--star-trace-count N`：商品 `154` 对同一目标精灵按未点亮非专属星迹链依次生成多条兑换步骤并检查条数/限购/余额，单会话逐条发送并校验星迹链索引与回读；补充对应单测与账号操作说明。
+- `scripts/aoqi-reback-exchange-apply.py` 新增 `--star-trace-count N`：商品 `154` 对同一目标精灵按未点亮非专属星迹链依次生成多条兑换步骤并检查条数/限购/余额，单会话逐条发送并校验星迹链索引与回读；兑换完成门禁 surface 同步携带目标精灵名；补充对应单测与账号操作说明。
 - 回归兑换商店禁换皮肤碎片（163）：`scripts/aoqi-activity.py` 将其加入 `REBACK_EXCHANGE_FORBIDDEN_GOODS`，只读预览过滤、apply 端硬阻断；补充对应回归测试与账号操作说明。
 - 登录历史与 JS 两态字段：`scripts/aoqi-scan.py` 的 `bind_from_history` 在默认登录目录无历史时回退读取旧仓库内 `.aoqi-login/profile/Default/History`；
   `scripts/aoqi-activity.py`、`scripts/aoqi-pet-organize.py` 的 JS 输出与活动 `select.evolution` 嵌套结果补齐 `ambiguousConfirmedWrite/ambiguousPendingWrite`

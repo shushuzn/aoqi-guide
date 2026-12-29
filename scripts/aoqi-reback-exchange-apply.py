@@ -952,6 +952,13 @@ def guard_step(task_path: str, surface: str) -> None:
         raise SystemExit(f"操作门禁未通过（{surface}）：{msg}")
 
 
+def item_target_suffix(row: dict[str, Any]) -> str:
+    """CommonEnhancePrize 目标精灵后缀，确保门禁 surface 写明已确认选项名。"""
+    if row.get("kind") == "CommonEnhancePrize" and row.get("pet"):
+        return f"→{row['pet'].get('name')}[{row['pet'].get('raceId')}]"
+    return ""
+
+
 def build_read_js(wait_ms: int) -> str:
     cfg = {"waitMs": max(1000, int(wait_ms)), "shopId": EXCHANGE_SHOP_ID,
            "exchangeReadCmd": EXCHANGE_READ_CMD, "combos": REBACK_ENHANCE_COMBOS}
@@ -1362,9 +1369,8 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 "action": row.get("action"), "exchange": None, "move": None, "evolve": None,
                 "verified": False, "errors": [],
             }
-            surface = f"兑换：{row.get('name')}"
-            if row.get("kind") == "CommonEnhancePrize" and row.get("pet"):
-                surface += f"→{row['pet'].get('name')}[{row['pet'].get('raceId')}]"
+            target_suffix = item_target_suffix(row)
+            surface = f"兑换：{row.get('name')}{target_suffix}"
             if int(row.get("qty") or 1) > 1:
                 surface += f"×{row['qty']}"
             guard_step(args.task, surface)
@@ -1376,7 +1382,7 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 break
             if row.get("action") == "exchange_then_evolve":
                 direct_new = bool(row.get("directNew"))
-                done_surface = f"确定：{row.get('name')}{'新获得' if direct_new else '进化'}"
+                done_surface = f"确定：{row.get('name')}{target_suffix}{'新获得' if direct_new else '进化'}"
                 if row.get("needsMoveToBag"):
                     guard_step(args.task, done_surface)
                     mv = client.eval(build_move_js(int(row["pi"]), args.wait_ms, args.throttle_ms))
@@ -1399,7 +1405,7 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                     break
                 item_out["verified"] = True
             elif (row.get("targetExchangeType") or row.get("exchangeType")) == "PetGain":
-                guard_step(args.task, f"确定：{row.get('name')}兑换完成")
+                guard_step(args.task, f"确定：{row.get('name')}{target_suffix}兑换完成")
                 verify_snap = client.eval(build_read_js(args.wait_ms))
                 item_out["verifySnapshot"] = {
                     "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
@@ -1411,7 +1417,7 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 else:
                     item_out["errors"].append("回读背包/仓库未找到目标精灵")
             else:
-                guard_step(args.task, f"确定：{row.get('name')}兑换完成")
+                guard_step(args.task, f"确定：{row.get('name')}{target_suffix}兑换完成")
                 verify_snap = client.eval(build_read_js(args.wait_ms))
                 raw_after = verify_snap.get("exchangeRaw") or {}
                 st_after = item_state(raw_after, int(row["index"]))
