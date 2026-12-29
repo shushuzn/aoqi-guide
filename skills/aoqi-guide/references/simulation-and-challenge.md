@@ -51,7 +51,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 
 - `aoqi-own-panels.json` 是 `{sid: {life, pa, pd, ma, md, speed}}` 映射，来自 `aoqi-owned.json` 的 `pets[].panel`，按 sid 合并保留未复刷的旧面板；缺哪些就用
   `aoqi-refresh.py --need panels --panel-sids <sid,...> --cdp ...` 定点补抓，不要默认全量重扫。
-- `solve.py` / `confirm.py` 支持 `--owned-file`（默认自动取候选池同目录或仓库上级 `aoqi-owned.json`）：读取账号契约关系与 `pack_sids`（背包 sid 集合），候选池/布阵中出现仓库精灵或 `summonerId>0` 的契约兽而未用 `--summon-pair 召唤师sid:契约兽sid` 声明时直接拒绝；声明后校验双方都在背包且归属一致，避免把仓库精灵或契约兽单独上阵。
+- `solve.py` / `confirm.py` 支持 `--owned-file`（省略时取候选池同目录 `aoqi-owned.json`；显式指定其它候选池路径时不再回退仓库外账号缓存）：读取账号契约关系与 `pack_sids`（背包 sid 集合），候选池/布阵中出现仓库精灵或 `summonerId>0` 的契约兽而未用 `--summon-pair 召唤师sid:契约兽sid` 声明时直接拒绝；声明后校验双方都在背包且归属一致，避免把仓库精灵或契约兽单独上阵。
 - `sim/confirm.py` 在关卡没有 `rule.pass_survive_num` 时默认按门槛 0（只看胜负）确认并记录 `threshold_source=none`；关卡门槛不一致时仍要求 `--threshold`。
 - 全民挑战·温本地预检可用 `python3 scripts/aoqi-lingchuwen.py --op prepare --stage <N> [--state-file /tmp/aoqi-lingchuwen-info.json]`：
   自动传入同目录 `aoqi-sim-profile` 的星神/星轨/元魂/效果档案（缺失或早于拥有清单时写入 `simProfile.warnings`，不阻断），
