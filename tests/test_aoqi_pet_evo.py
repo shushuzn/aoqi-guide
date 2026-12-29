@@ -168,19 +168,25 @@ def test_refresh_owned_after_apply_snapshot():
     bad = mod.refresh_owned_after_apply(preclaim, {"pack": [], "warehouse": []}, path)
     assert bad["ok"] is False and "为空" in bad["error"]
     assert mod.refresh_owned_after_apply(preclaim, None, path)["ok"] is False
-    result = {"warnings": []}
+    result = {"warnings": [], "cacheStale": False}
     mod.add_owned_refresh_warning(result, bad)
     assert result["warnings"] == ["写后拥有缓存刷新失败：写后快照为空，未刷新拥有缓存"]
-    ok_result = {"warnings": []}
+    assert result["cacheStale"] is True
+    ok_result = {"warnings": [], "cacheStale": False}
     mod.add_owned_refresh_warning(ok_result, info)
-    assert ok_result["warnings"] == []
-    print("  ok  进化写后拥有缓存自动刷新与失败警告")
+    assert ok_result["warnings"] == [] and ok_result["cacheStale"] is False
+    assert mod.result_exit_code({"ok": True, "cacheStale": True}, False) == 0
+    assert mod.result_exit_code({"ok": True, "cacheStale": True}, True) == 3
+    assert mod.result_exit_code({"ok": False, "cacheStale": True}, True) == 2
+    assert mod.result_exit_code({"ok": True, "cacheStale": False}, True) == 0
+    print("  ok  进化写后拥有缓存自动刷新、失败警告与严格退出码")
 
 
 def test_cli_requires_user_said_with_apply():
     mod = load_mod()
     args = mod.parse_args(["--ri", "6547", "--apply"])
     assert args.ri == 6547 and args.apply is True and args.user_said is None
+    assert mod.parse_args(["--ri", "6547", "--strict-refresh"]).strict_refresh is True
     try:
         mod.main(["--ri", "6547", "--apply", "--out", os.devnull])
         raise AssertionError("--apply 缺少 --user-said 应被拒绝")

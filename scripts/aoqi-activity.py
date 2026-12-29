@@ -28,9 +28,10 @@
   协议 1019_0/1019_1 ai=5919）：默认只读读取四币余额、今日/累计获取与 16 项宝库
   限购；只有显式 `--apply` 且提供 `--yp-preview-task`（kind:select 已批准契约）、
   `--yp-preview-plan` 与强化项 `--yp-preview-target` 才按计划逐笔兑换并回读校验。
-- 年费团队送豪礼 `PetOpen` 可加 `--qjfk-evolve`（可选 `--qjfk-evolve-pet` 指定前置实例）
-  在领取成功后同会话发送官方 `1022_1` 进化并回读；实际成功写请求后自动刷新拥有缓存，
-  刷新失败写入 `warnings` 与 `refreshFailed` 待办。
+- 年费团队送豪礼 `PetOpen` 可加 `--qjfk-evolve`（可选 `--qjfk-evolve-pet` 指定前置实例，
+  领取前即校验实例与前置范围）在领取成功后同会话发送官方 `1022_1` 进化并回读；成功写请求或
+  超时/不确定写回包后自动刷新拥有缓存，刷新失败写入 `warnings/cacheStale` 与 `refreshFailed`
+  待办，`--strict-refresh` 时返回退出码 3。
 - 默认走已登录页面的 CDP；`--headless` 会另起登录并可能顶号，仅用户允许时使用。
 - 结果只写仓库外，禁止提交账号数据。
 """
@@ -856,7 +857,7 @@ ACTIVITY_JS_TEMPLATE = r"""
   const throttleMs = Math.max(0, Number(cfg.throttleMs) || 0);
   const waitMs = Math.max(1000, Number(cfg.waitMs) || 8000);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const out = { applied: APPLY, writeOk: 0, activities: {}, errors: [] };
+  const out = { applied: APPLY, writeOk: 0, writeAttempted: 0, ambiguousWrite: 0, activities: {}, errors: [] };
   const WRITE_CMDS = new Set([
     '1008_20211105_fdt_1', '1019_1', '1039_0_1', '1039_2_1', '1039_1_1',
     '1039_1_2', '1039_1_3', '1039_3_1', '1022_1'
@@ -882,6 +883,20 @@ ACTIVITY_JS_TEMPLATE = r"""
     if (r.r !== undefined && r.r !== null && Number(r.r) !== 1) return 'server r=' + String(r.r);
     return 'unknown';
   }
+  function noteWriteAttempt(cmd) {
+    if (WRITE_CMDS.has(cmd)) out.writeAttempted = Number(out.writeAttempted || 0) + 1;
+  }
+  function noteWriteResp(cmd, resp) {
+    if (!WRITE_CMDS.has(cmd)) return;
+    const hasDollar = !!(resp && resp.$ !== undefined);
+    if (respOk(resp) && !hasDollar) {
+      out.writeOk = Number(out.writeOk || 0) + 1;
+      return;
+    }
+    const definiteFail = !!(resp && !resp.__timeout && !resp.__error && !hasDollar &&
+      resp.r !== undefined && resp.r !== null && Number(resp.r) !== 1);
+    if (!definiteFail) out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
+  }
   // 直接监听 socket 回包，避免错误响应不触发回调导致一直等待。
   function xt(cmd, payload) {
     return new Promise((resolve) => {
@@ -896,23 +911,28 @@ ACTIVITY_JS_TEMPLATE = r"""
         done = true;
         cleanup();
         const resp = (e && e.params) ? e.params : (e || {});
-        if (WRITE_CMDS.has(cmd) && respOk(resp)) out.writeOk = Number(out.writeOk || 0) + 1;
+        noteWriteResp(cmd, resp);
         resolve(resp);
       };
       const t = setTimeout(() => {
         if (done) return;
         done = true;
         cleanup();
-        resolve({ __timeout: true });
+        const resp = { __timeout: true };
+        noteWriteResp(cmd, resp);
+        resolve(resp);
       }, waitMs);
       try {
         sock.addEventListener(cmd, on);
+        noteWriteAttempt(cmd);
         sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, payload);
       } catch (e) {
         if (done) return;
         done = true;
         cleanup();
-        resolve({ __error: (e && e.message) || String(e) });
+        const resp = { __error: (e && e.message) || String(e) };
+        noteWriteResp(cmd, resp);
+        resolve(resp);
       }
     });
   }
@@ -1806,6 +1826,23 @@ ACTIVITY_JS_TEMPLATE = r"""
       } catch (e) { finish({ ok: false, error: (e && e.message) || String(e) }); }
     });
   }
+  function qjfkEvolveNextAction(sel, ctx, extra) {
+    extra = extra || {};
+    const evi = Number(sel.evolveEvi || 0);
+    const petId = Number(extra.petId || 0);
+    const args = ['--ri', String(ctx.raceId)];
+    if (petId > 0) args.push('--pi', String(petId));
+    if (evi > 0) args.push('--evi', String(evi));
+    return {
+      type: 'evolve', command: 'aoqi-pet-evo.py', targetRace: Number(ctx.raceId),
+      prereqRaces: ctx.prereq.slice(), evi: evi, petId: petId,
+      requestedPet: Number(sel.evolvePet || 0),
+      retrievedToPack: !!(extra.retrievedToPack),
+      args: args,
+      applyNote: '确认后加 --apply --user-said <用户原话>',
+      reason: extra.reason || 'PetOpen 仅开启进化入口，需使用已拥有前置进入进化面板'
+    };
+  }
   async function qjfkEvolvePetOpen(sel, ctx, owned1) {
     const evo = {
       ok: false, verified: false, ri: Number(ctx.raceId), evi: Number(sel.evolveEvi || 0),
@@ -1985,6 +2022,15 @@ ACTIVITY_JS_TEMPLATE = r"""
         if (owned0.ids.has(raceId)) throw new Error('账号已拥有目标精灵 raceId=' + raceId);
         const missingPrereq = kind === 'PetOpen' ? prereq.filter((id) => !owned0.ids.has(id)) : [];
         if (missingPrereq.length) throw new Error('账号未拥有进化前置 raceId=' + missingPrereq.join(','));
+        if (kind === 'PetOpen' && sel.evolve && Number(sel.evolvePet || 0) > 0) {
+          const wantPet = Number(sel.evolvePet);
+          const hitPet = (owned0.pets || []).filter((p) => Number(p.id) === wantPet)[0];
+          if (!hitPet) throw new Error('指定的进化前置精灵实例不存在 pet=' + wantPet);
+          if (prereq.indexOf(Number(hitPet.raceId)) < 0) {
+            throw new Error('指定实例 raceId=' + hitPet.raceId + ' 不在官方进化前置范围 ['
+              + prereq.join(',') + ']: pet=' + wantPet);
+          }
+        }
         res.before = {
           ownedRaceCount: owned0.ids.size, packCount: owned0.packCount, vipCount: owned0.vipCount,
           targetOwned: false,
@@ -2040,11 +2086,7 @@ ACTIVITY_JS_TEMPLATE = r"""
           const missingAfter = petPoolCtx.prereq.filter((id) => !owned1.ids.has(id));
           if (missingAfter.length) throw new Error('领取后进化前置精灵消失 raceId=' + missingAfter.join(','));
           res.evolutionPending = true;
-          res.nextAction = {
-            type: 'evolve', command: 'aoqi-pet-evo.py', targetRace: petPoolCtx.raceId,
-            prereqRaces: petPoolCtx.prereq, evi: Number(sel.evolveEvi || 0),
-            reason: 'PetOpen 仅开启进化入口，需使用已拥有前置进入进化面板'
-          };
+          res.nextAction = qjfkEvolveNextAction(sel, petPoolCtx, {});
           if (sel.evolve) {
             try {
               const evoRaw = await qjfkEvolvePetOpen(sel, petPoolCtx, owned1);
@@ -2064,7 +2106,13 @@ ACTIVITY_JS_TEMPLATE = r"""
                 res.ok = false;
                 const movedNote = (evoRaw.move && evoRaw.move.ok)
                   ? '（前置 pet=' + evoRaw.pi + ' 已取回背包）' : '';
-                res.error = '活动已领取，但 PetOpen 进化失败: ' + (evoRaw.errors || []).join('；') + movedNote;
+                const errText = (evoRaw.errors || []).join('；');
+                res.error = '活动已领取，但 PetOpen 进化失败: ' + errText + movedNote;
+                res.nextAction = qjfkEvolveNextAction(sel, petPoolCtx, {
+                  petId: Number(evoRaw.pi || sel.evolvePet || 0),
+                  retrievedToPack: !!(evoRaw.move && evoRaw.move.ok),
+                  reason: 'PetOpen 进化失败：' + errText
+                });
                 return res;
               }
               res.evolutionPending = false;
@@ -2080,6 +2128,10 @@ ACTIVITY_JS_TEMPLATE = r"""
               res.verified = false;
               res.ok = false;
               res.error = '活动已领取，但 PetOpen 进化失败: ' + msg;
+              res.nextAction = qjfkEvolveNextAction(sel, petPoolCtx, {
+                petId: Number(sel.evolvePet || 0),
+                reason: 'PetOpen 进化失败：' + msg
+              });
               return res;
             }
           }
@@ -3243,11 +3295,13 @@ def summarize(val: dict) -> dict:
             needs_action.append({"activity": name, "type": "claimable", "count": claimable})
     warnings = list(val.get("warnings") or [])
     refresh_after = val.get("ownedRefreshAfter")
-    if isinstance(refresh_after, dict) and refresh_after.get("ok") is not True:
+    cache_stale = isinstance(refresh_after, dict) and refresh_after.get("ok") is not True
+    if cache_stale:
         msg = "写后拥有缓存刷新失败：" + str(refresh_after.get("error") or "未知错误")
         if msg not in warnings:
             warnings.append(msg)
         needs_action.append({"activity": "owned-refresh", "type": "refreshFailed", "detail": msg})
+    summary["cacheStale"] = cache_stale
     summary["warnings"] = warnings
     summary["needsAction"] = needs_action
     summary["hasPendingAction"] = bool(needs_action)
@@ -3681,9 +3735,18 @@ def build_qjfk_select_config(task_path: str | None, index: int | None, option: i
     }
 
 def has_successful_activity_write(val: dict) -> bool:
-    """判断活动执行结果是否真的发生过成功写请求；预览或仅有读请求时不做写后缓存刷新。"""
+    """判断活动执行结果是否真的发生过成功写请求。"""
     try:
         return int((val or {}).get("writeOk") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def should_refresh_owned_after_activity(val: dict) -> bool:
+    """成功写请求或写响应超时/不确定时都要刷新写后拥有缓存，避免服务端已生效而缓存过期。"""
+    try:
+        return (int((val or {}).get("writeOk") or 0) > 0
+                or int((val or {}).get("ambiguousWrite") or 0) > 0)
     except (TypeError, ValueError):
         return False
 
@@ -3696,6 +3759,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--activities", help=f"要处理的活动，逗号分隔（可选：{', '.join(SUPPORTED)}；默认全部）")
     ap.add_argument("--apply", action="store_true", help="领取固定奖励；不传时只读预览")
+    ap.add_argument("--strict-refresh", action="store_true", help="写后拥有缓存刷新失败时返回独立非零退出码 3")
     ap.add_argument("--select-task", help="kind:select 已批准任务契约（配合 --apply 领取回归签到指定精灵神运极品）")
     ap.add_argument("--select-index", type=int, help="回归签到自选奖励 index（当前支持 2=第3天、9=第10天）")
     ap.add_argument("--select-choice", help="已确认方案中的具体选项名，如「[灵初]业火虚无·伏妖」")
@@ -3793,7 +3857,7 @@ def main(argv: list[str] | None = None) -> int:
             val = client.eval(build_activity_js(activities, bool(args.apply), args.throttle_ms, args.wait_ms,
                                                select, qjfk_select, reback_skin_select, reback_skin_draw,
                                                reback_skin_progress_select, yp_preview_plan))
-        if args.apply and has_successful_activity_write(val) and not refresh_error:
+        if args.apply and should_refresh_owned_after_activity(val) and not refresh_error:
             refresh_mod = load_preclaim_refresh_module()
             try:
                 owned_refresh_after = refresh_mod.read_and_refresh_owned(
@@ -3802,6 +3866,7 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as e:
                 owned_refresh_after = {"ok": False, "error": str(e)}
             val["ownedRefreshAfter"] = owned_refresh_after
+            val["cacheStale"] = not (isinstance(owned_refresh_after, dict) and owned_refresh_after.get("ok") is True)
     if owned_refresh is not None:
         val["ownedRefresh"] = owned_refresh
     if refresh_error:
@@ -3822,8 +3887,13 @@ def main(argv: list[str] | None = None) -> int:
     summary["ownedRefresh"] = val.get("ownedRefresh")
     summary["ownedRefreshAfter"] = val.get("ownedRefreshAfter")
     summary["applyError"] = val.get("applyError")
+    summary["strictRefresh"] = bool(args.strict_refresh)
     print(json.dumps(summary, ensure_ascii=False))
-    return 0 if val.get("ok") else 2
+    if not val.get("ok"):
+        return 2
+    if args.strict_refresh and summary.get("cacheStale"):
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

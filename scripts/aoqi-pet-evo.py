@@ -316,7 +316,7 @@ def refresh_owned_after_apply(preclaim: Any, after: Any, out_path: str | None = 
 
 
 def add_owned_refresh_warning(result: dict[str, Any], info: Any) -> dict[str, Any]:
-    """写后拥有缓存刷新失败时记录明确警告，不伪装成进化失败。"""
+    """写后拥有缓存刷新失败时记录明确警告与 cacheStale，不伪装成进化失败。"""
     if isinstance(info, dict) and info.get("ok") is True:
         return result
     detail = info.get("error") if isinstance(info, dict) else "缺少写后刷新结果"
@@ -324,7 +324,16 @@ def add_owned_refresh_warning(result: dict[str, Any], info: Any) -> dict[str, An
     warnings = result.setdefault("warnings", [])
     if msg not in warnings:
         warnings.append(msg)
+    result["cacheStale"] = True
     return result
+
+
+def result_exit_code(result: dict[str, Any], strict_refresh: bool = False) -> int:
+    if not result.get("ok"):
+        return 2
+    if strict_refresh and result.get("cacheStale"):
+        return 3
+    return 0
 
 
 def write_json(path: str, data: dict[str, Any]) -> None:
@@ -341,6 +350,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--pi", type=int, help="放入进化的前置精灵实例 id；省略自动匹配 requiredRaces（无前置且 evoType 支持时直接新获得）；-1 强制直接新获得（pi=-1, ch=0）")
     ap.add_argument("--evi", type=int, help="官方 pet-evo-config 的 cmdEvoId；省略时按目标 raceId 自动读取")
     ap.add_argument("--apply", action="store_true", help="发送 1022_1 写入（必须同时提供 --user-said）")
+    ap.add_argument("--strict-refresh", action="store_true", help="写后拥有缓存刷新失败时返回独立非零退出码 3")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
@@ -372,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
         "ok": False, "op": "evolve", "command": CMD_EVO, "applied": False,
         "targetRace": args.ri, "targetName": entry.get("name"), "plan": None,
         "ownedRefresh": None, "ownedRefreshAfter": None, "writeResponse": None, "after": None, "verify": None,
-        "errors": [], "warnings": [], "schema": "aoqi-pet-evo/1",
+        "errors": [], "warnings": [], "cacheStale": False, "schema": "aoqi-pet-evo/1",
     }
     client = api.AQLibClient(
         cdp=args.cdp, headless=bool(args.headless),
@@ -472,7 +482,7 @@ def main(argv: list[str] | None = None) -> int:
         print("警告：" + "；".join(str(w) for w in result["warnings"]), file=sys.stderr)
     timing_text = " ".join(f"{k}={v}s" for k, v in timings.items())
     print(f"已写入 {os.path.abspath(args.out)}（{timing_text}）", file=sys.stderr)
-    return 0 if result.get("ok") else 2
+    return result_exit_code(result, bool(args.strict_refresh))
 
 
 if __name__ == "__main__":

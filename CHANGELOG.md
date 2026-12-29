@@ -5,6 +5,10 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 年费进化前置预检与写后刷新收紧：`scripts/aoqi-activity.py` 在 `1019_1` 领取前校验 `--qjfk-evolve-pet` 实例存在且属于官方前置范围，
+  `nextAction` 补充 `petId/requestedPet/retrievedToPack/args`（失败时保留已取回背包与失败原因）；写请求统计新增
+  `writeAttempted/ambiguousWrite`，超时或不确定回包同样触发写后拥有缓存刷新；汇总新增 `cacheStale` 与 `--strict-refresh`（刷新失败退出码 3），
+  `scripts/aoqi-pet-evo.py` 同步支持 `cacheStale` 与 `--strict-refresh`。
 - 年费自选与写后刷新补强：`scripts/aoqi-activity.py` 新增 `--qjfk-evolve-pet` 指定放入进化的前置实例并校验官方 `evoType`
   支持放入进化；`PetOpen` 进化失败保留 `move`/前后置状态与位置提示，汇总可同时输出 `failed` 与 `needsEvolution`；
   活动 JS 统计成功写请求 `writeOk`，仅实际写入后刷新拥有缓存，刷新失败进入 `warnings` 与 `refreshFailed` 待办；

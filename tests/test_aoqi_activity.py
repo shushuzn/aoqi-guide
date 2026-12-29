@@ -710,23 +710,28 @@ def test_summarize():
     assert q["claimed"] == [4] and q["needsEvolution"] is False and q["nextAction"] is None
     assert q["select"]["claimOk"] is True and q["select"]["evolutionPending"] is False
     assert qapplied["hasPendingAction"] is False and qapplied["needsAction"] == []
-    assert qapplied["warnings"] == []
-    # 写后拥有缓存刷新失败必须进入 warnings 与待办，不能静默通过
+    assert qapplied["warnings"] == [] and qapplied["cacheStale"] is False
+    # 写后拥有缓存刷新失败必须进入 warnings、待办与 cacheStale，不能静默通过
     warned = mod.summarize({
         "ok": True, "applied": True, "activities": {},
         "ownedRefreshAfter": {"ok": False, "error": "timeout"},
     })
     assert warned["warnings"] == ["写后拥有缓存刷新失败：timeout"]
+    assert warned["cacheStale"] is True
     assert warned["hasPendingAction"] is True
     assert warned["needsAction"] == [{
         "activity": "owned-refresh", "type": "refreshFailed",
         "detail": "写后拥有缓存刷新失败：timeout",
     }]
-    # 仅成功写请求后才算实际写入；预览/零写入不触发写后刷新
+    # 成功写请求或超时/不确定写回包都触发写后刷新；纯预览/明确拒绝不触发
     assert mod.has_successful_activity_write({"writeOk": 0}) is False
     assert mod.has_successful_activity_write({}) is False
     assert mod.has_successful_activity_write({"writeOk": 1}) is True
     assert mod.has_successful_activity_write({"writeOk": 2}) is True
+    assert mod.should_refresh_owned_after_activity({"writeOk": 1}) is True
+    assert mod.should_refresh_owned_after_activity({"writeOk": 0, "ambiguousWrite": 1}) is True
+    assert mod.should_refresh_owned_after_activity({"writeAttempted": 1, "writeOk": 0, "ambiguousWrite": 0}) is False
+    assert mod.should_refresh_owned_after_activity({"writeOk": 0}) is False
     print("  ok  预览与执行结果汇总")
 
 
@@ -734,7 +739,7 @@ def test_activity_main_postwrite_refresh_flow():
     mod = load_mod()
     td = tempfile.mkdtemp()
     out_path = os.path.join(td, "activity.json")
-    state = {"writeOk": 1, "failAfter": False, "sources": []}
+    state = {"writeOk": 1, "ambiguousWrite": 0, "failAfter": False, "sources": []}
 
     class FakeClient:
         def __init__(self, cdp=None, headless=False, chromium=None, startup_timeout=60):
@@ -749,6 +754,7 @@ def test_activity_main_postwrite_refresh_flow():
         def eval(self, js):
             return {
                 "ok": True, "applied": True, "writeOk": state["writeOk"],
+                "ambiguousWrite": state["ambiguousWrite"],
                 "activities": {
                     "fiveday": {
                         "ok": True, "claimable": 0, "claimed": [], "failed": None,
@@ -776,36 +782,55 @@ def test_activity_main_postwrite_refresh_flow():
     mod.load_preclaim_refresh_module = lambda: fake_refresh
     try:
         # 零写入 --apply 不触发写后刷新
-        state.update({"writeOk": 0, "failAfter": False, "sources": []})
+        state.update({"writeOk": 0, "ambiguousWrite": 0, "failAfter": False, "sources": []})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = mod.main(["--activities", "fiveday", "--apply", "--out", out_path, "--throttle-ms", "0"])
         assert rc == 0 and state["sources"] == []
         assert json.load(open(out_path, encoding="utf-8")).get("ownedRefreshAfter") is None
-        # 成功写请求后触发写后刷新
-        state.update({"writeOk": 1, "failAfter": False, "sources": []})
+        # 写响应超时/不确定（ambiguousWrite）也触发写后刷新，避免缓存与服务端不一致
+        state.update({"writeOk": 0, "ambiguousWrite": 1, "failAfter": False, "sources": []})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = mod.main(["--activities", "fiveday", "--apply", "--out", out_path, "--throttle-ms", "0"])
         assert rc == 0 and state["sources"] == ["aoqi-activity postwrite"]
         saved = json.load(open(out_path, encoding="utf-8"))
-        assert saved["ownedRefreshAfter"]["ok"] is True
+        assert saved["ownedRefreshAfter"]["ok"] is True and saved["cacheStale"] is False
+        # 成功写请求后触发写后刷新
+        state.update({"writeOk": 1, "ambiguousWrite": 0, "failAfter": False, "sources": []})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["--activities", "fiveday", "--apply", "--out", out_path, "--throttle-ms", "0"])
+        assert rc == 0 and state["sources"] == ["aoqi-activity postwrite"]
+        saved = json.load(open(out_path, encoding="utf-8"))
+        assert saved["ownedRefreshAfter"]["ok"] is True and saved["cacheStale"] is False
         summary = json.loads(buf.getvalue().strip().splitlines()[-1])
         assert summary["warnings"] == [] and summary["hasPendingAction"] is False
-        # 写后刷新失败必须在汇总里出现 warnings 与 refreshFailed 待办
-        state.update({"writeOk": 1, "failAfter": True, "sources": []})
+        assert summary["cacheStale"] is False
+        # 写后刷新失败必须在汇总里出现 warnings、cacheStale 与 refreshFailed 待办
+        state.update({"writeOk": 1, "ambiguousWrite": 0, "failAfter": True, "sources": []})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = mod.main(["--activities", "fiveday", "--apply", "--out", out_path, "--throttle-ms", "0"])
         assert rc == 0 and state["sources"] == ["aoqi-activity postwrite"]
         summary = json.loads(buf.getvalue().strip().splitlines()[-1])
         assert summary["warnings"] == ["写后拥有缓存刷新失败：timeout"]
-        assert summary["hasPendingAction"] is True
+        assert summary["cacheStale"] is True and summary["hasPendingAction"] is True
         assert summary["needsAction"][-1]["type"] == "refreshFailed"
+        saved = json.load(open(out_path, encoding="utf-8"))
+        assert saved["cacheStale"] is True
+        # --strict-refresh：刷新失败返回独立非零退出码 3
+        state.update({"writeOk": 1, "ambiguousWrite": 0, "failAfter": True, "sources": []})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["--activities", "fiveday", "--apply", "--strict-refresh", "--out", out_path, "--throttle-ms", "0"])
+        assert rc == 3
+        summary = json.loads(buf.getvalue().strip().splitlines()[-1])
+        assert summary["strictRefresh"] is True and summary["cacheStale"] is True
     finally:
         mod.load_api_module = old_api
         mod.load_preclaim_refresh_module = old_refresh
-    print("  ok  活动主流程按成功写请求触发写后刷新并暴露刷新失败警告")
+    print("  ok  活动主流程按成功/不确定写请求触发写后刷新并支持严格刷新退出码")
 
 
 def test_fiveday_task_details_and_post_claim_summary():
@@ -1502,17 +1527,21 @@ const sock = {
     if (cmd === '1019_0') resp = JSON.parse(JSON.stringify(state.raw));
     else if (cmd === '1019_1') {
       const exp = state.expect;
-      const ok = payload && payload.bi === exp.bi && payload.ch === exp.ch &&
-        payload.ai === 5920 && payload.ci && !Object.prototype.hasOwnProperty.call(payload, 'pi');
-      if (!ok) resp = { r: -1 };
-      else {
-        state.raw['b' + exp.bi].oo = true;
-        if (exp.key) state.materials[exp.key] = Number(state.materials[exp.key] || 0) + exp.delta;
-        if (exp.addPet) {
-          if (!Array.isArray(state.pets)) state.pets = [];
-          state.pets.push(exp.addPet);
+      if (exp.ambiguousWrite) {
+        resp = { __timeout: true };
+      } else {
+        const ok = payload && payload.bi === exp.bi && payload.ch === exp.ch &&
+          payload.ai === 5920 && payload.ci && !Object.prototype.hasOwnProperty.call(payload, 'pi');
+        if (!ok) resp = { r: -1 };
+        else {
+          state.raw['b' + exp.bi].oo = true;
+          if (exp.key) state.materials[exp.key] = Number(state.materials[exp.key] || 0) + exp.delta;
+          if (exp.addPet) {
+            if (!Array.isArray(state.pets)) state.pets = [];
+            state.pets.push(exp.addPet);
+          }
+          resp = { r: 1, _cmd: '1019_1' };
         }
-        resp = { r: 1, _cmd: '1019_1' };
       }
     } else if (cmd === '1022_1') {
       const ev = state.expect.evolve || {};
@@ -1638,6 +1667,15 @@ def test_qjfk_material_js_mock_flow():
     assert act2["select"]["payload"]["ch"] == 73 and act2["select"]["payload"]["bi"] == 101
     assert "pi" not in act2["select"]["payload"]
     assert r2["materials"]["4:2078"] == 393 and r2["raw"]["b101"]["oo"] is True
+    # 写响应超时：无法确认服务端是否已处理，计入 ambiguousWrite 并触发写后刷新判定
+    state_amb = _qjfk_mock_state(3, "4:2076", 846, 103, 1, 200)
+    state_amb["expect"]["ambiguousWrite"] = True
+    r_amb = _run_qjfk_material_js_with_mock(js, state_amb)
+    out_amb = r_amb["out"]
+    assert out_amb["ok"] is False and out_amb["writeAttempted"] == 1
+    assert out_amb["writeOk"] == 0 and out_amb["ambiguousWrite"] == 1, out_amb
+    assert mod.has_successful_activity_write(out_amb) is False
+    assert mod.should_refresh_owned_after_activity(out_amb) is True
     print("  ok  年费团队送豪礼 Material 自选领取协议与写后回读（Node mock）")
 
 
@@ -1698,6 +1736,8 @@ def test_qjfk_petpool_js_mock_flow():
     assert q["gained"] == [4] and q["remaining"] == 0 and q["needsSelect"] == []
     assert q["claimed"] == [4] and q["needsEvolution"] is True
     assert q["nextAction"]["command"] == "aoqi-pet-evo.py"
+    assert q["nextAction"]["args"] == ["--ri", "7006", "--evi", "769"]
+    assert q["nextAction"]["petId"] == 0 and q["nextAction"]["retrievedToPack"] is False
     assert summary["hasPendingAction"] is True
     assert [a for a in summary["needsAction"] if a["activity"] == "qjfk"][0]["type"] == "needsEvolution"
     assert r["raw"]["b104"]["oo"] is True
@@ -1771,6 +1811,20 @@ def test_qjfk_petopen_evolve_js_mock_flow():
         mod.subprocess.run = old_run
     assert cfg["evolvePet"] == 12
     js = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg)
+    # 指定实例不存在 / race 非前置：必须在 1019_1 领取前拒绝，零写入
+    for bad_pets, err_part in (
+        ([{"raceId": 5264, "id": 11, "bag": "pack"}], "指定的进化前置精灵实例不存在"),
+        ([{"raceId": 5264, "id": 11, "bag": "pack"}, {"raceId": 6547, "id": 12, "bag": "vip"}],
+         "不在官方进化前置范围"),
+    ):
+        state_pre = _qjfk_petpool_mock_state(4, bad_pets, 104, 6)
+        r_pre = _run_qjfk_material_js_with_mock(js, state_pre)
+        act_pre = r_pre["out"]["activities"]["qjfk"]
+        assert r_pre["out"]["ok"] is False and act_pre["select"]["claimOk"] is False
+        assert err_part in act_pre["select"]["error"], act_pre["select"]
+        assert not [c for c in r_pre["calls"] if c["cmd"] == "1019_1"]
+        assert r_pre["out"]["writeAttempted"] == 0 and r_pre["out"]["writeOk"] == 0
+        assert r_pre["raw"]["b104"]["oo"] is False
     # PetOpen + --qjfk-evolve --qjfk-evolve-pet 12：背包有 11 仍必须指定仓库 12，先取回再 1022_1 进化并回读
     state = _qjfk_petpool_mock_state(
         4, [
@@ -1824,6 +1878,10 @@ def test_qjfk_petopen_evolve_js_mock_flow():
     assert self_["evolution"]["ok"] is False
     assert self_["evolution"]["move"]["ok"] is True and self_["evolution"]["pi"] == 12
     assert self_["evolution"]["predBag"] == "vip"
+    na = self_["nextAction"]
+    assert na["petId"] == 12 and na["requestedPet"] == 12 and na["retrievedToPack"] is True
+    assert na["args"] == ["--ri", "7006", "--pi", "12", "--evi", "769"], na
+    assert "PetOpen 进化失败" in na["reason"] and "1022_1" in na["reason"]
     fsum = mod.summarize(outf)
     qf = fsum["activities"]["qjfk"]
     assert qf["gained"] == [4] and qf["remaining"] == 0 and qf["needsSelect"] == []
