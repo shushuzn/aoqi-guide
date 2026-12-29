@@ -277,8 +277,9 @@ class Battle:
             "A": [u for u in self.units if u.side == "A"],
             "B": [u for u in self.units if u.side == "B"],
         }
-        # 神使 / 契约伴随单位：不被选中、不进入常规行动队列；拥有者出手后跟随出手1次，
-        # 拥有者阵亡时随契约主人阵亡。己方与敌方采用同一伴随规则。
+        # 契约兽是正常上阵单位：保持可选中、进入常规行动队列，不额外跟随拥有者出手；
+        # 拥有者阵亡时契约兽随主人阵亡（服务端战报：契约兽计入 seqa 主行动队列，
+        # 可被敌方技能命中，主人阵亡时同时 ahp=0）。
         self.contracts_by_owner: dict = {}
         self.contract_uids: set[int] = set()
         for side, contracts_key, sid_key in (("A", "own_contracts", "contract"),
@@ -286,9 +287,6 @@ class Battle:
             for spec in (self.stage.get(contracts_key) or []):
                 csid = str(spec.get(sid_key, ""))
                 osid = str(spec.get("owner", ""))
-                for cu in self.by_side[side]:
-                    if cu.sid == csid:
-                        cu.untargetable = True
                 if csid and osid:
                     cu = next((x for x in self.by_side[side] if x.sid == csid), None)
                     if cu is not None:
@@ -2685,15 +2683,6 @@ class Battle:
             self.link_gained[u.side] += 1
             u.used["_links"] = u.used.get("_links", 0) + 1
             self._log(f"R{self.round} {u.name}[{u.side}] [连携储备]获得[连携]（下一次己阵精灵出手后触发）")
-        for cu in self.contracts_by_owner.get(u.sid, []):
-            if self._deadline_hit():
-                return
-            if cu.alive and not cu.used.get(f"contract_act:{self.round}") and not self._over():
-                cu.used[f"contract_act:{self.round}"] = 1
-                self._log(f"R{self.round} 神使 {cu.name} 随 {u.name} 出手")
-                self._take_turn(cu)
-                if self.deadline_exceeded:
-                    return
 
     def _expire_transform(self, u: Unit) -> None:
         """变身持续 1 次出手：出手结束后还原模型/技能/属性（生命与护盾保持不变）。"""
