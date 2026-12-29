@@ -51,6 +51,17 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
 SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task", "reback-skin", "qjfk",
              "yp-draw", "yp-forge", "yp-preorder", "yp-preview"]
 
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_activity", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
+
 # 五日目标任务规则：来自官方 FiveDayGoalConfig（2026-12-25 版本）。
 # 只包含普通任务奖励（1-52，不含 46/47 的累计大奖）。
 FDG_TASKS = [
@@ -857,7 +868,8 @@ ACTIVITY_JS_TEMPLATE = r"""
   const throttleMs = Math.max(0, Number(cfg.throttleMs) || 0);
   const waitMs = Math.max(1000, Number(cfg.waitMs) || 8000);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const out = { applied: APPLY, writeOk: 0, writeAttempted: 0, ambiguousWrite: 0, activities: {}, errors: [] };
+  const out = { applied: APPLY, writeOk: 0, writeAttempted: 0, ambiguousWrite: 0,
+                ambiguousConfirmedWrite: 0, warnings: [], activities: {}, errors: [] };
   const WRITE_CMDS = new Set([
     '1008_20211105_fdt_1', '1019_1', '1039_0_1', '1039_2_1', '1039_1_1',
     '1039_1_2', '1039_1_3', '1039_3_1', '1022_1'
@@ -870,15 +882,7 @@ ACTIVITY_JS_TEMPLATE = r"""
     }
     return A.ActUtil.getNewChangeSetId();
   }
-  function classifyWriteResp(r) {
-    if (!r) return { ok: false, definiteFail: false, ambiguous: true, error: 'empty response' };
-    if (r.__timeout) return { ok: false, definiteFail: false, ambiguous: true, error: 'timeout' };
-    if (r.__error) return { ok: false, definiteFail: false, ambiguous: true, error: String(r.__error) };
-    if (r.$ !== undefined) return { ok: false, definiteFail: false, ambiguous: true, error: 'server $=' + String(r.$) };
-    if (r.r === undefined || r.r === null) return { ok: true, definiteFail: false, ambiguous: false, error: '' };
-    if (Number(r.r) === 1) return { ok: true, definiteFail: false, ambiguous: false, error: '' };
-    return { ok: false, definiteFail: true, ambiguous: false, error: 'server r=' + String(r.r) };
-  }
+__WRITE_RESP_CLASSIFIER__
   function respOk(r) {
     return classifyWriteResp(r).ok;
   }
@@ -1851,9 +1855,11 @@ ACTIVITY_JS_TEMPLATE = r"""
   }
   async function qjfkEvolvePetOpen(sel, ctx, owned1) {
     const evo = {
-      ok: false, verified: false, ambiguousWrite: false, ri: Number(ctx.raceId), evi: Number(sel.evolveEvi || 0),
+      ok: false, verified: false, ambiguousWrite: false, verifiedByReadback: false,
+      ri: Number(ctx.raceId), evi: Number(sel.evolveEvi || 0),
       requestedPet: Number(sel.evolvePet || 0), pi: 0, predRace: 0, predName: '', predLevel: 0, predBag: '',
-      move: null, payload: null, response: null, errors: [], after: null
+      move: null, payload: null, response: null, writeStatus: null,
+      errors: [], warnings: [], after: null
     };
     let owned2 = null;
     try {
@@ -1910,12 +1916,9 @@ ACTIVITY_JS_TEMPLATE = r"""
       evo.response = resp;
       const writeStatus = classifyWriteResp(resp);
       const wroteOk = writeStatus.ok;
-      if (!wroteOk) {
-        evo.ambiguousWrite = writeStatus.ambiguous;
-        evo.errors.push(writeStatus.ambiguous
-          ? '1022_1 写入结果不确定（' + writeStatus.error + '）'
-          : '1022_1 写入失败: ' + writeStatus.error);
-      } else {
+      evo.writeStatus = writeStatus;
+      evo.ambiguousWrite = writeStatus.ambiguous;
+      if (wroteOk) {
         await sleep(Math.max(400, throttleMs));
       }
       try {
@@ -1923,19 +1926,38 @@ ACTIVITY_JS_TEMPLATE = r"""
       } catch (re) {
         evo.errors.push('写后读取背包/仓库失败: ' + ((re && re.message) || String(re)));
       }
+      let verifiedByReadback = false;
       if (owned2) {
         const targetRows = (owned2.pets || []).filter((p) => Number(p.raceId) === Number(ctx.raceId));
         const predRows = (owned2.pets || []).filter((p) => Number(p.raceId) === Number(pred.raceId));
         const piRow = (owned2.pets || []).filter((p) => Number(p.id) === Number(pred.id))[0] || null;
-        if (wroteOk) {
-          if (!targetRows.length) evo.errors.push('回读背包与仓库均未找到目标精灵 raceId=' + ctx.raceId);
-          const piBecameTarget = !!(piRow && Number(piRow.raceId) === Number(ctx.raceId));
-          if (!piBecameTarget && predRows.length >= predBefore) {
-            evo.errors.push('前置精灵数量未减少：before=' + predBefore + ' after=' + predRows.length);
-          }
-          if (piRow && ctx.prereq.indexOf(Number(piRow.raceId)) >= 0) {
-            evo.errors.push('前置实例未消耗 pet=' + pred.id);
-          }
+        const piBecameTarget = !!(piRow && Number(piRow.raceId) === Number(ctx.raceId));
+        const readbackErrors = [];
+        if (!targetRows.length) readbackErrors.push('回读背包与仓库均未找到目标精灵 raceId=' + ctx.raceId);
+        if (!piBecameTarget && predRows.length >= predBefore) {
+          readbackErrors.push('前置精灵数量未减少：before=' + predBefore + ' after=' + predRows.length);
+        }
+        if (piRow && ctx.prereq.indexOf(Number(piRow.raceId)) >= 0) {
+          readbackErrors.push('前置实例未消耗 pet=' + pred.id);
+        }
+        if (!wroteOk && writeStatus.ambiguous && readbackErrors.length === 0) {
+          verifiedByReadback = true;
+        }
+        if (wroteOk || verifiedByReadback) {
+          evo.errors.push.apply(evo.errors, readbackErrors);
+        }
+        if (verifiedByReadback) {
+          evo.verifiedByReadback = true;
+          const msg = '写响应不确定（' + writeStatus.error
+            + '），但写后背包/仓库回读已证明进化完成，已按回读确认成功';
+          evo.warnings.push(msg);
+          if (out.warnings && out.warnings.indexOf(msg) < 0) out.warnings.push(msg);
+          out.ambiguousConfirmedWrite = Number(out.ambiguousConfirmedWrite || 0) + 1;
+        } else if (!wroteOk) {
+          evo.errors.push(writeStatus.ambiguous
+            ? '1022_1 写入结果不确定（' + writeStatus.error + '）'
+            : '1022_1 写入失败: ' + writeStatus.error);
+          if (writeStatus.ambiguous) evo.errors.push.apply(evo.errors, readbackErrors);
         }
         evo.after = {
           targetOwned: targetRows.length > 0, targetCount: targetRows.length,
@@ -1943,8 +1965,12 @@ ACTIVITY_JS_TEMPLATE = r"""
           ownedRaceCount: owned2.ids.size
         };
         evo._owned = owned2;
+      } else if (!wroteOk) {
+        evo.errors.push(writeStatus.ambiguous
+          ? '1022_1 写入结果不确定（' + writeStatus.error + '）'
+          : '1022_1 写入失败: ' + writeStatus.error);
       }
-      evo.verified = wroteOk && !!owned2 && evo.errors.length === 0;
+      evo.verified = (wroteOk || verifiedByReadback) && !!owned2 && evo.errors.length === 0;
       evo.ok = evo.verified;
     } catch (e) {
       evo.errors.push((e && e.message) || String(e));
@@ -2103,6 +2129,8 @@ ACTIVITY_JS_TEMPLATE = r"""
               const ownedFinal = evoRaw._owned;
               delete evoRaw._owned;
               res.evolution = evoRaw;
+              res.verifiedByReadback = !!evoRaw.verifiedByReadback;
+              res.warnings = (evoRaw.warnings || []).slice();
               if (ownedFinal) {
                 res.after = {
                   ownedRaceCount: ownedFinal.ids.size, packCount: ownedFinal.packCount, vipCount: ownedFinal.vipCount,
@@ -2131,9 +2159,10 @@ ACTIVITY_JS_TEMPLATE = r"""
             } catch (e) {
               const msg = (e && e.message) || String(e);
               res.evolution = {
-                ok: false, verified: false, ambiguousWrite: false, ri: petPoolCtx.raceId,
-                evi: Number(sel.evolveEvi || 0), requestedPet: Number(sel.evolvePet || 0),
-                pi: 0, move: null, payload: null, response: null, error: msg, errors: [msg]
+                ok: false, verified: false, ambiguousWrite: false, verifiedByReadback: false,
+                ri: petPoolCtx.raceId, evi: Number(sel.evolveEvi || 0),
+                requestedPet: Number(sel.evolvePet || 0), pi: 0, move: null, payload: null,
+                response: null, error: msg, errors: [msg], warnings: []
               };
               res.evolutionPending = true;
               res.verified = false;
@@ -2894,7 +2923,8 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         cfg["rebackSkinSelect"] = reback_skin_select
     if reback_skin_progress_select:
         cfg["rebackSkinProgressSelect"] = reback_skin_progress_select
-    return ACTIVITY_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+    js = ACTIVITY_JS_TEMPLATE.replace("__WRITE_RESP_CLASSIFIER__", WRITE_UTILS.WRITE_RESP_CLASSIFIER_JS)
+    return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
 DEFAULT_OWNED_PATH = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
@@ -3057,6 +3087,9 @@ def summarize(val: dict) -> dict:
         "writeAttempted": _nonneg_int(val.get("writeAttempted")),
         "writeOk": _nonneg_int(val.get("writeOk")),
         "ambiguousWrite": _nonneg_int(val.get("ambiguousWrite")),
+        "ambiguousConfirmedWrite": _nonneg_int(val.get("ambiguousConfirmedWrite")),
+        "ambiguousPendingWrite": max(0, _nonneg_int(val.get("ambiguousWrite"))
+                                     - _nonneg_int(val.get("ambiguousConfirmedWrite"))),
     }
     for name, act in acts.items():
         item: dict = {"ok": act.get("ok"), "failed": act.get("failed")}
@@ -3235,6 +3268,8 @@ def summarize(val: dict) -> dict:
                     "verified": sel.get("verified"), "error": sel.get("error"),
                     "evolutionRequired": sel.get("evolutionRequired"),
                     "evolutionPending": sel.get("evolutionPending"),
+                    "verifiedByReadback": bool(sel.get("verifiedByReadback")),
+                    "warnings": sel.get("warnings") or [],
                     "nextAction": sel.get("nextAction"),
                     "evolution": sel.get("evolution"),
                     "before": sel.get("before"), "after": sel.get("after"),
@@ -3326,14 +3361,17 @@ def summarize(val: dict) -> dict:
         if msg not in warnings:
             warnings.append(msg)
         needs_action.append({"activity": "owned-refresh", "type": "refreshFailed", "detail": msg})
-    ambiguous = summary["ambiguousWrite"]
-    if ambiguous > 0:
-        msg = f"写响应不确定：{ambiguous} 个写请求未确认回包，请先只读复核领取/进化结果"
+    confirmed_ambiguous = summary["ambiguousConfirmedWrite"]
+    pending_ambiguous = summary["ambiguousPendingWrite"]
+    if confirmed_ambiguous > 0 and not any("回读确认" in str(w) for w in warnings):
+        warnings.append(f"写响应不确定：{confirmed_ambiguous} 个写请求已通过回读确认成功")
+    if pending_ambiguous > 0:
+        msg = f"写响应不确定：{pending_ambiguous} 个写请求未确认回包，请先只读复核领取/进化结果"
         if msg not in warnings:
             warnings.append(msg)
         needs_action.append({
             "activity": "activity-write", "type": "verify",
-            "count": ambiguous, "detail": msg,
+            "count": pending_ambiguous, "detail": msg,
         })
     summary["cacheStale"] = cache_stale
     summary["warnings"] = warnings
@@ -3911,10 +3949,7 @@ def main(argv: list[str] | None = None) -> int:
     val["activitiesRequested"] = activities
     attach_fiveday_details(val)
     annotate_reback_exchange(val, args.owned_out or DEFAULT_OWNED_PATH)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(val, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
     summary = summarize(val)
     summary["out"] = out_path
     summary["elapsedSec"] = val.get("elapsedSec")

@@ -24,12 +24,12 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
 import shutil
 import sqlite3
-import stat
 import tempfile
 import time
 import urllib.error
@@ -55,6 +55,17 @@ UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.1
 LOGIN_CALLBACK_ATTEMPTS = 3
 LOGIN_CALLBACK_RETRY_DELAY = 0.5
 LOGIN_CALLBACK_RETRYABLE_HTTP = frozenset({429, 500, 502, 503, 504})
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_scan", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 
 SCAN_JS = r"""
 (async () => {
@@ -321,38 +332,7 @@ def _history_urls(path: str) -> list[str]:
             os.remove(tmp)
 
 
-def atomic_write_text(path: str, content: str, mode: int | None = None) -> None:
-    """同目录临时文件 + flush/fsync + os.replace 原子写入；失败清理临时文件并保留旧文件。"""
-    target = os.path.abspath(path)
-    directory = os.path.dirname(target) or "."
-    os.makedirs(directory, exist_ok=True)
-    if mode is None:
-        try:
-            mode = stat.S_IMODE(os.stat(target).st_mode)
-        except OSError:
-            mode = 0o644
-    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(target) + ".", suffix=".tmp", dir=directory)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-    try:
-        dfd = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
-    except OSError:
-        pass
+atomic_write_text = WRITE_UTILS.atomic_write_text
 
 
 def bind_from_history(history_path: str | None = None) -> dict:

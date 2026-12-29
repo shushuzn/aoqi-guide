@@ -43,6 +43,10 @@ def load_module(name: str, filename: str):
     return mod
 
 
+
+WRITE_UTILS = load_module("aoqi_write_utils_for_pet_evo", "aoqi-write-utils.py")
+
+
 def load_evo_config(path: str) -> dict[str, Any]:
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
@@ -85,7 +89,8 @@ APPLY_JS_TEMPLATE = r"""(async () => {
   const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
   const waitMs = Math.max(1000, Number(cfg.waitMs) || 8000);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const out = {ok: false, move: null, response: null, after: null, errors: []};
+  const out = {ok: false, move: null, response: null, writeResponseClass: null,
+               writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, after: null, errors: []};
   if (!A || !SC || !pd || !ws || PK_PET !== 0) {
     out.errors.push('服务或常量未就绪: PK_PET=' + PK_PET);
     return out;
@@ -97,15 +102,9 @@ APPLY_JS_TEMPLATE = r"""(async () => {
     level: Number((p && p.level) || 0),
     bag: bag,
   });
-  const respOk = (r) => !!r && !r.__timeout && !r.__error && r.$ === undefined && Number(r.r) === 1;
-  const respErr = (r) => {
-    if (!r) return 'empty response';
-    if (r.__timeout) return 'timeout';
-    if (r.__error) return String(r.__error);
-    if (r.$ !== undefined) return 'server $=' + String(r.$);
-    if (r.r !== undefined && r.r !== null && Number(r.r) !== 1) return 'server r=' + String(r.r);
-    return 'unknown';
-  };
+__WRITE_RESP_CLASSIFIER__
+  const respOk = (r) => classifyWriteResp(r, true).ok;
+  const respErr = (r) => classifyWriteResp(r, true).error || 'unknown';
   const xt = (cmd, payload) => new Promise((resolve) => {
     const sock = A.SocketClient.instance;
     let done = false;
@@ -157,9 +156,14 @@ APPLY_JS_TEMPLATE = r"""(async () => {
     try {
       if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
       const payload = {ci: A.ActUtil.getNewChangeSetId(), pi: Number(cfg.pi), ri: Number(cfg.ri), evi: Number(cfg.evi), ch: __CH__};
+      out.writeAttempted += 1;
       const resp = await xt('1022_1', payload);
       out.response = resp;
-      if (!respOk(resp)) out.errors.push('1022_1 写入失败: ' + respErr(resp));
+      const wc = classifyWriteResp(resp, true);
+      out.writeResponseClass = wc;
+      if (wc.ok) out.writeOk += 1;
+      else if (wc.ambiguous) out.ambiguousWrite += 1;
+      if (!wc.ok) out.errors.push('1022_1 写入失败: ' + respErr(resp));
     } catch (e) { out.errors.push('构造/发送 1022_1 失败: ' + ((e && e.message) || String(e))); }
   }
   try {
@@ -184,7 +188,8 @@ def build_apply_js(plan: dict[str, Any], wait_ms: int = 10000) -> str:
         "needsMoveToBag": bool(plan.get("needsMoveToBag")),
         "waitMs": max(1000, int(wait_ms)),
     }
-    template = APPLY_JS_TEMPLATE.replace("__CH__", str(ch))
+    template = APPLY_JS_TEMPLATE.replace("__WRITE_RESP_CLASSIFIER__", WRITE_UTILS.WRITE_RESP_CLASSIFIER_JS)
+    template = template.replace("__CH__", str(ch))
     return template.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -425,19 +430,11 @@ def add_owned_refresh_warning(result: dict[str, Any], info: Any) -> dict[str, An
 
 
 def result_exit_code(result: dict[str, Any], strict_refresh: bool = False) -> int:
-    if not result.get("ok"):
-        return 2
-    if strict_refresh and result.get("cacheStale"):
-        return 3
-    return 0
+    return WRITE_UTILS.result_exit_code(bool(result.get("ok")), bool(result.get("cacheStale")), bool(strict_refresh))
 
 
 def write_json(path: str, data: dict[str, Any]) -> None:
-    p = os.path.abspath(path)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(path, data, indent=1)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -478,6 +475,8 @@ def main(argv: list[str] | None = None) -> int:
         "ok": False, "op": "evolve", "command": CMD_EVO, "applied": False,
         "targetRace": args.ri, "targetName": entry.get("name"), "plan": None,
         "ownedRefresh": None, "ownedRefreshAfter": None, "writeResponse": None, "after": None, "verify": None,
+        "writeAttempted": 0, "writeOk": 0, "ambiguousWrite": 0,
+        "verifiedByReadback": False, "ambiguousConfirmedByReadback": False,
         "errors": [], "warnings": [], "cacheStale": False, "schema": "aoqi-pet-evo/1",
     }
     client = api.AQLibClient(
@@ -554,26 +553,54 @@ def main(argv: list[str] | None = None) -> int:
                 result["after"] = {"pets": after_pets}
                 result["stateAfter"] = evaluate_evolve_state(entry, after_pets, args.ri, plan["pi"])
                 resp = result["writeResponse"].get("response") if isinstance(result["writeResponse"], dict) else None
-                resp_r = None
-                try:
-                    resp_r = int((resp or {}).get("r")) if isinstance(resp, dict) and (resp or {}).get("r") is not None else None
-                except Exception:
-                    resp_r = None
-                resp_has_dollar = isinstance(resp, dict) and "$" in resp
-                consumed_ok = bool(isinstance(ar, dict) and ar.get("ok") and resp_r == 1
-                                   and not resp_has_dollar
-                                   and not result["writeResponse"].get("errors"))
+                resp_class = WRITE_UTILS.classify_write_resp(resp, require_r=True)
+                if isinstance(ar, dict) and "writeAttempted" in ar:
+                    write_attempted = int(ar.get("writeAttempted") or 0)
+                    write_ok = int(ar.get("writeOk") or 0)
+                    ambiguous_write = int(ar.get("ambiguousWrite") or 0)
+                else:
+                    write_attempted = 1 if resp is not None else 0
+                    write_ok = 1 if (resp is not None and resp_class["ok"]) else 0
+                    ambiguous_write = 1 if (resp is not None and resp_class["ambiguous"]) else 0
+                result["writeAttempted"] = write_attempted
+                result["writeOk"] = write_ok
+                result["ambiguousWrite"] = ambiguous_write
+                write_resp = result["writeResponse"]
+                write_resp["class"] = resp_class
+                write_resp["writeAttempted"] = write_attempted
+                write_resp["writeOk"] = write_ok
+                write_resp["ambiguousWrite"] = ambiguous_write
+                js_errors = list(write_resp.get("errors") or [])
+                other_errors = [
+                    e for e in js_errors
+                    if not str(e).startswith("1022_1 写入失败: ") and not str(e).startswith("构造/发送 1022_1 失败: ")
+                ]
                 verified, v_errors = verify_after(plan, ar if isinstance(ar, dict) else {}, after_pets)
-                result["verify"] = {"verified": verified and consumed_ok, "errors": v_errors}
+                response_ok = bool(resp_class["ok"])
+                readback_confirmed = bool(resp_class["ambiguous"] and ambiguous_write > 0 and verified and not other_errors)
+                consumed_ok = bool(not other_errors and (response_ok or readback_confirmed) and verified)
+                result["verifiedByReadback"] = readback_confirmed
+                result["ambiguousConfirmedByReadback"] = readback_confirmed
+                result["verify"] = {"verified": consumed_ok, "errors": v_errors}
                 result["applied"] = True
+                if readback_confirmed:
+                    msg = ("写响应不确定（" + str(resp_class.get("error") or "unknown")
+                           + "），但写后背包/仓库回读已证明进化完成，已按回读确认成功")
+                    if msg not in result["warnings"]:
+                        result["warnings"].append(msg)
                 result["ownedRefreshAfter"] = refresh_owned_after_apply(preclaim, after, args.owned_out)
                 add_owned_refresh_warning(result, result["ownedRefreshAfter"])
-                if not consumed_ok:
-                    result["errors"] = list(result["writeResponse"]["errors"] or ["1022_1 响应失败"])
-                elif not verified:
-                    result["errors"] = v_errors
-                else:
+                if consumed_ok:
                     result["ok"] = True
+                else:
+                    errs: list[str] = []
+                    if other_errors:
+                        errs.extend(other_errors)
+                    if not response_ok and not readback_confirmed:
+                        errs.extend(list(js_errors or ["1022_1 响应失败"]))
+                    if not verified:
+                        errs.extend(v_errors)
+                    result["errors"] = errs or ["1022_1 响应失败"]
     except EvoError as e:
         result["errors"] = [str(e)]
     except Exception as e:

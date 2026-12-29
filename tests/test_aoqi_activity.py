@@ -736,6 +736,17 @@ def test_summarize():
     assert amb["needsAction"] == [{
         "activity": "activity-write", "type": "verify", "count": 1, "detail": amb_msg,
     }]
+    # 已由回读确认的不确定写不再产生 verify 告警/待办
+    conf = mod.summarize({
+        "ok": True, "applied": True, "writeAttempted": 1, "writeOk": 0,
+        "ambiguousWrite": 1, "ambiguousConfirmedWrite": 1,
+        "activities": {}, "ownedRefreshAfter": {"ok": True},
+    })
+    assert conf["ambiguousWrite"] == 1 and conf["ambiguousConfirmedWrite"] == 1
+    assert conf["ambiguousPendingWrite"] == 0
+    assert conf["needsAction"] == [] and conf["hasPendingAction"] is False
+    assert any("回读确认" in w for w in conf["warnings"])
+    assert not any("请先只读复核" in w for w in conf["warnings"])
     # 成功写请求或超时/不确定写回包都触发写后刷新；纯预览/明确拒绝不触发
     assert mod.has_successful_activity_write({"writeOk": 0}) is False
     assert mod.has_successful_activity_write({}) is False
@@ -1567,6 +1578,11 @@ const sock = {
       const ev = state.expect.evolve || {};
       if (state.expect.evolveAmbiguous) {
         resp = { __timeout: true };
+        if (state.expect.evolveAmbiguousApplied) {
+          const ev = state.expect.evolve || {};
+          const pet = (state.pets || []).find((p) => p.id === ev.pi);
+          if (pet) pet.raceId = ev.ri;
+        }
       } else if (state.expect.evolveDollar) {
         resp = { r: 1, $: -1 };
       } else {
@@ -1945,6 +1961,38 @@ def test_qjfk_petopen_evolve_js_mock_flow():
         assert asum["ambiguousWrite"] == 1 and asum["hasPendingAction"] is True
         assert any(a.get("activity") == "activity-write" and a.get("type") == "verify" for a in asum["needsAction"])
         assert any("写响应不确定" in w for w in asum["warnings"])
+    # 1022_1 超时但写后背包/仓库回读已证明进化成功：按回读确认成功，不再生成 verify 待办
+    state_ok = _qjfk_petpool_mock_state(
+        4, [
+            {"raceId": 5264, "id": 11, "name": "[神运]造灵王者·以撒", "level": 1, "bag": "pack"},
+            {"raceId": 5264, "id": 12, "name": "[神运]造灵王者·以撒", "level": 120, "bag": "vip"},
+        ],
+        104, 6,
+    )
+    state_ok["expect"]["evolve"] = {"pi": 12, "ri": 7006, "evi": 769, "ch": 1}
+    state_ok["expect"]["evolveAmbiguous"] = True
+    state_ok["expect"]["evolveAmbiguousApplied"] = True
+    rok = _run_qjfk_material_js_with_mock(js, state_ok)
+    outok = rok["out"]
+    actok = outok["activities"]["qjfk"]
+    selok = actok["select"]
+    assert outok["ok"] is True and actok["ok"] is True and actok["claimed"] == [4], outok
+    assert outok["writeAttempted"] == 2 and outok["writeOk"] == 1, outok
+    assert outok["ambiguousWrite"] == 1 and outok["ambiguousConfirmedWrite"] == 1, outok
+    assert selok["ok"] is True and selok["verified"] is True and selok["evolutionPending"] is False
+    assert selok["verifiedByReadback"] is True and selok["nextAction"] is None
+    evo_ok = selok["evolution"]
+    assert evo_ok["ok"] is True and evo_ok["verifiedByReadback"] is True
+    assert evo_ok["ambiguousWrite"] is True and evo_ok["errors"] == []
+    assert evo_ok["warnings"] and "回读确认成功" in evo_ok["warnings"][0]
+    assert any("回读确认成功" in w for w in outok["warnings"])
+    sumok = mod.summarize(outok)
+    assert sumok["ok"] is True
+    assert sumok["ambiguousWrite"] == 1 and sumok["ambiguousConfirmedWrite"] == 1
+    assert sumok["ambiguousPendingWrite"] == 0
+    assert sumok["hasPendingAction"] is False and sumok["needsAction"] == []
+    assert any("回读确认成功" in w for w in sumok["warnings"])
+    assert not any("请先只读复核" in w for w in sumok["warnings"])
     print("  ok  年费团队送豪礼 PetOpen 领取后同会话进化、失败保留领取状态与汇总（Node mock）")
 
 

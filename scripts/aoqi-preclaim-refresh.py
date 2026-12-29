@@ -14,13 +14,22 @@ import datetime as dt
 import importlib.util
 import json
 import os
-import stat
-import tempfile
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OWNED_FILE = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
+
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_preclaim_refresh", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
 
 OWNED_READ_JS_TEMPLATE = r"""
 (async () => {
@@ -140,38 +149,7 @@ def _read_old_data(path: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def atomic_write_text(path: str, content: str, mode: int | None = None) -> None:
-    """同目录临时文件 + flush/fsync + os.replace 原子写入；失败清理临时文件并保留旧文件。"""
-    target = os.path.abspath(path)
-    directory = os.path.dirname(target) or "."
-    os.makedirs(directory, exist_ok=True)
-    if mode is None:
-        try:
-            mode = stat.S_IMODE(os.stat(target).st_mode)
-        except OSError:
-            mode = 0o644
-    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(target) + ".", suffix=".tmp", dir=directory)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-    try:
-        dfd = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
-    except OSError:
-        pass
+atomic_write_text = WRITE_UTILS.atomic_write_text
 
 
 def _read_old_names(path: str) -> tuple[set[str], str | None]:

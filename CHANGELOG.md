@@ -5,6 +5,15 @@
 ## [Unreleased]
 
 ### 账号与活动工具链
+- 写闭环与公共写工具收口：新增 `scripts/aoqi-write-utils.py`，集中提供原子文本/JSON 写入、Python/JS 写响应分类口径
+  （JS/Python 均可配置 `requireR` 严格分支）、`refresh_is_stale/attach_refresh_status/result_exit_code` 与 JS 分类器片段；
+  `scripts/aoqi-claim-apply.py`、`aoqi-activity.py`、`aoqi-league-shop.py`、`aoqi-monthly-welfare.py`、`aoqi-reback-exchange-apply.py`、
+  `aoqi-pet-evo.py` 的结果 JSON 改由原子写入，`aoqi-preclaim-refresh.py`、`aoqi-scan.py` 的原子写函数迁移到公共模块。
+  `scripts/aoqi-pet-evo.py` 改用共享写响应分类器并补充 `writeAttempted/writeOk/ambiguousWrite` 计数，`1022_1` 超时/不确定写
+  在写后背包/仓库回读证明进化完成时按 `verifiedByReadback/ambiguousConfirmedByReadback` 确认成功并告警；回读未证明时保持失败。
+  `scripts/aoqi-claim-apply.py` 在 `uncertainConfirmedByReadback=true` 时 summary `errors` 不再拼接已确认的写错误，原始写错误保留在 `applyErrors`。
+  `scripts/aoqi-activity.py` 的 `qjfkEvolvePetOpen` 对超时/不确定写使用写后 `owned2` 快照判定 `verifiedByReadback`，回读证明目标已进化且前置已消耗时
+  按成功处理、`nextAction=null`，并新增 `ambiguousConfirmedWrite/ambiguousPendingWrite` 计数供 `summarize` 仅对未确认写生成 `verify` 告警与待办。
 - 写回包分类与只读复核闭环补强：`scripts/aoqi-claim-apply.py` 统一 `classifyWriteResp` 分类，写响应统计 `writeAttempted/writeOk/ambiguousWrite`，
   不确定写回包由回读判定成功（`verifiedByReadback/uncertainConfirmedByReadback`）并输出 `writeUncertain` 警告；`scripts/aoqi-league-shop.py`、
   `scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-reback-exchange-apply.py` 同步统一 `$`/超时/空回包分类，修复不确定写先写入 `errors`

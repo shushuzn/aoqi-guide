@@ -24,6 +24,17 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-league-shop.json")
 DEFAULT_CONFIG = os.path.join(HERE, "data", "league-shop.json")
 GUARD = os.path.join(HERE, "aoqi-op-guard.py")
 
+
+def _load_write_utils():
+    path = os.path.join(HERE, "aoqi-write-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_league_shop", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+WRITE_UTILS = _load_write_utils()
+
 SHOP_ID = 6
 ACT_ID = 1792
 SHOP_READ_CMD = "1008_20260313_es_0"
@@ -569,7 +580,8 @@ def build_buy_js(row: dict[str, Any], items: dict[int, dict[str, Any]], wait_ms:
         })
     elif kind == "BatchMaterial":
         cfg["grant"] = item.get("grant")
-    return BUY_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+    js = BUY_JS_TEMPLATE.replace("__WRITE_RESP_CLASSIFIER__", WRITE_UTILS.WRITE_RESP_CLASSIFIER_JS)
+    return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
 def guard_check(task_path: str) -> None:
@@ -855,15 +867,7 @@ BUY_JS_TEMPLATE = r"""
       resolve({__error: (e && e.message) || String(e), cmd: cmd});
     }
   });
-  function classifyWriteResp(r) {
-    if (!r) return {ok: false, definiteFail: false, ambiguous: true, error: 'empty response'};
-    if (r.__timeout) return {ok: false, definiteFail: false, ambiguous: true, error: 'timeout'};
-    if (r.__error) return {ok: false, definiteFail: false, ambiguous: true, error: String(r.__error)};
-    if (r.$ !== undefined) return {ok: false, definiteFail: false, ambiguous: true, error: 'server $=' + String(r.$)};
-    if (r.r === undefined || r.r === null) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
-    if (Number(r.r) === 1) return {ok: true, definiteFail: false, ambiguous: false, error: ''};
-    return {ok: false, definiteFail: true, ambiguous: false, error: 'server r=' + String(r.r)};
-  }
+__WRITE_RESP_CLASSIFIER__
   const respOk = (r) => classifyWriteResp(r).ok;
   const shopOf = (raw) => (raw && raw.si6) || {};
   const stateOf = (raw) => {
@@ -1139,34 +1143,9 @@ BUY_JS_TEMPLATE = r"""
 """
 
 
-def refresh_is_stale(info: Any) -> bool:
-    return not (isinstance(info, dict) and info.get("ok") is True)
-
-
-def attach_refresh_status(result: dict[str, Any], wrote: bool, strict_refresh: bool = False) -> dict[str, Any]:
-    """把写后拥有缓存刷新结果转成可汇总的 cacheStale/warnings/strictRefresh。"""
-    info = result.get("ownedRefreshAfter")
-    cache_stale = bool(wrote and refresh_is_stale(info))
-    warnings = []
-    if cache_stale:
-        detail = info.get("error") if isinstance(info, dict) else "缺少写后拥有缓存刷新记录"
-        warnings.append("写后拥有缓存刷新失败：" + str(detail or "未知错误"))
-    result["cacheStale"] = cache_stale
-    result["warnings"] = warnings
-    return {
-        "ownedRefreshAfter": info,
-        "cacheStale": cache_stale,
-        "warnings": warnings,
-        "strictRefresh": bool(strict_refresh),
-    }
-
-
-def result_exit_code(ok: bool, cache_stale: bool, strict_refresh: bool = False) -> int:
-    if not ok:
-        return 2
-    if strict_refresh and cache_stale:
-        return 3
-    return 0
+refresh_is_stale = WRITE_UTILS.refresh_is_stale
+attach_refresh_status = WRITE_UTILS.attach_refresh_status
+result_exit_code = WRITE_UTILS.result_exit_code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1342,10 +1321,7 @@ def main(argv: list[str] | None = None) -> int:
         result["warnings"].append(msg)
         refresh_fields["warnings"] = result["warnings"]
     result["elapsedSec"] = round(time.time() - started, 1)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(result, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
     summary = {
         "ok": final_status, "applied": bool(args.apply), "out": out_path,
         "currencyBefore": plan.get("currencyBefore"),

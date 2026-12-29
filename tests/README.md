@@ -59,6 +59,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_pet_move.py` | 仓库取回背包、满包阻断与写后回读 |
 | `tests/test_aoqi_pet_organize.py` | 按时代整理背包/仓库 |
 | `tests/test_aoqi_preclaim_refresh.py` | 领取前拥有精灵刷新与缓存保留 |
+| `tests/test_aoqi_write_utils.py` | 账号写操作公共工具：原子文本/JSON 写入、Python/JS 写响应分类口径、刷新状态与严格退出码 |
 | `tests/test_aoqi_reback_exchange_apply.py` | 回归兑换+进化写包装与门禁 |
 | `tests/test_aoqi_reback_exchange_plan.py` | 回归兑换只读可行组合规划 |
 | `tests/test_aoqi_refresh.py` | 按需刷新缓存域与新鲜度判断 |

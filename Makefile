@@ -51,6 +51,7 @@ test:
 		tests/test_aoqi_petskin.py \
 		tests/test_aoqi_claim_apply.py \
 		tests/test_aoqi_preclaim_refresh.py \
+		tests/test_aoqi_write_utils.py \
 		tests/test_aoqi_refresh.py \
 		tests/test_aoqi_activity.py \
 		tests/test_aoqi_activity_config.py \

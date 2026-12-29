@@ -389,6 +389,8 @@ def test_uncertain_claim_apply_exit_and_summary():
         assert summary["ok"] is True and summary["ambiguousWrite"] == 1
         assert summary["writeAttempted"] == 1 and summary["writeUncertain"] is True
         assert summary["uncertainConfirmedByReadback"] is True
+        assert summary["errors"] == []
+        assert summary["applyErrors"] == ["apply stopped: timeout"]
     finally:
         mod.load_api_module = old_api
         mod.load_refresh_module = old_refresh

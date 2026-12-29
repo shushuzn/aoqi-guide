@@ -81,10 +81,12 @@ def test_build_apply_js():
     assert "1022_1" in js and "sendPet2Package" in js and "PACK_SEQUENCE_UPDATE" in js
     assert '"pi":27' in js and '"ri":6547' in js and '"evi":701' in js
     assert '"waitMs":5000' in js and "ch: 1" in js
-    # 带服务端错误字段 $ 的回包即使 r=1 也不能算成功
-    assert "r.$ === undefined" in js
+    # 统一使用共享写响应分类器：$ 字段/超时/缺失 r 均判为不确定，r=-1 判为明确失败
+    assert "classifyWriteResp(r, true)" in js and "r.$ !== undefined" in js and "requireR" in js
+    assert "writeAttempted" in js and "ambiguousWrite" in js
     src = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
-    assert "resp_has_dollar" in src
+    assert "classify_write_resp(resp, require_r=True)" in src
+    assert "verifiedByReadback" in src and "ambiguousConfirmedByReadback" in src
 
 
 def test_verify_after_same_instance_and_new_instance():
@@ -184,6 +186,102 @@ def test_refresh_owned_after_apply_snapshot():
     assert mod.result_exit_code({"ok": False, "cacheStale": True}, True) == 2
     assert mod.result_exit_code({"ok": True, "cacheStale": False}, True) == 0
     print("  ok  进化写后拥有缓存自动刷新、失败警告与严格退出码")
+
+
+def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
+    import contextlib
+    import io
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    out = os.path.join(td, "out.json")
+    owned = os.path.join(td, "aoqi-owned.json")
+    real_loader = mod.load_module
+    before = [{"id": 27, "raceId": 5257, "name": "[神运]神愿千金·金玉", "level": 8, "bag": "vip"}]
+    state = {
+        "after": {"pack": [{"id": 27, "raceId": 6547, "name": "[灵初]千金铸运·金玉", "level": 8, "bag": "pack"}], "warehouse": []},
+        "resp": {"__timeout": True},
+        "errors": ["1022_1 写入失败: timeout"],
+        "writeAttempted": 1, "writeOk": 0, "ambiguousWrite": 1,
+    }
+
+    class FakeClient:
+        def __init__(self, cdp=None, headless=False, chromium=None, startup_timeout=60, settle_sec=0):
+            pass
+
+        def connect(self):
+            return None
+
+        def close(self):
+            return None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def eval(self, js):
+            if "等待服务就绪超时" in js:
+                return {"ok": True, "packCount": 1}
+            if "1022_1" in js:
+                return {
+                    "ok": False, "move": {"ok": True}, "response": state["resp"],
+                    "writeResponseClass": mod.WRITE_UTILS.classify_write_resp(state["resp"], require_r=True),
+                    "writeAttempted": state["writeAttempted"], "writeOk": state["writeOk"],
+                    "ambiguousWrite": state["ambiguousWrite"], "after": state["after"],
+                    "errors": list(state["errors"]),
+                }
+            return {"ok": True, "errors": [], "pets": json.loads(json.dumps(before))}
+
+    class FakeAPI:
+        AQLibClient = FakeClient
+
+    def fake_loader(name, filename):
+        if filename == "aoqi-api.py":
+            return FakeAPI
+        return real_loader(name, filename)
+
+    mod.load_module = fake_loader
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--apply",
+                           "--user-said", "测试", "--owned-out", owned, "--out", out])
+        assert rc == 0
+        saved = json.load(open(out, encoding="utf-8"))
+        assert saved["ok"] is True and saved["applied"] is True, saved
+        assert saved["writeAttempted"] == 1 and saved["writeOk"] == 0 and saved["ambiguousWrite"] == 1
+        assert saved["verifiedByReadback"] is True and saved["ambiguousConfirmedByReadback"] is True
+        assert saved["verify"]["verified"] is True and saved["errors"] == []
+        assert any("回读确认成功" in w for w in saved["warnings"]), saved["warnings"]
+        assert saved["writeResponse"]["class"]["ambiguous"] is True
+
+        # 超时但回读快照未证明进化成功：保持失败并要求只读复核
+        state["after"] = {"pack": [{"id": 27, "raceId": 5257, "name": "[神运]神愿千金·金玉", "level": 8, "bag": "pack"}], "warehouse": []}
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc2 = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--apply",
+                            "--user-said", "测试", "--owned-out", owned, "--out", out])
+        assert rc2 == 2
+        saved2 = json.load(open(out, encoding="utf-8"))
+        assert saved2["ok"] is False and saved2["verifiedByReadback"] is False
+        assert saved2["ambiguousWrite"] == 1 and saved2["ambiguousConfirmedByReadback"] is False
+        assert any("timeout" in e for e in saved2["errors"]) and any("目标精灵" in e for e in saved2["errors"])
+
+        # 明确失败（r=-1）即使快照已出现目标也不按"不确定写"回读确认
+        state["resp"] = {"r": -1}
+        state["errors"] = ["1022_1 写入失败: server r=-1"]
+        state["writeOk"] = 0
+        state["ambiguousWrite"] = 0
+        state["after"] = {"pack": [{"id": 27, "raceId": 6547, "name": "[灵初]千金铸运·金玉", "level": 8, "bag": "pack"}], "warehouse": []}
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc3 = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--apply",
+                            "--user-said", "测试", "--owned-out", owned, "--out", out])
+        assert rc3 == 2
+        saved3 = json.load(open(out, encoding="utf-8"))
+        assert saved3["ok"] is False and saved3["verifiedByReadback"] is False
+        assert any("server r=-1" in e for e in saved3["errors"])
+    finally:
+        mod.load_module = real_loader
+    print("  ok  pet-evo 超时不确定写回读确认成功、未确认失败与明确失败不误判")
 
 
 def test_evaluate_evolve_state_verdicts():
@@ -291,6 +389,7 @@ def main():
     test_verify_after_same_instance_and_new_instance()
     test_direct_new_gain_plan_and_js()
     test_refresh_owned_after_apply_snapshot()
+    test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure()
     test_evaluate_evolve_state_verdicts()
     test_readonly_recheck_reports_already_evolved()
     test_cli_requires_user_said_with_apply()
