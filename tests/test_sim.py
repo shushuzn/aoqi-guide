@@ -505,6 +505,18 @@ def main() -> int:
     check("op=transform 持续 1 次出手后还原原形态",
           enemy_u.name == "[灵初]奥秘栖心·小亚咪" and enemy_u.spec is not rules["spirits"]["713"],
           f"name={enemy_u.name} model_sid={enemy_u.spec.get('_model_sid')}")
+    # 变身期间原形态的自入场被动增减伤暂挂，恢复原形态时还原（317791 变身为小天）
+    bmod = Battle(rules, {}, [(0, "317791")], [(0, "321472")])
+    u_mod = bmod.by_side["A"][0]
+    bmod._fire_battle_start()
+    mod_before = any(k == "taken" and abs(v + 0.6) < 1e-9 for k, v, _ in u_mod.mods)
+    bmod._do_op({"op": "transform", "who": "self", "sid": "713"}, u_mod, {}, "test")
+    mod_during = any(k == "taken" and abs(v + 0.6) < 1e-9 for k, v, _ in u_mod.mods)
+    bmod._expire_transform(u_mod)
+    mod_after = any(k == "taken" and abs(v + 0.6) < 1e-9 for k, v, _ in u_mod.mods)
+    check("op=transform 暂挂原形态入场被动增减伤并在还原时恢复",
+          mod_before and not mod_during and mod_after,
+          f"before={mod_before} during={mod_during} after={mod_after} mods={u_mod.mods}")
     # 抵抗之力 264 点令星绛变身无效并消耗 264
     btr_res = Battle(rules, {}, [(0, "322485")], [(0, "321472")], max_rounds=1)
     enemy_res = btr_res.by_side["B"][0]

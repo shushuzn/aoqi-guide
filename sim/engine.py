@@ -1309,6 +1309,21 @@ class Battle:
                     t.st[k] = old * float(v)
                     if k == "life":
                         t.hp = t.hp * float(v) if t.hp > 0 else t.st[k]
+        elif kind == "stat_mul_ally_named":
+            # 按己方存活友军（不含自身）中名称匹配的只数计算乘区：1 + per * count。
+            names = op.get("names") or []
+            names = [names] if isinstance(names, str) else list(names)
+            per = op.get("per") or {}
+            cnt = sum(1 for x in self.by_side[unit.side]
+                      if x.alive and x.uid != unit.uid
+                      and any(w in x.name for w in names))
+            for t in targets:
+                for k, v in per.items():
+                    factor = 1.0 + float(v) * cnt
+                    old = t.st[k]
+                    t.st[k] = old * factor
+                    if k == "life":
+                        t.hp = t.hp * factor if t.hp > 0 else t.st[k]
         elif kind == "hunt_accumulate":
             if not (ctx.get("attacker") and ctx["attacker"].flags.get("精英", 0) > 0):
                 return
@@ -1644,8 +1659,25 @@ class Battle:
                     self._log(f"R{self.round} {t.name}[{t.side}] 消耗 {cost} 点[{flag}]令变身无效")
                     continue
                 if "_transform" not in t.used:
+                    removed_mods = []
+                    for tr in t.spec.get("triggers") or []:
+                        if tr.get("on") != "battle_start":
+                            continue
+                        for top in tr.get("do") or []:
+                            kind = top.get("op")
+                            if kind not in ("mod_dealt", "mod_taken"):
+                                continue
+                            if top.get("who", "self") != "self":
+                                continue
+                            mkind = "dealt" if kind == "mod_dealt" else "taken"
+                            mval = float(top.get("v", 0.0))
+                            for idx, mod in enumerate(t.mods):
+                                if mod[0] == mkind and abs(mod[1] - mval) < 1e-9:
+                                    removed_mods.append(t.mods.pop(idx))
+                                    break
                     t.used["_transform"] = {
                         "spec": t.spec, "name": t.name, "attr": t.attr,
+                        "removed_mods": removed_mods,
                     }
                 t.spec = spec
                 if spec.get("name"):
@@ -2673,6 +2705,8 @@ class Battle:
         u.spec = snap["spec"]
         u.name = snap["name"]
         u.attr = snap["attr"]
+        for mod in snap.get("removed_mods") or []:
+            u.mods.append(mod)
         self._log(f"R{self.round} {u.name}[{u.side}] 变身结束，恢复原形态")
 
     def _run_links(self, actor: Unit) -> None:
