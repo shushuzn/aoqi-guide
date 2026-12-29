@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
 
 ### 账号与活动工具链
+- 回归兑换商店禁换皮肤碎片（163）：`scripts/aoqi-activity.py` 将其加入 `REBACK_EXCHANGE_FORBIDDEN_GOODS`，只读预览过滤、apply 端硬阻断；补充对应回归测试与账号操作说明。
 - 登录历史与 JS 两态字段：`scripts/aoqi-scan.py` 的 `bind_from_history` 在默认登录目录无历史时回退读取旧仓库内 `.aoqi-login/profile/Default/History`；
   `scripts/aoqi-activity.py`、`scripts/aoqi-pet-organize.py` 的 JS 输出与活动 `select.evolution` 嵌套结果补齐 `ambiguousConfirmedWrite/ambiguousPendingWrite`
   并在回读确认时同步扣减；`scripts-index.md` 的脚本补充说明改为指向 `repo-reference.md` 章节锚点，`tests/test_aoqi_write_utils.py` 静态护栏按次级路径参数逐项校验。

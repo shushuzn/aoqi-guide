@@ -129,9 +129,16 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(sorted(goods), [147, 148, 149, 150, 151, 152, 153, 154, 155, 163])
         self.assertEqual(goods[152]["priorityRank"], 1)
         self.assertIn("禁止兑换金币", goods[155]["forbiddenReason"])
+        self.assertIn("禁止兑换皮肤碎片", goods[163]["forbiddenReason"])
         raw = snap(self.pets, cn="1:10#2:90")
         raw["exchangeRaw"]["bi163"] = {"tl": 0}
-        plan = self.mod.plan_items([163], META, EVO, raw, goods, qty=2)
+        plan_skin = self.mod.plan_items([163], META, EVO, raw, goods, qty=2)
+        self.assertFalse(plan_skin["canApply"])
+        self.assertIn("禁止兑换皮肤碎片", plan_skin["items"][0]["blockedReason"])
+        self.assertIn("禁止兑换皮肤碎片", " ".join(plan_skin["errors"]))
+        goods_open = {k: dict(v) for k, v in goods.items()}
+        goods_open[163].pop("forbiddenReason", None)
+        plan = self.mod.plan_items([163], META, EVO, raw, goods_open, qty=2)
         self.assertTrue(plan["canApply"])
         row = plan["items"][0]
         self.assertEqual(row["kind"], "BatchMaterial")
@@ -139,7 +146,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(row["costTotal"], 60)
         self.assertEqual(row["grant"], {"type": 4, "id": 3063, "num": 1})
         raw["exchangeRaw"]["bi163"] = {"tl": 99}
-        plan2 = self.mod.plan_items([163], META, EVO, raw, goods, qty=2)
+        plan2 = self.mod.plan_items([163], META, EVO, raw, goods_open, qty=2)
         self.assertFalse(plan2["canApply"])
         self.assertIn("超过本期限购", plan2["items"][0]["blockedReason"])
         raw["exchangeRaw"]["bi155"] = {"tl": 0}
@@ -185,9 +192,11 @@ class PlanTests(unittest.TestCase):
 
     def test_js_builders_goods_include_payload(self):
         goods = self.mod.load_goods_meta()
+        goods_open = {k: dict(v) for k, v in goods.items()}
+        goods_open[163].pop("forbiddenReason", None)
         raw = snap(self.pets, cn="1:10#2:60")
         raw["exchangeRaw"]["bi163"] = {"tl": 0}
-        row = self.mod.plan_items([163], META, EVO, raw, goods, qty=2)["items"][0]
+        row = self.mod.plan_items([163], META, EVO, raw, goods_open, qty=2)["items"][0]
         js = self.mod.build_exchange_js(row, 8000, 1050)
         self.assertIn('"kind":"BatchMaterial"', js)
         self.assertIn('"qty":2', js)

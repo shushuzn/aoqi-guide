@@ -745,10 +745,13 @@ REBACK_EXCHANGE_GOODS_LV4 = [
     {"index": 163, "tabId": 7, "name": "皮肤碎片*1", "kind": "BatchMaterial", "grant": {"type": 4, "id": 3063, "num": 1}, "simpleParams": "BatchMaterial,4:3063:1,1792", "daibiId": 2, "cost": 30, "limit": 100},
 ]
 REBACK_EXCHANGE_GOOD_KIND_LABELS = {"CommonEnhancePrize": "指定精灵养成", "BatchMaterial": "批量材料"}
-# 回归兑换商店账号级规则：禁止兑换金币（index 155），红星（index 152）为最高优先兑换项。
+# 回归兑换商店账号级规则：禁止兑换金币（index 155）与皮肤碎片（index 163），红星（index 152）为最高优先兑换项。
 # 预览只列出可推荐商品（排除 forbidden），apply 端按同一规则硬阻断。
-REBACK_EXCHANGE_FORBIDDEN_GOODS = {155: "账号规则禁止兑换金币（index 155，金币*7000）"}
-REBACK_EXCHANGE_GOODS_PRIORITY = [152, 153, 154, 151, 150, 148, 149, 147, 163]
+REBACK_EXCHANGE_FORBIDDEN_GOODS = {
+    155: "账号规则禁止兑换金币（index 155，金币*7000）",
+    163: "账号规则禁止兑换皮肤碎片（index 163，皮肤碎片*1）",
+}
+REBACK_EXCHANGE_GOODS_PRIORITY = [152, 153, 154, 151, 150, 148, 149, 147]
 for _g in REBACK_EXCHANGE_GOODS_LV4:
     if _g["index"] in REBACK_EXCHANGE_FORBIDDEN_GOODS:
         _g["forbiddenReason"] = REBACK_EXCHANGE_FORBIDDEN_GOODS[_g["index"]]
