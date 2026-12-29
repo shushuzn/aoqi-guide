@@ -3,18 +3,21 @@
 """回归兑换商店精灵兑换 + 进化接口包装（默认只读预览，--apply 才写入）。
 
 协议：
-- 兑换：XT `1008_20260313_es_1`，payload `{esi:11, bi:<商品index>, n:1, ci:<新变更集id>}`
-- 开启进化后的进化：XT `1022_1`，payload `{ci, pi:<前置实例id>, ri:<目标raceId>, evi:<cmdEvoId>, ch:1}`
+- 兑换：XT `1008_20260313_es_1`，payload `{esi:11, bi:<商品index>, n:1, ci:<新变更集id>}`；
+  任选 `Choice` 额外带 `ch:<选项下标>`
+- 开启 PetOpen 后的领取/进化：XT `1022_1`，payload `{ci, pi:<前置实例id>, ri:<目标raceId>, evi:<cmdEvoId>, ch:1}`；
+  官方 evoType=1/3 直接新获得时使用 `{pi:-1, ch:0}`
 
 安全约束：
 - 默认只读：仅读取兑换商店、背包和仓库，不发送写请求；
 - `--apply` 必须同时提供 `--task`（已批准的 kind:select 契约）与 `--user-said`（用户确认原话），
   且 `--items` 必须明确点名要兑换的商品 index；
 - 写前先用当前会话刷新 `aoqi-owned.json`（拥有身份字段），刷新失败立即中止且不发任何写请求；
-- 支持 `PetOpen`（兑换后仍需用已拥有前置进化）、`PetGain`（兑换直接获得）、
+- 支持 `PetOpen`（兑换后开启面板：evoType=1/3 直接新获得，evoType=2 用已拥有前置进化）、
+  `PetGain`（兑换直接获得）、`Choice`（任选，`--choice-race` 指定选项 raceId）、
   `BatchMaterial`（批量材料，`--qty` 数量）与 `CommonEnhancePrize`（指定精灵养成，`--pet-id` 或
-  `--pet-race` 指定背包内候选精灵）；不支持任选 `Choice`；
-- 只处理已拥有前置、未兑换、次数与余额足够的商品；目标已拥有或任何校验不通过即阻断；
+  `--pet-race` 指定背包内候选精灵）；
+- 只处理已拥有前置（仅 evoType=2 需要）、未兑换、次数与余额足够的商品；目标已拥有或任何校验不通过即阻断；
 - 每笔写请求前都调用 `aoqi-op-guard.py step`（surface 含具体精灵名）校验已批准方案；
 - 逐只发送，任一失败立即停止且不重试；发送后回读兑换商店、背包与仓库校验；结果写仓库外。
 """
@@ -385,7 +388,10 @@ __WRITE_RESP_CLASSIFIER__
   function itemState(raw) {
     const st = (raw || {})['bi' + cfg.index] || {};
     const pv = st.pv || {};
-    return {claimed: !!(pv.pg || pv.po), pg: !!pv.pg, po: !!pv.po, tl: Number(st.tl || 0)};
+    const pl = Array.isArray(pv.pl) ? pv.pl.map((x) => ({
+      pg: !!(x && x.pg), po: !!(x && x.po), claimed: !!(x && (x.pg || x.po)),
+    })) : [];
+    return {claimed: !!(pv.pg || pv.po), pg: !!pv.pg, po: !!pv.po, pl: pl, tl: Number(st.tl || 0)};
   }
   let comboItem = null;
   if (cfg.comboType) {
@@ -508,13 +514,18 @@ __WRITE_RESP_CLASSIFIER__
   }
   const cur0 = parseCurrencies(raw0);
   const st0 = itemState(raw0);
-  const isPet = cfg.kind === 'PetOpen' || cfg.kind === 'PetGain';
+  const isPet = cfg.kind === 'PetOpen' || cfg.kind === 'PetGain' || cfg.kind === 'Choice';
   const qty = isPet ? 1 : Number(cfg.qty || 1);
   const need = Number(cfg.cost || 0) * qty;
   out.before = {currencies: cur0, item: st0, kind: cfg.kind, qty: qty};
   if (isPet) {
     if (st0.claimed) { out.errors.push('商品已兑换/已开启，未发送写请求'); return out; }
     if (st0.tl >= Number(cfg.limit || 1)) { out.errors.push('商品可兑换次数已用尽，未发送写请求'); return out; }
+    if (cfg.kind === 'Choice') {
+      const oi = Number(cfg.optionIndex);
+      if (!(oi >= 0) || !st0.pl || !st0.pl[oi]) { out.errors.push('任选商品缺少有效选项索引，未发送写请求'); return out; }
+      if (st0.pl.some((x) => x && x.claimed)) { out.errors.push('任选商品已有选项被领取，未发送写请求'); return out; }
+    }
   } else {
     if (st0.tl + qty > Number(cfg.limit || 0)) { out.errors.push('超过本期限购，未发送写请求'); return out; }
   }
@@ -538,6 +549,7 @@ __WRITE_RESP_CLASSIFIER__
   let ci;
   try { ci = freshCi(); } catch (e) { out.errors.push((e && e.message) || String(e)); return out; }
   const payload = {esi: Number(cfg.shopId), bi: Number(cfg.index), n: qty, ci: ci};
+  if (cfg.kind === 'Choice') payload.ch = Number(cfg.optionIndex);
   if (cfg.kind === 'CommonEnhancePrize') {
     payload.ch = 0;
     payload.pi = Number(cfg.petId);
@@ -592,7 +604,17 @@ __WRITE_RESP_CLASSIFIER__
   const st1 = itemState(raw1);
   out.after = {currencies: cur1, item: st1};
   if (isPet) {
-    if (!st1.claimed) out.errors.push('回读兑换商店未看到商品已开启/已兑换');
+    if (cfg.kind === 'Choice') {
+      const oi = Number(cfg.optionIndex);
+      if (!(st1.pl && st1.pl[oi] && st1.pl[oi].claimed)) {
+        out.errors.push('回读兑换商店未看到任选选项已开启/已兑换');
+      }
+      if (st1.pl && st1.pl.filter((x) => x && x.claimed).length > 1) {
+        out.errors.push('回读任选选项状态异常：多个选项已占用');
+      }
+    } else if (!st1.claimed) {
+      out.errors.push('回读兑换商店未看到商品已开启/已兑换');
+    }
   } else if (!(st1.tl >= st0.tl + qty)) {
     out.errors.push('回读兑换商店限购计数未增加：' + st0.tl + ' -> ' + st1.tl + '（期望 +' + qty + '）');
   }
@@ -768,7 +790,7 @@ __WRITE_RESP_CLASSIFIER__
   out.beforePets = await listAll();
   let ci;
   try { ci = freshCi(); } catch (e) { out.errors.push((e && e.message) || String(e)); return out; }
-  const payload = {ci: ci, pi: Number(cfg.pi), ri: Number(cfg.ri), evi: Number(cfg.evi), ch: 1};
+  const payload = {ci: ci, pi: Number(cfg.pi), ri: Number(cfg.ri), evi: Number(cfg.evi), ch: Number(cfg.ch)};
   const resp = await xt(cfg.evoCmd, payload);
   out.sent = true;
   out.resp = resp;
@@ -786,9 +808,13 @@ __WRITE_RESP_CLASSIFIER__
   if (cfg.throttleMs > 0) await sleep(cfg.throttleMs);
   out.afterPets = await listAll();
   out.targetFound = out.afterPets.some((p) => p.raceId === Number(cfg.ri));
-  out.predConsumed = !out.afterPets.some((p) => p.id === Number(cfg.pi) && p.raceId === Number(cfg.predRace));
+  if (Number(cfg.pi) > 0) {
+    out.predConsumed = !out.afterPets.some((p) => p.id === Number(cfg.pi) && p.raceId === Number(cfg.predRace));
+  } else {
+    out.predConsumed = true;
+  }
   if (!out.targetFound) out.errors.push('回读背包/仓库未找到目标精灵 raceId=' + cfg.ri);
-  if (!out.predConsumed) out.errors.push('回读背包/仓库仍存在未进化的前置实例 id=' + cfg.pi + ' raceId=' + cfg.predRace);
+  if (Number(cfg.pi) > 0 && !out.predConsumed) out.errors.push('回读背包/仓库仍存在未进化的前置实例 id=' + cfg.pi + ' raceId=' + cfg.predRace);
   if (out.ambiguous && out.errors.length > 0) {
     out.errors.push('写请求回包不确定且回读未确认：' + (out.respError || 'unknown'));
   }
@@ -865,10 +891,18 @@ def parse_currencies(raw: dict[str, Any]) -> dict[int, int]:
 def item_state(raw: dict[str, Any], index: int) -> dict[str, Any]:
     st = raw.get(f"bi{index}") or {}
     pv = st.get("pv") or {}
+    pl = []
+    for item in (pv.get("pl") or []):
+        if isinstance(item, dict):
+            pl.append({"pg": bool(item.get("pg")), "po": bool(item.get("po")),
+                       "claimed": bool(item.get("pg") or item.get("po"))})
+        else:
+            pl.append({"pg": False, "po": False, "claimed": False})
     return {
         "pg": bool(pv.get("pg")),
         "po": bool(pv.get("po")),
         "claimed": bool(pv.get("pg") or pv.get("po")),
+        "pl": pl,
         "tl": int(st.get("tl") or 0),
     }
 
@@ -939,6 +973,7 @@ def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> s
         "starDefine": int(((meta.get("pet") or {}).get("redStarPlan") or {}).get("defineId", 0)),
         "chainIndex": int(((meta.get("pet") or {}).get("starChainPlan") or {}).get("chainIndex", -1)),
         "grant": meta.get("grant") if kind == "BatchMaterial" else None,
+        "optionIndex": int(meta.get("choiceIndex", -1)),
         "exchangeCmd": EXCHANGE_CMD, "exchangeReadCmd": EXCHANGE_READ_CMD,
     }
     js = WRITE_UTILS.inject_write_resp_classifier(EXCHANGE_JS_TEMPLATE)
@@ -951,9 +986,11 @@ def build_move_js(pred_id: int, wait_ms: int, throttle_ms: int) -> str:
     return MOVE_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
-def build_evolve_js(pi: int, pred_race: int, ri: int, evi: int, wait_ms: int, throttle_ms: int) -> str:
+def build_evolve_js(pi: int, pred_race: int, ri: int, evi: int, wait_ms: int, throttle_ms: int,
+                    ch: int = 1) -> str:
     cfg = {"waitMs": max(1000, int(wait_ms)), "throttleMs": max(0, int(throttle_ms)),
-           "pi": int(pi), "predRace": int(pred_race), "ri": int(ri), "evi": int(evi), "evoCmd": EVO_CMD}
+           "pi": int(pi), "predRace": int(pred_race), "ri": int(ri), "evi": int(evi),
+           "ch": int(ch), "evoCmd": EVO_CMD}
     js = WRITE_UTILS.inject_write_resp_classifier(EVOLVE_JS_TEMPLATE)
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
@@ -1042,7 +1079,8 @@ def resolve_enhance_target(pets: list[dict[str, Any]], candidates: list[int],
 
 def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config: dict[str, Any],
                snapshot: dict[str, Any], goods_map: dict[int, dict[str, Any]] | None = None,
-               target_pet_id: int = 0, target_pet_race: int = 0, qty: int = 1) -> dict[str, Any]:
+               target_pet_id: int = 0, target_pet_race: int = 0, qty: int = 1,
+               choice_race: int = 0) -> dict[str, Any]:
     goods_map = goods_map or {}
     pets = snapshot.get("pets") or []
     raw = snapshot.get("exchangeRaw") or {}
@@ -1135,56 +1173,109 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
             "raceId": int(meta.get("raceId") or 0), "prereqRaceId": int(meta.get("prereqRaceId") or 0),
             "prereqName": meta.get("prereqName") or "", "qty": 1,
         })
+        target_meta = meta
+        target_etype = etype
+        option_index: int | None = None
         blocked = None
-        if etype not in ("PetOpen", "PetGain"):
-            blocked = f"不支持的兑换类型：{etype}（本脚本仅支持 PetOpen / PetGain / BatchMaterial / CommonEnhancePrize）"
+        if etype == "Choice":
+            options = [o for o in (meta.get("options") or []) if isinstance(o, dict)]
+            if int(qty or 1) != 1:
+                blocked = "任选商品每次只能兑换 1 个"
+            elif int(choice_race or 0) <= 0:
+                blocked = "任选商品必须指定 --choice-race（选项 raceId）"
+            else:
+                hits = [(i, o) for i, o in enumerate(options)
+                        if int(o.get("raceId") or 0) == int(choice_race)]
+                if not hits:
+                    opts_text = "、".join(f"{o.get('name')}({o.get('raceId')})" for o in options)
+                    blocked = f"任选选项中不存在 raceId={choice_race}（可选：{opts_text}）"
+                else:
+                    option_index, target_meta = hits[0]
+                    target_etype = str(target_meta.get("exchangeType") or "unknown")
+                    row.update({
+                        "choiceIndex": option_index, "choiceRaceId": int(choice_race),
+                        "choiceName": target_meta.get("name") or "",
+                        "name": f"{meta.get('name')}→{target_meta.get('name')}",
+                        "raceId": int(target_meta.get("raceId") or 0),
+                        "prereqRaceId": int(target_meta.get("prereqRaceId") or 0),
+                        "prereqName": target_meta.get("prereqName") or "",
+                        "targetExchangeType": target_etype,
+                        "targetDirectNew": bool(target_meta.get("directNew")),
+                        "targetEvoType": int(target_meta.get("evoType") or 0),
+                    })
         elif int(qty or 1) != 1:
             blocked = "精灵兑换每次只能兑换 1 个"
-        else:
+        if not blocked and target_etype not in ("PetOpen", "PetGain"):
+            blocked = f"不支持的兑换类型：{target_etype}（本脚本仅支持 PetOpen / PetGain / Choice / BatchMaterial / CommonEnhancePrize）"
+        if not blocked:
             st = item_state(raw, idx)
             row["shopState"] = st
-            if st["claimed"]:
-                blocked = "商品已兑换/已开启，禁止重复兑换"
-            elif st["tl"] >= int(meta.get("limit") or 1):
-                blocked = "商品可兑换次数已用尽"
-            elif (int(currencies.get(int(meta.get("daibiId") or 0), 0)) - spent.get(int(meta.get("daibiId") or 0), 0)) < int(meta.get("cost") or 0):
-                blocked = "代币余额不足（按本批前序兑换累计计算）"
-            elif any(int(p.get("raceId") or 0) == int(meta.get("raceId") or 0) for p in pets):
-                blocked = f"目标精灵已拥有（raceId={meta.get('raceId')}），禁止重复兑换"
-        if not blocked and etype == "PetOpen":
-            pre_race = int(meta.get("prereqRaceId") or 0)
-            if pre_race <= 0:
-                blocked = "缺少进化前置 raceId 元数据"
+            target_race = int(target_meta.get("raceId") or 0)
+            limit = int(meta.get("limit") or 1)
+            daibi_id = int(meta.get("daibiId") or 0)
+            cost = int(meta.get("cost") or 0)
+            if etype == "Choice":
+                if st["claimed"] or any(bool(x.get("claimed")) for x in (st.get("pl") or [])):
+                    blocked = "任选商品已选择/已兑换，禁止重复领取"
+                elif st["tl"] >= limit:
+                    blocked = "商品可兑换次数已用尽"
+                elif option_index is not None and option_index < len(st.get("pl") or []) and st["pl"][option_index].get("claimed"):
+                    blocked = "任选选项已领取"
             else:
-                pred = find_prereq(pets, pre_race)
-                if not pred:
-                    blocked = f"未拥有进化前置：{meta.get('prereqName') or pre_race}（raceId={pre_race}）"
+                if st["claimed"]:
+                    blocked = "商品已兑换/已开启，禁止重复兑换"
+                elif st["tl"] >= limit:
+                    blocked = "商品可兑换次数已用尽"
+            if not blocked and (int(currencies.get(daibi_id, 0)) - spent.get(daibi_id, 0)) < cost:
+                blocked = "代币余额不足（按本批前序兑换累计计算）"
+            elif not blocked and any(int(p.get("raceId") or 0) == target_race for p in pets):
+                blocked = f"目标精灵已拥有（raceId={target_race}），禁止重复兑换"
+        if not blocked and target_etype == "PetOpen":
+            target_race = int(target_meta.get("raceId") or 0)
+            direct_new = bool(target_meta.get("directNew")) or int(target_meta.get("evoType") or 0) in (1, 3)
+            row["directNew"] = direct_new
+            row["evoType"] = int(target_meta.get("evoType") or 0)
+            row["ri"] = target_race
+            row["targetName"] = target_meta.get("name") or ""
+            evo = evo_config.get(str(target_race)) or {}
+            evi = int(evo.get("cmdEvoId") or 0)
+            req = [int(x) for x in (evo.get("requiredRaces") or [])]
+            if evi <= 0:
+                blocked = f"官方进化配置缺少 cmdEvoId：raceId={target_race}"
+            elif direct_new:
+                row.update({"pi": -1, "predLevel": 0, "predBag": "none",
+                            "needsMoveToBag": False, "evi": evi})
+            else:
+                pre_race = int(target_meta.get("prereqRaceId") or 0)
+                if pre_race <= 0:
+                    blocked = "缺少进化前置 raceId 元数据"
+                elif req and pre_race not in req:
+                    blocked = f"官方进化配置前置不匹配：需要 {req}，当前 {pre_race}"
                 else:
-                    evo = evo_config.get(str(int(meta.get("raceId") or 0))) or {}
-                    evi = int(evo.get("cmdEvoId") or 0)
-                    req = [int(x) for x in (evo.get("requiredRaces") or [])]
-                    if evi <= 0:
-                        blocked = f"官方进化配置缺少 cmdEvoId：raceId={meta.get('raceId')}"
-                    elif req and pre_race not in req:
-                        blocked = f"官方进化配置前置不匹配：需要 {req}，当前 {pre_race}"
-                    row.update({
-                        "pi": int(pred["id"]), "predLevel": int(pred.get("level") or 0),
-                        "predBag": pred.get("bag") or "pack", "needsMoveToBag": pred.get("bag") != "pack",
-                        "ri": int(meta.get("raceId") or 0), "evi": evi,
-                    })
-                    if pred.get("bag") != "pack" and capacity > 0 and pack_count >= capacity:
-                        blocked = f"背包已满（{pack_count}/{capacity}），无法把前置形态取回背包"
+                    pred = find_prereq(pets, pre_race)
+                    if not pred:
+                        blocked = f"未拥有进化前置：{target_meta.get('prereqName') or pre_race}（raceId={pre_race}）"
                     else:
-                        if pred.get("bag") != "pack":
+                        row.update({
+                            "pi": int(pred["id"]), "predLevel": int(pred.get("level") or 0),
+                            "predBag": pred.get("bag") or "pack",
+                            "needsMoveToBag": pred.get("bag") != "pack",
+                            "ri": target_race, "evi": evi, "predRaceId": pre_race,
+                        })
+                        if pred.get("bag") != "pack" and capacity > 0 and pack_count >= capacity:
+                            blocked = f"背包已满（{pack_count}/{capacity}），无法把前置形态取回背包"
+                        elif pred.get("bag") != "pack":
                             pack_count += 1
+        elif not blocked and target_etype == "PetGain":
+            row.update({"ri": int(target_meta.get("raceId") or 0),
+                        "targetName": target_meta.get("name") or ""})
+        if not blocked:
+            row["action"] = "exchange_then_evolve" if target_etype == "PetOpen" else "exchange"
         if blocked:
             row["action"] = "blocked"
             row["blockedReason"] = blocked
-            plan["errors"].append(f"{idx} {meta.get('name')}: {blocked}")
+            plan["errors"].append(f"{idx} {row.get('name') or meta.get('name')}: {blocked}")
         else:
-            row["action"] = "exchange"
-            if etype == "PetOpen":
-                row["action"] = "exchange_then_evolve"
             spent[int(meta.get("daibiId") or 0)] = spent.get(int(meta.get("daibiId") or 0), 0) + int(meta.get("cost") or 0)
         plan["items"].append(row)
     plan["canApply"] = not plan["errors"] and bool(plan["items"])
@@ -1211,10 +1302,12 @@ def dirty_worktree_files(repo_root: str = REPO) -> list[str]:
 
 
 def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, goods_map,
-                             pet_id, pet_race, qty, args, refresh_mod, out_path):
+                             pet_id, pet_race, qty, args, refresh_mod, out_path,
+                             choice_race=0):
     """在当前快照上规划并执行一个目标，返回 (plan, owned_refresh, apply_error, outcomes)。"""
     plan = plan_items(items, meta_map, evo_config, snapshot, goods_map,
-                      target_pet_id=pet_id, target_pet_race=pet_race, qty=qty)
+                      target_pet_id=pet_id, target_pet_race=pet_race, qty=qty,
+                      choice_race=choice_race)
     if snapshot.get("errors") or not snapshot.get("ok"):
         plan["canApply"] = False
         plan["errors"].extend(f"snapshot: {x}" for x in (snapshot.get("errors") or ["exchange getInfo failed"]))
@@ -1253,8 +1346,10 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 outcomes.append(item_out)
                 break
             if row.get("action") == "exchange_then_evolve":
+                direct_new = bool(row.get("directNew"))
+                done_surface = f"确定：{row.get('name')}{'新获得' if direct_new else '进化'}"
                 if row.get("needsMoveToBag"):
-                    guard_step(args.task, f"确定：{row.get('name')}进化")
+                    guard_step(args.task, done_surface)
                     mv = client.eval(build_move_js(int(row["pi"]), args.wait_ms, args.throttle_ms))
                     item_out["move"] = mv
                     item_out["errors"].extend(x for x in (mv.get("errors") or []))
@@ -1262,22 +1357,24 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                         outcomes.append(item_out)
                         break
                 else:
-                    guard_step(args.task, f"确定：{row.get('name')}进化")
-                ev = client.eval(build_evolve_js(int(row["pi"]), int(row["prereqRaceId"]),
+                    guard_step(args.task, done_surface)
+                pred_race = int(row.get("predRaceId") or row.get("prereqRaceId") or 0)
+                ev = client.eval(build_evolve_js(int(row["pi"]), pred_race,
                                                  int(row["ri"]), int(row["evi"]),
-                                                 args.wait_ms, args.throttle_ms))
+                                                 args.wait_ms, args.throttle_ms,
+                                                 ch=0 if direct_new else 1))
                 item_out["evolve"] = ev
                 item_out["errors"].extend(x for x in (ev.get("errors") or []))
                 if not ev.get("ok"):
                     outcomes.append(item_out)
                     break
                 item_out["verified"] = True
-            elif row.get("exchangeType") == "PetGain":
+            elif (row.get("targetExchangeType") or row.get("exchangeType")) == "PetGain":
                 guard_step(args.task, f"确定：{row.get('name')}兑换完成")
                 verify_snap = client.eval(build_read_js(args.wait_ms))
                 item_out["verifySnapshot"] = {
                     "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
-                    "targetOwned": any(int(p.get("raceId") or 0) == int(row["ri"])
+                    "targetOwned": any(int(p.get("raceId") or 0) == int(row.get("ri") or 0)
                                        for p in (verify_snap.get("pets") or [])),
                 }
                 if item_out["verifySnapshot"]["targetOwned"]:
@@ -1319,6 +1416,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--items", required=True, help="要兑换/进化的回归兑换商品 index，逗号分隔（如 165,172 或 147,152；155 金币已禁止兑换）")
     ap.add_argument("--qty", type=int, default=1, help="BatchMaterial 商品兑换数量（默认 1；精灵与 CommonEnhancePrize 只能为 1）")
+    ap.add_argument("--choice-race", type=int, default=0, help="Choice 任选商品的目标 raceId（如 SSS精灵任选选弥梦离传 6531）")
     ap.add_argument("--pet-id", type=int, default=0, help="CommonEnhancePrize 目标精灵实例 id（必须在背包）")
     ap.add_argument("--pet-race", type=int, default=0, help="CommonEnhancePrize 目标精灵 raceId（背包唯一实例时可用）")
     ap.add_argument("--pet-ids", default="", help="批量 CommonEnhancePrize 目标精灵实例 id，逗号分隔；同一浏览器会话逐个兑换")
@@ -1391,7 +1489,8 @@ def main(argv: list[str] | None = None) -> int:
                 snapshot = client.eval(build_read_js(args.wait_ms))
                 plan_b, owned_b, apply_err_b, outcomes_b = execute_plan_on_snapshot(
                     client, snapshot, items, meta_map, evo_config, goods_map,
-                    pid, 0, args.qty, args, refresh_mod, out_path)
+                    pid, 0, args.qty, args, refresh_mod, out_path,
+                    choice_race=args.choice_race or 0)
                 batch_entry = {
                     "petId": pid,
                     "snapshot": {
@@ -1431,7 +1530,8 @@ def main(argv: list[str] | None = None) -> int:
             }
             plan, owned_refresh, apply_error, outcomes = execute_plan_on_snapshot(
                 client, snapshot, items, meta_map, evo_config, goods_map,
-                args.pet_id or 0, args.pet_race or 0, args.qty, args, refresh_mod, out_path)
+                args.pet_id or 0, args.pet_race or 0, args.qty, args, refresh_mod, out_path,
+                choice_race=args.choice_race or 0)
             result["plan"] = plan
             if apply_error:
                 result["applyError"] = apply_error

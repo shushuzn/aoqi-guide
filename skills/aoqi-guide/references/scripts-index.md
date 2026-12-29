@@ -81,8 +81,8 @@
 | `scripts/aoqi-pet-move.py` | 账号工具 | 精灵仓库取回背包包装：默认只读，满包阻断，`--apply --user-said` 写入并回读，输出不确定写两态计数与告警 | `tests/test_aoqi_pet_move.py` |
 | `scripts/aoqi-pet-organize.py` | 账号工具 | 按时代整理精灵背包与仓库：默认只读预览，`--apply` 才移动 | `tests/test_aoqi_pet_organize.py` |
 | `scripts/aoqi-preclaim-refresh.py` | 账号工具 | 领取前/写后拥有精灵刷新：只刷新身份字段，写前失败或快照异常拒绝领取；拥有缓存与候选池改用 `aoqi-write-utils.py` 的原子写入（临时文件 + `fsync` + `os.replace`） | `tests/test_aoqi_preclaim_refresh.py` |
-| `scripts/aoqi-reback-exchange-apply.py` | 账号工具 | 回归兑换+进化写包装：`kind:select` 契约、刷新拥有缓存、逐笔发送并回读；共用写响应分类、刷新助手、兑换/进化 JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后刷新失败进入 `cacheStale/warnings`（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_reback_exchange_apply.py` |
-| `scripts/aoqi-reback-exchange-plan.py` | 账号工具 | 回归兑换只读可行组合规划：区分 PetOpen/PetGain、前置拥有与可获取状态 | `tests/test_aoqi_reback_exchange_plan.py` |
+| `scripts/aoqi-reback-exchange-apply.py` | 账号工具 | 回归兑换+进化写包装：支持 PetOpen/PetGain/Choice（`--choice-race`）、PetOpen `directNew` 用 `1022_1 {pi:-1,ch:0}`；`kind:select` 契约、刷新拥有缓存、逐笔发送并回读；共用写响应分类、刷新助手、兑换/进化 JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后刷新失败进入 `cacheStale/warnings`（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_reback_exchange_apply.py` |
+| `scripts/aoqi-reback-exchange-plan.py` | 账号工具 | 回归兑换只读可行组合规划：区分 PetOpen/PetGain/Choice、`directNew` 免前置直接新获得、evoType=2 前置拥有与可获取状态 | `tests/test_aoqi_reback_exchange_plan.py` |
 | `scripts/aoqi-refresh.py` | 账号工具 | 按需刷新规划器：检查缓存域新鲜度，只刷新缺失/过期域并输出最小扫描命令；panels 刷新成功后原子同步 `aoqi-sim-profile/panels.json` 与 `meta.json`，检测档案面板缺项/内容不一致 | `tests/test_aoqi_refresh.py` |
 | `scripts/aoqi-relation.py` | 账号工具 | 精灵羁绊/团队信息、激活与阶段奖励：默认只读，写操作需确认与回读 | `tests/test_aoqi_relation.py` |
 | `scripts/aoqi-scan.py` | 账号工具 | 按需扫描账号：记录契约关系并生成拥有/候选池/面板快照，排除未配对契约兽，缓存写仓库外；无头登录复用共享 `launch_game_page` 并在异常时关闭浏览器；拥有缓存/候选池/面板/账号凭据改用 `aoqi-write-utils.py` 的原子写入（凭据默认存仓库上级 `.aoqi-login`，保持 600 权限，自动复制迁移旧仓库内凭据） | `tests/test_aoqi_scan.py` |

@@ -470,24 +470,31 @@ def test_reback_exchange_metadata():
     assert all(p.get("exchangeType") in ("PetOpen", "PetGain", "Choice") for p in pets.values())
     assert pets[164]["exchangeType"] == "PetOpen" and pets[164]["raceId"] == 6631
     assert pets[164]["prereqRaceId"] == 6623 and pets[164]["prereqName"] == "[灵初]创迹清玄·昆仑"
-    assert pets[171]["exchangeType"] == "PetGain" and pets[171]["prereqRaceId"] == 0
+    assert pets[164]["directNew"] is False
+    assert pets[171]["exchangeType"] == "PetOpen" and pets[171]["prereqRaceId"] == 6009
+    assert pets[171]["directNew"] is True and pets[171]["evoType"] == 3
     assert pets[172]["exchangeType"] == "PetOpen" and pets[172]["prereqRaceId"] == 7115
-    assert pets[181]["exchangeType"] == "PetGain" and pets[181]["prereqRaceId"] == 0
+    assert pets[172]["directNew"] is False and pets[172]["evoType"] == 2
+    assert pets[181]["exchangeType"] == "PetOpen" and pets[181]["prereqRaceId"] == 5275
+    assert pets[181]["directNew"] is True and pets[181]["evoType"] == 3
     assert pets[185]["exchangeType"] == "PetGain" and pets[185]["raceId"] == 7011
     assert pets[185]["prereqRaceId"] == 0
     choice = pets[162]
     assert choice["exchangeType"] == "Choice" and len(choice["options"]) == 6
     opts = {o["raceId"]: o for o in choice["options"]}
     assert opts[6780]["exchangeType"] == "PetGain" and opts[6780]["name"] == "[灵初]十字幻梦·妮卡"
-    assert all(opts[r]["exchangeType"] == "PetOpen" for r in (6705, 6521, 7042))
-    assert opts[6531]["exchangeType"] == "PetGain" and opts[6531]["name"] == "[灵初]溯游忆梦·弥梦离"
-    assert opts[6612]["exchangeType"] == "PetGain" and opts[6612]["prereqRaceId"] == 0
+    assert all(opts[r]["exchangeType"] == "PetOpen" and opts[r]["directNew"] is False
+               for r in (6705, 6521, 7042))
+    assert opts[6531]["exchangeType"] == "PetOpen" and opts[6531]["name"] == "[灵初]溯游忆梦·弥梦离"
+    assert opts[6531]["directNew"] is True and opts[6531]["evoType"] == 3
+    assert opts[6531]["prereqRaceId"] == 5418
+    assert opts[6612]["exchangeType"] == "PetOpen" and opts[6612]["directNew"] is True
     assert opts[7042]["prereqRaceId"] == 7028
-    # 与仓库内官方进化配置核对：evoType=2「仅放入进化」才是 PetOpen，evoType=3「新获得或进化」按 PetGain。
+    # 与仓库内官方配置核对：PetOpen 的 evoType=2 需前置，evoType=3 标记 directNew 无需前置。
     evo_path = os.path.join(ROOT, "docs", "data", "pet-evo-config.json")
     with open(evo_path, encoding="utf-8") as f:
         evo = json.load(f)["entries"]
-    checked_open = checked_gain = 0
+    checked_open = checked_direct_new = 0
     items = list(pets.values()) + list(choice["options"])
     for p in items:
         if p.get("exchangeType") == "Choice":
@@ -495,15 +502,16 @@ def test_reback_exchange_metadata():
         e = evo.get(str(p["raceId"]))
         if not e:
             continue
+        assert p["exchangeType"] == "PetOpen", p["name"]
+        assert e["requiredRaces"] and e["requiredRaces"][0] == p["prereqRaceId"], p["name"]
         if e.get("evoType") == 2:
-            assert p["exchangeType"] == "PetOpen", p["name"]
-            assert e["requiredRaces"] and e["requiredRaces"][0] == p["prereqRaceId"], p["name"]
+            assert p["directNew"] is False, p["name"]
             checked_open += 1
         elif e.get("evoType") == 3:
-            assert p["exchangeType"] == "PetGain" and p["prereqRaceId"] == 0, p["name"]
-            checked_gain += 1
-    assert checked_open >= 7 and checked_gain >= 35
-    print("  ok  回归兑换商品按官方 evoType 区分 PetOpen/PetGain，evoType=3 可直接获得")
+            assert p["directNew"] is True, p["name"]
+            checked_direct_new += 1
+    assert checked_open >= 7 and checked_direct_new >= 35
+    print("  ok  回归兑换按官方 simpleParams/evoType 区分 PetOpen 需前置与 directNew 直接新获得")
 
 
 def test_annotate_reback_exchange():
@@ -520,6 +528,14 @@ def test_annotate_reback_exchange():
         "prereqRaceId": 7115, "prereqName": "[灵初]业火虚无·伏妖",
     }, {7115})
     assert ready["prereqOwned"] is True and ready["obtainableNow"] is True and not ready["blockedReason"]
+
+    direct_new = mod.annotate_exchange_offer({
+        "name": "[灵初]溯游忆梦·弥梦离", "exchangeType": "PetOpen", "raceId": 6531,
+        "prereqRaceId": 5418, "prereqName": "[神运]神拾忆梦·弥梦离", "evoType": 3, "directNew": True,
+    }, set())
+    assert direct_new["directNew"] is True and direct_new["obtainableNow"] is True
+    assert direct_new["prereqOwned"] is False and direct_new["exchangeTypeLabel"] == "新获得或进化"
+    assert not direct_new["blockedReason"]
 
     direct = mod.annotate_exchange_offer({"name": "[灵初]玄秘洞微·玄皇", "exchangeType": "PetGain", "raceId": 7011}, set())
     assert direct["exchangeTypeLabel"] == "直接获得" and direct["obtainableNow"] is True

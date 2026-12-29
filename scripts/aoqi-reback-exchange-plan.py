@@ -3,7 +3,8 @@
 
 读取 `aoqi-activity.py` 生成的回归兑换只读预览和拥有精灵缓存，严格按兑换奖励类型筛选：
 - PetGain：兑换后直接获得，可进入候选；
-- PetOpen：仅开启进化入口，必须 `prereqOwned == true` 才可进入候选，并明确标注仍需进进化面板；
+- PetOpen：兑换后开启 PetOpen 面板；官方 evoType=1/3（directNew）无需前置，可直接新获得/进化，
+  进入候选并标注 `directNew`；仅 evoType=2（仅放入进化）要求 `prereqOwned == true`；
 - Choice：只在任选选项中存在 `obtainableNow == true` 的选项时进入候选，并展开具体选项；
 - unknown / 状态未知：一律排除并列出原因，禁止按直接领取推荐。
 
@@ -109,12 +110,19 @@ def build_candidates(pets: list, power_map: dict[str, int]) -> tuple[list, list,
                 if not rid or rid in seen_races:
                     continue
                 otype = o.get("exchangeType") or "unknown"
-                action = "任选直接获得" if otype == "PetGain" else "任选开启进化（需使用已拥有前置）"
+                direct_new = bool(o.get("directNew"))
+                if otype == "PetGain":
+                    action = "任选直接获得"
+                elif direct_new:
+                    action = "任选新获得或进化（无需前置）"
+                else:
+                    action = "任选开启进化（需使用已拥有前置）"
                 choices.append({
                     "shopIndex": shop_index, "name": o.get("name"), "cost": cost,
                     "raceId": rid, "exchangeType": otype, "exchangeTypeLabel": o.get("exchangeTypeLabel") or "",
                     "prereqRaceId": _int(o.get("prereqRaceId")), "prereqName": o.get("prereqName") or "",
-                    "prereqOwned": o.get("prereqOwned"), "action": action,
+                    "prereqOwned": o.get("prereqOwned"), "directNew": direct_new,
+                    "evoType": _int(o.get("evoType")), "action": action,
                     "power": int(power_map.get(str(o.get("name")), 0)),
                 })
                 seen_races.add(rid)
@@ -122,12 +130,19 @@ def build_candidates(pets: list, power_map: dict[str, int]) -> tuple[list, list,
             rid = _int(p.get("raceId"))
             if rid and rid in seen_races:
                 continue
-            action = "直接获得" if etype == "PetGain" else "开启进化（需使用已拥有前置）"
+            direct_new = bool(p.get("directNew"))
+            if etype == "PetGain":
+                action = "直接获得"
+            elif direct_new:
+                action = "新获得或进化（无需前置）"
+            else:
+                action = "开启进化（需使用已拥有前置）"
             choices.append({
                 "shopIndex": shop_index, "name": p.get("name"), "cost": cost,
                 "raceId": rid, "exchangeType": etype, "exchangeTypeLabel": p.get("exchangeTypeLabel") or "",
                 "prereqRaceId": _int(p.get("prereqRaceId")), "prereqName": p.get("prereqName") or "",
-                "prereqOwned": p.get("prereqOwned"), "action": action,
+                "prereqOwned": p.get("prereqOwned"), "directNew": direct_new,
+                "evoType": _int(p.get("evoType")), "action": action,
                 "power": int(power_map.get(str(p.get("name")), 0)),
             })
             if rid:
@@ -271,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
         "unknown": unknown,
         "bestPlan": plans[0] if plans else None,
         "plans": plans,
-        "note": "只读规划，不发送任何游戏请求；PetOpen 仅开启进化入口，兑换后仍需使用已拥有前置精灵进入进化面板；unknown/状态未知项一律排除。执行兑换仍需用户确认并走既有门禁。",
+        "note": "只读规划，不发送任何游戏请求；PetOpen 的 evoType=1/3（directNew）无需前置，兑换后直接新获得/进化，evoType=2 仍需使用已拥有前置精灵进入进化面板；unknown/状态未知项一律排除。执行兑换仍需用户确认并走既有门禁。",
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     WRITE_UTILS.atomic_write_json(out_path, result, indent=1)

@@ -28,11 +28,19 @@ META = {
           "exchangeType": "PetGain", "exchangeTypeLabel": "直接获得", "raceId": 7011,
           "prereqRaceId": 0, "prereqName": ""},
     162: {"index": 162, "name": "SSS精灵任选", "cost": 800, "daibiId": 2, "limit": 1,
-          "exchangeType": "Choice", "exchangeTypeLabel": "任选", "options": []},
+          "exchangeType": "Choice", "exchangeTypeLabel": "任选", "options": [
+              {"name": "[灵初]蛇心之缚·瑟柏娜", "raceId": 6705, "exchangeType": "PetOpen",
+               "prereqRaceId": 6701, "prereqName": "[灵初]蛇心缠缚·瑟柏娜", "evoType": 2, "directNew": False},
+              {"name": "[灵初]溯游忆梦·弥梦离", "raceId": 6531, "exchangeType": "PetOpen",
+               "prereqRaceId": 5418, "prereqName": "[神运]神拾忆梦·弥梦离", "evoType": 3, "directNew": True},
+              {"name": "[灵初]十字幻梦·妮卡", "raceId": 6780, "exchangeType": "PetGain",
+               "prereqRaceId": 0, "prereqName": ""},
+          ]},
 }
 EVO = {
     "6623": {"raceId": 6623, "cmdEvoId": 712, "requiredRaces": [5493]},
     "7123": {"raceId": 7123, "cmdEvoId": 787, "requiredRaces": [7115]},
+    "6531": {"raceId": 6531, "cmdEvoId": 700, "requiredRaces": [5418]},
     "7011": {"raceId": 7011, "cmdEvoId": 0, "requiredRaces": []},
 }
 
@@ -65,8 +73,10 @@ class PlanTests(unittest.TestCase):
     def test_parse_currencies_and_item_state(self):
         raw = {"cn": "1:0#2:831", "bi165": {"pv": {"po": True}, "tl": 1}, "bi172": {"pv": {}, "tl": 0}}
         self.assertEqual(self.mod.parse_currencies(raw), {1: 0, 2: 831})
-        self.assertEqual(self.mod.item_state(raw, 165), {"pg": False, "po": True, "claimed": True, "tl": 1})
-        self.assertEqual(self.mod.item_state(raw, 172), {"pg": False, "po": False, "claimed": False, "tl": 0})
+        self.assertEqual(self.mod.item_state(raw, 165),
+                         {"pg": False, "po": True, "claimed": True, "pl": [], "tl": 1})
+        self.assertEqual(self.mod.item_state(raw, 172),
+                         {"pg": False, "po": False, "claimed": False, "pl": [], "tl": 0})
 
     def test_plan_petopen_ready_with_move(self):
         plan = self.mod.plan_items([165, 172], META, EVO, snap(self.pets))
@@ -92,15 +102,64 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(plan2["canApply"])
         self.assertIn("目标精灵已拥有", plan2["items"][0]["blockedReason"])
 
-    def test_plan_budget_cumulative_and_choice_unsupported(self):
+    def test_plan_budget_cumulative_and_choice_requires_race(self):
         plan = self.mod.plan_items([165, 172], META, EVO, snap(self.pets, cn="2:600"))
         self.assertFalse(plan["canApply"])
         self.assertEqual(plan["items"][0]["action"], "exchange_then_evolve")
         self.assertEqual(plan["items"][1]["action"], "blocked")
         self.assertIn("余额不足", plan["items"][1]["blockedReason"])
-        plan_choice = self.mod.plan_items([162], META, EVO, snap(self.pets))
+        raw = snap(self.pets, cn="2:900")
+        raw["exchangeRaw"]["bi162"] = {"pv": {"pl": [{}, {}, {}]}, "tl": 0}
+        plan_choice = self.mod.plan_items([162], META, EVO, raw)
         self.assertFalse(plan_choice["canApply"])
-        self.assertIn("不支持的兑换类型", plan_choice["items"][0]["blockedReason"])
+        self.assertIn("必须指定 --choice-race", plan_choice["items"][0]["blockedReason"])
+
+    def test_plan_choice_direct_new_and_payload(self):
+        raw = snap(self.pets, cn="2:1111")
+        raw["exchangeRaw"]["bi162"] = {"pv": {"pl": [{}, {}, {}]}, "tl": 0}
+        plan = self.mod.plan_items([162], META, EVO, raw, choice_race=6531)
+        self.assertTrue(plan["canApply"], plan["errors"])
+        row = plan["items"][0]
+        self.assertEqual(row["action"], "exchange_then_evolve")
+        self.assertEqual(row["exchangeType"], "Choice")
+        self.assertEqual(row["choiceIndex"], 1)
+        self.assertEqual(row["choiceRaceId"], 6531)
+        self.assertIn("弥梦离", row["name"])
+        self.assertTrue(row["directNew"])
+        self.assertEqual(row["pi"], -1)
+        self.assertEqual(row["ri"], 6531)
+        self.assertEqual(row["evi"], 700)
+        js = self.mod.build_exchange_js(row, 8000, 1050)
+        self.assertIn('"kind":"Choice"', js)
+        self.assertIn('"optionIndex":1', js)
+        self.assertIn("payload.ch = Number(cfg.optionIndex)", js)
+        ev = self.mod.build_evolve_js(-1, 5418, 6531, 700, 8000, 1050, ch=0)
+        self.assertIn('"pi":-1', ev)
+        self.assertIn('"ch":0', ev)
+        # 任选已领取/目标已拥有时阻断
+        raw_used = snap(self.pets, cn="2:1111")
+        raw_used["exchangeRaw"]["bi162"] = {"pv": {"pl": [{}, {"po": True}, {}]}, "tl": 0}
+        self.assertIn("已选择/已兑换", self.mod.plan_items([162], META, EVO, raw_used, choice_race=6531)["items"][0]["blockedReason"])
+        owned_mi = self.pets + [{"id": 303, "raceId": 6531, "bag": "vip"}]
+        raw_owned = snap(owned_mi, cn="2:1111")
+        raw_owned["exchangeRaw"]["bi162"] = {"pv": {"pl": [{}, {}, {}]}, "tl": 0}
+        self.assertIn("目标精灵已拥有", self.mod.plan_items([162], META, EVO, raw_owned, choice_race=6531)["items"][0]["blockedReason"])
+        # 任选 PetGain 选项走直接到账校验
+        plan_gain = self.mod.plan_items([162], META, EVO, raw, choice_race=6780)
+        self.assertTrue(plan_gain["canApply"])
+        self.assertEqual(plan_gain["items"][0]["action"], "exchange")
+        self.assertEqual(plan_gain["items"][0]["ri"], 6780)
+
+    def test_plan_petopen_direct_new_without_prereq(self):
+        meta = {165: dict(META[165], evoType=3, directNew=True)}
+        plan = self.mod.plan_items([165], meta, EVO, snap([], cn="2:900"))
+        self.assertTrue(plan["canApply"], plan["errors"])
+        row = plan["items"][0]
+        self.assertEqual(row["action"], "exchange_then_evolve")
+        self.assertTrue(row["directNew"])
+        self.assertEqual(row["pi"], -1)
+        self.assertEqual(row["ri"], 6623)
+        self.assertEqual(row["evi"], 712)
 
     def test_plan_petgain_direct(self):
         plan = self.mod.plan_items([185], META, EVO, snap(self.pets))

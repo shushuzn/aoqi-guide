@@ -759,57 +759,57 @@ for _g in REBACK_EXCHANGE_GOODS_LV4:
         _g["priorityRank"] = REBACK_EXCHANGE_GOODS_PRIORITY.index(_g["index"]) + 1
 
 # 官方回归活动脚本（20260626 tab4）中每个兑换项的奖励类型与进化前置：
-# PetOpen = 开启进化（需拥有前置形态并进入进化面板），PetGain = 直接获得，Choice = 任选。
-# 官方 pet-evo-config 中 evoType=2「仅放入进化」才是 PetOpen（需拥有前置形态并进入进化面板）；
-# evoType=3「新获得或进化」在商店可直接获得，按 PetGain 处理，不得仅因缺少前置形态阻断。
+# exchangeType 使用官方商店 simpleParams 的 PetOpen/PetGain/Choice 口径：
+# PetOpen 且官方 pet-evo-config 为 evoType=1/3「新获得/新获得或进化」时标记 directNew=True，不要求已拥有前置，
+# 兑换开启 PetOpen 后通过 1022_1(pi=-1, ch=0) 直接新获得；evoType=2「仅放入进化」才要求拥有前置并放入进化。
 REBACK_EXCHANGE_TYPE_LABELS = {"PetOpen": "开启进化", "PetGain": "直接获得", "Choice": "任选", "unknown": "未知"}
 REBACK_EXCHANGE_PET_META = {
-    156: {"raceId": 7266, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    157: {"raceId": 7268, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    158: {"raceId": 7269, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    159: {"raceId": 7271, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    160: {"raceId": 7272, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    161: {"raceId": 7274, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
+    156: {"raceId": 7266, "exchangeType": "PetOpen", "prereqRaceId": 6372, "prereqName": "[神运]奇迹光初·诺亚", "evoType": 3, "directNew": True},
+    157: {"raceId": 7268, "exchangeType": "PetOpen", "prereqRaceId": 6454, "prereqName": "[神运]奇迹影冥·修尔", "evoType": 3, "directNew": True},
+    158: {"raceId": 7269, "exchangeType": "PetOpen", "prereqRaceId": 6453, "prereqName": "[神运]奇迹灼烬·龙炎", "evoType": 3, "directNew": True},
+    159: {"raceId": 7271, "exchangeType": "PetOpen", "prereqRaceId": 6456, "prereqName": "[神运]奇迹星誓·帝释天", "evoType": 3, "directNew": True},
+    160: {"raceId": 7272, "exchangeType": "PetOpen", "prereqRaceId": 6449, "prereqName": "[神运]奇迹郁林·阿瑞斯", "evoType": 3, "directNew": True},
+    161: {"raceId": 7274, "exchangeType": "PetOpen", "prereqRaceId": 6442, "prereqName": "[神运]奇迹愿主·蜜蕊可", "evoType": 3, "directNew": True},
     162: {"exchangeType": "Choice", "options": [
-        {"name": "[灵初]蛇心之缚·瑟柏娜", "raceId": 6705, "exchangeType": "PetOpen", "prereqRaceId": 6701, "prereqName": "[灵初]蛇心缠缚·瑟柏娜"},
-        {"name": "[灵初]影帆启航·尼莫妮", "raceId": 6521, "exchangeType": "PetOpen", "prereqRaceId": 6515, "prereqName": "[灵初]影帆破浪·尼莫妮"},
-        {"name": "[灵初]星航·无限未来", "raceId": 7042, "exchangeType": "PetOpen", "prereqRaceId": 7028, "prereqName": "[灵初]远航·无限未来"},
-        {"name": "[灵初]溯游忆梦·弥梦离", "raceId": 6531, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-        {"name": "[灵初]殛魔御厄·安", "raceId": 6612, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
+        {"name": "[灵初]蛇心之缚·瑟柏娜", "raceId": 6705, "exchangeType": "PetOpen", "prereqRaceId": 6701, "prereqName": "[灵初]蛇心缠缚·瑟柏娜", "evoType": 2, "directNew": False},
+        {"name": "[灵初]影帆启航·尼莫妮", "raceId": 6521, "exchangeType": "PetOpen", "prereqRaceId": 6515, "prereqName": "[灵初]影帆破浪·尼莫妮", "evoType": 2, "directNew": False},
+        {"name": "[灵初]星航·无限未来", "raceId": 7042, "exchangeType": "PetOpen", "prereqRaceId": 7028, "prereqName": "[灵初]远航·无限未来", "evoType": 2, "directNew": False},
+        {"name": "[灵初]溯游忆梦·弥梦离", "raceId": 6531, "exchangeType": "PetOpen", "prereqRaceId": 5418, "prereqName": "[神运]神拾忆梦·弥梦离", "evoType": 3, "directNew": True},
+        {"name": "[灵初]殛魔御厄·安", "raceId": 6612, "exchangeType": "PetOpen", "prereqRaceId": 5455, "prereqName": "[神运]殛魔幻主·安", "evoType": 3, "directNew": True},
         {"name": "[灵初]十字幻梦·妮卡", "raceId": 6780, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
     ]},
-    164: {"raceId": 6631, "exchangeType": "PetOpen", "prereqRaceId": 6623, "prereqName": "[灵初]创迹清玄·昆仑"},
-    165: {"raceId": 6623, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    166: {"raceId": 7094, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    167: {"raceId": 6790, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    168: {"raceId": 6718, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    169: {"raceId": 6658, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    170: {"raceId": 6603, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    171: {"raceId": 7156, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    172: {"raceId": 7123, "exchangeType": "PetOpen", "prereqRaceId": 7115, "prereqName": "[灵初]业火虚无·伏妖"},
-    173: {"raceId": 7115, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    174: {"raceId": 7148, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    175: {"raceId": 7131, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    176: {"raceId": 7136, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    177: {"raceId": 7185, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    178: {"raceId": 7152, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    179: {"raceId": 6575, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    180: {"raceId": 6974, "exchangeType": "PetOpen", "prereqRaceId": 6964, "prereqName": "[灵初]神寓天命·女帝"},
-    181: {"raceId": 6964, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    182: {"raceId": 7228, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    183: {"raceId": 7185, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    184: {"raceId": 7067, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
+    164: {"raceId": 6631, "exchangeType": "PetOpen", "prereqRaceId": 6623, "prereqName": "[灵初]创迹清玄·昆仑", "evoType": 2, "directNew": False},
+    165: {"raceId": 6623, "exchangeType": "PetOpen", "prereqRaceId": 5493, "prereqName": "[神运]创界神机·昆仑", "evoType": 3, "directNew": True},
+    166: {"raceId": 7094, "exchangeType": "PetOpen", "prereqRaceId": 5394, "prereqName": "[神运]神谕壮志·青云", "evoType": 3, "directNew": True},
+    167: {"raceId": 6790, "exchangeType": "PetOpen", "prereqRaceId": 5517, "prereqName": "[神运]森邃灵王·阿瑞斯", "evoType": 3, "directNew": True},
+    168: {"raceId": 6718, "exchangeType": "PetOpen", "prereqRaceId": 4368, "prereqName": "[星迹]终神无暗·尤列尔", "evoType": 3, "directNew": True},
+    169: {"raceId": 6658, "exchangeType": "PetOpen", "prereqRaceId": 5474, "prereqName": "[神运]星穹圣王·帝释天", "evoType": 3, "directNew": True},
+    170: {"raceId": 6603, "exchangeType": "PetOpen", "prereqRaceId": 5468, "prereqName": "[神运]八荒伏苍·天蛮王", "evoType": 3, "directNew": True},
+    171: {"raceId": 7156, "exchangeType": "PetOpen", "prereqRaceId": 6009, "prereqName": "[神运]甜心派对·茜茜", "evoType": 3, "directNew": True},
+    172: {"raceId": 7123, "exchangeType": "PetOpen", "prereqRaceId": 7115, "prereqName": "[灵初]业火虚无·伏妖", "evoType": 2, "directNew": False},
+    173: {"raceId": 7115, "exchangeType": "PetOpen", "prereqRaceId": 5952, "prereqName": "[神运]焚灭虚无·伏妖", "evoType": 3, "directNew": True},
+    174: {"raceId": 7148, "exchangeType": "PetOpen", "prereqRaceId": 5443, "prereqName": "[神运]烬狮王者·龙炎", "evoType": 3, "directNew": True},
+    175: {"raceId": 7131, "exchangeType": "PetOpen", "prereqRaceId": 4466, "prereqName": "[星迹]赤妖原烬·御神", "evoType": 3, "directNew": True},
+    176: {"raceId": 7136, "exchangeType": "PetOpen", "prereqRaceId": 5397, "prereqName": "[神运]烈焰莲凰·末炎", "evoType": 3, "directNew": True},
+    177: {"raceId": 7185, "exchangeType": "PetOpen", "prereqRaceId": 5539, "prereqName": "[神运]神决御命·梵天", "evoType": 3, "directNew": True},
+    178: {"raceId": 7152, "exchangeType": "PetOpen", "prereqRaceId": 4468, "prereqName": "[星迹]孤矢天星·帝释天", "evoType": 3, "directNew": True},
+    179: {"raceId": 6575, "exchangeType": "PetOpen", "prereqRaceId": 5440, "prereqName": "[神运]谋定千古·诸葛亮", "evoType": 3, "directNew": True},
+    180: {"raceId": 6974, "exchangeType": "PetOpen", "prereqRaceId": 6964, "prereqName": "[灵初]神寓天命·女帝", "evoType": 2, "directNew": False},
+    181: {"raceId": 6964, "exchangeType": "PetOpen", "prereqRaceId": 5275, "prereqName": "[神运]神谕命绘·女帝", "evoType": 3, "directNew": True},
+    182: {"raceId": 7228, "exchangeType": "PetOpen", "prereqRaceId": 5983, "prereqName": "[神运]戾声雷颂·噩礼丝", "evoType": 3, "directNew": True},
+    183: {"raceId": 7185, "exchangeType": "PetOpen", "prereqRaceId": 5539, "prereqName": "[神运]神决御命·梵天", "evoType": 3, "directNew": True},
+    184: {"raceId": 7067, "exchangeType": "PetOpen", "prereqRaceId": 5725, "prereqName": "[神运]沉冥夙夜·末炎", "evoType": 3, "directNew": True},
     185: {"raceId": 7011, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    186: {"raceId": 7001, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    187: {"raceId": 6996, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    188: {"raceId": 6898, "exchangeType": "PetOpen", "prereqRaceId": 6890, "prereqName": "[灵初]陨灭无生·法纳斯"},
-    189: {"raceId": 6890, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    190: {"raceId": 6909, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    191: {"raceId": 6924, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    192: {"raceId": 6919, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    193: {"raceId": 6913, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    194: {"raceId": 6933, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
-    195: {"raceId": 6916, "exchangeType": "PetGain", "prereqRaceId": 0, "prereqName": ""},
+    186: {"raceId": 7001, "exchangeType": "PetOpen", "prereqRaceId": 5289, "prereqName": "[神运]识海学神·帝一鸣", "evoType": 3, "directNew": True},
+    187: {"raceId": 6996, "exchangeType": "PetOpen", "prereqRaceId": 5299, "prereqName": "[神运]继承兆示·以世", "evoType": 3, "directNew": True},
+    188: {"raceId": 6898, "exchangeType": "PetOpen", "prereqRaceId": 6890, "prereqName": "[灵初]陨灭无生·法纳斯", "evoType": 2, "directNew": False},
+    189: {"raceId": 6890, "exchangeType": "PetOpen", "prereqRaceId": 5895, "prereqName": "[神运]寂灭无生·法纳斯", "evoType": 3, "directNew": True},
+    190: {"raceId": 6909, "exchangeType": "PetOpen", "prereqRaceId": 5919, "prereqName": "[神运]魇影狼皇·修尔", "evoType": 3, "directNew": True},
+    191: {"raceId": 6924, "exchangeType": "PetOpen", "prereqRaceId": 5933, "prereqName": "[神运]冥灭魔神·修尔", "evoType": 3, "directNew": True},
+    192: {"raceId": 6919, "exchangeType": "PetOpen", "prereqRaceId": 5190, "prereqName": "[星迹]魔渊血怒·冥皇", "evoType": 3, "directNew": True},
+    193: {"raceId": 6913, "exchangeType": "PetOpen", "prereqRaceId": 5914, "prereqName": "[神运]影寂极夜·月影王", "evoType": 3, "directNew": True},
+    194: {"raceId": 6933, "exchangeType": "PetOpen", "prereqRaceId": 5923, "prereqName": "[神运]拾光流年·伊丽莎白", "evoType": 3, "directNew": True},
+    195: {"raceId": 6916, "exchangeType": "PetOpen", "prereqRaceId": 5918, "prereqName": "[神运]沙海怒涛·洛萨", "evoType": 3, "directNew": True},
 }
 for _exchange_pet in REBACK_EXCHANGE_PETS_LV4:
     _meta = REBACK_EXCHANGE_PET_META.get(_exchange_pet["index"])
@@ -3971,8 +3971,9 @@ def load_owned_races(path: str | None) -> tuple[set[int] | None, dict]:
 def annotate_exchange_offer(offer: dict, owned_races: set[int] | None) -> dict:
     """为兑换商品补充奖励类型、进化前置拥有状态与当前是否可获取。
 
-    PetOpen 只是开启进化入口，必须拥有前置形态并通过进化面板；PetGain 才是直接获得。
-    拥有缓存缺失、类型未知或任选元数据缺失时 obtainableNow 为 None，不得当作可领取。
+    PetOpen 是兑换后开启 PetOpen 面板：官方 evoType=1/3 支持直接新获得（directNew），
+    不要求已拥有前置；只有 evoType=2「仅放入进化」才必须拥有前置形态并放入进化。
+    PetGain 兑换后直接获得；拥有缓存缺失、类型未知或任选元数据缺失时不得当作可领取。
     """
     etype = str(offer.get("exchangeType") or "unknown").strip()
     if etype not in ("PetOpen", "PetGain", "Choice"):
@@ -3988,7 +3989,13 @@ def annotate_exchange_offer(offer: dict, owned_races: set[int] | None) -> dict:
         except (TypeError, ValueError):
             pre = 0
         offer["prereqRaceId"] = pre
-        if owned_races is None:
+        direct_new = bool(offer.get("directNew")) or int(offer.get("evoType") or 0) in (1, 3)
+        offer["directNew"] = direct_new
+        if direct_new:
+            offer["exchangeTypeLabel"] = "新获得或进化"
+            offer["prereqOwned"] = (pre in owned_races) if (owned_races is not None and pre > 0) else None
+            offer["obtainableNow"] = True
+        elif owned_races is None:
             offer["prereqOwned"] = None
             offer["blockedReason"] = "拥有精灵缓存不可用，无法确认进化前置"
         elif pre <= 0:
@@ -4028,7 +4035,7 @@ def annotate_exchange_offer(offer: dict, owned_races: set[int] | None) -> dict:
 
 
 def summarize_exchange_pets(pets: list) -> dict:
-    out = {"total": 0, "directGain": [], "evolutionReady": [], "choicesReady": [],
+    out = {"total": 0, "directGain": [], "directNewGain": [], "evolutionReady": [], "choicesReady": [],
            "blocked": [], "unknown": []}
     for p in pets:
         if not isinstance(p, dict):
@@ -4040,7 +4047,8 @@ def summarize_exchange_pets(pets: list) -> dict:
             out["directGain"].append(name)
         elif etype == "PetOpen":
             if p.get("obtainableNow") is True:
-                out["evolutionReady"].append(name)
+                key = "directNewGain" if p.get("directNew") else "evolutionReady"
+                out[key].append(name)
             elif p.get("obtainableNow") is False:
                 out["blocked"].append({"name": name, "exchangeType": etype,
                                        "reason": p.get("blockedReason") or "缺少进化前置"})
