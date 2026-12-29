@@ -58,4 +58,4 @@
 
 - 进场灵盾与生命补给口径：关卡 `own_initial_shield`/`enemy_initial_shield` 在 `battle_start` 全部结算后按 sid 覆盖开局 `shield`（服务端 `shp` 观测值，`replay_gate.py` 同步校验）；`heal` 的 `base: true` 按被治疗者 `base_life` 计算，`shield_src` 的 `base: true` 按效果来源 `base_life` 计算；[连携储备] 在拥有者出手结束后转化为 `used["_links"]`，需下一次己阵精灵出手才触发[连携]额外出手。
 
-- 百变阵加成：`sim/affix.py` 提供官方 0..9 号阵法属性表与 `affix_info()`，`Battle` 读取 `stage.own_affix` 只改 A 侧六维/概率/flag；`solve.py` 的 `--affix-search` 对前 `--affix-top-k` 个候选逐号模拟并写入结果 `affix`/`ownAffix`/`affix_search`，`confirm.py --affix` 覆盖关卡加成并回显；`prepare` 默认自动选择并透传到确认与写阵 `nextSteps`。
+- 百变阵加成：`sim/affix.py` 提供官方 0..9 号阵法属性表与 `affix_info()`，`Battle` 读取 `stage.own_affix` 只改 A 侧六维/概率/flag；`solve.py` 的 `--affix-search` 对前 `--affix-top-k` 个候选在全部 `--battle-seeds`（未指定时用 `--battle-seed`）上逐号模拟，按跨 seed 稳健键选择并写入结果 `affix`/`ownAffix`/`affix_search`，`confirm.py --affix` 覆盖关卡加成并回显；`prepare` 默认自动选择并透传到确认与写阵 `nextSteps`。

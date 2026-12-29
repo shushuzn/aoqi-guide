@@ -1728,10 +1728,12 @@ def main(argv=None):
             picked = pick_best_affix(
                 r, rules, stage, enemy, args,
                 stargod_space=stargod_space if "stargod_space" in locals() else None,
-                astrolabe_space=astrolabe_space if "astrolabe_space" in locals() else None)
+                astrolabe_space=astrolabe_space if "astrolabe_space" in locals() else None,
+                battle_seeds=battle_seeds, threshold=survive_threshold)
             r["calls"] = int(r.get("calls") or 0) + int(picked.get("calls") or 0)
             audit = {k: picked.get(k) for k in
-                     ("chosen", "chosenDesc", "incomplete", "criterion", "base", "options")}
+                     ("chosen", "chosenDesc", "incomplete", "criterion", "rankKey",
+                      "base", "options")}
             r["affix_search"] = audit
             if picked.get("chosen") is not None:
                 r["affix"] = int(picked["chosen"])
@@ -1739,12 +1741,19 @@ def main(argv=None):
                 r["res"] = picked["res"]
             if picked.get("incomplete"):
                 affix_incomplete = True
-        results.sort(key=lambda x: search_key(x["res"]), reverse=True)
+        def _candidate_pre_sweep_key(item: dict):
+            audit = item.get("affix_search") or {}
+            rank = audit.get("rankKey")
+            if isinstance(rank, list) and rank:
+                return (1, tuple(rank), search_key(item.get("res") or {}))
+            return (0, (), search_key(item.get("res") or {}))
+
+        results.sort(key=_candidate_pre_sweep_key, reverse=True)
         affix_search_meta = {
             "enabled": True,
             "topK": top_n,
             "incomplete": affix_incomplete,
-            "criterion": "search_key on --battle-seed; ties keep lower affix id",
+            "criterion": "seed_sweep robustKey on --battle-seeds (or --battle-seed); ties keep lower affix id",
         }
 
     # 最终候选多 seed 复评：只对排在前面的方案重跑，按稳健键重新排序
@@ -2148,49 +2157,93 @@ def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
 
 def pick_best_affix(r: dict, rules: dict, stage: dict, enemy, args,
                      stargod_space: dict | None = None,
-                     astrolabe_space: dict | None = None) -> dict:
-    """对单个候选依次模拟 1..9 号百变阵加成，按 search_key 选最佳（平手保留较小 id）。"""
+                     astrolabe_space: dict | None = None,
+                     battle_seeds: list[int] | None = None,
+                     threshold: int = 0) -> dict:
+    """对单个候选依次模拟 1..9 号百变阵加成，按多种子稳健键选最佳（平手保留较小 id）。"""
     guard = _EVAL_GUARD
     deadline = guard.deadline if guard is not None else None
     prune = bool(guard is not None and guard.prune_assumption_uses)
+    seeds = list(battle_seeds) if battle_seeds else [int(args.battle_seed)]
+    primary_seed = int(args.battle_seed) if int(args.battle_seed) in seeds else seeds[0]
     rows: list[dict] = []
     best_id: int | None = None
+    best_key: tuple | None = None
     best_res: dict | None = None
     calls = 0
     incomplete = False
     for aid in range(1, 10):
-        if guard is not None and not guard.begin():
-            incomplete = True
-            break
-        res = evaluate_result_with_plans(
-            r, args.battle_seed, rules, stage, enemy, policy=args.policy,
-            max_rounds=args.max_rounds, stargod_space=stargod_space,
-            astrolabe_space=astrolabe_space, stop_on_assumption=prune,
-            deadline=deadline, affix=aid)
-        if res.get("deadline_exceeded"):
-            incomplete = True
+        per_seed: list[dict] = []
+        primary_res: dict | None = None
+        affix_incomplete = False
+        for seed in seeds:
+            if guard is not None and not guard.begin():
+                incomplete = True
+                affix_incomplete = True
+                break
+            res = evaluate_result_with_plans(
+                r, seed, rules, stage, enemy, policy=args.policy,
+                max_rounds=args.max_rounds, stargod_space=stargod_space,
+                astrolabe_space=astrolabe_space, stop_on_assumption=prune,
+                deadline=deadline, affix=aid)
+            if res.get("deadline_exceeded"):
+                incomplete = True
+                affix_incomplete = True
+                if guard is not None:
+                    guard.release("time_limit_exceeded")
+                break
             if guard is not None:
-                guard.release("time_limit_exceeded")
+                guard.record(res)
+            calls += 1
+            per_seed.append({"seed": seed, **_seed_res_summary(res)})
+            if seed == primary_seed:
+                primary_res = res
+        if affix_incomplete or primary_res is None:
+            incomplete = True
             break
-        if guard is not None:
-            guard.record(res)
-        calls += 1
+        sweep = summarize_seed_sweep(seeds, per_seed)
+        agg = sweep["aggregate"]
+        wins = int(agg.get("winCount") or 0)
+        qualified = sum(
+            1 for p in per_seed
+            if p.get("winner") == "A"
+            and (threshold <= 0 or int(p.get("survive_a") or 0) >= threshold)
+        )
+        rank_key = (qualified, wins, int(agg.get("cleanCount") or 0),
+                    -int(agg.get("assumptionCount") or 0),
+                    float(agg.get("scoreMin") or 0.0),
+                    float(agg.get("scoreMean") or 0.0),
+                    float(agg.get("damageMean") or 0.0),
+                    -float(agg.get("heartMean") or 0.0))
         rows.append({
             "id": aid, "desc": affix_info(aid)["desc"],
-            "winner": res.get("winner"), "score": res.get("score"),
-            "rounds": res.get("rounds"), "damage_dealt_a": res.get("damage_dealt_a"),
-            "a_hp_frac": res.get("a_hp_frac"), "b_hp_frac": res.get("b_hp_frac"),
+            "seeds": seeds,
+            "qualifiedCount": qualified,
+            "winCount": wins,
+            "cleanCount": int(agg.get("cleanCount") or 0),
+            "scoreMin": agg.get("scoreMin"),
+            "scoreMean": agg.get("scoreMean"),
+            "damageMean": agg.get("damageMean"),
+            "heartMean": agg.get("heartMean"),
+            "robustKey": list(agg.get("robustKey") or []),
+            "winner": primary_res.get("winner"), "score": primary_res.get("score"),
+            "rounds": primary_res.get("rounds"),
+            "damage_dealt_a": primary_res.get("damage_dealt_a"),
+            "a_hp_frac": primary_res.get("a_hp_frac"),
+            "b_hp_frac": primary_res.get("b_hp_frac"),
+            "perSeed": per_seed,
         })
-        if best_res is None or search_key(res) > search_key(best_res):
-            best_id, best_res = aid, res
+        if best_key is None or rank_key > best_key:
+            best_id, best_key, best_res = aid, rank_key, primary_res
     base = r.get("res") or {}
     return {
         "chosen": best_id,
         "chosenDesc": affix_info(best_id)["desc"] if best_id is not None else None,
         "res": best_res,
+        "rankKey": list(best_key) if best_key is not None else None,
         "calls": calls,
         "incomplete": incomplete or best_id is None,
-        "criterion": "search_key on --battle-seed; ties keep lower affix id",
+        "criterion": "seed_sweep robustKey on --battle-seeds (or --battle-seed); ties keep lower affix id",
         "base": {
             "winner": base.get("winner"), "score": base.get("score"),
             "rounds": base.get("rounds"), "damage_dealt_a": base.get("damage_dealt_a"),

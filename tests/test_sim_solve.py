@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import random
 import sys
+import types
 
 from sim_test_common import SIM_DIR, check, finish
 
@@ -302,8 +303,55 @@ def test_seed_sweep_deadline_and_prune():
           and summary["budgetExhausted"] is False and summary["exhausted"] is True, str(summary))
 
 
+def test_affix_search_uses_multi_seed_robust_key():
+    """--affix-search 在 --battle-seeds 下必须按跨 seed 稳健结果选加成，而非单 seed 分数。"""
+    old_guard = solve_mod._EVAL_GUARD
+    old_eval = solve_mod.evaluate_result_with_plans
+    calls = []
+
+    def fake_eval(r, seed, rules, stage, enemy, **kw):
+        aid = kw["affix"]
+        calls.append((aid, seed))
+        if aid == 2 and seed == 1:
+            res = {"winner": "A", "score": 100.0, "survive_a": 1, "alive_a": 1,
+                   "alive_b": 0, "rounds": 3, "heart": 0, "damage_dealt_a": 900.0,
+                   "a_hp_frac": 0.9, "b_hp_frac": 0.0, "model_assumption_uses": []}
+        elif aid == 7:
+            res = {"winner": "A", "score": 10.0, "survive_a": 1, "alive_a": 1,
+                   "alive_b": 0, "rounds": 5, "heart": 0, "damage_dealt_a": 500.0,
+                   "a_hp_frac": 0.9, "b_hp_frac": 0.0, "model_assumption_uses": []}
+        else:
+            res = {"winner": "B", "score": -50.0, "survive_a": 0, "alive_a": 0,
+                   "alive_b": 1, "rounds": 4, "heart": 0, "damage_dealt_a": 100.0,
+                   "a_hp_frac": 0.0, "b_hp_frac": 0.9, "model_assumption_uses": []}
+        return res
+
+    solve_mod._EVAL_GUARD = None
+    solve_mod.evaluate_result_with_plans = fake_eval
+    try:
+        args = types.SimpleNamespace(battle_seed=1, policy="kill", max_rounds=30)
+        picked = solve_mod.pick_best_affix(
+            {"res": {}, "state": []}, {}, {}, [], args,
+            battle_seeds=[1, 2, 3], threshold=0)
+    finally:
+        solve_mod.evaluate_result_with_plans = old_eval
+        solve_mod._EVAL_GUARD = old_guard
+    row7 = next((x for x in picked["options"] if x["id"] == 7), None)
+    row2 = next((x for x in picked["options"] if x["id"] == 2), None)
+    check("solve: --affix-search 多种子下选跨 seed 全胜加成而非单 seed 高分成",
+          picked["chosen"] == 7 and picked["calls"] == 27
+          and row7 and row7["winCount"] == 3 and row7["qualifiedCount"] == 3
+          and row2 and row2["winCount"] == 1
+          and "seed_sweep" in picked["criterion"],
+          str(picked)[:600])
+    check("solve: 多种子加成搜索记录跨 seed 排名键",
+          picked.get("rankKey") and picked["rankKey"][0] == 3
+          and picked["rankKey"][1] == 3, str(picked.get("rankKey")))
+
+
 def main() -> int:
     test_assumption_prefilter_and_block_reasons()
+    test_affix_search_uses_multi_seed_robust_key()
     rules = load_rules("wen1")
     stage = load_stage("wen1")
     enemy = [(e["cell"], e["sid"]) for e in stage["enemy"]]
