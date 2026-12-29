@@ -176,6 +176,83 @@ def test_eval_guard_budget_and_prune():
           pr.get("budget_exhausted") is True and pr.get("score", 0) < 0, str(pr))
 
 
+def test_stage_contracts_time_limit_and_seed_budget():
+    import json as _json
+    import os as _os
+    import tempfile as _tempfile
+    import time as _time
+
+    pairs = solve_mod.stage_contract_pairs({
+        "own_contracts": [{"owner": "10", "contract": "11"},
+                          {"owner": "10", "contract": "11"},
+                          {"owner": "", "contract": "x"}],
+    })
+    check("solve: stage own_contracts 去重解析", pairs == [("10", "11")], str(pairs))
+
+    guard = solve_mod.EvalGuard(time_limit=0.001)
+    _time.sleep(0.02)
+    ok = guard.begin()
+    check("solve: EvalGuard 墙钟时限到点后拒绝新增模拟",
+          ok is False and guard.timed_out is True and guard.exhausted is True
+          and guard.summary().get("timedOut") is True, str(guard.summary()))
+
+    sw = solve_mod.summarize_seed_sweep([1, 2], [
+        {"seed": 1, "winner": "A", "score": 1.0, "assumptionCount": 0},
+        {"seed": 2, "skipped": True, "reason": "eval_budget_exhausted",
+         "winner": None, "score": None, "assumptionCount": 0},
+    ])
+    check("solve: seed sweep 预算跳过显式标记 incomplete 且不计为通过",
+          sw.get("incomplete") is True and sw["aggregate"]["completedCount"] == 1
+          and sw["aggregate"]["winCount"] == 1 and sw["aggregate"]["cleanCount"] == 1
+          and sw["skippedSeeds"][0]["reason"] == "eval_budget_exhausted", str(sw))
+    verdict = solve_mod.solution_verdict([{"tag": "x", "seed_sweep": sw}])
+    check("solve: 未完成的多 seed 复评返回 incomplete_seed_sweep 而非 solved/无解",
+          verdict["solution_found"] is False and verdict["verdict"] == "incomplete_seed_sweep"
+          and verdict["blockReasons"][0]["code"] == "seed_sweep_incomplete", str(verdict))
+
+    base_spirit = {
+        "attr": "光", "role": "神攻", "power": 1,
+        "stats": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10},
+        "normal": {"label": "普", "use": "pa", "mult": 1.0, "targets": 1},
+        "super": {"label": "超", "use": "pa", "mult": 2.0, "targets": 1},
+    }
+    cli_rules = {"spirits": {
+        "10": dict(base_spirit, name="召唤师"),
+        "11": dict(base_spirit, name="契约兽"),
+    }}
+    with _tempfile.TemporaryDirectory() as td:
+        stage_path = _os.path.join(td, "stage.json")
+        out_path = _os.path.join(td, "out.json")
+        owned_path = _os.path.join(td, "owned.json")
+        _json.dump({"id": "contract-auto", "enemy": [],
+                    "constraints": {"own_slots": 2, "max_soul_masters": 1}, "rule": {},
+                    "own_contracts": [{"owner": "10", "contract": "11"}]},
+                   open(stage_path, "w", encoding="utf-8"))
+        _json.dump({"pets": []}, open(owned_path, "w", encoding="utf-8"))
+        orig_load_rules = solve_mod.load_rules
+        solve_mod.load_rules = lambda *a, **k: cli_rules
+        try:
+            rc = solve_mod.main(["--stage-file", stage_path, "--own", "10",
+                                 "--owned-file", owned_path, "--restarts", "1",
+                                 "--max-rounds", "1", "--battle-seeds", "1,2",
+                                 "--max-evals", "1", "--quiet", "--out", out_path])
+            payload = _json.load(open(out_path, encoding="utf-8"))
+            check("solve: CLI 自动采用关卡 own_contracts 配对且预算覆盖多 seed 复评",
+                  rc == 0 and payload.get("summon_pair") == {
+                      "owner": "10", "contract": "11", "cells": {"owner": 1, "contract": 2}}
+                  and payload.get("slots") == 2
+                  and payload["evalGuard"]["usedEvals"] == 1
+                  and payload["seed_sweep"]["incomplete"] is True
+                  and payload["verdict"] == "incomplete_seed_sweep"
+                  and payload["results"][0]["seed_sweep"]["incomplete"] is True,
+                  str({"summon_pair": payload.get("summon_pair"), "slots": payload.get("slots"),
+                       "guard": payload.get("evalGuard"), "verdict": payload.get("verdict"),
+                       "seed_sweep": payload.get("seed_sweep")}))
+        finally:
+            solve_mod.load_rules = orig_load_rules
+            solve_mod._EVAL_GUARD = None
+
+
 def main() -> int:
     test_assumption_prefilter_and_block_reasons()
     rules = load_rules("wen1")
@@ -269,6 +346,7 @@ def main() -> int:
 
     test_pool_top_and_contract_validation()
     test_eval_guard_budget_and_prune()
+    test_stage_contracts_time_limit_and_seed_budget()
     return finish()
 
 

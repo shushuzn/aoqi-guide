@@ -104,6 +104,9 @@ def _profile_flags(args) -> list[str]:
         os.path.dirname(os.path.abspath(args.panel_file)), "aoqi-sim-profile")
     flags: list[str] = []
     for key, name, flag in (("stargods", "stargods.json", "--stargod-file"),
+                            ("flags", "flags.json", "--flags-file"),
+                            ("astrolabe", "astrolabe.json", "--astrolabe-file"),
+                            ("yuanhun", "yuanhun.json", "--yuanhun-file"),
                             ("effects", "effects.json", "--effects-file")):
         path = os.path.join(profile_dir, name)
         if os.path.isfile(path):
@@ -189,6 +192,16 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
         ]
         if args.sim_profile_dir:
             cmd += ["--sim-profile-dir", args.sim_profile_dir]
+        if getattr(args, "solve_max_evals", 0):
+            cmd += ["--solve-max-evals", str(int(args.solve_max_evals))]
+        if getattr(args, "solve_time_limit", 0):
+            cmd += ["--solve-time-limit", str(int(args.solve_time_limit))]
+        if getattr(args, "solve_progress_every", 0):
+            cmd += ["--solve-progress-every", str(int(args.solve_progress_every))]
+        if getattr(args, "solve_prune_assumption_uses", False):
+            cmd += ["--solve-prune-assumption-uses"]
+        if getattr(args, "solve_max_rounds", 0):
+            cmd += ["--solve-max-rounds", str(int(args.solve_max_rounds))]
         if stage_file:
             cmd += ["--stage-file", stage_file]
         if replay_file:
@@ -199,7 +212,9 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
             if args.refresh_missing_panels:
                 cmd += ["--refresh-missing-panels"]
             cmd += conn_flags(args)
-        payload = runner(cmd, out, max(120.0, float(args.solve_timeout) * 2.0))
+        prep_timeout = max(120.0, float(args.solve_timeout) * 2.0,
+                           float(getattr(args, "solve_time_limit", 0) or 0) + 60.0)
+        payload = runner(cmd, out, prep_timeout)
         record("prepare", bool(not payload.get("__error") and payload.get("ok") and not payload.get("blocked")),
                out=out, returncode=payload.get("__returncode"),
                blocked=bool(payload.get("blocked")), verdict=(payload.get("prepare") or {}).get("confirm", {}).get("verdict"))
@@ -395,6 +410,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--restarts", type=int, default=8)
     ap.add_argument("--solve-jobs", type=int, default=4)
     ap.add_argument("--solve-timeout", type=float, default=180.0)
+    ap.add_argument("--solve-max-evals", type=int, default=0, help="透传 prepare/solve 最大模拟场次（0 不限）")
+    ap.add_argument("--solve-time-limit", type=int, default=0, help="透传 prepare/solve 墙钟时限秒（0 不限）")
+    ap.add_argument("--solve-progress-every", type=int, default=0, help="透传 prepare/solve 进度间隔（0 关闭）")
+    ap.add_argument("--solve-prune-assumption-uses", action="store_true", help="透传 prepare/solve 占位假设剪枝")
+    ap.add_argument("--solve-max-rounds", type=int, default=0, help="透传 prepare/solve 清场回合上限（0 默认）")
     ap.add_argument("--replay-seeds", default="1,2,3")
     ap.add_argument("--replay-timeout", type=float, default=180.0)
     ap.add_argument("--command-timeout", type=float, default=120.0, help="info/fight/set-formation/calibrate 子进程超时秒数")
@@ -426,6 +446,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.offline and not args.state_file:
         print("错误：--offline 需要 --state-file", file=sys.stderr)
         return 2
+    for name in ("solve_max_evals", "solve_time_limit", "solve_progress_every", "solve_max_rounds"):
+        if int(getattr(args, name, 0) or 0) < 0:
+            print(f"错误：--{name.replace('_', '-')} 不能为负数", file=sys.stderr)
+            return 2
     out_dir = args.out_dir
     try:
         assert_outside_repo(os.path.abspath(out_dir), "--out-dir")

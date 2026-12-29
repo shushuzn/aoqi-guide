@@ -184,11 +184,66 @@ def test_cli_requires_user_said_and_rejects_offline_apply():
         print("  ok  loop CLI 要求写操作 --user-said 且拒绝 --offline --apply")
 
 
+def test_profile_flags_and_solve_options_passthrough():
+    """loop 统一拼接完整养成档案参数，并把求解预算/时限/进度/剪枝/回合上限透传给 prepare。"""
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        for name in ("pool.json", "panels.json", "owned.json"):
+            open(os.path.join(td, name), "w", encoding="utf-8").write("{}")
+        prof = os.path.join(td, "aoqi-sim-profile")
+        os.makedirs(prof)
+        for fn in ("stargods.json", "flags.json", "astrolabe.json", "yuanhun.json", "effects.json"):
+            json.dump({}, open(os.path.join(prof, fn), "w", encoding="utf-8"))
+        state_path = os.path.join(td, "state.json")
+        json.dump({"response": {"p2": 1, "ft": 1}, "gold": 0},
+                  open(state_path, "w", encoding="utf-8"))
+        args = mod.build_parser().parse_args([
+            "--offline", "--state-file", state_path,
+            "--own-file", os.path.join(td, "pool.json"),
+            "--panel-file", os.path.join(td, "panels.json"),
+            "--owned-file", os.path.join(td, "owned.json"),
+            "--sim-profile-dir", prof, "--out-dir", os.path.join(td, "loop"),
+            "--solve-max-evals", "50", "--solve-time-limit", "30",
+            "--solve-progress-every", "10", "--solve-prune-assumption-uses",
+            "--solve-max-rounds", "4",
+        ])
+        flags = mod._profile_flags(args)
+        for flag, fn in (("--stargod-file", "stargods.json"), ("--flags-file", "flags.json"),
+                         ("--astrolabe-file", "astrolabe.json"),
+                         ("--yuanhun-file", "yuanhun.json"), ("--effects-file", "effects.json")):
+            assert flag in flags and os.path.join(prof, fn) in flags, flags
+        seen = []
+
+        def runner(cmd, out_path, timeout):
+            kind = _cmd_kind(cmd)
+            if kind == "info":
+                return {"ok": True, "stateBefore": {"passed": 1, "total": 15, "complete": False,
+                                                    "nextStage": 2, "remainingWins": 2}}
+            if kind == "prepare":
+                seen.append((cmd, timeout))
+                return {"ok": True, "blocked": False, "summary": {"stage": 2, "mode": "summon_pair",
+                                                                  "ps": "1#2#0#0#0#0#0#0#0"}}
+            raise AssertionError(kind)
+
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code, state = mod.run_loop(args, runner=runner)
+        assert code == 0 and state["stopReason"] == "preview-ready", state
+        cmd, timeout = seen[0]
+        for flag, val in (("--solve-max-evals", "50"), ("--solve-time-limit", "30"),
+                          ("--solve-progress-every", "10"), ("--solve-max-rounds", "4")):
+            assert cmd[cmd.index(flag) + 1] == val, (flag, cmd)
+        assert "--solve-prune-assumption-uses" in cmd
+        assert timeout >= 90, timeout
+        print("  ok  loop 完整养成档案参数与求解预算/进度参数透传")
+
+
 def main():
     test_preview_readonly_runs_info_and_prepare_only()
     test_apply_failure_calibrate_replay_then_win_until_complete()
     test_replay_failure_stops_without_second_fight()
     test_cli_requires_user_said_and_rejects_offline_apply()
+    test_profile_flags_and_solve_options_passthrough()
     print("aoqi-lingchuwen-loop tests passed")
 
 

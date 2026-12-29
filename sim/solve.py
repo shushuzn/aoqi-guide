@@ -82,6 +82,18 @@ def parse_summon_pair(spec: str | None) -> tuple[str, str] | None:
     return parts[0], parts[1]
 
 
+def stage_contract_pairs(stage: dict) -> list[tuple[str, str]]:
+    """读取关卡 own_contracts 配对列表（去重）；无显式 --summon-pair 时自动采用。"""
+    out: list[tuple[str, str]] = []
+    for spec in (stage or {}).get("own_contracts") or []:
+        if not isinstance(spec, dict):
+            continue
+        owner, contract = str(spec.get("owner") or ""), str(spec.get("contract") or "")
+        if owner and contract and (owner, contract) not in out:
+            out.append((owner, contract))
+    return out
+
+
 
 def _transform_op_targets(spec: dict):
     """列出模型 triggers 里 transform 操作的目标模型 sid（去重保持顺序）。"""
@@ -494,26 +506,36 @@ def pool_neighbours(state: tuple, pool, rules, max_sm: int, summon_pair=None) ->
 
 
 class EvalGuard:
-    """整轮求解共享的模拟预算、分批进度与占位假设剪枝开关。"""
+    """整轮求解共享的模拟预算、墙钟时限、分批进度与占位假设剪枝开关。"""
 
     def __init__(self, max_evals: int | None = None, progress_every: int = 0,
-                 prune_assumption_uses: bool = False):
+                 prune_assumption_uses: bool = False, time_limit: float | None = None):
         self.max_evals = max_evals
         self.progress_every = max(0, int(progress_every or 0))
         self.prune_assumption_uses = bool(prune_assumption_uses)
+        self.time_limit = float(time_limit) if time_limit else None
         self.used = 0
         self.exhausted = False
+        self.budget_stopped = False
+        self.timed_out = False
         self.pruned = 0
         self.started = time.time()
+        self.deadline = (self.started + self.time_limit) if self.time_limit else None
         self.last = None
 
     def begin(self) -> bool:
+        if self.deadline is not None and time.time() >= self.deadline:
+            self.exhausted = True
+            self.timed_out = True
+            return False
         if self.max_evals is not None and self.used >= int(self.max_evals):
             self.exhausted = True
+            self.budget_stopped = True
             return False
         self.used += 1
         if self.max_evals is not None and self.used >= int(self.max_evals):
             self.exhausted = True
+            self.budget_stopped = True
         return True
 
     def record(self, res: dict) -> None:
@@ -536,6 +558,9 @@ class EvalGuard:
             "maxEvals": self.max_evals,
             "usedEvals": self.used,
             "exhausted": self.exhausted,
+            "budgetExhausted": self.budget_stopped,
+            "timedOut": self.timed_out,
+            "timeLimitSec": self.time_limit,
             "progressEvery": self.progress_every,
             "pruneAssumptionUses": self.prune_assumption_uses,
             "prunedAssumptionUses": self.pruned,
@@ -1249,6 +1274,8 @@ def main(argv=None):
     ap.add_argument("--max-rounds", type=int, default=30)
     ap.add_argument("--max-evals", type=int, default=None,
                     help="整轮求解模拟场次上限（达到后停止新增模拟并保留当前最优）")
+    ap.add_argument("--time-limit", type=float, default=None,
+                    help="整轮求解墙钟时限（秒，含最终多 seed 复评；到点停止新增模拟并保留当前结果）")
     ap.add_argument("--progress-every", type=int, default=0,
                     help="每累计 N 场模拟向 stderr 输出一次进度（默认 0 不输出）")
     ap.add_argument("--prune-assumption-uses", action="store_true",
@@ -1260,9 +1287,11 @@ def main(argv=None):
         raise SystemExit("--max-evals 不能为负数")
     if args.progress_every < 0:
         raise SystemExit("--progress-every 不能为负数")
+    if args.time_limit is not None and args.time_limit <= 0:
+        raise SystemExit("--time-limit 必须大于 0")
     global _EVAL_GUARD
     _EVAL_GUARD = EvalGuard(args.max_evals, args.progress_every,
-                           args.prune_assumption_uses)
+                           args.prune_assumption_uses, time_limit=args.time_limit)
     battle_seeds = None
     if args.battle_seeds:
         try:
@@ -1338,8 +1367,17 @@ def main(argv=None):
     owned_info = load_owned_contracts(owned_path)
 
     summon_pair = parse_summon_pair(args.summon_pair)
+    stage_pairs = stage_contract_pairs(stage)
+    auto_stage_pair = False
     if summon_pair:
         stage["own_contracts"] = [{"owner": summon_pair[0], "contract": summon_pair[1]}]
+    elif len(stage_pairs) == 1:
+        summon_pair = stage_pairs[0]
+        auto_stage_pair = True
+    elif len(stage_pairs) > 1:
+        raise SystemExit(
+            "关卡 own_contracts 包含多个配对，请用 --summon-pair 明确指定："
+            + "、".join(f"{o}:{c}" for o, c in stage_pairs))
     pool = ensure_summon_pair_pool(pool, rules, summon_pair)
     validate_pool_contracts(pool, rules, summon_pair, owned_info)
     pool_loaded = len(pool)
@@ -1363,7 +1401,7 @@ def main(argv=None):
         assumption_excluded = []
     base_slots = args.slots if args.slots is not None else int(
         (stage.get("constraints") or {}).get("own_slots", 7))
-    slots = int(base_slots) + (1 if (summon_pair and args.slots is None) else 0)
+    slots = int(base_slots) + (1 if (summon_pair and args.slots is None and not auto_stage_pair) else 0)
     if summon_pair and slots < 2:
         raise SystemExit("--summon-pair 至少需要 2 个上阵位")
     if len(pool) < slots:
@@ -1591,8 +1629,14 @@ def main(argv=None):
         ]
         seed_tasks: list[dict] = []
         seed_meta: list[tuple[int, int]] = []
+        skipped_meta: list[tuple[int, int, str]] = []
+        guard = _EVAL_GUARD
         for idx in range(sweep_top):
             for sd in battle_seeds:
+                if guard is not None and not guard.begin():
+                    reason = "time_limit_exceeded" if guard.timed_out else "eval_budget_exhausted"
+                    skipped_meta.append((idx, sd, reason))
+                    continue
                 seed_meta.append((idx, sd))
                 seed_tasks.append({
                     "r": candidates[idx], "seed": sd, "rules": rules,
@@ -1601,7 +1645,7 @@ def main(argv=None):
                     "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
                 })
         n_jobs = max(1, min(int(args.seed_jobs) if args.seed_jobs and args.seed_jobs > 0
-                            else min(4, len(seed_tasks)), len(seed_tasks)))
+                            else min(4, len(seed_tasks)), max(1, len(seed_tasks))))
         per_result: dict[int, list[dict]] = {idx: [] for idx in range(sweep_top)}
         ctx = None
         shared_context = None
@@ -1622,6 +1666,8 @@ def main(argv=None):
         if n_jobs <= 1 or len(seed_tasks) <= 1:
             for meta, payload in zip(seed_meta, seed_tasks):
                 res_sd = _seed_sweep_worker(payload)
+                if guard is not None:
+                    guard.record(res_sd)
                 per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
         else:
             pool_kwargs = {"max_workers": n_jobs, "mp_context": ctx}
@@ -1630,10 +1676,19 @@ def main(argv=None):
                 pool_kwargs["initargs"] = (shared_context,)
             with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
                 for meta, res_sd in zip(seed_meta, executor.map(_seed_sweep_worker, pool_tasks)):
+                    if guard is not None:
+                        guard.record(res_sd)
                     per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
+        for idx, sd, reason in skipped_meta:
+            per_result[idx].append({"seed": sd, "skipped": True, "reason": reason,
+                                    "winner": None, "score": None,
+                                    "assumptionCount": 0})
         for idx, r in enumerate(results[:sweep_top]):
             r["seed_sweep"] = summarize_seed_sweep(battle_seeds, per_result[idx])
         results.sort(key=robust_search_key, reverse=True)
+        if skipped_meta and guard is not None and guard.progress_every:
+            print(f"[solve] 多 seed 复评预算/时限耗尽，跳过 {len(skipped_meta)} 场",
+                  file=sys.stderr, flush=True)
     if not args.quiet:
         for r in results:
             if r.get("joint_loadout"):
@@ -1801,6 +1856,8 @@ def main(argv=None):
                 "seeds": battle_seeds,
                 "topK": int(args.seed_top_k) if battle_seeds else None,
                 "ranking": "winCount > cleanCount > -assumptionCount > scoreMin > scoreMean > damageMean > -heartMean" if battle_seeds else None,
+                "incomplete": any((r.get("seed_sweep") or {}).get("incomplete")
+                                  for r in out_results if isinstance(r.get("seed_sweep"), dict)),
             },
             "results": out_results,
         }
@@ -1831,11 +1888,13 @@ def _seed_res_summary(res: dict) -> dict:
 
 
 def summarize_seed_sweep(seeds: list[int], per_seed: list[dict]) -> dict:
-    scores = [float(p.get("score") or 0.0) for p in per_seed]
-    damages = [float(p.get("damage_dealt_a") or 0.0) for p in per_seed]
-    hearts = [float(p.get("heart") or 0.0) for p in per_seed]
-    wins = sum(1 for p in per_seed if p.get("winner") == "A")
-    assumption_counts = [int(p.get("assumptionCount", _assumption_count(p))) for p in per_seed]
+    completed = [p for p in per_seed if not p.get("skipped")]
+    skipped = [p for p in per_seed if p.get("skipped")]
+    scores = [float(p.get("score") or 0.0) for p in completed]
+    damages = [float(p.get("damage_dealt_a") or 0.0) for p in completed]
+    hearts = [float(p.get("heart") or 0.0) for p in completed]
+    wins = sum(1 for p in completed if p.get("winner") == "A")
+    assumption_counts = [int(p.get("assumptionCount", _assumption_count(p))) for p in completed]
     assumption_count = sum(assumption_counts)
     clean_count = sum(1 for c in assumption_counts if c == 0)
     score_mean = round(sum(scores) / len(scores), 6) if scores else 0.0
@@ -1845,6 +1904,9 @@ def summarize_seed_sweep(seeds: list[int], per_seed: list[dict]) -> dict:
     score_max = round(max(scores), 6) if scores else 0.0
     aggregate = {
         "count": len(per_seed),
+        "completedCount": len(completed),
+        "skippedCount": len(skipped),
+        "incomplete": bool(skipped),
         "winCount": wins,
         "cleanCount": clean_count,
         "assumptionCount": assumption_count,
@@ -1856,7 +1918,9 @@ def summarize_seed_sweep(seeds: list[int], per_seed: list[dict]) -> dict:
         "robustKey": [wins, clean_count, -assumption_count, score_min, score_mean,
                       damage_mean, -heart_mean],
     }
-    return {"seeds": list(seeds), "perSeed": per_seed, "aggregate": aggregate}
+    return {"seeds": list(seeds), "perSeed": per_seed, "aggregate": aggregate,
+            "incomplete": bool(skipped),
+            "skippedSeeds": [{"seed": p.get("seed"), "reason": p.get("reason")} for p in skipped]}
 
 
 def robust_search_key(r: dict) -> tuple:
@@ -2037,6 +2101,21 @@ def solution_verdict(results: list[dict], threshold: int = 0) -> dict:
                 "verdict": "solved",
                 "note": f"至少一个候选方案在复评的全部 battle seed 下满足胜利条件{threshold_note}，且全程未触发占位模型。",
                 "blockReasons": [],
+            }
+        incomplete_sweeps = [r for r in swept if (r.get("seed_sweep") or {}).get("incomplete")]
+        if incomplete_sweeps:
+            details = [{"tag": r.get("tag"),
+                        "skippedSeeds": (r.get("seed_sweep") or {}).get("skippedSeeds") or []}
+                       for r in incomplete_sweeps]
+            return {
+                "solution_found": False,
+                "verdict": "incomplete_seed_sweep",
+                "note": ("多 seed 复评因模拟预算或墙钟时限未完成，被跳过的 seed 不等于通过；"
+                         "本轮不能当作已找到稳健布阵，也不能据此判定无解。"),
+                "blockReasons": [reason(
+                    "seed_sweep_incomplete",
+                    "多 seed 复评未在预算/时限内完成，不能确认稳健过关",
+                    candidates=details)],
             }
         if assumption_bound:
             tags = [r.get("tag") for r in assumption_bound]

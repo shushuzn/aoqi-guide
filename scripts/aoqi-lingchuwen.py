@@ -19,6 +19,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Any
 
@@ -497,6 +498,34 @@ def _model_playable(models_dir: str, sid: str) -> bool:
     return bool(data.get("normal") and data.get("super"))
 
 
+def prepare_solve_tasks(stage_obj: dict[str, Any], pairs: list[dict[str, Any]]):
+    """关卡已有 own_contracts 时只跑关卡固定配对（单配对由 solve 自动读取，不手工注入）；否则 baseline+全部配对。"""
+    stage_pairs = _stage_contract_pairs(stage_obj)
+    pair_by_key = {(str(x.get("owner")), str(x.get("contract"))): x for x in pairs}
+    stage_task_pairs: list[dict[str, Any]] = []
+    for idx, (owner, contract) in enumerate(stage_pairs):
+        pair = dict(pair_by_key.get((owner, contract)) or {"owner": owner, "contract": contract})
+        pair["_fromStage"] = len(stage_pairs) == 1
+        stage_task_pairs.append(pair)
+    if stage_task_pairs:
+        tasks = [(f"stagepair{idx}", pair) for idx, pair in enumerate(stage_task_pairs, 1)]
+    else:
+        tasks = [("baseline", None)] + [(f"pair{idx}", pair) for idx, pair in enumerate(pairs, 1)]
+    return stage_pairs, stage_task_pairs, tasks
+
+
+def _stage_contract_pairs(stage_obj: dict[str, Any]) -> list[tuple[str, str]]:
+    """读取关卡 own_contracts 配对（去重）。"""
+    out: list[tuple[str, str]] = []
+    for spec in (stage_obj or {}).get("own_contracts") or []:
+        if not isinstance(spec, dict):
+            continue
+        owner, contract = str(spec.get("owner") or ""), str(spec.get("contract") or "")
+        if owner and contract and (owner, contract) not in out:
+            out.append((owner, contract))
+    return out
+
+
 def valid_summon_pairs(owned_info: dict[str, Any], pool: list[str], models_dir: str) -> list[dict[str, Any]]:
     """筛选可参战且召唤师在候选池里的账号契约配对。"""
     if not owned_info or not owned_info.get("available"):
@@ -517,20 +546,70 @@ def valid_summon_pairs(owned_info: dict[str, Any], pool: list[str], models_dir: 
     return out
 
 
-def _run_json_command(cmd: list[str], out_path: str, timeout: int) -> dict[str, Any]:
+_STREAM_STDERR_LOCK = threading.Lock()
+
+
+def _run_json_command(cmd: list[str], out_path: str, timeout: int,
+                      stream_prefix: str = "") -> dict[str, Any]:
+    if stream_prefix:
+        return _run_json_command_streaming(cmd, out_path, timeout, stream_prefix)
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return {"__error": f"命令超时（{timeout}s）：{' '.join(cmd[:2])}"}
+    return _read_command_payload(cmd, out_path, proc.returncode, proc.stderr or "", proc.stdout or "")
+
+
+def _run_json_command_streaming(cmd: list[str], out_path: str, timeout: int,
+                                stream_prefix: str) -> dict[str, Any]:
+    """执行子进程并把其 stderr 进度行实时转发到当前 stderr（超时只保留错误摘要）。"""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, bufsize=1)
+    chunks: dict[str, list[str]] = {"stdout": [], "stderr": []}
+
+    def drain(name: str, pipe, forward: bool) -> None:
+        try:
+            for line in iter(pipe.readline, ""):
+                chunks[name].append(line)
+                if forward:
+                    with _STREAM_STDERR_LOCK:
+                        sys.stderr.write(stream_prefix + line)
+                        sys.stderr.flush()
+        finally:
+            try:
+                pipe.close()
+            except Exception:
+                pass
+
+    threads = [threading.Thread(target=drain, args=("stdout", proc.stdout, False), daemon=True),
+               threading.Thread(target=drain, args=("stderr", proc.stderr, True), daemon=True)]
+    for t in threads:
+        t.start()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        for t in threads:
+            t.join(timeout=2)
+        return {"__error": f"命令超时（{timeout}s）：{' '.join(cmd[:2])}"}
+    for t in threads:
+        t.join()
+    return _read_command_payload(cmd, out_path, proc.returncode,
+                                 "".join(chunks["stderr"]), "".join(chunks["stdout"]))
+
+
+def _read_command_payload(cmd: list[str], out_path: str, returncode: int,
+                          stderr_text: str, stdout_text: str) -> dict[str, Any]:
     payload = None
     if os.path.isfile(out_path):
         try:
             payload = json.load(open(out_path, encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             return {"__error": f"读取输出失败：{exc}"}
-    if proc.returncode != 0:
-        tail = (proc.stderr or proc.stdout or "").strip()[-500:]
-        return {"__error": f"退出码 {proc.returncode}：{tail}", "__payload": payload}
+    if returncode != 0:
+        tail = (stderr_text or stdout_text or "").strip()[-500:]
+        return {"__error": f"退出码 {returncode}：{tail}", "__payload": payload}
     if payload is None:
         return {"__error": "命令未生成输出 JSON"}
     return payload if isinstance(payload, dict) else {"__error": "输出 JSON 不是对象"}
@@ -608,7 +687,7 @@ def _sim_solver_digest() -> str:
 def prepare_solve_cache_key(args, stage_obj: dict, profile: dict, pair: dict | None) -> str:
     """按关卡、面板、候选池、拥有清单、养成档案与模拟器版本生成求解缓存键。"""
     payload = {
-        "schema": "aoqi-lingchuwen-solve-cache/1",
+        "schema": "aoqi-lingchuwen-solve-cache/2",
         "stage": stage_obj,
         "ownFile": _sha256_file(args.own_file),
         "panelFile": _sha256_file(args.panel_file),
@@ -620,6 +699,12 @@ def prepare_solve_cache_key(args, stage_obj: dict, profile: dict, pair: dict | N
         "battleSeeds": parse_prepare_battle_seeds(args),
         "seedTopK": int(getattr(args, "seed_top_k", 1) or 1),
         "summonPair": (f"{pair['owner']}:{pair['contract']}" if pair else None),
+        "solveLimits": {
+            "maxEvals": int(getattr(args, "solve_max_evals", 0) or 0),
+            "timeLimit": int(getattr(args, "solve_time_limit", 0) or 0),
+            "pruneAssumptionUses": bool(getattr(args, "solve_prune_assumption_uses", False)),
+            "maxRounds": int(getattr(args, "solve_max_rounds", 0) or 0),
+        },
         "solver": _sim_solver_digest(),
     }
     blob = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -849,6 +934,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         profile.setdefault("warnings", []).append(
             f"已按 --allow-panel-fallback 允许 {len(panel_missing)} 只缺面板候选回退图鉴基础值")
     pairs = valid_summon_pairs(owned_info, pool, models_dir)
+    stage_pairs, stage_task_pairs, solve_tasks = prepare_solve_tasks(stage_obj, pairs)
     battle_seeds = parse_prepare_battle_seeds(args)
     seed_top_k = max(1, int(getattr(args, "seed_top_k", 1) or 1))
     work_dir = tempfile.mkdtemp(prefix="aoqi-lingchuwen-prepare-")
@@ -860,6 +946,20 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "--battle-seeds", ",".join(str(x) for x in battle_seeds),
         "--seed-top-k", str(seed_top_k),
     ] + profile_flags
+    solve_max_evals = int(getattr(args, "solve_max_evals", 0) or 0)
+    solve_time_limit = int(getattr(args, "solve_time_limit", 0) or 0)
+    solve_progress_every = int(getattr(args, "solve_progress_every", 0) or 0)
+    solve_max_rounds = int(getattr(args, "solve_max_rounds", 0) or 0)
+    if solve_max_evals > 0:
+        base_cmd += ["--max-evals", str(solve_max_evals)]
+    if solve_time_limit > 0:
+        base_cmd += ["--time-limit", str(solve_time_limit)]
+    if solve_progress_every > 0:
+        base_cmd += ["--progress-every", str(solve_progress_every)]
+    if getattr(args, "solve_prune_assumption_uses", False):
+        base_cmd += ["--prune-assumption-uses"]
+    if solve_max_rounds > 0:
+        base_cmd += ["--max-rounds", str(solve_max_rounds)]
     if args.stage_file:
         base_cmd += ["--stage-file", stage_file]
     else:
@@ -885,14 +985,16 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
                 payload = None
         if payload is None:
             cmd = base_cmd + ["--out", out_path]
-            if pair:
+            if pair and not pair.get("_fromStage"):
                 cmd += ["--summon-pair", f"{pair['owner']}:{pair['contract']}"]
-            payload = _run_json_command(cmd, out_path, int(args.solve_timeout))
+            stream_prefix = f"[solve:{tag}] " if solve_progress_every > 0 else ""
+            payload = _run_json_command(cmd, out_path, int(args.solve_timeout),
+                                        stream_prefix=stream_prefix)
             if use_cache and not payload.get("__error"):
                 try:
                     os.makedirs(cache_dir, exist_ok=True)
                     load_write_utils().atomic_write_json(cache_file, {
-                        "schema": "aoqi-lingchuwen-solve-cache/1",
+                        "schema": "aoqi-lingchuwen-solve-cache/2",
                         "key": cache_key,
                         "createdAt": dt.datetime.now(dt.timezone.utc).isoformat(),
                         "payload": payload,
@@ -945,7 +1047,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         })
         return entry
 
-    tasks = [("baseline", None)] + [(f"pair{idx}", pair) for idx, pair in enumerate(pairs, 1)]
+    tasks = solve_tasks
     jobs = max(1, min(int(getattr(args, "solve_jobs", 4) or 4), len(tasks)))
     if jobs == 1:
         candidates = [solve_one(tag, pair) for tag, pair in tasks]
@@ -984,6 +1086,14 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
                               "ownerName": p.get("ownerName"), "contractName": p.get("contractName"),
                               "ownerPower": p.get("ownerPower"), "contractPower": p.get("contractPower")}
                              for p in pairs],
+        "stageContracts": [{"owner": o, "contract": c} for o, c in stage_pairs],
+        "solveLimits": {
+            "maxEvals": solve_max_evals or None,
+            "timeLimit": solve_time_limit or None,
+            "progressEvery": solve_progress_every or None,
+            "pruneAssumptionUses": bool(getattr(args, "solve_prune_assumption_uses", False)),
+            "maxRounds": solve_max_rounds or None,
+        },
         "comparison": comparison,
         "simProfile": {
             "dir": profile["dir"],
@@ -1026,10 +1136,18 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
         "lineup": chosen.get("lineup"),
         "res": comparison[candidates.index(chosen)]["res"] if chosen in candidates else None,
     }
+    if stage_task_pairs:
+        baseline_found = False
+        pair_found = sum(1 for c in candidates if c.get("solutionFound"))
+        pair_candidate_count = len(stage_task_pairs)
+    else:
+        baseline_found = bool(candidates[0].get("solutionFound"))
+        pair_found = sum(1 for c in candidates[1:] if c.get("solutionFound"))
+        pair_candidate_count = len(pairs)
     prepare["comparisonSummary"] = {
-        "baselineFound": bool(candidates[0].get("solutionFound")),
-        "pairCandidates": len(pairs),
-        "pairFound": sum(1 for c in candidates[1:] if c.get("solutionFound")),
+        "baselineFound": baseline_found,
+        "pairCandidates": pair_candidate_count,
+        "pairFound": pair_found,
         "chosenMode": chosen.get("mode"),
         "battleSeeds": battle_seeds,
         "selectionOrder": "solutionFound > cleanAllSeeds > winner==A > alive_a > a_hp_frac > -rounds > damage_dealt_a > score",
@@ -1380,6 +1498,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="prepare 传给 solve.py 的 --seed-top-k（默认 1）")
     ap.add_argument("--solve-timeout", type=int, default=180, help="prepare 单次求解/确认子进程超时秒数（默认 180）")
     ap.add_argument("--solve-jobs", type=int, default=4, help="prepare 并行求解普通阵/各契约配对的进程数（默认 4）")
+    ap.add_argument("--solve-max-evals", type=int, default=0,
+                    help="透传 solve.py --max-evals，整轮求解最多模拟场次（0 不限）")
+    ap.add_argument("--solve-time-limit", type=int, default=0,
+                    help="透传 solve.py --time-limit，整轮墙钟时限秒（0 不限，含多 seed 复评）")
+    ap.add_argument("--solve-progress-every", type=int, default=0,
+                    help="透传 solve.py --progress-every，并实时转发求解进度到 stderr（0 关闭）")
+    ap.add_argument("--solve-prune-assumption-uses", action="store_true",
+                    help="透传 solve.py --prune-assumption-uses，首次触发占位假设即剪枝该场")
+    ap.add_argument("--solve-max-rounds", type=int, default=0,
+                    help="透传 solve.py --max-rounds，清场回合上限（0 用 solve 默认 30）")
     ap.add_argument("--cache-dir", default="", help="prepare 求解缓存目录（默认 panel-file 同目录 aoqi-lingchuwen-solve-cache，必须仓库外）")
     ap.add_argument("--no-solve-cache", action="store_true", help="prepare 不使用求解缓存（强制重算）")
     ap.add_argument("--refresh-missing-panels", action="store_true", help="prepare 在求解前按缺失候选池 sid 定点刷新实际面板（需已登录浏览器）")
@@ -1399,6 +1527,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    for name in ("solve_max_evals", "solve_time_limit", "solve_progress_every", "solve_max_rounds"):
+        if int(getattr(args, name, 0) or 0) < 0:
+            print(f"错误：--{name.replace('_', '-')} 不能为负数", file=sys.stderr)
+            return 2
     wu = load_write_utils()
     if args.apply and args.op == "info":
         print("提示：--op info 是只读查询，不需要 --apply。", file=sys.stderr)

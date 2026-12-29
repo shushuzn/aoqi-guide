@@ -70,7 +70,7 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 | `sim/engine.py` | 固定种子概率战斗引擎与技能 op 集合 |
 | `sim/models/<sid>.json` | 每只精灵一份独立模型文件 |
 | `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
-| `sim/solve.py` | 布阵爬山求解器：外部候选池、`--pool-top` 按实际面板/账号战力预筛、`--owned-file` 契约兽归属校验、实际面板、星神/星轨搜索与多 seed 复评；`--max-evals` 整轮模拟预算（`evalGuard`）、`--progress-every` 分批进度、`--prune-assumption-uses` 占位假设出手即剪枝；求解参数见「模拟器求解参数」 |
+| `sim/solve.py` | 布阵爬山求解器：外部候选池、`--pool-top` 按实际面板/账号战力预筛、`--owned-file` 契约兽归属校验、实际面板、星神/星轨搜索与多 seed 复评；`--max-evals` 整轮模拟预算（`evalGuard`）、`--time-limit` 墙钟时限（含多 seed 复评）、`--progress-every` 分批进度、`--prune-assumption-uses` 占位假设出手即剪枝、自动读取关卡 `own_contracts` 单配对；多 seed 复评跳过记为 `seed_sweep.incomplete` 并返回 `incomplete_seed_sweep`；求解参数见「模拟器求解参数」 |
 | `sim/stargod.py` | 星神模拟口径：己方属性已含在实际面板，按官方等级表接入开局气势与概率属性；星神副本池/重分配校验与审计 |
 | `sim/enemy_build.py` | 敌方养成审计：汇总 `enemy_panel` 与战斗日志 `enemy_inference` 的采用字段、来源、样本数与 `unmodeled` 缺口，不做满配假设 |
 | `sim/loadout.py` | 星轨（天迹星轮）与元魂等阶配置输出；星轨候选空间、方案替换 effects、合法性与审计 |

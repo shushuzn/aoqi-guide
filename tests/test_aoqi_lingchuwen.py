@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -385,7 +386,33 @@ def test_prepare_multiseed_ranking_and_cache():
         base.battle_seeds = "1,2,3"
         base.seed_top_k = 2
         assert mod.prepare_solve_cache_key(base, stage_obj, profile, None) != k1
-    print("  ok  prepare 多种子参数/解析/候选排序/缓存键")
+
+        # 求解预算/剪枝/回合上限透传参数进入缓存键
+        base.seed_top_k = 1
+        k_base = mod.prepare_solve_cache_key(base, stage_obj, profile, None)
+        base.solve_max_evals = 100
+        assert mod.prepare_solve_cache_key(base, stage_obj, profile, None) != k_base
+        base.solve_max_evals = 0
+        base.solve_time_limit = 30
+        assert mod.prepare_solve_cache_key(base, stage_obj, profile, None) != k_base
+        base.solve_time_limit = 0
+        base.solve_prune_assumption_uses = True
+        assert mod.prepare_solve_cache_key(base, stage_obj, profile, None) != k_base
+        base.solve_prune_assumption_uses = False
+        base.solve_max_rounds = 4
+        assert mod.prepare_solve_cache_key(base, stage_obj, profile, None) != k_base
+        base.solve_max_rounds = 0
+        assert mod.prepare_solve_cache_key(base, stage_obj, profile, None) == k_base
+    assert mod._stage_contract_pairs({"own_contracts": [{"owner": "o", "contract": "c"}]}) == [("o", "c")]
+    assert mod._stage_contract_pairs({}) == []
+    pairs_fixture = [{"owner": "o", "contract": "c", "ownerName": "甲"}]
+    sp, task_pairs, tasks = mod.prepare_solve_tasks(
+        {"own_contracts": [{"owner": "o", "contract": "c"}]}, pairs_fixture)
+    assert sp == [("o", "c")] and len(task_pairs) == 1 and tasks[0][0] == "stagepair1"
+    assert tasks[0][1]["_fromStage"] is True and tasks[0][1]["ownerName"] == "甲"
+    sp2, tp2, tasks2 = mod.prepare_solve_tasks({}, pairs_fixture)
+    assert sp2 == [] and tp2 == [] and tasks2 == [("baseline", None), ("pair1", pairs_fixture[0])]
+    print("  ok  prepare 多种子参数/解析/候选排序/缓存键/求解限制透传")
 
 
 def test_calibrate_cli_from_write_response_br():
@@ -510,6 +537,39 @@ def test_sim_profile_flags_and_own_contracts():
         assert all(flag in replay for flag in ("--stargod-file", "--astrolabe-file",
                                               "--yuanhun-file", "--effects-file")), replay
         print("  ok  校准固化 own_contracts 且 replayGate 自动命令带完整养成档案参数")
+
+
+def test_solve_command_stream_and_prepare_parser():
+    """_run_json_command 流式模式实时转发 stderr 且正常读回 JSON；prepare 解析求解限制参数。"""
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        script = os.path.join(td, "emit.py")
+        out_path = os.path.join(td, "out.json")
+        open(script, "w", encoding="utf-8").write(
+            "import json, sys\n"
+            "print('[solve] 已模拟 1/2 场', file=sys.stderr, flush=True)\n"
+            "json.dump({'ok': True}, open(sys.argv[1], 'w', encoding='utf-8'))\n")
+        buf = io.StringIO()
+        old_err = sys.stderr
+        try:
+            sys.stderr = buf
+            payload = mod._run_json_command(
+                [sys.executable, script, out_path], out_path, 10, stream_prefix="[test] ")
+        finally:
+            sys.stderr = old_err
+        assert payload.get("ok") is True, payload
+        assert "[test] [solve] 已模拟 1/2 场" in buf.getvalue(), buf.getvalue()
+
+    args = mod.build_parser().parse_args([
+        "--op", "prepare", "--stage", "2",
+        "--solve-max-evals", "50", "--solve-time-limit", "30",
+        "--solve-progress-every", "10", "--solve-prune-assumption-uses",
+        "--solve-max-rounds", "4",
+    ])
+    assert args.solve_max_evals == 50 and args.solve_time_limit == 30
+    assert args.solve_progress_every == 10 and args.solve_prune_assumption_uses is True
+    assert args.solve_max_rounds == 4
+    print("  ok  prepare 求解子进程流式进度/限制参数解析")
 
 
 def main():

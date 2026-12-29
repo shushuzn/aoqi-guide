@@ -28,7 +28,7 @@
    直到整轮不再严格提升、达到 `--joint-max-rounds`（默认 2）或 `--joint-eval-budget`（默认 1600 场合计）即停；输出顶层 `joint_search`、`results[].joint_loadout` 与最终双方案，
      `confirm.py` 可同时传 `--stargod-plan-file` 与 `--astrolabe-plan-file` 联合重算并输出双审计。**最终候选多 seed 复评**：`--battle-seeds 1,2,3 --seed-top-k 3`
      对排前最终方案按多 seed 重跑（`--seed-jobs N` 控制多进程并行复评，
-   默认 `min(4, 任务数)`，`1` 为顺序；`sim/confirm.py` 的 `--battle-seeds ... --jobs N` 同样在单进程内并行各 seed，输出 `seed_jobs` 与每关 `seed_sweep` 的
+   默认 `min(4, 任务数)`，`1` 为顺序；每次复评 seed 计入 `EvalGuard` 预算，达到 `--max-evals`/`--time-limit` 后未执行的 seed 标记 `skipped`，`seed_sweep.incomplete=true` 并使求解结论返回 `incomplete_seed_sweep`；`sim/confirm.py` 的 `--battle-seeds ... --jobs N` 同样在单进程内并行各 seed，输出 `seed_jobs` 与每关 `seed_sweep` 的
      `clearedCount/winCount/clearedAll/surviveMin/surviveBySeed/results`；fork 进程池通过 initializer 每个 worker 只传一次共享上下文（`solve.py` 含
      `rules/stage/enemy/policy/max_rounds/星神与星轨搜索空间/候选方案`，
    `confirm.py` 含 `rules/panels/flags/max_rounds/policy` 与各关 `stage/lineup/stargods/effects`），任务列表只携带候选索引或关卡 sid 与 seed，顺序与非 fork 路径仍在任务内传完整参数），`results[].seed_sweep` 记录每个
@@ -43,9 +43,9 @@
    暴击/防暴、闪避/命中、格挡/破击差额截断 [0,1]；同种子可复现；显式暴击蓄力必暴不受防暴率抵扣；结果记录 `seed`/`chance_rolls`）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；星神命中/闪避属性按灵初规则派生 `抵抗之力`/`强化之力` 并写入单位 flags，星轨/元魂属性行中的 `抵抗之力+N`/`强化之力+N` 由 `extract_flag_points()` 提取到 `astrolabe.json.flags`/`yuanhun.json.flags` 并经 `effects.json.flags` 汇总（与 `own_flags` 取最大，用于 `unless_flag`/`flag_cost`）；特殊触发文本、
      天煞孤星及无精确数值的星神（如诛敌不息）保留配置/审计记录但不臆造。
 7. 契约伴随单位（`contract_uids`）随主人阵亡后，`revive_flat` / `revive_from_src` / `top_hp_dead_ally` / 治疗复活选择 / `pending_revives` 均不选中，常规复活只作用于真实友军；新增复活类 op 时必须保持该过滤。
-8. 占位假设诊断字段：`assumption_uses` 每项含 `round/side/cell/modelSid/name/kind/mainTurn/alreadyActedThisRound/assumptions`；`Battle(stop_on_assumption=True)` 首次记录后中止该场（`stopped_on_assumption=True`），`solve.py --prune-assumption-uses` 把该场按剪枝处理，`Evaluator`/`PoolEvaluator` 共享 `EvalGuard` 的 `--max-evals`/`--progress-every` 预算与进度。
-9. 旧式变身模板 `sim/models/713.json`（小天）旧版图鉴无倍率数值，按仓库内旧式精灵统一标准单体普攻 1.0 / 超杀 2.0 建模且不声明 `model_assumptions`；其 `transform_only: true` 不可直接上阵。
-10. 关卡可带 `own_contracts: [{owner, contract}]`：`confirm.py` 与 `replay_gate.py` 校验同时上阵时固定 cell1/cell2，可选配对允许召唤师单独上阵；`aoqi-lingchuwen.py calibrate` 从战报己方实例 id 与拥有清单推导生效配对写入校准关卡（`ownContractsSource=battleLog+owned`），站位不符写入 `ownContractIssues` 且不写入。
+8. 占位假设诊断字段：`assumption_uses` 每项含 `round/side/cell/modelSid/name/kind/mainTurn/alreadyActedThisRound/assumptions`；`Battle(stop_on_assumption=True)` 首次记录后中止该场（`stopped_on_assumption=True`），`solve.py --prune-assumption-uses` 把该场按剪枝处理，`Evaluator`/`PoolEvaluator` 共享 `EvalGuard` 的 `--max-evals`/`--time-limit`/`--progress-every` 预算、时限与进度。
+9. 旧式变身模板 `sim/models/713.json`（小天）旧版图鉴无倍率数值，按仓库内旧式精灵统一标准单体普攻 1.0 / 超杀 2.0 建模且不声明 `model_assumptions`；现有战报只记录到变身来源 `200713`/`100713`、无 713 实际出手伤害样本，H5 配置也只有效果描述无倍率字段，故 1.0/2.0 尚无官方数值或战报样本可进一步核验；其 `transform_only: true` 不可直接上阵。
+10. 关卡可带 `own_contracts: [{owner, contract}]`：`solve.py` 无显式 `--summon-pair` 时自动采用关卡单配对（多配对需显式指定覆盖），`confirm.py` 与 `replay_gate.py` 校验同时上阵时固定 cell1/cell2，可选配对允许召唤师单独上阵；`aoqi-lingchuwen.py calibrate` 从战报己方实例 id 与拥有清单推导生效配对写入校准关卡（`ownContractsSource=battleLog+owned`），站位不符写入 `ownContractIssues` 且不写入。
 11. 改完运行 `make check`（lint、compile、js-check、data-check、hygiene、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
 
 ## 开场动作与确认门禁补充
