@@ -201,9 +201,12 @@ def test_replay_gate_cli_roundtrip():
             json.dump(log, f)
         with open(panel_path, "w", encoding="utf-8") as f:
             json.dump(panels, f)
+        flags_path = os.path.join(td, "flags.json")
+        with open(flags_path, "w", encoding="utf-8") as f:
+            json.dump({SID: {"强化之力": 50}}, f)
         rc = rg.main([
             "--battle-log", log_path, "--stage-file", stage_path,
-            "--panel-file", panel_path, "--seeds", "1",
+            "--panel-file", panel_path, "--flags-file", flags_path, "--seeds", "1",
             "--max-rounds", "30", "--out", out_path, "--quiet",
         ])
         doc = json.load(open(out_path, encoding="utf-8"))
@@ -215,7 +218,9 @@ def test_replay_gate_cli_roundtrip():
               and doc.get("battleLogSha256") == log_sha
               and all(doc["checks"][k]["ok"] for k in
                       ("initialVigour", "contractRevive", "maxHp", "initialShield",
-                       "openingActions", "outcomeReplay")), str(doc))
+                       "openingActions", "outcomeReplay"))
+              and doc["profileFiles"]["flags"] == os.path.abspath(flags_path)
+              and doc["profileFiles"]["panelCount"] == 1, str(doc))
 
         # 初始气势缺项必须拦截
         bad_stage = copy.deepcopy(stage)
@@ -314,12 +319,27 @@ def test_initial_shield_check():
           rg.extract_team_obs(br, 0)[0].get("shp") == 123, str(rg.extract_team_obs(br, 0)))
 
 
+def test_stage_contract_issues():
+    stage = {"own_contracts": [{"owner": "o", "contract": "c"}]}
+    check("回放门禁: stage own_contracts 位置正确通过",
+          rg.stage_contract_issues(stage, [(1, "o"), (2, "c")]) == [], "")
+    issues = rg.stage_contract_issues(stage, [(1, "c"), (2, "o")])
+    check("回放门禁: stage own_contracts 位置颠倒报错",
+          len(issues) == 1 and "cell1/cell2" in issues[0]["reason"], str(issues))
+    issues2 = rg.stage_contract_issues(stage, [(2, "c"), (5, "x")])
+    check("回放门禁: stage own_contracts 契约兽缺召唤师报错",
+          len(issues2) == 1 and "缺少召唤师" in issues2[0]["reason"], str(issues2))
+    check("回放门禁: stage own_contracts 仅召唤师上阵不强制契约兽",
+          rg.stage_contract_issues(stage, [(1, "o")]) == [], "")
+
+
 def main() -> int:
     test_extract_actions_and_vigour()
     test_extract_actions_uses_seq_queue_and_duplicate_cells()
     test_contract_revive_audit()
     test_owned_contracts_injection()
     test_replay_gate_cli_roundtrip()
+    test_stage_contract_issues()
     test_log_lineup_resolution_and_opening()
     test_compare_trace()
     test_initial_shield_check()

@@ -362,6 +362,28 @@ def audit_contract_revive(lineup: list[tuple[int, str]], models_dir: str) -> lis
     return issues
 
 
+def stage_contract_issues(stage: dict, lineup: list[tuple[int, str]]) -> list[dict]:
+    """校验关卡固化 own_contracts 与当前阵型一致：同时上场时固定在 cell1/cell2。"""
+    pos = {str(sid): int(cell) for cell, sid in lineup}
+    issues: list[dict] = []
+    for spec in stage.get("own_contracts") or []:
+        if not isinstance(spec, dict):
+            continue
+        owner, contract = str(spec.get("owner") or ""), str(spec.get("contract") or "")
+        if not owner or not contract:
+            continue
+        if contract not in pos and owner not in pos:
+            continue
+        if contract in pos and owner not in pos:
+            issues.append({"owner": owner, "contract": contract,
+                           "reason": "契约兽在阵但缺少召唤师（需同时在 cell1/cell2）"})
+            continue
+        if contract in pos and owner in pos and (pos[owner] != 1 or pos[contract] != 2):
+            issues.append({"owner": owner, "contract": contract,
+                           "reason": f"召唤师在 cell{pos[owner]}、契约兽在 cell{pos[contract]}，应为 cell1/cell2"})
+    return issues
+
+
 def resolve_lineup_contracts(lineup: list[tuple[int, str]], owned: dict | None) -> list[dict]:
     """本阵同时上阵的召唤师-契约兽配对；未提供拥有清单时为空。"""
     if not isinstance(owned, dict) or not owned.get("available"):
@@ -407,10 +429,12 @@ def check_max_hp(stage: dict, own_obs: list[dict], enemy_obs: list[dict],
                  lineup: list[tuple[int, str]], panels: dict | None,
                  stargods: dict | None, effects: dict | None,
                  rules: dict, rel_tol: float = 0.02,
-                 owned: dict | None = None) -> list[dict]:
+                 owned: dict | None = None, flags: dict | None = None) -> list[dict]:
     st = apply_owned_contracts(stage, resolve_lineup_contracts(lineup, owned))
     if panels:
         st["own_panel"] = panels
+    if flags:
+        st["own_flags"] = flags
     if stargods:
         st["own_stargod"] = stargods
     if effects:
@@ -448,11 +472,13 @@ def check_initial_shield(stage: dict, own_obs: list[dict], enemy_obs: list[dict]
                          lineup: list[tuple[int, str]], panels: dict | None,
                          stargods: dict | None, effects: dict | None,
                          rules: dict, rel_tol: float = 0.02,
-                         owned: dict | None = None) -> list[dict]:
+                         owned: dict | None = None, flags: dict | None = None) -> list[dict]:
     """核对进场灵盾：按战报 shp（缺省跳过）与模拟 battle_start + 关卡初始灵盾覆盖比对。"""
     st = apply_owned_contracts(stage, resolve_lineup_contracts(lineup, owned))
     if panels:
         st["own_panel"] = panels
+    if flags:
+        st["own_flags"] = flags
     if stargods:
         st["own_stargod"] = stargods
     if effects:
@@ -513,10 +539,12 @@ def compare_trace(real_actions: list[dict], sim_trace: list[dict]) -> dict:
 
 def simulate_seed(stage: dict, lineup, panels, stargods, effects, rules,
                   seed: int, max_rounds: int, policy: str,
-                  owned: dict | None = None) -> tuple[dict, list[dict]]:
+                  owned: dict | None = None, flags: dict | None = None) -> tuple[dict, list[dict]]:
     st = apply_owned_contracts(stage, resolve_lineup_contracts(lineup, owned))
     if panels:
         st["own_panel"] = panels
+    if flags:
+        st["own_flags"] = flags
     if stargods:
         st["own_stargod"] = stargods
     if effects:
@@ -562,7 +590,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--lineup-file", help="当前布阵 JSON；省略时按日志己方实例 id/拥有清单解析")
     ap.add_argument("--own-file", help="己方候选池（仅用于检查 sid 是否存在，可不传）")
     ap.add_argument("--panel-file", help="己方实际面板 JSON")
+    ap.add_argument("--flags-file", help="己方初始 flag JSON")
     ap.add_argument("--stargod-file", help="己方星神槽位 JSON")
+    ap.add_argument("--astrolabe-file", help="己方星轨配置 JSON（与 confirm 同口径记录/审计）")
+    ap.add_argument("--yuanhun-file", help="己方元魂等阶 JSON（与 confirm 同口径记录/审计）")
     ap.add_argument("--effects-file", help="己方非战斗外效果 JSON")
     ap.add_argument("--owned-file", help="己方拥有清单 aoqi-owned.json（用于解析日志阵容实例 id 与契约兽配对；省略时按 --own-file 同目录自动查找）")
     ap.add_argument("--seeds", default="1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16",
@@ -595,7 +626,10 @@ def main(argv=None) -> int:
         opening = extract_opening_actions(br)
         opening_gaps = opening_model_gaps(opening, models_dir)
         panels = load_json(args.panel_file) if args.panel_file else {}
+        flags = load_json(args.flags_file) if args.flags_file else {}
         stargods = load_json(args.stargod_file) if args.stargod_file else {}
+        astrolabe = load_json(args.astrolabe_file) if args.astrolabe_file else {}
+        yuanhun = load_json(args.yuanhun_file) if args.yuanhun_file else {}
         effects = load_json(args.effects_file) if args.effects_file else {}
         rules = load_rules()
     except Exception as exc:
@@ -605,13 +639,14 @@ def main(argv=None) -> int:
     actual_winner = "A" if str(br.get("win")) in ("0", "A", "a") or br.get("win") == 0 else "B"
     vig_mismatch, vig_warnings = check_initial_vigour(stage, own_obs, enemy_obs, lineup)
     contract_issues = audit_contract_revive(lineup, models_dir)
+    stage_contract_problems = stage_contract_issues(stage, lineup)
     active_contracts = resolve_lineup_contracts(lineup, owned)
     hp_mismatch = check_max_hp(
         stage, own_obs, enemy_obs, lineup, panels, stargods, effects, rules,
-        rel_tol=float(args.max_hp_rel_tol), owned=owned)
+        rel_tol=float(args.max_hp_rel_tol), owned=owned, flags=flags)
     shield_mismatch = check_initial_shield(
         stage, own_obs, enemy_obs, lineup, panels, stargods, effects, rules,
-        rel_tol=float(args.max_hp_rel_tol), owned=owned)
+        rel_tol=float(args.max_hp_rel_tol), owned=owned, flags=flags)
     seeds: list[int] = []
     for part in str(args.seeds).split(","):
         if part.strip():
@@ -624,7 +659,7 @@ def main(argv=None) -> int:
         res, trace = simulate_seed(
             stage, lineup, panels, stargods, effects, rules,
             seed=seed, max_rounds=int(args.max_rounds), policy=args.policy,
-            owned=owned)
+            owned=owned, flags=flags)
         trace_cmp = compare_trace(real_actions, trace)
         outcome_ok = res.get("winner") == actual_winner
         seed_rows.append({
@@ -635,8 +670,8 @@ def main(argv=None) -> int:
         if outcome_ok and trace_cmp["passed"]:
             matched_seeds.append(seed)
     outcome_ok = bool(matched_seeds)
-    ok = ((not vig_mismatch) and (not contract_issues) and (not hp_mismatch)
-          and (not shield_mismatch) and (not opening_gaps) and outcome_ok)
+    ok = ((not vig_mismatch) and (not contract_issues) and (not stage_contract_problems)
+          and (not hp_mismatch) and (not shield_mismatch) and (not opening_gaps) and outcome_ok)
     with open(args.battle_log, "rb") as _bf:
         _battle_log_sha256 = hashlib.sha256(_bf.read()).hexdigest()
     summary = {
@@ -648,13 +683,28 @@ def main(argv=None) -> int:
         "battleLogSha256": _battle_log_sha256,
         "battleId": br.get("bi"),
         "lineup": [[c, s] for c, s in lineup],
+        "profileFiles": {
+            "panels": os.path.abspath(args.panel_file) if args.panel_file else None,
+            "flags": os.path.abspath(args.flags_file) if args.flags_file else None,
+            "stargods": os.path.abspath(args.stargod_file) if args.stargod_file else None,
+            "astrolabe": os.path.abspath(args.astrolabe_file) if args.astrolabe_file else None,
+            "yuanhun": os.path.abspath(args.yuanhun_file) if args.yuanhun_file else None,
+            "effects": os.path.abspath(args.effects_file) if args.effects_file else None,
+            "panelCount": len(panels) if isinstance(panels, dict) else 0,
+            "flagsCount": len(flags) if isinstance(flags, dict) else 0,
+            "stargodCount": len(stargods) if isinstance(stargods, dict) else 0,
+            "astrolabeCount": len(astrolabe) if isinstance(astrolabe, dict) else 0,
+            "yuanhunCount": len(yuanhun) if isinstance(yuanhun, dict) else 0,
+            "effectsCount": len(effects) if isinstance(effects, dict) else 0,
+        },
         "checks": {
             "initialVigour": {"ok": not vig_mismatch, "mismatches": vig_mismatch,
                               "warnings": vig_warnings},
             "contractRevive": {"ok": not contract_issues, "issues": contract_issues},
             "contracts": {
-                "ok": True, "ownedFile": owned_path, "available": bool(owned.get("available")),
-                "active": active_contracts,
+                "ok": not stage_contract_problems, "ownedFile": owned_path,
+                "available": bool(owned.get("available")),
+                "active": active_contracts, "stageIssues": stage_contract_problems,
             },
             "maxHp": {"ok": not hp_mismatch, "mismatches": hp_mismatch,
                       "relTol": float(args.max_hp_rel_tol)},

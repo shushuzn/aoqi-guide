@@ -14,7 +14,7 @@
      `enemy_initial_vigour`（`{sid: vigour}`）来自日志实际进场气势，优先于星神开局加成；`cycle` 下每个单位首次主行动按初始气势判定普攻/超杀，之后主行动默认超杀；
    引擎 `Battle.action_trace` 记录每次主行动的 `round/side/cell/sid/name/kind`（额外连击/通灵出手不写入主行动序列），供战报回放门禁核对。
 5. 求解输出必须带完整养成配置：`solve.py` 输出 `profile`（输入文件哈希）、`battle_seed` 与 `results[].star_gods`（每只上场精灵的星神槽位、等级、已模拟效果）、`results[].astrolabe`（选中星迹、突破状态、概率属性）、`results[].yuanhun`
-   （元魂槽位职业、等阶、概率属性）；`confirm.py` 支持 `--astrolabe-file/--yuanhun-file/--effects-file/--battle-seed` 并在汇总结果中给出 `battle_seed` 与每关配置。
+   （元魂槽位职业、等阶、概率属性）；`confirm.py` 支持 `--astrolabe-file/--yuanhun-file/--effects-file/--battle-seed` 并在汇总结果中给出 `battle_seed` 与每关配置；`replay_gate.py` 与 `confirm.py` 同口径支持 `--flags-file/--astrolabe-file/--yuanhun-file/--effects-file`（`aoqi-lingchuwen.py calibrate` 生成的 `replayGate` 命令自动带全养成档案参数）。
    `--stargod-search`（默认关闭，`--stargod-fixed` 保持原固定配置）在固定布阵上局部搜索非万变星神槽位重分配：副本来自 `--stargod-file` 全部 sid（含未上阵精灵）、不可重复分配、万变槽固定、同一精灵普通槽不重复同类星神；结果输出 `stargod_search` /
      `results[].stargod_search` 审计与最终 `star_gods`；`--stargod-max-steps` 默认 6，`--stargod-eval-budget` 默认 800 种不同效果配置。
    只模拟面板外效果，六维属性率随拆卸变化、职业限制/专用背包限制未建模，须按审计逐槽核对；本地可用 `confirm.py --stargod-file ... --stargod-plan-file <solve输出>`（支持 `--stargod-plan-index`）直接按方案重算确认，脚本会校验槽位覆盖/副本唯一/同类约束并输出
@@ -42,7 +42,11 @@
      格挡，汇总到 `effects.json.chance` 并挂到单位，模拟时按 `--battle-seed` 固定种子掷骰（默认 1；
    暴击/防暴、闪避/命中、格挡/破击差额截断 [0,1]；同种子可复现；显式暴击蓄力必暴不受防暴率抵扣；结果记录 `seed`/`chance_rolls`）；`--effects-file` 另外导出已激活元魂专属的伤害/减伤（只进 mods，跳过速度/攻防/生命/生命率等属性行、未激活不导出、重复去重）；星神命中/闪避属性按灵初规则派生 `抵抗之力`/`强化之力` 并写入单位 flags，星轨/元魂属性行中的 `抵抗之力+N`/`强化之力+N` 由 `extract_flag_points()` 提取到 `astrolabe.json.flags`/`yuanhun.json.flags` 并经 `effects.json.flags` 汇总（与 `own_flags` 取最大，用于 `unless_flag`/`flag_cost`）；特殊触发文本、
      天煞孤星及无精确数值的星神（如诛敌不息）保留配置/审计记录但不臆造。
-7. 改完运行 `make check`（lint、compile、js-check、data-check、hygiene、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
+7. 契约伴随单位（`contract_uids`）随主人阵亡后，`revive_flat` / `revive_from_src` / `top_hp_dead_ally` / 治疗复活选择 / `pending_revives` 均不选中，常规复活只作用于真实友军；新增复活类 op 时必须保持该过滤。
+8. 占位假设诊断字段：`assumption_uses` 每项含 `round/side/cell/modelSid/name/kind/mainTurn/alreadyActedThisRound/assumptions`；`Battle(stop_on_assumption=True)` 首次记录后中止该场（`stopped_on_assumption=True`），`solve.py --prune-assumption-uses` 把该场按剪枝处理，`Evaluator`/`PoolEvaluator` 共享 `EvalGuard` 的 `--max-evals`/`--progress-every` 预算与进度。
+9. 旧式变身模板 `sim/models/713.json`（小天）旧版图鉴无倍率数值，按仓库内旧式精灵统一标准单体普攻 1.0 / 超杀 2.0 建模且不声明 `model_assumptions`；其 `transform_only: true` 不可直接上阵。
+10. 关卡可带 `own_contracts: [{owner, contract}]`：`confirm.py` 与 `replay_gate.py` 校验同时上阵时固定 cell1/cell2，可选配对允许召唤师单独上阵；`aoqi-lingchuwen.py calibrate` 从战报己方实例 id 与拥有清单推导生效配对写入校准关卡（`ownContractsSource=battleLog+owned`），站位不符写入 `ownContractIssues` 且不写入。
+11. 改完运行 `make check`（lint、compile、js-check、data-check、hygiene、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
 
 ## 开场动作与确认门禁补充
 

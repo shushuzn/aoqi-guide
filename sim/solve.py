@@ -37,6 +37,7 @@ import math
 import multiprocessing
 import os
 import random
+import sys
 import time
 
 from enemy_build import enemy_build_config
@@ -492,14 +493,76 @@ def pool_neighbours(state: tuple, pool, rules, max_sm: int, summon_pair=None) ->
     return out
 
 
+class EvalGuard:
+    """整轮求解共享的模拟预算、分批进度与占位假设剪枝开关。"""
+
+    def __init__(self, max_evals: int | None = None, progress_every: int = 0,
+                 prune_assumption_uses: bool = False):
+        self.max_evals = max_evals
+        self.progress_every = max(0, int(progress_every or 0))
+        self.prune_assumption_uses = bool(prune_assumption_uses)
+        self.used = 0
+        self.exhausted = False
+        self.pruned = 0
+        self.started = time.time()
+        self.last = None
+
+    def begin(self) -> bool:
+        if self.max_evals is not None and self.used >= int(self.max_evals):
+            self.exhausted = True
+            return False
+        self.used += 1
+        if self.max_evals is not None and self.used >= int(self.max_evals):
+            self.exhausted = True
+        return True
+
+    def record(self, res: dict) -> None:
+        if self.prune_assumption_uses and (res or {}).get("model_assumption_uses"):
+            self.pruned += 1
+        self.last = {
+            "winner": (res or {}).get("winner"),
+            "score": (res or {}).get("score"),
+            "assumptions": _assumption_count(res),
+        }
+        if self.progress_every and self.used % self.progress_every == 0:
+            last = self.last
+            print(f"[solve] 已模拟 {self.used}/{self.max_evals or '∞'} 场，"
+                  f"用时 {time.time() - self.started:.1f}s，最近 "
+                  f"winner={last['winner']} score={last['score']} assumptions={last['assumptions']}",
+                  file=sys.stderr, flush=True)
+
+    def summary(self) -> dict:
+        return {
+            "maxEvals": self.max_evals,
+            "usedEvals": self.used,
+            "exhausted": self.exhausted,
+            "progressEvery": self.progress_every,
+            "pruneAssumptionUses": self.prune_assumption_uses,
+            "prunedAssumptionUses": self.pruned,
+            "elapsedSec": round(time.time() - self.started, 2),
+        }
+
+
+_EVAL_GUARD: EvalGuard | None = None
+
+
+def _dummy_exhausted_result() -> dict:
+    return {
+        "winner": None, "score": -1e15, "rounds": 0, "seed": 0,
+        "a_hp_frac": 0.0, "b_hp_frac": 1.0, "alive_a": 0, "alive_b": 0,
+        "damage_dealt_a": 0.0, "pruned": True, "budget_exhausted": True,
+    }
+
+
 class Evaluator:
     def __init__(self, rules, stage, enemy, policy="kill", attr_override=None,
-                 max_rounds=30, battle_seed=1):
+                 max_rounds=30, battle_seed=1, guard: EvalGuard | None = None):
         self.rules, self.stage, self.enemy = rules, stage, enemy
         self.policy = policy
         self.attr_override = attr_override or {}
         self.max_rounds = max_rounds
         self.battle_seed = int(battle_seed)
+        self.guard = guard if guard is not None else _EVAL_GUARD
         self.calls = 0
         self.cache: dict = {}
         self.cache_hits = 0
@@ -509,11 +572,23 @@ class Evaluator:
         if key in self.cache:
             self.cache_hits += 1
             return self.cache[key]
+        prune = bool(self.guard and self.guard.prune_assumption_uses)
+        if self.guard is not None and not self.guard.begin():
+            return _dummy_exhausted_result()
         self.calls += 1
         b = Battle(self.rules, self.stage, list(state), self.enemy,
                    policy=self.policy, max_rounds=self.max_rounds,
-                   attr_override=self.attr_override, seed=self.battle_seed)
+                   attr_override=self.attr_override, seed=self.battle_seed,
+                   stop_on_assumption=prune)
         r = b.score()
+        if prune and r.get("model_assumption_uses"):
+            r = dict(r)
+            r["score"] = -1e15
+            r["winner"] = None
+            r["pruned"] = True
+            r["prune_reason"] = "model_assumption_used"
+        if self.guard is not None:
+            self.guard.record(r)
         self.cache[key] = r
         return r
 
@@ -521,12 +596,14 @@ class Evaluator:
 class PoolEvaluator:
     """候选池很大时用：状态里若带 attr_variants 精灵，自动取各属性里分最高的。"""
 
-    def __init__(self, rules, stage, enemy, policy="kill", max_rounds=30, battle_seed=1):
+    def __init__(self, rules, stage, enemy, policy="kill", max_rounds=30, battle_seed=1,
+                 guard: EvalGuard | None = None):
         self.rules, self.stage, self.enemy = rules, stage, enemy
         self.policy = policy
         self.max_rounds = max_rounds
         self.battle_seed = int(battle_seed)
         self.variants = stage.get("attr_variants") or {}
+        self.guard = guard if guard is not None else _EVAL_GUARD
         self.calls = 0
         self.cache: dict = {}
         self.cache_hits = 0
@@ -539,19 +616,32 @@ class PoolEvaluator:
         sids = [s for _, s in state]
         vids = [s for s in sids if self.variants.get(s)]
         choices = list(itertools.product(*(self.variants[s] for s in vids))) if vids else [()]
+        prune = bool(self.guard and self.guard.prune_assumption_uses)
         best = None
         for choice in choices:
             ov = {("A", s): a for s, a in zip(vids, choice)}
+            if self.guard is not None and not self.guard.begin():
+                best = best or _dummy_exhausted_result()
+                break
             self.calls += 1
             b = Battle(self.rules, self.stage, list(state), self.enemy,
                        policy=self.policy, max_rounds=self.max_rounds,
-                       attr_override=ov, seed=self.battle_seed)
+                       attr_override=ov, seed=self.battle_seed,
+                       stop_on_assumption=prune)
             r = b.score()
+            if prune and r.get("model_assumption_uses"):
+                r = dict(r)
+                r["score"] = -1e15
+                r["winner"] = None
+                r["pruned"] = True
+                r["prune_reason"] = "model_assumption_used"
+            if self.guard is not None:
+                self.guard.record(r)
             r["_attr"] = ov
             if best is None or search_key(r) > search_key(best):
                 best = r
-        self.cache[key] = best
-        return best
+        self.cache[key] = best or _dummy_exhausted_result()
+        return self.cache[key]
 
 
 def hill_climb(start: tuple, ev, neighbor_fn=None, max_steps: int = 80):
@@ -1157,9 +1247,22 @@ def main(argv=None):
     ap.add_argument("--threshold", type=int, default=None,
                     help="存活门槛覆盖（累计[龙之力]类关卡）；默认取关卡 rule.pass_survive_num，0 表示只看胜负")
     ap.add_argument("--max-rounds", type=int, default=30)
+    ap.add_argument("--max-evals", type=int, default=None,
+                    help="整轮求解模拟场次上限（达到后停止新增模拟并保留当前最优）")
+    ap.add_argument("--progress-every", type=int, default=0,
+                    help="每累计 N 场模拟向 stderr 输出一次进度（默认 0 不输出）")
+    ap.add_argument("--prune-assumption-uses", action="store_true",
+                    help="一旦实际出手触发 model_assumptions 立即中止该场并标记剪枝")
     ap.add_argument("--out", default=None)
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+    if args.max_evals is not None and args.max_evals < 0:
+        raise SystemExit("--max-evals 不能为负数")
+    if args.progress_every < 0:
+        raise SystemExit("--progress-every 不能为负数")
+    global _EVAL_GUARD
+    _EVAL_GUARD = EvalGuard(args.max_evals, args.progress_every,
+                           args.prune_assumption_uses)
     battle_seeds = None
     if args.battle_seeds:
         try:
@@ -1660,6 +1763,7 @@ def main(argv=None):
                 "simulationCalls": sum(int(r.get("calls") or 0) for r in results),
                 "stageAssumptionRisks": len(risk_info["stageRisks"]),
             },
+            "evalGuard": _EVAL_GUARD.summary() if _EVAL_GUARD is not None else None,
             "ruleUnmodeledEffects": (stage.get("rule") or {}).get("unmodeled_effects") or [],
             "enemy_build": enemy_build_config(stage, enemy, rules),
             "stargod_search": {

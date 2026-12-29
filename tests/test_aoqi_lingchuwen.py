@@ -438,6 +438,80 @@ def test_calibrate_cli_from_write_response_br():
         assert len(units) == 1 and units[0]["sid"] == enemy_sid and missing == []
 
 
+def test_sim_profile_flags_and_own_contracts():
+    """档案参数统一拼接；战报推导 own_contracts 固化到校准关卡并校验站位。"""
+    mod = load_mod()
+    profile = {"files": {k: f"/tmp/{k}.json" for k in ("stargods", "astrolabe", "yuanhun", "effects")},
+               "present": {k: True for k in ("stargods", "astrolabe", "yuanhun", "effects")}}
+    cmd = mod._sim_profile_flags_cli(profile)
+    assert all(flag in cmd for flag in ("--stargod-file", "--astrolabe-file",
+                                        "--yuanhun-file", "--effects-file")), cmd
+    owned_info = {"available": True, "pairs": [
+        {"ownerPetId": 224, "contractPetId": 205, "owner": "319497", "contract": "319314"}]}
+    obs_ok = {"units": [{"teamPetId": 224, "cell": 1}, {"teamPetId": 205, "cell": 2}]}
+    active, issues = mod._active_own_contracts_from_br({}, obs_ok, owned_info)
+    assert active == [{"owner": "319497", "contract": "319314"}] and issues == [], (active, issues)
+    obs_bad = {"units": [{"teamPetId": 224, "cell": 2}, {"teamPetId": 205, "cell": 1}]}
+    active2, issues2 = mod._active_own_contracts_from_br({}, obs_bad, owned_info)
+    assert active2 == [] and len(issues2) == 1 and "cell1/cell2" in issues2[0]["reason"], issues2
+
+    own_sid, enemy_sid = "318910", "6809"
+    own_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{own_sid}.json"), encoding="utf-8"))
+    enemy_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{enemy_sid}.json"), encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        stage_file = os.path.join(td, "stage.json")
+        fight_file = os.path.join(td, "fight.json")
+        panel_file = os.path.join(td, "panels.json")
+        out_file = os.path.join(td, "calibrate.json")
+        cal_file = os.path.join(td, "calibrated.json")
+        owned_file = os.path.join(td, "owned.json")
+        profile_dir = os.path.join(td, "aoqi-sim-profile")
+        os.makedirs(profile_dir, exist_ok=True)
+        for fn in ("stargods.json", "astrolabe.json", "yuanhun.json", "effects.json"):
+            json.dump({}, open(os.path.join(profile_dir, fn), "w", encoding="utf-8"))
+        json.dump({"pets": [
+            {"id": 224, "raceId": 6711, "name": "[灵初]御鼎龙尊·圣主", "attr": "神光", "bag": "pack", "power": 28200},
+            {"id": 205, "raceId": 6645, "name": "[灵初]御界次元·龙尊", "attr": "神光", "bag": "pack",
+             "power": 29488, "summonerId": 224, "summonerRaceId": 6711},
+        ]}, open(owned_file, "w", encoding="utf-8"), ensure_ascii=False)
+        json.dump({"id": "wen2", "enemy": [{"cell": 0, "sid": enemy_sid, "raceId": 6809}],
+                   "enemy_panel": {}, "rule": {"turn_mode": "cycle", "cycle_first_side": "B"}},
+                  open(stage_file, "w", encoding="utf-8"))
+        json.dump({own_sid: {"life": 1000000, "pa": 1000000, "pd": 500000,
+                             "ma": 100000, "md": 500000, "speed": 100}},
+                  open(panel_file, "w", encoding="utf-8"))
+        br = {"bi": 778, "win": 1, "or": {"team": [
+            {"players": [{"cts": [
+                {"id": 1, "raceId": 6510, "name": own_model["name"], "attr": "26",
+                 "maxHp": 1000000, "hp": 1000000, "vigour": 130, "x": 0, "y": 0},
+                {"id": 224, "raceId": 6711, "name": "[灵初]御鼎龙尊·圣主", "attr": "神光",
+                 "maxHp": 3761912, "hp": 3761912, "vigour": 130, "x": 1, "y": 0},
+                {"id": 205, "raceId": 6645, "name": "[灵初]御界次元·龙尊", "attr": "神光",
+                 "maxHp": 3851533, "hp": 3851533, "vigour": 50, "x": 2, "y": 0},
+            ]}]},
+            {"players": [{"cts": [{"id": 2, "raceId": 6809, "name": enemy_model["name"], "attr": "23",
+                                    "maxHp": 2000000, "hp": 2000000, "vigour": 100, "x": 0, "y": 0}]}]},
+        ]}, "fr": []}
+        json.dump({"writeResponse": {"br": br},
+                   "stateAfter": {"passed": 1, "total": 15, "nextStage": 2,
+                                  "remainingWins": 2, "usedWins": 1}},
+                  open(fight_file, "w", encoding="utf-8"))
+        r = run_cli(["--op", "calibrate", "--stage", "2", "--stage-file", stage_file,
+                     "--fight-file", fight_file, "--panel-file", panel_file,
+                     "--owned-file", owned_file, "--out", out_file, "--calibrated-out", cal_file])
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        result = json.load(open(out_file, encoding="utf-8"))
+        cal = json.load(open(cal_file, encoding="utf-8"))
+        assert cal.get("own_contracts") == [{"owner": "319497", "contract": "319314"}], cal.get("own_contracts")
+        assert cal.get("ownContractsSource") == "battleLog+owned"
+        assert result["calibrate"]["ownContracts"] == cal["own_contracts"]
+        assert result["calibrate"]["ownContractIssues"] == []
+        replay = result["nextSteps"]["replayGate"]
+        assert all(flag in replay for flag in ("--stargod-file", "--astrolabe-file",
+                                              "--yuanhun-file", "--effects-file")), replay
+        print("  ok  校准固化 own_contracts 且 replayGate 自动命令带完整养成档案参数")
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

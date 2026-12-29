@@ -1020,21 +1020,60 @@ def test_confirm_constraints_and_default_policy():
 
 def test_lineup_model_assumptions_helper():
     import confirm as confirm_mod
-    rules = load_rules()
-    lineups = {"wen2": [[0, "322485"], [1, "318910"]]}
+    rules = {"spirits": {
+        "root": {"name": "根", "triggers": [
+            {"on": "round_start", "do": [{"op": "transform", "sid": "assumed"}]}]},
+        "assumed": {"name": "占位", "model_assumptions": ["占位倍率"]},
+        "plain": {"name": "普通", "normal": {"mult": 1.0}, "super": {"mult": 2.0}},
+    }}
+    lineups = {"wen2": [[0, "root"], [1, "plain"]]}
     out = confirm_mod.collect_lineup_assumptions({"wen2": {}}, lineups, rules)
     rows = out.get("wen2") or []
-    assert any(x["sid"] == "713" and x.get("assumptions") for x in rows), rows
+    assert any(x["sid"] == "assumed" and x.get("assumptions") for x in rows), rows
     assert confirm_mod.collect_lineup_assumptions(
-        {"wen2": {}}, {"wen2": [[0, "318910"]]}, rules) == {}
+        {"wen2": {}}, {"wen2": [[0, "plain"]]}, rules) == {}
     print("  ok  confirm 列出上阵阵容经 transform 可达模型的 model_assumptions")
 
+
+
+def test_stage_own_contracts_validation():
+    import confirm as confirm_mod
+    rules = {"spirits": {
+        sid: {"name": sid, "role": "平衡", "normal": {"mult": 1.0}, "super": {"mult": 2.0}}
+        for sid in ("o", "c", "a", "b", "d", "e", "f")
+    }}
+    stage = {"constraints": {"own_slots": 7},
+             "own_contracts": [{"owner": "o", "contract": "c"}]}
+    pool = set(rules["spirits"])
+    lineup = [(0, "a"), (1, "o"), (2, "c"), (3, "b"), (4, "d"), (5, "e"), (6, "f")]
+    check("confirm stage own_contracts: 同时上阵 cell1/cell2 通过",
+          confirm_mod.validate_lineup(stage, lineup, pool, rules) == [], "")
+    wrong = [(0, "a"), (1, "c"), (2, "o"), (3, "b"), (4, "d"), (5, "e"), (6, "f")]
+    errs = confirm_mod.validate_lineup(stage, wrong, pool, rules)
+    check("confirm stage own_contracts: 位置颠倒拒绝",
+          any("cell1" in e and "cell2" in e for e in errs), str(errs))
+    orphan = [x for x in lineup if x[1] != "o"]
+    errs2 = confirm_mod.validate_lineup(stage, orphan, pool, rules, slots_override=6)
+    check("confirm stage own_contracts: 契约兽缺召唤师拒绝",
+          any("缺少召唤师" in e for e in errs2) and any("cell1" in e for e in errs2), str(errs2))
+    owner_only = [x for x in lineup if x[1] != "c"]
+    check("confirm stage own_contracts: 召唤师单独上阵允许（不强制契约兽）",
+          confirm_mod.validate_lineup(stage, owner_only, pool, rules, slots_override=6) == [], "")
+    check("confirm stage own_contracts: stage_contract_pairs 读取关卡配对",
+          confirm_mod.stage_contract_pairs(stage) == [("o", "c")], "")
+    info = {"available": True, "contract_sids": ["c"], "contract_to_owner": {"c": "o"},
+            "owned_sids": ["o", "c"], "pet_by_sid": {}}
+    errs3 = confirm_mod.validate_pool_contracts(["o", "c"], rules, None, info,
+                                                extra_contracts=[("o", "c")])
+    check("confirm stage own_contracts: 关卡配对允许候选池含契约兽",
+          errs3 == [], str(errs3))
 
 def main() -> int:
     test_confirm_constraints_and_default_policy()
     test_lineup_model_assumptions_helper()
     test_wanghua_heart_elite_rules()
     test_summon_pair_validation()
+    test_stage_own_contracts_validation()
     test_confirm_no_threshold_and_contracts()
     test_confirm_pack_replay_model_gaps_sensitivity()
     test_confirm_gate_helpers()

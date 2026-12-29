@@ -54,27 +54,27 @@ def test_pool_top_and_contract_validation():
 
 
 def test_assumption_prefilter_and_block_reasons():
-    rules = solve_mod.load_rules("wen2")
-    stage = {"enemy": [], "opening": {"transforms": [
-        {"side": "A", "fromRace": 7758, "toRace": 713, "name": "测试"},
-    ]}}
-    risk = solve_mod.collect_assumption_risks(rules, stage, ["322484", "319497"])
-    excluded = {x["sid"]: x for x in risk["excluded"]}
-    check("solve: 开场 transform 可达占位模型的候选被标记剔除",
-          "322484" in excluded and "319497" not in excluded
-          and excluded["322484"]["reasons"][0]["kind"] == "stageOpeningTransform"
-          and excluded["322484"]["reasons"][0]["targetModel"] == "713",
-          str(risk))
-    check("solve: 关卡敌方/开场 transform 占位风险写入 stageRisks",
-          any(x.get("kind") == "openingTransform" and x.get("targetModel") == "713"
-              for x in risk["stageRisks"]), str(risk["stageRisks"]))
     synthetic = {
         "spirits": {
             "root": {"name": "根", "triggers": [
                 {"on": "round_start", "do": [{"op": "transform", "sid": "assumed"}]}]},
             "assumed": {"name": "占位", "model_assumptions": ["占位倍率"]},
+            "plain": {"name": "普通", "normal": {"mult": 1.0}, "super": {"mult": 2.0}},
         }
     }
+    stage_risk = {"enemy": [], "opening": {"transforms": [
+        {"side": "A", "fromRace": "root", "toRace": "assumed", "name": "测试"},
+    ]}}
+    risk = solve_mod.collect_assumption_risks(synthetic, stage_risk, ["root", "plain"])
+    excluded = {x["sid"]: x for x in risk["excluded"]}
+    check("solve: 开场 transform 可达占位模型的候选被标记剔除",
+          "root" in excluded and "plain" not in excluded
+          and excluded["root"]["reasons"][0]["kind"] == "modelTransformReachable"
+          and excluded["root"]["reasons"][0]["targetModel"] == "assumed",
+          str(risk))
+    check("solve: 关卡开场 transform 占位风险写入 stageRisks",
+          any(x.get("kind") == "openingTransform" and x.get("targetModel") == "assumed"
+              for x in risk["stageRisks"]), str(risk["stageRisks"]))
     risk2 = solve_mod.collect_assumption_risks(synthetic, {}, ["root"])
     check("solve: 候选自身 transform 链可达占位模型时预剔除",
           risk2["excluded"] and risk2["excluded"][0]["sid"] == "root"
@@ -94,6 +94,17 @@ def test_assumption_prefilter_and_block_reasons():
     import json as _json
     import os as _os
     import tempfile as _tempfile
+    base_spirit = {
+        "attr": "光", "role": "神攻", "power": 1,
+        "stats": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10},
+        "normal": {"label": "普", "use": "pa", "mult": 1.0, "targets": 1},
+        "super": {"label": "超", "use": "pa", "mult": 2.0, "targets": 1},
+    }
+    cli_rules = {"spirits": {
+        "322484": dict(base_spirit, name="根", triggers=[
+            {"on": "round_start", "do": [{"op": "transform", "sid": "713"}]}]),
+        "713": dict(base_spirit, name="占位", model_assumptions=["占位倍率"]),
+    }}
     with _tempfile.TemporaryDirectory() as td:
         stage_path = _os.path.join(td, "stage.json")
         out_path = _os.path.join(td, "out.json")
@@ -102,25 +113,67 @@ def test_assumption_prefilter_and_block_reasons():
             "constraints": {"own_slots": 1, "max_soul_masters": 1}, "rule": {},
             "opening": {"transforms": [{"side": "A", "fromRace": 7758, "toRace": 713}]},
         }, open(stage_path, "w", encoding="utf-8"))
-        blocked = False
+        orig_load_rules = solve_mod.load_rules
+        solve_mod.load_rules = lambda *a, **k: cli_rules
         try:
-            solve_mod.main(["--stage-file", stage_path, "--own", "322484", "--slots", "1",
-                            "--restarts", "1", "--max-rounds", "2", "--quiet", "--out", out_path])
-        except SystemExit as exc:
-            blocked = True
-            check("solve: CLI 默认剔除占位模型候选并明确报错",
-                  "占位模型预剔除" in str(exc) and "--allow-model-assumptions" in str(exc),
-                  str(exc))
-        check("solve: CLI 默认预剔除确实阻断", blocked, "未阻断")
-        rc = solve_mod.main(["--stage-file", stage_path, "--own", "322484", "--slots", "1",
-                             "--restarts", "1", "--max-rounds", "2", "--quiet",
-                             "--allow-model-assumptions", "--out", out_path])
-        payload = _json.load(open(out_path, encoding="utf-8"))
-        check("solve: --allow-model-assumptions 保留候选并输出候选统计",
-              rc == 0 and payload["assumptionExcluded"] == []
-              and payload["assumptionRetained"] and payload["candidateStats"]["poolLoaded"] == 1
-              and payload["candidateStats"]["assumptionRetained"] == 1
-              and payload["stageAssumptionRisks"], str(payload.get("candidateStats")))
+            blocked = False
+            try:
+                solve_mod.main(["--stage-file", stage_path, "--own", "322484", "--slots", "1",
+                                "--restarts", "1", "--max-rounds", "2", "--quiet", "--out", out_path])
+            except SystemExit as exc:
+                blocked = True
+                check("solve: CLI 默认剔除占位模型候选并明确报错",
+                      "占位模型预剔除" in str(exc) and "--allow-model-assumptions" in str(exc),
+                      str(exc))
+            check("solve: CLI 默认预剔除确实阻断", blocked, "未阻断")
+            rc = solve_mod.main(["--stage-file", stage_path, "--own", "322484", "--slots", "1",
+                                 "--restarts", "1", "--max-rounds", "2", "--quiet",
+                                 "--allow-model-assumptions", "--out", out_path])
+            payload = _json.load(open(out_path, encoding="utf-8"))
+            check("solve: --allow-model-assumptions 保留候选并输出候选统计",
+                  rc == 0 and payload["assumptionExcluded"] == []
+                  and payload["assumptionRetained"] and payload["candidateStats"]["poolLoaded"] == 1
+                  and payload["candidateStats"]["assumptionRetained"] == 1
+                  and payload["stageAssumptionRisks"], str(payload.get("candidateStats")))
+        finally:
+            solve_mod.load_rules = orig_load_rules
+            solve_mod._EVAL_GUARD = None
+
+
+def test_eval_guard_budget_and_prune():
+    rules = {"spirits": {
+        "root": {"name": "根", "attr": "光", "role": "神攻", "power": 1,
+                 "stats": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10},
+                 "normal": {"label": "普", "use": "pa", "mult": 1.0, "targets": 1},
+                 "super": {"label": "超", "use": "pa", "mult": 2.0, "targets": 1},
+                 "triggers": [{"on": "round_start",
+                               "do": [{"op": "transform", "sid": "assumed"}]}]},
+        "assumed": {"name": "占位", "attr": "光", "role": "神攻", "power": 1,
+                    "stats": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10},
+                    "normal": {"label": "普", "use": "pa", "mult": 1.0, "targets": 1},
+                    "super": {"label": "超", "use": "pa", "mult": 2.0, "targets": 1},
+                    "model_assumptions": ["占位倍率"]},
+        "foe": {"name": "敌", "attr": "暗", "role": "平衡", "power": 1,
+                "stats": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10},
+                "normal": {"label": "普", "use": "pa", "mult": 1.0, "targets": 1},
+                "super": {"label": "超", "use": "pa", "mult": 2.0, "targets": 1}},
+    }}
+    stage = {"id": "t", "enemy": [{"cell": 0, "sid": "foe"}],
+             "constraints": {"own_slots": 1, "max_soul_masters": 1}, "rule": {}}
+    guard = solve_mod.EvalGuard(max_evals=1, progress_every=1, prune_assumption_uses=True)
+    ev = solve_mod.Evaluator(rules, stage, [(0, "foe")], max_rounds=2, guard=guard)
+    r1 = ev(((0, "root"),))
+    r2 = ev(((0, "root"),))
+    check("solve: guard 占位假设剪枝标记并记录",
+          r1.get("pruned") is True and guard.pruned == 1, str(r1))
+    check("solve: guard 达到 max-evals 后不再新增模拟",
+          guard.used == 1 and guard.exhausted is True and r2 is r1 and ev.calls == 1,
+          str(guard.summary()))
+    pev = solve_mod.PoolEvaluator(rules, stage, [(0, "foe")], max_rounds=2,
+                                  guard=solve_mod.EvalGuard(max_evals=0))
+    pr = pev(((1, "root"),))
+    check("solve: PoolEvaluator 预算为 0 直接返回剪枝占位结果",
+          pr.get("budget_exhausted") is True and pr.get("score", 0) < 0, str(pr))
 
 
 def main() -> int:
@@ -215,6 +268,7 @@ def main() -> int:
 
 
     test_pool_top_and_contract_validation()
+    test_eval_guard_budget_and_prune()
     return finish()
 
 

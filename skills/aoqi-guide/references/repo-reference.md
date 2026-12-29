@@ -70,12 +70,12 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 | `sim/engine.py` | 固定种子概率战斗引擎与技能 op 集合 |
 | `sim/models/<sid>.json` | 每只精灵一份独立模型文件 |
 | `sim/stages/<stage>.json` | 关卡敌阵、规则、面板、模式（不含我方布阵或结论） |
-| `sim/solve.py` | 布阵爬山求解器：外部候选池、`--pool-top` 按实际面板/账号战力预筛、`--owned-file` 契约兽归属校验、实际面板、星神/星轨搜索与多 seed 复评；求解参数见「模拟器求解参数」 |
+| `sim/solve.py` | 布阵爬山求解器：外部候选池、`--pool-top` 按实际面板/账号战力预筛、`--owned-file` 契约兽归属校验、实际面板、星神/星轨搜索与多 seed 复评；`--max-evals` 整轮模拟预算（`evalGuard`）、`--progress-every` 分批进度、`--prune-assumption-uses` 占位假设出手即剪枝；求解参数见「模拟器求解参数」 |
 | `sim/stargod.py` | 星神模拟口径：己方属性已含在实际面板，按官方等级表接入开局气势与概率属性；星神副本池/重分配校验与审计 |
 | `sim/enemy_build.py` | 敌方养成审计：汇总 `enemy_panel` 与战斗日志 `enemy_inference` 的采用字段、来源、样本数与 `unmodeled` 缺口，不做满配假设 |
 | `sim/loadout.py` | 星轨（天迹星轮）与元魂等阶配置输出；星轨候选空间、方案替换 effects、合法性与审计 |
-| `sim/confirm.py` | 多关本地确认门禁与结构化判定；`--battle-seeds` 多 seed 复评，`--jobs` 单进程内并行进程数；`--owned-file` 校验背包 `pack_sids` 与契约兽归属，`--summon-pair 召唤师sid:契约兽sid [--slots N]` 补入契约兽并强制配对双方上阵且固定 cell1/cell2；无 `pass_survive_num` 关卡默认门槛 0；`--replay-file` 校验校准关卡回放；输出 `model_gaps`/`replay_ok`/`enemy_attack_sensitivity` |
+| `sim/confirm.py` | 多关本地确认门禁与结构化判定；`--battle-seeds` 多 seed 复评，`--jobs` 单进程内并行进程数；`--owned-file` 校验背包 `pack_sids` 与契约兽归属，`--summon-pair 召唤师sid:契约兽sid [--slots N]` 补入契约兽并强制配对双方上阵且固定 cell1/cell2；读取关卡固化 `own_contracts` 校验可选配对站位并补池；无 `pass_survive_num` 关卡默认门槛 0；`--replay-file` 校验校准关卡回放；输出 `own_contracts`/带 `mainTurn`/`alreadyActedThisRound` 的假设明细/`model_gaps`/`replay_ok`/`enemy_attack_sensitivity` |
 | `sim/owned_contracts.py` | 只读解析 `aoqi-owned.json` 的契约兽→召唤师归属、合法配对与实例 id，供求解/确认契约校验与全民挑战预检使用 |
-| `sim/replay_gate.py` | 服务端战报回放门禁（初始气势/契约复生/进场生命/开场动作/结果与主行动序列），支持 `--owned-file` 按实例 id 解析阵容与注入本阵契约配对（显式 `lifeMult` 生效，缺省不放大）、`writeResponse.br` 输入，退出码 0 通过 / 2 不一致 / 1 输入错误 |
+| `sim/replay_gate.py` | 服务端战报回放门禁（初始气势/契约复生/进场生命/开场动作/结果与主行动序列），支持 `--owned-file` 按实例 id 解析阵容与注入本阵契约配对（显式 `lifeMult` 生效，缺省不放大）、`--flags-file/--stargod-file/--astrolabe-file/--yuanhun-file/--effects-file` 完整养成档案与 `profileFiles` 审计、`checks.contracts.stageIssues` 校验关卡 `own_contracts` 站位、`writeResponse.br` 输入，退出码 0 通过 / 2 不一致 / 1 输入错误 |
 | `sim/log_events.py` | 解析服务端日志 `orrt=2`/`si=None` 进场前动作（变身等）并把未建模变身/事件标注为 `model_gaps` |
 | `tests/README.md` | 测试分层、主题说明与单独运行命令 |

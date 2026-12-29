@@ -201,6 +201,7 @@ class Unit:
     non_direct_immune: bool = False
     immune_unstoppable: bool = False
     untargetable: bool = False   # 神使/契约等不可被选中的伴随单位
+    contract_owner_uid: Optional[int] = None  # 契约伴随单位所属召唤师的 uid
 
     # ---- 派生 ----
     @property
@@ -242,7 +243,7 @@ class Battle:
     def __init__(self, rules: dict, stage: dict, own, enemy,
                  policy: str = "kill", max_rounds: int = 20,
                  attr_override: Optional[dict] = None, verbose: bool = False,
-                 seed: int = 1):
+                 seed: int = 1, stop_on_assumption: bool = False):
         self.rules = rules
         self.stage = stage
         rule = stage.get("rule") if isinstance(stage.get("rule"), dict) else {}
@@ -276,6 +277,7 @@ class Battle:
         # 神使 / 契约伴随单位：不被选中、不进入常规行动队列；拥有者出手后跟随出手1次，
         # 拥有者阵亡时随契约主人阵亡。己方与敌方采用同一伴随规则。
         self.contracts_by_owner: dict = {}
+        self.contract_uids: set[int] = set()
         for side, contracts_key, sid_key in (("A", "own_contracts", "contract"),
                                              ("B", "enemy_contracts", "sid")):
             for spec in (self.stage.get(contracts_key) or []):
@@ -287,6 +289,9 @@ class Battle:
                 if csid and osid:
                     cu = next((x for x in self.by_side[side] if x.sid == csid), None)
                     if cu is not None:
+                        owner = next((x for x in self.by_side[side] if x.sid == osid), None)
+                        cu.contract_owner_uid = owner.uid if owner is not None else None
+                        self.contract_uids.add(cu.uid)
                         self.contracts_by_owner.setdefault(osid, []).append(cu)
         # 己方契约兽生命倍率只按关卡显式配置生效（lifeMult/life_mult，缺省 1.0）。
         # 不能把所有契约兽默认 ×1.3：战报中不同契约兽口径不同，泛化倍率会造成进场 maxHp 虚高。
@@ -402,6 +407,8 @@ class Battle:
         # 实际出手时使用到 ``model_assumptions``（占位倍率等）的单位记录；
         # confirm 会将其升级为模型缺口，避免静默用占位倍率确认通过。
         self.assumption_uses: list = []
+        self.stop_on_assumption = bool(stop_on_assumption)
+        self._stopped_on_assumption = False
         self.elite = next((u for u in self.by_side["B"]
                            if u.flags.get("精英", 0) > 0), None)
 
@@ -1202,8 +1209,9 @@ class Battle:
             c = int((op or {}).get("col", 0))
             return [x for x in self.allies(unit) if x.cell % 3 == c]
         if who == "top_hp_dead_ally":
-            # 己阵阵亡精灵中生命上限最高的 n 位
-            al = [x for x in self.by_side[unit.side] if not x.alive]
+            # 己阵阵亡精灵中生命上限最高的 n 位；契约伴随单位不进入普通复活目标
+            al = [x for x in self.by_side[unit.side]
+                  if not x.alive and x.uid not in self.contract_uids]
             al.sort(key=lambda x: (-x.max_hp, x.cell))
             return al[:n]
         if who == "enemy_top_eff":
@@ -1405,9 +1413,9 @@ class Battle:
             for t in targets:
                 t.flags[op["name"]] = int(op.get("v", 0))
         elif kind == "revive_flat":
-            # 阵亡精灵原地复活并恢复固定生命值（不超过生命上限）
+            # 阵亡精灵原地复活并恢复固定生命值（不超过生命上限）；契约伴随单位不参与普通复活
             for t in targets:
-                if t.alive:
+                if t.alive or t.uid in self.contract_uids:
                     continue
                 t.alive = True
                 t.hp = min(t.max_hp, float(op.get("v", 1.0)))
@@ -1423,9 +1431,10 @@ class Battle:
                 self._log(f"R{self.round} {t.name}[{t.side}] 复活 ({t.hp:,.0f})")
                 self._fire("after_revive", t)
         elif kind == "revive_from_src":
-            # 复活阵亡目标并按「效果来源」生命上限的 pct 恢复生命，可同时给目标免疫次数
+            # 复活阵亡目标并按「效果来源」生命上限的 pct 恢复生命，可同时给目标免疫次数；
+            # 契约伴随单位随主人阵亡后不可被普通复活变成不可选中的存活单位
             for t in targets:
-                if t.alive:
+                if t.alive or t.uid in self.contract_uids:
                     continue
                 t.alive = True
                 base_life = float((getattr(unit, "spec", {}) or {}).get("stats", {}).get("life", unit.max_hp))
@@ -1504,7 +1513,9 @@ class Battle:
                 self._fire("after_heal", t, {"src": unit})
                 self._fire_team_after_heal(t, unit)
         elif kind == "heal_lowest_incl_dead":
-            al = sorted(self.by_side[unit.side],
+            cand = [x for x in self.by_side[unit.side]
+                    if x.alive or x.uid not in self.contract_uids]
+            al = sorted(cand,
                         key=lambda x: (-1.0 if not x.alive else x.hp_frac(), x.cell))[:int(op.get("n", 2))]
             for t in al:
                 amt = unit.max_hp * float(op.get("pct", 0.2))
@@ -2428,7 +2439,8 @@ class Battle:
             self.assumption_uses.append({
                 "round": self.round, "side": u.side, "cell": u.cell,
                 "modelSid": str(u.spec.get("_model_sid") or u.sid),
-                "name": u.name, "kind": kind,
+                "name": u.name, "kind": kind, "mainTurn": bool(main),
+                "alreadyActedThisRound": u.acted_round == self.round,
                 "assumptions": [str(x) for x in assumptions],
             })
         elite_strike = bool(self.wanhua and "精英狩猎" in (self.stage.get("modes") or [])
@@ -2646,6 +2658,8 @@ class Battle:
             if self.round >= rnd:
                 self.pending_revives.remove(ent)
                 u = self.units[uid]
+                if uid in self.contract_uids:
+                    continue
                 if not u.alive:
                     u.alive = True
                     u.hp = max(1.0, u.max_hp * pct)
@@ -2955,6 +2969,9 @@ class Battle:
                     self._take_turn(u, main=True)
                     if self._over():
                         break
+                    if self.stop_on_assumption and self.assumption_uses:
+                        self._stopped_on_assumption = True
+                        break
             else:
                 first_side = str((self.stage.get("rule") or {}).get("first_side")
                                  or (self.stage.get("rule") or {}).get("cycle_first_side")
@@ -2977,15 +2994,18 @@ class Battle:
                         self._take_turn(u, main=True)
                         if self._over():
                             break
-                    if self._over():
+                        if self.stop_on_assumption and self.assumption_uses:
+                            self._stopped_on_assumption = True
+                            break
+                    if self._over() or self._stopped_on_assumption:
                         break
-            if self._over():
+            if self._over() or self._stopped_on_assumption:
                 break
             self._round_end()
             if self._over():
                 break
         if winner is None:
-            winner = self._over() or "draw"
+            winner = self._over() or ("B" if self._stopped_on_assumption else "draw")
         if winner == "draw":
             timeout_winner = (self.stage.get("rule") or {}).get("timeout_winner")
             if timeout_winner in ("A", "B"):
@@ -3018,6 +3038,8 @@ class Battle:
         res["damage_dealt_a"] = round(self.damage_dealt["A"], 1)
         if self.assumption_uses:
             res["model_assumption_uses"] = list(self.assumption_uses)
+        if self._stopped_on_assumption:
+            res["stopped_on_assumption"] = True
         return res
 
     def score(self) -> dict:

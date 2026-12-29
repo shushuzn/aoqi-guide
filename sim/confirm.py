@@ -150,8 +150,20 @@ def unmodeled_rule_gaps(stages: dict[str, dict]) -> dict[str, list]:
     return gaps
 
 
+def stage_contract_pairs(stage: dict) -> list[tuple[str, str]]:
+    """读取关卡固定的 own_contracts 配对列表（去重）。"""
+    out: list[tuple[str, str]] = []
+    for spec in stage.get("own_contracts") or []:
+        if not isinstance(spec, dict):
+            continue
+        owner, contract = str(spec.get("owner") or ""), str(spec.get("contract") or "")
+        if owner and contract and (owner, contract) not in out:
+            out.append((owner, contract))
+    return out
+
+
 def validate_pool_contracts(pool_list: list[str], rules: dict, summon_pair,
-                            owned_info: dict | None) -> list[str]:
+                            owned_info: dict | None, extra_contracts=None) -> list[str]:
     """有账号拥有清单时，拒绝候选池中不能单独上阵或配对错误的契约兽。"""
     if not owned_info or not owned_info.get("available"):
         return []
@@ -160,7 +172,15 @@ def validate_pool_contracts(pool_list: list[str], rules: dict, summon_pair,
         return []
     sp = rules["spirits"]
     errs: list[str] = []
-    allowed = {summon_pair[1]} if summon_pair else set()
+    pairs: list[tuple[str, str]] = []
+    if summon_pair:
+        pairs.append(tuple(summon_pair))
+    for pair in extra_contracts or []:
+        if isinstance(pair, (list, tuple)) and len(pair) == 2:
+            item = (str(pair[0]), str(pair[1]))
+            if item[0] and item[1] and item not in pairs:
+                pairs.append(item)
+    allowed = {contract for _owner, contract in pairs}
     for sid in pool_list:
         if sid in contract_sids and sid not in allowed:
             name = sp.get(sid, {}).get("name") or owned_info.get("pet_by_sid", {}).get(sid, {}).get("name") or sid
@@ -174,8 +194,9 @@ def validate_pool_contracts(pool_list: list[str], rules: dict, summon_pair,
             if sid not in pack_sids:
                 name = sp.get(sid, {}).get("name") or owned_info.get("pet_by_sid", {}).get(sid, {}).get("name") or sid
                 errs.append(f"候选池包含仓库中的精灵 {sid}（{name}），需先取回背包并重新扫描候选池")
-    if summon_pair:
-        owner, contract = summon_pair
+    for pair in pairs:
+        owner, contract = pair
+        label_prefix = "--summon-pair" if summon_pair == pair else "own_contracts"
         if pack_sids is not None:
             for label, sid in (("配对召唤师", owner), ("契约兽", contract)):
                 if sid not in pack_sids:
@@ -184,13 +205,13 @@ def validate_pool_contracts(pool_list: list[str], rules: dict, summon_pair,
             errs.append(f"配对召唤师 {owner} 本身是契约兽，不能作为召唤师上阵")
         mapped = (owned_info.get("contract_to_owner") or {}).get(contract)
         if mapped and mapped != owner:
-            errs.append(f"契约兽 {contract} 实际契约于召唤师 {mapped}，与 --summon-pair {owner}:{contract} 不一致")
+            errs.append(f"契约兽 {contract} 实际契约于召唤师 {mapped}，与 {label_prefix} {owner}:{contract} 不一致")
         if contract not in contract_sids:
             owned_sids = set(owned_info.get("owned_sids") or [])
             if contract not in owned_sids:
                 errs.append(f"契约兽 {contract} 不在账号拥有清单里，不能上阵")
             else:
-                errs.append(f"{contract} 在账号拥有清单中不是契约兽，不能用 --summon-pair 上阵")
+                errs.append(f"{contract} 在账号拥有清单中不是契约兽，不能用 {label_prefix} 上阵")
     return errs
 
 
@@ -223,9 +244,13 @@ def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], 
             errs.append(f"格{cell} {sid} 没有规则模型")
         elif not (sp[sid].get("normal") and sp[sid].get("super")):
             errs.append(f"格{cell} {sid} 缺普攻/超杀模型，不能参战")
+    pairs = stage_contract_pairs(stage)
+    if summon_pair and tuple(summon_pair) not in pairs:
+        pairs.append(tuple(summon_pair))
+    pos = {sid: cell for cell, sid in lineup}
+    allowed = {c for o, c in pairs if (summon_pair == (o, c)) or (o in pos and c in pos)}
     if owned_info and owned_info.get("available"):
         contract_sids = set(owned_info.get("contract_sids") or [])
-        allowed = {summon_pair[1]} if summon_pair else set()
         raw_pack = owned_info.get("pack_sids")
         pack_sids = set(raw_pack) if isinstance(raw_pack, list) else None
         for cell, sid in lineup:
@@ -236,17 +261,22 @@ def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], 
                 owner = (owned_info.get("contract_to_owner") or {}).get(sid)
                 errs.append(f"格{cell} {sid} 是契约兽（{format_contract_owner(sid, owned_info)}），不能单独上阵"
                             + (f"；请改用 --summon-pair {owner}:{sid}" if owner else ""))
-    if summon_pair:
-        owner, contract = summon_pair
-        pos = {sid: cell for cell, sid in lineup}
-        if owner not in pos:
-            errs.append(f"契约配对缺少召唤师 {owner}（必须在 cell1 / 2号位）")
-        elif pos[owner] != 1:
-            errs.append(f"契约配对召唤师 {owner} 必须在 cell1（2号位），当前在 cell{pos[owner]}")
-        if contract not in pos:
-            errs.append(f"契约配对缺少契约兽 {contract}（必须在 cell2 / 3号位）")
-        elif pos[contract] != 2:
-            errs.append(f"契约配对契约兽 {contract} 必须在 cell2（3号位），当前在 cell{pos[contract]}")
+    for owner, contract in pairs:
+        explicit = summon_pair == (owner, contract)
+        in_owner, in_contract = owner in pos, contract in pos
+        if not explicit and not in_contract:
+            # 关卡 own_contracts 是可选配对：契约兽不在阵时不强制召唤师带契约兽
+            continue
+        if explicit or in_owner or in_contract:
+            if not in_owner:
+                errs.append(f"契约配对缺少召唤师 {owner}（必须在 cell1 / 2号位）")
+            elif pos[owner] != 1:
+                errs.append(f"契约配对召唤师 {owner} 必须在 cell1（2号位），当前在 cell{pos[owner]}")
+        if explicit or in_contract:
+            if not in_contract:
+                errs.append(f"契约配对缺少契约兽 {contract}（必须在 cell2 / 3号位）")
+            elif pos[contract] != 2:
+                errs.append(f"契约配对契约兽 {contract} 必须在 cell2（3号位），当前在 cell{pos[contract]}")
     return errs
 
 
@@ -767,7 +797,13 @@ def main(argv=None) -> int:
     owned_path = args.owned_file or find_owned_file(args.own_file)
     owned_info = load_owned_contracts(owned_path)
     pool_list = load_own_pool(args.own_file)
-    contract_errs = validate_pool_contracts(pool_list, rules, summon_pair, owned_info)
+    stage_contracts_all: list[tuple[str, str]] = []
+    for st in stages.values():
+        for pair in stage_contract_pairs(st):
+            if pair not in stage_contracts_all:
+                stage_contracts_all.append(pair)
+    contract_errs = validate_pool_contracts(
+        pool_list, rules, summon_pair, owned_info, extra_contracts=stage_contracts_all)
     if contract_errs:
         raise SystemExit("；".join(contract_errs))
     pool = set(pool_list)
@@ -788,6 +824,18 @@ def main(argv=None) -> int:
     yuanhun = load_json_map(args.yuanhun_file, "元魂文件")
     effects = load_json_map(args.effects_file, "效果文件")
     lineups = load_lineups(args.lineup_file, args.lineup, stage_ids)
+    # 关卡内固化的 own_contracts：仅在本阵同时上阵召唤师与契约兽时生效并补入候选池校验
+    for sid in stage_ids:
+        lineup_sids = {s for _c, s in lineups[sid]}
+        for owner, contract in stage_contract_pairs(stages[sid]):
+            if owner not in lineup_sids or contract not in lineup_sids:
+                continue
+            for member, label in ((owner, "召唤师"), (contract, "契约兽")):
+                if member not in rules["spirits"]:
+                    raise SystemExit(f"[{sid}] 配对{label} {member} 没有规则模型")
+                if not (rules["spirits"][member].get("normal") and rules["spirits"][member].get("super")):
+                    raise SystemExit(f"[{sid}] 配对{label} {member} 缺普攻/超杀模型，不能参战")
+            pool.add(contract)
     stage_thresholds = {sid: int((stages[sid].get("rule") or {}).get("pass_survive_num", 0))
                         for sid in stage_ids}
     distinct_thresholds = set(stage_thresholds.values())
@@ -970,6 +1018,8 @@ def main(argv=None) -> int:
                 "kind": "model_assumption_exercised",
                 "modelSid": use.get("modelSid"), "name": use.get("name"),
                 "actionKind": use.get("kind"), "round": use.get("round"),
+                "alreadyActedThisRound": bool(use.get("alreadyActedThisRound")),
+                "mainTurn": use.get("mainTurn"),
                 "assumptions": use.get("assumptions") or [],
             })
     models_complete = not model_gaps
@@ -1049,6 +1099,10 @@ def main(argv=None) -> int:
              "cells": {"owner": 1, "contract": 2}}
             if summon_pair else None
         ),
+        "own_contracts": {
+            sid: [{"owner": o, "contract": c} for o, c in stage_contract_pairs(stages[sid])]
+            for sid in stage_ids
+        },
         "stargod_plan_file": os.path.abspath(args.stargod_plan_file) if args.stargod_plan_file else None,
         "stargod_plan_index": args.stargod_plan_index if args.stargod_plan_file else None,
         "astrolabe_plan_file": os.path.abspath(args.astrolabe_plan_file) if args.astrolabe_plan_file else None,
@@ -1068,8 +1122,14 @@ def main(argv=None) -> int:
                 names.extend(f"{x['sid']}:{x['name']}" for x in rows)
             print("模型假设（近似/占位项，若实际出手将按模型缺口处理）：" + ", ".join(sorted(set(names))))
         if assumption_uses:
+            details = []
+            for x in assumption_uses:
+                state = "已行动过" if x.get("alreadyActedThisRound") else "尚未行动"
+                details.append(f"R{x.get('round')} {x.get('side')}{x.get('cell')} "
+                               f"{x.get('modelSid')}:{x.get('name')} {x.get('kind')}"
+                               f"（{x.get('mainTurn') and '主行动' or '连携/额外'}，{state}）")
             print("模型假设已被本场出手实际使用，不能算 confirmed："
-                  + ", ".join(sorted({f"{x.get('modelSid')}:{x.get('name')}" for x in assumption_uses})))
+                  + ", ".join(sorted(set(details))))
         if model_gaps:
             print("模型缺口（开场变身/未建模事件，不能算 confirmed）：" + ", ".join(sorted(model_gaps)))
         if replay_issues:

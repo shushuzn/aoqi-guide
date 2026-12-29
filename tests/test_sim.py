@@ -554,6 +554,13 @@ def main() -> int:
               and any(x.get("modelSid") == "318910"
                       for x in bass_res.get("model_assumption_uses") or []),
               str(bass_res.get("model_assumption_uses")))
+        check("assumption 诊断含单位/回合/主行动/是否已行动",
+              all(k in bass.assumption_uses[0]
+                  for k in ("round", "side", "cell", "modelSid", "mainTurn",
+                            "alreadyActedThisRound", "kind"))
+              and bass.assumption_uses[0]["mainTurn"] is True
+              and bass.assumption_uses[0]["alreadyActedThisRound"] is False,
+              str(bass.assumption_uses))
     finally:
         rules["spirits"]["318910"].pop("model_assumptions", None)
     # all 模式 A 先手边界
@@ -565,6 +572,38 @@ def main() -> int:
     a_order = [(t["side"], t["cell"]) for t in ba.action_trace[:2]]
     check("all 模式 A 先手边界按 first_side=A 起手",
           a_order[0] == ("A", 0), str(a_order))
+
+
+    # 小天 713 倍率按旧式标准单体普攻 100%/超杀 200%，且不再带模型占位假设
+    spec713 = rules["spirits"].get("713") or load_rules("wen1")["spirits"]["713"]
+    check("713 小天: 倍率 1.0/2.0 且无 model_assumptions",
+          abs(float(spec713["normal"]["mult"]) - 1.0) < 1e-9
+          and abs(float(spec713["super"]["mult"]) - 2.0) < 1e-9
+          and not spec713.get("model_assumptions"),
+          str({k: spec713.get(k) for k in ("normal", "super", "model_assumptions")}))
+
+    # 契约伴随单位随主人阵亡后，普通复活与 top_hp_dead_ally 均不选中它
+    brev = Battle(rules, {"own_panel": {
+        "318832": {"life": 100000}, "318913": {"life": 100000},
+        "318910": {"life": 100000}, "318831": {"life": 100000}},
+        "own_contracts": [{"owner": "318913", "contract": "318832"}]},
+        [(1, "318913"), (2, "318832"), (4, "318910"), (6, "318831")], [(4, "321760")])
+    for u in brev.units:
+        tank(u)
+    rev_owner = [u for u in brev.by_side["A"] if u.sid == "318913"][0]
+    rev_pet = [u for u in brev.by_side["A"] if u.sid == "318832"][0]
+    rev_norm = [u for u in brev.by_side["A"] if u.sid == "318910"][0]
+    rev_src = [u for u in brev.by_side["A"] if u.sid == "318831"][0]
+    rev_pet.st["life"] = 5e7
+    rev_norm.st["life"] = 4e7
+    brev._kill(rev_norm)
+    brev._kill(rev_owner)
+    check("契约复生前置: 契约兽随主人阵亡", (not rev_pet.alive) and rev_pet.uid in brev.contract_uids, "")
+    brev._do_op({"op": "revive_from_src", "who": "top_hp_dead_ally", "pct": 0.5},
+                rev_src, {}, "test")
+    check("revive_from_src/top_hp_dead_ally 跳过契约兽并复活普通阵亡友军",
+          rev_norm.alive and (not rev_pet.alive) and rev_pet.uid in brev.contract_uids,
+          f"norm={rev_norm.alive} pet={rev_pet.alive}")
 
     return finish()
 

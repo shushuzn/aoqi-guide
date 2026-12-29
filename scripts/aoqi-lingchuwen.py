@@ -696,6 +696,50 @@ def resolve_sim_profile(args) -> dict[str, Any]:
     }
 
 
+def _sim_profile_flags_cli(profile: dict[str, Any]) -> str:
+    """把养成档案文件拼成 replay_gate/confirm 共用命令行参数（带 shell 引号）。"""
+    parts: list[str] = []
+    for key, flag in (("stargods", "--stargod-file"), ("astrolabe", "--astrolabe-file"),
+                      ("yuanhun", "--yuanhun-file"), ("effects", "--effects-file")):
+        if profile.get("present", {}).get(key):
+            parts.extend([flag, shlex.quote(profile["files"][key])])
+    return " ".join(parts)
+
+
+def _active_own_contracts_from_br(br: dict[str, Any], own_obs: dict[str, Any],
+                                  owned_info: dict[str, Any]) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
+    """从战报己方实例 id + 拥有清单推导本场生效契约配对，并校验 cell1/cell2。"""
+    if not owned_info or not owned_info.get("available"):
+        return [], []
+    obs_by_pet = {}
+    for u in own_obs.get("units") or []:
+        if isinstance(u, dict) and u.get("teamPetId") is not None and u.get("cell") is not None:
+            try:
+                obs_by_pet[int(u["teamPetId"])] = int(u["cell"])
+            except (TypeError, ValueError):
+                continue
+    active: list[dict[str, str]] = []
+    issues: list[dict[str, Any]] = []
+    for pair in owned_info.get("pairs") or []:
+        owner_id, contract_id = pair.get("ownerPetId"), pair.get("contractPetId")
+        try:
+            owner_pet, contract_pet = int(owner_id), int(contract_id)
+        except (TypeError, ValueError):
+            continue
+        if owner_pet not in obs_by_pet or contract_pet not in obs_by_pet:
+            continue
+        owner_sid, contract_sid = str(pair.get("owner")), str(pair.get("contract"))
+        if obs_by_pet[owner_pet] != 1 or obs_by_pet[contract_pet] != 2:
+            issues.append({
+                "owner": owner_sid, "contract": contract_sid,
+                "ownerCell": obs_by_pet[owner_pet], "contractCell": obs_by_pet[contract_pet],
+                "reason": "战报中契约配对不在 cell1/cell2，未写入 own_contracts",
+            })
+            continue
+        active.append({"owner": owner_sid, "contract": contract_sid})
+    return active, issues
+
+
 def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None:
     """本地只读预检：普通阵 vs 契约配对求解比较 → confirm → 写阵 ps 预览与下一步命令。"""
     t0 = time.time()
@@ -1188,6 +1232,16 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
     if not enemy_obs.get("found"):
         raise RuntimeError("服务端战报中没有敌方观测数据")
     models_dir = os.path.join(REPO, "sim", "models")
+    cal_contracts: list[dict[str, str]] = []
+    cal_contract_issues: list[dict[str, Any]] = []
+    try:
+        owned_path = args.owned_file if args.owned_file and os.path.isfile(args.owned_file) else None
+        if owned_path:
+            oc = load_owned_contracts_module()
+            owned_info = oc.load_owned_contracts(owned_path)
+            cal_contracts, cal_contract_issues = _active_own_contracts_from_br(br, own_obs, owned_info)
+    except Exception:
+        cal_contracts, cal_contract_issues = [], []
     units, missing = enemy_units_for_calibration(base, enemy_obs, models_dir)
 
     base_for_fallback = json.loads(json.dumps(base, ensure_ascii=False))
@@ -1215,6 +1269,9 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
             allow_single_sample=True)
     else:
         d3 = []
+    if cal_contracts:
+        calibrated["own_contracts"] = cal_contracts
+        calibrated["ownContractsSource"] = "battleLog+owned"
     calibrated["calibratedFrom"] = {
         "fightFile": os.path.abspath(args.fight_file),
         "fightFileSha256": _sha256_file(args.fight_file),
@@ -1265,6 +1322,8 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
         "enemy": enemy_summary,
         "missingEnemyUnits": missing,
         "enemyInference": inference_summary,
+        "ownContracts": cal_contracts,
+        "ownContractIssues": cal_contract_issues,
         "opening": calibrated.get("opening"),
         "modelGaps": calibrated.get("model_gaps"),
         "diffs": diffs,
@@ -1279,11 +1338,14 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
         "calibratedStageFile": calibrated_out,
         "stateFile": state_file_out or None,
     }
+    cal_profile = resolve_sim_profile(args)
+    cal_profile_flags = _sim_profile_flags_cli(cal_profile)
+    cal_profile_suffix = f" {cal_profile_flags}" if cal_profile_flags else ""
     result["nextSteps"] = {
         "replayGate": (
             f"python3 sim/replay_gate.py --battle-log {shlex.quote(os.path.abspath(args.fight_file))}"
             f" --stage-file {cal_q} --panel-file {shlex.quote(args.panel_file)}"
-            f" --owned-file {shlex.quote(args.owned_file)}"
+            f" --owned-file {shlex.quote(args.owned_file)}{cal_profile_suffix}"
             f" --out {shlex.quote(os.path.join(DEFAULT_ARTIFACT_DIR, 'aoqi-replay-gate.json'))}"
         ),
         "preparePreview": (
