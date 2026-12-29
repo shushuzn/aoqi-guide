@@ -58,6 +58,7 @@ def make_fixtures():
         {"id": 39, "name": "[灵初]活动进化·壬", "era": "灵初", "role": "元素师", "attr": "神光", "power": 24000},
         {"id": 40, "name": "[灵初]挑战进化·癸", "era": "灵初", "role": "元素师", "attr": "神光", "power": 24000},
         {"id": 4, "name": "[神运]旧时代·丁", "era": "神运", "role": "神盾", "attr": "神暗", "power": 40000},
+        {"id": 6, "name": "[星迹]旧时代·己", "era": "星迹", "role": "神攻", "attr": "神暗", "power": 45000},
     ]})
     modeled_file = os.path.join(td, "modeled.json")
     write(modeled_file, {"schema": "x", "ids": ["2", "3"]})
@@ -229,15 +230,29 @@ def test_prereq_and_stats_scope():
     event_evo = next(c for c in cands if c["name"] == "[灵初]活动进化·壬")
     assert event_evo["prereqKnown"] is True and event_evo["prereqMet"] is True
     assert event_evo["prereqRaces"] == [1001] and event_evo["prereqMissing"] == []
+    assert event_evo["firstMissing"] is None and event_evo["chainTruncated"] is False
+    assert len(event_evo["prereqChain"]) == 1
+    assert event_evo["prereqChain"][0]["name"] == "[灵初]不存在的前置名"
+    assert event_evo["prereqChain"][0]["raceId"] == 1001 and event_evo["prereqChain"][0]["owned"] is True
     assert event_evo["nextAction"] != "get_prerequisite"
     assert "前置形态已拥有" in event_evo["nextActionHint"]
     challenge_evo = next(c for c in cands if c["name"] == "[灵初]挑战进化·癸")
     assert challenge_evo["prereqKnown"] is True and challenge_evo["prereqMet"] is False
     assert challenge_evo["prereqMissing"] == ["[灵初]前置·子"]
+    assert challenge_evo["chainTruncated"] is False
+    assert len(challenge_evo["prereqChain"]) == 1
+    missing_node = challenge_evo["prereqChain"][0]
+    assert missing_node["name"] == "[灵初]前置·子" and missing_node["owned"] is False
+    assert missing_node["obtainStatus"] == "missing"
+    assert challenge_evo["firstMissing"]["name"] == "[灵初]前置·子"
+    assert challenge_evo["firstMissing"]["owned"] is False
     assert challenge_evo["nextAction"] == "get_prerequisite"
-    assert "先获取前置形态：[灵初]前置·子" in challenge_evo["nextActionHint"]
+    assert "先获取前置形态：[灵初]前置·子（图鉴未找到）" in challenge_evo["nextActionHint"]
     assert any("前置形态未拥有" in reason for reason in challenge_evo["reasons"])
-    assert summary["prereqSummary"] == {"known": 2, "met": 1, "missing": 1, "unknown": 0}
+    assert any("最早缺失形态：[灵初]前置·子" in reason for reason in challenge_evo["reasons"])
+    assert summary["prereqSummary"] == {"known": 2, "met": 1, "missing": 1, "unknown": 0, "chainTruncated": 0}
+    direct = next(c for c in cands if c["name"] == "[灵初]已建模·丙")
+    assert direct["prereqChain"] == [] and direct["firstMissing"] is None and direct["chainTruncated"] is False
 
     # 名称去末尾形态括号后匹配；raceId 单独命中也可满足
     owned_names_norm = {"[灵初]已拥有·甲"}
@@ -271,6 +286,7 @@ def test_prereq_and_stats_scope():
     )
     no_cfg_evo = next(c for c in no_cfg_cands if c["name"] == "[灵初]挑战进化·癸")
     assert no_cfg_evo["prereqKnown"] is False and no_cfg_evo["prereqMet"] is None
+    assert no_cfg_evo["prereqChain"] == [] and no_cfg_evo["firstMissing"] is None and no_cfg_evo["chainTruncated"] is False
     assert no_cfg_evo["nextAction"] != "get_prerequisite"
     assert "前置形态待核对" in no_cfg_evo["nextActionHint"]
     assert no_cfg_summary["prereqSummary"]["unknown"] == 2
@@ -289,14 +305,16 @@ def test_prereq_and_stats_scope():
     )
     m_stats = modern_summary["ownedSummary"]
     a_stats = all_summary["ownedSummary"]
-    assert m_stats["ownedCount"] == 3 and m_stats["scopedCount"] == 2 and m_stats["statsScope"] == "modern"
+    assert m_stats["ownedCount"] == 3 and m_stats["matchedCount"] == 2 and m_stats["unmatchedCount"] == 1
+    assert m_stats["scopedCount"] == 1 and m_stats["statsScope"] == "modern"
     assert m_stats["maxPower"] == 50000
-    assert m_stats["roleCounts"] == {"神盾": 1, "未知": 1}
-    assert m_stats["attrCounts"] == {"神灵": 1, "未知": 1}
-    assert a_stats["ownedCount"] == 3 and a_stats["scopedCount"] == 3 and a_stats["statsScope"] == "all"
+    assert m_stats["roleCounts"] == {"神盾": 1}
+    assert m_stats["attrCounts"] == {"神灵": 1}
+    assert a_stats["ownedCount"] == 3 and a_stats["matchedCount"] == 2 and a_stats["unmatchedCount"] == 1
+    assert a_stats["scopedCount"] == 2 and a_stats["statsScope"] == "all"
     assert a_stats["maxPower"] == 50000
-    assert a_stats["roleCounts"] == {"神盾": 1, "未知": 2}
-    assert a_stats["attrCounts"] == {"神灵": 1, "未知": 2}
+    assert a_stats["roleCounts"] == {"神盾": 1, "神攻": 1}
+    assert a_stats["attrCounts"] == {"神灵": 1, "神暗": 1}
 
     # CLI：--evo-config-file / --stats-scope 透传到输出，前置缺失给出 get_prerequisite
     state_path = os.path.join(td, "state.json")
@@ -322,11 +340,18 @@ def test_prereq_and_stats_scope():
     assert result["inputs"]["evoConfigFile"] == os.path.abspath(evo_path)
     assert result["inputs"]["statsScope"] == "all"
     assert result["ownedSummary"]["statsScope"] == "all"
-    assert result["prereqSummary"] == {"known": 2, "met": 1, "missing": 1, "unknown": 0}
+    assert result["ownedSummary"]["ownedCount"] == 2
+    assert result["ownedSummary"]["matchedCount"] == 1 and result["ownedSummary"]["unmatchedCount"] == 1
+    assert result["prereqSummary"] == {"known": 2, "met": 1, "missing": 1, "unknown": 0, "chainTruncated": 0}
     cli_missing = next(c for c in result["candidates"] if c["name"] == "[灵初]挑战进化·癸")
     assert cli_missing["nextAction"] == "get_prerequisite"
     assert cli_missing["prereqMet"] is False
-    print("  ok  进化前置名称+raceId 双匹配、缺失降权/get_prerequisite、未知前置不猜测与 statsScope 口径")
+    assert cli_missing["prereqChain"][0]["name"] == "[灵初]前置·子"
+    assert cli_missing["firstMissing"]["name"] == "[灵初]前置·子"
+    assert cli_missing["chainTruncated"] is False
+    assert result["recommendation"]["firstMissing"] is None or isinstance(result["recommendation"]["firstMissing"], dict)
+    assert "chainTruncated" in result["recommendation"]
+    print("  ok  进化前置名称+raceId 双匹配、多步链/最早缺失/状态、缺失降权/get_prerequisite、未匹配计数与 statsScope 口径")
 
 
 def main():

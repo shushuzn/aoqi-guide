@@ -16,6 +16,13 @@
     event_evolution: '活动进化',
     direct_claim: '直接领取/参与领取',
   };
+  const OBTAIN_STATUS_LABELS = {
+    old_era: '旧时代',
+    offline: '已下线',
+    paid: '付费/商城',
+    unknown: '获取方式待核对',
+    missing: '图鉴未找到',
+  };
   const EVOLUTION_TYPES = new Set(['evolution_challenge', 'event_evolution']);
 
   function clamp(value, low = 0, high = 100) {
@@ -57,6 +64,8 @@
     const statsScope = opts.statsScope === 'all' ? 'all' : 'modern';
     const stats = {
       ownedCount: 0,
+      matchedCount: 0,
+      unmatchedCount: 0,
       scopedCount: 0,
       statsScope,
       maxPower: 0,
@@ -66,7 +75,7 @@
     };
     (ownedRows || []).forEach((row) => {
       if (!row) return;
-      stats.ownedCount += 1;
+      stats.matchedCount += 1;
       const id = String(row.id);
       const actual = powerById && powerById[id] != null ? Number(powerById[id]) : 0;
       const power = actual > 0 ? actual : (Number(row.power) || 0);
@@ -80,6 +89,13 @@
       stats.roleBestPower[role] = Math.max(stats.roleBestPower[role] || 0, power);
       stats.attrCounts[attr] = (stats.attrCounts[attr] || 0) + 1;
     });
+    stats.ownedCount = opts.totalOwned != null ? Math.max(0, Number(opts.totalOwned) || 0) : stats.matchedCount;
+    stats.unmatchedCount = opts.unmatchedCount != null
+      ? Math.max(0, Number(opts.unmatchedCount) || 0)
+      : Math.max(0, stats.ownedCount - stats.matchedCount);
+    if (opts.totalMaxPower != null) {
+      stats.maxPower = Math.max(stats.maxPower, Number(opts.totalMaxPower) || 0);
+    }
     return stats;
   }
 
@@ -140,6 +156,16 @@
     };
   }
 
+  function chainStepLabel(step) {
+    if (!step) return '';
+    const parts = [];
+    const status = String(step.obtainStatus || '');
+    if (OBTAIN_STATUS_LABELS[status]) parts.push(OBTAIN_STATUS_LABELS[status]);
+    const acq = String(step.acquisitionType || '');
+    if (ACQUISITION_LABELS[acq]) parts.push(ACQUISITION_LABELS[acq]);
+    return parts.join('·');
+  }
+
   function prerequisiteState(candidate, ownedNames, ownedRaceIds) {
     if (!candidate || !EVOLUTION_TYPES.has(candidate.acquisitionType)) {
       return { applicable: false, known: false, met: true, missing: [], chain: [], firstMissing: null };
@@ -166,6 +192,7 @@
           raceId,
           id: step && step.id != null ? String(step.id) : '',
           acquisitionType: step && step.acquisitionType ? String(step.acquisitionType) : '',
+          obtainStatus: step && step.obtainStatus ? String(step.obtainStatus) : '',
           owned: stepOwned(name, raceId),
         };
       });
@@ -186,6 +213,7 @@
           raceId,
           id: '',
           acquisitionType: '',
+          obtainStatus: '',
           owned: stepOwned(name, raceId),
         });
       }
@@ -197,7 +225,7 @@
     else met = null;
     const firstMissing = met === false
       ? (chain.find((step) => !step.owned) ||
-        (missing.length ? { name: missing[0], raceId: '', id: '', acquisitionType: '', owned: false } : null))
+        (missing.length ? { name: missing[0], raceId: '', id: '', acquisitionType: '', obtainStatus: '', owned: false } : null))
       : null;
     return { applicable: true, known: true, met, missing, chain, firstMissing };
   }
@@ -252,9 +280,10 @@
     const state = prereq || (candidate && candidate.prereq) || prerequisiteState(candidate, []);
     if (EVOLUTION_TYPES.has(type) && state.known && state.met === false) {
       const first = state.firstMissing || { name: (state.missing || []).join(' / '), acquisitionType: '' };
-      const how = first.acquisitionType && ACQUISITION_LABELS[first.acquisitionType]
-        ? `（${ACQUISITION_LABELS[first.acquisitionType]}）` : '';
-      const missing = `${first.name || ''}${how}`;
+      const label = chainStepLabel(first);
+      const how = label ? `（${label}）` : '';
+      const cutoff = candidate && candidate.prereqChainTruncated ? '（前置链已截断，更早形态待核对）' : '';
+      const missing = `${first.name || ''}${how}${cutoff}`;
       if (type === 'evolution_challenge') {
         return `先获取前置形态：${missing}，再走「精灵图鉴 → 获得方式 → 挑战进化」入口。`;
       }
@@ -284,8 +313,11 @@
     const list = Array.isArray(candidates) ? candidates : [];
     const filterLabel = opts.filterLabel || '挑战优先';
     const ownedText = opts.ownedCount != null ? `，已拥有 ${opts.ownedCount} 只` : '';
+    const matchedText = opts.matchedCount != null ? `，图鉴匹配 ${opts.matchedCount} 只` : '';
+    const unmatchedText = opts.unmatchedCount != null ? `，未匹配 ${opts.unmatchedCount} 条` : '';
     const scopeText = opts.statsScopeLabel ? `，统计口径：${opts.statsScopeLabel}` : '';
-    const header = `我在看《奥奇传说》页游挑战推荐（我的精灵页本地计算${ownedText}，筛选：${filterLabel}，${opts.sortLabel || '按收益分'}${scopeText}）。`;
+    const scopedText = opts.scopedCount != null ? `，纳入统计 ${opts.scopedCount} 只` : '';
+    const header = `我在看《奥奇传说》页游挑战推荐（我的精灵页本地计算${ownedText}${matchedText}${unmatchedText}，筛选：${filterLabel}，${opts.sortLabel || '按收益分'}${scopeText}${scopedText}）。`;
     if (!list.length) return `${header}\n当前筛选下没有可推荐候选。`;
     const lines = [header];
     list.slice(0, opts.limit || 3).forEach((item, index) => {
@@ -295,9 +327,10 @@
       const prereq = item.prereq;
       if (prereq && prereq.known && prereq.met === false) {
         const first = prereq.firstMissing || { name: (prereq.missing || []).join('、'), acquisitionType: '' };
-        const how = first.acquisitionType && ACQUISITION_LABELS[first.acquisitionType]
-          ? `（${ACQUISITION_LABELS[first.acquisitionType]}）` : '';
-        line += `｜需先补前置：${first.name || ''}${how}`;
+        const label = chainStepLabel(first);
+        const how = label ? `（${label}）` : '';
+        const cutoff = item.prereqChainTruncated ? '（前置链已截断，更早形态待核对）' : '';
+        line += `｜需先补前置：${first.name || ''}${how}${cutoff}`;
       }
       lines.push(line);
       lines.push(`   下一步：${nextStep(item, prereq)}`);
@@ -311,10 +344,12 @@
     MODERN_ERAS,
     ACQUISITION_TYPES,
     ACQUISITION_LABELS,
+    OBTAIN_STATUS_LABELS,
     clamp,
     normalizeName,
     coreName,
     matchesQuery,
+    chainStepLabel,
     buildOwnedStats,
     scoreCandidate,
     prerequisiteState,

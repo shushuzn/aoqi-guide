@@ -66,7 +66,7 @@ def test_export_pool_filters_and_classifies():
         }})
 
         payload = mod.build_payload(spirits, stages, modeled, evo_config)
-        assert payload["schema"] == "aoqi-challenge-pool/3"
+        assert payload["schema"] == "aoqi-challenge-pool/4"
         assert payload["eras"] == ["灵初", "神运"]
         by_id = {item["id"]: item for item in payload["items"]}
         assert sorted(by_id) == ["1001", "1002", "1003", "1004", "1009", "1010"]
@@ -77,12 +77,16 @@ def test_export_pool_filters_and_classifies():
         assert by_id["1002"]["localStage"] is False and by_id["1002"]["modeled"] is True
         assert by_id["1002"]["prereqKnown"] is True and by_id["1002"]["prereqNames"] == ["[灵初]前置甲"]
         assert by_id["1002"]["prereqRaces"] == [777]
-        assert by_id["1002"]["prereqChain"] == [
-            {"name": "[灵初]前置甲(神攻)", "raceId": 777, "id": "1010", "acquisitionType": "direct_challenge"}
-        ]
+        nodes = payload["prereqNodes"]
+        assert by_id["1002"]["prereqChain"] == ["777"]
+        assert by_id["1002"].get("prereqChainTruncated") is None
+        assert nodes["777"] == {
+            "name": "[灵初]前置甲(神攻)", "raceId": 777, "id": "1010", "acquisitionType": "direct_challenge"
+        }
         assert by_id["1003"]["acquisitionType"] == "event_evolution"
         assert by_id["1003"]["prereqKnown"] is True and by_id["1003"]["prereqNames"] == ["[神运]前置乙"]
-        assert by_id["1003"]["prereqChain"] == [{"name": "[神运]前置乙"}]
+        assert by_id["1003"]["prereqChain"] == ["name:[神运]前置乙"]
+        assert nodes["name:[神运]前置乙"] == {"name": "[神运]前置乙", "obtainStatus": "missing"}
         assert by_id["1004"]["acquisitionType"] == "direct_claim"
         assert "prereqNames" not in by_id["1004"]
         assert by_id["1009"]["acquisitionType"] == "direct_challenge"
@@ -106,7 +110,79 @@ def test_export_pool_filters_and_classifies():
             os.unlink(out)
             assert mod.main(["--spirits-dir", spirits, "--stages-dir", stages,
                              "--modeled-file", modeled, "--evo-config-file", evo_config, "--out", out, "--check"]) == 1
-    print("  ok  公开候选池过滤时代/下线/付费/无获取方式，并标记本地建模、关卡、缩略图与多步进化前置链")
+    print("  ok  公开候选池过滤时代/下线/付费/无获取方式，并以共享节点字典导出多步前置链")
+
+
+def test_prereq_chain_depth_and_status():
+    mod = load_mod("aoqi_candidates_chain_test", "aoqi-challenge-candidates.py")
+    assert mod.MAX_CHAIN_DEPTH >= 10
+
+    def build_deep(depth):
+        entries = {}
+        catalog = {}
+        for i in range(1, depth + 1):
+            name = f"[灵初]形态{i}"
+            entries[mod.normalize_name(name)] = {
+                "name": name, "raceId": 1000 + i,
+                "requiredNames": [f"[灵初]形态{i + 1}"] if i < depth else [],
+                "requiredRaces": [],
+            }
+            catalog[mod.normalize_name(name)] = {
+                "id": str(500 + i), "name": name, "era": "灵初", "obtain": ["挑战形态获得"],
+            }
+        entries[mod.normalize_name("[灵初]目标")] = {
+            "name": "[灵初]目标", "raceId": 2000,
+            "requiredNames": ["[灵初]形态1"], "requiredRaces": [],
+        }
+        return mod.build_prereq_chain("[灵初]目标", entries, catalog)
+
+    # 10 层链必须完整展开，不能被旧的 6 层上限截断
+    chain10, truncated10 = build_deep(10)
+    assert len(chain10) == 10 and truncated10 is False
+    assert chain10[0]["name"] == "[灵初]形态10" and chain10[-1]["name"] == "[灵初]形态1"
+
+    # 超过上限时返回固定上限长度并标记截断，提示更早形态待核对
+    chain_over, truncated_over = build_deep(mod.MAX_CHAIN_DEPTH + 2)
+    assert len(chain_over) == mod.MAX_CHAIN_DEPTH and truncated_over is True
+    assert chain_over[0]["name"] == f"[灵初]形态{mod.MAX_CHAIN_DEPTH}"
+
+    # 节点获取状态：已归类、旧时代、已下线、付费/商城、未归类、图鉴未找到
+    entries = {mod.normalize_name("[测试]目标"): {
+        "name": "[测试]目标", "raceId": 9999,
+        "requiredNames": ["[灵初]节点现", "[星迹]节点旧", "[灵初]节点下线", "[灵初]节点付费",
+                          "[灵初]节点未知", "[灵初]节点缺失"],
+        "requiredRaces": [],
+    }}
+    catalog = {
+        mod.normalize_name("[灵初]节点现"): {"id": "1", "name": "[灵初]节点现", "era": "灵初",
+                                            "obtain": ["挑战节点现获得"]},
+        mod.normalize_name("[星迹]节点旧"): {"id": "2", "name": "[星迹]节点旧", "era": "星迹",
+                                            "obtain": ["挑战节点旧获得"]},
+        mod.normalize_name("[灵初]节点下线"): {"id": "3", "name": "[灵初]节点下线", "era": "灵初",
+                                             "obtain": ["挑战节点下线获得（活动已下线）"]},
+        mod.normalize_name("[灵初]节点付费"): {"id": "4", "name": "[灵初]节点付费", "era": "灵初",
+                                             "obtain": ["特惠商城购买获得"]},
+        mod.normalize_name("[灵初]节点未知"): {"id": "5", "name": "[灵初]节点未知", "era": "灵初",
+                                             "obtain": ["神秘方式获得"]},
+    }
+    nodes, truncated = mod.build_prereq_chain("[测试]目标", entries, catalog)
+    by_name = {n["name"]: n for n in nodes}
+    assert truncated is False and len(nodes) == 6
+    assert by_name["[灵初]节点现"]["acquisitionType"] == "direct_challenge"
+    assert "obtainStatus" not in by_name["[灵初]节点现"]
+    assert by_name["[星迹]节点旧"]["obtainStatus"] == "old_era"
+    assert by_name["[灵初]节点下线"]["obtainStatus"] == "offline"
+    assert by_name["[灵初]节点付费"]["obtainStatus"] == "paid"
+    assert by_name["[灵初]节点未知"]["obtainStatus"] == "unknown"
+    assert by_name["[灵初]节点缺失"]["obtainStatus"] == "missing"
+    assert "id" not in by_name["[灵初]节点缺失"]
+    assert mod.chain_step_label(by_name["[灵初]节点现"]) == "直接挑战"
+    assert mod.chain_step_label(by_name["[星迹]节点旧"]) == "旧时代·直接挑战"
+    assert mod.chain_step_label(by_name["[灵初]节点下线"]) == "已下线"
+    assert mod.chain_step_label(by_name["[灵初]节点付费"]) == "付费/商城"
+    assert mod.chain_step_label(by_name["[灵初]节点未知"]) == "获取方式待核对"
+    assert mod.chain_step_label(by_name["[灵初]节点缺失"]) == "图鉴未找到"
+    print("  ok  多步前置链支持 10 层展开、超限截断标记与旧时代/下线/付费/未归类/未找到状态")
 
 
 def test_js_rank_matches_python_scoring_and_filters():
@@ -132,9 +208,12 @@ def test_js_rank_matches_python_scoring_and_filters():
         {"id": "20", "name": "F", "era": "灵初", "attr": "神灵", "role": "辅助", "power": 33000,
          "acquisitionType": "evolution_challenge", "modeled": False, "localStage": False,
          "prereqKnown": True, "prereqNames": ["[灵初]前置形态"],
+         "prereqChainTruncated": True,
          "prereqChain": [
-             {"name": "[灵初]最早形态", "id": "91", "acquisitionType": "direct_challenge"},
-             {"name": "[灵初]前置形态", "id": "92", "acquisitionType": "evolution_challenge"},
+             {"name": "[灵初]最早形态", "id": "91", "acquisitionType": "direct_challenge",
+              "obtainStatus": "old_era"},
+             {"name": "[灵初]前置形态", "id": "92", "acquisitionType": "evolution_challenge",
+              "obtainStatus": "offline"},
          ]},
     ]
     node_script = (
@@ -148,7 +227,8 @@ def test_js_rank_matches_python_scoring_and_filters():
         "Rank.buildRecommendationText(ranked, data.shareOptions || {}), "
         "core: Rank.coreName('[灵初]无上今绝·无敌'), "
         "matchCore: Rank.matchesQuery({name: '[灵初]无上今绝·无敌'}, '无敌'), "
-        "matchToken: Rank.matchesQuery({name: '[灵初]无上今绝·无敌'}, '无上 今绝') }));\n"
+        "matchToken: Rank.matchesQuery({name: '[灵初]无上今绝·无敌'}, '无上 今绝'), "
+        "stepLabel: Rank.chainStepLabel({obtainStatus: 'old_era', acquisitionType: 'direct_challenge'}) }));\n"
     )
     rank_js = os.path.join(ROOT, "docs", "challenge-rank.js")
 
@@ -163,19 +243,29 @@ def test_js_rank_matches_python_scoring_and_filters():
 
     all_out = run_js({"eras": ["灵初", "神运"], "excludeIds": ["2"], "types": None, "sortBy": "priority"})
     stats = all_out["stats"]
-    assert stats["ownedCount"] == 3 and stats["scopedCount"] == 2 and stats["statsScope"] == "modern"
+    assert stats["ownedCount"] == 3 and stats["matchedCount"] == 3 and stats["unmatchedCount"] == 0
+    assert stats["scopedCount"] == 2 and stats["statsScope"] == "modern"
     assert stats["maxPower"] == 32000
     assert stats["roleCounts"] == {"神攻": 1, "神盾": 1}
     assert stats["attrCounts"] == {"神暗": 1, "神光": 1}
     assert all_out["labels"]["evolution_challenge"] == "挑战进化"
     assert all_out["core"] == "无敌" and all_out["matchCore"] and all_out["matchToken"]
+    assert all_out["stepLabel"] == "旧时代·直接挑战"
 
     stats_all = run_js({"eras": ["灵初", "神运"], "excludeIds": ["2"], "types": None},
                        stats_options={"statsScope": "all"})["stats"]
-    assert stats_all["ownedCount"] == 3 and stats_all["scopedCount"] == 3 and stats_all["statsScope"] == "all"
+    assert stats_all["ownedCount"] == 3 and stats_all["matchedCount"] == 3 and stats_all["unmatchedCount"] == 0
+    assert stats_all["scopedCount"] == 3 and stats_all["statsScope"] == "all"
     assert stats_all["maxPower"] == 32000
     assert stats_all["roleCounts"] == {"神攻": 2, "神盾": 1}
     assert stats_all["attrCounts"] == {"神暗": 2, "神光": 1}
+    stats_total = run_js({"eras": ["灵初", "神运"], "excludeIds": ["2"], "types": None},
+                         stats_options={"statsScope": "modern", "totalOwned": 5,
+                                        "unmatchedCount": 2, "totalMaxPower": 40000})["stats"]
+    assert stats_total["ownedCount"] == 5 and stats_total["matchedCount"] == 3
+    assert stats_total["unmatchedCount"] == 2 and stats_total["scopedCount"] == 2
+    assert stats_total["maxPower"] == 40000
+    assert stats_total["roleCounts"] == {"神攻": 1, "神盾": 1}
 
     py_stats = {
         "ownedCount": 3,
@@ -255,9 +345,12 @@ def test_js_rank_matches_python_scoring_and_filters():
     assert f_missing["prereq"]["known"] is True and f_missing["prereq"]["met"] is False
     assert f_missing["prereq"]["missing"] == ["[灵初]前置形态"]
     assert f_missing["prereq"]["firstMissing"]["name"] == "[灵初]最早形态"
+    assert f_missing["prereq"]["firstMissing"]["obtainStatus"] == "old_era"
     assert [s["name"] for s in f_missing["prereq"]["chain"]] == ["[灵初]最早形态", "[灵初]前置形态"]
+    assert [s["obtainStatus"] for s in f_missing["prereq"]["chain"]] == ["old_era", "offline"]
     assert all(not s["owned"] for s in f_missing["prereq"]["chain"])
-    assert "先获取前置形态：[灵初]最早形态" in missing_pre["next"][5]
+    assert "先获取前置形态：[灵初]最早形态（旧时代·直接挑战）" in missing_pre["next"][5]
+    assert "前置链已截断，更早形态待核对" in missing_pre["next"][5]
     has_pre = run_js({"eras": ["灵初"], "excludeIds": ["2"], "types": None,
                       "ownedNames": ["[灵初]前置形态(神平衡)", "[灵初]最早形态"]})
     assert has_pre["ranked"][0]["id"] == "20"
@@ -281,14 +374,16 @@ def test_js_rank_matches_python_scoring_and_filters():
     assert "1. F" in share_text and "2. " in share_text
     share_scope = run_js({"eras": ["灵初", "神运"], "excludeIds": ["2"], "types": None,
                           "ownedNames": owned_prereqs},
-                         {"ownedCount": 2, "filterLabel": "挑战优先·仅本地可求解·搜索「F」",
+                         {"ownedCount": 5, "matchedCount": 3, "unmatchedCount": 2, "scopedCount": 2,
+                          "filterLabel": "挑战优先·仅本地可求解·搜索「F」",
                           "sortLabel": "按收益分", "statsScopeLabel": "全部拥有", "limit": 2})
-    assert "统计口径：全部拥有" in share_scope["share"]
+    assert "已拥有 5 只，图鉴匹配 3 只，未匹配 2 条" in share_scope["share"]
+    assert "统计口径：全部拥有，纳入统计 2 只" in share_scope["share"]
     assert "挑战优先·仅本地可求解·搜索「F」" in share_scope["share"]
     empty_share = run_js({"eras": ["灵初", "神运"], "excludeIds": ["2"], "types": ["direct_claim"]},
                          {"ownedCount": 2, "filterLabel": "直接领取"})
     assert "没有可推荐候选" in empty_share["share"]
-    print("  ok  JS 评分与 Python 候选口径一致，默认收益排序/本地两档筛选/统计口径/搜索/前置链与降权/复制文案正确")
+    print("  ok  JS 评分与 Python 候选口径一致，默认收益排序/本地两档筛选/统计口径/搜索/前置链状态与降权/复制文案正确")
 
 
 def test_site_static_constraints():
@@ -301,25 +396,43 @@ def test_site_static_constraints():
                    "ow-rec-summary", "ow-rec-top", "ow-rec-list", "ow-rec-empty"):
         assert f'id="{dom_id}"' in html, dom_id
     assert 'id="ow-rec-local-only"' not in html
-    for label in ("全部候选", "仅本地可求解", "已有本地模型", "仅灵初/神运", "全部拥有", 'type="search"'):
+    for label in ("全部候选", "仅本地可求解", "已有本地模型", "仅灵初/神运", "全部拥有",
+                  'type="search"', "旧时代", "已下线", "付费/商城", "获取方式待核对", "图鉴未找到"):
         assert label in html, label
     assert "./owned.html#ow-recommend" in index_html
-    assert "aoqi-challenge-pool/3" in owned_js
+    assert "aoqi-challenge-pool/4" in owned_js
     assert "challengeLocalOnly" not in owned_js
     for token in ("challengeLocalFilter", "challengeStatsScope", "challengeSearch",
-                  "renderPrereqInfo", "./spirits.html#id="):
+                  "renderPrereqInfo", "./spirits.html#id=", "prereqNodes",
+                  "chainStepLabel", "prereqChainTruncated", "matchedCount"):
         assert token in owned_js, token
 
     pool = json.load(open(os.path.join(ROOT, "docs", "data", "challenge-pool.json"), encoding="utf-8"))
-    assert pool["schema"] == "aoqi-challenge-pool/3"
+    assert pool["schema"] == "aoqi-challenge-pool/4"
     assert pool["items"]
+    prereq_nodes = pool.get("prereqNodes")
+    assert isinstance(prereq_nodes, dict) and prereq_nodes
     required = {"id", "name", "era", "attr", "role", "power", "primaryObtain",
                 "acquisitionType", "modeled", "localStage", "requiresLiveCheck"}
-    optional = {"thumb", "prereqKnown", "prereqNames", "prereqRaces", "prereqChain"}
+    optional = {"thumb", "prereqKnown", "prereqNames", "prereqRaces", "prereqChain",
+                "prereqChainTruncated"}
+    node_optional = {"name", "raceId", "id", "acquisitionType", "obtainStatus"}
     retired = {"obtain", "release", "acquisitionLabel", "isChallenge", "isDirectClaim",
                "needsEvolution", "canLocalConfirm"}
     acq_types = {"direct_challenge", "evolution_challenge", "event_evolution", "direct_claim"}
-    evo_total = evo_known = evo_unknown = chain_multi = 0
+    status_types = {"old_era", "offline", "paid", "unknown", "missing"}
+    evo_total = evo_known = evo_unknown = chain_multi = max_chain = ref_count = 0
+    status_seen = set()
+    for node in prereq_nodes.values():
+        nkeys = set(node)
+        assert "name" in nkeys and nkeys <= node_optional, (node, nkeys - node_optional)
+        if node.get("id") is not None:
+            assert isinstance(node["id"], str) and node["id"], node
+        if node.get("acquisitionType") is not None:
+            assert node["acquisitionType"] in acq_types, node
+        if node.get("obtainStatus") is not None:
+            assert node["obtainStatus"] in status_types, node
+            status_seen.add(node["obtainStatus"])
     for item in pool["items"]:
         keys = set(item)
         assert required <= keys, (item.get("id"), required - keys)
@@ -337,25 +450,31 @@ def test_site_static_constraints():
                 if item.get("prereqRaces") is not None:
                     assert isinstance(item["prereqRaces"], list) and all(isinstance(x, int) for x in item["prereqRaces"])
                 if item.get("prereqChain") is not None:
-                    assert isinstance(item["prereqChain"], list) and item["prereqChain"], item.get("id")
-                    if len(item["prereqChain"]) > 1:
+                    chain = item["prereqChain"]
+                    assert isinstance(chain, list) and chain, item.get("id")
+                    max_chain = max(max_chain, len(chain))
+                    if len(chain) > 1:
                         chain_multi += 1
-                    for step in item["prereqChain"]:
-                        assert isinstance(step, dict) and step.get("name"), (item.get("id"), step)
-                        if step.get("id") is not None:
-                            assert isinstance(step["id"], str) and step["id"], (item.get("id"), step)
-                        if step.get("acquisitionType") is not None:
-                            assert step["acquisitionType"] in acq_types, (item.get("id"), step)
+                    for ref in chain:
+                        assert isinstance(ref, str) and ref in prereq_nodes, (item.get("id"), ref)
+                        ref_count += 1
+                if item.get("prereqChainTruncated") is not None:
+                    assert item["prereqChainTruncated"] is True, item.get("id")
             else:
                 evo_unknown += 1
                 assert "prereqChain" not in item and "prereqRaces" not in item, item.get("id")
                 assert item.get("prereqNames") == [], item.get("id")
     assert evo_total > 0 and evo_known > 0 and chain_multi > 0
     assert evo_total == evo_known + evo_unknown
-    print("  ok  页面静态约束：脚本顺序、推荐面板筛选/搜索/统计控件、入口链接、候选池 /3 多步前置链与缩略图路径")
+    assert max_chain > 6, "候选池应包含超过旧 6 层上限的完整前置链"
+    assert ref_count > len(prereq_nodes), "前置链节点应通过共享字典去重"
+    assert {"old_era", "offline", "missing"} <= status_seen, status_seen
+    print("  ok  页面静态约束：脚本顺序、推荐面板控件、共享前置节点字典 /4、超 6 层链、状态与缩略图路径")
+
 
 def main():
     test_export_pool_filters_and_classifies()
+    test_prereq_chain_depth_and_status()
     test_js_rank_matches_python_scoring_and_filters()
     test_site_static_constraints()
     print("全部通过 ✓")

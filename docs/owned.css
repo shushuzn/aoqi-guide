@@ -507,3 +507,5 @@
 .ow-rec-chain-step.is-owned { color: var(--text-3); }
 .ow-rec-chain-link { color: var(--accent); }
 [data-theme="dark"] .ow-rec-chain-step.is-missing { color: #fbbf24; }
+.ow-rec-chain-truncated { margin-left: 4px; font-size: 11px; color: #b45309; }
+[data-theme="dark"] .ow-rec-chain-truncated { color: #fbbf24; }

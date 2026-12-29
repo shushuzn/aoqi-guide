@@ -23,7 +23,8 @@
 只看直接挑战与挑战进化。每个候选附带 nextAction / nextActionHint，结果顶层附 recommendation，
 明确下一步是可本地确认、补关卡模型、补前置/核入口还是走直接领取核验。进化类候选按官方
 `pet-evo-config.json` 输出 prereqKnown / prereqNames / prereqRaces / prereqMet / prereqMissing，
-并用名称与 raceId 双匹配拥有清单；前置未满足时 nextAction=get_prerequisite 并降权。
+并用名称与 raceId 双匹配拥有清单；同时递归展开多步前置链（prereqChain / firstMissing /
+chainTruncated），标记每个节点的获取状态，前置未满足时 nextAction=get_prerequisite 并降权。
 
 注意：本脚本只做本地只读评估，不验证活动入口当前是否在线，也不发送挑战请求。
 即使排第一，也只有 canLocalConfirm=true 且属于挑战类（direct_challenge / evolution_challenge）
@@ -68,6 +69,14 @@ MODERN_ERAS = ("灵初", "神运")
 EVOLUTION_TYPES = ("evolution_challenge", "event_evolution")
 OFFLINE_MARKERS = ("已下线", "已绝版")
 ERA_RE = re.compile(r"^\[([^\]]+)\]")
+MAX_CHAIN_DEPTH = 16
+OBTAIN_STATUS_LABELS = {
+    "old_era": "旧时代",
+    "offline": "已下线",
+    "paid": "付费/商城",
+    "unknown": "获取方式待核对",
+    "missing": "图鉴未找到",
+}
 ACQUISITION_TYPES = ("direct_challenge", "evolution_challenge", "event_evolution", "direct_claim")
 CHALLENGE_TYPES = ("direct_challenge", "evolution_challenge")
 ACQUISITION_LABELS = {
@@ -187,6 +196,171 @@ def load_stage_targets(stages_dir: str) -> dict[str, dict[str, list[str]]]:
     return out
 
 
+def norm_match_name(name: str) -> str:
+    """与网页 buildIndex/matchPets 一致的名字规范化。"""
+    text = str(name or "").strip()
+    text = re.sub(r"\s+", "", text)
+    text = text.replace("（", "(").replace("）", ")")
+    text = re.sub(r"[•・．‧]", "·", text)
+    return text
+
+
+def strip_era_prefix(name: str) -> str:
+    return re.sub(r"^\[[^\]]*\]", "", str(name or ""))
+
+
+def levenshtein(a: str, b: str) -> int:
+    m, n = len(a), len(b)
+    if not m:
+        return n
+    if not n:
+        return m
+    prev = list(range(n + 1))
+    for i in range(1, m + 1):
+        cur = [i] + [0] * n
+        for j in range(1, n + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+        prev = cur
+    return prev[n]
+
+
+def load_spirits_index(path: str) -> list[dict[str, Any]] | None:
+    """读取公开图鉴索引（与网页 matchPets 使用同一份数据）；不存在时返回 None。"""
+    if not path or not os.path.exists(path):
+        return None
+    data = read_json(path)
+    rows = data.get("rows") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return None
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        if not isinstance(r, list) or len(r) < 7:
+            continue
+        aliases_raw = r[8] if len(r) > 8 and r[8] is not None else ""
+        out.append({
+            "id": str(r[0]),
+            "name": str(r[1] or ""),
+            "era": str(r[2] or ""),
+            "attr": str(r[3] or ""),
+            "role": str(r[5] or ""),
+            "power": float(r[6] or 0),
+            "aliases": [x.strip() for x in str(aliases_raw).split("|") if x.strip()],
+        })
+    return out
+
+
+def docs_as_index_rows(docs: dict[str, dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """无公开索引时用图鉴目录合成同结构行，保持同一匹配与统计口径。"""
+    out: list[dict[str, Any]] = []
+    for doc_name, item in (docs or {}).items():
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or doc_name or "").strip()
+        if not name:
+            continue
+        out.append({
+            "id": str(item.get("id") or name),
+            "name": name,
+            "era": str(item.get("era") or "").strip() or parse_era(name, item),
+            "attr": str(item.get("attr") or "未知").strip() or "未知",
+            "role": str(item.get("role") or "未知").strip() or "未知",
+            "power": float(item.get("power") or 0),
+            "aliases": [],
+        })
+    return out
+
+
+def match_owned_to_catalog(pets: list[dict[str, Any]], index_rows: list[dict[str, Any]] | None,
+                           docs: dict[str, dict[str, Any]] | None) -> tuple[dict[str, dict[str, Any]], int]:
+    """按网页 matchPets 的规则把账号精灵匹配到公开图鉴行，返回（去重匹配行, 未匹配记录数）。"""
+    rows = index_rows if index_rows is not None else docs_as_index_rows(docs)
+    by_id: dict[str, dict[str, Any]] = {}
+    by_name: dict[str, list[str]] = {}
+    by_alias: dict[str, list[str]] = {}
+    by_suffix_base: dict[str, list[str]] = {}
+    by_era: dict[str, list[dict[str, str]]] = {}
+
+    def add_unique(mapping: dict[str, list[str]], key: str, rid: str) -> None:
+        if not key:
+            return
+        bucket = mapping.setdefault(key, [])
+        if rid not in bucket:
+            bucket.append(rid)
+
+    for row in rows:
+        rid = str(row.get("id") or "")
+        if not rid:
+            continue
+        by_id[rid] = row
+        key = norm_match_name(row.get("name") or "")
+        add_unique(by_name, key, rid)
+        match_names = [key]
+        for alias in row.get("aliases") or []:
+            ak = norm_match_name(alias)
+            if ak:
+                add_unique(by_alias, ak, rid)
+                match_names.append(ak)
+        for nk in match_names:
+            base = re.sub(r"\([^()]*\)$", "", nk)
+            if base and base != nk:
+                add_unique(by_suffix_base, base, rid)
+        by_era.setdefault(str(row.get("era") or ""), []).append(
+            {"id": rid, "base": strip_era_prefix(key)}
+        )
+
+    def exact(key: str) -> list[str] | None:
+        if key in by_name:
+            return list(by_name[key])
+        if key in by_alias:
+            return list(by_alias[key])
+        return None
+
+    def lookup(name: str) -> list[str] | None:
+        key = norm_match_name(name)
+        ids = exact(key)
+        stripped = re.sub(r"\(旧\)$", "", key)
+        if ids is None and stripped != key:
+            ids = exact(stripped)
+        if ids is None and stripped in by_suffix_base:
+            ids = list(by_suffix_base[stripped])
+        if ids is None:
+            era_match = re.match(r"^\[([^\]]+)\]", stripped)
+            era = era_match.group(1) if era_match else "历代"
+            base = strip_era_prefix(stripped)
+            cands = [c for c in by_era.get(era, []) if levenshtein(base, c["base"]) <= 1]
+            if len(cands) == 1:
+                ids = [cands[0]["id"]]
+        return ids
+
+    matched: dict[str, dict[str, Any]] = {}
+    unmatched_count = 0
+    for pet in pets:
+        name = str(pet.get("name") or "")
+        ids = lookup(name)
+        if not ids:
+            unmatched_count += 1
+            continue
+        pet_power = float(pet.get("power") or 0)
+        for sid in ids:
+            row = by_id.get(sid)
+            if not row:
+                continue
+            prev = matched.get(sid)
+            if prev is None:
+                matched[sid] = {
+                    "id": sid,
+                    "name": str(row.get("name") or ""),
+                    "era": str(row.get("era") or "").strip(),
+                    "role": str(row.get("role") or "未知").strip() or "未知",
+                    "attr": str(row.get("attr") or "未知").strip() or "未知",
+                    "power": pet_power if pet_power > 0 else float(row.get("power") or 0),
+                }
+            elif pet_power > prev["power"]:
+                prev["power"] = pet_power
+    return matched, unmatched_count
+
+
 def normalize_name(name: str) -> str:
     """去掉末尾形态括号（如「(神平衡)」）后再匹配官方进化配置。"""
     return re.sub(r"[（(][^()（）]*[）)]$", "", str(name or "")).strip()
@@ -213,7 +387,13 @@ def load_evo_config(path: str) -> dict[str, dict[str, Any]]:
             except (TypeError, ValueError):
                 continue
         if name and (req_names or req_races):
+            race_raw = entry.get("raceId")
+            try:
+                race_id = int(race_raw) if race_raw is not None else None
+            except (TypeError, ValueError):
+                race_id = None
             index[name] = {"name": str(entry.get("name") or "").strip(),
+                           "raceId": race_id,
                            "requiredNames": req_names, "requiredRaces": req_races}
     return index
 
@@ -239,6 +419,61 @@ def evaluate_prereq(name: str, evo_index: dict[str, dict[str, Any]],
             "prereqMet": not missing, "prereqMissing": missing}
 
 
+def build_prereq_chain(target_name: str, evo_prereqs: dict[str, dict[str, Any]],
+                       catalog_by_norm: dict[str, dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """按官方进化配置递归展开多步前置链，返回（最早形态→直接前置, 是否因深度上限截断）。"""
+    chain: list[dict[str, Any]] = []
+    seen = {normalize_name(target_name)}
+    cur = evo_prereqs.get(normalize_name(target_name)) if evo_prereqs else None
+    depth = 0
+    truncated = False
+    while cur and depth < MAX_CHAIN_DEPTH:
+        names = list(cur.get("requiredNames") or [])
+        races = list(cur.get("requiredRaces") or [])
+        count = max(len(names), len(races))
+        if not count:
+            break
+        next_entry = None
+        next_norm = ""
+        for i in range(count):
+            req_name = names[i] if i < len(names) else ""
+            req_race = races[i] if i < len(races) else None
+            norm_req = normalize_name(req_name)
+            doc = catalog_by_norm.get(norm_req) if norm_req else None
+            display_name = (doc or {}).get("name") or req_name or (f"raceId {req_race}" if req_race is not None else "")
+            node: dict[str, Any] = {"name": display_name}
+            if req_race is not None:
+                node["raceId"] = req_race
+            if doc:
+                doc_id = doc.get("id")
+                if doc_id not in (None, ""):
+                    node["id"] = str(doc_id)
+                obtains = [str(x).strip() for x in (doc.get("obtain") or []) if str(x).strip()]
+                acq, _ = classify_obtain(obtains)
+                if acq:
+                    node["acquisitionType"] = acq
+                era = str(doc.get("era") or "").strip() or parse_era(display_name, doc)
+                status = chain_node_status(obtains, acq, era)
+            else:
+                status = "missing"
+            if status != "available":
+                node["obtainStatus"] = status
+            chain.append(node)
+            if norm_req and norm_req not in seen and evo_prereqs.get(norm_req):
+                next_norm = norm_req
+                next_entry = evo_prereqs.get(norm_req)
+        depth += 1
+        if not next_entry or not next_norm:
+            break
+        if depth >= MAX_CHAIN_DEPTH:
+            truncated = True
+            break
+        seen.add(next_norm)
+        cur = next_entry
+    chain.reverse()
+    return chain, truncated
+
+
 def parse_era(name: str, details: dict[str, Any] | None = None) -> str:
     m = ERA_RE.match(str(name or ""))
     if m:
@@ -261,6 +496,48 @@ def classify_acquisition(birth: str) -> str:
     if any(marker in text for marker in DIRECT_CLAIM_MARKERS):
         return "direct_claim"
     return "other"
+
+
+def classify_obtain(obtains: list[str]) -> tuple[str | None, str]:
+    """返回 (获取方式, 主获取文字)；优先取未标注下线的条目。"""
+    for raw in obtains or []:
+        text = str(raw or "").strip()
+        if not text or any(marker in text for marker in OFFLINE_MARKERS):
+            continue
+        acquisition_type = classify_acquisition(text)
+        if acquisition_type in ACQUISITION_TYPES:
+            return acquisition_type, text
+    return None, ""
+
+
+def chain_node_status(obtains: list[str], acquisition_type: str | None, era: str) -> str:
+    """链节点获取状态：available（已归类可获取）/ old_era / offline / paid / unknown。"""
+    if acquisition_type:
+        if era and era not in MODERN_ERAS:
+            return "old_era"
+        return "available"
+    joined = " ".join(str(x) for x in (obtains or []))
+    if any(marker in joined for marker in OFFLINE_MARKERS):
+        return "offline"
+    if any(marker in joined for marker in NON_CLAIM_MARKERS):
+        return "paid"
+    if era and era not in MODERN_ERAS:
+        return "old_era"
+    return "unknown"
+
+
+def chain_step_label(step: dict[str, Any] | None) -> str:
+    """把链节点获取方式与状态拼成中文标签（如「旧时代·挑战进化」）。"""
+    if not isinstance(step, dict):
+        return ""
+    parts: list[str] = []
+    status = str(step.get("obtainStatus") or "")
+    if status in OBTAIN_STATUS_LABELS:
+        parts.append(OBTAIN_STATUS_LABELS[status])
+    acq = str(step.get("acquisitionType") or "")
+    if acq in ACQUISITION_LABELS:
+        parts.append(ACQUISITION_LABELS[acq])
+    return "·".join(parts)
 
 
 def core_name(name: str) -> str:
@@ -376,8 +653,11 @@ def next_action(candidate: dict[str, Any]) -> tuple[str, str]:
     acq = candidate.get("acquisitionType")
     prereq_met = candidate.get("prereqMet")
     if acq in EVOLUTION_TYPES and candidate.get("prereqKnown") and prereq_met is False:
-        missing = " / ".join(candidate.get("prereqMissing") or candidate.get("prereqNames") or [])
-        return "get_prerequisite", f"先获取前置形态：{missing}；之后再回来核对进化入口与条件。"
+        first = candidate.get("firstMissing") or {}
+        missing = str(first.get("name") or "") or " / ".join(candidate.get("prereqMissing") or candidate.get("prereqNames") or [])
+        label = chain_step_label(first)
+        how = f"（{label}）" if label else ""
+        return "get_prerequisite", f"先获取前置形态：{missing}{how}；之后再回来核对进化入口与条件。"
     prefix = ""
     if acq in EVOLUTION_TYPES:
         prefix = "前置形态已拥有；" if prereq_met is True else "前置形态待核对；"
@@ -412,7 +692,8 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
                      acquisition_types: tuple[str, ...] | None = None,
                      sort_by: str = "priority",
                      evo_index: dict[str, dict[str, Any]] | None = None,
-                     stats_scope: str = "modern") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                     stats_scope: str = "modern",
+                     index_rows: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     pets = state.get("pets") if isinstance(state, dict) else state
     pets = [p for p in (pets or []) if isinstance(p, dict)]
 
@@ -426,29 +707,48 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
     scoped_count = 0
     scope_mode = "all" if stats_scope == "all" else "modern"
     evo_index = evo_index or {}
+    catalog_by_norm: dict[str, dict[str, Any]] = {}
+    for doc_name, item in (docs or {}).items():
+        if not isinstance(item, dict):
+            continue
+        item_name = str(item.get("name") or doc_name or "").strip()
+        norm = normalize_name(item_name)
+        if norm and norm not in catalog_by_norm:
+            catalog_by_norm[norm] = {**item, "name": item_name}
+
     for pet in pets:
         name = str(pet.get("name") or "").strip()
         if name:
             owned_names.add(name)
             owned_names_norm.add(normalize_name(name))
-        race_id = pet.get("raceId")
-        if race_id is not None:
-            owned_race_ids.add(str(race_id))
-        details = docs.get(name) or {}
-        power = float(pet.get("power") or details.get("power") or 0)
-        max_power = max(max_power, power)
-        pet_era = parse_era(name, details)
+        race_id = str(pet.get("raceId") or "").strip()
+        if race_id:
+            owned_race_ids.add(race_id)
+
+    # 已拥有统计：职业/属性只统计匹配公开图鉴的去重精灵，未匹配记录单独计数，不制造“未知”职业/属性。
+    # 匹配规则与网页 matchPets 一致（含别名、末尾形态括号、同时代编辑距离容错）。
+    matched_rows, unmatched_count = match_owned_to_catalog(pets, index_rows, docs)
+    max_power = max(
+        [float(p.get("power") or 0) for p in pets]
+        + [float(r.get("power") or 0) for r in matched_rows.values()]
+        + [0.0]
+    )
+    for row in matched_rows.values():
+        pet_era = row["era"]
         if scope_mode == "modern" and pet_era not in ("", "未知") and pet_era not in MODERN_ERAS:
             continue
         scoped_count += 1
-        role = str(details.get("role") or "未知").strip()
-        attr = str(details.get("attr") or "未知").strip()
+        role = row["role"]
+        attr = row["attr"]
+        power = row["power"]
         owned_role_counts[role] = owned_role_counts.get(role, 0) + 1
         owned_role_best[role] = max(owned_role_best.get(role, 0.0), power)
         owned_attr_counts[attr] = owned_attr_counts.get(attr, 0) + 1
 
     owned_stats = {
         "ownedCount": len(pets),
+        "matchedCount": len(matched_rows),
+        "unmatchedCount": unmatched_count,
         "scopedCount": scoped_count,
         "statsScope": scope_mode,
         "maxPower": max_power,
@@ -543,10 +843,31 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
         candidate.update(score_candidate(candidate, owned_stats))
         if acquisition_type in EVOLUTION_TYPES:
             prereq = evaluate_prereq(name, evo_index, owned_names_norm, owned_race_ids)
+            chain, chain_truncated = build_prereq_chain(name, evo_index, catalog_by_norm)
+            for node in chain:
+                node_name = str(node.get("name") or "")
+                node_race = node.get("raceId")
+                node["owned"] = bool(
+                    (node_name and normalize_name(node_name) in owned_names_norm)
+                    or (node_race is not None and str(node_race) in owned_race_ids)
+                )
+            candidate.update(prereq)
+            first_missing = None
+            if prereq["prereqKnown"] and prereq["prereqMet"] is False:
+                first_missing = next((n for n in chain if not n["owned"]), None)
+                if first_missing is None:
+                    missing_name = (prereq["prereqMissing"] or [""])[0]
+                    first_missing = {"name": missing_name, "owned": False}
+            candidate["prereqChain"] = chain
+            candidate["firstMissing"] = first_missing
+            candidate["chainTruncated"] = bool(chain_truncated)
         else:
             prereq = {"prereqKnown": False, "prereqNames": [], "prereqRaces": [],
                       "prereqMet": None, "prereqMissing": []}
-        candidate.update(prereq)
+            candidate.update(prereq)
+            candidate["prereqChain"] = []
+            candidate["firstMissing"] = None
+            candidate["chainTruncated"] = False
         if acquisition_type in EVOLUTION_TYPES:
             if not prereq["prereqKnown"]:
                 candidate["reasons"].append("前置形态待核对（官方进化配置未匹配）")
@@ -555,16 +876,23 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
                 candidate["reasons"].append(f"前置形态已拥有：{req_text}")
             else:
                 candidate["reasons"].append(f"前置形态未拥有：{' / '.join(prereq['prereqMissing'])}")
+                if candidate.get("firstMissing"):
+                    fm = candidate["firstMissing"]
+                    label = chain_step_label(fm)
+                    how = f"（{label}）" if label else ""
+                    candidate["reasons"].append(f"最早缺失形态：{fm['name']}{how}")
         action, hint = next_action(candidate)
         candidate["nextAction"] = action
         candidate["nextActionHint"] = hint
         candidates.append(candidate)
 
     sort_candidates(candidates, sort_by)
-    prereq_summary = {"known": 0, "met": 0, "missing": 0, "unknown": 0}
+    prereq_summary = {"known": 0, "met": 0, "missing": 0, "unknown": 0, "chainTruncated": 0}
     for c in candidates:
         if c["acquisitionType"] not in EVOLUTION_TYPES:
             continue
+        if c.get("chainTruncated"):
+            prereq_summary["chainTruncated"] += 1
         if not c["prereqKnown"]:
             prereq_summary["unknown"] += 1
             continue
@@ -627,6 +955,8 @@ def main(argv: list[str] | None = None) -> int:
         modeled = load_modeled_ids(args.modeled_file)
         evo_index = load_evo_config(args.evo_config_file)
         stage_targets = load_stage_targets(args.stages_dir)
+        index_path = os.path.join(os.path.dirname(os.path.abspath(args.docs_dir)), "spirits-index.json")
+        index_rows = load_spirits_index(index_path)
         era_arg = str(args.eras or "").strip()
         eras = None if era_arg.lower() in ("all", "*", "") else tuple(
             x.strip() for x in era_arg.split(",") if x.strip()
@@ -654,7 +984,7 @@ def main(argv: list[str] | None = None) -> int:
         candidates, summary = build_candidates(
             state, dictionary, docs, modeled, stage_targets, eras=eras,
             acquisition_types=acquisition_types, sort_by=args.sort,
-            evo_index=evo_index, stats_scope=args.stats_scope,
+            evo_index=evo_index, stats_scope=args.stats_scope, index_rows=index_rows,
         )
     except (OSError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -674,6 +1004,7 @@ def main(argv: list[str] | None = None) -> int:
             "acquisitionTypes": list(acquisition_types) if acquisition_types is not None else list(ACQUISITION_TYPES),
             "sortBy": args.sort,
             "statsScope": args.stats_scope,
+            "indexFile": index_path if index_rows is not None else None,
         },
         **summary,
         "scoringNote": "只读收益估计，不代表官方强度结论；requiresLiveCheck=true 表示入口在线状态需另行核对。",
@@ -683,7 +1014,8 @@ def main(argv: list[str] | None = None) -> int:
             for key in ("name", "acquisitionType", "acquisitionLabel", "benefitScore",
                         "readinessScore", "priorityScore", "canLocalConfirm",
                         "requiresLiveCheck", "prereqKnown", "prereqNames", "prereqRaces",
-                        "prereqMet", "prereqMissing", "nextAction", "nextActionHint")
+                        "prereqMet", "prereqMissing", "prereqChain", "firstMissing",
+                        "chainTruncated", "nextAction", "nextActionHint")
         } if candidates else None),
         "candidates": candidates,
     }
@@ -692,7 +1024,8 @@ def main(argv: list[str] | None = None) -> int:
 
     type_counts = summary.get("acquisitionSummary") or {}
     type_text = "，".join(f"{ACQUISITION_LABELS[k]} {type_counts.get(k, 0)}" for k in ACQUISITION_TYPES)
-    print(f"可获取候选 {len(candidates)} 只（账号拥有 {summary['ownedSummary']['ownedCount']} 只；{type_text}）；结果：{out_path}")
+    owned_summary = summary["ownedSummary"]
+    print(f"可获取候选 {len(candidates)} 只（账号拥有 {owned_summary['ownedCount']} 只，图鉴匹配 {owned_summary['matchedCount']} 只，未匹配 {owned_summary['unmatchedCount']} 条；{type_text}）；结果：{out_path}")
     print("说明：仅本地只读评估；入口是否仍开放、活动进化/直接领取的具体条件需在游戏内核对，未建模关卡不可直接挑战。")
     for i, c in enumerate(candidates[:max(0, args.top)], 1):
         stages = ",".join(c["stages"]) if c["stages"] else "无"

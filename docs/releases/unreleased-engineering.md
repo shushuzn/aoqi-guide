@@ -15,6 +15,9 @@
   「仅灵初/神运（默认）/ 全部拥有」口径切换，新增按名称或核心名搜索，前置展示展开最早缺失形态与图鉴链接；`aoqi-challenge-candidates.py` 补
   `--evo-config-file`、`--stats-scope`，按名称 + raceId 双匹配判断前置，缺失时 `nextAction=get_prerequisite` 并降权；`tests/test_challenge_picker.py`、
   `tests/test_aoqi_challenge_candidates.py` 覆盖新口径与前置链。
+- 挑战推荐四期优化：`docs/data/challenge-pool.json` 升至 `aoqi-challenge-pool/4`，前置链节点抽为顶层共享 `prereqNodes` 字典去重，展开深度上限由 6 提至 16 并输出 `prereqChainTruncated` 截断标记，
+  节点补充获取状态（旧时代/已下线/付费商城/获取方式待核对/图鉴未找到）；网页与 CLI 统一拥有统计口径（已拥有总数、图鉴匹配数、未匹配数，职业/属性只统计匹配公开图鉴的精灵），
+  CLI 补 `prereqChain`/`firstMissing`/`chainTruncated` 并复用公开图鉴索引匹配；`tests/test_challenge_picker.py`、`tests/test_aoqi_challenge_candidates.py` 覆盖前置链深度/状态/截断与统计口径。
 - 原子写静态护栏全覆盖：`scripts/aoqi-op-guard.py` 任务契约保存、`scripts/aoqi-sim-profile.py` 六份导出 JSON、`scripts/archive_spirits.py` 分桶/索引/缓存 JSON、
   `scripts/export_modeled.py` 的 `modeled-sids.json` 全部改用 `WRITE_UTILS.atomic_write_json`；
   `tests/test_aoqi_write_utils.py` 静态护栏扩展为除写工具外全部脚本禁止 `open(..., 'w'/'a')` 文本直写与 `json.dump(`，并保留本地 JSON 助手和 JS 分类器占位符检查；新增培养写超时/缺 `r`/`$`、取回超时回读、整理 JS 异常回读、

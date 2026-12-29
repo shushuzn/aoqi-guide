@@ -51,6 +51,9 @@
     challengeOwnedRaces: null,
     challengeOwnedRows: [],
     challengePowerById: {},
+    challengeTotalOwned: 0,
+    challengeUnmatchedCount: 0,
+    challengeTotalMaxPower: 0,
     challengeEras: ['灵初', '神运'],
     toastTimer: 0,
   };
@@ -480,7 +483,12 @@
     state.challengeStats = Rank.buildOwnedStats(
       state.challengeOwnedRows || [],
       state.challengePowerById || {},
-      { statsScope: state.challengeStatsScope },
+      {
+        statsScope: state.challengeStatsScope,
+        totalOwned: state.challengeTotalOwned,
+        unmatchedCount: state.challengeUnmatchedCount,
+        totalMaxPower: state.challengeTotalMaxPower,
+      },
     );
     state.challengeOwnedCount = state.challengeStats.ownedCount;
     computeChallengeRanked();
@@ -499,6 +507,11 @@
     const powerById = matched.powerById || {};
     state.challengeOwnedRows = ownedRows || [];
     state.challengePowerById = powerById;
+    state.challengeTotalOwned = (saved.pets || []).length;
+    state.challengeUnmatchedCount = (matched.unmatched || []).length;
+    state.challengeTotalMaxPower = (saved.pets || []).reduce(
+      (mx, p) => Math.max(mx, Number(p && p.power) || 0), 0,
+    );
     state.challengeOwnedSet = new Set((saved.owned || []).map(String));
     state.challengeOwnedNames = new Set((ownedRows || []).map((r) => Rank.normalizeName(r && r.name)));
     state.challengeOwnedRaces = new Set((saved.pets || [])
@@ -534,7 +547,7 @@
       const first = pre.firstMissing;
       if (first) {
         appendPrereqLink(p, first);
-        const label = first.acquisitionType ? Rank.ACQUISITION_LABELS[first.acquisitionType] : '';
+        const label = Rank.chainStepLabel(first);
         if (label) p.appendChild(document.createTextNode(`（${label}）`));
       } else {
         p.appendChild(document.createTextNode((pre.missing || []).join(' / ')));
@@ -553,13 +566,16 @@
         if (idx) chain.appendChild(document.createTextNode(' → '));
         const stepEl = make('span', `ow-rec-chain-step${step.owned ? ' is-owned' : ' is-missing'}`);
         appendPrereqLink(stepEl, step);
-        const label = step.acquisitionType ? Rank.ACQUISITION_LABELS[step.acquisitionType] : '';
+        const label = Rank.chainStepLabel(step);
         const status = `${step.owned ? '已拥有' : '缺失'}${label ? `·${label}` : ''}`;
         stepEl.appendChild(document.createTextNode(`（${status}）`));
         chain.appendChild(stepEl);
       });
       chain.appendChild(document.createTextNode(' → 本精灵'));
       p.appendChild(chain);
+    }
+    if (c && c.prereqChainTruncated) {
+      p.appendChild(make('span', 'ow-rec-chain-truncated', '（前置链已截断，更早形态待核对）'));
     }
     return p;
   }
@@ -575,8 +591,12 @@
     const filterParts = [state.challengeFilterLabel];
     if (state.challengeLocalFilter !== 'all') filterParts.push(CHALLENGE_LOCAL_FILTERS[state.challengeLocalFilter]);
     if (state.challengeSearch) filterParts.push(`搜索「${state.challengeSearch}」`);
+    const stats = state.challengeStats || {};
     const text = Rank.buildRecommendationText(list, {
       ownedCount: state.challengeOwnedCount,
+      matchedCount: stats.matchedCount,
+      unmatchedCount: stats.unmatchedCount,
+      scopedCount: stats.scopedCount,
       filterLabel: filterParts.join('·'),
       sortLabel,
       statsScopeLabel: CHALLENGE_STATS_SCOPES[state.challengeStatsScope],
@@ -658,7 +678,12 @@
       : (state.challengeLocalFilter === 'modeled' ? '（已有本地模型）' : '');
     const searchNote = state.challengeSearch ? `，搜索「${state.challengeSearch}」` : '';
     const scopeLabel = CHALLENGE_STATS_SCOPES[state.challengeStatsScope] || CHALLENGE_STATS_SCOPES.modern;
-    summary.textContent = `已排除已拥有精灵（已拥有 ${state.challengeOwnedCount} 只，职业/属性按${scopeLabel}统计）；共 ${all.length} 只可获取候选，当前筛选 ${list.length} 只${localNote}${searchNote}。`;
+    const stats = state.challengeStats || {};
+    const matchNote = `已拥有 ${stats.ownedCount != null ? stats.ownedCount : state.challengeOwnedCount} 只`
+      + `（图鉴匹配 ${stats.matchedCount != null ? stats.matchedCount : 0} 只`
+      + `，未匹配 ${stats.unmatchedCount != null ? stats.unmatchedCount : 0} 条`
+      + `；职业/属性按${scopeLabel}统计，纳入 ${stats.scopedCount != null ? stats.scopedCount : 0} 只）`;
+    summary.textContent = `${matchNote}；共 ${all.length} 只可获取候选，当前筛选 ${list.length} 只${localNote}${searchNote}。`;
     if (searchHint) searchHint.textContent = state.challengeSearch ? `匹配 ${list.length} 只` : '';
     if (!list.length) {
       emptyBox.hidden = false;
@@ -1043,7 +1068,15 @@
       if (poolRes && poolRes.ok) {
         try {
           const pool = await poolRes.json();
-          if (pool && pool.schema === 'aoqi-challenge-pool/3' && Array.isArray(pool.items)) {
+          if (pool && pool.schema === 'aoqi-challenge-pool/4' && Array.isArray(pool.items)) {
+            const nodes = pool.prereqNodes && typeof pool.prereqNodes === 'object' ? pool.prereqNodes : {};
+            pool.items = pool.items.map((item) => {
+              if (!item || !Array.isArray(item.prereqChain)) return item;
+              const chain = item.prereqChain
+                .map((ref) => (typeof ref === 'string' ? nodes[ref] : ref))
+                .filter((x) => x && typeof x === 'object');
+              return Object.assign({}, item, { prereqChain: chain });
+            });
             state.pool = pool;
           }
         } catch (err) { /* 候选池异常不影响清单展示 */ }

@@ -78,10 +78,10 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
     活动进化。`requiresLiveCheck=true` 表示入口是否仍开放、领取条件与进化规则需在已登录游戏内核对，`canLocalConfirm=false` 表示尚无本地关卡模型，不能直接 solve/confirm 或发挑战。
     默认只筛 `[灵初]`、`[神运]` 两个时代；`--challenges-only` 只看直接挑战与挑战进化，`--sort benefit` 改按收益分排序，结果顶层 `recommendation` 与候选 `nextAction`/`nextActionHint` 给出下一步动作。
 - 网页版与 CLI 分工：网页版「我的精灵」挑战推荐适合用户在浏览器导入拥有清单后查看，默认按收益分排序、本地可执行性单独展示，可按综合分排序或按
-  「全部候选 / 仅本地可求解 / 已有本地模型」筛选，职业/属性缺口默认只统计灵初/神运已拥有（可切全部拥有），支持按名称/核心名搜索与复制推荐文本，
-  并按官方 `pet-evo-config.json` 用名称 + raceId 双匹配展示多步前置链与最早缺失形态（点击跳图鉴）；CLI 适合脚本/助手直接读取
-  `aoqi-challenge-candidates.json`，支持 `--evo-config-file`、`--stats-scope modern|all`，前置缺失输出 `nextAction=get_prerequisite`。
-  两者都只读离线数据，入口是否开放与前置核验仍需在游戏内或实时核验。
+  「全部候选 / 仅本地可求解 / 已有本地模型」筛选，职业/属性缺口默认只统计灵初/神运已匹配精灵（可切全部拥有），支持按名称/核心名搜索与复制推荐文本，
+  并按官方 `pet-evo-config.json` 用名称 + raceId 双匹配展示最多 16 层前置链、最早缺失形态、节点获取状态与图鉴链接（超过上限标截断）；CLI 适合脚本/助手直接读取
+  `aoqi-challenge-candidates.json`，支持 `--evo-config-file`、`--stats-scope modern|all`，输出共享前置链 `prereqChain`/`firstMissing`/`chainTruncated`，前置缺失输出 `nextAction=get_prerequisite`。
+  两者都复用公开图鉴索引并按「已拥有总数 / 图鉴匹配数 / 未匹配数 / 纳入统计数」统一口径，职业/属性只统计匹配精灵；都只读离线数据，入口是否开放与前置核验仍需在游戏内或实时核验。
 - 直接领取候选要用 `scripts/aoqi-claim-check.py` 做只读实时核验，不能把离线 `direct_claim` 当成已确认可领取：
   ```bash
   python3 scripts/aoqi-claim-check.py --candidates ../aoqi-challenge-candidates.json \
