@@ -995,10 +995,12 @@ def build_evolve_js(pi: int, pred_race: int, ri: int, evi: int, wait_ms: int, th
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
-def pick_astrolabe_chain(pet: dict[str, Any]) -> dict[str, Any] | None:
+def eligible_astrolabe_chains(pet: dict[str, Any]) -> list[int]:
+    """返回可激活普通星迹链（内圈与外圈均未点亮且非专属）的 chainIndex 列表。"""
     chains = pet.get("astrolabeChains")
     if not isinstance(chains, list):
-        return None
+        return []
+    out: list[int] = []
     for ch in chains:
         if not isinstance(ch, dict):
             continue
@@ -1010,8 +1012,13 @@ def pick_astrolabe_chain(pet: dict[str, Any]) -> dict[str, Any] | None:
         if not junior or not senior or junior.get("isTBD") or senior.get("isTBD"):
             continue
         if not junior.get("isLighted") and not senior.get("isLighted"):
-            return {"chainIndex": int(ch.get("index") if ch.get("index") is not None else 0)}
-    return None
+            out.append(int(ch.get("index") if ch.get("index") is not None else 0))
+    return out
+
+
+def pick_astrolabe_chain(pet: dict[str, Any]) -> dict[str, Any] | None:
+    chains = eligible_astrolabe_chains(pet)
+    return {"chainIndex": chains[0]} if chains else None
 
 
 def strengthen_precheck(pet: dict[str, Any], combo: str) -> str | None:
@@ -1080,7 +1087,7 @@ def resolve_enhance_target(pets: list[dict[str, Any]], candidates: list[int],
 def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config: dict[str, Any],
                snapshot: dict[str, Any], goods_map: dict[int, dict[str, Any]] | None = None,
                target_pet_id: int = 0, target_pet_race: int = 0, qty: int = 1,
-               choice_race: int = 0) -> dict[str, Any]:
+               choice_race: int = 0, star_trace_count: int = 0) -> dict[str, Any]:
     goods_map = goods_map or {}
     pets = snapshot.get("pets") or []
     raw = snapshot.get("exchangeRaw") or {}
@@ -1154,14 +1161,36 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
                             if chain_plan:
                                 row["pet"]["starChainPlan"] = chain_plan
                         blocked = strengthen_precheck(pet, combo)
+                        if not blocked and combo == "84" and int(star_trace_count or 0) > 1:
+                            repeat = int(star_trace_count)
+                            chains = eligible_astrolabe_chains(pet)
+                            if repeat > len(chains):
+                                blocked = f"目标精灵仅有 {len(chains)} 条可激活普通星迹线，无法兑换 {repeat} 条"
+                            elif int(st["tl"]) + repeat > int(meta.get("limit") or 0):
+                                blocked = f"超过本期限购：已兑换 {st['tl']} + {repeat} > {meta.get('limit')}"
+                            elif (int(currencies.get(daibi_id, 0)) - spent.get(daibi_id, 0)) < unit_cost * repeat:
+                                blocked = "代币余额不足（按本批前序兑换累计计算）"
             if blocked:
                 row["action"] = "blocked"
                 row["blockedReason"] = blocked
                 plan["errors"].append(f"{idx} {meta.get('name')}: {blocked}")
+                plan["items"].append(row)
+            elif kind == "CommonEnhancePrize" and str(meta.get("comboType") or "") == "84" and int(star_trace_count or 0) > 1:
+                repeat = int(star_trace_count)
+                chains = eligible_astrolabe_chains(pet)
+                for ordinal, chain_index in enumerate(chains[:repeat], 1):
+                    expanded = json.loads(json.dumps(row, ensure_ascii=False))
+                    expanded["pet"]["starChainPlan"] = {"chainIndex": int(chain_index)}
+                    expanded["action"] = "exchange"
+                    expanded["costTotal"] = unit_cost
+                    expanded["starTraceOrdinal"] = ordinal
+                    expanded["starTraceTotal"] = repeat
+                    plan["items"].append(expanded)
+                spent[daibi_id] = spent.get(daibi_id, 0) + unit_cost * repeat
             else:
                 row["action"] = "exchange"
                 spent[daibi_id] = spent.get(daibi_id, 0) + unit_cost * unit_qty
-            plan["items"].append(row)
+                plan["items"].append(row)
             continue
 
         meta = pet_meta
@@ -1303,11 +1332,11 @@ def dirty_worktree_files(repo_root: str = REPO) -> list[str]:
 
 def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, goods_map,
                              pet_id, pet_race, qty, args, refresh_mod, out_path,
-                             choice_race=0):
+                             choice_race=0, star_trace_count=0):
     """在当前快照上规划并执行一个目标，返回 (plan, owned_refresh, apply_error, outcomes)。"""
     plan = plan_items(items, meta_map, evo_config, snapshot, goods_map,
                       target_pet_id=pet_id, target_pet_race=pet_race, qty=qty,
-                      choice_race=choice_race)
+                      choice_race=choice_race, star_trace_count=star_trace_count)
     if snapshot.get("errors") or not snapshot.get("ok"):
         plan["canApply"] = False
         plan["errors"].extend(f"snapshot: {x}" for x in (snapshot.get("errors") or ["exchange getInfo failed"]))
@@ -1417,6 +1446,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--items", required=True, help="要兑换/进化的回归兑换商品 index，逗号分隔（如 165,172 或 147,152；155 金币已禁止兑换）")
     ap.add_argument("--qty", type=int, default=1, help="BatchMaterial 商品兑换数量（默认 1；精灵与 CommonEnhancePrize 只能为 1）")
     ap.add_argument("--choice-race", type=int, default=0, help="Choice 任选商品的目标 raceId（如 SSS精灵任选选弥梦离传 6531）")
+    ap.add_argument("--star-trace-count", type=int, default=0, help="商品154指定精灵满1条星迹的连续兑换条数（>1 时按未点亮普通星迹链依次生成）")
     ap.add_argument("--pet-id", type=int, default=0, help="CommonEnhancePrize 目标精灵实例 id（必须在背包）")
     ap.add_argument("--pet-race", type=int, default=0, help="CommonEnhancePrize 目标精灵 raceId（背包唯一实例时可用）")
     ap.add_argument("--pet-ids", default="", help="批量 CommonEnhancePrize 目标精灵实例 id，逗号分隔；同一浏览器会话逐个兑换")
@@ -1439,6 +1469,8 @@ def main(argv: list[str] | None = None) -> int:
     items = parse_items(args.items)
     if args.qty < 1:
         raise SystemExit("--qty 必须为正整数")
+    if args.star_trace_count < 0:
+        raise SystemExit("--star-trace-count 必须为非负整数")
     if args.pet_id and args.pet_race:
         raise SystemExit("--pet-id 与 --pet-race 只能提供其中一个")
     try:
@@ -1490,7 +1522,8 @@ def main(argv: list[str] | None = None) -> int:
                 plan_b, owned_b, apply_err_b, outcomes_b = execute_plan_on_snapshot(
                     client, snapshot, items, meta_map, evo_config, goods_map,
                     pid, 0, args.qty, args, refresh_mod, out_path,
-                    choice_race=args.choice_race or 0)
+                    choice_race=args.choice_race or 0,
+                    star_trace_count=args.star_trace_count or 0)
                 batch_entry = {
                     "petId": pid,
                     "snapshot": {
@@ -1531,7 +1564,8 @@ def main(argv: list[str] | None = None) -> int:
             plan, owned_refresh, apply_error, outcomes = execute_plan_on_snapshot(
                 client, snapshot, items, meta_map, evo_config, goods_map,
                 args.pet_id or 0, args.pet_race or 0, args.qty, args, refresh_mod, out_path,
-                choice_race=args.choice_race or 0)
+                choice_race=args.choice_race or 0,
+                star_trace_count=args.star_trace_count or 0)
             result["plan"] = plan
             if apply_error:
                 result["applyError"] = apply_error

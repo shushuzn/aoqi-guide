@@ -150,6 +150,32 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan_gain["items"][0]["action"], "exchange")
         self.assertEqual(plan_gain["items"][0]["ri"], 6780)
 
+
+    def test_plan_star_trace_batch_expands_available_chains(self):
+        goods = self.mod.load_goods_meta()
+        chains = [{"index": 0, "slots": [{"index": 0, "isCenter": True, "isLighted": True,
+                                            "isExclusive": False, "isJunior": False, "isSenior": False}]}]
+        for ci in range(1, 5):
+            chains.append({"index": ci, "slots": [
+                {"index": 0, "isJunior": True, "isLighted": False, "isExclusive": False, "isSenior": False},
+                {"index": 1, "isSenior": True, "isLighted": False, "isExclusive": False, "isJunior": False},
+            ]})
+        pet = {"id": 288, "raceId": 6531, "name": "[灵初]溯游忆梦·弥梦离", "level": 1, "bag": "pack",
+               "reachCombo": {"84": False}, "astrolabeChains": chains}
+        raw = snap([pet], cn="1:1400#2:311")
+        raw["exchangeRaw"]["bi154"] = {"tl": 0}
+        plan = self.mod.plan_items([154], {}, {}, raw, goods, target_pet_id=288, star_trace_count=4)
+        self.assertTrue(plan["canApply"], plan["errors"])
+        rows = plan["items"]
+        self.assertEqual(len(rows), 4)
+        self.assertEqual([r["pet"]["starChainPlan"]["chainIndex"] for r in rows], [1, 2, 3, 4])
+        self.assertEqual([r["starTraceOrdinal"] for r in rows], [1, 2, 3, 4])
+        js = self.mod.build_exchange_js(rows[1], 8000, 1050)
+        self.assertIn('"chainIndex":2', js)
+        plan5 = self.mod.plan_items([154], {}, {}, raw, goods, target_pet_id=288, star_trace_count=5)
+        self.assertFalse(plan5["canApply"])
+        self.assertIn("仅有 4 条可激活普通星迹线", plan5["items"][0]["blockedReason"])
+
     def test_plan_petopen_direct_new_without_prereq(self):
         meta = {165: dict(META[165], evoType=3, directNew=True)}
         plan = self.mod.plan_items([165], meta, EVO, snap([], cn="2:900"))
