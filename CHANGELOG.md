@@ -24,7 +24,7 @@
 - 挑战推荐五期：CLI/网页统一图鉴多形态候选实体与 id 排除、缺字段理由改标图鉴未收录、前置状态分布与筛选、网页显示更多/收起与复制条数选择、候选池结构校验。
 
 - 模拟与回放校准：多 seed 复评与战报回放门禁，详见未发布变更明细。
-- 全民挑战·温（lingchuwen）：新增 `scripts/aoqi-lingchuwen.py`（`1019_0` 状态、`1019_1_0` 普通阵挑战、`1019_1_2` 重置，默认只读预览，写操作 `--apply --user-said` 并回读校验）；补齐前 3 阵关卡 `sim/stages/wen2.json`/`wen3.json` 与金玉 `sim/models/319012.json`；新增离线测试并更新脚本/测试索引。
+- 全民挑战·温（lingchuwen）：新增 `scripts/aoqi-lingchuwen.py`（`1019_0` 状态、`1019_1_0` 普通阵挑战、`1019_1_2` 重置，默认只读预览，写操作 `--apply --user-said` 并回读校验；`--op prepare` 本地比较普通阵与合法契约配对求解结果后确认并输出阵型 `ps` 预览与下一步命令，内置每日胜场硬限制）；`sim/solve.py` 新增 `--pool-top` 预筛与 `--owned-file` 契约校验，`sim/confirm.py` 新增 `--owned-file` 契约校验与无门槛关卡默认门槛 0，新增 `sim/owned_contracts.py`；补齐前 3 阵关卡 `sim/stages/wen2.json`/`wen3.json` 与金玉 `sim/models/319012.json`；新增离线测试并更新脚本/测试索引。
 
 ## [0.1.0] - 2026-12-29
 

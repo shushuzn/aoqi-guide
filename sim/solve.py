@@ -54,6 +54,7 @@ from loadout import (
     lineup_yuanhun_config,
     summarize_astrolabe_space,
 )
+from owned_contracts import find_owned_file, format_contract_owner, load_owned_contracts
 from stargod import (
     build_stargod_space,
     lineup_stargod_config,
@@ -101,6 +102,68 @@ def ensure_summon_pair_pool(pool: list[str], rules: dict, summon_pair) -> list[s
     if contract not in out:
         out.append(contract)
     return out
+
+
+def validate_pool_contracts(pool: list[str], rules: dict, summon_pair, owned_info: dict) -> None:
+    """有账号拥有清单时，拒绝候选池/配对中单独上阵或错配的契约兽。"""
+    if not owned_info or not owned_info.get("available"):
+        return
+    contract_sids = set(owned_info.get("contract_sids") or [])
+    if not contract_sids:
+        return
+    sp = rules["spirits"]
+    allowed = {summon_pair[1]} if summon_pair else set()
+    bad = []
+    for sid in pool:
+        if sid in contract_sids and sid not in allowed:
+            name = sp.get(sid, {}).get("name") or owned_info.get("pet_by_sid", {}).get(sid, {}).get("name") or sid
+            bad.append(f"{sid}（{name}，{format_contract_owner(sid, owned_info)}）")
+    if bad:
+        pair_hint = ""
+        if len(bad) == 1:
+            sid = bad[0].split("（", 1)[0]
+            owner = (owned_info.get("contract_to_owner") or {}).get(sid)
+            if owner:
+                pair_hint = f"；如确需使用请改用 --summon-pair {owner}:{sid}"
+        raise SystemExit("候选池包含不能单独上阵的契约兽：" + "、".join(bad) + pair_hint)
+    if not summon_pair:
+        return
+    owner, contract = summon_pair
+    if owner in contract_sids:
+        name = sp.get(owner, {}).get("name") or owner
+        raise SystemExit(f"配对召唤师 {owner}（{name}）本身是契约兽，不能作为召唤师上阵")
+    mapped = (owned_info.get("contract_to_owner") or {}).get(contract)
+    if mapped and mapped != owner:
+        raise SystemExit(f"契约兽 {contract} 实际契约于召唤师 {mapped}，与 --summon-pair {owner}:{contract} 不一致")
+    if contract not in contract_sids:
+        owned_sids = set(owned_info.get("owned_sids") or [])
+        if contract not in owned_sids:
+            raise SystemExit(f"契约兽 {contract} 不在账号拥有清单里，不能上阵")
+        raise SystemExit(f"{contract} 在账号拥有清单中不是契约兽，不能用 --summon-pair 上阵")
+
+
+def pool_rank_key(rules: dict, sid: str, owned_info: dict | None, panel_sids=None):
+    """候选池预筛排序键：有实际面板优先，再账号实际战力/图鉴战力，最后 sid 保持确定性。"""
+    pet = ((owned_info or {}).get("pet_by_sid") or {}).get(sid) or {}
+    owned_power = int(pet.get("power") or 0)
+    model_power = int((rules["spirits"].get(sid) or {}).get("power") or 0)
+    has_panel = 1 if panel_sids and sid in panel_sids else 0
+    return (has_panel, owned_power or model_power, model_power, int(sid) if str(sid).isdigit() else 0)
+
+
+def trim_pool(pool: list[str], rules: dict, top_n: int, summon_pair=None,
+              owned_info: dict | None = None, panel_sids=None) -> list[str]:
+    """按实际面板优先、账号战力次之保留前 top_n 只；契约配对固定保留。"""
+    top_n = int(top_n or 0)
+    if top_n <= 0 or len(pool) <= top_n:
+        return list(pool)
+    fixed = [x for x in (summon_pair or ()) if x in pool]
+    if len(fixed) > top_n:
+        raise SystemExit(f"--pool-top {top_n} 不足以容纳契约配对（需要至少 {len(fixed)} 只）")
+    rest = [x for x in pool if x not in fixed]
+    rest.sort(key=lambda sid: pool_rank_key(rules, sid, owned_info, panel_sids=panel_sids), reverse=True)
+    out = fixed + rest[:top_n - len(fixed)]
+    return [sid for sid in pool if sid in set(out)]
 
 
 def with_pair_lock(state, summon_pair):
@@ -885,6 +948,10 @@ def main(argv=None):
     ap.add_argument("--stage-file", default=None, help="直接从仓库外 JSON 路径加载关卡草稿（优先于 --stage）")
     ap.add_argument("--own", default=None, help="我方候选池：逗号分隔的精灵 id，覆盖 stage.own_pool")
     ap.add_argument("--own-file", default=None, help="我方候选池 JSON 文件（sid 列表 / {own_pool:[...]}）")
+    ap.add_argument("--owned-file", default=None,
+                    help="账号拥有清单 aoqi-owned.json（默认自动取候选池同目录或仓库上级）；用于校验契约兽归属")
+    ap.add_argument("--pool-top", type=int, default=0,
+                    help="按账号战力（无则图鉴战力）预筛候选池前 N 只；0=不预筛；契约配对固定保留")
     ap.add_argument("--enemy", default=None, help="敌阵覆盖：'0:319150,1:319059,...'（cell:sid）")
     ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, pd, ma, md, speed}}")
     ap.add_argument("--flags-file", default=None, help="己方初始 flag JSON：{sid: [flag, ...]} 或 {sid: {flag: 层数}}")
@@ -1004,17 +1071,28 @@ def main(argv=None):
 
     if args.own and args.own_file:
         raise SystemExit("--own 和 --own-file 只能给一个")
+    if args.pool_top < 0:
+        raise SystemExit("--pool-top 不能为负数")
     if args.own:
         pool = parse_own(args.own)
     elif args.own_file:
         pool = load_own_file(args.own_file)
     else:
         pool = list(stage["own_pool"])
+    if args.owned_file and not os.path.isfile(args.owned_file):
+        raise SystemExit(f"找不到账号拥有清单：{args.owned_file}")
+    owned_path = args.owned_file or find_owned_file(args.own_file)
+    owned_info = load_owned_contracts(owned_path)
 
     summon_pair = parse_summon_pair(args.summon_pair)
     if summon_pair:
         stage["own_contracts"] = [{"owner": summon_pair[0], "contract": summon_pair[1]}]
     pool = ensure_summon_pair_pool(pool, rules, summon_pair)
+    validate_pool_contracts(pool, rules, summon_pair, owned_info)
+    pool_before_top = len(pool)
+    if args.pool_top > 0:
+        pool = trim_pool(pool, rules, args.pool_top, summon_pair=summon_pair, owned_info=owned_info,
+                         panel_sids=set((stage.get("own_panel") or {}).keys()))
     base_slots = args.slots if args.slots is not None else int(
         (stage.get("constraints") or {}).get("own_slots", 7))
     slots = int(base_slots) + (1 if (summon_pair and args.slots is None) else 0)
@@ -1380,6 +1458,9 @@ def main(argv=None):
             "threshold_source": threshold_source,
             "restarts": args.restarts,
             "pool": pool,
+            "pool_before_top": pool_before_top,
+            "pool_top": int(args.pool_top) if args.pool_top > 0 else None,
+            "owned_contracts_checked": bool(owned_info.get("available")),
             "slots": slots,
             "summon_pair": (
                 {"owner": summon_pair[0], "contract": summon_pair[1],

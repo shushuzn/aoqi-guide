@@ -13,13 +13,20 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import shlex
+import subprocess
 import sys
+import tempfile
 import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = "/tmp/aoqi-lingchuwen.json"
+DATA_DIR = os.path.dirname(REPO)
+DEFAULT_OWN_FILE = os.path.join(DATA_DIR, "aoqi-own-pool.json")
+DEFAULT_PANEL_FILE = os.path.join(DATA_DIR, "aoqi-own-panels.json")
+DEFAULT_OWNED_FILE = os.path.join(DATA_DIR, "aoqi-owned.json")
 
 ACTIVITY_ID = 5955
 PET_RACE_ID = 7779
@@ -46,6 +53,14 @@ COMMANDS = {
     "info": CMD_INFO,
     "fight": CMD_FIGHT,
     "restart": CMD_RESTART,
+    "prepare": None,
+}
+ACTIVITY_POLICY = {
+    "dailyWins": DAILY_WINS,
+    "sameLineupMinTries": 1,
+    "winStopsStage": True,
+    "note": ("全民挑战·温每日普通挑战胜场上限 3 次，且挑战下一阵需先通过上一阵；"
+             "同一阵获胜即停，不套用通用同阵至少刷 10 次规则。"),
 }
 
 
@@ -303,11 +318,381 @@ def evaluate_outcome(op: str, stage: int, before: dict[str, Any], after: dict[st
     return out
 
 
+def load_owned_contracts_module():
+    path = os.path.join(REPO, "sim", "owned_contracts.py")
+    spec = importlib.util.spec_from_file_location("owned_contracts_lcw", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_pool_sids(path: str) -> list[str]:
+    if not os.path.isfile(path):
+        raise RuntimeError(f"找不到候选池：{path}")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if isinstance(data, dict):
+        for key in ("own_pool", "owned", "sids", "box"):
+            if key in data:
+                data = data[key]
+                break
+        else:
+            raise RuntimeError(f"{path}: 缺少 own_pool 字段")
+    if not isinstance(data, list):
+        raise RuntimeError(f"{path}: 需要 sid 列表")
+    return [str(x.get("sid") or x.get("id")) if isinstance(x, dict) else str(x) for x in data]
+
+
+def load_prepare_state(path: str) -> dict[str, Any]:
+    """读取 prepare 状态：支持 info 结果 JSON、1019_0 原始回包或已解析状态。"""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if isinstance(data, dict) and isinstance(data.get("stateBefore"), dict):
+        return data["stateBefore"]
+    if isinstance(data, dict) and isinstance(data.get("response"), dict):
+        return parse_info_response(data["response"], data.get("gold"))
+    if isinstance(data, dict) and "p2" in data:
+        return parse_info_response(data, data.get("gold"))
+    if isinstance(data, dict) and "passed" in data:
+        return data
+    raise RuntimeError(f"无法从状态文件解析活动状态：{path}")
+
+
+def build_prepare_guard(stage: int, state: dict[str, Any] | None) -> dict[str, Any]:
+    """prepare 的阶段前置与每日胜场硬限制。"""
+    if state is None:
+        return {
+            "allowed": True,
+            "stateChecked": False,
+            "blockedReasons": [],
+            "passed": None,
+            "nextStage": None,
+            "remainingWins": None,
+        }
+    reasons: list[str] = []
+    if state.get("complete"):
+        reasons.append("普通挑战 15 阵已全部通过")
+    elif stage != state.get("nextStage"):
+        reasons.append(f"只能准备当前下一阵（第 {state.get('nextStage')} 阵），不能跳到第 {stage} 阵")
+    remaining = int(state.get("remainingWins") or 0)
+    if remaining <= 0:
+        reasons.append("今日 3 次普通挑战胜场已用完")
+    return {
+        "allowed": not reasons,
+        "stateChecked": True,
+        "blockedReasons": reasons,
+        "passed": state.get("passed"),
+        "nextStage": state.get("nextStage"),
+        "remainingWins": remaining,
+    }
+
+
+def grid_to_ps_index(cell: int) -> int:
+    """模拟器九宫格 cell（行优先）→ 游戏阵型 ps 列表下标（列优先，转置）。"""
+    c = int(cell)
+    if c < 0 or c > 8:
+        raise ValueError(f"格位必须在 0..8：{cell}")
+    return (c % 3) * 3 + (c // 3)
+
+
+def lineup_to_ps(lineup: list, pet_by_sid: dict[str, dict]) -> dict[str, Any]:
+    """把 [[cell, sid], ...] 转成游戏 9 槽 ps 串与逐槽实例 id 信息。"""
+    slots = ["0"] * 9
+    slot_details: list[dict[str, Any]] = []
+    missing: list[str] = []
+    used_cells: set[int] = set()
+    for item in lineup:
+        cell, sid = int(item[0]), str(item[1])
+        if cell in used_cells:
+            raise ValueError(f"布阵格位重复：{cell}")
+        used_cells.add(cell)
+        idx = grid_to_ps_index(cell)
+        pet = (pet_by_sid or {}).get(sid) or {}
+        pet_id = pet.get("id")
+        if not pet_id:
+            missing.append(sid)
+            continue
+        slots[idx] = str(int(pet_id))
+        slot_details.append({
+            "cell": cell,
+            "psIndex": idx,
+            "slot": idx + 1,
+            "sid": sid,
+            "petId": int(pet_id),
+            "name": pet.get("name") or "",
+        })
+    return {
+        "ps": "#".join(slots),
+        "slots": sorted(slot_details, key=lambda x: x["psIndex"]),
+        "missingPetIds": missing,
+    }
+
+
+def solve_rank_key(entry: dict[str, Any]):
+    res = entry.get("res") or {}
+    return (
+        1 if entry.get("solution_found") else 0,
+        1 if res.get("winner") == "A" else 0,
+        int(res.get("alive_a") or 0),
+        float(res.get("a_hp_frac") or 0),
+        -int(res.get("rounds") or 999),
+        float(res.get("damage_dealt_a") or 0),
+        float(res.get("score") or 0),
+    )
+
+
+def choose_best_solve_candidate(candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
+    usable = [c for c in candidates if isinstance(c, dict) and not c.get("error") and c.get("res")]
+    if not usable:
+        return None
+    return max(usable, key=solve_rank_key)
+
+
+def _model_playable(models_dir: str, sid: str) -> bool:
+    path = os.path.join(models_dir, f"{sid}.json")
+    if not os.path.isfile(path):
+        return False
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return bool(data.get("normal") and data.get("super"))
+
+
+def valid_summon_pairs(owned_info: dict[str, Any], pool: list[str], models_dir: str) -> list[dict[str, Any]]:
+    """筛选可参战且召唤师在候选池里的账号契约配对。"""
+    if not owned_info or not owned_info.get("available"):
+        return []
+    pool_set = set(pool)
+    out = []
+    for pair in owned_info.get("pairs") or []:
+        owner, contract = str(pair.get("owner")), str(pair.get("contract"))
+        if owner not in pool_set:
+            continue
+        if not (_model_playable(models_dir, owner) and _model_playable(models_dir, contract)):
+            continue
+        out.append(dict(pair))
+    return out
+
+
+def _run_json_command(cmd: list[str], out_path: str, timeout: int) -> dict[str, Any]:
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"__error": f"命令超时（{timeout}s）：{' '.join(cmd[:2])}"}
+    payload = None
+    if os.path.isfile(out_path):
+        try:
+            payload = json.load(open(out_path, encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return {"__error": f"读取输出失败：{exc}"}
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip()[-500:]
+        return {"__error": f"退出码 {proc.returncode}：{tail}", "__payload": payload}
+    if payload is None:
+        return {"__error": "命令未生成输出 JSON"}
+    return payload if isinstance(payload, dict) else {"__error": "输出 JSON 不是对象"}
+
+
+def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None:
+    """本地只读预检：普通阵 vs 契约配对求解比较 → confirm → 写阵 ps 预览与下一步命令。"""
+    t0 = time.time()
+    stage = normalize_stage(args.stage)
+    if stage is None:
+        raise RuntimeError("--op prepare 需要 --stage 1..15")
+    result["stage"] = stage
+    result["teamId"] = NORMAL_STAGE_TEAMS[stage - 1]
+    stage_name = f"wen{stage}"
+    stage_file = args.stage_file or os.path.join(REPO, "sim", "stages", f"{stage_name}.json")
+    if not os.path.isfile(stage_file):
+        raise RuntimeError(f"找不到关卡文件：{stage_file}")
+    stage_obj = json.load(open(stage_file, encoding="utf-8"))
+    stage_id = str(stage_obj.get("id") or stage_name)
+    stage_slots = int((stage_obj.get("constraints") or {}).get("own_slots", 7))
+    for label, path in (("候选池", args.own_file), ("面板", args.panel_file), ("拥有清单", args.owned_file)):
+        if not os.path.isfile(path):
+            raise RuntimeError(f"找不到{label}：{path}")
+
+    state = load_prepare_state(args.state_file) if args.state_file else None
+    guard = build_prepare_guard(stage, state)
+    policy = dict(ACTIVITY_POLICY, remainingWins=(guard.get("remainingWins") if guard.get("stateChecked") else None))
+
+    if not guard["allowed"]:
+        result["ok"] = True
+        result["blocked"] = True
+        result["prepare"] = {
+            "guard": guard,
+            "attemptPolicy": policy,
+            "stage": stage,
+            "stageId": stage_id,
+        }
+        result["summary"] = {"blockedReasons": guard["blockedReasons"]}
+        timings["prepareSec"] = round(time.time() - t0, 2)
+        return
+
+    oc = load_owned_contracts_module()
+    owned_info = oc.load_owned_contracts(args.owned_file)
+    if not owned_info.get("available"):
+        raise RuntimeError(f"无法读取账号拥有清单：{args.owned_file}")
+    pool = load_pool_sids(args.own_file)
+    models_dir = os.path.join(REPO, "sim", "models")
+    pairs = valid_summon_pairs(owned_info, pool, models_dir)
+    work_dir = tempfile.mkdtemp(prefix="aoqi-lingchuwen-prepare-")
+    base_cmd = [
+        sys.executable, os.path.join(REPO, "sim", "solve.py"),
+        "--own-file", args.own_file, "--panel-file", args.panel_file,
+        "--owned-file", args.owned_file, "--pool-top", str(int(args.pool_top)),
+        "--restarts", str(int(args.restarts)), "--slots", str(stage_slots), "--quiet",
+    ]
+    if args.stage_file:
+        base_cmd += ["--stage-file", stage_file]
+    else:
+        base_cmd += ["--stage", stage_name]
+
+    def solve_one(tag: str, pair: dict[str, Any] | None) -> dict[str, Any]:
+        out_path = os.path.join(work_dir, f"solve-{tag}.json")
+        cmd = base_cmd + ["--out", out_path]
+        if pair:
+            cmd += ["--summon-pair", f"{pair['owner']}:{pair['contract']}"]
+        payload = _run_json_command(cmd, out_path, int(args.solve_timeout))
+        entry: dict[str, Any] = {
+            "mode": "summon_pair" if pair else "baseline",
+            "summonPair": ({"owner": pair["owner"], "contract": pair["contract"]}
+                           if pair else None),
+            "solveFile": out_path,
+        }
+        if payload.get("__error"):
+            entry["error"] = payload["__error"]
+            return entry
+        results = payload.get("results") or []
+        first = results[0] if results else {}
+        entry.update({
+            "solutionFound": bool(payload.get("solution_found")),
+            "verdict": payload.get("verdict"),
+            "lineup": first.get("state") or [],
+            "res": first.get("res"),
+            "poolSize": len(payload.get("pool") or []),
+            "slots": payload.get("slots"),
+            "summonPair": payload.get("summon_pair"),
+            "poolTop": payload.get("pool_top"),
+            "poolBeforeTop": payload.get("pool_before_top"),
+        })
+        return entry
+
+    candidates = [solve_one("baseline", None)]
+    for idx, pair in enumerate(pairs, 1):
+        candidates.append(solve_one(f"pair{idx}", pair))
+    chosen = choose_best_solve_candidate(candidates)
+    comparison = [{
+        "mode": c.get("mode"),
+        "summonPair": c.get("summonPair"),
+        "solutionFound": c.get("solutionFound"),
+        "verdict": c.get("verdict"),
+        "lineup": c.get("lineup"),
+        "res": ({k: (c.get("res") or {}).get(k) for k in
+                 ("winner", "alive_a", "alive_b", "rounds", "a_hp_frac", "damage_dealt_a", "score")}
+                if c.get("res") else None),
+        "error": c.get("error"),
+        "solveFile": c.get("solveFile"),
+    } for c in candidates]
+    prepare = {
+        "stage": stage,
+        "stageId": stage_id,
+        "teamId": NORMAL_STAGE_TEAMS[stage - 1],
+        "guard": guard,
+        "attemptPolicy": policy,
+        "validSummonPairs": [{"owner": p["owner"], "contract": p["contract"],
+                              "ownerName": p.get("ownerName"), "contractName": p.get("contractName"),
+                              "ownerPower": p.get("ownerPower"), "contractPower": p.get("contractPower")}
+                             for p in pairs],
+        "comparison": comparison,
+        "workDir": work_dir,
+    }
+    result["prepare"] = prepare
+    if chosen is None or not chosen.get("solutionFound"):
+        raise RuntimeError("所有候选（普通阵与契约配对）均未找到可行解")
+    prepare["chosen"] = {
+        "mode": chosen.get("mode"),
+        "summonPair": chosen.get("summonPair"),
+        "lineup": chosen.get("lineup"),
+        "res": comparison[candidates.index(chosen)]["res"] if chosen in candidates else None,
+    }
+    prepare["comparisonSummary"] = {
+        "baselineFound": bool(candidates[0].get("solutionFound")),
+        "pairCandidates": len(pairs),
+        "pairFound": sum(1 for c in candidates[1:] if c.get("solutionFound")),
+        "chosenMode": chosen.get("mode"),
+        "selectionOrder": "solutionFound > winner==A > alive_a > a_hp_frac > -rounds > damage_dealt_a > score",
+    }
+
+    lineup_obj = {stage_id: [[int(c), str(s)] for c, s in chosen["lineup"]]}
+    lineup_path = os.path.join(work_dir, "lineup.json")
+    load_write_utils().atomic_write_json(lineup_path, lineup_obj, indent=2)
+    confirm_out = os.path.join(work_dir, "confirm.json")
+    confirm_cmd = [
+        sys.executable, os.path.join(REPO, "sim", "confirm.py"),
+        "--own-file", args.own_file, "--panel-file", args.panel_file,
+        "--owned-file", args.owned_file, "--lineup-file", lineup_path,
+        "--out", confirm_out, "--quiet",
+    ]
+    if args.stage_file:
+        confirm_cmd += ["--stage-file", stage_file]
+    else:
+        confirm_cmd += ["--stages", stage_name]
+    if chosen.get("summonPair"):
+        confirm_cmd += ["--slots", str(stage_slots),
+                        "--summon-pair", f"{chosen['summonPair']['owner']}:{chosen['summonPair']['contract']}"]
+    payload = _run_json_command(confirm_cmd, confirm_out, int(args.solve_timeout))
+    if payload.get("__error"):
+        raise RuntimeError(f"本地确认失败：{payload['__error']}")
+    confirmed = bool(payload.get("confirmed"))
+    prepare["confirm"] = {
+        "confirmed": confirmed,
+        "verdict": payload.get("verdict"),
+        "threshold": payload.get("threshold"),
+        "threshold_source": payload.get("threshold_source"),
+        "panels_complete": payload.get("panels_complete"),
+        "panel_gaps": payload.get("panel_gaps"),
+        "rule_gaps": payload.get("rule_gaps"),
+        "confirmFile": confirm_out,
+    }
+    if not confirmed:
+        raise RuntimeError(f"本地确认未通过：{payload.get('verdict')}")
+
+    formation = lineup_to_ps(chosen["lineup"], owned_info.get("pet_by_sid") or {})
+    prepare["formationPreview"] = formation
+    if formation.get("missingPetIds"):
+        raise RuntimeError("缺少上阵精灵实例 id，无法生成阵型串：" + ", ".join(formation["missingPetIds"]))
+    ps_q = shlex.quote(formation["ps"])
+    prepare["nextSteps"] = {
+        "setFormationPreview": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --out /tmp/aoqi-set-formation.json",
+        "setFormationApply": f"python3 scripts/aoqi-newbietraining.py --op set-formation --ps {ps_q} --apply --user-said '<用户原话>' --out /tmp/aoqi-set-formation.json",
+        "fightPreview": f"python3 scripts/aoqi-lingchuwen.py --op fight --stage {stage} --out /tmp/aoqi-lingchuwen-fight.json",
+        "fightApply": f"python3 scripts/aoqi-lingchuwen.py --op fight --stage {stage} --apply --user-said '<用户原话>' --out /tmp/aoqi-lingchuwen-fight.json",
+    }
+    result["ok"] = True
+    result["summary"] = {
+        "stage": stage,
+        "mode": chosen.get("mode"),
+        "confirmed": True,
+        "ps": formation["ps"],
+        "comparisonSummary": prepare["comparisonSummary"],
+    }
+    timings["prepareSec"] = round(time.time() - t0, 2)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="全民挑战·温（lingchuwen，5955）标准接口包装")
-    ap.add_argument("--op", choices=["info", "fight", "restart"], default="info",
-                    help="操作：info 只读状态（默认）/ fight 挑战普通阵 / restart 重置最近通关普通阵")
-    ap.add_argument("--stage", type=int, default=None, help="普通挑战第 1..15 阵（fight/restart 必填）")
+    ap.add_argument("--op", choices=["info", "fight", "restart", "prepare"], default="info",
+                    help="操作：info 只读状态（默认）/ fight 挑战普通阵 / restart 重置最近通关普通阵 / prepare 本地求解确认与阵型预览")
+    ap.add_argument("--stage", type=int, default=None, help="普通挑战第 1..15 阵（fight/restart/prepare 必填）")
+    ap.add_argument("--stage-file", default="", help="prepare 可选：仓库外关卡 JSON 覆盖 sim/stages/wenN.json")
+    ap.add_argument("--own-file", default=DEFAULT_OWN_FILE, help="prepare 候选池 JSON（默认 ../aoqi-own-pool.json）")
+    ap.add_argument("--panel-file", default=DEFAULT_PANEL_FILE, help="prepare 实际面板 JSON（默认 ../aoqi-own-panels.json）")
+    ap.add_argument("--owned-file", default=DEFAULT_OWNED_FILE, help="prepare 拥有清单 aoqi-owned.json")
+    ap.add_argument("--pool-top", type=int, default=20, help="prepare 求解候选池按战力预筛前 N 只（默认 20）")
+    ap.add_argument("--restarts", type=int, default=8, help="prepare 传给 solve.py 的重启次数（默认 8）")
+    ap.add_argument("--solve-timeout", type=int, default=180, help="prepare 单次求解/确认子进程超时秒数（默认 180）")
     ap.add_argument("--apply", action="store_true", help="真正发送写请求（需同时 --user-said）")
     ap.add_argument("--user-said", default="", help="用户明确指令原话（写操作必填）")
     ap.add_argument("--offline", action="store_true", help="离线模式：仅加载模拟状态/文件，不连接游戏")
@@ -327,6 +712,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.apply and args.op == "info":
         print("提示：--op info 是只读查询，不需要 --apply。", file=sys.stderr)
         args.apply = False
+    if args.apply and args.op == "prepare":
+        print("错误：--op prepare 是只读本地预检，不支持 --apply", file=sys.stderr)
+        return 2
     if args.apply and not str(args.user_said or "").strip():
         print("错误：--apply 必须提供用户明确指令原话 --user-said", file=sys.stderr)
         return 2
@@ -374,7 +762,10 @@ def main(argv: list[str] | None = None) -> int:
 
     client = None
     try:
-        if args.offline:
+        if args.op == "prepare":
+            run_prepare(args, result, timings)
+            result["ok"] = bool(result.get("ok"))
+        elif args.offline:
             if not args.state_file:
                 result["errors"].append("--offline 需要 --state-file")
                 result["ok"] = False
@@ -406,68 +797,69 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError(f"读取活动状态失败：{raw_state!r}")
             state = parse_info_response(raw_state.get("response"), raw_state.get("gold"))
 
-        result["stateBefore"] = state
-        stage = normalize_stage(args.stage)
-        plan = build_plan(args.op, state, stage)
-        result["plan"] = plan
-        result["command"] = (plan.get("request") or {}).get("cmd") or COMMANDS[args.op]
+        if args.op != "prepare":
+            result["stateBefore"] = state
+            stage = normalize_stage(args.stage)
+            plan = build_plan(args.op, state, stage)
+            result["plan"] = plan
+            result["command"] = (plan.get("request") or {}).get("cmd") or COMMANDS[args.op]
 
-        if args.op == "info":
-            result["ok"] = True
-            result["summary"] = state
-        elif not plan["allowed"]:
-            result["ok"] = True
-            result["blocked"] = True
-            result["summary"] = {"blockedReasons": plan["blockedReasons"]}
-        elif not args.apply:
-            result["ok"] = True
-            result["summary"] = {"wouldWrite": True, "request": plan["request"]}
-        else:
-            req = plan["request"]
-            result["payload"] = req["payload"]
-            t0 = time.time()
-            resp = client.eval(build_action_js(req["cmd"], req["payload"], args.wait_ms))
-            timings["writeSec"] = round(time.time() - t0, 2)
-            result["writeResponse"] = resp
-            result["writeAttempted"] = 1
-            wu_status = wu.classify_write_resp(resp, require_r=False, allow_r_zero=False)
-            if wu_status["ok"]:
-                result["writeOk"] = 1
-            elif wu_status["ambiguous"]:
-                result["ambiguousWrite"] = 1
-
-            # 无论回包是否明确，只要发出过写请求就尝试回读一次（不重复发送写请求）。
-            if client is not None:
+            if args.op == "info":
+                result["ok"] = True
+                result["summary"] = state
+            elif not plan["allowed"]:
+                result["ok"] = True
+                result["blocked"] = True
+                result["summary"] = {"blockedReasons": plan["blockedReasons"]}
+            elif not args.apply:
+                result["ok"] = True
+                result["summary"] = {"wouldWrite": True, "request": plan["request"]}
+            else:
+                req = plan["request"]
+                result["payload"] = req["payload"]
                 t0 = time.time()
-                after_wrap = client.eval(build_state_js(args.wait_ms))
-                timings["stateAfterSec"] = round(time.time() - t0, 2)
-                if isinstance(after_wrap, dict) and not after_wrap.get("__timeout"):
-                    try:
-                        after_state = parse_info_response(after_wrap.get("response"), after_wrap.get("gold"))
-                    except Exception as exc:
+                resp = client.eval(build_action_js(req["cmd"], req["payload"], args.wait_ms))
+                timings["writeSec"] = round(time.time() - t0, 2)
+                result["writeResponse"] = resp
+                result["writeAttempted"] = 1
+                wu_status = wu.classify_write_resp(resp, require_r=False, allow_r_zero=False)
+                if wu_status["ok"]:
+                    result["writeOk"] = 1
+                elif wu_status["ambiguous"]:
+                    result["ambiguousWrite"] = 1
+
+                # 无论回包是否明确，只要发出过写请求就尝试回读一次（不重复发送写请求）。
+                if client is not None:
+                    t0 = time.time()
+                    after_wrap = client.eval(build_state_js(args.wait_ms))
+                    timings["stateAfterSec"] = round(time.time() - t0, 2)
+                    if isinstance(after_wrap, dict) and not after_wrap.get("__timeout"):
+                        try:
+                            after_state = parse_info_response(after_wrap.get("response"), after_wrap.get("gold"))
+                        except Exception as exc:
+                            after_state = None
+                            result["errors"].append(f"写后回读解析失败：{exc}")
+                    else:
                         after_state = None
-                        result["errors"].append(f"写后回读解析失败：{exc}")
+                        result["errors"].append(f"写后回读失败：{after_wrap!r}")
                 else:
                     after_state = None
-                    result["errors"].append(f"写后回读失败：{after_wrap!r}")
-            else:
-                after_state = None
-            result["stateAfter"] = after_state
+                result["stateAfter"] = after_state
 
-            if isinstance(after_state, dict):
-                outcome = evaluate_outcome(args.op, int(plan["stage"]), state, after_state, resp)
-                result["won"] = outcome["won"]
-                result["verified"] = outcome["verified"]
-                result["verifiedByReadback"] = outcome["verifiedByReadback"]
-                for err in outcome["errors"]:
-                    result["errors"].append(err)
-                result["applied"] = bool(outcome["writeResponseOk"] or outcome["verifiedByReadback"])
-                if outcome["verifiedByReadback"]:
-                    result["ambiguousConfirmedWrite"] = 1
-                result["ok"] = bool(outcome["verified"] and not outcome["errors"])
-            else:
-                result["applied"] = bool(wu_status["ok"])
-                result["ok"] = False
+                if isinstance(after_state, dict):
+                    outcome = evaluate_outcome(args.op, int(plan["stage"]), state, after_state, resp)
+                    result["won"] = outcome["won"]
+                    result["verified"] = outcome["verified"]
+                    result["verifiedByReadback"] = outcome["verifiedByReadback"]
+                    for err in outcome["errors"]:
+                        result["errors"].append(err)
+                    result["applied"] = bool(outcome["writeResponseOk"] or outcome["verifiedByReadback"])
+                    if outcome["verifiedByReadback"]:
+                        result["ambiguousConfirmedWrite"] = 1
+                    result["ok"] = bool(outcome["verified"] and not outcome["errors"])
+                else:
+                    result["applied"] = bool(wu_status["ok"])
+                    result["ok"] = False
     except Exception as exc:
         result["errors"].append(f"{type(exc).__name__}: {exc}")
         result["ok"] = False
@@ -491,6 +883,21 @@ def main(argv: list[str] | None = None) -> int:
               f"{'，下一阵 ' + str(s.get('nextStage')) if s.get('nextStage') else '，已全部通过'}")
         if s.get("gold") is not None:
             print(f"金币：{s.get('gold')}")
+    elif args.op == "prepare":
+        if result.get("blocked"):
+            print("阻断：" + "；".join((result.get("summary") or {}).get("blockedReasons") or []))
+        elif result.get("ok"):
+            prep = result.get("prepare") or {}
+            summary = result.get("summary") or {}
+            print(f"全民挑战·温 第 {summary.get('stage')} 阵本地预检：确认 confirmed，"
+                  f"方案 {summary.get('mode')}，阵型串 {summary.get('ps')}")
+            if prep.get("comparisonSummary"):
+                cs = prep["comparisonSummary"]
+                print(f"配对比较：普通阵 {'可行' if cs.get('baselineFound') else '未找到'}，"
+                      f"契约配对 {cs.get('pairFound')}/{cs.get('pairCandidates')} 可行，"
+                      f"选中 {cs.get('chosenMode')}")
+        for err in result.get("errors") or []:
+            print(f"错误：{err}", file=sys.stderr)
     elif result.get("blocked"):
         print(describe_plan(result["plan"], args.op))
     elif args.apply:
@@ -501,7 +908,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("预览：" + describe_plan(result["plan"], args.op))
         print("需 --apply --user-said 才会发送写请求")
-    if result.get("errors") and not (args.apply and result.get("ok")):
+    if args.op != "prepare" and result.get("errors") and not (args.apply and result.get("ok")):
         for err in result.get("errors") or []:
             print(f"错误：{err}", file=sys.stderr)
     print(f"结果：{out_path}")

@@ -54,7 +54,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
 | `tests/test_aoqi_newbietraining_fallback_cli.py` | 逐梦之途回退日志观测、关卡草稿与 CLI 门禁/缺失模型拦截 |
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停、无解/确认失败输出只读培养计划 |
-| `tests/test_aoqi_lingchuwen.py` | 全民挑战·温活动包装：`1019_0/1019_1_0/1019_1_2` 协议、状态解析、挑战/重置门禁与载荷、写回读判定、前 3 阵队伍/规则及金玉模型数据 |
+| `tests/test_aoqi_lingchuwen.py` | 全民挑战·温活动包装：`1019_0/1019_1_0/1019_1_2` 协议、状态解析、挑战/重置门禁与载荷、写回读判定、`prepare` 契约配对比较/阵型转置/每日胜场门禁、前 3 阵队伍/规则及金玉模型数据 |
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
 | `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验 |
 | `tests/test_aoqi_pet_dict.py` | 精灵图鉴获得方式只读查询、入口活动在线核验与 PetOpen 语义 |
@@ -91,9 +91,9 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_sim.py` | sim 核心规则、关卡规则与基础引擎 |
-| `tests/test_sim_solve.py` | sim 求解器：候选池配置、结论判定、爬山/扰动/交叉与缓存 |
+| `tests/test_sim_solve.py` | sim 求解器：候选池配置、`--pool-top` 预筛与契约兽归属拦截、结论判定、爬山/扰动/交叉与缓存 |
 | `tests/test_sim_solve_own_file.py` | sim 求解器外部输入 `--own-file` CLI 路径 |
-| `tests/test_sim_confirm.py` | sim 本地确认门禁、统计、多 seed 胜负判定与并行 `--jobs` 一致性 |
+| `tests/test_sim_confirm.py` | sim 本地确认门禁、无门槛默认 0、契约兽归属校验、统计、多 seed 胜负判定与并行 `--jobs` 一致性 |
 | `tests/test_sim_models_a.py` | sim 精灵模型回归 A（批次 1-8） |
 | `tests/test_sim_models_b.py` | sim 精灵模型回归 B（批次 9-19） |
 | `tests/test_sim_models_c.py` | sim 精灵模型回归 C（批次 20 及后续） |

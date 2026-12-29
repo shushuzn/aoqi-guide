@@ -154,6 +154,72 @@ def test_stage_and_model_data_for_first_three():
     assert "灵初被动" in m["skills"][2]["effect"]
 
 
+
+def test_prepare_helpers_and_gates():
+    mod = load_mod()
+    assert [mod.grid_to_ps_index(c) for c in range(9)] == [0, 3, 6, 1, 4, 7, 2, 5, 8]
+    plan = mod.lineup_to_ps(
+        [[0, "a"], [1, "b"], [3, "c"]],
+        {"a": {"id": 11, "name": "A"}, "b": {"id": 22, "name": "B"}, "c": {"id": 33, "name": "C"}})
+    assert plan["ps"] == "11#33#0#22#0#0#0#0#0", plan
+    assert plan["missingPetIds"] == []
+    plan_missing = mod.lineup_to_ps([[4, "z"]], {})
+    assert plan_missing["ps"] == "0#0#0#0#0#0#0#0#0" and plan_missing["missingPetIds"] == ["z"]
+
+    base = {"mode": "baseline", "solution_found": True, "res": {"winner": "A", "alive_a": 4, "rounds": 8}}
+    pair = {"mode": "summon_pair", "solution_found": True, "res": {"winner": "A", "alive_a": 6, "rounds": 8}}
+    loss = {"mode": "summon_pair", "solution_found": False, "res": {"winner": "B", "alive_a": 7, "rounds": 2}}
+    assert mod.choose_best_solve_candidate([base, loss, pair]) is pair
+
+    state_ok = mod.parse_info_response({"p2": 0, "ft": 0}, gold=0)
+    g_ok = mod.build_prepare_guard(1, state_ok)
+    assert g_ok["allowed"] is True and g_ok["remainingWins"] == 3
+    g_stage = mod.build_prepare_guard(2, state_ok)
+    assert g_stage["allowed"] is False and "下一阵" in g_stage["blockedReasons"][0]
+    g_used = mod.build_prepare_guard(1, mod.parse_info_response({"p2": 0, "ft": 3}, gold=0))
+    assert g_used["allowed"] is False and "胜场" in g_used["blockedReasons"][0]
+
+    with tempfile.TemporaryDirectory() as td:
+        models = os.path.join(td, "models")
+        os.makedirs(models)
+        for sid in ("o", "c"):
+            json.dump({"normal": {"mult": 1}, "super": {"mult": 2}},
+                      open(os.path.join(models, f"{sid}.json"), "w", encoding="utf-8"))
+        info = {"available": True, "pairs": [
+            {"owner": "o", "contract": "c"},
+            {"owner": "x", "contract": "c"},
+        ]}
+        assert mod.valid_summon_pairs(info, ["o", "a"], models) == [{"owner": "o", "contract": "c"}]
+
+        oc = mod.load_owned_contracts_module()
+        idx = os.path.join(td, "index.json")
+        json.dump({"rows": [["100", "[灵初]甲", "灵初", "神草"],
+                            ["101", "[灵初]乙", "灵初", "神水"]]},
+                  open(idx, "w", encoding="utf-8"))
+        owned = os.path.join(td, "owned.json")
+        json.dump({"pets": [
+            {"id": 1, "raceId": 10, "name": "[灵初]甲", "attr": "神草", "power": 500, "bag": "pack"},
+            {"id": 2, "raceId": 11, "name": "[灵初]乙", "attr": "神水", "power": 400,
+             "bag": "pack", "summonerId": 1, "summonerRaceId": 10},
+        ]}, open(owned, "w", encoding="utf-8"))
+        loaded = oc.load_owned_contracts(owned, index_path=idx)
+        assert loaded["available"] is True and loaded["contract_to_owner"] == {"101": "100"}
+        assert loaded["pairs"][0]["owner"] == "100" and loaded["pairs"][0]["contract"] == "101"
+        assert loaded["pet_by_sid"]["101"]["id"] == 2
+
+        state_path = os.path.join(td, "state.json")
+        out_path = os.path.join(td, "out.json")
+        json.dump({"response": {"p2": 0, "ft": 0}, "gold": 0},
+                  open(state_path, "w", encoding="utf-8"))
+        r = run_cli(["--op", "prepare", "--stage", "2", "--state-file", state_path, "--out", out_path])
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        data = json.load(open(out_path, encoding="utf-8"))
+        assert data["blocked"] is True and data["prepare"]["attemptPolicy"]["dailyWins"] == 3
+        assert data["prepare"]["attemptPolicy"]["sameLineupMinTries"] == 1
+        r2 = run_cli(["--op", "prepare", "--stage", "1", "--apply", "--user-said", "x", "--out", out_path])
+        assert r2.returncode == 2
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

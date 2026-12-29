@@ -16,6 +16,43 @@ import solve as solve_mod  # noqa: E402
 from engine import Battle, load_rules, load_stage  # noqa: E402
 
 
+def test_pool_top_and_contract_validation():
+    rules = load_rules("wen1")
+    info = {
+        "available": True,
+        "contract_sids": ["c1"],
+        "contract_to_owner": {"c1": "a1"},
+        "owned_sids": ["a1", "a2", "b1", "c1"],
+        "pet_by_sid": {
+            "a1": {"power": 100, "id": 11, "name": "owner"},
+            "a2": {"power": 400, "id": 12, "name": "strong"},
+            "b1": {"power": 300, "id": 13, "name": "mid"},
+            "c1": {"power": 500, "id": 14, "name": "contract"},
+        },
+    }
+    trimmed = solve_mod.trim_pool(["a1", "a2", "b1", "c1"], rules, 3,
+                                  summon_pair=("a1", "c1"), owned_info=info)
+    check("solve: --pool-top 按账号战力预筛并固定保留契约配对",
+          set(trimmed) == {"a1", "c1", "a2"}, str(trimmed))
+    blocked = False
+    try:
+        solve_mod.validate_pool_contracts(["a1", "c1"], rules, None, info)
+    except SystemExit as exc:
+        blocked = True
+        check("solve: 未声明配对时拒绝候选池里的契约兽",
+              "契约兽" in str(exc) and "--summon-pair" in str(exc), str(exc))
+    check("solve: 未声明配对时拦截契约兽", blocked, "未拦截")
+    bad_pair = False
+    try:
+        solve_mod.validate_pool_contracts(["a1", "c1"], rules, ("a2", "c1"), info)
+    except SystemExit as exc:
+        bad_pair = True
+        check("solve: 配对召唤师与契约兽归属不一致时拒绝", "实际契约于" in str(exc), str(exc))
+    check("solve: 配对归属不一致拦截", bad_pair, "未拦截")
+    solve_mod.validate_pool_contracts(["a1", "c1"], rules, ("a1", "c1"), info)
+    check("solve: 合法契约配对校验通过", True)
+
+
 def main() -> int:
     rules = load_rules("wen1")
     stage = load_stage("wen1")
@@ -106,6 +143,7 @@ def main() -> int:
             break
 
 
+    test_pool_top_and_contract_validation()
     return finish()
 
 

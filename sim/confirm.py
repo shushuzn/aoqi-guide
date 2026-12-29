@@ -50,6 +50,7 @@ from loadout import (
     lineup_yuanhun_config,
     valid_astrolabe_plan,
 )
+from owned_contracts import find_owned_file, format_contract_owner, load_owned_contracts
 from stargod import (
     build_stargod_space,
     lineup_stargod_config,
@@ -147,8 +148,42 @@ def unmodeled_rule_gaps(stages: dict[str, dict]) -> dict[str, list]:
     return gaps
 
 
+def validate_pool_contracts(pool_list: list[str], rules: dict, summon_pair,
+                            owned_info: dict | None) -> list[str]:
+    """有账号拥有清单时，拒绝候选池中不能单独上阵或配对错误的契约兽。"""
+    if not owned_info or not owned_info.get("available"):
+        return []
+    contract_sids = set(owned_info.get("contract_sids") or [])
+    if not contract_sids:
+        return []
+    sp = rules["spirits"]
+    errs: list[str] = []
+    allowed = {summon_pair[1]} if summon_pair else set()
+    for sid in pool_list:
+        if sid in contract_sids and sid not in allowed:
+            name = sp.get(sid, {}).get("name") or owned_info.get("pet_by_sid", {}).get(sid, {}).get("name") or sid
+            owner = (owned_info.get("contract_to_owner") or {}).get(sid)
+            hint = f"，如确需使用请改用 --summon-pair {owner}:{sid}" if owner else ""
+            errs.append(f"候选池包含契约兽 {sid}（{name}，{format_contract_owner(sid, owned_info)}），不能单独上阵{hint}")
+    if summon_pair:
+        owner, contract = summon_pair
+        if owner in contract_sids:
+            errs.append(f"配对召唤师 {owner} 本身是契约兽，不能作为召唤师上阵")
+        mapped = (owned_info.get("contract_to_owner") or {}).get(contract)
+        if mapped and mapped != owner:
+            errs.append(f"契约兽 {contract} 实际契约于召唤师 {mapped}，与 --summon-pair {owner}:{contract} 不一致")
+        if contract not in contract_sids:
+            owned_sids = set(owned_info.get("owned_sids") or [])
+            if contract not in owned_sids:
+                errs.append(f"契约兽 {contract} 不在账号拥有清单里，不能上阵")
+            else:
+                errs.append(f"{contract} 在账号拥有清单中不是契约兽，不能用 --summon-pair 上阵")
+    return errs
+
+
 def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], rules: dict,
-                    summon_pair=None, slots_override: int | None = None) -> list[str]:
+                    summon_pair=None, slots_override: int | None = None,
+                    owned_info: dict | None = None) -> list[str]:
     errs: list[str] = []
     base_slots = int((stage.get("constraints") or {}).get("own_slots", 7))
     if slots_override is not None:
@@ -170,6 +205,14 @@ def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], 
             errs.append(f"格{cell} {sid} 没有规则模型")
         elif not (sp[sid].get("normal") and sp[sid].get("super")):
             errs.append(f"格{cell} {sid} 缺普攻/超杀模型，不能参战")
+    if owned_info and owned_info.get("available"):
+        contract_sids = set(owned_info.get("contract_sids") or [])
+        allowed = {summon_pair[1]} if summon_pair else set()
+        for cell, sid in lineup:
+            if sid in contract_sids and sid not in allowed:
+                owner = (owned_info.get("contract_to_owner") or {}).get(sid)
+                errs.append(f"格{cell} {sid} 是契约兽（{format_contract_owner(sid, owned_info)}），不能单独上阵"
+                            + (f"；请改用 --summon-pair {owner}:{sid}" if owner else ""))
     if summon_pair:
         owner, contract = summon_pair
         pos = {sid: cell for cell, sid in lineup}
@@ -471,6 +514,8 @@ def main(argv=None) -> int:
     ap.add_argument("--stage-file", default=None, help="直接从仓库外 JSON 路径加载单个关卡草稿（忽略 --stages 自动发现）")
     ap.add_argument("--own-file", default=DEFAULT_OWN_FILE,
                     help=f"拥有精灵候选池 JSON（默认 {DEFAULT_OWN_FILE}）")
+    ap.add_argument("--owned-file", default=None,
+                    help="账号拥有清单 aoqi-owned.json（默认自动取候选池同目录或仓库上级）；用于校验契约兽归属")
     ap.add_argument("--panel-file", default=None, help="己方实际面板覆盖 JSON：{sid: {life, pa, ...}}")
     ap.add_argument("--flags-file", default=None, help="己方初始 flag JSON：{sid: [flag,...]}")
     ap.add_argument("--stargod-file", default=None, help="己方星神槽位 JSON：{sid: [{name, level, ...}]}")
@@ -521,7 +566,14 @@ def main(argv=None) -> int:
     if summon_pair:
         for st in stages.values():
             st["own_contracts"] = [{"owner": summon_pair[0], "contract": summon_pair[1]}]
+    if args.owned_file and not os.path.isfile(args.owned_file):
+        raise SystemExit(f"找不到账号拥有清单：{args.owned_file}")
+    owned_path = args.owned_file or find_owned_file(args.own_file)
+    owned_info = load_owned_contracts(owned_path)
     pool_list = load_own_pool(args.own_file)
+    contract_errs = validate_pool_contracts(pool_list, rules, summon_pair, owned_info)
+    if contract_errs:
+        raise SystemExit("；".join(contract_errs))
     pool = set(pool_list)
     if summon_pair:
         # 账号候选池默认排除契约兽；显式声明配对时补入候选池并校验模型可参战。
@@ -540,16 +592,23 @@ def main(argv=None) -> int:
     yuanhun = load_json_map(args.yuanhun_file, "元魂文件")
     effects = load_json_map(args.effects_file, "效果文件")
     lineups = load_lineups(args.lineup_file, args.lineup, stage_ids)
-    thresholds = {int((s.get("rule") or {}).get("pass_survive_num", 0)) for s in stages.values()} - {0}
-    threshold = args.threshold if args.threshold is not None else (
-        next(iter(thresholds)) if len(thresholds) == 1 else None)
-    if threshold is None:
-        raise SystemExit("关卡门槛不一致或缺失，请用 --threshold 指定累计[龙之力]门槛")
+    stage_thresholds = {sid: int((stages[sid].get("rule") or {}).get("pass_survive_num", 0))
+                        for sid in stage_ids}
+    distinct_thresholds = set(stage_thresholds.values())
+    if args.threshold is not None:
+        threshold = int(args.threshold)
+        threshold_source = "cli"
+    elif len(distinct_thresholds) == 1:
+        threshold = next(iter(distinct_thresholds))
+        threshold_source = "stage.rule.pass_survive_num" if threshold > 0 else "none"
+    else:
+        raise SystemExit("关卡门槛不一致，请用 --threshold 指定累计[龙之力]门槛")
 
     errors: dict[str, list[str]] = {}
     for sid in stage_ids:
         errs = validate_lineup(stages[sid], lineups[sid], pool, rules,
-                               summon_pair=summon_pair, slots_override=args.slots)
+                               summon_pair=summon_pair, slots_override=args.slots,
+                               owned_info=owned_info)
         if errs:
             errors[sid] = errs
     if errors:
@@ -715,6 +774,7 @@ def main(argv=None) -> int:
         "all_stages_cleared": all_clear,
         "total_survive_a": total_survive,
         "threshold": threshold,
+        "threshold_source": threshold_source,
         "panels_complete": panels_complete,
         "panel_gaps": panel_gaps,
         "rule_gaps": rule_gaps,

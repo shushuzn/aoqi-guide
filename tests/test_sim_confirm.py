@@ -792,9 +792,57 @@ def test_summon_pair_validation():
         stage, lineup, pool, rules, summon_pair=("o", "c"), slots_override=7) == [], "")
 
 
+
+def test_confirm_no_threshold_and_contracts():
+    """无累计存活门槛默认 0；拥有清单存在时拒绝单独上阵契约兽与错配。"""
+    import confirm as confirm_mod
+    rules = load_rules()
+    info = {
+        "available": True,
+        "contract_sids": ["318832"],
+        "contract_to_owner": {"318832": "318913"},
+        "owned_sids": ["318913", "318832"],
+        "pet_by_sid": {},
+    }
+    errs = confirm_mod.validate_pool_contracts(["318913", "318832"], rules, None, info)
+    check("confirm: 候选池含契约兽时拒绝",
+          any("契约兽" in e and "--summon-pair" in e for e in errs), str(errs))
+    stage = {"constraints": {"own_slots": 2}, "rule": {}}
+    lineup = [(1, "318913"), (2, "318832")]
+    check("confirm: 声明合法配对后允许上阵",
+          confirm_mod.validate_lineup(stage, lineup, set(lineup_sids := [x[1] for x in lineup]), rules,
+                                      summon_pair=("318913", "318832"), slots_override=2,
+                                      owned_info=info) == [], "")
+    bad_lineup = [(1, "318913"), (2, "318832")]
+    errs2 = confirm_mod.validate_lineup(stage, bad_lineup, set(lineup_sids), rules, owned_info=info)
+    check("confirm: 未声明配对时拒绝契约兽单独上阵",
+          any("契约兽" in e for e in errs2), str(errs2))
+
+    with tempfile.TemporaryDirectory() as td:
+        stage_path = os.path.join(td, "stage.json")
+        own = os.path.join(td, "own.json")
+        panel = os.path.join(td, "panel.json")
+        out = os.path.join(td, "out.json")
+        json.dump({"id": "no-threshold-test", "enemy": [{"cell": 4, "sid": "319666"}],
+                   "constraints": {"own_slots": 1, "max_soul_masters": 1}, "rule": {}},
+                  open(stage_path, "w", encoding="utf-8"))
+        json.dump({"own_pool": ["321299"]}, open(own, "w", encoding="utf-8"))
+        json.dump({"321299": {"life": 10000000, "pa": 10000000, "pd": 10000000,
+                              "ma": 10000000, "md": 10000000, "speed": 9999}},
+                  open(panel, "w", encoding="utf-8"))
+        rc = confirm_mod.main(["--stage-file", stage_path, "--own-file", own,
+                               "--panel-file", panel, "--lineup", "0:321299",
+                               "--out", out, "--quiet"])
+        data = json.load(open(out, encoding="utf-8"))
+        check("confirm: 无 pass_survive_num 的关卡默认门槛 0",
+              rc == 0 and data["verdict"] == "confirmed"
+              and data["threshold"] == 0 and data["threshold_source"] == "none", str(data.get("threshold")))
+
+
 def main() -> int:
     test_wanghua_heart_elite_rules()
     test_summon_pair_validation()
+    test_confirm_no_threshold_and_contracts()
     test_confirm_gate_helpers()
     test_stargod_sim()
     test_confirm_stargod_plan()
