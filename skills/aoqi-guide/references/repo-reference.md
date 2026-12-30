@@ -10,7 +10,7 @@
 
 `scripts/aoqi-activity.py` 支持五日目标、回归签到与兑换、回归皮肤、年费预热、团队豪礼（含 PetPool 精灵池顺序、
 `--qjfk-evolve [--qjfk-evolve-pet]` 领取前实例预检与同会话进化）、小诺生日会福利中心 TAB7 小诺生日通行证 `xnb-pass`
-（`anniversarypass@20261127`，协议 `1019_0/1019_1 ai=5924`）等；通行证只读解析进度、3 项任务与 30 档免费/付费奖励，
+（`anniversarypass@20260410`，协议 `1019_0/1019_1 ai=5924`；奖励 `bi` 取官方 `AnpPrize.serverId`：免费第 n 档 `n-1`、付费第 n 档 `29+n`）等；通行证只读解析进度、3 项任务与 30 档免费/付费奖励，
 `--apply` 仅自动领取已达成的免费固定材料，付费固定材料需账号已购买同心臻礼并显式 `--xnb-pass-include-paid`；
 第 30 档免费强化与付费任选只标记 `needsSelect`，须另走 `kind:select` 已批准契约并通过 `--xnb-pass-level/tier/option/choice`（强化另配 `--xnb-pass-pet`）领取回读；
 奥奇之星 `star-rank`（`1008_20260327_aqs_0/1/2`，配置含 1..43 期排位之星/战力之星/斗技之星/战场之星等）单次 `_0`

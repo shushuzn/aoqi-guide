@@ -614,6 +614,9 @@ const sock = {
     else if (cmd === '1039_3_0') resp = { r: 1, lv: 4, tl: sc.tl };
     else if (cmd === '1008_20260313_es_2') resp = { r: 1, cn: '1:0#2:0' };
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    if (cmd === '1019_0' && state.wrongAiFirst) {
+      setImmediate(() => fns.forEach((fn) => fn({ params: { r: 1, _cmd: cmd, ai: 999999, c: 9999 } })));
+    }
     setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
   },
 };
@@ -691,6 +694,9 @@ const sock = {
     if (cmd === '1039_0_0') resp = { r: 1, ld: 2, go: claimed.slice() };
     else if (cmd === '1039_0_1') { claimed.push(Number(payload.id)); resp = { r: 1 }; }
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    if (cmd === '1019_0' && state.wrongAiFirst) {
+      setImmediate(() => fns.forEach((fn) => fn({ params: { r: 1, _cmd: cmd, ai: 999999, c: 9999 } })));
+    }
     setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
   },
 };
@@ -1164,6 +1170,9 @@ const sock = {
       } else { state.pb[payload.id] = true; resp = { r: 1 }; }
     }
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    if (cmd === '1019_0' && state.wrongAiFirst) {
+      setImmediate(() => fns.forEach((fn) => fn({ params: { r: 1, _cmd: cmd, ai: 999999, c: 9999 } })));
+    }
     setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
   },
 };
@@ -1556,6 +1565,9 @@ const sock = {
       }
     }
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    if (cmd === '1019_0' && state.wrongAiFirst) {
+      setImmediate(() => fns.forEach((fn) => fn({ params: { r: 1, _cmd: cmd, ai: 999999, c: 9999 } })));
+    }
     setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
   },
 };
@@ -1789,6 +1801,9 @@ const sock = {
       }
     }
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    if (cmd === '1019_0' && state.wrongAiFirst) {
+      setImmediate(() => fns.forEach((fn) => fn({ params: { r: 1, _cmd: cmd, ai: 999999, c: 9999 } })));
+    }
     setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
   },
 };
@@ -2238,6 +2253,9 @@ const sock = {
       } else resp = { r: -9 };
     }
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    if (cmd === '1019_0' && state.wrongAiFirst) {
+      setImmediate(() => fns.forEach((fn) => fn({ params: { r: 1, _cmd: cmd, ai: 999999, c: 9999 } })));
+    }
     setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
   },
 };
@@ -2279,6 +2297,8 @@ def test_xnb_pass_rules_and_config():
     assert mod.XNB_PASS_ACT_ID == 5924 and mod.XNB_PASS_SUB_ACT_ID == 5925
     assert len(mod.XNB_PASS_FREE) == 30 and len(mod.XNB_PASS_PAID) == 30
     assert [x["level"] for x in mod.XNB_PASS_FREE] == list(range(1, 31))
+    assert [x["serverIndex"] for x in mod.XNB_PASS_FREE] == list(range(0, 30))
+    assert [x["serverIndex"] for x in mod.XNB_PASS_PAID] == list(range(30, 60))
     assert [x["need"] for x in mod.XNB_PASS_FREE] == [i * 100 for i in range(1, 31)]
     assert mod.XNB_PASS_FREE[29]["kind"] == "Strengthen"
     assert mod.XNB_PASS_FREE[29]["compensation"]["label"] == "源兽碎片×38"
@@ -2357,7 +2377,7 @@ def test_xnb_pass_js_mock_flow():
     raw = {"r": 1, "c": 500, "spp": 0, "ext5925": {"e": [
         {"al2": {"rd": 1, "wk": 2, "lt": 3}}, {"al2": {"rd": 1, "wk": 1, "lt": 2}}, {"al2": {"rd": 0, "wk": 1, "lt": 1}},
     ]}}
-    st = {"raw": raw, "pets": [], "expect": {}}
+    st = {"raw": raw, "pets": [], "expect": {}, "wrongAiFirst": True}
     js = mod.build_activity_js(["xnb-pass"], False, 0, 1000)
     r = _run_xnb_pass_js_with_mock(js, st)
     out = r["out"]; act = out["activities"]["xnb-pass"]
@@ -2381,13 +2401,13 @@ def test_xnb_pass_js_mock_flow():
     assert na == [{"activity": "xnb-pass", "type": "claimable", "count": 5}]
     # 2) --apply 未带 include-paid：只领免费固定材料，付费固定与付费自选保留待办
     raw2 = {"r": 1, "c": 300, "spp": 1, "ext5925": {"e": []}}
-    st2 = {"raw": raw2, "pets": [], "expect": {"fixedBi": [1, 2, 3]}}
+    st2 = {"raw": raw2, "pets": [], "expect": {"fixedBi": [0, 1, 2]}}
     js2 = mod.build_activity_js(["xnb-pass"], True, 0, 1000)
     r2 = _run_xnb_pass_js_with_mock(js2, st2)
     out2 = r2["out"]; act2 = out2["activities"]["xnb-pass"]
     assert out2["ok"] is True and act2["ok"] is True
     writes = [c for c in r2["calls"] if c["cmd"] == "1019_1"]
-    assert [w["payload"]["bi"] for w in writes] == [1, 2, 3]
+    assert [w["payload"]["bi"] for w in writes] == [0, 1, 2]
     assert [w["payload"]["ci"] for w in writes] == sorted(set(w["payload"]["ci"] for w in writes))
     assert act2["final"]["paidFixedClaimable"] and len(act2["final"]["paidFixedClaimable"]) == 2
     assert len(act2["final"]["needsSelect"]) == 1 and act2["final"]["needsSelect"][0]["level"] == 1
@@ -2399,19 +2419,19 @@ def test_xnb_pass_js_mock_flow():
     assert any(a.get("kind") == "birthdayPass" and a.get("count") == 1 for a in s2["needsAction"])
     # 3) --apply + --xnb-pass-include-paid：已购付费通行证时固定材料一起领
     st3 = {"raw": {"r": 1, "c": 300, "spp": 1, "ext5925": {"e": []}}, "pets": [],
-           "expect": {"fixedBi": [1, 2, 3, 32, 33]}}
+           "expect": {"fixedBi": [0, 1, 2, 31, 32]}}
     js3 = mod.build_activity_js(["xnb-pass"], True, 0, 1000, None, None, None, 0, None, None, True)
     r3 = _run_xnb_pass_js_with_mock(js3, st3)
     out3 = r3["out"]; act3 = out3["activities"]["xnb-pass"]
     assert out3["ok"] is True and act3["ok"] is True
-    assert sorted(w["payload"]["bi"] for w in (c for c in r3["calls"] if c["cmd"] == "1019_1")) == [1, 2, 3, 32, 33]
+    assert sorted(w["payload"]["bi"] for w in (c for c in r3["calls"] if c["cmd"] == "1019_1")) == [0, 1, 2, 31, 32]
     assert act3["final"]["paidFixedClaimable"] == [] and act3["final"]["claimable"] == []
     # 4) 免费第 30 档选择源兽神觉提升1阶：自动先领免费固定材料，再写强化并校验阶数 +1
     raw4 = {"r": 1, "c": 3000, "spp": 0, "ext5925": {"e": []}}
-    for i in range(1, 30):
+    for i in range(0, 29):
         raw4["b" + str(i)] = {"oo" + str(i): True}
     st4 = {"raw": raw4, "pets": [{"id": 55, "raceId": 6471, "stageLevel": 1, "maxStageLevel": 5}],
-           "expect": {"select": {"bi": 30, "ch": 0, "pi": 55}}}
+           "expect": {"select": {"bi": 29, "ch": 0, "pi": 55}}}
     sel4 = {"level": 30, "tier": "free", "option": 0, "choice": "指定精灵源兽神觉提升1阶",
             "kind": "Strengthen", "combo": "92", "petId": 55, "raceId": 6471,
             "candidates": mod.XNB_PASS_FREE[29]["candidates"]}
@@ -2421,22 +2441,22 @@ def test_xnb_pass_js_mock_flow():
     assert out4["ok"] is True and act4["ok"] is True and act4["select"]["ok"] is True
     assert act4["select"]["verified"] is True and act4["select"]["before"]["stageLevel"] == 1
     assert act4["select"]["after"]["stageLevel"] == 2
-    sel_calls = [c for c in r4["calls"] if c["cmd"] == "1019_1" and c["payload"]["bi"] == 30]
+    sel_calls = [c for c in r4["calls"] if c["cmd"] == "1019_1" and c["payload"]["bi"] == 29]
     assert len(sel_calls) == 1 and sel_calls[0]["payload"]["ch"] == 0 and sel_calls[0]["payload"]["pi"] == 55
     assert act4["claimable"] == [] and act4["final"]["claimable"] == []
     s4 = mod.summarize(out4); sm4 = s4["activities"]["xnb-pass"]
     assert sm4["select"]["verified"] is True and sm4["select"]["option"] == 0 and sm4["select"]["petId"] == 55
     assert sm4["remaining"] == 0 and not any(a.get("type") == "claimable" for a in s4["needsAction"])
-    # 5) 免费第 30 档选择源兽碎片×38 补偿：不需要 pet，写 bi=30/ch=1
+    # 5) 免费第 30 档选择源兽碎片×38 补偿：不需要 pet，写 bi=29/ch=1
     st5 = {"raw": json.loads(json.dumps(raw4)), "pets": [],
-           "expect": {"select": {"bi": 30, "ch": 1}}}
+           "expect": {"select": {"bi": 29, "ch": 1}}}
     sel5 = {"level": 30, "tier": "free", "option": 1, "choice": "源兽碎片×38",
             "kind": "Strengthen", "combo": "92", "petId": 0, "raceId": 0, "candidates": []}
     js5 = mod.build_activity_js(["xnb-pass"], True, 0, 1000, None, None, None, 0, None, None, False, sel5)
     r5 = _run_xnb_pass_js_with_mock(js5, st5)
     out5 = r5["out"]; act5 = out5["activities"]["xnb-pass"]
     assert out5["ok"] is True and act5["ok"] is True and act5["select"]["verified"] is True
-    sel5_calls = [c for c in r5["calls"] if c["cmd"] == "1019_1" and c["payload"]["bi"] == 30]
+    sel5_calls = [c for c in r5["calls"] if c["cmd"] == "1019_1" and c["payload"]["bi"] == 29]
     assert len(sel5_calls) == 1 and sel5_calls[0]["payload"]["ch"] == 1
     assert "pi" not in sel5_calls[0]["payload"]
     # 6) 免费第 30 档目标源兽已满阶：拒绝写入
@@ -2448,10 +2468,10 @@ def test_xnb_pass_js_mock_flow():
     act6 = r6["out"]["activities"]["xnb-pass"]
     assert r6["out"]["ok"] is False and act6["ok"] is False and act6["select"]["ok"] is False
     assert "满阶" in act6["select"]["error"]
-    assert not any(c["cmd"] == "1019_1" and c["payload"]["bi"] == 30 for c in r6["calls"])
-    # 7) 付费第 1 档 Choice：已购通行证时写 bi=31/ch=0 并回读校验
-    raw7 = {"r": 1, "c": 100, "spp": 1, "ext5925": {"e": []}, "b1": {"oo1": True}}
-    st7 = {"raw": raw7, "pets": [], "expect": {"select": {"bi": 31, "ch": 0}}}
+    assert not any(c["cmd"] == "1019_1" and c["payload"]["bi"] == 29 for c in r6["calls"])
+    # 7) 付费第 1 档 Choice：已购通行证时写 bi=30/ch=0 并回读校验
+    raw7 = {"r": 1, "c": 100, "spp": 1, "ext5925": {"e": []}, "b0": {"oo0": True}}
+    st7 = {"raw": raw7, "pets": [], "expect": {"select": {"bi": 30, "ch": 0}}}
     sel7 = {"level": 1, "tier": "paid", "option": 0, "choice": "源兽51×1",
             "kind": "Choice", "combo": "", "petId": 0, "raceId": 0, "candidates": []}
     js7 = mod.build_activity_js(["xnb-pass"], True, 0, 1000, None, None, None, 0, None, None, False, sel7)
@@ -2459,10 +2479,10 @@ def test_xnb_pass_js_mock_flow():
     out7 = r7["out"]; act7 = out7["activities"]["xnb-pass"]
     assert out7["ok"] is True and act7["ok"] is True and act7["select"]["verified"] is True
     w7 = [c for c in r7["calls"] if c["cmd"] == "1019_1"]
-    assert len(w7) == 1 and w7[0]["payload"]["bi"] == 31 and w7[0]["payload"]["ch"] == 0
+    assert len(w7) == 1 and w7[0]["payload"]["bi"] == 30 and w7[0]["payload"]["ch"] == 0
     assert "pi" not in w7[0]["payload"]
     # 8) 未购买通行证却尝试付费档：拒绝写入
-    st8 = {"raw": {"r": 1, "c": 100, "spp": 0, "ext5925": {"e": []}, "b1": {"oo1": True}},
+    st8 = {"raw": {"r": 1, "c": 100, "spp": 0, "ext5925": {"e": []}, "b0": {"oo0": True}},
            "pets": [], "expect": {}}
     r8 = _run_xnb_pass_js_with_mock(js7, st8)
     act8 = r8["out"]["activities"]["xnb-pass"]
@@ -2517,6 +2537,9 @@ const sock = {
       }
     }
     const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    if (cmd === '1019_0' && state.wrongAiFirst) {
+      setImmediate(() => fns.forEach((fn) => fn({ params: { r: 1, _cmd: cmd, ai: 999999, c: 9999 } })));
+    }
     setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
   },
 };

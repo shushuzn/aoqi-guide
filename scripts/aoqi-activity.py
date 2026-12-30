@@ -32,8 +32,9 @@
   协议 `1008_20260327_aqs_0/1/2`）：单次 `_0` 返回全部 `act<id>` 状态，默认只读解析
   各活动进度奖励与宝箱次数；`--apply` 逐个活动调用 `_1` 领取全部已达进度奖励、
   `_2` 开启已有宝箱并回读校验，不处理排行榜结算奖励（结算后发奖）。
-- 小诺生日会福利中心 TAB7「小诺生日通行证」`xnb-pass`（anniversarypass@20261127，
-  协议 1019_0/1019_1 ai=5924）：默认只读读取进度、3 项任务与 30 档免费/付费奖励；
+- 小诺生日会福利中心 TAB7「小诺生日通行证」`xnb-pass`（anniversarypass@20260410，
+  协议 1019_0/1019_1 ai=5924；奖励 `bi` 按官方 `AnpPrize.serverId` 取 `ACTIVE_DEFINES.idN/idE`，
+  免费第 n 档 `n-1`、付费第 n 档 `29+n`）：默认只读读取进度、3 项任务与 30 档免费/付费奖励；
   `--apply` 只自动领取已达成的免费固定材料奖励，付费档固定奖励需另加
   `--xnb-pass-include-paid` 且账号已购买同心臻礼；第 30 档免费强化（指定精灵源兽神觉
   提升1阶或源兽碎片×38 补偿）与付费任选奖励只标记 needsSelect，必须另走 `kind:select`
@@ -1042,7 +1043,8 @@ def _build_xnb_pass_levels() -> tuple[list[dict], list[dict]]:
     free_levels: list[dict] = []
     for raw in XNB_PASS_FREE_RAW:
         level, kind, params = int(raw[0]), str(raw[1]), str(raw[2])
-        rec: dict = {"level": level, "serverIndex": level, "need": level * 100, "kind": kind}
+        # 官方 AnpPrize.serverId 免费档取 ACTIVE_DEFINES.idN（0..29），即 level - 1。
+        rec: dict = {"level": level, "serverIndex": level - 1, "need": level * 100, "kind": kind}
         if kind == "Strengthen":
             rec.update({
                 "combo": params,
@@ -1057,7 +1059,8 @@ def _build_xnb_pass_levels() -> tuple[list[dict], list[dict]]:
     paid_levels: list[dict] = []
     for raw in XNB_PASS_PAID_RAW:
         level, kind, payload = int(raw[0]), str(raw[1]), raw[2]
-        rec = {"level": level, "serverIndex": 30 + level, "need": level * 100, "kind": kind}
+        # 官方 AnpPrize.serverId 付费档取 ACTIVE_DEFINES.idE（30..59），即 29 + level。
+        rec = {"level": level, "serverIndex": 29 + level, "need": level * 100, "kind": kind}
         if kind == "Material":
             grant = xnb_pass_material_grant(payload)
             rec.update({"params": payload, "grant": grant, "label": grant["label"]})
@@ -1547,6 +1550,7 @@ __WRITE_RESP_CLASSIFIER__
   function xt(cmd, payload) {
     return new Promise((resolve) => {
       const sock = A.SocketClient.instance;
+      const wantAi = (payload && payload.ai != null) ? String(payload.ai) : '';
       let done = false;
       const cleanup = () => {
         try { sock.removeEventListener(cmd, on); } catch (e) {}
@@ -1554,9 +1558,10 @@ __WRITE_RESP_CLASSIFIER__
       };
       const on = (e) => {
         if (done) return;
+        const resp = (e && e.params) ? e.params : (e || {});
+        if (wantAi && resp.ai != null && String(resp.ai) !== wantAi) return;
         done = true;
         cleanup();
-        const resp = (e && e.params) ? e.params : (e || {});
         noteWriteResp(cmd, resp);
         resolve(resp);
       };
