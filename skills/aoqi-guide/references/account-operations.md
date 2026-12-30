@@ -46,6 +46,7 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
 - `evolve` / `challenge`：`entry` 必须是 `["精灵图鉴", "获得方式", "挑战"]`，不找其它活动入口；截图/提示写“请前往活动页领取”而用户未点名具体页面时，先停下询问入口。
 - `nurture`：只做用户点名的养成项；`entry` 不得含年费福利或其它活动。
 - `claim`：`entry` 必须是用户明确点名的具体页面并写入 `user_named_pages`；截图只写“活动页”这种泛称时先停下问具体入口，不得自行找。
+- 笼统「领取奖励 / 检查可领取清单」先做全量只读汇总：`aoqi-activity.py` 默认全活动（含 `reback-memory` 回归豪礼 TAB1 回忆奖励 `1039_5_0/1`、回归签到/收集/每日任务/抽皮肤等）、`aoqi-arena.py --op claim-once`、`aoqi-vipgift.py`、`aoqi-daily.py` 等；列出全部可领固定奖励及已领状态后再执行，禁止只凭最近上下文领一个活动。回归回忆奖励 `reback-memory` 按 `pb` 逐项领取 `1039_5_1 {index, ci}` 并重读 `pb` 确认。
 - `select`：任选/自选奖励必须用该类型，不能用 `nurture` / `claim` 绕过；`entry` 与 `user_named_pages` 必须是用户点名的具体页面，弹窗标题写入 `subpages`。先只查看候选页面，不得点击「选TA」「确定」「确认领取」；核对账号实际养成状态后记录方案：
 
 ```json

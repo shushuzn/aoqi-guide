@@ -21,7 +21,8 @@
 PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `verifiedByReadback`，回读证明进化完成时按成功处理并输出警告，
 `--strict-refresh` 返回退出码 3。
 回归签到输出 `claimableDetails/needsSelect/claimedDetails` 并附 `rewardDesc` 奖励明细，只读预览与写后均用 `go` 生成历史已领明细（摘要缺顶层时回退 `initial.claimedDetails`）；回归每日任务按 10 类输出 `taskProgress`
-（`progress/claimedCount/totalCount/claimableIndexes/nextIndex/nextNeed/nextRemaining/nextRewardDesc/allClaimed`）。
+（`progress/claimedCount/totalCount/claimableIndexes/nextIndex/nextNeed/nextRemaining/nextRewardDesc/allClaimed`）；
+回归回忆奖励 `reback-memory`（回归豪礼 TAB1 回忆奖励，`1039_5_0` 读取 `lv/pb`，`1039_5_1 {index,ci}` 领取固定奖励）默认纳入全活动检查，输出 `claimableDetails/items/claimedDetails`，`--apply` 逐项领取并重读 `pb` 校验已领，回读仍可领即判失败。
 
 ### 排位赛单局
 

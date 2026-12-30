@@ -41,7 +41,7 @@
 
 | 脚本 | 类型 | 用途 | 对应测试 / 入口 |
 | --- | --- | --- | --- |
-| `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；回归签到只读预览与写后摘要均输出 `claimableDetails/rewardDesc/claimedDetails`（历史已领明细取 `go`），回归每日任务按任务类型输出 `taskProgress`（进度/已领档位/可领档位/下一档需求与奖励）；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
+| `scripts/aoqi-activity.py` | 账号工具 | 活动奖励预览/领取：默认只读，固定奖励 `--apply`，自选/兑换须配 `kind:select` 契约，写后刷新拥有缓存，结果 JSON 原子写入；回归签到只读预览与写后摘要均输出 `claimableDetails/rewardDesc/claimedDetails`（历史已领明细取 `go`），回归每日任务按任务类型输出 `taskProgress`（进度/已领档位/可领档位/下一档需求与奖励），回归回忆奖励 `reback-memory`（TAB1 `1039_5_0/1`）默认纳入检查并按 `pb` 逐项领取回读；详见[活动工具补充说明](repo-reference.md#活动工具) | `tests/test_aoqi_activity.py` |
 | `scripts/aoqi-api.py` | 账号工具 | H5 接口统一包装：离线查接口目录、CDP 调用方法/读属性、等待回调；共享 `create_game_context/open_game_page`、`wait_aqlib_ready/launch_game_page`（Cookie/WebGL 预检与就绪超时）；资源加载与 WebGL 失败诊断；无头模式回退系统 Chromium、启用 SwiftShader 并校验 SocketClient 连接 | `tests/test_aoqi_api.py` |
 | `scripts/aoqi-activity-config.py` | 账号工具 | 官方活动 JS 静态配置抓取与回归兑换表核对；支持离线 JS/URL 复算，结果仓库外 | `tests/test_aoqi_activity_config.py` |
 | `scripts/aoqi-eternalbattlefield.py` | 账号工具 | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态、普通关卡挑战、周挑战与进度奖励；`--op info` 计划为只读 allowed 且强制忽略 `--apply`（不需要 `--user-said`）；默认只读预览，`--apply --user-said` 才写并回读校验，`claim-progress` 回包不确定时提示 ebf0 无已领核验字段且禁止自动重试，结果仓库外 | `tests/test_aoqi_eternalbattlefield.py` |

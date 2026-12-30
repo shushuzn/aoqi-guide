@@ -2,7 +2,7 @@
 """奥奇传说 H5 活动奖励只读预览与固定奖励领取接口包装。
 
 默认只做只读查询：接收当前账号的「五日目标 / 关注Bilibili / 回归豪礼签到 /
-回归豪礼收集奖励 / 回归豪礼每日任务与兑换商店（含回归精灵可兑换项） /
+回归豪礼收集奖励 / 回归回忆奖励 / 回归豪礼每日任务与兑换商店（含回归精灵可兑换项） /
 回归豪礼抽皮肤（皮肤任选）/ 年费团队送豪礼 / 年费福利中心抽年费、试炼熔炉、年费预约 /
 2027年费预热副本「禁忌之下，万古缄默」四期宝库」状态，
 列出可领取项并写入仓库外 JSON。
@@ -60,7 +60,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
-SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task", "reback-skin", "qjfk",
+SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-memory", "reback-task", "reback-skin", "qjfk",
              "yp-draw", "yp-forge", "yp-preorder", "yp-preview", "xnb-pass", "star-rank"]
 
 
@@ -618,6 +618,17 @@ REBACK_COLLECT_RULES = {
         {"index": 13, "need": 420, "desc": "拓星精华*50"},
         {"index": 14, "need": 450, "desc": "金币*240000"},
         {"index": 15, "need": 480, "desc": "源兽碎片*200"},
+    ],
+}
+
+# 回归豪礼 TAB1 回忆奖励（1039_5_*）当前账号档位 lv=4 的官方配置。
+REBACK_MEMORY_RULES = {
+    4: [
+        {"index": 0, "rewardDesc": "金币×200000、微灵星元×90000、经验元魂×750"},
+        {"index": 1, "rewardDesc": "金豆×100000、神觉源灵×9000、神觉水晶×400"},
+        {"index": 2, "rewardDesc": "经验×5000000、微灵星元×45000、聚星石×400"},
+        {"index": 3, "rewardDesc": "潜能果×400、元魂觉醒碎片×90、聚星精华×250、拓星精华×50"},
+        {"index": 4, "rewardDesc": "金币×200000、经验元魂×300、聚星精华×250、神觉水晶×150"},
     ],
 }
 
@@ -1537,7 +1548,7 @@ ACTIVITY_JS_TEMPLATE = r"""
                 ambiguousConfirmedWrite: 0, ambiguousPendingWrite: 0,
                 warnings: [], activities: {}, errors: [] };
   const WRITE_CMDS = new Set([
-    '1008_20211105_fdt_1', '1019_1', '1039_0_1', '1039_2_1', '1039_1_1',
+    '1008_20211105_fdt_1', '1019_1', '1039_0_1', '1039_2_1', '1039_5_1', '1039_1_1',
     '1039_1_2', '1039_1_3', '1039_3_1', '1022_1',
     '1008_20260327_aqs_1', '1008_20260327_aqs_2'
   ]);
@@ -1907,6 +1918,67 @@ __WRITE_RESP_CLASSIFIER__
     }
     if (act.failed) out.errors.push('reback-collect: ' + JSON.stringify(act.failed));
     out.activities['reback-collect'] = act;
+  }
+
+  // ---------- 回归豪礼 TAB1 回忆奖励（1039_5_0/1） ----------
+  async function rMemoryRead() {
+    const raw = await xt('1039_5_0', null);
+    if (!respOk(raw)) throw new Error('回归回忆奖励 getInfo 失败: ' + respErr(raw));
+    const lv = Number(raw.lv || 0);
+    const pb = Array.isArray(raw.pb) ? raw.pb.map(Boolean) : [];
+    const rules = cfg.rebackMemoryRules[String(lv)];
+    if (!rules) throw new Error('不支持的回归回忆奖励档位 lv=' + lv);
+    const claimable = [];
+    for (const r of rules) {
+      if (!pb[r.index]) claimable.push(r.index);
+    }
+    const detail = (r) => ({ index: r.index, rewardDesc: r.rewardDesc });
+    return { raw: raw, lv: lv, pb: pb, claimable: claimable, rules: rules,
+      claimedDetails: rules.filter((r) => pb[r.index]).map(detail),
+      items: rules.filter((r) => claimable.indexOf(r.index) >= 0).map(detail) };
+  }
+  async function runRebackMemory() {
+    const act = { activity: 'reback-memory', ok: false, initial: null, claimable: [], claimed: [],
+      items: [], claimedDetails: [], failed: null, final: null };
+    try {
+      const st0 = await rMemoryRead();
+      act.initial = { lv: st0.lv, claimedIndices: st0.rules.filter((r) => st0.pb[r.index]).map((r) => r.index),
+        claimableCount: st0.claimable.length, claimableIndices: st0.claimable,
+        claimedDetails: st0.claimedDetails };
+      act.claimable = st0.claimable;
+      act.items = st0.items;
+      act.claimedDetails = st0.claimedDetails;
+      const done = new Set();
+      if (APPLY) {
+        for (const idx of st0.claimable) {
+          const payload = { index: idx, ci: freshCi() };
+          const resp = await xt('1039_5_1', payload);
+          act.claims = act.claims || [];
+          act.claims.push({ index: idx, ok: respOk(resp), resp: resp });
+          if (!respOk(resp)) {
+            act.failed = { index: idx, error: respErr(resp), resp: resp };
+            break;
+          }
+          done.add(idx);
+          if (throttleMs > 0) await sleep(throttleMs);
+        }
+        const st1 = await rMemoryRead();
+        act.final = { lv: st1.lv, claimedIndices: st1.rules.filter((r) => st1.pb[r.index]).map((r) => r.index),
+          claimableCount: st1.claimable.length, claimableIndices: st1.claimable,
+          claimedDetails: st1.claimedDetails };
+        if (!act.failed) {
+          const left = st1.claimable.filter((i) => done.has(i));
+          if (left.length) act.failed = { index: left[0], error: '未在重读状态中变为已领: ' + left.join(',') };
+        }
+        act.claimed = Array.from(done).filter((i) => st1.pb[i]);
+        act.claimedDetails = st1.claimedDetails;
+      }
+      act.ok = !act.failed;
+    } catch (e) {
+      act.failed = { error: (e && e.message) || String(e) };
+    }
+    if (act.failed) out.errors.push('reback-memory: ' + JSON.stringify(act.failed));
+    out.activities['reback-memory'] = act;
   }
 
   // ---------- 回归豪礼 TAB3 抽皮肤（1039_1_0/1/2/3） ----------
@@ -3957,6 +4029,7 @@ __WRITE_RESP_CLASSIFIER__
     if (cfg.activities.indexOf('bilibili') >= 0) await runBilibili();
     if (cfg.activities.indexOf('reback-login') >= 0) await runRebackLogin();
     if (cfg.activities.indexOf('reback-collect') >= 0) await runRebackCollect();
+    if (cfg.activities.indexOf('reback-memory') >= 0) await runRebackMemory();
     if (cfg.activities.indexOf('reback-task') >= 0) await runRebackTask();
     if (cfg.activities.indexOf('reback-skin') >= 0) await runRebackSkin();
     if (cfg.activities.indexOf('qjfk') >= 0) await runQjfk();
@@ -4037,6 +4110,7 @@ def build_activity_js(activities: list[str], apply: bool, throttle_ms: int, wait
         "biliPrizes": BILI_PRIZES,
         "rebackLoginRules": REBACK_LOGIN_RULES,
         "rebackCollectRules": {str(k): v for k, v in REBACK_COLLECT_RULES.items()},
+        "rebackMemoryRules": {str(k): v for k, v in REBACK_MEMORY_RULES.items()},
         "rebackTaskRules": {"4": REBACK_TASK_RULES_LV4},
         "rebackExchangeShopId": REBACK_EXCHANGE_SHOP_ID,
         "rebackExchangePets": REBACK_EXCHANGE_PETS_LV4,
@@ -4318,6 +4392,16 @@ def summarize(val: dict) -> dict:
             item["claimed"] = len(act.get("claimed") or [])
             item["items"] = [x.get("desc") for x in (act.get("items") or [])]
             item["remaining"] = (act.get("final") or {}).get("claimableCount", item["claimable"])
+        elif name == "reback-memory":
+            ini = act.get("initial") or {}
+            item["lv"] = ini.get("lv")
+            item["claimable"] = len(act.get("claimable") or [])
+            item["claimableDetails"] = act.get("items") or []
+            item["items"] = [x.get("rewardDesc") for x in (act.get("items") or []) if isinstance(x, dict)]
+            item["claimed"] = len(act.get("claimed") or [])
+            item["claimedDetails"] = act.get("claimedDetails") or ini.get("claimedDetails") or []
+            item["remaining"] = ((act.get("final") or {}).get("claimableCount", item["claimable"])
+                                 if act.get("final") else item["claimable"])
         elif name == "reback-skin":
             ini = act.get("initial") or {}
             item["lv"] = ini.get("lv")
@@ -4575,6 +4659,13 @@ def summarize(val: dict) -> dict:
                     "activity": name, "type": "needsSelect", "kind": "exchangeGood",
                     "count": len(goods), "items": good_names,
                 })
+            continue
+        if name == "reback-memory":
+            if isinstance(item.get("remaining"), int) and item["remaining"] > 0:
+                names = [x.get("rewardDesc") for x in (item.get("claimableDetails") or [])
+                         if isinstance(x, dict) and x.get("rewardDesc")]
+                needs_action.append({"activity": name, "type": "claimable",
+                                     "count": item["remaining"], "items": names})
             continue
         if name == "reback-task":
             pets = item.get("exchangeablePets") or []

@@ -42,6 +42,11 @@ def test_rules_sanity():
     assert collect[9]["need"] == 300 and collect[14]["need"] == 450 and collect[15]["need"] == 480
     assert "reback-task" in mod.SUPPORTED
     assert "reback-skin" in mod.SUPPORTED
+    assert "reback-memory" in mod.SUPPORTED
+    mem = mod.REBACK_MEMORY_RULES[4]
+    assert [r["index"] for r in mem] == [0, 1, 2, 3, 4]
+    assert mem[0]["rewardDesc"] == "金币×200000、微灵星元×90000、经验元魂×750"
+    assert mem[3]["rewardDesc"] == "潜能果×400、元魂觉醒碎片×90、聚星精华×250、拓星精华×50"
     tasks = mod.REBACK_TASK_RULES_LV4
     assert len(tasks) == 164
     assert [(t["type"], t["index"], t["need"], t["desc"]) for t in tasks if t["type"] == 0][:2] == [
@@ -125,14 +130,16 @@ def test_rules_sanity():
 
 def test_build_js_switches():
     mod = load_mod()
-    preview = mod.build_activity_js(["fiveday", "bilibili", "reback-login", "reback-collect", "reback-task"], False, 1050, 8000)
+    preview = mod.build_activity_js(["fiveday", "bilibili", "reback-login", "reback-collect", "reback-memory", "reback-task"], False, 1050, 8000)
     assert '"apply":false' in preview or '"apply": false' in preview
     for cmd in (
         "1008_20211105_fdt_0", "1008_20211105_fdt_1", "1019_0", "1019_1",
         "1039_0_0", "1039_0_1", "1039_2_0", "1039_2_1",
+        "1039_5_0", "1039_5_1",
         "1039_3_0", "1039_3_1", "1008_20260313_es_2",
     ):
         assert cmd in preview
+    assert "runRebackMemory" in preview and "rebackMemoryRules" in preview
     assert "runRebackTask" in preview and "rebackExchangePets" in preview
     assert "exchangeablePets" in preview and "rExchangeRead" in preview
     assert "rebackExchangeGoods" in preview and "exchangeableGoods" in preview
@@ -818,6 +825,101 @@ global.window = { AQLib: {
     print("  ok  回归签到 apply 后 final 带 claimedDetails")
 
 
+def test_reback_memory_js_mock_flow():
+    mod = load_mod()
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const sc = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const listeners = {};
+const calls = [];
+let ci = 100;
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    calls.push({ cmd, payload });
+    let resp = { r: 1 };
+    if (cmd === '1039_5_0') resp = { r: 1, lv: 4, pb: sc.pb.slice() };
+    else if (cmd === '1039_5_1') {
+      if (sc.failCmd === cmd) resp = { r: -1 };
+      else if (!sc.ignoreWrites) sc.pb[Number(payload.index)] = true;
+    }
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => ++ci },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: () => null },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out, calls, pb: sc.pb }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        node_path = os.path.join(td, "mock.js")
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        js_preview = mod.build_activity_js(["reback-memory"], False, 0, 8000)
+        js_apply = mod.build_activity_js(["reback-memory"], True, 0, 8000)
+
+        def run(js_text, state):
+            js_path = os.path.join(td, "run.js")
+            state_path = os.path.join(td, "state.json")
+            with open(js_path, "w", encoding="utf-8") as f:
+                f.write(js_text)
+            with open(state_path, "w", encoding="utf-8") as f:
+                json.dump(state, f)
+            proc = subprocess.run(["node", node_path, js_path, state_path],
+                                  capture_output=True, text=True, timeout=20)
+            if proc.returncode != 0:
+                raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+            return json.loads(proc.stdout.strip())
+
+        # 预览：只读 1039_5_0，列出未领回忆奖励及已领历史
+        preview = run(js_preview, {"pb": [True, False, False, True, False]})
+        act = preview["out"]["activities"]["reback-memory"]
+        assert act["ok"] is True and act["claimable"] == [1, 2, 4]
+        assert act["items"] == [
+            {"index": 1, "rewardDesc": "金豆×100000、神觉源灵×9000、神觉水晶×400"},
+            {"index": 2, "rewardDesc": "经验×5000000、微灵星元×45000、聚星石×400"},
+            {"index": 4, "rewardDesc": "金币×200000、经验元魂×300、聚星精华×250、神觉水晶×150"},
+        ]
+        assert [d["index"] for d in act["claimedDetails"]] == [0, 3]
+        assert [c["cmd"] for c in preview["calls"]] == ["1039_5_0"]
+
+        # 领取：逐个发送 1039_5_1 {index, ci}，写后重读 pb 全真
+        applied = run(js_apply, {"pb": [True, False, False, True, False]})
+        act2 = applied["out"]["activities"]["reback-memory"]
+        writes = [c for c in applied["calls"] if c["cmd"] == "1039_5_1"]
+        assert [w["payload"]["index"] for w in writes] == [1, 2, 4]
+        assert all(isinstance(w["payload"]["ci"], int) for w in writes)
+        assert act2["ok"] is True and act2["claimed"] == [1, 2, 4]
+        assert act2["final"]["claimedIndices"] == [0, 1, 2, 3, 4]
+        assert act2["final"]["claimableCount"] == 0
+        assert len(act2["claimedDetails"]) == 5
+        assert applied["pb"] == [True, True, True, True, True]
+
+        # 写失败：停止后续领取，ok=false，保留 failed
+        failed = run(js_apply, {"pb": [False, False, False, True, False], "failCmd": "1039_5_1"})
+        act3 = failed["out"]["activities"]["reback-memory"]
+        assert act3["ok"] is False and act3["failed"]["index"] == 0
+        assert [c["cmd"] for c in failed["calls"]].count("1039_5_1") == 1
+        assert failed["out"]["writeAttempted"] == 1 and failed["out"]["writeOk"] == 0
+
+        # 写成功但回读未更新：回读校验失败
+        drift = run(js_apply, {"pb": [False, True, True, True, True], "ignoreWrites": True})
+        act4 = drift["out"]["activities"]["reback-memory"]
+        assert act4["ok"] is False and "未在重读状态中变为已领" in act4["failed"]["error"]
+        s = mod.summarize(drift["out"])["activities"]["reback-memory"]
+        assert s["ok"] is False and s["failed"]["index"] == 0
+    print("  ok  回归回忆奖励（TAB1 1039_5）预览/领取/回读失败 Node mock 流程")
+
+
 def test_summarize():
     mod = load_mod()
     preview = mod.summarize({
@@ -838,6 +940,13 @@ def test_summarize():
             "reback-collect": {
                 "ok": True, "claimable": [9, 14], "items": [{"desc": "源兽碎片*200"}, {"desc": "金币*240000"}],
                 "initial": {"totalScore": 470}, "claimed": [], "final": None,
+            },
+            "reback-memory": {
+                "ok": True, "claimable": [1, 4],
+                "items": [{"index": 1, "rewardDesc": "金豆×100000、神觉源灵×9000、神觉水晶×400"},
+                          {"index": 4, "rewardDesc": "金币×200000、经验元魂×300、聚星精华×250、神觉水晶×150"}],
+                "claimedDetails": [{"index": 0, "rewardDesc": "金币×200000、微灵星元×90000、经验元魂×750"}],
+                "initial": {"lv": 4}, "claimed": [], "final": None,
             },
             "reback-task": {
                 "ok": True, "claimable": [], "claimableTasks": [], "claimed": [],
@@ -937,6 +1046,12 @@ def test_summarize():
     assert preview["activities"]["reback-task"]["exchangeRewardSummary"]["unknown"]
     assert any(a["activity"] == "fiveday" and a["type"] == "claimable" and a["count"] == 2 for a in preview["needsAction"])
     assert preview["activities"]["reback-collect"]["remaining"] == 2
+    assert preview["activities"]["reback-memory"]["lv"] == 4
+    assert preview["activities"]["reback-memory"]["claimable"] == 2
+    assert preview["activities"]["reback-memory"]["remaining"] == 2
+    assert preview["activities"]["reback-memory"]["items"][0] == "金豆×100000、神觉源灵×9000、神觉水晶×400"
+    assert any(a["activity"] == "reback-memory" and a["type"] == "claimable" and a["count"] == 2
+               for a in preview["needsAction"])
     applied = mod.summarize({
         "ok": False,
         "applied": True,
@@ -2786,6 +2901,7 @@ def main():
     test_annotate_reback_exchange()
     test_reback_task_progress_and_login_details_js()
     test_reback_exchange_js_passthrough_js()
+    test_reback_memory_js_mock_flow()
     test_summarize()
     test_reback_skin_js_mock_flow()
     test_reback_skin_progress_choice_js_mock_flow()
