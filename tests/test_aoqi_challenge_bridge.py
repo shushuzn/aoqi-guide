@@ -75,6 +75,9 @@ def test_confirmed_plan_and_action_preview():
     assert all("--apply" not in (a.get("command") or "") for a in plan["recommendedActions"])
     assert plan["recommendedActions"][0]["challengeGoal"] is True
     assert plan["recommendedActions"][0]["challengeRelevance"] == "lineup_bottleneck"
+    assert isinstance(plan["recommendedActions"][0].get("resourceWeight"), (int, float))
+    assert all(isinstance(a.get("resourceWeight"), (int, float))
+               for b in plan["bottlenecks"] for a in b.get("topActions") or [])
     assert "只读" in plan["notes"][0]
     print("  ok  桥接：confirmed 仅提示可进入挑战，培养动作保持只读预览")
 

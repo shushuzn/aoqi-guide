@@ -115,6 +115,27 @@ def test_all_weighted_subsystem_components_and_invariants(mod):
     print("  ok  加权子系统缺口覆盖全部资源并满足比例×权重汇总不变量")
 
 
+def test_multislot_subsystem_ratios_are_slot_averaged(mod):
+    p = pet(45, "[灵初]多槽均值", 4000, breakdown(), unlit=0)
+    p["sourceBeast"]["slots"] = [
+        {"starLevel": 7, "maxStarLevel": 8, "stageLevel": 6, "maxStageLevel": 7},
+        {"starLevel": 7, "maxStarLevel": 8, "stageLevel": 4, "maxStageLevel": 7},
+    ]
+    p["yuanhun"] = {"slotLength": 2, "slots": [
+        {"jobId": 1, "jobLevel": 4, "jobMaxLevel": 5,
+         "exclusiveId": 10, "isActivateExclusive": True},
+        {"jobId": 2, "jobLevel": 3, "jobMaxLevel": 5,
+         "exclusiveId": 10, "isActivateExclusive": True},
+    ]}
+    rec = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})["allRecords"][0]
+    ratios = rec["details"]["subsystemGapRatios"]
+    weighted = rec["details"]["subsystemGapWeighted"]
+    assert rec["details"]["sourceStageGap"] == 4
+    assert ratios["sourceStage"] == 0.2857 and weighted["sourceStage"] == 0.8571
+    assert ratios["yuanhunJob"] == 0.3 and weighted["yuanhunJob"] == 0.3
+    print("  ok  多槽源兽/元魂等级按槽位比例平均，不再随槽数放大")
+
+
 def test_weighted_subsystem_gap_sort_precedes_raw_power_gap(mod):
     talent_gap = pet(41, "天赋缺口", 4000, breakdown(gift=(0, 100)), unlit=0)
     source_gap = pet(42, "源兽阶数缺口", 4000, breakdown(), unlit=0)
@@ -339,7 +360,9 @@ def test_priority_actions_cover_all_ops_and_multi_slot_targets(mod):
     p = pet(60, "[灵初]全动作", 4000, breakdown(gift=(99, 100), stargod=(980, 1000)),
             unlit=2, stage=(6, 7))
     p["powerBreakdown"].update({"maxProficientPower": 100, "maxEquipmentPower": 100})
-    p["astrolabe"]["canBreakthrough"] = True
+    p["astrolabe"].update({
+        "canBreakthrough": True, "maxTwinkleCounts": 1, "twinkledCount": 0,
+        "senior": [{"chainIndex": 1, "isLighted": True, "isTwinkled": False}]})
     p["sourceBeast"]["slots"][0].update({"starLevel": 1, "maxStarLevel": 8})
     p["jobs"] = [1]
     p["stargod"] = {"maxLevel": 8, "slots": [
@@ -372,14 +395,37 @@ def test_priority_actions_cover_all_ops_and_multi_slot_targets(mod):
                        "stargodCatalog": catalog})["allRecords"][0]
     ops = {a["op"] for a in rec["nextActions"]}
     assert {"talent", "stargod", "starwheel", "starwheel-breakthrough",
-            "source", "badge", "proficient", "equipment"} <= ops
+            "starwheel-twinkle", "source", "badge", "proficient", "equipment"} <= ops
     assert all(isinstance(a.get("priorityScore"), (int, float)) for a in rec["nextActions"])
     assert all(isinstance(a.get("resourceWeight"), (int, float)) for a in rec["nextActions"])
     assert all(a.get("feasible") is True for a in rec["nextActions"])
-    by_op = {a["op"]: a["resourceWeight"] for a in rec["nextActions"]}
-    assert by_op["talent"] == mod.RESOURCE_WEIGHTS["talent"]
-    assert by_op["equipment"] == mod.RESOURCE_WEIGHTS["equipment"]
-    assert by_op["proficient"] == mod.RESOURCE_WEIGHTS["proficient"]
+    expected_weights = {
+        "levelup": mod.RESOURCE_WEIGHTS["levelup"],
+        "talent": mod.RESOURCE_WEIGHTS["talent"],
+        "stargod": mod.RESOURCE_WEIGHTS["stargod"],
+        "starwheel": mod.RESOURCE_WEIGHTS["starwheel"],
+        "starwheel-breakthrough": mod.RESOURCE_WEIGHTS["starwheel"],
+        "starwheel-twinkle": mod.RESOURCE_WEIGHTS["starwheel"],
+        "badge": mod.RESOURCE_WEIGHTS["yuanhun"],
+        "proficient": mod.RESOURCE_WEIGHTS["proficient"],
+        "equipment": mod.RESOURCE_WEIGHTS["equipment"],
+    }
+    for action in rec["nextActions"]:
+        if action["op"] == "source":
+            expected = (mod.RESOURCE_WEIGHTS["sourceStage"]
+                        if "stage" in (action.get("args") or [])
+                        else mod.RESOURCE_WEIGHTS["sourceStar"])
+        else:
+            expected = expected_weights[action["op"]]
+        assert action["resourceWeight"] == expected
+    assert set(mod.ACTION_RESOURCE_KEYS.values()) <= set(mod.RESOURCE_WEIGHTS)
+    assert mod._action_resource_weight(
+        {"op": "source", "args": ["--source-part", "stage"]}) == mod.RESOURCE_WEIGHTS["sourceStage"]
+    try:
+        mod._action_resource_weight({"op": "unknown-op"})
+        raise AssertionError("未登记动作应直接报错")
+    except ValueError:
+        pass
     scores = [a["priorityScore"] for a in rec["priorityActions"]]
     assert scores == sorted(scores, reverse=True)
     # 两个空星神槽与两个空装备槽都给出配对目标，不再只在唯一候选时预览
@@ -581,6 +627,7 @@ def main():
     mod = load_mod()
     test_analyze_features_and_frontier(mod)
     test_all_weighted_subsystem_components_and_invariants(mod)
+    test_multislot_subsystem_ratios_are_slot_averaged(mod)
     test_weighted_subsystem_gap_sort_precedes_raw_power_gap(mod)
     test_action_commands_are_preview_only(mod)
     test_source_star_gap_and_breakthrough_actions(mod)

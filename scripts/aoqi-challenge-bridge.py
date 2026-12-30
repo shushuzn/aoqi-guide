@@ -326,6 +326,7 @@ def _action_public(action: dict, pet: dict, severity: int, relevance: str) -> di
         "costUnit": action.get("costUnit"),
         "efficiency": action.get("efficiency"),
         "priorityScore": action.get("priorityScore"),
+        "resourceWeight": action.get("resourceWeight"),
         "feasible": action.get("feasible", True),
         "challengeGoal": True,
         "challengeRelevance": relevance,
@@ -505,6 +506,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
                 acts.append({
                     "op": act.get("op"), "command": act.get("command"),
                     "reason": act.get("reason"), "priorityScore": act.get("priorityScore"),
+                    "resourceWeight": act.get("resourceWeight"),
                     "expectedPowerGain": act.get("expectedPowerGain"),
                     "estimatedCost": act.get("estimatedCost"), "costUnit": act.get("costUnit"),
                 })

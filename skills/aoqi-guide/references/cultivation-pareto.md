@@ -14,7 +14,7 @@
   python3 scripts/aoqi-cultivate-pareto.py --state ../aoqi-cultivation-state.json \
       --out ../aoqi-cultivate-pareto.json
   ```
-- 目标向量最大化当前战力、归一化加权子系统覆盖缺口、`powerBreakdown` 可达子系统剩余战力缺口总和三目标共同判定帕累托支配，前沿内按 `current_power`、`subsystem_gap`、`power_gap` 字典序排序（加权覆盖缺口先于原始战力缺口）。加权覆盖缺口覆盖等级、天赋、星神、星轮（未点亮星迹、可突破未突破、未闪耀）、源兽神觉星级/阶数、元魂等级与未觉醒专属、专精、装备；培养资源权重 `RESOURCE_WEIGHTS`：源兽升阶 3.0、源兽升星 2.0、星神 1.5、星轮 1.2、元魂 1.0、装备 1.0、专精 0.8、天赋 0.5、等级 0.3，子系统映射见 `SUBSYSTEM_WEIGHTS`。`power_gap` 星神项按已解锁且品质 >= 5 的槽位品质/等级战力表计算，锁定槽位与紫色及以下槽位不计入，天赋已极品/完美匹配时缺口置零，空装备系统不计缺口；原始缺口保留在
+- 目标向量最大化当前战力、归一化加权子系统覆盖缺口、`powerBreakdown` 可达子系统剩余战力缺口总和三目标共同判定帕累托支配，前沿内按 `current_power`、`subsystem_gap`、`power_gap` 字典序排序（加权覆盖缺口先于原始战力缺口）。加权覆盖缺口覆盖等级、天赋、星神、星轮（未点亮星迹、可突破未突破、未闪耀）、源兽神觉星级/阶数、元魂等级与未觉醒专属、专精、装备；多槽子系统的槽位比例按有效槽位求平均（不再随槽数放大）；培养资源权重 `RESOURCE_WEIGHTS`：源兽升阶 3.0、源兽升星 2.0、星神 1.5、星轮 1.2、元魂 1.0、装备 1.0、专精 0.8、天赋 0.5、等级 0.3，子系统映射见 `SUBSYSTEM_WEIGHTS`，动作到资源键的映射见 `ACTION_RESOURCE_KEYS`（未登记动作直接报错）。`power_gap` 星神项按已解锁且品质 >= 5 的槽位品质/等级战力表计算，锁定槽位与紫色及以下槽位不计入，天赋已极品/完美匹配时缺口置零，空装备系统不计缺口；原始缺口保留在
   `details.powerGapsRaw`，未加权比例、加权结果与完整权重分别写入 `details.subsystemGapRatios`、`details.subsystemGapWeighted`、`details.resourceWeights`。先求帕累托前沿，再按当前战力、加权覆盖缺口、原始战力缺口字典序推荐。
 - 按精灵名 `[时代]` 前缀识别时代，输出各时代统计 `eraSummary`（`eligibleCount / excludedCount / excludedByReason`）与同名跨时代选择 `crossEraSameBase`。默认 `--era-priority latest` 按官方进化链过滤：读取
   `docs/data/pet-evo-config.json` 的 `requiredRaces` 并结合 `spirits-h5.json` 的 `evoPath` 建关系，已拥有进化后代则排除前位（`evolutionPredecessor`）；没有灵初版本的精灵保留最高已有时代形态，不同并行分支都保留；同 `raceId`
@@ -30,7 +30,7 @@
   `stargodEquipTarget`）。源兽候选过滤 `equipmentType` 非 0 或零库存，多空装备槽与多兼容源兽按最高星级贪心配对写入 `details.equipmentEquipTargets` 并生成逐槽 equip 预览（单目标兼容 `equipmentEquipTarget`）；星神空槽按 `defineId=0` 且非万变、槽位已开启（`level>0`，兼容旧状态 `state=1`）识别并生成装备配对。`nextActions`
   覆盖等级/天赋/多星神槽/星轮点亮与突破与闪耀/源兽升星升阶/元魂升级觉醒/专精/装备空槽与已装备槽，均带 `priorityScore` 与 `resourceWeight`，动作分数按 `RESOURCE_WEIGHTS` 对应权重缩放；输出只读预览命令，不自动加 `--apply`。
 - 用户明确要求“自动培养直到材料耗尽或培养完毕”后，才运行 `scripts/aoqi-cultivate-pareto-auto.py --apply`，按前沿顺序逐项调用既有培养接口，涵盖等级、星神槽、星轮点亮/闪耀/突破、源兽升星升阶、元魂升级/觉醒、专精选择/升级、装备升星/突破。星轮突破按快照/动作尝试：快照
-  `canBreakthrough=true` 且未突破时，无未点亮星迹（或快照缺 `slotCount/lightedCount`）仍尝试，已有未点亮星迹时预检跳过；元魂槽按 `slotLength` 遍历并跳过满级/无专属槽；源兽先尝试一次 `max` 升满，材料不足回退 `step`，同一精灵的升星与升阶按加权 `priorityScore` 从高到低执行；星轮闪耀达到 `maxTwinkleCounts`
+  `canBreakthrough=true` 且未突破时，无未点亮星迹（或快照缺 `slotCount/lightedCount`）仍尝试，已有未点亮星迹时预检跳过；元魂槽按 `slotLength` 遍历并跳过满级/无专属槽（有显式元魂动作时按加权 `priorityScore` 排序觉醒/升级与槽位）；源兽先尝试一次 `max` 升满，材料不足回退 `step`，同一精灵的升星与升阶按加权 `priorityScore` 从高到低执行；已装备槽位按加权 `priorityScore` 排序；星轮闪耀达到 `maxTwinkleCounts`
   时跳过实时读取。
 - 金币天赋为随机重随，可能降低当前天赋战力并持续消耗金币：默认目标 900（`--talent-target` 可覆盖），排在确定性培养项之后；扫描完美/匹配标志为真跳过，每次重随未严格提升（回退或持平）立即停止并写跨轮阻断缓存，达到目标后立即停止；单项被条件/材料阻断即停该项并继续下一项。多精灵前沿按可行动精灵保底 1 个动作、
   剩余预算按可行动动作数与最高 `priorityScore` 加权分配 `--max-actions`，结果写 `petActionCaps`，支持 `--pet-action-cap` 覆盖；显式 `--pet-ids` 不启用自动分配。

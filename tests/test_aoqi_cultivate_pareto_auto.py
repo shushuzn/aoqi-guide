@@ -214,6 +214,36 @@ class EquipCandidateCult:
                 "after": {"battlePower": 2300}}
 
 
+class WeightedEquipPareto:
+    def analyze(self, state):
+        return {"frontier": [{
+            "petId": 9,
+            "priorityActions": [
+                {"op": "equipment", "slot": 1,
+                 "args": ["--slot", "1", "--equipment-action", "levelup"],
+                 "priorityScore": 20.0},
+                {"op": "equipment", "slot": 0,
+                 "args": ["--slot", "0", "--equipment-action", "levelup"],
+                 "priorityScore": 50.0},
+            ],
+            "nextActions": [{"op": "equipment"}],
+        }]}
+
+
+def test_auto_equipment_active_slots_follow_weighted_priority():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_equip_order", "aoqi-cultivate-pareto-auto.py")
+    cult = EquipCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "equipment": {"slots": [
+        {"slotState": 1, "equipment": {"id": 5, "level": 1}},
+        {"slotState": 1, "equipment": {"id": 6, "level": 1}},
+    ]}}]}
+    mod.run_auto(object(), cult, WeightedEquipPareto(), state, apply=True,
+                 settle_seconds=0, max_actions=10)
+    levelups = [c for c in cult.calls if c[0] == "levelup"]
+    assert levelups and levelups[0][2] == 0
+    print("  ok  装备已装备槽位执行顺序按加权 priorityScore 排序")
+
+
 def test_auto_equips_unique_equipment_candidate_in_empty_slot():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_equip_fill", "aoqi-cultivate-pareto-auto.py")
     cult = EquipCandidateCult()
@@ -1150,6 +1180,36 @@ def test_auto_traverses_badge_slots_from_snapshot():
     print("  ok  元魂槽按快照 slotLength 遍历而非硬编码两槽")
 
 
+class WeightedBadgePareto:
+    def analyze(self, state):
+        return {"frontier": [{
+            "petId": 9,
+            "priorityActions": [
+                {"op": "badge", "args": ["--slot", "1", "--badge-action", "upgrade"],
+                 "priorityScore": 28.5714},
+                {"op": "badge", "args": ["--slot", "1", "--badge-action", "activate"],
+                 "priorityScore": 50.0},
+                {"op": "badge", "args": ["--slot", "0", "--badge-action", "upgrade"],
+                 "priorityScore": 20.0},
+            ],
+            "nextActions": [{"op": "badge"}],
+        }]}
+
+
+def test_auto_badge_actions_follow_weighted_priority():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_badge_order", "aoqi-cultivate-pareto-auto.py")
+    cult = BadgeCult()
+    state = target_state(900)
+    state["pets"][0]["yuanhun"] = {"slotLength": 2, "slots": [
+        {"jobId": 1, "jobLevel": 1, "jobMaxLevel": 5},
+        {"jobId": 2, "jobLevel": 1, "jobMaxLevel": 5},
+    ]}
+    mod.run_auto(object(), cult, WeightedBadgePareto(), state, apply=True,
+                 settle_seconds=0, max_actions=10)
+    assert cult.calls[:3] == [(1, "activate"), (1, "upgrade"), (0, "upgrade")]
+    print("  ok  元魂觉醒/升级与多槽执行顺序按加权 priorityScore 排序")
+
+
 def test_auto_skips_known_max_or_no_exclusive_badge_slots():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_badge_skip", "aoqi-cultivate-pareto-auto.py")
     cult = BadgeCult()
@@ -1625,6 +1685,7 @@ def main():
     test_auto_twinkle_fills_new_senior_chain_and_keeps_existing()
     test_auto_proficient_selects_recommended_then_upgrades()
     test_auto_equipment_levelup_and_breakthrough_on_active_slots()
+    test_auto_equipment_active_slots_follow_weighted_priority()
     test_auto_equips_unique_equipment_candidate_in_empty_slot()
     test_auto_twinkle_uses_snapshot_senior_without_live_read()
     test_auto_equips_stargod_from_snapshot_target()
@@ -1657,6 +1718,7 @@ def main():
     test_auto_source_part_order_follows_weighted_priority_score()
     test_auto_cultivates_starwheel_breakthrough_without_unlit_action()
     test_auto_traverses_badge_slots_from_snapshot()
+    test_auto_badge_actions_follow_weighted_priority()
     test_auto_skips_known_max_or_no_exclusive_badge_slots()
     test_auto_skips_twinkle_probe_when_maxed()
     test_auto_stargod_balance_delta_stops_repeat_attempts_in_same_round()

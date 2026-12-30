@@ -753,6 +753,59 @@ def _source_parts_in_priority_order(rec: dict) -> list[str]:
     return parts
 
 
+def _arg_value(action: dict, flag: str):
+    args = action.get("args") or []
+    if isinstance(args, list) and flag in args:
+        idx = args.index(flag)
+        if idx + 1 < len(args):
+            return args[idx + 1]
+    return None
+
+
+def _badge_actions_in_priority_order(rec: dict) -> list[tuple[int, str]]:
+    """按加权 priorityScore 排序元魂 (slot, upgrade|activate) 动作；无显式动作时返回空列表走兼容遍历。"""
+    actions = rec.get("priorityActions") or rec.get("nextActions") or []
+    ordered = sorted(
+        ((idx, a) for idx, a in enumerate(actions)
+         if isinstance(a, dict) and a.get("op") == "badge"),
+        key=lambda pair: (-_action_priority_score(pair[1]), pair[0]))
+    out: list[tuple[int, str]] = []
+    seen: set[tuple[int, str]] = set()
+    for _, action in ordered:
+        slot_raw = _arg_value(action, "--slot")
+        badge_action = _arg_value(action, "--badge-action")
+        try:
+            slot = int(slot_raw)
+        except (TypeError, ValueError):
+            continue
+        if badge_action not in ("upgrade", "activate") or (slot, badge_action) in seen:
+            continue
+        seen.add((slot, badge_action))
+        out.append((slot, badge_action))
+    return out
+
+
+def _slot_action_scores(rec: dict, op: str, action_filter: str | None = None) -> dict[int, float]:
+    out: dict[int, float] = {}
+    for action in rec.get("priorityActions") or rec.get("nextActions") or []:
+        if not isinstance(action, dict) or action.get("op") != op:
+            continue
+        args = action.get("args") or []
+        if action_filter is not None and (not isinstance(args, list) or action_filter not in args):
+            continue
+        slot_raw = action.get("slot")
+        if slot_raw is None:
+            slot_raw = _arg_value(action, "--slot")
+        try:
+            slot = int(slot_raw)
+        except (TypeError, ValueError):
+            continue
+        score = _action_priority_score(action)
+        if slot not in out or score > out[slot]:
+            out[slot] = score
+    return out
+
+
 def _stargod_slot_scores(rec: dict) -> dict[int, float]:
     out: dict[int, float] = {}
     for action in rec.get("priorityActions") or rec.get("nextActions") or []:
@@ -1334,7 +1387,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 yuanhun = raw_pet.get("yuanhun") or {}
                 yslots = yuanhun.get("slots") or []
                 badge_slot_count = int(yuanhun.get("slotLength") or len(yslots) or 2)
-                for slot in range(max(1, badge_slot_count)):
+
+                def _badge_upgrade(slot: int) -> None:
                     slot_data = yslots[slot] if slot < len(yslots) and isinstance(yslots[slot], dict) else {}
                     job_level = int(slot_data.get("jobLevel") or 0)
                     job_max = int(slot_data.get("jobMaxLevel") or 0)
@@ -1355,6 +1409,9 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                                         cache_key=f"badge:{pid}:{slot}")
                                     if e is None or not e.get("applied"):
                                         break
+
+                def _badge_activate(slot: int) -> None:
+                    slot_data = yslots[slot] if slot < len(yslots) and isinstance(yslots[slot], dict) else {}
                     excl_id = slot_data.get("exclusiveId")
                     excl_active = bool(slot_data.get("isActivateExclusive"))
                     if (excl_id is None or int(excl_id or 0) > 0) and not excl_active:
@@ -1362,11 +1419,29 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                         if badge_reason:
                             record_preflight("badge-activate", pid, badge_reason)
                         else:
-                            e = do("badge-activate", pid, lambda s=slot: cult.run_badge_task(
+                            do("badge-activate", pid, lambda s=slot: cult.run_badge_task(
                                 client, pid, s, "activate", apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
                                 cache_key=f"badge-activate:{pid}:{slot}")
-                            if e is None:
-                                break
+
+                ordered_badge = _badge_actions_in_priority_order(rec)
+                if ordered_badge:
+                    for slot, badge_action in ordered_badge:
+                        if reached_limit():
+                            break
+                        if badge_action == "upgrade":
+                            _badge_upgrade(slot)
+                        else:
+                            _badge_activate(slot)
+                else:
+                    for slot in range(max(1, badge_slot_count)):
+                        slot_data = yslots[slot] if slot < len(yslots) and isinstance(yslots[slot], dict) else {}
+                        job_level = int(slot_data.get("jobLevel") or 0)
+                        job_max = int(slot_data.get("jobMaxLevel") or 0)
+                        if job_max <= 0 or job_level < job_max:
+                            _badge_upgrade(slot)
+                        if reached_limit():
+                            break
+                        _badge_activate(slot)
                 if reached_limit():
                     break
             if block == "proficient":
@@ -1440,7 +1515,12 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                                 "level": equip_level}
                     if reached_limit():
                         break
-                for slot in _active_equipment_slots(raw_pet):
+                eq_slot_scores = _slot_action_scores(rec, "equipment", "--equipment-action")
+                active_eq_slots = _active_equipment_slots(raw_pet)
+                ordered_eq_slots = sorted(
+                    active_eq_slots,
+                    key=lambda s: (-float(eq_slot_scores.get(int(s), 0.0) or 0.0), int(s)))
+                for slot in ordered_eq_slots:
                     for _ in range(max_loops_per_op):
                         slot_data = _equipment_slot_data(raw_pet, slot)
                         level_reason = _equipment_level_preflight_reason(

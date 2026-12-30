@@ -846,6 +846,7 @@ def load_bridge_index(path: str | None) -> dict[str, dict[str, Any]]:
             "topAction": ({
                 "petId": top.get("petId"), "name": top.get("name"), "op": top.get("op"),
                 "command": top.get("command"), "priorityScore": top.get("priorityScore"),
+                "resourceWeight": top.get("resourceWeight"),
                 "expectedPowerGain": top.get("expectedPowerGain"),
             } if top else None),
             "nextCommand": entry.get("nextCommand") if isinstance(entry.get("nextCommand"), dict) else {},

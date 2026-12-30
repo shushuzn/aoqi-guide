@@ -5,7 +5,7 @@
 不调用写接口、不读取攻略推荐；按以下最大化目标求非支配解集：
 
 1. current_power：精灵当前战力；
-2. subsystem_gap：按槽位归一化并按培养资源权重加权的可培养覆盖缺口（等级、天赋、星神、星轮、源兽神觉星级/阶数、元魂等级与专属、专精、装备）；
+2. subsystem_gap：按槽位归一化（多槽子系统取槽位比例平均）并按培养资源权重加权的可培养覆盖缺口（等级、天赋、星神、星轮、源兽神觉星级/阶数、元魂等级与专属、专精、装备）；
 3. power_gap：powerBreakdown 中各子系统最大战力减当前战力之和。
 
 先求帕累托前沿，再在前沿内按“当前战力、加权覆盖缺口、原始战力缺口”的字典序推荐；同时列出每只前沿精灵
@@ -45,7 +45,7 @@ ERA_RANK = {era: len(ERA_ORDER) - idx for idx, era in enumerate(ERA_ORDER)}
 
 OBJECTIVES = (
     ("current_power", "精灵当前战力"),
-    ("subsystem_gap", "归一化加权覆盖缺口：等级/天赋/星神/星轮/源兽/元魂/专精/装备各子系统缺口按 RESOURCE_WEIGHTS 加权求和"),
+    ("subsystem_gap", "归一化加权覆盖缺口：等级/天赋/星神/星轮/源兽/元魂/专精/装备各子系统按槽位比例平均后按 RESOURCE_WEIGHTS 加权求和"),
     ("power_gap", "powerBreakdown 中可量化子系统剩余战力空间之和"),
 )
 
@@ -75,6 +75,18 @@ SUBSYSTEM_WEIGHTS = {
     "yuanhunExclusive": RESOURCE_WEIGHTS["yuanhun"],
     "proficient": RESOURCE_WEIGHTS["proficient"],
     "equipment": RESOURCE_WEIGHTS["equipment"],
+}
+
+ACTION_RESOURCE_KEYS = {
+    "levelup": "levelup",
+    "talent": "talent",
+    "stargod": "stargod",
+    "starwheel": "starwheel",
+    "starwheel-breakthrough": "starwheel",
+    "starwheel-twinkle": "starwheel",
+    "badge": "yuanhun",
+    "proficient": "proficient",
+    "equipment": "equipment",
 }
 
 # 与 aoqi-stargod-pareto.py 同源的 stargodconfig.json 星神等级战力表。
@@ -332,18 +344,16 @@ def _priority_score(gain, cost, cost_unit: str | None) -> float:
 
 
 def _action_resource_weight(action: dict) -> float:
-    """返回动作对应的培养资源权重。"""
+    """返回动作对应的培养资源权重；未登记动作直接报错，禁止静默按 1.0 处理。"""
     op = str(action.get("op") or "")
-    if op in ("starwheel", "starwheel-breakthrough", "starwheel-twinkle"):
-        key = "starwheel"
-    elif op == "badge":
-        key = "yuanhun"
-    elif op == "source":
+    if op == "source":
         args = action.get("args") or []
         key = "sourceStage" if "--source-part" in args and "stage" in args else "sourceStar"
     else:
-        key = op
-    return float(RESOURCE_WEIGHTS.get(key, 1.0))
+        key = ACTION_RESOURCE_KEYS.get(op)
+        if key is None:
+            raise ValueError(f"未登记资源权重的培养动作：{op or '<empty>'}")
+    return float(RESOURCE_WEIGHTS[key])
 
 
 def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = None) -> dict:
@@ -383,6 +393,8 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
     source_stage_gap = 0
     source_star_ratio = 0.0
     source_stage_ratio = 0.0
+    source_star_slots = 0
+    source_stage_slots = 0
     for slot in (pet.get("sourceBeast") or {}).get("slots") or []:
         max_star = _int(slot.get("maxStarLevel"))
         max_stage = _int(slot.get("maxStageLevel"))
@@ -391,18 +403,29 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
         source_star_gap += star_gap
         source_stage_gap += stage_gap
         if max_star > 0:
+            source_star_slots += 1
             source_star_ratio += star_gap / max_star
         if max_stage > 0:
+            source_stage_slots += 1
             source_stage_ratio += stage_gap / max_stage
+    if source_star_slots > 0:
+        source_star_ratio /= source_star_slots
+    if source_stage_slots > 0:
+        source_stage_ratio /= source_stage_slots
     yuanhun_slots = (pet.get("yuanhun") or {}).get("slots") or []
     yuanhun_job_gap = 0
     yuanhun_job_ratio = 0.0
+    yuanhun_job_slots = 0
     for slot in yuanhun_slots:
         max_level = _int(slot.get("jobMaxLevel"))
         cur_level = _int(slot.get("jobLevel"))
-        if max_level > 0 and cur_level < max_level:
-            yuanhun_job_gap += max_level - cur_level
-            yuanhun_job_ratio += (max_level - cur_level) / max_level
+        if max_level > 0:
+            yuanhun_job_slots += 1
+            gap = max(0, max_level - cur_level)
+            yuanhun_job_gap += gap
+            yuanhun_job_ratio += gap / max_level
+    if yuanhun_job_slots > 0:
+        yuanhun_job_ratio /= yuanhun_job_slots
     inactive_yuanhun = sum(
         1 for slot in yuanhun_slots
         if _int(slot.get("exclusiveId")) > 0 and not bool(slot.get("isActivateExclusive"))
@@ -550,7 +573,7 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
                 "op": "badge", "args": ["--slot", str(idx), "--badge-action", "upgrade"],
                 "reason": f"元魂等级 {slot.get('jobLevel')}/{slot.get('jobMaxLevel')}",
                 "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op badge --slot {idx} --badge-action upgrade",
-                "priorityScore": round(slot_ratio / yuanhun_slot_count * 100, 4),
+                "priorityScore": round(slot_ratio / max(yuanhun_job_slots, 1) * 100, 4),
             })
         if _int(slot.get("exclusiveId")) > 0 and not bool(slot.get("isActivateExclusive")):
             actions.append({

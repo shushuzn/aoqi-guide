@@ -483,7 +483,7 @@ def test_bridge_merge_and_next_action():
         "recommendedActions": [{
             "petId": 1, "name": "[灵初]已建模·丙", "op": "talent",
             "command": "python3 scripts/aoqi-cultivate.py --pet 1 --op talent",
-            "priorityScore": 10, "expectedPowerGain": 20,
+            "priorityScore": 10, "resourceWeight": 0.5, "expectedPowerGain": 20,
         }],
         "nextCommand": {"type": "cultivate", "command": "python3 scripts/aoqi-cultivate.py --pet 1 --op talent",
                         "hint": "先培养瓶颈精灵"},
@@ -491,6 +491,7 @@ def test_bridge_merge_and_next_action():
     })
     bridge_index = mod.load_bridge_index(bridge_path)
     assert "stage1" in bridge_index and bridge_index["stage1"]["topAction"]["op"] == "talent"
+    assert bridge_index["stage1"]["topAction"]["resourceWeight"] == 0.5
     cands, summary = mod.build_candidates(
         state, dictionary, docs, mod.load_modeled_ids(modeled_file),
         mod.load_stage_targets(stages_dir), eras=("灵初", "神运"),
