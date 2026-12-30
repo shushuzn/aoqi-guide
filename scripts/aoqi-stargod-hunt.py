@@ -347,7 +347,9 @@ READ_JS_TEMPLATE = r"""
   } else { out.errors.push('StarGodItemService unavailable'); }
   const sg = await xt('2_4_A', {});
   out.starGod = sg;
-  if (!sg || sg.__timeout || sg.__error || sg['$'] !== undefined || Number(sg.r) !== 1) {
+  const sgOk = !!(sg && !sg.__timeout && !sg.__error && sg['$'] === undefined
+    && (sg.r === undefined || Number(sg.r) === 1) && sg.sgms !== undefined);
+  if (!sgOk) {
     out.errors.push('2_4_A 读取失败');
   }
   const dt = await xt('1008_20170623_dt_0', null, 'TimelinessActExtension');
@@ -402,8 +404,9 @@ __WRITE_RESP_CLASSIFIER__
   const readState = async () => {
     const sg = await xt('2_4_A', {});
     const dt = await xt('1008_20170623_dt_0', null, 'TimelinessActExtension');
-    return {ok: !!(sg && !sg.__timeout && !sg.__error && sg['$'] === undefined && Number(sg.r) === 1),
-            gold: goldOf(), inventory: readInv(), starGod: sg,
+    const sgOk = !!(sg && !sg.__timeout && !sg.__error && sg['$'] === undefined
+      && (sg.r === undefined || Number(sg.r) === 1) && sg.sgms !== undefined);
+    return {ok: sgOk, gold: goldOf(), inventory: readInv(), starGod: sg,
             dailyTask: (dt && dt.__timeout) ? null : dt};
   };
   const before = await readState();
