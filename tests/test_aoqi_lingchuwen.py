@@ -840,6 +840,59 @@ def test_strict_input_loaders_reject_corrupt_files():
         print("  ok  候选池与状态文件严格读取，观测解析异常不静默降级")
 
 
+def test_owned_contracts_reject_malformed_cache_entries():
+    mod = load_mod()
+    oc = mod.load_owned_contracts_module()
+    with tempfile.TemporaryDirectory() as td:
+        idx = os.path.join(td, "index.json")
+        json.dump({"rows": [["100", "[灵初]甲", "灵初", "神草"],
+                            ["101", "[灵初]乙", "灵初", "神水"]]},
+                  open(idx, "w", encoding="utf-8"))
+        owned = os.path.join(td, "owned.json")
+        with open(owned, "w", encoding="utf-8") as f:
+            f.write("{bad")
+        try:
+            oc.load_owned_contracts(owned, index_path=idx)
+        except ValueError as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏拥有缓存应报错")
+        cases = [
+            ({"pets": ["bad"]}, "必须是对象"),
+            ({"pets": [{"id": 1, "raceId": 10, "name": "[灵初]甲"},
+                        {"id": "x", "raceId": 11, "name": "[灵初]乙"}]}, "id 非法"),
+            ({"pets": [{"id": 1, "raceId": 10, "name": "[灵初]甲"},
+                        {"id": 2, "raceId": 11, "name": "[灵初]乙",
+                         "summonerId": "bad", "summonerRaceId": 10}]}, "summonerId 非法"),
+            ({"pets": [{"id": 1, "raceId": 10, "name": "[灵初]甲"},
+                        {"id": 2, "raceId": 11, "name": "未知契约兽",
+                         "summonerId": 1, "summonerRaceId": 10}]}, "无法解析模型 sid"),
+            ({"pets": [{"id": 1, "raceId": 10, "name": "未知召唤师"},
+                        {"id": 2, "raceId": 11, "name": "[灵初]乙",
+                         "summonerId": 1, "summonerRaceId": 10}]}, "召唤师存在但无法解析模型 sid"),
+        ]
+        for payload, needle in cases:
+            with open(owned, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False)
+            try:
+                oc.load_owned_contracts(owned, index_path=idx)
+            except ValueError as exc:
+                assert needle in str(exc), (payload, exc)
+            else:
+                raise AssertionError(f"应拒绝畸形拥有缓存：{payload}")
+        with open(idx, "w", encoding="utf-8") as f:
+            f.write("{bad")
+        with open(owned, "w", encoding="utf-8") as f:
+            json.dump({"pets": []}, f)
+        try:
+            oc.load_owned_contracts(owned, index_path=idx)
+        except ValueError as exc:
+            assert "图鉴索引读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏图鉴索引应报错")
+    print("  ok  契约拥有缓存拒绝损坏、畸形归属与无法解析的契约条目")
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

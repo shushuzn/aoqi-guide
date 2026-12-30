@@ -275,6 +275,24 @@ def test_corrupt_old_cache_refuses_overwrite():
     print("  ok  旧拥有缓存损坏时拒绝覆盖并保留原文件")
 
 
+def test_corrupt_old_pool_reports_error_without_overwrite():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_corrupt_pool_test")
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "aoqi-owned.json")
+    pool_path = os.path.join(td, "aoqi-own-pool.json")
+    with open(pool_path, "w", encoding="utf-8") as fh:
+        fh.write("{bad")
+    info = mod.refresh_owned_from_snapshot(snapshot(), out_path=path, source="corrupt-pool")
+    assert info["ok"] is True and "读取失败" in info["poolError"], info
+    assert open(pool_path, encoding="utf-8").read() == "{bad"
+    with open(pool_path, "w", encoding="utf-8") as fh:
+        json.dump({"own_pool": "bad"}, fh)
+    info2 = mod.refresh_owned_from_snapshot(snapshot(), out_path=path, source="bad-pool-shape")
+    assert info2["ok"] is True and "缺少 own_pool 列表" in info2["poolError"], info2
+    assert json.load(open(pool_path, encoding="utf-8")) == {"own_pool": "bad"}
+    print("  ok  旧候选池损坏拒绝覆盖并保留原文件")
+
+
 def run():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

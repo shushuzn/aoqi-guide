@@ -20,13 +20,36 @@ def _norm(text: object) -> str:
     return re.sub(r"\s+", "", str(text or ""))
 
 
+def _strict_int(value: object, *, label: str, path: str, positive: bool = False) -> int:
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"拥有精灵缓存 {label} 非法：{path}")
+    if isinstance(value, int):
+        num = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        num = int(value.strip())
+    else:
+        raise ValueError(f"拥有精灵缓存 {label} 非法：{path}")
+    if positive and num <= 0:
+        raise ValueError(f"拥有精灵缓存 {label} 必须为正整数：{path}")
+    if num < 0:
+        raise ValueError(f"拥有精灵缓存 {label} 不能为负数：{path}")
+    return num
+
+
 def _load_index(index_path: str | None = None) -> tuple[dict[str, list[str]], dict[str, str]]:
     path = index_path or INDEX_FILE
-    with open(path, "r", encoding="utf-8") as f:
-        idx = json.load(f)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            idx = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"图鉴索引读取失败：{path}：{exc}") from exc
+    if not isinstance(idx, dict) or not isinstance(idx.get("rows"), list):
+        raise ValueError(f"图鉴索引缺少 rows 列表：{path}")
     by_name: dict[str, list[str]] = {}
     attr: dict[str, str] = {}
-    for row in idx.get("rows") or []:
+    for index, row in enumerate(idx["rows"]):
+        if not isinstance(row, list) or len(row) < 4:
+            raise ValueError(f"图鉴索引第 {index} 行格式非法：{path}")
         sid = str(row[0])
         attr[sid] = str(row[3] or "")
         names = [_norm(row[1])]
@@ -74,39 +97,74 @@ def load_owned_contracts(path: str | None, *, index_path: str | None = None) -> 
         return out
     if not os.path.isfile(path):
         return out
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    pets = data.get("pets") if isinstance(data, dict) else None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"拥有精灵缓存读取失败：{path}：{exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"拥有精灵缓存必须是 JSON 对象：{path}")
+    pets = data.get("pets")
     if not isinstance(pets, list):
-        return out
+        raise ValueError(f"拥有精灵缓存缺少 pets 列表：{path}")
     by_name, attr_by_sid = _load_index(index_path)
     resolved: list[tuple[dict, str]] = []
     pet_by_sid: dict[str, dict] = {}
     by_id: dict[int, tuple[dict, str]] = {}
     by_race: dict[int, tuple[dict, str]] = {}
-    for pet in pets:
+    raw_by_id: dict[int, dict] = {}
+    raw_by_race: dict[int, dict] = {}
+    validated: list[tuple[int, dict, int, int, int, int, str | None]] = []
+    for index, pet in enumerate(pets):
         if not isinstance(pet, dict):
-            continue
+            raise ValueError(f"拥有精灵缓存 pets 第 {index} 项必须是对象：{path}")
+        pid = _strict_int(pet.get("id"), label=f"pets[{index}].id", path=path, positive=True)
+        rid = _strict_int(pet.get("raceId"), label=f"pets[{index}].raceId", path=path, positive=True)
+        power = _strict_int(pet.get("power") if pet.get("power") is not None else 0,
+                            label=f"pets[{index}].power", path=path)
+        level = _strict_int(pet.get("level") if pet.get("level") is not None else 0,
+                            label=f"pets[{index}].level", path=path)
+        summoner_id = 0
+        summoner_race = 0
+        for key in ("summonerId", "summonerRaceId"):
+            raw = pet.get(key)
+            if raw in (None, "", 0, "0"):
+                continue
+            val = _strict_int(raw, label=f"pets[{index}].{key}", path=path)
+            if key == "summonerId":
+                summoner_id = val
+            else:
+                summoner_race = val
+        if summoner_id <= 0 and summoner_race <= 0:
+            summoner_id = summoner_race = 0
+        else:
+            if (pet.get("summonerId") not in (None, "", 0, "0") and summoner_id <= 0) or \
+               (pet.get("summonerRaceId") not in (None, "", 0, "0") and summoner_race <= 0):
+                raise ValueError(f"拥有精灵缓存 pets 第 {index} 项契约归属字段非法：{path}")
+        raw_by_id.setdefault(pid, pet)
+        raw_by_race.setdefault(rid, pet)
         sid = _resolve_pet_sid(pet, by_name, attr_by_sid)
-        if not sid:
+        if sid is None and (summoner_id > 0 or summoner_race > 0):
+            raise ValueError(
+                f"拥有精灵缓存 pets 第 {index} 项契约兽无法解析模型 sid：name={pet.get('name')!r}：{path}")
+        validated.append((index, pet, pid, rid, power, level, sid))
+        if sid is None:
             continue
         resolved.append((pet, sid))
         rec = {
             "sid": sid,
-            "id": int(pet.get("id") or 0),
-            "raceId": int(pet.get("raceId") or 0),
+            "id": pid,
+            "raceId": rid,
             "name": str(pet.get("name") or ""),
-            "power": int(pet.get("power") or 0),
-            "level": int(pet.get("level") or 0),
+            "power": power,
+            "level": level,
             "bag": str(pet.get("bag") or ""),
         }
         prev = pet_by_sid.get(sid)
         if prev is None or rec["power"] > prev["power"]:
             pet_by_sid[sid] = rec
-        if rec["id"]:
-            by_id.setdefault(rec["id"], (pet, sid))
-        if rec["raceId"]:
-            by_race.setdefault(rec["raceId"], (pet, sid))
+        by_id.setdefault(pid, (pet, sid))
+        by_race.setdefault(rid, (pet, sid))
 
     pack_sids = sorted({sid for pet, sid in resolved if str(pet.get("bag") or "") == "pack"},
                        key=lambda x: int(x))
@@ -114,19 +172,25 @@ def load_owned_contracts(path: str | None, *, index_path: str | None = None) -> 
     contract_to_owner: dict[str, str] = {}
     pairs_by_key: dict[tuple[str, str], dict] = {}
     unowned_contracts: set[str] = set()
-    for pet, sid in resolved:
-        try:
-            summoner_id = int(pet.get("summonerId") or 0)
-        except (TypeError, ValueError):
-            summoner_id = 0
-        try:
-            summoner_race = int(pet.get("summonerRaceId") or 0)
-        except (TypeError, ValueError):
-            summoner_race = 0
+    for index, pet, pid, rid, power, level, sid in validated:
+        if sid is None:
+            continue
+        summoner_id = 0
+        summoner_race = 0
+        raw_summoner_id = pet.get("summonerId")
+        raw_summoner_race = pet.get("summonerRaceId")
+        if raw_summoner_id not in (None, "", 0, "0"):
+            summoner_id = _strict_int(raw_summoner_id, label=f"pets[{index}].summonerId", path=path)
+        if raw_summoner_race not in (None, "", 0, "0"):
+            summoner_race = _strict_int(raw_summoner_race, label=f"pets[{index}].summonerRaceId", path=path)
         if summoner_id <= 0 and summoner_race <= 0:
             continue
         owner_pet = by_id.get(summoner_id) or by_race.get(summoner_race)
         if owner_pet is None:
+            owner_raw = raw_by_id.get(summoner_id) or raw_by_race.get(summoner_race)
+            if owner_raw is not None:
+                raise ValueError(
+                    f"拥有精灵缓存 pets[{index}] 的召唤师存在但无法解析模型 sid：{path}")
             unowned_contracts.add(sid)
             continue
         owner_sid = owner_pet[1]

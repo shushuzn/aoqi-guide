@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 契约与缓存边界收口（五批）：`sim/owned_contracts.py` 严格校验拥有记录与契约归属、拒绝无法解析的契约配对；`aoqi-pet-acquire-utils.py` 拒绝畸形精灵记录；`aoqi-activity.py` 年费候选池拒绝缺失/非法 `evoType`；`aoqi-preclaim-refresh.py` 旧候选池损坏不覆盖；`aoqi-refresh.py` 养成档案 panels/meta 校验通过前不落盘；补充负向测试。
 - 输入校验收口（四批）：回归兑换/图鉴/回退校准/进化配置/契约状态/全民挑战与 scan 的配置、面板、模型与缓存读取统一严格化，拒绝损坏 JSON、畸形条目与缺失字段；全民挑战 loop 按真实拥有清单统计契约配对，源兽/星神帕累托状态损坏返回退出码 2；补充负向测试。
 - 缓存与配置读取收口（三批）：`aoqi-scan.py` 对损坏拥有缓存/面板/已建模清单与非列表 pets 直接报错并拒绝静默覆盖旧缓存；`aoqi-pet-acquire-utils.py` 官方进化配置读取对损坏与非对象条目报错且不缓存失败结果；`aoqi-lingchuwen.py` 候选池与状态文件改走共享严格加载；补充负向测试。
 - 输入校验统一收口（二批）：`aoqi-claim-check.py`、`aoqi-claim-apply.py`、`aoqi-preclaim-refresh.py`、`aoqi-relation.py`、`aoqi-reback-exchange-plan.py`、`aoqi-newbietraining.py` 的配置、拥有快照、进化配置、候选、羁绊与战力表读取统一走共享严格加载/校验，损坏或畸形输入带路径报错、旧缓存损坏拒绝覆盖、兑换规划对损坏输入返回 JSON 错误码 2；`aoqi-activity.py`/`aoqi-daily.py` 的拥有缓存对损坏 JSON、非列表 pets、非对象条目与非法 raceId 标记不可用，避免按部分解析结果放行；补充对应负向测试。

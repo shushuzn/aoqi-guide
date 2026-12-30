@@ -253,10 +253,12 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
         pool = sorted(set(owned) & modeled, key=lambda x: int(x))
         old_pool = None
         if os.path.isfile(pool_path):
-            try:
-                old_pool = json.load(open(pool_path, encoding="utf-8")).get("own_pool")
-            except Exception:
-                old_pool = None
+            old_doc = WRITE_UTILS.load_json_object(pool_path, label="候选池缓存")
+            old_pool = old_doc.get("own_pool")
+            if not isinstance(old_pool, list):
+                raise ValueError("候选池缓存缺少 own_pool 列表")
+            if any(not isinstance(x, str) for x in old_pool):
+                raise ValueError("候选池缓存 own_pool 含非字符串条目")
         pool_updated = old_pool != pool or not os.path.isfile(pool_path)
         if pool_updated:
             atomic_write_text(

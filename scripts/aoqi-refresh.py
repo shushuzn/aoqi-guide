@@ -66,13 +66,15 @@ def parse_panel_sids(raw: str | None) -> list[str]:
     return [x.strip() for x in str(raw or "").split(",") if x.strip()]
 
 
-def _load_json(path: str):
+def _load_json(path: str, *, strict: bool = False, label: str = "JSON 缓存"):
     if not os.path.isfile(path):
         return None
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except Exception:
+    except Exception as exc:
+        if strict:
+            raise SystemExit(f"{label}读取失败：{path}：{type(exc).__name__}: {exc}") from exc
         return None
 
 
@@ -139,18 +141,20 @@ def sync_sim_profile_panels(cache_dir: str) -> dict:
     meta_path = os.path.join(profile_dir, "meta.json")
     if not os.path.isdir(profile_dir):
         return {"synced": False, "reason": "养成档案目录不存在", "profileDir": profile_dir}
-    panels = _load_json(own_path)
+    panels = _load_json(own_path, strict=True, label="账号面板缓存")
     if not isinstance(panels, dict):
         return {"synced": False, "reason": "账号面板缓存不存在或格式非法", "ownPanels": own_path}
-    _atomic_write_json(profile_path, panels)
-    synced_at = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    meta = _load_json(meta_path)
-    if not isinstance(meta, dict):
+    meta = _load_json(meta_path, strict=True, label="养成档案 meta.json")
+    if meta is not None and not isinstance(meta, dict):
+        return {"synced": False, "reason": "养成档案 meta.json 格式非法", "meta": meta_path}
+    if meta is None:
         meta = {}
+    synced_at = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     meta["panelsSyncedAt"] = synced_at
     counts = meta.get("counts") if isinstance(meta.get("counts"), dict) else {}
     counts["panels"] = len(panels)
     meta["counts"] = counts
+    _atomic_write_json(profile_path, panels)
     _atomic_write_json(meta_path, meta)
     return {"synced": True, "profilePanels": profile_path, "meta": meta_path,
             "count": len(panels), "syncedAt": synced_at}

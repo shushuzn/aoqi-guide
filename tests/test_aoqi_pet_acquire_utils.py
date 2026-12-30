@@ -271,8 +271,27 @@ def test_evo_config_loader_strict():
     print("  ok  官方进化配置严格读取")
 
 
+def test_resolve_rejects_malformed_owned_pet_records():
+    mod = load_mod()
+    evo3 = {"evoType": 3, "cmdEvoId": 756, "requiredRaces": [5918]}
+    cases = [
+        ([{"id": 1, "raceId": 6916, "bag": "pack"}, "bad"], "必须是对象"),
+        ([{"id": 1, "raceId": "bad", "bag": "pack"}], "raceId 非法"),
+        ([{"id": 1, "raceId": 0, "bag": "pack"}], "raceId 必须为正整数"),
+        ([{"id": "bad", "raceId": 6916, "bag": "pack"}], "id 非法"),
+        ([{"id": 1, "raceId": 6916, "bag": "pack", "level": True}], "level 非法"),
+    ]
+    for pack, needle in cases:
+        meta, err = mod.resolve_pet_acquisition("PetOpen", 456, pack, [], evo=evo3)
+        assert meta is None and needle in err, (pack, err)
+    meta, err = mod.resolve_pet_acquisition("PetOpen", 456, "bad", [], evo=evo3)
+    assert meta is None and "必须是数组" in err, err
+    print("  ok  获取路线解析拒绝畸形拥有精灵记录，禁止误判目标未拥有/缺前置")
+
+
 def main():
     test_resolve_routes_and_validation()
+    test_resolve_rejects_malformed_owned_pet_records()
     print("  ok  PetOpen/PetGain 路线解析、前置固定继承与配置阻断")
     test_validate_evolve_plan_invariants()
     print("  ok  1022_1 负载不变量校验")

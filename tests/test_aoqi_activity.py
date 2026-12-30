@@ -2910,6 +2910,25 @@ def test_owned_cache_loader_strict():
     print("  ok  活动拥有精灵缓存严格读取")
 
 
+def test_qjfk_enrich_rejects_missing_or_invalid_evo_entries():
+    mod = load_mod()
+    orig = mod.qjfk_pet_evo_entry
+    try:
+        for ret, needle in ((None, "官方进化配置缺少"), ({"evoType": "bad"}, "evoType 非法"),
+                            ({"evoType": 9}, "evoType 不支持")):
+            mod.qjfk_pet_evo_entry = lambda race_id, _ret=ret: _ret
+            try:
+                mod._enrich_qjfk_pet_pool()
+            except ValueError as exc:
+                assert needle in str(exc), exc
+            else:
+                raise AssertionError(f"应拒绝异常 QJFK 进化配置：{ret}")
+    finally:
+        mod.qjfk_pet_evo_entry = orig
+        mod._enrich_qjfk_pet_pool()
+    print("  ok  年费自选候选池拒绝缺失/非法 evoType，不再静默默认 0")
+
+
 def main():
 
     test_rules_sanity()
@@ -2938,6 +2957,7 @@ def main():
     test_activity_main_postwrite_refresh_flow()
     test_fiveday_task_details_and_post_claim_summary()
     test_owned_cache_loader_strict()
+    test_qjfk_enrich_rejects_missing_or_invalid_evo_entries()
     print("全部通过 ✓")
 
 

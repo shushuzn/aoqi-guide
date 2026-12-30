@@ -513,11 +513,8 @@ def qjfk_pet_pool_candidate(race_id: int) -> dict | None:
 
 
 def qjfk_pet_evo_entry(race_id: int) -> dict | None:
-    """读取官方 pet-evo-config 中目标的进化配置；缺失或损坏时返回 None。"""
-    try:
-        return PET_ACQUIRE.evo_entry(int(race_id))
-    except Exception:
-        return None
+    """读取官方 pet-evo-config 中目标的进化配置；配置缺失或损坏直接报错。"""
+    return PET_ACQUIRE.evo_entry(int(race_id))
 
 
 QJFK_ACT_ID = 5920
@@ -531,11 +528,18 @@ def _enrich_qjfk_pet_pool() -> None:
             p["evoType"] = 0
             p["directNew"] = p["kind"] == "PetGain"
             continue
-        entry = qjfk_pet_evo_entry(p["raceId"]) or {}
+        entry = qjfk_pet_evo_entry(p["raceId"])
+        if not isinstance(entry, dict):
+            raise ValueError(f"官方进化配置缺少 raceId={p['raceId']}，拒绝加载候选池")
+        raw_type = entry.get("evoType")
+        if isinstance(raw_type, bool):
+            raise ValueError(f"官方进化配置 evoType 非法：raceId={p['raceId']}")
         try:
-            evo_type = int(entry.get("evoType") or 0)
-        except (TypeError, ValueError):
-            evo_type = 0
+            evo_type = int(raw_type)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"官方进化配置 evoType 非法：raceId={p['raceId']}") from exc
+        if evo_type not in (1, 2, 3):
+            raise ValueError(f"官方进化配置 evoType 不支持：raceId={p['raceId']} evoType={evo_type}")
         p["evoType"] = evo_type
         p["directNew"] = evo_type in (1, 3)
 

@@ -68,12 +68,39 @@ def _int_or_zero(value: Any) -> int:
         return 0
 
 
+def _strict_pet_int(value: Any, label: str) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"{label} 非法")
+    if isinstance(value, int):
+        num = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        num = int(value.strip())
+    else:
+        raise ValueError(f"{label} 非法")
+    if num < 0:
+        raise ValueError(f"{label} 不能为负数")
+    return num
+
+
 def _normalize_pets(pets: list[dict[str, Any]] | None, default_bag: str) -> list[dict[str, Any]]:
+    if pets is None:
+        return []
+    if not isinstance(pets, list):
+        raise ValueError("拥有精灵必须是数组")
     out: list[dict[str, Any]] = []
-    for p in (pets or []):
+    for index, p in enumerate(pets):
         if not isinstance(p, dict):
-            continue
+            raise ValueError(f"拥有精灵第 {index} 项必须是对象")
+        rid = _strict_pet_int(p.get("raceId"), f"拥有精灵第 {index} 项 raceId")
+        if rid <= 0:
+            raise ValueError(f"拥有精灵第 {index} 项 raceId 必须为正整数")
         q = dict(p)
+        q["raceId"] = rid
+        if p.get("id") is not None:
+            q["id"] = _strict_pet_int(p.get("id"), f"拥有精灵第 {index} 项 id")
+        for key in ("power", "level"):
+            if p.get(key) is not None:
+                q[key] = _strict_pet_int(p.get(key), f"拥有精灵第 {index} 项 {key}")
         q["bag"] = str(q.get("bag") or default_bag)
         out.append(q)
     return out
@@ -114,7 +141,10 @@ def resolve_pet_acquisition(kind: str, race_id: int,
         return None, f"任选精灵缺少有效 raceId：{race_id!r}"
     if race <= 0:
         return None, f"任选精灵缺少有效 raceId：{race_id!r}"
-    pets = _normalize_pets(pack, "pack") + _normalize_pets(warehouse, "vip")
+    try:
+        pets = _normalize_pets(pack, "pack") + _normalize_pets(warehouse, "vip")
+    except ValueError as exc:
+        return None, str(exc)
     if any(_int_or_zero(p.get("raceId")) == race for p in pets):
         return None, f"目标精灵已拥有（raceId={race}），禁止重复兑换"
     target_name = label or str(race)

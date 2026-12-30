@@ -152,11 +152,52 @@ def test_profile_panels_sync_and_mismatch_detection():
     print("  ok  panels 刷新后同步养成档案 panels.json/meta，内容不一致会判过期")
 
 
+def test_profile_sync_refuses_corrupt_or_non_object_meta():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        own_panels = {"123": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10}}
+        write(os.path.join(td, "aoqi-own-panels.json"), own_panels)
+        pdir = os.path.join(td, "aoqi-sim-profile")
+        os.makedirs(pdir)
+        panel_path = os.path.join(pdir, "panels.json")
+        meta_path = os.path.join(pdir, "meta.json")
+        with open(panel_path, "w", encoding="utf-8") as f:
+            json.dump({"old": {"life": 1}}, f)
+        with open(meta_path, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        try:
+            mod.sync_sim_profile_panels(td)
+        except SystemExit as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏 meta.json 应拒绝同步")
+        assert json.load(open(panel_path, encoding="utf-8")) == {"old": {"life": 1}}
+        assert open(meta_path, encoding="utf-8").read() == "{broken"
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump([], f)
+        res = mod.sync_sim_profile_panels(td)
+        assert res["synced"] is False and "格式非法" in res["reason"], res
+        assert json.load(open(panel_path, encoding="utf-8")) == {"old": {"life": 1}}
+        with open(os.path.join(td, "aoqi-own-panels.json"), "w", encoding="utf-8") as f:
+            f.write("{broken")
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump({"counts": {"panels": 1}}, f)
+        try:
+            mod.sync_sim_profile_panels(td)
+        except SystemExit as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏账号面板缓存应报错")
+        assert json.load(open(panel_path, encoding="utf-8")) == {"old": {"life": 1}}
+    print("  ok  养成档案同步拒绝覆盖损坏的 panels/meta 缓存")
+
+
 def main():
     test_check_and_plan_only_refresh_stale_needed_scopes()
     test_build_commands_minimal_and_targeted()
     test_other_scopes_freshness_and_scope_parsing()
     test_profile_panels_sync_and_mismatch_detection()
+    test_profile_sync_refuses_corrupt_or_non_object_meta()
     print("aoqi-refresh 测试通过 ✓")
 
 
