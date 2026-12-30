@@ -68,13 +68,37 @@ def test_analyze_features_and_frontier(mod):
     assert mod.RESOURCE_WEIGHTS["sourceStage"] > mod.RESOURCE_WEIGHTS["sourceStar"] > mod.RESOURCE_WEIGHTS["talent"]
     assert recs[1]["details"]["resourceWeights"] == mod.RESOURCE_WEIGHTS
     assert recs[4]["objectives"]["power_gap"] == 90
-    assert recs[4]["objectives"]["subsystem_gap"] == 0
+    assert recs[4]["objectives"]["subsystem_gap"] == 0.27
+    assert recs[4]["details"]["subsystemGapWeighted"]["level"] == 0.27
     frontier_ids = [r["petId"] for r in result["frontier"]]
     assert 3 not in frontier_ids
     assert 1 in frontier_ids and 2 in frontier_ids and 4 in frontier_ids
     assert result["recommendation"]["petId"] == 1
     assert [a["op"] for a in recs[1]["nextActions"]] == ["talent", "starwheel"]
     print("  ok  帕累托目标特征、非支配前沿与主力战力优先 tie-break")
+
+
+def test_weighted_subsystem_gap_sort_precedes_raw_power_gap(mod):
+    talent_gap = pet(41, "天赋缺口", 4000, breakdown(gift=(0, 100)), unlit=0)
+    source_gap = pet(42, "源兽阶数缺口", 4000, breakdown(), unlit=0)
+    source_gap["sourceBeast"]["slots"][0].update({"stageLevel": 5, "maxStageLevel": 7})
+    res = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [talent_gap, source_gap]})
+    recs = {r["petId"]: r for r in res["allRecords"]}
+    assert recs[41]["objectives"]["power_gap"] == 100
+    assert recs[41]["objectives"]["subsystem_gap"] == 0.5
+    assert recs[42]["objectives"]["power_gap"] == 0
+    assert recs[42]["objectives"]["subsystem_gap"] == 0.8571
+    assert res["priorityFrontier"][0]["petId"] == 42
+    assert res["recommendation"]["petId"] == 42
+
+    stargod_gap = pet(43, "星神缺口", 4000, breakdown(stargod=(0, 100)), unlit=0)
+    stargod_gap["stargod"] = {"slots": []}
+    res2 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [talent_gap, stargod_gap]})
+    recs2 = {r["petId"]: r for r in res2["allRecords"]}
+    assert recs2[43]["details"]["subsystemGapWeighted"]["stargod"] == 1.5
+    assert recs2[43]["objectives"]["subsystem_gap"] == 1.5
+    assert res2["recommendation"]["petId"] == 43
+    print("  ok  加权覆盖缺口排序优先于原始战力缺口：源兽/星神缺口压过天赋缺口")
 
 
 def test_action_commands_are_preview_only(mod):
@@ -519,6 +543,7 @@ def test_state_freshness_gate_and_cli_override():
 def main():
     mod = load_mod()
     test_analyze_features_and_frontier(mod)
+    test_weighted_subsystem_gap_sort_precedes_raw_power_gap(mod)
     test_action_commands_are_preview_only(mod)
     test_source_star_gap_and_breakthrough_actions(mod)
     test_priority_actions_cover_all_ops_and_multi_slot_targets(mod)

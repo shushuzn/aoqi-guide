@@ -5,10 +5,10 @@
 不调用写接口、不读取攻略推荐；按以下最大化目标求非支配解集：
 
 1. current_power：精灵当前战力；
-2. power_gap：powerBreakdown 中各子系统最大战力减当前战力之和；
-3. subsystem_gap：按槽位归一化并按培养资源权重加权的可培养覆盖缺口（未点亮星迹 + 可突破未突破星轮 + 源兽神觉星级/阶数 + 元魂等级与专属 + 天赋）。
+2. subsystem_gap：按槽位归一化并按培养资源权重加权的可培养覆盖缺口（等级、天赋、星神、星轮、源兽神觉星级/阶数、元魂等级与专属、专精、装备）；
+3. power_gap：powerBreakdown 中各子系统最大战力减当前战力之和。
 
-先求帕累托前沿，再在前沿内按“主力战力优先”的字典序推荐；同时列出每只前沿精灵
+先求帕累托前沿，再在前沿内按“当前战力、加权覆盖缺口、原始战力缺口”的字典序推荐；同时列出每只前沿精灵
 可由 `aoqi-cultivate.py` 只读预览的下一步动作命令，默认不执行写入。
 """
 from __future__ import annotations
@@ -45,8 +45,8 @@ ERA_RANK = {era: len(ERA_ORDER) - idx for idx, era in enumerate(ERA_ORDER)}
 
 OBJECTIVES = (
     ("current_power", "精灵当前战力"),
+    ("subsystem_gap", "归一化加权覆盖缺口：等级/天赋/星神/星轮/源兽/元魂/专精/装备各子系统缺口按 RESOURCE_WEIGHTS 加权求和"),
     ("power_gap", "powerBreakdown 中可量化子系统剩余战力空间之和"),
-    ("subsystem_gap", "归一化加权覆盖缺口：星迹/星轮/源兽/元魂/天赋各子系统缺口按 RESOURCE_WEIGHTS 加权求和"),
 )
 
 # 培养资源权重：按资源稀缺度与不可逆性排序，源兽升阶最高，天赋与等级最低。
@@ -63,13 +63,18 @@ RESOURCE_WEIGHTS = {
 }
 
 SUBSYSTEM_WEIGHTS = {
+    "level": RESOURCE_WEIGHTS["levelup"],
+    "talent": RESOURCE_WEIGHTS["talent"],
+    "stargod": RESOURCE_WEIGHTS["stargod"],
     "astrolabeUnlit": RESOURCE_WEIGHTS["starwheel"],
     "astrolabeBreakthrough": RESOURCE_WEIGHTS["starwheel"],
+    "astrolabeTwinkle": RESOURCE_WEIGHTS["starwheel"],
     "sourceStar": RESOURCE_WEIGHTS["sourceStar"],
     "sourceStage": RESOURCE_WEIGHTS["sourceStage"],
     "yuanhunJob": RESOURCE_WEIGHTS["yuanhun"],
     "yuanhunExclusive": RESOURCE_WEIGHTS["yuanhun"],
-    "talent": RESOURCE_WEIGHTS["talent"],
+    "proficient": RESOURCE_WEIGHTS["proficient"],
+    "equipment": RESOURCE_WEIGHTS["equipment"],
 }
 
 # 与 aoqi-stargod-pareto.py 同源的 stargodconfig.json 星神等级战力表。
@@ -363,10 +368,17 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             gaps["equipmentPower"] = 0
     power_gap = sum(gaps.values())
 
+    def gap_ratio(cur_key: str, max_key: str) -> float:
+        max_value = _int(pb.get(max_key))
+        return (gaps[cur_key] / max_value) if max_value > 0 else 0.0
+
     ast = pet.get("astrolabe") or {}
     unlit = max(0, _int(ast.get("slotCount")) - _int(ast.get("lightedCount")))
     ast_slot_count = max(_int(ast.get("slotCount")), 1)
     unlit_ratio = unlit / ast_slot_count
+    twinkle_max = _int(ast.get("maxTwinkleCounts"))
+    twinkled_cnt = _int(ast.get("twinkledCount"))
+    twinkle_ratio = max(0, twinkle_max - twinkled_cnt) / twinkle_max if twinkle_max > 0 else 0.0
     source_star_gap = 0
     source_stage_gap = 0
     source_star_ratio = 0.0
@@ -399,16 +411,19 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
                              len(yuanhun_slots), 1)
     yuanhun_exclusive_ratio = inactive_yuanhun / yuanhun_slot_count
     breakthrough_gap = 1 if bool(ast.get("canBreakthrough")) and not bool(ast.get("breakthrough")) else 0
-    gift_max = _int(pb.get("maxGiftPower"))
-    talent_ratio = (gaps["giftPower"] / gift_max) if gift_max > 0 else 0.0
     subsystem_ratios = {
+        "level": round(gap_ratio("levelPower", "maxLevelPower"), 4),
+        "talent": round(gap_ratio("giftPower", "maxGiftPower"), 4),
+        "stargod": round(gap_ratio("stargodPower", "maxStargodPower"), 4),
         "astrolabeUnlit": round(unlit_ratio, 4),
         "astrolabeBreakthrough": float(breakthrough_gap),
+        "astrolabeTwinkle": round(twinkle_ratio, 4),
         "sourceStar": round(source_star_ratio, 4),
         "sourceStage": round(source_stage_ratio, 4),
         "yuanhunJob": round(yuanhun_job_ratio, 4),
         "yuanhunExclusive": round(yuanhun_exclusive_ratio, 4),
-        "talent": round(talent_ratio, 4),
+        "proficient": round(gap_ratio("proficientPower", "maxProficientPower"), 4),
+        "equipment": round(gap_ratio("equipmentPower", "maxEquipmentPower"), 4),
     }
     subsystem_weighted = {
         key: round(value * SUBSYSTEM_WEIGHTS[key], 4)
@@ -498,8 +513,6 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op starwheel --starwheel-action breakthrough",
             "priorityScore": round(breakthrough_gap * 100.0, 4),
         })
-    twinkle_max = _int(ast.get("maxTwinkleCounts"))
-    twinkled_cnt = _int(ast.get("twinkledCount"))
     senior_available = [
         _int(s.get("chainIndex")) for s in (ast.get("senior") or [])
         if isinstance(s, dict) and bool(s.get("isLighted")) and not bool(s.get("isTwinkled"))
@@ -685,8 +698,8 @@ def dominates(a: dict, b: dict) -> bool:
 def sort_records(records: list[dict]) -> list[dict]:
     return sorted(records, key=lambda r: (
         -r["objectives"]["current_power"],
-        -r["objectives"]["power_gap"],
         -r["objectives"]["subsystem_gap"],
+        -r["objectives"]["power_gap"],
         r["petId"],
     ))
 
@@ -894,8 +907,8 @@ def annotate_lineage(records: list[dict], graph: dict, era_priority: str = "late
             ranked = sorted(items, key=lambda r: (
                 -_int(r.get("level")),
                 -_int((r.get("objectives") or {}).get("current_power")),
+                float((r.get("objectives") or {}).get("subsystem_gap") or 0.0),
                 _int((r.get("objectives") or {}).get("power_gap")),
-                _int((r.get("objectives") or {}).get("subsystem_gap")),
                 _int(r.get("petId")),
             ))
             best = ranked[0]
@@ -1007,8 +1020,8 @@ def cross_era_same_base(records: list[dict], latest_era: str | None) -> list[dic
             -(1 if latest_era and r["era"] == latest_era else 0),
             -r["eraRank"],
             -r["objectives"]["current_power"],
-            -r["objectives"]["power_gap"],
             -r["objectives"]["subsystem_gap"],
+            -r["objectives"]["power_gap"],
             r["petId"],
         ))
         chosen = ranked[0]
@@ -1140,8 +1153,8 @@ def analyze(state: dict, era_priority: str = "latest", graph: dict | None = None
         priority_frontier = sorted(frontier, key=lambda r: (
             0 if r.get("challengeGoal") else 1,
             -r["objectives"]["current_power"],
-            -r["objectives"]["power_gap"],
             -r["objectives"]["subsystem_gap"],
+            -r["objectives"]["power_gap"],
             r["petId"],
         ))
     recommendation = priority_frontier[0] if priority_frontier else None

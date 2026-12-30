@@ -14,8 +14,8 @@
   python3 scripts/aoqi-cultivate-pareto.py --state ../aoqi-cultivation-state.json \
       --out ../aoqi-cultivate-pareto.json
   ```
-- 目标向量最大化当前战力、`powerBreakdown` 可达子系统剩余战力缺口总和、归一化加权子系统覆盖缺口（未点亮星迹、可突破未突破星轮、源兽神觉星级/阶数、元魂等级与未觉醒专属、天赋；培养资源权重 `RESOURCE_WEIGHTS`：源兽升阶 3.0、源兽升星 2.0、星神 1.5、星轮 1.2、元魂 1.0、装备 1.0、专精 0.8、天赋 0.5、等级 0.3，子系统映射见 `SUBSYSTEM_WEIGHTS`）；`power_gap` 星神项按已解锁且品质 >= 5 的槽位品质/等级战力表计算，锁定槽位与紫色及以下槽位不计入，天赋已极品/完美匹配时缺口置零，空装备系统不计缺口；原始缺口保留在
-  `details.powerGapsRaw`，未加权比例、加权结果与完整权重分别写入 `details.subsystemGapRatios`、`details.subsystemGapWeighted`、`details.resourceWeights`。先求帕累托前沿，再按当前战力优先 tie-break。
+- 目标向量最大化当前战力、归一化加权子系统覆盖缺口、`powerBreakdown` 可达子系统剩余战力缺口总和三目标共同判定帕累托支配，前沿内按 `current_power`、`subsystem_gap`、`power_gap` 字典序排序（加权覆盖缺口先于原始战力缺口）。加权覆盖缺口覆盖等级、天赋、星神、星轮（未点亮星迹、可突破未突破、未闪耀）、源兽神觉星级/阶数、元魂等级与未觉醒专属、专精、装备；培养资源权重 `RESOURCE_WEIGHTS`：源兽升阶 3.0、源兽升星 2.0、星神 1.5、星轮 1.2、元魂 1.0、装备 1.0、专精 0.8、天赋 0.5、等级 0.3，子系统映射见 `SUBSYSTEM_WEIGHTS`。`power_gap` 星神项按已解锁且品质 >= 5 的槽位品质/等级战力表计算，锁定槽位与紫色及以下槽位不计入，天赋已极品/完美匹配时缺口置零，空装备系统不计缺口；原始缺口保留在
+  `details.powerGapsRaw`，未加权比例、加权结果与完整权重分别写入 `details.subsystemGapRatios`、`details.subsystemGapWeighted`、`details.resourceWeights`。先求帕累托前沿，再按当前战力、加权覆盖缺口、原始战力缺口字典序推荐。
 - 按精灵名 `[时代]` 前缀识别时代，输出各时代统计 `eraSummary`（`eligibleCount / excludedCount / excludedByReason`）与同名跨时代选择 `crossEraSameBase`。默认 `--era-priority latest` 按官方进化链过滤：读取
   `docs/data/pet-evo-config.json` 的 `requiredRaces` 并结合 `spirits-h5.json` 的 `evoPath` 建关系，已拥有进化后代则排除前位（`evolutionPredecessor`）；没有灵初版本的精灵保留最高已有时代形态，不同并行分支都保留；同 `raceId`
   重复实例默认 `--instance-policy best` 只留养成度最高的一只（`duplicateInstance`），`--instance-policy all` 全保留；缺少官方进化关系标 `lineageUnknown` 并保留候选、在 `lineageWarnings` 提示；输出 `lineages` 汇总保留形态、
