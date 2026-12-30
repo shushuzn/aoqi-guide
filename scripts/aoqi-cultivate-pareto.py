@@ -6,7 +6,7 @@
 
 1. current_power：精灵当前战力；
 2. power_gap：powerBreakdown 中各子系统最大战力减当前战力之和；
-3. subsystem_gap：按槽位归一化的可培养覆盖缺口（未点亮星迹占比 + 可突破未突破星轮 + 源兽神觉星级/阶数缺口占比 + 元魂等级缺口占比 + 未觉醒元魂专属占比）。
+3. subsystem_gap：按槽位归一化并按 SUBSYSTEM_WEIGHTS 加权的可培养覆盖缺口（未点亮星迹 + 可突破未突破星轮 + 源兽神觉星级/阶数 + 元魂等级与专属 + 天赋）。
 
 先求帕累托前沿，再在前沿内按“主力战力优先”的字典序推荐；同时列出每只前沿精灵
 可由 `aoqi-cultivate.py` 只读预览的下一步动作命令，默认不执行写入。
@@ -46,8 +46,19 @@ ERA_RANK = {era: len(ERA_ORDER) - idx for idx, era in enumerate(ERA_ORDER)}
 OBJECTIVES = (
     ("current_power", "精灵当前战力"),
     ("power_gap", "powerBreakdown 中可量化子系统剩余战力空间之和"),
-    ("subsystem_gap", "归一化覆盖缺口：未点亮星迹占比 + 星轮突破 + 源兽星级/阶数缺口占比 + 元魂等级缺口占比 + 未觉醒专属占比"),
+    ("subsystem_gap", "归一化加权覆盖缺口：星迹/星轮/源兽/元魂/天赋各子系统缺口按 SUBSYSTEM_WEIGHTS 加权求和"),
 )
+
+# 培养子系统权重：源兽神觉（星级/阶数）高于常规子系统，天赋低于常规子系统。
+SUBSYSTEM_WEIGHTS = {
+    "astrolabeUnlit": 1.0,
+    "astrolabeBreakthrough": 1.0,
+    "sourceStar": 2.0,
+    "sourceStage": 2.0,
+    "yuanhunJob": 1.0,
+    "yuanhunExclusive": 1.0,
+    "talent": 0.5,
+}
 
 # 与 aoqi-stargod-pareto.py 同源的 stargodconfig.json 星神等级战力表。
 STARGOD_POWER_BY_QUALITY = {
@@ -361,6 +372,8 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
                              len(yuanhun_slots), 1)
     yuanhun_exclusive_ratio = inactive_yuanhun / yuanhun_slot_count
     breakthrough_gap = 1 if bool(ast.get("canBreakthrough")) and not bool(ast.get("breakthrough")) else 0
+    gift_max = _int(pb.get("maxGiftPower"))
+    talent_ratio = (gaps["giftPower"] / gift_max) if gift_max > 0 else 0.0
     subsystem_ratios = {
         "astrolabeUnlit": round(unlit_ratio, 4),
         "astrolabeBreakthrough": float(breakthrough_gap),
@@ -368,8 +381,13 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
         "sourceStage": round(source_stage_ratio, 4),
         "yuanhunJob": round(yuanhun_job_ratio, 4),
         "yuanhunExclusive": round(yuanhun_exclusive_ratio, 4),
+        "talent": round(talent_ratio, 4),
     }
-    subsystem_gap = round(sum(subsystem_ratios.values()), 4)
+    subsystem_weighted = {
+        key: round(value * SUBSYSTEM_WEIGHTS[key], 4)
+        for key, value in subsystem_ratios.items()
+    }
+    subsystem_gap = round(sum(subsystem_weighted.values()), 4)
 
     actions = []
     blocked = []
@@ -394,6 +412,9 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
                 "op": "talent", "args": [], "reason": f"天赋战力缺口 {gaps['giftPower']}",
                 "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op talent",
                 "expectedPowerGain": gaps["giftPower"], "estimatedCost": talent_cost, "costUnit": "金币",
+                "priorityScore": round(
+                    _priority_score(gaps["giftPower"], talent_cost, "金币")
+                    * SUBSYSTEM_WEIGHTS["talent"], 4),
             })
     if gaps["stargodPower"] > 0:
         star_item = _balance_value(balances, "", item_id=90)
@@ -474,14 +495,14 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             "op": "source", "args": ["--source-part", "star", "--source-mode", "max"],
             "reason": f"源兽神觉剩余 {source_star_gap} 星",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op source --source-part star --source-mode max",
-            "priorityScore": round(source_star_ratio * 100, 4),
+            "priorityScore": round(source_star_ratio * SUBSYSTEM_WEIGHTS["sourceStar"] * 100, 4),
         })
     if source_stage_gap > 0:
         actions.append({
             "op": "source", "args": ["--source-part", "stage", "--source-mode", "max"],
             "reason": f"源兽神觉剩余 {source_stage_gap} 阶",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op source --source-part stage --source-mode max",
-            "priorityScore": round(source_stage_ratio * 100, 4),
+            "priorityScore": round(source_stage_ratio * SUBSYSTEM_WEIGHTS["sourceStage"] * 100, 4),
         })
     for idx, slot in enumerate((pet.get("yuanhun") or {}).get("slots") or []):
         slot_max = _int(slot.get("jobMaxLevel"))
@@ -609,6 +630,8 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             "yuanhunJobGap": yuanhun_job_gap,
             "yuanhunInactive": inactive_yuanhun,
             "subsystemGapRatios": subsystem_ratios,
+            "subsystemGapWeighted": subsystem_weighted,
+            "subsystemWeights": dict(SUBSYSTEM_WEIGHTS),
             "equipmentEmptySlots": equipment_empty_slots,
             "equipmentCandidates": equipment_candidates,
             "equipmentEquipTarget": equipment_equip_target,

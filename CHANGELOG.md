@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 培养帕累托权重：`scripts/aoqi-cultivate-pareto.py` 新增 `SUBSYSTEM_WEIGHTS`，源兽星级/阶数权重 2.0、天赋 0.5、其余子系统 1.0；`subsystem_gap` 改为按权重求和并输出原始/加权细分，源兽与天赋动作 `priorityScore` 同步应用权重。
 - 回归奖励补漏：`scripts/aoqi-activity.py` 新增 `reback-memory`（回归豪礼 TAB1 回忆奖励，`1039_5_0` 读取档位与 `pb` 已领标记，`1039_5_1 {index, ci}` 逐项领取固定奖励，写后重读 `pb` 校验；只读预览/写后摘要输出 `claimableDetails/items/claimedDetails`，默认全活动检查包含该项）；同时明确笼统「领取奖励」先只读汇总全部奖励包装的可领项，不只按最近上下文领取单一活动。
 - 竞技场包装：新增 `scripts/aoqi-arena.py`，覆盖 ArenaV3 `16_24_A` 状态/可见对手、`16_24_F` 对手守阵、`16_24_E` 单次挑战与 `16_24_K` 排名达标奖励领取；校验入战区、守阵、每日剩余次数、目标排名及 `ppz`/赛季最高排名，默认只读预览，`--apply --user-said` 写前重读、写后回读次数、排名与已领标记，结果及可选战报只写仓库外。
 - 宠物获取链路三轮审计加固：公共 `scripts/aoqi-pet-acquire-utils.py` 的 `1022_1` 回读同时识别同实例 id 原地进化为目标（新增 `inheritedTargetIds`）与新实例 id，修复原地进化成功被误判失败；`build_evolve_js`/`apply_pet_acquisition` 透传 `prereqRaces`，直接新获得（`ch=0`）写前实时发现已拥有前置形态时零写入阻断；`scripts/aoqi-pet-evo.py` 直接新获得 JS 写前同样复核官方前置，已出现前置则拒绝发送 `1022_1`；`scripts/aoqi-claim-apply.py` 仅 `ch=1` 透传 `predRace`，回读校验进化路径前置实例被消耗或变为目标；`scripts/aoqi-reback-exchange-apply.py` 与 `scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-league-shop.py` 的精灵兑换/任选 `PetOpen`/`PetGain` 写前实时读取背包+仓库复核目标未拥有、前置实例 id/raceId/背包位置，`directNew` 计划发现已拥有前置则判计划过期并零写入阻断。

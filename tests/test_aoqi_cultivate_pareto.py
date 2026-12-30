@@ -61,8 +61,9 @@ def sample_state():
 def test_analyze_features_and_frontier(mod):
     result = mod.analyze(sample_state())
     recs = {r["petId"]: r for r in result["allRecords"]}
-    assert recs[1]["objectives"] == {"current_power": 5000, "power_gap": 20, "subsystem_gap": 0.5}
+    assert recs[1]["objectives"] == {"current_power": 5000, "power_gap": 20, "subsystem_gap": 0.6}
     assert recs[1]["details"]["subsystemGapRatios"]["astrolabeUnlit"] == 0.5
+    assert recs[1]["details"]["subsystemGapWeighted"]["talent"] == 0.1
     assert recs[4]["objectives"]["power_gap"] == 90
     assert recs[4]["objectives"]["subsystem_gap"] == 0
     frontier_ids = [r["petId"] for r in result["frontier"]]
@@ -92,9 +93,12 @@ def test_source_star_gap_and_breakthrough_actions(mod):
     res = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})
     rec = res["allRecords"][0]
     assert rec["details"]["sourceStarGap"] == 7
-    assert rec["objectives"]["subsystem_gap"] == 0.875
+    assert rec["objectives"]["subsystem_gap"] == 1.75
+    assert mod.SUBSYSTEM_WEIGHTS["sourceStar"] > mod.SUBSYSTEM_WEIGHTS["talent"]
+    assert rec["details"]["subsystemGapWeighted"]["sourceStar"] == 1.75
     source_actions = [a for a in rec["nextActions"] if a["op"] == "source"]
     assert source_actions and "--source-part star" in source_actions[0]["command"]
+    assert source_actions[0]["priorityScore"] == 175.0
 
     p2 = pet(32, "[灵初]突破", 4000, breakdown(), unlit=0)
     p2["astrolabe"]["canBreakthrough"] = True
