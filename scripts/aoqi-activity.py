@@ -1803,7 +1803,9 @@ __WRITE_RESP_CLASSIFIER__
         }
         const st1 = await rLoginRead();
         act.final = { ld: st1.ld, claimedIndices: st1.go, claimableCount: st1.claimable.length,
-                      claimableDetails: st1.claimableDetails, needsSelectCount: st1.needsSelect.length };
+                      claimableDetails: st1.claimableDetails,
+                      claimedDetails: st1.claimedDetails,
+                      needsSelectCount: st1.needsSelect.length };
         if (!act.failed) {
           const left = st1.claimable.filter((i) => done.has(i));
           if (left.length) act.failed = { id: left[0], error: '未在重读状态中变为已领' };

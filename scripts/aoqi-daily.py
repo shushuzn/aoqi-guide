@@ -26,10 +26,13 @@
   第 2/4/6/8/10 天官方走 StrengthenCombo 神运极品面板（`ActStrengthenPayment.doPay`）：选中 target 时
   `1019_1 {ai:5784, bi, ch:0, pi:<目标精灵实例 id>, ci}`，材料补偿 `1019_1 {ai:5784, bi, ch:1, pi:-1, ci}`，
   `ci` 由 `AQLib.ActUtil.getNewChangeSetId()` 生成；选项按官方 `SignGetPrize` 配置生成，PetOpen/PetGain 选项按 `po`/`pg`
-  标注已开启/已获得并阻断，PetOpen 按 `docs/data/pet-evo-config.json` 的 `evoType` 区分直接新获得与需前置（evoType=2 需拥有缓存核验）；
+  标注已开启/已获得并阻断，PetOpen 按 `docs/data/pet-evo-config.json` 的 `evoType`/`cmdEvoId` 区分直接新获得
+  （`1022_1 {pi:-1, ch:0}`）与需前置（`evoType=2`，`1022_1 {pi:<前置实例>, ch:1}`）；选择 PetOpen/PetGain 前必须
+  实时刷新背包+仓库拥有缓存（`aoqi-preclaim-refresh.py` 门禁，失败零写入中止），PetOpen 写后串接 `1022_1` 完成实际获得，
+  最终回读要求签到奖励已领、`pg[petIndex]=true` 且实时背包/仓库出现目标精灵；
   默认只读列出待选档位/选项；`--apply --user-said` 需 `kind:select` 已批准契约与 `--select-task`，
   按 `aoqi-op-guard.py step --surface "选TA：<选项名>"`（神运极品带目标精灵实例）门禁发送，写后回读 `bX.oo`，
-  PetOpen/PetGain 校验 `po`/`pg`，神运极品校验目标精灵 `checkPetIsReachCombo`；
+  神运极品校验目标精灵 `checkPetIsReachCombo is true`（缺失/未知即阻断，不得跳过）；
   状态输出只保留选项数量，完整选项表仅在 `--op select` 计划/预览按需生成；
 - 结果只写仓库外 JSON。
 """
@@ -61,6 +64,7 @@ REPO = os.path.realpath(os.path.join(HERE, ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-daily.json")
 DEFAULT_OWNED_PATH = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 PET_EVO_CONFIG_PATH = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
+DEFAULT_OWNED_MAX_AGE_SEC = 24 * 3600
 SIGN_COMMON_ENHANCE_COMBO = "11-91-31-62-41"
 
 SIGN_EXT = "SignGetPrize"
@@ -142,6 +146,22 @@ def material_desc(raw: str) -> str:
     return "、".join(parts)
 
 
+def load_pet_evo_module() -> Any:
+    path = os.path.join(HERE, "aoqi-pet-evo.py")
+    spec = importlib.util.spec_from_file_location("aoqi_pet_evo_for_daily", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_preclaim_module() -> Any:
+    path = os.path.join(HERE, "aoqi-preclaim-refresh.py")
+    spec = importlib.util.spec_from_file_location("aoqi_preclaim_for_daily", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def load_pet_evo_config(path: str | None = None) -> dict:
     path = path or PET_EVO_CONFIG_PATH
     try:
@@ -153,24 +173,44 @@ def load_pet_evo_config(path: str | None = None) -> dict:
     return entries if isinstance(entries, dict) else {}
 
 
-def load_owned_races(path: str | None = None) -> tuple[set[int] | None, dict]:
-    """读取拥有精灵缓存中的 raceId 集合；缺失或损坏时返回 None。"""
+def _owned_cache_freshness(scanned_at: Any, *, now: dt.datetime | None = None,
+                            max_age_sec: int = DEFAULT_OWNED_MAX_AGE_SEC) -> dict[str, Any]:
+    out: dict[str, Any] = {"scannedAt": scanned_at, "ageSec": None, "stale": None}
+    if not isinstance(scanned_at, str) or not scanned_at.strip():
+        return out
+    try:
+        ts = dt.datetime.fromisoformat(scanned_at.strip().replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=dt.timezone.utc)
+        ref = now or dt.datetime.now(dt.timezone.utc)
+        age = max(0, int((ref - ts.astimezone(dt.timezone.utc)).total_seconds()))
+        out["ageSec"] = age
+        out["stale"] = age > int(max_age_sec)
+    except Exception:
+        out["stale"] = True
+    return out
+
+
+def load_owned_pets(path: str | None = None) -> tuple[list[dict[str, Any]], dict]:
+    """读取拥有精灵缓存，保留实例 id/raceId/name/level/bag 供 PetOpen 前置核验。"""
     path = path or DEFAULT_OWNED_PATH
-    info = {
+    info: dict[str, Any] = {
         "path": os.path.abspath(path) if path else "",
-        "available": False, "petCount": 0, "scannedAt": None, "error": None,
+        "available": False, "petCount": 0, "totalPets": 0,
+        "scannedAt": None, "ageSec": None, "stale": None, "error": None,
     }
     if not path or not os.path.isfile(path):
         info["error"] = "拥有精灵缓存不存在"
-        return None, info
+        return [], info
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except Exception as exc:
         info["error"] = f"拥有精灵缓存读取失败：{exc}"
-        return None, info
+        return [], info
     raw_pets = data.get("pets") if isinstance(data, dict) else data
-    races: set[int] = set()
+    pets: list[dict[str, Any]] = []
+    seen: set[tuple[int, int, str]] = set()
     for p in raw_pets or []:
         if not isinstance(p, dict):
             continue
@@ -178,12 +218,34 @@ def load_owned_races(path: str | None = None) -> tuple[set[int] | None, dict]:
             rid = int(p.get("raceId", p.get("race")))
         except (TypeError, ValueError):
             continue
-        if rid > 0:
-            races.add(rid)
+        if rid <= 0:
+            continue
+        pid = _as_int(p.get("id")) or 0
+        bag = str(p.get("bag") or "")
+        key = (pid, rid, bag)
+        if key in seen:
+            continue
+        seen.add(key)
+        pets.append({
+            "id": pid, "raceId": rid,
+            "name": str(p.get("name") or ""),
+            "level": _as_int(p.get("level")) or 0,
+            "bag": bag,
+        })
+    scanned_at = data.get("scannedAt") if isinstance(data, dict) else None
+    info.update(_owned_cache_freshness(scanned_at))
     info["available"] = True
-    info["petCount"] = len(races)
-    info["scannedAt"] = data.get("scannedAt") if isinstance(data, dict) else None
-    return races, info
+    info["petCount"] = len({p["raceId"] for p in pets})
+    info["totalPets"] = len(pets)
+    return pets, info
+
+
+def load_owned_races(path: str | None = None) -> tuple[set[int] | None, dict]:
+    """读取拥有精灵缓存中的 raceId 集合；缺失或损坏时返回 None。"""
+    pets, info = load_owned_pets(path)
+    if not info.get("available"):
+        return None, info
+    return {p["raceId"] for p in pets}, info
 
 
 def _annotate_pet_option(option: dict, idx: int, kind: str, race: int, *,
@@ -217,10 +279,15 @@ def _annotate_pet_option(option: dict, idx: int, kind: str, race: int, *,
                     pass
             req_names = [str(x) for x in (entry.get("requiredNames") or [])]
             evo_type = entry.get("evoType")
+            cmd_evi = _as_int(entry.get("cmdEvoId"))
             option.update({
                 "evoType": evo_type, "evoTypeLabel": entry.get("evoTypeLabel") or "",
                 "requiredRaces": req_races, "requiredNames": req_names,
+                "cmdEvoId": cmd_evi,
             })
+            if not cmd_evi:
+                if blocked is None:
+                    blocked = "PetOpen 缺少官方 cmdEvoId，无法生成 1022_1 进化请求"
             if evo_type in (1, 3):
                 option.update({"requiresPrereq": False, "directNew": True, "prereqOwned": True})
             elif evo_type == 2:
@@ -369,6 +436,7 @@ def build_read_js(wait_ms: int = 8000) -> str:
     const petRaces = {json.dumps(SIGN_PET_RACE_IDS)};
     const petNames = {{}};
     const bagPets = [];
+    let reachComboError = null;
     try {{
       const dictSvc = A.ServiceContainer && typeof A.ServiceContainer.getService === 'function'
         ? A.ServiceContainer.getService('PetDictionaryDataService') : null;
@@ -406,16 +474,22 @@ def build_read_js(wait_ms: int = 8000) -> str:
               bag: 'pack',
             }};
             try {{
-              if (comboSvc && comboItem && typeof comboSvc.checkPetIsReachCombo === 'function') {{
-                rec.reachCombo = !!comboSvc.checkPetIsReachCombo(p, comboItem);
+              if (!(comboSvc && comboItem && typeof comboSvc.checkPetIsReachCombo === 'function')) {{
+                throw new Error('StrengthenCombo 校验服务或配置不可用');
               }}
-            }} catch (e4) {{}}
+              rec.reachCombo = !!comboSvc.checkPetIsReachCombo(p, comboItem);
+            }} catch (e4) {{
+              rec.reachCombo = null;
+              rec.reachComboError = String((e4 && e4.message) || e4);
+              if (!reachComboError) reachComboError = rec.reachComboError;
+            }}
             bagPets.push(rec);
           }} catch (e5) {{}}
         }}
       }}
     }} catch (e) {{}}
-    resolve({{ ok: true, sign: sign, daily: daily, petNames: petNames, bagPets: bagPets }});
+    resolve({{ ok: true, sign: sign, daily: daily, petNames: petNames,
+               bagPets: bagPets, reachComboError: reachComboError }});
   }})();
 }}))()"""
 
@@ -731,6 +805,7 @@ def sign_pet_index(race_id: int) -> int | None:
 def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
                      choice: str | None = None, race: int | None = None,
                      option: int | None = None, pet_id: int | None = None,
+                     prereq_id: int | None = None,
                      owned_path: str | None = None) -> dict[str, Any]:
     plan: dict[str, Any] = {
         "op": "select", "allowed": False, "blockedReasons": [],
@@ -764,10 +839,13 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
     day = int(prize["day"])
     even_day = day in (2, 4, 6, 8, 10)
     evo_config: dict = {}
+    owned_pets: list[dict[str, Any]] = []
     owned_races: set[int] | None = None
     if not even_day:
         evo_config = load_pet_evo_config()
-        owned_races, owned_info = load_owned_races(owned_path)
+        owned_pets, owned_info = load_owned_pets(owned_path)
+        owned_races = ({int(p["raceId"]) for p in owned_pets}
+                       if owned_info.get("available") else None)
         plan["ownedCache"] = owned_info
     options = build_sign_select_options(
         day, sign_state.get("petNames"), sign_state=sign_state,
@@ -788,14 +866,20 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
             if pid <= 0 or rid not in allowed_races:
                 continue
             reach = p.get("reachCombo")
-            candidate_pets.append({
+            rec = {
                 "id": pid, "raceId": rid, "name": str(p.get("name") or ""),
                 "level": int(p.get("level") or 0),
                 "reachCombo": reach if isinstance(reach, bool) else None,
-            })
+            }
+            if p.get("reachComboError"):
+                rec["reachComboError"] = str(p.get("reachComboError"))
+            candidate_pets.append(rec)
         plan["candidatePets"] = candidate_pets
         plan["candidatePetCount"] = len(candidate_pets)
     chosen = None
+    if race is not None and int(race) <= 0:
+        plan["blockedReasons"].append(f"--select-race={race} 必须为正整数 raceId")
+        return plan
     if option is not None:
         if 0 <= int(option) < len(options):
             chosen = options[int(option)]
@@ -828,6 +912,8 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
                 plan["blockedReasons"].append(
                     f"--select-race={race} 不在神运极品官方候选 raceId 列表中"
                 )
+            else:
+                plan["selectedRaceId"] = int(race)
         elif chosen.get("raceId") != int(race):
             plan["blockedReasons"].append(
                 f"--select-race={race} 与 --select-option={option} 不一致（选项 raceId={chosen.get('raceId')}）"
@@ -853,11 +939,17 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
     if pet_id is not None and chosen.get("kind") != "CommonEnhancePrize":
         plan["blockedReasons"].append("--select-pet-id 仅适用于神运极品选项（ch=0）")
         return plan
+    if prereq_id is not None and not (
+        chosen.get("kind") == "PetOpen" and chosen.get("evoType") == 2
+    ):
+        plan["blockedReasons"].append("--select-prereq-id 仅适用于 PetOpen evoType=2 选项")
+        return plan
     choice_out = str(chosen.get("label") or "").strip()
     if not choice_out:
         plan["blockedReasons"].append("缺少 --select-choice 选项名称")
         return plan
     target_pet: dict | None = None
+    evo_plan: dict[str, Any] | None = None
     guard_choice = choice_out
     with_ci = False
     if chosen.get("kind") == "CommonEnhancePrize":
@@ -887,10 +979,18 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
                 "神运极品选项需用 --select-pet-id 指定背包目标精灵实例（可配合 --select-race 校验）"
             )
         if sel_pet is not None:
-            if sel_pet.get("reachCombo") is True:
+            reach = sel_pet.get("reachCombo")
+            if reach is True:
                 plan["blockedReasons"].append(
                     f"目标精灵 {sel_pet.get('name') or sel_pet['raceId']}(id={sel_pet['id']}) "
                     "已达到神运极品养成，不能再选择神运极品；可改选材料补偿"
+                )
+            elif reach is not False:
+                detail = sel_pet.get("reachComboError")
+                plan["blockedReasons"].append(
+                    f"目标精灵 {sel_pet.get('name') or sel_pet['raceId']}(id={sel_pet['id']}) "
+                    "的神运极品达成状态无法确认（reachCombo="
+                    f"{reach!r}{'；' + detail if detail else ''}），禁止写入"
                 )
             if selected_race is not None and int(sel_pet["raceId"]) != int(selected_race):
                 plan["blockedReasons"].append(
@@ -912,6 +1012,59 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
         guard_choice = f"{choice_out}（{pet_name} id={target_pet['id']}）"
         race_id = int(target_pet["raceId"])
         pet_index = None
+    elif chosen.get("kind") == "PetOpen":
+        race_id = int(chosen.get("raceId") or 0)
+        pet_index = sign_pet_index(race_id)
+        entry = evo_config.get(str(race_id)) if isinstance(evo_config, dict) else None
+        if not isinstance(entry, dict):
+            plan["blockedReasons"].append(f"缺少 raceId={race_id} 的官方 evo 配置，无法生成 1022_1 请求")
+            return plan
+        try:
+            pet_evo = load_pet_evo_module()
+            evo_type = entry.get("evoType")
+            if evo_type in (1, 3):
+                evo_arg: int | None = -1
+            elif evo_type == 2:
+                if prereq_id is not None:
+                    pred = next((p for p in owned_pets
+                                 if int(p.get("id") or 0) == int(prereq_id)), None)
+                    if pred is None:
+                        plan["blockedReasons"].append(
+                            f"--select-prereq-id={prereq_id} 不在拥有缓存中，无法确认前置实例"
+                        )
+                        return plan
+                    required = [int(x) for x in (entry.get("requiredRaces") or [])]
+                    if int(pred.get("raceId") or 0) not in required:
+                        plan["blockedReasons"].append(
+                            f"--select-prereq-id={prereq_id} 的 raceId={pred.get('raceId')} "
+                            f"不在官方 requiredRaces={required} 中"
+                        )
+                        return plan
+                    if int(pred.get("id") or 0) <= 0:
+                        plan["blockedReasons"].append(
+                            f"--select-prereq-id={prereq_id} 缺少有效实例 id"
+                        )
+                        return plan
+                    evo_arg = int(prereq_id)
+                else:
+                    evo_arg = None
+            else:
+                plan["blockedReasons"].append(f"不支持的 PetOpen evoType={evo_type!r}")
+                return plan
+            evo_plan = pet_evo.plan_evolve(entry, owned_pets, race_id, evo_arg)
+            if evo_plan.get("mode") == "evolve" and int(evo_plan.get("pi") or 0) <= 0:
+                plan["blockedReasons"].append(
+                    "拥有缓存缺少前置实例 id，请用 --select-prereq-id 指定，"
+                    "或先刷新拥有缓存后重试"
+                )
+                return plan
+        except Exception as exc:
+            plan["blockedReasons"].append(f"PetOpen 进化计划不可用：{exc}")
+            return plan
+        payload = {"ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]), "ch": int(chosen["option"])}
+        with_ci = False
+        label = f"签到第 {day} 天任选：{choice_out}"
+        guard_choice = choice_out
     elif chosen.get("kind") == "Material" and even_day:
         payload = {
             "ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]),
@@ -950,6 +1103,12 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
         item["petId"] = int(target_pet["id"])
         item["petName"] = str(target_pet.get("name") or "")
         item["targetPet"] = target_pet
+    elif chosen.get("kind") == "PetOpen":
+        item["evoType"] = chosen.get("evoType")
+        item["evoPlan"] = evo_plan
+        item["prereqExplicit"] = bool(prereq_id is not None)
+        if evo_plan and evo_plan.get("mode") == "evolve":
+            item["prereqId"] = int(evo_plan.get("pi") or 0)
     elif even_day and chosen.get("kind") == "Material":
         item["petId"] = -1
     plan["target"] = item
@@ -957,10 +1116,10 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
     plan["needsWrite"] = True
     return plan
 
-
 def make_plan(op: str, state: dict[str, Any], *, select_index: int | None = None,
               select_choice: str | None = None, select_race: int | None = None,
               select_option: int | None = None, select_pet_id: int | None = None,
+              select_prereq_id: int | None = None,
               select_owned_path: str | None = None) -> dict[str, Any]:
     if op == "info":
         return {"op": "info", "allowed": True, "blockedReasons": [], "needsWrite": False}
@@ -972,7 +1131,7 @@ def make_plan(op: str, state: dict[str, Any], *, select_index: int | None = None
         return make_select_plan(
             state["sign"], index=select_index, choice=select_choice,
             race=select_race, option=select_option, pet_id=select_pet_id,
-            owned_path=select_owned_path,
+            prereq_id=select_prereq_id, owned_path=select_owned_path,
         )
     raise ValueError(f"未知 op：{op}")
 
@@ -1027,6 +1186,28 @@ def verify_sign_write(state: dict[str, Any], op: str, before: dict[str, Any]) ->
     return True, None
 
 
+def verify_select_claim_opened(state: dict[str, Any], item: dict[str, Any]) -> tuple[bool, str | None]:
+    """检查 1019_1 后签到奖励已领取且 PetOpen/PetGain 选项状态已开启或获得。"""
+    idx = int(item["index"])
+    prize = next((p for p in state["sign"]["prizes"]
+                  if int(p["serverIndex"]) == idx), None)
+    if prize is None:
+        return False, f"回读缺少签到奖励 serverIndex={idx}"
+    if prize.get("claimed") is not True:
+        return False, "回读签到奖励领取状态仍为未领"
+    if item.get("selectKind") in ("PetOpen", "PetGain"):
+        pi = item.get("petIndex")
+        if pi is not None and int(pi) >= 0:
+            pi = int(pi)
+            po = state["sign"].get("petOpen") or []
+            pg = state["sign"].get("petGet") or []
+            open_ok = pi < len(po) and bool(po[pi])
+            get_ok = pi < len(pg) and bool(pg[pi])
+            if not (open_ok or get_ok):
+                return False, f"回读签到奖励已领但 po/pg 未显示目标精灵状态（petIndex={pi}）"
+    return True, None
+
+
 def verify_claim_item(state: dict[str, Any], item: dict[str, Any]) -> tuple[bool, str | None]:
     kind = item["kind"]
     idx = int(item["index"])
@@ -1046,36 +1227,47 @@ def verify_claim_item(state: dict[str, Any], item: dict[str, Any]) -> tuple[bool
                 return bool(prize["claimed"]), (None if prize["claimed"] is True else "回读签到奖励领取状态仍为未领")
         return False, f"回读缺少签到奖励 serverIndex={idx}"
     if kind == "signSelect":
-        for prize in state["sign"]["prizes"]:
-            if int(prize["serverIndex"]) != idx:
-                continue
-            if prize.get("claimed") is not True:
-                return False, "回读签到奖励领取状态仍为未领"
-            select_kind = item.get("selectKind")
-            pet_index = item.get("petIndex")
-            if select_kind in ("PetOpen", "PetGain") and pet_index is not None and int(pet_index) >= 0:
-                pi = int(pet_index)
-                po = state["sign"].get("petOpen") or []
-                pg = state["sign"].get("petGet") or []
-                open_ok = pi < len(po) and bool(po[pi])
-                get_ok = pi < len(pg) and bool(pg[pi])
-                if not (open_ok or get_ok):
-                    return False, f"回读签到奖励已领但 po/pg 未显示目标精灵状态（petIndex={pi}）"
-            if select_kind == "CommonEnhancePrize" and item.get("petId") is not None:
-                pid = int(item["petId"])
-                pet = next((p for p in (state["sign"].get("bagPets") or [])
-                            if int(p.get("id") or 0) == pid), None)
-                if pet is None:
-                    return False, f"回读背包未找到神运极品目标精灵 id={pid}"
-                if "reachCombo" in pet and pet.get("reachCombo") is not True:
-                    return False, (
-                        f"回读神运极品目标精灵 id={pid} 的 checkPetIsReachCombo"
-                        f" 仍为 {pet.get('reachCombo')!r}"
-                    )
-            return True, None
-        return False, f"回读缺少签到奖励 serverIndex={idx}"
+        opened_ok, opened_err = verify_select_claim_opened(state, item)
+        if not opened_ok:
+            return False, opened_err
+        select_kind = item.get("selectKind")
+        pet_index = item.get("petIndex")
+        if select_kind in ("PetOpen", "PetGain") and pet_index is not None and int(pet_index) >= 0:
+            pi = int(pet_index)
+            po = state["sign"].get("petOpen") or []
+            pg = state["sign"].get("petGet") or []
+            open_ok = pi < len(po) and bool(po[pi])
+            get_ok = pi < len(pg) and bool(pg[pi])
+            if not get_ok:
+                return False, (
+                    f"回读签到奖励已领但 pg[{pi}] 仍为 {get_ok}（po={open_ok}），"
+                    "目标精灵尚未实际获得"
+                )
+        if select_kind == "CommonEnhancePrize" and item.get("petId") is not None:
+            pid = int(item["petId"])
+            pet = next((p for p in (state["sign"].get("bagPets") or [])
+                        if int(p.get("id") or 0) == pid), None)
+            if pet is None:
+                return False, f"回读背包未找到神运极品目标精灵 id={pid}"
+            reach = pet.get("reachCombo")
+            if reach is not True:
+                detail = pet.get("reachComboError")
+                return False, (
+                    f"回读神运极品目标精灵 id={pid} 的 checkPetIsReachCombo"
+                    f" 未确认为 true（值={reach!r}{'；' + str(detail) if detail else ''}）"
+                )
+        return True, None
     return False, f"未知领取项类型：{kind}"
 
+
+def verify_live_pet_owned(pets: list[dict[str, Any]], target: dict[str, Any]) -> tuple[bool, str | None]:
+    race_id = int(target.get("raceId") or 0)
+    if race_id <= 0:
+        return True, None
+    hits = [p for p in pets if int(p.get("raceId") or 0) == race_id]
+    if not hits:
+        return False, f"实时背包/仓库未找到目标精灵 raceId={race_id}"
+    return True, None
 
 def item_still_claimable(state: dict[str, Any], item: dict[str, Any]) -> bool:
     kind = item["kind"]
@@ -1099,11 +1291,39 @@ def validate_live_strengthen_target(state: dict[str, Any], target: dict[str, Any
                 if int(p.get("id") or 0) == pid), None)
     if pet is None:
         return f"写前重读：神运极品目标精灵 id={pid} 不在背包候选列表"
-    if pet.get("reachCombo") is True:
+    reach = pet.get("reachCombo")
+    if reach is True:
         return f"写前重读：神运极品目标精灵 id={pid} 已达到神运极品养成"
+    if reach is not False:
+        detail = pet.get("reachComboError")
+        return (
+            f"写前重读：神运极品目标精灵 id={pid} 的 checkPetIsReachCombo"
+            f" 无法确认为 false（值={reach!r}{'；' + str(detail) if detail else ''}），禁止写入"
+        )
     if target.get("raceId") and int(pet.get("raceId") or 0) != int(target["raceId"]):
         return f"写前重读：目标精灵 id={pid} 的 raceId 与计划不一致"
     return None
+
+
+def read_live_owned_snapshot(client: Any, preclaim: Any, wait_ms: int,
+                              timings: dict[str, float], owned_cache: str,
+                              *, source: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """实时读取背包+仓库并刷新拥有缓存；快照异常/为空/写入失败直接抛错，调用方须零写入中止。"""
+    t0 = time.time()
+    snapshot = client.eval(preclaim.build_owned_read_js(wait_ms))
+    timings["snapshotSec"] = round(timings.get("snapshotSec", 0.0) + time.time() - t0, 2)
+    if not isinstance(snapshot, dict):
+        raise RuntimeError("实时拥有精灵快照不是对象")
+    errors = [str(x) for x in (snapshot.get("errors") or []) if str(x)]
+    if not snapshot.get("ok") or errors:
+        raise RuntimeError("；".join(errors) or "实时拥有精灵快照 ok=false")
+    pets = preclaim.snapshot_pets(snapshot)
+    if not pets:
+        raise RuntimeError("实时背包+仓库快照为空")
+    refresh = preclaim.refresh_owned_from_snapshot(
+        snapshot, out_path=owned_cache, source=source,
+    )
+    return pets, refresh
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1119,8 +1339,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--select-option", type=int, help="官方选项下标 ch（0..80/1，含材料补偿项）")
     ap.add_argument("--select-pet-id", type=int,
                     help="神运极品选项（偶数天 ch=0）的背包目标精灵实例 id（写入 pi）")
+    ap.add_argument("--select-prereq-id", type=int,
+                    help="PetOpen evoType=2 选项的前置精灵实例 id（1022_1 的 pi）；省略自动选择最优前置")
     ap.add_argument("--owned-cache", default=DEFAULT_OWNED_PATH,
-                    help=f"拥有精灵缓存路径（校验 PetOpen 前置，默认 {DEFAULT_OWNED_PATH}）")
+                    help=f"拥有精灵缓存路径（PetOpen 预览校验与写前实时刷新，默认 {DEFAULT_OWNED_PATH}）")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
@@ -1140,16 +1362,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     select_args = (args.select_index is not None or args.select_choice is not None
                    or args.select_race is not None or args.select_option is not None
-                   or args.select_pet_id is not None or bool(args.select_task))
+                   or args.select_pet_id is not None or args.select_prereq_id is not None
+                   or bool(args.select_task))
     if args.op != "select" and select_args:
         print("错误：--select-* 参数只能配合 --op select 使用", file=sys.stderr)
         return 2
     if args.op == "select":
         if args.select_index is None and (args.select_choice or args.select_race is not None
                                           or args.select_option is not None
-                                          or args.select_pet_id is not None):
-            print("错误：指定 --select-choice/--select-race/--select-option/--select-pet-id "
-                  "时必须同时提供 --select-index", file=sys.stderr)
+                                          or args.select_pet_id is not None
+                                          or args.select_prereq_id is not None):
+            print("错误：指定 --select-choice/--select-race/--select-option/--select-pet-id/"
+                  "--select-prereq-id 时必须同时提供 --select-index", file=sys.stderr)
             return 2
         if args.apply:
             if args.select_index is None:
@@ -1186,6 +1410,8 @@ def main(argv: list[str] | None = None) -> int:
         "ambiguousWrite": 0,
         "ambiguousConfirmedWrite": 0,
         "verifiedByReadback": False,
+        "warnings": [],
+        "summary": {},
         "errors": [],
     }
 
@@ -1219,10 +1445,28 @@ def main(argv: list[str] | None = None) -> int:
 
         state = read_state()
         result["stateBefore"] = summarize_state(state)
+        pre_live_entries = None
+        pre_live_preclaim = None
+        if args.op == "select" and args.apply and args.select_index is not None:
+            prize = next((p for p in (state.get("sign", {}).get("prizes") or [])
+                          if int(p.get("serverIndex", -1)) == int(args.select_index)), None)
+            if prize and int(prize.get("day") or 0) in (1, 3, 5, 7, 9):
+                try:
+                    pre_live_preclaim = load_preclaim_module()
+                    pre_live_entries, pre_refresh = read_live_owned_snapshot(
+                        client, pre_live_preclaim, args.wait_ms, timings, args.owned_cache,
+                        source="aoqi-daily select preclaim",
+                    )
+                    result["ownedRefresh"] = pre_refresh
+                except Exception as exc:
+                    raise RuntimeError(
+                        f"写前拥有精灵实时刷新/校验失败，已中止写入：{exc}"
+                    ) from exc
         plan = make_plan(
             args.op, state, select_index=args.select_index, select_choice=args.select_choice,
             select_race=args.select_race, select_option=args.select_option,
-            select_pet_id=args.select_pet_id, select_owned_path=args.owned_cache,
+            select_pet_id=args.select_pet_id, select_prereq_id=args.select_prereq_id,
+            select_owned_path=args.owned_cache,
         )
         result["plan"] = plan
 
@@ -1287,80 +1531,251 @@ def main(argv: list[str] | None = None) -> int:
             current = read_state()
             live_reason = validate_live_strengthen_target(current, target) if target else None
             if not target or not item_still_claimable(current, target) or live_reason:
-                result["ok"] = True
+                result["stateAfter"] = summarize_state(current)
+                reason = live_reason or "写前重读已不可领取或已领取"
                 result["blocked"] = True
-                result["summary"] = {
-                    "blockedReasons": [
-                        "写前重读确认目标签到任选奖励已不可领取" if (not target or not item_still_claimable(current, target))
-                        else live_reason
-                    ],
-                    "pendingSelect": plan.get("pendingSelect") or [],
-                }
+                result["blockedReasons"] = [f"写前重读：{reason}"]
+                result["summary"] = {"wouldWrite": False, "blockedReasons": result["blockedReasons"]}
+                result["ok"] = True
             else:
-                try:
-                    guard_select_step(args.select_task, target.get("guardChoice") or target["choice"])
-                except Exception as exc:
-                    result["errors"].append(str(exc))
-                    result["ok"] = False
-                    target = None
+                preclaim = None
+                pet_evo = None
+                if target.get("selectKind") in ("PetOpen", "PetGain"):
+                    try:
+                        preclaim = pre_live_preclaim or load_preclaim_module()
+                        pet_evo = load_pet_evo_module()
+                        if pre_live_entries is not None:
+                            live_entries = pre_live_entries
+                        else:
+                            live_entries, refresh = read_live_owned_snapshot(
+                                client, preclaim, args.wait_ms, timings, args.owned_cache,
+                                source="aoqi-daily select preclaim",
+                            )
+                            result["ownedRefresh"] = refresh
+                        if target.get("selectKind") == "PetOpen":
+                            entry = load_pet_evo_config().get(str(target.get("raceId")))
+                            if not isinstance(entry, dict):
+                                raise RuntimeError(f"缺少 raceId={target.get('raceId')} 官方 evo 配置")
+                            evo_type = entry.get("evoType")
+                            if evo_type in (1, 3):
+                                evo_arg: int | None = -1
+                            elif evo_type == 2:
+                                evo_arg = (int(target["prereqId"])
+                                           if target.get("prereqExplicit") else None)
+                            else:
+                                raise RuntimeError(f"不支持的 PetOpen evoType={evo_type!r}")
+                            target["evoPlan"] = pet_evo.plan_evolve(
+                                entry, live_entries, int(target["raceId"]), evo_arg,
+                            )
+                    except Exception as exc:
+                        result["errors"].append(
+                            f"写前拥有精灵实时刷新/校验失败，已中止写入：{exc}"
+                        )
+                        result["ok"] = False
+                        target = None
+                if target is not None:
+                    try:
+                        guard_select_step(args.select_task, target["guardChoice"])
+                    except Exception as exc:
+                        result["errors"].append(str(exc))
+                        result["ok"] = False
+                        target = None
                 if target is not None:
                     req = target["request"]
-                    resp = send_xt(req)
+                    t0 = time.time()
+                    try:
+                        resp = send_xt(req)
+                    except Exception as exc:
+                        resp = None
+                        result["errors"].append(f"{target['label']} 写请求异常：{exc}")
+                    timings["writeSec"] = round(time.time() - t0, 2)
+                    status = WRITE_UTILS.classify_write_resp(resp, require_r=True)
                     result["writes"].append({
-                        "kind": target["kind"], "index": target["index"], "day": target["day"],
-                        "label": target["label"], "choice": target["choice"],
-                        "request": req, "response": resp,
+                        "kind": "signSelect", "day": target["day"], "choice": target["choice"],
+                        "request": req, "response": resp, "class": status,
                     })
+                    sign_write = result["writes"][-1]
                     result["writeAttempted"] += 1
-                    status = _classify_response(resp)
+                    result["writeOk"] += 1 if status["ok"] else 0
+                    result["ambiguousWrite"] += 1 if status["ambiguous"] else 0
                     if status["ok"]:
-                        result["writeOk"] += 1
-                    elif status["ambiguous"]:
-                        result["ambiguousWrite"] += 1
-                    err = _response_error(resp)
-                    if err and not status["ambiguous"]:
-                        result["errors"].append(f"{target['label']} 领取失败：{err}")
+                        result["ok"] = True
+                    elif status["definiteFail"]:
+                        result["errors"].append(
+                            f"{target['label']} 写入失败：{status.get('error') or 'server r!=1'}"
+                        )
                         result["ok"] = False
                     else:
+                        result["warnings"].append(
+                            f"{target['label']} 写响应不确定（{status.get('error') or 'unknown'}），继续只读回读确认"
+                        )
+                    if status["ok"] or status["ambiguous"]:
+                        result["verified"] = False
                         time.sleep(max(0, args.throttle_ms) / 1000.0)
                         current = read_state()
                         result["stateAfter"] = summarize_state(current)
-                        verified, verr = verify_claim_item(current, target)
-                        if not verified:
+                        opened_ok, opened_err = verify_select_claim_opened(current, target)
+                        if not opened_ok:
                             prefix = "写响应不确定且" if status["ambiguous"] else ""
                             result["errors"].append(
-                                f"{target['label']} {prefix}回读校验失败：{verr or '未知原因'}"
+                                f"{target['label']} {prefix}回读校验失败：{opened_err or '未知原因'}"
                             )
                             result["ok"] = False
                         else:
-                            result["applied"] = True
-                            result["verified"] = True
-                            result["ok"] = True
-                            if status["ambiguous"]:
-                                result["verifiedByReadback"] = True
-                                result["ambiguousConfirmedWrite"] += 1
-                                result["writes"][-1]["verifiedByReadback"] = True
-                            remain = [p for p in plan.get("pendingSelect") or []
-                                      if int(p["serverIndex"]) != int(target["index"])]
-                            applied_info = {
-                                "day": target["day"], "serverIndex": target["index"],
-                                "label": target["label"], "choice": target["choice"],
-                                "option": target["option"], "kind": target["selectKind"],
-                                "raceId": target["raceId"],
-                            }
-                            if target.get("petId") is not None:
-                                applied_info["petId"] = target["petId"]
-                            if target.get("petName"):
-                                applied_info["petName"] = target["petName"]
-                            result["summary"] = {
-                                "appliedCount": 1,
-                                "applied": applied_info,
-                                "pendingSelect": remain,
-                            }
-            if result.get("stateAfter") is None:
-                result["stateAfter"] = summarize_state(current)
-            if "verified" not in result or result["verified"] is None:
-                result["verified"] = False
+                            evo_ok = True
+                            evo_errs: list[str] = []
+                            evo_info: dict[str, Any] | None = None
+                            live_pets_after: list[dict[str, Any]] | None = None
+                            select_kind = target.get("selectKind")
+                            if select_kind == "PetOpen":
+                                pi = target.get("petIndex")
+                                pg = current["sign"].get("petGet") or []
+                                pg_ok = pi is not None and int(pi) < len(pg) and bool(pg[int(pi)])
+                                if not pg_ok:
+                                    try:
+                                        t0 = time.time()
+                                        ar = client.eval(pet_evo.build_apply_js(target.get("evoPlan") or {}, args.wait_ms))
+                                        timings["evoWriteSec"] = round(time.time() - t0, 2)
+                                    except Exception as exc:
+                                        ar = None
+                                        evo_ok = False
+                                        evo_errs.append(f"1022_1 调用失败：{exc}")
+                                    if ar is not None:
+                                        if not isinstance(ar, dict):
+                                            evo_ok = False
+                                            evo_errs.append("1022_1 调用返回非对象")
+                                        else:
+                                            evo_plan = target.get("evoPlan") or {}
+                                            js_errors = list(ar.get("errors") or [])
+                                            other_errors = [
+                                                e for e in js_errors
+                                                if not str(e).startswith("1022_1 写入失败: ")
+                                                and not str(e).startswith("构造/发送 1022_1 失败: ")
+                                            ]
+                                            attempted = int(ar.get("writeAttempted") or 0)
+                                            writ_ok_n = int(ar.get("writeOk") or 0)
+                                            ambiguous = int(ar.get("ambiguousWrite") or 0)
+                                            result["writeAttempted"] += attempted
+                                            result["writeOk"] += writ_ok_n
+                                            result["ambiguousWrite"] += ambiguous
+                                            resp_evo = ar.get("response")
+                                            resp_evo_class = WRITE_UTILS.classify_write_resp(resp_evo, require_r=True)
+                                            after = ar.get("after") if isinstance(ar.get("after"), dict) else {}
+                                            after_pets = preclaim.snapshot_pets({
+                                                "pack": after.get("pack") or [],
+                                                "warehouse": after.get("warehouse") or [],
+                                            })
+                                            verified_evo, v_errors = pet_evo.verify_after(evo_plan, ar, after_pets)
+                                            response_ok = bool(resp_evo_class["ok"])
+                                            readback_confirmed = bool(
+                                                resp_evo_class["ambiguous"] and ambiguous > 0
+                                                and verified_evo and not other_errors
+                                            )
+                                            evo_ok = bool(
+                                                not other_errors
+                                                and (response_ok or readback_confirmed)
+                                                and verified_evo
+                                            )
+                                            evo_entry = {
+                                                "kind": "petEvo", "day": target["day"],
+                                                "raceId": target["raceId"], "choice": target["choice"],
+                                                "plan": evo_plan, "response": resp_evo,
+                                                "move": ar.get("move"),
+                                                "errors": js_errors,
+                                                "writeAttempted": attempted, "writeOk": writ_ok_n,
+                                                "ambiguousWrite": ambiguous,
+                                                "verified": evo_ok,
+                                            }
+                                            if readback_confirmed:
+                                                evo_entry["verifiedByReadback"] = True
+                                                result["verifiedByReadback"] = True
+                                                result["ambiguousConfirmedWrite"] += 1
+                                            result["writes"].append(evo_entry)
+                                            if evo_ok:
+                                                evo_info = {k: evo_plan.get(k) for k in ("mode", "pi", "targetRace", "evi", "ch")}
+                                                ref_after = pet_evo.refresh_owned_after_apply(preclaim, after, args.owned_cache)
+                                                result["ownedRefreshAfter"] = ref_after
+                                                pet_evo.add_owned_refresh_warning(result, ref_after)
+                                                live_pets_after = after_pets
+                                                current = read_state()
+                                                result["stateAfter"] = summarize_state(current)
+                                            else:
+                                                if other_errors:
+                                                    evo_errs.extend(other_errors)
+                                                if not response_ok and not readback_confirmed:
+                                                    evo_errs.extend(js_errors or ["1022_1 响应失败"])
+                                                if not verified_evo:
+                                                    evo_errs.extend(v_errors)
+                                if evo_ok and live_pets_after is None:
+                                    try:
+                                        live_pets_after, ref_after = read_live_owned_snapshot(
+                                            client, preclaim, args.wait_ms, timings, args.owned_cache,
+                                            source="aoqi-daily select after",
+                                        )
+                                        result["ownedRefreshAfter"] = ref_after
+                                        pet_evo.add_owned_refresh_warning(result, ref_after)
+                                    except Exception as exc:
+                                        evo_ok = False
+                                        evo_errs.append(f"写后拥有精灵实时快照失败：{exc}")
+                            elif select_kind == "PetGain":
+                                try:
+                                    live_pets_after, ref_after = read_live_owned_snapshot(
+                                        client, preclaim, args.wait_ms, timings, args.owned_cache,
+                                        source="aoqi-daily select after",
+                                    )
+                                    result["ownedRefreshAfter"] = ref_after
+                                    pet_evo.add_owned_refresh_warning(result, ref_after)
+                                except Exception as exc:
+                                    evo_ok = False
+                                    evo_errs.append(f"写后拥有精灵实时快照失败：{exc}")
+                            if evo_ok and select_kind in ("PetOpen", "PetGain"):
+                                if live_pets_after is None:
+                                    evo_ok = False
+                                    evo_errs.append("缺少写后实时背包/仓库快照")
+                                else:
+                                    live_ok, live_err = verify_live_pet_owned(live_pets_after, target)
+                                    if not live_ok:
+                                        evo_ok = False
+                                        evo_errs.append(live_err or "实时背包/仓库未找到目标精灵")
+                            if not evo_ok:
+                                prefix = "写响应不确定且" if status["ambiguous"] else ""
+                                detail = "；".join(x for x in evo_errs if x) or "后续校验失败"
+                                result["errors"].append(
+                                    f"{target['label']} {prefix}后续校验失败：{detail}"
+                                )
+                                result["ok"] = False
+                            else:
+                                verified, verr = verify_claim_item(current, target)
+                                if not verified:
+                                    prefix = "写响应不确定且" if status["ambiguous"] else ""
+                                    result["errors"].append(
+                                        f"{target['label']} {prefix}回读校验失败：{verr or '未知原因'}"
+                                    )
+                                    result["ok"] = False
+                                else:
+                                    if status["ambiguous"]:
+                                        sign_write["verifiedByReadback"] = True
+                                        result["verifiedByReadback"] = True
+                                        result["ambiguousConfirmedWrite"] += 1
+                                    result["applied"] = True
+                                    result["verified"] = True
+                                    result["ok"] = True
+                                    applied_info = {
+                                        "kind": target["kind"], "index": target["index"],
+                                        "day": target["day"], "label": target["label"],
+                                        "selectKind": target.get("selectKind"),
+                                        "option": target.get("option"),
+                                        "petId": target.get("petId"),
+                                        "petIndex": target.get("petIndex"),
+                                        "evoType": target.get("evoType"),
+                                        "raceId": target.get("raceId"), "choice": target["choice"],
+                                        "request": req,
+                                    }
+                                    if evo_info:
+                                        applied_info["evo"] = evo_info
+                                        applied_info["evoVerified"] = True
+                                    result["summary"]["applied"] = applied_info
+                                    result["summary"]["pendingSelect"] = current["sign"].get("needsSelect") or []
         else:  # claim --apply
             items = list(plan.get("items") or [])
             if not items:

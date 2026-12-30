@@ -674,6 +674,65 @@ global.window = { AQLib: {
     print("  ok  回归每日任务逐项进度与回归签到奖励明细 JS 回读")
 
 
+def test_reback_login_apply_final_claimed_details_js():
+    mod = load_mod()
+    js_text = mod.build_activity_js(["reback-login"], True, 0, 8000)
+    assert "claimedDetails: st1.claimedDetails" in js_text
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const listeners = {};
+const claimed = [0];
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    let resp = { r: 1 };
+    if (cmd === '1039_0_0') resp = { r: 1, ld: 2, go: claimed.slice() };
+    else if (cmd === '1039_0_1') { claimed.push(Number(payload.id)); resp = { r: 1 }; }
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => 1 },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: () => null },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "run.js")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_text)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        payload = json.loads(proc.stdout.strip())
+    act = payload["out"]["activities"]["reback-login"]
+    assert act["ok"] is True and act["claimed"] == [1]
+    assert act["initial"]["claimedDetails"] == [
+        {"index": 0, "day": 1, "desc": "通灵师任选", "rewardDesc": "通灵师任选"}
+    ]
+    expected = [
+        {"index": 0, "day": 1, "desc": "通灵师任选", "rewardDesc": "通灵师任选"},
+        {"index": 1, "day": 2, "desc": "随机红色星神", "rewardDesc": "随机红色星神×1"},
+    ]
+    assert act["final"]["claimedIndices"] == [0, 1]
+    assert act["final"]["claimableCount"] == 0
+    assert act["final"]["claimedDetails"] == expected
+    assert act["claimedDetails"] == expected
+    print("  ok  回归签到 apply 后 final 带 claimedDetails")
+
+
 def test_summarize():
     mod = load_mod()
     preview = mod.summarize({
