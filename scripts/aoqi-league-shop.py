@@ -420,6 +420,7 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
     planned_used: dict[int, int] = {}
     seen_choices: dict[str, int] = {}
     used_pred_ids: dict[int, int] = {}
+    used_target_races: dict[int, int] = {}
 
     for seq, pick in enumerate(picks, 1):
         idx = int(pick["item"])
@@ -550,11 +551,17 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                 blocked = f"暂不支持的商品类型：{kind}"
 
         if not blocked:
-            pred_id = int((row.get("petChoice") or {}).get("predId") or 0)
-            if pred_id > 0:
-                if pred_id in used_pred_ids:
-                    blocked = f"前置实例 id={pred_id} 已被第 {used_pred_ids[pred_id]} 项计划消耗，禁止重复使用"
-                else:
+            pc = row.get("petChoice") or {}
+            target_race = int(pc.get("raceId") or 0)
+            pred_id = int(pc.get("predId") or 0)
+            if target_race > 0 and target_race in used_target_races:
+                blocked = f"目标精灵 raceId={target_race} 已被第 {used_target_races[target_race]} 项计划获取，禁止重复兑换"
+            elif pred_id > 0 and pred_id in used_pred_ids:
+                blocked = f"前置实例 id={pred_id} 已被第 {used_pred_ids[pred_id]} 项计划消耗，禁止重复使用"
+            else:
+                if target_race > 0:
+                    used_target_races[target_race] = seq
+                if pred_id > 0:
                     used_pred_ids[pred_id] = seq
         if not blocked:
             choice = row.get("guardChoice")

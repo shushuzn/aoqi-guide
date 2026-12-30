@@ -235,26 +235,67 @@ __WRITE_RESP_CLASSIFIER__
   let failed = null;
   for (const t of (cfg.targets || [])) {
     if (failed) break;
-    if (t.needsMoveToBag) {
-      const beforePack = listPack();
-      if (!beforePack.some((p) => p.id === t.predPetId)) {
-        const res = await waitSeq(() => pd.sendPet2Package(t.predPetId, PK_PET));
-        if (!res.ok) {
-          failed = {activity: t.activity, stage: 'move_predecessor', error: res.error || 'move failed'};
-          out.moves.push({activity: t.activity, petId: t.predPetId, ok: false, error: failed.error});
-          break;
-        }
-        if (throttleMs > 0) await sleep(throttleMs);
-        const afterPack = listPack();
-        if (!afterPack.some((p) => p.id === t.predPetId)) {
-          failed = {activity: t.activity, stage: 'move_predecessor', error: 'predecessor still not in pack'};
-          out.moves.push({activity: t.activity, petId: t.predPetId, ok: false, error: failed.error});
-          break;
-        }
-        out.moves.push({activity: t.activity, petId: t.predPetId, ok: true});
-      } else {
-        out.moves.push({activity: t.activity, petId: t.predPetId, ok: true, skipped: 'already_in_pack'});
+    const ri = Number(t.ri);
+    const pi = Number(t.pi);
+    const evi = Number(t.evi);
+    const ch = Number(t.ch);
+    const predRace = Number(t.predRace || 0);
+    if (!(ri > 0) || !(evi > 0) || (ch !== 0 && ch !== 1)) {
+      failed = {activity: t.activity, stage: 'precheck', error: '1022_1 负载参数非法'};
+      break;
+    }
+    if (ch === 0 && (pi !== -1 || predRace !== 0)) {
+      failed = {activity: t.activity, stage: 'precheck', error: '直接新获得负载不合法：ch=0 需 pi=-1 且无前置 raceId'};
+      break;
+    }
+    if (ch === 1 && (!(pi > 0) || !(predRace > 0) || predRace === ri)) {
+      failed = {activity: t.activity, stage: 'precheck', error: '进化负载不合法：ch=1 需有效前置实例与前置 raceId'};
+      break;
+    }
+    const livePack0 = listPack();
+    const liveWh0 = await listWarehouse();
+    if (liveWh0.__error) {
+      failed = {activity: t.activity, stage: 'precheck', error: '写前读取仓库失败：' + liveWh0.__error};
+      break;
+    }
+    const liveAll0 = livePack0.concat(liveWh0.list || []);
+    if (liveAll0.some((p) => p.raceId === ri)) {
+      failed = {activity: t.activity, stage: 'precheck', error: '写前目标精灵已拥有 raceId=' + ri + '，拒绝重复发送 1022_1'};
+      break;
+    }
+    let predLive = null;
+    if (ch === 1) {
+      predLive = liveAll0.find((p) => p.id === pi) || null;
+      if (!predLive) {
+        failed = {activity: t.activity, stage: 'precheck', error: '写前未找到前置实例 id=' + pi};
+        break;
       }
+      if (predLive.raceId !== predRace) {
+        failed = {activity: t.activity, stage: 'precheck', error: '写前前置实例 id=' + pi + ' raceId=' + predLive.raceId + ' 与预期 ' + predRace + ' 不一致'};
+        break;
+      }
+      if (predLive.bag !== 'pack' && !t.needsMoveToBag) {
+        failed = {activity: t.activity, stage: 'precheck', error: '写前前置实例在仓库，计划未包含取回背包步骤'};
+        break;
+      }
+    }
+    if (t.needsMoveToBag && ch === 1 && predLive && predLive.bag !== 'pack') {
+      const res = await waitSeq(() => pd.sendPet2Package(pi, PK_PET));
+      if (!res.ok) {
+        failed = {activity: t.activity, stage: 'move_predecessor', error: res.error || 'move failed'};
+        out.moves.push({activity: t.activity, petId: pi, ok: false, error: failed.error});
+        break;
+      }
+      if (throttleMs > 0) await sleep(throttleMs);
+      const afterPack = listPack();
+      if (!afterPack.some((p) => p.id === pi && p.raceId === predRace)) {
+        failed = {activity: t.activity, stage: 'move_predecessor', error: 'predecessor still not in pack with expected raceId'};
+        out.moves.push({activity: t.activity, petId: pi, ok: false, error: failed.error});
+        break;
+      }
+      out.moves.push({activity: t.activity, petId: pi, ok: true});
+    } else if (t.needsMoveToBag && ch === 1) {
+      out.moves.push({activity: t.activity, petId: pi, ok: true, skipped: 'already_in_pack'});
     }
     let payload;
     try {
@@ -478,6 +519,8 @@ def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
         "canApply": False,
         "errors": [],
     }
+    used_pred_ids: dict[int, str] = {}
+    used_target_races: dict[int, str] = {}
     for t in targets:
         raw = (snapshot.get("activities") or {}).get(t["activity"])
         claimable, status, reason, evidence = evaluate_activity(raw, check_mod)
@@ -504,10 +547,29 @@ def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
             plan["errors"].append(f"{t['activity']}: {reason}")
             plan["targets"].append(item)
             continue
+        target_race = int(t["targetRace"])
+        if any(p["raceId"] == target_race for p in pets):
+            item["reason"] = f"目标精灵已拥有（raceId={target_race}），禁止重复领取"
+            plan["errors"].append(f"{t['activity']}: {item['reason']}")
+            plan["targets"].append(item)
+            continue
+        if target_race in used_target_races:
+            item["reason"] = f"目标精灵 raceId={target_race} 已被 {used_target_races[target_race]} 计划获取，禁止重复领取"
+            plan["errors"].append(f"{t['activity']}: {item['reason']}")
+            plan["targets"].append(item)
+            continue
         pred = find_predecessor(t, pets)
         item["predecessor"] = pred
         choose_evolve = False
         if mode == "direct":
+            if pred and t["evolveAvailable"]:
+                item["reason"] = (
+                    f"官方配置支持前置进化且账号已拥有前置实例 id={pred['id']}，"
+                    "固定走前置进化（不保留前置），禁止 --mode direct 直接新获得"
+                )
+                plan["errors"].append(f"{t['activity']}: {item['reason']}")
+                plan["targets"].append(item)
+                continue
             choose_evolve = False
         elif mode == "evolve":
             choose_evolve = True
@@ -521,6 +583,11 @@ def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
                 continue
             if not pred:
                 item["reason"] = "未拥有可放入进化的前置形态"
+                plan["errors"].append(f"{t['activity']}: {item['reason']}")
+                plan["targets"].append(item)
+                continue
+            if pred["id"] in used_pred_ids:
+                item["reason"] = f"前置实例 id={pred['id']} 已被 {used_pred_ids[pred['id']]} 计划消耗，禁止重复使用"
                 plan["errors"].append(f"{t['activity']}: {item['reason']}")
                 plan["targets"].append(item)
                 continue
@@ -547,6 +614,8 @@ def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
             })
             if needs_move:
                 pack_count += 1
+            used_pred_ids[pred["id"]] = t["activity"]
+            used_target_races[target_race] = t["activity"]
         else:
             if not t["directAvailable"]:
                 item["reason"] = "官方配置不允许直接领取1级（仅支持放入进化）"
@@ -564,6 +633,7 @@ def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
                 "predPetId": None,
                 "reason": "直接领取 1 只 1 级精灵",
             })
+            used_target_races[target_race] = t["activity"]
         plan["targets"].append(item)
     claimable_targets = [x for x in plan["targets"] if x["action"] == "claim"]
     plan["claimCount"] = len(claimable_targets)
@@ -588,6 +658,7 @@ def build_apply_js(plan: dict[str, Any], targets: list[dict[str, Any]],
             "ch": int(item["ch"]),
             "needsMoveToBag": bool(item.get("needsMoveToBag")),
             "predPetId": item.get("predPetId"),
+            "predRace": int((item.get("predecessor") or {}).get("raceId") or 0),
         })
     cfg = {
         "targets": claim_targets,
@@ -669,7 +740,7 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
             notes.append(f"活动回读状态为 {status}（{reason}）")
         if not entry["targetInPackAfter"]:
             notes.append("回读背包未找到目标精灵")
-        if not entry["newTargetPet"] and not before_target:
+        if not entry["newTargetPet"]:
             notes.append("回读目标精灵数量未增加")
         entry["verified"] = len(notes) == 0
         entry["verifiedByReadback"] = bool(entry["claimAmbiguous"] and entry["verified"])

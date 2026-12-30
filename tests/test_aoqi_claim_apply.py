@@ -96,9 +96,11 @@ def test_predecessor_in_pack_needs_no_move():
 def test_direct_and_evolve_modes():
     snap = make_snapshot()
     direct = MOD.build_plan(snap, TARGETS, "direct", CHECK)
-    assert direct["claimCount"] == 5
-    assert all(t["path"] == "direct_one_level" for t in direct["targets"])
-    assert all(t["pi"] == -1 and t["ch"] == 0 for t in direct["targets"])
+    assert direct["claimCount"] == 4 and direct["canApply"] is False
+    blocked_uriel = next(t for t in direct["targets"] if t["activity"] == "lingchuuriel")
+    assert blocked_uriel["action"] == "blocked" and "固定走前置进化" in blocked_uriel["reason"]
+    assert all(t["path"] == "direct_one_level" and t["pi"] == -1 and t["ch"] == 0
+               for t in direct["targets"] if t["action"] == "claim")
     evolve = MOD.build_plan(snap, TARGETS, "evolve", CHECK)
     assert evolve["claimCount"] == 1 and len(evolve["errors"]) == 4
     assert evolve["canApply"] is False
@@ -240,6 +242,7 @@ def test_postwrite_refresh_and_strict_refresh():
     td = tempfile.mkdtemp()
     out_path = os.path.join(td, "out.json")
     snap = make_snapshot()
+    snap["pets"] = []  # direct 模式在无前置时直接领取全部目标
     after = make_after_snapshot(pred_evolved=True)
     after["pack"] = after.pop("pets")
     after["warehouse"] = []
@@ -415,6 +418,46 @@ def test_uncertain_claim_apply_exit_and_summary():
         mod.load_api_module = old_api
         mod.load_refresh_module = old_refresh
     print("  ok  claim-apply 不确定写回读确认/待确认两态计数、告警与退出码")
+
+
+
+def test_plan_blocks_owned_target_duplicate_pred_and_readback_count():
+    snap = make_snapshot(pred_bag="pack")
+    snap_owned = json.loads(json.dumps(snap))
+    snap_owned["pets"].append({"id": 300, "raceId": 6718, "name": "[灵初]寂暗神终·尤列尔", "level": 1, "bag": "pack"})
+    plan_owned = MOD.build_plan(snap_owned, TARGETS, "auto", CHECK)
+    uriel = next(t for t in plan_owned["targets"] if t["activity"] == "lingchuuriel")
+    assert uriel["action"] == "blocked" and "目标精灵已拥有" in uriel["reason"]
+    assert plan_owned["canApply"] is False
+
+    dup_targets = json.loads(json.dumps(TARGETS))
+    for t in dup_targets:
+        if t["activity"] in ("lingchukala", "lingchuxi"):
+            t["required"] = [{"raceId": 4368, "name": "[星迹]终神无暗·尤列尔", "inherit": "partial"}]
+            t["evolveAvailable"] = True
+    plan_dup = MOD.build_plan(snap, dup_targets, "auto", CHECK)
+    rows = {t["activity"]: t for t in plan_dup["targets"]}
+    assert rows["lingchukala"]["action"] == "claim" and rows["lingchuxi"]["action"] == "blocked"
+    assert "前置实例 id=34" in rows["lingchuxi"]["reason"]
+    assert plan_dup["canApply"] is False
+
+    js = MOD.build_apply_js(MOD.build_plan(snap, TARGETS, "auto", CHECK), TARGETS, 1050, 8000)
+    assert "写前目标精灵已拥有" in js and "predRace" in js and '"predRace":4368' in js
+    assert "前置实例在仓库，计划未包含取回背包步骤" in js
+
+    # 回读目标数量未增加（即使目标在写前已存在）也不得判为领取成功
+    plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
+    plan["beforePets"] = MOD.snapshot_pets(snap)
+    plan["beforePets"].append({"id": 300, "raceId": 7688, "name": "灵初卡拉", "level": 1, "bag": "pack"})
+    after_readback = make_after_snapshot(pred_evolved=True)
+    after_readback["pack"] = after_readback.pop("pets")
+    after_readback["warehouse"] = []
+    claims = [{"activity": x["activity"], "ok": True} for x in plan["targets"]]
+    verify = MOD.verify_plan(plan, {"claims": claims}, after_readback, TARGETS, CHECK)
+    kala = next(r for r in verify["results"] if r["activity"] == "lingchukala")
+    assert kala["newTargetPet"] is False and kala["verified"] is False
+    assert "回读目标精灵数量未增加" in kala["notes"]
+    print("  ok  claim-apply 计划阻断已拥有目标/重复前置并严格校验回读数量")
 
 
 def run():

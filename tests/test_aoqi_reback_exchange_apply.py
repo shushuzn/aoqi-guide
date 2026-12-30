@@ -78,6 +78,17 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.mod.item_state(raw, 172),
                          {"pg": False, "po": False, "claimed": False, "pl": [], "tl": 0})
 
+    def test_plan_blocks_duplicate_predecessor_across_items(self):
+        meta = {k: dict(v) for k, v in META.items()}
+        meta[172] = dict(meta[172], prereqRaceId=5493, prereqName="[神运]创界神机·昆仑")
+        evo = {k: dict(v) for k, v in EVO.items()}
+        evo["7123"] = dict(evo["7123"], requiredRaces=[5493])
+        plan = self.mod.plan_items([165, 172], meta, evo, snap(self.pets, cn="2:900"))
+        self.assertFalse(plan["canApply"])
+        self.assertEqual(plan["items"][0]["action"], "exchange_then_evolve")
+        self.assertEqual(plan["items"][1]["action"], "blocked")
+        self.assertIn("前置实例 id=101", plan["items"][1]["blockedReason"])
+
     def test_plan_petopen_ready_with_move(self):
         plan = self.mod.plan_items([165, 172], META, EVO, snap(self.pets))
         self.assertTrue(plan["canApply"])

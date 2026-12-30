@@ -2597,12 +2597,40 @@ __WRITE_RESP_CLASSIFIER__
       if (!pd) { evo.errors.push('PetDataService 不可用'); return evo; }
       const evi = Number(evo.evi || 0);
       if (!(evi > 0)) { evo.errors.push('缺少官方 cmdEvoId，无法执行 PetOpen 进化'); return evo; }
-      const rows = (owned1.pets || []).filter((p) => ctx.prereq.indexOf(Number(p.raceId)) >= 0);
       const evoType = Number(ctx.evoType || sel.evolveType || 0);
-      const directCapable = !!ctx.directNew || evoType === 1 || evoType === 3;
-      const useDirectNew = !rows.length && directCapable;
+      if (evoType && evoType !== 1 && evoType !== 2 && evoType !== 3) {
+        evo.errors.push('官方 evoType=' + evoType + ' 非法，拒绝猜测获得路线');
+        return evo;
+      }
+      let live0 = null;
+      try {
+        live0 = await qjfkOwnedRaceIds();
+      } catch (e) {
+        evo.errors.push('写前读取背包/仓库失败: ' + ((e && e.message) || String(e)));
+        return evo;
+      }
+      const allPets0 = live0.pets || [];
+      if (allPets0.some((p) => Number(p.raceId) === Number(ctx.raceId))) {
+        evo.errors.push('写前目标精灵已拥有 raceId=' + ctx.raceId + '，拒绝重复发送 1022_1');
+        return evo;
+      }
+      const rows = allPets0.filter((p) => ctx.prereq.indexOf(Number(p.raceId)) >= 0);
+      let useDirectNew = false;
+      if (evoType === 1) {
+        useDirectNew = true;
+      } else if (evoType === 2) {
+        if (!rows.length) { evo.errors.push('官方 evoType=2 仅支持放入前置进化，但未找到可放入进化的前置精灵'); return evo; }
+      } else if (evoType === 3) {
+        useDirectNew = !rows.length;
+      } else {
+        useDirectNew = !rows.length && !!ctx.directNew;
+      }
       let pred = null;
       if (useDirectNew) {
+        if (evo.requestedPet > 0) {
+          evo.errors.push('当前路线为直接新获得，不允许同时指定前置实例 pet=' + evo.requestedPet);
+          return evo;
+        }
         evo.directNew = true;
         evo.pi = -1;
         evo.predRace = 0;
@@ -2612,7 +2640,7 @@ __WRITE_RESP_CLASSIFIER__
       } else if (evo.requestedPet > 0) {
         pred = rows.filter((p) => Number(p.id) === evo.requestedPet)[0] || null;
         if (!pred) {
-          const anyPet = (owned1.pets || []).filter((p) => Number(p.id) === evo.requestedPet)[0];
+          const anyPet = allPets0.filter((p) => Number(p.id) === evo.requestedPet)[0];
           if (anyPet) {
             evo.errors.push('指定前置精灵实例 raceId=' + anyPet.raceId + ' 不在官方进化前置范围 '
               + ctx.prereq.join(',') + '：pet=' + evo.requestedPet);
@@ -2639,7 +2667,7 @@ __WRITE_RESP_CLASSIFIER__
         evo.predLevel = Number(pred.level || 0);
         evo.predBag = String(pred.bag || '');
       }
-      const predBefore = pred ? (owned1.pets || []).filter((p) => Number(p.raceId) === Number(pred.raceId)).length : 0;
+      const predBefore = pred ? allPets0.filter((p) => Number(p.raceId) === Number(pred.raceId)).length : 0;
       if (pred && pred.bag !== 'pack') {
         if (PK_PET !== 0) { evo.errors.push('PetDataType.PK_PET 未就绪'); return evo; }
         const mv = await qjfkPackSequenceWait(pd, () => pd.sendPet2Package(Number(pred.id), PK_PET));
@@ -2649,6 +2677,33 @@ __WRITE_RESP_CLASSIFIER__
           return evo;
         }
         if (throttleMs > 0) await sleep(throttleMs);
+      }
+      let live1 = null;
+      try {
+        live1 = await qjfkOwnedRaceIds();
+      } catch (e) {
+        evo.errors.push('写前复核读取背包/仓库失败: ' + ((e && e.message) || String(e)));
+        return evo;
+      }
+      const allPets1 = live1.pets || [];
+      if (allPets1.some((p) => Number(p.raceId) === Number(ctx.raceId))) {
+        evo.errors.push('写前复核发现目标精灵已拥有 raceId=' + ctx.raceId + '，拒绝发送 1022_1');
+        return evo;
+      }
+      if (!useDirectNew) {
+        const cur = allPets1.filter((p) => Number(p.id) === Number(pred.id))[0] || null;
+        if (!cur) {
+          evo.errors.push('写前复核未找到前置实例 pet=' + pred.id);
+          return evo;
+        }
+        if (Number(cur.raceId) !== Number(pred.raceId)) {
+          evo.errors.push('写前复核前置实例 pet=' + pred.id + ' raceId=' + cur.raceId + ' 与预期 ' + pred.raceId + ' 不一致');
+          return evo;
+        }
+        if (cur.bag !== 'pack') {
+          evo.errors.push('写前复核前置实例 pet=' + pred.id + ' 不在背包');
+          return evo;
+        }
       }
       const payload = useDirectNew
         ? { ci: freshCi(), pi: -1, ri: Number(ctx.raceId), evi: evi, ch: 0 }

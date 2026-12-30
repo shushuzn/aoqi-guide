@@ -405,6 +405,34 @@ def test_plan_blocks_duplicate_predecessor_instance():
     print("  ok  联盟商店计划拒绝两项共用同一前置实例")
 
 
+def test_plan_blocks_duplicate_target_race():
+    mod = load_mod()
+    items = mod.load_shop_config()
+    bi0 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 6}}
+    bi1 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 2}}
+    snap = fake_snapshot(bi={"bi0": bi0, "bi1": bi1})
+    orig = mod.shop_pet_choice_meta
+    counter = {"n": 881}
+
+    def duplicate_target(opt, pack, warehouse):
+        counter["n"] += 1
+        return ({"kind": "PetOpen", "raceId": 7001, "targetName": "终答学神·帝一鸣",
+                 "evoType": 3, "evi": 768, "prereqRaces": [5289], "directNew": False, "ch": 1,
+                 "pi": counter["n"], "predId": counter["n"], "predRaceId": 5289,
+                 "predName": "识海学神·帝一鸣", "predLevel": 120, "predBag": "pack",
+                 "needsMoveToBag": False}, None)
+
+    mod.shop_pet_choice_meta = duplicate_target
+    try:
+        plan = mod.build_plan(items, mod.parse_picks(["0:opt=petopen:7001", "1:opt=petopen:7274"]), snap)
+        assert plan["rows"][0].get("blockedReason") is None
+        assert "目标精灵 raceId=7001" in plan["rows"][1]["blockedReason"]
+        assert plan["canApply"] is False
+    finally:
+        mod.shop_pet_choice_meta = orig
+    print("  ok  联盟商店计划拒绝两项重复获取同一目标精灵")
+
+
 def test_choice_pet_plan_and_apply_chains_evolution():
     mod = load_mod()
     items = mod.load_shop_config()
@@ -455,6 +483,7 @@ def main():
     test_build_js_and_payload_rules()
     test_shop_overview_and_option_resolve()
     test_plan_blocks_duplicate_predecessor_instance()
+    test_plan_blocks_duplicate_target_race()
     test_choice_pet_plan_and_apply_chains_evolution()
     test_apply_gate_offline()
     test_guard_wrappers_invoke_cli()

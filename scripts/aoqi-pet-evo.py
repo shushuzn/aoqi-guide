@@ -137,20 +137,47 @@ __WRITE_RESP_CLASSIFIER__
     try { ws.viewAllPetInWarehouse((list) => finish({list: (list || []).map((p) => slim(p, 'vip')).filter((p) => p.id && p.raceId)})); }
     catch (e) { finish({__error: (e && e.message) || String(e)}); }
   });
-  if (cfg.needsMoveToBag) {
-    let inPack = listPack().some((p) => p.id === Number(cfg.pi));
-    if (!inPack) {
-      const res = await waitSeq(() => pd.sendPet2Package(Number(cfg.pi), PK_PET));
-      out.move = {ok: !!res.ok, error: res.error || null};
-      if (!res.ok) { out.errors.push('前置取回背包失败: ' + res.error); }
-    } else {
-      out.move = {ok: true, skipped: 'already_in_pack'};
+  const ri0 = Number(cfg.ri), pi0 = Number(cfg.pi), evi0 = Number(cfg.evi);
+  const ch0 = Number(cfg.ch), predRace0 = Number(cfg.predRace || 0);
+  if (!(ri0 > 0) || !(evi0 > 0) || (ch0 !== 0 && ch0 !== 1)) {
+    out.errors.push('1022_1 负载参数非法');
+  } else if (ch0 === 0 && (pi0 !== -1 || predRace0 !== 0 || cfg.needsMoveToBag)) {
+    out.errors.push('直接新获得负载不合法：ch=0 需 pi=-1、无前置 raceId 且无需取回');
+  } else if (ch0 === 1 && (!(pi0 > 0) || !(predRace0 > 0) || predRace0 === ri0)) {
+    out.errors.push('进化负载不合法：ch=1 需有效前置实例与前置 raceId');
+  }
+  let predLive = null;
+  if (out.errors.length === 0) {
+    const pack0 = listPack();
+    const wh0 = await listWarehouse();
+    if (wh0.__error) out.errors.push('写前读取仓库失败: ' + wh0.__error);
+    else {
+      const all0 = pack0.concat(wh0.list || []);
+      if (all0.some((p) => p.raceId === ri0)) {
+        out.errors.push('写前目标精灵已拥有 raceId=' + ri0 + '，拒绝重复发送 1022_1');
+      } else if (ch0 === 1) {
+        predLive = all0.find((p) => p.id === pi0) || null;
+        if (!predLive) out.errors.push('写前未找到前置实例 id=' + pi0);
+        else if (predLive.raceId !== predRace0) {
+          out.errors.push('写前前置实例 id=' + pi0 + ' raceId=' + predLive.raceId + ' 与预期 ' + predRace0 + ' 不一致');
+        } else if (predLive.bag !== 'pack' && !cfg.needsMoveToBag) {
+          out.errors.push('写前前置实例在仓库，计划未包含取回背包步骤');
+        }
+      }
     }
+  }
+  if (out.errors.length === 0 && ch0 === 1 && cfg.needsMoveToBag && predLive && predLive.bag !== 'pack') {
+    const res = await waitSeq(() => pd.sendPet2Package(pi0, PK_PET));
+    out.move = {ok: !!res.ok, error: res.error || null};
+    if (!res.ok) { out.errors.push('前置取回背包失败: ' + res.error); }
     if (out.errors.length === 0) {
       await sleep(300);
-      inPack = listPack().some((p) => p.id === Number(cfg.pi));
-      if (!inPack) out.errors.push('前置取回背包后仍未在背包找到');
+      const moved = listPack().find((p) => p.id === pi0);
+      if (!moved) out.errors.push('前置取回背包后仍未在背包找到');
+      else if (moved.raceId !== predRace0) out.errors.push('前置取回背包后 raceId=' + moved.raceId + ' 与预期 ' + predRace0 + ' 不一致');
     }
+  } else if (out.errors.length === 0 && ch0 === 1 && cfg.needsMoveToBag) {
+    out.move = {ok: true, skipped: 'already_in_pack'};
   }
   if (out.errors.length === 0) {
     try {
@@ -185,6 +212,7 @@ def build_apply_js(plan: dict[str, Any], wait_ms: int = 10000) -> str:
         "ri": int(plan["targetRace"]),
         "evi": int(plan["evi"]),
         "ch": ch,
+        "predRace": int(plan.get("predRace") or 0),
         "needsMoveToBag": bool(plan.get("needsMoveToBag")),
         "waitMs": max(1000, int(wait_ms)),
     }
@@ -200,16 +228,37 @@ def find_pet(pets: list[dict[str, Any]], pet_id: int) -> dict[str, Any] | None:
     return None
 
 
+def resolve_evo_type(entry: dict[str, Any], required: list[int] | None = None) -> int:
+    """解析官方 evoType；兼容旧配置/测试夹具缺少 evoType 时按明示标签与前置字段保守推断。"""
+    req = required if required is not None else [int(x) for x in (entry.get("requiredRaces") or []) if int(x) > 0]
+    raw = entry.get("evoType")
+    label = str(entry.get("evoTypeLabel") or "")
+    if raw is None or raw == "":
+        if "新获得" in label and "进化" in label:
+            return 3
+        if "新获得" in label:
+            return 1
+        if req:
+            return 2
+        raise EvoError("官方配置缺少 evoType、requiredRaces 与可推断的获得路线标签，拒绝猜测进化条件")
+    try:
+        evo_type = int(raw)
+    except (TypeError, ValueError):
+        raise EvoError(f"官方配置 evoType={raw!r} 非法，拒绝猜测获得路线")
+    if evo_type not in (1, 2, 3):
+        raise EvoError(f"官方配置 evoType={evo_type} 不在 1/2/3 范围，拒绝猜测获得路线")
+    return evo_type
+
+
 def evaluate_evolve_state(entry: dict[str, Any], pets: list[dict[str, Any]], target_race: int,
                           pet_id: int | None = None) -> dict[str, Any]:
     """只读判定目标是否已进化：供写响应不确定后的复核使用，不发送任何写请求。"""
     required = [int(x) for x in (entry.get("requiredRaces") or []) if int(x) > 0]
     try:
-        evo_type = int(entry.get("evoType") or 0)
-    except (TypeError, ValueError):
+        evo_type = resolve_evo_type(entry, required)
+    except EvoError:
         evo_type = 0
-    evo_label = str(entry.get("evoTypeLabel") or "")
-    can_new = evo_type in (1, 3) or "新获得" in evo_label
+    can_new = evo_type in (1, 3)
     target_count = sum(1 for p in pets if int(p.get("raceId") or 0) == int(target_race))
     target_owned = target_count > 0
     explicit_pi = int(pet_id) if pet_id is not None and int(pet_id) >= 0 else None
@@ -309,12 +358,10 @@ def evaluate_evolve_state(entry: dict[str, Any], pets: list[dict[str, Any]], tar
 def plan_evolve(entry: dict[str, Any], pets: list[dict[str, Any]], target_race: int,
                 pet_id: int | None, evi: int | None = None) -> dict[str, Any]:
     required = [int(x) for x in (entry.get("requiredRaces") or []) if int(x) > 0]
-    try:
-        evo_type = int(entry.get("evoType") or 0)
-    except (TypeError, ValueError):
-        evo_type = 0
+    evo_type = resolve_evo_type(entry, required)
     evo_label = str(entry.get("evoTypeLabel") or "")
-    can_new = evo_type in (1, 3) or "新获得" in evo_label
+    can_new = evo_type in (1, 3)
+    can_evolve = evo_type in (2, 3)
     if not required and not can_new:
         raise EvoError("官方配置缺少 requiredRaces，拒绝猜测进化条件")
     cfg_evi = int(entry.get("cmdEvoId") or 0)
@@ -328,28 +375,41 @@ def plan_evolve(entry: dict[str, Any], pets: list[dict[str, Any]], target_race: 
             f"目标精灵 raceId={target_race} 已拥有 {target_before} 只，拒绝重复规划进化或直接新获得"
         )
     pred: dict[str, Any] | None = None
-    direct_new = pet_id is not None and int(pet_id) == -1
-    if direct_new:
+    cands = [p for p in pets if int(p.get("raceId") or 0) in required]
+    direct_new = False
+    if evo_type == 1:
+        if pet_id is not None and int(pet_id) != -1:
+            raise EvoError(f"官方 evoType=1 仅支持直接新获得，禁止指定实例 {pet_id} 放入进化")
+        direct_new = True
+    elif pet_id is not None and int(pet_id) == -1:
         if not can_new:
             raise EvoError(
                 f"目标 {target_race} 的官方 evoType={evo_type}（{evo_label or '未知'}）不支持直接新获得，"
                 f"必须使用 requiredRaces={required} 的前置形态放入进化"
             )
+        if evo_type == 3 and cands:
+            raise EvoError(
+                f"官方 evoType=3 且账号已拥有前置形态 raceId={required}，固定走前置进化（不保留前置），"
+                "禁止用 --pet -1 强行直接新获得"
+            )
+        direct_new = True
     elif pet_id is not None:
+        if not can_evolve:
+            raise EvoError(f"官方 evoType={evo_type} 不允许放入前置进化")
         pred = find_pet(pets, int(pet_id))
         if not pred:
             raise EvoError(f"背包/仓库未找到精灵实例 {pet_id}（可能缓存过期或实例不存在）")
         if int(pred.get("raceId") or 0) not in required:
             raise EvoError(f"实例 {pet_id} 的 raceId={pred.get('raceId')} 不在官方 requiredRaces={required} 中")
+    elif evo_type == 1:
+        direct_new = True
+    elif cands:
+        cands.sort(key=lambda p: (0 if p.get("bag") == "pack" else 1, -int(p.get("level") or 0), int(p.get("id") or 0)))
+        pred = cands[0]
+    elif can_new:
+        direct_new = True
     else:
-        cands = [p for p in pets if int(p.get("raceId") or 0) in required]
-        if not cands and can_new:
-            direct_new = True
-        elif not cands:
-            raise EvoError(f"未拥有可放入进化的前置形态 requiredRaces={required}")
-        else:
-            cands.sort(key=lambda p: (0 if p.get("bag") == "pack" else 1, -int(p.get("level") or 0), int(p.get("id") or 0)))
-            pred = cands[0]
+        raise EvoError(f"未拥有可放入进化的前置形态 requiredRaces={required}")
     base = {
         "targetRace": int(target_race),
         "targetName": str(entry.get("name") or ""),

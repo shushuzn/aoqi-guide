@@ -968,6 +968,8 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
     capacity = int(snapshot.get("capacity") or 0)
     plan: dict[str, Any] = {"canApply": True, "errors": [], "items": [], "currencies": currencies}
     spent: dict[int, int] = {}
+    used_pred_ids: dict[int, int] = {}
+    used_target_races: dict[int, int] = {}
     for idx in items:
         pet_meta = meta_map.get(idx)
         good_meta = goods_map.get(idx)
@@ -1174,6 +1176,20 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
         elif not blocked and target_etype == "PetGain":
             row.update({"ri": int(target_meta.get("raceId") or 0),
                         "targetName": target_meta.get("name") or ""})
+        if not blocked and target_etype in ("PetOpen", "PetGain"):
+            target_race = int(row.get("ri") or row.get("raceId") or 0)
+            pred_id = int(row.get("pi") or 0) if (target_etype == "PetOpen" and not row.get("directNew")) else 0
+            if target_race > 0 and target_race in used_target_races:
+                blocked = f"目标精灵 raceId={target_race} 已被本批第 {used_target_races[target_race]} 项获取，禁止重复兑换"
+            elif pred_id > 0 and pred_id in used_pred_ids:
+                blocked = f"前置实例 id={pred_id} 已被本批第 {used_pred_ids[pred_id]} 项消耗，禁止重复使用"
+            if blocked and row.get("needsMoveToBag"):
+                pack_count = max(0, pack_count - 1)
+            if not blocked:
+                if target_race > 0:
+                    used_target_races[target_race] = idx
+                if pred_id > 0:
+                    used_pred_ids[pred_id] = idx
         if not blocked:
             row["action"] = "exchange_then_evolve" if target_etype == "PetOpen" else "exchange"
         if blocked:

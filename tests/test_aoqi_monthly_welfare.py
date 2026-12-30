@@ -390,6 +390,34 @@ def test_plan_blocks_duplicate_predecessor_instance():
     print("  ok  计划拒绝两项共用同一前置实例")
 
 
+def test_plan_blocks_duplicate_target_race():
+    mod = load_mod()
+    items = mod.load_shop_config()
+    snap = fake_snapshot(ac=10000, currency=10000)
+    snap["shopRaw"] = {"si5": {"ac": 10000, "bi5": {"pl": 0, "pv": {"pl": []}},
+                              "bi6": {"pl": 0, "pv": {"pl": []}}}}
+    orig = mod.shop_pet_choice_meta
+    counter = {"n": 880}
+
+    def duplicate_target(opt, pack, warehouse):
+        counter["n"] += 1
+        return ({"kind": "PetOpen", "raceId": 6916, "targetName": "大漠沙海·洛萨",
+                 "evoType": 3, "evi": 756, "prereqRaces": [5918], "directNew": False, "ch": 1,
+                 "pi": counter["n"], "predId": counter["n"], "predRaceId": 5918,
+                 "predName": "沙海怒涛·洛萨", "predLevel": 120, "predBag": "pack",
+                 "needsMoveToBag": False}, None)
+
+    mod.shop_pet_choice_meta = duplicate_target
+    try:
+        plan = mod.build_plan(items, mod.parse_picks(["5:opt=petopen:6916", "6:opt=petopen:6481"]), snap)
+        assert plan["rows"][0].get("blockedReason") is None
+        assert "目标精灵 raceId=6916" in plan["rows"][1]["blockedReason"]
+        assert plan["canApply"] is False
+    finally:
+        mod.shop_pet_choice_meta = orig
+    print("  ok  月福利计划拒绝两项重复获取同一目标精灵")
+
+
 def test_choice_pet_apply_chains_evolution():
     mod = load_mod()
     items = mod.load_shop_config()
@@ -449,6 +477,7 @@ def main():
     test_shop_overview_and_option_resolve()
     test_choice_pet_owned_blocks_duplicate()
     test_plan_blocks_duplicate_predecessor_instance()
+    test_plan_blocks_duplicate_target_race()
     test_choice_pet_apply_chains_evolution()
     test_postwrite_refresh_status_and_strict_exit()
     print("aoqi-monthly-welfare tests passed")

@@ -84,6 +84,8 @@ def test_build_apply_js():
     # 统一使用共享写响应分类器：$ 字段/超时/缺失 r 均判为不确定，r=-1 判为明确失败
     assert "classifyWriteResp(r, true)" in js and "r.$ !== undefined" in js and "requireR" in js
     assert "writeAttempted" in js and "ambiguousWrite" in js
+    assert '"predRace":5257' in js and "写前前置实例在仓库，计划未包含取回背包步骤" in js
+    assert "写前前置实例" in js and "前置取回背包后 raceId=" in js
     src = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
     assert "classify_write_resp(resp, require_r=True)" in src
     assert "verifiedByReadback" in src and "ambiguousConfirmedByReadback" in src
@@ -126,16 +128,39 @@ def test_direct_new_gain_plan_and_js():
     assert '"pi":-1' in js and '"ri":6515' in js and '"evi":697' in js and '"ch":0' in js
     assert "ch: 0" in js and '"needsMoveToBag":false' in js
     assert "sendPet2Package" in js  # 模板保留取回逻辑，但 needsMoveToBag=false 时不会执行
+    assert "写前目标精灵已拥有" in js and '"predRace":0' in js
+    assert "直接新获得负载不合法" in js
     ok, errs = mod.verify_after(plan, {}, [{"id": 1, "raceId": 6515}])
     assert ok and not errs
     ok2, errs2 = mod.verify_after(plan, {}, [])
     assert not ok2 and any("目标精灵" in x for x in errs2)
-    # 有前置时默认仍优先放入进化；显式 --pi -1 才强制直接新获得
+    # 有前置时固定走前置进化（不保留前置）；--pi -1 也不得强行直接新获得
     pets = [{"id": 27, "raceId": 5436, "name": "[神运]伟大航路·尼莫妮", "level": 120, "bag": "pack"}]
     auto = mod.plan_evolve(new_gain_entry(), pets, 6515, None)
     assert auto["mode"] == "evolve" and auto["ch"] == 1 and auto["pi"] == 27
-    forced = mod.plan_evolve(new_gain_entry(), pets, 6515, -1)
-    assert forced["mode"] == "new" and forced["pi"] == -1 and forced["ch"] == 0
+    try:
+        mod.plan_evolve(new_gain_entry(), pets, 6515, -1)
+        raise AssertionError("evoType=3 已有前置时不得用 --pet -1 强制直接新获得")
+    except mod.EvoError as e:
+        assert "固定走前置进化" in str(e)
+    # evoType 仅允许 1/2/3；未知类型不得猜测路线
+    bad_type = new_gain_entry()
+    bad_type["evoType"] = 9
+    try:
+        mod.plan_evolve(bad_type, [], 6515, None)
+        raise AssertionError("未知 evoType 应拒绝")
+    except mod.EvoError as e:
+        assert "不在 1/2/3 范围" in str(e)
+    # evoType=1 仅直接新获得，禁止指定前置实例进化
+    only_new = new_gain_entry()
+    only_new.update({"evoType": 1, "evoTypeLabel": "仅新获得"})
+    plan_new = mod.plan_evolve(only_new, [], 6515, None)
+    assert plan_new["mode"] == "new" and plan_new["pi"] == -1 and plan_new["ch"] == 0
+    try:
+        mod.plan_evolve(only_new, pets, 6515, 27)
+        raise AssertionError("evoType=1 不允许指定前置实例进化")
+    except mod.EvoError as e:
+        assert "仅支持直接新获得" in str(e)
     # 仅放入进化的 evoType=2 仍禁止直接新获得
     old = new_gain_entry()
     old.update({"evoType": 2, "evoTypeLabel": "放入前置进化"})
