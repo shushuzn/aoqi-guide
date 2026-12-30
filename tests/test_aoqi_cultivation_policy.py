@@ -78,6 +78,15 @@ def test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod
     assert cultivate.STARGOD_SLOT_UPGRADE_COST is cultivate.POLICY.STARGOD_SLOT_UPGRADE_COST
     assert stargod_pareto.POWER_BY_QUALITY is stargod_pareto.POLICY.STARGOD_POWER_BY_QUALITY
     assert cultivate.talent_gold_cost(6) == pareto._talent_gold_cost(6) == auto._talent_gold_cost(6) == 1000
+    assert cultivate.UPGRADE_TYPES == policy.FLAG_VALUE_CHOICES["--type"]
+    parser = cultivate.build_parser()
+    actions = {opt: action for action in parser._actions for opt in action.option_strings}
+    choice_flags = {flag for flag, action in actions.items() if action.choices} - {"--op", "--talent-action"}
+    assert choice_flags == set(policy.FLAG_VALUE_CHOICES)
+    for flag, choices in policy.FLAG_VALUE_CHOICES.items():
+        assert tuple(actions[flag].choices) == tuple(choices), flag
+    for flag in policy.INT_VALUE_FLAGS:
+        assert actions[flag].type is int, flag
     assert cultivate.STARGOD_SLOT_UPGRADE_COST == pareto.STARGOD_UPGRADE_COST == policy.STARGOD_SLOT_UPGRADE_COST
     assert stargod_pareto.POWER_BY_QUALITY == pareto.STARGOD_POWER_BY_QUALITY == policy.STARGOD_POWER_BY_QUALITY
     assert policy.stargod_power(6, 8) == policy.stargod_power(6, 99) == 650
@@ -257,6 +266,60 @@ def test_cross_script_weighted_contract(policy, pareto, bridge, candidates, auto
             try:
                 candidates.load_bridge_index(path)
                 raise AssertionError("候选脚本应拒绝容器内非对象条目")
+            except ValueError as exc:
+                assert "非对象" in str(exc)
+        for bad_container, needle in (
+            ({"bridges": [plan], "byStage": {"stage": plan}}, "恰好一个"),
+            ({"bridges": [], "results": []}, "恰好一个"),
+            ({"bridges": "bad"}, "必须是列表"),
+            ({"byStage": "bad"}, "必须是对象"),
+        ):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(bad_container, fh, ensure_ascii=False)
+            try:
+                candidates.load_bridge_index(path)
+                raise AssertionError("候选脚本应拒绝混用/类型错误的桥接容器")
+            except ValueError as exc:
+                assert needle in str(exc), (bad_container, str(exc))
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"bridges": []}, fh, ensure_ascii=False)
+        assert candidates.load_bridge_index(path) == {}
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"schema": "aoqi-challenge-candidates/2", "candidates": ["bad"]}, fh, ensure_ascii=False)
+        try:
+            bridge.load_candidate_doc(path)
+            raise AssertionError("桥接脚本应拒绝候选文件中的非对象条目")
+        except ValueError as exc:
+            assert "非对象" in str(exc)
+        try:
+            bridge.select_candidate({"candidates": ["bad"]})
+            raise AssertionError("select_candidate 应拒绝候选列表中的非对象条目")
+        except ValueError as exc:
+            assert "非对象" in str(exc)
+        assert bridge.select_candidate(None) is None
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"pets": ["bad"]}, fh, ensure_ascii=False)
+        for fn in (bridge.load_state, candidates.load_state_pets):
+            try:
+                fn(path)
+                raise AssertionError("状态文件 pets 中的非对象条目应报错")
+            except ValueError as exc:
+                assert "非对象" in str(exc) and "第 0 项" in str(exc)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(["bad"], fh, ensure_ascii=False)
+        try:
+            candidates.load_dictionary(path)
+            raise AssertionError("图鉴字典中的非对象条目应报错")
+        except ValueError as exc:
+            assert "非对象" in str(exc) and "第 0 项" in str(exc)
+        for fn in (
+            lambda: bridge.build_sid_pet_map({"pets": ["bad"]}),
+            lambda: candidates.build_candidates({"pets": ["bad"]}, [], {}, set(),
+                                                {"names": {}, "sids": {}, "raceIds": {}}),
+        ):
+            try:
+                fn()
+                raise AssertionError("内联状态 pets 中的非对象条目应报错")
             except ValueError as exc:
                 assert "非对象" in str(exc)
     rec = result["allRecords"][0]

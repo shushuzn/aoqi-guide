@@ -27,6 +27,17 @@ WRITE_RESP_CLASSIFIER_JS = r"""  function classifyWriteResp(r, requireR, allowRZ
   }"""
 
 
+def require_object_list(value: Any, *, label: str, source: str = "") -> list[dict[str, Any]]:
+    """严格校验对象列表：类型必须是 list，任意条目不是对象即带下标报错。"""
+    suffix = f"：{source}" if source else ""
+    if not isinstance(value, list):
+        raise ValueError(f"{label}必须是列表{suffix}")
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise ValueError(f"{label}存在非对象条目（第 {index} 项）{suffix}")
+    return value
+
+
 def parse_eras(value: str) -> list[str]:
     """解析逗号分隔的精灵时代列表，空值直接以 SystemExit 报错。"""
     eras = [x.strip() for x in str(value or "").replace("，", ",").split(",") if x.strip()]

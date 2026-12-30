@@ -83,7 +83,7 @@ POLICY = _load_policy()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivate.json")
 DEFAULT_CDP = "http://127.0.0.1:9333"
-UPGRADE_TYPES = ("one", "ten", "max")
+UPGRADE_TYPES = POLICY.FLAG_VALUE_CHOICES["--type"]
 MAX_LEVEL = 120
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -4339,25 +4339,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--slot", type=int, default=None, help="槽位编号：星神槽 0-7（--op stargod 时必填）；元魂槽默认 0")
     p.add_argument("--chain", type=int, default=None,
                    help="星轮链编号（--op starwheel 点亮时可选；默认第一条仍有未点亮星迹的链）")
-    p.add_argument("--starwheel-action", choices=("light", "twinkle", "breakthrough"), default="light",
+    p.add_argument("--starwheel-action", choices=POLICY.FLAG_VALUE_CHOICES["--starwheel-action"], default="light",
                    help="星轮操作：light=点亮星迹（默认），twinkle=设置星迹闪耀，breakthrough=星轮突破")
     p.add_argument("--starwheel-twinkle-chains", default=None,
                    help="星轮闪耀链编号列表，逗号分隔（--starwheel-action twinkle 时必填）")
-    p.add_argument("--source-part", choices=("star", "stage"), default="star",
+    p.add_argument("--source-part", choices=POLICY.FLAG_VALUE_CHOICES["--source-part"], default="star",
                    help="源兽操作：star=升星，stage=升阶")
-    p.add_argument("--source-mode", choices=("step", "max"), default="step",
+    p.add_argument("--source-mode", choices=POLICY.FLAG_VALUE_CHOICES["--source-mode"], default="step",
                    help="源兽升级模式：step=升一级/一阶，max=升到上限")
-    p.add_argument("--badge-action", choices=("upgrade", "activate"), default="upgrade",
+    p.add_argument("--badge-action", choices=POLICY.FLAG_VALUE_CHOICES["--badge-action"], default="upgrade",
                    help="元魂操作：upgrade=升一级，activate=觉醒")
-    p.add_argument("--proficient-action", choices=("select", "upgrade"), default="upgrade",
+    p.add_argument("--proficient-action", choices=POLICY.FLAG_VALUE_CHOICES["--proficient-action"], default="upgrade",
                    help="专精操作：select=选择专精（需 --proficient-id），upgrade=激活/升级当前专精")
     p.add_argument("--proficient-id", type=int, default=None,
                    help="专精编号（--proficient-action select 时必填）")
-    p.add_argument("--proficient-mode", choices=("normal", "steady"), default="normal",
+    p.add_argument("--proficient-mode", choices=POLICY.FLAG_VALUE_CHOICES["--proficient-mode"], default="normal",
                    help="专精升级模式：normal=普通消耗组，steady=稳定消耗组")
     p.add_argument("--proficient-keep-level", action="store_true",
                    help="切换专精时保留当前等级（消耗 Cost_Keep 对应的潜能果）")
-    p.add_argument("--equipment-action", choices=("equip", "levelup", "absorb", "breakthrough"), default="equip",
+    p.add_argument("--equipment-action", choices=POLICY.FLAG_VALUE_CHOICES["--equipment-action"], default="equip",
                    help="装备操作：equip=装配/替换源兽，absorb=吸收源兽经验，levelup=满经验后升星，breakthrough=突破源兽")
     p.add_argument("--equipment-define-id", type=int, default=None,
                    help="要装配的源兽定义编号（--equipment-action equip 时必填）")
@@ -4365,13 +4365,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="要装配的源兽星级（省略时选仓库中该源兽可用的最高星级）")
     p.add_argument("--equipment-materials", default=None,
                    help="吸收经验时选择的仓库源兽列表，逗号分隔，格式 defineId:level,...")
-    p.add_argument("--stargod-action", choices=("upgrade", "equip", "unload", "unlock-space"), default="upgrade",
+    p.add_argument("--stargod-action", choices=POLICY.FLAG_VALUE_CHOICES["--stargod-action"], default="upgrade",
                    help="星神操作：upgrade=星神槽升级（默认），equip=穿戴/替换星神，unload=卸下星神，unlock-space=解锁专用背包空间")
     p.add_argument("--stargod-unlock-count", type=int, default=None,
                    help="解锁星神专用背包空间格数（--stargod-action unlock-space 时必填）")
     p.add_argument("--stargod-define-id", type=int, default=None,
                    help="星神穿戴/替换时指定的星神 defineId")
-    p.add_argument("--stargod-mode", choices=("step", "max"), default="step",
+    p.add_argument("--stargod-mode", choices=POLICY.FLAG_VALUE_CHOICES["--stargod-mode"], default="step",
                    help="星神槽升级模式：step=升一级，max=升到该槽上限")
     p.add_argument("--type", dest="upgrade_type", choices=UPGRADE_TYPES, default="one",
                    help="升级类型：one=升一级，ten=升十级，max=升到满级")

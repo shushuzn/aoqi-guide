@@ -136,7 +136,7 @@ def load_state_pets(path: str) -> list[dict[str, Any]]:
         pets = None
     if not isinstance(pets, list):
         raise ValueError(f"账号状态文件缺少 pets 列表：{path}")
-    return [p for p in pets if isinstance(p, dict)]
+    return WRITE_UTILS.require_object_list(pets, label="账号状态文件 pets", source=path)
 
 
 def load_dictionary(path: str) -> list[dict[str, Any]]:
@@ -148,7 +148,7 @@ def load_dictionary(path: str) -> list[dict[str, Any]]:
                 break
     if not isinstance(data, list):
         raise ValueError(f"图鉴字典应为数组或含 items 的 JSON：{path}")
-    return [row for row in data if isinstance(row, dict)]
+    return WRITE_UTILS.require_object_list(data, label="图鉴字典", source=path)
 
 
 def load_docs_details(docs_dir: str) -> dict[str, dict[str, Any]]:
@@ -832,21 +832,28 @@ def load_bridge_index(path: str | None) -> dict[str, dict[str, Any]]:
     elif isinstance(data, dict):
         if "schema" in data:
             raise ValueError(f"不支持的桥接文件 schema：{data.get('schema')!r}")
-        recognized = False
-        for key in ("bridges", "results", "plans"):
-            if isinstance(data.get(key), list):
-                recognized = True
-                if any(not isinstance(x, dict) for x in data[key]):
-                    raise ValueError(f"桥接文件 {key} 列表存在非对象条目：{path}")
-                entries.extend(data[key])
-        if not entries and isinstance(data.get("byStage"), dict):
-            recognized = True
-            for stage_id, item in data["byStage"].items():
+        container_keys = ("bridges", "results", "plans", "byStage")
+        present = [key for key in container_keys if key in data]
+        if not present:
+            raise ValueError(f"无法识别的桥接文件容器结构（缺少 bridges/results/plans/byStage）：{path}")
+        if len(present) != 1:
+            raise ValueError(f"桥接文件容器键必须恰好一个，实际：{', '.join(present)}：{path}")
+        key = present[0]
+        if key == "byStage":
+            stage_entries = data["byStage"]
+            if not isinstance(stage_entries, dict):
+                raise ValueError(f"桥接文件 byStage 必须是对象：{path}")
+            for stage_id, item in stage_entries.items():
                 if not isinstance(item, dict):
                     raise ValueError(f"桥接文件 byStage[{stage_id!r}] 存在非对象条目：{path}")
                 entries.append({**item, "stageId": item.get("stageId") or stage_id})
-        if not recognized:
-            raise ValueError(f"无法识别的桥接文件容器结构（缺少 bridges/results/plans/byStage）：{path}")
+        else:
+            raw_entries = data[key]
+            if not isinstance(raw_entries, list):
+                raise ValueError(f"桥接文件 {key} 必须是列表：{path}")
+            if any(not isinstance(x, dict) for x in raw_entries):
+                raise ValueError(f"桥接文件 {key} 列表存在非对象条目：{path}")
+            entries.extend(raw_entries)
     else:
         raise ValueError(f"桥接文件根节点必须是对象或列表：{path}")
     for entry in entries:
@@ -964,7 +971,9 @@ def build_candidates(state: dict[str, Any] | list[Any], dictionary: list[dict[st
     if prereq_filter not in PREREQ_FILTERS:
         raise ValueError(f"未知前置筛选：{prereq_filter}（可选 {', '.join(PREREQ_FILTERS)}）")
     pets = state.get("pets") if isinstance(state, dict) else state
-    pets = [p for p in (pets or []) if isinstance(p, dict)]
+    if pets is None:
+        pets = []
+    pets = WRITE_UTILS.require_object_list(pets, label="账号状态 pets")
 
     owned_names: set[str] = set()
     owned_names_norm: set[str] = set()

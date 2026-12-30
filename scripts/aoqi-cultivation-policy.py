@@ -174,16 +174,16 @@ def sort_actions(actions: list[dict]) -> list[dict]:
 
 
 FLAG_VALUE_CHOICES = {
-    "--type": {"one", "ten", "max"},
-    "--source-part": {"star", "stage"},
-    "--source-mode": {"step", "max"},
-    "--badge-action": {"upgrade", "activate"},
-    "--proficient-action": {"select", "upgrade"},
-    "--proficient-mode": {"normal", "steady"},
-    "--equipment-action": {"equip", "levelup", "absorb", "breakthrough"},
-    "--stargod-action": {"upgrade", "equip", "unload", "unlock-space"},
-    "--stargod-mode": {"step", "max"},
-    "--starwheel-action": {"light", "twinkle", "breakthrough"},
+    "--type": ("one", "ten", "max"),
+    "--source-part": ("star", "stage"),
+    "--source-mode": ("step", "max"),
+    "--badge-action": ("upgrade", "activate"),
+    "--proficient-action": ("select", "upgrade"),
+    "--proficient-mode": ("normal", "steady"),
+    "--equipment-action": ("equip", "levelup", "absorb", "breakthrough"),
+    "--stargod-action": ("upgrade", "equip", "unload", "unlock-space"),
+    "--stargod-mode": ("step", "max"),
+    "--starwheel-action": ("light", "twinkle", "breakthrough"),
 }
 INT_VALUE_FLAGS = {"--slot", "--chain", "--equipment-define-id", "--equipment-level",
                    "--proficient-id", "--stargod-define-id", "--stargod-unlock-count"}

@@ -75,10 +75,20 @@ def assert_outside_repo(path: str) -> str:
         raise ValueError(f"输出文件必须写到仓库外：{path}") from exc
 
 
+def state_pets(state: dict, *, source: str = "") -> list[dict]:
+    if not isinstance(state, dict):
+        raise ValueError("账号状态必须是对象")
+    pets = state.get("pets")
+    if pets is None:
+        pets = []
+    return WRITE_UTILS.require_object_list(pets, label="账号状态 pets", source=source)
+
+
 def load_state(path: str) -> dict:
     data = read_json(path)
     if not isinstance(data, dict) or not isinstance(data.get("pets"), list):
         raise ValueError(f"培养状态缺少 pets 列表：{path}")
+    WRITE_UTILS.require_object_list(data["pets"], label="培养状态 pets", source=path)
     return data
 
 
@@ -103,21 +113,22 @@ def load_stage_meta(stage_id: str | None = None, stage_file: str | None = None,
 
 def select_candidate(candidate_doc: Any, *, race_id: int | None = None,
                      name: str | None = None) -> dict | None:
-    if not isinstance(candidate_doc, dict):
+    if candidate_doc is None:
         return None
+    if not isinstance(candidate_doc, dict):
+        raise ValueError("候选文档根节点必须是对象")
     candidates = candidate_doc.get("candidates")
     if not isinstance(candidates, list):
-        return None
+        raise ValueError("候选文档缺少 candidates 列表")
+    WRITE_UTILS.require_object_list(candidates, label="候选文档 candidates")
     for cand in candidates:
-        if not isinstance(cand, dict):
-            continue
         if race_id and _int(cand.get("dictRaceId"), 0) == int(race_id):
             return cand
         if name and str(cand.get("name") or "") == str(name):
             return cand
     if race_id or name:
         return None
-    return candidates[0] if candidates and isinstance(candidates[0], dict) else None
+    return candidates[0] if candidates else None
 
 
 def load_candidate_doc(path: str | None) -> dict | None:
@@ -130,12 +141,13 @@ def load_candidate_doc(path: str | None) -> dict | None:
         raise ValueError(f"候选文件 schema 不符合 aoqi-challenge-candidates/2：{data.get('schema')!r}")
     if not isinstance(data.get("candidates"), list):
         raise ValueError(f"候选文件缺少 candidates 列表：{path}")
+    WRITE_UTILS.require_object_list(data["candidates"], label="候选文件 candidates", source=path)
     return data
 
 
 def build_sid_pet_map(state: dict, index_path: str | None = None) -> dict[str, dict]:
     """建立模型 sid → 账号实例的映射：优先状态显式 sid，其次按官方索引同名匹配。"""
-    pets = [p for p in (state.get("pets") or []) if isinstance(p, dict)]
+    pets = state_pets(state)
     mapping: dict[str, dict] = {}
     for pet in pets:
         sid = pet.get("sid") or pet.get("modelSid")
@@ -420,7 +432,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
         tids = stage.get("target_race_ids") if isinstance(stage.get("target_race_ids"), list) else []
         race_id = _int(tids[0], 0) if tids else None
 
-    pets = [p for p in (state.get("pets") or []) if isinstance(p, dict)]
+    pets = state_pets(state)
     pet_by_id = {_int(p.get("id")): p for p in pets if _int(p.get("id")) > 0}
     sid_map = build_sid_pet_map(state, sid_index_path)
     raw_lineup, candidate_index = extract_lineup_sids(solve_doc, lineup_sids)

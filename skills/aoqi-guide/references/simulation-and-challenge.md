@@ -137,7 +137,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
   `priorityScore / resourceWeight / expectedPowerGain / estimatedCost / feasible`，瓶颈 `topActions` 同步透传 `resourceWeight`，命令均为只读预览、不带 `--apply`）与 `nextCommand`。培养状态过期时 `stateStale=true` 且不再生成动作，面板文件缺失/过期时
   `panelFreshness.status=missing|stale`，两者都会给出刷新命令；`confirmed` 也只提示本地确认通过，不代表可跳过用户授权或指定入口。瓶颈排序调用共享策略 `sort_bottlenecks`，传入记录经 `validate_record` 校验；`topActions` 先过滤 `feasible=false` 再取最多 3 条。
 - `aoqi-challenge-candidates.py --bridge-file <bridge.json>` 按 `stageId` 合并 `cultivationBridge`：未确认/无解/临时确认等状态把候选 `nextAction` 细化为 `cultivate_for_stage`；规则未建模给
-  `add_stage_model`；只有 `confirmed` 给 `ready_to_challenge`；不传 `--bridge-file` 时行为不变。读取桥接文件的 `recommendedActions[0]` 时用 `validate_action` 严格校验动作权重、分数与 args 结构，同时校验桥接条目 `schema` 必须为 `aoqi-challenge-bridge/1`、容器必须是 `bridges/results/plans/byStage` 之一且列表/字典内不得有非对象条目，不一致或无法识别直接报错。
+  `add_stage_model`；只有 `confirmed` 给 `ready_to_challenge`；不传 `--bridge-file` 时行为不变。读取桥接文件的 `recommendedActions[0]` 时用 `validate_action` 严格校验动作权重、分数与 args 结构，同时校验桥接条目 `schema` 必须为 `aoqi-challenge-bridge/1`、容器键必须恰好出现 `bridges/results/plans/byStage` 之一且类型正确、列表/字典内不得有非对象条目，不一致、混用或无法识别直接报错；桥接候选文件的 `candidates` 列表与候选/桥接脚本读取的状态 `pets`、图鉴字典非对象条目同样带下标报错，不再静默跳过。
 - `aoqi-newbietraining-loop.py` 在缺面板、求解无解/规则未建模、候选确认失败时写 `<out-dir>/cultivation-plan.json`，结果记录 `cultivationPlanPath` 与 `cultivation-plan` 进度步；计划只读，
   不自动调用 `aoqi-cultivate.py --apply` 或任何账号写接口；`--state-file` 可指定培养状态快照，缺省尝试仓库外默认快照。
 - `aoqi-cultivate-pareto.py --goal-file <bridge.json>` 或 `--goal-pet-ids` 启用目标加权：从 `lineupPets` / `bottlenecks` 提取 `petId`，仅在目标模式给记录/动作标 `challengeGoal` 与

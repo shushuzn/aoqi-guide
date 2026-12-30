@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi-write-utils.py 公共写工具测试：原子写入、写响应分类与刷新状态/退出码。"""
+"""aoqi-write-utils.py 公共工具测试：原子写入、写响应分类、刷新状态/退出码与对象列表校验。"""
 from __future__ import annotations
 
 import importlib.util
@@ -307,6 +307,34 @@ def test_assert_outside_repo():
     print("  ok  共享仓库外路径校验拒绝仓库内/符号链接目标并返回 realpath")
 
 
+def test_parse_eras_and_require_object_list():
+    mod = load_mod()
+    assert mod.parse_eras("灵初,神运") == ["灵初", "神运"]
+    assert mod.parse_eras(" 灵初，神运 ") == ["灵初", "神运"]
+    for bad in ("", " , "):
+        try:
+            mod.parse_eras(bad)
+        except SystemExit as exc:
+            assert "--eras 不能为空" in str(exc)
+        else:
+            raise AssertionError(f"空时代列表应报错：{bad!r}")
+    rows = [{"id": 1}]
+    assert mod.require_object_list(rows, label="测试列表") is rows
+    try:
+        mod.require_object_list([{"id": 1}, "bad"], label="测试列表", source="x.json")
+    except ValueError as exc:
+        assert "第 1 项" in str(exc) and "x.json" in str(exc)
+    else:
+        raise AssertionError("对象列表中的非对象条目应报错")
+    try:
+        mod.require_object_list({"id": 1}, label="测试列表")
+    except ValueError as exc:
+        assert "必须是列表" in str(exc)
+    else:
+        raise AssertionError("非列表值应报错")
+    print("  ok  parse_eras 空值报错与 require_object_list 严格校验带下标/来源")
+
+
 def main():
     test_atomic_write_text_and_json()
     test_classify_write_resp_python_and_js_parity()
@@ -316,6 +344,7 @@ def main():
     test_summarize_write_counts_and_uncertainty_warnings()
     test_finalize_write_result_unifies_pending_fields_and_warnings()
     test_assert_outside_repo()
+    test_parse_eras_and_require_object_list()
     print("全部通过 ✓")
 
 
