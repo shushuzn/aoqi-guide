@@ -69,6 +69,16 @@
     `call_batch` 或任一子请求失败时回退逐项读取，原有回读校验保持不变。
 - 默认不带 `--apply` 不会调用写接口。满级、经验池/金币/材料/同名源兽/元魂材料不足/无觉醒效果或已觉醒/专精未选择或不在可选列表/潜能果不足/装备槽位非法或不可装备/仓库缺少目标源兽/经验未满/满星/金豆不足、服务未就绪或写入后回读不一致都会返回非 0；结果只写仓库外（默认 `../aoqi-cultivate.json`）。
 
+## 无用精灵批量卸下
+
+- 先用 `scripts/aoqi-cultivation-scan.py` 刷新培养状态，再用 `scripts/aoqi-cultivate-unload.py` 对无用精灵批量卸下可卸星神：
+  ```bash
+  python3 scripts/aoqi-cultivate-unload.py --state ../aoqi-cultivation-state.json
+  python3 scripts/aoqi-cultivate-unload.py --state ../aoqi-cultivation-state.json --apply
+  ```
+- 无用口径沿用帕累托进化链分析：默认 `evolutionPredecessor`（已拥有进化后代的前位）与 `duplicateInstance`（同 raceId 保留最优实例后的重复实例）；加 `--include-dominated` 才纳入 `dominated`，`--pet-ids` 可再做实例过滤。
+- 只处理背包 `pack` 精灵；仓库精灵跳过并在 `skippedWarehouse` 列出，需先取回背包再刷新扫描。当前客户端仅星神有卸下协议 `2_4_F`，脚本卸下所有已装备且非万变的普通星神并回读槽位/库存；万变星神格不可卸，装备/源兽、元魂、专精、星轮无卸下协议。默认只读预览，只有 `--apply` 写入；结果只写仓库外。
+
 ## 帕累托前沿与自动培养
 
 帕累托前沿计算、自动培养循环、预检与阻断缓存见 [培养帕累托与自动培养](cultivation-pareto.md)。

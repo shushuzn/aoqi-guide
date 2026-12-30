@@ -36,6 +36,7 @@ test:
 		tests/test_aoqi_cultivate_equipment.py \
 		tests/test_aoqi_cultivate_pareto.py \
 		tests/test_aoqi_cultivate_pareto_auto.py \
+		tests/test_aoqi_cultivate_unload.py \
 		tests/test_aoqi_challenge.py \
 		tests/test_aoqi_challenge_strategies.py \
 		tests/test_aoqi_challenge_candidates.py \
