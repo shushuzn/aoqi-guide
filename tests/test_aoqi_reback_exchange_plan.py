@@ -73,6 +73,8 @@ def test_build_candidates_and_solve():
     # 预算不足时不会超支，只选一个可行项。
     plans2 = plan.solve_plans(offers, 500, top_n=2)
     assert plans2 and plans2[0]["totalCost"] <= 500 and plans2[0]["petCount"] == 1
+    # 预算只够一项时按图鉴评分选最高项，不因 PetGain 无需前置而优先低评分项。
+    assert {i["shopIndex"] for i in plans2[0]["items"]} == {172}
     assert plan.solve_plans(offers, 50) == []
     print("  ok  兑换规划排除阻断/未知项并按预算求可行组合")
 

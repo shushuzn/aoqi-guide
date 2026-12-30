@@ -128,4 +128,5 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
 - 只读查询可直接做；改变账号状态的接口（放生、转移、治疗、上阵、领取、购买、养成写操作等）必须用户点名后才可调用，只执行点名的养成项，不主动翻活动接口。
 - 批量调用相邻请求至少间隔约 1 秒，避免服务端限频导致回调超时；创建、删除、切换类操作不要拿来试探。
 - 接口目录过期或服务有变动时，用 `python3 scripts/aoqi-api.py dump-catalog` 从运行中的页面重建 `docs/data/aqlib-api.json` 并提交；目录只含公开方法名与事件常量，调用结果和账号数据不入库。
+- 回归兑换商店做兑换建议前先运行 `scripts/aoqi-reback-exchange-plan.py`（读取 `aoqi-activity.py` 预览与 `aoqi-owned.json`，输出仓库外规划 JSON），按图鉴评分、前置已拥有和预算比较可行组合；不得用“直接获得优先于进化”替代战力比较，展示方案时标明前置是否已拥有、消耗币数与剩余币数。
 - 回归兑换商店账号级禁换金币（155）与皮肤碎片（163），只读预览会排除、兑换 apply 端会硬阻断；红星（152）优先。兑换商品 `exchangeType` 取官方商店 `simpleParams` 的 `PetOpen`/`PetGain`/`Choice` 口径；`PetOpen` 再按官方 `docs/data/pet-evo-config.json` 的 `evoType` 区分：`evoType=1/3` 标记 `directNew`，不要求已拥有前置，兑换开启面板后用 `1022_1 {pi:-1, ch:0}` 直接新获得，`evoType=2`「仅放入进化」才要求已拥有前置并用 `1022_1 {pi:<前置实例>, ch:1}` 进化。`Choice` 任选商品用 `--choice-race <raceId>` 指定选项，兑换请求带 `ch=<选项下标>`。商品 `154`（combo84，激活 1 条星迹线）按客户端 `PetAstrolabe.onLightTrace` 语义只适用于非专属星迹链中内圈与外圈均未点亮的目标，请求需带星迹链索引 `i`；同目标连续兑换多条可用 `--star-trace-count N`，会按未点亮普通星迹链顺序逐个生成请求；账号脚本的具体命令、参数与写操作约束统一查 [脚本与目录索引](scripts-index.md)。

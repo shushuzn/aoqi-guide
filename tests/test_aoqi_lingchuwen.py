@@ -645,12 +645,15 @@ def test_non_streaming_timeout_kills_process_group():
         pid_file = os.path.join(td, "child.pid")
         out_path = os.path.join(td, "out.json")
         open(script, "w", encoding="utf-8").write(
-            "import subprocess, sys, time\n"
+            "import os, subprocess, sys, time\n"
             "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
-            "open(sys.argv[2], 'w', encoding='utf-8').write(str(p.pid))\n"
+            "fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)\n"
+            "os.write(fd, str(p.pid).encode('ascii'))\n"
+            "os.fsync(fd)\n"
+            "os.close(fd)\n"
             "time.sleep(30)\n")
         payload = mod._run_json_command(
-            [sys.executable, script, out_path, pid_file], out_path, 0.4)
+            [sys.executable, script, out_path, pid_file], out_path, 2.0)
         assert "命令超时" in str(payload.get("__error")), payload
         child_pid = int(open(pid_file, encoding="utf-8").read())
         alive = True
