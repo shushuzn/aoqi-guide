@@ -30,6 +30,14 @@ def test_build_move_js():
     assert "背包空间已满" in js and "pack_full" in js
 
 
+def test_build_move_js_storage():
+    mod = load_mod()
+    js = mod.build_move_js(237, 5000, "storage")
+    assert "sendPet2Storage" in js and "sendPet2Package" in js
+    assert '"dir":"storage"' in js and '"pi":237' in js
+    assert "放回仓库失败" in js and "already_in_storage" in js
+
+
 def test_verify_after():
     mod = load_mod()
     plan = {"petId": 261}
@@ -39,6 +47,11 @@ def test_verify_after():
     assert not ok2 and any("未找到实例 261" in x for x in errs2) and any("仓库仍存在" in x for x in errs2)
     ok3, errs3 = mod.verify_after(plan, {"after": None})
     assert not ok3 and len(errs3) == 1
+    storage_plan = {"petId": 261, "direction": "storage"}
+    ok4, errs4 = mod.verify_after(storage_plan, {"after": {"pack": [], "warehouse": [{"id": 261}]}})
+    assert ok4 and not errs4
+    ok5, errs5 = mod.verify_after(storage_plan, {"after": {"pack": [{"id": 261}], "warehouse": []}})
+    assert not ok5 and any("回读仓库未找到实例 261" in x for x in errs5) and any("回读背包仍存在实例 261" in x for x in errs5)
 
 
 def test_cli_requires_user_said_with_apply():
@@ -123,12 +136,35 @@ def test_apply_move_result_definite_fail():
     print("  ok  取回背包跳过（满包）未回读确认保持失败并保留原因")
 
 
+def test_apply_move_result_storage_timeout_readback():
+    mod = load_mod()
+    plan = {"petId": 261, "direction": "storage"}
+    ar = {
+        "ok": False,
+        "errors": ["放回仓库失败: PACK_SEQUENCE_UPDATE timeout"],
+        "after": {"pack": [], "warehouse": [{"id": 261}]},
+    }
+    result = {
+        "plan": plan,
+        "response": {"ok": False, "response": {"ok": False, "error": "PACK_SEQUENCE_UPDATE timeout"},
+                     "errors": ["放回仓库失败: PACK_SEQUENCE_UPDATE timeout"]},
+        "errors": [],
+    }
+    mod.apply_move_result(result, ar)
+    assert result["ok"] is True and result["applied"] is True
+    assert result["ambiguousConfirmedWrite"] == 1 and result["verifiedByReadback"] is True
+    assert result["verify"]["verified"] is True
+    print("  ok  放回仓库写超时按仓库回读确认成功")
+
+
 def main():
     test_build_move_js()
+    test_build_move_js_storage()
     test_verify_after()
     test_cli_requires_user_said_with_apply()
     test_apply_move_result_timeout_and_readback()
     test_apply_move_result_definite_fail()
+    test_apply_move_result_storage_timeout_readback()
     print("全部通过 ✓")
 
 

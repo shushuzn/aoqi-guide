@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi-pet-move.py 把指定精灵从仓库取回背包（PetDataService.sendPet2Package）。
+"""aoqi-pet-move.py 在仓库与背包之间转移指定精灵（默认取回背包）。
 
-默认只读预览；只有显式 `--apply --user-said <用户原话>` 才写入：
-写前实时读取背包 + 仓库确认精灵当前位置，不在背包时发送 `sendPet2Package(pi, 0)` 并等待
-`PACK_SEQUENCE_UPDATE`，写后重新读取背包 + 仓库回读校验；结果只写仓库外 JSON。
+默认取回背包走 `PetDataService.sendPet2Package(pi, 0)`，`--direction storage` 放回仓库走
+`PetDataService.sendPet2Storage(pi, 0)`。默认只读预览；只有显式 `--apply --user-said <用户原话>`
+才写入：写前实时读取背包 + 仓库确认精灵当前位置，写后重新读取背包 + 仓库回读校验；结果只写仓库外 JSON。
 """
 from __future__ import annotations
 
@@ -105,12 +105,23 @@ MOVE_JS_TEMPLATE = r"""(async () => {
     } catch (e) { if (done) return; done = true; try { pd.removeEventListener(evt, onEvt); } catch (e2) {} clearTimeout(t); resolve({ok: false, error: (e && e.message) || String(e)}); }
   });
   const pi = Number(cfg.pi);
+  const dir = cfg.dir === 'storage' ? 'storage' : 'pack';
   const packBefore = listPack();
   const capacity = Number(pd.getPackCapacity());
   out.packCount = packBefore.length;
   out.capacity = Number.isFinite(capacity) ? capacity : null;
   const inPackBefore = packBefore.some((p) => p.id === pi);
-  if (!inPackBefore && Number.isFinite(capacity) && capacity > 0 && packBefore.length >= capacity) {
+  if (dir === 'storage') {
+    if (!inPackBefore) {
+      out.response = {ok: true, skipped: 'already_in_storage'};
+      out.moved = true;
+    } else {
+      const res = await waitSeq(() => pd.sendPet2Storage(pi, PK_PET));
+      out.response = res;
+      out.moved = !!res.ok;
+      if (!res.ok) out.errors.push('放回仓库失败: ' + (res.error || 'timeout'));
+    }
+  } else if (!inPackBefore && Number.isFinite(capacity) && capacity > 0 && packBefore.length >= capacity) {
     out.response = {ok: false, skipped: 'pack_full', error: `背包已满 (${packBefore.length}/${capacity})`};
     out.errors.push('背包空间已满，未发送取回请求；请先手动放回一只背包精灵');
   } else if (!inPackBefore) {
@@ -134,8 +145,9 @@ MOVE_JS_TEMPLATE = r"""(async () => {
 })()"""
 
 
-def build_move_js(pet_id: int, wait_ms: int = 10000) -> str:
-    cfg = {"pi": int(pet_id), "waitMs": max(1000, int(wait_ms))}
+def build_move_js(pet_id: int, wait_ms: int = 10000, direction: str = "pack") -> str:
+    cfg = {"pi": int(pet_id), "waitMs": max(1000, int(wait_ms)),
+           "dir": "storage" if direction == "storage" else "pack"}
     return MOVE_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -147,6 +159,12 @@ def verify_after(plan: dict[str, Any], ar: dict[str, Any]) -> tuple[bool, list[s
     pi = int(plan.get("petId") or 0)
     in_pack = any(int(p.get("id") or 0) == pi for p in pack)
     in_wh = any(int(p.get("id") or 0) == pi for p in wh)
+    if plan.get("direction") == "storage":
+        if not in_wh:
+            errors.append(f"回读仓库未找到实例 {pi}（背包中存在={in_pack}）")
+        if in_pack:
+            errors.append(f"回读背包仍存在实例 {pi}")
+        return (len(errors) == 0), errors
     if not in_pack:
         errors.append(f"回读背包未找到实例 {pi}（仓库中存在={in_wh}）")
     if in_wh:
@@ -164,7 +182,7 @@ def classify_move_response(response: Any) -> dict[str, Any]:
         return {"__timeout": True}
     if response.get("skipped"):
         return {"__error": f"{response.get('skipped')}: {detail}" if detail else str(response.get("skipped"))}
-    return {"__error": detail or "sendPet2Package 失败"}
+    return {"__error": detail or "精灵转移失败"}
 
 
 def apply_move_result(result: dict[str, Any], ar: dict[str, Any]) -> dict[str, Any]:
@@ -189,7 +207,8 @@ def apply_move_result(result: dict[str, Any], ar: dict[str, Any]) -> dict[str, A
     ok, errs = verify_after(result.get("plan") or {}, ar if isinstance(ar, dict) else {})
     result["verify"] = {"verified": ok, "errors": errs}
     raw_errors = (ar or {}).get("errors") if isinstance(ar, dict) else ["empty result"]
-    read_errors = [str(e) for e in (raw_errors or []) if not str(e).startswith("取回背包失败:")]
+    read_errors = [str(e) for e in (raw_errors or [])
+                   if not (str(e).startswith("取回背包失败:") or str(e).startswith("放回仓库失败:"))]
 
     if status["ok"]:
         if not response.get("ok"):
@@ -250,9 +269,11 @@ def write_json(path: str, data: dict[str, Any]) -> None:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    ap = argparse.ArgumentParser(description="奥奇传说精灵取回背包（sendPet2Package，默认只读预览）")
-    ap.add_argument("--pet-id", type=int, required=True, help="要取回背包的精灵实例 id")
-    ap.add_argument("--apply", action="store_true", help="发送取回背包请求（必须同时提供 --user-said）")
+    ap = argparse.ArgumentParser(description="奥奇传说精灵背包/仓库互转（默认取回背包，默认只读预览）")
+    ap.add_argument("--pet-id", type=int, required=True, help="要转移的精灵实例 id")
+    ap.add_argument("--direction", choices=("pack", "storage"), default="pack",
+                    help="转移方向：pack=取回背包（默认），storage=放回仓库")
+    ap.add_argument("--apply", action="store_true", help="发送转移请求（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
@@ -276,7 +297,8 @@ def main(argv: list[str] | None = None) -> int:
     started = dt.datetime.now(dt.timezone.utc)
     timings: dict[str, float] = {}
     result: dict[str, Any] = {
-        "ok": False, "op": "move-to-pack", "applied": False, "petId": args.pet_id,
+        "ok": False, "op": "move-to-storage" if args.direction == "storage" else "move-to-pack",
+        "applied": False, "petId": args.pet_id,
         "before": None, "response": None, "after": None, "verify": None, "errors": [],
         "writeAttempted": 0, "writeOk": 0, "ambiguousWrite": 0,
         "ambiguousConfirmedWrite": 0, "ambiguousPendingWrite": 0,
@@ -308,16 +330,21 @@ def main(argv: list[str] | None = None) -> int:
             if not pet:
                 raise RuntimeError(f"背包/仓库未找到精灵实例 {args.pet_id}")
             result["before"] = pet
-            plan = {"petId": args.pet_id, "raceId": pet.get("raceId"), "name": pet.get("name"), "bag": pet.get("bag")}
+            plan = {"petId": args.pet_id, "raceId": pet.get("raceId"), "name": pet.get("name"),
+                    "bag": pet.get("bag"), "direction": args.direction}
             result["plan"] = plan
-            if pet.get("bag") == "pack":
+            already_at_target = (pet.get("bag") == "pack") if args.direction == "pack" else (pet.get("bag") != "pack")
+            if already_at_target:
                 result["ok"] = True
-                result["verify"] = {"verified": True, "skipped": "already_in_pack"}
+                result["verify"] = {
+                    "verified": True,
+                    "skipped": "already_in_pack" if args.direction == "pack" else "already_in_storage",
+                }
             elif not args.apply:
                 result["ok"] = True
             else:
                 t0 = time.time()
-                ar = client.eval(build_move_js(args.pet_id, args.wait_ms))
+                ar = client.eval(build_move_js(args.pet_id, args.wait_ms, args.direction))
                 timings["applySec"] = round(time.time() - t0, 2)
                 result["response"] = {
                     "ok": bool(isinstance(ar, dict) and ar.get("ok")),
@@ -349,8 +376,14 @@ def main(argv: list[str] | None = None) -> int:
     if result.get("ok"):
         b = result.get("before") or {}
         verify = result.get("verify") or {}
-        print(f"实例 {args.pet_id} {b.get('name')}（raceId={b.get('raceId')}）："
-              f"{'已取回背包并回读通过' if result.get('applied') else ('已在背包，无需移动' if verify.get('skipped') else '在仓库，预览未写入')}")
+        dest = "背包" if args.direction == "pack" else "仓库"
+        if result.get("applied"):
+            state = f"已放回{dest}并回读通过" if args.direction == "storage" else f"已取回{dest}并回读通过"
+        elif verify.get("skipped"):
+            state = f"已在{dest}，无需移动"
+        else:
+            state = f"在{'仓库' if args.direction == 'pack' else '背包'}，预览未写入"
+        print(f"实例 {args.pet_id} {b.get('name')}（raceId={b.get('raceId')}）：{state}")
     else:
         print("失败：" + "；".join(result.get("errors") or []), file=sys.stderr)
     if result.get("warnings"):

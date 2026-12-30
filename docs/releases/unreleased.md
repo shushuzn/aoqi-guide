@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
 
 ### 账号与活动工具链
+- 精灵背包/仓库互转补齐：`scripts/aoqi-pet-move.py` 新增 `--direction storage`（`PetDataService.sendPet2Storage(pi, 0)` 放回仓库）及写后回读校验，默认仍为 `pack` 取回背包与满包阻断；`tests/test_aoqi_pet_move.py` 同步覆盖两方向。
 - 无用精灵批量卸下：新增 `scripts/aoqi-cultivate-unload.py`，复用 `aoqi-cultivate-pareto.py` 的进化链分析筛选 `evolutionPredecessor`/`duplicateInstance`（`--include-dominated` 可选纳入 `dominated`），用 `aoqi-cultivate.py` 的星神卸下计划逐槽调用 `2_4_F` 并回读；背包 `pack` 之外的仓库精灵跳过并列入 `skippedWarehouse`，万变星神格单列不计入可卸；默认只读预览，`--apply` 写入，过期状态默认拒绝（`--allow-stale` 可覆盖），结果只写仓库外。
 - 星神专用背包解锁与卸下回读修正：`scripts/aoqi-cultivate.py` 新增 `--op stargod --stargod-action unlock-space --stargod-unlock-count N` 包装 `2_4_Z {pi,uln}`，按页面同源 `UN_LOCK_SPACE` 表校验 `摘星神器`（3090）与钻石并回读 `starGodUnLockPack`/容量/扣减；星神卸下前检查专用背包容量（4+`starGodUnLockPack`）并在满包时阻断，写后回读同时校验专用背包与全局库存（修复 `2_4_F` 进入专用背包被误报未回库）。
 - 精灵进化防重复：`scripts/aoqi-pet-evo.py` 的 `evaluate_evolve_state` 在目标 raceId 已拥有且前置仍存在时判 `target_owned`，`plan_evolve` 在目标已拥有时拒绝规划进化或直接新获得，避免重复发送 `1022_1`。
