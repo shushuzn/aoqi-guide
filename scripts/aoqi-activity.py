@@ -4285,6 +4285,7 @@ def annotate_exchange_offer(offer: dict, owned_races: set[int] | None) -> dict:
     offer["exchangeTypeLabel"] = REBACK_EXCHANGE_TYPE_LABELS.get(etype, "未知")
     offer["obtainableNow"] = None
     offer["blockedReason"] = ""
+    offer["targetOwned"] = False
     if etype == "PetOpen":
         offer["requiresEvolution"] = True
         try:
@@ -4300,7 +4301,16 @@ def annotate_exchange_offer(offer: dict, owned_races: set[int] | None) -> dict:
         else:
             direct_new = direct_new_capable and evo_type in (0, 1)
         offer["directNew"] = direct_new
-        if direct_new:
+        rid = int(offer.get("raceId") or 0)
+        target_owned = bool(owned_races is not None and rid > 0 and rid in owned_races)
+        offer["targetOwned"] = target_owned
+        if target_owned:
+            offer["obtainableNow"] = False
+            offer["blockedReason"] = "目标精灵已拥有"
+            if evo_type != 3:
+                offer["exchangeTypeLabel"] = "新获得或进化"
+            offer["prereqOwned"] = (pre in owned_races) if (owned_races is not None and pre > 0) else None
+        elif direct_new:
             if evo_type != 3:
                 offer["exchangeTypeLabel"] = "新获得或进化"
             offer["prereqOwned"] = (pre in owned_races) if (owned_races is not None and pre > 0) else None
@@ -4321,12 +4331,18 @@ def annotate_exchange_offer(offer: dict, owned_races: set[int] | None) -> dict:
     elif etype == "PetGain":
         offer["requiresEvolution"] = False
         offer["prereqOwned"] = None
-        offer["obtainableNow"] = True
+        rid = int(offer.get("raceId") or 0)
+        offer["targetOwned"] = bool(owned_races is not None and rid > 0 and rid in owned_races)
+        offer["obtainableNow"] = not offer["targetOwned"]
+        if offer["targetOwned"]:
+            offer["blockedReason"] = "目标精灵已拥有"
     elif etype == "Choice":
         offer["requiresEvolution"] = None
         opts = [annotate_exchange_offer(dict(o), owned_races) for o in (offer.get("options") or []) if isinstance(o, dict)]
         offer["options"] = opts
         vals = [o.get("obtainableNow") for o in opts]
+        if opts and all(o.get("targetOwned") is True for o in opts):
+            offer["targetOwned"] = True
         if any(v is True for v in vals):
             offer["obtainableNow"] = True
         elif not opts or all(v is None for v in vals):
@@ -4334,7 +4350,8 @@ def annotate_exchange_offer(offer: dict, owned_races: set[int] | None) -> dict:
         else:
             offer["obtainableNow"] = False
         if offer["obtainableNow"] is False:
-            offer["blockedReason"] = "任选内没有当前可直接获得或开启进化的选项"
+            offer["blockedReason"] = ("目标精灵已拥有" if offer.get("targetOwned") is True
+                                      else "任选内没有当前可直接获得或开启进化的选项")
         elif offer["obtainableNow"] is None:
             offer["blockedReason"] = "任选元数据或拥有缓存不可用"
     else:
@@ -4354,7 +4371,13 @@ def summarize_exchange_pets(pets: list) -> dict:
         name = p.get("name") or f"index={p.get('index')}"
         etype = p.get("exchangeType") or "unknown"
         if etype == "PetGain":
-            out["directGain"].append(name)
+            if p.get("obtainableNow") is True:
+                out["directGain"].append(name)
+            elif p.get("obtainableNow") is False:
+                out["blocked"].append({"name": name, "exchangeType": etype,
+                                       "reason": p.get("blockedReason") or "不可获取"})
+            else:
+                out["unknown"].append({"name": name, "reason": p.get("blockedReason") or "状态未知"})
         elif etype == "PetOpen":
             if p.get("obtainableNow") is True:
                 key = "directNewGain" if p.get("directNew") else "evolutionReady"
@@ -4565,9 +4588,13 @@ def summarize(val: dict) -> dict:
             item["readOnly"] = bool(act.get("readOnly"))
             item["coins"] = act.get("coins") or ini.get("coins")
             item["weeks"] = act.get("weeks") or ini.get("weeks") or []
-            item["goods"] = act.get("goods") or ini.get("goods") or []
+            all_goods = act.get("goods") or ini.get("goods") or []
             item["exchangeableGoods"] = act.get("exchangeableGoods") or []
             item["exchangeableGoodCount"] = len(item["exchangeableGoods"])
+            item["soldOutGoodCount"] = sum(
+                1 for g in all_goods
+                if isinstance(g, dict) and g.get("remainingTimes") == 0
+            )
             item["claimable"] = len(act.get("claimable") or [])
             item["needsSelect"] = act.get("needsSelect") or []
             item["claimed"] = act.get("claimed") or []
@@ -4731,7 +4758,7 @@ def summarize(val: dict) -> dict:
             if pets:
                 pet_names = []
                 for p in pets:
-                    if not isinstance(p, dict):
+                    if not isinstance(p, dict) or p.get("targetOwned") is True:
                         continue
                     label = p.get("exchangeTypeLabel") or "未知"
                     state = ""

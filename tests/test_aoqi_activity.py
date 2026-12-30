@@ -575,6 +575,30 @@ def test_annotate_reback_exchange():
     direct = mod.annotate_exchange_offer({"name": "[灵初]玄秘洞微·玄皇", "exchangeType": "PetGain", "raceId": 7011}, set())
     assert direct["exchangeTypeLabel"] == "直接获得" and direct["obtainableNow"] is True
 
+    owned_target = mod.annotate_exchange_offer({
+        "name": "[灵初]溯游忆梦·弥梦离", "exchangeType": "PetOpen", "raceId": 6531,
+        "prereqRaceId": 5418, "evoType": 3, "directNew": True,
+    }, {6531})
+    assert owned_target["targetOwned"] is True and owned_target["obtainableNow"] is False
+    assert owned_target["blockedReason"] == "目标精灵已拥有"
+    owned_direct = mod.annotate_exchange_offer({
+        "name": "[灵初]玄秘洞微·玄皇", "exchangeType": "PetGain", "raceId": 7011,
+    }, {7011})
+    assert owned_direct["targetOwned"] is True and owned_direct["obtainableNow"] is False
+    owned_choice = mod.annotate_exchange_offer({
+        "name": "SSS精灵任选", "exchangeType": "Choice",
+        "options": [
+            {"name": "[灵初]十字幻梦·妮卡", "raceId": 6780, "exchangeType": "PetGain"},
+            {"name": "[灵初]蛇心之缚·瑟柏娜", "raceId": 6705, "exchangeType": "PetOpen",
+             "prereqRaceId": 6701},
+        ],
+    }, {6780, 6701})
+    assert owned_choice["options"][0]["targetOwned"] is True and owned_choice["options"][0]["obtainableNow"] is False
+    assert owned_choice["options"][1]["obtainableNow"] is True
+    own_summary = mod.summarize_exchange_pets([owned_direct, owned_target])
+    assert own_summary["directGain"] == [] and own_summary["directNewGain"] == []
+    assert len(own_summary["blocked"]) == 2 and {x["reason"] for x in own_summary["blocked"]} == {"目标精灵已拥有"}
+
     choice = mod.annotate_exchange_offer({
         "name": "SSS精灵任选", "exchangeType": "Choice",
         "options": [
@@ -1911,10 +1935,18 @@ def test_yp_preview_js_mock_flow():
     assert out["ok"] is False and out["activities"]["yp-preview"]["failed"]["stage"] == "preflight"
     assert "必须明确目标精灵" in out["activities"]["yp-preview"]["failed"]["error"] or "与计划不一致" in out["activities"]["yp-preview"]["failed"]["error"]
     assert [c["cmd"] for c in r["calls"]] == ["1019_0"]
-    # 汇总输出保留宝库字段
+    # 汇总输出保留宝库字段，但不输出全量 goods（避免把已换完/售罄商品当成待兑换项）
     summary = mod.summarize(out)
     yp = summary["activities"]["yp-preview"]
     assert yp["ok"] is False and yp["failed"]["stage"] == "preflight"
+    assert "goods" not in yp and yp["exchangeableGoodCount"] == len(yp["exchangeableGoods"])
+    assert yp["soldOutGoodCount"] == 0
+    sold_out = mod.summarize({"ok": True, "activities": {"yp-preview": {
+        "ok": True, "goods": [{"name": "已换完", "remainingTimes": 0}], "exchangeableGoods": [],
+    }}})
+    assert "goods" not in sold_out["activities"]["yp-preview"]
+    assert sold_out["activities"]["yp-preview"]["soldOutGoodCount"] == 1
+    assert sold_out["needsAction"] == []
     print("  ok  四期宝库只读预览、批量/强化 plan 执行与写后回读（Node mock）")
 
 

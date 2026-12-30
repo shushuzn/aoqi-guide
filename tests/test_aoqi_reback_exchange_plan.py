@@ -79,6 +79,55 @@ def test_build_candidates_and_solve():
     print("  ok  兑换规划排除阻断/未知项并按预算求可行组合")
 
 
+def test_build_candidates_excludes_owned_targets():
+    act = load_mod("aoqi_activity_for_owned_plan_test", "aoqi-activity.py")
+    plan = load_mod("aoqi_reback_plan_for_owned_test", "aoqi-reback-exchange-plan.py")
+    owned = {7011, 6780, 6705, 7115}
+    pets = [
+        act.annotate_exchange_offer({
+            "index": 185, "name": "[灵初]玄秘洞微·玄皇", "cost": 300,
+            "exchangeType": "PetGain", "raceId": 7011,
+        }, owned),
+        act.annotate_exchange_offer({
+            "index": 172, "name": "[灵初]业炎虚无·伏妖", "cost": 420,
+            "exchangeType": "PetOpen", "raceId": 7123,
+            "prereqRaceId": 7115, "prereqName": "[灵初]业火虚无·伏妖",
+        }, owned),
+        act.annotate_exchange_offer({
+            "index": 162, "name": "SSS精灵任选", "cost": 800, "choice": True,
+            "exchangeType": "Choice",
+            "options": [
+                {"name": "[灵初]十字幻梦·妮卡", "raceId": 6780, "exchangeType": "PetGain"},
+                {"name": "[灵初]蛇心之缚·瑟柏娜", "raceId": 6705, "exchangeType": "PetOpen",
+                 "prereqRaceId": 6701},
+            ],
+        }, owned),
+    ]
+    power = {"[灵初]业炎虚无·伏妖": 32000, "[灵初]十字幻梦·妮卡": 31000}
+    offers, blocked, unknown = plan.build_candidates(pets, power, owned)
+    candidates = [c for o in offers for c in o["choices"]]
+    assert [c["shopIndex"] for c in candidates] == [172]
+    assert blocked and any("目标精灵已拥有" in b["reason"] for b in blocked)
+    assert {b["shopIndex"] for b in blocked} == {185, 162}
+    assert all(b["reason"] == "目标精灵已拥有" for b in blocked)
+    # 任选仅保留未拥有且可获取的选项；已拥有目标被过滤后若仍有可用选项则不阻断。
+    owned2 = {6780, 6701}
+    choice_pet = act.annotate_exchange_offer({
+        "index": 162, "name": "SSS精灵任选", "cost": 800, "choice": True,
+        "exchangeType": "Choice",
+        "options": [
+            {"name": "[灵初]十字幻梦·妮卡", "raceId": 6780, "exchangeType": "PetGain"},
+            {"name": "[灵初]蛇心之缚·瑟柏娜", "raceId": 6705, "exchangeType": "PetOpen",
+             "prereqRaceId": 6701},
+        ],
+    }, owned2)
+    offers2, blocked2, _ = plan.build_candidates([choice_pet], power, owned2)
+    choice2 = [c for o in offers2 for c in o["choices"]]
+    assert [c["raceId"] for c in choice2] == [6705]
+    assert blocked2 == []
+    print("  ok  兑换规划排除已拥有目标与任选已拥有选项")
+
+
 def test_cli_marks_unknown_and_blocked():
     act = load_mod("aoqi_activity_for_plan_cli_test", "aoqi-activity.py")
     plan = load_mod("aoqi_reback_plan_for_cli_test", "aoqi-reback-exchange-plan.py")
@@ -192,6 +241,7 @@ def test_plan_loaders_strict():
 
 def main():
     test_build_candidates_and_solve()
+    test_build_candidates_excludes_owned_targets()
     test_cli_marks_unknown_and_blocked()
     test_plan_loaders_strict()
     print("全部通过 ✓")

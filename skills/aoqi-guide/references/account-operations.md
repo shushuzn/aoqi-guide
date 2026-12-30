@@ -47,6 +47,7 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
 - `nurture`：只做用户点名的养成项；`entry` 不得含年费福利或其它活动。
 - `claim`：`entry` 必须是用户明确点名的具体页面并写入 `user_named_pages`；截图只写“活动页”这种泛称时先停下问具体入口，不得自行找。
 - 笼统「领取奖励 / 检查可领取清单」先做全量只读汇总：`aoqi-activity.py` 默认全活动（含 `reback-memory` 回归豪礼 TAB1 回忆奖励 `1039_5_0/1`、回归签到/收集/每日任务/抽皮肤等）、`aoqi-arena.py --op claim-once`、`aoqi-vipgift.py`、`aoqi-daily.py` 等；列出全部可领固定奖励及已领状态后再执行，禁止只凭最近上下文领一个活动。回归回忆奖励 `reback-memory` 按 `pb` 逐项领取 `1039_5_1 {index, ci}` 并重读 `pb` 确认。
+- 只读检查汇报只列未领取、仍可兑换、仍可操作、未完成项及差额；已领取、已换完、已售罄、已完成项目不逐条罗列，只报汇总数量。`aoqi-activity.py` 的 `yp-preview` 汇总只输出 `exchangeableGoods`（及 `soldOutGoodCount` 等计数），不输出全量 `goods`；`reback-task` 的已拥有目标精灵标记 `targetOwned=true` 且不进入 `needsAction` 或兑换规划推荐；无待办时只说明无。
 - `select`：任选/自选奖励必须用该类型，不能用 `nurture` / `claim` 绕过；`entry` 与 `user_named_pages` 必须是用户点名的具体页面，弹窗标题写入 `subpages`。先只查看候选页面，不得点击「选TA」「确定」「确认领取」；核对账号实际养成状态后记录方案：
 
 ```json
@@ -129,5 +130,5 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
 - 只读查询可直接做；改变账号状态的接口（放生、转移、治疗、上阵、领取、购买、养成写操作等）必须用户点名后才可调用，只执行点名的养成项，不主动翻活动接口。
 - 批量调用相邻请求至少间隔约 1 秒，避免服务端限频导致回调超时；创建、删除、切换类操作不要拿来试探。
 - 接口目录过期或服务有变动时，用 `python3 scripts/aoqi-api.py dump-catalog` 从运行中的页面重建 `docs/data/aqlib-api.json` 并提交；目录只含公开方法名与事件常量，调用结果和账号数据不入库。
-- 回归兑换商店做兑换建议前先运行 `scripts/aoqi-reback-exchange-plan.py`（读取 `aoqi-activity.py` 预览与 `aoqi-owned.json`，输出仓库外规划 JSON），按图鉴评分、前置已拥有和预算比较可行组合；不得用“直接获得优先于进化”替代战力比较，展示方案时标明前置是否已拥有、消耗币数与剩余币数。
+- 回归兑换商店做兑换建议前先运行 `scripts/aoqi-reback-exchange-plan.py`（读取 `aoqi-activity.py` 预览与 `aoqi-owned.json`，输出仓库外规划 JSON），按图鉴评分、前置已拥有和预算比较可行组合；目标精灵已拥有（`targetOwned`）或任选选项已拥有时不进入候选/推荐，按阻断项处理；不得用“直接获得优先于进化”替代战力比较，展示方案时标明前置是否已拥有、消耗币数与剩余币数。
 - 回归兑换商店账号级禁换金币（155）与皮肤碎片（163），只读预览会排除、兑换 apply 端会硬阻断；红星（152）优先。兑换商品 `exchangeType` 取官方商店 `simpleParams` 的 `PetOpen`/`PetGain`/`Choice` 口径；`PetOpen` 再按官方 `docs/data/pet-evo-config.json` 的 `evoType` 区分：`evoType=1` 仅直接新获得；`evoType=3`「新获得或进化」有已拥有前置时优先用已拥有前置实例 `1022_1 {pi:<前置实例>, ch:1}` 放入进化继承，无前置时才用 `1022_1 {pi:-1, ch:0}` 直接新获得；`evoType=2`「仅放入进化」必须使用已拥有前置并 `ch:1` 进化。只读预览的 `directNew` 按是否已有前置区分，已有前置的 evoType=3 归入进化可行项。`Choice` 任选商品用 `--choice-race <raceId>` 指定选项，兑换请求带 `ch=<选项下标>`。商品 `154`（combo84，激活 1 条星迹线）按客户端 `PetAstrolabe.onLightTrace` 语义只适用于非专属星迹链中内圈与外圈均未点亮的目标，请求需带星迹链索引 `i`；同目标连续兑换多条可用 `--star-trace-count N`，会按未点亮普通星迹链顺序逐个生成请求；账号脚本的具体命令、参数与写操作约束统一查 [脚本与目录索引](scripts-index.md)。

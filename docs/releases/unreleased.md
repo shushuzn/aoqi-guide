@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
 
 ### 账号与活动工具链
+- 只读检查汇报过滤：`scripts/aoqi-activity.py` 的 `yp-preview` 汇总移除全量 `goods` 并输出 `soldOutGoodCount`，回归兑换标注 `targetOwned` 并从 `needsAction` 排除已拥有目标；`scripts/aoqi-reback-exchange-plan.py` 过滤已拥有目标与任选已拥有选项，按阻断项处理；同步 skill/账号操作文档与回归测试，明确只读汇报只列未领取、仍可兑换、仍可操作项。
 - 写入口严格解析收口：`scripts/aoqi-write-utils.py` 新增共享严格整数/布尔/精灵快照校验助手；月福利、联盟商店、回归兑换、拥有刷新、领取执行、宠物获取/进化/移动/整理、活动预览与羁绊脚本统一拒绝畸形快照与 JS 精灵记录，移除静默过滤和空数组降级，畸形记录带下标报错并阻断写入；静态护栏扫描静默过滤与仓库空数组降级，并补齐负向测试。
 - 写路径与配置校验收口（六批）：`scripts/aoqi-claim-apply.py`、`aoqi-preclaim-refresh.py`、`aoqi-reback-exchange-apply.py` 严格拒绝畸形实时快照（非数组、非对象条目、非法 id/raceId/level/power/capacity/packCount），领取/兑换计划直接阻断、拥有缓存拒绝覆盖、写后回读不判成功（读取 JS 遇到畸形精灵记录返回带下标错误，不再过滤）；回归兑换严格解析 `cn` 货币串与 `pv/pl/tl` 状态；`aoqi-daily.py` 严格校验签到 `bagPets` 并在 PetDataService 读取失败时返回错误；`sim/solve.py`/`sim/confirm.py` 严格校验候选池 sid；月福利/联盟商店/经验果配置与活动经验果名称读取畸形直接报错；补充负向测试。
 - 契约与缓存边界收口（五批）：`sim/owned_contracts.py` 严格校验拥有缓存 JSON、`pets` 对象、`id/raceId/power/level` 与契约归属字段，契约兽或召唤师无法解析模型 sid 直接报错，不再静默跳过导致漏配对；`scripts/aoqi-pet-acquire-utils.py` 拒绝非对象精灵与非法 `raceId/id/level`，避免误判目标未拥有或缺少前置；`scripts/aoqi-activity.py` 年费自选候选池对缺失/非法 `evoType` 直接报错；`scripts/aoqi-preclaim-refresh.py` 旧候选池损坏拒绝覆盖并保留原文件；`scripts/aoqi-refresh.py` 同步养成档案前先严格读取 panels/meta，损坏或非对象时不写任何文件；补充负向测试。

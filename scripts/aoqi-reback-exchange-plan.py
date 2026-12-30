@@ -77,8 +77,13 @@ def _int(v, default=0):
         return default
 
 
-def build_candidates(pets: list, power_map: dict[str, int]) -> tuple[list, list, list]:
-    """把已标注的预览商品拆成可购买项（含任选选项）与阻断/未知项。"""
+def build_candidates(pets: list, power_map: dict[str, int],
+                     owned_races: set[int] | None = None) -> tuple[list, list, list]:
+    """把已标注的预览商品拆成可购买项（含任选选项）与阻断/未知项。
+
+    `owned_races` 非空时，目标 raceId 已拥有的商品/任选选项不得进入推荐，按阻断项处理。
+    """
+    owned = {int(x) for x in (owned_races or set()) if _int(x) > 0}
     offers: list[dict] = []
     blocked: list[dict] = []
     unknown: list[dict] = []
@@ -88,16 +93,20 @@ def build_candidates(pets: list, power_map: dict[str, int]) -> tuple[list, list,
         cost = _int(p.get("cost"))
         etype = p.get("exchangeType") or "unknown"
         obtainable = p.get("obtainableNow")
-        if obtainable is not True:
+        target_owned = p.get("targetOwned") is True or _int(p.get("raceId")) in owned
+        if obtainable is not True or target_owned:
             rec = {
                 "shopIndex": shop_index, "name": p.get("name"), "cost": cost,
                 "exchangeType": etype, "exchangeTypeLabel": p.get("exchangeTypeLabel") or "未知",
                 "prereqRaceId": _int(p.get("prereqRaceId")),
                 "prereqName": p.get("prereqName") or "",
                 "prereqOwned": p.get("prereqOwned"),
-                "reason": p.get("blockedReason") or "状态未知，禁止推荐",
+                "targetOwned": bool(target_owned),
+                "reason": "目标精灵已拥有" if target_owned else (p.get("blockedReason") or "状态未知，禁止推荐"),
             }
-            if obtainable is None or etype == "unknown":
+            if target_owned:
+                blocked.append(rec)
+            elif obtainable is None or etype == "unknown":
                 unknown.append(rec)
             else:
                 blocked.append(rec)
@@ -109,7 +118,7 @@ def build_candidates(pets: list, power_map: dict[str, int]) -> tuple[list, list,
                 if not isinstance(o, dict) or o.get("obtainableNow") is not True:
                     continue
                 rid = _int(o.get("raceId"))
-                if not rid or rid in seen_races:
+                if not rid or rid in seen_races or rid in owned or o.get("targetOwned") is True:
                     continue
                 otype = o.get("exchangeType") or "unknown"
                 direct_new = bool(o.get("directNew"))
@@ -128,9 +137,26 @@ def build_candidates(pets: list, power_map: dict[str, int]) -> tuple[list, list,
                     "power": int(power_map.get(str(o.get("name")), 0)),
                 })
                 seen_races.add(rid)
+            if not choices:
+                blocked.append({
+                    "shopIndex": shop_index, "name": p.get("name"), "cost": cost,
+                    "exchangeType": etype, "exchangeTypeLabel": p.get("exchangeTypeLabel") or "未知",
+                    "prereqRaceId": _int(p.get("prereqRaceId")), "prereqName": p.get("prereqName") or "",
+                    "prereqOwned": p.get("prereqOwned"), "targetOwned": True,
+                    "reason": "任选选项均已拥有或不可获取",
+                })
+                continue
         elif etype in ("PetGain", "PetOpen"):
             rid = _int(p.get("raceId"))
-            if rid and rid in seen_races:
+            if rid and (rid in seen_races or rid in owned):
+                if rid in owned:
+                    blocked.append({
+                        "shopIndex": shop_index, "name": p.get("name"), "cost": cost,
+                        "exchangeType": etype, "exchangeTypeLabel": p.get("exchangeTypeLabel") or "未知",
+                        "prereqRaceId": _int(p.get("prereqRaceId")), "prereqName": p.get("prereqName") or "",
+                        "prereqOwned": p.get("prereqOwned"), "targetOwned": True,
+                        "reason": "目标精灵已拥有",
+                    })
                 continue
             direct_new = bool(p.get("directNew"))
             if etype == "PetGain":
@@ -278,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         return 2
-    offers, blocked, unknown = build_candidates(pets, power_map)
+    offers, blocked, unknown = build_candidates(pets, power_map, owned_races)
     candidates = [c for o in offers for c in o["choices"]]
     plans = solve_plans(offers, budget, max(1, int(args.top)))
     result = {
