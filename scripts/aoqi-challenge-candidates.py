@@ -156,14 +156,13 @@ def load_docs_details(docs_dir: str) -> dict[str, dict[str, Any]]:
     for path in sorted(glob.glob(os.path.join(docs_dir, "*.json"))):
         try:
             data = read_json(path)
-        except (OSError, ValueError):
-            continue
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"图鉴归档读取失败：{path}：{exc}") from exc
         items = data.get("items") if isinstance(data, dict) else data
         if not isinstance(items, list):
-            continue
+            raise ValueError(f"图鉴归档必须为数组或含 items 列表的 JSON：{path}")
+        WRITE_UTILS.require_object_list(items, label="图鉴归档条目", source=path)
         for item in items:
-            if not isinstance(item, dict):
-                continue
             name = str(item.get("name") or "").strip()
             if name and name not in out:
                 out[name] = item
@@ -173,11 +172,21 @@ def load_docs_details(docs_dir: str) -> dict[str, dict[str, Any]]:
 def load_modeled_ids(path: str) -> set[str]:
     if not os.path.exists(path):
         return set()
-    data = read_json(path)
+    try:
+        data = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"已建模清单读取失败：{path}：{exc}") from exc
     ids = data.get("ids") if isinstance(data, dict) else data
     if not isinstance(ids, list):
-        return set()
-    return {str(x) for x in ids}
+        raise ValueError(f"已建模清单必须为数组或含 ids 列表的 JSON：{path}")
+    out: set[str] = set()
+    for index, item in enumerate(ids):
+        if isinstance(item, bool) or not isinstance(item, (str, int)):
+            raise ValueError(f"已建模清单存在非字符串/整数条目（第 {index} 项）：{path}")
+        text = str(item).strip()
+        if text:
+            out.add(text)
+    return out
 
 
 def load_stage_targets(stages_dir: str) -> dict[str, dict[str, list[str]]]:
@@ -190,13 +199,29 @@ def load_stage_targets(stages_dir: str) -> dict[str, dict[str, list[str]]]:
     for path in sorted(glob.glob(os.path.join(stages_dir, "*.json"))):
         try:
             data = read_json(path)
-        except (OSError, ValueError):
-            continue
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"关卡文件读取失败：{path}：{exc}") from exc
         if not isinstance(data, dict):
-            continue
+            raise ValueError(f"关卡文件根节点必须是对象：{path}")
         stage_id = str(data.get("id") or os.path.splitext(os.path.basename(path))[0])
-        sids = [str(x).strip() for x in (data.get("target_sids") or []) if str(x).strip()]
-        race_ids = [str(x).strip() for x in (data.get("target_race_ids") or []) if str(x).strip()]
+
+        def _target_list(field: str) -> list[str]:
+            raw = data.get(field)
+            if raw is None:
+                return []
+            if not isinstance(raw, list):
+                raise ValueError(f"关卡文件 {field} 必须是列表：{path}")
+            values = []
+            for index, item in enumerate(raw):
+                if isinstance(item, bool) or not isinstance(item, (str, int)):
+                    raise ValueError(f"关卡文件 {field} 存在非法条目（第 {index} 项）：{path}")
+                text = str(item).strip()
+                if text:
+                    values.append(text)
+            return values
+
+        sids = _target_list("target_sids")
+        race_ids = _target_list("target_race_ids")
         for sid in dict.fromkeys(sids):
             out["sids"].setdefault(sid, []).append(stage_id)
         for rid in dict.fromkeys(race_ids):
@@ -205,11 +230,11 @@ def load_stage_targets(stages_dir: str) -> dict[str, dict[str, list[str]]]:
             continue
         names: list[str] = []
         single = data.get("target_name")
+        if single is not None and not isinstance(single, str):
+            raise ValueError(f"关卡文件 target_name 必须是字符串：{path}")
         if isinstance(single, str) and single.strip():
             names.append(single.strip())
-        many = data.get("target_names")
-        if isinstance(many, list):
-            names.extend(str(x).strip() for x in many if str(x).strip())
+        names.extend(_target_list("target_names"))
         for name in dict.fromkeys(names):
             out["names"].setdefault(name, []).append(stage_id)
     for bucket in out.values():
@@ -861,27 +886,62 @@ def load_bridge_index(path: str | None) -> dict[str, dict[str, Any]]:
             raise ValueError(f"桥接条目 schema 不符合 {expected_schema}：{entry.get('schema')!r}")
     index: dict[str, dict[str, Any]] = {}
     for entry in entries:
-        target = entry.get("target") if isinstance(entry.get("target"), dict) else {}
-        stage = entry.get("stage") if isinstance(entry.get("stage"), dict) else {}
+        target = entry.get("target")
+        if target is not None and not isinstance(target, dict):
+            raise ValueError(f"桥接条目 target 必须是对象：{path}")
+        stage = entry.get("stage")
+        if stage is not None and not isinstance(stage, dict):
+            raise ValueError(f"桥接条目 stage 必须是对象：{path}")
+        target = target or {}
+        stage = stage or {}
         stage_id = str(entry.get("stageId") or target.get("stageId") or stage.get("id") or "").strip()
         if not stage_id:
-            continue
-        actions = entry.get("recommendedActions") if isinstance(entry.get("recommendedActions"), list) else []
-        top = actions[0] if actions and isinstance(actions[0], dict) else None
+            raise ValueError(f"桥接条目缺少 stageId：{path}")
+        if stage_id in index:
+            raise ValueError(f"桥接文件 stageId 重复：{stage_id}：{path}")
+        raw_actions = entry.get("recommendedActions")
+        if raw_actions is None:
+            actions: list[dict[str, Any]] = []
+        elif not isinstance(raw_actions, list):
+            raise ValueError(f"桥接条目 {stage_id} 的 recommendedActions 必须是列表：{path}")
+        else:
+            actions = WRITE_UTILS.require_object_list(
+                raw_actions, label=f"桥接条目 {stage_id} recommendedActions", source=path)
+        top = actions[0] if actions else None
         if top is not None:
             try:
                 POLICY.validate_action(top)
             except ValueError as exc:
-                raise ValueError(f"桥接文件 {stage_id or '<unknown>'} 的 recommendedActions[0] 不符合培养策略：{exc}") from exc
-        bottlenecks = entry.get("bottlenecks") if isinstance(entry.get("bottlenecks"), list) else []
+                raise ValueError(f"桥接文件 {stage_id} 的 recommendedActions[0] 不符合培养策略：{exc}") from exc
+        raw_bottlenecks = entry.get("bottlenecks")
+        if raw_bottlenecks is None:
+            bottlenecks: list[dict[str, Any]] = []
+        elif not isinstance(raw_bottlenecks, list):
+            raise ValueError(f"桥接条目 {stage_id} 的 bottlenecks 必须是列表：{path}")
+        else:
+            bottlenecks = WRITE_UTILS.require_object_list(
+                raw_bottlenecks, label=f"桥接条目 {stage_id} bottlenecks", source=path)
+        raw_lineup = entry.get("lineupPets")
+        if raw_lineup is None:
+            lineup_pets: list[dict[str, Any]] = []
+        elif not isinstance(raw_lineup, list):
+            raise ValueError(f"桥接条目 {stage_id} 的 lineupPets 必须是列表：{path}")
+        else:
+            lineup_pets = WRITE_UTILS.require_object_list(
+                raw_lineup, label=f"桥接条目 {stage_id} lineupPets", source=path)
+        next_command = entry.get("nextCommand")
+        if next_command is None:
+            next_command = {}
+        elif not isinstance(next_command, dict):
+            raise ValueError(f"桥接条目 {stage_id} 的 nextCommand 必须是对象：{path}")
         index[stage_id] = {
             "stageId": stage_id,
             "confirmStatus": entry.get("confirmStatus"),
             "solveVerdict": entry.get("solveVerdict"),
-            "lineupPetCount": len(entry.get("lineupPets") or []),
+            "lineupPetCount": len(lineup_pets),
             "bottleneckPets": [
                 {"petId": b.get("petId"), "name": b.get("name"), "severity": b.get("severity")}
-                for b in bottlenecks[:5] if isinstance(b, dict)
+                for b in bottlenecks[:5]
             ],
             "recommendedActionCount": len(actions),
             "topAction": ({
@@ -890,7 +950,7 @@ def load_bridge_index(path: str | None) -> dict[str, dict[str, Any]]:
                 "resourceWeight": top.get("resourceWeight"),
                 "expectedPowerGain": top.get("expectedPowerGain"),
             } if top else None),
-            "nextCommand": entry.get("nextCommand") if isinstance(entry.get("nextCommand"), dict) else {},
+            "nextCommand": next_command,
             "stateStale": bool(entry.get("stateStale")),
             "battleReportApplied": bool(entry.get("battleReportApplied")),
             "readOnly": entry.get("readOnly", True),

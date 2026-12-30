@@ -522,12 +522,96 @@ def test_bridge_merge_and_next_action():
     print("  ok  桥接合并：候选附 cultivationBridge，未确认细化为 cultivate_for_stage，confirmed 才提示可挑战")
 
 
+
+
+def test_bridge_index_strict_fields():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "bridge.json")
+    base = {
+        "schema": "aoqi-challenge-bridge/1", "stageId": "stage1",
+        "lineupPets": [], "bottlenecks": [], "recommendedActions": [],
+        "nextCommand": {"type": "challenge", "command": None, "hint": "ok"},
+    }
+    write(path, {"bridges": [base]})
+    assert "stage1" in mod.load_bridge_index(path)
+
+    def expect_error(payload, needle):
+        write(path, payload)
+        try:
+            mod.load_bridge_index(path)
+            raise AssertionError(f"应拒绝畸形桥接文件：{payload}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+
+    bad = dict(base)
+    bad.pop("stageId")
+    expect_error({"bridges": [bad]}, "缺少 stageId")
+    expect_error({"bridges": [base, dict(base)]}, "stageId 重复")
+    for field, needle in (("recommendedActions", "必须是列表"), ("bottlenecks", "必须是列表"),
+                          ("lineupPets", "必须是列表")):
+        expect_error({"bridges": [dict(base, **{field: "bad"})]}, needle)
+        expect_error({"bridges": [dict(base, **{field: ["bad"]})]}, "非对象")
+    for field in ("target", "stage", "nextCommand"):
+        expect_error({"bridges": [dict(base, **{field: "bad"})]}, "必须是对象")
+    print("  ok  桥接索引拒绝缺 stageId、重复 stageId 与畸形容器字段/条目")
+
+
+def test_reference_loaders_strict():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+
+    def docs_case(name, raw):
+        d = os.path.join(td, name)
+        os.makedirs(d)
+        with open(os.path.join(d, "x.json"), "w", encoding="utf-8") as fh:
+            fh.write(raw)
+        return d
+
+    def expect_error(fn, needle):
+        try:
+            fn()
+            raise AssertionError("应拒绝损坏的参考数据")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+
+    expect_error(lambda: mod.load_docs_details(docs_case("docs_bad", "{bad")), "读取失败")
+    expect_error(lambda: mod.load_docs_details(docs_case("docs_type", '{"items": "bad"}')), "数组或含 items")
+    expect_error(lambda: mod.load_docs_details(docs_case("docs_item", '{"items": ["bad"]}')), "非对象")
+    assert mod.load_docs_details(os.path.join(td, "missing-docs")) == {}
+
+    modeled = os.path.join(td, "modeled.json")
+    write(modeled, {"ids": "bad"})
+    expect_error(lambda: mod.load_modeled_ids(modeled), "ids 列表")
+    write(modeled, {"ids": ["1", {"bad": True}]})
+    expect_error(lambda: mod.load_modeled_ids(modeled), "非字符串/整数")
+    assert mod.load_modeled_ids(os.path.join(td, "missing-modeled.json")) == set()
+
+    stages_bad = os.path.join(td, "stages_bad")
+    os.makedirs(stages_bad)
+    with open(os.path.join(stages_bad, "x.json"), "w", encoding="utf-8") as fh:
+        fh.write("{bad")
+    expect_error(lambda: mod.load_stage_targets(stages_bad), "关卡文件读取失败")
+    stages = os.path.join(td, "stages")
+    os.makedirs(stages)
+    write(os.path.join(stages, "a.json"), [])
+    expect_error(lambda: mod.load_stage_targets(stages), "根节点必须是对象")
+    write(os.path.join(stages, "a.json"), {"target_sids": "bad"})
+    expect_error(lambda: mod.load_stage_targets(stages), "target_sids 必须是列表")
+    write(os.path.join(stages, "a.json"), {"target_sids": [{}]})
+    expect_error(lambda: mod.load_stage_targets(stages), "非法条目")
+    assert mod.load_stage_targets(os.path.join(td, "missing-stages")) == {"names": {}, "sids": {}, "raceIds": {}}
+    print("  ok  本地图鉴/建模/关卡数据加载对损坏内容带路径报错")
+
+
 def main():
     test_filters_and_ranks()
     test_outside_repo_and_cli()
     test_prereq_and_stats_scope()
     test_catalog_forms_and_unknown_fields()
     test_bridge_merge_and_next_action()
+    test_bridge_index_strict_fields()
+    test_reference_loaders_strict()
     print("全部通过 ✓")
 
 

@@ -339,9 +339,11 @@ def _starwheel_preflight_reason(raw_ast: dict | None, balances: dict | None, cul
         return None
     try:
         define = reader(client, did, timeout_ms=timeout_ms)
+        if not isinstance(define, dict) or not define:
+            return f"星轮预检读取失败：星迹 {did} 定义不存在或格式非法"
         items = parser(define)
-    except Exception:
-        return None
+    except Exception as exc:
+        return f"星轮预检读取/解析失败（星迹 {did}）：{type(exc).__name__}: {exc}"
     shortages = []
     for mtype, mid, need in items or []:
         need_i = int(need or 0)
@@ -369,12 +371,13 @@ def _source_preflight_reason(slot: dict | None, part: str, balances: dict | None
     for raw in raw_costs:
         try:
             mtype, mid, num, _reserve = parser(str(raw))
-        except Exception:
+            mtype, mid, need = int(mtype), int(mid), int(num)
+        except Exception as exc:
+            return f"源兽预检解析失败（{part} 消耗 {raw!r}）：{type(exc).__name__}: {exc}"
+        if need <= 0:
             continue
-        if int(num) <= 0:
-            continue
-        key = (int(mtype), int(mid))
-        totals[key] = totals.get(key, 0) + int(num)
+        key = (mtype, mid)
+        totals[key] = totals.get(key, 0) + need
     if not totals:
         return None
     shortages = []
@@ -402,8 +405,8 @@ def _badge_activate_preflight_reason(slot_data: dict | None, balances: dict | No
         return None
     try:
         items = parser(raw)
-    except Exception:
-        return None
+    except Exception as exc:
+        return f"元魂觉醒预检解析失败（消耗 {raw!r}）：{type(exc).__name__}: {exc}"
     shortages = []
     for mtype, mid, need in items or []:
         need_i = int(need or 0)
@@ -429,8 +432,8 @@ def _badge_upgrade_preflight_reason(slot_data: dict | None, balances: dict | Non
         return None
     try:
         items = parser(raw)
-    except Exception:
-        return None
+    except Exception as exc:
+        return f"元魂升级预检解析失败（消耗 {raw!r}）：{type(exc).__name__}: {exc}"
     shortages = []
     for mtype, mid, need in items or []:
         need_i = int(need or 0)
@@ -458,23 +461,31 @@ def _equipment_level_preflight_reason(slot_data: dict | None, balances: dict | N
         return None
     try:
         rows = reader(client, did)
-    except Exception:
-        return None
+    except Exception as exc:
+        return f"装备升星预检读取失败（源兽 {did}）：{type(exc).__name__}: {exc}"
     if not isinstance(rows, list) or not rows:
-        return None
-    levels = [int(r.get("level") or 0) for r in rows if isinstance(r, dict)]
+        return f"装备升星预检读取失败：源兽 {did} 星级配置为空"
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            return f"装备升星预检读取失败：源兽 {did} 星级配置第 {index} 项不是对象"
+    try:
+        levels = [int(r.get("level") or 0) for r in rows]
+    except (TypeError, ValueError) as exc:
+        return f"装备升星预检解析失败（源兽 {did}）：{type(exc).__name__}: {exc}"
     if not levels:
-        return None
+        return f"装备升星预检读取失败：源兽 {did} 星级配置为空"
     max_level = max(levels)
     if level >= max_level:
         return f"源兽已满星：{level}/{max_level}"
-    next_row = next((r for r in rows
-                     if isinstance(r, dict) and int(r.get("level") or 0) == level + 1), None)
+    next_row = next((r for r in rows if int(r.get("level") or 0) == level + 1), None)
     if next_row is None:
-        return None
+        return f"装备升星预检配置缺失：源兽 {did} 缺少 {level + 1} 星配置"
     if equip.get("curExp") is not None:
-        cur_exp = int(equip.get("curExp") or 0)
-        required = int(next_row.get("totalExp") or 0)
+        try:
+            cur_exp = int(equip.get("curExp") or 0)
+            required = int(next_row.get("totalExp") or 0)
+        except (TypeError, ValueError) as exc:
+            return f"装备升星预检解析失败（源兽 {did} 经验配置）：{type(exc).__name__}: {exc}"
         if cur_exp < required:
             return f"源兽经验未满：{cur_exp}/{required}，跳过升星"
     raw_cost = str(next_row.get("costGoldBeen") or "")
@@ -485,8 +496,8 @@ def _equipment_level_preflight_reason(slot_data: dict | None, balances: dict | N
         return None
     try:
         items = parser(raw_cost)
-    except Exception:
-        return None
+    except Exception as exc:
+        return f"装备升星预检解析失败（消耗 {raw_cost!r}）：{type(exc).__name__}: {exc}"
     shortages = []
     for mtype, mid, need in items or []:
         need_i = int(need or 0)
@@ -513,10 +524,10 @@ def _equipment_breakthrough_preflight_reason(slot_data: dict | None, balances: d
         return None
     try:
         info = reader(client, did, timeout_ms=timeout_ms)
-    except Exception:
-        return None
+    except Exception as exc:
+        return f"装备突破预检读取失败（源兽 {did}）：{type(exc).__name__}: {exc}"
     if not isinstance(info, dict) or not info:
-        return None
+        return f"装备突破预检读取失败：源兽 {did} 突破配置为空"
     if int(info.get("idAfterBreak") or 0) <= 0:
         return f"源兽 {did} 无突破目标"
     stone_cost = int(info.get("breakCostStoneNum") or 0)

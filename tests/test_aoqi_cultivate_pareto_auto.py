@@ -1679,6 +1679,59 @@ def test_auto_equipment_levelup_blocks_when_exp_not_full():
     print("  ok  装备经验未满时预检跳过升星")
 
 
+
+
+def test_preflight_fail_closed_on_read_and_parse_errors():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_preflight_errors", "aoqi-cultivate-pareto-auto.py")
+
+    class RaiseCult:
+        def read_trace_define(self, *a, **k):
+            raise RuntimeError("trace boom")
+
+        def parse_light_up_cost(self, *a, **k):
+            raise ValueError("parse trace boom")
+
+        def parse_source_material(self, *a, **k):
+            raise ValueError("source boom")
+
+        def parse_badge_cost_strings(self, *a, **k):
+            raise ValueError("badge boom")
+
+        def read_equipment_level_rows(self, *a, **k):
+            raise RuntimeError("equip rows boom")
+
+        def read_equipment_static_info(self, *a, **k):
+            raise RuntimeError("equip info boom")
+
+    cult = RaiseCult()
+    raw_ast = {"chains": [{"slots": [{"isLighted": False, "defineId": 777}]}]}
+    reason = mod._starwheel_preflight_reason(raw_ast, {}, cult, object(), 0)
+    assert reason and "失败" in reason and "trace boom" in reason
+    reason = mod._source_preflight_reason({"nextStarCost": ["bad-cost"]}, "star", {}, cult)
+    assert reason and "失败" in reason and "bad-cost" in reason
+    reason = mod._badge_upgrade_preflight_reason({"nextUpgradeMaterial": "bad-cost"}, {}, cult)
+    assert reason and "失败" in reason and "bad-cost" in reason
+    reason = mod._badge_activate_preflight_reason(
+        {"exclusive": {"materialStrToActivate": "bad-cost"}}, {}, cult)
+    assert reason and "失败" in reason and "bad-cost" in reason
+    slot = {"equipment": {"defineId": 5, "level": 1}}
+    reason = mod._equipment_level_preflight_reason(slot, {}, cult, object(), 0)
+    assert reason and "失败" in reason and "equip rows boom" in reason
+    reason = mod._equipment_breakthrough_preflight_reason(slot, {}, cult, object(), 0)
+    assert reason and "失败" in reason and "equip info boom" in reason
+
+    class BadRowsCult:
+        def read_equipment_level_rows(self, *a, **k):
+            return ["bad"]
+
+        def parse_proficient_cost_strings(self, *a, **k):
+            raise ValueError("cost boom")
+
+    reason = mod._equipment_level_preflight_reason(slot, {}, BadRowsCult(), object(), 0)
+    assert reason and "第 0 项" in reason
+    print("  ok  库存预检读取/解析异常不再放行，返回明确阻断原因")
+
+
 def main():
     test_auto_applies_until_blocked_and_respects_apply_flag()
     test_auto_honors_max_actions()
@@ -1737,6 +1790,7 @@ def main():
     test_auto_badge_upgrade_preflight_uses_material_string()
     test_auto_equipment_preflight_uses_level_cost_and_break_stone()
     test_auto_equipment_levelup_blocks_when_exp_not_full()
+    test_preflight_fail_closed_on_read_and_parse_errors()
     print("全部通过 ✓")
 
 
