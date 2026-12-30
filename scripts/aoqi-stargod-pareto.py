@@ -68,12 +68,7 @@ OBJECTIVES = (
 )
 
 
-def battle_power(quality: int, level: int) -> int:
-    table = POWER_BY_QUALITY.get(int(quality or 0))
-    if not table:
-        return 0
-    idx = max(0, min(len(table), int(level or 1)) - 1)
-    return table[idx]
+battle_power = POLICY.stargod_power
 
 
 def item_changeable(item: dict) -> bool:

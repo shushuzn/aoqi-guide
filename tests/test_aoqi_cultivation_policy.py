@@ -76,6 +76,10 @@ def test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod
     assert cultivate.talent_gold_cost(6) == pareto._talent_gold_cost(6) == auto._talent_gold_cost(6) == 1000
     assert cultivate.STARGOD_SLOT_UPGRADE_COST == pareto.STARGOD_UPGRADE_COST == policy.STARGOD_SLOT_UPGRADE_COST
     assert stargod_pareto.POWER_BY_QUALITY == pareto.STARGOD_POWER_BY_QUALITY == policy.STARGOD_POWER_BY_QUALITY
+    assert policy.stargod_power(6, 8) == policy.stargod_power(6, 99) == 650
+    assert policy.stargod_power(6, 1) == 140 and policy.stargod_power(9, 1) == 0
+    assert stargod_pareto.battle_power is stargod_pareto.POLICY.stargod_power
+    assert stargod_pareto.battle_power(6, 6) == policy.stargod_power(6, 6) == 490
     print("  ok  培养权重、目标、子系统、动作映射与消耗/战力表单一事实源一致")
 
 

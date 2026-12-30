@@ -119,8 +119,8 @@ def _reachable_stargod_gap(pet: dict) -> int | None:
         table = STARGOD_POWER_BY_QUALITY.get(quality)
         if not table or level <= 0:
             return None
-        cur = table[min(level, len(table)) - 1]
-        top = table[min(max_level, len(table)) - 1]
+        cur = POLICY.stargod_power(quality, level)
+        top = POLICY.stargod_power(quality, max_level)
         gap += max(0, top - cur)
     return gap
 
@@ -456,7 +456,8 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             table = STARGOD_POWER_BY_QUALITY.get(quality)
             expected_gain = None
             if table and 1 <= level < len(table):
-                expected_gain = max(0, table[level] - table[level - 1])
+                expected_gain = max(0, POLICY.stargod_power(quality, level + 1)
+                                    - POLICY.stargod_power(quality, level))
             cost = STARGOD_UPGRADE_COST[level] if 0 <= level < len(STARGOD_UPGRADE_COST) else None
             if cost is not None and star_item is not None and star_item < cost:
                 blocked.append({
@@ -603,7 +604,7 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             "reason": f"空星神槽 {slot_idx} 适配金色及以上星神 {target.get('name') or ''}（{did}）",
             "command": (f"python3 scripts/aoqi-cultivate.py --pet {pid} --op stargod --slot {slot_idx} "
                         f"--stargod-action equip --stargod-define-id {did}"),
-            "expectedPowerGain": (STARGOD_POWER_BY_QUALITY.get(_int(target.get("quality")), (0,))[0]
+            "expectedPowerGain": (POLICY.stargod_power(_int(target.get("quality")), 1)
                                   if _int(target.get("quality")) >= STARGOD_MIN_USABLE_QUALITY else None),
             "estimatedCost": 1, "costUnit": "星神",
         })

@@ -106,6 +106,15 @@ def validate_policy() -> None:
         raise ValueError("星神可用最低品质不在战力表档位内")
 
 
+def stargod_power(quality, level) -> int:
+    """星神等级战力：品质/等级缺失或越界时按等级或表长裁剪，未知品质返回 0。"""
+    table = STARGOD_POWER_BY_QUALITY.get(int(quality or 0))
+    if not table:
+        return 0
+    idx = max(0, min(len(table), int(level or 1)) - 1)
+    return table[idx]
+
+
 def talent_gold_cost(gift_level) -> int:
     """金币天赋当前等级单次重随消耗；6 级及以上固定 1000 金币。"""
     try:
