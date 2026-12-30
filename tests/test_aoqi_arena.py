@@ -32,13 +32,13 @@ SEE = (
 )
 
 
-def raw_state(ct=1, curp=67842, hsf=True, curz=100, see=SEE):
+def raw_state(ct=1, curp=67842, hsf=True, curz=100, see=SEE, tp=None, ppz=""):
     return {
         "season": 109,
         "buyChallengePrice": 20,
         "zao1": {
             "cd": 0, "mz": 0, "ct": ct, "bct": 0, "curz": curz, "rh": 0,
-            "hsf": hsf, "ppz": "", "wcf": curp, "tp": curp, "curp": curp,
+            "hsf": hsf, "ppz": ppz, "wcf": curp, "tp": curp if tp is None else tp, "curp": curp,
             "see": see,
         },
         "zao2": {"cd": 0, "mz": 0, "ct": 0, "bct": 0, "curz": 0, "hsf": False,
@@ -72,7 +72,24 @@ def test_normalize_info_and_plan():
 
     unjoined = mod.normalize_info(raw_state(), 2)
     assert unjoined["joined"] is False and unjoined["remainingAttempts"] == 0
-    print("  ok  竞技场状态归一化与挑战计划门禁")
+
+    st7 = mod.normalize_info(raw_state(curp=35314, tp=35314), 1)
+    assert st7["oncePrizeTierIdx"] == 7
+    assert [p["idx"] for p in st7["oncePrizes"] if p["canClaim"]] == [7]
+    p7 = mod.make_plan("claim-once", st7, None, 1)
+    assert p7["allowed"] is True and p7["targets"][0]["serverZoneId"] == 107
+    assert p7["targets"][0]["request"]["cmd"] == "16_24_K"
+    assert p7["targets"][0]["request"]["payload"] == {"t": 1, "id": 107}
+    assert p7["targets"][0]["request"]["withCi"] is True
+    done7 = mod.normalize_info(raw_state(curp=35314, tp=35314, ppz="107"), 1)
+    assert [p for p in done7["oncePrizes"] if p["canClaim"]] == []
+    assert mod.make_plan("claim-once", done7, None, 1)["allowed"] is False
+    st4 = mod.normalize_info(raw_state(curp=5000, tp=5000, ppz="106"), 1)
+    assert [p["idx"] for p in st4["oncePrizes"] if p["canClaim"]] == [4, 5, 7]
+    st_none = mod.normalize_info(raw_state(curp=60000, tp=60000), 1)
+    assert st_none["oncePrizeTierIdx"] is None
+    assert mod.make_plan("claim-once", st_none, None, 1)["allowed"] is False
+    print("  ok  竞技场状态归一化与挑战/排名奖励计划门禁")
 
 
 def test_defend_fight_result_and_js():
@@ -148,6 +165,14 @@ def test_live_flow():
                                       "cf": {"zdl": 198000, "id": 17, "lv": 10, "ps": "2#4",
                                              "hs": 306603, "pcs": 806471, "hr": True},
                                       "cl": [{"n": "暗黑"}]}}
+            if cmd == "16_24_K":
+                assert cfg["withCi"] is True
+                payload = cfg["payload"]
+                assert payload == {"t": 1, "id": 107}
+                z = json.loads(json.dumps(self.state))
+                z["zao1"]["ppz"] = "107"
+                self.state = z
+                return {"r": 1, "ci": "fakeci"}
             if cmd == "16_24_E":
                 assert cfg["arenaChangeSet"] is True
                 payload = cfg["payload"]
@@ -211,7 +236,40 @@ def test_live_flow():
     assert rc == 0 and data["writeAttempted"] == 1 and data["ambiguousWrite"] == 1
     assert data["ambiguousConfirmedWrite"] == 1 and data["verified"] is True
     assert FakeClient.calls == ["16_24_A", "16_24_A", "16_24_E", "16_24_A"]
+
+    # 排名达标奖励：预览只读、写入并回读 ppz、已领后阻断。
+    FakeClient.calls = []
+    FakeClient.state = raw_state(curp=35314, tp=35314, ppz="")
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        rc = mod.main(["--op", "claim-once", "--out", out_path, "--wait-ms", "1000"])
+    with open(out_path, encoding="utf-8") as f:
+        data = json.load(f)
+    assert rc == 0 and data["readOnly"] is True and FakeClient.calls == ["16_24_A"]
+    assert data["summary"]["targets"][0]["serverZoneId"] == 107 and data["writeAttempted"] == 0
+
+    FakeClient.calls = []
+    FakeClient.state = raw_state(curp=35314, tp=35314, ppz="")
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        rc = mod.main(["--op", "claim-once", "--apply", "--user-said", "领取奖励",
+                       "--out", out_path, "--throttle-ms", "0", "--wait-ms", "1000"])
+    with open(out_path, encoding="utf-8") as f:
+        data = json.load(f)
+    assert rc == 0 and data["ok"] is True and data["writeOk"] == 1 and data["verified"] is True
+    assert data["summary"]["claimedCount"] == 1
+    assert data["claimedOncePrizes"][0]["idx"] == 7
+    assert FakeClient.calls.count("16_24_K") == 1
+
+    FakeClient.calls = []
+    FakeClient.state = raw_state(curp=35314, tp=35314, ppz="107")
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        rc = mod.main(["--op", "claim-once", "--apply", "--user-said", "领取奖励",
+                       "--out", out_path, "--wait-ms", "1000"])
+    with open(out_path, encoding="utf-8") as f:
+        data = json.load(f)
+    assert rc == 0 and data["blocked"] is True and data["writeAttempted"] == 0
+    assert FakeClient.calls == ["16_24_A"]
     print("  ok  只读/预览/挑战成功/阻断/拒绝/超时回读流程")
+    print("  ok  排名达标奖励预览/领取/回读/已领阻断")
 
 
 if __name__ == "__main__":

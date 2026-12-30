@@ -4,7 +4,7 @@
 
 ## [Unreleased]
 
-- 竞技场包装：新增 `scripts/aoqi-arena.py`，覆盖 ArenaV3 `16_24_A` 状态/可见对手、`16_24_F` 对手守阵与 `16_24_E` 单次挑战；校验入战区、守阵、每日剩余次数与目标排名，默认只读预览，`--apply --user-said` 写前重读、写后回读次数与排名，结果及可选战报只写仓库外。
+- 竞技场包装：新增 `scripts/aoqi-arena.py`，覆盖 ArenaV3 `16_24_A` 状态/可见对手、`16_24_F` 对手守阵、`16_24_E` 单次挑战与 `16_24_K` 排名达标奖励领取；校验入战区、守阵、每日剩余次数、目标排名及 `ppz`/赛季最高排名，默认只读预览，`--apply --user-said` 写前重读、写后回读次数、排名与已领标记，结果及可选战报只写仓库外。
 - 宠物获取链路三轮审计加固：公共 `scripts/aoqi-pet-acquire-utils.py` 的 `1022_1` 回读同时识别同实例 id 原地进化为目标（新增 `inheritedTargetIds`）与新实例 id，修复原地进化成功被误判失败；`build_evolve_js`/`apply_pet_acquisition` 透传 `prereqRaces`，直接新获得（`ch=0`）写前实时发现已拥有前置形态时零写入阻断；`scripts/aoqi-pet-evo.py` 直接新获得 JS 写前同样复核官方前置，已出现前置则拒绝发送 `1022_1`；`scripts/aoqi-claim-apply.py` 仅 `ch=1` 透传 `predRace`，回读校验进化路径前置实例被消耗或变为目标；`scripts/aoqi-reback-exchange-apply.py` 与 `scripts/aoqi-monthly-welfare.py`、`scripts/aoqi-league-shop.py` 的精灵兑换/任选 `PetOpen`/`PetGain` 写前实时读取背包+仓库复核目标未拥有、前置实例 id/raceId/背包位置，`directNew` 计划发现已拥有前置则判计划过期并零写入阻断。
 - 宠物获取链路二次审计加固：月福利/联盟商店/回归兑换计划新增跨行目标精灵 raceId 去重（回归兑换同时拦截重复前置实例并回退已占用背包数量）；`scripts/aoqi-claim-apply.py` 计划阻断已拥有目标/重复前置与已有可进化前置时的 `--mode direct` 直接新获得，写前实时复核目标未拥有、前置实例 raceId/背包位置与负载不变量，取回前置校验 raceId，回读严格要求目标数量增加；`scripts/aoqi-pet-evo.py` 严格校验 `evoType` 仅 1/2/3、`evoType=1` 禁止前置进化、`evoType=3` 已有前置时禁止 `--pet -1` 强行直接新获得，进化 JS 增加写前实时复核与写后 raceId 校验；`scripts/aoqi-activity.py` 年费团队送豪礼 QJFK 进化写前实时读取背包+仓库复核目标/前置与路线，写前再次确认前置在背包，禁止陈旧快照直接发送 `1022_1`。
 - 宠物获取/进化公共化与写前复核：新增 `scripts/aoqi-pet-acquire-utils.py` 统一 `PetOpen`/`PetGain` 路线解析、`1022_1` 负载不变量、前置取回与进化 JS 模板；月福利商店、联盟商店、回归兑换及签到/活动配置读取接入该公共模块（`evoType=3` 有已拥有前置固定继承，无前置才直接新获得）；计划拒绝多项共用同一前置实例；进化 JS 在发送前实时校验目标未拥有、前置实例 id/raceId/背包位置与负载合法性，写后按写前不存在的目标实例与前置实例消失判定成功，避免回读误判。

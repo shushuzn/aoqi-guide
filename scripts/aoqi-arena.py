@@ -20,6 +20,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import sys
 import time
 from typing import Any
@@ -47,6 +48,24 @@ FIELDS = {
     1: {"field": 1, "fieldId": 8, "stateKey": "zao1", "name": "经典竞技场", "freeAttempts": 8},
     2: {"field": 2, "fieldId": 9, "stateKey": "zao2", "name": "传奇竞技场", "freeAttempts": 8},
 }
+ONCE_PRIZES = [
+    {"idx": 0, "serverZoneId": 100, "minRank": 1, "maxRank": 100,
+     "desc": "竞技金币*250，竞技纹章*5，金币*10000，微灵星元*5000"},
+    {"idx": 1, "serverZoneId": 101, "minRank": 101, "maxRank": 1000,
+     "desc": "竞技金币*250，竞技纹章*5，金币*10000，微灵星元*5000"},
+    {"idx": 2, "serverZoneId": 102, "minRank": 1001, "maxRank": 2000,
+     "desc": "竞技金币*200，竞技纹章*5，金币*10000，微灵星元*5000"},
+    {"idx": 3, "serverZoneId": 103, "minRank": 2001, "maxRank": 4000,
+     "desc": "竞技金币*200，竞技纹章*5，金币*10000，微灵星元*5000"},
+    {"idx": 4, "serverZoneId": 104, "minRank": 4001, "maxRank": 8000,
+     "desc": "竞技金币*150，金币*10000，微灵星元*5000"},
+    {"idx": 5, "serverZoneId": 105, "minRank": 8001, "maxRank": 15000,
+     "desc": "竞技金币*100，金币*10000，微灵星元*5000"},
+    {"idx": 6, "serverZoneId": 106, "minRank": 15001, "maxRank": 30000,
+     "desc": "竞技金币*75，金币*10000，微灵星元*5000"},
+    {"idx": 7, "serverZoneId": 107, "minRank": 30001, "maxRank": 50000,
+     "desc": "竞技金币*50，金币*10000，微灵星元*5000"},
+]
 ERROR_TEXT = {
     1001: "不在竞技场开放时间", 1012: "挑战已经关闭", 1013: "当前战区不允许挑战",
     1020: "达到挑战次数限制", 1021: "还没到挑战时间", 1022: "打不到目标位置",
@@ -82,10 +101,11 @@ def _as_bool(value: Any) -> bool:
 
 
 def build_xt_js(ext: str, cmd: str, payload: dict[str, Any] | None, wait_ms: int = 8000,
-                *, arena_change_set: bool = False) -> str:
+                *, arena_change_set: bool = False, with_ci: bool = False) -> str:
     cfg = {
         "ext": ext, "cmd": cmd, "payload": payload or {},
         "waitMs": max(1000, int(wait_ms)), "arenaChangeSet": bool(arena_change_set),
+        "withCi": bool(with_ci),
     }
     return r"""(() => new Promise((resolve) => {
   const A = window.AQLib;
@@ -93,20 +113,22 @@ def build_xt_js(ext: str, cmd: str, payload: dict[str, Any] | None, wait_ms: int
   if (!A || !sock) { resolve({ __error: 'SocketClient 未就绪' }); return; }
   const cfg = __CONFIG__;
   const payload = Object.assign({}, cfg.payload);
-  if (cfg.arenaChangeSet) {
+  if (cfg.arenaChangeSet || cfg.withCi) {
     try {
       if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') {
         throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
       }
-      let cid = null;
-      try {
-        const SC = A.ServiceContainer;
-        const svcCfg = A.ServiceConfig;
-        const ih = SC && svcCfg ? SC.getService(svcCfg.InteractHelper) : null;
-        if (ih && typeof ih.getNewChangeSetId === 'function') cid = ih.getNewChangeSetId();
-      } catch (e) {}
-      if (cid === null) cid = A.ActUtil.getNewChangeSetId();
-      payload.c = cid;
+      if (cfg.arenaChangeSet) {
+        let cid = null;
+        try {
+          const SC = A.ServiceContainer;
+          const svcCfg = A.ServiceConfig;
+          const ih = SC && svcCfg ? SC.getService(svcCfg.InteractHelper) : null;
+          if (ih && typeof ih.getNewChangeSetId === 'function') cid = ih.getNewChangeSetId();
+        } catch (e) {}
+        if (cid === null) cid = A.ActUtil.getNewChangeSetId();
+        payload.c = cid;
+      }
       payload.ci = A.ActUtil.getNewChangeSetId();
     } catch (e) {
       resolve({ __error: String((e && e.message) || e) });
@@ -181,6 +203,26 @@ def parse_players(see: Any) -> list[dict[str, Any]]:
     return out
 
 
+def normalize_once_prizes(tp: int, ppz: Any) -> tuple[int | None, list[dict[str, Any]]]:
+    claimed_ids = {int(x) for x in re.findall(r"\d+", str(ppz or ""))}
+    tier = next((p for p in ONCE_PRIZES if p["minRank"] <= tp <= p["maxRank"]), None)
+    tier_idx = tier["idx"] if tier else None
+    out = []
+    for p in ONCE_PRIZES:
+        claimed = p["serverZoneId"] in claimed_ids
+        qualified = tier_idx is not None and p["idx"] >= tier_idx
+        out.append({
+            "idx": p["idx"],
+            "serverZoneId": p["serverZoneId"],
+            "rankRange": [p["minRank"], p["maxRank"]],
+            "desc": p["desc"],
+            "claimed": claimed,
+            "qualified": qualified,
+            "canClaim": bool(qualified and not claimed),
+        })
+    return tier_idx, out
+
+
 def normalize_field(raw_field: Any, field: int) -> dict[str, Any]:
     meta = FIELDS[field]
     if not isinstance(raw_field, dict):
@@ -194,12 +236,15 @@ def normalize_field(raw_field: Any, field: int) -> dict[str, Any]:
             "myRank": 0, "seasonTopRank": 0, "weeklyTopRank": 0,
             "challengesUsedToday": 0, "boughtTimes": 0, "remainingAttempts": 0,
             "nextChallengeTime": 0, "players": [], "canFight": False,
+            "oncePrizeTierIdx": None, "oncePrizes": [],
         }
     ct = _as_int(raw_field.get("ct")) or 0
     bct = _as_int(raw_field.get("bct")) or 0
     cd = _as_int(raw_field.get("cd")) or 0
     hsf = _as_bool(raw_field.get("hsf"))
     remaining = max(0, meta["freeAttempts"] - ct + bct)
+    tp = _as_int(raw_field.get("tp")) or 0
+    tier_idx, once_prizes = normalize_once_prizes(tp, raw_field.get("ppz"))
     return {
         "field": field,
         "fieldId": meta["fieldId"],
@@ -208,7 +253,7 @@ def normalize_field(raw_field: Any, field: int) -> dict[str, Any]:
         "zoneId": curz,
         "hasSetFormation": hsf,
         "myRank": _as_int(raw_field.get("curp")) or 0,
-        "seasonTopRank": _as_int(raw_field.get("tp")) or 0,
+        "seasonTopRank": tp,
         "weeklyTopRank": _as_int(raw_field.get("wcf")) or 0,
         "challengesUsedToday": ct,
         "boughtTimes": bct,
@@ -216,6 +261,8 @@ def normalize_field(raw_field: Any, field: int) -> dict[str, Any]:
         "nextChallengeTime": cd,
         "players": parse_players(raw_field.get("see")),
         "canFight": bool(curz > 0 and hsf and remaining > 0),
+        "oncePrizeTierIdx": tier_idx,
+        "oncePrizes": once_prizes,
     }
 
 
@@ -275,6 +322,12 @@ def summarize_info(state: dict[str, Any]) -> dict[str, Any]:
         "opponentCount": len(state.get("players") or []),
         "opponents": state.get("players") or [],
         "canFight": state["canFight"],
+        "oncePrizeTierIdx": state.get("oncePrizeTierIdx"),
+        "claimableOncePrizes": [
+            {"idx": p["idx"], "serverZoneId": p["serverZoneId"],
+             "rankRange": p["rankRange"], "desc": p["desc"]}
+            for p in state.get("oncePrizes") or [] if p.get("canClaim")
+        ],
     }
 
 
@@ -288,9 +341,37 @@ def make_plan(op: str, state: dict[str, Any], target_rank: int | None = None,
                     "needsWrite": False, "targetRank": None}
         return {"op": op, "allowed": True, "blockedReasons": [], "needsWrite": False,
                 "targetRank": target_rank}
+    if op == "claim-once":
+        blocked: list[str] = []
+        if not state.get("joined"):
+            blocked.append("当前未加入该竞技场战区")
+        targets = []
+        for p in state.get("oncePrizes") or []:
+            if not p.get("canClaim"):
+                continue
+            targets.append({
+                "idx": p["idx"],
+                "serverZoneId": p["serverZoneId"],
+                "desc": p["desc"],
+                "request": {
+                    "type": "xt", "ext": EXT, "cmd": "16_24_K",
+                    "payload": {"t": field, "id": p["serverZoneId"]},
+                    "withCi": True,
+                },
+            })
+        if not blocked and not targets:
+            blocked.append("当前排名没有可领取的排名达标奖励")
+        return {
+            "op": "claim-once",
+            "allowed": bool(targets) and not blocked,
+            "blockedReasons": blocked,
+            "needsWrite": bool(targets) and not blocked,
+            "field": field,
+            "targets": targets,
+        }
     if op != "fight":
         raise ValueError(f"未知 op：{op}")
-    blocked: list[str] = []
+    blocked = []
     if not state.get("joined"):
         blocked.append("当前未加入该竞技场战区")
     if not state.get("hasSetFormation"):
@@ -364,8 +445,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description="竞技场接口包装（ArenaV3 16_24_A/F/E；默认只读预览，写操作须 --apply --user-said）"
     )
-    ap.add_argument("--op", choices=["info", "defend", "fight"], default="info",
-                    help="info 状态 / defend 查看对手守阵 / fight 挑战一次")
+    ap.add_argument("--op", choices=["info", "defend", "fight", "claim-once"], default="info",
+                    help="info 状态 / defend 查看对手守阵 / fight 挑战一次 / claim-once 领取排名达标奖励")
     ap.add_argument("--field", type=int, choices=[1, 2], default=1,
                     help="1=经典竞技场（默认），2=传奇竞技场")
     ap.add_argument("--target-rank", type=int, help="defend/fight 的目标玩家排名")
@@ -467,6 +548,101 @@ def main(argv: list[str] | None = None) -> int:
         if args.op == "info":
             result["ok"] = True
             result["summary"] = result["stateBefore"]
+        elif args.op == "claim-once" and not args.apply:
+            result["ok"] = True
+            if plan.get("blockedReasons"):
+                result["blocked"] = True
+            result["summary"] = {
+                "wouldWrite": bool(plan.get("needsWrite")),
+                "blockedReasons": plan.get("blockedReasons") or [],
+                "fieldName": state["fieldName"],
+                "seasonTopRank": state["seasonTopRank"],
+                "targets": [
+                    {"idx": t["idx"], "serverZoneId": t["serverZoneId"], "desc": t["desc"]}
+                    for t in plan.get("targets") or []
+                ],
+            }
+        elif args.op == "claim-once":
+            if not plan.get("allowed"):
+                result["ok"] = True
+                result["blocked"] = True
+                result["summary"] = {"blockedReasons": plan.get("blockedReasons") or []}
+            else:
+                claimed: list[dict[str, Any]] = []
+                current = read_info()
+                result["stateBefore"] = summarize_info(current)
+                replan = make_plan("claim-once", current, None, args.field)
+                result["plan"] = replan
+                if not replan.get("allowed"):
+                    result["ok"] = True
+                    result["blocked"] = True
+                    result["summary"] = {"blockedReasons": replan.get("blockedReasons") or []}
+                else:
+                    all_ok = True
+                    for target in replan["targets"]:
+                        current = read_info()
+                        target_now = next((p for p in current.get("oncePrizes") or []
+                                           if p["idx"] == target["idx"] and p.get("canClaim")), None)
+                        if target_now is None:
+                            result["errors"].append(f"写前重读阻断：排名奖励 idx={target['idx']} 已不可领")
+                            all_ok = False
+                            break
+                        req = target["request"]
+                        resp = client.eval(build_xt_js(
+                            req.get("ext") or EXT, req["cmd"], req.get("payload") or {},
+                            args.wait_ms, with_ci=bool(req.get("withCi")),
+                        ))
+                        result["writes"].append({"request": req, "response": resp})
+                        result["writeAttempted"] += 1
+                        status = _classify_write(resp)
+                        if status["ok"]:
+                            result["writeOk"] += 1
+                        elif status.get("ambiguous"):
+                            result["ambiguousWrite"] += 1
+                        err = _response_error(resp, status)
+                        if err and not status.get("ambiguous"):
+                            result["errors"].append(f"领取排名奖励 idx={target['idx']}失败：{err}")
+                            all_ok = False
+                            break
+                        time.sleep(max(0, args.throttle_ms) / 1000.0)
+                        after = read_info()
+                        after_target = next((p for p in after.get("oncePrizes") or []
+                                             if p["idx"] == target["idx"]), None)
+                        if after_target is None or not after_target.get("claimed"):
+                            prefix = "写响应不确定且" if status.get("ambiguous") else ""
+                            result["errors"].append(f"{prefix}回读校验失败：排名奖励 idx={target['idx']} 未标记已领")
+                            result["verified"] = False
+                            result["ok"] = False
+                            all_ok = False
+                            result["stateAfter"] = summarize_info(after)
+                            break
+                        if status.get("ambiguous"):
+                            result["ambiguousConfirmedWrite"] += 1
+                        claimed.append({
+                            "idx": target["idx"], "serverZoneId": target["serverZoneId"],
+                            "desc": target["desc"], "response": resp,
+                        })
+                        result["stateAfter"] = summarize_info(after)
+                    if all_ok:
+                        after = read_info()
+                        result["stateAfter"] = summarize_info(after)
+                        result["verified"] = True
+                        result["verifiedByReadback"] = True
+                        result["ok"] = True
+                    result["claimedOncePrizes"] = claimed
+                    result["verification"] = {
+                        "claimedCount": len(claimed),
+                        "stateAfter": result.get("stateAfter"),
+                    }
+                    result["summary"] = {
+                        "claimedCount": len(claimed),
+                        "claimedOncePrizes": [
+                            {"idx": c["idx"], "serverZoneId": c["serverZoneId"], "desc": c["desc"]}
+                            for c in claimed
+                        ],
+                        "remainingClaimable": (result.get("stateAfter") or {}).get("claimableOncePrizes") or [],
+                        "verified": bool(result.get("verified")),
+                    }
         elif args.op == "defend":
             target = next((p for p in state.get("players") or []
                            if int(p.get("rank") or 0) == args.target_rank), None)
