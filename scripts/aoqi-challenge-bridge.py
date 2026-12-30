@@ -524,8 +524,8 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
                 "actionableCount": len(acts),
             }
             bottlenecks.append(entry)
-        bottlenecks.sort(key=lambda b: (b["severity"], -_int(b["powerGap"]),
-                                        -float(b["subsystemGap"]), b["petId"]))
+        bottlenecks.sort(key=lambda b: (b["severity"], -float(b["subsystemGap"]),
+                                        -_int(b["powerGap"]), b["petId"]))
         for pid, record in analyzed_records.items():
             pet = mapped_by_id[pid]
             severity = pet_rank.get(pid, 4)

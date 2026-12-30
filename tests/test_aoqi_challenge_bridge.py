@@ -197,10 +197,28 @@ def test_candidate_and_cli_roundtrip():
     print("  ok  桥接：CLI 组装候选/关卡/求解/确认并拒绝仓库内输出")
 
 
+def test_bottleneck_sort_uses_weighted_subsystem_gap_first():
+    mod = load_mod("bridge_weighted_sort_test", "aoqi-challenge-bridge.py")
+    talent_gap = make_pet(1, "[灵初]天赋缺口", 5000, gift=(0, 100))
+    source_gap = make_pet(2, "[灵初]源兽缺口", 5000, gift=(100, 100))
+    source_gap["sourceBeast"]["slots"][0].update({"stageLevel": 5, "maxStageLevel": 7})
+    state = {"collectedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+             "pets": [talent_gap, source_gap]}
+    plan = mod.build_plan(
+        state=state, stage={"id": "s1", "title": "测试关卡"}, stage_id="s1",
+        goal_pet_ids=[1, 2], sid_index_path="/nonexistent-index.json",
+    )
+    assert [b["petId"] for b in plan["bottlenecks"]] == [2, 1]
+    assert plan["bottlenecks"][0]["subsystemGap"] == 0.8571
+    assert plan["bottlenecks"][1]["powerGap"] == 100
+    print("  ok  桥接：同战力瓶颈按加权子系统缺口排序，不被原始战力缺口压过")
+
+
 def main():
     test_confirmed_plan_and_action_preview()
     test_failure_plan_with_battle_report()
     test_freshness_and_refresh_commands()
+    test_bottleneck_sort_uses_weighted_subsystem_gap_first()
     test_candidate_and_cli_roundtrip()
     print("全部通过 ✓")
 

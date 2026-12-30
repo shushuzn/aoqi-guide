@@ -78,6 +78,43 @@ def test_analyze_features_and_frontier(mod):
     print("  ok  帕累托目标特征、非支配前沿与主力战力优先 tie-break")
 
 
+def test_all_weighted_subsystem_components_and_invariants(mod):
+    p = pet(44, "[灵初]全覆盖缺口", 4000,
+            breakdown(level=(50, 100), gift=(50, 100), stargod=(50, 100), other=(50, 100)),
+            unlit=1)
+    p["powerBreakdown"].update({"equipmentPower": 50, "maxEquipmentPower": 100})
+    p["stargod"] = {"slots": []}
+    p["astrolabe"].update({"canBreakthrough": True, "breakthrough": False,
+                           "maxTwinkleCounts": 2, "twinkledCount": 1})
+    p["sourceBeast"]["slots"][0].update({"starLevel": 7, "maxStarLevel": 8,
+                                        "stageLevel": 6, "maxStageLevel": 7})
+    p["yuanhun"] = {"slotLength": 1, "slots": [
+        {"jobId": 1, "jobLevel": 1, "jobMaxLevel": 5,
+         "exclusiveId": 10, "isActivateExclusive": False}]}
+    p["equipment"] = {"effective": True, "slots": [
+        {"slotState": 1, "equipment": {"defineId": 7}}], "candidates": []}
+    rec = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})["allRecords"][0]
+    ratios = rec["details"]["subsystemGapRatios"]
+    weighted = rec["details"]["subsystemGapWeighted"]
+    assert set(mod.SUBSYSTEM_WEIGHTS) <= set(ratios)
+    assert weighted == {
+        key: round(ratios[key] * mod.SUBSYSTEM_WEIGHTS[key], 4)
+        for key in ratios
+    }
+    assert rec["objectives"]["subsystem_gap"] == round(sum(weighted.values()), 4)
+    assert ratios["level"] == 0.5 and weighted["level"] == 0.15
+    assert ratios["talent"] == 0.5 and weighted["talent"] == 0.25
+    assert ratios["stargod"] == 0.5 and weighted["stargod"] == 0.75
+    assert ratios["proficient"] == 0.5 and weighted["proficient"] == 0.4
+    assert ratios["equipment"] == 0.5 and weighted["equipment"] == 0.5
+    assert ratios["astrolabeUnlit"] == 0.5 and ratios["astrolabeBreakthrough"] == 1.0
+    assert ratios["astrolabeTwinkle"] == 0.5 and weighted["astrolabeTwinkle"] == 0.6
+    assert ratios["sourceStar"] == 0.125 and weighted["sourceStar"] == 0.25
+    assert ratios["sourceStage"] == 0.1429 and weighted["sourceStage"] == 0.4287
+    assert ratios["yuanhunJob"] == 0.8 and ratios["yuanhunExclusive"] == 1.0
+    print("  ok  加权子系统缺口覆盖全部资源并满足比例×权重汇总不变量")
+
+
 def test_weighted_subsystem_gap_sort_precedes_raw_power_gap(mod):
     talent_gap = pet(41, "天赋缺口", 4000, breakdown(gift=(0, 100)), unlit=0)
     source_gap = pet(42, "源兽阶数缺口", 4000, breakdown(), unlit=0)
@@ -543,6 +580,7 @@ def test_state_freshness_gate_and_cli_override():
 def main():
     mod = load_mod()
     test_analyze_features_and_frontier(mod)
+    test_all_weighted_subsystem_components_and_invariants(mod)
     test_weighted_subsystem_gap_sort_precedes_raw_power_gap(mod)
     test_action_commands_are_preview_only(mod)
     test_source_star_gap_and_breakthrough_actions(mod)
