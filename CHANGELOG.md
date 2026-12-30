@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 - 无用精灵批量卸下：新增 `scripts/aoqi-cultivate-unload.py`，按帕累托进化链的无用口径（进化前位/重复实例，可选 `--include-dominated`）筛选背包精灵，批量卸下所有非万变普通星神并回读；仓库精灵跳过单列，默认只读预览，`--apply` 写入。
+- 星神空槽识别修正：真实快照空槽为 `state=0` 且槽等级 `level>0`，培养扫描保留空槽等级、星神读取以 `level>0` 判定槽已开启、帕累托空槽配对改为 `defineId=0` 且非万变并排除 `level=0` 未开启槽。
 - 精灵储物移动方向补齐：`scripts/aoqi-pet-move.py` 新增 `--direction storage`，走 `PetDataService.sendPet2Storage` 放回仓库并回读校验，保留默认 `pack` 取回背包与满包阻断。
 - 星神专用背包接口补强：`scripts/aoqi-cultivate.py` 的 `--op stargod` 新增 `--stargod-action unlock-space --stargod-unlock-count N`（`2_4_Z`，按官方表校验摘星神器与钻石并回读），卸下前校验专用背包 4+`starGodUnLockPack` 容量并在满包时阻断，卸下回读同时校验专用背包与全局库存，修复实际卸下成功被误报为未回库的问题。
 - 进化包装防重复：`scripts/aoqi-pet-evo.py` 在目标精灵已拥有时拒绝规划进化或直接新获得，只读状态新增 `target_owned` 判定，避免再次发送被服务端拒绝的重复 `1022_1` 请求。

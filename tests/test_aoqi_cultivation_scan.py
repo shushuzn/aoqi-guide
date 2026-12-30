@@ -36,6 +36,7 @@ def test_eras_and_js():
     assert "isGiftPerfect" in js and "isGiftMaxMatch" in js and "isGiftMaxLevel" in js
     assert "hadOpenHigherGift" in js and "gift: n(p.gift)" in js
     assert "defineId = n(field(s, ['defineId', '_defineId'], 0))" in js
+    assert "level: n(field(s, ['_level', 'level'], 0))" in js
     assert "isSenior: isSenior" in js and "senior: senior" in js
     assert "readEquipmentCandidates" in js and "candidates: candidates" in js
     assert "maxLevel: n(p.dictData ? field(p.dictData, ['stargodSlotMaxLevel'], 0) : 0)" in js

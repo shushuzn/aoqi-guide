@@ -991,8 +991,8 @@ def read_stargod_slots_live(client, pet_id: int, timeout_ms: int = 20000) -> lis
         try {{ lv = Number(s.level || 0) || 0; }} catch (e) {{}}
         try {{ qual = Number(s.quality || 0) || 0; }} catch (e) {{}}
         try {{ ch = !!s.isChangeable(); }} catch (e) {{ ch = !!s._changeable; }}
-        try {{ avail = !!s.isAvailable(); }} catch (e) {{ avail = Number(s._state || 0) > 0; }}
-        try {{ st = s._state != null ? Number(s._state) : (avail ? 1 : 0); }} catch (e) {{ st = avail ? 1 : 0; }}
+        try {{ st = s._state != null ? Number(s._state) : 0; }} catch (e) {{ st = 0; }}
+        avail = lv > 0 || st > 0;
         return {{ index: Number(s.index != null ? s.index : s._index), state: st,
                    available: avail, defineId: did, level: lv, quality: qual, changeable: ch }};
       }});

@@ -184,14 +184,15 @@ def _stargod_catalog_candidates(pet: dict, catalog: dict | None) -> tuple[list[d
     slots = (pet.get("stargod") or {}).get("slots") or []
     empty_slots = [
         s for s in slots
-        if isinstance(s, dict) and _int(s.get("state")) == 1
+        if isinstance(s, dict)
         and s.get("defineId") is not None and _int(s.get("defineId")) == 0
         and not bool(s.get("changeable"))
+        and (_int(s.get("level")) > 0 or _int(s.get("state")) == 1)
     ]
     items_by_id = {_int(it.get("id")): it for it in items}
     present_types = set()
     for s in slots:
-        if not isinstance(s, dict) or _int(s.get("state")) != 1 or bool(s.get("changeable")):
+        if not isinstance(s, dict) or bool(s.get("changeable")):
             continue
         did = _int(s.get("defineId"))
         if did <= 0:

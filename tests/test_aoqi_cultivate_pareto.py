@@ -273,6 +273,28 @@ def test_priority_actions_cover_all_ops_and_multi_slot_targets(mod):
     print("  ok  全动作带优先级分数；多星神/装备空槽自动配对并按单位收益排序")
 
 
+def test_stargod_empty_slot_real_live_shape(mod):
+    p = pet(61, "[灵初]空槽测试", 3000, breakdown(stargod=(140, 1000)))
+    p["jobs"] = [29]
+    p["stargod"] = {"maxLevel": 8, "slots": [
+        {"state": 1, "index": 0, "defineId": 10, "level": 1, "quality": 3, "changeable": False},
+        {"state": 0, "index": 1, "defineId": 0, "level": 1, "quality": 0, "changeable": False},
+        {"state": 0, "index": 2, "defineId": 0, "level": 0, "quality": 0, "changeable": False},
+        {"state": 1, "index": 7, "defineId": 79, "level": 1, "quality": 5, "changeable": True},
+    ]}
+    catalog = {
+        "items": [{"id": 66, "name": "气贯星河", "quality": 6, "starGodType": 4,
+                   "changeable": False, "limited": False}],
+        "inventory": {"66": 1},
+    }
+    rec = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p],
+                       "stargodCatalog": catalog})["allRecords"][0]
+    assert [(t["slot"], t["defineId"]) for t in rec["details"]["stargodEquipTargets"]] == [(1, 66)]
+    cmds = [a["command"] for a in rec["nextActions"] if a["op"] == "stargod"]
+    assert any("--slot 1 --stargod-action equip --stargod-define-id 66" in c for c in cmds)
+    print("  ok  真实快照空槽（state=0/level=1）进入帕累托星神配对，未开启槽不入选")
+
+
 def graph_with(edges=(), extra_nodes=(), names=None):
     parents = {}
     nodes = {int(x) for x in extra_nodes}
@@ -440,6 +462,7 @@ def main():
     test_action_commands_are_preview_only(mod)
     test_source_star_gap_and_breakthrough_actions(mod)
     test_priority_actions_cover_all_ops_and_multi_slot_targets(mod)
+    test_stargod_empty_slot_real_live_shape(mod)
     test_reachable_stargod_gap_and_empty_equipment_preview(mod)
     test_stargod_catalog_preview_preflight_and_cost_fields(mod)
     test_equipment_candidate_type_compatibility(mod)

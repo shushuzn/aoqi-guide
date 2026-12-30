@@ -187,6 +187,28 @@ def test_stargod_wear_plan_and_blocks():
     print("  ok  星神穿戴计划、同类重复 / 低品质 / 万变格 / 职业限制 / 万变不可卸 / 空槽卸下阻断")
 
 
+def test_stargod_wear_plan_real_live_empty_slot():
+    mod = load_mod()
+    pet = {"id": 9, "raceId": 100, "name": "测试精灵", "starGodUniquePack": []}
+    slots = [
+        {"index": 0, "state": 1, "available": True, "defineId": 10, "level": 1,
+         "quality": 3, "changeable": False},
+        {"index": 1, "state": 0, "available": True, "defineId": 0, "level": 1,
+         "quality": 0, "changeable": False},
+        {"index": 2, "state": 0, "available": False, "defineId": 0, "level": 0,
+         "quality": 0, "changeable": False},
+        {"index": 7, "state": 1, "available": True, "defineId": 79, "level": 1,
+         "quality": 5, "changeable": True},
+    ]
+    info66 = {"defineId": 66, "name": "气贯星河", "starGodType": 4,
+              "quality": 6, "changeable": False}
+    plan = mod.make_stargod_wear_plan(pet, slots, 1, "equip", info66, 1)
+    assert plan["feasible"] is True and plan["slotBefore"]["defineId"] == 0
+    locked = mod.make_stargod_wear_plan(pet, slots, 2, "equip", info66, 1)
+    assert locked["feasible"] is False and "未解锁" in locked["errors"][0]
+    print("  ok  真实空槽（state=0/level=1）可装备，未开启槽仍阻断")
+
+
 def test_stargod_wear_preview_does_not_write():
     mod = load_mod()
     client = FakeStargodWearClient()
@@ -385,6 +407,7 @@ def main():
     test_starwheel_second_step_uses_next_trace_define()
     test_starwheel_server_reject_no_retry()
     test_stargod_wear_plan_and_blocks()
+    test_stargod_wear_plan_real_live_empty_slot()
     test_stargod_wear_preview_does_not_write()
     test_stargod_wear_equip_apply_and_readback()
     test_stargod_wear_unload_apply_and_readback()

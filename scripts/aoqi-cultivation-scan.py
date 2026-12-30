@@ -155,7 +155,7 @@ SCAN_JS_TEMPLATE = r"""
         state: st,
         index: n(field(s, ['_index', 'index'], i)),
         defineId: defineId,
-        level: st ? n(field(s, ['_level', 'level'], 0)) : 0,
+        level: n(field(s, ['_level', 'level'], 0)),
         quality: st ? n(field(s, ['_quality', 'quality'], 0)) : 0,
         isMaxLevel: !!field(s, ['_isMaxLevel', 'isMaxLevel'], false),
         changeable: changeable
