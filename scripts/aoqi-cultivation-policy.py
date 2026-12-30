@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import json
 import math
 
 OBJECTIVES = (
@@ -62,6 +63,20 @@ ACTION_RESOURCE_KEYS = {
 SOURCE_OPS = ("source",)
 KNOWN_CULTIVATION_OPS = frozenset(ACTION_RESOURCE_KEYS) | frozenset(SOURCE_OPS)
 
+# 官方培养消耗与星神战力表（与 aoqi-cultivate.py / aoqi-stargod-pareto.py 共用）。
+TALENT_GOLD_COST_LIST = (1000, 2500, 5000, 10000, 15000, 20000)
+TALENT_HIGHER_GIFT_GOLD_COST = 1000
+TALENT_GOLD_LEVEL_BY = 6
+STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+STARGOD_POWER_BY_QUALITY = {
+    6: (140, 210, 280, 350, 420, 490, 570, 650),
+    5: (100, 150, 200, 250, 300, 350, 425, 500),
+    4: (60, 90, 120, 150, 180, 210, 240, 260),
+    3: (40, 60, 80, 100, 120, 140, 160, 180),
+    2: (20, 30, 40, 50, 60, 70, 80, 90),
+    1: (0,),
+}
+
 
 def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
@@ -82,6 +97,23 @@ def validate_policy() -> None:
     for op, resource in ACTION_RESOURCE_KEYS.items():
         if resource not in RESOURCE_WEIGHTS:
             raise ValueError(f"动作 {op} 引用了未登记资源键：{resource}")
+    if len(STARGOD_SLOT_UPGRADE_COST) != 8 or STARGOD_SLOT_UPGRADE_COST[0] != 0:
+        raise ValueError("星神槽升级消耗表长度或首项不符合预期")
+    if sorted(STARGOD_POWER_BY_QUALITY) != [1, 2, 3, 4, 5, 6]:
+        raise ValueError("星神战力表品质档位不符合预期")
+
+
+def talent_gold_cost(gift_level) -> int:
+    """金币天赋当前等级单次重随消耗；6 级及以上固定 1000 金币。"""
+    try:
+        lv = int(gift_level or 0)
+    except (TypeError, ValueError):
+        lv = 0
+    if lv >= TALENT_GOLD_LEVEL_BY:
+        return TALENT_HIGHER_GIFT_GOLD_COST
+    if lv < 0 or lv >= len(TALENT_GOLD_COST_LIST):
+        return TALENT_GOLD_COST_LIST[-1]
+    return TALENT_GOLD_COST_LIST[lv]
 
 
 def action_resource_key(action: dict) -> str:
@@ -177,6 +209,10 @@ def validate_record(record: dict) -> None:
         raise ValueError(f"精灵 {pet_id} 缺少 nextActions/priorityActions 列表")
     for action in actions + priority_actions:
         validate_action(action)
+    signatures = [json.dumps(action, sort_keys=True, ensure_ascii=False) for action in actions]
+    priority_signatures = [json.dumps(action, sort_keys=True, ensure_ascii=False) for action in priority_actions]
+    if sorted(signatures) != sorted(priority_signatures):
+        raise ValueError(f"精灵 {pet_id} 的 priorityActions 与 nextActions 动作集合不一致")
     expected_order = sorted(priority_actions, key=action_sort_key)
     if [id(a) for a in priority_actions] != [id(a) for a in expected_order]:
         raise ValueError(f"精灵 {pet_id} 的 priorityActions 未按加权 priorityScore 降序")

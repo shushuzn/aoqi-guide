@@ -504,6 +504,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
             for act in (record.get("priorityActions") or record.get("nextActions") or [])[:3]:
                 if act.get("feasible") is False:
                     continue
+                pareto_mod.validate_action(act)
                 acts.append({
                     "op": act.get("op"), "command": act.get("command"),
                     "reason": act.get("reason"), "priorityScore": act.get("priorityScore"),
@@ -536,6 +537,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
             for act in actions:
                 if act.get("feasible") is False:
                     continue
+                pareto_mod.validate_action(act)
                 recommended_actions.append(_action_public(act, pet, severity, relevance))
         recommended_actions.sort(key=lambda a: (
             _int(a.get("targetPetPriority"), 4),

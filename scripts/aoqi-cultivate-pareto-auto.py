@@ -529,8 +529,7 @@ def _equipment_breakthrough_preflight_reason(slot_data: dict | None, balances: d
 
 
 def _stargod_level_cost(cult, level: int, max_level: int) -> tuple[int, int]:
-    costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or (
-        0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+    costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or POLICY.STARGOD_SLOT_UPGRADE_COST
     if level < 0 or level >= max_level or level >= len(costs):
         return 0, 0
     step = int(costs[level])
@@ -574,14 +573,7 @@ def _apply_balance_delta(balances: dict | None, delta: dict | None) -> None:
 
 
 def _talent_gold_cost(level) -> int:
-    costs = (1000, 2500, 5000, 10000, 15000, 20000)
-    try:
-        lv = int(level or 0)
-    except (TypeError, ValueError):
-        lv = 0
-    if lv < 0 or lv >= len(costs):
-        return costs[-1]
-    return costs[lv]
+    return POLICY.talent_gold_cost(level)
 
 
 def _stargod_slot_usable(slot: dict) -> bool:
@@ -592,7 +584,7 @@ def _stargod_slot_usable(slot: dict) -> bool:
 def _stargod_step_costs(raw_pet: dict, cult) -> dict[int, tuple[int, int, int]]:
     """返回金色及以上星神槽位 -> (当前等级, 下一级消耗, 升满消耗)，数据不足的槽位不放入。"""
     sg = (raw_pet or {}).get("stargod") or {}
-    costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+    costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or POLICY.STARGOD_SLOT_UPGRADE_COST
     max_level = int(sg.get("maxLevel") or len(costs) or 8)
     out = {}
     for slot in sg.get("slots") or []:
@@ -688,7 +680,7 @@ def stargod_slots_from_snapshot(raw_pet: dict, cult) -> list[int] | None:
     sg = (raw_pet or {}).get("stargod")
     if not isinstance(sg, dict) or not isinstance(sg.get("slots"), list):
         return None
-    costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or []
+    costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or POLICY.STARGOD_SLOT_UPGRADE_COST
     max_level = len(costs) if costs else 8
     out = []
     for slot in sg.get("slots") or []:
@@ -1208,8 +1200,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 slot_scores = _stargod_slot_scores(rec)
                 ordered_slots = sorted(slots, key=lambda s: (-float(slot_scores.get(int(s), 0.0) or 0.0), int(s)))
                 sg_meta = raw_pet.get("stargod") if isinstance(raw_pet.get("stargod"), dict) else {}
-                default_costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or (
-                    0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+                default_costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or POLICY.STARGOD_SLOT_UPGRADE_COST
                 max_level = int(sg_meta.get("maxLevel") or 0) or len(default_costs)
                 for slot in ordered_slots:
                     level, step_cost, full_cost = slot_costs.get(slot, (0, 0, 0))

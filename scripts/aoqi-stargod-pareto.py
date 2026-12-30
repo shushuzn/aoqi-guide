@@ -39,20 +39,22 @@ def _load_write_utils():
     return mod
 
 
+def _load_policy():
+    path = os.path.join(HERE, "aoqi-cultivation-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_cultivation_policy_for_stargod_pareto", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 WRITE_UTILS = _load_write_utils()
+POLICY = _load_policy()
 REPO = os.path.dirname(HERE)
 DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-stargod-state.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-stargod-pareto.json")
 
 # 游戏配置 stargodconfig.json 的等级战力表：同一品质下所有星神共用，等级 1..8。
-POWER_BY_QUALITY = {
-    6: (140, 210, 280, 350, 420, 490, 570, 650),
-    5: (100, 150, 200, 250, 300, 350, 425, 500),
-    4: (60, 90, 120, 150, 180, 210, 240, 260),
-    3: (40, 60, 80, 100, 120, 140, 160, 180),
-    2: (20, 30, 40, 50, 60, 70, 80, 90),
-    1: (0,),
-}
+POWER_BY_QUALITY = POLICY.STARGOD_POWER_BY_QUALITY
 CHANGEABLE_TYPES = (24, 25)
 
 OBJECTIVES = (

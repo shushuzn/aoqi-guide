@@ -61,7 +61,7 @@
 | `scripts/aoqi-multiform.py` | 账号工具 | 精灵多形态组查询与切换：校验同组与非租借，写前重读、写后双回读 | `tests/test_aoqi_multiform.py` |
 | `scripts/aoqi-vipgift.py` | 账号工具 | VIP 周/月礼包查询与领取：校验月礼包条件，默认只读，逐项回读、失败即停 | `tests/test_aoqi_vipgift.py` |
 | `scripts/aoqi-petskin.py` | 账号工具 | 精灵皮肤查询/切换/试用/购买/兑换/分享：校验状态与余额材料，写后回读 | `tests/test_aoqi_petskin.py` |
-| `scripts/aoqi-cultivation-policy.py` | 公共模块（只读） | 培养策略单一事实源：`OBJECTIVES`、`RESOURCE_WEIGHTS`、`SUBSYSTEM_RESOURCE_KEYS/SUBSYSTEM_WEIGHTS`、`ACTION_RESOURCE_KEYS`、动作权重解析；统一目标/瓶颈/动作排序键，严格校验记录动作与加权明细（`validate_policy/validate_action/validate_record`） | `tests/test_aoqi_cultivation_policy.py` |
+| `scripts/aoqi-cultivation-policy.py` | 公共模块（只读） | 培养策略单一事实源：`OBJECTIVES`、`RESOURCE_WEIGHTS`、`SUBSYSTEM_RESOURCE_KEYS/SUBSYSTEM_WEIGHTS`、`ACTION_RESOURCE_KEYS`、动作权重解析；统一目标/瓶颈/动作排序键，官方金币天赋/星神槽升级消耗与星神战力表；严格校验记录动作与加权明细（`validate_policy/validate_action/validate_record`） | `tests/test_aoqi_cultivation_policy.py` |
 | `scripts/aoqi-cultivate-pareto-auto.py` | 账号工具 | 按帕累托前沿自动培养：短批次与检查点、同轮余额扣减、金币天赋默认目标 900 达到即停、阻断缓存与跨轮局部重扫 | `tests/test_aoqi_cultivate_pareto_auto.py` |
 | `scripts/aoqi-cultivate-pareto.py` | 账号工具 | 基于账号实际状态计算培养帕累托前沿与下一步只读预览；进化链过滤、实例去重、缺口预检与动作排序；支持 `--goal-file`/`--goal-pet-ids` 目标加权（`challengeGoal`/`challengeRelevance` 与目标前沿排序） | `tests/test_aoqi_cultivate_pareto.py` |
 | `scripts/aoqi-cultivate-unload.py` | 账号工具 | 针对无用精灵（默认进化前位/重复实例，可选 `--include-dominated`）批量卸下普通星神：仓库精灵跳过，万变格不可卸，专用背包满槽阻断；默认只读预览，`--apply` 写后回读 | `tests/test_aoqi_cultivate_unload.py` |

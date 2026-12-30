@@ -68,15 +68,10 @@ objective_sort_key = POLICY.objective_sort_key
 sort_actions = POLICY.sort_actions
 sort_bottlenecks = POLICY.sort_bottlenecks
 
-# 与 aoqi-stargod-pareto.py 同源的 stargodconfig.json 星神等级战力表。
-STARGOD_POWER_BY_QUALITY = {
-    6: (140, 210, 280, 350, 420, 490, 570, 650),
-    5: (100, 150, 200, 250, 300, 350, 425, 500),
-    4: (60, 90, 120, 150, 180, 210, 240, 260),
-    3: (40, 60, 80, 100, 120, 140, 160, 180),
-    2: (20, 30, 40, 50, 60, 70, 80, 90),
-    1: (0,),
-}
+STARGOD_POWER_BY_QUALITY = POLICY.STARGOD_POWER_BY_QUALITY
+STARGOD_UPGRADE_COST = POLICY.STARGOD_SLOT_UPGRADE_COST
+TALENT_GOLD_COST_LIST = POLICY.TALENT_GOLD_COST_LIST
+STARGOD_MIN_USABLE_QUALITY = 5
 
 BREAKDOWN_GAP_FIELDS = (
     ("levelPower", "maxLevelPower"),
@@ -152,10 +147,7 @@ def _empty_equipment_slots(pet: dict) -> list[int]:
 
 
 def _talent_gold_cost(level) -> int:
-    lv = _int(level)
-    if lv < 0 or lv >= len(TALENT_GOLD_COST_LIST):
-        return TALENT_GOLD_COST_LIST[-1]
-    return TALENT_GOLD_COST_LIST[lv]
+    return POLICY.talent_gold_cost(level)
 
 
 def _balance_value(balances: dict | None, key: str, item_id: int | None = None):

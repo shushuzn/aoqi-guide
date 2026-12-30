@@ -70,7 +70,16 @@ def _load_write_utils():
     return mod
 
 
+def _load_policy():
+    path = os.path.join(HERE, "aoqi-cultivation-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_cultivation_policy_for_cultivate", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 WRITE_UTILS = _load_write_utils()
+POLICY = _load_policy()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivate.json")
 DEFAULT_CDP = "http://127.0.0.1:9333"
@@ -79,9 +88,9 @@ MAX_LEVEL = 120
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_BLOCKED = 2
-TALENT_GOLD_COST_LIST = (1000, 2500, 5000, 10000, 15000, 20000)
-TALENT_HIGHER_GIFT_GOLD_COST = 1000
-TALENT_GOLD_LEVEL_BY = 6
+TALENT_GOLD_COST_LIST = POLICY.TALENT_GOLD_COST_LIST
+TALENT_HIGHER_GIFT_GOLD_COST = POLICY.TALENT_HIGHER_GIFT_GOLD_COST
+TALENT_GOLD_LEVEL_BY = POLICY.TALENT_GOLD_LEVEL_BY
 TALENT_DAILY_LIMIT = 999
 TALENT_INFO_CMD = "2_1_15_0"
 TALENT_CULTIVATE_CMD = "2_1_14"
@@ -94,7 +103,7 @@ STARGOD_SLOT_UPGRADE_CMD = "2_4_2"
 STARGOD_EQUIP_CMD = "2_4_E"
 STARGOD_UNLOAD_CMD = "2_4_F"
 STARGOD_UNLOCK_PACK_CMD = "2_4_Z"
-STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+STARGOD_SLOT_UPGRADE_COST = POLICY.STARGOD_SLOT_UPGRADE_COST
 STARGOD_MIN_USABLE_QUALITY = 5
 STARGOD_EXP_ITEM_ID = 90
 STARGOD_EXP_ITEM_NAME = "微灵星元"
@@ -624,11 +633,7 @@ def read_talent_info(client, timeout_ms: int = 20000) -> int:
 
 
 def talent_gold_cost(gift_level: int) -> int:
-    if gift_level >= TALENT_GOLD_LEVEL_BY:
-        return TALENT_HIGHER_GIFT_GOLD_COST
-    if gift_level < 0 or gift_level >= len(TALENT_GOLD_COST_LIST):
-        return TALENT_GOLD_COST_LIST[-1]
-    return TALENT_GOLD_COST_LIST[gift_level]
+    return POLICY.talent_gold_cost(gift_level)
 
 
 def pet_talent_snapshot(pet: dict) -> dict:

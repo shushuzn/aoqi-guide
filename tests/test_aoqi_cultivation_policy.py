@@ -43,7 +43,7 @@ def make_pet(pid=1, name="[灵初]契约测试", power=5000, *, gift=(80, 100), 
     }
 
 
-def test_policy_single_source_and_order(policy, pareto, auto):
+def test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod_pareto):
     assert policy.OBJECTIVE_KEYS == ("current_power", "subsystem_gap", "power_gap")
     w = policy.RESOURCE_WEIGHTS
     assert w["sourceStage"] > w["sourceStar"] > w["stargod"] > w["starwheel"] > w["yuanhun"] == w["equipment"]
@@ -57,7 +57,13 @@ def test_policy_single_source_and_order(policy, pareto, auto):
     assert pareto.OBJECTIVES == policy.OBJECTIVES
     assert auto.POLICY.RESOURCE_WEIGHTS == policy.RESOURCE_WEIGHTS
     assert pareto.sort_bottlenecks is pareto.POLICY.sort_bottlenecks
-    print("  ok  培养权重、目标、子系统与动作映射单一事实源一致")
+    assert policy.talent_gold_cost(0) == 1000 and policy.talent_gold_cost(5) == 20000
+    assert policy.talent_gold_cost(6) == policy.talent_gold_cost(12) == 1000
+    assert cultivate.TALENT_GOLD_COST_LIST == pareto.TALENT_GOLD_COST_LIST == policy.TALENT_GOLD_COST_LIST
+    assert cultivate.talent_gold_cost(6) == pareto._talent_gold_cost(6) == auto._talent_gold_cost(6) == 1000
+    assert cultivate.STARGOD_SLOT_UPGRADE_COST == pareto.STARGOD_UPGRADE_COST == policy.STARGOD_SLOT_UPGRADE_COST
+    assert stargod_pareto.POWER_BY_QUALITY == pareto.STARGOD_POWER_BY_QUALITY == policy.STARGOD_POWER_BY_QUALITY
+    print("  ok  培养权重、目标、子系统、动作映射与消耗/战力表单一事实源一致")
 
 
 def test_strict_validation_rejects_inconsistencies(policy, pareto):
@@ -89,6 +95,13 @@ def test_strict_validation_rejects_inconsistencies(policy, pareto):
     try:
         policy.validate_record(bad)
         raise AssertionError("加权明细与 subsystem_gap 不一致应报错")
+    except ValueError:
+        pass
+    bad = copy.deepcopy(rec)
+    bad["priorityActions"] = bad["priorityActions"][:-1]
+    try:
+        policy.validate_record(bad)
+        raise AssertionError("priorityActions 与 nextActions 集合不一致应报错")
     except ValueError:
         pass
     bad = copy.deepcopy(rec)
@@ -150,7 +163,9 @@ def main():
     auto = load_mod("auto_contract_test", "aoqi-cultivate-pareto-auto.py")
     bridge = load_mod("bridge_contract_test", "aoqi-challenge-bridge.py")
     candidates = load_mod("candidates_contract_test", "aoqi-challenge-candidates.py")
-    test_policy_single_source_and_order(policy, pareto, auto)
+    cultivate = load_mod("cultivate_contract_test", "aoqi-cultivate.py")
+    stargod_pareto = load_mod("stargod_pareto_contract_test", "aoqi-stargod-pareto.py")
+    test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod_pareto)
     test_strict_validation_rejects_inconsistencies(policy, pareto)
     test_cross_script_weighted_contract(policy, pareto, bridge, candidates, auto)
     print("全部通过 ✓")
