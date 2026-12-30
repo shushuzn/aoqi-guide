@@ -76,13 +76,21 @@ def test_rules_sanity():
     assert mod.qjfk_pet_pool_candidate(7006) == {
         "poolIndex": 6, "kind": "PetOpen", "raceId": 7006,
         "name": "[灵初]造赋王者·以撒", "prereq": [5264],
+        "evoType": 3, "directNew": True,
     }
     assert mod.qjfk_pet_pool_candidate(7011) == {
         "poolIndex": 41, "kind": "PetGain", "raceId": 7011,
         "name": "[灵初]玄秘洞微·玄皇", "prereq": [],
+        "evoType": 0, "directNew": True,
     }
     assert mod.qjfk_pet_pool_candidate(999999) is None
     assert all(p["prereq"] for p in mod.QJFK_PET_POOL if p["kind"] == "PetOpen")
+    for p in mod.QJFK_PET_POOL:
+        if p["kind"] != "PetOpen":
+            continue
+        entry = mod.qjfk_pet_evo_entry(p["raceId"]) or {}
+        assert p["evoType"] == int(entry.get("evoType") or 0) and p["directNew"] is True
+        assert p["prereq"] == [int(x) for x in entry.get("requiredRaces") or []]
     assert mod.QJFK_REWARDS[1]["options"][0]["params"] == mod.QJFK_PET_POOL_PARAMS
     assert mod.QJFK_REWARDS[4]["options"][0]["params"] == mod.QJFK_PET_POOL_PARAMS
     assert len(mod.QJFK_PET_POOL_PARAMS.split("|")) == 73
@@ -1865,8 +1873,15 @@ const sock = {
           !Object.prototype.hasOwnProperty.call(payload, 'bi');
         if (!ok) resp = { r: -1 };
         else {
-          const pet = (state.pets || []).find((p) => p.id === payload.pi);
-          if (pet) pet.raceId = payload.ri;
+          if (payload.pi === -1) {
+            if (ev.addPet) {
+              if (!Array.isArray(state.pets)) state.pets = [];
+              state.pets.push(ev.addPet);
+            }
+          } else {
+            const pet = (state.pets || []).find((p) => p.id === payload.pi);
+            if (pet) pet.raceId = payload.ri;
+          }
           resp = { r: 1, _cmd: '1022_1' };
         }
       }
@@ -2060,14 +2075,47 @@ def test_qjfk_petpool_js_mock_flow():
     assert summary["hasPendingAction"] is True
     assert [a for a in summary["needsAction"] if a["activity"] == "qjfk"][0]["type"] == "needsEvolution"
     assert r["raw"]["b104"]["oo"] is True
-    # PetOpen：缺少进化前置时禁止写请求
+    # PetOpen evoType=3：未拥有前置时官方允许直接新获得，领取后给出 --pi -1 的 1022_1 待办
     state_bad = _qjfk_petpool_mock_state(4, [{"raceId": 6547, "id": 12, "bag": "vip"}], 104, 6)
     r_bad = _run_qjfk_material_js_with_mock(js, state_bad)
-    act_bad = r_bad["out"]["activities"]["qjfk"]
-    assert r_bad["out"]["ok"] is False and act_bad["ok"] is False
-    assert "未拥有进化前置" in act_bad["select"]["error"]
-    assert not [c for c in r_bad["calls"] if c["cmd"] == "1019_1"]
-    assert r_bad["raw"]["b104"]["oo"] is False
+    out_bad = r_bad["out"]
+    act_bad = out_bad["activities"]["qjfk"]
+    assert out_bad["ok"] is True and act_bad["ok"] is True and act_bad["claimed"] == [4], out_bad
+    sel_bad = act_bad["select"]
+    assert sel_bad["directNew"] is True and sel_bad["evolutionPending"] is True
+    assert sel_bad["before"]["prereq"] == [{"raceId": 5264, "owned": False}]
+    assert sel_bad["after"]["targetOwned"] is False
+    assert sel_bad["nextAction"]["directNew"] is True
+    assert sel_bad["nextAction"]["args"] == ["--ri", "7006", "--pi", "-1", "--evi", "769"]
+    assert r_bad["raw"]["b104"]["oo"] is True
+    assert not [c for c in r_bad["calls"] if c["cmd"] == "1022_1"]
+    # 同上但显式 --qjfk-evolve：无前置时串接 1022_1 {pi:-1, ch:0} 直接新获得并回读目标
+    mod.subprocess.run = fake_run
+    try:
+        dcfg = mod.build_qjfk_select_config(
+            "/tmp/aoqi-test-select-task.json", 4, 0,
+            "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True, None,
+        )
+    finally:
+        mod.subprocess.run = old_run
+    djs = mod.build_activity_js(["qjfk"], True, 0, 4000, None, dcfg)
+    dstate = _qjfk_petpool_mock_state(4, [{"raceId": 6547, "id": 12, "bag": "vip"}], 104, 6)
+    dstate["expect"]["evolve"] = {
+        "pi": -1, "ri": 7006, "evi": 769, "ch": 0,
+        "addPet": {"raceId": 7006, "id": 9906, "bag": "pack"},
+    }
+    dr = _run_qjfk_material_js_with_mock(djs, dstate)
+    dout = dr["out"]
+    dact = dout["activities"]["qjfk"]
+    assert dout["ok"] is True and dout["applied"] is True and dout["writeOk"] == 2, dout
+    dsel = dact["select"]
+    assert dsel["ok"] is True and dsel["verified"] is True and dsel["directNew"] is True
+    assert dsel["evolution"]["ok"] is True and dsel["evolution"]["directNew"] is True
+    assert dsel["evolution"]["payload"]["pi"] == -1 and dsel["evolution"]["payload"]["ch"] == 0
+    assert dsel["evolutionPending"] is False and dsel["nextAction"] is None
+    assert dsel["after"]["targetOwned"] is True
+    evo_calls = [c for c in dr["calls"] if c["cmd"] == "1022_1"]
+    assert len(evo_calls) == 1 and evo_calls[0]["payload"]["pi"] == -1 and evo_calls[0]["payload"]["ch"] == 0
     # 已拥有目标精灵时禁止重复领取
     state_own = _qjfk_petpool_mock_state(
         4, [{"raceId": 5264, "id": 11, "bag": "pack"}, {"raceId": 7006, "id": 13, "bag": "vip"}], 104, 6,

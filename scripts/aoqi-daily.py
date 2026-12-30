@@ -942,9 +942,9 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
         plan["blockedReasons"].append("--select-pet-id 仅适用于神运极品选项（ch=0）")
         return plan
     if prereq_id is not None and not (
-        chosen.get("kind") == "PetOpen" and chosen.get("evoType") == 2
+        chosen.get("kind") == "PetOpen" and chosen.get("evoType") in (2, 3)
     ):
-        plan["blockedReasons"].append("--select-prereq-id 仅适用于 PetOpen evoType=2 选项")
+        plan["blockedReasons"].append("--select-prereq-id 仅适用于 PetOpen evoType=2/3 选项")
         return plan
     choice_out = str(chosen.get("label") or "").strip()
     if not choice_out:
@@ -1023,9 +1023,9 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
         try:
             pet_evo = load_pet_evo_module()
             evo_type = entry.get("evoType")
-            if evo_type in (1, 3):
+            if evo_type == 1:
                 evo_arg: int | None = -1
-            elif evo_type == 2:
+            elif evo_type in (2, 3):
                 if prereq_id is not None:
                     pred = next((p for p in owned_pets
                                  if int(p.get("id") or 0) == int(prereq_id)), None)
@@ -1555,9 +1555,9 @@ def main(argv: list[str] | None = None) -> int:
                             if not isinstance(entry, dict):
                                 raise RuntimeError(f"缺少 raceId={target.get('raceId')} 官方 evo 配置")
                             evo_type = entry.get("evoType")
-                            if evo_type in (1, 3):
+                            if evo_type == 1:
                                 evo_arg: int | None = -1
-                            elif evo_type == 2:
+                            elif evo_type in (2, 3):
                                 evo_arg = (int(target["prereqId"])
                                            if target.get("prereqExplicit") else None)
                             else:

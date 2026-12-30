@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
 
 ### 账号与活动工具链
+- 任选自选领取链路补齐 `PetOpen` 分类与进化串接：`scripts/aoqi-activity.py` 年费团队送豪礼 `QJFK_PET_POOL` 逐项写入官方 `evoType/directNew`，`--qjfk-evolve` 无已拥有前置且 `evoType=3` 时走 `1022_1 {pi:-1, ch:0}` 直接新获得、有前置时优先继承；`scripts/aoqi-daily.py` 签到自选 `PetOpen evoType=3` 有已拥有前置优先继承、无前置直接新获得，`--select-prereq-id` 支持 evoType=2/3；`scripts/aoqi-monthly-welfare.py` 与 `scripts/aoqi-league-shop.py` 的 Choice 增加已拥有目标/已开启选项阻断（`option_owned`），PetOpen 计划生成 `petChoice` 并标注 `buy_then_evolve`，购买成功后按需取回仓库前置并调用 `aoqi-reback-exchange-apply.py` 的 `1022_1` 进化/直接新获得，PetGain 购买后校验目标 raceId 入库，最终回读与写统计合并购买与进化，补充对应离线测试。
 - `aoqi-vipgift.py`/`aoqi-petskin.py` 只读检查增加服务初始化与数据就绪等待，避免无头会话因服务懒加载误报读取失败；`aoqi-reback-exchange-apply.py` 预览按官方 `evoType` 标注兑换类型；新增回归兑换实时 JS 透传测试。
 - 修复回归兑换商店实时回包漏传 `evoType`/`directNew` 导致 `PetOpen` 中 `evoType=3` 可直接新获得的精灵被误判为缺少进化前置的问题；补充活动测试断言。
 - 星神品质下限：`scripts/aoqi-cultivate.py` 星神穿戴与星神槽升级要求目标/当前槽位品质 >= 5，`scripts/aoqi-cultivate-pareto.py` 空槽候选改为金色及以上（按品质/库存/defineId 排序，收益按实际品质计算）并跳过紫色及以下槽位的缺口与升级动作，`scripts/aoqi-cultivate-pareto-auto.py` 快照与实时槽位升级只取品质 >= 5，`scripts/aoqi-cultivation-scan.py` 星神目录库存改为采集品质 >= 5；同步测试与说明。

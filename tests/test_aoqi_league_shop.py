@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -377,6 +379,48 @@ def test_postwrite_refresh_status_and_strict_exit():
     print("  ok  写后拥有缓存刷新失败汇总、cacheStale 与 --strict-refresh 退出码")
 
 
+def test_choice_pet_plan_and_apply_chains_evolution():
+    mod = load_mod()
+    items = mod.load_shop_config()
+    bi0 = {"ml": 0, "pv": {"pl": [
+        {"pg": True, "po": True}, {"pg": True, "po": True}, {"pg": False, "po": False},
+        {"pg": True, "po": True}, {"pg": True, "po": True}, {"pg": False, "po": False},
+    ]}}
+    snap = fake_snapshot(bi={"bi0": bi0})
+    plan = mod.build_plan(items, mod.parse_picks(["0:opt=petopen:7001"]), snap)
+    assert plan["canApply"] is True and plan["rows"][0]["action"] == "buy_then_evolve"
+    pc = plan["rows"][0]["petChoice"]
+    assert pc["raceId"] == 7001 and pc["directNew"] is True and pc["pi"] == -1 and pc["evi"] == 768
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def eval(self, js):
+            m = re.search(r"const cfg = (\{.*?\});", js)
+            assert m, js[:200]
+            cfg = json.loads(m.group(1))
+            if "sendPet2Package" in js:
+                return {"ok": True, "moved": True, "predInPack": True, "errors": []}
+            if "1022_1" in js:
+                self.calls.append(cfg)
+                return {"ok": True, "sent": True, "response": {"r": 1}, "errors": [], "warnings": [],
+                        "writeAttempted": 1, "writeOk": 1, "ambiguousWrite": 0,
+                        "ambiguousConfirmedWrite": 0, "verifiedByReadback": False,
+                        "targetFound": True, "predConsumed": True}
+            raise AssertionError("unexpected js: " + js[:120])
+
+    fc = FakeClient()
+    out = mod.shop_apply_pet_choice(plan["rows"][0], fc, 1000, 0)
+    assert out["ok"] is True and out["writeAttempted"] == 1
+    assert fc.calls[0]["pi"] == -1 and fc.calls[0]["ch"] == 0 and fc.calls[0]["ri"] == 7001
+    # 目标已拥有则阻断
+    snap_own = fake_snapshot(bi={"bi0": bi0}, pets=[{"id": 901, "raceId": 7001, "name": "终答学神·帝一鸣", "level": 100, "bag": "pack"}])
+    plan_own = mod.build_plan(items, mod.parse_picks(["0:opt=petopen:7001"]), snap_own)
+    assert plan_own["canApply"] is False and "目标精灵已拥有" in plan_own["rows"][0]["blockedReason"]
+    print("  ok  联盟商店任选 PetOpen 计划校验与购买后 1022_1 串接")
+
+
 def main():
     test_config()
     test_parse_picks()
@@ -384,6 +428,7 @@ def main():
     test_plan_block_rules()
     test_build_js_and_payload_rules()
     test_shop_overview_and_option_resolve()
+    test_choice_pet_plan_and_apply_chains_evolution()
     test_apply_gate_offline()
     test_guard_wrappers_invoke_cli()
     test_postwrite_refresh_status_and_strict_exit()

@@ -336,6 +336,23 @@ def test_sign_select_options_state_and_size():
     assert p_direct["target"]["evoPlan"]["mode"] == "new"
     assert p_direct["target"]["evoPlan"]["pi"] == -1 and p_direct["target"]["evoPlan"]["ch"] == 0
     assert p_direct["target"]["evoPlan"]["evi"] == 701
+    # evoType=3 且已拥有官方前置 5257 时必须优先继承，不能固定走直接新获得
+    owned_req = os.path.join(td, "owned_req.json")
+    with open(owned_req, "w", encoding="utf-8") as f:
+        json.dump({"scannedAt": "2026-12-29T12:00:00Z", "pets": [
+            {"id": 702, "raceId": 5257, "name": "灵初前置", "level": 120, "bag": "pack"},
+            {"id": 703, "raceId": 5257, "name": "仓库前置", "level": 100, "bag": "vip"},
+        ]}, f)
+    p_inherit = mod.make_select_plan(sign_state2, index=1, choice="PetOpen:6547", owned_path=owned_req)
+    assert p_inherit["allowed"] is True
+    eip = p_inherit["target"]["evoPlan"]
+    assert eip["mode"] == "evolve" and eip["pi"] == 702 and eip["ch"] == 1 and eip["evi"] == 701
+    assert p_inherit["target"]["prereqId"] == 702
+    p_inherit_pin = mod.make_select_plan(sign_state2, index=1, choice="PetOpen:6547",
+                                         prereq_id=703, owned_path=owned_req)
+    assert p_inherit_pin["allowed"] is True
+    assert p_inherit_pin["target"]["evoPlan"]["pi"] == 703
+    assert p_inherit_pin["target"]["evoPlan"]["needsMoveToBag"] is True
     print("  ok  签到自选状态瘦身、po/pg 占位、PetOpen 前置实例与 cmdEvoId 校验")
 
 

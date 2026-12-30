@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -337,6 +339,80 @@ def test_postwrite_refresh_status_and_strict_exit():
     print("  ok  写后拥有缓存刷新失败汇总、cacheStale 与 --strict-refresh 退出码")
 
 
+def test_choice_pet_owned_blocks_duplicate():
+    mod = load_mod()
+    items = mod.load_shop_config()
+    snap = fake_snapshot(ac=1046)
+    snap["shopRaw"] = {"si5": {"ac": 1046, "bi5": {"pl": 0, "tl": 0, "pv": {"pl": [
+        {"po": True, "pg": False}, {"po": False, "pg": False},
+    ]}}}}
+    plan = mod.build_plan(items, mod.parse_picks(["5:opt=petopen:6491"]), snap)
+    assert plan["canApply"] is False and len(plan["rows"]) == 1
+    assert "已获得/已开启" in plan["rows"][0]["blockedReason"]
+    snap2 = fake_snapshot(ac=1046)
+    snap2["shopRaw"] = {"si5": {"ac": 1046, "bi5": {"pl": 0, "tl": 0, "pv": {"pl": [
+        {"po": False, "pg": False}, {"po": False, "pg": False},
+    ]}}}}
+    plan_target_owned = mod.build_plan(items, mod.parse_picks(["5:opt=petopen:6491"]), snap2)
+    assert plan_target_owned["canApply"] is False
+    assert "目标精灵已拥有" in plan_target_owned["rows"][0]["blockedReason"]
+    plan2 = mod.build_plan(items, mod.parse_picks(["5:opt=petopen:6916"]), snap2)
+    assert plan2["canApply"] is True and plan2["rows"][0]["action"] == "buy_then_evolve"
+    pc = plan2["rows"][0]["petChoice"]
+    assert pc["kind"] == "PetOpen" and pc["raceId"] == 6916 and pc["directNew"] is True
+    assert pc["pi"] == -1 and pc["evi"] == 756
+    print("  ok  月福利任选精灵/皮肤已获得/已开启状态阻断重复兑换")
+
+
+def test_choice_pet_apply_chains_evolution():
+    mod = load_mod()
+    items = mod.load_shop_config()
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def eval(self, js):
+            m = re.search(r"const cfg = (\{.*?\});", js)
+            assert m, js[:200]
+            cfg = json.loads(m.group(1))
+            if "sendPet2Package" in js:
+                self.calls.append(("move", cfg))
+                return {"ok": True, "moved": True, "predInPack": True, "errors": []}
+            if "1022_1" in js:
+                self.calls.append(("evolve", cfg))
+                return {"ok": True, "sent": True, "response": {"r": 1}, "errors": [], "warnings": [],
+                        "writeAttempted": 1, "writeOk": 1, "ambiguousWrite": 0,
+                        "ambiguousConfirmedWrite": 0, "verifiedByReadback": False,
+                        "targetFound": True, "predConsumed": True}
+            raise AssertionError("unexpected js: " + js[:120])
+
+    snap = fake_snapshot(ac=1046)
+    snap["shopRaw"] = {"si5": {"ac": 1046, "bi5": {"pl": 0, "pv": {"pl": [{"po": False, "pg": False}] * 13}}}}
+    plan = mod.build_plan(items, mod.parse_picks(["5:opt=petopen:6916"]), snap)
+    assert plan["canApply"] is True and plan["rows"][0]["action"] == "buy_then_evolve"
+    fc = FakeClient()
+    out = mod.shop_apply_pet_choice(plan["rows"][0], fc, 1000, 0)
+    assert out["ok"] is True and out["writeAttempted"] == 1 and out["writeOk"] == 1
+    assert fc.calls[0][0] == "evolve"
+    assert fc.calls[0][1]["pi"] == -1 and fc.calls[0][1]["ch"] == 0
+    assert fc.calls[0][1]["ri"] == 6916 and fc.calls[0][1]["evi"] == 756
+    # 有仓库前置时先取回背包，再以前置实例进化
+    pred = {"id": 880, "raceId": 5918, "name": "沙海怒涛·洛萨", "level": 120, "bag": "vip"}
+    snap2 = fake_snapshot(ac=1046, pets=[fake_pet(151, 6491, "[灵初]烬狂炽勇·热血")])
+    snap2["warehouse"] = [pred]
+    snap2["shopRaw"] = {"si5": {"ac": 1046, "bi5": {"pl": 0, "pv": {"pl": [{"po": False, "pg": False}] * 13}}}}
+    plan2 = mod.build_plan(items, mod.parse_picks(["5:opt=petopen:6916"]), snap2)
+    assert plan2["canApply"] is True
+    pc2 = plan2["rows"][0]["petChoice"]
+    assert pc2["directNew"] is False and pc2["pi"] == 880 and pc2["needsMoveToBag"] is True
+    fc2 = FakeClient()
+    out2 = mod.shop_apply_pet_choice(plan2["rows"][0], fc2, 1000, 0)
+    assert out2["ok"] is True and [c[0] for c in fc2.calls] == ["move", "evolve"]
+    assert fc2.calls[1][1]["pi"] == 880 and fc2.calls[1][1]["ch"] == 1
+    print("  ok  月福利任选 PetOpen 购买后串接取回前置与 1022_1 进化/新获得")
+
+
 def main():
     test_config_and_option_indices()
     test_parse_picks()
@@ -345,6 +421,8 @@ def main():
     test_experience_fruit_stock_warning()
     test_build_js_and_payload_rules()
     test_shop_overview_and_option_resolve()
+    test_choice_pet_owned_blocks_duplicate()
+    test_choice_pet_apply_chains_evolution()
     test_postwrite_refresh_status_and_strict_exit()
     print("aoqi-monthly-welfare tests passed")
 

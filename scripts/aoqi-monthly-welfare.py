@@ -325,6 +325,163 @@ def item_state(raw: dict[str, Any], index: int) -> dict[str, Any]:
     }
 
 
+def option_owned(st: dict[str, Any], opt_idx: int) -> bool:
+    pv = (st.get("raw") or {}).get("pv") or {}
+    pl = pv.get("pl") or []
+    if 0 <= opt_idx < len(pl) and isinstance(pl[opt_idx], dict):
+        return bool(pl[opt_idx].get("pg") or pl[opt_idx].get("po")
+                    or pl[opt_idx].get("so") or pl[opt_idx].get("sg"))
+    return False
+
+
+PET_EVO_CONFIG_PATH = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
+_PET_EVO_CONFIG_CACHE: dict[str, Any] | None = None
+_REBACK_APPLY_MODULE: Any = None
+
+
+def shop_evo_entry(race_id: int) -> dict[str, Any] | None:
+    global _PET_EVO_CONFIG_CACHE
+    if _PET_EVO_CONFIG_CACHE is None:
+        try:
+            with open(PET_EVO_CONFIG_PATH, encoding="utf-8") as f:
+                data = json.load(f)
+            entries = data.get("entries") if isinstance(data, dict) else None
+            _PET_EVO_CONFIG_CACHE = {str(k): v for k, v in (entries or {}).items() if isinstance(v, dict)}
+        except (OSError, json.JSONDecodeError, AttributeError):
+            _PET_EVO_CONFIG_CACHE = {}
+    entry = _PET_EVO_CONFIG_CACHE.get(str(int(race_id)))
+    return entry if isinstance(entry, dict) else None
+
+
+def _find_shop_prereq(pets: list[dict[str, Any]], race_id: int) -> dict[str, Any] | None:
+    matches = [p for p in pets if int(p.get("raceId") or 0) == race_id]
+    if not matches:
+        return None
+    matches.sort(key=lambda p: (
+        0 if (p.get("bag") or "pack") == "pack" else 1,
+        -int(p.get("level") or 0), int(p.get("id") or 0),
+    ))
+    return matches[0]
+
+
+def shop_pet_choice_meta(opt: dict[str, Any], pack: list[dict[str, Any]],
+                         warehouse: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, str | None]:
+    """校验 Choice 中 PetOpen/PetGain 选项并生成购买后的进化/入库计划。"""
+    kind = str(opt.get("kind") or "")
+    if kind not in ("PetOpen", "PetGain"):
+        return None, None
+    race = int(opt.get("raceId") or 0)
+    if race <= 0:
+        return None, f"任选精灵缺少有效 raceId：{opt.get('ident')}"
+    pets = ([dict(p, bag=p.get("bag") or "pack") for p in pack]
+            + [dict(p, bag=p.get("bag") or "vip") for p in warehouse])
+    if any(int(p.get("raceId") or 0) == race for p in pets):
+        return None, f"目标精灵已拥有（raceId={race}），禁止重复兑换"
+    if kind == "PetGain":
+        return {"kind": "PetGain", "raceId": race, "targetName": opt.get("label") or str(race)}, None
+    entry = shop_evo_entry(race)
+    if not entry:
+        return None, f"官方进化配置缺少 raceId={race}"
+    try:
+        evo_type = int(entry.get("evoType") or 0)
+        evi = int(entry.get("cmdEvoId") or 0)
+    except (TypeError, ValueError):
+        return None, f"官方进化配置字段无效：raceId={race}"
+    req = [int(x) for x in (entry.get("requiredRaces") or []) if int(x) > 0]
+    if evi <= 0:
+        return None, f"官方进化配置缺少 cmdEvoId：raceId={race}"
+    pred = None
+    direct_new = False
+    if evo_type == 1:
+        direct_new = True
+    elif evo_type == 3:
+        for rid in req:
+            pred = _find_shop_prereq(pets, rid)
+            if pred is not None:
+                break
+        if pred is None:
+            direct_new = True
+    elif evo_type == 2:
+        for rid in req:
+            pred = _find_shop_prereq(pets, rid)
+            if pred is not None:
+                break
+        if pred is None:
+            return None, f"未拥有进化前置：raceId={race} 需要 {req}"
+    else:
+        return None, f"不支持的官方 evoType={evo_type}：raceId={race}"
+    meta = {
+        "kind": "PetOpen", "raceId": race, "targetName": opt.get("label") or str(race),
+        "evoType": evo_type, "evi": evi, "prereqRaces": req, "directNew": direct_new,
+    }
+    if direct_new:
+        meta.update({
+            "pi": -1, "predId": 0, "predRaceId": 0, "predName": "", "predLevel": 0,
+            "predBag": "none", "needsMoveToBag": False,
+        })
+    else:
+        if pred is None:
+            return None, f"未拥有进化前置：raceId={race} 需要 {req}"
+        pred_bag = str(pred.get("bag") or "pack")
+        meta.update({
+            "pi": int(pred.get("id") or 0), "predId": int(pred.get("id") or 0),
+            "predRaceId": int(pred.get("raceId") or 0),
+            "predName": str(pred.get("name") or ""),
+            "predLevel": int(pred.get("level") or 0), "predBag": pred_bag,
+            "needsMoveToBag": pred_bag != "pack",
+        })
+        if meta["pi"] <= 0:
+            return None, f"进化前置实例 id 无效：raceId={race}"
+    return meta, None
+
+
+def _load_reback_exchange_apply() -> Any:
+    global _REBACK_APPLY_MODULE
+    if _REBACK_APPLY_MODULE is None:
+        path = os.path.join(HERE, "aoqi-reback-exchange-apply.py")
+        spec = importlib.util.spec_from_file_location("aoqi_reback_apply_for_shop", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _REBACK_APPLY_MODULE = mod
+    return _REBACK_APPLY_MODULE
+
+
+def shop_apply_pet_choice(row: dict[str, Any], client: Any, wait_ms: int,
+                           throttle_ms: int) -> dict[str, Any]:
+    """PetOpen 购买成功后串接取回前置（如需）与 1022_1 进化/新获得。"""
+    pc = row.get("petChoice") or {}
+    res: dict[str, Any] = {
+        "ok": True, "move": None, "evolution": None, "errors": [],
+        "writeAttempted": 0, "writeOk": 0, "ambiguousWrite": 0,
+        "ambiguousConfirmedWrite": 0, "ambiguous": False,
+    }
+    if pc.get("kind") != "PetOpen":
+        return res
+    rb = _load_reback_exchange_apply()
+    if pc.get("needsMoveToBag"):
+        mv = client.eval(rb.build_move_js(int(pc["predId"]), wait_ms, throttle_ms))
+        res["move"] = mv
+        if not mv.get("ok"):
+            res["errors"].extend(mv.get("errors") or ["前置精灵取回背包失败"])
+            res["ok"] = False
+            return res
+    ev = client.eval(rb.build_evolve_js(
+        int(pc["pi"]), int(pc["predRaceId"]), int(pc["raceId"]), int(pc["evi"]),
+        wait_ms, throttle_ms, ch=0 if pc.get("directNew") else 1,
+    ))
+    res["evolution"] = ev
+    res["errors"].extend(ev.get("errors") or [])
+    res["writeAttempted"] = int(ev.get("writeAttempted") or 0)
+    res["writeOk"] = int(ev.get("writeOk") or 0)
+    res["ambiguousWrite"] = int(ev.get("ambiguousWrite") or 0)
+    res["ambiguousConfirmedWrite"] = int(ev.get("ambiguousConfirmedWrite") or 0)
+    res["ambiguous"] = bool(ev.get("ambiguous"))
+    res["ok"] = bool(ev.get("ok"))
+    if not res["ok"] and not res["errors"]:
+        res["errors"].append("PetOpen 进化/新获得未通过")
+    return res
+
+
 def shop_currency(raw: dict[str, Any]) -> int:
     return int(((raw or {}).get("si5") or {}).get("ac") or 0)
 
@@ -511,6 +668,8 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                     opt, err = resolve_option(item, str(pick["opt"]))
                     if err:
                         blocked = err
+                    elif opt["kind"] in ("PetOpen", "PetGain", "PetSkinBuy") and option_owned(st, int(opt["index"])):
+                        blocked = f"任选精灵/皮肤在商店状态中已获得/已开启：{opt['ident']} {opt['label']}"
                     else:
                         row["option"] = {
                             "index": opt["index"], "ident": opt["ident"], "label": opt["label"],
@@ -518,6 +677,14 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                             "num": opt.get("num"), "raw": opt["raw"],
                         }
                         row["guardChoice"] = f"{idx}:{item['name']}→{opt['ident']} {opt['label']}"
+                        if opt["kind"] in ("PetOpen", "PetGain"):
+                            pet_meta, pet_err = shop_pet_choice_meta(opt, pack, warehouse)
+                            if pet_err:
+                                blocked = pet_err
+                            else:
+                                row["petChoice"] = pet_meta
+                                if pet_meta["kind"] == "PetOpen":
+                                    row["action"] = "buy_then_evolve"
             elif kind == "CommonEnhancePrize":
                 if qty != 1:
                     blocked = "强化/直接养成商品每次只能兑换 1 个"
@@ -588,7 +755,8 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
             row["blockedReason"] = blocked
             plan["errors"].append(f"#{seq} {idx} {row.get('name') or ''}: {blocked}".strip())
         else:
-            row["action"] = "buy"
+            if row.get("action") != "buy_then_evolve":
+                row["action"] = "buy"
             spent += cost_total
             planned_used[idx] = planned_used.get(idx, 0) + qty
             # 运行时才填入 ci
@@ -604,7 +772,8 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
 
     plan["totalCost"] = spent
     plan["currencyAfter"] = coins - spent
-    plan["canApply"] = bool(plan["rows"]) and not plan["errors"] and all(r.get("action") == "buy" for r in plan["rows"])
+    plan["canApply"] = bool(plan["rows"]) and not plan["errors"] and all(
+        r.get("action") in ("buy", "buy_then_evolve") for r in plan["rows"])
     return plan
 
 
@@ -1368,6 +1537,23 @@ def main(argv: list[str] | None = None) -> int:
                 row_out["ambiguous"] = bool((buy or {}).get("ambiguous"))
                 row_out["errors"].extend(x for x in (buy.get("errors") or []))
                 row_out["verified"] = bool(buy.get("ok"))
+                if row_out["verified"] and (row.get("petChoice") or {}).get("kind") == "PetOpen":
+                    pet_out = shop_apply_pet_choice(row, client, args.wait_ms, args.throttle_ms)
+                    row_out["petChoiceResult"] = pet_out
+                    if pet_out.get("move") is not None:
+                        row_out["move"] = pet_out.get("move")
+                    if pet_out.get("evolution") is not None:
+                        row_out["evolution"] = pet_out.get("evolution")
+                    row_out["writeAttempted"] += int(pet_out.get("writeAttempted") or 0)
+                    row_out["writeOk"] += int(pet_out.get("writeOk") or 0)
+                    row_out["ambiguousWrite"] += int(pet_out.get("ambiguousWrite") or 0)
+                    row_out["ambiguousConfirmedWrite"] += int(pet_out.get("ambiguousConfirmedWrite") or 0)
+                    row_out["ambiguous"] = bool(row_out["ambiguous"]) or bool(pet_out.get("ambiguous"))
+                    row_out["errors"].extend(pet_out.get("errors") or [])
+                    row_out["verified"] = bool(row_out["verified"] and pet_out.get("ok"))
+                    row_out["verifiedByReadback"] = bool(
+                        row_out.get("verifiedByReadback")
+                        or (pet_out.get("evolution") or {}).get("verifiedByReadback"))
                 outcomes.append(row_out)
                 if not row_out["verified"]:
                     break
@@ -1386,6 +1572,14 @@ def main(argv: list[str] | None = None) -> int:
             "packCount": len(after_snapshot.get("pack") or []),
             "warehouseCount": len(after_snapshot.get("warehouse") or []),
         }
+        after_pets = list(after_snapshot.get("pack") or []) + list(after_snapshot.get("warehouse") or [])
+        for row_out, row in zip(outcomes, plan.get("rows") or []):
+            pc = row.get("petChoice") or {}
+            if not pc or not row_out.get("verified"):
+                continue
+            if not any(int(p.get("raceId") or 0) == int(pc.get("raceId") or 0) for p in after_pets):
+                row_out["verified"] = False
+                row_out["errors"].append(f"兑换后回读未找到目标精灵 raceId={pc.get('raceId')}")
         if args.apply:
             try:
                 result["ownedRefreshAfter"] = refresh_mod.refresh_owned_from_snapshot(
@@ -1454,12 +1648,13 @@ def main(argv: list[str] | None = None) -> int:
             {"seq": o["seq"], "index": o["index"], "name": o["name"], "verified": o["verified"],
              "sent": (o.get("buy") or {}).get("sent"), "errors": o["errors"],
              "warnings": (o.get("buy") or {}).get("warnings"),
-             "writeAttempted": int((o.get("buy") or {}).get("writeAttempted") or 0),
-             "writeOk": int((o.get("buy") or {}).get("writeOk") or 0),
-             "ambiguousWrite": int((o.get("buy") or {}).get("ambiguousWrite") or 0),
-             "ambiguousConfirmedWrite": int((o.get("buy") or {}).get("ambiguousConfirmedWrite") or 0),
-             "verifiedByReadback": bool((o.get("buy") or {}).get("verifiedByReadback")),
-             "ambiguous": bool((o.get("buy") or {}).get("ambiguous"))}
+             "writeAttempted": int(o.get("writeAttempted") or 0),
+             "writeOk": int(o.get("writeOk") or 0),
+             "ambiguousWrite": int(o.get("ambiguousWrite") or 0),
+             "ambiguousConfirmedWrite": int(o.get("ambiguousConfirmedWrite") or 0),
+             "verifiedByReadback": bool(o.get("verifiedByReadback")),
+             "ambiguous": bool(o.get("ambiguous")),
+             "petChoiceResult": o.get("petChoiceResult")}
             for o in outcomes
         ],
         "errors": list(plan.get("errors") or []) + ([result.get("applyError")] if result.get("applyError") else []),
