@@ -70,11 +70,16 @@ __WRITE_RESP_CLASSIFIER__
     const n = String(name || '');
     return eras.some((era) => n.indexOf('[' + era + ']') >= 0);
   };
-  const slim = (p) => ({
-    id: Number(p.id || p._nPetId || 0),
-    name: String(p.name || p._sName || ''),
-    isRentPet: !!p.isRentPet
-  });
+  const slim = (p) => {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+    return {
+      id: Number(p.id || p._nPetId || 0),
+      raceId: Number(p.raceId || p._nRaceId || 0),
+      name: String(p.name || p._sName || ''),
+      level: Number(p.level || p._nLevel || 0),
+      isRentPet: !!p.isRentPet
+    };
+  };
   const out = {
     applied: APPLY,
     eras: eras,
@@ -96,8 +101,24 @@ __WRITE_RESP_CLASSIFIER__
     ok: false
   };
 
+  function mapPetsChecked(list, label) {
+    const rows = [];
+    if (!Array.isArray(list)) {
+      out.errors.push(label + ' 返回不是数组');
+      return rows;
+    }
+    list.forEach((p, idx) => {
+      const rec = slim(p);
+      if (!rec || !Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !rec.name.trim() || !Number.isFinite(rec.level) || rec.level < 0) {
+        out.errors.push(label + '[' + idx + '] 精灵记录非法：' + JSON.stringify(rec));
+        return;
+      }
+      rows.push(rec);
+    });
+    return rows;
+  }
   function listPack() {
-    return (pd.getMyPets(PK_PET, true) || []).map(slim).filter((p) => p.id);
+    return mapPetsChecked(pd.getMyPets(PK_PET, true), 'pack');
   }
   function listWarehouse() {
     return new Promise((resolve) => {
@@ -110,7 +131,7 @@ __WRITE_RESP_CLASSIFIER__
       };
       const t = setTimeout(() => finish({ timeout: true, list: [], error: 'viewAllPetInWarehouse timeout' }), waitMs);
       try {
-        ws.viewAllPetInWarehouse((list) => finish({ list: (list || []).map(slim).filter((p) => p.id) }));
+        ws.viewAllPetInWarehouse((list) => finish({ list: mapPetsChecked(list, 'warehouse') }));
       } catch (e) {
         finish({ list: [], error: (e && e.message) || String(e) });
       }
@@ -176,6 +197,7 @@ __WRITE_RESP_CLASSIFIER__
   const pack0 = listPack();
   const wh0res = await listWarehouse();
   if (wh0res.error) out.errors.push('initial warehouse: ' + wh0res.error);
+  if (out.errors.length) return out;
   const wh0 = wh0res.list || [];
   const d0 = describe(pack0, wh0);
   out.initial = {
@@ -213,7 +235,12 @@ __WRITE_RESP_CLASSIFIER__
 
   for (const pet of d0.packOtherEra) {
     out.phaseA.attempted++;
-    if (!listPack().some((p) => p.id === pet.id)) {
+    const packCheck = listPack();
+    if (out.errors.length) {
+      out.phaseA.failed = { id: pet.id, name: pet.name, error: 'pack 读取异常' };
+      break;
+    }
+    if (!packCheck.some((p) => p.id === pet.id)) {
       out.phaseA.failed = { id: pet.id, name: pet.name, error: 'not in pack before move' };
       break;
     }
@@ -226,7 +253,12 @@ __WRITE_RESP_CLASSIFIER__
       let confirmed = false;
       if (wst.ambiguous) {
         await sleep(300);
-        if (!listPack().some((p) => p.id === pet.id)) {
+        const afterPack = listPack();
+        if (out.errors.length) {
+          out.phaseA.failed = { id: pet.id, name: pet.name, error: '写后 pack 读取异常' };
+          break;
+        }
+        if (!afterPack.some((p) => p.id === pet.id)) {
           confirmed = true;
           out.ambiguousConfirmedWrite++;
           out.ambiguousPendingWrite = Math.max(0, Number(out.ambiguousPendingWrite || 0) - 1);
@@ -240,7 +272,12 @@ __WRITE_RESP_CLASSIFIER__
       }
     }
     if (throttleMs > 0) await sleep(throttleMs);
-    if (listPack().some((p) => p.id === pet.id)) {
+    const afterMovePack = listPack();
+    if (out.errors.length) {
+      out.phaseA.failed = { id: pet.id, name: pet.name, error: '写后 pack 读取异常' };
+      break;
+    }
+    if (afterMovePack.some((p) => p.id === pet.id)) {
       out.phaseA.failed = { id: pet.id, name: pet.name, error: 'still in pack after move' };
       break;
     }
@@ -256,12 +293,20 @@ __WRITE_RESP_CLASSIFIER__
     out.errors.push('warehouse after phaseA: ' + wh1res.error);
     return out;
   }
+  if (out.errors.length) return out;
   const wh1 = wh1res.list || [];
-  const packIds = new Set(listPack().map((p) => p.id));
+  const packAfterA = listPack();
+  if (out.errors.length) return out;
+  const packIds = new Set(packAfterA.map((p) => p.id));
   const fetchList = wh1.filter((p) => isTargetEra(p.name) && !packIds.has(p.id));
   for (const pet of fetchList) {
     out.phaseB.attempted++;
-    if (listPack().length >= capacity) {
+    const packBeforeFetch = listPack();
+    if (out.errors.length) {
+      out.phaseB.failed = { id: pet.id, name: pet.name, error: 'pack 读取异常' };
+      break;
+    }
+    if (packBeforeFetch.length >= capacity) {
       out.phaseB.failed = { id: pet.id, name: pet.name, error: 'pack full before fetch' };
       break;
     }
@@ -274,7 +319,12 @@ __WRITE_RESP_CLASSIFIER__
       let confirmed = false;
       if (wst.ambiguous) {
         await sleep(300);
-        if (listPack().some((p) => p.id === pet.id)) {
+        const afterFetch = listPack();
+        if (out.errors.length) {
+          out.phaseB.failed = { id: pet.id, name: pet.name, error: '写后 pack 读取异常' };
+          break;
+        }
+        if (afterFetch.some((p) => p.id === pet.id)) {
           confirmed = true;
           out.ambiguousConfirmedWrite++;
           out.ambiguousPendingWrite = Math.max(0, Number(out.ambiguousPendingWrite || 0) - 1);
@@ -288,7 +338,12 @@ __WRITE_RESP_CLASSIFIER__
       }
     }
     if (throttleMs > 0) await sleep(throttleMs);
-    if (!listPack().some((p) => p.id === pet.id)) {
+    const fetchPack = listPack();
+    if (out.errors.length) {
+      out.phaseB.failed = { id: pet.id, name: pet.name, error: '写后 pack 读取异常' };
+      break;
+    }
+    if (!fetchPack.some((p) => p.id === pet.id)) {
       out.phaseB.failed = { id: pet.id, name: pet.name, error: 'not in pack after fetch' };
       break;
     }

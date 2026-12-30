@@ -294,30 +294,123 @@ def resolve_option(item: dict[str, Any], value: str) -> tuple[dict[str, Any] | N
     return None, f"未找到选项：{value}"
 
 
+def _strict_count(value: Any, label: str) -> int:
+    if value is None:
+        return 0
+    return int(WRITE_UTILS.parse_strict_int(value, label=label, positive=False))
+
+
 def shop_state(raw: dict[str, Any] | None) -> dict[str, Any] | None:
-    shop = (raw or {}).get("si6")
-    return shop if isinstance(shop, dict) and shop else None
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"商店回包必须是对象：{type(raw).__name__}")
+    shop = raw.get("si6")
+    if shop is None:
+        return None
+    if not isinstance(shop, dict):
+        raise ValueError(f"商店回包 si6 必须是对象：{type(shop).__name__}")
+    return shop if shop else None
 
 
 def shop_level(raw: dict[str, Any] | None) -> int:
-    return int((shop_state(raw) or {}).get("ulv") or 0)
+    shop = shop_state(raw) or {}
+    return _strict_count(shop.get("ulv"), "联盟商店 ulv")
 
 
 def item_state(raw: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
     shop = shop_state(raw) or {}
-    st = shop.get(f"bi{item['index']}") or {}
+    key = f"bi{item['index']}"
+    st = shop.get(key)
+    if st is None:
+        st = {}
+    if not isinstance(st, dict):
+        raise ValueError(f"商店状态 {key} 必须是对象")
     return {
-        "used": int(st.get(item["limitKey"]) or 0),
+        "used": _strict_count(st.get(item["limitKey"]), f"商店状态 {key}.{item['limitKey']}"),
         "raw": st,
     }
 
 
 def option_owned(st: dict[str, Any], opt_idx: int) -> bool:
-    pv = (st.get("raw") or {}).get("pv") or {}
-    pl = pv.get("pl") or []
-    if 0 <= opt_idx < len(pl) and isinstance(pl[opt_idx], dict):
-        return bool(pl[opt_idx].get("pg") or pl[opt_idx].get("po"))
-    return False
+    if not isinstance(st, dict):
+        raise ValueError("商品状态必须是对象")
+    raw = st.get("raw")
+    if not isinstance(raw, dict):
+        raise ValueError("商品状态 raw 必须是对象")
+    pv = raw.get("pv")
+    if pv is None:
+        pv = {}
+    if not isinstance(pv, dict):
+        raise ValueError("商品状态 pv 必须是对象")
+    pl = pv.get("pl")
+    if pl is None:
+        pl = []
+    if not isinstance(pl, list):
+        raise ValueError("商品状态 pv.pl 必须是数组")
+    flags: list[bool] = []
+    for idx, entry in enumerate(pl):
+        if not isinstance(entry, dict):
+            raise ValueError(f"商品状态 pv.pl[{idx}] 必须是对象")
+        flags.append(any(WRITE_UTILS.require_optional_bool_flag(entry.get(k), label=f"pv.pl[{idx}].{k}")
+                         for k in ("pg", "po")))
+    return flags[opt_idx] if 0 <= opt_idx < len(flags) else False
+
+
+def _parse_snapshot(snapshot: Any) -> dict[str, Any]:
+    """严格解析联盟商店读取快照；畸形结构直接抛 ValueError。"""
+    if not isinstance(snapshot, dict):
+        raise ValueError(f"读取快照不是对象：{type(snapshot).__name__}")
+    raw_errors = snapshot.get("errors")
+    if raw_errors is None:
+        raw_errors = []
+    if not isinstance(raw_errors, list):
+        raise ValueError("快照 errors 必须是数组")
+    errors: list[str] = []
+    for idx, msg in enumerate(raw_errors):
+        if not isinstance(msg, str):
+            raise ValueError(f"快照 errors[{idx}] 必须是字符串")
+        errors.append(msg)
+    raw = snapshot.get("shopRaw")
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"快照 shopRaw 必须是对象：{type(raw).__name__}")
+    shop = shop_state(raw)
+    ulv = shop_level(raw)
+    coins_raw = snapshot.get("currency")
+    coins = None if coins_raw is None else int(WRITE_UTILS.parse_strict_int(
+        coins_raw, label="快照 currency", positive=False))
+    pack = WRITE_UTILS.require_pet_snapshot_list(
+        snapshot.get("pack"), label="快照 pack", source="读取快照", require_bag="pack")
+    warehouse = WRITE_UTILS.require_pet_snapshot_list(
+        snapshot.get("warehouse"), label="快照 warehouse", source="读取快照", require_bag="vip")
+    inventory = snapshot.get("inventory")
+    if inventory is None:
+        inventory = {}
+    if not isinstance(inventory, dict):
+        raise ValueError("快照 inventory 必须是对象")
+    normalized_inventory: dict[str, Any] = {}
+    for key, value in inventory.items():
+        if not isinstance(key, str):
+            raise ValueError(f"快照 inventory 键必须是字符串：{key!r}")
+        normalized_inventory[key] = (
+            None if value is None else int(WRITE_UTILS.parse_strict_int(
+                value, label=f"快照 inventory[{key!r}]", positive=False)))
+    in_league = snapshot.get("inLeague")
+    if in_league is not None and not isinstance(in_league, bool):
+        raise ValueError(f"快照 inLeague 必须是布尔值：{in_league!r}")
+    league_name = snapshot.get("leagueName")
+    if league_name is None:
+        league_name = ""
+    if not isinstance(league_name, str):
+        raise ValueError("快照 leagueName 必须是字符串")
+    return {
+        "errors": errors, "raw": raw, "shop": shop, "ulv": ulv,
+        "coins": coins, "pack": pack, "warehouse": warehouse,
+        "inventory": normalized_inventory, "inLeague": in_league,
+        "leagueName": league_name,
+    }
 
 
 _PET_ACQUIRE_MOD: Any = None
@@ -405,21 +498,30 @@ def strengthen_precheck(pet: dict[str, Any], combo: str) -> str | None:
 
 def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                snapshot: dict[str, Any], inventory_keys: list[str] | None = None) -> dict[str, Any]:
-    raw = snapshot.get("shopRaw") or {}
-    shop = shop_state(raw)
-    coins_raw = snapshot.get("currency")
-    coins: int | None = int(coins_raw) if coins_raw is not None else None
-    pack = snapshot.get("pack") or []
-    warehouse = snapshot.get("warehouse") or []
-    inventory = snapshot.get("inventory") or {}
-    in_league = snapshot.get("inLeague")
-    ulv = shop_level(raw)
+    try:
+        parsed = _parse_snapshot(snapshot)
+    except ValueError as exc:
+        err = f"读取快照记录非法：{exc}"
+        return {
+            "canApply": False, "errors": [err], "warnings": [], "rows": [],
+            "currencyBefore": None, "currencyAfter": None, "totalCost": 0,
+            "league": {"inLeague": None, "name": "", "buildingLevel": 0},
+            "shop": {}, "inventoryBefore": {}, "snapshotError": str(exc),
+        }
+    raw = parsed["raw"]
+    shop = parsed["shop"]
+    coins = parsed["coins"]
+    pack = parsed["pack"]
+    warehouse = parsed["warehouse"]
+    inventory = parsed["inventory"]
+    in_league = parsed["inLeague"]
+    ulv = parsed["ulv"]
     plan: dict[str, Any] = {
         "canApply": True, "errors": [], "warnings": [], "rows": [],
         "currencyBefore": coins, "currencyAfter": coins,
         "totalCost": 0,
         "league": {
-            "inLeague": in_league, "name": snapshot.get("leagueName") or "",
+            "inLeague": in_league, "name": parsed["leagueName"],
             "buildingLevel": ulv,
         },
         "shop": {
@@ -690,10 +792,16 @@ def guard_step(task_path: str, surface: str) -> None:
 
 
 def shop_overview(items: dict[int, dict[str, Any]], snapshot: dict[str, Any]) -> list[dict[str, Any]]:
-    raw = snapshot.get("shopRaw") or {}
+    if not isinstance(snapshot, dict):
+        raise ValueError(f"读取快照不是对象：{type(snapshot).__name__}")
+    raw = snapshot.get("shopRaw")
+    if raw is None:
+        raw = {}
     shop = shop_state(raw)
     ulv = shop_level(raw)
     in_league = snapshot.get("inLeague")
+    if in_league is not None and not isinstance(in_league, bool):
+        raise ValueError(f"快照 inLeague 必须是布尔值：{in_league!r}")
     rows = []
     for idx, it in sorted(items.items()):
         st = item_state(raw, it)
@@ -831,11 +939,16 @@ READ_JS_TEMPLATE = r"""
     return rec;
   };
   try {
-    const pack = pd.getMyPets(0, true) || [];
-    for (const p of pack) {
+    const pack = pd.getMyPets(0, true);
+    if (!Array.isArray(pack)) throw new Error('getMyPets 返回不是数组');
+    pack.forEach((p, idx) => {
       const rec = petSnap(p, 'pack');
-      if (rec.id && rec.raceId) out.pack.push(rec);
-    }
+      if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
+        out.errors.push('pack[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
+        return;
+      }
+      out.pack.push(rec);
+    });
   } catch (e) {
     out.errors.push('pack: ' + ((e && e.message) || String(e)));
   }
@@ -845,13 +958,15 @@ READ_JS_TEMPLATE = r"""
       const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
       const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
       try {
-        ws.viewAllPetInWarehouse((list) => finish({list: list || []}));
+        ws.viewAllPetInWarehouse((list) => finish({list: list}));
       } catch (e) {
         finish({__error: (e && e.message) || String(e)});
       }
     });
     if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
-    for (const p of (wh.list || [])) {
+    const whList = Array.isArray(wh.list) ? wh.list : [];
+    if (!Array.isArray(wh.list) && !wh.__error) out.errors.push('warehouse 返回不是数组');
+    whList.forEach((p, idx) => {
       const rec = {
         id: n(safe(() => p.id || p._nPetId)),
         raceId: n(safe(() => p.raceId || p._nRaceId)),
@@ -859,8 +974,12 @@ READ_JS_TEMPLATE = r"""
         level: n(safe(() => p.level || p._nLevel)),
         bag: 'vip',
       };
-      if (rec.id && rec.raceId) out.warehouse.push(rec);
-    }
+      if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
+        out.errors.push('warehouse[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
+        return;
+      }
+      out.warehouse.push(rec);
+    });
   } catch (e) {
     out.errors.push('warehouse svc: ' + ((e && e.message) || String(e)));
   }
@@ -960,24 +1079,47 @@ BUY_JS_TEMPLATE = r"""
   });
 __WRITE_RESP_CLASSIFIER__
   const respOk = (r) => classifyWriteResp(r).ok;
-  const shopOf = (raw) => (raw && raw.si6) || {};
+  const strictNonneg = (v, label) => {
+    const x = Number(v);
+    if (v === null || v === undefined || !Number.isFinite(x) || x < 0 || Math.floor(x) !== x) {
+      throw new Error(label + ' 非法：' + String(v));
+    }
+    return x;
+  };
+  const shopOf = (raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('商店回包不是对象');
+    const shop = raw.si6;
+    if (!shop || typeof shop !== 'object' || Array.isArray(shop)) throw new Error('商店回包 si6 不是对象');
+    return shop;
+  };
   const stateOf = (raw) => {
-    const st = shopOf(raw)['bi' + cfg.itemIndex] || {};
-    return {used: n(st[cfg.limitKey]), raw: st, ulv: n(shopOf(raw).ulv)};
+    const shop = shopOf(raw);
+    const key = 'bi' + cfg.itemIndex;
+    const st0 = shop[key];
+    if (st0 !== undefined && st0 !== null && (typeof st0 !== 'object' || Array.isArray(st0))) {
+      throw new Error('商店状态 ' + key + ' 不是对象');
+    }
+    const st = st0 || {};
+    const used = st[cfg.limitKey] === undefined || st[cfg.limitKey] === null
+      ? 0 : strictNonneg(st[cfg.limitKey], '商店状态 ' + key + '.' + cfg.limitKey);
+    const ulv = shop.ulv === undefined || shop.ulv === null ? 0 : strictNonneg(shop.ulv, '商店 si6.ulv');
+    return {used: used, raw: st, ulv: ulv};
   };
   const coinOf = () => {
     if (!ls || !ls.myMemberInfo) return null;
     const v = ls.myMemberInfo._contributionCoin !== undefined ? ls.myMemberInfo._contributionCoin : ls.myMemberInfo.contributionCoin;
-    return v === null || v === undefined ? null : n(v);
+    if (v === null || v === undefined) return null;
+    return strictNonneg(v, '个人贡献币余额');
   };
   const hasLeague = () => {
     if (!ls) return false;
     return !!safe(() => (typeof ls.hasLeague === 'function' ? ls.hasLeague() : ls.hasLeague));
   };
-  const invOf = (t, i) => safe(() => {
+  const invOf = (t, i) => {
     const v = A.ActUtil.getMyMaterilaById(Number(t), Number(i));
-    return v === null || v === undefined ? null : Number(v);
-  });
+    if (v === null || v === undefined) return null;
+    return strictNonneg(v, '养成材料库存');
+  };
   let comboItem = null;
   if (cfg.combo) {
     try { comboItem = A.StrengthenComboItem.createByString(String(cfg.combo)); } catch (e) {}
@@ -1021,35 +1163,54 @@ __WRITE_RESP_CLASSIFIER__
     rec.isSourceStageMax = rec.sourceMaxStage > 0 && rec.sourceStage >= rec.sourceMaxStage;
     return rec;
   };
+  const livePackPets = () => {
+    if (!pd) throw new Error('PetDataService unavailable');
+    const list = pd.getMyPets(0, true);
+    if (!Array.isArray(list)) throw new Error('pack 返回不是数组');
+    list.forEach((p, idx) => {
+      const id = n(safe(() => p.id || p._nPetId));
+      const raceId = n(safe(() => p.raceId || p._nRaceId));
+      const level = n(safe(() => p.level || p._nLevel));
+      if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(raceId) || raceId <= 0 || !Number.isFinite(level) || level < 0) {
+        throw new Error('pack[' + idx + '] 精灵记录非法：id=' + id + ' raceId=' + raceId + ' level=' + level);
+      }
+    });
+    return list;
+  };
   const readPet = (pid) => {
-    const pack = pd.getMyPets(0, true) || [];
+    const pack = livePackPets();
     for (const p of pack) {
       if (n(safe(() => p.id || p._nPetId)) === Number(pid)) return petSnap(p);
     }
     return null;
   };
   const listAllPetsLive = async () => {
-    if (!pd) throw new Error('PetDataService unavailable');
     const rows = [];
-    for (const p of (pd.getMyPets(0, true) || [])) {
-      const id = n(safe(() => p.id || p._nPetId));
-      const raceId = n(safe(() => p.raceId || p._nRaceId));
-      if (id && raceId) rows.push({id: id, raceId: raceId, bag: 'pack'});
+    for (const p of livePackPets()) {
+      rows.push({
+        id: n(safe(() => p.id || p._nPetId)),
+        raceId: n(safe(() => p.raceId || p._nRaceId)),
+        bag: 'pack',
+      });
     }
     if (!ws || typeof ws.viewAllPetInWarehouse !== 'function') throw new Error('PetWarehouseService unavailable');
     const wh = await new Promise((resolve) => {
       let done = false;
       const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
       const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
-      try { ws.viewAllPetInWarehouse((list) => finish({list: list || []})); }
+      try { ws.viewAllPetInWarehouse((list) => finish({list: list})); }
       catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
     if (wh.__error) throw new Error(wh.__error);
-    for (const p of (wh.list || [])) {
+    if (!Array.isArray(wh.list)) throw new Error('warehouse 返回不是数组');
+    wh.list.forEach((p, idx) => {
       const id = n(safe(() => p.id || p._nPetId));
       const raceId = n(safe(() => p.raceId || p._nRaceId));
-      if (id && raceId) rows.push({id: id, raceId: raceId, bag: 'vip'});
-    }
+      if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(raceId) || raceId <= 0) {
+        throw new Error('warehouse[' + idx + '] 精灵记录非法：id=' + id + ' raceId=' + raceId);
+      }
+      rows.push({id: id, raceId: raceId, bag: 'vip'});
+    });
     return rows;
   };
   const readShop = async () => {
@@ -1355,25 +1516,43 @@ def main(argv: list[str] | None = None) -> int:
     with client:
         read_js = build_read_js(args.config, inv_keys, args.wait_ms)
         snapshot = client.eval(read_js)
+        if not isinstance(snapshot, dict):
+            snapshot = {"ok": False, "errors": [f"读取回包不是对象：{type(snapshot).__name__}"]}
+        try:
+            parsed_snapshot = _parse_snapshot(snapshot)
+            snapshot_parse_error = None
+        except ValueError as exc:
+            parsed_snapshot = None
+            snapshot_parse_error = str(exc)
+        snapshot_errors = list(snapshot.get("errors") or []) if isinstance(snapshot.get("errors"), list) else []
+        if snapshot_parse_error:
+            snapshot_errors.append(f"快照记录非法：{snapshot_parse_error}")
+        snapshot_ok = bool(snapshot.get("ok")) and not snapshot_errors
+        try:
+            overview = shop_overview(items, snapshot) if parsed_snapshot is not None else []
+        except ValueError as exc:
+            snapshot_ok = False
+            snapshot_errors.append(f"商店状态非法：{exc}")
+            overview = []
         result["snapshot"] = {
-            "ok": snapshot.get("ok"), "errors": snapshot.get("errors") or [],
+            "ok": snapshot_ok, "errors": snapshot_errors,
             "readAt": snapshot.get("readAt"),
-            "packCount": len(snapshot.get("pack") or []),
-            "warehouseCount": len(snapshot.get("warehouse") or []),
-            "currency": snapshot.get("currency"),
-            "inLeague": snapshot.get("inLeague"),
-            "leagueName": snapshot.get("leagueName") or "",
+            "packCount": len(parsed_snapshot["pack"]) if parsed_snapshot else None,
+            "warehouseCount": len(parsed_snapshot["warehouse"]) if parsed_snapshot else None,
+            "currency": parsed_snapshot["coins"] if parsed_snapshot else snapshot.get("currency"),
+            "inLeague": parsed_snapshot["inLeague"] if parsed_snapshot else snapshot.get("inLeague"),
+            "leagueName": parsed_snapshot["leagueName"] if parsed_snapshot else snapshot.get("leagueName") or "",
             "leagueLv": snapshot.get("leagueLv"),
-            "buildingLevel": shop_level(snapshot.get("shopRaw") or {}),
-            "inventory": snapshot.get("inventory") or {},
-            "shop": shop_overview(items, snapshot),
-            "shopRaw": snapshot.get("shopRaw"),
+            "buildingLevel": parsed_snapshot["ulv"] if parsed_snapshot else None,
+            "inventory": parsed_snapshot["inventory"] if parsed_snapshot else {},
+            "shop": overview,
+            "shopRaw": parsed_snapshot["raw"] if parsed_snapshot else None,
         }
         plan = build_plan(items, picks, snapshot, inv_keys)
         result["plan"] = plan
-        if not snapshot.get("ok"):
+        if not snapshot_ok:
             plan["canApply"] = False
-            plan["errors"].append("快照读取失败：" + "；".join(snapshot.get("errors") or ["未知错误"]))
+            plan["errors"].append("快照读取失败：" + "；".join(snapshot_errors or ["未知错误"]))
         elif not picks:
             plan["canApply"] = False
 
@@ -1381,9 +1560,9 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 owned_refresh = refresh_mod.refresh_owned_from_snapshot(
                     {
-                        "pack": snapshot.get("pack") or [],
-                        "warehouse": snapshot.get("warehouse") or [],
-                        "errors": snapshot.get("errors") or [],
+                        "pack": parsed_snapshot["pack"],
+                        "warehouse": parsed_snapshot["warehouse"],
+                        "errors": [],
                     },
                     out_path=args.owned_out,
                     source="aoqi-league-shop prewrite",
@@ -1442,33 +1621,56 @@ def main(argv: list[str] | None = None) -> int:
         result["outcomes"] = outcomes
 
         after_snapshot = client.eval(read_js)
+        if not isinstance(after_snapshot, dict):
+            after_snapshot = {"ok": False, "errors": [f"回读回包不是对象：{type(after_snapshot).__name__}"]}
+        try:
+            parsed_after = _parse_snapshot(after_snapshot)
+            after_parse_error = None
+        except ValueError as exc:
+            parsed_after = None
+            after_parse_error = str(exc)
+        after_errors = list(after_snapshot.get("errors") or []) if isinstance(after_snapshot.get("errors"), list) else []
+        if after_parse_error:
+            after_errors.append(f"快照记录非法：{after_parse_error}")
+        after_ok = bool(after_snapshot.get("ok")) and not after_errors
+        try:
+            after_overview = shop_overview(items, after_snapshot) if parsed_after is not None else []
+        except ValueError as exc:
+            after_ok = False
+            after_errors.append(f"商店状态非法：{exc}")
+            after_overview = []
         result["after"] = {
-            "ok": after_snapshot.get("ok"), "errors": after_snapshot.get("errors") or [],
+            "ok": after_ok, "errors": after_errors,
             "readAt": after_snapshot.get("readAt"),
-            "currency": after_snapshot.get("currency"),
-            "inLeague": after_snapshot.get("inLeague"),
-            "buildingLevel": shop_level(after_snapshot.get("shopRaw") or {}),
-            "inventory": after_snapshot.get("inventory") or {},
-            "shop": shop_overview(items, after_snapshot),
-            "shopRaw": after_snapshot.get("shopRaw"),
-            "packCount": len(after_snapshot.get("pack") or []),
-            "warehouseCount": len(after_snapshot.get("warehouse") or []),
+            "currency": parsed_after["coins"] if parsed_after else after_snapshot.get("currency"),
+            "inLeague": parsed_after["inLeague"] if parsed_after else after_snapshot.get("inLeague"),
+            "buildingLevel": parsed_after["ulv"] if parsed_after else None,
+            "inventory": parsed_after["inventory"] if parsed_after else {},
+            "shop": after_overview,
+            "shopRaw": parsed_after["raw"] if parsed_after else None,
+            "packCount": len(parsed_after["pack"]) if parsed_after else None,
+            "warehouseCount": len(parsed_after["warehouse"]) if parsed_after else None,
         }
-        after_pets = list(after_snapshot.get("pack") or []) + list(after_snapshot.get("warehouse") or [])
+        after_pets = (parsed_after["pack"] + parsed_after["warehouse"]) if parsed_after else []
         for row_out, row in zip(outcomes, plan.get("rows") or []):
             pc = row.get("petChoice") or {}
             if not pc or not row_out.get("verified"):
                 continue
-            if not any(int(p.get("raceId") or 0) == int(pc.get("raceId") or 0) for p in after_pets):
+            if not after_ok:
+                row_out["verified"] = False
+                row_out["errors"].append("兑换后回读快照异常：" + "；".join(after_errors or ["未知错误"]))
+            elif not any(p.get("raceId") == pc.get("raceId") for p in after_pets):
                 row_out["verified"] = False
                 row_out["errors"].append(f"兑换后回读未找到目标精灵 raceId={pc.get('raceId')}")
         if args.apply:
             try:
+                if parsed_after is None:
+                    raise refresh_mod.RefreshError("写后回读快照记录非法：" + (after_parse_error or "未知错误"))
                 result["ownedRefreshAfter"] = refresh_mod.refresh_owned_from_snapshot(
                     {
-                        "pack": after_snapshot.get("pack") or [],
-                        "warehouse": after_snapshot.get("warehouse") or [],
-                        "errors": after_snapshot.get("errors") or [],
+                        "pack": parsed_after["pack"],
+                        "warehouse": parsed_after["warehouse"],
+                        "errors": [],
                     },
                     out_path=args.owned_out,
                     source="aoqi-league-shop readback",
@@ -1484,7 +1686,7 @@ def main(argv: list[str] | None = None) -> int:
         if final_status and not (result.get("after") or {}).get("ok"):
             final_status = False
     else:
-        final_status = bool(snapshot.get("ok")) and (bool(plan.get("canApply")) if picks else True)
+        final_status = snapshot_ok and (bool(plan.get("canApply")) if picks else True)
     write_attempted = sum(int(o.get("writeAttempted") or 0) for o in outcomes)
     write_ok = sum(int(o.get("writeOk") or 0) for o in outcomes)
     write_ambiguous = sum(int(o.get("ambiguousWrite") or 0) for o in outcomes)

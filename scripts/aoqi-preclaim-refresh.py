@@ -90,11 +90,12 @@ OWNED_READ_JS_TEMPLATE = r"""
       const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
       const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
       try {
-        ws.viewAllPetInWarehouse((list) => finish({list: list || []}));
+        ws.viewAllPetInWarehouse((list) => finish({list: list}));
       } catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
     if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
-    (wh.list || []).forEach((p, idx) => {
+    else if (!Array.isArray(wh.list)) out.errors.push('warehouse 返回不是数组');
+    else wh.list.forEach((p, idx) => {
       const rec = slim(p, 'vip');
       if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
         out.errors.push('warehouse[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
@@ -130,70 +131,9 @@ def build_owned_read_js(wait_ms: int = 8000) -> str:
     return OWNED_READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
-def _snapshot_int(value: Any, label: str, *, positive: bool = False) -> int:
-    if isinstance(value, bool) or value is None:
-        raise ValueError(f"{label} 缺失或类型非法：{value!r}")
-    if isinstance(value, int):
-        num = value
-    elif isinstance(value, str) and value.strip().isdigit():
-        num = int(value.strip())
-    else:
-        raise ValueError(f"{label} 必须是整数：{value!r}")
-    if positive and num <= 0:
-        raise ValueError(f"{label} 必须为正整数：{value!r}")
-    if not positive and num < 0:
-        raise ValueError(f"{label} 必须为非负整数：{value!r}")
-    return num
-
-
 def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
-    """严格提取只读快照中的背包 + 仓库精灵（兼容 pets / pack / warehouse 结构）。
-
-    非对象条目、非数组字段、缺失或非法 id/raceId/level 直接抛 ValueError，
-    防止畸形快照把精灵静默漏出拥有缓存，导致后续重复领取。
-    """
-    if not isinstance(snapshot, dict):
-        raise ValueError(f"拥有精灵快照不是对象：{type(snapshot).__name__}")
-    rows: list[tuple[dict[str, Any], str, str]] = []
-    for key, bag in (("pets", None), ("pack", "pack"), ("warehouse", "warehouse")):
-        raw = snapshot.get(key)
-        if raw is None:
-            continue
-        if not isinstance(raw, list):
-            raise ValueError(f"快照 {key} 必须是数组")
-        for idx, p in enumerate(raw):
-            if not isinstance(p, dict):
-                raise ValueError(f"快照 {key}[{idx}] 必须是对象")
-            rows.append((p, bag, f"{key}[{idx}]"))
-    seen: set[tuple[int, str]] = set()
-    pets: list[dict[str, Any]] = []
-    for p, bag, where in rows:
-        race_id = _snapshot_int(p.get("raceId"), f"{where}.raceId", positive=True)
-        pet_id = _snapshot_int(p.get("id"), f"{where}.id", positive=True)
-        level_raw = p.get("level")
-        level = 0 if level_raw is None else _snapshot_int(level_raw, f"{where}.level", positive=False)
-        key = (pet_id, bag or str(p.get("bag") or ""))
-        if key in seen:
-            continue
-        seen.add(key)
-        raw_bag = str(p.get("bag") or bag or "")
-        if raw_bag == "warehouse":
-            raw_bag = "vip"
-        rec = {
-            "raceId": race_id,
-            "id": pet_id,
-            "name": str(p.get("name") or ""),
-            "level": level,
-            "bag": raw_bag,
-        }
-        power = p.get("power")
-        if power is not None:
-            if isinstance(power, bool) or not isinstance(power, (int, float)):
-                raise ValueError(f"{where}.power 必须是数字：{power!r}")
-            rec["power"] = power
-        pets.append(rec)
-    return pets
-
+    """严格提取只读快照中的背包 + 仓库精灵；统一委托共享严格解析实现。"""
+    return WRITE_UTILS.strict_snapshot_pets(snapshot, label="拥有精灵快照")
 
 def _read_old_data(path: str) -> dict[str, Any]:
     if not os.path.isfile(path):

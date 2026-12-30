@@ -55,8 +55,8 @@ def test_js_ambiguous_write_confirm_by_readback():
     runner = r"""
 const fs = require('fs');
 const js = fs.readFileSync(0, 'utf8');
-let pack = [{id: 1, name: '[神运]旧宠', isRentPet: false}];
-const wh = [{id: 2, name: '[灵初]新宠', isRentPet: false}];
+let pack = [{id: 1, raceId: 1001, name: '[神运]旧宠', level: 100, isRentPet: false}];
+const wh = [{id: 2, raceId: 1002, name: '[灵初]新宠', level: 100, isRentPet: false}];
 const pd = {
   getPackCapacity: () => 10,
   getMyPets: () => pack.map((p) => Object.assign({}, p)),
@@ -64,7 +64,7 @@ const pd = {
   removeEventListener: () => {},
   sendPet2Storage: (id) => {
     pack = pack.filter((p) => p.id !== id);
-    wh.push({id: 1, name: '[神运]旧宠', isRentPet: false});
+    wh.push({id: 1, raceId: 1001, name: '[神运]旧宠', level: 100, isRentPet: false});
     throw new Error('post-storage disconnect');
   },
   sendPet2Package: (id) => {

@@ -248,7 +248,8 @@ READ_JS_TEMPLATE = r"""
   }
   try { out.capacity = Number(pd.getPackCapacity()) || 0; } catch (e) { out.errors.push('capacity: ' + ((e && e.message) || String(e))); }
   try {
-    const pack = pd.getMyPets(PK_PET, true) || [];
+    const pack = pd.getMyPets(PK_PET, true);
+    if (!Array.isArray(pack)) throw new Error('getMyPets 返回不是数组');
     out.packCount = pack.length;
     pack.forEach((p, idx) => {
       const rec = slim(p, 'pack');
@@ -263,11 +264,12 @@ READ_JS_TEMPLATE = r"""
       let done = false;
       const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
       const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
-      try { ws.viewAllPetInWarehouse((list) => finish({list: list || []})); }
+      try { ws.viewAllPetInWarehouse((list) => finish({list: list})); }
       catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
     if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
-    (wh.list || []).forEach((p, idx) => {
+    else if (!Array.isArray(wh.list)) out.errors.push('warehouse 返回不是数组');
+    else wh.list.forEach((p, idx) => {
       const rec = slim(p, 'vip');
       if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
         out.errors.push('warehouse[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
@@ -395,32 +397,70 @@ __WRITE_RESP_CLASSIFIER__
       }
     });
   }
+  function strictNonneg(v, label) {
+    if (v === undefined || v === null) return 0;
+    const x = Number(v);
+    if (!Number.isFinite(x) || x < 0 || Math.floor(x) !== x) throw new Error(label + ' 非法：' + String(v));
+    return x;
+  }
+  function strictFlag(v, label) {
+    if (v === undefined || v === null) return false;
+    if (v === true || v === false) return v;
+    if (v === 0 || v === 1) return !!v;
+    throw new Error(label + ' 必须是布尔值或 0/1：' + String(v));
+  }
   function parseCurrencies(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('商店回包不是对象');
     const cur = {};
-    String((raw || {}).cn || '').split('#').filter(Boolean).forEach((pair) => {
+    let text = raw.cn;
+    if (text === undefined || text === null) text = '';
+    if (typeof text !== 'string') throw new Error('商店回包 cn 必须是字符串');
+    if (text === '') return cur;
+    text.split('#').forEach((pair) => {
+      if (!pair) return;
       const p = pair.split(':');
-      const id = Number(p[0] || 0), num = Number(p[1] || 0);
-      if (id > 0 && Number.isFinite(num)) cur[id] = num;
+      if (p.length !== 2) throw new Error('商店回包 cn 条目非法：' + pair);
+      const id = Number(p[0]), num = Number(p[1]);
+      if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(num) || num < 0 || Math.floor(num) !== num) {
+        throw new Error('商店回包 cn 条目非法：' + pair);
+      }
+      if (Object.prototype.hasOwnProperty.call(cur, id)) throw new Error('商店回包 cn 代币重复：' + id);
+      cur[id] = num;
     });
     return cur;
   }
   function itemState(raw) {
-    const st = (raw || {})['bi' + cfg.index] || {};
-    const pv = st.pv || {};
-    const pl = Array.isArray(pv.pl) ? pv.pl.map((x) => ({
-      pg: !!(x && x.pg), po: !!(x && x.po), claimed: !!(x && (x.pg || x.po)),
-    })) : [];
-    return {claimed: !!(pv.pg || pv.po), pg: !!pv.pg, po: !!pv.po, pl: pl, tl: Number(st.tl || 0)};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('商店回包不是对象');
+    const key = 'bi' + cfg.index;
+    let st = raw[key];
+    if (st === undefined || st === null) st = {};
+    if (typeof st !== 'object' || Array.isArray(st)) throw new Error('商店状态 ' + key + ' 不是对象');
+    let pv = st.pv;
+    if (pv === undefined || pv === null) pv = {};
+    if (typeof pv !== 'object' || Array.isArray(pv)) throw new Error('商店状态 ' + key + '.pv 不是对象');
+    let rawPl = pv.pl;
+    if (rawPl === undefined || rawPl === null) rawPl = [];
+    if (!Array.isArray(rawPl)) throw new Error('商店状态 ' + key + '.pv.pl 必须是数组');
+    const pl = rawPl.map((x, idx) => {
+      if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error('商店状态 ' + key + '.pv.pl[' + idx + '] 不是对象');
+      const pg = strictFlag(x.pg, key + '.pv.pl[' + idx + '].pg');
+      const po = strictFlag(x.po, key + '.pv.pl[' + idx + '].po');
+      return {pg: pg, po: po, claimed: pg || po};
+    });
+    const pg = strictFlag(pv.pg, key + '.pv.pg');
+    const po = strictFlag(pv.po, key + '.pv.po');
+    return {claimed: pg || po, pg: pg, po: po, pl: pl, tl: strictNonneg(st.tl, key + '.tl')};
   }
   let comboItem = null;
   if (cfg.comboType) {
     try { comboItem = A.StrengthenComboItem.createByString(String(cfg.comboType)); } catch (e) {}
   }
-  const invOf = (grant) => safe(() => {
+  const invOf = (grant) => {
     if (!grant) return null;
     const v = A.ActUtil.getMyMaterilaById(Number(grant.type), Number(grant.id));
-    return v === null || v === undefined ? null : Number(v);
-  });
+    if (v === null || v === undefined) return null;
+    return strictNonneg(v, '养成材料库存');
+  };
   const petSnap = (p) => {
     const rec = {
       id: n(safe(() => p.id || p._nPetId)), raceId: n(safe(() => p.raceId || p._nRaceId)),
@@ -487,35 +527,53 @@ __WRITE_RESP_CLASSIFIER__
     rec.redStarPlan = pickRedStar(p);
     return rec;
   };
+  const livePackPets = () => {
+    if (!pd) throw new Error('PetDataService unavailable');
+    const list = pd.getMyPets(0, true);
+    if (!Array.isArray(list)) throw new Error('pack 返回不是数组');
+    list.forEach((p, idx) => {
+      const id = n(safe(() => p.id || p._nPetId));
+      const raceId = n(safe(() => p.raceId || p._nRaceId));
+      const level = n(safe(() => p.level || p._nLevel));
+      if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(raceId) || raceId <= 0 || !Number.isFinite(level) || level < 0) {
+        throw new Error('pack[' + idx + '] 精灵记录非法：id=' + id + ' raceId=' + raceId + ' level=' + level);
+      }
+    });
+    return list;
+  };
   const readPet = (pid) => {
-    const pack = pd.getMyPets(0, true) || [];
-    for (const p of pack) {
+    for (const p of livePackPets()) {
       if (n(safe(() => p.id || p._nPetId)) === Number(pid)) return petSnap(p);
     }
     return null;
   };
   const listAllPetsLive = async () => {
-    if (!pd) throw new Error('PetDataService unavailable');
     const rows = [];
-    for (const p of (pd.getMyPets(0, true) || [])) {
-      const id = n(safe(() => p.id || p._nPetId));
-      const raceId = n(safe(() => p.raceId || p._nRaceId));
-      if (id && raceId) rows.push({id: id, raceId: raceId, bag: 'pack'});
+    for (const p of livePackPets()) {
+      rows.push({
+        id: n(safe(() => p.id || p._nPetId)),
+        raceId: n(safe(() => p.raceId || p._nRaceId)),
+        bag: 'pack',
+      });
     }
     if (!ws || typeof ws.viewAllPetInWarehouse !== 'function') throw new Error('PetWarehouseService unavailable');
     const wh = await new Promise((resolve) => {
       let done = false;
       const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
       const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
-      try { ws.viewAllPetInWarehouse((list) => finish({list: list || []})); }
+      try { ws.viewAllPetInWarehouse((list) => finish({list: list})); }
       catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
     if (wh.__error) throw new Error(wh.__error);
-    for (const p of (wh.list || [])) {
+    if (!Array.isArray(wh.list)) throw new Error('warehouse 返回不是数组');
+    wh.list.forEach((p, idx) => {
       const id = n(safe(() => p.id || p._nPetId));
       const raceId = n(safe(() => p.raceId || p._nRaceId));
-      if (id && raceId) rows.push({id: id, raceId: raceId, bag: 'vip'});
-    }
+      if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(raceId) || raceId <= 0) {
+        throw new Error('warehouse[' + idx + '] 精灵记录非法：id=' + id + ' raceId=' + raceId);
+      }
+      rows.push({id: id, raceId: raceId, bag: 'vip'});
+    });
     return rows;
   };
   const astrolabeChainPlan = (pet) => {
@@ -1151,12 +1209,17 @@ def snapshot_summary(snapshot: Any, *, include_raw: bool = False) -> dict[str, A
         currencies = {}
         errors.append(f"exchangeRaw 非法：{exc}")
     pets = snapshot.get("pets")
-    if pets is not None and not isinstance(pets, list):
-        errors.append("pets 必须是数组")
+    pet_count = 0
+    if pets is not None:
+        try:
+            pet_count = len(snapshot_pets_strict(snapshot))
+        except ValueError as exc:
+            errors.append(f"pets 记录非法：{exc}")
+            pet_count = None
     out: dict[str, Any] = {
-        "ok": snapshot.get("ok"), "errors": errors,
+        "ok": snapshot.get("ok") and not errors, "errors": errors,
         "packCount": snapshot.get("packCount"), "capacity": snapshot.get("capacity"),
-        "petCount": len(pets) if isinstance(pets, list) else 0,
+        "petCount": pet_count,
         "currencies": currencies,
     }
     if include_raw:
@@ -1535,11 +1598,27 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 elif (row.get("targetExchangeType") or row.get("exchangeType")) == "PetGain":
                     guard_step(args.task, f"确定：{row.get('name')}{target_suffix}兑换完成")
                     verify_snap = client.eval(build_read_js(args.wait_ms))
+                    if not isinstance(verify_snap, dict):
+                        item_out["verifySnapshot"] = {
+                            "ok": False, "errors": [f"回读回包不是对象：{type(verify_snap).__name__}"],
+                            "targetOwned": False,
+                        }
+                        item_out["errors"].append("回读快照不是对象")
+                        raise _ItemStop()
+                    snap_errors = verify_snap.get("errors")
+                    snap_errors_list = list(snap_errors) if isinstance(snap_errors, list) else []
+                    if not verify_snap.get("ok") or snap_errors_list:
+                        msg = "；".join(str(x) for x in snap_errors_list) or "回读快照 ok=false"
+                        item_out["verifySnapshot"] = {
+                            "ok": False, "errors": snap_errors_list or [msg], "targetOwned": False,
+                        }
+                        item_out["errors"].append(f"回读快照失败：{msg}")
+                        raise _ItemStop()
                     try:
                         verify_pets = snapshot_pets_strict(verify_snap)
                     except ValueError as exc:
                         item_out["verifySnapshot"] = {
-                            "ok": False if not isinstance(verify_snap, dict) else verify_snap.get("ok"),
+                            "ok": verify_snap.get("ok"),
                             "errors": [f"回读快照精灵记录非法：{exc}"],
                             "targetOwned": False,
                         }
@@ -1550,7 +1629,7 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                     )
                     item_out["verifySnapshot"] = {
                         "ok": verify_snap.get("ok"),
-                        "errors": verify_snap.get("errors") if isinstance(verify_snap.get("errors"), list) else [],
+                        "errors": snap_errors_list,
                         "targetOwned": target_owned,
                     }
                     if target_owned:
@@ -1561,12 +1640,29 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 else:
                     guard_step(args.task, f"确定：{row.get('name')}{target_suffix}兑换完成")
                     verify_snap = client.eval(build_read_js(args.wait_ms))
-                    raw_after = verify_snap.get("exchangeRaw") or {}
+                    if not isinstance(verify_snap, dict):
+                        item_out["errors"].append(f"回读回包不是对象：{type(verify_snap).__name__}")
+                        raise _ItemStop()
+                    snap_errors = verify_snap.get("errors")
+                    snap_errors_list = list(snap_errors) if isinstance(snap_errors, list) else []
+                    if not verify_snap.get("ok") or snap_errors_list:
+                        msg = "；".join(str(x) for x in snap_errors_list) or "回读快照 ok=false"
+                        item_out["verifySnapshot"] = {
+                            "ok": False, "errors": snap_errors_list or [msg],
+                        }
+                        item_out["errors"].append(f"回读快照失败：{msg}")
+                        raise _ItemStop()
+                    raw_after = verify_snap.get("exchangeRaw")
+                    if raw_after is None:
+                        raw_after = {}
+                    if not isinstance(raw_after, dict):
+                        item_out["errors"].append("回读兑换数据不是对象")
+                        raise _ItemStop()
                     st_after = item_state(raw_after, int(row["index"]))
                     before_tl = int((row.get("shopState") or {}).get("tl") or 0)
                     target_tl = before_tl + int(row.get("qty") or 1)
                     item_out["verifySnapshot"] = {
-                        "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
+                        "ok": verify_snap.get("ok"), "errors": snap_errors_list,
                         "shopStateAfter": st_after, "targetTl": target_tl,
                     }
                     if st_after["tl"] >= target_tl:

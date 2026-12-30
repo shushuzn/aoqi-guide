@@ -134,12 +134,25 @@ __WRITE_RESP_CLASSIFIER__
       action();
     } catch (e) { if (done) return; done = true; try { pd.removeEventListener(evt, onEvt); } catch (e2) {} clearTimeout(t); resolve({ok: false, error: (e && e.message) || String(e)}); }
   });
-  const listPack = () => (pd.getMyPets(PK_PET, false) || []).map((p) => slim(p, 'pack')).filter((p) => p.id && p.raceId);
+  const mapPetsChecked = (list, bag, label) => {
+    const rows = [];
+    if (!Array.isArray(list)) { out.errors.push(label + ' 返回不是数组'); return rows; }
+    list.forEach((p, idx) => {
+      const rec = slim(p, bag);
+      if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
+        out.errors.push(label + '[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
+        return;
+      }
+      rows.push(rec);
+    });
+    return rows;
+  };
+  const listPack = () => mapPetsChecked(pd.getMyPets(PK_PET, false), 'pack', 'pack');
   const listWarehouse = () => new Promise((resolve) => {
     let done = false;
     const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
     const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), waitMs);
-    try { ws.viewAllPetInWarehouse((list) => finish({list: (list || []).map((p) => slim(p, 'vip')).filter((p) => p.id && p.raceId)})); }
+    try { ws.viewAllPetInWarehouse((list) => finish({list: mapPetsChecked(list, 'vip', 'warehouse')})); }
     catch (e) { finish({__error: (e && e.message) || String(e)}); }
   });
   const ri0 = Number(cfg.ri), pi0 = Number(cfg.pi), evi0 = Number(cfg.evi);
@@ -488,7 +501,7 @@ def refresh_owned_after_apply(preclaim: Any, after: Any, out_path: str | None = 
     """把 1022_1 写后回读到的背包/仓库快照写回拥有缓存，避免缓存停留在进化前。"""
     if not isinstance(after, dict):
         return {"ok": False, "error": "缺少写后背包/仓库快照，未刷新拥有缓存"}
-    snapshot = {"pack": after.get("pack") or [], "warehouse": after.get("warehouse") or []}
+    snapshot = {"pack": after.get("pack"), "warehouse": after.get("warehouse")}
     try:
         pets = preclaim.snapshot_pets(snapshot)
         if not pets:
@@ -642,9 +655,18 @@ def main(argv: list[str] | None = None) -> int:
                 }
                 after = (ar or {}).get("after") if isinstance(ar, dict) else None
                 after_pets = []
+                after_parse_error = None
                 if isinstance(after, dict):
-                    after_pets = preclaim.snapshot_pets({"pack": after.get("pack") or [], "warehouse": after.get("warehouse") or []})
+                    try:
+                        after_pets = preclaim.snapshot_pets(
+                            {"pack": after.get("pack"), "warehouse": after.get("warehouse")})
+                    except Exception as exc:  # noqa: BLE001
+                        after_parse_error = str(exc)
+                        if isinstance(result["writeResponse"].get("errors"), list):
+                            result["writeResponse"]["errors"].append(f"写后回读快照记录非法：{exc}")
                 result["after"] = {"pets": after_pets}
+                if after_parse_error:
+                    result["after"]["error"] = after_parse_error
                 result["stateAfter"] = evaluate_evolve_state(entry, after_pets, args.ri, plan["pi"])
                 resp = result["writeResponse"].get("response") if isinstance(result["writeResponse"], dict) else None
                 resp_class = WRITE_UTILS.classify_write_resp(resp, require_r=True)

@@ -499,6 +499,28 @@ def test_config_strict_validation():
     print("  ok  月福利商店与经验果配置畸形结构严格拒绝")
 
 
+def test_malformed_snapshot_blocks_plan_and_js_strict():
+    mod = load_mod()
+    items = mod.load_shop_config()
+    for key, value, needle in (("pack", [{"id": "bad", "raceId": 0}], "快照 pack[0].id"),
+                               ("warehouse", [{"id": 1, "raceId": "bad"}], "快照 warehouse[0].raceId"),
+                               ("pack", "bad", "快照 pack必须是列表")):
+        snap = fake_snapshot()
+        snap[key] = value
+        plan = mod.build_plan(items, mod.parse_picks(["2:pet=6491"]), snap)
+        assert plan["canApply"] is False and plan["rows"] == []
+        assert any(needle in e for e in plan["errors"]), (needle, plan["errors"])
+    read_js = mod.build_read_js(8000)
+    assert "pack[' + idx + '] 精灵记录非法" in read_js
+    assert ".filter((p) => p.id && p.raceId)" not in read_js
+    assert "warehouse 返回不是数组" in read_js
+    ok_plan = mod.build_plan(items, mod.parse_picks(["15:qty=1"]), fake_snapshot())
+    assert ok_plan["canApply"] is True
+    write_js = mod.build_buy_js(ok_plan["rows"][0], items)
+    assert "精灵记录非法" in write_js and "返回不是数组" in write_js
+    print("  ok  月福利畸形快照阻断计划与 JS 严格读取")
+
+
 def main():
     test_config_and_option_indices()
     test_parse_picks()
@@ -506,6 +528,7 @@ def main():
     test_plan_block_rules()
     test_experience_fruit_stock_warning()
     test_config_strict_validation()
+    test_malformed_snapshot_blocks_plan_and_js_strict()
     test_build_js_and_payload_rules()
     test_shop_overview_and_option_resolve()
     test_choice_pet_owned_blocks_duplicate()

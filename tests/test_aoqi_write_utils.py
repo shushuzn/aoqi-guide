@@ -196,6 +196,14 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
                 problems.append(f"{path}: 不确定写告警未收口到公共助手")
             if "finalize_write_result" not in src and "ambiguousPendingWrite" not in src:
                 problems.append(f"{path}: 不确定写结果缺少 ambiguousPendingWrite 两态字段")
+        for m in re.finditer(r'if\s*\([^)\n]*(?:\.id\s*&&[^)\n]*\.raceId|\.raceId\s*&&[^)\n]*\.id)\s*\)', src):
+            problems.append(f"{path}: 存在静默跳过缺 id/raceId 精灵的条件：{m.group(0)}")
+        for m in re.finditer(r'\.filter\s*\(\s*\(?[A-Za-z_$][\w$]*\)?\s*=>\s*[A-Za-z_$][\w$]*\.id\s*&&\s*[A-Za-z_$][\w$]*\.raceId\s*\)', src):
+            problems.append(f"{path}: 存在 .filter 静默过滤缺 id/raceId 精灵：{m.group(0)}")
+        for m in re.finditer(r'viewAllPetInWarehouse[^\n]*list\s*\|\|\s*\[\]', src):
+            problems.append(f"{path}: 仓库回调将非数组降级为空数组：{m.group(0)}")
+        for m in re.finditer(r'\((?:wh|whres)\.list\s*\|\|\s*\[\]\)', src):
+            problems.append(f"{path}: 仓库列表读取静默降级为空数组：{m.group(0)}")
     assert not problems, problems
     print("  ok  静态护栏：全部脚本 JSON 均走原子写，JS 分类器统一占位符注入，次级写路径逐参数校验与不确定写统一收口")
 
@@ -411,6 +419,62 @@ def test_strict_json_list_and_merge_helpers():
     print("  ok  共享严格 JSON 读取、整数列表解析、精灵记录校验与局部重扫合并")
 
 
+def test_strict_snapshot_and_flag_helpers():
+    mod = load_mod()
+    assert mod.parse_strict_int("12", label="n") == 12
+    assert mod.parse_strict_int(None, label="n", allow_none=True) is None
+    for raw, needle in ((True, "必须是整数"), (1.5, "必须是整数"), ("x", "必须是整数"),
+                        (-1, "必须为非负整数"), (0, "必须为正整数")):
+        try:
+            mod.parse_strict_int(raw, label="n", positive=raw == 0)
+            raise AssertionError(f"非法整数应报错：{raw!r}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+    assert mod.require_optional_bool_flag(None, label="b") is False
+    assert mod.require_optional_bool_flag(1, label="b") is True
+    assert mod.require_optional_bool_flag(False, label="b") is False
+    for raw in ("yes", 2, [], True and 3):
+        try:
+            mod.require_optional_bool_flag(raw, label="b")
+            raise AssertionError(f"非法布尔标志应报错：{raw!r}")
+        except ValueError as exc:
+            assert "必须是布尔值或 0/1" in str(exc)
+    try:
+        mod.require_dict_value([], label="配置")
+        raise AssertionError("非对象应报错")
+    except ValueError as exc:
+        assert "配置必须是对象" in str(exc)
+    assert mod.require_dict_value(None, label="配置", allow_none=True) is None
+    rows = mod.require_pet_snapshot_list(
+        [{"id": "7", "raceId": 9, "name": "x", "level": None, "extra": 1}], label="pets")
+    assert rows == [{"id": 7, "raceId": 9, "name": "x", "level": 0, "extra": 1}]
+    for raw, needle in (([{"id": 0, "raceId": 9}], "pets[0].id"),
+                        ([{"id": 1, "raceId": "bad"}], "pets[0].raceId"),
+                        ([{"id": 1, "raceId": 2, "name": 3}], "pets[0].name"),
+                        ([{"id": 1, "raceId": 2, "bag": 3}], "pets[0].bag")):
+        try:
+            mod.require_pet_snapshot_list(raw, label="pets", require_bag="vip")
+            raise AssertionError(f"畸形精灵快照应报错：{raw!r}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+    pets = mod.strict_snapshot_pets({
+        "pack": [{"id": 1, "raceId": 10, "name": "a", "level": 1, "bag": "pack"}],
+        "warehouse": [{"id": 2, "raceId": 20, "name": "b", "level": 2, "bag": "warehouse"}],
+    })
+    assert [p["bag"] for p in pets] == ["pack", "vip"]
+    try:
+        mod.strict_snapshot_pets({"pets": ["bad"]})
+        raise AssertionError("畸形快照应报错")
+    except ValueError as exc:
+        assert "快照 pets[0] 必须是对象" in str(exc)
+    try:
+        mod.strict_snapshot_pets({"pack": "bad"})
+        raise AssertionError("非数组快照应报错")
+    except ValueError as exc:
+        assert "快照 pack 必须是数组" in str(exc)
+    print("  ok  共享严格整数/布尔/快照精灵校验助手")
+
+
 def main():
     test_atomic_write_text_and_json()
     test_classify_write_resp_python_and_js_parity()
@@ -422,6 +486,7 @@ def main():
     test_assert_outside_repo()
     test_parse_eras_and_require_object_list()
     test_strict_json_list_and_merge_helpers()
+    test_strict_snapshot_and_flag_helpers()
     print("全部通过 ✓")
 
 

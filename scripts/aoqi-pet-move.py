@@ -85,12 +85,25 @@ MOVE_JS_TEMPLATE = r"""(async () => {
     level: Number((p && p.level) || 0),
     bag: bag,
   });
-  const listPack = () => (pd.getMyPets(PK_PET, false) || []).map((p) => slim(p, 'pack')).filter((p) => p.id && p.raceId);
+  const mapPetsChecked = (list, bag, label) => {
+    const rows = [];
+    if (!Array.isArray(list)) { out.errors.push(label + ' 返回不是数组'); return rows; }
+    list.forEach((p, idx) => {
+      const rec = slim(p, bag);
+      if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
+        out.errors.push(label + '[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
+        return;
+      }
+      rows.push(rec);
+    });
+    return rows;
+  };
+  const listPack = () => mapPetsChecked(pd.getMyPets(PK_PET, false), 'pack', 'pack');
   const listWarehouse = () => new Promise((resolve) => {
     let done = false;
     const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
     const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), waitMs);
-    try { ws.viewAllPetInWarehouse((list) => finish({list: (list || []).map((p) => slim(p, 'vip')).filter((p) => p.id && p.raceId)})); }
+    try { ws.viewAllPetInWarehouse((list) => finish({list: mapPetsChecked(list, 'vip', 'warehouse')})); }
     catch (e) { finish({__error: (e && e.message) || String(e)}); }
   });
   const waitSeq = (action) => new Promise((resolve) => {
@@ -107,6 +120,7 @@ MOVE_JS_TEMPLATE = r"""(async () => {
   const pi = Number(cfg.pi);
   const dir = cfg.dir === 'storage' ? 'storage' : 'pack';
   const packBefore = listPack();
+  if (out.errors.length) { out.errors.push('写前背包读取异常，未发送精灵转移请求'); return out; }
   const capacity = Number(pd.getPackCapacity());
   out.packCount = packBefore.length;
   out.capacity = Number.isFinite(capacity) ? capacity : null;
@@ -151,14 +165,42 @@ def build_move_js(pet_id: int, wait_ms: int = 10000, direction: str = "pack") ->
     return MOVE_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
+def _verify_pets(value: Any, label: str) -> list[dict[str, Any]]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"{label} 必须是数组")
+    rows: list[dict[str, Any]] = []
+    for idx, rec in enumerate(value):
+        if not isinstance(rec, dict):
+            raise ValueError(f"{label}[{idx}] 必须是对象")
+        pet_id = WRITE_UTILS.parse_strict_int(
+            rec.get("id"), label=f"{label}[{idx}].id", positive=True)
+        if rec.get("raceId") is not None:
+            WRITE_UTILS.parse_strict_int(
+                rec.get("raceId"), label=f"{label}[{idx}].raceId", positive=True)
+        if rec.get("level") is not None:
+            WRITE_UTILS.parse_strict_int(
+                rec.get("level"), label=f"{label}[{idx}].level", positive=False)
+        item = dict(rec)
+        item["id"] = pet_id
+        rows.append(item)
+    return rows
+
+
 def verify_after(plan: dict[str, Any], ar: dict[str, Any]) -> tuple[bool, list[str]]:
     errors: list[str] = []
     after = ar.get("after") if isinstance(ar, dict) else None
-    pack = [p for p in ((after or {}).get("pack") or []) if isinstance(p, dict)]
-    wh = [p for p in ((after or {}).get("warehouse") or []) if isinstance(p, dict)]
+    if not isinstance(after, dict):
+        return False, ["写后回读快照缺失或不是对象"]
+    try:
+        pack = _verify_pets(after.get("pack"), "回读 pack")
+        wh = _verify_pets(after.get("warehouse"), "回读 warehouse")
+    except ValueError as exc:
+        return False, [f"写后回读快照记录非法：{exc}"]
     pi = int(plan.get("petId") or 0)
-    in_pack = any(int(p.get("id") or 0) == pi for p in pack)
-    in_wh = any(int(p.get("id") or 0) == pi for p in wh)
+    in_pack = any(p["id"] == pi for p in pack)
+    in_wh = any(p["id"] == pi for p in wh)
     if plan.get("direction") == "storage":
         if not in_wh:
             errors.append(f"回读仓库未找到实例 {pi}（背包中存在={in_pack}）")
@@ -206,7 +248,9 @@ def apply_move_result(result: dict[str, Any], ar: dict[str, Any]) -> dict[str, A
     result["applied"] = True
     ok, errs = verify_after(result.get("plan") or {}, ar if isinstance(ar, dict) else {})
     result["verify"] = {"verified": ok, "errors": errs}
-    raw_errors = (ar or {}).get("errors") if isinstance(ar, dict) else ["empty result"]
+    raw_errors = ar.get("errors") if isinstance(ar, dict) else ["empty result"]
+    if not isinstance(raw_errors, list):
+        raw_errors = [f"写后回读 errors 非法：{raw_errors!r}"]
     read_errors = [str(e) for e in (raw_errors or [])
                    if not (str(e).startswith("取回背包失败:") or str(e).startswith("放回仓库失败:"))]
 
@@ -355,7 +399,8 @@ def main(argv: list[str] | None = None) -> int:
                 }
                 after = (ar or {}).get("after") if isinstance(ar, dict) else None
                 if isinstance(after, dict):
-                    after_pets = preclaim.snapshot_pets({"pack": after.get("pack") or [], "warehouse": after.get("warehouse") or []})
+                    after_pets = preclaim.snapshot_pets(
+                        {"pack": after.get("pack"), "warehouse": after.get("warehouse")})
                     result["after"] = {"pet": next((p for p in after_pets if int(p.get("id") or 0) == args.pet_id), None)}
                 else:
                     result["after"] = None

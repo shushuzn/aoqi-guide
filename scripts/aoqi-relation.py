@@ -148,14 +148,22 @@ def build_state_js(team_id: int | None = None, timeout_ms: int = 10000,
     const rs = SC.getService('RelationService');
     let pets = [];
     try {{
-      pets = (pd.getMyPets(0, false) || []).map((p) => {{
+      const rawPets = pd.getMyPets(0, false);
+      if (!Array.isArray(rawPets)) throw new Error('getMyPets 返回不是数组');
+      pets = rawPets.map((p, idx) => {{
+        if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('pack[' + idx + '] 不是对象');
+        const id = Number(p.id), raceId = Number(p.raceId);
+        const level = Number(p.level);
+        if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(raceId) || raceId <= 0 || !Number.isFinite(level) || level < 0) {{
+          throw new Error('pack[' + idx + '] 精灵记录非法：id=' + id + ' raceId=' + raceId + ' level=' + p.level);
+        }}
         let power = 0;
         try {{ power = Number(p.battlePower) || 0; }} catch (e) {{ power = 0; }}
         return {{
-          id: Number(p.id), raceId: Number(p.raceId), name: String(p.name || ''),
-          level: Number(p.level) || 0, power,
+          id: id, raceId: raceId, name: String(p.name || ''),
+          level: level, power,
         }};
-      }}).filter((p) => p.id && p.raceId);
+      }});
     }} catch (e) {{
       return {{ ok: false, stage: 'pack', error: '读取背包精灵失败: ' + String(e && e.message || e) }};
     }}

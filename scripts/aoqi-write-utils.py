@@ -39,6 +39,129 @@ def require_object_list(value: Any, *, label: str, source: str = "") -> list[dic
     return value
 
 
+def require_dict_value(value: Any, *, label: str, source: str = "",
+                       allow_none: bool = False) -> dict[str, Any] | None:
+    """严格校验对象字段；allow_none 时 None 返回 None，其他非对象直接带来源报错。"""
+    suffix = f"：{source}" if source else ""
+    if value is None and allow_none:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError(f"{label}必须是对象{suffix}")
+    return value
+
+
+def parse_strict_int(value: Any, *, label: str, source: str = "", positive: bool = False,
+                     allow_none: bool = False) -> int | None:
+    """严格解析整数：拒绝 bool/浮点/非数字字符串；allow_none 时 None 原样返回。"""
+    suffix = f"：{source}" if source else ""
+    if value is None:
+        if allow_none:
+            return None
+        raise ValueError(f"{label}缺失或类型非法：{value!r}{suffix}")
+    if isinstance(value, bool):
+        raise ValueError(f"{label}必须是整数：{value!r}{suffix}")
+    if isinstance(value, int):
+        num = value
+    elif isinstance(value, str) and re.fullmatch(r"[+-]?\d+", value.strip()):
+        num = int(value.strip())
+    else:
+        raise ValueError(f"{label}必须是整数：{value!r}{suffix}")
+    if positive and num <= 0:
+        raise ValueError(f"{label}必须为正整数：{value!r}{suffix}")
+    if not positive and num < 0:
+        raise ValueError(f"{label}必须为非负整数：{value!r}{suffix}")
+    return num
+
+
+def require_optional_bool_flag(value: Any, *, label: str, source: str = "") -> bool:
+    """严格解析可选布尔标志：None 视为 False，只接受 bool 或 0/1。"""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    suffix = f"：{source}" if source else ""
+    raise ValueError(f"{label}必须是布尔值或 0/1：{value!r}{suffix}")
+
+
+def require_pet_snapshot_list(value: Any, *, label: str, source: str = "",
+                              require_bag: str | None = None) -> list[dict[str, Any]]:
+    """严格校验并规范化精灵快照列表：保留扩展字段，id/raceId 必须为正整数，level 非负。"""
+    rows = require_object_list(value, label=label, source=source)
+    suffix = f"：{source}" if source else ""
+    out: list[dict[str, Any]] = []
+    for index, rec in enumerate(rows):
+        where = f"{label}[{index}]"
+        pet_id = parse_strict_int(rec.get("id"), label=f"{where}.id", source=source or label, positive=True)
+        race_id = parse_strict_int(rec.get("raceId"), label=f"{where}.raceId", source=source or label, positive=True)
+        level_raw = rec.get("level")
+        level = 0 if level_raw is None else parse_strict_int(
+            level_raw, label=f"{where}.level", source=source or label, positive=False)
+        name = rec.get("name")
+        if name is not None and not isinstance(name, str):
+            raise ValueError(f"{where}.name 必须是字符串{suffix}")
+        item = dict(rec)
+        item["id"] = pet_id
+        item["raceId"] = race_id
+        item["level"] = level
+        if name is not None:
+            item["name"] = name
+        if require_bag is not None:
+            bag = rec.get("bag")
+            if bag is not None and not isinstance(bag, str):
+                raise ValueError(f"{where}.bag 必须是字符串{suffix}")
+            if bag is None:
+                item["bag"] = require_bag
+        out.append(item)
+    return out
+
+
+def strict_snapshot_pets(snapshot: Any, *, label: str = "拥有精灵快照") -> list[dict[str, Any]]:
+    """严格提取快照中的 pets/pack/warehouse 精灵并规范化 id/raceId/level/bag。"""
+    if not isinstance(snapshot, dict):
+        raise ValueError(f"{label}不是对象：{type(snapshot).__name__}")
+    rows: list[tuple[dict[str, Any], str | None, str]] = []
+    for key, bag in (("pets", None), ("pack", "pack"), ("warehouse", "warehouse")):
+        raw = snapshot.get(key)
+        if raw is None:
+            continue
+        if not isinstance(raw, list):
+            raise ValueError(f"快照 {key} 必须是数组")
+        for idx, p in enumerate(raw):
+            if not isinstance(p, dict):
+                raise ValueError(f"快照 {key}[{idx}] 必须是对象")
+            rows.append((p, bag, f"{key}[{idx}]"))
+    seen: set[tuple[int, str]] = set()
+    pets: list[dict[str, Any]] = []
+    for p, bag, where in rows:
+        race_id = parse_strict_int(p.get("raceId"), label=f"{where}.raceId", positive=True)
+        pet_id = parse_strict_int(p.get("id"), label=f"{where}.id", positive=True)
+        level_raw = p.get("level")
+        level = 0 if level_raw is None else parse_strict_int(level_raw, label=f"{where}.level", positive=False)
+        key = (pet_id, bag or str(p.get("bag") or ""))
+        raw_bag = str(p.get("bag") or bag or "")
+        if raw_bag == "warehouse":
+            raw_bag = "vip"
+        if key in seen:
+            continue
+        seen.add(key)
+        rec = {
+            "raceId": race_id,
+            "id": pet_id,
+            "name": str(p.get("name") or ""),
+            "level": level,
+            "bag": raw_bag,
+        }
+        power = p.get("power")
+        if power is not None:
+            if isinstance(power, (bool, str)) or not isinstance(power, (int, float)):
+                raise ValueError(f"{where}.power 必须是数字：{power!r}")
+            rec["power"] = power
+        pets.append(rec)
+    return pets
+
+
 def load_json_file(path: str, *, label: str = "JSON 文件") -> Any:
     """读取 JSON 文件；打开、解析失败统一带标签与路径报错，不返回空值兜底。"""
     target = os.path.abspath(path)

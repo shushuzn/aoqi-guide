@@ -99,7 +99,8 @@ READ_JS_TEMPLATE = r"""
   });
   const pushPets = (list, bag, label) => {
     const rows = [];
-    (list || []).forEach((p, idx) => {
+    if (!Array.isArray(list)) { out.errors.push(label + ' 返回不是数组'); return rows; }
+    list.forEach((p, idx) => {
       const rec = slim(p, bag);
       if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
         out.errors.push(label + '[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
@@ -115,7 +116,8 @@ READ_JS_TEMPLATE = r"""
   }
   try { out.capacity = Number(pd.getPackCapacity()) || 0; } catch (e) { out.errors.push('capacity: ' + ((e && e.message) || String(e))); }
   try {
-    const pack = pd.getMyPets(PK_PET, false) || [];
+    const pack = pd.getMyPets(PK_PET, false);
+    if (!Array.isArray(pack)) throw new Error('getMyPets 返回不是数组');
     out.packCount = pack.length;
     for (const rec of pushPets(pack, 'pack', 'pack')) out.pets.push(rec);
   } catch (e) { out.errors.push('pack: ' + ((e && e.message) || String(e))); }
@@ -125,11 +127,11 @@ READ_JS_TEMPLATE = r"""
       const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
       const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
       try {
-        ws.viewAllPetInWarehouse((list) => finish({list: list || []}));
+        ws.viewAllPetInWarehouse((list) => finish({list: list}));
       } catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
     if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
-    for (const rec of pushPets(wh.list, 'warehouse', 'warehouse')) out.pets.push(rec);
+    if (!wh.__error) for (const rec of pushPets(wh.list, 'warehouse', 'warehouse')) out.pets.push(rec);
   } catch (e) { out.errors.push('warehouse svc: ' + ((e && e.message) || String(e))); }
   if (cfg.probes && cfg.probes.length) {
     for (const req of cfg.probes) {
@@ -168,7 +170,8 @@ APPLY_JS_TEMPLATE = r"""
   });
   const mapPets = (list, bag, label) => {
     const rows = [];
-    (list || []).forEach((p, idx) => {
+    if (!Array.isArray(list)) throw new Error(label + ' 返回不是数组');
+    list.forEach((p, idx) => {
       const rec = slim(p, bag);
       if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
         throw new Error(label + '[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);

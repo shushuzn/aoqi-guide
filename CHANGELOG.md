@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 写入口严格解析收口：`scripts/aoqi-write-utils.py` 新增共享严格整数/布尔/精灵快照校验助手；月福利、联盟商店、回归兑换、拥有刷新、领取执行、宠物获取/进化/移动/整理、活动预览与羁绊脚本统一拒绝畸形快照与 JS 精灵记录，移除写前/写后静默过滤和空数组降级，畸形记录带下标报错并阻断写入；`tests/test_aoqi_write_utils.py` 静态护栏新增静默过滤与仓库空数组降级扫描，补齐各脚本负向测试。
 - 写路径快照校验收口（六批）：`scripts/aoqi-claim-apply.py`、`aoqi-preclaim-refresh.py`、`aoqi-reback-exchange-apply.py` 严格校验实时快照的 `pets/pack/warehouse` 数组、对象条目与 `id/raceId/level/power/capacity/packCount`，畸形记录阻断领取/兑换计划、拒绝覆盖拥有缓存、写后回读判未验证（读取 JS 遇到畸形精灵记录返回带下标错误，不再过滤）；回归兑换 `cn` 货币串与 `pv/pl/tl` 商店状态、签到 `bagPets` 与每日读取 JS 的 PetDataService 失败、求解/确认候选池、月福利/联盟商店/经验果配置与活动经验果奖励名称读取全部改为严格报错，不再静默跳过或回退空值；补充负向测试。
 - 契约与缓存边界收口（五批）：`sim/owned_contracts.py` 严格校验拥有记录与契约归属、拒绝无法解析的契约配对；`aoqi-pet-acquire-utils.py` 拒绝畸形精灵记录；`aoqi-activity.py` 年费候选池拒绝缺失/非法 `evoType`；`aoqi-preclaim-refresh.py` 旧候选池损坏不覆盖；`aoqi-refresh.py` 养成档案 panels/meta 校验通过前不落盘；补充负向测试。
 - 输入校验收口（四批）：回归兑换/图鉴/回退校准/进化配置/契约状态/全民挑战与 scan 的配置、面板、模型与缓存读取统一严格化，拒绝损坏 JSON、畸形条目与缺失字段；全民挑战 loop 按真实拥有清单统计契约配对，源兽/星神帕累托状态损坏返回退出码 2；补充负向测试。

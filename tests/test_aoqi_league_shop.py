@@ -501,10 +501,29 @@ def test_config_strict_validation():
     print("  ok  联盟商店配置畸形结构严格拒绝")
 
 
+def test_malformed_snapshot_blocks_plan_and_js_strict():
+    mod = load_mod()
+    items = mod.load_shop_config()
+    for key, value, needle in (("pack", [{"id": "bad", "raceId": 0}], "快照 pack[0].id"),
+                               ("pack", [{"id": 1, "raceId": "bad"}], "快照 pack[0].raceId"),
+                               ("warehouse", "bad", "快照 warehouse必须是列表")):
+        snap = fake_snapshot()
+        snap[key] = value
+        plan = mod.build_plan(items, ["2:petId=218"], snap)
+        assert plan["canApply"] is False and plan["rows"] == []
+        assert any(needle in e for e in plan["errors"]), (needle, plan["errors"])
+    read_js = mod.build_read_js(8000)
+    assert "pack[' + idx + '] 精灵记录非法" in read_js
+    assert ".filter((p) => p.id && p.raceId)" not in read_js
+    assert "warehouse 返回不是数组" in read_js
+    print("  ok  联盟商店畸形快照阻断计划与 JS 严格读取")
+
+
 def main():
     test_config()
     test_parse_picks()
     test_config_strict_validation()
+    test_malformed_snapshot_blocks_plan_and_js_strict()
     test_plan_source_and_yuanhun()
     test_plan_block_rules()
     test_build_js_and_payload_rules()

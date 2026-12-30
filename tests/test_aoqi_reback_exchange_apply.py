@@ -418,7 +418,7 @@ class PlanTests(unittest.TestCase):
         ex = self.mod.build_exchange_js(META[165], 8000, 1050)
         self.assertIn('"index":165', ex)
         self.assertIn("1008_20260313_es_1", ex)
-        self.assertIn("pv.pg || pv.po", ex)
+        self.assertIn("strictFlag(pv.pg", ex)
         ev = self.mod.build_evolve_js(101, 5493, 6623, 712, 8000, 1050)
         self.assertIn('"predRace":5493', ev)
         self.assertIn('"evi":712', ev)
@@ -641,6 +641,14 @@ class PlanTests(unittest.TestCase):
         read_js = self.mod.build_read_js(8000)
         self.assertIn("精灵记录非法", read_js)
         self.assertNotIn("if (rec.id && rec.raceId) out.pets.push(rec)", read_js)
+        self.assertIn("warehouse 返回不是数组", read_js)
+        summary = self.mod.snapshot_summary({"ok": True, "pets": ["bad"], "errors": []})
+        self.assertFalse(summary["ok"])
+        self.assertIn("pets 记录非法", summary["errors"][0])
+        ex_js = self.mod.build_exchange_js(META[165], 8000, 1050)
+        self.assertIn("warehouse 返回不是数组", ex_js)
+        self.assertIn("pack 返回不是数组", ex_js)
+        self.assertIn("strictFlag(pv.pg", ex_js)
 
     def test_out_must_be_outside_repo(self):
         out = os.path.join(ROOT, "should-not-write.json")

@@ -368,9 +368,23 @@ MOVE_JS_TEMPLATE = r"""
   if (!Number.isFinite(predId) || predId <= 0) { out.errors.push('前置实例 id 无效：' + cfg.predPetId); return out; }
   const slim = (p) => ({id: Number((p && (p.id || p._nPetId)) || 0), raceId: Number((p && (p.raceId) || 0)),
     name: String((p && (p.name || p._sName)) || ''), level: Number((p && (p.level) || 0))});
-  const listPack = () => (pd.getMyPets(PK_PET, false) || []).map(slim).filter((p) => p.id && p.raceId);
+  const listPack = () => {
+    const raw = pd.getMyPets(PK_PET, false);
+    if (!Array.isArray(raw)) { out.errors.push('pack 返回不是数组'); return []; }
+    const rows = [];
+    raw.forEach((p, idx) => {
+      const rec = slim(p);
+      if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
+        out.errors.push('pack[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
+        return;
+      }
+      rows.push(rec);
+    });
+    return rows;
+  };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let pack = listPack();
+  if (out.errors.length) return out;
   let hit = pack.find((p) => p.id === predId);
   if (hit && predRace > 0 && hit.raceId !== predRace) {
     out.errors.push('背包实例 id=' + predId + ' 的 raceId=' + hit.raceId + ' 与预期前置 raceId=' + predRace + ' 不一致');
@@ -398,6 +412,7 @@ MOVE_JS_TEMPLATE = r"""
   if (!res.ok) out.errors.push('前置取回背包失败：' + (res.error || 'unknown'));
   if (cfg.throttleMs > 0) await sleep(cfg.throttleMs);
   pack = listPack();
+  if (out.errors.length) { out.errors.push('取回后背包读取异常，无法确认前置位置'); return out; }
   hit = pack.find((p) => p.id === predId);
   out.predFound = !!hit;
   out.predInPack = !!hit && (predRace <= 0 || hit.raceId === predRace);
@@ -472,16 +487,37 @@ __WRITE_RESP_CLASSIFIER__
   }
   async function listAll() {
     const res = [];
-    for (const p of (pd.getMyPets(PK_PET, false) || [])) { const r = slim(p, 'pack'); if (r.id && r.raceId) res.push(r); }
+    const rawPack = pd.getMyPets(PK_PET, false);
+    if (!Array.isArray(rawPack)) {
+      out.errors.push('pack 返回不是数组');
+      return res;
+    }
+    rawPack.forEach((p, idx) => {
+      const r = slim(p, 'pack');
+      if (!Number.isInteger(r.id) || r.id <= 0 || !Number.isInteger(r.raceId) || r.raceId <= 0 || !Number.isFinite(r.level) || r.level < 0) {
+        out.errors.push('pack[' + idx + '] 精灵记录非法：id=' + r.id + ' raceId=' + r.raceId + ' level=' + r.level);
+        return;
+      }
+      res.push(r);
+    });
     const wh = await new Promise((resolve) => {
       let done = false;
       const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
       const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
-      try { ws.viewAllPetInWarehouse((list) => finish({list: list || []})); }
+      try { ws.viewAllPetInWarehouse((list) => finish({list: list})); }
       catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
     if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
-    for (const p of (wh.list || [])) { const r = slim(p, 'vip'); if (r.id && r.raceId) res.push(r); }
+    if (wh.__error) return res;
+    if (!Array.isArray(wh.list)) { out.errors.push('warehouse 返回不是数组'); return res; }
+    wh.list.forEach((p, idx) => {
+      const r = slim(p, 'vip');
+      if (!Number.isInteger(r.id) || r.id <= 0 || !Number.isInteger(r.raceId) || r.raceId <= 0 || !Number.isFinite(r.level) || r.level < 0) {
+        out.errors.push('warehouse[' + idx + '] 精灵记录非法：id=' + r.id + ' raceId=' + r.raceId + ' level=' + r.level);
+        return;
+      }
+      res.push(r);
+    });
     return res;
   }
   out.beforePets = await listAll();

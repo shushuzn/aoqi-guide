@@ -2600,26 +2600,35 @@ __WRITE_RESP_CLASSIFIER__
     const rows = [];
     let packCount = 0;
     let vipCount = 0;
-    const add = (p, bag) => {
-      const rid = Number((p && (p.raceId || p._nRaceId)) || 0);
-      if (rid > 0) ids.add(rid);
+    const add = (p, idx, bag) => {
+      if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error(bag + '[' + idx + '] 精灵记录不是对象');
+      const id = Number((p.id || p._nPetId) || 0);
+      const rid = Number((p.raceId || p._nRaceId) || 0);
+      const level = Number((p.level || p._nLevel) || 0);
+      if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(rid) || rid <= 0 || !Number.isFinite(level) || level < 0) {
+        throw new Error(bag + '[' + idx + '] 精灵记录非法：id=' + id + ' raceId=' + rid + ' level=' + level);
+      }
+      ids.add(rid);
       if (bag === 'pack') packCount += 1; else vipCount += 1;
       rows.push({
-        id: Number((p && (p.id || p._nPetId)) || 0), raceId: rid,
-        name: String((p && (p.name || p._sName)) || ''),
-        level: Number((p && (p.level || p._nLevel)) || 0), bag: bag
+        id: id, raceId: rid,
+        name: String((p.name || p._sName) || ''),
+        level: level, bag: bag
       });
     };
-    for (const p of (pd.getMyPets(0, true) || [])) add(p, 'pack');
+    const pack = pd.getMyPets(0, true);
+    if (!Array.isArray(pack)) throw new Error('getMyPets 返回不是数组');
+    pack.forEach((p, idx) => add(p, idx, 'pack'));
     const wh = await new Promise((resolve) => {
       let done = false;
       const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
       const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), waitMs);
-      try { ws.viewAllPetInWarehouse((list) => finish({list: list || []})); }
+      try { ws.viewAllPetInWarehouse((list) => finish({list: list})); }
       catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
     if (wh.__error) throw new Error('读取仓库精灵失败: ' + wh.__error);
-    for (const p of (wh.list || [])) add(p, 'vip');
+    if (!Array.isArray(wh.list)) throw new Error('viewAllPetInWarehouse 返回不是数组');
+    wh.list.forEach((p, idx) => add(p, idx, 'vip'));
     return { ids: ids, packCount: packCount, vipCount: vipCount, pets: rows };
   }
   function qjfkPackSequenceWait(pd, action) {
@@ -3306,15 +3315,29 @@ __WRITE_RESP_CLASSIFIER__
   function ypPreviewPackPets() {
     const pd = ypSafe(() => A.ServiceContainer.getService('PetDataService'));
     if (!pd || typeof pd.getMyPets !== 'function') return {pets: [], error: 'PetDataService 不可用'};
-    const pack = ypSafe(() => pd.getMyPets(0, true) || []);
+    const pack = ypSafe(() => pd.getMyPets(0, true));
     if (!Array.isArray(pack)) return {pets: [], error: '背包精灵读取失败'};
+    for (let i = 0; i < pack.length; i++) {
+      const p = pack[i];
+      if (!p || typeof p !== 'object' || Array.isArray(p)) {
+        return {pets: [], error: 'pack[' + i + '] 精灵记录不是对象'};
+      }
+      const id = ypNum(ypSafe(() => p.id || p._nPetId));
+      const raceId = ypNum(ypSafe(() => p.raceId || p._nRaceId));
+      const name = String(ypSafe(() => p.name || p._sName) || '');
+      const level = ypNum(ypSafe(() => p.level || p._nLevel));
+      if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(raceId) || raceId <= 0 || !name.trim() || !Number.isFinite(level) || level < 0) {
+        return {pets: [], error: 'pack[' + i + '] 精灵记录非法：id=' + id + ' raceId=' + raceId + ' name=' + name + ' level=' + level};
+      }
+    }
     return {pets: pack, error: ''};
   }
   function ypPreviewEligiblePets(g, pack) {
     const out = [];
-    for (const p of (Array.isArray(pack) ? pack : [])) {
-      const snap = ypPreviewPetSnap(p);
-      if (!snap.raceId || !snap.name) continue;
+    if (!Array.isArray(pack)) throw new Error('ypPreview 背包精灵不是数组');
+    for (let idx = 0; idx < pack.length; idx++) {
+      const snap = ypPreviewPetSnap(pack[idx]);
+      if (!snap.raceId || !snap.name) throw new Error('ypPreview pack[' + idx + '] 精灵记录非法');
       if (Array.isArray(g.candidates) && g.candidates.length && g.candidates.indexOf(snap.raceId) < 0) continue;
       if (g.kind === 'Strengthen' && g.comboType === '43') {
         const missing = (snap.badgeSlots || []).filter((s) => s.jobId > 0 && s.maxLevel > 0 && s.jobLevel < s.maxLevel);
@@ -3517,8 +3540,9 @@ __WRITE_RESP_CLASSIFIER__
         act.readOnly = false;
         const errors = [];
         const execs = [];
-        const pd = A.ServiceContainer.getService('PetDataService');
-        const pack0 = pd && typeof pd.getMyPets === 'function' ? (pd.getMyPets(0, true) || []) : [];
+        const packInfo0 = ypPreviewPackPets();
+        if (packInfo0.error) errors.push('写前读取背包失败：' + packInfo0.error);
+        const pack0 = packInfo0.pets;
         const snapCache = {};
         const snapPet = (petId) => {
           if (!snapCache[petId]) {
@@ -3664,7 +3688,9 @@ __WRITE_RESP_CLASSIFIER__
               verifyErrors.push((cfg.ypPreviewCoinNames[t] || ('代币' + t)) + '余额未按预期扣减：' + b0 + ' -> ' + b1 + '，应扣 ' + expSpend[t]);
             }
           }
-          const pack1 = pd && typeof pd.getMyPets === 'function' ? (pd.getMyPets(0, true) || []) : [];
+          const packInfo1 = ypPreviewPackPets();
+          if (packInfo1.error) verifyErrors.push('写后读取背包失败：' + packInfo1.error);
+          const pack1 = packInfo1.pets;
           const snapAfter = {};
           const getAfter = (pid) => {
             if (!(pid in snapAfter)) {
@@ -4227,7 +4253,8 @@ def load_owned_races(path: str | None) -> tuple[set[int] | None, dict]:
             return None, info
         rid = p.get("raceId", p.get("race"))
         if rid is None or rid == "":
-            continue
+            info["error"] = f"拥有精灵缓存 pets 第 {index} 项缺少 raceId：{path}"
+            return None, info
         if isinstance(rid, bool):
             info["error"] = f"拥有精灵缓存 pets 第 {index} 项 raceId 非法：{path}"
             return None, info
@@ -4801,13 +4828,17 @@ def _load_yp_preview_owned_pets(owned_path: str | None) -> list[dict]:
     if not os.path.isfile(path):
         raise SystemExit("强化商品必须明确指定是哪个精灵；缺少拥有缓存 aoqi-owned.json，请先刷新拥有缓存")
     try:
-        data = json.load(open(path, encoding="utf-8"))
-    except Exception as e:
+        data = WRITE_UTILS.load_json_object(path, label="拥有缓存")
+    except ValueError as e:
         raise SystemExit(f"拥有缓存读取失败（{path}）：{e}")
-    pets = data.get("pets") if isinstance(data, dict) else None
+    pets = data.get("pets")
     if not isinstance(pets, list) or not pets:
         raise SystemExit(f"拥有缓存没有可用的精灵列表（{path}），无法确认强化项目标精灵身份")
-    return [p for p in pets if isinstance(p, dict)]
+    try:
+        return WRITE_UTILS.require_pet_snapshot_list(
+            pets, label="拥有缓存 pets", source=path)
+    except ValueError as e:
+        raise SystemExit(f"拥有缓存精灵记录非法（{path}）：{e}")
 
 
 def _resolve_yp_preview_target(pets: list[dict], idx: int, good: dict, pet_id: int,
