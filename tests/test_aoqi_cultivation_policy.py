@@ -107,6 +107,28 @@ def test_strict_validation_rejects_inconsistencies(policy, pareto):
         raise AssertionError("缺少源兽分项参数应报错")
     except ValueError:
         pass
+    good_levelup = {"op": "levelup", "args": ["--type", "max"], "resourceWeight": 0.3, "priorityScore": 1}
+    policy.validate_action(good_levelup)
+    for bad_args in (["--type", "max", "extra"], ["--type", "bogus"], ["--type"], "not-a-list",
+                     ["--type", "max", "--type", "one"]):
+        bad_arg_action = dict(good_levelup, args=bad_args)
+        try:
+            policy.validate_action(bad_arg_action)
+            raise AssertionError(f"畸形 args 应报错：{bad_args!r}")
+        except ValueError:
+            pass
+    try:
+        policy.validate_action({"op": "badge", "args": ["--badge-action", "upgrade"],
+                                "resourceWeight": 1.0, "priorityScore": 1})
+        raise AssertionError("badge 缺少 --slot 应报错")
+    except ValueError:
+        pass
+    try:
+        policy.validate_action({"op": "talent", "args": ["--type", "max"],
+                                "resourceWeight": 0.5, "priorityScore": 1})
+        raise AssertionError("talent 不应接受非空参数")
+    except ValueError:
+        pass
     bad = copy.deepcopy(rec)
     bad["details"]["subsystemGapWeighted"]["sourceStage"] = 9.0
     try:
@@ -197,10 +219,49 @@ def test_cross_script_weighted_contract(policy, pareto, bridge, candidates, auto
             raise AssertionError("桥接脚本应拒绝未知候选文件 schema")
         except ValueError as exc:
             assert "schema" in str(exc)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"foo": []}, fh, ensure_ascii=False)
+        try:
+            candidates.load_bridge_index(path)
+            raise AssertionError("候选脚本应拒绝无法识别的桥接容器结构")
+        except ValueError as exc:
+            assert "容器结构" in str(exc)
     rec = result["allRecords"][0]
     assert auto._block_scores(rec)["source"] == max(
         policy.action_priority_score(a) for a in rec["priorityActions"] if a["op"] == "source")
     print("  ok  帕累托→桥接→候选→自动培养跨脚本排序、权重与严格校验一致")
+
+
+def test_bridge_top_actions_filters_infeasible_before_limit(policy, pareto, bridge):
+    pet = make_pet(gift=(80, 100), unlit=1, stage=(5, 7))
+    pet["powerBreakdown"].update(levelPower=50, stargodPower=100, maxStargodPower=200, maxProficientPower=100)
+    pet["stargod"]["slots"][0].update(quality=6, level=6)
+    pet["stargod"]["maxLevel"] = 8
+    record = pareto.analyze_pet(pet)
+    assert len(record["priorityActions"]) >= 5
+    for action in record["priorityActions"][:3]:
+        action["feasible"] = False
+    policy.validate_record(record)
+    expected = [a["op"] for a in record["priorityActions"] if a.get("feasible") is not False][:3]
+
+    class FakePareto:
+        state_freshness = staticmethod(pareto.state_freshness)
+        validate_record = staticmethod(pareto.validate_record)
+        validate_action = staticmethod(pareto.validate_action)
+        sort_bottlenecks = staticmethod(pareto.sort_bottlenecks)
+
+        @staticmethod
+        def analyze_pet(_pet, catalog=None, balances=None):
+            return copy.deepcopy(record)
+
+    state = {"collectedAt": dt.datetime.now(dt.timezone.utc).isoformat(), "pets": [pet]}
+    plan = bridge.build_plan(
+        state=state, stage={"id": "s-top3", "title": "top3"}, stage_id="s-top3",
+        goal_pet_ids=[1], sid_index_path="/nonexistent-index.json", pareto_mod=FakePareto,
+    )
+    top = plan["bottlenecks"][0]["topActions"]
+    assert [a["op"] for a in top] == expected
+    print("  ok  桥接 topActions 先过滤不可行动作再截取 3 条")
 
 
 def main():
@@ -214,6 +275,7 @@ def main():
     test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod_pareto)
     test_strict_validation_rejects_inconsistencies(policy, pareto)
     test_cross_script_weighted_contract(policy, pareto, bridge, candidates, auto)
+    test_bridge_top_actions_filters_infeasible_before_limit(policy, pareto, bridge)
     print("全部通过 ✓")
 
 

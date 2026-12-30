@@ -507,9 +507,11 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
             if stats:
                 reasons.extend(_battle_reasons(stats, flags))
             acts = []
-            for act in (record.get("priorityActions") or record.get("nextActions") or [])[:3]:
+            for act in record.get("priorityActions") or record.get("nextActions") or []:
                 if act.get("feasible") is False:
                     continue
+                if len(acts) >= 3:
+                    break
                 pareto_mod.validate_action(act)
                 acts.append({
                     "op": act.get("op"), "command": act.get("command"),

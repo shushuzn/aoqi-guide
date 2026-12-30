@@ -173,8 +173,77 @@ def sort_actions(actions: list[dict]) -> list[dict]:
     return sorted(actions, key=action_sort_key)
 
 
+FLAG_VALUE_CHOICES = {
+    "--type": {"one", "ten", "max"},
+    "--source-part": {"star", "stage"},
+    "--source-mode": {"step", "max"},
+    "--badge-action": {"upgrade", "activate"},
+    "--proficient-action": {"select", "upgrade"},
+    "--proficient-mode": {"normal", "steady"},
+    "--equipment-action": {"equip", "levelup", "absorb", "breakthrough"},
+    "--stargod-action": {"upgrade", "equip", "unload", "unlock-space"},
+    "--stargod-mode": {"step", "max"},
+    "--starwheel-action": {"light", "twinkle", "breakthrough"},
+}
+INT_VALUE_FLAGS = {"--slot", "--chain", "--equipment-define-id", "--equipment-level", "--proficient-id"}
+REQUIRED_ARG_FLAGS = {
+    "levelup": ("--type",),
+    "stargod": ("--slot",),
+    "starwheel-breakthrough": ("--starwheel-action",),
+    "starwheel-twinkle": ("--starwheel-action", "--starwheel-twinkle-chains"),
+    "source": ("--source-part",),
+    "badge": ("--slot", "--badge-action"),
+    "proficient": ("--proficient-action",),
+    "equipment": ("--slot", "--equipment-action"),
+}
+
+
+def _validate_action_args(action: dict) -> None:
+    op = str(action.get("op") or "")
+    if "args" not in action:
+        if op in REQUIRED_ARG_FLAGS:
+            raise ValueError(f"动作 {op} 缺少 args 参数列表")
+        return
+    args = action.get("args")
+    if not isinstance(args, list):
+        raise ValueError(f"动作 {op} 的 args 必须是列表：{args!r}")
+    if any(not isinstance(x, str) or not x for x in args):
+        raise ValueError(f"动作 {op} 的 args 必须是非空字符串列表：{args!r}")
+    if len(args) % 2 != 0:
+        raise ValueError(f"动作 {op} 的 args 必须是成对的参数与值：{args!r}")
+    pairs: dict[str, str] = {}
+    for i in range(0, len(args), 2):
+        flag, value = args[i], args[i + 1]
+        if not flag.startswith("--") or value.startswith("--"):
+            raise ValueError(f"动作 {op} 的 args 参数格式非法：{args!r}")
+        if flag in pairs:
+            raise ValueError(f"动作 {op} 的 args 重复参数：{flag}")
+        pairs[flag] = value
+    for flag in REQUIRED_ARG_FLAGS.get(op, ()):
+        if flag not in pairs:
+            raise ValueError(f"动作 {op} 缺少必需参数：{flag}")
+    if op == "talent" and pairs:
+        raise ValueError(f"动作 talent 不应带参数：{args!r}")
+    for flag, value in pairs.items():
+        choices = FLAG_VALUE_CHOICES.get(flag)
+        if choices is not None and value not in choices:
+            raise ValueError(f"动作 {op} 参数 {flag} 值非法：{value!r}")
+        if flag in INT_VALUE_FLAGS:
+            try:
+                parsed = int(value)
+            except ValueError as exc:
+                raise ValueError(f"动作 {op} 参数 {flag} 必须为整数：{value!r}") from exc
+            if parsed < 0:
+                raise ValueError(f"动作 {op} 参数 {flag} 不能为负数：{value!r}")
+    if op == "equipment" and pairs.get("--equipment-action") == "equip":
+        for flag in ("--equipment-define-id", "--equipment-level"):
+            if flag not in pairs:
+                raise ValueError(f"动作 equipment equip 缺少必需参数：{flag}")
+
+
 def validate_action(action: dict) -> None:
-    """严格校验单个动作：op/args 已登记，resourceWeight 与权重表一致，priorityScore 为有限数。"""
+    """严格校验单个动作：op/args 已登记，args 结构合法，resourceWeight 与权重表一致，priorityScore 为有限数。"""
+    _validate_action_args(action)
     expected = action_resource_weight(action)
     weight = action.get("resourceWeight")
     if not _is_number(weight) or not math.isclose(float(weight), expected, rel_tol=0.0, abs_tol=1e-9):
