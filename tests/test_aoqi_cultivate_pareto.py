@@ -639,6 +639,9 @@ def test_state_freshness_gate_and_cli_override():
     assert stale["stale"] is True and "超过上限" in stale["reason"]
     missing = mod.state_freshness({"pets": []}, 30)
     assert missing["stale"] is True and "缺少 collectedAt" in missing["reason"]
+    for bad_state in ([], "bad", 1):
+        invalid_state = mod.state_freshness(bad_state, 30)
+        assert invalid_state["stale"] is True and "JSON 对象" in invalid_state["reason"]
 
     with tempfile.TemporaryDirectory() as tmp:
         state_path = os.path.join(tmp, "state.json")
@@ -652,6 +655,25 @@ def test_state_freshness_gate_and_cli_override():
         with contextlib.redirect_stdout(io.StringIO()):
             code2 = mod.main(["--state", state_path, "--out", out_path, "--allow-stale"])
         assert code2 == 0 and os.path.exists(out_path)
+        os.remove(out_path)
+        with open(state_path, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code3 = mod.main(["--state", state_path, "--out", out_path])
+        assert code3 == 2 and "培养状态读取失败" in err.getvalue() and not os.path.exists(out_path)
+        with open(state_path, "w", encoding="utf-8") as fh:
+            json.dump([], fh)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code4 = mod.main(["--state", state_path, "--out", out_path])
+        assert code4 == 2 and "JSON 对象" in err.getvalue() and not os.path.exists(out_path)
+        with open(state_path, "w", encoding="utf-8") as fh:
+            json.dump({"collectedAt": "2999-01-01T00:00:00Z", "pets": "bad"}, fh)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code5 = mod.main(["--state", state_path, "--out", out_path])
+        assert code5 == 2 and "培养状态内容非法" in err.getvalue() and not os.path.exists(out_path)
     print("  ok  过期缓存默认拒绝计算并提示重扫，--allow-stale 可显式放行")
 
 

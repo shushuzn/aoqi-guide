@@ -97,10 +97,32 @@ def test_summarize():
     print("  ok  培养状态查询汇总")
 
 
+
+
+def test_merge_scan_state_rejects_malformed_inputs():
+    mod = load_mod()
+    for prev, new, needle in (
+        ("bad", {"pets": []}, "prev 必须是 JSON 对象"),
+        ({"pets": []}, [], "new 必须是 JSON 对象"),
+        ({"pets": "bad"}, {"pets": []}, "pets必须是列表：prev"),
+        ({"pets": []}, {"pets": ["bad"]}, "pets存在非对象条目（第 0 项）：new"),
+        ({"pets": [{"id": "bad"}]}, {"pets": []}, "prev pets 第 0 项 id 非法"),
+        ({"pets": []}, {"pets": [{"id": 0}]}, "new pets 第 0 项 id 必须为正整数"),
+        ({"pets": []}, {"pets": [{"id": True}]}, "new pets 第 0 项 id 非法"),
+    ):
+        try:
+            mod.merge_scan_state(prev, new)
+            raise AssertionError(f"畸形局部重扫输入应报错：{prev!r} / {new!r}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+    print("  ok  局部重扫合并拒绝非对象/畸形 pets 与非法 id")
+
+
 def main():
     test_eras_and_js()
     test_merge_scan_state_keeps_untouched_pets()
     test_summarize()
+    test_merge_scan_state_rejects_malformed_inputs()
     print("全部通过 ✓")
 
 

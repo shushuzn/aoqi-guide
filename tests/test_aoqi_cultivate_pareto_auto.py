@@ -586,6 +586,34 @@ def test_persistent_blocked_cache_roundtrip_and_balance_invalidation():
     print("  ok  阻断缓存持久化读取、余额指纹失效与 TTL 过期")
 
 
+
+
+def test_blocked_cache_malformed_entries_ignored_not_crash():
+    import json as _json
+    import tempfile
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_cache_corrupt", "aoqi-cultivate-pareto-auto.py")
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "blocked.json")
+        for raw in ("{bad", "[]", '{"schema": "aoqi-cultivate-blocked-cache/1", "entries": {}}'):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(raw)
+            assert mod.load_blocked_cache(path, ttl_hours=24, now=1001.0) == ({}, {})
+        with open(path, "w", encoding="utf-8") as fh:
+            _json.dump({"schema": "aoqi-cultivate-blocked-cache/2", "entries": {
+                "ok": {"reason": "材料不足", "savedAt": 1000, "balanceHash": "aaa"},
+                "badSaved": {"reason": "坏时间", "savedAt": "bad"},
+                "notDict": "bad",
+                "nan": {"reason": "NaN", "savedAt": "nan"},
+            }}, fh)
+        loaded, meta = mod.load_blocked_cache(path, ttl_hours=24, now=1001.0)
+        assert list(loaded) == ["ok"] and loaded["ok"] == "材料不足"
+        assert set(meta) == {"ok"}
+        assert mod.filter_blocked_cache({"a": "r"}, {"a": {"savedAt": "bad"}}, "") == {}
+        assert mod.filter_blocked_cache({"a": "r"}, {"a": "bad"}, "") == {}
+        assert mod.filter_blocked_cache("bad", "bad", "") == {}
+    print("  ok  阻断缓存损坏条目/非法 schema 安全忽略，不因坏时间戳崩溃")
+
+
 class PartialScan:
     def __init__(self):
         self.calls = []
@@ -1824,6 +1852,7 @@ def main():
     test_auto_equipment_levelup_blocks_when_exp_not_full()
     test_preflight_fail_closed_on_read_and_parse_errors()
     test_auto_stargod_live_read_error_records_preflight_block()
+    test_blocked_cache_malformed_entries_ignored_not_crash()
     print("全部通过 ✓")
 
 

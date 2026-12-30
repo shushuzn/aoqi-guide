@@ -847,7 +847,12 @@ def load_blocked_cache(path: str | None, ttl_hours: float = DEFAULT_BLOCKED_CACH
             data = json.load(fh) or {}
     except (OSError, ValueError):
         return {}, {}
-    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return {}, {}
+    schema = data.get("schema")
+    if schema is not None and schema != "aoqi-cultivate-blocked-cache/2":
+        return {}, {}
+    entries = data.get("entries")
     if not isinstance(entries, dict):
         return {}, {}
     cache: dict[str, str] = {}
@@ -855,7 +860,12 @@ def load_blocked_cache(path: str | None, ttl_hours: float = DEFAULT_BLOCKED_CACH
     for key, entry in entries.items():
         if not isinstance(entry, dict):
             continue
-        saved = float(entry.get("savedAt") or 0.0)
+        try:
+            saved = float(entry.get("savedAt") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if saved != saved or saved in (float("inf"), float("-inf")):
+            continue
         if ttl_hours > 0 and now - saved > ttl_hours * 3600.0:
             continue
         reason = str(entry.get("reason") or "")
@@ -892,9 +902,18 @@ def filter_blocked_cache(cache: dict[str, str], meta: dict, balance_hash: str,
     """过期阻断项失效；资源阻断在扫描余额指纹变化时失效，永久阻断只受 TTL 约束。"""
     now = time.time() if now is None else float(now)
     out: dict[str, str] = {}
-    for key, reason in (cache or {}).items():
-        m = (meta or {}).get(key) or {}
-        saved = float(m.get("savedAt") or 0.0)
+    cache = cache if isinstance(cache, dict) else {}
+    meta = meta if isinstance(meta, dict) else {}
+    for key, reason in cache.items():
+        m = meta.get(key)
+        if not isinstance(m, dict):
+            continue
+        try:
+            saved = float(m.get("savedAt") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if saved != saved or saved in (float("inf"), float("-inf")):
+            continue
         if ttl_hours > 0 and saved > 0 and now - saved > ttl_hours * 3600.0:
             continue
         if str(m.get("kind") or "resource") != "permanent":
@@ -906,16 +925,37 @@ def filter_blocked_cache(cache: dict[str, str], meta: dict, balance_hash: str,
 
 
 def _merge_scan_states(prev: dict | None, new: dict) -> dict:
-    if not isinstance(prev, dict) or not prev.get("pets"):
+    def load_pets(state: dict | None, label: str) -> list[dict]:
+        if state is None:
+            return []
+        if not isinstance(state, dict):
+            raise ValueError(f"{label} 必须是 JSON 对象")
+        raw = state.get("pets")
+        if raw is None:
+            return []
+        pets = WRITE_UTILS.require_object_list(raw, label="pets", source=label)
+        for index, rec in enumerate(pets):
+            pid = rec.get("id")
+            if isinstance(pid, bool):
+                raise ValueError(f"{label} pets 第 {index} 项 id 非法：{pid!r}")
+            try:
+                pid_int = int(pid)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{label} pets 第 {index} 项 id 非法：{pid!r}") from exc
+            if pid_int <= 0:
+                raise ValueError(f"{label} pets 第 {index} 项 id 必须为正整数：{pid!r}")
+        return pets
+
+    new_pets = load_pets(new, "new")
+    prev_pets = load_pets(prev, "prev")
+    if not prev_pets:
         return new
     merged = dict(prev)
     by_id = {}
-    for rec in prev.get("pets") or []:
-        if isinstance(rec, dict) and int(rec.get("id") or 0) > 0:
-            by_id[int(rec["id"])] = rec
-    for rec in new.get("pets") or []:
-        if isinstance(rec, dict) and int(rec.get("id") or 0) > 0:
-            by_id[int(rec["id"])] = rec
+    for rec in prev_pets:
+        by_id[int(rec["id"])] = rec
+    for rec in new_pets:
+        by_id[int(rec["id"])] = rec
     merged["pets"] = list(by_id.values())
     for key in ("balances", "stargodCatalog", "collectedAt", "errs", "warehouseFailed"):
         if key in new:

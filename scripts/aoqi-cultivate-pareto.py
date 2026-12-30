@@ -1012,8 +1012,11 @@ def cross_era_same_base(records: list[dict], latest_era: str | None) -> list[dic
 def state_freshness(state: dict, max_age_minutes: float = 30,
                     now: datetime | None = None) -> dict:
     """检查培养状态快照 collectedAt 是否在允许的有效期内。"""
-    raw = (state or {}).get("collectedAt")
     limit = float(max_age_minutes) if max_age_minutes is not None else None
+    if not isinstance(state, dict):
+        return {"collectedAt": None, "maxAgeMinutes": limit, "ageMinutes": None,
+                "stale": True, "reason": "培养状态必须是 JSON 对象"}
+    raw = state.get("collectedAt")
     out = {"collectedAt": raw, "maxAgeMinutes": limit, "ageMinutes": None,
            "stale": True, "reason": ""}
     if not raw:
@@ -1227,8 +1230,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--goal-pet-ids", default="",
                     help="挑战目标精灵实例 petId，逗号分隔（与 --goal-file 合并）")
     args = ap.parse_args(argv)
-    with open(os.path.abspath(args.state), "r", encoding="utf-8") as fh:
-        state = json.load(fh)
+    state_path = os.path.abspath(args.state)
+    try:
+        with open(state_path, "r", encoding="utf-8") as fh:
+            state = json.load(fh)
+    except (OSError, ValueError) as exc:
+        print(f"错误：培养状态读取失败：{state_path}：{exc}", file=sys.stderr)
+        return 2
+    if not isinstance(state, dict):
+        print(f"错误：培养状态必须是 JSON 对象：{state_path}", file=sys.stderr)
+        return 2
     try:
         goal_ids = extract_goal_pet_ids(args.goal_file, args.goal_pet_ids)
     except (OSError, ValueError) as exc:
@@ -1243,9 +1254,13 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
-    result = analyze(state, era_priority=args.era_priority,
-                     instance_policy=args.instance_policy,
-                     goal_pet_ids=goal_ids)
+    try:
+        result = analyze(state, era_priority=args.era_priority,
+                         instance_policy=args.instance_policy,
+                         goal_pet_ids=goal_ids)
+    except ValueError as exc:
+        print(f"错误：培养状态内容非法：{exc}", file=sys.stderr)
+        return 2
     try:
         out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
     except ValueError as exc:

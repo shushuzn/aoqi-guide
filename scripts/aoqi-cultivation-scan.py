@@ -645,17 +645,41 @@ def build_scan_js(eras: list[str], throttle_ms: int, pet_ids: list[int] | None =
 
 
 def merge_scan_state(prev: dict | None, new: dict) -> dict:
-    """将按 pet_ids 局部重扫的结果合并回上一轮完整快照；其余精灵沿用旧记录。"""
-    if not isinstance(prev, dict) or not prev.get("pets"):
+    """将按 pet_ids 局部重扫的结果合并回上一轮完整快照；其余精灵沿用旧记录。
+
+    prev/new 的 pets 必须是对象列表且每项 id 为正整数；结构非法直接报错，不静默丢弃精灵。
+    """
+    def load_pets(state: dict | None, label: str) -> list[dict]:
+        if state is None:
+            return []
+        if not isinstance(state, dict):
+            raise ValueError(f"{label} 必须是 JSON 对象")
+        raw = state.get("pets")
+        if raw is None:
+            return []
+        pets = WRITE_UTILS.require_object_list(raw, label="pets", source=label)
+        for index, rec in enumerate(pets):
+            pid = rec.get("id")
+            if isinstance(pid, bool):
+                raise ValueError(f"{label} pets 第 {index} 项 id 非法：{pid!r}")
+            try:
+                pid_int = int(pid)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{label} pets 第 {index} 项 id 非法：{pid!r}") from exc
+            if pid_int <= 0:
+                raise ValueError(f"{label} pets 第 {index} 项 id 必须为正整数：{pid!r}")
+        return pets
+
+    new_pets = load_pets(new, "new")
+    prev_pets = load_pets(prev, "prev")
+    if not prev_pets:
         return new
     merged = dict(prev)
     by_id = {}
-    for rec in prev.get("pets") or []:
-        if isinstance(rec, dict) and int(rec.get("id") or 0) > 0:
-            by_id[int(rec["id"])] = rec
-    for rec in new.get("pets") or []:
-        if isinstance(rec, dict) and int(rec.get("id") or 0) > 0:
-            by_id[int(rec["id"])] = rec
+    for rec in prev_pets:
+        by_id[int(rec["id"])] = rec
+    for rec in new_pets:
+        by_id[int(rec["id"])] = rec
     merged["pets"] = list(by_id.values())
     for key in ("balances", "stargodCatalog", "collectedAt", "errs", "warehouseFailed"):
         if key in new:
