@@ -419,9 +419,12 @@ def parse_own(spec: str) -> list[str]:
 
 
 def load_own_file(path: str) -> list[str]:
-    """支持三种写法：["sid",...] / {"own_pool": [...]} / {"owned": [...]}。"""
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    """严格读取候选池文件：["sid",...] / {"own_pool": [...]} / {"owned": [...]}。"""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"{path}: 读取候选池失败：{exc}") from exc
     if isinstance(data, dict):
         for key in ("own_pool", "owned", "sids", "box"):
             if key in data:
@@ -432,11 +435,20 @@ def load_own_file(path: str) -> list[str]:
     if not isinstance(data, list):
         raise SystemExit(f"{path}: 需要 sid 的列表")
     out = []
-    for x in data:
+    for idx, x in enumerate(data):
         if isinstance(x, dict):
-            x = x.get("sid") or x.get("id")
-        if x:
-            out.append(str(x))
+            if "sid" in x:
+                x = x.get("sid")
+            elif "id" in x:
+                x = x.get("id")
+            else:
+                raise SystemExit(f"{path}: 候选池第 {idx} 项对象缺少 sid/id 字段")
+        if isinstance(x, bool) or not isinstance(x, (str, int)):
+            raise SystemExit(f"{path}: 候选池第 {idx} 项 sid 非法：{x!r}")
+        sid = str(x).strip()
+        if not sid or (isinstance(x, int) and x <= 0):
+            raise SystemExit(f"{path}: 候选池第 {idx} 项 sid 为空或非法：{x!r}")
+        out.append(sid)
     return out
 
 

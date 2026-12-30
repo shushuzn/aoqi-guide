@@ -171,22 +171,44 @@ def parse_simple_params(raw: str, option_labels: dict[str, str] | None = None) -
 
 def load_shop_config(path: str = DEFAULT_CONFIG) -> dict[int, dict[str, Any]]:
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        raise ConfigError(f"读取联盟商店配置失败：{e}") from e
-    cur = data.get("currency") or {}
-    if int(cur.get("type") or 0) != CURRENCY_TYPE or int(cur.get("id") or 0) != CURRENCY_ID:
+        data = WRITE_UTILS.load_json_object(path, label="联盟商店配置")
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+    cur = data.get("currency")
+    if not isinstance(cur, dict):
+        raise ConfigError(f"联盟商店货币配置必须是对象：{cur!r}")
+    try:
+        cur_type, cur_id = int(cur.get("type") or 0), int(cur.get("id") or 0)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"联盟商店货币配置非法：{cur!r}") from exc
+    if cur_type != CURRENCY_TYPE or cur_id != CURRENCY_ID:
         raise ConfigError(f"联盟商店货币配置与脚本不一致：{cur!r}")
-    if int(data.get("shopId") or 0) != SHOP_ID or int(data.get("actId") or 0) != ACT_ID:
+    try:
+        shop_id, act_id = int(data.get("shopId") or 0), int(data.get("actId") or 0)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("联盟商店 shopId/actId 配置非法") from exc
+    if shop_id != SHOP_ID or act_id != ACT_ID:
         raise ConfigError("联盟商店 shopId/actId 配置与脚本不一致")
+    raw_items = data.get("items")
+    if not isinstance(raw_items, list):
+        raise ConfigError("联盟商店配置 items 必须是数组")
     items: dict[int, dict[str, Any]] = {}
-    for raw in data.get("items") or []:
-        idx = int(raw.get("serverId", raw.get("id")))
-        cost = parse_cost(raw["cost"])
-        limit = parse_limit(raw["limit"])
-        unlock_threshold, unlock_desc = parse_unlock(raw.get("unlock") or "")
-        parsed = parse_simple_params(raw.get("simpleParams") or "", raw.get("optionLabels") or {})
+    for pos, raw in enumerate(raw_items):
+        if not isinstance(raw, dict):
+            raise ConfigError(f"联盟商店配置 items[{pos}] 必须是对象")
+        try:
+            idx = int(raw.get("serverId", raw.get("id")))
+            if idx < 0:
+                raise ValueError(f"商品 index 不能为负数：{idx}")
+            cost = parse_cost(raw["cost"])
+            limit = parse_limit(raw["limit"])
+            unlock_threshold, unlock_desc = parse_unlock(raw.get("unlock") or "")
+            option_labels = raw.get("optionLabels") or {}
+            if not isinstance(option_labels, dict):
+                raise ValueError("optionLabels 必须是对象")
+            parsed = parse_simple_params(raw.get("simpleParams") or "", option_labels)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ConfigError(f"联盟商店配置 items[{pos}] 条目非法：{exc}") from exc
         item = dict(raw)
         item.update({
             "index": idx, "cost": cost, "costNum": cost["num"],

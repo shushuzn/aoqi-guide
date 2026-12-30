@@ -97,6 +97,18 @@ READ_JS_TEMPLATE = r"""
     level: Number((p && p.level) || 0),
     bag: bag
   });
+  const pushPets = (list, bag, label) => {
+    const rows = [];
+    (list || []).forEach((p, idx) => {
+      const rec = slim(p, bag);
+      if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
+        out.errors.push(label + '[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
+        return;
+      }
+      rows.push(rec);
+    });
+    return rows;
+  };
   if (PK_PET !== 0 || !pd) {
     out.errors.push('bad constants: PK_PET=' + PK_PET);
     return out;
@@ -105,10 +117,7 @@ READ_JS_TEMPLATE = r"""
   try {
     const pack = pd.getMyPets(PK_PET, false) || [];
     out.packCount = pack.length;
-    for (const p of pack) {
-      const rec = slim(p, 'pack');
-      if (rec.id && rec.raceId) out.pets.push(rec);
-    }
+    for (const rec of pushPets(pack, 'pack', 'pack')) out.pets.push(rec);
   } catch (e) { out.errors.push('pack: ' + ((e && e.message) || String(e))); }
   try {
     const wh = await new Promise((resolve) => {
@@ -120,10 +129,7 @@ READ_JS_TEMPLATE = r"""
       } catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
     if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
-    for (const p of (wh.list || [])) {
-      const rec = slim(p, 'warehouse');
-      if (rec.id && rec.raceId) out.pets.push(rec);
-    }
+    for (const rec of pushPets(wh.list, 'warehouse', 'warehouse')) out.pets.push(rec);
   } catch (e) { out.errors.push('warehouse svc: ' + ((e && e.message) || String(e))); }
   if (cfg.probes && cfg.probes.length) {
     for (const req of cfg.probes) {
@@ -160,6 +166,17 @@ APPLY_JS_TEMPLATE = r"""
     level: Number((p && p.level) || 0),
     bag: bag
   });
+  const mapPets = (list, bag, label) => {
+    const rows = [];
+    (list || []).forEach((p, idx) => {
+      const rec = slim(p, bag);
+      if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
+        throw new Error(label + '[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
+      }
+      rows.push(rec);
+    });
+    return rows;
+  };
   function freshCi() {
     if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
     return A.ActUtil.getNewChangeSetId();
@@ -187,7 +204,7 @@ __WRITE_RESP_CLASSIFIER__
     });
   }
   function listPack() {
-    return (pd.getMyPets(PK_PET, false) || []).map((p) => slim(p, 'pack')).filter((p) => p.id && p.raceId);
+    return mapPets(pd.getMyPets(PK_PET, false), 'pack', 'pack');
   }
   function listWarehouse() {
     return new Promise((resolve) => {
@@ -195,7 +212,10 @@ __WRITE_RESP_CLASSIFIER__
       const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
       const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), waitMs);
       try {
-        ws.viewAllPetInWarehouse((list) => finish({list: (list || []).map((p) => slim(p, 'warehouse')).filter((p) => p.id && p.raceId)}));
+        ws.viewAllPetInWarehouse((list) => {
+          try { finish({list: mapPets(list, 'warehouse', 'warehouse')}); }
+          catch (e) { finish({__error: (e && e.message) || String(e)}); }
+        });
       } catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
   }
@@ -252,7 +272,12 @@ __WRITE_RESP_CLASSIFIER__
       failed = {activity: t.activity, stage: 'precheck', error: '进化负载不合法：ch=1 需有效前置实例与前置 raceId'};
       break;
     }
-    const livePack0 = listPack();
+    let livePack0;
+    try { livePack0 = listPack(); }
+    catch (e) {
+      failed = {activity: t.activity, stage: 'precheck', error: '写前读取背包失败：' + ((e && e.message) || String(e))};
+      break;
+    }
     const liveWh0 = await listWarehouse();
     if (liveWh0.__error) {
       failed = {activity: t.activity, stage: 'precheck', error: '写前读取仓库失败：' + liveWh0.__error};
@@ -287,7 +312,13 @@ __WRITE_RESP_CLASSIFIER__
         break;
       }
       if (throttleMs > 0) await sleep(throttleMs);
-      const afterPack = listPack();
+      let afterPack;
+      try { afterPack = listPack(); }
+      catch (e) {
+        failed = {activity: t.activity, stage: 'move_predecessor', error: '取回后读取背包失败：' + ((e && e.message) || String(e))};
+        out.moves.push({activity: t.activity, petId: pi, ok: false, error: failed.error});
+        break;
+      }
       if (!afterPack.some((p) => p.id === pi && p.raceId === predRace)) {
         failed = {activity: t.activity, stage: 'move_predecessor', error: 'predecessor still not in pack with expected raceId'};
         out.moves.push({activity: t.activity, petId: pi, ok: false, error: failed.error});
@@ -325,7 +356,9 @@ __WRITE_RESP_CLASSIFIER__
   out.failed = failed;
   // 无论是否中途失败，都回读活动状态、背包和仓库，避免误判“请求超时但实际成功”。
   try {
-    const pack = listPack();
+    let pack;
+    try { pack = listPack(); }
+    catch (e) { out.errors.push('readback pack: ' + ((e && e.message) || String(e))); pack = []; }
     const whres = await listWarehouse();
     if (whres.__error) out.errors.push('readback warehouse: ' + whres.__error);
     const acts = {};
@@ -453,26 +486,49 @@ def evaluate_activity(raw: Any, check_mod: Any) -> tuple[bool | None, str, str, 
     return check_mod.evaluate_probe("token_open", raw, {"requiredTokens": REQUIRED_TOKENS})
 
 
+def _snapshot_int(value: Any, label: str, *, positive: bool = False) -> int:
+    """严格解析快照整数字段，拒绝布尔、浮点、空值与非数字字符串。"""
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{label} 缺失或类型非法：{value!r}")
+    if isinstance(value, int):
+        num = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        num = int(value.strip())
+    else:
+        raise ValueError(f"{label} 必须是整数：{value!r}")
+    if positive and num <= 0:
+        raise ValueError(f"{label} 必须为正整数：{value!r}")
+    if not positive and num < 0:
+        raise ValueError(f"{label} 必须为非负整数：{value!r}")
+    return num
+
+
 def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
-    """兼容读取快照（pets 数组）与写接口回读（pack / warehouse 数组）。"""
-    raw_rows: list[tuple[dict[str, Any], str]] = []
-    for p in snapshot.get("pets") or []:
-        if isinstance(p, dict):
-            raw_rows.append((p, str(p.get("bag") or "pack")))
-    for bag_key, bag_name in (("pack", "pack"), ("warehouse", "warehouse")):
-        for p in snapshot.get(bag_key) or []:
-            if isinstance(p, dict):
-                raw_rows.append((p, str(p.get("bag") or bag_name)))
+    """严格读取快照（pets 数组）与写接口回读（pack / warehouse 数组）。
+
+    任何非对象条目、缺失或非法 id/raceId/level 都抛 ValueError，不静默跳过，
+    避免拥有判定与写后回读把畸形记录当成“未拥有”而放行重复领取。
+    """
+    if not isinstance(snapshot, dict):
+        raise ValueError(f"精灵快照不是对象：{type(snapshot).__name__}")
+    raw_rows: list[tuple[dict[str, Any], str, str]] = []
+    for key, bag_name in (("pets", None), ("pack", "pack"), ("warehouse", "warehouse")):
+        raw = snapshot.get(key)
+        if raw is None:
+            continue
+        if not isinstance(raw, list):
+            raise ValueError(f"快照 {key} 必须是数组")
+        for idx, p in enumerate(raw):
+            if not isinstance(p, dict):
+                raise ValueError(f"快照 {key}[{idx}] 必须是对象")
+            raw_rows.append((p, str(p.get("bag") or bag_name or "pack"), f"{key}[{idx}]"))
     pets = []
     seen = set()
-    for p, default_bag in raw_rows:
-        try:
-            pid = int(p.get("id") or 0)
-            race = int(p.get("raceId") or 0)
-        except (TypeError, ValueError):
-            continue
-        if not pid or not race:
-            continue
+    for p, default_bag, where in raw_rows:
+        pid = _snapshot_int(p.get("id"), f"{where}.id", positive=True)
+        race = _snapshot_int(p.get("raceId"), f"{where}.raceId", positive=True)
+        level_raw = p.get("level")
+        level = 0 if level_raw is None else _snapshot_int(level_raw, f"{where}.level", positive=False)
         bag = str(p.get("bag") or default_bag)
         key = (bag, pid)
         if key in seen:
@@ -482,7 +538,7 @@ def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
             "id": pid,
             "raceId": race,
             "name": str(p.get("name") or ""),
-            "level": int(p.get("level") or 0),
+            "level": level,
             "bag": bag,
         })
     return pets
@@ -507,8 +563,29 @@ def find_predecessor(target: dict[str, Any], pets: list[dict[str, Any]]) -> dict
 def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
                mode: str, check_mod: Any) -> dict[str, Any]:
     """根据只读快照生成领取计划：纯函数，不联网，便于单元测试与审计。"""
-    pets = snapshot_pets(snapshot)
-    capacity = int(snapshot.get("capacity") or 0)
+    try:
+        pets = snapshot_pets(snapshot)
+        capacity_raw = snapshot.get("capacity")
+        capacity = 0 if capacity_raw is None else _snapshot_int(capacity_raw, "capacity", positive=False)
+        raw_activities = snapshot.get("activities")
+        if raw_activities is not None and not isinstance(raw_activities, dict):
+            raise ValueError("activities 必须是对象")
+    except ValueError as exc:
+        err = f"快照精灵记录非法：{exc}"
+        blocked_targets = []
+        for t in targets:
+            blocked_targets.append({
+                "activity": t["activity"], "label": t["label"],
+                "targetRace": t["targetRace"], "targetName": t["targetName"],
+                "beforeStatus": "invalid", "beforeClaimable": None,
+                "beforeReason": err, "beforeEvidence": {},
+                "action": "blocked", "path": None, "reason": err,
+            })
+        return {
+            "mode": mode, "capacity": 0, "packCount": 0,
+            "targets": blocked_targets, "canApply": False, "errors": [err],
+            "claimCount": 0, "skipCount": 0,
+        }
     pack_count = sum(1 for p in pets if p["bag"] == "pack")
     plan = {
         "mode": mode,
@@ -521,7 +598,7 @@ def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
     used_pred_ids: dict[int, str] = {}
     used_target_races: dict[int, str] = {}
     for t in targets:
-        raw = (snapshot.get("activities") or {}).get(t["activity"])
+        raw = (raw_activities or {}).get(t["activity"])
         claimable, status, reason, evidence = evaluate_activity(raw, check_mod)
         item: dict[str, Any] = {
             "activity": t["activity"],
@@ -691,11 +768,25 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
                 after_snapshot: dict[str, Any], targets: list[dict[str, Any]],
                 check_mod: Any) -> dict[str, Any]:
     """按回读结果判断每个已发送目标是否真正领取成功。"""
-    after_pets = snapshot_pets(after_snapshot) if after_snapshot else []
+    snapshot_error = None
+    if after_snapshot:
+        try:
+            after_pets = snapshot_pets(after_snapshot)
+        except ValueError as exc:
+            after_pets = []
+            snapshot_error = f"回读快照精灵记录非法：{exc}"
+        after_acts = after_snapshot.get("activities") if isinstance(after_snapshot, dict) else None
+        if after_acts is None:
+            after_acts = {}
+        elif not isinstance(after_acts, dict):
+            snapshot_error = snapshot_error or "回读快照 activities 必须是对象"
+            after_acts = {}
+    else:
+        after_pets = []
+        after_acts = {}
     before_pets = plan.get("beforePets")
     if before_pets is None:
         before_pets = []
-    after_acts = (after_snapshot or {}).get("activities") or {}
     claims_by_activity = {c.get("activity"): c for c in ((apply_result or {}).get("claims") or [])}
     results = []
     for item in plan.get("targets") or []:
@@ -750,6 +841,8 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
         else:
             consumed = True
         notes = []
+        if snapshot_error:
+            notes.append(snapshot_error)
         if not entry["claimRespOk"] and not entry["claimAmbiguous"]:
             notes.append("1022_1 回包未成功")
         if status != "already_obtained":
@@ -868,20 +961,41 @@ def main(argv: list[str] | None = None) -> int:
     }
     with client:
         snapshot = client.eval(build_read_js(targets, args.wait_ms))
+        if not isinstance(snapshot, dict):
+            snapshot = {
+                "ok": False, "errors": [f"读取快照回包不是对象：{type(snapshot).__name__}"],
+                "pets": [], "pack": [], "warehouse": [], "activities": {},
+                "capacity": 0, "packCount": 0,
+            }
+        raw_pets = snapshot.get("pets")
+        raw_acts = snapshot.get("activities")
         result["snapshot"] = {
             "ok": snapshot.get("ok"),
-            "errors": snapshot.get("errors") or [],
+            "errors": snapshot.get("errors") if isinstance(snapshot.get("errors"), list) else [],
             "capacity": snapshot.get("capacity"),
             "packCount": snapshot.get("packCount"),
-            "petCount": len(snapshot.get("pets") or []),
-            "activities": {k: summarize_response(v) for k, v in (snapshot.get("activities") or {}).items()},
+            "petCount": len(raw_pets) if isinstance(raw_pets, list) else 0,
+            "activities": {
+                k: summarize_response(v) for k, v in raw_acts.items()
+            } if isinstance(raw_acts, dict) else {},
         }
         plan = build_plan(snapshot, targets, args.mode, check_mod)
-        plan["beforePets"] = snapshot_pets(snapshot)
+        try:
+            plan["beforePets"] = snapshot_pets(snapshot)
+        except ValueError as exc:
+            err = f"快照精灵记录非法：{exc}"
+            plan["beforePets"] = []
+            plan["canApply"] = False
+            if err not in plan["errors"]:
+                plan["errors"].append(err)
         result["plan"] = plan
         if snapshot.get("errors"):
             plan["canApply"] = False
-            plan["errors"].extend(f"snapshot: {x}" for x in snapshot.get("errors"))
+            snap_errors = snapshot.get("errors")
+            if isinstance(snap_errors, list):
+                plan["errors"].extend(f"snapshot: {x}" for x in snap_errors)
+            else:
+                plan["errors"].append(f"snapshot: {snap_errors}")
         owned_refresh = None
         if args.apply:
             refresh_mod = load_refresh_module()

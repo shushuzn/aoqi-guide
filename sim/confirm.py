@@ -97,8 +97,11 @@ def normalize_lineup(raw) -> list[tuple[int, str]]:
 def load_own_pool(path: str) -> list[str]:
     if not os.path.exists(path):
         raise SystemExit(f"找不到拥有精灵候选池：{path}；先执行 python3 scripts/aoqi-scan.py --regen-pool")
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"{path}: 读取候选池失败：{exc}") from exc
     if isinstance(data, dict):
         for key in ("own_pool", "owned", "sids", "box"):
             if key in data:
@@ -108,7 +111,22 @@ def load_own_pool(path: str) -> list[str]:
             raise SystemExit(f"{path}: 缺少 own_pool 字段（应由 scripts/aoqi-scan.py 生成）")
     if not isinstance(data, list):
         raise SystemExit(f"{path}: 需要 sid 列表")
-    return [str(x.get("sid") or x.get("id")) if isinstance(x, dict) else str(x) for x in data]
+    out = []
+    for idx, x in enumerate(data):
+        if isinstance(x, dict):
+            if "sid" in x:
+                x = x.get("sid")
+            elif "id" in x:
+                x = x.get("id")
+            else:
+                raise SystemExit(f"{path}: 候选池第 {idx} 项对象缺少 sid/id 字段")
+        if isinstance(x, bool) or not isinstance(x, (str, int)):
+            raise SystemExit(f"{path}: 候选池第 {idx} 项 sid 非法：{x!r}")
+        sid = str(x).strip()
+        if not sid or (isinstance(x, int) and x <= 0):
+            raise SystemExit(f"{path}: 候选池第 {idx} 项 sid 为空或非法：{x!r}")
+        out.append(sid)
+    return out
 
 
 def load_json_map(path: str | None, label: str) -> dict:

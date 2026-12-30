@@ -474,12 +474,38 @@ def test_choice_pet_apply_chains_evolution():
     print("  ok  月福利任选 PetOpen 购买后串接取回前置与 1022_1 进化/新获得")
 
 
+def test_config_strict_validation():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    def check_bad(filename, content, loader):
+        path = os.path.join(td, filename)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        try:
+            loader(path)
+        except mod.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"应拒绝畸形配置：{filename}: {content}")
+    check_bad("bad1.json", "[]", mod.load_shop_config)
+    check_bad("bad2.json", '{"items": "bad"}', mod.load_shop_config)
+    check_bad("bad3.json", '{"items": ["bad"]}', mod.load_shop_config)
+    check_bad("bad4.json", '{"items": [{"serverId": 1}]}', mod.load_shop_config)
+    check_bad("bad5.json", '{"items": [{"serverId": 1, "cost": "bad", "limit": "3:1", "simpleParams": "BatchMaterial"}]}', mod.load_shop_config)
+    check_bad("fruit1.json", '{"items": "bad"}', mod.load_experience_fruit_items)
+    check_bad("fruit2.json", '{"items": [{"type": 0, "id": 1, "name": "x"}]}', mod.load_experience_fruit_items)
+    check_bad("fruit3.json", '{"items": [{"id": 0, "name": ""}]}', mod.load_experience_fruit_items)
+    check_bad("fruit4.json", '{broken', mod.load_experience_fruit_items)
+    print("  ok  月福利商店与经验果配置畸形结构严格拒绝")
+
+
 def main():
     test_config_and_option_indices()
     test_parse_picks()
     test_full_plan_matches_approved()
     test_plan_block_rules()
     test_experience_fruit_stock_warning()
+    test_config_strict_validation()
     test_build_js_and_payload_rules()
     test_shop_overview_and_option_resolve()
     test_choice_pet_owned_blocks_duplicate()

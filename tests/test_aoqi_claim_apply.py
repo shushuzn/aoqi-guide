@@ -467,6 +467,45 @@ def test_plan_blocks_owned_target_duplicate_pred_and_readback_count():
     print("  ok  claim-apply 计划阻断已拥有目标/重复前置并严格校验回读数量")
 
 
+def test_malformed_snapshot_pets_block_plan_and_verify():
+    snap = make_snapshot()
+    snap["pets"].append("bad")
+    plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
+    assert plan["canApply"] is False and plan["claimCount"] == 0
+    assert "快照精灵记录非法" in plan["errors"][0]
+    assert all(t["action"] == "blocked" for t in plan["targets"])
+
+    snap2 = make_snapshot()
+    snap2["pets"][0]["id"] = 0
+    plan2 = MOD.build_plan(snap2, TARGETS, "auto", CHECK)
+    assert plan2["canApply"] is False and "快照精灵记录非法" in plan2["errors"][0]
+
+    snap3 = make_snapshot()
+    snap3["pets"] = "bad"
+    try:
+        MOD.snapshot_pets(snap3)
+    except ValueError as exc:
+        assert "pets 必须是数组" in str(exc)
+    else:
+        raise AssertionError("非数组 pets 应抛 ValueError")
+
+    good = make_snapshot()
+    plan_good = MOD.build_plan(good, TARGETS, "auto", CHECK)
+    plan_good["beforePets"] = MOD.snapshot_pets(good)
+    after = make_after_snapshot(pred_evolved=True)
+    after["pets"].append({"id": 0, "raceId": 7688, "name": "bad", "level": 1, "bag": "pack"})
+    claims = [{"activity": x["activity"], "ok": True} for x in plan_good["targets"]]
+    verify = MOD.verify_plan(plan_good, {"claims": claims}, after, TARGETS, CHECK)
+    assert verify["verified"] is False
+    notes = [n for r in verify["results"] for n in (r.get("notes") or [])]
+    assert any("回读快照精灵记录非法" in n for n in notes), notes
+    read_js = MOD.build_read_js(TARGETS, 8000)
+    assert "精灵记录非法" in read_js and ".filter((p) => p.id && p.raceId)" not in read_js
+    apply_js = MOD.build_apply_js(plan_good, TARGETS, 1050, 8000)
+    assert "写前读取背包失败" in apply_js and "readback pack" in apply_js
+    print("  ok  claim-apply 严格拒绝畸形快照并阻断写前计划与写后回读")
+
+
 def run():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

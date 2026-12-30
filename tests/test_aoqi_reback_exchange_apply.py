@@ -617,6 +617,31 @@ class PlanTests(unittest.TestCase):
                 self.mod.load_evo_config(p)
             self.assertIn("必须是对象", str(ctx.exception))
 
+    def test_malformed_snapshot_and_shop_payload_rejected(self):
+        with self.assertRaises(ValueError):
+            self.mod.parse_currencies({"cn": "1:0#bad"})
+        with self.assertRaises(ValueError):
+            self.mod.parse_currencies({"cn": "1:0#2:x"})
+        with self.assertRaises(ValueError):
+            self.mod.item_state({"bi165": {"pv": {"pl": ["bad"]}}}, 165)
+        with self.assertRaises(ValueError):
+            self.mod.item_state({"bi165": {"pv": {"pg": "yes"}}}, 165)
+        bad_pets = snap(["bad"])
+        plan = self.mod.plan_items([165], META, EVO, bad_pets)
+        self.assertFalse(plan["canApply"])
+        self.assertIn("兑换快照记录非法", plan["errors"][0])
+        plan2 = self.mod.plan_items([165], META, EVO, snap(self.pets, cn="bad"))
+        self.assertFalse(plan2["canApply"])
+        self.assertIn("兑换快照记录非法", plan2["errors"][0])
+        raw = snap(self.pets)
+        raw["pets"] = [{"id": 101, "raceId": "bad"}]
+        plan3 = self.mod.plan_items([165], META, EVO, raw)
+        self.assertFalse(plan3["canApply"])
+        self.assertIn("pets[0].raceId", plan3["errors"][0])
+        read_js = self.mod.build_read_js(8000)
+        self.assertIn("精灵记录非法", read_js)
+        self.assertNotIn("if (rec.id && rec.raceId) out.pets.push(rec)", read_js)
+
     def test_out_must_be_outside_repo(self):
         out = os.path.join(ROOT, "should-not-write.json")
         proc = subprocess.run([sys.executable, SCRIPT, "--items", "165", "--out", out],

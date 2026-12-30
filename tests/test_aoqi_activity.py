@@ -2958,6 +2958,21 @@ def main():
     test_fiveday_task_details_and_post_claim_summary()
     test_owned_cache_loader_strict()
     test_qjfk_enrich_rejects_missing_or_invalid_evo_entries()
+    # 经验果配置损坏时禁止静默回退为空名称表
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    for name, content in (("bad1.json", "{broken"), ("bad2.json", "[]"),
+                          ("bad3.json", '{"items": "bad"}'),
+                          ("bad4.json", '{"items": [{"id": 0, "name": ""}]}')):
+        path = os.path.join(td, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        try:
+            mod._load_experience_fruit_prize_names(path)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError(f"应拒绝畸形经验果配置：{name}")
     print("全部通过 ✓")
 
 

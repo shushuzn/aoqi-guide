@@ -462,6 +462,7 @@ def build_read_js(wait_ms: int = 8000) -> str:
     const petNames = {{}};
     const bagPets = [];
     let reachComboError = null;
+    let bagPetsError = null;
     try {{
       const dictSvc = A.ServiceContainer && typeof A.ServiceContainer.getService === 'function'
         ? A.ServiceContainer.getService('PetDictionaryDataService') : null;
@@ -485,35 +486,49 @@ def build_read_js(wait_ms: int = 8000) -> str:
           comboItem = A.StrengthenComboItem.createByString({json.dumps(SIGN_COMMON_ENHANCE_COMBO)});
         }}
       }} catch (e3) {{}}
-      if (petSvc && typeof petSvc.getMyPets === 'function') {{
-        const raceSet = new Set(petRaces);
-        for (const p of (petSvc.getMyPets(0, true) || [])) {{
+      if (!petSvc || typeof petSvc.getMyPets !== 'function') {{
+        throw new Error('PetDataService.getMyPets 不可用');
+      }}
+      const raceSet = new Set(petRaces);
+      const myPets = petSvc.getMyPets(0, true);
+      if (!Array.isArray(myPets)) {{
+        throw new Error('PetDataService.getMyPets 返回值不是数组');
+      }}
+      for (const p of myPets) {{
+        try {{
+          const pid = Number(p.id || p._nPetId || 0);
+          const rid = Number(p.raceId || p._nRaceId || 0);
+          const lvl = Number(p.level || p._nLevel || 0);
+          if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(rid) || rid <= 0 || !Number.isFinite(lvl) || lvl < 0) {{
+            if (!bagPetsError) bagPetsError = '背包精灵记录非法：id=' + pid + ' raceId=' + rid + ' level=' + lvl;
+            continue;
+          }}
+          if (!raceSet.has(rid)) continue;
+          const rec = {{
+            id: pid, raceId: rid,
+            name: String(p.name || p._sName || ''),
+            level: lvl,
+            bag: 'pack',
+          }};
           try {{
-            const pid = Number(p.id || p._nPetId || 0);
-            const rid = Number(p.raceId || p._nRaceId || 0);
-            if (!(pid > 0) || !(rid > 0) || !raceSet.has(rid)) continue;
-            const rec = {{
-              id: pid, raceId: rid,
-              name: String(p.name || p._sName || ''),
-              level: Number(p.level || p._nLevel || 0),
-              bag: 'pack',
-            }};
-            try {{
-              if (!(comboSvc && comboItem && typeof comboSvc.checkPetIsReachCombo === 'function')) {{
-                throw new Error('StrengthenCombo 校验服务或配置不可用');
-              }}
-              rec.reachCombo = !!comboSvc.checkPetIsReachCombo(p, comboItem);
-            }} catch (e4) {{
-              rec.reachCombo = null;
-              rec.reachComboError = String((e4 && e4.message) || e4);
-              if (!reachComboError) reachComboError = rec.reachComboError;
+            if (!(comboSvc && comboItem && typeof comboSvc.checkPetIsReachCombo === 'function')) {{
+              throw new Error('StrengthenCombo 校验服务或配置不可用');
             }}
-            bagPets.push(rec);
-          }} catch (e5) {{}}
+            rec.reachCombo = !!comboSvc.checkPetIsReachCombo(p, comboItem);
+          }} catch (e4) {{
+            rec.reachCombo = null;
+            rec.reachComboError = String((e4 && e4.message) || e4);
+            if (!reachComboError) reachComboError = rec.reachComboError;
+          }}
+          bagPets.push(rec);
+        }} catch (e5) {{
+          if (!bagPetsError) bagPetsError = '读取背包精灵失败：' + String((e5 && e5.message) || e5);
         }}
       }}
-    }} catch (e) {{}}
-    resolve({{ ok: true, sign: sign, daily: daily, petNames: petNames,
+    }} catch (e) {{
+      if (!bagPetsError) bagPetsError = String((e && e.message) || e);
+    }}
+    resolve({{ ok: !bagPetsError, error: bagPetsError, sign: sign, daily: daily, petNames: petNames,
                bagPets: bagPets, reachComboError: reachComboError }});
   }})();
 }}))()"""
@@ -597,6 +612,48 @@ def _as_bool_list(value: Any) -> list[bool] | None:
     return out
 
 
+def _strict_pet_int(value: Any, label: str, *, positive: bool = False) -> int:
+    if isinstance(value, bool) or value is None:
+        raise RuntimeError(f"{label} 缺失或类型非法：{value!r}")
+    if isinstance(value, int):
+        num = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        num = int(value.strip())
+    else:
+        raise RuntimeError(f"{label} 必须是整数：{value!r}")
+    if positive and num <= 0:
+        raise RuntimeError(f"{label} 必须为正整数：{value!r}")
+    if not positive and num < 0:
+        raise RuntimeError(f"{label} 必须为非负整数：{value!r}")
+    return num
+
+
+def normalize_bag_pets(bag_pets: Any) -> list[dict[str, Any]]:
+    """严格校验签到背包精灵列表，畸形条目不得静默跳过。"""
+    if bag_pets is None:
+        return []
+    if not isinstance(bag_pets, list):
+        raise RuntimeError("签到背包精灵列表必须是数组")
+    out: list[dict[str, Any]] = []
+    for idx, p in enumerate(bag_pets):
+        if not isinstance(p, dict):
+            raise RuntimeError(f"签到背包精灵[{idx}] 必须是对象")
+        rec = dict(p)
+        rec["id"] = _strict_pet_int(p.get("id"), f"签到背包精灵[{idx}].id", positive=True)
+        rec["raceId"] = _strict_pet_int(p.get("raceId"), f"签到背包精灵[{idx}].raceId", positive=True)
+        level_raw = p.get("level")
+        rec["level"] = 0 if level_raw is None else _strict_pet_int(
+            level_raw, f"签到背包精灵[{idx}].level", positive=False)
+        rec["name"] = str(p.get("name") or "")
+        rec["bag"] = str(p.get("bag") or "pack")
+        if "reachCombo" in p and p.get("reachCombo") is not None and not isinstance(p.get("reachCombo"), bool):
+            raise RuntimeError(f"签到背包精灵[{idx}].reachCombo 必须是布尔值或 null：{p.get('reachCombo')!r}")
+        if "reachComboError" in p and p.get("reachComboError") is not None and not isinstance(p.get("reachComboError"), str):
+            raise RuntimeError(f"签到背包精灵[{idx}].reachComboError 必须是字符串：{p.get('reachComboError')!r}")
+        out.append(rec)
+    return out
+
+
 def normalize_sign_state(raw: Any, pet_names: dict | None = None,
                          bag_pets: list | None = None) -> dict[str, Any]:
     if not isinstance(raw, dict):
@@ -650,7 +707,7 @@ def normalize_sign_state(raw: Any, pet_names: dict | None = None,
         "petOpen": pet_open,
         "petGet": pet_get,
         "petNames": dict(pet_names or {}),
-        "bagPets": [dict(p) for p in (bag_pets or []) if isinstance(p, dict)],
+        "bagPets": normalize_bag_pets(bag_pets),
     }
 
 
@@ -705,7 +762,9 @@ def normalize_state(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict) or not raw.get("ok"):
         error = raw.get("error") if isinstance(raw, dict) else None
         raise RuntimeError(f"读取每日/签到状态失败：{error or raw!r}")
-    bag_pets = raw.get("bagPets") if isinstance(raw.get("bagPets"), list) else []
+    if raw.get("bagPets") is not None and not isinstance(raw.get("bagPets"), list):
+        raise RuntimeError("读取每日/签到状态失败：bagPets 必须是数组")
+    bag_pets = raw.get("bagPets") or []
     return {
         "sign": normalize_sign_state(
             raw.get("sign"),
@@ -880,20 +939,15 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
     candidate_pets: list[dict] = []
     if even_day:
         allowed_races = set(SIGN_COMMON_ENHANCE_RACES)
-        for p in sign_state.get("bagPets") or []:
-            if not isinstance(p, dict):
-                continue
-            try:
-                pid = int(p.get("id") or 0)
-                rid = int(p.get("raceId") or 0)
-            except (TypeError, ValueError):
-                continue
-            if pid <= 0 or rid not in allowed_races:
+        for p in normalize_bag_pets(sign_state.get("bagPets")):
+            pid = int(p["id"])
+            rid = int(p["raceId"])
+            if rid not in allowed_races:
                 continue
             reach = p.get("reachCombo")
             rec = {
-                "id": pid, "raceId": rid, "name": str(p.get("name") or ""),
-                "level": int(p.get("level") or 0),
+                "id": pid, "raceId": rid, "name": p["name"],
+                "level": int(p["level"]),
                 "reachCombo": reach if isinstance(reach, bool) else None,
             }
             if p.get("reachComboError"):

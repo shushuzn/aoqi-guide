@@ -293,6 +293,66 @@ def test_corrupt_old_pool_reports_error_without_overwrite():
     print("  ok  旧候选池损坏拒绝覆盖并保留原文件")
 
 
+def test_owned_read_js_reports_malformed_pet_entries():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_js_malformed_test")
+    js = mod.build_owned_read_js(wait_ms=1000)
+    node_script = r"""
+const vm = require('vm');
+(async () => {
+  const code = require('fs').readFileSync(0, 'utf8');
+  const sandbox = { console, setTimeout, clearTimeout, window: {} };
+  sandbox.window.AQLib = {
+    PetDataType: { PK_PET: 0 },
+    ServiceContainer: {
+      getService(name) {
+        if (name === 'PetDataService') return {
+          getMyPets() { return [{ id: 11, raceId: 0, name: '坏精灵', level: 100 }]; },
+        };
+        if (name === 'PetWarehouseService') return {
+          viewAllPetInWarehouse(cb) { cb([]); },
+        };
+        return null;
+      },
+    },
+  };
+  console.log(JSON.stringify(await vm.runInNewContext(code, sandbox)));
+})();
+"""
+    proc = subprocess.run(
+        ["node", "-e", node_script], input=js, text=True,
+        capture_output=True, timeout=10, check=True,
+    )
+    out = json.loads(proc.stdout)
+    assert out["ok"] is False
+    assert any("pack[0] 精灵记录非法" in e for e in out["errors"]), out
+    print("  ok  拥有读取 JS 遇到畸形精灵记录返回 ok=false 并带下标错误")
+
+
+def test_malformed_snapshot_pets_refuse_refresh_without_overwrite():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_malformed_test")
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "aoqi-owned.json")
+    old = {"schema": "aoqi-owned/1", "scannedAt": "old", "pets": []}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(old, f, ensure_ascii=False)
+    bad_snapshots = [
+        {"ok": True, "errors": [], "pets": ["bad"]},
+        {"ok": True, "errors": [], "pets": [{"id": 1, "name": "缺 raceId"}]},
+        {"ok": True, "errors": [], "pets": [{"id": 1, "raceId": 7115, "level": "bad"}]},
+        {"ok": True, "errors": [], "pets": [{"id": 1, "raceId": 7115, "power": "999"}]},
+        {"ok": True, "errors": [], "pets": "not-a-list"},
+    ]
+    for bad in bad_snapshots:
+        try:
+            mod.refresh_owned_from_snapshot(bad, out_path=path, source="malformed")
+        except mod.RefreshError as exc:
+            assert "拥有精灵快照记录非法" in str(exc), exc
+        else:
+            raise AssertionError(f"应拒绝畸形快照：{bad}")
+    assert json.load(open(path, encoding="utf-8")) == old
+    print("  ok  畸形实时快照拒绝写入拥有缓存并保留旧文件")
+
+
 def run():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

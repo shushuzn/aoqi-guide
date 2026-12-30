@@ -224,20 +224,30 @@ def parse_simple_params(raw: str) -> dict[str, Any]:
 
 def load_shop_config(path: str = DEFAULT_CONFIG) -> dict[int, dict[str, Any]]:
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        raise ConfigError(f"读取月福利商店配置失败：{e}") from e
+        data = WRITE_UTILS.load_json_object(path, label="月福利商店配置")
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+    raw_items = data.get("items")
+    if not isinstance(raw_items, list):
+        raise ConfigError("月福利商店配置 items 必须是数组")
     items: dict[int, dict[str, Any]] = {}
-    for raw in data.get("items") or []:
-        idx = int(raw.get("serverId", raw.get("id")))
-        cost = parse_cost(raw["cost"])
-        unlock_threshold, unlock_desc = parse_unlock(raw.get("unlock") or "")
-        parsed = parse_simple_params(raw.get("simpleParams") or "")
+    for pos, raw in enumerate(raw_items):
+        if not isinstance(raw, dict):
+            raise ConfigError(f"月福利商店配置 items[{pos}] 必须是对象")
+        try:
+            idx = int(raw.get("serverId", raw.get("id")))
+            if idx < 0:
+                raise ValueError(f"商品 index 不能为负数：{idx}")
+            cost = parse_cost(raw["cost"])
+            unlock_threshold, unlock_desc = parse_unlock(raw.get("unlock") or "")
+            parsed = parse_simple_params(raw.get("simpleParams") or "")
+            limit_num = parse_limit(raw["limit"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ConfigError(f"月福利商店配置 items[{pos}] 条目非法：{exc}") from exc
         item = dict(raw)
         item.update({
             "index": idx, "cost": cost, "costNum": cost["num"],
-            "limitNum": parse_limit(raw["limit"]),
+            "limitNum": limit_num,
             "unlockThreshold": unlock_threshold, "unlockDesc": unlock_desc,
             "kind": parsed["kind"],
         })
@@ -372,13 +382,28 @@ def shop_currency(raw: dict[str, Any]) -> int:
 
 
 def load_experience_fruit_items(path: str = EXPERIENCE_FRUIT_CONFIG) -> list[dict[str, Any]]:
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        data = WRITE_UTILS.load_json_object(path, label="经验果配置")
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+    raw_items = data.get("items")
+    if not isinstance(raw_items, list):
+        raise ConfigError("经验果配置 items 必须是数组")
     out = []
-    for raw in data.get("items") or []:
-        typ, iid, name = int(raw.get("type") or 4), int(raw.get("id") or 0), str(raw.get("name") or "").strip()
-        if typ > 0 and iid > 0 and name:
-            out.append({"type": typ, "id": iid, "name": name})
+    for pos, raw in enumerate(raw_items):
+        if not isinstance(raw, dict):
+            raise ConfigError(f"经验果配置 items[{pos}] 必须是对象")
+        try:
+            typ = int(raw.get("type") if raw.get("type") is not None else 4)
+            iid = int(raw.get("id") or 0)
+        except (TypeError, ValueError) as exc:
+            raise ConfigError(f"经验果配置 items[{pos}] 条目非法：{exc}") from exc
+        name = str(raw.get("name") or "").strip()
+        if typ <= 0 or iid <= 0 or not name:
+            raise ConfigError(f"经验果配置 items[{pos}] 的 type/id/name 非法：{raw!r}")
+        out.append({"type": typ, "id": iid, "name": name})
+    if not out:
+        raise ConfigError("经验果配置为空")
     return out
 
 

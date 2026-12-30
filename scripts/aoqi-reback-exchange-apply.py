@@ -250,10 +250,13 @@ READ_JS_TEMPLATE = r"""
   try {
     const pack = pd.getMyPets(PK_PET, true) || [];
     out.packCount = pack.length;
-    for (const p of pack) {
+    pack.forEach((p, idx) => {
       const rec = slim(p, 'pack');
-      if (rec.id && rec.raceId) out.pets.push(rec);
-    }
+      if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
+        out.errors.push('pack[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
+      }
+      out.pets.push(rec);
+    });
   } catch (e) { out.errors.push('pack: ' + ((e && e.message) || String(e))); }
   try {
     const wh = await new Promise((resolve) => {
@@ -264,10 +267,13 @@ READ_JS_TEMPLATE = r"""
       catch (e) { finish({__error: (e && e.message) || String(e)}); }
     });
     if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
-    for (const p of (wh.list || [])) {
+    (wh.list || []).forEach((p, idx) => {
       const rec = slim(p, 'vip');
-      if (rec.id && rec.raceId) out.pets.push(rec);
-    }
+      if (!Number.isInteger(rec.id) || rec.id <= 0 || !Number.isInteger(rec.raceId) || rec.raceId <= 0 || !Number.isFinite(rec.level) || rec.level < 0) {
+        out.errors.push('warehouse[' + idx + '] 精灵记录非法：id=' + rec.id + ' raceId=' + rec.raceId + ' level=' + rec.level);
+      }
+      out.pets.push(rec);
+    });
   } catch (e) { out.errors.push('warehouse svc: ' + ((e && e.message) || String(e))); }
   out.exchangeRaw = await xt(cfg.exchangeReadCmd, {i: cfg.shopId});
   out.ok = out.errors.length === 0 && !out.exchangeRaw.__timeout && !out.exchangeRaw.__error;
@@ -824,36 +830,85 @@ def load_goods_meta() -> dict[int, dict[str, Any]]:
 
 
 def parse_currencies(raw: dict[str, Any]) -> dict[int, int]:
+    """严格解析商店货币串 `cn="1:0#2:831"`，畸形分段直接抛 ValueError。"""
+    if not isinstance(raw, dict):
+        raise ValueError(f"兑换商店回包必须是对象：{type(raw).__name__}")
+    cn = raw.get("cn")
+    if cn is None:
+        cn = ""
+    if not isinstance(cn, str):
+        raise ValueError(f"兑换商店 cn 必须是字符串：{cn!r}")
     out: dict[int, int] = {}
-    for pair in str(raw.get("cn") or "").split("#"):
-        if ":" not in pair:
+    for pair in cn.split("#"):
+        if pair == "":
             continue
+        if ":" not in pair:
+            raise ValueError(f"兑换商店 cn 分段缺少冒号：{pair!r}")
         key, val = pair.split(":", 1)
         try:
             k, v = int(key), int(val)
-        except ValueError:
-            continue
-        if k > 0:
-            out[k] = v
+        except ValueError as exc:
+            raise ValueError(f"兑换商店 cn 分段不是整数：{pair!r}") from exc
+        if k <= 0 or v < 0:
+            raise ValueError(f"兑换商店 cn 分段非法：{pair!r}")
+        if k in out:
+            raise ValueError(f"兑换商店 cn 货币重复：{k}")
+        out[k] = v
     return out
 
 
+def _strict_flag(value: Any, label: str) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    raise ValueError(f"{label} 必须是布尔值或 0/1：{value!r}")
+
+
 def item_state(raw: dict[str, Any], index: int) -> dict[str, Any]:
-    st = raw.get(f"bi{index}") or {}
-    pv = st.get("pv") or {}
+    """严格读取单项商店状态；缺失商品键视为未拥有，但出现畸形结构直接报错。"""
+    if not isinstance(raw, dict):
+        raise ValueError(f"兑换商店回包必须是对象：{type(raw).__name__}")
+    key = f"bi{index}"
+    st = raw.get(key)
+    if st is None:
+        st = {}
+    if not isinstance(st, dict):
+        raise ValueError(f"商店状态 {key} 必须是对象")
+    pv = st.get("pv")
+    if pv is None:
+        pv = {}
+    if not isinstance(pv, dict):
+        raise ValueError(f"商店状态 {key}.pv 必须是对象")
+    raw_pl = pv.get("pl")
+    if raw_pl is None:
+        raw_pl = []
+    if not isinstance(raw_pl, list):
+        raise ValueError(f"商店状态 {key}.pv.pl 必须是数组")
     pl = []
-    for item in (pv.get("pl") or []):
-        if isinstance(item, dict):
-            pl.append({"pg": bool(item.get("pg")), "po": bool(item.get("po")),
-                       "claimed": bool(item.get("pg") or item.get("po"))})
-        else:
-            pl.append({"pg": False, "po": False, "claimed": False})
+    for idx, item in enumerate(raw_pl):
+        if not isinstance(item, dict):
+            raise ValueError(f"商店状态 {key}.pv.pl[{idx}] 必须是对象")
+        pg = _strict_flag(item.get("pg"), f"{key}.pv.pl[{idx}].pg")
+        po = _strict_flag(item.get("po"), f"{key}.pv.pl[{idx}].po")
+        pl.append({"pg": pg, "po": po, "claimed": bool(pg or po)})
+    tl_raw = st.get("tl")
+    if tl_raw is None:
+        tl = 0
+    elif isinstance(tl_raw, bool) or not isinstance(tl_raw, int) or tl_raw < 0:
+        raise ValueError(f"商店状态 {key}.tl 必须是非负整数：{tl_raw!r}")
+    else:
+        tl = tl_raw
+    pg = _strict_flag(pv.get("pg"), f"{key}.pv.pg")
+    po = _strict_flag(pv.get("po"), f"{key}.pv.po")
     return {
-        "pg": bool(pv.get("pg")),
-        "po": bool(pv.get("po")),
-        "claimed": bool(pv.get("pg") or pv.get("po")),
+        "pg": pg,
+        "po": po,
+        "claimed": bool(pg or po),
         "pl": pl,
-        "tl": int(st.get("tl") or 0),
+        "tl": tl,
     }
 
 
@@ -1039,16 +1094,101 @@ def resolve_enhance_target(pets: list[dict[str, Any]], candidates: list[int],
     return "强化商品必须指定 --pet-id 或 --pet-race", None
 
 
+def _strict_snapshot_int(value: Any, label: str, *, positive: bool = False) -> int:
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{label} 缺失或类型非法：{value!r}")
+    if isinstance(value, int):
+        num = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        num = int(value.strip())
+    else:
+        raise ValueError(f"{label} 必须是整数：{value!r}")
+    if positive and num <= 0:
+        raise ValueError(f"{label} 必须为正整数：{value!r}")
+    if not positive and num < 0:
+        raise ValueError(f"{label} 必须为非负整数：{value!r}")
+    return num
+
+
+def snapshot_pets_strict(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """严格解析兑换快照的 pets，保留额外养成字段供强化预检使用。"""
+    if not isinstance(snapshot, dict):
+        raise ValueError(f"兑换快照不是对象：{type(snapshot).__name__}")
+    raw = snapshot.get("pets")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("兑换快照 pets 必须是数组")
+    out: list[dict[str, Any]] = []
+    for idx, p in enumerate(raw):
+        if not isinstance(p, dict):
+            raise ValueError(f"兑换快照 pets[{idx}] 必须是对象")
+        rec = dict(p)
+        rec["id"] = _strict_snapshot_int(p.get("id"), f"pets[{idx}].id", positive=True)
+        rec["raceId"] = _strict_snapshot_int(p.get("raceId"), f"pets[{idx}].raceId", positive=True)
+        level_raw = p.get("level")
+        rec["level"] = 0 if level_raw is None else _strict_snapshot_int(
+            level_raw, f"pets[{idx}].level", positive=False)
+        rec["name"] = str(p.get("name") or "")
+        rec["bag"] = str(p.get("bag") or "pack")
+        out.append(rec)
+    return out
+
+
+def snapshot_summary(snapshot: Any, *, include_raw: bool = False) -> dict[str, Any]:
+    """生成只读回包摘要；畸形回包不抛异常，把原因写入 errors。"""
+    if not isinstance(snapshot, dict):
+        return {
+            "ok": False, "errors": [f"读取回包不是对象：{type(snapshot).__name__}"],
+            "packCount": None, "capacity": None, "petCount": 0, "currencies": {},
+            **({"exchangeRaw": None} if include_raw else {}),
+        }
+    errors = list(snapshot.get("errors")) if isinstance(snapshot.get("errors"), list) else []
+    raw_points = snapshot.get("exchangeRaw")
+    try:
+        currencies = parse_currencies({} if raw_points is None else raw_points)
+    except ValueError as exc:
+        currencies = {}
+        errors.append(f"exchangeRaw 非法：{exc}")
+    pets = snapshot.get("pets")
+    if pets is not None and not isinstance(pets, list):
+        errors.append("pets 必须是数组")
+    out: dict[str, Any] = {
+        "ok": snapshot.get("ok"), "errors": errors,
+        "packCount": snapshot.get("packCount"), "capacity": snapshot.get("capacity"),
+        "petCount": len(pets) if isinstance(pets, list) else 0,
+        "currencies": currencies,
+    }
+    if include_raw:
+        out["exchangeRaw"] = raw_points
+    return out
+
+
 def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config: dict[str, Any],
                snapshot: dict[str, Any], goods_map: dict[int, dict[str, Any]] | None = None,
                target_pet_id: int = 0, target_pet_race: int = 0, qty: int = 1,
                choice_race: int = 0, star_trace_count: int = 0) -> dict[str, Any]:
     goods_map = goods_map or {}
-    pets = snapshot.get("pets") or []
-    raw = snapshot.get("exchangeRaw") or {}
-    currencies = parse_currencies(raw)
-    pack_count = int(snapshot.get("packCount") or 0)
-    capacity = int(snapshot.get("capacity") or 0)
+    try:
+        pets = snapshot_pets_strict(snapshot)
+        raw = snapshot.get("exchangeRaw")
+        if raw is None:
+            raw = {}
+        if not isinstance(raw, dict):
+            raise ValueError("兑换商店 exchangeRaw 必须是对象")
+        currencies = parse_currencies(raw)
+        pack_raw = snapshot.get("packCount")
+        pack_count = 0 if pack_raw is None else _strict_snapshot_int(pack_raw, "packCount", positive=False)
+        cap_raw = snapshot.get("capacity")
+        capacity = 0 if cap_raw is None else _strict_snapshot_int(cap_raw, "capacity", positive=False)
+    except ValueError as exc:
+        err = f"兑换快照记录非法：{exc}"
+        return {
+            "canApply": False, "errors": [err],
+            "items": [{"index": idx, "action": "blocked", "blockedReason": err, "qty": 1, "name": ""}
+                      for idx in items],
+            "currencies": {}, "snapshotError": str(exc),
+        }
     plan: dict[str, Any] = {"canApply": True, "errors": [], "items": [], "currencies": currencies}
     spent: dict[int, int] = {}
     used_pred_ids: dict[int, int] = {}
@@ -1313,9 +1453,18 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
     plan = plan_items(items, meta_map, evo_config, snapshot, goods_map,
                       target_pet_id=pet_id, target_pet_race=pet_race, qty=qty,
                       choice_race=choice_race, star_trace_count=star_trace_count)
-    if snapshot.get("errors") or not snapshot.get("ok"):
+    if not isinstance(snapshot, dict):
         plan["canApply"] = False
-        plan["errors"].extend(f"snapshot: {x}" for x in (snapshot.get("errors") or ["exchange getInfo failed"]))
+        plan["errors"].append("snapshot: 兑换快照不是对象")
+    elif snapshot.get("errors") or not snapshot.get("ok"):
+        plan["canApply"] = False
+        snap_errors = snapshot.get("errors")
+        if isinstance(snap_errors, list):
+            plan["errors"].extend(f"snapshot: {x}" for x in snap_errors)
+        elif snap_errors:
+            plan["errors"].append(f"snapshot: {snap_errors}")
+        else:
+            plan["errors"].append("snapshot: exchange getInfo failed")
     owned_refresh = None
     apply_error = None
     if args.apply and plan.get("canApply"):
@@ -1386,12 +1535,25 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 elif (row.get("targetExchangeType") or row.get("exchangeType")) == "PetGain":
                     guard_step(args.task, f"确定：{row.get('name')}{target_suffix}兑换完成")
                     verify_snap = client.eval(build_read_js(args.wait_ms))
+                    try:
+                        verify_pets = snapshot_pets_strict(verify_snap)
+                    except ValueError as exc:
+                        item_out["verifySnapshot"] = {
+                            "ok": False if not isinstance(verify_snap, dict) else verify_snap.get("ok"),
+                            "errors": [f"回读快照精灵记录非法：{exc}"],
+                            "targetOwned": False,
+                        }
+                        item_out["errors"].append(f"回读快照精灵记录非法：{exc}")
+                        raise _ItemStop()
+                    target_owned = any(
+                        p["raceId"] == int(row.get("ri") or 0) for p in verify_pets
+                    )
                     item_out["verifySnapshot"] = {
-                        "ok": verify_snap.get("ok"), "errors": verify_snap.get("errors") or [],
-                        "targetOwned": any(int(p.get("raceId") or 0) == int(row.get("ri") or 0)
-                                           for p in (verify_snap.get("pets") or [])),
+                        "ok": verify_snap.get("ok"),
+                        "errors": verify_snap.get("errors") if isinstance(verify_snap.get("errors"), list) else [],
+                        "targetOwned": target_owned,
                     }
-                    if item_out["verifySnapshot"]["targetOwned"]:
+                    if target_owned:
                         item_out["verified"] = True
                     else:
                         item_out["errors"].append("回读背包/仓库未找到目标精灵")
@@ -1520,12 +1682,7 @@ def main(argv: list[str] | None = None) -> int:
                     star_trace_count=args.star_trace_count or 0)
                 batch_entry = {
                     "petId": pid,
-                    "snapshot": {
-                        "ok": snapshot.get("ok"), "errors": snapshot.get("errors") or [],
-                        "packCount": snapshot.get("packCount"), "capacity": snapshot.get("capacity"),
-                        "petCount": len(snapshot.get("pets") or []),
-                        "currencies": parse_currencies(snapshot.get("exchangeRaw") or {}),
-                    },
+                    "snapshot": snapshot_summary(snapshot),
                     "plan": plan_b, "ownedRefresh": owned_b, "outcomes": outcomes_b,
                 }
                 if apply_err_b:
@@ -1548,13 +1705,7 @@ def main(argv: list[str] | None = None) -> int:
             outcomes = all_outcomes
         else:
             snapshot = client.eval(build_read_js(args.wait_ms))
-            result["snapshot"] = {
-                "ok": snapshot.get("ok"), "errors": snapshot.get("errors") or [],
-                "packCount": snapshot.get("packCount"), "capacity": snapshot.get("capacity"),
-                "petCount": len(snapshot.get("pets") or []),
-                "currencies": parse_currencies(snapshot.get("exchangeRaw") or {}),
-                "exchangeRaw": snapshot.get("exchangeRaw"),
-            }
+            result["snapshot"] = snapshot_summary(snapshot, include_raw=True)
             plan, owned_refresh, apply_error, outcomes = execute_plan_on_snapshot(
                 client, snapshot, items, meta_map, evo_config, goods_map,
                 args.pet_id or 0, args.pet_race or 0, args.qty, args, refresh_mod, out_path,
@@ -1568,14 +1719,18 @@ def main(argv: list[str] | None = None) -> int:
 
         # 无论中途是否失败，都回读兑换商店与背包/仓库，并刷新拥有缓存避免“超时但实际成功”误判
         after_snapshot = client.eval(build_read_js(args.wait_ms))
-        result["after"] = {
-            "ok": after_snapshot.get("ok"), "errors": after_snapshot.get("errors") or [],
-            "packCount": after_snapshot.get("packCount"), "capacity": after_snapshot.get("capacity"),
-            "petCount": len(after_snapshot.get("pets") or []),
-            "currencies": parse_currencies(after_snapshot.get("exchangeRaw") or {}),
-            "items": {str(i): item_state(after_snapshot.get("exchangeRaw") or {}, i) for i in items},
-            "readAt": after_snapshot.get("readAt"),
-        }
+        after_summary = snapshot_summary(after_snapshot)
+        raw_after = after_snapshot.get("exchangeRaw") if isinstance(after_snapshot, dict) else None
+        after_items: dict[str, Any] = {}
+        for i in items:
+            try:
+                after_items[str(i)] = item_state(raw_after or {}, i)
+            except ValueError as exc:
+                after_summary["errors"].append(f"items[{i}] 非法：{exc}")
+                after_items[str(i)] = {"error": str(exc)}
+        after_summary["items"] = after_items
+        after_summary["readAt"] = after_snapshot.get("readAt") if isinstance(after_snapshot, dict) else None
+        result["after"] = after_summary
         if args.apply:
             try:
                 result["ownedRefreshAfter"] = refresh_mod.refresh_owned_from_snapshot(

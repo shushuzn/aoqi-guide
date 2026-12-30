@@ -813,6 +813,33 @@ def test_sign_select_options_and_apply():
     print("  ok  签到自选选项表、神运极品 StrengthenCombo 协议、po/pg 回读、契约步骤与 CLI 门禁")
 
 
+def test_malformed_sign_bag_pets_rejected():
+    mod = load_mod()
+    raw = sign_raw(days=2, claimed={1: True})
+    bad_bags = [
+        "bad",
+        ["bad"],
+        [{"id": 0, "raceId": 6547}],
+        [{"id": 123, "raceId": "bad"}],
+        [{"id": 123, "raceId": 6547, "level": "bad"}],
+        [{"id": 123, "raceId": 6547, "reachCombo": "yes"}],
+    ]
+    for bad in bad_bags:
+        try:
+            mod.normalize_sign_state(raw, None, bad)
+        except RuntimeError as exc:
+            assert "签到背包精灵" in str(exc), exc
+        else:
+            raise AssertionError(f"应拒绝畸形签到背包精灵：{bad}")
+    try:
+        mod.normalize_state({"ok": True, "sign": raw, "daily": daily_raw(), "bagPets": "bad"})
+    except RuntimeError as exc:
+        assert "bagPets" in str(exc)
+    else:
+        raise AssertionError("bagPets 非数组应拒绝")
+    print("  ok  签到快照 bagPets 畸形条目与非法结构严格拒绝")
+
+
 def test_cli_guards():
     mod = load_mod()
     td = tempfile.mkdtemp()
@@ -831,5 +858,6 @@ if __name__ == "__main__":
     test_live_sign_and_claim_apply()
     test_sign_select_options_state_and_size()
     test_sign_select_options_and_apply()
+    test_malformed_sign_bag_pets_rejected()
     test_cli_guards()
     print("aoqi-daily 测试全部通过")

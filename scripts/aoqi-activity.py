@@ -197,18 +197,31 @@ for _fdg_rule in FDG_TASKS:
     _fdg_rule["desc"] = _fdg_meta.get("desc") or ""
     _fdg_rule["prizes"] = _fdg_meta.get("prizes") or ""
 
-def _load_experience_fruit_prize_names() -> dict[str, str]:
-    path = os.path.join(HERE, "data", "experience-fruits.json")
+def _load_experience_fruit_prize_names(path: str | None = None) -> dict[str, str]:
+    path = path or os.path.join(HERE, "data", "experience-fruits.json")
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        return {
-            f"{int(x.get('type') or 4)}:{int(x.get('id') or 0)}": str(x.get("name") or "").strip()
-            for x in (data.get("items") or [])
-            if int(x.get("id") or 0) > 0 and str(x.get("name") or "").strip()
-        }
-    except (OSError, ValueError, TypeError):
-        return {}
+        data = WRITE_UTILS.load_json_object(path, label="经验果配置")
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+    raw_items = data.get("items")
+    if not isinstance(raw_items, list):
+        raise RuntimeError("经验果配置 items 必须是数组")
+    names: dict[str, str] = {}
+    for pos, x in enumerate(raw_items):
+        if not isinstance(x, dict):
+            raise RuntimeError(f"经验果配置 items[{pos}] 必须是对象")
+        try:
+            typ = int(x.get("type") if x.get("type") is not None else 4)
+            iid = int(x.get("id") or 0)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(f"经验果配置 items[{pos}] 条目非法：{exc}") from exc
+        name = str(x.get("name") or "").strip()
+        if typ <= 0 or iid <= 0 or not name:
+            raise RuntimeError(f"经验果配置 items[{pos}] 的 type/id/name 非法：{x!r}")
+        names[f"{typ}:{iid}"] = name
+    if not names:
+        raise RuntimeError("经验果配置为空")
+    return names
 
 
 # 官方奖励 material type/id -> 可读名称（来自 H5 materialdata / 经验果目录；未知类型保留原始编号）

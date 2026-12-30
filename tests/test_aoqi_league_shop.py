@@ -479,9 +479,32 @@ def test_choice_pet_plan_and_apply_chains_evolution():
     print("  ok  联盟商店任选 PetOpen 计划校验与购买后 1022_1 串接")
 
 
+def test_config_strict_validation():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    def check_bad(filename, content):
+        path = os.path.join(td, filename)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        try:
+            mod.load_shop_config(path)
+        except mod.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"应拒绝畸形配置：{filename}: {content}")
+    check_bad("bad1.json", "[]")
+    check_bad("bad2.json", '{"currency": "bad", "shopId": 6, "actId": 1792}')
+    check_bad("bad3.json", '{"currency": {"type": 134, "id": 1}, "shopId": 6, "actId": 1792, "items": "bad"}')
+    check_bad("bad4.json", '{"currency": {"type": 134, "id": 1}, "shopId": 6, "actId": 1792, "items": ["bad"]}')
+    check_bad("bad5.json", '{"currency": {"type": 134, "id": 1}, "shopId": 6, "actId": 1792, "items": [{"serverId": 0, "cost": "bad", "limit": "2:1", "simpleParams": "Choice,|PetGain,1"}]}')
+    check_bad("bad6.json", '{"currency": {"type": 134, "id": 1}, "shopId": 6, "actId": 1792, "items": [{"serverId": 0, "cost": "134:1:1", "limit": "2:1", "simpleParams": "Choice,|PetGain,1", "optionLabels": "bad"}]}')
+    print("  ok  联盟商店配置畸形结构严格拒绝")
+
+
 def main():
     test_config()
     test_parse_picks()
+    test_config_strict_validation()
     test_plan_source_and_yuanhun()
     test_plan_block_rules()
     test_build_js_and_payload_rules()
