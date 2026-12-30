@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """aoqi-pet-evo.py 通用精灵进化/新获得（1022_1，PetEvoPanelClient.evoPet）接口包装。
 
-默认只读预览；只有显式 `--apply --user-said <用户原话>` 才写入：
+默认只读预览；只有显式 `--apply --user-said <用户原话>` 才写入；目标 raceId 已拥有时拒绝规划重复进化或直接新获得：
 1. 先实时读取背包 + 仓库并刷新仓库外拥有缓存（`aoqi-preclaim-refresh.py` 门禁），刷新失败零写入中止；
 2. 校验目标 `raceId` 的官方进化配置（`docs/data/pet-evo-config.json` 的 `evoType / requiredRaces / cmdEvoId`）：
    - `evoType=2` 仅放入进化：必须有 `requiredRaces` 前置形态，发送 `pi=<前置实例>, ch:1`；
@@ -239,11 +239,21 @@ def evaluate_evolve_state(entry: dict[str, Any], pets: list[dict[str, Any]], tar
                     "reason": f"前置实例 {explicit_pi} 当前 raceId={pi_race}，已变为目标精灵",
                 })
             elif pi_race in required:
-                state.update({
-                    "verdict": "not_evolved",
-                    "confidence": "high",
-                    "reason": f"前置实例 {explicit_pi} 仍为 requiredRaces 中的 raceId={pi_race}，尚未进化",
-                })
+                if target_owned:
+                    state.update({
+                        "verdict": "target_owned",
+                        "confidence": "high",
+                        "reason": (
+                            f"目标 raceId={target_race} 已拥有 {target_count} 只，且前置实例 {explicit_pi} "
+                            f"仍为 raceId={pi_race}；不再重复规划进化"
+                        ),
+                    })
+                else:
+                    state.update({
+                        "verdict": "not_evolved",
+                        "confidence": "high",
+                        "reason": f"前置实例 {explicit_pi} 仍为 requiredRaces 中的 raceId={pi_race}，尚未进化",
+                    })
             else:
                 state.update({
                     "verdict": "unknown",
@@ -313,6 +323,10 @@ def plan_evolve(entry: dict[str, Any], pets: list[dict[str, Any]], target_race: 
     if evi is not None and int(evi) != cfg_evi:
         raise EvoError(f"--evi={evi} 与官方 cmdEvoId={cfg_evi} 不一致")
     target_before = sum(1 for p in pets if int(p.get("raceId") or 0) == int(target_race))
+    if target_before > 0:
+        raise EvoError(
+            f"目标精灵 raceId={target_race} 已拥有 {target_before} 只，拒绝重复规划进化或直接新获得"
+        )
     pred: dict[str, Any] | None = None
     direct_new = pet_id is not None and int(pet_id) == -1
     if direct_new:

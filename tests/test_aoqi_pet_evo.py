@@ -322,7 +322,15 @@ def test_evaluate_evolve_state_verdicts():
     assert direct_todo["verdict"] == "not_evolved"
     auto_pending = mod.evaluate_evolve_state(new_gain_entry(), sample_pets(), 6515, None)
     assert auto_pending["verdict"] == "not_evolved" and auto_pending["requiredFoundCount"] == 0
-    print("  ok  只读状态判定区分 already_evolved / not_evolved / unknown 并输出 piRaceId")
+    owned_conflict = mod.evaluate_evolve_state(
+        entry,
+        [{"id": 27, "raceId": 5257}, {"id": 300, "raceId": 6547}],
+        6547,
+        27,
+    )
+    assert owned_conflict["verdict"] == "target_owned" and owned_conflict["targetOwned"] is True
+    assert owned_conflict["piRaceId"] == 5257 and "不再重复规划进化" in owned_conflict["reason"]
+    print("  ok  只读状态判定区分 already_evolved / target_owned / not_evolved / unknown 并输出 piRaceId")
 
 
 def test_readonly_recheck_reports_already_evolved():
@@ -387,6 +395,78 @@ def test_readonly_recheck_reports_already_evolved():
     print("  ok  1022_1 超时后只读复核直接给出已进化/未知结论")
 
 
+def test_plan_evolve_rejects_owned_target():
+    mod = load_mod()
+    pets = sample_pets() + [{"id": 300, "raceId": 6547, "name": "[灵初]千金铸运·金玉", "level": 1, "bag": "vip"}]
+    for pet_id in (27, None, -1):
+        try:
+            mod.plan_evolve(sample_entry(), pets, 6547, pet_id)
+            raise AssertionError("目标已拥有时不应生成重复进化或新获得计划")
+        except mod.EvoError as e:
+            assert "已拥有" in str(e)
+    print("  ok  pet-evo 目标已拥有时拒绝重复规划进化或直接新获得")
+
+
+def test_main_rejects_owned_target_without_write():
+    import contextlib
+    import io
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    out = os.path.join(td, "out.json")
+    real_loader = mod.load_module
+    writes = []
+    pets = [
+        {"id": 27, "raceId": 5257, "name": "[神运]神愿千金·金玉", "level": 8, "bag": "pack"},
+        {"id": 300, "raceId": 6547, "name": "[灵初]千金铸运·金玉", "level": 1, "bag": "vip"},
+    ]
+
+    class FakeClient:
+        def __init__(self, cdp=None, headless=False, chromium=None, startup_timeout=60, settle_sec=0):
+            pass
+
+        def connect(self):
+            return None
+
+        def close(self):
+            return None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def eval(self, js):
+            if "wait_ready" in js or "AQLib/ServiceContainer" in js:
+                return {"ok": True, "packCount": 1}
+            if "xt('1022_1'" in js:
+                writes.append(js)
+                return {"ok": True, "response": {"r": 0}}
+            return {"ok": True, "errors": [], "pets": json.loads(json.dumps(pets))}
+
+    class FakeAPI:
+        AQLibClient = FakeClient
+
+    def fake_loader(name, filename):
+        if filename == "aoqi-api.py":
+            return FakeAPI
+        return real_loader(name, filename)
+
+    mod.load_module = fake_loader
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--apply", "--user-said", "尝试", "--out", out])
+        assert rc == 2
+        assert writes == []
+        saved = json.load(open(out, encoding="utf-8"))
+        assert saved["plan"] is None and saved["writeAttempted"] == 0
+        assert saved["state"]["verdict"] == "target_owned"
+        assert any("已拥有" in e for e in saved["errors"])
+    finally:
+        mod.load_module = real_loader
+    print("  ok  pet-evo 目标已拥有时 apply 被阻断且零写入")
+
+
 def test_cli_requires_user_said_with_apply():
     mod = load_mod()
     args = mod.parse_args(["--ri", "6547", "--apply"])
@@ -410,6 +490,8 @@ def main():
     test_owned_refresh_pool_warning_exposed()
     test_evaluate_evolve_state_verdicts()
     test_readonly_recheck_reports_already_evolved()
+    test_plan_evolve_rejects_owned_target()
+    test_main_rejects_owned_target_without_write()
     test_cli_requires_user_said_with_apply()
     print("全部通过 ✓")
 

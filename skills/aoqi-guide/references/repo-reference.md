@@ -52,7 +52,7 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 `scripts/aoqi-pet-evo.py` 写前/写后刷新拥有缓存（`cacheStale/warnings`，`--strict-refresh` 返回退出码 3）；复用共享
 `classifyWriteResp`（`requireR=true`）并统计 `writeAttempted/writeOk/ambiguousWrite`，超时/不确定写由写后背包/仓库回读证明进化完成时
 按 `verifiedByReadback/ambiguousConfirmedByReadback` 确认成功并告警，结果 JSON 原子写入；`evaluate_evolve_state` 只读判定
-`verdict=already_evolved|not_evolved|unknown` 供超时复核。
+`verdict=already_evolved|target_owned|not_evolved|unknown` 供超时复核；目标 raceId 已拥有且前置仍在时判 `target_owned`，`plan_evolve` 拒绝重复规划进化或直接新获得。
 
 ### 模拟器求解参数
 

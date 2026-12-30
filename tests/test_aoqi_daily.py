@@ -546,8 +546,11 @@ def test_sign_select_options_and_apply():
         ]
 
     def run_cli(extra):
+        cmd = list(extra)
+        if "--owned-cache" not in cmd:
+            cmd += ["--owned-cache", owned_cache]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            rc = mod.main(extra + ["--out", out_path, "--throttle-ms", "0"])
+            rc = mod.main(cmd + ["--out", out_path, "--throttle-ms", "0"])
         with open(out_path, encoding="utf-8") as f:
             data = json.load(f)
         return rc, data

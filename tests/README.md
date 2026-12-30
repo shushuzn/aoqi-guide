@@ -60,7 +60,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
 | `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验 |
 | `tests/test_aoqi_pet_dict.py` | 精灵图鉴获得方式只读查询、入口活动在线核验与 PetOpen 语义 |
-| `tests/test_aoqi_pet_evo.py` | 精灵进化/直接新获得（`pi=-1,ch:0`）接口与官方 evoType 配置校验 |
+| `tests/test_aoqi_pet_evo.py` | 精灵进化/直接新获得（`pi=-1,ch:0`）接口与官方 evoType 配置校验；目标已拥有时拒绝重复规划 |
 | `tests/test_aoqi_pet_move.py` | 仓库取回背包、满包阻断与写后回读 |
 | `tests/test_aoqi_pet_organize.py` | 按时代整理背包/仓库 |
 | `tests/test_aoqi_preclaim_refresh.py` | 领取前拥有精灵刷新与缓存保留 |
