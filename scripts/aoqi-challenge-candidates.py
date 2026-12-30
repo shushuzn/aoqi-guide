@@ -37,7 +37,6 @@ import argparse
 import datetime as dt
 import glob
 import importlib.util
-import json
 import os
 import re
 import sys
@@ -121,16 +120,12 @@ def clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:
     return max(low, min(high, value))
 
 
-def read_json(path: str) -> Any:
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+def read_json(path: str, *, label: str = "JSON 文件") -> Any:
+    return WRITE_UTILS.load_json_file(path, label=label)
 
 
 def load_state_pets(path: str) -> list[dict[str, Any]]:
-    try:
-        data = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"账号状态文件读取失败：{path}：{exc}") from exc
+    data = read_json(path, label="账号状态文件")
     if isinstance(data, dict):
         pets = data.get("pets")
     elif isinstance(data, list):
@@ -143,10 +138,7 @@ def load_state_pets(path: str) -> list[dict[str, Any]]:
 
 
 def load_dictionary(path: str) -> list[dict[str, Any]]:
-    try:
-        data = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"图鉴字典读取失败：{path}：{exc}") from exc
+    data = read_json(path, label="图鉴字典")
     if isinstance(data, dict):
         for key in ("items", "data", "pets"):
             if isinstance(data.get(key), list):
@@ -160,10 +152,7 @@ def load_dictionary(path: str) -> list[dict[str, Any]]:
 def load_docs_details(docs_dir: str) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for path in sorted(glob.glob(os.path.join(docs_dir, "*.json"))):
-        try:
-            data = read_json(path)
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"图鉴归档读取失败：{path}：{exc}") from exc
+        data = read_json(path, label="图鉴归档")
         items = data.get("items") if isinstance(data, dict) else data
         if not isinstance(items, list):
             raise ValueError(f"图鉴归档必须为数组或含 items 列表的 JSON：{path}")
@@ -178,10 +167,7 @@ def load_docs_details(docs_dir: str) -> dict[str, dict[str, Any]]:
 def load_modeled_ids(path: str) -> set[str]:
     if not os.path.exists(path):
         return set()
-    try:
-        data = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"已建模清单读取失败：{path}：{exc}") from exc
+    data = read_json(path, label="已建模清单")
     ids = data.get("ids") if isinstance(data, dict) else data
     if not isinstance(ids, list):
         raise ValueError(f"已建模清单必须为数组或含 ids 列表的 JSON：{path}")
@@ -203,10 +189,7 @@ def load_stage_targets(stages_dir: str) -> dict[str, dict[str, list[str]]]:
     """
     out: dict[str, dict[str, list[str]]] = {"names": {}, "sids": {}, "raceIds": {}}
     for path in sorted(glob.glob(os.path.join(stages_dir, "*.json"))):
-        try:
-            data = read_json(path)
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"关卡文件读取失败：{path}：{exc}") from exc
+        data = read_json(path, label="关卡文件")
         if not isinstance(data, dict):
             raise ValueError(f"关卡文件根节点必须是对象：{path}")
         stage_id = str(data.get("id") or os.path.splitext(os.path.basename(path))[0])
@@ -282,10 +265,7 @@ def load_spirits_index(path: str) -> list[dict[str, Any]] | None:
     """读取公开图鉴索引（与网页 matchPets 使用同一份数据）；不存在时返回 None，损坏报错。"""
     if not path or not os.path.exists(path):
         return None
-    try:
-        data = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"公开图鉴索引读取失败：{path}：{exc}") from exc
+    data = read_json(path, label="公开图鉴索引")
     if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
         raise ValueError(f"公开图鉴索引必须是含 rows 列表的对象：{path}")
     out: list[dict[str, Any]] = []
@@ -510,10 +490,7 @@ def load_evo_config(path: str) -> dict[str, dict[str, Any]]:
     """按规范化名称索引官方进化配置的前置形态名称与 raceId；文件损坏或结构非法直接报错。"""
     if not os.path.exists(path):
         raise ValueError(f"官方进化配置不存在：{path}")
-    try:
-        data = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"官方进化配置读取失败：{path}：{exc}") from exc
+    data = read_json(path, label="官方进化配置")
     if not isinstance(data, dict) or not isinstance(data.get("entries"), dict):
         raise ValueError(f"官方进化配置必须是含 entries 对象的 JSON：{path}")
     entries = data["entries"]
@@ -532,15 +509,13 @@ def load_evo_config(path: str) -> dict[str, dict[str, Any]]:
             raw_races = []
         if not isinstance(raw_races, list):
             raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 必须是列表：{path}")
-        req_races: list[int] = []
-        for raw in raw_races:
-            if isinstance(raw, bool):
-                raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{raw!r}")
-            try:
-                req_races.append(int(raw))
-            except (TypeError, ValueError) as exc:
-                raise ValueError(
-                    f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{raw!r}") from exc
+        try:
+            req_races = WRITE_UTILS.parse_int_list(
+                raw_races, label=f"官方进化配置 entries[{key!r}].requiredRaces", source=path,
+                positive=True, dedupe=False)
+        except ValueError as exc:
+            raise ValueError(
+                f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{exc}") from exc
         raw_name = entry.get("name")
         if raw_name is not None and not isinstance(raw_name, str):
             raise ValueError(f"官方进化配置 entries[{key!r}].name 必须是字符串：{path}")
@@ -882,10 +857,7 @@ def load_bridge_index(path: str | None) -> dict[str, dict[str, Any]]:
     """读取一个或多个 aoqi-challenge-bridge/1 结果，按 stageId 建索引。"""
     if not path:
         return {}
-    try:
-        data = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"桥接文件读取失败：{path}：{exc}") from exc
+    data = read_json(path, label="桥接文件")
     entries: list[dict[str, Any]] = []
     expected_schema = "aoqi-challenge-bridge/1"
     if isinstance(data, dict) and data.get("schema") == expected_schema:

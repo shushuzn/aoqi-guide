@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import tempfile
 from typing import Any
@@ -36,6 +37,161 @@ def require_object_list(value: Any, *, label: str, source: str = "") -> list[dic
         if not isinstance(item, dict):
             raise ValueError(f"{label}存在非对象条目（第 {index} 项）{suffix}")
     return value
+
+
+def load_json_file(path: str, *, label: str = "JSON 文件") -> Any:
+    """读取 JSON 文件；打开、解析失败统一带标签与路径报错，不返回空值兜底。"""
+    target = os.path.abspath(path)
+    try:
+        with open(target, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{label}读取失败：{path}：{exc}") from exc
+
+
+def load_json_object(path: str, *, label: str = "JSON 文件") -> dict[str, Any]:
+    data = load_json_file(path, label=label)
+    if not isinstance(data, dict):
+        raise ValueError(f"{label}必须是 JSON 对象：{path}")
+    return data
+
+
+def _parse_int(text: str, *, label: str, index_label: str, source: str, positive: bool) -> int:
+    raw = text.strip()
+    if not re.fullmatch(r"[+-]?\d+", raw):
+        suffix = f"：{source}" if source else ""
+        raise ValueError(f"{label} {index_label}存在非法值：{text!r}{suffix}")
+    value = int(raw)
+    if positive and value <= 0:
+        suffix = f"：{source}" if source else ""
+        raise ValueError(f"{label} {index_label}必须为正整数：{text!r}{suffix}")
+    return value
+
+
+def parse_int_list(value: Any, *, label: str, source: str = "", positive: bool = False,
+                   dedupe: bool = False, allow_none: bool = False) -> list[int]:
+    """解析整数列表（仅接受 list/tuple/set，逐项严格校验，拒绝 bool/非法字符串）。"""
+    suffix = f"：{source}" if source else ""
+    if value is None:
+        if allow_none:
+            return []
+        raise ValueError(f"{label}必须是列表{suffix}")
+    if not isinstance(value, (list, tuple, set)):
+        raise ValueError(f"{label}必须是列表{suffix}")
+    out: list[int] = []
+    for index, item in enumerate(value):
+        if isinstance(item, bool):
+            raise ValueError(f"{label}第 {index} 项存在非法值：{item!r}{suffix}")
+        if isinstance(item, int):
+            n = item
+        elif isinstance(item, str):
+            n = _parse_int(item, label=label, index_label=f"第 {index} 项", source=source, positive=positive)
+        else:
+            raise ValueError(f"{label}第 {index} 项存在非法值：{item!r}{suffix}")
+        if positive and n <= 0:
+            raise ValueError(f"{label}第 {index} 项必须为正整数：{item!r}{suffix}")
+        if dedupe and n in out:
+            continue
+        out.append(n)
+    return out
+
+
+def parse_positive_int_list(value: Any, *, label: str, source: str = "",
+                            dedupe: bool = True) -> list[int]:
+    """解析正整数列表/逗号分隔字符串/单个正整数；空值返回空列表，非法值带来源报错且去重保序。"""
+    if value is None:
+        return []
+    if isinstance(value, bool):
+        raise ValueError(f"{label} 含非法整数：{value!r}")
+    if isinstance(value, int):
+        if value <= 0:
+            raise ValueError(f"{label} 含非正整数：{value!r}")
+        return [value]
+    if isinstance(value, str):
+        text = value.replace("，", ",")
+        items = [part.strip() for part in text.split(",") if part.strip()]
+        out: list[int] = []
+        suffix = f"：{source}" if source else ""
+        for part in items:
+            if not re.fullmatch(r"[+-]?\d+", part):
+                raise ValueError(f"{label} 含非法整数：{part!r}{suffix}")
+            n = int(part)
+            if n <= 0:
+                raise ValueError(f"{label} 含非正整数：{part!r}{suffix}")
+            if dedupe and n in out:
+                continue
+            out.append(n)
+        return out
+    if isinstance(value, (list, tuple, set)):
+        suffix = f"：{source}" if source else ""
+        out = []
+        for item in value:
+            if isinstance(item, bool):
+                raise ValueError(f"{label} 含非法整数：{item!r}{suffix}")
+            if isinstance(item, int):
+                n = item
+            elif isinstance(item, str):
+                text = item.strip()
+                if not re.fullmatch(r"[+-]?\d+", text):
+                    raise ValueError(f"{label} 含非法整数：{item!r}{suffix}")
+                n = int(text)
+            else:
+                raise ValueError(f"{label} 含非法整数：{item!r}{suffix}")
+            if n <= 0:
+                raise ValueError(f"{label} 含非正整数：{item!r}{suffix}")
+            if dedupe and n in out:
+                continue
+            out.append(n)
+        return out
+    raise ValueError(f"{label} 必须是逗号分隔字符串或整数列表")
+
+
+def require_pet_records(value: Any, *, label: str, source: str = "") -> list[dict[str, Any]]:
+    """校验精灵对象列表：每项必须是带正整数 id 的对象；用于状态快照合并/扫描边界。"""
+    pets = require_object_list(value, label=label, source=source)
+    suffix = f"：{source}" if source else ""
+    for index, rec in enumerate(pets):
+        pid = rec.get("id")
+        if isinstance(pid, bool):
+            raise ValueError(f"{label} 第 {index} 项 id 非法：{pid!r}{suffix}")
+        try:
+            pid_int = int(pid)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} 第 {index} 项 id 非法：{pid!r}{suffix}") from exc
+        if pid_int <= 0:
+            raise ValueError(f"{label} 第 {index} 项 id 必须为正整数：{pid!r}{suffix}")
+    return pets
+
+
+def merge_pet_scan_states(prev: Any, new: Any) -> dict[str, Any]:
+    """把按 pet_ids 局部重扫结果合并回上一轮快照；prev/new 的 pets 都须为带正整数 id 的对象列表。"""
+    def load_pets(state: Any, label: str) -> list[dict[str, Any]]:
+        if state is None:
+            return []
+        if not isinstance(state, dict):
+            raise ValueError(f"{label} 必须是 JSON 对象")
+        raw = state.get("pets")
+        if raw is None:
+            return []
+        return require_pet_records(raw, label=f"{label} pets", source=label)
+
+    if not isinstance(new, dict):
+        raise ValueError("new 必须是 JSON 对象")
+    new_pets = load_pets(new, "new")
+    prev_pets = load_pets(prev, "prev")
+    if not prev_pets:
+        return new
+    merged = dict(prev)
+    by_id: dict[int, dict[str, Any]] = {}
+    for rec in prev_pets:
+        by_id[int(rec["id"])] = rec
+    for rec in new_pets:
+        by_id[int(rec["id"])] = rec
+    merged["pets"] = list(by_id.values())
+    for key in ("balances", "stargodCatalog", "collectedAt", "errs", "warehouseFailed"):
+        if key in new:
+            merged[key] = new[key]
+    return merged
 
 
 def parse_eras(value: str) -> list[str]:

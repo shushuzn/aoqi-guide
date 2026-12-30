@@ -335,6 +335,82 @@ def test_parse_eras_and_require_object_list():
     print("  ok  parse_eras 空值报错与 require_object_list 严格校验带下标/来源")
 
 
+
+
+def test_strict_json_list_and_merge_helpers():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "data.json")
+        try:
+            mod.load_json_file(os.path.join(td, "missing.json"), label="配置")
+            raise AssertionError("缺失 JSON 应带路径报错")
+        except ValueError as exc:
+            assert "配置读取失败" in str(exc) and "missing.json" in str(exc)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        for loader, label, needle in ((mod.load_json_file, "配置", "配置读取失败"),
+                                      (mod.load_json_object, "配置对象", "配置对象读取失败")):
+            try:
+                loader(path, label=label)
+                raise AssertionError("损坏 JSON 应带路径报错")
+            except ValueError as exc:
+                assert needle in str(exc) and path in str(exc), str(exc)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump([], fh)
+        try:
+            mod.load_json_object(path, label="配置对象")
+            raise AssertionError("非对象 JSON 应报错")
+        except ValueError as exc:
+            assert "必须是 JSON 对象" in str(exc) and path in str(exc)
+    assert mod.parse_positive_int_list(None, label="ids") == []
+    assert mod.parse_positive_int_list(4, label="ids") == [4]
+    assert mod.parse_positive_int_list("1，2, 2", label="ids") == [1, 2]
+    assert mod.parse_positive_int_list([3, "2", 3], label="ids") == [3, 2]
+    for raw, needle in ((True, "非法整数"), (0, "非正整数"), ("1,bad", "非法整数"),
+                        ("1,0", "非正整数"), ([True], "非法整数"), ([1.5], "非法整数"),
+                        (1.5, "逗号分隔字符串或整数列表")):
+        try:
+            mod.parse_positive_int_list(raw, label="ids")
+            raise AssertionError(f"非法整数输入应报错：{raw!r}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+    assert mod.parse_int_list(["1", 2], label="races", positive=True) == [1, 2]
+    assert mod.parse_int_list(None, label="races", allow_none=True) == []
+    for raw, needle in (("1", "必须是列表"), (None, "必须是列表"),
+                        ([True], "非法值"), (["bad"], "存在非法值"), ([0], "必须为正整数")):
+        try:
+            mod.parse_int_list(raw, label="races", positive=True)
+            raise AssertionError(f"非法整数列表应报错：{raw!r}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+    try:
+        mod.require_pet_records([{"id": True}], label="pets", source="s")
+        raise AssertionError("bool id 应被拒绝")
+    except ValueError as exc:
+        assert "pets 第 0 项 id 非法" in str(exc) and "：s" in str(exc)
+    try:
+        mod.require_pet_records([{"id": 0}], label="pets", source="s")
+        raise AssertionError("非正整数 id 应被拒绝")
+    except ValueError as exc:
+        assert "必须为正整数" in str(exc)
+    assert mod.merge_pet_scan_states(None, {"pets": [{"id": 1, "v": 2}]}) == {"pets": [{"id": 1, "v": 2}]}
+    merged = mod.merge_pet_scan_states(
+        {"pets": [{"id": 1, "v": 1}], "collectedAt": "t1", "balances": {"gold": 1}},
+        {"pets": [{"id": 1, "v": 2}, {"id": 2, "v": 3}], "collectedAt": "t2", "balances": {"gold": 2}},
+    )
+    assert merged["collectedAt"] == "t2" and merged["balances"] == {"gold": 2}
+    assert {p["id"]: p["v"] for p in merged["pets"]} == {1: 2, 2: 3}
+    for prev, new, needle in (("bad", {}, "prev 必须是 JSON 对象"),
+                              ({}, [], "new 必须是 JSON 对象"),
+                              ({"pets": [{"id": "bad"}]}, {"pets": []}, "prev pets 第 0 项 id 非法")):
+        try:
+            mod.merge_pet_scan_states(prev, new)
+            raise AssertionError(f"畸形扫描合并输入应报错：{prev!r}/{new!r}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+    print("  ok  共享严格 JSON 读取、整数列表解析、精灵记录校验与局部重扫合并")
+
+
 def main():
     test_atomic_write_text_and_json()
     test_classify_write_resp_python_and_js_parity()
@@ -345,6 +421,7 @@ def main():
     test_finalize_write_result_unifies_pending_fields_and_warnings()
     test_assert_outside_repo()
     test_parse_eras_and_require_object_list()
+    test_strict_json_list_and_merge_helpers()
     print("全部通过 ✓")
 
 

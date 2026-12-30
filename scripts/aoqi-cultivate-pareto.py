@@ -1047,49 +1047,14 @@ def extract_goal_pet_ids(goal_file: str | None = None,
     """从桥接输出 JSON 或逗号列表提取目标精灵实例 petId；非法值直接报错。"""
     ids: list[int] = []
 
-    def parse_pet_id(raw, label: str) -> int:
-        if isinstance(raw, bool):
-            raise ValueError(f"{label} 含非法 petId：{raw!r}")
-        if isinstance(raw, int):
-            value = raw
-        elif isinstance(raw, str):
-            text = raw.strip()
-            if not re.fullmatch(r"[+-]?\d+", text):
-                raise ValueError(f"{label} 含非法 petId：{raw!r}")
-            value = int(text)
-        else:
-            raise ValueError(f"{label} 含非法 petId：{raw!r}")
-        if value <= 0:
-            raise ValueError(f"{label} 的 petId 必须为正整数：{raw!r}")
-        return value
-
     def add_labeled(raw, label: str) -> None:
-        if raw is None:
-            return
-        if isinstance(raw, (list, tuple, set)):
-            for index, item in enumerate(raw):
-                add_labeled(item, f"{label} 第 {index} 项")
-            return
-        if isinstance(raw, str):
-            for index, part in enumerate(raw.split(",")):
-                text = part.strip()
-                if not text:
-                    continue
-                value = parse_pet_id(text, f"{label} 第 {index} 段")
-                if value not in ids:
-                    ids.append(value)
-            return
-        value = parse_pet_id(raw, label)
-        if value not in ids:
-            ids.append(value)
+        for value in WRITE_UTILS.parse_positive_int_list(raw, label=label):
+            if value not in ids:
+                ids.append(value)
 
     add_labeled(goal_pet_ids_arg, "goal_pet_ids")
     if goal_file:
-        try:
-            with open(os.path.abspath(goal_file), "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"目标文件读取失败：{goal_file}：{exc}") from exc
+        data = WRITE_UTILS.load_json_file(goal_file, label="目标文件")
         if isinstance(data, list):
             add_labeled(data, "目标文件列表")
         elif isinstance(data, dict):
@@ -1232,10 +1197,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     state_path = os.path.abspath(args.state)
     try:
-        with open(state_path, "r", encoding="utf-8") as fh:
-            state = json.load(fh)
-    except (OSError, ValueError) as exc:
-        print(f"错误：培养状态读取失败：{state_path}：{exc}", file=sys.stderr)
+        state = WRITE_UTILS.load_json_file(args.state, label="培养状态")
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
         return 2
     if not isinstance(state, dict):
         print(f"错误：培养状态必须是 JSON 对象：{state_path}", file=sys.stderr)

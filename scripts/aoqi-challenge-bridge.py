@@ -43,9 +43,8 @@ def load_pareto_module():
     return _load_module("aoqi_cultivate_pareto_for_challenge_bridge", "aoqi-cultivate-pareto.py")
 
 
-def read_json(path: str) -> Any:
-    with open(os.path.abspath(path), "r", encoding="utf-8") as fh:
-        return json.load(fh)
+def read_json(path: str, *, label: str = "JSON 文件") -> Any:
+    return WRITE_UTILS.load_json_file(path, label=label)
 
 
 def _int(value: Any, default: int = 0) -> int:
@@ -56,29 +55,7 @@ def _int(value: Any, default: int = 0) -> int:
 
 
 def _int_list(values: Any, *, label: str = "petIds") -> list[int]:
-    out: list[int] = []
-    if values is None:
-        return out
-    if isinstance(values, str):
-        items = [x.strip() for x in values.split(",") if x.strip()]
-    elif isinstance(values, (list, tuple, set)):
-        items = list(values)
-    else:
-        raise ValueError(f"{label} 必须是逗号分隔字符串或整数列表")
-    for value in items:
-        if isinstance(value, bool):
-            raise ValueError(f"{label} 含非法整数：{value!r}")
-        if isinstance(value, int):
-            n = value
-        elif isinstance(value, str) and value.strip().lstrip("+-").isdigit():
-            n = int(value.strip())
-        else:
-            raise ValueError(f"{label} 含非法整数：{value!r}")
-        if n <= 0:
-            raise ValueError(f"{label} 含非正整数：{value!r}")
-        if n not in out:
-            out.append(n)
-    return out
+    return WRITE_UTILS.parse_positive_int_list(values, label=label)
 
 
 def assert_outside_repo(path: str) -> str:
@@ -98,10 +75,7 @@ def state_pets(state: dict, *, source: str = "") -> list[dict]:
 
 
 def load_state(path: str) -> dict:
-    try:
-        data = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"培养状态读取失败：{path}：{exc}") from exc
+    data = read_json(path, label="培养状态")
     if not isinstance(data, dict) or not isinstance(data.get("pets"), list):
         raise ValueError(f"培养状态缺少 pets 列表：{path}")
     WRITE_UTILS.require_object_list(data["pets"], label="培养状态 pets", source=path)
@@ -112,10 +86,7 @@ def load_stage_meta(stage_id: str | None = None, stage_file: str | None = None,
                     stages_dir: str = DEFAULT_STAGES_DIR) -> tuple[dict | None, str | None]:
     if stage_file:
         path = os.path.abspath(stage_file)
-        try:
-            data = read_json(path)
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"关卡文件读取失败：{path}：{exc}") from exc
+        data = read_json(path, label="关卡文件")
         if not isinstance(data, dict):
             raise ValueError(f"关卡文件不是对象：{stage_file}")
         return data, path
@@ -124,10 +95,7 @@ def load_stage_meta(stage_id: str | None = None, stage_file: str | None = None,
     safe = os.path.basename(str(stage_id))
     path = os.path.join(stages_dir, f"{safe}.json")
     if os.path.exists(path):
-        try:
-            data = read_json(path)
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"关卡文件读取失败：{path}：{exc}") from exc
+        data = read_json(path, label="关卡文件")
         if not isinstance(data, dict):
             raise ValueError(f"关卡文件不是对象：{path}")
         return data, path
@@ -157,10 +125,7 @@ def select_candidate(candidate_doc: Any, *, race_id: int | None = None,
 def load_candidate_doc(path: str | None) -> dict | None:
     if not path:
         return None
-    try:
-        data = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"候选文件读取失败：{path}：{exc}") from exc
+    data = read_json(path, label="候选文件")
     if not isinstance(data, dict):
         raise ValueError(f"候选文件根节点必须是对象：{path}")
     if data.get("schema") != "aoqi-challenge-candidates/2":
@@ -178,10 +143,7 @@ def load_sid_index(index_path: str | None = None) -> tuple[list | None, dict]:
               "rowCount": 0, "reason": "找不到精灵索引文件"}
     if not os.path.exists(path):
         return None, status
-    try:
-        index = read_json(path)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"精灵索引读取失败：{path}：{exc}") from exc
+    index = read_json(path, label="精灵索引")
     if not isinstance(index, dict) or not isinstance(index.get("rows"), list):
         raise ValueError(f"精灵索引必须是含 rows 列表的对象：{path}")
     rows = index["rows"]
@@ -822,10 +784,7 @@ def main(argv: list[str] | None = None) -> int:
         def load_optional(path: str | None, label: str) -> Any:
             if not path:
                 return None
-            try:
-                return read_json(path)
-            except (OSError, ValueError) as exc:
-                raise ValueError(f"{label}读取失败：{path}：{exc}") from exc
+            return read_json(path, label=label)
 
         solve_doc = load_optional(args.solve_file, "求解结果")
         confirm_doc = load_optional(args.confirm_file, "确认结果")

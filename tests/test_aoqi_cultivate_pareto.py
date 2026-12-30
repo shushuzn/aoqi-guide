@@ -598,13 +598,13 @@ def test_challenge_goal_weighting():
             mod.extract_goal_pet_ids(None, "1, 2,bad")
             raise AssertionError("目标 petId 字符串含非法值应报错")
         except ValueError as exc:
-            assert "非法 petId" in str(exc) and "bad" in str(exc)
+            assert "含非法整数" in str(exc) and "bad" in str(exc)
         for raw, needle in (
             ({"schema": "aoqi-challenge-bridge/1", "lineupPets": "bad"}, "lineupPets 必须是对象列表"),
             ({"schema": "aoqi-challenge-bridge/1", "lineupPets": ["bad"]}, "第 0 项必须是对象"),
             ({"schema": "aoqi-challenge-bridge/1", "lineupPets": [{"name": "缺 id"}]}, "缺少 petId"),
             ({"schema": "aoqi-challenge-bridge/1", "target": []}, "target 必须是对象"),
-            ({"schema": "aoqi-challenge-bridge/1", "petIds": [0]}, "必须为正整数"),
+            ({"schema": "aoqi-challenge-bridge/1", "petIds": [0]}, "含非正整数"),
         ):
             with open(goal_path, "w", encoding="utf-8") as fh:
                 json.dump(raw, fh, ensure_ascii=False)

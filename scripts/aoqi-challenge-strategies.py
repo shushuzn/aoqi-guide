@@ -53,9 +53,8 @@ def load_api_module():
     return mod
 
 
-def read_json(path: str) -> Any:
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+def read_json(path: str, *, label: str = "JSON 文件") -> Any:
+    return WRITE_UTILS.load_json_file(path, label=label)
 
 
 def assert_outside_repo(path: str) -> str:
@@ -134,10 +133,7 @@ def build_query_js(team_id: int, wait_ms: int = 8000) -> str:
 
 def load_evo_entries(path: str | None = None) -> dict[str, dict[str, Any]]:
     target = path or DEFAULT_EVO_CONFIG
-    try:
-        data = read_json(target)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"官方进化配置读取失败：{target}：{exc}") from exc
+    data = read_json(target, label="官方进化配置")
     if not isinstance(data, dict) or not isinstance(data.get("entries"), dict):
         raise ValueError(f"官方进化配置必须是含 entries 对象的 JSON：{target}")
     entries = data["entries"]
@@ -148,14 +144,13 @@ def load_evo_entries(path: str | None = None) -> dict[str, dict[str, Any]]:
         if raw_races is not None:
             if not isinstance(raw_races, list):
                 raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 必须是列表：{target}")
-            for req in raw_races:
-                if isinstance(req, bool):
-                    raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{req!r}")
-                try:
-                    if int(req) <= 0:
-                        raise ValueError
-                except (TypeError, ValueError) as exc:
-                    raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{req!r}") from exc
+            try:
+                WRITE_UTILS.parse_int_list(
+                    raw_races, label=f"官方进化配置 entries[{key!r}].requiredRaces", source=target,
+                    positive=True, dedupe=False)
+            except ValueError as exc:
+                raise ValueError(
+                    f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{exc}") from exc
         race_raw = row.get("raceId")
         if race_raw is not None and (isinstance(race_raw, bool) or not isinstance(race_raw, (int, str))):
             raise ValueError(f"官方进化配置 entries[{key!r}].raceId 非法：{race_raw!r}")
@@ -164,10 +159,7 @@ def load_evo_entries(path: str | None = None) -> dict[str, dict[str, Any]]:
 
 def load_stages(path: str | None = None) -> dict[str, list[dict[str, Any]]]:
     target = path or DEFAULT_STAGES
-    try:
-        data = read_json(target)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"关卡配置读取失败：{target}：{exc}") from exc
+    data = read_json(target, label="关卡配置")
     if not isinstance(data, dict) or not isinstance(data.get("maps"), dict):
         raise ValueError(f"关卡配置必须是含 maps 对象的 JSON：{target}")
     out: dict[str, list[dict[str, Any]]] = {}
@@ -204,10 +196,7 @@ def resolve_stage_level_team_id(stages: dict[str, list[dict[str, Any]]], map_id:
 
 def load_owned_pets(path: str | None = None) -> list[dict[str, Any]]:
     target = path or DEFAULT_OWNED
-    try:
-        data = read_json(target)
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"拥有精灵快照读取失败：{target}：{exc}") from exc
+    data = read_json(target, label="拥有精灵快照")
     if not isinstance(data, dict) or not isinstance(data.get("pets"), list):
         raise ValueError(f"拥有精灵快照必须是含 pets 列表的对象：{target}")
     return WRITE_UTILS.require_object_list(data["pets"], label="pets", source=target)
@@ -956,7 +945,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    stages = load_stages(args.stages)
+    try:
+        stages = load_stages(args.stages)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     team_id = args.team_id
     if team_id is None:
         if args.map_id is None or args.node is None or args.level_index is None:
