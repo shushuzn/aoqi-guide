@@ -1065,6 +1065,13 @@ def extract_goal_pet_ids(goal_file: str | None = None,
         if isinstance(data, list):
             add(data)
         elif isinstance(data, dict):
+            schema = data.get("schema")
+            bridge_buckets = ("lineupPets", "bottlenecks", "goalPets", "recommendedActions", "target")
+            if schema is not None:
+                if schema != "aoqi-challenge-bridge/1":
+                    raise ValueError(f"目标文件 schema 不符合 aoqi-challenge-bridge/1：{schema!r}")
+            elif any(key in data for key in bridge_buckets):
+                raise ValueError("目标文件缺少 aoqi-challenge-bridge/1 schema")
             for key in ("petIds", "goalPetIds"):
                 add(data.get(key))
             for bucket in ("lineupPets", "bottlenecks", "goalPets"):
@@ -1075,6 +1082,8 @@ def extract_goal_pet_ids(goal_file: str | None = None,
                             add(item.get("petId"))
             if isinstance(data.get("target"), dict):
                 add(data["target"].get("petId"))
+        else:
+            raise ValueError("目标文件必须是桥接结果对象、petIds 对象或列表")
     return ids
 
 

@@ -22,7 +22,7 @@
   前沿与淘汰原因。仅显式 `--era-priority all` 不做过滤。
 - 挑战目标加权（只读）：传 `--goal-file ../aoqi-challenge-bridge.json` 或 `--goal-pet-ids 1,2` 时，从桥接输出的 `lineupPets`/`bottlenecks` 提取目标实例 `petId`，只在目标模式给记录与动作补
   `challengeGoal`/`challengeRelevance`（2 目标，0 非目标）并把目标前沿排到 `priorityFrontier` 前；`frontier` 集合与通用无目标行为不变，输出 `challengeGoalWeighted`、`goalPetIds`、
-  `goalMatchedPetIds` 与 `goalFrontierPetIds`。目标加权只是目标优先级提示，不替代帕累托目标向量或通用培养结论。
+  `goalMatchedPetIds` 与 `goalFrontierPetIds`。`--goal-file` 若是桥接结果对象必须带 `schema: aoqi-challenge-bridge/1`，未知版本或缺 schema 的桥接结构直接报错；仅 `{petIds: [...]}`、`{goalPetIds: [...]}` 或列表形式免 schema。目标加权只是目标优先级提示，不替代帕累托目标向量或通用培养结论。
 - 培养状态缓存默认有效期 30 分钟（`--max-state-age-minutes`），过期拒绝计算并提示重跑扫描，仅显式 `--allow-stale` 放行。每个动作带
   `expectedPowerGain / estimatedCost / costUnit / efficiency / priorityScore / feasible` 并输出 `priorityActions`；扫描余额不足时天赋金币与星神微灵星元升级不进入 `nextActions` 并写
   `details.preflightBlocked`。

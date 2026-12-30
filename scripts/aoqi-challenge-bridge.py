@@ -124,7 +124,13 @@ def load_candidate_doc(path: str | None) -> dict | None:
     if not path:
         return None
     data = read_json(path)
-    return data if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        raise ValueError(f"候选文件根节点必须是对象：{path}")
+    if data.get("schema") != "aoqi-challenge-candidates/2":
+        raise ValueError(f"候选文件 schema 不符合 aoqi-challenge-candidates/2：{data.get('schema')!r}")
+    if not isinstance(data.get("candidates"), list):
+        raise ValueError(f"候选文件缺少 candidates 列表：{path}")
+    return data
 
 
 def build_sid_pet_map(state: dict, index_path: str | None = None) -> dict[str, dict]:

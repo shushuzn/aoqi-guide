@@ -166,6 +166,26 @@ def test_cross_script_weighted_contract(policy, pareto, bridge, candidates, auto
             raise AssertionError("候选脚本应拒绝未知桥接 schema")
         except ValueError as exc:
             assert "schema" in str(exc)
+        try:
+            pareto.extract_goal_pet_ids(path)
+            raise AssertionError("目标加权文件应拒绝未知桥接 schema")
+        except ValueError as exc:
+            assert "schema" in str(exc)
+        missing_schema = {"lineupPets": [{"petId": 1}]}
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(missing_schema, fh, ensure_ascii=False)
+        try:
+            pareto.extract_goal_pet_ids(path)
+            raise AssertionError("目标加权文件应拒绝缺少 schema 的桥接结构")
+        except ValueError as exc:
+            assert "schema" in str(exc)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"schema": "aoqi-challenge-candidates/1", "candidates": []}, fh, ensure_ascii=False)
+        try:
+            bridge.load_candidate_doc(path)
+            raise AssertionError("桥接脚本应拒绝未知候选文件 schema")
+        except ValueError as exc:
+            assert "schema" in str(exc)
     rec = result["allRecords"][0]
     assert auto._block_scores(rec)["source"] == max(
         policy.action_priority_score(a) for a in rec["priorityActions"] if a["op"] == "source")

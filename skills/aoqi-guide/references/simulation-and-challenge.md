@@ -131,7 +131,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 ## 挑战 → 培养桥接（只读）
 
 - 新增 `scripts/aoqi-challenge-bridge.py`，输出 schema `aoqi-challenge-bridge/1` 到仓库外。输入账号培养状态 `--state`、可选 `--stage`/`--stage-file`、`--solve-file`、`--confirm-file`、
-  `--battle-report`、`--candidate-file`、`--goal-pet-ids`；按模型 sid 或官方索引同名把求解阵容映射到账号实例 `petId`，区分 `confirmStatus`（`needs_solve` / `needs_confirm` / `confirmed` /
+  `--battle-report`、`--candidate-file`（必须为 `aoqi-challenge-candidates/2` 且含 `candidates` 列表）、`--goal-pet-ids`；按模型 sid 或官方索引同名把求解阵容映射到账号实例 `petId`，区分 `confirmStatus`（`needs_solve` / `needs_confirm` / `confirmed` /
   `provisional` / `failed` / `no_solution_found` / `unmodeled_rule`）。
 - 输出 `target`、`lineupPets`、`bottlenecks`（结合培养缺口与战报 `diedEarly` / `zeroDamage` / `died` 等标记，同严重度按加权 `subsystemGap` 优先于 `powerGap` 排序）、`recommendedActions`（复用 `aoqi-cultivate-pareto.analyze_pet` 的
   `priorityScore / resourceWeight / expectedPowerGain / estimatedCost / feasible`，瓶颈 `topActions` 同步透传 `resourceWeight`，命令均为只读预览、不带 `--apply`）与 `nextCommand`。培养状态过期时 `stateStale=true` 且不再生成动作，面板文件缺失/过期时
