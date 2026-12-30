@@ -116,6 +116,7 @@ def test_response_error_and_js_contract():
     assert mod._response_error({}, strict_one=True) is not None
     js = mod.build_read_js()
     assert "1019_0" in js and "1008_20170623_dt_0" in js and "ExtMap" in js
+    assert "bagPets" in js and "checkPetIsReachCombo" in js and "StrengthenComboItem" in js
     wjs = mod.build_xt_js("TimelinessActExtension", "1008_20170623_dt_1", {"bi": 1}, with_change_set=True)
     assert "TimelinessActExtension" in wjs and "getNewChangeSetId" in wjs and '"withCi": true' in wjs
     sjs = mod.build_xt_js("SignGetPrize", "1019_1", {"ai": 5784, "bi": 11})
@@ -251,6 +252,64 @@ def test_live_sign_and_claim_apply():
     print("  ok  签到/领取实时写入门禁、回读与失败即停")
 
 
+def test_sign_select_options_state_and_size():
+    mod = load_mod()
+    raw = sign_raw(days=3, claimed={1: True})
+    raw["po"] = [False] * 80
+    raw["pg"] = [False] * 80
+    state = mod.normalize_state({"ok": True, "sign": raw, "daily": daily_raw()})
+    sign = state["sign"]
+    select_prizes = [p for p in sign["prizes"] if p["kind"] == "select"]
+    assert all("selectOptions" not in p for p in select_prizes)
+    assert select_prizes[0]["optionCount"] == 81 and select_prizes[1]["optionCount"] == 2
+    payload = json.dumps(mod.summarize_state(state), ensure_ascii=False)
+    assert len(payload) < 20000, len(payload)
+
+    evo = mod.load_pet_evo_config()
+    assert evo.get("6631", {}).get("evoType") == 2
+    idx_open = mod.SIGN_PET_RACE_IDS.index(6631)
+    evo_opts = mod.build_sign_select_options(1, {}, sign_state=sign, evo_config=evo, owned_races=None)
+    opt = evo_opts[idx_open]
+    assert opt["requiresPrereq"] is True and opt["prereqOwned"] is None
+    assert opt["available"] is False and "拥有精灵缓存不可用" in opt["blockedReason"]
+
+    td = tempfile.mkdtemp()
+    owned_ok = os.path.join(td, "owned_ok.json")
+    with open(owned_ok, "w", encoding="utf-8") as f:
+        json.dump({"pets": [{"raceId": 6623}]}, f)
+    races, info = mod.load_owned_races(owned_ok)
+    assert races == {6623} and info["available"] is True
+    evo_opts = mod.build_sign_select_options(1, {}, sign_state=sign, evo_config=evo, owned_races=races)
+    assert evo_opts[idx_open]["available"] is True and evo_opts[idx_open]["prereqOwned"] is True
+    owned_miss = os.path.join(td, "owned_miss.json")
+    with open(owned_miss, "w", encoding="utf-8") as f:
+        json.dump({"pets": [{"raceId": 1}]}, f)
+    races2, _ = mod.load_owned_races(owned_miss)
+    evo_opts2 = mod.build_sign_select_options(1, {}, sign_state=sign, evo_config=evo, owned_races=races2)
+    assert evo_opts2[idx_open]["available"] is False and "前置未拥有" in evo_opts2[idx_open]["blockedReason"]
+
+    # po/pg 已开启/已获得选项阻断
+    raw_state = sign_raw(days=1)
+    raw_state["po"] = [False] * 80
+    raw_state["pg"] = [False] * 80
+    raw_state["po"][idx_open] = True
+    idx_gain = mod.SIGN_PET_RACE_IDS.index(6782)
+    raw_state["pg"][idx_gain] = True
+    sign_state = mod.normalize_sign_state(raw_state)
+    p_open = mod.make_select_plan(sign_state, index=1, choice="PetOpen:6631", owned_path=owned_ok)
+    assert p_open["allowed"] is False and any("已开启" in x for x in p_open["blockedReasons"])
+    p_gain = mod.make_select_plan(sign_state, index=1, choice="PetGain:6782")
+    assert p_gain["allowed"] is False and any("已获得" in x for x in p_gain["blockedReasons"])
+    raw_state2 = sign_raw(days=1)
+    raw_state2["po"] = [False] * 80
+    raw_state2["pg"] = [False] * 80
+    sign_state2 = mod.normalize_sign_state(raw_state2)
+    p_prereq = mod.make_select_plan(sign_state2, index=1, choice="PetOpen:6631",
+                                    owned_path=os.path.join(td, "missing.json"))
+    assert p_prereq["allowed"] is False and any("拥有精灵缓存不可用" in x for x in p_prereq["blockedReasons"])
+    print("  ok  签到自选状态瘦身、po/pg 占位与 PetOpen 前置校验")
+
+
 def test_sign_select_options_and_apply():
     mod = load_mod()
     # 选项表：奇数天 80 精灵 + 1 材料补偿；偶数天 2 项（神运极品 + 材料）
@@ -262,22 +321,48 @@ def test_sign_select_options_and_apply():
     even = mod.build_sign_select_options(2)
     assert len(even) == 2 and even[0]["kind"] == "CommonEnhancePrize"
     assert even[0]["label"] == "指定A/S/SS精灵神运极品" and even[1]["label"] == "微灵星元×20000、经验元魂×100"
+    assert even[0]["protocol"] == "StrengthenCombo" and even[0]["requiresTargetPet"] is True
+    assert even[1]["protocol"] == "StrengthenComboCompensation"
     raw = sign_raw(days=2, claimed={1: True})
     raw["po"] = [True] + [False] * 79
     raw["pg"] = [False] * 80
-    sign = mod.normalize_sign_state(raw)
+    bag = [{"id": 123, "raceId": 6547, "name": "[灵初]测试精灵", "level": 100, "bag": "pack"},
+           {"id": 124, "raceId": 6631, "name": "[灵初]创界神玄·昆仑", "level": 100, "bag": "pack"}]
+    sign = mod.normalize_sign_state(raw, None, bag)
     assert sign["needsSelect"][0]["day"] == 2
     assert sign["petOpen"][0] is True and sign["petGet"][0] is False
+    daily = mod.normalize_daily_state(daily_raw())
     # 预览与选项匹配
-    p = mod.make_plan("select", {"sign": sign, "daily": mod.normalize_daily_state(daily_raw())})
+    p = mod.make_plan("select", {"sign": sign, "daily": daily})
     assert p["allowed"] is True and p["pendingSelect"][0]["day"] == 2
-    p = mod.make_plan("select", {"sign": sign, "daily": mod.normalize_daily_state(daily_raw())},
-                      select_index=2, select_option=0, select_choice="指定A/S/SS精灵神运极品")
-    assert p["allowed"] is True and p["target"]["request"]["payload"] == {"ai": 5784, "bi": 2, "ch": 0}
-    assert p["target"]["selectKind"] == "CommonEnhancePrize" and p["target"]["raceId"] == 0
-    p_bad = mod.make_plan("select", {"sign": sign, "daily": mod.normalize_daily_state(daily_raw())},
-                         select_index=2, select_race=9999)
+    p_no_pet = mod.make_plan("select", {"sign": sign, "daily": daily},
+                             select_index=2, select_option=0, select_choice="指定A/S/SS精灵神运极品")
+    assert p_no_pet["allowed"] is False and any("select-pet-id" in x for x in p_no_pet["blockedReasons"])
+    p = mod.make_plan("select", {"sign": sign, "daily": daily},
+                      select_index=2, select_option=0, select_choice="指定A/S/SS精灵神运极品",
+                      select_pet_id=123)
+    assert p["allowed"] is True
+    assert p["target"]["request"]["payload"] == {"ai": 5784, "bi": 2, "ch": 0, "pi": 123}
+    assert p["target"]["request"]["withCi"] is True
+    assert p["target"]["selectKind"] == "CommonEnhancePrize" and p["target"]["raceId"] == 6547
+    assert p["target"]["petId"] == 123 and p["target"]["guardChoice"].endswith("id=123）")
+    assert len(p["candidatePets"]) == 2
+    p_mat = mod.make_plan("select", {"sign": sign, "daily": daily},
+                          select_index=2, select_option=1)
+    assert p_mat["allowed"] is True
+    assert p_mat["target"]["request"]["payload"] == {"ai": 5784, "bi": 2, "ch": 1, "pi": -1}
+    assert p_mat["target"]["request"]["withCi"] is True
+    p_bad_pet = mod.make_plan("select", {"sign": sign, "daily": daily},
+                              select_index=2, select_option=0, select_pet_id=9999)
+    assert p_bad_pet["allowed"] is False and any("不在背包" in x for x in p_bad_pet["blockedReasons"])
+    p_bad = mod.make_plan("select", {"sign": sign, "daily": daily},
+                          select_index=2, select_race=9999)
     assert p_bad["allowed"] is False and any("raceId=9999" in x for x in p_bad["blockedReasons"])
+    # 目标精灵已达神运极品时阻断
+    bag_reached = [dict(bag[0], reachCombo=True)]
+    sign_reached = mod.normalize_sign_state(raw, None, bag_reached)
+    p_reached = mod.make_select_plan(sign_reached, index=2, option=0, pet_id=123)
+    assert p_reached["allowed"] is False and any("已达到神运极品" in x for x in p_reached["blockedReasons"])
     # 已领/未达到/固定档位阻断
     raw_claimed = sign_raw(days=2, claimed={1: True, 2: True})
     s_claimed = mod.normalize_sign_state(raw_claimed)
@@ -298,6 +383,8 @@ def test_sign_select_options_and_apply():
         daily_state = None
         calls = []
         skip_po = False
+        even_target = False
+        skip_reach = False
 
         def __init__(self, **kwargs):
             pass
@@ -315,10 +402,12 @@ def test_sign_select_options_and_apply():
             if "1019_0" in js and "1008_20170623_dt_0" in js:
                 return {"ok": True, "sign": json.loads(json.dumps(self.sign_state)),
                         "daily": json.loads(json.dumps(self.daily_state)),
-                        "petNames": {"6547": "[灵初]测试精灵"}}
+                        "petNames": {"6547": "[灵初]测试精灵", "6631": "[灵初]创界神玄·昆仑"},
+                        "bagPets": [{"id": 123, "raceId": 6547, "name": "[灵初]测试精灵", "level": 100,
+                                     "reachCombo": self.even_target and not self.skip_reach}]}
             if "1019_1" in js:
                 self.calls.append("sign_bonus")
-                # 从 JS 配置中解析 payload，校验 ch 透传
+                # 从 JS 配置中解析 payload，校验 ch/pi 透传
                 import re
                 m = re.search(r'"payload": (\{[^}]*\})', js)
                 payload = json.loads(m.group(1))
@@ -327,6 +416,12 @@ def test_sign_select_options_and_apply():
                     self.sign_state["b1"]["oo"] = True
                     if not self.skip_po:
                         self.sign_state["po"][0] = True
+                if payload["bi"] == 2 and payload["ch"] == 0 and payload.get("pi") == 123:
+                    self.sign_state["b2"]["oo"] = True
+                    if not self.skip_reach:
+                        self.even_target = True
+                if payload["bi"] == 2 and payload["ch"] == 1 and payload.get("pi") == -1:
+                    self.sign_state["b2"]["oo"] = True
                 return {"r": 1}
             raise AssertionError("unexpected eval: " + js[:120])
 
@@ -339,6 +434,7 @@ def test_sign_select_options_and_apply():
     FakeClient.sign_state["pg"] = [False] * 80
     FakeClient.daily_state = daily_raw()
     FakeClient.calls = []
+    FakeClient.even_target = False
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         rc = mod.main(["--op", "select", "--out", out_path, "--throttle-ms", "0"])
     with open(out_path, encoding="utf-8") as f:
@@ -372,6 +468,59 @@ def test_sign_select_options_and_apply():
     assert data["stateAfter"]["sign"]["prizes"][0]["claimed"] is True
     assert data["summary"]["pendingSelect"] == []
 
+    # 偶数天神运极品：目标实例 pi 与 ci 透传、契约 surface 带目标精灵、回读 reachCombo
+    FakeClient.sign_state = sign_raw(days=2, claimed={1: True})
+    FakeClient.sign_state["po"] = [True] + [False] * 79
+    FakeClient.sign_state["pg"] = [False] * 80
+    FakeClient.daily_state = daily_raw()
+    FakeClient.calls = []
+    FakeClient.even_target = False
+    guard_calls.clear()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        rc = mod.main(["--op", "select", "--select-index", "2", "--select-option", "0",
+                       "--select-choice", "指定A/S/SS精灵神运极品", "--select-pet-id", "123",
+                       "--select-task", task_path, "--apply", "--user-said", "选TA：神运极品",
+                       "--out", out_path, "--throttle-ms", "0"])
+    with open(out_path, encoding="utf-8") as f:
+        data = json.load(f)
+    assert rc == 0 and data["applied"] is True and data["verified"] is True
+    assert FakeClient.calls == ["sign_bonus", {"ai": 5784, "bi": 2, "ch": 0, "pi": 123}]
+    assert guard_calls == [(task_path, "指定A/S/SS精灵神运极品（[灵初]测试精灵 id=123）")]
+    assert data["writes"][0]["request"]["withCi"] is True
+    assert data["summary"]["applied"]["petId"] == 123
+    # 神运极品写后 reachCombo 未回读确认 -> 失败
+    FakeClient.sign_state = sign_raw(days=2, claimed={1: True})
+    FakeClient.sign_state["po"] = [True] + [False] * 79
+    FakeClient.sign_state["pg"] = [False] * 80
+    FakeClient.calls = []
+    FakeClient.even_target = False
+    FakeClient.skip_reach = True
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        rc = mod.main(["--op", "select", "--select-index", "2", "--select-option", "0",
+                       "--select-choice", "指定A/S/SS精灵神运极品", "--select-pet-id", "123",
+                       "--select-task", task_path, "--apply", "--user-said", "选TA：神运极品",
+                       "--out", out_path, "--throttle-ms", "0"])
+    with open(out_path, encoding="utf-8") as f:
+        data = json.load(f)
+    assert rc == 1 and data["verified"] is False and any("checkPetIsReachCombo" in x for x in data["errors"])
+    FakeClient.skip_reach = False
+    # 偶数天材料补偿：ch=1, pi=-1, withCi
+    FakeClient.sign_state = sign_raw(days=2, claimed={1: True})
+    FakeClient.sign_state["po"] = [True] + [False] * 79
+    FakeClient.sign_state["pg"] = [False] * 80
+    FakeClient.calls = []
+    guard_calls.clear()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        rc = mod.main(["--op", "select", "--select-index", "2", "--select-option", "1",
+                       "--select-choice", "微灵星元×20000、经验元魂×100", "--select-task", task_path,
+                       "--apply", "--user-said", "选材料补偿", "--out", out_path, "--throttle-ms", "0"])
+    with open(out_path, encoding="utf-8") as f:
+        data = json.load(f)
+    assert rc == 0 and data["applied"] is True and data["verified"] is True
+    assert FakeClient.calls == ["sign_bonus", {"ai": 5784, "bi": 2, "ch": 1, "pi": -1}]
+    assert guard_calls == [(task_path, "微灵星元×20000、经验元魂×100")]
+    assert data["writes"][0]["request"]["withCi"] is True
+
     # po/pg 未反映目标精灵状态时回读失败
     class SkipClient(FakeClient):
         skip_po = True
@@ -392,10 +541,12 @@ def test_sign_select_options_and_apply():
     # CLI 门禁：select 参数互斥/写操作必填契约与选项
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         assert mod.main(["--op", "info", "--select-index", "1", "--out", out_path]) == 2
+        assert mod.main(["--op", "info", "--select-pet-id", "1", "--out", out_path]) == 2
+        assert mod.main(["--op", "select", "--select-pet-id", "1", "--out", out_path]) == 2
         assert mod.main(["--op", "select", "--apply", "--user-said", "选TA", "--out", out_path]) == 2
         assert mod.main(["--op", "select", "--select-index", "1", "--apply",
                          "--user-said", "选TA", "--out", out_path]) == 2
-    print("  ok  签到自选选项表、po/pg 回读、契约步骤与 CLI 门禁")
+    print("  ok  签到自选选项表、神运极品 StrengthenCombo 协议、po/pg 回读、契约步骤与 CLI 门禁")
 
 
 def test_cli_guards():
@@ -414,6 +565,7 @@ if __name__ == "__main__":
     test_fixed_reward_only_and_unknown_block()
     test_response_error_and_js_contract()
     test_live_sign_and_claim_apply()
+    test_sign_select_options_state_and_size()
     test_sign_select_options_and_apply()
     test_cli_guards()
     print("aoqi-daily 测试全部通过")

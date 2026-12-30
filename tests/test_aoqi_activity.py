@@ -652,6 +652,10 @@ global.window = { AQLib: {
     assert act_login["needsSelect"] == [
         {"index": 2, "day": 3, "desc": "指定精灵神运极品", "rewardDesc": "指定精灵神运极品"}
     ]
+    expected_claimed = [{"index": 0, "day": 1, "desc": "通灵师任选", "rewardDesc": "通灵师任选"}]
+    assert act_login["initial"]["claimedIndices"] == [0]
+    assert act_login["initial"]["claimedDetails"] == expected_claimed
+    assert act_login["claimedDetails"] == expected_claimed
     act_task = payload["out"]["activities"]["reback-task"]
     assert act_task["ok"] is True
     tp = {row["type"]: row for row in act_task["initial"]["taskProgress"]}
@@ -752,6 +756,13 @@ def test_summarize():
     assert preview["activities"]["reback-login"]["needsSelect"][0]["rewardDesc"] == "指定精灵神运极品"
     assert preview["activities"]["reback-login"]["claimableDetails"][0]["rewardDesc"] == "随机红色星神×1"
     assert preview["activities"]["reback-login"]["claimedDetails"][0]["day"] == 1
+    # 旧结果缺少顶层 claimedDetails 时从 initial 回退展示历史已领明细
+    legacy = mod.summarize({"ok": True, "applied": False, "activities": {"reback-login": {
+        "ok": True, "claimable": [], "claimed": [],
+        "initial": {"claimedDetails": [{"index": 0, "day": 1, "desc": "通灵师任选",
+                                         "rewardDesc": "通灵师任选"}]},
+    }}})
+    assert legacy["activities"]["reback-login"]["claimedDetails"][0]["index"] == 0
     assert preview["activities"]["reback-task"]["taskProgress"][0]["name"] == "登录"
     assert preview["activities"]["reback-task"]["taskProgress"][0]["nextRemaining"] == 0
     assert preview["activities"]["reback-login"]["select"]["verified"] is True

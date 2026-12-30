@@ -573,6 +573,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     wu = load_write_utils()
+    if args.apply and args.op == "info":
+        print("提示：--op info 是只读查询，--apply 已忽略。", file=sys.stderr)
+        args.apply = False
     if args.apply and not str(args.user_said or "").strip():
         print("错误：--apply 必须提供用户明确指令原话 --user-said", file=sys.stderr)
         return 2

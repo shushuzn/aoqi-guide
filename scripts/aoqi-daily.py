@@ -21,10 +21,16 @@
 - `--op sign`：今日签到（已签或已满 11 天时阻断；写后回读 hs/t 校验）；
 - `--op claim`：只领取固定奖励（签到第 11 天固定奖励 + 今日/本周活跃奖励）；
   任选签到奖励只列出 needsSelect，不发送 `ch`；写前校验、逐笔回读状态，任一失败立即停止且不重试；
-- `--op select`：签到任选奖励标准包装（`1019_1 {ai:5784, bi:<serverIndex>, ch:<optionIndex>}`）；
-  选项按官方 `SignGetPrize` 配置生成（第 1/3/5/7/9 天 80 精灵选项 + 材料补偿选项，第 2/4/6/8/10 天神运极品 + 材料补偿，
-  选项下标 `ch` 0 起）；默认只读列出待选档位/选项；`--apply --user-said` 需 `kind:select` 已批准契约与 `--select-task`，
-  按 `aoqi-op-guard.py step --surface "选TA：<选项名>"` 门禁发送，写后回读 `bX.oo` 并对 PetOpen/PetGain 校验 `po`/`pg`；
+- `--op select`：签到任选奖励标准包装；
+  第 1/3/5/7/9 天官方面板直接选 `1019_1 {ai:5784, bi:<serverIndex>, ch:<optionIndex>}`（80 精灵选项 + index 80 材料补偿）；
+  第 2/4/6/8/10 天官方走 StrengthenCombo 神运极品面板（`ActStrengthenPayment.doPay`）：选中 target 时
+  `1019_1 {ai:5784, bi, ch:0, pi:<目标精灵实例 id>, ci}`，材料补偿 `1019_1 {ai:5784, bi, ch:1, pi:-1, ci}`，
+  `ci` 由 `AQLib.ActUtil.getNewChangeSetId()` 生成；选项按官方 `SignGetPrize` 配置生成，PetOpen/PetGain 选项按 `po`/`pg`
+  标注已开启/已获得并阻断，PetOpen 按 `docs/data/pet-evo-config.json` 的 `evoType` 区分直接新获得与需前置（evoType=2 需拥有缓存核验）；
+  默认只读列出待选档位/选项；`--apply --user-said` 需 `kind:select` 已批准契约与 `--select-task`，
+  按 `aoqi-op-guard.py step --surface "选TA：<选项名>"`（神运极品带目标精灵实例）门禁发送，写后回读 `bX.oo`，
+  PetOpen/PetGain 校验 `po`/`pg`，神运极品校验目标精灵 `checkPetIsReachCombo`；
+  状态输出只保留选项数量，完整选项表仅在 `--op select` 计划/预览按需生成；
 - 结果只写仓库外 JSON。
 """
 from __future__ import annotations
@@ -53,6 +59,9 @@ def _load_write_utils():
 WRITE_UTILS = _load_write_utils()
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-daily.json")
+DEFAULT_OWNED_PATH = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
+PET_EVO_CONFIG_PATH = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
+SIGN_COMMON_ENHANCE_COMBO = "11-91-31-62-41"
 
 SIGN_EXT = "SignGetPrize"
 SIGN_ACT_ID = 5784
@@ -133,17 +142,143 @@ def material_desc(raw: str) -> str:
     return "、".join(parts)
 
 
-def build_sign_select_options(day: int, pet_names: dict | None = None) -> list[dict]:
+def load_pet_evo_config(path: str | None = None) -> dict:
+    path = path or PET_EVO_CONFIG_PATH
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    entries = data.get("entries") if isinstance(data, dict) else None
+    return entries if isinstance(entries, dict) else {}
+
+
+def load_owned_races(path: str | None = None) -> tuple[set[int] | None, dict]:
+    """读取拥有精灵缓存中的 raceId 集合；缺失或损坏时返回 None。"""
+    path = path or DEFAULT_OWNED_PATH
+    info = {
+        "path": os.path.abspath(path) if path else "",
+        "available": False, "petCount": 0, "scannedAt": None, "error": None,
+    }
+    if not path or not os.path.isfile(path):
+        info["error"] = "拥有精灵缓存不存在"
+        return None, info
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as exc:
+        info["error"] = f"拥有精灵缓存读取失败：{exc}"
+        return None, info
+    raw_pets = data.get("pets") if isinstance(data, dict) else data
+    races: set[int] = set()
+    for p in raw_pets or []:
+        if not isinstance(p, dict):
+            continue
+        try:
+            rid = int(p.get("raceId", p.get("race")))
+        except (TypeError, ValueError):
+            continue
+        if rid > 0:
+            races.add(rid)
+    info["available"] = True
+    info["petCount"] = len(races)
+    info["scannedAt"] = data.get("scannedAt") if isinstance(data, dict) else None
+    return races, info
+
+
+def _annotate_pet_option(option: dict, idx: int, kind: str, race: int, *,
+                         po: list, pg: list, evo_config: dict,
+                         owned_races: set[int] | None) -> dict:
+    already_open = bool(po[idx]) if idx < len(po) else None
+    already_gain = bool(pg[idx]) if idx < len(pg) else None
+    option["alreadyOpen"] = already_open
+    option["alreadyGain"] = already_gain
+    blocked = None
+    if already_gain is True:
+        blocked = f"该选项已获得（pg[{idx}]=true）"
+    elif already_open is True:
+        blocked = f"该选项已开启（po[{idx}]=true）"
+    elif already_open is None or already_gain is None:
+        blocked = f"po/pg 状态长度不足（po={len(po)}, pg={len(pg)}，需要 index={idx}），无法核验"
+    if kind == "PetOpen":
+        entry = evo_config.get(str(race)) if isinstance(evo_config, dict) else None
+        if not isinstance(entry, dict):
+            option.update({"evoType": None, "evoTypeLabel": "", "requiredRaces": [],
+                           "requiredNames": [], "requiresPrereq": None, "directNew": None,
+                           "prereqOwned": None})
+            if blocked is None:
+                blocked = f"缺少 raceId={race} 的官方 evo 配置，无法核验 PetOpen 前置"
+        else:
+            req_races: list[int] = []
+            for x in entry.get("requiredRaces") or []:
+                try:
+                    req_races.append(int(x))
+                except (TypeError, ValueError):
+                    pass
+            req_names = [str(x) for x in (entry.get("requiredNames") or [])]
+            evo_type = entry.get("evoType")
+            option.update({
+                "evoType": evo_type, "evoTypeLabel": entry.get("evoTypeLabel") or "",
+                "requiredRaces": req_races, "requiredNames": req_names,
+            })
+            if evo_type in (1, 3):
+                option.update({"requiresPrereq": False, "directNew": True, "prereqOwned": True})
+            elif evo_type == 2:
+                option.update({"requiresPrereq": True, "directNew": False})
+                prefix = "、".join(
+                    f"{req_names[i] if i < len(req_names) else ''}(raceId={rid})".strip()
+                    for i, rid in enumerate(req_races)
+                ) or "配置缺失"
+                if not req_races:
+                    option["prereqOwned"] = False
+                    if blocked is None:
+                        blocked = "PetOpen evoType=2 缺少前置 raceId 配置"
+                elif owned_races is None:
+                    option["prereqOwned"] = None
+                    if blocked is None:
+                        blocked = f"PetOpen 需前置 {prefix}；拥有精灵缓存不可用，无法核验前置"
+                else:
+                    ready = any(rid in owned_races for rid in req_races)
+                    option["prereqOwned"] = ready
+                    if not ready and blocked is None:
+                        blocked = f"PetOpen 前置未拥有：{prefix}"
+            else:
+                option.update({"requiresPrereq": None, "directNew": None, "prereqOwned": None})
+                if blocked is None:
+                    blocked = f"未知 PetOpen evoType={evo_type!r}"
+    else:  # PetGain：直接获得，无进化前置
+        option.update({"requiresPrereq": False, "directNew": True, "prereqOwned": True})
+    option["available"] = blocked is None
+    if blocked:
+        option["blockedReason"] = blocked
+        option["state"] = ("already_gain" if already_gain is True else
+                           "already_open" if already_open is True else "blocked")
+    else:
+        option["state"] = "available"
+    return option
+
+
+def build_sign_select_options(day: int, pet_names: dict | None = None, *,
+                              sign_state: dict | None = None,
+                              evo_config: dict | None = None,
+                              owned_races: set[int] | None = None) -> list[dict]:
     names = pet_names or {}
     if day in (1, 3, 5, 7, 9):
         options = []
+        po = (sign_state or {}).get("petOpen") or []
+        pg = (sign_state or {}).get("petGet") or []
+        evo = evo_config if isinstance(evo_config, dict) else {}
         for idx, (kind, race) in enumerate(SIGN_PET_OPTION_SPECS):
             name = str(names.get(str(race)) or names.get(race) or "").strip()
             label = f"{name}({kind}:{race})" if name else f"{kind}:{race}"
-            options.append({
+            option = {
                 "option": idx, "kind": kind, "raceId": race, "name": name,
                 "label": label, "petIndex": idx,
-            })
+            }
+            if sign_state is not None:
+                _annotate_pet_option(option, idx, kind, race, po=po, pg=pg,
+                                     evo_config=evo, owned_races=owned_races)
+            options.append(option)
         options.append({
             "option": len(SIGN_PET_OPTION_SPECS), "kind": "Material", "raceId": 0,
             "name": "", "label": material_desc(SIGN_DAY1_MATERIAL_RAW),
@@ -155,13 +290,15 @@ def build_sign_select_options(day: int, pet_names: dict | None = None) -> list[d
             {
                 "option": 0, "kind": "CommonEnhancePrize", "raceId": 0, "name": "",
                 "label": "指定A/S/SS精灵神运极品", "itemId": 45784,
-                "comboTypes": "11-91-31-62-41",
+                "comboTypes": SIGN_COMMON_ENHANCE_COMBO,
                 "candidateRaceIds": list(SIGN_COMMON_ENHANCE_RACES),
+                "protocol": "StrengthenCombo", "requiresTargetPet": True,
             },
             {
                 "option": 1, "kind": "Material", "raceId": 0, "name": "",
                 "label": material_desc(SIGN_DAY_EVEN_MATERIAL_RAW),
                 "materialDesc": material_desc(SIGN_DAY_EVEN_MATERIAL_RAW),
+                "protocol": "StrengthenComboCompensation", "requiresTargetPet": False,
             },
         ]
     return []
@@ -231,19 +368,54 @@ def build_read_js(wait_ms: int = 8000) -> str:
     const daily = await xt('{DAILY_CMD_INFO}', {{}});
     const petRaces = {json.dumps(SIGN_PET_RACE_IDS)};
     const petNames = {{}};
+    const bagPets = [];
     try {{
-      const pd = A.ServiceContainer && typeof A.ServiceContainer.getService === 'function'
+      const dictSvc = A.ServiceContainer && typeof A.ServiceContainer.getService === 'function'
         ? A.ServiceContainer.getService('PetDictionaryDataService') : null;
-      if (pd && typeof pd.getDataItemByRaceId === 'function') {{
+      if (dictSvc && typeof dictSvc.getDataItemByRaceId === 'function') {{
         for (const rid of petRaces) {{
           try {{
-            const item = pd.getDataItemByRaceId(rid);
+            const item = dictSvc.getDataItemByRaceId(rid);
             if (item) petNames[String(rid)] = String(item.name || item.orgName || '');
           }} catch (e2) {{}}
         }}
       }}
     }} catch (e) {{}}
-    resolve({{ ok: true, sign: sign, daily: daily, petNames: petNames }});
+    try {{
+      const petSvc = A.ServiceContainer && typeof A.ServiceContainer.getService === 'function'
+        ? A.ServiceContainer.getService('PetDataService') : null;
+      const comboSvc = A.ServiceContainer && typeof A.ServiceContainer.getService === 'function'
+        ? A.ServiceContainer.getService('StrengthenComboService') : null;
+      let comboItem = null;
+      try {{
+        if (A.StrengthenComboItem && typeof A.StrengthenComboItem.createByString === 'function') {{
+          comboItem = A.StrengthenComboItem.createByString({json.dumps(SIGN_COMMON_ENHANCE_COMBO)});
+        }}
+      }} catch (e3) {{}}
+      if (petSvc && typeof petSvc.getMyPets === 'function') {{
+        const raceSet = new Set(petRaces);
+        for (const p of (petSvc.getMyPets(0, true) || [])) {{
+          try {{
+            const pid = Number(p.id || p._nPetId || 0);
+            const rid = Number(p.raceId || p._nRaceId || 0);
+            if (!(pid > 0) || !(rid > 0) || !raceSet.has(rid)) continue;
+            const rec = {{
+              id: pid, raceId: rid,
+              name: String(p.name || p._sName || ''),
+              level: Number(p.level || p._nLevel || 0),
+              bag: 'pack',
+            }};
+            try {{
+              if (comboSvc && comboItem && typeof comboSvc.checkPetIsReachCombo === 'function') {{
+                rec.reachCombo = !!comboSvc.checkPetIsReachCombo(p, comboItem);
+              }}
+            }} catch (e4) {{}}
+            bagPets.push(rec);
+          }} catch (e5) {{}}
+        }}
+      }}
+    }} catch (e) {{}}
+    resolve({{ ok: true, sign: sign, daily: daily, petNames: petNames, bagPets: bagPets }});
   }})();
 }}))()"""
 
@@ -326,7 +498,8 @@ def _as_bool_list(value: Any) -> list[bool] | None:
     return out
 
 
-def normalize_sign_state(raw: Any, pet_names: dict | None = None) -> dict[str, Any]:
+def normalize_sign_state(raw: Any, pet_names: dict | None = None,
+                         bag_pets: list | None = None) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise RuntimeError(f"签到查询回包不是对象：{raw!r}")
     if raw.get("__timeout"):
@@ -361,7 +534,8 @@ def normalize_sign_state(raw: Any, pet_names: dict | None = None) -> dict[str, A
             "eligible": sign_days >= int(rule["day"]),
         }
         if kind == "select":
-            prize["selectOptions"] = build_sign_select_options(int(rule["day"]), pet_names)
+            prize["optionCount"] = (2 if int(rule["day"]) in (2, 4, 6, 8, 10)
+                                     else len(SIGN_PET_OPTION_SPECS) + 1)
         prize["claimableFixed"] = bool(prize["eligible"] and kind == "fixed" and claimed is False)
         prize["needsSelect"] = bool(prize["eligible"] and kind == "select" and claimed is False)
         prizes.append(prize)
@@ -377,6 +551,7 @@ def normalize_sign_state(raw: Any, pet_names: dict | None = None) -> dict[str, A
         "petOpen": pet_open,
         "petGet": pet_get,
         "petNames": dict(pet_names or {}),
+        "bagPets": [dict(p) for p in (bag_pets or []) if isinstance(p, dict)],
     }
 
 
@@ -431,8 +606,13 @@ def normalize_state(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict) or not raw.get("ok"):
         error = raw.get("error") if isinstance(raw, dict) else None
         raise RuntimeError(f"读取每日/签到状态失败：{error or raw!r}")
+    bag_pets = raw.get("bagPets") if isinstance(raw.get("bagPets"), list) else []
     return {
-        "sign": normalize_sign_state(raw.get("sign"), raw.get("petNames") if isinstance(raw.get("petNames"), dict) else None),
+        "sign": normalize_sign_state(
+            raw.get("sign"),
+            raw.get("petNames") if isinstance(raw.get("petNames"), dict) else None,
+            bag_pets,
+        ),
         "daily": normalize_daily_state(raw.get("daily")),
     }
 
@@ -550,7 +730,8 @@ def sign_pet_index(race_id: int) -> int | None:
 
 def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
                      choice: str | None = None, race: int | None = None,
-                     option: int | None = None) -> dict[str, Any]:
+                     option: int | None = None, pet_id: int | None = None,
+                     owned_path: str | None = None) -> dict[str, Any]:
     plan: dict[str, Any] = {
         "op": "select", "allowed": False, "blockedReasons": [],
         "needsWrite": False, "pendingSelect": [], "options": [], "target": None,
@@ -580,8 +761,40 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
         plan["blockedReasons"].append(f"签到第 {prize.get('day')} 天领取状态无法确认（缺少 b{prize.get('serverIndex')}.oo）")
     if plan["blockedReasons"]:
         return plan
-    options = build_sign_select_options(int(prize["day"]), sign_state.get("petNames"))
+    day = int(prize["day"])
+    even_day = day in (2, 4, 6, 8, 10)
+    evo_config: dict = {}
+    owned_races: set[int] | None = None
+    if not even_day:
+        evo_config = load_pet_evo_config()
+        owned_races, owned_info = load_owned_races(owned_path)
+        plan["ownedCache"] = owned_info
+    options = build_sign_select_options(
+        day, sign_state.get("petNames"), sign_state=sign_state,
+        evo_config=evo_config, owned_races=owned_races,
+    )
     plan["options"] = options
+    candidate_pets: list[dict] = []
+    if even_day:
+        allowed_races = set(SIGN_COMMON_ENHANCE_RACES)
+        for p in sign_state.get("bagPets") or []:
+            if not isinstance(p, dict):
+                continue
+            try:
+                pid = int(p.get("id") or 0)
+                rid = int(p.get("raceId") or 0)
+            except (TypeError, ValueError):
+                continue
+            if pid <= 0 or rid not in allowed_races:
+                continue
+            reach = p.get("reachCombo")
+            candidate_pets.append({
+                "id": pid, "raceId": rid, "name": str(p.get("name") or ""),
+                "level": int(p.get("level") or 0),
+                "reachCombo": reach if isinstance(reach, bool) else None,
+            })
+        plan["candidatePets"] = candidate_pets
+        plan["candidatePetCount"] = len(candidate_pets)
     chosen = None
     if option is not None:
         if 0 <= int(option) < len(options):
@@ -591,11 +804,15 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
                 f"签到第 {prize['day']} 天选项下标越界：{option}（可选 0..{len(options) - 1}）"
             )
     elif race is not None:
-        hits = [o for o in options if o.get("raceId") == int(race)]
-        if len(hits) == 1:
-            chosen = hits[0]
+        if even_day and int(race) in SIGN_COMMON_ENHANCE_RACES:
+            chosen = options[0]
+            plan["selectedRaceId"] = int(race)
         else:
-            plan["blockedReasons"].append(f"签到第 {prize['day']} 天选项中没有 raceId={race} 的精灵")
+            hits = [o for o in options if o.get("raceId") == int(race)]
+            if len(hits) == 1:
+                chosen = hits[0]
+            else:
+                plan["blockedReasons"].append(f"签到第 {prize['day']} 天选项中没有 raceId={race} 的精灵")
     elif choice:
         text = str(choice).strip()
         hits = [o for o in options if text in sign_option_aliases(o)]
@@ -605,10 +822,16 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
             plan["blockedReasons"].append(f"签到第 {prize['day']} 天选项中未匹配到：{text}")
         else:
             plan["blockedReasons"].append(f"签到第 {prize['day']} 天选项名称不唯一：{text}")
-    if race is not None and option is not None and chosen is not None and chosen.get("raceId") != int(race):
-        plan["blockedReasons"].append(
-            f"--select-race={race} 与 --select-option={option} 不一致（选项 raceId={chosen.get('raceId')}）"
-        )
+    if race is not None and option is not None and chosen is not None:
+        if even_day and chosen.get("kind") == "CommonEnhancePrize":
+            if int(race) not in SIGN_COMMON_ENHANCE_RACES:
+                plan["blockedReasons"].append(
+                    f"--select-race={race} 不在神运极品官方候选 raceId 列表中"
+                )
+        elif chosen.get("raceId") != int(race):
+            plan["blockedReasons"].append(
+                f"--select-race={race} 与 --select-option={option} 不一致（选项 raceId={chosen.get('raceId')}）"
+            )
     if plan["blockedReasons"]:
         return plan
     if chosen is None:
@@ -622,27 +845,113 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
     if choice and str(choice).strip() not in aliases:
         plan["blockedReasons"].append(f"选项名称不匹配：已选 {chosen['label']}，传入 {choice}")
         return plan
+    if chosen.get("available") is False:
+        plan["blockedReasons"].append(
+            f"选项不可选：{chosen.get('blockedReason') or '状态未知'}"
+        )
+        return plan
+    if pet_id is not None and chosen.get("kind") != "CommonEnhancePrize":
+        plan["blockedReasons"].append("--select-pet-id 仅适用于神运极品选项（ch=0）")
+        return plan
     choice_out = str(chosen.get("label") or "").strip()
     if not choice_out:
         plan["blockedReasons"].append("缺少 --select-choice 选项名称")
         return plan
-    payload = {"ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]), "ch": int(chosen["option"])}
+    target_pet: dict | None = None
+    guard_choice = choice_out
+    with_ci = False
+    if chosen.get("kind") == "CommonEnhancePrize":
+        selected_race = plan.get("selectedRaceId")
+        sel_pet = None
+        if pet_id is not None:
+            sel_pet = next((p for p in candidate_pets if int(p["id"]) == int(pet_id)), None)
+            if sel_pet is None:
+                plan["blockedReasons"].append(
+                    f"--select-pet-id={pet_id} 不在背包神运极品候选精灵中"
+                    "（仅支持背包精灵；仓库精灵需先取回背包并重扫）"
+                )
+        elif selected_race is not None:
+            matches = [p for p in candidate_pets if int(p["raceId"]) == int(selected_race)]
+            if len(matches) == 1:
+                sel_pet = matches[0]
+            elif not matches:
+                plan["blockedReasons"].append(f"背包候选精灵中没有 raceId={selected_race} 的精灵")
+            else:
+                ids = ",".join(str(p["id"]) for p in matches)
+                plan["blockedReasons"].append(
+                    f"raceId={selected_race} 在背包候选中有 {len(matches)} 只，"
+                    f"请用 --select-pet-id 指定实例（{ids}）"
+                )
+        else:
+            plan["blockedReasons"].append(
+                "神运极品选项需用 --select-pet-id 指定背包目标精灵实例（可配合 --select-race 校验）"
+            )
+        if sel_pet is not None:
+            if sel_pet.get("reachCombo") is True:
+                plan["blockedReasons"].append(
+                    f"目标精灵 {sel_pet.get('name') or sel_pet['raceId']}(id={sel_pet['id']}) "
+                    "已达到神运极品养成，不能再选择神运极品；可改选材料补偿"
+                )
+            if selected_race is not None and int(sel_pet["raceId"]) != int(selected_race):
+                plan["blockedReasons"].append(
+                    f"--select-race={selected_race} 与目标精灵 raceId={sel_pet['raceId']} 不一致"
+                )
+        if plan["blockedReasons"]:
+            return plan
+        if sel_pet is None:
+            return plan
+        target_pet = sel_pet
+        pet_name = str(target_pet.get("name") or f"raceId={target_pet['raceId']}")
+        payload = {
+            "ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]),
+            "ch": int(chosen["option"]), "pi": int(target_pet["id"]),
+        }
+        with_ci = True
+        label = (f"签到第 {day} 天神运极品：{pet_name}"
+                 f"(id={target_pet['id']}, raceId={target_pet['raceId']})")
+        guard_choice = f"{choice_out}（{pet_name} id={target_pet['id']}）"
+        race_id = int(target_pet["raceId"])
+        pet_index = None
+    elif chosen.get("kind") == "Material" and even_day:
+        payload = {
+            "ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]),
+            "ch": int(chosen["option"]), "pi": -1,
+        }
+        with_ci = True
+        label = f"签到第 {day} 天任选：{choice_out}"
+        guard_choice = choice_out
+        race_id = 0
+        pet_index = None
+    else:
+        payload = {"ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]), "ch": int(chosen["option"])}
+        with_ci = False
+        label = f"签到第 {day} 天任选：{choice_out}"
+        guard_choice = choice_out
+        race_id = int(chosen.get("raceId") or 0)
+        pet_index = sign_pet_index(race_id)
     item: dict[str, Any] = {
         "kind": "signSelect",
         "index": int(prize["serverIndex"]),
-        "day": int(prize["day"]),
+        "day": day,
         "desc": prize["desc"],
-        "label": f"签到第 {prize['day']} 天任选：{chosen['label']}",
+        "label": label,
         "choice": choice_out,
+        "guardChoice": guard_choice,
         "selectKind": chosen.get("kind"),
-        "raceId": int(chosen.get("raceId") or 0),
+        "raceId": race_id,
         "option": int(chosen["option"]),
-        "petIndex": sign_pet_index(int(chosen.get("raceId") or 0)),
+        "petIndex": pet_index,
         "request": {
             "type": "xt", "ext": SIGN_EXT, "cmd": SIGN_CMD_BONUS,
-            "payload": payload, "withCi": False,
+            "payload": payload, "withCi": with_ci,
         },
     }
+    if target_pet is not None:
+        item["petId"] = int(target_pet["id"])
+        item["petName"] = str(target_pet.get("name") or "")
+        item["targetPet"] = target_pet
+    elif even_day and chosen.get("kind") == "Material":
+        item["petId"] = -1
     plan["target"] = item
     plan["allowed"] = True
     plan["needsWrite"] = True
@@ -651,7 +960,8 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
 
 def make_plan(op: str, state: dict[str, Any], *, select_index: int | None = None,
               select_choice: str | None = None, select_race: int | None = None,
-              select_option: int | None = None) -> dict[str, Any]:
+              select_option: int | None = None, select_pet_id: int | None = None,
+              select_owned_path: str | None = None) -> dict[str, Any]:
     if op == "info":
         return {"op": "info", "allowed": True, "blockedReasons": [], "needsWrite": False}
     if op == "sign":
@@ -661,7 +971,8 @@ def make_plan(op: str, state: dict[str, Any], *, select_index: int | None = None
     if op == "select":
         return make_select_plan(
             state["sign"], index=select_index, choice=select_choice,
-            race=select_race, option=select_option,
+            race=select_race, option=select_option, pet_id=select_pet_id,
+            owned_path=select_owned_path,
         )
     raise ValueError(f"未知 op：{op}")
 
@@ -670,7 +981,10 @@ def guard_select_step(task_path: str, choice: str) -> str:
     if not os.path.isfile(task_path):
         raise RuntimeError(f"任务契约文件不存在：{task_path}")
     guard = os.path.join(HERE, "aoqi-op-guard.py")
-    cmd = [sys.executable, guard, "step", "--task", task_path, "--surface", f"选TA：{choice}"]
+    surface = str(choice).strip()
+    if not surface.startswith("选TA："):
+        surface = f"选TA：{surface}"
+    cmd = [sys.executable, guard, "step", "--task", task_path, "--surface", surface]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip() or f"rc={proc.returncode}"
@@ -747,6 +1061,17 @@ def verify_claim_item(state: dict[str, Any], item: dict[str, Any]) -> tuple[bool
                 get_ok = pi < len(pg) and bool(pg[pi])
                 if not (open_ok or get_ok):
                     return False, f"回读签到奖励已领但 po/pg 未显示目标精灵状态（petIndex={pi}）"
+            if select_kind == "CommonEnhancePrize" and item.get("petId") is not None:
+                pid = int(item["petId"])
+                pet = next((p for p in (state["sign"].get("bagPets") or [])
+                            if int(p.get("id") or 0) == pid), None)
+                if pet is None:
+                    return False, f"回读背包未找到神运极品目标精灵 id={pid}"
+                if "reachCombo" in pet and pet.get("reachCombo") is not True:
+                    return False, (
+                        f"回读神运极品目标精灵 id={pid} 的 checkPetIsReachCombo"
+                        f" 仍为 {pet.get('reachCombo')!r}"
+                    )
             return True, None
         return False, f"回读缺少签到奖励 serverIndex={idx}"
     return False, f"未知领取项类型：{kind}"
@@ -766,6 +1091,21 @@ def item_still_claimable(state: dict[str, Any], item: dict[str, Any]) -> bool:
     return False
 
 
+def validate_live_strengthen_target(state: dict[str, Any], target: dict[str, Any]) -> str | None:
+    if target.get("selectKind") != "CommonEnhancePrize":
+        return None
+    pid = int(target.get("petId") or 0)
+    pet = next((p for p in (state["sign"].get("bagPets") or [])
+                if int(p.get("id") or 0) == pid), None)
+    if pet is None:
+        return f"写前重读：神运极品目标精灵 id={pid} 不在背包候选列表"
+    if pet.get("reachCombo") is True:
+        return f"写前重读：神运极品目标精灵 id={pid} 已达到神运极品养成"
+    if target.get("raceId") and int(pet.get("raceId") or 0) != int(target["raceId"]):
+        return f"写前重读：目标精灵 id={pid} 的 raceId 与计划不一致"
+    return None
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="每日签到与每日活跃奖励接口包装（只读预览；写操作须 --apply --user-said）")
     ap.add_argument("--op", choices=["info", "sign", "claim", "select"], default="info",
@@ -777,6 +1117,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--select-choice", help="运行契约 step 的界面选项名称（如「选TA：...」中的文字）")
     ap.add_argument("--select-race", type=int, help="目标精灵 raceId（按官方选项表匹配 ch）")
     ap.add_argument("--select-option", type=int, help="官方选项下标 ch（0..80/1，含材料补偿项）")
+    ap.add_argument("--select-pet-id", type=int,
+                    help="神运极品选项（偶数天 ch=0）的背包目标精灵实例 id（写入 pi）")
+    ap.add_argument("--owned-cache", default=DEFAULT_OWNED_PATH,
+                    help=f"拥有精灵缓存路径（校验 PetOpen 前置，默认 {DEFAULT_OWNED_PATH}）")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
@@ -796,15 +1140,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     select_args = (args.select_index is not None or args.select_choice is not None
                    or args.select_race is not None or args.select_option is not None
-                   or bool(args.select_task))
+                   or args.select_pet_id is not None or bool(args.select_task))
     if args.op != "select" and select_args:
         print("错误：--select-* 参数只能配合 --op select 使用", file=sys.stderr)
         return 2
     if args.op == "select":
         if args.select_index is None and (args.select_choice or args.select_race is not None
-                                          or args.select_option is not None):
-            print("错误：指定 --select-choice/--select-race/--select-option 时必须同时提供 --select-index",
-                  file=sys.stderr)
+                                          or args.select_option is not None
+                                          or args.select_pet_id is not None):
+            print("错误：指定 --select-choice/--select-race/--select-option/--select-pet-id "
+                  "时必须同时提供 --select-index", file=sys.stderr)
             return 2
         if args.apply:
             if args.select_index is None:
@@ -877,6 +1222,7 @@ def main(argv: list[str] | None = None) -> int:
         plan = make_plan(
             args.op, state, select_index=args.select_index, select_choice=args.select_choice,
             select_race=args.select_race, select_option=args.select_option,
+            select_pet_id=args.select_pet_id, select_owned_path=args.owned_cache,
         )
         result["plan"] = plan
 
@@ -939,16 +1285,20 @@ def main(argv: list[str] | None = None) -> int:
         elif args.op == "select":
             target = plan.get("target")
             current = read_state()
-            if not target or not item_still_claimable(current, target):
+            live_reason = validate_live_strengthen_target(current, target) if target else None
+            if not target or not item_still_claimable(current, target) or live_reason:
                 result["ok"] = True
                 result["blocked"] = True
                 result["summary"] = {
-                    "blockedReasons": ["写前重读确认目标签到任选奖励已不可领取"],
+                    "blockedReasons": [
+                        "写前重读确认目标签到任选奖励已不可领取" if (not target or not item_still_claimable(current, target))
+                        else live_reason
+                    ],
                     "pendingSelect": plan.get("pendingSelect") or [],
                 }
             else:
                 try:
-                    guard_select_step(args.select_task, target["choice"])
+                    guard_select_step(args.select_task, target.get("guardChoice") or target["choice"])
                 except Exception as exc:
                     result["errors"].append(str(exc))
                     result["ok"] = False
@@ -992,14 +1342,19 @@ def main(argv: list[str] | None = None) -> int:
                                 result["writes"][-1]["verifiedByReadback"] = True
                             remain = [p for p in plan.get("pendingSelect") or []
                                       if int(p["serverIndex"]) != int(target["index"])]
+                            applied_info = {
+                                "day": target["day"], "serverIndex": target["index"],
+                                "label": target["label"], "choice": target["choice"],
+                                "option": target["option"], "kind": target["selectKind"],
+                                "raceId": target["raceId"],
+                            }
+                            if target.get("petId") is not None:
+                                applied_info["petId"] = target["petId"]
+                            if target.get("petName"):
+                                applied_info["petName"] = target["petName"]
                             result["summary"] = {
                                 "appliedCount": 1,
-                                "applied": {
-                                    "day": target["day"], "serverIndex": target["index"],
-                                    "label": target["label"], "choice": target["choice"],
-                                    "option": target["option"], "kind": target["selectKind"],
-                                    "raceId": target["raceId"],
-                                },
+                                "applied": applied_info,
                                 "pendingSelect": remain,
                             }
             if result.get("stateAfter") is None:
@@ -1120,7 +1475,22 @@ def main(argv: list[str] | None = None) -> int:
         elif plan.get("options"):
             print("  可选操作项：")
             for opt in plan["options"]:
-                print(f"    ch={opt['option']} {opt['label']}")
+                suffix = ""
+                if opt.get("available") is False:
+                    suffix = f" [不可选：{opt.get('blockedReason') or '状态未知'}]"
+                elif opt.get("state") == "available":
+                    suffix = " [可选]"
+                if "alreadyOpen" in opt:
+                    suffix += f" po={opt.get('alreadyOpen')} pg={opt.get('alreadyGain')}"
+                print(f"    ch={opt['option']} {opt['label']}{suffix}")
+            cands = plan.get("candidatePets") or []
+            if cands:
+                print("  背包神运极品候选精灵：")
+                for p in cands:
+                    reach = "已达" if p.get("reachCombo") is True else (
+                        "未知" if p.get("reachCombo") is None else "未达")
+                    print(f"    id={p['id']} raceId={p['raceId']} Lv.{p.get('level', 0)} "
+                          f"{p.get('name') or ''}（{reach}）")
         for reason in plan.get("blockedReasons") or []:
             print(f"  - 阻断：{reason}")
     elif args.apply:

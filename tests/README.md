@@ -27,9 +27,9 @@ python3 tests/test_sim_models_a.py
 
 | 测试文件 | 覆盖内容 |
 | --- | --- |
-| `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读；回归签到奖励明细 `rewardDesc/claimableDetails/claimedDetails` 与回归每日任务 `taskProgress` JS 回读 |
+| `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读；回归签到只读/写后 `rewardDesc/claimableDetails/claimedDetails`（含 `initial.claimedDetails` 回退）与回归每日任务 `taskProgress` JS 回读 |
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
-| `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定与离线 CLI 门禁 |
+| `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定与离线 CLI 门禁 |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
 | `tests/test_aoqi_challenge_bridge.py` | 挑战→培养只读桥接：状态/面板新鲜度门禁、确认状态区分、战报瓶颈与只读动作、候选/CLI 组装与仓库外输出拒绝 |
@@ -37,7 +37,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
 | `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
 | `tests/test_aoqi_contract.py` | 契约兽绑定/解绑接口包装：`2_1_23` 契约信息、金币费用与材料前置、阻断条件、写后回读与前置失败即停 |
-| `tests/test_aoqi_daily.py` | 每日签到与每日/周活跃奖励接口包装：状态归一化（含 `po`/`pg`）、固定奖励与任选隔离、未知状态阻断、`--op select` 官方选项表/匹配/`kind:select` 契约步骤/`ch` 载荷与 `bX.oo`+`po`/`pg` 回读、写入顺序/回读与失败即停 |
+| `tests/test_aoqi_daily.py` | 每日签到与每日/周活跃奖励接口包装：状态归一化（含 `po`/`pg`，状态仅 `optionCount` 不含完整选项表）、固定奖励与任选隔离、未知状态阻断、`--op select` 官方选项表/`po`/`pg` 占位与 PetOpen `evoType` 前置校验、偶数天神运极品 `ch/pi/ci` 与材料补偿 `pi=-1`、`checkPetIsReachCombo` 回读、`kind:select` 契约步骤、写入顺序/回读与失败即停 |
 | `tests/test_aoqi_formation.py` | 阵型方案管理接口包装：`2_2_10/2_2_11/2_2_19` 归一化、切换/改名计划、歧义与当前方案阻断、写入回读与敏感名称错误 |
 | `tests/test_aoqi_qualifying.py` | 排位赛单局包装：`16_6_0` 状态与守阵归一化（含槽位数/上阵数/空位位置/重复槽位）、开放时间/冷却/守阵阻断与少上阵/重复槽位告警、`16_6_5/16_6_7` 匹配与准备、`16_6_11/16_6_12/16_6_13` 事件解析（含真实形状脱敏夹具）、按守阵面板的对手强度对比、共享战斗摘要（含单精灵统计）与结算实战面板对比（单次输出）、`--battle-log-out` 剥离/拒绝覆盖/写失败容错/预览不误报/结算缺 `br` 单次提示、胜负/对方离开/回读校验、超时取消与认输清理及 `cleanupStatus`、Node mock 与 CLI 门禁 |
 | `tests/test_aoqi_mail.py` | 邮件/离线附件接口包装：`62_2/62_4/62_3/62_6` 归一化、附件解析与分页、状态未知阻断、领取/已读/删除写入回读与部分领取停止 |

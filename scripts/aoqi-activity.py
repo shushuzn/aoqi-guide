@@ -1759,27 +1759,31 @@ __WRITE_RESP_CLASSIFIER__
     const go = Array.isArray(raw.go) ? raw.go.map(Number) : [];
     const claimable = [];
     const claimableDetails = [];
+    const claimedDetails = [];
     const needsSelect = [];
     const ruleByIndex = {};
     for (const r of (cfg.rebackLoginRules || [])) {
       ruleByIndex[r.index] = r;
-      if (r.day <= ld && go.indexOf(r.index) < 0) {
-        const detail = { index: r.index, day: r.day, desc: r.desc, rewardDesc: r.rewardDesc || r.desc };
+      const detail = { index: r.index, day: r.day, desc: r.desc, rewardDesc: r.rewardDesc || r.desc };
+      if (go.indexOf(r.index) >= 0) claimedDetails.push(detail);
+      else if (r.day <= ld) {
         if (r.choice) needsSelect.push(detail);
         else { claimable.push(r.index); claimableDetails.push(detail); }
       }
     }
     return { raw: raw, ld: ld, go: go, claimable: claimable, claimableDetails: claimableDetails,
-             needsSelect: needsSelect, ruleByIndex: ruleByIndex };
+             claimedDetails: claimedDetails, needsSelect: needsSelect, ruleByIndex: ruleByIndex };
   }
   async function runRebackLogin() {
     const act = { activity: 'reback-login', ok: false, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
     try {
       const st0 = await rLoginRead();
       act.initial = { ld: st0.ld, claimedIndices: st0.go, claimableCount: st0.claimable.length,
-                      claimableDetails: st0.claimableDetails, needsSelectCount: st0.needsSelect.length };
+                      claimableDetails: st0.claimableDetails, claimedDetails: st0.claimedDetails,
+                      needsSelectCount: st0.needsSelect.length };
       act.claimable = st0.claimable;
       act.claimableDetails = st0.claimableDetails;
+      act.claimedDetails = st0.claimedDetails;
       act.needsSelect = st0.needsSelect;
       const done = new Set();
       if (APPLY) {
@@ -1805,10 +1809,7 @@ __WRITE_RESP_CLASSIFIER__
           if (left.length) act.failed = { id: left[0], error: '未在重读状态中变为已领' };
         }
         act.claimed = Array.from(done).filter((i) => st1.go.indexOf(i) >= 0);
-        act.claimedDetails = act.claimed.map((i) => {
-          const r = st1.ruleByIndex[i] || {};
-          return { index: i, day: r.day, desc: r.desc, rewardDesc: r.rewardDesc || r.desc };
-        });
+        act.claimedDetails = st1.claimedDetails;
         if (cfg.select && !act.failed) {
           const selRes = await runRebackSelect(st1);
           act.select = selRes;
@@ -4172,7 +4173,8 @@ def summarize(val: dict) -> dict:
             item["claimableDetails"] = act.get("claimableDetails") or []
             item["needsSelect"] = act.get("needsSelect") or []
             item["claimed"] = len(act.get("claimed") or [])
-            item["claimedDetails"] = act.get("claimedDetails") or []
+            item["claimedDetails"] = (act.get("claimedDetails")
+                                      or (act.get("initial") or {}).get("claimedDetails") or [])
             item["remainingFixed"] = (act.get("final") or {}).get("claimableCount", item["claimable"]) if act.get("final") else len(act.get("claimable") or [])
             if act.get("select"):
                 sel = act["select"]

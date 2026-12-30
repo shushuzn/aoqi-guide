@@ -68,7 +68,7 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
 - 方案必须先发给用户；只有收到用户明确确认的原话后，才用 `aoqi-op-guard.py propose` 记录候选、再 `approve --user-said "用户确认原话"` 并 `step --surface "选TA：候选名称"`。`step` 对「选TA / 确定 / 确认领取 / 兑换 / 提交」校验方案已确认且
   `surface` 为具体选项名。
 - `aoqi-owned.json` / `aoqi-actual-panels.json` 只覆盖拥有精灵与六维面板，不含源兽/元魂/星神等级；不得用 `claim` / `nurture` 绕过 `select`，不得把攻略推荐 `rec` 当作账号当前养成；必须先点「选TA」「确定」再补方案的做法被禁止。
-- 每日签到任选奖励走 `scripts/aoqi-daily.py --op select`：先只读列出待选档位与官方选项（`ch` 下标/raceId/名称），确认方案后 `--apply --user-said` 同时提供 `--select-index <serverIndex>`、`--select-race/--select-option/--select-choice` 与 `kind:select` 任务契约 `--select-task`，写前校验契约 `step --surface "选TA：<选项名>"`，写后回读 `bX.oo` 并对 PetOpen/PetGain 校验 `po`/`pg`；`--op claim` 不得发送 `ch`。
+- 每日签到任选奖励走 `scripts/aoqi-daily.py --op select`：先只读列出待选档位与官方选项（`ch` 下标/raceId/名称/`po`/`pg` 占位与 PetOpen 前置状态），确认方案后 `--apply --user-said` 同时提供 `--select-index <serverIndex>`、选项定位（`--select-race/--select-option/--select-choice`）与 `kind:select` 任务契约 `--select-task`；第 1/3/5/7/9 天发送 `1019_1 {ai,bi,ch}`，选项已 `po`/`pg` 已开启/已获得或 PetOpen 前置未满足时阻断；第 2/4/6/8/10 天官方走 StrengthenCombo 神运极品面板，神运极品选项需 `--select-pet-id <背包实例 id>`（`1019_1 {ai,bi,ch:0,pi,ci}`），材料补偿为 `{ai,bi,ch:1,pi:-1,ci}`，写前校验契约 `step --surface "选TA：<选项名>（<目标精灵名> id=<petId>）"`（普通选项为 `选TA：<选项名>`），写后回读 `bX.oo`，PetOpen/PetGain 校验 `po`/`pg`，神运极品校验目标精灵 `checkPetIsReachCombo`；`--op claim` 不得发送 `ch`。
 - 每次进入新页面或点击新入口前都要跑 `step`；返回非 `0` 立即停止操作并汇报，不得继续点击或关闭无关页面试错。走错页面立即停止汇报，不得乱点翻页掩盖。
 - 出现“用户名在其他地方登录 / 连接被断开 / 一股神秘力量将你带出”等掉线提示时，立即停止操作，不自动重登抢号。
 - 账号养成只做用户点名的项目，不碰年费福利或其它活动；优先走游戏接口完成，写接口必须用户明确指令，完成后汇报战力与消耗。

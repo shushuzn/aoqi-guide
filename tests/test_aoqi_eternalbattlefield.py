@@ -179,6 +179,15 @@ def test_cli_readonly_and_gates():
         assert data["plan"]["allowed"] is True and data["plan"]["kind"] == "info"
         assert data["stateBefore"]["nextFight"]["subLevelId"] == 326
 
+        # --op info 强制只读：忽略 --apply，不索要 --user-said，也不写
+        r_info_apply = run_cli(["--op", "info", "--apply",
+                                "--offline", "--state-file", state_path, "--out", out_path])
+        assert r_info_apply.returncode == 0, (r_info_apply.stdout, r_info_apply.stderr)
+        di = json.load(open(out_path, encoding="utf-8"))
+        assert di["ok"] is True and di["readOnly"] is True and di["applied"] is False
+        assert di["writeAttempted"] == 0 and di["plan"]["allowed"] is True
+        assert "忽略" in r_info_apply.stderr
+
         r2 = run_cli(["--op", "fight", "--big-level", "0", "--sub-level", "0",
                       "--offline", "--state-file", state_path, "--out", out_path])
         assert r2.returncode == 0, (r2.stdout, r2.stderr)
