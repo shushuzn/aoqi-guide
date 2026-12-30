@@ -577,8 +577,8 @@ def _talent_gold_cost(level) -> int:
 
 
 def _stargod_slot_usable(slot: dict) -> bool:
-    """只允许培养金色及以上星神（品质 >= 5）。"""
-    return isinstance(slot, dict) and int(slot.get("quality") or 0) >= 5
+    """只允许培养金色及以上星神（品质 >= STARGOD_MIN_USABLE_QUALITY）。"""
+    return isinstance(slot, dict) and int(slot.get("quality") or 0) >= POLICY.STARGOD_MIN_USABLE_QUALITY
 
 
 def _stargod_step_costs(raw_pet: dict, cult) -> dict[int, tuple[int, int, int]]:

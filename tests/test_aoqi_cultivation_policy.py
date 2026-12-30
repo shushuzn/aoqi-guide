@@ -63,6 +63,9 @@ def test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod
     assert pareto.TALENT_GOLD_COST_LIST is pareto.POLICY.TALENT_GOLD_COST_LIST
     assert pareto.STARGOD_UPGRADE_COST is pareto.POLICY.STARGOD_SLOT_UPGRADE_COST
     assert pareto.STARGOD_POWER_BY_QUALITY is pareto.POLICY.STARGOD_POWER_BY_QUALITY
+    assert pareto.STARGOD_MIN_USABLE_QUALITY == cultivate.STARGOD_MIN_USABLE_QUALITY == policy.STARGOD_MIN_USABLE_QUALITY == 5
+    assert auto._stargod_slot_usable({"quality": 5}) is True
+    assert auto._stargod_slot_usable({"quality": 4}) is False
     assert cultivate.TALENT_GOLD_COST_LIST is cultivate.POLICY.TALENT_GOLD_COST_LIST
     assert cultivate.STARGOD_SLOT_UPGRADE_COST is cultivate.POLICY.STARGOD_SLOT_UPGRADE_COST
     assert stargod_pareto.POWER_BY_QUALITY is stargod_pareto.POLICY.STARGOD_POWER_BY_QUALITY

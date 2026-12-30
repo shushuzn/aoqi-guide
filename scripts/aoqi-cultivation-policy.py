@@ -68,6 +68,7 @@ TALENT_GOLD_COST_LIST = (1000, 2500, 5000, 10000, 15000, 20000)
 TALENT_HIGHER_GIFT_GOLD_COST = 1000
 TALENT_GOLD_LEVEL_BY = 6
 STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+STARGOD_MIN_USABLE_QUALITY = 5
 STARGOD_POWER_BY_QUALITY = {
     6: (140, 210, 280, 350, 420, 490, 570, 650),
     5: (100, 150, 200, 250, 300, 350, 425, 500),
@@ -101,6 +102,8 @@ def validate_policy() -> None:
         raise ValueError("星神槽升级消耗表长度或首项不符合预期")
     if sorted(STARGOD_POWER_BY_QUALITY) != [1, 2, 3, 4, 5, 6]:
         raise ValueError("星神战力表品质档位不符合预期")
+    if STARGOD_MIN_USABLE_QUALITY not in STARGOD_POWER_BY_QUALITY:
+        raise ValueError("星神可用最低品质不在战力表档位内")
 
 
 def talent_gold_cost(gift_level) -> int:
