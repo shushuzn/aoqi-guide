@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -224,12 +225,26 @@ def test_no_eligible(mod):
     print("  ok  不存在可提升槽位时不给推荐")
 
 
+def test_cli_corrupt_state_returns_2():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "state.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        out = os.path.join(td, "out.json")
+        assert mod.main(["--state", bad, "--out", out]) == 2
+        assert not os.path.exists(out)
+    print("  ok  星神状态文件损坏返回退出码 2")
+
+
+
 def main():
     mod = load_mod()
     test_power_and_pool(mod)
     test_slot_rules_and_pareto(mod)
     test_fill_empty_level_one(mod)
     test_no_eligible(mod)
+    test_cli_corrupt_state_returns_2()
     print("全部通过 ✓")
 
 

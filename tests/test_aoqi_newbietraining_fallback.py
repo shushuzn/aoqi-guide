@@ -641,6 +641,46 @@ def test_challenge_normalizes_fr_list_rounds():
     print("  ok  活动 br.fr 分段回合日志归一化")
 
 
+def test_fallback_strict_panel_and_model_loaders():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "panel.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        try:
+            mod._numeric_stat_panel(bad)
+        except mod.FallbackError as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏己方面板应报错")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"1": {"life": "bad"}}, f)
+        try:
+            mod._numeric_stat_panel(bad)
+        except mod.FallbackError as exc:
+            assert "必须是数值" in str(exc), exc
+        else:
+            raise AssertionError("非数值面板应报错")
+        models = os.path.join(td, "models")
+        os.makedirs(models)
+        with open(os.path.join(models, "999999.json"), "w", encoding="utf-8") as f:
+            f.write("{broken")
+        orig = mod.SIM_DIR
+        mod.SIM_DIR = td
+        try:
+            try:
+                mod._load_model_json("999999")
+            except mod.FallbackError as exc:
+                assert "读取失败" in str(exc), exc
+            else:
+                raise AssertionError("损坏精灵模型应报错")
+        finally:
+            mod.SIM_DIR = orig
+        assert mod._numeric_stat_panel(os.path.join(td, "missing.json")) == {}
+        assert mod._load_model_json(None) is None
+    print("  ok  回退校准面板与模型严格读取")
+
+
 def main():
     test_official_rule_parse_and_apply()
     test_stage_draft_includes_log_only_enemy()
@@ -654,6 +694,7 @@ def main():
     test_enemy_life_alignment_accounts_battle_start()
     test_observe_initial_shield_from_log()
     test_challenge_normalizes_fr_list_rounds()
+    test_fallback_strict_panel_and_model_loaders()
     print("aoqi-newbietraining-fallback tests passed")
 
 

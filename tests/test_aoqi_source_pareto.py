@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -120,12 +121,26 @@ def test_no_eligible(mod):
     print("  ok  满阶与 4→5 阶候选没有即时收益，不给出推荐")
 
 
+def test_cli_corrupt_state_returns_2():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "state.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        out = os.path.join(td, "out.json")
+        assert mod.main(["--state", bad, "--out", out]) == 2
+        assert not os.path.exists(out)
+    print("  ok  源兽状态文件损坏返回退出码 2")
+
+
+
 def main():
     mod = load_mod()
     test_stage_rule(mod)
     test_candidate_selection(mod)
     test_pareto_and_recommendation(mod)
     test_no_eligible(mod)
+    test_cli_corrupt_state_returns_2()
     print("全部通过 ✓")
 
 

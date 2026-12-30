@@ -120,9 +120,11 @@ ENTRY_JS_TEMPLATE = r"""
 """
 
 
-def read_json(path: str) -> Any:
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+def read_json(path: str, label: str = "JSON 文件") -> Any:
+    try:
+        return WRITE_UTILS.load_json_file(path, label=label)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def assert_outside_repo(path: str) -> str:
@@ -151,7 +153,12 @@ def load_dictionary(path: str) -> list[dict[str, Any]]:
                 break
     if not isinstance(data, list):
         raise ValueError(f"图鉴字典应为数组或含 items 的 JSON：{path}")
-    return [row for row in data if isinstance(row, dict)]
+    out: list[dict[str, Any]] = []
+    for index, row in enumerate(data):
+        if not isinstance(row, dict):
+            raise ValueError(f"图鉴字典第 {index} 项必须是对象：{path}")
+        out.append(row)
+    return out
 
 
 def lookup_dictionary(rows: list[dict[str, Any]], race_id: int | None, name: str | None) -> dict[str, Any]:
@@ -389,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
         owned_races = claim_mod.load_owned_races(args.owned)
         evolution = build_evolution_info(race_id, claim_mod, evo_config, owned_races)
         if args.raw_probe:
-            probe = normalize_probe(read_json(args.raw_probe))
+            probe = normalize_probe(read_json(args.raw_probe, label="探针结果"))
             mode = "replay"
         elif args.cdp or args.headless:
             probe = run_live_probe(

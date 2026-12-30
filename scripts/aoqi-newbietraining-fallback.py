@@ -1050,28 +1050,28 @@ def _load_model_json(sid: str | None) -> dict[str, Any] | None:
     if not os.path.exists(path):
         return None
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else None
-    except (OSError, json.JSONDecodeError):
-        return None
+        return WRITE_UTILS.load_json_object(path, label=f"精灵模型 {sid}")
+    except ValueError as exc:
+        raise FallbackError(str(exc)) from exc
 
 
 def _numeric_stat_panel(path: str | None) -> dict[str, dict[str, float]]:
     if not path or not os.path.exists(path):
         return {}
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
+        data = WRITE_UTILS.load_json_object(path, label="己方数值面板")
+    except ValueError as exc:
+        raise FallbackError(str(exc)) from exc
     out: dict[str, dict[str, float]] = {}
     for sid, row in data.items():
-        if isinstance(row, dict):
-            out[str(sid)] = {k: float(v) for k, v in row.items()
-                             if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        if not isinstance(row, dict):
+            raise FallbackError(f"己方数值面板 {sid} 必须是对象：{path}")
+        stats: dict[str, float] = {}
+        for key, value in row.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise FallbackError(f"己方数值面板 {sid}.{key} 必须是数值：{path}")
+            stats[str(key)] = float(value)
+        out[str(sid)] = stats
     return out
 
 

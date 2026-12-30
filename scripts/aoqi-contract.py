@@ -274,19 +274,24 @@ def build_write_js(cmd: str, payload: dict[str, Any], wait_ms: int = 10000) -> s
 
 
 def load_owned_state(path: str) -> dict[str, Any]:
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        data = WRITE_UTILS.load_json_file(path, label="拥有精灵缓存")
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
     pets = data.get("pets") if isinstance(data, dict) else data
     if not isinstance(pets, list):
         raise ValueError(f"拥有缓存没有 pets 列表：{path}")
     out: list[dict[str, Any]] = []
-    for p in pets:
+    for index, p in enumerate(pets):
         if not isinstance(p, dict):
-            continue
-        pid = int(p.get("id") or p.get("petId") or 0)
-        rid = int(p.get("raceId") or 0)
+            raise ValueError(f"拥有缓存 pets 第 {index} 项必须是对象：{path}")
+        try:
+            pid = int(p.get("id") or p.get("petId") or 0)
+            rid = int(p.get("raceId") or 0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"拥有缓存 pets 第 {index} 项 id/raceId 非法：{path}") from exc
         if not pid or not rid:
-            continue
+            raise ValueError(f"拥有缓存 pets 第 {index} 项缺少 id/raceId：{path}")
         rec: dict[str, Any] = {
             "id": pid, "raceId": rid, "name": str(p.get("name") or ""),
             "level": int(p.get("level") or 0),
@@ -312,16 +317,19 @@ def normalize_state(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict) or not raw.get("ok"):
         err = raw.get("error") if isinstance(raw, dict) else None
         raise RuntimeError(f"读取契约状态失败：{err or raw!r}")
+    raw_pets = raw.get("pets")
+    if not isinstance(raw_pets, list):
+        raise RuntimeError("读取契约状态失败：缺少 pets 列表")
     pets = []
-    for p in raw.get("pets") or []:
+    for index, p in enumerate(raw_pets):
         if not isinstance(p, dict):
-            continue
+            raise RuntimeError(f"读取契约状态失败：pets 第 {index} 项必须是对象")
         try:
             pid, rid = int(p.get("id") or 0), int(p.get("raceId") or 0)
-        except Exception:
-            continue
+        except Exception as exc:
+            raise RuntimeError(f"读取契约状态失败：pets 第 {index} 项 id/raceId 非法") from exc
         if not pid or not rid:
-            continue
+            raise RuntimeError(f"读取契约状态失败：pets 第 {index} 项缺少 id/raceId")
         rec = {
             "id": pid, "raceId": rid, "name": str(p.get("name") or ""),
             "level": int(p.get("level") or 0), "bag": str(p.get("bag") or ""),

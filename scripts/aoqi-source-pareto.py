@@ -221,8 +221,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
     args = ap.parse_args(argv)
 
-    with open(os.path.abspath(args.state), "r", encoding="utf-8") as fh:
-        state = json.load(fh)
+    try:
+        state = WRITE_UTILS.load_json_file(os.path.abspath(args.state), label="源兽状态文件")
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     try:
         result = analyze(state, args.candidate_count)
     except ValueError as exc:

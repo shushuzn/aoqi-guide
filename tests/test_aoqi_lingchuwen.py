@@ -796,6 +796,50 @@ def test_prepare_offline_e2e_policy_and_timeout():
         print("  ok  prepare 离线端到端覆盖 policy 透传、求解超时与百变阵加成选择")
 
 
+def test_strict_input_loaders_reject_corrupt_files():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "bad.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        for fn in (mod.load_pool_sids, mod.load_prepare_state):
+            try:
+                fn(bad)
+            except RuntimeError as exc:
+                assert "读取失败" in str(exc), (fn.__name__, exc)
+            else:
+                raise AssertionError(f"{fn.__name__} 应拒绝损坏 JSON")
+        try:
+            mod.load_prepare_state(os.path.join(td, "missing.json"))
+        except RuntimeError as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("缺失状态文件应报错")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"own_pool": "bad"}, f)
+        try:
+            mod.load_pool_sids(bad)
+        except RuntimeError as exc:
+            assert "需要 sid 列表" in str(exc), exc
+        else:
+            raise AssertionError("非列表候选池应报错")
+        orig = mod.load_fallback_module
+        class BadFb:
+            def enemy_units_from_log_observations(self, log_obs):
+                raise ValueError("bad observations")
+        mod.load_fallback_module = lambda: BadFb()
+        try:
+            try:
+                mod.enemy_units_for_calibration({}, {}, "")
+            except RuntimeError as exc:
+                assert "解析战报敌方观测失败" in str(exc), exc
+            else:
+                raise AssertionError("观测解析异常应向上抛出")
+        finally:
+            mod.load_fallback_module = orig
+        print("  ok  候选池与状态文件严格读取，观测解析异常不静默降级")
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

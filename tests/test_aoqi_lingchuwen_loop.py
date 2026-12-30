@@ -316,6 +316,38 @@ def test_run_json_command_timeout_kills_process_group():
         print("  ok  loop 超时清理整棵子进程树")
 
 
+def test_owned_pair_count_rejects_corrupt_and_reads_real_pairs():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "owned.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        try:
+            mod._owned_pair_count(bad)
+        except RuntimeError as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏拥有缓存应报错")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"pets": [{"name": "坏", "raceId": "x"}]}, f)
+        try:
+            mod._owned_pair_count(bad)
+        except RuntimeError as exc:
+            assert "非法" in str(exc), exc
+        else:
+            raise AssertionError("非法精灵记录应报错")
+        idx = json.load(open(os.path.join(ROOT, "docs", "data", "spirits-index.json"), encoding="utf-8"))
+        owner_name, contract_name = idx["rows"][0][1], idx["rows"][1][1]
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"pets": [
+                {"id": 101, "raceId": 1, "name": owner_name, "bag": "pack"},
+                {"id": 102, "raceId": 2, "name": contract_name, "bag": "pack",
+                 "summonerId": 101, "summonerRaceId": 1},
+            ]}, f, ensure_ascii=False)
+        assert mod._owned_pair_count(bad) == 1
+    print("  ok  loop 拥有缓存契约配对计数与损坏拒绝")
+
+
 def main():
     test_preview_readonly_runs_info_and_prepare_only()
     test_apply_failure_calibrate_replay_then_win_until_complete()
@@ -323,6 +355,7 @@ def main():
     test_cli_requires_user_said_and_rejects_offline_apply()
     test_profile_flags_and_solve_options_passthrough()
     test_prepare_timeout_scales_with_candidates()
+    test_owned_pair_count_rejects_corrupt_and_reads_real_pairs()
     test_run_json_command_forwards_progress_lines()
     test_run_json_command_timeout_kills_process_group()
     print("aoqi-lingchuwen-loop tests passed")

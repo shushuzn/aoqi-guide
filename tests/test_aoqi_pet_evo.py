@@ -505,6 +505,30 @@ def test_cli_requires_user_said_with_apply():
         assert "user-said" in str(e)
 
 
+def test_load_evo_config_rejects_corrupt_and_bad_entries():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "evo.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        try:
+            mod.load_evo_config(bad)
+        except mod.EvoError as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏进化配置应抛 EvoError")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"entries": {"1": "bad"}}, f)
+        try:
+            mod.load_evo_config(bad)
+        except mod.EvoError as exc:
+            assert "必须是对象" in str(exc), exc
+        else:
+            raise AssertionError("非对象进化配置条目应抛 EvoError")
+    print("  ok  进化配置损坏/非法条目统一转为 EvoError")
+
+
+
 def main():
     test_constants_and_config()
     test_plan_evolve_auto_and_explicit()
@@ -519,6 +543,7 @@ def main():
     test_plan_evolve_rejects_owned_target()
     test_main_rejects_owned_target_without_write()
     test_cli_requires_user_said_with_apply()
+    test_load_evo_config_rejects_corrupt_and_bad_entries()
     print("全部通过 ✓")
 
 

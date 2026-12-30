@@ -397,8 +397,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.candidate_count is not None and args.candidate_ids:
         print("错误：--candidate-count 与 --candidate-ids 不能同时使用", file=sys.stderr)
         return 2
-    with open(os.path.abspath(args.state), "r", encoding="utf-8") as fh:
-        state = json.load(fh)
+    try:
+        state = WRITE_UTILS.load_json_file(os.path.abspath(args.state), label="星神状态文件")
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     try:
         result = analyze(state, args.candidate_count, parse_candidate_ids(args.candidate_ids))
     except ValueError as exc:

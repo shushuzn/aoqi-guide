@@ -48,11 +48,16 @@ WRITE_UTILS = load_module("aoqi_write_utils_for_pet_evo", "aoqi-write-utils.py")
 
 
 def load_evo_config(path: str) -> dict[str, Any]:
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-    entries = data.get("entries") if isinstance(data, dict) else None
+    try:
+        data = WRITE_UTILS.load_json_object(path, label="官方精灵进化配置")
+    except ValueError as exc:
+        raise EvoError(f"进化配置无效：{path}：{exc}") from exc
+    entries = data.get("entries")
     if not isinstance(entries, dict):
         raise EvoError(f"进化配置无效：{path}")
+    for key, row in entries.items():
+        if not isinstance(row, dict):
+            raise EvoError(f"进化配置条目无效：{path} entries[{key!r}] 必须是对象")
     return entries
 
 

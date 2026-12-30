@@ -54,8 +54,10 @@ def assert_outside_repo(path: str, label: str) -> str:
 
 
 def read_json(path: str) -> dict[str, Any]:
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        return WRITE_UTILS.load_json_file(path, label="JSON 文件")
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
 
 
 def write_json(path: str, data: Any) -> None:
@@ -161,14 +163,48 @@ def _profile_flags(args) -> list[str]:
 
 
 def _owned_pair_count(path: str) -> int:
+    if not path or not os.path.isfile(path):
+        return 0
+    doc = read_json(path)
+    if not isinstance(doc, dict):
+        raise RuntimeError(f"拥有精灵缓存必须是 JSON 对象：{path}")
+    pairs = doc.get("pairs")
+    if isinstance(pairs, list):
+        for index, pair in enumerate(pairs):
+            if not isinstance(pair, dict):
+                raise RuntimeError(f"拥有精灵配对第 {index} 项必须是对象：{path}")
+        return len(pairs)
+    pets = doc.get("pets")
+    if pets is None:
+        return 0
+    if not isinstance(pets, list):
+        raise RuntimeError(f"拥有精灵缓存 pets 必须是列表：{path}")
+    for index, pet in enumerate(pets):
+        if not isinstance(pet, dict):
+            raise RuntimeError(f"拥有精灵缓存 pets 第 {index} 项必须是对象：{path}")
+        for key in ("id", "raceId"):
+            raw = pet.get(key)
+            if isinstance(raw, bool):
+                raise RuntimeError(f"拥有精灵缓存 pets 第 {index} 项 {key} 非法：{path}")
+            try:
+                value = int(raw)
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError(f"拥有精灵缓存 pets 第 {index} 项 {key} 非法：{path}") from exc
+            if value <= 0:
+                raise RuntimeError(f"拥有精灵缓存 pets 第 {index} 项 {key} 非正整数：{path}")
+    if not pets:
+        return 0
+    mod_path = os.path.join(REPO, "sim", "owned_contracts.py")
+    spec = importlib.util.spec_from_file_location("owned_contracts_lcw_loop", mod_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
     try:
-        doc = read_json(path)
-    except Exception:
-        return 0
-    pairs = doc.get("pairs") if isinstance(doc, dict) else None
-    if not isinstance(pairs, list):
-        return 0
-    return sum(1 for p in pairs if isinstance(p, dict))
+        info = mod.load_owned_contracts(path)
+    except Exception as exc:
+        raise RuntimeError(f"解析拥有精灵契约失败：{path}：{type(exc).__name__}: {exc}") from exc
+    if not info.get("available"):
+        raise RuntimeError(f"无法解析拥有精灵契约：{path}")
+    return len(info.get("pairs") or [])
 
 
 def estimate_prepare_timeout(args) -> float:

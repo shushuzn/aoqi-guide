@@ -342,6 +342,35 @@ def test_cli_offline_and_output_guard():
     print("  ok  离线 CLI 与输出路径约束")
 
 
+def test_contract_strict_state_loaders():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "owned.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        try:
+            mod.load_owned_state(bad)
+        except ValueError as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏拥有缓存应报错")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"pets": ["bad"]}, f)
+        try:
+            mod.load_owned_state(bad)
+        except ValueError as exc:
+            assert "必须是对象" in str(exc), exc
+        else:
+            raise AssertionError("非对象精灵应报错")
+    try:
+        mod.normalize_state({"ok": True, "pets": [{"id": 1, "raceId": 0}]})
+    except RuntimeError as exc:
+        assert "缺少 id/raceId" in str(exc), exc
+    else:
+        raise AssertionError("缺少 raceId 的精灵应报错")
+    print("  ok  契约状态与拥有缓存严格读取")
+
+
 if __name__ == "__main__":
     test_info_and_plan_bind_unbind()
     test_bind_blocked_cases()
@@ -349,4 +378,5 @@ if __name__ == "__main__":
     test_write_response_and_js_contract()
     test_live_apply_order_and_pre_failure_stop()
     test_cli_offline_and_output_guard()
+    test_contract_strict_state_loaders()
     print("全部通过")

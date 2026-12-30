@@ -214,6 +214,38 @@ def test_corrupt_cache_refuses_silent_overwrite():
     print("  ok  扫描缓存/已建模清单损坏拒绝静默覆盖")
 
 
+def test_scan_index_and_account_readers_are_strict():
+    mod = load_scan()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "bad.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        old_index, old_account = mod.INDEX_FILE, mod.ACCOUNT_FILE
+        old_migrate = mod.migrate_legacy_login_if_needed
+        mod.INDEX_FILE, mod.ACCOUNT_FILE = bad, bad
+        mod.migrate_legacy_login_if_needed = lambda: None
+        try:
+            for fn in (mod.load_index, mod.load_account):
+                try:
+                    fn()
+                except SystemExit as exc:
+                    assert "读取失败" in str(exc), (fn.__name__, exc)
+                else:
+                    raise AssertionError(f"{fn.__name__} 应拒绝损坏 JSON")
+            with open(bad, "w", encoding="utf-8") as f:
+                json.dump({"rows": "bad"}, f)
+            try:
+                mod.load_index()
+            except SystemExit as exc:
+                assert "缺少 rows 列表" in str(exc), exc
+            else:
+                raise AssertionError("图鉴索引缺少 rows 应报错")
+        finally:
+            mod.INDEX_FILE, mod.ACCOUNT_FILE = old_index, old_account
+            mod.migrate_legacy_login_if_needed = old_migrate
+    print("  ok  图鉴索引与账号凭据严格读取")
+
+
 def test_scan_default_skips_warehouse_panel_detail_crawl():
     import inspect
     mod = load_scan()
@@ -593,6 +625,7 @@ def main():
     test_panels_from_pets_disambiguates_attr_and_allows_zero_defence()
     test_regen_panels_from_owned_writes_map()
     test_corrupt_cache_refuses_silent_overwrite()
+    test_scan_index_and_account_readers_are_strict()
     test_scan_default_skips_warehouse_panel_detail_crawl()
     test_default_out_dir_is_outside_repo()
     test_need_refresh_only_requested_scopes()

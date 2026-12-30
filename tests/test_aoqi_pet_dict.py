@@ -202,9 +202,41 @@ def test_js_builder_is_read_only_and_output_outside_repo():
     print("  ok  在线探针只读与输出仓库外校验")
 
 
+def test_pet_dict_strict_loaders():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "dict.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        try:
+            mod.load_dictionary(bad)
+        except ValueError as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏图鉴字典应报错")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump([{"raceId": 1}, "bad"], f)
+        try:
+            mod.load_dictionary(bad)
+        except ValueError as exc:
+            assert "必须是对象" in str(exc), exc
+        else:
+            raise AssertionError("非对象图鉴行应报错")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        try:
+            mod.read_json(bad, "探针结果")
+        except ValueError as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏探针应报错")
+    print("  ok  图鉴字典与探针严格读取")
+
+
 if __name__ == "__main__":
     test_offline_local_lookup_and_evolution_semantics()
     test_replay_entry_offline_online_and_drift()
     test_owned_no_entry_service_entry_and_probe_error()
     test_js_builder_is_read_only_and_output_outside_repo()
+    test_pet_dict_strict_loaders()
     print("全部通过")

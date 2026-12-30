@@ -777,20 +777,30 @@ def load_module(name: str, filename: str):
     return mod
 
 
-def read_json(path: str) -> Any:
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+def read_json(path: str, label: str = "JSON 文件") -> Any:
+    try:
+        return WRITE_UTILS.load_json_file(path, label=label)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def load_evo_config(path: str) -> dict[str, Any]:
     """读取 docs/data/pet-evo-config.json（entries 结构）或直接 raceId 映射。"""
-    data = read_json(path)
-    entries = data.get("entries") if isinstance(data, dict) else None
-    if isinstance(entries, dict):
-        return {str(k): v for k, v in entries.items() if isinstance(v, dict)}
+    data = read_json(path, label="官方精灵进化配置")
     if not isinstance(data, dict):
-        raise SystemExit(f"官方进化配置格式错误：{path}")
-    return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+        raise SystemExit(f"官方精灵进化配置必须是 JSON 对象：{path}")
+    if "entries" in data:
+        entries = data.get("entries")
+        if not isinstance(entries, dict):
+            raise SystemExit(f"官方精灵进化配置缺少 entries 对象：{path}")
+    else:
+        entries = data
+    out: dict[str, Any] = {}
+    for key, row in entries.items():
+        if not isinstance(row, dict):
+            raise SystemExit(f"官方精灵进化配置条目非法：{path} entries[{key!r}] 必须是对象")
+        out[str(key)] = row
+    return out
 
 
 def load_meta() -> dict[int, dict[str, Any]]:

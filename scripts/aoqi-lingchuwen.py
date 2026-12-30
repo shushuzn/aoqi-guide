@@ -942,23 +942,19 @@ def resolve_sim_profile(args) -> dict[str, Any]:
     missing_pool: list[str] = []
     mismatched_panels: list[str] = []
     if present["panels"]:
-        try:
-            profile_panels = json.load(open(files["panels"], encoding="utf-8"))
-            if isinstance(profile_panels, dict):
-                pool = load_pool_sids(args.own_file)
-                missing_pool = [sid for sid in pool if sid not in profile_panels]
-                own_panels = {}
-                if args.panel_file and os.path.isfile(args.panel_file):
-                    try:
-                        own_panels = json.load(open(args.panel_file, encoding="utf-8"))
-                    except Exception:
-                        own_panels = {}
-                if isinstance(own_panels, dict):
-                    mismatched_panels = sorted(
-                        sid for sid, panel in own_panels.items()
-                        if sid in profile_panels and profile_panels.get(sid) != panel)
-        except Exception as exc:
-            warnings.append(f"读取成长档案 panels.json 失败：{type(exc).__name__}: {exc}")
+        profile_panels = _read_json_strict(files["panels"], "养成档案 panels.json")
+        if not isinstance(profile_panels, dict):
+            raise RuntimeError(f"养成档案 panels.json 必须是 JSON 对象：{files['panels']}")
+        pool = load_pool_sids(args.own_file)
+        missing_pool = [sid for sid in pool if sid not in profile_panels]
+        own_panels: dict[str, Any] = {}
+        if args.panel_file and os.path.isfile(args.panel_file):
+            own_panels = _read_json_strict(args.panel_file, "账号面板缓存")
+            if not isinstance(own_panels, dict):
+                raise RuntimeError(f"账号面板缓存必须是 JSON 对象：{args.panel_file}")
+        mismatched_panels = sorted(
+            sid for sid, panel in own_panels.items()
+            if sid in profile_panels and profile_panels.get(sid) != panel)
     if missing_pool:
         stale = True
         shown = ", ".join(missing_pool[:8])
@@ -1039,7 +1035,9 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
     stage_file = args.stage_file or os.path.join(REPO, "sim", "stages", f"{stage_name}.json")
     if not os.path.isfile(stage_file):
         raise RuntimeError(f"找不到关卡文件：{stage_file}")
-    stage_obj = json.load(open(stage_file, encoding="utf-8"))
+    stage_obj = _read_json_strict(stage_file, "关卡文件")
+    if not isinstance(stage_obj, dict):
+        raise RuntimeError(f"关卡文件必须是 JSON 对象：{stage_file}")
     stage_id = str(stage_obj.get("id") or stage_name)
     stage_slots = int((stage_obj.get("constraints") or {}).get("own_slots", 7))
     for label, path in (("候选池", args.own_file), ("面板", args.panel_file), ("拥有清单", args.owned_file)):
@@ -1487,8 +1485,8 @@ def enemy_units_for_calibration(stage: dict[str, Any], log_obs: dict[str, Any], 
     fb = load_fallback_module()
     try:
         resolved, _ = fb.enemy_units_from_log_observations(log_obs)
-    except Exception:
-        resolved = []
+    except Exception as exc:
+        raise RuntimeError(f"解析战报敌方观测失败：{type(exc).__name__}: {exc}") from exc
     resolved_by_obs: dict[tuple[Any, Any], dict[str, Any]] = {}
     for u in resolved or []:
         if not isinstance(u, dict):
@@ -1542,8 +1540,10 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
     stage_file = args.stage_file or os.path.join(REPO, "sim", "stages", f"{stage_name}.json")
     if not os.path.isfile(stage_file):
         raise RuntimeError(f"找不到关卡文件：{stage_file}")
-    base = json.load(open(stage_file, encoding="utf-8"))
-    fight_doc = json.load(open(args.fight_file, encoding="utf-8"))
+    base = _read_json_strict(stage_file, "关卡文件")
+    if not isinstance(base, dict):
+        raise RuntimeError(f"关卡文件必须是 JSON 对象：{stage_file}")
+    fight_doc = _read_json_strict(args.fight_file, "战斗输出文件")
     fb = load_fallback_module()
     br = fb.extract_raw_br(fight_doc)
     if not isinstance(br, dict):
@@ -1555,14 +1555,16 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
     models_dir = os.path.join(REPO, "sim", "models")
     cal_contracts: list[dict[str, str]] = []
     cal_contract_issues: list[dict[str, Any]] = []
-    try:
-        owned_path = args.owned_file if args.owned_file and os.path.isfile(args.owned_file) else None
-        if owned_path:
-            oc = load_owned_contracts_module()
+    owned_path = args.owned_file if args.owned_file and os.path.isfile(args.owned_file) else None
+    if owned_path:
+        oc = load_owned_contracts_module()
+        try:
             owned_info = oc.load_owned_contracts(owned_path)
-            cal_contracts, cal_contract_issues = _active_own_contracts_from_br(br, own_obs, owned_info)
-    except Exception:
-        cal_contracts, cal_contract_issues = [], []
+        except Exception as exc:
+            raise RuntimeError(f"读取拥有清单契约失败：{owned_path}：{type(exc).__name__}: {exc}") from exc
+        if not owned_info.get("available"):
+            raise RuntimeError(f"无法解析拥有清单契约：{owned_path}")
+        cal_contracts, cal_contract_issues = _active_own_contracts_from_br(br, own_obs, owned_info)
     units, missing = enemy_units_for_calibration(base, enemy_obs, models_dir)
 
     base_for_fallback = json.loads(json.dumps(base, ensure_ascii=False))
@@ -1590,10 +1592,7 @@ def run_calibrate(args, result: dict[str, Any], timings: dict[str, float]) -> No
         for name, fname in (("effects", "effects.json"), ("stargods", "stargods.json")):
             path = os.path.join(profile_dir, fname)
             if os.path.isfile(path):
-                try:
-                    profile_data[name] = json.load(open(path, encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
-                    profile_data[name] = {}
+                profile_data[name] = _read_json_strict(path, f"养成档案 {fname}")
         own_chance = fb.build_own_chance_map(profile_data.get("effects"), profile_data.get("stargods"),
                                              affix_id=args.affix)
         if args.affix is not None:
@@ -1823,8 +1822,7 @@ def main(argv: list[str] | None = None) -> int:
                 result["errors"].append("--offline 需要 --state-file")
                 result["ok"] = False
                 raise RuntimeError("offline state file missing")
-            with open(args.state_file, encoding="utf-8") as f:
-                raw_state = json.load(f)
+            raw_state = _read_json_strict(args.state_file, "离线状态文件")
             if isinstance(raw_state, dict) and isinstance(raw_state.get("response"), dict):
                 info_resp = raw_state["response"]
                 gold = raw_state.get("gold")

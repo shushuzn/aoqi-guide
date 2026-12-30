@@ -408,8 +408,10 @@ def load_account() -> dict:
         raise SystemExit(
             f"缺少账号凭据：{ACCOUNT_FILE}；请先执行 python3 aoqi-scan.py --bind-history（或重新扫码登录）。"
         )
-    with open(ACCOUNT_FILE, encoding="utf-8") as fh:
-        acc = json.load(fh)
+    try:
+        acc = WRITE_UTILS.load_json_object(ACCOUNT_FILE, label="账号凭据")
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     for k in ("gameId", "duoduoId", "uuId", "secretCode"):
         if not acc.get(k):
             raise SystemExit(f"账号凭据字段缺失：{k}")
@@ -602,9 +604,20 @@ def levenshtein(a: str, b: str) -> int:
     return prev[n]
 
 
+def load_index() -> dict:
+    try:
+        data = WRITE_UTILS.load_json_object(INDEX_FILE, label="图鉴索引")
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    rows = data.get("rows")
+    if not isinstance(rows, list):
+        raise SystemExit(f"图鉴索引缺少 rows 列表：{INDEX_FILE}")
+    return data
+
+
 def make_lookup():
     """返回 name -> [sid, ...] 的匹配函数（与 docs/owned.js 的 matchPets 同一套规则）。"""
-    idx = json.load(open(INDEX_FILE, encoding="utf-8"))
+    idx = load_index()
     by_name: dict[str, list[str]] = {}
     by_alias: dict[str, list[str]] = {}
     by_suffix_base: dict[str, list[str]] = {}
@@ -667,7 +680,7 @@ def make_lookup():
 def make_pet_sid_resolver():
     """返回单只宠物 → 图鉴/模型 sid 的匹配函数（与 match_pets 同一套规则）。"""
     lookup = make_lookup()
-    idx = json.load(open(INDEX_FILE, encoding="utf-8"))
+    idx = load_index()
     idx_attr = {str(r[0]): str(r[3] or "") for r in idx["rows"]}
 
     def resolve(pet: dict) -> str | None:
@@ -688,7 +701,7 @@ def make_pet_sid_resolver():
 def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
     """与 docs/owned.js 的 matchPets 保持同一套匹配规则；同名多形态优先按属性消歧。"""
     lookup = make_lookup()
-    idx = json.load(open(INDEX_FILE, encoding="utf-8"))
+    idx = load_index()
     idx_attr = {str(r[0]): str(r[3] or "") for r in idx["rows"]}
     owned = set()
     unmatched = []
@@ -764,7 +777,7 @@ def normalize_panel(raw) -> dict | None:
 def panels_from_pets(pets: list[dict]) -> dict[str, dict]:
     """把账号精灵的实际六维面板按图鉴 sid 汇总；同名多形态用属性区分，仍不唯一的跳过。"""
     lookup = make_lookup()
-    idx = json.load(open(INDEX_FILE, encoding="utf-8"))
+    idx = load_index()
     idx_attr = {str(r[0]): str(r[3] or "") for r in idx["rows"]}
     panels: dict[str, dict] = {}
     for p in pets:
@@ -838,7 +851,7 @@ def resolve_panel_targets(sids: str | None, names: str | None) -> list[str]:
     """把 --panel-sids（图鉴 sid，兼容别名）解析成游戏内精灵名列表；--panel-names 直接使用。"""
     targets: list[str] = []
     if sids:
-        idx = json.load(open(INDEX_FILE, encoding="utf-8"))
+        idx = load_index()
         by_sid = {str(r[0]): r for r in idx.get("rows") or []}
         unknown = []
         for raw in str(sids).split(","):

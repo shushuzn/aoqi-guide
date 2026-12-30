@@ -603,6 +603,20 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.mod.item_target_suffix(row), "→[灵初]溯游忆梦·弥梦离[6531]")
         self.assertEqual(self.mod.item_target_suffix({"kind": "Choice", "pet": {"name": "x", "raceId": 1}}), "")
 
+    def test_load_evo_config_rejects_corrupt_and_bad_entries(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "evo.json")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("{broken")
+            with self.assertRaises(SystemExit) as ctx:
+                self.mod.load_evo_config(p)
+            self.assertIn("读取失败", str(ctx.exception))
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"entries": {"1": "bad"}}, f)
+            with self.assertRaises(SystemExit) as ctx:
+                self.mod.load_evo_config(p)
+            self.assertIn("必须是对象", str(ctx.exception))
+
     def test_out_must_be_outside_repo(self):
         out = os.path.join(ROOT, "should-not-write.json")
         proc = subprocess.run([sys.executable, SCRIPT, "--items", "165", "--out", out],
