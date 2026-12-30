@@ -105,9 +105,13 @@ def load_stage_meta(stage_id: str | None = None, stage_file: str | None = None,
     safe = os.path.basename(str(stage_id))
     path = os.path.join(stages_dir, f"{safe}.json")
     if os.path.exists(path):
-        data = read_json(path)
-        if isinstance(data, dict):
-            return data, path
+        try:
+            data = read_json(path)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"关卡文件读取失败：{path}：{exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError(f"关卡文件不是对象：{path}")
+        return data, path
     return None, None
 
 
@@ -145,39 +149,61 @@ def load_candidate_doc(path: str | None) -> dict | None:
     return data
 
 
-def build_sid_pet_map(state: dict, index_path: str | None = None) -> dict[str, dict]:
-    """建立模型 sid → 账号实例的映射：优先状态显式 sid，其次按官方索引同名匹配。"""
+def load_sid_index(index_path: str | None = None) -> tuple[list | None, dict]:
+    """读取官方精灵索引；缺文件返回空状态，已存在但损坏或结构非法直接带路径报错。"""
+    path = os.path.abspath(index_path or DEFAULT_INDEX)
+    status = {"path": path, "provided": bool(index_path), "status": "missing",
+              "rowCount": 0, "reason": "找不到精灵索引文件"}
+    if not os.path.exists(path):
+        return None, status
+    try:
+        index = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"精灵索引读取失败：{path}：{exc}") from exc
+    if not isinstance(index, dict) or not isinstance(index.get("rows"), list):
+        raise ValueError(f"精灵索引必须是含 rows 列表的对象：{path}")
+    rows = index["rows"]
+    for row_index, row in enumerate(rows):
+        if not isinstance(row, (list, tuple)) or len(row) < 2:
+            raise ValueError(f"精灵索引 rows 第 {row_index} 项格式非法：{path}")
+        for cell_index in (0, 1):
+            cell = row[cell_index]
+            if isinstance(cell, bool) or not isinstance(cell, (str, int)):
+                raise ValueError(
+                    f"精灵索引 rows 第 {row_index} 项第 {cell_index + 1} 列类型非法：{path}")
+    status.update({"status": "ok", "rowCount": len(rows), "reason": ""})
+    return rows, status
+
+
+def build_sid_pet_map_with_status(state: dict, index_path: str | None = None) -> tuple[dict[str, dict], dict]:
+    """建立模型 sid → 账号实例映射，并返回精灵索引读取状态。"""
     pets = state_pets(state)
     mapping: dict[str, dict] = {}
     for pet in pets:
         sid = pet.get("sid") or pet.get("modelSid")
         if sid:
             mapping.setdefault(str(sid), pet)
-    index_path = index_path or DEFAULT_INDEX
-    if not os.path.exists(index_path):
-        return mapping
-    try:
-        index = read_json(index_path)
-    except (OSError, ValueError):
-        return mapping
-    rows = index.get("rows") if isinstance(index, dict) else None
-    if not isinstance(rows, list):
-        return mapping
+    rows, status = load_sid_index(index_path)
+    if rows is None:
+        return mapping, status
     by_name: dict[str, list[dict]] = {}
     for pet in pets:
         name = str(pet.get("name") or "").strip()
         if name:
             by_name.setdefault(name, []).append(pet)
     for row in rows:
-        if not isinstance(row, (list, tuple)) or len(row) < 2:
-            continue
         sid = str(row[0] or "").strip()
         name = str(row[1] or "").strip()
         if not sid or not name or sid in mapping or name not in by_name:
             continue
         best = max(by_name[name], key=lambda p: (_int(p.get("power")), _int(p.get("id"))))
         mapping[sid] = best
-    return mapping
+    return mapping, status
+
+
+def build_sid_pet_map(state: dict, index_path: str | None = None) -> dict[str, dict]:
+    """建立模型 sid → 账号实例的映射：优先状态显式 sid，其次按官方索引同名匹配。"""
+    return build_sid_pet_map_with_status(state, index_path)[0]
 
 
 def extract_lineup_sids(solve_doc: dict | None, lineup_sids: list | None = None) -> tuple[list[list], int | None]:
@@ -411,10 +437,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
     confirm_status, solve_verdict, verdict_note = derive_confirm_status(solve_doc, confirm_doc)
 
     if stage is None and stage_id and not stage_path:
-        try:
-            stage, stage_path = load_stage_meta(stage_id=stage_id)
-        except (OSError, ValueError):
-            stage = None
+        stage, stage_path = load_stage_meta(stage_id=stage_id)
     if stage_id is None and isinstance(stage, dict):
         stage_id = str(stage.get("id") or "") or None
     if stage_id is None and isinstance(candidate, dict):
@@ -422,10 +445,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
         if stages:
             stage_id = str(stages[0])
             if stage is None:
-                try:
-                    stage, stage_path = load_stage_meta(stage_id=stage_id)
-                except (OSError, ValueError):
-                    stage = None
+                stage, stage_path = load_stage_meta(stage_id=stage_id)
     if race_id is None and isinstance(candidate, dict):
         race_id = _int(candidate.get("dictRaceId"), 0) or None
     if race_id is None and isinstance(stage, dict):
@@ -434,7 +454,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
 
     pets = state_pets(state)
     pet_by_id = {_int(p.get("id")): p for p in pets if _int(p.get("id")) > 0}
-    sid_map = build_sid_pet_map(state, sid_index_path)
+    sid_map, sid_index_status = build_sid_pet_map_with_status(state, sid_index_path)
     raw_lineup, candidate_index = extract_lineup_sids(solve_doc, lineup_sids)
     battle_units = extract_battle_units(battle_report)
 
@@ -681,6 +701,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
         "stateFreshness": freshness,
         "stateStale": state_stale,
         "panelFreshness": panel,
+        "sidIndexStatus": sid_index_status,
         "blockers": blockers,
         "lineupPets": lineup_pets,
         "unresolvedSids": unresolved_sids,

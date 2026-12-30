@@ -217,12 +217,82 @@ def test_bottleneck_sort_uses_weighted_subsystem_gap_first():
     print("  ok  桥接：同战力瓶颈按加权子系统缺口排序，不被原始战力缺口压过")
 
 
+
+
+def test_stage_meta_and_sid_index_strict():
+    mod = load_mod("bridge_strict_inputs_test", "aoqi-challenge-bridge.py")
+    with tempfile.TemporaryDirectory() as td:
+        bad_json = os.path.join(td, "badjson.json")
+        with open(bad_json, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        try:
+            mod.load_stage_meta(stage_id="badjson", stages_dir=td)
+            raise AssertionError("损坏关卡 JSON 应带路径报错")
+        except ValueError as exc:
+            assert "关卡文件读取失败" in str(exc) and bad_json in str(exc)
+        bad_obj = os.path.join(td, "badobj.json")
+        with open(bad_obj, "w", encoding="utf-8") as fh:
+            json.dump([], fh)
+        try:
+            mod.load_stage_meta(stage_id="badobj", stages_dir=td)
+            raise AssertionError("非对象关卡文件应报错")
+        except ValueError as exc:
+            assert "关卡文件不是对象" in str(exc) and bad_obj in str(exc)
+        assert mod.load_stage_meta(stage_id="missing", stages_dir=td) == (None, None)
+
+        state = {"collectedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+                 "pets": [make_pet(1, "[灵初]契约测试", 5000)]}
+        orig = mod.load_stage_meta
+        mod.load_stage_meta = lambda **kwargs: (_ for _ in ()).throw(ValueError("关卡元数据损坏"))
+        try:
+            mod.build_plan(state=state, stage_id="broken", goal_pet_ids=[1],
+                           sid_index_path="/nonexistent-index.json")
+        except ValueError as exc:
+            assert "关卡元数据损坏" in str(exc)
+        else:
+            raise AssertionError("显式关卡加载失败应中止桥接计划")
+        finally:
+            mod.load_stage_meta = orig
+
+        mapping, status = mod.build_sid_pet_map_with_status(
+            {"pets": [dict(make_pet(1, "契约映射", 5000), sid=None)]}, "/nonexistent-index.json")
+        assert mapping == {} and status["status"] == "missing" and status["provided"] is True
+
+        def expect_index_error(raw, needle):
+            path = os.path.join(td, "index.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False))
+            try:
+                mod.build_sid_pet_map({"pets": [{"id": 1, "name": "契约映射"}]}, path)
+                raise AssertionError("损坏精灵索引应报错")
+            except ValueError as exc:
+                assert needle in str(exc) and path in str(exc), (needle, str(exc))
+
+        expect_index_error("{bad", "精灵索引读取失败")
+        expect_index_error([], "含 rows 列表的对象")
+        expect_index_error({"rows": "bad"}, "含 rows 列表的对象")
+        expect_index_error({"rows": [["only"]]}, "第 0 项格式非法")
+        expect_index_error({"rows": [[{}, "name"]]}, "类型非法")
+        index_path = os.path.join(td, "valid-index.json")
+        with open(index_path, "w", encoding="utf-8") as fh:
+            json.dump({"rows": [["1001", "契约映射"], ["1002", "不存在"]]}, fh, ensure_ascii=False)
+        pet = {"id": 1, "name": "契约映射", "power": 1234, "sid": None}
+        mapping, status = mod.build_sid_pet_map_with_status({"pets": [pet]}, index_path)
+        assert mapping == {"1001": pet}
+        assert status["status"] == "ok" and status["rowCount"] == 2
+        plan = mod.build_plan(state=state, stage={"id": "s1", "title": "测试关卡"}, stage_id="s1",
+                              goal_pet_ids=[1], sid_index_path=index_path)
+        assert plan["sidIndexStatus"]["status"] == "ok"
+    print("  ok  桥接：关卡元数据加载失败中止，精灵索引损坏带路径报错并输出读取状态")
+
+
 def main():
     test_confirmed_plan_and_action_preview()
     test_failure_plan_with_battle_report()
     test_freshness_and_refresh_commands()
     test_bottleneck_sort_uses_weighted_subsystem_gap_first()
     test_candidate_and_cli_roundtrip()
+    test_stage_meta_and_sid_index_strict()
     print("全部通过 ✓")
 
 

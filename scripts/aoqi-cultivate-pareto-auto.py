@@ -1203,10 +1203,17 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 if slots is None:
                     try:
                         live_slots = cult.read_stargod_slots_live(client, pid, timeout_ms=timeout_ms)
-                    except Exception:
+                    except Exception as exc:
+                        live_slots = []
+                        record_preflight("stargod", pid,
+                                         f"星神实时槽位读取失败：{type(exc).__name__}: {exc}")
+                    if not isinstance(live_slots, list):
+                        record_preflight("stargod", pid,
+                                         f"星神实时槽位返回格式非法：{type(live_slots).__name__}")
                         live_slots = []
                     slots = sorted({int(s.get("index") or 0) for s in live_slots
-                                    if int(s.get("state") or 0) == 1 and _stargod_slot_usable(s)})
+                                    if isinstance(s, dict) and int(s.get("state") or 0) == 1
+                                    and _stargod_slot_usable(s)})
                 slot_costs = _stargod_step_costs(raw_pet, cult)
                 slot_scores = _stargod_slot_scores(rec)
                 ordered_slots = sorted(slots, key=lambda s: (-float(slot_scores.get(int(s), 0.0) or 0.0), int(s)))

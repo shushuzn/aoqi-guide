@@ -1732,6 +1732,38 @@ def test_preflight_fail_closed_on_read_and_parse_errors():
     print("  ok  库存预检读取/解析异常不再放行，返回明确阻断原因")
 
 
+
+
+def test_auto_stargod_live_read_error_records_preflight_block():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_stargod_read_error", "aoqi-cultivate-pareto-auto.py")
+
+    class LiveFailCult:
+        STARGOD_SLOT_UPGRADE_COST = [0] * 8
+
+        def read_stargod_slots_live(self, client, pid, timeout_ms=0):
+            raise RuntimeError("live slot boom")
+
+        def run_stargod_task(self, *a, **k):
+            raise AssertionError("实时槽位读取失败时不应调用星神写接口")
+
+    state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {}}]}
+    out = mod.run_auto(object(), LiveFailCult(), FrontierPareto(["stargod"]), state,
+                       apply=True, settle_seconds=0, max_actions=10)
+    assert out["actionCount"] == 0 and out["preflightSkipped"] == 1
+    blocks = [b for b in out["preflightBlocks"] if b["op"] == "stargod"]
+    assert blocks and "星神实时槽位读取失败" in blocks[0]["reason"] and "live slot boom" in blocks[0]["reason"]
+
+    class BadShapeCult(LiveFailCult):
+        def read_stargod_slots_live(self, client, pid, timeout_ms=0):
+            return "bad-shape"
+
+    out2 = mod.run_auto(object(), BadShapeCult(), FrontierPareto(["stargod"]), state,
+                        apply=True, settle_seconds=0, max_actions=10)
+    assert out2["actionCount"] == 0 and out2["preflightSkipped"] == 1
+    assert "返回格式非法" in out2["preflightBlocks"][0]["reason"]
+    print("  ok  星神实时槽位读取异常/格式非法记录 preflightBlocks 且不调用写接口")
+
+
 def main():
     test_auto_applies_until_blocked_and_respects_apply_flag()
     test_auto_honors_max_actions()
@@ -1791,6 +1823,7 @@ def main():
     test_auto_equipment_preflight_uses_level_cost_and_break_stone()
     test_auto_equipment_levelup_blocks_when_exp_not_full()
     test_preflight_fail_closed_on_read_and_parse_errors()
+    test_auto_stargod_live_read_error_records_preflight_block()
     print("全部通过 ✓")
 
 
