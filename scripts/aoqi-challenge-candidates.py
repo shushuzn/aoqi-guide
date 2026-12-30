@@ -56,6 +56,17 @@ def _load_write_utils():
 
 
 WRITE_UTILS = _load_write_utils()
+
+
+def _load_policy():
+    path = os.path.join(HERE, "aoqi-cultivation-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_cultivation_policy_for_candidates", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+POLICY = _load_policy()
 DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json")
 DEFAULT_DICT = os.path.join(REPO, ".spirits-cache", "pet-dict.json")
 DEFAULT_DOCS_DIR = os.path.join(REPO, "docs", "data", "spirits")
@@ -832,6 +843,11 @@ def load_bridge_index(path: str | None) -> dict[str, dict[str, Any]]:
             continue
         actions = entry.get("recommendedActions") if isinstance(entry.get("recommendedActions"), list) else []
         top = actions[0] if actions and isinstance(actions[0], dict) else None
+        if top is not None:
+            try:
+                POLICY.validate_action(top)
+            except ValueError as exc:
+                raise ValueError(f"桥接文件 {stage_id or '<unknown>'} 的 recommendedActions[0] 不符合培养策略：{exc}") from exc
         bottlenecks = entry.get("bottlenecks") if isinstance(entry.get("bottlenecks"), list) else []
         index[stage_id] = {
             "stageId": stage_id,

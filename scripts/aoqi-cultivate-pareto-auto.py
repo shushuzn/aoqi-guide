@@ -52,6 +52,9 @@ def load_mod(name: str, filename: str):
     return mod
 
 
+POLICY = load_mod("aoqi_cultivation_policy_for_auto", "aoqi-cultivation-policy.py")
+
+
 class CultivationInterrupted(Exception):
     """用户终止信号在当前动作边界触发，用于保留已完成动作的结果。"""
 
@@ -207,10 +210,7 @@ def _equipment_targets_from_snapshot(raw_pet: dict) -> list[dict]:
 
 
 def _action_priority_score(action: dict) -> float:
-    try:
-        return max(0.0, float(action.get("priorityScore") or 0.0))
-    except (TypeError, ValueError):
-        return 0.0
+    return POLICY.action_priority_score(action)
 
 
 def allocate_action_caps(frontier: list[dict], max_actions: int) -> dict[int, int]:
@@ -736,7 +736,7 @@ def _source_parts_in_priority_order(rec: dict) -> list[str]:
     ordered = sorted(
         ((idx, a) for idx, a in enumerate(actions)
          if isinstance(a, dict) and a.get("op") == "source"),
-        key=lambda pair: (-_action_priority_score(pair[1]), pair[0]))
+        key=lambda pair: POLICY.action_sort_key(pair[1]) + (pair[0],))
     parts: list[str] = []
     for _, action in ordered:
         args = action.get("args") or []
@@ -768,7 +768,7 @@ def _badge_actions_in_priority_order(rec: dict) -> list[tuple[int, str]]:
     ordered = sorted(
         ((idx, a) for idx, a in enumerate(actions)
          if isinstance(a, dict) and a.get("op") == "badge"),
-        key=lambda pair: (-_action_priority_score(pair[1]), pair[0]))
+        key=lambda pair: POLICY.action_sort_key(pair[1]) + (pair[0],))
     out: list[tuple[int, str]] = []
     seen: set[tuple[int, str]] = set()
     for _, action in ordered:

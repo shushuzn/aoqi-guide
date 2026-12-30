@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""培养策略共享模块与跨脚本一致性契约回归测试。"""
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import importlib.util
+import json
+import os
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+
+
+def load_mod(name: str, filename: str):
+    path = os.path.join(SCRIPTS, filename)
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def make_pet(pid=1, name="[灵初]契约测试", power=5000, *, gift=(80, 100), unlit=1, stage=(5, 7)):
+    return {
+        "id": pid, "raceId": 1000 + pid, "sid": "1001", "name": name, "power": power,
+        "level": 120, "bag": "pack",
+        "powerBreakdown": {
+            "levelPower": 100, "maxLevelPower": 100,
+            "giftPower": gift[0], "maxGiftPower": gift[1],
+            "stargodPower": 100, "maxStargodPower": 100,
+            "proficientPower": 0, "maxProficientPower": 0,
+            "equipmentPower": 0, "maxEquipmentPower": 0,
+        },
+        "astrolabe": {"chainCount": 1, "slotCount": 2, "lightedCount": 2 - unlit,
+                      "chains": [{"index": 1, "slots": [
+                          {"index": 0, "isLighted": unlit < 1},
+                          {"index": 1, "isLighted": unlit < 2}]}]},
+        "sourceBeast": {"slots": [{"stageLevel": stage[0], "maxStageLevel": stage[1]}]},
+        "yuanhun": {"slots": [{"jobId": 1, "exclusiveId": 10, "isActivateExclusive": True}]},
+        "stargod": {"slots": [{"state": 1, "index": 0, "level": 6}]},
+    }
+
+
+def test_policy_single_source_and_order(policy, pareto, auto):
+    assert policy.OBJECTIVE_KEYS == ("current_power", "subsystem_gap", "power_gap")
+    w = policy.RESOURCE_WEIGHTS
+    assert w["sourceStage"] > w["sourceStar"] > w["stargod"] > w["starwheel"] > w["yuanhun"] == w["equipment"]
+    assert w["yuanhun"] > w["proficient"] > w["talent"] > w["levelup"]
+    assert set(policy.SUBSYSTEM_WEIGHTS) == set(policy.SUBSYSTEM_RESOURCE_KEYS)
+    assert len(policy.SUBSYSTEM_WEIGHTS) == 12
+    assert set(policy.KNOWN_CULTIVATION_OPS) == set(policy.ACTION_RESOURCE_KEYS) | {"source"}
+    assert pareto.RESOURCE_WEIGHTS == policy.RESOURCE_WEIGHTS
+    assert pareto.SUBSYSTEM_WEIGHTS == policy.SUBSYSTEM_WEIGHTS
+    assert pareto.ACTION_RESOURCE_KEYS == policy.ACTION_RESOURCE_KEYS
+    assert pareto.OBJECTIVES == policy.OBJECTIVES
+    assert auto.POLICY.RESOURCE_WEIGHTS == policy.RESOURCE_WEIGHTS
+    assert pareto.sort_bottlenecks is pareto.POLICY.sort_bottlenecks
+    print("  ok  培养权重、目标、子系统与动作映射单一事实源一致")
+
+
+def test_strict_validation_rejects_inconsistencies(policy, pareto):
+    rec = pareto.analyze_pet(make_pet())
+    policy.validate_record(rec)
+    source_actions = [a for a in rec["nextActions"] if a["op"] == "source"]
+    assert source_actions and source_actions[0]["resourceWeight"] == policy.RESOURCE_WEIGHTS["sourceStage"]
+    bad = copy.deepcopy(rec)
+    bad["nextActions"][0]["resourceWeight"] = 999.0
+    try:
+        policy.validate_record(bad)
+        raise AssertionError("resourceWeight 与策略表不一致应报错")
+    except ValueError:
+        pass
+    bad_action = copy.deepcopy(rec["nextActions"][0])
+    bad_action["op"] = "unknown-op"
+    try:
+        policy.validate_action(bad_action)
+        raise AssertionError("未知动作应报错")
+    except ValueError:
+        pass
+    try:
+        policy.action_resource_weight({"op": "source", "args": ["--source-part"]})
+        raise AssertionError("缺少源兽分项参数应报错")
+    except ValueError:
+        pass
+    bad = copy.deepcopy(rec)
+    bad["details"]["subsystemGapWeighted"]["sourceStage"] = 9.0
+    try:
+        policy.validate_record(bad)
+        raise AssertionError("加权明细与 subsystem_gap 不一致应报错")
+    except ValueError:
+        pass
+    bad = copy.deepcopy(rec)
+    bad["priorityActions"] = list(reversed(bad["priorityActions"]))
+    if len(bad["priorityActions"]) > 1 and bad["priorityActions"][0]["priorityScore"] != bad["priorityActions"][1]["priorityScore"]:
+        try:
+            policy.validate_record(bad)
+            raise AssertionError("priorityActions 未按加权分排序应报错")
+        except ValueError:
+            pass
+    print("  ok  严格校验拦截权重不一致、未知动作、畸形源兽参数与加权明细篡改")
+
+
+def test_cross_script_weighted_contract(policy, pareto, bridge, candidates, auto):
+    state = {"collectedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+             "pets": [make_pet()]}
+    result = pareto.analyze(state)
+    keys = [policy.objective_sort_key(r) for r in result["allRecords"]]
+    assert keys == sorted(keys)
+    plan = bridge.build_plan(
+        state=state, stage={"id": "s-contract", "title": "契约关卡"}, stage_id="s-contract",
+        goal_pet_ids=[1], sid_index_path="/nonexistent-index.json",
+    )
+    assert plan["bottlenecks"] == policy.sort_bottlenecks(plan["bottlenecks"])
+    assert plan["recommendedActions"]
+    for action in plan["recommendedActions"]:
+        policy.validate_action(action)
+    top = plan["recommendedActions"][0]
+    assert top["op"] == "source" and top["resourceWeight"] == policy.RESOURCE_WEIGHTS["sourceStage"]
+    scores = [a["priorityScore"] for a in plan["recommendedActions"]]
+    assert scores == sorted(scores, reverse=True)
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "bridge.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(plan, fh, ensure_ascii=False)
+        index = candidates.load_bridge_index(path)
+        indexed = index["s-contract"]["topAction"]
+        assert indexed["op"] == top["op"]
+        assert indexed["priorityScore"] == top["priorityScore"]
+        assert indexed["resourceWeight"] == top["resourceWeight"]
+        bad_plan = copy.deepcopy(plan)
+        bad_plan["recommendedActions"][0]["resourceWeight"] = 0.5
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(bad_plan, fh, ensure_ascii=False)
+        try:
+            candidates.load_bridge_index(path)
+            raise AssertionError("候选脚本应拒绝权重与动作不匹配的桥接动作")
+        except ValueError as exc:
+            assert "不符合培养策略" in str(exc)
+    rec = result["allRecords"][0]
+    assert auto._block_scores(rec)["source"] == max(
+        policy.action_priority_score(a) for a in rec["priorityActions"] if a["op"] == "source")
+    print("  ok  帕累托→桥接→候选→自动培养跨脚本排序、权重与严格校验一致")
+
+
+def main():
+    policy = load_mod("policy_contract_test", "aoqi-cultivation-policy.py")
+    pareto = load_mod("pareto_contract_test", "aoqi-cultivate-pareto.py")
+    auto = load_mod("auto_contract_test", "aoqi-cultivate-pareto-auto.py")
+    bridge = load_mod("bridge_contract_test", "aoqi-challenge-bridge.py")
+    candidates = load_mod("candidates_contract_test", "aoqi-challenge-candidates.py")
+    test_policy_single_source_and_order(policy, pareto, auto)
+    test_strict_validation_rejects_inconsistencies(policy, pareto)
+    test_cross_script_weighted_contract(policy, pareto, bridge, candidates, auto)
+    print("全部通过 ✓")
+
+
+if __name__ == "__main__":
+    main()

@@ -83,6 +83,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_cultivate_equipment.py` | 装备装配/升星/突破与吸收预览 |
 | `tests/test_aoqi_cultivate_pareto.py` | 培养状态帕累托前沿、源兽星级与元魂等级缺口、星轮突破预览与候选过滤（星神仅金色及以上）、挑战目标加权与目标前沿排序 |
 | `tests/test_aoqi_cultivate_pareto_auto.py` | 自动培养短批次、进度、金币天赋默认目标 900、回退/持平止损、确定性项优先、源兽升星/星轮突破与检查点 |
+| `tests/test_aoqi_cultivation_policy.py` | 培养策略单一事实源：权重/目标/子系统/动作映射一致、权重与明细不一致及未知动作严格校验、帕累托→桥接→候选→自动培养跨脚本排序与 `resourceWeight` 透传契约 |
 | `tests/test_aoqi_cultivate_unload.py` | 无用精灵筛选（进化前位/重复实例/可选被支配）、仓库跳过、可卸普通星神槽与万变格跳过、只读预览与批量卸下回读、过期状态门禁 |
 | `tests/test_aoqi_cultivate_source.py` | 源兽、徽章、专精培养接口 |
 | `tests/test_aoqi_cultivate_stargod.py` | 星神槽/穿戴/卸下（金色及以上品质门槛）、专用背包容量与解锁、星轮点亮/闪耀/突破 |

@@ -25,6 +25,17 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _load_policy():
+    path = os.path.join(HERE, "aoqi-cultivation-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_cultivation_policy_for_pareto", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+POLICY = _load_policy()
+
+
 def _load_write_utils():
     path = os.path.join(HERE, "aoqi-write-utils.py")
     spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_cultivate_pareto", path)
@@ -43,51 +54,19 @@ DEFAULT_H5_SPIRITS = os.path.join(REPO, "docs", "data", "spirits-h5.json")
 ERA_ORDER = ("灵初", "神运", "星迹", "炫彩", "历代")
 ERA_RANK = {era: len(ERA_ORDER) - idx for idx, era in enumerate(ERA_ORDER)}
 
-OBJECTIVES = (
-    ("current_power", "精灵当前战力"),
-    ("subsystem_gap", "归一化加权覆盖缺口：等级/天赋/星神/星轮/源兽/元魂/专精/装备各子系统按槽位比例平均后按 RESOURCE_WEIGHTS 加权求和"),
-    ("power_gap", "powerBreakdown 中可量化子系统剩余战力空间之和"),
-)
-
-# 培养资源权重：按资源稀缺度与不可逆性排序，源兽升阶最高，天赋与等级最低。
-RESOURCE_WEIGHTS = {
-    "sourceStage": 3.0,
-    "sourceStar": 2.0,
-    "stargod": 1.5,
-    "starwheel": 1.2,
-    "yuanhun": 1.0,
-    "equipment": 1.0,
-    "proficient": 0.8,
-    "talent": 0.5,
-    "levelup": 0.3,
-}
-
-SUBSYSTEM_WEIGHTS = {
-    "level": RESOURCE_WEIGHTS["levelup"],
-    "talent": RESOURCE_WEIGHTS["talent"],
-    "stargod": RESOURCE_WEIGHTS["stargod"],
-    "astrolabeUnlit": RESOURCE_WEIGHTS["starwheel"],
-    "astrolabeBreakthrough": RESOURCE_WEIGHTS["starwheel"],
-    "astrolabeTwinkle": RESOURCE_WEIGHTS["starwheel"],
-    "sourceStar": RESOURCE_WEIGHTS["sourceStar"],
-    "sourceStage": RESOURCE_WEIGHTS["sourceStage"],
-    "yuanhunJob": RESOURCE_WEIGHTS["yuanhun"],
-    "yuanhunExclusive": RESOURCE_WEIGHTS["yuanhun"],
-    "proficient": RESOURCE_WEIGHTS["proficient"],
-    "equipment": RESOURCE_WEIGHTS["equipment"],
-}
-
-ACTION_RESOURCE_KEYS = {
-    "levelup": "levelup",
-    "talent": "talent",
-    "stargod": "stargod",
-    "starwheel": "starwheel",
-    "starwheel-breakthrough": "starwheel",
-    "starwheel-twinkle": "starwheel",
-    "badge": "yuanhun",
-    "proficient": "proficient",
-    "equipment": "equipment",
-}
+OBJECTIVES = POLICY.OBJECTIVES
+OBJECTIVE_KEYS = POLICY.OBJECTIVE_KEYS
+RESOURCE_WEIGHTS = POLICY.RESOURCE_WEIGHTS
+SUBSYSTEM_RESOURCE_KEYS = POLICY.SUBSYSTEM_RESOURCE_KEYS
+SUBSYSTEM_WEIGHTS = POLICY.SUBSYSTEM_WEIGHTS
+ACTION_RESOURCE_KEYS = POLICY.ACTION_RESOURCE_KEYS
+validate_policy = POLICY.validate_policy
+validate_action = POLICY.validate_action
+validate_objectives = POLICY.validate_objectives
+validate_record = POLICY.validate_record
+objective_sort_key = POLICY.objective_sort_key
+sort_actions = POLICY.sort_actions
+sort_bottlenecks = POLICY.sort_bottlenecks
 
 # 与 aoqi-stargod-pareto.py 同源的 stargodconfig.json 星神等级战力表。
 STARGOD_POWER_BY_QUALITY = {
@@ -344,16 +323,8 @@ def _priority_score(gain, cost, cost_unit: str | None) -> float:
 
 
 def _action_resource_weight(action: dict) -> float:
-    """返回动作对应的培养资源权重；未登记动作直接报错，禁止静默按 1.0 处理。"""
-    op = str(action.get("op") or "")
-    if op == "source":
-        args = action.get("args") or []
-        key = "sourceStage" if "--source-part" in args and "stage" in args else "sourceStar"
-    else:
-        key = ACTION_RESOURCE_KEYS.get(op)
-        if key is None:
-            raise ValueError(f"未登记资源权重的培养动作：{op or '<empty>'}")
-    return float(RESOURCE_WEIGHTS[key])
+    """返回动作对应的培养资源权重；委托共享策略模块，未登记动作直接报错。"""
+    return POLICY.action_resource_weight(action)
 
 
 def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = None) -> dict:
@@ -664,11 +635,11 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
         action["resourceWeight"] = weight
         action["priorityScore"] = round(float(action["priorityScore"]) * weight, 4)
         action.setdefault("feasible", True)
-    priority_actions = sorted(actions, key=lambda a: -float(a.get("priorityScore") or 0.0))
+    priority_actions = sort_actions(actions)
 
     name = str(pet.get("name") or "")
     era, base_name = parse_era_and_base(name)
-    return {
+    record = {
         "petId": pid,
         "raceId": _int(pet.get("raceId")),
         "name": name,
@@ -709,22 +680,19 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
         "nextActions": actions,
         "priorityActions": priority_actions,
     }
+    validate_record(record)
+    return record
 
 
 def dominates(a: dict, b: dict) -> bool:
-    keys = [k for k, _ in OBJECTIVES]
+    keys = list(OBJECTIVE_KEYS)
     va = [a["objectives"][k] for k in keys]
     vb = [b["objectives"][k] for k in keys]
     return all(y >= x for x, y in zip(va, vb)) and any(y > x for x, y in zip(va, vb))
 
 
 def sort_records(records: list[dict]) -> list[dict]:
-    return sorted(records, key=lambda r: (
-        -r["objectives"]["current_power"],
-        -r["objectives"]["subsystem_gap"],
-        -r["objectives"]["power_gap"],
-        r["petId"],
-    ))
+    return sorted(records, key=objective_sort_key)
 
 
 def pareto_frontier(records: list[dict]) -> list[dict]:
@@ -927,13 +895,7 @@ def annotate_lineage(records: list[dict], graph: dict, era_priority: str = "late
         for rid, items in groups.items():
             if len(items) <= 1:
                 continue
-            ranked = sorted(items, key=lambda r: (
-                -_int(r.get("level")),
-                -_int((r.get("objectives") or {}).get("current_power")),
-                float((r.get("objectives") or {}).get("subsystem_gap") or 0.0),
-                _int((r.get("objectives") or {}).get("power_gap")),
-                _int(r.get("petId")),
-            ))
+            ranked = sorted(items, key=lambda r: (-_int(r.get("level")),) + objective_sort_key(r))
             best = ranked[0]
             for other in ranked[1:]:
                 other["eligible"] = False
@@ -1042,11 +1004,7 @@ def cross_era_same_base(records: list[dict], latest_era: str | None) -> list[dic
         ranked = sorted(items, key=lambda r: (
             -(1 if latest_era and r["era"] == latest_era else 0),
             -r["eraRank"],
-            -r["objectives"]["current_power"],
-            -r["objectives"]["subsystem_gap"],
-            -r["objectives"]["power_gap"],
-            r["petId"],
-        ))
+        ) + objective_sort_key(r))
         chosen = ranked[0]
         out.append({
             "baseName": base,
@@ -1174,12 +1132,7 @@ def analyze(state: dict, era_priority: str = "latest", graph: dict | None = None
                 act["challengeRelevance"] = 2 if is_goal else 0
         goal_matched.sort()
         priority_frontier = sorted(frontier, key=lambda r: (
-            0 if r.get("challengeGoal") else 1,
-            -r["objectives"]["current_power"],
-            -r["objectives"]["subsystem_gap"],
-            -r["objectives"]["power_gap"],
-            r["petId"],
-        ))
+            (0 if r.get("challengeGoal") else 1,) + objective_sort_key(r)))
     recommendation = priority_frontier[0] if priority_frontier else None
     goal_frontier_ids = sorted(r["petId"] for r in priority_frontier if r.get("challengeGoal"))
     era_summary = build_era_summary(records, frontier, latest_era)

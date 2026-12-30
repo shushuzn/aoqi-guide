@@ -471,6 +471,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
         balances = state.get("balances")
         for pid, pet in mapped_by_id.items():
             record = pareto_mod.analyze_pet(pet, catalog=catalog, balances=balances)
+            pareto_mod.validate_record(record)
             analyzed_records[pid] = record
             stats = battle_units.get(str(pet.get("name") or ""))
             flags = _battle_flags(stats)
@@ -526,8 +527,7 @@ def build_plan(*, state: dict, stage: dict | None = None, stage_id: str | None =
                 "actionableCount": len(acts),
             }
             bottlenecks.append(entry)
-        bottlenecks.sort(key=lambda b: (b["severity"], -float(b["subsystemGap"]),
-                                        -_int(b["powerGap"]), b["petId"]))
+        bottlenecks = pareto_mod.sort_bottlenecks(bottlenecks)
         for pid, record in analyzed_records.items():
             pet = mapped_by_id[pid]
             severity = pet_rank.get(pid, 4)
