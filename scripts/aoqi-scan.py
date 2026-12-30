@@ -788,13 +788,18 @@ def load_known_panels(owned_file: str, refresh: bool = False) -> dict[str, dict]
     """读取上次缓存里仓库精灵的 panel/power/attr，供扫描跳过已取到的详情。"""
     if refresh or not os.path.exists(owned_file):
         return {}
-    try:
-        data = json.load(open(owned_file, encoding="utf-8"))
-    except Exception:
+    data = load_json_dict(owned_file)
+    raw_pets = data.get("pets")
+    if raw_pets is None:
         return {}
+    if not isinstance(raw_pets, list):
+        raise SystemExit(f"{owned_file}: pets 必须是列表，拒绝按空缓存继续")
+    for index, p in enumerate(raw_pets):
+        if not isinstance(p, dict):
+            raise SystemExit(f"{owned_file}: pets 第 {index} 项必须是对象")
     known: dict[str, dict] = {}
-    for p in data.get("pets") or []:
-        if not isinstance(p, dict) or p.get("bag") != "vip":
+    for p in raw_pets:
+        if p.get("bag") != "vip":
             continue
         panel = normalize_panel(p.get("panel"))
         if not panel:
@@ -858,11 +863,22 @@ def load_json_dict(path: str) -> dict:
     if not os.path.isfile(path):
         return {}
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+        return WRITE_UTILS.load_json_object(path, label="JSON 缓存")
+    except ValueError as exc:
+        raise SystemExit(f"{exc}；损坏缓存拒绝按空对象覆盖") from exc
+
+
+def load_modeled_ids() -> set[str]:
+    try:
+        data = WRITE_UTILS.load_json_object(MODELED_FILE, label="已建模清单")
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    ids = data.get("ids")
+    if not isinstance(ids, list):
+        raise SystemExit(f"已建模清单缺少 ids 列表：{MODELED_FILE}")
+    if any(isinstance(x, bool) or not isinstance(x, (str, int)) or not str(x).strip() for x in ids):
+        raise SystemExit(f"已建模清单 ids 含非法条目：{MODELED_FILE}")
+    return {str(x) for x in ids}
 
 
 def merge_panels(existing: dict | None, new: dict[str, dict], keep_sids: set[str] | None = None) -> dict[str, dict]:
@@ -893,11 +909,19 @@ def regen_panels_from_owned(owned_file: str, panels_file: str) -> dict[str, dict
     """只读本地 aoqi-owned.json 的 pets[].panel，按当前图鉴匹配刷新实际面板文件；保留未复刷的旧面板。"""
     if not os.path.exists(owned_file):
         raise SystemExit(f"找不到拥有精灵缓存：{owned_file}；先运行一次 python3 scripts/aoqi-scan.py")
-    data = json.load(open(owned_file, encoding="utf-8"))
+    data = load_json_dict(owned_file)
+    raw_pets = data.get("pets")
+    if raw_pets is not None and not isinstance(raw_pets, list):
+        raise SystemExit(f"{owned_file}: pets 必须是列表")
+    if raw_pets:
+        try:
+            WRITE_UTILS.require_object_list(raw_pets, label="拥有精灵 pets", source=owned_file)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     keep = {str(x) for x in (data.get("owned") or [])} or None
-    if not keep and data.get("pets"):
-        keep = set(match_pets(data.get("pets") or [])[0])
-    return write_panels_file(data.get("pets") or [], panels_file, merge_existing=True, keep_sids=keep)
+    if not keep and raw_pets:
+        keep = set(match_pets(raw_pets)[0])
+    return write_panels_file(raw_pets or [], panels_file, merge_existing=True, keep_sids=keep)
 
 
 def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: str, pool_file: str,
@@ -952,7 +976,7 @@ def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: st
         pool_source = deployable_owned_sids(out_pets) if out_pets else out_owned
         if not out_owned and not pool_source:
             raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
-        modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
+        modeled = load_modeled_ids()
         pool = sorted(set(pool_source) & modeled, key=lambda x: int(x))
         atomic_write_text(
             pool_file,
@@ -1007,9 +1031,15 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
     """只读本地 aoqi-owned.json + 已建模清单刷新候选池，不重新登录账号。"""
     if not os.path.exists(owned_file):
         raise SystemExit(f"找不到拥有精灵缓存：{owned_file}；先运行一次 python3 scripts/aoqi-scan.py")
-    data = json.load(open(owned_file, encoding="utf-8"))
+    data = load_json_dict(owned_file)
     pets = data.get("pets")
+    if pets is not None and not isinstance(pets, list):
+        raise SystemExit(f"{owned_file}: pets 必须是列表")
     if pets:
+        try:
+            WRITE_UTILS.require_object_list(pets, label="拥有精灵 pets", source=owned_file)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
         # 以当前图鉴索引重新匹配原始精灵列表，避免旧缓存里的 owned 字段漏掉后来补录的图鉴条目；
         # 候选池只保留背包中可直接上阵精灵（bag=pack），仓库宠物先取回背包并重扫，契约兽（summonerId > 0）不得单独进入求解/阵型。
         owned = deployable_owned_sids(pets)
@@ -1017,7 +1047,7 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
         owned = data.get("owned")
     if not owned and not pets:
         raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
-    modeled = set(json.load(open(MODELED_FILE, encoding="utf-8"))["ids"])
+    modeled = load_modeled_ids()
     pool = sorted({str(x) for x in (owned or [])} & modeled, key=lambda x: int(x))
     atomic_write_text(
         pool_file,

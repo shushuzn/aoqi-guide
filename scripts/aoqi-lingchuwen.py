@@ -341,11 +341,17 @@ def load_owned_contracts_module():
     return mod
 
 
+def _read_json_strict(path: str, label: str) -> Any:
+    try:
+        return load_write_utils().load_json_file(path, label=label)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
 def load_pool_sids(path: str) -> list[str]:
     if not os.path.isfile(path):
         raise RuntimeError(f"找不到候选池：{path}")
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+    data = _read_json_strict(path, "候选池")
     if isinstance(data, dict):
         for key in ("own_pool", "owned", "sids", "box"):
             if key in data:
@@ -360,8 +366,7 @@ def load_pool_sids(path: str) -> list[str]:
 
 def load_prepare_state(path: str) -> dict[str, Any]:
     """读取 prepare 状态：支持 info 结果 JSON、1019_0 原始回包或已解析状态。"""
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+    data = _read_json_strict(path, "活动状态文件")
     if isinstance(data, dict) and isinstance(data.get("stateBefore"), dict):
         return data["stateBefore"]
     if isinstance(data, dict) and isinstance(data.get("response"), dict):

@@ -161,6 +161,59 @@ def test_regen_panels_from_owned_writes_map():
     print("  ok  regen_panels_from_owned 从缓存面板写出 confirm 可用的 sid 映射")
 
 
+def test_corrupt_cache_refuses_silent_overwrite():
+    mod = load_scan()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "bad.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        pool = os.path.join(td, "pool.json")
+        panels = os.path.join(td, "panels.json")
+        modeled = os.path.join(td, "modeled.json")
+        for fn, args in ((mod.regen_pool_from_owned, (bad, pool)),
+                         (mod.regen_panels_from_owned, (bad, panels)),
+                         (mod.load_known_panels, (bad,))):
+            try:
+                fn(*args)
+            except SystemExit as exc:
+                assert "读取失败" in str(exc) or "损坏" in str(exc), (fn.__name__, exc)
+            else:
+                raise AssertionError(f"{fn.__name__} 应拒绝损坏缓存")
+        with open(panels, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        try:
+            mod.write_panels_file([], panels, merge_existing=True)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("write_panels_file 应拒绝覆盖损坏旧面板")
+        assert open(panels, encoding="utf-8").read() == "{broken"
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"schema": "aoqi-owned/1", "owned": ["1"]}, f)
+        with open(modeled, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        old_modeled = mod.MODELED_FILE
+        mod.MODELED_FILE = modeled
+        try:
+            try:
+                mod.regen_pool_from_owned(bad, pool)
+            except SystemExit as exc:
+                assert "读取失败" in str(exc), exc
+            else:
+                raise AssertionError("应拒绝损坏已建模清单")
+        finally:
+            mod.MODELED_FILE = old_modeled
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"pets": "bad"}, f)
+        try:
+            mod.load_known_panels(bad)
+        except SystemExit as exc:
+            assert "pets 必须是列表" in str(exc), exc
+        else:
+            raise AssertionError("load_known_panels 应拒绝非列表 pets")
+    print("  ok  扫描缓存/已建模清单损坏拒绝静默覆盖")
+
+
 def test_scan_default_skips_warehouse_panel_detail_crawl():
     import inspect
     mod = load_scan()
@@ -539,6 +592,7 @@ def main():
     test_panels_from_pets_maps_complete_panel_by_sid()
     test_panels_from_pets_disambiguates_attr_and_allows_zero_defence()
     test_regen_panels_from_owned_writes_map()
+    test_corrupt_cache_refuses_silent_overwrite()
     test_scan_default_skips_warehouse_panel_detail_crawl()
     test_default_out_dir_is_outside_repo()
     test_need_refresh_only_requested_scopes()

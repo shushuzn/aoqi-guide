@@ -38,18 +38,20 @@ def _load_write_utils() -> Any:
 
 
 def load_pet_evo_config(path: str | None = None) -> dict[str, dict[str, Any]]:
-    """读取官方进化配置 entries；读取/格式失败返回空映射。"""
+    """读取官方进化配置 entries；缺失/损坏/结构非法直接报错，不返回空映射放行。"""
     path = os.path.abspath(path or PET_EVO_CONFIG_PATH)
     cached = _EVO_CACHE.get(path)
     if cached is not None:
         return cached
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        entries = data.get("entries") if isinstance(data, dict) else None
-        out = {str(k): v for k, v in (entries or {}).items() if isinstance(v, dict)}
-    except (OSError, json.JSONDecodeError, AttributeError):
-        out = {}
+    data = _load_write_utils().load_json_object(path, label="官方精灵进化配置")
+    entries = data.get("entries")
+    if not isinstance(entries, dict):
+        raise ValueError(f"官方精灵进化配置缺少 entries 对象：{path}")
+    out: dict[str, dict[str, Any]] = {}
+    for key, row in entries.items():
+        if not isinstance(row, dict):
+            raise ValueError(f"官方精灵进化配置 entries[{key!r}] 必须是对象：{path}")
+        out[str(key)] = row
     _EVO_CACHE[path] = out
     return out
 

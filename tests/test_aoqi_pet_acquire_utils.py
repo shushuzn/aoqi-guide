@@ -246,6 +246,31 @@ def test_move_js_runtime_race_guard():
     assert res["ok"] is True and res["predInPack"] is True and res["predFound"] is True
 
 
+def test_evo_config_loader_strict():
+    mod = load_mod()
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "evo.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        try:
+            mod.load_pet_evo_config(bad)
+        except ValueError as exc:
+            assert "读取失败" in str(exc), exc
+        else:
+            raise AssertionError("损坏进化配置应报错")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump({"entries": {"1": "bad"}}, f)
+        try:
+            mod.load_pet_evo_config(bad)
+        except ValueError as exc:
+            assert "必须是对象" in str(exc), exc
+        else:
+            raise AssertionError("非对象进化配置条目应报错")
+    assert mod.load_pet_evo_config().get("6631", {}).get("evoType") == 2
+    print("  ok  官方进化配置严格读取")
+
+
 def main():
     test_resolve_routes_and_validation()
     print("  ok  PetOpen/PetGain 路线解析、前置固定继承与配置阻断")
@@ -257,6 +282,7 @@ def main():
     print("  ok  1022_1 JS 写前实时复核与按实例差异回读（Node mock）")
     test_move_js_runtime_race_guard()
     print("  ok  前置取回 JS 实例/raceId 校验（Node mock）")
+    test_evo_config_loader_strict()
     print("aoqi-pet-acquire-utils tests passed")
 
 
