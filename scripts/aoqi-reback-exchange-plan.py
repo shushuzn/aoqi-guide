@@ -3,8 +3,8 @@
 
 读取 `aoqi-activity.py` 生成的回归兑换只读预览和拥有精灵缓存，严格按兑换奖励类型筛选：
 - PetGain：兑换后直接获得，可进入候选；
-- PetOpen：兑换后开启 PetOpen 面板；官方 evoType=1/3（directNew）无需前置，可直接新获得/进化，
-  进入候选并标注 `directNew`；仅 evoType=2（仅放入进化）要求 `prereqOwned == true`；
+- PetOpen：兑换后开启 PetOpen 面板；evoType=3「新获得或进化」有已拥有前置时优先放入前置继承，
+  无前置可直接新获得并标注 `directNew`；evoType=1 仅直接新获得；evoType=2 要求 `prereqOwned == true`；
 - Choice：只在任选选项中存在 `obtainableNow == true` 的选项时进入候选，并展开具体选项；
 - unknown / 状态未知：一律排除并列出原因，禁止按直接领取推荐。
 
@@ -114,9 +114,9 @@ def build_candidates(pets: list, power_map: dict[str, int]) -> tuple[list, list,
                 if otype == "PetGain":
                     action = "任选直接获得"
                 elif direct_new:
-                    action = "任选新获得或进化（无需前置）"
+                    action = "任选新获得或进化（无前置直接新获得）"
                 else:
-                    action = "任选开启进化（需使用已拥有前置）"
+                    action = "任选开启进化（使用已拥有前置继承）"
                 choices.append({
                     "shopIndex": shop_index, "name": o.get("name"), "cost": cost,
                     "raceId": rid, "exchangeType": otype, "exchangeTypeLabel": o.get("exchangeTypeLabel") or "",
@@ -134,9 +134,9 @@ def build_candidates(pets: list, power_map: dict[str, int]) -> tuple[list, list,
             if etype == "PetGain":
                 action = "直接获得"
             elif direct_new:
-                action = "新获得或进化（无需前置）"
+                action = "新获得或进化（无前置直接新获得）"
             else:
-                action = "开启进化（需使用已拥有前置）"
+                action = "开启进化（使用已拥有前置继承）"
             choices.append({
                 "shopIndex": shop_index, "name": p.get("name"), "cost": cost,
                 "raceId": rid, "exchangeType": etype, "exchangeTypeLabel": p.get("exchangeTypeLabel") or "",
@@ -286,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
         "unknown": unknown,
         "bestPlan": plans[0] if plans else None,
         "plans": plans,
-        "note": "只读规划，不发送任何游戏请求；PetOpen 的 evoType=1/3（directNew）无需前置，兑换后直接新获得/进化，evoType=2 仍需使用已拥有前置精灵进入进化面板；unknown/状态未知项一律排除。执行兑换仍需用户确认并走既有门禁。",
+        "note": "只读规划，不发送任何游戏请求；PetOpen 的 evoType=3 有已拥有前置时优先放入前置继承，无前置才直接新获得，evoType=1 直接新获得，evoType=2 必须使用已拥有前置精灵进入进化面板；unknown/状态未知项一律排除。执行兑换仍需用户确认并走既有门禁。",
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     WRITE_UTILS.atomic_write_json(out_path, result, indent=1)

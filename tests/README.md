@@ -65,7 +65,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_pet_organize.py` | 按时代整理背包/仓库 |
 | `tests/test_aoqi_preclaim_refresh.py` | 领取前拥有精灵刷新与缓存保留 |
 | `tests/test_aoqi_write_utils.py` | 账号写操作公共工具：原子文本/JSON 写入、Python/JS 写响应分类口径、刷新状态与严格退出码、不确定写两态统计/告警、共享仓库外路径校验 |
-| `tests/test_aoqi_reback_exchange_apply.py` | 回归兑换+进化写包装与门禁；执行中途门禁失败保留已完成项 outcomes 并继续回读/缓存落盘 |
+| `tests/test_aoqi_reback_exchange_apply.py` | 回归兑换+进化写包装与门禁；evoType=3 有前置优先继承、无前置直接新获得；执行中途门禁失败保留已完成项 outcomes 并继续回读/缓存落盘 |
 | `tests/test_aoqi_reback_exchange_plan.py` | 回归兑换只读可行组合规划 |
 | `tests/test_aoqi_refresh.py` | 按需刷新缓存域与新鲜度判断 |
 | `tests/test_aoqi_relation.py` | 精灵羁绊/团队只读信息、激活与阶段奖励 |

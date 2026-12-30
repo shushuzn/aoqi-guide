@@ -762,8 +762,9 @@ for _g in REBACK_EXCHANGE_GOODS_LV4:
 
 # 官方回归活动脚本（20260626 tab4）中每个兑换项的奖励类型与进化前置：
 # exchangeType 使用官方商店 simpleParams 的 PetOpen/PetGain/Choice 口径：
-# PetOpen 且官方 pet-evo-config 为 evoType=1/3「新获得/新获得或进化」时标记 directNew=True，不要求已拥有前置，
-# 兑换开启 PetOpen 后通过 1022_1(pi=-1, ch=0) 直接新获得；evoType=2「仅放入进化」才要求拥有前置并放入进化。
+# PetOpen 且官方 pet-evo-config 支持直接新获得（evoType=1/3）时标记 directNew=True；
+# 其中 evoType=3「新获得或进化」有已拥有前置时执行包装优先用前置放入进化继承，无前置才通过
+# 1022_1(pi=-1, ch=0) 直接新获得；evoType=2「仅放入进化」必须拥有前置并放入进化。
 REBACK_EXCHANGE_TYPE_LABELS = {"PetOpen": "开启进化", "PetGain": "直接获得", "Choice": "任选", "unknown": "未知"}
 REBACK_EXCHANGE_PET_META = {
     156: {"raceId": 7266, "exchangeType": "PetOpen", "prereqRaceId": 6372, "prereqName": "[神运]奇迹光初·诺亚", "evoType": 3, "directNew": True},
@@ -4044,10 +4045,17 @@ def annotate_exchange_offer(offer: dict, owned_races: set[int] | None) -> dict:
         except (TypeError, ValueError):
             pre = 0
         offer["prereqRaceId"] = pre
-        direct_new = bool(offer.get("directNew")) or int(offer.get("evoType") or 0) in (1, 3)
+        evo_type = int(offer.get("evoType") or 0)
+        direct_new_capable = bool(offer.get("directNew")) or evo_type in (1, 3)
+        if evo_type == 3:
+            offer["exchangeTypeLabel"] = "新获得或进化"
+            direct_new = not (owned_races is not None and pre > 0 and pre in owned_races)
+        else:
+            direct_new = direct_new_capable and evo_type in (0, 1)
         offer["directNew"] = direct_new
         if direct_new:
-            offer["exchangeTypeLabel"] = "新获得或进化"
+            if evo_type != 3:
+                offer["exchangeTypeLabel"] = "新获得或进化"
             offer["prereqOwned"] = (pre in owned_races) if (owned_races is not None and pre > 0) else None
             offer["obtainableNow"] = True
         elif owned_races is None:

@@ -176,6 +176,27 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(plan5["canApply"])
         self.assertIn("仅有 4 条可激活普通星迹线", plan5["items"][0]["blockedReason"])
 
+    def test_plan_evotype3_prefers_owned_prereq_inherit(self):
+        meta = {165: dict(META[165], evoType=3, directNew=True)}
+        plan = self.mod.plan_items([165], meta, EVO, snap(self.pets, cn="2:900"))
+        self.assertTrue(plan["canApply"], plan["errors"])
+        row = plan["items"][0]
+        self.assertEqual(row["action"], "exchange_then_evolve")
+        self.assertFalse(row["directNew"])
+        self.assertEqual(row["pi"], 101)
+        self.assertEqual(row["predRaceId"], 5493)
+        self.assertEqual(row["ri"], 6623)
+
+        pets = self.pets + [{"id": 303, "raceId": 5418, "name": "[神运]神拾忆梦·弥梦离", "level": 1, "bag": "pack"}]
+        raw = snap(pets, cn="2:1111")
+        raw["exchangeRaw"]["bi162"] = {"pv": {"pl": [{}, {}, {}]}, "tl": 0}
+        choice = self.mod.plan_items([162], META, EVO, raw, choice_race=6531)
+        self.assertTrue(choice["canApply"], choice["errors"])
+        crow = choice["items"][0]
+        self.assertFalse(crow["directNew"])
+        self.assertEqual(crow["pi"], 303)
+        self.assertEqual(crow["ri"], 6531)
+
     def test_plan_petopen_direct_new_without_prereq(self):
         meta = {165: dict(META[165], evoType=3, directNew=True)}
         plan = self.mod.plan_items([165], meta, EVO, snap([], cn="2:900"))

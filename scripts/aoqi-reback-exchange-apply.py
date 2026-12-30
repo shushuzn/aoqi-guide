@@ -6,14 +6,15 @@
 - 兑换：XT `1008_20260313_es_1`，payload `{esi:11, bi:<商品index>, n:1, ci:<新变更集id>}`；
   任选 `Choice` 额外带 `ch:<选项下标>`
 - 开启 PetOpen 后的领取/进化：XT `1022_1`，payload `{ci, pi:<前置实例id>, ri:<目标raceId>, evi:<cmdEvoId>, ch:1}`；
-  官方 evoType=1/3 直接新获得时使用 `{pi:-1, ch:0}`
+  官方 evoType=1 或 evoType=3 且未拥有前置时使用 `{pi:-1, ch:0}` 直接新获得
 
 安全约束：
 - 默认只读：仅读取兑换商店、背包和仓库，不发送写请求；
 - `--apply` 必须同时提供 `--task`（已批准的 kind:select 契约）与 `--user-said`（用户确认原话），
   且 `--items` 必须明确点名要兑换的商品 index；
 - 写前先用当前会话刷新 `aoqi-owned.json`（拥有身份字段），刷新失败立即中止且不发任何写请求；
-- 支持 `PetOpen`（兑换后开启面板：evoType=1/3 直接新获得，evoType=2 用已拥有前置进化）、
+- 支持 `PetOpen`（兑换后开启面板：evoType=1 仅直接新获得；evoType=2 必须用已拥有前置进化；
+  evoType=3 有已拥有前置时优先放入前置进化继承，无前置时才直接新获得）、
   `PetGain`（兑换直接获得）、`Choice`（任选，`--choice-race` 指定选项 raceId）、
   `BatchMaterial`（批量材料，`--qty` 数量）与 `CommonEnhancePrize`（指定精灵养成，`--pet-id` 或
   `--pet-race` 指定背包内候选精灵）；
@@ -1268,27 +1269,38 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
                 blocked = f"目标精灵已拥有（raceId={target_race}），禁止重复兑换"
         if not blocked and target_etype == "PetOpen":
             target_race = int(target_meta.get("raceId") or 0)
-            direct_new = bool(target_meta.get("directNew")) or int(target_meta.get("evoType") or 0) in (1, 3)
-            row["directNew"] = direct_new
-            row["evoType"] = int(target_meta.get("evoType") or 0)
+            evo = evo_config.get(str(target_race)) or {}
+            evo_type = int(evo.get("evoType") or target_meta.get("evoType") or 0)
+            direct_new_capable = bool(target_meta.get("directNew")) or evo_type in (1, 3)
+            row["evoType"] = evo_type
             row["ri"] = target_race
             row["targetName"] = target_meta.get("name") or ""
-            evo = evo_config.get(str(target_race)) or {}
             evi = int(evo.get("cmdEvoId") or 0)
             req = [int(x) for x in (evo.get("requiredRaces") or [])]
+            pre_race = int(target_meta.get("prereqRaceId") or (req[0] if req else 0) or 0)
+            pred = None
+            if evo_type == 1:
+                direct_new = True
+            elif evo_type == 3:
+                # 官方 evoType=3 允许新获得或进化：有已拥有前置时优先放入前置继承，避免误新增。
+                pred = find_prereq(pets, pre_race) if pre_race > 0 else None
+                direct_new = (pred is None) if direct_new_capable else False
+            else:
+                direct_new = direct_new_capable and evo_type == 0
+            row["directNew"] = direct_new
             if evi <= 0:
                 blocked = f"官方进化配置缺少 cmdEvoId：raceId={target_race}"
             elif direct_new:
                 row.update({"pi": -1, "predLevel": 0, "predBag": "none",
                             "needsMoveToBag": False, "evi": evi})
             else:
-                pre_race = int(target_meta.get("prereqRaceId") or 0)
                 if pre_race <= 0:
                     blocked = "缺少进化前置 raceId 元数据"
                 elif req and pre_race not in req:
                     blocked = f"官方进化配置前置不匹配：需要 {req}，当前 {pre_race}"
                 else:
-                    pred = find_prereq(pets, pre_race)
+                    if pred is None:
+                        pred = find_prereq(pets, pre_race)
                     if not pred:
                         blocked = f"未拥有进化前置：{target_meta.get('prereqName') or pre_race}（raceId={pre_race}）"
                     else:

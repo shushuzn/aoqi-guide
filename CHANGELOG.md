@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 回归兑换修复：PetOpen `evoType=3`（新获得或进化）在有已拥有前置时优先使用前置实例放入进化继承（`1022_1 {pi:<前置实例>, ch:1}`），无已拥有前置时才直接新获得（`{pi:-1, ch:0}`）；只读预览、推荐规划与写包装统一按前置拥有状态选择路径。
 详细变更见 [docs/releases/unreleased.md](docs/releases/unreleased.md)。
 
 - 账号与活动工具链：新增永恒战场 `scripts/aoqi-eternalbattlefield.py`（`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态、普通关卡挑战、周挑战与进度奖励，默认只读预览，`--apply --user-said` 写后回读校验）；

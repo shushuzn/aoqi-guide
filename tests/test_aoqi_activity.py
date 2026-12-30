@@ -490,7 +490,7 @@ def test_reback_exchange_metadata():
     assert opts[6531]["prereqRaceId"] == 5418
     assert opts[6612]["exchangeType"] == "PetOpen" and opts[6612]["directNew"] is True
     assert opts[7042]["prereqRaceId"] == 7028
-    # 与仓库内官方配置核对：PetOpen 的 evoType=2 需前置，evoType=3 标记 directNew 无需前置。
+    # 与仓库内官方配置核对：PetOpen 的 evoType=2 需前置，evoType=3 支持直接新获得。
     evo_path = os.path.join(ROOT, "docs", "data", "pet-evo-config.json")
     with open(evo_path, encoding="utf-8") as f:
         evo = json.load(f)["entries"]
@@ -536,6 +536,14 @@ def test_annotate_reback_exchange():
     assert direct_new["directNew"] is True and direct_new["obtainableNow"] is True
     assert direct_new["prereqOwned"] is False and direct_new["exchangeTypeLabel"] == "新获得或进化"
     assert not direct_new["blockedReason"]
+
+    inherit = mod.annotate_exchange_offer({
+        "name": "[灵初]溯游忆梦·弥梦离", "exchangeType": "PetOpen", "raceId": 6531,
+        "prereqRaceId": 5418, "prereqName": "[神运]神拾忆梦·弥梦离", "evoType": 3, "directNew": True,
+    }, {5418})
+    assert inherit["directNew"] is False and inherit["prereqOwned"] is True
+    assert inherit["obtainableNow"] is True and inherit["exchangeTypeLabel"] == "新获得或进化"
+    assert not inherit["blockedReason"]
 
     direct = mod.annotate_exchange_offer({"name": "[灵初]玄秘洞微·玄皇", "exchangeType": "PetGain", "raceId": 7011}, set())
     assert direct["exchangeTypeLabel"] == "直接获得" and direct["obtainableNow"] is True
