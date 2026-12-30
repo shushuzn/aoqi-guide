@@ -55,15 +55,28 @@ def _int(value: Any, default: int = 0) -> int:
         return default
 
 
-def _int_list(values: Any) -> list[int]:
+def _int_list(values: Any, *, label: str = "petIds") -> list[int]:
     out: list[int] = []
-    if isinstance(values, str):
-        values = [x.strip() for x in values.split(",") if x.strip()]
-    if not isinstance(values, (list, tuple, set)):
+    if values is None:
         return out
-    for value in values:
-        n = _int(value, 0)
-        if n > 0 and n not in out:
+    if isinstance(values, str):
+        items = [x.strip() for x in values.split(",") if x.strip()]
+    elif isinstance(values, (list, tuple, set)):
+        items = list(values)
+    else:
+        raise ValueError(f"{label} 必须是逗号分隔字符串或整数列表")
+    for value in items:
+        if isinstance(value, bool):
+            raise ValueError(f"{label} 含非法整数：{value!r}")
+        if isinstance(value, int):
+            n = value
+        elif isinstance(value, str) and value.strip().lstrip("+-").isdigit():
+            n = int(value.strip())
+        else:
+            raise ValueError(f"{label} 含非法整数：{value!r}")
+        if n <= 0:
+            raise ValueError(f"{label} 含非正整数：{value!r}")
+        if n not in out:
             out.append(n)
     return out
 
@@ -85,7 +98,10 @@ def state_pets(state: dict, *, source: str = "") -> list[dict]:
 
 
 def load_state(path: str) -> dict:
-    data = read_json(path)
+    try:
+        data = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"培养状态读取失败：{path}：{exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("pets"), list):
         raise ValueError(f"培养状态缺少 pets 列表：{path}")
     WRITE_UTILS.require_object_list(data["pets"], label="培养状态 pets", source=path)
@@ -96,7 +112,10 @@ def load_stage_meta(stage_id: str | None = None, stage_file: str | None = None,
                     stages_dir: str = DEFAULT_STAGES_DIR) -> tuple[dict | None, str | None]:
     if stage_file:
         path = os.path.abspath(stage_file)
-        data = read_json(path)
+        try:
+            data = read_json(path)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"关卡文件读取失败：{path}：{exc}") from exc
         if not isinstance(data, dict):
             raise ValueError(f"关卡文件不是对象：{stage_file}")
         return data, path
@@ -138,7 +157,10 @@ def select_candidate(candidate_doc: Any, *, race_id: int | None = None,
 def load_candidate_doc(path: str | None) -> dict | None:
     if not path:
         return None
-    data = read_json(path)
+    try:
+        data = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"候选文件读取失败：{path}：{exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"候选文件根节点必须是对象：{path}")
     if data.get("schema") != "aoqi-challenge-candidates/2":
@@ -785,16 +807,29 @@ def main(argv: list[str] | None = None) -> int:
         stage = None
         stage_path = None
         stage_id = str(args.stage).strip() if args.stage else None
-        if stage_id is None and candidate:
-            stages = candidate.get("stages") if isinstance(candidate.get("stages"), list) else []
+        if stage_id is None and candidate and "stages" in candidate:
+            stages = candidate.get("stages")
+            if not isinstance(stages, list):
+                raise ValueError("候选文件 stages 必须是列表")
+            for index, item in enumerate(stages):
+                if isinstance(item, bool) or not isinstance(item, (str, int)) or not str(item).strip():
+                    raise ValueError(f"候选文件 stages 第 {index} 项非法：{item!r}")
             if stages:
-                stage_id = str(stages[0])
+                stage_id = str(stages[0]).strip()
         stage, stage_path = load_stage_meta(stage_id=stage_id, stage_file=args.stage_file)
         if not any([stage_id, stage, candidate, args.race_id, args.goal_pet_ids]):
             raise ValueError("至少提供一个目标来源：--stage / --stage-file / --candidate-file / --race-id / --goal-pet-ids")
-        solve_doc = read_json(args.solve_file) if args.solve_file else None
-        confirm_doc = read_json(args.confirm_file) if args.confirm_file else None
-        battle_report = read_json(args.battle_report) if args.battle_report else None
+        def load_optional(path: str | None, label: str) -> Any:
+            if not path:
+                return None
+            try:
+                return read_json(path)
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"{label}读取失败：{path}：{exc}") from exc
+
+        solve_doc = load_optional(args.solve_file, "求解结果")
+        confirm_doc = load_optional(args.confirm_file, "确认结果")
+        battle_report = load_optional(args.battle_report, "战斗日志")
         plan = build_plan(
             state=state, stage=stage, stage_id=stage_id, stage_path=stage_path,
             solve_doc=solve_doc, confirm_doc=confirm_doc, battle_report=battle_report,

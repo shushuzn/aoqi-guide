@@ -328,6 +328,61 @@ def test_lineup_panel_and_goal_strict():
     print("  ok  桥接：求解阵型条目、显式 lineup_sids 与面板文件内容严格校验")
 
 
+
+
+def test_bridge_file_errors_and_goal_ids_strict():
+    mod = load_mod("bridge_file_goal_strict_test", "aoqi-challenge-bridge.py")
+    assert mod._int_list("1, 2", label="goal_pet_ids") == [1, 2]
+    assert mod._int_list([2, 2, 3], label="goal_pet_ids") == [2, 3]
+    for raw, needle in (("1,2,bad", "非法整数"), ("1,0", "非正整数"), ([], None), (["bad"], "非法整数"),
+                        ([True], "非法整数"), (1.5, "逗号分隔字符串或整数列表")):
+        if needle is None:
+            assert mod._int_list(raw, label="goal_pet_ids") == []
+            continue
+        try:
+            mod._int_list(raw, label="goal_pet_ids")
+            raise AssertionError(f"非法 goal_pet_ids 应报错：{raw!r}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "bad.json")
+        with open(bad, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        for loader, needle in ((mod.load_state, "培养状态读取失败"),
+                               (mod.load_stage_meta, "关卡文件读取失败"),
+                               (mod.load_candidate_doc, "候选文件读取失败")):
+            try:
+                if loader is mod.load_stage_meta:
+                    loader(stage_file=bad)
+                else:
+                    loader(bad)
+                raise AssertionError(f"损坏文件应带路径报错：{loader.__name__}")
+            except ValueError as exc:
+                assert needle in str(exc) and bad in str(exc), (loader.__name__, str(exc))
+        # 候选 stages 字段非列表时主流程报错且不写输出
+        state_path = os.path.join(td, "state.json")
+        cand_path = os.path.join(td, "candidate.json")
+        out_path = os.path.join(td, "out.json")
+        with open(state_path, "w", encoding="utf-8") as fh:
+            json.dump(fresh_state(), fh, ensure_ascii=False)
+        with open(cand_path, "w", encoding="utf-8") as fh:
+            json.dump({"schema": "aoqi-challenge-candidates/2", "candidates": [
+                {"name": "甲", "dictRaceId": 1, "stages": "bad"}]}, fh, ensure_ascii=False)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = mod.main(["--state", state_path, "--candidate-file", cand_path,
+                           "--spirits-index", os.path.join(td, "missing-index.json"),
+                           "--out", out_path])
+        assert rc == 2 and "stages 必须是列表" in err.getvalue() and not os.path.exists(out_path)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc2 = mod.main(["--state", state_path, "--goal-pet-ids", "1,bad",
+                            "--spirits-index", os.path.join(td, "missing-index.json"),
+                            "--out", out_path])
+        assert rc2 == 2 and "非法整数" in err.getvalue() and not os.path.exists(out_path)
+    print("  ok  桥接输入文件损坏带路径报错，goal_pet_ids 与候选 stages 严格校验")
+
+
 def main():
     test_confirmed_plan_and_action_preview()
     test_failure_plan_with_battle_report()
@@ -336,6 +391,7 @@ def main():
     test_candidate_and_cli_roundtrip()
     test_stage_meta_and_sid_index_strict()
     test_lineup_panel_and_goal_strict()
+    test_bridge_file_errors_and_goal_ids_strict()
     print("全部通过 ✓")
 
 
