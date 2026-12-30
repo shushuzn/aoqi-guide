@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 星神魔盒兑换包装：新增 `scripts/aoqi-stargod-exchange.py`，覆盖兑换中心 page11 星神魔盒四页签只读概览与 `1008_20240301_shop_2` 自选兑换（目标/材料品质、限定/万变与限购校验，阻断钻石消耗，写前重读、写后轮询回读目标/材料/限购，`kind:select` 门禁与共享写响应分类），默认只读预览。
 - 无用精灵批量卸下：新增 `scripts/aoqi-cultivate-unload.py`，按帕累托进化链的无用口径（进化前位/重复实例，可选 `--include-dominated`）筛选背包精灵，批量卸下所有非万变普通星神并回读；仓库精灵跳过单列，默认只读预览，`--apply` 写入。
 - 星神空槽识别修正：真实快照空槽为 `state=0` 且槽等级 `level>0`，培养扫描保留空槽等级、星神读取以 `level>0` 判定槽已开启、帕累托空槽配对改为 `defineId=0` 且非万变并排除 `level=0` 未开启槽。
 - 精灵储物移动方向补齐：`scripts/aoqi-pet-move.py` 新增 `--direction storage`，走 `PetDataService.sendPet2Storage` 放回仓库并回读校验，保留默认 `pack` 取回背包与满包阻断。

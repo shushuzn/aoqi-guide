@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
 
 ### 账号与活动工具链
+- 星神魔盒兑换包装：新增 `scripts/aoqi-stargod-exchange.py`，封装兑换中心（`exchangecenter`）星神魔盒四页签只读概览与 `1008_20240301_shop_2` 兑换写接口（红换红 `4832` 周限 1、金换红 `5824` 总限 1、金换金 `4834` 无限、紫换金 `4835` 无限随机金）；计划校验目标/材料品质、限定/万变、库存总数与限购周期，红换红非活动期钻石消耗直接阻断；`--apply --task --user-said` 需已批准 `kind:select` 任务契约并在写前重读限购/库存、写后轮询回读目标增加、材料扣减与限购计数，接入共享写响应分类与不确定写两态统计，结果只写仓库外；新增 `tests/test_aoqi_stargod_exchange.py`。
 - 星神空槽识别修正：`scripts/aoqi-cultivation-scan.py` 保留空槽 `level`；`scripts/aoqi-cultivate.py` 的 `read_stargod_slots_live` 以 `level>0` 判定槽已开启（不再用表示占用的 `isAvailable()`），真实空槽可装备；`scripts/aoqi-cultivate-pareto.py` 空槽条件改为 `defineId=0` 且非万变并保留 `state=1` 旧兼容。
 - 精灵背包/仓库互转补齐：`scripts/aoqi-pet-move.py` 新增 `--direction storage`（`PetDataService.sendPet2Storage(pi, 0)` 放回仓库）及写后回读校验，默认仍为 `pack` 取回背包与满包阻断；`tests/test_aoqi_pet_move.py` 同步覆盖两方向。
 - 无用精灵批量卸下：新增 `scripts/aoqi-cultivate-unload.py`，复用 `aoqi-cultivate-pareto.py` 的进化链分析筛选 `evolutionPredecessor`/`duplicateInstance`（`--include-dominated` 可选纳入 `dominated`），用 `aoqi-cultivate.py` 的星神卸下计划逐槽调用 `2_4_F` 并回读；背包 `pack` 之外的仓库精灵跳过并列入 `skippedWarehouse`，万变星神格单列不计入可卸；默认只读预览，`--apply` 写入，过期状态默认拒绝（`--allow-stale` 可覆盖），结果只写仓库外。

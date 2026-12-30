@@ -68,6 +68,7 @@
 | `scripts/aoqi-inventory.py` | 账号工具 | 只读查询经验果目录与账号材料库存，缺项显式报错 | `tests/test_aoqi_inventory.py` |
 | `scripts/aoqi-monthly-welfare.py` | 账号工具 | 月福利中心商店查询/兑换：默认只读，`--apply` 走 `kind:select` 门禁并回读限购、货币与目标养成；共用写响应分类、刷新助手、JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后刷新拥有缓存（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_monthly_welfare.py` |
 | `scripts/aoqi-league-shop.py` | 账号工具 | 联盟商店查询/兑换：校验联盟等级与限购，Choice 需 `kind:select` 契约，共用写响应分类、刷新助手、JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后回读并刷新拥有缓存（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_league_shop.py` |
+| `scripts/aoqi-stargod-exchange.py` | 账号工具 | 兑换中心星神魔盒四页签（红换红/金换红/金换金/紫换金）只读概览与 `1008_20240301_shop_2` 兑换：默认只读预览，`--apply --task --user-said` 走 `kind:select` 门禁，校验目标/材料品质与限购、阻断钻石消耗，写前重读、写后轮询回读目标与材料及限购计数，共用写响应分类与不确定写两态统计，结果 JSON 原子写仓库外 | `tests/test_aoqi_stargod_exchange.py` |
 | `scripts/aoqi-honor-medal.py` | 账号工具 | 荣誉勋章/成就等级奖励查询与领取：未达成或已领取阻断，写后回读 | `tests/test_aoqi_honor_medal.py` |
 | `scripts/aoqi-newbietraining-lineup.py` | 账号工具 | 逐梦之途离线阵容候选生成（纯只读）：按战力、属性与契约配对输出九槽候选，结果仓库外 | `tests/test_aoqi_newbietraining.py` |
 | `scripts/aoqi-newbietraining-loop.py` | 账号工具 | 逐梦之途单命令挑战闭环：详见 [逐梦之途挑战参考](newbietraining-challenge.md)；缺面板/无解/确认失败时输出只读 `<out-dir>/cultivation-plan.json` 并记录 `cultivationPlanPath` | `tests/test_aoqi_newbietraining_loop.py` |
