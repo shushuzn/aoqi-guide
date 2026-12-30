@@ -133,20 +133,51 @@ def build_query_js(team_id: int, wait_ms: int = 8000) -> str:
 
 
 def load_evo_entries(path: str | None = None) -> dict[str, dict[str, Any]]:
-    data = read_json(path or DEFAULT_EVO_CONFIG)
-    entries = data.get("entries") if isinstance(data, dict) else None
-    return entries if isinstance(entries, dict) else {}
+    target = path or DEFAULT_EVO_CONFIG
+    try:
+        data = read_json(target)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"官方进化配置读取失败：{target}：{exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), dict):
+        raise ValueError(f"官方进化配置必须是含 entries 对象的 JSON：{target}")
+    entries = data["entries"]
+    for key, row in entries.items():
+        if not isinstance(row, dict):
+            raise ValueError(f"官方进化配置 entries[{key!r}] 必须是对象：{target}")
+        raw_races = row.get("requiredRaces")
+        if raw_races is not None:
+            if not isinstance(raw_races, list):
+                raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 必须是列表：{target}")
+            for req in raw_races:
+                if isinstance(req, bool):
+                    raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{req!r}")
+                try:
+                    if int(req) <= 0:
+                        raise ValueError
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{req!r}") from exc
+        race_raw = row.get("raceId")
+        if race_raw is not None and (isinstance(race_raw, bool) or not isinstance(race_raw, (int, str))):
+            raise ValueError(f"官方进化配置 entries[{key!r}].raceId 非法：{race_raw!r}")
+    return entries
 
 
 def load_stages(path: str | None = None) -> dict[str, list[dict[str, Any]]]:
-    data = read_json(path or DEFAULT_STAGES)
-    maps = data.get("maps") if isinstance(data, dict) else None
-    if not isinstance(maps, dict):
-        return {}
+    target = path or DEFAULT_STAGES
+    try:
+        data = read_json(target)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"关卡配置读取失败：{target}：{exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("maps"), dict):
+        raise ValueError(f"关卡配置必须是含 maps 对象的 JSON：{target}")
     out: dict[str, list[dict[str, Any]]] = {}
-    for key, nodes in maps.items():
-        if isinstance(nodes, list):
-            out[str(key)] = [n for n in nodes if isinstance(n, dict)]
+    for key, nodes in data["maps"].items():
+        if not isinstance(nodes, list):
+            raise ValueError(f"关卡配置 maps[{key!r}] 必须是节点列表：{target}")
+        for index, node in enumerate(nodes):
+            if not isinstance(node, dict):
+                raise ValueError(f"关卡配置 maps[{key!r}] 第 {index} 个节点必须是对象：{target}")
+        out[str(key)] = list(nodes)
     return out
 
 
@@ -172,9 +203,14 @@ def resolve_stage_level_team_id(stages: dict[str, list[dict[str, Any]]], map_id:
 
 
 def load_owned_pets(path: str | None = None) -> list[dict[str, Any]]:
-    data = read_json(path or DEFAULT_OWNED)
-    pets = data.get("pets") if isinstance(data, dict) else None
-    return [p for p in pets if isinstance(p, dict)] if isinstance(pets, list) else []
+    target = path or DEFAULT_OWNED
+    try:
+        data = read_json(target)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"拥有精灵快照读取失败：{target}：{exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("pets"), list):
+        raise ValueError(f"拥有精灵快照必须是含 pets 列表的对象：{target}")
+    return WRITE_UTILS.require_object_list(data["pets"], label="pets", source=target)
 
 
 def build_evo_graphs(entries: dict[str, dict[str, Any]]) -> tuple[dict[int, list[int]], dict[int, list[int]]]:

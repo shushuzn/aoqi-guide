@@ -279,12 +279,67 @@ def test_cli_raw_offline_and_repo_guard():
     print("  ok  离线回放 CLI、关卡 teamId 解析与仓库外输出门禁")
 
 
+
+
+def test_strategy_input_loaders_strict():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        for name in ("evo.json", "stages.json", "owned.json"):
+            path = os.path.join(td, name)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("{bad")
+            for loader, needle in ((mod.load_evo_entries, "官方进化配置读取失败"),
+                                   (mod.load_stages, "关卡配置读取失败"),
+                                   (mod.load_owned_pets, "拥有精灵快照读取失败")):
+                try:
+                    loader(path)
+                    raise AssertionError(f"{name} 损坏应带路径报错")
+                except ValueError as exc:
+                    assert needle in str(exc) and path in str(exc), (name, str(exc))
+        evo_path = os.path.join(td, "evo.json")
+        for raw, needle in (
+            ([], "含 entries 对象"),
+            ({"entries": "bad"}, "含 entries 对象"),
+            ({"entries": {"1": "bad"}}, "必须是对象"),
+            ({"entries": {"1": {"requiredRaces": "bad"}}}, "requiredRaces 必须是列表"),
+            ({"entries": {"1": {"requiredRaces": [0]}}}, "requiredRaces 存在非法值"),
+            ({"entries": {"1": {"raceId": True}}}, "raceId 非法"),
+        ):
+            write(evo_path, raw)
+            try:
+                mod.load_evo_entries(evo_path)
+                raise AssertionError(f"畸形进化配置应报错：{raw}")
+            except ValueError as exc:
+                assert needle in str(exc), (needle, str(exc))
+        stages_path = os.path.join(td, "stages.json")
+        for raw, needle in (([], "含 maps 对象"), ({"maps": []}, "含 maps 对象"),
+                            ({"maps": {"4": "bad"}}, "必须是节点列表"),
+                            ({"maps": {"4": ["bad"]}}, "必须是对象")):
+            write(stages_path, raw)
+            try:
+                mod.load_stages(stages_path)
+                raise AssertionError(f"畸形关卡配置应报错：{raw}")
+            except ValueError as exc:
+                assert needle in str(exc), (needle, str(exc))
+        owned_path = os.path.join(td, "owned.json")
+        for raw, needle in (([], "含 pets 列表"), ({"pets": "bad"}, "含 pets 列表"),
+                            ({"pets": ["bad"]}, "第 0 项")):
+            write(owned_path, raw)
+            try:
+                mod.load_owned_pets(owned_path)
+                raise AssertionError(f"畸形拥有快照应报错：{raw}")
+            except ValueError as exc:
+                assert needle in str(exc), (needle, str(exc))
+    print("  ok  官方攻略脚本：进化配置/关卡配置/拥有快照损坏与结构非法带路径报错")
+
+
 def main():
     test_query_js_read_only_and_protocol()
     test_parse_and_missing_direct_new_gain()
     test_all_owned_formation_and_relatives()
     test_claimable_report_states_and_evolved_descendants()
     test_cli_raw_offline_and_repo_guard()
+    test_strategy_input_loaders_strict()
     print("全部通过 ✓")
 
 
