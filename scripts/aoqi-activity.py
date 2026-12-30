@@ -2333,6 +2333,7 @@ __WRITE_RESP_CLASSIFIER__
         costText: p.cost + ' ' + ((cfg.rebackDaibiNames || {})[String(p.daibiId)] || '代币'),
         currency: have, remainingTimes: left, choice: !!p.choice,
         raceId: p.raceId || 0, exchangeType: p.exchangeType || 'unknown',
+        evoType: p.evoType || 0, directNew: !!p.directNew,
         prereqRaceId: p.prereqRaceId || 0, prereqName: p.prereqName || '',
         options: Array.isArray(p.options) ? p.options : null,
       });

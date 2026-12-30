@@ -473,6 +473,7 @@ def test_reback_exchange_metadata():
     assert pets[164]["directNew"] is False
     assert pets[171]["exchangeType"] == "PetOpen" and pets[171]["prereqRaceId"] == 6009
     assert pets[171]["directNew"] is True and pets[171]["evoType"] == 3
+    assert pets[195]["raceId"] == 6916 and pets[195]["evoType"] == 3 and pets[195]["directNew"] is True
     assert pets[172]["exchangeType"] == "PetOpen" and pets[172]["prereqRaceId"] == 7115
     assert pets[172]["directNew"] is False and pets[172]["evoType"] == 2
     assert pets[181]["exchangeType"] == "PetOpen" and pets[181]["prereqRaceId"] == 5275
@@ -511,6 +512,8 @@ def test_reback_exchange_metadata():
             assert p["directNew"] is True, p["name"]
             checked_direct_new += 1
     assert checked_open >= 7 and checked_direct_new >= 35
+    js = mod.build_activity_js(["reback-task"], False, 1050, 8000)
+    assert "evoType: p.evoType || 0, directNew: !!p.directNew" in js
     print("  ok  回归兑换按官方 simpleParams/evoType 区分 PetOpen 需前置与 directNew 直接新获得")
 
 
@@ -536,6 +539,15 @@ def test_annotate_reback_exchange():
     assert direct_new["directNew"] is True and direct_new["obtainableNow"] is True
     assert direct_new["prereqOwned"] is False and direct_new["exchangeTypeLabel"] == "新获得或进化"
     assert not direct_new["blockedReason"]
+    # 回归兑换商店实时回包字段经 JS 透传后，未拥有前置的 evoType=3 精灵必须可获取
+    luosa = mod.annotate_exchange_offer({
+        "name": "[灵初]大漠沙海·洛萨", "exchangeType": "PetOpen", "raceId": 6916,
+        "evoType": 3, "directNew": True, "prereqRaceId": 5918,
+        "prereqName": "[神运]沙海怒涛·洛萨", "daibiId": 2, "cost": 200,
+    }, {7115})
+    assert luosa["directNew"] is True and luosa["obtainableNow"] is True
+    assert luosa["prereqOwned"] is False and luosa["exchangeTypeLabel"] == "新获得或进化"
+    assert not luosa["blockedReason"]
 
     inherit = mod.annotate_exchange_offer({
         "name": "[灵初]溯游忆梦·弥梦离", "exchangeType": "PetOpen", "raceId": 6531,
