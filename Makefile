@@ -48,6 +48,7 @@ test:
 		tests/test_aoqi_daily.py \
 		tests/test_aoqi_formation.py \
 		tests/test_aoqi_qualifying.py \
+		tests/test_aoqi_arena.py \
 		tests/test_aoqi_mail.py \
 		tests/test_aoqi_pet_basic.py \
 		tests/test_aoqi_multiform.py \

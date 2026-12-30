@@ -23,6 +23,7 @@
 | 荣誉勋章、成就等级奖励、荣誉等级奖励 | `scripts/aoqi-honor-medal.py` | `tests/test_aoqi_honor_medal.py` |
 | 阵型方案列表、切换当前方案、重命名方案 | `scripts/aoqi-formation.py` | `tests/test_aoqi_formation.py` |
 | 排位赛状态、守阵校验、匹配准备出战、单局排位、超时取消 | `scripts/aoqi-qualifying.py` | `tests/test_aoqi_qualifying.py` |
+| 经典/传奇竞技场状态、对手守阵、单次挑战、次数与守阵门禁 | `scripts/aoqi-arena.py` | `tests/test_aoqi_arena.py` |
 | 邮件、离线附件、一键领附件、标记已读、删除邮件 | `scripts/aoqi-mail.py` | `tests/test_aoqi_mail.py` |
 | 精灵治疗、跟随精灵、修改精灵名 | `scripts/aoqi-pet-basic.py` | `tests/test_aoqi_pet_basic.py` |
 | 精灵多形态切换、形态组、切换形态 | `scripts/aoqi-multiform.py` | `tests/test_aoqi_multiform.py` |
@@ -54,6 +55,7 @@
 | `scripts/aoqi-daily.py` | 账号工具 | 每日签到与每日/周活跃固定奖励：默认只读，`--apply --user-said` 才写；`--op claim` 只领固定奖励并列出 `needsSelect`（签到固定奖励 `1019_1 {ai,bi,ci}`）；`--op select` 为签到任选标准包装：奇数天 `1019_1 {ai,bi,ch,ci}`（80 精灵+index 80 材料补偿；全部 1019_1 按官方 `ClientSA.requestR` 用 `ActUtil.getNewChangeSetId()` 生成 `ci`），PetOpen/PetGain 写前实时读取背包+仓库刷新拥有缓存（等待 `PetDataService.petPackageDate` 就绪，失败零写入中止），PetOpen 按 `pet-evo-config.json` 的 `evoType` 与实时前置（自动选择或 `--select-prereq-id`）在 `1019_1` 后串接 `1022_1` 完成实际获得，写后校验 `bX.oo`、`pg=true` 与实时持有；偶数天神运极品走官方 StrengthenCombo `1019_1 {ai,bi,ch:0,pi,ci}`/材料补偿 `{ch:1,pi:-1,ci}`，写前要求目标 `reachCombo` 明确为 `false`、写后必须 `true`，需 `kind:select` 契约 `--select-task` 与 `--select-choice`，神运极品另需 `--select-pet-id`，`--select-option` 与 `--select-race` 组合可自动补全 `selectedRaceId`；状态仅保留 `optionCount`，选项表仅 select 计划生成 | `tests/test_aoqi_daily.py` |
 | `scripts/aoqi-formation.py` | 账号工具 | 阵型方案列表/切换/改名：默认只读，写操作需 `--apply --user-said`，写后回读当前方案 | `tests/test_aoqi_formation.py` |
 | `scripts/aoqi-qualifying.py` | 账号工具 | 排位赛单局：默认只读预览；`--apply --user-said` 才匹配 `16_6_5`→准备 `16_6_7`→等待 `16_6_12`→回读 `16_6_0`，开放时间/冷却/守阵阻断，守阵上阵数/空位/重复槽位与对手强度非阻断告警（`strengthComparison.basis`），共享战斗摘要 `battleSummary` 与结算实战对比 `actualBattleComparison`（控制台单次输出），`--battle-log-out` 原始日志（拒绝覆盖与写失败容错，仅结算缺 `br` 时提示），超时自动取消/认输清理与 `cleanupStatus`，不自动改守阵 | `tests/test_aoqi_qualifying.py` |
+| `scripts/aoqi-arena.py` | 账号工具 | 经典/传奇竞技场（ArenaV3）：`16_24_A` 状态解析（战区/排名/剩余次数/可见对手）、`16_24_F` 对手守阵只读查看、`16_24_E` 单次挑战；默认只读预览，`--apply --user-said` 写前重读并校验已入战区/已设守阵/剩余次数/目标在对手列表，写后回读次数与排名；战报 `br` 可单独落盘，结果仓库外 | `tests/test_aoqi_arena.py` |
 | `scripts/aoqi-mail.py` | 账号工具 | 邮件与离线附件查询/领取/已读/删除：默认只读，分批处理，部分成功即停并回读 | `tests/test_aoqi_mail.py` |
 | `scripts/aoqi-pet-basic.py` | 账号工具 | 精灵治疗/跟随/改名：默认只读，VIP/金币费用计算与写后回读 | `tests/test_aoqi_pet_basic.py` |
 | `scripts/aoqi-multiform.py` | 账号工具 | 精灵多形态组查询与切换：校验同组与非租借，写前重读、写后双回读 | `tests/test_aoqi_multiform.py` |
