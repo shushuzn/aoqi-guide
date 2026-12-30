@@ -137,9 +137,8 @@ PROBE_JS_TEMPLATE = r"""
 """
 
 
-def read_json(path: str) -> Any:
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+def read_json(path: str, *, label: str = "JSON 文件") -> Any:
+    return WRITE_UTILS.load_json_file(path, label=label)
 
 
 def assert_outside_repo(path: str) -> str:
@@ -153,41 +152,70 @@ def load_evo_config(path: str | None) -> dict[str, dict[str, Any]]:
     """读取 docs/data/pet-evo-config.json 的 entries（官方 evoType 2/3 配置快照）。"""
     if not path:
         return {}
-    data = read_json(path)
+    data = read_json(path, label="进化配置")
     entries = data.get("entries") if isinstance(data, dict) else None
     if not isinstance(entries, dict):
         raise ValueError(f"进化配置缺少 entries 对象：{path}")
-    return {str(k): v for k, v in entries.items() if isinstance(v, dict)}
+    out: dict[str, dict[str, Any]] = {}
+    for key, value in entries.items():
+        if not isinstance(value, dict):
+            raise ValueError(f"进化配置 entries[{key!r}] 必须是对象：{path}")
+        if "requiredRaces" in value and value.get("requiredRaces") is not None:
+            try:
+                WRITE_UTILS.parse_int_list(
+                    value.get("requiredRaces"), label=f"进化配置 entries[{key!r}].requiredRaces",
+                    source=path, positive=True, dedupe=False)
+            except ValueError as exc:
+                raise ValueError(f"进化配置 entries[{key!r}].requiredRaces 非法：{exc}") from exc
+        if "requiredNames" in value and value.get("requiredNames") is not None:
+            names = value.get("requiredNames")
+            if not isinstance(names, list) or any(not isinstance(x, str) for x in names):
+                raise ValueError(f"进化配置 entries[{key!r}].requiredNames 必须是字符串列表：{path}")
+        out[str(key)] = value
+    return out
 
 
 def load_owned_races(path: str | None) -> set[int] | None:
     """读取账号拥有精灵 raceId 集合；文件不存在时返回 None（表示未知，不猜没有）。"""
     if not path or not os.path.exists(path):
         return None
-    data = read_json(path)
+    data = read_json(path, label="拥有精灵缓存")
+    if isinstance(data, dict):
+        rows = None
+        for key in ("pets", "items", "value"):
+            if isinstance(data.get(key), list):
+                rows = data[key]
+                break
+        if rows is None:
+            raise ValueError(f"拥有精灵缓存缺少 pets/items/value 列表：{path}")
+    elif isinstance(data, list):
+        rows = data
+    else:
+        raise ValueError(f"拥有精灵缓存必须是对象或数组：{path}")
     races: set[int] = set()
 
-    def add(value: Any) -> None:
-        if isinstance(value, dict):
-            value = value.get("raceId")
+    def add(value: Any, label: str) -> None:
+        if value is None or value == "":
+            return
+        if isinstance(value, bool):
+            raise ValueError(f"{label} 存在非法 raceId：{value!r}：{path}")
         try:
-            races.add(int(value))
-        except (TypeError, ValueError):
-            pass
-        if isinstance(value, dict) and isinstance(value.get("petBuild"), dict):
-            add(value["petBuild"].get("raceId"))
+            rid = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} 存在非法 raceId：{value!r}：{path}") from exc
+        if rid > 0:
+            races.add(rid)
 
-    if isinstance(data, dict):
-        for key in ("pets", "items", "value"):
-            rows = data.get(key)
-            if isinstance(rows, list):
-                for row in rows:
-                    add(row)
-                    if isinstance(row, dict) and isinstance(row.get("petBuild"), dict):
-                        add(row["petBuild"].get("raceId"))
-    elif isinstance(data, list):
-        for row in data:
-            add(row)
+    for index, row in enumerate(rows):
+        if isinstance(row, dict):
+            pet_build = row.get("petBuild") if isinstance(row.get("petBuild"), dict) else None
+            add(row.get("raceId"), f"拥有精灵缓存第 {index} 项")
+            if pet_build is not None:
+                add(pet_build.get("raceId"), f"拥有精灵缓存第 {index} 项 petBuild")
+        elif isinstance(row, (int, str)) and not isinstance(row, bool):
+            add(row, f"拥有精灵缓存第 {index} 项")
+        else:
+            raise ValueError(f"拥有精灵缓存第 {index} 项必须是对象或 raceId：{path}")
     return races
 
 
@@ -280,14 +308,13 @@ def build_evolution_info(candidate: dict[str, Any], evo_config: dict[str, dict[s
 
 
 def load_direct_claim_candidates(path: str) -> list[dict[str, Any]]:
-    data = read_json(path)
+    data = read_json(path, label="候选文件")
     candidates = data.get("candidates") if isinstance(data, dict) else data
     if not isinstance(candidates, list):
         raise ValueError(f"候选文件缺少 candidates 列表：{path}")
+    WRITE_UTILS.require_object_list(candidates, label="候选文件 candidates", source=path)
     out = []
     for c in candidates:
-        if not isinstance(c, dict):
-            continue
         if c.get("isDirectClaim") is True or c.get("acquisitionType") == "direct_claim":
             out.append(c)
     return out
@@ -621,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
         owned_races = load_owned_races(args.owned)
         requests, planned = build_probe_requests(candidates)
         if args.raw_probes:
-            raw_data = read_json(args.raw_probes)
+            raw_data = read_json(args.raw_probes, label="只读探针回放文件")
             raw_probes = raw_data.get("probes") if isinstance(raw_data, dict) and isinstance(raw_data.get("probes"), dict) else raw_data
             if not isinstance(raw_probes, dict):
                 raise ValueError(f"raw probes 文件应为对象：{args.raw_probes}")

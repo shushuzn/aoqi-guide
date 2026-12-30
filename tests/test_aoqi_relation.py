@@ -226,6 +226,20 @@ def test_parse_pids_and_load_extra_race_ids(tmp_path):
     p.write_text(json.dumps({"pets": [{"raceId": 6575}, {"raceId": "27"}, {"raceId": 0}]}), encoding="utf-8")
     assert mod.load_extra_race_ids(str(p)) == [27, 6575]
     assert mod.load_extra_race_ids(str(tmp_path / "missing.json")) == []
+    bad = tmp_path / "bad.json"
+    bad.write_text("{bad", encoding="utf-8")
+    try:
+        mod.load_extra_race_ids(str(bad))
+        raise AssertionError("损坏拥有缓存应报错")
+    except ValueError as exc:
+        assert "拥有精灵缓存读取失败" in str(exc) and str(bad) in str(exc)
+    bad_obj = tmp_path / "bad-obj.json"
+    bad_obj.write_text(json.dumps({"pets": [{"raceId": "bad"}]}), encoding="utf-8")
+    try:
+        mod.load_extra_race_ids(str(bad_obj))
+        raise AssertionError("非法 raceId 应报错")
+    except ValueError as exc:
+        assert "raceId 非法" in str(exc)
 
 
 def main():

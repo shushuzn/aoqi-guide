@@ -160,11 +160,9 @@ def _read_old_data(path: str) -> dict[str, Any]:
     if not os.path.isfile(path):
         return {}
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return {}
-    return data if isinstance(data, dict) else {}
+        return WRITE_UTILS.load_json_object(path, label="旧拥有精灵缓存")
+    except ValueError as exc:
+        raise RefreshError(f"旧拥有精灵缓存损坏，拒绝覆盖：{exc}") from exc
 
 
 atomic_write_text = WRITE_UTILS.atomic_write_text
@@ -246,8 +244,12 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
     pool_info: dict[str, Any] = {}
     try:
         pool_path = os.path.join(os.path.dirname(path), "aoqi-own-pool.json")
-        with open(os.path.join(REPO, "docs", "data", "modeled-sids.json"), encoding="utf-8") as f:
-            modeled = set(json.load(f).get("ids") or [])
+        modeled_data = WRITE_UTILS.load_json_object(
+            os.path.join(REPO, "docs", "data", "modeled-sids.json"), label="已建模清单")
+        ids = modeled_data.get("ids")
+        if not isinstance(ids, list):
+            raise ValueError("已建模清单缺少 ids 列表")
+        modeled = {str(x) for x in ids}
         pool = sorted(set(owned) & modeled, key=lambda x: int(x))
         old_pool = None
         if os.path.isfile(pool_path):

@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -1599,6 +1600,58 @@ def test_auto_challenge_exec_op_and_formation_readback_stats():
     assert form_step["verifiedByReadback"] is True and form_step["warnings"]
     print("  ok  auto-challenge 不确定写与阵型回读确认计入统计")
 
+def test_config_and_snapshot_loaders_strict():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    bad = os.path.join(td, "bad.json")
+    with open(bad, "w", encoding="utf-8") as f:
+        f.write("{broken")
+    for loader in (mod.load_task_config, mod.load_stage_config, mod.load_pet_name_index,
+                   mod.load_evo_entries, mod.load_owned_pets):
+        try:
+            loader(bad)
+        except mod.ConfigError as exc:
+            assert "读取失败" in str(exc), (loader.__name__, exc)
+        else:
+            raise AssertionError(f"{loader.__name__} 应拒绝损坏 JSON")
+    wrong = os.path.join(td, "wrong.json")
+    with open(wrong, "w", encoding="utf-8") as f:
+        json.dump({"tasks": [{"taskId": True}]}, f)
+    try:
+        mod.load_task_config(wrong)
+    except mod.ConfigError as exc:
+        assert "taskId 非法" in str(exc), exc
+    else:
+        raise AssertionError("load_task_config 应拒绝 bool taskId")
+    with open(wrong, "w", encoding="utf-8") as f:
+        json.dump({"maps": {"1": "bad"}}, f)
+    try:
+        mod.load_stage_config(wrong)
+    except mod.ConfigError as exc:
+        assert "必须是列表" in str(exc), exc
+    else:
+        raise AssertionError("load_stage_config 应拒绝非列表节点")
+    with open(wrong, "w", encoding="utf-8") as f:
+        json.dump({"entries": {"1": "bad"}}, f)
+    for loader in (mod.load_pet_name_index, mod.load_evo_entries):
+        try:
+            loader(wrong)
+        except mod.ConfigError as exc:
+            assert "必须是对象" in str(exc), (loader.__name__, exc)
+        else:
+            raise AssertionError(f"{loader.__name__} 应拒绝非对象 entry")
+    with open(wrong, "w", encoding="utf-8") as f:
+        json.dump({"pets": ["bad"]}, f)
+    try:
+        mod.load_owned_pets(wrong)
+    except mod.ConfigError as exc:
+        assert "非对象条目" in str(exc), exc
+    else:
+        raise AssertionError("load_owned_pets 应拒绝非对象精灵")
+    missing = os.path.join(td, "missing.json")
+    assert mod.load_owned_pets(missing) == []
+    print("  ok  逐梦之途配置与拥有快照严格读取")
+
 
 def main():
     test_constants_and_commands()
@@ -1634,6 +1687,7 @@ def main():
     test_annotate_generic_write_result_ambiguous_confirm()
     test_claim_tasks_timeout_confirmed_by_after_state()
     test_auto_challenge_exec_op_and_formation_readback_stats()
+    test_config_and_snapshot_loaders_strict()
     print("aoqi-newbietraining tests passed")
 
 

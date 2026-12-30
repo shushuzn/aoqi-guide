@@ -319,6 +319,15 @@ def test_sign_select_options_state_and_size():
     pets_full, info_full = mod.load_owned_pets(owned_full)
     assert len(pets_full) == 2 and info_full["totalPets"] == 2 and info_full["petCount"] == 1
     assert info_full["stale"] in (True, False) and info_full["ageSec"] is not None
+    owned_bad = os.path.join(td, "owned_bad.json")
+    with open(owned_bad, "w", encoding="utf-8") as f:
+        f.write("{broken")
+    pets_bad, info_bad = mod.load_owned_pets(owned_bad)
+    assert pets_bad == [] and info_bad["available"] is False and "读取失败" in info_bad["error"]
+    with open(owned_bad, "w", encoding="utf-8") as f:
+        json.dump({"pets": [{"raceId": "bad"}]}, f)
+    pets_bad2, info_bad2 = mod.load_owned_pets(owned_bad)
+    assert pets_bad2 == [] and info_bad2["available"] is False and "raceId 非法" in info_bad2["error"]
     p_evo = mod.make_select_plan(sign_state2, index=1, choice="PetOpen:6631", owned_path=owned_full)
     assert p_evo["allowed"] is True
     ep = p_evo["target"]["evoPlan"]

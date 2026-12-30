@@ -2891,7 +2891,27 @@ def test_star_rank_js_mock_flow():
     print("  ok  奥奇之星（排位之星/永恒之星）Node mock 只读/进度+宝箱领取/失败与回读校验")
 
 
+def test_owned_cache_loader_strict():
+    mod = load_mod()
+    td = tempfile.mkdtemp()
+    bad = os.path.join(td, "owned.json")
+    with open(bad, "w", encoding="utf-8") as f:
+        f.write("{broken")
+    races, info = mod.load_owned_races(bad)
+    assert races is None and info["available"] is False and "读取失败" in info["error"]
+    with open(bad, "w", encoding="utf-8") as f:
+        json.dump({"pets": [{"raceId": "bad"}]}, f)
+    races, info = mod.load_owned_races(bad)
+    assert races is None and info["available"] is False and "raceId 非法" in info["error"]
+    with open(bad, "w", encoding="utf-8") as f:
+        json.dump({"pets": ["bad"]}, f)
+    races, info = mod.load_owned_races(bad)
+    assert races is None and info["available"] is False and "必须是对象" in info["error"]
+    print("  ok  活动拥有精灵缓存严格读取")
+
+
 def main():
+
     test_rules_sanity()
     test_build_js_switches()
     test_parse_activities()
@@ -2917,6 +2937,7 @@ def main():
     test_star_rank_js_mock_flow()
     test_activity_main_postwrite_refresh_flow()
     test_fiveday_task_details_and_post_claim_summary()
+    test_owned_cache_loader_strict()
     print("全部通过 ✓")
 
 

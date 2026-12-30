@@ -48,24 +48,26 @@ def load_activity_module():
 def load_power_map(path: str | None) -> dict[str, int]:
     if not path or not os.path.isfile(path):
         return {}
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        cols = data.get("cols") or []
-        rows = data.get("rows") or []
-        if "name" not in cols or "power" not in cols:
-            return {}
-        ni, pi = cols.index("name"), cols.index("power")
-        out = {}
-        for row in rows:
-            if isinstance(row, list) and len(row) > max(ni, pi):
-                try:
-                    out[str(row[ni])] = int(row[pi] or 0)
-                except (TypeError, ValueError):
-                    continue
-        return out
-    except Exception:
-        return {}
+    data = WRITE_UTILS.load_json_object(path, label="精灵图鉴索引")
+    cols = data.get("cols") or []
+    rows = data.get("rows") or []
+    if not isinstance(cols, list) or not isinstance(rows, list):
+        raise ValueError(f"精灵图鉴索引 cols/rows 必须是列表：{path}")
+    if "name" not in cols or "power" not in cols:
+        raise ValueError(f"精灵图鉴索引缺少 name/power 列：{path}")
+    ni, pi = cols.index("name"), cols.index("power")
+    out: dict[str, int] = {}
+    for index, row in enumerate(rows):
+        if not isinstance(row, list) or len(row) <= max(ni, pi):
+            raise ValueError(f"精灵图鉴索引 rows 第 {index} 项格式非法：{path}")
+        raw_power = row[pi]
+        if isinstance(raw_power, bool):
+            raise ValueError(f"精灵图鉴索引 rows 第 {index} 项 power 非法：{path}")
+        try:
+            out[str(row[ni])] = int(raw_power or 0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"精灵图鉴索引 rows 第 {index} 项 power 非法：{path}") from exc
+    return out
 
 
 def _int(v, default=0):
@@ -241,8 +243,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": f"预览文件不存在：{args.preview}"}, ensure_ascii=False))
         return 2
 
-    with open(args.preview, encoding="utf-8") as f:
-        preview = json.load(f)
+    try:
+        preview = WRITE_UTILS.load_json_object(args.preview, label="回归兑换预览")
+    except ValueError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        return 2
     act = (preview.get("activities") or {}).get("reback-task")
     if not isinstance(act, dict):
         print(json.dumps({"ok": False, "error": "预览中缺少 activities.reback-task"}, ensure_ascii=False))
@@ -268,7 +273,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": "预览中没有可用的回归精灵币余额，请重新预览或传 --budget"}, ensure_ascii=False))
         return 2
 
-    power_map = load_power_map(args.spirits_index)
+    try:
+        power_map = load_power_map(args.spirits_index)
+    except ValueError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        return 2
     offers, blocked, unknown = build_candidates(pets, power_map)
     candidates = [c for o in offers for c in o["choices"]]
     plans = solve_plans(offers, budget, max(1, int(args.top)))

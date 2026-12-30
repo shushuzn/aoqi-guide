@@ -220,13 +220,22 @@ def response_error(raw: Any) -> str:
 def load_task_config(path: str = DEFAULT_TASK_CONFIG) -> dict[int, dict[str, Any]]:
     """读取从 H5 客户端 TASK_CONFIG 归档的任务配置（公开配置，不含账号数据）。"""
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        raise ConfigError(f"读取逐梦之途任务配置失败：{e}") from e
+        data = WRITE_UTILS.load_json_object(path, label="逐梦之途任务配置")
+    except ValueError as e:
+        raise ConfigError(str(e)) from e
+    tasks = data.get("tasks")
+    if not isinstance(tasks, list):
+        raise ConfigError(f"逐梦之途任务配置缺少 tasks 列表：{path}")
     out: dict[int, dict[str, Any]] = {}
-    for raw in data.get("tasks") or []:
-        tid = int(raw.get("taskId") or 0)
+    for index, raw in enumerate(tasks):
+        if not isinstance(raw, dict):
+            raise ConfigError(f"逐梦之途任务配置第 {index} 项必须是对象：{path}")
+        if isinstance(raw.get("taskId"), bool):
+            raise ConfigError(f"逐梦之途任务配置第 {index} 项 taskId 非法：{path}")
+        try:
+            tid = int(raw.get("taskId") or 0)
+        except (TypeError, ValueError) as e:
+            raise ConfigError(f"逐梦之途任务配置第 {index} 项 taskId 非法：{path}") from e
         if tid > 0:
             out[tid] = dict(raw)
     if not out:
@@ -237,19 +246,28 @@ def load_task_config(path: str = DEFAULT_TASK_CONFIG) -> dict[int, dict[str, Any
 def load_stage_config(path: str = DEFAULT_STAGE_CONFIG) -> dict[int, list[dict[str, Any]]]:
     """读取从 H5 客户端 NODE_CONFIG / LEVEL_CONFIG 归档的逐梦之途关卡结构。"""
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        raise ConfigError(f"读取逐梦之途关卡配置失败：{e}") from e
+        data = WRITE_UTILS.load_json_object(path, label="逐梦之途关卡配置")
+    except ValueError as e:
+        raise ConfigError(str(e)) from e
+    maps = data.get("maps")
+    if not isinstance(maps, dict):
+        raise ConfigError(f"逐梦之途关卡配置缺少 maps 对象：{path}")
     out: dict[int, list[dict[str, Any]]] = {}
-    for key, nodes in (data.get("maps") or {}).items():
+    for key, nodes in maps.items():
         try:
             map_id = int(key)
-        except (TypeError, ValueError):
-            continue
-        if not isinstance(nodes, list) or not nodes:
-            continue
-        out[map_id] = [dict(n) for n in nodes if isinstance(n, dict)]
+        except (TypeError, ValueError) as e:
+            raise ConfigError(f"逐梦之途关卡配置地图键非法：{key!r}：{path}") from e
+        if not isinstance(nodes, list):
+            raise ConfigError(f"逐梦之途关卡配置地图 {key} 节点必须是列表：{path}")
+        normalized: list[dict[str, Any]] = []
+        for index, node in enumerate(nodes):
+            if not isinstance(node, dict):
+                raise ConfigError(
+                    f"逐梦之途关卡配置地图 {key} 第 {index} 个节点必须是对象：{path}")
+            normalized.append(dict(node))
+        if normalized:
+            out[map_id] = normalized
     if not out:
         raise ConfigError("逐梦之途关卡配置为空")
     return out
@@ -418,38 +436,47 @@ def verify_op_effect_by_state(
 
 def load_pet_name_index(path: str | None = None) -> dict[int, str]:
     """读取官方 pet-evo-config.json，返回 raceId -> 精灵名，用于把奖励编号翻译成人名/精灵名。"""
-    path = path or DEFAULT_EVO_CONFIG
+    target = path or DEFAULT_EVO_CONFIG
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return {}
-    entries = data.get("entries") if isinstance(data, dict) else {}
-    if not isinstance(entries, dict):
-        return {}
-    out: dict[int, str] = {}
-    for row in entries.values():
-        if not isinstance(row, dict):
-            continue
-        try:
-            rid = int(row.get("raceId"))
-        except (TypeError, ValueError):
-            continue
-        name = str(row.get("name") or "").strip()
-        if rid and name:
-            out[rid] = name
-    return out
+        data = WRITE_UTILS.load_json_object(target, label="官方精灵进化配置")
+        entries = data.get("entries")
+        if not isinstance(entries, dict):
+            raise ValueError(f"官方精灵进化配置缺少 entries 对象：{target}")
+        out: dict[int, str] = {}
+        for key, row in entries.items():
+            if not isinstance(row, dict):
+                raise ValueError(f"官方精灵进化配置 entries[{key!r}] 必须是对象：{target}")
+            raw_rid = row.get("raceId")
+            if raw_rid is None:
+                continue
+            if isinstance(raw_rid, bool):
+                raise ValueError(f"官方精灵进化配置 entries[{key!r}].raceId 非法：{target}")
+            try:
+                rid = int(raw_rid)
+            except (TypeError, ValueError) as e:
+                raise ValueError(f"官方精灵进化配置 entries[{key!r}].raceId 非法：{target}") from e
+            name = str(row.get("name") or "").strip()
+            if rid > 0 and name:
+                out[rid] = name
+        return out
+    except ValueError as e:
+        raise ConfigError(str(e)) from e
 
 
 def load_evo_entries(path: str | None = None) -> dict[str, dict[str, Any]]:
     """读取官方 pet-evo-config.json 的 entries（raceId -> 官方进化/新获得配置）。"""
+    target = path or DEFAULT_EVO_CONFIG
     try:
-        with open(path or DEFAULT_EVO_CONFIG, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return {}
-    entries = data.get("entries") if isinstance(data, dict) else {}
-    return entries if isinstance(entries, dict) else {}
+        data = WRITE_UTILS.load_json_object(target, label="官方精灵进化配置")
+        entries = data.get("entries")
+        if not isinstance(entries, dict):
+            raise ValueError(f"官方精灵进化配置缺少 entries 对象：{target}")
+        for key, row in entries.items():
+            if not isinstance(row, dict):
+                raise ValueError(f"官方精灵进化配置 entries[{key!r}] 必须是对象：{target}")
+        return entries
+    except ValueError as e:
+        raise ConfigError(str(e)) from e
 
 
 def describe_reward_code(code: Any, name_index: dict[int, str] | None = None,
@@ -1065,20 +1092,25 @@ def formation_ps_diff(requested: str, actual: Any) -> dict[str, Any] | None:
 
 
 def load_owned_pets(path: str) -> list[dict[str, Any]]:
-    """读取仓库外 aoqi-owned.json 的 pets 列表；文件缺失时返回空列表。"""
+    """读取仓库外 aoqi-owned.json 的 pets 列表；文件缺失时返回空列表，损坏直接报错。"""
+    if not os.path.exists(path):
+        return []
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        return []
-    except OSError:
-        return []
+        data = WRITE_UTILS.load_json_file(path, label="拥有精灵快照")
     except ValueError as exc:
-        raise ConfigError(f"拥有快照不是合法 JSON：{path}（{exc}）") from exc
-    pets = data.get("pets") if isinstance(data, dict) else data
+        raise ConfigError(str(exc)) from exc
+    if isinstance(data, dict):
+        pets = data.get("pets")
+    elif isinstance(data, list):
+        pets = data
+    else:
+        raise ConfigError(f"拥有精灵快照必须是对象或数组：{path}")
     if not isinstance(pets, list):
-        return []
-    return [p for p in pets if isinstance(p, dict)]
+        raise ConfigError(f"拥有精灵快照缺少 pets 列表：{path}")
+    try:
+        return WRITE_UTILS.require_object_list(pets, label="拥有精灵快照 pets", source=path)
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
 
 
 def validate_formation_contracts(ps: str, owned_pets: list[dict[str, Any]] | None) -> list[dict[str, Any]]:

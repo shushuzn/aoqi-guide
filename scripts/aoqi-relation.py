@@ -69,22 +69,29 @@ def load_extra_race_ids(owned_path: str | None) -> list[int]:
     p = os.path.abspath(owned_path)
     if not os.path.isfile(p):
         return []
-    try:
-        with open(p, encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return []
-    pets = data.get("pets") if isinstance(data, dict) else data
+    data = WRITE_UTILS.load_json_file(owned_path, label="拥有精灵缓存")
+    if isinstance(data, dict):
+        pets = data.get("pets")
+        if not isinstance(pets, list):
+            raise ValueError(f"拥有精灵缓存缺少 pets 列表：{owned_path}")
+    elif isinstance(data, list):
+        pets = data
+    else:
+        raise ValueError(f"拥有精灵缓存必须是对象或数组：{owned_path}")
+    pets = WRITE_UTILS.require_object_list(pets, label="拥有精灵缓存 pets", source=owned_path)
     out: set[int] = set()
-    for pet in pets or []:
-        if not isinstance(pet, dict):
+    for index, pet in enumerate(pets):
+        raw = pet.get("raceId")
+        if raw is None or raw == "":
             continue
+        if isinstance(raw, bool):
+            raise ValueError(f"拥有精灵缓存第 {index} 项 raceId 非法：{raw!r}：{owned_path}")
         try:
-            rid = int(pet.get("raceId") or 0)
-            if rid > 0:
-                out.add(rid)
-        except Exception:
-            continue
+            rid = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"拥有精灵缓存第 {index} 项 raceId 非法：{raw!r}：{owned_path}") from exc
+        if rid > 0:
+            out.add(rid)
     return sorted(out)
 
 
@@ -602,8 +609,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.op == "claim-phase" and not args.phase:
         raise SystemExit("--op claim-phase 必须提供 --phase（1 起始）")
 
+    try:
+        extra_race_ids = load_extra_race_ids(args.owned)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     api = load_api_module()
-    extra_race_ids = load_extra_race_ids(args.owned)
     client = api.AQLibClient(
         cdp=args.cdp,
         headless=bool(args.headless),

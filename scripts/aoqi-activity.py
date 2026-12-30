@@ -4189,21 +4189,36 @@ def load_owned_races(path: str | None) -> tuple[set[int] | None, dict]:
         info["error"] = "拥有精灵缓存不存在"
         return None, info
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception as e:
-        info["error"] = f"拥有精灵缓存读取失败：{e}"
+        data = WRITE_UTILS.load_json_file(path, label="拥有精灵缓存")
+    except ValueError as e:
+        info["error"] = str(e)
         return None, info
-    raw_pets = data.get("pets") if isinstance(data, dict) else data
+    if isinstance(data, dict):
+        raw_pets = data.get("pets")
+        if not isinstance(raw_pets, list):
+            info["error"] = f"拥有精灵缓存缺少 pets 列表：{path}"
+            return None, info
+    elif isinstance(data, list):
+        raw_pets = data
+    else:
+        info["error"] = f"拥有精灵缓存必须是对象或数组：{path}"
+        return None, info
     races: set[int] = set()
-    for p in raw_pets or []:
+    for index, p in enumerate(raw_pets):
         if not isinstance(p, dict):
-            continue
+            info["error"] = f"拥有精灵缓存 pets 第 {index} 项必须是对象：{path}"
+            return None, info
         rid = p.get("raceId", p.get("race"))
+        if rid is None or rid == "":
+            continue
+        if isinstance(rid, bool):
+            info["error"] = f"拥有精灵缓存 pets 第 {index} 项 raceId 非法：{path}"
+            return None, info
         try:
             rid = int(rid)
         except (TypeError, ValueError):
-            continue
+            info["error"] = f"拥有精灵缓存 pets 第 {index} 项 raceId 非法：{path}"
+            return None, info
         if rid > 0:
             races.add(rid)
     info["available"] = True

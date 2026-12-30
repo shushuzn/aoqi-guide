@@ -372,9 +372,8 @@ attach_refresh_status = WRITE_UTILS.attach_refresh_status
 result_exit_code = WRITE_UTILS.result_exit_code
 
 
-def read_json(path: str) -> Any:
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+def read_json(path: str, *, label: str = "JSON 文件") -> Any:
+    return WRITE_UTILS.load_json_file(path, label=label)
 
 
 def parse_activities(value: str | None) -> list[str]:

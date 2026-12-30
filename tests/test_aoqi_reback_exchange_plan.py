@@ -135,9 +135,65 @@ def test_cli_marks_unknown_and_blocked():
     print("  ok  兑换规划 CLI 只读输出，未知类型不进入推荐")
 
 
+
+
+def test_plan_loaders_strict():
+    plan = load_mod("aoqi_reback_plan_strict_test", "aoqi-reback-exchange-plan.py")
+    with tempfile.TemporaryDirectory() as td:
+        assert plan.load_power_map(os.path.join(td, "missing.json")) == {}
+        bad = os.path.join(td, "bad.json")
+        with open(bad, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        try:
+            plan.load_power_map(bad)
+            raise AssertionError("损坏精灵索引应带路径报错")
+        except ValueError as exc:
+            assert "精灵图鉴索引读取失败" in str(exc) and bad in str(exc)
+        for raw, needle in (
+            ({"cols": ["name"], "rows": []}, "缺少 name/power 列"),
+            ({"cols": "bad", "rows": []}, "cols/rows 必须是列表"),
+            ({"cols": ["name", "power"], "rows": [["甲"]]}, "rows 第 0 项格式非法"),
+            ({"cols": ["name", "power"], "rows": [["甲", "bad"]]}, "power 非法"),
+            ({"cols": ["name", "power"], "rows": [["甲", True]]}, "power 非法"),
+        ):
+            with open(bad, "w", encoding="utf-8") as fh:
+                json.dump(raw, fh, ensure_ascii=False)
+            try:
+                plan.load_power_map(bad)
+                raise AssertionError(f"畸形精灵索引应报错：{raw}")
+            except ValueError as exc:
+                assert needle in str(exc), (needle, str(exc))
+        out_path = os.path.join(td, "out.json")
+        preview_bad = os.path.join(td, "preview-bad.json")
+        with open(preview_bad, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = plan.main(["--preview", preview_bad, "--out", out_path])
+        assert rc == 2 and "回归兑换预览读取失败" in buf.getvalue() and not os.path.exists(out_path)
+        # 预览正常但精灵索引损坏时同样拒绝输出规划
+        preview = {"activities": {"reback-task": {"exchangeablePets": [], "initial": {
+            "exchangeCurrencies": {"2": 100}}}}}
+        preview_path = os.path.join(td, "preview.json")
+        with open(preview_path, "w", encoding="utf-8") as fh:
+            json.dump(preview, fh, ensure_ascii=False)
+        owned_path = os.path.join(td, "owned.json")
+        with open(owned_path, "w", encoding="utf-8") as fh:
+            json.dump({"pets": []}, fh)
+        with open(bad, "w", encoding="utf-8") as fh:
+            json.dump({"cols": ["name", "power"], "rows": "bad"}, fh)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc2 = plan.main(["--preview", preview_path, "--owned", owned_path,
+                             "--spirits-index", bad, "--out", out_path])
+        assert rc2 == 2 and "精灵图鉴索引" in buf.getvalue() and not os.path.exists(out_path)
+    print("  ok  兑换规划：预览/精灵索引损坏与畸形行带路径报错且不写输出")
+
+
 def main():
     test_build_candidates_and_solve()
     test_cli_marks_unknown_and_blocked()
+    test_plan_loaders_strict()
     print("全部通过 ✓")
 
 

@@ -257,6 +257,24 @@ def test_claim_apply_and_activity_call_refresh_before_write():
     assert apply_mod.load_refresh_module().DEFAULT_OWNED_FILE.endswith("aoqi-owned.json")
 
 
+
+
+def test_corrupt_old_cache_refuses_overwrite():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_corrupt_old_test")
+    td = tempfile.mkdtemp()
+    path = os.path.join(td, "aoqi-owned.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("{bad")
+    try:
+        mod.refresh_owned_from_snapshot(snapshot(), out_path=path, source="corrupt-old")
+    except mod.RefreshError as e:
+        assert "旧拥有精灵缓存损坏" in str(e) and path in str(e)
+    else:
+        raise AssertionError("旧缓存损坏时应拒绝覆盖")
+    assert open(path, encoding="utf-8").read() == "{bad"
+    print("  ok  旧拥有缓存损坏时拒绝覆盖并保留原文件")
+
+
 def run():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

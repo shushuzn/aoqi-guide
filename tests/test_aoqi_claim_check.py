@@ -259,11 +259,58 @@ def test_probe_plan_is_read_only():
     print("  ok  探针计划去重且全部为只读 getInfo 命令")
 
 
+
+
+def test_claim_check_input_loaders_strict():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "bad.json")
+        with open(bad, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        for loader, needle in ((mod.load_direct_claim_candidates, "候选文件读取失败"),
+                               (mod.load_owned_races, "拥有精灵缓存读取失败"),
+                               (mod.load_evo_config, "进化配置读取失败")):
+            try:
+                loader(bad)
+                raise AssertionError(f"损坏配置应带路径报错：{loader.__name__}")
+            except ValueError as exc:
+                assert needle in str(exc) and bad in str(exc), (loader.__name__, str(exc))
+        cand_path = os.path.join(td, "cand.json")
+        write(cand_path, {"candidates": [{"name": "甲", "isDirectClaim": True}, "bad"]})
+        try:
+            mod.load_direct_claim_candidates(cand_path)
+            raise AssertionError("候选文件非对象条目应报错")
+        except ValueError as exc:
+            assert "非对象条目" in str(exc) and cand_path in str(exc)
+        evo_path = os.path.join(td, "evo.json")
+        for raw, needle in (({"entries": {"1": "bad"}}, "必须是对象"),
+                            ({"entries": {"1": {"requiredRaces": [0]}}}, "requiredRaces 非法"),
+                            ({"entries": {"1": {"requiredNames": "bad"}}}, "requiredNames")):
+            write(evo_path, raw)
+            try:
+                mod.load_evo_config(evo_path)
+                raise AssertionError(f"畸形进化配置应报错：{raw}")
+            except ValueError as exc:
+                assert needle in str(exc), (needle, str(exc))
+        owned_path = os.path.join(td, "owned.json")
+        for raw, needle in (({"pets": "bad"}, "缺少 pets/items/value 列表"),
+                            ({"pets": ["bad"]}, "存在非法 raceId"),
+                            ({"pets": [{"raceId": "bad"}]}, "存在非法 raceId")):
+            write(owned_path, raw)
+            try:
+                mod.load_owned_races(owned_path)
+                raise AssertionError(f"畸形拥有缓存应报错：{raw}")
+            except ValueError as exc:
+                assert needle in str(exc), (needle, str(exc))
+    print("  ok  领取核验：候选/进化配置/拥有缓存损坏与畸形条目带路径报错")
+
+
 def main():
     test_observed_statuses_and_replay_cli()
     test_evaluator_edges_and_unsupported()
     test_evolution_helpers_and_unknown_ownership()
     test_probe_plan_is_read_only()
+    test_claim_check_input_loaders_strict()
     print("全部通过 ✓")
 
 
