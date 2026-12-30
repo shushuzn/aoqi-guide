@@ -723,6 +723,12 @@ def build_buy_js(row: dict[str, Any], items: dict[int, dict[str, Any]], wait_ms:
         "petId": int(row.get("pet", {}).get("id") or 0),
         "petRace": int(row.get("pet", {}).get("raceId") or 0),
         "petName": str(row.get("pet", {}).get("name") or ""),
+        "choicePetRace": int((row.get("petChoice") or {}).get("raceId") or row.get("option", {}).get("raceId") or 0),
+        "choiceDirectNew": bool((row.get("petChoice") or {}).get("directNew")),
+        "choicePredId": int((row.get("petChoice") or {}).get("predId") or 0),
+        "choicePredRace": int((row.get("petChoice") or {}).get("predRaceId") or 0),
+        "choicePrereqRaces": [int(x) for x in ((row.get("petChoice") or {}).get("prereqRaces") or [])],
+        "choiceNeedsMoveToBag": bool((row.get("petChoice") or {}).get("needsMoveToBag")),
         "grant": item.get("grant") if item["kind"] == "BatchMaterial" else None,
         "storageKey": f"aoqi-monthly-welfare:{int(row['index'])}:{row.get('seq', 0)}",
     }
@@ -952,6 +958,7 @@ BUY_JS_TEMPLATE = r"""
   }
   const SC = A.ServiceContainer;
   const pd = SC.getService('PetDataService');
+  const ws = SC.getService('PetWarehouseService');
   const sc = SC.getService('StrengthenComboService');
   if (!pd) {
     out.errors.push('PetDataService unavailable');
@@ -1066,6 +1073,30 @@ __WRITE_RESP_CLASSIFIER__
     }
     return null;
   };
+  const listAllPetsLive = async () => {
+    if (!pd) throw new Error('PetDataService unavailable');
+    const rows = [];
+    for (const p of (pd.getMyPets(0, true) || [])) {
+      const id = n(safe(() => p.id || p._nPetId));
+      const raceId = n(safe(() => p.raceId || p._nRaceId));
+      if (id && raceId) rows.push({id: id, raceId: raceId, bag: 'pack'});
+    }
+    if (!ws || typeof ws.viewAllPetInWarehouse !== 'function') throw new Error('PetWarehouseService unavailable');
+    const wh = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
+      const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
+      try { ws.viewAllPetInWarehouse((list) => finish({list: list || []})); }
+      catch (e) { finish({__error: (e && e.message) || String(e)}); }
+    });
+    if (wh.__error) throw new Error(wh.__error);
+    for (const p of (wh.list || [])) {
+      const id = n(safe(() => p.id || p._nPetId));
+      const raceId = n(safe(() => p.raceId || p._nRaceId));
+      if (id && raceId) rows.push({id: id, raceId: raceId, bag: 'vip'});
+    }
+    return rows;
+  };
   const readShop = async () => {
     const raw = await xt(cfg.readCmd, {});
     if (!respOk(raw)) return {ok: false, error: (raw && (raw.__error || (raw.__timeout ? 'timeout' : 'bad response'))) || 'empty', raw: raw};
@@ -1137,6 +1168,40 @@ __WRITE_RESP_CLASSIFIER__
   if (cfg.kind === 'Choice') {
     if (cfg.optionKind === 'Material' && (cfg.optionType <= 0 || cfg.optionId <= 0)) {
       out.errors.push('任选选项材料信息不完整');
+    }
+  }
+  if (cfg.kind === 'Choice' && (cfg.optionKind === 'PetOpen' || cfg.optionKind === 'PetGain')) {
+    const targetRace = Number(cfg.choicePetRace || 0);
+    if (!(targetRace > 0)) {
+      out.errors.push('任选精灵缺少目标 raceId');
+    } else {
+      let all0 = null;
+      try { all0 = await listAllPetsLive(); }
+      catch (e) { out.errors.push('写前读取背包/仓库失败：' + ((e && e.message) || String(e))); }
+      if (all0) {
+        if (all0.some((p) => p.raceId === targetRace)) {
+          out.errors.push('写前目标精灵已拥有 raceId=' + targetRace + '，禁止兑换');
+        } else if (cfg.optionKind === 'PetOpen') {
+          if (cfg.choiceDirectNew) {
+            const req = (cfg.choicePrereqRaces || []).map(Number).filter((x) => x > 0);
+            const stale = req.find((rid) => all0.some((p) => p.raceId === rid));
+            if (stale) out.errors.push('写前已拥有进化前置 raceId=' + stale + '，直接新获得计划已过期，禁止兑换');
+          } else {
+            const predId = Number(cfg.choicePredId || 0);
+            const predRace = Number(cfg.choicePredRace || 0);
+            const pred = predId > 0 ? all0.find((p) => p.id === predId) : null;
+            if (!(predId > 0) || !(predRace > 0)) {
+              out.errors.push('任选进化计划缺少前置实例信息，禁止兑换');
+            } else if (!pred) {
+              out.errors.push('写前未找到任选进化前置实例 id=' + predId + '，禁止兑换');
+            } else if (pred.raceId !== predRace) {
+              out.errors.push('写前任选进化前置 raceId 不一致：' + pred.raceId + ' != ' + predRace + '，禁止兑换');
+            } else if (!cfg.choiceNeedsMoveToBag && pred.bag !== 'pack') {
+              out.errors.push('写前任选进化前置不在背包且计划未包含取回步骤，禁止兑换');
+            }
+          }
+        }
+      }
     }
   }
   if (out.errors.length) return out;

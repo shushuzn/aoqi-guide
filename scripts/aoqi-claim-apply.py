@@ -658,7 +658,10 @@ def build_apply_js(plan: dict[str, Any], targets: list[dict[str, Any]],
             "ch": int(item["ch"]),
             "needsMoveToBag": bool(item.get("needsMoveToBag")),
             "predPetId": item.get("predPetId"),
-            "predRace": int((item.get("predecessor") or {}).get("raceId") or 0),
+            "predRace": (
+                int((item.get("predecessor") or {}).get("raceId") or 0)
+                if int(item["ch"]) == 1 else 0
+            ),
         })
     cfg = {
         "targets": claim_targets,
@@ -733,6 +736,20 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
         entry["targetInPackAfter"] = any(p["bag"] == "pack" for p in after_target)
         entry["newTargetPet"] = len(after_target) > len(before_target)
         entry["afterTargetPets"] = after_target
+        pred = item.get("predecessor") or {}
+        pred_id = int(pred.get("id") or 0)
+        pred_race = int(pred.get("raceId") or 0)
+        if item.get("path") == "evolve_inherit" and pred_id > 0 and pred_race > 0:
+            pi_after = next((p for p in after_pets if int(p["id"]) == pred_id), None)
+            before_pred = [p for p in before_pets if int(p["raceId"]) == pred_race]
+            after_pred = [p for p in after_pets if int(p["raceId"]) == pred_race]
+            if pi_after is not None:
+                consumed = int(pi_after["raceId"]) == race
+            else:
+                consumed = len(after_pred) < len(before_pred)
+            entry["predecessorConsumed"] = consumed
+        else:
+            consumed = True
         notes = []
         if not entry["claimRespOk"] and not entry["claimAmbiguous"]:
             notes.append("1022_1 回包未成功")
@@ -742,6 +759,8 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
             notes.append("回读背包未找到目标精灵")
         if not entry["newTargetPet"]:
             notes.append("回读目标精灵数量未增加")
+        if not consumed:
+            notes.append("前置实例未确认被消耗或进化为目标")
         entry["verified"] = len(notes) == 0
         entry["verifiedByReadback"] = bool(entry["claimAmbiguous"] and entry["verified"])
         if entry["claimAmbiguous"] and not entry["verified"]:

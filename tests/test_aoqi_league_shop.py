@@ -445,6 +445,10 @@ def test_choice_pet_plan_and_apply_chains_evolution():
     assert plan["canApply"] is True and plan["rows"][0]["action"] == "buy_then_evolve"
     pc = plan["rows"][0]["petChoice"]
     assert pc["raceId"] == 7001 and pc["directNew"] is True and pc["pi"] == -1 and pc["evi"] == 768
+    js = mod.build_buy_js(plan["rows"][0], items)
+    assert '"optionKind":"PetOpen"' in js and '"choicePetRace":7001' in js
+    assert '"choiceDirectNew":true' in js and "写前目标精灵已拥有 raceId=" in js
+    assert "写前已拥有进化前置 raceId=" in js
 
     class FakeClient:
         def __init__(self):

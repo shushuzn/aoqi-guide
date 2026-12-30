@@ -163,6 +163,10 @@ __WRITE_RESP_CLASSIFIER__
         } else if (predLive.bag !== 'pack' && !cfg.needsMoveToBag) {
           out.errors.push('写前前置实例在仓库，计划未包含取回背包步骤');
         }
+      } else {
+        const req = (cfg.prereqRaces || []).map(Number).filter((rid) => rid > 0);
+        const stale = req.find((rid) => all0.some((p) => p.raceId === rid));
+        if (stale) out.errors.push('写前已拥有前置形态 raceId=' + stale + '，直接新获得计划已过期，拒绝发送 1022_1');
       }
     }
   }
@@ -213,6 +217,7 @@ def build_apply_js(plan: dict[str, Any], wait_ms: int = 10000) -> str:
         "evi": int(plan["evi"]),
         "ch": ch,
         "predRace": int(plan.get("predRace") or 0),
+        "prereqRaces": [int(x) for x in (plan.get("requiredRaces") or [])],
         "needsMoveToBag": bool(plan.get("needsMoveToBag")),
         "waitMs": max(1000, int(wait_ms)),
     }

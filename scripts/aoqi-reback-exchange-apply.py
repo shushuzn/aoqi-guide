@@ -286,6 +286,7 @@ EXCHANGE_JS_TEMPLATE = r"""
   if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
   const SC = A.ServiceContainer;
   const pd = SC.getService('PetDataService');
+  const ws = SC.getService('PetWarehouseService');
   const sc = SC.getService('StrengthenComboService');
   const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
   const safe = (fn) => { try { return fn(); } catch (e) { return null; } };
@@ -487,6 +488,30 @@ __WRITE_RESP_CLASSIFIER__
     }
     return null;
   };
+  const listAllPetsLive = async () => {
+    if (!pd) throw new Error('PetDataService unavailable');
+    const rows = [];
+    for (const p of (pd.getMyPets(0, true) || [])) {
+      const id = n(safe(() => p.id || p._nPetId));
+      const raceId = n(safe(() => p.raceId || p._nRaceId));
+      if (id && raceId) rows.push({id: id, raceId: raceId, bag: 'pack'});
+    }
+    if (!ws || typeof ws.viewAllPetInWarehouse !== 'function') throw new Error('PetWarehouseService unavailable');
+    const wh = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
+      const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
+      try { ws.viewAllPetInWarehouse((list) => finish({list: list || []})); }
+      catch (e) { finish({__error: (e && e.message) || String(e)}); }
+    });
+    if (wh.__error) throw new Error(wh.__error);
+    for (const p of (wh.list || [])) {
+      const id = n(safe(() => p.id || p._nPetId));
+      const raceId = n(safe(() => p.raceId || p._nRaceId));
+      if (id && raceId) rows.push({id: id, raceId: raceId, bag: 'vip'});
+    }
+    return rows;
+  };
   const astrolabeChainPlan = (pet) => {
     const chains = Array.isArray(pet && pet.astrolabeChains) ? pet.astrolabeChains : [];
     for (const ch of chains) {
@@ -543,6 +568,46 @@ __WRITE_RESP_CLASSIFIER__
   }
   if (Number(cur0[cfg.daibiId] || 0) < need) {
     out.errors.push('代币余额不足，未发送写请求'); return out;
+  }
+  if (isPet) {
+    const targetKind = String(cfg.targetKind || cfg.kind || '');
+    const targetRace = Number(cfg.targetRace || 0);
+    if (!(targetRace > 0)) {
+      out.errors.push('缺少目标精灵 raceId，未发送写请求'); return out;
+    }
+    let all0;
+    try { all0 = await listAllPetsLive(); }
+    catch (e) { out.errors.push('写前读取背包/仓库失败：' + ((e && e.message) || String(e))); return out; }
+    if (all0.some((p) => p.raceId === targetRace)) {
+      out.errors.push('写前目标精灵已拥有 raceId=' + targetRace + '，未发送写请求'); return out;
+    }
+    if (targetKind === 'PetOpen') {
+      const directNew = !!cfg.directNew;
+      const predId = Number(cfg.predId || 0);
+      const predRace = Number(cfg.predRace || 0);
+      if (directNew) {
+        const req = (Array.isArray(cfg.prereqRaces) && cfg.prereqRaces.length
+          ? cfg.prereqRaces : (predRace > 0 ? [predRace] : [])).map(Number).filter((rid) => rid > 0);
+        const stale = req.find((rid) => all0.some((p) => p.raceId === rid));
+        if (stale) {
+          out.errors.push('写前已拥有进化前置 raceId=' + stale + '，直接新获得计划已过期，未发送写请求'); return out;
+        }
+      } else {
+        if (!(predId > 0) || !(predRace > 0)) {
+          out.errors.push('进化计划缺少前置实例信息，未发送写请求'); return out;
+        }
+        const pred = all0.find((p) => p.id === predId);
+        if (!pred) {
+          out.errors.push('写前未找到进化前置实例 id=' + predId + '，未发送写请求'); return out;
+        }
+        if (pred.raceId !== predRace) {
+          out.errors.push('写前进化前置 raceId 不一致：' + pred.raceId + ' != ' + predRace + '，未发送写请求'); return out;
+        }
+        if (!cfg.needsMoveToBag && pred.bag !== 'pack') {
+          out.errors.push('写前进化前置不在背包且计划未包含取回步骤，未发送写请求'); return out;
+        }
+      }
+    }
   }
   let petBefore = null;
   if (cfg.kind === 'CommonEnhancePrize') {
@@ -851,6 +916,13 @@ def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> s
         "chainIndex": int(((meta.get("pet") or {}).get("starChainPlan") or {}).get("chainIndex", -1)),
         "grant": meta.get("grant") if kind == "BatchMaterial" else None,
         "optionIndex": int(meta.get("choiceIndex", -1)),
+        "targetKind": str(meta.get("targetExchangeType") or kind),
+        "targetRace": int(meta.get("choiceRaceId") or meta.get("ri") or meta.get("raceId") or 0),
+        "predId": int(meta.get("pi") or 0) if str(meta.get("targetExchangeType") or kind) == "PetOpen" and not bool(meta.get("directNew") or meta.get("targetDirectNew")) else 0,
+        "predRace": int(meta.get("predRaceId") or meta.get("prereqRaceId") or 0),
+        "prereqRaces": [int(x) for x in (meta.get("prereqRaces") or [])],
+        "needsMoveToBag": bool(meta.get("needsMoveToBag")),
+        "directNew": bool(meta.get("directNew") or meta.get("targetDirectNew")),
         "exchangeCmd": EXCHANGE_CMD, "exchangeReadCmd": EXCHANGE_READ_CMD,
     }
     js = WRITE_UTILS.inject_write_resp_classifier(EXCHANGE_JS_TEMPLATE)
@@ -863,8 +935,9 @@ def build_move_js(pred_id: int, wait_ms: int, throttle_ms: int,
 
 
 def build_evolve_js(pi: int, pred_race: int, ri: int, evi: int, wait_ms: int, throttle_ms: int,
-                    ch: int = 1) -> str:
-    return PET_ACQUIRE.build_evolve_js(pi, pred_race, ri, evi, wait_ms, throttle_ms, ch=ch)
+                    ch: int = 1, prereq_races: list[int] | None = None) -> str:
+    return PET_ACQUIRE.build_evolve_js(pi, pred_race, ri, evi, wait_ms, throttle_ms, ch=ch,
+                                       prereq_races=prereq_races)
 
 
 def eligible_astrolabe_chains(pet: dict[str, Any]) -> list[int]:
@@ -1136,6 +1209,7 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
         if not blocked and target_etype == "PetOpen":
             target_race = int(target_meta.get("raceId") or 0)
             evo = evo_config.get(str(target_race)) or {}
+            row["prereqRaces"] = [int(x) for x in (evo.get("requiredRaces") or []) if int(x) > 0]
             pack_pets = [p for p in pets if (p.get("bag") or "pack") == "pack"]
             wh_pets = [p for p in pets if (p.get("bag") or "pack") != "pack"]
             pet_meta, pet_err = PET_ACQUIRE.resolve_pet_acquisition(
@@ -1290,7 +1364,8 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                     ev = client.eval(build_evolve_js(int(row["pi"]), pred_race,
                                                      int(row["ri"]), int(row["evi"]),
                                                      args.wait_ms, args.throttle_ms,
-                                                     ch=0 if direct_new else 1))
+                                                     ch=0 if direct_new else 1,
+                                                     prereq_races=[int(x) for x in (row.get("prereqRaces") or [])]))
                     item_out["evolve"] = ev
                     item_out["errors"].extend(x for x in (ev.get("errors") or []))
                     if not ev.get("ok"):

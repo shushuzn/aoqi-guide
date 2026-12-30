@@ -142,7 +142,7 @@ NODE_HARNESS = r"""
 const fs = require('fs');
 const cfg = JSON.parse(process.argv[process.argv.length - 1]);
 const js = fs.readFileSync(cfg.jsPath, 'utf8');
-const state = {pack: cfg.pack || [], warehouse: cfg.warehouse || [], sends: [], resp: cfg.resp || {r: 1}, addPack: cfg.addPack || [], clearPack: !!cfg.clearPack, removeId: cfg.removeId || 0};
+const state = {pack: cfg.pack || [], warehouse: cfg.warehouse || [], sends: [], resp: cfg.resp || {r: 1}, addPack: cfg.addPack || [], clearPack: !!cfg.clearPack, removeId: cfg.removeId || 0, transform: cfg.transform || null};
 const listeners = {};
 const pd = {
   getMyPets: () => state.pack.slice(),
@@ -158,6 +158,10 @@ const sock = {
     state.sends.push(payload);
     if (state.removeId) state.pack = state.pack.filter((p) => p.id !== state.removeId);
     if (state.clearPack) state.pack = [];
+    if (state.transform) {
+      const tp = state.pack.find((p) => p.id === state.transform.id);
+      if (tp) tp.raceId = state.transform.raceId;
+    }
     for (const p of state.addPack) state.pack.push(p);
     setTimeout(() => { const fn = listeners[cmd]; if (fn) fn({params: state.resp}); }, 0);
   },
@@ -200,6 +204,11 @@ def test_evolve_js_runtime_precheck_and_readback():
     res = run_js(direct, pack=[], warehouse=[], addPack=[{"id": 100, "raceId": 6916, "level": 1}])
     assert res["ok"] is True and res["targetFound"] is True and res["newTargetIds"] == [100]
     assert len(res["__sends"]) == 1 and res["__sends"][0]["pi"] == -1 and res["__sends"][0]["ch"] == 0
+    # 写前发现已拥有前置形态时，直接新获得计划过期，必须零写入阻断
+    stale_direct = mod.build_evolve_js(-1, 0, 6916, 756, 1000, 0, ch=0, prereq_races=[5918])
+    res = run_js(stale_direct, pack=[{"id": 880, "raceId": 5918, "level": 120}], warehouse=[])
+    assert res["ok"] is False and res["sent"] is False and res["blockedBeforeWrite"] is True
+    assert any("写前已拥有前置形态 raceId=5918" in e for e in res["errors"])
     # 回包不确定且回读无新目标：不得误报 confirmed
     res = run_js(direct, pack=[], warehouse=[], resp={"__timeout": True})
     assert res["ok"] is False and res["verifiedByReadback"] is False and res["ambiguousWrite"] == 1
@@ -212,6 +221,12 @@ def test_evolve_js_runtime_precheck_and_readback():
                  removeId=880, addPack=[{"id": 101, "raceId": 6916, "level": 1}])
     assert res["ok"] is True and res["predWasPresent"] is True and res["predConsumed"] is True
     assert res["newTargetIds"] == [101] and res["__sends"][0]["ch"] == 1
+    # 原地进化：前置实例 id 不变、raceId 变为目标，也必须按回读确认成功
+    res = run_js(evolve, pack=[{"id": 880, "raceId": 5918, "level": 120}], warehouse=[],
+                 transform={"id": 880, "raceId": 6916})
+    assert res["ok"] is True and res["predWasPresent"] is True and res["predConsumed"] is True
+    assert res["targetFound"] is True and res["inheritedTargetIds"] == [880]
+    assert res["newTargetIds"] == [] and res["__sends"][0]["ch"] == 1
     # 前置 race 不一致：写前阻断
     res = run_js(evolve, pack=[{"id": 880, "raceId": 9999, "level": 120}], warehouse=[])
     assert res["blockedBeforeWrite"] is True and res["sent"] is False and res["__sends"] == []

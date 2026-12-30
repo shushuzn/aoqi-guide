@@ -129,6 +129,7 @@ def test_direct_new_gain_plan_and_js():
     assert "ch: 0" in js and '"needsMoveToBag":false' in js
     assert "sendPet2Package" in js  # 模板保留取回逻辑，但 needsMoveToBag=false 时不会执行
     assert "写前目标精灵已拥有" in js and '"predRace":0' in js
+    assert '"prereqRaces":[5436]' in js and "写前已拥有前置形态 raceId=" in js
     assert "直接新获得负载不合法" in js
     ok, errs = mod.verify_after(plan, {}, [{"id": 1, "raceId": 6515}])
     assert ok and not errs

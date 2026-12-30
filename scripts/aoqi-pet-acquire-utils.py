@@ -246,11 +246,12 @@ def build_move_js(pred_id: int, wait_ms: int, throttle_ms: int,
 
 
 def build_evolve_js(pi: int, pred_race: int, ri: int, evi: int, wait_ms: int, throttle_ms: int,
-                    ch: int = 1) -> str:
+                    ch: int = 1, prereq_races: list[int] | None = None) -> str:
     cfg = {
         "waitMs": max(1000, int(wait_ms)), "throttleMs": max(0, int(throttle_ms)),
         "pi": int(pi), "predRace": int(pred_race), "ri": int(ri), "evi": int(evi),
         "ch": int(ch), "evoCmd": "1022_1",
+        "prereqRaces": [int(x) for x in (prereq_races or []) if int(x) > 0],
     }
     js = _load_write_utils().inject_write_resp_classifier(EVOLVE_JS_TEMPLATE)
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
@@ -289,6 +290,7 @@ def apply_pet_acquisition(row: dict[str, Any], client: Any, wait_ms: int,
         _int_or_zero(pc.get("pi")), _int_or_zero(pc.get("predRaceId")),
         _int_or_zero(pc.get("raceId")), _int_or_zero(pc.get("evi")),
         wait_ms, throttle_ms, ch=_int_or_zero(pc.get("ch")),
+        prereq_races=[int(x) for x in (pc.get("prereqRaces") or [])],
     ))
     res["evolution"] = ev
     res["errors"].extend(ev.get("errors") or [])
@@ -385,7 +387,7 @@ EVOLVE_JS_TEMPLATE = r"""
   const cfg = __CONFIG__;
   const A = window.AQLib;
   const out = {ok: false, sent: false, blockedBeforeWrite: false, resp: null, beforePets: [], afterPets: [],
-    targetFound: false, newTargetIds: [], predWasPresent: false, predConsumed: false,
+    targetFound: false, newTargetIds: [], inheritedTargetIds: [], predWasPresent: false, predConsumed: false,
     errors: [], warnings: [], writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false,
     respError: null, ambiguousConfirmedWrite: 0, verifiedByReadback: false};
   if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
@@ -479,6 +481,14 @@ __WRITE_RESP_CLASSIFIER__
       return out;
     }
     out.predWasPresent = true;
+  } else {
+    const req = (cfg.prereqRaces || []).map(Number).filter((rid) => rid > 0);
+    const stale = req.find((rid) => out.beforePets.some((p) => p.raceId === rid));
+    if (stale) {
+      out.errors.push('写前已拥有前置形态 raceId=' + stale + '，直接新获得计划已过期，拒绝发送 1022_1');
+      out.blockedBeforeWrite = true;
+      return out;
+    }
   }
   let ci;
   try { ci = freshCi(); } catch (e) { out.errors.push((e && e.message) || String(e)); return out; }
@@ -500,8 +510,14 @@ __WRITE_RESP_CLASSIFIER__
   if (cfg.throttleMs > 0) await sleep(cfg.throttleMs);
   out.afterPets = await listAll();
   const newTargets = out.afterPets.filter((p) => p.raceId === ri && !beforeIds.has(p.id));
+  // 1022_1 可能原地把前置实例 raceId 变为目标（保留实例 id），也可能生成新实例 id；
+  // 两种结果都必须按写前实例集合精确判定，不能只认新 id 造成成功误报失败。
+  const inheritedTargets = ch === 1
+    ? out.afterPets.filter((p) => p.id === pi && p.raceId === ri)
+    : [];
   out.newTargetIds = newTargets.map((p) => p.id);
-  out.targetFound = newTargets.length > 0;
+  out.inheritedTargetIds = inheritedTargets.map((p) => p.id);
+  out.targetFound = newTargets.length > 0 || inheritedTargets.length > 0;
   if (ch === 1) {
     out.predConsumed = !out.afterPets.some((p) => p.id === pi && p.raceId === predRace);
   } else {

@@ -361,6 +361,10 @@ def test_choice_pet_owned_blocks_duplicate():
     pc = plan2["rows"][0]["petChoice"]
     assert pc["kind"] == "PetOpen" and pc["raceId"] == 6916 and pc["directNew"] is True
     assert pc["pi"] == -1 and pc["evi"] == 756
+    js = mod.build_buy_js(plan2["rows"][0], items)
+    assert '"optionKind":"PetOpen"' in js and '"choicePetRace":6916' in js
+    assert '"choiceDirectNew":true' in js and "写前目标精灵已拥有 raceId=" in js
+    assert "写前已拥有进化前置 raceId=" in js
     print("  ok  月福利任选精灵/皮肤已获得/已开启状态阻断重复兑换")
 
 
@@ -460,6 +464,9 @@ def test_choice_pet_apply_chains_evolution():
     assert plan2["canApply"] is True
     pc2 = plan2["rows"][0]["petChoice"]
     assert pc2["directNew"] is False and pc2["pi"] == 880 and pc2["needsMoveToBag"] is True
+    js2 = mod.build_buy_js(plan2["rows"][0], items)
+    assert '"choiceDirectNew":false' in js2 and '"choicePredId":880' in js2
+    assert '"choicePredRace":5918' in js2 and '"choiceNeedsMoveToBag":true' in js2
     fc2 = FakeClient()
     out2 = mod.shop_apply_pet_choice(plan2["rows"][0], fc2, 1000, 0)
     assert out2["ok"] is True and [c[0] for c in fc2.calls] == ["move", "evolve"]

@@ -457,6 +457,13 @@ def test_plan_blocks_owned_target_duplicate_pred_and_readback_count():
     kala = next(r for r in verify["results"] if r["activity"] == "lingchukala")
     assert kala["newTargetPet"] is False and kala["verified"] is False
     assert "回读目标精灵数量未增加" in kala["notes"]
+    # 前置实例仍在且未变为目标时，即使目标数量增加也不能判进化成功
+    bad_pred = json.loads(json.dumps(after_readback))
+    bad_pred["pack"].append({"id": 34, "raceId": 4368, "name": "[星迹]终神无暗·尤列尔", "level": 100, "bag": "pack"})
+    verify_pred = MOD.verify_plan(plan, {"claims": claims}, bad_pred, TARGETS, CHECK)
+    uriel = next(r for r in verify_pred["results"] if r["activity"] == "lingchuuriel")
+    assert uriel["predecessorConsumed"] is False and uriel["verified"] is False
+    assert any("前置实例未确认被消耗" in x for x in uriel["notes"])
     print("  ok  claim-apply 计划阻断已拥有目标/重复前置并严格校验回读数量")
 
 

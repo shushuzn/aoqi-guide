@@ -143,6 +143,13 @@ class PlanTests(unittest.TestCase):
         js = self.mod.build_exchange_js(row, 8000, 1050)
         self.assertIn('"kind":"Choice"', js)
         self.assertIn('"optionIndex":1', js)
+        self.assertIn('"targetKind":"PetOpen"', js)
+        self.assertIn('"targetRace":6531', js)
+        self.assertIn('"predId":0', js)
+        self.assertIn('"prereqRaces":[5418]', js)
+        self.assertIn('"directNew":true', js)
+        self.assertIn("写前目标精灵已拥有 raceId=", js)
+        self.assertIn("写前已拥有进化前置 raceId=", js)
         self.assertIn("payload.ch = Number(cfg.optionIndex)", js)
         ev = self.mod.build_evolve_js(-1, 5418, 6531, 700, 8000, 1050, ch=0)
         self.assertIn('"pi":-1', ev)
@@ -198,6 +205,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(row["pi"], 101)
         self.assertEqual(row["predRaceId"], 5493)
         self.assertEqual(row["ri"], 6623)
+        self.assertIn(5493, row.get("prereqRaces") or [])
 
         pets = self.pets + [{"id": 303, "raceId": 5418, "name": "[神运]神拾忆梦·弥梦离", "level": 1, "bag": "pack"}]
         raw = snap(pets, cn="2:1111")
