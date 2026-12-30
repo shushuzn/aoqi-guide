@@ -604,6 +604,73 @@ def test_reference_loaders_strict():
     print("  ok  本地图鉴/建模/关卡数据加载对损坏内容带路径报错")
 
 
+
+
+def test_candidate_config_loaders_strict():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        index_path = os.path.join(td, "spirits-index.json")
+        assert mod.load_spirits_index(os.path.join(td, "missing-index.json")) is None
+        with open(index_path, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        try:
+            mod.load_spirits_index(index_path)
+            raise AssertionError("损坏公开索引应报错")
+        except ValueError as exc:
+            assert "公开图鉴索引读取失败" in str(exc) and index_path in str(exc)
+        for raw, needle in (({"rows": "bad"}, "rows 列表"), ({"rows": [["only"]]}, "第 0 项格式非法"),
+                            ({"rows": [[1, "名", "灵初", "神暗", "", "职业", "bad"]]}, "power 非法"),
+                            ({"rows": [[None, "名", "灵初", "神暗", "", "职业", 1]]}, "id 非法")):
+            with open(index_path, "w", encoding="utf-8") as fh:
+                json.dump(raw, fh, ensure_ascii=False)
+            try:
+                mod.load_spirits_index(index_path)
+                raise AssertionError(f"非法公开索引应报错：{raw}")
+            except ValueError as exc:
+                assert needle in str(exc)
+        with open(index_path, "w", encoding="utf-8") as fh:
+            json.dump({"rows": [[1001, "名", "灵初", "神暗", "", "神盾", 100, "d", "别名A|别名B"]]}, fh,
+                      ensure_ascii=False)
+        rows = mod.load_spirits_index(index_path)
+        assert rows and rows[0]["id"] == "1001" and rows[0]["aliases"] == ["别名A", "别名B"]
+
+        evo_path = os.path.join(td, "pet-evo-config.json")
+        try:
+            mod.load_evo_config(os.path.join(td, "missing-evo.json"))
+            raise AssertionError("缺失进化配置应报错")
+        except ValueError as exc:
+            assert "不存在" in str(exc)
+        with open(evo_path, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        try:
+            mod.load_evo_config(evo_path)
+            raise AssertionError("损坏进化配置应报错")
+        except ValueError as exc:
+            assert "读取失败" in str(exc) and evo_path in str(exc)
+        bad_entries = (
+            ({"entries": "bad"}, "entries 对象"),
+            ({"entries": {"1": "bad"}}, "必须是对象"),
+            ({"entries": {"1": {"name": "x", "requiredNames": "bad"}}}, "requiredNames"),
+            ({"entries": {"1": {"name": "x", "requiredRaces": "bad"}}}, "requiredRaces 必须是列表"),
+            ({"entries": {"1": {"name": "x", "requiredRaces": ["bad"]}}}, "requiredRaces 存在非法值"),
+            ({"entries": {"1": {"name": "x", "requiredRaces": [1], "raceId": "bad"}}}, "raceId 非法"),
+        )
+        for raw, needle in bad_entries:
+            with open(evo_path, "w", encoding="utf-8") as fh:
+                json.dump(raw, fh, ensure_ascii=False)
+            try:
+                mod.load_evo_config(evo_path)
+                raise AssertionError(f"非法进化配置应报错：{raw}")
+            except ValueError as exc:
+                assert needle in str(exc), (needle, str(exc))
+        with open(evo_path, "w", encoding="utf-8") as fh:
+            json.dump({"entries": {"1": {"raceId": 2, "name": "目标", "requiredRaces": [1],
+                                         "requiredNames": ["前置"]}}}, fh, ensure_ascii=False)
+        idx = mod.load_evo_config(evo_path)
+        assert idx["目标"]["raceId"] == 2 and idx["目标"]["requiredRaces"] == [1]
+    print("  ok  公开图鉴索引与官方进化配置损坏/结构非法带路径报错")
+
+
 def main():
     test_filters_and_ranks()
     test_outside_repo_and_cli()
@@ -612,6 +679,7 @@ def main():
     test_bridge_merge_and_next_action()
     test_bridge_index_strict_fields()
     test_reference_loaders_strict()
+    test_candidate_config_loaders_strict()
     print("全部通过 ✓")
 
 

@@ -51,6 +51,7 @@ def test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod
     assert set(policy.SUBSYSTEM_WEIGHTS) == set(policy.SUBSYSTEM_RESOURCE_KEYS)
     assert len(policy.SUBSYSTEM_WEIGHTS) == 12
     assert set(policy.KNOWN_CULTIVATION_OPS) == set(policy.ACTION_RESOURCE_KEYS) | {"source"}
+    assert set(policy.ALLOWED_ARG_FLAGS) == set(policy.KNOWN_CULTIVATION_OPS)
     assert pareto.RESOURCE_WEIGHTS == policy.RESOURCE_WEIGHTS
     assert pareto.SUBSYSTEM_WEIGHTS == policy.SUBSYSTEM_WEIGHTS
     assert pareto.ACTION_RESOURCE_KEYS == policy.ACTION_RESOURCE_KEYS
@@ -163,6 +164,18 @@ def test_strict_validation_rejects_inconsistencies(policy, pareto):
     policy.validate_action({"op": "equipment", "args": ["--slot", "0", "--equipment-action", "absorb",
                                                         "--equipment-materials", "1:2"],
                             "resourceWeight": 1.0, "priorityScore": 1})
+    for bad_flag_action in (
+        dict(good_levelup, args=["--type", "max", "--slot", "0"]),
+        {"op": "source", "args": ["--source-part", "star", "--slot", "0"],
+         "resourceWeight": 3.0, "priorityScore": 1},
+        {"op": "stargod", "args": ["--slot", "0", "--type", "max"],
+         "resourceWeight": 1.5, "priorityScore": 1},
+    ):
+        try:
+            policy.validate_action(bad_flag_action)
+            raise AssertionError(f"动作包含不属于该 op 的参数应报错：{bad_flag_action}")
+        except ValueError as exc:
+            assert "不允许的参数" in str(exc)
     bad = copy.deepcopy(rec)
     bad["details"]["subsystemGapWeighted"]["sourceStage"] = 9.0
     try:

@@ -98,6 +98,8 @@ def validate_policy() -> None:
     for op, resource in ACTION_RESOURCE_KEYS.items():
         if resource not in RESOURCE_WEIGHTS:
             raise ValueError(f"动作 {op} 引用了未登记资源键：{resource}")
+    if set(ALLOWED_ARG_FLAGS) != set(KNOWN_CULTIVATION_OPS):
+        raise ValueError("动作允许参数表与已登记培养动作不一致")
     if len(STARGOD_SLOT_UPGRADE_COST) != 8 or STARGOD_SLOT_UPGRADE_COST[0] != 0:
         raise ValueError("星神槽升级消耗表长度或首项不符合预期")
     if sorted(STARGOD_POWER_BY_QUALITY) != [1, 2, 3, 4, 5, 6]:
@@ -187,6 +189,20 @@ FLAG_VALUE_CHOICES = {
 }
 INT_VALUE_FLAGS = {"--slot", "--chain", "--equipment-define-id", "--equipment-level",
                    "--proficient-id", "--stargod-define-id", "--stargod-unlock-count"}
+ALLOWED_ARG_FLAGS = {
+    "levelup": ("--type",),
+    "talent": (),
+    "stargod": ("--slot", "--stargod-action", "--stargod-mode", "--stargod-define-id",
+                "--stargod-unlock-count"),
+    "starwheel": ("--chain", "--starwheel-action"),
+    "starwheel-breakthrough": ("--starwheel-action",),
+    "starwheel-twinkle": ("--starwheel-action", "--starwheel-twinkle-chains"),
+    "source": ("--source-part", "--source-mode"),
+    "badge": ("--slot", "--badge-action"),
+    "proficient": ("--proficient-action", "--proficient-mode", "--proficient-id"),
+    "equipment": ("--slot", "--equipment-action", "--equipment-define-id",
+                  "--equipment-level", "--equipment-materials"),
+}
 REQUIRED_ARG_FLAGS = {
     "levelup": ("--type",),
     "stargod": ("--slot",),
@@ -220,6 +236,11 @@ def _validate_action_args(action: dict) -> None:
         if flag in pairs:
             raise ValueError(f"动作 {op} 的 args 重复参数：{flag}")
         pairs[flag] = value
+    allowed = ALLOWED_ARG_FLAGS.get(op)
+    if allowed is not None:
+        unknown = [flag for flag in pairs if flag not in allowed]
+        if unknown:
+            raise ValueError(f"动作 {op} 包含不允许的参数：{unknown[0]}")
     for flag in REQUIRED_ARG_FLAGS.get(op, ()):
         if flag not in pairs:
             raise ValueError(f"动作 {op} 缺少必需参数：{flag}")

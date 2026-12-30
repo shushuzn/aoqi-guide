@@ -273,17 +273,27 @@ def levenshtein(a: str, b: str) -> int:
 
 
 def load_spirits_index(path: str) -> list[dict[str, Any]] | None:
-    """读取公开图鉴索引（与网页 matchPets 使用同一份数据）；不存在时返回 None。"""
+    """读取公开图鉴索引（与网页 matchPets 使用同一份数据）；不存在时返回 None，损坏报错。"""
     if not path or not os.path.exists(path):
         return None
-    data = read_json(path)
-    rows = data.get("rows") if isinstance(data, dict) else None
-    if not isinstance(rows, list):
-        return None
+    try:
+        data = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"公开图鉴索引读取失败：{path}：{exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
+        raise ValueError(f"公开图鉴索引必须是含 rows 列表的对象：{path}")
     out: list[dict[str, Any]] = []
-    for r in rows:
+    for index, r in enumerate(data["rows"]):
         if not isinstance(r, list) or len(r) < 7:
-            continue
+            raise ValueError(f"公开图鉴索引 rows 第 {index} 项格式非法：{path}")
+        if isinstance(r[0], bool) or not isinstance(r[0], (str, int)) or not str(r[0]).strip():
+            raise ValueError(f"公开图鉴索引 rows 第 {index} 项 id 非法：{path}")
+        if r[1] is not None and not isinstance(r[1], str):
+            raise ValueError(f"公开图鉴索引 rows 第 {index} 项 name 非法：{path}")
+        try:
+            power = float(r[6] or 0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"公开图鉴索引 rows 第 {index} 项 power 非法：{path}") from exc
         aliases_raw = r[8] if len(r) > 8 and r[8] is not None else ""
         out.append({
             "id": str(r[0]),
@@ -291,7 +301,7 @@ def load_spirits_index(path: str) -> list[dict[str, Any]] | None:
             "era": str(r[2] or ""),
             "attr": str(r[3] or ""),
             "role": str(r[5] or ""),
-            "power": float(r[6] or 0),
+            "power": power,
             "aliases": [x.strip() for x in str(aliases_raw).split("|") if x.strip()],
         })
     return out
@@ -491,32 +501,53 @@ def normalize_name(name: str) -> str:
 
 
 def load_evo_config(path: str) -> dict[str, dict[str, Any]]:
-    """按规范化名称索引官方进化配置的前置形态名称与 raceId。"""
+    """按规范化名称索引官方进化配置的前置形态名称与 raceId；文件损坏或结构非法直接报错。"""
     if not os.path.exists(path):
         raise ValueError(f"官方进化配置不存在：{path}")
-    data = read_json(path)
-    entries = data.get("entries") if isinstance(data, dict) else {}
+    try:
+        data = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"官方进化配置读取失败：{path}：{exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), dict):
+        raise ValueError(f"官方进化配置必须是含 entries 对象的 JSON：{path}")
+    entries = data["entries"]
     index: dict[str, dict[str, Any]] = {}
-    if not isinstance(entries, dict):
-        return index
-    for entry in entries.values():
+    for key, entry in entries.items():
         if not isinstance(entry, dict):
-            continue
-        name = normalize_name(entry.get("name") or "")
-        req_names = [str(x).strip() for x in (entry.get("requiredNames") or []) if str(x).strip()]
+            raise ValueError(f"官方进化配置 entries[{key!r}] 必须是对象：{path}")
+        raw_names = entry.get("requiredNames")
+        if raw_names is None:
+            raw_names = []
+        if not isinstance(raw_names, list) or any(not isinstance(x, str) for x in raw_names):
+            raise ValueError(f"官方进化配置 entries[{key!r}].requiredNames 必须是字符串列表：{path}")
+        req_names = [x.strip() for x in raw_names if x.strip()]
+        raw_races = entry.get("requiredRaces")
+        if raw_races is None:
+            raw_races = []
+        if not isinstance(raw_races, list):
+            raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 必须是列表：{path}")
         req_races: list[int] = []
-        for raw in entry.get("requiredRaces") or []:
+        for raw in raw_races:
+            if isinstance(raw, bool):
+                raise ValueError(f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{raw!r}")
             try:
                 req_races.append(int(raw))
-            except (TypeError, ValueError):
-                continue
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"官方进化配置 entries[{key!r}].requiredRaces 存在非法值：{raw!r}") from exc
+        raw_name = entry.get("name")
+        if raw_name is not None and not isinstance(raw_name, str):
+            raise ValueError(f"官方进化配置 entries[{key!r}].name 必须是字符串：{path}")
+        name = normalize_name(raw_name or "")
         if name and (req_names or req_races):
             race_raw = entry.get("raceId")
+            if race_raw is not None and (isinstance(race_raw, bool) or not isinstance(race_raw, (int, str))):
+                raise ValueError(f"官方进化配置 entries[{key!r}].raceId 非法：{race_raw!r}")
             try:
                 race_id = int(race_raw) if race_raw is not None else None
-            except (TypeError, ValueError):
-                race_id = None
-            index[name] = {"name": str(entry.get("name") or "").strip(),
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"官方进化配置 entries[{key!r}].raceId 非法：{race_raw!r}") from exc
+            index[name] = {"name": str(raw_name or "").strip(),
                            "raceId": race_id,
                            "requiredNames": req_names, "requiredRaces": req_races}
     return index
