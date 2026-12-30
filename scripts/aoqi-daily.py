@@ -164,15 +164,22 @@ def load_preclaim_module() -> Any:
     return mod
 
 
+_PET_ACQUIRE_MOD: Any = None
+
+
+def _load_pet_acquire_utils() -> Any:
+    global _PET_ACQUIRE_MOD
+    if _PET_ACQUIRE_MOD is None:
+        path = os.path.join(HERE, "aoqi-pet-acquire-utils.py")
+        spec = importlib.util.spec_from_file_location("aoqi_pet_acquire_utils_for_daily", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PET_ACQUIRE_MOD = mod
+    return _PET_ACQUIRE_MOD
+
+
 def load_pet_evo_config(path: str | None = None) -> dict:
-    path = path or PET_EVO_CONFIG_PATH
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return {}
-    entries = data.get("entries") if isinstance(data, dict) else None
-    return entries if isinstance(entries, dict) else {}
+    return _load_pet_acquire_utils().load_pet_evo_config(path or PET_EVO_CONFIG_PATH)
 
 
 def _owned_cache_freshness(scanned_at: Any, *, now: dt.datetime | None = None,

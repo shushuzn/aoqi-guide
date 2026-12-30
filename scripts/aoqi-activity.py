@@ -74,6 +74,17 @@ def _load_write_utils():
 
 WRITE_UTILS = _load_write_utils()
 
+
+def _load_pet_acquire_utils():
+    path = os.path.join(HERE, "aoqi-pet-acquire-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_pet_acquire_utils_for_activity", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+PET_ACQUIRE = _load_pet_acquire_utils()
+
 # 五日目标任务规则：来自官方 FiveDayGoalConfig（2026-12-25 版本）。
 # 只包含普通任务奖励（1-52，不含 46/47 的累计大奖）。
 FDG_TASKS = [
@@ -504,13 +515,7 @@ def qjfk_pet_pool_candidate(race_id: int) -> dict | None:
 def qjfk_pet_evo_entry(race_id: int) -> dict | None:
     """读取官方 pet-evo-config 中目标的进化配置；缺失或损坏时返回 None。"""
     try:
-        with open(QJFK_EVO_CONFIG, encoding="utf-8") as f:
-            data = json.load(f)
-        entries = data.get("entries") if isinstance(data, dict) else None
-        if not isinstance(entries, dict):
-            return None
-        entry = entries.get(str(int(race_id)))
-        return entry if isinstance(entry, dict) else None
+        return PET_ACQUIRE.evo_entry(int(race_id))
     except Exception:
         return None
 

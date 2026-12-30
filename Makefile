@@ -71,6 +71,7 @@ test:
 		tests/test_aoqi_pet_move.py \
 		tests/test_aoqi_reback_exchange_plan.py \
 		tests/test_aoqi_reback_exchange_apply.py \
+		tests/test_aoqi_pet_acquire_utils.py \
 		tests/test_aoqi_monthly_welfare.py \
 		tests/test_aoqi_league_shop.py \
 		tests/test_aoqi_stargod_exchange.py \

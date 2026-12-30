@@ -334,152 +334,37 @@ def option_owned(st: dict[str, Any], opt_idx: int) -> bool:
     return False
 
 
-PET_EVO_CONFIG_PATH = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
-_PET_EVO_CONFIG_CACHE: dict[str, Any] | None = None
-_REBACK_APPLY_MODULE: Any = None
+_PET_ACQUIRE_MOD: Any = None
+
+
+def _pet_acquire() -> Any:
+    global _PET_ACQUIRE_MOD
+    if _PET_ACQUIRE_MOD is None:
+        _PET_ACQUIRE_MOD = load_module("aoqi_pet_acquire_utils_for_monthly", "aoqi-pet-acquire-utils.py")
+    return _PET_ACQUIRE_MOD
 
 
 def shop_evo_entry(race_id: int) -> dict[str, Any] | None:
-    global _PET_EVO_CONFIG_CACHE
-    if _PET_EVO_CONFIG_CACHE is None:
-        try:
-            with open(PET_EVO_CONFIG_PATH, encoding="utf-8") as f:
-                data = json.load(f)
-            entries = data.get("entries") if isinstance(data, dict) else None
-            _PET_EVO_CONFIG_CACHE = {str(k): v for k, v in (entries or {}).items() if isinstance(v, dict)}
-        except (OSError, json.JSONDecodeError, AttributeError):
-            _PET_EVO_CONFIG_CACHE = {}
-    entry = _PET_EVO_CONFIG_CACHE.get(str(int(race_id)))
-    return entry if isinstance(entry, dict) else None
+    return _pet_acquire().evo_entry(race_id)
 
 
 def _find_shop_prereq(pets: list[dict[str, Any]], race_id: int) -> dict[str, Any] | None:
-    matches = [p for p in pets if int(p.get("raceId") or 0) == race_id]
-    if not matches:
-        return None
-    matches.sort(key=lambda p: (
-        0 if (p.get("bag") or "pack") == "pack" else 1,
-        -int(p.get("level") or 0), int(p.get("id") or 0),
-    ))
-    return matches[0]
+    return _pet_acquire().find_prereq(pets, race_id)
 
 
 def shop_pet_choice_meta(opt: dict[str, Any], pack: list[dict[str, Any]],
                          warehouse: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, str | None]:
     """校验 Choice 中 PetOpen/PetGain 选项并生成购买后的进化/入库计划。"""
-    kind = str(opt.get("kind") or "")
-    if kind not in ("PetOpen", "PetGain"):
-        return None, None
-    race = int(opt.get("raceId") or 0)
-    if race <= 0:
-        return None, f"任选精灵缺少有效 raceId：{opt.get('ident')}"
-    pets = ([dict(p, bag=p.get("bag") or "pack") for p in pack]
-            + [dict(p, bag=p.get("bag") or "vip") for p in warehouse])
-    if any(int(p.get("raceId") or 0) == race for p in pets):
-        return None, f"目标精灵已拥有（raceId={race}），禁止重复兑换"
-    if kind == "PetGain":
-        return {"kind": "PetGain", "raceId": race, "targetName": opt.get("label") or str(race)}, None
-    entry = shop_evo_entry(race)
-    if not entry:
-        return None, f"官方进化配置缺少 raceId={race}"
-    try:
-        evo_type = int(entry.get("evoType") or 0)
-        evi = int(entry.get("cmdEvoId") or 0)
-    except (TypeError, ValueError):
-        return None, f"官方进化配置字段无效：raceId={race}"
-    req = [int(x) for x in (entry.get("requiredRaces") or []) if int(x) > 0]
-    if evi <= 0:
-        return None, f"官方进化配置缺少 cmdEvoId：raceId={race}"
-    pred = None
-    direct_new = False
-    if evo_type == 1:
-        direct_new = True
-    elif evo_type == 3:
-        for rid in req:
-            pred = _find_shop_prereq(pets, rid)
-            if pred is not None:
-                break
-        if pred is None:
-            direct_new = True
-    elif evo_type == 2:
-        for rid in req:
-            pred = _find_shop_prereq(pets, rid)
-            if pred is not None:
-                break
-        if pred is None:
-            return None, f"未拥有进化前置：raceId={race} 需要 {req}"
-    else:
-        return None, f"不支持的官方 evoType={evo_type}：raceId={race}"
-    meta = {
-        "kind": "PetOpen", "raceId": race, "targetName": opt.get("label") or str(race),
-        "evoType": evo_type, "evi": evi, "prereqRaces": req, "directNew": direct_new,
-    }
-    if direct_new:
-        meta.update({
-            "pi": -1, "predId": 0, "predRaceId": 0, "predName": "", "predLevel": 0,
-            "predBag": "none", "needsMoveToBag": False,
-        })
-    else:
-        if pred is None:
-            return None, f"未拥有进化前置：raceId={race} 需要 {req}"
-        pred_bag = str(pred.get("bag") or "pack")
-        meta.update({
-            "pi": int(pred.get("id") or 0), "predId": int(pred.get("id") or 0),
-            "predRaceId": int(pred.get("raceId") or 0),
-            "predName": str(pred.get("name") or ""),
-            "predLevel": int(pred.get("level") or 0), "predBag": pred_bag,
-            "needsMoveToBag": pred_bag != "pack",
-        })
-        if meta["pi"] <= 0:
-            return None, f"进化前置实例 id 无效：raceId={race}"
-    return meta, None
-
-
-def _load_reback_exchange_apply() -> Any:
-    global _REBACK_APPLY_MODULE
-    if _REBACK_APPLY_MODULE is None:
-        path = os.path.join(HERE, "aoqi-reback-exchange-apply.py")
-        spec = importlib.util.spec_from_file_location("aoqi_reback_apply_for_shop", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _REBACK_APPLY_MODULE = mod
-    return _REBACK_APPLY_MODULE
+    return _pet_acquire().resolve_pet_acquisition(
+        opt.get("kind"), opt.get("raceId"), pack, warehouse,
+        label=str(opt.get("label") or opt.get("raceId") or ""),
+    )
 
 
 def shop_apply_pet_choice(row: dict[str, Any], client: Any, wait_ms: int,
-                           throttle_ms: int) -> dict[str, Any]:
+                          throttle_ms: int) -> dict[str, Any]:
     """PetOpen 购买成功后串接取回前置（如需）与 1022_1 进化/新获得。"""
-    pc = row.get("petChoice") or {}
-    res: dict[str, Any] = {
-        "ok": True, "move": None, "evolution": None, "errors": [],
-        "writeAttempted": 0, "writeOk": 0, "ambiguousWrite": 0,
-        "ambiguousConfirmedWrite": 0, "ambiguous": False,
-    }
-    if pc.get("kind") != "PetOpen":
-        return res
-    rb = _load_reback_exchange_apply()
-    if pc.get("needsMoveToBag"):
-        mv = client.eval(rb.build_move_js(int(pc["predId"]), wait_ms, throttle_ms))
-        res["move"] = mv
-        if not mv.get("ok"):
-            res["errors"].extend(mv.get("errors") or ["前置精灵取回背包失败"])
-            res["ok"] = False
-            return res
-    ev = client.eval(rb.build_evolve_js(
-        int(pc["pi"]), int(pc["predRaceId"]), int(pc["raceId"]), int(pc["evi"]),
-        wait_ms, throttle_ms, ch=0 if pc.get("directNew") else 1,
-    ))
-    res["evolution"] = ev
-    res["errors"].extend(ev.get("errors") or [])
-    res["writeAttempted"] = int(ev.get("writeAttempted") or 0)
-    res["writeOk"] = int(ev.get("writeOk") or 0)
-    res["ambiguousWrite"] = int(ev.get("ambiguousWrite") or 0)
-    res["ambiguousConfirmedWrite"] = int(ev.get("ambiguousConfirmedWrite") or 0)
-    res["ambiguous"] = bool(ev.get("ambiguous"))
-    res["ok"] = bool(ev.get("ok"))
-    if not res["ok"] and not res["errors"]:
-        res["errors"].append("PetOpen 进化/新获得未通过")
-    return res
+    return _pet_acquire().apply_pet_acquisition(row, client, wait_ms, throttle_ms)
 
 
 def shop_currency(raw: dict[str, Any]) -> int:
@@ -594,6 +479,7 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
     spent = 0
     planned_used: dict[int, int] = {}
     seen_choices: dict[str, int] = {}
+    used_pred_ids: dict[int, int] = {}
 
     for seq, pick in enumerate(picks, 1):
         idx = int(pick["item"])
@@ -738,6 +624,13 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
             else:
                 blocked = f"暂不支持的商品类型：{kind}"
 
+        if not blocked:
+            pred_id = int((row.get("petChoice") or {}).get("predId") or 0)
+            if pred_id > 0:
+                if pred_id in used_pred_ids:
+                    blocked = f"前置实例 id={pred_id} 已被第 {used_pred_ids[pred_id]} 项计划消耗，禁止重复使用"
+                else:
+                    used_pred_ids[pred_id] = seq
         if not blocked:
             choice = row.get("guardChoice")
             if not choice:

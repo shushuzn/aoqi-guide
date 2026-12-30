@@ -50,6 +50,17 @@ def _load_write_utils():
 
 
 WRITE_UTILS = _load_write_utils()
+
+
+def _load_pet_acquire_utils():
+    path = os.path.join(HERE, "aoqi-pet-acquire-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_pet_acquire_utils_for_reback", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+PET_ACQUIRE = _load_pet_acquire_utils()
 EXCHANGE_SHOP_ID = 11
 EXCHANGE_CMD = "1008_20260313_es_1"
 EXCHANGE_READ_CMD = "1008_20260313_es_2"
@@ -693,143 +704,6 @@ __WRITE_RESP_CLASSIFIER__
 })()
 """
 
-MOVE_JS_TEMPLATE = r"""
-(async () => {
-  const cfg = __CONFIG__;
-  const A = window.AQLib;
-  const out = {ok: false, moved: false, predInPack: false, errors: [], afterPack: []};
-  if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
-  const SC = A.ServiceContainer;
-  const pd = SC.getService('PetDataService');
-  const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
-  const evt = A.PetDataEvent && A.PetDataEvent.PACK_SEQUENCE_UPDATE;
-  if (PK_PET !== 0 || !pd) { out.errors.push('bad constants: PK_PET=' + PK_PET); return out; }
-  const slim = (p) => ({id: Number((p && (p.id || p._nPetId)) || 0), raceId: Number((p && (p.raceId) || 0)),
-    name: String((p && (p.name || p._sName)) || ''), level: Number((p && (p.level) || 0))});
-  const listPack = () => (pd.getMyPets(PK_PET, false) || []).map(slim).filter((p) => p.id && p.raceId);
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let pack = listPack();
-  if (pack.some((p) => p.id === Number(cfg.predPetId))) {
-    out.predInPack = true; out.ok = true; out.afterPack = pack; return out;
-  }
-  const res = await new Promise((resolve) => {
-    let done = false;
-    const onEvt = () => { if (done) return; done = true; try { pd.removeEventListener(evt, onEvt); } catch (e) {} clearTimeout(t); resolve({ok: true}); };
-    const t = setTimeout(() => { if (done) return; done = true; try { pd.removeEventListener(evt, onEvt); } catch (e) {} resolve({ok: false, error: 'PACK_SEQUENCE_UPDATE timeout'}); }, cfg.waitMs);
-    try {
-      if (!evt) throw new Error('missing PACK_SEQUENCE_UPDATE event');
-      pd.addEventListener(evt, onEvt);
-      pd.sendPet2Package(Number(cfg.predPetId), PK_PET);
-    } catch (e) {
-      if (done) return; done = true;
-      try { pd.removeEventListener(evt, onEvt); } catch (e2) {}
-      clearTimeout(t); resolve({ok: false, error: (e && e.message) || String(e)});
-    }
-  });
-  out.moved = true;
-  if (!res.ok) out.errors.push('前置取回背包失败：' + (res.error || 'unknown'));
-  if (cfg.throttleMs > 0) await sleep(cfg.throttleMs);
-  pack = listPack();
-  out.predInPack = pack.some((p) => p.id === Number(cfg.predPetId));
-  out.afterPack = pack;
-  if (!out.predInPack) out.errors.push('取回后背包仍未找到前置精灵');
-  out.ok = out.errors.length === 0;
-  return out;
-})()
-"""
-
-EVOLVE_JS_TEMPLATE = r"""
-(async () => {
-  const cfg = __CONFIG__;
-  const A = window.AQLib;
-  const out = {ok: false, sent: false, resp: null, beforePets: [], afterPets: [], targetFound: false, predConsumed: false, errors: [], warnings: [], writeAttempted: 0, writeOk: 0, ambiguousWrite: 0, ambiguous: false, respError: null, ambiguousConfirmedWrite: 0, verifiedByReadback: false};
-  if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
-  const SC = A.ServiceContainer;
-  const pd = SC.getService('PetDataService');
-  const ws = SC.getService('PetWarehouseService');
-  const PK_PET = A.PetDataType && Number(A.PetDataType.PK_PET);
-  if (PK_PET !== 0 || !pd) { out.errors.push('bad constants: PK_PET=' + PK_PET); return out; }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const slim = (p, bag) => ({id: Number((p && (p.id || p._nPetId)) || 0), raceId: Number((p && (p.raceId) || 0)),
-    name: String((p && (p.name || p._sName)) || ''), level: Number((p && (p.level) || 0)), bag: bag});
-  function freshCi() {
-    if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
-    return A.ActUtil.getNewChangeSetId();
-  }
-__WRITE_RESP_CLASSIFIER__
-  function respOk(r) {
-    return classifyWriteResp(r).ok;
-  }
-  function respErr(r) {
-    return classifyWriteResp(r).error || 'unknown';
-  }
-  function xt(cmd, payload) {
-    return new Promise((resolve) => {
-      const sock = A.SocketClient.instance;
-      let done = false;
-      const cleanup = () => { try { sock.removeEventListener(cmd, on); } catch (e) {} clearTimeout(t); };
-      const on = (e) => { if (done) return; done = true; cleanup(); resolve((e && e.params) ? e.params : (e || {})); };
-      const t = setTimeout(() => { if (done) return; done = true; cleanup(); resolve({__timeout: true}); }, cfg.waitMs);
-      try { sock.addEventListener(cmd, on); sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, payload); }
-      catch (e) { if (done) return; done = true; cleanup(); resolve({__error: (e && e.message) || String(e)}); }
-    });
-  }
-  async function listAll() {
-    const res = [];
-    for (const p of (pd.getMyPets(PK_PET, false) || [])) { const r = slim(p, 'pack'); if (r.id && r.raceId) res.push(r); }
-    const wh = await new Promise((resolve) => {
-      let done = false;
-      const finish = (v) => { if (done) return; done = true; clearTimeout(t); resolve(v); };
-      const t = setTimeout(() => finish({__error: 'viewAllPetInWarehouse timeout'}), cfg.waitMs);
-      try { ws.viewAllPetInWarehouse((list) => finish({list: list || []})); }
-      catch (e) { finish({__error: (e && e.message) || String(e)}); }
-    });
-    if (wh.__error) out.errors.push('warehouse: ' + wh.__error);
-    for (const p of (wh.list || [])) { const r = slim(p, 'vip'); if (r.id && r.raceId) res.push(r); }
-    return res;
-  }
-  out.beforePets = await listAll();
-  let ci;
-  try { ci = freshCi(); } catch (e) { out.errors.push((e && e.message) || String(e)); return out; }
-  const payload = {ci: ci, pi: Number(cfg.pi), ri: Number(cfg.ri), evi: Number(cfg.evi), ch: Number(cfg.ch)};
-  const resp = await xt(cfg.evoCmd, payload);
-  out.sent = true;
-  out.resp = resp;
-  out.writeAttempted = Number(out.writeAttempted || 0) + 1;
-  const writeStatus = classifyWriteResp(resp);
-  if (writeStatus.ok) {
-    out.writeOk = Number(out.writeOk || 0) + 1;
-  } else if (writeStatus.ambiguous) {
-    out.ambiguousWrite = Number(out.ambiguousWrite || 0) + 1;
-    out.ambiguous = true;
-    out.respError = writeStatus.error;
-  } else {
-    out.errors.push('进化请求失败：' + writeStatus.error);
-  }
-  if (cfg.throttleMs > 0) await sleep(cfg.throttleMs);
-  out.afterPets = await listAll();
-  out.targetFound = out.afterPets.some((p) => p.raceId === Number(cfg.ri));
-  if (Number(cfg.pi) > 0) {
-    out.predConsumed = !out.afterPets.some((p) => p.id === Number(cfg.pi) && p.raceId === Number(cfg.predRace));
-  } else {
-    out.predConsumed = true;
-  }
-  if (!out.targetFound) out.errors.push('回读背包/仓库未找到目标精灵 raceId=' + cfg.ri);
-  if (Number(cfg.pi) > 0 && !out.predConsumed) out.errors.push('回读背包/仓库仍存在未进化的前置实例 id=' + cfg.pi + ' raceId=' + cfg.predRace);
-  if (out.ambiguous && out.errors.length > 0) {
-    out.errors.push('写请求回包不确定且回读未确认：' + (out.respError || 'unknown'));
-  }
-  out.ok = out.errors.length === 0;
-  if (out.ambiguous && out.ok) {
-    out.ambiguousConfirmedWrite = Number(out.ambiguousConfirmedWrite || 0) + 1;
-    out.verifiedByReadback = true;
-    out.warnings.push('写请求回包不确定（' + (out.respError || 'unknown') + '），但目标精灵与前置实例回读一致，已按回读确认成功');
-  }
-  return out;
-})()
-"""
-
-
 def load_module(name: str, filename: str):
     path = os.path.join(HERE, filename)
     spec = importlib.util.spec_from_file_location(name, path)
@@ -929,12 +803,7 @@ def parse_items(value: str) -> list[int]:
 
 
 def find_prereq(pets: list[dict[str, Any]], race_id: int) -> dict[str, Any] | None:
-    matches = [p for p in pets if int(p.get("raceId") or 0) == race_id]
-    if not matches:
-        return None
-    # 优先背包中的实例；同 bag 取等级最高
-    matches.sort(key=lambda p: (0 if p.get("bag") == "pack" else 1, -int(p.get("level") or 0), int(p.get("id") or 0)))
-    return matches[0]
+    return PET_ACQUIRE.find_prereq(pets, race_id)
 
 
 def guard_check(task_path: str) -> None:
@@ -988,19 +857,14 @@ def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> s
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
-def build_move_js(pred_id: int, wait_ms: int, throttle_ms: int) -> str:
-    cfg = {"waitMs": max(1000, int(wait_ms)), "throttleMs": max(0, int(throttle_ms)),
-           "predPetId": int(pred_id)}
-    return MOVE_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+def build_move_js(pred_id: int, wait_ms: int, throttle_ms: int,
+                  pred_race: int | None = None) -> str:
+    return PET_ACQUIRE.build_move_js(pred_id, wait_ms, throttle_ms, pred_race=pred_race)
 
 
 def build_evolve_js(pi: int, pred_race: int, ri: int, evi: int, wait_ms: int, throttle_ms: int,
                     ch: int = 1) -> str:
-    cfg = {"waitMs": max(1000, int(wait_ms)), "throttleMs": max(0, int(throttle_ms)),
-           "pi": int(pi), "predRace": int(pred_race), "ri": int(ri), "evi": int(evi),
-           "ch": int(ch), "evoCmd": EVO_CMD}
-    js = WRITE_UTILS.inject_write_resp_classifier(EVOLVE_JS_TEMPLATE)
-    return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+    return PET_ACQUIRE.build_evolve_js(pi, pred_race, ri, evi, wait_ms, throttle_ms, ch=ch)
 
 
 def eligible_astrolabe_chains(pet: dict[str, Any]) -> list[int]:
@@ -1270,56 +1134,43 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
         if not blocked and target_etype == "PetOpen":
             target_race = int(target_meta.get("raceId") or 0)
             evo = evo_config.get(str(target_race)) or {}
-            evo_type = int(evo.get("evoType") or target_meta.get("evoType") or 0)
-            direct_new_capable = bool(target_meta.get("directNew")) or evo_type in (1, 3)
-            row["evoType"] = evo_type
-            if evo_type == 1:
-                row["exchangeTypeLabel"] = "仅新获得"
-            elif evo_type == 2:
-                row["exchangeTypeLabel"] = "仅放入进化"
-            elif evo_type == 3:
-                row["exchangeTypeLabel"] = "新获得或进化"
+            pack_pets = [p for p in pets if (p.get("bag") or "pack") == "pack"]
+            wh_pets = [p for p in pets if (p.get("bag") or "pack") != "pack"]
+            pet_meta, pet_err = PET_ACQUIRE.resolve_pet_acquisition(
+                "PetOpen", target_race, pack_pets, wh_pets,
+                label=str(target_meta.get("name") or ""),
+                evo=evo if isinstance(evo, dict) else None,
+                config_path=DEFAULT_EVO_CONFIG,
+                evo_type_fallback=int(target_meta.get("evoType") or 0),
+                direct_new_fallback=bool(target_meta.get("directNew")),
+            )
             row["ri"] = target_race
             row["targetName"] = target_meta.get("name") or ""
-            evi = int(evo.get("cmdEvoId") or 0)
-            req = [int(x) for x in (evo.get("requiredRaces") or [])]
-            pre_race = int(target_meta.get("prereqRaceId") or (req[0] if req else 0) or 0)
-            pred = None
-            if evo_type == 1:
-                direct_new = True
-            elif evo_type == 3:
-                # 官方 evoType=3 允许新获得或进化：有已拥有前置时优先放入前置继承，避免误新增。
-                pred = find_prereq(pets, pre_race) if pre_race > 0 else None
-                direct_new = (pred is None) if direct_new_capable else False
+            if pet_err:
+                blocked = pet_err
             else:
-                direct_new = direct_new_capable and evo_type == 0
-            row["directNew"] = direct_new
-            if evi <= 0:
-                blocked = f"官方进化配置缺少 cmdEvoId：raceId={target_race}"
-            elif direct_new:
-                row.update({"pi": -1, "predLevel": 0, "predBag": "none",
-                            "needsMoveToBag": False, "evi": evi})
-            else:
-                if pre_race <= 0:
-                    blocked = "缺少进化前置 raceId 元数据"
-                elif req and pre_race not in req:
-                    blocked = f"官方进化配置前置不匹配：需要 {req}，当前 {pre_race}"
+                evo_type = int(pet_meta.get("evoType") or 0)
+                row["evoType"] = evo_type
+                row["exchangeTypeLabel"] = {
+                    1: "仅新获得", 2: "仅放入进化", 3: "新获得或进化",
+                }.get(evo_type, "")
+                row["directNew"] = bool(pet_meta.get("directNew"))
+                row["evi"] = int(pet_meta.get("evi") or 0)
+                if row["directNew"]:
+                    row.update({"pi": -1, "predLevel": 0, "predBag": "none",
+                                "needsMoveToBag": False})
                 else:
-                    if pred is None:
-                        pred = find_prereq(pets, pre_race)
-                    if not pred:
-                        blocked = f"未拥有进化前置：{target_meta.get('prereqName') or pre_race}（raceId={pre_race}）"
-                    else:
-                        row.update({
-                            "pi": int(pred["id"]), "predLevel": int(pred.get("level") or 0),
-                            "predBag": pred.get("bag") or "pack",
-                            "needsMoveToBag": pred.get("bag") != "pack",
-                            "ri": target_race, "evi": evi, "predRaceId": pre_race,
-                        })
-                        if pred.get("bag") != "pack" and capacity > 0 and pack_count >= capacity:
-                            blocked = f"背包已满（{pack_count}/{capacity}），无法把前置形态取回背包"
-                        elif pred.get("bag") != "pack":
-                            pack_count += 1
+                    row.update({
+                        "pi": int(pet_meta.get("pi") or 0),
+                        "predLevel": int(pet_meta.get("predLevel") or 0),
+                        "predBag": pet_meta.get("predBag") or "pack",
+                        "needsMoveToBag": bool(pet_meta.get("needsMoveToBag")),
+                        "predRaceId": int(pet_meta.get("predRaceId") or 0),
+                    })
+                    if row["needsMoveToBag"] and capacity > 0 and pack_count >= capacity:
+                        blocked = f"背包已满（{pack_count}/{capacity}），无法把前置形态取回背包"
+                    elif row["needsMoveToBag"]:
+                        pack_count += 1
         elif not blocked and target_etype == "PetGain":
             row.update({"ri": int(target_meta.get("raceId") or 0),
                         "targetName": target_meta.get("name") or ""})
@@ -1406,10 +1257,12 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                     raise _ItemStop()
                 if row.get("action") == "exchange_then_evolve":
                     direct_new = bool(row.get("directNew"))
+                    pred_race = int(row.get("predRaceId") or row.get("prereqRaceId") or 0)
                     done_surface = f"确定：{row.get('name')}{target_suffix}{'新获得' if direct_new else '进化'}"
                     if row.get("needsMoveToBag"):
                         guard_step(args.task, done_surface)
-                        mv = client.eval(build_move_js(int(row["pi"]), args.wait_ms, args.throttle_ms))
+                        mv = client.eval(build_move_js(int(row["pi"]), args.wait_ms,
+                                                       args.throttle_ms, pred_race=pred_race))
                         item_out["move"] = mv
                         item_out["errors"].extend(x for x in (mv.get("errors") or []))
                         if not mv.get("ok"):
@@ -1418,7 +1271,6 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                             raise _ItemStop()
                     else:
                         guard_step(args.task, done_surface)
-                    pred_race = int(row.get("predRaceId") or row.get("prereqRaceId") or 0)
                     ev = client.eval(build_evolve_js(int(row["pi"]), pred_race,
                                                      int(row["ri"]), int(row["evi"]),
                                                      args.wait_ms, args.throttle_ms,
