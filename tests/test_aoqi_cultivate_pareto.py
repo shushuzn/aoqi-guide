@@ -593,7 +593,39 @@ def test_challenge_goal_weighting():
             json.dump({"schema": "aoqi-challenge-bridge/1",
                        "lineupPets": [{"petId": 2, "name": "目标"}]}, fh)
         assert mod.extract_goal_pet_ids(goal_path) == [2]
-        assert mod.extract_goal_pet_ids(None, "1, 2,bad") == [1, 2]
+        assert mod.extract_goal_pet_ids(None, "1, 2") == [1, 2]
+        try:
+            mod.extract_goal_pet_ids(None, "1, 2,bad")
+            raise AssertionError("目标 petId 字符串含非法值应报错")
+        except ValueError as exc:
+            assert "非法 petId" in str(exc) and "bad" in str(exc)
+        for raw, needle in (
+            ({"schema": "aoqi-challenge-bridge/1", "lineupPets": "bad"}, "lineupPets 必须是对象列表"),
+            ({"schema": "aoqi-challenge-bridge/1", "lineupPets": ["bad"]}, "第 0 项必须是对象"),
+            ({"schema": "aoqi-challenge-bridge/1", "lineupPets": [{"name": "缺 id"}]}, "缺少 petId"),
+            ({"schema": "aoqi-challenge-bridge/1", "target": []}, "target 必须是对象"),
+            ({"schema": "aoqi-challenge-bridge/1", "petIds": [0]}, "必须为正整数"),
+        ):
+            with open(goal_path, "w", encoding="utf-8") as fh:
+                json.dump(raw, fh, ensure_ascii=False)
+            try:
+                mod.extract_goal_pet_ids(goal_path)
+                raise AssertionError(f"畸形桥接目标文件应报错：{raw}")
+            except ValueError as exc:
+                assert needle in str(exc), (needle, str(exc))
+        with open(goal_path, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        try:
+            mod.extract_goal_pet_ids(goal_path)
+            raise AssertionError("损坏目标文件应带路径报错")
+        except ValueError as exc:
+            assert "目标文件读取失败" in str(exc) and goal_path in str(exc)
+    for bad_state, needle in (({"pets": "bad"}, "pets"), ({"pets": ["bad"]}, "第 0 项"), ([], "JSON 对象")):
+        try:
+            mod.analyze(bad_state)
+            raise AssertionError(f"畸形培养状态应报错：{bad_state}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
     print("  ok  挑战目标加权：仅目标模式标记 challengeGoal/challengeRelevance 并优先目标推荐")
 
 

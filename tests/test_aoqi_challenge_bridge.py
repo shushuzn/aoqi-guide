@@ -286,6 +286,48 @@ def test_stage_meta_and_sid_index_strict():
     print("  ok  桥接：关卡元数据加载失败中止，精灵索引损坏带路径报错并输出读取状态")
 
 
+
+
+def test_lineup_panel_and_goal_strict():
+    mod = load_mod("bridge_lineup_panel_strict_test", "aoqi-challenge-bridge.py")
+    assert mod.extract_lineup_sids({"results": [{"state": [[0, "1001"]]}]}) == ([[0, "1001"]], 0)
+    for raw, needle in (
+        ("bad", "JSON 对象"),
+        ({"results": "bad"}, "results 必须是列表"),
+        ({"results": ["bad"]}, "results 第 0 项必须是对象"),
+        ({"results": [{"state": "bad"}]}, "state 必须是列表"),
+        ({"results": [{"state": [["bad", "1001"]]}]}, "cell 必须是整数"),
+        ({"results": [{"state": [[0, " "]]}]}, "sid 不能为空"),
+    ):
+        try:
+            mod.extract_lineup_sids(raw)
+            raise AssertionError(f"畸形求解结果应报错：{raw}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+    for raw, needle in (("bad", "lineup_sids 必须是列表"), ([["bad", "1"]], "cell 必须是整数"),
+                        ([[0, ""]], "sid 不能为空")):
+        try:
+            mod.extract_lineup_sids(None, raw)
+            raise AssertionError(f"畸形显式阵型应报错：{raw}")
+        except ValueError as exc:
+            assert needle in str(exc), (needle, str(exc))
+    with tempfile.TemporaryDirectory() as td:
+        panel_path = os.path.join(td, "panel.json")
+        with open(panel_path, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        fresh = mod.panel_freshness(panel_path, 30, now=dt.datetime.now(dt.timezone.utc))
+        assert fresh["status"] == "invalid" and fresh["stale"] is True and "合法 JSON" in fresh["reason"]
+        with open(panel_path, "w", encoding="utf-8") as fh:
+            json.dump([], fh)
+        non_obj = mod.panel_freshness(panel_path, 30, now=dt.datetime.now(dt.timezone.utc))
+        assert non_obj["status"] == "invalid" and "JSON 对象" in non_obj["reason"]
+        with open(panel_path, "w", encoding="utf-8") as fh:
+            json.dump({"teams": []}, fh)
+        ok = mod.panel_freshness(panel_path, 30, now=dt.datetime.now(dt.timezone.utc))
+        assert ok["status"] == "ok" and ok["stale"] is False
+    print("  ok  桥接：求解阵型条目、显式 lineup_sids 与面板文件内容严格校验")
+
+
 def main():
     test_confirmed_plan_and_action_preview()
     test_failure_plan_with_battle_report()
@@ -293,6 +335,7 @@ def main():
     test_bottleneck_sort_uses_weighted_subsystem_gap_first()
     test_candidate_and_cli_roundtrip()
     test_stage_meta_and_sid_index_strict()
+    test_lineup_panel_and_goal_strict()
     print("全部通过 ✓")
 
 

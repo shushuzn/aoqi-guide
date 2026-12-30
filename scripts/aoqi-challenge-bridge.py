@@ -207,29 +207,47 @@ def build_sid_pet_map(state: dict, index_path: str | None = None) -> dict[str, d
 
 
 def extract_lineup_sids(solve_doc: dict | None, lineup_sids: list | None = None) -> tuple[list[list], int | None]:
-    """从求解结果第一条候选或显式列表提取 [[cell, sid], ...]。"""
-    if lineup_sids:
-        out = []
-        for item in lineup_sids:
-            if isinstance(item, (list, tuple)) and len(item) >= 2:
-                out.append([_int(item[0]), str(item[1])])
+    """从求解结果第一条候选或显式列表提取 [[cell, sid], ...]；非法条目直接报错。"""
+    def parse_item(item, label: str) -> list:
+        if not isinstance(item, (list, tuple)) or len(item) < 2:
+            raise ValueError(f"{label} 必须是 [cell, sid] 形式")
+        cell, sid = item[0], item[1]
+        if isinstance(cell, bool) or not isinstance(cell, int):
+            raise ValueError(f"{label} 的 cell 必须是整数：{cell!r}")
+        if isinstance(sid, bool) or not isinstance(sid, (str, int)):
+            raise ValueError(f"{label} 的 sid 非法：{sid!r}")
+        sid_text = str(sid).strip()
+        if not sid_text:
+            raise ValueError(f"{label} 的 sid 不能为空")
+        return [cell, sid_text]
+
+    if lineup_sids is not None:
+        if not isinstance(lineup_sids, list):
+            raise ValueError("lineup_sids 必须是列表")
+        out = [parse_item(item, f"lineup_sids 第 {idx} 项") for idx, item in enumerate(lineup_sids)]
         if out:
             return sorted(out, key=lambda x: (x[0], x[1])), None
+    if solve_doc is None:
+        return [], None
     if not isinstance(solve_doc, dict):
-        return [], None
+        raise ValueError("求解结果必须是 JSON 对象")
     results = solve_doc.get("results")
-    if not isinstance(results, list):
+    if results is None:
         return [], None
+    if not isinstance(results, list):
+        raise ValueError("求解结果 results 必须是列表")
     for idx, result in enumerate(results):
         if not isinstance(result, dict):
-            continue
+            raise ValueError(f"求解结果 results 第 {idx} 项必须是对象")
         state = result.get("state")
-        if not isinstance(state, list) or not state:
+        if state is None:
             continue
-        out = []
-        for item in state:
-            if isinstance(item, (list, tuple)) and len(item) >= 2:
-                out.append([_int(item[0]), str(item[1])])
+        if not isinstance(state, list):
+            raise ValueError(f"求解结果 results 第 {idx} 项 state 必须是列表")
+        if not state:
+            continue
+        out = [parse_item(item, f"求解结果 results 第 {idx} 项 state 第 {j} 项")
+               for j, item in enumerate(state)]
         if out:
             return sorted(out, key=lambda x: (x[0], x[1])), idx
     return [], None
@@ -268,6 +286,20 @@ def panel_freshness(panel_file: str | None, max_age_minutes: float = 30,
     current = now or dt.datetime.now(dt.timezone.utc)
     if current.tzinfo is None:
         current = current.replace(tzinfo=dt.timezone.utc)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            panel = json.load(fh)
+    except (OSError, ValueError) as exc:
+        current_age = max(0.0, (current - dt.datetime.fromtimestamp(
+            os.path.getmtime(path), tz=dt.timezone.utc)).total_seconds() / 60.0)
+        return {"path": path, "provided": True, "status": "invalid", "stale": True,
+                "ageMinutes": round(current_age, 2),
+                "reason": f"面板文件不是合法 JSON：{exc}"}
+    if not isinstance(panel, dict):
+        current_age = max(0.0, (current - dt.datetime.fromtimestamp(
+            os.path.getmtime(path), tz=dt.timezone.utc)).total_seconds() / 60.0)
+        return {"path": path, "provided": True, "status": "invalid", "stale": True,
+                "ageMinutes": round(current_age, 2), "reason": "面板文件必须是 JSON 对象"}
     mtime = dt.datetime.fromtimestamp(os.path.getmtime(path), tz=dt.timezone.utc)
     age = max(0.0, (current - mtime).total_seconds() / 60.0)
     stale = age > float(max_age_minutes)

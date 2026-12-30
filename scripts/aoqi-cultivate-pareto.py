@@ -1041,30 +1041,54 @@ def state_freshness(state: dict, max_age_minutes: float = 30,
 
 def extract_goal_pet_ids(goal_file: str | None = None,
                          goal_pet_ids_arg: str | list | None = None) -> list[int]:
-    """从桥接输出 JSON 或逗号列表提取目标精灵实例 petId。"""
+    """从桥接输出 JSON 或逗号列表提取目标精灵实例 petId；非法值直接报错。"""
     ids: list[int] = []
 
-    def add(raw) -> None:
+    def parse_pet_id(raw, label: str) -> int:
+        if isinstance(raw, bool):
+            raise ValueError(f"{label} 含非法 petId：{raw!r}")
+        if isinstance(raw, int):
+            value = raw
+        elif isinstance(raw, str):
+            text = raw.strip()
+            if not re.fullmatch(r"[+-]?\d+", text):
+                raise ValueError(f"{label} 含非法 petId：{raw!r}")
+            value = int(text)
+        else:
+            raise ValueError(f"{label} 含非法 petId：{raw!r}")
+        if value <= 0:
+            raise ValueError(f"{label} 的 petId 必须为正整数：{raw!r}")
+        return value
+
+    def add_labeled(raw, label: str) -> None:
+        if raw is None:
+            return
         if isinstance(raw, (list, tuple, set)):
-            for item in raw:
-                add(item)
+            for index, item in enumerate(raw):
+                add_labeled(item, f"{label} 第 {index} 项")
             return
         if isinstance(raw, str):
-            for part in raw.split(","):
-                n = _int(part.strip())
-                if n > 0 and n not in ids:
-                    ids.append(n)
+            for index, part in enumerate(raw.split(",")):
+                text = part.strip()
+                if not text:
+                    continue
+                value = parse_pet_id(text, f"{label} 第 {index} 段")
+                if value not in ids:
+                    ids.append(value)
             return
-        n = _int(raw)
-        if n > 0 and n not in ids:
-            ids.append(n)
+        value = parse_pet_id(raw, label)
+        if value not in ids:
+            ids.append(value)
 
-    add(goal_pet_ids_arg)
+    add_labeled(goal_pet_ids_arg, "goal_pet_ids")
     if goal_file:
-        with open(os.path.abspath(goal_file), "r", encoding="utf-8") as fh:
-            data = json.load(fh)
+        try:
+            with open(os.path.abspath(goal_file), "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"目标文件读取失败：{goal_file}：{exc}") from exc
         if isinstance(data, list):
-            add(data)
+            add_labeled(data, "目标文件列表")
         elif isinstance(data, dict):
             schema = data.get("schema")
             bridge_buckets = ("lineupPets", "bottlenecks", "goalPets", "recommendedActions", "target")
@@ -1074,15 +1098,26 @@ def extract_goal_pet_ids(goal_file: str | None = None,
             elif any(key in data for key in bridge_buckets):
                 raise ValueError("目标文件缺少 aoqi-challenge-bridge/1 schema")
             for key in ("petIds", "goalPetIds"):
-                add(data.get(key))
+                if key in data:
+                    add_labeled(data.get(key), f"目标文件 {key}")
             for bucket in ("lineupPets", "bottlenecks", "goalPets"):
+                if bucket not in data:
+                    continue
                 items = data.get(bucket)
-                if isinstance(items, list):
-                    for item in items:
-                        if isinstance(item, dict):
-                            add(item.get("petId"))
-            if isinstance(data.get("target"), dict):
-                add(data["target"].get("petId"))
+                if not isinstance(items, list):
+                    raise ValueError(f"目标文件 {bucket} 必须是对象列表")
+                for index, item in enumerate(items):
+                    if not isinstance(item, dict):
+                        raise ValueError(f"目标文件 {bucket} 第 {index} 项必须是对象")
+                    if "petId" not in item:
+                        raise ValueError(f"目标文件 {bucket} 第 {index} 项缺少 petId")
+                    add_labeled(item.get("petId"), f"目标文件 {bucket} 第 {index} 项 petId")
+            if "target" in data:
+                target = data.get("target")
+                if not isinstance(target, dict):
+                    raise ValueError("目标文件 target 必须是对象")
+                if target.get("petId") is not None:
+                    add_labeled(target.get("petId"), "目标文件 target.petId")
         else:
             raise ValueError("目标文件必须是桥接结果对象、petIds 对象或列表")
     return ids
@@ -1091,7 +1126,12 @@ def extract_goal_pet_ids(goal_file: str | None = None,
 def analyze(state: dict, era_priority: str = "latest", graph: dict | None = None,
             instance_policy: str = "best",
             goal_pet_ids: list[int] | None = None) -> dict:
-    pets = state.get("pets") or []
+    if not isinstance(state, dict):
+        raise ValueError("培养状态必须是 JSON 对象")
+    raw_pets = state.get("pets")
+    if raw_pets is None:
+        raw_pets = []
+    pets = WRITE_UTILS.require_object_list(raw_pets, label="pets", source="培养状态")
     catalog = state.get("stargodCatalog")
     balances = state.get("balances")
     records = [analyze_pet(p, catalog=catalog, balances=balances) for p in pets]
