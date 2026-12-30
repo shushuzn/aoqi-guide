@@ -35,7 +35,16 @@ def _load_write_utils():
     return mod
 
 
+def _load_policy():
+    path = os.path.join(HERE, "aoqi-cultivation-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_cultivation_policy_for_scan", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 WRITE_UTILS = _load_write_utils()
+POLICY = _load_policy()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json")
 DEFAULT_ERAS = "灵初,神运"
@@ -416,7 +425,7 @@ SCAN_JS_TEMPLATE = r"""
       }
     } catch (e) { cat.errors.push('types:' + ((e && e.message) || e)); }
     for (const it of cat.items) {
-      if (it.quality < 5 || it.changeable || it.limited) continue;
+      if (it.quality < __STARGOD_MIN_QUALITY__ || it.changeable || it.limited) continue;
       try {
         const qty = n(starGodSvc.getMyItemQuantityById(it.id));
         if (qty > 0) cat.inventory[String(it.id)] = qty;
@@ -635,7 +644,8 @@ def build_scan_js(eras: list[str], throttle_ms: int, pet_ids: list[int] | None =
     only = sorted({int(x) for x in (pet_ids or []) if int(x) > 0})
     return SCAN_JS_TEMPLATE.replace("__ERAS__", json.dumps(eras, ensure_ascii=False)).replace(
         "__THROTTLE_MS__", str(max(0, int(throttle_ms)))).replace(
-        "__PET_IDS__", json.dumps(only))
+        "__PET_IDS__", json.dumps(only)).replace(
+        "__STARGOD_MIN_QUALITY__", str(int(POLICY.STARGOD_MIN_USABLE_QUALITY)))
 
 
 def merge_scan_state(prev: dict | None, new: dict) -> dict:

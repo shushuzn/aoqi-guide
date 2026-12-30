@@ -66,6 +66,10 @@ def test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod
     assert pareto.STARGOD_MIN_USABLE_QUALITY == cultivate.STARGOD_MIN_USABLE_QUALITY == policy.STARGOD_MIN_USABLE_QUALITY == 5
     assert auto._stargod_slot_usable({"quality": 5}) is True
     assert auto._stargod_slot_usable({"quality": 4}) is False
+    scan = load_mod("scan_contract_test", "aoqi-cultivation-scan.py")
+    scan_js = scan.build_scan_js(["灵初"], 0)
+    assert "__STARGOD_MIN_QUALITY__" not in scan_js
+    assert f"it.quality < {policy.STARGOD_MIN_USABLE_QUALITY} " in scan_js
     assert cultivate.TALENT_GOLD_COST_LIST is cultivate.POLICY.TALENT_GOLD_COST_LIST
     assert cultivate.STARGOD_SLOT_UPGRADE_COST is cultivate.POLICY.STARGOD_SLOT_UPGRADE_COST
     assert stargod_pareto.POWER_BY_QUALITY is stargod_pareto.POLICY.STARGOD_POWER_BY_QUALITY
