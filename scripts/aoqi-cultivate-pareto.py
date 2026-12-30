@@ -82,13 +82,6 @@ BREAKDOWN_GAP_FIELDS = (
     ("legendaryStonePower", "maxLegendaryStonePower"),
 )
 
-# 与 aoqi-cultivate.py 同源的星神槽升级消耗（微灵星元，按当前等级升到下一级）。
-STARGOD_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
-STARGOD_MIN_USABLE_QUALITY = 5
-# 与 aoqi-cultivate.py 同源的金币天赋单次消耗档位。
-TALENT_GOLD_COST_LIST = (1000, 2500, 5000, 10000, 15000, 20000)
-
-
 def _int(v) -> int:
     try:
         return int(v or 0)

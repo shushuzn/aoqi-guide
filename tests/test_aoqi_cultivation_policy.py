@@ -60,6 +60,12 @@ def test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod
     assert policy.talent_gold_cost(0) == 1000 and policy.talent_gold_cost(5) == 20000
     assert policy.talent_gold_cost(6) == policy.talent_gold_cost(12) == 1000
     assert cultivate.TALENT_GOLD_COST_LIST == pareto.TALENT_GOLD_COST_LIST == policy.TALENT_GOLD_COST_LIST
+    assert pareto.TALENT_GOLD_COST_LIST is pareto.POLICY.TALENT_GOLD_COST_LIST
+    assert pareto.STARGOD_UPGRADE_COST is pareto.POLICY.STARGOD_SLOT_UPGRADE_COST
+    assert pareto.STARGOD_POWER_BY_QUALITY is pareto.POLICY.STARGOD_POWER_BY_QUALITY
+    assert cultivate.TALENT_GOLD_COST_LIST is cultivate.POLICY.TALENT_GOLD_COST_LIST
+    assert cultivate.STARGOD_SLOT_UPGRADE_COST is cultivate.POLICY.STARGOD_SLOT_UPGRADE_COST
+    assert stargod_pareto.POWER_BY_QUALITY is stargod_pareto.POLICY.STARGOD_POWER_BY_QUALITY
     assert cultivate.talent_gold_cost(6) == pareto._talent_gold_cost(6) == auto._talent_gold_cost(6) == 1000
     assert cultivate.STARGOD_SLOT_UPGRADE_COST == pareto.STARGOD_UPGRADE_COST == policy.STARGOD_SLOT_UPGRADE_COST
     assert stargod_pareto.POWER_BY_QUALITY == pareto.STARGOD_POWER_BY_QUALITY == policy.STARGOD_POWER_BY_QUALITY
@@ -151,6 +157,15 @@ def test_cross_script_weighted_contract(policy, pareto, bridge, candidates, auto
             raise AssertionError("候选脚本应拒绝权重与动作不匹配的桥接动作")
         except ValueError as exc:
             assert "不符合培养策略" in str(exc)
+        bad_schema = copy.deepcopy(plan)
+        bad_schema["schema"] = "aoqi-challenge-bridge/2"
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(bad_schema, fh, ensure_ascii=False)
+        try:
+            candidates.load_bridge_index(path)
+            raise AssertionError("候选脚本应拒绝未知桥接 schema")
+        except ValueError as exc:
+            assert "schema" in str(exc)
     rec = result["allRecords"][0]
     assert auto._block_scores(rec)["source"] == max(
         policy.action_priority_score(a) for a in rec["priorityActions"] if a["op"] == "source")
