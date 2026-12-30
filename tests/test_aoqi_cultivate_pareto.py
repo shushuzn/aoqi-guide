@@ -61,9 +61,12 @@ def sample_state():
 def test_analyze_features_and_frontier(mod):
     result = mod.analyze(sample_state())
     recs = {r["petId"]: r for r in result["allRecords"]}
-    assert recs[1]["objectives"] == {"current_power": 5000, "power_gap": 20, "subsystem_gap": 0.6}
+    assert recs[1]["objectives"] == {"current_power": 5000, "power_gap": 20, "subsystem_gap": 0.7}
     assert recs[1]["details"]["subsystemGapRatios"]["astrolabeUnlit"] == 0.5
     assert recs[1]["details"]["subsystemGapWeighted"]["talent"] == 0.1
+    assert recs[1]["details"]["subsystemGapWeighted"]["astrolabeUnlit"] == 0.6
+    assert mod.RESOURCE_WEIGHTS["sourceStage"] > mod.RESOURCE_WEIGHTS["sourceStar"] > mod.RESOURCE_WEIGHTS["talent"]
+    assert recs[1]["details"]["resourceWeights"] == mod.RESOURCE_WEIGHTS
     assert recs[4]["objectives"]["power_gap"] == 90
     assert recs[4]["objectives"]["subsystem_gap"] == 0
     frontier_ids = [r["petId"] for r in result["frontier"]]
@@ -105,9 +108,10 @@ def test_source_star_gap_and_breakthrough_actions(mod):
     p2["astrolabe"]["breakthrough"] = False
     rec2 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p2]})["allRecords"][0]
     assert rec2["details"]["astrolabeBreakthroughGap"] == 1
-    assert rec2["objectives"]["subsystem_gap"] == 1
+    assert rec2["objectives"]["subsystem_gap"] == 1.2
     bt = [a for a in rec2["nextActions"] if a["op"] == "starwheel-breakthrough"]
     assert bt and "--starwheel-action breakthrough" in bt[0]["command"]
+    assert bt[0]["resourceWeight"] == 1.2
 
     p3 = pet(33, "[灵初]元魂", 4000, breakdown(), unlit=0)
     p3["yuanhun"]["slots"][0].update({
@@ -309,7 +313,12 @@ def test_priority_actions_cover_all_ops_and_multi_slot_targets(mod):
     assert {"talent", "stargod", "starwheel", "starwheel-breakthrough",
             "source", "badge", "proficient", "equipment"} <= ops
     assert all(isinstance(a.get("priorityScore"), (int, float)) for a in rec["nextActions"])
+    assert all(isinstance(a.get("resourceWeight"), (int, float)) for a in rec["nextActions"])
     assert all(a.get("feasible") is True for a in rec["nextActions"])
+    by_op = {a["op"]: a["resourceWeight"] for a in rec["nextActions"]}
+    assert by_op["talent"] == mod.RESOURCE_WEIGHTS["talent"]
+    assert by_op["equipment"] == mod.RESOURCE_WEIGHTS["equipment"]
+    assert by_op["proficient"] == mod.RESOURCE_WEIGHTS["proficient"]
     scores = [a["priorityScore"] for a in rec["priorityActions"]]
     assert scores == sorted(scores, reverse=True)
     # 两个空星神槽与两个空装备槽都给出配对目标，不再只在唯一候选时预览

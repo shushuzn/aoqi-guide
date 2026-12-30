@@ -6,7 +6,7 @@
 
 1. current_power：精灵当前战力；
 2. power_gap：powerBreakdown 中各子系统最大战力减当前战力之和；
-3. subsystem_gap：按槽位归一化并按 SUBSYSTEM_WEIGHTS 加权的可培养覆盖缺口（未点亮星迹 + 可突破未突破星轮 + 源兽神觉星级/阶数 + 元魂等级与专属 + 天赋）。
+3. subsystem_gap：按槽位归一化并按培养资源权重加权的可培养覆盖缺口（未点亮星迹 + 可突破未突破星轮 + 源兽神觉星级/阶数 + 元魂等级与专属 + 天赋）。
 
 先求帕累托前沿，再在前沿内按“主力战力优先”的字典序推荐；同时列出每只前沿精灵
 可由 `aoqi-cultivate.py` 只读预览的下一步动作命令，默认不执行写入。
@@ -46,18 +46,30 @@ ERA_RANK = {era: len(ERA_ORDER) - idx for idx, era in enumerate(ERA_ORDER)}
 OBJECTIVES = (
     ("current_power", "精灵当前战力"),
     ("power_gap", "powerBreakdown 中可量化子系统剩余战力空间之和"),
-    ("subsystem_gap", "归一化加权覆盖缺口：星迹/星轮/源兽/元魂/天赋各子系统缺口按 SUBSYSTEM_WEIGHTS 加权求和"),
+    ("subsystem_gap", "归一化加权覆盖缺口：星迹/星轮/源兽/元魂/天赋各子系统缺口按 RESOURCE_WEIGHTS 加权求和"),
 )
 
-# 培养子系统权重：源兽神觉（星级/阶数）高于常规子系统，天赋低于常规子系统。
-SUBSYSTEM_WEIGHTS = {
-    "astrolabeUnlit": 1.0,
-    "astrolabeBreakthrough": 1.0,
+# 培养资源权重：按资源稀缺度与不可逆性排序，源兽升阶最高，天赋与等级最低。
+RESOURCE_WEIGHTS = {
+    "sourceStage": 3.0,
     "sourceStar": 2.0,
-    "sourceStage": 2.0,
-    "yuanhunJob": 1.0,
-    "yuanhunExclusive": 1.0,
+    "stargod": 1.5,
+    "starwheel": 1.2,
+    "yuanhun": 1.0,
+    "equipment": 1.0,
+    "proficient": 0.8,
     "talent": 0.5,
+    "levelup": 0.3,
+}
+
+SUBSYSTEM_WEIGHTS = {
+    "astrolabeUnlit": RESOURCE_WEIGHTS["starwheel"],
+    "astrolabeBreakthrough": RESOURCE_WEIGHTS["starwheel"],
+    "sourceStar": RESOURCE_WEIGHTS["sourceStar"],
+    "sourceStage": RESOURCE_WEIGHTS["sourceStage"],
+    "yuanhunJob": RESOURCE_WEIGHTS["yuanhun"],
+    "yuanhunExclusive": RESOURCE_WEIGHTS["yuanhun"],
+    "talent": RESOURCE_WEIGHTS["talent"],
 }
 
 # 与 aoqi-stargod-pareto.py 同源的 stargodconfig.json 星神等级战力表。
@@ -314,6 +326,21 @@ def _priority_score(gain, cost, cost_unit: str | None) -> float:
     return round(g / 1000.0, 4)
 
 
+def _action_resource_weight(action: dict) -> float:
+    """返回动作对应的培养资源权重。"""
+    op = str(action.get("op") or "")
+    if op in ("starwheel", "starwheel-breakthrough", "starwheel-twinkle"):
+        key = "starwheel"
+    elif op == "badge":
+        key = "yuanhun"
+    elif op == "source":
+        args = action.get("args") or []
+        key = "sourceStage" if "--source-part" in args and "stage" in args else "sourceStar"
+    else:
+        key = op
+    return float(RESOURCE_WEIGHTS.get(key, 1.0))
+
+
 def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = None) -> dict:
     power = _int(pet.get("power"))
     pb = pet.get("powerBreakdown") or {}
@@ -412,9 +439,6 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
                 "op": "talent", "args": [], "reason": f"天赋战力缺口 {gaps['giftPower']}",
                 "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op talent",
                 "expectedPowerGain": gaps["giftPower"], "estimatedCost": talent_cost, "costUnit": "金币",
-                "priorityScore": round(
-                    _priority_score(gaps["giftPower"], talent_cost, "金币")
-                    * SUBSYSTEM_WEIGHTS["talent"], 4),
             })
     if gaps["stargodPower"] > 0:
         star_item = _balance_value(balances, "", item_id=90)
@@ -495,14 +519,14 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             "op": "source", "args": ["--source-part", "star", "--source-mode", "max"],
             "reason": f"源兽神觉剩余 {source_star_gap} 星",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op source --source-part star --source-mode max",
-            "priorityScore": round(source_star_ratio * SUBSYSTEM_WEIGHTS["sourceStar"] * 100, 4),
+            "priorityScore": round(source_star_ratio * 100, 4),
         })
     if source_stage_gap > 0:
         actions.append({
             "op": "source", "args": ["--source-part", "stage", "--source-mode", "max"],
             "reason": f"源兽神觉剩余 {source_stage_gap} 阶",
             "command": f"python3 scripts/aoqi-cultivate.py --pet {pid} --op source --source-part stage --source-mode max",
-            "priorityScore": round(source_stage_ratio * SUBSYSTEM_WEIGHTS["sourceStage"] * 100, 4),
+            "priorityScore": round(source_stage_ratio * 100, 4),
         })
     for idx, slot in enumerate((pet.get("yuanhun") or {}).get("slots") or []):
         slot_max = _int(slot.get("jobMaxLevel"))
@@ -600,6 +624,9 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             action["efficiency"] = None
         if "priorityScore" not in action:
             action["priorityScore"] = _priority_score(gain, cost, action.get("costUnit"))
+        weight = _action_resource_weight(action)
+        action["resourceWeight"] = weight
+        action["priorityScore"] = round(float(action["priorityScore"]) * weight, 4)
         action.setdefault("feasible", True)
     priority_actions = sorted(actions, key=lambda a: -float(a.get("priorityScore") or 0.0))
 
@@ -632,6 +659,7 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             "subsystemGapRatios": subsystem_ratios,
             "subsystemGapWeighted": subsystem_weighted,
             "subsystemWeights": dict(SUBSYSTEM_WEIGHTS),
+            "resourceWeights": dict(RESOURCE_WEIGHTS),
             "equipmentEmptySlots": equipment_empty_slots,
             "equipmentCandidates": equipment_candidates,
             "equipmentEquipTarget": equipment_equip_target,

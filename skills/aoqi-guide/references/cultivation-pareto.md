@@ -14,8 +14,8 @@
   python3 scripts/aoqi-cultivate-pareto.py --state ../aoqi-cultivation-state.json \
       --out ../aoqi-cultivate-pareto.json
   ```
-- 目标向量最大化当前战力、`powerBreakdown` 可达子系统剩余战力缺口总和、归一化加权子系统覆盖缺口（未点亮星迹、可突破未突破星轮、源兽神觉星级/阶数、元魂等级与未觉醒专属、天赋；权重见 `SUBSYSTEM_WEIGHTS`：源兽星级/阶数 2.0、天赋 0.5、其余 1.0）；`power_gap` 星神项按已解锁且品质 >= 5 的槽位品质/等级战力表计算，锁定槽位与紫色及以下槽位不计入，天赋已极品/完美匹配时缺口置零，空装备系统不计缺口；原始缺口保留在
-  `details.powerGapsRaw`，未加权比例与加权结果分别写入 `details.subsystemGapRatios` 与 `details.subsystemGapWeighted`。先求帕累托前沿，再按当前战力优先 tie-break。
+- 目标向量最大化当前战力、`powerBreakdown` 可达子系统剩余战力缺口总和、归一化加权子系统覆盖缺口（未点亮星迹、可突破未突破星轮、源兽神觉星级/阶数、元魂等级与未觉醒专属、天赋；培养资源权重 `RESOURCE_WEIGHTS`：源兽升阶 3.0、源兽升星 2.0、星神 1.5、星轮 1.2、元魂 1.0、装备 1.0、专精 0.8、天赋 0.5、等级 0.3，子系统映射见 `SUBSYSTEM_WEIGHTS`）；`power_gap` 星神项按已解锁且品质 >= 5 的槽位品质/等级战力表计算，锁定槽位与紫色及以下槽位不计入，天赋已极品/完美匹配时缺口置零，空装备系统不计缺口；原始缺口保留在
+  `details.powerGapsRaw`，未加权比例、加权结果与完整权重分别写入 `details.subsystemGapRatios`、`details.subsystemGapWeighted`、`details.resourceWeights`。先求帕累托前沿，再按当前战力优先 tie-break。
 - 按精灵名 `[时代]` 前缀识别时代，输出各时代统计 `eraSummary`（`eligibleCount / excludedCount / excludedByReason`）与同名跨时代选择 `crossEraSameBase`。默认 `--era-priority latest` 按官方进化链过滤：读取
   `docs/data/pet-evo-config.json` 的 `requiredRaces` 并结合 `spirits-h5.json` 的 `evoPath` 建关系，已拥有进化后代则排除前位（`evolutionPredecessor`）；没有灵初版本的精灵保留最高已有时代形态，不同并行分支都保留；同 `raceId`
   重复实例默认 `--instance-policy best` 只留养成度最高的一只（`duplicateInstance`），`--instance-policy all` 全保留；缺少官方进化关系标 `lineageUnknown` 并保留候选、在 `lineageWarnings` 提示；输出 `lineages` 汇总保留形态、
@@ -28,7 +28,7 @@
   `details.preflightBlocked`。
 - 星神空槽按星神目录、库存、职业排除、专用背包与同类型已装备规则筛候选写入 `details.stargodCandidates`（不含万变槽，只保留金色及以上品质，按品质/库存/defineId 排序），多空普通槽与多适配金色及以上星神按品质/库存/defineId 贪心配对写入 `details.stargodEquipTargets` 并生成逐槽 equip 预览（单目标兼容
   `stargodEquipTarget`）。源兽候选过滤 `equipmentType` 非 0 或零库存，多空装备槽与多兼容源兽按最高星级贪心配对写入 `details.equipmentEquipTargets` 并生成逐槽 equip 预览（单目标兼容 `equipmentEquipTarget`）；星神空槽按 `defineId=0` 且非万变、槽位已开启（`level>0`，兼容旧状态 `state=1`）识别并生成装备配对。`nextActions`
-  覆盖等级/天赋/多星神槽/星轮点亮与突破与闪耀/源兽升星升阶/元魂升级觉醒/专精/装备空槽与已装备槽，均带 `priorityScore`（源兽升星/升阶按对应权重放大，天赋按对应权重缩小）；输出只读预览命令，不自动加 `--apply`。
+  覆盖等级/天赋/多星神槽/星轮点亮与突破与闪耀/源兽升星升阶/元魂升级觉醒/专精/装备空槽与已装备槽，均带 `priorityScore` 与 `resourceWeight`，动作分数按 `RESOURCE_WEIGHTS` 对应权重缩放；输出只读预览命令，不自动加 `--apply`。
 - 用户明确要求“自动培养直到材料耗尽或培养完毕”后，才运行 `scripts/aoqi-cultivate-pareto-auto.py --apply`，按前沿顺序逐项调用既有培养接口，涵盖等级、星神槽、星轮点亮/闪耀/突破、源兽升星升阶、元魂升级/觉醒、专精选择/升级、装备升星/突破。星轮突破按快照/动作尝试：快照
   `canBreakthrough=true` 且未突破时，无未点亮星迹（或快照缺 `slotCount/lightedCount`）仍尝试，已有未点亮星迹时预检跳过；元魂槽按 `slotLength` 遍历并跳过满级/无专属槽；源兽先尝试一次 `max` 升满，材料不足回退 `step`；星轮闪耀达到 `maxTwinkleCounts`
   时跳过实时读取。
