@@ -836,12 +836,15 @@ def load_bridge_index(path: str | None) -> dict[str, dict[str, Any]]:
         for key in ("bridges", "results", "plans"):
             if isinstance(data.get(key), list):
                 recognized = True
-                entries.extend(x for x in data[key] if isinstance(x, dict))
+                if any(not isinstance(x, dict) for x in data[key]):
+                    raise ValueError(f"桥接文件 {key} 列表存在非对象条目：{path}")
+                entries.extend(data[key])
         if not entries and isinstance(data.get("byStage"), dict):
             recognized = True
             for stage_id, item in data["byStage"].items():
-                if isinstance(item, dict):
-                    entries.append({**item, "stageId": item.get("stageId") or stage_id})
+                if not isinstance(item, dict):
+                    raise ValueError(f"桥接文件 byStage[{stage_id!r}] 存在非对象条目：{path}")
+                entries.append({**item, "stageId": item.get("stageId") or stage_id})
         if not recognized:
             raise ValueError(f"无法识别的桥接文件容器结构（缺少 bridges/results/plans/byStage）：{path}")
     else:

@@ -332,11 +332,7 @@ def load_api_module():
     return mod
 
 
-def parse_eras(value: str) -> list[str]:
-    eras = [x.strip() for x in str(value or "").replace("，", ",").split(",") if x.strip()]
-    if not eras:
-        raise SystemExit("--eras 不能为空")
-    return eras
+parse_eras = WRITE_UTILS.parse_eras
 
 
 def build_organize_js(eras: list[str], apply: bool, throttle_ms: int, wait_ms: int) -> str:

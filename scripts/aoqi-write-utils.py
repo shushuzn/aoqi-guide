@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""账号写操作公共工具：原子写文件/JSON、写回包分类、写后刷新状态与退出码助手。"""
+"""账号脚本公共工具：原子写文件/JSON、写回包分类、写后刷新状态、退出码与 CLI 参数解析助手。"""
 from __future__ import annotations
 
 import json
@@ -25,6 +25,14 @@ WRITE_RESP_CLASSIFIER_JS = r"""  function classifyWriteResp(r, requireR, allowRZ
     if (Number(rawR) === 1) return {ok: true, definiteFail: false, ambiguous: false, kind: 'ok', error: ''};
     return {ok: false, definiteFail: true, ambiguous: false, kind: 'r', error: 'server r=' + String(rawR)};
   }"""
+
+
+def parse_eras(value: str) -> list[str]:
+    """解析逗号分隔的精灵时代列表，空值直接以 SystemExit 报错。"""
+    eras = [x.strip() for x in str(value or "").replace("，", ",").split(",") if x.strip()]
+    if not eras:
+        raise SystemExit("--eras 不能为空")
+    return eras
 
 
 def atomic_write_text(path: str, content: str, mode: int | None = None) -> None:

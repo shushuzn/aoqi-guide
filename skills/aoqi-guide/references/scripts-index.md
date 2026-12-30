@@ -98,7 +98,7 @@
 | `scripts/aoqi-stargod-pareto.py` | 账号工具 | 基于实际星神槽位、推荐缺口与库存计算红色星神帕累托前沿 | `tests/test_aoqi_stargod_pareto.py` |
 | `scripts/aoqi-stargod-scan.py` | 账号工具 | 只读采集灵初/神运两时代星神槽位、推荐与库存到仓库外 | `tests/test_aoqi_stargod_scan.py` |
 | `scripts/aoqi-pet-acquire-utils.py` | 公共获取工具 | `PetOpen`/`PetGain` 获取路线解析（官方 `evoType`/`cmdEvoId`/`requiredRaces`，目标已拥有阻断，`evoType=3` 有前置固定继承、无前置直接新获得）、`1022_1` 负载不变量校验、前置取回与进化 JS 模板（写前实时复核目标未拥有/前置实例与位置、写后按新增实例差异回读）、购买/领取后执行与写统计合并；供月福利、联盟商店、回归兑换等复用 | `tests/test_aoqi_pet_acquire_utils.py` |
-| `scripts/aoqi-write-utils.py` | 公共写工具 | 账号写操作公共模块：原子文本/JSON 写入、写响应分类口径、刷新与严格退出码助手、不确定写两态统计/告警、仓库外路径校验 | `tests/test_aoqi_write_utils.py` |
+| `scripts/aoqi-write-utils.py` | 公共写工具 | 账号脚本公共模块：原子文本/JSON 写入、写响应分类口径、刷新与严格退出码助手、不确定写两态统计/告警、仓库外路径校验、`parse_eras` 时代列表解析 | `tests/test_aoqi_write_utils.py` |
 | `scripts/archive_avatars.py` | 离线归档/导出 | 图鉴头像指纹抓取/构建脚本，支持离线缓存重建与原子 JSON 写入 | `tests/test_archive_scripts.py` |
 | `scripts/archive_spirits.py` | 离线归档/导出 | 图鉴列表/分桶索引存档抓取/构建脚本，支持离线缓存重建与原子 JSON 写入 | `tests/test_archive_scripts.py` |
 | `scripts/check_data.py` | 校验门禁 | 校验 JSON、站点引用、图鉴数据、技能契约与全 Markdown 过程套话 | `make data-check` |

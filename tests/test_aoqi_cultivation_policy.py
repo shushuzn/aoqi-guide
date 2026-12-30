@@ -70,6 +70,10 @@ def test_policy_single_source_and_order(policy, pareto, auto, cultivate, stargod
     scan_js = scan.build_scan_js(["灵初"], 0)
     assert "__STARGOD_MIN_QUALITY__" not in scan_js
     assert f"it.quality < {policy.STARGOD_MIN_USABLE_QUALITY} " in scan_js
+    for name in ("aoqi-cultivation-scan.py", "aoqi-pet-organize.py", "aoqi-source-scan.py", "aoqi-stargod-scan.py"):
+        mod = load_mod("parse_eras_test_" + name.replace("-", "_").replace(".", "_"), name)
+        assert mod.parse_eras is mod.WRITE_UTILS.parse_eras
+        assert mod.parse_eras("灵初， 神运") == ["灵初", "神运"]
     assert cultivate.TALENT_GOLD_COST_LIST is cultivate.POLICY.TALENT_GOLD_COST_LIST
     assert cultivate.STARGOD_SLOT_UPGRADE_COST is cultivate.POLICY.STARGOD_SLOT_UPGRADE_COST
     assert stargod_pareto.POWER_BY_QUALITY is stargod_pareto.POLICY.STARGOD_POWER_BY_QUALITY
@@ -129,6 +133,27 @@ def test_strict_validation_rejects_inconsistencies(policy, pareto):
         raise AssertionError("talent 不应接受非空参数")
     except ValueError:
         pass
+    for bad_action in (
+        {"op": "stargod", "args": ["--slot", "0", "--stargod-action", "equip"],
+         "resourceWeight": 1.5, "priorityScore": 1},
+        {"op": "stargod", "args": ["--slot", "0", "--stargod-action", "unlock-space"],
+         "resourceWeight": 1.5, "priorityScore": 1},
+        {"op": "equipment", "args": ["--slot", "0", "--equipment-action", "equip", "--equipment-define-id", "9"],
+         "resourceWeight": 1.0, "priorityScore": 1},
+        {"op": "equipment", "args": ["--slot", "0", "--equipment-action", "absorb"],
+         "resourceWeight": 1.0, "priorityScore": 1},
+    ):
+        try:
+            policy.validate_action(bad_action)
+            raise AssertionError(f"缺少条件必需参数应报错：{bad_action}")
+        except ValueError:
+            pass
+    policy.validate_action({"op": "stargod", "args": ["--slot", "0", "--stargod-action", "equip",
+                                                      "--stargod-define-id", "9"],
+                            "resourceWeight": 1.5, "priorityScore": 1})
+    policy.validate_action({"op": "equipment", "args": ["--slot", "0", "--equipment-action", "absorb",
+                                                        "--equipment-materials", "1:2"],
+                            "resourceWeight": 1.0, "priorityScore": 1})
     bad = copy.deepcopy(rec)
     bad["details"]["subsystemGapWeighted"]["sourceStage"] = 9.0
     try:
@@ -226,6 +251,14 @@ def test_cross_script_weighted_contract(policy, pareto, bridge, candidates, auto
             raise AssertionError("候选脚本应拒绝无法识别的桥接容器结构")
         except ValueError as exc:
             assert "容器结构" in str(exc)
+        for bad_container in ({"bridges": ["bad"]}, {"byStage": {"s-contract": "bad"}}):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(bad_container, fh, ensure_ascii=False)
+            try:
+                candidates.load_bridge_index(path)
+                raise AssertionError("候选脚本应拒绝容器内非对象条目")
+            except ValueError as exc:
+                assert "非对象" in str(exc)
     rec = result["allRecords"][0]
     assert auto._block_scores(rec)["source"] == max(
         policy.action_priority_score(a) for a in rec["priorityActions"] if a["op"] == "source")

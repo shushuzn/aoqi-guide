@@ -185,7 +185,8 @@ FLAG_VALUE_CHOICES = {
     "--stargod-mode": {"step", "max"},
     "--starwheel-action": {"light", "twinkle", "breakthrough"},
 }
-INT_VALUE_FLAGS = {"--slot", "--chain", "--equipment-define-id", "--equipment-level", "--proficient-id"}
+INT_VALUE_FLAGS = {"--slot", "--chain", "--equipment-define-id", "--equipment-level",
+                   "--proficient-id", "--stargod-define-id", "--stargod-unlock-count"}
 REQUIRED_ARG_FLAGS = {
     "levelup": ("--type",),
     "stargod": ("--slot",),
@@ -235,10 +236,20 @@ def _validate_action_args(action: dict) -> None:
                 raise ValueError(f"动作 {op} 参数 {flag} 必须为整数：{value!r}") from exc
             if parsed < 0:
                 raise ValueError(f"动作 {op} 参数 {flag} 不能为负数：{value!r}")
-    if op == "equipment" and pairs.get("--equipment-action") == "equip":
-        for flag in ("--equipment-define-id", "--equipment-level"):
-            if flag not in pairs:
-                raise ValueError(f"动作 equipment equip 缺少必需参数：{flag}")
+    if op == "equipment":
+        equipment_action = pairs.get("--equipment-action")
+        if equipment_action == "equip":
+            for flag in ("--equipment-define-id", "--equipment-level"):
+                if flag not in pairs:
+                    raise ValueError(f"动作 equipment equip 缺少必需参数：{flag}")
+        elif equipment_action == "absorb" and "--equipment-materials" not in pairs:
+            raise ValueError("动作 equipment absorb 缺少必需参数：--equipment-materials")
+    if op == "stargod":
+        stargod_action = pairs.get("--stargod-action")
+        if stargod_action == "equip" and "--stargod-define-id" not in pairs:
+            raise ValueError("动作 stargod equip 缺少必需参数：--stargod-define-id")
+        if stargod_action == "unlock-space" and "--stargod-unlock-count" not in pairs:
+            raise ValueError("动作 stargod unlock-space 缺少必需参数：--stargod-unlock-count")
 
 
 def validate_action(action: dict) -> None:
