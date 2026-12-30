@@ -53,6 +53,7 @@ DEFAULT_ERAS = "灵初,神运"
 SCAN_JS_TEMPLATE = r"""
 (async () => {
   const A = window.AQLib;
+__PET_DATA_HELPERS__
   const SC = A.ServiceContainer;
   const pd = SC.getService('PetDataService');
   const ws = SC.getService('PetWarehouseService');
@@ -80,6 +81,9 @@ SCAN_JS_TEMPLATE = r"""
     stargodCatalog: { items: [], typeRestrictions: {}, inventory: {}, errors: [] },
     balances: { gold: null, diamond: null, goldBean: null, items: {}, sourceItems: {}, errors: [] }
   };
+  const petDataHydration = await ensurePetDataHydrated(pd);
+  out.petData = petDataHydration;
+  if (!petDataHydration.ok) out.errs.push('petdata:' + petDataHydration.error);
   const seen = {};
   const exclCache = {};
   const badgeJobCache = new Map();
@@ -518,6 +522,7 @@ SCAN_JS_TEMPLATE = r"""
       if (!rid || !pid || !inEra(name) || !allowedPid(pid)) return false;
       const key = bag + ':' + pid;
       if (seen[key]) return false;
+      resetPetBuildCache(pet);
       const safeRead = (label, fn) => {
         try { return fn(); }
         catch (e) {
@@ -534,7 +539,7 @@ SCAN_JS_TEMPLATE = r"""
         starGodUniquePack: safeRead('starGodUniquePack', () =>
           Array.from(pet.starGodUniquePack || []).map(n).filter((x) => x > 0)),
         level: safeRead('level', () => n(field(pet, ['level'], 0) || field(pet, ['_nLevel'], 0))),
-        power: safeRead('power', () => n(field(pet, ['battlePower'], 0) || field(pet, ['_nBattlePower'], 0))),
+        power: safeRead('power', () => n(pet.battlePower || pet._nBattlePower || 0)),
         bag: bag, place: safeRead('place', () => n(pet.place)), isRentPet: safeRead('isRentPet', () => !!pet.isRentPet),
         panel: safeRead('panel', () => readPanel(pet)), talent: safeRead('talent', () => readTalent(pet)),
         stargod: safeRead('stargod', () => readStargod(pet)),
@@ -662,7 +667,8 @@ parse_eras = WRITE_UTILS.parse_eras
 
 def build_scan_js(eras: list[str], throttle_ms: int, pet_ids: list[int] | None = None) -> str:
     only = sorted({int(x) for x in (pet_ids or []) if int(x) > 0})
-    return SCAN_JS_TEMPLATE.replace("__ERAS__", json.dumps(eras, ensure_ascii=False)).replace(
+    return SCAN_JS_TEMPLATE.replace("__PET_DATA_HELPERS__", WRITE_UTILS.PET_DATA_HYDRATION_JS).replace(
+        "__ERAS__", json.dumps(eras, ensure_ascii=False)).replace(
         "__THROTTLE_MS__", str(max(0, int(throttle_ms)))).replace(
         "__PET_IDS__", json.dumps(only)).replace(
         "__STARGOD_MIN_QUALITY__", str(int(POLICY.STARGOD_MIN_USABLE_QUALITY)))

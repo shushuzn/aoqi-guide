@@ -47,6 +47,9 @@ def test_eras_and_js():
     assert "starGodUniquePack" in js and "jobs: safeRead" in js
     assert "level: safeRead" in js and "power: safeRead" in js
     assert "pack:item " in js and "warehouse:list " in js and "warehouse:item " in js
+    assert "ensurePetDataHydrated(pd)" in js and "resetPetBuildCache(pet)" in js
+    assert "A.PetDataItem" in js and "ItemCtor.create" in js and "config/petdata.json.aqz" in js
+    assert "petdata:" in js and "power: safeRead('power', () => n(pet.battlePower" in js
     assert "out.errs.push('pet:' + bag" in js
     assert "if (pet && add(pet, 'vip')) out.warehouseFetched++;" in js
     assert "readBalances" in js and "getMoneyByMoneytpye(33)" in js

@@ -41,6 +41,7 @@ DEFAULT_ERAS = "灵初,神运"
 SCAN_JS_TEMPLATE = r"""
 (async () => {
   const A = window.AQLib;
+__PET_DATA_HELPERS__
   const SC = A.ServiceContainer;
   const pd = SC.getService('PetDataService');
   const ws = SC.getService('PetWarehouseService');
@@ -60,6 +61,9 @@ SCAN_JS_TEMPLATE = r"""
     warehouseFetched: 0,
     warehouseFailed: 0
   };
+  const petDataHydration = await ensurePetDataHydrated(pd);
+  out.petData = petDataHydration;
+  if (!petDataHydration.ok) out.errs.push('petdata:' + petDataHydration.error);
   const seen = {};
   const inEra = (name) => {
     const n = String(name || '');
@@ -68,6 +72,7 @@ SCAN_JS_TEMPLATE = r"""
   function slim(p, bag) {
     try {
       if (!p) return false;
+      resetPetBuildCache(p);
       const rid = Number(p.raceId || p._nRaceId || 0);
       const pid = Number(p.id || p._nPetId || 0);
       const name = String(p.name || p._sName || '');
@@ -226,7 +231,8 @@ parse_eras = WRITE_UTILS.parse_eras
 
 
 def build_scan_js(eras: list[str], throttle_ms: int) -> str:
-    return SCAN_JS_TEMPLATE.replace("__ERAS__", json.dumps(eras, ensure_ascii=False)).replace(
+    return SCAN_JS_TEMPLATE.replace("__PET_DATA_HELPERS__", WRITE_UTILS.PET_DATA_HYDRATION_JS).replace(
+        "__ERAS__", json.dumps(eras, ensure_ascii=False)).replace(
         "__THROTTLE_MS__", str(max(0, int(throttle_ms)))
     )
 

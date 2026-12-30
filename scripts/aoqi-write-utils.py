@@ -27,6 +27,48 @@ WRITE_RESP_CLASSIFIER_JS = r"""  function classifyWriteResp(r, requireR, allowRZ
     return {ok: false, definiteFail: true, ambiguous: false, kind: 'r', error: 'server r=' + String(rawR)};
   }"""
 
+PET_DATA_HYDRATION_JS = r"""  const ensurePetDataHydrated = async (pd) => {
+    const countKeys = (obj) => {
+      try { return obj && typeof obj === 'object' ? Object.keys(obj).length : 0; }
+      catch (e) { return 0; }
+    };
+    const initial = countKeys(pd && pd._petData);
+    if (initial > 0) return {ok: true, loaded: initial, source: 'existing'};
+    try {
+      const A = window.AQLib;
+      const ItemCtor = A && A.PetDataItem;
+      if (!ItemCtor || typeof ItemCtor.create !== 'function') throw new Error('PetDataItem missing');
+      if (typeof JSZip !== 'function') throw new Error('JSZip missing');
+      const res = await fetch('config/petdata.json.aqz', {cache: 'force-cache'});
+      if (!res || !res.ok) throw new Error('petdata http ' + (res ? res.status : 'fail'));
+      const zip = await JSZip.loadAsync(await res.arrayBuffer());
+      const file = zip.file('petdata.json');
+      if (!file) throw new Error('petdata.json missing');
+      const rows = JSON.parse(await file.async('text'));
+      if (!Array.isArray(rows) || rows.length === 0) throw new Error('petdata empty');
+      if (!pd._petData || typeof pd._petData !== 'object') pd._petData = {};
+      let loaded = 0;
+      for (const row of rows) {
+        try {
+          const item = ItemCtor.create(row);
+          if (item && Number(item.raceId) > 0) { pd._petData[item.raceId] = item; loaded++; }
+        } catch (e) {}
+      }
+      if (loaded === 0) throw new Error('petdata no items parsed');
+      return {ok: true, loaded: loaded, source: 'fetch'};
+    } catch (e) {
+      return {ok: false, loaded: 0, error: String((e && e.message) || e)};
+    }
+  };
+  const resetPetBuildCache = (pet) => {
+    try {
+      const pb = pet && pet.petBuild;
+      if (!pb) return;
+      if (typeof pb.anyChanged === 'function') pb.anyChanged();
+      else { pb._battleProp = null; pb._battlePower = 0; }
+    } catch (e) {}
+  };"""
+
 
 def require_object_list(value: Any, *, label: str, source: str = "") -> list[dict[str, Any]]:
     """严格校验对象列表：类型必须是 list，任意条目不是对象即带下标报错。"""

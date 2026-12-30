@@ -494,6 +494,16 @@ def test_write_scan_snapshot_preserves_main_on_failure():
         assert json.load(open(out, encoding="utf-8"))["pets"] == [{"id": 2}]
     print("  ok  扫描失败写独立失败文件且不覆盖有效主快照")
 
+def test_pet_data_hydration_js_helper():
+    mod = load_mod()
+    js = mod.PET_DATA_HYDRATION_JS
+    for needle in ("ensurePetDataHydrated", "resetPetBuildCache", "A.PetDataItem", "ItemCtor.create",
+                   "config/petdata.json.aqz", "JSZip.loadAsync", "anyChanged()",
+                   "pd._petData[item.raceId] = item"):
+        assert needle in js, needle
+    print("  ok  精灵配置补载与 petBuild 缓存重置 JS 助手")
+
+
 def main():
     test_atomic_write_text_and_json()
     test_classify_write_resp_python_and_js_parity()
@@ -505,6 +515,7 @@ def main():
     test_assert_outside_repo()
     test_parse_eras_and_require_object_list()
     test_write_scan_snapshot_preserves_main_on_failure()
+    test_pet_data_hydration_js_helper()
     test_strict_json_list_and_merge_helpers()
     test_strict_snapshot_and_flag_helpers()
     print("全部通过 ✓")

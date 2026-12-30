@@ -27,6 +27,8 @@ def test_eras_and_js():
     assert "const throttleMs = 850" in js
     assert "packSkippedOldEra" in js and "warehouseSkippedOldEra" in js
     assert "getStageLevelDefineBySlot" in js and "stageNextPowerGain" in js
+    assert "ensurePetDataHydrated(pd)" in js and "resetPetBuildCache(p)" in js
+    assert "A.PetDataItem" in js and "ItemCtor.create" in js and "config/petdata.json.aqz" in js
     assert "out.errs.push('pet:' + bag" in js
     assert "pack:item " in js and "warehouse:list " in js and "warehouse:item " in js
     assert mod.scan_result_ok({"pets": [{"id": 1}], "errs": [], "warehouseFailed": 0}) is True

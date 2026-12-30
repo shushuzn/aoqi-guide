@@ -66,7 +66,7 @@
 | `scripts/aoqi-cultivate-pareto.py` | 账号工具 | 基于账号实际状态计算培养帕累托前沿与下一步只读预览；进化链过滤、实例去重、缺口预检与动作排序；支持 `--goal-file`/`--goal-pet-ids` 目标加权（`challengeGoal`/`challengeRelevance` 与目标前沿排序） | `tests/test_aoqi_cultivate_pareto.py` |
 | `scripts/aoqi-cultivate-unload.py` | 账号工具 | 针对无用精灵（默认进化前位/重复实例，可选 `--include-dominated`）批量卸下普通星神：仓库精灵跳过，万变格不可卸，专用背包满槽阻断；默认只读预览，`--apply` 写后回读 | `tests/test_aoqi_cultivate_unload.py` |
 | `scripts/aoqi-cultivate.py` | 账号工具 | 单只精灵接口培养（等级/天赋/星神含专用背包解锁/星轮/源兽/元魂/专精/装备）：默认只读预览，`--apply` 写入并回读 | `tests/test_aoqi_cultivate.py`、`tests/test_aoqi_cultivate_stargod.py`、`tests/test_aoqi_cultivate_source.py`、`tests/test_aoqi_cultivate_equipment.py` |
-| `scripts/aoqi-cultivation-scan.py` | 账号工具 | 一次只读采集目标时代完整培养状态、余额与星神目录；支持 `pet_ids` 局部扫描与状态合并；单只精灵异常隔离，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_cultivation_scan.py` |
+| `scripts/aoqi-cultivation-scan.py` | 账号工具 | 一次只读采集目标时代完整培养状态、余额与星神目录；支持 `pet_ids` 局部扫描与状态合并；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_cultivation_scan.py` |
 | `scripts/aoqi-gui.py` | 本地可视化服务 | 本地可视化服务与 H5 固定操作流程支持；凭据默认读仓库上级 `.aoqi-login` 并兼容旧目录；登录复用共享 Chromium/SwiftShader 启动参数与 WebGL 预检 | `tests/test_aoqi_gui.py` |
 | `scripts/aoqi-inventory.py` | 账号工具 | 只读查询经验果目录与账号材料库存，缺项显式报错 | `tests/test_aoqi_inventory.py` |
 | `scripts/aoqi-monthly-welfare.py` | 账号工具 | 月福利中心商店查询/兑换：默认只读，`--apply` 走 `kind:select` 门禁并回读限购、货币与目标养成；共用写响应分类、刷新助手、JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后刷新拥有缓存（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_monthly_welfare.py` |
@@ -91,14 +91,14 @@
 | `scripts/aoqi-reback-exchange-plan.py` | 账号工具 | 回归兑换只读可行组合规划：区分 PetOpen/PetGain/Choice，按前置拥有状态区分继承进化与无前置直接新获得，并标注 evoType=2 前置拥有与可获取状态 | `tests/test_aoqi_reback_exchange_plan.py` |
 | `scripts/aoqi-refresh.py` | 账号工具 | 按需刷新规划器：检查缓存域新鲜度，只刷新缺失/过期域并输出最小扫描命令；panels 刷新成功后原子同步 `aoqi-sim-profile/panels.json` 与 `meta.json`，检测档案面板缺项/内容不一致 | `tests/test_aoqi_refresh.py` |
 | `scripts/aoqi-relation.py` | 账号工具 | 精灵羁绊/团队信息、激活与阶段奖励：默认只读，写操作需确认与回读 | `tests/test_aoqi_relation.py` |
-| `scripts/aoqi-scan.py` | 账号工具 | 按需扫描账号：记录契约关系并生成拥有/候选池/面板快照，排除未配对契约兽，缓存写仓库外；单只精灵异常隔离，精灵枚举错误拒绝覆盖拥有缓存；无头登录复用共享 `launch_game_page` 并在异常时关闭浏览器；拥有缓存/候选池/面板/已建模清单损坏或结构非法直接报错并拒绝按空对象覆盖旧缓存；拥有缓存/候选池/面板/账号凭据改用 `aoqi-write-utils.py` 的原子写入（凭据默认存仓库上级 `.aoqi-login`，保持 600 权限，自动复制迁移旧仓库内凭据） | `tests/test_aoqi_scan.py` |
+| `scripts/aoqi-scan.py` | 账号工具 | 按需扫描账号：记录契约关系并生成拥有/候选池/面板快照，排除未配对契约兽，缓存写仓库外；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，精灵枚举错误拒绝覆盖拥有缓存；无头登录复用共享 `launch_game_page` 并在异常时关闭浏览器；拥有缓存/候选池/面板/已建模清单损坏或结构非法直接报错并拒绝按空对象覆盖旧缓存；拥有缓存/候选池/面板/账号凭据改用 `aoqi-write-utils.py` 的原子写入（凭据默认存仓库上级 `.aoqi-login`，保持 600 权限，自动复制迁移旧仓库内凭据） | `tests/test_aoqi_scan.py` |
 | `scripts/aoqi-sim-profile.py` | 账号工具 | 从培养/星神快照导出模拟器输入 panels/stargods/astrolabe/yuanhun/effects 到仓库外 | `tests/test_aoqi_sim_profile.py` |
 | `scripts/aoqi-source-pareto.py` | 账号工具 | 基于实际源兽阶数与候选池计算神源兽任选帕累托前沿 | `tests/test_aoqi_source_pareto.py` |
-| `scripts/aoqi-source-scan.py` | 账号工具 | 只读采集灵初/神运两时代源兽神觉状态到仓库外；单只精灵异常隔离，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_source_scan.py` |
+| `scripts/aoqi-source-scan.py` | 账号工具 | 只读采集灵初/神运两时代源兽神觉状态到仓库外；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_source_scan.py` |
 | `scripts/aoqi-stargod-pareto.py` | 账号工具 | 基于实际星神槽位、推荐缺口与库存计算红色星神帕累托前沿 | `tests/test_aoqi_stargod_pareto.py` |
-| `scripts/aoqi-stargod-scan.py` | 账号工具 | 只读采集灵初/神运两时代星神槽位、推荐与库存到仓库外；单只精灵异常隔离，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_stargod_scan.py` |
+| `scripts/aoqi-stargod-scan.py` | 账号工具 | 只读采集灵初/神运两时代星神槽位、推荐与库存到仓库外；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_stargod_scan.py` |
 | `scripts/aoqi-pet-acquire-utils.py` | 公共获取工具 | `PetOpen`/`PetGain` 获取路线解析（官方 `evoType`/`cmdEvoId`/`requiredRaces`，目标已拥有阻断，`evoType=3` 有前置固定继承、无前置直接新获得）、`1022_1` 负载不变量校验、前置取回与进化 JS 模板（写前实时复核目标未拥有/前置实例与位置、写后按新增实例差异回读）、购买/领取后执行与写统计合并；供月福利、联盟商店、回归兑换等复用 | `tests/test_aoqi_pet_acquire_utils.py` |
-| `scripts/aoqi-write-utils.py` | 公共写工具 | 账号脚本公共模块：原子文本/JSON 写入、写响应分类口径、刷新与严格退出码助手、不确定写两态统计/告警、仓库外路径校验、`parse_eras` 时代列表解析、`require_object_list` 对象列表严格校验、`load_json_file`/`load_json_object` 带路径严格 JSON 读取、`parse_int_list`/`parse_positive_int_list` 严格整数列表解析、`require_pet_records`/`merge_pet_scan_states` 精灵记录校验与局部重扫合并 | `tests/test_aoqi_write_utils.py` |
+| `scripts/aoqi-write-utils.py` | 公共写工具 | 账号脚本公共模块：原子文本/JSON 写入、写响应分类口径、刷新与严格退出码助手、不确定写两态统计/告警、仓库外路径校验、`parse_eras` 时代列表解析、`require_object_list` 对象列表严格校验、`load_json_file`/`load_json_object` 带路径严格 JSON 读取、`parse_int_list`/`parse_positive_int_list` 严格整数列表解析、`require_pet_records`/`merge_pet_scan_states` 精灵记录校验与局部重扫合并、`PET_DATA_HYDRATION_JS` 精灵配置补载与缓存重置 JS 助手 | `tests/test_aoqi_write_utils.py` |
 | `scripts/archive_avatars.py` | 离线归档/导出 | 图鉴头像指纹抓取/构建脚本，支持离线缓存重建与原子 JSON 写入 | `tests/test_archive_scripts.py` |
 | `scripts/archive_spirits.py` | 离线归档/导出 | 图鉴列表/分桶索引存档抓取/构建脚本，支持离线缓存重建与原子 JSON 写入 | `tests/test_archive_scripts.py` |
 | `scripts/check_data.py` | 校验门禁 | 校验 JSON、站点引用、图鉴数据、技能契约与全 Markdown 过程套话 | `make data-check` |

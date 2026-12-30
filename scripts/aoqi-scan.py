@@ -85,6 +85,7 @@ SCAN_JS = r"""
   const out = {pets: [], errs: [], url: location.href};
   if (!A || !A.ServiceContainer) { out.errs.push('no AQLib'); return out; }
   const SC = A.ServiceContainer;
+__PET_DATA_HELPERS__
   const known = window.__aoqiKnownPanels || {};
   const panelTargets = Array.isArray(window.__aoqiPanelTargets) && window.__aoqiPanelTargets.length
     ? window.__aoqiPanelTargets.map(x => String(x || '').trim()) : null;
@@ -125,6 +126,7 @@ SCAN_JS = r"""
   function add(p, bag) {
     if (!p) return null;
     try {
+      resetPetBuildCache(p);
       const rid = Number(p.raceId), pid = Number(p.id);
       if (!rid || !pid) return null;
       const k = bag + ':' + pid;
@@ -161,6 +163,8 @@ SCAN_JS = r"""
   }
   try {
     const pd = SC.getService('PetDataService');
+    out.petData = await ensurePetDataHydrated(pd);
+    if (!out.petData.ok) out.errs.push('petdata:' + out.petData.error);
     const pack = pd.getMyPets(0, false) || [];
     out.packCount = pack.length;
     pack.forEach(p => add(p, 'pack'));
@@ -231,6 +235,7 @@ SCAN_JS = r"""
           if (requests++ > 0) await sleep(1000);
           try {
             const detail = await fetchDetail(item.id);
+            resetPetBuildCache(detail);
             const panel = detail && Number(detail.id) === item.id ? readPanel(detail) : null;
             if (!detail || !panel) { next.push(item); continue; }
             item.panel = panel;
@@ -537,7 +542,7 @@ def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: i
             {"known": known_panels or {}, "skip": bool(skip_panels), "cards": bool(need_cards),
              "targets": panel_targets or None},
         )
-        val = pg.evaluate(SCAN_JS)
+        val = pg.evaluate(SCAN_JS.replace("__PET_DATA_HELPERS__", WRITE_UTILS.PET_DATA_HYDRATION_JS))
         errs = val.get("errs") or []
         pack_err = any(str(e).startswith(("pack:", "pet:pack:")) for e in errs)
         nick_err = any(str(e).startswith("nick:") for e in errs)

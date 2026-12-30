@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import email.message
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -622,6 +623,10 @@ def test_scan_js_isolates_bad_pet_and_refuses_partial_owned_overwrite():
     mod = load_scan()
     js = mod.SCAN_JS
     assert "catch (e) { return null; }" in js
+    assert "__PET_DATA_HELPERS__" in js and "ensurePetDataHydrated(pd)" in js
+    assert "resetPetBuildCache(p)" in js and "resetPetBuildCache(detail)" in js
+    assert "A.PetDataItem" in mod.WRITE_UTILS.PET_DATA_HYDRATION_JS and "ItemCtor.create" in mod.WRITE_UTILS.PET_DATA_HYDRATION_JS
+    assert "SCAN_JS.replace(\"__PET_DATA_HELPERS__\", WRITE_UTILS.PET_DATA_HYDRATION_JS)" in inspect.getsource(mod.collect_scan_from_page)
     assert "out.errs.push('pet:' + bag" in js
     assert "panel-item:" in js
     with tempfile.TemporaryDirectory() as td:
