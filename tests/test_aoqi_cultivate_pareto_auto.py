@@ -1071,6 +1071,30 @@ def test_auto_cultivates_source_star_and_stage():
     print("  ok  源兽神觉先试升满再逐级培养星级与阶数")
 
 
+class WeightedSourcePareto:
+    def analyze(self, state):
+        return {"frontier": [{"petId": 9, "nextActions": [
+            {"op": "source", "args": ["--source-part", "star", "--source-mode", "max"],
+             "priorityScore": 20.0},
+            {"op": "source", "args": ["--source-part", "stage", "--source-mode", "max"],
+             "priorityScore": 30.0},
+        ]}]}
+
+
+def test_auto_source_part_order_follows_weighted_priority_score():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_source_order", "aoqi-cultivate-pareto-auto.py")
+    assert mod._source_parts_in_priority_order(WeightedSourcePareto().analyze({})["frontier"][0]) == [
+        "stage", "star"]
+    assert mod._source_parts_in_priority_order({"nextActions": [{"op": "source"}]}) == [
+        "star", "stage"]
+    cult = SourceCult()
+    mod.run_auto(object(), cult, WeightedSourcePareto(), target_state(900), apply=True,
+                 settle_seconds=0, max_actions=10, max_loops_per_op=1)
+    source_parts = [part for part, _mode in cult.calls]
+    assert source_parts.index("stage") < source_parts.index("star")
+    print("  ok  源兽升星/升阶同块执行顺序按加权 priorityScore 排序")
+
+
 class BreakthroughPareto:
     def analyze(self, state):
         return {"frontier": [{"petId": 9, "nextActions": [{"op": "starwheel-breakthrough"}]}]}
@@ -1630,6 +1654,7 @@ def main():
     test_auto_fair_shares_actions_across_frontier_pets()
     test_auto_runs_deterministic_ops_before_random_talent()
     test_auto_cultivates_source_star_and_stage()
+    test_auto_source_part_order_follows_weighted_priority_score()
     test_auto_cultivates_starwheel_breakthrough_without_unlit_action()
     test_auto_traverses_badge_slots_from_snapshot()
     test_auto_skips_known_max_or_no_exclusive_badge_slots()

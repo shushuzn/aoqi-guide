@@ -730,6 +730,29 @@ def _block_scores(rec: dict) -> dict[str, float]:
     return scores
 
 
+def _source_parts_in_priority_order(rec: dict) -> list[str]:
+    """按源兽动作的加权 priorityScore 排序 star/stage 执行顺序，无 args 时保持兼容顺序。"""
+    actions = rec.get("priorityActions") or rec.get("nextActions") or []
+    ordered = sorted(
+        ((idx, a) for idx, a in enumerate(actions)
+         if isinstance(a, dict) and a.get("op") == "source"),
+        key=lambda pair: (-_action_priority_score(pair[1]), pair[0]))
+    parts: list[str] = []
+    for _, action in ordered:
+        args = action.get("args") or []
+        part = None
+        if isinstance(args, list) and "--source-part" in args:
+            idx = args.index("--source-part")
+            if idx + 1 < len(args) and args[idx + 1] in ("star", "stage"):
+                part = args[idx + 1]
+        if part and part not in parts:
+            parts.append(part)
+    for part in ("star", "stage"):
+        if part not in parts:
+            parts.append(part)
+    return parts
+
+
 def _stargod_slot_scores(rec: dict) -> dict[int, float]:
     out: dict[int, float] = {}
     for action in rec.get("priorityActions") or rec.get("nextActions") or []:
@@ -1286,7 +1309,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                 source_slot = (source_slots[0]
                                if isinstance(source_slots, list) and source_slots
                                and isinstance(source_slots[0], dict) else {})
-                for part in ("star", "stage"):
+                for part in _source_parts_in_priority_order(rec):
                     source_reason = _source_preflight_reason(source_slot, part, balances, cult)
                     if source_reason:
                         record_preflight("source", pid, source_reason)

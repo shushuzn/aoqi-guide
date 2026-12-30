@@ -30,7 +30,7 @@
   `stargodEquipTarget`）。源兽候选过滤 `equipmentType` 非 0 或零库存，多空装备槽与多兼容源兽按最高星级贪心配对写入 `details.equipmentEquipTargets` 并生成逐槽 equip 预览（单目标兼容 `equipmentEquipTarget`）；星神空槽按 `defineId=0` 且非万变、槽位已开启（`level>0`，兼容旧状态 `state=1`）识别并生成装备配对。`nextActions`
   覆盖等级/天赋/多星神槽/星轮点亮与突破与闪耀/源兽升星升阶/元魂升级觉醒/专精/装备空槽与已装备槽，均带 `priorityScore` 与 `resourceWeight`，动作分数按 `RESOURCE_WEIGHTS` 对应权重缩放；输出只读预览命令，不自动加 `--apply`。
 - 用户明确要求“自动培养直到材料耗尽或培养完毕”后，才运行 `scripts/aoqi-cultivate-pareto-auto.py --apply`，按前沿顺序逐项调用既有培养接口，涵盖等级、星神槽、星轮点亮/闪耀/突破、源兽升星升阶、元魂升级/觉醒、专精选择/升级、装备升星/突破。星轮突破按快照/动作尝试：快照
-  `canBreakthrough=true` 且未突破时，无未点亮星迹（或快照缺 `slotCount/lightedCount`）仍尝试，已有未点亮星迹时预检跳过；元魂槽按 `slotLength` 遍历并跳过满级/无专属槽；源兽先尝试一次 `max` 升满，材料不足回退 `step`；星轮闪耀达到 `maxTwinkleCounts`
+  `canBreakthrough=true` 且未突破时，无未点亮星迹（或快照缺 `slotCount/lightedCount`）仍尝试，已有未点亮星迹时预检跳过；元魂槽按 `slotLength` 遍历并跳过满级/无专属槽；源兽先尝试一次 `max` 升满，材料不足回退 `step`，同一精灵的升星与升阶按加权 `priorityScore` 从高到低执行；星轮闪耀达到 `maxTwinkleCounts`
   时跳过实时读取。
 - 金币天赋为随机重随，可能降低当前天赋战力并持续消耗金币：默认目标 900（`--talent-target` 可覆盖），排在确定性培养项之后；扫描完美/匹配标志为真跳过，每次重随未严格提升（回退或持平）立即停止并写跨轮阻断缓存，达到目标后立即停止；单项被条件/材料阻断即停该项并继续下一项。多精灵前沿按可行动精灵保底 1 个动作、
   剩余预算按可行动动作数与最高 `priorityScore` 加权分配 `--max-actions`，结果写 `petActionCaps`，支持 `--pet-action-cap` 覆盖；显式 `--pet-ids` 不启用自动分配。
