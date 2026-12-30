@@ -74,6 +74,7 @@ test:
 		tests/test_aoqi_monthly_welfare.py \
 		tests/test_aoqi_league_shop.py \
 		tests/test_aoqi_stargod_exchange.py \
+		tests/test_aoqi_stargod_hunt.py \
 		tests/test_aoqi_honor_medal.py \
 		tests/test_aoqi_inventory.py \
 		tests/test_check_repo_hygiene.py \
