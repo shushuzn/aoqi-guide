@@ -697,6 +697,57 @@ global.window = { AQLib: {
     print("  ok  回归每日任务逐项进度与回归签到奖励明细 JS 回读")
 
 
+def test_reback_exchange_js_passthrough_js():
+    mod = load_mod()
+    js_text = mod.build_activity_js(["reback-task"], False, 0, 8000)
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const listeners = {};
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    let resp = { r: 1 };
+    if (cmd === '1039_3_0') resp = { r: 1, lv: 4, tl: [] };
+    else if (cmd === '1008_20260313_es_2') resp = { r: 1, cn: '2:233', bi195: { pv: {}, tl: 0 } };
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => 1 },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: () => null },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify(out));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "run.js")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_text)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path], capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        payload = json.loads(proc.stdout.strip())
+    act = payload["activities"]["reback-task"]
+    assert act["ok"] is True
+    hit = [p for p in act["exchangeablePets"] if p["index"] == 195]
+    assert len(hit) == 1
+    assert hit[0]["evoType"] == 3 and hit[0]["directNew"] is True
+    ann = mod.annotate_exchange_offer(dict(hit[0]), {7115})
+    assert ann["obtainableNow"] is True and ann["directNew"] is True
+    assert ann["exchangeTypeLabel"] == "新获得或进化"
+    print("  ok  回归兑换实时 JS 透传 evoType/directNew 且无前置可获取")
+
+
 def test_reback_login_apply_final_claimed_details_js():
     mod = load_mod()
     js_text = mod.build_activity_js(["reback-login"], True, 0, 8000)
@@ -2686,6 +2737,7 @@ def main():
     test_reback_exchange_metadata()
     test_annotate_reback_exchange()
     test_reback_task_progress_and_login_details_js()
+    test_reback_exchange_js_passthrough_js()
     test_summarize()
     test_reback_skin_js_mock_flow()
     test_reback_skin_progress_choice_js_mock_flow()

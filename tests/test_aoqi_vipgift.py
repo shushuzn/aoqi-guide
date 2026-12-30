@@ -264,6 +264,15 @@ def test_live_claim():
     print("  ok  VIP 礼包实时领取门禁、回读与失败即停")
 
 
+def test_read_js_waits_for_vip_service():
+    mod = load_mod()
+    js = mod.build_read_js(8000)
+    assert "setTimeout(waitVip, 200)" in js
+    assert "typeof vs.init === 'function'" in js
+    assert "VipService 未就绪或 myVipLevel 未知" in js
+    print("  ok  VIP 读取等待 VipService 就绪并尝试 init")
+
+
 def test_cli_guards():
     mod = load_mod()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -276,5 +285,6 @@ if __name__ == "__main__":
     test_gift_ids_and_normalize()
     test_plans_and_response()
     test_live_claim()
+    test_read_js_waits_for_vip_service()
     test_cli_guards()
     print("aoqi-vipgift 测试全部通过")

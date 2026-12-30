@@ -183,6 +183,7 @@ class PlanTests(unittest.TestCase):
         row = plan["items"][0]
         self.assertEqual(row["action"], "exchange_then_evolve")
         self.assertFalse(row["directNew"])
+        self.assertEqual(row["exchangeTypeLabel"], "新获得或进化")
         self.assertEqual(row["pi"], 101)
         self.assertEqual(row["predRaceId"], 5493)
         self.assertEqual(row["ri"], 6623)
@@ -204,6 +205,7 @@ class PlanTests(unittest.TestCase):
         row = plan["items"][0]
         self.assertEqual(row["action"], "exchange_then_evolve")
         self.assertTrue(row["directNew"])
+        self.assertEqual(row["exchangeTypeLabel"], "新获得或进化")
         self.assertEqual(row["pi"], -1)
         self.assertEqual(row["ri"], 6623)
         self.assertEqual(row["evi"], 712)

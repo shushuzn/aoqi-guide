@@ -469,6 +469,16 @@ def test_live_ops():
     print("  ok  皮肤实时操作门禁、回读与失败即停")
 
 
+def test_read_js_initializes_services_and_waits_pet_data():
+    mod = load_mod()
+    js = mod.build_read_js(8000)
+    assert "typeof svc.init === 'function'" in js
+    assert "typeof svc.loadConfig === 'function'" in js
+    assert "setTimeout(start, 200)" in js
+    assert "PetDataService 精灵数据未就绪" in js
+    print("  ok  皮肤读取初始化 ChangePetSkinService 并等待背包数据就绪")
+
+
 def test_cli_guards():
     mod = load_mod()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -482,5 +492,6 @@ if __name__ == "__main__":
     test_plans()
     test_response_and_view()
     test_live_ops()
+    test_read_js_initializes_services_and_waits_pet_data()
     test_cli_guards()
     print("aoqi-petskin 测试全部通过")

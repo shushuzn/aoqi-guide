@@ -77,51 +77,62 @@ def build_read_js(wait_ms: int = 8000) -> str:
   const sock = A && A.SocketClient && A.SocketClient.instance;
   if (!A || !SC || !sock) { resolve({ __error: 'AQLib/SocketClient 未就绪' }); return; }
   const cfg = __CONFIG__;
-  let level = null, isVip = null;
-  try {
-    const vs = SC.getService('VipService');
-    if (vs) {
-      const v = Number(vs.myVipLevel);
-      if (Number.isFinite(v)) level = v;
-      if (typeof vs.isVip === 'function') isVip = !!vs.isVip();
-    }
-  } catch (e) {
-    resolve({ __error: 'VipService 未就绪：' + String((e && e.message) || e) });
-    return;
-  }
-  if (level === null) { resolve({ __error: 'VipService.myVipLevel 未知' }); return; }
-  if (level < 0 || level >= cfg.weeklyIds.length || level >= cfg.monthlyIds.length) {
-    resolve({ __error: 'VIP 等级超出礼包配置范围：' + level });
-    return;
-  }
-  const ids = [cfg.weeklyIds[level], cfg.monthlyIds[level]];
-  let done = false;
+  const deadline = Date.now() + cfg.waitMs;
+  let level = null, isVip = null, done = false, timer = null, on = null;
   const finish = (v) => {
     if (done) return;
     done = true;
-    try { sock.removeEventListener('33_3', on); } catch (e) {}
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
+    if (on) { try { sock.removeEventListener('33_3', on); } catch (e) {} }
     resolve(v);
   };
-  const on = (e) => {
-    const p = (e && e.params) ? e.params : {};
-    if (p.__timeout || p.__error) { finish(p); return; }
-    finish({
-      ok: true,
-      vipLevel: level,
-      isVip: isVip,
-      ids: Array.isArray(p.ids) ? p.ids : null,
-      r: Array.isArray(p.r) ? p.r : null,
-      raw: p,
-    });
+  const readVip = () => {
+    let vs = null;
+    try { vs = SC.getService('VipService'); } catch (e) { return false; }
+    if (!vs) return false;
+    let v = NaN;
+    try { v = Number(vs.myVipLevel); } catch (e) {}
+    if (!Number.isFinite(v)) {
+      try { if (typeof vs.init === 'function') vs.init(); } catch (e) {}
+      try { v = Number(vs.myVipLevel); } catch (e) { return false; }
+    }
+    if (!Number.isFinite(v)) return false;
+    level = v;
+    try { if (typeof vs.isVip === 'function') isVip = !!vs.isVip(); } catch (e) {}
+    return true;
   };
-  const timer = setTimeout(() => finish({ __timeout: true }), cfg.waitMs);
-  try {
-    sock.addEventListener('33_3', on);
-    sock.sendXtMessage('GiftBagExtension', '33_3', { ids: ids });
-  } catch (err) {
-    finish({ __error: String((err && err.message) || err) });
-  }
+  const proceed = () => {
+    if (level < 0 || level >= cfg.weeklyIds.length || level >= cfg.monthlyIds.length) {
+      finish({ __error: 'VIP 等级超出礼包配置范围：' + level });
+      return;
+    }
+    const ids = [cfg.weeklyIds[level], cfg.monthlyIds[level]];
+    on = (e) => {
+      const p = (e && e.params) ? e.params : {};
+      if (p.__timeout || p.__error) { finish(p); return; }
+      finish({
+        ok: true,
+        vipLevel: level,
+        isVip: isVip,
+        ids: Array.isArray(p.ids) ? p.ids : null,
+        r: Array.isArray(p.r) ? p.r : null,
+        raw: p,
+      });
+    };
+    timer = setTimeout(() => finish({ __timeout: true }), cfg.waitMs);
+    try {
+      sock.addEventListener('33_3', on);
+      sock.sendXtMessage('GiftBagExtension', '33_3', { ids: ids });
+    } catch (err) {
+      finish({ __error: String((err && err.message) || err) });
+    }
+  };
+  const waitVip = () => {
+    if (readVip()) { proceed(); return; }
+    if (Date.now() >= deadline) { finish({ __error: 'VipService 未就绪或 myVipLevel 未知' }); return; }
+    setTimeout(waitVip, 200);
+  };
+  waitVip();
 }))()""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
 

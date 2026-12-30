@@ -1273,6 +1273,12 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
             evo_type = int(evo.get("evoType") or target_meta.get("evoType") or 0)
             direct_new_capable = bool(target_meta.get("directNew")) or evo_type in (1, 3)
             row["evoType"] = evo_type
+            if evo_type == 1:
+                row["exchangeTypeLabel"] = "仅新获得"
+            elif evo_type == 2:
+                row["exchangeTypeLabel"] = "仅放入进化"
+            elif evo_type == 3:
+                row["exchangeTypeLabel"] = "新获得或进化"
             row["ri"] = target_race
             row["targetName"] = target_meta.get("name") or ""
             evi = int(evo.get("cmdEvoId") or 0)

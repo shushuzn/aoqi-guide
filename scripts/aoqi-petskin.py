@@ -83,6 +83,8 @@ def build_read_js(wait_ms: int = 8000) -> str:
   try { pd = SC.getService('PetDataService'); } catch (e) {}
   try { svc = SC.getService('ChangePetSkinService'); } catch (e) {}
   try { dict = SC.getService('PetDictionaryDataService'); } catch (e) {}
+  if (svc && typeof svc.init === 'function') { try { svc.init(); } catch (e) {} }
+  if (svc && typeof svc.loadConfig === 'function') { try { svc.loadConfig(); } catch (e) {} }
   if (!pd || typeof pd.getMyPets !== 'function') {
     resolve({ __error: 'PetDataService 未就绪' }); return;
   }
@@ -281,18 +283,31 @@ def build_read_js(wait_ms: int = 8000) -> str:
     }
   }
 
-  on = (e) => {
-    if (done) return;
-    const resp = (e && e.params) ? e.params : (e || {});
-    processInfo(resp);
+  const deadline = Date.now() + cfg.waitMs;
+  const ready = () => {
+    try { return Array.isArray(pd.getMyPets(0, false)); } catch (e) { return false; }
   };
-  timer = setTimeout(() => finish({ __timeout: true, stage: '1020_0' }), cfg.waitMs);
-  try {
-    sock.addEventListener('1020_0', on);
-    sock.sendXtMessage('PetSkinExtension', '1020_0', null);
-  } catch (err) {
-    finish({ __error: String((err && err.message) || err) });
-  }
+  const start = () => {
+    if (done) return;
+    if (!ready()) {
+      if (Date.now() >= deadline) { finish({ __error: 'PetDataService 精灵数据未就绪' }); return; }
+      setTimeout(start, 200);
+      return;
+    }
+    on = (e) => {
+      if (done) return;
+      const resp = (e && e.params) ? e.params : (e || {});
+      processInfo(resp);
+    };
+    timer = setTimeout(() => finish({ __timeout: true, stage: '1020_0' }), cfg.waitMs);
+    try {
+      sock.addEventListener('1020_0', on);
+      sock.sendXtMessage('PetSkinExtension', '1020_0', null);
+    } catch (err) {
+      finish({ __error: String((err && err.message) || err) });
+    }
+  };
+  start();
 }))()""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
 
