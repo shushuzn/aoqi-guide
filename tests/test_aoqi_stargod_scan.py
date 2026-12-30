@@ -34,7 +34,13 @@ def test_eras_and_js():
     assert "_limitJobExclusion" in js and "_starGodType" in js and "_quality" in js
     assert "_changeable" in js and "_defineIdSource" in js
     assert "starGodUniquePack" in js
-    print("  ok  星神扫描默认限定时代、节流、推荐红星与库存字段配置")
+    assert "out.errs.push('pet:' + bag" in js
+    assert "pack:item " in js and "warehouse:list " in js and "warehouse:item " in js
+    assert mod.scan_result_ok({"pets": [{"id": 1}], "errs": [], "warehouseFailed": 0}) is True
+    assert mod.scan_result_ok({"pets": [], "errs": ["pet:vip:bad"], "warehouseFailed": 0}) is False
+    assert mod.scan_result_ok({"pets": [{"id": 1}], "errs": [], "warehouseFailed": 2}) is False
+    assert mod.scan_result_ok("bad") is False
+    print("  ok  星神扫描默认限定时代、节流、推荐红星与库存字段配置；单宠异常隔离与失败判定")
 
 
 def main():

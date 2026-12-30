@@ -369,6 +369,26 @@ def atomic_write_json(path: str, data: Any, *, indent: int | None = 1, mode: int
     atomic_write_text(path, text, mode=mode)
 
 
+def write_scan_snapshot(out_path: str, val: Any, *, ok: bool) -> dict[str, Any]:
+    """扫描成功写主快照；失败只写 <stem>.failed.json，绝不覆盖已有主快照。"""
+    directory = os.path.dirname(out_path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    if ok and isinstance(val, dict):
+        atomic_write_json(out_path, val, indent=1)
+        return {"ok": True, "savedOut": out_path, "failedOut": None, "outPreserved": None}
+    failed_path = os.path.splitext(out_path)[0] + ".failed.json"
+    if isinstance(val, dict):
+        atomic_write_json(failed_path, val, indent=1)
+    return {
+        "ok": False,
+        "savedOut": None,
+        "failedOut": failed_path if isinstance(val, dict) else None,
+        "outPreserved": os.path.exists(out_path),
+        "error": None if isinstance(val, dict) else "扫描结果不是 JSON 对象",
+    }
+
+
 def classify_write_resp(resp: Any, require_r: bool = False, allow_r_zero: bool = False) -> dict[str, Any]:
     """Python 版写回包分类，与 JS classifyWriteResp 保持同一判定口径。
 

@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import time
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -506,66 +507,80 @@ SCAN_JS_TEMPLATE = r"""
     };
   }
   const add = (pet, bag) => {
-    if (!pet) return;
-    const rid = n(pet.raceId || pet._nRaceId);
-    const pid = n(pet.id || pet._nPetId);
-    const name = String(pet.name || pet._sName || '');
-    if (!rid || !pid || !inEra(name) || !allowedPid(pid)) return;
-    const key = bag + ':' + pid;
-    if (seen[key]) return;
-    seen[key] = 1;
-    const safeRead = (label, fn) => {
-      try { return fn(); }
-      catch (e) {
-        out.errs.push(label + ':' + pid + ':' + ((e && e.message) || e));
-        return null;
+    try {
+      if (!pet || typeof pet !== 'object') {
+        out.errs.push('pet:' + bag + ':invalid');
+        return false;
       }
-    };
-    const rec = {
-      raceId: rid, id: pid, name: name,
-      jobs: safeRead('jobs', () => {
-        const d = dict ? dict.getDataItemByRaceId(rid) : null;
-        return ((d && d.jobs) || []).map(n).filter((x) => x > 0);
-      }),
-      starGodUniquePack: safeRead('starGodUniquePack', () =>
-        Array.from(pet.starGodUniquePack || []).map(n).filter((x) => x > 0)),
-      level: n(pet.level || pet._nLevel), power: n(pet.battlePower || pet._nBattlePower),
-      bag: bag, place: safeRead('place', () => n(pet.place)), isRentPet: safeRead('isRentPet', () => !!pet.isRentPet),
-      panel: safeRead('panel', () => readPanel(pet)), talent: safeRead('talent', () => readTalent(pet)),
-      stargod: safeRead('stargod', () => readStargod(pet)),
-      astrolabe: safeRead('astrolabe', () => readAstrolabe(pet)),
-      sourceBeast: safeRead('sourceBeast', () => readSourceBeast(pet)),
-      yuanhun: safeRead('yuanhun', () => readYuanhun(pet)),
-      proficient: safeRead('proficient', () => ({
-        id: n(pet.proficientId), level: n(pet.proficientLevel),
-        power: n(pet.proficientPower), maxPower: n(pet.maxProficientPower)
-      })),
-      equipment: safeRead('equipment', () => readEquipment(pet)),
-      guardStoneId: safeRead('guardStoneId', () => n(pet.guardStoneId)),
-      isElite: safeRead('isElite', () => !!pet.isElite),
-      cultivateCnt: safeRead('cultivateCnt', () => n(pet.cultivateCnt)),
-      powerBreakdown: safeRead('powerBreakdown', () => ({
-        levelPower: n(pet.curLevelPower), maxLevelPower: n(pet.maxLevelPower),
-        giftPower: n(pet.curGiftPower), maxGiftPower: n(pet.maxGiftPower),
-        stargodPower: n(pet.curStarGodPower), maxStargodPower: n(pet.maxStarGodPower),
-        proficientPower: n(pet.proficientPower), maxProficientPower: n(pet.maxProficientPower),
-        equipmentPower: n(pet.equipmentPower), maxEquipmentPower: n(pet.equipmentMaxPower),
-        legendaryStonePower: n(pet.legendStonePower), maxLegendaryStonePower: n(pet.legendStoneMaxPower)
-      }))
-    };
-    for (const subKey of Object.keys(out.subsystemCounts)) {
-      if (rec[subKey]) out.subsystemCounts[subKey]++;
+      const rid = n(field(pet, ['raceId', '_nRaceId'], 0));
+      const pid = n(field(pet, ['id', '_nPetId'], 0));
+      const name = String(field(pet, ['name', '_sName'], ''));
+      if (!rid || !pid || !inEra(name) || !allowedPid(pid)) return false;
+      const key = bag + ':' + pid;
+      if (seen[key]) return false;
+      const safeRead = (label, fn) => {
+        try { return fn(); }
+        catch (e) {
+          out.errs.push(label + ':' + pid + ':' + ((e && e.message) || e));
+          return null;
+        }
+      };
+      const rec = {
+        raceId: rid, id: pid, name: name,
+        jobs: safeRead('jobs', () => {
+          const d = dict ? dict.getDataItemByRaceId(rid) : null;
+          return ((d && d.jobs) || []).map(n).filter((x) => x > 0);
+        }),
+        starGodUniquePack: safeRead('starGodUniquePack', () =>
+          Array.from(pet.starGodUniquePack || []).map(n).filter((x) => x > 0)),
+        level: safeRead('level', () => n(field(pet, ['level'], 0) || field(pet, ['_nLevel'], 0))),
+        power: safeRead('power', () => n(field(pet, ['battlePower'], 0) || field(pet, ['_nBattlePower'], 0))),
+        bag: bag, place: safeRead('place', () => n(pet.place)), isRentPet: safeRead('isRentPet', () => !!pet.isRentPet),
+        panel: safeRead('panel', () => readPanel(pet)), talent: safeRead('talent', () => readTalent(pet)),
+        stargod: safeRead('stargod', () => readStargod(pet)),
+        astrolabe: safeRead('astrolabe', () => readAstrolabe(pet)),
+        sourceBeast: safeRead('sourceBeast', () => readSourceBeast(pet)),
+        yuanhun: safeRead('yuanhun', () => readYuanhun(pet)),
+        proficient: safeRead('proficient', () => ({
+          id: n(pet.proficientId), level: n(pet.proficientLevel),
+          power: n(pet.proficientPower), maxPower: n(pet.maxProficientPower)
+        })),
+        equipment: safeRead('equipment', () => readEquipment(pet)),
+        guardStoneId: safeRead('guardStoneId', () => n(pet.guardStoneId)),
+        isElite: safeRead('isElite', () => !!pet.isElite),
+        cultivateCnt: safeRead('cultivateCnt', () => n(pet.cultivateCnt)),
+        powerBreakdown: safeRead('powerBreakdown', () => ({
+          levelPower: n(pet.curLevelPower), maxLevelPower: n(pet.maxLevelPower),
+          giftPower: n(pet.curGiftPower), maxGiftPower: n(pet.maxGiftPower),
+          stargodPower: n(pet.curStarGodPower), maxStargodPower: n(pet.maxStarGodPower),
+          proficientPower: n(pet.proficientPower), maxProficientPower: n(pet.maxProficientPower),
+          equipmentPower: n(pet.equipmentPower), maxEquipmentPower: n(pet.equipmentMaxPower),
+          legendaryStonePower: n(pet.legendStonePower), maxLegendaryStonePower: n(pet.legendStoneMaxPower)
+        }))
+      };
+      seen[key] = 1;
+      out.pets.push(rec);
+      for (const subKey of Object.keys(out.subsystemCounts)) {
+        if (rec[subKey]) out.subsystemCounts[subKey]++;
+      }
+      return true;
+    } catch (e) {
+      out.errs.push('pet:' + bag + ':' + ((e && e.message) || e));
+      return false;
     }
-    out.pets.push(rec);
   };
 
   try {
     const pack = pd.getMyPets(0, true) || [];
     out.packCount = pack.length;
-    for (const p of pack) {
-      const name = p && (p.name || p._sName);
-      if (inEra(name) && allowedPid(p && (p.id || p._nPetId))) { out.packTargeted++; add(p, 'pack'); }
-      else out.packSkippedOldEra++;
+    for (let i = 0; i < pack.length; i++) {
+      const p = pack[i];
+      try {
+        const name = field(p, ['name', '_sName'], '');
+        const pid = n(field(p, ['id', '_nPetId'], 0));
+        if (inEra(name) && allowedPid(pid)) { out.packTargeted++; add(p, 'pack'); }
+        else out.packSkippedOldEra++;
+      } catch (e) { out.errs.push('pack:item ' + i + ':' + ((e && e.message) || e)); }
     }
   } catch (e) { out.errs.push('pack:' + ((e && e.message) || e)); }
 
@@ -579,36 +594,45 @@ SCAN_JS_TEMPLATE = r"""
     });
     if (listed.timeout) out.errs.push('warehouse:timeout');
     if (listed.err) out.errs.push('warehouse:' + listed.err);
-    const wl = listed.list || [];
+    const wl = Array.isArray(listed.list) ? listed.list : [];
     out.warehouseCount = wl.length;
-    const targeted = wl.filter((it) => inEra(it && (it._sName || it.name))
-      && allowedPid(it && (it._nPetId || it.id)));
+    const targeted = [];
+    for (let i = 0; i < wl.length; i++) {
+      try {
+        const it = wl[i];
+        const nm = String(field(it, ['_sName', 'name'], ''));
+        const wid = n(field(it, ['_nPetId', 'id'], 0));
+        if (inEra(nm) && allowedPid(wid)) targeted.push(it);
+      } catch (e) { out.errs.push('warehouse:list ' + i + ':' + ((e && e.message) || e)); }
+    }
     out.warehouseTargeted = targeted.length;
     out.warehouseSkippedOldEra = wl.length - targeted.length;
     const evType = A.PetDataEvent && A.PetDataEvent.VIEW_SINGLE_PET;
     if (evType) {
       for (let i = 0; i < targeted.length; i++) {
-        const item = targeted[i];
-        const id = n(item._nPetId || item.id);
-        if (!id) { out.warehouseFailed++; continue; }
-        const pet = await new Promise((resolve) => {
-          let done = false;
-          const finish = (v) => {
-            if (done) return;
-            done = true;
-            try { pd.removeEventListener(evType, onEvt); } catch (e) {}
-            clearTimeout(t);
-            resolve(v);
-          };
-          const onEvt = (e) => finish((e && e.param && e.param.pet) || null);
-          const t = setTimeout(() => finish(null), 6000);
-          try {
-            pd.addEventListener(evType, onEvt);
-            pd.viewSinglePet(id);
-          } catch (e) { finish(null); }
-        });
-        if (pet) { add(pet, 'vip'); out.warehouseFetched++; }
-        else out.warehouseFailed++;
+        try {
+          const item = targeted[i];
+          const id = n(field(item, ['_nPetId', 'id'], 0));
+          if (!id) { out.warehouseFailed++; continue; }
+          const pet = await new Promise((resolve) => {
+            let done = false;
+            const finish = (v) => {
+              if (done) return;
+              done = true;
+              try { pd.removeEventListener(evType, onEvt); } catch (e) {}
+              clearTimeout(t);
+              resolve(v);
+            };
+            const onEvt = (e) => finish((e && e.param && e.param.pet) || null);
+            const t = setTimeout(() => finish(null), 6000);
+            try {
+              pd.addEventListener(evType, onEvt);
+              pd.viewSinglePet(id);
+            } catch (e) { finish(null); }
+          });
+          if (pet && add(pet, 'vip')) out.warehouseFetched++;
+          else out.warehouseFailed++;
+        } catch (e) { out.warehouseFailed++; out.errs.push('warehouse:item ' + i + ':' + ((e && e.message) || e)); }
         if (throttleMs > 0) await sleep(throttleMs);
       }
     } else if (targeted.length) {
@@ -668,6 +692,11 @@ def summarize(val: dict) -> dict:
     }
 
 
+def scan_result_ok(val: Any) -> bool:
+    return (isinstance(val, dict) and isinstance(val.get("pets"), list)
+            and not (val.get("errs") or []) and not val.get("warehouseFailed"))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="一次只读接口调用采集灵初 / 神运精灵的完整培养状态")
     group = ap.add_mutually_exclusive_group()
@@ -700,15 +729,24 @@ def main(argv: list[str] | None = None) -> int:
     started = time.time()
     with client:
         val = client.eval(build_scan_js(eras, args.throttle_ms))
+    if not isinstance(val, dict):
+        print(json.dumps({"ok": False, "error": "扫描结果不是 JSON 对象", "out": out_path,
+                          "outPreserved": os.path.exists(out_path)}, ensure_ascii=False))
+        return 2
     val["schema"] = "aoqi-cultivation-state/1"
     val["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     val["elapsedSec"] = round(time.time() - started, 1)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
+    ok = scan_result_ok(val)
+    persisted = WRITE_UTILS.write_scan_snapshot(out_path, val, ok=ok)
     summary = summarize(val)
     summary["out"] = out_path
+    summary["ok"] = ok
+    if persisted.get("failedOut"):
+        summary["failedOut"] = persisted["failedOut"]
+    if not ok:
+        summary["outPreserved"] = persisted["outPreserved"]
     print(json.dumps(summary, ensure_ascii=False))
-    return 0 if not (val.get("errs") or []) and not val.get("warehouseFailed") else 2
+    return 0 if ok else 2
 
 
 if __name__ == "__main__":

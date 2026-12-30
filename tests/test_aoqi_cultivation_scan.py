@@ -45,6 +45,10 @@ def test_eras_and_js():
     assert "getStarGodItemById" in js and "getStarGodTypeData" in js and "getMyItemQuantityById" in js
     assert "if (it.quality < 5 || it.changeable || it.limited) continue;" in js
     assert "starGodUniquePack" in js and "jobs: safeRead" in js
+    assert "level: safeRead" in js and "power: safeRead" in js
+    assert "pack:item " in js and "warehouse:list " in js and "warehouse:item " in js
+    assert "out.errs.push('pet:' + bag" in js
+    assert "if (pet && add(pet, 'vip')) out.warehouseFetched++;" in js
     assert "readBalances" in js and "getMoneyByMoneytpye(33)" in js
     assert "nextUpgradeMaterial" in js and "readBadgeJob" in js and "badgeJobCache" in js
     assert "sourceStarCostCache" in js and "sourceStageCostCache" in js
@@ -54,7 +58,7 @@ def test_eras_and_js():
     assert "onlyPetIds" in js and "allowedPid" in js
     js_filtered = mod.build_scan_js(["灵初"], 0, [9, 246])
     assert "const onlyPetIds = [9, 246];" in js_filtered
-    assert "allowedPid(p && (p.id || p._nPetId))" in js_filtered
+    assert "allowedPid(pid)" in js_filtered
     assert "equipmentType: n(info.equipmentType || 0)" in js
     print("  ok  培养状态统一查询默认限定时代、只读接口、petIds 过滤与培养子系统字段")
 
@@ -118,11 +122,22 @@ def test_merge_scan_state_rejects_malformed_inputs():
     print("  ok  局部重扫合并拒绝非对象/畸形 pets 与非法 id")
 
 
+
+def test_scan_result_ok_requires_clean_pet_scan():
+    mod = load_mod()
+    assert mod.scan_result_ok({"pets": [{"id": 1}], "errs": [], "warehouseFailed": 0}) is True
+    assert mod.scan_result_ok({"pets": [], "errs": ["pet:pack:boom"], "warehouseFailed": 0}) is False
+    assert mod.scan_result_ok({"pets": [{"id": 1}], "errs": [], "warehouseFailed": 1}) is False
+    assert mod.scan_result_ok({"pets": "bad", "errs": []}) is False
+    assert mod.scan_result_ok(None) is False
+    print("  ok  培养状态扫描失败判定：存在精灵错误或仓库失败时拒绝覆盖主快照")
+
 def main():
     test_eras_and_js()
     test_merge_scan_state_keeps_untouched_pets()
     test_summarize()
     test_merge_scan_state_rejects_malformed_inputs()
+    test_scan_result_ok_requires_clean_pet_scan()
     print("全部通过 ✓")
 
 

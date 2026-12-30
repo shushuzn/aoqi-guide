@@ -114,14 +114,17 @@ SCAN_JS_TEMPLATE = r"""
     try {
       const raw = sgs.getStarGodTypeData() || [];
       const list = Array.isArray(raw) ? raw : Object.values(raw);
-      for (const t of list) {
-        const id = Number(t && (t._id || t.id) || 0);
-        if (!id) continue;
-        out.typeRestrictions[String(id)] = {
-          id: id,
-          name: String(t._name || t.name || ''),
-          limitJobExclusion: (t._limitJobExclusion || []).map(Number)
-        };
+      for (let i = 0; i < list.length; i++) {
+        try {
+          const t = list[i];
+          const id = Number(t && (t._id || t.id) || 0);
+          if (!id) continue;
+          out.typeRestrictions[String(id)] = {
+            id: id,
+            name: String(t._name || t.name || ''),
+            limitJobExclusion: (t._limitJobExclusion || []).map(Number)
+          };
+        } catch (e) { out.errs.push('types:item ' + i + ':' + (e && e.message || e)); }
       }
     } catch (e) { out.errs.push('types:' + (e && e.message || e)); }
   }
@@ -155,16 +158,16 @@ SCAN_JS_TEMPLATE = r"""
     return defs;
   }
   function slim(p, bag) {
-    if (!p) return;
-    const rid = Number(p.raceId || p._nRaceId || 0);
-    const pid = Number(p.id || p._nPetId || 0);
-    const name = String(p.name || p._sName || '');
-    if (!rid || !pid) return;
-    if (!inEra(name)) return;
-    const key = bag + ':' + pid;
-    if (seen[key]) return;
-    seen[key] = 1;
-    let jobs = [];
+    try {
+      if (!p) return false;
+      const rid = Number(p.raceId || p._nRaceId || 0);
+      const pid = Number(p.id || p._nPetId || 0);
+      const name = String(p.name || p._sName || '');
+      if (!rid || !pid) return false;
+      if (!inEra(name)) return false;
+      const key = bag + ':' + pid;
+      if (seen[key]) return false;
+      let jobs = [];
     try {
       const d = dict.getDataItemByRaceId(rid);
       jobs = ((d && d.jobs) || []).map(Number);
@@ -204,6 +207,7 @@ SCAN_JS_TEMPLATE = r"""
     } catch (e) { out.errs.push('slots:' + name + ':' + (e && e.message || e)); }
     let uniq = [];
     try { uniq = Array.from(p.starGodUniquePack || []).map(Number); } catch (e) {}
+    seen[key] = 1;
     out.pets.push({
       raceId: rid,
       id: pid,
@@ -218,6 +222,11 @@ SCAN_JS_TEMPLATE = r"""
       slots: slots,
       recommendedRed: recRed(rid)
     });
+    return true;
+    } catch (e) {
+      out.errs.push('pet:' + bag + ':' + ((e && e.message) || e));
+      return false;
+    }
   }
   collectItems();
   collectTypes();
@@ -225,11 +234,14 @@ SCAN_JS_TEMPLATE = r"""
   try {
     const pack = pd.getMyPets(0, false) || [];
     out.packCount = pack.length;
-    for (const p of pack) {
-      if (inEra(p && (p.name || p._sName))) {
-        out.packTargeted++;
-        try { slim(p, 'pack'); } catch (e) { out.errs.push('packPet:' + (e && e.message || e)); }
-      }
+    for (let i = 0; i < pack.length; i++) {
+      const p = pack[i];
+      try {
+        if (inEra(p && (p.name || p._sName))) {
+          out.packTargeted++;
+          slim(p, 'pack');
+        }
+      } catch (e) { out.errs.push('pack:item ' + i + ':' + ((e && e.message) || e)); }
     }
   } catch (e) { out.errs.push('pack:' + (e && e.message || e)); }
   try {
@@ -243,35 +255,44 @@ SCAN_JS_TEMPLATE = r"""
     });
     if (listed.timeout) out.errs.push('warehouse: timeout');
     if (listed.err) out.errs.push('warehouse: ' + listed.err);
-    const wl = listed.list || [];
+    const wl = Array.isArray(listed.list) ? listed.list : [];
     out.warehouseCount = wl.length;
-    const targeted = wl.filter((it) => inEra(it && (it._sName || it.name)));
+    const targeted = [];
+    for (let i = 0; i < wl.length; i++) {
+      try {
+        const it = wl[i];
+        if (inEra(it && (it._sName || it.name))) targeted.push(it);
+      } catch (e) { out.errs.push('warehouse:list ' + i + ':' + ((e && e.message) || e)); }
+    }
     out.warehouseTargeted = targeted.length;
     out.warehouseSkippedOldEra = wl.length - targeted.length;
     const evType = A.PetDataEvent && A.PetDataEvent.VIEW_SINGLE_PET;
     if (!evType) out.errs.push('no VIEW_SINGLE_PET event');
     else {
       for (let i = 0; i < targeted.length; i++) {
-        const item = targeted[i];
-        const id = Number(item._nPetId || 0);
-        if (!id) { out.warehouseFailed++; continue; }
-        const pet = await new Promise((resolve) => {
-          let done = false;
-          const finish = (v) => {
-            if (done) return;
-            done = true;
-            try { pd.removeEventListener(evType, onEvt); } catch (e) {}
-            clearTimeout(t);
-            resolve(v);
-          };
-          const onEvt = (e) => finish((e && e.param && e.param.pet) || null);
-          const t = setTimeout(() => finish(null), 6000);
-          try {
-            pd.addEventListener(evType, onEvt);
-            pd.viewSinglePet(id);
-          } catch (e) { finish(null); }
-        });
-        if (pet) { slim(pet, 'vip'); out.warehouseFetched++; } else { out.warehouseFailed++; }
+        try {
+          const item = targeted[i];
+          const id = Number(item._nPetId || 0);
+          if (!id) { out.warehouseFailed++; continue; }
+          const pet = await new Promise((resolve) => {
+            let done = false;
+            const finish = (v) => {
+              if (done) return;
+              done = true;
+              try { pd.removeEventListener(evType, onEvt); } catch (e) {}
+              clearTimeout(t);
+              resolve(v);
+            };
+            const onEvt = (e) => finish((e && e.param && e.param.pet) || null);
+            const t = setTimeout(() => finish(null), 6000);
+            try {
+              pd.addEventListener(evType, onEvt);
+              pd.viewSinglePet(id);
+            } catch (e) { finish(null); }
+          });
+          if (pet && slim(pet, 'vip')) out.warehouseFetched++;
+          else out.warehouseFailed++;
+        } catch (e) { out.warehouseFailed++; out.errs.push('warehouse:item ' + i + ':' + ((e && e.message) || e)); }
         if (throttleMs > 0) await new Promise((r) => setTimeout(r, throttleMs));
       }
     }
@@ -296,6 +317,11 @@ def build_scan_js(eras: list[str], throttle_ms: int) -> str:
     return SCAN_JS_TEMPLATE.replace("__ERAS__", json.dumps(eras, ensure_ascii=False)).replace(
         "__THROTTLE_MS__", str(max(0, int(throttle_ms)))
     )
+
+
+def scan_result_ok(val) -> bool:
+    return (isinstance(val, dict) and isinstance(val.get("pets"), list)
+            and not (val.get("errs") or []) and not val.get("warehouseFailed"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -330,11 +356,15 @@ def main(argv: list[str] | None = None) -> int:
     started = time.time()
     with client:
         val = client.eval(build_scan_js(eras, args.throttle_ms))
+    if not isinstance(val, dict):
+        print(json.dumps({"ok": False, "error": "扫描结果不是 JSON 对象", "out": out_path,
+                          "outPreserved": os.path.exists(out_path)}, ensure_ascii=False))
+        return 2
     val["schema"] = "aoqi-stargod-state/1"
     val["collectedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     val["elapsedSec"] = round(time.time() - started, 1)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
+    ok = scan_result_ok(val)
+    persisted = WRITE_UTILS.write_scan_snapshot(out_path, val, ok=ok)
     summary = {
         "out": out_path,
         "pets": len(val.get("pets") or []),
@@ -349,8 +379,13 @@ def main(argv: list[str] | None = None) -> int:
         "errs": val.get("errs"),
         "elapsedSec": val.get("elapsedSec"),
     }
+    summary["ok"] = ok
+    if persisted.get("failedOut"):
+        summary["failedOut"] = persisted["failedOut"]
+    if not ok:
+        summary["outPreserved"] = persisted["outPreserved"]
     print(json.dumps(summary, ensure_ascii=False))
-    return 0
+    return 0 if ok else 2
 
 
 if __name__ == "__main__":

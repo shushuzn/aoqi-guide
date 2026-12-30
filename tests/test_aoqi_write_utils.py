@@ -475,6 +475,25 @@ def test_strict_snapshot_and_flag_helpers():
     print("  ok  共享严格整数/布尔/快照精灵校验助手")
 
 
+
+def test_write_scan_snapshot_preserves_main_on_failure():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "state.json")
+        mod.atomic_write_json(out, {"pets": [{"id": 1}], "errs": []})
+        old = open(out, encoding="utf-8").read()
+        res = mod.write_scan_snapshot(out, {"pets": [], "errs": ["pet:1:bad"]}, ok=False)
+        assert res["ok"] is False and res["outPreserved"] is True
+        assert res["failedOut"] == os.path.join(td, "state.failed.json")
+        assert open(out, encoding="utf-8").read() == old
+        assert json.load(open(res["failedOut"], encoding="utf-8"))["errs"] == ["pet:1:bad"]
+        res2 = mod.write_scan_snapshot(out, {"pets": [{"id": 2}], "errs": []}, ok=True)
+        assert res2["ok"] is True and json.load(open(out, encoding="utf-8"))["pets"] == [{"id": 2}]
+        res3 = mod.write_scan_snapshot(out, "not-json-object", ok=True)
+        assert res3["ok"] is False and res3["failedOut"] is None and res3["error"] == "扫描结果不是 JSON 对象"
+        assert json.load(open(out, encoding="utf-8"))["pets"] == [{"id": 2}]
+    print("  ok  扫描失败写独立失败文件且不覆盖有效主快照")
+
 def main():
     test_atomic_write_text_and_json()
     test_classify_write_resp_python_and_js_parity()
@@ -485,6 +504,7 @@ def main():
     test_finalize_write_result_unifies_pending_fields_and_warnings()
     test_assert_outside_repo()
     test_parse_eras_and_require_object_list()
+    test_write_scan_snapshot_preserves_main_on_failure()
     test_strict_json_list_and_merge_helpers()
     test_strict_snapshot_and_flag_helpers()
     print("全部通过 ✓")

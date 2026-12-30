@@ -146,14 +146,17 @@ class PlanTests(unittest.TestCase):
         self.assertIn('"targetKind":"PetOpen"', js)
         self.assertIn('"targetRace":6531', js)
         self.assertIn('"predId":0', js)
+        self.assertIn('"predRace":0', js)
         self.assertIn('"prereqRaces":[5418]', js)
         self.assertIn('"directNew":true', js)
         self.assertIn("写前目标精灵已拥有 raceId=", js)
         self.assertIn("写前已拥有进化前置 raceId=", js)
         self.assertIn("payload.ch = Number(cfg.optionIndex)", js)
-        ev = self.mod.build_evolve_js(-1, 5418, 6531, 700, 8000, 1050, ch=0)
+        ev = self.mod.build_evolve_js(-1, 0, 6531, 700, 8000, 1050, ch=0)
         self.assertIn('"pi":-1', ev)
         self.assertIn('"ch":0', ev)
+        self.assertIn('"predRace":0', ev)
+        self.assertIsNone(self.mod.validate_evolve_row(row))
         # 任选已领取/目标已拥有时阻断
         raw_used = snap(self.pets, cn="2:1111")
         raw_used["exchangeRaw"]["bi162"] = {"pv": {"pl": [{}, {"po": True}, {}]}, "tl": 0}
@@ -216,6 +219,12 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(crow["directNew"])
         self.assertEqual(crow["pi"], 303)
         self.assertEqual(crow["ri"], 6531)
+        js_inherit = self.mod.build_exchange_js(crow, 8000, 1050)
+        self.assertIn('"directNew":false', js_inherit)
+        self.assertIn('"predId":303', js_inherit)
+        self.assertIn('"predRace":5418', js_inherit)
+        self.assertEqual(crow.get("targetDirectNew"), True)
+        self.assertIsNone(self.mod.validate_evolve_row(crow))
 
     def test_plan_petopen_direct_new_without_prereq(self):
         meta = {165: dict(META[165], evoType=3, directNew=True)}
@@ -597,6 +606,98 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(outcomes[0]["verified"])
         self.assertIn("操作门禁未通过", outcomes[0]["errors"][0])
         self.assertTrue(apply_error and "第 165 项" in apply_error)
+
+    def test_execute_plan_direct_new_forces_pred_race_zero_and_preflight(self):
+        from types import SimpleNamespace
+        mod = self.mod
+
+        def make_row(**kw):
+            row = {"index": 165, "name": "测试直接新获得", "kind": "Choice",
+                   "targetExchangeType": "PetOpen", "exchangeType": "Choice",
+                   "qty": 1, "cost": 300, "shopState": {"tl": 0},
+                   "action": "exchange_then_evolve", "directNew": True, "pi": -1,
+                   "ri": 7001, "raceId": 7001, "evi": 1022, "prereqRaces": [5289],
+                   "predRaceId": 5289, "prereqRaceId": 5289, "needsMoveToBag": False}
+            row.update(kw)
+            return row
+
+        snapshot = {"ok": True, "errors": [], "pets": [], "packCount": 0, "capacity": 20,
+                    "exchangeRaw": {"bi165": {"tl": 0}}}
+
+        class FakeClient:
+            def __init__(self):
+                self.calls = []
+
+            def eval(self, js):
+                self.calls.append(js)
+                if js == "EXCHANGE":
+                    return {"ok": True, "errors": []}
+                if js == "EVOLVE":
+                    return {"ok": True, "errors": []}
+                raise AssertionError(js)
+
+        refresh = SimpleNamespace(
+            refresh_owned_from_snapshot=lambda *a, **k: {"ok": True},
+            require_refresh_ok=lambda *a, **k: None,
+            RefreshError=RuntimeError,
+        )
+        args = SimpleNamespace(apply=True, task="task.json", owned_out="x",
+                               wait_ms=1000, throttle_ms=0)
+        captured = []
+        guards = []
+        orig = (mod.plan_items, mod.guard_step, mod.build_exchange_js,
+                mod.build_evolve_js, mod.build_move_js, mod.build_read_js)
+        try:
+            mod.plan_items = lambda *a, **k: {"canApply": True, "items": [make_row()]}
+            mod.guard_step = lambda task, surface: guards.append(surface)
+            mod.build_exchange_js = lambda *a, **k: "EXCHANGE"
+            mod.build_evolve_js = lambda pi, pred_race, ri, evi, wait, thr, **k: (
+                captured.append((pi, pred_race, ri, evi, k.get("ch"))) or "EVOLVE")
+            mod.build_move_js = lambda *a, **k: (_ for _ in ()).throw(AssertionError("不应取回"))
+            mod.build_read_js = lambda *a, **k: "READ"
+            client = FakeClient()
+            _p, _o, err, outcomes = mod.execute_plan_on_snapshot(
+                client, snapshot, [165], {}, {}, {}, 0, 0, 1, args, refresh, "out.json")
+            self.assertIsNone(err)
+            self.assertEqual(captured, [(-1, 0, 7001, 1022, 0)])
+            self.assertEqual(client.calls, ["EXCHANGE", "EVOLVE"])
+            self.assertTrue(outcomes[0]["verified"])
+            self.assertNotIn("partialState", outcomes[0])
+
+            # 写前校验失败：不得发送兑换，零写入，无部分成功标记
+            mod.plan_items = lambda *a, **k: {"canApply": True,
+                                               "items": [make_row(evi=0)]}
+            mod.build_evolve_js = orig[3]
+            client2 = FakeClient()
+            guards2 = []
+            mod.guard_step = lambda task, surface: guards2.append(surface)
+            _p, _o, err2, outcomes2 = mod.execute_plan_on_snapshot(
+                client2, snapshot, [165], {}, {}, {}, 0, 0, 1, args, refresh, "out.json")
+            self.assertEqual(client2.calls, [])
+            self.assertEqual(guards2, [])
+            self.assertIn("写前进化负载校验失败", outcomes2[0]["errors"][0])
+            self.assertNotIn("partialState", outcomes2[0])
+
+            # 兑换成功但进化前门禁失败：保留兑换结果并结构化提示恢复路径
+            mod.plan_items = lambda *a, **k: {"canApply": True, "items": [make_row()]}
+            def stop_after_exchange(task, surface):
+                if surface.startswith("确定："):
+                    raise SystemExit("操作门禁未通过（确定）：缺少确认")
+            mod.guard_step = stop_after_exchange
+            mod.build_evolve_js = lambda *a, **k: "EVOLVE"
+            client3 = FakeClient()
+            _p, _o, err3, outcomes3 = mod.execute_plan_on_snapshot(
+                client3, snapshot, [165], {}, {}, {}, 0, 0, 1, args, refresh, "out.json")
+            self.assertEqual(client3.calls, ["EXCHANGE"])
+            partial = outcomes3[0].get("partialState")
+            self.assertEqual(partial["stage"], "exchange_ok_evolve_pending")
+            self.assertEqual(partial["raceId"], 7001)
+            self.assertEqual(partial["recoveryScript"], "scripts/aoqi-pet-evo.py")
+            self.assertEqual(partial["recoveryArgs"], ["--ri", "7001"])
+            self.assertTrue(err3 and "第 165 项" in err3)
+        finally:
+            (mod.plan_items, mod.guard_step, mod.build_exchange_js,
+             mod.build_evolve_js, mod.build_move_js, mod.build_read_js) = orig
 
     def test_item_target_suffix_includes_confirmed_target_name(self):
         row = {"kind": "CommonEnhancePrize", "pet": {"name": "[灵初]溯游忆梦·弥梦离", "raceId": 6531}}

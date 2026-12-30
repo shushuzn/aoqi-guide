@@ -1023,8 +1023,53 @@ def build_read_js(wait_ms: int) -> str:
     return READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
+def evolve_plan_from_row(row: dict[str, Any]) -> dict[str, Any]:
+    """把兑换行还原为 validate_evolve_plan 可校验的 1022_1 计划。"""
+    direct_new = bool(row.get("directNew"))
+    return {
+        "kind": "PetOpen",
+        "raceId": int(row.get("ri") or row.get("raceId") or 0),
+        "evi": int(row.get("evi") or 0),
+        "ch": 0 if direct_new else 1,
+        "pi": int(row.get("pi") if row.get("pi") is not None else 0),
+        "directNew": direct_new,
+        "predRaceId": 0 if direct_new else int(row.get("predRaceId") or row.get("prereqRaceId") or 0),
+        "prereqRaces": [int(x) for x in (row.get("prereqRaces") or []) if int(x) > 0],
+        "needsMoveToBag": bool(row.get("needsMoveToBag")),
+    }
+
+
+def validate_evolve_row(row: dict[str, Any]) -> str | None:
+    return PET_ACQUIRE.validate_evolve_plan(evolve_plan_from_row(row))
+
+
+def partial_exchange_state(row: dict[str, Any], item_out: dict[str, Any]) -> dict[str, Any] | None:
+    """兑换已成功但 PetOpen 进化未完成时，输出结构化部分成功与恢复入口（不自动重试）。"""
+    if row.get("action") != "exchange_then_evolve" or item_out.get("verified"):
+        return None
+    ex = item_out.get("exchange")
+    if not isinstance(ex, dict) or ex.get("ok") is not True:
+        return None
+    ri = int(row.get("ri") or 0)
+    recovery_args = ["--ri", str(ri)]
+    if not row.get("directNew") and int(row.get("pi") or 0) > 0:
+        recovery_args.extend(["--pi", str(int(row.get("pi") or 0))])
+    return {
+        "stage": "exchange_ok_evolve_pending",
+        "raceId": ri,
+        "currencySpent": int(row.get("cost") or 0),
+        "opened": True,
+        "recoveryScript": "scripts/aoqi-pet-evo.py",
+        "recoveryArgs": recovery_args,
+        "note": "兑换已成功并开启 PetOpen，但进化领取未完成；禁止重复兑换，按恢复脚本补齐领取",
+    }
+
+
 def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> str:
     kind = str(meta.get("kind") or meta.get("exchangeType") or "unknown")
+    # 计划行同时带实际路线 directNew 与静态能力 targetDirectNew；实际路线优先，
+    # 避免 Choice 目标支持直接新获得但账号已有前置、实际走继承时被当成 directNew。
+    direct_new = bool(meta["directNew"]) if "directNew" in meta and meta.get("directNew") is not None else bool(meta.get("targetDirectNew"))
     cfg = {
         "waitMs": max(1000, int(wait_ms)), "throttleMs": max(0, int(throttle_ms)),
         "shopId": EXCHANGE_SHOP_ID, "index": int(meta["index"]), "cost": int(meta["cost"]),
@@ -1041,11 +1086,11 @@ def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> s
         "optionIndex": int(meta.get("choiceIndex", -1)),
         "targetKind": str(meta.get("targetExchangeType") or kind),
         "targetRace": int(meta.get("choiceRaceId") or meta.get("ri") or meta.get("raceId") or 0),
-        "predId": int(meta.get("pi") or 0) if str(meta.get("targetExchangeType") or kind) == "PetOpen" and not bool(meta.get("directNew") or meta.get("targetDirectNew")) else 0,
-        "predRace": int(meta.get("predRaceId") or meta.get("prereqRaceId") or 0),
+        "predId": int(meta.get("pi") or 0) if str(meta.get("targetExchangeType") or kind) == "PetOpen" and not direct_new else 0,
+        "predRace": 0 if direct_new else int(meta.get("predRaceId") or meta.get("prereqRaceId") or 0),
         "prereqRaces": [int(x) for x in (meta.get("prereqRaces") or [])],
         "needsMoveToBag": bool(meta.get("needsMoveToBag")),
-        "directNew": bool(meta.get("directNew") or meta.get("targetDirectNew")),
+        "directNew": direct_new,
         "exchangeCmd": EXCHANGE_CMD, "exchangeReadCmd": EXCHANGE_READ_CMD,
     }
     js = WRITE_UTILS.inject_write_resp_classifier(EXCHANGE_JS_TEMPLATE)
@@ -1447,7 +1492,7 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
                 row["evi"] = int(pet_meta.get("evi") or 0)
                 if row["directNew"]:
                     row.update({"pi": -1, "predLevel": 0, "predBag": "none",
-                                "needsMoveToBag": False})
+                                "needsMoveToBag": False, "predRaceId": 0})
                 else:
                     row.update({
                         "pi": int(pet_meta.get("pi") or 0),
@@ -1456,9 +1501,13 @@ def plan_items(items: list[int], meta_map: dict[int, dict[str, Any]], evo_config
                         "needsMoveToBag": bool(pet_meta.get("needsMoveToBag")),
                         "predRaceId": int(pet_meta.get("predRaceId") or 0),
                     })
-                    if row["needsMoveToBag"] and capacity > 0 and pack_count >= capacity:
+                evolve_err = validate_evolve_row(row)
+                if evolve_err:
+                    blocked = f"进化负载校验失败：{evolve_err}"
+                elif row.get("needsMoveToBag"):
+                    if capacity > 0 and pack_count >= capacity:
                         blocked = f"背包已满（{pack_count}/{capacity}），无法把前置形态取回背包"
-                    elif row["needsMoveToBag"]:
+                    else:
                         pack_count += 1
         elif not blocked and target_etype == "PetGain":
             row.update({"ri": int(target_meta.get("raceId") or 0),
@@ -1554,7 +1603,29 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 "action": row.get("action"), "exchange": None, "move": None, "evolve": None,
                 "verified": False, "errors": [],
             }
+            evolve_js = None
+            move_js = None
+            direct_new = False
+            pred_race = 0
             try:
+                if row.get("action") == "exchange_then_evolve":
+                    evolve_err = validate_evolve_row(row)
+                    if evolve_err:
+                        item_out["errors"].append("写前进化负载校验失败：" + evolve_err)
+                        raise _ItemStop()
+                    direct_new = bool(row.get("directNew"))
+                    pred_race = 0 if direct_new else int(row.get("predRaceId") or row.get("prereqRaceId") or 0)
+                    try:
+                        if row.get("needsMoveToBag"):
+                            move_js = build_move_js(int(row["pi"]), args.wait_ms,
+                                                    args.throttle_ms, pred_race=pred_race)
+                        evolve_js = build_evolve_js(
+                            int(row["pi"]), pred_race, int(row["ri"]), int(row["evi"]),
+                            args.wait_ms, args.throttle_ms, ch=0 if direct_new else 1,
+                            prereq_races=[int(x) for x in (row.get("prereqRaces") or [])])
+                    except Exception as exc:
+                        item_out["errors"].append("写前进化负载构造失败：" + str(exc))
+                        raise _ItemStop()
                 target_suffix = item_target_suffix(row)
                 surface = f"兑换：{row.get('name')}{target_suffix}"
                 if int(row.get("qty") or 1) > 1:
@@ -1568,13 +1639,10 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                         item_out["errors"].append("兑换写请求或回读校验未通过")
                     raise _ItemStop()
                 if row.get("action") == "exchange_then_evolve":
-                    direct_new = bool(row.get("directNew"))
-                    pred_race = int(row.get("predRaceId") or row.get("prereqRaceId") or 0)
                     done_surface = f"确定：{row.get('name')}{target_suffix}{'新获得' if direct_new else '进化'}"
                     if row.get("needsMoveToBag"):
                         guard_step(args.task, done_surface)
-                        mv = client.eval(build_move_js(int(row["pi"]), args.wait_ms,
-                                                       args.throttle_ms, pred_race=pred_race))
+                        mv = client.eval(move_js)
                         item_out["move"] = mv
                         item_out["errors"].extend(x for x in (mv.get("errors") or []))
                         if not mv.get("ok"):
@@ -1583,11 +1651,7 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                             raise _ItemStop()
                     else:
                         guard_step(args.task, done_surface)
-                    ev = client.eval(build_evolve_js(int(row["pi"]), pred_race,
-                                                     int(row["ri"]), int(row["evi"]),
-                                                     args.wait_ms, args.throttle_ms,
-                                                     ch=0 if direct_new else 1,
-                                                     prereq_races=[int(x) for x in (row.get("prereqRaces") or [])]))
+                    ev = client.eval(evolve_js)
                     item_out["evolve"] = ev
                     item_out["errors"].extend(x for x in (ev.get("errors") or []))
                     if not ev.get("ok"):
@@ -1678,6 +1742,9 @@ def execute_plan_on_snapshot(client, snapshot, items, meta_map, evo_config, good
                 item_out["errors"].append(f"执行中断：{msg}")
                 if apply_error is None:
                     apply_error = f"第 {row['index']} 项执行中断：{msg}"
+            partial = partial_exchange_state(row, item_out)
+            if partial:
+                item_out["partialState"] = partial
             outcomes.append(item_out)
             if item_out["errors"]:
                 break

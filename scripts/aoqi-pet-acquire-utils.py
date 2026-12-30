@@ -256,6 +256,10 @@ def validate_evolve_plan(plan: dict[str, Any] | None) -> str | None:
     if ch == 0:
         if pi != -1 or not plan.get("directNew"):
             return "直接新获得计划必须为 pi=-1 且 directNew=true"
+        if pred_race != 0:
+            return "直接新获得计划 predRaceId 必须为 0"
+        if plan.get("needsMoveToBag"):
+            return "直接新获得计划不能包含前置取回步骤"
     else:
         if pi <= 0:
             return "进化计划必须提供有效前置实例 id"
@@ -318,10 +322,12 @@ def apply_pet_acquisition(row: dict[str, Any], client: Any, wait_ms: int,
             res["errors"].extend(mv.get("errors") or ["前置精灵取回背包失败"])
             res["ok"] = False
             return res
+    ch = _int_or_zero(pc.get("ch"))
+    pred_race = 0 if ch == 0 else _int_or_zero(pc.get("predRaceId"))
     ev = client.eval(build_evolve_js(
-        _int_or_zero(pc.get("pi")), _int_or_zero(pc.get("predRaceId")),
+        _int_or_zero(pc.get("pi")), pred_race,
         _int_or_zero(pc.get("raceId")), _int_or_zero(pc.get("evi")),
-        wait_ms, throttle_ms, ch=_int_or_zero(pc.get("ch")),
+        wait_ms, throttle_ms, ch=ch,
         prereq_races=[int(x) for x in (pc.get("prereqRaces") or [])],
     ))
     res["evolution"] = ev

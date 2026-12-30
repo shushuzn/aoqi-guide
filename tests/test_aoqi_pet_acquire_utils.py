@@ -77,6 +77,8 @@ def test_validate_evolve_plan_invariants():
     assert mod.validate_evolve_plan(good_evo) is None
     bad_cases = [
         dict(good_new, pi=880),
+        dict(good_new, predRaceId=5918),
+        dict(good_new, needsMoveToBag=True),
         dict(good_new, directNew=False),
         dict(good_evo, pi=-1),
         dict(good_evo, pi=0),
@@ -108,6 +110,12 @@ def test_apply_pet_acquisition_guard_and_stats():
                              "prereqRaces": [5918], "needsMoveToBag": False}}
     out = mod.apply_pet_acquisition(bad_row, Client(), 1000, 0)
     assert out["ok"] is False and out["writeAttempted"] == 0 and not calls
+    bad_pred = {"petChoice": {"kind": "PetOpen", "raceId": 6916, "evi": 756, "ch": 0,
+                              "pi": -1, "predRaceId": 5918, "directNew": True,
+                              "prereqRaces": [5918], "needsMoveToBag": False}}
+    out = mod.apply_pet_acquisition(bad_pred, Client(), 1000, 0)
+    assert out["ok"] is False and out["writeAttempted"] == 0 and not calls
+    assert any("predRaceId 必须为 0" in e for e in out["errors"])
     # 合法直接新获得
     row = {"petChoice": {"kind": "PetOpen", "raceId": 6916, "evi": 756, "ch": 0,
                          "pi": -1, "predRaceId": 0, "directNew": True,

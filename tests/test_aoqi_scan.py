@@ -617,6 +617,31 @@ def test_fetch_scan_reuses_shared_launch_helper():
     print("  ok  fetch_scan 复用共享 launch_game_page、异常关闭浏览器与超时提示")
 
 
+
+def test_scan_js_isolates_bad_pet_and_refuses_partial_owned_overwrite():
+    mod = load_scan()
+    js = mod.SCAN_JS
+    assert "catch (e) { return null; }" in js
+    assert "out.errs.push('pet:' + bag" in js
+    assert "panel-item:" in js
+    with tempfile.TemporaryDirectory() as td:
+        owned = os.path.join(td, "owned.json")
+        pool = os.path.join(td, "pool.json")
+        panels = os.path.join(td, "panels.json")
+        old = {"schema": "aoqi-owned/1", "pets": [{"raceId": 1, "id": 2, "name": "旧宠", "bag": "pack"}],
+               "owned": ["1"], "unmatched": [], "refresh": {}}
+        json.dump(old, open(owned, "w", encoding="utf-8"), ensure_ascii=False)
+        original = open(owned, encoding="utf-8").read()
+        try:
+            mod.apply_scan_result({"pets": [{"raceId": 1, "id": 2, "name": "旧宠", "bag": "pack"}],
+                                   "errs": ["pet:vip:power:9:bad"]},
+                                  ["owned", "pool"], owned_file=owned, pool_file=pool, panels_file=panels)
+            raise AssertionError("存在精灵枚举错误时不应覆盖拥有精灵缓存")
+        except SystemExit as exc:
+            assert "拒绝覆盖已有拥有精灵缓存" in str(exc)
+        assert open(owned, encoding="utf-8").read() == original
+    print("  ok  拥有精灵扫描单宠异常隔离且枚举错误时拒绝覆盖缓存")
+
 def main():
     test_regen_prefers_current_pets_over_stale_owned()
     test_pool_excludes_contract_pets_and_scan_collects_summoner_fields()
@@ -636,6 +661,7 @@ def main():
     test_default_login_dir_outside_repo_and_legacy_migration()
     test_bind_history_falls_back_to_legacy_profile_when_default_empty()
     test_fetch_scan_reuses_shared_launch_helper()
+    test_scan_js_isolates_bad_pet_and_refuses_partial_owned_overwrite()
     print("全部通过 ✓")
 
 

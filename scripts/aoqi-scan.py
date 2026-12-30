@@ -101,16 +101,18 @@ SCAN_JS = r"""
     return panel;
   }
   function readPanel(p) {
-    const bp = p && p.battleProperty;
-    if (!bp) return null;
-    return normalizePanel({
-      life: bp.maxHP,
-      pa: bp.superPhysicalAttack,
-      pd: bp.superPhysicalDefence,
-      ma: bp.superMagicAttack,
-      md: bp.superMagicDefence,
-      speed: bp.speed
-    });
+    try {
+      const bp = p && p.battleProperty;
+      if (!bp) return null;
+      return normalizePanel({
+        life: bp.maxHP,
+        pa: bp.superPhysicalAttack,
+        pd: bp.superPhysicalDefence,
+        ma: bp.superMagicAttack,
+        md: bp.superMagicDefence,
+        speed: bp.speed
+      });
+    } catch (e) { return null; }
   }
   function readAttr(p) {
     try {
@@ -122,27 +124,40 @@ SCAN_JS = r"""
   }
   function add(p, bag) {
     if (!p) return null;
-    const rid = Number(p.raceId), pid = Number(p.id);
-    if (!rid || !pid) return null;
-    const k = bag + ':' + pid;
-    if (seen[k]) return null;
-    seen[k] = 1;
-    const rec = {raceId: rid, id: pid, name: String(p.name || ''), level: Number(p.level) || 0,
-                 power: Number(p.battlePower) || 0, bag: bag};
-    const summonerId = Number(p._summonerId || p.summonerId || 0);
-    const summonerRaceId = Number(p._summonerRaceId || p.summonerRaceId || 0);
-    const summonedId = Number(p._summonedId || p.summonedId || 0);
-    if (Number.isFinite(summonerId) && summonerId > 0) {
-      rec.summonerId = summonerId;
-      if (Number.isFinite(summonerRaceId) && summonerRaceId > 0) rec.summonerRaceId = summonerRaceId;
+    try {
+      const rid = Number(p.raceId), pid = Number(p.id);
+      if (!rid || !pid) return null;
+      const k = bag + ':' + pid;
+      if (seen[k]) return null;
+      let name = '', level = 0, power = 0;
+      try { name = String(p.name || ''); }
+      catch (e) { out.errs.push('pet:' + bag + ':name:' + pid + ':' + ((e && e.message) || e)); }
+      try { level = Number(p.level) || 0; }
+      catch (e) { out.errs.push('pet:' + bag + ':level:' + pid + ':' + ((e && e.message) || e)); }
+      try { power = Number(p.battlePower) || 0; }
+      catch (e) { out.errs.push('pet:' + bag + ':power:' + pid + ':' + ((e && e.message) || e)); }
+      const rec = {raceId: rid, id: pid, name: name, level: level, power: power, bag: bag};
+      try {
+        const summonerId = Number(p._summonerId || p.summonerId || 0);
+        const summonerRaceId = Number(p._summonerRaceId || p.summonerRaceId || 0);
+        const summonedId = Number(p._summonedId || p.summonedId || 0);
+        if (Number.isFinite(summonerId) && summonerId > 0) {
+          rec.summonerId = summonerId;
+          if (Number.isFinite(summonerRaceId) && summonerRaceId > 0) rec.summonerRaceId = summonerRaceId;
+        }
+        if (Number.isFinite(summonedId) && summonedId > 0) rec.summonedId = summonedId;
+      } catch (e) { out.errs.push('pet:' + bag + ':summoner:' + pid + ':' + ((e && e.message) || e)); }
+      const attr = readAttr(p);
+      if (attr) rec.attr = attr;
+      const panel = readPanel(p);
+      if (panel) rec.panel = panel;
+      seen[k] = 1;
+      out.pets.push(rec);
+      return rec;
+    } catch (e) {
+      out.errs.push('pet:' + bag + ':' + ((e && e.message) || e));
+      return null;
     }
-    if (Number.isFinite(summonedId) && summonedId > 0) rec.summonedId = summonedId;
-    const attr = readAttr(p);
-    if (attr) rec.attr = attr;
-    const panel = readPanel(p);
-    if (panel) rec.panel = panel;
-    out.pets.push(rec);
-    return rec;
   }
   try {
     const pd = SC.getService('PetDataService');
@@ -214,22 +229,27 @@ SCAN_JS = r"""
         for (const item of pending) {
           if (performance.now() > deadline) { out.errs.push('panels: deadline reached'); pending = []; break; }
           if (requests++ > 0) await sleep(1000);
-          const detail = await fetchDetail(item.id);
-          const panel = detail && Number(detail.id) === item.id ? readPanel(detail) : null;
-          if (!detail || !panel) { next.push(item); continue; }
-          item.panel = panel;
-          if (Number(detail.level)) item.level = Number(detail.level);
-          if (Number(detail.battlePower)) item.power = Number(detail.battlePower);
-          if (detail.name) item.name = String(detail.name);
-          const detailSummonerId = Number(detail._summonerId || detail.summonerId || 0);
-          if (Number.isFinite(detailSummonerId) && detailSummonerId > 0) {
-            item.summonerId = detailSummonerId;
-            const detailSummonerRaceId = Number(detail._summonerRaceId || detail.summonerRaceId || 0);
-            if (Number.isFinite(detailSummonerRaceId) && detailSummonerRaceId > 0) item.summonerRaceId = detailSummonerRaceId;
+          try {
+            const detail = await fetchDetail(item.id);
+            const panel = detail && Number(detail.id) === item.id ? readPanel(detail) : null;
+            if (!detail || !panel) { next.push(item); continue; }
+            item.panel = panel;
+            if (Number(detail.level)) item.level = Number(detail.level);
+            if (Number(detail.battlePower)) item.power = Number(detail.battlePower);
+            if (detail.name) item.name = String(detail.name);
+            const detailSummonerId = Number(detail._summonerId || detail.summonerId || 0);
+            if (Number.isFinite(detailSummonerId) && detailSummonerId > 0) {
+              item.summonerId = detailSummonerId;
+              const detailSummonerRaceId = Number(detail._summonerRaceId || detail.summonerRaceId || 0);
+              if (Number.isFinite(detailSummonerRaceId) && detailSummonerRaceId > 0) item.summonerRaceId = detailSummonerRaceId;
+            }
+            const attr = readAttr(detail);
+            if (attr) item.attr = attr;
+            out.panelFetched++;
+          } catch (e) {
+            out.errs.push('panel-item:' + ((item && item.id) || '?') + ':' + ((e && e.message) || e));
+            next.push(item);
           }
-          const attr = readAttr(detail);
-          if (attr) item.attr = attr;
-          out.panelFetched++;
         }
         pending = next;
       }
@@ -519,7 +539,7 @@ def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: i
         )
         val = pg.evaluate(SCAN_JS)
         errs = val.get("errs") or []
-        pack_err = any(str(e).startswith("pack:") for e in errs)
+        pack_err = any(str(e).startswith(("pack:", "pet:pack:")) for e in errs)
         nick_err = any(str(e).startswith("nick:") for e in errs)
         if not pack_err and (val.get("packCount") or 0) > 0:
             pack_ready = True
@@ -958,6 +978,10 @@ def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: st
     summary: dict = {"scopes": [s for s in NEED_SCOPES if s in needs_set], "ts": ts}
 
     if "owned" in needs_set:
+        enum_errs = [str(e) for e in (scan.get("errs") or [])
+                     if str(e).startswith(("pack:", "vip:", "pet:"))]
+        if enum_errs:
+            raise SystemExit("扫描精灵枚举存在错误，拒绝覆盖已有拥有精灵缓存：" + "；".join(enum_errs[:5]))
         if not scan_pets:
             raise SystemExit("扫描结果为空：登录可能失败，请重新绑定账号。")
         pets = scan_pets
