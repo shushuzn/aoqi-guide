@@ -29,7 +29,11 @@ def test_stargod_plan_and_blocks():
     full_pet["starGod"]["slots"][0]["level"] = 8
     full = mod.make_stargod_plan(full_pet, 0, "step", 10000)
     assert full["feasible"] is False and "已满级" in full["errors"][0]
-    print("  ok  星神槽升级计划、锁定 / 满级 / 资源不足阻断")
+    low_pet = stargod_pet()
+    low_pet["starGod"]["slots"][0]["quality"] = 4
+    low = mod.make_stargod_plan(low_pet, 0, "step", 10000)
+    assert low["feasible"] is False and "金色及以上" in low["errors"][0]
+    print("  ok  星神槽升级计划、锁定 / 低品质 / 满级 / 资源不足阻断")
 
 
 def test_stargod_preview_does_not_write():
@@ -162,7 +166,16 @@ def test_stargod_wear_plan_and_blocks():
     dup = mod.make_stargod_wear_plan(pet, slots, 1, "equip", info66, 1)
     assert dup["feasible"] is False and "同类的星神" in dup["errors"][0]
     low = mod.make_stargod_wear_plan(pet, slots, 0, "equip", info68, 1, cur10)
-    assert low["feasible"] is False and "品质比较高" in low["errors"][0]
+    assert low["feasible"] is False and "只允许装备金色及以上星神" in low["errors"][0]
+    purple = mod.make_stargod_wear_plan(
+        pet, slots, 1, "equip",
+        {"defineId": 69, "name": "紫品星神", "starGodType": 10, "quality": 4, "changeable": False}, 1)
+    assert purple["feasible"] is False and "只允许装备金色及以上星神" in purple["errors"][0]
+    down = mod.make_stargod_wear_plan(
+        pet, slots, 2, "equip",
+        {"defineId": 70, "name": "高品护体", "starGodType": 9, "quality": 5, "changeable": False}, 1,
+        {"name": "气贯星河二", "starGodType": 4, "quality": 6, "changeable": False})
+    assert down["feasible"] is False and "品质比较高" in down["errors"][0]
     change = mod.make_stargod_wear_plan(pet, slots, 1, "equip", info75, 1)
     assert change["feasible"] is False and "只能装备在万变星神格" in change["errors"][0]
     change2 = mod.make_stargod_wear_plan(pet, slots, 0, "equip",
@@ -184,7 +197,7 @@ def test_stargod_wear_plan_and_blocks():
     ok = mod.make_stargod_wear_plan(pet, slots, 0, "equip", info70, 1, cur10)
     assert ok["feasible"] is True and ok["target"]["defineId"] == 70
     assert ok["slotBefore"]["defineId"] == 10
-    print("  ok  星神穿戴计划、同类重复 / 低品质 / 万变格 / 职业限制 / 万变不可卸 / 空槽卸下阻断")
+    print("  ok  星神穿戴计划、金色品质下限 / 同类重复 / 降品质 / 万变格 / 职业限制 / 万变不可卸 / 空槽卸下阻断")
 
 
 def test_stargod_wear_plan_real_live_empty_slot():

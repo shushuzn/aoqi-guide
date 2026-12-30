@@ -70,6 +70,7 @@ BREAKDOWN_GAP_FIELDS = (
 
 # 与 aoqi-cultivate.py 同源的星神槽升级消耗（微灵星元，按当前等级升到下一级）。
 STARGOD_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+STARGOD_MIN_USABLE_QUALITY = 5
 # 与 aoqi-cultivate.py 同源的金币天赋单次消耗档位。
 TALENT_GOLD_COST_LIST = (1000, 2500, 5000, 10000, 15000, 20000)
 
@@ -105,6 +106,8 @@ def _reachable_stargod_gap(pet: dict) -> int | None:
         if slot.get("defineId") is not None and _int(slot.get("defineId")) <= 0:
             continue
         quality = _int(slot.get("quality"))
+        if quality < STARGOD_MIN_USABLE_QUALITY:
+            continue
         level = _int(slot.get("level"))
         table = STARGOD_POWER_BY_QUALITY.get(quality)
         if not table or level <= 0:
@@ -169,10 +172,11 @@ def _compatible_equipment_candidates(eq: dict | None) -> list[dict]:
 
 
 def _stargod_catalog_candidates(pet: dict, catalog: dict | None) -> tuple[list[dict], list[dict]]:
-    """从星神目录与背包库存筛出适配该精灵空普通槽的红星候选。
+    """从星神目录与背包库存筛出适配该精灵空普通槽的金色及以上星神候选。
 
-    规则与 aoqi-stargod-pareto.py / aoqi-cultivate.py 星神穿戴校验一致：
-    非万变、非限定、品质 6、库存>0、职业排除、专用背包未拥有、身上无同类型普通星神。
+    规则与 aoqi-cultivate.py 星神穿戴校验一致：
+    非万变、非限定、品质 >= 5（金色/红色）、库存>0、职业排除、专用背包未拥有、身上无同类型普通星神。
+    候选按品质从高到低、库存从多到少、defineId 升序排列。
     返回 (空普通槽列表, 适配候选列表)。
     """
     cat = catalog if isinstance(catalog, dict) else {}
@@ -205,7 +209,7 @@ def _stargod_catalog_candidates(pet: dict, catalog: dict | None) -> tuple[list[d
         did = _int(it.get("id"))
         quality = _int(it.get("quality"))
         star_type = _int(it.get("starGodType"))
-        if did <= 0 or quality != 6 or bool(it.get("changeable")) or bool(it.get("limited")):
+        if did <= 0 or quality < STARGOD_MIN_USABLE_QUALITY or bool(it.get("changeable")) or bool(it.get("limited")):
             continue
         if inv.get(str(did), 0) <= 0:
             continue
@@ -220,7 +224,7 @@ def _stargod_catalog_candidates(pet: dict, catalog: dict | None) -> tuple[list[d
             "quality": quality, "starGodType": star_type,
             "inventory": inv.get(str(did), 0),
         })
-    candidates.sort(key=lambda c: (-c["inventory"], c["defineId"]))
+    candidates.sort(key=lambda c: (-c["quality"], -c["inventory"], c["defineId"]))
     return empty_slots, candidates
 
 
@@ -256,7 +260,7 @@ def _assign_equipment_targets(empty_slots: list[int], candidates: list[dict]) ->
 
 
 def _assign_stargod_targets(empty_slots: list[dict], candidates: list[dict]) -> list[dict]:
-    """把空普通星神槽与候选红星按库存/defineId 贪心配对，同类型只装一次。"""
+    """把空普通星神槽与候选金色及以上星神按品质/库存/defineId 贪心配对，同类型只装一次。"""
     if not empty_slots or not candidates:
         return []
     used_types = set()
@@ -408,6 +412,8 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
                 continue
             idx = _int(slot.get("index"))
             quality = _int(slot.get("quality"))
+            if quality < STARGOD_MIN_USABLE_QUALITY:
+                continue
             table = STARGOD_POWER_BY_QUALITY.get(quality)
             expected_gain = None
             if table and 1 <= level < len(table):
@@ -557,10 +563,11 @@ def analyze_pet(pet: dict, catalog: dict | None = None, balances: dict | None = 
             "op": "stargod", "slot": slot_idx,
             "args": ["--slot", str(slot_idx), "--stargod-action", "equip",
                      "--stargod-define-id", str(did)],
-            "reason": f"空星神槽 {slot_idx} 适配红星 {target.get('name') or ''}（{did}）",
+            "reason": f"空星神槽 {slot_idx} 适配金色及以上星神 {target.get('name') or ''}（{did}）",
             "command": (f"python3 scripts/aoqi-cultivate.py --pet {pid} --op stargod --slot {slot_idx} "
                         f"--stargod-action equip --stargod-define-id {did}"),
-            "expectedPowerGain": STARGOD_POWER_BY_QUALITY.get(6, (0,))[0] if target.get("quality") == 6 else None,
+            "expectedPowerGain": (STARGOD_POWER_BY_QUALITY.get(_int(target.get("quality")), (0,))[0]
+                                  if _int(target.get("quality")) >= STARGOD_MIN_USABLE_QUALITY else None),
             "estimatedCost": 1, "costUnit": "星神",
         })
     for action in actions:

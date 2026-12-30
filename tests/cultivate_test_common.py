@@ -814,7 +814,7 @@ def talent_star_pet():
 def stargod_pet():
     slots = [{"index": i, "state": 0, "defineId": 0, "level": 1, "quality": 0, "changeable": False}
              for i in range(8)]
-    slots[0] = {"index": 0, "state": 1, "defineId": 10, "level": 1, "quality": 3, "changeable": False}
+    slots[0] = {"index": 0, "state": 1, "defineId": 10, "level": 1, "quality": 5, "changeable": False}
     slots[7] = {"index": 7, "state": 1, "defineId": 79, "level": 1, "quality": 5, "changeable": True}
     return {"id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 1000,
             "curStarGodPower": 140, "dictData": {"stargodSlotMaxLevel": 8},

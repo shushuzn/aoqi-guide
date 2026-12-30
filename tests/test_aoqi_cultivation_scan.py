@@ -43,6 +43,7 @@ def test_eras_and_js():
     assert "changeable: changeable" in js
     assert "stargodCatalog" in js and "readStargodCatalog" in js
     assert "getStarGodItemById" in js and "getStarGodTypeData" in js and "getMyItemQuantityById" in js
+    assert "if (it.quality < 5 || it.changeable || it.limited) continue;" in js
     assert "starGodUniquePack" in js and "jobs: safeRead" in js
     assert "readBalances" in js and "getMoneyByMoneytpye(33)" in js
     assert "nextUpgradeMaterial" in js and "readBadgeJob" in js and "badgeJobCache" in js

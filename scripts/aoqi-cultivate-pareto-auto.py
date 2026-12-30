@@ -584,14 +584,21 @@ def _talent_gold_cost(level) -> int:
     return costs[lv]
 
 
+def _stargod_slot_usable(slot: dict) -> bool:
+    """只允许培养金色及以上星神（品质 >= 5）。"""
+    return isinstance(slot, dict) and int(slot.get("quality") or 0) >= 5
+
+
 def _stargod_step_costs(raw_pet: dict, cult) -> dict[int, tuple[int, int, int]]:
-    """返回槽位 -> (当前等级, 下一级消耗, 升满消耗)，数据不足的槽位不放入。"""
+    """返回金色及以上星神槽位 -> (当前等级, 下一级消耗, 升满消耗)，数据不足的槽位不放入。"""
     sg = (raw_pet or {}).get("stargod") or {}
     costs = getattr(cult, "STARGOD_SLOT_UPGRADE_COST", None) or (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
     max_level = int(sg.get("maxLevel") or len(costs) or 8)
     out = {}
     for slot in sg.get("slots") or []:
         if not isinstance(slot, dict) or int(slot.get("state") or 0) != 1:
+            continue
+        if not _stargod_slot_usable(slot):
             continue
         idx = slot.get("index")
         level = int(slot.get("level") or 0)
@@ -673,10 +680,10 @@ def is_cacheable_block_error(errors) -> bool:
 
 
 def stargod_slots_from_snapshot(raw_pet: dict, cult) -> list[int] | None:
-    """从培养快照直接取未满级且已解锁的星神槽，避免重复调用实时槽位接口。
+    """从培养快照直接取未满级、已解锁且为金色及以上的星神槽，避免重复调用实时槽位接口。
 
     返回 None 表示快照里没有星神槽数据（需要回退到实时读取）；返回 [] 表示
-    所有已解锁槽位已满级或无可用槽位，不需要再调用升级接口。
+    没有可培养的金色及以上槽位，不需要再调用升级接口。
     """
     sg = (raw_pet or {}).get("stargod")
     if not isinstance(sg, dict) or not isinstance(sg.get("slots"), list):
@@ -688,6 +695,8 @@ def stargod_slots_from_snapshot(raw_pet: dict, cult) -> list[int] | None:
         if not isinstance(slot, dict):
             continue
         if int(slot.get("state") or 0) != 1:
+            continue
+        if not _stargod_slot_usable(slot):
             continue
         idx = slot.get("index")
         if idx is None:
@@ -1117,7 +1126,8 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                         live_slots = cult.read_stargod_slots_live(client, pid, timeout_ms=timeout_ms)
                     except Exception:
                         live_slots = []
-                    slots = sorted({int(s.get("index") or 0) for s in live_slots if int(s.get("state") or 0) == 1})
+                    slots = sorted({int(s.get("index") or 0) for s in live_slots
+                                    if int(s.get("state") or 0) == 1 and _stargod_slot_usable(s)})
                 slot_costs = _stargod_step_costs(raw_pet, cult)
                 slot_scores = _stargod_slot_scores(rec)
                 ordered_slots = sorted(slots, key=lambda s: (-float(slot_scores.get(int(s), 0.0) or 0.0), int(s)))

@@ -37,9 +37,9 @@
     `petBuild.pro_gifted.starsSequence`（12 项星能序列，
   索引即属性编号），要求来源属性星数 ≥2、目标属性未满 6 星且来源≠目标，按 `ASSIGN_STAR_ENERGY_DIAMOND` 检查钻石余额（MoneyService 2），写入后回读 `starsSequence` 来源 -1、目标 +1 与钻石扣减；`--talent-action star-recombine` 走
     `2_1_27 {pi,ud:false}`，检查金币余额（1000），写入后回读星能序列与金币扣减，不按固定序列变化断言。
-- `--op stargod`：星神槽升级，`--slot 0-7` + `--stargod-mode step|max`，走 `2_4_2 {pi,slotId,type}`（type=1 升一级 / 2 升满）；只允许已解锁槽位，成本按 `SLOTS_UPGRADE_COST` 累加、消耗 `微灵星元`（item 90）；
+- `--op stargod`：星神槽升级，`--slot 0-7` + `--stargod-mode step|max`，走 `2_4_2 {pi,slotId,type}`（type=1 升一级 / 2 升满）；只允许已解锁且当前星神品质 >= 5（金色/红色）的槽位，紫色及以下直接阻断，成本按 `SLOTS_UPGRADE_COST` 累加、消耗 `微灵星元`（item 90）；
   服务端拒绝不重试，写入后回读槽等级、星神战力与道具余额。`--stargod-action equip|unload` 走 `2_4_E {pi,si,sl}` / `2_4_F {pi,sl}`，穿戴必填 `--stargod-define-id`；
-  校验槽位解锁、库存、`starGodUniquePack`、万变格与 `changeable` 匹配、同类型重复、不可降到低品质及职业限制，万变星神格不可卸下；卸下前检查专用背包容量（初始 4 格 + `starGodUnLockPack`），满包阻断并提示先解锁；
+  校验槽位解锁、目标星神品质 >= 5（金色及以上，紫色及以下阻断）、库存、`starGodUniquePack`、万变格与 `changeable` 匹配、同类型重复、不可降到低品质及职业限制，万变星神格不可卸下；卸下前检查专用背包容量（初始 4 格 + `starGodUnLockPack`），满包阻断并提示先解锁；
   写入后回读槽位定义、锁定目标星神、专用背包（`starGodUniquePack` 或全局库存回退）与战力。`--stargod-action unlock-space --stargod-unlock-count N` 走 `2_4_Z {pi,uln}` 解锁专用背包格数，
   按官方 `UN_LOCK_SPACE` 表检查 `摘星神器`（item 3090）与钻石消耗，写入后回读 `starGodUnLockPack`、容量与材料扣减。
 - `--op starwheel`：星轮点亮，`--chain <链编号>` 可选（默认第一条仍有未点亮星迹的链），走 `2_42_1 {pi,i}`；从 `petAstrolabeStr`（`|` 分链、`#` 分链内星迹）定位下一条未点亮星迹，经 `AstrolabeService.getTraceDefine` 读取增益与

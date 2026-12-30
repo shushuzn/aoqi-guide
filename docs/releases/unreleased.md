@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
 
 ### 账号与活动工具链
+- 星神品质下限：`scripts/aoqi-cultivate.py` 星神穿戴与星神槽升级要求目标/当前槽位品质 >= 5，`scripts/aoqi-cultivate-pareto.py` 空槽候选改为金色及以上（按品质/库存/defineId 排序，收益按实际品质计算）并跳过紫色及以下槽位的缺口与升级动作，`scripts/aoqi-cultivate-pareto-auto.py` 快照与实时槽位升级只取品质 >= 5，`scripts/aoqi-cultivation-scan.py` 星神目录库存改为采集品质 >= 5；同步测试与说明。
 - 星神猎取包装：新增 `scripts/aoqi-stargod-hunt.py`，封装星神猎取页 `2_4_A` 只读状态（`sgms` 五境界可用位、`iad`、金币/钻石、星神库存与每日任务第 1 项「猎取星神」进度）及写接口单次 `2_4_B {mi, c}`、50 连猎 `2_4_N {c, mi}`（倍数 1/10/25，消耗与获得按 50×倍数）、神之境界五连猎 `2_4_T {ht:2, c}`（80000 金币，不实现钻石入口）；计划校验境界解锁与金币，`--apply --task --user-said` 走 `kind:nurture` 任务契约门禁，写前重读、写后轮询回读金币扣减与库存并解析 `pisa/pisan/exp` 奖励，接入共享写响应分类与不确定写两态统计，结果只写仓库外；新增 `tests/test_aoqi_stargod_hunt.py`。
 - 星神魔盒兑换包装：新增 `scripts/aoqi-stargod-exchange.py`，封装兑换中心（`exchangecenter`）星神魔盒四页签只读概览与 `1008_20240301_shop_2` 兑换写接口（红换红 `4832` 周限 1、金换红 `5824` 总限 1、金换金 `4834` 无限、紫换金 `4835` 无限随机金）；计划校验目标/材料品质、限定/万变、库存总数与限购周期，红换红非活动期钻石消耗直接阻断；`--apply --task --user-said` 需已批准 `kind:select` 任务契约并在写前重读限购/库存、写后轮询回读目标增加、材料扣减与限购计数，接入共享写响应分类与不确定写两态统计，结果只写仓库外；新增 `tests/test_aoqi_stargod_exchange.py`。
 - 星神空槽识别修正：`scripts/aoqi-cultivation-scan.py` 保留空槽 `level`；`scripts/aoqi-cultivate.py` 的 `read_stargod_slots_live` 以 `level>0` 判定槽已开启（不再用表示占用的 `isAvailable()`），真实空槽可装备；`scripts/aoqi-cultivate-pareto.py` 空槽条件改为 `defineId=0` 且非万变并保留 `state=1` 旧兼容。

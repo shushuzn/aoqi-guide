@@ -116,13 +116,15 @@ def test_source_star_gap_and_breakthrough_actions(mod):
 
     p4 = pet(34, "[灵初]星神", 4000, breakdown(stargod=(90, 100)), unlit=0)
     p4["stargod"]["slots"] = [
-        {"state": 1, "index": 0, "level": 8, "isMaxLevel": True},
-        {"state": 1, "index": 7, "level": 5, "isMaxLevel": False},
+        {"state": 1, "index": 0, "level": 8, "isMaxLevel": True, "quality": 5},
+        {"state": 1, "index": 7, "level": 5, "isMaxLevel": False, "quality": 6},
+        {"state": 1, "index": 5, "defineId": 13, "level": 4, "quality": 4},
         {"state": 1, "index": 6, "defineId": 0, "level": 0, "quality": 0},
     ]
     rec4 = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p4]})["allRecords"][0]
     sg = [a for a in rec4["nextActions"] if a["op"] == "stargod"]
     assert sg and "--slot 7" in sg[0]["command"]
+    assert not any("--slot 5" in a["command"] for a in sg)
     assert rec4["details"]["stargodEmptySlots"] == [6]
     print("  ok  源兽星级/元魂等级缺口与星神未满槽位生成正确预览命令")
 
@@ -135,6 +137,7 @@ def test_reachable_stargod_gap_and_empty_equipment_preview(mod):
         {"state": 1, "index": 1, "level": 8, "quality": 6},
         {"state": 0, "index": 2, "level": 0, "quality": 0},
         {"state": 1, "index": 3, "defineId": 0, "level": 0, "quality": 0},
+        {"state": 1, "index": 4, "level": 1, "quality": 4},
     ]}
     rec = mod.analyze({"collectedAt": "2026-01-01T00:00:00Z", "pets": [p]})["allRecords"][0]
     assert rec["details"]["powerGapsRaw"]["stargodPower"] == 200
@@ -206,6 +209,50 @@ def test_stargod_catalog_preview_preflight_and_cost_fields(mod):
     assert "talent" in blocked_ops and "stargod" in blocked_ops
     assert not any(a["op"] in ("talent", "stargod") for a in rec3["nextActions"])
     print("  ok  星神空槽候选/唯一自动预览、余额预检与成本收益字段")
+
+
+def test_stargod_gold_and_above_only(mod):
+    p = pet(55, "[灵初]星神品质", 4000, breakdown(stargod=(340, 600)), unlit=0)
+    p["jobs"] = [1]
+    p["stargod"] = {"maxLevel": 8, "slots": [
+        {"state": 1, "index": 0, "defineId": 0, "level": 0, "quality": 0, "changeable": False},
+        {"state": 1, "index": 1, "defineId": 11, "level": 2, "quality": 4, "changeable": False},
+    ]}
+    catalog = {
+        "items": [
+            {"id": 29, "name": "紫星", "quality": 4, "starGodType": 5, "changeable": False, "limited": False},
+            {"id": 30, "name": "金星", "quality": 5, "starGodType": 4, "changeable": False, "limited": False},
+            {"id": 31, "name": "红星", "quality": 6, "starGodType": 3, "changeable": False, "limited": False},
+        ],
+        "typeRestrictions": {},
+        "inventory": {"29": 5, "30": 3, "31": 1},
+    }
+    state = {"collectedAt": "2026-01-01T00:00:00Z", "pets": [p], "stargodCatalog": catalog}
+    rec = mod.analyze(state)["allRecords"][0]
+    ids = [c["defineId"] for c in rec["details"]["stargodCandidates"]]
+    assert ids == [31, 30] and 29 not in ids
+    target = rec["details"]["stargodEquipTarget"]
+    assert target and target["defineId"] == 31 and target["quality"] == 6
+    equip = [a for a in rec["nextActions"] if "stargod-action equip" in a["command"]]
+    assert equip and equip[0]["expectedPowerGain"] == 140
+    assert "金色及以上星神" in equip[0]["reason"]
+    # 紫品槽位不生成升槽动作
+    assert not any("--slot 1 --stargod-mode step" in a["command"] for a in rec["nextActions"])
+
+    # 红星无库存时改用金色候选，收益按品质 5 计算
+    catalog["inventory"]["31"] = 0
+    rec2 = mod.analyze(state)["allRecords"][0]
+    target2 = rec2["details"]["stargodEquipTarget"]
+    assert target2 and target2["defineId"] == 30 and target2["quality"] == 5
+    equip2 = [a for a in rec2["nextActions"] if "stargod-action equip" in a["command"]]
+    assert equip2 and equip2[0]["expectedPowerGain"] == 100
+
+    # 只有紫品星神时不出现在候选/预览中
+    catalog["inventory"]["30"] = 0
+    rec3 = mod.analyze(state)["allRecords"][0]
+    assert rec3["details"]["stargodCandidates"] == []
+    assert not [a for a in rec3["nextActions"] if "stargod-action equip" in a["command"]]
+    print("  ok  星神候选与升槽仅允许金色及以上品质")
 
 
 def test_equipment_candidate_type_compatibility(mod):
@@ -465,6 +512,7 @@ def main():
     test_stargod_empty_slot_real_live_shape(mod)
     test_reachable_stargod_gap_and_empty_equipment_preview(mod)
     test_stargod_catalog_preview_preflight_and_cost_fields(mod)
+    test_stargod_gold_and_above_only(mod)
     test_equipment_candidate_type_compatibility(mod)
     test_evolution_lineage_filter_and_era_summary()
     test_lineage_allows_only_shenyun_and_parallel_forms()

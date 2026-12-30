@@ -416,7 +416,7 @@ SCAN_JS_TEMPLATE = r"""
       }
     } catch (e) { cat.errors.push('types:' + ((e && e.message) || e)); }
     for (const it of cat.items) {
-      if (it.quality !== 6 || it.changeable || it.limited) continue;
+      if (it.quality < 5 || it.changeable || it.limited) continue;
       try {
         const qty = n(starGodSvc.getMyItemQuantityById(it.id));
         if (qty > 0) cat.inventory[String(it.id)] = qty;

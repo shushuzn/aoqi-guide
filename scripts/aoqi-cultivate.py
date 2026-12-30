@@ -95,6 +95,7 @@ STARGOD_EQUIP_CMD = "2_4_E"
 STARGOD_UNLOAD_CMD = "2_4_F"
 STARGOD_UNLOCK_PACK_CMD = "2_4_Z"
 STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+STARGOD_MIN_USABLE_QUALITY = 5
 STARGOD_EXP_ITEM_ID = 90
 STARGOD_EXP_ITEM_NAME = "微灵星元"
 STARGOD_UNLOCK_ITEM_ID = 3090
@@ -1099,6 +1100,10 @@ def make_stargod_wear_plan(pet: dict, slots_live: list[dict], slot_index: int, a
         info = target_info if isinstance(target_info, dict) else {}
         if not info:
             errors.append("缺少目标星神定义")
+        elif int(info.get("quality") or 0) < STARGOD_MIN_USABLE_QUALITY:
+            errors.append(
+                f"只允许装备金色及以上星神：{info.get('name') or int(info.get('defineId') or 0)} 品质 {int(info.get('quality') or 0)}"
+            )
         item_changeable = bool(info.get("changeable"))
         if target_qty <= 0:
             errors.append(f"星神 {int(info.get('defineId') or 0)}「{info.get('name') or ''}」库存不足")
@@ -1232,6 +1237,10 @@ def make_stargod_plan(pet: dict, slot_index: int, mode: str, item_qty: int) -> d
     if slot is not None and max_level > 0:
         if not bool(slot.get("state")):
             errors.append(f"星神槽 {slot_index} 未解锁")
+        elif int(slot.get("quality") or 0) < STARGOD_MIN_USABLE_QUALITY:
+            errors.append(
+                f"只允许培养金色及以上星神：星神槽 {slot_index} 当前品质 {int(slot.get('quality') or 0)}"
+            )
         elif level >= max_level:
             errors.append(f"星神槽 {slot_index} 已满级：{level}/{max_level}")
         else:

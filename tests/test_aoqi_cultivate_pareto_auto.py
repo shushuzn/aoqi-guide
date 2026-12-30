@@ -721,8 +721,8 @@ def test_stargod_uses_snapshot_and_skips_max_slots():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_stargod_snapshot", "aoqi-cultivate-pareto-auto.py")
     cult = StarCult()
     state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {"slots": [
-        {"index": 0, "state": 1, "level": 8, "isMaxLevel": True},
-        {"index": 1, "state": 1, "level": 5, "isMaxLevel": False},
+        {"index": 0, "state": 1, "level": 8, "isMaxLevel": True, "quality": 6},
+        {"index": 1, "state": 1, "level": 5, "isMaxLevel": False, "quality": 6},
     ]}}]}
     cache = {}
     out = mod.run_auto(object(), cult, FrontierPareto(["stargod"]), state, apply=True,
@@ -1177,8 +1177,8 @@ def test_auto_stargod_balance_delta_stops_repeat_attempts_in_same_round():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_sg_delta", "aoqi-cultivate-pareto-auto.py")
     cult = StargodDeltaCult()
     state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {"maxLevel": 8, "slots": [
-        {"index": 0, "state": 1, "defineId": 31, "level": 1},
-        {"index": 1, "state": 1, "defineId": 32, "level": 1},
+        {"index": 0, "state": 1, "defineId": 31, "level": 1, "quality": 6},
+        {"index": 1, "state": 1, "defineId": 32, "level": 1, "quality": 6},
     ]}}], "balances": {"items": {"90": 1500}}}
     out = mod.run_auto(object(), cult, FrontierPareto(["stargod"]), state, apply=True,
                        settle_seconds=0, max_actions=10)
@@ -1487,11 +1487,37 @@ class StargodStepCostCult:
                 "delta": {"slotLevel": 1, "starItemBalance": -cost, "battlePower": 100}}
 
 
+class LowQualityStarCult:
+    STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
+
+    def __init__(self):
+        self.calls = []
+
+    def run_stargod_task(self, client, pid, slot, mode, apply=False, settle_seconds=0, timeout_ms=0):
+        self.calls.append((slot, mode))
+        return {"ok": True, "applied": apply, "errors": [], "plan": {},
+                "after": {"battlePower": 2100}, "delta": {"slotLevel": 1}}
+
+
+def test_auto_stargod_skips_low_quality_slots():
+    mod = load_mod("aoqi_cultivate_pareto_auto_for_sg_quality", "aoqi-cultivate-pareto-auto.py")
+    cult = LowQualityStarCult()
+    state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {"maxLevel": 8, "slots": [
+        {"index": 0, "state": 1, "defineId": 31, "level": 2, "quality": 4},
+        {"index": 1, "state": 1, "defineId": 32, "level": 2, "quality": 5},
+    ]}}], "balances": {"items": {"90": 50000}}}
+    out = mod.run_auto(object(), cult, FrontierPareto(["stargod"]), state,
+                       apply=True, settle_seconds=0, max_actions=10, max_loops_per_op=1)
+    assert cult.calls == [(1, "max")]
+    assert out["actionCount"] == 1
+    print("  ok  自动培养只升级金色及以上星神槽，跳过紫品及以下")
+
+
 def test_auto_stargod_step_updates_cost_after_level_gain():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_sg_step_cost", "aoqi-cultivate-pareto-auto.py")
     cult = StargodStepCostCult()
     state = {"pets": [{"id": 9, "name": "测试精灵", "stargod": {"maxLevel": 8, "slots": [
-        {"index": 0, "state": 1, "defineId": 31, "level": 2},
+        {"index": 0, "state": 1, "defineId": 31, "level": 2, "quality": 6},
     ]}}], "balances": {"items": {"90": 3000}}}
     out = mod.run_auto(object(), cult, FrontierPareto(["stargod"]), state,
                        apply=True, settle_seconds=0, max_actions=10, max_loops_per_op=10)
@@ -1620,6 +1646,7 @@ def main():
     test_auto_source_preflight_uses_next_star_and_stage_cost()
     test_auto_badge_activate_preflight_uses_material_string()
     test_auto_stargod_step_updates_cost_after_level_gain()
+    test_auto_stargod_skips_low_quality_slots()
     test_auto_badge_upgrade_preflight_uses_material_string()
     test_auto_equipment_preflight_uses_level_cost_and_break_stone()
     test_auto_equipment_levelup_blocks_when_exp_not_full()

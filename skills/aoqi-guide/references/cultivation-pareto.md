@@ -14,7 +14,7 @@
   python3 scripts/aoqi-cultivate-pareto.py --state ../aoqi-cultivation-state.json \
       --out ../aoqi-cultivate-pareto.json
   ```
-- 目标向量最大化当前战力、`powerBreakdown` 可达子系统剩余战力缺口总和、归一化子系统覆盖缺口（未点亮星迹、可突破未突破星轮、源兽神觉星级/阶数、元魂等级与未觉醒专属占比）；`power_gap` 星神项按已解锁槽位品质/等级战力表计算，锁定槽位不计入，天赋已极品/完美匹配时缺口置零，空装备系统不计缺口；原始缺口保留在
+- 目标向量最大化当前战力、`powerBreakdown` 可达子系统剩余战力缺口总和、归一化子系统覆盖缺口（未点亮星迹、可突破未突破星轮、源兽神觉星级/阶数、元魂等级与未觉醒专属占比）；`power_gap` 星神项按已解锁且品质 >= 5 的槽位品质/等级战力表计算，锁定槽位与紫色及以下槽位不计入，天赋已极品/完美匹配时缺口置零，空装备系统不计缺口；原始缺口保留在
   `details.powerGapsRaw`。先求帕累托前沿，再按当前战力优先 tie-break。
 - 按精灵名 `[时代]` 前缀识别时代，输出各时代统计 `eraSummary`（`eligibleCount / excludedCount / excludedByReason`）与同名跨时代选择 `crossEraSameBase`。默认 `--era-priority latest` 按官方进化链过滤：读取
   `docs/data/pet-evo-config.json` 的 `requiredRaces` 并结合 `spirits-h5.json` 的 `evoPath` 建关系，已拥有进化后代则排除前位（`evolutionPredecessor`）；没有灵初版本的精灵保留最高已有时代形态，不同并行分支都保留；同 `raceId`
@@ -26,7 +26,7 @@
 - 培养状态缓存默认有效期 30 分钟（`--max-state-age-minutes`），过期拒绝计算并提示重跑扫描，仅显式 `--allow-stale` 放行。每个动作带
   `expectedPowerGain / estimatedCost / costUnit / efficiency / priorityScore / feasible` 并输出 `priorityActions`；扫描余额不足时天赋金币与星神微灵星元升级不进入 `nextActions` 并写
   `details.preflightBlocked`。
-- 星神空槽按星神目录、库存、职业排除、专用背包与同类型已装备规则筛候选写入 `details.stargodCandidates`（不含万变槽），多空普通槽与多适配红星按库存/defineId 贪心配对写入 `details.stargodEquipTargets` 并生成逐槽 equip 预览（单目标兼容
+- 星神空槽按星神目录、库存、职业排除、专用背包与同类型已装备规则筛候选写入 `details.stargodCandidates`（不含万变槽，只保留金色及以上品质，按品质/库存/defineId 排序），多空普通槽与多适配金色及以上星神按品质/库存/defineId 贪心配对写入 `details.stargodEquipTargets` 并生成逐槽 equip 预览（单目标兼容
   `stargodEquipTarget`）。源兽候选过滤 `equipmentType` 非 0 或零库存，多空装备槽与多兼容源兽按最高星级贪心配对写入 `details.equipmentEquipTargets` 并生成逐槽 equip 预览（单目标兼容 `equipmentEquipTarget`）；星神空槽按 `defineId=0` 且非万变、槽位已开启（`level>0`，兼容旧状态 `state=1`）识别并生成装备配对。`nextActions`
   覆盖等级/天赋/多星神槽/星轮点亮与突破与闪耀/源兽升星升阶/元魂升级觉醒/专精/装备空槽与已装备槽，均带 `priorityScore`；输出只读预览命令，不自动加 `--apply`。
 - 用户明确要求“自动培养直到材料耗尽或培养完毕”后，才运行 `scripts/aoqi-cultivate-pareto-auto.py --apply`，按前沿顺序逐项调用既有培养接口，涵盖等级、星神槽、星轮点亮/闪耀/突破、源兽升星升阶、元魂升级/觉醒、专精选择/升级、装备升星/突破。星轮突破按快照/动作尝试：快照
@@ -42,7 +42,7 @@
 - 同一会话缓存“材料不足/已满级/已觉醒/今日上限”等阻断；阻断缓存默认持久化到仓库外 `aoqi-cultivate-blocked-cache.json`（schema `aoqi-cultivate-blocked-cache/2`，`--blocked-cache` 可改路径、空串禁用，TTL 默认 24 小时），条目按
   `kind` 区分 `permanent`（状态类，余额变化不失效）与 `resource`（材料/金币不足，余额指纹变化只失效此类）；超时/异常/回读不一致及“星迹未点亮”等可变条件不缓存。第二轮起只按上一轮写入的 `pet_ids` 增量局部重扫并合并最新余额与星神目录，把重扫精灵排在前沿前面；零写入轮在结果与摘要写
   `stopReasons`；跨轮尝试次数受 `--max-attempts`（0 自动取 `max(20, max-actions*3)`）限制，输出 `attemptCount / maxAttempts / preflightSkipped / preflightBlocks` 审计。
-- 星神槽优先从快照判断已解锁且未满级槽位，不逐只实时读取；`aoqi-cultivate.py` 读取优先 `PetDataService.getMyPetByPetId` 单只（异常回退 `getMyPets`），材料经一次 `eval` 批量读取并缓存名称，写前/写后共用
+- 星神槽优先从快照判断已解锁、未满级且品质 >= 5（金色及以上）的槽位，不逐只实时读取；`aoqi-cultivate.py` 读取优先 `PetDataService.getMyPetByPetId` 单只（异常回退 `getMyPets`），材料经一次 `eval` 批量读取并缓存名称，写前/写后共用
   `read_materials / read_plan_materials`。自动流程每轮实时扫描并校验时间戳；默认短批次（`--max-actions` 默认 20），每个动作向 stderr 输出耗时/结果并原子写检查点，SIGINT/SIGTERM 在当前动作后保存部分结果；`--pet-ids` 只培养指定实例。
   装备对已装备槽只做升星与突破，不自动吸收或替换；星神空槽按 `details.stargodEquipTargets` 自动穿戴并在写后更新槽位继续升级；星轮点亮/闪耀接口回传 `after.senior / after.maxTwinkleCounts` 时当轮更新快照，未回传时优先用快照 `astrolabe.senior`，
   旧快照缺 `senior` 才实时读取。账号状态与结果只写仓库外，不入库。
