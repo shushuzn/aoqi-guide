@@ -127,7 +127,10 @@ def read_json(path: str) -> Any:
 
 
 def load_state_pets(path: str) -> list[dict[str, Any]]:
-    data = read_json(path)
+    try:
+        data = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"账号状态文件读取失败：{path}：{exc}") from exc
     if isinstance(data, dict):
         pets = data.get("pets")
     elif isinstance(data, list):
@@ -140,7 +143,10 @@ def load_state_pets(path: str) -> list[dict[str, Any]]:
 
 
 def load_dictionary(path: str) -> list[dict[str, Any]]:
-    data = read_json(path)
+    try:
+        data = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"图鉴字典读取失败：{path}：{exc}") from exc
     if isinstance(data, dict):
         for key in ("items", "data", "pets"):
             if isinstance(data.get(key), list):
@@ -876,7 +882,10 @@ def load_bridge_index(path: str | None) -> dict[str, dict[str, Any]]:
     """读取一个或多个 aoqi-challenge-bridge/1 结果，按 stageId 建索引。"""
     if not path:
         return {}
-    data = read_json(path)
+    try:
+        data = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"桥接文件读取失败：{path}：{exc}") from exc
     entries: list[dict[str, Any]] = []
     expected_schema = "aoqi-challenge-bridge/1"
     if isinstance(data, dict) and data.get("schema") == expected_schema:

@@ -671,6 +671,25 @@ def test_candidate_config_loaders_strict():
     print("  ok  公开图鉴索引与官方进化配置损坏/结构非法带路径报错")
 
 
+
+
+def test_candidate_core_loaders_path_errors():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        bad = os.path.join(td, "bad.json")
+        with open(bad, "w", encoding="utf-8") as fh:
+            fh.write("{bad")
+        for loader, needle in ((mod.load_state_pets, "账号状态文件读取失败"),
+                               (mod.load_dictionary, "图鉴字典读取失败"),
+                               (mod.load_bridge_index, "桥接文件读取失败")):
+            try:
+                loader(bad)
+                raise AssertionError(f"损坏文件应带路径报错：{loader.__name__}")
+            except ValueError as exc:
+                assert needle in str(exc) and bad in str(exc), (loader.__name__, str(exc))
+    print("  ok  账号状态/图鉴字典/桥接文件损坏读取失败带路径报错")
+
+
 def main():
     test_filters_and_ranks()
     test_outside_repo_and_cli()
@@ -680,6 +699,7 @@ def main():
     test_bridge_index_strict_fields()
     test_reference_loaders_strict()
     test_candidate_config_loaders_strict()
+    test_candidate_core_loaders_path_errors()
     print("全部通过 ✓")
 
 
