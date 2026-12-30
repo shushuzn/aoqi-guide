@@ -55,13 +55,31 @@ OWNED_READ_JS_TEMPLATE = r"""
     level: Number((p && (p.level) || 0)),
     bag: bag,
   });
-  try {
-    const pack = pd.getMyPets(PK_PET, false) || [];
-    for (const p of pack) {
-      const rec = slim(p, 'pack');
-      if (rec.id && rec.raceId) out.pets.push(rec);
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const deadline = Date.now() + cfg.waitMs;
+  let packPets = null;
+  let packErr = '';
+  while (Date.now() < deadline) {
+    try {
+      const pack = pd.getMyPets(PK_PET, false) || [];
+      const rows = [];
+      for (const p of pack) {
+        const rec = slim(p, 'pack');
+        if (rec.id && rec.raceId) rows.push(rec);
+      }
+      packPets = rows;
+      packErr = '';
+      break;
+    } catch (e) {
+      packErr = (e && e.message) || String(e);
+      await sleep(Math.min(150, Math.max(0, deadline - Date.now())));
     }
-  } catch (e) { out.errors.push('pack: ' + ((e && e.message) || String(e))); }
+  }
+  if (packPets === null) {
+    out.errors.push('pack: ' + (packErr || 'getMyPets timeout'));
+  } else {
+    for (const rec of packPets) out.pets.push(rec);
+  }
   try {
     const wh = await new Promise((resolve) => {
       let done = false;

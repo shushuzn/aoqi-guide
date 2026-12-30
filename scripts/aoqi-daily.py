@@ -6,8 +6,10 @@
 - 常驻签到活动 SignGetPrize（ACT_ID=5784，CONFIGURE_KEY="signgetprize"）：
   ClientSA `1019_0 {ai:5784}` 读取签到天数 t、今日是否签到 hs、奖励领取状态 `b<serverIndex>.oo`；
   `1019_4 {ai:5784, name:"sign"}` 今日签到；
-  `1019_1 {ai:5784, bi:<serverIndex>}` 领取固定奖励（当前仅第 11 天「万变红星*1」为固定奖励）；
-  `1019_1 {ai:5784, bi:<serverIndex>, ch:<choice>}` 领取任选奖励（任选默认只标记 needsSelect，不自动领取）。
+  `1019_1 {ai:5784, bi:<serverIndex>, ci}` 领取固定奖励（当前仅第 11 天「万变红星*1」为固定奖励）；
+  `1019_1 {ai:5784, bi:<serverIndex>, ch:<choice>, ci}` 领取任选奖励（任选默认只标记 needsSelect，不自动领取）；
+  `1019_1` 回包回调接收 `(resp, ci)`，官方 `ClientSA.requestR` 会为全部 1019_1 请求补 `ci`，
+  `ci` 使用 `AQLib.ActUtil.getNewChangeSetId()`。
 - 每日活跃/周活跃奖励（TimelinessActExtension，`DiamondTaskClient`）：
   `1008_20170623_dt_0` 读取 `av` 今日活跃、`wav` 本周活跃、`bi` 今日奖励领取状态、`wbi` 本周奖励领取状态；
   `1008_20170623_dt_1 {ci, bi}` 领取今日活跃档位奖励；
@@ -22,7 +24,7 @@
 - `--op claim`：只领取固定奖励（签到第 11 天固定奖励 + 今日/本周活跃奖励）；
   任选签到奖励只列出 needsSelect，不发送 `ch`；写前校验、逐笔回读状态，任一失败立即停止且不重试；
 - `--op select`：签到任选奖励标准包装；
-  第 1/3/5/7/9 天官方面板直接选 `1019_1 {ai:5784, bi:<serverIndex>, ch:<optionIndex>}`（80 精灵选项 + index 80 材料补偿）；
+  第 1/3/5/7/9 天官方面板直接选 `1019_1 {ai:5784, bi:<serverIndex>, ch:<optionIndex>, ci}`（80 精灵选项 + index 80 材料补偿）；
   第 2/4/6/8/10 天官方走 StrengthenCombo 神运极品面板（`ActStrengthenPayment.doPay`）：选中 target 时
   `1019_1 {ai:5784, bi, ch:0, pi:<目标精灵实例 id>, ci}`，材料补偿 `1019_1 {ai:5784, bi, ch:1, pi:-1, ci}`，
   `ci` 由 `AQLib.ActUtil.getNewChangeSetId()` 生成；选项按官方 `SignGetPrize` 配置生成，PetOpen/PetGain 选项按 `po`/`pg`
@@ -777,7 +779,7 @@ def make_claim_plan(sign_state: dict[str, Any], daily_state: dict[str, Any]) -> 
             "day": int(prize["day"]),
             "request": {
                 "type": "xt", "ext": SIGN_EXT, "cmd": SIGN_CMD_BONUS,
-                "payload": {"ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"])}, "withCi": False,
+                "payload": {"ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"])}, "withCi": True,
             },
         })
     pending_select = list(sign_state.get("needsSelect") or [])
@@ -951,7 +953,7 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
     target_pet: dict | None = None
     evo_plan: dict[str, Any] | None = None
     guard_choice = choice_out
-    with_ci = False
+    with_ci = True
     if chosen.get("kind") == "CommonEnhancePrize":
         selected_race = plan.get("selectedRaceId")
         sel_pet = None
@@ -1006,7 +1008,6 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
             "ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]),
             "ch": int(chosen["option"]), "pi": int(target_pet["id"]),
         }
-        with_ci = True
         label = (f"签到第 {day} 天神运极品：{pet_name}"
                  f"(id={target_pet['id']}, raceId={target_pet['raceId']})")
         guard_choice = f"{choice_out}（{pet_name} id={target_pet['id']}）"
@@ -1062,7 +1063,6 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
             plan["blockedReasons"].append(f"PetOpen 进化计划不可用：{exc}")
             return plan
         payload = {"ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]), "ch": int(chosen["option"])}
-        with_ci = False
         label = f"签到第 {day} 天任选：{choice_out}"
         guard_choice = choice_out
     elif chosen.get("kind") == "Material" and even_day:
@@ -1070,14 +1070,12 @@ def make_select_plan(sign_state: dict[str, Any], *, index: int | None = None,
             "ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]),
             "ch": int(chosen["option"]), "pi": -1,
         }
-        with_ci = True
         label = f"签到第 {day} 天任选：{choice_out}"
         guard_choice = choice_out
         race_id = 0
         pet_index = None
     else:
         payload = {"ai": SIGN_ACT_ID, "bi": int(prize["serverIndex"]), "ch": int(chosen["option"])}
-        with_ci = False
         label = f"签到第 {day} 天任选：{choice_out}"
         guard_choice = choice_out
         race_id = int(chosen.get("raceId") or 0)

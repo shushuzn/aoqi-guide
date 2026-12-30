@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -112,6 +113,53 @@ def test_read_and_refresh_uses_live_client_and_require_gate():
             pass
         else:
             raise AssertionError(f"门禁应拒绝：{bad}")
+
+
+def test_owned_read_js_retries_until_pet_package_ready():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_ready_test")
+    js = mod.build_owned_read_js(wait_ms=1500)
+    node_script = r"""
+const fs = require('fs');
+const vm = require('vm');
+(async () => {
+  const code = fs.readFileSync(0, 'utf8');
+  const started = Date.now();
+  let ready = false;
+  const sandbox = { console, setTimeout, clearTimeout, window: {} };
+  sandbox.window.AQLib = {
+    PetDataType: { PK_PET: 0 },
+    ServiceContainer: {
+      getService(name) {
+        if (name === 'PetDataService') return {
+          getMyPets() {
+            if (!ready) throw new Error("Cannot read properties of undefined (reading 'myPetArr')");
+            return [{ id: 11, raceId: 7495, name: '[灵初]辰光星钥·启', level: 100 }];
+          },
+        };
+        if (name === 'PetWarehouseService') return {
+          viewAllPetInWarehouse(cb) {
+            setTimeout(() => cb([{ id: 12, raceId: 123, name: '仓库精灵', level: 1 }]), 5);
+          },
+        };
+        return null;
+      },
+    },
+  };
+  setTimeout(() => { ready = true; }, 250);
+  const out = await vm.runInNewContext(code, sandbox);
+  out.elapsedMs = Date.now() - started;
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
+"""
+    proc = subprocess.run(
+        ["node", "-e", node_script], input=js, text=True,
+        capture_output=True, timeout=10, check=True,
+    )
+    out = json.loads(proc.stdout)
+    assert out["ok"] is True and out["errors"] == [], out
+    assert out["elapsedMs"] >= 200, out
+    assert sorted((p["raceId"], p["bag"]) for p in out["pets"]) == [(123, "vip"), (7495, "pack")], out
+    print("  ok  拥有快照等待 PetDataService.petPackageDate 就绪后重试读取背包")
 
 
 def test_pool_refresh_failure_reports_warning_without_failing_cache():

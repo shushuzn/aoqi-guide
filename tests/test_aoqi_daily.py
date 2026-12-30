@@ -86,7 +86,7 @@ def test_fixed_reward_only_and_unknown_block():
     assert item["kind"] == "signFixed" and item["index"] == 11
     assert item["request"] == {
         "type": "xt", "ext": "SignGetPrize", "cmd": "1019_1",
-        "payload": {"ai": 5784, "bi": 11}, "withCi": False,
+        "payload": {"ai": 5784, "bi": 11}, "withCi": True,
     }
     assert "ch" not in item["request"]["payload"]
     assert [p["day"] for p in plan["pendingSelect"]] == [3, 4, 5, 6, 7, 8, 9, 10]
@@ -120,8 +120,8 @@ def test_response_error_and_js_contract():
     assert "bagPets" in js and "checkPetIsReachCombo" in js and "StrengthenComboItem" in js
     wjs = mod.build_xt_js("TimelinessActExtension", "1008_20170623_dt_1", {"bi": 1}, with_change_set=True)
     assert "TimelinessActExtension" in wjs and "getNewChangeSetId" in wjs and '"withCi": true' in wjs
-    sjs = mod.build_xt_js("SignGetPrize", "1019_1", {"ai": 5784, "bi": 11})
-    assert '"withCi": false' in sjs and "5784" in sjs
+    sjs = mod.build_xt_js("SignGetPrize", "1019_1", {"ai": 5784, "bi": 11}, with_change_set=True)
+    assert '"withCi": true' in sjs and "getNewChangeSetId" in sjs and "5784" in sjs
     print("  ok  回包判定与 JS 构造")
 
 
@@ -172,6 +172,7 @@ def test_live_sign_and_claim_apply():
                 self.sign_state["t"] += 1
                 return {"__timeout": True} if self.sign_timeout else {"r": 1}
             if "1019_1" in js:
+                assert '"withCi": true' in js and "getNewChangeSetId" in js
                 self.calls.append("sign_bonus")
                 if not self.skip_flip:
                     self.sign_state["b11"]["oo"] = True
@@ -232,6 +233,7 @@ def test_live_sign_and_claim_apply():
     assert data["stateAfter"]["daily"]["weekPrizes"][1]["claimed"] is True
     assert data["stateAfter"]["sign"]["prizes"][10]["claimed"] is True
     assert all("ch" not in (w.get("request") or {}).get("payload", {}) for w in data["writes"])
+    assert all((w.get("request") or {}).get("withCi") is True for w in data["writes"])
 
     # 失败即停且不重试：dt_1 返回 -3 后不再发后续请求
     FakeClient.sign_state = sign_raw(days=11, today=True)
@@ -498,6 +500,7 @@ def test_sign_select_options_and_apply():
                     "reachComboError": pet.get("reachComboError"),
                 }
             if "1019_1" in js:
+                assert '"withCi": true' in js and "getNewChangeSetId" in js
                 self.calls.append("sign_bonus")
                 m = re.search(r'"payload": (\{[^}]*\})', js)
                 payload = json.loads(m.group(1))
@@ -580,6 +583,7 @@ def test_sign_select_options_and_apply():
     assert FakeClient.calls[2] == "pet_evo"
     evo_cfg = FakeClient.calls[3]
     assert evo_cfg["pi"] == -1 and evo_cfg["ch"] == 0 and evo_cfg["ri"] == 6547 and evo_cfg["evi"] == 701
+    assert data["writes"][0]["request"]["withCi"] is True
     assert len(data["writes"]) == 2 and data["writes"][1]["kind"] == "petEvo"
     assert data["summary"]["applied"]["option"] == 0 and data["summary"]["applied"]["raceId"] == 6547
     assert data["summary"]["applied"]["evoVerified"] is True
@@ -666,6 +670,7 @@ def test_sign_select_options_and_apply():
     assert rc == 0 and data["applied"] is True and data["verified"] is True
     assert FakeClient.calls == ["sign_bonus", {"ai": 5784, "bi": 1, "ch": idx_6782}]
     assert len(data["writes"]) == 1 and data["verified"] is True
+    assert data["writes"][0]["request"]["withCi"] is True
     assert "evo" not in (data["summary"]["applied"] or {})
 
     # PetOpen 串接 1022_1 后 pg 仍未置位 -> 回读失败
