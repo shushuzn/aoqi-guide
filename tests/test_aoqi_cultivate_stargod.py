@@ -215,9 +215,68 @@ def test_stargod_wear_unload_apply_and_readback():
     out = mod.run_stargod_wear_task(client, 9, 0, "unload", None, apply=True, settle_seconds=0)
     assert out["ok"] is True and out["applied"] is True and client.xt_writes == 1
     assert out["after"]["slot"]["defineId"] == 0
-    assert out["after"]["inventory"] == {"10": 2}
-    assert out["delta"]["slotDefineId"] == -10
-    print("  ok  星神卸下写入一次并回读槽位清空 / 星神回库")
+    assert out["after"]["inventory"] == {"10": 1}
+    assert out["after"]["starGodUniquePack"] == [10]
+    assert out["delta"]["slotDefineId"] == -10 and out["delta"]["uniquePackCount"] == 1
+    print("  ok  星神卸下写入一次并回读槽位清空 / 星神进入专用背包")
+
+
+def test_stargod_wear_unload_blocks_full_unique_pack():
+    mod = load_mod()
+    client = FakeStargodWearClient(unique_pack=[66, 67, 68, 70])
+    out = mod.run_stargod_wear_task(client, 9, 0, "unload", None, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False and client.xt_writes == 0
+    assert out["plan"]["feasible"] is False
+    assert "专用背包已满" in out["errors"][0]
+    out2 = mod.run_stargod_wear_task(client, 9, 0, "unload", None, apply=False, settle_seconds=0)
+    assert out2["ok"] is False and "专用背包已满" in out2["errors"][0]
+    print("  ok  星神专用背包已满时只读预览/写入前均阻断")
+
+
+def test_stargod_unlock_plan_and_blocks():
+    mod = load_mod()
+    pet = {"id": 145, "raceId": 100, "name": "测试精灵", "starGodUnLockPack": 0,
+           "starGodUniquePack": [49, 34, 51, 85]}
+    plan = mod.make_stargod_unlock_plan(pet, 2, 90, 0)
+    assert plan["feasible"] is True
+    assert plan["unlockBefore"] == 0 and plan["unlockAfter"] == 2
+    assert plan["capacityBefore"] == 4 and plan["capacityAfter"] == 6
+    assert plan["itemCost"] == 40 and plan["itemBalanceAfter"] == 50
+    assert plan["diamondCost"] == 0
+    no_count = mod.make_stargod_unlock_plan(pet, None, 90, 0)
+    assert no_count["feasible"] is False and "--stargod-unlock-count" in no_count["errors"][0]
+    too_many = mod.make_stargod_unlock_plan(pet, 29, 90, 0)
+    assert too_many["feasible"] is False and "超过上限" in too_many["errors"][0]
+    poor = mod.make_stargod_unlock_plan(pet, 2, 39, 0)
+    assert poor["feasible"] is False and "摘星神器不足" in poor["errors"][0]
+    diamond = mod.make_stargod_unlock_plan(pet, 4, 100, 18)
+    assert diamond["feasible"] is False and "钻石不足" in diamond["errors"][0]
+    print("  ok  星神专用背包解锁计划与资源/上限阻断")
+
+
+def test_stargod_unlock_preview_and_apply():
+    mod = load_mod()
+    client = FakeStargodWearClient(unique_pack=[49, 34, 51, 85])
+    client.items = {3090: 90}
+    preview = mod.run_stargod_unlock_task(client, 9, 2, apply=False, settle_seconds=0)
+    assert preview["ok"] is True and preview["applied"] is False and client.xt_writes == 0
+    assert preview["plan"]["itemCost"] == 40
+    out = mod.run_stargod_unlock_task(client, 9, 2, apply=True, settle_seconds=0)
+    assert out["ok"] is True and out["applied"] is True and client.xt_writes == 1
+    assert client.unlock_pack == 2 and client.items[3090] == 50
+    assert out["after"]["unlockPack"] == 2 and out["after"]["capacity"] == 6
+    assert out["delta"] == {"unlockPack": 2, "itemBalance": -40, "diamondBalance": 0}
+    print("  ok  星神专用背包解锁只读预览不写入，写入一次并回读格数与材料扣减")
+
+
+def test_stargod_unlock_reject_no_retry():
+    mod = load_mod()
+    client = FakeStargodWearClient(unique_pack=[49, 34, 51, 85], reject=True)
+    client.items = {3090: 90}
+    out = mod.run_stargod_unlock_task(client, 9, 2, apply=True, settle_seconds=0)
+    assert out["ok"] is False and out["applied"] is False and client.xt_writes == 1
+    assert "拒绝" in out["errors"][0] and client.items[3090] == 90
+    print("  ok  星神专用背包解锁服务端拒绝时停止且不重试")
 
 
 def test_stargod_wear_reject_no_retry():
@@ -329,6 +388,10 @@ def main():
     test_stargod_wear_preview_does_not_write()
     test_stargod_wear_equip_apply_and_readback()
     test_stargod_wear_unload_apply_and_readback()
+    test_stargod_wear_unload_blocks_full_unique_pack()
+    test_stargod_unlock_plan_and_blocks()
+    test_stargod_unlock_preview_and_apply()
+    test_stargod_unlock_reject_no_retry()
     test_stargod_wear_reject_no_retry()
     test_starwheel_twinkle_plan_and_blocks()
     test_starwheel_breakthrough_plan_and_blocks()

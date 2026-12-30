@@ -39,7 +39,9 @@
     `2_1_27 {pi,ud:false}`，检查金币余额（1000），写入后回读星能序列与金币扣减，不按固定序列变化断言。
 - `--op stargod`：星神槽升级，`--slot 0-7` + `--stargod-mode step|max`，走 `2_4_2 {pi,slotId,type}`（type=1 升一级 / 2 升满）；只允许已解锁槽位，成本按 `SLOTS_UPGRADE_COST` 累加、消耗 `微灵星元`（item 90）；
   服务端拒绝不重试，写入后回读槽等级、星神战力与道具余额。`--stargod-action equip|unload` 走 `2_4_E {pi,si,sl}` / `2_4_F {pi,sl}`，穿戴必填 `--stargod-define-id`；
-  校验槽位解锁、库存、`starGodUniquePack`、万变格与 `changeable` 匹配、同类型重复、不可降到低品质及职业限制，万变星神格不可卸下；写入后回读槽位定义、星神/旧星神库存与战力。
+  校验槽位解锁、库存、`starGodUniquePack`、万变格与 `changeable` 匹配、同类型重复、不可降到低品质及职业限制，万变星神格不可卸下；卸下前检查专用背包容量（初始 4 格 + `starGodUnLockPack`），满包阻断并提示先解锁；
+  写入后回读槽位定义、锁定目标星神、专用背包（`starGodUniquePack` 或全局库存回退）与战力。`--stargod-action unlock-space --stargod-unlock-count N` 走 `2_4_Z {pi,uln}` 解锁专用背包格数，
+  按官方 `UN_LOCK_SPACE` 表检查 `摘星神器`（item 3090）与钻石消耗，写入后回读 `starGodUnLockPack`、容量与材料扣减。
 - `--op starwheel`：星轮点亮，`--chain <链编号>` 可选（默认第一条仍有未点亮星迹的链），走 `2_42_1 {pi,i}`；从 `petAstrolabeStr`（`|` 分链、`#` 分链内星迹）定位下一条未点亮星迹，经 `AstrolabeService.getTraceDefine` 读取增益与
   `lightUpCostMaterials`，检查金豆（MoneyService 33）与聚星石/聚星精华（ItemService）等材料余额；服务端拒绝不重试，写入后回读点亮数、战力与材料余额。
   `--starwheel-action twinkle` 走 `2_42_2 {pi,pos}`，`--starwheel-twinkle-chains` 指定链编号，校验每链资深星迹已点亮、数量不超过闪耀上限且不重复设置；`--starwheel-action breakthrough` 走 `2_42_5 {pi}`，要求
@@ -77,7 +79,8 @@
   python3 scripts/aoqi-cultivate-unload.py --state ../aoqi-cultivation-state.json --apply
   ```
 - 无用口径沿用帕累托进化链分析：默认 `evolutionPredecessor`（已拥有进化后代的前位）与 `duplicateInstance`（同 raceId 保留最优实例后的重复实例）；加 `--include-dominated` 才纳入 `dominated`，`--pet-ids` 可再做实例过滤。
-- 只处理背包 `pack` 精灵；仓库精灵跳过并在 `skippedWarehouse` 列出，需先取回背包再刷新扫描。当前客户端仅星神有卸下协议 `2_4_F`，脚本卸下所有已装备且非万变的普通星神并回读槽位/库存；万变星神格不可卸，装备/源兽、元魂、专精、星轮无卸下协议。默认只读预览，只有 `--apply` 写入；结果只写仓库外。
+- 只处理背包 `pack` 精灵；仓库精灵跳过并在 `skippedWarehouse` 列出，需先取回背包再刷新扫描。当前客户端仅星神有卸下协议 `2_4_F`，脚本卸下所有已装备且非万变的普通星神并回读槽位与专用背包；万变星神格不可卸，装备/源兽、元魂、专精、星轮无卸下协议。
+  星神卸下进入该精灵专用背包，容量为 4 + `starGodUnLockPack`；专用背包已满的槽位会在写入前阻断，先按需用 `scripts/aoqi-cultivate.py --op stargod --stargod-action unlock-space --stargod-unlock-count N` 解锁。默认只读预览，只有 `--apply` 写入；结果只写仓库外。
 
 ## 帕累托前沿与自动培养
 

@@ -150,7 +150,7 @@ class FakeStargodClient:
 class FakeStargodWearClient:
     """最小星神穿戴/卸下客户端：模拟槽位、星神库存与 2_4_E/2_4_F。"""
 
-    def __init__(self, slots=None, inventory=None, reject=False):
+    def __init__(self, slots=None, inventory=None, reject=False, unique_pack=None, unlock_pack=0):
         self.slots = json.loads(json.dumps(slots if slots is not None else [
             {"index": 0, "state": 1, "available": True, "defineId": 10, "level": 2,
              "quality": 3, "changeable": False},
@@ -164,6 +164,10 @@ class FakeStargodWearClient:
         self.inventory = dict(inventory if inventory is not None else {
             10: 1, 79: 1, 66: 1, 67: 2, 68: 1, 70: 1, 71: 1, 75: 1,
         })
+        self.unique_pack = list(unique_pack if unique_pack is not None else [])
+        self.unlock_pack = int(unlock_pack or 0)
+        self.items = {}
+        self.diamond = 0
         self.infos = {
             10: {"name": "护体", "starGodType": 9, "quality": 3, "changeable": False},
             79: {"name": "万变金星", "starGodType": 24, "quality": 5, "changeable": True},
@@ -187,12 +191,19 @@ class FakeStargodWearClient:
         return next((x for x in self.slots if int(x["index"]) == int(idx)), None)
 
     def call(self, service, method, *args, **kwargs):
-        if (service, method) == ("PetDataService", "getMyPets"):
-            return {"ok": True, "value": [{
+        if (service, method) in (("PetDataService", "getMyPets"),
+                                 ("PetDataService", "getMyPetByPetId")):
+            pet = {
                 "id": 9, "raceId": 100, "name": "测试精灵", "battlePower": 1000,
-                "curStarGodPower": 500, "equipmentSlotVec": [], "starGodUniquePack": [],
-                "starGod": {"slots": self.slots},
-            }]}
+                "curStarGodPower": 500, "equipmentSlotVec": [],
+                "starGodUniquePack": list(self.unique_pack), "starGodUnLockPack": self.unlock_pack,
+                "starGod": {"slots": json.loads(json.dumps(self.slots))},
+            }
+            return {"ok": True, "value": [pet] if method == "getMyPets" else pet}
+        if (service, method) == ("ItemService", "getMyItemQuantityById"):
+            return {"ok": True, "value": int(self.items.get(int(args[0]), 0))}
+        if (service, method) == ("MoneyService", "getMoneyByMoneytpye"):
+            return {"ok": True, "value": int(self.diamond)}
         if (service, method) == ("StarGodItemService", "getMyItemQuantityById"):
             return {"ok": True, "value": int(self.inventory.get(int(args[0]), 0))}
         return {"ok": False, "error": f"unexpected {service}.{method}"}
@@ -231,11 +242,29 @@ class FakeStargodWearClient:
             slot = self._slot(sl)
             if slot is None or int(slot.get("defineId") or 0) <= 0 or slot.get("changeable"):
                 return {"ok": True, "params": {"r": 2}}
+            if len(self.unique_pack) >= 4 + self.unlock_pack:
+                return {"ok": True, "params": {"r": 307}}
             old = int(slot["defineId"])
-            self.inventory[old] = self.inventory.get(old, 0) + 1
+            self.unique_pack.append(old)
             slot["defineId"] = 0
             slot["quality"] = 0
             slot["level"] = 1
+            return {"ok": True, "params": {"r": 1}}
+        if '"2_4_Z"' in js:
+            self.xt_writes += 1
+            if self.reject:
+                return {"ok": True, "params": {"r": 74}}
+            uln = int(re.search(r'"uln":\s*(\d+)', js).group(1))
+            costs = load_mod().STARGOD_PACK_UNLOCK_COSTS[self.unlock_pack:self.unlock_pack + uln]
+            if uln <= 0 or len(costs) != uln:
+                return {"ok": True, "params": {"r": 2}}
+            item_cost = sum(c[0] for c in costs)
+            diamond_cost = sum(c[1] for c in costs)
+            if self.items.get(3090, 0) < item_cost or self.diamond < diamond_cost:
+                return {"ok": True, "params": {"r": 2}}
+            self.items[3090] = self.items.get(3090, 0) - item_cost
+            self.diamond -= diamond_cost
+            self.unlock_pack += uln
             return {"ok": True, "params": {"r": 1}}
         return {"ok": False, "error": "unexpected eval"}
 

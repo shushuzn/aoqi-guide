@@ -93,9 +93,19 @@ TALENT_STAR_MAX_LEVEL = 6
 STARGOD_SLOT_UPGRADE_CMD = "2_4_2"
 STARGOD_EQUIP_CMD = "2_4_E"
 STARGOD_UNLOAD_CMD = "2_4_F"
+STARGOD_UNLOCK_PACK_CMD = "2_4_Z"
 STARGOD_SLOT_UPGRADE_COST = (0, 960, 960, 1920, 3840, 3840, 5800, 6900)
 STARGOD_EXP_ITEM_ID = 90
 STARGOD_EXP_ITEM_NAME = "微灵星元"
+STARGOD_UNLOCK_ITEM_ID = 3090
+STARGOD_UNLOCK_ITEM_NAME = "摘星神器"
+STARGOD_PACK_INIT_SPACE = 4
+STARGOD_PACK_UNLOCK_COSTS = (
+    (20, 0), (20, 0), (20, 0), (0, 19),
+    (0, 29), (0, 29), (0, 29), (0, 29), (0, 29), (0, 29),
+    (0, 39), (0, 39), (0, 39), (0, 39), (0, 39), (0, 39), (0, 39), (0, 39), (0, 39), (0, 39),
+    (0, 39), (0, 39), (0, 39), (0, 39), (0, 39), (0, 39), (0, 39), (0, 39),
+)
 EXPERIENCE_FRUIT_CATALOG = os.path.join(HERE, "data", "experience-fruits.json")
 STARWHEEL_LIGHT_CMD = "2_42_1"
 STARWHEEL_TWINKLE_CMD = "2_42_2"
@@ -1041,6 +1051,15 @@ def read_stargod_item_qty(client, define_id: int, timeout_ms: int = 20000) -> in
     return int(value)
 
 
+def read_item_qty(client, item_id: int, timeout_ms: int = 20000) -> int:
+    res = _call_ok(client, "ItemService", "getMyItemQuantityById",
+                   int(item_id), timeout_ms=timeout_ms)
+    value = res.get("value")
+    if value is None:
+        raise RuntimeError(f"无法读取道具 {item_id} 库存")
+    return int(value)
+
+
 def stargod_live_slot(slots: list[dict], slot_index: int) -> dict | None:
     for s in slots or []:
         try:
@@ -1126,8 +1145,14 @@ def make_stargod_wear_plan(pet: dict, slots_live: list[dict], slot_index: int, a
             errors.append(f"星神槽 {slot_index} 当前没有星神，无法卸下")
         if slot_changeable:
             errors.append("万变星神格不支持卸下")
+        if cur_define > 0 and not slot_changeable:
+            unique_pack = _stargod_unique_pack(pet)
+            capacity = STARGOD_PACK_INIT_SPACE + int(pet.get("starGodUnLockPack") or 0)
+            if len(unique_pack) >= capacity:
+                errors.append(f"星神专用背包已满（{len(unique_pack)}/{capacity}），请先解锁专用背包空间")
     else:
         errors.append(f"不支持的星神操作：{action}")
+    unique_pack_before = _stargod_unique_pack(pet)
     return {
         "operation": "stargod",
         "stargodAction": action,
@@ -1154,9 +1179,21 @@ def make_stargod_wear_plan(pet: dict, slots_live: list[dict], slot_index: int, a
         "inventoryBefore": int(target_qty) if action == "equip" else 0,
         "starGodPowerBefore": int(pet.get("curStarGodPower") or 0),
         "battlePowerBefore": int(pet.get("battlePower") or 0),
+        "uniquePackBefore": unique_pack_before,
+        "uniquePackCapacity": STARGOD_PACK_INIT_SPACE + int(pet.get("starGodUnLockPack") or 0),
         "feasible": not errors,
         "errors": errors,
     }
+
+
+def _stargod_unique_pack(pet: dict) -> list[int]:
+    out = []
+    for raw in pet.get("starGodUniquePack") or []:
+        try:
+            out.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def read_slot_item_type_hint(slot: dict, cur_define: int, cur_info: dict, target_info: dict,
@@ -1306,6 +1343,118 @@ def run_stargod_task(client, pet_id: int, slot_index: int, mode: str, apply: boo
     return finish_after_write(out, status)
 
 
+def make_stargod_unlock_plan(pet: dict, unlock_count: int | None,
+                              item_qty: int, diamond_qty: int) -> dict:
+    errors = []
+    current = int(pet.get("starGodUnLockPack") or 0)
+    count = int(unlock_count) if unlock_count is not None else 0
+    max_count = max(0, len(STARGOD_PACK_UNLOCK_COSTS) - current)
+    item_cost = 0
+    diamond_cost = 0
+    if count <= 0:
+        errors.append("解锁专用背包空间需要 --stargod-unlock-count >= 1")
+    elif count > max_count:
+        errors.append(f"解锁数量超过上限：当前已解锁 {current} 格，最多还可解锁 {max_count} 格")
+    else:
+        for item_cost_i, diamond_cost_i in STARGOD_PACK_UNLOCK_COSTS[current:current + count]:
+            item_cost += int(item_cost_i)
+            diamond_cost += int(diamond_cost_i)
+    if item_qty < item_cost:
+        errors.append(f"{STARGOD_UNLOCK_ITEM_NAME}不足：需要 {item_cost}，当前 {item_qty}")
+    if diamond_qty < diamond_cost:
+        errors.append(f"钻石不足：需要 {diamond_cost}，当前 {diamond_qty}")
+    return {
+        "operation": "stargod",
+        "stargodAction": "unlock-space",
+        "petId": int(pet.get("id") or 0),
+        "raceId": int(pet.get("raceId") or 0),
+        "name": str(pet.get("name") or ""),
+        "unlockBefore": current,
+        "unlockAfter": current + count if count > 0 and count <= max_count else current,
+        "unlockCount": count,
+        "capacityBefore": STARGOD_PACK_INIT_SPACE + current,
+        "capacityAfter": STARGOD_PACK_INIT_SPACE + current + (count if count > 0 and count <= max_count else 0),
+        "itemId": STARGOD_UNLOCK_ITEM_ID,
+        "itemName": STARGOD_UNLOCK_ITEM_NAME,
+        "itemBalanceBefore": int(item_qty),
+        "itemCost": int(item_cost),
+        "itemBalanceAfter": int(item_qty) - int(item_cost),
+        "diamondBalanceBefore": int(diamond_qty),
+        "diamondCost": int(diamond_cost),
+        "diamondBalanceAfter": int(diamond_qty) - int(diamond_cost),
+        "feasible": not errors,
+        "errors": errors,
+    }
+
+
+def stargod_unlock_reject_reason(params: dict) -> str:
+    if params.get("$"):
+        return f"解锁专用背包空间被服务端拒绝（errors={params.get('$')}）"
+    r = params.get("r")
+    if r not in (None, 1, "1"):
+        return f"解锁专用背包空间被服务端拒绝（r={r}）"
+    return ""
+
+
+def run_stargod_unlock_task(client, pet_id: int, unlock_count: int | None, apply: bool,
+                            settle_seconds: float = 1.0, timeout_ms: int = 20000) -> dict:
+    out = init_write_fields({"ok": False, "applied": False, "petId": int(pet_id), "plan": None,
+                             "after": None, "delta": None, "errors": []})
+    pet_before = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_before is None:
+        out["errors"].append(f"背包中找不到精灵 id={pet_id}")
+        return out
+    item_before = read_item_qty(client, STARGOD_UNLOCK_ITEM_ID, timeout_ms=timeout_ms)
+    diamond_before = read_diamond(client, timeout_ms=timeout_ms)
+    plan = make_stargod_unlock_plan(pet_before, unlock_count, item_before, diamond_before)
+    out["plan"] = plan
+    if not plan["feasible"]:
+        out["errors"].extend(plan["errors"])
+        return out
+    if not apply:
+        out["ok"] = True
+        return out
+    payload = {"pi": int(pet_id), "uln": int(plan["unlockCount"])}
+    params = call_xt_write(client, None, STARGOD_UNLOCK_PACK_CMD, payload, timeout_ms=timeout_ms)
+    status = record_write_status(out, params, require_r=True)
+    if status["definiteFail"]:
+        out["errors"].append(
+            stargod_unlock_reject_reason(params) or f"解锁专用背包空间失败（{status['error']}）")
+        return out
+    out["applied"] = True
+    if settle_seconds > 0:
+        time.sleep(settle_seconds)
+    pet_after = read_pet(client, pet_id, timeout_ms=timeout_ms)
+    if pet_after is None:
+        out["errors"].append("解锁后回读不到精灵")
+        return finish_after_write(out, status, verified=False)
+    item_after = read_item_qty(client, STARGOD_UNLOCK_ITEM_ID, timeout_ms=timeout_ms)
+    diamond_after = read_diamond(client, timeout_ms=timeout_ms)
+    unlock_after = int(pet_after.get("starGodUnLockPack") or 0)
+    out["after"] = {
+        "unlockPack": unlock_after,
+        "capacity": STARGOD_PACK_INIT_SPACE + unlock_after,
+        "starGodUniquePack": _stargod_unique_pack(pet_after),
+        "itemBalance": int(item_after),
+        "diamondBalance": int(diamond_after),
+    }
+    out["delta"] = {
+        "unlockPack": unlock_after - int(plan["unlockBefore"]),
+        "itemBalance": int(item_after) - int(item_before),
+        "diamondBalance": int(diamond_after) - int(diamond_before),
+    }
+    if unlock_after != int(plan["unlockAfter"]):
+        out["errors"].append(
+            f"专用背包解锁数回读不一致：期望 {plan['unlockAfter']}，实际 {unlock_after}")
+    if int(item_after) != int(plan["itemBalanceAfter"]):
+        out["errors"].append(
+            f"{STARGOD_UNLOCK_ITEM_NAME}未按预期扣减：期望 {plan['itemBalanceAfter']}，实际 {item_after}")
+    if int(diamond_after) != int(plan["diamondBalanceAfter"]):
+        out["errors"].append(
+            f"钻石未按预期扣减：期望 {plan['diamondBalanceAfter']}，实际 {diamond_after}")
+    return finish_after_write(out, status)
+
+
 def run_stargod_wear_task(client, pet_id: int, slot_index: int, action: str,
                           define_id: int | None, apply: bool, settle_seconds: float = 1.0,
                           timeout_ms: int = 20000) -> dict:
@@ -1348,9 +1497,12 @@ def run_stargod_wear_task(client, pet_id: int, slot_index: int, action: str,
     plan = make_stargod_wear_plan(pet_before, slots_live, slot_index, action, target_info,
                                   target_qty, cur_info)
     old_qty_before = 0
-    if action == "equip" and cur_define > 0:
+    if cur_define > 0:
         old_qty_before = read_stargod_item_qty(client, cur_define, timeout_ms=timeout_ms)
-        plan["replacedInventoryBefore"] = int(old_qty_before)
+        if action == "equip":
+            plan["replacedInventoryBefore"] = int(old_qty_before)
+        else:
+            plan["globalInventoryBefore"] = int(old_qty_before)
     out["plan"] = plan
     if not plan["feasible"]:
         out["errors"].extend(plan["errors"])
@@ -1401,18 +1553,29 @@ def run_stargod_wear_task(client, pet_id: int, slot_index: int, action: str,
         if after_def != 0:
             out["errors"].append(
                 f"卸下后星神槽未清空：期望 0，实际 {after_def}")
-        if cur_define > 0 and old_qty_after <= 0:
-            out["errors"].append(f"卸下星神未回到库存：define={cur_define}，after={old_qty_after}")
+        if cur_define > 0:
+            global_delta = int(old_qty_after) - int(old_qty_before)
+            unique_before = _stargod_unique_pack(pet_before)
+            unique_after = _stargod_unique_pack(pet_after)
+            unique_delta = unique_after.count(cur_define) - unique_before.count(cur_define)
+            if unique_delta < 1 and global_delta < 1:
+                out["errors"].append(
+                    f"卸下星神未回到专用背包或库存：define={cur_define}，"
+                    f"uniqueDelta={unique_delta}，globalDelta={global_delta}")
+    unique_pack_after = _stargod_unique_pack(pet_after)
+    unique_pack_before = _stargod_unique_pack(pet_before)
     out["after"] = {
         "slot": slot_after,
         "starGodPower": int(pet_after.get("curStarGodPower") or 0),
         "battlePower": int(pet_after.get("battlePower") or 0),
         "inventory": inv_after,
+        "starGodUniquePack": unique_pack_after,
     }
     out["delta"] = {
         "slotDefineId": after_def - cur_define,
         "starGodPower": out["after"]["starGodPower"] - int(plan["starGodPowerBefore"]),
         "battlePower": out["after"]["battlePower"] - int(plan["battlePowerBefore"]),
+        "uniquePackCount": len(unique_pack_after) - len(unique_pack_before),
     }
     return finish_after_write(out, status)
 
@@ -4188,8 +4351,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="要装配的源兽星级（省略时选仓库中该源兽可用的最高星级）")
     p.add_argument("--equipment-materials", default=None,
                    help="吸收经验时选择的仓库源兽列表，逗号分隔，格式 defineId:level,...")
-    p.add_argument("--stargod-action", choices=("upgrade", "equip", "unload"), default="upgrade",
-                   help="星神操作：upgrade=星神槽升级（默认），equip=穿戴/替换星神，unload=卸下星神")
+    p.add_argument("--stargod-action", choices=("upgrade", "equip", "unload", "unlock-space"), default="upgrade",
+                   help="星神操作：upgrade=星神槽升级（默认），equip=穿戴/替换星神，unload=卸下星神，unlock-space=解锁专用背包空间")
+    p.add_argument("--stargod-unlock-count", type=int, default=None,
+                   help="解锁星神专用背包空间格数（--stargod-action unlock-space 时必填）")
     p.add_argument("--stargod-define-id", type=int, default=None,
                    help="星神穿戴/替换时指定的星神 defineId")
     p.add_argument("--stargod-mode", choices=("step", "max"), default="step",
@@ -4220,7 +4385,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     if args.op != "exp-convert" and args.pet is None:
         parser.error("--pet 必填（仅 --op exp-convert 可省略）")
-    if args.op == "stargod" and args.slot is None:
+    if args.op == "stargod" and args.slot is None and args.stargod_action != "unlock-space":
         parser.error("--op stargod 需要 --slot <0-7>")
     api = load_api_module()
     cdp = args.cdp or os.environ.get("AOQI_CDP") or DEFAULT_CDP
@@ -4243,7 +4408,11 @@ def main(argv: list[str] | None = None) -> int:
                     result = run_talent_task(client, args.pet, args.apply,
                                              settle_seconds=args.settle, timeout_ms=args.timeout_ms)
             elif args.op == "stargod":
-                if args.stargod_action in ("equip", "unload"):
+                if args.stargod_action == "unlock-space":
+                    result = run_stargod_unlock_task(client, args.pet, args.stargod_unlock_count,
+                                                     args.apply, settle_seconds=args.settle,
+                                                     timeout_ms=args.timeout_ms)
+                elif args.stargod_action in ("equip", "unload"):
                     result = run_stargod_wear_task(client, args.pet, args.slot, args.stargod_action,
                                                    args.stargod_define_id, args.apply,
                                                    settle_seconds=args.settle, timeout_ms=args.timeout_ms)
