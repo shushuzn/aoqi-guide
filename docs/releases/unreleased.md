@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md)
 
 ### 账号与活动工具链
+- 活跃福利包装：新增 `scripts/aoqi-urc.py`（`1019_0/1019_1 {ai:5606}` 状态与 SSS 任选自选，`PetOpen` 串接 `1022_1`）。
 - 扫描器补载精灵配置：`PetDataService._petData` 为空时共享 JS 助手加载 `petdata.json.aqz` 构建 `PetDataItem` 并重置 `petBuild` 缓存；四个扫描脚本接入，修复面板/战力为空。
 - 兑换与扫描链路加固：回归兑换 `directNew` 兑换与 `1022_1` 固定 `predRace=0`（实际路线优先于静态能力），写前预校验/构造进化负载，兑换后进化未完成输出 `partialState` 恢复信息；`validate_evolve_plan` 拒绝 `ch=0` 携带非零 `predRaceId` 或前置取回；共享 `write_scan_snapshot` 失败写 `<out>.failed.json` 不覆盖主快照；四个扫描脚本隔离单只精灵异常并记录 `pet:` 错误，枚举错误拒绝覆盖缓存。
 - 只读检查汇报过滤：`scripts/aoqi-activity.py` 的 `yp-preview` 汇总移除全量 `goods` 并输出 `soldOutGoodCount`，回归兑换标注 `targetOwned` 并从 `needsAction` 排除已拥有目标；`scripts/aoqi-reback-exchange-plan.py` 过滤已拥有目标与任选已拥有选项，按阻断项处理；同步 skill/账号操作文档与回归测试，明确只读汇报只列未领取、仍可兑换、仍可操作项。

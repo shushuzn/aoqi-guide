@@ -47,6 +47,7 @@ test:
 		tests/test_aoqi_pet_dict.py \
 		tests/test_aoqi_contract.py \
 		tests/test_aoqi_daily.py \
+		tests/test_aoqi_urc.py \
 		tests/test_aoqi_diamond_task.py \
 		tests/test_aoqi_formation.py \
 		tests/test_aoqi_qualifying.py \

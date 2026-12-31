@@ -33,6 +33,15 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 体力与 20 秒冷却，写后回读 `0_0` 校验门票/队伍/累计伤害/总积分与 `progress.ps` 已领标记。
 默认只读预览；`--apply --user-said` 才发送写请求，积分奖励支持 `--index <serverId>` 或 `all`，结果只写仓库外。
 
+### 活跃福利
+
+`scripts/aoqi-urc.py` 封装活跃福利（`universalrewardscenter`）TAB1 签到送福利：
+`1019_0 {ai:5606}` 只读返回登录天数 `ld` 与 `b<index>.oo` 已领状态，`1019_1 {ai:5606, bi, ch, ci}`
+领取或自选第 2/7 天 SSS 精灵任选（池子 16 项，`ch` 下标 0..15，15 为微灵星元*20000 补偿）。
+选项按官方 `pet-evo-config.json` 校验目标未拥有与 `PetOpen`/`PetGain` 获取路线；`PetOpen` 在领取成功后
+串接 `1022_1` 直接新获得或继承前置，写前实时读取背包+仓库刷新拥有缓存，写后回读签到已领状态与目标入库。
+默认只读预览；`--apply --user-said --select-task` 走 `kind:select` 门禁，结果只写仓库外。
+
 ### 排位赛单局
 
 `scripts/aoqi-qualifying.py` 封装 `QualifyingCompetitionService` 协议 `16_6_*`：`16_6_0` 只读返回赛季进度、段位星数、
