@@ -20,11 +20,11 @@ def load_policy():
 def test_rule_set_covers_global_ban_list():
     mod = load_policy()
     assert set(mod.FORBIDDEN_NAMES) == {
-        "金币", "皮肤碎片", "神觉水晶", "聚星精华", "经验元魂", "经验果", "微灵星元", "拓星精华",
+        "金币", "皮肤碎片", "神觉水晶", "聚星精华", "经验元魂", "经验果", "潜能果", "微灵星元", "拓星精华",
     }
     for name in mod.FORBIDDEN_NAMES:
         assert mod.forbidden_reason(f"{name}*10") and f"禁止兑换{name}" in mod.forbidden_reason(f"{name}*10")
-    print("  ok  全局禁换清单覆盖 8 类奖励")
+    print("  ok  全局禁换清单覆盖 9 类奖励")
 
 
 def test_name_and_material_key_matching():
@@ -37,6 +37,7 @@ def test_name_and_material_key_matching():
         ("经验元魂*50", "BatchMaterial,4:1384:50,1792", "BatchMaterial", "经验元魂"),
         ("20万经验果*1", "BatchMaterial,4:177:1,1792", "BatchMaterial", "经验果"),
         ("100万经验果*1", "BatchMaterial,4:731:1,1792", "BatchMaterial", "经验果"),
+        ("潜能果*50", "BatchMaterial,4:1098:50,1792", "BatchMaterial", "潜能果"),
         ("微灵星元*5000", "Material,138:90:5000,45226", "Material", "微灵星元"),
         ("拓星精华*20", "BatchMaterial,4:3194:20,1792", "BatchMaterial", "拓星精华"),
         # 名称不同但材料 key 命中时仍应拦截

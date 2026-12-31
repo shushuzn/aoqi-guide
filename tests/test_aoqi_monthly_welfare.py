@@ -95,7 +95,7 @@ def test_config_and_option_indices():
     assert opt(14, "138:27")["index"] == 3 and opt(14, "138:27")["label"] == "破尽天下"
     assert opt(14, "138:26")["index"] == 4 and opt(14, "138:26")["label"] == "霸气"
     assert len(items[13]["options"]) == 23 and len(items[14]["options"]) == 12
-    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {15, 16, 17}
+    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {15, 16, 17, 18}
     assert "forbiddenReason" not in items[4]
     skin_opts = items[4]["options"]
     assert "forbiddenReason" not in skin_opts[0]
@@ -104,6 +104,7 @@ def test_config_and_option_indices():
     assert "禁止兑换微灵星元" in items[15]["forbiddenReason"]
     assert "禁止兑换经验果" in items[16]["forbiddenReason"]
     assert "禁止兑换金币" in items[17]["forbiddenReason"]
+    assert "禁止兑换潜能果" in items[18]["forbiddenReason"]
     print("  ok  月福利商店配置 21 项、解锁阈值、任选下标与账号级禁换标记")
 
 
@@ -166,10 +167,10 @@ def test_plan_block_rules():
     plan = mod.build_plan(items, mod.parse_picks(["0:qty=5"]), fake_snapshot(ac=500, currency=100))
     assert plan["canApply"] is False
     assert "福利币不足" in plan["rows"][0]["blockedReason"]
-    # 账号级禁换项优先阻断（金币/微灵星元/经验果）；皮肤允许、仅皮肤碎片选项阻断
-    plan = mod.build_plan(items, mod.parse_picks(["15:qty=1", "16:qty=1", "17:qty=1"]), snap)
+    # 账号级禁换项优先阻断（金币/微灵星元/经验果/潜能果）；皮肤允许、仅皮肤碎片选项阻断
+    plan = mod.build_plan(items, mod.parse_picks(["15:qty=1", "16:qty=1", "17:qty=1", "18:qty=1"]), snap)
     assert plan["canApply"] is False
-    assert len(plan["errors"]) == 3
+    assert len(plan["errors"]) == 4
     assert all("禁止兑换" in row["blockedReason"] for row in plan["rows"])
     plan_skin = mod.build_plan(items, mod.parse_picks(["4:opt=#1"]), snap)
     assert plan_skin["canApply"] is True, plan_skin["errors"]
@@ -314,7 +315,7 @@ def test_shop_overview_and_option_resolve():
     shard_rows = [o for o in by[4]["options"] if o["ident"] == "4:3063"]
     assert len(shard_rows) == 1 and "禁止兑换皮肤碎片" in shard_rows[0]["forbiddenReason"]
     assert all("forbiddenReason" not in o for o in by[4]["options"] if o["ident"] != "4:3063")
-    assert by[15]["forbidden"] is True and by[16]["forbidden"] is True and by[17]["forbidden"] is True
+    assert by[15]["forbidden"] is True and by[16]["forbidden"] is True and by[17]["forbidden"] is True and by[18]["forbidden"] is True
     opt, err = mod.resolve_option(items[14], "#8")
     assert err is None and opt["ident"] == "138:22"
     opt, err = mod.resolve_option(items[13], "圣战魂")
