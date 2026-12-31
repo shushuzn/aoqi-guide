@@ -299,6 +299,14 @@ def test_finalize_write_result_unifies_pending_fields_and_warnings():
         "verifiedByReadback": True, "writeAttempted": 1, "writeOk": 1,
     })
     assert preserved["verifiedByReadback"] is True
+    overridden = mod.finalize_write_result({
+        "ambiguousWrite": 1, "ambiguousConfirmedWrite": 1,
+    }, verified_by_readback=False)
+    assert overridden["verifiedByReadback"] is False
+    explicit_true = mod.finalize_write_result({
+        "writeAttempted": 2, "writeOk": 1, "ambiguousWrite": 1,
+    }, verified_by_readback=True)
+    assert explicit_true["verifiedByReadback"] is True
     print("  ok  finalize_write_result 统一补齐两态字段/回读确认标记并幂等追加告警")
 
 

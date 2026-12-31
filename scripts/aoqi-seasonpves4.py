@@ -227,7 +227,7 @@ def parse_info_response(resp: Any) -> dict[str, Any]:
         raise RuntimeError(f"读取神裁探秘状态失败：{status['error']}")
 
     floors_raw = info_resp.get("f")
-    if not isinstance(floors_raw, list) or len(floors_raw) < TOWER_COUNT:
+    if not isinstance(floors_raw, list) or len(floors_raw) != TOWER_COUNT:
         raise RuntimeError("读取神裁探秘状态失败：f 不是 5 塔进度数组")
     floors: list[int] = []
     for i in range(TOWER_COUNT):
@@ -264,14 +264,14 @@ def parse_info_response(resp: Any) -> dict[str, Any]:
         raise RuntimeError("读取神裁探秘状态失败：ba 缺少配套 bp")
     if "bp" in info_resp:
         bp_raw = info_resp.get("bp")
-        if not isinstance(bp_raw, list) or len(bp_raw) < TOWER_COUNT:
+        if not isinstance(bp_raw, list) or len(bp_raw) != TOWER_COUNT:
             raise RuntimeError("读取神裁探秘状态失败：bp 不是 5 塔数组")
         repeat_powers = [
             _strict_nonneg_int(bp_raw[i], f"bp[{i}]") for i in range(TOWER_COUNT)
         ]
         if "ba" in info_resp:
             ba_raw = info_resp.get("ba")
-            if not isinstance(ba_raw, list) or len(ba_raw) < TOWER_COUNT:
+            if not isinstance(ba_raw, list) or len(ba_raw) != TOWER_COUNT:
                 raise RuntimeError("读取神裁探秘状态失败：ba 不是 5 塔协助标记数组")
             assisted_towers = [
                 _strict_flag(ba_raw[i], f"ba[{i}]") for i in range(TOWER_COUNT)
@@ -332,6 +332,16 @@ def parse_info_response(resp: Any) -> dict[str, Any]:
     }
 
 
+def _league_block_reason(state: dict[str, Any], action: str) -> str | None:
+    """联盟专属操作的 fail-closed 门禁：0 为未入联盟，None 为无法确认。"""
+    league_id = state.get("leagueId")
+    if league_id == 0:
+        return f"当前未加入联盟，无法{action}"
+    if league_id is None:
+        return f"无法确认联盟状态（leagueId 缺失），已阻断{action}"
+    return None
+
+
 def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
                use_system_training: bool = False, page: int = 0,
                allow_overwrite_hangup: bool = False,
@@ -343,9 +353,10 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
 
     if op == "help-list":
         plan["kind"] = "help-list"
-        if state.get("leagueId") == 0:
+        reason = _league_block_reason(state, "查看盟友求助")
+        if reason:
             plan["allowed"] = False
-            plan["blockedReasons"].append("当前未加入联盟，无法查看盟友求助")
+            plan["blockedReasons"].append(reason)
             return plan
         page_i = _as_int(page)
         if page_i is None or page_i < 0 or page_i > 100:
@@ -369,6 +380,11 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
 
     if op == "union-progress":
         plan["kind"] = "union-progress"
+        reason = _league_block_reason(state, "查看联盟进度")
+        if reason:
+            plan["allowed"] = False
+            plan["blockedReasons"].append(reason)
+            return plan
         towers = state.get("towers")
         if not isinstance(towers, list) or len(towers) != TOWER_COUNT:
             plan["allowed"] = False
@@ -439,11 +455,24 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
             plan["blockedReasons"].append("状态缺少完整 5 塔进度")
             return plan
         if tower is None:
-            selected = next((t for t in towers if t.get("nextFloor") is not None), None)
-            if selected is None:
-                plan["allowed"] = False
-                plan["blockedReasons"].append("当前没有可挑战的已开放层数")
-                return plan
+            if repeat:
+                selected = next((
+                    t for t in towers
+                    if int(t.get("openFloor") or 0) > 0
+                    and int(t.get("floor") or 0) == int(t.get("openFloor") or 0)
+                    and int(t.get("floor") or 0) < FLOORS_PER_TOWER
+                ), None)
+                if selected is None:
+                    plan["allowed"] = False
+                    plan["blockedReasons"].append(
+                        "当前没有可重复挑战的塔（需某塔已达到当前最高开放层；可用 --tower 指定）")
+                    return plan
+            else:
+                selected = next((t for t in towers if t.get("nextFloor") is not None), None)
+                if selected is None:
+                    plan["allowed"] = False
+                    plan["blockedReasons"].append("当前没有可挑战的已开放层数")
+                    return plan
         else:
             if isinstance(tower, bool) or not isinstance(tower, int) or tower < 0 or tower >= TOWER_COUNT:
                 plan["allowed"] = False
@@ -529,9 +558,10 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
 
     if op == "request-help":
         plan["kind"] = "request-help"
-        if state.get("leagueId") == 0:
+        reason = _league_block_reason(state, "请求盟友帮助")
+        if reason:
             plan["allowed"] = False
-            plan["blockedReasons"].append("当前未加入联盟，无法请求盟友帮助")
+            plan["blockedReasons"].append(reason)
             return plan
         towers = state.get("towers")
         if not isinstance(towers, list) or len(towers) != TOWER_COUNT:
@@ -604,9 +634,10 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
 
     if op == "help-member":
         plan["kind"] = "help-member"
-        if state.get("leagueId") == 0:
+        reason = _league_block_reason(state, "协助盟友")
+        if reason:
             plan["allowed"] = False
-            plan["blockedReasons"].append("当前未加入联盟，无法协助盟友")
+            plan["blockedReasons"].append(reason)
             return plan
         if isinstance(uid, bool) or not isinstance(uid, int) or uid <= 0:
             plan["allowed"] = False
@@ -993,19 +1024,36 @@ def parse_union_progress_response(resp: Any) -> dict[str, Any]:
         raise RuntimeError(f"{prefix}：l 不是数组")
     members: list[dict[str, Any]] = []
     floor_counts: dict[str, int] = {}
+    skipped = 0
     for idx, raw in enumerate(members_raw):
         if not isinstance(raw, dict):
             raise RuntimeError(f"{prefix}：第 {idx + 1} 项不是对象")
         label = f"第 {idx + 1} 项"
-        if "f" not in raw or "nm" not in raw:
-            raise RuntimeError(f"{prefix}：{label} 缺少 f/nm")
-        floor = _require_int_value(raw["f"], f"{label} f", prefix, minimum=1, maximum=FLOORS_PER_TOWER)
-        name = _require_str_value(raw["nm"], f"{label} nm", prefix, allow_empty=False)
+        if "f" not in raw:
+            raise RuntimeError(f"{prefix}：{label} 缺少 f")
+        raw_floor = raw["f"]
+        if isinstance(raw_floor, bool) or not isinstance(raw_floor, int):
+            raise RuntimeError(f"{prefix}：{label} f 必须为整数")
+        floor = raw_floor
+        if floor > FLOORS_PER_TOWER:
+            raise RuntimeError(f"{prefix}：{label} f 超出范围（{floor}）")
+        raw_name = raw.get("nm")
+        if raw_name is None:
+            name = ""
+        elif isinstance(raw_name, str):
+            name = raw_name
+        else:
+            raise RuntimeError(f"{prefix}：{label} nm 必须为字符串")
+        # 官方前端会跳过 f<=0 或空名字的占位成员条目，不因整包失败。
+        if floor <= 0 or name == "":
+            skipped += 1
+            continue
         members.append({"floor": floor, "name": name})
         key = str(floor)
         floor_counts[key] = floor_counts.get(key, 0) + 1
     return {
         "count": len(members),
+        "skipped": skipped,
         "members": members,
         "floorCounts": floor_counts,
     }
@@ -1156,11 +1204,18 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any],
                         f"重复挑战回读层数与写前不一致：{floor_before}->{floor_after}")
                     out["resolution"] = "conflict"
                     return out
+                # 重复挑战胜利时层数预期不变，回读只能确认层数一致，不能单独证明胜利。
+                out.update({
+                    "verified": True,
+                    "verifiedByReadback": False,
+                    "resolution": "confirmed_effect" if win else "confirmed_no_effect",
+                    "writeError": None,
+                    "responseConfirmed": True,
+                    "readbackConsistent": True,
+                    "readbackLimited": True,
+                })
                 if win:
-                    resolved_by_readback()
-                else:
-                    out["verified"] = True
-                    out["resolution"] = "confirmed_no_effect"
+                    out["note"] = "重复挑战层数本应保持不变；效果以战斗回包为准，回读仅确认层数一致"
                 return out
             if win and floor_after != floor_before + 1:
                 out["errors"].append(f"战斗标记胜利但回读层数未推进：{floor_before}->{floor_after}")
@@ -1501,7 +1556,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--op", choices=list(OPS), default="info")
     ap.add_argument("--tower", type=int, default=None, help="塔编号 0..4：0 秩序/1 命运/2 次元/3 终湮/4 希望；默认取首个未完成塔")
     ap.add_argument("--count", type=int, default=1,
-                    help="challenge 连续推进层数；quick-gain 连续快速领取次数（1-20）")
+                    help="challenge 连续推进层数（--repeat 时为重复挑战次数）；quick-gain 连续快速领取次数（1-20）")
     ap.add_argument("--max-fail-attempts", type=int, default=SAME_LINEUP_MAX_ATTEMPTS,
                     help="challenge 同一层同阵最多尝试次数（默认 10）")
     ap.add_argument("--use-system-training", action="store_true", help="challenge 启用官方 use 系统培训开关")
@@ -1547,6 +1602,7 @@ def _write_and_verify(client: Any, result: dict[str, Any], op: str, plan: dict[s
     # 每轮写前清空上一次回读状态，避免多轮写入失败时顶层残留旧 stateAfter。
     result["stateAfter"] = None
     result["readbackError"] = None
+    result["verifiedByReadback"] = False
     t0 = time.time()
     eval_error = None
     try:
@@ -1609,6 +1665,8 @@ def _print_help_list(summary: dict[str, Any]) -> None:
         )
     if len(items) > 5:
         print(f"  ……其余 {len(items) - 5} 条已写入结果 JSON")
+    if summary.get("truncated"):
+        print(f"  警告：分页达到上限 {summary.get('pagesLimit', 100)} 页，仍有条目未读取，结果已截断")
 
 
 def _print_assist_records(summary: dict[str, Any]) -> None:
@@ -1623,11 +1681,14 @@ def _print_assist_records(summary: dict[str, Any]) -> None:
         )
     if len(items) > 5:
         print(f"  ……其余 {len(items) - 5} 条已写入结果 JSON")
+    if summary.get("truncated"):
+        print(f"  警告：分页达到上限 {summary.get('pagesLimit', 100)} 页，仍有条目未读取，结果已截断")
 
 
 def _print_union_progress(summary: dict[str, Any], plan: dict[str, Any]) -> None:
     members = summary.get("members") or []
-    print(f"{plan.get('towerName') or '联盟进度'}：{summary.get('count', len(members))} 名成员已通关记录")
+    skipped_text = f"，跳过 {summary.get('skipped', 0)} 条无效占位" if summary.get("skipped") else ""
+    print(f"{plan.get('towerName') or '联盟进度'}：{summary.get('count', len(members))} 名成员已通关记录{skipped_text}")
     for item in members[:10]:
         print(f"  {item.get('name')}：第 {item.get('floor')} 层")
     if len(members) > 10:
@@ -1642,6 +1703,8 @@ def _fetch_paged(client: Any, state: dict[str, Any], op: str,
     items: list[dict[str, Any]] = []
     total = 0
     help_available: int | None = None
+    help_available_explicit_seen = False
+    truncated = False
     while page <= 100:
         plan = build_plan(op, state, page=page)
         req = plan["request"]
@@ -1652,7 +1715,8 @@ def _fetch_paged(client: Any, state: dict[str, Any], op: str,
             parsed = parse_help_list_response(resp, page=page)
             if parsed["helpAvailableExplicit"]:
                 help_available = parsed["helpAvailableCount"]
-            else:
+                help_available_explicit_seen = True
+            elif not help_available_explicit_seen:
                 help_available = (help_available or 0) + parsed["helpAvailableCount"]
         else:
             parsed = parse_assist_records_response(resp, page=page)
@@ -1661,12 +1725,17 @@ def _fetch_paged(client: Any, state: dict[str, Any], op: str,
         total = max(total, parsed["total"])
         if not args.all_pages or not parsed["items"] or len(items) >= total:
             break
+        if page >= 100:
+            truncated = True
+            break
         page += 1
     summary: dict[str, Any] = {
         "page": int(args.page),
         "pages": len(pages),
         "count": len(items),
         "total": max(total, len(items)),
+        "truncated": truncated,
+        "pagesLimit": 100,
         "items": items,
     }
     if op == "help-list":
@@ -1679,6 +1748,27 @@ def main(argv: list[str] | None = None) -> int:
     wu = load_write_utils()
     if args.repeat and args.op != "challenge":
         print("错误：--repeat 仅适用于 --op challenge", file=sys.stderr)
+        return 2
+    if args.uid is not None and args.op != "help-member":
+        print("错误：--uid 仅适用于 --op help-member", file=sys.stderr)
+        return 2
+    if args.allow_overwrite_hangup and args.op != "quick-gain":
+        print("错误：--allow-overwrite-hangup 仅适用于 --op quick-gain", file=sys.stderr)
+        return 2
+    if args.use_system_training and args.op != "challenge":
+        print("错误：--use-system-training 仅适用于 --op challenge", file=sys.stderr)
+        return 2
+    if args.tower is not None and args.op not in ("challenge", "request-help", "help-member", "union-progress"):
+        print("错误：--tower 不适用于 --op " + args.op, file=sys.stderr)
+        return 2
+    if args.count != 1 and args.op not in ("quick-gain", "challenge"):
+        print("错误：--count 仅适用于 --op challenge 或 --op quick-gain", file=sys.stderr)
+        return 2
+    if args.page != 0 and args.op not in ("help-list", "assist-records"):
+        print("错误：--page 仅适用于 --op help-list 或 --op assist-records", file=sys.stderr)
+        return 2
+    if args.max_fail_attempts != SAME_LINEUP_MAX_ATTEMPTS and args.op != "challenge":
+        print("错误：--max-fail-attempts 仅适用于 --op challenge", file=sys.stderr)
         return 2
     if args.apply and args.op in READONLY_OPS:
         print(f"提示：--op {args.op} 是只读查询，--apply 已忽略。", file=sys.stderr)
@@ -1737,6 +1827,16 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     client = None
+    rounds_verified_by_readback: bool | None = None
+
+    def record_round_verification(outcome: dict[str, Any]) -> None:
+        nonlocal rounds_verified_by_readback
+        round_verified = bool(outcome.get("verifiedByReadback"))
+        rounds_verified_by_readback = (
+            round_verified if rounds_verified_by_readback is None
+            else bool(rounds_verified_by_readback and round_verified)
+        )
+
     try:
         if args.offline:
             if not args.state_file:
@@ -1830,6 +1930,7 @@ def main(argv: list[str] | None = None) -> int:
                     result["plan"] = cur_plan
                     before = current
                     resp, after, outcome = _write_and_verify(client, result, args.op, cur_plan, before, args)
+                    record_round_verification(outcome)
                     entry = {
                         "index": idx,
                         "ok": bool(outcome.get("verified") and not outcome.get("errors")),
@@ -1907,6 +2008,7 @@ def main(argv: list[str] | None = None) -> int:
                         resp, after, outcome = _write_and_verify(
                             client, result, "challenge", cur_plan, before, args,
                         )
+                        record_round_verification(outcome)
                         entry = {
                             "towerId": tower_id,
                             "towerName": cur_plan["towerName"],
@@ -2064,7 +2166,10 @@ def main(argv: list[str] | None = None) -> int:
     ended = dt.datetime.now(dt.timezone.utc)
     result["timings"] = dict(timings, totalSec=round((ended - started).total_seconds(), 2))
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    wu.finalize_write_result(result, action="请先只读复核单写结果")
+    wu.finalize_write_result(
+        result, action="请先只读复核单写结果",
+        verified_by_readback=rounds_verified_by_readback,
+    )
     wu.atomic_write_json(out_path, result, indent=2)
 
     if args.op == "info":

@@ -707,6 +707,9 @@ def test_parse_info_strict_fields_league_and_repeat_info():
         lambda d: d["info"].__setitem__("bp", [1, 2]),
         lambda d: d["info"].__setitem__("bp", [1, 2, 3, 4, "x"]),
         lambda d: d["info"].__setitem__("ba", [1, 0, "x", 0, 0]),
+        lambda d: d["info"].__setitem__("f", [0, 0, 0, 0, 0, 0]),
+        lambda d: d["info"].__setitem__("bp", [1, 1, 1, 1, 1, 1]),
+        lambda d: d["info"].__setitem__("ba", [0, 0, 0, 0, 0, 0]),
         lambda d: d.__setitem__("serverNow", 0),
         lambda d: d.pop("serverNow"),
         lambda d: d.__setitem__("leagueId", -1),
@@ -723,6 +726,8 @@ def test_parse_info_strict_fields_league_and_repeat_info():
     assert any("sc" in e for e in bads) and any("ar" in e for e in bads)
     assert any("ba" in e for e in bads) and any("serverNow" in e for e in bads)
     assert any("leagueId" in e for e in bads)
+    assert any("f 不是" in e for e in bads) and any("bp 不是" in e for e in bads)
+    assert any("ba 不是" in e for e in bads)
 
     js = mod.build_state_js(1000)
     assert "LeagueService" in js and "leagueId" in js and "rawNow" in js
@@ -792,13 +797,26 @@ def test_parse_help_records_union_strict():
     union = mod.parse_union_progress_response({"r": 1, "l": [
         {"f": 20, "nm": "甲"}, {"f": 20, "nm": "乙"}, {"f": 18, "nm": "丙"},
     ]})
-    assert union["count"] == 3 and union["floorCounts"] == {"20": 2, "18": 1}
-    try:
-        mod.parse_union_progress_response({"r": 1, "l": [{"f": 0, "nm": "甲"}]})
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("应拒绝非法联盟进度")
+    assert union["count"] == 3 and union["skipped"] == 0
+    assert union["floorCounts"] == {"20": 2, "18": 1}
+    # 官方前端跳过 f<=0 / 空 nm 的占位成员，不因整包失败。
+    union_skipped = mod.parse_union_progress_response({"r": 1, "l": [
+        {"f": 0, "nm": "占位"}, {"f": 20, "nm": "甲"}, {"f": -1, "nm": "负"},
+        {"f": 20, "nm": ""}, {"f": 20}, {"f": 20, "nm": None},
+    ]})
+    assert union_skipped["count"] == 1 and union_skipped["skipped"] == 5
+    assert union_skipped["floorCounts"] == {"20": 1}
+    for bad_union in (
+        {"r": 1, "l": [{"nm": "甲"}]},
+        {"r": 1, "l": [{"f": 20, "nm": 123}]},
+        {"r": 1, "l": [{"f": 81, "nm": "甲"}]},
+    ):
+        try:
+            mod.parse_union_progress_response(bad_union)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError(f"应拒绝畸形联盟进度: {bad_union}")
 
 
 def test_plans_help_member_records_union_and_league_gates():
@@ -818,7 +836,20 @@ def test_plans_help_member_records_union_and_league_gates():
     assert mod.build_plan("help-member", no_league, tower=0, uid=123)["allowed"] is False
     assert mod.build_plan("request-help", no_league)["allowed"] is False
     assert mod.build_plan("help-list", no_league)["allowed"] is False
-    assert mod.build_plan("union-progress", no_league)["allowed"] is True
+    union_no_league = mod.build_plan("union-progress", no_league)
+    assert union_no_league["allowed"] is False and "未加入联盟" in union_no_league["blockedReasons"][0]
+    unknown_league = mod.parse_info_response(make_state(league_id=None))
+    for op, kwargs in (
+        ("help-member", {"tower": 0, "uid": 123}),
+        ("request-help", {}),
+        ("help-list", {}),
+        ("union-progress", {}),
+    ):
+        unknown_plan = mod.build_plan(op, unknown_league, **kwargs)
+        assert unknown_plan["allowed"] is False
+        assert "无法确认联盟状态" in unknown_plan["blockedReasons"][0]
+    assert unknown_league["leagueId"] is None
+    assert mod.build_plan("assist-records", unknown_league)["allowed"] is True
 
     records = mod.build_plan("assist-records", state, page=2)
     assert records["request"] == {
@@ -976,6 +1007,7 @@ def test_main_quick_gain_readback_error_clears_stale_state_and_gate():
     assert data["stateAfter"] is None
     assert "state boom" in (data["readbackError"] or "")
     assert data["applied"] is True
+    assert data["verifiedByReadback"] is False
 
     blocked_fake = FakeClient(mod, make_state(), [])
     with tempfile.TemporaryDirectory() as td:
@@ -1005,6 +1037,8 @@ def test_repeat_challenge_plan_outcome_and_live():
     blocked = mod.build_plan("challenge", state, tower=0)
     assert blocked["allowed"] is False and "--repeat" in blocked["blockedReasons"][0]
     plan = mod.build_plan("challenge", state, tower=0, repeat=True)
+    default_repeat = mod.build_plan("challenge", state, repeat=True)
+    assert default_repeat["allowed"] is True and default_repeat["towerId"] == 0
     assert plan["allowed"] is True and plan["repeatChallenge"] is True
     assert plan["targetFloor"] == 60 and plan["floorBefore"] == 60
     assert plan["repeatPower"] == 12345 and plan["assisted"] is False
@@ -1020,8 +1054,11 @@ def test_repeat_challenge_plan_outcome_and_live():
     win = mod.evaluate_outcome("challenge", plan, state, state, {"r": 1, "win": True})
     assert win["verified"] is True and win["resolution"] == "confirmed_effect"
     assert win["repeatChallenge"] is True and win["win"] is True
+    assert win["verifiedByReadback"] is False and win["readbackLimited"] is True
+    assert win["responseConfirmed"] is True and win["readbackConsistent"] is True
     lose = mod.evaluate_outcome("challenge", plan, state, state, {"r": 1, "win": False})
     assert lose["verified"] is True and lose["resolution"] == "confirmed_no_effect"
+    assert lose["verifiedByReadback"] is False and lose["readbackLimited"] is True
     timeout = mod.evaluate_outcome("challenge", plan, state, state, {"__timeout": True})
     assert timeout["resolution"] == "uncertain"
     changed = mod.parse_info_response(make_state(info=make_info(floors=[59, 0, 0, 0, 0])))
@@ -1042,11 +1079,103 @@ def test_repeat_challenge_plan_outcome_and_live():
     assert data["summary"]["repeatCount"] == 1 and data["summary"]["clearedCount"] == 0
     assert data["summary"]["repeatChallenge"] is True
     assert data["repeatedFloors"][0]["floor"] == 60
+    assert data["verified"] is True and data["verifiedByReadback"] is False
     assert len(fake.action_calls) == 1 and fake.action_calls[0][0] == mod.CMD_FIGHT
     assert "getNewChangeSetId" in fake.action_calls[0][1]
 
     bad_rc = run_cli(["--op", "info", "--repeat", "--offline", "--state-file", "x", "--out", "/tmp/x.json"])
     assert bad_rc.returncode == 2 and "--repeat" in bad_rc.stderr
+
+
+
+def test_main_quick_gain_aggregate_verified_overridden():
+    mod = load_mod()
+    state = make_state(info=make_info(coins=0, minutes=0, quick=2))
+
+    def on_action(cmd, js, resp, info):
+        if resp.get("__timeout"):
+            info["ql"] = max(0, int(info["ql"]) - 1)
+            info["sc"] = 0
+            info["mt"] = 0
+
+    fake = FakeClient(mod, state, [
+        {"resp": {"__timeout": True}},
+        {"resp": {"r": 1}},
+    ], fail_state_calls={3}, on_action=on_action)
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, fake, [
+            "--op", "quick-gain", "--count", "2", "--apply", "--user-said", "快速领取",
+            "--out", out, "--wait-ms", "100",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+    assert rc == 1
+    assert data["writeAttempted"] == 2 and data["writeOk"] == 1
+    assert data["ambiguousWrite"] == 1 and data["ambiguousConfirmedWrite"] == 1
+    # 第 1 轮不确定写已回读确认，但第 2 轮回读失败，最终不能保留 verifiedByReadback=true。
+    assert data["verifiedByReadback"] is False
+    assert data["verified"] is False and data["readbackError"]
+
+
+def test_fetch_paged_hc_mixing_and_truncation():
+    mod = load_mod()
+    state = mod.parse_info_response(make_state())
+
+    class PagedStub:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.calls = 0
+
+        def eval(self, js):
+            resp = self.responses[self.calls]
+            self.calls += 1
+            return resp
+
+    args = types.SimpleNamespace(page=0, all_pages=True, wait_ms=100)
+    stub = PagedStub([
+        {"r": 1, "n": 2, "hc": 5, "l": [
+            {"uid": 1, "ti": 1, "f": 20, "ch": True, "nm": "甲"},
+        ]},
+        {"r": 1, "n": 2, "l": [
+            {"uid": 2, "ti": 1, "f": 20, "ch": True, "nm": "乙"},
+        ]},
+    ])
+    mixed = mod._fetch_paged(stub, state, "help-list", args)
+    assert mixed["count"] == 2 and mixed["pages"] == 2
+    assert mixed["helpAvailableCount"] == 5 and mixed["truncated"] is False
+    assert mixed["pagesLimit"] == 100
+
+    class InfiniteStub:
+        def __init__(self):
+            self.calls = 0
+
+        def eval(self, js):
+            idx = self.calls
+            self.calls += 1
+            return {"r": 1, "n": 500, "l": [
+                {"uid": idx + 1, "ti": 1, "f": 20, "ch": True, "nm": f"用户{idx}"},
+            ]}
+
+    infinite = InfiniteStub()
+    truncated = mod._fetch_paged(infinite, state, "help-list", args)
+    assert infinite.calls == 101 and truncated["pages"] == 101
+    assert truncated["count"] == 101 and truncated["total"] == 500
+    assert truncated["truncated"] is True and truncated["pagesLimit"] == 100
+
+
+def test_cli_rejects_irrelevant_options():
+    cases = (
+        (["--op", "info", "--uid", "1"], "--uid"),
+        (["--op", "challenge", "--allow-overwrite-hangup"], "--allow-overwrite-hangup"),
+        (["--op", "claim-hangup", "--use-system-training"], "--use-system-training"),
+        (["--op", "info", "--tower", "0"], "--tower"),
+        (["--op", "info", "--count", "2"], "--count"),
+        (["--op", "info", "--page", "1"], "--page"),
+        (["--op", "info", "--max-fail-attempts", "5"], "--max-fail-attempts"),
+    )
+    for argv, word in cases:
+        r = run_cli(argv)
+        assert r.returncode == 2 and word in r.stderr, (argv, r.returncode, r.stderr)
 
 
 def main():

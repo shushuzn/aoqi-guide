@@ -602,8 +602,13 @@ def write_uncertainty_warnings(counts: dict[str, Any], *, action: str = "请只�
 
 
 def finalize_write_result(result: dict[str, Any], *, action: str = "请只读复核",
-                          add_warnings: bool = True) -> dict[str, Any]:
-    """在写脚本结果对象上统一补齐两态写统计、回读确认标记与汇总告警。"""
+                          add_warnings: bool = True,
+                          verified_by_readback: bool | None = None) -> dict[str, Any]:
+    """在写脚本结果对象上统一补齐两态写统计、回读确认标记与汇总告警。
+
+    `verified_by_readback` 为 None 时保留结果中已有的真值并按不确定写统计补齐；
+    多轮写脚本可显式传入按全部轮次聚合后的最终布尔值覆盖统计推导。
+    """
     counts = summarize_write_counts(
         result.get("writeAttempted"),
         result.get("writeOk"),
@@ -612,14 +617,17 @@ def finalize_write_result(result: dict[str, Any], *, action: str = "请只读复
     )
     result.update(counts)
     result["writeUncertain"] = counts["ambiguousWrite"] > 0
-    # 保留脚本按单次回读结果写入的真值；没有既有标记时按不确定写是否全部回读确认计算。
-    result["verifiedByReadback"] = bool(
-        result.get("verifiedByReadback")
-        or (
-            counts["ambiguousWrite"] > 0
-            and counts["ambiguousConfirmedWrite"] == counts["ambiguousWrite"]
+    if verified_by_readback is not None:
+        result["verifiedByReadback"] = bool(verified_by_readback)
+    else:
+        # 保留脚本按单次回读结果写入的真值；没有既有标记时按不确定写是否全部回读确认计算。
+        result["verifiedByReadback"] = bool(
+            result.get("verifiedByReadback")
+            or (
+                counts["ambiguousWrite"] > 0
+                and counts["ambiguousConfirmedWrite"] == counts["ambiguousWrite"]
+            )
         )
-    )
     if add_warnings:
         warnings = result.get("warnings")
         if not isinstance(warnings, list):
