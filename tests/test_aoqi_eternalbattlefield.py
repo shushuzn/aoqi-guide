@@ -139,6 +139,10 @@ def test_outcome_verification():
     out_fail = mod.evaluate_outcome("fight", plan, before, before,
                                     {"r": 1, "damage": 50000000, "br": {"win": 1}})
     assert out_fail["passed"] is False and out_fail["verified"] is True
+    assert out_fail["bossHp"] == 100000000 and out_fail["damagePct"] == 50.0
+    assert out_fail["damageGap"] == 50000000 and out_fail["stopAfterFailure"] is True
+    assert "禁止自动连续重试或切换增益连打" in out_fail["failurePolicy"]
+    assert out["damagePct"] == 100.0 and out["damageGap"] == 0 and out["stopAfterFailure"] is False
     out_bad = mod.evaluate_outcome("fight", plan, before, before, {"r": 1})
     assert out_bad["verified"] is False and out_bad["errors"]
     out_r0 = mod.evaluate_outcome("fight", plan, before, after_pass, {"r": 0})
@@ -213,6 +217,42 @@ def test_cli_readonly_and_gates():
         d6 = json.load(open(out_path, encoding="utf-8"))
         assert d6["plan"]["request"]["payload"] == {"bi": 24, "star": -1}
 
+
+def test_fight_attempt_ledger_blocks_automatic_retry():
+    mod = load_mod()
+    wu = mod.load_write_utils()
+    with tempfile.TemporaryDirectory() as td:
+        ledger = os.path.join(td, "attempts.json")
+        before = mod.parse_info_response(make_raw())
+        plan = mod.build_plan("fight", before, campaign=24, big_level=0, sub_level=0)
+        after_pass = mod.parse_info_response(make_raw(dp0=[True, False]))
+        out_fail = mod.evaluate_outcome("fight", plan, before, before,
+                                        {"r": 1, "damage": 50000000, "br": {"win": 0}})
+        mod.record_fight_attempt(ledger, plan, out_fail, wu)
+        block = mod.fight_retry_block(ledger, 24, 0, 0)
+        assert block and "禁止自动连续重试或切换增益连打" in block
+        assert "50.0%" in block and "50000000" in block
+        assert mod.fight_retry_block(ledger, 24, 0, 1) is None
+        assert mod.fight_retry_block(ledger, 24, 1, 0) is None
+        out_pass = mod.evaluate_outcome("fight", plan, before, after_pass,
+                                         {"r": 1, "damage": 100000000, "br": {"win": 1}})
+        mod.record_fight_attempt(ledger, plan, out_pass, wu)
+        assert mod.fight_retry_block(ledger, 24, 0, 0) is None
+        with open(ledger, encoding="utf-8") as f:
+            data = json.load(f)
+        assert data["attempts"] == {}
+        parser = mod.build_parser()
+        args = parser.parse_args(["--op", "fight", "--big-level", "0", "--sub-level", "0",
+                                  "--apply", "--user-said", "再打一次", "--allow-retry"])
+        assert args.allow_retry is True
+        with open(ledger, "w", encoding="utf-8") as f:
+            f.write("{bad")
+        try:
+            mod.fight_retry_block(ledger, 24, 0, 0)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("损坏的尝试记录应报错")
 
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]

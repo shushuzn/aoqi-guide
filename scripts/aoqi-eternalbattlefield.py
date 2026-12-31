@@ -22,6 +22,7 @@ from typing import Any
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-eternalbattlefield.json")
+DEFAULT_ATTEMPT_LEDGER = os.path.join(os.path.dirname(REPO), ".aoqi-ebf-attempts.json")
 
 CMD_INFO = "1008_20240705_ebf0"
 CMD_EXCHANGE = "1008_20240705_ebf1"
@@ -38,6 +39,8 @@ COMMANDS = {
     "claim-progress": CMD_PROGRESS,
 }
 OPS = tuple(COMMANDS)
+FIGHT_FAILURE_POLICY = ("永恒战场普通关卡单次失败即停：禁止自动连续重试或切换增益连打；"
+                       "先汇报 Boss 血量、伤害、伤害占比与缺口，换阵容或补强后再由用户明确指令重新挑战。")
 
 # 第 24 期「龙魂破晓战役」当前在线配置（2026-12-11 ~ 2027-01-14，来自 H5 活动包）。
 CAMPAIGN_META: dict[int, dict[str, Any]] = {
@@ -464,6 +467,17 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
             return out
         out["damage"] = _as_int(resp.get("damage"))
         out["passed"] = bool(a_sub.get("passed"))
+        boss_hp = _as_int(plan.get("bossHp"))
+        out["bossHp"] = boss_hp
+        if out["damage"] is not None and boss_hp:
+            out["damagePct"] = round(out["damage"] * 100.0 / boss_hp, 2)
+            out["damageGap"] = max(boss_hp - out["damage"], 0)
+        else:
+            out["damagePct"] = None
+            out["damageGap"] = None
+        out["stopAfterFailure"] = not out["passed"]
+        if out["stopAfterFailure"]:
+            out["failurePolicy"] = FIGHT_FAILURE_POLICY
         if not status["ok"]:
             out["errors"].append(f"写请求失败：{status.get('error')}")
             return out
@@ -549,6 +563,60 @@ def _print_info(state: dict[str, Any]) -> None:
                   f"伤害 {wk.get('damage')}")
 
 
+
+def _attempt_key(campaign: int, big_level: int, sub_level: int) -> str:
+    return f"{int(campaign)}:{int(big_level)}:{int(sub_level)}"
+
+
+def load_attempt_ledger(path: str) -> dict[str, Any]:
+    if not path or not os.path.exists(path):
+        return {"schema": "aoqi-ebf-attempts/1", "attempts": {}}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"永恒战场尝试记录损坏：{path}（{exc}）") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("attempts"), dict):
+        raise RuntimeError(f"永恒战场尝试记录损坏：{path}")
+    if data.get("schema") != "aoqi-ebf-attempts/1":
+        raise RuntimeError(f"永恒战场尝试记录版本不支持：{path}")
+    return data
+
+
+def fight_retry_block(path: str, campaign: int, big_level: int, sub_level: int) -> str | None:
+    if big_level is None or sub_level is None:
+        return None
+    ledger = load_attempt_ledger(path)
+    rec = ledger["attempts"].get(_attempt_key(campaign, big_level, sub_level))
+    if not isinstance(rec, dict) or rec.get("lastResult") != "failed":
+        return None
+    return (f"该关卡上次挑战失败（伤害 {rec.get('damage')} / Boss {rec.get('bossHp')}，"
+            f"伤害占比 {rec.get('damagePct')}%，缺口 {rec.get('damageGap')}）；"
+            "单次失败即停，禁止自动连续重试或切换增益连打；换阵容或补强后，"
+            "用户明确要求重试时加 --allow-retry")
+
+
+def record_fight_attempt(path: str, plan: dict[str, Any], outcome: dict[str, Any], wu: Any) -> None:
+    ledger = load_attempt_ledger(path)
+    key = _attempt_key(plan["campaign"], plan["bigLevel"], plan["subLevel"])
+    if outcome.get("passed"):
+        ledger["attempts"].pop(key, None)
+    else:
+        ledger["attempts"][key] = {
+            "campaign": int(plan["campaign"]),
+            "bigLevel": int(plan["bigLevel"]),
+            "subLevel": int(plan["subLevel"]),
+            "lastResult": "failed",
+            "bossHp": outcome.get("bossHp"),
+            "damage": outcome.get("damage"),
+            "damagePct": outcome.get("damagePct"),
+            "damageGap": outcome.get("damageGap"),
+            "stopAfterFailure": True,
+            "recordedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+        }
+    ledger["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    wu.atomic_write_json(path, ledger, indent=2)
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="永恒战场标准接口包装（默认只读）")
     ap.add_argument("--op", choices=list(OPS), default="info")
@@ -563,6 +631,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--offline", action="store_true", help="离线模式：只读取 --state-file，不连接游戏")
     ap.add_argument("--state-file", default="", help="离线状态 JSON（ebf0 回包或含 response 字段）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
+    ap.add_argument("--attempt-ledger", default=DEFAULT_ATTEMPT_LEDGER,
+                    help=f"普通关卡尝试记录（默认 {DEFAULT_ATTEMPT_LEDGER}，仓库外）")
+    ap.add_argument("--allow-retry", action="store_true",
+                    help="用户明确要求重试时放行已失败过的普通关卡")
     ap.add_argument("--cdp", default="", help="CDP 地址（默认走 aoqi-api.py 默认值）")
     ap.add_argument("--headless", action="store_true", help="使用无头浏览器（可能切换登录会话）")
     ap.add_argument("--chromium", default="", help="Chromium 可执行文件路径")
@@ -582,6 +654,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.apply and args.offline:
         print("错误：--apply 不能与 --offline 同用（写操作必须连接游戏实时确认）", file=sys.stderr)
         return 2
+    if args.apply and args.op == "fight" and not args.allow_retry:
+        try:
+            retry_block = fight_retry_block(args.attempt_ledger, args.campaign, args.big_level, args.sub_level)
+        except Exception as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 2
+        if retry_block:
+            print("阻断：" + retry_block, file=sys.stderr)
+            return 2
     try:
         out_path = wu.assert_outside_repo(args.out, label="结果 JSON", repo_root=REPO)
     except ValueError as exc:
@@ -698,12 +779,22 @@ def main(argv: list[str] | None = None) -> int:
                 result["passed"] = outcome.get("passed")
                 result["damage"] = outcome.get("damage")
                 result["progress"] = outcome.get("progress")
+                result["damagePct"] = outcome.get("damagePct")
+                result["damageGap"] = outcome.get("damageGap")
+                result["stopAfterFailure"] = outcome.get("stopAfterFailure")
+                if outcome.get("failurePolicy"):
+                    result["failurePolicy"] = outcome["failurePolicy"]
                 for err in outcome["errors"]:
                     result["errors"].append(err)
                 result["applied"] = bool(outcome["writeResponseOk"] or outcome["verifiedByReadback"])
                 if outcome["verifiedByReadback"]:
                     result["ambiguousConfirmedWrite"] = 1
                 result["ok"] = bool(outcome["verified"] and not result["errors"])
+                if args.op == "fight" and outcome.get("passed") is not None:
+                    try:
+                        record_fight_attempt(args.attempt_ledger, plan, outcome, wu)
+                    except Exception as exc:
+                        result.setdefault("warnings", []).append(f"尝试记录写入失败：{exc}")
             else:
                 result["applied"] = bool(wu_status["ok"])
                 result["ok"] = False
@@ -732,7 +823,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"执行结果：ok={result.get('ok')} verified={result.get('verified')} "
               f"passed={result.get('passed')} damage={result.get('damage')} "
-              f"progress={result.get('progress')} errors={result.get('errors')}")
+              f"damagePct={result.get('damagePct')} progress={result.get('progress')} "
+              f"errors={result.get('errors')}")
+        if args.op == "fight" and result.get("stopAfterFailure"):
+            print(f"停止：本次未通关（伤害占比 {result.get('damagePct')}%，"
+                  f"伤害缺口 {result.get('damageGap')}）；{FIGHT_FAILURE_POLICY}", file=sys.stderr)
     for err in result.get("errors") or []:
         print(f"错误：{err}", file=sys.stderr)
     return 0 if result.get("ok") else 1
