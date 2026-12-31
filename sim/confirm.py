@@ -288,16 +288,10 @@ def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], 
         if not explicit and not in_contract:
             # 关卡 own_contracts 是可选配对：契约兽不在阵时不强制召唤师带契约兽
             continue
-        if explicit or in_owner or in_contract:
-            if not in_owner:
-                errs.append(f"契约配对缺少召唤师 {owner}（必须在 cell1 / 2号位）")
-            elif pos[owner] != 1:
-                errs.append(f"契约配对召唤师 {owner} 必须在 cell1（2号位），当前在 cell{pos[owner]}")
-        if explicit or in_contract:
-            if not in_contract:
-                errs.append(f"契约配对缺少契约兽 {contract}（必须在 cell2 / 3号位）")
-            elif pos[contract] != 2:
-                errs.append(f"契约配对契约兽 {contract} 必须在 cell2（3号位），当前在 cell{pos[contract]}")
+        if (explicit or in_owner or in_contract) and not in_owner:
+            errs.append(f"契约配对缺少召唤师 {owner}（契约兽 {contract} 必须与召唤师同时在阵）")
+        if (explicit or in_contract) and not in_contract:
+            errs.append(f"契约配对缺少契约兽 {contract}（召唤师 {owner} 必须与契约兽同时在阵）")
     return errs
 
 
@@ -902,7 +896,7 @@ def main(argv=None) -> int:
     ap.add_argument("--lineup-file", default=None, help="各关布阵 JSON：{stage_id: [[cell, sid], ...]} 或 {\"all\": ...}")
     ap.add_argument("--lineup", default=None, help="所有关卡共用同一布阵：'0:sid,1:sid,...'")
     ap.add_argument("--summon-pair", default=None,
-                    help="契约配对：召唤师模型sid:契约兽模型sid；要求两者同时上阵且固定 cell1=召唤师、cell2=契约兽")
+                    help="契约配对：召唤师模型sid:契约兽模型sid；要求两者同时在阵，站位按九宫格自由安排")
     ap.add_argument("--slots", type=int, default=None,
                     help="上阵数量覆盖；默认读 stage.constraints.own_slots，传 --summon-pair 且未传 --slots 时为 own_slots+1")
     ap.add_argument("--threshold", type=int, default=None, help="累计[龙之力]门槛，默认读关卡 rule.pass_survive_num")
@@ -1349,7 +1343,7 @@ def main(argv=None) -> int:
         "own_pool_size": len(pool_list),
         "summon_pair": (
             {"owner": summon_pair[0], "contract": summon_pair[1],
-             "cells": {"owner": 1, "contract": 2}}
+             "placement": "free"}
             if summon_pair else None
         ),
         "own_contracts": {

@@ -851,7 +851,7 @@ def test_verdict_threshold():
               str({k: d2.get(k) for k in ("survive_threshold", "threshold_source")}))
 
 def test_summon_pair_validation():
-    """confirm 契约配对校验：召唤师 cell1、契约兽 cell2，默认 slots=own_slots+1。"""
+    """confirm 契约配对校验：双方同时在阵，站位自由，默认 slots=own_slots+1。"""
     import confirm as confirm_mod  # noqa: E402
     rules = {"spirits": {
         sid: {"name": sid, "role": "平衡", "normal": {"mult": 1.0}, "super": {"mult": 2.0}}
@@ -860,20 +860,28 @@ def test_summon_pair_validation():
     stage = {"constraints": {"own_slots": 6}}
     pool = set(rules["spirits"])
     lineup = [(0, "a"), (1, "o"), (2, "c"), (3, "b"), (4, "d"), (5, "e"), (6, "f")]
-    check("confirm 配对: 7 位阵固定 cell1=召唤师、cell2=契约兽通过校验",
+    check("confirm 配对: 7 位阵任意合法站位通过校验",
           confirm_mod.validate_lineup(stage, lineup, pool, rules,
                                       summon_pair=("o", "c")) == [], "")
     errs = confirm_mod.validate_lineup(stage, lineup, pool, rules)
     check("confirm 配对: 未声明配对时 stage own_slots=6 拒绝 7 位阵并提示转 6",
           any("需要上阵 6" in e for e in errs), str(errs))
-    wrong = [(0, "a"), (1, "c"), (2, "o"), (3, "b"), (4, "d"), (5, "e"), (6, "f")]
-    errs2 = confirm_mod.validate_lineup(stage, wrong, pool, rules, summon_pair=("o", "c"))
-    check("confirm 配对: 槽位颠倒或缺失时拒绝",
-          any("cell1" in e for e in errs2) and any("cell2" in e for e in errs2), str(errs2))
+    swapped = [(0, "a"), (1, "c"), (2, "o"), (3, "b"), (4, "d"), (5, "e"), (6, "f")]
+    check("confirm 配对: 召唤师与契约兽位置互换仍通过",
+          confirm_mod.validate_lineup(stage, swapped, pool, rules,
+                                      summon_pair=("o", "c")) == [], "")
+    free = [(0, "a"), (3, "o"), (6, "c"), (1, "b"), (4, "d"), (5, "e"), (2, "f")]
+    check("confirm 配对: 双方在任意不同格位均通过",
+          confirm_mod.validate_lineup(stage, free, pool, rules,
+                                      summon_pair=("o", "c")) == [], "")
     missing = [x for x in lineup if x[1] != "c"]
     errs3 = confirm_mod.validate_lineup(stage, missing, pool, rules, summon_pair=("o", "c"))
     check("confirm 配对: 缺少契约兽直接报错",
           any("缺少契约兽" in e for e in errs3), str(errs3))
+    missing_owner = [x for x in lineup if x[1] != "o"]
+    errs4 = confirm_mod.validate_lineup(stage, missing_owner, pool, rules, summon_pair=("o", "c"))
+    check("confirm 配对: 缺少召唤师直接报错",
+          any("缺少召唤师" in e for e in errs4), str(errs4))
     check("confirm 配对: --slots 显式覆盖优先", confirm_mod.validate_lineup(
         stage, lineup, pool, rules, summon_pair=("o", "c"), slots_override=7) == [], "")
 
@@ -1126,16 +1134,16 @@ def test_stage_own_contracts_validation():
              "own_contracts": [{"owner": "o", "contract": "c"}]}
     pool = set(rules["spirits"])
     lineup = [(0, "a"), (1, "o"), (2, "c"), (3, "b"), (4, "d"), (5, "e"), (6, "f")]
-    check("confirm stage own_contracts: 同时上阵 cell1/cell2 通过",
+    check("confirm stage own_contracts: 任意站位同时上阵通过",
           confirm_mod.validate_lineup(stage, lineup, pool, rules) == [], "")
     wrong = [(0, "a"), (1, "c"), (2, "o"), (3, "b"), (4, "d"), (5, "e"), (6, "f")]
     errs = confirm_mod.validate_lineup(stage, wrong, pool, rules)
-    check("confirm stage own_contracts: 位置颠倒拒绝",
-          any("cell1" in e and "cell2" in e for e in errs), str(errs))
+    check("confirm stage own_contracts: 位置互换仍通过",
+          errs == [], str(errs))
     orphan = [x for x in lineup if x[1] != "o"]
     errs2 = confirm_mod.validate_lineup(stage, orphan, pool, rules, slots_override=6)
     check("confirm stage own_contracts: 契约兽缺召唤师拒绝",
-          any("缺少召唤师" in e for e in errs2) and any("cell1" in e for e in errs2), str(errs2))
+          any("缺少召唤师" in e for e in errs2), str(errs2))
     owner_only = [x for x in lineup if x[1] != "c"]
     check("confirm stage own_contracts: 召唤师单独上阵允许（不强制契约兽）",
           confirm_mod.validate_lineup(stage, owner_only, pool, rules, slots_override=6) == [], "")

@@ -590,7 +590,7 @@ def test_joint_loadout_search():
               str(crow.get("astrolabe_plan", {}).get("audit", {}).get("changedCount")))
 
 def test_summon_pair_search():
-    """契约配对：候选池补入契约兽、固定 cell1/cell2，枚举/邻居/扰动/交叉都不破坏锁定。"""
+    """契约配对：候选池补入契约兽、站位自由，枚举/邻居/扰动/交叉都不丢配对。"""
     import random
 
     def spec(name, role="平衡"):
@@ -626,25 +626,28 @@ def test_summon_pair_search():
 
     rng = random.Random(3)
     st = solve_mod.random_feasible_state(pool, 4, rules, 1, rng, summon_pair=pair)
-    check("契约配对: 随机起点固定 cell1=召唤师、cell2=契约兽",
-          dict(st)[1] == "o" and dict(st)[2] == "c" and len(st) == 4, str(st))
-    check("契约配对: 非锁定状态被 with_pair_lock 拒绝",
-          solve_mod.with_pair_lock(((1, "c"), (2, "o")), pair) is None, "")
+    check("契约配对: 随机起点包含双方且站位不固定",
+          set(dict(st).values()) >= set(pair) and len(st) == 4
+          and len({c for c, _ in st}) == 4, str(st))
+    check("契约配对: 任意站位包含双方即通过 with_pair_lock",
+          solve_mod.with_pair_lock(((0, "c"), (8, "o")), pair) is not None, "")
+    check("契约配对: 缺少任一一方被 with_pair_lock 拒绝",
+          solve_mod.with_pair_lock(((1, "c"), (2, "a")), pair) is None, "")
     for nb in solve_mod.neighbours(st, summon_pair=pair):
         if solve_mod.with_pair_lock(nb, pair) is None:
-            raise AssertionError(f"邻居破坏契约锁定：{nb}")
+            raise AssertionError(f"邻居破坏契约配对：{nb}")
     for nb in solve_mod.pool_neighbours(st, pool, rules, 1, summon_pair=pair):
         if solve_mod.with_pair_lock(nb, pair) is None:
-            raise AssertionError(f"池邻居破坏契约锁定：{nb}")
-    check("契约配对: 换位/换人邻居保持 pair 锁定", True, "")
+            raise AssertionError(f"池邻居破坏契约配对：{nb}")
+    check("契约配对: 换位/换人邻居保持 pair", True, "")
     for _ in range(10):
         st = solve_mod.perturb_state(st, pool, rules, 1, rng, moves=2, summon_pair=pair)
         if solve_mod.with_pair_lock(st, pair) is None:
-            raise AssertionError(f"扰动破坏契约锁定：{st}")
-    check("契约配对: 扰动保持 pair 锁定", True, "")
+            raise AssertionError(f"扰动破坏契约配对：{st}")
+    check("契约配对: 扰动保持 pair", True, "")
     st2 = solve_mod.random_feasible_state(pool, 4, rules, 1, rng, summon_pair=pair)
     child = solve_mod.crossover_states(st, st2, rules, 1, rng, summon_pair=pair)
-    check("契约配对: 交叉保持 pair 锁定且每个 sid 不重复",
+    check("契约配对: 交叉保持 pair 且每个 sid 不重复",
           solve_mod.with_pair_lock(child, pair) is not None
           and len({s for _, s in child}) == 4, str(child))
 
@@ -668,11 +671,11 @@ def test_summon_pair_search():
         d = json.load(open(out, encoding="utf-8"))
         state0 = d["results"][0]["state"] if d.get("results") else []
         cell_of = {int(c): str(s) for c, s in state0}
-        check("契约配对: CLI 自动补入契约兽并固定 cell1/cell2",
+        check("契约配对: CLI 自动补入契约兽且双方上阵、站位自由",
               rc == 0 and d.get("summon_pair") == {
-                  "owner": "319497", "contract": "319314",
-                  "cells": {"owner": 1, "contract": 2}}
-              and cell_of.get(1) == "319497" and cell_of.get(2) == "319314"
+                  "owner": "319497", "contract": "319314", "placement": "free"}
+              and set(cell_of.values()) == {"319497", "319314"}
+              and len(cell_of) == 2
               and "319314" in d.get("pool", []),
               str(d.get("summon_pair")))
 

@@ -499,9 +499,9 @@ def test_sim_profile_flags_and_own_contracts():
     obs_ok = {"units": [{"teamPetId": 224, "cell": 1}, {"teamPetId": 205, "cell": 2}]}
     active, issues = mod._active_own_contracts_from_br({}, obs_ok, owned_info)
     assert active == [{"owner": "319497", "contract": "319314"}] and issues == [], (active, issues)
-    obs_bad = {"units": [{"teamPetId": 224, "cell": 2}, {"teamPetId": 205, "cell": 1}]}
-    active2, issues2 = mod._active_own_contracts_from_br({}, obs_bad, owned_info)
-    assert active2 == [] and len(issues2) == 1 and "cell1/cell2" in issues2[0]["reason"], issues2
+    obs_free = {"units": [{"teamPetId": 224, "cell": 3}, {"teamPetId": 205, "cell": 7}]}
+    active2, issues2 = mod._active_own_contracts_from_br({}, obs_free, owned_info)
+    assert active2 == [{"owner": "319497", "contract": "319314"}] and issues2 == [], (active2, issues2)
 
     own_sid, enemy_sid = "318910", "6809"
     own_model = json.load(open(os.path.join(ROOT, "sim", "models", f"{own_sid}.json"), encoding="utf-8"))

@@ -1770,7 +1770,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--effects-file", help="面板外效果 JSON（默认自动探测）")
     ap.add_argument("--slots", type=int, default=6, help="本地求解普通位上阵数量（默认 6；传 --summon-pair 时自动+1）")
     ap.add_argument("--summon-pair", default=None,
-                    help="契约配对（模型 sid）：召唤师sid:契约兽sid；传给 sim/solve.py 固定 cell1/cell2 并启用 7 位")
+                    help="契约配对（模型 sid）：召唤师sid:契约兽sid；传给 sim/solve.py 要求双方同时在阵、站位自由并启用 7 位")
     ap.add_argument("--restarts", type=int, default=8, help="本地求解 restarts（默认 8）")
     ap.add_argument("--max-rounds", type=int, default=30, help="本地模拟最大回合（默认 30）")
     ap.add_argument("--battle-seed", type=int, default=1, help="本地模拟固定种子（默认 1）")

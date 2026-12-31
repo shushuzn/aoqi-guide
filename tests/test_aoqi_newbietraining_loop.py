@@ -519,16 +519,21 @@ def test_loop_summon_pair_helpers():
         lineup = [(1, "319497"), (2, "319314")]
         pet_lineup, meta = loop_mod.map_sids_to_pet_ids(
             lineup, owned, models_dir, summon_pair=pair)
-        check("闭环配对: 模型 sid 映射到背包实例并保留 2/3 号位",
+        check("闭环配对: 模型 sid 映射到背包实例并保留原站位",
               pet_lineup == [(1, 224), (2, 205)]
               and meta["summonPair"]["ownerPetId"] == 224
               and meta["summonPair"]["contractPetId"] == 205, str(meta))
+        free_lineup, _meta2 = loop_mod.map_sids_to_pet_ids(
+            [(0, "319497"), (2, "319314")], owned, models_dir, summon_pair=pair)
+        check("闭环配对: 任意合法站位映射通过",
+              free_lineup == [(0, 224), (2, 205)], str(free_lineup))
         try:
             loop_mod.map_sids_to_pet_ids(
-                [(0, "319497"), (2, "319314")], owned, models_dir, summon_pair=pair)
-            raise AssertionError("槽位错误应拒绝")
+                [(0, "319497"), (2, "other")], owned, models_dir, summon_pair=pair)
+            raise AssertionError("缺少契约兽应拒绝")
         except ValueError as exc:
-            check("闭环配对: 映射前拦截非 cell1/cell2 站位", "cell1" in str(exc), str(exc))
+            check("闭环配对: 映射前拦截缺少契约兽的阵容",
+                  "同时包含" in str(exc), str(exc))
 
     args = loop_mod.build_parser().parse_args([
         "--user-said", "继续挑战", "--headless",

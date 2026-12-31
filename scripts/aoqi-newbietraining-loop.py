@@ -272,7 +272,7 @@ def map_sids_to_pet_ids(lineup, owned_path: str, models_dir: str,
     """把求解得到的 [[cell, sid], ...] 按模型名称映射为背包实例 [[cell, petId], ...]。
 
     ``summon_pair`` 为模型 sid 元组 (owner_sid, contract_sid)：仅此时允许契约兽映射，
-    且要求召唤师在 cell1、契约兽在 cell2、快照 summonerId/summonedId 双向一致。
+    要求双方同时在阵（站位自由）、快照 summonerId/summonedId 双向一致。
     """
     owned = read_json(owned_path)
     pets = owned.get("pets") if isinstance(owned, dict) else None
@@ -281,8 +281,8 @@ def map_sids_to_pet_ids(lineup, owned_path: str, models_dir: str,
     if summon_pair:
         owner_sid, contract_sid = summon_pair
         cells = {str(s): int(c) for c, s in lineup}
-        if cells.get(owner_sid) != 1 or cells.get(contract_sid) != 2:
-            raise ValueError("契约配对阵容必须固定召唤师 cell1、契约兽 cell2")
+        if owner_sid not in cells or contract_sid not in cells:
+            raise ValueError("契约配对阵容必须同时包含召唤师与契约兽")
     by_name: dict[str, list[dict]] = {}
     pack_pets: list[dict] = []
     for p in pets:
@@ -1014,7 +1014,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="同一关同一阵容连续刷关次数下限（默认 10，中途获胜即停；刷满仍失败才校准换阵）")
     ap.add_argument("--summon-pair", default=None,
                     help="契约配对：召唤师实例id:契约兽实例id（如 OWNER_PET_ID:CONTRACT_PET_ID）；"
-                         "启用 7 人阵并固定 cell1=召唤师、cell2=契约兽，solve/confirm 同步强制配对")
+                         "启用 7 人阵并要求双方同时在阵、站位自由，solve/confirm 同步校验配对")
     ap.add_argument("--restarts", type=int, default=12)
     ap.add_argument("--top-k", type=int, default=3)
     ap.add_argument("--battle-seed", type=int, default=1)

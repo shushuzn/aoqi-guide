@@ -998,7 +998,7 @@ def _sim_profile_flags_cli(profile: dict[str, Any]) -> str:
 
 def _active_own_contracts_from_br(br: dict[str, Any], own_obs: dict[str, Any],
                                   owned_info: dict[str, Any]) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
-    """从战报己方实例 id + 拥有清单推导本场生效契约配对，并校验 cell1/cell2。"""
+    """从战报己方实例 id + 拥有清单推导本场生效契约配对（站位自由）。"""
     if not owned_info or not owned_info.get("available"):
         return [], []
     obs_by_pet = {}
@@ -1019,13 +1019,6 @@ def _active_own_contracts_from_br(br: dict[str, Any], own_obs: dict[str, Any],
         if owner_pet not in obs_by_pet or contract_pet not in obs_by_pet:
             continue
         owner_sid, contract_sid = str(pair.get("owner")), str(pair.get("contract"))
-        if obs_by_pet[owner_pet] != 1 or obs_by_pet[contract_pet] != 2:
-            issues.append({
-                "owner": owner_sid, "contract": contract_sid,
-                "ownerCell": obs_by_pet[owner_pet], "contractCell": obs_by_pet[contract_pet],
-                "reason": "战报中契约配对不在 cell1/cell2，未写入 own_contracts",
-            })
-            continue
         active.append({"owner": owner_sid, "contract": contract_sid})
     return active, issues
 

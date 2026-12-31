@@ -363,7 +363,7 @@ def audit_contract_revive(lineup: list[tuple[int, str]], models_dir: str) -> lis
 
 
 def stage_contract_issues(stage: dict, lineup: list[tuple[int, str]]) -> list[dict]:
-    """校验关卡固化 own_contracts 与当前阵型一致：同时上场时固定在 cell1/cell2。"""
+    """校验关卡固化 own_contracts 与当前阵型一致：契约兽在阵时必须有对应召唤师。"""
     pos = {str(sid): int(cell) for cell, sid in lineup}
     issues: list[dict] = []
     for spec in stage.get("own_contracts") or []:
@@ -376,11 +376,7 @@ def stage_contract_issues(stage: dict, lineup: list[tuple[int, str]]) -> list[di
             continue
         if contract in pos and owner not in pos:
             issues.append({"owner": owner, "contract": contract,
-                           "reason": "契约兽在阵但缺少召唤师（需同时在 cell1/cell2）"})
-            continue
-        if contract in pos and owner in pos and (pos[owner] != 1 or pos[contract] != 2):
-            issues.append({"owner": owner, "contract": contract,
-                           "reason": f"召唤师在 cell{pos[owner]}、契约兽在 cell{pos[contract]}，应为 cell1/cell2"})
+                           "reason": "契约兽在阵但缺少召唤师（必须同时在阵）"})
     return issues
 
 

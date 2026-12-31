@@ -240,7 +240,7 @@ def test_stage_contracts_time_limit_and_seed_budget():
             payload = _json.load(open(out_path, encoding="utf-8"))
             check("solve: CLI 自动采用关卡 own_contracts 配对且预算覆盖多 seed 复评",
                   rc == 0 and payload.get("summon_pair") == {
-                      "owner": "10", "contract": "11", "cells": {"owner": 1, "contract": 2}}
+                      "owner": "10", "contract": "11", "placement": "free"}
                   and payload.get("slots") == 2
                   and payload["evalGuard"]["usedEvals"] == 1
                   and payload["seed_sweep"]["incomplete"] is True

@@ -70,7 +70,6 @@ from stargod import (
 
 CELLS = tuple(range(9))
 ENUM_LIMIT = 400          # 候选配置超过这个数就不逐个枚举，改走「换人+换位」爬山
-SUMMON_PAIR_CELLS = (1, 2)  # 契约配对固定格：cell1=召唤师(2号位)，cell2=契约兽(3号位)
 
 
 def parse_summon_pair(spec: str | None) -> tuple[str, str] | None:
@@ -235,7 +234,8 @@ def collect_assumption_risks(rules: dict, stage: dict, pool: list[str]) -> dict:
 
 
 def pair_locked_cells(summon_pair) -> set[int]:
-    return set(SUMMON_PAIR_CELLS) if summon_pair else set()
+    """契约双方站位自由，不锁定任何格位。"""
+    return set()
 
 
 def ensure_summon_pair_pool(pool: list[str], rules: dict, summon_pair) -> list[str]:
@@ -320,12 +320,15 @@ def trim_pool(pool: list[str], rules: dict, top_n: int, summon_pair=None,
 
 
 def with_pair_lock(state, summon_pair):
-    """把状态里的召唤师/契约兽固定到 cell1/cell2；不合法的外部状态返回 None。"""
+    """校验契约配对双方同时在阵（站位按九宫格自由安排）；不满足返回 None。"""
     if not summon_pair:
         return tuple(sorted(state))
     owner, contract = summon_pair
-    cell_of = {s: c for c, s in state}
-    if cell_of.get(owner) != 1 or cell_of.get(contract) != 2:
+    sids = [s for _, s in state]
+    cells = [c for c, _ in state]
+    if len(set(cells)) != len(cells):
+        return None
+    if owner not in sids or contract not in sids or owner == contract:
         return None
     return tuple(sorted(state))
 
@@ -485,7 +488,7 @@ def make_configs(rules: dict, stage: dict, pool=None, slots=None, summon_pair=No
             raise SystemExit(f"候选池除契约对外只有 {len(pool) - 2} 只，不够填满 {slots} 个上阵位")
         rest = [s for s in pool if s not in (owner, contract)]
         combos = itertools.combinations(rest, slots - 2)
-        # 召唤师/契约兽固定计入，后续状态构造把它们锁在 cell1/cell2。
+        # 召唤师/契约兽固定计入，站位自由，搜索时不可被换下。
         combos = [(owner, contract, *c) for c in combos]
     else:
         combos = itertools.combinations(pool, slots)
@@ -512,9 +515,7 @@ def state_from_sids(sids, cells) -> tuple:
 
 
 def neighbours(state: tuple, summon_pair=None) -> list[tuple]:
-    """交换两个已占格（21） + 把一个精灵挪到空格（14）；契约配对格与配对 sid 不参与移动。"""
-    locked_cells = pair_locked_cells(summon_pair)
-    locked_sids = set(summon_pair) if summon_pair else set()
+    """交换两个已占格 + 把一个精灵挪到空格；契约配对位置自由，可正常换位/挪位。"""
     cells = [c for c, _ in state]
     occ = set(cells)
     free = [c for c in CELLS if c not in occ]
@@ -522,19 +523,13 @@ def neighbours(state: tuple, summon_pair=None) -> list[tuple]:
     n = len(state)
     for i in range(n):
         ci, si = state[i]
-        if ci in locked_cells or si in locked_sids:
-            continue
         for j in range(i + 1, n):
             cj, sj = state[j]
-            if cj in locked_cells or sj in locked_sids:
-                continue
             lst = list(state)
             lst[i], lst[j] = (cj, si), (ci, sj)
             out.append(tuple(sorted(lst)))
     for i in range(n):
         ci, si = state[i]
-        if ci in locked_cells or si in locked_sids:
-            continue
         for f in free:
             lst = list(state)
             lst[i] = (f, si)
@@ -543,13 +538,12 @@ def neighbours(state: tuple, summon_pair=None) -> list[tuple]:
 
 
 def pool_neighbours(state: tuple, pool, rules, max_sm: int, summon_pair=None) -> list[tuple]:
-    """大候选池：换位 + 挪空格 + 换人（把场上一只换成池里没上的另一只）；配对锁定。"""
+    """大候选池：换位 + 挪空格 + 换人；契约配对双方不可被换下，站位自由。"""
     out = list(neighbours(state, summon_pair=summon_pair))
-    locked_cells = pair_locked_cells(summon_pair)
     locked_sids = set(summon_pair) if summon_pair else set()
     on_board = {s for _, s in state}
     for i, (cell, sid) in enumerate(state):
-        if cell in locked_cells or sid in locked_sids:
+        if sid in locked_sids:
             continue
         for cand in pool:
             if cand in on_board or cand in locked_sids:
@@ -941,13 +935,12 @@ def perturb_state(state: tuple, pool: list[str], rules: dict, max_sm: int,
                   rng: random.Random, moves: int = 2, summon_pair=None) -> tuple:
     """对局部最优做 2~3 步随机扰动（换位 / 换人），跳出当前平台盆地；配对锁定。"""
     st = list(state)
-    locked_cells = pair_locked_cells(summon_pair)
     locked_sids = set(summon_pair) if summon_pair else set()
     for _ in range(max(1, moves)):
-        free_idx = [i for i, (c, s) in enumerate(st)
-                    if c not in locked_cells and s not in locked_sids]
-        if len(free_idx) >= 2 and rng.random() < 0.35:
-            i, j = rng.sample(free_idx, 2)
+        swap_idx = list(range(len(st)))
+        free_idx = [i for i, (c, s) in enumerate(st) if s not in locked_sids]
+        if len(swap_idx) >= 2 and rng.random() < 0.35:
+            i, j = rng.sample(swap_idx, 2)
             ci, si = st[i]
             cj, sj = st[j]
             st[i], st[j] = (ci, sj), (cj, si)
@@ -972,22 +965,20 @@ def perturb_state(state: tuple, pool: list[str], rules: dict, max_sm: int,
 
 def crossover_states(a: tuple, b: tuple, rules: dict, max_sm: int,
                      rng: random.Random, summon_pair=None) -> tuple:
-    """两只局部最优个体交叉：保留 A 的站位框架，用 B 的不同精灵替换 1~2 个非锁定位置。"""
+    """两只局部最优个体交叉：保留 A 的站位框架，用 B 的不同精灵替换 1~2 个非配对位置。"""
     if summon_pair:
         owner, contract = summon_pair
         if with_pair_lock(a, summon_pair) is None or with_pair_lock(b, summon_pair) is None:
-            raise ValueError("交叉输入缺少契约配对锁定位置")
-        locked_cells = set(SUMMON_PAIR_CELLS)
+            raise ValueError("交叉输入缺少契约配对")
         locked_sids = {owner, contract}
     else:
-        locked_cells, locked_sids = set(), set()
+        locked_sids = set()
     keep = [s for _, s in a]
     b_only = [s for _, s in b if s not in keep and s not in locked_sids]
     if b_only:
         rng.shuffle(b_only)
         for cand in b_only[:max(1, rng.randint(1, min(2, len(b_only))))]:
-            order = [i for i, (c, s) in enumerate(a)
-                     if c not in locked_cells and s not in locked_sids]
+            order = [i for i, (c, s) in enumerate(a) if s not in locked_sids]
             rng.shuffle(order)
             for i in order:
                 trial = list(keep)
@@ -999,16 +990,10 @@ def crossover_states(a: tuple, b: tuple, rules: dict, max_sm: int,
     pairs, used = [], set()
     for s in keep:
         c = cell_of.get(s)
-        if c is not None and c not in used and (c not in locked_cells or s in locked_sids):
+        if c is not None and c not in used:
             pairs.append((c, s))
             used.add(c)
-    if summon_pair:
-        for s, c in ((owner, 1), (contract, 2)):
-            if s not in {x for _, x in pairs}:
-                pairs = [(cc, ss) for cc, ss in pairs if cc not in (1, 2)]
-                pairs.append((c, s))
-                used.add(c)
-    free_cells = [c for c in CELLS if c not in used and c not in locked_cells]
+    free_cells = [c for c in CELLS if c not in used]
     rng.shuffle(free_cells)
     chosen = {s for _, s in pairs}
     for s in keep:
@@ -1018,16 +1003,11 @@ def crossover_states(a: tuple, b: tuple, rules: dict, max_sm: int,
 
 
 def random_state(sids, rng, summon_pair=None) -> tuple:
+    sids = list(sids)
     if summon_pair:
         owner, contract = summon_pair
-        sids = list(sids)
         if owner not in sids or contract not in sids:
             raise ValueError("随机状态的精灵集合缺少契约配对")
-        rest = [s for s in sids if s not in (owner, contract)]
-        cells = rng.sample([c for c in CELLS if c not in SUMMON_PAIR_CELLS], len(rest))
-        pairs = [(1, owner), (2, contract)] + list(zip(cells, rest))
-        pairs.sort()
-        return tuple(pairs)
     cells = rng.sample(CELLS, len(sids))
     pairs = list(zip(cells, sids))
     rng.shuffle(pairs)
@@ -1055,11 +1035,7 @@ def random_feasible_state(pool, slots, rules, max_sm, rng, summon_pair=None) -> 
 
 def start_states_from_default(default_state: tuple, sids, slots, rng, restarts,
                               summon_pair=None):
-    """起点：沿用截图站位（换下的人的位置让给新上的人）+ 若干随机起点；配对时强制锁 2/3 号位。"""
-    if summon_pair:
-        starts = [random_state(sids, rng, summon_pair=summon_pair)
-                  for _ in range(restarts + 1)]
-        return starts
+    """起点：沿用截图站位（换下的人的位置让给新上的人）+ 若干随机起点；契约站位自由。"""
     cell_of = {s: c for c, s in default_state}
     free = [c for c in CELLS if c not in cell_of.values()]
     pairs = [(cell_of[s], s) for s in sids if s in cell_of]
@@ -1534,7 +1510,7 @@ def main(argv=None):
                     help="上阵数量，默认读 stage.constraints.own_slots；传 --summon-pair 时默认在此基础上+1")
     ap.add_argument("--summon-pair", default=None,
                     help="契约配对：召唤师模型sid:契约兽模型sid（如 OWNER_SID:CONTRACT_SID）；"
-                         "固定 cell1=召唤师、cell2=契约兽，候选池缺契约兽时自动补入")
+                         "要求召唤师与契约兽同时在阵、站位自由，候选池缺契约兽时自动补入")
     ap.add_argument("--policy", default="kill", choices=["kill", "threat", "soul", "random", "column"])
     ap.add_argument("--affix", type=int, default=None, choices=list(range(10)),
                     help="己方百变阵加成（阵法属性）id：0=无，1..9 见 sim/affix.py")
@@ -1762,7 +1738,7 @@ def main(argv=None):
                 starts = [random_state(sids, rng, summon_pair=summon_pair)
                           for _ in range(args.restarts + 1)]
             if summon_pair:
-                # random_state 保证配对锁定；这里再防御性校验，避免后续调参误放普通站位。
+                # random_state 已包含配对双方；这里再防御性校验，避免后续调参误放缺员状态。
                 fixed_starts = []
                 for st in starts:
                     st = with_pair_lock(st, summon_pair)
@@ -2196,7 +2172,7 @@ def main(argv=None):
             "slots": slots,
             "summon_pair": (
                 {"owner": summon_pair[0], "contract": summon_pair[1],
-                 "cells": {"owner": 1, "contract": 2}}
+                 "placement": "free"}
                 if summon_pair else None
             ),
             "profile": _profile_meta(args),

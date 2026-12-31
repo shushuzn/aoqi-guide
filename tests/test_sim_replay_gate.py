@@ -321,11 +321,10 @@ def test_initial_shield_check():
 
 def test_stage_contract_issues():
     stage = {"own_contracts": [{"owner": "o", "contract": "c"}]}
-    check("回放门禁: stage own_contracts 位置正确通过",
-          rg.stage_contract_issues(stage, [(1, "o"), (2, "c")]) == [], "")
-    issues = rg.stage_contract_issues(stage, [(1, "c"), (2, "o")])
-    check("回放门禁: stage own_contracts 位置颠倒报错",
-          len(issues) == 1 and "cell1/cell2" in issues[0]["reason"], str(issues))
+    check("回放门禁: stage own_contracts 任意站位通过",
+          rg.stage_contract_issues(stage, [(1, "o"), (2, "c")]) == []
+          and rg.stage_contract_issues(stage, [(1, "c"), (2, "o")]) == []
+          and rg.stage_contract_issues(stage, [(0, "c"), (8, "o")]) == [], "")
     issues2 = rg.stage_contract_issues(stage, [(2, "c"), (5, "x")])
     check("回放门禁: stage own_contracts 契约兽缺召唤师报错",
           len(issues2) == 1 and "缺少召唤师" in issues2[0]["reason"], str(issues2))
