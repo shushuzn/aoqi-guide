@@ -551,7 +551,7 @@ def test_main_challenge_service_failure_retry_and_clear():
         out = os.path.join(td, "out.json")
         rc = run_main_fake(mod, fake, [
             "--op", "challenge", "--apply", "--user-said", "完成这个活动",
-            "--out", out, "--wait-ms", "100",
+            "--challenge-interval-ms", "0", "--out", out, "--wait-ms", "100",
         ])
         data = json.load(open(out, encoding="utf-8"))
     assert rc == 0, data
@@ -603,7 +603,7 @@ def test_main_challenge_stops_after_max_losses():
         out = os.path.join(td, "out.json")
         rc = run_main_fake(mod, fake, [
             "--op", "challenge", "--apply", "--user-said", "完成这个活动",
-            "--max-fail-attempts", "2", "--out", out, "--wait-ms", "100",
+            "--max-fail-attempts", "2", "--challenge-interval-ms", "0", "--out", out, "--wait-ms", "100",
         ])
         data = json.load(open(out, encoding="utf-8"))
     assert rc == 1
@@ -1140,7 +1140,7 @@ def test_repeat_challenge_plan_outcome_and_live():
         rc = run_main_fake(mod, fake, [
             "--op", "challenge", "--repeat", "--tower", "0",
             "--apply", "--user-said", "重复挑战",
-            "--out", out, "--wait-ms", "100",
+            "--challenge-interval-ms", "0", "--out", out, "--wait-ms", "100",
         ])
         data = json.load(open(out, encoding="utf-8"))
     assert rc == 0 and data["ok"] is True
@@ -1170,7 +1170,7 @@ def test_main_repeat_loss_then_win_attempt_flags():
         rc = run_main_fake(mod, fake, [
             "--op", "challenge", "--repeat", "--tower", "0",
             "--apply", "--user-said", "重复挑战",
-            "--out", out, "--wait-ms", "100",
+            "--challenge-interval-ms", "0", "--out", out, "--wait-ms", "100",
         ])
         data = json.load(open(out, encoding="utf-8"))
     assert rc == 0 and data["ok"] is True and data["verified"] is True
@@ -1319,7 +1319,7 @@ def test_main_challenge_loss_retry_sets_verified_by_readback():
         out = os.path.join(td, "out.json")
         rc = run_main_fake(mod, fake, [
             "--op", "challenge", "--apply", "--user-said", "完成这个活动",
-            "--out", out, "--wait-ms", "100",
+            "--challenge-interval-ms", "0", "--out", out, "--wait-ms", "100",
         ])
         data = json.load(open(out, encoding="utf-8"))
     assert rc == 0 and data["ok"] is True and data["verified"] is True

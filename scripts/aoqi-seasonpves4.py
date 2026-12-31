@@ -64,7 +64,7 @@ QUICK_HOURS = 8
 QUICK_WEEKLY_LIMIT = 3
 HELP_REQUEST_WEEKLY_LIMIT = 3
 SAME_LINEUP_MAX_ATTEMPTS = 10
-CHALLENGE_INTERVAL_MS_DEFAULT = 1500
+CHALLENGE_INTERVAL_MS_DEFAULT = 6000
 MAX_PAGE = 100
 MAX_PAGES = MAX_PAGE + 1
 CST = dt.timezone(dt.timedelta(hours=8))
@@ -1676,7 +1676,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--max-fail-attempts", type=int, default=SAME_LINEUP_MAX_ATTEMPTS,
                     help="challenge 同一层同阵最多尝试次数（默认 10）")
     ap.add_argument("--challenge-interval-ms", type=int, default=CHALLENGE_INTERVAL_MS_DEFAULT,
-                    help="challenge 相邻挑战请求最小间隔毫秒数（默认 1500，避免同秒限频）")
+                    help="challenge 相邻挑战请求最小间隔毫秒数（默认 6000，等待战斗结算冷却）")
     ap.add_argument("--use-system-training", action="store_true", help="challenge 启用官方 use 系统培训开关")
     ap.add_argument("--repeat", action="store_true",
                     help="challenge 重复挑战已通关的当前最高开放层（官方 isRepeatChallenge，不推进层数）")
