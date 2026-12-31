@@ -41,9 +41,11 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 只读读取 `{pg}`，`union-progress [--tower]` 只读读取 `{ti}`，以上只读/求助类请求均不生成 `ci`；`claim-assist` 发送 `{ci}` 并在回读 `ar` 为 `false` 时确认领取。
 状态解析严格校验 `sp0` 的 `f/sc/mt/ql/rl/hl/hc/lv`、`serverNow`、可选 `t/tc/ar` 与 `bp`/`ba`/`leagueId`，`f`/`bp`/`ba` 必须恰好 5 项，畸形值直接报错；
 `ba` 为已获协助通关标记（影响最低战力显示），不作为待处理求助阻断；`leagueId=0` 或 `leagueId` 缺失/无法确认时，`help-list`/`request-help`/`help-member`/`union-progress` 全部 fail-closed 阻断；
-`myLeagueBriefInfo` 非空但 id 非法/缺失时记为 `leagueId=null`（未知）而非未入联盟，状态打印 `联盟状态未知`，`union-progress` 按层倒序打印楼层分布；
-求助列表缺少 `hc` 时按条目 `ch` 回退，多页汇总时一旦某页显式给出 `hc` 以该值为准、不再叠加后续页缺省 `ch` 计数；仅当某页显式给出 `n` 时按总数提前停止翻页，缺少 `n` 时持续翻页到空页或 100 页上限，摘要输出 `totalKnown`；
-`--all-pages` 达到 100 页上限仍有剩余条目时输出 `truncated=true`/`pagesLimit=100` 并在摘要告警。
+JS 仅把 `myLeagueBriefInfo === null` 视为未入联盟（`leagueId=0`），`undefined` 或非法 id 记为 `leagueId=null`（未知）；状态打印 `联盟状态未知`，`union-progress` 按层倒序打印楼层分布；
+求助列表缺少 `hc` 时按条目 `ch` 回退，多页汇总时一旦某页显式给出 `hc` 以该值为准、不再叠加后续页缺省 `ch` 计数，摘要输出 `helpAvailableExplicit`（缺 `hc` 时打印可协助条数及回退口径，而非“本周可协助次数”）；
+仅当某页显式给出 `n` 时按总数提前停止翻页，缺少 `n` 时持续翻页到空页或最大页码 100（0..100 共 101 页上限），摘要输出 `totalKnown`/`maxPage=100`/`pagesLimit=101`；
+显式 `n` 小于当前页条目数直接报错；各页显式 `n` 不一致记 `inconsistent=true`，`--all-pages` 提前遇到空页且累计条目少于显式总数记 `incomplete=true`，摘要输出 `complete` 并在 CLI 告警；
+达到最大页码 100 仍有剩余条目时输出 `truncated=true` 并在摘要告警。
 `request-help`/`help-member` 回包要求 `uid`/`ti`/`f` 为严格整数且 `f` 在 1..80，`request-help` 的 `f` 必须等于目标层；`help-member --floor` 可指定预期层数（1..80 且不超过当前开放层），回包 `f` 不一致即判失败。
 按官方 `SPVES4Config.BOSS_PLAN` 的 5 塔各 80 层开放批次计算服务器日期已开放层数，读取当前阵型并校验全部为灵初时代；
 图鉴时代查询失败时阵型项保留 `null`，计划区分「时代无法确认」与确认非灵初。
@@ -53,8 +55,11 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 未推进/回退/跳层记 `conflict`；重复挑战任意层数变化均记 `conflict`。
 当某塔已通关当前最高开放层时默认阻断并提示 `--repeat`；`challenge --repeat` 按官方 `isRepeatChallenge` 重复挑战该层，
 未指定 `--tower` 时自动选择已达到当前最高开放层的塔（无此塔则阻断），计划记录 `repeatPower`（`ba` 为真或无记录时不显示最低战力）；
+通关 80 层后仍允许 `--repeat` 重打 80 层，普通 `challenge` 才阻断，信息输出“可重复挑战”包含 80 层；
 重复挑战结果校验回读层数一致，但层数本应不变，因此只记录 `responseConfirmed`/`readbackConsistent`/`readbackLimited`，
 不把 `verifiedByReadback` 置为真，效果以战斗回包为准。
+`challenge` 的 `attempts[].ok` 仅在本次实际通关（非重复挑战要求层数推进到目标层）或重复挑战胜利时置真，战败/服务失败为假；
+顶层 `verified` 仅在至少完成一层或一次重复挑战胜利且无错误时为真，全败或达到最大失败次数时为假。
 `union-progress` 按官方过滤规则跳过 `f<=0` 或空 `nm` 的占位成员并记录 `skipped`，其余畸形条目仍报错。
 `quick-gain` 在存在未领取挂机币时默认阻断，`--allow-overwrite-hangup` 显式允许并保留覆盖告警；
 `--uid`/`--floor`/`--allow-overwrite-hangup`/`--use-system-training`/`--tower`/`--count`/`--page`/`--max-fail-attempts` 在不适用的操作上直接返回参数错误；

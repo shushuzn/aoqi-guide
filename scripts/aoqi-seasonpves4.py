@@ -11,7 +11,7 @@
 写操作必须显式 `--apply --user-said "<用户原话>"`，写前重读状态，
 任意已发送写请求都回读 `sp0` 校验并区分已确认生效/已确认未生效/仍不确定。
 `challenge --count N` 在同一页面会话内按当前生效阵型连续推进 N 层，失败时同阵最多重试 10 次；
-`sp1` 返回可重试战斗服务失败（`r=-5`）且回读层数未推进时按一次失败尝试继续。
+`sp1` 返回 `r=-5` 时仅回读层数为 `floor_before+1` 算成功，维持 `floor_before` 记一次可重试服务失败，其他层数变化记冲突。
 不修改阵型，结果 JSON 只写仓库外。
 """
 from __future__ import annotations
@@ -64,6 +64,8 @@ QUICK_HOURS = 8
 QUICK_WEEKLY_LIMIT = 3
 HELP_REQUEST_WEEKLY_LIMIT = 3
 SAME_LINEUP_MAX_ATTEMPTS = 10
+MAX_PAGE = 100
+MAX_PAGES = MAX_PAGE + 1
 CST = dt.timezone(dt.timedelta(hours=8))
 
 # 官方 `SPVES4Config.BOSS_PLAN` 的每塔开放批次（最后层号, 开放日期 YYYYMMDD）。
@@ -360,9 +362,9 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
             plan["blockedReasons"].append(reason)
             return plan
         page_i = _as_int(page)
-        if page_i is None or page_i < 0 or page_i > 100:
+        if page_i is None or page_i < 0 or page_i > MAX_PAGE:
             plan["allowed"] = False
-            plan["blockedReasons"].append(f"无效的页码：{page}（有效范围 0..100）")
+            plan["blockedReasons"].append(f"无效的页码：{page}（有效范围 0..{MAX_PAGE}）")
             return plan
         plan["page"] = page_i
         plan["request"] = {"cmd": CMD_HELP_LIST, "payload": {"pg": page_i, "id": ""}, "generatesCi": False}
@@ -371,9 +373,9 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
     if op == "assist-records":
         plan["kind"] = "assist-records"
         page_i = _as_int(page)
-        if page_i is None or page_i < 0 or page_i > 100:
+        if page_i is None or page_i < 0 or page_i > MAX_PAGE:
             plan["allowed"] = False
-            plan["blockedReasons"].append(f"无效的页码：{page}（有效范围 0..100）")
+            plan["blockedReasons"].append(f"无效的页码：{page}（有效范围 0..{MAX_PAGE}）")
             return plan
         plan["page"] = page_i
         plan["request"] = {"cmd": CMD_ASSIST_RECORDS, "payload": {"pg": page_i}, "generatesCi": False}
@@ -461,7 +463,6 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
                     t for t in towers
                     if int(t.get("openFloor") or 0) > 0
                     and int(t.get("floor") or 0) == int(t.get("openFloor") or 0)
-                    and int(t.get("floor") or 0) < FLOORS_PER_TOWER
                 ), None)
                 if selected is None:
                     plan["allowed"] = False
@@ -483,10 +484,6 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
         tower_id = int(selected["towerId"])
         floor = int(selected.get("floor") or 0)
         open_floor = int(selected.get("openFloor") or 0)
-        if floor >= FLOORS_PER_TOWER:
-            plan["allowed"] = False
-            plan["blockedReasons"].append(f"{selected['name']}已通关全部 {FLOORS_PER_TOWER} 层")
-            return plan
         repeat_challenge = False
         if repeat:
             if open_floor <= 0:
@@ -502,6 +499,10 @@ def build_plan(op: str, state: dict[str, Any], *, tower: int | None = None,
                     "不能重复挑战")
                 return plan
             repeat_challenge = True
+        elif floor >= FLOORS_PER_TOWER:
+            plan["allowed"] = False
+            plan["blockedReasons"].append(f"{selected['name']}已通关全部 {FLOORS_PER_TOWER} 层")
+            return plan
         elif floor >= open_floor:
             if open_floor <= 0:
                 unlock = next_unlock_date(tower_id, 0)
@@ -740,7 +741,7 @@ def build_state_js(wait_ms: int = 20000) -> str:
       out.leagueId = null;
     }} else {{
       const brief = ls.myLeagueBriefInfo;
-      if (brief == null) {{
+      if (brief === null) {{
         out.leagueId = 0;
       }} else {{
         const rawLeagueId = (brief.id !== undefined) ? brief.id : brief._id;
@@ -957,6 +958,8 @@ def parse_help_list_response(resp: Any, page: int = 0) -> dict[str, Any]:
     total_explicit = "n" in resp
     if total_explicit:
         total = _require_int_value(resp["n"], "n", prefix, minimum=0)
+        if total < len(items):
+            raise RuntimeError(f"{prefix}：n={total} 小于当前页条目数 {len(items)}")
     else:
         total = len(items)
     help_available_explicit = "hc" in resp
@@ -968,7 +971,7 @@ def parse_help_list_response(resp: Any, page: int = 0) -> dict[str, Any]:
     return {
         "page": page,
         "count": len(items),
-        "total": max(total, len(items)),
+        "total": total,
         "totalExplicit": total_explicit,
         "helpAvailableCount": help_available,
         "helpAvailableExplicit": help_available_explicit,
@@ -1017,12 +1020,14 @@ def parse_assist_records_response(resp: Any, page: int = 0) -> dict[str, Any]:
     total_explicit = "n" in resp
     if total_explicit:
         total = _require_int_value(resp["n"], "n", prefix, minimum=0)
+        if total < len(items):
+            raise RuntimeError(f"{prefix}：n={total} 小于当前页条目数 {len(items)}")
     else:
         total = len(items)
     return {
         "page": page,
         "count": len(items),
-        "total": max(total, len(items)),
+        "total": total,
         "totalExplicit": total_explicit,
         "items": items,
     }
@@ -1643,8 +1648,7 @@ def _print_info(state: dict[str, Any]) -> None:
         next_text = f"下一层 {t['nextFloor']}" if t.get("nextFloor") is not None else "暂无可挑战层"
         extra = ""
         tower_id = int(t["towerId"])
-        if (t.get("floor") == t.get("openFloor") and int(t.get("openFloor") or 0) > 0
-                and int(t.get("floor") or 0) < FLOORS_PER_TOWER):
+        if (t.get("floor") == t.get("openFloor") and int(t.get("openFloor") or 0) > 0):
             extra = "，可重复挑战"
             power = powers[tower_id] if tower_id < len(powers) else 0
             is_assisted = bool(assisted[tower_id]) if tower_id < len(assisted) else False
@@ -1767,7 +1771,12 @@ def _tower_label(ti: Any) -> str:
 def _print_help_list(summary: dict[str, Any]) -> None:
     items = summary.get("items") or []
     hc = summary.get("helpAvailableCount")
-    hc_text = f"，本周可协助次数 {hc}" if hc is not None else ""
+    if hc is None:
+        hc_text = ""
+    elif summary.get("helpAvailableExplicit"):
+        hc_text = f"，本周可协助次数 {hc}"
+    else:
+        hc_text = f"，可协助条数 {hc}（回包缺 hc，按已读取条目 ch 统计）"
     total = summary.get("total", len(items))
     total_text = f"共 {total} 条" if summary.get("totalKnown", True) else f"本页共 {total} 条，总数未知"
     print(f"盟友求助：{summary.get('count', len(items))} 条（{total_text}）{hc_text}")
@@ -1780,7 +1789,17 @@ def _print_help_list(summary: dict[str, Any]) -> None:
     if len(items) > 5:
         print(f"  ……其余 {len(items) - 5} 条已写入结果 JSON")
     if summary.get("truncated"):
-        print(f"  警告：分页达到上限 {summary.get('pagesLimit', 100)} 页，仍有条目未读取，结果已截断")
+        print(
+            f"  警告：分页达到最大页码 {summary.get('maxPage', MAX_PAGE)}"
+            f"（共 {summary.get('pagesLimit', MAX_PAGES)} 页上限），仍有条目未读取，结果已截断"
+        )
+    if summary.get("inconsistent"):
+        print("  警告：各页返回的显式总数 n 前后不一致")
+    if summary.get("incomplete") and not summary.get("truncated"):
+        print(
+            f"  警告：分页提前结束，已读取 {summary.get('count', len(items))} 条，"
+            f"少于显式总数 {summary.get('total')} 条"
+        )
 
 
 def _print_assist_records(summary: dict[str, Any]) -> None:
@@ -1798,7 +1817,17 @@ def _print_assist_records(summary: dict[str, Any]) -> None:
     if len(items) > 5:
         print(f"  ……其余 {len(items) - 5} 条已写入结果 JSON")
     if summary.get("truncated"):
-        print(f"  警告：分页达到上限 {summary.get('pagesLimit', 100)} 页，仍有条目未读取，结果已截断")
+        print(
+            f"  警告：分页达到最大页码 {summary.get('maxPage', MAX_PAGE)}"
+            f"（共 {summary.get('pagesLimit', MAX_PAGES)} 页上限），仍有条目未读取，结果已截断"
+        )
+    if summary.get("inconsistent"):
+        print("  警告：各页返回的显式总数 n 前后不一致")
+    if summary.get("incomplete") and not summary.get("truncated"):
+        print(
+            f"  警告：分页提前结束，已读取 {summary.get('count', len(items))} 条，"
+            f"少于显式总数 {summary.get('total')} 条"
+        )
 
 
 def _print_union_progress(summary: dict[str, Any], plan: dict[str, Any]) -> None:
@@ -1829,7 +1858,9 @@ def _fetch_paged(client: Any, state: dict[str, Any], op: str,
     help_available: int | None = None
     help_available_explicit_seen = False
     truncated = False
-    while page <= 100:
+    inconsistent = False
+    explicit_totals: set[int] = set()
+    while page <= MAX_PAGE:
         plan = build_plan(op, state, page=page)
         req = plan["request"]
         resp = client.eval(build_action_js(
@@ -1848,15 +1879,25 @@ def _fetch_paged(client: Any, state: dict[str, Any], op: str,
         items.extend(parsed["items"])
         if parsed.get("totalExplicit"):
             total_known = True
+            explicit_totals.add(parsed["total"])
+            if len(explicit_totals) > 1:
+                inconsistent = True
             total = max(total, parsed["total"])
         if not args.all_pages or not parsed["items"]:
             break
         if total_known and len(items) >= total:
             break
-        if page >= 100:
+        if page >= MAX_PAGE:
             truncated = True
             break
         page += 1
+    incomplete = bool(
+        args.all_pages and total_known and not truncated and len(items) < total
+    )
+    complete = bool(
+        args.all_pages and not truncated and not incomplete and not inconsistent
+        and (not total_known or len(items) >= total)
+    )
     summary: dict[str, Any] = {
         "page": int(args.page),
         "pages": len(pages),
@@ -1864,11 +1905,16 @@ def _fetch_paged(client: Any, state: dict[str, Any], op: str,
         "total": max(total, len(items)) if total_known else len(items),
         "totalKnown": total_known,
         "truncated": truncated,
-        "pagesLimit": 100,
+        "incomplete": incomplete,
+        "inconsistent": inconsistent,
+        "complete": complete,
+        "maxPage": MAX_PAGE,
+        "pagesLimit": MAX_PAGES,
         "items": items,
     }
     if op == "help-list":
         summary["helpAvailableCount"] = help_available
+        summary["helpAvailableExplicit"] = help_available_explicit_seen
     return summary
 
 
@@ -1920,8 +1966,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_fail_attempts < 1 or args.max_fail_attempts > 100:
         print("错误：--max-fail-attempts 必须在 1..100 之间", file=sys.stderr)
         return 2
-    if args.page < 0 or args.page > 100:
-        print("错误：--page 必须在 0..100 之间", file=sys.stderr)
+    if args.page < 0 or args.page > MAX_PAGE:
+        print(f"错误：--page 必须在 0..{MAX_PAGE} 之间", file=sys.stderr)
         return 2
     if args.tower is not None and (args.tower < 0 or args.tower >= TOWER_COUNT):
         print(f"错误：--tower 必须在 0..{TOWER_COUNT - 1} 之间", file=sys.stderr)
@@ -2133,7 +2179,7 @@ def main(argv: list[str] | None = None) -> int:
                 failed_floor = None
                 stop_reason = None
                 state_after_confirmed = True
-                result["verified"] = True
+                result["verified"] = False
                 max_floors = int(args.count)
                 max_attempts = int(args.max_fail_attempts)
                 while (len(repeated) if args.repeat else len(cleared)) < max_floors:
@@ -2161,19 +2207,34 @@ def main(argv: list[str] | None = None) -> int:
                             client, result, "challenge", cur_plan, before, args,
                         )
                         record_round_verification(outcome)
+                        floor_before_entry = int(before["floors"][tower_id])
+                        floor_after_entry = (
+                            int(after["floors"][tower_id]) if after is not None else None
+                        )
+                        if repeat_challenge:
+                            attempt_ok = bool(
+                                outcome.get("verified") and not outcome.get("errors")
+                                and not outcome.get("serviceFailure")
+                                and outcome.get("win")
+                                and outcome.get("resolution") == "confirmed_effect"
+                            )
+                        else:
+                            attempt_ok = bool(
+                                outcome.get("verified") and not outcome.get("errors")
+                                and not outcome.get("serviceFailure")
+                                and outcome.get("win")
+                                and floor_after_entry == floor_before_entry + 1
+                            )
                         entry = {
                             "towerId": tower_id,
                             "towerName": cur_plan["towerName"],
                             "floor": target_floor,
                             "attempt": attempt,
                             "repeatChallenge": repeat_challenge,
-                            "ok": bool(
-                                outcome.get("verified") and not outcome.get("errors")
-                                and not outcome.get("serviceFailure")
-                            ),
+                            "ok": attempt_ok,
                             "win": outcome.get("win"),
-                            "floorBefore": before["floors"][tower_id],
-                            "floorAfter": after["floors"][tower_id] if after is not None else None,
+                            "floorBefore": floor_before_entry,
+                            "floorAfter": floor_after_entry,
                             "elapsedSec": outcome.get("elapsedSec"),
                             "resolution": outcome.get("resolution"),
                             "serviceFailure": bool(outcome.get("serviceFailure")),
@@ -2281,6 +2342,7 @@ def main(argv: list[str] | None = None) -> int:
                 result["floorsAfter"] = current["floors"]
                 result["floorsAfterConfirmed"] = state_after_confirmed
                 result["stateAfter"] = current if state_after_confirmed else None
+                result["verified"] = bool((cleared or repeated) and not result["errors"])
                 if failed_floor:
                     result["failedFloor"] = failed_floor
                 if stop_reason:

@@ -548,8 +548,9 @@ def test_main_challenge_service_failure_retry_and_clear():
     assert data["attempts"][0]["retryableFailure"] is True
     assert data["attempts"][0]["resolution"] == "confirmed_no_effect"
     assert data["attempts"][0]["errors"] == []
+    assert data["attempts"][0]["ok"] is False
     assert data["attempts"][1]["win"] is True and data["attempts"][1]["serviceFailure"] is False
-    assert data["attempts"][1]["floorAfter"] == 20
+    assert data["attempts"][1]["floorAfter"] == 20 and data["attempts"][1]["ok"] is True
 
 
 def test_main_challenge_stops_after_max_losses():
@@ -566,9 +567,10 @@ def test_main_challenge_stops_after_max_losses():
         ])
         data = json.load(open(out, encoding="utf-8"))
     assert rc == 1
-    assert data["ok"] is False and data["applied"] is True
+    assert data["ok"] is False and data["applied"] is True and data["verified"] is False
     assert data["attemptCount"] == 2 and data["clearedCount"] == 0
     assert data["verifiedByReadback"] is False
+    assert [a["ok"] for a in data["attempts"]] == [False, False]
     assert data["floorsAfter"] == [19, 0, 0, 0, 0]
     assert any("同阵连续 2 次挑战失败" in x for x in data["errors"])
     assert data["attempts"][0]["resolution"] == "confirmed_no_effect"
@@ -737,7 +739,9 @@ def test_parse_info_strict_fields_league_and_repeat_info():
     js = mod.build_state_js(1000)
     assert "LeagueService" in js and "leagueId" in js and "rawNow" in js
     assert "? leagueId : null;" in js
+    assert "brief === null" in js and "brief == null" not in js
     assert "__timeout: true }), 1)" in mod.build_state_js(0)
+    assert "floor_before+1" in mod.__doc__ and "回读层数未推进" not in mod.__doc__
 
 
 def test_offline_response_wrapper_preserves_outer_metadata():
@@ -1062,6 +1066,19 @@ def test_repeat_challenge_plan_outcome_and_live():
     assisted = mod.parse_info_response(make_state(info=assisted_info))
     assert mod.build_plan("challenge", assisted, tower=0, repeat=True)["repeatPower"] is None
 
+    full_info = make_info(floors=[80, 0, 0, 0, 0])
+    full = mod.parse_info_response(make_state(info=full_info, server_now=ts_ms(2027, 2, 5)))
+    normal_full = mod.build_plan("challenge", full, tower=0)
+    assert normal_full["allowed"] is False and "已通关全部 80 层" in normal_full["blockedReasons"][0]
+    repeat_full = mod.build_plan("challenge", full, tower=0, repeat=True)
+    auto_full = mod.build_plan("challenge", full, repeat=True)
+    assert repeat_full["allowed"] is True and repeat_full["targetFloor"] == 80
+    assert auto_full["allowed"] is True and auto_full["towerId"] == 0
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod._print_info(full)
+    assert "可重复挑战" in buf.getvalue()
+
     win = mod.evaluate_outcome("challenge", plan, state, state, {"r": 1, "win": True})
     assert win["verified"] is True and win["resolution"] == "confirmed_effect"
     assert win["repeatChallenge"] is True and win["win"] is True
@@ -1097,6 +1114,30 @@ def test_repeat_challenge_plan_outcome_and_live():
     bad_rc = run_cli(["--op", "info", "--repeat", "--offline", "--state-file", "x", "--out", "/tmp/x.json"])
     assert bad_rc.returncode == 2 and "--repeat" in bad_rc.stderr
 
+
+
+def test_main_repeat_loss_then_win_attempt_flags():
+    mod = load_mod()
+    info = make_info(floors=[60, 0, 0, 0, 0])
+    info["bp"] = [12345, 0, 0, 0, 0]
+    fake = FakeClient(
+        mod, make_state(info=info),
+        [{"resp": {"r": 1, "win": False}}, {"resp": {"r": 1, "win": True}}],
+        on_action=lambda cmd, js, resp, info: None,
+    )
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, fake, [
+            "--op", "challenge", "--repeat", "--tower", "0",
+            "--apply", "--user-said", "重复挑战",
+            "--out", out, "--wait-ms", "100",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+    assert rc == 0 and data["ok"] is True and data["verified"] is True
+    assert data["verifiedByReadback"] is False
+    assert data["attemptCount"] == 2 and data["repeatCount"] == 1
+    assert [a["ok"] for a in data["attempts"]] == [False, True]
+    assert [a["win"] for a in data["attempts"]] == [False, True]
 
 
 def test_main_quick_gain_aggregate_verified_overridden():
@@ -1154,7 +1195,9 @@ def test_fetch_paged_hc_mixing_and_truncation():
     mixed = mod._fetch_paged(stub, state, "help-list", args)
     assert mixed["count"] == 2 and mixed["pages"] == 2
     assert mixed["helpAvailableCount"] == 5 and mixed["truncated"] is False
-    assert mixed["pagesLimit"] == 100
+    assert mixed["helpAvailableExplicit"] is True and mixed["complete"] is True
+    assert mixed["incomplete"] is False and mixed["inconsistent"] is False
+    assert mixed["pagesLimit"] == mod.MAX_PAGES == 101 and mixed["maxPage"] == 100
 
     class InfiniteStub:
         def __init__(self):
@@ -1171,7 +1214,9 @@ def test_fetch_paged_hc_mixing_and_truncation():
     truncated = mod._fetch_paged(infinite, state, "help-list", args)
     assert infinite.calls == 101 and truncated["pages"] == 101
     assert truncated["count"] == 101 and truncated["total"] == 500
-    assert truncated["truncated"] is True and truncated["pagesLimit"] == 100
+    assert truncated["truncated"] is True and truncated["complete"] is False
+    assert truncated["incomplete"] is False
+    assert truncated["pagesLimit"] == 101 and truncated["maxPage"] == 100
 
 
 def test_cli_rejects_irrelevant_options():
@@ -1240,6 +1285,7 @@ def test_main_challenge_loss_retry_sets_verified_by_readback():
     assert data["attemptCount"] == 2 and data["clearedCount"] == 1
     assert data["attempts"][0]["resolution"] == "confirmed_no_effect"
     assert data["attempts"][1]["resolution"] == "confirmed_effect"
+    assert [a["ok"] for a in data["attempts"]] == [False, True]
 
 
 def test_help_response_strict_fields_and_floor_option():
@@ -1312,7 +1358,8 @@ def test_fetch_paged_missing_total_continues_until_empty():
     summary = mod._fetch_paged(stub, state, "help-list", args)
     assert stub.calls == 3 and summary["pages"] == 3 and summary["count"] == 2
     assert summary["total"] == 2 and summary["totalKnown"] is False
-    assert summary["truncated"] is False
+    assert summary["truncated"] is False and summary["complete"] is True
+    assert summary["helpAvailableExplicit"] is False
 
     stub2 = Stub([
         {"r": 1, "l": [{"uid": 1, "ti": 1, "f": 20, "ch": True, "nm": "甲"}]},
@@ -1323,7 +1370,64 @@ def test_fetch_paged_missing_total_continues_until_empty():
     ])
     mixed = mod._fetch_paged(stub2, state, "help-list", args)
     assert stub2.calls == 2 and mixed["count"] == 3 and mixed["total"] == 3
-    assert mixed["totalKnown"] is True
+    assert mixed["totalKnown"] is True and mixed["complete"] is True
+
+
+def test_fetch_paged_inconsistent_incomplete_and_help_fallback_label():
+    mod = load_mod()
+    state = mod.parse_info_response(make_state())
+
+    for fn, resp in (
+        (mod.parse_help_list_response, {"r": 1, "n": 0, "l": [
+            {"uid": 1, "ti": 1, "f": 20, "ch": True, "nm": "甲"}]}),
+        (mod.parse_assist_records_response, {"r": 1, "n": 0, "l": [
+            {"uid": 1, "ti": 1, "f": 20, "d": "out", "nm": "甲"}]}),
+    ):
+        try:
+            fn(resp)
+        except RuntimeError as exc:
+            assert "小于当前页条目数" in str(exc)
+        else:
+            raise AssertionError("n 小于当前页条目数应报错")
+
+    class Stub:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.calls = 0
+
+        def eval(self, js):
+            resp = self.responses[self.calls]
+            self.calls += 1
+            return resp
+
+    args = types.SimpleNamespace(page=0, all_pages=True, wait_ms=100)
+    early = mod._fetch_paged(Stub([
+        {"r": 1, "n": 3, "l": [{"uid": 1, "ti": 1, "f": 20, "ch": True, "nm": "甲"}]},
+        {"r": 1, "l": []},
+    ]), state, "help-list", args)
+    assert early["count"] == 1 and early["total"] == 3
+    assert early["incomplete"] is True and early["complete"] is False
+    assert early["truncated"] is False and early["inconsistent"] is False
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod._print_help_list(early)
+    out = buf.getvalue()
+    assert "可协助条数 1（回包缺 hc" in out
+    assert "本周可协助次数" not in out
+    assert "分页提前结束" in out
+
+    inconsistent = mod._fetch_paged(Stub([
+        {"r": 1, "n": 2, "l": [{"uid": 1, "ti": 1, "f": 20, "ch": True, "nm": "甲"}]},
+        {"r": 1, "n": 5, "l": [{"uid": 2, "ti": 1, "f": 20, "ch": True, "nm": "乙"}]},
+        {"r": 1, "n": 5, "l": []},
+    ]), state, "assist-records", args)
+    assert inconsistent["inconsistent"] is True and inconsistent["complete"] is False
+    assert inconsistent["count"] == 2 and inconsistent["total"] == 5
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod._print_assist_records(inconsistent)
+    out = buf.getvalue()
+    assert "显式总数 n 前后不一致" in out and "分页提前结束" in out
 
 
 def test_print_info_unknown_league_and_floor_distribution():
@@ -1349,6 +1453,7 @@ def test_cli_option_value_ranges():
         (["--op", "challenge", "--tower", "9"], "--tower"),
         (["--op", "challenge", "--tower", "-1"], "--tower"),
         (["--op", "help-member", "--uid", "0"], "--uid"),
+        (["--op", "help-list", "--page", "101"], "--page"),
         (["--op", "help-member", "--uid", "1", "--tower", "0", "--floor", "0"], "--floor"),
         (["--op", "help-member", "--uid", "1", "--tower", "0", "--floor", "81"], "--floor"),
     )
