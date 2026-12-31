@@ -231,6 +231,22 @@ class TestQualifyingShopPlanning(unittest.TestCase):
         self.assertIn("代币余额不足", text)
         self.assertEqual(plan["items"], [])
 
+    def test_existing_limit_usage_blocks_repeat(self):
+        pets = [pet(501, 7517, "[灵初]擎穹凰临·诺亚")]
+        snap = base_snapshot(pets=pets, currencies={3247: 5900, 3248: 10})
+        snap["exchangeRaw"]["bi4"]["pl"] = 1
+        snap["exchangeRaw"]["bi1"]["pl"] = 1
+        plan = QM.plan_picks([
+            {"index": 4, "pet": 7517},
+            {"index": 1, "opt": 7434},
+            {"index": 8, "pet": 7517, "qty": 1},
+        ], self.cfg, snap, EVO)
+        # bi8 未使用仍可规划（1 条）；已用尽 / 超限购的项均应阻断。
+        self.assertIn("超过限购", "；".join(plan["errors"]))
+        blocked_idx = {x.split(" ")[0] for x in plan["errors"]}
+        self.assertEqual(blocked_idx, {"4", "1"})
+        self.assertEqual([r["index"] for r in plan["items"]], [8])
+
     def test_unpriced_or_unknown_items_are_blocked(self):
         snap = base_snapshot(currencies={3247: 100, 3248: 10})
         plan = QM.plan_picks([

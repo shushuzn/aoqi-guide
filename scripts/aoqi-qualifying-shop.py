@@ -446,7 +446,12 @@ def plan_picks(picks: list[dict[str, Any]], config: dict[str, Any],
         cost_num = int(item["cost"])
         daibi_id = int(item["daibiId"])
         limit_num = int(item.get("limitCount") or 0)
-        tl_before = int(tl_used.get(idx, 0))
+        try:
+            st0 = REBACK.item_state(raw, idx)
+        except ValueError as exc:
+            errors.append(f"{idx} {item['name']}: 商店状态非法：{exc}")
+            continue
+        tl_before = int(tl_used.get(idx, int(st0.get("tl") or 0)))
         if kind == "Choice":
             if qty != 1:
                 errors.append(f"{idx} {item['name']}: 任选每次只能兑换 1 个")
@@ -467,7 +472,7 @@ def plan_picks(picks: list[dict[str, Any]], config: dict[str, Any],
             if etype not in ("PetOpen", "PetGain"):
                 errors.append(f"{idx} {item['name']}: 不支持的选项兑换类型 {etype}")
                 continue
-            st = REBACK.item_state(raw, idx)
+            st = st0
             if st.get("claimed"):
                 errors.append(f"{idx} {item['name']}: 商品已兑换/已开启")
                 continue
@@ -606,7 +611,8 @@ def plan_picks(picks: list[dict[str, Any]], config: dict[str, Any],
                 "exchangeType": "CommonEnhancePrize", "comboType": combo,
                 "cost": cost_num, "daibiId": daibi_id, "limit": limit_num,
                 "qty": 1, "costTotal": cost_num,
-                "pet": copy.deepcopy(pet), "shopState": {"tl": tl_before + k, "claimed": False},
+                "pet": copy.deepcopy(pet),
+                "shopState": {"tl": tl_before + k, "claimed": bool(st0.get("claimed"))},
                 "action": "exchange",
             }
             if combo == "84":
