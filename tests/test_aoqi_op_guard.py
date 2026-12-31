@@ -193,6 +193,20 @@ def test_select_requires_state_and_confirmation(mod):
     bad_basis = select_task()
     bad_basis["proposal"]["choices"][0]["basis"] = " "
     expect_error(mod, mod.validate_task, bad_basis)
+    # 同一槽位只能给出一个具体推荐选项，不得并列候选把选择推回用户。
+    duplicate_slot = select_task()
+    duplicate_slot["proposal"]["choices"].append({
+        "slot": "任选奖励槽位",
+        "choice": "候选乙",
+        "basis": "账号另一只精灵当前养成状态",
+    })
+    expect_error(mod, mod.validate_task, duplicate_slot)
+    placeholder_choice = select_task()
+    placeholder_choice["proposal"]["choices"][0]["choice"] = "由用户选择"
+    expect_error(mod, mod.validate_task, placeholder_choice)
+    placeholder_basis = select_task()
+    placeholder_basis["proposal"]["choices"][0]["basis"] = "待定，等用户自行选择"
+    expect_error(mod, mod.validate_task, placeholder_basis)
 
 
 def test_select_propose_and_approve(mod):

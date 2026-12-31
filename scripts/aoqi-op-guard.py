@@ -123,6 +123,13 @@ GENERIC_SURFACES = (
 # 不允许把“全部/所有”这类泛目标当成明确点名对象。
 GENERIC_TARGET_WORDS = ("全部", "所有", "任意", "随便")
 
+# 同一自选槽位只能给出一个具体推荐选项；占位词或把选择推回用户的写法直接拦截。
+PLACEHOLDER_CHOICE_VALUES = (
+    "待定", "待选择", "待确认", "未选择", "任意", "均可", "都行",
+    "由用户选择", "让用户选择", "请用户选择", "用户自行选择",
+)
+PLACEHOLDER_BASIS_WORDS = ("由用户选择", "让用户选择", "请用户选择", "用户自行选择", "待定")
+
 
 class GuardError(ValueError):
     """任务契约或当前页面不符合账号操作规范。"""
@@ -213,6 +220,7 @@ def _validate_choice_list(value: Any) -> list[dict[str, str]]:
     if not isinstance(value, list):
         raise GuardError("proposal.choices 必须是数组")
     choices: list[dict[str, str]] = []
+    seen_slots: set[str] = set()
     for item in value:
         if not isinstance(item, dict):
             raise GuardError("proposal.choices 的每一项必须是对象")
@@ -221,6 +229,16 @@ def _validate_choice_list(value: Any) -> list[dict[str, str]]:
         basis = str(item.get("basis") or "").strip()
         if not slot or not choice or not basis:
             raise GuardError("proposal.choices 每项必须写全 slot、choice、basis（账号实际状态依据）")
+        slot_key = compact(slot)
+        if slot_key in seen_slots:
+            raise GuardError("同一自选槽位只能给出一个具体推荐选项，不得并列多个候选把选择推回用户")
+        seen_slots.add(slot_key)
+        choice_key = compact(choice)
+        if (choice_key in {compact(x) for x in PLACEHOLDER_CHOICE_VALUES}
+                or "用户选择" in choice_key or "用户自行选择" in choice_key):
+            raise GuardError("proposal.choices 必须写入具体推荐选项，不能写占位词或把选择推回用户")
+        if any(word in basis for word in PLACEHOLDER_BASIS_WORDS):
+            raise GuardError("proposal.choices 的 basis 必须写明账号实际推荐依据，不能把选择推回用户")
         choices.append({"slot": slot, "choice": choice, "basis": basis})
     return choices
 
