@@ -5,12 +5,13 @@
 ## [Unreleased]
 
 - 关键节点输出进展：资源/进度变化、写成功失败、阶段完成、阻塞；常规步骤合并到下一关键点；进展不是结论，输出后继续，完成或受阻结束。
+- 阵型写前硬校验：百变阵 9 槽最多 7 个有效位（服务端只收 7 只），8/9 人阵直接报错且不发写请求。
 - 挑战同阵刷关策略收归全局 `scripts/aoqi-challenge-policy.py`：统一 10 次下限校验与刷满文案，神裁探秘/逐梦之途/闭环共用，低于 10 报错。
 - 全局兑换确认硬门禁：`scripts/aoqi-op-guard.py` 新增 `validate_confirmation_quote`/`validate_exchange_confirmation` 与 `check-exchange --task --user-said`，强制兑换任务为已批准 `kind:select`、状态核验通过、`proposal.user_confirmation` 与本次 `--user-said` 均为明确肯定且完全一致，拒绝“继续/可以/好”等泛泛回复及否定/取消词；`approve` 同步拒绝泛泛确认；7 个商店脚本与 `aoqi-petskin.py --op exchange` 写前接入，补充测试、文档与技能契约校验。
 - 修复龙庭巡礼击杀首领时 `bonusEnergy` 导致体力高于战前被误判为“回读体力增加”的假阴性：按「战前体力−消耗+击杀返还」校验上限，异常时 `verified` 置假；补回归测试。
 - 新增 S4 商店包装 `scripts/aoqi-s4-shop.py`：`es_2/1`（shopId 10）仅支持 `BatchMaterial`，禁换/解锁/限购/余额门禁，同货币非材料未兑完阻断材料，聚星石/聚星结晶/神觉源灵/源兽碎片/炫彩喇叭/高级皮肤碎片全局禁换；配 `scripts/data/s4-shop.json`。
 - 新增 S4 禁果圣树包装 `scripts/aoqi-ss4-tree.py`：`1008_20261231_sds0/1/2` 状态/升级/保存方案，静态配置 `scripts/data/ss4-tree.json` 校验节点/层开放/点数/前置。
-- 修复神裁探秘 `build_action_js` 末尾缺括号致 `Page.evaluate` 语法错误；阻塞包装缺陷立即修复推送；龙庭巡礼写请求注入 `ci` 并修复 `claim-score` `r=1000`；`aoqi-newbietraining.py` 新增 `--transform-target` 并回读；神裁挑战相邻请求间隔 6000ms；阵型/求解/确认/回放/校准统一契约兽配对；养成可自主执行并回读；培养扫描改读 `StarGodItemService`。
+- 修复神裁探秘 build_action_js 语法错误与龙庭 ci/claim-score；aoqi-newbietraining.py 新增 --transform-target 回读；神裁挑战间隔 6000ms；阵型/求解/确认/回放/校准统一契约兽配对；养成可自主执行回读；培养扫描改读 StarGodItemService。
 - 神裁探秘结果语义与分页一致性收口：挑战 `attempts[].ok` 仅在层数推进到目标层或重复挑战胜利时为真，顶层 `verified` 在全败及达到最大失败次数时为假；通关 80 层后允许 `--repeat` 重打 80 层；分页统一 `MAX_PAGE=100`/`MAX_PAGES=101` 并输出 `maxPage`/`pagesLimit`，显式 `n` 小于当前页条目数直接报错，各页 `n` 不一致记 `inconsistent`、提前空页少于显式总数记 `incomplete` 并输出 `complete`；summary 保留 `helpAvailableExplicit` 且缺 `hc` 时按回退口径打印；JS 仅 `brief === null` 记未入联盟，`undefined`/非法 id 记未知；同步 docstring、CLI 校验与测试文档。
 - 神裁探秘回读与参数校验收口：`aoqi-seasonpves4.py` 挑战按精确层数判定成功/可重试/`conflict`，正常胜利置 `verifiedByReadback=true`；多轮聚合跳过无错误常规失败重试；求助回包校验 `uid/ti/f` 与目标层一致；`--all-pages` 上限 100 页并输出 `totalKnown`；非法联盟记 `leagueId=null`；补齐 `--wait-ms/--tower/--uid/--floor` 值域校验。全局同步 3 个活动普通成功回读置 `verifiedByReadback=true`、6 个超时模板 JS clamp 与 2 个 loop 校验。
 - 神裁探秘活动包装：`scripts/aoqi-seasonpves4.py` 覆盖 `1008_20261231_sp0/1/2/3/4/5/6/7/9/10` 状态、挑战、挂机收益、每周快速领取、求助、盟友求助列表/协助、协助记录与奖励、联盟本塔进度；`--all-pages` 翻页与显式 `hc` 优先；`sp0` 严格校验 `serverNow`/恰好 5 项 `f`/`bp`/`ba` 与 `leagueId`，`sp10` 跳过占位并记录 `skipped`；按官方 5 塔 80 层开放批次计算当日开放层，`challenge --count N` 同会话连续推进；阵型时代未知保留 `null` 并阻断；`quick-gain` 未领挂机币默认阻断；任意已发送写请求回读 `sp0` 并以 `resolution` 区分已确认生效/未生效/仍不确定，明确失败回包对比回读，回读异常保留 `applied`/`readbackError` 并停止重试，多轮 `verifiedByReadback` 显式传给 `finalize_write_result`（公共工具新增可选覆盖参数）；同步补齐相关回读异常 `applied` 与未知时代修复及测试、脚本索引、活动工具文档与测试索引。

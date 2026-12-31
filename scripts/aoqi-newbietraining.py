@@ -1148,14 +1148,23 @@ def load_owned_pets(path: str) -> list[dict[str, Any]]:
         raise ConfigError(str(exc)) from exc
 
 
+MAX_FORMATION_ACTIVE_SLOTS = 7
+
+
 def validate_formation_contracts(ps: str, owned_pets: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """校验阵型中的契约兽：必须与对应召唤师同时上阵，站位按九宫格自由安排。"""
+    """校验阵型有效位数量与契约兽：九宫格 9 槽最多 7 只上阵，契约兽必须与召唤师同时上阵。"""
     try:
         parts = [int(x) for x in str(ps or "").split("#")]
     except (TypeError, ValueError) as exc:
         raise ConfigError(f"阵型串格式应为 9 段数字：{ps!r}") from exc
     if len(parts) != 9:
         raise ConfigError(f"阵型串格式应为 9 段数字：{ps!r}")
+    active = [pid for pid in parts if pid > 0]
+    if len(active) > MAX_FORMATION_ACTIVE_SLOTS:
+        raise ConfigError(
+            f"阵型最多只能上阵 {MAX_FORMATION_ACTIVE_SLOTS} 只精灵（9 槽中最多 7 个有效位，服务端只接收 7 只），"
+            f"当前 {len(active)} 只：{ps!r}"
+        )
     by_id: dict[int, dict[str, Any]] = {}
     for pet in owned_pets or []:
         try:
@@ -1164,7 +1173,7 @@ def validate_formation_contracts(ps: str, owned_pets: list[dict[str, Any]] | Non
             continue
         if pid > 0:
             by_id[pid] = pet
-    on_field = {pid for pid in parts if pid > 0}
+    on_field = set(active)
     contracts: list[tuple[int, int, int, str]] = []
     for slot, pid in enumerate(parts, start=1):
         if pid <= 0:

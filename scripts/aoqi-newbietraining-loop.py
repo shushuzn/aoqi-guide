@@ -653,7 +653,7 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                             bt.validate_formation_contracts(args._pending_ps, pets if isinstance(pets, list) else [])
                         except Exception as exc:
                             return finish(2, "formation-contract-invalid",
-                                          f"阵型契约兽校验失败：{exc}",
+                                          f"阵型校验失败：{exc}",
                                           ps=args._pending_ps)
                     res = client.eval(bt.build_formation_js(
                         args._pending_ps, args.wait_ms,

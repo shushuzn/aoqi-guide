@@ -541,6 +541,18 @@ def test_set_formation_contract_validation():
         {"slot": 1, "contractId": 205, "summonerId": 224}
     ]
     assert mod.validate_formation_contracts("154#0#0#265#210#23#66#0#0", pets) == []
+    assert mod.MAX_FORMATION_ACTIVE_SLOTS == 7
+    over_cases = [
+        "154#224#205#11#12#13#14#15#0",
+        "154#224#205#11#12#13#14#15#16",
+    ]
+    for ps in over_cases:
+        try:
+            mod.validate_formation_contracts(ps, pets)
+        except mod.ConfigError as exc:
+            assert "最多只能上阵 7 只" in str(exc) and "服务端只接收 7 只" in str(exc), str(exc)
+        else:
+            raise AssertionError(f"8/9 人阵应在写前被拒绝：{ps}")
     bad_cases = [
         "154#0#0#265#210#23#66#205#0",
         "154#205#0#0#0#0#0#0#0",
@@ -563,6 +575,20 @@ def test_set_formation_contract_validation():
             assert "契约兽校验失败" in str(exc) and "224" in str(exc), str(exc)
         else:
             raise AssertionError("set-formation 应在连接游戏前拦截契约兽单独上阵")
+        try:
+            mod.main(["--op", "set-formation", "--ps", over_cases[1], "--owned", owned_path, "--out", out])
+        except SystemExit as exc:
+            assert "最多只能上阵 7 只" in str(exc), str(exc)
+        else:
+            raise AssertionError("set-formation 应在连接游戏前拦截 9 人阵")
+        over_lineup = os.path.join(td, "lineup-over.json")
+        json.dump({"candidates": [{"ps": over_cases[0]}]}, open(over_lineup, "w", encoding="utf-8"), ensure_ascii=False)
+        try:
+            mod.main(["--op", "auto-challenge", "--lineup-file", over_lineup, "--owned", owned_path, "--out", out])
+        except SystemExit as exc:
+            assert "最多只能上阵 7 只" in str(exc), str(exc)
+        else:
+            raise AssertionError("auto-challenge 应在连接游戏前拦截 8 人阵候选")
         lineup_file = os.path.join(td, "lineup.json")
         json.dump({"candidates": [{"ps": bad_cases[0]}]}, open(lineup_file, "w", encoding="utf-8"), ensure_ascii=False)
         try:
