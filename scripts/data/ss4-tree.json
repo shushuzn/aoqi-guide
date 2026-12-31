@@ -1,0 +1,1382 @@
+{
+ "expItemId": 3303,
+ "pointInterval": 5,
+ "pointLimit": 32,
+ "layers": [
+  {
+   "layer": 1,
+   "openDate": "2026-12-31",
+   "points": 0
+  },
+  {
+   "layer": 2,
+   "openDate": "2026-12-31",
+   "points": 3
+  },
+  {
+   "layer": 3,
+   "openDate": "2027-01-08",
+   "points": 11
+  },
+  {
+   "layer": 4,
+   "openDate": "2027-01-15",
+   "points": 16
+  },
+  {
+   "layer": 5,
+   "openDate": "2027-01-22",
+   "points": 21
+  }
+ ],
+ "nodes": [
+  {
+   "id": 111,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "锐目会心",
+   "desc": "全阵精灵暴击率提升{20#30#40}%"
+  },
+  {
+   "id": 112,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "裂甲破击",
+   "desc": "全阵精灵破击率提升{35#45#55}%"
+  },
+  {
+   "id": 113,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "坚壁御守",
+   "desc": "全阵精灵获得{200#300#400}点格挡之力"
+  },
+  {
+   "id": 121,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "乘势强袭",
+   "desc": "全阵精灵获得{[伤害提升·10%]#[伤害提升·20%]#[伤害提升·30%]}"
+  },
+  {
+   "id": 122,
+   "prerequisite": 0,
+   "maxLevel": 1,
+   "name": "潜能觉醒",
+   "desc": "己阵精灵进入战斗时，根据其不同属性获得不同效果：<br>（1）若暴击率最高：出手前，获得[暴伤提升·50%]（每个大回合触发1次,持续1个完整回合）<br>（2）若破击率最高：出手前，获得[全伤提升·5000]（每个大回合触发1次,持续1个完整回合）<br>（3）若格挡率最高：每个大回合获得其基础生命值50%的灵盾"
+  },
+  {
+   "id": 123,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "镇心防暴",
+   "desc": "全阵精灵防暴率提升{30#40#50}%"
+  },
+  {
+   "id": 131,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 132,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 133,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 141,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 142,
+   "prerequisite": 0,
+   "maxLevel": 1,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 143,
+   "prerequisite": 0,
+   "maxLevel": 1,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 152,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 211,
+   "prerequisite": 0,
+   "maxLevel": 4,
+   "name": "专精聚魂",
+   "desc": "若己阵使用基础职业种类数量只有1种，每个大回合开始时获得{1#2#3#4}点通灵之魂"
+  },
+  {
+   "id": 212,
+   "prerequisite": 0,
+   "maxLevel": 4,
+   "name": "灵韵传锋",
+   "desc": "己阵通灵出手后，令己阵下次出手的精灵获得[暴击蓄力·50%]（每个大回合触发{1#2#3#4}次）"
+  },
+  {
+   "id": 213,
+   "prerequisite": 0,
+   "maxLevel": 4,
+   "name": "通灵护体",
+   "desc": "己阵通灵出手后，令自身获得{500#600#700#800}点格挡之力（每个大回合触发1次）"
+  },
+  {
+   "id": 221,
+   "prerequisite": 211,
+   "maxLevel": 1,
+   "name": "首尾同辉",
+   "desc": "若己阵使用基础职业种类数量只有1种，每个大回合令己阵首位和末位精灵获得1个额外完整回合"
+  },
+  {
+   "id": 222,
+   "prerequisite": 0,
+   "maxLevel": 1,
+   "name": "灵域赐福",
+   "desc": "大回合开始时，若己阵通灵师为神盾，令己阵所有存活精灵获得90万点灵盾；若己阵通灵师不为神盾，令己阵所有精灵获得[暴伤提升·50%]（持续6个己阵完整回合）"
+  },
+  {
+   "id": 231,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 232,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 233,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 241,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 242,
+   "prerequisite": 0,
+   "maxLevel": 1,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 243,
+   "prerequisite": 0,
+   "maxLevel": 1,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 252,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 311,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "龙鳞护盾",
+   "desc": "己阵拥有[龙尊权能]的精灵每个大回合开始时获得{30#60#90}万点灵盾"
+  },
+  {
+   "id": 312,
+   "prerequisite": 0,
+   "maxLevel": 5,
+   "name": "潜龙砺锋",
+   "desc": "己阵战力最低拥有[龙尊权能]的精灵获得[全伤提升·{1000#1500#2000#2500#3000}]"
+  },
+  {
+   "id": 313,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "龙威蓄势",
+   "desc": "己阵拥有[龙尊权能]的精灵每个大回合开始时获得获得[暴击蓄力·{30%#60%#90%}]"
+  },
+  {
+   "id": 321,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "龙血复苏",
+   "desc": "己阵{1#2#3}只拥有[龙尊权能]的精灵每个大回合开始时恢复100万点生命"
+  },
+  {
+   "id": 322,
+   "prerequisite": 312,
+   "maxLevel": 1,
+   "name": "龙脉传承",
+   "desc": "进入战斗时，若己阵上阵龙尊精灵数量大于等于3，令战力最低的龙尊获得[龙尊权能]"
+  },
+  {
+   "id": 323,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "龙吟连携",
+   "desc": "己阵{1#2#3}只拥有[龙尊权能]的精灵每个大回合开始时获得1次[连携储备]"
+  },
+  {
+   "id": 331,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 332,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 333,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 341,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 342,
+   "prerequisite": 0,
+   "maxLevel": 1,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 343,
+   "prerequisite": 0,
+   "maxLevel": 1,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  },
+  {
+   "id": 352,
+   "prerequisite": 0,
+   "maxLevel": 3,
+   "name": "虚位以待",
+   "desc": "虚位以待"
+  }
+ ],
+ "levels": [
+  {
+   "level": 1,
+   "expAccumulate": 0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 2,
+   "expAccumulate": 30000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 3,
+   "expAccumulate": 60000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 4,
+   "expAccumulate": 90000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 5,
+   "expAccumulate": 120000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 6,
+   "expAccumulate": 150000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 7,
+   "expAccumulate": 180000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 8,
+   "expAccumulate": 210000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 9,
+   "expAccumulate": 240000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 10,
+   "expAccumulate": 270000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 11,
+   "expAccumulate": 300000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 12,
+   "expAccumulate": 330000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 13,
+   "expAccumulate": 360000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 14,
+   "expAccumulate": 390000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 15,
+   "expAccumulate": 420000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 16,
+   "expAccumulate": 450000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 17,
+   "expAccumulate": 480000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 18,
+   "expAccumulate": 510000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 19,
+   "expAccumulate": 540000.0,
+   "expToNext": 30000.0,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 20,
+   "expAccumulate": 570000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 21,
+   "expAccumulate": 602500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 22,
+   "expAccumulate": 635000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 23,
+   "expAccumulate": 667500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 24,
+   "expAccumulate": 700000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 25,
+   "expAccumulate": 732500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 26,
+   "expAccumulate": 765000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 27,
+   "expAccumulate": 797500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 28,
+   "expAccumulate": 830000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 29,
+   "expAccumulate": 862500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 30,
+   "expAccumulate": 895000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 31,
+   "expAccumulate": 927500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 32,
+   "expAccumulate": 960000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 33,
+   "expAccumulate": 992500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 34,
+   "expAccumulate": 1025000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 35,
+   "expAccumulate": 1057500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 36,
+   "expAccumulate": 1090000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 37,
+   "expAccumulate": 1122500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 38,
+   "expAccumulate": 1155000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 39,
+   "expAccumulate": 1187500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 40,
+   "expAccumulate": 1220000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 41,
+   "expAccumulate": 1252500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 42,
+   "expAccumulate": 1285000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 43,
+   "expAccumulate": 1317500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 44,
+   "expAccumulate": 1350000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 45,
+   "expAccumulate": 1382500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 46,
+   "expAccumulate": 1415000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 47,
+   "expAccumulate": 1447500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 48,
+   "expAccumulate": 1480000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 49,
+   "expAccumulate": 1512500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 50,
+   "expAccumulate": 1545000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 51,
+   "expAccumulate": 1577500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 52,
+   "expAccumulate": 1610000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 53,
+   "expAccumulate": 1642500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 54,
+   "expAccumulate": 1675000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 55,
+   "expAccumulate": 1707500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 56,
+   "expAccumulate": 1740000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 57,
+   "expAccumulate": 1772500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 58,
+   "expAccumulate": 1805000.0,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 59,
+   "expAccumulate": 1837500,
+   "expToNext": 32500,
+   "openDate": "2026-12-31"
+  },
+  {
+   "level": 60,
+   "expAccumulate": 1870000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 61,
+   "expAccumulate": 1905000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 62,
+   "expAccumulate": 1940000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 63,
+   "expAccumulate": 1975000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 64,
+   "expAccumulate": 2010000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 65,
+   "expAccumulate": 2045000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 66,
+   "expAccumulate": 2080000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 67,
+   "expAccumulate": 2115000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 68,
+   "expAccumulate": 2150000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 69,
+   "expAccumulate": 2185000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 70,
+   "expAccumulate": 2220000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 71,
+   "expAccumulate": 2255000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 72,
+   "expAccumulate": 2290000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 73,
+   "expAccumulate": 2325000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 74,
+   "expAccumulate": 2360000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 75,
+   "expAccumulate": 2395000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 76,
+   "expAccumulate": 2430000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 77,
+   "expAccumulate": 2465000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 78,
+   "expAccumulate": 2500000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 79,
+   "expAccumulate": 2535000.0,
+   "expToNext": 35000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 80,
+   "expAccumulate": 2570000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 81,
+   "expAccumulate": 2610000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 82,
+   "expAccumulate": 2650000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 83,
+   "expAccumulate": 2690000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 84,
+   "expAccumulate": 2730000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 85,
+   "expAccumulate": 2770000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 86,
+   "expAccumulate": 2810000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 87,
+   "expAccumulate": 2850000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 88,
+   "expAccumulate": 2890000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 89,
+   "expAccumulate": 2930000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 90,
+   "expAccumulate": 2970000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 91,
+   "expAccumulate": 3010000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 92,
+   "expAccumulate": 3050000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 93,
+   "expAccumulate": 3090000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 94,
+   "expAccumulate": 3130000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 95,
+   "expAccumulate": 3170000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 96,
+   "expAccumulate": 3210000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 97,
+   "expAccumulate": 3250000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 98,
+   "expAccumulate": 3290000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 99,
+   "expAccumulate": 3330000.0,
+   "expToNext": 40000.0,
+   "openDate": "2027-01-08"
+  },
+  {
+   "level": 100,
+   "expAccumulate": 3370000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 101,
+   "expAccumulate": 3420000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 102,
+   "expAccumulate": 3470000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 103,
+   "expAccumulate": 3520000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 104,
+   "expAccumulate": 3570000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 105,
+   "expAccumulate": 3620000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 106,
+   "expAccumulate": 3670000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 107,
+   "expAccumulate": 3720000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 108,
+   "expAccumulate": 3770000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 109,
+   "expAccumulate": 3820000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 110,
+   "expAccumulate": 3870000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 111,
+   "expAccumulate": 3920000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 112,
+   "expAccumulate": 3970000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 113,
+   "expAccumulate": 4020000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 114,
+   "expAccumulate": 4070000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 115,
+   "expAccumulate": 4120000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 116,
+   "expAccumulate": 4170000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 117,
+   "expAccumulate": 4220000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 118,
+   "expAccumulate": 4270000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 119,
+   "expAccumulate": 4320000.0,
+   "expToNext": 50000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 120,
+   "expAccumulate": 4370000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 121,
+   "expAccumulate": 4430000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 122,
+   "expAccumulate": 4490000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 123,
+   "expAccumulate": 4550000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 124,
+   "expAccumulate": 4610000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 125,
+   "expAccumulate": 4670000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 126,
+   "expAccumulate": 4730000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 127,
+   "expAccumulate": 4790000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 128,
+   "expAccumulate": 4850000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 129,
+   "expAccumulate": 4910000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 130,
+   "expAccumulate": 4970000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 131,
+   "expAccumulate": 5030000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 132,
+   "expAccumulate": 5090000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 133,
+   "expAccumulate": 5150000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 134,
+   "expAccumulate": 5210000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 135,
+   "expAccumulate": 5270000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 136,
+   "expAccumulate": 5330000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 137,
+   "expAccumulate": 5390000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 138,
+   "expAccumulate": 5450000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 139,
+   "expAccumulate": 5510000.0,
+   "expToNext": 60000.0,
+   "openDate": "2027-01-15"
+  },
+  {
+   "level": 140,
+   "expAccumulate": 5570000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 141,
+   "expAccumulate": 5640000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 142,
+   "expAccumulate": 5710000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 143,
+   "expAccumulate": 5780000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 144,
+   "expAccumulate": 5850000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 145,
+   "expAccumulate": 5920000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 146,
+   "expAccumulate": 5990000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 147,
+   "expAccumulate": 6060000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 148,
+   "expAccumulate": 6130000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 149,
+   "expAccumulate": 6200000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 150,
+   "expAccumulate": 6270000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 151,
+   "expAccumulate": 6340000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 152,
+   "expAccumulate": 6410000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 153,
+   "expAccumulate": 6480000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 154,
+   "expAccumulate": 6550000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 155,
+   "expAccumulate": 6620000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 156,
+   "expAccumulate": 6690000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 157,
+   "expAccumulate": 6760000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 158,
+   "expAccumulate": 6830000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 159,
+   "expAccumulate": 6900000.0,
+   "expToNext": 70000.0,
+   "openDate": "2027-01-22"
+  },
+  {
+   "level": 160,
+   "expAccumulate": 6970000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 161,
+   "expAccumulate": 7070000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 162,
+   "expAccumulate": 7170000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 163,
+   "expAccumulate": 7270000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 164,
+   "expAccumulate": 7370000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 165,
+   "expAccumulate": 7470000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 166,
+   "expAccumulate": 7570000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 167,
+   "expAccumulate": 7670000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 168,
+   "expAccumulate": 7770000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 169,
+   "expAccumulate": 7870000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 170,
+   "expAccumulate": 7970000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 171,
+   "expAccumulate": 8070000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 172,
+   "expAccumulate": 8170000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 173,
+   "expAccumulate": 8270000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 174,
+   "expAccumulate": 8370000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 175,
+   "expAccumulate": 8470000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 176,
+   "expAccumulate": 8570000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 177,
+   "expAccumulate": 8670000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 178,
+   "expAccumulate": 8770000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 179,
+   "expAccumulate": 8870000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  },
+  {
+   "level": 180,
+   "expAccumulate": 8970000.0,
+   "expToNext": 100000.0,
+   "openDate": "2027-01-29"
+  }
+ ]
+}

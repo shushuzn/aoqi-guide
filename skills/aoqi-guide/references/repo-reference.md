@@ -33,6 +33,12 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 体力与 20 秒冷却，写后回读 `0_0` 校验门票/队伍/累计伤害/总积分与 `progress.ps` 已领标记。
 默认只读预览；`--apply --user-said` 才发送写请求，所有写请求由 `ActUtil.getNewChangeSetId()` 注入 `ci`，积分奖励支持 `--index <serverId>` 或 `all`，结果只写仓库外。
 
+### S4 禁果圣树
+
+`scripts/aoqi-ss4-tree.py` 封装 `1008_20261231_sds0` 状态、`sds1` 消耗道具 `4:3303` 升级与 `sds2 {id,use,name,nodes}` 保存方案；
+静态节点/层开放/等级配置在 `scripts/data/ss4-tree.json`，方案保存前按当前点数、层开放日期与前置节点校验。
+默认只读预览；`--apply --user-said` 才发送写请求，升级支持 `--times N`（1-500，遇 `r=-5` 上限即停），写后重读 `sds0` 校验经验、道具与方案字段，结果只写仓库外。
+
 ### 神裁探秘
 
 `scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战（连续挑战默认间隔 6000ms，`--challenge-interval-ms` 可调）、`sp2` 领取挂机收益、`sp3` 每周快速领取、
