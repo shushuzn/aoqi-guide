@@ -88,7 +88,7 @@ def load_api_module() -> Any:
 def build_state_js(timeout_ms: int = 10000) -> str:
     return f"""(() => {{
   const A = window.AQLib;
-  const timeoutMs = {int(timeout_ms)};
+  const timeoutMs = {max(1, int(timeout_ms))};
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const SC = A && (A.ServiceContainer || A.ServiceCenter || window.ServiceContainer || window.ServiceCenter);
   if (!A || !SC) return Promise.resolve({{ ok: false, error: 'AQLib/ServiceContainer 未就绪' }});
@@ -263,7 +263,7 @@ def build_write_js(cmd: str, payload: dict[str, Any], wait_ms: int = 10000) -> s
     resolve(v);
   }};
   const on = (e) => finish((e && e.params) ? e.params : e);
-  const timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
     sock.addEventListener(cmd, on);
     sock.sendXtMessage(ext, cmd, payload);
@@ -701,6 +701,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.wait_ms < 1:
+        print("错误：--wait-ms 必须为正整数", file=sys.stderr)
+        return 2
     if args.apply and args.op == "info":
         print("提示：--op info 是只读查询，不需要 --apply。", file=sys.stderr)
         args.apply = False

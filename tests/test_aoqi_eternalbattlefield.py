@@ -125,6 +125,9 @@ def test_action_js_and_protocol_constants():
     assert '"bi": 24' in js and '"t": 44' in js and "payload.ci = ci" in js
     st = mod.build_state_js(5000)
     assert "1008_20240705_ebf0" in st and "removeEventListener" in st
+    assert mod.build_state_js(0) == mod.build_state_js(1)
+    assert mod.build_action_js(mod.CMD_FIGHT, {"bi": 24, "lvl": 0, "slvl": 0, "t": 44}, 0) == mod.build_action_js(mod.CMD_FIGHT, {"bi": 24, "lvl": 0, "slvl": 0, "t": 44}, 1)
+    assert mod.main(["--wait-ms", "0"]) == 2
     assert mod.CAMPAIGN_META[24]["bigLevels"][5]["subLevelIds"] == [368, 369, 370, 371, 372, 373]
     assert mod.CAMPAIGN_META[24]["bigLevels"][4]["needPassLv"] == [2, 3]
     assert mod.CAMPAIGN_META[24]["weeks"][2]["featuredPets"] == [7758, 7779]
@@ -138,6 +141,7 @@ def test_outcome_verification():
     out = mod.evaluate_outcome("fight", plan, before, after_pass,
                                {"r": 1, "damage": 100000000, "br": {"win": 0}})
     assert out["passed"] is True and out["verified"] is True and out["errors"] == []
+    assert out["verifiedByReadback"] is True
     out_fail = mod.evaluate_outcome("fight", plan, before, before,
                                     {"r": 1, "damage": 50000000, "br": {"win": 1}})
     assert out_fail["passed"] is False and out_fail["verified"] is True
@@ -154,7 +158,8 @@ def test_outcome_verification():
     after_week = mod.parse_info_response(make_raw(wk2_progress=[1, 0], wk2_damage=[60000000, 0]))
     wout = mod.evaluate_outcome("week-fight", wplan, before, after_week,
                                 {"r": 1, "p": 1, "damage": 60000000, "br": {"win": 1}})
-    assert wout["verified"] is True and wout["progress"] == 1 and wout["damage"] == 60000000
+    assert wout["verified"] is True and wout["verifiedByReadback"] is True
+    assert wout["progress"] == 1 and wout["damage"] == 60000000
     wbad = mod.evaluate_outcome("week-fight", wplan, before, after_week,
                                 {"r": 1, "p": 2, "damage": 60000000, "br": {"win": 1}})
     assert wbad["verified"] is False and wbad["errors"]

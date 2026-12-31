@@ -230,7 +230,7 @@ def build_state_js(wait_ms: int = 10000) -> str:
       return Number.isFinite(v) ? v : null;
     }} catch (e) {{ return null; }}
   }};
-  const timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
     sock.addEventListener({cmd_js}, on);
     sock.sendXtMessage(A.ExtMap.getExtNameFromCmd({cmd_js}), {cmd_js}, {{ ai: {act_js} }});
@@ -263,7 +263,7 @@ def build_action_js(cmd: str, payload: dict[str, Any], wait_ms: int = 15000) -> 
     if (p && p.ai !== undefined && Number(p.ai) !== {act_js}) return;
     finish(p);
   }};
-  const timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
     sock.addEventListener(cmd, on);
     sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, {payload_js});
@@ -315,7 +315,7 @@ def evaluate_outcome(op: str, stage: int, before: dict[str, Any], after: dict[st
                     f"战败但 p2 发生变化：{before_passed}->{after_passed}"
                 )
         out["verified"] = bool(verified)
-        if verified and not status["ok"]:
+        if verified:
             out["verifiedByReadback"] = True
         return out
     if op == "restart":
@@ -327,6 +327,8 @@ def evaluate_outcome(op: str, stage: int, before: dict[str, Any], after: dict[st
                     f"写后回读未确认：重置第 {stage} 阵后期望 p2<{stage}，实际 {after_passed}"
                 )
             out["verified"] = bool(verified)
+            if verified:
+                out["verifiedByReadback"] = True
         else:
             out["errors"].append(f"写请求失败：{status.get('error')}")
         return out
@@ -1757,6 +1759,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.wait_ms < 1:
+        print("错误：--wait-ms 必须为正整数", file=sys.stderr)
+        return 2
     for name in ("solve_max_evals", "solve_time_limit", "solve_progress_every", "solve_max_rounds",
                  "confirm_max_evals", "confirm_time_limit", "confirm_progress_every"):
         if int(getattr(args, name, 0) or 0) < 0:

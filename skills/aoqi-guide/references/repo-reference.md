@@ -41,26 +41,35 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 只读读取 `{pg}`，`union-progress [--tower]` 只读读取 `{ti}`，以上只读/求助类请求均不生成 `ci`；`claim-assist` 发送 `{ci}` 并在回读 `ar` 为 `false` 时确认领取。
 状态解析严格校验 `sp0` 的 `f/sc/mt/ql/rl/hl/hc/lv`、`serverNow`、可选 `t/tc/ar` 与 `bp`/`ba`/`leagueId`，`f`/`bp`/`ba` 必须恰好 5 项，畸形值直接报错；
 `ba` 为已获协助通关标记（影响最低战力显示），不作为待处理求助阻断；`leagueId=0` 或 `leagueId` 缺失/无法确认时，`help-list`/`request-help`/`help-member`/`union-progress` 全部 fail-closed 阻断；
-求助列表缺少 `hc` 时按条目 `ch` 回退，多页汇总时一旦某页显式给出 `hc` 以该值为准、不再叠加后续页缺省 `ch` 计数；`--all-pages` 达到 100 页上限仍有剩余条目时输出 `truncated=true`/`pagesLimit=100` 并在摘要告警。
+`myLeagueBriefInfo` 非空但 id 非法/缺失时记为 `leagueId=null`（未知）而非未入联盟，状态打印 `联盟状态未知`，`union-progress` 按层倒序打印楼层分布；
+求助列表缺少 `hc` 时按条目 `ch` 回退，多页汇总时一旦某页显式给出 `hc` 以该值为准、不再叠加后续页缺省 `ch` 计数；仅当某页显式给出 `n` 时按总数提前停止翻页，缺少 `n` 时持续翻页到空页或 100 页上限，摘要输出 `totalKnown`；
+`--all-pages` 达到 100 页上限仍有剩余条目时输出 `truncated=true`/`pagesLimit=100` 并在摘要告警。
+`request-help`/`help-member` 回包要求 `uid`/`ti`/`f` 为严格整数且 `f` 在 1..80，`request-help` 的 `f` 必须等于目标层；`help-member --floor` 可指定预期层数（1..80 且不超过当前开放层），回包 `f` 不一致即判失败。
 按官方 `SPVES4Config.BOSS_PLAN` 的 5 塔各 80 层开放批次计算服务器日期已开放层数，读取当前阵型并校验全部为灵初时代；
 图鉴时代查询失败时阵型项保留 `null`，计划区分「时代无法确认」与确认非灵初。
 `challenge` 使用 `use`/`sweep:false`/`ti=towerId+1` 与 `ActUtil.getNewChangeSetId()` 生成的 `ci`，`--count N` 在同一页面会话
-连续推进 N 层，失败时同阵最多尝试 10 次；`sp1` 返回 `r=-5` 且回读层数未推进时判定为一次可继续的战斗服务失败尝试。
+连续推进 N 层，失败时同阵最多尝试 10 次；`sp1` 返回 `r=-5` 时仅回读层数恰为 `floor_before+1` 才判成功，层数为 `floor_before` 记可重试战斗服务失败，其他层数变化记 `conflict`。
+挑战回读在所有分支按精确层数判定：非重复挑战成功回包要求层数等于目标层（正常胜利同样置 `verifiedByReadback=true`），
+未推进/回退/跳层记 `conflict`；重复挑战任意层数变化均记 `conflict`。
 当某塔已通关当前最高开放层时默认阻断并提示 `--repeat`；`challenge --repeat` 按官方 `isRepeatChallenge` 重复挑战该层，
 未指定 `--tower` 时自动选择已达到当前最高开放层的塔（无此塔则阻断），计划记录 `repeatPower`（`ba` 为真或无记录时不显示最低战力）；
 重复挑战结果校验回读层数一致，但层数本应不变，因此只记录 `responseConfirmed`/`readbackConsistent`/`readbackLimited`，
 不把 `verifiedByReadback` 置为真，效果以战斗回包为准。
 `union-progress` 按官方过滤规则跳过 `f<=0` 或空 `nm` 的占位成员并记录 `skipped`，其余畸形条目仍报错。
 `quick-gain` 在存在未领取挂机币时默认阻断，`--allow-overwrite-hangup` 显式允许并保留覆盖告警；
-`--uid`/`--allow-overwrite-hangup`/`--use-system-training`/`--tower`/`--count`/`--page`/`--max-fail-attempts` 在不适用的操作上直接返回参数错误。
+`--uid`/`--floor`/`--allow-overwrite-hangup`/`--use-system-training`/`--tower`/`--count`/`--page`/`--max-fail-attempts` 在不适用的操作上直接返回参数错误；
+`--wait-ms >= 1`、`--tower 0..4`、`--uid > 0`、`--floor 1..80` 非法时返回退出码 2，JS 内超时使用 `max(1, int(wait_ms))`。
 `sp2/sp3/sp1/request-help/help-member/claim-assist` 任意已发送写请求都回读 `sp0` 并在结果中写入 `resolution`
 （`confirmed_effect`/`confirmed_no_effect`/`uncertain`/`conflict`）；明确失败回包同样对比写前/写后状态，回读显示已生效时按回读确认并保留
 `originalWriteError`，出现非预期变化记为 `conflict`；成功回包后立即记录 `applied`，回读异常写入 `readbackError`、
 每轮写前清空上一轮 `stateAfter`/`readbackError`/`verifiedByReadback` 且不再自动重试；多轮写按全部轮次聚合 `verifiedByReadback`
-（任一轮未通过回读确认即顶层为 `false`，并作为显式值传给 `finalize_write_result`，避免被累计统计重新推导为真）；
+（常规战败/服务失败 `confirmed_no_effect` 且无错误的尝试不拉低聚合，战败重试后通关顶层为 `true`；已生效、未确认或带错误轮次仍按 AND 聚合并作为显式值传给 `finalize_write_result`，避免被累计统计重新推导为真）；
 离线 `{"response": ...}` 包装合并外层 `serverNow`/`formation`/`userId`/`leagueId`。
 默认只读预览；`--apply --user-said` 才发送写请求，结果只写仓库外。
-龙庭巡礼、永恒战场与全民挑战·温同样在写后回读异常时保留 `applied` 与 `readbackError`，阵型时代未知不再当作非灵初。
+龙庭巡礼、永恒战场与全民挑战·温同样在写后回读异常时保留 `applied` 与 `readbackError`，阵型时代未知不再当作非灵初；
+全局扫描同步：三个活动脚本的普通成功分支经写后回读确认后置 `verifiedByReadback=true`；`aoqi-eternalbattlefield.py`、`aoqi-lingchuwen.py`、
+`aoqi-longtingxunli.py`、`aoqi-contract.py`、`aoqi-password-exchange.py`、`aoqi-relation.py` 的 JS 超时模板统一 clamp 至 ≥1ms 且 CLI 校验 `--wait-ms >= 1`，
+`aoqi-lingchuwen-loop.py`、`aoqi-newbietraining-loop.py` 同步校验透传参数。
 公共 `scripts/aoqi-write-utils.py` 的 `finalize_write_result` 默认保留调用方已置位的 `verifiedByReadback=true` 再与不确定写回读确认结果合并；
 新增可选 `verified_by_readback` 参数供多轮写脚本显式覆盖统计推导，其余调用点行为不变。
 

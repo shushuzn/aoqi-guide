@@ -215,7 +215,7 @@ def build_materials_js(expect: list[dict[str, int]], timeout_ms: int = 10000) ->
     """只读读取期望材料的当前库存；不存在期望项时只校验服务可用。"""
     expect_json = json.dumps(expect, ensure_ascii=False)
     return f"""(() => {{
-  const timeoutMs = {int(timeout_ms)};
+  const timeoutMs = {max(1, int(timeout_ms))};
   const expect = {expect_json};
   const A = window.AQLib;
   if (!A) return Promise.resolve({{ ok: false, stage: 'bootstrap', error: 'AQLib 未就绪' }});
@@ -256,7 +256,7 @@ def build_exchange_js(code: str, expect: list[dict[str, int]], timeout_ms: int =
     code_js = json.dumps(normalize_code(code), ensure_ascii=False)
     expect_json = json.dumps(expect, ensure_ascii=False)
     return f"""(() => {{
-  const timeoutMs = {int(timeout_ms)};
+  const timeoutMs = {max(1, int(timeout_ms))};
   const cmd = '{CMD_EXCHANGE}';
   const pw = {code_js};
   const expect = {expect_json};
@@ -397,6 +397,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.wait_ms < 1:
+        print("错误：--wait-ms 必须为正整数", file=sys.stderr)
+        return 2
     try:
         out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
     except ValueError as exc:

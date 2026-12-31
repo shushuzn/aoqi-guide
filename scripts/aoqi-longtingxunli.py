@@ -504,7 +504,7 @@ def build_state_js(wait_ms: int = 15000) -> str:
     resolve(v);
   }};
   const on = (e) => finish((e && e.params) ? e.params : e);
-  const timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
     sock.addEventListener({cmd_js}, on);
     sock.sendXtMessage(A.ExtMap.getExtNameFromCmd({cmd_js}), {cmd_js}, {{}});
@@ -588,7 +588,7 @@ def build_action_js(cmd: str, payload: dict[str, Any], wait_ms: int = 15000) -> 
     resolve(v);
   }};
   const on = (e) => finish((e && e.params) ? e.params : e);
-  const timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
     const payload = {payload_js};
     sock.addEventListener(cmd, on);
@@ -636,7 +636,7 @@ def build_fight_js(team_id: str | int, use_system_training: bool, wait_ms: int =
     result = p;
     finish();
   }};
-  let timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  let timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   let ackTimer = null;
   try {{
     sock.addEventListener(cmd, onAck);
@@ -682,7 +682,7 @@ def build_random_join_js(star: int = -1, wait_ms: int = 30000) -> str:
     result = p;
     finish();
   }};
-  const timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
     sock.addEventListener(cmd, onAck);
     sock.addEventListener(ev, onTeam);
@@ -732,7 +732,7 @@ def build_assist_js(count: int = 1, use: bool = True, wait_ms: int = 30000) -> s
       if (!p || p.team == null) return;
       result = p; finish();
     }};
-    let timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+    let timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
     let ackTimer = null;
     try {{
       sock.addEventListener(joinCmd, onAck);
@@ -767,7 +767,7 @@ def build_assist_js(count: int = 1, use: bool = True, wait_ms: int = 30000) -> s
         if (!p || p.id === undefined || String(p.id) !== String(teamId)) return;
         result = p; finish();
       }};
-      let timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+      let timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
       let ackTimer = null;
       try {{
         sock.addEventListener(fightCmd, onAck);
@@ -861,6 +861,8 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
                 out["errors"].append(f"回读门票数量增加：{before_n}->{after_n}")
             elif after_n == before_n:
                 out["errors"].append("回读门票数量未减少")
+            if not out["errors"]:
+                out["verifiedByReadback"] = True
         else:
             out["errors"].append("写后回读未发现新建队伍")
         return out
@@ -912,6 +914,8 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
                 out["errors"].append("战斗结果标记首领已击杀，但回读总积分未增加")
                 return out
             out["verified"] = True
+            if not out["errors"]:
+                out["verifiedByReadback"] = True
             out["scoreBefore"] = before_score
             out["scoreAfter"] = after_score
         else:
@@ -929,6 +933,8 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
                 out["errors"].append("未击杀但回读队伍累计伤害未增加")
                 return out
             out["verified"] = True
+            if not out["errors"]:
+                out["verifiedByReadback"] = True
         out["energyBefore"] = before_energy
         out["energyAfter"] = after_energy
         return out
@@ -1080,6 +1086,7 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
             out["errors"].append("写后回读队伍未处于公开匹配状态")
             return out
         out["verified"] = True
+        out["verifiedByReadback"] = True
         return out
 
     if op == "random-join":
@@ -1110,6 +1117,7 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
             out["errors"].append("随机匹配返回的队伍被判定为队长，状态异常")
             return out
         out["verified"] = True
+        out["verifiedByReadback"] = True
         out["teamId"] = joined_id
         return out
 
@@ -1176,6 +1184,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.wait_ms < 1:
+        print("错误：--wait-ms 必须为正整数", file=sys.stderr)
+        return 2
     wu = load_write_utils()
     if args.apply and args.op == "info":
         print("提示：--op info 是只读查询，--apply 已忽略。", file=sys.stderr)

@@ -74,6 +74,9 @@ def test_action_js_and_ai_filter():
     assert '"role": "0-1"' in js and "sendXtMessage" in js
     st = mod.build_state_js(5000)
     assert "1019_0" in st and "MoneyService" in st and "5955" in st
+    assert mod.build_state_js(0) == mod.build_state_js(1)
+    assert mod.build_action_js("1019_1_0", {"ai": 5955, "role": "0-1"}, 0) == mod.build_action_js("1019_1_0", {"ai": 5955, "role": "0-1"}, 1)
+    assert mod.main(["--wait-ms", "0"]) == 2
 
 
 def test_outcome_verification():
@@ -82,6 +85,7 @@ def test_outcome_verification():
     after_win = mod.parse_info_response({"p2": 2, "ft": 2}, gold=50000)
     out = mod.evaluate_outcome("fight", 2, before, after_win, {"br": {"win": 0}})
     assert out["won"] is True and out["verified"] is True and out["errors"] == []
+    assert out["verifiedByReadback"] is True
     out_loss = mod.evaluate_outcome("fight", 2, before,
                                     mod.parse_info_response({"p2": 1, "ft": 2}, gold=50000),
                                     {"br": {"win": 1}})
@@ -90,7 +94,7 @@ def test_outcome_verification():
     assert out_bad["won"] is True and out_bad["verified"] is False and out_bad["errors"]
     out_r = mod.evaluate_outcome("restart", 1, before,
                                  mod.parse_info_response({"p2": 0, "ft": 1}, gold=47000), {})
-    assert out_r["verified"] is True
+    assert out_r["verified"] is True and out_r["verifiedByReadback"] is True
     out_r_bad = mod.evaluate_outcome("restart", 1, before, before, {})
     assert out_r_bad["verified"] is False
 

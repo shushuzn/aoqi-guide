@@ -187,6 +187,11 @@ def test_action_js_and_protocol_constants():
     assert "const teamId = 777" in fj and "use: true" in fj
     rj = mod.build_random_join_js(-1, 5000)
     assert "1008_20261231_ltxl_1_6" in rj and "1008_20261231_ltxl_1_9" in rj and "s: -1" in rj
+    assert mod.build_state_js(0) == mod.build_state_js(1)
+    assert mod.build_action_js(mod.CMD_CREATE_TEAM, {"tid": 3305}, 0) == mod.build_action_js(mod.CMD_CREATE_TEAM, {"tid": 3305}, 1)
+    assert mod.build_fight_js(777, True, 0) == mod.build_fight_js(777, True, 1)
+    assert mod.build_assist_js(2, True, 0) == mod.build_assist_js(2, True, 1)
+    assert mod.main(["--wait-ms", "0"]) == 2
     assert mod.BOSS_PLANS[13]["maxHp"] == 500000000 and mod.BOSS_PLANS[13]["costEnergy"] == 12
     assert mod.BOSS_PLANS[1]["leaderScore"] == 5000
     assert mod.SCORE_REWARDS[4]["threshold"] == 20000 and mod.SCORE_REWARDS[4]["amount"] == 2500
@@ -204,6 +209,7 @@ def test_outcome_verification():
     out = mod.evaluate_outcome("fight", plan_fight, before, after_hit,
                                {"ack": {"r": 1}, "result": {"id": 777, "br": {"x": 1}, "isw": False}})
     assert out["verified"] is True and out["isKill"] is False and out["errors"] == []
+    assert out["verifiedByReadback"] is True
 
     # 击杀：队伍消失、总积分增加
     after_kill = mod.parse_info_response(make_info(total=1500, teams=[], energy=388))
@@ -212,6 +218,7 @@ def test_outcome_verification():
                                         "id": 777, "br": {"x": 1}, "isw": True,
                                         "score": {"ts": 1500}, "energy": {"e": 388}}})
     assert out_kill["verified"] is True and out_kill["isKill"] is True
+    assert out_kill["verifiedByReadback"] is True
     assert out_kill["scoreBefore"] == 0 and out_kill["scoreAfter"] == 1500
 
     out_bad = mod.evaluate_outcome("fight", plan_fight, before, before,
@@ -232,6 +239,7 @@ def test_outcome_verification():
     out_c = mod.evaluate_outcome("create-team", plan_create, empty, after_create,
                                  {"ack": {"r": 1, "team": make_team(888, 13, 0)}})
     assert out_c["verified"] is True and out_c["teamId"] == "888"
+    assert out_c["verifiedByReadback"] is True
     out_c_missing = mod.evaluate_outcome("create-team", plan_create, empty, empty,
                                          {"ack": {"r": 1, "team": make_team(888, 13, 0)}})
     assert out_c_missing["verified"] is False
@@ -252,7 +260,7 @@ def test_outcome_verification():
     after_public = mod.parse_info_response(make_state(
         info=make_info(teams=[dict(make_team(777, 13, 0), isp=True)])))
     out_pub = mod.evaluate_outcome("public-team", plan_public, before_public, after_public, {"r": 1})
-    assert out_pub["verified"] is True
+    assert out_pub["verified"] is True and out_pub["verifiedByReadback"] is True
     out_pub_bad = mod.evaluate_outcome("public-team", plan_public, before_public, before_public, {"r": 1})
     assert out_pub_bad["verified"] is False
 
@@ -265,7 +273,8 @@ def test_outcome_verification():
         info=make_info(teams=[joined_team]), user_id=1001))
     out_join = mod.evaluate_outcome("random-join", plan_join, empty_join, after_join,
                                     {"ack": {"r": 1}, "result": {"team": joined_team}})
-    assert out_join["verified"] is True and out_join["teamId"] == "999"
+    assert out_join["verified"] is True and out_join["verifiedByReadback"] is True
+    assert out_join["teamId"] == "999"
     out_join_missing = mod.evaluate_outcome("random-join", plan_join, empty_join, empty_join,
                                             {"ack": {"r": 1}, "result": {"team": joined_team}})
     assert out_join_missing["verified"] is False

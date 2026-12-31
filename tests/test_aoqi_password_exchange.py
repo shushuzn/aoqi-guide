@@ -149,6 +149,9 @@ def test_build_js_contains_official_protocol_and_no_retry():
     assert "sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, payload)" in ex
     assert ex.count("sendXtMessage(") == 1  # 单次发送，不自动重试
     assert "天律不言，诸神禁忌" in ex
+    assert mod.build_materials_js(expect, 0) == mod.build_materials_js(expect, 1)
+    assert mod.build_exchange_js("天律不言，诸神禁忌", expect, 0) == mod.build_exchange_js("天律不言，诸神禁忌", expect, 1)
+    assert mod.main(["--code", "天律不言，诸神禁忌", "--wait-ms", "0"]) == 2
 
 
 def test_verify_exchange_result():

@@ -102,7 +102,7 @@ def build_state_js(team_id: int | None = None, timeout_ms: int = 10000,
     return f"""(() => {{
   const teamId = {tid};
   const fallbackRaceIds = {fallback};
-  const timeoutMs = {int(timeout_ms)};
+  const timeoutMs = {max(1, int(timeout_ms))};
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const A = window.AQLib;
   if (!A) return Promise.resolve({{ ok: false, stage: 'bootstrap', error: 'AQLib 未就绪' }});
@@ -257,7 +257,7 @@ def build_state_js(team_id: int | None = None, timeout_ms: int = 10000,
 def build_command_js(cmd: str, payload: dict[str, Any], timeout_ms: int = 10000) -> str:
     payload_json = json.dumps(payload, ensure_ascii=False)
     return f"""(() => {{
-  const timeoutMs = {int(timeout_ms)};
+  const timeoutMs = {max(1, int(timeout_ms))};
   const A = window.AQLib;
   const sock = A && A.SocketClient && A.SocketClient.instance;
   if (!sock) return Promise.resolve({{ ok: false, error: 'SocketClient 未就绪' }});
@@ -602,6 +602,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.wait_ms < 1:
+        print("错误：--wait-ms 必须为正整数", file=sys.stderr)
+        return 2
     try:
         out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)
     except ValueError as exc:

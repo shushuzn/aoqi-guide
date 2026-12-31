@@ -382,7 +382,7 @@ def build_state_js(wait_ms: int = 15000) -> str:
     resolve(v);
   }};
   const on = (e) => finish((e && e.params) ? e.params : e);
-  const timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
     const ci = (A.ActUtil && A.ActUtil.getNewChangeSetId)
       ? A.ActUtil.getNewChangeSetId() : String(Date.now());
@@ -412,7 +412,7 @@ def build_action_js(cmd: str, payload: dict[str, Any], wait_ms: int = 15000) -> 
     resolve(v);
   }};
   const on = (e) => finish((e && e.params) ? e.params : e);
-  const timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
     const ci = (A.ActUtil && A.ActUtil.getNewChangeSetId)
       ? A.ActUtil.getNewChangeSetId() : String(Date.now());
@@ -487,6 +487,7 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
             return out
         if out["passed"] and not b_sub.get("passed"):
             out["verified"] = True
+            out["verifiedByReadback"] = True
         elif not out["passed"] and not b_sub.get("passed"):
             out["verified"] = True
         else:
@@ -529,6 +530,8 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
         if rd is not None and after_damage[idx] < rd:
             out["errors"].append(f"写后回读伤害 {after_damage[idx]} 小于回包 {rd}")
             return out
+        if after_progress[idx] > bp or after_damage[idx] > bd:
+            out["verifiedByReadback"] = True
         out["verified"] = True
         return out
 
@@ -653,6 +656,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.wait_ms < 1:
+        print("错误：--wait-ms 必须为正整数", file=sys.stderr)
+        return 2
     wu = load_write_utils()
     if args.apply and args.op == "info":
         print("提示：--op info 是只读查询，--apply 已忽略。", file=sys.stderr)

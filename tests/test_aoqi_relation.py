@@ -89,6 +89,9 @@ def test_build_js_contains_commands_and_payloads():
     assert "2_43_3" in ver_js and "246" in ver_js and "247" in ver_js
     claim_js = mod.build_command_js("2_43_4", {"ti": 70, "index": 3}, 3000)
     assert "2_43_4" in claim_js and '"ti": 70' in claim_js
+    assert mod.build_state_js(70, 0, [6575, 6547]) == mod.build_state_js(70, 1, [6575, 6547])
+    assert mod.build_command_js("2_43_2", {"pids": [246]}, 0) == mod.build_command_js("2_43_2", {"pids": [246]}, 1)
+    assert mod.main(["--wait-ms", "0"]) == 2
 
 
 def test_normalize_state_and_summary():

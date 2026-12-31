@@ -1035,6 +1035,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.wait_ms < 1:
+        print("错误：--wait-ms 必须为正整数", file=sys.stderr)
+        return 2
     if not str(args.user_said or "").strip():
         raise SystemExit("--user-said 不能为空")
     args._pending_ps = None

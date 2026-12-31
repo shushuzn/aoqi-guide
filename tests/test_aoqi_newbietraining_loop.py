@@ -640,7 +640,17 @@ def test_loop_generates_cultivation_plan_on_no_solution():
               str([c["base"] for c in calls]))
 
 
+def test_cli_rejects_nonpositive_wait_ms():
+    loop_mod = load_loop_module()
+    rc = loop_mod.main([
+        "--user-said", "继续挑战", "--hero-skill", "1", "--psychics-skill", "1", "--affix", "0",
+        "--wait-ms", "0",
+    ])
+    check("loop 拒绝非正 --wait-ms", rc == 2, str(rc))
+
+
 def main() -> int:
+    test_cli_rejects_nonpositive_wait_ms()
     test_loop_same_lineup_grind()
     test_loop_uses_official_strategy_before_fallback()
     test_loop_stops_when_official_strategy_missing_pet_direct_claimable()

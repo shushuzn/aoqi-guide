@@ -201,6 +201,9 @@ def test_write_response_and_js_contract():
     assert "_summonedId" in state_js and "viewAllPetInWarehouse" in state_js
     assert "2_1_23" in state_js and "getMoneyByMoneytpye" in state_js
     assert "summonInfoError" in state_js
+    assert mod.build_write_js("2_1_19", {"serid": 1001, "sedid": 1002, "ud": False, "p": "-1#-1"}, 0) == mod.build_write_js("2_1_19", {"serid": 1001, "sedid": 1002, "ud": False, "p": "-1#-1"}, 1)
+    assert mod.build_state_js(0) == mod.build_state_js(1)
+    assert mod.main(["--wait-ms", "0"]) == 2
     pair_js = mod.build_pair_js(6001, 7001)
     assert "getSummonDefine" in pair_js and "reverseDefined" in pair_js
     assert "material1PriceGold" in pair_js and "price" in pair_js

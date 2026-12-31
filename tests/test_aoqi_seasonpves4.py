@@ -3,9 +3,11 @@
 """aoqi-seasonpves4.py 离线回归：状态解析、开放日程、操作门禁、协议载荷、回读判定与 CLI。"""
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime as dt
 import importlib.util
+import io
 import json
 import os
 import re
@@ -275,6 +277,7 @@ def test_outcome_challenge():
     out = mod.evaluate_outcome("challenge", plan, before, after_win,
                                {"r": 1, "win": True, "br": {"win": 0}})
     assert out["verified"] is True and out["win"] is True and out["advanced"] is True
+    assert out["verifiedByReadback"] is True and out["resolvedByReadback"] is True
     assert out["floorBefore"] == 19 and out["floorAfter"] == 20
 
     out_loss = mod.evaluate_outcome("challenge", plan, before, before,
@@ -537,6 +540,7 @@ def test_main_challenge_service_failure_retry_and_clear():
     assert rc == 0, data
     assert data["ok"] is True and data["applied"] is True and data["verified"] is True
     assert data["clearedCount"] == 1 and data["attemptCount"] == 2
+    assert data["verifiedByReadback"] is True
     assert data["floorsAfter"] == [20, 0, 0, 0, 0]
     assert data["errors"] == []
     assert fake.state_calls == 3
@@ -564,6 +568,7 @@ def test_main_challenge_stops_after_max_losses():
     assert rc == 1
     assert data["ok"] is False and data["applied"] is True
     assert data["attemptCount"] == 2 and data["clearedCount"] == 0
+    assert data["verifiedByReadback"] is False
     assert data["floorsAfter"] == [19, 0, 0, 0, 0]
     assert any("同阵连续 2 次挑战失败" in x for x in data["errors"])
     assert data["attempts"][0]["resolution"] == "confirmed_no_effect"
@@ -731,6 +736,8 @@ def test_parse_info_strict_fields_league_and_repeat_info():
 
     js = mod.build_state_js(1000)
     assert "LeagueService" in js and "leagueId" in js and "rawNow" in js
+    assert "? leagueId : null;" in js
+    assert "__timeout: true }), 1)" in mod.build_state_js(0)
 
 
 def test_offline_response_wrapper_preserves_outer_metadata():
@@ -764,8 +771,11 @@ def test_parse_help_records_union_strict():
     ]})
     assert page["total"] == 2 and page["helpAvailableCount"] == 1
     assert page["items"][0]["name"] == "甲" and page["items"][1]["ch"] is False
+    assert page["totalExplicit"] is True
     page_hc = mod.parse_help_list_response({"r": 1, "hc": 7, "l": []})
     assert page_hc["helpAvailableCount"] == 7 and page_hc["helpAvailableExplicit"] is True
+    page_no_n = mod.parse_help_list_response({"r": 1, "l": []})
+    assert page_no_n["totalExplicit"] is False and page_no_n["total"] == 0
     for bad in (
         {"r": 1, "l": ["x"]},
         {"r": 1, "l": [{"uid": 1, "ti": 1, "f": 20}]},
@@ -786,7 +796,8 @@ def test_parse_help_records_union_strict():
         {"uid": 21, "ti": 3, "f": 5, "t": 1798719016, "d": "out", "nm": "丙"},
     ]}, page=2)
     assert records["page"] == 2 and records["items"][0]["d"] == "out"
-    assert records["items"][0]["name"] == "丙"
+    assert records["items"][0]["name"] == "丙" and records["totalExplicit"] is True
+    assert mod.parse_assist_records_response({"r": 1, "l": []})["totalExplicit"] is False
     try:
         mod.parse_assist_records_response({"r": 1, "l": [{"uid": 1, "ti": 0, "f": 5, "d": "out", "nm": "x"}]})
     except RuntimeError:
@@ -1172,6 +1183,174 @@ def test_cli_rejects_irrelevant_options():
         (["--op", "info", "--count", "2"], "--count"),
         (["--op", "info", "--page", "1"], "--page"),
         (["--op", "info", "--max-fail-attempts", "5"], "--max-fail-attempts"),
+        (["--op", "info", "--floor", "20"], "--floor"),
+    )
+    for argv, word in cases:
+        r = run_cli(argv)
+        assert r.returncode == 2 and word in r.stderr, (argv, r.returncode, r.stderr)
+
+
+
+def test_challenge_readback_exact_and_repeat_conflict():
+    mod = load_mod()
+    before = mod.parse_info_response(make_state())
+    plan = mod.build_plan("challenge", before)
+    jump = mod.parse_info_response(make_state(info=make_info(floors=[21, 0, 0, 0, 0])))
+    regressed = mod.parse_info_response(make_state(info=make_info(floors=[18, 0, 0, 0, 0])))
+    for resp in ({"r": 1, "win": True, "br": {"win": 0}}, {"r": 1, "win": False}):
+        out = mod.evaluate_outcome("challenge", plan, before, jump, resp)
+        assert out["verified"] is False and out["resolution"] == "conflict"
+        assert any("异常" in x for x in out["errors"])
+    out = mod.evaluate_outcome("challenge", plan, before, regressed,
+                               {"r": 1, "win": False})
+    assert out["resolution"] == "conflict" and any("回退" in x for x in out["errors"])
+    for resp in ({"r": -5, "$": "2-28"}, {"__timeout": True}, {"r": -7}):
+        out = mod.evaluate_outcome("challenge", plan, before, jump, resp)
+        assert out["verified"] is False and out["resolution"] == "conflict"
+        assert any("异常" in x for x in out["errors"])
+        out_reg = mod.evaluate_outcome("challenge", plan, before, regressed, resp)
+        assert out_reg["resolution"] == "conflict"
+
+    rinfo = make_info(floors=[60, 0, 0, 0, 0])
+    rstate = mod.parse_info_response(make_state(info=rinfo))
+    rplan = mod.build_plan("challenge", rstate, tower=0, repeat=True)
+    rchanged = mod.parse_info_response(make_state(info=make_info(floors=[61, 0, 0, 0, 0])))
+    for resp in ({"r": 1, "win": True}, {"r": -5, "$": "2-28"},
+                 {"__timeout": True}, {"r": -7}):
+        out = mod.evaluate_outcome("challenge", rplan, rstate, rchanged, resp)
+        assert out["verified"] is False and out["resolution"] == "conflict", (resp, out)
+        assert any("重复挑战" in x for x in out["errors"])
+
+
+def test_main_challenge_loss_retry_sets_verified_by_readback():
+    mod = load_mod()
+    fake = FakeClient(mod, make_state(), [
+        {"resp": {"r": 1, "br": {"win": 1}}},
+        {"resp": {"r": 1, "br": {"win": 0}}},
+    ])
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, fake, [
+            "--op", "challenge", "--apply", "--user-said", "完成这个活动",
+            "--out", out, "--wait-ms", "100",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+    assert rc == 0 and data["ok"] is True and data["verified"] is True
+    assert data["verifiedByReadback"] is True
+    assert data["attemptCount"] == 2 and data["clearedCount"] == 1
+    assert data["attempts"][0]["resolution"] == "confirmed_no_effect"
+    assert data["attempts"][1]["resolution"] == "confirmed_effect"
+
+
+def test_help_response_strict_fields_and_floor_option():
+    mod = load_mod()
+    before = mod.parse_info_response(make_state())
+    rq_plan = mod.build_plan("request-help", before)
+    after_rq = mod.parse_info_response(make_state(info=make_info(rl=2)))
+    ok_rq = mod.evaluate_outcome(
+        "request-help", rq_plan, before, after_rq,
+        {"r": 1, "ti": 1, "uid": 123, "f": 20})
+    assert ok_rq["verified"] is True and ok_rq["verifiedByReadback"] is True
+    assert ok_rq["floor"] == 20 and ok_rq["ti"] == 1 and ok_rq["uid"] == 123
+    for resp, word in (
+        ({"r": 1, "ti": 1, "f": 19}, "不一致"),
+        ({"r": 1, "ti": 1, "f": 99}, "非法"),
+        ({"r": 1, "ti": 1.9, "f": 20}, "非法"),
+        ({"r": 1, "ti": 1, "uid": 0, "f": 20}, "非法"),
+    ):
+        out = mod.evaluate_outcome("request-help", rq_plan, before, after_rq, resp)
+        assert out["verified"] is False and out["resolution"] == "conflict", (resp, out)
+        assert any(word in x for x in out["errors"]), (resp, out)
+
+    hm_plan = mod.build_plan("help-member", before, tower=0, uid=123, help_floor=20)
+    assert hm_plan["allowed"] is True and hm_plan["expectedFloor"] == 20
+    assert mod.build_plan("help-member", before, tower=0, uid=123, help_floor=0)["allowed"] is False
+    assert mod.build_plan("help-member", before, tower=0, uid=123, help_floor=81)["allowed"] is False
+    closed_floor = mod.build_plan("help-member", before, tower=0, uid=123, help_floor=61)
+    assert closed_floor["allowed"] is False and "尚未开放" in closed_floor["blockedReasons"][0]
+    after_hm = mod.parse_info_response(make_state(info=make_info(hl=4)))
+    ok_hm = mod.evaluate_outcome(
+        "help-member", hm_plan, before, after_hm,
+        {"r": 1, "uid": 123, "ti": 1, "f": 20})
+    assert ok_hm["verified"] is True and ok_hm["verifiedByReadback"] is True
+    for resp, word in (
+        ({"r": 1, "uid": 123, "ti": 1, "f": 19}, "不一致"),
+        ({"r": 1, "uid": 123, "ti": 1, "f": 99}, "非法"),
+        ({"r": 1, "uid": 123.0, "ti": 1, "f": 20}, "非法"),
+        ({"r": 1, "uid": 123, "ti": 1.0, "f": 20}, "非法"),
+    ):
+        out = mod.evaluate_outcome("help-member", hm_plan, before, after_hm, resp)
+        assert out["verified"] is False and out["resolution"] == "conflict", (resp, out)
+        assert any(word in x for x in out["errors"]), (resp, out)
+    no_floor_plan = mod.build_plan("help-member", before, tower=0, uid=123)
+    no_floor_bad = mod.evaluate_outcome(
+        "help-member", no_floor_plan, before, after_hm,
+        {"r": 1, "uid": 123, "ti": 1, "f": 99})
+    assert no_floor_bad["resolution"] == "conflict"
+
+
+def test_fetch_paged_missing_total_continues_until_empty():
+    mod = load_mod()
+    state = mod.parse_info_response(make_state())
+
+    class Stub:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.calls = 0
+
+        def eval(self, js):
+            resp = self.responses[self.calls]
+            self.calls += 1
+            return resp
+
+    args = types.SimpleNamespace(page=0, all_pages=True, wait_ms=100)
+    stub = Stub([
+        {"r": 1, "l": [{"uid": 1, "ti": 1, "f": 20, "ch": True, "nm": "甲"}]},
+        {"r": 1, "l": [{"uid": 2, "ti": 1, "f": 20, "ch": False, "nm": "乙"}]},
+        {"r": 1, "l": []},
+    ])
+    summary = mod._fetch_paged(stub, state, "help-list", args)
+    assert stub.calls == 3 and summary["pages"] == 3 and summary["count"] == 2
+    assert summary["total"] == 2 and summary["totalKnown"] is False
+    assert summary["truncated"] is False
+
+    stub2 = Stub([
+        {"r": 1, "l": [{"uid": 1, "ti": 1, "f": 20, "ch": True, "nm": "甲"}]},
+        {"r": 1, "n": 3, "l": [
+            {"uid": 2, "ti": 1, "f": 20, "ch": True, "nm": "乙"},
+            {"uid": 3, "ti": 1, "f": 20, "ch": True, "nm": "丙"},
+        ]},
+    ])
+    mixed = mod._fetch_paged(stub2, state, "help-list", args)
+    assert stub2.calls == 2 and mixed["count"] == 3 and mixed["total"] == 3
+    assert mixed["totalKnown"] is True
+
+
+def test_print_info_unknown_league_and_floor_distribution():
+    mod = load_mod()
+    unknown = mod.parse_info_response(make_state(league_id=None))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod._print_info(unknown)
+    assert "联盟状态未知" in buf.getvalue()
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod._print_union_progress(
+            {"count": 2, "members": [{"name": "甲", "floor": 20}],
+             "floorCounts": {"20": 2, "18": 1}},
+            {"towerName": "秩序之塔"},
+        )
+    assert "楼层分布：20层 2人、18层 1人" in buf.getvalue()
+
+
+def test_cli_option_value_ranges():
+    cases = (
+        (["--op", "info", "--wait-ms", "0"], "--wait-ms"),
+        (["--op", "challenge", "--tower", "9"], "--tower"),
+        (["--op", "challenge", "--tower", "-1"], "--tower"),
+        (["--op", "help-member", "--uid", "0"], "--uid"),
+        (["--op", "help-member", "--uid", "1", "--tower", "0", "--floor", "0"], "--floor"),
+        (["--op", "help-member", "--uid", "1", "--tower", "0", "--floor", "81"], "--floor"),
     )
     for argv, word in cases:
         r = run_cli(argv)

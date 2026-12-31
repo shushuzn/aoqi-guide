@@ -348,8 +348,15 @@ def test_owned_pair_count_rejects_corrupt_and_reads_real_pairs():
     print("  ok  loop 拥有缓存契约配对计数与损坏拒绝")
 
 
+def test_cli_rejects_nonpositive_wait_ms():
+    mod = load_mod()
+    assert mod.main(["--wait-ms", "0"]) == 2
+    print("  ok  loop 拒绝非正 --wait-ms")
+
+
 def main():
     test_preview_readonly_runs_info_and_prepare_only()
+    test_cli_rejects_nonpositive_wait_ms()
     test_apply_failure_calibrate_replay_then_win_until_complete()
     test_replay_failure_stops_without_second_fight()
     test_cli_requires_user_said_and_rejects_offline_apply()
