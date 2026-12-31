@@ -56,10 +56,13 @@ FORBIDDEN_REWARDS = (
     {"name": "神觉水晶", "materialKeys": ("4:3092",)},
     {"name": "聚星精华", "materialKeys": ("4:2078",)},
     {"name": "经验元魂", "materialKeys": ("4:1384",)},
+    {"name": "元魂觉醒碎片", "materialKeys": ("4:1389",)},
+    {"name": "金豆", "materialKeys": ("8:33",)},
     {"name": "经验果", "materialKeys": EXPERIENCE_FRUIT_KEYS, "nameSuffixes": ("经验果",)},
     {"name": "潜能果", "materialKeys": ("4:1098",)},
     {"name": "微灵星元", "materialKeys": ("138:90",)},
     {"name": "拓星精华", "materialKeys": ("4:3194",)},
+    {"name": "永恒战勋", "materialKeys": ("4:3237",)},
 )
 FORBIDDEN_NAMES = tuple(rule["name"] for rule in FORBIDDEN_REWARDS)
 FORBIDDEN_MATERIAL_KEYS = frozenset(

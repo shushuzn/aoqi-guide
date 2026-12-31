@@ -20,26 +20,29 @@ def load_policy():
 def test_rule_set_covers_global_ban_list():
     mod = load_policy()
     assert set(mod.FORBIDDEN_NAMES) == {
-        "金币", "皮肤碎片", "神觉水晶", "聚星精华", "经验元魂", "经验果", "潜能果", "微灵星元", "拓星精华",
+        "金币", "金豆", "皮肤碎片", "神觉水晶", "聚星精华", "经验元魂", "元魂觉醒碎片", "经验果", "潜能果", "微灵星元", "拓星精华", "永恒战勋",
     }
     for name in mod.FORBIDDEN_NAMES:
         assert mod.forbidden_reason(f"{name}*10") and f"禁止兑换{name}" in mod.forbidden_reason(f"{name}*10")
-    print("  ok  全局禁换清单覆盖 9 类奖励")
+    print("  ok  全局禁换清单覆盖 12 类奖励")
 
 
 def test_name_and_material_key_matching():
     mod = load_policy()
     cases = [
         ("金币*5000", "Material,8:1:5000,1792", "", "金币"),
+        ("金豆*5000", "BatchMaterial,8:33:5000,1792", "BatchMaterial", "金豆"),
         ("皮肤碎片*1", "BatchMaterial,4:3063:1,1792", "BatchMaterial", "皮肤碎片"),
         ("神觉水晶*40", "BatchMaterial,4:3092:40,45919", "BatchMaterial", "神觉水晶"),
         ("聚星精华*30", "BatchMaterial,4:2078:30,1792", "BatchMaterial", "聚星精华"),
         ("经验元魂*50", "BatchMaterial,4:1384:50,1792", "BatchMaterial", "经验元魂"),
+        ("元魂觉醒碎片*10", "BatchMaterial,4:1389:10,1792", "BatchMaterial", "元魂觉醒碎片"),
         ("20万经验果*1", "BatchMaterial,4:177:1,1792", "BatchMaterial", "经验果"),
         ("100万经验果*1", "BatchMaterial,4:731:1,1792", "BatchMaterial", "经验果"),
         ("潜能果*50", "BatchMaterial,4:1098:50,1792", "BatchMaterial", "潜能果"),
         ("微灵星元*5000", "Material,138:90:5000,45226", "Material", "微灵星元"),
         ("拓星精华*20", "BatchMaterial,4:3194:20,1792", "BatchMaterial", "拓星精华"),
+        ("永恒战勋*40", "BatchMaterial,4:3237:40,1792", "BatchMaterial", "永恒战勋"),
         # 名称不同但材料 key 命中时仍应拦截
         ("测试金币礼包", "BatchMaterial,8:1:10,1792", "BatchMaterial", "金币"),
     ]
@@ -52,7 +55,6 @@ def test_name_and_material_key_matching():
 def test_similar_names_and_non_forbidden_keys_not_blocked():
     mod = load_policy()
     non_banned = [
-        ("金豆*5000", "BatchMaterial,8:33:5000,1792", "BatchMaterial"),
         ("神觉源灵*500", "BatchMaterial,4:3091:500:1792", "BatchMaterial"),
         ("聚星结晶*30", "BatchMaterial,4:2077:30,1792", "BatchMaterial"),
         ("聚星石*40", "Material,4:2076:40,45226", "Material"),
@@ -61,7 +63,7 @@ def test_similar_names_and_non_forbidden_keys_not_blocked():
     ]
     for name, simple_params, kind in non_banned:
         assert mod.forbidden_reason(name, kind=kind, simple_params=simple_params) is None, name
-    print("  ok  近似名称（金豆/神觉源灵/聚星结晶/聚星石/经验）不误伤")
+    print("  ok  近似名称（神觉源灵/聚星结晶/聚星石/经验）不误伤")
 
 
 def test_choice_material_option_policy_and_strengthen_fallback():
@@ -119,8 +121,8 @@ def test_annotate_item_sets_and_clears_reason():
     assert mod.annotate_item(ok_item) is None and "forbiddenReason" not in ok_item
     fruit = {"name": "100万经验果*1", "kind": "BatchMaterial", "simpleParams": "BatchMaterial,4:731:1,1792"}
     assert mod.annotate_item(fruit) and "禁止兑换经验果" in fruit["forbiddenReason"]
-    stale = {"name": "金豆*5000", "kind": "BatchMaterial",
-             "simpleParams": "BatchMaterial,8:33:5000,1792", "forbiddenReason": "旧规则"}
+    stale = {"name": "聚星石*40", "kind": "BatchMaterial",
+             "simpleParams": "BatchMaterial,4:2076:40,1792", "forbiddenReason": "旧规则"}
     assert mod.annotate_item(stale) is None and "forbiddenReason" not in stale
     print("  ok  annotate_item 写入与清除 forbiddenReason")
 

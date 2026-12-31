@@ -53,7 +53,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定、页面文本断言与共享 Chromium/SwiftShader 登录预检、登录 Cookie 注入及 WebGL 失败关闭 context |
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
 | `tests/test_aoqi_pet_acquire_utils.py` | 公共宠物获取/进化工具：PetOpen/PetGain 路线解析、目标已拥有/缺前置/非法配置阻断、`1022_1` 负载不变量、获取执行器与写统计、Node mock 写前实时复核（目标已拥有、前置实例/raceId/背包位置）与按实例差异回读 |
-| `tests/test_aoqi_exchange_policy.py` | 账号级禁换策略公共模块：7 类禁换奖励名称/材料 key 匹配、近似名称不误伤、Choice 禁换材料整项阻断、强化类商品兜底材料选项豁免与 `forbiddenReason` 标注/清除 |
+| `tests/test_aoqi_exchange_policy.py` | 账号级禁换策略公共模块：全局禁换奖励名称/材料 key 匹配、近似名称不误伤、Choice 禁换材料整项阻断、强化类商品兜底材料选项豁免与 `forbiddenReason` 标注/清除 |
 | `tests/test_aoqi_monthly_welfare.py` | 月福利中心商店预览、兑换门禁、账号级禁换标记/阻断与回读 |
 | `tests/test_aoqi_league_shop.py` | 联盟商店（serverId=6）配置/限购周期、源兽升阶与元魂觉醒计划、个人贡献币与联盟解锁阻断、账号级禁换标记/阻断、任选状态、写入 JS 与门禁 |
 | `tests/test_aoqi_qualifying_shop.py` | 排位赛兑换商店（统一商店 serverId=3）官方配置解析、快照归一化与限购/货币提示、Choice 已拥有选项不误阻断与目标占用阻断、PetOpen 继承路线、养成组合 11/91/31/41/92/34/84 与满1条星迹多条链规划、解锁/限购/余额/候选阻断及写入 JS 适配断言 |
