@@ -350,7 +350,7 @@ def validate_task(task: dict[str, Any]) -> list[str]:
         bad = [item for item in entry if _contains_any(item, BANNED_SHORTCUTS) or _is_generic_surface(item)]
         if bad:
             raise GuardError(
-                "账号养成只做用户点名的项目，禁止进入年费福利或其它活动入口：" + "、".join(bad)
+                "账号养成无需逐项点名，但禁止进入年费福利或其它活动入口：" + "、".join(bad)
             )
         return list(entry)
 

@@ -192,6 +192,13 @@ class HygieneTests(unittest.TestCase):
             self.assertTrue(any(x.startswith("长行：long.md:1") for x in warnings2), warnings2)
             self.assertTrue(any(x.startswith("超长表格单元格：long.md:2") for x in warnings2), warnings2)
 
+    def test_skill_cultivation_override_clause(self):
+        spec = importlib.util.spec_from_file_location("check_data_c", os.path.join(ROOT, "scripts", "check_data.py"))
+        cd = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cd)
+        self.assertIn("养成无需逐项点名", cd.SKILL_CONTRACT_CLAUSES)
+        self.assertIn("按通关或培养需要自主执行", cd.SKILL_CONTRACT_CLAUSES)
+
     def test_text_boilerplate_check(self):
         spec = importlib.util.spec_from_file_location("check_data_t", os.path.join(ROOT, "scripts", "check_data.py"))
         cd = importlib.util.module_from_spec(spec)

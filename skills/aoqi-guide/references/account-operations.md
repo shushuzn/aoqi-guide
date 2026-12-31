@@ -84,7 +84,7 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
 ```
 
 - `evolve` / `challenge`：`entry` 必须是 `["精灵图鉴", "获得方式", "挑战"]`，不找其它活动入口；截图/提示写“请前往活动页领取”而用户未点名具体页面时，先停下询问入口。
-- `nurture`：只做用户点名的养成项；`entry` 不得含年费福利或其它活动。
+- `nurture`：养成无需用户逐项点名，可按通关或培养需要执行升级、星神、天赋等必要养成；`entry` 不得含年费福利或其它活动。
 - `claim`：`entry` 必须是用户明确点名的具体页面并写入 `user_named_pages`；截图只写“活动页”这种泛称时先停下问具体入口，不得自行找。
 - 笼统「领取奖励 / 检查可领取清单」先做全量只读汇总：`aoqi-activity.py` 默认全活动（含 `reback-memory` 回归豪礼 TAB1 回忆奖励 `1039_5_0/1`、回归签到/收集/每日任务/抽皮肤等）、`aoqi-arena.py --op claim-once`、`aoqi-vipgift.py`、`aoqi-daily.py` 等；列出全部可领固定奖励及已领状态后再执行，禁止只凭最近上下文领一个活动。回归回忆奖励 `reback-memory` 按 `pb` 逐项领取 `1039_5_1 {index, ci}` 并重读 `pb` 确认。
 - 只读检查汇报只列未领取、仍可兑换、仍可操作、未完成项及差额；已领取、已换完、已售罄、已完成项目不逐条罗列，只报汇总数量。`aoqi-activity.py` 的 `yp-preview` 汇总只输出 `exchangeableGoods`（及 `soldOutGoodCount` 等计数），不输出全量 `goods`；`reback-task` 的已拥有目标精灵标记 `targetOwned=true` 且不进入 `needsAction` 或兑换规划推荐；无待办时只说明无。
@@ -114,7 +114,7 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
 - 活跃福利 TAB1 签到送福利自选走 `scripts/aoqi-urc.py --op select`：`1019_0 {ai:5606}` 只读读取 `ld`/`bN.oo`，第 2/7 天 SSS 精灵任选按官方 16 项池匹配 `ch` 与 raceId，已拥有目标阻断；确认方案后用 `--select-day 7 --select-race <raceId> --select-option <ch> --select-choice <选项名> --select-task <契约> --apply --user-said <原话>`，写前实时刷新背包+仓库，`1019_1 {ai:5606,bi,ch,ci}` 写后回读 `b<bi>.oo=true` 并串接 `1022_1`，写后校验实时背包/仓库出现目标 raceId；`PetGain` 不发 `1022_1`；结果只写仓库外。
 - 每次进入新页面或点击新入口前都要跑 `step`；返回非 `0` 立即停止操作并汇报，不得继续点击或关闭无关页面试错。走错页面立即停止汇报，不得乱点翻页掩盖。
 - 出现“用户名在其他地方登录 / 连接被断开 / 一股神秘力量将你带出”等掉线提示时，立即停止操作，不自动重登抢号。
-- 账号养成只做用户点名的项目，不碰年费福利或其它活动；优先走游戏接口完成，写接口必须用户明确指令，完成后汇报战力与消耗。
+- 账号养成无需用户逐项点名，可按通关或培养需要自主执行升级、星神、天赋等必要养成；不碰年费福利或其它活动；优先走游戏接口完成，写后回读并汇报战力与消耗。
 
 ## 源兽神觉状态与帕累托选择
 
