@@ -390,42 +390,33 @@ def build_state_js(wait_ms: int = 20000) -> str:
       ? Number(A.DateUtil.getServerTimeInMS()) : Date.now();
   }} catch (e) {{ out.serverNow = Date.now(); }}
   try {{ out.userId = Number(A.UserInfo && A.UserInfo.userId) || null; }} catch (e) {{}}
-  for (let attempt = 0; attempt < 30; attempt++) {{
-    try {{
-      const fsvc = SC && SC.getService('FormationService');
-      const dict = SC && SC.getService('PetDictionaryDataService');
-      const form = fsvc && fsvc.getCurrentFormation();
-      const arr = form && form.getFormationPetArray(true);
-      if (Array.isArray(arr) && arr.length > 0) {{
-        const pets = arr.map((p) => {{
-          const raceId = Number(p && (p.raceId || p.id)) || 0;
-          let name = p && p.name || '';
-          let isLingChu = null;
-          try {{
-            const item = dict && dict.getDataItemByRaceId(raceId);
-            if (item) {{
-              name = name || item.name || '';
-              if (typeof item.isLingChu === 'function') isLingChu = Boolean(item.isLingChu());
-            }}
-          }} catch (e) {{}}
-          return {{
-            id: Number(p && p.id) || 0,
-            raceId,
-            name,
-            isLingChu,
-            level: Number(p && p.level) || 0
-          }};
-        }});
-        if (pets.some((p) => p.isLingChu !== null)) {{
-          out.formation = pets.map((p) => Object.assign({{}}, p, {{
-            isLingChu: p.isLingChu === null ? false : p.isLingChu
-          }}));
-          break;
-        }}
-      }}
-    }} catch (e) {{}}
-    await new Promise((r) => setTimeout(r, 300));
-  }}
+  try {{
+    const fsvc = SC && SC.getService('FormationService');
+    const dict = SC && SC.getService('PetDictionaryDataService');
+    const form = fsvc && fsvc.getCurrentFormation();
+    const arr = form && form.getFormationPetArray(true);
+    if (Array.isArray(arr) && arr.length > 0) {{
+      out.formation = arr.map((p) => {{
+        const raceId = Number(p && (p.raceId || p.id)) || 0;
+        let name = p && p.name || '';
+        let isLingChu = false;
+        try {{
+          const item = dict && dict.getDataItemByRaceId(raceId);
+          if (item) {{
+            name = name || item.name || '';
+            if (typeof item.isLingChu === 'function') isLingChu = Boolean(item.isLingChu());
+          }}
+        }} catch (e) {{}}
+        return {{
+          id: Number(p && p.id) || 0,
+          raceId,
+          name,
+          isLingChu,
+          level: Number(p && p.level) || 0
+        }};
+      }});
+    }}
+  }} catch (e) {{}}
   return out;
 }})"""
 
@@ -736,7 +727,7 @@ def main(argv: list[str] | None = None) -> int:
             client = api.AQLibClient(
                 cdp=args.cdp or None, headless=bool(args.headless),
                 chromium=args.chromium or os.environ.get("AOQI_CHROMIUM"),
-                startup_timeout=60, settle_sec=0,
+                startup_timeout=60, settle_sec=11,
             )
             t0 = time.time()
             client.connect()
