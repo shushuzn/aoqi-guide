@@ -1138,7 +1138,7 @@ def load_owned_pets(path: str) -> list[dict[str, Any]]:
 
 
 def validate_formation_contracts(ps: str, owned_pets: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """校验阵型中的契约兽：必须与召唤师同时上阵，召唤师在2号位、契约兽在3号位。"""
+    """校验阵型中的契约兽：必须与对应召唤师同时上阵，站位按九宫格自由安排。"""
     try:
         parts = [int(x) for x in str(ps or "").split("#")]
     except (TypeError, ValueError) as exc:
@@ -1153,6 +1153,7 @@ def validate_formation_contracts(ps: str, owned_pets: list[dict[str, Any]] | Non
             continue
         if pid > 0:
             by_id[pid] = pet
+    on_field = {pid for pid in parts if pid > 0}
     contracts: list[tuple[int, int, int, str]] = []
     for slot, pid in enumerate(parts, start=1):
         if pid <= 0:
@@ -1169,20 +1170,19 @@ def validate_formation_contracts(ps: str, owned_pets: list[dict[str, Any]] | Non
     if not contracts:
         return []
     errors: list[str] = []
-    slot2 = parts[1]
     for slot, pid, owner, contract_name in contracts:
         owner_pet = by_id.get(owner)
         owner_name = str(owner_pet.get("name") or "") if owner_pet else ""
         owner_label = f"实例 {owner}" + (f"（{owner_name}）" if owner_name else "")
-        if slot != 3:
-            errors.append(f"契约兽实例 {pid}（{contract_name}）固定在3号位，当前在{slot}号位")
-        if slot2 != owner:
-            errors.append(f"契约兽实例 {pid} 的召唤师{owner_label}必须在2号位，当前2号位是 {slot2 or '空'}")
+        if owner not in on_field:
+            errors.append(
+                f"契约兽实例 {pid}（{contract_name}）的召唤师{owner_label}必须同时上阵，当前阵型缺少召唤师"
+            )
     if errors:
         raise ConfigError("阵型契约兽校验失败：" + "；".join(errors))
     return [
-        {"slot": 3, "contractId": pid, "summonerId": owner}
-        for _slot, pid, owner, _name in contracts
+        {"slot": slot, "contractId": pid, "summonerId": owner}
+        for slot, pid, owner, _name in contracts
     ]
 
 

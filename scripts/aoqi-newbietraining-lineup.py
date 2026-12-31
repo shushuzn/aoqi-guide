@@ -8,8 +8,8 @@
 - 九宫格槽位：1..9，和游戏内百变阵一致；逐梦之途实战可用槽位为
   1/2/3/5/6/8/9（4/7 留 0）。
 - 召唤搭档：可选 `--summon-pair 召唤师实例id:召唤兽实例id`（例如 42:43），
-  两者都在背包时保留 6 个普通位 + 1 个召唤位；召唤师固定 2 号位、召唤兽固定 3 号位。
-  快照中带 `summonerId` 的契约兽未配对时自动排除，禁止单独进入普通位。
+  两者都在背包时保留 6 个普通位 + 1 个召唤位，按分数与其他精灵一起填入九宫格，
+  不强制固定站位；快照中带 `summonerId` 的契约兽未配对时自动排除，禁止单独进入普通位。
 - 多档权重：均衡 / 纯战力 / 克制优先，以及针对敌方主属性的克制补充位与替补变体，
   输出按启发式分数排序的候选列表；这只是候选排序，不保证实战必胜，也不替代本地模拟确认。
 
@@ -70,8 +70,8 @@ PROFILES: tuple[dict[str, Any], ...] = (
     {"name": "power", "atk_weight": 0.0, "def_weight": 0.0, "era_bonus": 0.01},
     {"name": "counter", "atk_weight": 0.50, "def_weight": 0.15, "era_bonus": 0.01},
 )
-PAIR_SLOT_ORDER = (5, 6, 8, 9, 1)
 NORMAL_SLOT_ORDER = (5, 6, 8, 9, 1, 2)
+PAIR_SLOT_ORDER = (*NORMAL_SLOT_ORDER, 3)
 REGULAR_SLOTS = 6
 
 
@@ -323,20 +323,16 @@ def _build_candidate(
 ) -> dict[str, Any] | None:
     regular = sorted((dict(x) for x in selected), key=_sort_key, reverse=True)
     if summoner is not None and summon is not None:
-        regular = [x for x in regular if int(x["id"]) != int(summoner["id"])]
-        regular.insert(0, dict(summoner))
-        # 召唤师固定放到 2 号位，召唤兽固定放到 3 号位；其余普通位按分数填入。
-        others = sorted(regular[1:], key=_sort_key, reverse=True)
+        units = sorted(
+            [dict(x) for x in regular if int(x["id"]) not in {int(summoner["id"]), int(summon["id"])}]
+            + [dict(summoner), dict(summon)],
+            key=_sort_key,
+            reverse=True,
+        )
         slots = [0] * 9
-        slots[1] = int(summoner["id"])
-        slots[2] = int(summon["id"])
-        order = [s for s in PAIR_SLOT_ORDER if s != 2][: len(others)]
-        # 如果剩余普通位不足 5 个（异常输入），按剩余槽位补齐，避免丢弃已选精灵。
-        if len(others) > len(order):
-            order = [s for s in (1, 5, 6, 8, 9) if s not in (2, 3)][: len(others)]
-        for slot, unit in zip(order, others):
+        for slot, unit in zip(PAIR_SLOT_ORDER, units):
             slots[slot - 1] = int(unit["id"])
-        all_units = [summoner, summon, *others]
+        all_units = units
     else:
         if len(regular) > REGULAR_SLOTS:
             regular = regular[:REGULAR_SLOTS]

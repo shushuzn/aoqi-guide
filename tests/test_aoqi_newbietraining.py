@@ -382,12 +382,12 @@ def test_lineup_planner():
         assert len(parts) == 9 and sum(1 for x in parts if int(x) > 0) == 6
         assert int(parts[1]) != 43 and int(parts[2]) != 43, "无召唤搭档时不应带召唤兽"
         assert "43" not in parts
-    # 有召唤搭档：7 人阵，召唤师 2 号位、召唤兽 3 号位
+    # 有召唤搭档：7 人阵同时包含召唤师与召唤兽，站位按分数排序而非固定 2/3 号位
     pair_cands = lp.rank_lineup_candidates(owned, enemy, summon_pair=(42, 43), limit=4)
     assert pair_cands
     for c in pair_cands:
         parts = c["ps"].split("#")
-        assert len(parts) == 9 and int(parts[1]) == 42 and int(parts[2]) == 43
+        assert len(parts) == 9 and "42" in parts and "43" in parts
         assert sum(1 for x in parts if int(x) > 0) == 7
     # 敌方主属性 神草 → 克制锁候选应包含神火攻击手（id=2）
     lock = [c for c in cands if c["profile"] == "counter-lock-神火"]
@@ -507,12 +507,12 @@ def test_lineup_auto_excludes_contract_beast():
         assert "契约兽" in str(exc) and "--summon-pair" in str(exc), str(exc)
     else:
         raise AssertionError("契约兽不得单独强制上阵")
-    # 显式配对符合快照关系时，保留 7 人阵：召唤师 2 号位、契约兽 3 号位。
+    # 显式配对符合快照关系时，保留 7 人阵并同时上阵，站位按分数排序而非固定 2/3 号位。
     paired = lp.rank_lineup_candidates(owned, [], summon_pair=(224, 205), limit=2)
     assert paired
     for c in paired:
         parts = c["ps"].split("#")
-        assert len(parts) == 9 and int(parts[1]) == 224 and int(parts[2]) == 205
+        assert len(parts) == 9 and "224" in parts and "205" in parts
         assert sum(1 for x in parts if int(x) > 0) == 7
     try:
         lp.rank_lineup_candidates(owned, [], summon_pair=(300, 205), limit=2)
@@ -534,20 +534,25 @@ def test_set_formation_contract_validation():
     ]
     valid = mod.validate_formation_contracts("154#224#205#0#0#0#0#0#0", pets)
     assert valid == [{"slot": 3, "contractId": 205, "summonerId": 224}]
+    assert mod.validate_formation_contracts("0#154#224#205#0#0#0#0#0", pets) == [
+        {"slot": 4, "contractId": 205, "summonerId": 224}
+    ]
+    assert mod.validate_formation_contracts("205#0#0#224#0#0#0#0#0", pets) == [
+        {"slot": 1, "contractId": 205, "summonerId": 224}
+    ]
     assert mod.validate_formation_contracts("154#0#0#265#210#23#66#0#0", pets) == []
     bad_cases = [
         "154#0#0#265#210#23#66#205#0",
-        "154#205#224#0#0#0#0#0#0",
-        "154#224#0#0#0#0#0#205#0",
+        "154#205#0#0#0#0#0#0#0",
     ]
     for ps in bad_cases:
         try:
             mod.validate_formation_contracts(ps, pets)
         except mod.ConfigError as exc:
             msg = str(exc)
-            assert "契约兽实例 205" in msg and ("2号位" in msg or "3号位" in msg), msg
+            assert "契约兽实例 205" in msg and "必须同时上阵" in msg, msg
         else:
-            raise AssertionError(f"非法契约兽阵型应被拒绝：{ps}")
+            raise AssertionError(f"未带召唤师的契约兽阵型应被拒绝：{ps}")
     with tempfile.TemporaryDirectory() as td:
         owned_path = os.path.join(td, "aoqi-owned.json")
         out = os.path.join(td, "preview.json")
@@ -566,7 +571,7 @@ def test_set_formation_contract_validation():
             assert "契约兽校验失败" in str(exc) and "224" in str(exc), str(exc)
         else:
             raise AssertionError("auto-challenge 应在连接游戏前拦截含契约兽的阵容候选")
-    print("  ok  set-formation 与 auto-challenge 写前拦截契约兽单独上阵与槽位错误")
+    print("  ok  set-formation 与 auto-challenge 写前拦截契约兽单独上阵")
 
 
 def test_run_auto_challenge_quick_pass_progress_error_falls_back():
