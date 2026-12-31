@@ -198,8 +198,8 @@ class HygieneTests(unittest.TestCase):
         spec.loader.exec_module(cd)
         self.assertIn("养成无需逐项点名", cd.SKILL_CONTRACT_CLAUSES)
         self.assertIn("按通关或培养需要自主执行", cd.SKILL_CONTRACT_CLAUSES)
-        self.assertIn("关键进展必须即时发出可见消息并继续推进", cd.SKILL_CONTRACT_CLAUSES)
-        self.assertIn("不得只在工具调用、日志或内部推理里继续执行而零输出", cd.SKILL_CONTRACT_CLAUSES)
+        self.assertIn("关键节点才输出可见进展并继续推进", cd.SKILL_CONTRACT_CLAUSES)
+        self.assertIn("不得逐步播报或逐条发进度", cd.SKILL_CONTRACT_CLAUSES)
 
     def test_text_boilerplate_check(self):
         spec = importlib.util.spec_from_file_location("check_data_t", os.path.join(ROOT, "scripts", "check_data.py"))
