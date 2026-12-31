@@ -295,6 +295,10 @@ def test_finalize_write_result_unifies_pending_fields_and_warnings():
     assert confirmed["warnings"] == ["写响应不确定：1 个写请求已通过回读确认成功"]
     clean = mod.finalize_write_result({"writeAttempted": 1, "writeOk": 1})
     assert clean["writeUncertain"] is False and clean["ambiguousPendingWrite"] == 0 and clean["warnings"] == []
+    preserved = mod.finalize_write_result({
+        "verifiedByReadback": True, "writeAttempted": 1, "writeOk": 1,
+    })
+    assert preserved["verifiedByReadback"] is True
     print("  ok  finalize_write_result 统一补齐两态字段/回读确认标记并幂等追加告警")
 
 

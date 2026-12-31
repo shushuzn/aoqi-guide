@@ -33,7 +33,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_eternalbattlefield_shop.py` | 永恒战场兑换商店（serverId=1）配置、pr/ulw 解锁、战勋余额与禁换阻断、神运极品复合组合与满1条星迹逐链展开、JS 负载与门禁 |
 | `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装（写后回读异常保留 `applied` 与 `readbackError`）：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定、失败尝试记录阻断及损坏/条目畸形记录 fail-closed 与离线 CLI 门禁 |
 | `tests/test_aoqi_longtingxunli.py` | 龙庭巡礼活动包装：`1008_20261231_ltxl_0_0/0_6/1_1/1_8` 状态解析、积分奖励档位与 `all` 领取计划、创建/挑战/解散/退出队伍门禁与载荷、全灵初阵型（未知时代不判非灵初）/体力/冷却/门票校验、`1_10` 结果与写后回读判定、写后回读异常保留 `applied`、离线 CLI 门禁 |
-| `tests/test_aoqi_seasonpves4.py` | 神裁探秘活动包装：`1008_20261231_sp0/1/2/3/4/5/9` 状态与求助列表解析、5 塔 80 层开放批次计算、挂机收益/每周快速领取/挑战/发起求助/领取协助奖励门禁与载荷、阵型未知时代区分、胜负/层数/次数回读判定与 `resolution` 分类、`r=-5` 服务失败重试、`main --apply` 假客户端主循环（连续通关、同层失败止损、回读异常保留 `applied`、不确定回包回读、快速领取次数提前用完）、离线 CLI 门禁 |
+| `tests/test_aoqi_seasonpves4.py` | 神裁探秘活动包装：`1008_20261231_sp0/1/2/3/4/5/6/7/9/10` 状态与求助列表/协助记录/联盟进度解析、`bp`/`ba`/`leagueId`/`serverNow` 严格校验、5 塔 80 层开放批次计算、挂机收益/每周快速领取/挑战（含 `--repeat` 重复挑战）/发起求助/协助盟友/领取协助奖励门禁与载荷、阵型未知时代区分、胜负/层数/次数/层数一致回读判定与 `resolution` 分类、明确失败回包对比回读与 `conflict`、`r=-5` 服务失败重试、`main --apply` 假客户端主循环（连续通关、重复挑战、同层失败止损、回读异常保留 `applied` 与清空上一轮 `stateAfter`、不确定回包回读、`verifiedByReadback` 保留、快速领取次数提前用完、多页求助/协助记录与联盟进度、`help-member` 在线写入）、离线 `response` 包装外层字段保留与 CLI 门禁 |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
 | `tests/test_aoqi_challenge_bridge.py` | 挑战→培养只读桥接：状态/面板新鲜度门禁、确认状态区分、战报瓶颈与只读动作、候选/CLI 组装与仓库外输出拒绝 |
@@ -77,7 +77,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_pet_move.py` | 仓库取回背包/放回仓库、满包阻断与写后回读 |
 | `tests/test_aoqi_pet_organize.py` | 按时代整理背包/仓库 |
 | `tests/test_aoqi_preclaim_refresh.py` | 领取前拥有精灵刷新与缓存保留 |
-| `tests/test_aoqi_write_utils.py` | 账号写操作公共工具：原子文本/JSON 写入、Python/JS 写响应分类口径、刷新状态与严格退出码、不确定写两态统计/告警、共享仓库外路径校验 |
+| `tests/test_aoqi_write_utils.py` | 账号写操作公共工具：原子文本/JSON 写入、Python/JS 写响应分类口径、刷新状态与严格退出码、不确定写两态统计/告警、`finalize_write_result` 保留已置位的 `verifiedByReadback`、共享仓库外路径校验 |
 | `tests/test_aoqi_reback_exchange_apply.py` | 回归兑换+进化写包装与门禁；evoType=3 有前置优先继承、无前置直接新获得；执行中途门禁失败保留已完成项 outcomes 并继续回读/缓存落盘 |
 | `tests/test_aoqi_reback_exchange_plan.py` | 回归兑换只读可行组合规划 |
 | `tests/test_aoqi_refresh.py` | 按需刷新缓存域与新鲜度判断、非法上限/未来时间戳/0 分钟强制刷新、`--cache-dir` 与养成档案同步仓库外校验、panels/meta 双写失败回滚 panels.json |

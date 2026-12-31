@@ -36,16 +36,26 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 ### 神裁探秘
 
 `scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战、`sp2` 领取挂机收益、`sp3` 每周快速领取、
-`sp4` 发起求助、`sp5` 盟友求助列表、`sp9` 领取协助奖励；`request-help` 发送 `{ti}`（不生成 `ci`），`help-list` 只读读取 `{pg,id}`，
-`claim-assist` 发送 `{ci}` 并在回读 `ar` 为 `false` 时确认领取。
+`sp4` 发起求助、`sp5` 盟友求助列表、`sp6` 协助盟友、`sp7` 协助记录、`sp9` 领取协助奖励、`sp10` 联盟本塔进度；
+`request-help` 发送 `{ti}`，`help-list` 只读读取 `{pg,id}`，`help-member --uid --tower` 发送 `{uid,ti}`，`assist-records --page/--all-pages`
+只读读取 `{pg}`，`union-progress [--tower]` 只读读取 `{ti}`，以上只读/求助类请求均不生成 `ci`；`claim-assist` 发送 `{ci}` 并在回读 `ar` 为 `false` 时确认领取。
+状态解析严格校验 `sp0` 的 `f/sc/mt/ql/rl/hl/hc/lv`、`serverNow`、可选 `t/tc/ar` 与 `bp`/`ba`/`leagueId`，畸形值直接报错；
+`ba` 为已获协助通关标记（影响最低战力显示），不作为待处理求助阻断；`leagueId=0` 阻断求助与查看求助；
+求助列表缺少 `hc` 时按条目 `ch` 回退，缺 `hc` 的多页汇总按各页 `ch` 累加。
 按官方 `SPVES4Config.BOSS_PLAN` 的 5 塔各 80 层开放批次计算服务器日期已开放层数，读取当前阵型并校验全部为灵初时代；
 图鉴时代查询失败时阵型项保留 `null`，计划区分「时代无法确认」与确认非灵初。
 `challenge` 使用 `use`/`sweep:false`/`ti=towerId+1` 与 `ActUtil.getNewChangeSetId()` 生成的 `ci`，`--count N` 在同一页面会话
 连续推进 N 层，失败时同阵最多尝试 10 次；`sp1` 返回 `r=-5` 且回读层数未推进时判定为一次可继续的战斗服务失败尝试。
-`sp2/sp3/sp1/request-help/claim-assist` 任意已发送写请求都回读 `sp0` 并在结果中写入 `resolution`
-（`confirmed_effect`/`confirmed_no_effect`/`uncertain`/`conflict`）；成功回包后立即记录 `applied`，回读异常写入 `readbackError`
-且不再自动重试。默认只读预览；`--apply --user-said` 才发送写请求，结果只写仓库外。
+当某塔已通关当前最高开放层时默认阻断并提示 `--repeat`；`challenge --repeat --tower` 按官方 `isRepeatChallenge` 重复挑战该层，
+计划记录 `repeatPower`（`ba` 为真或无记录时不显示最低战力），回读层数保持一致才确认生效。
+`quick-gain` 在存在未领取挂机币时默认阻断，`--allow-overwrite-hangup` 显式允许并保留覆盖告警。
+`sp2/sp3/sp1/request-help/help-member/claim-assist` 任意已发送写请求都回读 `sp0` 并在结果中写入 `resolution`
+（`confirmed_effect`/`confirmed_no_effect`/`uncertain`/`conflict`）；明确失败回包同样对比写前/写后状态，回读显示已生效时按回读确认并保留
+`originalWriteError`，出现非预期变化记为 `conflict`；成功回包后立即记录 `applied`，回读异常写入 `readbackError`、
+每轮写前清空上一轮 `stateAfter` 且不再自动重试；离线 `{"response": ...}` 包装合并外层 `serverNow`/`formation`/`userId`/`leagueId`。
+默认只读预览；`--apply --user-said` 才发送写请求，结果只写仓库外。
 龙庭巡礼、永恒战场与全民挑战·温同样在写后回读异常时保留 `applied` 与 `readbackError`，阵型时代未知不再当作非灵初。
+公共 `scripts/aoqi-write-utils.py` 的 `finalize_write_result` 保留调用方已置位的 `verifiedByReadback=true`，再与不确定写回读确认结果合并。
 
 ### 活跃福利
 

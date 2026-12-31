@@ -48,11 +48,13 @@ def make_formation(lingchu=True):
     ]
 
 
-def make_state(*, info=None, formation=None, server_now=1798719016827, user_id=335036651):
+def make_state(*, info=None, formation=None, server_now=1798719016827, user_id=335036651,
+               league_id=8001):
     return {
         "info": info if info is not None else make_info(),
         "serverNow": server_now,
         "userId": user_id,
+        "leagueId": league_id,
         "formation": make_formation() if formation is None else formation,
     }
 
@@ -118,10 +120,13 @@ def test_plans_and_gates():
     blocked_claim = mod.build_plan("claim-hangup", no_coins)
     assert blocked_claim["allowed"] is False and "没有可领取" in blocked_claim["blockedReasons"][0]
 
-    quick = mod.build_plan("quick-gain", state)
+    quick_blocked = mod.build_plan("quick-gain", state)
+    assert quick_blocked["allowed"] is False and "覆盖" in quick_blocked["blockedReasons"][0]
+    assert quick_blocked["warnings"] and "覆盖" in quick_blocked["warnings"][0]
+    quick = mod.build_plan("quick-gain", state, allow_overwrite_hangup=True)
     assert quick["allowed"] is True and quick["request"]["cmd"] == "1008_20261231_sp3"
     assert quick["request"]["generatesCi"] is True
-    assert quick["warnings"] and "先执行 claim-hangup" in quick["warnings"][0]
+    assert quick["warnings"] and "覆盖" in quick["warnings"][0]
     no_quick = mod.parse_info_response(make_state(info=make_info(quick=0)))
     blocked_quick = mod.build_plan("quick-gain", no_quick)
     assert blocked_quick["allowed"] is False and "次数不足" in blocked_quick["blockedReasons"][0]
@@ -428,6 +433,7 @@ class FakeClient:
         self.formation = copy.deepcopy(state.get("formation"))
         self.server_now = state.get("serverNow", 0)
         self.user_id = state.get("userId")
+        self.league_id = state.get("leagueId")
         self.actions = list(actions)
         self.fail_state_calls = set(fail_state_calls)
         self.on_action = on_action
@@ -466,6 +472,8 @@ class FakeClient:
             self.info["mt"] = 0
         elif cmd == self.mod.CMD_REQUEST_HELP:
             self.info["rl"] = max(0, int(self.info["rl"]) - 1)
+        elif cmd == self.mod.CMD_HELP_MEMBER:
+            self.info["hl"] = max(0, int(self.info["hl"]) - 1)
         elif cmd == self.mod.CMD_GAIN_ASSIST_REWARDS:
             self.info["ar"] = False
 
@@ -479,12 +487,16 @@ class FakeClient:
                 "formation": copy.deepcopy(self.formation),
                 "serverNow": self.server_now,
                 "userId": self.user_id,
+                "leagueId": self.league_id,
             }
         cmd = None
-        for name in (
+        commands = sorted((
             self.mod.CMD_FIGHT, self.mod.CMD_CLAIM_HANGUP, self.mod.CMD_QUICK_GAIN,
-            self.mod.CMD_REQUEST_HELP, self.mod.CMD_HELP_LIST, self.mod.CMD_GAIN_ASSIST_REWARDS,
-        ):
+            self.mod.CMD_REQUEST_HELP, self.mod.CMD_HELP_LIST, self.mod.CMD_HELP_MEMBER,
+            self.mod.CMD_ASSIST_RECORDS, self.mod.CMD_GAIN_ASSIST_REWARDS,
+            self.mod.CMD_UNION_PROGRESS,
+        ), key=len, reverse=True)
+        for name in commands:
             if name in js:
                 cmd = name
                 break
@@ -672,6 +684,369 @@ def test_main_quick_gain_stops_when_exhausted():
     assert "次数已用完" in data["stopReason"]
     assert data["stateAfter"]["quickWeeklyRemaining"] == 0
     assert len(fake.action_calls) == 1
+
+
+
+def test_parse_info_strict_fields_league_and_repeat_info():
+    mod = load_mod()
+    info = make_info()
+    info["bp"] = [100, 0, 0, 0, 0]
+    info["ba"] = [True, False, False, False, False]
+    state = mod.parse_info_response(make_state(info=info, league_id=0))
+    assert state["leagueId"] == 0
+    assert state["repeatPowers"] == [100, 0, 0, 0, 0]
+    assert state["assistedTowers"] == [True, False, False, False, False]
+
+    bads = []
+    for mutate in (
+        lambda d: d["info"].pop("sc"),
+        lambda d: d["info"].__setitem__("sc", "1"),
+        lambda d: d["info"].__setitem__("sc", -1),
+        lambda d: d["info"].__setitem__("ar", "yes"),
+        lambda d: d["info"].__setitem__("ba", [True] * 5) or d["info"].pop("bp"),
+        lambda d: d["info"].__setitem__("bp", [1, 2]),
+        lambda d: d["info"].__setitem__("bp", [1, 2, 3, 4, "x"]),
+        lambda d: d["info"].__setitem__("ba", [1, 0, "x", 0, 0]),
+        lambda d: d.__setitem__("serverNow", 0),
+        lambda d: d.pop("serverNow"),
+        lambda d: d.__setitem__("leagueId", -1),
+        lambda d: d.__setitem__("leagueId", "8001"),
+    ):
+        d = make_state()
+        mutate(d)
+        try:
+            mod.parse_info_response(d)
+        except RuntimeError as e:
+            bads.append(str(e))
+        else:
+            raise AssertionError("应拒绝畸形状态")
+    assert any("sc" in e for e in bads) and any("ar" in e for e in bads)
+    assert any("ba" in e for e in bads) and any("serverNow" in e for e in bads)
+    assert any("leagueId" in e for e in bads)
+
+    js = mod.build_state_js(1000)
+    assert "LeagueService" in js and "leagueId" in js and "rawNow" in js
+
+
+def test_offline_response_wrapper_preserves_outer_metadata():
+    with tempfile.TemporaryDirectory() as td:
+        state_path = os.path.join(td, "state.json")
+        out_path = os.path.join(td, "out.json")
+        base = make_state(league_id=0)
+        wrapped = {
+            "response": base["info"],
+            "serverNow": base["serverNow"],
+            "formation": base["formation"],
+            "userId": base["userId"],
+            "leagueId": base["leagueId"],
+        }
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(wrapped, f, ensure_ascii=False)
+        r = run_cli(["--op", "request-help", "--offline", "--state-file", state_path, "--out", out_path])
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        data = json.load(open(out_path, encoding="utf-8"))
+        assert data["stateBefore"]["serverDate"] == "20261231"
+        assert data["stateBefore"]["leagueId"] == 0
+        assert data["stateBefore"]["formation"]["allLingChu"] is True
+        assert data["plan"]["allowed"] is False and "未加入联盟" in data["plan"]["blockedReasons"][0]
+
+
+def test_parse_help_records_union_strict():
+    mod = load_mod()
+    page = mod.parse_help_list_response({"r": 1, "n": 2, "l": [
+        {"uid": 11, "ti": 1, "f": 20, "t": 1798719016, "ch": True, "nm": "甲"},
+        {"uid": 12, "ti": 2, "f": 10, "ch": 0, "nm": "乙"},
+    ]})
+    assert page["total"] == 2 and page["helpAvailableCount"] == 1
+    assert page["items"][0]["name"] == "甲" and page["items"][1]["ch"] is False
+    page_hc = mod.parse_help_list_response({"r": 1, "hc": 7, "l": []})
+    assert page_hc["helpAvailableCount"] == 7 and page_hc["helpAvailableExplicit"] is True
+    for bad in (
+        {"r": 1, "l": ["x"]},
+        {"r": 1, "l": [{"uid": 1, "ti": 1, "f": 20}]},
+        {"r": 1, "l": [{"uid": "1", "ti": 1, "f": 20, "ch": True}]},
+        {"r": 1, "l": [{"uid": 1, "ti": 6, "f": 20, "ch": True}]},
+        {"r": 1, "l": [{"uid": 1, "ti": 1, "f": 81, "ch": True}]},
+        {"r": 1, "l": [], "hc": -1},
+        {"r": 1, "l": [], "n": "2"},
+    ):
+        try:
+            mod.parse_help_list_response(bad)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError(f"应拒绝畸形求助列表: {bad}")
+
+    records = mod.parse_assist_records_response({"r": 1, "n": 1, "l": [
+        {"uid": 21, "ti": 3, "f": 5, "t": 1798719016, "d": "out", "nm": "丙"},
+    ]}, page=2)
+    assert records["page"] == 2 and records["items"][0]["d"] == "out"
+    assert records["items"][0]["name"] == "丙"
+    try:
+        mod.parse_assist_records_response({"r": 1, "l": [{"uid": 1, "ti": 0, "f": 5, "d": "out", "nm": "x"}]})
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("应拒绝非法协助记录")
+
+    union = mod.parse_union_progress_response({"r": 1, "l": [
+        {"f": 20, "nm": "甲"}, {"f": 20, "nm": "乙"}, {"f": 18, "nm": "丙"},
+    ]})
+    assert union["count"] == 3 and union["floorCounts"] == {"20": 2, "18": 1}
+    try:
+        mod.parse_union_progress_response({"r": 1, "l": [{"f": 0, "nm": "甲"}]})
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("应拒绝非法联盟进度")
+
+
+def test_plans_help_member_records_union_and_league_gates():
+    mod = load_mod()
+    state = mod.parse_info_response(make_state())
+    help_member = mod.build_plan("help-member", state, tower=0, uid=123)
+    assert help_member["allowed"] is True
+    assert help_member["request"] == {
+        "cmd": "1008_20261231_sp6", "payload": {"uid": 123, "ti": 1}, "generatesCi": False,
+    }
+    assert mod.build_plan("help-member", state, tower=0)["allowed"] is False
+    assert mod.build_plan("help-member", state, uid=123)["allowed"] is False
+    assert mod.build_plan("help-member", state, tower=2, uid=123)["allowed"] is False
+    no_help = mod.parse_info_response(make_state(info=make_info(hl=0)))
+    assert mod.build_plan("help-member", no_help, tower=0, uid=123)["allowed"] is False
+    no_league = mod.parse_info_response(make_state(league_id=0))
+    assert mod.build_plan("help-member", no_league, tower=0, uid=123)["allowed"] is False
+    assert mod.build_plan("request-help", no_league)["allowed"] is False
+    assert mod.build_plan("help-list", no_league)["allowed"] is False
+    assert mod.build_plan("union-progress", no_league)["allowed"] is True
+
+    records = mod.build_plan("assist-records", state, page=2)
+    assert records["request"] == {
+        "cmd": "1008_20261231_sp7", "payload": {"pg": 2}, "generatesCi": False,
+    }
+    assert mod.build_plan("assist-records", state, page=101)["allowed"] is False
+    progress = mod.build_plan("union-progress", state)
+    assert progress["allowed"] is True and progress["towerId"] == 0
+    assert progress["request"] == {
+        "cmd": "1008_20261231_sp10", "payload": {"ti": 1}, "generatesCi": False,
+    }
+    assert mod.build_plan("union-progress", state, tower=2)["allowed"] is False
+    assert mod.build_plan("union-progress", state, tower=9)["allowed"] is False
+
+
+def test_outcome_help_member_and_definite_failure_readback():
+    mod = load_mod()
+    before = mod.parse_info_response(make_state())
+    plan = mod.build_plan("help-member", before, tower=0, uid=123)
+    after = mod.parse_info_response(make_state(info=make_info(hl=4)))
+    ok = mod.evaluate_outcome("help-member", plan, before, after,
+                              {"r": 1, "uid": 123, "ti": 1})
+    assert ok["verified"] is True and ok["resolution"] == "confirmed_effect"
+    assert ok["helpRemainingBefore"] == 5 and ok["helpRemainingAfter"] == 4
+    bad_uid = mod.evaluate_outcome("help-member", plan, before, after,
+                                   {"r": 1, "uid": 999, "ti": 1})
+    assert bad_uid["resolution"] == "conflict" and any("uid" in x for x in bad_uid["errors"])
+    bad_ti = mod.evaluate_outcome("help-member", plan, before, after,
+                                  {"r": 1, "uid": 123, "ti": 2})
+    assert bad_ti["resolution"] == "conflict" and any("目标塔" in x for x in bad_ti["errors"])
+    timeout = mod.evaluate_outcome("help-member", plan, before, after, {"__timeout": True})
+    assert timeout["verified"] is True and timeout["resolvedByReadback"] is True
+    no_change = mod.evaluate_outcome("help-member", plan, before, before, {"r": 1, "uid": 123, "ti": 1})
+    assert no_change["resolution"] == "conflict"
+
+    req_plan = mod.build_plan("request-help", before)
+    mismatch = mod.evaluate_outcome("request-help", req_plan, before,
+                                    mod.parse_info_response(make_state(info=make_info(rl=2))),
+                                    {"r": 1, "uid": 123, "ti": 2})
+    assert mismatch["resolution"] == "conflict" and any("目标塔" in x for x in mismatch["errors"])
+
+    # 明确失败回包但回读显示状态已变化：判定为已确认生效并保留原始错误信息。
+    ch_plan = mod.build_plan("challenge", before)
+    after_win = mod.parse_info_response(make_state(info=make_info(floors=[20, 0, 0, 0, 0])))
+    flaky = mod.evaluate_outcome("challenge", ch_plan, before, after_win, {"r": -7})
+    assert flaky["verified"] is True and flaky["resolution"] == "confirmed_effect"
+    assert flaky["writeError"] is None and "非灵初" in flaky["originalWriteError"]
+    claim_plan = mod.build_plan("claim-hangup", before)
+    after_claim = mod.parse_info_response(make_state(info=make_info(coins=0, minutes=0)))
+    claim_flaky = mod.evaluate_outcome("claim-hangup", claim_plan, before, after_claim, {"r": -1})
+    assert claim_flaky["verified"] is True and claim_flaky["resolution"] == "confirmed_effect"
+    changed = mod.parse_info_response(make_state(info=make_info(coins=999, minutes=999)))
+    conflict = mod.evaluate_outcome("claim-hangup", claim_plan, before, changed, {"r": -1})
+    assert conflict["resolution"] == "conflict" and any("非预期变化" in x for x in conflict["errors"])
+    regressed = mod.parse_info_response(make_state(info=make_info(floors=[18, 0, 0, 0, 0])))
+    ch_conflict = mod.evaluate_outcome("challenge", ch_plan, before, regressed, {"r": -7})
+    assert ch_conflict["resolution"] == "conflict" and any("回退" in x for x in ch_conflict["errors"])
+
+
+def test_main_help_member_live_and_verified_by_readback():
+    mod = load_mod()
+    fake = FakeClient(mod, make_state(info=make_info(hl=5)), [
+        {"resp": {"r": 1, "uid": 123, "ti": 1}},
+    ])
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, fake, [
+            "--op", "help-member", "--uid", "123", "--tower", "0",
+            "--apply", "--user-said", "协助盟友", "--out", out, "--wait-ms", "100",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+    assert rc == 0 and data["ok"] is True
+    assert data["verifiedByReadback"] is True
+    assert data["stateAfter"]["helpRemaining"] == 4
+    assert data["iterations"][0]["helpRemainingBefore"] == 5
+    assert data["iterations"][0]["helpRemainingAfter"] == 4
+    assert len(fake.action_calls) == 1
+    cmd, js = fake.action_calls[0]
+    assert cmd == mod.CMD_HELP_MEMBER
+    assert '"uid": 123' in js and '"ti": 1' in js and "getNewChangeSetId" not in js
+
+    fake_claim = FakeClient(mod, make_state(), [{"resp": {"r": 1}}])
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, fake_claim, [
+            "--op", "claim-hangup", "--apply", "--user-said", "领取挂机",
+            "--out", out, "--wait-ms", "100",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+    assert rc == 0 and data["verified"] is True and data["verifiedByReadback"] is True
+
+
+def test_main_help_list_assist_records_union_live():
+    mod = load_mod()
+    fake = FakeClient(mod, make_state(info=make_info(hc=5)), [
+        {"resp": {"r": 1, "n": 4, "l": [
+            {"uid": 1, "ti": 1, "f": 20, "t": 1, "ch": True, "nm": "甲"},
+            {"uid": 2, "ti": 2, "f": 10, "t": 2, "ch": False, "nm": "乙"},
+        ]}},
+        {"resp": {"r": 1, "n": 4, "l": [
+            {"uid": 3, "ti": 3, "f": 5, "t": 3, "ch": True, "nm": "丙"},
+            {"uid": 4, "ti": 4, "f": 5, "t": 4, "ch": True, "nm": "丁"},
+        ]}},
+    ])
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, fake, [
+            "--op", "help-list", "--all-pages", "--out", out, "--wait-ms", "100",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+    assert rc == 0 and data["ok"] is True
+    assert data["summary"]["pages"] == 2 and data["summary"]["count"] == 4
+    assert data["summary"]["total"] == 4
+    assert data["summary"]["helpAvailableCount"] == 3
+    assert [x[0] for x in fake.action_calls] == [mod.CMD_HELP_LIST, mod.CMD_HELP_LIST]
+    assert "getNewChangeSetId" not in fake.action_calls[0][1]
+
+    fake2 = FakeClient(mod, make_state(), [
+        {"resp": {"r": 1, "n": 1, "l": [
+            {"uid": 9, "ti": 1, "f": 19, "t": 5, "d": "in", "nm": "戊"},
+        ]}},
+        {"resp": {"r": 1, "l": [{"f": 20, "nm": "甲"}, {"f": 20, "nm": "乙"}]}},
+    ])
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc1 = run_main_fake(mod, fake2, [
+            "--op", "assist-records", "--out", out, "--wait-ms", "100",
+        ])
+        d1 = json.load(open(out, encoding="utf-8"))
+        rc2 = run_main_fake(mod, fake2, [
+            "--op", "union-progress", "--out", out, "--wait-ms", "100",
+        ])
+        d2 = json.load(open(out, encoding="utf-8"))
+    assert rc1 == 0 and d1["summary"]["items"][0]["d"] == "in"
+    assert rc2 == 0 and d2["summary"]["floorCounts"] == {"20": 2}
+    assert fake2.action_calls[0][0] == mod.CMD_ASSIST_RECORDS
+    assert fake2.action_calls[1][0] == mod.CMD_UNION_PROGRESS
+    assert all("getNewChangeSetId" not in js for _, js in fake2.action_calls)
+
+
+def test_main_quick_gain_readback_error_clears_stale_state_and_gate():
+    mod = load_mod()
+    state = make_state(info=make_info(coins=0, minutes=0, quick=2))
+    fake = FakeClient(mod, state, [{"resp": {"r": 1}}, {"resp": {"r": 1}}],
+                      fail_state_calls={3})
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, fake, [
+            "--op", "quick-gain", "--count", "2", "--apply", "--user-said", "快速领取",
+            "--out", out, "--wait-ms", "100",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+    assert rc == 1
+    assert len(data["iterations"]) == 2
+    assert data["stateAfter"] is None
+    assert "state boom" in (data["readbackError"] or "")
+    assert data["applied"] is True
+
+    blocked_fake = FakeClient(mod, make_state(), [])
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, blocked_fake, [
+            "--op", "quick-gain", "--apply", "--user-said", "快速领取",
+            "--out", out, "--wait-ms", "100",
+        ])
+        blocked = json.load(open(out, encoding="utf-8"))
+    assert rc == 0 and blocked["blocked"] is True and not blocked_fake.action_calls
+
+    offline_fake = FakeClient(mod, make_state(), [])
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, offline_fake, [
+            "--op", "assist-records", "--offline", "--out", out,
+        ])
+    assert rc == 2 and offline_fake.state_calls == 0
+
+
+
+def test_repeat_challenge_plan_outcome_and_live():
+    mod = load_mod()
+    info = make_info(floors=[60, 0, 0, 0, 0])
+    info["bp"] = [12345, 0, 0, 0, 0]
+    state = mod.parse_info_response(make_state(info=info))
+    blocked = mod.build_plan("challenge", state, tower=0)
+    assert blocked["allowed"] is False and "--repeat" in blocked["blockedReasons"][0]
+    plan = mod.build_plan("challenge", state, tower=0, repeat=True)
+    assert plan["allowed"] is True and plan["repeatChallenge"] is True
+    assert plan["targetFloor"] == 60 and plan["floorBefore"] == 60
+    assert plan["repeatPower"] == 12345 and plan["assisted"] is False
+    assert plan["request"]["payload"] == {"use": False, "sweep": False, "ti": 1}
+    early = mod.parse_info_response(make_state())
+    assert mod.build_plan("challenge", early, repeat=True)["allowed"] is False
+    assisted_info = make_info(floors=[60, 0, 0, 0, 0])
+    assisted_info["bp"] = [12345, 0, 0, 0, 0]
+    assisted_info["ba"] = [True, False, False, False, False]
+    assisted = mod.parse_info_response(make_state(info=assisted_info))
+    assert mod.build_plan("challenge", assisted, tower=0, repeat=True)["repeatPower"] is None
+
+    win = mod.evaluate_outcome("challenge", plan, state, state, {"r": 1, "win": True})
+    assert win["verified"] is True and win["resolution"] == "confirmed_effect"
+    assert win["repeatChallenge"] is True and win["win"] is True
+    lose = mod.evaluate_outcome("challenge", plan, state, state, {"r": 1, "win": False})
+    assert lose["verified"] is True and lose["resolution"] == "confirmed_no_effect"
+    timeout = mod.evaluate_outcome("challenge", plan, state, state, {"__timeout": True})
+    assert timeout["resolution"] == "uncertain"
+    changed = mod.parse_info_response(make_state(info=make_info(floors=[59, 0, 0, 0, 0])))
+    conflict = mod.evaluate_outcome("challenge", plan, state, changed, {"r": 1, "win": True})
+    assert conflict["resolution"] == "conflict"
+
+    fake = FakeClient(mod, make_state(info=info), [{"resp": {"r": 1, "win": True}}],
+                      on_action=lambda cmd, js, resp, info: None)
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "out.json")
+        rc = run_main_fake(mod, fake, [
+            "--op", "challenge", "--repeat", "--tower", "0",
+            "--apply", "--user-said", "重复挑战",
+            "--out", out, "--wait-ms", "100",
+        ])
+        data = json.load(open(out, encoding="utf-8"))
+    assert rc == 0 and data["ok"] is True
+    assert data["summary"]["repeatCount"] == 1 and data["summary"]["clearedCount"] == 0
+    assert data["summary"]["repeatChallenge"] is True
+    assert data["repeatedFloors"][0]["floor"] == 60
+    assert len(fake.action_calls) == 1 and fake.action_calls[0][0] == mod.CMD_FIGHT
+    assert "getNewChangeSetId" in fake.action_calls[0][1]
+
+    bad_rc = run_cli(["--op", "info", "--repeat", "--offline", "--state-file", "x", "--out", "/tmp/x.json"])
+    assert bad_rc.returncode == 2 and "--repeat" in bad_rc.stderr
 
 
 def main():
