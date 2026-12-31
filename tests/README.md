@@ -55,6 +55,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_pet_acquire_utils.py` | 公共宠物获取/进化工具：PetOpen/PetGain 路线解析、目标已拥有/缺前置/非法配置阻断、`1022_1` 负载不变量、获取执行器与写统计、Node mock 写前实时复核（目标已拥有、前置实例/raceId/背包位置）与按实例差异回读 |
 | `tests/test_aoqi_monthly_welfare.py` | 月福利中心商店预览、兑换门禁与回读 |
 | `tests/test_aoqi_league_shop.py` | 联盟商店（serverId=6）配置/限购周期、源兽升阶与元魂觉醒计划、个人贡献币与联盟解锁阻断、任选状态、写入 JS 与门禁 |
+| `tests/test_aoqi_qualifying_shop.py` | 排位赛兑换商店（统一商店 serverId=3）官方配置解析、快照归一化与限购/货币提示、Choice 已拥有选项不误阻断与目标占用阻断、PetOpen 继承路线、养成组合 11/91/31/41/92/34/84 与满1条星迹多条链规划、解锁/限购/余额/候选阻断及写入 JS 适配断言 |
 | `tests/test_aoqi_stargod_exchange.py` | 星神魔盒四页签配置/限购计数、金换红计划与载荷、红换红钻石阻断、写后回读/超时两态、契约门禁 |
 | `tests/test_aoqi_stargod_hunt.py` | 星神猎取五境界消耗与 sgms 位解析、单次/50连猎/五连猎计划与金币阻断、回包奖励解析、写后回读/超时两态、契约门禁 |
 | `tests/test_aoqi_honor_medal.py` | 荣誉勋章/成就接口包装：`131_1/131_2/131_3` 状态归一化、成就等级与荣誉等级奖励计划、精灵/皮肤奖励 `pi`、写后回读校验与门禁 |
