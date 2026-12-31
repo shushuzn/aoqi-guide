@@ -591,6 +591,11 @@ def build_action_js(cmd: str, payload: dict[str, Any], wait_ms: int = 15000) -> 
   const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
     const payload = {payload_js};
+    try {{
+      if (A.ActUtil && typeof A.ActUtil.getNewChangeSetId === 'function') {{
+        payload.ci = A.ActUtil.getNewChangeSetId();
+      }}
+    }} catch (e) {{}}
     sock.addEventListener(cmd, on);
     sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, payload);
   }} catch (err) {{
@@ -639,9 +644,15 @@ def build_fight_js(team_id: str | int, use_system_training: bool, wait_ms: int =
   let timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   let ackTimer = null;
   try {{
+    const payload = {{ id: teamId, use: {use_js} }};
+    try {{
+      if (A.ActUtil && typeof A.ActUtil.getNewChangeSetId === 'function') {{
+        payload.ci = A.ActUtil.getNewChangeSetId();
+      }}
+    }} catch (e) {{}}
     sock.addEventListener(cmd, onAck);
     sock.addEventListener(ev, onResult);
-    sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, {{ id: teamId, use: {use_js} }});
+    sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, payload);
   }} catch (err) {{
     finish({{ __error: String(err && err.message || err) }});
   }}
@@ -684,9 +695,15 @@ def build_random_join_js(star: int = -1, wait_ms: int = 30000) -> str:
   }};
   const timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
   try {{
+    const payload = {{ s: {star_js} }};
+    try {{
+      if (A.ActUtil && typeof A.ActUtil.getNewChangeSetId === 'function') {{
+        payload.ci = A.ActUtil.getNewChangeSetId();
+      }}
+    }} catch (e) {{}}
     sock.addEventListener(cmd, onAck);
     sock.addEventListener(ev, onTeam);
-    sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, {{ s: {star_js} }});
+    sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, payload);
   }} catch (err) {{
     finish({{ __error: String(err && err.message || err) }});
   }}
@@ -735,9 +752,15 @@ def build_assist_js(count: int = 1, use: bool = True, wait_ms: int = 30000) -> s
     let timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
     let ackTimer = null;
     try {{
+      const payload = {{ s: -1 }};
+      try {{
+        if (A.ActUtil && typeof A.ActUtil.getNewChangeSetId === 'function') {{
+          payload.ci = A.ActUtil.getNewChangeSetId();
+        }}
+      }} catch (e) {{}}
       sock.addEventListener(joinCmd, onAck);
       sock.addEventListener(evJoin, onTeam);
-      sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(joinCmd), joinCmd, {{ s: -1 }});
+      sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(joinCmd), joinCmd, payload);
     }} catch (err) {{ finish({{ __error: String(err && err.message || err) }}); }}
   }});
   const jres = join.result || {{}};
@@ -770,9 +793,15 @@ def build_assist_js(count: int = 1, use: bool = True, wait_ms: int = 30000) -> s
       let timer = setTimeout(() => finish({{ __timeout: true }}), {max(1, int(wait_ms))});
       let ackTimer = null;
       try {{
+        const payload = {{ id: teamId, use: {json.dumps(bool(use))} }};
+        try {{
+          if (A.ActUtil && typeof A.ActUtil.getNewChangeSetId === 'function') {{
+            payload.ci = A.ActUtil.getNewChangeSetId();
+          }}
+        }} catch (e) {{}}
         sock.addEventListener(fightCmd, onAck);
         sock.addEventListener(evFight, onResult);
-        sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(fightCmd), fightCmd, {{ id: teamId, use: {json.dumps(bool(use))} }});
+        sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(fightCmd), fightCmd, payload);
       }} catch (err) {{ finish({{ __error: String(err && err.message || err) }}); }}
     }});
     const raw = fr.result || fr.ack || null;

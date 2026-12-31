@@ -180,13 +180,20 @@ def test_action_js_and_protocol_constants():
     mod = load_mod()
     js = mod.build_action_js(mod.CMD_CREATE_TEAM, {"tid": 3305}, 5000)
     assert "1008_20261231_ltxl_1_1" in js and "sendXtMessage" in js and '"tid": 3305' in js
+    assert "getNewChangeSetId" in js and "payload.ci" in js
+    claim_js = mod.build_action_js(mod.CMD_CLAIM_SCORE, {"index": 1}, 5000)
+    assert "getNewChangeSetId" in claim_js and "payload.ci" in claim_js
     st = mod.build_state_js(5000)
     assert "1008_20261231_ltxl_0_0" in st and "FormationService" in st and "isLingChu" in st
     fj = mod.build_fight_js(777, True, 5000)
     assert "1008_20261231_ltxl_1_8" in fj and "1008_20261231_ltxl_1_10" in fj
     assert "const teamId = 777" in fj and "use: true" in fj
+    assert "getNewChangeSetId" in fj and "payload.ci" in fj
     rj = mod.build_random_join_js(-1, 5000)
     assert "1008_20261231_ltxl_1_6" in rj and "1008_20261231_ltxl_1_9" in rj and "s: -1" in rj
+    assert "getNewChangeSetId" in rj and "payload.ci" in rj
+    aj = mod.build_assist_js(2, True, 5000)
+    assert aj.count("getNewChangeSetId") >= 2 and aj.count("payload.ci") == 2
     assert mod.build_state_js(0) == mod.build_state_js(1)
     assert mod.build_action_js(mod.CMD_CREATE_TEAM, {"tid": 3305}, 0) == mod.build_action_js(mod.CMD_CREATE_TEAM, {"tid": 3305}, 1)
     assert mod.build_fight_js(777, True, 0) == mod.build_fight_js(777, True, 1)
