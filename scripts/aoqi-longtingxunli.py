@@ -47,6 +47,7 @@ ENERGY_RECOVER_TIME = 108
 FIGHT_CD_MS = 20000
 TICKET_IDS = (3305, 3306)
 TICKET_NAMES = {3305: "普通门票", 3306: "高级门票"}
+TICKET_CONFIG_IDS = {3305: 1, 3306: 2}
 
 # 官方活动 JS `LTXLConfig.BOSS_PLAN`：plan 序号从 1 起，与回包 teams.tl[].m 对应。
 BOSS_PLANS: dict[int, dict[str, Any]] = {
@@ -288,9 +289,10 @@ def build_plan(op: str, state: dict[str, Any], *, ticket_id: int = 3305, team_id
             plan["blockedReasons"].append("当前已有未结束的队伍，请先完成或解散当前队伍")
             return plan
         plan["ticketId"] = ticket_id
+        plan["ticketConfigId"] = TICKET_CONFIG_IDS[ticket_id]
         plan["ticketName"] = TICKET_NAMES.get(ticket_id, str(ticket_id))
         plan["ticketCountBefore"] = count
-        plan["request"] = {"cmd": CMD_CREATE_TEAM, "payload": {"tid": ticket_id}}
+        plan["request"] = {"cmd": CMD_CREATE_TEAM, "payload": {"tid": TICKET_CONFIG_IDS[ticket_id]}}
         return plan
 
     if op == "fight":

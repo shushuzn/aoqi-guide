@@ -108,13 +108,13 @@ def test_plan_rules_and_payloads():
     empty = mod.parse_info_response(make_state(info=make_info(energy=400)))
     create = mod.build_plan("create-team", empty, ticket_id=3305)
     assert create["allowed"] is True and create["request"]["cmd"] == "1008_20261231_ltxl_1_1"
-    assert create["request"]["payload"] == {"tid": 3305}
+    assert create["request"]["payload"] == {"tid": 1}
     no_ticket = mod.parse_info_response(make_state(info=make_info(), tickets={"3305": 0, "3306": 1}))
     assert mod.build_plan("create-team", no_ticket, ticket_id=3305)["allowed"] is False
     bad_ticket = mod.build_plan("create-team", empty, ticket_id=9999)
     assert bad_ticket["allowed"] is False
     advanced = mod.build_plan("create-team", no_ticket, ticket_id=3306)
-    assert advanced["allowed"] is True and advanced["request"]["payload"] == {"tid": 3306}
+    assert advanced["allowed"] is True and advanced["request"]["payload"] == {"tid": 2}
 
     fight = mod.build_plan("fight", state)
     assert fight["allowed"] is True and fight["teamId"] == "777"
