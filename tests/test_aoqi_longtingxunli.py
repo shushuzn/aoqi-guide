@@ -151,6 +151,19 @@ def test_plan_rules_and_payloads():
     assert mod.build_plan("claim-score", state, index="6")["allowed"] is False
     assert mod.build_plan("claim-score", state, index="99")["allowed"] is False
 
+    public = mod.build_plan("public-team", state)
+    assert public["allowed"] is True and public["request"]["cmd"] == "1008_20261231_ltxl_1_3"
+    assert public["request"]["payload"] == {"id": 777}
+    public_again = mod.parse_info_response(make_state(
+        info=make_info(teams=[dict(make_team(777, 13, 0), isp=True)])))
+    assert mod.build_plan("public-team", public_again)["allowed"] is False
+    rnd = mod.build_plan("random-join", state)
+    assert rnd["allowed"] is True and rnd["request"]["cmd"] == "1008_20261231_ltxl_1_6"
+    assert rnd["request"]["payload"] == {"s": -1} and rnd["request"]["event"] == "1008_20261231_ltxl_1_9"
+    joined_state = mod.parse_info_response(make_state(
+        info=make_info(teams=[make_team(777, 13, 0), make_team(888, 11, 0, leader=False)])))
+    assert mod.build_plan("random-join", joined_state)["allowed"] is False
+
     dismiss = mod.build_plan("dismiss-team", state)
     assert dismiss["allowed"] is True and dismiss["request"]["payload"] == {"id": 777}
     non_leader = mod.parse_info_response(make_state(
@@ -170,6 +183,8 @@ def test_action_js_and_protocol_constants():
     fj = mod.build_fight_js(777, True, 5000)
     assert "1008_20261231_ltxl_1_8" in fj and "1008_20261231_ltxl_1_10" in fj
     assert "const teamId = 777" in fj and "use: true" in fj
+    rj = mod.build_random_join_js(-1, 5000)
+    assert "1008_20261231_ltxl_1_6" in rj and "1008_20261231_ltxl_1_9" in rj and "s: -1" in rj
     assert mod.BOSS_PLANS[13]["maxHp"] == 500000000 and mod.BOSS_PLANS[13]["costEnergy"] == 12
     assert mod.BOSS_PLANS[1]["leaderScore"] == 5000
     assert mod.SCORE_REWARDS[4]["threshold"] == 20000 and mod.SCORE_REWARDS[4]["amount"] == 2500
@@ -228,6 +243,30 @@ def test_outcome_verification():
     assert out_claim["verified"] is True and out_claim["verifiedByReadback"] is True
     out_claim_fail = mod.evaluate_outcome("claim-score", plan_claim, before_claim, before_claim, {"r": 1})
     assert out_claim_fail["verified"] is False
+
+    # 公开队伍：回读 isp=true
+    before_public = mod.parse_info_response(make_state(info=make_info(teams=[make_team(777, 13, 0)])))
+    plan_public = mod.build_plan("public-team", before_public)
+    after_public = mod.parse_info_response(make_state(
+        info=make_info(teams=[dict(make_team(777, 13, 0), isp=True)])))
+    out_pub = mod.evaluate_outcome("public-team", plan_public, before_public, after_public, {"r": 1})
+    assert out_pub["verified"] is True
+    out_pub_bad = mod.evaluate_outcome("public-team", plan_public, before_public, before_public, {"r": 1})
+    assert out_pub_bad["verified"] is False
+
+    # 随机匹配：回读出现非队长队伍
+    empty_join = mod.parse_info_response(make_state(info=make_info()))
+    plan_join = mod.build_plan("random-join", empty_join)
+    joined_team = make_team(999, 11, 0, user_id=2002, leader=True)
+    joined_team["tm"][0]["ui"] = 2002
+    after_join = mod.parse_info_response(make_state(
+        info=make_info(teams=[joined_team]), user_id=1001))
+    out_join = mod.evaluate_outcome("random-join", plan_join, empty_join, after_join,
+                                    {"ack": {"r": 1}, "result": {"team": joined_team}})
+    assert out_join["verified"] is True and out_join["teamId"] == "999"
+    out_join_missing = mod.evaluate_outcome("random-join", plan_join, empty_join, empty_join,
+                                            {"ack": {"r": 1}, "result": {"team": joined_team}})
+    assert out_join_missing["verified"] is False
 
     # 解散队伍：回读队伍消失
     plan_dismiss = mod.build_plan("dismiss-team", before)

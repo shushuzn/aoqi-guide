@@ -3,8 +3,8 @@
 """龙庭巡礼（longtingxunli）标准接口包装。
 
 协议：`1008_20261231_ltxl_0_0` 状态、`0_6` 积分奖励领取、
-`1_1` 创建队伍（消耗门票）、`1_2` 解散队伍、`1_7` 退出队伍、
-`1_8` 队伍挑战（结果经 `1_10` 推送）。
+`1_1` 创建队伍（消耗门票）、`1_2` 解散队伍、`1_3` 公开队伍、
+`1_6` 随机匹配（结果经 `1_9` 推送）、`1_7` 退出队伍、`1_8` 队伍挑战（结果经 `1_10` 推送）。
 默认只读：`info` 查询状态，`create-team/fight/claim-score/dismiss-team/exit-team` 只生成预览计划；
 写操作必须显式 `--apply --user-said "<用户原话>"`，写前重读状态，写后自动回读 `0_0` 校验。
 挑战使用账号当前生效阵型，脚本仅校验阵型全部为灵初时代，不修改阵型；结果 JSON 只写仓库外。
@@ -29,15 +29,20 @@ CMD_BUY_ENERGY = "1008_20261231_ltxl_0_1"
 CMD_CLAIM_SCORE = "1008_20261231_ltxl_0_6"
 CMD_CREATE_TEAM = "1008_20261231_ltxl_1_1"
 CMD_DISMISS_TEAM = "1008_20261231_ltxl_1_2"
+CMD_PUBLIC_TEAM = "1008_20261231_ltxl_1_3"
+CMD_RANDOM_JOIN = "1008_20261231_ltxl_1_6"
 CMD_EXIT_TEAM = "1008_20261231_ltxl_1_7"
 CMD_FIGHT = "1008_20261231_ltxl_1_8"
 EVENT_FIGHT_RESULT = "1008_20261231_ltxl_1_10"
+EVENT_TEAM_CHANGED = "1008_20261231_ltxl_1_9"
 COMMANDS = {
     "info": CMD_INFO,
     "create-team": CMD_CREATE_TEAM,
     "fight": CMD_FIGHT,
     "claim-score": CMD_CLAIM_SCORE,
     "dismiss-team": CMD_DISMISS_TEAM,
+    "public-team": CMD_PUBLIC_TEAM,
+    "random-join": CMD_RANDOM_JOIN,
     "exit-team": CMD_EXIT_TEAM,
 }
 OPS = tuple(COMMANDS)
@@ -379,6 +384,41 @@ def build_plan(op: str, state: dict[str, Any], *, ticket_id: int = 3305, team_id
         plan["request"] = plan["requests"][0]
         return plan
 
+    if op == "public-team":
+        plan["kind"] = "public-team"
+        team = _find_team(state, team_id)
+        if not team:
+            plan["allowed"] = False
+            plan["blockedReasons"].append("没有可公开的队伍")
+            return plan
+        if not team.get("meIsLeader"):
+            plan["allowed"] = False
+            plan["blockedReasons"].append("只有队长可以公开队伍")
+            return plan
+        if team.get("randomEnter"):
+            plan["allowed"] = False
+            plan["blockedReasons"].append("队伍已处于公开匹配状态")
+            return plan
+        plan["teamId"] = team["code"]
+        plan["request"] = {"cmd": CMD_PUBLIC_TEAM, "payload": {"id": team["code"]}}
+        if str(team["code"]).isdigit():
+            plan["request"]["payload"]["id"] = int(team["code"])
+        return plan
+
+    if op == "random-join":
+        plan["kind"] = "random-join"
+        if any(not t.get("meIsLeader") for t in state.get("ownTeams") or []):
+            plan["allowed"] = False
+            plan["blockedReasons"].append("当前已加入其他玩家队伍，请先退出后再匹配")
+            return plan
+        plan["starFilter"] = -1
+        plan["request"] = {
+            "cmd": CMD_RANDOM_JOIN,
+            "event": EVENT_TEAM_CHANGED,
+            "payload": {"s": -1},
+        }
+        return plan
+
     if op == "dismiss-team":
         plan["kind"] = "dismiss-team"
         team = _find_team(state, team_id)
@@ -577,6 +617,51 @@ def build_fight_js(team_id: str | int, use_system_training: bool, wait_ms: int =
 }}))()"""
 
 
+def build_random_join_js(star: int = -1, wait_ms: int = 30000) -> str:
+    """发送 1_6 随机匹配，并等待 1_9 中的 team 事件。"""
+    cmd_js = json.dumps(CMD_RANDOM_JOIN)
+    ev_js = json.dumps(EVENT_TEAM_CHANGED)
+    star_js = int(star)
+    return f"""(() => new Promise((resolve) => {{
+  const A = window.AQLib;
+  const sock = A && A.SocketClient && A.SocketClient.instance;
+  if (!A || !sock) {{ resolve({{ __error: 'SocketClient 未就绪' }}); return; }}
+  const cmd = {cmd_js};
+  const ev = {ev_js};
+  let done = false;
+  let ack = null;
+  let result = null;
+  const finish = (extra) => {{
+    if (done) return;
+    done = true;
+    try {{ sock.removeEventListener(cmd, onAck); }} catch (e) {{}}
+    try {{ sock.removeEventListener(ev, onTeam); }} catch (e) {{}}
+    clearTimeout(timer);
+    resolve(Object.assign({{ ack, result }}, extra || {{}}));
+  }};
+  const onAck = (e) => {{
+    ack = (e && e.params) ? e.params : e;
+    if (ack && ack.r !== undefined && Number(ack.r) !== 1) {{
+      setTimeout(() => finish({{ __ackError: true }}), 200);
+    }}
+  }};
+  const onTeam = (e) => {{
+    const p = (e && e.params) ? e.params : e;
+    if (!p || p.team == null) return;
+    result = p;
+    finish();
+  }};
+  const timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+  try {{
+    sock.addEventListener(cmd, onAck);
+    sock.addEventListener(ev, onTeam);
+    sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cmd), cmd, {{ s: {star_js} }});
+  }} catch (err) {{
+    finish({{ __error: String(err && err.message || err) }});
+  }}
+}}))()"""
+
+
 def _classify_action(action_resp: Any) -> dict[str, Any]:
     wu = load_write_utils()
     if not isinstance(action_resp, dict):
@@ -733,6 +818,51 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
         out["verified"] = True
         out["verifiedByReadback"] = True
         out["claimedServerIds"] = [int(r["serverId"]) for r in plan.get("rewards") or []]
+        return out
+
+    if op == "public-team":
+        if status.get("ambiguous"):
+            out["errors"].append(f"写请求响应不确定（{status.get('error')}）；禁止自动重试")
+            return out
+        if not status.get("ok"):
+            out["errors"].append(f"写请求失败：{status.get('error')}")
+            return out
+        after_team = _find_team(after, str(plan.get("teamId")))
+        if after_team is None or not after_team.get("randomEnter"):
+            out["errors"].append("写后回读队伍未处于公开匹配状态")
+            return out
+        out["verified"] = True
+        return out
+
+    if op == "random-join":
+        if status.get("ambiguous"):
+            out["errors"].append(f"写请求响应不确定（{status.get('error')}）；禁止自动重试")
+            return out
+        if not status.get("ok"):
+            out["errors"].append(f"写请求失败：{status.get('error')}")
+            return out
+        result = resp.get("result") if isinstance(resp.get("result"), dict) else None
+        before_ids = {str(t.get("code")) for t in before.get("ownTeams") or []}
+        joined = None
+        if result and isinstance(result.get("team"), dict):
+            joined = result["team"]
+        joined_id = str(joined.get("id")) if isinstance(joined, dict) and joined.get("id") is not None else None
+        after_candidates = [t for t in after.get("ownTeams") or [] if str(t.get("code")) not in before_ids]
+        if joined_id is None and len(after_candidates) == 1:
+            joined_id = str(after_candidates[0].get("code"))
+            out["verifiedByReadback"] = True
+        if joined_id is None:
+            out["errors"].append("写后回读未发现新加入的队伍")
+            return out
+        target = next((t for t in after.get("ownTeams") or [] if str(t.get("code")) == joined_id), None)
+        if target is None:
+            out["errors"].append(f"写后回读缺少队伍 {joined_id}")
+            return out
+        if target.get("meIsLeader"):
+            out["errors"].append("随机匹配返回的队伍被判定为队长，状态异常")
+            return out
+        out["verified"] = True
+        out["teamId"] = joined_id
         return out
 
     if op in ("dismiss-team", "exit-team"):
@@ -893,6 +1023,8 @@ def main(argv: list[str] | None = None) -> int:
             t0 = time.time()
             if args.op == "fight":
                 resp = client.eval(build_fight_js(req["payload"]["id"], bool(req["payload"]["use"]), args.wait_ms))
+            elif args.op == "random-join":
+                resp = client.eval(build_random_join_js(int(req["payload"].get("s", -1)), args.wait_ms))
             elif args.op == "claim-score":
                 responses = []
                 for sub in plan.get("requests") or []:
