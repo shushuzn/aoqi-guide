@@ -1703,6 +1703,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--offline", action="store_true", help="离线模式：只读取 --state-file，不连接游戏")
     ap.add_argument("--state-file", default="", help="离线状态 JSON（sp0 回包或含 info/formation/serverNow 字段）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
+    ap.add_argument("--attempt-ledger", default="",
+                    help="挑战失败阵容台账路径（省略时放在 --out 同目录 .aoqi-challenge-attempts.json，必须仓库外）")
     ap.add_argument("--cdp", default="", help="CDP 地址（默认走 aoqi-api.py 默认值）")
     ap.add_argument("--headless", action="store_true", help="使用无头浏览器（可能切换登录会话）")
     ap.add_argument("--chromium", default="", help="Chromium 可执行文件路径")
@@ -1962,6 +1964,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_fail_attempts != SAME_LINEUP_MAX_ATTEMPTS and args.op != "challenge":
         print("错误：--max-fail-attempts 仅适用于 --op challenge", file=sys.stderr)
         return 2
+    if args.attempt_ledger and args.op != "challenge":
+        print("错误：--attempt-ledger 仅适用于 --op challenge", file=sys.stderr)
+        return 2
     if args.apply and args.op in READONLY_OPS:
         print(f"提示：--op {args.op} 是只读查询，--apply 已忽略。", file=sys.stderr)
         args.apply = False
@@ -2009,6 +2014,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         out_path = wu.assert_outside_repo(args.out, label="结果 JSON", repo_root=REPO)
+        ledger_path = ""
+        if args.op == "challenge":
+            ledger_path = args.attempt_ledger or os.path.join(
+                os.path.dirname(os.path.abspath(out_path)), ".aoqi-challenge-attempts.json",
+            )
+            ledger_path = wu.assert_outside_repo(ledger_path, label="挑战尝试台账", repo_root=REPO)
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
@@ -2208,6 +2219,8 @@ def main(argv: list[str] | None = None) -> int:
                     args.max_fail_attempts, flag="--max-fail-attempts",
                     maximum=CHALLENGE_POLICY.SAME_LINEUP_MAX_TRIES,
                 )
+                lineup_key = CHALLENGE_POLICY.challenge_lineup_key(state.get("formation"))
+                attempt_ledger = CHALLENGE_POLICY.load_attempt_ledger(ledger_path)
                 while (len(repeated) if args.repeat else len(cleared)) < max_floors:
                     cur_plan = build_plan(
                         "challenge", current, tower=args.tower,
@@ -2226,6 +2239,23 @@ def main(argv: list[str] | None = None) -> int:
                     tower_id = int(cur_plan["towerId"])
                     target_floor = int(cur_plan["targetFloor"])
                     repeat_challenge = bool(cur_plan.get("repeatChallenge"))
+                    exhausted = CHALLENGE_POLICY.find_exhausted_lineup(
+                        attempt_ledger, activity="seasonpves4", tower_id=tower_id,
+                        floor=target_floor, lineup_key=lineup_key,
+                    )
+                    if exhausted and not repeat_challenge:
+                        reason = (
+                            f"{cur_plan['towerName']}第{target_floor}层该阵容已验证不可行"
+                            f"（此前同阵刷满 {exhausted.get('attempts')} 次仍失败），禁止原样重复尝试；"
+                            "请更换未验证阵容，或先只读查询官方通用挑战攻略再回退/校准/求解"
+                        )
+                        if not cleared and not attempts_log:
+                            result["blocked"] = True
+                            result["ok"] = True
+                            result["summary"] = {"blockedReasons": [reason], "exhaustedLineup": exhausted}
+                        else:
+                            stop_reason = reason
+                        break
                     before = current
                     floor_cleared = False
                     for attempt in range(1, max_attempts + 1):
@@ -2355,6 +2385,14 @@ def main(argv: list[str] | None = None) -> int:
                                 "attempts": max_attempts,
                                 "repeatChallenge": repeat_challenge,
                             }
+                            if lineup_key:
+                                CHALLENGE_POLICY.record_exhausted_lineup(
+                                    ledger_path, activity="seasonpves4", tower_id=tower_id,
+                                    floor=target_floor, lineup_key=lineup_key,
+                                    attempts=max_attempts, tower_name=cur_plan["towerName"],
+                                )
+                                result["attemptLedgerPath"] = ledger_path
+                                result["exhaustedLineupKey"] = lineup_key
                             result["errors"].append(CHALLENGE_POLICY.exhaustion_message(
                                 f"{cur_plan['towerName']}第{target_floor}层", max_attempts,
                             ))
@@ -2380,7 +2418,7 @@ def main(argv: list[str] | None = None) -> int:
                     result["ok"] = False
                 else:
                     result["ok"] = bool(result.get("applied") or not (cleared or repeated))
-                result["summary"] = {
+                challenge_summary = {
                     "applied": bool(result.get("applied")),
                     "clearedCount": len(cleared),
                     "clearedFloors": cleared,
@@ -2392,6 +2430,13 @@ def main(argv: list[str] | None = None) -> int:
                     "floorsAfterConfirmed": state_after_confirmed,
                     "stopReason": stop_reason,
                 }
+                if result.get("blocked") and isinstance(result.get("summary"), dict):
+                    challenge_summary["blockedReasons"] = list(
+                        result["summary"].get("blockedReasons") or []
+                    )
+                    if result["summary"].get("exhaustedLineup"):
+                        challenge_summary["exhaustedLineup"] = result["summary"]["exhaustedLineup"]
+                result["summary"] = challenge_summary
             else:
                 raise RuntimeError(f"不支持的写操作：{args.op}")
     except Exception as exc:

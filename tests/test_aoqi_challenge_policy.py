@@ -54,6 +54,42 @@ def test_scripts_use_shared_policy():
     print("  ok  挑战脚本统一复用全局策略模块且核心路径无本地阈值兜底")
 
 
+def test_attempt_ledger_excludes_repeated_lineup():
+    import tempfile
+    mod = load_policy()
+    key = mod.challenge_lineup_key({"pets": [{"id": 265}, {"id": 264}]})
+    assert key == "264-265"
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, ".aoqi-challenge-attempts.json")
+        ledger = mod.load_attempt_ledger(path)
+        assert ledger["entries"] == []
+        entry = mod.record_exhausted_lineup(
+            path, activity="seasonpves4", tower_id=0, floor=30,
+            lineup_key=key, attempts=10, tower_name="秩序之塔",
+        )
+        assert entry["key"] == "seasonpves4:0:30:264-265" and entry["exhausted"] is True
+        ledger = mod.load_attempt_ledger(path)
+        hit = mod.find_exhausted_lineup(
+            ledger, activity="seasonpves4", tower_id=0, floor=30, lineup_key=key,
+        )
+        assert hit and hit["attempts"] == 10
+        assert mod.find_exhausted_lineup(
+            ledger, activity="seasonpves4", tower_id=0, floor=31, lineup_key=key,
+        ) is None
+        assert mod.find_exhausted_lineup(
+            ledger, activity="seasonpves4", tower_id=0, floor=30, lineup_key="154-999",
+        ) is None
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("{broken")
+        try:
+            mod.load_attempt_ledger(path)
+        except ValueError as exc:
+            assert "不是合法 JSON" in str(exc), exc
+        else:
+            raise AssertionError("损坏的尝试台账应 fail-closed 报错")
+    print("  ok  已刷满失败阵容写入仓库外台账并在同关同阵容命中阻断")
+
+
 def test_loop_core_rejects_below_ten():
     import types
     path = os.path.join(ROOT, "scripts", "aoqi-newbietraining-loop.py")
@@ -73,6 +109,7 @@ def main():
     test_policy_validation()
     test_scripts_use_shared_policy()
     test_loop_core_rejects_below_ten()
+    test_attempt_ledger_excludes_repeated_lineup()
     print("aoqi-challenge-policy tests passed")
 
 

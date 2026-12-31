@@ -603,6 +603,14 @@ def test_main_challenge_stops_after_max_losses():
             "--max-fail-attempts", "10", "--challenge-interval-ms", "0", "--out", out, "--wait-ms", "100",
         ])
         data = json.load(open(out, encoding="utf-8"))
+        ledger_path = os.path.join(td, ".aoqi-challenge-attempts.json")
+        ledger = json.load(open(ledger_path, encoding="utf-8"))
+        fake2 = FakeClient(mod, make_state(), [])
+        rc2 = run_main_fake(mod, fake2, [
+            "--op", "challenge", "--apply", "--user-said", "完成这个活动",
+            "--max-fail-attempts", "10", "--challenge-interval-ms", "0", "--out", out, "--wait-ms", "100",
+        ])
+        data2 = json.load(open(out, encoding="utf-8"))
     assert rc == 1
     assert data["ok"] is False and data["applied"] is True and data["verified"] is False
     assert data["attemptCount"] == 10 and data["clearedCount"] == 0
@@ -612,6 +620,15 @@ def test_main_challenge_stops_after_max_losses():
     assert any("同阵连续 10 次挑战失败" in x and "官方通用挑战攻略" in x for x in data["errors"])
     assert all(a["resolution"] == "confirmed_no_effect" for a in data["attempts"])
     assert fake.state_calls == 11
+    assert ledger["schema"] == "aoqi-challenge-attempts/1"
+    assert ledger["entries"][0]["key"] == "seasonpves4:0:20:264-265"
+    assert ledger["entries"][0]["exhausted"] is True and ledger["entries"][0]["attempts"] == 10
+    assert rc2 == 0 and data2["ok"] is True and data2["blocked"] is True
+    assert data2["attemptCount"] == 0 and data2["applied"] is False
+    assert fake2.action_calls == []
+    assert any("已验证不可行" in x and "禁止原样重复尝试" in x
+               for x in data2["summary"]["blockedReasons"])
+    assert data2["summary"]["exhaustedLineup"]["lineupKey"] == "264-265"
 
 
 def test_cli_rejects_max_fail_attempts_below_ten():
