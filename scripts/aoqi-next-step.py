@@ -6,12 +6,16 @@
 - `aoqi-activity.py`（schema `aoqi-activity/1`）
 - `aoqi-daily.py`（schema `aoqi-daily/1`）
 - `aoqi-vipgift.py`（schema `aoqi-vipgift/1`）
+- `aoqi-urc.py --op info`（schema `aoqi-urc/1`）
+- `aoqi-longtingxunli.py --op info`（schema `aoqi-longtingxunli/1`）
+- `aoqi-lingchuwen.py --op info`（schema `aoqi-lingchuwen/1`）
 - `aoqi-eternalbattlefield.py --op info`（schema `aoqi-eternalbattlefield/1`）
 - `aoqi-eternalbattlefield-shop.py`（schema `aoqi-eternalbattlefield-shop/1`）
 
-只使用 `--max-age-minutes` 内的快照；过期、损坏、ok=false 或未提供的来源
+只使用 `--max-age-minutes`（有限正数）内的快照；过期、损坏、`ok` 非 true 或未提供的来源
 不产出下一步。永恒战场普通关卡若在尝试记录中已失败则不推荐该关卡，改列入
-blocked 并保留伤害占比与缺口。结果 JSON 只写仓库外。
+blocked 并保留伤害占比与缺口；尝试记录损坏或格式无效时同样不推荐永恒战场关卡。
+结果 JSON 只写仓库外。
 """
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ import argparse
 import datetime as dt
 import importlib.util
 import json
+import math
 import os
 import sys
 from typing import Any
@@ -32,6 +37,9 @@ SOURCE_SCHEMAS = {
     "activity": "aoqi-activity/1",
     "daily": "aoqi-daily/1",
     "vipgift": "aoqi-vipgift/1",
+    "urc": "aoqi-urc/1",
+    "ltxl": "aoqi-longtingxunli/1",
+    "lingchuwen": "aoqi-lingchuwen/1",
     "ebf-info": "aoqi-eternalbattlefield/1",
     "ebf-shop": "aoqi-eternalbattlefield-shop/1",
 }
@@ -105,6 +113,9 @@ def _names_preview(values: Any, limit: int = 3) -> list[str]:
 
 def check_freshness(kind: str, doc: dict[str, Any], now: dt.datetime,
                     max_age_minutes: float) -> dict[str, Any]:
+    if (isinstance(max_age_minutes, bool) or not isinstance(max_age_minutes, (int, float))
+            or not math.isfinite(max_age_minutes) or max_age_minutes <= 0):
+        raise ValueError("max_age_minutes 必须为有限正数")
     expected_schema = SOURCE_SCHEMAS[kind]
     status: dict[str, Any] = {
         "source": kind,
@@ -131,8 +142,8 @@ def check_freshness(kind: str, doc: dict[str, Any], now: dt.datetime,
         status["error"] = f"快照已过期（{status['ageMinutes']} 分钟 > {max_age_minutes} 分钟）"
         return status
     status["fresh"] = True
-    if doc.get("ok") is False:
-        status["error"] = "快照 ok=false"
+    if "ok" in doc and doc.get("ok") is not True:
+        status["error"] = f"快照 ok 非 true（{doc.get('ok')!r}）"
         return status
     status["usable"] = True
     return status
@@ -147,7 +158,7 @@ def _collect_activity(doc: dict[str, Any], next_steps: list[dict[str, Any]],
         if not isinstance(act, dict) or act.get("ok") is False:
             continue
         label = ACTIVITY_LABELS.get(name, name)
-        claimable = _as_int(act.get("claimable")) + _as_int(act.get("claimableFixed"))
+        claimable = max(0, _as_int(act.get("claimable"))) + max(0, _as_int(act.get("claimableFixed")))
         items = _names_preview(act.get("items") or act.get("claimableDetails"))
         if claimable > 0:
             detail = f"可领 {claimable} 项"
@@ -199,10 +210,13 @@ def _collect_daily(doc: dict[str, Any], next_steps: list[dict[str, Any]],
     summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
     sign = summary.get("sign") if isinstance(summary.get("sign"), dict) else {}
     daily = summary.get("daily") if isinstance(summary.get("daily"), dict) else {}
-    fixed_count = len(sign.get("claimableFixed") or [])
-    needs_select = sign.get("needsSelect") or []
-    day_count = sum(1 for p in (daily.get("dayPrizes") or []) if isinstance(p, dict) and p.get("claimable"))
-    week_count = sum(1 for p in (daily.get("weekPrizes") or []) if isinstance(p, dict) and p.get("claimable"))
+    fixed = sign.get("claimableFixed")
+    fixed_count = len(fixed) if isinstance(fixed, list) else 0
+    needs_select = sign.get("needsSelect") if isinstance(sign.get("needsSelect"), list) else []
+    day_prizes = daily.get("dayPrizes") if isinstance(daily.get("dayPrizes"), list) else []
+    week_prizes = daily.get("weekPrizes") if isinstance(daily.get("weekPrizes"), list) else []
+    day_count = sum(1 for p in day_prizes if isinstance(p, dict) and p.get("claimable") is True)
+    week_count = sum(1 for p in week_prizes if isinstance(p, dict) and p.get("claimable") is True)
     if fixed_count or day_count or week_count:
         details = []
         if fixed_count:
@@ -257,6 +271,120 @@ def _collect_vipgift(doc: dict[str, Any], next_steps: list[dict[str, Any]],
         })
 
 
+def _collect_urc(doc: dict[str, Any], next_steps: list[dict[str, Any]],
+                 blocked: list[dict[str, Any]]) -> None:
+    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
+    raw_days = summary.get("claimableDays")
+    if not isinstance(raw_days, list):
+        return
+    fixed: list[dict[str, Any]] = []
+    choices: list[dict[str, Any]] = []
+    for raw in raw_days:
+        if not isinstance(raw, dict):
+            continue
+        day = _as_int(raw.get("day"))
+        if day <= 0:
+            continue
+        kind = str(raw.get("kind") or "")
+        desc = raw.get("desc") if isinstance(raw.get("desc"), str) else ""
+        row = {"day": day, "index": _as_int(raw.get("index")), "kind": kind}
+        if desc.strip():
+            row["desc"] = desc.strip()
+        (choices if kind.startswith("choice_") else fixed).append(row)
+    if fixed:
+        labels = [f"第{d['day']}天（{d.get('desc') or d['kind'] or '奖励'}）" for d in fixed[:3]]
+        detail = f"可领 {len(fixed)} 天：" + "、".join(labels)
+        next_steps.append({
+            "id": "urc:claim",
+            "priority": 12,
+            "action": "claim",
+            "title": "领取活跃福利签到奖励",
+            "detail": detail,
+            "source": "urc",
+            "requiresUserConfirmation": True,
+            "evidence": {"days": fixed},
+        })
+    if choices:
+        labels = [f"第{d['day']}天（{d.get('desc') or d['kind']}）" for d in choices[:3]]
+        detail = f"待选自选 {len(choices)} 天：" + "、".join(labels)
+        next_steps.append({
+            "id": "urc:select",
+            "priority": 14,
+            "action": "select",
+            "title": "活跃福利有签到自选奖励待确认",
+            "detail": detail + "；需先核对候选池与账号养成后给出唯一推荐",
+            "source": "urc",
+            "requiresUserConfirmation": True,
+            "evidence": {"days": choices},
+        })
+
+
+def _collect_ltxl(doc: dict[str, Any], next_steps: list[dict[str, Any]],
+                  blocked: list[dict[str, Any]]) -> None:
+    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
+    if summary.get("open") is False:
+        return
+    raw_rewards = summary.get("scoreRewards")
+    rewards: list[dict[str, Any]] = []
+    if isinstance(raw_rewards, list):
+        for raw in raw_rewards:
+            if not isinstance(raw, dict):
+                continue
+            if raw.get("eligible") is True and raw.get("claimed") is not True:
+                rewards.append({
+                    "serverId": _as_int(raw.get("serverId")),
+                    "threshold": _as_int(raw.get("threshold")),
+                    "desc": str(raw.get("desc") or ""),
+                })
+    count = len(rewards) if rewards else max(0, _as_int(summary.get("claimableScoreCount")))
+    if count <= 0:
+        return
+    detail = f"可领 {count} 档积分奖励"
+    if rewards:
+        labels = [f"{r['threshold']}分档（{r['desc'] or '奖励'}）" for r in rewards[:3]]
+        detail += "：" + "、".join(labels)
+    next_steps.append({
+        "id": "ltxl:claim-score",
+        "priority": 18,
+        "action": "claim",
+        "title": "领取龙庭巡礼积分奖励",
+        "detail": detail,
+        "source": "ltxl",
+        "requiresUserConfirmation": True,
+        "evidence": {"claimableCount": count, "rewards": rewards,
+                     "totalScore": _as_int(summary.get("totalScore"))},
+    })
+
+
+def _collect_lingchuwen(doc: dict[str, Any], next_steps: list[dict[str, Any]],
+                        blocked: list[dict[str, Any]]) -> None:
+    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
+    if summary.get("complete") is True:
+        return
+    stage = _as_int(summary.get("nextStage"))
+    remaining = _as_int(summary.get("remainingWins"))
+    if not (1 <= stage <= 15) or remaining <= 0:
+        return
+    passed = _as_int(summary.get("passed"))
+    total = _as_int(summary.get("total")) or 15
+    team_id = summary.get("nextTeamId")
+    detail = f"当前通过 {passed}/{total} 阵，下一阵第{stage}阵"
+    if isinstance(team_id, int) and not isinstance(team_id, bool) and team_id > 0:
+        detail += f"（teamId={team_id}）"
+    detail += f"，今日剩余 {remaining} 次"
+    next_steps.append({
+        "id": f"lingchuwen:fight:{stage}",
+        "priority": 55,
+        "action": "challenge",
+        "title": f"挑战全民挑战·温第{stage}阵",
+        "detail": detail,
+        "source": "lingchuwen",
+        "requiresUserConfirmation": True,
+        "evidence": {"stage": stage, "teamId": team_id, "passed": passed, "total": total,
+                     "remainingWins": remaining},
+    })
+
+
 def _collect_ebf_info(doc: dict[str, Any], ledger: dict[str, Any],
                       next_steps: list[dict[str, Any]], blocked: list[dict[str, Any]]) -> None:
     state = doc.get("stateBefore") if isinstance(doc.get("stateBefore"), dict) else {}
@@ -267,15 +395,35 @@ def _collect_ebf_info(doc: dict[str, Any], ledger: dict[str, Any],
     campaign = next_fight.get("campaign")
     big = next_fight.get("bigLevel")
     sub = next_fight.get("subLevel")
-    if campaign is None or big is None or sub is None:
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (campaign, big, sub)):
         return
-    key = f"{int(campaign)}:{int(big)}:{int(sub)}"
-    rec = (ledger.get("attempts") or {}).get(key) if isinstance(ledger, dict) else None
+    if big < 0 or sub < 0:
+        return
+    key = f"{campaign}:{big}:{sub}"
     campaigns = state.get("campaigns") or summary.get("campaigns") or []
     camp_name = ""
-    if isinstance(campaigns, list) and campaigns and isinstance(campaigns[0], dict):
-        camp_name = str(campaigns[0].get("name") or "")
-    title = f"挑战永恒战场「{camp_name}」第{int(big) + 1}大关第{int(sub) + 1}小关"
+    if isinstance(campaigns, list):
+        matched = next((c for c in campaigns if isinstance(c, dict)
+                        and _as_int(c.get("campaignId")) == campaign), None)
+        if (matched is None and len(campaigns) == 1 and isinstance(campaigns[0], dict)
+                and (isinstance(campaigns[0].get("campaignId"), bool)
+                     or not isinstance(campaigns[0].get("campaignId"), int))):
+            matched = campaigns[0]
+        if matched is not None:
+            camp_name = str(matched.get("name") or "")
+    title = f"挑战永恒战场「{camp_name}」第{big + 1}大关第{sub + 1}小关"
+    ledger_warning = ledger.get("warning") if isinstance(ledger, dict) else "尝试记录不是对象"
+    if ledger_warning:
+        blocked.append({
+            "id": f"ebf:blocked:{key}",
+            "source": "ebf-info",
+            "title": title,
+            "reason": "永恒战场尝试记录不可用，无法确认该关卡是否已失败并触发即停",
+            "evidence": {"ledgerWarning": str(ledger_warning)},
+            "nextAction": "先检查并修复尝试记录，再按最新尝试结果决定是否挑战",
+        })
+        return
+    rec = (ledger.get("attempts") or {}).get(key) if isinstance(ledger, dict) else None
     if isinstance(rec, dict) and rec.get("lastResult") == "failed":
         blocked.append({
             "id": f"ebf:blocked:{key}",
@@ -291,7 +439,7 @@ def _collect_ebf_info(doc: dict[str, Any], ledger: dict[str, Any],
             "nextAction": "先换阵容或补强，再按用户明确指令重试（需 --allow-retry）",
         })
         return
-    buffs = next_fight.get("buffIds") or []
+    buffs = next_fight.get("buffIds") if isinstance(next_fight.get("buffIds"), list) else []
     detail = f"Boss 血量 {next_fight.get('bossHp')}"
     if buffs:
         detail += f"，可用增益 {buffs}"
@@ -320,10 +468,11 @@ def _collect_ebf_shop(doc: dict[str, Any], next_steps: list[dict[str, Any]],
         if isinstance(container, dict) and isinstance(container.get("available"), list):
             available = container.get("available")
             break
-    if not available:
+    rows = [x for x in available if isinstance(x, dict)] if isinstance(available, list) else []
+    if not rows:
         return
-    names = [str(x.get("name") or "") for x in available[:3] if isinstance(x, dict)]
-    detail = f"可兑换 {len(available)} 项"
+    names = [str(x.get("name") or "") for x in rows[:3]]
+    detail = f"可兑换 {len(rows)} 项"
     if names and any(names):
         detail += "：" + "、".join(n for n in names if n)
     next_steps.append({
@@ -334,12 +483,15 @@ def _collect_ebf_shop(doc: dict[str, Any], next_steps: list[dict[str, Any]],
         "detail": detail,
         "source": "ebf-shop",
         "requiresUserConfirmation": True,
-        "evidence": {"availableCount": len(available), "names": names},
+        "evidence": {"availableCount": len(rows), "names": names},
     })
 
 
 def build_report(docs: dict[str, dict[str, Any] | None], ledger: dict[str, Any],
                  now: dt.datetime, max_age_minutes: float) -> dict[str, Any]:
+    if (isinstance(max_age_minutes, bool) or not isinstance(max_age_minutes, (int, float))
+            or not math.isfinite(max_age_minutes) or max_age_minutes <= 0):
+        raise ValueError("max_age_minutes 必须为有限正数")
     freshness: list[dict[str, Any]] = []
     next_steps: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
@@ -365,11 +517,20 @@ def build_report(docs: dict[str, dict[str, Any] | None], ledger: dict[str, Any],
             _collect_daily(doc, next_steps, blocked)
         elif kind == "vipgift":
             _collect_vipgift(doc, next_steps, blocked)
+        elif kind == "urc":
+            _collect_urc(doc, next_steps, blocked)
+        elif kind == "ltxl":
+            _collect_ltxl(doc, next_steps, blocked)
+        elif kind == "lingchuwen":
+            _collect_lingchuwen(doc, next_steps, blocked)
         elif kind == "ebf-info":
             _collect_ebf_info(doc, ledger, next_steps, blocked)
         elif kind == "ebf-shop":
             _collect_ebf_shop(doc, next_steps, blocked)
     next_steps.sort(key=lambda x: (x["priority"], x["id"]))
+    warnings: list[str] = []
+    if isinstance(ledger, dict) and ledger.get("warning"):
+        warnings.append(str(ledger["warning"]))
     return {
         "schema": "aoqi-next-step/1",
         "generatedAt": now.isoformat(),
@@ -378,6 +539,7 @@ def build_report(docs: dict[str, dict[str, Any] | None], ledger: dict[str, Any],
         "staleSources": stale_sources,
         "errorSources": error_sources,
         "missingSources": missing_sources,
+        "warnings": warnings,
         "nextSteps": next_steps,
         "recommended": next_steps[0]["id"] if next_steps else None,
         "blocked": blocked,
@@ -413,6 +575,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--activity", default="", help="aoqi-activity.py 只读预览输出 JSON")
     ap.add_argument("--daily", default="", help="aoqi-daily.py 只读预览输出 JSON")
     ap.add_argument("--vipgift", default="", help="aoqi-vipgift.py 只读输出 JSON")
+    ap.add_argument("--urc", default="", help="aoqi-urc.py --op info 只读输出 JSON")
+    ap.add_argument("--ltxl", default="", help="aoqi-longtingxunli.py --op info 只读输出 JSON")
+    ap.add_argument("--lingchuwen", default="", help="aoqi-lingchuwen.py --op info 只读输出 JSON")
     ap.add_argument("--ebf-info", default="", help="aoqi-eternalbattlefield.py --op info 输出 JSON")
     ap.add_argument("--ebf-shop", default="", help="aoqi-eternalbattlefield-shop.py 只读预览/回读输出 JSON")
     ap.add_argument("--ebf-attempt-ledger", default=DEFAULT_ATTEMPT_LEDGER)
@@ -434,10 +599,16 @@ def main(argv: list[str] | None = None) -> int:
     if now is None:
         print("错误：--now 不是合法 ISO8601 时间", file=sys.stderr)
         return 2
+    if not math.isfinite(args.max_age_minutes) or args.max_age_minutes <= 0:
+        print("错误：--max-age-minutes 必须为有限正数", file=sys.stderr)
+        return 2
     docs = {
         "activity": load_doc(args.activity),
         "daily": load_doc(args.daily),
         "vipgift": load_doc(args.vipgift),
+        "urc": load_doc(args.urc),
+        "ltxl": load_doc(args.ltxl),
+        "lingchuwen": load_doc(args.lingchuwen),
         "ebf-info": load_doc(args.ebf_info),
         "ebf-shop": load_doc(args.ebf_shop),
     }
@@ -453,6 +624,8 @@ def main(argv: list[str] | None = None) -> int:
         print("已忽略过期/无效来源：" + "、".join(report["staleSources"]), file=sys.stderr)
     if report["missingSources"]:
         print("未提供来源：" + "、".join(report["missingSources"]) + "（不作为可执行依据）", file=sys.stderr)
+    for warning in report.get("warnings") or []:
+        print(f"警告：{warning}", file=sys.stderr)
     for item in report["blocked"]:
         print(f"已阻断：{item['title']}；{item['reason']}（建议：{item['nextAction']}）", file=sys.stderr)
     return 0
