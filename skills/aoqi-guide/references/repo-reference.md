@@ -24,6 +24,14 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 （`progress/claimedCount/totalCount/claimableIndexes/nextIndex/nextNeed/nextRemaining/nextRewardDesc/allClaimed`）；
 回归回忆奖励 `reback-memory`（回归豪礼 TAB1 回忆奖励，`1039_5_0` 读取 `lv/pb`，`1039_5_1 {index,ci}` 领取固定奖励）默认纳入全活动检查，输出 `claimableDetails/items/claimedDetails`，`--apply` 逐项领取并重读 `pb` 校验已领，回读仍可领即判失败。
 
+### 龙庭巡礼
+
+`scripts/aoqi-longtingxunli.py` 封装 `1008_20261231_ltxl_0_0` 状态、`0_6` 积分奖励领取、
+`1_1` 创建队伍（消耗 3305/3306 门票）、`1_2` 解散队伍、`1_7` 退出队伍与 `1_8` 队伍挑战；
+挑战结果监听 `1_10` 事件，`isw` 标记首领击杀、`br` 为战报；写前校验当前阵型全部为灵初时代、
+体力与 20 秒冷却，写后回读 `0_0` 校验门票/队伍/累计伤害/总积分与 `progress.ps` 已领标记。
+默认只读预览；`--apply --user-said` 才发送写请求，积分奖励支持 `--index <serverId>` 或 `all`，结果只写仓库外。
+
 ### 排位赛单局
 
 `scripts/aoqi-qualifying.py` 封装 `QualifyingCompetitionService` 协议 `16_6_*`：`16_6_0` 只读返回赛季进度、段位星数、

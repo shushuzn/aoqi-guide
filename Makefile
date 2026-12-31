@@ -63,6 +63,7 @@ test:
 		tests/test_aoqi_activity.py \
 		tests/test_aoqi_activity_config.py \
 		tests/test_aoqi_eternalbattlefield.py \
+		tests/test_aoqi_longtingxunli.py \
 		tests/test_aoqi_newbietraining.py \
 		tests/test_aoqi_newbietraining_fallback.py \
 		tests/test_aoqi_newbietraining_fallback_cli.py \
