@@ -35,11 +35,17 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 
 ### 神裁探秘
 
-`scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战、`sp2` 领取挂机收益、`sp3` 每周快速领取；
-按官方 `SPVES4Config.BOSS_PLAN` 的 5 塔各 80 层开放批次计算服务器日期已开放层数，读取当前阵型并校验全部为灵初时代。
+`scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战、`sp2` 领取挂机收益、`sp3` 每周快速领取、
+`sp4` 发起求助、`sp5` 盟友求助列表、`sp9` 领取协助奖励；`request-help` 发送 `{ti}`（不生成 `ci`），`help-list` 只读读取 `{pg,id}`，
+`claim-assist` 发送 `{ci}` 并在回读 `ar` 为 `false` 时确认领取。
+按官方 `SPVES4Config.BOSS_PLAN` 的 5 塔各 80 层开放批次计算服务器日期已开放层数，读取当前阵型并校验全部为灵初时代；
+图鉴时代查询失败时阵型项保留 `null`，计划区分「时代无法确认」与确认非灵初。
 `challenge` 使用 `use`/`sweep:false`/`ti=towerId+1` 与 `ActUtil.getNewChangeSetId()` 生成的 `ci`，`--count N` 在同一页面会话
-连续推进 N 层，失败时同阵最多尝试 10 次；`--tower` 默认取首个仍有已开放层的塔。默认只读预览；
-`--apply --user-said` 才发送写请求，`sp2/sp3` 写后回读挂机币清零与本周次数变化，`sp1` 写后回读对应塔层数推进，结果只写仓库外。
+连续推进 N 层，失败时同阵最多尝试 10 次；`sp1` 返回 `r=-5` 且回读层数未推进时判定为一次可继续的战斗服务失败尝试。
+`sp2/sp3/sp1/request-help/claim-assist` 任意已发送写请求都回读 `sp0` 并在结果中写入 `resolution`
+（`confirmed_effect`/`confirmed_no_effect`/`uncertain`/`conflict`）；成功回包后立即记录 `applied`，回读异常写入 `readbackError`
+且不再自动重试。默认只读预览；`--apply --user-said` 才发送写请求，结果只写仓库外。
+龙庭巡礼、永恒战场与全民挑战·温同样在写后回读异常时保留 `applied` 与 `readbackError`，阵型时代未知不再当作非灵初。
 
 ### 活跃福利
 

@@ -3,12 +3,14 @@
 """aoqi-longtingxunli.py 离线回归：状态解析、操作计划门禁、协议载荷、回读判定与 CLI。"""
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-longtingxunli.py")
@@ -364,6 +366,77 @@ def test_cli_readonly_and_gates():
         d_claim = json.load(open(out_path, encoding="utf-8"))
         assert d_claim["plan"]["allowed"] is True
         assert d_claim["plan"]["request"]["payload"] == {"index": 5}
+
+
+
+def test_unknown_formation_not_treated_as_non_lingchu():
+    mod = load_mod()
+    unknown = make_state(info=make_info(teams=[make_team(777, 13, 0)]))
+    unknown["formation"] = {
+        "allLingChu": None,
+        "pets": [{"raceId": 6506, "name": "未知", "isLingChu": None}],
+    }
+    state = mod.parse_info_response(unknown)
+    assert state["formation"]["allLingChu"] is None
+    plan = mod.build_plan("fight", state)
+    assert plan["allowed"] is False
+    assert "时代无法确认" in plan["blockedReasons"][0]
+    assert "非灵初" not in plan["blockedReasons"][0]
+    assert "allKnown" in mod.build_state_js(5000)
+
+
+class FakeClient:
+    def __init__(self, mod, state, resp, *, fail_state_calls=()):
+        self.mod = mod
+        self.state = copy.deepcopy(state)
+        self.resp = copy.deepcopy(resp)
+        self.fail_state_calls = set(fail_state_calls)
+        self.state_calls = 0
+        self.action_calls = []
+
+    def connect(self):
+        return None
+
+    def __enter__(self):
+        return self
+
+    def close(self):
+        return None
+
+    def eval(self, js):
+        if self.mod.CMD_INFO in js:
+            self.state_calls += 1
+            if self.state_calls in self.fail_state_calls:
+                raise RuntimeError("state boom")
+            return copy.deepcopy(self.state)
+        self.action_calls.append(js)
+        return copy.deepcopy(self.resp)
+
+
+def test_main_readback_exception_preserves_applied():
+    mod = load_mod()
+    state = make_state(info=make_info(
+        teams=[make_team(777, 13, 0)], energy=388), tickets={"3305": 4, "3306": 1})
+    fake = FakeClient(mod, state, {"r": 1}, fail_state_calls={2})
+    orig = mod.load_api_module
+    mod.load_api_module = lambda: types.SimpleNamespace(AQLibClient=lambda *a, **k: fake)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "out.json")
+            rc = mod.main([
+                "--op", "public-team", "--apply", "--user-said", "公开队伍",
+                "--out", out, "--wait-ms", "100",
+            ])
+            data = json.load(open(out, encoding="utf-8"))
+    finally:
+        mod.load_api_module = orig
+    assert rc == 1
+    assert data["applied"] is True and data["verified"] is False
+    assert data["writeAttempted"] == 1 and data["writeOk"] == 1
+    assert data["stateAfter"] is None
+    assert "state boom" in (data["readbackError"] or "")
+    assert any("写后回读异常" in x and "禁止自动重试" in x for x in data["errors"])
+    assert len(fake.action_calls) == 1
 
 
 def main():

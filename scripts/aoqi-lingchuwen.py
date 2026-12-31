@@ -1874,32 +1874,52 @@ def main(argv: list[str] | None = None) -> int:
                 req = plan["request"]
                 result["payload"] = req["payload"]
                 t0 = time.time()
-                resp = client.eval(build_action_js(req["cmd"], req["payload"], args.wait_ms))
+                write_eval_error = None
+                try:
+                    resp = client.eval(build_action_js(req["cmd"], req["payload"], args.wait_ms))
+                except Exception as exc:
+                    write_eval_error = f"{type(exc).__name__}: {exc}"
+                    resp = {"__error": write_eval_error}
                 timings["writeSec"] = round(time.time() - t0, 2)
                 result["writeResponse"] = resp
                 result["writeAttempted"] = 1
+                if write_eval_error:
+                    result["writeEvalError"] = write_eval_error
+                    result["errors"].append(
+                        f"写请求执行异常：{write_eval_error}；结果不确定，已停止，禁止自动重试"
+                    )
                 wu_status = wu.classify_write_resp(resp, require_r=False, allow_r_zero=False)
                 if wu_status["ok"]:
                     result["writeOk"] = 1
                 elif wu_status["ambiguous"]:
                     result["ambiguousWrite"] = 1
+                # 写请求已可能到达服务端即记为已发，避免回读异常时误判为未写。
+                result["applied"] = bool(wu_status["ok"] or wu_status["ambiguous"])
 
                 # 无论回包是否明确，只要发出过写请求就尝试回读一次（不重复发送写请求）。
+                after_state = None
                 if client is not None:
-                    t0 = time.time()
-                    after_wrap = client.eval(build_state_js(args.wait_ms))
-                    timings["stateAfterSec"] = round(time.time() - t0, 2)
-                    if isinstance(after_wrap, dict) and not after_wrap.get("__timeout"):
-                        try:
-                            after_state = parse_info_response(after_wrap.get("response"), after_wrap.get("gold"))
-                        except Exception as exc:
-                            after_state = None
-                            result["errors"].append(f"写后回读解析失败：{exc}")
+                    try:
+                        t0 = time.time()
+                        after_wrap = client.eval(build_state_js(args.wait_ms))
+                        timings["stateAfterSec"] = round(time.time() - t0, 2)
+                    except Exception as exc:
+                        result["readbackError"] = f"{type(exc).__name__}: {exc}"
+                        result["errors"].append(
+                            f"写后回读异常：{result['readbackError']}；已停止，禁止自动重试"
+                        )
                     else:
-                        after_state = None
-                        result["errors"].append(f"写后回读失败：{after_wrap!r}")
+                        if isinstance(after_wrap, dict) and not after_wrap.get("__timeout"):
+                            try:
+                                after_state = parse_info_response(after_wrap.get("response"), after_wrap.get("gold"))
+                            except Exception as exc:
+                                after_state = None
+                                result["errors"].append(f"写后回读解析失败：{exc}")
+                        else:
+                            after_state = None
+                            result["errors"].append(f"写后回读失败：{after_wrap!r}")
                 else:
-                    after_state = None
+                    result["errors"].append("写后回读失败：客户端不可用")
                 result["stateAfter"] = after_state
 
                 if isinstance(after_state, dict):
@@ -1909,12 +1929,14 @@ def main(argv: list[str] | None = None) -> int:
                     result["verifiedByReadback"] = outcome["verifiedByReadback"]
                     for err in outcome["errors"]:
                         result["errors"].append(err)
-                    result["applied"] = bool(outcome["writeResponseOk"] or outcome["verifiedByReadback"])
+                    result["applied"] = bool(
+                        result.get("applied") or outcome["writeResponseOk"] or outcome["verifiedByReadback"]
+                    )
                     if outcome["verifiedByReadback"]:
                         result["ambiguousConfirmedWrite"] = 1
                     result["ok"] = bool(outcome["verified"] and not outcome["errors"])
                 else:
-                    result["applied"] = bool(wu_status["ok"])
+                    result["verified"] = False
                     result["ok"] = False
     except Exception as exc:
         result["errors"].append(f"{type(exc).__name__}: {exc}")

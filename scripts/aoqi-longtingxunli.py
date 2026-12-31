@@ -235,8 +235,10 @@ def parse_info_response(resp: Any) -> dict[str, Any]:
     formation_raw = wrap.get("formation") if isinstance(wrap.get("formation"), dict) else {}
     formation = None
     if formation_raw:
+        all_raw = formation_raw.get("allLingChu")
+        all_lingchu = all_raw if isinstance(all_raw, bool) else None
         formation = {
-            "allLingChu": bool(formation_raw.get("allLingChu")),
+            "allLingChu": all_lingchu,
             "pets": formation_raw.get("pets") if isinstance(formation_raw.get("pets"), list) else [],
         }
 
@@ -327,6 +329,10 @@ def build_plan(op: str, state: dict[str, Any], *, ticket_id: int = 3305, team_id
             plan["blockedReasons"].append(f"挑战冷却中，剩余 {int(state['cooldownMs']) / 1000:.0f} 秒")
             return plan
         formation = state.get("formation")
+        if isinstance(formation, dict) and formation.get("allLingChu") is None:
+            plan["allowed"] = False
+            plan["blockedReasons"].append("当前阵型存在时代无法确认的精灵，无法确认全部为灵初时代")
+            return plan
         if isinstance(formation, dict) and not formation.get("allLingChu"):
             plan["allowed"] = False
             plan["blockedReasons"].append("当前阵型存在非灵初时代精灵，龙庭巡礼仅允许灵初时代阵型")
@@ -411,7 +417,10 @@ def build_plan(op: str, state: dict[str, Any], *, ticket_id: int = 3305, team_id
         formation = state.get("formation")
         if not formation or not formation.get("allLingChu"):
             plan["allowed"] = False
-            plan["blockedReasons"].append("当前阵型未全部为灵初时代")
+            if isinstance(formation, dict) and formation.get("allLingChu") is None:
+                plan["blockedReasons"].append("当前阵型存在时代无法确认的精灵，无法确认全部为灵初时代")
+            else:
+                plan["blockedReasons"].append("当前阵型未全部为灵初时代")
         if int(state.get("energy") or 0) <= 0:
             plan["allowed"] = False
             plan["blockedReasons"].append("体力不足")
@@ -545,9 +554,10 @@ def build_state_js(wait_ms: int = 15000) -> str:
           }} catch (e) {{}}
           return {{ raceId, name, isLingChu }};
         }});
-        if (pets.some((p) => p.isLingChu !== null)) {{
+        if (pets.length > 0) {{
+          const allKnown = pets.every((p) => p.isLingChu !== null);
           out.formation = {{
-            allLingChu: pets.length > 0 && pets.every((p) => p.isLingChu === true),
+            allLingChu: allKnown ? pets.every((p) => p.isLingChu === true) : null,
             pets
           }};
           break;
@@ -796,7 +806,7 @@ def _classify_action(action_resp: Any) -> dict[str, Any]:
         errors = [str(x.get("error")) for x in statuses if not x.get("ok") and x.get("error")]
         return {"ok": ok, "ambiguous": ambiguous and not ok, "error": "; ".join(errors) if not ok else ""}
     if action_resp.get("__error"):
-        return {"ok": False, "error": str(action_resp["__error"]), "ambiguous": False}
+        return {"ok": False, "error": str(action_resp["__error"]), "ambiguous": True, "kind": "error"}
     if action_resp.get("__timeout"):
         return {"ok": False, "error": "timeout", "ambiguous": True}
     candidate = None
@@ -1260,43 +1270,63 @@ def main(argv: list[str] | None = None) -> int:
             req = plan["request"]
             result["payload"] = req.get("payload")
             t0 = time.time()
-            if args.op == "fight":
-                resp = client.eval(build_fight_js(req["payload"]["id"], bool(req["payload"]["use"]), args.wait_ms))
-            elif args.op == "assist":
-                cnt = max(1, min(20, int(args.count)))
-                resp = client.eval(build_assist_js(cnt, bool(args.use_system_training), args.wait_ms))
-            elif args.op == "random-join":
-                resp = client.eval(build_random_join_js(int(req["payload"].get("s", -1)), args.wait_ms))
-            elif args.op == "claim-score":
-                responses = []
-                for sub in plan.get("requests") or []:
-                    responses.append(client.eval(build_action_js(sub["cmd"], sub["payload"], args.wait_ms)))
-                    if len(plan.get("requests") or []) > 1:
-                        time.sleep(0.5)
-                resp = responses[0] if len(responses) == 1 else {"multi": responses}
-            else:
-                resp = client.eval(build_action_js(req["cmd"], req["payload"], args.wait_ms))
+            write_eval_error = None
+            try:
+                if args.op == "fight":
+                    resp = client.eval(build_fight_js(req["payload"]["id"], bool(req["payload"]["use"]), args.wait_ms))
+                elif args.op == "assist":
+                    cnt = max(1, min(20, int(args.count)))
+                    resp = client.eval(build_assist_js(cnt, bool(args.use_system_training), args.wait_ms))
+                elif args.op == "random-join":
+                    resp = client.eval(build_random_join_js(int(req["payload"].get("s", -1)), args.wait_ms))
+                elif args.op == "claim-score":
+                    responses = []
+                    for sub in plan.get("requests") or []:
+                        responses.append(client.eval(build_action_js(sub["cmd"], sub["payload"], args.wait_ms)))
+                        if len(plan.get("requests") or []) > 1:
+                            time.sleep(0.5)
+                    resp = responses[0] if len(responses) == 1 else {"multi": responses}
+                else:
+                    resp = client.eval(build_action_js(req["cmd"], req["payload"], args.wait_ms))
+            except Exception as exc:
+                write_eval_error = f"{type(exc).__name__}: {exc}"
+                resp = {"__error": write_eval_error}
             timings["writeSec"] = round(time.time() - t0, 2)
             result["writeResponse"] = resp
             result["writeAttempted"] = 1
+            if write_eval_error:
+                result["writeEvalError"] = write_eval_error
+                result["errors"].append(
+                    f"写请求执行异常：{write_eval_error}；结果不确定，已停止，禁止自动重试"
+                )
             wu_status = _classify_action(resp)
             if wu_status["ok"]:
                 result["writeOk"] = 1
             elif wu_status.get("ambiguous"):
                 result["ambiguousWrite"] = 1
+            # 写请求已可能到达服务端即记为已发，避免回读异常时误判为未写。
+            result["applied"] = bool(wu_status["ok"] or wu_status.get("ambiguous"))
 
-            t0 = time.time()
-            after_wrap = client.eval(build_state_js(args.wait_ms))
-            timings["stateAfterSec"] = round(time.time() - t0, 2)
-            if isinstance(after_wrap, dict) and not after_wrap.get("__timeout") and not after_wrap.get("__error"):
-                try:
-                    after_state = parse_info_response(after_wrap)
-                except Exception as exc:
-                    after_state = None
-                    result["errors"].append(f"写后回读解析失败：{exc}")
+            after_state = None
+            try:
+                t0 = time.time()
+                after_wrap = client.eval(build_state_js(args.wait_ms))
+                timings["stateAfterSec"] = round(time.time() - t0, 2)
+            except Exception as exc:
+                result["readbackError"] = f"{type(exc).__name__}: {exc}"
+                result["errors"].append(
+                    f"写后回读异常：{result['readbackError']}；已停止，禁止自动重试"
+                )
             else:
-                after_state = None
-                result["errors"].append(f"写后回读失败：{after_wrap!r}")
+                if isinstance(after_wrap, dict) and not after_wrap.get("__timeout") and not after_wrap.get("__error"):
+                    try:
+                        after_state = parse_info_response(after_wrap)
+                    except Exception as exc:
+                        after_state = None
+                        result["errors"].append(f"写后回读解析失败：{exc}")
+                else:
+                    after_state = None
+                    result["errors"].append(f"写后回读失败：{after_wrap!r}")
             result["stateAfter"] = after_state
             if isinstance(after_state, dict):
                 outcome = evaluate_outcome(args.op, plan, state, after_state, resp)
@@ -1308,12 +1338,14 @@ def main(argv: list[str] | None = None) -> int:
                         result[key] = outcome[key]
                 for err in outcome["errors"]:
                     result["errors"].append(err)
-                result["applied"] = bool(outcome["writeResponseOk"] or outcome["verifiedByReadback"])
+                result["applied"] = bool(
+                    result.get("applied") or outcome["writeResponseOk"] or outcome["verifiedByReadback"]
+                )
                 if outcome["verifiedByReadback"]:
                     result["ambiguousConfirmedWrite"] = 1
                 result["ok"] = bool(outcome["verified"] and not result["errors"])
             else:
-                result["applied"] = bool(wu_status["ok"])
+                result["verified"] = False
                 result["ok"] = False
     except Exception as exc:
         result["errors"].append(f"{type(exc).__name__}: {exc}")

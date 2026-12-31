@@ -3,12 +3,14 @@
 """aoqi-eternalbattlefield.py 离线回归：状态解析、挑战计划门禁、载荷、回读判定与 CLI。"""
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-eternalbattlefield.py")
@@ -263,6 +265,59 @@ def test_fight_attempt_ledger_blocks_automatic_retry():
                 pass
             else:
                 raise AssertionError(f"损坏的尝试记录应报错：{payload}")
+
+
+class FakeClient:
+    def __init__(self, mod, state, resp, *, fail_state_calls=()):
+        self.mod = mod
+        self.state = copy.deepcopy(state)
+        self.resp = copy.deepcopy(resp)
+        self.fail_state_calls = set(fail_state_calls)
+        self.state_calls = 0
+        self.action_calls = []
+
+    def connect(self):
+        return None
+
+    def __enter__(self):
+        return self
+
+    def close(self):
+        return None
+
+    def eval(self, js):
+        if self.mod.CMD_INFO in js:
+            self.state_calls += 1
+            if self.state_calls in self.fail_state_calls:
+                raise RuntimeError("state boom")
+            return copy.deepcopy(self.state)
+        self.action_calls.append(js)
+        return copy.deepcopy(self.resp)
+
+
+def test_main_readback_exception_preserves_applied():
+    mod = load_mod()
+    fake = FakeClient(mod, make_raw(), {"r": 1}, fail_state_calls={2})
+    orig = mod.load_api_module
+    mod.load_api_module = lambda: types.SimpleNamespace(AQLibClient=lambda *a, **k: fake)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "out.json")
+            rc = mod.main([
+                "--op", "claim-progress", "--apply", "--user-said", "领取进度奖励",
+                "--out", out, "--wait-ms", "100",
+            ])
+            data = json.load(open(out, encoding="utf-8"))
+    finally:
+        mod.load_api_module = orig
+    assert rc == 1
+    assert data["applied"] is True and data["verified"] is False
+    assert data["writeAttempted"] == 1 and data["writeOk"] == 1
+    assert data["stateAfter"] is None
+    assert "state boom" in (data["readbackError"] or "")
+    assert any("写后回读异常" in x and "禁止自动重试" in x for x in data["errors"])
+    assert len(fake.action_calls) == 1
+
 
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
