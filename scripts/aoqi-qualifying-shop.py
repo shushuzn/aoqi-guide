@@ -47,15 +47,6 @@ CURRENCY_IDS = (3247, 3248)
 EXCHANGE_CMD = "1008_20260313_es_1"
 EXCHANGE_READ_CMD = "1008_20260313_es_2"
 SUPPORTED_COMBOS = ("11", "91", "31", "41", "92", "34", "84")
-# 账号级禁换清单：用户在排位商店兑换完指定 9 项后，明确把下列材料奖励设为禁止兑换。
-QUALIFYING_SHOP_FORBIDDEN_GOODS = {
-    12: "账号规则禁止兑换神觉水晶*20（index 12）",
-    13: "账号规则禁止兑换聚星精华*30（index 13）",
-    14: "账号规则禁止兑换经验元魂*50（index 14）",
-    15: "账号规则禁止兑换金币*10000（index 15）",
-    16: "账号规则禁止兑换微灵星元*5000（index 16）",
-    17: "账号规则禁止兑换拓星精华*20（index 17）",
-}
 CONFIG_SCHEMA = "aoqi-qualifying-shop/1"
 RESULT_SCHEMA = "aoqi-qualifying-shop-apply/1"
 
@@ -70,6 +61,7 @@ def load_module(name: str, filename: str):
 
 REBACK = load_module("aoqi_reback_exchange_apply_for_qualifying", "aoqi-reback-exchange-apply.py")
 WRITE_UTILS = load_module("aoqi_write_utils_for_qualifying", "aoqi-write-utils.py")
+EXCHANGE_POLICY = load_module("aoqi_exchange_policy_for_qualifying", "aoqi-exchange-policy.py")
 
 # 复用回归兑换包装的读取/执行模板，只把商店 id 指向统一商店的排位商店。
 REBACK.EXCHANGE_SHOP_ID = SHOP_ID
@@ -295,10 +287,8 @@ def build_config_map(data: dict[str, Any]) -> dict[int, dict[str, Any]]:
     out: dict[int, dict[str, Any]] = {}
     for raw in data.get("items") or []:
         meta = parse_item_config(raw)
-        forbidden = QUALIFYING_SHOP_FORBIDDEN_GOODS.get(int(meta["index"]))
-        if forbidden:
-            meta["forbiddenReason"] = forbidden
-        elif raw.get("forbiddenReason"):
+        reason = EXCHANGE_POLICY.annotate_item(meta)
+        if not reason and raw.get("forbiddenReason"):
             meta["forbiddenReason"] = str(raw["forbiddenReason"])
         out[int(meta["index"])] = meta
     return out

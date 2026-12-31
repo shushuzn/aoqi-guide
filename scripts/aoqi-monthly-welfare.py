@@ -48,6 +48,17 @@ def _load_write_utils():
 
 WRITE_UTILS = _load_write_utils()
 
+
+def _load_exchange_policy():
+    path = os.path.join(HERE, "aoqi-exchange-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_exchange_policy_for_monthly_welfare", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+EXCHANGE_POLICY = _load_exchange_policy()
+
 SHOP_ID = 5
 ACT_ID = 1792
 SHOP_READ_CMD = "1008_20260313_es_0"
@@ -254,6 +265,7 @@ def load_shop_config(path: str = DEFAULT_CONFIG) -> dict[int, dict[str, Any]]:
         for k in ("grant", "comboType", "candidates", "options"):
             if k in parsed:
                 item[k] = parsed[k]
+        EXCHANGE_POLICY.annotate_item(item)
         items[idx] = item
     if not items:
         raise ConfigError("月福利商店配置为空")
@@ -593,6 +605,7 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                 "name": it["name"], "cost": it["costNum"], "limit": it["limitNum"],
                 "unlock": it.get("unlockDesc") or "", "kind": it["kind"],
                 "used": item_state(raw, i)["used"],
+                **({"forbiddenReason": it["forbiddenReason"]} if it.get("forbiddenReason") else {}),
             }
             for i, it in sorted(items.items())
         },
@@ -625,6 +638,8 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
             "usedBefore": st["used"], "unlocked": True,
             "unlockDesc": item.get("unlockDesc") or "",
         })
+        if item.get("forbiddenReason"):
+            row["forbiddenReason"] = item["forbiddenReason"]
         blocked: str | None = None
         if item.get("kind") == "BatchMaterial":
             grant = item.get("grant") or {}
@@ -650,9 +665,11 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                         row.setdefault("warnings", []).append(msg)
                         plan["warnings"].append(f"#{seq} {msg}")
 
-        # 解锁条件
+        # 账号级禁换优先于解锁/限购/余额等常规校验
         threshold = item.get("unlockThreshold")
-        if threshold is None:
+        if item.get("forbiddenReason"):
+            blocked = item["forbiddenReason"]
+        elif threshold is None:
             blocked = f"解锁条件未支持：{item.get('unlockDesc') or item.get('unlock') or '未知'}"
         elif ac < int(threshold):
             row["unlocked"] = False
@@ -1550,12 +1567,16 @@ def shop_overview(items: dict[int, dict[str, Any]], snapshot: dict[str, Any]) ->
     for idx, it in sorted(items.items()):
         st = item_state(raw, idx)
         unlocked = it.get("unlockThreshold") is not None and ac >= int(it["unlockThreshold"])
-        rows.append({
+        row = {
             "index": idx, "name": it["name"], "kind": it["kind"], "cost": int(it["costNum"]),
             "limit": int(it["limitNum"]), "used": st["used"],
             "remaining": max(0, int(it["limitNum"]) - st["used"]),
             "unlocked": unlocked, "unlock": it.get("unlockDesc") or "",
-        })
+            "forbidden": bool(it.get("forbiddenReason")),
+        }
+        if it.get("forbiddenReason"):
+            row["forbiddenReason"] = it["forbiddenReason"]
+        rows.append(row)
     return rows
 
 

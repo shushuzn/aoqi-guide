@@ -52,6 +52,17 @@ def _load_write_utils():
 WRITE_UTILS = _load_write_utils()
 
 
+def _load_exchange_policy():
+    path = os.path.join(HERE, "aoqi-exchange-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_exchange_policy_for_reback", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+EXCHANGE_POLICY = _load_exchange_policy()
+
+
 def _load_pet_acquire_utils():
     path = os.path.join(HERE, "aoqi-pet-acquire-utils.py")
     spec = importlib.util.spec_from_file_location("aoqi_pet_acquire_utils_for_reback", path)
@@ -883,7 +894,9 @@ def load_goods_meta() -> dict[int, dict[str, Any]]:
     for offer in activity.REBACK_EXCHANGE_GOODS_LV4:
         idx = int(offer.get("index") or 0)
         if idx > 0:
-            meta[idx] = dict(offer)
+            item = dict(offer)
+            EXCHANGE_POLICY.annotate_item(item)
+            meta[idx] = item
     return meta
 
 

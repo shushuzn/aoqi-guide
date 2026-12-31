@@ -88,7 +88,14 @@ def test_config():
     assert items[2]["costNum"] == 7800 and items[3]["costNum"] == 6800
     for it in items.values():
         assert it["cost"]["type"] == 134 and it["cost"]["id"] == 1
-    print("  ok  联盟商店配置 29 项、限购周期、解锁阈值与任选标签")
+    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {7,9,11}
+    assert "禁止兑换神觉水晶" in items[7]["forbiddenReason"]
+    assert "禁止兑换微灵星元" in items[9]["forbiddenReason"]
+    assert "禁止兑换金币" in items[11]["forbiddenReason"]
+    assert "forbiddenReason" not in items[8]  # 聚星结晶不是聚星精华
+    assert "forbiddenReason" not in items[10]  # 神觉源灵不是神觉水晶
+    assert "forbiddenReason" not in items[12]  # 金豆不是金币
+    print("  ok  联盟商店配置 29 项、限购周期、解锁阈值、任选标签与账号级禁换标记")
 
 
 def test_parse_picks():
@@ -217,10 +224,17 @@ def test_plan_block_rules():
     assert plan["canApply"] is False and "未找到选项" in plan["rows"][0]["blockedReason"]
     plan = mod.build_plan(items, mod.parse_picks(["2:qty=2"]), snap)
     assert plan["canApply"] is False and "超过限购" in plan["rows"][0]["blockedReason"]
+    # 账号级禁换项优先阻断
+    plan = mod.build_plan(items, mod.parse_picks(["7:qty=1", "9:qty=1", "11:qty=1"]), snap)
+    assert plan["canApply"] is False and len(plan["errors"]) == 3
+    assert all("禁止兑换" in r["blockedReason"] for r in plan["rows"])
+    assert "禁止兑换神觉水晶" in plan["rows"][0]["blockedReason"]
+    assert "禁止兑换微灵星元" in plan["rows"][1]["blockedReason"]
+    assert "禁止兑换金币" in plan["rows"][2]["blockedReason"]
     # 空计划不可执行
     plan = mod.build_plan(items, [], snap)
     assert plan["canApply"] is False
-    print("  ok  计划阻断：月/周限购、余额、联盟解锁、强化状态、实例/候选、任选与参数")
+    print("  ok  计划阻断：账号禁换、月/周限购、余额、联盟解锁、强化状态、实例/候选、任选与参数")
 
 
 def test_build_js_and_payload_rules():
@@ -288,6 +302,9 @@ def test_shop_overview_and_option_resolve():
     assert by[4]["unlocked"] is True and by[5]["remaining"] == 0
     assert by[0]["options"][1]["ident"] == "petopen:7067" and by[0]["options"][1]["owned"] is True
     assert by[0]["options"][2]["owned"] is False
+    assert by[7]["forbidden"] is True and "禁止兑换" in by[7]["forbiddenReason"]
+    assert by[9]["forbidden"] is True and by[11]["forbidden"] is True
+    assert by[8]["forbidden"] is False and by[10]["forbidden"] is False and by[12]["forbidden"] is False
     snap_low = fake_snapshot(ulv=6)
     rows_low = {r["index"]: r for r in mod.shop_overview(items, snap_low)}
     assert rows_low[4]["unlocked"] is False and rows_low[2]["unlocked"] is True

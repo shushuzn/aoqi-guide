@@ -35,6 +35,17 @@ def _load_write_utils():
 
 WRITE_UTILS = _load_write_utils()
 
+
+def _load_exchange_policy():
+    path = os.path.join(HERE, "aoqi-exchange-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_exchange_policy_for_league_shop", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+EXCHANGE_POLICY = _load_exchange_policy()
+
 SHOP_ID = 6
 ACT_ID = 1792
 SHOP_READ_CMD = "1008_20260313_es_0"
@@ -220,6 +231,7 @@ def load_shop_config(path: str = DEFAULT_CONFIG) -> dict[int, dict[str, Any]]:
         for k in ("grant", "comboType", "candidates", "options"):
             if k in parsed:
                 item[k] = parsed[k]
+        EXCHANGE_POLICY.annotate_item(item)
         items[idx] = item
     if not items:
         raise ConfigError("联盟商店配置为空")
@@ -529,6 +541,7 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                 "name": it["name"], "cost": it["costNum"], "limit": it["limitNum"],
                 "limitLabel": it["limitLabel"], "unlock": it.get("unlockDesc") or "",
                 "kind": it["kind"], "used": item_state(raw, it)["used"],
+                **({"forbiddenReason": it["forbiddenReason"]} if it.get("forbiddenReason") else {}),
             }
             for i, it in sorted(items.items())
         },
@@ -567,9 +580,13 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
             "limitLabel": item["limitLabel"], "usedBefore": st["used"], "unlocked": True,
             "unlockDesc": item.get("unlockDesc") or "",
         })
+        if item.get("forbiddenReason"):
+            row["forbiddenReason"] = item["forbiddenReason"]
         blocked: str | None = None
         threshold = item.get("unlockThreshold")
-        if not shop:
+        if item.get("forbiddenReason"):
+            blocked = item["forbiddenReason"]
+        elif not shop:
             blocked = "未检测到联盟商店数据 si6（可能未加入联盟）"
         elif in_league is False:
             blocked = "当前未加入联盟"
@@ -813,7 +830,10 @@ def shop_overview(items: dict[int, dict[str, Any]], snapshot: dict[str, Any]) ->
             "limit": int(it["limitNum"]), "limitLabel": it["limitLabel"], "used": st["used"],
             "remaining": max(0, int(it["limitNum"]) - st["used"]),
             "unlocked": unlocked, "unlock": it.get("unlockDesc") or "",
+            "forbidden": bool(it.get("forbiddenReason")),
         }
+        if it.get("forbiddenReason"):
+            row["forbiddenReason"] = it["forbiddenReason"]
         if it["kind"] == "Choice":
             row["options"] = [
                 {

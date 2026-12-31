@@ -75,6 +75,17 @@ def _load_write_utils():
 WRITE_UTILS = _load_write_utils()
 
 
+def _load_exchange_policy():
+    path = os.path.join(HERE, "aoqi-exchange-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_exchange_policy_for_activity", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+EXCHANGE_POLICY = _load_exchange_policy()
+
+
 def _load_pet_acquire_utils():
     path = os.path.join(HERE, "aoqi-pet-acquire-utils.py")
     spec = importlib.util.spec_from_file_location("aoqi_pet_acquire_utils_for_activity", path)
@@ -424,6 +435,8 @@ YP_PREVIEW_GOODS = [
     {"index": 14, "serverIndex": 15, "tab": 3, "name": "经验*1000000", "kind": "Material", "cost": 30, "limit": 4, "tokenType": 3, "openDate": "2025-12-25", "grantType": 140, "grantId": 1, "grantCount": 1000000, "simpleParams": "Material,140:1:1000000,45226,ValidAllAndGainWithMail"},
     {"index": 15, "serverIndex": 16, "tab": 3, "name": "聚星石*40", "kind": "Material", "cost": 20, "limit": 5, "tokenType": 3, "openDate": "2025-12-25", "grantType": 4, "grantId": 2076, "grantCount": 40, "simpleParams": "Material,4:2076:40,45226,ValidAllAndGainWithMail"},
 ]
+for _g in YP_PREVIEW_GOODS:
+    EXCHANGE_POLICY.annotate_item(_g)
 
 # 年费团队送豪礼（活动页「缄默禁庭——年费团队送豪礼」）：
 # ClientSA ACT_ID=5920，getInfo=1019_0 {ai:5920}，领取=1019_1；
@@ -816,16 +829,16 @@ REBACK_EXCHANGE_GOODS_LV4 = [
     {"index": 163, "tabId": 7, "name": "皮肤碎片*1", "kind": "BatchMaterial", "grant": {"type": 4, "id": 3063, "num": 1}, "simpleParams": "BatchMaterial,4:3063:1,1792", "daibiId": 2, "cost": 30, "limit": 100},
 ]
 REBACK_EXCHANGE_GOOD_KIND_LABELS = {"CommonEnhancePrize": "指定精灵养成", "BatchMaterial": "批量材料"}
-# 回归兑换商店账号级规则：禁止兑换金币（index 155）与皮肤碎片（index 163），红星（index 152）为最高优先兑换项。
+# 回归兑换商店禁换规则统一由 scripts/aoqi-exchange-policy.py 提供；红星（index 152）为最高优先兑换项。
 # 预览只列出可推荐商品（排除 forbidden），apply 端按同一规则硬阻断。
+for _g in REBACK_EXCHANGE_GOODS_LV4:
+    EXCHANGE_POLICY.annotate_item(_g)
 REBACK_EXCHANGE_FORBIDDEN_GOODS = {
-    155: "账号规则禁止兑换金币（index 155，金币*7000）",
-    163: "账号规则禁止兑换皮肤碎片（index 163，皮肤碎片*1）",
+    int(_g["index"]): _g["forbiddenReason"]
+    for _g in REBACK_EXCHANGE_GOODS_LV4 if _g.get("forbiddenReason")
 }
 REBACK_EXCHANGE_GOODS_PRIORITY = [152, 153, 154, 151, 150, 148, 149, 147]
 for _g in REBACK_EXCHANGE_GOODS_LV4:
-    if _g["index"] in REBACK_EXCHANGE_FORBIDDEN_GOODS:
-        _g["forbiddenReason"] = REBACK_EXCHANGE_FORBIDDEN_GOODS[_g["index"]]
     if _g["index"] in REBACK_EXCHANGE_GOODS_PRIORITY:
         _g["priorityRank"] = REBACK_EXCHANGE_GOODS_PRIORITY.index(_g["index"]) + 1
 
@@ -3510,9 +3523,11 @@ __WRITE_RESP_CLASSIFIER__
         eligibilityReadError: g.kind === 'Strengthen' ? packInfo.error : '',
         grant: g.grantType ? { type: g.grantType, id: g.grantId, count: g.grantCount } : null,
         simpleParams: g.simpleParams || '', openDate: g.openDate || '',
+        forbidden: !!g.forbiddenReason,
+        forbiddenReason: g.forbiddenReason || '',
       };
     });
-    const exchangeableGoods = goods.filter((g) => g.affordable && g.remainingTimes > 0);
+    const exchangeableGoods = goods.filter((g) => g.affordable && g.remainingTimes > 0 && !g.forbiddenReason);
     return { coins: coins, weeks: weeks, goods: goods, exchangeableGoods: exchangeableGoods, tc: tc, dc: dc };
   }
   const YP_RED_POWER = {6:[140,210,280,350,420,490,570,650],5:[100,150,200,250,300,350,425,500],4:[60,90,120,150,180,210,240,260],3:[40,60,80,100,120,140,160,180],2:[20,30,40,50,60,70,80,90],1:[0]};
@@ -3665,6 +3680,10 @@ __WRITE_RESP_CLASSIFIER__
           const g = cfg.ypPreviewGoods.filter((x) => Number(x.index) === Number(row.index))[0];
           const qty = Math.max(1, ypNum(row.qty));
           if (!g) { errors.push('未知商品 index=' + row.index); continue; }
+          if (g.forbiddenReason) {
+            errors.push('商品 index=' + g.index + ' 禁止兑换：' + g.forbiddenReason);
+            continue;
+          }
           let prepared = null;
           if (g.kind === 'Strengthen') {
             if (qty !== 1) { errors.push('强化项 index=' + g.index + ' 每次只能兑换 1 件'); continue; }
@@ -4713,6 +4732,10 @@ def summarize(val: dict) -> dict:
                 1 for g in all_goods
                 if isinstance(g, dict) and g.get("remainingTimes") == 0
             )
+            item["forbiddenGoodCount"] = sum(
+                1 for g in all_goods
+                if isinstance(g, dict) and g.get("forbiddenReason")
+            )
             item["claimable"] = len(act.get("claimable") or [])
             item["needsSelect"] = act.get("needsSelect") or []
             item["claimed"] = act.get("claimed") or []
@@ -5045,6 +5068,8 @@ def build_yp_preview_plan_config(task_path: str | None, plan_spec: str | None,
         if idx in seen_idx:
             raise SystemExit(f"--yp-preview-plan 中商品 index={idx} 重复")
         g = good_map[idx]
+        if g.get("forbiddenReason"):
+            raise SystemExit(f"商品 index={idx} 禁止兑换：{g['forbiddenReason']}")
         if g["limit"] > 0 and qty > g["limit"]:
             raise SystemExit(f"商品 index={idx} 数量 {qty} 超过总限购 {g['limit']}")
         if g["kind"] == "Strengthen" and qty > 1 and g.get("comboType") != "43":

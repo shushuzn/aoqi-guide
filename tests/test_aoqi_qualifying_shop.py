@@ -248,9 +248,11 @@ class TestQualifyingShopPlanning(unittest.TestCase):
         self.assertEqual([r["index"] for r in plan["items"]], [8])
 
     def test_forbidden_material_items_are_blocked_before_type_checks(self):
-        self.assertEqual(set(QM.QUALIFYING_SHOP_FORBIDDEN_GOODS), {12, 13, 14, 15, 16, 17})
         cmap = QM.build_config_map(self.cfg)
-        for idx in range(12, 18):
+        expected = {0, 12, 13, 14, 15, 16, 17}
+        actual = {idx for idx, meta in cmap.items() if meta.get("forbiddenReason")}
+        self.assertEqual(actual, expected)
+        for idx in expected:
             self.assertIn("禁止兑换", cmap[idx].get("forbiddenReason") or "")
         self.assertIsNone(cmap[11].get("forbiddenReason"))
         self.assertIsNone(cmap[18].get("forbiddenReason"))
@@ -263,12 +265,19 @@ class TestQualifyingShopPlanning(unittest.TestCase):
         for idx, err in zip(range(12, 18), plan["errors"]):
             self.assertTrue(err.startswith(f"{idx} "), err)
             self.assertIn("禁止兑换", err)
+        plan0 = QM.plan_picks([{"index": 0}], self.cfg, snap, EVO)
+        self.assertFalse(plan0["canApply"])
+        self.assertIn("禁止兑换金币", plan0["errors"][0])
 
     def test_unpriced_or_unknown_items_are_blocked(self):
+        cfg = copy.deepcopy(self.cfg)
+        raw0 = next(x for x in cfg["items"] if x["serverId"] == 0)
+        raw0["name"] = "测试无价商品"
+        raw0["simpleParams"] = "Material,104:1:1"
         snap = base_snapshot(currencies={3247: 100, 3248: 10})
         plan = QM.plan_picks([
             {"index": 0}, {"index": 99}, {"index": 1, "opt": 7434},
-        ], self.cfg, snap, EVO)
+        ], cfg, snap, EVO)
         self.assertFalse(plan["canApply"])
         text = "；".join(plan["errors"])
         self.assertIn("商品代价配置非法", text)
