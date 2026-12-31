@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 禁换规则补充亲密度道具：`scripts/aoqi-exchange-policy.py` 全局禁换清单新增亲密度道具（鲜花，材料类型 `19:` 按前缀全量拦截，含永恒誓言 `19:4`、心之花语 `19:3`、谢谢你鲜花 `19:7`、倾世玫瑰 `19:21`、绝世流星 `19:22`、蓝羽鲜花 `19:43`，并按名称 `永恒誓言`/`心之花语`/`倾世玫瑰`/`绝世流星` 及 `*鲜花` 后缀兜底），统一写入 `forbiddenReason` 并在规划阶段硬阻断；Choice 商品按选项级禁换，强化类兜底材料仍不误伤；永恒战场商店 `available` 与月福利中心总览自动排除该道具，同步策略、永恒战场商店与月福利中心测试、脚本索引和账号操作文档。
 - 永恒战场商店只报可执行项：`scripts/aoqi-eternalbattlefield-shop.py` 新增 `shop_available`，快照/回读结果写入 `available`（仅已解锁、未禁换、有余量、永恒战勋计价、当前余额买得起且 Choice 至少一个未拥有未禁换选项的商品，附 `maxAffordableQty`/`maxAffordableCost`），CLI 摘要直接输出 `available`/`availableAfter`；锁定、售罄、禁换、已拥有候选耗尽与非战勋商品不再进入可兑换清单，补充过滤规则回归测试与操作文档口径。
 - 全库扫描写回包 `$` 同类问题：`scripts/aoqi-write-utils.py` 公开 `is_nonfatal_dollar` 并在只读回包路径复用（养成写入 8 个 reject 函数、邮件/签到/每日活跃/排位/阵型/竞技场/VIP 礼包/皮肤与精灵详情只读解析）；星神猎取、星神兑换、皮肤与活动只读/写 JS 使用 `isNonFatalDollar`，仅 `3-` 类扩展号视为非致命提示，`1-`/`2-` 类与数字 `$` 仍报异常，业务 `r` 校验不变；补齐各模块回归断言。
 - 写响应分类修复：`scripts/aoqi-write-utils.py` 的 Python/JS 共享 `classifyWriteResp` 识别服务端 `$` 扩展号 `3-` 类非致命提示（客户端 `handleExtErrCode` 只处理 1/2 类）：`$="3--117"` 等仅 3 类提示且 `r=1` 时判为成功，不再被误归为不确定写；其他 `$` 与 `r≠1` 仍保持原阻断/不确定口径，补充 Python/JS 一致性回归用例。

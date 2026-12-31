@@ -91,9 +91,10 @@ def test_config():
     assert items[2]["options"][0]["ident"] == "petopen:7447"
     assert items[2]["options"][0]["label"] == "[灵初]昼夜引曙·诺雅"
     assert items[13]["kind"] == "BatchMaterial" and items[13]["grant"] == {"type": 19, "id": 4, "num": 1}
-    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {0, 9, 10, 11, 12, 27}
+    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {0, 9, 10, 11, 12, 13, 27}
     assert "禁止兑换金币" in items[12]["forbiddenReason"]
     assert "禁止兑换永恒战勋" in items[27]["forbiddenReason"]
+    assert "禁止兑换亲密度道具" in items[13]["forbiddenReason"]
     for i in range(15):
         assert items[i]["cost"]["type"] == 4 and items[i]["cost"]["id"] == 3237
     assert items[15]["cost"] == {"type": 4, "id": 3132, "num": 32}
@@ -213,16 +214,15 @@ def test_shop_available_only_actionable():
     by = {r["index"]: r for r in ov}
     assert by[15]["costCurrency"] == "4:3132" and by[5]["costCurrency"] == "4:3237"
     av = mod.shop_available(ov, 860)
-    assert [x["index"] for x in av] == [2, 7, 13], av
+    assert [x["index"] for x in av] == [2, 7], av
     av_by = {x["index"]: x for x in av}
     assert av_by[7]["maxAffordableQty"] == 4 and av_by[7]["maxAffordableCost"] == 200
-    assert av_by[13]["maxAffordableQty"] == 1 and av_by[13]["maxAffordableCost"] == 200
     assert [o["ident"] for o in av_by[2]["options"]] == ["petopen:7447", "petgain:6701", "petopen:6898"]
     # 余额不足只保留买得起的部分；已拥有全部选项/售罄/锁定/禁换/非战勋商品永远不进入清单
     av100 = mod.shop_available(ov, 100)
     assert [(x["index"], x["maxAffordableQty"], x["maxAffordableCost"]) for x in av100] == [(7, 2, 100)]
     assert mod.shop_available(ov, 0) == [] and mod.shop_available(ov, None) == []
-    assert [x["index"] for x in mod.shop_available(ov, 10000)] == [2, 7, 13]
+    assert [x["index"] for x in mod.shop_available(ov, 10000)] == [2, 7]
     print("  ok  可兑换清单只含当前可执行项（排除锁定/售罄/禁换/已拥有/非战勋/余额不足）")
 
 

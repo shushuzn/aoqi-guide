@@ -95,7 +95,7 @@ def test_config_and_option_indices():
     assert opt(14, "138:27")["index"] == 3 and opt(14, "138:27")["label"] == "破尽天下"
     assert opt(14, "138:26")["index"] == 4 and opt(14, "138:26")["label"] == "霸气"
     assert len(items[13]["options"]) == 23 and len(items[14]["options"]) == 12
-    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {15, 16, 17, 18}
+    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {15, 16, 17, 18, 20}
     assert "forbiddenReason" not in items[4]
     skin_opts = items[4]["options"]
     assert "forbiddenReason" not in skin_opts[0]
@@ -105,6 +105,7 @@ def test_config_and_option_indices():
     assert "禁止兑换经验果" in items[16]["forbiddenReason"]
     assert "禁止兑换金币" in items[17]["forbiddenReason"]
     assert "禁止兑换潜能果" in items[18]["forbiddenReason"]
+    assert "禁止兑换亲密度道具" in items[20]["forbiddenReason"]
     print("  ok  月福利商店配置 21 项、解锁阈值、任选下标与账号级禁换标记")
 
 
@@ -337,7 +338,7 @@ def test_shop_overview_and_option_resolve():
     shard_rows = [o for o in by[4]["options"] if o["ident"] == "4:3063"]
     assert len(shard_rows) == 1 and "禁止兑换皮肤碎片" in shard_rows[0]["forbiddenReason"]
     assert all("forbiddenReason" not in o for o in by[4]["options"] if o["ident"] != "4:3063")
-    assert by[15]["forbidden"] is True and by[16]["forbidden"] is True and by[17]["forbidden"] is True and by[18]["forbidden"] is True
+    assert by[15]["forbidden"] is True and by[16]["forbidden"] is True and by[17]["forbidden"] is True and by[18]["forbidden"] is True and by[20]["forbidden"] is True
     opt, err = mod.resolve_option(items[14], "#8")
     assert err is None and opt["ident"] == "138:22"
     opt, err = mod.resolve_option(items[13], "圣战魂")

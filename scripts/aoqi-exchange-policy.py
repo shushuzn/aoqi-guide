@@ -11,7 +11,8 @@
 - Choice 商品按任选项判定：禁换项只写入选项 forbiddenReason，仅当全部选项都禁换时
   才整项阻断（例如“皮肤/皮肤碎片多选1”允许选皮肤，皮肤碎片选项被阻断）；
 - 强化类商品（Strengthen / CommonEnhancePrize）的 simpleParams 可能附带可选的
-  材料兜底项，只按名称判定，避免误伤红星/元魂强化。
+  材料兜底项，只按名称判定，避免误伤红星/元魂强化；
+- 亲密度道具（鲜花，材料 type=19）按材料 key 前缀 `19:` 或名称（永恒誓言/鲜花等）拦截。
 """
 from __future__ import annotations
 
@@ -63,10 +64,20 @@ FORBIDDEN_REWARDS = (
     {"name": "微灵星元", "materialKeys": ("138:90",)},
     {"name": "拓星精华", "materialKeys": ("4:3194",)},
     {"name": "永恒战勋", "materialKeys": ("4:3237",)},
+    {
+        "name": "亲密度道具",
+        "materialKeys": ("19:3", "19:4", "19:7", "19:21", "19:22", "19:43"),
+        "materialKeyPrefixes": ("19:",),
+        "names": ("永恒誓言", "心之花语", "倾世玫瑰", "绝世流星"),
+        "nameSuffixes": ("鲜花",),
+    },
 )
 FORBIDDEN_NAMES = tuple(rule["name"] for rule in FORBIDDEN_REWARDS)
 FORBIDDEN_MATERIAL_KEYS = frozenset(
     key for rule in FORBIDDEN_REWARDS for key in rule["materialKeys"]
+)
+FORBIDDEN_MATERIAL_PREFIXES = tuple(
+    prefix for rule in FORBIDDEN_REWARDS for prefix in rule.get("materialKeyPrefixes", ())
 )
 
 
@@ -81,7 +92,7 @@ def normalize_base_name(name: Any) -> str:
 
 
 def _rule_name_matches(base: str, rule: dict[str, Any]) -> bool:
-    if base == rule["name"]:
+    if base == rule["name"] or base in rule.get("names", ()):
         return True
     return any(base.endswith(suffix) for suffix in rule.get("nameSuffixes", ()))
 
@@ -94,9 +105,15 @@ def _rule_for_name(name: Any) -> dict[str, Any] | None:
     return None
 
 
+def _rule_key_matches(key: str, rule: dict[str, Any]) -> bool:
+    if key in rule["materialKeys"]:
+        return True
+    return any(key.startswith(prefix) for prefix in rule.get("materialKeyPrefixes", ()))
+
+
 def _rule_for_key(key: str) -> dict[str, Any] | None:
     for rule in FORBIDDEN_REWARDS:
-        if key in rule["materialKeys"]:
+        if _rule_key_matches(key, rule):
             return rule
     return None
 

@@ -20,11 +20,11 @@ def load_policy():
 def test_rule_set_covers_global_ban_list():
     mod = load_policy()
     assert set(mod.FORBIDDEN_NAMES) == {
-        "金币", "金豆", "皮肤碎片", "神觉水晶", "聚星精华", "经验元魂", "元魂觉醒碎片", "经验果", "潜能果", "微灵星元", "拓星精华", "永恒战勋",
+        "金币", "金豆", "皮肤碎片", "神觉水晶", "聚星精华", "经验元魂", "元魂觉醒碎片", "经验果", "潜能果", "微灵星元", "拓星精华", "永恒战勋", "亲密度道具",
     }
     for name in mod.FORBIDDEN_NAMES:
         assert mod.forbidden_reason(f"{name}*10") and f"禁止兑换{name}" in mod.forbidden_reason(f"{name}*10")
-    print("  ok  全局禁换清单覆盖 12 类奖励")
+    print("  ok  全局禁换清单覆盖 13 类奖励")
 
 
 def test_name_and_material_key_matching():
@@ -43,8 +43,15 @@ def test_name_and_material_key_matching():
         ("微灵星元*5000", "Material,138:90:5000,45226", "Material", "微灵星元"),
         ("拓星精华*20", "BatchMaterial,4:3194:20,1792", "BatchMaterial", "拓星精华"),
         ("永恒战勋*40", "BatchMaterial,4:3237:40,1792", "BatchMaterial", "永恒战勋"),
-        # 名称不同但材料 key 命中时仍应拦截
+        ("永恒誓言*1", "Material,19:4:1,1792", "Material", "亲密度道具"),
+        ("心之花语*1", "BatchMaterial,19:3:1,1792", "BatchMaterial", "亲密度道具"),
+        ("谢谢你鲜花*1", "BatchMaterial,19:7:1,1792", "BatchMaterial", "亲密度道具"),
+        ("倾世玫瑰*1", "BatchMaterial,19:21:1,1792", "BatchMaterial", "亲密度道具"),
+        ("绝世流星*1", "BatchMaterial,19:22:1,1792", "BatchMaterial", "亲密度道具"),
+        ("蓝羽鲜花*2", "BatchMaterial,19:43:2,1792", "BatchMaterial", "亲密度道具"),
+        # 名称不同但材料 key 命中时仍应拦截；19: 前缀覆盖尚未枚举的新鲜花道具
         ("测试金币礼包", "BatchMaterial,8:1:10,1792", "BatchMaterial", "金币"),
+        ("未知道具", "BatchMaterial,19:999:1,1792", "BatchMaterial", "亲密度道具"),
     ]
     for name, simple_params, kind, reward in cases:
         reason = mod.forbidden_reason(name, kind=kind or "BatchMaterial", simple_params=simple_params)
@@ -110,6 +117,18 @@ def test_choice_material_option_policy_and_strengthen_fallback():
         kind="BatchMaterial",
         simple_params="BatchMaterial,4:1384:50,1792",
     )
+    # Choice 中的亲密度道具只禁换对应选项
+    flower_item = {
+        "name": "皮肤/鲜花多选1", "kind": "Choice",
+        "simpleParams": "Choice,|PetSkinBuy,3002|Material,19:4:1,1792",
+        "options": [
+            {"index": 0, "kind": "PetSkinBuy", "ident": "petskinbuy:3002", "label": "皮肤3002"},
+            {"index": 1, "kind": "Material", "ident": "19:4", "label": "永恒誓言*1"},
+        ],
+    }
+    assert mod.annotate_item(flower_item) is None
+    assert "forbiddenReason" not in flower_item["options"][0]
+    assert "禁止兑换亲密度道具" in flower_item["options"][1]["forbiddenReason"]
     print("  ok  Choice 仅禁换选项级阻断并保留皮肤选项，且不误伤强化商品兜底选项")
 
 
