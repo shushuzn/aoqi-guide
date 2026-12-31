@@ -12,10 +12,11 @@
 - `aoqi-eternalbattlefield.py --op info`（schema `aoqi-eternalbattlefield/1`）
 - `aoqi-eternalbattlefield-shop.py`（schema `aoqi-eternalbattlefield-shop/1`）
 
-只使用 `--max-age-minutes`（有限正数）内的快照；过期、损坏、`ok` 非 true 或未提供的来源
-不产出下一步。永恒战场普通关卡若在尝试记录中已失败则不推荐该关卡，改列入
-blocked 并保留伤害占比与缺口；尝试记录损坏或格式无效时同样不推荐永恒战场关卡。
-结果 JSON 只写仓库外。
+只使用 `--max-age-minutes`（有限正数）内的快照；过期、损坏、`ok` 非 true、内层
+结构畸形或未提供的来源不产出下一步，内层结构畸形记入 `errorSources` 与 `warnings`。
+永恒战场普通关卡若在尝试记录中已失败则不推荐该关卡，改列入 `blocked` 并保留伤害
+占比与缺口；尝试记录损坏或任一记录条目格式无效时同样不推荐永恒战场关卡。
+每条建议附带只读 `suggestedCommand`（不含任何写参数）。结果 JSON 只写仓库外。
 """
 from __future__ import annotations
 
@@ -23,8 +24,9 @@ import argparse
 import datetime as dt
 import importlib.util
 import json
-import math
 import os
+import re
+import shlex
 import sys
 from typing import Any
 
@@ -61,28 +63,40 @@ ACTIVITY_LABELS = {
     "star-rank": "奥奇之星",
 }
 
+_WRITE_UTILS = None
+_EXCHANGE_POLICY = None
+
+
+class SourceFormatError(ValueError):
+    """来源快照内层结构不符合预期。"""
+
 
 def load_write_utils():
+    global _WRITE_UTILS
+    if _WRITE_UTILS is not None:
+        return _WRITE_UTILS
     path = os.path.join(HERE, "aoqi-write-utils.py")
     spec = importlib.util.spec_from_file_location("aoqi_write_utils_next_step", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    _WRITE_UTILS = mod
+    return mod
+
+
+def load_exchange_policy():
+    global _EXCHANGE_POLICY
+    if _EXCHANGE_POLICY is not None:
+        return _EXCHANGE_POLICY
+    path = os.path.join(HERE, "aoqi-exchange-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_exchange_policy_next_step", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _EXCHANGE_POLICY = mod
     return mod
 
 
 def parse_time(value: Any) -> dt.datetime | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    text = value.strip()
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = dt.datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=dt.timezone.utc)
-    return parsed.astimezone(dt.timezone.utc)
+    return load_write_utils().parse_utc_timestamp(value)
 
 
 def _doc_timestamp(doc: dict[str, Any]) -> Any:
@@ -94,6 +108,62 @@ def _doc_timestamp(doc: dict[str, Any]) -> Any:
 
 def _as_int(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _need_dict(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise SourceFormatError(f"{label} 必须是对象，实际为 {type(value).__name__}")
+    return value
+
+
+def _need_list(value: Any, label: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise SourceFormatError(f"{label} 必须是数组，实际为 {type(value).__name__}")
+    return value
+
+
+def _opt_dict(container: dict[str, Any], key: str, label: str) -> dict[str, Any]:
+    value = container.get(key)
+    if value is None:
+        return {}
+    return _need_dict(value, f"{label}.{key}")
+
+
+def _opt_list(container: dict[str, Any], key: str, label: str) -> list[Any]:
+    value = container.get(key)
+    if value is None:
+        return []
+    return _need_list(value, f"{label}.{key}")
+
+
+def _need_int_field(container: dict[str, Any], key: str, label: str) -> int:
+    value = container.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise SourceFormatError(f"{label}.{key} 必须是整数，实际为 {value!r}")
+    return value
+
+
+def _opt_int_field(container: dict[str, Any], key: str, label: str, default: int = 0) -> int:
+    value = container.get(key)
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise SourceFormatError(f"{label}.{key} 必须是整数，实际为 {value!r}")
+    return value
+
+
+def _count_items(value: Any, label: str) -> int:
+    if isinstance(value, list):
+        for idx, item in enumerate(value):
+            if isinstance(item, bool) or not isinstance(item, (int, dict, str)):
+                raise SourceFormatError(
+                    f"{label}[{idx}] 必须是整数、字符串或对象，实际为 {type(item).__name__}")
+        return len(value)
+    if isinstance(value, int) and not isinstance(value, bool):
+        if value < 0:
+            raise SourceFormatError(f"{label} 不能为负数：{value}")
+        return value
+    raise SourceFormatError(f"{label} 必须是数组或非负整数，实际为 {type(value).__name__}")
 
 
 def _names_preview(values: Any, limit: int = 3) -> list[str]:
@@ -113,9 +183,12 @@ def _names_preview(values: Any, limit: int = 3) -> list[str]:
 
 def check_freshness(kind: str, doc: dict[str, Any], now: dt.datetime,
                     max_age_minutes: float) -> dict[str, Any]:
-    if (isinstance(max_age_minutes, bool) or not isinstance(max_age_minutes, (int, float))
-            or not math.isfinite(max_age_minutes) or max_age_minutes <= 0):
-        raise ValueError("max_age_minutes 必须为有限正数")
+    load_write_utils().validate_age_limit(
+        max_age_minutes, allow_none=False, allow_zero=False, label="max_age_minutes")
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    else:
+        now = now.astimezone(dt.timezone.utc)
     expected_schema = SOURCE_SCHEMAS[kind]
     status: dict[str, Any] = {
         "source": kind,
@@ -149,17 +222,44 @@ def check_freshness(kind: str, doc: dict[str, Any], now: dt.datetime,
     return status
 
 
+def _activity_command(name: str) -> str:
+    return ("python3 scripts/aoqi-activity.py --activities " + shlex.quote(str(name))
+            + " --out ../.aoqi-tmp/next-step-activity.json")
+
+
 def _collect_activity(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                       blocked: list[dict[str, Any]]) -> None:
-    activities = doc.get("activities")
-    if not isinstance(activities, dict):
-        return
+    activities = _need_dict(doc.get("activities"), "activity.activities")
     for name, act in activities.items():
-        if not isinstance(act, dict) or act.get("ok") is False:
+        if not isinstance(name, str) or not name:
+            raise SourceFormatError(f"activity.activities 的键必须是活动名字符串：{name!r}")
+        label = f"activity.activities.{name}"
+        _need_dict(act, label)
+        ok = act.get("ok")
+        if not isinstance(ok, bool):
+            raise SourceFormatError(f"{label}.ok 必须是布尔值，实际为 {ok!r}")
+        available = act.get("available")
+        if available is not None and not isinstance(available, bool):
+            raise SourceFormatError(f"{label}.available 必须是布尔值，实际为 {available!r}")
+        # 探测失败或明确标记不可用（含服务器 r=-26 的已结束/未开放活动）不产出下一步。
+        if not ok or available is False:
             continue
-        label = ACTIVITY_LABELS.get(name, name)
-        claimable = max(0, _as_int(act.get("claimable"))) + max(0, _as_int(act.get("claimableFixed")))
+        for key in ("claimableDetails", "items", "exchangeableGoods", "needsSelect",
+                    "claimed", "remainingDetails", "claimedDetails", "paidFixedClaimable"):
+            if key in act and act[key] is not None:
+                _need_list(act[key], f"{label}.{key}")
+        needs_select = act.get("needsSelect") or []
+        for idx, item in enumerate(needs_select):
+            _need_dict(item, f"{label}.needsSelect[{idx}]")
+        goods = act.get("exchangeableGoods")
+        if goods is not None:
+            _need_list(goods, f"{label}.exchangeableGoods")
+        claimable = 0
+        for key in ("claimable", "claimableFixed"):
+            if key in act and act[key] is not None:
+                claimable += _count_items(act[key], f"{label}.{key}")
         items = _names_preview(act.get("items") or act.get("claimableDetails"))
+        command = _activity_command(name)
         if claimable > 0:
             detail = f"可领 {claimable} 项"
             if items:
@@ -168,27 +268,27 @@ def _collect_activity(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                 "id": f"activity:{name}:claim",
                 "priority": 10,
                 "action": "claim",
-                "title": f"领取{label}",
+                "title": f"领取{ACTIVITY_LABELS.get(name, name)}",
                 "detail": detail,
                 "source": "activity",
                 "requiresUserConfirmation": True,
+                "suggestedCommand": command,
                 "evidence": {"activity": name, "claimable": claimable, "items": items},
             })
-        needs_select = act.get("needsSelect")
-        if isinstance(needs_select, list) and needs_select:
+        if needs_select:
             next_steps.append({
                 "id": f"activity:{name}:select",
                 "priority": 15,
                 "action": "select",
-                "title": f"{label}有自选奖励待确认",
+                "title": f"{ACTIVITY_LABELS.get(name, name)}有自选奖励待确认",
                 "detail": f"待选自选 {len(needs_select)} 项，需先核对候选池与账号养成后给出唯一推荐",
                 "source": "activity",
                 "requiresUserConfirmation": True,
+                "suggestedCommand": command,
                 "evidence": {"activity": name, "needsSelectCount": len(needs_select)},
             })
         if name == "yp-preview":
-            goods = act.get("exchangeableGoods")
-            if isinstance(goods, list) and goods:
+            if goods:
                 names = _names_preview(goods, limit=3)
                 detail = f"可兑换 {len(goods)} 项"
                 if names:
@@ -201,22 +301,32 @@ def _collect_activity(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                     "detail": detail,
                     "source": "activity",
                     "requiresUserConfirmation": True,
+                    "suggestedCommand": command,
                     "evidence": {"exchangeableGoodCount": len(goods)},
                 })
 
 
 def _collect_daily(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                    blocked: list[dict[str, Any]]) -> None:
-    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
-    sign = summary.get("sign") if isinstance(summary.get("sign"), dict) else {}
-    daily = summary.get("daily") if isinstance(summary.get("daily"), dict) else {}
-    fixed = sign.get("claimableFixed")
-    fixed_count = len(fixed) if isinstance(fixed, list) else 0
-    needs_select = sign.get("needsSelect") if isinstance(sign.get("needsSelect"), list) else []
-    day_prizes = daily.get("dayPrizes") if isinstance(daily.get("dayPrizes"), list) else []
-    week_prizes = daily.get("weekPrizes") if isinstance(daily.get("weekPrizes"), list) else []
-    day_count = sum(1 for p in day_prizes if isinstance(p, dict) and p.get("claimable") is True)
-    week_count = sum(1 for p in week_prizes if isinstance(p, dict) and p.get("claimable") is True)
+    summary = _need_dict(doc.get("summary"), "daily.summary")
+    sign = _opt_dict(summary, "sign", "daily.summary")
+    daily = _opt_dict(summary, "daily", "daily.summary")
+    fixed = _opt_list(sign, "claimableFixed", "daily.summary.sign")
+    needs_select = _opt_list(sign, "needsSelect", "daily.summary.sign")
+    for idx, item in enumerate(fixed):
+        _need_dict(item, f"daily.summary.sign.claimableFixed[{idx}]")
+    for idx, item in enumerate(needs_select):
+        _need_dict(item, f"daily.summary.sign.needsSelect[{idx}]")
+    day_prizes = _opt_list(daily, "dayPrizes", "daily.summary.daily")
+    week_prizes = _opt_list(daily, "weekPrizes", "daily.summary.daily")
+    for idx, item in enumerate(day_prizes):
+        _need_dict(item, f"daily.summary.daily.dayPrizes[{idx}]")
+    for idx, item in enumerate(week_prizes):
+        _need_dict(item, f"daily.summary.daily.weekPrizes[{idx}]")
+    fixed_count = len(fixed)
+    day_count = sum(1 for p in day_prizes if p.get("claimable") is True)
+    week_count = sum(1 for p in week_prizes if p.get("claimable") is True)
+    command = "python3 scripts/aoqi-daily.py --op info --out ../.aoqi-tmp/next-step-daily.json"
     if fixed_count or day_count or week_count:
         details = []
         if fixed_count:
@@ -233,9 +343,10 @@ def _collect_daily(doc: dict[str, Any], next_steps: list[dict[str, Any]],
             "detail": "，".join(details),
             "source": "daily",
             "requiresUserConfirmation": True,
+            "suggestedCommand": command,
             "evidence": {"fixed": fixed_count, "day": day_count, "week": week_count},
         })
-    if isinstance(needs_select, list) and needs_select:
+    if needs_select:
         next_steps.append({
             "id": "daily:select",
             "priority": 16,
@@ -244,15 +355,20 @@ def _collect_daily(doc: dict[str, Any], next_steps: list[dict[str, Any]],
             "detail": f"待选 {len(needs_select)} 项",
             "source": "daily",
             "requiresUserConfirmation": True,
+            "suggestedCommand": command,
             "evidence": {"needsSelectCount": len(needs_select)},
         })
 
 
 def _collect_vipgift(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                      blocked: list[dict[str, Any]]) -> None:
-    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
-    weekly = summary.get("weekly") if isinstance(summary.get("weekly"), dict) else {}
-    monthly = summary.get("monthly") if isinstance(summary.get("monthly"), dict) else {}
+    summary = _need_dict(doc.get("summary"), "vipgift.summary")
+    weekly = _opt_dict(summary, "weekly", "vipgift.summary")
+    monthly = _opt_dict(summary, "monthly", "vipgift.summary")
+    for gift, label in ((weekly, "weekly"), (monthly, "monthly")):
+        if "canClaim" in gift and not isinstance(gift.get("canClaim"), bool):
+            raise SourceFormatError(
+                f"vipgift.summary.{label}.canClaim 必须是布尔值，实际为 {gift.get('canClaim')!r}")
     names = []
     if weekly.get("canClaim") is True:
         names.append("周礼包")
@@ -267,30 +383,36 @@ def _collect_vipgift(doc: dict[str, Any], next_steps: list[dict[str, Any]],
             "detail": f"VIP{summary.get('vipLevel') if summary.get('vipLevel') is not None else ''} 可领：" + "、".join(names),
             "source": "vipgift",
             "requiresUserConfirmation": True,
+            "suggestedCommand": "python3 scripts/aoqi-vipgift.py --op info --out ../.aoqi-tmp/next-step-vipgift.json",
             "evidence": {"weekly": weekly.get("canClaim"), "monthly": monthly.get("canClaim")},
         })
 
 
 def _collect_urc(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                  blocked: list[dict[str, Any]]) -> None:
-    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
-    raw_days = summary.get("claimableDays")
-    if not isinstance(raw_days, list):
-        return
+    summary = _need_dict(doc.get("summary"), "urc.summary")
+    raw_days = _need_list(summary.get("claimableDays"), "urc.summary.claimableDays")
     fixed: list[dict[str, Any]] = []
     choices: list[dict[str, Any]] = []
-    for raw in raw_days:
-        if not isinstance(raw, dict):
-            continue
-        day = _as_int(raw.get("day"))
+    for idx, raw in enumerate(raw_days):
+        label = f"urc.summary.claimableDays[{idx}]"
+        _need_dict(raw, label)
+        day = _need_int_field(raw, "day", label)
         if day <= 0:
-            continue
-        kind = str(raw.get("kind") or "")
-        desc = raw.get("desc") if isinstance(raw.get("desc"), str) else ""
-        row = {"day": day, "index": _as_int(raw.get("index")), "kind": kind}
-        if desc.strip():
+            raise SourceFormatError(f"{label}.day 必须为正整数：{day}")
+        index = _opt_int_field(raw, "index", label)
+        kind = raw.get("kind")
+        if kind is not None and not isinstance(kind, str):
+            raise SourceFormatError(f"{label}.kind 必须是字符串，实际为 {kind!r}")
+        kind = kind or ""
+        desc = raw.get("desc")
+        if desc is not None and not isinstance(desc, str):
+            raise SourceFormatError(f"{label}.desc 必须是字符串，实际为 {desc!r}")
+        row = {"day": day, "index": index, "kind": kind}
+        if (desc or "").strip():
             row["desc"] = desc.strip()
         (choices if kind.startswith("choice_") else fixed).append(row)
+    command = "python3 scripts/aoqi-urc.py --op info --out ../.aoqi-tmp/next-step-urc.json"
     if fixed:
         labels = [f"第{d['day']}天（{d.get('desc') or d['kind'] or '奖励'}）" for d in fixed[:3]]
         detail = f"可领 {len(fixed)} 天：" + "、".join(labels)
@@ -302,6 +424,7 @@ def _collect_urc(doc: dict[str, Any], next_steps: list[dict[str, Any]],
             "detail": detail,
             "source": "urc",
             "requiresUserConfirmation": True,
+            "suggestedCommand": command,
             "evidence": {"days": fixed},
         })
     if choices:
@@ -315,28 +438,42 @@ def _collect_urc(doc: dict[str, Any], next_steps: list[dict[str, Any]],
             "detail": detail + "；需先核对候选池与账号养成后给出唯一推荐",
             "source": "urc",
             "requiresUserConfirmation": True,
+            "suggestedCommand": command,
             "evidence": {"days": choices},
         })
 
 
 def _collect_ltxl(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                   blocked: list[dict[str, Any]]) -> None:
-    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
-    if summary.get("open") is False:
+    summary = _need_dict(doc.get("summary"), "ltxl.summary")
+    open_flag = summary.get("open")
+    if open_flag is not None and not isinstance(open_flag, bool):
+        raise SourceFormatError(f"ltxl.summary.open 必须是布尔值，实际为 {open_flag!r}")
+    if open_flag is False:
         return
-    raw_rewards = summary.get("scoreRewards")
+    raw_rewards = _need_list(summary.get("scoreRewards"), "ltxl.summary.scoreRewards")
     rewards: list[dict[str, Any]] = []
-    if isinstance(raw_rewards, list):
-        for raw in raw_rewards:
-            if not isinstance(raw, dict):
-                continue
-            if raw.get("eligible") is True and raw.get("claimed") is not True:
-                rewards.append({
-                    "serverId": _as_int(raw.get("serverId")),
-                    "threshold": _as_int(raw.get("threshold")),
-                    "desc": str(raw.get("desc") or ""),
-                })
-    count = len(rewards) if rewards else max(0, _as_int(summary.get("claimableScoreCount")))
+    for idx, raw in enumerate(raw_rewards):
+        label = f"ltxl.summary.scoreRewards[{idx}]"
+        _need_dict(raw, label)
+        for flag in ("eligible", "claimed"):
+            if flag in raw and raw[flag] is not None and not isinstance(raw[flag], bool):
+                raise SourceFormatError(f"{label}.{flag} 必须是布尔值，实际为 {raw[flag]!r}")
+        server_id = _opt_int_field(raw, "serverId", label)
+        threshold = _opt_int_field(raw, "threshold", label)
+        desc = raw.get("desc")
+        if desc is not None and not isinstance(desc, str):
+            raise SourceFormatError(f"{label}.desc 必须是字符串，实际为 {desc!r}")
+        if raw.get("eligible") is True and raw.get("claimed") is not True:
+            rewards.append({
+                "serverId": server_id,
+                "threshold": threshold,
+                "desc": desc or "",
+            })
+    claimable_count = _opt_int_field(summary, "claimableScoreCount", "ltxl.summary")
+    if claimable_count < 0:
+        raise SourceFormatError(f"ltxl.summary.claimableScoreCount 不能为负数：{claimable_count}")
+    count = len(rewards) if rewards else claimable_count
     if count <= 0:
         return
     detail = f"可领 {count} 档积分奖励"
@@ -351,23 +488,29 @@ def _collect_ltxl(doc: dict[str, Any], next_steps: list[dict[str, Any]],
         "detail": detail,
         "source": "ltxl",
         "requiresUserConfirmation": True,
+        "suggestedCommand": "python3 scripts/aoqi-longtingxunli.py --op info --out ../.aoqi-tmp/next-step-ltxl.json",
         "evidence": {"claimableCount": count, "rewards": rewards,
-                     "totalScore": _as_int(summary.get("totalScore"))},
+                     "totalScore": _opt_int_field(summary, "totalScore", "ltxl.summary")},
     })
 
 
 def _collect_lingchuwen(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                         blocked: list[dict[str, Any]]) -> None:
-    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
-    if summary.get("complete") is True:
+    summary = _need_dict(doc.get("summary"), "lingchuwen.summary")
+    complete = summary.get("complete")
+    if complete is not None and not isinstance(complete, bool):
+        raise SourceFormatError(f"lingchuwen.summary.complete 必须是布尔值，实际为 {complete!r}")
+    if complete is True:
         return
-    stage = _as_int(summary.get("nextStage"))
-    remaining = _as_int(summary.get("remainingWins"))
+    stage = _need_int_field(summary, "nextStage", "lingchuwen.summary")
+    remaining = _need_int_field(summary, "remainingWins", "lingchuwen.summary")
+    passed = _opt_int_field(summary, "passed", "lingchuwen.summary")
+    total = _opt_int_field(summary, "total", "lingchuwen.summary", default=15) or 15
+    team_id = summary.get("nextTeamId")
+    if team_id is not None and (isinstance(team_id, bool) or not isinstance(team_id, int)):
+        raise SourceFormatError(f"lingchuwen.summary.nextTeamId 必须是整数，实际为 {team_id!r}")
     if not (1 <= stage <= 15) or remaining <= 0:
         return
-    passed = _as_int(summary.get("passed"))
-    total = _as_int(summary.get("total")) or 15
-    team_id = summary.get("nextTeamId")
     detail = f"当前通过 {passed}/{total} 阵，下一阵第{stage}阵"
     if isinstance(team_id, int) and not isinstance(team_id, bool) and team_id > 0:
         detail += f"（teamId={team_id}）"
@@ -380,39 +523,56 @@ def _collect_lingchuwen(doc: dict[str, Any], next_steps: list[dict[str, Any]],
         "detail": detail,
         "source": "lingchuwen",
         "requiresUserConfirmation": True,
+        "suggestedCommand": "python3 scripts/aoqi-lingchuwen.py --op info --out ../.aoqi-tmp/next-step-lingchuwen.json",
         "evidence": {"stage": stage, "teamId": team_id, "passed": passed, "total": total,
                      "remainingWins": remaining},
     })
 
 
-def _collect_ebf_info(doc: dict[str, Any], ledger: dict[str, Any],
-                      next_steps: list[dict[str, Any]], blocked: list[dict[str, Any]]) -> None:
-    state = doc.get("stateBefore") if isinstance(doc.get("stateBefore"), dict) else {}
-    summary = doc.get("summary") if isinstance(doc.get("summary"), dict) else {}
+def _collect_ebf_info(doc: dict[str, Any], ledger_attempts: dict[str, Any],
+                      ledger_warning: str, next_steps: list[dict[str, Any]],
+                      blocked: list[dict[str, Any]]) -> None:
+    state_raw = doc.get("stateBefore")
+    summary_raw = doc.get("summary")
+    if state_raw is not None:
+        state_raw = _need_dict(state_raw, "ebf-info.stateBefore")
+    if summary_raw is not None:
+        summary_raw = _need_dict(summary_raw, "ebf-info.summary")
+    if state_raw is None and summary_raw is None:
+        raise SourceFormatError("ebf-info 缺少对象类型的 stateBefore/summary")
+    state = state_raw or {}
+    summary = summary_raw or {}
     next_fight = state.get("nextFight") or summary.get("nextFight")
-    if not isinstance(next_fight, dict):
+    if next_fight is None:
         return
-    campaign = next_fight.get("campaign")
-    big = next_fight.get("bigLevel")
-    sub = next_fight.get("subLevel")
-    if any(isinstance(v, bool) or not isinstance(v, int) for v in (campaign, big, sub)):
-        return
-    if big < 0 or sub < 0:
-        return
+    _need_dict(next_fight, "ebf-info.nextFight")
+    campaign = _need_int_field(next_fight, "campaign", "ebf-info.nextFight")
+    big = _need_int_field(next_fight, "bigLevel", "ebf-info.nextFight")
+    sub = _need_int_field(next_fight, "subLevel", "ebf-info.nextFight")
+    if campaign < 0 or big < 0 or sub < 0:
+        raise SourceFormatError(
+            f"ebf-info.nextFight 坐标不能为负数：{campaign}:{big}:{sub}")
     key = f"{campaign}:{big}:{sub}"
-    campaigns = state.get("campaigns") or summary.get("campaigns") or []
+    campaigns_raw = state.get("campaigns")
+    if campaigns_raw is None:
+        campaigns_raw = summary.get("campaigns")
+    if campaigns_raw is not None:
+        _need_list(campaigns_raw, "ebf-info.campaigns")
+        for idx, camp in enumerate(campaigns_raw):
+            _need_dict(camp, f"ebf-info.campaigns[{idx}]")
+    campaigns = campaigns_raw or []
     camp_name = ""
-    if isinstance(campaigns, list):
-        matched = next((c for c in campaigns if isinstance(c, dict)
-                        and _as_int(c.get("campaignId")) == campaign), None)
-        if (matched is None and len(campaigns) == 1 and isinstance(campaigns[0], dict)
-                and (isinstance(campaigns[0].get("campaignId"), bool)
-                     or not isinstance(campaigns[0].get("campaignId"), int))):
-            matched = campaigns[0]
-        if matched is not None:
-            camp_name = str(matched.get("name") or "")
+    matched = next((c for c in campaigns if _as_int(c.get("campaignId")) == campaign), None)
+    if (matched is None and len(campaigns) == 1 and isinstance(campaigns[0], dict)
+            and (isinstance(campaigns[0].get("campaignId"), bool)
+                 or not isinstance(campaigns[0].get("campaignId"), int))):
+        matched = campaigns[0]
+    if matched is not None:
+        name = matched.get("name")
+        if name is not None and not isinstance(name, str):
+            raise SourceFormatError(f"ebf-info.campaigns.name 必须是字符串，实际为 {name!r}")
+        camp_name = str(name or "")
     title = f"挑战永恒战场「{camp_name}」第{big + 1}大关第{sub + 1}小关"
-    ledger_warning = ledger.get("warning") if isinstance(ledger, dict) else "尝试记录不是对象"
     if ledger_warning:
         blocked.append({
             "id": f"ebf:blocked:{key}",
@@ -423,8 +583,10 @@ def _collect_ebf_info(doc: dict[str, Any], ledger: dict[str, Any],
             "nextAction": "先检查并修复尝试记录，再按最新尝试结果决定是否挑战",
         })
         return
-    rec = (ledger.get("attempts") or {}).get(key) if isinstance(ledger, dict) else None
-    if isinstance(rec, dict) and rec.get("lastResult") == "failed":
+    rec = ledger_attempts.get(key)
+    if rec is not None and (not isinstance(rec, dict) or rec.get("lastResult") != "failed"):
+        raise SourceFormatError(f"永恒战场尝试记录 {key} 格式无效")
+    if rec is not None:
         blocked.append({
             "id": f"ebf:blocked:{key}",
             "source": "ebf-info",
@@ -439,7 +601,8 @@ def _collect_ebf_info(doc: dict[str, Any], ledger: dict[str, Any],
             "nextAction": "先换阵容或补强，再按用户明确指令重试（需 --allow-retry）",
         })
         return
-    buffs = next_fight.get("buffIds") if isinstance(next_fight.get("buffIds"), list) else []
+    buffs_raw = next_fight.get("buffIds")
+    buffs = _need_list(buffs_raw, "ebf-info.nextFight.buffIds") if buffs_raw is not None else []
     detail = f"Boss 血量 {next_fight.get('bossHp')}"
     if buffs:
         detail += f"，可用增益 {buffs}"
@@ -451,6 +614,7 @@ def _collect_ebf_info(doc: dict[str, Any], ledger: dict[str, Any],
         "detail": detail,
         "source": "ebf-info",
         "requiresUserConfirmation": True,
+        "suggestedCommand": "python3 scripts/aoqi-eternalbattlefield.py --op info --out ../.aoqi-tmp/next-step-ebf-info.json",
         "evidence": {
             "campaign": campaign,
             "bigLevel": big,
@@ -463,12 +627,72 @@ def _collect_ebf_info(doc: dict[str, Any], ledger: dict[str, Any],
 
 def _collect_ebf_shop(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                       blocked: list[dict[str, Any]]) -> None:
+    for key in ("snapshot", "after"):
+        if key in doc and doc[key] is not None:
+            _need_dict(doc[key], f"ebf-shop.{key}")
     available = None
+    found = False
     for container in (doc.get("snapshot"), doc.get("after"), doc):
-        if isinstance(container, dict) and isinstance(container.get("available"), list):
-            available = container.get("available")
+        if isinstance(container, dict) and "available" in container:
+            available = _need_list(container.get("available"), "ebf-shop.available")
+            found = True
             break
-    rows = [x for x in available if isinstance(x, dict)] if isinstance(available, list) else []
+    if not found:
+        raise SourceFormatError("ebf-shop 缺少 available 列表")
+    shop_by_index: dict[int, dict[str, Any]] = {}
+    for container_key in ("snapshot", "after"):
+        container = doc.get(container_key)
+        if not isinstance(container, dict) or container.get("shop") is None:
+            continue
+        shop = _need_list(container.get("shop"), f"ebf-shop.{container_key}.shop")
+        for idx, row in enumerate(shop):
+            _need_dict(row, f"ebf-shop.{container_key}.shop[{idx}]")
+            row_index = row.get("index")
+            if isinstance(row_index, int) and not isinstance(row_index, bool):
+                shop_by_index.setdefault(row_index, row)
+    rows = []
+    for idx, item in enumerate(available):
+        _need_dict(item, f"ebf-shop.available[{idx}]")
+        name = item.get("name")
+        if name is not None and not isinstance(name, str):
+            raise SourceFormatError(f"ebf-shop.available[{idx}].name 必须是字符串，实际为 {name!r}")
+        if item.get("forbidden") is True or item.get("forbiddenReason"):
+            continue
+        row_index = item.get("index")
+        ref = (shop_by_index.get(row_index)
+               if isinstance(row_index, int) and not isinstance(row_index, bool) else None)
+        if ref is not None:
+            if ref.get("forbidden") is True or ref.get("forbiddenReason"):
+                continue
+            if ref.get("unlocked") is False:
+                continue
+        policy = load_exchange_policy()
+        options = None
+        if item.get("options") is not None:
+            options = _need_list(item.get("options"), f"ebf-shop.available[{idx}].options")
+            for opt_idx, opt in enumerate(options):
+                _need_dict(opt, f"ebf-shop.available[{idx}].options[{opt_idx}]")
+            if item.get("kind") == "Choice":
+                ref_options = {}
+                if ref is not None and isinstance(ref.get("options"), list):
+                    ref_options = {o.get("index"): o for o in ref["options"] if isinstance(o, dict)}
+                options = [
+                    o for o in options
+                    if not policy.option_forbidden_reason(o)
+                    and not (ref_options.get(o.get("index")) or {}).get("forbiddenReason")
+                ]
+                if not options:
+                    continue
+            item = dict(item)
+            item["options"] = options
+        reason = policy.forbidden_reason(
+            item.get("name") or "", kind=str(item.get("kind") or ""),
+            simple_params=item.get("simpleParams") or "", grant=item.get("grant"),
+            options=options if item.get("kind") == "Choice" else None,
+        )
+        if reason:
+            continue
+        rows.append(item)
     if not rows:
         return
     names = [str(x.get("name") or "") for x in rows[:3]]
@@ -483,21 +707,55 @@ def _collect_ebf_shop(doc: dict[str, Any], next_steps: list[dict[str, Any]],
         "detail": detail,
         "source": "ebf-shop",
         "requiresUserConfirmation": True,
+        "suggestedCommand": "python3 scripts/aoqi-eternalbattlefield-shop.py --out ../.aoqi-tmp/next-step-ebf-shop.json",
         "evidence": {"availableCount": len(rows), "names": names},
     })
 
 
+def _ledger_problem(ledger: Any) -> str | None:
+    if not isinstance(ledger, dict):
+        return f"尝试记录不是对象（{type(ledger).__name__}）"
+    if ledger.get("schema") != "aoqi-ebf-attempts/1":
+        return f"尝试记录 schema 不匹配：{ledger.get('schema')!r}"
+    attempts = ledger.get("attempts")
+    if not isinstance(attempts, dict):
+        return "尝试记录 attempts 必须是对象"
+    for key, rec in attempts.items():
+        if not isinstance(key, str) or not re.fullmatch(r"\d+:\d+:\d+", key):
+            return f"尝试记录关卡键无效：{key!r}"
+        if not isinstance(rec, dict):
+            return f"尝试记录 {key} 不是对象"
+        if rec.get("lastResult") != "failed":
+            return f"尝试记录 {key} 的 lastResult 无效：{rec.get('lastResult')!r}"
+    return None
+
+
 def build_report(docs: dict[str, dict[str, Any] | None], ledger: dict[str, Any],
                  now: dt.datetime, max_age_minutes: float) -> dict[str, Any]:
-    if (isinstance(max_age_minutes, bool) or not isinstance(max_age_minutes, (int, float))
-            or not math.isfinite(max_age_minutes) or max_age_minutes <= 0):
-        raise ValueError("max_age_minutes 必须为有限正数")
+    load_write_utils().validate_age_limit(
+        max_age_minutes, allow_none=False, allow_zero=False, label="max_age_minutes")
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    else:
+        now = now.astimezone(dt.timezone.utc)
+    ledger_problem = _ledger_problem(ledger)
+    ledger_warning = ""
+    if isinstance(ledger, dict) and ledger.get("warning"):
+        ledger_warning = str(ledger["warning"])
+    elif ledger_problem:
+        ledger_warning = f"尝试记录格式无效：{ledger_problem}"
+    ledger_attempts = (ledger.get("attempts")
+                       if isinstance(ledger, dict) and isinstance(ledger.get("attempts"), dict)
+                       and ledger_problem is None else {})
     freshness: list[dict[str, Any]] = []
     next_steps: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
+    warnings: list[str] = []
     stale_sources: list[str] = []
     error_sources: list[str] = []
     missing_sources: list[str] = []
+    if ledger_warning:
+        warnings.append(ledger_warning)
     for kind in SOURCE_SCHEMAS:
         doc = docs.get(kind)
         if not isinstance(doc, dict):
@@ -511,26 +769,36 @@ def build_report(docs: dict[str, dict[str, Any] | None], ledger: dict[str, Any],
             else:
                 stale_sources.append(kind)
             continue
-        if kind == "activity":
-            _collect_activity(doc, next_steps, blocked)
-        elif kind == "daily":
-            _collect_daily(doc, next_steps, blocked)
-        elif kind == "vipgift":
-            _collect_vipgift(doc, next_steps, blocked)
-        elif kind == "urc":
-            _collect_urc(doc, next_steps, blocked)
-        elif kind == "ltxl":
-            _collect_ltxl(doc, next_steps, blocked)
-        elif kind == "lingchuwen":
-            _collect_lingchuwen(doc, next_steps, blocked)
-        elif kind == "ebf-info":
-            _collect_ebf_info(doc, ledger, next_steps, blocked)
-        elif kind == "ebf-shop":
-            _collect_ebf_shop(doc, next_steps, blocked)
+        local_steps: list[dict[str, Any]] = []
+        local_blocked: list[dict[str, Any]] = []
+        try:
+            if kind == "activity":
+                _collect_activity(doc, local_steps, local_blocked)
+            elif kind == "daily":
+                _collect_daily(doc, local_steps, local_blocked)
+            elif kind == "vipgift":
+                _collect_vipgift(doc, local_steps, local_blocked)
+            elif kind == "urc":
+                _collect_urc(doc, local_steps, local_blocked)
+            elif kind == "ltxl":
+                _collect_ltxl(doc, local_steps, local_blocked)
+            elif kind == "lingchuwen":
+                _collect_lingchuwen(doc, local_steps, local_blocked)
+            elif kind == "ebf-info":
+                _collect_ebf_info(doc, ledger_attempts, ledger_warning,
+                                  local_steps, local_blocked)
+            elif kind == "ebf-shop":
+                _collect_ebf_shop(doc, local_steps, local_blocked)
+        except SourceFormatError as exc:
+            message = f"来源 {kind} 内层结构无效：{exc}"
+            status["usable"] = False
+            status["error"] = message
+            error_sources.append(kind)
+            warnings.append(message)
+            continue
+        next_steps.extend(local_steps)
+        blocked.extend(local_blocked)
     next_steps.sort(key=lambda x: (x["priority"], x["id"]))
-    warnings: list[str] = []
-    if isinstance(ledger, dict) and ledger.get("warning"):
-        warnings.append(str(ledger["warning"]))
     return {
         "schema": "aoqi-next-step/1",
         "generatedAt": now.isoformat(),
@@ -553,9 +821,12 @@ def load_ledger(path: str) -> dict[str, Any]:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
-        return {"schema": "aoqi-ebf-attempts/1", "attempts": {}, "warning": f"无法读取尝试记录：{path}"}
-    if not isinstance(data, dict) or not isinstance(data.get("attempts"), dict):
-        return {"schema": "aoqi-ebf-attempts/1", "attempts": {}, "warning": f"尝试记录格式无效：{path}"}
+        return {"schema": "aoqi-ebf-attempts/1", "attempts": {},
+                "warning": f"无法读取尝试记录：{path}"}
+    problem = _ledger_problem(data)
+    if problem:
+        return {"schema": "aoqi-ebf-attempts/1", "attempts": {},
+                "warning": f"尝试记录格式无效：{path}（{problem}）"}
     return data
 
 
@@ -595,12 +866,15 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
+    try:
+        wu.validate_age_limit(args.max_age_minutes, allow_none=False, allow_zero=False,
+                              label="--max-age-minutes")
+    except ValueError:
+        print("错误：--max-age-minutes 必须为有限正数", file=sys.stderr)
+        return 2
     now = parse_time(args.now) if args.now else dt.datetime.now(dt.timezone.utc)
     if now is None:
         print("错误：--now 不是合法 ISO8601 时间", file=sys.stderr)
-        return 2
-    if not math.isfinite(args.max_age_minutes) or args.max_age_minutes <= 0:
-        print("错误：--max-age-minutes 必须为有限正数", file=sys.stderr)
         return 2
     docs = {
         "activity": load_doc(args.activity),

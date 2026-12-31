@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi-next-step.py 离线回归：新鲜度门禁、来源聚合、失败关卡阻断与 CLI。"""
+"""aoqi-next-step.py 离线回归：新鲜度门禁、来源聚合、内层校验、失败阻断与 CLI。"""
 from __future__ import annotations
 
 import datetime as dt
@@ -23,6 +23,12 @@ def load_mod():
     return mod
 
 
+def make_ledger(attempts=None, **extra):
+    ledger = {"schema": "aoqi-ebf-attempts/1", "attempts": attempts or {}}
+    ledger.update(extra)
+    return ledger
+
+
 def make_docs():
     return {
         "activity": {
@@ -30,8 +36,11 @@ def make_docs():
             "collectedAt": "2026-12-31T09:50:00Z",
             "ok": True,
             "activities": {
-                "reback-collect": {"ok": True, "claimable": 1, "items": ["聚星石*400"]},
-                "reback-login": {"ok": True, "claimableFixed": 0, "needsSelect": []},
+                # 真实只读快照的 claimable 是数组（索引列表），不是数字
+                "reback-collect": {"ok": True, "claimable": [4],
+                                   "items": [{"index": 4, "desc": "聚星石*400"}]},
+                "reback-login": {"ok": True, "claimable": [], "needsSelect": []},
+                "qjfk": {"ok": False, "claimable": [], "needsSelect": []},
             },
         },
         "daily": {
@@ -103,7 +112,7 @@ def make_docs():
 
 def test_report_aggregation_and_order():
     mod = load_mod()
-    report = mod.build_report(make_docs(), {"attempts": {}}, NOW, 30)
+    report = mod.build_report(make_docs(), make_ledger(), NOW, 30)
     ids = [x["id"] for x in report["nextSteps"]]
     assert ids == [
         "activity:reback-collect:claim",
@@ -117,7 +126,9 @@ def test_report_aggregation_and_order():
     ], ids
     assert report["recommended"] == "activity:reback-collect:claim"
     act = next(x for x in report["nextSteps"] if x["id"] == "activity:reback-collect:claim")
-    assert "聚星石*400" in act["detail"] and act["requiresUserConfirmation"] is True
+    assert act["detail"] == "可领 1 项：聚星石*400"
+    assert act["requiresUserConfirmation"] is True
+    assert act["suggestedCommand"].startswith("python3 scripts/aoqi-activity.py --activities reback-collect")
     urc_claim = next(x for x in report["nextSteps"] if x["id"] == "urc:claim")
     assert "第1天" in urc_claim["detail"] and "经验*500000" in urc_claim["detail"]
     assert urc_claim["source"] == "urc"
@@ -131,12 +142,43 @@ def test_report_aggregation_and_order():
     assert lw["action"] == "challenge" and lw["evidence"]["stage"] == 2
     assert report["staleSources"] == [] and report["errorSources"] == []
     assert report["warnings"] == []
+    for step in report["nextSteps"]:
+        assert step["suggestedCommand"].startswith("python3 scripts/")
+        assert "--apply" not in step["suggestedCommand"]
+
+
+def test_activity_summary_shape_and_list_claimable():
+    mod = load_mod()
+    docs = make_docs()
+    # 兼容 summarize() 的标量形式与真实快照的数组形式
+    docs["activity"]["activities"]["reback-login"] = {
+        "ok": True, "claimableFixed": 2, "needsSelect": [{"index": 0, "desc": "通灵师任选"}],
+    }
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
+    login = next(x for x in report["nextSteps"] if x["id"] == "activity:reback-login:claim")
+    assert login["detail"] == "可领 2 项"
+    assert login["evidence"]["claimable"] == 2
+    sel = next(x for x in report["nextSteps"] if x["id"] == "activity:reback-login:select")
+    assert sel["evidence"]["needsSelectCount"] == 1
+    # ok=false 或 available=false 的 r=-26 活动不产出任何建议
+    assert not any("qjfk" in x["id"] for x in report["nextSteps"])
+    docs2 = make_docs()
+    docs2["activity"]["activities"]["qjfk"] = {
+        "ok": True, "available": False, "claimable": [1],
+        "unavailable": {"code": -26, "reason": "活动已结束或尚未开放"},
+    }
+    rep2 = mod.build_report(docs2, make_ledger(), NOW, 30)
+    assert not any("qjfk" in x["id"] for x in rep2["nextSteps"])
+    assert "activity" not in rep2["errorSources"]
+    docs2["activity"]["activities"]["qjfk"]["available"] = "false"
+    rep3 = mod.build_report(docs2, make_ledger(), NOW, 30)
+    assert "activity" in rep3["errorSources"]
 
 
 def test_failed_ebf_stage_is_blocked_not_recommended():
     mod = load_mod()
-    ledger = {"attempts": {"24:2:0": {"lastResult": "failed", "bossHp": 200000000,
-                                      "damage": 15260274, "damagePct": 7.63, "damageGap": 184739726}}}
+    ledger = make_ledger({"24:2:0": {"lastResult": "failed", "bossHp": 200000000,
+                                      "damage": 15260274, "damagePct": 7.63, "damageGap": 184739726}})
     report = mod.build_report(make_docs(), ledger, NOW, 30)
     ids = [x["id"] for x in report["nextSteps"]]
     assert "ebf:fight:24:2:0" not in ids
@@ -161,15 +203,28 @@ def test_corrupt_ebf_ledger_blocks_challenge_and_surfaces_warning():
         assert "尝试记录不可用" in blocked[0]["reason"]
         assert "修复尝试记录" in blocked[0]["nextAction"]
         assert report["warnings"] and "无法读取尝试记录" in report["warnings"][0]
-        # 缺少 attempts 字段或 attempts 非对象同样阻断
-        for payload in ({"schema": "aoqi-ebf-attempts/1"}, {"attempts": []}):
-            p = os.path.join(td, "bad-shape.json")
+        # 缺少 attempts 字段、attempts 非对象、缺少 schema 或条目畸形同样阻断
+        payloads = [
+            {"schema": "aoqi-ebf-attempts/1"},
+            {"attempts": []},
+            {"attempts": {}},
+            {"schema": "aoqi-ebf-attempts/1", "attempts": {"24:2:0": "failed"}},
+            {"schema": "aoqi-ebf-attempts/1",
+             "attempts": {"24:2:0": {"lastResult": "unknown"}}},
+            {"schema": "aoqi-ebf-attempts/1", "attempts": {"bad-key": {"lastResult": "failed"}}},
+        ]
+        for idx, payload in enumerate(payloads):
+            p = os.path.join(td, f"bad-shape-{idx}.json")
             with open(p, "w", encoding="utf-8") as f:
                 json.dump(payload, f)
             led = mod.load_ledger(p)
             rep = mod.build_report(make_docs(), led, NOW, 30)
-            assert "ebf:fight:24:2:0" not in [x["id"] for x in rep["nextSteps"]]
-            assert "尝试记录格式无效" in rep["warnings"][0]
+            assert "ebf:fight:24:2:0" not in [x["id"] for x in rep["nextSteps"]], payload
+            assert "尝试记录格式无效" in rep["warnings"][0], payload
+            # 直接传入未归一化的畸形 ledger 也必须阻断并告警
+            direct = mod.build_report(make_docs(), payload, NOW, 30)
+            assert "ebf:fight:24:2:0" not in [x["id"] for x in direct["nextSteps"]], payload
+            assert direct["warnings"] and "尝试记录" in direct["warnings"][0], payload
     # 不存在的记录文件视为尚未尝试，不产生告警
     missing = mod.load_ledger("/tmp/definitely-not-exists-aoqi-ledger.json")
     assert missing["attempts"] == {} and "warning" not in missing
@@ -180,7 +235,7 @@ def test_stale_and_invalid_sources_are_excluded():
     docs = make_docs()
     docs["activity"]["collectedAt"] = "2026-12-31T07:00:00Z"
     docs["vipgift"]["ok"] = False
-    report = mod.build_report(docs, {"attempts": {}}, NOW, 30)
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
     ids = [x["id"] for x in report["nextSteps"]]
     assert "activity:reback-collect:claim" not in ids
     assert "vipgift:claim" not in ids
@@ -188,18 +243,18 @@ def test_stale_and_invalid_sources_are_excluded():
     assert report["recommended"] == "urc:claim"
     docs2 = make_docs()
     docs2["daily"] = {"schema": "wrong/1", "ok": True}
-    report2 = mod.build_report(docs2, {"attempts": {}}, NOW, 30)
+    report2 = mod.build_report(docs2, make_ledger(), NOW, 30)
     assert "daily" in report2["staleSources"]
     # ok 字段不是 bool true（如字符串 "false" / null）也必须按错误来源剔除
     for bad_ok in ("false", None, 1):
         docs3 = make_docs()
         docs3["urc"]["ok"] = bad_ok
-        report3 = mod.build_report(docs3, {"attempts": {}}, NOW, 30)
+        report3 = mod.build_report(docs3, make_ledger(), NOW, 30)
         assert "urc:claim" not in [x["id"] for x in report3["nextSteps"]]
         assert "urc" in report3["errorSources"]
     docs4 = make_docs()
     docs4["ltxl"]["ok"] = "true"
-    report4 = mod.build_report(docs4, {"attempts": {}}, NOW, 30)
+    report4 = mod.build_report(docs4, make_ledger(), NOW, 30)
     assert "ltxl" in report4["errorSources"]
 
 
@@ -207,31 +262,31 @@ def test_freshness_rejects_nan_and_nonpositive_window():
     mod = load_mod()
     for bad in (float("nan"), float("inf"), 0, -1, True):
         try:
-            mod.build_report(make_docs(), {"attempts": {}}, NOW, bad)
+            mod.build_report(make_docs(), make_ledger(), NOW, bad)
         except ValueError:
             pass
         else:
             raise AssertionError(f"应拒绝 max_age_minutes={bad!r}")
     docs = make_docs()
     docs["urc"]["generatedAt"] = "2026-12-31T10:06:00Z"
-    report = mod.build_report(docs, {"attempts": {}}, NOW, 30)
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
     assert "urc" in report["staleSources"]
     assert "urc:claim" not in [x["id"] for x in report["nextSteps"]]
 
 
 def test_missing_and_empty_sources_no_action():
     mod = load_mod()
-    report = mod.build_report({}, {"attempts": {}}, NOW, 30)
+    report = mod.build_report({}, make_ledger(), NOW, 30)
     assert report["nextSteps"] == [] and report["recommended"] is None
     docs = make_docs()
-    docs["activity"]["activities"]["reback-collect"]["claimable"] = 0
+    docs["activity"]["activities"]["reback-collect"]["claimable"] = []
     docs["vipgift"]["summary"]["weekly"]["canClaim"] = False
     docs["urc"]["summary"]["claimableDays"] = []
     docs["ltxl"]["summary"]["claimableScoreCount"] = 0
     docs["ltxl"]["summary"]["scoreRewards"] = []
     docs["lingchuwen"]["summary"]["complete"] = True
     docs["ebf-shop"]["snapshot"]["available"] = []
-    report2 = mod.build_report(docs, {"attempts": {}}, NOW, 30)
+    report2 = mod.build_report(docs, make_ledger(), NOW, 30)
     ids = [x["id"] for x in report2["nextSteps"]]
     assert ids == ["ebf:fight:24:2:0"], ids
     # 无剩余次数、无下一阵、龙庭未开放均不出建议；无分数奖励细节时退回 claimableScoreCount
@@ -239,55 +294,99 @@ def test_missing_and_empty_sources_no_action():
     docs3["urc"]["summary"]["claimableDays"] = []
     docs3["ltxl"]["summary"]["scoreRewards"] = []
     docs3["lingchuwen"]["summary"]["remainingWins"] = 0
-    rep3 = mod.build_report(docs3, {"attempts": {}}, NOW, 30)
+    rep3 = mod.build_report(docs3, make_ledger(), NOW, 30)
     assert "lingchuwen:fight:2" not in [x["id"] for x in rep3["nextSteps"]]
     ltxl = next(x for x in rep3["nextSteps"] if x["id"] == "ltxl:claim-score")
     assert ltxl["detail"] == "可领 1 档积分奖励"
     docs4 = make_docs()
     docs4["ltxl"]["summary"]["open"] = False
-    assert "ltxl:claim-score" not in [x["id"] for x in mod.build_report(docs4, {"attempts": {}}, NOW, 30)["nextSteps"]]
+    assert "ltxl:claim-score" not in [x["id"] for x in mod.build_report(docs4, make_ledger(), NOW, 30)["nextSteps"]]
     docs5 = make_docs()
     docs5["lingchuwen"]["summary"]["nextStage"] = 16
-    assert not any(x["id"].startswith("lingchuwen:") for x in mod.build_report(docs5, {"attempts": {}}, NOW, 30)["nextSteps"])
+    assert not any(x["id"].startswith("lingchuwen:") for x in mod.build_report(docs5, make_ledger(), NOW, 30)["nextSteps"])
 
 
-def test_ebf_campaign_match_and_malformed_nested_data():
+def test_ebf_campaign_match():
     mod = load_mod()
     docs = make_docs()
     docs["ebf-info"]["stateBefore"]["campaigns"] = [
         {"campaignId": 1, "name": "旧战役"},
         {"campaignId": 24, "name": "龙魂破晓战役"},
     ]
-    report = mod.build_report(docs, {"attempts": {}}, NOW, 30)
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
     fight = next(x for x in report["nextSteps"] if x["id"] == "ebf:fight:24:2:0")
     assert "龙魂破晓战役" in fight["title"] and "旧战役" not in fight["title"]
     # 多战役但无匹配：标题不误用其它战役名称
     docs["ebf-info"]["stateBefore"]["campaigns"] = [{"campaignId": 1, "name": "旧战役"}]
-    fight2 = next(x for x in mod.build_report(docs, {"attempts": {}}, NOW, 30)["nextSteps"]
+    fight2 = next(x for x in mod.build_report(docs, make_ledger(), NOW, 30)["nextSteps"]
                   if x["id"] == "ebf:fight:24:2:0")
     assert "旧战役" not in fight2["title"]
-    # 嵌套字段畸形不得抛异常或产生猜测性建议
-    docs_bad = make_docs()
-    docs_bad["ebf-info"]["stateBefore"]["nextFight"] = {"campaign": "x", "bigLevel": 2, "subLevel": 0}
-    docs_bad["daily"]["summary"]["sign"] = {"claimableFixed": {"bad": 1}, "needsSelect": {"bad": 1}}
-    docs_bad["daily"]["summary"]["daily"] = {"dayPrizes": "bad", "weekPrizes": {"a": 1}}
-    docs_bad["urc"]["summary"]["claimableDays"] = "bad"
-    docs_bad["ltxl"]["summary"]["scoreRewards"] = "bad"
-    docs_bad["ebf-shop"]["snapshot"]["available"] = ["bad", None]
-    docs_bad["activity"]["activities"]["reback-collect"] = {"ok": True, "claimable": -5, "claimableFixed": True}
-    rep = mod.build_report(docs_bad, {"attempts": {}}, NOW, 30)
-    ids = [x["id"] for x in rep["nextSteps"]]
-    assert "daily:claim" not in ids and "daily:select" not in ids
-    assert "urc:claim" not in ids and "urc:select" not in ids
-    ltxl_bad = next(x for x in rep["nextSteps"] if x["id"] == "ltxl:claim-score")
-    assert ltxl_bad["detail"] == "可领 1 档积分奖励"
-    assert "ebf-shop:exchange" not in ids and "ebf:fight:24:2:0" not in ids
-    assert "activity:reback-collect:claim" not in ids
-    # ltxl 明细缺失时 claimableScoreCount 非整数也按 0 忽略
-    docs_bad2 = make_docs()
-    docs_bad2["ltxl"]["summary"]["scoreRewards"] = []
-    docs_bad2["ltxl"]["summary"]["claimableScoreCount"] = "1"
-    assert "ltxl:claim-score" not in [x["id"] for x in mod.build_report(docs_bad2, {"attempts": {}}, NOW, 30)["nextSteps"]]
+
+
+def test_malformed_nested_sources_fail_closed():
+    mod = load_mod()
+    cases = []
+    docs = make_docs()
+    docs["ebf-info"]["stateBefore"]["nextFight"] = {"campaign": "x", "bigLevel": 2, "subLevel": 0}
+    cases.append(("ebf-info", docs, "ebf:fight:24:2:0"))
+    docs = make_docs()
+    docs["daily"]["summary"]["sign"] = {"claimableFixed": {"bad": 1}, "needsSelect": {"bad": 1}}
+    cases.append(("daily", docs, "daily:claim"))
+    docs = make_docs()
+    docs["urc"]["summary"]["claimableDays"] = "bad"
+    cases.append(("urc", docs, "urc:claim"))
+    docs = make_docs()
+    docs["ltxl"]["summary"]["scoreRewards"] = "bad"
+    cases.append(("ltxl", docs, "ltxl:claim-score"))
+    docs = make_docs()
+    docs["ltxl"]["summary"]["scoreRewards"] = []
+    docs["ltxl"]["summary"]["claimableScoreCount"] = "1"
+    cases.append(("ltxl", docs, "ltxl:claim-score"))
+    docs = make_docs()
+    docs["ebf-shop"]["snapshot"]["available"] = ["bad", None]
+    cases.append(("ebf-shop", docs, "ebf-shop:exchange"))
+    docs = make_docs()
+    docs["activity"]["activities"]["reback-collect"] = {
+        "ok": True, "claimable": -5, "claimableFixed": True,
+    }
+    cases.append(("activity", docs, "activity:reback-collect:claim"))
+    docs = make_docs()
+    docs["vipgift"]["summary"]["weekly"]["canClaim"] = "true"
+    cases.append(("vipgift", docs, "vipgift:claim"))
+    docs = make_docs()
+    docs["lingchuwen"]["summary"]["nextStage"] = True
+    cases.append(("lingchuwen", docs, "lingchuwen:fight:2"))
+    for source, docs, forbidden_id in cases:
+        rep = mod.build_report(docs, make_ledger(), NOW, 30)
+        assert source in rep["errorSources"], (source, rep["errorSources"])
+        assert forbidden_id not in [x["id"] for x in rep["nextSteps"]], (source, forbidden_id)
+        assert any(f"来源 {source} 内层结构无效" in w for w in rep["warnings"]), (source, rep["warnings"])
+        status = next(x for x in rep["freshness"] if x["source"] == source)
+        assert status["usable"] is False and status["error"].startswith("来源 ")
+        # 其它无关来源不受牵连
+        unrelated = "urc" if source != "urc" else "daily"
+        assert unrelated in [x["source"] for x in rep["freshness"] if x["usable"]]
+
+
+def test_ebf_shop_filters_forbidden_and_stale_available():
+    mod = load_mod()
+    docs = make_docs()
+    docs["ebf-shop"]["snapshot"] = {
+        # 旧版快照的 available/shop 未标注禁换，next-step 仍须按当前账号禁换策略过滤
+        "shop": [{"index": 13, "name": "永恒誓言*1", "forbidden": False, "unlocked": True}],
+        "available": [
+            {"index": 2, "name": "SS通灵师任选", "kind": "Choice", "cost": 600,
+             "options": [{"index": 0, "ident": "petopen:7447", "label": "昼夜引曙·诺雅"},
+                         {"index": 1, "ident": "19:4", "label": "永恒誓言"}]},
+            {"index": 13, "name": "永恒誓言*1", "kind": "BatchMaterial", "cost": 200},
+            {"index": 14, "name": "普通奖励", "kind": "BatchMaterial", "cost": 10,
+             "forbiddenReason": "账号规则禁止兑换"},
+        ],
+    }
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
+    step = next(x for x in report["nextSteps"] if x["id"] == "ebf-shop:exchange")
+    assert step["detail"] == "可兑换 1 项：SS通灵师任选"
+    assert step["evidence"]["availableCount"] == 1
 
 
 def _write_docs(td, docs):
@@ -326,6 +425,7 @@ def test_cli_writes_outside_report():
         assert data["schema"] == "aoqi-next-step/1"
         assert data["recommended"] == "activity:reback-collect:claim"
         assert data["missingSources"] == [] and data["warnings"] == []
+        assert all("suggestedCommand" in x for x in data["nextSteps"])
 
 
 def test_cli_rejects_bad_window_and_warns_on_bad_ledger():

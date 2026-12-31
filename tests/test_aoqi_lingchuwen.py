@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-lingchuwen.py")
@@ -293,6 +294,13 @@ def test_sim_profile_resolution_warns_stale_and_missing_panel():
         assert info2["mismatchedPanels"] == ["a"]
         assert any("内容不一致" in w and "aoqi-refresh.py --need panels --force" in w
                    for w in info2["warnings"]), info2["warnings"]
+        # 档案文件 mtime 晚于当前时间超过 5 分钟必须判过期，不能当作最新档案
+        future = int(time.time()) + 600
+        for fn in ("stargods.json", "astrolabe.json", "yuanhun.json", "effects.json", "panels.json", "meta.json"):
+            os.utime(os.path.join(pdir, fn), (future, future))
+        info3 = mod.resolve_sim_profile(args)
+        assert info3["stale"] is True
+        assert any("mtime 晚于当前时间" in w for w in info3["warnings"]), info3["warnings"]
         # 默认输出目录在仓库外持久目录，不在 /tmp
         assert mod.DEFAULT_ARTIFACT_DIR.endswith("aoqi-lingchuwen-artifacts")
         assert mod.DEFAULT_ARTIFACT_DIR.startswith(mod.DATA_DIR)

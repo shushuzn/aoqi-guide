@@ -185,18 +185,27 @@ def load_pet_evo_config(path: str | None = None) -> dict:
 def _owned_cache_freshness(scanned_at: Any, *, now: dt.datetime | None = None,
                             max_age_sec: int = DEFAULT_OWNED_MAX_AGE_SEC) -> dict[str, Any]:
     out: dict[str, Any] = {"scannedAt": scanned_at, "ageSec": None, "stale": None}
+    limit = WRITE_UTILS.validate_age_limit(max_age_sec, allow_none=False, allow_zero=True,
+                                            label="max_age_sec")
     if not isinstance(scanned_at, str) or not scanned_at.strip():
         return out
-    try:
-        ts = dt.datetime.fromisoformat(scanned_at.strip().replace("Z", "+00:00"))
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=dt.timezone.utc)
-        ref = now or dt.datetime.now(dt.timezone.utc)
-        age = max(0, int((ref - ts.astimezone(dt.timezone.utc)).total_seconds()))
-        out["ageSec"] = age
-        out["stale"] = age > int(max_age_sec)
-    except Exception:
+    ts = WRITE_UTILS.parse_utc_timestamp(scanned_at)
+    if ts is None:
         out["stale"] = True
+        return out
+    ref = now or dt.datetime.now(dt.timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=dt.timezone.utc)
+    else:
+        ref = ref.astimezone(dt.timezone.utc)
+    diff_sec = (ref - ts).total_seconds()
+    if diff_sec < -300:
+        out["ageSec"] = int(diff_sec)
+        out["stale"] = True
+        return out
+    age = max(0, int(diff_sec))
+    out["ageSec"] = age
+    out["stale"] = age > limit
     return out
 
 

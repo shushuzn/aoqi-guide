@@ -28,10 +28,10 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读；回归签到只读/写后 `rewardDesc/claimableDetails/claimedDetails`（含 `initial.claimedDetails` 回退）与回归每日任务 `taskProgress` JS 回读 |
-| `tests/test_aoqi_next_step.py` | 「下一步」只读汇总：活动/每日签到/VIP礼包/活跃福利/龙庭巡礼/全民挑战·温/永恒战场/战场商店快照新鲜度与 schema/`ok` 校验、活跃福利固定/自选拆分、龙庭可领档与温下一阵、过期来源剔除、优先级排序与 `recommended`、失败关卡及损坏尝试记录 `blocked` 阻断、战役名匹配、畸形嵌套容错、非法时间窗拒绝与 CLI 仓库外输出 |
+| `tests/test_aoqi_next_step.py` | 「下一步」只读汇总：活动/每日签到/VIP礼包/活跃福利/龙庭巡礼/全民挑战·温/永恒战场/战场商店快照新鲜度与 schema/`ok` 校验、活跃福利固定/自选拆分、龙庭可领档与温下一阵、真实快照活动 `claimable` 数组与 `available=false` 处理、过期来源剔除、优先级排序、`recommended` 与只读 `suggestedCommand`、失败关卡及损坏/条目畸形尝试记录 `blocked` 阻断、战役名匹配、内层结构畸形 fail-closed 记入 `errorSources`/`warnings`、战场商店禁换过滤、非法时间窗拒绝与 CLI 仓库外输出 |
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
 | `tests/test_aoqi_eternalbattlefield_shop.py` | 永恒战场兑换商店（serverId=1）配置、pr/ulw 解锁、战勋余额与禁换阻断、神运极品复合组合与满1条星迹逐链展开、JS 负载与门禁 |
-| `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定与离线 CLI 门禁 |
+| `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定、失败尝试记录阻断及损坏/条目畸形记录 fail-closed 与离线 CLI 门禁 |
 | `tests/test_aoqi_longtingxunli.py` | 龙庭巡礼活动包装：`1008_20261231_ltxl_0_0/0_6/1_1/1_8` 状态解析、积分奖励档位与 `all` 领取计划、创建/挑战/解散/退出队伍门禁与载荷、全灵初阵型/体力/冷却/门票校验、`1_10` 结果与写后回读判定、离线 CLI 门禁 |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
@@ -40,7 +40,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
 | `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
 | `tests/test_aoqi_contract.py` | 契约兽绑定/解绑接口包装：`2_1_23` 契约信息、金币费用与材料前置、阻断条件、写后回读与前置失败即停 |
-| `tests/test_aoqi_daily.py` | 每日签到与每日/周活跃奖励接口包装：状态归一化（含 `po`/`pg`，状态仅 `optionCount` 不含完整选项表）、固定奖励与任选隔离、未知状态阻断、`--op select` 官方选项表/`po`/`pg` 占位与 PetOpen `evoType` 前置校验、写前实时背包+仓库快照刷新与失败零写入中止、PetOpen `1019_1→1022_1` 串接（evoType 1/3 直接新获得、evoType 2 自动/`--select-prereq-id` 选前置）、PetGain 直接获得与写后 `pg`/实时持有校验、`--select-option` 与 `--select-race` 组合补全 `selectedRaceId`、偶数天神运极品 `ch/pi/ci` 与材料补偿 `pi=-1`、`reachCombo` 缺失/None 写前阻断与写后严格回读、`kind:select` 契约步骤、写入顺序/回读与失败即停 |
+| `tests/test_aoqi_daily.py` | 每日签到与每日/周活跃奖励接口包装：状态归一化（含 `po`/`pg`，状态仅 `optionCount` 不含完整选项表）、固定奖励与任选隔离、未知状态阻断、`--op select` 官方选项表/`po`/`pg` 占位与 PetOpen `evoType` 前置校验、写前实时背包+仓库快照刷新与失败零写入中止、PetOpen `1019_1→1022_1` 串接（evoType 1/3 直接新获得、evoType 2 自动/`--select-prereq-id` 选前置）、PetGain 直接获得与写后 `pg`/实时持有校验、`--select-option` 与 `--select-race` 组合补全 `selectedRaceId`、偶数天神运极品 `ch/pi/ci` 与材料补偿 `pi=-1`、`reachCombo` 缺失/None 写前阻断与写后严格回读、拥有缓存新鲜度拒绝未来时间戳与非法上限、`kind:select` 契约步骤、写入顺序/回读与失败即停 |
 | `tests/test_aoqi_urc.py` | 活跃福利 TAB1 签到送福利包装：`1019_0/1019_1 {ai:5606}` 状态解析、第 2/7 天 SSS 精灵任选池与 `PetOpen`/`PetGain` 直接新获得路线、`ch` 载荷、写前实时拥有刷新与 `1022_1` 串接回读、`kind:select` 门禁与离线只读预览 |
 | `tests/test_aoqi_diamond_task.py` | 月福利中心日/周钻石任务包装：`1008_20170623_dt_0/1/2` 状态归一化与活跃奖励计划、日常任务动作（联盟签到/红钻签到/源兽之门/金豆树/星轮探险/灵骑破封/农场收获）计划与回读校验、写回包错误分类、CLI 全日常动作与活跃奖励领取 |
 | `tests/test_aoqi_formation.py` | 阵型方案管理接口包装：`2_2_10/2_2_11/2_2_19` 归一化、切换/改名计划、歧义与当前方案阻断、写入回读与敏感名称错误 |
@@ -66,7 +66,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
 | `tests/test_aoqi_newbietraining_fallback_cli.py` | 逐梦之途回退日志观测、关卡草稿与 CLI 门禁/缺失模型拦截 |
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停、无解/确认失败输出只读培养计划 |
-| `tests/test_aoqi_lingchuwen.py` | 全民挑战·温活动包装：`1019_0/1019_1_0/1019_1_2` 协议、状态解析、挑战/重置门禁与载荷、写回读判定、`prepare` 契约配对比较/养成档案解析与过期提示/缺实际面板阻断与刷新命令/求解缓存键/格位映射/每日胜场门禁、`calibrate` 战报校准与 `writeResponse.br`、官方阵型 ps 与三关敌方格位/raceId/all/first_side=B 规则数据 |
+| `tests/test_aoqi_lingchuwen.py` | 全民挑战·温活动包装：`1019_0/1019_1_0/1019_1_2` 协议、状态解析、挑战/重置门禁与载荷、写回读判定、`prepare` 契约配对比较/养成档案解析与过期提示（含未来 mtime 判过期）/缺实际面板阻断与刷新命令/求解缓存键/格位映射/每日胜场门禁、`calibrate` 战报校准与 `writeResponse.br`、官方阵型 ps 与三关敌方格位/raceId/all/first_side=B 规则数据 |
 | `tests/test_aoqi_lingchuwen_loop.py` | 全民挑战·温单命令编排闭环：只读预览仅 info+prepare、写操作 `--user-said` 门禁、失败→校准→回放门禁→重新 prepare→再挑战顺序、回放失败硬停与胜利后推进 complete |
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
 | `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验 |
@@ -78,7 +78,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_write_utils.py` | 账号写操作公共工具：原子文本/JSON 写入、Python/JS 写响应分类口径、刷新状态与严格退出码、不确定写两态统计/告警、共享仓库外路径校验 |
 | `tests/test_aoqi_reback_exchange_apply.py` | 回归兑换+进化写包装与门禁；evoType=3 有前置优先继承、无前置直接新获得；执行中途门禁失败保留已完成项 outcomes 并继续回读/缓存落盘 |
 | `tests/test_aoqi_reback_exchange_plan.py` | 回归兑换只读可行组合规划 |
-| `tests/test_aoqi_refresh.py` | 按需刷新缓存域与新鲜度判断 |
+| `tests/test_aoqi_refresh.py` | 按需刷新缓存域与新鲜度判断、非法上限/未来时间戳/0 分钟强制刷新、`--cache-dir` 与养成档案同步仓库外校验 |
 | `tests/test_aoqi_relation.py` | 精灵羁绊/团队只读信息、激活与阶段奖励 |
 | `tests/test_aoqi_scan.py` | 账号扫描缓存域与候选池刷新、`fetch_scan` 复用共享 `launch_game_page` 与超时提示 |
 

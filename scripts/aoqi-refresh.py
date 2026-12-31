@@ -137,7 +137,7 @@ def diff_profile_panels(own_panels, profile_panels) -> dict:
 
 def sync_sim_profile_panels(cache_dir: str) -> dict:
     """把 aoqi-own-panels.json 原子同步到 aoqi-sim-profile/panels.json 与 meta.json。"""
-    cache_dir = os.path.abspath(cache_dir)
+    cache_dir = load_write_utils().assert_outside_repo(cache_dir, label="缓存目录", repo_root=REPO)
     own_path = os.path.join(cache_dir, SCOPE_FILES["panels"])
     profile_dir = os.path.join(cache_dir, "aoqi-sim-profile")
     profile_path = os.path.join(profile_dir, "panels.json")
@@ -322,6 +322,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--panel-sids", help="只刷新这些图鉴 sid 的面板（逗号分隔；自动把 panels 加入范围）")
     ap.add_argument("--refresh-panels", action="store_true", help="全量补抓仓库详情面板（自动把 panels 加入范围）")
     args = ap.parse_args(argv)
+    try:
+        args.cache_dir = load_write_utils().assert_outside_repo(
+            args.cache_dir, label="--cache-dir", repo_root=REPO)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
 
     needs = parse_scopes(args.need)
     panel_sids = parse_panel_sids(args.panel_sids)

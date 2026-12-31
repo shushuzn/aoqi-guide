@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import datetime as dt
 import importlib.util
 import io
 import json
@@ -931,6 +932,26 @@ def test_cli_guards():
     print("  ok  CLI 写入门禁与仓库外输出约束")
 
 
+def test_owned_cache_freshness_rejects_future_and_bad_limit():
+    mod = load_mod()
+    now = dt.datetime(2026, 12, 31, 10, 0, tzinfo=dt.timezone.utc)
+    future = mod._owned_cache_freshness("2026-12-31T10:10:00Z", now=now)
+    assert future["stale"] is True and future["ageSec"] == -600, future
+    skew = mod._owned_cache_freshness("2026-12-31T10:04:00Z", now=now)
+    assert skew["stale"] is False and skew["ageSec"] == 0, skew
+    fresh = mod._owned_cache_freshness("2026-12-31T09:50:00Z", now=now)
+    assert fresh["stale"] is False and fresh["ageSec"] == 600, fresh
+    bad_time = mod._owned_cache_freshness("not-a-time", now=now)
+    assert bad_time["stale"] is True, bad_time
+    try:
+        mod._owned_cache_freshness("2026-12-31T09:50:00Z", now=now, max_age_sec=-1)
+    except ValueError as exc:
+        assert "max_age_sec" in str(exc)
+    else:
+        raise AssertionError("负数 max_age_sec 应报错")
+    print("  ok  拥有缓存新鲜度拒绝未来时间戳与非法上限")
+
+
 if __name__ == "__main__":
     test_state_normalization_and_plans()
     test_fixed_reward_only_and_unknown_block()
@@ -940,5 +961,6 @@ if __name__ == "__main__":
     test_sign_select_options_state_and_size()
     test_sign_select_options_and_apply()
     test_malformed_sign_bag_pets_rejected()
+    test_owned_cache_freshness_rejects_future_and_bad_limit()
     test_cli_guards()
     print("aoqi-daily 测试全部通过")

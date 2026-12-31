@@ -15,6 +15,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import sys
 import time
 from typing import Any
@@ -580,6 +581,14 @@ def load_attempt_ledger(path: str) -> dict[str, Any]:
         raise RuntimeError(f"永恒战场尝试记录损坏：{path}")
     if data.get("schema") != "aoqi-ebf-attempts/1":
         raise RuntimeError(f"永恒战场尝试记录版本不支持：{path}")
+    for key, rec in data["attempts"].items():
+        if not isinstance(key, str) or not re.fullmatch(r"\d+:\d+:\d+", key):
+            raise RuntimeError(f"永恒战场尝试记录损坏：{path}（关卡键无效 {key!r}）")
+        if not isinstance(rec, dict):
+            raise RuntimeError(f"永恒战场尝试记录损坏：{path}（{key} 不是对象）")
+        if rec.get("lastResult") != "failed":
+            raise RuntimeError(
+                f"永恒战场尝试记录损坏：{path}（{key} 的 lastResult 非 failed）")
     return data
 
 

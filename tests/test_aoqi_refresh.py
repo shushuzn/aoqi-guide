@@ -239,6 +239,22 @@ def test_freshness_rejects_bad_limit_future_and_zero():
     print("  ok  缓存新鲜度拒绝非法上限/未来时间戳，0 分钟强制刷新")
 
 
+def test_cache_dir_must_be_outside_repo():
+    mod = load_mod()
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        rc = mod.main(["--need", "owned", "--cache-dir", ROOT, "--check"])
+    assert rc == 2, rc
+    assert "--cache-dir" in err.getvalue() and "仓库外" in err.getvalue(), err.getvalue()
+    try:
+        mod.sync_sim_profile_panels(ROOT)
+    except ValueError as exc:
+        assert "缓存目录" in str(exc) and "仓库外" in str(exc), exc
+    else:
+        raise AssertionError("sync_sim_profile_panels 必须拒绝仓库内目录")
+    print("  ok  --cache-dir 与养成档案同步拒绝写入仓库内")
+
+
 def main():
     test_check_and_plan_only_refresh_stale_needed_scopes()
     test_build_commands_minimal_and_targeted()
@@ -246,6 +262,7 @@ def main():
     test_profile_panels_sync_and_mismatch_detection()
     test_profile_sync_refuses_corrupt_or_non_object_meta()
     test_freshness_rejects_bad_limit_future_and_zero()
+    test_cache_dir_must_be_outside_repo()
     print("aoqi-refresh 测试通过 ✓")
 
 

@@ -43,9 +43,9 @@
     --ebf-shop ../.aoqi-tmp/next-step-ebf-shop.json \
     --out ../aoqi-next-step.json
   ```
-- `aoqi-next-step.py` 只读取上述标准只读预览文件（仓库外），默认拒绝超过 30 分钟、缺少可解析时间戳、schema 不匹配或 `ok` 非 true 的快照；`--max-age-minutes` 必须为有限正数（拒绝 `nan`/`inf`/`0`/负数）。`freshness`/`staleSources`/`errorSources`/`missingSources` 标明来源是否被采用；活跃福利按固定/自选拆分 `urc:claim`/`urc:select`，龙庭巡礼只报可领积分档 `ltxl:claim-score`，全民挑战·温仅在未通关且今日有剩余胜场时给出下一阵 `lingchuwen:fight:<stage>`；尽量在回复前重新刷新，不能把空 `nextSteps` 解释为账号完全没有待办。
+- `aoqi-next-step.py` 只读取上述标准只读预览文件（仓库外），默认拒绝超过 30 分钟、缺少可解析时间戳、schema 不匹配或 `ok` 非 true 的快照；`--max-age-minutes` 必须为有限正数（拒绝 `nan`/`inf`/`0`/负数），复用公共时间戳与上限校验。`freshness`/`staleSources`/`errorSources`/`missingSources` 标明来源是否被采用；任一来源内层结构畸形（非对象/非数组/字段类型错误）按 fail-closed 记入 `errorSources` 与 `warnings`，不再静默当作空结果；活动 `claimable` 同时兼容索引数组与计数标量，`ok=false` 或 `available=false` 的已结束/未开放活动不产出建议；永恒战场商店按当前账号禁换策略过滤商品与选项。每条可执行步骤带只读 `suggestedCommand`（不含 `--apply`）。活跃福利按固定/自选拆分 `urc:claim`/`urc:select`，龙庭巡礼只报可领积分档 `ltxl:claim-score`，全民挑战·温仅在未通关且今日有剩余胜场时给出下一阵 `lingchuwen:fight:<stage>`；尽量在回复前重新刷新，不能把空 `nextSteps` 解释为账号完全没有待办。
 - 回复时直接按 `nextSteps` 排序先给 `recommended`（第一条），不要只列一堆选项让用户自己挑；涉及自选/兑换仍按 `kind:select` 先核对实际养成并给唯一推荐；未提供或过期的来源不得写入下一步。
-- 永恒战场关卡若在 `../.aoqi-ebf-attempts.json` 中登记为 `lastResult=failed`，汇总器只写入 `blocked`（含 `bossHp`/`damage`/`damagePct`/`damageGap`），不会把该关卡列入 `nextSteps`；尝试记录损坏或格式无效时输出 `warnings` 并同样阻断该关卡，先修复记录或按伤害缺口换阵补强，用户明确要求重试时才允许 `--allow-retry`。战役名称按 `campaignId` 匹配，不误用其它战役名称。
+- 永恒战场关卡若在 `../.aoqi-ebf-attempts.json` 中登记为 `lastResult=failed`，汇总器只写入 `blocked`（含 `bossHp`/`damage`/`damagePct`/`damageGap`），不会把该关卡列入 `nextSteps`；尝试记录损坏、schema 不符、关卡键无效、条目不对象或 `lastResult` 非 `failed` 时输出 `warnings` 并同样阻断该关卡，先修复记录或按伤害缺口换阵补强，用户明确要求重试时才允许 `--allow-retry`。战役名称按 `campaignId` 匹配，不误用其它战役名称。
 
 ## 未包装接口处理
 

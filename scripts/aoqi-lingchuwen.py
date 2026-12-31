@@ -928,11 +928,16 @@ def resolve_sim_profile(args) -> dict[str, Any]:
     files = {k: os.path.join(profile_dir, fn) for k, fn in names.items()}
     present = {k: os.path.isfile(path) for k, path in files.items()}
     warnings: list[str] = []
+    mtimes = {k: os.path.getmtime(files[k]) for k in files if present[k]}
     owned_mtime = os.path.getmtime(args.owned_file) if os.path.isfile(args.owned_file) else None
-    meta_mtime = os.path.getmtime(files["meta"]) if present["meta"] else None
-    summary_mtime = max([os.path.getmtime(files[k]) for k in ("stargods", "astrolabe", "yuanhun", "effects", "panels")
-                         if present[k]] or [0.0])
+    meta_mtime = mtimes.get("meta")
+    summary_mtime = max([mtimes[k] for k in ("stargods", "astrolabe", "yuanhun", "effects", "panels")
+                         if k in mtimes] or [0.0])
     stale = False
+    future_files = sorted(k for k, mtime in mtimes.items() if mtime > time.time() + 300)
+    if future_files:
+        stale = True
+        warnings.append("养成档案文件 mtime 晚于当前时间超过 5 分钟：" + ", ".join(future_files))
     if (owned_mtime is not None and summary_mtime > 0 and owned_mtime > summary_mtime + 1.0) or (
             owned_mtime is not None and meta_mtime is not None and owned_mtime > meta_mtime + 1.0):
         stale = True

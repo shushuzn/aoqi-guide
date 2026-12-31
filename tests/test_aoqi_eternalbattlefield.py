@@ -245,14 +245,24 @@ def test_fight_attempt_ledger_blocks_automatic_retry():
         args = parser.parse_args(["--op", "fight", "--big-level", "0", "--sub-level", "0",
                                   "--apply", "--user-said", "再打一次", "--allow-retry"])
         assert args.allow_retry is True
-        with open(ledger, "w", encoding="utf-8") as f:
-            f.write("{bad")
-        try:
-            mod.fight_retry_block(ledger, 24, 0, 0)
-        except RuntimeError:
-            pass
-        else:
-            raise AssertionError("损坏的尝试记录应报错")
+        bad_payloads = [
+            "{bad",
+            json.dumps({"schema": "aoqi-ebf-attempts/1", "attempts": {"24:0:0": "failed"}}),
+            json.dumps({"schema": "aoqi-ebf-attempts/1",
+                        "attempts": {"24:0:0": {"lastResult": "unknown"}}}),
+            json.dumps({"schema": "aoqi-ebf-attempts/1",
+                        "attempts": {"bad-key": {"lastResult": "failed"}}}),
+            json.dumps({"attempts": {"24:0:0": {"lastResult": "failed"}}}),
+        ]
+        for payload in bad_payloads:
+            with open(ledger, "w", encoding="utf-8") as f:
+                f.write(payload)
+            try:
+                mod.fight_retry_block(ledger, 24, 0, 0)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError(f"损坏的尝试记录应报错：{payload}")
 
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
