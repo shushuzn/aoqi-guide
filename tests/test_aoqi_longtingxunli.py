@@ -277,6 +277,49 @@ def test_outcome_verification():
     assert out_d_bad["verified"] is False
 
 
+def test_assist_plan_and_outcome():
+    mod = load_mod()
+    before = mod.parse_info_response(make_state(info=make_info(energy=372)))
+    plan = mod.build_plan("assist", before)
+    assert plan["allowed"] is True and plan["request"]["cmd"] == "1008_20261231_ltxl_1_6"
+    assert plan["request"]["then"] == "1008_20261231_ltxl_1_8"
+    js = mod.build_assist_js(2, True, 5000)
+    assert "1008_20261231_ltxl_1_6" in js and "1008_20261231_ltxl_1_9" in js
+    assert "1008_20261231_ltxl_1_8" in js and "1008_20261231_ltxl_1_10" in js
+
+    team = {"id": "888", "m": 2, "s": 3, "bd": [1000], "tm": [{"ui": 1001, "nn": "测试账号", "isl": True, "d": 1000}]}
+    resp = {
+        "joinAck": {"r": 1},
+        "team": team,
+        "fights": [{
+            "ack": {"r": 1},
+            "result": {"id": "888", "isw": False, "isbe": False, "hasBr": True,
+                       "bd": [2000], "tm": [{"ui": 1001, "d": 1000}], "score": None, "energy": None},
+        }],
+    }
+    after = mod.parse_info_response(make_state(info=make_info(energy=352)))
+    out = mod.evaluate_outcome("assist", plan, before, after, resp)
+    assert out["verified"] is True and out["isKill"] is False
+    assert out["assist"]["damageBefore"] == 1000 and out["assist"]["damageAfter"] == 2000
+    assert out["assist"]["myDamage"] == 1000 and out["assist"]["fightCount"] == 1
+
+    kill_resp = {
+        "joinAck": {"r": 1},
+        "team": team,
+        "fights": [{
+            "ack": {"r": 1},
+            "result": {"id": "888", "isw": True, "isbe": False, "hasBr": True,
+                       "bd": [2000], "tm": [{"ui": 1001, "d": 1000}], "score": {"ts": 1900}, "energy": {"e": 350}},
+        }],
+    }
+    after_kill = mod.parse_info_response(make_state(info=make_info(total=1900, energy=350)))
+    out_kill = mod.evaluate_outcome("assist", plan, before, after_kill, kill_resp)
+    assert out_kill["verified"] is True and out_kill["isKill"] is True
+
+    bad = {"joinAck": {"r": 1}, "team": team, "fights": [{"ack": {"r": 1}, "result": {"id": "888", "isbe": True}}]}
+    assert mod.evaluate_outcome("assist", plan, before, after, bad)["verified"] is not True
+
+
 def test_cli_readonly_and_gates():
     with tempfile.TemporaryDirectory() as td:
         state_path = os.path.join(td, "state.json")

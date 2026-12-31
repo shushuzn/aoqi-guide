@@ -43,6 +43,7 @@ COMMANDS = {
     "dismiss-team": CMD_DISMISS_TEAM,
     "public-team": CMD_PUBLIC_TEAM,
     "random-join": CMD_RANDOM_JOIN,
+    "assist": CMD_RANDOM_JOIN,
     "exit-team": CMD_EXIT_TEAM,
 }
 OPS = tuple(COMMANDS)
@@ -405,6 +406,26 @@ def build_plan(op: str, state: dict[str, Any], *, ticket_id: int = 3305, team_id
             plan["request"]["payload"]["id"] = int(team["code"])
         return plan
 
+    if op == "assist":
+        plan["kind"] = "assist"
+        formation = state.get("formation")
+        if not formation or not formation.get("allLingChu"):
+            plan["allowed"] = False
+            plan["blockedReasons"].append("当前阵型未全部为灵初时代")
+        if int(state.get("energy") or 0) <= 0:
+            plan["allowed"] = False
+            plan["blockedReasons"].append("体力不足")
+        if int(state.get("cooldownMs") or 0) > 0:
+            plan["allowed"] = False
+            plan["blockedReasons"].append("仍在挑战冷却中")
+        plan["request"] = {
+            "cmd": CMD_RANDOM_JOIN,
+            "event": EVENT_TEAM_CHANGED,
+            "payload": {"s": -1},
+            "then": CMD_FIGHT,
+        }
+        return plan
+
     if op == "random-join":
         plan["kind"] = "random-join"
         if any(not t.get("meIsLeader") for t in state.get("ownTeams") or []):
@@ -662,6 +683,105 @@ def build_random_join_js(star: int = -1, wait_ms: int = 30000) -> str:
 }}))()"""
 
 
+def build_assist_js(count: int = 1, use: bool = True, wait_ms: int = 30000) -> str:
+    """在同一页面会话内完成随机匹配并连续挑战：1_6 → 1_9 team → 1_8/1_10。"""
+    join_cmd = json.dumps(CMD_RANDOM_JOIN)
+    ev_join = json.dumps(EVENT_TEAM_CHANGED)
+    fight_cmd = json.dumps(CMD_FIGHT)
+    ev_fight = json.dumps(EVENT_FIGHT_RESULT)
+    cost_map = json.dumps({str(k): int(v.get("costEnergy") or 0) for k, v in BOSS_PLANS.items()})
+    return f"""(async () => {{
+  const A = window.AQLib;
+  const sock = A && A.SocketClient && A.SocketClient.instance;
+  if (!A || !sock) return {{ __error: 'SocketClient 未就绪' }};
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const joinCmd = {join_cmd};
+  const evJoin = {ev_join};
+  const fightCmd = {fight_cmd};
+  const evFight = {ev_fight};
+  const costMap = {cost_map};
+  const cleanTeam = (t) => ({{
+    id: t.id, m: t.m, s: t.s, isp: !!t.isp, mft: t.mft, bd: t.bd,
+    tm: (t.tm || []).map((x) => ({{ ui: x.ui, nn: x.nn, isl: !!x.isl, d: x.d }})),
+  }});
+  const join = await new Promise((resolve) => {{
+    let done = false, ack = null, result = null;
+    const finish = (extra) => {{
+      if (done) return; done = true;
+      try {{ sock.removeEventListener(joinCmd, onAck); }} catch (e) {{}}
+      try {{ sock.removeEventListener(evJoin, onTeam); }} catch (e) {{}}
+      clearTimeout(timer); clearTimeout(ackTimer);
+      resolve(Object.assign({{ ack, result }}, extra || {{}}));
+    }};
+    const onAck = (e) => {{
+      ack = (e && e.params) ? e.params : e;
+      if (ack && ack.r !== undefined && Number(ack.r) !== 1) ackTimer = setTimeout(() => finish({{ __ackError: true }}), 200);
+    }};
+    const onTeam = (e) => {{
+      const p = (e && e.params) ? e.params : e;
+      if (!p || p.team == null) return;
+      result = p; finish();
+    }};
+    let timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+    let ackTimer = null;
+    try {{
+      sock.addEventListener(joinCmd, onAck);
+      sock.addEventListener(evJoin, onTeam);
+      sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(joinCmd), joinCmd, {{ s: -1 }});
+    }} catch (err) {{ finish({{ __error: String(err && err.message || err) }}); }}
+  }});
+  const jres = join.result || {{}};
+  if (!jres.team) return {{ join: {{ ack: join.ack, __timeout: !!join.__timeout, __error: join.__error || null }}, fights: [] }};
+  const teamRaw = jres.team;
+  const team = cleanTeam(teamRaw);
+  const teamId = team.id;
+  const planIndex = Number(team.m) || 0;
+  const fights = [];
+  for (let i = 0; i < {int(count)}; i++) {{
+    if (i > 0) await wait(21000);
+    const fr = await new Promise((resolve) => {{
+      let done = false, ack = null, result = null;
+      const finish = (extra) => {{
+        if (done) return; done = true;
+        try {{ sock.removeEventListener(fightCmd, onAck); }} catch (e) {{}}
+        try {{ sock.removeEventListener(evFight, onResult); }} catch (e) {{}}
+        clearTimeout(timer); clearTimeout(ackTimer);
+        resolve(Object.assign({{ ack, result }}, extra || {{}}));
+      }};
+      const onAck = (e) => {{
+        ack = (e && e.params) ? e.params : e;
+        if (ack && ack.r !== undefined && Number(ack.r) !== 1) ackTimer = setTimeout(() => finish({{ __ackError: true }}), 200);
+      }};
+      const onResult = (e) => {{
+        const p = (e && e.params) ? e.params : e;
+        if (!p || p.id === undefined || String(p.id) !== String(teamId)) return;
+        result = p; finish();
+      }};
+      let timer = setTimeout(() => finish({{ __timeout: true }}), {int(wait_ms)});
+      let ackTimer = null;
+      try {{
+        sock.addEventListener(fightCmd, onAck);
+        sock.addEventListener(evFight, onResult);
+        sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(fightCmd), fightCmd, {{ id: teamId, use: {json.dumps(bool(use))} }});
+      }} catch (err) {{ finish({{ __error: String(err && err.message || err) }}); }}
+    }});
+    const raw = fr.result || fr.ack || null;
+    const clean = raw && typeof raw === 'object' ? {{
+      _cmd: raw._cmd, r: raw.r, id: raw.id, isw: raw.isw, isbe: raw.isbe,
+      bd: raw.bd, tm: raw.tm, score: raw.score, energy: raw.energy,
+      hasBr: raw.br != null,
+    }} : raw;
+    fights.push({{
+      ack: fr.ack || null, result: clean,
+      __timeout: !!fr.__timeout, __error: fr.__error || null, __ackError: !!fr.__ackError,
+    }});
+    if (fr.__timeout || fr.__error || fr.__ackError) break;
+    if (clean && (clean.isw || clean.isbe || !clean.hasBr)) break;
+  }}
+  return {{ joinAck: join.ack || null, team, planIndex, costEnergy: Number(costMap[String(planIndex)] || 0), fights }};
+}})()"""
+
+
 def _classify_action(action_resp: Any) -> dict[str, Any]:
     wu = load_write_utils()
     if not isinstance(action_resp, dict):
@@ -820,6 +940,124 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
         out["claimedServerIds"] = [int(r["serverId"]) for r in plan.get("rewards") or []]
         return out
 
+    if op == "assist":
+        join_ack = resp.get("joinAck") if isinstance(resp, dict) else None
+        join_status = _classify_action({"ack": join_ack})
+        if not join_status.get("ok"):
+            out["errors"].append(f"随机匹配失败：{join_status.get('error')}")
+            return out
+        team = resp.get("team") if isinstance(resp, dict) else None
+        if not isinstance(team, dict) or not team.get("id"):
+            out["errors"].append("随机匹配未返回队伍")
+            return out
+        fights = resp.get("fights") if isinstance(resp.get("fights"), list) else []
+        if not fights:
+            out["errors"].append("随机匹配后未产生战斗结果")
+            return out
+        team_id = str(team.get("id"))
+        plan_index = int(team.get("m") or 0)
+        plan_info = BOSS_PLANS.get(plan_index, {})
+        max_hp = int(plan_info.get("maxHp") or 0)
+        bd_before = team.get("bd") if isinstance(team.get("bd"), list) else []
+        dmg_before = sum(max(0, _as_int(x, 0) or 0) for x in bd_before)
+        own_uid = _as_int(before.get("userId"))
+        round_results = []
+        dmg_after = dmg_before
+        my_total = 0
+        killed = False
+        valid = True
+        for i, item in enumerate(fights):
+            if not isinstance(item, dict):
+                valid = False
+                out["errors"].append(f"第 {i + 1} 场战斗结果不是对象")
+                break
+            if item.get("__timeout"):
+                out["errors"].append(f"第 {i + 1} 场战斗等待结果超时，禁止自动重试")
+                out["ambiguous"] = True
+                valid = False
+                break
+            if item.get("__error"):
+                out["errors"].append(f"第 {i + 1} 场战斗出错：{item.get('__error')}")
+                valid = False
+                break
+            ack = item.get("ack") if isinstance(item.get("ack"), dict) else None
+            st = _classify_action({"ack": ack})
+            if not st.get("ok"):
+                out["errors"].append(f"第 {i + 1} 场战斗写请求失败：{st.get('error')}")
+                valid = False
+                break
+            res = item.get("result") if isinstance(item.get("result"), dict) else None
+            if not res or res.get("isbe") or res.get("hasBr") is not True:
+                out["errors"].append(f"第 {i + 1} 场战斗结果缺少有效战报")
+                valid = False
+                break
+            bd_now = res.get("bd") if isinstance(res.get("bd"), list) else []
+            dmg_now = sum(max(0, _as_int(x, 0) or 0) for x in bd_now)
+            if dmg_now <= dmg_after:
+                out["errors"].append(f"第 {i + 1} 场战斗累计伤害未增加：{dmg_after}->{dmg_now}")
+                valid = False
+                break
+            my_delta = 0
+            if own_uid is not None:
+                for tm in res.get("tm") or []:
+                    if isinstance(tm, dict) and _as_int(tm.get("ui")) == own_uid:
+                        my_delta = _as_int(tm.get("d"), 0) or 0
+                        break
+            round_results.append({
+                "isw": bool(res.get("isw")),
+                "isbe": bool(res.get("isbe")),
+                "damageAfter": dmg_now,
+                "damageDelta": dmg_now - dmg_after,
+                "myDamage": my_delta,
+                "score": res.get("score"),
+                "energy": res.get("energy"),
+            })
+            dmg_after = dmg_now
+            my_total += max(0, my_delta)
+            if res.get("isw"):
+                killed = True
+                break
+        if not valid:
+            return out
+        out["teamId"] = team_id
+        out["isKill"] = killed
+        out["roundResults"] = round_results
+        out["assist"] = {
+            "planIndex": plan_index,
+            "planName": plan_info.get("name"),
+            "stars": _as_int(team.get("s"), 0) or 0,
+            "maxHp": max_hp,
+            "damageBefore": dmg_before,
+            "damageAfter": dmg_after,
+            "myDamage": my_total,
+            "fightCount": len(round_results),
+        }
+        before_score = int(before.get("totalScore") or 0)
+        after_score = int(after.get("totalScore") or 0)
+        before_helper = int(before.get("helperScore") or 0)
+        after_helper = int(after.get("helperScore") or 0)
+        before_energy = int(before.get("energy") or 0)
+        after_energy = int(after.get("energy") or 0)
+        if killed:
+            if after_score <= before_score and after_helper <= before_helper:
+                out["errors"].append("战斗结果标记首领已击杀，但回读总积分/助战积分未增加")
+                return out
+            out["verified"] = True
+            out["verifiedByReadback"] = True
+        else:
+            if after_energy >= before_energy and before_energy > 0:
+                out["errors"].append(f"回读体力未减少：{before_energy}->{after_energy}")
+                return out
+            out["verified"] = True
+            out["verifiedByReadback"] = True
+        out["scoreBefore"] = before_score
+        out["scoreAfter"] = after_score
+        out["helperScoreBefore"] = before_helper
+        out["helperScoreAfter"] = after_helper
+        out["energyBefore"] = before_energy
+        out["energyAfter"] = after_energy
+        return out
+
     if op == "public-team":
         if status.get("ambiguous"):
             out["errors"].append(f"写请求响应不确定（{status.get('error')}）；禁止自动重试")
@@ -922,6 +1160,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--headless", action="store_true", help="使用无头浏览器（可能切换登录会话）")
     ap.add_argument("--chromium", default="", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=20000, help="状态/回包等待毫秒数")
+    ap.add_argument("--count", type=int, default=1, help="assist 单次会话内连续挑战次数（1-20）")
     return ap
 
 
@@ -1023,6 +1262,9 @@ def main(argv: list[str] | None = None) -> int:
             t0 = time.time()
             if args.op == "fight":
                 resp = client.eval(build_fight_js(req["payload"]["id"], bool(req["payload"]["use"]), args.wait_ms))
+            elif args.op == "assist":
+                cnt = max(1, min(20, int(args.count)))
+                resp = client.eval(build_assist_js(cnt, bool(args.use_system_training), args.wait_ms))
             elif args.op == "random-join":
                 resp = client.eval(build_random_join_js(int(req["payload"].get("s", -1)), args.wait_ms))
             elif args.op == "claim-score":
