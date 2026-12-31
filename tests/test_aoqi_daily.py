@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -118,11 +119,73 @@ def test_response_error_and_js_contract():
     js = mod.build_read_js()
     assert "1019_0" in js and "1008_20170623_dt_0" in js and "ExtMap" in js
     assert "bagPets" in js and "checkPetIsReachCombo" in js and "StrengthenComboItem" in js
+    assert "await ensurePetDataHydrated(petSvc)" in js and "getMyPets(0, false)" in js
+    assert "petDeadline" in js and "等待 PetDataService 精灵数据超时" in js
     wjs = mod.build_xt_js("TimelinessActExtension", "1008_20170623_dt_1", {"bi": 1}, with_change_set=True)
     assert "TimelinessActExtension" in wjs and "getNewChangeSetId" in wjs and '"withCi": true' in wjs
     sjs = mod.build_xt_js("SignGetPrize", "1019_1", {"ai": 5784, "bi": 11}, with_change_set=True)
     assert '"withCi": true' in sjs and "getNewChangeSetId" in sjs and "5784" in sjs
     print("  ok  回包判定与 JS 构造")
+
+
+def test_read_js_retries_until_pet_data_ready():
+    mod = load_mod()
+    js = mod.build_read_js(1200)
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const cfg = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const listeners = {};
+let petCalls = 0;
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    let resp = { r: 1 };
+    if (cmd === '1019_0') resp = { r: 1, t: 2, hs: false };
+    else if (cmd === '1008_20170623_dt_0') resp = { r: 1, av: 10, wav: 20, bi: [false], wbi: [false] };
+    setImmediate(() => (listeners[cmd] || []).forEach((fn) => fn({ params: resp })));
+  },
+};
+const pd = {
+  getMyPets: () => {
+    petCalls += 1;
+    if (petCalls < 3) throw new Error("Cannot read properties of undefined (reading 'myPetArr')");
+    return [{ id: 101, raceId: cfg.raceId, name: '测试精灵', level: 120 }];
+  },
+};
+global.window = { AQLib: {
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: (name) => {
+    if (name === 'PetDataService') return pd;
+    if (name === 'StrengthenComboService') return { checkPetIsReachCombo: () => true };
+    return null;
+  } },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out, petCalls }));
+})();
+"""
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "read.js")
+        cfg_path = os.path.join(td, "cfg.json")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js)
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump({"raceId": mod.SIGN_PET_RACE_IDS[0]}, f)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path, cfg_path],
+                              capture_output=True, text=True, timeout=20)
+        assert proc.returncode == 0, proc.stderr
+        r = json.loads(proc.stdout.strip())
+    assert r["petCalls"] == 3
+    assert r["out"]["ok"] is True and r["out"]["error"] is None
+    assert [p["id"] for p in r["out"]["bagPets"]] == [101]
+    print("  ok  每日读取 JS 在 myPetArr 未就绪时重试并成功读取精灵")
 
 
 def test_live_sign_and_claim_apply():
@@ -137,6 +200,7 @@ def test_live_sign_and_claim_apply():
         fail_dt = False
         skip_flip = False
         sign_timeout = False
+        fail_read = False
 
         def __init__(self, **kwargs):
             pass
@@ -152,6 +216,8 @@ def test_live_sign_and_claim_apply():
 
         def eval(self, js):
             if "1019_0" in js and "1008_20170623_dt_0" in js:
+                if self.fail_read:
+                    raise RuntimeError("读取每日/签到状态失败：Cannot read properties of undefined (reading 'myPetArr')")
                 return {"ok": True, "sign": json.loads(json.dumps(self.sign_state)),
                         "daily": json.loads(json.dumps(self.daily_state))}
             if "1008_20170623_dt_1" in js:
@@ -181,11 +247,12 @@ def test_live_sign_and_claim_apply():
 
     mod.load_api_module = lambda: type("FakeAPI", (), {"AQLibClient": FakeClient})
 
-    def run(argv, fail_dt=False, skip_flip=False, sign_timeout=False):
+    def run(argv, fail_dt=False, skip_flip=False, sign_timeout=False, fail_read=False):
         FakeClient.calls = []
         FakeClient.fail_dt = fail_dt
         FakeClient.skip_flip = skip_flip
         FakeClient.sign_timeout = sign_timeout
+        FakeClient.fail_read = fail_read
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = mod.main(argv + ["--out", out_path, "--throttle-ms", "0"])
         with open(out_path, encoding="utf-8") as f:
@@ -243,6 +310,11 @@ def test_live_sign_and_claim_apply():
     rc, data = run(["--op", "claim", "--apply", "--user-said", "领取"], fail_dt=True)
     assert rc == 1 and data["ok"] is False and FakeClient.calls == ["dt_1"]
     assert any("活跃值不够" in x for x in data["errors"])
+
+    # 读取状态失败时 CLI 必须只报错误并退出 1，不能在 plan 为空时抛 AttributeError
+    rc, data = run(["--op", "claim"], fail_read=True)
+    assert rc == 1 and data["ok"] is False and data["plan"] is None
+    assert any("myPetArr" in x for x in data["errors"])
 
     # 回读不一致：写成功但状态未变，阻断并停止后续写入
     FakeClient.sign_state = sign_raw(days=11, today=True)
@@ -855,6 +927,7 @@ if __name__ == "__main__":
     test_state_normalization_and_plans()
     test_fixed_reward_only_and_unknown_block()
     test_response_error_and_js_contract()
+    test_read_js_retries_until_pet_data_ready()
     test_live_sign_and_claim_apply()
     test_sign_select_options_state_and_size()
     test_sign_select_options_and_apply()

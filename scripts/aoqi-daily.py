@@ -429,11 +429,13 @@ def load_api_module() -> Any:
 
 
 def build_read_js(wait_ms: int = 8000) -> str:
-    return f"""(() => new Promise((resolve) => {{
+    js = f"""(() => new Promise((resolve) => {{
   const A = window.AQLib;
   const sock = A && A.SocketClient && A.SocketClient.instance;
   if (!A || !sock) {{ resolve({{ __error: 'SocketClient 未就绪' }}); return; }}
   const waitMs = {max(1000, int(wait_ms))};
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+__PET_DATA_HELPERS__
   function xt(cmd, payload) {{
     return new Promise((res) => {{
       let done = false;
@@ -490,10 +492,23 @@ def build_read_js(wait_ms: int = 8000) -> str:
         throw new Error('PetDataService.getMyPets 不可用');
       }}
       const raceSet = new Set(petRaces);
-      const myPets = petSvc.getMyPets(0, true);
-      if (!Array.isArray(myPets)) {{
-        throw new Error('PetDataService.getMyPets 返回值不是数组');
+      let myPets = null;
+      let lastPetErr = null;
+      const petDeadline = Date.now() + Math.max(waitMs * 4, 30000);
+      while (Date.now() <= petDeadline) {{
+        try {{
+          const list = petSvc.getMyPets(0, false);
+          if (Array.isArray(list)) {{ myPets = list; break; }}
+          lastPetErr = new Error('PetDataService.getMyPets 返回值不是数组');
+        }} catch (ePet) {{
+          lastPetErr = ePet;
+        }}
+        await sleep(250);
       }}
+      if (!myPets) {{
+        throw new Error((lastPetErr && lastPetErr.message) || '等待 PetDataService 精灵数据超时');
+      }}
+      await ensurePetDataHydrated(petSvc);
       for (const p of myPets) {{
         try {{
           const pid = Number(p.id || p._nPetId || 0);
@@ -532,6 +547,7 @@ def build_read_js(wait_ms: int = 8000) -> str:
                bagPets: bagPets, reachComboError: reachComboError }});
   }})();
 }}))()"""
+    return js.replace("__PET_DATA_HELPERS__", WRITE_UTILS.PET_DATA_HYDRATION_JS, 1)
 
 
 def build_xt_js(ext: str, cmd: str, payload: dict[str, Any], wait_ms: int = 8000,
@@ -1932,29 +1948,32 @@ def main(argv: list[str] | None = None) -> int:
     WRITE_UTILS.finalize_write_result(result, action="请先只读复核单写结果")
     WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
 
+    plan = result.get("plan") if isinstance(result.get("plan"), dict) else {}
     if args.op == "info":
-        s = result["summary"]
-        sign, daily = s["sign"], s["daily"]
-        print(f"签到：{sign['signDays']}/{sign['allSignDays']} 天，今日已签={sign['todaySigned']}，"
-              f"固定可领={len(sign['claimableFixed'])}，任选待选={len(sign['needsSelect'])}")
-        print(f"每日活跃：今日 {daily['dayActiveValue']}（可领 {len(daily['claimableDay'])} 档），"
-              f"本周 {daily['weekActiveValue']}（可领 {len(daily['claimableWeek'])} 档）")
+        s = result.get("summary") if isinstance(result.get("summary"), dict) else {}
+        sign = s.get("sign") if isinstance(s.get("sign"), dict) else None
+        daily = s.get("daily") if isinstance(s.get("daily"), dict) else None
+        if sign is None or daily is None:
+            print(f"info：失败（{'; '.join(result.get('errors') or ['未取得状态'])}）")
+        else:
+            print(f"签到：{sign['signDays']}/{sign['allSignDays']} 天，今日已签={sign['todaySigned']}，"
+                  f"固定可领={len(sign['claimableFixed'])}，任选待选={len(sign['needsSelect'])}")
+            print(f"每日活跃：今日 {daily['dayActiveValue']}（可领 {len(daily['claimableDay'])} 档），"
+                  f"本周 {daily['weekActiveValue']}（可领 {len(daily['claimableWeek'])} 档）")
     elif result.get("blocked"):
         print(f"{args.op} 预览：阻断")
-        for reason in (result["plan"].get("blockedReasons") or []):
+        for reason in (plan.get("blockedReasons") or []):
             print(f"  - {reason}")
-    elif args.op == "sign" and not args.apply:
-        print("签到预览：允许签到（需 --apply --user-said）" if result["plan"].get("allowed") else "签到预览：阻断")
-    elif args.op == "claim" and not args.apply:
-        plan = result["plan"]
+    elif args.op == "sign" and not args.apply and plan:
+        print("签到预览：允许签到（需 --apply --user-said）" if plan.get("allowed") else "签到预览：阻断")
+    elif args.op == "claim" and not args.apply and plan:
         print(f"领取预览：固定可领 {len(plan.get('items') or [])} 项，任选待选 {len(plan.get('pendingSelect') or [])} 项"
               + ("" if plan.get("allowed") else "（阻断）"))
         for item in plan.get("items") or []:
             print(f"  - {item['label']}")
         for reason in plan.get("blockedReasons") or []:
             print(f"  - 阻断：{reason}")
-    elif args.op == "select" and not args.apply:
-        plan = result["plan"]
+    elif args.op == "select" and not args.apply and plan:
         pending = plan.get("pendingSelect") or []
         print(f"签到自选预览：待选 {len(pending)} 项")
         for p in pending:
@@ -1993,6 +2012,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  已选：{summary['applied'].get('label')}")
         for err in result.get("errors") or []:
             print(f"  - {err}")
+    elif result.get("errors"):
+        print(f"{args.op}：失败（{'; '.join(result.get('errors') or [])}）")
     for err in result.get("errors") or []:
         print(f"错误：{err}", file=sys.stderr)
     print(f"结果：{out_path}")

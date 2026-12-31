@@ -1347,7 +1347,13 @@ const sock = {
   sendXtMessage: (ext, cmd, payload) => {
     calls.push({ cmd, payload: payload == null ? payload : JSON.parse(JSON.stringify(payload)) });
     let resp = { r: 1 };
-    if (cmd === '1039_1_0') resp = JSON.parse(JSON.stringify(state));
+    if (cmd === '1019_0' && Array.isArray(state.__offlineAi) &&
+        state.__offlineAi.map(Number).includes(Number(payload && payload.ai))) {
+      resp = { r: -26 };
+    } else if (cmd === '1019_0' && Array.isArray(state.__errorAi) &&
+               state.__errorAi.map(Number).includes(Number(payload && payload.ai))) {
+      resp = { r: -1 };
+    } else if (cmd === '1039_1_0') resp = JSON.parse(JSON.stringify(state));
     else if (cmd === '1039_1_1') {
       const dl = drawQueue.length ? [drawQueue.shift()] : [10];
       state.tn -= 20; state.td += 20;
@@ -1420,6 +1426,35 @@ global.window = { AQLib: {
         if proc.returncode != 0:
             raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
         return json.loads(proc.stdout.strip())
+
+
+def test_offline_activity_responses_are_classified():
+    mod = load_mod()
+    offline_ai = [5920, 5906, 5930, 5942, 5924]
+    state = {"__offlineAi": offline_ai}
+    js = mod.build_activity_js(["qjfk", "yp-draw", "yp-forge", "yp-preorder", "xnb-pass"],
+                               False, 0, 1000)
+    r = _run_activity_js_with_mock(mod, js, state)
+    out = r["out"]
+    assert out["ok"] is True and out["errors"] == []
+    assert out["writeAttempted"] == 0
+    for name in ("qjfk", "yp-draw", "yp-forge", "yp-preorder", "xnb-pass"):
+        act = out["activities"][name]
+        assert act["ok"] is True and act["available"] is False
+        assert act["unavailable"] == {"code": -26, "reason": "活动已结束或尚未开放"}
+        assert act["failed"] is None and act["initial"] is None
+        assert act["claimable"] == [] and act["needsSelect"] == []
+    summary = mod.summarize(out)
+    assert summary["ok"] is True and summary["errors"] == []
+    assert summary["needsAction"] == []
+    for name in ("qjfk", "yp-draw", "yp-forge", "yp-preorder", "xnb-pass"):
+        assert summary["activities"][name]["available"] is False
+        assert summary["activities"][name]["unavailable"]["code"] == -26
+    # 非 -26 的读取错误仍必须保持失败并进入 errors
+    bad = _run_activity_js_with_mock(mod, js, {"__errorAi": offline_ai})
+    assert bad["out"]["ok"] is False
+    assert len(bad["out"]["errors"]) == 5
+    print("  ok  活动读取 -26 归类为未开放/已结束，非 -26 错误仍报错")
 
 
 def test_reback_skin_js_mock_flow():
@@ -2974,6 +3009,7 @@ def main():
     test_reback_exchange_js_passthrough_js()
     test_reback_memory_js_mock_flow()
     test_summarize()
+    test_offline_activity_responses_are_classified()
     test_reback_skin_js_mock_flow()
     test_reback_skin_progress_choice_js_mock_flow()
     test_yp_preview_rules_and_config()

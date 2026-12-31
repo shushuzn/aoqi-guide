@@ -1584,6 +1584,20 @@ __WRITE_RESP_CLASSIFIER__
   function respErr(r) {
     return classifyWriteResp(r).error || 'unknown';
   }
+  function activityUnavailable(raw) {
+    return !!raw && !raw.__timeout && !raw.__error && raw.$ === undefined &&
+      raw.r !== undefined && raw.r !== null && Number(raw.r) === -26;
+  }
+  function markActivityUnavailable(act) {
+    act.available = false;
+    act.unavailable = { code: -26, reason: '活动已结束或尚未开放' };
+    act.initial = null;
+    act.claimable = [];
+    act.needsSelect = [];
+    act.claimed = [];
+    act.failed = null;
+    act.ok = true;
+  }
   function noteWriteAttempt(cmd) {
     if (WRITE_CMDS.has(cmd)) out.writeAttempted = Number(out.writeAttempted || 0) + 1;
   }
@@ -2543,8 +2557,9 @@ __WRITE_RESP_CLASSIFIER__
   }
 
   // ---------- 年费团队送豪礼（ClientSA 5920） ----------
-  async function qjfkRead() {
+  async function qjfkRead(allowUnavailable) {
     const raw = await xt('1019_0', { ai: 5920 });
+    if (allowUnavailable && activityUnavailable(raw)) return { unavailable: true, raw: raw };
     if (!respOk(raw)) throw new Error('年费团队送豪礼 getInfo 失败: ' + respErr(raw));
     const rewards = cfg.qjfkRewards.map((r) => {
       const buyState = raw['b' + r.index] || {};
@@ -3110,7 +3125,12 @@ __WRITE_RESP_CLASSIFIER__
   async function runQjfk() {
     const act = { activity: 'qjfk', ok: false, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
     try {
-      const st0 = await qjfkRead();
+      const st0 = await qjfkRead(true);
+      if (st0.unavailable) {
+        markActivityUnavailable(act);
+        out.activities.qjfk = act;
+        return;
+      }
       act.initial = {
         coins: st0.coins, dailyGames: st0.dailyGames,
         openedIndices: st0.rewards.filter((r) => r.opened).map((r) => r.index),
@@ -3169,6 +3189,11 @@ __WRITE_RESP_CLASSIFIER__
     const act = { activity: 'yp-draw', ok: false, readOnly: true, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
     try {
       const raw = await xt('1019_0', { ai: cfg.ypDrawActId });
+      if (activityUnavailable(raw)) {
+        markActivityUnavailable(act);
+        out.activities['yp-draw'] = act;
+        return;
+      }
       if (!respOk(raw)) throw new Error('抽年费 getInfo 失败: ' + respErr(raw));
       const e0 = (raw.e && raw.e[0]) || {};
       const al2 = e0.al2 || {};
@@ -3215,6 +3240,11 @@ __WRITE_RESP_CLASSIFIER__
     const act = { activity: 'yp-forge', ok: false, readOnly: true, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
     try {
       const raw = await xt('1019_0', { ai: cfg.ypForgeActId });
+      if (activityUnavailable(raw)) {
+        markActivityUnavailable(act);
+        out.activities['yp-forge'] = act;
+        return;
+      }
       if (!respOk(raw)) throw new Error('禁忌的试炼熔炉 getInfo 失败: ' + respErr(raw));
       const high = {};
       for (let i = 1; i <= cfg.ypForgeHighStages; i++) high['p2_' + i] = Number(raw['p2_' + i] || 0);
@@ -3257,6 +3287,11 @@ __WRITE_RESP_CLASSIFIER__
     const act = { activity: 'yp-preorder', ok: false, readOnly: true, initial: null, claimable: [], needsSelect: [], claimed: [], failed: null, final: null };
     try {
       const raw = await xt('1019_0', { ai: cfg.ypPreorderActId });
+      if (activityUnavailable(raw)) {
+        markActivityUnavailable(act);
+        out.activities['yp-preorder'] = act;
+        return;
+      }
       if (!respOk(raw)) throw new Error('年费预约 getInfo 失败: ' + respErr(raw));
       const tickets = {};
       for (const round of cfg.ypPreorderRounds) {
@@ -3745,8 +3780,9 @@ __WRITE_RESP_CLASSIFIER__
       return { has: false, stageLevel: 0, maxStageLevel: 0, starLevel: 0 };
     }
   }
-  async function xnbPassRead() {
+  async function xnbPassRead(allowUnavailable) {
     const raw = await xt('1019_0', { ai: cfg.xnbPassActId });
+    if (allowUnavailable && activityUnavailable(raw)) return { unavailable: true, raw: raw };
     if (!respOk(raw)) throw new Error('小诺生日通行证 getInfo 失败: ' + respErr(raw));
     const c = Number(raw.c || 0);
     const spp = Number(raw.spp || 0);
@@ -3811,7 +3847,12 @@ __WRITE_RESP_CLASSIFIER__
     const act = { activity: 'xnb-pass', ok: false, initial: null, claimable: [], needsSelect: [],
                   paidFixedClaimable: [], claimed: [], writes: [], select: null, failed: null, final: null };
     try {
-      const st0 = await xnbPassRead();
+      const st0 = await xnbPassRead(true);
+      if (st0.unavailable) {
+        markActivityUnavailable(act);
+        out.activities['xnb-pass'] = act;
+        return;
+      }
       act.initial = {
         progress: st0.progress, rawProgress: st0.rawProgress, spp: st0.spp, paidAvailable: st0.paidAvailable,
         tasks: st0.tasks, rewards: st0.rewards, claimable: st0.claimable,
@@ -4442,6 +4483,9 @@ def summarize(val: dict) -> dict:
     }
     for name, act in acts.items():
         item: dict = {"ok": act.get("ok"), "failed": act.get("failed")}
+        if act.get("unavailable"):
+            item["available"] = False
+            item["unavailable"] = act.get("unavailable")
         if name == "fiveday":
             item["claimable"] = len(act.get("claimable") or [])
             item["claimed"] = len(act.get("claimed") or [])

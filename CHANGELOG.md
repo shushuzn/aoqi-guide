@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 只读状态读取修复：`scripts/aoqi-daily.py` 读取 JS 在 `PetDataService.petPackageDate` 未就绪时按 250ms 轮询等待并注入公共 `PET_DATA_HYDRATION_JS` 水合，改用 `getMyPets(0, false)` 读取背包精灵；读取失败时 CLI 输出错误并以 1 退出，不再在 `plan=None` 时抛 `AttributeError`。`scripts/aoqi-activity.py` 对 `qjfk`、`yp-draw`、`yp-forge`、`yp-preorder`、`xnb-pass` 的 `1019_0` 回包 `r=-26` 标记 `available=false` 与 `unavailable={code:-26,reason}`，保持 `ok=true` 且不写入 `errors`，非 `-26` 读取错误仍报错；补充离线 mock 与 CLI 失败回归测试。
 - 月福利中心日/周钻石任务包装：新增 `scripts/aoqi-diamond-task.py`，覆盖 `1008_20170623_dt_0/1/2` 任务状态与活跃奖励领取，以及联盟签到 `1015_1_2`、红钻签到 `88_66_2_3`、源兽之门 `2_36_8`、金豆树 `gbt_6`、星轮探险 `swa_0_1`、灵骑破封 `129_0_1`、农场收获 `nf_2/nf_3` 日常任务动作；`all-daily` 按日任务完成状态跳过已完成项，默认只读，`--apply --user-said --task` 门禁后写并回读校验，结果只写仓库外。
 - 扫描器补载精灵配置：页面 `PetDataService._petData` 为空时，四个账号扫描脚本通过 `scripts/aoqi-write-utils.py` 的 `PET_DATA_HYDRATION_JS` 只读加载 `config/petdata.json.aqz` 构建 `PetDataItem` 并重置 `petBuild` 派生缓存（`anyChanged`），修复面板/战力读取为空；补载失败记 `petdata:` 错误并拒绝覆盖主快照，同步测试与文档。
 - 兑换与扫描链路加固：`scripts/aoqi-reback-exchange-apply.py` 直接新获得（`directNew`）固定 `predRace=0`（计划行实际 `directNew` 优先于静态 `targetDirectNew`）并在兑换写前预校验/构造 `1022_1` 负载，兑换成功但进化未完成时输出 `partialState` 结构化恢复信息；`scripts/aoqi-pet-acquire-utils.py` 校验 `ch=0` 时 `predRaceId` 必须为 0 且不得含前置取回；`scripts/aoqi-write-utils.py` 新增 `write_scan_snapshot` 失败写 `<out>.failed.json` 不覆盖主快照；`aoqi-cultivation-scan.py`、`aoqi-stargod-scan.py`、`aoqi-source-scan.py`、`aoqi-scan.py` 单只精灵异常隔离并记录 per-pet 错误，枚举存在错误时拒绝覆盖有效缓存/快照；同步测试与文档。
