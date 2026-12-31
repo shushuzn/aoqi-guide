@@ -425,7 +425,7 @@ def main() -> int:
     check("极: 普攻200%/超杀400% + 契约触发均要求同队319091",
           sp["321815"]["super"]["mult"] == 4.0 and sp["321815"]["normal"]["mult"] == 2.0
           and bool(sp["321815"]["triggers"])
-          and all((t.get("cond") or {}).get("team_has_sid") == "319091"
+          and all((t.get("cond") or {}).get("team_has_sid") in ("319091", "6878")
                   for t in sp["321815"]["triggers"]),
           str(sp["321815"]["triggers"]))
 

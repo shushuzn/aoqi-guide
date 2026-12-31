@@ -2921,6 +2921,19 @@ class Battle:
                 self._log(
                     f"关卡规则生效：{'+'.join(sides)} 方 {'/'.join(roles)} 职业 "
                     f"{','.join(stats)} ×{mult:g}+{add:,.0f}（{hit} 只）")
+        own_add = self.stage.get("own_team_stats_add")
+        if isinstance(own_add, dict):
+            stats_add = {k: float(v or 0) for k, v in own_add.items()
+                         if k in STAT_KEYS and k != "speed"}
+            if stats_add:
+                for u in self.by_side["A"]:
+                    for k, v in stats_add.items():
+                        u.st[k] += v
+                    if "life" in stats_add:
+                        u.hp += stats_add["life"]
+                applied = True
+                shown = ",".join(f"{k}+{v:,.0f}" for k, v in stats_add.items() if v)
+                self._log(f"关卡规则生效：己阵全队 {shown}")
         sm = self._soul_master("A")
         if sm and sm.sid in rule.get("soul_skills_sids", []):
             add = rule.get("stats_add", 0)

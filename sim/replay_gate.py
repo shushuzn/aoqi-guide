@@ -439,6 +439,7 @@ def check_max_hp(stage: dict, own_obs: list[dict], enemy_obs: list[dict],
     battle = Battle(rules, st, list(lineup), enemy, max_rounds=1, seed=1, policy="column")
     battle._assign_dragon_lord_authority()
     battle._fire_battle_start()
+    battle._apply_stage_rule()
     obs_by_side_cell = {
         "A": {int(u["cell"]): u for u in own_obs if u.get("cell") is not None},
         "B": {int(u["cell"]): u for u in enemy_obs if u.get("cell") is not None},
@@ -484,6 +485,7 @@ def check_initial_shield(stage: dict, own_obs: list[dict], enemy_obs: list[dict]
     battle._assign_dragon_lord_authority()
     battle._fire_battle_start()
     battle._apply_initial_shields()
+    battle._apply_stage_rule()
     obs_by_side_cell = {
         "A": {int(u["cell"]): u for u in own_obs if u.get("cell") is not None},
         "B": {int(u["cell"]): u for u in enemy_obs if u.get("cell") is not None},

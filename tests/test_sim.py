@@ -170,6 +170,20 @@ def main() -> int:
           and brb._stage_rule_applied is True,
           f"bal={u_bal.st} other={u_other.st}")
 
+    # 关卡规则：赛季全队固定属性加成作用于己方全部单位，含生命上限与当前生命
+    stage_team_add = {"rule": {"type": "newbietraining"}, "own_team_stats_add": {"pa": 480000, "ma": 480000, "pd": 480000, "md": 480000, "life": 960000}}
+    bta = Battle(rules, stage_team_add, [(0, "318875"), (1, "318832")], [(4, "321760")])
+    before = {u.sid: (dict(u.st), u.hp) for u in bta.by_side["A"]}
+    bta._apply_stage_rule()
+    check("关卡规则: own_team_stats_add 作用于己方全队并同步提高当前生命",
+          all(abs(u.st[k] - before[u.sid][0][k] - v) < 1e-6
+              for u in bta.by_side["A"]
+              for k, v in stage_team_add["own_team_stats_add"].items())
+          and all(abs(u.hp - before[u.sid][1] - 960000) < 1e-6 for u in bta.by_side["A"])
+          and all(abs(u.st["speed"] - before[u.sid][0]["speed"]) < 1e-6 for u in bta.by_side["A"])
+          and bta._stage_rule_applied is True,
+          f"units={[(u.sid, u.st, u.hp) for u in bta.by_side['A']]}")
+
     # 区分关卡/敌队配置与精灵本身技能：70062/40120 只在 stage，不进御神模型；龙尊连击与御界次元在模型本身
     yushen_model = json.dumps(sp["320509"], ensure_ascii=False)
     longzun_model = sp["319314"]

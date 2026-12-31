@@ -315,6 +315,19 @@ def test_initial_shield_check():
           f"ok={ok} bad={bad}")
     br = {"or": {"team": [{"players": [{"cts": [
         {"id": 1, "raceId": 1, "name": "x", "x": 0, "y": 0, "shp": 123}]}]}]}}
+    # 关卡全队固定属性（如赛季养成加成）必须先于进场生命比对生效
+    st_add = copy.deepcopy(stage)
+    st_add["rule"] = {"type": "newbietraining"}
+    st_add["own_team_stats_add"] = {"pa": 1000, "ma": 1000, "pd": 1000, "md": 1000, "life": 200000}
+    panels = {SID: dict(STATS)}
+    hp_bad = rg.check_max_hp(st_add, [{"cell": 0, "maxHp": 2000000}], [], [(0, SID)],
+                             panels, None, None, rules)
+    hp_ok = rg.check_max_hp(st_add, [{"cell": 0, "maxHp": 2200000}], [], [(0, SID)],
+                            panels, None, None, rules)
+    check("回放门禁: own_team_stats_add 计入进场 maxHp 核对",
+          len(hp_bad) == 1 and hp_ok == []
+          and abs(hp_bad[0]["simulated"] - 2200000) < 1e-6,
+          f"hp_bad={hp_bad} hp_ok={hp_ok}")
     check("回放门禁: extract_team_obs 提取 shp",
           rg.extract_team_obs(br, 0)[0].get("shp") == 123, str(rg.extract_team_obs(br, 0)))
 
