@@ -20,11 +20,11 @@ def load_policy():
 def test_rule_set_covers_global_ban_list():
     mod = load_policy()
     assert set(mod.FORBIDDEN_NAMES) == {
-        "金币", "皮肤碎片", "神觉水晶", "聚星精华", "经验元魂", "微灵星元", "拓星精华",
+        "金币", "皮肤碎片", "神觉水晶", "聚星精华", "经验元魂", "经验果", "微灵星元", "拓星精华",
     }
     for name in mod.FORBIDDEN_NAMES:
         assert mod.forbidden_reason(f"{name}*10") and f"禁止兑换{name}" in mod.forbidden_reason(f"{name}*10")
-    print("  ok  全局禁换清单覆盖 7 类奖励")
+    print("  ok  全局禁换清单覆盖 8 类奖励")
 
 
 def test_name_and_material_key_matching():
@@ -35,6 +35,8 @@ def test_name_and_material_key_matching():
         ("神觉水晶*40", "BatchMaterial,4:3092:40,45919", "BatchMaterial", "神觉水晶"),
         ("聚星精华*30", "BatchMaterial,4:2078:30,1792", "BatchMaterial", "聚星精华"),
         ("经验元魂*50", "BatchMaterial,4:1384:50,1792", "BatchMaterial", "经验元魂"),
+        ("20万经验果*1", "BatchMaterial,4:177:1,1792", "BatchMaterial", "经验果"),
+        ("100万经验果*1", "BatchMaterial,4:731:1,1792", "BatchMaterial", "经验果"),
         ("微灵星元*5000", "Material,138:90:5000,45226", "Material", "微灵星元"),
         ("拓星精华*20", "BatchMaterial,4:3194:20,1792", "BatchMaterial", "拓星精华"),
         # 名称不同但材料 key 命中时仍应拦截
@@ -54,7 +56,6 @@ def test_similar_names_and_non_forbidden_keys_not_blocked():
         ("聚星结晶*30", "BatchMaterial,4:2077:30,1792", "BatchMaterial"),
         ("聚星石*40", "Material,4:2076:40,45226", "Material"),
         ("经验*1000000", "Material,140:1:1000000,45226", "Material"),
-        ("20万经验果*1", "BatchMaterial,4:177:1,1792", "BatchMaterial"),
         ("光刃圣翼", "BatchMaterial,1:2709:1,1792", "BatchMaterial"),
     ]
     for name, simple_params, kind in non_banned:
@@ -64,13 +65,31 @@ def test_similar_names_and_non_forbidden_keys_not_blocked():
 
 def test_choice_material_option_policy_and_strengthen_fallback():
     mod = load_policy()
-    # Choice 含禁换材料选项：整项阻断（月福利 皮肤/皮肤碎片多选1）
-    reason = mod.forbidden_reason(
-        "皮肤/皮肤碎片多选1",
-        kind="Choice",
-        simple_params="Choice,|PetSkinBuy,3002|PetSkinBuy,2956|Material,4:3063:20,1792",
-    )
-    assert reason and "禁止兑换皮肤碎片" in reason
+    # 混合 Choice：皮肤允许，仅皮肤碎片选项带 forbiddenReason，不整项阻断
+    item = {
+        "name": "皮肤/皮肤碎片多选1", "kind": "Choice",
+        "simpleParams": "Choice,|PetSkinBuy,3002|PetSkinBuy,2956|Material,4:3063:20,1792",
+        "options": [
+            {"index": 0, "kind": "PetSkinBuy", "ident": "petskinbuy:3002", "label": "皮肤3002"},
+            {"index": 1, "kind": "PetSkinBuy", "ident": "petskinbuy:2956", "label": "皮肤2956"},
+            {"index": 2, "kind": "Material", "ident": "4:3063", "type": 4, "id": 3063, "label": "材料4:3063"},
+        ],
+    }
+    assert mod.forbidden_reason(
+        item["name"], kind="Choice", simple_params=item["simpleParams"], options=item["options"],
+    ) is None
+    assert mod.annotate_item(item) is None
+    assert "forbiddenReason" not in item
+    assert "forbiddenReason" not in item["options"][0]
+    assert "forbiddenReason" not in item["options"][1]
+    assert "禁止兑换皮肤碎片" in item["options"][2]["forbiddenReason"]
+    # 只有全部选项都禁换时，Choice 商品级才整项阻断
+    only_shard = {
+        "name": "皮肤碎片任选", "kind": "Choice",
+        "simpleParams": "Choice,|Material,4:3063:20,1792",
+        "options": [{"index": 0, "kind": "Material", "ident": "4:3063", "label": "皮肤碎片"}],
+    }
+    assert mod.annotate_item(only_shard) and "禁止兑换皮肤碎片" in only_shard["forbiddenReason"]
     # 强化类商品的 Choice simpleParams 可能带可选材料兜底，不得因此误伤强化商品
     assert mod.forbidden_reason(
         "指定精灵单个元魂满级",
@@ -88,7 +107,7 @@ def test_choice_material_option_policy_and_strengthen_fallback():
         kind="BatchMaterial",
         simple_params="BatchMaterial,4:1384:50,1792",
     )
-    print("  ok  Choice 禁换材料整项阻断且不误伤强化商品兜底选项")
+    print("  ok  Choice 仅禁换选项级阻断并保留皮肤选项，且不误伤强化商品兜底选项")
 
 
 def test_annotate_item_sets_and_clears_reason():
@@ -97,6 +116,8 @@ def test_annotate_item_sets_and_clears_reason():
     assert mod.annotate_item(item) and "禁止兑换金币" in item["forbiddenReason"]
     ok_item = {"name": "随机红星*1", "kind": "BatchMaterial", "simpleParams": "BatchMaterial,120:200069:1,1792"}
     assert mod.annotate_item(ok_item) is None and "forbiddenReason" not in ok_item
+    fruit = {"name": "100万经验果*1", "kind": "BatchMaterial", "simpleParams": "BatchMaterial,4:731:1,1792"}
+    assert mod.annotate_item(fruit) and "禁止兑换经验果" in fruit["forbiddenReason"]
     stale = {"name": "金豆*5000", "kind": "BatchMaterial",
              "simpleParams": "BatchMaterial,8:33:5000,1792", "forbiddenReason": "旧规则"}
     assert mod.annotate_item(stale) is None and "forbiddenReason" not in stale

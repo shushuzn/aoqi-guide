@@ -66,7 +66,6 @@ FULL_PICKS = [
     "3:pet=6491", "2:pet=6491",
     "13:opt=113:61", "13:opt=113:35",
     "14:opt=138:23", "14:opt=138:24", "14:opt=138:22", "14:opt=138:27", "14:opt=138:26",
-    "16:qty=11",
 ]
 
 
@@ -96,11 +95,15 @@ def test_config_and_option_indices():
     assert opt(14, "138:27")["index"] == 3 and opt(14, "138:27")["label"] == "破尽天下"
     assert opt(14, "138:26")["index"] == 4 and opt(14, "138:26")["label"] == "霸气"
     assert len(items[13]["options"]) == 23 and len(items[14]["options"]) == 12
-    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {4, 15, 17}
-    assert "禁止兑换皮肤碎片" in items[4]["forbiddenReason"]
+    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {15, 16, 17}
+    assert "forbiddenReason" not in items[4]
+    skin_opts = items[4]["options"]
+    assert "forbiddenReason" not in skin_opts[0]
+    shard_opt = [o for o in skin_opts if o["ident"] == "4:3063"]
+    assert len(shard_opt) == 1 and shard_opt[0].get("forbiddenReason") and "禁止兑换皮肤碎片" in shard_opt[0]["forbiddenReason"]
     assert "禁止兑换微灵星元" in items[15]["forbiddenReason"]
+    assert "禁止兑换经验果" in items[16]["forbiddenReason"]
     assert "禁止兑换金币" in items[17]["forbiddenReason"]
-    assert "forbiddenReason" not in items[16]
     print("  ok  月福利商店配置 21 项、解锁阈值、任选下标与账号级禁换标记")
 
 
@@ -131,9 +134,9 @@ def test_full_plan_matches_approved():
     snap = fake_snapshot()
     plan = mod.build_plan(items, picks, snap)
     assert plan["canApply"] is True, plan["errors"]
-    assert len(plan["rows"]) == 15
-    assert plan["totalCost"] == 820
-    assert plan["currencyBefore"] == 1046 and plan["currencyAfter"] == 226
+    assert len(plan["rows"]) == 14
+    assert plan["totalCost"] == 765
+    assert plan["currencyBefore"] == 1046 and plan["currencyAfter"] == 281
     assert all(r["action"] == "buy" for r in plan["rows"])
     guards = [r["guardChoice"] for r in plan["rows"]]
     assert len(guards) == len(set(guards))
@@ -141,12 +144,10 @@ def test_full_plan_matches_approved():
     assert plan["rows"][6]["guardChoice"] == "2:指定精灵源兽神觉升1阶→6491 [灵初]烬狂炽勇·热血"
     assert plan["rows"][7]["guardChoice"] == "13:金色星神任选1颗→113:61 圣战魂"
     assert plan["rows"][8]["guardChoice"] == "13:金色星神任选1颗→113:35 神隐"
-    assert plan["rows"][14]["guardChoice"] == "16:20万经验果*1×11"
-    # payload 模板：强化带 ch:0 + pi；任选带 ch；批量只带基础字段
+    # payload 模板：强化带 ch:0 + pi；任选带 ch
     assert plan["rows"][0]["payloadTemplate"] == {"esi": 5, "bi": 9, "n": 1, "ch": 0, "pi": 153}
     assert plan["rows"][7]["payloadTemplate"] == {"esi": 5, "bi": 13, "n": 1, "ch": 11}
-    assert plan["rows"][14]["payloadTemplate"] == {"esi": 5, "bi": 16, "n": 11}
-    print("  ok  已确认 820 币方案 15 笔计划（排除账号禁换项）、guardChoice 与 payload 模板")
+    print("  ok  已确认 765 币方案 14 笔计划（排除账号禁换项）、guardChoice 与 payload 模板")
 
 
 def test_plan_block_rules():
@@ -159,17 +160,22 @@ def test_plan_block_rules():
     assert plan["canApply"] is False
     assert "未解锁" in plan["rows"][0]["blockedReason"]
     # 限购超限
-    plan = mod.build_plan(items, mod.parse_picks(["16:qty=126"]), snap)
+    plan = mod.build_plan(items, mod.parse_picks(["0:qty=6"]), snap)
     assert plan["canApply"] is False and "超过本期限购" in plan["rows"][0]["blockedReason"]
     # 余额不足
-    plan = mod.build_plan(items, mod.parse_picks(["16:qty=100"]), fake_snapshot(ac=500, currency=350))
+    plan = mod.build_plan(items, mod.parse_picks(["0:qty=5"]), fake_snapshot(ac=500, currency=100))
     assert plan["canApply"] is False
     assert "福利币不足" in plan["rows"][0]["blockedReason"]
-    # 账号级禁换项优先阻断（金币/微灵星元/皮肤碎片任选）
-    plan = mod.build_plan(items, mod.parse_picks(["15:qty=1", "17:qty=1", "4:opt=#0"]), snap)
+    # 账号级禁换项优先阻断（金币/微灵星元/经验果）；皮肤允许、仅皮肤碎片选项阻断
+    plan = mod.build_plan(items, mod.parse_picks(["15:qty=1", "16:qty=1", "17:qty=1"]), snap)
     assert plan["canApply"] is False
     assert len(plan["errors"]) == 3
     assert all("禁止兑换" in row["blockedReason"] for row in plan["rows"])
+    plan_skin = mod.build_plan(items, mod.parse_picks(["4:opt=#1"]), snap)
+    assert plan_skin["canApply"] is True, plan_skin["errors"]
+    plan_shard = mod.build_plan(items, mod.parse_picks(["4:opt=4:3063"]), snap)
+    assert plan_shard["canApply"] is False
+    assert "禁止兑换皮肤碎片" in plan_shard["rows"][0]["blockedReason"]
     # 已达到养成组合
     plan = mod.build_plan(items, mod.parse_picks(["9:pet=6501"]), snap)  # 6501 没有 31 组合也可
     # 6501 的 c31 为 false，验证应可执行；换 6491 c44 元魂只有 1/2 可执行
@@ -226,32 +232,28 @@ def test_experience_fruit_stock_warning():
     inv = {f"{x['type']}:{x['id']}": 0 for x in mod.EXPERIENCE_FRUIT_ITEMS}
     assert len(inv) == 17 and "4:177" in inv and "4:731" in inv and "4:974" in inv
     inv.update({"4:6": 45, "4:7": 52, "4:177": 11, "4:586": 11, "4:731": 11, "4:974": 44})
+    stock = mod.experience_fruit_stock(inv)
+    assert stock["complete"] is True and stock["totalCount"] == 174 and stock["nonzeroCount"] == 6
     snap = fake_snapshot()
     snap["inventory"] = inv
     plan = mod.build_plan(items, mod.parse_picks(["16:qty=11"]), snap)
-    row = plan["rows"][0]
-    assert plan["canApply"] is True
-    stock = row["experienceFruitStock"]
-    assert stock["complete"] is True
-    assert stock["totalCount"] == 174 and stock["nonzeroCount"] == 6
-    assert any("账号已有经验果库存共 174 个" in w for w in row["warnings"])
-    assert any("100万经验果×11" in w for w in plan["warnings"])
+    assert plan["canApply"] is False
+    assert "禁止兑换经验果" in plan["rows"][0]["blockedReason"]
+    assert "experienceFruitStock" not in plan["rows"][0]
     assert mod.pick_needs_experience_fruit_stock(mod.parse_picks(["16:qty=11"]), items) is True
     assert mod.pick_needs_experience_fruit_stock(mod.parse_picks(["15:qty=9"]), items) is False
-    # 缺少任一经验果键时不得按「没有」处理，必须提示读取不完整
     bad = dict(inv)
     bad.pop("4:731")
-    snap_bad = fake_snapshot()
-    snap_bad["inventory"] = bad
-    plan_bad = mod.build_plan(items, mod.parse_picks(["16:qty=11"]), snap_bad)
-    assert any("读取不完整" in w for w in plan_bad["rows"][0]["warnings"])
-    print("  ok  经验果兑换计划汇总全部 17 种库存；已有库存/读取不完整均显式告警")
+    stock_bad = mod.experience_fruit_stock(bad)
+    assert stock_bad["complete"] is False
+    print("  ok  经验果全局禁换优先阻断；库存汇总助手仍覆盖全部 17 种并识别缺项")
 
 
 def test_build_js_and_payload_rules():
     mod = load_mod()
     items = mod.load_shop_config()
     plan = mod.build_plan(items, mod.parse_picks(FULL_PICKS), fake_snapshot())
+    batch_plan = mod.build_plan(items, mod.parse_picks(["0:qty=11"]), fake_snapshot())
     read_js = mod.build_read_js(inventory_keys=["113:61", "138:23", "4:1359"])
     assert "1008_20260313_es_0" in read_js and "1008_20260313_es_1" not in read_js
     assert "'readCmd': '1008_20260313_es_0'" in read_js or '"readCmd":"1008_20260313_es_0"' in read_js
@@ -259,10 +261,10 @@ def test_build_js_and_payload_rules():
     assert "getMyMaterilaById" in read_js and "A.NetworkUtil" not in read_js
     assert "读取" not in read_js or True
     # 三类 JS 配置规则
-    js_batch = mod.build_buy_js(plan["rows"][14], items)
+    js_batch = mod.build_buy_js(batch_plan["rows"][0], items)
     assert '"kind":"BatchMaterial"' in js_batch and '"qty":11' in js_batch
-    assert '"itemIndex":16' in js_batch and '"cost":5' in js_batch
-    assert '"grant":{"type":4,"id":177,"num":1}' in js_batch
+    assert '"itemIndex":0' in js_batch and '"cost":50' in js_batch
+    assert '"grant":{"type":4,"id":1359,"num":30}' in js_batch
     assert "payload.ch = Number(cfg.optionIndex)" in js_batch
     assert "payload.ch = 0" in js_batch and "payload.pi = Number(cfg.petId)" in js_batch
     js_choice = mod.build_buy_js(plan["rows"][7], items)
@@ -308,9 +310,11 @@ def test_shop_overview_and_option_resolve():
     assert by[15]["used"] == 9 and by[15]["remaining"] == 3
     assert by[16]["used"] == 11 and by[16]["remaining"] == 114
     assert by[3]["unlocked"] is True
-    assert by[4]["forbidden"] is True and "禁止兑换皮肤碎片" in by[4]["forbiddenReason"]
-    assert by[15]["forbidden"] is True and by[17]["forbidden"] is True
-    assert by[16]["forbidden"] is False
+    assert by[4]["forbidden"] is False
+    shard_rows = [o for o in by[4]["options"] if o["ident"] == "4:3063"]
+    assert len(shard_rows) == 1 and "禁止兑换皮肤碎片" in shard_rows[0]["forbiddenReason"]
+    assert all("forbiddenReason" not in o for o in by[4]["options"] if o["ident"] != "4:3063")
+    assert by[15]["forbidden"] is True and by[16]["forbidden"] is True and by[17]["forbidden"] is True
     opt, err = mod.resolve_option(items[14], "#8")
     assert err is None and opt["ident"] == "138:22"
     opt, err = mod.resolve_option(items[13], "圣战魂")
@@ -526,7 +530,7 @@ def test_malformed_snapshot_blocks_plan_and_js_strict():
     assert "pack[' + idx + '] 精灵记录非法" in read_js
     assert ".filter((p) => p.id && p.raceId)" not in read_js
     assert "warehouse 返回不是数组" in read_js
-    ok_plan = mod.build_plan(items, mod.parse_picks(["16:qty=1"]), fake_snapshot())
+    ok_plan = mod.build_plan(items, mod.parse_picks(["0:qty=1"]), fake_snapshot())
     assert ok_plan["canApply"] is True
     write_js = mod.build_buy_js(ok_plan["rows"][0], items)
     assert "精灵记录非法" in write_js and "返回不是数组" in write_js

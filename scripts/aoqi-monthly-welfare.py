@@ -641,7 +641,7 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
         if item.get("forbiddenReason"):
             row["forbiddenReason"] = item["forbiddenReason"]
         blocked: str | None = None
-        if item.get("kind") == "BatchMaterial":
+        if not item.get("forbiddenReason") and item.get("kind") == "BatchMaterial":
             grant = item.get("grant") or {}
             if int(grant.get("type") or 0) == 4 and f"4:{int(grant.get('id') or 0)}" in EXPERIENCE_FRUIT_KEYS:
                 stock = experience_fruit_stock(inventory)
@@ -694,6 +694,9 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                     opt, err = resolve_option(item, str(pick["opt"]))
                     if err:
                         blocked = err
+                    elif opt.get("forbiddenReason"):
+                        row["optionForbiddenReason"] = opt["forbiddenReason"]
+                        blocked = opt["forbiddenReason"]
                     elif opt["kind"] in ("PetOpen", "PetGain", "PetSkinBuy") and option_owned(st, int(opt["index"])):
                         blocked = f"任选精灵/皮肤在商店状态中已获得/已开启：{opt['ident']} {opt['label']}"
                     else:
@@ -1576,6 +1579,15 @@ def shop_overview(items: dict[int, dict[str, Any]], snapshot: dict[str, Any]) ->
         }
         if it.get("forbiddenReason"):
             row["forbiddenReason"] = it["forbiddenReason"]
+        if it["kind"] == "Choice":
+            row["options"] = [
+                {
+                    "index": o["index"], "ident": o["ident"], "label": o["label"],
+                    "kind": o["kind"],
+                    **({"forbiddenReason": o["forbiddenReason"]} if o.get("forbiddenReason") else {}),
+                }
+                for o in (it.get("options") or [])
+            ]
         rows.append(row)
     return rows
 

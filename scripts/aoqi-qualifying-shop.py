@@ -475,6 +475,9 @@ def plan_picks(picks: list[dict[str, Any]], config: dict[str, Any],
                 errors.append(f"{idx} {item['name']}: 目标 raceId={opt_race} 不在候选（可选：{opts}）")
                 continue
             opt_index, opt_meta = hits[0]
+            if opt_meta.get("forbiddenReason"):
+                errors.append(f"{idx} {item['name']}: {opt_meta['forbiddenReason']}")
+                continue
             etype = str(opt_meta.get("exchangeType") or "")
             if etype not in ("PetOpen", "PetGain"):
                 errors.append(f"{idx} {item['name']}: 不支持的选项兑换类型 {etype}")

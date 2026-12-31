@@ -618,6 +618,9 @@ def build_plan(items: dict[int, dict[str, Any]], picks: list[dict[str, Any]],
                     opt, err = resolve_option(item, str(pick["opt"]))
                     if err:
                         blocked = err
+                    elif opt.get("forbiddenReason"):
+                        row["optionForbiddenReason"] = opt["forbiddenReason"]
+                        blocked = opt["forbiddenReason"]
                     elif opt["kind"] in ("PetOpen", "PetGain", "PetSkinBuy") and option_owned(st, int(opt["index"])):
                         blocked = f"任选精灵在商店状态中已获得/已开启：{opt['ident']} {opt['label']}"
                     else:
@@ -839,6 +842,7 @@ def shop_overview(items: dict[int, dict[str, Any]], snapshot: dict[str, Any]) ->
                 {
                     "index": o["index"], "ident": o["ident"], "label": o["label"],
                     "kind": o["kind"], "owned": option_owned(st, int(o["index"])),
+                    **({"forbiddenReason": o["forbiddenReason"]} if o.get("forbiddenReason") else {}),
                 }
                 for o in (it.get("options") or [])
             ]
