@@ -2,12 +2,11 @@
 # -*- coding: utf-8 -*-
 """领取「点亮文字」活动精灵：默认只读预览，--apply 才发送 1022_1 领取/进化请求。
 
-覆盖 5 个已确认达成开启条件的活动入口：
-- lingchukala（万圣奇境·卡拉）
-- lingchuuriel（寂暗神终·尤列尔）
-- lingchuxi（圣翎启世·夕）
+当前覆盖在期「点亮文字」活动入口：
 - lingchuvictoria（凛霜誓刃·维多利亚）
-- lingchuzhugeliang（谋定千算·诸葛亮）
+
+已结束的旧活动（lingchukala/lingchuuriel/lingchuxi/lingchuzhugeliang）已移除；
+旧活动候选由 `aoqi-claim-check.py` 标为 unsupported。
 
 协议（来自 H5 客户端 `PetEvoPanelClient.evoPet`，XT 命令 `1022_1`）：
     {ci: 变更集 id, pi: 前置精灵实例 id 或 -1, ri: 目标 raceId,
@@ -51,11 +50,7 @@ def _load_write_utils():
 
 WRITE_UTILS = _load_write_utils()
 TARGET_ACTIVITY_RACE = {
-    "lingchukala": 7688,
-    "lingchuuriel": 6718,
-    "lingchuxi": 7410,
     "lingchuvictoria": 7758,
-    "lingchuzhugeliang": 6575,
 }
 SUPPORTED = list(TARGET_ACTIVITY_RACE)
 REQUIRED_TOKENS = 8

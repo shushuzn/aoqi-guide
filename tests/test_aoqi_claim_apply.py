@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""aoqi-claim-apply.py 计划、写接口门禁与回读校验回归测试（全程离线）。"""
+"""aoqi-claim-apply.py 计划、写接口门禁与回读校验回归测试（全程离线，当前仅 lingchuvictoria）。"""
 from __future__ import annotations
 
 import importlib.util
@@ -20,12 +20,20 @@ def load_mod(filename, name):
     return mod
 
 
+MOD = load_mod("aoqi-claim-apply.py", "aoqi_claim_apply_for_test")
+CHECK = load_mod("aoqi-claim-check.py", "aoqi_claim_check_for_apply_test")
+TARGETS = MOD.build_target_specs(MOD.SUPPORTED, CHECK.load_evo_config(MOD.DEFAULT_EVO_CONFIG), CHECK)
+VICTORIA_RACE = 7758
+PRED_RACE = 6264
+PRED_ID = 34
+
+
 def token_open(ho=True, hg=False, i=8):
     return {"r": 1, "ho": ho, "hg": hg, "i": i, "w": [False] * 7, "t": 2, "mt": 13, "cd": 0}
 
 
 def make_snapshot(pred_bag="warehouse", capacity=100, pack_extra=0, overrides=None):
-    pets = [{"id": 34, "raceId": 4368, "name": "[星迹]终神无暗·尤列尔", "level": 100, "bag": pred_bag}]
+    pets = [{"id": PRED_ID, "raceId": PRED_RACE, "name": "[神运]凛霜舞锋·维多利亚", "level": 100, "bag": pred_bag}]
     for idx in range(pack_extra):
         pets.append({"id": 100 + idx, "raceId": 5990 + idx, "name": "[灵初]测试精灵", "level": 1, "bag": "pack"})
     acts = {k: token_open() for k in MOD.TARGET_ACTIVITY_RACE}
@@ -35,98 +43,92 @@ def make_snapshot(pred_bag="warehouse", capacity=100, pack_extra=0, overrides=No
 
 
 def make_after_snapshot(pred_evolved=False):
-    pets = [
-        {"id": 34 if not pred_evolved else 135, "raceId": 6718, "name": "[灵初]寂暗神终·尤列尔", "level": 100, "bag": "pack"},
-        {"id": 201, "raceId": 7688, "name": "灵初卡拉", "level": 1, "bag": "pack"},
-        {"id": 202, "raceId": 7410, "name": "灵初夕", "level": 1, "bag": "pack"},
-        {"id": 203, "raceId": 7758, "name": "灵初维多利亚", "level": 1, "bag": "pack"},
-        {"id": 204, "raceId": 6575, "name": "[灵初]谋定千算·诸葛亮", "level": 1, "bag": "pack"},
-    ]
-    return {"ok": True, "errors": [], "capacity": 100, "pets": pets,
-            "activities": {k: token_open(ho=True, hg=True, i=0) for k in MOD.TARGET_ACTIVITY_RACE}}
-
-
-MOD = load_mod("aoqi-claim-apply.py", "aoqi_claim_apply_for_test")
-CHECK = load_mod("aoqi-claim-check.py", "aoqi_claim_check_for_apply_test")
-TARGETS = MOD.build_target_specs(MOD.SUPPORTED, CHECK.load_evo_config(MOD.DEFAULT_EVO_CONFIG), CHECK)
+    pets = []
+    if pred_evolved:
+        pets.append({"id": 135, "raceId": VICTORIA_RACE, "name": "[灵初]凛霜誓刃·维多利亚",
+                     "level": 100, "bag": "pack"})
+    else:
+        pets.append({"id": 201, "raceId": VICTORIA_RACE, "name": "灵初维多利亚", "level": 1, "bag": "pack"})
+    return {
+        "ok": True, "errors": [], "capacity": 100, "pets": pets,
+        "activities": {k: token_open(ho=True, hg=True, i=0) for k in MOD.TARGET_ACTIVITY_RACE},
+    }
 
 
 def test_target_specs_use_official_cmd_evo_id():
+    assert MOD.SUPPORTED == ["lingchuvictoria"]
+    assert "lingchukala" not in MOD.TARGET_ACTIVITY_RACE and "lingchuuriel" not in MOD.TARGET_ACTIVITY_RACE
     by = {t["activity"]: t for t in TARGETS}
-    assert by["lingchukala"]["cmdEvoId"] == 870
-    assert by["lingchuuriel"]["cmdEvoId"] == 729
-    assert by["lingchuxi"]["cmdEvoId"] == 835
     assert by["lingchuvictoria"]["cmdEvoId"] == 883
-    assert by["lingchuzhugeliang"]["cmdEvoId"] == 705
-    assert by["lingchuuriel"]["required"][0]["raceId"] == 4368
-    assert by["lingchuzhugeliang"]["targetRace"] == 6575
+    assert by["lingchuvictoria"]["targetRace"] == VICTORIA_RACE
+    assert by["lingchuvictoria"]["required"][0]["raceId"] == PRED_RACE
+    assert by["lingchuvictoria"]["required"][0]["inherit"] == "all"
     assert all(t["evolveAvailable"] and t["directAvailable"] for t in TARGETS)
 
 
-def test_auto_plan_evolves_owned_predecessor_and_direct_claims_rest():
+def test_auto_plan_evolves_owned_predecessor():
     snap = make_snapshot(pred_bag="warehouse")
     plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
-    assert plan["canApply"] is True and plan["claimCount"] == 5 and not plan["errors"]
-    by = {t["activity"]: t for t in plan["targets"]}
-    uriel = by["lingchuuriel"]
-    assert uriel["path"] == "evolve_inherit"
-    assert uriel["pi"] == 34 and uriel["ri"] == 6718 and uriel["evi"] == 729 and uriel["ch"] == 1
-    assert uriel["needsMoveToBag"] is True and uriel["predPetId"] == 34
-    assert uriel["predecessor"]["raceId"] == 4368 and uriel["predecessor"]["inherit"] == "partial"
-    for act in ("lingchukala", "lingchuxi", "lingchuvictoria", "lingchuzhugeliang"):
-        row = by[act]
-        assert row["path"] == "direct_one_level"
-        assert row["pi"] == -1 and row["ch"] == 0 and row["needsMoveToBag"] is False
+    assert plan["canApply"] is True and plan["claimCount"] == 1 and not plan["errors"]
+    row = plan["targets"][0]
+    assert row["activity"] == "lingchuvictoria"
+    assert row["path"] == "evolve_inherit"
+    assert row["pi"] == PRED_ID and row["ri"] == VICTORIA_RACE and row["evi"] == 883 and row["ch"] == 1
+    assert row["needsMoveToBag"] is True and row["predPetId"] == PRED_ID
+    assert row["predecessor"]["raceId"] == PRED_RACE and row["predecessor"]["inherit"] == "all"
     js = MOD.build_apply_js(plan, TARGETS, 1050, 8000)
-    assert '"pi":34' in js and '"ch":1' in js and '"pi":-1' in js
+    assert '"pi":34' in js and '"ch":1' in js and '"pi":-1' not in js
     assert '1022_1' in js and 'sendPet2Package' in js and 'getMyPets' in js
     read_js = MOD.build_read_js(TARGETS, 8000)
-    assert "1008_20261106_lckl_0" in read_js and "1008_20250718_lczgl_0" in read_js
+    assert "1008_20261218_lcvictoria_0" in read_js
     assert "sendXtMessage" in read_js and "1022_1" not in read_js
+
+
+def test_no_predecessor_direct_and_direct_mode_blocked():
+    snap = make_snapshot()
+    snap["pets"] = []
+    plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
+    row = plan["targets"][0]
+    assert row["path"] == "direct_one_level"
+    assert row["pi"] == -1 and row["ch"] == 0 and row["needsMoveToBag"] is False
+
+    snap_pred = make_snapshot(pred_bag="pack")
+    direct = MOD.build_plan(snap_pred, TARGETS, "direct", CHECK)
+    assert direct["claimCount"] == 0 and direct["canApply"] is False
+    blocked = direct["targets"][0]
+    assert blocked["action"] == "blocked" and "固定走前置进化" in blocked["reason"]
+    evolve = MOD.build_plan(snap_pred, TARGETS, "evolve", CHECK)
+    assert evolve["claimCount"] == 1 and not evolve["errors"]
+    assert evolve["targets"][0]["path"] == "evolve_inherit"
 
 
 def test_predecessor_in_pack_needs_no_move():
     snap = make_snapshot(pred_bag="pack")
     plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
-    uriel = next(t for t in plan["targets"] if t["activity"] == "lingchuuriel")
-    assert uriel["path"] == "evolve_inherit" and uriel["needsMoveToBag"] is False
-    assert uriel["predPetId"] is None
-
-
-def test_direct_and_evolve_modes():
-    snap = make_snapshot()
-    direct = MOD.build_plan(snap, TARGETS, "direct", CHECK)
-    assert direct["claimCount"] == 4 and direct["canApply"] is False
-    blocked_uriel = next(t for t in direct["targets"] if t["activity"] == "lingchuuriel")
-    assert blocked_uriel["action"] == "blocked" and "固定走前置进化" in blocked_uriel["reason"]
-    assert all(t["path"] == "direct_one_level" and t["pi"] == -1 and t["ch"] == 0
-               for t in direct["targets"] if t["action"] == "claim")
-    evolve = MOD.build_plan(snap, TARGETS, "evolve", CHECK)
-    assert evolve["claimCount"] == 1 and len(evolve["errors"]) == 4
-    assert evolve["canApply"] is False
-    only = next(t for t in evolve["targets"] if t["activity"] == "lingchuuriel")
-    assert only["path"] == "evolve_inherit"
+    row = plan["targets"][0]
+    assert row["path"] == "evolve_inherit" and row["needsMoveToBag"] is False
+    assert row["predPetId"] is None
 
 
 def test_not_claimable_and_already_obtained_statuses():
-    snap = make_snapshot(overrides={"lingchuxi": token_open(ho=False, hg=False, i=7)})
+    snap = make_snapshot(overrides={"lingchuvictoria": token_open(ho=False, hg=False, i=7)})
     plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
-    xi = next(t for t in plan["targets"] if t["activity"] == "lingchuxi")
-    assert xi["action"] == "blocked" and xi["beforeStatus"] == "not_ready"
-    assert plan["canApply"] is False and any("lingchuxi" in e for e in plan["errors"])
+    row = plan["targets"][0]
+    assert row["action"] == "blocked" and row["beforeStatus"] == "not_ready"
+    assert plan["canApply"] is False and any("lingchuvictoria" in e for e in plan["errors"])
 
-    snap2 = make_snapshot(overrides={"lingchukala": token_open(ho=True, hg=True, i=0)})
+    snap2 = make_snapshot(overrides={"lingchuvictoria": token_open(ho=True, hg=True, i=0)})
     plan2 = MOD.build_plan(snap2, TARGETS, "auto", CHECK)
-    kala = next(t for t in plan2["targets"] if t["activity"] == "lingchukala")
-    assert kala["action"] == "skip" and kala["beforeStatus"] == "already_obtained"
-    assert plan2["claimCount"] == 4 and plan2["skipCount"] == 1 and plan2["canApply"] is True
+    row2 = plan2["targets"][0]
+    assert row2["action"] == "skip" and row2["beforeStatus"] == "already_obtained"
+    assert plan2["claimCount"] == 0 and plan2["skipCount"] == 1 and plan2["canApply"] is False
 
 
 def test_warehouse_predecessor_requires_pack_capacity():
     snap = make_snapshot(pred_bag="warehouse", capacity=2, pack_extra=2)
     plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
-    uriel = next(t for t in plan["targets"] if t["activity"] == "lingchuuriel")
-    assert uriel["action"] == "blocked" and "背包已满" in uriel["reason"]
+    row = plan["targets"][0]
+    assert row["action"] == "blocked" and "背包已满" in row["reason"]
     assert plan["canApply"] is False
 
 
@@ -134,44 +136,42 @@ def test_verify_plan_success_and_failure_detection():
     snap = make_snapshot(pred_bag="warehouse")
     plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
     plan["beforePets"] = MOD.snapshot_pets(snap)
-    claims = []
-    for item in plan["targets"]:
-        claims.append({"activity": item["activity"], "label": item["label"], "path": item["path"], "ok": True, "resp": {"r": 1}})
-    # 写接口回读格式：after 为 {pack, warehouse, activities}，不是统一 pets 数组
+    claims = [{"activity": item["activity"], "label": item["label"], "path": item["path"],
+               "ok": True, "resp": {"r": 1}} for item in plan["targets"]]
     after_readback = make_after_snapshot(pred_evolved=True)
     after_readback["pack"] = after_readback.pop("pets")
     after_readback["warehouse"] = []
-    assert "pets" not in after_readback
     apply_result = {"ok": True, "errors": [], "claims": claims, "after": after_readback}
     verify = MOD.verify_plan(plan, apply_result, apply_result["after"], TARGETS, CHECK)
     assert verify["verified"] is True
-    assert all(r["verified"] for r in verify["results"] if r["action"] == "claim")
-    uriel = next(r for r in verify["results"] if r["activity"] == "lingchuuriel")
-    assert uriel["targetInPackAfter"] is True and uriel["targetPetsAfter"] == 1
+    row = next(r for r in verify["results"] if r["activity"] == "lingchuvictoria")
+    assert row["targetInPackAfter"] is True and row["targetPetsAfter"] == 1
+    assert row["predecessorConsumed"] is True
 
     # 回包成功但回读背包没有目标精灵：不能算验证通过
     bad_after = json.loads(json.dumps(after_readback))
-    bad_after["pack"] = [p for p in bad_after["pack"] if p["raceId"] != 7688]
+    bad_after["pack"] = [p for p in bad_after["pack"] if p["raceId"] != VICTORIA_RACE]
     verify_bad = MOD.verify_plan(plan, apply_result, bad_after, TARGETS, CHECK)
     assert verify_bad["verified"] is False
-    kala = next(r for r in verify_bad["results"] if r["activity"] == "lingchukala")
-    assert kala["verified"] is False and "回读背包未找到目标精灵" in kala["notes"]
+    row_bad = verify_bad["results"][0]
+    assert row_bad["verified"] is False and "回读背包未找到目标精灵" in row_bad["notes"]
 
     # 目标精灵在仓库而不是背包：仍不能算回读通过
     bad_after_wh = json.loads(json.dumps(after_readback))
-    moved = [dict(p, bag="warehouse") for p in bad_after_wh["pack"] if p["raceId"] == 7688]
-    bad_after_wh["pack"] = [p for p in bad_after_wh["pack"] if p["raceId"] != 7688]
+    moved = [dict(p, bag="warehouse") for p in bad_after_wh["pack"] if p["raceId"] == VICTORIA_RACE]
+    bad_after_wh["pack"] = [p for p in bad_after_wh["pack"] if p["raceId"] != VICTORIA_RACE]
     bad_after_wh["warehouse"] = moved
     verify_bad_wh = MOD.verify_plan(plan, apply_result, bad_after_wh, TARGETS, CHECK)
     assert verify_bad_wh["verified"] is False
 
     # 活动回读仍可领取：标记未验证
     bad_after2 = json.loads(json.dumps(after_readback))
-    bad_after2["activities"]["lingchuxi"] = token_open(ho=True, hg=False, i=8)
+    bad_after2["activities"]["lingchuvictoria"] = token_open(ho=True, hg=False, i=8)
     verify_bad2 = MOD.verify_plan(plan, apply_result, bad_after2, TARGETS, CHECK)
-    xi = next(r for r in verify_bad2["results"] if r["activity"] == "lingchuxi")
-    assert verify_bad2["verified"] is False and xi["afterStatus"] == "claimable"
-    assert any("活动回读状态" in n for n in xi["notes"])
+    row2 = verify_bad2["results"][0]
+    assert verify_bad2["verified"] is False and row2["afterStatus"] == "claimable"
+    assert any("活动回读状态" in n for n in row2["notes"])
+    print("  ok  回读校验：成功/缺目标/在仓库/活动仍可领均正确判定")
 
 
 def test_ambiguous_write_confirmed_by_readback():
@@ -182,20 +182,14 @@ def test_ambiguous_write_confirmed_by_readback():
     after_readback["pack"] = after_readback.pop("pets")
     after_readback["warehouse"] = []
     first = plan["targets"][0]
-    claims = []
-    for item in plan["targets"]:
-        if item["activity"] == first["activity"]:
-            claims.append({"activity": item["activity"], "label": item["label"], "path": item["path"],
-                           "ok": False, "ambiguous": True, "error": "timeout", "resp": {"__timeout": True}})
-        else:
-            claims.append({"activity": item["activity"], "label": item["label"], "path": item["path"],
-                           "ok": True, "resp": {"r": 1}})
+    claims = [{"activity": first["activity"], "label": first["label"], "path": first["path"],
+               "ok": False, "ambiguous": True, "error": "timeout", "resp": {"__timeout": True}}]
     apply_result = {"ok": False, "errors": ["apply stopped: timeout"], "claims": claims,
                     "failed": {"activity": first["activity"], "stage": "1022_1", "error": "timeout",
                                "ambiguous": True}, "after": after_readback}
     verify = MOD.verify_plan(plan, apply_result, after_readback, TARGETS, CHECK)
     assert verify["verified"] is True
-    first_res = next(r for r in verify["results"] if r["activity"] == first["activity"])
+    first_res = verify["results"][0]
     assert first_res["claimRespOk"] is False and first_res["claimAmbiguous"] is True
     assert first_res["verified"] is True and first_res["verifiedByReadback"] is True
     assert first_res["notes"] == []
@@ -203,7 +197,7 @@ def test_ambiguous_write_confirmed_by_readback():
     bad_after["pack"] = [p for p in bad_after["pack"] if p["raceId"] != int(first["targetRace"])]
     verify_bad = MOD.verify_plan(plan, apply_result, bad_after, TARGETS, CHECK)
     assert verify_bad["verified"] is False
-    first_bad = next(r for r in verify_bad["results"] if r["activity"] == first["activity"])
+    first_bad = verify_bad["results"][0]
     assert first_bad["verified"] is False and first_bad["verifiedByReadback"] is False
     assert any("回包不确定且回读未确认：timeout" in n for n in first_bad["notes"])
     js = MOD.build_apply_js(plan, TARGETS, 1050, 8000)
@@ -214,9 +208,11 @@ def test_ambiguous_write_confirmed_by_readback():
 
 def test_apply_cli_gate_and_output_outside_repo():
     for argv in (
-        ["--apply", "--activities", "lingchukala"],
+        ["--apply", "--activities", "lingchuvictoria"],
         ["--apply", "--user-said", "可以，你去按要求领取"],
-        ["--user-said", "可以", "--activities", "lingchukala", "--out", os.path.join(ROOT, "bad.json")],
+        ["--user-said", "可以", "--activities", "lingchuvictoria", "--out", os.path.join(ROOT, "bad.json")],
+        ["--activities", "lingchukala"],
+        ["--activities", "lingchuuriel"],
         ["--activities", "not-an-activity"],
     ):
         try:
@@ -227,11 +223,12 @@ def test_apply_cli_gate_and_output_outside_repo():
             raise AssertionError(f"应拒绝参数：{argv}")
     td = tempfile.mkdtemp()
     out = os.path.join(td, "out.json")
-    assert MOD.read_json(os.path.join(ROOT, "docs", "data", "pet-evo-config.json"))["entries"]["6718"]["cmdEvoId"] == 729
+    assert MOD.read_json(os.path.join(ROOT, "docs", "data", "pet-evo-config.json"))["entries"]["7758"]["cmdEvoId"] == 883
     with open(os.path.join(td, "x.json"), "w", encoding="utf-8") as f:
         json.dump({"a": 1}, f)
     assert MOD.read_json(os.path.join(td, "x.json")) == {"a": 1}
     assert out.endswith("out.json")
+    print("  ok  CLI 参数门禁与输出路径校验")
 
 
 def test_postwrite_refresh_and_strict_refresh():
@@ -242,7 +239,7 @@ def test_postwrite_refresh_and_strict_refresh():
     td = tempfile.mkdtemp()
     out_path = os.path.join(td, "out.json")
     snap = make_snapshot()
-    snap["pets"] = []  # direct 模式在无前置时直接领取全部目标
+    snap["pets"] = []  # direct 模式在无前置时直接领取唯一目标
     after = make_after_snapshot(pred_evolved=True)
     after["pack"] = after.pop("pets")
     after["warehouse"] = []
@@ -274,7 +271,7 @@ def test_postwrite_refresh_and_strict_refresh():
         state["sources"].append(source)
         if state["fail_after"] and "postwrite" in source:
             return {"ok": False, "error": "disk full"}
-        return {"ok": True, "source": source, "petCount": 5}
+        return {"ok": True, "source": source, "petCount": 1}
 
     fake_refresh = types.SimpleNamespace(
         RefreshError=RefreshError,
@@ -345,7 +342,7 @@ def test_uncertain_claim_apply_exit_and_summary():
     after = make_after_snapshot(pred_evolved=True)
     after["pack"] = after.pop("pets")
     after["warehouse"] = []
-    claims = [{"activity": "lingchuuriel", "label": "尤列尔", "path": "evolve_inherit",
+    claims = [{"activity": "lingchuvictoria", "label": "凛霜誓刃·维多利亚", "path": "evolve_inherit",
                "ok": False, "ambiguous": True, "error": "timeout", "resp": {"__timeout": True}}]
 
     class FakeClient:
@@ -359,9 +356,9 @@ def test_uncertain_claim_apply_exit_and_summary():
             return False
 
         def eval(self, js):
-            if "writeAttempted" in js or "1022_1" in js and "apply" in js.lower() and "claims" in js:
+            if "writeAttempted" in js or ("1022_1" in js and "apply" in js.lower() and "claims" in js):
                 return {"ok": False, "errors": ["apply stopped: timeout"], "claims": json.loads(json.dumps(claims)),
-                        "failed": {"activity": "lingchuuriel", "stage": "1022_1", "error": "timeout",
+                        "failed": {"activity": "lingchuvictoria", "stage": "1022_1", "error": "timeout",
                                    "ambiguous": True},
                         "after": json.loads(json.dumps(after)),
                         "writeAttempted": 1, "writeOk": 0, "ambiguousWrite": 1, "moves": []}
@@ -370,7 +367,7 @@ def test_uncertain_claim_apply_exit_and_summary():
     fake_refresh = types.SimpleNamespace(
         RefreshError=RuntimeError,
         refresh_owned_from_snapshot=lambda snapshot, out_path=None, source="preclaim":
-            {"ok": True, "source": source, "petCount": 6},
+            {"ok": True, "source": source, "petCount": 1},
         require_refresh_ok=lambda info, action="": info,
     )
     old_api = mod.load_api_module
@@ -381,7 +378,7 @@ def test_uncertain_claim_apply_exit_and_summary():
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = mod.main(["--mode", "auto", "--apply", "--user-said", "测试领取",
-                           "--activities", "lingchuuriel", "--out", out_path, "--throttle-ms", "0"])
+                           "--activities", "lingchuvictoria", "--out", out_path, "--throttle-ms", "0"])
         assert rc == 0, buf.getvalue()
         saved = json.load(open(out_path, encoding="utf-8"))
         assert saved["ok"] is True and saved["uncertainConfirmedByReadback"] is True
@@ -405,7 +402,7 @@ def test_uncertain_claim_apply_exit_and_summary():
         buf2 = io.StringIO()
         with contextlib.redirect_stdout(buf2):
             rc2 = mod.main(["--mode", "auto", "--apply", "--user-said", "测试领取",
-                            "--activities", "lingchuuriel", "--out", out_pending, "--throttle-ms", "0"])
+                            "--activities", "lingchuvictoria", "--out", out_pending, "--throttle-ms", "0"])
         assert rc2 == 2, buf2.getvalue()
         saved2 = json.load(open(out_pending, encoding="utf-8"))
         assert saved2["ok"] is False and saved2["ambiguousWrite"] == 1
@@ -420,50 +417,68 @@ def test_uncertain_claim_apply_exit_and_summary():
     print("  ok  claim-apply 不确定写回读确认/待确认两态计数、告警与退出码")
 
 
-
-def test_plan_blocks_owned_target_duplicate_pred_and_readback_count():
+def test_plan_blocks_owned_target_duplicate_target_and_readback_count():
     snap = make_snapshot(pred_bag="pack")
     snap_owned = json.loads(json.dumps(snap))
-    snap_owned["pets"].append({"id": 300, "raceId": 6718, "name": "[灵初]寂暗神终·尤列尔", "level": 1, "bag": "pack"})
+    snap_owned["pets"].append({"id": 300, "raceId": VICTORIA_RACE, "name": "灵初维多利亚", "level": 1, "bag": "pack"})
     plan_owned = MOD.build_plan(snap_owned, TARGETS, "auto", CHECK)
-    uriel = next(t for t in plan_owned["targets"] if t["activity"] == "lingchuuriel")
-    assert uriel["action"] == "blocked" and "目标精灵已拥有" in uriel["reason"]
+    row = plan_owned["targets"][0]
+    assert row["action"] == "blocked" and "目标精灵已拥有" in row["reason"]
     assert plan_owned["canApply"] is False
 
-    dup_targets = json.loads(json.dumps(TARGETS))
-    for t in dup_targets:
-        if t["activity"] in ("lingchukala", "lingchuxi"):
-            t["required"] = [{"raceId": 4368, "name": "[星迹]终神无暗·尤列尔", "inherit": "partial"}]
-            t["evolveAvailable"] = True
-    plan_dup = MOD.build_plan(snap, dup_targets, "auto", CHECK)
+    # 同目标 raceId 重复计划：第二项必须阻断
+    snap_dup = json.loads(json.dumps(snap))
+    snap_dup["activities"]["lingchuvictoria_dup"] = token_open()
+    duplicate_targets = json.loads(json.dumps(TARGETS))
+    second = json.loads(json.dumps(TARGETS[0]))
+    second["activity"] = "lingchuvictoria_dup"
+    duplicate_targets.append(second)
+    plan_dup = MOD.build_plan(snap_dup, duplicate_targets, "auto", CHECK)
     rows = {t["activity"]: t for t in plan_dup["targets"]}
-    assert rows["lingchukala"]["action"] == "claim" and rows["lingchuxi"]["action"] == "blocked"
-    assert "前置实例 id=34" in rows["lingchuxi"]["reason"]
+    assert rows["lingchuvictoria"]["action"] == "claim"
+    assert rows["lingchuvictoria_dup"]["action"] == "blocked"
+    assert "禁止重复领取" in rows["lingchuvictoria_dup"]["reason"] or "禁止重复使用" in rows["lingchuvictoria_dup"]["reason"]
     assert plan_dup["canApply"] is False
 
+    # 同前置实例重复消耗：第二项必须阻断
+    snap_preddup = json.loads(json.dumps(snap))
+    snap_preddup["activities"]["lingchuvictoria_other"] = token_open()
+    dup_pred_targets = json.loads(json.dumps(TARGETS))
+    other = json.loads(json.dumps(TARGETS[0]))
+    other["activity"] = "lingchuvictoria_other"
+    other["targetRace"] = 6575
+    other["targetName"] = "[灵初]谋定千算·诸葛亮"
+    dup_pred_targets.append(other)
+    plan_pred = MOD.build_plan(snap_preddup, dup_pred_targets, "auto", CHECK)
+    rows2 = {t["activity"]: t for t in plan_pred["targets"]}
+    assert rows2["lingchuvictoria"]["action"] == "claim"
+    assert rows2["lingchuvictoria_other"]["action"] == "blocked"
+    assert "前置实例 id=34" in rows2["lingchuvictoria_other"]["reason"]
+
     js = MOD.build_apply_js(MOD.build_plan(snap, TARGETS, "auto", CHECK), TARGETS, 1050, 8000)
-    assert "写前目标精灵已拥有" in js and "predRace" in js and '"predRace":4368' in js
+    assert "写前目标精灵已拥有" in js and "predRace" in js and '"predRace":6264' in js
     assert "前置实例在仓库，计划未包含取回背包步骤" in js
 
     # 回读目标数量未增加（即使目标在写前已存在）也不得判为领取成功
     plan = MOD.build_plan(snap, TARGETS, "auto", CHECK)
     plan["beforePets"] = MOD.snapshot_pets(snap)
-    plan["beforePets"].append({"id": 300, "raceId": 7688, "name": "灵初卡拉", "level": 1, "bag": "pack"})
+    plan["beforePets"].append({"id": 300, "raceId": VICTORIA_RACE, "name": "灵初维多利亚", "level": 1, "bag": "pack"})
     after_readback = make_after_snapshot(pred_evolved=True)
     after_readback["pack"] = after_readback.pop("pets")
     after_readback["warehouse"] = []
     claims = [{"activity": x["activity"], "ok": True} for x in plan["targets"]]
     verify = MOD.verify_plan(plan, {"claims": claims}, after_readback, TARGETS, CHECK)
-    kala = next(r for r in verify["results"] if r["activity"] == "lingchukala")
-    assert kala["newTargetPet"] is False and kala["verified"] is False
-    assert "回读目标精灵数量未增加" in kala["notes"]
+    row_v = verify["results"][0]
+    assert row_v["newTargetPet"] is False and row_v["verified"] is False
+    assert "回读目标精灵数量未增加" in row_v["notes"]
     # 前置实例仍在且未变为目标时，即使目标数量增加也不能判进化成功
     bad_pred = json.loads(json.dumps(after_readback))
-    bad_pred["pack"].append({"id": 34, "raceId": 4368, "name": "[星迹]终神无暗·尤列尔", "level": 100, "bag": "pack"})
+    bad_pred["pack"].append({"id": PRED_ID, "raceId": PRED_RACE, "name": "[神运]凛霜舞锋·维多利亚",
+                             "level": 100, "bag": "pack"})
     verify_pred = MOD.verify_plan(plan, {"claims": claims}, bad_pred, TARGETS, CHECK)
-    uriel = next(r for r in verify_pred["results"] if r["activity"] == "lingchuuriel")
-    assert uriel["predecessorConsumed"] is False and uriel["verified"] is False
-    assert any("前置实例未确认被消耗" in x for x in uriel["notes"])
+    row_pred = verify_pred["results"][0]
+    assert row_pred["predecessorConsumed"] is False and row_pred["verified"] is False
+    assert any("前置实例未确认被消耗" in x for x in row_pred["notes"])
     print("  ok  claim-apply 计划阻断已拥有目标/重复前置并严格校验回读数量")
 
 
@@ -493,7 +508,7 @@ def test_malformed_snapshot_pets_block_plan_and_verify():
     plan_good = MOD.build_plan(good, TARGETS, "auto", CHECK)
     plan_good["beforePets"] = MOD.snapshot_pets(good)
     after = make_after_snapshot(pred_evolved=True)
-    after["pets"].append({"id": 0, "raceId": 7688, "name": "bad", "level": 1, "bag": "pack"})
+    after["pets"].append({"id": 0, "raceId": VICTORIA_RACE, "name": "bad", "level": 1, "bag": "pack"})
     claims = [{"activity": x["activity"], "ok": True} for x in plan_good["targets"]]
     verify = MOD.verify_plan(plan_good, {"claims": claims}, after, TARGETS, CHECK)
     assert verify["verified"] is False
@@ -506,12 +521,8 @@ def test_malformed_snapshot_pets_block_plan_and_verify():
     print("  ok  claim-apply 严格拒绝畸形快照并阻断写前计划与写后回读")
 
 
-def run():
+if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:
         fn()
     print(f"aoqi-claim-apply 测试通过：{len(tests)} 项")
-
-
-if __name__ == "__main__":
-    run()

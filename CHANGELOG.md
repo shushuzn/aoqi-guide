@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 过期活动清理与仓库一致性：`scripts/aoqi-claim-check.py` 删除已结束的 `lingchukala`/`lingchuuriel`/`lingchuxi`/`lingchuzhugeliang`/`lingchufreeredstar`/`lingchualuoyisi`/`perfectsuikonggainfree`/`shenyunchiknight` 探针、映射与对应 evaluator，仅保留下在期 `lingchuvictoria`、但丁与荣誉勋章探针；`scripts/aoqi-claim-apply.py` 同步仅保留 `lingchuvictoria`；旧候选统一 `unsupported` 不猜测；修正 `anniversarypass@20261127` 文档版本并更新领取/核验文档示例与回归测试。
 - 下一步建议新鲜度与失败关卡阻断：新增 `scripts/aoqi-next-step.py`，聚合 `aoqi-activity/1`、`aoqi-daily/1`、`aoqi-vipgift/1`、`aoqi-eternalbattlefield/1`、`aoqi-eternalbattlefield-shop/1` 只读快照，按 `--max-age-minutes`（默认 30）校验时间戳、schema 与 `ok`，过期/无效/未提供来源不产出建议并分别记入 `staleSources`/`errorSources`/`missingSources`；输出按优先级排序的 `nextSteps` 与 `recommended`，永恒战场尝试记录中 `lastResult=failed` 的关卡只列 `blocked`（含 `bossHp`/`damage`/`damagePct`/`damageGap`）不推荐重试；同步 `SKILL.md`、账号操作文档、脚本索引、`tests/README.md`、`Makefile` 与回归测试，约束「下一步 / 不知道下一步做什么」不得复用旧快照。
 - 永恒战场失败止损：`scripts/aoqi-eternalbattlefield.py` 在普通关卡结果中新增 `bossHp`/`damagePct`/`damageGap`/`stopAfterFailure` 与 `failurePolicy`，单次失败即停并在 stderr 输出伤害占比与缺口；失败关卡写入仓库外 `../.aoqi-ebf-attempts.json` 尝试记录，同关卡后续 `--apply` 未带 `--allow-retry` 直接阻断，禁止自动连续重试或切换增益连打；同步 `SKILL.md`、账号操作文档、脚本索引与回归测试。
 - 自选奖励不得把选择推回用户：`scripts/aoqi-op-guard.py` 强制同一自选槽位只能给出一个具体推荐选项，拦截待定、由用户选择等占位选项与依赖用户选择的依据；`scripts/check_data.py` 技能契约新增「直接给出具体推荐选项及依据」「不得只列多个候选或把选择推回用户」校验，`SKILL.md` 与账号操作文档补充对应硬约束，补充回归测试。

@@ -113,14 +113,14 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
   脚本只调用已内置入口的只读 getInfo/荣誉勋章协议探针，输出 `claimable / not_ready / already_obtained / unsupported / error` 与证据；并结合 `docs/data/pet-evo-config.json` 与 `--owned` 账号拥有缓存（默认
     `../aoqi-owned.json`，文件不存在时拥有状态记未知而不猜测）输出 `evolution`：目标 raceId、前置形态 raceId/名称、是否拥有、`直接领取1只1级` / `放入前一形态进化继承` 两条路线是否可用与推荐路线（神运前置继承全部养成，
     非神运只继承部分养成）。不抽字、不点亮、不购买、不领取、不触发进化，不为未知入口猜测结论；结果和原始探针响应只写仓库外，禁止提交账号数据。
-- 领取/进化上述「点亮文字」活动精灵走 `scripts/aoqi-claim-apply.py`（只支持 `lingchukala / lingchuuriel / lingchuxi / lingchuvictoria / lingchuzhugeliang`；默认只读预览；`--apply` 在发送 `1022_1`
+- 领取/进化上述「点亮文字」活动精灵走 `scripts/aoqi-claim-apply.py`（当前只支持在期 `lingchuvictoria`；默认只读预览；`--apply` 在发送 `1022_1`
   前会用当前会话实时读取背包+仓库并刷新 `aoqi-owned.json`，刷新失败则零写入中止，摘要输出 `ownedRefresh`；可用 `--owned-out` 指定缓存路径）：
   ```bash
   # 只读预览：核对活动状态、前置形态所在位置与路线
   python3 scripts/aoqi-claim-apply.py --cdp http://127.0.0.1:9333 --out ../aoqi-claim-apply-preview.json
   # 用户明确点名领取后：必须带 --activities 和用户原话
   python3 scripts/aoqi-claim-apply.py --headless --chromium /usr/local/bin/chromium \
-      --activities lingchukala,lingchuuriel,lingchuxi,lingchuvictoria,lingchuzhugeliang \
+      --activities lingchuvictoria \
       --apply --user-said "可以，你去按要求领取" --out ../aoqi-claim-apply.json
   ```
   脚本按官方 `PetEvoPanelClient.evoPet` 协议发送 XT `1022_1`：`{ci,pi,ri,evi,ch}`，`pi=-1,ch=0` 为直接领取1只1级，`pi=前置精灵实例id,ch=1` 为放入进化（`evi` 取 `pet-evo-config.json` 的 `cmdEvoId`）。
