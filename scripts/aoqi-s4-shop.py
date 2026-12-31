@@ -640,7 +640,7 @@ def main(argv: list[str] | None = None) -> int:
                 sid = row["serverId"]
                 qty = row["qty"]
                 item = cfg["items"][sid]
-                surface = f"兑换：{item['name']}×{qty}"
+                surface = f"S4赛季商店：兑换 {item['name']}×{qty}"
                 guard_step(args.task, surface)
                 t0 = time.time()
                 try:
