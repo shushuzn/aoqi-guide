@@ -247,6 +247,23 @@ class TestQualifyingShopPlanning(unittest.TestCase):
         self.assertEqual(blocked_idx, {"4", "1"})
         self.assertEqual([r["index"] for r in plan["items"]], [8])
 
+    def test_forbidden_material_items_are_blocked_before_type_checks(self):
+        self.assertEqual(set(QM.QUALIFYING_SHOP_FORBIDDEN_GOODS), {12, 13, 14, 15, 16, 17})
+        cmap = QM.build_config_map(self.cfg)
+        for idx in range(12, 18):
+            self.assertIn("禁止兑换", cmap[idx].get("forbiddenReason") or "")
+        self.assertIsNone(cmap[11].get("forbiddenReason"))
+        self.assertIsNone(cmap[18].get("forbiddenReason"))
+        snap = base_snapshot(currencies={3247: 5900, 3248: 10})
+        picks = [{"index": idx} for idx in range(12, 18)]
+        plan = QM.plan_picks(picks, self.cfg, snap, EVO)
+        self.assertFalse(plan["canApply"])
+        self.assertEqual(plan["items"], [])
+        self.assertEqual(len(plan["errors"]), 6)
+        for idx, err in zip(range(12, 18), plan["errors"]):
+            self.assertTrue(err.startswith(f"{idx} "), err)
+            self.assertIn("禁止兑换", err)
+
     def test_unpriced_or_unknown_items_are_blocked(self):
         snap = base_snapshot(currencies={3247: 100, 3248: 10})
         plan = QM.plan_picks([
