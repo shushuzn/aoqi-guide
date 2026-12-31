@@ -2469,14 +2469,16 @@ class Battle:
         self.turn_cursor[side] = cur
         return None
 
-    def _take_turn(self, u: Unit, main: bool = False) -> None:
+    def _take_turn(self, u: Unit, main: bool = False, force_kind: Optional[str] = None) -> None:
         if self._deadline_hit() or not u.alive:
             return
         if u.stun > 0:
             u.stun -= 1
             self._log(f"R{self.round} {u.name}[{u.side}] 无法行动（剩余 {u.stun}）")
             return
-        if self.turn_mode == "cycle":
+        if force_kind in ("normal", "super"):
+            kind = force_kind
+        elif self.turn_mode == "cycle":
             if u.used.get("_main_turns", 1) <= 1:
                 kind = self._opening_turn_kind(u)
             else:
@@ -2787,6 +2789,17 @@ class Battle:
         for u in list(self.units):
             if u.alive and u.spec is start_specs.get(u.uid):
                 self._fire("round_start", u)
+        # [抢占先机]：大回合开始时立刻普攻 1 次（不计入主行动队列）。
+        for u in sorted(self.units, key=lambda x: (x.side, x.cell)):
+            if not u.alive or u.untargetable:
+                continue
+            if u.flags.get("抢占先机", 0) <= 0:
+                continue
+            u.flags["抢占先机"] -= 1
+            self._log(f"R{self.round} {u.name}[{u.side}] 触发[抢占先机]立刻普攻")
+            self._take_turn(u, main=False, force_kind="normal")
+            if self._over() or self._deadline_hit():
+                break
 
     def _round_end(self) -> None:
         # 持续伤害（[热血焚火] 等）

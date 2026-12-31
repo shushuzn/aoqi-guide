@@ -1116,6 +1116,19 @@ def main() -> int:
           and ny.mod_sum("dealt", 2) == 0.25,
           f"{h1} {h2} {sm_b.soul} {ny.mod_sum('dealt',2)}")
 
+    # 321765 英雄技[抢占先机]：己阵满足 4 位指定神属性且 3 种属性时，大回合开始立刻普攻1次
+    b = Battle(rules, {}, [(0, "321765"), (1, "300676"), (2, "181200"), (3, "301188")],
+               [(4, "321760"), (5, "320511")], max_rounds=1)
+    for u in b.by_side["A"]:
+        tank(u)
+    b.round = 1
+    b._round_start()
+    check("凰临诺亚: 英雄技条件满足时大回合开始触发[抢占先机]立刻普攻1次",
+          any("[抢占先机]" in l for l in b.logs)
+          and any("[A0]→" in l for l in b.logs)
+          and ny.flags.get("抢占先机", 0) == 0,
+          f"{[l for l in b.logs if '抢占先机' in l][:2]}")
+
     # 妮卡 ×3：超杀后获1次连携（友军出手后立刻追加1次出手）；回合开始同横排首位其他友军获守护骑士
     for sid_n, name_n in (("319556", "香颂妮卡"), ("319562", "十字妮卡"), ("319840", "梦幻妮卡")):
         b = Battle(rules, {}, [(0, sid_n), (1, "321760")], [(4, "321760"), (5, "320511")], max_rounds=1)
