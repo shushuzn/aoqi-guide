@@ -385,6 +385,28 @@ def test_choice_pet_owned_blocks_duplicate():
     print("  ok  月福利任选精灵/皮肤已获得/已开启状态阻断重复兑换")
 
 
+def test_choice_skin_with_null_material_state():
+    mod = load_mod()
+    items = mod.load_shop_config()
+    snap = fake_snapshot(ac=2446, currency=664)
+    pl = [{"sg": i == 1} for i in range(35)] + [None]
+    snap["shopRaw"] = {"si5": {"ac": 2446, "bi4": {"pl": 0, "tl": 0, "pv": {"pl": pl}}}}
+    plan = mod.build_plan(items, mod.parse_picks(["4:opt=16"]), snap)
+    assert plan["canApply"] is True and len(plan["rows"]) == 1
+    assert plan["rows"][0]["guardChoice"] == "4:皮肤/皮肤碎片多选1→petskinbuy:4039 皮肤4039"
+    assert plan["totalCost"] == 99 and plan["currencyAfter"] == 565
+    try:
+        mod.build_plan(items, mod.parse_picks(["4:opt=0"]), {
+            **snap,
+            "shopRaw": {"si5": {"ac": 2446, "bi4": {"pl": 0, "pv": {"pl": ["bad"]}}}},
+        })
+    except ValueError as exc:
+        assert "pv.pl[0] 必须是对象" in str(exc)
+    else:
+        raise AssertionError("非 null 的畸形 pv.pl 条目应报错")
+    print("  ok  月福利皮肤任选兼容 pv.pl 尾部 null 材料占位，畸形条目仍报错")
+
+
 def test_plan_blocks_duplicate_predecessor_instance():
     mod = load_mod()
     items = mod.load_shop_config()
@@ -549,6 +571,7 @@ def main():
     test_build_js_and_payload_rules()
     test_shop_overview_and_option_resolve()
     test_choice_pet_owned_blocks_duplicate()
+    test_choice_skin_with_null_material_state()
     test_plan_blocks_duplicate_predecessor_instance()
     test_plan_blocks_duplicate_target_race()
     test_choice_pet_apply_chains_evolution()

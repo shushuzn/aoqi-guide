@@ -385,6 +385,9 @@ def option_owned(st: dict[str, Any], opt_idx: int) -> bool:
         raise ValueError("商品状态 pv.pl 必须是数组")
     flags: list[bool] = []
     for idx, entry in enumerate(pl):
+        if entry is None:
+            flags.append(False)
+            continue
         if not isinstance(entry, dict):
             raise ValueError(f"商品状态 pv.pl[{idx}] 必须是对象")
         flags.append(any(WRITE_UTILS.require_optional_bool_flag(entry.get(k), label=f"pv.pl[{idx}].{k}")
