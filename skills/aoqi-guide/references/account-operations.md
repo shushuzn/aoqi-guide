@@ -19,6 +19,28 @@
   无头模式未指定 `--chromium` 时按 `AOQI_CHROMIUM` → `/usr/local/bin/chromium` → 系统 Chromium 回退，启用 SwiftShader 并预检 WebGL，
   等待 `SocketClient._socketServerClient` 连接就绪后才查询接口；CDP 页面加载卡住时会检查 WebGL 是否可用并区分连接未建立状态。
 
+## 不知道下一步做什么 / 下一步建议
+
+- 不得凭上轮回复或旧预览列下一步（如旧快照显示回归收集可领、实时刷新后已领完）；先按需刷新只读快照（均输出仓库外）：
+  ```bash
+  mkdir -p ../.aoqi-tmp
+  python3 scripts/aoqi-activity.py --out ../.aoqi-tmp/next-step-activity.json
+  python3 scripts/aoqi-daily.py --op info --out ../.aoqi-tmp/next-step-daily.json
+  python3 scripts/aoqi-vipgift.py --op info --out ../.aoqi-tmp/next-step-vipgift.json
+  python3 scripts/aoqi-eternalbattlefield.py --op info --out ../.aoqi-tmp/next-step-ebf-info.json
+  python3 scripts/aoqi-eternalbattlefield-shop.py --out ../.aoqi-tmp/next-step-ebf-shop.json
+  python3 scripts/aoqi-next-step.py \
+    --activity ../.aoqi-tmp/next-step-activity.json \
+    --daily ../.aoqi-tmp/next-step-daily.json \
+    --vipgift ../.aoqi-tmp/next-step-vipgift.json \
+    --ebf-info ../.aoqi-tmp/next-step-ebf-info.json \
+    --ebf-shop ../.aoqi-tmp/next-step-ebf-shop.json \
+    --out ../aoqi-next-step.json
+  ```
+- `aoqi-next-step.py` 只读取上述标准只读预览文件（仓库外），默认拒绝超过 30 分钟、缺少可解析时间戳、schema 不匹配或 `ok=false` 的快照；可调 `--max-age-minutes`。`freshness`/`staleSources`/`errorSources`/`missingSources` 标明来源是否被采用；尽量在回复前重新刷新，不能把空 `nextSteps` 解释为账号完全没有待办。
+- 回复时直接按 `nextSteps` 排序先给 `recommended`（第一条），不要只列一堆选项让用户自己挑；涉及自选/兑换仍按 `kind:select` 先核对实际养成并给唯一推荐；未提供或过期的来源不得写入下一步。
+- 永恒战场关卡若在 `../.aoqi-ebf-attempts.json` 中登记为 `lastResult=failed`，汇总器只写入 `blocked`（含 `bossHp`/`damage`/`damagePct`/`damageGap`），不会把该关卡列入 `nextSteps`；先按伤害缺口换阵或补强，用户明确要求重试时才允许 `--allow-retry`。
+
 ## 未包装接口处理
 
 账号操作发现目标活动、商品或写接口尚无仓库标准包装时，不得用 `aoqi-api.py eval`、临时脚本、手动协议调用或 GUI 点击绕过包装发送写请求；应自行判断并直接补齐所必需的最小标准包装（脚本、离线测试、索引与文档，按需更新 `Makefile` 与 `CHANGELOG`），无需等待用户另行确认或单独下达改进命令。补齐后运行 `make check`，有 diff 必须提交并推送 `origin/main`，再按原账号操作命令的写入门禁继续（需要用户确认原话的写操作仍以原命令为准）。不得借补齐包装之名顺手改动无关接口或攻略内容。

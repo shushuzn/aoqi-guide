@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 下一步建议新鲜度与失败关卡阻断：新增 `scripts/aoqi-next-step.py`，聚合 `aoqi-activity/1`、`aoqi-daily/1`、`aoqi-vipgift/1`、`aoqi-eternalbattlefield/1`、`aoqi-eternalbattlefield-shop/1` 只读快照，按 `--max-age-minutes`（默认 30）校验时间戳、schema 与 `ok`，过期/无效/未提供来源不产出建议并分别记入 `staleSources`/`errorSources`/`missingSources`；输出按优先级排序的 `nextSteps` 与 `recommended`，永恒战场尝试记录中 `lastResult=failed` 的关卡只列 `blocked`（含 `bossHp`/`damage`/`damagePct`/`damageGap`）不推荐重试；同步 `SKILL.md`、账号操作文档、脚本索引、`tests/README.md`、`Makefile` 与回归测试，约束「下一步 / 不知道下一步做什么」不得复用旧快照。
 - 永恒战场失败止损：`scripts/aoqi-eternalbattlefield.py` 在普通关卡结果中新增 `bossHp`/`damagePct`/`damageGap`/`stopAfterFailure` 与 `failurePolicy`，单次失败即停并在 stderr 输出伤害占比与缺口；失败关卡写入仓库外 `../.aoqi-ebf-attempts.json` 尝试记录，同关卡后续 `--apply` 未带 `--allow-retry` 直接阻断，禁止自动连续重试或切换增益连打；同步 `SKILL.md`、账号操作文档、脚本索引与回归测试。
 - 自选奖励不得把选择推回用户：`scripts/aoqi-op-guard.py` 强制同一自选槽位只能给出一个具体推荐选项，拦截待定、由用户选择等占位选项与依赖用户选择的依据；`scripts/check_data.py` 技能契约新增「直接给出具体推荐选项及依据」「不得只列多个候选或把选择推回用户」校验，`SKILL.md` 与账号操作文档补充对应硬约束，补充回归测试。
 - 禁换规则补充亲密度道具：`scripts/aoqi-exchange-policy.py` 全局禁换清单新增亲密度道具（鲜花，材料类型 `19:` 按前缀全量拦截，含永恒誓言 `19:4`、心之花语 `19:3`、谢谢你鲜花 `19:7`、倾世玫瑰 `19:21`、绝世流星 `19:22`、蓝羽鲜花 `19:43`，并按名称 `永恒誓言`/`心之花语`/`倾世玫瑰`/`绝世流星` 及 `*鲜花` 后缀兜底），统一写入 `forbiddenReason` 并在规划阶段硬阻断；Choice 商品按选项级禁换，强化类兜底材料仍不误伤；永恒战场商店 `available` 与月福利中心总览自动排除该道具，同步策略、永恒战场商店与月福利中心测试、脚本索引和账号操作文档。

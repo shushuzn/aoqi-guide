@@ -28,6 +28,7 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读；回归签到只读/写后 `rewardDesc/claimableDetails/claimedDetails`（含 `initial.claimedDetails` 回退）与回归每日任务 `taskProgress` JS 回读 |
+| `tests/test_aoqi_next_step.py` | 「下一步」只读汇总：活动/每日签到/VIP礼包/永恒战场/战场商店快照新鲜度与 schema 校验、过期来源剔除、优先级排序与 `recommended`、失败关卡 `blocked` 阻断与 CLI 仓库外输出 |
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
 | `tests/test_aoqi_eternalbattlefield_shop.py` | 永恒战场兑换商店（serverId=1）配置、pr/ulw 解锁、战勋余额与禁换阻断、神运极品复合组合与满1条星迹逐链展开、JS 负载与门禁 |
 | `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定与离线 CLI 门禁 |
