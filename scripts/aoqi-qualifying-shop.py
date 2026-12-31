@@ -673,11 +673,12 @@ def plan_summary(plan: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def guard_check(task_path: str) -> None:
-    cmd = [sys.executable, REBACK.GUIARD, "check", "--task", os.path.abspath(task_path)]
+def guard_check(task_path: str, user_said: str = "") -> None:
+    cmd = [sys.executable, REBACK.GUIARD, "check-exchange", "--task", os.path.abspath(task_path),
+           "--user-said", str(user_said or "")]
     proc = __import__("subprocess").run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise SystemExit("操作门禁未通过：" + (proc.stderr or proc.stdout or "check failed").strip())
+        raise SystemExit("操作门禁未通过：" + (proc.stderr or proc.stdout or "check-exchange failed").strip())
 
 
 def guard_step(task_path: str, surface: str) -> None:
@@ -806,7 +807,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("--apply 必须提供 --user-said（用户明确确认方案的原话）")
         if not args.task or not os.path.isfile(args.task):
             raise SystemExit("--apply 必须提供已存在的 --task 任务契约（仓库外）")
-        guard_check(args.task)
+        guard_check(args.task, args.user_said)
         dirty = REBACK.dirty_worktree_files()
         if dirty:
             raise SystemExit(

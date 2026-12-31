@@ -401,18 +401,41 @@ def test_live_ops():
     assert data["verification"]["ownedAfter"] is True
     assert data["verification"]["diamondAfter"] == 950
 
-    # 兑换成功
-    FakeClient.state = make_raw()
-    rc, data = run(["--op", "exchange", "--skin-race-id", "1001",
-                    "--apply", "--user-said", "兑换皮肤一"])
-    assert rc == 0 and data["applied"] is True
-    assert FakeClient.calls == [
-        ("read",), ("read",),
-        ("1020_0_1", "PetSkinExtension", {"si": 1001}),
-        ("read",),
-    ]
-    assert data["verification"]["ownedAfter"] is True
-    assert data["verification"]["materialQtyAfter"] == 5
+    # 兑换成功：必须先有 kind:select 已批准方案与一致的用户确认原话
+    exchange_task = {
+        "request": "确认兑换皮肤一", "kind": "select", "targets": ["皮肤一"],
+        "entry": ["皮肤商店"], "user_named_pages": ["皮肤商店"], "subpages": [],
+        "state_check": {"verified": True, "source": "游戏内皮肤兑换面板", "fields": ["代币余额", "库存"]},
+        "proposal": {"status": "approved", "choices": [
+            {"slot": "皮肤币兑换", "choice": "皮肤一", "basis": "账号皮肤币余额足够且未拥有该皮肤"},
+        ], "user_confirmation": "确认兑换皮肤一"},
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        task_path = os.path.join(tmp, "exchange-task.json")
+        with open(task_path, "w", encoding="utf-8") as f:
+            json.dump(exchange_task, f, ensure_ascii=False)
+        FakeClient.state = make_raw()
+        rc, data = run(["--op", "exchange", "--skin-race-id", "1001", "--task", task_path,
+                        "--apply", "--user-said", "确认兑换皮肤一"])
+        assert rc == 0 and data["applied"] is True
+        assert FakeClient.calls == [
+            ("read",), ("read",),
+            ("1020_0_1", "PetSkinExtension", {"si": 1001}),
+            ("read",),
+        ]
+        assert data["verification"]["ownedAfter"] is True
+        assert data["verification"]["materialQtyAfter"] == 5
+        # 未确认/泛泛回复在连接前即被拦截
+        FakeClient.state = make_raw()
+        FakeClient.calls = []
+        try:
+            mod.main(["--op", "exchange", "--skin-race-id", "1001", "--task", task_path,
+                      "--apply", "--user-said", "继续", "--out", out_path])
+        except SystemExit as exc:
+            assert "确认" in str(exc)
+        else:
+            raise AssertionError("泛泛回复“继续”必须被兑换门禁拦截")
+        assert FakeClient.calls == []
 
     # 分享奖励成功
     FakeClient.state = make_raw()
@@ -492,6 +515,8 @@ def test_cli_guards():
     mod = load_mod()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         assert mod.main(["--op", "buy", "--skin-race-id", "1004", "--apply"]) == 2
+        assert mod.main(["--op", "exchange", "--skin-race-id", "1001",
+                         "--apply", "--user-said", "确认兑换皮肤一"]) == 2
         assert mod.main(["--op", "info", "--out", os.path.join(ROOT, "bad.json")]) == 2
     print("  ok  CLI 写入门禁与仓库外输出约束")
 

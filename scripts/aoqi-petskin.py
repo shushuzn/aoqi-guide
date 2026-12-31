@@ -33,6 +33,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import time
 from typing import Any
@@ -51,6 +52,23 @@ def _load_write_utils():
 WRITE_UTILS = _load_write_utils()
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-petskin.json")
+GUARD = os.path.join(HERE, "aoqi-op-guard.py")
+
+
+def guard_check_exchange(task_path: str, user_said: str) -> None:
+    """皮肤币兑换必须先通过已确认方案与本次用户确认原话硬门禁。"""
+    cmd = [sys.executable, GUARD, "check-exchange", "--task", os.path.abspath(task_path),
+           "--user-said", str(user_said or "")]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise SystemExit("兑换确认门禁未通过：" + (proc.stderr or proc.stdout or "check-exchange failed").strip())
+
+
+def guard_exchange_step(task_path: str, surface: str) -> None:
+    cmd = [sys.executable, GUARD, "step", "--task", os.path.abspath(task_path), "--surface", surface]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise SystemExit("兑换确认门禁未通过：" + (proc.stderr or proc.stdout or "step failed").strip())
 
 SKIN_EXT = "PetSkinExtension"
 PET_EXT = "PJXExtension"
@@ -991,7 +1009,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--pet-id", type=int, help="目标精灵实例 id（switch/try 必填）")
     ap.add_argument("--skin-race-id", type=int, help="目标皮肤 raceId（写操作必填）")
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
-    ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
+    ap.add_argument("--user-said", help="用户明确确认方案的原话（兑换必须与任务契约一致）")
+    ap.add_argument("--task", help="皮肤币兑换必填：kind:select 已批准任务契约路径（仓库外）")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
@@ -1015,6 +1034,16 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
+    if args.apply and args.op == "exchange":
+        if not args.task or not os.path.isfile(args.task):
+            print("错误：皮肤币兑换必须提供已存在的 --task 任务契约（kind:select 已批准，仓库外）", file=sys.stderr)
+            return 2
+        try:
+            WRITE_UTILS.assert_outside_repo(args.task, label="任务契约", repo_root=REPO)
+        except ValueError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 2
+        guard_check_exchange(args.task, args.user_said)
 
     started = dt.datetime.now(dt.timezone.utc)
     timings: dict[str, float] = {}
@@ -1109,6 +1138,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 result["ok"] = False
             else:
+                if args.op == "exchange":
+                    target_name = str(replan.get("targetName") or replan.get("skinRaceId") or "").strip()
+                    guard_exchange_step(args.task, f"兑换：{target_name}")
                 req = replan["request"]
                 resp = send_xt(req)
                 write_entry = {"request": req, "response": resp}

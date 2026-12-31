@@ -16,6 +16,8 @@
         --slot "奖励槽位" --choice "候选名称" --basis "账号实际状态依据"
     python3 scripts/aoqi-op-guard.py approve --task /tmp/aoqi-task.json \
         --user-said "用户明确确认方案的原话"
+    python3 scripts/aoqi-op-guard.py check-exchange --task /tmp/aoqi-task.json \
+        --user-said "用户明确确认兑换方案的原话"
     python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json \
         --surface "选TA：候选名称"
 
@@ -80,6 +82,18 @@ EVOLVE_ENTRY = ["精灵图鉴", "获得方式", "挑战"]
 # 自选奖励的最终点击动作：必须已经过状态核验、方案记录与用户确认。
 FINAL_ACTION_WORDS = ("选TA", "确定", "确认领取", "兑换", "提交")
 
+# 兑换确认：必须是明确肯定原话，不能用“继续/可以/好”等泛泛回复代替用户确认。
+EXPLICIT_CONFIRM_WORDS = ("确认", "确定", "同意", "批准", "选择", "选", "换", "兑换", "买")
+NEGATIVE_CONFIRM_WORDS = (
+    "不要", "不用", "不换", "不兑", "不确定", "不同意", "不批准", "不执行",
+    "别换", "别兑", "禁止", "取消", "算了", "暂不", "先不", "拒绝",
+)
+GENERIC_CONFIRM_TEXTS = {
+    "继续", "继续吧", "继续做", "继续推进", "继续完成", "继续完成s4", "继续挑战",
+    "可以", "好的", "好", "行", "嗯", "是", "对", "全部", "全部改进", "都行",
+    "随便", "你看着办", "按你说的办", "开始", "执行", "完成", "领取",
+}
+
 # 状态核验必须写清实际查过的养成维度，不能用“已查”“状态”搪塞。
 STATE_FIELD_HINTS = (
     "等级",
@@ -92,6 +106,14 @@ STATE_FIELD_HINTS = (
     "槽位",
     "缺口",
     "已有",
+    "余额",
+    "限购",
+    "库存",
+    "代币",
+    "持有",
+    "兑换次数",
+    "价格",
+    "数量",
 )
 
 # 拥有精灵缓存/攻略推荐不含当前养成等级，不能冒充实际核验来源。
@@ -243,6 +265,21 @@ def _validate_choice_list(value: Any) -> list[dict[str, str]]:
     return choices
 
 
+def validate_confirmation_quote(quote: Any) -> str:
+    """校验用户确认原话：必须明确肯定兑换/选择，拒绝泛泛回复与否定句。"""
+    text = str(quote or "").strip()
+    if not text:
+        raise GuardError("用户确认原话不能为空：必须先取得用户明确确认")
+    c = compact(text)
+    if c.lower() in {compact(x).lower() for x in GENERIC_CONFIRM_TEXTS}:
+        raise GuardError(f"「{text}」不是明确确认：必须由用户明确确认具体方案（如“确认兑换…”），禁止用“继续/可以/好”等代替")
+    if any(compact(w) in c for w in NEGATIVE_CONFIRM_WORDS):
+        raise GuardError(f"「{text}」包含否定/取消表达，不能作为兑换确认")
+    if not any(compact(w) in c for w in EXPLICIT_CONFIRM_WORDS):
+        raise GuardError(f"「{text}」缺少明确确认表达：必须由用户明确确认具体方案（如“确认兑换…”）")
+    return text
+
+
 def validate_proposal(task: dict[str, Any], require_approved: bool = False) -> list[dict[str, str]]:
     """校验方案记录；最终点击前要求 status=approved 且含用户确认原话。"""
     proposal = task.get("proposal")
@@ -267,8 +304,31 @@ def validate_proposal(task: dict[str, Any], require_approved: bool = False) -> l
             raise GuardError("proposal.choices 为空：没有可执行的已确认方案")
         if not quote:
             raise GuardError("proposal.user_confirmation 不能为空：必须保留用户明确确认方案的原话")
+        validate_confirmation_quote(quote)
     if status == "approved" and (not choices or not quote):
         raise GuardError("approved 方案必须有 choices 与 user_confirmation")
+    return choices
+
+
+def validate_exchange_confirmation(task: dict[str, Any], user_said: Any = None) -> list[dict[str, str]]:
+    """兑换写操作硬门禁：契约必须 approved 且本次 --user-said 与用户确认原话一致。"""
+    validate_task(task)
+    if str(task.get("kind") or "").strip() != "select":
+        raise GuardError("兑换必须使用 kind=select 方案契约，禁止用 claim/nurture 等类型绕过用户确认")
+    validate_state_check(task)
+    choices = validate_proposal(task, require_approved=True)
+    proposal = task.get("proposal") if isinstance(task.get("proposal"), dict) else {}
+    quote = validate_confirmation_quote(proposal.get("user_confirmation"))
+    if user_said is not None:
+        said = str(user_said or "").strip()
+        if not said:
+            raise GuardError("未提供用户确认原话：任何兑换都必须先取得用户明确确认")
+        validate_confirmation_quote(said)
+        if compact(said) != compact(quote):
+            raise GuardError(
+                "本次 --user-said 与任务契约中用户确认原话不一致："
+                "必须使用用户确认该兑换方案时的原话，不得用“继续”等替代"
+            )
     return choices
 
 
@@ -489,10 +549,28 @@ def cmd_approve(args: argparse.Namespace) -> int:
     quote = args.user_said.strip()
     if not quote:
         raise GuardError("--user-said 不能为空：必须记录用户明确确认方案的原话")
+    validate_confirmation_quote(quote)
     task["proposal"] = {"status": "approved", "choices": choices, "user_confirmation": quote}
     validate_task(task)
     save_task(args.task, task)
     print(json.dumps({"ok": True, "status": "approved", "choices": choices}, ensure_ascii=False))
+    return 0
+
+
+def cmd_check_exchange(args: argparse.Namespace) -> int:
+    task = load_task(args.task)
+    choices = validate_exchange_confirmation(task, args.user_said)
+    proposal = task.get("proposal") if isinstance(task.get("proposal"), dict) else {}
+    print(
+        json.dumps(
+            {
+                "ok": True, "kind": task["kind"], "exchangeConfirmed": True,
+                "userConfirmation": proposal.get("user_confirmation"),
+                "choices": choices,
+            },
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 
@@ -520,6 +598,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_approve.add_argument("--task", required=True, help="任务契约 JSON 路径（仓库外）")
     p_approve.add_argument("--user-said", required=True, help="用户明确确认方案的原话")
     p_approve.set_defaults(func=cmd_approve)
+
+    p_exchange = sub.add_parser("check-exchange", help="兑换写操作硬门禁：校验已确认方案与本次用户确认原话")
+    p_exchange.add_argument("--task", required=True, help="kind:select 已批准任务契约 JSON 路径（仓库外）")
+    p_exchange.add_argument("--user-said", required=True, help="本次用户明确确认兑换方案的原话")
+    p_exchange.set_defaults(func=cmd_check_exchange)
     return parser
 
 

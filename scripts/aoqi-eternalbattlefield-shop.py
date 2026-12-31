@@ -850,8 +850,9 @@ def build_buy_js(row: dict[str, Any], items: dict[int, dict[str, Any]], wait_ms:
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
-def guard_check(task_path: str) -> None:
-    cmd = [sys.executable, GUARD, "check", "--task", os.path.abspath(task_path)]
+def guard_check(task_path: str, user_said: str = "") -> None:
+    cmd = [sys.executable, GUARD, "check-exchange", "--task", os.path.abspath(task_path),
+           "--user-said", str(user_said or "")]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         msg = (proc.stderr or proc.stdout or "gate failed").strip()
@@ -1710,7 +1711,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("--apply 必须提供 --user-said（用户明确确认方案的原话）")
         if not args.task or not os.path.isfile(args.task):
             raise SystemExit("--apply 必须提供已存在的 --task 任务契约（仓库外）")
-        guard_check(args.task)
+        guard_check(args.task, args.user_said)
 
     inv_keys = pick_inventory_keys(picks, items)
     api = load_module("aoqi_api_for_eternalbattlefield_shop", "aoqi-api.py")

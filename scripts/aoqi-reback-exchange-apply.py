@@ -1007,8 +1007,9 @@ def find_prereq(pets: list[dict[str, Any]], race_id: int) -> dict[str, Any] | No
     return PET_ACQUIRE.find_prereq(pets, race_id)
 
 
-def guard_check(task_path: str) -> None:
-    cmd = [sys.executable, GUIARD, "check", "--task", os.path.abspath(task_path)]
+def guard_check(task_path: str, user_said: str = "") -> None:
+    cmd = [sys.executable, GUIARD, "check-exchange", "--task", os.path.abspath(task_path),
+           "--user-said", str(user_said or "")]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         msg = (proc.stderr or proc.stdout or "gate failed").strip()
@@ -1818,7 +1819,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("--apply 必须提供 --user-said（用户明确确认方案的原话）")
         if not args.task or not os.path.isfile(args.task):
             raise SystemExit("--apply 必须提供已存在的 --task 任务契约（仓库外）")
-        guard_check(args.task)
+        guard_check(args.task, args.user_said)
         dirty = dirty_worktree_files()
         if dirty:
             raise SystemExit(

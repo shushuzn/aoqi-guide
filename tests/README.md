@@ -54,14 +54,14 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_pet_basic.py` | 精灵基础操作接口包装：治疗费用公式、`2_1_17/27_4/2_1_12/2_1_30/2_1_R` 计划阻断、写入回读与 VIP/周年分支 |
 | `tests/test_aoqi_multiform.py` | 精灵多形态切换接口包装：`MultipleFormPetConfig` 形态组归一化、`1020_1_0` 切换计划/租借与异组阻断、`2_1_R` 回读与失败即停 |
 | `tests/test_aoqi_vipgift.py` | VIP 周/月礼包接口包装：等级礼包表、`33_3` 检查归一化、`33_2` 领取计划与月礼包 VIP 阻断、写后 `33_3` 回读与失败即停 |
-| `tests/test_aoqi_petskin.py` | 精灵皮肤接口包装：`1020_0` 状态与皮肤配置归一化、切换/试用/购买/兑换/分享计划与阻断、`2_1_R` 回读与失败即停 |
+| `tests/test_aoqi_petskin.py` | 精灵皮肤接口包装：`1020_0` 状态与皮肤配置归一化、切换/试用/购买/兑换（强制已批准 `kind:select` 契约与明确确认原话）/分享计划与阻断、`2_1_R` 回读与失败即停 |
 | `tests/test_aoqi_claim_check.py` | 直接领取候选只读核验与前置判断 |
 | `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定、页面文本断言与共享 Chromium/SwiftShader 登录预检、登录 Cookie 注入及 WebGL 失败关闭 context |
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
 | `tests/test_aoqi_pet_acquire_utils.py` | 公共宠物获取/进化工具：PetOpen/PetGain 路线解析、目标已拥有/缺前置/非法配置阻断、`1022_1` 负载不变量、获取执行器与写统计、Node mock 写前实时复核（目标已拥有、前置实例/raceId/背包位置）与按实例差异回读 |
 | `tests/test_aoqi_exchange_policy.py` | 账号级禁换策略公共模块：全局禁换奖励名称/材料 key 匹配（含聚星石/聚星结晶/神觉源灵/源兽碎片/炫彩喇叭/高级皮肤碎片）、近似名称不误伤、Choice 禁换材料整项阻断、强化类商品兜底材料选项豁免与 `forbiddenReason` 标注/清除 |
 | `tests/test_aoqi_monthly_welfare.py` | 月福利中心商店预览、兑换门禁、账号级禁换标记/阻断与回读 |
-| `tests/test_aoqi_league_shop.py` | 联盟商店（serverId=6）配置/限购周期、源兽升阶与元魂觉醒计划、个人贡献币与联盟解锁阻断、账号级禁换标记/阻断、任选状态、写入 JS 与门禁 |
+| `tests/test_aoqi_league_shop.py` | 联盟商店（serverId=6）配置/限购周期、源兽升阶与元魂觉醒计划、个人贡献币与联盟解锁阻断、账号级禁换标记/阻断、任选状态、写入 JS 与 `check-exchange` 兑换确认门禁 |
 | `tests/test_aoqi_qualifying_shop.py` | 排位赛兑换商店（统一商店 serverId=3）官方配置解析、快照归一化与限购/货币提示、Choice 已拥有选项不误阻断与目标占用阻断、PetOpen 继承路线、养成组合 11/91/31/41/92/34/84 与满1条星迹多条链规划、解锁/限购/余额/候选阻断及写入 JS 适配断言 |
 | `tests/test_aoqi_stargod_exchange.py` | 星神魔盒四页签配置/限购计数、金换红计划与载荷、红换红钻石阻断、写后回读/超时两态、契约门禁 |
 | `tests/test_aoqi_stargod_hunt.py` | 星神猎取五境界消耗与 sgms 位解析、单次/50连猎/五连猎计划与金币阻断、回包奖励解析、写后回读/超时两态、契约门禁 |
@@ -72,7 +72,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停、无解/确认失败输出只读培养计划、拒绝非正 `--wait-ms` |
 | `tests/test_aoqi_lingchuwen.py` | 全民挑战·温活动包装（写后回读异常保留 `applied` 与 `readbackError`）：`1019_0/1019_1_0/1019_1_2` 协议、状态解析、挑战/重置门禁与载荷、写回读判定、`prepare` 契约配对比较/养成档案解析与过期提示（含未来 mtime 判过期）/缺实际面板阻断与刷新命令/求解缓存键/格位映射/每日胜场门禁、`calibrate` 战报校准与 `writeResponse.br`、官方阵型 ps 与三关敌方格位/raceId/all/first_side=B 规则数据、`--wait-ms` 正值校验与 JS clamp、成功回读确认置 `verifiedByReadback` |
 | `tests/test_aoqi_lingchuwen_loop.py` | 全民挑战·温单命令编排闭环：只读预览仅 info+prepare、写操作 `--user-said` 门禁、失败→校准→回放门禁→重新 prepare→再挑战顺序、回放失败硬停与胜利后推进 complete、拒绝非正 `--wait-ms` |
-| `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程 |
+| `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程；兑换明确确认校验、`check-exchange` CLI、所有兑换写脚本门禁接入静态扫描 |
 | `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验、`--wait-ms` 正值校验与 JS clamp |
 | `tests/test_aoqi_pet_dict.py` | 精灵图鉴获得方式只读查询、入口活动在线核验与 PetOpen 语义 |
 | `tests/test_aoqi_pet_evo.py` | 精灵进化/直接新获得（`pi=-1,ch:0`）接口与官方 evoType 配置校验；目标已拥有时拒绝重复规划 |

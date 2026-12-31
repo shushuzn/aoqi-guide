@@ -353,12 +353,12 @@ def test_guard_wrappers_invoke_cli():
         return R()
     mod.subprocess.run = fake_run
     try:
-        mod.guard_check("/tmp/task.json")
+        mod.guard_check("/tmp/task.json", "确认兑换2:测试")
         mod.guard_step("/tmp/task.json", "联盟商店兑换：2:测试")
     finally:
         mod.subprocess.run = orig
     assert len(calls) == 2
-    assert calls[0][0][2:] == ["check", "--task", "/tmp/task.json"]
+    assert calls[0][0][2:] == ["check-exchange", "--task", "/tmp/task.json", "--user-said", "确认兑换2:测试"]
     assert calls[1][0][2:] == ["step", "--task", "/tmp/task.json", "--surface", "联盟商店兑换：2:测试"]
     assert calls[0][0][1].endswith("aoqi-op-guard.py")
     assert calls[0][1].get("capture_output") is True and calls[0][1].get("text") is True

@@ -258,6 +258,70 @@ def test_contract_hygiene(mod):
     expect_error(mod, mod.validate_task, bad)
 
 
+def test_exchange_confirmation(mod):
+    approved = select_task(status="approved")
+    approved["request"] = "确认兑换商店商品"
+    approved["state_check"]["fields"] = ["代币余额", "限购次数", "库存"]
+    choices = mod.validate_exchange_confirmation(approved, "确认选候选甲")
+    assert choices and choices[0]["choice"] == "候选甲"
+
+    # 泛泛回复不能作为兑换确认，也不能写入 approved 契约。
+    for generic in ("继续", "继续完成S4", "可以", "好的", "全部改进"):
+        expect_error(mod, mod.validate_confirmation_quote, generic)
+    for negative in ("不兑换", "先不换", "取消兑换", "不确定"):
+        expect_error(mod, mod.validate_confirmation_quote, negative)
+    assert mod.validate_confirmation_quote("确认兑换候选甲") == "确认兑换候选甲"
+
+    # 本次 --user-said 必须与契约里的用户确认原话一致，不能用“继续”替代。
+    expect_error(mod, mod.validate_exchange_confirmation, approved, "继续")
+    expect_error(mod, mod.validate_exchange_confirmation, approved, "")
+    expect_error(mod, mod.validate_exchange_confirmation, approved, "确认选候选乙")
+
+    pending = select_task(status="pending")
+    pending["state_check"]["fields"] = ["代币余额", "限购次数", "库存"]
+    expect_error(mod, mod.validate_exchange_confirmation, pending, "确认选候选甲")
+    # 非 select 任务不能用于兑换。
+    claim = task("claim", ["商店商品"], ["用户点名活动页"], named=["用户点名活动页"])
+    expect_error(mod, mod.validate_exchange_confirmation, claim, "确认兑换")
+
+    # approve 必须收到明确肯定确认原话。
+    item = select_task(with_choice=False)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "task.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(item, fh, ensure_ascii=False)
+        mod.cmd_propose(argparse.Namespace(
+            task=path, slot="任选奖励槽位", choice="候选甲",
+            basis="账号主力精灵当前源兽等级与缺口",
+        ))
+        expect_error(mod, mod.cmd_approve, argparse.Namespace(task=path, user_said="继续"))
+        saved = mod.load_task(path)
+        assert saved["proposal"]["status"] == "pending"
+        mod.cmd_approve(argparse.Namespace(task=path, user_said="确认选候选甲"))
+        saved = mod.load_task(path)
+        assert mod.validate_exchange_confirmation(saved, "确认选候选甲")
+        assert mod.main(["check-exchange", "--task", path, "--user-said", "确认选候选甲"]) == 0
+        assert mod.main(["check-exchange", "--task", path, "--user-said", "继续"]) == 1
+
+
+def test_exchange_writers_require_confirmation_gate(mod):
+    """所有消耗货币兑换商品的写脚本必须接入 check-exchange 并透传本次用户确认原话。"""
+    writers = [
+        "aoqi-s4-shop.py", "aoqi-league-shop.py", "aoqi-monthly-welfare.py",
+        "aoqi-eternalbattlefield-shop.py", "aoqi-qualifying-shop.py",
+        "aoqi-reback-exchange-apply.py", "aoqi-stargod-exchange.py", "aoqi-petskin.py",
+    ]
+    for name in writers:
+        src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "check-exchange" in src, f"{name} 未接入 check-exchange"
+        assert "guard_check(args.task, args.user_said)" in src or "guard_check_exchange(args.task, args.user_said)" in src, (
+            f"{name} 未在写前透传 --user-said 进行兑换确认校验"
+        )
+        assert "guard_check(args.task)" not in src, f"{name} 仍存在不校验用户确认原话的旧调用"
+    activity = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
+    assert 'guard_select_step(task_path, guard_choice, prefix="兑换：")' in activity
+
+
 def main():
     mod = load_guard_module()
     test_evolve_and_challenge(mod)
@@ -266,6 +330,8 @@ def main():
     test_select_requires_state_and_confirmation(mod)
     test_select_propose_and_approve(mod)
     test_contract_hygiene(mod)
+    test_exchange_confirmation(mod)
+    test_exchange_writers_require_confirmation_gate(mod)
     print("aoqi-op-guard tests ok")
 
 

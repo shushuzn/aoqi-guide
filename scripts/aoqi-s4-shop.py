@@ -545,11 +545,12 @@ def load_api_module():
     return _load_module("aoqi_api_for_s4_shop", "aoqi-api.py")
 
 
-def guard_check(task_path: str) -> None:
-    proc = subprocess.run([sys.executable, GUARD, "check", "--task", os.path.abspath(task_path)],
-                          capture_output=True, text=True)
+def guard_check(task_path: str, user_said: str = "") -> None:
+    cmd = [sys.executable, GUARD, "check-exchange", "--task", os.path.abspath(task_path),
+           "--user-said", str(user_said or "")]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
-        raise SystemExit("操作门禁未通过：" + (proc.stderr or proc.stdout or "check failed").strip())
+        raise SystemExit("操作门禁未通过：" + (proc.stderr or proc.stdout or "check-exchange failed").strip())
 
 
 def guard_step(task_path: str, surface: str) -> None:
@@ -605,6 +606,7 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"错误：{exc}", file=sys.stderr)
             return 2
+        guard_check(args.task, args.user_said)
     if args.offline and args.apply:
         print("错误：离线模式不能执行 --apply", file=sys.stderr)
         return 2
@@ -676,7 +678,6 @@ def main(argv: list[str] | None = None) -> int:
         else:
             if client is None:
                 raise RuntimeError("离线模式不能执行 --apply")
-            guard_check(args.task)
             outcomes: list[dict[str, Any]] = []
             for row in plan["items"]:
                 sid = row["serverId"]
