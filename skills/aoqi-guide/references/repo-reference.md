@@ -35,7 +35,7 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 
 ### 神裁探秘
 
-`scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战、`sp2` 领取挂机收益、`sp3` 每周快速领取、
+`scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战（连续挑战默认间隔 1500ms，`--challenge-interval-ms` 可调）、`sp2` 领取挂机收益、`sp3` 每周快速领取、
 `sp4` 发起求助、`sp5` 盟友求助列表、`sp6` 协助盟友、`sp7` 协助记录、`sp9` 领取协助奖励、`sp10` 联盟本塔进度；
 `request-help` 发送 `{ti}`，`help-list` 只读读取 `{pg,id}`，`help-member --uid --tower` 发送 `{uid,ti}`，`assist-records --page/--all-pages`
 只读读取 `{pg}`，`union-progress [--tower]` 只读读取 `{ti}`，以上只读/求助类请求均不生成 `ci`；`claim-assist` 发送 `{ci}` 并在回读 `ar` 为 `false` 时确认领取。

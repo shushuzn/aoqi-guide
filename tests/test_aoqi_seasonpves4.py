@@ -570,6 +570,29 @@ def test_main_challenge_service_failure_retry_and_clear():
     assert data["attempts"][1]["floorAfter"] == 20 and data["attempts"][1]["ok"] is True
 
 
+def test_main_challenge_interval_between_requests():
+    mod = load_mod()
+    fake = FakeClient(mod, make_state(), [
+        {"resp": {"r": -5, "$": "2-28"}},
+        {"resp": {"r": 1, "br": {"win": 0}}},
+    ])
+    sleeps = []
+    orig_sleep = mod.time.sleep
+    mod.time.sleep = lambda sec: sleeps.append(sec)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "out.json")
+            rc = run_main_fake(mod, fake, [
+                "--op", "challenge", "--apply", "--user-said", "完成这个活动",
+                "--challenge-interval-ms", "250", "--out", out, "--wait-ms", "100",
+            ])
+            data = json.load(open(out, encoding="utf-8"))
+    finally:
+        mod.time.sleep = orig_sleep
+    assert rc == 0 and data["clearedCount"] == 1
+    assert 0.25 in sleeps, sleeps
+
+
 def test_main_challenge_stops_after_max_losses():
     mod = load_mod()
     fake = FakeClient(mod, make_state(), [
@@ -1245,6 +1268,8 @@ def test_cli_rejects_irrelevant_options():
         (["--op", "info", "--count", "2"], "--count"),
         (["--op", "info", "--page", "1"], "--page"),
         (["--op", "info", "--max-fail-attempts", "5"], "--max-fail-attempts"),
+        (["--op", "info", "--challenge-interval-ms", "250"], "--challenge-interval-ms"),
+        (["--op", "challenge", "--challenge-interval-ms", "-1"], "--challenge-interval-ms"),
         (["--op", "info", "--floor", "20"], "--floor"),
     )
     for argv, word in cases:

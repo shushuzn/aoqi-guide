@@ -64,6 +64,7 @@ QUICK_HOURS = 8
 QUICK_WEEKLY_LIMIT = 3
 HELP_REQUEST_WEEKLY_LIMIT = 3
 SAME_LINEUP_MAX_ATTEMPTS = 10
+CHALLENGE_INTERVAL_MS_DEFAULT = 1500
 MAX_PAGE = 100
 MAX_PAGES = MAX_PAGE + 1
 CST = dt.timezone(dt.timedelta(hours=8))
@@ -1674,6 +1675,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="challenge 连续推进层数（--repeat 时为重复挑战次数）；quick-gain 连续快速领取次数（1-20）")
     ap.add_argument("--max-fail-attempts", type=int, default=SAME_LINEUP_MAX_ATTEMPTS,
                     help="challenge 同一层同阵最多尝试次数（默认 10）")
+    ap.add_argument("--challenge-interval-ms", type=int, default=CHALLENGE_INTERVAL_MS_DEFAULT,
+                    help="challenge 相邻挑战请求最小间隔毫秒数（默认 1500，避免同秒限频）")
     ap.add_argument("--use-system-training", action="store_true", help="challenge 启用官方 use 系统培训开关")
     ap.add_argument("--repeat", action="store_true",
                     help="challenge 重复挑战已通关的当前最高开放层（官方 isRepeatChallenge，不推进层数）")
@@ -1966,6 +1969,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_fail_attempts < 1 or args.max_fail_attempts > 100:
         print("错误：--max-fail-attempts 必须在 1..100 之间", file=sys.stderr)
         return 2
+    if args.challenge_interval_ms != CHALLENGE_INTERVAL_MS_DEFAULT and args.op != "challenge":
+        print("错误：--challenge-interval-ms 仅适用于 --op challenge", file=sys.stderr)
+        return 2
+    if args.challenge_interval_ms < 0 or args.challenge_interval_ms > 60000:
+        print("错误：--challenge-interval-ms 必须在 0..60000 之间", file=sys.stderr)
+        return 2
     if args.page < 0 or args.page > MAX_PAGE:
         print(f"错误：--page 必须在 0..{MAX_PAGE} 之间", file=sys.stderr)
         return 2
@@ -2203,6 +2212,8 @@ def main(argv: list[str] | None = None) -> int:
                     before = current
                     floor_cleared = False
                     for attempt in range(1, max_attempts + 1):
+                        if attempts_log and args.challenge_interval_ms > 0:
+                            time.sleep(args.challenge_interval_ms / 1000.0)
                         resp, after, outcome = _write_and_verify(
                             client, result, "challenge", cur_plan, before, args,
                         )
