@@ -931,8 +931,13 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
             "score": result.get("score"),
             "energy": result.get("energy"),
         }
-        if before_energy > 0 and after_energy > before_energy:
-            out["errors"].append(f"回读体力增加：{before_energy}->{after_energy}")
+        team_plan = plan.get("team") if isinstance(plan.get("team"), dict) else {}
+        cost_energy = int(plan.get("costEnergy") or team_plan.get("costEnergy") or 0)
+        bonus_energy = int(team_plan.get("bonusEnergy") or 0) if is_kill else 0
+        max_expected_energy = before_energy - cost_energy + bonus_energy
+        if before_energy > 0 and after_energy > max_expected_energy:
+            out["errors"].append(
+                f"回读体力异常：{before_energy}->{after_energy}（消耗{cost_energy}，击杀返还{bonus_energy}）")
         if after_score < before_score:
             out["errors"].append(f"回读积分回退：{before_score}->{after_score}")
         if is_kill:
@@ -942,8 +947,8 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
             if after_score <= before_score:
                 out["errors"].append("战斗结果标记首领已击杀，但回读总积分未增加")
                 return out
-            out["verified"] = True
-            if not out["errors"]:
+            out["verified"] = not out["errors"]
+            if out["verified"]:
                 out["verifiedByReadback"] = True
             out["scoreBefore"] = before_score
             out["scoreAfter"] = after_score
@@ -961,8 +966,8 @@ def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], afte
             if before_team is not None and after_team.get("damage", 0) <= before_team.get("damage", 0):
                 out["errors"].append("未击杀但回读队伍累计伤害未增加")
                 return out
-            out["verified"] = True
-            if not out["errors"]:
+            out["verified"] = not out["errors"]
+            if out["verified"]:
                 out["verifiedByReadback"] = True
         out["energyBefore"] = before_energy
         out["energyAfter"] = after_energy

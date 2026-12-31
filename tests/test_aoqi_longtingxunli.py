@@ -227,6 +227,21 @@ def test_outcome_verification():
     assert out_kill["verified"] is True and out_kill["isKill"] is True
     assert out_kill["verifiedByReadback"] is True
     assert out_kill["scoreBefore"] == 0 and out_kill["scoreAfter"] == 1500
+    # 击杀返还 bonusEnergy，体力可高于战前（不应误报“体力增加”）
+    kill_energy_before = mod.parse_info_response(make_info(teams=[make_team(777, 11, 100000000)], energy=116))
+    kill_plan = mod.build_plan("fight", kill_energy_before)
+    kill_energy_after = mod.parse_info_response(make_info(total=3500, teams=[], energy=119))
+    out_kill_energy = mod.evaluate_outcome(
+        "fight", kill_plan, kill_energy_before, kill_energy_after,
+        {"ack": {"r": 1}, "result": {"id": 777, "br": {"x": 1}, "isw": True,
+                                     "score": {"ts": 3500}, "energy": {"e": 119}}})
+    assert out_kill_energy["verified"] is True and out_kill_energy["errors"] == []
+    too_much_energy = mod.parse_info_response(make_info(total=3500, teams=[], energy=120))
+    out_bad_energy = mod.evaluate_outcome(
+        "fight", kill_plan, kill_energy_before, too_much_energy,
+        {"ack": {"r": 1}, "result": {"id": 777, "br": {"x": 1}, "isw": True,
+                                     "score": {"ts": 3500}, "energy": {"e": 120}}})
+    assert out_bad_energy["verified"] is False and any("体力异常" in x for x in out_bad_energy["errors"])
 
     out_bad = mod.evaluate_outcome("fight", plan_fight, before, before,
                                    {"ack": {"r": 1}, "result": {"id": 777, "br": {"x": 1}, "isw": False}})
