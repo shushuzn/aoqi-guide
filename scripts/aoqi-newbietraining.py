@@ -1528,7 +1528,7 @@ def run_auto_challenge(
     max_lineup_tries: int | None = None,
     battle_interval_ms: int = 0,
     battle_retry_limit: int = 3,
-    same_lineup_tries: int = 10,
+    same_lineup_tries: int = CHALLENGE_POLICY.SAME_LINEUP_DEFAULT_TRIES,
     progress_cb: Any = None,
     max_nodes: int = 0,
     hero_skill: int | None = None,
@@ -1544,7 +1544,9 @@ def run_auto_challenge(
     战斗失败时依次切换到下一候选重试同一小关；无候选时保持原阵型并交回本地模拟回退，流程不得停止。
     """
     started_at = time.time()
-    max_same_lineup_tries = max(1, int(same_lineup_tries or 1))
+    max_same_lineup_tries = CHALLENGE_POLICY.require_same_lineup_tries(
+        same_lineup_tries, flag="same_lineup_tries",
+    )
     initial = client.eval(build_js(None, False, wait_ms))
     raw = initial.get("before") if isinstance(initial, dict) else None
     before_raw = raw
@@ -2261,8 +2263,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-lineup-tries", type=int, default=0, help="配合 --lineup-file：单小关最多尝试的候选数（默认 0=全部候选）")
     ap.add_argument("--battle-interval-ms", type=int, default=6000, help="auto-challenge 相邻两次实战挑战的最小间隔毫秒数（默认 6000，避免挑战过频未结算）")
     ap.add_argument("--battle-retry-limit", type=int, default=3, help="挑战回包无 br（未结算）时同阵重试次数（默认 3）")
-    ap.add_argument("--same-lineup-tries", type=int, default=10,
-                    help="同一小关同一阵容连续刷关次数（默认 10）：已结算战败后继续原阵刷关，刷满才切换下一候选阵/停止；直接挑战与 auto-challenge 共用")
+    ap.add_argument("--same-lineup-tries", type=int, default=CHALLENGE_POLICY.SAME_LINEUP_DEFAULT_TRIES,
+                    help="同一小关同一阵容连续刷关次数（默认 10，不得低于 10）：已结算战败后继续原阵刷关，刷满才切换下一候选阵/停止；直接挑战与 auto-challenge 共用")
     ap.add_argument("--battle-log-dir", help="auto-challenge 或直接挑战可选：把服务端 br 保存为该目录下逐回合日志（请放仓库外）")
     ap.add_argument("--ps", help="set-formation 要写入的 9 槽阵型串，例如 1#2#3#0#5#6#0#8#9")
     ap.add_argument("--owned", default=DEFAULT_OWNED,
@@ -2524,7 +2526,9 @@ def main(argv: list[str] | None = None) -> int:
             if write_apply and isinstance(val, dict):
                 annotate_generic_write_result(val, args.op, action)
             if write_apply and args.op in BATTLE_OPS:
-                max_same_tries = max(1, int(args.same_lineup_tries or 1))
+                max_same_tries = CHALLENGE_POLICY.require_same_lineup_tries(
+                    args.same_lineup_tries, flag="--same-lineup-tries",
+                )
                 write_totals = {
                     "writeAttempted": int((val or {}).get("writeAttempted") or 0) if isinstance(val, dict) else 0,
                     "writeOk": int((val or {}).get("writeOk") or 0) if isinstance(val, dict) else 0,

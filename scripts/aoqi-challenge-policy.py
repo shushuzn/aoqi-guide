@@ -43,6 +43,19 @@ def validate_same_lineup_tries(
     return None
 
 
+def require_same_lineup_tries(
+    value: Any,
+    *,
+    flag: str = "--same-lineup-tries",
+    maximum: int | None = None,
+) -> int:
+    """校验并返回整数；低于下限或超过上限时抛出 ValueError。"""
+    error = validate_same_lineup_tries(value, flag=flag, maximum=maximum)
+    if error:
+        raise ValueError(error)
+    return int(value)
+
+
 def exhaustion_message(prefix: str, attempts: int) -> str:
     """生成同阵刷满仍失败后的统一错误文案。"""
     return f"{prefix}同阵连续 {attempts} 次挑战失败；{RETRY_EXHAUSTED_NEXT_STEP}"

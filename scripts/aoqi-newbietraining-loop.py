@@ -549,6 +549,10 @@ def write_cultivation_plan(out_dir: str, args: argparse.Namespace, *, reason: st
 
 
 def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
+    max_same_lineup_tries = CHALLENGE_POLICY.require_same_lineup_tries(
+        getattr(args, "same_lineup_tries", CHALLENGE_POLICY.SAME_LINEUP_DEFAULT_TRIES),
+        flag="--same-lineup-tries",
+    )
     started = time.time()
     out_dir = assert_outside_repo(args.out_dir, "--out-dir")
     os.makedirs(out_dir, exist_ok=True)
@@ -559,7 +563,7 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
         "stopReason": None,
         "attempt": 0,
         "steps": [],
-        "sameLineupTries": max(1, int(getattr(args, "same_lineup_tries", 10) or 10)),
+        "sameLineupTries": max_same_lineup_tries,
         "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
@@ -627,7 +631,6 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
     same_lineup_losses = 0
     same_lineup_key = None
     strategy_checked_stage = None
-    max_same_lineup_tries = max(1, int(getattr(args, "same_lineup_tries", 10) or 10))
     last_battle_report = None
 
     try:
@@ -1021,8 +1024,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--affix", type=int, required=True, help="新阵阵法属性 id")
     ap.add_argument("--slots", type=int, default=6,
                     help="普通位上阵上限（默认 6）；传 --summon-pair 时实际总上阵数为该值+1")
-    ap.add_argument("--same-lineup-tries", type=int, default=10,
-                    help="同一关同一阵容连续刷关次数下限（默认 10，中途获胜即停；刷满仍失败才校准换阵）")
+    ap.add_argument("--same-lineup-tries", type=int, default=CHALLENGE_POLICY.SAME_LINEUP_DEFAULT_TRIES,
+                    help="同一关同一阵容连续刷关次数下限（默认 10，不得低于 10；中途获胜即停，刷满仍失败才校准换阵）")
     ap.add_argument("--summon-pair", default=None,
                     help="契约配对：召唤师实例id:契约兽实例id（如 OWNER_PET_ID:CONTRACT_PET_ID）；"
                          "启用 7 人阵并要求双方同时在阵、站位自由，solve/confirm 同步校验配对")

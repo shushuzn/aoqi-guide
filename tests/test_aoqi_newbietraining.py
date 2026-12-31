@@ -674,15 +674,15 @@ def test_run_auto_challenge_lineup_rotation():
     try:
         out = mod.run_auto_challenge(
             FakeClient(), stages, [1], apply=True, wait_ms=1000,
-            lineup_candidates=[cand_a, cand_b], same_lineup_tries=1,
+            lineup_candidates=[cand_a, cand_b], same_lineup_tries=10,
         )
     finally:
         mod.build_js = old_build_js
         mod.build_formation_js = old_build_formation_js
     assert out["ok"] is True, out
     assert applied == [cand_a, cand_b], applied
-    assert calls == [("quick-pass", None), ("challenge-boss", cand_a), ("challenge-boss", cand_b)], calls
-    assert out["battleCount"] == 2 and out["battleWinCount"] == 1 and out["battleLossCount"] == 1
+    assert calls == [("quick-pass", None)] + [("challenge-boss", cand_a)] * 10 + [("challenge-boss", cand_b)], calls
+    assert out["battleCount"] == 11 and out["battleWinCount"] == 1 and out["battleLossCount"] == 10
     assert out["after"]["m1"] == [True]
     lost_steps = [st for st in out["steps"] if st.get("op") == "challenge-boss" and st.get("battleWin") == 1]
     assert lost_steps and lost_steps[0]["ok"] is True and lost_steps[0]["error"] is None
@@ -717,7 +717,7 @@ def test_run_auto_challenge_lineup_rotation():
     try:
         out2 = mod.run_auto_challenge(
             AlwaysLoseClient(), stages, [1], apply=True, wait_ms=1000,
-            lineup_candidates=[cand_a], same_lineup_tries=1,
+            lineup_candidates=[cand_a], same_lineup_tries=10,
         )
     finally:
         mod.build_js = old_build_js
@@ -1635,7 +1635,7 @@ def test_auto_challenge_exec_op_and_formation_readback_stats():
     try:
         out2 = mod.run_auto_challenge(
             FormationTimeoutClient(), stages, [1], apply=True, wait_ms=1000,
-            lineup_candidates=[cand], same_lineup_tries=1)
+            lineup_candidates=[cand], same_lineup_tries=10)
     finally:
         mod.build_js, mod.build_formation_js = old_build_js, old_form
     assert out2["ok"] is True, out2
@@ -1701,6 +1701,19 @@ def test_config_and_snapshot_loaders_strict():
     print("  ok  逐梦之途配置与拥有快照严格读取")
 
 
+def test_same_lineup_core_rejects_below_ten():
+    mod = load_mod()
+    for bad in (1, 9):
+        try:
+            mod.run_auto_challenge(None, {}, [1], apply=False, wait_ms=1, same_lineup_tries=bad)
+        except ValueError as exc:
+            assert "same_lineup_tries" in str(exc) and "不得低于 10" in str(exc), exc
+        else:
+            raise AssertionError(f"run_auto_challenge 应拒绝同阵刷关次数 {bad}")
+    print("  ok  auto-challenge 核心函数拒绝低于 10 的同阵刷关次数")
+
+
+
 def main():
     test_constants_and_commands()
     test_build_action_payloads()
@@ -1718,6 +1731,7 @@ def main():
     test_set_formation_contract_validation()
     test_run_auto_challenge_lineup_rotation()
     test_run_auto_challenge_same_lineup_grind()
+    test_same_lineup_core_rejects_below_ten()
     test_auto_challenge_max_nodes_and_formation_options()
     test_load_lineup_candidates_validation()
     test_auto_challenge_helper_level_fallback()

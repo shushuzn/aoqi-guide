@@ -29,9 +29,16 @@ def test_policy_validation():
         err = mod.validate_same_lineup_tries(bad, flag="--same-lineup-tries")
         assert err == "错误：--same-lineup-tries 不得低于 10（同阵刷关至少 10 次）", (bad, err)
     assert mod.validate_same_lineup_tries(101, flag="--max-fail-attempts", maximum=100) == "错误：--max-fail-attempts 不得超过 100"
+    assert mod.require_same_lineup_tries(10, flag="--same-lineup-tries") == 10
+    try:
+        mod.require_same_lineup_tries(9, flag="--same-lineup-tries")
+    except ValueError as exc:
+        assert "--same-lineup-tries" in str(exc) and "不得低于 10" in str(exc), exc
+    else:
+        raise AssertionError("require_same_lineup_tries 应拒绝低于 10 的参数")
     msg = mod.exhaustion_message("秩序之塔第30层", 10)
     assert "同阵连续 10 次挑战失败" in msg and "官方通用挑战攻略" in msg
-    print("  ok  全局同阵刷关策略校验与统一错误文案")
+    print("  ok  全局同阵刷关策略校验、强制取值与统一错误文案")
 
 
 def test_scripts_use_shared_policy():
@@ -41,13 +48,31 @@ def test_scripts_use_shared_policy():
         text = open(path, encoding="utf-8").read()
         assert "aoqi-challenge-policy.py" in text, name
         assert "CHALLENGE_POLICY.validate_same_lineup_tries" in text, name
+        assert "CHALLENGE_POLICY.require_same_lineup_tries" in text, name
         assert not re.search(r"if args\.(?:same_lineup_tries|max_fail_attempts)\s*<\s*\d+", text), name
-    print("  ok  挑战脚本统一复用全局策略模块")
+        assert not re.search(r"max\(\s*1\s*,\s*int\((?:getattr\(args,\s*)?[\"']?same_lineup_tries", text), name
+    print("  ok  挑战脚本统一复用全局策略模块且核心路径无本地阈值兜底")
+
+
+def test_loop_core_rejects_below_ten():
+    import types
+    path = os.path.join(ROOT, "scripts", "aoqi-newbietraining-loop.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_policy_loop_core", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    try:
+        mod.run_loop(types.SimpleNamespace(same_lineup_tries=9))
+    except ValueError as exc:
+        assert "--same-lineup-tries" in str(exc) and "不得低于 10" in str(exc), exc
+    else:
+        raise AssertionError("run_loop 应拒绝低于 10 的同阵刷关次数")
+    print("  ok  闭环核心函数拒绝低于 10 的同阵刷关次数")
 
 
 def main():
     test_policy_validation()
     test_scripts_use_shared_policy()
+    test_loop_core_rejects_below_ten()
     print("aoqi-challenge-policy tests passed")
 
 

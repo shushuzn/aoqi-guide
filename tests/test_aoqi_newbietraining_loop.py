@@ -43,12 +43,12 @@ class FakeClient:
             return {"ok": True, "svc_ps": "151#0#0#0#0#0#0#0#0", "svc_power": 123}
         if code == "CHALLENGE":
             self.challenge_calls += 1
-            if self.challenge_calls == 1:
+            if self.challenge_calls <= 10:
                 return {
                     "ok": True, "applied": True,
                     "before": {"curm": 6, "curn": 46, "cmp": [5, 2, 0, 0, 0, 0, 0]},
                     "after": {"curm": 6, "curn": 46, "cmp": [5, 2, 0, 0, 0, 0, 0]},
-                    "response": {"br": {"bi": 111, "win": 1}},
+                    "response": {"br": {"bi": 100 + self.challenge_calls, "win": 1}},
                     "errors": [], "payload": {}, "elapsedSec": 0.5,
                 }
             return {
@@ -169,12 +169,12 @@ def test_loop_end_to_end_cache():
             "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
             "--slots", "1", "--restarts", "1", "--top-k", "1",
             "--confirm-seeds", "1,2", "--confirm-jobs", "2", "--max-rounds", "3",
-            "--max-attempts", "3", "--same-lineup-tries", "1",
+            "--max-attempts", "20", "--same-lineup-tries", "10",
         ])
         args._pending_ps = None
         code, state = loop_mod.run_loop(args)
         check("闭环: 战败→校准→门禁→求解→确认→写阵→继续挑战→过关",
-              code == 0 and state.get("ok") is True and state.get("attempt") == 2,
+              code == 0 and state.get("ok") is True and state.get("attempt") == 11,
               json.dumps(state, ensure_ascii=False)[:1200])
         check("闭环: 复用同一浏览器客户端实例", FakeClient.instances == 1, str(FakeClient.instances))
         names = [c["base"] for c in calls]
@@ -200,7 +200,7 @@ def test_loop_end_to_end_cache():
             "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
             "--slots", "1", "--restarts", "1", "--top-k", "1",
             "--confirm-seeds", "1,2", "--confirm-jobs", "2", "--max-rounds", "3",
-            "--max-attempts", "3", "--same-lineup-tries", "1",
+            "--max-attempts", "20", "--same-lineup-tries", "10",
         ])
         args2._pending_ps = None
         code2, state2 = loop_mod.run_loop(args2)
@@ -234,8 +234,8 @@ def test_loop_stops_on_gate_failure():
             "--stargod-file", "", "--astrolabe-file", "", "--yuanhun-file", "", "--effects-file", "",
             "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
             "--slots", "1", "--restarts", "1", "--top-k", "1",
-            "--confirm-seeds", "1", "--max-rounds", "3", "--max-attempts", "2",
-            "--same-lineup-tries", "1",
+            "--confirm-seeds", "1", "--max-rounds", "3", "--max-attempts", "20",
+            "--same-lineup-tries", "10",
         ])
         args._pending_ps = None
         code, state = loop_mod.run_loop(args)
@@ -332,7 +332,7 @@ def _make_loop_args(loop_mod, td, owned_path, pool, panels, stage):
         "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
         "--slots", "1", "--restarts", "1", "--top-k", "1",
         "--confirm-seeds", "1", "--max-rounds", "3", "--max-attempts", "0",
-        "--same-lineup-tries", "1",
+        "--same-lineup-tries", "10",
     ])
     args._pending_ps = None
     return loop_mod, args
@@ -387,7 +387,7 @@ def test_loop_uses_official_strategy_before_fallback():
                     return {"ok": True, "svc_ps": "151#0#0#0#0#0#0#0#0", "svc_power": 123}
                 if code == "CHALLENGE":
                     self.challenge_calls += 1
-                    win = 1 if self.challenge_calls == 1 else 0
+                    win = 1 if self.challenge_calls <= 10 else 0
                     before = {"curm": 6, "curn": 46, "cmp": [5, 2, 0, 0, 0, 0, 0],
                               "m4": [True, True, True, True]}
                     after = {"curm": 6, "curn": 46, "cmp": [5, 2, 0, 0, 0, 0, 1 if win == 0 else 0]}
@@ -404,7 +404,7 @@ def test_loop_uses_official_strategy_before_fallback():
         events = [s["event"] for s in state["steps"]]
         check("闭环官方攻略: 刷满失败后读取 1036_1 并映射写阵继续挑战",
               code == 0 and state.get("stopReason") is None
-              and OfficialClient.last.challenge_calls == 2
+              and OfficialClient.last.challenge_calls == 11
               and "official-strategy" in events and "move-to-pack" in events
               and "formation" in events and "cleared" in events
               and any(str(c).startswith("FORM:151#") for c in OfficialClient.last.eval_codes)
@@ -412,7 +412,7 @@ def test_loop_uses_official_strategy_before_fallback():
               json.dumps(state, ensure_ascii=False)[:1000])
         check("闭环官方攻略: 官方攻略结果落盘且摘要记录",
               state.get("officialStrategy", {}).get("ok") is True
-              and os.path.exists(os.path.join(td, "loop", "strategy-attempt1.json")),
+              and os.path.exists(os.path.join(td, "loop", "strategy-attempt10.json")),
               json.dumps(state.get("officialStrategy"), ensure_ascii=False)[:400])
 
 
@@ -619,7 +619,7 @@ def test_loop_generates_cultivation_plan_on_no_solution():
             "--hero-skill", "306718", "--psychics-skill", "806471", "--affix", "4",
             "--slots", "1", "--restarts", "1", "--top-k", "1",
             "--confirm-seeds", "1", "--confirm-jobs", "1", "--max-rounds", "3",
-            "--max-attempts", "2", "--same-lineup-tries", "1",
+            "--max-attempts", "20", "--same-lineup-tries", "10",
         ])
         args._pending_ps = None
         code, state = loop_mod.run_loop(args)

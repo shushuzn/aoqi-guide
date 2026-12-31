@@ -2204,7 +2204,10 @@ def main(argv: list[str] | None = None) -> int:
                 state_after_confirmed = True
                 result["verified"] = False
                 max_floors = int(args.count)
-                max_attempts = int(args.max_fail_attempts)
+                max_attempts = CHALLENGE_POLICY.require_same_lineup_tries(
+                    args.max_fail_attempts, flag="--max-fail-attempts",
+                    maximum=CHALLENGE_POLICY.SAME_LINEUP_MAX_TRIES,
+                )
                 while (len(repeated) if args.repeat else len(cleared)) < max_floors:
                     cur_plan = build_plan(
                         "challenge", current, tower=args.tower,
