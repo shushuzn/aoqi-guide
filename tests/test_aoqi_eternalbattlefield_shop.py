@@ -209,6 +209,8 @@ def test_js_templates_and_payload():
     cfg5 = json.loads(m5.group(1))
     assert cfg5["shopId"] == 1 and cfg5["comboType"] == "11-91-31-62-41"
     assert cfg5["unlockField"] == "" and cfg5["unlockThreshold"] == 0
+    assert cfg5["unlockRequired"] is False
+    assert "if (!cfg.unlockRequired)" in js5 and "解锁条件未支持" in js5
     js7 = mod.build_buy_js(plan["rows"][1], items)
     m7 = re.search(r"const cfg = (\{.*?\});", js7)
     cfg7 = json.loads(m7.group(1))

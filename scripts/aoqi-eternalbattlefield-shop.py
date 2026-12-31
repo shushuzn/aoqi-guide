@@ -812,6 +812,7 @@ def build_buy_js(row: dict[str, Any], items: dict[int, dict[str, Any]], wait_ms:
         "limit": int(item["limitNum"]),
         "unlockField": item.get("unlockField"),
         "unlockThreshold": item.get("unlockThreshold"),
+        "unlockRequired": bool(item.get("unlockField")),
         "chainIndex": int(row.get("chainIndex", -1)),
         "comboType": None, "combo": None,
         "petId": 0, "petRace": 0,
@@ -1399,7 +1400,10 @@ __WRITE_RESP_CLASSIFIER__
   const st0 = stateOf(raw0);
   const coins0 = coinOf();
   out.before = {used: st0.used, pr: st0.pr, ulw: st0.ulw, currency: coins0, shopRaw: raw0};
-  if (!cfg.unlockField || cfg.unlockThreshold === null || cfg.unlockThreshold === undefined) {
+  if (!cfg.unlockRequired) {
+    // 该商品没有永恒战场等级/登录天数门槛
+  } else if (cfg.unlockField === null || cfg.unlockField === undefined || cfg.unlockField === '' ||
+             cfg.unlockThreshold === null || cfg.unlockThreshold === undefined) {
     out.errors.push('解锁条件未支持');
   } else if (Number(st0[cfg.unlockField] || 0) < Number(cfg.unlockThreshold)) {
     out.errors.push('商品未解锁：当前 ' + cfg.unlockField + '=' + Number(st0[cfg.unlockField] || 0) + ' 低于 ' + cfg.unlockThreshold);
