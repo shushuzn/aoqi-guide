@@ -353,6 +353,56 @@ def test_malformed_snapshot_pets_refuse_refresh_without_overwrite():
     print("  ok  畸形实时快照拒绝写入拥有缓存并保留旧文件")
 
 
+def test_owned_read_js_hydrates_missing_pet_data():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_hydrate_test")
+    js = mod.build_owned_read_js(wait_ms=1000)
+    assert "petdata.json.aqz" in js and "ensurePetDataHydrated" in js
+    node_script = r"""
+const vm = require('vm');
+(async () => {
+  const code = require('fs').readFileSync(0, 'utf8');
+  function JSZip() {}
+  JSZip.loadAsync = async () => ({ file: () => ({ async: async () => JSON.stringify([{ raceId: 7495 }]) }) });
+  const pd = {
+    _petData: {},
+    getMyPets() {
+      if (!this._petData || Object.keys(this._petData).length === 0) {
+        throw new Error("Cannot read properties of undefined (reading 'myPetArr')");
+      }
+      return [{ id: 11, raceId: 7495, name: '[灵初]辰光星钥·启', level: 100 }];
+    },
+  };
+  const sandbox = {
+    console, setTimeout, clearTimeout, JSZip,
+    fetch: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) }),
+    window: {},
+  };
+  sandbox.window.AQLib = {
+    PetDataType: { PK_PET: 0 },
+    PetDataItem: { create: (row) => ({ raceId: Number(row.raceId) }) },
+    ServiceContainer: {
+      getService(name) {
+        if (name === 'PetDataService') return pd;
+        if (name === 'PetWarehouseService') return { viewAllPetInWarehouse(cb) { cb([]); } };
+        return null;
+      },
+    },
+  };
+  const out = await vm.runInNewContext(code, sandbox);
+  out.loaded = Object.keys(pd._petData).length;
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
+"""
+    proc = subprocess.run(
+        ["node", "-e", node_script], input=js, text=True,
+        capture_output=True, timeout=10, check=True,
+    )
+    out = json.loads(proc.stdout)
+    assert out["ok"] is True and out["errors"] == [], out
+    assert out["loaded"] == 1 and out["pets"][0]["raceId"] == 7495, out
+    print("  ok  拥有读取 JS 先加载 petdata.json.aqz 再读背包，修复 myPetArr 未初始化")
+
+
 def run():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

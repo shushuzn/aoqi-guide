@@ -56,7 +56,14 @@ OWNED_READ_JS_TEMPLATE = r"""
     bag: bag,
   });
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const deadline = Date.now() + cfg.waitMs;
+  __PET_DATA_HELPERS__
+  let hydration = null;
+  try {
+    hydration = await ensurePetDataHydrated(pd);
+  } catch (e) {
+    hydration = {ok: false, error: (e && e.message) || String(e)};
+  }
+  const deadline = Date.now() + Math.max(cfg.waitMs * 4, 30000);
   let packPets = null;
   let packErr = '';
   while (Date.now() < deadline) {
@@ -80,7 +87,8 @@ OWNED_READ_JS_TEMPLATE = r"""
     }
   }
   if (packPets === null) {
-    out.errors.push('pack: ' + (packErr || 'getMyPets timeout'));
+    const hydrationErr = hydration && !hydration.ok ? 'petdata: ' + (hydration.error || 'hydration failed') + '; ' : '';
+    out.errors.push('pack: ' + hydrationErr + (packErr || 'getMyPets timeout'));
   } else {
     for (const rec of packPets) out.pets.push(rec);
   }
@@ -128,7 +136,9 @@ def _load_scan_mod():
 
 def build_owned_read_js(wait_ms: int = 8000) -> str:
     cfg = {"waitMs": max(1000, int(wait_ms))}
-    return OWNED_READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+    return (OWNED_READ_JS_TEMPLATE
+            .replace("__PET_DATA_HELPERS__", WRITE_UTILS.PET_DATA_HYDRATION_JS)
+            .replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":"))))
 
 
 def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:

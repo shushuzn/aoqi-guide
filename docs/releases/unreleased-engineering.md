@@ -3,6 +3,7 @@
 返回变更记录：[CHANGELOG.md](../../CHANGELOG.md) · 账号与模拟明细：[unreleased.md](unreleased.md)
 
 ## 工程与文档
+- 领取前拥有刷新修复：`scripts/aoqi-preclaim-refresh.py` 的实时拥有快照读取嵌入共享 `PET_DATA_HYDRATION_JS`，先加载 `petdata.json.aqz` 再读背包，并在等待超时错误中带上数据加载失败原因；修复新会话 `PetDataService._petData` 未初始化导致 `getMyPets` 报 `myPetArr` 未定义而阻断写前刷新，补 Node mock 测试。
 - 挑战-培养桥接：新增只读 `scripts/aoqi-challenge-bridge.py`（schema `aoqi-challenge-bridge/1`），读取培养状态、可选求解/多 seed 确认/战报/候选目标，按模型 sid 或官方索引同名映射阵容实例，
   输出 `target`、`confirmStatus`、`lineupPets`、`bottlenecks`、只读 `recommendedActions`、`nextCommand` 与状态/面板刷新命令；培养状态过期时阻断动作，输出均写仓库外。
   `scripts/aoqi-cultivate-pareto.py` 新增 `--goal-file`/`--goal-pet-ids` 目标加权（`challengeGoal`/`challengeRelevance`、目标前沿排序，通用无目标输出不变）；
