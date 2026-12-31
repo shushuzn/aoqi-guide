@@ -883,6 +883,7 @@ def shop_overview(items: dict[int, dict[str, Any]], snapshot: dict[str, Any]) ->
                     and int(progress.get(field, 0)) >= int(threshold))
         row = {
             "index": idx, "name": it["name"], "kind": it["kind"], "cost": int(it["costNum"]),
+            "costCurrency": f"{int(it['cost']['type'])}:{int(it['cost']['id'])}",
             "limit": int(it["limitNum"]), "limitLabel": it["limitLabel"], "used": st["used"],
             "remaining": max(0, int(it["limitNum"]) - st["used"]),
             "unlocked": unlocked, "unlock": it.get("unlockDesc") or "",
@@ -901,6 +902,54 @@ def shop_overview(items: dict[int, dict[str, Any]], snapshot: dict[str, Any]) ->
             ]
         rows.append(row)
     return rows
+
+
+def shop_available(overview: list[dict[str, Any]], coins: Any) -> list[dict[str, Any]]:
+    """只返回当前真正可兑换的商品：已解锁、未禁换、有余量、战勋计价、买得起且 Choice 有可选项。
+
+    输出清单不包含锁定、售罄、禁换、非战勋计价、余额不足或候选全部已拥有的商品。
+    """
+    try:
+        balance = int(coins)
+    except (TypeError, ValueError):
+        return []
+    if balance < 0:
+        return []
+    wanted_currency = f"{CURRENCY_TYPE}:{CURRENCY_ID}"
+    out: list[dict[str, Any]] = []
+    for row in overview or []:
+        if not isinstance(row, dict):
+            continue
+        if not row.get("unlocked") or row.get("forbidden"):
+            continue
+        if row.get("costCurrency") != wanted_currency:
+            continue
+        try:
+            remaining = int(row.get("remaining") or 0)
+            cost = int(row.get("cost") or 0)
+        except (TypeError, ValueError):
+            continue
+        if remaining <= 0 or cost < 0:
+            continue
+        max_qty = min(remaining, balance // cost) if cost > 0 else remaining
+        if max_qty <= 0:
+            continue
+        entry: dict[str, Any] = {
+            "index": row.get("index"), "name": row.get("name"), "kind": row.get("kind"),
+            "cost": cost, "limitLabel": row.get("limitLabel"), "remaining": remaining,
+            "maxAffordableQty": max_qty, "maxAffordableCost": max_qty * cost,
+        }
+        if row.get("kind") == "Choice":
+            options = [
+                {"index": o.get("index"), "ident": o.get("ident"), "label": o.get("label"), "kind": o.get("kind")}
+                for o in (row.get("options") or [])
+                if isinstance(o, dict) and not o.get("owned") and not o.get("forbiddenReason")
+            ]
+            if not options:
+                continue
+            entry["options"] = options
+        out.append(entry)
+    return out
 
 
 READ_JS_TEMPLATE = r"""
@@ -1704,16 +1753,18 @@ def main(argv: list[str] | None = None) -> int:
             snapshot_ok = False
             snapshot_errors.append(f"商店状态非法：{exc}")
             overview = []
+        snapshot_currency = parsed_snapshot["coins"] if parsed_snapshot else snapshot.get("currency")
         result["snapshot"] = {
             "ok": snapshot_ok, "errors": snapshot_errors,
             "readAt": snapshot.get("readAt"),
             "packCount": len(parsed_snapshot["pack"]) if parsed_snapshot else None,
             "warehouseCount": len(parsed_snapshot["warehouse"]) if parsed_snapshot else None,
-            "currency": parsed_snapshot["coins"] if parsed_snapshot else snapshot.get("currency"),
+            "currency": snapshot_currency,
             "pr": parsed_snapshot["pr"] if parsed_snapshot else None,
             "ulw": parsed_snapshot["ulw"] if parsed_snapshot else None,
             "inventory": parsed_snapshot["inventory"] if parsed_snapshot else {},
             "shop": overview,
+            "available": shop_available(overview, snapshot_currency) if snapshot_ok else [],
             "shopRaw": parsed_snapshot["raw"] if parsed_snapshot else None,
         }
         plan = build_plan(items, picks, snapshot, inv_keys)
@@ -1807,14 +1858,16 @@ def main(argv: list[str] | None = None) -> int:
             after_ok = False
             after_errors.append(f"商店状态非法：{exc}")
             after_overview = []
+        after_currency = parsed_after["coins"] if parsed_after else after_snapshot.get("currency")
         result["after"] = {
             "ok": after_ok, "errors": after_errors,
             "readAt": after_snapshot.get("readAt"),
-            "currency": parsed_after["coins"] if parsed_after else after_snapshot.get("currency"),
+            "currency": after_currency,
             "pr": parsed_after["pr"] if parsed_after else None,
             "ulw": parsed_after["ulw"] if parsed_after else None,
             "inventory": parsed_after["inventory"] if parsed_after else {},
             "shop": after_overview,
+            "available": shop_available(after_overview, after_currency) if after_ok else [],
             "shopRaw": parsed_after["raw"] if parsed_after else None,
             "packCount": len(parsed_after["pack"]) if parsed_after else None,
             "warehouseCount": len(parsed_after["warehouse"]) if parsed_after else None,
@@ -1883,6 +1936,8 @@ def main(argv: list[str] | None = None) -> int:
         "currencyAfter": plan.get("currencyAfter"),
         "totalCost": plan.get("totalCost"),
         "ebf": plan.get("ebf"),
+        "available": list((result.get("snapshot") or {}).get("available") or []),
+        **({"availableAfter": list((result.get("after") or {}).get("available") or [])} if args.apply else {}),
         "rows": [
             {"seq": r.get("seq"), "index": r["index"], "name": r.get("name"),
              "guardChoice": r.get("guardChoice"), "cost": r.get("costTotal"),

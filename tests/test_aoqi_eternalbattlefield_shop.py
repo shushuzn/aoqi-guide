@@ -199,6 +199,33 @@ def test_shop_overview():
     print("  ok  商店总览按 pr/ulw 显示解锁与剩余限购")
 
 
+def test_shop_available_only_actionable():
+    mod = load_mod()
+    items = mod.load_shop_config()
+    owned_s = [{"po": True} for _ in range(5)]
+    ss_flags = [{"pg": i not in (0, 7, 9)} for i in range(10)]
+    snap = fake_snapshot(currency=860, bi={
+        "bi5": {"pl": 1},
+        "bi1": {"pl": 0, "pv": {"pl": owned_s}},
+        "bi2": {"pl": 0, "pv": {"pl": ss_flags}},
+    })
+    ov = mod.shop_overview(items, snap)
+    by = {r["index"]: r for r in ov}
+    assert by[15]["costCurrency"] == "4:3132" and by[5]["costCurrency"] == "4:3237"
+    av = mod.shop_available(ov, 860)
+    assert [x["index"] for x in av] == [2, 7, 13], av
+    av_by = {x["index"]: x for x in av}
+    assert av_by[7]["maxAffordableQty"] == 4 and av_by[7]["maxAffordableCost"] == 200
+    assert av_by[13]["maxAffordableQty"] == 1 and av_by[13]["maxAffordableCost"] == 200
+    assert [o["ident"] for o in av_by[2]["options"]] == ["petopen:7447", "petgain:6701", "petopen:6898"]
+    # 余额不足只保留买得起的部分；已拥有全部选项/售罄/锁定/禁换/非战勋商品永远不进入清单
+    av100 = mod.shop_available(ov, 100)
+    assert [(x["index"], x["maxAffordableQty"], x["maxAffordableCost"]) for x in av100] == [(7, 2, 100)]
+    assert mod.shop_available(ov, 0) == [] and mod.shop_available(ov, None) == []
+    assert [x["index"] for x in mod.shop_available(ov, 10000)] == [2, 7, 13]
+    print("  ok  可兑换清单只含当前可执行项（排除锁定/售罄/禁换/已拥有/非战勋/余额不足）")
+
+
 def test_js_templates_and_payload():
     mod = load_mod()
     items = mod.load_shop_config()
@@ -265,6 +292,7 @@ def main():
     test_plan_composite_and_starchains()
     test_plan_unlock_forbidden_and_cost()
     test_shop_overview()
+    test_shop_available_only_actionable()
     test_js_templates_and_payload()
     test_gate_and_config_validation()
     print("aoqi-eternalbattlefield-shop tests passed")
