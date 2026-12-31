@@ -4577,7 +4577,8 @@ def summarize(val: dict) -> dict:
             item["claimed"] = len(act.get("claimed") or [])
             item["claimedDetails"] = (act.get("claimedDetails")
                                       or (act.get("initial") or {}).get("claimedDetails") or [])
-            item["remainingFixed"] = (act.get("final") or {}).get("claimableCount", item["claimable"]) if act.get("final") else len(act.get("claimable") or [])
+            item["remainingFixed"] = ((act.get("final") or {}).get("claimableCount", item["claimableFixed"])
+                                      if act.get("final") else item["claimableFixed"])
             if act.get("select"):
                 sel = act["select"]
                 item["select"] = {

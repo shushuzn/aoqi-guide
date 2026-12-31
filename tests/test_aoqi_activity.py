@@ -1132,6 +1132,14 @@ def test_summarize():
                                          "rewardDesc": "通灵师任选"}]},
     }}})
     assert legacy["activities"]["reback-login"]["claimedDetails"][0]["index"] == 0
+    compact = mod.summarize({"ok": True, "applied": True, "activities": {"reback-login": {
+        "ok": True, "claimed": [], "initial": {}, "final": {"claimableCount": 0},
+        "select": {"ok": True, "choice": "[灵初]封魔安魂·黛安娜", "verified": True,
+                   "after": {"targetOwned": True}},
+    }}})
+    rl = compact["activities"]["reback-login"]
+    assert rl["claimableFixed"] == 0 and rl["remainingFixed"] == 0
+    assert rl["select"]["verified"] is True and rl["select"]["after"]["targetOwned"] is True
     assert preview["activities"]["reback-task"]["taskProgress"][0]["name"] == "登录"
     assert preview["activities"]["reback-task"]["taskProgress"][0]["nextRemaining"] == 0
     assert preview["activities"]["reback-login"]["select"]["verified"] is True
