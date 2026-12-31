@@ -79,40 +79,43 @@ def _load_json(path: str, *, strict: bool = False, label: str = "JSON 缓存"):
 
 
 def _parse_ts(raw) -> dt.datetime | None:
-    if not raw:
-        return None
-    try:
-        s = str(raw).strip()
-        if s.endswith("Z"):
-            s = s[:-1] + "+00:00"
-        t = dt.datetime.fromisoformat(s)
-        if t.tzinfo is None:
-            t = t.replace(tzinfo=dt.UTC)
-        return t.astimezone(dt.UTC)
-    except Exception:
-        return None
+    return load_write_utils().parse_utc_timestamp(raw)
 
 
 def _freshness(at_raw, now: dt.datetime, max_age_minutes: float | None, exists: bool,
                missing_reason: str = "缓存不存在") -> dict:
     if not exists:
         return {"fresh": False, "at": at_raw, "ageMinutes": None, "reason": missing_reason}
-    at = _parse_ts(at_raw)
+    wu = load_write_utils()
+    limit = wu.validate_age_limit(max_age_minutes, allow_none=True, allow_zero=True,
+                                  label="max_age_minutes")
+    at = wu.parse_utc_timestamp(at_raw)
     if at is None:
         return {"fresh": False, "at": at_raw, "ageMinutes": None, "reason": "缺少刷新时间"}
-    age = max(0.0, (now - at).total_seconds() / 60.0)
-    if max_age_minutes is not None and age > float(max_age_minutes):
-        return {"fresh": False, "at": at_raw, "ageMinutes": round(age, 2),
-                "reason": f"已过 {age:.1f} 分钟，超过上限 {float(max_age_minutes):g} 分钟"}
+    raw_age = (now - at).total_seconds() / 60.0
+    if raw_age < -5.0:
+        return {"fresh": False, "at": at_raw, "ageMinutes": round(raw_age, 2),
+                "reason": "刷新时间晚于当前时间超过 5 分钟"}
+    age = max(0.0, raw_age)
+    if limit is not None and (limit == 0 or age > limit):
+        reason = "上限为 0 分钟，必须刷新" if limit == 0 else f"已过 {age:.1f} 分钟，超过上限 {limit:g} 分钟"
+        return {"fresh": False, "at": at_raw, "ageMinutes": round(age, 2), "reason": reason}
     return {"fresh": True, "at": at_raw, "ageMinutes": round(age, 2), "reason": ""}
 
 
 
+_WRITE_UTILS = None
+
+
 def load_write_utils():
+    global _WRITE_UTILS
+    if _WRITE_UTILS is not None:
+        return _WRITE_UTILS
     path = os.path.join(HERE, "aoqi-write-utils.py")
     spec = importlib.util.spec_from_file_location("aoqi_write_utils_refresh", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    _WRITE_UTILS = mod
     return mod
 
 
@@ -163,7 +166,14 @@ def sync_sim_profile_panels(cache_dir: str) -> dict:
 def check_freshness(cache_dir: str, scopes: list[str], *, max_age_minutes: float | None = 30,
                     now: dt.datetime | None = None, panel_sids: list[str] | None = None) -> dict:
     """检查各缓存域是否可用/新鲜。只读本地文件，不登录账号。"""
+    wu = load_write_utils()
+    max_age_minutes = wu.validate_age_limit(max_age_minutes, allow_none=True, allow_zero=True,
+                                             label="max_age_minutes")
     now = now or dt.datetime.now(dt.UTC)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.UTC)
+    else:
+        now = now.astimezone(dt.UTC)
     cache_dir = os.path.abspath(cache_dir)
     owned_path = os.path.join(cache_dir, SCOPE_FILES["owned"])
     owned_raw = _load_json(owned_path)
@@ -318,7 +328,12 @@ def main(argv: list[str] | None = None) -> int:
     if panel_sids or args.refresh_panels:
         if "panels" not in needs:
             needs = [s for s in ALL_SCOPES if s in set(needs) | {"panels"}]
-    checks = check_freshness(args.cache_dir, needs, max_age_minutes=args.max_age_minutes, panel_sids=panel_sids)
+    try:
+        checks = check_freshness(args.cache_dir, needs, max_age_minutes=args.max_age_minutes,
+                                 panel_sids=panel_sids)
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     to_refresh = plan_refresh(checks, needs, force=bool(args.force))
     cmds = build_commands(args.cache_dir, to_refresh, cdp=args.cdp, chromium=args.chromium,
                           panel_sids=panel_sids, refresh_panels=args.refresh_panels,

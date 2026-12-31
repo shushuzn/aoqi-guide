@@ -3,6 +3,7 @@
 """aoqi-write-utils.py 公共工具测试：原子写入、写响应分类、刷新状态/退出码与对象列表校验。"""
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import json
 import os
@@ -518,6 +519,36 @@ def test_pet_data_hydration_js_helper():
     print("  ok  精灵配置补载与 petBuild 缓存重置 JS 助手")
 
 
+def test_timestamp_and_age_limit_helpers():
+    mod = load_mod()
+    z = mod.parse_utc_timestamp("2026-12-27T08:00:00Z")
+    assert z == dt.datetime(2026, 12, 27, 8, 0, tzinfo=dt.timezone.utc)
+    naive = mod.parse_utc_timestamp("2026-12-27T08:00:00")
+    assert naive == z
+    off = mod.parse_utc_timestamp("2026-12-27T16:00:00+08:00")
+    assert off == z
+    for bad in ("", "  ", None, 123, "not-a-time", "2026-13-40T99:00:00Z"):
+        assert mod.parse_utc_timestamp(bad) is None, bad
+    assert mod.validate_age_limit(None) is None
+    assert mod.validate_age_limit(0) == 0.0
+    assert mod.validate_age_limit(30) == 30.0
+    assert mod.validate_age_limit(1.5, allow_zero=False) == 1.5
+    for bad in (float("nan"), float("inf"), float("-inf"), -1, True, "30", [], 0):
+        try:
+            mod.validate_age_limit(bad, allow_zero=bad != 0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"应拒绝 age limit={bad!r}")
+    try:
+        mod.validate_age_limit(None, allow_none=False)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("allow_none=False 应拒绝 None")
+    print("  ok  UTC 时间戳解析与新鲜度上限校验助手")
+
+
 def main():
     test_atomic_write_text_and_json()
     test_classify_write_resp_python_and_js_parity()
@@ -532,6 +563,7 @@ def main():
     test_pet_data_hydration_js_helper()
     test_strict_json_list_and_merge_helpers()
     test_strict_snapshot_and_flag_helpers()
+    test_timestamp_and_age_limit_helpers()
     print("全部通过 ✓")
 
 

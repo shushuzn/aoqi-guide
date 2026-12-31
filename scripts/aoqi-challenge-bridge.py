@@ -260,6 +260,13 @@ def derive_confirm_status(solve_doc: dict | None, confirm_doc: dict | None) -> t
 
 def panel_freshness(panel_file: str | None, max_age_minutes: float = 30,
                     now: dt.datetime | None = None) -> dict:
+    try:
+        limit = WRITE_UTILS.validate_age_limit(max_age_minutes, allow_none=True, allow_zero=True,
+                                               label="max_age_minutes")
+    except ValueError as exc:
+        return {"path": os.path.abspath(panel_file) if panel_file else None,
+                "provided": bool(panel_file), "status": "invalid", "stale": True,
+                "ageMinutes": None, "reason": str(exc)}
     if not panel_file:
         return {"path": None, "provided": False, "status": "not_provided",
                 "stale": False, "ageMinutes": None, "reason": ""}
@@ -270,6 +277,8 @@ def panel_freshness(panel_file: str | None, max_age_minutes: float = 30,
     current = now or dt.datetime.now(dt.timezone.utc)
     if current.tzinfo is None:
         current = current.replace(tzinfo=dt.timezone.utc)
+    else:
+        current = current.astimezone(dt.timezone.utc)
     try:
         with open(path, "r", encoding="utf-8") as fh:
             panel = json.load(fh)
@@ -285,11 +294,16 @@ def panel_freshness(panel_file: str | None, max_age_minutes: float = 30,
         return {"path": path, "provided": True, "status": "invalid", "stale": True,
                 "ageMinutes": round(current_age, 2), "reason": "面板文件必须是 JSON 对象"}
     mtime = dt.datetime.fromtimestamp(os.path.getmtime(path), tz=dt.timezone.utc)
-    age = max(0.0, (current - mtime).total_seconds() / 60.0)
-    stale = age > float(max_age_minutes)
+    raw_age = (current - mtime).total_seconds() / 60.0
+    if raw_age < -5.0:
+        return {"path": path, "provided": True, "status": "stale", "stale": True,
+                "ageMinutes": round(raw_age, 2),
+                "reason": "面板文件修改时间晚于当前时间超过 5 分钟"}
+    age = max(0.0, raw_age)
+    stale = limit is not None and age > limit
     return {"path": path, "provided": True, "status": "stale" if stale else "ok",
             "stale": stale, "ageMinutes": round(age, 2),
-            "reason": f"面板文件已过 {age:.1f} 分钟，超过上限 {max_age_minutes:g} 分钟" if stale else ""}
+            "reason": f"面板文件已过 {age:.1f} 分钟，超过上限 {limit:g} 分钟" if stale else ""}
 
 
 def extract_battle_units(report: dict | None) -> dict[str, dict]:

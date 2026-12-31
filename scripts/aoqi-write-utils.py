@@ -3,7 +3,9 @@
 """账号脚本公共工具：原子写文件/JSON、写回包分类、写后刷新状态、退出码与 CLI 参数解析助手。"""
 from __future__ import annotations
 
+import datetime as dt
 import json
+import math
 import os
 import re
 import stat
@@ -623,6 +625,37 @@ def finalize_write_result(result: dict[str, Any], *, action: str = "请只读复
             if msg not in warnings:
                 warnings.append(msg)
     return result
+
+
+def parse_utc_timestamp(value: Any) -> dt.datetime | None:
+    """解析 ISO8601 时间戳为 UTC；空值、非字符串或非法格式返回 None，不带时区按 UTC。"""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def validate_age_limit(value: Any, *, allow_none: bool = True, allow_zero: bool = True,
+                       label: str = "max_age_minutes") -> float | None:
+    """校验新鲜度上限：只接受有限非负数（默认允许 None 与 0），拒绝 NaN/Inf/布尔/字符串。"""
+    if value is None:
+        if allow_none:
+            return None
+        raise ValueError(f"{label} 不能为空")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+        raise ValueError(f"{label} 必须为有限数值：{value!r}")
+    number = float(value)
+    if number < 0 or (number == 0 and not allow_zero):
+        raise ValueError(f"{label} 必须为{'非负' if allow_zero else '正'}数：{value!r}")
+    return number
 
 
 def assert_outside_repo(path: str, *, label: str = "输出文件", repo_root: str | None = None) -> str:

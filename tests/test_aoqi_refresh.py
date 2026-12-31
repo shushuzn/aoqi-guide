@@ -2,9 +2,12 @@
 """scripts/aoqi-refresh.py 按需刷新规划器回归测试。"""
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import importlib.util
+import io
 import json
+import math
 import os
 import tempfile
 
@@ -192,12 +195,57 @@ def test_profile_sync_refuses_corrupt_or_non_object_meta():
     print("  ok  养成档案同步拒绝覆盖损坏的 panels/meta 缓存")
 
 
+def test_freshness_rejects_bad_limit_future_and_zero():
+    mod = load_mod()
+    now = dt.datetime(2026, 12, 27, 8, 0, tzinfo=dt.UTC)
+    with tempfile.TemporaryDirectory() as td:
+        owned_path = os.path.join(td, "aoqi-owned.json")
+        base = {
+            "pets": [{"id": 1, "raceId": 2, "name": "测试", "bag": "pack"}],
+            "refresh": {"ownedAt": "2026-12-27T07:50:00Z"},
+        }
+        write(owned_path, base)
+        for bad in (math.nan, math.inf, -1, True):
+            try:
+                mod.check_freshness(td, ["owned"], max_age_minutes=bad, now=now)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"应拒绝 max_age_minutes={bad!r}")
+        # 上限为 0 表示必须刷新，即使时间戳正好等于当前时间也不得复用
+        write(owned_path, {"pets": base["pets"], "refresh": {"ownedAt": "2026-12-27T08:00:00Z"}})
+        zero = mod.check_freshness(td, ["owned"], max_age_minutes=0, now=now)
+        assert zero["owned"]["fresh"] is False and "必须刷新" in zero["owned"]["reason"], zero
+        # 超过 5 分钟的未来时间戳不能当作 0 分钟新鲜缓存
+        write(owned_path, {"pets": base["pets"], "refresh": {"ownedAt": "2026-12-27T08:10:00Z"}})
+        future = mod.check_freshness(td, ["owned"], max_age_minutes=30, now=now)
+        assert future["owned"]["fresh"] is False and "晚于当前时间" in future["owned"]["reason"], future
+        # 5 分钟内时钟偏差仍按 0 分钟处理
+        write(owned_path, {"pets": base["pets"], "refresh": {"ownedAt": "2026-12-27T08:04:00Z"}})
+        skew = mod.check_freshness(td, ["owned"], max_age_minutes=30, now=now)
+        assert skew["owned"]["fresh"] is True and skew["owned"]["ageMinutes"] == 0.0, skew
+        # CLI 非法上限返回 2 且不执行刷新
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = mod.main(["--need", "owned", "--cache-dir", td, "--max-age-minutes", "nan", "--check"])
+        assert rc == 2 and "必须为有限数值" in err.getvalue(), (rc, err.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc2 = mod.main(["--need", "owned", "--cache-dir", td, "--max-age-minutes", "-5", "--check"])
+        assert rc2 == 2
+        # 朴素时间 now 也按 UTC 处理，不抛 TypeError
+        naive = mod.check_freshness(td, ["owned"], max_age_minutes=30,
+                                    now=dt.datetime(2026, 12, 27, 8, 0))
+        assert naive["owned"]["fresh"] is True
+    print("  ok  缓存新鲜度拒绝非法上限/未来时间戳，0 分钟强制刷新")
+
+
 def main():
     test_check_and_plan_only_refresh_stale_needed_scopes()
     test_build_commands_minimal_and_targeted()
     test_other_scopes_freshness_and_scope_parsing()
     test_profile_panels_sync_and_mismatch_detection()
     test_profile_sync_refuses_corrupt_or_non_object_meta()
+    test_freshness_rejects_bad_limit_future_and_zero()
     print("aoqi-refresh 测试通过 ✓")
 
 

@@ -1011,28 +1011,38 @@ def cross_era_same_base(records: list[dict], latest_era: str | None) -> list[dic
 
 def state_freshness(state: dict, max_age_minutes: float = 30,
                     now: datetime | None = None) -> dict:
-    """检查培养状态快照 collectedAt 是否在允许的有效期内。"""
-    limit = float(max_age_minutes) if max_age_minutes is not None else None
-    if not isinstance(state, dict):
-        return {"collectedAt": None, "maxAgeMinutes": limit, "ageMinutes": None,
-                "stale": True, "reason": "培养状态必须是 JSON 对象"}
-    raw = state.get("collectedAt")
-    out = {"collectedAt": raw, "maxAgeMinutes": limit, "ageMinutes": None,
+    """检查培养状态快照 collectedAt 是否在允许的有效期内；非法上限与未来时间戳均判过期。"""
+    raw = state.get("collectedAt") if isinstance(state, dict) else None
+    out = {"collectedAt": raw, "maxAgeMinutes": None, "ageMinutes": None,
            "stale": True, "reason": ""}
+    try:
+        limit = WRITE_UTILS.validate_age_limit(max_age_minutes, allow_none=True, allow_zero=True,
+                                               label="max_age_minutes")
+    except ValueError as exc:
+        out["reason"] = str(exc)
+        return out
+    out["maxAgeMinutes"] = limit
+    if not isinstance(state, dict):
+        out["reason"] = "培养状态必须是 JSON 对象"
+        return out
     if not raw:
         out["reason"] = "缺少 collectedAt"
         return out
-    try:
-        ts = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except ValueError:
+    ts = WRITE_UTILS.parse_utc_timestamp(raw)
+    if ts is None:
         out["reason"] = f"collectedAt 格式无法解析：{raw}"
         return out
-    if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=timezone.utc)
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
         current = current.replace(tzinfo=timezone.utc)
-    age = max(0.0, (current - ts).total_seconds() / 60.0)
+    else:
+        current = current.astimezone(timezone.utc)
+    raw_age = (current - ts).total_seconds() / 60.0
+    if raw_age < -5.0:
+        out["ageMinutes"] = round(raw_age, 2)
+        out["reason"] = "collectedAt 晚于当前时间超过 5 分钟"
+        return out
+    age = max(0.0, raw_age)
     out["ageMinutes"] = round(age, 2)
     if limit is not None and age > limit:
         out["stale"] = True

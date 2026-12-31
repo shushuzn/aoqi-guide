@@ -6,6 +6,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import math
 import os
 import tempfile
 from datetime import datetime, timezone
@@ -637,6 +638,13 @@ def test_state_freshness_gate_and_cli_override():
     stale = mod.state_freshness({"collectedAt": "2026-01-01T00:00:00Z"}, 30,
                                 now=datetime(2026, 1, 1, 0, 31, tzinfo=timezone.utc))
     assert stale["stale"] is True and "超过上限" in stale["reason"]
+    future = mod.state_freshness({"collectedAt": "2026-01-01T00:30:00Z"}, 30,
+                                 now=datetime(2026, 1, 1, 0, 20, tzinfo=timezone.utc))
+    assert future["stale"] is True and "晚于当前时间" in future["reason"]
+    for bad_limit in (math.nan, math.inf, -1, True, "30"):
+        bad = mod.state_freshness({"collectedAt": "2026-01-01T00:00:00Z"}, bad_limit,
+                                  now=datetime(2026, 1, 1, 0, 20, tzinfo=timezone.utc))
+        assert bad["stale"] is True and "max_age_minutes" in bad["reason"], bad
     missing = mod.state_freshness({"pets": []}, 30)
     assert missing["stale"] is True and "缺少 collectedAt" in missing["reason"]
     for bad_state in ([], "bad", 1):
@@ -672,8 +680,20 @@ def test_state_freshness_gate_and_cli_override():
             json.dump({"collectedAt": "2999-01-01T00:00:00Z", "pets": "bad"}, fh)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code5 = mod.main(["--state", state_path, "--out", out_path])
+            code5 = mod.main(["--state", state_path, "--out", out_path, "--allow-stale"])
         assert code5 == 2 and "培养状态内容非法" in err.getvalue() and not os.path.exists(out_path)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code6 = mod.main(["--state", state_path, "--out", out_path,
+                              "--max-state-age-minutes", "nan"])
+        assert code6 == 2 and "max_age_minutes" in err.getvalue() and not os.path.exists(out_path)
+        # 未来时间戳默认按过期拒绝，即使内容有效也不计算
+        with open(state_path, "w", encoding="utf-8") as fh:
+            json.dump({"collectedAt": "2999-01-01T00:00:00Z", "pets": []}, fh)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code7 = mod.main(["--state", state_path, "--out", out_path])
+        assert code7 == 2 and "晚于当前时间" in err.getvalue() and not os.path.exists(out_path)
     print("  ok  过期缓存默认拒绝计算并提示重扫，--allow-stale 可显式放行")
 
 

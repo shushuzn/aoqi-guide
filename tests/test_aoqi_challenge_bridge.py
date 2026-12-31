@@ -9,6 +9,7 @@ import io
 import json
 import os
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -323,8 +324,25 @@ def test_lineup_panel_and_goal_strict():
         assert non_obj["status"] == "invalid" and "JSON 对象" in non_obj["reason"]
         with open(panel_path, "w", encoding="utf-8") as fh:
             json.dump({"teams": []}, fh)
-        ok = mod.panel_freshness(panel_path, 30, now=dt.datetime.now(dt.timezone.utc))
+        now_ts = time.time()
+        now_dt = dt.datetime.fromtimestamp(now_ts, tz=dt.timezone.utc)
+        ok = mod.panel_freshness(panel_path, 30, now=now_dt)
         assert ok["status"] == "ok" and ok["stale"] is False
+        # 非法上限（NaN/负数）与超过 5 分钟的未来 mtime 都必须判不可用
+        for bad_limit in (float("nan"), float("inf"), -1, "30"):
+            bad = mod.panel_freshness(panel_path, bad_limit, now=now_dt)
+            assert bad["stale"] is True and bad["status"] == "invalid"
+            assert "max_age_minutes" in bad["reason"]
+        os.utime(panel_path, (now_ts + 600, now_ts + 600))
+        future = mod.panel_freshness(panel_path, 30, now=now_dt)
+        assert future["stale"] is True and future["status"] == "stale"
+        assert "晚于当前时间" in future["reason"]
+        os.utime(panel_path, (now_ts, now_ts))
+        assert mod.panel_freshness(panel_path, 0, now=now_dt)["stale"] is False
+        try:
+            mod.panel_freshness(panel_path, 30, now=now_dt)
+        except Exception as exc:
+            raise AssertionError(f"合法面板新鲜度不应抛异常：{exc}")
     print("  ok  桥接：求解阵型条目、显式 lineup_sids 与面板文件内容严格校验")
 
 
