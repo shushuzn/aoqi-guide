@@ -228,6 +228,20 @@ def test_select_constants_and_config():
     assert calls and calls[0][-2:] == ["--surface", "选TA：[灵初]业火虚无·伏妖"]
     js = mod.build_activity_js(["reback-login"], True, 1050, 8000, cfg)
     assert '"select":' in js and "7115" in js and "1039_0_1" in js
+    # 回归签到第 1 天「通灵师任选」Choice 配置
+    mod.subprocess.run = fake_run
+    try:
+        dcfg = mod.build_select_config(
+            "/tmp/aoqi-test-select-task.json", 0, "[灵初]封魔安魂·黛安娜", 7190, ["reback-login"], True)
+    finally:
+        mod.subprocess.run = old_run
+    assert dcfg["mode"] == "choice" and dcfg["index"] == 0 and dcfg["option"] == 9
+    assert dcfg["kind"] == "PetOpen" and dcfg["race"] == 7190
+    assert dcfg["evoType"] == 3 and dcfg["evi"] == 800 and dcfg["prereq"] == [6001]
+    assert calls[-1][-2:] == ["--surface", "选TA：[灵初]封魔安魂·黛安娜"]
+    djs = mod.build_activity_js(["reback-login"], True, 1050, 8000, dcfg)
+    assert "runRebackChoice" in djs and '"kind":"PetOpen"' in djs and '"option":9' in djs
+    assert '"evoType":3' in djs and '"evi":800' in djs and '"prereq":[6001]' in djs
     # 年费团队送豪礼 Strengthen 自选配置
     mod.subprocess.run = fake_run
     try:
@@ -847,6 +861,84 @@ global.window = { AQLib: {
     assert act["final"]["claimedDetails"] == expected
     assert act["claimedDetails"] == expected
     print("  ok  回归签到 apply 后 final 带 claimedDetails")
+
+
+def test_reback_login_day1_choice_js_mock_flow():
+    mod = load_mod()
+    calls = []
+    old_run = mod.subprocess.run
+    class R:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return R()
+    open("/tmp/aoqi-test-select-task.json", "w").write("{}")
+    mod.subprocess.run = fake_run
+    try:
+        cfg = mod.build_select_config(
+            "/tmp/aoqi-test-select-task.json", 0, "[灵初]封魔安魂·黛安娜", 7190, ["reback-login"], True)
+    finally:
+        mod.subprocess.run = old_run
+    js_text = mod.build_activity_js(["reback-login"], True, 0, 8000, cfg)
+    node_script = r"""
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const listeners = {};
+const claimed = [];
+const warehouse = [];
+const sock = {
+  addEventListener: (cmd, fn) => { (listeners[cmd] = listeners[cmd] || new Set()).add(fn); },
+  removeEventListener: (cmd, fn) => { if (listeners[cmd]) listeners[cmd].delete(fn); },
+  sendXtMessage: (ext, cmd, payload) => {
+    let resp = { r: 1 };
+    if (cmd === '1039_0_0') resp = { r: 1, ld: 1, go: claimed.slice() };
+    else if (cmd === '1039_0_1') { claimed.push(Number(payload.id)); resp = { r: 1 }; }
+    else if (cmd === '1022_1') {
+      warehouse.push({ id: 900, raceId: Number(payload.ri), level: 1, name: '[灵初]封魔安魂·黛安娜' });
+      resp = { r: 1 };
+    }
+    const fns = listeners[cmd] ? Array.from(listeners[cmd]) : [];
+    setImmediate(() => fns.forEach((fn) => fn({ params: JSON.parse(JSON.stringify(resp)) })));
+  },
+};
+const pd = { getMyPets: () => [{ id: 1, raceId: 6471, level: 120, name: '[灵初]圣佑御魂·暗黑' }] };
+const ws = { viewAllPetInWarehouse: (cb) => cb(warehouse) };
+const svcs = { PetDataService: pd, PetWarehouseService: ws };
+global.window = { AQLib: {
+  ActUtil: { getNewChangeSetId: () => 1 },
+  ExtMap: { getExtNameFromCmd: (c) => c },
+  SocketClient: { instance: sock },
+  ServiceContainer: { getService: (n) => svcs[n] || null },
+} };
+(async () => {
+  const out = await eval(code);
+  console.log(JSON.stringify({ out }));
+})();
+"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        js_path = os.path.join(td, "run.js")
+        node_path = os.path.join(td, "mock.js")
+        with open(js_path, "w", encoding="utf-8") as f:
+            f.write(js_text)
+        with open(node_path, "w", encoding="utf-8") as f:
+            f.write(node_script)
+        proc = subprocess.run(["node", node_path, js_path], capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise AssertionError(f"node mock failed: {proc.stderr}\n{proc.stdout}")
+        payload = json.loads(proc.stdout.strip())
+    act = payload["out"]["activities"]["reback-login"]
+    assert act["ok"] is True, act
+    sel = act["select"]
+    assert sel["ok"] is True and sel["verified"] is True
+    assert sel["payload"]["id"] == 0 and sel["payload"]["ch"] == 9
+    assert sel["evolutionPayload"]["pi"] == -1 and sel["evolutionPayload"]["ri"] == 7190
+    assert sel["evolutionPayload"]["evi"] == 800 and sel["evolutionPayload"]["ch"] == 0
+    assert sel["after"]["targetOwned"] is True
+    assert payload["out"]["writeAttempted"] == 2
+    print("  ok  回归签到第1天通灵师任选 Choice 领取并串接 1022_1 回读")
 
 
 def test_reback_memory_js_mock_flow():

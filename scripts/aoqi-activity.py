@@ -297,6 +297,23 @@ REBACK_LOGIN_RULES = [
     {"index": 13, "day": 14, "desc": "红星+神源兽", "choice": False, "rewardDesc": "红星×1、神源兽×4"},
 ]
 
+# 回归签到第 1 天「通灵师任选」（Choice，index=0）官方 simpleParams 选项。
+REBACK_LOGIN_CHOICE_RULES = {
+    0: {"day": 1, "desc": "通灵师任选", "options": [
+        {"ch": 0, "kind": "PetOpen", "raceId": 7301, "name": "[灵初]万灵圣冕·究"},
+        {"ch": 1, "kind": "PetOpen", "raceId": 7115, "name": "[灵初]业火虚无·伏妖"},
+        {"ch": 2, "kind": "PetOpen", "raceId": 6964, "name": "[灵初]神寓天命·女帝"},
+        {"ch": 3, "kind": "PetOpen", "raceId": 6890, "name": "[灵初]陨灭无生·法纳斯"},
+        {"ch": 4, "kind": "PetOpen", "raceId": 6809, "name": "[灵初]无上鏖锋·无敌"},
+        {"ch": 5, "kind": "PetOpen", "raceId": 6623, "name": "[灵初]创迹清玄·昆仑"},
+        {"ch": 6, "kind": "PetGain", "raceId": 6701, "name": "[灵初]蛇心缠缚·瑟柏娜"},
+        {"ch": 7, "kind": "PetOpen", "raceId": 6515, "name": "[灵初]影帆破浪·尼莫妮"},
+        {"ch": 8, "kind": "PetOpen", "raceId": 7028, "name": "[灵初]远航·无限未来"},
+        {"ch": 9, "kind": "PetOpen", "raceId": 7190, "name": "[灵初]封魔安魂·黛安娜"},
+        {"ch": 10, "kind": "Material", "label": "微灵星元×60000", "material": "138:90:60000"},
+    ]},
+}
+
 # 回归签到「指定精灵神运极品」自选强化组合（CommonEnhancePrize）：
 # 11-91-31-62-41 = 满级、源兽神觉满星、满金星+万变金星、完美天赋、满级元魂。
 # 当前账号档位 lv=4 下可用的奖励 index 与对应 day；只有这两项是 StrengthenCombo 流程。
@@ -1824,6 +1841,60 @@ __WRITE_RESP_CLASSIFIER__
     }
     return res;
   }
+  async function runRebackChoice(st0) {
+    const sel = cfg.select;
+    const res = { index: sel.index, day: sel.day, choice: sel.choice, option: sel.option, kind: sel.kind,
+                  raceId: sel.race, ok: false, verified: false, error: null };
+    try {
+      if (st0.go.indexOf(sel.index) >= 0) throw new Error('回归签到自选奖励已领取 index=' + sel.index);
+      if (st0.ld < sel.day) throw new Error('回归签到天数不足 ld=' + st0.ld + ' < ' + sel.day);
+      if (sel.kind !== 'PetOpen' && sel.kind !== 'PetGain') {
+        throw new Error('通灵师任选当前仅支持 PetOpen/PetGain 精灵选项: kind=' + sel.kind);
+      }
+      const owned0 = await qjfkOwnedRaceIds();
+      if (owned0.ids.has(Number(sel.race))) {
+        throw new Error('账号已拥有目标精灵 raceId=' + sel.race + '，禁止重复领取');
+      }
+      let useDirectNew = sel.kind === 'PetGain';
+      if (sel.kind === 'PetOpen') {
+        if (!(Number(sel.evi) > 0)) throw new Error('缺少官方 cmdEvoId，无法执行 PetOpen 开启进化');
+        const evoType = Number(sel.evoType || 0);
+        if (evoType === 1) useDirectNew = true;
+        else if (evoType === 3) {
+          const prereqOwned = (sel.prereq || []).filter((rid) => owned0.ids.has(Number(rid)));
+          useDirectNew = prereqOwned.length === 0;
+        }
+        if (!useDirectNew) throw new Error('PetOpen 需放入已拥有前置进化，当前包装仅支持直接新获得: raceId=' + sel.race);
+      }
+      res.directNew = !!useDirectNew;
+      const payload = { id: sel.index, ch: sel.option, ci: freshCi() };
+      res.payload = payload;
+      const resp = await xt('1039_0_1', payload);
+      res.response = resp;
+      if (!respOk(resp)) throw new Error('领取接口失败: ' + respErr(resp));
+      res.claimOk = true;
+      if (throttleMs > 0) await sleep(throttleMs);
+      const st1 = await rLoginRead();
+      res.afterClaimedIndices = st1.go;
+      if (st1.go.indexOf(sel.index) < 0) throw new Error('重读状态未出现已领取 index=' + sel.index);
+      if (sel.kind === 'PetOpen') {
+        const evoPayload = { ci: freshCi(), pi: -1, ri: Number(sel.race), evi: Number(sel.evi), ch: 0 };
+        res.evolutionPayload = evoPayload;
+        const evoResp = await xt('1022_1', evoPayload);
+        res.evolutionResponse = evoResp;
+        if (!respOk(evoResp)) throw new Error('1022_1 开启进化失败: ' + respErr(evoResp));
+        if (throttleMs > 0) await sleep(throttleMs);
+      }
+      const owned1 = await qjfkOwnedRaceIds();
+      res.after = { targetOwned: owned1.ids.has(Number(sel.race)), packCount: owned1.packCount, vipCount: owned1.vipCount };
+      if (!res.after.targetOwned) throw new Error('回读背包与仓库未找到目标精灵 raceId=' + sel.race);
+      res.verified = true;
+      res.ok = true;
+    } catch (e) {
+      res.error = (e && e.message) || String(e);
+    }
+    return res;
+  }
   async function rLoginRead() {
     const raw = await xt('1039_0_0', null);
     if (!respOk(raw)) throw new Error('回归签到 getInfo 失败: ' + respErr(raw));
@@ -1885,7 +1956,9 @@ __WRITE_RESP_CLASSIFIER__
         act.claimed = Array.from(done).filter((i) => st1.go.indexOf(i) >= 0);
         act.claimedDetails = st1.claimedDetails;
         if (cfg.select && !act.failed) {
-          const selRes = await runRebackSelect(st1);
+          const selRes = cfg.select.mode === 'choice'
+            ? await runRebackChoice(st1)
+            : await runRebackSelect(st1);
           act.select = selRes;
           if (!selRes.ok) act.failed = { id: selRes.index, error: 'select: ' + selRes.error, select: selRes };
         }
@@ -5169,9 +5242,64 @@ def build_select_config(task_path: str | None, index: int | None, choice: str | 
         raise SystemExit("自选奖励需要同时提供 --select-task、--select-index、--select-choice")
     if "reback-login" not in activities:
         raise SystemExit("--select-* 只能配合 --activities 包含 reback-login 使用")
-    rule = REBACK_ENHANCE_RULES.get(int(index))
-    if not rule:
-        raise SystemExit(f"不支持的回归签到自选奖励 index={index}（当前支持：{', '.join(map(str, REBACK_ENHANCE_RULES))}）")
+    idx = int(index)
+    rule = REBACK_ENHANCE_RULES.get(idx)
+    choice_rule = REBACK_LOGIN_CHOICE_RULES.get(idx)
+    if not rule and not choice_rule:
+        supported = sorted(set(REBACK_ENHANCE_RULES) | set(REBACK_LOGIN_CHOICE_RULES))
+        raise SystemExit(f"不支持的回归签到自选奖励 index={index}（当前支持：{', '.join(map(str, supported))}）")
+    if choice_rule:
+        if race is not None:
+            race = int(race)
+        text = str(choice).strip()
+        opts = choice_rule["options"]
+        if race is not None:
+            hits = [o for o in opts if o.get("raceId") == race]
+            if not hits:
+                raise SystemExit(f"raceId={race} 不在「{choice_rule['desc']}」候选范围内")
+            opt = hits[0]
+            if opt.get("name") and opt["name"] not in text:
+                raise SystemExit(f"--select-race={race} 与 --select-choice={choice} 不一致（选项为「{opt['name']}」）")
+        else:
+            hits = [o for o in opts if o.get("name") and (o["name"] in text or text in o["name"])]
+            if len(hits) != 1:
+                raise SystemExit(f"--select-choice={choice} 无法在「{choice_rule['desc']}」中唯一匹配候选")
+            opt = hits[0]
+        if opt.get("kind") not in ("PetOpen", "PetGain"):
+            raise SystemExit(f"暂不支持领取 {choice_rule['desc']} 选项：{opt.get('label') or opt.get('name')}")
+        race_id = int(opt.get("raceId") or 0)
+        evo_entry = None
+        evo_type = 0
+        evi = 0
+        prereq: list[int] = []
+        if opt["kind"] == "PetOpen":
+            evo_entry = PET_ACQUIRE.evo_entry(race_id)
+            if not isinstance(evo_entry, dict):
+                raise SystemExit(f"缺少 raceId={race_id} 的官方 evo 配置，无法执行 PetOpen")
+            try:
+                evo_type = int(evo_entry.get("evoType") or 0)
+                evi = int(evo_entry.get("cmdEvoId") or 0)
+            except (TypeError, ValueError) as exc:
+                raise SystemExit(f"raceId={race_id} 的官方 evo 配置非法") from exc
+            if evo_type not in (1, 2, 3) or evi <= 0:
+                raise SystemExit(f"raceId={race_id} 的官方 evo 配置不支持 PetOpen：evoType={evo_type} evi={evi}")
+            prereq = [int(x) for x in (evo_entry.get("requiredRaces") or []) if int(x) > 0]
+        if not os.path.isfile(task_path):
+            raise SystemExit(f"任务契约不存在：{task_path}")
+        guard_select_step(task_path, choice)
+        return {
+            "task": os.path.abspath(task_path),
+            "mode": "choice",
+            "index": idx,
+            "day": choice_rule["day"],
+            "option": int(opt["ch"]),
+            "kind": opt["kind"],
+            "choice": choice,
+            "race": race_id,
+            "evoType": evo_type,
+            "evi": evi,
+            "prereq": prereq,
+        }
     if race is not None:
         race = int(race)
         if race not in REBACK_ENHANCE_CANDIDATES:
@@ -5181,7 +5309,7 @@ def build_select_config(task_path: str | None, index: int | None, choice: str | 
     guard_select_step(task_path, choice)
     return {
         "task": os.path.abspath(task_path),
-        "index": int(index),
+        "index": idx,
         "day": rule["day"],
         "combo": rule["combo"],
         "choice": choice,
@@ -5425,7 +5553,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--apply", action="store_true", help="领取固定奖励；不传时只读预览")
     ap.add_argument("--strict-refresh", action="store_true", help="写后拥有缓存刷新失败时返回独立非零退出码 3")
     ap.add_argument("--select-task", help="kind:select 已批准任务契约（配合 --apply 领取回归签到指定精灵神运极品）")
-    ap.add_argument("--select-index", type=int, help="回归签到自选奖励 index（当前支持 2=第3天、9=第10天）")
+    ap.add_argument("--select-index", type=int, help="回归签到自选奖励 index（当前支持 0=第1天通灵师任选、2=第3天、9=第10天）")
     ap.add_argument("--select-choice", help="已确认方案中的具体选项名，如「[灵初]业火虚无·伏妖」")
     ap.add_argument("--select-race", type=int, help="可选：强制校验目标精灵 raceId")
     ap.add_argument("--qjfk-task", help="年费团队送豪礼 kind:select 已批准任务契约")

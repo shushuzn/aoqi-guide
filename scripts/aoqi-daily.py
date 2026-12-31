@@ -509,6 +509,19 @@ __PET_DATA_HELPERS__
         throw new Error((lastPetErr && lastPetErr.message) || '等待 PetDataService 精灵数据超时');
       }}
       await ensurePetDataHydrated(petSvc);
+      if (comboSvc && comboItem && typeof comboSvc.checkPetIsReachCombo === 'function') {{
+        const comboProbe = myPets.find((p) => Number(p.level || p._nLevel || 0) >= 100
+          && raceSet.has(Number(p.raceId || p._nRaceId || 0))) || myPets[0];
+        const comboDeadline = Date.now() + Math.max(waitMs * 2, 15000);
+        while (comboProbe && Date.now() <= comboDeadline) {{
+          try {{
+            comboSvc.checkPetIsReachCombo(comboProbe, comboItem);
+            break;
+          }} catch (eProbe) {{
+            await sleep(250);
+          }}
+        }}
+      }}
       for (const p of myPets) {{
         try {{
           const pid = Number(p.id || p._nPetId || 0);
