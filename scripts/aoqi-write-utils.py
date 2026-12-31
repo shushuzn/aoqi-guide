@@ -440,7 +440,7 @@ def write_scan_snapshot(out_path: str, val: Any, *, ok: bool) -> dict[str, Any]:
     }
 
 
-def _is_nonfatal_dollar(value: Any) -> bool:
+def is_nonfatal_dollar(value: Any) -> bool:
     """服务端 $ 扩展错误号：仅 3- 开头（客户端 handleExtErrCode 不处理 3 类）视为非致命提示。"""
     if not isinstance(value, str):
         return False
@@ -470,7 +470,7 @@ def classify_write_resp(resp: Any, require_r: bool = False, allow_r_zero: bool =
     if resp.get("__error"):
         return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "error", "error": str(resp["__error"])}
     if "$" in resp:
-        if not (_is_nonfatal_dollar(resp.get("$")) and _is_one(resp.get("r"))):
+        if not (is_nonfatal_dollar(resp.get("$")) and _is_one(resp.get("r"))):
             return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "dollar",
                     "error": "server $=" + str(resp["$"])}
     raw_r = resp.get("r")

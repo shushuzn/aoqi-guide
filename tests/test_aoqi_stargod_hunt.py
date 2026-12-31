@@ -93,10 +93,12 @@ def test_js_templates():
     read_js = mod.build_read_js(7000)
     assert "2_4_A" in read_js and "1008_20170623_dt_0" in read_js and "TimelinessActExtension" in read_js
     assert "StarGodItemService" in read_js and "NORMAL_JIN_BI" in read_js
+    assert "isNonFatalDollar" in read_js and "__WRITE_RESP_CLASSIFIER__" not in read_js
     snap = snapshot()
     plan = mod.build_plan(snap, "single")
     apply_js = mod.build_apply_js(plan, 7000, 900)
     assert "2_4_B" in apply_js and "classifyWriteResp" in apply_js and "__WRITE_RESP_CLASSIFIER__" not in apply_js
+    assert "isNonFatalDollar" in apply_js
     assert '"cost":200' in apply_js and '"generatorIndex":1' in apply_js and '"mi":2' in apply_js
     plan_ok = mod.build_plan(snapshot(gold=300000), "onekey", multiple=10)
     assert '"cmd":"2_4_N"' in mod.build_apply_js(plan_ok) and '"mi":10' in mod.build_apply_js(plan_ok)

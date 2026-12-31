@@ -206,7 +206,8 @@ def parse_rewards(resp: Any, catalog: dict[str, Any], multiple: int = 1) -> dict
 
 def build_read_js(wait_ms: int = 8000) -> str:
     cfg = {"waitMs": max(1000, int(wait_ms))}
-    return READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, separators=(",", ":")))
+    js = WRITE_UTILS.inject_write_resp_classifier(READ_JS_TEMPLATE)
+    return js.replace("__CONFIG__", json.dumps(cfg, separators=(",", ":")))
 
 
 def build_apply_js(plan: dict[str, Any], wait_ms: int = 8000, throttle_ms: int = 1200) -> str:
@@ -312,6 +313,7 @@ READ_JS_TEMPLATE = r"""
 (async () => {
   const cfg = __CONFIG__;
   const A = window.AQLib;
+__WRITE_RESP_CLASSIFIER__
   const out = {ok: false, errors: [], gold: 0, diamond: 0, starGod: {}, inventory: {},
                inventoryNonZero: {}, catalog: {}, dailyTask: null, readAt: new Date().toISOString()};
   if (!A || !A.ServiceContainer || !A.SocketClient) { out.errors.push('AQLib unavailable'); return out; }
@@ -347,7 +349,8 @@ READ_JS_TEMPLATE = r"""
   } else { out.errors.push('StarGodItemService unavailable'); }
   const sg = await xt('2_4_A', {});
   out.starGod = sg;
-  const sgOk = !!(sg && !sg.__timeout && !sg.__error && sg['$'] === undefined
+  const sgOk = !!(sg && !sg.__timeout && !sg.__error
+    && (sg['$'] === undefined || isNonFatalDollar(sg['$']))
     && (sg.r === undefined || Number(sg.r) === 1) && sg.sgms !== undefined);
   if (!sgOk) {
     out.errors.push('2_4_A 读取失败');
@@ -404,7 +407,8 @@ __WRITE_RESP_CLASSIFIER__
   const readState = async () => {
     const sg = await xt('2_4_A', {});
     const dt = await xt('1008_20170623_dt_0', null, 'TimelinessActExtension');
-    const sgOk = !!(sg && !sg.__timeout && !sg.__error && sg['$'] === undefined
+    const sgOk = !!(sg && !sg.__timeout && !sg.__error
+      && (sg['$'] === undefined || isNonFatalDollar(sg['$']))
       && (sg.r === undefined || Number(sg.r) === 1) && sg.sgms !== undefined);
     return {ok: sgOk, gold: goldOf(), inventory: readInv(), starGod: sg,
             dailyTask: (dt && dt.__timeout) ? null : dt};

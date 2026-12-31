@@ -36,6 +36,12 @@ def test_task_state_and_claim_plan():
     mod = load_mod()
     st = mod.normalize_task_state(task_state())
     assert st["dailyActive"] == 15 and st["weeklyActive"] == 2262
+    assert mod.normalize_task_state(task_state() | {"r": 1, "$": "3--117"})["dailyActive"] == 15
+    try:
+        mod.normalize_task_state(task_state() | {"r": 1, "$": "1-1000"})
+        raise AssertionError("1 类 $ 应报错")
+    except RuntimeError:
+        pass
     assert [x["index"] for x in st["claimableDaily"]] == [0]
     assert st["claimableWeekly"] == []
     assert len(st["dailyTasks"]) == 11 and len(st["weeklyTasks"]) == 13
@@ -133,6 +139,13 @@ def test_response_error():
     assert "r=-3" in err and amb is False
     err, amb = mod.response_error({"$": "1-1000"})
     assert "服务端异常" in err and amb is True
+    assert mod.response_error({"r": 1, "$": "3--117"}) == (None, False)
+
+    class _NoticeClient:
+        def eval(self, js):
+            return {"r": 1, "$": "3--117", "x": 1}
+
+    assert mod.read_xt(_NoticeClient(), "Ext", "cmd")["x"] == 1
     print("  ok  写回包错误分类")
 
 

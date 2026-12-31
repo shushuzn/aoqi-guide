@@ -48,6 +48,13 @@ def test_state_normalization_and_plans():
     state = mod.normalize_state({"ok": True, "sign": raw_sign, "daily": raw_daily})
     sign = state["sign"]
     assert sign["signDays"] == 3 and sign["todaySigned"] is False
+    assert mod.normalize_sign_state(raw_sign | {"r": 1, "$": "3--117"})["signDays"] == 3
+    assert mod.normalize_daily_state(raw_daily | {"r": 1, "$": "3--117"})["dayActiveValue"] == 25
+    try:
+        mod.normalize_sign_state(raw_sign | {"r": 1, "$": "1-1000"})
+        raise AssertionError("1 类 $ 应报错")
+    except RuntimeError:
+        pass
     assert [p["day"] for p in sign["needsSelect"]] == [2, 3]
     assert sign["claimableFixed"] == []
     daily = state["daily"]
@@ -113,6 +120,7 @@ def test_response_error_and_js_contract():
     assert mod._response_error({"__timeout": True}) == "等待服务器回包超时"
     err = mod._response_error({"r": 1, "$": 2})
     assert err is not None and "服务端异常" in err and "$=2" in err
+    assert mod._response_error({"r": 1, "$": "3--117"}) is None
     assert mod._response_error({"r": 0}) is None
     assert mod._response_error({"r": 0}, strict_one=True) is not None
     assert mod._response_error({}, strict_one=True) is not None

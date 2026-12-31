@@ -131,6 +131,7 @@ def test_rules_sanity():
 def test_build_js_switches():
     mod = load_mod()
     preview = mod.build_activity_js(["fiveday", "bilibili", "reback-login", "reback-collect", "reback-memory", "reback-task"], False, 1050, 8000)
+    assert "isNonFatalDollar(raw.$)" in preview and "__WRITE_RESP_CLASSIFIER__" not in preview
     assert '"apply":false' in preview or '"apply": false' in preview
     for cmd in (
         "1008_20211105_fdt_0", "1008_20211105_fdt_1", "1019_0", "1019_1",

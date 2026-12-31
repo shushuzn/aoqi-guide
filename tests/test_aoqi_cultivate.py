@@ -647,6 +647,18 @@ def test_definite_fail_does_not_readback():
     print("  ok  服务端明确拒绝（r!=1）不进入回读确认")
 
 
+def test_nonfatal_3_dollar_reject_helpers():
+    mod = load_mod()
+    for fn in (mod.stargod_wear_reject_reason, mod.stargod_reject_reason,
+               mod.stargod_unlock_reject_reason, mod.starwheel_reject_reason,
+               mod.source_reject_reason, mod.badge_reject_reason,
+               mod.proficient_reject_reason, mod.equipment_reject_reason):
+        assert fn({"r": 1, "$": "3--117"}) == "", fn.__name__
+        assert fn({"r": 1, "$": "1-1000"}) != "", fn.__name__
+        assert fn({"r": 2, "$": "3--117"}) != "", fn.__name__
+    print("  ok  3 类 $ 提示不阻断养成写回包")
+
+
 def main():
     test_compute_target_level()
     test_browser_helper_delegation()
@@ -679,6 +691,7 @@ def main():
     test_write_timeout_readback_confirmation()
     test_service_write_timeout_and_ambiguous_r_readback()
     test_definite_fail_does_not_readback()
+    test_nonfatal_3_dollar_reject_helpers()
     print("全部通过 ✓")
 
 

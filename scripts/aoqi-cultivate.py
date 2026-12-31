@@ -1215,7 +1215,8 @@ def read_slot_item_type_hint(slot: dict, cur_define: int, cur_info: dict, target
 
 
 def stargod_wear_reject_reason(params: dict) -> str:
-    if params.get("$"):
+    dollar = params.get("$")
+    if dollar and not WRITE_UTILS.is_nonfatal_dollar(dollar):
         return f"星神操作被服务端拒绝（errors={params.get('$')}）"
     r = params.get("r")
     if r not in (None, 1, "1"):
@@ -1279,7 +1280,8 @@ def make_stargod_plan(pet: dict, slot_index: int, mode: str, item_qty: int) -> d
 
 
 def stargod_reject_reason(params: dict) -> str:
-    if params.get("$"):
+    dollar = params.get("$")
+    if dollar and not WRITE_UTILS.is_nonfatal_dollar(dollar):
         return f"星神槽升级被服务端拒绝（errors={params.get('$')}）"
     r = params.get("r")
     if r not in (None, 1, "1"):
@@ -1402,7 +1404,8 @@ def make_stargod_unlock_plan(pet: dict, unlock_count: int | None,
 
 
 def stargod_unlock_reject_reason(params: dict) -> str:
-    if params.get("$"):
+    dollar = params.get("$")
+    if dollar and not WRITE_UTILS.is_nonfatal_dollar(dollar):
         return f"解锁专用背包空间被服务端拒绝（errors={params.get('$')}）"
     r = params.get("r")
     if r not in (None, 1, "1"):
@@ -2075,7 +2078,8 @@ def read_material(client, mtype: int, mid: int, timeout_ms: int = 20000,
 
 
 def starwheel_reject_reason(params: dict) -> str:
-    if params.get("$"):
+    dollar = params.get("$")
+    if dollar and not WRITE_UTILS.is_nonfatal_dollar(dollar):
         return f"星轮点亮被服务端拒绝（errors={params.get('$')}）"
     r = params.get("r")
     if r not in (None, 1, "1"):
@@ -2641,7 +2645,8 @@ def read_source_cost_materials(client, slot: dict, part: str, target: int,
 
 
 def source_reject_reason(params: dict) -> str:
-    if params.get("$"):
+    dollar = params.get("$")
+    if dollar and not WRITE_UTILS.is_nonfatal_dollar(dollar):
         return f"源兽升级被服务端拒绝（errors={params.get('$')}）"
     r = params.get("r")
     if r not in (None, 1, "1"):
@@ -3001,7 +3006,8 @@ def make_badge_plan(pet: dict, slot_index: int, action: str, defines: dict,
 
 
 def badge_reject_reason(params: dict) -> str:
-    if params.get("$"):
+    dollar = params.get("$")
+    if dollar and not WRITE_UTILS.is_nonfatal_dollar(dollar):
         return f"元魂养成被服务端拒绝（errors={params.get('$')}）"
     r = params.get("r")
     if r not in (None, 1, "1"):
@@ -3343,7 +3349,8 @@ def make_proficient_plan(pet: dict, action: str, mode: str, proficient_id: int |
 
 
 def proficient_reject_reason(params: dict) -> str:
-    if params.get("$"):
+    dollar = params.get("$")
+    if dollar and not WRITE_UTILS.is_nonfatal_dollar(dollar):
         return f"专精养成被服务端拒绝（errors={params.get('$')}）"
     r = params.get("r")
     if r not in (None, 1, "1"):
@@ -3997,7 +4004,8 @@ def make_equipment_plan(pet: dict, slot: int, action: str, info: dict | None,
 
 
 def equipment_reject_reason(params: dict) -> str:
-    if params.get("$"):
+    dollar = params.get("$")
+    if dollar and not WRITE_UTILS.is_nonfatal_dollar(dollar):
         return f"装备操作被服务端拒绝（errors={params.get('$')}）"
     r = params.get("r")
     if r not in (None, 1, "1"):

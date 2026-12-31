@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 全库扫描写回包 `$` 同类问题：`scripts/aoqi-write-utils.py` 公开 `is_nonfatal_dollar` 并在只读回包路径复用（养成写入 8 个 reject 函数、邮件/签到/每日活跃/排位/阵型/竞技场/VIP 礼包/皮肤与精灵详情只读解析）；星神猎取、星神兑换、皮肤与活动只读/写 JS 使用 `isNonFatalDollar`，仅 `3-` 类扩展号视为非致命提示，`1-`/`2-` 类与数字 `$` 仍报异常，业务 `r` 校验不变；补齐各模块回归断言。
 - 写响应分类修复：`scripts/aoqi-write-utils.py` 的 Python/JS 共享 `classifyWriteResp` 识别服务端 `$` 扩展号 `3-` 类非致命提示（客户端 `handleExtErrCode` 只处理 1/2 类）：`$="3--117"` 等仅 3 类提示且 `r=1` 时判为成功，不再被误归为不确定写；其他 `$` 与 `r≠1` 仍保持原阻断/不确定口径，补充 Python/JS 一致性回归用例。
 - 永恒战场兑换商店包装：新增 `scripts/aoqi-eternalbattlefield-shop.py` 与官方商品静态配置 `scripts/data/eternalbattlefield-shop.json`，覆盖统一商店框架 `1008_20260313_es_0/1`（`shopId=1`）的只读预览与 `--apply --task --user-said` 写入；读取 `si1.pr/ulw` 解锁进度与 `4:3237` 永恒战勋余额，支持 `CommonEnhancePrize` 组合 `11-91-31-62-41`（神运极品）、`92`、`34`、`84`（按未点亮普通星迹链逐条展开，负载带 `i`）并接入账号级禁换与 `checkPetIsReachCombo`/星迹回读校验，补充离线测试、脚本索引与账号操作文档。
 - 禁换规则补充元魂觉醒碎片、金豆与永恒战勋：`scripts/aoqi-exchange-policy.py` 全局禁换清单新增元魂觉醒碎片 `4:1389`、金豆 `8:33` 与永恒战勋 `4:3237`（阻断神裁徽记兑换永恒战勋），各兑换商店与活动预览沿用统一阻断/过滤逻辑，禁换项不进入可兑换报告；同步策略与联盟商店测试、脚本索引和账号操作文档。

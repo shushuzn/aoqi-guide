@@ -165,7 +165,8 @@ def _wrap_resp(raw: Any, *, allow_r_optional: bool) -> dict[str, Any]:
         raise RuntimeError(f"接口请求失败：{raw['__error']}")
     if raw.get("__timeout"):
         raise RuntimeError("等待服务器回包超时")
-    if raw.get("$") is not None and str(raw.get("$")) != "" and raw.get("$") is not False:
+    if (raw.get("$") is not None and str(raw.get("$")) != "" and raw.get("$") is not False
+            and not WRITE_UTILS.is_nonfatal_dollar(raw.get("$"))):
         raise RuntimeError(f"服务端异常：$={raw.get('$')}")
     if "r" in raw:
         rv = _as_int(raw.get("r"))

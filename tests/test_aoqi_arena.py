@@ -120,6 +120,7 @@ def test_defend_fight_result_and_js():
     js_info = mod.build_xt_js("ArenaService", "16_24_A", None, 5000)
     assert '"cmd": "16_24_A"' in js_info and '"arenaChangeSet": false' in js_info
 
+    assert mod._wrap_resp({"r": 1, "$": "3--117"}, allow_r_optional=False)["r"] == 1
     for bad in ({"r": 1020}, {"r": 1022}, {"$": "1-1000"}, {"__timeout": True}, []):
         try:
             mod._wrap_resp(bad, allow_r_optional=False)

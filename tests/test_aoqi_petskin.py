@@ -219,8 +219,17 @@ def test_response_and_view():
     assert "超时" in mod._response_error({"__timeout": True})
     assert "异常" in mod._response_error({"$": "1-100"})
     assert "异常" in mod._response_error({"r": 1, "$": "1-100"})
+    assert mod._response_error({"r": 1, "$": "3--117"}) is None
     view = mod.parse_view_pet({"p": {"id": 1, "r": 1002, "n": "皮肤二"}})
     assert mod.pet_view_race_id(view) == 1002
+    assert mod.parse_view_pet({"p": {"id": 1, "r": 1002}, "$": "3--117"})["id"] == 1
+    rjs = mod.build_read_js()
+    assert "isNonFatalDollar" in rjs and "classifyWriteResp" in rjs
+    try:
+        mod.parse_view_pet({"p": {"id": 1}, "$": "1-100"})
+        raise AssertionError("1 类 $ 应报错")
+    except RuntimeError:
+        pass
     assert mod.pet_view_race_id({"raceId": 1001}) == 1001
     try:
         mod.parse_view_pet({"__timeout": True})

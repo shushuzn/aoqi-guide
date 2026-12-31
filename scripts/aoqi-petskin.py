@@ -73,8 +73,9 @@ def load_api_module() -> Any:
 
 def build_read_js(wait_ms: int = 8000) -> str:
     cfg = {"waitMs": max(1000, int(wait_ms))}
-    return r"""(() => new Promise((resolve) => {
+    js = WRITE_UTILS.inject_write_resp_classifier(r"""(() => new Promise((resolve) => {
   const A = window.AQLib;
+__WRITE_RESP_CLASSIFIER__
   const SC = A && A.ServiceContainer;
   if (!A || !SC) { resolve({ __error: 'AQLib ServiceContainer 未就绪' }); return; }
   const sock = A.SocketClient && A.SocketClient.instance;
@@ -120,7 +121,8 @@ def build_read_js(wait_ms: int = 8000) -> str:
   function processInfo(resp) {
     try {
       if (!resp || typeof resp !== 'object') { finish({ __error: '1020_0 回包不是对象' }); return; }
-      if (resp.$ !== undefined && resp.$ !== null && String(resp.$) !== '') {
+      if (resp.$ !== undefined && resp.$ !== null && String(resp.$) !== ''
+          && !isNonFatalDollar(resp.$)) {
         finish({ __error: '服务端异常 $=' + String(resp.$) }); return;
       }
       const rr = resp.r;
@@ -308,7 +310,8 @@ def build_read_js(wait_ms: int = 8000) -> str:
     }
   };
   start();
-}))()""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
+}))()""")
+    return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
 
 def build_xt_js(ext: str, cmd: str, payload: dict[str, Any] | None, wait_ms: int = 8000) -> str:
@@ -947,7 +950,8 @@ def parse_view_pet(resp: Any) -> dict[str, Any]:
         raise RuntimeError("读取单只精灵详情超时")
     if resp.get("__error"):
         raise RuntimeError(f"读取单只精灵详情失败：{resp['__error']}")
-    if resp.get("$") is not None and str(resp.get("$")) != "":
+    if (resp.get("$") is not None and str(resp.get("$")) != ""
+            and not WRITE_UTILS.is_nonfatal_dollar(resp.get("$"))):
         raise RuntimeError(f"读取单只精灵详情服务端异常：$={resp['$']}")
     p = resp.get("p")
     if not isinstance(p, dict):

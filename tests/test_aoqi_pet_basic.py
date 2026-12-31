@@ -143,7 +143,14 @@ def test_response_error_and_view():
     assert mod._response_error({"r": 1}, "follow") is None
     err = mod._response_error({"r": 1, "$": 2}, "heal")
     assert err is not None and "服务端异常" in err
+    assert mod._response_error({"r": 1, "$": "3--117"}, "heal") is None
     pet = mod.parse_view_pet({"p": {"id": 1, "n": "base", "customName": "新名", "chp": 100}})
+    assert mod.parse_view_pet({"p": {"id": 1, "n": "base"}, "$": "3--117"})["id"] == 1
+    try:
+        mod.parse_view_pet({"p": {"id": 1}, "$": "1-100"})
+        raise AssertionError("1 类 $ 应报错")
+    except RuntimeError:
+        pass
     assert mod.pet_display_name(pet) == "新名"
     assert mod.pet_display_name({"n": "base"}) == "base"
     try:

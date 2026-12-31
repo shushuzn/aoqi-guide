@@ -131,6 +131,12 @@ def test_inject_error_text_and_refresh_warnings():
     assert mod.write_resp_error_text({"__error": "boom"}, mod.classify_write_resp({"__error": "boom"})) == "boom"
     assert mod.write_resp_error_text({"$": "1-99"}, mod.classify_write_resp({"$": "1-99"}),
                                      dollar_prefix="服务端异常") == "服务端异常 $=1-99"
+    assert mod.is_nonfatal_dollar("3--117") is True
+    assert mod.is_nonfatal_dollar("3--117#3--106") is True
+    assert mod.is_nonfatal_dollar("3--117#2-122") is False
+    assert mod.is_nonfatal_dollar("1-1000") is False
+    assert mod.is_nonfatal_dollar(-1) is False and mod.is_nonfatal_dollar(None) is False
+    assert mod.is_nonfatal_dollar("") is False
     assert mod.write_resp_error_text({}, mod.classify_write_resp({}, require_r=True),
                                      missing_r_text="缺少 r") == "缺少 r"
     assert mod.write_resp_error_text({"r": -7}, mod.classify_write_resp({"r": -7}),

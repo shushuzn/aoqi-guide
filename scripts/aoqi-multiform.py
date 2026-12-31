@@ -341,7 +341,8 @@ def parse_view_pet(resp: Any) -> dict[str, Any]:
         raise RuntimeError("读取单只精灵详情超时")
     if resp.get("__error"):
         raise RuntimeError(f"读取单只精灵详情失败：{resp['__error']}")
-    if resp.get("$") is not None and str(resp.get("$")) != "":
+    if (resp.get("$") is not None and str(resp.get("$")) != ""
+            and not WRITE_UTILS.is_nonfatal_dollar(resp.get("$"))):
         raise RuntimeError(f"读取单只精灵详情服务端异常：$={resp['$']}")
     p = resp.get("p")
     if not isinstance(p, dict):

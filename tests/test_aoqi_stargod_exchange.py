@@ -133,11 +133,13 @@ def test_js_templates():
     read_js = mod.build_read_js(7000)
     assert "1008_20240301_shop_0" in read_js and "StarGodItemService" in read_js
     assert "4832" in read_js and "5824" in read_js and "CarnivalRunService" in read_js
+    assert "isNonFatalDollar" in read_js and "__WRITE_RESP_CLASSIFIER__" not in read_js
     snap = snapshot()
     plan = mod.build_plan(snap, "gold-to-red", "70", "64:14,63:1,32:1", 1)
     apply_js = mod.build_apply_js(plan, 7000, 1200)
     assert "1008_20240301_shop_2" in apply_js
     assert "classifyWriteResp" in apply_js and "__WRITE_RESP_CLASSIFIER__" not in apply_js
+    assert "isNonFatalDollar" in apply_js
     assert '"costString":"64:14,63:1,32:1"' in apply_js and '"serverId":5824' in apply_js
     assert '"targetId":70' in apply_js and '"qty":1' in apply_js
     print("  ok  只读/写 JS 模板命令、配置与共享写响应分类器注入")

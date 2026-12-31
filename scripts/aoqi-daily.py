@@ -691,7 +691,7 @@ def normalize_sign_state(raw: Any, pet_names: dict | None = None,
         raise RuntimeError("签到查询 1019_0 超时")
     if raw.get("__error"):
         raise RuntimeError(f"签到查询 1019_0 失败：{raw['__error']}")
-    if raw.get("$") is not None:
+    if raw.get("$") is not None and not WRITE_UTILS.is_nonfatal_dollar(raw.get("$")):
         raise RuntimeError(f"签到查询 1019_0 服务端异常：$={raw['$']}")
     if raw.get("r") not in (None, 0, 1, "0", "1", ""):
         raise RuntimeError(f"签到查询 1019_0 返回失败：r={raw.get('r')}")
@@ -747,7 +747,7 @@ def normalize_daily_state(raw: Any) -> dict[str, Any]:
         raise RuntimeError("每日活跃查询 1008_20170623_dt_0 超时")
     if raw.get("__error"):
         raise RuntimeError(f"每日活跃查询失败：{raw['__error']}")
-    if raw.get("$") is not None:
+    if raw.get("$") is not None and not WRITE_UTILS.is_nonfatal_dollar(raw.get("$")):
         raise RuntimeError(f"每日活跃查询服务端异常：$={raw['$']}")
     if raw.get("r") not in (None, 0, 1, "0", "1", ""):
         raise RuntimeError(f"每日活跃查询返回失败：r={raw.get('r')}")

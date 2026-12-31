@@ -151,7 +151,7 @@ def normalize_state(raw: Any) -> dict[str, Any]:
         raise RuntimeError("阵型查询 2_2_10 超时")
     if raw.get("__error"):
         raise RuntimeError(f"阵型查询 2_2_10 失败：{raw['__error']}")
-    if raw.get("$") is not None:
+    if raw.get("$") is not None and not WRITE_UTILS.is_nonfatal_dollar(raw.get("$")):
         raise RuntimeError(f"阵型查询 2_2_10 服务端异常：$={raw['$']}")
     if raw.get("r") not in (None, 0, 1, "0", "1", ""):
         raise RuntimeError(f"阵型查询 2_2_10 返回失败：r={raw.get('r')}")

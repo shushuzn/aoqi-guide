@@ -205,7 +205,7 @@ def read_xt(client: Any, ext: str, cmd: str, payload: dict[str, Any] | None = No
         raise RuntimeError(f"等待 {cmd} 回包超时")
     if raw.get("__error"):
         raise RuntimeError(f"{cmd} 调用失败：{raw['__error']}")
-    if "$" in raw:
+    if "$" in raw and not WRITE_UTILS.is_nonfatal_dollar(raw.get("$")):
         raise RuntimeError(f"{cmd} 服务端异常 $={raw['$']}")
     return raw
 
@@ -223,7 +223,7 @@ def normalize_task_state(raw: Any) -> dict[str, Any]:
         raise RuntimeError("等待 1008_20170623_dt_0 回包超时")
     if raw.get("__error"):
         raise RuntimeError(f"读取日/周任务状态失败：{raw['__error']}")
-    if "$" in raw:
+    if "$" in raw and not WRITE_UTILS.is_nonfatal_dollar(raw.get("$")):
         raise RuntimeError(f"读取日/周任务状态服务端异常：$={raw['$']}")
     av, wav = _as_int(raw.get("av")), _as_int(raw.get("wav"))
     if av is None or av < 0 or wav is None or wav < 0:

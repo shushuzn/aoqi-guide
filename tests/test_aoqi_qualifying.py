@@ -166,6 +166,16 @@ def test_state_normalization_and_plan():
     now = cst_ms(2026, 12, 29, 12, 0, 0)
     st = mod.normalize_read_envelope(envelope(raw_state(), now))
     assert st["serverHour"] == 12 and st["withinOpenHours"] is True
+    notice = raw_state()
+    notice["$"] = "3--117"
+    assert mod.normalize_read_envelope(envelope(notice, now))["serverHour"] == 12
+    bad_notice = raw_state()
+    bad_notice["$"] = "1-1000"
+    try:
+        mod.normalize_read_envelope(envelope(bad_notice, now))
+        raise AssertionError("1 类 $ 应报错")
+    except RuntimeError:
+        pass
     assert st["rank"]["name"] == "黄金3" and st["rank"]["starInRank"] == 3
     assert st["defendFormation"]["hasFormation"] is True
     assert st["defendFormation"]["power"] == 123456 and st["defendFormation"]["speed"] == 1200

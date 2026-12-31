@@ -209,7 +209,8 @@ def normalize_state(raw: Any) -> dict[str, Any]:
             error = "等待 33_3 回包超时"
         raise RuntimeError(f"读取 VIP 礼包状态失败：{error or raw!r}")
     raw_meta = raw.get("raw") if isinstance(raw.get("raw"), dict) else {}
-    if raw_meta.get("$") is not None and str(raw_meta.get("$")) != "":
+    if (raw_meta.get("$") is not None and str(raw_meta.get("$")) != ""
+            and not WRITE_UTILS.is_nonfatal_dollar(raw_meta.get("$"))):
         raise RuntimeError(f"读取 VIP 礼包状态服务端异常：$={raw_meta['$']}")
     level = _as_int(raw.get("vipLevel"))
     if level is None or level < 0 or level >= len(WEEKLY_IDS):

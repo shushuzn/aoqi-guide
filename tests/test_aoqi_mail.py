@@ -141,9 +141,16 @@ def test_response_error_and_js():
     assert "超时" in mod._response_error({"__timeout": True}, "claim")
     err = mod._response_error({"r": 1, "$": 2}, "claim")
     assert err is not None and "服务端异常" in err
+    assert mod._response_error({"r": 1, "$": "3--117"}, "claim") is None
     assert mod._response_error({"r": 1}, "delete") is None
     assert mod._response_error({"r": 0}, "delete") is not None
     assert mod._response_error({"r": 0}, "read") is None
+    assert mod.normalize_mail_state({"al": [], "r": 1, "$": "3--117"})["mails"] == []
+    try:
+        mod.normalize_mail_state({"al": [], "r": 1, "$": "1-1000"})
+        raise AssertionError("1 类 $ 应报错")
+    except RuntimeError:
+        pass
     js = mod.build_read_js()
     assert "62_2" in js and "MailBoxExtension" in js
     wjs = mod.build_xt_js(mod.MAIL_EXT, "62_6", {"lis": "1,2"}, with_change_set=True)

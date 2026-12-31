@@ -303,7 +303,8 @@ def build_read_js(wait_ms: int = 8000) -> str:
         "readCmd": READ_CMD,
         "tabs": [{"key": k, "serverId": v["serverId"]} for k, v in TABS.items()],
     }
-    return READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
+    js = WRITE_UTILS.inject_write_resp_classifier(READ_JS_TEMPLATE)
+    return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
 def build_apply_js(plan: dict[str, Any], wait_ms: int = 8000, throttle_ms: int = 1500) -> str:
@@ -410,6 +411,7 @@ READ_JS_TEMPLATE = r"""
 (async () => {
   const cfg = __CONFIG__;
   const A = window.AQLib;
+__WRITE_RESP_CLASSIFIER__
   const out = {ok: false, errors: [], catalog: {}, inventory: {}, balances: {}, carnival: {}, tabs: {},
                readAt: new Date().toISOString()};
   if (!A || !A.ServiceContainer) { out.errors.push('AQLib unavailable'); return out; }
@@ -455,7 +457,8 @@ READ_JS_TEMPLATE = r"""
   }
   for (const t of cfg.tabs) {
     const raw = out.tabs[t.key] && out.tabs[t.key].raw;
-    if (!raw || raw.__timeout || raw.__error || raw['$'] !== undefined || Number(raw.r) !== 1) {
+    if (!raw || raw.__timeout || raw.__error
+        || (raw['$'] !== undefined && !isNonFatalDollar(raw['$'])) || Number(raw.r) !== 1) {
       out.errors.push('shop ' + t.key + ' read failed');
     }
   }
@@ -490,7 +493,8 @@ APPLY_JS_TEMPLATE = r"""
     } catch (e) { if (done) return; done = true; cleanup(); resolve({__error: (e && e.message) || String(e), cmd: cmd}); }
   });
 __WRITE_RESP_CLASSIFIER__
-  const readOk = (r) => !!(r && !r.__timeout && !r.__error && r['$'] === undefined && Number(r.r) === 1);
+  const readOk = (r) => !!(r && !r.__timeout && !r.__error
+    && (r['$'] === undefined || isNonFatalDollar(r['$'])) && Number(r.r) === 1);
   const qtyOf = (id) => n(safe(() => sgs.getMyItemQuantityById(Number(id))));
   const stateUsed = (raw) => {
     const box = (raw && raw['b' + cfg.bonusId]) || {};

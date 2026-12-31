@@ -45,6 +45,12 @@ def test_state_normalization_and_summary():
     mod = load_mod()
     st = mod.normalize_state(raw_state())
     assert st["currentFormationId"] == 1 and st["currentPlan"] == 0
+    assert mod.normalize_state(raw_state() | {"r": 1, "$": "3--117"})["currentFormationId"] == 1
+    try:
+        mod.normalize_state(raw_state() | {"r": 1, "$": "1-1000"})
+        raise AssertionError("1 类 $ 应报错")
+    except RuntimeError:
+        pass
     assert st["currentGroup"] is None
     assert len(st["formations"]) == 4
     assert st["formations"][0]["current"] is True
@@ -101,6 +107,7 @@ def test_response_error_and_js_contract():
     assert "超时" in mod.response_error({"__timeout": True}, "switch")
     err = mod.response_error({"r": 1, "$": 2}, "switch")
     assert err is not None and "服务端异常" in err
+    assert mod.response_error({"r": 1, "$": "3--117"}, "switch") is None
     assert mod.response_error({"r": 0}, "rename") is not None
     assert mod.response_error({"r": 1}, "rename") is None
     assert "敏感文字" in mod.response_error({"r": 104}, "rename")

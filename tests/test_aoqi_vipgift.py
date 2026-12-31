@@ -47,6 +47,16 @@ def test_gift_ids_and_normalize():
 
     st = mod.normalize_state(raw_state(level=2, weekly_r=1, monthly_r=0))
     assert st["vipLevel"] == 2 and st["weekly"]["id"] == 54 and st["monthly"]["id"] == 58
+    notice = raw_state(level=2, weekly_r=1, monthly_r=0)
+    notice["raw"]["$"] = "3--117"
+    assert mod.normalize_state(notice)["vipLevel"] == 2
+    bad_dollar = raw_state(level=2, weekly_r=1, monthly_r=0)
+    bad_dollar["raw"]["$"] = "1-1000"
+    try:
+        mod.normalize_state(bad_dollar)
+        raise AssertionError("1 类 $ 应报错")
+    except RuntimeError:
+        pass
     assert st["weekly"]["canClaim"] is True and st["monthly"]["canClaim"] is False
     assert st["monthly"]["eligible"] is True
     summary = mod.summarize_state(st)
@@ -118,6 +128,7 @@ def test_plans_and_response():
     assert "超时" in mod._response_error({"__timeout": True})
     assert "异常" in mod._response_error({"$": "1-1000"})
     assert "异常" in mod._response_error({"r": 1, "$": "1-1000"})
+    assert mod._response_error({"r": 1, "$": "3--117"}) is None
     print("  ok  VIP 礼包计划、跳过条件与回包判定")
 
 

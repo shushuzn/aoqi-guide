@@ -260,7 +260,7 @@ def normalize_read_envelope(envelope: Any, *, now_ms: int | None = None) -> dict
         raise RuntimeError("排位赛状态查询 16_6_0 超时")
     if raw.get("__error"):
         raise RuntimeError(f"排位赛状态查询 16_6_0 失败：{raw['__error']}")
-    if raw.get("$") is not None:
+    if raw.get("$") is not None and not WRITE_UTILS.is_nonfatal_dollar(raw.get("$")):
         raise RuntimeError(f"排位赛状态查询 16_6_0 服务端异常：$={raw['$']}")
     r_value = raw.get("r")
     if r_value not in (None, 0, 1, "0", "1", ""):

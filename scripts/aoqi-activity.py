@@ -1615,7 +1615,8 @@ __WRITE_RESP_CLASSIFIER__
     return classifyWriteResp(r).error || 'unknown';
   }
   function activityUnavailable(raw) {
-    return !!raw && !raw.__timeout && !raw.__error && raw.$ === undefined &&
+    return !!raw && !raw.__timeout && !raw.__error &&
+      (raw.$ === undefined || isNonFatalDollar(raw.$)) &&
       raw.r !== undefined && raw.r !== null && Number(raw.r) === -26;
   }
   function markActivityUnavailable(act) {
