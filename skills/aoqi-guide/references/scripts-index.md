@@ -20,6 +20,7 @@
 | 精灵图鉴、获得方式、开启进化入口、图鉴入口活动不在线 | `scripts/aoqi-pet-dict.py` | `tests/test_aoqi_pet_dict.py` |
 | 契约兽绑定、解绑、契约材料、金币契约费用 | `scripts/aoqi-contract.py` | `tests/test_aoqi_contract.py` |
 | 每日签到、签到任选奖励、今日/本周活跃度奖励 | `scripts/aoqi-daily.py` | `tests/test_aoqi_daily.py` |
+| 月福利中心日/周钻石任务、每日任务动作补齐 | `scripts/aoqi-diamond-task.py` | `tests/test_aoqi_diamond_task.py` |
 | 荣誉勋章、成就等级奖励、荣誉等级奖励 | `scripts/aoqi-honor-medal.py` | `tests/test_aoqi_honor_medal.py` |
 | 阵型方案列表、切换当前方案、重命名方案 | `scripts/aoqi-formation.py` | `tests/test_aoqi_formation.py` |
 | 排位赛状态、守阵校验、匹配准备出战、单局排位、超时取消 | `scripts/aoqi-qualifying.py` | `tests/test_aoqi_qualifying.py` |
@@ -69,6 +70,7 @@
 | `scripts/aoqi-cultivation-scan.py` | 账号工具 | 一次只读采集目标时代完整培养状态、余额与星神目录；支持 `pet_ids` 局部扫描与状态合并；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_cultivation_scan.py` |
 | `scripts/aoqi-gui.py` | 本地可视化服务 | 本地可视化服务与 H5 固定操作流程支持；凭据默认读仓库上级 `.aoqi-login` 并兼容旧目录；登录复用共享 Chromium/SwiftShader 启动参数与 WebGL 预检 | `tests/test_aoqi_gui.py` |
 | `scripts/aoqi-inventory.py` | 账号工具 | 只读查询经验果目录与账号材料库存，缺项显式报错 | `tests/test_aoqi_inventory.py` |
+| `scripts/aoqi-diamond-task.py` | 账号工具 | 月福利中心日/周钻石任务与日常任务动作：`--op info` 只读 `1008_20170623_dt_0`，`--op claim-active` 领取 `dt_1/dt_2` 活跃奖励，`--op action` 支持联盟签到 `1015_1_2`、红钻签到 `88_66_2_3`、源兽之门 `2_36_8`、金豆树 `gbt_6`、星轮探险 `swa_0_1`、灵骑破封 `129_0_1`、农场收获 `nf_2/nf_3` 及 `all-daily` 跳过已完成任务；默认只读，`--apply --user-said --task` 才写，逐动作门禁与写后回读校验，结果仓库外 | `tests/test_aoqi_diamond_task.py` |
 | `scripts/aoqi-monthly-welfare.py` | 账号工具 | 月福利中心商店查询/兑换：默认只读，`--apply` 走 `kind:select` 门禁并回读限购、货币与目标养成；共用写响应分类、刷新助手、JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后刷新拥有缓存（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_monthly_welfare.py` |
 | `scripts/aoqi-league-shop.py` | 账号工具 | 联盟商店查询/兑换：校验联盟等级与限购，Choice 需 `kind:select` 契约，共用写响应分类、刷新助手、JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后回读并刷新拥有缓存（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_league_shop.py` |
 | `scripts/aoqi-stargod-exchange.py` | 账号工具 | 兑换中心星神魔盒四页签（红换红/金换红/金换金/紫换金）只读概览与 `1008_20240301_shop_2` 兑换：默认只读预览，`--apply --task --user-said` 走 `kind:select` 门禁，校验目标/材料品质与限购、阻断钻石消耗，写前重读、写后轮询回读目标与材料及限购计数，共用写响应分类与不确定写两态统计，结果 JSON 原子写仓库外 | `tests/test_aoqi_stargod_exchange.py` |
