@@ -6,6 +6,8 @@
 
 ## 逐梦之途挑战失败后的本地模拟回退
 
+- `scripts/aoqi-newbietraining.py --op set-formation` 除 `--hero-skill`/`--psychics-skill`/`--affix` 外支持 `--transform-target <精灵实例id>`：写入当前赋能技的 `tsd` 目标（`<赋能技id>&<实例id>:0`）并校验回读目标；省略时保持当前 `transformSkillToString()` 不变。
+
 ### 直接单次挑战与后台回退
 
 - 直接单次实战（`--op challenge` / `challenge-boss` / `try-use-pass --apply`）响应 `br.win != 0` 时，`scripts/aoqi-newbietraining.py` 自动执行回退准备：按挑战前

@@ -317,6 +317,16 @@ def test_battle_response_with_br_and_formation_js():
     assert '"affixAttributeId": 4' in form_js2
     assert "cfg.heroSkill !== null" in form_js2 and "cfg.affixAttributeId !== null" in form_js2
     assert "svc_affix: f.affixAttributeId" in form_js2
+    form_js3 = mod.build_formation_js("1#2#3#4#5#6#7#8#9", 3000, transform_target=152)
+    assert '"transformTarget": 152' in form_js3 and "transform-readback-mismatch" in form_js3
+    assert "svc_transform: gotTransform" in form_js3 and "&' + cfg.transformTarget + ':0'" in form_js3
+    for bad_target in (0, -3):
+        try:
+            mod.build_formation_js("1#2#3#4#5#6#7#8#9", transform_target=bad_target)
+        except mod.ConfigError:
+            pass
+        else:
+            raise AssertionError(f"非法赋能目标应被拒绝：{bad_target!r}")
     for bad in ("", "1#2#3", "a#2#3#4#5#6#7#8#9"):
         try:
             mod.build_formation_js(bad)
@@ -839,7 +849,12 @@ def test_set_formation_preview():
         with open(out, encoding="utf-8") as f:
             val = json.load(f)
         assert val["ok"] is True and val["applied"] is False and val["ps"] == "1#2#3#0#5#6#0#8#9"
-        assert val["note"].startswith("只读预览")
+        assert val["transformTarget"] is None and val["note"].startswith("只读预览")
+        rc = mod.main(["--op", "set-formation", "--ps", "1#2#3#0#5#6#0#8#9", "--transform-target", "152", "--out", out])
+        assert rc == 0
+        with open(out, encoding="utf-8") as f:
+            val = json.load(f)
+        assert val["transformTarget"] == 152
     try:
         mod.main(["--op", "set-formation", "--ps", "1#2#3", "--out", "/tmp/should-not-write.json"])
     except SystemExit as e:

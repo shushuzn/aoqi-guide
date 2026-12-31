@@ -982,11 +982,13 @@ def build_formation_js(
     hero_skill: int | None = None,
     psychics_skill: int | None = None,
     affix_attribute_id: int | None = None,
+    transform_target: int | None = None,
 ) -> str:
     """把指定 9 槽阵型串写入当前阵型（FormationService 2_2_14），回读并校验。
 
     省略 hero_skill / psychics_skill / affix_attribute_id 时沿用当前阵型；
     传入时一并写入，避免换阵后英雄技或阵法属性被静默清空。
+    transform_target 非空时把当前阵型的赋能技指定到该精灵实例 id（写入 tsd 目标）。
     """
     text = str(ps or "").strip()
     parts = text.split("#") if text else []
@@ -994,12 +996,15 @@ def build_formation_js(
         raise ConfigError(f"阵型串格式应为 9 段数字：{ps!r}")
     if affix_attribute_id is not None and not (0 <= int(affix_attribute_id) <= 9):
         raise ConfigError(f"阵法属性 id 应为 0..9：{affix_attribute_id!r}")
+    if transform_target is not None and int(transform_target) <= 0:
+        raise ConfigError(f"赋能技目标精灵 id 应为正整数：{transform_target!r}")
     cfg = {
         "ps": text,
         "waitMs": max(1000, int(wait_ms)),
         "heroSkill": int(hero_skill) if hero_skill is not None else None,
         "psychicsSkill": int(psychics_skill) if psychics_skill is not None else None,
         "affixAttributeId": int(affix_attribute_id) if affix_attribute_id is not None else None,
+        "transformTarget": int(transform_target) if transform_target is not None else None,
     }
     return r"""
 (async () => {
@@ -1023,14 +1028,18 @@ def build_formation_js(
               const f = svc.getCurrentFormation();
               const got = String(f.ps || '');
               const matched = got === String(cfg.ps);
+              const gotTransform = (f && typeof f.transformSkillToString === 'function') ? String(f.transformSkillToString()) : '';
+              const transformMatched = cfg.transformTarget === null || gotTransform.indexOf('&' + cfg.transformTarget + ':0') >= 0;
               resolve(Object.assign({
-                ok: matched && !(extra && extra.error),
+                ok: matched && transformMatched && !(extra && extra.error),
                 svc_ps: got,
                 svc_power: svc.formationBattlePower,
                 svc_hero_skill: f.heroSkill,
                 svc_psychics_skill: f.psychicsSkill,
                 svc_affix: f.affixAttributeId,
-                error: (extra && extra.error) || (matched ? null : 'readback-mismatch'),
+                svc_transform: gotTransform,
+                error: (extra && extra.error) || (matched ? null : 'readback-mismatch')
+                  || (transformMatched ? null : 'transform-readback-mismatch'),
               }, extra || {}));
             } catch (e) {
               resolve({ ok: false, svc_ps: null, error: String((e && e.message) || e) });
@@ -1046,7 +1055,17 @@ def build_formation_js(
           const planId = svc.getCurrentFormationPlanId();
           sock.addEventListener('2_2_14', onEvt, null);
           timer = setTimeout(() => finish({ timeout: true, error: 'timeout' }), cfg.waitMs);
-          const transform = (f0 && typeof f0.transformSkillToString === 'function') ? f0.transformSkillToString() : '';
+          let transform = (f0 && typeof f0.transformSkillToString === 'function') ? f0.transformSkillToString() : '';
+          if (cfg.transformTarget !== null) {
+            let skillId = 0;
+            try {
+              const ti = f0.transformSkillInfo || f0._transformSkillInfo;
+              skillId = Number((ti && (ti.transformSkill || ti._transformSkill)) || 0);
+            } catch (e) {}
+            if (!(skillId > 0)) skillId = parseInt(String(transform).split('&')[0], 10) || 0;
+            if (!(skillId > 0)) throw new Error('当前阵型没有可指定的赋能技');
+            transform = String(skillId) + '&' + cfg.transformTarget + ':0';
+          }
           const heroSkill = cfg.heroSkill !== null ? cfg.heroSkill : f0.heroSkill;
           const psychicsSkill = cfg.psychicsSkill !== null ? cfg.psychicsSkill : f0.psychicsSkill;
           const affixAttributeId = cfg.affixAttributeId !== null ? cfg.affixAttributeId : f0.affixAttributeId;
@@ -1219,6 +1238,7 @@ def build_set_formation_result(
     hero_skill: int | None = None,
     psychics_skill: int | None = None,
     affix_attribute_id: int | None = None,
+    transform_target: int | None = None,
 ) -> dict[str, Any]:
     """整理 set-formation 回读结果；不一致时保留差异并提示当前阵型可能已部分变更。"""
     res = response if isinstance(response, dict) else None
@@ -1237,6 +1257,7 @@ def build_set_formation_result(
         "heroSkill": hero_skill,
         "psychicsSkill": psychics_skill,
         "affixAttributeId": affix_attribute_id,
+        "transformTarget": transform_target,
         "writeAttempted": ev["writeAttempted"],
         "writeOk": ev["writeOk"],
         "ambiguousWrite": ev["ambiguousWrite"],
@@ -1497,6 +1518,7 @@ def run_auto_challenge(
     hero_skill: int | None = None,
     psychics_skill: int | None = None,
     affix_attribute_id: int | None = None,
+    transform_target: int | None = None,
     max_duration_sec: float = 120.0,
     battle_log_dir: str | None = None,
 ) -> dict[str, Any]:
@@ -1696,6 +1718,8 @@ def run_auto_challenge(
         formation_opts["psychics_skill"] = int(psychics_skill)
     if affix_attribute_id is not None:
         formation_opts["affix_attribute_id"] = int(affix_attribute_id)
+    if transform_target is not None:
+        formation_opts["transform_target"] = int(transform_target)
 
     def apply_lineup(idx: int) -> bool:
         nonlocal current_lineup_idx
@@ -2230,6 +2254,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hero-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置英雄技 id")
     ap.add_argument("--psychics-skill", type=int, help="set-formation / auto-challenge 阵容写入时可选：设置通灵/战术技 id")
     ap.add_argument("--affix", type=int, help="set-formation / auto-challenge 阵容写入时可选：阵法属性 id（0..9，0=无）")
+    ap.add_argument("--transform-target", type=int, help="set-formation / auto-challenge 阵容写入时可选：把当前赋能技指定到该精灵实例 id")
     ap.add_argument("--ci", help="可选：指定 changeSetId；省略时 --apply 现场生成")
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
@@ -2258,7 +2283,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.op == "set-formation":
             if not args.ps:
                 raise ConfigError("set-formation 需要 --ps")
-            build_formation_js(args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill, affix_attribute_id=args.affix)
+            build_formation_js(args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill, affix_attribute_id=args.affix, transform_target=args.transform_target)
             validate_formation_contracts(args.ps, load_owned_pets(args.owned))
             action = None
             stages = None
@@ -2330,6 +2355,7 @@ def main(argv: list[str] | None = None) -> int:
             "heroSkill": args.hero_skill,
             "psychicsSkill": args.psychics_skill,
             "affixAttributeId": args.affix,
+            "transformTarget": args.transform_target,
             "writeAttempted": 0,
             "writeOk": 0,
             "ambiguousWrite": 0,
@@ -2371,7 +2397,8 @@ def main(argv: list[str] | None = None) -> int:
                 same_lineup_tries=args.same_lineup_tries,
                 progress_cb=_progress_printer, max_nodes=max(0, int(args.max_nodes)),
                 hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
-                affix_attribute_id=args.affix, max_duration_sec=args.max_duration_sec,
+                affix_attribute_id=args.affix, transform_target=args.transform_target,
+                max_duration_sec=args.max_duration_sec,
                 battle_log_dir=os.path.abspath(args.battle_log_dir) if args.battle_log_dir else None,
             )
         elif args.op == "strategy":
@@ -2396,12 +2423,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.op == "set-formation":
             res = client.eval(build_formation_js(
                 args.ps, args.wait_ms, hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
-                affix_attribute_id=args.affix,
+                affix_attribute_id=args.affix, transform_target=args.transform_target,
             ))
             val = build_set_formation_result(
                 args.ps, res,
                 hero_skill=args.hero_skill, psychics_skill=args.psychics_skill,
-                affix_attribute_id=args.affix,
+                affix_attribute_id=args.affix, transform_target=args.transform_target,
             )
         elif args.op == "claim-tasks":
             val = dict(client.eval(build_js(action, False, args.wait_ms)))
