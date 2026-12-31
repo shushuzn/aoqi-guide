@@ -37,6 +37,17 @@ def _load_write_utils():
 
 
 WRITE_UTILS = _load_write_utils()
+
+
+def _load_pet_status_utils():
+    path = os.path.join(HERE, "aoqi-pet-status-utils.py")
+    spec = importlib.util.spec_from_file_location("aoqi_pet_status_utils_for_challenge_strategies", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+PET_STATUS = _load_pet_status_utils()
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-challenge-strategy.json")
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
@@ -450,6 +461,7 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
     if not isinstance(official, dict) or not isinstance(official.get("slots"), list):
         return {"officialAvailable": False, "missingPets": [], "pets": [], "summary": {
             "totalPets": 0, "ownedCount": 0, "missingCount": 0, "missingDirectClaimCount": 0,
+            "availabilityCounts": {},
         }, "accountFormation": None}
     families = build_relatives_map(evo_entries)
     children, parents = build_evo_graphs(evo_entries)
@@ -491,6 +503,15 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
         pack_cands = pack_by_race.get(race) or []
         usable_cands = usable_by_race.get(race) or []
         vip_cands = [p for p in usable_cands if str(p.get("bag") or "") == "vip"]
+        if owned_exact:
+            if usable_cands:
+                status_row = PET_STATUS.classify_instances(usable_cands)
+            else:
+                status_row = PET_STATUS.status_result(PET_STATUS.OWNED_NOT_DEPLOYABLE)
+        elif owned_family:
+            status_row = PET_STATUS.status_result(PET_STATUS.OWNED_RELATIVE_ONLY)
+        else:
+            status_row = PET_STATUS.status_result(PET_STATUS.NOT_OWNED_EXACT)
         row = {
             "slot": slot_entry.get("slot"),
             "raceId": race,
@@ -506,6 +527,9 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
             "packInstanceIds": [int(p["id"]) for p in pack_cands],
             "warehouseInstanceIds": [int(p["id"]) for p in vip_cands],
             "formationUsable": bool(usable_cands),
+            "warehouseNeedsRetrieve": status_row["availability"] == PET_STATUS.WAREHOUSE_NEEDS_RETRIEVE,
+            "availability": status_row["availability"],
+            "availabilityMessage": status_row["availabilityMessage"],
         }
         if owned_family:
             row["status"] = "owned"
@@ -653,6 +677,10 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
         "moveToPack": move_to_pack,
         "unplaceableSlots": unplaceable_slots,
     }
+    availability_counts: dict[str, int] = {}
+    for row in pets_out:
+        key = str(row.get("availability") or "")
+        availability_counts[key] = availability_counts.get(key, 0) + 1
     return {
         "officialAvailable": True,
         "officialLineupId": official.get("id"),
@@ -660,6 +688,9 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
         "psychicsSkill": official.get("psychicsSkill"),
         "pets": pets_out,
         "missingPets": missing_pets,
+        "warehouseNeedsRetrievePets": [
+            row for row in pets_out if row.get("availability") == PET_STATUS.WAREHOUSE_NEEDS_RETRIEVE
+        ],
         "accountFormation": account_formation,
         "summary": {
             "totalPets": len(pets_out),
@@ -668,6 +699,7 @@ def analyze_strategy(strategy: dict[str, Any], *, owned_pets: list[dict[str, Any
             "missingDirectClaimCount": sum(1 for p in missing_pets if p.get("directClaimAvailable")),
             "formationValid": account_formation["valid"],
             "moveToPackCount": len(move_to_pack),
+            "availabilityCounts": availability_counts,
         },
     }
 
@@ -911,6 +943,22 @@ def print_summary(doc: dict[str, Any], out_path: str) -> None:
         "officialAvailable": analysis.get("officialAvailable"),
         "totalPets": summary.get("totalPets", 0),
         "ownedCount": summary.get("ownedCount", 0),
+        "packReadyCount": sum(
+            1 for p in (analysis.get("pets") or [])
+            if p.get("availability") == PET_STATUS.PACK_READY
+        ),
+        "warehouseNeedsRetrieveCount": sum(
+            1 for p in (analysis.get("pets") or [])
+            if p.get("availability") == PET_STATUS.WAREHOUSE_NEEDS_RETRIEVE
+        ),
+        "warehouseNeedsRetrievePets": [
+            {
+                "raceId": p.get("raceId"),
+                "name": p.get("name"),
+                "warehouseInstanceIds": p.get("warehouseInstanceIds") or [],
+            }
+            for p in (analysis.get("warehouseNeedsRetrievePets") or [])
+        ],
         "missingCount": summary.get("missingCount", 0),
         "missingDirectClaimCount": summary.get("missingDirectClaimCount", 0),
         "missingPets": missing,

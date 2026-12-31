@@ -75,6 +75,11 @@ SKILL_CONTRACT_CLAUSES = (
     '遇到缺模型时不得停止',
     '必须按官方技能原文逐只整段补充建模',
     '缺面板时补齐/刷新面板',
+    'scripts/aoqi-lineup-audit.py',
+    '不得凭名称子串、OCR 或印象断言',
+    '仓库已拥有需取回',
+    '目标进化前置只从官方 `pet-evo-config.json` 的 `requiredRaces` 读取',
+    '攻略阵容里的精灵不得当作目标前置',
 )
 
 

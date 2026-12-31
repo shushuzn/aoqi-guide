@@ -37,7 +37,8 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
 | `tests/test_aoqi_challenge_bridge.py` | 挑战→培养只读桥接：状态/面板新鲜度门禁、确认状态区分、战报瓶颈与只读动作、候选/CLI 组装与仓库外输出拒绝 |
 | `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序、候选分类、图鉴多形态解析与 id 排除、缺字段中性评分、前置状态汇总/筛选、前置链与统一拥有统计、桥接结果合并与 `nextAction` 细化 |
-| `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
+| `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；分析输出 `availability`/`warehouseNeedsRetrievePets` 统一口径；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
+| `tests/test_aoqi_lineup_audit.py` | 外部攻略精灵名单只读核对：官方名/简称/别名/raceId 解析、名称歧义与冲突待核对、背包/仓库/未拥有统一状态、目标进化前置仅取官方 `requiredRaces` 并与阵容隔离、严格读取、仓库外输出门禁与 SKILL 硬性事实规则文本 |
 | `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
 | `tests/test_aoqi_contract.py` | 契约兽绑定/解绑接口包装：`2_1_23` 契约信息、金币费用与材料前置、阻断条件、写后回读与前置失败即停 |
 | `tests/test_aoqi_daily.py` | 每日签到与每日/周活跃奖励接口包装：状态归一化（含 `po`/`pg`，状态仅 `optionCount` 不含完整选项表）、固定奖励与任选隔离、未知状态阻断、`--op select` 官方选项表/`po`/`pg` 占位与 PetOpen `evoType` 前置校验、写前实时背包+仓库快照刷新与失败零写入中止、PetOpen `1019_1→1022_1` 串接（evoType 1/3 直接新获得、evoType 2 自动/`--select-prereq-id` 选前置）、PetGain 直接获得与写后 `pg`/实时持有校验、`--select-option` 与 `--select-race` 组合补全 `selectedRaceId`、偶数天神运极品 `ch/pi/ci` 与材料补偿 `pi=-1`、`reachCombo` 缺失/None 写前阻断与写后严格回读、拥有缓存新鲜度拒绝未来时间戳与非法上限、`kind:select` 契约步骤、写入顺序/回读与失败即停 |
@@ -62,7 +63,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_stargod_exchange.py` | 星神魔盒四页签配置/限购计数、金换红计划与载荷、红换红钻石阻断、写后回读/超时两态、契约门禁 |
 | `tests/test_aoqi_stargod_hunt.py` | 星神猎取五境界消耗与 sgms 位解析、单次/50连猎/五连猎计划与金币阻断、回包奖励解析、写后回读/超时两态、契约门禁 |
 | `tests/test_aoqi_honor_medal.py` | 荣誉勋章/成就接口包装：`131_1/131_2/131_3` 状态归一化、成就等级与荣誉等级奖励计划、精灵/皮肤奖励 `pi`、写后回读校验与门禁 |
-| `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、官方攻略只读入口、PetOpen evoType=3 可直接新获得标签、离线阵容候选与直接单次失败自动回退 |
+| `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、官方攻略只读入口、PetOpen evoType=3 可直接新获得标签、离线阵容候选（含仓库排除披露与 `--include-ids` 仓库提示）与直接单次失败自动回退 |
 | `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
 | `tests/test_aoqi_newbietraining_fallback_cli.py` | 逐梦之途回退日志观测、关卡草稿与 CLI 门禁/缺失模型拦截 |
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停、无解/确认失败输出只读培养计划 |

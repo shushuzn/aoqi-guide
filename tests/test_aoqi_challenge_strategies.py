@@ -104,6 +104,9 @@ def test_parse_and_missing_direct_new_gain():
     assert a["officialAvailable"] is True
     by_race = {p["raceId"]: p for p in a["pets"]}
     assert by_race[1004]["owned"] is True and by_race[1004]["formationUsable"] is True
+    assert by_race[1004]["availability"] == "warehouse_needs_retrieve"
+    assert by_race[1004]["warehouseNeedsRetrieve"] is True
+    assert "取回背包" in by_race[1004]["availabilityMessage"]
     assert by_race[1004]["warehouseInstanceIds"] == [601]
     # evoType=3 + 已通过 PetOpen 节点：缺失精灵必须判为可直接新获得，而不是阻塞
     missing = a["missingPets"]
@@ -151,7 +154,9 @@ def test_all_owned_formation_and_relatives():
     assert [x["petId"] for x in form["moveToPack"]] == [601]
     assert a["summary"] == {"totalPets": 2, "ownedCount": 2, "missingCount": 0,
                             "missingDirectClaimCount": 0, "formationValid": True,
-                            "moveToPackCount": 1}
+                            "moveToPackCount": 1,
+                            "availabilityCounts": {"pack_ready": 1, "warehouse_needs_retrieve": 1}}
+    assert [p["raceId"] for p in a["warehouseNeedsRetrievePets"]] == [2002]
     # 同进化链有其它形态时不算缺精灵，但无目标形态背包实例时不能直接写入阵型
     owned_rel = [
         {"id": 701, "raceId": 2000, "name": "前置形态", "bag": "pack", "power": 500},
@@ -161,7 +166,10 @@ def test_all_owned_formation_and_relatives():
     row = next(p for p in b["pets"] if p["raceId"] == 2001)
     assert row["owned"] is True and row["ownedExact"] is False
     assert row["ownedViaRelatives"] == [2000] and row["formationUsable"] is False
+    assert row["availability"] == "owned_relative_only"
     assert b["missingPets"] == [] and b["accountFormation"]["valid"] is False
+    assert b["summary"]["availabilityCounts"]["owned_relative_only"] == 1
+    assert b["summary"]["availabilityCounts"]["pack_ready"] == 1
     print("  ok  完整阵容映射、仓库精灵待取回与进化链拥有判定")
 
 

@@ -260,7 +260,7 @@ def validate_lineup(stage: dict, lineup: list[tuple[int, str]], pool: set[str], 
         errs.append(f"关卡限制最多上阵 {max_sm} 名通灵师，当前 {sm_count} 名")
     for cell, sid in lineup:
         if sid not in pool:
-            errs.append(f"格{cell} {sid} 不在账号扫描候选池里（先 --regen-pool 或先建模）")
+            errs.append(f"格{cell} {sid} 不在账号扫描候选池里（先 --regen-pool 或先建模；若在仓库需先取回背包重扫，不是未拥有或不能用）")
         if sid not in sp:
             errs.append(f"格{cell} {sid} 没有规则模型")
         elif not (sp[sid].get("normal") and sp[sid].get("super")):
@@ -978,7 +978,7 @@ def main(argv=None) -> int:
             if not (rules["spirits"][sid].get("normal") and rules["spirits"][sid].get("super")):
                 raise SystemExit(f"配对{label} {sid} 缺普攻/超杀模型，不能参战")
         if summon_pair[0] not in pool:
-            raise SystemExit(f"配对召唤师 {summon_pair[0]} 不在账号扫描候选池里")
+            raise SystemExit(f"配对召唤师 {summon_pair[0]} 不在账号扫描候选池里（若在仓库需先取回背包重扫，不是未拥有或不能用）")
         pool.add(summon_pair[1])
     panels = load_json_map(args.panel_file, "面板文件")
     flags = load_json_map(args.flags_file, "flag 文件")

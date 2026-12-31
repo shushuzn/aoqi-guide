@@ -102,6 +102,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
   （规范 id/名称/缩略图、按图鉴 id 排除已拥有、缺字段标图鉴未收录）、`prereqSummary` 与 `--prereq-filter all|met|actionable|blocked|check`，
   支持 `--evo-config-file`、`--stats-scope modern|all`，输出共享前置链 `prereqChain`/`firstMissing`/`chainTruncated`，前置缺失输出 `nextAction=get_prerequisite`。
   两者都复用公开图鉴索引并按「已拥有总数 / 图鉴匹配数 / 未匹配数 / 纳入统计数」统一口径，职业/属性只统计匹配精灵；都只读离线数据，入口是否开放与前置核验仍需在游戏内或实时核验。
+- 官方挑战攻略 `scripts/aoqi-challenge-strategies.py` 与外部攻略名单核对 `scripts/aoqi-lineup-audit.py` 使用统一拥有状态：`pack_ready` / `warehouse_needs_retrieve` / `owned_relative_only` / `not_owned_exact` 等；仓库已拥有（`bag=vip`）在背包取回后即可上阵，不得汇报成缺失或不能用。目标进化前置只从官方 `docs/data/pet-evo-config.json` 的 `requiredRaces` 读取，攻略阵容精灵不等于目标前置。
 - 直接领取候选要用 `scripts/aoqi-claim-check.py` 做只读实时核验，不能把离线 `direct_claim` 当成已确认可领取：
   ```bash
   python3 scripts/aoqi-claim-check.py --candidates ../aoqi-challenge-candidates.json \

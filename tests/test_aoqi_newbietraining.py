@@ -440,6 +440,33 @@ def test_lineup_planner():
     print("  ok  阵容候选启发式打分、九槽位/召唤搭档与克制锁")
 
 
+def test_lineup_warehouse_exclusion_reporting():
+    lp = load_lineup_mod()
+    raw = {"pets": [
+        *[
+            {"id": 500 + i, "raceId": 600 + i, "name": f"[灵初]背包宠{i}", "attr": attr,
+             "power": 10000 + i, "level": 120, "bag": "pack"}
+            for i, attr in enumerate(["神草", "神火", "神水", "神光", "神暗", "神幻"])
+        ],
+        {"id": 707, "raceId": 7094, "name": "[灵初]壮志承运·青云", "attr": "神水",
+         "power": 99999, "level": 120, "bag": "vip"},
+    ]}
+    owned = lp.normalize_owned(raw)
+    warehouse = lp.extract_warehouse_pets(raw)
+    assert [p["id"] for p in warehouse] == [707] and warehouse[0]["bag"] == "vip"
+    plan = lp.build_plan(owned, [], warehouse_pets=warehouse, limit=1)
+    assert plan["warehouseExcludedCount"] == 1
+    assert plan["warehouseExcluded"]["raceIds"] == [7094]
+    assert "已拥有" in plan["warehouseExcluded"]["note"] and "不是未拥有或不能用" in plan["warehouseExcluded"]["note"]
+    try:
+        lp.rank_lineup_candidates(owned, [], include_ids={707}, warehouse_ids={707}, limit=1)
+    except lp.ConfigError as exc:
+        assert "仓库" in str(exc) and "取回背包" in str(exc) and "不是未拥有或不能用" in str(exc), str(exc)
+    else:
+        raise AssertionError("仓库实例强制上阵应提示取回背包，而不是当作不存在")
+    print("  ok  阵容候选显式披露仓库排除项并提示取回背包")
+
+
 def test_lineup_auto_excludes_contract_beast():
     lp = load_lineup_mod()
     owned_raw = {
@@ -1666,6 +1693,7 @@ def main():
     test_battle_response_with_br_and_formation_js()
     test_lineup_planner()
     test_lineup_auto_excludes_contract_beast()
+    test_lineup_warehouse_exclusion_reporting()
     test_set_formation_contract_validation()
     test_run_auto_challenge_lineup_rotation()
     test_run_auto_challenge_same_lineup_grind()

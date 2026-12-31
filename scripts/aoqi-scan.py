@@ -764,7 +764,8 @@ def summoner_id_of(pet: dict) -> int:
 def deployable_owned_sids(pets: list[dict]) -> list[str]:
     """返回可直接上阵的已拥有图鉴 sid：仅背包（bag=pack），排除契约兽（summonerId > 0）。
 
-    仓库（bag=vip）精灵不能直接上阵；需要使用仓库精灵时先到游戏内取回背包并重新扫描。
+    仓库（bag=vip）精灵已属于账号拥有，只是不进入候选池；先在游戏内取回背包并重新扫描即可上阵，
+    不是未拥有或不能用。
     """
     resolver = make_pet_sid_resolver()
     sids = set()
@@ -1083,7 +1084,8 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
         # 以当前图鉴索引重新匹配原始精灵列表，避免旧缓存里的 owned 字段漏掉后来补录的图鉴条目；
-        # 候选池只保留背包中可直接上阵精灵（bag=pack），仓库宠物先取回背包并重扫，契约兽（summonerId > 0）不得单独进入求解/阵型。
+        # 候选池只保留背包中可直接上阵精灵（bag=pack）；仓库精灵已拥有，取回背包并重扫即可进入候选池，
+        # 不是未拥有或不能用；契约兽（summonerId > 0）不得单独进入求解/阵型。
         owned = deployable_owned_sids(pets)
     else:
         owned = data.get("owned")

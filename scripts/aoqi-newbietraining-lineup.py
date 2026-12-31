@@ -179,6 +179,40 @@ def normalize_owned(raw: Any) -> list[dict[str, Any]]:
     return list(best.values())
 
 
+def extract_warehouse_pets(raw: Any) -> list[dict[str, Any]]:
+    """提取拥有快照中的仓库精灵（bag!=pack），用于显式披露候选池排除项。"""
+    if isinstance(raw, dict):
+        pets = raw.get("pets")
+    elif isinstance(raw, list):
+        pets = raw
+    else:
+        pets = None
+    if not isinstance(pets, list):
+        raise ConfigError("拥有快照缺少 pets 列表")
+    out: list[dict[str, Any]] = []
+    for item in pets:
+        if not isinstance(item, dict):
+            continue
+        bag = str(item.get("bag") or "pack")
+        if bag == "pack":
+            continue
+        try:
+            pet_id = int(item.get("id") or 0)
+            race_id = int(item.get("raceId") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pet_id <= 0 or race_id <= 0:
+            continue
+        out.append({
+            "id": pet_id,
+            "raceId": race_id,
+            "name": str(item.get("name") or ""),
+            "bag": bag,
+            "level": int(item.get("level") or 0),
+        })
+    return out
+
+
 def parse_summon_pair(text: str | None) -> tuple[int, int] | None:
     if not text:
         return None
@@ -415,6 +449,7 @@ def rank_lineup_candidates(
     include_ids: set[int] | list[int] | None = None,
     require_attrs: dict[str, int] | None = None,
     limit: int = 6,
+    warehouse_ids: set[int] | None = None,
 ) -> list[dict[str, Any]]:
     """生成按启发式分数排序、去重后的阵型候选（ps 字符串）。
 
@@ -436,7 +471,15 @@ def rank_lineup_candidates(
         raise ConfigError("include_ids 必须为正整数实例 id")
     missing_include = sorted(x for x in forced_include if x not in by_id)
     if missing_include:
-        raise ConfigError(f"--include-ids 的实例不在当前拥有快照的背包精灵中：{missing_include}")
+        in_warehouse = sorted(set(missing_include) & set(warehouse_ids or ()))
+        if in_warehouse:
+            raise ConfigError(
+                f"--include-ids 的实例在仓库（bag=vip），需先在游戏内取回背包并重新扫描候选池：{in_warehouse}；"
+                "仓库精灵已拥有，不是未拥有或不能用"
+            )
+        raise ConfigError(
+            f"--include-ids 的实例不在当前拥有快照的背包精灵中（可能未拥有或仅仓库有）：{missing_include}"
+        )
     if forced_include & excluded:
         raise ConfigError("--include-ids 与 --exclude-ids 冲突")
     attr_req = {normalize_attr(k): int(v) for k, v in (require_attrs or {}).items()}
@@ -453,8 +496,10 @@ def rank_lineup_candidates(
         if s0 <= 0 or s1 <= 0 or s0 == s1:
             raise ConfigError("--summon-pair 需要两个不同的正整数实例 id")
         if s0 not in by_id or s1 not in by_id:
+            wh = sorted({s0, s1} & set(warehouse_ids or ()))
+            suffix = "；其中在仓库的实例需先取回背包并重新扫描" if wh else ""
             raise ConfigError(
-                f"--summon-pair {s0}:{s1} 的召唤师或召唤兽不在当前拥有快照的背包精灵中，禁止只取其一上阵"
+                f"--summon-pair {s0}:{s1} 的召唤师或召唤兽不在当前拥有快照的背包精灵中，禁止只取其一上阵{suffix}"
             )
         if {s0, s1} & excluded:
             raise ConfigError("--summon-pair 与 --exclude-ids 冲突")
@@ -606,7 +651,7 @@ def rank_lineup_candidates(
     return unique[:limit]
 
 
-def load_owned_file(path: str) -> list[dict[str, Any]]:
+def load_owned_file(path: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
@@ -614,7 +659,7 @@ def load_owned_file(path: str) -> list[dict[str, Any]]:
         raise ConfigError(f"读取拥有快照失败：{e}") from e
     except json.JSONDecodeError as e:
         raise ConfigError(f"拥有快照不是合法 JSON：{e}") from e
-    return normalize_owned(raw)
+    return normalize_owned(raw), extract_warehouse_pets(raw)
 
 
 def load_enemy_file(path: str) -> list[dict[str, Any]]:
@@ -637,10 +682,14 @@ def build_plan(
     include_ids: set[int] | list[int] | None = None,
     require_attrs: dict[str, int] | None = None,
     limit: int = 6,
+    warehouse_pets: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    warehouse_rows = [p for p in (warehouse_pets or []) if isinstance(p, dict)]
+    warehouse_ids = {int(p.get("id") or 0) for p in warehouse_rows if int(p.get("id") or 0) > 0}
     cands = rank_lineup_candidates(
         owned, enemy_units, summon_pair=summon_pair, exclude_ids=exclude_ids,
-        include_ids=include_ids, require_attrs=require_attrs, limit=limit
+        include_ids=include_ids, require_attrs=require_attrs, limit=limit,
+        warehouse_ids=warehouse_ids,
     )
     excluded = sorted({int(x) for x in (exclude_ids or [])})
     included = sorted({int(x) for x in (include_ids or [])})
@@ -655,6 +704,12 @@ def build_plan(
         "excludeIds": excluded,
         "includeIds": included,
         "requireAttrs": attr_req,
+        "warehouseExcludedCount": len(warehouse_rows),
+        "warehouseExcluded": {
+            "count": len(warehouse_rows),
+            "raceIds": sorted({int(p["raceId"]) for p in warehouse_rows if p.get("raceId")}),
+            "note": "仓库精灵已拥有，取回背包并重新扫描后可进入候选池；不是未拥有或不能用。",
+        },
         "candidates": cands,
         "note": "离线启发式候选排序，不保证实战必胜；未发送任何游戏写请求。",
     }
@@ -672,7 +727,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default=DEFAULT_OUT, help="候选计划输出路径（默认仓库外 aoqi-newbietraining-lineup.json）")
     args = ap.parse_args(argv)
     try:
-        owned = load_owned_file(args.owned)
+        owned, warehouse_pets = load_owned_file(args.owned)
         enemy = load_enemy_file(args.enemy_team) if args.enemy_team else []
         pair = parse_summon_pair(args.summon_pair)
         excluded = parse_id_list(args.exclude_ids)
@@ -680,7 +735,8 @@ def main(argv: list[str] | None = None) -> int:
         require_attrs = parse_attr_requirements(args.require_attr)
         plan = build_plan(
             owned, enemy, summon_pair=pair, exclude_ids=excluded,
-            include_ids=included, require_attrs=require_attrs, limit=args.limit
+            include_ids=included, require_attrs=require_attrs, limit=args.limit,
+            warehouse_pets=warehouse_pets,
         )
     except ConfigError as e:
         print(f"错误：{e}", file=sys.stderr)

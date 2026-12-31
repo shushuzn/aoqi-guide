@@ -13,11 +13,23 @@
 - `aoqi-scan.py` 默认 `--need owned,pool`：只读背包 + 仓库列表并更新拥有清单/候选池，跳过仓库逐只 `viewSinglePet` 详情；`--need cards` 补昵称卡，`--need panels --panel-sids <sid,...>` 定点补抓面板，未请求的缓存域保留旧值。
 - 不确定刷新什么时用 `python3 scripts/aoqi-refresh.py --need owned,pool,panels --panel-sids 321581 --check` 查看新鲜度与最小命令；领取/选精灵前用 `scripts/aoqi-preclaim-refresh.py` 只刷新拥有身份字段（
   `refreshScope=["owned"]`），保留旧面板与昵称卡。
-- 账号扫描记录背包宠物的契约关系 `summonerId / summonerRaceId / summonedId`；候选池只包含 `bag=pack` 的背包精灵（`bag=vip` 仓库精灵不进入候选池），并排除 `summonerId>0` 的契约兽；需要使用仓库精灵时先在游戏内取回背包并重新扫描候选池。存在合法背包配对时本地求解/确认用 `--summon-pair` 补入并保持 7 人阵。
+- 账号扫描记录背包宠物的契约关系 `summonerId / summonerRaceId / summonedId`；候选池只包含 `bag=pack` 的背包精灵，并排除 `summonerId>0` 的契约兽；仓库精灵（`bag=vip`）已拥有，只是不进入候选池，需要时先在游戏内取回背包并重新扫描，不是未拥有或不能用。存在合法背包配对时本地求解/确认用 `--summon-pair` 补入并保持 7 人阵。
 - 检查保存的账号凭据用 `python3 scripts/aoqi-scan.py --check-credential`：只读校验默认仓库上级 `.aoqi-login/account.json` 字段/权限并试换 `h5_auth_sid`（默认路径缺失时自动从旧仓库内 `.aoqi-login` 复制迁移），不启动浏览器、不扫描、不写缓存。
 - 已有登录页面的浏览器调试端口可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号；`--headless` 会换会话，仅用户明确允许时使用。
   无头模式未指定 `--chromium` 时按 `AOQI_CHROMIUM` → `/usr/local/bin/chromium` → 系统 Chromium 回退，启用 SwiftShader 并预检 WebGL，
   等待 `SocketClient._socketServerClient` 连接就绪后才查询接口；CDP 页面加载卡住时会检查 WebGL 是否可用并区分连接未建立状态。
+
+## 外部攻略阵容与目标前置核对
+
+- 外部攻略/视频/OCR 得到的精灵名单，先写入仓库外 JSON（字符串数组，或 `{name,raceId,slot}` 对象数组/含 `lineup` 或 `pets` 的对象），用只读脚本逐只核对；禁止凭名称子串或印象直接下“形态不对 / 缺失 / 不能用”的结论：
+  ```bash
+  python3 scripts/aoqi-lineup-audit.py --lineup-file ../guide-lineup.json --target-race <raceId> \
+      --owned ../aoqi-owned.json --out ../aoqi-lineup-audit.json
+  ```
+  也可用 `--names "完整官方名,简称"`；`--target-race` 可单独运行。
+- 输出 `lineup[].resolution` 与 `availability`：`pack_ready`（背包可用）、`warehouse_needs_retrieve`（仓库已拥有，按游戏内取回背包后即可上阵，`availabilityMessage` 会注明不是未拥有或不能用）、`not_owned_exact`（快照未找到该官方形态，先核对获取方式/前置，不能断言形态不对）、`ambiguous_name`（名称匹配多个官方形态，必须补完整官方名或 raceId 待核对）、`unverified`（未匹配，待核对）。仓库与背包实例以 `instances`/`packInstanceIds`/`warehouseInstanceIds` 给出；`resolution=race_id_conflict` 为名称与输入 raceId 冲突，不得据任一方下结论。
+- `target` 仅按官方 `docs/data/pet-evo-config.json` 的 `requiredRaces` 给出目标前置及各自 `availability`（`allRequiredOwned` 表示已拥有，包含仓库；`allRequiredInPack` 表示前置都在背包），与 `lineup` 分开；攻略阵容中的精灵不得当作目标前置，也不得把攻略阵容需求混入目标前置汇报。目标 raceId 不在官方进化配置时 `target.configured=false`，不推断前置。
+- `scripts/aoqi-challenge-strategies.py` 的官方阵容分析同样输出 `availability`/`warehouseNeedsRetrievePets`；`warehouse_needs_retrieve` 和 `formationUsable=true` 表示已拥有、按 `accountFormation.moveToPack` 取回背包后可用，不能写成缺失或不能用。
 
 ## 不知道下一步做什么 / 下一步建议
 
