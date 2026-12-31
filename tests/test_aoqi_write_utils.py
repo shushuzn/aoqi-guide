@@ -69,6 +69,10 @@ def test_classify_write_resp_python_and_js_parity():
         [{"__timeout": True}, False, False],
         [{"__error": "boom"}, False, False],
         [{"r": 1, "$": -1}, False, False],
+        [{"r": 1, "$": "3--117"}, False, False],
+        [{"r": 1, "$": "3--117#3--106"}, True, False],
+        [{"r": 1, "$": "1-1000"}, False, False],
+        [{"r": -2, "$": "3--104,-111"}, False, False],
         [{"r": 1}, False, False],
         [{"r": "1"}, False, False],
         [{"r": -1}, False, False],
@@ -87,11 +91,15 @@ def test_classify_write_resp_python_and_js_parity():
     assert py_out[3]["error"] == "timeout" and py_out[3]["ambiguous"] is True and py_out[3]["kind"] == "timeout"
     assert py_out[4]["error"] == "boom" and py_out[4]["ambiguous"] is True and py_out[4]["kind"] == "error"
     assert py_out[5]["error"] == "server $=-1" and py_out[5]["ambiguous"] is True and py_out[5]["kind"] == "dollar"
-    assert py_out[6]["ok"] is True and py_out[8]["definiteFail"] is True and py_out[8]["kind"] == "r"
-    assert py_out[9]["definiteFail"] is True
-    assert py_out[10]["ok"] is False and py_out[10]["definiteFail"] is True
-    assert py_out[11]["ok"] is True and py_out[12]["ok"] is True and py_out[13]["ok"] is True
-    assert py_out[14]["definiteFail"] is True
+    assert py_out[6]["ok"] is True and py_out[6]["kind"] == "ok"
+    assert py_out[7]["ok"] is True and py_out[7]["kind"] == "ok"
+    assert py_out[8]["kind"] == "dollar" and py_out[8]["ambiguous"] is True
+    assert py_out[9]["kind"] == "dollar" and py_out[9]["ambiguous"] is True
+    assert py_out[10]["ok"] is True and py_out[12]["definiteFail"] is True and py_out[12]["kind"] == "r"
+    assert py_out[13]["definiteFail"] is True
+    assert py_out[14]["ok"] is False and py_out[14]["definiteFail"] is True
+    assert py_out[15]["ok"] is True and py_out[16]["ok"] is True and py_out[17]["ok"] is True
+    assert py_out[18]["definiteFail"] is True
     node_script = (
         "const fs = require('fs');\n"
         + mod.WRITE_RESP_CLASSIFIER_JS + "\n"

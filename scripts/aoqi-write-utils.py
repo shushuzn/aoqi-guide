@@ -10,11 +10,20 @@ import stat
 import tempfile
 from typing import Any
 
-WRITE_RESP_CLASSIFIER_JS = r"""  function classifyWriteResp(r, requireR, allowRZero) {
+WRITE_RESP_CLASSIFIER_JS = r"""  function isNonFatalDollar(v) {
+    if (typeof v !== 'string') return false;
+    const parts = v.split('#').map((x) => x.trim());
+    return parts.length > 0 && parts.every((p) => /^3-/.test(p));
+  }
+  function classifyWriteResp(r, requireR, allowRZero) {
     if (!r) return {ok: false, definiteFail: false, ambiguous: true, kind: 'empty_response', error: 'empty response'};
     if (r.__timeout) return {ok: false, definiteFail: false, ambiguous: true, kind: 'timeout', error: 'timeout'};
     if (r.__error) return {ok: false, definiteFail: false, ambiguous: true, kind: 'error', error: String(r.__error)};
-    if (r.$ !== undefined) return {ok: false, definiteFail: false, ambiguous: true, kind: 'dollar', error: 'server $=' + String(r.$)};
+    if (r.$ !== undefined) {
+      const dollarR = r.r;
+      const successNotice = isNonFatalDollar(r.$) && dollarR !== undefined && dollarR !== null && Number(dollarR) === 1;
+      if (!successNotice) return {ok: false, definiteFail: false, ambiguous: true, kind: 'dollar', error: 'server $=' + String(r.$)};
+    }
     if (r.r === undefined || r.r === null) {
       if (requireR) return {ok: false, definiteFail: false, ambiguous: true, kind: 'missing_r', error: 'missing r'};
       return {ok: true, definiteFail: false, ambiguous: false, kind: 'ok', error: ''};
@@ -431,6 +440,23 @@ def write_scan_snapshot(out_path: str, val: Any, *, ok: bool) -> dict[str, Any]:
     }
 
 
+def _is_nonfatal_dollar(value: Any) -> bool:
+    """服务端 $ 扩展错误号：仅 3- 开头（客户端 handleExtErrCode 不处理 3 类）视为非致命提示。"""
+    if not isinstance(value, str):
+        return False
+    parts = [x.strip() for x in value.split("#")]
+    return bool(parts) and all(re.match(r"^3-", p) for p in parts)
+
+
+def _is_one(value: Any) -> bool:
+    if value is None or isinstance(value, bool):
+        return False
+    try:
+        return float(value) == 1.0
+    except (TypeError, ValueError):
+        return False
+
+
 def classify_write_resp(resp: Any, require_r: bool = False, allow_r_zero: bool = False) -> dict[str, Any]:
     """Python 版写回包分类，与 JS classifyWriteResp 保持同一判定口径。
 
@@ -444,8 +470,9 @@ def classify_write_resp(resp: Any, require_r: bool = False, allow_r_zero: bool =
     if resp.get("__error"):
         return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "error", "error": str(resp["__error"])}
     if "$" in resp:
-        return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "dollar",
-                "error": "server $=" + str(resp["$"])}
+        if not (_is_nonfatal_dollar(resp.get("$")) and _is_one(resp.get("r"))):
+            return {"ok": False, "definiteFail": False, "ambiguous": True, "kind": "dollar",
+                    "error": "server $=" + str(resp["$"])}
     raw_r = resp.get("r")
     if raw_r is None:
         if require_r:
