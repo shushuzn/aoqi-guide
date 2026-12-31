@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 神裁探秘包装：新增 `scripts/aoqi-seasonpves4.py`，覆盖 `1008_20261231_sp0` 状态、`sp1` 挑战、`sp2` 领取挂机收益、`sp3` 每周快速领取；按官方 5 塔各 80 层开放批次计算服务器日期已开放层，`challenge --count N` 在同一页面会话内连续推进 N 层，失败时同阵最多尝试 10 次；读取当前阵型并校验全部为灵初时代，写前校验全灵初阵型/塔开放状态/领取次数，默认只读预览，`--apply --user-said` 写后回读 `sp0` 校验层数、挂机币清零与快速领取次数；补充离线测试、脚本索引、活动工具文档与 Makefile。
+
 - 外部攻略阵容核对与事实汇报口径：新增只读 `scripts/aoqi-lineup-audit.py`，按官方图鉴索引/`pet-evo-config.json`/拥有快照核对攻略精灵名单，输出名称解析（完整名/简称/别名/raceId/歧义/冲突）、统一拥有状态（`pack_ready`/`warehouse_needs_retrieve`/`not_owned_exact`/`ambiguous_name`/`unverified`）与目标前置（仅取官方 `requiredRaces`，与阵容隔离）；新增公共 `scripts/aoqi-pet-status-utils.py` 统一背包/仓库状态口径；`scripts/aoqi-challenge-strategies.py` 输出 `availability`/`warehouseNeedsRetrievePets` 并区分仓库已拥有需取回；`scripts/aoqi-newbietraining-lineup.py` 显式披露仓库排除项，`--include-ids` 命中仓库实例时提示取回背包；同步 `SKILL.md` 硬性事实汇报规则、账号操作/挑战参考、脚本索引、`check_data.py` 技能契约与回归测试。
 
 - 内层确认字段与双写事务收口：`scripts/aoqi-next-step.py` 将 `ltxl.summary.open`、`lingchuwen.summary.complete`、每日/每周活跃奖品 `claimable`、VIP `weekly/monthly.canClaim`、龙庭积分奖励 `eligible/claimed` 与战场 `buffIds` 元素改为必需或严格类型校验，缺失/类型错误按内层结构畸形记入 `errorSources`/`warnings` 并剔除来源；永恒战场商店复核 `snapshot.ok`/`after.ok`、条目与商店行的 `forbidden`/`unlocked`/`remaining`/`cost`/`costCurrency=4:3237`、`currency` 余额与 `maxAffordableQty`，`after.ok=false` 不参与汇总；`scripts/aoqi-activity.py` 新增只读 `summarize(active_only=True)` 与 `--active-only`，摘要过滤 `available=false` 的已结束/未开放活动并输出 `filteredUnavailable`，原始 JSON 仍保留；`scripts/aoqi-refresh.py` 的 `panels.json`/`meta.json` 双写失败时回滚 `panels.json`（原文件不存在则删除新文件），同步前严格校验原档案 panels；补充对应回归测试与文档。

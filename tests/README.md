@@ -33,6 +33,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_eternalbattlefield_shop.py` | 永恒战场兑换商店（serverId=1）配置、pr/ulw 解锁、战勋余额与禁换阻断、神运极品复合组合与满1条星迹逐链展开、JS 负载与门禁 |
 | `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定、失败尝试记录阻断及损坏/条目畸形记录 fail-closed 与离线 CLI 门禁 |
 | `tests/test_aoqi_longtingxunli.py` | 龙庭巡礼活动包装：`1008_20261231_ltxl_0_0/0_6/1_1/1_8` 状态解析、积分奖励档位与 `all` 领取计划、创建/挑战/解散/退出队伍门禁与载荷、全灵初阵型/体力/冷却/门票校验、`1_10` 结果与写后回读判定、离线 CLI 门禁 |
+| `tests/test_aoqi_seasonpves4.py` | 神裁探秘活动包装：`1008_20261231_sp0/1/2/3` 状态解析、5 塔 80 层开放批次计算、挂机收益/每周快速领取/挑战门禁与载荷、全灵初阵型校验、胜负与层数推进回读判定、离线 CLI 门禁 |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
 | `tests/test_aoqi_challenge_bridge.py` | 挑战→培养只读桥接：状态/面板新鲜度门禁、确认状态区分、战报瓶颈与只读动作、候选/CLI 组装与仓库外输出拒绝 |

@@ -33,6 +33,14 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 体力与 20 秒冷却，写后回读 `0_0` 校验门票/队伍/累计伤害/总积分与 `progress.ps` 已领标记。
 默认只读预览；`--apply --user-said` 才发送写请求，积分奖励支持 `--index <serverId>` 或 `all`，结果只写仓库外。
 
+### 神裁探秘
+
+`scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战、`sp2` 领取挂机收益、`sp3` 每周快速领取；
+按官方 `SPVES4Config.BOSS_PLAN` 的 5 塔各 80 层开放批次计算服务器日期已开放层数，读取当前阵型并校验全部为灵初时代。
+`challenge` 使用 `use`/`sweep:false`/`ti=towerId+1` 与 `ActUtil.getNewChangeSetId()` 生成的 `ci`，`--count N` 在同一页面会话
+连续推进 N 层，失败时同阵最多尝试 10 次；`--tower` 默认取首个仍有已开放层的塔。默认只读预览；
+`--apply --user-said` 才发送写请求，`sp2/sp3` 写后回读挂机币清零与本周次数变化，`sp1` 写后回读对应塔层数推进，结果只写仓库外。
+
 ### 活跃福利
 
 `scripts/aoqi-urc.py` 封装活跃福利（`universalrewardscenter`）TAB1 签到送福利：
