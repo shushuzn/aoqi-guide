@@ -320,6 +320,7 @@ def test_battle_response_with_br_and_formation_js():
     form_js3 = mod.build_formation_js("1#2#3#4#5#6#7#8#9", 3000, transform_target=152)
     assert '"transformTarget": 152' in form_js3 and "transform-readback-mismatch" in form_js3
     assert "svc_transform: gotTransform" in form_js3 and "&' + cfg.transformTarget + ':0'" in form_js3
+    assert "event_transform: evtTsd" in form_js3 and "extra.params.fl" in form_js3
     for bad_target in (0, -3):
         try:
             mod.build_formation_js("1#2#3#4#5#6#7#8#9", transform_target=bad_target)

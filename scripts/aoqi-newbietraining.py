@@ -1029,7 +1029,11 @@ def build_formation_js(
               const got = String(f.ps || '');
               const matched = got === String(cfg.ps);
               const gotTransform = (f && typeof f.transformSkillToString === 'function') ? String(f.transformSkillToString()) : '';
-              const transformMatched = cfg.transformTarget === null || gotTransform.indexOf('&' + cfg.transformTarget + ':0') >= 0;
+              const evtFl = extra && extra.params && Array.isArray(extra.params.fl) ? extra.params.fl : [];
+              const evtTsd = evtFl.length && evtFl[0] ? String(evtFl[0].tsd || '') : '';
+              const transformNeedle = cfg.transformTarget === null ? '' : ('&' + cfg.transformTarget + ':0');
+              const transformMatched = cfg.transformTarget === null
+                || gotTransform.indexOf(transformNeedle) >= 0 || evtTsd.indexOf(transformNeedle) >= 0;
               resolve(Object.assign({
                 ok: matched && transformMatched && !(extra && extra.error),
                 svc_ps: got,
@@ -1038,6 +1042,7 @@ def build_formation_js(
                 svc_psychics_skill: f.psychicsSkill,
                 svc_affix: f.affixAttributeId,
                 svc_transform: gotTransform,
+                event_transform: evtTsd,
                 error: (extra && extra.error) || (matched ? null : 'readback-mismatch')
                   || (transformMatched ? null : 'transform-readback-mismatch'),
               }, extra || {}));
