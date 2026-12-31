@@ -229,8 +229,40 @@ def parse_picks(pick_args: list[str]) -> list[tuple[int, int]]:
     return merged
 
 
+MATERIAL_KINDS = ("BatchMaterial", "Material")
+NON_EXCHANGEABLE_KINDS = ("DisplayOnly",)
+
+
+def is_material_item(item: dict[str, Any]) -> bool:
+    return item.get("kind") in MATERIAL_KINDS
+
+
+def pending_non_material(cfg: dict[str, Any], state: dict[str, Any], item: dict[str, Any]) -> list[dict[str, Any]]:
+    """同货币下尚未兑完的非材料奖励（精灵/养成等）；材料必须等其他奖励全部兑完才能兑换。"""
+    pending: list[dict[str, Any]] = []
+    for other in cfg["items"].values():
+        sid = int(other["serverId"])
+        if sid == int(item["serverId"]):
+            continue
+        if is_material_item(other) or other["kind"] in NON_EXCHANGEABLE_KINDS:
+            continue
+        if other["costType"] != item["costType"] or other["costId"] != item["costId"]:
+            continue
+        used = int(state["items"][sid]["tl"])
+        limit = int(other["limit"])
+        if used < limit:
+            pending.append({
+                "serverId": sid, "name": other["name"], "kind": other["kind"],
+                "used": used, "limit": limit,
+            })
+    return pending
+
+
 def build_plan(op: str, state: dict[str, Any], cfg: dict[str, Any], picks: list[tuple[int, int]]) -> dict[str, Any]:
-    plan: dict[str, Any] = {"op": op, "kind": op, "allowed": True, "blockedReasons": [], "items": []}
+    plan: dict[str, Any] = {
+        "op": op, "kind": op, "allowed": True, "blockedReasons": [], "items": [],
+        "materialLastPolicy": True,
+    }
     if op == "info":
         return plan
     if op != "exchange":
@@ -270,6 +302,16 @@ def build_plan(op: str, state: dict[str, Any], cfg: dict[str, Any], picks: list[
             row["forbiddenReason"] = reason
             row["allowed"] = False
             row["blockedReasons"].append(reason)
+        if is_material_item(item):
+            row["material"] = True
+            pending = pending_non_material(cfg, state, item)
+            if pending:
+                row["pendingNonMaterial"] = pending
+                row["allowed"] = False
+                text = "、".join(f"{x['name']}({x['used']}/{x['limit']})" for x in pending)
+                row["blockedReasons"].append(
+                    f"材料奖励只能在同货币其他奖励全部兑换完后兑换：尚未兑完 {text}"
+                )
         if item["costType"] != 4:
             row["allowed"] = False
             row["blockedReasons"].append(f"暂不支持非材料代币类型 {item['costType']}")

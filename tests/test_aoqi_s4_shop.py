@@ -61,16 +61,43 @@ def test_config_and_state_parse():
             raise AssertionError("应拒绝畸形状态")
 
 
+def fully_redeemed_non_material(mod, cfg, cost_id, extra=None):
+    tl = {}
+    for item in cfg["items"].values():
+        if item["costType"] == 4 and item["costId"] == cost_id and not mod.is_material_item(item) and item["kind"] not in mod.NON_EXCHANGEABLE_KINDS:
+            tl[item["serverId"]] = item["limit"]
+    tl.update(extra or {})
+    return tl
+
+
 def test_plan_gates():
     mod = load_mod()
     cfg = mod.load_config()
     state = mod.parse_state(make_state(mod, cfg), cfg)
     picks = mod.parse_picks(["143:5", "150:6"])
-    plan = mod.build_plan("exchange", state, cfg, picks)
-    assert plan["allowed"] is True and len(plan["items"]) == 2
-    assert plan["items"][0]["limitAfter"] == 5 and plan["items"][0]["costTotal"] == 2500
-    assert plan["items"][1]["costTotal"] == 2400 and plan["items"][1]["limitAfter"] == 6
-    assert plan["balancesAfter"][3307] == 20 and plan["balancesAfter"][3304] == 100
+    blocked = mod.build_plan("exchange", state, cfg, picks)
+    assert blocked["allowed"] is False and len(blocked["items"]) == 2
+    assert blocked["materialLastPolicy"] is True
+    assert all(row["material"] is True and row["allowed"] is False for row in blocked["items"])
+    assert all(any("材料奖励只能在同货币其他奖励全部兑换完后兑换" in r for r in row["blockedReasons"]) for row in blocked["items"])
+    pending143 = {x["serverId"] for x in blocked["items"][0]["pendingNonMaterial"]}
+    assert 126 in pending143 and 141 in pending143
+    pending150 = {x["serverId"] for x in blocked["items"][1]["pendingNonMaterial"]}
+    assert 147 in pending150 and 149 in pending150
+    # 聚星石加入全局禁换后，即使同货币其他奖励已兑完也不允许
+    s3307_done = mod.parse_state(make_state(mod, cfg, tl=fully_redeemed_non_material(mod, cfg, 3307)), cfg)
+    p139 = mod.build_plan("exchange", s3307_done, cfg, mod.parse_picks(["139:1"]))
+    assert p139["allowed"] is False and any("禁止兑换聚星石" in e for e in p139["blockedReasons"])
+    assert any("禁止兑换聚星石" in e for e in p139["items"][0]["blockedReasons"])
+
+    # 同货币非材料奖励全部兑完后，材料才允许兑换；批量材料不再另设 override 开关
+    plan = mod.build_plan("exchange", s3307_done, cfg, mod.parse_picks(["143:5"]))
+    assert plan["allowed"] is True and plan["items"][0]["limitAfter"] == 5
+    assert plan["items"][0]["costTotal"] == 2500 and plan["balancesAfter"][3307] == 20
+    state3304 = mod.parse_state(make_state(mod, cfg, tl=fully_redeemed_non_material(mod, cfg, 3304), materials={3304: 2500}), cfg)
+    plan2 = mod.build_plan("exchange", state3304, cfg, mod.parse_picks(["150:6"]))
+    assert plan2["allowed"] is True and plan2["items"][0]["costTotal"] == 2400
+    assert plan2["balancesAfter"][3304] == 100 and plan2["items"][0]["limitAfter"] == 6
 
     # 禁换、未解锁、超额、余额不足、自选类型、超过限购
     for raw, needle in (
@@ -84,17 +111,18 @@ def test_plan_gates():
         p = mod.build_plan("exchange", state, cfg, mod.parse_picks(raw.split(",")))
         assert p["allowed"] is False, raw
         assert any(needle in e for e in p["blockedReasons"]), (raw, p["blockedReasons"])
-    capped = mod.parse_state(make_state(mod, cfg, tl={143: 23}), cfg)
+    capped = mod.parse_state(make_state(mod, cfg, tl=fully_redeemed_non_material(mod, cfg, 3307, {143: 23})), cfg)
     p = mod.build_plan("exchange", capped, cfg, mod.parse_picks(["143:3"]))
     assert p["allowed"] is False and any("超过限购" in e for e in p["blockedReasons"])
     locked_ok = mod.parse_state(make_state(mod, cfg, hwaf=280), cfg)
-    # 133 为 Choice 仍被类型门禁阻断，但 126 PetOpen 也类型阻断；138 材料禁换
-    assert mod.build_plan("exchange", locked_ok, cfg, mod.parse_picks(["136:1"]))["allowed"] is True
+    # 136 圣冕碎片仍属材料（且限购 1），在其他奖励未兑完前同样被材料顺序门禁阻断
+    p136 = mod.build_plan("exchange", locked_ok, cfg, mod.parse_picks(["136:1"]))
+    assert p136["allowed"] is False and any("材料奖励只能在同货币" in e for e in p136["blockedReasons"])
     lv160 = mod.parse_state(make_state(mod, cfg, hwaf=160), cfg)
     p134 = mod.build_plan("exchange", lv160, cfg, mod.parse_picks(["134:1"]))
     assert p134["allowed"] is False and any("非材料奖励类型 120" in e for e in p134["blockedReasons"])
     info = mod.build_plan("info", state, cfg, [])
-    assert info["allowed"] is True
+    assert info["allowed"] is True and info["materialLastPolicy"] is True
     try:
         mod.parse_picks(["0:1"])
     except ValueError:
@@ -126,7 +154,21 @@ def test_js_and_offline_cli():
         r = run_cli(["--op", "info", "--offline", "--state-file", state_path, "--out", out_path])
         assert r.returncode == 0 and "S4 商店" in r.stdout and "代币3307=2520" in r.stdout
         r = run_cli(["--op", "exchange", "--pick", "143:5", "--offline", "--state-file", state_path, "--out", out_path])
-        assert r.returncode == 0 and "玩法1代币" in r.stdout
+        assert r.returncode == 0 and "阻断" in r.stdout and "材料奖励只能在同货币其他奖励全部兑换完后兑换" in r.stdout
+        r = run_cli(["--op", "exchange", "--pick", "139:1", "--offline", "--state-file", state_path, "--out", out_path])
+        assert r.returncode == 0 and "禁止兑换聚星石" in r.stdout
+        fd2, state_path2 = tempfile.mkstemp(suffix=".json")
+        os.close(fd2)
+        with open(state_path2, "w", encoding="utf-8") as f:
+            json.dump(make_state(mod, cfg, tl=fully_redeemed_non_material(mod, cfg, 3307)), f, ensure_ascii=False)
+        try:
+            r = run_cli(["--op", "exchange", "--pick", "143:5", "--offline", "--state-file", state_path2, "--out", out_path])
+            assert r.returncode == 0 and "玩法1代币" in r.stdout
+        finally:
+            try:
+                os.unlink(state_path2)
+            except OSError:
+                pass
         r = run_cli(["--op", "exchange", "--pick", "142:1", "--offline", "--state-file", state_path, "--out", out_path])
         assert r.returncode == 0 and "阻断" in r.stdout
         r = run_cli(["--op", "exchange", "--pick", "143:5", "--apply", "--offline",

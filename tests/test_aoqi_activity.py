@@ -1752,10 +1752,10 @@ def test_yp_preview_rules_and_config():
     assert goods[12]["grantId"] == 21 and goods[14]["grantId"] == 1 and goods[14]["grantCount"] == 1000000
     assert sum(1 for g in mod.YP_PREVIEW_GOODS if g["kind"] == "Strengthen") == 2
     forbidden = {g["index"] for g in mod.YP_PREVIEW_GOODS if g.get("forbiddenReason")}
-    assert forbidden == {1, 2, 5, 6, 9, 13}
+    assert forbidden == {1, 2, 5, 6, 7, 9, 11, 13, 15}
     for idx in forbidden:
         assert "禁止兑换" in goods[idx]["forbiddenReason"]
-    for idx in (0, 3, 4, 7, 8, 10, 11, 12, 14, 15):
+    for idx in (0, 3, 4, 8, 10, 12, 14):
         assert "forbiddenReason" not in goods[idx]
     js = mod.build_activity_js(["yp-preview"], False, 1050, 8000)
     assert "g.forbiddenReason" in js and "!g.forbiddenReason" in js
@@ -2027,8 +2027,8 @@ def test_yp_preview_js_mock_flow():
     assert act["goods"][1]["eligiblePets"] == [] and act["goods"][1]["eligiblePetCount"] == 0
     assert act["goods"][1]["forbidden"] is True and "禁止兑换神觉水晶" in act["goods"][1]["forbiddenReason"]
     assert 0 in act["initial"]["exchangeableIndices"]
-    assert set(act["initial"]["exchangeableIndices"]) == set(range(16)) - {1, 2, 5, 6, 9, 13}
-    assert len(act["exchangeableGoods"]) == 10
+    assert set(act["initial"]["exchangeableIndices"]) == set(range(16)) - {1, 2, 5, 6, 7, 9, 11, 13, 15}
+    assert len(act["exchangeableGoods"]) == 7
     assert [c["cmd"] for c in r["calls"]] == ["1019_0"]
     assert r["calls"][0]["payload"] == {"ai": 5919}
 

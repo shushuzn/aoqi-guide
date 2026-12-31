@@ -55,6 +55,7 @@ FORBIDDEN_REWARDS = (
     {"name": "金币", "materialKeys": ("8:1",)},
     {"name": "皮肤碎片", "materialKeys": ("4:3063",)},
     {"name": "神觉水晶", "materialKeys": ("4:3092",)},
+    {"name": "聚星石", "materialKeys": ("4:2076",)},
     {"name": "聚星精华", "materialKeys": ("4:2078",)},
     {"name": "经验元魂", "materialKeys": ("4:1384",)},
     {"name": "元魂觉醒碎片", "materialKeys": ("4:1389",)},

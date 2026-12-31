@@ -34,7 +34,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装（写后回读异常保留 `applied` 与 `readbackError`）：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定（通关/周进度回读确认置 `verifiedByReadback`）、失败尝试记录阻断及损坏/条目畸形记录 fail-closed、`--wait-ms` 正值校验与 JS clamp 及离线 CLI 门禁 |
 | `tests/test_aoqi_longtingxunli.py` | 龙庭巡礼活动包装：`1008_20261231_ltxl_0_0/0_6/1_1/1_8` 状态解析、积分奖励档位与 `all` 领取计划、创建/挑战/解散/退出队伍门禁与载荷、全灵初阵型（未知时代不判非灵初）/体力/冷却/门票校验、`1_10` 结果与写后回读判定（普通成功回读确认置 `verifiedByReadback`）、写后回读异常保留 `applied`、`--wait-ms` 正值校验与 JS clamp、离线 CLI 门禁 |
 | `tests/test_aoqi_ss4_tree.py` | S4 禁果圣树包装：配置与状态严格校验、升级道具/次数/满级门禁、`sds2` 方案名称/节点/点数/层开放/前置门禁、升级与方案回读判定、JS 协议与离线 CLI 门禁 |
-| `tests/test_aoqi_s4_shop.py` | S4 赛季商店包装：配置/状态校验、禁换/解锁/限购/余额/商品类型门禁、组合兑换余额联动、`es_2/1` JS 载荷与离线 CLI 门禁 |
+| `tests/test_aoqi_s4_shop.py` | S4 赛季商店包装：配置/状态校验、聚星石全局禁换、材料仅在同货币非材料奖励全部兑完后才允许兑换、解锁/限购/余额/商品类型门禁、组合兑换余额联动、`es_2/1` JS 载荷与离线 CLI 门禁 |
 | `tests/test_aoqi_seasonpves4.py` | 神裁探秘活动包装：`1008_20261231_sp0/1/2/3/4/5/6/7/9/10` 状态与求助列表/协助记录/联盟进度解析（含 `sp10` 占位跳过与 `skipped`）、恰好 5 项的 `f`/`bp`/`ba` 与 `leagueId`/`serverNow` 严格校验、5 塔 80 层开放批次计算、挂机收益/每周快速领取/挑战（含 `--repeat` 重复挑战与自动选塔、`readbackLimited` 语义）/发起求助/协助盟友/领取协助奖励门禁与载荷、联盟状态 fail-closed 门禁（`leagueId=0`/缺失）、阵型未知时代区分、胜负/层数/次数/层数一致回读判定与 `resolution` 分类、明确失败回包对比回读与 `conflict`、`r=-5` 精确层数（仅 `floor_before+1` 成功）与服务失败重试、重复挑战层数变化冲突、`request-help`/`help-member` 回包 `uid/ti/f` 严格校验与 `--floor`、缺显式 `n` 翻页到空页/混合显式 `n`、显式 `n` 小于当前页条目数报错、总数 `n` 前后不一致 `inconsistent` 与提前空页 `incomplete`/`complete`、`helpAvailableExplicit` 与缺 `hc` 打印口径、未知联盟与楼层分布打印、`brief === null` 与 `undefined` 区分、80 层重复挑战、`attempts[].ok`/顶层 `verified` 在战败、服务失败、重复失败后胜利下的语义、`--wait-ms/--tower/--uid/--floor/--challenge-interval-ms` 值域校验与请求间隔、失败重试后多轮 `verifiedByReadback` 仍为真、`main --apply` 假客户端主循环（连续通关、重复挑战、同层失败止损、回读异常保留 `applied` 与清空上一轮 `stateAfter`、不确定回包回读、多轮 `verifiedByReadback` 全轮聚合覆盖、快速领取次数提前用完、多页求助/协助记录与联盟进度、`help-member` 在线写入）、最大页码 100/101 页截断/显式 `hc` 优先、离线 `response` 包装外层字段保留、操作级 CLI 参数门禁与 `node --check` 校验状态/写请求 JS 语法 |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
@@ -59,7 +59,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_gui.py` | 可视化会话、掉线锁定、页面文本断言与共享 Chromium/SwiftShader 登录预检、登录 Cookie 注入及 WebGL 失败关闭 context |
 | `tests/test_aoqi_inventory.py` | 经验果目录与材料库存读取 |
 | `tests/test_aoqi_pet_acquire_utils.py` | 公共宠物获取/进化工具：PetOpen/PetGain 路线解析、目标已拥有/缺前置/非法配置阻断、`1022_1` 负载不变量、获取执行器与写统计、Node mock 写前实时复核（目标已拥有、前置实例/raceId/背包位置）与按实例差异回读 |
-| `tests/test_aoqi_exchange_policy.py` | 账号级禁换策略公共模块：全局禁换奖励名称/材料 key 匹配、近似名称不误伤、Choice 禁换材料整项阻断、强化类商品兜底材料选项豁免与 `forbiddenReason` 标注/清除 |
+| `tests/test_aoqi_exchange_policy.py` | 账号级禁换策略公共模块：全局禁换奖励名称/材料 key 匹配（含聚星石）、近似名称不误伤、Choice 禁换材料整项阻断、强化类商品兜底材料选项豁免与 `forbiddenReason` 标注/清除 |
 | `tests/test_aoqi_monthly_welfare.py` | 月福利中心商店预览、兑换门禁、账号级禁换标记/阻断与回读 |
 | `tests/test_aoqi_league_shop.py` | 联盟商店（serverId=6）配置/限购周期、源兽升阶与元魂觉醒计划、个人贡献币与联盟解锁阻断、账号级禁换标记/阻断、任选状态、写入 JS 与门禁 |
 | `tests/test_aoqi_qualifying_shop.py` | 排位赛兑换商店（统一商店 serverId=3）官方配置解析、快照归一化与限购/货币提示、Choice 已拥有选项不误阻断与目标占用阻断、PetOpen 继承路线、养成组合 11/91/31/41/92/34/84 与满1条星迹多条链规划、解锁/限购/余额/候选阻断及写入 JS 适配断言 |
