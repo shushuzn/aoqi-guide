@@ -90,6 +90,9 @@ def test_plan_gates():
     locked_ok = mod.parse_state(make_state(mod, cfg, hwaf=280), cfg)
     # 133 为 Choice 仍被类型门禁阻断，但 126 PetOpen 也类型阻断；138 材料禁换
     assert mod.build_plan("exchange", locked_ok, cfg, mod.parse_picks(["136:1"]))["allowed"] is True
+    lv160 = mod.parse_state(make_state(mod, cfg, hwaf=160), cfg)
+    p134 = mod.build_plan("exchange", lv160, cfg, mod.parse_picks(["134:1"]))
+    assert p134["allowed"] is False and any("非材料奖励类型 120" in e for e in p134["blockedReasons"])
     info = mod.build_plan("info", state, cfg, [])
     assert info["allowed"] is True
     try:
@@ -105,12 +108,12 @@ def test_js_and_offline_cli():
     mod = load_mod()
     cfg = mod.load_config()
     js = mod.build_state_js(mod.state_material_ids(cfg), 5000)
-    assert "1008_20260313_es_2" in js and "i: 10" in js and "getMyMaterilaById" in js
+    assert "1008_20260313_es_2" in js and "i: 10" in js and "ItemService" in js and "getMyItemQuantityById" in js
     item = cfg["items"][143]
     ej = mod.build_exchange_js(item, 5, 5000, 100)
     assert "1008_20260313_es_1" in ej and "esi: cfg.shopId" in ej
     assert '"index": 143' in ej and '"qty": 5' in ej and "getNewChangeSetId" in ej
-    assert "回读代币未按预期扣减" in ej and "回读奖励材料未增加" in ej
+    assert "回读代币未按预期扣减" in ej and "回读奖励材料未增加" in ej and "ItemService" in ej
     assert mod.build_state_js([3307], 0) == mod.build_state_js([3307], 1)
     assert mod.build_exchange_js(item, 1, 0, 0) == mod.build_exchange_js(item, 1, 1, 0)
 

@@ -259,6 +259,10 @@ def build_plan(op: str, state: dict[str, Any], cfg: dict[str, Any], picks: list[
         if item["kind"] not in SUPPORTED_KINDS:
             row["allowed"] = False
             row["blockedReasons"].append(f"暂不支持商品类型 {item['kind']}（需专用流程）")
+        grant = item.get("grant")
+        if grant is None or grant["type"] != 4:
+            row["allowed"] = False
+            row["blockedReasons"].append(f"暂不支持非材料奖励类型 {None if grant is None else grant['type']}")
         reason = EXCHANGE_POLICY.forbidden_reason(
             item["name"], kind=item["kind"], simple_params=item["simpleParams"],
         )
@@ -330,23 +334,39 @@ def build_state_js(material_ids: list[int], wait_ms: int = 15000) -> str:
     out.serverNow = (A.DateUtil && typeof A.DateUtil.getServerTimeInMS === 'function')
       ? Number(A.DateUtil.getServerTimeInMS()) : Date.now();
   }} catch (e) {{ out.serverNow = Date.now(); }}
-  for (const rawId of {ids_js}) {{
-    const id = Number(rawId);
-    let val = null;
-    try {{
-      val = A.ActUtil && typeof A.ActUtil.getMyMaterilaById === 'function'
-        ? A.ActUtil.getMyMaterilaById(4, id) : null;
-    }} catch (e) {{ val = null; }}
-    if (val === null || val === undefined) {{
-      return Object.assign(out, {{ __error: '读取材料失败 4:' + id }});
+  return (async () => {{
+    const SC = A.ServiceContainer;
+    let isvc = null;
+    for (let attempt = 0; attempt < 30; attempt++) {{
+      try {{
+        isvc = SC && SC.getService ? SC.getService('ItemService') : null;
+        if (isvc && typeof isvc.getItemById === 'function' && typeof isvc.getMyItemQuantityById === 'function') break;
+      }} catch (e) {{ isvc = null; }}
+      isvc = null;
+      await new Promise((r) => setTimeout(r, 300));
     }}
-    const num = Number(val);
-    if (!Number.isFinite(num) || num < 0 || Math.floor(num) !== num) {{
-      return Object.assign(out, {{ __error: '材料数量非法 4:' + id + '=' + String(val) }});
+    if (!isvc) return Object.assign(out, {{ __error: 'ItemService 未就绪' }});
+    for (const rawId of {ids_js}) {{
+      const id = Number(rawId);
+      let found = false;
+      for (let attempt = 0; attempt < 30; attempt++) {{
+        try {{
+          if (isvc.getItemById(id)) {{ found = true; break; }}
+        }} catch (e) {{}}
+        await new Promise((r) => setTimeout(r, 300));
+      }}
+      if (!found) return Object.assign(out, {{ __error: '读取材料失败 4:' + id }});
+      let val = null;
+      try {{ val = isvc.getMyItemQuantityById(id); }} catch (e) {{ val = null; }}
+      if (val === null || val === undefined) return Object.assign(out, {{ __error: '读取材料失败 4:' + id }});
+      const num = Number(val);
+      if (!Number.isFinite(num) || num < 0 || Math.floor(num) !== num) {{
+        return Object.assign(out, {{ __error: '材料数量非法 4:' + id + '=' + String(val) }});
+      }}
+      out.materials[String(id)] = num;
     }}
-    out.materials[String(id)] = num;
-  }}
-  return out;
+    return out;
+  }})();
 }})"""
 
 
@@ -388,9 +408,20 @@ return (async () => {{
     }}
   }});
   const errText = (r) => (r && r.__timeout) ? '等待回包超时' : ((r && r.__error) ? String(r.__error) : String(r));
-  const inv = (type, id, label) => {{
+  const inv = async (type, id, label) => {{
     try {{
-      const v = A.ActUtil.getMyMaterilaById(Number(type), Number(id));
+      const SC = A.ServiceContainer;
+      let isvc = null;
+      for (let attempt = 0; attempt < 30; attempt++) {{
+        try {{
+          isvc = SC && SC.getService ? SC.getService('ItemService') : null;
+          if (isvc && typeof isvc.getItemById === 'function' && typeof isvc.getMyItemQuantityById === 'function' && isvc.getItemById(Number(id))) break;
+        }} catch (e) {{ isvc = null; }}
+        isvc = null;
+        await sleep(300);
+      }}
+      if (!isvc) throw new Error('ItemService 未就绪或缺少物品');
+      const v = isvc.getMyItemQuantityById(Number(id));
       if (v === null || v === undefined) throw new Error('缺失');
       const num = Number(v);
       if (!Number.isFinite(num) || num < 0 || Math.floor(num) !== num) throw new Error('非法值 ' + String(v));
@@ -427,8 +458,8 @@ return (async () => {{
     const rr = raw0.r;
     if (rr !== undefined && rr !== null && Number(rr) !== 1) throw new Error('r=' + String(rr));
   }} catch (e) {{ out.errors.push('兑换前状态非法：' + ((e && e.message) || String(e))); return out; }}
-  cur0 = inv(cfg.costType, cfg.costId, '兑换前代币');
-  grant0 = inv(cfg.grant.type, cfg.grant.id, '兑换前奖励材料');
+  cur0 = await inv(cfg.costType, cfg.costId, '兑换前代币');
+  grant0 = await inv(cfg.grant.type, cfg.grant.id, '兑换前奖励材料');
   out.before = {{ tl: tl0, currency: cur0, grant: grant0, hwaf: hwaf }};
   if (out.errors.length) return out;
   const need = cfg.price * cfg.qty;
@@ -455,8 +486,8 @@ return (async () => {{
   if (!raw1 || raw1.__timeout || raw1.__error) {{ out.errors.push('兑换后读取商店失败：' + errText(raw1)); return out; }}
   let tl1, cur1, grant1;
   try {{ tl1 = itemState(raw1); }} catch (e) {{ out.errors.push('兑换后状态非法：' + ((e && e.message) || String(e))); return out; }}
-  cur1 = inv(cfg.costType, cfg.costId, '兑换后代币');
-  grant1 = inv(cfg.grant.type, cfg.grant.id, '兑换后奖励材料');
+  cur1 = await inv(cfg.costType, cfg.costId, '兑换后代币');
+  grant1 = await inv(cfg.grant.type, cfg.grant.id, '兑换后奖励材料');
   if (out.errors.length) return out;
   out.after = {{ tl: tl1, currency: cur1, grant: grant1 }};
   if (!(tl1 >= tl0 + cfg.qty)) out.errors.push('回读限购计数未增加：' + tl0 + '->' + tl1 + '，期望 +' + cfg.qty);
