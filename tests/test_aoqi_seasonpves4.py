@@ -595,27 +595,28 @@ def test_main_challenge_interval_between_requests():
 
 def test_main_challenge_stops_after_max_losses():
     mod = load_mod()
-    fake = FakeClient(mod, make_state(), [
-        {"resp": {"r": 1, "br": {"win": 1}}},
-        {"resp": {"r": 1, "br": {"win": 1}}},
-    ])
+    fake = FakeClient(mod, make_state(), [{"resp": {"r": 1, "br": {"win": 1}}} for _ in range(10)])
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, "out.json")
         rc = run_main_fake(mod, fake, [
             "--op", "challenge", "--apply", "--user-said", "完成这个活动",
-            "--max-fail-attempts", "2", "--challenge-interval-ms", "0", "--out", out, "--wait-ms", "100",
+            "--max-fail-attempts", "10", "--challenge-interval-ms", "0", "--out", out, "--wait-ms", "100",
         ])
         data = json.load(open(out, encoding="utf-8"))
     assert rc == 1
     assert data["ok"] is False and data["applied"] is True and data["verified"] is False
-    assert data["attemptCount"] == 2 and data["clearedCount"] == 0
+    assert data["attemptCount"] == 10 and data["clearedCount"] == 0
     assert data["verifiedByReadback"] is False
-    assert [a["ok"] for a in data["attempts"]] == [False, False]
+    assert [a["ok"] for a in data["attempts"]] == [False] * 10
     assert data["floorsAfter"] == [19, 0, 0, 0, 0]
-    assert any("同阵连续 2 次挑战失败" in x for x in data["errors"])
-    assert data["attempts"][0]["resolution"] == "confirmed_no_effect"
-    assert data["attempts"][1]["resolution"] == "confirmed_no_effect"
-    assert fake.state_calls == 3
+    assert any("同阵连续 10 次挑战失败" in x and "官方通用挑战攻略" in x for x in data["errors"])
+    assert all(a["resolution"] == "confirmed_no_effect" for a in data["attempts"])
+    assert fake.state_calls == 11
+
+
+def test_cli_rejects_max_fail_attempts_below_ten():
+    r = run_cli(["--op", "challenge", "--apply", "--user-said", "挑战", "--max-fail-attempts", "9"])
+    assert r.returncode == 2 and "不得低于 10" in r.stderr, (r.returncode, r.stderr)
 
 
 def test_main_claim_readback_exception_keeps_applied():

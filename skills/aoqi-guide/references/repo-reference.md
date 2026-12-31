@@ -63,7 +63,7 @@ JS 仅把 `myLeagueBriefInfo === null` 视为未入联盟（`leagueId=0`），`u
 按官方 `SPVES4Config.BOSS_PLAN` 的 5 塔各 80 层开放批次计算服务器日期已开放层数，读取当前阵型并校验全部为灵初时代；
 图鉴时代查询失败时阵型项保留 `null`，计划区分「时代无法确认」与确认非灵初。
 `challenge` 使用 `use`/`sweep:false`/`ti=towerId+1` 与 `ActUtil.getNewChangeSetId()` 生成的 `ci`，`--count N` 在同一页面会话
-连续推进 N 层，失败时同阵最多尝试 10 次；`sp1` 返回 `r=-5` 时仅回读层数恰为 `floor_before+1` 才判成功，层数为 `floor_before` 记可重试战斗服务失败，其他层数变化记 `conflict`。
+连续推进 N 层，失败时同阵至少刷关 10 次（`--max-fail-attempts` 不得低于 10，低于 10 直接参数错误；刷满 10 次仍败须先只读查询官方通用挑战攻略，再走回退/校准/求解）；`sp1` 返回 `r=-5` 时仅回读层数恰为 `floor_before+1` 才判成功，层数为 `floor_before` 记可重试战斗服务失败，其他层数变化记 `conflict`。
 挑战回读在所有分支按精确层数判定：非重复挑战成功回包要求层数等于目标层（正常胜利同样置 `verifiedByReadback=true`），
 未推进/回退/跳层记 `conflict`；重复挑战任意层数变化均记 `conflict`。
 当某塔已通关当前最高开放层时默认阻断并提示 `--repeat`；`challenge --repeat` 按官方 `isRepeatChallenge` 重复挑战该层，

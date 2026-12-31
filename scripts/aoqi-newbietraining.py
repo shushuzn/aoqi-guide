@@ -2268,6 +2268,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="直接挑战失败后的本地回退方式：background=异步启动后立即退出（默认），sync=阻塞等待，none=不启动")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
     args = ap.parse_args(argv)
+    if args.same_lineup_tries < 10:
+        print("错误：--same-lineup-tries 不得低于 10（同阵刷关至少 10 次）", file=sys.stderr)
+        return 2
 
     if args.apply and args.op in READ_ONLY_OPS:
         print(f"提示：--op {args.op} 是只读查询，不需要 --apply。", file=sys.stderr)

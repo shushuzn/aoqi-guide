@@ -1035,6 +1035,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.same_lineup_tries < 10:
+        print("错误：--same-lineup-tries 不得低于 10（同阵刷关至少 10 次）", file=sys.stderr)
+        return 2
     if args.wait_ms < 1:
         print("错误：--wait-ms 必须为正整数", file=sys.stderr)
         return 2

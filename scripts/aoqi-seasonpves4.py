@@ -10,7 +10,7 @@
 `challenge/claim-hangup/quick-gain/request-help/claim-assist/help-member` 只生成预览计划；
 写操作必须显式 `--apply --user-said "<用户原话>"`，写前重读状态，
 任意已发送写请求都回读 `sp0` 校验并区分已确认生效/已确认未生效/仍不确定。
-`challenge --count N` 在同一页面会话内按当前生效阵型连续推进 N 层，失败时同阵最多重试 10 次；
+`challenge --count N` 在同一页面会话内按当前生效阵型连续推进 N 层，失败时同阵至少刷关 10 次（`--max-fail-attempts` 不得低于 10）；
 `sp1` 返回 `r=-5` 时仅回读层数为 `floor_before+1` 算成功，维持 `floor_before` 记一次可重试服务失败，其他层数变化记冲突。
 不修改阵型，结果 JSON 只写仓库外。
 """
@@ -1674,7 +1674,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--count", type=int, default=1,
                     help="challenge 连续推进层数（--repeat 时为重复挑战次数）；quick-gain 连续快速领取次数（1-20）")
     ap.add_argument("--max-fail-attempts", type=int, default=SAME_LINEUP_MAX_ATTEMPTS,
-                    help="challenge 同一层同阵最多尝试次数（默认 10）")
+                    help="challenge 同一层同阵最少尝试次数（默认 10；不得低于 10）")
     ap.add_argument("--challenge-interval-ms", type=int, default=CHALLENGE_INTERVAL_MS_DEFAULT,
                     help="challenge 相邻挑战请求最小间隔毫秒数（默认 6000，等待战斗结算冷却）")
     ap.add_argument("--use-system-training", action="store_true", help="challenge 启用官方 use 系统培训开关")
@@ -1966,8 +1966,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.count < 1 or args.count > 20:
         print("错误：--count 必须在 1..20 之间", file=sys.stderr)
         return 2
-    if args.max_fail_attempts < 1 or args.max_fail_attempts > 100:
-        print("错误：--max-fail-attempts 必须在 1..100 之间", file=sys.stderr)
+    if args.max_fail_attempts < SAME_LINEUP_MAX_ATTEMPTS or args.max_fail_attempts > 100:
+        print(f"错误：--max-fail-attempts 不得低于 {SAME_LINEUP_MAX_ATTEMPTS}（同阵刷关至少 10 次）且不超过 100", file=sys.stderr)
         return 2
     if args.challenge_interval_ms != CHALLENGE_INTERVAL_MS_DEFAULT and args.op != "challenge":
         print("错误：--challenge-interval-ms 仅适用于 --op challenge", file=sys.stderr)
@@ -2339,8 +2339,8 @@ def main(argv: list[str] | None = None) -> int:
                                 "repeatChallenge": repeat_challenge,
                             }
                             result["errors"].append(
-                                f"{cur_plan['towerName']}第{target_floor}层同阵连续 {max_attempts} 次挑战失败，"
-                                "已停止自动重试；需换阵或补强后再挑战"
+                                f"{cur_plan['towerName']}第{target_floor}层同阵连续 {max_attempts} 次挑战失败；"
+                                "同阵刷关次数已满，必须先只读查询官方通用挑战攻略，再走回退/校准/求解，不得未查攻略直接换阵或停止"
                             )
                         break
                 result["clearedFloors"] = cleared
