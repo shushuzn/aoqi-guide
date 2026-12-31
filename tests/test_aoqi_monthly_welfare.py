@@ -286,12 +286,34 @@ def test_build_js_and_payload_rules():
     assert '"comboType":"44"' in js_badge and "payload.x = Number(cand[0].index)" in js_badge
     assert "payload.y = 1" in js_badge and "未找到可觉醒的专属元魂槽" in js_badge
     assert "yuanhunSlotList" in js_badge and "badgeSlotBefore" in js_badge
+    # 指定精灵装备1颗红星：运行期按推荐红星方案补 si(槽位) + di(星神配置)
+    star_snap = fake_snapshot(ac=2446, currency=664)
+    star_snap["pack"][0] = dict(star_snap["pack"][0], redStarSlots=3, redStarPlan={
+        "slot": 6, "defineId": 78, "name": "红星78", "gain": 650, "replacedSlot": False,
+    })
+    star_plan = mod.build_plan(items, mod.parse_picks(["1:pet=6491"]), star_snap)
+    assert star_plan["canApply"] is True, star_plan["errors"]
+    assert star_plan["rows"][0]["payloadTemplate"] == {
+        "esi": 5, "bi": 1, "n": 1, "ch": 0, "pi": 151, "si": 6, "di": 78,
+    }
+    js_star = mod.build_buy_js(star_plan["rows"][0], items)
+    assert '"comboType":"34"' in js_star and '"starSlot":6' in js_star and '"starDefine":78' in js_star
+    assert "payload.si = Number(cfg.starSlot)" in js_star and "payload.di = Number(cfg.starDefine)" in js_star
+    assert "红星兑换缺少槽位 si 或星神配置 di" in js_star and "目标精灵红星槽位/星神配置在校验时发生变化" in js_star
+    assert "redStarPlanOf" in read_js and "redStarPlan = redStarPlanOf(p)" in js_star
+    # 没有推荐红星方案时计划直接阻断，绝不发送缺少 si/di 的写请求
+    no_star_snap = fake_snapshot(ac=2446, currency=664)
+    no_star_plan = mod.build_plan(items, mod.parse_picks(["1:pet=6491"]), no_star_snap)
+    assert no_star_plan["canApply"] is False
+    assert "推荐红星方案" in no_star_plan["rows"][0]["blockedReason"]
+    no_star_js = mod.build_buy_js(no_star_plan["rows"][0], items)
+    assert '"starSlot":-1' in no_star_js and '"starDefine":0' in no_star_js
     # 生成 JS 语法校验（node --check）
     node = shutil.which("node")
     if node:
         with tempfile.TemporaryDirectory() as td:
             for name, js in (("read.js", read_js), ("batch.js", js_batch), ("choice.js", js_choice),
-                             ("strengthen.js", js_strengthen)):
+                             ("strengthen.js", js_strengthen), ("star.js", js_star), ("no-star.js", no_star_js)):
                 path = os.path.join(td, name)
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(js)

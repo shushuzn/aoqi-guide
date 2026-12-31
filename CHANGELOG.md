@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 月福利中心红星兑换修复：`scripts/aoqi-monthly-welfare.py` 为 `CommonEnhancePrize` 组合 `34`（指定精灵装备1颗红星）按官方推荐红星与槽位/属性去重规则生成 `redStarPlan`，计划阶段缺方案即阻断，写前复核槽位与星神配置未变化，并在 `1008_20260313_es_1` 负载补齐 `si`（槽位下标）与 `di`（星神配置 id），修复缺字段被服务端 `r=-2` 拒绝的问题；补充回归测试。
 - 月福利中心皮肤任选修复：`scripts/aoqi-monthly-welfare.py` 的 `option_owned()` 将 `pv.pl` 中的 `null` 视为未占用（兼容皮肤/皮肤碎片多选末尾材料占位条目），非 `null` 畸形条目仍严格报错；补充回归测试。
 - 账号级禁换规则全局化：新增公共模块 `scripts/aoqi-exchange-policy.py`，按奖励名称与材料 key 统一维护禁换清单（金币 `8:1`、皮肤碎片 `4:3063`、神觉水晶 `4:3092`、聚星精华 `4:2078`、经验元魂 `4:1384`、经验果按 `scripts/data/experience-fruits.json` 全量材料 key 与名称后缀、潜能果 `4:1098`、微灵星元 `138:90`、拓星精华 `4:3194`），统一写入 `forbiddenReason`；排位赛兑换商店、月福利中心、联盟商店、回归兑换（含 apply 端兜底）、2027年费预热四期宝库全部接入，规划阶段硬阻断并在预览/总览标记（四期宝库预览过滤禁换商品并统计 `forbiddenGoodCount`）；Choice 商品按任选项判定，禁换项写入选项级 `forbiddenReason` 并在规划阶段阻断所选选项，仅全部选项禁换时整项阻断（皮肤允许、皮肤碎片选项禁用），强化类商品的兜底材料选项不误伤；移除排位商店按 index 硬编码禁换表；补充 `tests/test_aoqi_exchange_policy.py` 与各商店离线测试，同步脚本索引与账号操作文档。
 - 排位赛兑换商店包装：新增 `scripts/aoqi-qualifying-shop.py` 与官方商品静态配置 `scripts/data/qualifying-shop.json`，覆盖统一商店框架 `1008_20260313_es_1/2`（`shopId=3`）的只读预览与 `--apply --task --user-said` 写入；复用回归兑换包装的读取、养成校验与进化模板，并按统一商店口径适配：货币从 `ActUtil.getMyMaterilaById(4, 3247/3248)` 读取，限购次数读裸状态整数 `pl`，Choice 仅阻断所选选项已占用及回读占用数恰增 1，不因其它已拥有选项误阻断；支持 Choice 的 PetOpen 继承/直接新获得与 `1022_1` 串接，以及 CommonEnhancePrize 组合 `11/91/31/41/92/34/84`（含满1条星迹按未点亮普通链连续多条）；写前实时刷新背包/仓库并在兑换 JS 内再次核对目标未拥有、前置实例与余额，写后回读限购、货币、精灵面板与拥有缓存；补充离线测试、脚本索引与文档。
