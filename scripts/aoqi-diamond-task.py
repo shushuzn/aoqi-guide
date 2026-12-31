@@ -7,7 +7,9 @@
   `av/wav` 日/周活跃度，`bi/wbi` 活跃奖励已领状态（5 档），`ti/wti` 日/周任务进度，
   `wdti` 周任务的今日进度（受每日上限约束）。
 - 活跃奖励 `1008_20170623_dt_1 {ci, bi}` / `1008_20170623_dt_2 {ci, bi}`；
-  `ci` 由 `AQLib.ActUtil.getNewChangeSetId()` 生成。
+  `ci` 由 `AQLib.ActUtil.getNewChangeSetId()` 生成；回包 `ids` 为本次服务端
+  标记已领的全部档位索引（发送一次可一次领取当前全部可领档位），客户端按
+  `ids` 逐项写入 `bi/wbi`。
 - 日常任务补齐动作：
   联盟签到 `LeagueExtension 1015_1_1/1015_1_2`；
   领取红钻 `RobotAssistExtension 88_66_2_0/88_66_2_3`；
@@ -537,6 +539,10 @@ def verify_action_after(action: str, before: dict[str, Any], after: dict[str, An
     return errors
 
 
+def _claimable_for_side(state: dict[str, Any], side: str) -> list[dict[str, Any]]:
+    return state["claimableDaily"] if side == "daily" else state["claimableWeekly"]
+
+
 def apply_claim_active(client: Any, task_path: str, user_said: str, side: str,
                        wait_ms: int, throttle_ms: int, result: dict[str, Any]) -> dict[str, Any]:
     state = read_task_state(client, wait_ms)
@@ -548,48 +554,79 @@ def apply_claim_active(client: Any, task_path: str, user_said: str, side: str,
         result["blocked"] = True
         result["summary"] = {"blockedReasons": plan["blockedReasons"]}
         return result
+    sides = [s for s in ("daily", "weekly") if side in (s, "both")]
+    verified_items: list[dict[str, Any]] = []
     before = state
-    verified_items = []
-    for target in list(plan["targets"]):
-        guard_step(task_path, target["surface"])
-        time.sleep(max(0, throttle_ms) / 1000.0)
-        resp = send_xt(client, TASK_EXT, target["cmd"], {"bi": target["index"]}, wait_ms, "act")
-        result["writes"].append({"target": target, "response": resp})
-        result["writeAttempted"] += 1
-        err, ambiguous = response_error(resp)
-        if err:
-            if ambiguous:
-                result["ambiguousWrite"] += 1
-                result["errors"].append(f"领取{target['side']}活跃奖励 index={target['index']} 回包不确定：{err}")
-            else:
-                result["errors"].append(f"领取{target['side']}活跃奖励 index={target['index']} 失败：{err}")
-            result["ok"] = False
+    for current_side in sides:
+        while True:
+            claimable = _claimable_for_side(before, current_side)
+            if not claimable:
+                break
+            item = claimable[0]
+            target = {
+                "side": current_side, "index": item["index"], "threshold": item["threshold"],
+                "cmd": "1008_20170623_dt_1" if current_side == "daily" else "1008_20170623_dt_2",
+                "surface": "日钻石任务：活跃奖励" if current_side == "daily" else "周钻石任务：活跃奖励",
+            }
+            guard_step(task_path, target["surface"])
+            time.sleep(max(0, throttle_ms) / 1000.0)
+            resp = send_xt(client, TASK_EXT, target["cmd"], {"bi": target["index"]}, wait_ms, "act")
+            result["writes"].append({"target": target, "response": resp})
+            result["writeAttempted"] += 1
+            err, ambiguous = response_error(resp)
+            if err:
+                if ambiguous:
+                    result["ambiguousWrite"] += 1
+                    result["errors"].append(f"领取{current_side}活跃奖励 index={target['index']} 回包不确定：{err}")
+                else:
+                    result["errors"].append(f"领取{current_side}活跃奖励 index={target['index']} 失败：{err}")
+                result["ok"] = False
+                break
+            ids = resp.get("ids") if isinstance(resp, dict) else None
+            if not isinstance(ids, list) or not all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 5 for x in ids):
+                result["errors"].append(f"领取{current_side}活跃奖励回包 ids 无效：{ids!r}")
+                result["ok"] = False
+                break
+            result["writeOk"] += 1
+            time.sleep(max(0, throttle_ms) / 1000.0)
+            after = read_task_state(client, wait_ms)
+            states = after["dailyPrizeStates"] if current_side == "daily" else after["weeklyPrizeStates"]
+            before_states = before["dailyPrizeStates"] if current_side == "daily" else before["weeklyPrizeStates"]
+            unmarked = [idx for idx in ids if idx >= len(states) or not states[idx]]
+            if unmarked:
+                result["errors"].append(
+                    f"写后回读：{current_side} 活跃奖励回包 ids={ids} 中 {unmarked} 仍未标记已领"
+                )
+                result["ok"] = False
+                result["stateAfter"] = summarize_task_state(after)
+                break
+            newly_claimed = [t for t in claimable if states[t["index"]]]
+            if not newly_claimed:
+                result["errors"].append(
+                    f"写后回读：{current_side} 活跃奖励 index={target['index']} 领取后仍未标记已领"
+                )
+                result["ok"] = False
+                result["stateAfter"] = summarize_task_state(after)
+                break
+            for item in newly_claimed:
+                if not before_states[item["index"]]:
+                    verified_items.append({"side": current_side, "index": item["index"],
+                                           "threshold": item["threshold"]})
+            before = after
+        if result.get("ok") is False:
             break
-        result["writeOk"] += 1
-        time.sleep(max(0, throttle_ms) / 1000.0)
-        after = read_task_state(client, wait_ms)
-        states = after["dailyPrizeStates"] if target["side"] == "daily" else after["weeklyPrizeStates"]
-        if not states[target["index"]]:
-            result["errors"].append(
-                f"写后回读：{target['side']} 活跃奖励 index={target['index']} 仍未标记已领"
-            )
-            result["ok"] = False
-            result["stateAfter"] = summarize_task_state(after)
-            break
-        verified_items.append({"side": target["side"], "index": target["index"],
-                               "threshold": target["threshold"]})
-        before = after
     if result.get("ok") is not False:
         result["stateAfter"] = summarize_task_state(before)
         result["verification"] = {"items": verified_items}
         result["verified"] = True
         result["applied"] = True
         result["ok"] = True
+        remaining_daily = len(before["claimableDaily"]) if side in ("daily", "both") else 0
+        remaining_weekly = len(before["claimableWeekly"]) if side in ("weekly", "both") else 0
         result["summary"] = {
             "claimed": verified_items, "claimedCount": len(verified_items),
             "dailyActive": before["dailyActive"], "weeklyActive": before["weeklyActive"],
-            "remainingDaily": len(before["claimableDaily"]),
-            "remainingWeekly": len(before["claimableWeekly"]),
+            "remainingDaily": remaining_daily, "remainingWeekly": remaining_weekly,
         }
     return result
 

@@ -173,10 +173,14 @@ class FakeClient:
         if cmd == "1008_20170623_dt_0":
             return dict(self.state["task"])
         if cmd in ("1008_20170623_dt_1", "1008_20170623_dt_2"):
-            idx = cfg["payload"]["bi"]
             key = "bi" if cmd.endswith("_1") else "wbi"
-            self.state["task"][key][idx] = True
-            return {"r": 1, "ids": [idx], "m": 1}
+            thresholds = (10, 20, 30, 60, 100) if key == "bi" else (150, 300, 600, 900, 1200)
+            active = self.state["task"]["av" if key == "bi" else "wav"]
+            ids = [i for i, threshold in enumerate(thresholds)
+                   if active >= threshold and not self.state["task"][key][i]]
+            for i in ids:
+                self.state["task"][key][i] = True
+            return {"r": 1, "ids": ids, "m": 1}
         if cmd == "1015_1_1":
             return dict(self.state["league"])
         if cmd == "1015_1_2":
@@ -270,9 +274,26 @@ def test_cli_apply_all_and_claim():
     print("  ok  CLI 一键完成日常动作与领取活跃奖励")
 
 
+def test_claim_active_claims_all_tiers_in_one_write():
+    mod = load_mod()
+    mod.guard_step = lambda task_path, surface: None
+    client = FakeClient()
+    client.state["task"] = task_state(av=155, bi=[False] * 5)
+    result = {"writes": [], "errors": [], "writeAttempted": 0, "writeOk": 0, "ambiguousWrite": 0}
+    got = mod.apply_claim_active(client, "unused", "先完成每日任务和每周任务", "daily", 0, 0, result)
+    assert got["ok"] is True
+    assert result["writeAttempted"] == 1 and result["writeOk"] == 1
+    assert got["summary"]["claimedCount"] == 5
+    assert [x["index"] for x in got["summary"]["claimed"]] == [0, 1, 2, 3, 4]
+    assert all(client.state["task"]["bi"])
+    assert got["stateAfter"]["claimableDaily"] == []
+    print("  ok  活跃奖励回包 ids 一次领取全部档位")
+
+
 if __name__ == "__main__":
     test_task_state_and_claim_plan()
     test_action_plans()
     test_response_error()
     test_cli_apply_all_and_claim()
+    test_claim_active_claims_all_tiers_in_one_write()
     print("all ok")
