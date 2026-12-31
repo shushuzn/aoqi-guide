@@ -4,8 +4,8 @@
 
 ## [Unreleased]
 
-- 新增 S4 商店包装 `scripts/aoqi-s4-shop.py`：`es_2/1`（shopId 10）仅支持 `BatchMaterial`，禁换/解锁/限购/余额门禁，同货币非材料未兑完阻断材料，聚星石全局禁换；配 `scripts/data/s4-shop.json`。
-- 新增 S4 禁果圣树包装 `scripts/aoqi-ss4-tree.py`：`1008_20261231_sds0/1/2` 状态/升级/保存方案，静态配置 `scripts/data/ss4-tree.json` 校验节点/层开放/点数/前置，升级 `--times` 遇上限即停，写后回读经验/道具/方案。
+- 新增 S4 商店包装 `scripts/aoqi-s4-shop.py`：`es_2/1`（shopId 10）仅支持 `BatchMaterial`，禁换/解锁/限购/余额门禁，同货币非材料未兑完阻断材料，聚星石/聚星结晶/神觉源灵/源兽碎片/炫彩喇叭/高级皮肤碎片全局禁换；配 `scripts/data/s4-shop.json`。
+- 新增 S4 禁果圣树包装 `scripts/aoqi-ss4-tree.py`：`1008_20261231_sds0/1/2` 状态/升级/保存方案，静态配置 `scripts/data/ss4-tree.json` 校验节点/层开放/点数/前置。
 - 修复神裁探秘 `build_action_js` JS 末尾缺右括号致 `Page.evaluate` 语法错误；规则：阻塞包装缺陷立即修复并推送，阶段成就即时汇报；龙庭巡礼全部写请求注入 `ActUtil.getNewChangeSetId()` 的 `ci`，修复 `claim-score` 因 `r=1000` 被拒；`aoqi-newbietraining.py set-formation/auto-challenge` 新增 `--transform-target` 写入赋能技目标并回读校验；`aoqi-seasonpves4.py challenge` 相邻请求默认间隔 6000ms，避免 `r=-5 $=2-28`；阵型/求解/确认/回放/校准统一校验契约兽与召唤师同阵、站位自由；养成无需逐项点名，可自主养成并回读；培养扫描改从 `StarGodItemService` 读取微灵星元(90)，修复误报 0 阻断星神升级。
 - 神裁探秘结果语义与分页一致性收口：挑战 `attempts[].ok` 仅在层数推进到目标层或重复挑战胜利时为真，顶层 `verified` 在全败及达到最大失败次数时为假；通关 80 层后允许 `--repeat` 重打 80 层；分页统一 `MAX_PAGE=100`/`MAX_PAGES=101` 并输出 `maxPage`/`pagesLimit`，显式 `n` 小于当前页条目数直接报错，各页 `n` 不一致记 `inconsistent`、提前空页少于显式总数记 `incomplete` 并输出 `complete`；summary 保留 `helpAvailableExplicit` 且缺 `hc` 时按回退口径打印；JS 仅 `brief === null` 记未入联盟，`undefined`/非法 id 记未知；同步 docstring、CLI 校验与测试文档。
 - 神裁探秘回读与参数校验收口：`scripts/aoqi-seasonpves4.py` 挑战回读在所有分支按精确层数判定（`r=-5` 仅 `floor_before+1` 算成功、`floor_before` 记可重试失败，重复挑战任意层数变化记 `conflict`，正常胜利置 `verifiedByReadback=true`）；多轮回读聚合跳过 `confirmed_no_effect` 且无错误的常规战败/服务失败重试轮次；`request-help`/`help-member` 回包要求 `uid`/`ti`/`f` 严格整数且 `f∈1..80` 并与目标层/`--floor` 一致；缺显式 `n` 时 `--all-pages` 翻到空页或 100 页上限并输出 `totalKnown`；非法联盟 brief 记 `leagueId=null`（未知）并打印联盟状态未知，`union-progress` 输出楼层分布；补齐 `--wait-ms/--tower/--uid/--floor` 值域校验。全局同步：`aoqi-longtingxunli.py`、`aoqi-lingchuwen.py`、`aoqi-eternalbattlefield.py` 普通成功回读确认置 `verifiedByReadback=true`；6 个超时模板脚本统一 JS clamp 至 ≥1ms 与 `--wait-ms >= 1` 校验，2 个 loop 脚本同步校验。

@@ -74,7 +74,7 @@ def test_plan_gates():
     mod = load_mod()
     cfg = mod.load_config()
     state = mod.parse_state(make_state(mod, cfg), cfg)
-    picks = mod.parse_picks(["143:5", "150:6"])
+    picks = mod.parse_picks(["143:5", "148:1"])
     blocked = mod.build_plan("exchange", state, cfg, picks)
     assert blocked["allowed"] is False and len(blocked["items"]) == 2
     assert blocked["materialLastPolicy"] is True
@@ -82,8 +82,8 @@ def test_plan_gates():
     assert all(any("材料奖励只能在同货币其他奖励全部兑换完后兑换" in r for r in row["blockedReasons"]) for row in blocked["items"])
     pending143 = {x["serverId"] for x in blocked["items"][0]["pendingNonMaterial"]}
     assert 126 in pending143 and 141 in pending143
-    pending150 = {x["serverId"] for x in blocked["items"][1]["pendingNonMaterial"]}
-    assert 147 in pending150 and 149 in pending150
+    pending148 = {x["serverId"] for x in blocked["items"][1]["pendingNonMaterial"]}
+    assert 147 in pending148 and 149 in pending148
     # 聚星石加入全局禁换后，即使同货币其他奖励已兑完也不允许
     s3307_done = mod.parse_state(make_state(mod, cfg, tl=fully_redeemed_non_material(mod, cfg, 3307)), cfg)
     p139 = mod.build_plan("exchange", s3307_done, cfg, mod.parse_picks(["139:1"]))
@@ -94,10 +94,10 @@ def test_plan_gates():
     plan = mod.build_plan("exchange", s3307_done, cfg, mod.parse_picks(["143:5"]))
     assert plan["allowed"] is True and plan["items"][0]["limitAfter"] == 5
     assert plan["items"][0]["costTotal"] == 2500 and plan["balancesAfter"][3307] == 20
-    state3304 = mod.parse_state(make_state(mod, cfg, tl=fully_redeemed_non_material(mod, cfg, 3304), materials={3304: 2500}), cfg)
-    plan2 = mod.build_plan("exchange", state3304, cfg, mod.parse_picks(["150:6"]))
-    assert plan2["allowed"] is True and plan2["items"][0]["costTotal"] == 2400
-    assert plan2["balancesAfter"][3304] == 100 and plan2["items"][0]["limitAfter"] == 6
+    state3304 = mod.parse_state(make_state(mod, cfg, tl=fully_redeemed_non_material(mod, cfg, 3304), materials={3304: 3500}), cfg)
+    plan2 = mod.build_plan("exchange", state3304, cfg, mod.parse_picks(["148:1"]))
+    assert plan2["allowed"] is True and plan2["items"][0]["costTotal"] == 3000
+    assert plan2["balancesAfter"][3304] == 500 and plan2["items"][0]["limitAfter"] == 1
 
     # 禁换、未解锁、超额、余额不足、自选类型、超过限购
     for raw, needle in (

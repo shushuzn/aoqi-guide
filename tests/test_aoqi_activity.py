@@ -1752,15 +1752,15 @@ def test_yp_preview_rules_and_config():
     assert goods[12]["grantId"] == 21 and goods[14]["grantId"] == 1 and goods[14]["grantCount"] == 1000000
     assert sum(1 for g in mod.YP_PREVIEW_GOODS if g["kind"] == "Strengthen") == 2
     forbidden = {g["index"] for g in mod.YP_PREVIEW_GOODS if g.get("forbiddenReason")}
-    assert forbidden == {1, 2, 5, 6, 7, 9, 11, 13, 15}
+    assert forbidden == {1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 15}
     for idx in forbidden:
         assert "禁止兑换" in goods[idx]["forbiddenReason"]
-    for idx in (0, 3, 4, 8, 10, 12, 14):
+    for idx in (0, 4, 8, 12, 14):
         assert "forbiddenReason" not in goods[idx]
     js = mod.build_activity_js(["yp-preview"], False, 1050, 8000)
     assert "g.forbiddenReason" in js and "!g.forbiddenReason" in js
     assert "yp-preview" in mod.SUPPORTED
-    print("  ok  四期宝库活动配置与常量（账号级禁换覆盖神觉水晶/金豆/拓星精华/微灵星元）")
+    print("  ok  四期宝库活动配置与常量（账号级禁换覆盖神觉水晶/神觉源灵/聚星石/金豆/拓星精华/微灵星元）")
 
 
 def test_yp_preview_plan_config():
@@ -1795,16 +1795,17 @@ def test_yp_preview_plan_config():
         mod.subprocess.run = fake_run
         try:
             rows = mod.build_yp_preview_plan_config(
-                task, "0:2,3:5,4:1,8:1", ["0:101", "0:101", "8:101"], ["yp-preview"], True, owned,
+                task, "0:2,4:1,12:1,8:1", ["0:101", "0:101", "8:101"], ["yp-preview"], True, owned,
             )
-            assert [r["index"] for r in rows] == [0, 0, 3, 4, 8]
-            assert [r["qty"] for r in rows] == [1, 1, 5, 1, 1]
+            assert [r["index"] for r in rows] == [0, 0, 4, 12, 8]
+            assert [r["qty"] for r in rows] == [1, 1, 1, 1, 1]
             assert [r["petId"] for r in rows] == [101, 101, 0, 0, 101]
             assert [r["petRaceId"] for r in rows] == [6471, 6471, 0, 0, 6471]
             assert [r["petName"] for r in rows] == ["[灵初]测试精灵甲", "[灵初]测试精灵甲", "", "", "[灵初]测试精灵甲"]
             assert rows[0]["guardChoice"] == "0:指定精灵单个元魂满级[1/2]→6471 [灵初]测试精灵甲（实例101）"
             assert rows[1]["guardChoice"] == "0:指定精灵单个元魂满级[2/2]→6471 [灵初]测试精灵甲（实例101）"
-            assert rows[2]["guardChoice"] == "3:神觉源灵*500×5"
+            assert rows[2]["guardChoice"] == "4:年费元魂任选礼包×1"
+            assert rows[3]["guardChoice"] == "12:指定年费神源兽任选1只×1"
             assert rows[4]["guardChoice"] == "8:指定精灵装备1颗红星→6471 [灵初]测试精灵甲（实例101）"
             assert all(c[-2:] == ["--surface", "兑换：" + row["guardChoice"]] for c, row in zip(calls, rows))
             assert all("--task" in c for c in calls)
@@ -1818,8 +1819,10 @@ def test_yp_preview_plan_config():
                 ("1:1", [], owned),
                 ("1:1,1:2", [], owned),
                 ("2:1", [], owned),
+                ("3:1", [], owned),
                 ("5:1", [], owned),
                 ("9:1", [], owned),
+                ("10:1", [], owned),
                 ("13:1", [], owned),
                 ("0:3", ["0:101"] * 3, owned),
                 ("8:2", ["8:101", "8:101"], owned),
@@ -2027,8 +2030,8 @@ def test_yp_preview_js_mock_flow():
     assert act["goods"][1]["eligiblePets"] == [] and act["goods"][1]["eligiblePetCount"] == 0
     assert act["goods"][1]["forbidden"] is True and "禁止兑换神觉水晶" in act["goods"][1]["forbiddenReason"]
     assert 0 in act["initial"]["exchangeableIndices"]
-    assert set(act["initial"]["exchangeableIndices"]) == set(range(16)) - {1, 2, 5, 6, 7, 9, 11, 13, 15}
-    assert len(act["exchangeableGoods"]) == 7
+    assert set(act["initial"]["exchangeableIndices"]) == set(range(16)) - {1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 15}
+    assert len(act["exchangeableGoods"]) == 5
     assert [c["cmd"] for c in r["calls"]] == ["1019_0"]
     assert r["calls"][0]["payload"] == {"ai": 5919}
 
@@ -2037,7 +2040,7 @@ def test_yp_preview_js_mock_flow():
     rows = [
         {"seq": 1, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 101, "petRaceId": 6471, "petName": "测试精灵甲", "guardChoice": "0:指定精灵单个元魂满级[1/2]→6471 测试精灵甲（实例101）"},
         {"seq": 2, "index": 0, "serverIndex": 1, "name": "指定精灵单个元魂满级", "kind": "Strengthen", "comboType": "43", "qty": 1, "cost": 100, "tokenType": 0, "petId": 101, "petRaceId": 6471, "petName": "测试精灵甲", "guardChoice": "0:指定精灵单个元魂满级[2/2]→6471 测试精灵甲（实例101）"},
-        {"seq": 3, "index": 3, "serverIndex": 4, "name": "神觉源灵*500", "kind": "BatchMaterial", "comboType": "", "qty": 5, "cost": 40, "tokenType": 0, "petId": 0, "petRaceId": 0, "petName": "", "guardChoice": "3:神觉源灵*500×5"},
+        {"seq": 3, "index": 4, "serverIndex": 5, "name": "年费元魂任选礼包", "kind": "Material", "comboType": "", "qty": 1, "cost": 180, "tokenType": 1, "petId": 0, "petRaceId": 0, "petName": "", "guardChoice": "4:年费元魂任选礼包×1"},
         {"seq": 4, "index": 8, "serverIndex": 9, "name": "指定精灵装备1颗红星", "kind": "Strengthen", "comboType": "34", "qty": 1, "cost": 200, "tokenType": 2, "petId": 101, "petRaceId": 6471, "petName": "测试精灵甲", "guardChoice": "8:指定精灵装备1颗红星→6471 测试精灵甲（实例101）"},
     ]
     js = mod.build_activity_js(["yp-preview"], True, 0, 4000, yp_preview_plan=rows)
@@ -2051,17 +2054,17 @@ def test_yp_preview_js_mock_flow():
     assert writes[0]["ai"] == 5919 and writes[0]["bi"] == 1 and writes[0]["ch"] == 0 and writes[0]["pi"] == 101
     assert writes[0]["x"] == 0 and writes[0]["y"] == 0 and writes[0].get("ci")
     assert writes[1]["x"] == 1 and writes[1]["y"] == 0 and writes[1]["pi"] == 101
-    assert writes[2]["bi"] == 4 and writes[2]["n"] == 5 and "ch" not in writes[2]
+    assert writes[2]["bi"] == 5 and writes[2]["n"] == 1 and "ch" not in writes[2]
     assert writes[3]["bi"] == 9 and writes[3]["si"] == 0 and writes[3]["di"] == 5001 and writes[3]["pi"] == 101
     final_state = r["state"]
-    assert final_state["coins"]["3299"] == 350 and final_state["coins"]["3301"] == 260
+    assert final_state["coins"]["3299"] == 550 and final_state["coins"]["3300"] == 690 and final_state["coins"]["3301"] == 260
     assert final_state["pets"][0]["badgeSlots"][0]["jobLevel"] == 100
     assert final_state["pets"][0]["badgeSlots"][1]["jobLevel"] == 100
     assert final_state["pets"][0]["starGodSlots"][0]["quality"] == 6
-    assert act["final"]["coins"] == [350, 870, 260, 260]
+    assert act["final"]["coins"] == [550, 690, 260, 260]
     goods_after = {g["serverIndex"]: g for g in act["goods"]}
     assert goods_after[1]["totalTake"] == 2 and goods_after[1]["remainingTimes"] == 0
-    assert goods_after[4]["totalTake"] == 5 and goods_after[4]["remainingTimes"] == 1
+    assert goods_after[5]["totalTake"] == 1 and goods_after[5]["remainingTimes"] == 0
     assert goods_after[9]["totalTake"] == 1 and goods_after[9]["remainingTimes"] == 0
     assert [w["seq"] for w in act["writes"]] == [1, 2, 3, 4]
     assert act["plan"][0]["petRaceId"] == 6471 and act["plan"][0]["petName"] == "测试精灵甲"

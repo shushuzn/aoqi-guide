@@ -88,12 +88,13 @@ def test_config():
     assert items[2]["costNum"] == 7800 and items[3]["costNum"] == 6800
     for it in items.values():
         assert it["cost"]["type"] == 134 and it["cost"]["id"] == 1
-    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {7,9,11,12}
+    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {6,7,8,9,10,11,12}
+    assert "禁止兑换源兽碎片" in items[6]["forbiddenReason"]
     assert "禁止兑换神觉水晶" in items[7]["forbiddenReason"]
+    assert "禁止兑换聚星结晶" in items[8]["forbiddenReason"]
     assert "禁止兑换微灵星元" in items[9]["forbiddenReason"]
+    assert "禁止兑换神觉源灵" in items[10]["forbiddenReason"]
     assert "禁止兑换金币" in items[11]["forbiddenReason"]
-    assert "forbiddenReason" not in items[8]  # 聚星结晶不是聚星精华
-    assert "forbiddenReason" not in items[10]  # 神觉源灵不是神觉水晶
     assert "禁止兑换金豆" in items[12]["forbiddenReason"]
     print("  ok  联盟商店配置 29 项、限购周期、解锁阈值、任选标签与账号级禁换标记")
 
@@ -142,9 +143,9 @@ def test_plan_source_and_yuanhun():
         {"pg": True, "po": True}, {"pg": True, "po": True}, {"pg": False, "po": False},
         {"pg": True, "po": True}, {"pg": True, "po": True}, {"pg": False, "po": False},
     ]}}})
-    plan = mod.build_plan(items, mod.parse_picks(["6:qty=2", "0:opt=petopen:7001"]), snap_choice_open)
+    plan = mod.build_plan(items, mod.parse_picks(["13:qty=2", "0:opt=petopen:7001"]), snap_choice_open)
     assert plan["canApply"] is True, plan["errors"]
-    assert plan["rows"][0]["payloadTemplate"] == {"esi": 6, "bi": 6, "n": 2}
+    assert plan["rows"][0]["payloadTemplate"] == {"esi": 6, "bi": 13, "n": 2}
     assert plan["rows"][1]["option"]["ident"] == "petopen:7001"
     assert plan["rows"][1]["guardChoice"] == "0:S召唤师→petopen:7001 [灵初]终答学神·帝一鸣"
     assert plan["rows"][1]["payloadTemplate"] == {"esi": 6, "bi": 0, "n": 1, "ch": 2}
@@ -160,7 +161,7 @@ def test_plan_block_rules():
     plan = mod.build_plan(items, mod.parse_picks(["2:petId=218"]), fake_snapshot(bi={"bi2": {"ml": 1}}))
     assert plan["canApply"] is False and "超过限购（月限）" in plan["rows"][0]["blockedReason"]
     # 周限累计超过
-    plan = mod.build_plan(items, mod.parse_picks(["6:qty=2"]), fake_snapshot(bi={"bi6": {"wl": 1}}))
+    plan = mod.build_plan(items, mod.parse_picks(["5:qty=2"]), fake_snapshot(bi={"bi5": {"wl": 0}}))
     assert plan["canApply"] is False and "超过限购（周限）" in plan["rows"][0]["blockedReason"]
     # 余额不足
     plan = mod.build_plan(items, mod.parse_picks(["2:petId=218", "3:petId=218"]), fake_snapshot(currency=14000))
@@ -304,7 +305,8 @@ def test_shop_overview_and_option_resolve():
     assert by[0]["options"][2]["owned"] is False
     assert by[7]["forbidden"] is True and "禁止兑换" in by[7]["forbiddenReason"]
     assert by[9]["forbidden"] is True and by[11]["forbidden"] is True and by[12]["forbidden"] is True
-    assert by[8]["forbidden"] is False and by[10]["forbidden"] is False
+    assert by[6]["forbidden"] is True and by[8]["forbidden"] is True and by[10]["forbidden"] is True
+    assert by[5]["forbidden"] is False and by[13]["forbidden"] is False
     snap_low = fake_snapshot(ulv=6)
     rows_low = {r["index"]: r for r in mod.shop_overview(items, snap_low)}
     assert rows_low[4]["unlocked"] is False and rows_low[2]["unlocked"] is True

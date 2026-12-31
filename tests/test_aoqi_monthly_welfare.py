@@ -95,7 +95,8 @@ def test_config_and_option_indices():
     assert opt(14, "138:27")["index"] == 3 and opt(14, "138:27")["label"] == "破尽天下"
     assert opt(14, "138:26")["index"] == 4 and opt(14, "138:26")["label"] == "霸气"
     assert len(items[13]["options"]) == 23 and len(items[14]["options"]) == 12
-    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {15, 16, 17, 18, 20}
+    assert {i for i, it in items.items() if it.get("forbiddenReason")} == {0, 15, 16, 17, 18, 20}
+    assert "禁止兑换源兽碎片" in items[0]["forbiddenReason"]
     assert "forbiddenReason" not in items[4]
     skin_opts = items[4]["options"]
     assert "forbiddenReason" not in skin_opts[0]
@@ -162,13 +163,13 @@ def test_plan_block_rules():
     assert plan["canApply"] is False
     assert "未解锁" in plan["rows"][0]["blockedReason"]
     # 限购超限
-    plan = mod.build_plan(items, mod.parse_picks(["0:qty=6"]), snap)
+    plan = mod.build_plan(items, mod.parse_picks(["5:qty=3"]), snap)
     assert plan["canApply"] is False and "超过本期限购" in plan["rows"][0]["blockedReason"]
     # 余额不足
-    plan = mod.build_plan(items, mod.parse_picks(["0:qty=5"]), fake_snapshot(ac=500, currency=100))
+    plan = mod.build_plan(items, mod.parse_picks(["13:opt=113:61"]), fake_snapshot(currency=10))
     assert plan["canApply"] is False
     assert "福利币不足" in plan["rows"][0]["blockedReason"]
-    # 账号级禁换项优先阻断（金币/微灵星元/经验果/潜能果）；皮肤允许、仅皮肤碎片选项阻断
+    # 账号级禁换项优先阻断（源兽碎片/微灵星元/经验果/金币/潜能果/亲密度道具）；皮肤允许、仅皮肤碎片选项阻断
     plan = mod.build_plan(items, mod.parse_picks(["15:qty=1", "16:qty=1", "17:qty=1", "18:qty=1"]), snap)
     assert plan["canApply"] is False
     assert len(plan["errors"]) == 4
@@ -576,7 +577,7 @@ def test_malformed_snapshot_blocks_plan_and_js_strict():
     assert "pack[' + idx + '] 精灵记录非法" in read_js
     assert ".filter((p) => p.id && p.raceId)" not in read_js
     assert "warehouse 返回不是数组" in read_js
-    ok_plan = mod.build_plan(items, mod.parse_picks(["0:qty=1"]), fake_snapshot())
+    ok_plan = mod.build_plan(items, mod.parse_picks(["13:opt=113:61"]), fake_snapshot())
     assert ok_plan["canApply"] is True
     write_js = mod.build_buy_js(ok_plan["rows"][0], items)
     assert "精灵记录非法" in write_js and "返回不是数组" in write_js
