@@ -39,6 +39,12 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 静态节点/层开放/等级配置在 `scripts/data/ss4-tree.json`，方案保存前按当前点数、层开放日期与前置节点校验。
 默认只读预览；`--apply --user-said` 才发送写请求，升级支持 `--times N`（1-500，遇 `r=-5` 上限即停），写后重读 `sds0` 校验经验、道具与方案字段，结果只写仓库外。
 
+### S4 赛季商店
+
+`scripts/aoqi-s4-shop.py` 封装统一商店框架 `1008_20260313_es_2 {i:10}` 状态与 `es_1 {esi:10,bi,n,ci}` 兑换；
+静态商品配置在 `scripts/data/s4-shop.json`，当前仅支持 `BatchMaterial` 直接材料商品，按禁换策略、`hwaf` 解锁层数、限购与代币余额门禁。
+默认只读预览；`--apply --task --user-said` 逐项走操作门禁，写前读 `es_2` 复核，写后回读 `es_2` 限购计数、代币扣减与奖励材料增加，结果只写仓库外。
+
 ### 神裁探秘
 
 `scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战（连续挑战默认间隔 6000ms，`--challenge-interval-ms` 可调）、`sp2` 领取挂机收益、`sp3` 每周快速领取、

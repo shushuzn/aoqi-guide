@@ -69,6 +69,7 @@ test:
 		tests/test_aoqi_eternalbattlefield_shop.py \
 		tests/test_aoqi_longtingxunli.py \
 		tests/test_aoqi_ss4_tree.py \
+		tests/test_aoqi_s4_shop.py \
 		tests/test_aoqi_seasonpves4.py \
 		tests/test_aoqi_newbietraining.py \
 		tests/test_aoqi_newbietraining_fallback.py \
