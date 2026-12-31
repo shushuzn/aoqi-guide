@@ -4557,7 +4557,7 @@ def _nonneg_int(value: object) -> int:
         return 0
 
 
-def summarize(val: dict) -> dict:
+def summarize(val: dict, active_only: bool = False) -> dict:
     acts = val.get("activities") or {}
     counts = WRITE_UTILS.summarize_write_counts(
         _nonneg_int(val.get("writeAttempted")), _nonneg_int(val.get("writeOk")),
@@ -4574,11 +4574,15 @@ def summarize(val: dict) -> dict:
         "ambiguousConfirmedWrite": counts["ambiguousConfirmedWrite"],
         "ambiguousPendingWrite": counts["ambiguousPendingWrite"],
     }
+    filtered_unavailable = []
     for name, act in acts.items():
         item: dict = {"ok": act.get("ok"), "failed": act.get("failed")}
         if act.get("unavailable"):
             item["available"] = False
             item["unavailable"] = act.get("unavailable")
+        if active_only and item.get("available") is False:
+            filtered_unavailable.append(name)
+            continue
         if name == "fiveday":
             item["claimable"] = len(act.get("claimable") or [])
             item["claimed"] = len(act.get("claimed") or [])
@@ -4976,6 +4980,9 @@ def summarize(val: dict) -> dict:
     summary["warnings"] = warnings
     summary["needsAction"] = needs_action
     summary["hasPendingAction"] = bool(needs_action)
+    if active_only:
+        summary["activeOnly"] = True
+        summary["filteredUnavailable"] = filtered_unavailable
     return summary
 
 
@@ -5615,6 +5622,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻领取请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包的毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须放仓库外）")
+    ap.add_argument("--active-only", action="store_true",
+                    help="只读摘要过滤 available=false 的已结束/未开放活动（输出 JSON 仍保留原始条目）")
     ap.add_argument("--owned-out", help="预览标注/领取前刷新所使用的拥有精灵缓存路径（默认仓库上级 aoqi-owned.json）")
     args = ap.parse_args(argv)
 
@@ -5725,7 +5734,7 @@ def main(argv: list[str] | None = None) -> int:
     annotate_reback_exchange(val, args.owned_out or DEFAULT_OWNED_PATH)
     WRITE_UTILS.finalize_write_result(val, action="请先只读复核领取/进化结果")
     WRITE_UTILS.atomic_write_json(out_path, val, indent=1)
-    summary = summarize(val)
+    summary = summarize(val, active_only=bool(args.active_only))
     summary["out"] = out_path
     summary["elapsedSec"] = val.get("elapsedSec")
     summary["ownedRefresh"] = val.get("ownedRefresh")

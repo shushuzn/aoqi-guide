@@ -147,18 +147,35 @@ def sync_sim_profile_panels(cache_dir: str) -> dict:
     panels = _load_json(own_path, strict=True, label="账号面板缓存")
     if not isinstance(panels, dict):
         return {"synced": False, "reason": "账号面板缓存不存在或格式非法", "ownPanels": own_path}
-    meta = _load_json(meta_path, strict=True, label="养成档案 meta.json")
-    if meta is not None and not isinstance(meta, dict):
+    meta_loaded = _load_json(meta_path, strict=True, label="养成档案 meta.json")
+    if meta_loaded is not None and not isinstance(meta_loaded, dict):
         return {"synced": False, "reason": "养成档案 meta.json 格式非法", "meta": meta_path}
-    if meta is None:
-        meta = {}
+    profile_exists = os.path.isfile(profile_path)
+    original_profile = (_load_json(profile_path, strict=True, label="养成档案 panels.json")
+                        if profile_exists else None)
+    if original_profile is not None and not isinstance(original_profile, dict):
+        return {"synced": False, "reason": "养成档案 panels.json 格式非法",
+                "profilePanels": profile_path}
+    meta = json.loads(json.dumps(meta_loaded)) if meta_loaded is not None else {}
     synced_at = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     meta["panelsSyncedAt"] = synced_at
     counts = meta.get("counts") if isinstance(meta.get("counts"), dict) else {}
     counts["panels"] = len(panels)
     meta["counts"] = counts
-    _atomic_write_json(profile_path, panels)
-    _atomic_write_json(meta_path, meta)
+    try:
+        _atomic_write_json(profile_path, panels)
+        _atomic_write_json(meta_path, meta)
+    except Exception as exc:
+        try:
+            if profile_exists:
+                _atomic_write_json(profile_path, original_profile)
+            elif os.path.exists(profile_path):
+                os.remove(profile_path)
+        except Exception as rollback_exc:
+            raise RuntimeError(
+                "同步养成档案失败且回滚 panels.json 失败："
+                f"{type(rollback_exc).__name__}: {rollback_exc}") from exc
+        raise
     return {"synced": True, "profilePanels": profile_path, "meta": meta_path,
             "count": len(panels), "syncedAt": synced_at}
 

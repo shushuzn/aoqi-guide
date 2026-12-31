@@ -143,6 +143,22 @@ def _need_int_field(container: dict[str, Any], key: str, label: str) -> int:
     return value
 
 
+def _need_bool_field(container: dict[str, Any], key: str, label: str) -> bool:
+    value = container.get(key)
+    if not isinstance(value, bool):
+        raise SourceFormatError(f"{label}.{key} 必须是布尔值，实际为 {value!r}")
+    return value
+
+
+def _opt_bool_field(container: dict[str, Any], key: str, label: str) -> bool | None:
+    value = container.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        raise SourceFormatError(f"{label}.{key} 必须是布尔值，实际为 {value!r}")
+    return value
+
+
 def _opt_int_field(container: dict[str, Any], key: str, label: str, default: int = 0) -> int:
     value = container.get(key)
     if value is None:
@@ -235,12 +251,8 @@ def _collect_activity(doc: dict[str, Any], next_steps: list[dict[str, Any]],
             raise SourceFormatError(f"activity.activities 的键必须是活动名字符串：{name!r}")
         label = f"activity.activities.{name}"
         _need_dict(act, label)
-        ok = act.get("ok")
-        if not isinstance(ok, bool):
-            raise SourceFormatError(f"{label}.ok 必须是布尔值，实际为 {ok!r}")
-        available = act.get("available")
-        if available is not None and not isinstance(available, bool):
-            raise SourceFormatError(f"{label}.available 必须是布尔值，实际为 {available!r}")
+        ok = _need_bool_field(act, "ok", label)
+        available = _opt_bool_field(act, "available", label)
         # 探测失败或明确标记不可用（含服务器 r=-26 的已结束/未开放活动）不产出下一步。
         if not ok or available is False:
             continue
@@ -320,12 +332,20 @@ def _collect_daily(doc: dict[str, Any], next_steps: list[dict[str, Any]],
     day_prizes = _opt_list(daily, "dayPrizes", "daily.summary.daily")
     week_prizes = _opt_list(daily, "weekPrizes", "daily.summary.daily")
     for idx, item in enumerate(day_prizes):
-        _need_dict(item, f"daily.summary.daily.dayPrizes[{idx}]")
+        label = f"daily.summary.daily.dayPrizes[{idx}]"
+        _need_dict(item, label)
+        _need_bool_field(item, "claimable", label)
+        for flag in ("claimed", "eligible"):
+            _opt_bool_field(item, flag, label)
     for idx, item in enumerate(week_prizes):
-        _need_dict(item, f"daily.summary.daily.weekPrizes[{idx}]")
+        label = f"daily.summary.daily.weekPrizes[{idx}]"
+        _need_dict(item, label)
+        _need_bool_field(item, "claimable", label)
+        for flag in ("claimed", "eligible"):
+            _opt_bool_field(item, flag, label)
     fixed_count = len(fixed)
-    day_count = sum(1 for p in day_prizes if p.get("claimable") is True)
-    week_count = sum(1 for p in week_prizes if p.get("claimable") is True)
+    day_count = sum(1 for p in day_prizes if p["claimable"] is True)
+    week_count = sum(1 for p in week_prizes if p["claimable"] is True)
     command = "python3 scripts/aoqi-daily.py --op info --out ../.aoqi-tmp/next-step-daily.json"
     if fixed_count or day_count or week_count:
         details = []
@@ -365,14 +385,12 @@ def _collect_vipgift(doc: dict[str, Any], next_steps: list[dict[str, Any]],
     summary = _need_dict(doc.get("summary"), "vipgift.summary")
     weekly = _opt_dict(summary, "weekly", "vipgift.summary")
     monthly = _opt_dict(summary, "monthly", "vipgift.summary")
-    for gift, label in ((weekly, "weekly"), (monthly, "monthly")):
-        if "canClaim" in gift and not isinstance(gift.get("canClaim"), bool):
-            raise SourceFormatError(
-                f"vipgift.summary.{label}.canClaim 必须是布尔值，实际为 {gift.get('canClaim')!r}")
+    weekly_claim = _need_bool_field(weekly, "canClaim", "vipgift.summary.weekly")
+    monthly_claim = _need_bool_field(monthly, "canClaim", "vipgift.summary.monthly")
     names = []
-    if weekly.get("canClaim") is True:
+    if weekly_claim:
         names.append("周礼包")
-    if monthly.get("canClaim") is True:
+    if monthly_claim:
         names.append("月礼包")
     if names:
         next_steps.append({
@@ -384,7 +402,7 @@ def _collect_vipgift(doc: dict[str, Any], next_steps: list[dict[str, Any]],
             "source": "vipgift",
             "requiresUserConfirmation": True,
             "suggestedCommand": "python3 scripts/aoqi-vipgift.py --op info --out ../.aoqi-tmp/next-step-vipgift.json",
-            "evidence": {"weekly": weekly.get("canClaim"), "monthly": monthly.get("canClaim")},
+            "evidence": {"weekly": weekly_claim, "monthly": monthly_claim},
         })
 
 
@@ -446,25 +464,21 @@ def _collect_urc(doc: dict[str, Any], next_steps: list[dict[str, Any]],
 def _collect_ltxl(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                   blocked: list[dict[str, Any]]) -> None:
     summary = _need_dict(doc.get("summary"), "ltxl.summary")
-    open_flag = summary.get("open")
-    if open_flag is not None and not isinstance(open_flag, bool):
-        raise SourceFormatError(f"ltxl.summary.open 必须是布尔值，实际为 {open_flag!r}")
-    if open_flag is False:
+    if _need_bool_field(summary, "open", "ltxl.summary") is False:
         return
     raw_rewards = _need_list(summary.get("scoreRewards"), "ltxl.summary.scoreRewards")
     rewards: list[dict[str, Any]] = []
     for idx, raw in enumerate(raw_rewards):
         label = f"ltxl.summary.scoreRewards[{idx}]"
         _need_dict(raw, label)
-        for flag in ("eligible", "claimed"):
-            if flag in raw and raw[flag] is not None and not isinstance(raw[flag], bool):
-                raise SourceFormatError(f"{label}.{flag} 必须是布尔值，实际为 {raw[flag]!r}")
+        eligible = _need_bool_field(raw, "eligible", label)
+        claimed = _need_bool_field(raw, "claimed", label)
         server_id = _opt_int_field(raw, "serverId", label)
         threshold = _opt_int_field(raw, "threshold", label)
         desc = raw.get("desc")
         if desc is not None and not isinstance(desc, str):
             raise SourceFormatError(f"{label}.desc 必须是字符串，实际为 {desc!r}")
-        if raw.get("eligible") is True and raw.get("claimed") is not True:
+        if eligible and not claimed:
             rewards.append({
                 "serverId": server_id,
                 "threshold": threshold,
@@ -497,10 +511,7 @@ def _collect_ltxl(doc: dict[str, Any], next_steps: list[dict[str, Any]],
 def _collect_lingchuwen(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                         blocked: list[dict[str, Any]]) -> None:
     summary = _need_dict(doc.get("summary"), "lingchuwen.summary")
-    complete = summary.get("complete")
-    if complete is not None and not isinstance(complete, bool):
-        raise SourceFormatError(f"lingchuwen.summary.complete 必须是布尔值，实际为 {complete!r}")
-    if complete is True:
+    if _need_bool_field(summary, "complete", "lingchuwen.summary") is True:
         return
     stage = _need_int_field(summary, "nextStage", "lingchuwen.summary")
     remaining = _need_int_field(summary, "remainingWins", "lingchuwen.summary")
@@ -603,6 +614,10 @@ def _collect_ebf_info(doc: dict[str, Any], ledger_attempts: dict[str, Any],
         return
     buffs_raw = next_fight.get("buffIds")
     buffs = _need_list(buffs_raw, "ebf-info.nextFight.buffIds") if buffs_raw is not None else []
+    for idx, buff in enumerate(buffs):
+        if isinstance(buff, bool) or not isinstance(buff, int):
+            raise SourceFormatError(
+                f"ebf-info.nextFight.buffIds[{idx}] 必须是整数，实际为 {buff!r}")
     detail = f"Boss 血量 {next_fight.get('bossHp')}"
     if buffs:
         detail += f"，可用增益 {buffs}"
@@ -625,53 +640,115 @@ def _collect_ebf_info(doc: dict[str, Any], ledger_attempts: dict[str, Any],
     })
 
 
+EBF_SHOP_CURRENCY = "4:3237"
+
+
 def _collect_ebf_shop(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                       blocked: list[dict[str, Any]]) -> None:
+    containers: list[tuple[str, dict[str, Any]]] = []
     for key in ("snapshot", "after"):
-        if key in doc and doc[key] is not None:
-            _need_dict(doc[key], f"ebf-shop.{key}")
+        if key not in doc or doc[key] is None:
+            continue
+        container = _need_dict(doc[key], f"ebf-shop.{key}")
+        ok = _opt_bool_field(container, "ok", f"ebf-shop.{key}")
+        if key == "snapshot" and ok is False:
+            raise SourceFormatError("ebf-shop.snapshot.ok 为 false，商店快照不可用")
+        if ok is False:
+            # after 读取失败时不得用其 available/shop/currency 继续汇总
+            continue
+        containers.append((key, container))
+    official = dict(containers)
+    candidates = list(containers) + [("root", doc)]
     available = None
+    active_label = "ebf-shop"
+    active_container: dict[str, Any] = doc
     found = False
-    for container in (doc.get("snapshot"), doc.get("after"), doc):
-        if isinstance(container, dict) and "available" in container:
-            available = _need_list(container.get("available"), "ebf-shop.available")
+    for label, container in candidates:
+        if "available" in container:
+            available = _need_list(container.get("available"), f"ebf-shop.{label}.available")
+            active_label = label
+            active_container = container
             found = True
             break
     if not found:
         raise SourceFormatError("ebf-shop 缺少 available 列表")
+    currency = None
+    if "currency" in active_container and active_container.get("currency") is not None:
+        currency = _need_int_field(active_container, "currency", f"ebf-shop.{active_label}")
+        if currency < 0:
+            raise SourceFormatError(
+                f"ebf-shop.{active_label}.currency 不能为负，实际为 {currency!r}")
     shop_by_index: dict[int, dict[str, Any]] = {}
-    for container_key in ("snapshot", "after"):
-        container = doc.get(container_key)
-        if not isinstance(container, dict) or container.get("shop") is None:
+    for container_key, container in official.items():
+        if container.get("shop") is None:
             continue
         shop = _need_list(container.get("shop"), f"ebf-shop.{container_key}.shop")
         for idx, row in enumerate(shop):
-            _need_dict(row, f"ebf-shop.{container_key}.shop[{idx}]")
+            row_label = f"ebf-shop.{container_key}.shop[{idx}]"
+            _need_dict(row, row_label)
             row_index = row.get("index")
             if isinstance(row_index, int) and not isinstance(row_index, bool):
                 shop_by_index.setdefault(row_index, row)
     rows = []
     for idx, item in enumerate(available):
-        _need_dict(item, f"ebf-shop.available[{idx}]")
+        label = f"ebf-shop.available[{idx}]"
+        _need_dict(item, label)
         name = item.get("name")
         if name is not None and not isinstance(name, str):
-            raise SourceFormatError(f"ebf-shop.available[{idx}].name 必须是字符串，实际为 {name!r}")
-        if item.get("forbidden") is True or item.get("forbiddenReason"):
+            raise SourceFormatError(f"{label}.name 必须是字符串，实际为 {name!r}")
+        if _opt_bool_field(item, "forbidden", label) is True or item.get("forbiddenReason"):
+            continue
+        if _opt_bool_field(item, "unlocked", label) is False:
             continue
         row_index = item.get("index")
         ref = (shop_by_index.get(row_index)
                if isinstance(row_index, int) and not isinstance(row_index, bool) else None)
+        ref_label = f"{label}.shopRow"
         if ref is not None:
-            if ref.get("forbidden") is True or ref.get("forbiddenReason"):
+            if _opt_bool_field(ref, "forbidden", ref_label) is True or ref.get("forbiddenReason"):
                 continue
-            if ref.get("unlocked") is False:
+            if _opt_bool_field(ref, "unlocked", ref_label) is False:
                 continue
+        remaining_values = []
+        cost_values = []
+        for src, src_label in ((item, label), (ref, ref_label)):
+            if src is None:
+                continue
+            if "remaining" in src and src.get("remaining") is not None:
+                rem = _need_int_field(src, "remaining", src_label)
+                if rem < 0:
+                    raise SourceFormatError(f"{src_label}.remaining 不能为负，实际为 {rem!r}")
+                remaining_values.append(rem)
+            if "cost" in src and src.get("cost") is not None:
+                cost = _need_int_field(src, "cost", src_label)
+                if cost < 0:
+                    raise SourceFormatError(f"{src_label}.cost 不能为负，实际为 {cost!r}")
+                cost_values.append(cost)
+            if "costCurrency" in src and src.get("costCurrency") is not None:
+                cur = src.get("costCurrency")
+                if not isinstance(cur, str):
+                    raise SourceFormatError(
+                        f"{src_label}.costCurrency 必须是字符串，实际为 {cur!r}")
+                if cur != EBF_SHOP_CURRENCY:
+                    cost_values = None
+                    break
+        if cost_values is None:
+            continue
+        if remaining_values and min(remaining_values) <= 0:
+            continue
+        if "maxAffordableQty" in item and item.get("maxAffordableQty") is not None:
+            max_qty = _need_int_field(item, "maxAffordableQty", label)
+            if max_qty <= 0:
+                continue
+        cost = cost_values[0] if cost_values else 0
+        if currency is not None and cost > 0 and currency < cost:
+            continue
         policy = load_exchange_policy()
         options = None
         if item.get("options") is not None:
-            options = _need_list(item.get("options"), f"ebf-shop.available[{idx}].options")
+            options = _need_list(item.get("options"), f"{label}.options")
             for opt_idx, opt in enumerate(options):
-                _need_dict(opt, f"ebf-shop.available[{idx}].options[{opt_idx}]")
+                _need_dict(opt, f"{label}.options[{opt_idx}]")
             if item.get("kind") == "Choice":
                 ref_options = {}
                 if ref is not None and isinstance(ref.get("options"), list):
@@ -685,6 +762,8 @@ def _collect_ebf_shop(doc: dict[str, Any], next_steps: list[dict[str, Any]],
                     continue
             item = dict(item)
             item["options"] = options
+        elif item.get("kind") == "Choice":
+            continue
         reason = policy.forbidden_reason(
             item.get("name") or "", kind=str(item.get("kind") or ""),
             simple_params=item.get("simpleParams") or "", grant=item.get("grant"),

@@ -1551,6 +1551,12 @@ def test_offline_activity_responses_are_classified():
     for name in ("qjfk", "yp-draw", "yp-forge", "yp-preorder", "xnb-pass"):
         assert summary["activities"][name]["available"] is False
         assert summary["activities"][name]["unavailable"]["code"] == -26
+    active = mod.summarize(out, active_only=True)
+    assert active["activeOnly"] is True
+    assert active["activities"] == {}
+    assert active["filteredUnavailable"] == [
+        "qjfk", "yp-draw", "yp-forge", "yp-preorder", "xnb-pass"]
+    assert active["needsAction"] == []
     # 非 -26 的读取错误仍必须保持失败并进入 errors
     bad = _run_activity_js_with_mock(mod, js, {"__errorAi": offline_ai})
     assert bad["out"]["ok"] is False

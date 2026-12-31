@@ -195,6 +195,57 @@ def test_profile_sync_refuses_corrupt_or_non_object_meta():
     print("  ok  养成档案同步拒绝覆盖损坏的 panels/meta 缓存")
 
 
+def test_profile_sync_rolls_back_panels_when_meta_write_fails():
+    mod = load_mod()
+    with tempfile.TemporaryDirectory() as td:
+        own_panels = {"123": {"life": 100, "pa": 10, "pd": 10, "ma": 10, "md": 10, "speed": 10}}
+        write(os.path.join(td, "aoqi-own-panels.json"), own_panels)
+        pdir = os.path.join(td, "aoqi-sim-profile")
+        os.makedirs(pdir)
+        panel_path = os.path.join(pdir, "panels.json")
+        meta_path = os.path.join(pdir, "meta.json")
+        old_panels = {"123": {"life": 1}}
+        write(panel_path, old_panels)
+        write(meta_path, {"counts": {"panels": 1}})
+        orig = mod._atomic_write_json
+        calls = []
+
+        def failing(path, data, indent=2):
+            calls.append(path)
+            if len(calls) == 2:
+                raise OSError("simulated meta write failure")
+            return orig(path, data, indent)
+
+        mod._atomic_write_json = failing
+        try:
+            mod.sync_sim_profile_panels(td)
+        except OSError as exc:
+            assert "simulated" in str(exc)
+        else:
+            raise AssertionError("meta 写入失败应向上抛出")
+        finally:
+            mod._atomic_write_json = orig
+        assert json.load(open(panel_path, encoding="utf-8")) == old_panels
+        meta = json.load(open(meta_path, encoding="utf-8"))
+        assert meta == {"counts": {"panels": 1}}, meta
+        assert not os.path.exists(meta_path + ".tmp")
+
+        # 原本没有 panels.json 时，失败回滚应删除新写入的文件
+        os.remove(panel_path)
+        calls[:] = []
+        mod._atomic_write_json = failing
+        try:
+            mod.sync_sim_profile_panels(td)
+        except OSError:
+            pass
+        else:
+            raise AssertionError("meta 写入失败应向上抛出")
+        finally:
+            mod._atomic_write_json = orig
+        assert not os.path.exists(panel_path)
+    print("  ok  panels/meta 双写失败时回滚 panels.json，不留下不一致中间态")
+
+
 def test_freshness_rejects_bad_limit_future_and_zero():
     mod = load_mod()
     now = dt.datetime(2026, 12, 27, 8, 0, tzinfo=dt.UTC)
@@ -261,6 +312,7 @@ def main():
     test_other_scopes_freshness_and_scope_parsing()
     test_profile_panels_sync_and_mismatch_detection()
     test_profile_sync_refuses_corrupt_or_non_object_meta()
+    test_profile_sync_rolls_back_panels_when_meta_write_fails()
     test_freshness_rejects_bad_limit_future_and_zero()
     test_cache_dir_must_be_outside_repo()
     print("aoqi-refresh 测试通过 ✓")

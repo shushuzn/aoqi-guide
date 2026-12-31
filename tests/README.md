@@ -27,8 +27,8 @@ python3 tests/test_sim_models_a.py
 
 | 测试文件 | 覆盖内容 |
 | --- | --- |
-| `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读；回归签到只读/写后 `rewardDesc/claimableDetails/claimedDetails`（含 `initial.claimedDetails` 回退）与回归每日任务 `taskProgress` JS 回读 |
-| `tests/test_aoqi_next_step.py` | 「下一步」只读汇总：活动/每日签到/VIP礼包/活跃福利/龙庭巡礼/全民挑战·温/永恒战场/战场商店快照新鲜度与 schema/`ok` 校验、活跃福利固定/自选拆分、龙庭可领档与温下一阵、真实快照活动 `claimable` 数组与 `available=false` 处理、过期来源剔除、优先级排序、`recommended` 与只读 `suggestedCommand`、失败关卡及损坏/条目畸形尝试记录 `blocked` 阻断、战役名匹配、内层结构畸形 fail-closed 记入 `errorSources`/`warnings`、战场商店禁换过滤、非法时间窗拒绝与 CLI 仓库外输出 |
+| `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读；`--active-only`/`summarize(active_only=True)` 过滤已结束/未开放活动；回归签到只读/写后 `rewardDesc/claimableDetails/claimedDetails`（含 `initial.claimedDetails` 回退）与回归每日任务 `taskProgress` JS 回读 |
+| `tests/test_aoqi_next_step.py` | 「下一步」只读汇总：活动/每日签到/VIP礼包/活跃福利/龙庭巡礼/全民挑战·温/永恒战场/战场商店快照新鲜度与 schema/`ok` 校验、活跃福利固定/自选拆分、龙庭可领档与温下一阵、真实快照活动 `claimable` 数组与 `available=false` 处理、过期来源剔除、优先级排序、`recommended` 与只读 `suggestedCommand`、失败关卡及损坏/条目畸形尝试记录 `blocked` 阻断、战役名匹配、内层结构畸形及缺失确认布尔字段 fail-closed 记入 `errorSources`/`warnings`、战场商店 `snapshot.ok`/`after.ok` 与禁换/余量/计价/余额/可买数量复核、非法时间窗拒绝与 CLI 仓库外输出 |
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
 | `tests/test_aoqi_eternalbattlefield_shop.py` | 永恒战场兑换商店（serverId=1）配置、pr/ulw 解锁、战勋余额与禁换阻断、神运极品复合组合与满1条星迹逐链展开、JS 负载与门禁 |
 | `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定、失败尝试记录阻断及损坏/条目畸形记录 fail-closed 与离线 CLI 门禁 |
@@ -78,7 +78,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_write_utils.py` | 账号写操作公共工具：原子文本/JSON 写入、Python/JS 写响应分类口径、刷新状态与严格退出码、不确定写两态统计/告警、共享仓库外路径校验 |
 | `tests/test_aoqi_reback_exchange_apply.py` | 回归兑换+进化写包装与门禁；evoType=3 有前置优先继承、无前置直接新获得；执行中途门禁失败保留已完成项 outcomes 并继续回读/缓存落盘 |
 | `tests/test_aoqi_reback_exchange_plan.py` | 回归兑换只读可行组合规划 |
-| `tests/test_aoqi_refresh.py` | 按需刷新缓存域与新鲜度判断、非法上限/未来时间戳/0 分钟强制刷新、`--cache-dir` 与养成档案同步仓库外校验 |
+| `tests/test_aoqi_refresh.py` | 按需刷新缓存域与新鲜度判断、非法上限/未来时间戳/0 分钟强制刷新、`--cache-dir` 与养成档案同步仓库外校验、panels/meta 双写失败回滚 panels.json |
 | `tests/test_aoqi_relation.py` | 精灵羁绊/团队只读信息、激活与阶段奖励 |
 | `tests/test_aoqi_scan.py` | 账号扫描缓存域与候选池刷新、`fetch_scan` 复用共享 `launch_game_page` 与超时提示 |
 

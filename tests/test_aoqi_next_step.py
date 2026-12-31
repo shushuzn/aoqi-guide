@@ -389,6 +389,106 @@ def test_ebf_shop_filters_forbidden_and_stale_available():
     assert step["evidence"]["availableCount"] == 1
 
 
+def test_missing_inner_booleans_fail_closed():
+    mod = load_mod()
+    cases = []
+    docs = make_docs()
+    docs["ltxl"]["summary"].pop("open")
+    cases.append(("ltxl", docs))
+    docs = make_docs()
+    docs["lingchuwen"]["summary"].pop("complete")
+    cases.append(("lingchuwen", docs))
+    docs = make_docs()
+    docs["daily"]["summary"]["daily"]["dayPrizes"] = [{"claimable": True}]
+    docs["daily"]["summary"]["daily"]["dayPrizes"][0].pop("claimable")
+    cases.append(("daily", docs))
+    docs = make_docs()
+    docs["vipgift"]["summary"]["weekly"].pop("canClaim")
+    cases.append(("vipgift", docs))
+    docs = make_docs()
+    docs["ltxl"]["summary"]["scoreRewards"][0].pop("eligible")
+    cases.append(("ltxl", docs))
+    docs = make_docs()
+    docs["ltxl"]["summary"]["scoreRewards"][0].pop("claimed")
+    cases.append(("ltxl", docs))
+    docs = make_docs()
+    docs["daily"]["summary"]["daily"]["weekPrizes"] = [{"claimable": "yes"}]
+    cases.append(("daily", docs))
+    for source, docs in cases:
+        report = mod.build_report(docs, make_ledger(), NOW, 30)
+        assert source in report["errorSources"], (source, report["errorSources"])
+        assert source not in [x["source"] for x in report["nextSteps"]], (source, report["nextSteps"])
+        assert any(f"来源 {source} 内层结构无效" in w for w in report["warnings"]), (source, report["warnings"])
+        status = next(x for x in report["freshness"] if x["source"] == source)
+        assert status["usable"] is False and status["error"].startswith("来源 "), status
+
+
+def test_ebf_shop_rechecks_affordability_and_inner_ok():
+    mod = load_mod()
+    docs = make_docs()
+    docs["ebf-shop"]["snapshot"] = {
+        "ok": True,
+        "currency": 500,
+        "shop": [
+            {"index": 1, "name": "余额不足", "unlocked": True, "forbidden": False,
+             "costCurrency": "4:3237", "cost": 600, "remaining": 1},
+            {"index": 2, "name": "已售罄", "unlocked": True, "forbidden": False,
+             "costCurrency": "4:3237", "cost": 100, "remaining": 0},
+            {"index": 3, "name": "非战勋", "unlocked": True, "forbidden": False,
+             "costCurrency": "1:1", "cost": 100, "remaining": 1},
+        ],
+        "available": [
+            {"index": 1, "name": "余额不足", "cost": 600},
+            {"index": 2, "name": "已售罄", "cost": 100},
+            {"index": 3, "name": "非战勋", "cost": 100},
+            {"index": 4, "name": "数量不足", "cost": 100, "remaining": 0},
+            {"index": 5, "name": "可支付数零", "cost": 100, "maxAffordableQty": 0},
+            {"index": 6, "name": "非战勋条目", "cost": 100, "costCurrency": "1:1"},
+            {"index": 7, "name": "无可用选项", "kind": "Choice", "cost": 100,
+             "options": [{"index": 0, "ident": "19:4", "label": "永恒誓言"}]},
+        ],
+    }
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
+    assert report["errorSources"] == []
+    assert "ebf-shop:exchange" not in [x["id"] for x in report["nextSteps"]]
+
+    valid_snapshot = {
+        "ok": True,
+        "currency": 860,
+        "shop": [{"index": 2, "name": "SS通灵师任选", "unlocked": True, "forbidden": False,
+                  "costCurrency": "4:3237", "cost": 600, "remaining": 1}],
+        "available": [{"index": 2, "name": "SS通灵师任选", "kind": "Choice", "cost": 600,
+                       "remaining": 1, "maxAffordableQty": 1,
+                       "options": [{"index": 0, "ident": "petopen:7447", "label": "昼夜引曙·诺雅"}]}],
+    }
+    docs = make_docs()
+    docs["ebf-shop"]["snapshot"] = valid_snapshot
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
+    assert "ebf-shop:exchange" in [x["id"] for x in report["nextSteps"]]
+
+    # 余额不足时即使条目自带 available 也必须过滤
+    too_poor = json.loads(json.dumps(valid_snapshot))
+    too_poor["currency"] = 500
+    docs["ebf-shop"]["snapshot"] = too_poor
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
+    assert "ebf-shop:exchange" not in [x["id"] for x in report["nextSteps"]]
+
+    # snapshot.ok=false 必须作为内层结构错误阻断来源
+    docs["ebf-shop"]["snapshot"] = json.loads(json.dumps(valid_snapshot))
+    docs["ebf-shop"]["snapshot"]["ok"] = False
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
+    assert "ebf-shop" in report["errorSources"]
+    assert "ebf-shop:exchange" not in [x["id"] for x in report["nextSteps"]]
+
+    # after.ok=false 时不使用 after 的 available，但有效 snapshot 仍可用
+    docs["ebf-shop"]["snapshot"] = json.loads(json.dumps(valid_snapshot))
+    docs["ebf-shop"]["after"] = {"ok": False, "available": [{"name": "失败后残留", "cost": 1}]}
+    report = mod.build_report(docs, make_ledger(), NOW, 30)
+    assert report["errorSources"] == []
+    step = next(x for x in report["nextSteps"] if x["id"] == "ebf-shop:exchange")
+    assert step["detail"] == "可兑换 1 项：SS通灵师任选"
+
+
 def _write_docs(td, docs):
     paths = {}
     for name in ("activity", "daily", "vipgift", "urc", "ltxl", "lingchuwen", "ebf-info", "ebf-shop"):
