@@ -463,8 +463,10 @@ __PET_DATA_HELPERS__
       if (is) {
         const itemIds = [90, 1350, 1384, 1098, 2076, 2078, 3194].concat(Array.from(extraItemIds));
         for (const id of itemIds) {
-          try { outB.items[String(id)] = n(is.getMyItemQuantityById(id)); }
-          catch (e) { outB.errors.push('item:' + id + ':' + ((e && e.message) || e)); }
+          try {
+            if (id === 90 && starGodSvc) outB.items[String(id)] = n(starGodSvc.getMyItemQuantityById(id));
+            else outB.items[String(id)] = n(is.getMyItemQuantityById(id));
+          } catch (e) { outB.errors.push('item:' + id + ':' + ((e && e.message) || e)); }
         }
       }
     } catch (e) { outB.errors.push('itemService:' + ((e && e.message) || e)); }

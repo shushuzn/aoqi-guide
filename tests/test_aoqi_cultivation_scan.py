@@ -58,6 +58,7 @@ def test_eras_and_js():
     assert "getAllEquipmentCached" in js
     assert "defineId: n(e.defineId" in js and "curExp: rawExp === null" in js
     assert "[90, 1350, 1384, 1098, 2076, 2078, 3194]" in js
+    assert "if (id === 90 && starGodSvc) outB.items[String(id)] = n(starGodSvc.getMyItemQuantityById(id));" in js
     assert "onlyPetIds" in js and "allowedPid" in js
     js_filtered = mod.build_scan_js(["灵初"], 0, [9, 246])
     assert "const onlyPetIds = [9, 246];" in js_filtered
