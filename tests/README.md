@@ -29,6 +29,7 @@ python3 tests/test_sim_models_a.py
 | --- | --- |
 | `tests/test_aoqi_activity.py` | 活动奖励只读预览、领取/兑换门禁、契约校验与写后回读；回归签到只读/写后 `rewardDesc/claimableDetails/claimedDetails`（含 `initial.claimedDetails` 回退）与回归每日任务 `taskProgress` JS 回读 |
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
+| `tests/test_aoqi_eternalbattlefield_shop.py` | 永恒战场兑换商店（serverId=1）配置、pr/ulw 解锁、战勋余额与禁换阻断、神运极品复合组合与满1条星迹逐链展开、JS 负载与门禁 |
 | `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定与离线 CLI 门禁 |
 | `tests/test_aoqi_longtingxunli.py` | 龙庭巡礼活动包装：`1008_20261231_ltxl_0_0/0_6/1_1/1_8` 状态解析、积分奖励档位与 `all` 领取计划、创建/挑战/解散/退出队伍门禁与载荷、全灵初阵型/体力/冷却/门票校验、`1_10` 结果与写后回读判定、离线 CLI 门禁 |
 | `tests/test_aoqi_api.py` | H5 接口包装、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |

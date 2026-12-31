@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 永恒战场兑换商店包装：新增 `scripts/aoqi-eternalbattlefield-shop.py` 与官方商品静态配置 `scripts/data/eternalbattlefield-shop.json`，覆盖统一商店框架 `1008_20260313_es_0/1`（`shopId=1`）的只读预览与 `--apply --task --user-said` 写入；读取 `si1.pr/ulw` 解锁进度与 `4:3237` 永恒战勋余额，支持 `CommonEnhancePrize` 组合 `11-91-31-62-41`（神运极品）、`92`、`34`、`84`（按未点亮普通星迹链逐条展开，负载带 `i`）并接入账号级禁换与 `checkPetIsReachCombo`/星迹回读校验，补充离线测试、脚本索引与账号操作文档。
 - 禁换规则补充元魂觉醒碎片、金豆与永恒战勋：`scripts/aoqi-exchange-policy.py` 全局禁换清单新增元魂觉醒碎片 `4:1389`、金豆 `8:33` 与永恒战勋 `4:3237`（阻断神裁徽记兑换永恒战勋），各兑换商店与活动预览沿用统一阻断/过滤逻辑，禁换项不进入可兑换报告；同步策略与联盟商店测试、脚本索引和账号操作文档。
 - 月福利中心红星兑换修复：`scripts/aoqi-monthly-welfare.py` 为 `CommonEnhancePrize` 组合 `34`（指定精灵装备1颗红星）按官方推荐红星与槽位/属性去重规则生成 `redStarPlan`，计划阶段缺方案即阻断，写前复核槽位与星神配置未变化，并在 `1008_20260313_es_1` 负载补齐 `si`（槽位下标）与 `di`（星神配置 id），修复缺字段被服务端 `r=-2` 拒绝的问题；补充回归测试。
 - 月福利中心皮肤任选修复：`scripts/aoqi-monthly-welfare.py` 的 `option_owned()` 将 `pv.pl` 中的 `null` 视为未占用（兼容皮肤/皮肤碎片多选末尾材料占位条目），非 `null` 畸形条目仍严格报错；补充回归测试。

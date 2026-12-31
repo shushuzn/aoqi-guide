@@ -1,0 +1,358 @@
+{
+  "shopId": 1,
+  "actId": 1792,
+  "currency": {
+    "type": 4,
+    "id": 3237,
+    "name": "永恒战勋"
+  },
+  "items": [
+    {
+      "serverId": 0,
+      "name": "金币*5000",
+      "cost": "4:3237:0",
+      "limit": "3:1",
+      "unlock": "",
+      "simpleParams": "Material,8:1:5000,1792",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 1,
+      "name": "S通灵师任选",
+      "cost": "4:3237:300",
+      "limit": "3:1",
+      "unlock": "",
+      "simpleParams": "Choice,|PetOpen,7115|PetOpen,6964|PetOpen,6623|PetOpen,6809|PetOpen,6890",
+      "optionLabels": {
+        "7115": "精灵7115",
+        "6964": "精灵6964",
+        "6623": "精灵6623",
+        "6809": "精灵6809",
+        "6890": "精灵6890"
+      }
+    },
+    {
+      "serverId": 2,
+      "name": "SS通灵师任选",
+      "cost": "4:3237:600",
+      "limit": "3:1",
+      "unlock": "",
+      "simpleParams": "Choice,|PetOpen,7447|PetOpen,7190|PetOpen,7123|PetOpen,6974|PetOpen,7028|PetOpen,6515|PetOpen,6631|PetGain,6701,1792|PetOpen,6821|PetOpen,6898",
+      "optionLabels": {
+        "7447": "[灵初]昼夜引曙·诺雅",
+        "7190": "[灵初]封魔安魂·黛安娜",
+        "7123": "[灵初]业炎虚无·伏妖",
+        "6974": "[灵初]神预天命·女帝",
+        "7028": "[灵初]远航·无限未来",
+        "6515": "[灵初]影帆破浪·尼莫妮",
+        "6631": "[灵初]创界神玄·昆仑",
+        "6701": "[灵初]蛇心缠缚·瑟柏娜",
+        "6821": "[灵初]无上绝武·无敌",
+        "6898": "[灵初]泯灭无生·法纳斯"
+      }
+    },
+    {
+      "serverId": 3,
+      "name": "SSS通灵师任选",
+      "cost": "4:3237:1000",
+      "limit": "3:1",
+      "unlock": "PeriodLogin$2",
+      "simpleParams": "Choice,|PetOpen,7471|PetOpen,7200|PetOpen,7042|PetOpen,6521|PetOpen,6705",
+      "optionLabels": {
+        "7471": "精灵7471",
+        "7200": "精灵7200",
+        "7042": "精灵7042",
+        "6521": "精灵6521",
+        "6705": "精灵6705"
+      }
+    },
+    {
+      "serverId": 4,
+      "name": "指定通灵师装备1颗红星",
+      "cost": "4:3237:450",
+      "limit": "3:1",
+      "unlock": "EBFLevel$4",
+      "simpleParams": "CommonEnhancePrize,-1,1792,34,7115#7123#6964#6974#6623#6809#6890#6631#6821#6898",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 5,
+      "name": "指定精灵神运极品",
+      "cost": "4:3237:350",
+      "limit": "3:1",
+      "unlock": "",
+      "simpleParams": "CommonEnhancePrize,-1,1792,11-91-31-62-41,7779#7758#7748#7740#7712#7704#7692#7688#7664#7618#7616#7602#7517#7523#7537#7549#7552#7560#7410#7447#7471#7495#7397#7516#7282#7274#7319#7301#7346#7434#7395#7266#7268#7269#7271#7272#7185#7210#7217#7225#6471#6486#6491#6496#6501#6506#6510#6575#6621#6639#6802#6916#6933#7111#6481#6558#6567#6603#6618#6623#6643#6658#6699#6718#6777#6782#6790#6809#6853#6855#6861#6874#6890#6919#6924#6964#6996#7011#7012#7090#7115#7131#7136#6631#6821#6898#6974#7028#7123#6847#6862#7042#6711#6531#7152#7156#5237#5261#5291#5367#5395#5412#5430#5466#5513#5524#5553#5675#5757#5767#5773#5792#5810#5873#5930#5966#5967#6024#6220#6225#6360#6469",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 6,
+      "name": "指定精灵源兽神觉升1阶",
+      "cost": "4:3237:80",
+      "limit": "3:5",
+      "unlock": "EBFLevel$4",
+      "simpleParams": "CommonEnhancePrize,-1,1792,92,7758#7748#7740#7712#7704#7692#7688#7664#7618#7616#7602#7517#7523#7537#7549#7552#7560#7410#7447#7471#7495#7397#7516#7319#7301#7346#7434#7395#7266#7268#7269#7271#7272#7185#7210#7217#7225#6471#6486#6491#6501#6506#6510#6496#6575#6621#6639#6802#6916#6933#7111#6481#6567#6618#6623#6658#6699#6777#6782#6790#6809#6855#6861#6874#6890#6919#6924#6964#7011#7012#7090#7115#6631#6821#6898#6974#7028#7123#6847#7042#5237#5261#5291#5367#5412#5430#5466#7152#7156#5513#5524#5553#5675#5757#5767#5773#5810#5873#5930#5966#5967#6024#6220#6225#6360#6469",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 7,
+      "name": "指定精灵满1条星迹",
+      "cost": "4:3237:50",
+      "limit": "3:4",
+      "unlock": "",
+      "simpleParams": "CommonEnhancePrize,-1,1792,84,7779#7758#7748#7740#7712#7704#7692#7688#7664#7618#7616#7602#7517#7523#7537#7549#7552#7560#7410#7447#7471#7495#7397#7516#7282#7274#7319#7301#7346#7434#7395#7266#7268#7269#7271#7272#7185#7210#7217#7225#6471#6486#6491#6496#6501#6506#6510#6575#6621#6639#6802#6916#6933#7111#6481#6558#6567#6603#6618#6623#6643#6658#6699#6718#6777#6782#6790#6809#6853#6855#6861#6874#6890#6919#6924#6964#6996#7011#7012#7090#7115#7131#7136#6631#6821#6898#6974#7028#7123#6847#6862#7042#6711#6531#7152#7156#5237#5261#5291#5367#5395#5412#5430#5466#5513#5524#5553#5675#5757#5767#5773#5792#5810#5873#5930#5966#5967#6024#6220#6225#6360#6469",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 8,
+      "name": "红星碎片*5",
+      "cost": "4:3237:40",
+      "limit": "3:9",
+      "unlock": "EBFLevel$5",
+      "simpleParams": "BatchMaterial,4:1336:5,1792",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 9,
+      "name": "元魂觉醒碎片*10",
+      "cost": "4:3237:15",
+      "limit": "1:3",
+      "unlock": "",
+      "simpleParams": "BatchMaterial,4:1389:10,1792",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 10,
+      "name": "元魂经验*50",
+      "cost": "4:3237:10",
+      "limit": "1:2",
+      "unlock": "",
+      "simpleParams": "BatchMaterial,4:1384:50,1792",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 11,
+      "name": "金豆*2000",
+      "cost": "4:3237:5",
+      "limit": "1:5",
+      "unlock": "",
+      "simpleParams": "BatchMaterial,8:33:2000,1792",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 12,
+      "name": "金币*10000",
+      "cost": "4:3237:5",
+      "limit": "1:5",
+      "unlock": "",
+      "simpleParams": "BatchMaterial,8:1:10000,1792",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 13,
+      "name": "永恒誓言*1",
+      "cost": "4:3237:200",
+      "limit": "1:1",
+      "unlock": "",
+      "simpleParams": "Material,19:4:1,1792",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 14,
+      "name": "神裁徽记*1",
+      "cost": "4:3237:40",
+      "limit": "3:35",
+      "unlock": "EBFLevel$5",
+      "simpleParams": "BatchMaterial,4:3132:1,1792",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 15,
+      "name": "[炫彩]良宵漫漫·潘多拉",
+      "cost": "4:3132:32",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "PetSkinBuy,7220",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 16,
+      "name": "星之时形象卡皮肤",
+      "cost": "4:3132:33",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,33:2:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 17,
+      "name": "[炫彩]血弑残阳·究",
+      "cost": "4:3132:33",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "PetSkinBuy,6709",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 18,
+      "name": "[炫彩]流光星途·未来",
+      "cost": "4:3132:32",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "PetSkinBuy,6836",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 19,
+      "name": "[炫彩]蝶梦余音·法纳斯",
+      "cost": "4:3132:32",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "PetSkinBuy,6991",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 20,
+      "name": "塔梨炫彩皮肤任选一个",
+      "cost": "4:3132:20",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Choice,|PetSkinBuy,5021|PetSkinBuy,5015|PetSkinBuy,5016|PetSkinBuy,5017|PetSkinBuy,5018|PetSkinBuy,5019|PetSkinBuy,5020",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 21,
+      "name": "空灭时境·时空",
+      "cost": "4:3132:32",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "PetSkinBuy,5961",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 22,
+      "name": "时间轮回昵称卡",
+      "cost": "4:3132:20",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,128:51:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 23,
+      "name": "魇影蚀魂昵称卡",
+      "cost": "4:3132:25",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,128:187:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 24,
+      "name": "智慧天启昵称卡",
+      "cost": "4:3132:20",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,128:79:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 25,
+      "name": "黑曜审判昵称卡",
+      "cost": "4:3132:34",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,128:163:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 26,
+      "name": "十三周年庆加载页",
+      "cost": "4:3132:21",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,32:12:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 27,
+      "name": "永恒战勋*40",
+      "cost": "4:3132:1",
+      "limit": "1:99",
+      "unlock": "",
+      "simpleParams": "BatchMaterial,4:3237:40,1792",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 28,
+      "name": "[炫彩]葡气沁心·盖西瑞",
+      "cost": "4:3132:33",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "PetSkinBuy,6622",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 29,
+      "name": "[炫彩]秋日私语·维蕾塔",
+      "cost": "4:3132:30",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "PetSkinBuy,6273",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 30,
+      "name": "[炫彩]心动韵律·弥梦离",
+      "cost": "4:3132:32",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "PetSkinBuy,6907",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 31,
+      "name": "[炫彩]春寒映雪·希望",
+      "cost": "4:3132:30",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "PetSkinBuy,5636",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 32,
+      "name": "战前宣言：月圆之夜",
+      "cost": "4:3132:35",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,31:14:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 33,
+      "name": "鹤舞仙踪战前加载页",
+      "cost": "4:3132:36",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,32:11:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 34,
+      "name": "源始御尊昵称卡",
+      "cost": "4:3132:30",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,128:173:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    },
+    {
+      "serverId": 35,
+      "name": "悠然度假加载页",
+      "cost": "4:3132:36",
+      "limit": "4:1",
+      "unlock": "",
+      "simpleParams": "Material,32:13:1,1792,ValidAllTheGain",
+      "optionLabels": {}
+    }
+  ]
+}
