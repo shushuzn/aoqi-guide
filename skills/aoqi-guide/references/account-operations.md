@@ -84,6 +84,7 @@ python3 scripts/aoqi-op-guard.py step --task /tmp/aoqi-task.json --surface "精�
 python3 scripts/aoqi-op-guard.py check-exchange --task /tmp/aoqi-task.json --user-said "确认兑换…"
 ```
 
+- **进度逐节点即时输出**：每个脚本调用或阶段完成（含只读查询、写请求、失败/阻断/无队伍/无奖励等中间结果）必须立即单独输出一条进度，格式为 `进度 <n>：<结果/关键数值变化>（耗时 X.XXs）`，输出后才允许开始下一个节点或下一次连接；禁止把多个节点合并到最后一次回复，禁止连续执行多个工具调用后再统一总结。耗时优先取输出 JSON 的 `timings.totalSec`，没有则记录本次调用实际耗时；失败/阻断也必须报当前状态和下一步，不得静默跳过。
 - `evolve` / `challenge`：`entry` 必须是 `["精灵图鉴", "获得方式", "挑战"]`，不找其它活动入口；截图/提示写“请前往活动页领取”而用户未点名具体页面时，先停下询问入口。
 - `nurture`：养成无需用户逐项点名，可按通关或培养需要执行升级、星神、天赋等必要养成；`entry` 不得含年费福利或其它活动。
 - `claim`：`entry` 必须是用户明确点名的具体页面并写入 `user_named_pages`；截图只写“活动页”这种泛称时先停下问具体入口，不得自行找。
