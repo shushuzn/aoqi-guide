@@ -834,7 +834,7 @@ def build_action_js(cmd: str, payload: dict[str, Any], wait_ms: int = 30000, *,
   }} catch (err) {{
     finish({{ __error: String(err && err.message || err) }});
   }}
-}})()"""
+}}))()"""
 
 
 def _classify_action(action_resp: Any) -> dict[str, Any]:

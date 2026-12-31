@@ -32,6 +32,17 @@ def run_cli(args):
     return subprocess.run([sys.executable, SCRIPT] + list(args), capture_output=True, text=True, timeout=30)
 
 
+def assert_js_syntax(js, label):
+    with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tmp:
+        tmp.write(js)
+        path = tmp.name
+    try:
+        proc = subprocess.run(["node", "--check", path], capture_output=True, text=True, timeout=30)
+    finally:
+        os.unlink(path)
+    assert proc.returncode == 0, f"{label} JS 语法错误：{proc.stderr}"
+
+
 def make_info(*, floors=None, coins=264, minutes=4, quick=3, rl=3, hl=5, hc=0, lv=8,
               tc=False, ar=False, r=1):
     floors = list(floors if floors is not None else [19, 0, 0, 0, 0])
@@ -238,6 +249,12 @@ def test_js_and_protocol_constants():
     assert mod.TOWER_COUNT == 5 and mod.FLOORS_PER_TOWER == 80
     assert mod.ERROR_MESSAGES[-7] == "出战阵容中有非灵初精灵"
     assert mod.ERROR_MESSAGES[-10] == "本周次数不足"
+    assert_js_syntax(st, "build_state_js")
+    for label, js in (
+        ("fight", fight), ("claim", claim), ("quick", quick),
+        ("help_req", help_req), ("help_list", help_list), ("assist", assist),
+    ):
+        assert_js_syntax(js, label)
 
 
 def test_outcome_claim_and_quick():
