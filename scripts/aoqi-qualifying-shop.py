@@ -658,14 +658,14 @@ def plan_summary(plan: dict[str, Any]) -> dict[str, Any]:
 
 
 def guard_check(task_path: str) -> None:
-    cmd = [sys.executable, REBACK.GUARD, "check", "--task", os.path.abspath(task_path)]
+    cmd = [sys.executable, REBACK.GUIARD, "check", "--task", os.path.abspath(task_path)]
     proc = __import__("subprocess").run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise SystemExit("操作门禁未通过：" + (proc.stderr or proc.stdout or "check failed").strip())
 
 
 def guard_step(task_path: str, surface: str) -> None:
-    cmd = [sys.executable, REBACK.GUARD, "step", "--task", os.path.abspath(task_path), "--surface", surface]
+    cmd = [sys.executable, REBACK.GUIARD, "step", "--task", os.path.abspath(task_path), "--surface", surface]
     proc = __import__("subprocess").run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         msg = (proc.stderr or proc.stdout or "gate failed").strip()
