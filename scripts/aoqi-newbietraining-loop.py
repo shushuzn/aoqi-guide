@@ -23,6 +23,17 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _load_challenge_policy():
+    path = os.path.join(HERE, "aoqi-challenge-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_policy_loop", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+CHALLENGE_POLICY = _load_challenge_policy()
+
+
 def _load_write_utils():
     path = os.path.join(HERE, "aoqi-write-utils.py")
     spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_newbietraining_loop", path)
@@ -1035,8 +1046,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    if args.same_lineup_tries < 10:
-        print("错误：--same-lineup-tries 不得低于 10（同阵刷关至少 10 次）", file=sys.stderr)
+    lineup_error = CHALLENGE_POLICY.validate_same_lineup_tries(args.same_lineup_tries, flag="--same-lineup-tries")
+    if lineup_error:
+        print(lineup_error, file=sys.stderr)
         return 2
     if args.wait_ms < 1:
         print("错误：--wait-ms 必须为正整数", file=sys.stderr)

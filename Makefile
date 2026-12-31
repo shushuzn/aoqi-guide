@@ -39,6 +39,7 @@ test:
 		tests/test_aoqi_cultivation_policy.py \
 		tests/test_aoqi_cultivate_unload.py \
 		tests/test_aoqi_challenge.py \
+		tests/test_aoqi_challenge_policy.py \
 		tests/test_aoqi_challenge_strategies.py \
 		tests/test_aoqi_lineup_audit.py \
 		tests/test_aoqi_challenge_candidates.py \

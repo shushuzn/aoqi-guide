@@ -41,6 +41,17 @@ from typing import Any
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _load_challenge_policy():
+    path = os.path.join(HERE, "aoqi-challenge-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_policy_newbietraining", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+CHALLENGE_POLICY = _load_challenge_policy()
+
+
 def _load_write_utils():
     path = os.path.join(HERE, "aoqi-write-utils.py")
     spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_aoqi_newbietraining", path)
@@ -2268,8 +2279,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="直接挑战失败后的本地回退方式：background=异步启动后立即退出（默认），sync=阻塞等待，none=不启动")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
     args = ap.parse_args(argv)
-    if args.same_lineup_tries < 10:
-        print("错误：--same-lineup-tries 不得低于 10（同阵刷关至少 10 次）", file=sys.stderr)
+    lineup_error = CHALLENGE_POLICY.validate_same_lineup_tries(args.same_lineup_tries, flag="--same-lineup-tries")
+    if lineup_error:
+        print(lineup_error, file=sys.stderr)
         return 2
 
     if args.apply and args.op in READ_ONLY_OPS:

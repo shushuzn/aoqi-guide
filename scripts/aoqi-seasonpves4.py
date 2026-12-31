@@ -27,6 +27,17 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_challenge_policy():
+    path = os.path.join(HERE, "aoqi-challenge-policy.py")
+    spec = importlib.util.spec_from_file_location("aoqi_challenge_policy_spves4", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+CHALLENGE_POLICY = _load_challenge_policy()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-seasonpves4.json")
 
@@ -63,7 +74,7 @@ HANGUP_MAX_SECONDS = 345600
 QUICK_HOURS = 8
 QUICK_WEEKLY_LIMIT = 3
 HELP_REQUEST_WEEKLY_LIMIT = 3
-SAME_LINEUP_MAX_ATTEMPTS = 10
+SAME_LINEUP_MAX_ATTEMPTS = CHALLENGE_POLICY.SAME_LINEUP_DEFAULT_TRIES
 CHALLENGE_INTERVAL_MS_DEFAULT = 6000
 MAX_PAGE = 100
 MAX_PAGES = MAX_PAGE + 1
@@ -1966,8 +1977,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.count < 1 or args.count > 20:
         print("错误：--count 必须在 1..20 之间", file=sys.stderr)
         return 2
-    if args.max_fail_attempts < SAME_LINEUP_MAX_ATTEMPTS or args.max_fail_attempts > 100:
-        print(f"错误：--max-fail-attempts 不得低于 {SAME_LINEUP_MAX_ATTEMPTS}（同阵刷关至少 10 次）且不超过 100", file=sys.stderr)
+    lineup_error = CHALLENGE_POLICY.validate_same_lineup_tries(
+        args.max_fail_attempts, flag="--max-fail-attempts", maximum=CHALLENGE_POLICY.SAME_LINEUP_MAX_TRIES,
+    )
+    if lineup_error:
+        print(lineup_error, file=sys.stderr)
         return 2
     if args.challenge_interval_ms != CHALLENGE_INTERVAL_MS_DEFAULT and args.op != "challenge":
         print("错误：--challenge-interval-ms 仅适用于 --op challenge", file=sys.stderr)
@@ -2338,10 +2352,9 @@ def main(argv: list[str] | None = None) -> int:
                                 "attempts": max_attempts,
                                 "repeatChallenge": repeat_challenge,
                             }
-                            result["errors"].append(
-                                f"{cur_plan['towerName']}第{target_floor}层同阵连续 {max_attempts} 次挑战失败；"
-                                "同阵刷关次数已满，必须先只读查询官方通用挑战攻略，再走回退/校准/求解，不得未查攻略直接换阵或停止"
-                            )
+                            result["errors"].append(CHALLENGE_POLICY.exhaustion_message(
+                                f"{cur_plan['towerName']}第{target_floor}层", max_attempts,
+                            ))
                         break
                 result["clearedFloors"] = cleared
                 result["clearedCount"] = len(cleared)

@@ -4,8 +4,8 @@
 
 ## [Unreleased]
 
-- 关键节点才输出进展：资源/进度变化、写成功失败、阶段完成、阻塞；常规步骤合并到下一关键点不逐步播报；进展不是结论，输出后继续，完成或受阻才结束。
-- 挑战同阵刷关门禁：神裁探秘 `--max-fail-attempts` 低于 10 报错；逐梦之途/闭环 CLI 同阵参数不得低于 10。
+- 关键节点输出进展：资源/进度变化、写成功失败、阶段完成、阻塞；常规步骤合并到下一关键点；进展不是结论，输出后继续，完成或受阻结束。
+- 挑战同阵刷关策略收归全局 `scripts/aoqi-challenge-policy.py`：统一 10 次下限校验与刷满文案，神裁探秘/逐梦之途/闭环共用，低于 10 报错。
 - 全局兑换确认硬门禁：`scripts/aoqi-op-guard.py` 新增 `validate_confirmation_quote`/`validate_exchange_confirmation` 与 `check-exchange --task --user-said`，强制兑换任务为已批准 `kind:select`、状态核验通过、`proposal.user_confirmation` 与本次 `--user-said` 均为明确肯定且完全一致，拒绝“继续/可以/好”等泛泛回复及否定/取消词；`approve` 同步拒绝泛泛确认；7 个商店脚本与 `aoqi-petskin.py --op exchange` 写前接入，补充测试、文档与技能契约校验。
 - 修复龙庭巡礼击杀首领时 `bonusEnergy` 导致体力高于战前被误判为“回读体力增加”的假阴性：按「战前体力−消耗+击杀返还」校验上限，异常时 `verified` 置假；补回归测试。
 - 新增 S4 商店包装 `scripts/aoqi-s4-shop.py`：`es_2/1`（shopId 10）仅支持 `BatchMaterial`，禁换/解锁/限购/余额门禁，同货币非材料未兑完阻断材料，聚星石/聚星结晶/神觉源灵/源兽碎片/炫彩喇叭/高级皮肤碎片全局禁换；配 `scripts/data/s4-shop.json`。
