@@ -59,7 +59,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_LOGIN_DIR = os.path.join(os.path.dirname(REPO), ".aoqi-login")
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi.paths import default_login_dir  # noqa: E402
+
+DEFAULT_LOGIN_DIR = str(default_login_dir(REPO))
 H5_URL = "https://aoqi.100bt.com/h5/index.html?gId=7"
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
 VIEWPORT = {"width": 1400, "height": 900}

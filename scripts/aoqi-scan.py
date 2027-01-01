@@ -39,8 +39,13 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi.paths import default_login_dir  # noqa: E402
+
 LEGACY_LOGIN_DIR = os.path.join(REPO, ".aoqi-login")
-DEFAULT_LOGIN_DIR = os.path.join(os.path.dirname(REPO), ".aoqi-login")
+DEFAULT_LOGIN_DIR = str(default_login_dir(REPO))
 DEFAULT_OUT_DIR = os.path.dirname(REPO)
 LOGIN_DIR = DEFAULT_LOGIN_DIR
 ACCOUNT_FILE = os.path.join(LOGIN_DIR, "account.json")

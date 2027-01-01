@@ -36,9 +36,14 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi.paths import default_data_dir  # noqa: E402
+
 DEFAULT_SHOP_CONFIG = os.path.join(HERE, "data", "qualifying-shop.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
-DEFAULT_OUT = os.path.join(os.path.dirname(REPO), ".aoqi-tmp", "qualifying-shop-apply.json")
+DEFAULT_OUT = str(default_data_dir(REPO) / "qualifying-shop-apply.json")
 DEFAULT_OWNED_OUT = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 SHOP_ID = 3
 ACT_ID = 1792

@@ -28,9 +28,14 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_REPORT = os.path.join(os.path.dirname(REPO), ".aoqi-tmp", "activity-coverage-report.json")
-DEFAULT_CONFIG = os.path.join(os.path.dirname(REPO), ".aoqi-tmp", "activityconfig.json")
-DEFAULT_OUT = os.path.join(os.path.dirname(REPO), ".aoqi-tmp", "activity-live-report.json")
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi.paths import default_data_dir  # noqa: E402
+
+DEFAULT_REPORT = str(default_data_dir(REPO) / "activity-coverage-report.json")
+DEFAULT_CONFIG = str(default_data_dir(REPO) / "activityconfig.json")
+DEFAULT_OUT = str(default_data_dir(REPO) / "activity-live-report.json")
 SCHEMA = "aoqi-activity-live/1"
 
 

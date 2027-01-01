@@ -31,7 +31,12 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_OUT = os.path.join(os.path.dirname(REPO), ".aoqi-tmp", "lingchu-challenge.json")
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi.paths import default_data_dir  # noqa: E402
+
+DEFAULT_OUT = str(default_data_dir(REPO) / "lingchu-challenge.json")
 CMD_INFO = "1019_0"
 CMD_FIGHT = "1019_1_0"
 CMD_RESTART = "1019_1_2"
