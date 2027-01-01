@@ -2618,7 +2618,7 @@ class Battle:
         elem = elem_mult(att.attr, dfd.attr)
         # 闪避：受击方闪避率 - 攻击方命中率；闪避成功则本次攻击完全落空
         dodge_chance = float(dfd.chance.get("dodge_rate", 0.0)) - float(att.chance.get("hit_rate", 0.0))
-        if self._roll_chance("dodge", dodge_chance):
+        if not skill.get("ignore_dodge") and self._roll_chance("dodge", dodge_chance):
             self._log(f"R{self.round} {att.name}[{att.side}{att.cell}]→{dfd.name}[{dfd.side}{dfd.cell}] 闪避")
             return False
         # 免疫（次数盾）

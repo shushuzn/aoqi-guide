@@ -1999,6 +1999,12 @@ def main() -> int:
           and (sk6623.get("super") or {}).get("mult") == 1.5,
           str(sk6623.get("normal")) + " / " + str(sk6623.get("super")))
     check("模型6623: 二段连击额外出手上限4", sk6623.get("extra_action_cap") == 4)
+    _s70 = sp.get("7025", {})
+    check("模型6623/7025: 攻击无视闪避(ignore_dodge)已按真实战报校准",
+          bool((sk6623.get("normal") or {}).get("ignore_dodge"))
+          and bool((sk6623.get("super") or {}).get("ignore_dodge"))
+          and bool((_s70.get("normal") or {}).get("ignore_dodge"))
+          and bool((_s70.get("super") or {}).get("ignore_dodge")))
 
     stage2 = json.load(open(os.path.join(SIM_DIR, "stages", "lingchuzhengli-2.json"), encoding="utf-8"))
     check("第2关: 标记精灵为7025", "7025" in stage2.get("rule", {}).get("lingchu_lunhui", {}).get("enemy_marked_sids", []))
