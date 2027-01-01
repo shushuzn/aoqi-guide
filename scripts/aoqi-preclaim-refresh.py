@@ -48,13 +48,22 @@ OWNED_READ_JS_TEMPLATE = r"""
     out.errors.push('bad constants: PK_PET=' + PK_PET);
     return out;
   }
-  const slim = (p, bag) => ({
-    id: Number((p && (p.id || p._nPetId)) || 0),
-    raceId: Number((p && (p.raceId) || 0)),
-    name: String((p && (p.name || p._sName)) || ''),
-    level: Number((p && (p.level) || 0)),
-    bag: bag,
-  });
+  const slim = (p, bag) => {
+    const rec = {
+      id: Number((p && (p.id || p._nPetId)) || 0),
+      raceId: Number((p && (p.raceId) || 0)),
+      name: String((p && (p.name || p._sName)) || ''),
+      level: Number((p && (p.level) || 0)),
+      bag: bag,
+    };
+    const summonerId = Number((p && (p._summonerId || p.summonerId)) || 0);
+    if (Number.isFinite(summonerId) && summonerId > 0) {
+      rec.summonerId = summonerId;
+      const summonerRaceId = Number((p && (p._summonerRaceId || p.summonerRaceId)) || 0);
+      if (Number.isFinite(summonerRaceId) && summonerRaceId > 0) rec.summonerRaceId = summonerRaceId;
+    }
+    return rec;
+  };
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   __PET_DATA_HELPERS__
   let hydration = null;
@@ -214,7 +223,7 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
         old_p = old_by_key.get((int(p.get("id") or 0), int(p.get("raceId") or 0)))
         if not old_p:
             continue
-        for k in ("power", "attr", "panel"):
+        for k in ("power", "attr", "panel", "summonerId", "summonerRaceId"):
             if k not in p and k in old_p:
                 p[k] = old_p[k]
 
@@ -226,7 +235,7 @@ def refresh_owned_from_snapshot(snapshot: dict[str, Any], out_path: str | None =
     refresh.update({
         "ownedAt": ts,
         "ownedSource": source,
-        "ownedFields": ["id", "raceId", "name", "level", "bag"],
+        "ownedFields": ["id", "raceId", "name", "level", "bag", "summonerId", "summonerRaceId"],
         "ownedBags": ["pack", "vip"],
     })
     out = {

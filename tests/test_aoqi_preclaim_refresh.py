@@ -403,6 +403,44 @@ const vm = require('vm');
     print("  ok  拥有读取 JS 先加载 petdata.json.aqz 再读背包，修复 myPetArr 未初始化")
 
 
+def test_owned_read_js_preserves_summoner_contract_fields():
+    mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_contract_test")
+    js = mod.build_owned_read_js(wait_ms=1000)
+    node_script = r"""
+const vm = require('vm');
+(async () => {
+  const code = require('fs').readFileSync(0, 'utf8');
+  const sandbox = { console, setTimeout, clearTimeout, window: {} };
+  sandbox.window.AQLib = {
+    PetDataType: { PK_PET: 0 },
+    ServiceContainer: {
+      getService(name) {
+        if (name === 'PetDataService') return {
+          getMyPets() { return [
+            { id: 205, raceId: 6645, name: '契约兽', level: 120, _summonerId: 247, _summonerRaceId: 6631 },
+            { id: 247, raceId: 6631, name: '召唤师', level: 120 },
+          ]; },
+        };
+        if (name === 'PetWarehouseService') return {
+          viewAllPetInWarehouse(cb) { cb([{ id: 266, raceId: 6621, name: '仓库契约兽', level: 120, summonerId: 153, summonerRaceId: 6491 }]); },
+        };
+        return null;
+      },
+    },
+  };
+  console.log(JSON.stringify(await vm.runInNewContext(code, sandbox)));
+})();
+"""
+    proc = subprocess.run(["node", "-e", node_script], input=js, text=True,
+                          capture_output=True, timeout=10, check=True)
+    out = json.loads(proc.stdout)
+    by_id = {p["id"]: p for p in out["pets"]}
+    assert out["ok"] is True and by_id[205]["summonerId"] == 247 and by_id[205]["summonerRaceId"] == 6631, out
+    assert by_id[266]["summonerId"] == 153 and by_id[266]["summonerRaceId"] == 6491, out
+    assert "summonerId" not in by_id[247], out
+    print("  ok  拥有读取 JS 保留背包/仓库契约归属 summonerId/summonerRaceId")
+
+
 def run():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:
