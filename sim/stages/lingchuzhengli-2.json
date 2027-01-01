@@ -467,9 +467,9 @@
   }
  },
  "calibratedFrom": {
-  "source": "2027-01-01 灵初正理第2阵真实战报（重试1）",
-  "battleId": 45399703568,
-  "fightFile": "/home/user/Doubao/chats/38461906011154434/.aoqi-tmp/lczl-fight-stage2-retry1.json",
-  "fightFileSha256": "c82e3d56cf19a5a3aeaadee885b3feac9aaf03647721f639850c645a751a55ae"
+  "source": "2027-01-01 灵初正理第2阵真实战报（robust1，回放门禁ok=true）",
+  "battleId": 45400384973,
+  "fightFile": "/home/user/Doubao/chats/38461906011154434/.aoqi-tmp/lczl-fight-stage2-robust1.json",
+  "fightFileSha256": "c4115deb4debd51aed493d69703b3335f2ebd2a51c0bd06335e1b53dd988a517"
  }
 }
