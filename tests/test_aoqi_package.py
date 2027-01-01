@@ -24,6 +24,14 @@ from aoqi.domain.daily import (  # noqa: E402
     normalize_sign_state,
 )
 from aoqi.domain.daily_select import build_sign_select_options, sign_option_aliases  # noqa: E402
+from aoqi.domain.daily_verify import (  # noqa: E402
+    item_still_claimable,
+    validate_live_strengthen_target,
+    verify_claim_item,
+    verify_live_pet_owned,
+    verify_select_claim_opened,
+    verify_sign_write,
+)
 from aoqi.paths import (  # noqa: E402
     DEFAULT_CDP_URL,
     default_data_dir,
@@ -209,6 +217,30 @@ def test_daily_state_and_plans_domain():
     assert is_nonfatal_dollar("3--117#3--106") is True
     assert is_nonfatal_dollar("1-1000") is False
     print("  ok  每日签到状态归一化与签到/领取计划纯规则层")
+
+
+def test_daily_verify_domain():
+    sign_state = {"sign": {
+        "todaySigned": True, "signDays": 4,
+        "prizes": [{"serverIndex": 2, "claimed": True, "claimableFixed": False,
+                    "needsSelect": False, "kind": "fixed", "day": 2,
+                    "eligible": True, "desc": "第2天奖励"}],
+        "petOpen": [False, True], "petGet": [False, True], "bagPets": [],
+    }}
+    before = {"sign": {"signDays": 3}}
+    ok, err = verify_sign_write(sign_state, "sign", before)
+    assert ok is True and err is None
+    assert verify_sign_write({"sign": {"todaySigned": False}}, "sign", before)[0] is False
+    item = {"kind": "signFixed", "index": 2}
+    assert verify_claim_item(sign_state, item) == (True, None)
+    assert item_still_claimable(sign_state, item) is False
+    sel_item = {"kind": "signSelect", "index": 2, "selectKind": "PetOpen", "petIndex": 1}
+    assert verify_select_claim_opened(sign_state, sel_item) == (True, None)
+    assert verify_claim_item(sign_state, sel_item) == (True, None)
+    assert verify_live_pet_owned([{"raceId": 6909}], {"raceId": 6909}) == (True, None)
+    assert verify_live_pet_owned([], {"raceId": 6909})[0] is False
+    assert validate_live_strengthen_target(sign_state, {"selectKind": "PetOpen"}) is None
+    print("  ok  每日签到/活跃回读校验纯规则层")
 
 
 def test_package_has_no_dynamic_loader():
