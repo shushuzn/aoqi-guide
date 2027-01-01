@@ -53,7 +53,15 @@ def load_mod(name: str, filename: str):
     return mod
 
 
-POLICY = load_mod("aoqi_cultivation_policy_for_auto", "aoqi-cultivation-policy.py")
+def _load_cultivation_policy():
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from aoqi import cultivation_policy
+    return cultivation_policy
+
+
+POLICY = _load_cultivation_policy()
 
 
 class CultivationInterrupted(Exception):

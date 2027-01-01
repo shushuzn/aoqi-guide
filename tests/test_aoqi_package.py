@@ -291,6 +291,21 @@ def test_spirits_index_package_shared():
     print("  ok  图鉴索引公共模块由 aoqi.spirits_index 统一提供")
 
 
+def test_cultivation_policy_package_shared():
+    from aoqi import cultivation_policy
+    assert "subsystem_gap" in cultivation_policy.OBJECTIVE_KEYS
+    assert cultivation_policy.RESOURCE_WEIGHTS["sourceStage"] == 3.0
+    scripts = [
+        "aoqi-stargod-pareto.py", "aoqi-cultivation-scan.py", "aoqi-cultivate.py",
+        "aoqi-cultivate-pareto.py", "aoqi-cultivate-pareto-auto.py",
+        "aoqi-challenge-candidates.py",
+    ]
+    for name in scripts:
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "from aoqi import cultivation_policy" in source, name
+    print("  ok  培养策略单一事实源由 aoqi.cultivation_policy 统一提供")
+
+
 def test_package_has_no_dynamic_loader():
     pkg_dir = os.path.join(ROOT, "aoqi")
     files = []

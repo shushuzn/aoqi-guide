@@ -72,11 +72,12 @@ def _load_write_utils():
 
 
 def _load_policy():
-    path = os.path.join(HERE, "aoqi-cultivation-policy.py")
-    spec = importlib.util.spec_from_file_location("aoqi_cultivation_policy_for_cultivate", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    import sys
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from aoqi import cultivation_policy
+    return cultivation_policy
 
 
 WRITE_UTILS = _load_write_utils()
