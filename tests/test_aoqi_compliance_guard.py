@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -236,6 +237,28 @@ def test_progress_requires_explicit_reply_visibility_marker():
     print("  ok  进展落账必须先出现在回话正文并显式标记 visibleInReply")
 
 
+def test_improvement_check_requires_real_code_or_rule_change():
+    mod = load_guard()
+    head = subprocess.run(["git", "-C", mod.ROOT, "rev-parse", "HEAD"], text=True,
+                          capture_output=True, check=True).stdout.strip()
+    ok = mod.audit_improvement_commit(head)
+    assert ok["ok"] is True and ok["codeFiles"], ok
+    bad = mod.audit_improvement_commit("not-a-real-commit")
+    assert bad["ok"] is False and any("无法读取提交" in x for x in bad["issues"]), bad
+    with tempfile.TemporaryDirectory() as td:
+        subprocess.run(["git", "init", "-q", td], check=True)
+        subprocess.run(["git", "-C", td, "config", "user.email", "t@example.com"], check=True)
+        subprocess.run(["git", "-C", td, "config", "user.name", "t"], check=True)
+        open(os.path.join(td, "note.txt"), "w", encoding="utf-8").write("verbal only\n")
+        subprocess.run(["git", "-C", td, "add", "note.txt"], check=True)
+        subprocess.run(["git", "-C", td, "commit", "-q", "-m", "doc note"], check=True)
+        sha = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"], text=True,
+                             capture_output=True, check=True).stdout.strip()
+        noncode = mod.audit_improvement_commit(sha, repo_root=td)
+        assert noncode["ok"] is False and any("不能算改进" in x for x in noncode["issues"]), noncode
+    print("  ok  改进必须有真实代码/规则/测试提交，口头说明或改无关文件不通过")
+
+
 def test_cli_exit_codes():
     mod = load_guard()
     with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
@@ -278,6 +301,7 @@ def main() -> int:
     test_progress_receipt_requires_visible_formatted_progress()
     test_progress_receipt_rejects_long_silent_gap()
     test_progress_requires_explicit_reply_visibility_marker()
+    test_improvement_check_requires_real_code_or_rule_change()
     test_cli_exit_codes()
     print("aoqi compliance guard tests passed")
     return 0

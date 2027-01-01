@@ -159,3 +159,5 @@ JS 仅把 `myLeagueBriefInfo === null` 视为未入联盟（`leagueId=0`），`u
 | `sim/replay_gate.py` | 服务端战报回放门禁（初始气势/契约复生/进场生命/开场动作/结果与主行动序列），支持 `--owned-file` 按实例 id 解析阵容与注入本阵契约配对（显式 `lifeMult` 生效，缺省不放大）、`--flags-file/--stargod-file/--astrolabe-file/--yuanhun-file/--effects-file` 完整养成档案与 `profileFiles` 审计、`checks.contracts.stageIssues` 校验关卡 `own_contracts` 站位、`writeResponse.br` 输入，退出码 0 通过 / 2 不一致 / 1 输入错误 |
 | `sim/log_events.py` | 解析服务端日志 `orrt=2`/`si=None` 进场前动作（变身等）并把未建模变身/事件标注为 `model_gaps` |
 | `tests/README.md` | 测试分层、主题说明与单独运行命令 |
+
+- **“改进”请求流程**：用户说“改进”时不得只口头说明或转去继续账号任务；必须把改动落到 `scripts/`、`sim/`、`skills/`、`tests/`、`docs/` 或 `Makefile` 的真实提交，执行 `python3 scripts/aoqi-compliance-guard.py improvement-check --commit <提交号>` 通过后再汇报提交号与测试结果。

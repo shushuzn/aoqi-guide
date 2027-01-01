@@ -26,6 +26,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import time
 from typing import Any
 
@@ -286,6 +287,32 @@ def classify_stop(
 
 
 PROGRESS_MESSAGE_RE = re.compile(r"^关键进展：.+（耗时 \d+(?:\.\d+)?s）$")
+
+
+IMPROVEMENT_CHANGE_PREFIXES = ("scripts/", "sim/", "skills/", "tests/", "docs/", "Makefile")
+
+
+def audit_improvement_commit(commit: str, repo_root: str = ROOT) -> dict[str, Any]:
+    """校验一次“改进”确实落到了代码/规则/测试文件，而不是只口头说明。"""
+    sha = str(commit or "").strip()
+    if not sha:
+        return {"ok": False, "issues": ["improvement-check 必须提供 --commit <提交号>"]}
+    proc = subprocess.run(
+        ["git", "-C", repo_root, "show", "--name-only", "--pretty=format:", sha],
+        text=True, capture_output=True,
+    )
+    if proc.returncode != 0:
+        return {"ok": False, "issues": [f"无法读取提交 {sha}：{(proc.stderr or '').strip() or 'git show 失败'}"]}
+    files = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    if not files:
+        return {"ok": False, "issues": [f"提交 {sha} 没有任何文件改动"]}
+    touched = [f for f in files if f.startswith(IMPROVEMENT_CHANGE_PREFIXES)]
+    if not touched:
+        return {"ok": False, "files": files,
+                "issues": [f"提交 {sha} 只改了非代码/规则/测试文件，不能算改进：{files}"]}
+    head = subprocess.run(["git", "-C", repo_root, "rev-parse", "HEAD"], text=True, capture_output=True)
+    return {"ok": True, "commit": sha, "files": files, "codeFiles": touched,
+            "head": (head.stdout or "").strip() or None}
 PROGRESS_MAX_GAP_SEC = 300
 
 
@@ -440,6 +467,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-missing-audit", action="store_true")
     p = sub.add_parser("gate-check", help="校验 replay gate 结果")
     p.add_argument("--gate-file", required=True)
+    p = sub.add_parser("improvement-check", help="校验改进已落到真实代码/规则/测试提交")
+    p.add_argument("--commit", required=True)
+    p.add_argument("--repo-root", default=ROOT)
     p = sub.add_parser("progress", help="记录一条可见关键进展到回合回执")
     p.add_argument("--receipt", required=True)
     p.add_argument("--message", required=True)
@@ -472,6 +502,8 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(json.dumps({"ok": False, "issues": [str(exc)]}, ensure_ascii=False, indent=2))
             return 2
+    elif args.cmd == "improvement-check":
+        res = audit_improvement_commit(args.commit, repo_root=getattr(args, "repo_root", ROOT))
     elif args.cmd == "stage-check":
         with open(args.stage_file, encoding="utf-8") as fh:
             stage = json.load(fh)
