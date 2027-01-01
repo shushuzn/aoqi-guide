@@ -30,6 +30,7 @@
 | 精灵治疗、跟随精灵、修改精灵名 | `scripts/aoqi-pet-basic.py` | `tests/test_aoqi_pet_basic.py` |
 | 精灵多形态切换、形态组、切换形态 | `scripts/aoqi-multiform.py` | `tests/test_aoqi_multiform.py` |
 | VIP 每周礼包、VIP 每月礼包、礼包领取状态 | `scripts/aoqi-vipgift.py` | `tests/test_aoqi_vipgift.py` |
+| 充VIP兑豪礼、V币兑换指定精灵金钻极品、组队兑钻花钻个人档位（源兽神觉满星/精灵三选一） | `scripts/aoqi-vipdiamond-events.py` | `tests/test_aoqi_vipdiamond_events.py` |
 | 精灵皮肤、皮肤切换、体验卡、皮肤购买/兑换、分享奖励 | `scripts/aoqi-petskin.py` | `tests/test_aoqi_petskin.py` |
 | 精灵领取、候选核验、进化、仓库取回、官方挑战攻略 | `scripts/aoqi-challenge-candidates.py`、`scripts/aoqi-claim-check.py`、`scripts/aoqi-claim-apply.py`、`scripts/aoqi-pet-evo.py` | `tests/test_aoqi_challenge_candidates.py`、`tests/test_aoqi_claim_check.py`、`tests/test_aoqi_claim_apply.py` |
 | 外部攻略阵容核对、拥有/可用状态口径、目标进化前置隔离 | `scripts/aoqi-lineup-audit.py`、`scripts/aoqi-pet-status-utils.py` | `tests/test_aoqi_lineup_audit.py` |
@@ -71,6 +72,7 @@
 | `scripts/aoqi-pet-basic.py` | 账号工具 | 精灵治疗/跟随/改名：默认只读，VIP/金币费用计算与写后回读 | `tests/test_aoqi_pet_basic.py` |
 | `scripts/aoqi-multiform.py` | 账号工具 | 精灵多形态组查询与切换：校验同组与非租借，写前重读、写后双回读 | `tests/test_aoqi_multiform.py` |
 | `scripts/aoqi-vipgift.py` | 账号工具 | VIP 周/月礼包查询与领取：校验月礼包条件，默认只读，逐项回读、失败即停 | `tests/test_aoqi_vipgift.py` |
+| `scripts/aoqi-vipdiamond-events.py` | 账号工具 | 充VIP兑豪礼（`1008_20251031_cvg_0/1`：V币余额、指定精灵金钻极品 `id=0,ch=0,pi,bi=0`，30 V币限购 1，写前校验组合未达成）与组队兑钻花钻（`1008_20200302_hzz_0/1`：个人花钻 100 档源兽神觉满星 `index=2,ch=0,pi`、200 档精灵三选一 `index=3,ch`）；写前实时刷新背包+仓库/探测目标、`kind:select` 门禁（V币兑换另走 `check-exchange`），写后回读状态与目标持有/养成，结果仓库外 | `tests/test_aoqi_vipdiamond_events.py` |
 | `scripts/aoqi-petskin.py` | 账号工具 | 精灵皮肤查询/切换/试用/购买/兑换/分享：校验状态与余额材料，写后回读 | `tests/test_aoqi_petskin.py` |
 | `scripts/aoqi-compliance-guard.py` | 公共模块/CLI | 五条硬约束代码门禁：回合开始规则重读回执与 sha256 校验、`stop-check` 仅允许目标完成或外部阻断终止且非终止状态必须带 next_action/evidence、stage 校准审计拒绝单样本/未采用/无审计/无来源参数、gate 审计强制 `policy=column` 与非空 matchedSeeds；`replay_gate.py` 回放门禁已接入校准审计与策略校验 | `tests/test_aoqi_compliance_guard.py` |
 | `scripts/aoqi-challenge-policy.py` | 公共模块（只读） | 全局挑战同阵刷关策略单一事实源：统一同阵刷关下限 `SAME_LINEUP_MIN_TRIES=10`、默认值、上限与 `validate_same_lineup_tries` 参数校验、同阵刷满仍败统一错误文案（先只读查询官方通用挑战攻略，再走回退/校准/求解）；神裁探秘、逐梦之途与逐梦之途闭环的 CLI 与核心函数均强制复用本模块，禁止各脚本自行维护阈值或低于 10 次绕过 | `tests/test_aoqi_challenge_policy.py` |

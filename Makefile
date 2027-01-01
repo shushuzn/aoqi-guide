@@ -59,6 +59,7 @@ test:
 		tests/test_aoqi_pet_basic.py \
 		tests/test_aoqi_multiform.py \
 		tests/test_aoqi_vipgift.py \
+		tests/test_aoqi_vipdiamond_events.py \
 		tests/test_aoqi_petskin.py \
 		tests/test_aoqi_claim_apply.py \
 		tests/test_aoqi_preclaim_refresh.py \
