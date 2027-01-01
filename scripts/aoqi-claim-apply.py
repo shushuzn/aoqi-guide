@@ -51,6 +51,16 @@ def _load_write_utils():
 WRITE_UTILS = _load_write_utils()
 TARGET_ACTIVITY_RACE = {
     "lingchuvictoria": 7758,
+    "lingchudiamonddante": 7763,
+    "lingchublackdante": 7771,
+    "sssxingjiangchallenge": 7752,
+}
+# 活动 -> (只读探针 key, 探针模式, 判定器, 判定参数)；活动状态必须由服务端 po/pg 等真实字段确认。
+ACTIVITY_PROBE = {
+    "lingchuvictoria": ("lingchuvictoria", "xt", "token_open", {"requiredTokens": 8}),
+    "lingchudiamonddante": ("dante_diamond", "sa", "diamond_dante_diamond", {"costToken": 620}),
+    "lingchublackdante": ("dante_black", "sa", "diamond_dante_black", {"costToken": 620}),
+    "sssxingjiangchallenge": ("sssxingjiangchallenge", "sa", "xingjiang_open", {}),
 }
 SUPPORTED = list(TARGET_ACTIVITY_RACE)
 REQUIRED_TOKENS = 8
@@ -427,11 +437,18 @@ def build_target_specs(activities: list[str], evo_config: dict[str, Any], check_
     """组装每个活动的只读探针与官方获得路线信息。"""
     targets: list[dict[str, Any]] = []
     for activity in activities:
-        if activity not in check_mod.PROBES:
+        probe_key, probe_mode, evaluator, evaluator_options = ACTIVITY_PROBE[activity]
+        if probe_key not in check_mod.PROBES:
             raise SystemExit(f"缺少活动只读探针：{activity}")
-        probe = check_mod.PROBES[activity]
-        if probe.get("mode") != "xt":
-            raise SystemExit(f"活动探针不是 XT 模式：{activity}")
+        probe = check_mod.PROBES[probe_key]
+        if probe.get("mode") != probe_mode:
+            raise SystemExit(f"活动探针模式不一致：{activity} 期望 {probe_mode}，实际 {probe.get('mode')}")
+        if probe_mode == "sa":
+            probe_cmd = "1019_0"
+            probe_payload = {"ai": int(probe["actId"])}
+        else:
+            probe_cmd = probe.get("cmd")
+            probe_payload = probe.get("payload")
         race_id = int(TARGET_ACTIVITY_RACE[activity])
         cfg = evo_config.get(str(race_id))
         if not isinstance(cfg, dict):
@@ -462,8 +479,12 @@ def build_target_specs(activities: list[str], evo_config: dict[str, Any], check_
             "evolveAvailable": evo_type in (2, 3),
             "cmdEvoId": cmd_evo_id,
             "required": req_rows,
-            "probeCmd": probe.get("cmd"),
-            "probePayload": probe.get("payload"),
+            "probeKey": probe_key,
+            "probeMode": probe_mode,
+            "probeCmd": probe_cmd,
+            "probePayload": probe_payload,
+            "evaluator": evaluator,
+            "evaluatorOptions": dict(evaluator_options),
         })
     return targets
 
@@ -480,8 +501,12 @@ def build_read_js(targets: list[dict[str, Any]], wait_ms: int, read_throttle_ms:
     return READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
-def evaluate_activity(raw: Any, check_mod: Any) -> tuple[bool | None, str, str, dict[str, Any]]:
-    return check_mod.evaluate_probe("token_open", raw, {"requiredTokens": REQUIRED_TOKENS})
+def evaluate_activity(raw: Any, check_mod: Any, target: dict[str, Any] | None = None) -> tuple[bool | None, str, str, dict[str, Any]]:
+    if target is None:
+        return check_mod.evaluate_probe("token_open", raw, {"requiredTokens": REQUIRED_TOKENS})
+    evaluator = target.get("evaluator") or "token_open"
+    options = target.get("evaluatorOptions") or ({"requiredTokens": REQUIRED_TOKENS} if evaluator == "token_open" else {})
+    return check_mod.evaluate_probe(evaluator, raw, options)
 
 
 def _snapshot_int(value: Any, label: str, *, positive: bool = False) -> int:
@@ -597,7 +622,7 @@ def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
     used_target_races: dict[int, str] = {}
     for t in targets:
         raw = (raw_activities or {}).get(t["activity"])
-        claimable, status, reason, evidence = evaluate_activity(raw, check_mod)
+        claimable, status, reason, evidence = evaluate_activity(raw, check_mod, t)
         item: dict[str, Any] = {
             "activity": t["activity"],
             "label": t["label"],
@@ -786,6 +811,7 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
     if before_pets is None:
         before_pets = []
     claims_by_activity = {c.get("activity"): c for c in ((apply_result or {}).get("claims") or [])}
+    targets_by_activity = {t.get("activity"): t for t in (targets or []) if isinstance(t, dict)}
     results = []
     for item in plan.get("targets") or []:
         activity = item["activity"]
@@ -812,7 +838,7 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
         entry["claimAmbiguous"] = bool(claim.get("ambiguous"))
         entry["claimRespError"] = claim.get("error")
         raw = after_acts.get(activity)
-        claimable, status, reason, evidence = evaluate_activity(raw, check_mod)
+        claimable, status, reason, evidence = evaluate_activity(raw, check_mod, targets_by_activity.get(activity))
         entry["afterStatus"] = status
         entry["afterReason"] = reason
         entry["afterEvidence"] = evidence

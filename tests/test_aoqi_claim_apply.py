@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""aoqi-claim-apply.py 计划、写接口门禁与回读校验回归测试（全程离线，当前仅 lingchuvictoria）。"""
+"""aoqi-claim-apply.py 计划、写接口门禁与回读校验回归测试（全程离线，默认夹具针对 lingchuvictoria，另含三个新活动规格测试）。"""
 from __future__ import annotations
 
 import importlib.util
@@ -22,7 +22,7 @@ def load_mod(filename, name):
 
 MOD = load_mod("aoqi-claim-apply.py", "aoqi_claim_apply_for_test")
 CHECK = load_mod("aoqi-claim-check.py", "aoqi_claim_check_for_apply_test")
-TARGETS = MOD.build_target_specs(MOD.SUPPORTED, CHECK.load_evo_config(MOD.DEFAULT_EVO_CONFIG), CHECK)
+TARGETS = MOD.build_target_specs(["lingchuvictoria"], CHECK.load_evo_config(MOD.DEFAULT_EVO_CONFIG), CHECK)
 VICTORIA_RACE = 7758
 PRED_RACE = 6264
 PRED_ID = 34
@@ -56,7 +56,7 @@ def make_after_snapshot(pred_evolved=False):
 
 
 def test_target_specs_use_official_cmd_evo_id():
-    assert MOD.SUPPORTED == ["lingchuvictoria"]
+    assert MOD.SUPPORTED == ["lingchuvictoria", "lingchudiamonddante", "lingchublackdante", "sssxingjiangchallenge"]
     assert "lingchukala" not in MOD.TARGET_ACTIVITY_RACE and "lingchuuriel" not in MOD.TARGET_ACTIVITY_RACE
     by = {t["activity"]: t for t in TARGETS}
     assert by["lingchuvictoria"]["cmdEvoId"] == 883
@@ -64,6 +64,18 @@ def test_target_specs_use_official_cmd_evo_id():
     assert by["lingchuvictoria"]["required"][0]["raceId"] == PRED_RACE
     assert by["lingchuvictoria"]["required"][0]["inherit"] == "all"
     assert all(t["evolveAvailable"] and t["directAvailable"] for t in TARGETS)
+    all_targets = MOD.build_target_specs(MOD.SUPPORTED, CHECK.load_evo_config(MOD.DEFAULT_EVO_CONFIG), CHECK)
+    all_by = {t["activity"]: t for t in all_targets}
+    assert all_by["lingchudiamonddante"]["targetRace"] == 7763 and all_by["lingchudiamonddante"]["cmdEvoId"] == 884
+    assert all_by["lingchudiamonddante"]["probeCmd"] == "1019_0" and all_by["lingchudiamonddante"]["probePayload"] == {"ai": 5954}
+    assert all_by["lingchudiamonddante"]["evaluator"] == "diamond_dante_diamond"
+    assert all_by["lingchublackdante"]["targetRace"] == 7771 and all_by["lingchublackdante"]["cmdEvoId"] == 885
+    assert all_by["lingchublackdante"]["directAvailable"] is False and all_by["lingchublackdante"]["evolveAvailable"] is True
+    assert all_by["lingchublackdante"]["required"][0]["raceId"] == 7763
+    assert all_by["lingchublackdante"]["probePayload"] == {"ai": 5963}
+    assert all_by["sssxingjiangchallenge"]["targetRace"] == 7752 and all_by["sssxingjiangchallenge"]["cmdEvoId"] == 882
+    assert all_by["sssxingjiangchallenge"]["probeCmd"] == "1019_0" and all_by["sssxingjiangchallenge"]["probePayload"] == {"ai": 5945}
+    assert all_by["sssxingjiangchallenge"]["evaluator"] == "xingjiang_open"
 
 
 def test_auto_plan_evolves_owned_predecessor():
@@ -287,7 +299,7 @@ def test_postwrite_refresh_and_strict_refresh():
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = mod.main(["--mode", "direct", "--apply", "--user-said", "测试领取",
-                           "--activities", ",".join(mod.SUPPORTED),
+                           "--activities", "lingchuvictoria",
                            "--out", out_path, "--throttle-ms", "0"])
         assert rc == 0, buf.getvalue()
         assert state["sources"] == ["aoqi-claim-apply preclaim", "aoqi-claim-apply postwrite"], state
@@ -304,7 +316,7 @@ def test_postwrite_refresh_and_strict_refresh():
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = mod.main(["--mode", "direct", "--apply", "--user-said", "测试领取",
-                           "--activities", ",".join(mod.SUPPORTED), "--strict-refresh",
+                           "--activities", "lingchuvictoria", "--strict-refresh",
                            "--out", out_path, "--throttle-ms", "0"])
         assert rc == 3
         summary = json.loads(buf.getvalue().strip().splitlines()[-1])
@@ -314,7 +326,7 @@ def test_postwrite_refresh_and_strict_refresh():
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = mod.main(["--mode", "direct", "--apply", "--user-said", "测试领取",
-                           "--activities", ",".join(mod.SUPPORTED), "--strict-refresh",
+                           "--activities", "lingchuvictoria", "--strict-refresh",
                            "--out", out_path, "--throttle-ms", "0"])
         assert rc == 0
         summary = json.loads(buf.getvalue().strip().splitlines()[-1])
@@ -519,6 +531,43 @@ def test_malformed_snapshot_pets_block_plan_and_verify():
     apply_js = MOD.build_apply_js(plan_good, TARGETS, 1050, 8000)
     assert "写前读取背包失败" in apply_js and "readback pack" in apply_js
     print("  ok  claim-apply 严格拒绝畸形快照并阻断写前计划与写后回读")
+
+
+def test_new_activity_specs_and_read_probes():
+    evo = CHECK.load_evo_config(MOD.DEFAULT_EVO_CONFIG)
+    all_targets = MOD.build_target_specs(MOD.SUPPORTED, evo, CHECK)
+    by = {t["activity"]: t for t in all_targets}
+    # 钻石但丁：po=true 可领取，直接领取 1 级；不发送 188 钻一键开启
+    diamond = by["lingchudiamonddante"]
+    snap_d = {"ok": True, "errors": [], "capacity": 100, "pets": [],
+              "activities": {"lingchudiamonddante": {"r": 1, "po": True, "pg": False, "gc0": 620}}}
+    plan_d = MOD.build_plan(snap_d, [diamond], "auto", CHECK)
+    assert plan_d["canApply"] is True and plan_d["claimCount"] == 1, plan_d
+    assert plan_d["targets"][0]["path"] == "direct_one_level"
+    read_d = MOD.build_read_js([diamond], 8000)
+    assert '"ai":5954' in read_d or '"ai": 5954' in read_d
+    # 黑金但丁：必须已有 7763 前置，走进化路径，evi=885；po[1]=false 时阻断
+    black = by["lingchublackdante"]
+    snap_b = {"ok": True, "errors": [], "capacity": 100,
+              "pets": [{"id": 77, "raceId": 7763, "name": "[灵初]永夜帝狱·但丁", "level": 100, "bag": "pack"}],
+              "activities": {"lingchublackdante": {"r": 1, "po": [True, True], "pg": [False, False],
+                                                    "p1": 1, "p2": 1, "p3": 1}}}
+    plan_b = MOD.build_plan(snap_b, [black], "evolve", CHECK)
+    assert plan_b["canApply"] is True and plan_b["claimCount"] == 1, plan_b
+    assert plan_b["targets"][0]["path"] == "evolve_inherit" and plan_b["targets"][0]["evi"] == 885
+    snap_b2 = json.loads(json.dumps(snap_b))
+    snap_b2["activities"]["lingchublackdante"]["po"] = [True, False]
+    plan_b2 = MOD.build_plan(snap_b2, [black], "evolve", CHECK)
+    assert plan_b2["canApply"] is False and plan_b2["claimCount"] == 0
+    # 星绛：po=true 可领取；写前只读探针为 5945
+    xj = by["sssxingjiangchallenge"]
+    snap_x = {"ok": True, "errors": [], "capacity": 100, "pets": [],
+              "activities": {"sssxingjiangchallenge": {"r": 1, "po": True, "pg": False}}}
+    plan_x = MOD.build_plan(snap_x, [xj], "auto", CHECK)
+    assert plan_x["canApply"] is True and plan_x["claimCount"] == 1, plan_x
+    read_x = MOD.build_read_js([xj], 8000)
+    assert '"ai":5945' in read_x or '"ai": 5945' in read_x
+    print("  ok  三个新活动规格：只读探针与计划门禁均按服务端 po/pg 判定")
 
 
 if __name__ == "__main__":

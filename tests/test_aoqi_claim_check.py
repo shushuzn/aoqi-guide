@@ -31,7 +31,7 @@ def write(path, data):
 def make_candidates():
     rows = [
         ("[灵初]凛霜誓刃·维多利亚", 7758, "arrow_lingchuvictoria", "点亮文字得维多利亚获得"),
-        ("[灵初]永夜帝狱·但丁", 7763, "btnNewAct_lingchublackdante_showMainPanel", "灵初钻石但丁全民获得"),
+        ("[灵初]永夜帝狱·但丁", 7763, "btnNewAct_lingchudiamonddante_showMainPanel", "灵初钻石但丁全民获得"),
         ("勇登极峰·冰灵王", 6470, "service_HonorMedalService_showMainPanel", "荣誉勋章2025签到成就可得"),
         ("卦语卜道·梵天", 5554, "service_HonorMedalService_showMainPanel", "荣誉勋章2024年签到成就获得"),
     ]
@@ -56,6 +56,7 @@ def make_probes():
         },
         "dante_black": {"r": 1, "po": [False, False], "pg": [False, False], "p1": 0, "p2": 0, "p3": 0},
         "dante_diamond": {"r": 1, "po": False, "pg": False, "gc0": 600, "t": 4, "cd": 0},
+        "sssxingjiangchallenge": {"r": 1, "po": False, "pg": False, "p1": 1, "p2": 0, "p3": 0, "p4": 0, "p5": 0, "p6": 0},
         "honor_medal": {
             "r": 1, "t53": {"p": 29, "lv": 0}, "t44": {"p": 0, "lv": 0}, "s1": 31, "s3": 57,
         },
@@ -132,6 +133,25 @@ def test_evaluator_edges_and_unsupported():
                           "diamond": {"r": 1, "po": False, "pg": False, "gc0": 620}}},
         {"costToken": 620},
     )
+    assert c is True and st == "claimable"
+    # 钻石版但丁单探针：满 620 不一定服务端已开启；po=true 才可领取
+    c, st, _, ev = mod.evaluate_probe("diamond_dante_diamond", {"r": 1, "po": False, "pg": False, "gc0": 600}, {"costToken": 620})
+    assert c is False and st == "not_ready" and ev["diamondTokens"] == 600
+    c, st, _, _ = mod.evaluate_probe("diamond_dante_diamond", {"r": 1, "po": True, "pg": False, "gc0": 619}, {"costToken": 620})
+    assert c is True and st == "claimable"
+    c, st, _, _ = mod.evaluate_probe("diamond_dante_diamond", {"r": 1, "po": True, "pg": True, "gc0": 620}, {"costToken": 620})
+    assert c is False and st == "already_obtained"
+    # 黑金但丁：只看 po[1]/pg[1]，挑战进度仅作证据
+    c, st, _, ev = mod.evaluate_probe("diamond_dante_black", {"r": 1, "po": [True, False], "pg": [False, False], "p1": 1, "p2": 0, "p3": 0}, {})
+    assert c is False and st == "not_ready" and ev["challengePassed"] == 1
+    c, st, _, _ = mod.evaluate_probe("diamond_dante_black", {"r": 1, "po": [True, True], "pg": [False, False], "p1": 1, "p2": 1, "p3": 1}, {})
+    assert c is True and st == "claimable"
+    c, st, _, _ = mod.evaluate_probe("diamond_dante_black", {"r": 1, "po": [True, True], "pg": [False, True], "p1": 1, "p2": 1, "p3": 1}, {})
+    assert c is False and st == "already_obtained"
+    # 星绛：6 阵全通/po=true 才可开启
+    c, st, _, ev = mod.evaluate_probe("xingjiang_open", {"r": 1, "po": False, "pg": False, "p1": 1, "p2": 1, "p3": 1}, {})
+    assert c is False and st == "not_ready" and ev["challengePassed"] == 3
+    c, st, _, _ = mod.evaluate_probe("xingjiang_open", {"r": 1, "po": True, "pg": False}, {})
     assert c is True and st == "claimable"
     # 荣誉勋章：达成可领、已领取、服务端错误
     c, st, _, _ = mod.evaluate_probe("honor_achievement", {"r": 1, "t53": {"p": 200, "lv": 0}}, {"achievementId": 53})
@@ -215,14 +235,23 @@ def test_probe_plan_is_read_only():
     candidates = make_candidates()
     requests, planned = mod.build_probe_requests(candidates)
     keys = [r["key"] for r in requests]
-    assert keys == ["lingchuvictoria", "dante_black", "dante_diamond", "honor_medal"], keys
-    assert len(keys) == len(set(keys)) == 4
+    assert keys == ["lingchuvictoria", "dante_diamond", "honor_medal"], keys
+    assert len(keys) == len(set(keys)) == 3
     assert len(planned) == 4
     forbidden = ("draw", "lightup", "clearCd", "buy", "claim", "gain")
     for req in requests:
         assert not any(word in req["cmd"].lower() for word in forbidden)
-        if req["key"].startswith("dante_") is False and req["cmd"] == "1019_0":
+        if req["cmd"] == "1019_0":
             assert "ai" in req["payload"]
+    # 新登记的星绛探针同样必须是只读 getInfo
+    xj = {"name": "[灵初]璨境引辰·星绛", "dictRaceId": 7752, "entryType": "activity",
+          "entryActivity": "sssxingjiangchallenge", "send": "btnNewAct_sssxingjiangchallenge_showMainPanel",
+          "birth": "SSS级星绛挑战获得", "acquisitionType": "direct_claim", "isDirectClaim": True}
+    reqs2, planned2 = mod.build_probe_requests(candidates + [xj])
+    xj_req = next(r for r in reqs2 if r["key"] == "sssxingjiangchallenge")
+    assert xj_req["cmd"] == "1019_0" and xj_req["payload"] == {"ai": 5945}
+    assert any(p["spec"] and p["spec"]["probes"] == ["sssxingjiangchallenge"] for p in planned2)
+    assert mod.resolve_candidate_spec(xj)["evaluator"] == "xingjiang_open"
     js = mod.build_probe_js(requests)
     assert "1019_0" in js and "1008_20261218_lcvictoria_0" in js and "131_1" in js
     assert "draw" not in js.lower() and "lightup" not in js.lower()

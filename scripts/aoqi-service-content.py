@@ -130,7 +130,8 @@ def validate_policy_coverage(catalog: dict[str, Any], policy: dict[str, Any]) ->
         for method in methods:
             if method not in seen:
                 uncovered.append(f"{service_name}.{method}")
-            elif seen[method] == "read" and not is_read_method(method):
+                continue
+            if seen[method] == "read" and not is_read_method(method):
                 errors.append(f"{service_name}.{method} 标记 read 但不符合只读前缀")
             elif seen[method] == "write_guarded" and is_read_method(method):
                 errors.append(f"{service_name}.{method} 是只读方法却标记 write_guarded")
@@ -140,6 +141,32 @@ def validate_policy_coverage(catalog: dict[str, Any], policy: dict[str, Any]) ->
         for method in seen:
             if method not in methods:
                 unknown.append(f"{service_name}.{method}")
+    rules = policy.get("policyRules")
+    if not isinstance(rules, dict):
+        errors.append("策略清单缺少 policyRules 对象")
+    else:
+        if sorted(rules.get("readPrefixes") or []) != sorted(READ_PREFIXES):
+            errors.append("policyRules.readPrefixes 与脚本 READ_PREFIXES 不一致")
+        if sorted(rules.get("blockedWriteServices") or []) != sorted(BLOCKED_WRITE_SERVICES):
+            errors.append("policyRules.blockedWriteServices 与脚本 BLOCKED_WRITE_SERVICES 不一致")
+        if str(rules.get("blockedWritePattern") or "") != BLOCKED_WRITE_PATTERN.pattern:
+            errors.append("policyRules.blockedWritePattern 与脚本 BLOCKED_WRITE_PATTERN 不一致")
+    counts = {"read": 0, "writeGuarded": 0, "blocked": 0}
+    for entry in policy_services.values():
+        if not isinstance(entry, dict):
+            continue
+        for bucket in counts:
+            names = entry.get(bucket)
+            if isinstance(names, list):
+                counts[bucket] += len(names)
+    summary = policy.get("summary")
+    if not isinstance(summary, dict):
+        errors.append("策略清单缺少 summary 对象")
+    else:
+        expected_summary = {"services": len(policy_services), "methods": sum(counts.values()), **counts}
+        for field, expected in expected_summary.items():
+            if summary.get(field) != expected:
+                errors.append(f"summary.{field}={summary.get(field)} 与实际 {expected} 不一致")
     if missing_services:
         errors.append("策略缺少服务：" + ", ".join(missing_services))
     if extra_services:
@@ -181,7 +208,7 @@ def script_reference_services(scripts_dir: str | None = None) -> set[str]:
     text = ""
     try:
         for name in os.listdir(directory):
-            if not name.endswith(".py") or name == os.path.basename(__file__):
+            if not name.endswith(".py") or name in {os.path.basename(__file__), "aoqi-service-policy-sync.py"}:
                 continue
             with open(os.path.join(directory, name), encoding="utf-8", errors="ignore") as f:
                 text += f.read() + "\n"
@@ -434,6 +461,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--verify-method", default=None, help="写方法写前/写后回读的只读方法")
     parser.add_argument("--verify-args", dest="verify_args_json", default=None, help="回读方法参数 JSON 数组，默认 []")
     parser.add_argument("--catalog", default=DEFAULT_CATALOG, help="AQLib 接口目录 JSON")
+    parser.add_argument("--policy", default=DEFAULT_POLICY, help="AQLib 服务显式策略清单 JSON")
     parser.add_argument("--cdp", default=None, help="已登录 H5 浏览器 CDP 地址")
     parser.add_argument("--headless", action="store_true", help="复用共享无头登录会话")
     parser.add_argument("--chromium", default=None, help="配合 --headless 指定 Chromium 可执行文件")
@@ -449,7 +477,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out_path = ensure_outside_repo(os.path.abspath(args.out))
         catalog = load_catalog(args.catalog)
-        policy = load_policy()
+        policy = load_policy(args.policy)
         coverage = validate_policy_coverage(catalog, policy)
         if not coverage["ok"]:
             raise CatalogError("AQLib 服务策略校验失败：" + "；".join(coverage["errors"]))

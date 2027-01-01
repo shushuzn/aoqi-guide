@@ -1,0 +1,436 @@
+{
+  "schema": "aoqi-aqlib-service-policy-review/1",
+  "reviewedAt": "2027-01-01",
+  "policy": "scripts/data/aqlib-service-policies.json",
+  "description": "高风险服务逐方法人工复核登记：reviewedMethods 必须与策略清单的 writeGuarded+blocked 完全一致。",
+  "services": {
+    "RentPetService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "init",
+        "loadConfig",
+        "resetHasGotNewRentPet",
+        "showRentPetPanel",
+        "switchSummonedPet",
+        "tryPlayRecyclePetMov"
+      ],
+      "blockedMethods": [
+        "resetHasGotNewRentPet"
+      ],
+      "note": "租宠/召唤切换与面板状态方法，未发现直接扣钻扣币写；保留显式 --apply、契约与回读门禁"
+    },
+    "LeagueRentService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "guardPetLeaseCallback",
+        "init",
+        "loadHireState",
+        "onHireChanged",
+        "onInited",
+        "showLeagueRentPanel",
+        "updateHireState",
+        "wasRentPet"
+      ],
+      "blockedMethods": [],
+      "note": "联盟租宠状态与面板方法，全部写方法仍需人工确认与回读，禁止批量调用"
+    },
+    "RideService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "afterInit",
+        "init",
+        "ride",
+        "showChargePanel",
+        "showMainPanel",
+        "showPublicityPanel",
+        "showUnsealedPanel",
+        "unRide"
+      ],
+      "blockedMethods": [
+        "showChargePanel"
+      ],
+      "note": "骑宠上/下骑属外观动作，无购买扣费；保留门禁，购买/商城服务另行阻断"
+    },
+    "RidePetCardService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "addMyMaterial",
+        "addObject",
+        "clear",
+        "doGetView",
+        "init",
+        "notIsEmpty",
+        "objectPropertyChanged",
+        "onAddObject",
+        "onGetView",
+        "onInited",
+        "removeObject",
+        "setGView",
+        "setView",
+        "useMaterial"
+      ],
+      "blockedMethods": [
+        "removeObject"
+      ],
+      "note": "骑宠卡牌养成写方法；保留门禁，不自动消耗稀有道具"
+    },
+    "RideSealCardService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "addMyMaterial",
+        "addObject",
+        "clear",
+        "doGetView",
+        "init",
+        "notIsEmpty",
+        "objectPropertyChanged",
+        "onAddObject",
+        "onGetView",
+        "onInited",
+        "removeObject",
+        "setGView",
+        "setView",
+        "useMaterial"
+      ],
+      "blockedMethods": [
+        "removeObject"
+      ],
+      "note": "骑宠印章养成写方法；保留门禁，不自动消耗稀有道具"
+    },
+    "SuperStarService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "init",
+        "onReceiveFlower",
+        "playSendEffectMovie",
+        "readAll",
+        "sendFlower",
+        "showFlowerCheckPanel",
+        "showFlowerInfoPanel",
+        "showFlowerRankPanel",
+        "showFlowerScreenEffect",
+        "showFlowerWorkShop",
+        "showFlowerWorkShopDirectly",
+        "showMyFlowerRecordsPanel",
+        "showSendFlowerPanel",
+        "showSuperStarPanel"
+      ],
+      "blockedMethods": [],
+      "note": "送花/互动使用道具，保留门禁；禁止脚本循环刷送"
+    },
+    "OpenablePackageService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "addMyMaterial",
+        "addObject",
+        "clear",
+        "doGetView",
+        "handleOpenPackageResult",
+        "init",
+        "initItems",
+        "initMyItems",
+        "notIsEmpty",
+        "objectPropertyChanged",
+        "onAddObject",
+        "onGetView",
+        "onInited",
+        "removeObject",
+        "setGView",
+        "setView",
+        "showOpenablePackagePreview",
+        "showUseOpenablePackagePanel",
+        "updateMaterialMap",
+        "useMaterial",
+        "useRandomPackage",
+        "useSelectPackage"
+      ],
+      "blockedMethods": [
+        "removeObject"
+      ],
+      "note": "开礼包会消耗道具，保留门禁；必须写前确认并回读背包"
+    },
+    "ClothesService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "addMyMaterial",
+        "addObject",
+        "clear",
+        "doGetView",
+        "formatAvatarStr",
+        "handleClothesIllegalReset",
+        "handleFormatClothesStr",
+        "init",
+        "initCloths",
+        "initMyCloths",
+        "myAvatarInfo",
+        "notIsEmpty",
+        "objectPropertyChanged",
+        "onAddObject",
+        "onGetBatchUserWearingCloth",
+        "onGetView",
+        "onInited",
+        "onUserVarUpdate",
+        "removeObject",
+        "setClothUsed",
+        "setGView",
+        "setView",
+        "updateCurCustomizeSuitId",
+        "updateCustomizeSuit",
+        "updateCustomizeSuitName",
+        "updateMyWearingClothes",
+        "useMaterial"
+      ],
+      "blockedMethods": [
+        "handleClothesIllegalReset",
+        "removeObject"
+      ],
+      "note": "换装/衣柜写方法属展示类，不涉及付费；保留门禁"
+    },
+    "NobleScoreService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "addMyMaterial",
+        "addObject",
+        "clear",
+        "doGetView",
+        "init",
+        "initMyNobleScores",
+        "initNobleScores",
+        "notIsEmpty",
+        "objectPropertyChanged",
+        "onAddObject",
+        "onGetView",
+        "onInited",
+        "removeObject",
+        "setGView",
+        "setView",
+        "useMaterial"
+      ],
+      "blockedMethods": [
+        "removeObject"
+      ],
+      "note": "贵族积分展示与领取类写方法；保留门禁，充值由 WebChargeService 阻断"
+    },
+    "BuddyService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "deleteCloseFriend",
+        "dispatchBuddyEventByETAndUN",
+        "finishBlockRequest",
+        "handleCloseFriendRequest",
+        "handleSpecialFriendRequest",
+        "impShowAddFriendPanel",
+        "init",
+        "initListener",
+        "onBuddyAdded",
+        "onBuddyRequest",
+        "onBuddyStateUpdate",
+        "onChangeBuddyBlock",
+        "onCloseFriendAdded",
+        "onCloseFriendSayHi",
+        "onCloseValueUpdate",
+        "onDeleteBatchBuddy",
+        "onDeleteBuddy",
+        "onDeleteCloseFriend",
+        "onGetAllMsgs",
+        "onGetOfflineMsg",
+        "onHandleAddNearBuddyRequest",
+        "onHandleRequest",
+        "onLoadBuddylist",
+        "onReceiveCloseFriendRequest",
+        "onSayHi",
+        "onSendCloseFriendRequest",
+        "onSpecialFriendUpdate",
+        "removeBuddy",
+        "removeBuddyBatch",
+        "sayHi",
+        "seedGetBuddyLocation",
+        "sendAddBuddyRequest",
+        "sendBuddyPermissionResponse",
+        "sendCloseFriendRequest",
+        "setBuddyBlockStatus",
+        "setBuddyBlockStatusWithCallback",
+        "setBuddyGroup",
+        "setMySign",
+        "setOnlineRemindState",
+        "showBeSpecialFriendPanel",
+        "showBecomeCloseFriendPanel",
+        "showBlockCloseFriendPanel",
+        "showBuddyRequestAcceptedPanel",
+        "showBuddyRequestPanel",
+        "showCloseFriendIntroducePanel",
+        "showCloseFriendLimitPanel",
+        "showCloseFriendSayHiPanel",
+        "showCloseValueIntroducePanel",
+        "showCloseValueRecordPanel",
+        "showHandleCloseFriendRequestPanel",
+        "showHasRemoveCloseFriendPanel",
+        "showMyRelativeNetworkPanel",
+        "showRemoveCloseFriendPanel",
+        "showSpecialFriendRefusePanel",
+        "showSpecialFriendRemove",
+        "showSpecialFriendRequestPanel",
+        "showSpecialFriendTabPanel"
+      ],
+      "blockedMethods": [
+        "deleteCloseFriend",
+        "onDeleteBatchBuddy",
+        "onDeleteBuddy",
+        "onDeleteCloseFriend",
+        "removeBuddy",
+        "removeBuddyBatch",
+        "showHasRemoveCloseFriendPanel",
+        "showRemoveCloseFriendPanel",
+        "showSpecialFriendRemove"
+      ],
+      "note": "好友请求/分组/屏蔽写方法；保留门禁，不自动群发"
+    },
+    "ChatService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "appendChatInfo",
+        "channelKey",
+        "coverFaceId",
+        "dispose",
+        "finishMainPreparation",
+        "hideModernChatPanel",
+        "init",
+        "openPanel",
+        "openPrivateChat",
+        "receiveSystemMessage",
+        "recoverFaceId",
+        "setPanelFactory",
+        "showChatPanel",
+        "showFacePanel",
+        "showModernChatPanel",
+        "showPreparedMainPanel",
+        "showSharePanel",
+        "showWorldChatPanel",
+        "showZoneChatPanel",
+        "shrink",
+        "version1SendMsgModule"
+      ],
+      "blockedMethods": [],
+      "note": "聊天/私聊发送写方法；保留门禁，不自动发送消息"
+    },
+    "TalkService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "appendCustomRecvMsg",
+        "appendCustomRecvMsgWithParams",
+        "init",
+        "onGetNewMsg",
+        "onGetOfflineMsg",
+        "onPanelClosed",
+        "onPrivateMessage",
+        "onSceneInited",
+        "push",
+        "readAllMsgByUser",
+        "registerMessageLayout",
+        "removeMessageLayout",
+        "showTalkPanel"
+      ],
+      "blockedMethods": [
+        "removeMessageLayout"
+      ],
+      "note": "聊天频道发言写方法；保留门禁，不自动发送消息"
+    },
+    "TitleService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "chengeMyTitle",
+        "init",
+        "inited",
+        "onChangeTitle",
+        "onGetInfo",
+        "onGetNewTitle",
+        "onPlayerEnterRoom",
+        "onSceneInit",
+        "onUserVarUpdate",
+        "setPanel"
+      ],
+      "blockedMethods": [],
+      "note": "称号更换类写方法保留门禁；改名 changeNickname 已命中阻断模式"
+    },
+    "PlantSeedService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "addMyMaterial",
+        "addObject",
+        "clear",
+        "doGetView",
+        "init",
+        "initMyPlantSeeds",
+        "initPlantSeeds",
+        "notIsEmpty",
+        "objectPropertyChanged",
+        "onAddObject",
+        "onGetView",
+        "onInited",
+        "removeObject",
+        "setGView",
+        "setView",
+        "useMaterial"
+      ],
+      "blockedMethods": [
+        "removeObject"
+      ],
+      "note": "种植/播种写方法保留门禁；不自动批量消耗种子"
+    },
+    "RandomGuardStoneService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "addMyMaterial",
+        "addObject",
+        "clear",
+        "doGetView",
+        "init",
+        "initItems",
+        "initMyItems",
+        "notIsEmpty",
+        "objectPropertyChanged",
+        "onAddObject",
+        "onGetView",
+        "onInited",
+        "removeObject",
+        "setGView",
+        "setView",
+        "useMaterial"
+      ],
+      "blockedMethods": [
+        "removeObject"
+      ],
+      "note": "守护石随机/洗练写方法保留门禁；不自动消耗资源"
+    },
+    "QuestionBankService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "closePanel",
+        "init",
+        "onGetNewMail",
+        "onGetNotReadMailCount",
+        "onReadMail",
+        "showPanel",
+        "updateUnreadMail"
+      ],
+      "blockedMethods": [],
+      "note": "答题提交写方法保留门禁；不自动批量提交"
+    },
+    "MaterialUseService": {
+      "decision": "write_guarded",
+      "reviewedMethods": [
+        "handleEvent",
+        "handlerFinishCallback",
+        "init",
+        "initListener",
+        "initService",
+        "onUseMaterial",
+        "showEvolutionPanel",
+        "showGainExpPanel",
+        "showLevelUpPanel"
+      ],
+      "blockedMethods": [],
+      "note": "材料使用写方法保留门禁；使用前必须确认并回读库存"
+    }
+  }
+}

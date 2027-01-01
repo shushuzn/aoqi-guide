@@ -60,6 +60,7 @@ PROBES: dict[str, dict[str, Any]] = {
     "lingchuvictoria": {"label": "凛霜誓刃·维多利亚", "mode": "xt", "cmd": "1008_20261218_lcvictoria_0", "payload": None},
     "dante_black": {"label": "永夜帝狱·但丁挑战", "mode": "sa", "actId": 5963},
     "dante_diamond": {"label": "永夜帝狱·但丁钻石版", "mode": "sa", "actId": 5954},
+    "sssxingjiangchallenge": {"label": "SSS级星绛挑战获得", "mode": "sa", "actId": 5945},
     "honor_medal": {"label": "荣誉勋章成就", "mode": "xt", "cmd": "131_1", "payload": None},
 }
 
@@ -70,9 +71,16 @@ HONOR_LOGIN_TARGET = 200
 # 候选入口 -> (探针列表, 判定器, 参数)
 ACTIVITY_SPEC: dict[str, dict[str, Any]] = {
     "lingchuvictoria": {"probes": ["lingchuvictoria"], "evaluator": "token_open", "options": {"requiredTokens": TOKEN_OPEN_REQUIRED}},
-    "lingchublackdante": {
-        "probes": ["dante_black", "dante_diamond"], "evaluator": "diamond_dante",
+    "lingchudiamonddante": {
+        "probes": ["dante_diamond"], "evaluator": "diamond_dante_diamond",
         "options": {"costToken": DIAMOND_DANTE_COST_TOKEN},
+    },
+    "lingchublackdante": {
+        "probes": ["dante_black"], "evaluator": "diamond_dante_black",
+        "options": {"costToken": DIAMOND_DANTE_COST_TOKEN},
+    },
+    "sssxingjiangchallenge": {
+        "probes": ["sssxingjiangchallenge"], "evaluator": "xingjiang_open", "options": {},
     },
 }
 
@@ -432,6 +440,51 @@ def evaluate_probe(kind: str, raw: Any, options: dict[str, Any] | None = None) -
             f"钻石但丁进度 {tokens}/{cost}（差 {max(0, cost - tokens)}），"
             f"黑金但丁挑战 {passed}/3，均未开启"
         ), evidence
+
+    if kind == "diamond_dante_diamond":
+        opened = bool(raw.get("po"))
+        gained = bool(raw.get("pg"))
+        tokens = _as_int(raw.get("gc0"))
+        cost = _as_int(options.get("costToken"), DIAMOND_DANTE_COST_TOKEN)
+        evidence = {
+            "opened": opened, "gained": gained, "diamondTokens": tokens, "costToken": cost,
+        }
+        if gained:
+            return False, "already_obtained", "已获得钻石版但丁（pg=true）", evidence
+        if opened:
+            return True, "claimable", f"钻石版但丁已开启（po=true, pg=false，进度 {tokens}/{cost}）", evidence
+        if tokens >= cost:
+            return False, "not_ready", f"钻石版但丁进度 {tokens}/{cost} 已满，但服务端未标记开启，需刷新活动确认", evidence
+        return False, "not_ready", f"钻石版但丁进度 {tokens}/{cost}（差 {max(0, cost - tokens)}）", evidence
+
+    if kind == "diamond_dante_black":
+        po = raw.get("po") if isinstance(raw.get("po"), list) else []
+        pg = raw.get("pg") if isinstance(raw.get("pg"), list) else []
+        opened = bool(po[1]) if len(po) > 1 else False
+        gained = bool(pg[1]) if len(pg) > 1 else False
+        passed = sum(1 for key in ("p1", "p2", "p3") if _as_int(raw.get(key)) > 0)
+        evidence = {
+            "opened": opened, "gained": gained, "challengePassed": passed, "challengeTotal": 3,
+            "petStates": {"po": po, "pg": pg},
+        }
+        if gained:
+            return False, "already_obtained", "已获得黑金但丁（pg[1]=true）", evidence
+        if opened:
+            return True, "claimable", "黑金但丁已开启（po[1]=true, pg[1]=false）", evidence
+        return False, "not_ready", f"黑金但丁挑战 {passed}/3，黑金进化未开启", evidence
+
+    if kind == "xingjiang_open":
+        opened = bool(raw.get("po"))
+        gained = bool(raw.get("pg"))
+        passed = sum(1 for idx in range(1, 7) if _as_int(raw.get(f"p{idx}")) > 0)
+        evidence = {
+            "opened": opened, "gained": gained, "challengePassed": passed, "challengeTotal": 6,
+        }
+        if gained:
+            return False, "already_obtained", "已获得星绛（pg=true）", evidence
+        if opened:
+            return True, "claimable", "星绛已开启（po=true, pg=false）；可进入精灵获得/进化面板确认", evidence
+        return False, "not_ready", f"星绛挑战已通关 {passed}/6，进化未开启", evidence
 
     if kind == "honor_achievement":
         ach_id = _as_int(options.get("achievementId"))

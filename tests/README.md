@@ -31,8 +31,9 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_next_step.py` | 「下一步」只读汇总：活动/每日签到/VIP礼包/活跃福利/龙庭巡礼/全民挑战·温/永恒战场/战场商店快照新鲜度与 schema/`ok` 校验、活跃福利固定/自选拆分、龙庭可领档与温下一阵、真实快照活动 `claimable` 数组与 `available=false` 处理、过期来源剔除、优先级排序、`recommended` 与只读 `suggestedCommand`、失败关卡及损坏/条目畸形尝试记录 `blocked` 阻断、战役名匹配、内层结构畸形及缺失确认布尔字段 fail-closed 记入 `errorSources`/`warnings`、战场商店 `snapshot.ok`/`after.ok` 与禁换/余量/计价/余额/可买数量复核、非法时间窗拒绝与 CLI 仓库外输出 |
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
 | `tests/test_aoqi_activity_extended.py` | 最近三批及 allscene 共 35 个未包装活动统一扩展清单（含 1 月通行证 `novemberpass` 与但丁钻石/黑金、星绛挑战只读状态）、官方协议负载、策略分类、参数校验、写后回读与 CLI 门禁 |
-| `tests/test_aoqi_activity_coverage.py` | 官方 `activityconfig.json` 全量入口归属审计：742 口径分类、extended/dedicated/script_literal/归档归属、最近三批未覆盖即失败与仓库外输出 |
+| `tests/test_aoqi_activity_coverage.py` | 官方 `activityconfig.json` 全量入口归属审计：742 口径分类、显式专用包装登记与脚本/测试存在校验、字面引用假阳性剔除、最近三批未覆盖即失败、最近窗口/实时状态可能在期列表、严格模式与仓库外输出 |
 | `tests/test_aoqi_service_content.py` | 未引用 AQLib 服务目录筛选、99 服务/1909 方法显式策略零遗漏校验、方法参数与高风险写策略、回调保护、写方法 `--apply/--user-said/--task/--verify-method` 门禁与仓库外输出 |
+| `tests/test_aoqi_service_policy_sync.py` | AQLib 策略同步：当前策略与 17 个高风险服务/278 个写方法复核清单一致、`--policy` 参数与 summary 篡改检测、漂移重建 `--apply` 确认门槛、复核清单缺失/不一致与仓库外输出 |
 | `tests/test_aoqi_eternalbattlefield_shop.py` | 永恒战场兑换商店（serverId=1）配置、pr/ulw 解锁、战勋余额与禁换阻断、神运极品复合组合与满1条星迹逐链展开、JS 负载与门禁 |
 | `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装（写后回读异常保留 `applied` 与 `readbackError`）：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定（通关/周进度回读确认置 `verifiedByReadback`）、失败尝试记录阻断及损坏/条目畸形记录 fail-closed、`--wait-ms` 正值校验与 JS clamp 及离线 CLI 门禁 |
 | `tests/test_aoqi_longtingxunli.py` | 龙庭巡礼活动包装：`1008_20261231_ltxl_0_0/0_6/1_1/1_8` 状态解析、积分奖励档位与 `all` 领取计划、创建/挑战/解散/退出队伍门禁与载荷、全灵初阵型（未知时代不判非灵初）/体力/冷却/门票校验、`1_10` 结果与写后回读判定（普通成功回读确认置 `verifiedByReadback`）、写后回读异常保留 `applied`、`--wait-ms` 正值校验与 JS clamp、离线 CLI 门禁 |
