@@ -81,6 +81,8 @@ INTERNAL_CONTINUE_REASONS = {
     "loop-ended",
     "exception",
     "battle-lost",
+    "investigation-only",
+    "verbal-progress",
 }
 
 

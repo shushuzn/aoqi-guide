@@ -62,7 +62,7 @@ def test_rule_read_receipt_freshness():
 def test_stop_classification_forces_continuation():
     mod = load_guard()
     for reason in ("progress", "tests-passed", "commit-pushed", "replay-gate-failed",
-                   "confirm-failed", "no-solution-found"):
+                   "confirm-failed", "no-solution-found", "investigation-only", "verbal-progress"):
         bare = mod.classify_stop(reason)
         assert bare["terminal"] is False and bare["allowed"] is False
         assert any("next_action" in x for x in bare["issues"]), bare
