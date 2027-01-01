@@ -1245,6 +1245,11 @@ class Battle:
                 if row:
                     out.append(min(row, key=lambda x: x.cell))
             return out
+        if who == "clone_target":
+            tgt_uid = unit.used.get("_clone_target_uid")
+            if tgt_uid is None:
+                return []
+            return [x for x in self.units if x.uid == tgt_uid and x.alive]
         if who == "enemy_same_cell":
             for x in self.units:
                 if x.side != unit.side and x.cell == unit.cell and x.alive:
@@ -1423,6 +1428,63 @@ class Battle:
             return out
         raise ValueError(f"unknown who: {who}")
 
+    def _op_clone_enemy_row_front(self, unit: Unit) -> None:
+        """以撒天命技3：进战克隆敌阵同横排最前1位，克隆体落在己阵最靠前空位。
+
+        面板沿用克隆发起者（以撒）当前六维（含关卡面板覆盖），模型/技能沿用被克隆对象；
+        克隆体获得[造物之力]：受击后以自身双攻最大值 50% 对克隆对象造成毁灭伤害。
+        同时上阵多位以撒仅极限战力最高者执行克隆。
+        """
+        if unit.used.get("_clone_uid") is not None:
+            return
+        same = [x for x in self.by_side[unit.side] if x.alive and x.sid == unit.sid]
+        if any(x.power > unit.power for x in same):
+            return
+        opp = "A" if unit.side == "B" else "B"
+        target = self._row_front_unit(opp, unit.cell // 3)
+        if target is None:
+            return
+        occupied = {x.cell for x in self.by_side[unit.side]}
+        cell = next((c for c in range(9) if c not in occupied), None)
+        if cell is None:
+            return
+        clone = self._make_unit(unit.side, cell, target.sid)
+        clone.st = dict(unit.st)
+        clone.base_life = clone.st["life"]
+        clone.hp = clone.st["life"]
+        clone.name = unit.name
+        clone.spec = copy.deepcopy(target.spec)
+        clone.spec.setdefault("triggers", []).append({
+            "on": "after_damaged",
+            "cond": {"flag_pos": "造物之力"},
+            "do": [{"op": "true_damage", "who": "clone_target", "v": 0.5}],
+        })
+        clone.flags["造物之力"] = 1
+        clone.used["_clone_target_uid"] = target.uid
+        clone.used["_clone_owner_uid"] = unit.uid
+        unit.used["_clone_uid"] = clone.uid
+        self.units.append(clone)
+        self.by_side[unit.side].append(clone)
+        self._log(f"R{self.round} {unit.name}[{unit.side}{unit.cell}] 克隆 {target.name}[{target.side}{target.cell}] → [{clone.side}{cell}]")
+
+    def _op_clone_support(self, unit: Unit, op: dict) -> None:
+        """以撒超杀后支援克隆体：60% 基础生命灵盾、400 格挡之力、[集中·全体]。"""
+        clone = next((x for x in self.units
+                      if x.uid == unit.used.get("_clone_uid") and x.alive), None)
+        amt = unit.base_life * float(op.get("shield_pct", 0.6))
+        if clone is not None:
+            clone.shield += amt
+            if op.get("block") and not unit.used.get("_clone_block_given"):
+                clone.flags["格挡之力"] = clone.flags.get("格挡之力", 0) + float(op["block"])
+                unit.used["_clone_block_given"] = 1
+            if op.get("focus") and not unit.used.get("_clone_focus_given"):
+                clone.focus_until = 9999
+                clone.focus_src = unit.uid
+                clone.focus_remove_below = 0.5
+                unit.used["_clone_focus_given"] = 1
+        else:
+            unit.shield += amt
+
     def _do_op(self, op: dict, unit: Unit, ctx: dict, tag: str) -> None:
         kind = op["op"]
         times = op.get("times")
@@ -1432,6 +1494,13 @@ class Battle:
             if n >= times:
                 return
             unit.used[key] = n + 1
+
+        if kind == "clone_enemy_row_front":
+            self._op_clone_enemy_row_front(unit)
+            return
+        if kind == "clone_support":
+            self._op_clone_support(unit, op)
+            return
 
         who = op.get("who", "self")
         targets = self._resolve_who(who, unit, ctx, op)

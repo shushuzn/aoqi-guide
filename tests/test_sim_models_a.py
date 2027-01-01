@@ -2005,6 +2005,33 @@ def main() -> int:
     check("第2关: 6623超物攻按战报校准为1566459", stage2.get("enemy_panel", {}).get("6623", {}).get("pa") == 1566459)
 
 
+    # 6777 以撒克隆系统：进战克隆同横排最前1位，落在己阵最靠前空位；超杀支援克隆体
+    _b67 = Battle(rules, {}, [(0, "7897")], [(0, "6777")], max_rounds=2)
+    _b67._fire_battle_start()
+    _c67 = [x for x in _b67.by_side["B"] if x.sid == "6777"][0]
+    _clones = [x for x in _b67.by_side["B"] if x.uid != _c67.uid]
+    check("模型6777: 进战克隆敌阵同横排最前1位到己阵最靠前空位",
+          len(_clones) == 1 and _clones[0].cell == 1 and _clones[0].flags.get("造物之力") == 1,
+          str([(x.cell, x.sid, x.name) for x in _b67.by_side["B"]]))
+    check("模型6777: 克隆体沿用克隆对象模型与以撒生命面板",
+          bool(_clones) and _clones[0].sid == "7897"
+          and abs(_clones[0].max_hp - _c67.max_hp) < 1,
+          str(_clones[0].max_hp if _clones else None))
+    _cl = _clones[0]
+    for _ in range(4):
+        _b67._fire("after_act", _c67, {"kind": "super"})
+    check("模型6777: 超杀给克隆体60%基础生命灵盾（最多3次）+400格挡+集中",
+          abs(_cl.shield - 3 * _c67.base_life * 0.6) < 1
+          and _cl.flags.get("格挡之力") == 400
+          and _cl.focus_until is not None and _cl.focus_remove_below == 0.5,
+          f"shield={_cl.shield:.0f} block={_cl.flags.get('格挡之力')} focus={_cl.focus_until}")
+    _xb67 = _b67.by_side["A"][0]
+    _hp_before = _xb67.hp
+    _b67.round = 1
+    _b67._fire("after_damaged", _cl, {"attacker": _xb67, "kind": "normal", "hp_loss": 1})
+    check("模型6777: 克隆体[造物之力]受击后对克隆对象造成50%双攻最大值毁灭伤害",
+          _xb67.hp < _hp_before, f"{_hp_before:.0f} -> {_xb67.hp:.0f}")
+
     print()
     return finish()
 
