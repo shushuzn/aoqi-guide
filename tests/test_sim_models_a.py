@@ -1726,6 +1726,17 @@ def main() -> int:
     ft5 = [v for k, v, u in hs.mods if k == "flat_taken" and v == 5000.0]
     check("希里欧斯: [固伤降低·5000] 触发3次上限", len(ft5) == 3, str(len(ft5)))
 
+    # 318910 超能：实战战报 106510/206510 为对同一目标连续3段伤害（hits=3 单目标）
+    b = Battle(rules, {}, [(0, "318910")], [(0, "319150"), (4, "319666")], max_rounds=1)
+    cn = [u for u in b.units if u.sid == "318910"][0]
+    check("超能: 普攻/超杀为单目标3段",
+          sp["318910"]["normal"].get("hits") == 3
+          and sp["318910"]["super"].get("hits") == 3
+          and int(sp["318910"]["normal"].get("targets", 1)) == 1
+          and int(sp["318910"]["super"].get("targets", 1)) == 1
+          and len(b._pick_targets(cn, sp["318910"]["super"])) == 1,
+          str({k: (sp["318910"][k].get("targets"), sp["318910"][k].get("hits")) for k in ("normal", "super")}))
+
     print()
     return finish()
 
