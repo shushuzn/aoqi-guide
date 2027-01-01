@@ -2858,8 +2858,8 @@ class Battle:
                     u.flags["轮回当前"] = 0
             cand = [u for u in self.by_side["A"]
                     if u.alive and not u.soul_master and not u.flags.get("轮回历史", 0)]
-            # 己阵 A 前排为每行最右格，站位最靠后按 cell 升序取前 N 只
-            cand.sort(key=lambda x: x.cell)
+            # 己阵 A 站位靠后对应高 cell（cell0/1 为前排先手）；从后往前取未轮回的 N 只
+            cand.sort(key=lambda x: x.cell, reverse=True)
             for u in cand[:int(cfg.get("own_mark_count", 3) or 3)]:
                 u.flags["轮回当前"] = 1
                 u.flags["轮回历史"] = 1
