@@ -267,10 +267,70 @@ def evaluate_outcome(op: str, stage: int, before: dict[str, Any], after: dict[st
     return out
 
 
+
+def expected_stage_id(stage: int) -> str:
+    return f"lingchuzhengli-{int(stage)}"
+
+
+def validate_local_confirm(path: str, stage: int) -> tuple[bool, list[str], dict[str, Any]]:
+    """挑战写前硬门禁：必须提供 sim/confirm.py 的 confirmed 结果且关卡 ID 匹配。"""
+    issues: list[str] = []
+    if not str(path or "").strip():
+        return False, ["缺少本地确认结果 --confirm-file（必须先跑 sim/confirm.py 且 verdict=confirmed）"], {}
+    try:
+        doc = load_write_utils().load_json_file(path, label="本地确认结果")
+    except Exception as exc:
+        return False, [f"本地确认结果读取失败：{exc}"], {}
+    if not isinstance(doc, dict):
+        return False, ["本地确认结果不是 JSON 对象"], {}
+    if doc.get("confirmed") is not True:
+        issues.append("本地确认结果 confirmed 不是 true")
+    if doc.get("verdict") != "confirmed":
+        issues.append(f"本地确认 verdict={doc.get('verdict')!r}，必须为 'confirmed'")
+    if doc.get("policy") != "column":
+        issues.append(f"本地确认 policy={doc.get('policy')!r}，必须为 'column'")
+    for key in ("panels_complete", "models_complete"):
+        if doc.get(key) is not True:
+            issues.append(f"本地确认 {key} 不是 true")
+    if doc.get("rule_gaps"):
+        issues.append("本地确认仍有规则缺口 rule_gaps")
+    if doc.get("model_gaps"):
+        issues.append("本地确认仍有模型缺口 model_gaps")
+    seed_sweep = doc.get("seed_sweep")
+    if not isinstance(seed_sweep, dict) or seed_sweep.get("incomplete") is not False:
+        issues.append("本地确认 seed_sweep 缺失或 incomplete 不是 false")
+    if doc.get("sensitivity_safe") is not True:
+        issues.append("本地确认 sensitivity_safe 不是 true")
+    want = expected_stage_id(stage)
+    rows = doc.get("stages")
+    matched = None
+    if isinstance(rows, list):
+        for row in rows:
+            if isinstance(row, dict) and str(row.get("stage") or "") == want:
+                matched = row
+                break
+    if matched is None:
+        issues.append(f"本地确认结果中没有关卡 {want}（stage IDs 必须为 lingchuzhengli-<阵位>）")
+    elif matched.get("cleared") is not True:
+        issues.append(f"本地确认关卡 {want} cleared 不是 true")
+    elif not isinstance(matched.get("lineup"), list) or not matched.get("lineup"):
+        issues.append(f"本地确认关卡 {want} 缺少 lineup")
+    summary = {
+        "path": os.path.abspath(path),
+        "stage": stage,
+        "expectedStageId": want,
+        "verdict": doc.get("verdict"),
+        "confirmed": doc.get("confirmed"),
+        "policy": doc.get("policy"),
+        "lineup": (matched or {}).get("lineup"),
+    }
+    return not issues, issues, summary
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="灵初正理挑战（活动 5209）标准包装")
     ap.add_argument("--op", choices=["info", "fight", "restart"], default="info")
     ap.add_argument("--stage", type=int, default=None, help="第 1..6 阵（fight/restart 必填）")
+    ap.add_argument("--confirm-file", default="", help="fight --apply 必填：sim/confirm.py 输出 JSON（verdict=confirmed 且含 lingchuzhengli-<阵位>）")
     ap.add_argument("--apply", action="store_true", help="真正发送写请求（需同时 --user-said）")
     ap.add_argument("--user-said", default="", help="用户明确指令原话（写操作必填）")
     ap.add_argument("--offline", action="store_true", help="离线模式：仅加载状态文件，不连接游戏")
@@ -301,6 +361,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.op in ("fight", "restart") and normalize_stage(args.stage) is None:
         print("错误：--op fight/restart 必须提供有效的 --stage 1..6", file=sys.stderr)
         return 2
+    local_confirm_summary: dict[str, Any] = {}
+    if args.op == "fight" and args.apply:
+        ok_confirm, confirm_issues, local_confirm_summary = validate_local_confirm(args.confirm_file, normalize_stage(args.stage))
+        if not ok_confirm:
+            print("错误：本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：", file=sys.stderr)
+            for issue in confirm_issues:
+                print(" - " + issue, file=sys.stderr)
+            return 2
     try:
         wu.assert_outside_repo(args.out, label="结果 JSON", repo_root=REPO)
     except ValueError as exc:
@@ -320,6 +388,7 @@ def main(argv: list[str] | None = None) -> int:
         "applied": False,
         "payload": None,
         "plan": None,
+        "localConfirm": local_confirm_summary,
         "stateBefore": None,
         "writeResponse": None,
         "stateAfter": None,

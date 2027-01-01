@@ -93,3 +93,40 @@ def test_offline_cli_requires_outside_repo_and_writes(tmp_path):
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["ok"] is True and data["readOnly"] is True
     assert data["summary"]["nextStage"] == 1
+
+
+def test_local_confirm_gate_requires_confirmed_and_matching_stage(tmp_path):
+    mod = load_mod()
+    good = {
+        "verdict": "confirmed", "confirmed": True, "policy": "column",
+        "panels_complete": True, "models_complete": True,
+        "rule_gaps": [], "model_gaps": [],
+        "seed_sweep": {"incomplete": False}, "sensitivity_safe": True,
+        "stages": [{"stage": "lingchuzhengli-1", "cleared": True, "lineup": [[0, "319314"]]}],
+    }
+    p = tmp_path / "confirm.json"
+    p.write_text(json.dumps(good), encoding="utf-8")
+    ok, issues, summary = mod.validate_local_confirm(str(p), 1)
+    assert ok is True and issues == [] and summary["expectedStageId"] == "lingchuzhengli-1"
+    # 阵位不匹配
+    ok2, issues2, _ = mod.validate_local_confirm(str(p), 2)
+    assert ok2 is False and any("lingchuzhengli-2" in x for x in issues2)
+    # 未 confirmed / 规则缺口 / 模型缺口均拒绝
+    for patch in ({"confirmed": False}, {"verdict": "failed"},
+                  {"rule_gaps": ["x"]}, {"model_gaps": ["x"]},
+                  {"panels_complete": False}, {"sensitivity_safe": False},
+                  {"seed_sweep": {"incomplete": True}}):
+        bad = dict(good); bad.update(patch)
+        q = tmp_path / "bad.json"; q.write_text(json.dumps(bad), encoding="utf-8")
+        ok3, _, _ = mod.validate_local_confirm(str(q), 1)
+        assert ok3 is False, patch
+
+
+def test_fight_apply_without_confirm_file_blocks_before_network(tmp_path):
+    out = tmp_path / "out.json"
+    r = subprocess.run([sys.executable, SCRIPT, "--op", "fight", "--stage", "1",
+                        "--apply", "--user-said", "挑战灵初正理", "--out", str(out)],
+                       capture_output=True, text=True)
+    assert r.returncode == 2
+    assert "本地模拟确认门禁未通过" in r.stderr
+    assert not out.exists()

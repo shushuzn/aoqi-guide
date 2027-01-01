@@ -24,6 +24,10 @@
 - 每次真正的关键节点（资源/进度实质变化、写操作成功或失败、阶段完成、确认方案、明确阻塞/待定）必须立即向用户输出一条 `关键进展：<结果/关键数值变化>（耗时 X.XXs）`，并运行 `python3 scripts/aoqi-compliance-guard.py progress --receipt <仓库外回合回执> --message '<同一句>'` 落账。
 - `stop-check` 必须带 `--receipt <回合回执>`；回执缺关键进展记录、格式不含 `关键进展：` 与 `（耗时 X.XXs）`、或规则文件在 begin 后变更，均直接判违规并强制继续。禁止连续调用多条工具而全程不向用户输出进展。
 
+## 活动挑战写前强制确认（灵初正理）
+
+- `scripts/aoqi-lingchuzhengli.py --op fight --apply` 必须同时提供 `--confirm-file <sim/confirm.py 输出 JSON>`；包装在连接游戏前校验 `confirmed=true`、`verdict=confirmed`、`policy=column`、`panels_complete/models_complete=true`、`rule_gaps/model_gaps=[]`、`seed_sweep.incomplete=false`、`sensitivity_safe=true`，且 `stages` 中存在 `stage=lingchuzhengli-<阵位>`、`cleared=true` 且 `lineup` 非空。任一项不满足直接 exit 2、零写请求。禁止以“活动 localStage=false/没有现成关卡”为理由直接实战试探；先建本地关卡、规则和缺失模型，再 solve/confirm。
+
 ## 本地确认门禁（点击挑战前必做）
 
 按以下顺序执行，任何一步失败都不得点击挑战：
