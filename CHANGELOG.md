@@ -4,7 +4,7 @@
 
 ## [Unreleased]
 
-- 未包装内容统一接入：新增 `scripts/aoqi-activity-extended.py` 与 `scripts/data/activity-extended.json`（31 个活动入口，9 个免费/只读入口按官方 XT 协议读取与固定档位领取，22 个年费/付费/商城/展示入口仅登记元数据并阻断自动读写）；新增 `scripts/aoqi-service-content.py`（按接口目录列出/描述/调用全部 AQLib 服务，写方法须 `--apply --user-said --task --verify-method` 并写前后回读，年费/充值/商城/改名等高风险写阻断）；同步 `docs/data/aqlib-api.json` 至 99 服务/1909 方法，补测试、索引与 Makefile。
+- 未包装内容统一接入：新增 `scripts/aoqi-activity-extended.py` 与 `scripts/data/activity-extended.json`（32 个入口，含 allscene 1 月通行证 `novemberpass`；10 个免费/只读入口 XT 读取与固定档位领取，22 个年费/付费/商城/展示入口登记并阻断）；新增 `scripts/aoqi-service-content.py`（服务目录列出/描述/调用，写方法须 `--apply --user-said --task --verify-method` 并前后回读，高风险写阻断）；同步 `docs/data/aqlib-api.json` 至 99 服务/1909 方法，补测试、索引与 Makefile。
 - 关键节点输出进展：资源/进度变化、写成功失败、阶段完成、阻塞；常规步骤合并到下一关键点；进展不是结论，输出后继续，完成或受阻结束。
 - 阵型写前硬校验：百变阵 9 槽最多 7 个有效位（服务端只收 7 只），8/9 人阵直接报错且不发写请求。
 - 已验证不可行阵容台账：神裁探秘刷满仍败阵容写仓库外台账（--attempt-ledger），后续同关同阵容写前阻断，禁止重复验证。

@@ -24,8 +24,15 @@ def test_manifest_coverage_and_protocols():
     mod = load_mod()
     manifest = mod.load_manifest()
     keys = {x["key"] for x in manifest["activities"]}
-    assert len(keys) == 31
+    assert len(keys) == 32
     assert manifest["byKey"]["seasonpass"]["actId"] == 5846
+    np = manifest["byKey"]["novemberpass"]
+    assert np["bucket"] == "allscene" and np["title"] == "1月通行证"
+    assert np["readCmd"] == "1008_20230928_txz_1" and np["readPayload"] == {}
+    assert np["operations"][0]["cmd"] == "1019_4" and np["operations"][0]["ci"] is True
+    assert np["operations"][0]["base"] == {"ai": 5983, "name": "oneKeyGet"}
+    assert np["operations"][1]["cmd"] == "1019_1"
+    assert np["operations"][1]["params"][0] == {"name": "bi", "type": "int", "min": 0, "max": 49}
     sp = manifest["byKey"]["seasonpass"]
     assert sp["readCmd"] == "1019_0" and sp["readPayload"] == {"ai": 5846}
     assert sp["operations"][0]["cmd"] == "1019_4" and sp["operations"][0]["ci"] is True
@@ -46,8 +53,8 @@ def test_manifest_coverage_and_protocols():
         assert entry["protocol"] == "metadata" and entry["policy"] in ("blocked", "metadata")
         assert entry["operations"] == [] and entry["blockedReason"]
     counts = {p: sum(1 for x in manifest["activities"] if x["policy"] == p) for p in ("allowed", "metadata", "blocked")}
-    assert counts == {"allowed": 9, "metadata": 1, "blocked": 21}, counts
-    print("  ok  31 个活动清单、协议命令与策略分类")
+    assert counts == {"allowed": 10, "metadata": 1, "blocked": 21}, counts
+    print("  ok  32 个活动清单、协议命令与策略分类")
 
 
 def test_params_and_payload():
@@ -66,6 +73,15 @@ def test_params_and_payload():
     op = manifest["byKey"]["perfecttulusigainfree"]["operations"][0]
     vals = mod.parse_params(op, ["bi=2"])
     assert mod.build_payload(op, vals) == {"ai": 5965, "bi": 2}
+    np_free = manifest["byKey"]["novemberpass"]["operations"][1]
+    vals = mod.parse_params(np_free, ["bi=12"])
+    assert mod.build_payload(np_free, vals) == {"ai": 5983, "bi": 12}
+    for bad in (["bi=-1"], ["bi=50"], []):
+        try:
+            mod.parse_params(np_free, bad)
+            raise AssertionError(f"1月通行证免费档非法参数应拒绝：{bad}")
+        except ValueError:
+            pass
     print("  ok  固定档位参数校验与官方负载映射")
 
 
@@ -108,7 +124,7 @@ def test_cli_preview_and_policy_block():
         out = os.path.join(td, "list.json")
         assert mod.main(["--op", "list", "--out", out]) == 0
         data = json.load(open(out, encoding="utf-8"))
-        assert data["count"] == 31 and data["policyCounts"] == {"allowed": 9, "metadata": 1, "blocked": 21}
+        assert data["count"] == 32 and data["policyCounts"] == {"allowed": 10, "metadata": 1, "blocked": 21}
         preview_out = os.path.join(td, "preview.json")
         assert mod.main(["--op", "apply", "--activity", "seasonpass", "--action", "one_key",
                          "--out", preview_out]) == 0

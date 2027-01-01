@@ -2,8 +2,49 @@
   "schema": "aoqi-activity-extended/1",
   "generatedAt": "2027-01-01T10:00:00Z",
   "source": "官方 https://aoqi.100bt.com/h5/config/activity/activityconfig.json 与对应活动 JS（2027-01-01 快照）",
-  "scope": "20261231/20261225 两批最近上线且当前未包装的 31 个活动入口；年费/付费/商城/展示入口只登记元数据并阻断自动读取与写操作",
+  "scope": "20261231/20261225 两批最近上线及 allscene 全场景活动（共 32 个入口，含 1 月通行证 novemberpass）；年费/付费/商城/展示入口只登记元数据并阻断自动读取与写操作",
   "activities": [
+    {
+      "key": "novemberpass",
+      "title": "1月通行证",
+      "bucket": "allscene",
+      "entryFile": "activityext/20211029/novemberpass/NovemberPass.ts",
+      "protocol": "xt",
+      "policy": "allowed",
+      "category": "free_reward",
+      "readCmd": "1008_20230928_txz_1",
+      "readPayload": {},
+      "operations": [
+        {
+          "id": "one_key",
+          "label": "一键领取通行证固定奖励",
+          "cmd": "1019_4",
+          "base": {
+            "ai": 5983,
+            "name": "oneKeyGet"
+          },
+          "params": [],
+          "ci": true
+        },
+        {
+          "id": "gain_free",
+          "label": "领取指定档位免费奖励（bi=档位-1，0..49）",
+          "cmd": "1019_1",
+          "base": {
+            "ai": 5983
+          },
+          "params": [
+            {
+              "name": "bi",
+              "type": "int",
+              "min": 0,
+              "max": 49
+            }
+          ],
+          "ci": true
+        }
+      ]
+    },
     {
       "key": "yunshenathleticbenefits",
       "title": "TAB9：助力禁忌之神竞技，所向披靡",
