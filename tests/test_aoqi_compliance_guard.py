@@ -74,6 +74,59 @@ def test_stop_classification_forces_continuation():
     print("  ok  内部状态/测试通过/提交均非终点；缺 next_action 或未知原因直接判违规")
 
 
+def valid_no_solution_proof():
+    return {
+        "stage": "seasonpve_tower0_floor40",
+        "solution_found": False,
+        "verdict": "no_solution_found",
+        "candidateStats": {
+            "candidateConfigs": 18,
+            "simulationCalls": 360,
+        },
+        "evalGuard": {
+            "exhausted": False,
+            "budgetExhausted": False,
+            "timedOut": False,
+        },
+        "blockReasons": [{"code": "no_qualifying_lineup", "message": "未找到满足胜利条件的布阵"}],
+    }
+
+
+def test_local_no_solution_requires_valid_solve_proof():
+    mod = load_guard()
+    with tempfile.TemporaryDirectory() as td:
+        proof_path = os.path.join(td, "solve.json")
+        with open(proof_path, "w", encoding="utf-8") as fh:
+            json.dump(valid_no_solution_proof(), fh)
+        assert mod.audit_no_solution_proof(proof_path)["ok"] is True
+        ok = mod.classify_stop("local-proven-no-solution", no_solution_proof=proof_path)
+        assert ok["terminal"] is True and ok["allowed"] is True, ok
+        missing = mod.classify_stop("local-proven-no-solution")
+        assert missing["allowed"] is False and missing["terminal"] is False and missing["mustContinue"] is True
+        assert any("本地模拟无解证明" in x for x in missing["issues"]), missing
+        blocker_missing = mod.classify_stop("progress", external_blocker="local-proven-no-solution")
+        assert blocker_missing["allowed"] is False and blocker_missing["terminal"] is False
+        for mutate, hint in (
+            (lambda d: d.__setitem__("solution_found", True), "solution_found"),
+            (lambda d: d.__setitem__("verdict", "incomplete_model"), "verdict"),
+            (lambda d: d.pop("stage"), "stage"),
+            (lambda d: d["candidateStats"].__setitem__("simulationCalls", 0), "simulationCalls"),
+            (lambda d: d["candidateStats"].__setitem__("candidateConfigs", 0), "candidateConfigs"),
+            (lambda d: d["evalGuard"].__setitem__("budgetExhausted", True), "预算"),
+            (lambda d: d["evalGuard"].__setitem__("timedOut", True), "时限"),
+            (lambda d: d.__setitem__("blockReasons", [{"code": "threshold_not_met"}]), "no_qualifying_lineup"),
+        ):
+            bad = valid_no_solution_proof()
+            mutate(bad)
+            with open(proof_path, "w", encoding="utf-8") as fh:
+                json.dump(bad, fh)
+            res = mod.audit_no_solution_proof(proof_path)
+            assert res["ok"] is False, (hint, res)
+            bad_stop = mod.classify_stop("local-proven-no-solution", no_solution_proof=proof_path)
+            assert bad_stop["allowed"] is False and bad_stop["terminal"] is False, bad_stop
+    print("  ok  本地模拟无解退出必须有真实 solve 无解证明；缺证明/未模拟/预算超时/门槛不足全部拦截")
+
+
 def test_stage_calibration_blocks_single_sample_and_unsourced_stats():
     mod = load_guard()
     assert mod.audit_stage_calibration(valid_stage())["ok"] is True
@@ -136,12 +189,19 @@ def test_cli_exit_codes():
         assert mod.main(["stop-check", "--reason", "progress", "--next-action", "继续",
                          "--evidence", "ok"]) == 3
         assert mod.main(["stop-check", "--reason", "complete", "--goal-complete"]) == 0
+        assert mod.main(["stop-check", "--reason", "local-proven-no-solution"]) == 2
+        proof_path = os.path.join(td, "no-solution.json")
+        with open(proof_path, "w", encoding="utf-8") as fh:
+            json.dump(valid_no_solution_proof(), fh)
+        assert mod.main(["stop-check", "--reason", "local-proven-no-solution",
+                         "--no-solution-proof", proof_path]) == 0
     print("  ok  CLI 退出码：终止 0、带下一步的进展 3、违规 2")
 
 
 def main() -> int:
     test_rule_read_receipt_freshness()
     test_stop_classification_forces_continuation()
+    test_local_no_solution_requires_valid_solve_proof()
     test_stage_calibration_blocks_single_sample_and_unsourced_stats()
     test_gate_rejects_random_policy_and_missing_calibration()
     test_cli_exit_codes()

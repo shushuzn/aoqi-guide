@@ -19,7 +19,7 @@
     回退只读本地数据，本身不发送新的挑战请求；但回退完成不是流程终点：按主 SKILL「挑战失败不得停止」，必须立即用背包内可上阵候选池（`bag=pack`，禁止直接用含仓库/租赁精灵的全量池；
   普通池排除 `summonerId>0` 契约兽，但背包存在合法契约配对时必须用 `--summon-pair 召唤师sid:契约兽sid` 把契约兽补入并求 7 位阵，禁止只出 6 人阵）在仓库外求解、运行多 seed `sim/confirm.py` 确认、把 sid 映射为背包实例 id 并 `set-formation`
     回读校验后再次发起挑战；再次失败继续同一流程，直到通关；缺模型时必须按官方技能原文逐只整段补充建模、补测试并导出 `modeled-sids.json` 后重新求解，缺面板时补齐/刷新面板，均不得作为停止理由；
-  只有本地无解、掉线、停服、凭据失效或用户明确打断等硬阻塞才停止。不得停在“已进入本地模拟”，不得等待用户再次下达“继续挑战”。
+  只有本地无解、掉线、停服、凭据失效或用户明确打断等硬阻塞才停止；本地无解必须由 `sim/solve.py` 输出 `verdict=no_solution_found` 的完整模拟证明并通过 `stop-check --no-solution-proof` 校验，单纯换阵全败或官方无攻略不算。不得停在“已进入本地模拟”，不得等待用户再次下达“继续挑战”。
 - `scripts/aoqi-newbietraining.py auto-challenge --battle-log-dir <仓库外目录>` 会把每场实战回包中的服务端 `br` 落盘为逐回合日志（`battle-<seq>-<bi>.json`，保留 `raw`
   与回合摘要；活动 `br.fr` 为分段列表时合并各段 `rl` 计算回合）。战斗失败步骤在结果中记录 `battleLogPath` / `battleLogSummary`，停止时在 `stopContext` 记录
   `mapId/nodeId/nodeName/levelIndex/levelType/typeParams/enemyTeamId/stageId`。

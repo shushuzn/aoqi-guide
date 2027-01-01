@@ -11,6 +11,9 @@
    有 enemy_inference 采用记录且 samples>=2；replay gate 必须 policy=column
    且带校准审计；own_team_stats_add 必须带来源。
 5. 以上规则由本脚本与 replay_gate/测试强制执行，不依赖口头约定。
+6. 本地模拟无解（local-proven-no-solution）必须提供真实的 sim/solve.py 无解输出，
+   verdict=no_solution_found、blockReasons 含 no_qualifying_lineup、实际模拟场次>0
+   且预算/时限未耗尽；缺证明或未跑完一律不得以无解退出。
 """
 from __future__ import annotations
 
@@ -225,12 +228,14 @@ def classify_stop(
     external_blocker: str | None = None,
     next_action: str | None = None,
     evidence: str | None = None,
+    no_solution_proof: str | None = None,
 ) -> dict[str, Any]:
     """判断当前回复能否结束；返回 allowed(可发送)、terminal(真结束)与必须继续标记。"""
     reason = str(reason or "").strip()
     blocker = str(external_blocker or "").strip()
     next_action = str(next_action or "").strip()
     evidence = str(evidence or "").strip()
+    wants_local_no_solution = reason == "local-proven-no-solution" or blocker == "local-proven-no-solution"
     terminal = False
     if goal_complete and reason in {"complete", "goal-complete", "win"}:
         terminal = True
@@ -239,6 +244,18 @@ def classify_stop(
         reason = blocker
     elif reason in TERMINAL_REASONS:
         terminal = True
+    if terminal and wants_local_no_solution:
+        proof = audit_no_solution_proof(no_solution_proof)
+        if not proof.get("ok"):
+            return {
+                "ok": False,
+                "allowed": False,
+                "terminal": False,
+                "mustContinue": True,
+                "reason": "local-proven-no-solution",
+                "nextAction": "补齐真实关卡模型并运行本地 sim/solve.py；仅当输出可校验的无解证明时才能退出",
+                "issues": proof.get("issues") or ["本地模拟无解证明未通过校验"],
+            }
     if terminal:
         return {
             "ok": True, "allowed": True, "terminal": True,
@@ -263,6 +280,65 @@ def classify_stop(
     }
 
 
+def audit_no_solution_proof(proof_path: str | None) -> dict[str, Any]:
+    """校验本地模拟无解证明（sim/solve.py 输出 JSON）。"""
+    issues: list[str] = []
+    if not proof_path:
+        return {
+            "ok": False,
+            "issues": ["缺少本地模拟无解证明：必须提供 --no-solution-proof <solve.py 输出 JSON>"],
+        }
+    if not os.path.isfile(proof_path):
+        return {"ok": False, "issues": [f"本地模拟无解证明文件不存在：{proof_path}"]}
+    try:
+        with open(proof_path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except Exception as exc:
+        return {"ok": False, "issues": [f"本地模拟无解证明无法读取：{proof_path}: {exc}"]}
+    if not isinstance(doc, dict):
+        return {"ok": False, "issues": ["本地模拟无解证明必须是 JSON 对象"]}
+    if doc.get("solution_found") is not False:
+        issues.append("本地模拟无解证明 solution_found 必须为 false")
+    if doc.get("verdict") != "no_solution_found":
+        issues.append(f"本地模拟无解证明 verdict 必须为 no_solution_found，实际为 {doc.get('verdict')!r}")
+    stage = doc.get("stage")
+    if not isinstance(stage, str) or not stage.strip():
+        issues.append("本地模拟无解证明缺少非空 stage")
+    stats = doc.get("candidateStats")
+    if not isinstance(stats, dict):
+        issues.append("本地模拟无解证明缺少 candidateStats")
+    else:
+        calls = stats.get("simulationCalls")
+        if isinstance(calls, bool) or not isinstance(calls, int) or calls <= 0:
+            issues.append("本地模拟无解证明缺少有效模拟场次 candidateStats.simulationCalls>0")
+        configs = stats.get("candidateConfigs")
+        if isinstance(configs, bool) or not isinstance(configs, int) or configs <= 0:
+            issues.append("本地模拟无解证明缺少有效候选配置数 candidateStats.candidateConfigs>0")
+    guard = doc.get("evalGuard")
+    if not isinstance(guard, dict):
+        issues.append("本地模拟无解证明缺少 evalGuard 预算/时限记录")
+    else:
+        if guard.get("budgetExhausted") is True:
+            issues.append("本地模拟因 eval 预算耗尽中止，不能算本地无解证明")
+        if guard.get("timedOut") is True:
+            issues.append("本地模拟因墙钟时限超时中止，不能算本地无解证明")
+        if guard.get("exhausted") is True:
+            issues.append("本地模拟仍处于 exhausted 状态，不能算本地无解证明")
+    reasons = doc.get("blockReasons")
+    codes = [str(x.get("code")) for x in reasons if isinstance(x, dict)] if isinstance(reasons, list) else []
+    if "no_qualifying_lineup" not in codes:
+        issues.append("本地模拟无解证明 blockReasons 必须包含 no_qualifying_lineup")
+    if any(c in {"threshold_not_met", "seed_partial"} for c in codes):
+        issues.append("本地模拟结论属于存活门槛不足/多 seed 未复现，不是本轮无解证明，必须继续求解或确认")
+    return {
+        "ok": not issues,
+        "issues": issues,
+        "stage": stage if isinstance(stage, str) else None,
+        "verdict": doc.get("verdict"),
+        "simulationCalls": ((stats or {}).get("simulationCalls") if isinstance(stats, dict) else None),
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="项目硬约束代码门禁")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -283,6 +359,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--external-blocker")
     p.add_argument("--next-action")
     p.add_argument("--evidence")
+    p.add_argument("--no-solution-proof", help="本地 sim/solve.py 输出的无解证明 JSON（local-proven-no-solution 必填）")
     return ap
 
 
@@ -308,6 +385,7 @@ def main(argv: list[str] | None = None) -> int:
             args.reason, goal_complete=args.goal_complete,
             external_blocker=args.external_blocker,
             next_action=args.next_action, evidence=args.evidence,
+            no_solution_proof=args.no_solution_proof,
         )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if args.cmd == "stop-check":

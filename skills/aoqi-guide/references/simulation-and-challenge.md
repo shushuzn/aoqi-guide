@@ -73,6 +73,11 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 - 退出码 `3` = 暂定未确认：模拟过关但仍有面板缺口、规则缺口（`incomplete_rule_model`）、开场模型缺口（`incomplete_model`）、回放未通过（`incomplete_replay`）或攻击敏感性风险（`sensitivity_risk`），不算严格确认；需补齐后重跑。
 - 退出码 `2` = `failed`：未通关或未达门槛；退出码 `1` = 输入/校验错误。都不要开战。
 - `solve.py` 输出 `solution_found` / `verdict`（`solved` 或 `no_solution_found`）/ `verdict_note`：未找到可行布阵时如实汇报“未找到可行解”，可能对应当前模型/候选池/敌方日志推断口径下无解或搜索未覆盖，不能把启发式搜索说成证明无解，也不能据此发挑战。
+
+### 本地模拟无解退出证明（`local-proven-no-solution`）
+
+- 挑战失败后不得以“现有阵型全败/官方无攻略/缺关卡模型”直接以 `local-proven-no-solution` 退出；必须补齐真实关卡模型、候选池、面板与敌方数据，运行 `sim/solve.py --out <仓库外 proof.json>`。
+- `aoqi-compliance-guard.py stop-check --reason local-proven-no-solution`（或 `--external-blocker local-proven-no-solution`）必须同时传 `--no-solution-proof <proof.json>`；门禁校验：`solution_found=false`、`verdict=no_solution_found`、`stage` 非空、`candidateStats.simulationCalls>0`、`candidateStats.candidateConfigs>0`、`evalGuard.budgetExhausted/timedOut/exhausted` 均为 false、`blockReasons` 含 `no_qualifying_lineup` 且不含 `threshold_not_met`/`seed_partial`。缺证明、未实际模拟、预算/时限耗尽或仅门槛不足全部判违规并强制继续。
 - 汇报时明确给出 `verdict`、累计存活、门槛与面板缺口；不要把 `provisional` 说成确认通过。
 
 ## 自动挑战最小闭环
