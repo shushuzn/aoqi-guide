@@ -43,14 +43,11 @@ PAGE_CURRENCY = {7: (4, 1359, "源兽碎片"), 8: (4, 1389, "元魂觉醒碎片"
 PAGE_NAMES = {7: "源兽", 8: "元魂", 9: "精华"}
 
 
-def _load_write_utils():
-    if REPO not in sys.path:
-        sys.path.insert(0, REPO)
-    from aoqi import write_utils
-    return write_utils
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
-
-WRITE_UTILS = _load_write_utils()
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_module(name: str, filename: str):
@@ -152,8 +149,6 @@ def item_state(snapshot: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]
         "targetStock": int(inventory.get(f"{item_reward(item)[0]}:{rid}") or 0),
         "rewardQtyEach": rqty,
     }
-
-
 
 
 def page_overview(snapshot: dict[str, Any], catalog: dict[str, Any], page: int | None = None,

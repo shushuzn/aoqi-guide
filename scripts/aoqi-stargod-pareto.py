@@ -30,15 +30,6 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def _load_write_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import write_utils
-    return write_utils
-
-
 def _load_policy():
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     import sys
@@ -48,7 +39,12 @@ def _load_policy():
     return cultivation_policy
 
 
-WRITE_UTILS = _load_write_utils()
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+
 POLICY = _load_policy()
 REPO = os.path.dirname(HERE)
 DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-stargod-state.json")

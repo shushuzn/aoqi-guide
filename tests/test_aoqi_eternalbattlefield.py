@@ -227,7 +227,7 @@ def test_cli_readonly_and_gates():
 
 def test_fight_attempt_ledger_blocks_automatic_retry():
     mod = load_mod()
-    wu = mod.load_write_utils()
+    wu = mod.WRITE_UTILS
     with tempfile.TemporaryDirectory() as td:
         ledger = os.path.join(td, "attempts.json")
         before = mod.parse_info_response(make_raw())

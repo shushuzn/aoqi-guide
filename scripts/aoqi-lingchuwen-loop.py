@@ -35,15 +35,13 @@ DEFAULT_OWNED_FILE = os.path.join(DATA_DIR, "aoqi-owned.json")
 DEFAULT_SIM_PROFILE = os.path.join(DATA_DIR, "aoqi-sim-profile")
 
 
-def load_write_utils():
-    path = os.path.join(HERE, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_write_utils_lcw_loop", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
-WRITE_UTILS = load_write_utils()
+WRITE_UTILS = WRITE_UTILS
 
 
 def assert_outside_repo(path: str, label: str) -> str:

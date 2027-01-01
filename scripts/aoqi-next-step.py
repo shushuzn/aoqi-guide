@@ -35,7 +35,7 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 from aoqi import exchange_policy as _EXCHANGE_POLICY_PKG  # noqa: E402
-from aoqi import write_utils as _WRITE_UTILS_PKG  # noqa: E402
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-next-step.json")
 DEFAULT_ATTEMPT_LEDGER = os.path.join(os.path.dirname(REPO), ".aoqi-ebf-attempts.json")
@@ -72,16 +72,12 @@ class SourceFormatError(ValueError):
     """来源快照内层结构不符合预期。"""
 
 
-def load_write_utils():
-    return _WRITE_UTILS_PKG
-
-
 def load_exchange_policy():
     return _EXCHANGE_POLICY_PKG
 
 
 def parse_time(value: Any) -> dt.datetime | None:
-    return load_write_utils().parse_utc_timestamp(value)
+    return WRITE_UTILS.parse_utc_timestamp(value)
 
 
 def _doc_timestamp(doc: dict[str, Any]) -> Any:
@@ -184,7 +180,7 @@ def _names_preview(values: Any, limit: int = 3) -> list[str]:
 
 def check_freshness(kind: str, doc: dict[str, Any], now: dt.datetime,
                     max_age_minutes: float) -> dict[str, Any]:
-    load_write_utils().validate_age_limit(
+    WRITE_UTILS.validate_age_limit(
         max_age_minutes, allow_none=False, allow_zero=False, label="max_age_minutes")
     if now.tzinfo is None:
         now = now.replace(tzinfo=dt.timezone.utc)
@@ -796,7 +792,7 @@ def _ledger_problem(ledger: Any) -> str | None:
 
 def build_report(docs: dict[str, dict[str, Any] | None], ledger: dict[str, Any],
                  now: dt.datetime, max_age_minutes: float) -> dict[str, Any]:
-    load_write_utils().validate_age_limit(
+    WRITE_UTILS.validate_age_limit(
         max_age_minutes, allow_none=False, allow_zero=False, label="max_age_minutes")
     if now.tzinfo is None:
         now = now.replace(tzinfo=dt.timezone.utc)
@@ -924,7 +920,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     try:
         out_path = wu.assert_outside_repo(args.out, label="结果 JSON", repo_root=REPO)
     except ValueError as exc:

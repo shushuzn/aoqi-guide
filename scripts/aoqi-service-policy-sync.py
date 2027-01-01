@@ -22,6 +22,11 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+
 DEFAULT_CATALOG = os.path.join(REPO, "docs", "data", "aqlib-api.json")
 DEFAULT_POLICY = os.path.join(HERE, "data", "aqlib-service-policies.json")
 DEFAULT_REVIEW = os.path.join(HERE, "data", "aqlib-service-policy-review.json")
@@ -44,7 +49,6 @@ def _load_content():
 
 
 SC = _load_content()
-WRITE_UTILS = SC.WRITE_UTILS
 
 
 class SyncError(ValueError):

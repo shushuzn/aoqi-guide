@@ -28,15 +28,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "scripts")
 
 
-def _load_write_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import write_utils
-    return write_utils
-
-
 def _load_candidates_module():
     path = os.path.join(SCRIPTS, "aoqi-challenge-candidates.py")
     spec = importlib.util.spec_from_file_location("aoqi_candidates_for_export_challenge_pool", path)
@@ -45,7 +36,12 @@ def _load_candidates_module():
     return mod
 
 
-WRITE_UTILS = _load_write_utils()
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+
 CANDIDATES = _load_candidates_module()
 SPIRITS_DIR = os.path.join(ROOT, "docs", "data", "spirits")
 STAGES_DIR = os.path.join(ROOT, "sim", "stages")

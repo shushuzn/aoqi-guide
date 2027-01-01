@@ -64,16 +64,12 @@ LOGIN_CALLBACK_RETRY_DELAY = 0.5
 LOGIN_CALLBACK_RETRYABLE_HTTP = frozenset({429, 500, 502, 503, 504})
 
 
-def _load_write_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import write_utils
-    return write_utils
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
-WRITE_UTILS = _load_write_utils()
 
 def _load_spirits_index():
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -85,7 +81,6 @@ def _load_spirits_index():
 
 
 SPIRITS_INDEX = _load_spirits_index()
-
 
 
 def _load_api_module():

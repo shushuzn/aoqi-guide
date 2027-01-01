@@ -103,12 +103,11 @@ SCORE_REWARDS: list[dict[str, Any]] = [
 ]
 
 
-def load_write_utils():
-    path = os.path.join(HERE, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_write_utils_ltxl", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_api_module():
@@ -136,7 +135,7 @@ def _as_bool_list(value: Any) -> list[bool]:
 
 def parse_info_response(resp: Any) -> dict[str, Any]:
     """把 `1008_20261231_ltxl_0_0` 回包（或状态包装）解析为结构化状态（纯函数）。"""
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     if not isinstance(resp, dict):
         raise RuntimeError("读取龙庭巡礼状态失败：回包不是对象")
     wrap: dict[str, Any] = resp
@@ -822,7 +821,7 @@ def build_assist_js(count: int = 1, use: bool = True, wait_ms: int = 30000) -> s
 
 
 def _classify_action(action_resp: Any) -> dict[str, Any]:
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     if not isinstance(action_resp, dict):
         return {"ok": False, "error": "写响应不是对象", "ambiguous": False}
     multi = action_resp.get("multi")
@@ -1223,7 +1222,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.wait_ms < 1:
         print("错误：--wait-ms 必须为正整数", file=sys.stderr)
         return 2
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     if args.apply and args.op == "info":
         print("提示：--op info 是只读查询，--apply 已忽略。", file=sys.stderr)
         args.apply = False

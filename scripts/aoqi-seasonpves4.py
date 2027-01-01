@@ -110,12 +110,11 @@ ERROR_MESSAGES: dict[int, str] = {
 }
 
 
-def load_write_utils():
-    path = os.path.join(HERE, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_write_utils_spves4", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_api_module():
@@ -232,7 +231,7 @@ def _strict_flag(value: Any, label: str) -> bool:
 
 def parse_info_response(resp: Any) -> dict[str, Any]:
     """把 `1008_20261231_sp0` 回包（或状态包装）解析为结构化状态（纯函数）。"""
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     if not isinstance(resp, dict):
         raise RuntimeError("读取神裁探秘状态失败：回包不是对象")
     wrap: dict[str, Any] = resp
@@ -851,7 +850,7 @@ def build_action_js(cmd: str, payload: dict[str, Any], wait_ms: int = 30000, *,
 
 
 def _classify_action(action_resp: Any) -> dict[str, Any]:
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     if not isinstance(action_resp, dict):
         return {
             "ok": False, "error": "写响应不是对象", "ambiguous": True,
@@ -1939,7 +1938,7 @@ def _fetch_paged(client: Any, state: dict[str, Any], op: str,
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     if args.repeat and args.op != "challenge":
         print("错误：--repeat 仅适用于 --op challenge", file=sys.stderr)
         return 2

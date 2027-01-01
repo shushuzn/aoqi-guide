@@ -99,12 +99,11 @@ CAMPAIGN_META: dict[int, dict[str, Any]] = {
 }
 
 
-def load_write_utils():
-    path = os.path.join(HERE, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_write_utils_eb", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_api_module():
@@ -142,7 +141,7 @@ def _as_int_list(value: Any) -> list[int]:
 
 def parse_info_response(resp: Any) -> dict[str, Any]:
     """把 `1008_20240705_ebf0` 回包解析为结构化状态（纯函数）。"""
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     status = wu.classify_write_resp(resp, require_r=False, allow_r_zero=False)
     if not status["ok"]:
         raise RuntimeError(f"读取永恒战场状态失败：{status['error']}")
@@ -446,7 +445,7 @@ def _week_after(state: dict[str, Any], campaign: int, week: int) -> dict[str, An
 def evaluate_outcome(op: str, plan: dict[str, Any], before: dict[str, Any], after: dict[str, Any],
                      action_resp: Any) -> dict[str, Any]:
     """根据写响应与回读状态判断结果和一致性（纯函数）。"""
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     status = wu.classify_write_resp(action_resp, require_r=False, allow_r_zero=False)
     out: dict[str, Any] = {
         "writeResponseOk": bool(status["ok"]),
@@ -567,7 +566,6 @@ def _print_info(state: dict[str, Any]) -> None:
                   f"伤害 {wk.get('damage')}")
 
 
-
 def _attempt_key(campaign: int, big_level: int, sub_level: int) -> str:
     return f"{int(campaign)}:{int(big_level)}:{int(sub_level)}"
 
@@ -661,7 +659,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.wait_ms < 1:
         print("错误：--wait-ms 必须为正整数", file=sys.stderr)
         return 2
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     if args.apply and args.op == "info":
         print("提示：--op info 是只读查询，--apply 已忽略。", file=sys.stderr)
         args.apply = False

@@ -40,16 +40,12 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-claim-apply.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 
 
-def _load_write_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import write_utils
-    return write_utils
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
-WRITE_UTILS = _load_write_utils()
 TARGET_ACTIVITY_RACE = {
     "lingchuvictoria": 7758,
     "lingchudiamonddante": 7763,

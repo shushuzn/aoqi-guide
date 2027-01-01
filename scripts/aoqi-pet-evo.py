@@ -43,8 +43,11 @@ def load_module(name: str, filename: str):
     return mod
 
 
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
-WRITE_UTILS = load_module("aoqi_write_utils_for_pet_evo", "aoqi-write-utils.py")
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_evo_config(path: str) -> dict[str, Any]:

@@ -27,7 +27,6 @@ import argparse
 import base64
 import concurrent.futures
 import datetime
-import importlib.util
 import json
 import os
 import re
@@ -38,18 +37,11 @@ import urllib.request
 
 from PIL import Image
 
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
-def _load_write_utils():
-    spec = importlib.util.spec_from_file_location(
-        "aoqi_write_utils_for_archive_avatars",
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "aoqi-write-utils.py"),
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-WRITE_UTILS = _load_write_utils()
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 API = 'https://wiki.biligame.com/aoqi/api.php'
 UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'

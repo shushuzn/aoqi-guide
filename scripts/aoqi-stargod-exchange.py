@@ -64,16 +64,11 @@ LIMIT_FIELDS = {"daily": "det", "weekly": "wet", "all": "tet", "monthly": "met"}
 LIMIT_LABELS = {"daily": "日限", "weekly": "周限", "all": "总限", "monthly": "月限"}
 
 
-def _load_write_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import write_utils
-    return write_utils
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
-
-WRITE_UTILS = _load_write_utils()
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_module(name: str, filename: str):

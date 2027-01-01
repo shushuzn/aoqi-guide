@@ -41,12 +41,11 @@ CMD_RESTART = "1019_1_2"
 COMMANDS = {"info": CMD_INFO, "fight": CMD_FIGHT, "restart": CMD_RESTART}
 
 
-def load_write_utils():
-    path = os.path.join(HERE, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_write_utils_lczl", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_api_module():
@@ -67,7 +66,7 @@ def normalize_stage(stage: Any) -> int | None:
 
 def parse_info_response(resp: Any, gold: Any = None) -> dict[str, Any]:
     """把 1019_0 回包转成结构化活动状态（纯函数，供离线测试）。"""
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     status = wu.classify_write_resp(resp, require_r=False, allow_r_zero=False)
     if not status["ok"]:
         raise RuntimeError(f"读取灵初正理挑战状态失败：{status['error']}")
@@ -215,7 +214,7 @@ def build_action_js(cmd: str, payload: dict[str, Any], wait_ms: int = 15000) -> 
 def evaluate_outcome(op: str, stage: int, before: dict[str, Any], after: dict[str, Any],
                      action_resp: Any) -> dict[str, Any]:
     """根据写响应与写后回读判断结果与一致性（纯函数）。"""
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     status = wu.classify_write_resp(action_resp, require_r=False, allow_r_zero=False)
     out: dict[str, Any] = {
         "writeResponseOk": bool(status["ok"]),
@@ -267,7 +266,6 @@ def evaluate_outcome(op: str, stage: int, before: dict[str, Any], after: dict[st
     return out
 
 
-
 def expected_stage_id(stage: int) -> str:
     return f"lingchuzhengli-{int(stage)}"
 
@@ -275,7 +273,7 @@ def expected_stage_id(stage: int) -> str:
 def validate_local_confirm(path: str, stage: int) -> tuple[bool, list[str], dict[str, Any]]:
     """挑战写前硬门禁：统一委托 aoqi-local-confirm-gate.py。"""
     want = expected_stage_id(stage)
-    ok, issues, summary = load_write_utils().validate_local_confirm_file(path, [want])
+    ok, issues, summary = WRITE_UTILS.validate_local_confirm_file(path, [want])
     summary = dict(summary or {})
     summary["stage"] = stage
     summary["expectedStageId"] = want
@@ -303,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.wait_ms < 1:
         print("错误：--wait-ms 必须为正整数", file=sys.stderr)
         return 2
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     if args.apply and args.op == "info":
         print("提示：--op info 是只读查询，不需要 --apply。", file=sys.stderr)
         args.apply = False

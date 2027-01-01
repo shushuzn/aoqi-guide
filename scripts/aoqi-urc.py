@@ -82,8 +82,11 @@ def _load_module(name: str, filename: str) -> Any:
     return mod
 
 
-def load_write_utils() -> Any:
-    return _load_module("aoqi_write_utils_urc", "aoqi-write-utils.py")
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_api_module() -> Any:
@@ -102,7 +105,7 @@ def load_pet_acquire_module() -> Any:
     return pet_acquire
 
 
-WRITE_UTILS = load_write_utils()
+WRITE_UTILS = WRITE_UTILS
 
 
 def _as_int(value: Any) -> int | None:

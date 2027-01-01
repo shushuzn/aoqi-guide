@@ -53,16 +53,12 @@ from typing import Any
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def _load_write_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import write_utils
-    return write_utils
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
-WRITE_UTILS = _load_write_utils()
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
@@ -122,7 +118,6 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-daily.json")
 DEFAULT_OWNED_PATH = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 PET_EVO_CONFIG_PATH = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 DEFAULT_OWNED_MAX_AGE_SEC = 24 * 3600
-
 
 
 def load_pet_evo_module() -> Any:
@@ -257,9 +252,6 @@ def load_owned_races(path: str | None = None) -> tuple[set[int] | None, dict]:
     if not info.get("available"):
         return None, info
     return {p["raceId"] for p in pets}, info
-
-
-
 
 
 def load_api_module() -> Any:
@@ -445,10 +437,6 @@ def build_xt_js(ext: str, cmd: str, payload: dict[str, Any], wait_ms: int = 8000
     finish({ __error: String((err && err.message) || err) });
   }
 }))()""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
-
-
-
-
 
 
 def sign_pet_index(race_id: int) -> int | None:

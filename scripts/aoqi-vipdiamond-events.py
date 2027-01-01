@@ -66,15 +66,18 @@ def load_api_module() -> Any:
     return _load_module("aoqi_api_vipdiamond", "aoqi-api.py")
 
 
-def load_write_utils() -> Any:
-    return _load_module("aoqi_write_utils_vipdiamond", "aoqi-write-utils.py")
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_preclaim_module() -> Any:
     return _load_module("aoqi_preclaim_vipdiamond", "aoqi-preclaim-refresh.py")
 
 
-WRITE_UTILS = load_write_utils()
+WRITE_UTILS = WRITE_UTILS
 
 
 def _as_int(value: Any) -> int | None:

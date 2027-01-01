@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import subprocess
@@ -79,14 +78,14 @@ def _load_json(path: str, *, strict: bool = False, label: str = "JSON 缓存"):
 
 
 def _parse_ts(raw) -> dt.datetime | None:
-    return load_write_utils().parse_utc_timestamp(raw)
+    return WRITE_UTILS.parse_utc_timestamp(raw)
 
 
 def _freshness(at_raw, now: dt.datetime, max_age_minutes: float | None, exists: bool,
                missing_reason: str = "缓存不存在") -> dict:
     if not exists:
         return {"fresh": False, "at": at_raw, "ageMinutes": None, "reason": missing_reason}
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     limit = wu.validate_age_limit(max_age_minutes, allow_none=True, allow_zero=True,
                                   label="max_age_minutes")
     at = wu.parse_utc_timestamp(at_raw)
@@ -103,24 +102,18 @@ def _freshness(at_raw, now: dt.datetime, max_age_minutes: float | None, exists: 
     return {"fresh": True, "at": at_raw, "ageMinutes": round(age, 2), "reason": ""}
 
 
-
 _WRITE_UTILS = None
 
 
-def load_write_utils():
-    global _WRITE_UTILS
-    if _WRITE_UTILS is not None:
-        return _WRITE_UTILS
-    path = os.path.join(HERE, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_write_utils_refresh", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    _WRITE_UTILS = mod
-    return mod
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def _atomic_write_json(path: str, data, indent: int = 2) -> None:
-    load_write_utils().atomic_write_json(path, data, indent=indent)
+    WRITE_UTILS.atomic_write_json(path, data, indent=indent)
 
 
 def diff_profile_panels(own_panels, profile_panels) -> dict:
@@ -137,7 +130,7 @@ def diff_profile_panels(own_panels, profile_panels) -> dict:
 
 def sync_sim_profile_panels(cache_dir: str) -> dict:
     """把 aoqi-own-panels.json 原子同步到 aoqi-sim-profile/panels.json 与 meta.json。"""
-    cache_dir = load_write_utils().assert_outside_repo(cache_dir, label="缓存目录", repo_root=REPO)
+    cache_dir = WRITE_UTILS.assert_outside_repo(cache_dir, label="缓存目录", repo_root=REPO)
     own_path = os.path.join(cache_dir, SCOPE_FILES["panels"])
     profile_dir = os.path.join(cache_dir, "aoqi-sim-profile")
     profile_path = os.path.join(profile_dir, "panels.json")
@@ -183,7 +176,7 @@ def sync_sim_profile_panels(cache_dir: str) -> dict:
 def check_freshness(cache_dir: str, scopes: list[str], *, max_age_minutes: float | None = 30,
                     now: dt.datetime | None = None, panel_sids: list[str] | None = None) -> dict:
     """检查各缓存域是否可用/新鲜。只读本地文件，不登录账号。"""
-    wu = load_write_utils()
+    wu = WRITE_UTILS
     max_age_minutes = wu.validate_age_limit(max_age_minutes, allow_none=True, allow_zero=True,
                                              label="max_age_minutes")
     now = now or dt.datetime.now(dt.UTC)
@@ -340,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--refresh-panels", action="store_true", help="全量补抓仓库详情面板（自动把 panels 加入范围）")
     args = ap.parse_args(argv)
     try:
-        args.cache_dir = load_write_utils().assert_outside_repo(
+        args.cache_dir = WRITE_UTILS.assert_outside_repo(
             args.cache_dir, label="--cache-dir", repo_root=REPO)
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)

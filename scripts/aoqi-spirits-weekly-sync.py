@@ -41,7 +41,11 @@ def _load_module(filename: str, name: str):
     return mod
 
 
-WRITE_UTILS = _load_module("aoqi-write-utils.py", "aoqi_write_utils_for_weekly_sync")
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def read_json(path: str, label: str) -> Any:

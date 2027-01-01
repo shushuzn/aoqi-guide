@@ -48,17 +48,10 @@ from aoqi.paths import (  # noqa: E402
 )
 from aoqi.state import atomic_write_json as package_atomic_write_json  # noqa: E402
 
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
-def _load_write_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import write_utils
-    return write_utils
-
-
-WRITE_UTILS = _load_write_utils()
 DEFAULT_LOGIN_DIR = str(resolve_login_paths(repo_root=REPO).login_dir)
 DEFAULT_CDP = DEFAULT_CDP_URL
 SESSION_SCHEMA = "aoqi-session/1"

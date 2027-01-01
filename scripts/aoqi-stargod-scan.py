@@ -31,15 +31,6 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def _load_write_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import write_utils
-    return write_utils
-
-
 def _load_spirits_index():
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     import sys
@@ -49,7 +40,12 @@ def _load_spirits_index():
     return spirits_index
 
 
-WRITE_UTILS = _load_write_utils()
+_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-stargod-state.json")
 DEFAULT_ERAS = "灵初,神运"

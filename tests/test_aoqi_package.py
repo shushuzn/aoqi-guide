@@ -358,6 +358,25 @@ def test_shop_support_package_shared():
     print("  ok  商店共享解析/门禁/宠物串接由 aoqi.shop_support 统一提供")
 
 
+
+def test_scripts_import_write_utils_statically():
+    scripts_dir = SCRIPTS
+    offenders = []
+    static_scripts = []
+    for name in sorted(os.listdir(scripts_dir)):
+        if not name.endswith(".py"):
+            continue
+        source = open(os.path.join(scripts_dir, name), encoding="utf-8").read()
+        if ("_load_write_utils" in source or "def load_write_utils" in source
+                or "aoqi-write-utils.py" in source):
+            offenders.append(name)
+        if "WRITE_UTILS" in source:
+            static_scripts.append(name)
+            assert "from aoqi import write_utils as WRITE_UTILS" in source, name
+    assert not offenders, f"仍有脚本动态加载 write_utils：{offenders}"
+    assert "aoqi-compliance-guard.py" in static_scripts and "aoqi-inventory.py" in static_scripts
+    print("  ok  脚本统一静态导入 aoqi.write_utils，无动态加载包装")
+
 def test_package_has_no_dynamic_loader():
     pkg_dir = os.path.join(ROOT, "aoqi")
     files = []
