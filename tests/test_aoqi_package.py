@@ -294,10 +294,11 @@ def test_cultivation_policy_package_shared():
     from aoqi import cultivation_policy
     assert "subsystem_gap" in cultivation_policy.OBJECTIVE_KEYS
     assert cultivation_policy.RESOURCE_WEIGHTS["sourceStage"] == 3.0
+    pareto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto.py"), encoding="utf-8").read()
+    assert "from . import cultivation_policy as POLICY" in pareto_pkg
     scripts = [
         "aoqi-stargod-pareto.py", "aoqi-cultivation-scan.py", "aoqi-cultivate.py",
-        "aoqi-cultivate-pareto.py", "aoqi-cultivate-pareto-auto.py",
-        "aoqi-challenge-candidates.py",
+        "aoqi-cultivate-pareto-auto.py", "aoqi-challenge-candidates.py",
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
@@ -550,6 +551,27 @@ def test_challenge_strategies_package_shared():
         assert "aoqi_challenge_strategies_for_newbie" not in source, name
         assert "aoqi_challenge_strategies_loop" not in source, name
     print("  ok  官方通用挑战攻略 1036_1 核验由 aoqi.challenge_strategies 统一提供，入口脚本静态导入")
+
+def test_cultivate_pareto_package_shared():
+    import re
+
+    from aoqi import cultivate_pareto
+    assert callable(cultivate_pareto.analyze) and callable(cultivate_pareto.state_freshness)
+    pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-cultivate-pareto.py"), encoding="utf-8").read()
+    assert "from aoqi.cultivate_pareto import *" in wrapper and "def analyze(" not in wrapper
+    consumers = {
+        "aoqi-cultivate-unload.py": "aoqi_cultivate_unload_pareto",
+        "aoqi-cultivate-pareto-auto.py": "aoqi_cultivate_auto_pareto",
+        "aoqi-challenge-bridge.py": "aoqi_cultivate_pareto_for_challenge_bridge",
+    }
+    for name, old_tok in consumers.items():
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "cultivate_pareto" in source, name
+        assert old_tok not in source, name
+        assert not re.search(r"(?:load_mod|_load_module|spec_from_file_location)\([^\n]*aoqi-cultivate-pareto", source), name
+    print("  ok  帕累托培养分析与进化链口径由 aoqi.cultivate_pareto 统一提供，调用脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

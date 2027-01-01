@@ -27,6 +27,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import cultivate_pareto  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -266,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"错误：无法读取培养状态文件：{exc}", file=sys.stderr)
         return 2
-    pareto = load_mod("aoqi_cultivate_unload_pareto", "aoqi-cultivate-pareto.py")
+    pareto = cultivate_pareto
     fresh = pareto.state_freshness(state, args.max_state_age_minutes)
     if not args.allow_stale and fresh["stale"]:
         print(

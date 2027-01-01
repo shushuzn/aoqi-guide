@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import sys
@@ -28,23 +27,16 @@ DEFAULT_STAGES_DIR = os.path.join(SIM_DIR, "stages")
 SCHEMA = "aoqi-challenge-bridge/1"
 
 
-def _load_module(name: str, filename: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import cultivate_pareto  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_pareto_module():
-    return _load_module("aoqi_cultivate_pareto_for_challenge_bridge", "aoqi-cultivate-pareto.py")
+    return cultivate_pareto
 
 
 def read_json(path: str, *, label: str = "JSON 文件") -> Any:

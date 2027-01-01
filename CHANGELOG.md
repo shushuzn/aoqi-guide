@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 培养帕累托分析公共化：将 `scripts/aoqi-cultivate-pareto.py` 的帕累托前沿、缺口/进化链分析、目标加权、状态新鲜度校验与 CLI 入口迁入 `aoqi/cultivate_pareto.py`，脚本收敛为静态转发入口（保留测试所用私有助手转发）；`scripts/aoqi-cultivate-unload.py`、`scripts/aoqi-cultivate-pareto-auto.py`、`scripts/aoqi-challenge-bridge.py` 移除对帕累托脚本的动态加载，改为静态导入 `aoqi.cultivate_pareto`（保留原可注入加载函数），同步回归测试与索引文档。
 - 官方通用挑战攻略公共化：将 `scripts/aoqi-challenge-strategies.py` 的 1036_1 只读查询、阵容槽位解析、进化配置与缺失精灵可获取判定及 CLI 入口迁入 `aoqi/challenge_strategies.py`，脚本收敛为静态转发入口；`scripts/aoqi-newbietraining.py`、`scripts/aoqi-newbietraining-loop.py` 移除对攻略脚本的动态加载，改为静态导入 `aoqi.challenge_strategies`（保留原可注入加载函数），同步回归测试与索引文档。
 - 领取状态只读核验公共化：将 `scripts/aoqi-claim-check.py` 的候选探针计划、只读判定、进化前置核验与 CLI 入口迁入 `aoqi/claim_check.py`，脚本收敛为静态转发入口；`aoqi-claim-apply.py`、`aoqi-reback-exchange-apply.py`、`aoqi-qualifying-shop.py`、`aoqi-pet-dict.py`、`aoqi-monthly-welfare.py`、`aoqi-league-shop.py`、`aoqi-eternalbattlefield-shop.py` 改为静态导入 `aoqi.claim_check`（保留原可注入包装函数），同步回归测试与索引文档。
 - 拥有刷新与图鉴匹配公共化：将 `scripts/aoqi-preclaim-refresh.py` 的领取前/写后拥有精灵刷新核心迁入 `aoqi/preclaim.py`，脚本收敛为静态转发入口；将扫描器的图鉴名称/旧名/别名/属性消歧与近似匹配规则迁入 `aoqi/pet_matching.py`（索引路径可显式传入，`scripts/aoqi-scan.py` 保留带 `INDEX_FILE` 的兼容包装）；12 个领取/活动/商店/精灵脚本移除对 `aoqi-preclaim-refresh.py` 的动态加载，改为静态导入 `aoqi.preclaim`，同步回归测试与索引文档。
