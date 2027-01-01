@@ -39,6 +39,14 @@ def _load_write_utils():
     return mod
 
 
+def _load_spirits_index():
+    path = os.path.join(HERE, "aoqi-spirits-index.py")
+    spec = importlib.util.spec_from_file_location("aoqi_spirits_index_for_stargod_scan", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 WRITE_UTILS = _load_write_utils()
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-stargod-state.json")
@@ -55,6 +63,7 @@ __PET_DATA_HELPERS__
   const dict = SC.getService('PetDictionaryDataService');
   const ideal = SC.getService('IdealPetService');
   const eras = __ERAS__;
+  const indexEraNames = new Set((__INDEX_ERA_NAMES__ || []).map((x) => String(x || '').replace(/\s+/g, '')));
   const throttleMs = __THROTTLE_MS__;
   const out = {
     pets: [],
@@ -78,8 +87,9 @@ __PET_DATA_HELPERS__
   const itemQuality = {};
   const recCache = {};
   const inEra = (name) => {
-    const n = String(name || '');
-    return eras.some((era) => n.indexOf('[' + era + ']') >= 0);
+    const raw = String(name || '');
+    if (indexEraNames.has(raw.replace(/\s+/g, ''))) return true;
+    return eras.some((era) => raw.indexOf('[' + era + ']') >= 0);
   };
   function collectItems() {
     const ids = new Set();
@@ -318,9 +328,16 @@ def load_api_module():
 parse_eras = WRITE_UTILS.parse_eras
 
 
-def build_scan_js(eras: list[str], throttle_ms: int) -> str:
+def load_index_era_names(eras: list[str]) -> list[str]:
+    return _load_spirits_index().index_names_for_eras(eras)
+
+
+def build_scan_js(eras: list[str], throttle_ms: int,
+                  index_era_names: list[str] | None = None) -> str:
+    era_names = sorted({str(x) for x in (index_era_names or []) if str(x)})
     return SCAN_JS_TEMPLATE.replace("__PET_DATA_HELPERS__", WRITE_UTILS.PET_DATA_HYDRATION_JS).replace(
         "__ERAS__", json.dumps(eras, ensure_ascii=False)).replace(
+        "__INDEX_ERA_NAMES__", json.dumps(era_names, ensure_ascii=False)).replace(
         "__THROTTLE_MS__", str(max(0, int(throttle_ms)))
     )
 
@@ -361,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     started = time.time()
     with client:
-        val = client.eval(build_scan_js(eras, args.throttle_ms))
+        val = client.eval(build_scan_js(eras, args.throttle_ms, index_era_names=load_index_era_names(eras)))
     if not isinstance(val, dict):
         print(json.dumps({"ok": False, "error": "扫描结果不是 JSON 对象", "out": out_path,
                           "outPreserved": os.path.exists(out_path)}, ensure_ascii=False))

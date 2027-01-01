@@ -41,6 +41,9 @@ def test_eras_and_js():
     assert mod.scan_result_ok({"pets": [{"id": 1}], "errs": [], "warehouseFailed": 0}) is True
     assert mod.scan_result_ok({"pets": [], "errs": ["pet:vip:bad"], "warehouseFailed": 0}) is False
     assert mod.scan_result_ok({"pets": [{"id": 1}], "errs": [], "warehouseFailed": 2}) is False
+    assert "indexEraNames" in js and "诸神禁忌·修伯里斯" in mod.load_index_era_names(["灵初"])
+    js_era = mod.build_scan_js(["灵初"], 850, index_era_names=["诸神禁忌·修伯里斯"])
+    assert '"诸神禁忌·修伯里斯"' in js_era and "__INDEX_ERA_NAMES__" not in js_era
     assert mod.scan_result_ok("bad") is False
     print("  ok  星神扫描默认限定时代、节流、推荐红星与库存字段配置；单宠异常隔离与失败判定")
 

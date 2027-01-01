@@ -66,6 +66,9 @@ def test_eras_and_js():
     assert "matchesTarget(name, pid)" in js_filtered
     assert "const matchesTarget = (name, pid) => onlyPetIds.length > 0 ? allowedPid(pid) : inEra(name);" in js_filtered
     assert "equipmentType: n(info.equipmentType || 0)" in js
+    assert "indexEraNames" in js and "诸神禁忌·修伯里斯" in mod.load_index_era_names(["灵初"])
+    js_era = mod.build_scan_js(["灵初"], 0, index_era_names=["诸神禁忌·修伯里斯"])
+    assert '"诸神禁忌·修伯里斯"' in js_era and "__INDEX_ERA_NAMES__" not in js_era
     print("  ok  培养状态统一查询默认限定时代、只读接口、petIds 过滤与培养子系统字段")
 
 

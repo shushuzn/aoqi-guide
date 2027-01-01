@@ -10,6 +10,7 @@
       --eras 灵初,神运 --out ../aoqi-cultivation-state.json
   ```
 - 导出模拟器 profile 时必须把账号宠物实例 id 按图鉴名/属性映射为模型/图鉴 sid（复用 `aoqi-scan.py` 的匹配规则），不能直接把实例 id 当模型 sid 输出；映射结果写仓库外，未匹配记入 `meta.json.sidMapping.unmapped`。
+- 时代筛选同时按名称前缀与 `docs/data/spirits-index.json` 的官方时代匹配：无 `[灵初]` 前缀但图鉴时代为灵初的精灵（如 `诸神禁忌·修伯里斯`）也纳入培养与星神扫描，不能因名称格式漏掉。
 - 背包精灵由 `PetDataService.getMyPets` 返回的 `petBuild` 与各子系统字段一次取全：等级、六维、天赋、星神槽位、星轮、源兽、元魂、专精、装备；仓库列表只读一次，仅当目标时代精灵在仓库时才逐只 `viewSinglePet` 并节流。
 - 读取星神槽位等可能含空槽的对象时只取安全字段并逐字段容错，不能让单个槽位 getter 异常中断整批采集；单只精灵异常隔离并记录 `pet:` 错误，失败结果写 `<out>.failed.json` 且不覆盖已有主快照；结果只写仓库外，禁止提交账号培养数据。
 - 若页面 `PetDataService._petData` 为空，扫描先只读从 `config/petdata.json.aqz` 构建 `PetDataItem` 并重置 `petBuild` 派生缓存（`anyChanged`），再读取面板与战力；补载失败记录 `petdata:` 错误且不覆盖主快照。

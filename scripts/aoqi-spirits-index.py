@@ -66,6 +66,22 @@ def index_maps_from_rows(rows: list) -> tuple[dict[str, list[str]], dict[str, st
     return by_name, attr_by_sid
 
 
+def index_names_for_eras(eras: list[str], index_path: str | None = None) -> list[str]:
+    """返回图鉴主索引中指定时代的官方归一化名称（供扫描器按图鉴时代补充匹配）。"""
+    doc = load_index_document(index_path)
+    wanted = {str(e) for e in (eras or [])}
+    names: set[str] = set()
+    for index, row in enumerate(doc["rows"]):
+        if not isinstance(row, list) or len(row) < 4:
+            raise ValueError(f"图鉴索引第 {index} 行格式非法")
+        if str(row[2] or "") not in wanted:
+            continue
+        name = normalize_name(row[1])
+        if name:
+            names.add(name)
+    return sorted(names)
+
+
 def load_index_maps(index_path: str | None = None) -> tuple[dict[str, list[str]], dict[str, str]]:
     doc = load_index_document(index_path)
     path = os.path.abspath(index_path or DEFAULT_INDEX)

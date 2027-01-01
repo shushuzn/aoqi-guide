@@ -44,6 +44,14 @@ def _load_policy():
     return mod
 
 
+def _load_spirits_index():
+    path = os.path.join(HERE, "aoqi-spirits-index.py")
+    spec = importlib.util.spec_from_file_location("aoqi_spirits_index_for_cultivation_scan", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 WRITE_UTILS = _load_write_utils()
 POLICY = _load_policy()
 REPO = os.path.dirname(HERE)
@@ -62,6 +70,7 @@ __PET_DATA_HELPERS__
   try { dict = SC.getService('PetDictionaryDataService'); } catch (e) {}
   try { starGodSvc = SC.getService('StarGodItemService'); } catch (e) {}
   const eras = __ERAS__;
+  const indexEraNames = new Set((__INDEX_ERA_NAMES__ || []).map((x) => String(x || '').replace(/\s+/g, '')));
   const throttleMs = __THROTTLE_MS__;
   const onlyPetIds = __PET_IDS__;
   const allowedPid = (id) => onlyPetIds.length === 0 || onlyPetIds.indexOf(n(id)) >= 0;
@@ -105,8 +114,9 @@ __PET_DATA_HELPERS__
     }
   };
   const inEra = (name) => {
-    const n = String(name || '');
-    return eras.some((era) => n.indexOf('[' + era + ']') >= 0);
+    const raw = String(name || '');
+    if (indexEraNames.has(raw.replace(/\s+/g, ''))) return true;
+    return eras.some((era) => raw.indexOf('[' + era + ']') >= 0);
   };
   const n = (v) => {
     const x = Number(v);
@@ -668,10 +678,17 @@ def load_api_module():
 parse_eras = WRITE_UTILS.parse_eras
 
 
-def build_scan_js(eras: list[str], throttle_ms: int, pet_ids: list[int] | None = None) -> str:
+def load_index_era_names(eras: list[str]) -> list[str]:
+    return _load_spirits_index().index_names_for_eras(eras)
+
+
+def build_scan_js(eras: list[str], throttle_ms: int, pet_ids: list[int] | None = None,
+                  index_era_names: list[str] | None = None) -> str:
     only = sorted({int(x) for x in (pet_ids or []) if int(x) > 0})
+    era_names = sorted({str(x) for x in (index_era_names or []) if str(x)})
     return SCAN_JS_TEMPLATE.replace("__PET_DATA_HELPERS__", WRITE_UTILS.PET_DATA_HYDRATION_JS).replace(
         "__ERAS__", json.dumps(eras, ensure_ascii=False)).replace(
+        "__INDEX_ERA_NAMES__", json.dumps(era_names, ensure_ascii=False)).replace(
         "__THROTTLE_MS__", str(max(0, int(throttle_ms)))).replace(
         "__PET_IDS__", json.dumps(only)).replace(
         "__STARGOD_MIN_QUALITY__", str(int(POLICY.STARGOD_MIN_USABLE_QUALITY)))
@@ -737,7 +754,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     started = time.time()
     with client:
-        val = client.eval(build_scan_js(eras, args.throttle_ms))
+        val = client.eval(build_scan_js(eras, args.throttle_ms, index_era_names=load_index_era_names(eras)))
     if not isinstance(val, dict):
         print(json.dumps({"ok": False, "error": "扫描结果不是 JSON 对象", "out": out_path,
                           "outPreserved": os.path.exists(out_path)}, ensure_ascii=False))
