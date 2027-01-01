@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 未包装内容统一接入：新增 `scripts/aoqi-activity-extended.py` 与 `scripts/data/activity-extended.json`（31 个活动入口，9 个免费/只读入口按官方 XT 协议读取与固定档位领取，22 个年费/付费/商城/展示入口仅登记元数据并阻断自动读写）；新增 `scripts/aoqi-service-content.py`（按接口目录列出/描述/调用全部 AQLib 服务，写方法须 `--apply --user-said --task --verify-method` 并写前后回读，年费/充值/商城/改名等高风险写阻断）；同步 `docs/data/aqlib-api.json` 至 99 服务/1909 方法，补测试、索引与 Makefile。
 - 关键节点输出进展：资源/进度变化、写成功失败、阶段完成、阻塞；常规步骤合并到下一关键点；进展不是结论，输出后继续，完成或受阻结束。
 - 阵型写前硬校验：百变阵 9 槽最多 7 个有效位（服务端只收 7 只），8/9 人阵直接报错且不发写请求。
 - 已验证不可行阵容台账：神裁探秘刷满仍败阵容写仓库外台账（--attempt-ledger），后续同关同阵容写前阻断，禁止重复验证。
@@ -15,7 +16,7 @@
 - 修复神裁探秘 build_action_js 语法错误与龙庭 ci/claim-score；aoqi-newbietraining.py 新增 --transform-target 回读；神裁挑战间隔 6000ms；阵型/求解/确认/回放/校准统一契约兽配对；养成可自主执行回读；培养扫描改读 StarGodItemService。
 - 神裁探秘结果语义与分页一致性收口：挑战 `attempts[].ok` 仅层数推进到目标层或重复挑战胜利时为真，全败及达最大失败次数时 `verified` 为假；80 层后允许 `--repeat` 重打 80 层；分页统一 `MAX_PAGE=100`/`MAX_PAGES=101` 输出 `maxPage`/`pagesLimit`，`n` 小于当前页条目数报错，`n` 不一致记 `inconsistent`、提前空页少于总数记 `incomplete`；summary 留 `helpAvailableExplicit` 且缺 `hc` 时按回退口径打印；JS `brief` 仅 `null` 记未入联盟，其余非法记未知。
 - 神裁探秘回读与参数校验收口：`aoqi-seasonpves4.py` 挑战按精确层数判定成功/可重试/`conflict`，正常胜利置 `verifiedByReadback=true`；多轮聚合跳过无错误常规失败重试；求助回包校验 `uid/ti/f` 与目标层一致；`--all-pages` 上限 100 页并输出 `totalKnown`；非法联盟记 `leagueId=null`；补齐 `--wait-ms/--tower/--uid/--floor` 值域校验。同步 3 个活动成功回读置 `verifiedByReadback=true`、超时模板 JS clamp 与 loop 校验。
-- 神裁探秘活动包装：`scripts/aoqi-seasonpves4.py` 覆盖 `1008_20261231_sp0/1/2/3/4/5/6/7/9/10` 状态、挑战、挂机收益、每周快速领取、求助、盟友求助列表/协助、协助记录与奖励、联盟本塔进度；`--all-pages` 翻页与显式 `hc` 优先；`sp0` 严格校验 `serverNow`/恰好 5 项 `f`/`bp`/`ba` 与 `leagueId`，`sp10` 跳过占位并记录 `skipped`；按官方 5 塔 80 层开放批次计算当日开放层，`challenge --count N` 同会话连续推进；阵型时代未知保留 `null` 并阻断；`quick-gain` 未领挂机币默认阻断；任意已发送写请求回读 `sp0` 并以 `resolution` 区分已确认生效/未生效/仍不确定，明确失败回包对比回读，回读异常保留 `applied`/`readbackError` 并停止重试，多轮 `verifiedByReadback` 显式传给 `finalize_write_result`（公共工具新增可选覆盖参数）；同步补齐相关回读异常 `applied` 与未知时代修复及测试、脚本索引、活动工具文档与测试索引。
+- 神裁探秘活动包装：`scripts/aoqi-seasonpves4.py` 覆盖 `1008_20261231_sp0/1/2/3/4/5/6/7/9/10` 状态、挑战、挂机收益、快速领取、求助/盟友协助、记录与联盟本塔进度；支持 `--all-pages`、80 层后重复挑战、5 塔开放批次、同阵 10 次与仓库外失败台账，写前后回读 `sp0` 并严格校验字段；同步测试、索引与文档。
 
 - 外部攻略阵容核对与事实汇报口径：新增只读 `scripts/aoqi-lineup-audit.py`，按官方图鉴索引/`pet-evo-config.json`/拥有快照核对攻略精灵名单，输出名称解析（完整名/简称/别名/raceId/歧义/冲突）、统一拥有状态（`pack_ready`/`warehouse_needs_retrieve`/`not_owned_exact`/`ambiguous_name`/`unverified`）与目标前置（仅取官方 `requiredRaces`，与阵容隔离）；新增公共 `scripts/aoqi-pet-status-utils.py` 统一背包/仓库状态口径；`scripts/aoqi-challenge-strategies.py` 输出 `availability`/`warehouseNeedsRetrievePets` 并区分仓库已拥有需取回；`scripts/aoqi-newbietraining-lineup.py` 显式披露仓库排除项，`--include-ids` 命中仓库实例时提示取回背包；同步 `SKILL.md` 硬性事实汇报规则、账号操作/挑战参考、脚本索引、`check_data.py` 技能契约与回归测试。
 

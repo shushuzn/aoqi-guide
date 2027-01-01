@@ -1,6 +1,6 @@
 {
  "schema": "aqlib-api/1",
- "generatedAt": "2026-12-26T12:36:30Z",
+ "generatedAt": "2027-01-01T10:46:59Z",
  "source": "live-h5",
  "url": "https://aoqi.100bt.com/h5/index.html?gId=7",
  "declared": [
@@ -4765,8 +4765,8 @@
       "i=!0",
       "a=\"spine/\"",
       "s=\"/skeleton.sk\"",
-      "n=R.default.width",
-      "l=R.default.height",
+      "n=M.default.width",
+      "l=M.default.height",
       "r=1"
      ]
     },
@@ -4777,8 +4777,8 @@
       "i=!0",
       "a=\"spine/\"",
       "s=\"/skeleton.sk\"",
-      "n=R.default.width",
-      "l=R.default.height",
+      "n=M.default.width",
+      "l=M.default.height",
       "r=1",
       "o=0"
      ]
@@ -7300,6 +7300,11 @@
      "params": [
       "e",
       "t"
+     ]
+    },
+    "getResourceOverrideFaceId": {
+     "params": [
+      "e"
      ]
     },
     "init": {

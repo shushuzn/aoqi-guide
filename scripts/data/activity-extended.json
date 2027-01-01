@@ -1,0 +1,522 @@
+{
+  "schema": "aoqi-activity-extended/1",
+  "generatedAt": "2027-01-01T10:00:00Z",
+  "source": "官方 https://aoqi.100bt.com/h5/config/activity/activityconfig.json 与对应活动 JS（2027-01-01 快照）",
+  "scope": "20261231/20261225 两批最近上线且当前未包装的 31 个活动入口；年费/付费/商城/展示入口只登记元数据并阻断自动读取与写操作",
+  "activities": [
+    {
+      "key": "yunshenathleticbenefits",
+      "title": "TAB9：助力禁忌之神竞技，所向披靡",
+      "bucket": "20261231",
+      "entryFile": "activityext/20231229/yunshenathleticbenefits/YunshenAthleticBenefits.ts",
+      "protocol": "clientsa",
+      "policy": "allowed",
+      "category": "free_reward",
+      "actId": 5958,
+      "readCmd": "1019_0",
+      "readPayload": {
+        "ai": 5958
+      },
+      "operations": [
+        {
+          "id": "take_prize",
+          "label": "领取指定档位奖励",
+          "cmd": "1019_1",
+          "base": {
+            "ai": 5958
+          },
+          "params": [
+            {
+              "name": "bi",
+              "type": "int",
+              "min": 0,
+              "max": 999
+            }
+          ],
+          "ci": true
+        }
+      ]
+    },
+    {
+      "key": "yearpaywalfarecenter27tab5",
+      "title": "2027年费福利中心TAB5：元旦登录全民抽钻石",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/yearpaywalfarecenter27tab5/YearPayWalfareCenter27Tab5.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay",
+      "blockedReason": "年费福利中心入口，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "yearpaytranssexualskin",
+      "title": "锻造宝石得性转皮肤",
+      "bucket": "20261231",
+      "entryFile": "activityext/20221125/yearpaytranssexualskin/YearpayTranssexualSkin.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay",
+      "blockedReason": "年费/付费皮肤入口，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "yearpayreviewcentertab4",
+      "title": "2026年费回顾中心TAB4：欢送2026年费",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/yearpayreviewcentertab4/YearPayReviewCenterTab4.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay_review",
+      "blockedReason": "年费回顾展示入口，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "yearpay27tab6",
+      "title": "年费Tab6-皮肤购买",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/yearpay27tab6/YearPay27Tab6.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay",
+      "blockedReason": "年费专属福利，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "yearpay27tab5",
+      "title": "年费Tab5-年费套装",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/yearpay27tab5/YearPay27Tab5.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay",
+      "blockedReason": "年费专属福利，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "yearpay27tab4",
+      "title": "年费Tab4-专属年卡",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/yearpay27tab4/YearPay27Tab4.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay",
+      "blockedReason": "年费专属福利，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "yearpay27tab3",
+      "title": "年费Tab3-专属养成",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/yearpay27tab3/YearPay27Tab3.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay",
+      "blockedReason": "年费专属福利，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "yearpay27tab2",
+      "title": "年费Tab2-皮肤抽奖",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/yearpay27tab2/YearPay27Tab2.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay",
+      "blockedReason": "年费专属福利，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "skinselectionwithpvv3",
+      "title": "pv助力",
+      "bucket": "20261231",
+      "entryFile": "activityext/20240419/skinselectionwithpvv3/SkinSelectionWithPVV3.ts",
+      "protocol": "xt",
+      "policy": "allowed",
+      "category": "free_reward",
+      "readCmd": "1008_20220422_chpv_1",
+      "readPayload": {
+        "aid": 29
+      },
+      "operations": [
+        {
+          "id": "sign",
+          "label": "领取指定签到档位奖励",
+          "cmd": "1008_20220422_chpv_2",
+          "base": {
+            "aid": 29
+          },
+          "params": [
+            {
+              "name": "index",
+              "type": "int",
+              "min": 0,
+              "max": 99
+            }
+          ],
+          "ci": false
+        }
+      ]
+    },
+    {
+      "key": "skinbountylottery",
+      "title": "精美皮肤赏金特典",
+      "bucket": "20261231",
+      "entryFile": "activityext/20200327/skinbountylottery/SkinBountyLottery.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "paid_lottery",
+      "blockedReason": "付费抽奖入口，不自动读取或消耗货币",
+      "operations": []
+    },
+    {
+      "key": "seasonpass",
+      "title": "S4赛季通行证",
+      "bucket": "20261231",
+      "entryFile": "activityext/20260703/seasonpass/SeasonPass.ts",
+      "protocol": "clientsa",
+      "policy": "allowed",
+      "category": "free_reward",
+      "actId": 5846,
+      "readCmd": "1019_0",
+      "readPayload": {
+        "ai": 5846
+      },
+      "operations": [
+        {
+          "id": "one_key",
+          "label": "一键领取通行证固定奖励",
+          "cmd": "1019_4",
+          "base": {
+            "ai": 5846,
+            "name": "oneKeyGet"
+          },
+          "params": [],
+          "ci": true
+        }
+      ]
+    },
+    {
+      "key": "seasonhonorscenters4",
+      "title": "S4赛季荣誉系统",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261030/seasonhonorscenterv2/SeasonHonorsCenterV2.ts",
+      "protocol": "xt",
+      "policy": "allowed",
+      "category": "readonly_status",
+      "readCmd": "1008_20261231_sh_0",
+      "readPayload": {},
+      "operations": []
+    },
+    {
+      "key": "rebackpass",
+      "title": "30天回归通行证",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/rebackpass/RebackPass.ts",
+      "protocol": "xt",
+      "policy": "allowed",
+      "category": "free_reward",
+      "readCmd": "1039_8_0",
+      "readPayload": {},
+      "operations": [
+        {
+          "id": "one_key",
+          "label": "按通行证分组一键领取固定奖励",
+          "cmd": "1039_8_2",
+          "base": {},
+          "params": [
+            {
+              "name": "group",
+              "type": "int",
+              "min": 1,
+              "max": 4
+            }
+          ],
+          "map": {
+            "group": "type"
+          },
+          "ci": true
+        }
+      ]
+    },
+    {
+      "key": "perfecttulusigainfree",
+      "title": "完美图鲁斯全民送",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/perfecttulusigainfree/PerfectTuLuSiGainFree.ts",
+      "protocol": "clientsa",
+      "policy": "allowed",
+      "category": "free_reward",
+      "actId": 5965,
+      "readCmd": "1019_0",
+      "readPayload": {
+        "ai": 5965
+      },
+      "operations": [
+        {
+          "id": "gain_bonus",
+          "label": "领取指定档位奖励",
+          "cmd": "1019_1",
+          "base": {
+            "ai": 5965
+          },
+          "params": [
+            {
+              "name": "bi",
+              "type": "int",
+              "min": 0,
+              "max": 999
+            }
+          ],
+          "ci": true
+        }
+      ]
+    },
+    {
+      "key": "newyearpaypetskin2027",
+      "title": "全新系列皮肤，年费免费领",
+      "bucket": "20261231",
+      "entryFile": "activityext/20261231/newyearpaypetskin2027/NewYearPayPetSkin2027.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay",
+      "blockedReason": "年费专属福利，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "mymemoryof2024",
+      "title": "TAB8：我的2026记忆",
+      "bucket": "20261231",
+      "entryFile": "activityext/20241227/mymemoryof2024/MyMemoryOf2024.ts",
+      "protocol": "xt",
+      "policy": "allowed",
+      "category": "free_reward",
+      "readCmd": "1008_20201225_rb_0",
+      "readPayload": {},
+      "operations": [
+        {
+          "id": "gain_memory",
+          "label": "领取指定回忆奖励",
+          "cmd": "1008_20201225_rb_2",
+          "base": {},
+          "params": [
+            {
+              "name": "index",
+              "type": "int",
+              "min": 0,
+              "max": 99
+            }
+          ],
+          "ci": true
+        },
+        {
+          "id": "gain_share",
+          "label": "领取分享奖励",
+          "cmd": "1008_20201225_rb_1",
+          "base": {},
+          "params": [
+            {
+              "name": "index",
+              "type": "int",
+              "min": 0,
+              "max": 99
+            }
+          ],
+          "ci": true
+        }
+      ]
+    },
+    {
+      "key": "holidaygoldencard2026",
+      "title": "花钻积分抽豪礼",
+      "bucket": "20261231",
+      "entryFile": "activityext/20260206/holidaygoldencard2026/HolidayGoldenCard2026.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "paid_lottery",
+      "blockedReason": "花钻抽奖入口，不自动读取或消耗钻石",
+      "operations": []
+    },
+    {
+      "key": "beautifulpetlottery",
+      "title": "精美神宠赏金特典",
+      "bucket": "20261231",
+      "entryFile": "activityext/20210730/beautifulpetlottery/BeautifulPetLottery.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "paid_lottery",
+      "blockedReason": "付费抽奖入口，不自动读取或消耗货币",
+      "operations": []
+    },
+    {
+      "key": "annual10thanksbox",
+      "title": "福袋回归",
+      "bucket": "20261231",
+      "entryFile": "activityext/20220415/annual10thanksbox/Annual10ThanksBox.ts",
+      "protocol": "xt",
+      "policy": "allowed",
+      "category": "free_reward",
+      "readCmd": "1008_20250430_fd_0",
+      "readPayload": {},
+      "operations": [
+        {
+          "id": "gain_gift",
+          "label": "领取指定福袋奖励",
+          "cmd": "1008_20250430_fd_4",
+          "base": {},
+          "params": [
+            {
+              "name": "i",
+              "type": "int",
+              "min": 0,
+              "max": 999
+            }
+          ],
+          "ci": false
+        }
+      ]
+    },
+    {
+      "key": "yearpayreviewrank26",
+      "title": "年费回顾中心TAB2：戒神小队荣誉榜",
+      "bucket": "20261225",
+      "entryFile": "activityext/20261225/yearpayreviewrank26/YearPayReviewRank26.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay_review",
+      "blockedReason": "年费回顾榜单，无自动领取入口且按规则不主动操作",
+      "operations": []
+    },
+    {
+      "key": "yearpayreviewcenter2026",
+      "title": "2026年费回顾中心",
+      "bucket": "20261225",
+      "entryFile": "activityext/20261225/yearpayreviewcenter2026/YearPayReviewCenter2026.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay_review",
+      "blockedReason": "年费回顾展示入口，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "yearpayreview2020",
+      "title": "2026年费回顾中心TAB1：2026年费回顾",
+      "bucket": "20261225",
+      "entryFile": "activityext/20201225/yearpayreview2020/YearPayReview2020.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "yearpay_review",
+      "blockedReason": "年费回顾展示入口，按规则不自动读取或操作",
+      "operations": []
+    },
+    {
+      "key": "wargoddebut",
+      "title": "战神登场，一往无前",
+      "bucket": "20261225",
+      "entryFile": "activityext/20261225/wargoddebut/WarGodDebut.ts",
+      "protocol": "clientsa",
+      "policy": "allowed",
+      "category": "free_reward",
+      "actId": 5952,
+      "readCmd": "1019_0",
+      "readPayload": {
+        "ai": 5952
+      },
+      "operations": [
+        {
+          "id": "claim",
+          "label": "领取指定档位奖励",
+          "cmd": "1019_1",
+          "base": {
+            "ai": 5952
+          },
+          "params": [
+            {
+              "name": "bi",
+              "type": "int",
+              "min": 0,
+              "max": 999
+            }
+          ],
+          "ci": true
+        }
+      ]
+    },
+    {
+      "key": "wangzhenuoyalottery",
+      "title": "但丁特惠专场TAB1：黑金灵初但丁（CJ10009-003回归）",
+      "bucket": "20261225",
+      "entryFile": "activityext/20230721/wangzhenuoyalottery/WangZheNuoYaLottery.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "paid_lottery",
+      "blockedReason": "抽奖入口，不自动读取或消耗货币",
+      "operations": []
+    },
+    {
+      "key": "skinbiglottery",
+      "title": "圣诞专场TAB3：转格子得皮肤",
+      "bucket": "20261225",
+      "entryFile": "activityext/20240614/skinbiglottery/SkinBigLottery.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "paid_lottery",
+      "blockedReason": "抽奖入口，不自动读取或消耗货币",
+      "operations": []
+    },
+    {
+      "key": "s4guideboard",
+      "title": "S4赛季——龙临万界汇总功能",
+      "bucket": "20261225",
+      "entryFile": "activityext/20261225/s4guideboard/S4GuideBoard.ts",
+      "protocol": "metadata",
+      "policy": "metadata",
+      "category": "display",
+      "operations": [],
+      "blockedReason": "S4赛季汇总展示入口，无独立可领操作"
+    },
+    {
+      "key": "longzunshengzhusaletab3",
+      "title": "圣诞专场TAB2：买一送一",
+      "bucket": "20261225",
+      "entryFile": "activityext/20250919/longzunshengzhusaletab3/LongZunShengZhuSaleTab3.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "shop",
+      "blockedReason": "商城售卖入口，不自动购买或消耗货币",
+      "operations": []
+    },
+    {
+      "key": "dantediscountstore",
+      "title": "但丁特惠专场",
+      "bucket": "20261225",
+      "entryFile": "activityext/20261225/dantediscountstore/DanteDiscountStore.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "shop",
+      "blockedReason": "商城售卖入口，不自动购买或消耗货币",
+      "operations": []
+    },
+    {
+      "key": "commonpetsale",
+      "title": "通用精灵售卖",
+      "bucket": "20261225",
+      "entryFile": "activityext/20261225/commonpetsale/CommonPetSale.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "shop",
+      "blockedReason": "商城售卖入口，不自动购买或消耗货币",
+      "operations": []
+    },
+    {
+      "key": "christmasdiscountstore",
+      "title": "圣诞特惠专场",
+      "bucket": "20261225",
+      "entryFile": "activityext/20261225/christmasdiscountstore/ChristmasDiscountStore.ts",
+      "protocol": "metadata",
+      "policy": "blocked",
+      "category": "display",
+      "blockedReason": "汇总展示入口，无独立可领操作",
+      "operations": []
+    }
+  ]
+}
