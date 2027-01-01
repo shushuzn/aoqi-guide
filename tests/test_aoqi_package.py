@@ -275,6 +275,22 @@ def test_exchange_policy_package_shared():
     print("  ok  兑换禁换策略由 aoqi.exchange_policy 统一提供")
 
 
+def test_spirits_index_package_shared():
+    from aoqi import spirits_index
+    assert spirits_index.normalize_name(" [神运] 精灵（测试） ") == "[神运]精灵(测试)"
+    doc = spirits_index.load_index_document()
+    assert isinstance(doc.get("rows"), list) and doc["rows"]
+    scripts = [
+        "fetch_h5_pet.py", "archive_spirits.py", "aoqi-stargod-scan.py", "aoqi-scan.py",
+        "aoqi-cultivation-scan.py", "aoqi-challenge-candidates.py",
+        "aoqi-spirits-weekly-sync.py", "aoqi-lineup-audit.py",
+    ]
+    for name in scripts:
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "from aoqi import spirits_index" in source, name
+    print("  ok  图鉴索引公共模块由 aoqi.spirits_index 统一提供")
+
+
 def test_package_has_no_dynamic_loader():
     pkg_dir = os.path.join(ROOT, "aoqi")
     files = []

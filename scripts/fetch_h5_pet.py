@@ -35,11 +35,12 @@ def _load_write_utils():
 WRITE_UTILS = _load_write_utils()
 
 def _load_spirits_index():
-    path = os.path.join(HERE, "aoqi-spirits-index.py")
-    spec = importlib.util.spec_from_file_location("aoqi_spirits_index_for_fetch_h5_pet", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    import sys
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from aoqi import spirits_index
+    return spirits_index
 
 
 SPIRITS_INDEX = _load_spirits_index()

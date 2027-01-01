@@ -24,6 +24,11 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402
+
 CST = dt.timezone(dt.timedelta(hours=8))
 ERA_RE = re.compile(r"^\[([^\]]+)\]")
 
@@ -37,7 +42,6 @@ def _load_module(filename: str, name: str):
 
 
 WRITE_UTILS = _load_module("aoqi-write-utils.py", "aoqi_write_utils_for_weekly_sync")
-SPIRITS_INDEX = _load_module("aoqi-spirits-index.py", "aoqi_spirits_index_for_weekly_sync")
 
 
 def read_json(path: str, label: str) -> Any:

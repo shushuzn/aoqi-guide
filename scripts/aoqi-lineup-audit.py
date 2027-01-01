@@ -28,6 +28,11 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402
+
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-lineup-audit.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
@@ -44,7 +49,6 @@ def _load_module(filename: str, module_name: str) -> Any:
 
 WRITE_UTILS = _load_module("aoqi-write-utils.py", "aoqi_write_utils_for_lineup_audit")
 PET_STATUS = _load_module("aoqi-pet-status-utils.py", "aoqi_pet_status_utils_for_lineup_audit")
-SPIRITS_INDEX = _load_module("aoqi-spirits-index.py", "aoqi_spirits_index_for_lineup_audit")
 
 
 def normalize_name(text: Any) -> str:
