@@ -373,9 +373,10 @@ def test_pet_status_package_shared():
     assert pack["availability"] == pet_status.PACK_READY
     wh = pet_status.classify_instances([{"id": 2, "raceId": 10, "name": "甲", "bag": "vip"}])
     assert wh["availability"] == pet_status.WAREHOUSE_NEEDS_RETRIEVE
-    for name in ("aoqi-challenge-strategies.py", "aoqi-lineup-audit.py"):
-        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        assert "from aoqi import pet_status" in source, name
+    strat = open(os.path.join(ROOT, "aoqi", "challenge_strategies.py"), encoding="utf-8").read()
+    assert "from . import pet_status as PET_STATUS" in strat
+    audit = open(os.path.join(SCRIPTS, "aoqi-lineup-audit.py"), encoding="utf-8").read()
+    assert "from aoqi import pet_status" in audit
     print("  ok  拥有精灵状态口径由 aoqi.pet_status 统一提供")
 
 
@@ -534,6 +535,21 @@ def test_claim_check_package_shared():
         assert not re.search(r"(?:spec_from_file_location|load_module)\([^\n]*aoqi_claim_check_for", source), name
         assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-claim-check\.py", source), name
     print("  ok  领取状态只读核验由 aoqi.claim_check 统一提供，调用脚本静态导入")
+
+def test_challenge_strategies_package_shared():
+    from aoqi import challenge_strategies
+    assert callable(challenge_strategies.build_query_js)
+    assert challenge_strategies.CMD_STRATEGY == "1036_1"
+    pkg = open(os.path.join(ROOT, "aoqi", "challenge_strategies.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-challenge-strategies.py"), encoding="utf-8").read()
+    assert "from aoqi.challenge_strategies import *" in wrapper and "def build_query_js(" not in wrapper
+    for name in ("aoqi-newbietraining.py", "aoqi-newbietraining-loop.py"):
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "challenge_strategies" in source, name
+        assert "aoqi_challenge_strategies_for_newbie" not in source, name
+        assert "aoqi_challenge_strategies_loop" not in source, name
+    print("  ok  官方通用挑战攻略 1036_1 核验由 aoqi.challenge_strategies 统一提供，入口脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())
