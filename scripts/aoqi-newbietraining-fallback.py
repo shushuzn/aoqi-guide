@@ -1043,6 +1043,48 @@ def _model_battle_start_dealt_bonus(model: dict[str, Any]) -> tuple[float, list[
     return bonus, sources
 
 
+def _model_battle_start_mods_by_scope(model: dict[str, Any], kind: str) -> tuple[float, float]:
+    """返回模型 battle_start 无条件触发的 (team 合计, self 合计) mod_dealt / mod_taken 值。"""
+    team = 0.0
+    self_v = 0.0
+    for tr in model.get("triggers") or []:
+        if not isinstance(tr, dict) or tr.get("on") != "battle_start" or tr.get("cond"):
+            continue
+        for op in tr.get("do") or []:
+            if not isinstance(op, dict) or op.get("op") != kind:
+                continue
+            who = op.get("who")
+            if who not in ("self", "team"):
+                continue
+            try:
+                v = float(op.get("v") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if who == "team":
+                team += v
+            else:
+                self_v += v
+    return team, self_v
+
+
+def _stage_enemy_stat_add(stage: dict[str, Any]) -> float:
+    rule = stage.get("rule") if isinstance(stage.get("rule"), dict) else {}
+    lc = rule.get("lingchu_lunhui") if isinstance(rule.get("lingchu_lunhui"), dict) else {}
+    try:
+        return float(lc.get("enemy_stat_add") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _stage_enemy_taken_mod(stage: dict[str, Any]) -> float:
+    rule = stage.get("rule") if isinstance(stage.get("rule"), dict) else {}
+    lc = rule.get("lingchu_lunhui") if isinstance(rule.get("lingchu_lunhui"), dict) else {}
+    try:
+        return float(lc.get("enemy_taken_mod") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _load_model_json(sid: str | None) -> dict[str, Any] | None:
     if not sid:
         return None
@@ -1169,6 +1211,24 @@ def infer_enemy_build_from_battle_log(
             "stats": md.get("stats") if isinstance(md.get("stats"), dict) else {},
         }
 
+    # battle_start 团队/自身增减伤：校准反推必须与引擎实际生效的 mod 一致，否则敌方面板会重复计算。
+    unique_enemy_models: dict[str, dict[str, Any]] = {}
+    for info in enemy_by_id.values():
+        unique_enemy_models.setdefault(str(info.get("sid")), info["model"])
+    team_dealt_start = 0.0
+    team_taken_start = 0.0
+    self_dealt_start: dict[str, float] = {}
+    self_taken_start: dict[str, float] = {}
+    for sid_key, model in unique_enemy_models.items():
+        td, sd = _model_battle_start_mods_by_scope(model, "mod_dealt")
+        tt, st = _model_battle_start_mods_by_scope(model, "mod_taken")
+        team_dealt_start += td
+        team_taken_start += tt
+        self_dealt_start[sid_key] = sd
+        self_taken_start[sid_key] = st
+    stage_add = _stage_enemy_stat_add(out)
+    stage_taken = _stage_enemy_taken_mod(out)
+
     own_by_id: dict[Any, dict[str, Any]] = {}
     for u in own_obs.get("units") or []:
         if not isinstance(u, dict) or u.get("teamPetId") is None:
@@ -1290,10 +1350,12 @@ def infer_enemy_build_from_battle_log(
                         k *= 0.5
                     if k <= 0.0:
                         continue
-                    raw = dmg / (k * att_factor)
+                    taken_factor = max(0.4, 1.0 + stage_taken + team_taken_start
+                                       + self_taken_start.get(str(sid), 0.0))
+                    raw = dmg / (k * att_factor * taken_factor)
                     stat = "pd" if sk["use"] == "pa" else "md"
-                    # raw = (atk - def) * mult + 0.05 * atk
-                    implied = atk - (raw - 0.05 * atk) / sk["mult"]
+                    # raw = (atk - def) * mult + 0.05 * atk；反解的是含关卡加成的有效防御，需减 stage_add 回填基础面板
+                    implied = atk - (raw - 0.05 * atk) / sk["mult"] - stage_add
                     add_sample(sid, stat, implied, adopted_stat=stat)
             else:
                 attacker = enemy_by_id.get(cci)
@@ -1302,7 +1364,13 @@ def infer_enemy_build_from_battle_log(
                 sk = skill_spec(attacker["model"], action.get("si"))
                 if not sk:
                     continue
-                att_bonus, att_src = _model_battle_start_dealt_bonus(attacker["model"])
+                att_bonus_self, att_src = _model_battle_start_dealt_bonus(attacker["model"])
+                # _model_battle_start_dealt_bonus 已含本模型的 team 项；改按全队 team 光环 + 自身 self 项统一计算。
+                t_dealt, s_dealt = _model_battle_start_mods_by_scope(attacker["model"], "mod_dealt")
+                att_bonus = team_dealt_start + self_dealt_start.get(str(attacker["sid"]), 0.0)
+                att_src = list(att_src)
+                if team_dealt_start:
+                    att_src.append(f"enemy_team_start:{team_dealt_start:g}")
                 attacker_bonus_by_sid[attacker["sid"]] = (att_bonus, att_src)
                 att_factor = max(0.05, 1.0 + att_bonus)
                 for target in targets:
@@ -1345,8 +1413,8 @@ def infer_enemy_build_from_battle_log(
                     raw = dmg / (k * att_factor)
                     dfn = float(defender["stats"].get("pd" if sk["use"] == "pa" else "md", 0.0) or 0.0)
                     stat = "pa" if sk["use"] == "pa" else "ma"
-                    # raw = (atk - dfn) * mult + 0.05 * atk
-                    implied = (raw + sk["mult"] * dfn) / (sk["mult"] + 0.05)
+                    # raw = (atk - dfn) * mult + 0.05 * atk；反解有效攻击后减去关卡加回填基础面板
+                    implied = (raw + sk["mult"] * dfn) / (sk["mult"] + 0.05) - stage_add
                     if lethal:
                         # 击杀时日志 att_hps 是至少打出的生命损失，反推值只作攻击力下界
                         add_lower_bound(sid, stat, implied)

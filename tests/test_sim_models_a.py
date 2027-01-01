@@ -1542,6 +1542,16 @@ def main() -> int:
         b._take_turn(ft)
         check(f"{name_f}: 超杀后获免疫1次受击", ft.immune == 1, str(ft.immune))
 
+    # 梵天[灵力枷锁]可被目标消耗 264 点[咒缚之力]无效（2027-01-01 灵初正理第1阵 7025 战报）
+    b = Battle(rules, {}, [(0, "320766")], [(0, "321760")], max_rounds=2)
+    ft2 = [u for u in b.units if u.sid == "320766"][0]
+    tg2 = [u for u in b.units if u.sid == "321760"][0]
+    tank(tg2)
+    tg2.flags["咒缚之力"] = 264
+    b._fire("battle_start", ft2)
+    check("梵天: 目标咒缚之力≥264 时消耗 264 令[灵力枷锁]无效",
+          tg2.stun == 0 and tg2.flags.get("咒缚之力") == 0, f"{tg2.stun} {tg2.flags}")
+
     # 319967 冥皇：超杀1纵列3位各100% + 对命中各目标200%双攻最大值毁灭伤害
     b = Battle(rules, {}, [(0, "319967")], [(2, "321760"), (5, "322380"), (8, "321943")], max_rounds=2)
     mh = [u for u in b.units if u.sid == "319967"][0]

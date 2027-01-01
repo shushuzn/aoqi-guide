@@ -176,3 +176,5 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 - **回话正文才算进展**：运行 `aoqi-compliance-guard.py progress` 时必须先已在回话正文输出同一句 `关键进展：…（耗时 X.XXs）`，再显式加 `--visible-in-reply` 落账；不加该开关会直接失败，禁止只写回执或日志。
 
 - **非终止状态一律禁止结束**：`stop-check` 对 progress/tests-passed/commit-pushed/confirm-failed 等内部继续态返回 `allowed=false`、`mustContinue=true`；即使 next_action/evidence 齐全也只返回退出码 3（字段完整但不允许结束），必须继续执行下一步。
+
+- **灵初[咒缚之力]对[灵力枷锁]的抵销**：引擎 `stun` 操作支持 `curse_cost`，目标 `flags["咒缚之力"]` 足够时先扣除该点数并使本次无法行动无效；模型可在顶层写 `curse_power` 作为进战初始[咒缚之力]（用于实战战报已证实拥有足够点数的单位）。梵天 `320766` 的[灵力枷锁]已写 `curse_cost: 264`；`7025` 因 2027-01-01 灵初正理第 1 阵战报中在[灵力枷锁]下仍首回合连续行动，按最低门槛写 `curse_power: 264`。缺少战报证据的单位不猜测初始值。

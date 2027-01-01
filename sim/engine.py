@@ -500,6 +500,9 @@ class Battle:
             non_direct_immune=bool(pf.get("non_direct_immune")),
             immune_unstoppable=bool(pf.get("immune_unstoppable")),
         )
+        _cp = float(spec.get("curse_power", 0) or 0)
+        if _cp > 0:
+            u.flags["咒缚之力"] = _cp
         self._uid += 1
         u.base_life = u.st["life"]
         u.hp = u.st["life"]
@@ -1440,9 +1443,15 @@ class Battle:
             # `n` 在 who 选择里是目标个数；`turns` 为每个目标叠加的无法行动次数（不写按 n）
             # [灵力枷锁] 属灵初负面，标准被动不免疫；仅原文明确「免疫无法行动效果」的精灵免疫。
             kill_sides = {str(x).upper() for x in ((self.stage.get("rule") or {}).get("stun_kill_sides") or [])}
+            curse_cost = float(op.get("curse_cost", 0) or 0)
             for t in targets:
                 if t.immune_unstoppable:
                     self._log(f"R{self.round} {t.name}[{t.side}] 免疫无法行动")
+                    continue
+                curse_have = float(t.flags.get("咒缚之力", 0) or 0)
+                if curse_cost > 0 and curse_have >= curse_cost:
+                    t.flags["咒缚之力"] = curse_have - curse_cost
+                    self._log(f"R{self.round} {t.name}[{t.side}] 消耗 {curse_cost:,.0f} 点[咒缚之力]令无法行动无效（剩 {curse_have - curse_cost:,.0f}）")
                     continue
                 t.stun += int(op.get("turns", op.get("n", 1)))
                 self._on_stunned(t)
@@ -2237,7 +2246,8 @@ class Battle:
             k = 1.0
         k *= max(0.05, 1.0 + att.mod_sum("dealt", self.round)
                  + sum(v for kk, v, h in att.hit_mods if kk == "dealt" and h > 0))
-        k *= max(0.05, 1.0 + dfd.mod_sum("taken", self.round)
+        # [受伤降低] 等减伤叠加后按原文上限 60% 生效（受伤倍率不得低于 0.4）。
+        k *= max(0.4, 1.0 + dfd.mod_sum("taken", self.round)
                  + sum(v for kk, v, h in dfd.hit_mods if kk == "taken" and h > 0))
         if crit:
             # 暴击：基础 2 倍 + 本次出手快照的暴伤提升
