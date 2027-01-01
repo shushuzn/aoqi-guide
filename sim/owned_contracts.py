@@ -7,24 +7,17 @@
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 INDEX_FILE = os.path.join(REPO, "docs", "data", "spirits-index.json")
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
 
-
-def _load_spirits_index_module():
-    path = os.path.join(REPO, "scripts", "aoqi-spirits-index.py")
-    spec = importlib.util.spec_from_file_location("aoqi_spirits_index_for_owned_contracts", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-SPIRITS_INDEX = _load_spirits_index_module()
+from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402
 
 
 def _norm(text: object) -> str:

@@ -94,7 +94,7 @@ JS 仅把 `myLeagueBriefInfo === null` 视为未入联盟（`leagueId=0`），`u
 全局扫描同步：三个活动脚本的普通成功分支经写后回读确认后置 `verifiedByReadback=true`；`aoqi-eternalbattlefield.py`、`aoqi-lingchuwen.py`、
 `aoqi-longtingxunli.py`、`aoqi-contract.py`、`aoqi-password-exchange.py`、`aoqi-relation.py` 的 JS 超时模板统一 clamp 至 ≥1ms 且 CLI 校验 `--wait-ms >= 1`，
 `aoqi-lingchuwen-loop.py`、`aoqi-newbietraining-loop.py` 同步校验透传参数。
-公共 `scripts/aoqi-write-utils.py` 的 `finalize_write_result` 默认保留调用方已置位的 `verifiedByReadback=true` 再与不确定写回读确认结果合并；
+公共 `aoqi.write_utils` 的 `finalize_write_result` 默认保留调用方已置位的 `verifiedByReadback=true` 再与不确定写回读确认结果合并；
 新增可选 `verified_by_readback` 参数供多轮写脚本显式覆盖统计推导，其余调用点行为不变。
 
 ### 活跃福利

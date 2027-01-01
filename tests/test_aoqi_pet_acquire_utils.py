@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi-pet-acquire-utils.py 公共宠物获取/进化工具离线测试。"""
+"""aoqi.pet_acquire 公共宠物获取/进化工具离线测试。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(ROOT, "scripts", "aoqi-pet-acquire-utils.py")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from aoqi import pet_acquire  # noqa: E402
+
 NODE = "node"
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_pet_acquire_utils_t", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return pet_acquire
 
 
 def test_resolve_routes_and_validation():

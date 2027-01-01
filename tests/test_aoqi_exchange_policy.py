@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""账号级禁换策略（scripts/aoqi-exchange-policy.py）离线测试。"""
+"""账号级禁换策略（aoqi.exchange_policy）离线测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MOD_PATH = os.path.join(ROOT, "scripts", "aoqi-exchange-policy.py")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 
 def load_policy():
-    spec = importlib.util.spec_from_file_location("aoqi_exchange_policy_test", MOD_PATH)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    from aoqi import exchange_policy
+    return exchange_policy
 
 
 def test_rule_set_covers_global_ban_list():
@@ -157,7 +156,7 @@ def main():
     test_similar_names_and_non_forbidden_keys_not_blocked()
     test_choice_material_option_policy_and_strengthen_fallback()
     test_annotate_item_sets_and_clears_reason()
-    print("aoqi-exchange-policy tests passed")
+    print("aoqi.exchange_policy tests passed")
 
 
 if __name__ == "__main__":

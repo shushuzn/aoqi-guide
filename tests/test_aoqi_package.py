@@ -377,6 +377,23 @@ def test_scripts_import_write_utils_statically():
     assert "aoqi-compliance-guard.py" in static_scripts and "aoqi-inventory.py" in static_scripts
     print("  ok  脚本统一静态导入 aoqi.write_utils，无动态加载包装")
 
+def test_legacy_compat_script_wrappers_removed():
+    legacy = (
+        "aoqi-write-utils.py", "aoqi-challenge-policy.py", "aoqi-cultivation-policy.py",
+        "aoqi-exchange-policy.py", "aoqi-spirits-index.py", "aoqi-pet-acquire-utils.py",
+    )
+    for name in legacy:
+        assert not os.path.exists(os.path.join(SCRIPTS, name)), name
+    for base in (SCRIPTS, os.path.join(ROOT, "sim")):
+        for name in sorted(os.listdir(base)):
+            if not name.endswith(".py"):
+                continue
+            source = open(os.path.join(base, name), encoding="utf-8").read()
+            for legacy_name in legacy:
+                assert legacy_name not in source, (name, legacy_name)
+    print("  ok  旧公共模块脚本兼容入口已移除，脚本与模拟器不再引用")
+
+
 def test_package_has_no_dynamic_loader():
     pkg_dir = os.path.join(ROOT, "aoqi")
     files = []

@@ -7,11 +7,14 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "scripts")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 
 def load_mod(name: str, filename: str):
@@ -374,7 +377,7 @@ def test_bridge_top_actions_filters_infeasible_before_limit(policy, pareto, brid
 
 
 def main():
-    policy = load_mod("policy_contract_test", "aoqi-cultivation-policy.py")
+    from aoqi import cultivation_policy as policy
     pareto = load_mod("pareto_contract_test", "aoqi-cultivate-pareto.py")
     auto = load_mod("auto_contract_test", "aoqi-cultivate-pareto-auto.py")
     bridge = load_mod("bridge_contract_test", "aoqi-challenge-bridge.py")

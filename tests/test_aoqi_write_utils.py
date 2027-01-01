@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi-write-utils.py 公共工具测试：原子写入、写响应分类、刷新状态/退出码与对象列表校验。"""
+"""aoqi.write_utils 公共工具测试：原子写入、写响应分类、刷新状态/退出码与对象列表校验。"""
 from __future__ import annotations
 
 import datetime as dt
-import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "scripts")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from aoqi import write_utils  # noqa: E402
 
 
 def load_mod():
-    path = os.path.join(SCRIPTS, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return write_utils
 
 
 def test_atomic_write_text_and_json():
@@ -164,26 +164,25 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
         src = open(os.path.join(SCRIPTS, path), encoding="utf-8").read()
         if re.search(r'open\(\s*(?:out_path|args\.out)\s*,\s*["\']w', src):
             problems.append(f"{path}: 直接写 out_path/args.out")
-        if path != "aoqi-write-utils.py":
-            if re.search(r'open\([^\n]*?,\s*["\'](?:w|a)["\']', src):
-                problems.append(f"{path}: 存在 open(..., 'w'/'a') 非原子文本写")
-            if re.search(r'\bjson\.dump\s*\(', src):
-                problems.append(f"{path}: 存在 json.dump 非原子写")
+        if re.search(r'open\([^\n]*?,\s*["\'](?:w|a)["\']', src):
+            problems.append(f"{path}: 存在 open(..., 'w'/'a') 非原子文本写")
+        if re.search(r'\bjson\.dump\s*\(', src):
+            problems.append(f"{path}: 存在 json.dump 非原子写")
         for m in re.finditer(r'(?ms)^def\s+(?:write_json|write_json_atomic|_write_json)\b.*?(?=^\S|\Z)', src):
             block = m.group(0)
             if "open(" in block or "json.dump(" in block:
                 problems.append(f"{path}: 本地 JSON 写助手仍直接写文件")
-        if path != "aoqi-write-utils.py" and "classifyWriteResp" in src:
+        if "classifyWriteResp" in src:
             if "__WRITE_RESP_CLASSIFIER__" not in src or "inject_write_resp_classifier" not in src:
                 problems.append(f"{path}: JS 模板缺少分类器占位符注入校验")
         public_data_builders = {"fetch_h5_pet.py", "fetch_h5_evo_config.py", "export_challenge_pool.py"}
-        if (path != "aoqi-write-utils.py" and path not in public_data_builders
+        if (path not in public_data_builders
                 and 'add_argument("--out' in src and "assert_outside_repo" not in src):
             problems.append(f"{path}: 声明输出路径参数但未调用共享 assert_outside_repo")
         secondary_paths = re.findall(
             r'add_argument\(\s*["\'](--(?:owned-out|blocked-cache|stage-out|battle-log-out|battle-log-dir))',
             src)
-        if secondary_paths and path != "aoqi-write-utils.py" and path not in public_data_builders:
+        if secondary_paths and path not in public_data_builders:
             if "assert_outside_repo" not in src:
                 problems.append(f"{path}: 次级写路径参数 {secondary_paths} 未调用共享 assert_outside_repo")
             for arg in secondary_paths:
@@ -206,7 +205,7 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
         if path == "aoqi-preclaim-refresh.py":
             if 'WRITE_UTILS.assert_outside_repo(path, label="拥有缓存路径", repo_root=REPO)' not in src:
                 problems.append("aoqi-preclaim-refresh.py: 拥有缓存写入缺少共享仓库外校验")
-        if path != "aoqi-write-utils.py" and "ambiguousConfirmedWrite" in src:
+        if "ambiguousConfirmedWrite" in src:
             if "finalize_write_result" not in src and "write_uncertainty_warnings" not in src:
                 problems.append(f"{path}: 不确定写告警未收口到公共助手")
             if "finalize_write_result" not in src and "ambiguousPendingWrite" not in src:

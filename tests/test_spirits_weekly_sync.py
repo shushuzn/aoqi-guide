@@ -15,6 +15,8 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "scripts")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 
 def load_mod(name: str, filename: str):
@@ -43,7 +45,7 @@ def write_json(path: Path, data) -> None:
 
 
 def test_shared_normalize_name():
-    mod = load_mod("aoqi_spirits_index_for_test", "aoqi-spirits-index.py")
+    from aoqi import spirits_index as mod
     assert mod.normalize_name(" 不灭者•巴兰（神光） ") == "不灭者·巴兰(神光)"
     assert mod.normalize_name("蓝蓝露・灵初") == "蓝蓝露·灵初"
     assert mod.strip_attr_suffix("不灭者·巴兰（神光）") == "不灭者·巴兰"

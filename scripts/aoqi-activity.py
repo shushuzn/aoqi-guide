@@ -820,7 +820,7 @@ REBACK_EXCHANGE_GOODS_LV4 = [
     {"index": 163, "tabId": 7, "name": "皮肤碎片*1", "kind": "BatchMaterial", "grant": {"type": 4, "id": 3063, "num": 1}, "simpleParams": "BatchMaterial,4:3063:1,1792", "daibiId": 2, "cost": 30, "limit": 100},
 ]
 REBACK_EXCHANGE_GOOD_KIND_LABELS = {"CommonEnhancePrize": "指定精灵养成", "BatchMaterial": "批量材料"}
-# 回归兑换商店禁换规则统一由 scripts/aoqi-exchange-policy.py 提供；红星（index 152）为最高优先兑换项。
+# 回归兑换商店禁换规则统一由 aoqi.exchange_policy 提供；红星（index 152）为最高优先兑换项。
 # 预览只列出可推荐商品（排除 forbidden），apply 端按同一规则硬阻断。
 for _g in REBACK_EXCHANGE_GOODS_LV4:
     EXCHANGE_POLICY.annotate_item(_g)

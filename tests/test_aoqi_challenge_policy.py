@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""挑战同阵刷关全局策略（scripts/aoqi-challenge-policy.py）离线测试。"""
+"""挑战同阵刷关全局策略（aoqi.challenge_policy）离线测试。"""
 from __future__ import annotations
 
 import importlib.util
 import os
 import re
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MOD_PATH = os.path.join(ROOT, "scripts", "aoqi-challenge-policy.py")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 
 def load_policy():
-    spec = importlib.util.spec_from_file_location("aoqi_challenge_policy_test", MOD_PATH)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    from aoqi import challenge_policy
+    return challenge_policy
 
 
 def test_policy_validation():
@@ -110,7 +110,7 @@ def main():
     test_scripts_use_shared_policy()
     test_loop_core_rejects_below_ten()
     test_attempt_ledger_excludes_repeated_lineup()
-    print("aoqi-challenge-policy tests passed")
+    print("aoqi.challenge_policy tests passed")
 
 
 if __name__ == "__main__":
