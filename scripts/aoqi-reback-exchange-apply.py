@@ -900,6 +900,50 @@ def load_goods_meta() -> dict[int, dict[str, Any]]:
     return meta
 
 
+def fetch_official_activity_items(client, activity_js_path: str | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """读取当前官方回归活动 JS，防止静态候选表过期导致把不在名单的精灵送入写请求。"""
+    cfg_mod = load_module("aoqi_activity_config_for_reback_apply", "aoqi-activity-config.py")
+    if activity_js_path:
+        with open(activity_js_path, encoding="utf-8") as f:
+            text = f.read()
+        info = {"mode": "js-file", "sources": [os.path.abspath(activity_js_path)]}
+    else:
+        res = client.eval(cfg_mod.build_fetch_js(cfg_mod.DEFAULT_MATCH))
+        if not isinstance(res, dict) or not isinstance(res.get("files"), dict):
+            raise ValueError("未能从当前游戏页读取官方活动资源列表")
+        texts: list[str] = []
+        sources: list[str] = []
+        for url, body in res["files"].items():
+            if isinstance(body, str) and body and "ArrayData" in body:
+                texts.append(body)
+                sources.append(str(url))
+        if not texts:
+            raise ValueError("当前游戏页资源中未找到回归活动 ArrayData 配置；请确认活动已加载或改用 --activity-js")
+        text = "\n".join(texts)
+        info = {"mode": "live-h5", "sources": sources}
+    items = cfg_mod.extract_exchange_items(text, tier=4)
+    if not items:
+        raise ValueError("官方活动 JS 未解析到 tier=4 商品配置")
+    return items, dict(info, itemCount=len(items))
+
+
+def check_official_activity_config(client, requested_items: list[int],
+                                   meta_map: dict[int, dict[str, Any]],
+                                   goods_map: dict[int, dict[str, Any]],
+                                   activity_js_path: str | None = None) -> dict[str, Any]:
+    cfg_mod = load_module("aoqi_activity_config_for_reback_apply_cmp", "aoqi-activity-config.py")
+    try:
+        live_items, info = fetch_official_activity_items(client, activity_js_path)
+    except Exception as exc:
+        return {"ok": False, "error": f"官方活动配置实时核对失败：{exc}", "requested": list(requested_items)}
+    cmp_result = cfg_mod.compare_items(live_items, meta_map, goods_map, only_indices=requested_items)
+    cmp_result.update(info)
+    cmp_result["requested"] = list(requested_items)
+    if not cmp_result.get("ok"):
+        cmp_result["error"] = "官方活动配置已更新，仓库静态商品表与当前官方配置不一致，已阻止预览/兑换；请先用 aoqi-activity-config.py 核对并同步静态表"
+    return cmp_result
+
+
 def parse_currencies(raw: dict[str, Any]) -> dict[int, int]:
     """严格解析商店货币串 `cn="1:0#2:831"`，畸形分段直接抛 ValueError。"""
     if not isinstance(raw, dict):
@@ -1789,6 +1833,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--throttle-ms", type=int, default=1050, help="相邻写请求间隔毫秒数（默认 1050）")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包毫秒数（默认 8000）")
     ap.add_argument("--evo-config", default=DEFAULT_EVO_CONFIG, help="官方 pet-evo-config.json 路径")
+    ap.add_argument("--activity-js", help="官方回归活动 JS 文件（离线核对候选表；默认从当前游戏页资源实时抓取）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}；必须在仓库外）")
     ap.add_argument("--owned-out", help="写前刷新的拥有精灵缓存路径（默认仓库上级 aoqi-owned.json）")
     ap.add_argument("--strict-refresh", action="store_true", help="写后拥有缓存刷新失败时返回独立非零退出码 3")
@@ -1846,6 +1891,19 @@ def main(argv: list[str] | None = None) -> int:
     }
     final_status = False
     with client:
+        activity_check = check_official_activity_config(
+            client, items, meta_map, goods_map, args.activity_js)
+        result["activityConfigCheck"] = activity_check
+        if not activity_check.get("ok"):
+            result["ok"] = False
+            result["error"] = activity_check.get("error") or "官方活动配置核对失败"
+            result["elapsedSec"] = round(time.time() - started, 1)
+            WRITE_UTILS.atomic_write_json(out_path, result, indent=1)
+            print(json.dumps({
+                "ok": False, "applied": bool(args.apply), "out": out_path,
+                "error": result["error"], "activityConfigCheck": activity_check,
+            }, ensure_ascii=False))
+            return 4
         if batch_pet_ids:
             result["batches"] = []
             all_outcomes: list[dict[str, Any]] = []

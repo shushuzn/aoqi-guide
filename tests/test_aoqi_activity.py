@@ -56,8 +56,8 @@ def test_rules_sanity():
     assert next(t for t in tasks if t["type"] == 9 and t["index"] == 19)["need"] == 2000
     assert next(t for t in tasks if t["type"] == 6 and t["index"] == 0)["reward"] == "1:65#2:45"
     pets = {p["index"]: p for p in mod.REBACK_EXCHANGE_PETS_LV4}
-    assert len(pets) == 39 and 163 not in pets
-    assert pets[162]["name"] == "SSS精灵任选" and pets[162]["cost"] == 800 and pets[162]["choice"] is True
+    assert len(pets) == 38 and 163 not in pets and 171 not in pets
+    assert pets[162]["name"] == "SSS精灵任选" and pets[162]["cost"] == 900 and pets[162]["choice"] is True
     assert pets[156]["cost"] == 420 and pets[195]["cost"] == 200
     assert mod.REBACK_EXCHANGE_SHOP_ID == 11 and mod.REBACK_DAIBI_NAMES[2] == "回归精灵币"
     assert mod.QJFK_ACT_ID == 5920 and len(mod.QJFK_REWARDS) == 6
@@ -484,7 +484,9 @@ def test_reback_exchange_goods_metadata():
     assert all(goods[i]["kind"] == "CommonEnhancePrize" and goods[i]["daibiId"] == 1 for i in range(147, 155))
     assert goods[147]["cost"] == 45 and goods[147]["limit"] == 12 and 7266 in goods[147]["candidates"]
     assert goods[155]["kind"] == "BatchMaterial" and goods[155]["grant"] == {"type": 8, "id": 1, "num": 7000}
-    assert goods[155]["daibiId"] == 1 and goods[155]["cost"] == 2 and goods[155]["limit"] == 270
+    assert goods[155]["daibiId"] == 1 and goods[155]["cost"] == 2 and goods[155]["limit"] == 420
+    assert len(goods[154]["candidates"]) == 91 and 6547 not in goods[154]["candidates"]
+    assert 6567 in goods[154]["candidates"] and 6515 in goods[154]["candidates"] and 6722 not in goods[154]["candidates"]
     assert goods[163]["grant"] == {"type": 4, "id": 3063, "num": 1} and goods[163]["daibiId"] == 2
     assert mod.REBACK_EXCHANGE_GOOD_KIND_LABELS["CommonEnhancePrize"] == "指定精灵养成"
     assert 155 in mod.REBACK_EXCHANGE_FORBIDDEN_GOODS and goods[155]["forbiddenReason"]
@@ -498,11 +500,12 @@ def test_reback_exchange_metadata():
     mod = load_mod()
     pets = {p["index"]: p for p in mod.REBACK_EXCHANGE_PETS_LV4}
     assert all(p.get("exchangeType") in ("PetOpen", "PetGain", "Choice") for p in pets.values())
-    assert pets[164]["exchangeType"] == "PetOpen" and pets[164]["raceId"] == 6631
-    assert pets[164]["prereqRaceId"] == 6623 and pets[164]["prereqName"] == "[灵初]创迹清玄·昆仑"
-    assert pets[164]["directNew"] is False
-    assert pets[171]["exchangeType"] == "PetOpen" and pets[171]["prereqRaceId"] == 6009
-    assert pets[171]["directNew"] is True and pets[171]["evoType"] == 3
+    assert pets[164]["exchangeType"] == "PetOpen" and pets[164]["raceId"] == 7190
+    assert pets[164]["name"] == "[灵初]封魔安魂·黛安娜"
+    assert pets[164]["prereqRaceId"] == 6001 and pets[164]["prereqName"] == "[神运]封魔禁邪·黛安娜"
+    assert pets[164]["directNew"] is True
+    assert pets[169]["exchangeType"] == "PetGain" and pets[169]["raceId"] == 7210
+    assert pets[169]["prereqRaceId"] == 0
     assert pets[195]["raceId"] == 6916 and pets[195]["evoType"] == 3 and pets[195]["directNew"] is True
     assert pets[172]["exchangeType"] == "PetOpen" and pets[172]["prereqRaceId"] == 7115
     assert pets[172]["directNew"] is False and pets[172]["evoType"] == 2
@@ -511,8 +514,10 @@ def test_reback_exchange_metadata():
     assert pets[185]["exchangeType"] == "PetGain" and pets[185]["raceId"] == 7011
     assert pets[185]["prereqRaceId"] == 0
     choice = pets[162]
-    assert choice["exchangeType"] == "Choice" and len(choice["options"]) == 6
+    assert choice["exchangeType"] == "Choice" and len(choice["options"]) == 8
     opts = {o["raceId"]: o for o in choice["options"]}
+    assert opts[7257]["name"] == "[灵初]撼空龙皇·修尔" and opts[7257]["prereqRaceId"] == 6018
+    assert opts[7397]["name"] == "[灵初]辉金龙皇·阿瑞斯" and opts[7397]["directNew"] is True
     assert opts[6780]["exchangeType"] == "PetGain" and opts[6780]["name"] == "[灵初]十字幻梦·妮卡"
     assert all(opts[r]["exchangeType"] == "PetOpen" and opts[r]["directNew"] is False
                for r in (6705, 6521, 7042))
@@ -541,7 +546,7 @@ def test_reback_exchange_metadata():
         elif e.get("evoType") == 3:
             assert p["directNew"] is True, p["name"]
             checked_direct_new += 1
-    assert checked_open >= 7 and checked_direct_new >= 35
+    assert checked_open >= 6 and checked_direct_new >= 36
     js = mod.build_activity_js(["reback-task"], False, 1050, 8000)
     assert "evoType: p.evoType || 0, directNew: !!p.directNew" in js
     print("  ok  回归兑换按官方 simpleParams/evoType 区分 PetOpen 需前置与 directNew 直接新获得")

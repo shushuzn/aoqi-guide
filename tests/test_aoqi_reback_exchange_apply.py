@@ -181,7 +181,7 @@ class PlanTests(unittest.TestCase):
                 {"index": 0, "isJunior": True, "isLighted": False, "isExclusive": False, "isSenior": False},
                 {"index": 1, "isSenior": True, "isLighted": False, "isExclusive": False, "isJunior": False},
             ]})
-        pet = {"id": 288, "raceId": 6531, "name": "[灵初]溯游忆梦·弥梦离", "level": 1, "bag": "pack",
+        pet = {"id": 288, "raceId": 6567, "name": "[灵初]炽狱狂神·龙炎", "level": 1, "bag": "pack",
                "reachCombo": {"84": False}, "astrolabeChains": chains}
         raw = snap([pet], cn="1:1400#2:311")
         raw["exchangeRaw"]["bi154"] = {"tl": 0}
@@ -750,6 +750,45 @@ class PlanTests(unittest.TestCase):
         self.assertIn("warehouse 返回不是数组", ex_js)
         self.assertIn("pack 返回不是数组", ex_js)
         self.assertIn("strictFlag(pv.pg", ex_js)
+
+    def test_official_activity_config_freshness_gate_blocks_stale_candidate_list(self):
+        goods = self.mod.load_goods_meta()
+        cands = list(goods[154]["candidates"])
+
+        def make_js(candidate_list):
+            simple = "CommonEnhancePrize,-1,1792,84," + "#".join(str(x) for x in candidate_list)
+            return ("var l={};l.ArrayData=[{index:154,showId:154,tabId:1,"
+                    "basicDescription:\"指定精灵满1条星迹\",simpleParams:\"" + simple + "\","
+                    "daibi:\"1:80\",limit:\"6:32\",lvFlag:\"NewBack30Day$4\",flag1:\"\",flag2:\"\"}];")
+
+        with tempfile.TemporaryDirectory() as td:
+            fresh = os.path.join(td, "fresh.js")
+            with open(fresh, "w", encoding="utf-8") as f:
+                f.write(make_js(cands))
+            ok = self.mod.check_official_activity_config(None, [154], {}, goods, fresh)
+            self.assertTrue(ok["ok"], ok)
+            self.assertEqual(ok["checked"], 1)
+
+            # 旧配置曾包含 6547（金玉），当前官方配置已移除；静态表若仍按旧名单必须被拦下。
+            stale = os.path.join(td, "stale.js")
+            with open(stale, "w", encoding="utf-8") as f:
+                f.write(make_js(cands + [6547]))
+            bad = self.mod.check_official_activity_config(None, [154], {}, goods, stale)
+            self.assertFalse(bad["ok"])
+            self.assertTrue(any("154 candidates" in x for x in bad["mismatches"]), bad)
+            self.assertIn("已阻止预览/兑换", bad.get("error", ""))
+
+            class FakeClient:
+                def eval(self, _js):
+                    return {"files": {"https://example.test/r2026tab4dailytask~live.js": make_js(cands)}}
+            live = self.mod.check_official_activity_config(FakeClient(), [154], {}, goods, None)
+            self.assertTrue(live["ok"], live)
+            self.assertEqual(live["mode"], "live-h5")
+
+            missing = self.mod.check_official_activity_config(
+                None, [154], {}, {}, fresh)
+            self.assertFalse(missing["ok"])
+            self.assertTrue(any("未在仓库静态配置中" in x for x in missing["mismatches"]), missing)
 
     def test_out_must_be_outside_repo(self):
         out = os.path.join(ROOT, "should-not-write.json")

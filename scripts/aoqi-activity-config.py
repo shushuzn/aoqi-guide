@@ -162,7 +162,13 @@ def extract_exchange_items(text: str, tier: int = 4) -> list[dict[str, Any]]:
 
 
 def compare_items(items: list[dict[str, Any]], pets_meta: dict[int, dict[str, Any]],
-                  goods_meta: dict[int, dict[str, Any]]) -> dict[str, Any]:
+                  goods_meta: dict[int, dict[str, Any]],
+                  only_indices: list[int] | set[int] | None = None) -> dict[str, Any]:
+    if only_indices is not None:
+        wanted = {int(x) for x in only_indices}
+        items = [x for x in items if int(x.get("index") or 0) in wanted]
+        pets_meta = {k: v for k, v in pets_meta.items() if int(k) in wanted}
+        goods_meta = {k: v for k, v in goods_meta.items() if int(k) in wanted}
     mismatches: list[str] = []
     seen: set[int] = set()
     for item in items:
