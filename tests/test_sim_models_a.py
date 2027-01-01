@@ -2003,6 +2003,13 @@ def main() -> int:
     stage2 = json.load(open(os.path.join(SIM_DIR, "stages", "lingchuzhengli-2.json"), encoding="utf-8"))
     check("第2关: 标记精灵为7025", "7025" in stage2.get("rule", {}).get("lingchu_lunhui", {}).get("enemy_marked_sids", []))
     check("第2关: 6623超物攻按战报校准为1566459", stage2.get("enemy_panel", {}).get("6623", {}).get("pa") == 1566459)
+    check("第2关: 元皇初始气势50/灵盾1394432已按真实战报校准",
+          stage2.get("own_initial_vigour", {}).get("319809") == 50
+          and stage2.get("own_initial_shield", {}).get("319809") == 1394432)
+    _k6 = sp.get("6623", {})
+    _kcombo = [tr for tr in _k6.get("triggers", []) if tr.get("on") == "after_act"
+               and any(op.get("op") == "flag" and op.get("name") == "extra_actions" for op in tr.get("do", []))]
+    check("模型6623: 超杀后[二段连击]赋予额外出手2次", bool(_kcombo), str(_kcombo))
 
 
     # 6777 以撒克隆系统：进战克隆同横排最前1位，落在己阵最靠前空位；超杀支援克隆体
