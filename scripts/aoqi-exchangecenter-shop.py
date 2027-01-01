@@ -432,7 +432,14 @@ __WRITE_RESP_CLASSIFIER__
     } catch (e) { if (done) return; done = true; cleanup(); resolve({__error: (e && e.message) || String(e), cmd: cmd}); }
   });
   const itemSvc = safe(() => SC.getService('ItemService'));
+  const equipmentSvc = safe(() => SC.getService('Equipment4PetService'));
   const qtyOf = (t, id) => {
+    if (Number(t) === 24 && equipmentSvc && typeof equipmentSvc.getAllEquipmentArr === 'function') {
+      const arr = safe(() => equipmentSvc.getAllEquipmentArr()) || [];
+      let count = 0;
+      for (const it of arr) if (Number(it && it.defineId) === Number(id)) count += 1;
+      return count;
+    }
     const q = safe(() => itemSvc && itemSvc.getMyItemQuantityById(Number(id)));
     if (q !== null) return n(q);
     return n(safe(() => A.ActUtil.getMyMaterilaById(Number(t), Number(id))));
@@ -483,7 +490,14 @@ __WRITE_RESP_CLASSIFIER__
   const readOk = (r) => !!(r && !r.__timeout && !r.__error
     && (r['$'] === undefined || isNonFatalDollar(r['$'])) && Number(r.r) === 1);
   const itemSvc = safe(() => SC.getService('ItemService'));
+  const equipmentSvc = safe(() => SC.getService('Equipment4PetService'));
   const qtyOf = (t, id) => {
+    if (Number(t) === 24 && equipmentSvc && typeof equipmentSvc.getAllEquipmentArr === 'function') {
+      const arr = safe(() => equipmentSvc.getAllEquipmentArr()) || [];
+      let count = 0;
+      for (const it of arr) if (Number(it && it.defineId) === Number(id)) count += 1;
+      return count;
+    }
     const q = safe(() => itemSvc && itemSvc.getMyItemQuantityById(Number(id)));
     if (q !== null) return n(q);
     return n(safe(() => A.ActUtil.getMyMaterilaById(Number(t), Number(id))));

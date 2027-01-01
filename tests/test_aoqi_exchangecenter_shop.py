@@ -121,10 +121,12 @@ def test_js_templates():
     read_js = mod.build_read_js(cat, 7000)
     assert "1008_20240301_shop_0" in read_js and "5217" in read_js and "5428" in read_js
     assert "__WRITE_RESP_CLASSIFIER__" not in read_js and "isNonFatalDollar" in read_js
+    assert "Equipment4PetService" in read_js and "Number(t) === 24" in read_js
     plan = mod.build_plan(snapshot(), cat, [{"page": 9, "tab": "normal-essence", "itemId": 10, "qty": 579}])
     buy = plan["buys"][0]
     apply_js = mod.build_apply_js(buy, 7000, 1200)
     assert "1008_20240301_shop_1" in apply_js and "classifyWriteResp" in apply_js
+    assert "Equipment4PetService" in apply_js and "Number(t) === 24" in apply_js
     assert '"serverId":5428' in apply_js and '"itemId":10' in apply_js and '"qty":579' in apply_js
     assert '"costType":4' in apply_js and '"rewardId":2112' in apply_js
     print("  ok  只读/写 JS 模板命令、配置与共享写响应分类器注入")
