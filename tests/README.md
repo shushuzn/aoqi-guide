@@ -138,7 +138,7 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_check_repo_hygiene.py` | 仓库卫生、Markdown 链接（含跨行/未闭合）/锚点/模板/体积/长行/重复体检（含未跟踪未忽略文件）、文档与测试索引、过程套话与项目管理门禁 |
-| `tests/test_aoqi_package.py` | `aoqi/` 公共包路径/CDP 配置、JSON 原子写入与 schema 校验、每日签到自选纯规则层与状态/计划纯逻辑、会话/公共写工具/商店共享支持/操作门禁核心复用公共包、全部脚本静态导入 `aoqi.write_utils` 且无动态加载约束、Makefile 测试自动发现 |
+| `tests/test_aoqi_package.py` | `aoqi/` 公共包路径/CDP 配置、JSON 原子写入与 schema 校验、每日签到自选纯规则层与状态/计划纯逻辑、会话/公共写工具/商店共享支持/操作门禁核心/拥有刷新与图鉴匹配复用公共包、全部脚本静态导入 `aoqi.write_utils` 且无动态加载约束、Makefile 测试自动发现 |
 | `tests/test_challenge_picker.py` | 公开挑战候选池 /4 导出过滤、本地建模/关卡/缩略图、共享前置节点与多步前置链（深度/截断/获取状态）、候选池结构校验、raceId 双匹配、JS/Python 评分与统计口径一致、未知字段理由、前置汇总/筛选、收益/综合排序、本地三档筛选、搜索、前置降权、复制文案与页面静态约束 |
 | `tests/test_export_modeled.py` | 已建模 id 收集、`modeled-sids.json` 导出与 `--check` 一致校验 |
 | `tests/test_archive_scripts.py` | 图鉴/头像/H5 归档脚本离线重建、缺失缓存退出码、原子写失败清理与结果结构 |

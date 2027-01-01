@@ -70,12 +70,15 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import api_client  # noqa: E402
+from aoqi import (
+    api_client,  # noqa: E402
+    preclaim,  # noqa: E402
+)
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_preclaim_module() -> Any:
-    return _load_module("aoqi_preclaim_vipdiamond", "aoqi-preclaim-refresh.py")
+    return preclaim
 
 
 WRITE_UTILS = WRITE_UTILS

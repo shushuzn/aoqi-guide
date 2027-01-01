@@ -175,7 +175,7 @@ def test_direct_new_gain_plan_and_js():
 
 def test_refresh_owned_after_apply_snapshot():
     mod = load_mod()
-    preclaim = mod.load_module("aoqi_preclaim_for_evo_posttest", "aoqi-preclaim-refresh.py")
+    from aoqi import preclaim
     td = tempfile.mkdtemp()
     path = os.path.join(td, "aoqi-owned.json")
     with open(path, "w", encoding="utf-8") as f:
@@ -221,7 +221,6 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
     td = tempfile.mkdtemp()
     out = os.path.join(td, "out.json")
     owned = os.path.join(td, "aoqi-owned.json")
-    real_loader = mod.load_module
     before = [{"id": 27, "raceId": 5257, "name": "[神运]神愿千金·金玉", "level": 8, "bag": "vip"}]
     state = {
         "after": {"pack": [{"id": 27, "raceId": 6547, "name": "[灵初]千金铸运·金玉", "level": 8, "bag": "pack"}], "warehouse": []},
@@ -262,7 +261,6 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    mod.load_module = real_loader
     old_api_loader = mod.load_api_module
     mod.load_api_module = lambda: FakeAPI
     try:
@@ -309,8 +307,7 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
         assert saved3["ok"] is False and saved3["verifiedByReadback"] is False
         assert any("server r=-1" in e for e in saved3["errors"])
     finally:
-        mod.load_module = real_loader
-        mod.load_api_module = old_api_loader
+            mod.load_api_module = old_api_loader
     print("  ok  pet-evo 超时不确定写回读确认成功、未确认失败与明确失败不误判")
 
 
@@ -363,7 +360,6 @@ def test_readonly_recheck_reports_already_evolved():
     mod = load_mod()
     td = tempfile.mkdtemp()
     out = os.path.join(td, "out.json")
-    real_loader = mod.load_module
     state = {"pets": [{"id": 27, "raceId": 6547, "name": "[灵初]千金铸运·金玉", "level": 8, "bag": "pack"}]}
 
     class FakeClient:
@@ -390,7 +386,6 @@ def test_readonly_recheck_reports_already_evolved():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    mod.load_module = real_loader
     old_api_loader = mod.load_api_module
     mod.load_api_module = lambda: FakeAPI
     try:
@@ -412,8 +407,7 @@ def test_readonly_recheck_reports_already_evolved():
         assert saved2["ok"] is False and saved2["state"]["verdict"] == "unknown"
         assert any("只读状态判定 verdict=unknown" in e for e in saved2["errors"])
     finally:
-        mod.load_module = real_loader
-        mod.load_api_module = old_api_loader
+            mod.load_api_module = old_api_loader
     print("  ok  1022_1 超时后只读复核直接给出已进化/未知结论")
 
 
@@ -435,7 +429,6 @@ def test_main_rejects_owned_target_without_write():
     mod = load_mod()
     td = tempfile.mkdtemp()
     out = os.path.join(td, "out.json")
-    real_loader = mod.load_module
     writes = []
     pets = [
         {"id": 27, "raceId": 5257, "name": "[神运]神愿千金·金玉", "level": 8, "bag": "pack"},
@@ -469,7 +462,6 @@ def test_main_rejects_owned_target_without_write():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    mod.load_module = real_loader
     old_api_loader = mod.load_api_module
     mod.load_api_module = lambda: FakeAPI
     try:
@@ -482,8 +474,7 @@ def test_main_rejects_owned_target_without_write():
         assert saved["state"]["verdict"] == "target_owned"
         assert any("已拥有" in e for e in saved["errors"])
     finally:
-        mod.load_module = real_loader
-        mod.load_api_module = old_api_loader
+            mod.load_api_module = old_api_loader
     print("  ok  pet-evo 目标已拥有时 apply 被阻断且零写入")
 
 

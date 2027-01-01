@@ -25,6 +25,7 @@ if REPO not in sys.path:
 
 from aoqi import (
     api_client,  # noqa: E402
+    preclaim,  # noqa: E402
     shop_support,  # noqa: E402
 )
 from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
@@ -1615,7 +1616,7 @@ def main(argv: list[str] | None = None) -> int:
 
     inv_keys = pick_inventory_keys(picks, items)
     api = api_client
-    refresh_mod = load_module("aoqi_preclaim_refresh_for_eternalbattlefield_shop", "aoqi-preclaim-refresh.py")
+    refresh_mod = preclaim
     client = api.AQLibClient(
         cdp=args.cdp, headless=bool(args.headless),
         chromium=args.chromium or os.environ.get("AOQI_CHROMIUM"), startup_timeout=60,

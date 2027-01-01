@@ -166,18 +166,19 @@ def test_pool_refresh_failure_reports_warning_without_failing_cache():
     mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_pool_fail_test")
     td = tempfile.mkdtemp()
     path = os.path.join(td, "aoqi-owned.json")
-    orig_write = mod.atomic_write_text
+    from aoqi import preclaim as preclaim_pkg
+    orig_write = preclaim_pkg.atomic_write_text
 
     def fail_pool(target, content, mode=None):
         if str(target).endswith("aoqi-own-pool.json"):
             raise OSError("pool disk full")
         return orig_write(target, content, mode=mode)
 
-    mod.atomic_write_text = fail_pool
+    preclaim_pkg.atomic_write_text = fail_pool
     try:
         info = mod.refresh_owned_from_snapshot(snapshot(), out_path=path, source="pool-fail")
     finally:
-        mod.atomic_write_text = orig_write
+        preclaim_pkg.atomic_write_text = orig_write
     assert info["ok"] is True
     assert info["poolError"] == "pool disk full"
     assert info["warnings"] == ["候选池刷新失败：pool disk full"]
@@ -228,9 +229,11 @@ def test_atomic_write_preserves_old_cache_on_replace_failure():
     leftovers = [f for f in os.listdir(td) if f.startswith(".aoqi-owned.json.")]
     assert leftovers == [], leftovers
     assert not os.path.exists(os.path.join(td, "aoqi-own-pool.json"))
-    src = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
+    wrapper_src = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
+    assert "from aoqi.preclaim import *" in wrapper_src and "def refresh_owned_from_snapshot(" not in wrapper_src
+    src = open(os.path.join(ROOT, "aoqi", "preclaim.py"), encoding="utf-8").read()
     assert 'with open(path, "w"' not in src and 'with open(pool_path, "w"' not in src
-    assert "from aoqi import write_utils" in src and "WRITE_UTILS.atomic_write_text" in src
+    assert "from . import write_utils as WRITE_UTILS" in src and "WRITE_UTILS.atomic_write_text" in src
     utils_src = open(os.path.join(ROOT, "aoqi", "write_utils.py"), encoding="utf-8").read()
     assert "from .state import" in utils_src
     state_src = open(os.path.join(ROOT, "aoqi", "state.py"), encoding="utf-8").read()

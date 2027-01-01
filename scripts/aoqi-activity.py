@@ -50,7 +50,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import subprocess
@@ -68,7 +67,10 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import api_client  # noqa: E402
+from aoqi import (
+    api_client,  # noqa: E402
+    preclaim,  # noqa: E402
+)
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
@@ -4225,11 +4227,7 @@ def load_api_module():
 
 
 def load_preclaim_refresh_module():
-    path = os.path.join(HERE, "aoqi-preclaim-refresh.py")
-    spec = importlib.util.spec_from_file_location("aoqi_preclaim_refresh_for_activity", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return preclaim
 
 
 def needs_owned_refresh_before_apply(activities: list[str], select: dict | None,

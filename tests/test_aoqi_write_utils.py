@@ -202,9 +202,6 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
                 elif arg == "--battle-log-dir":
                     if 'label="--battle-log-dir"' not in src:
                         problems.append(f"{path}: --battle-log-dir 未显式走仓库外校验")
-        if path == "aoqi-preclaim-refresh.py":
-            if 'WRITE_UTILS.assert_outside_repo(path, label="拥有缓存路径", repo_root=REPO)' not in src:
-                problems.append("aoqi-preclaim-refresh.py: 拥有缓存写入缺少共享仓库外校验")
         if "ambiguousConfirmedWrite" in src:
             if "finalize_write_result" not in src and "write_uncertainty_warnings" not in src:
                 problems.append(f"{path}: 不确定写告警未收口到公共助手")
@@ -218,6 +215,9 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
             problems.append(f"{path}: 仓库回调将非数组降级为空数组：{m.group(0)}")
         for m in re.finditer(r'\((?:wh|whres)\.list\s*\|\|\s*\[\]\)', src):
             problems.append(f"{path}: 仓库列表读取静默降级为空数组：{m.group(0)}")
+    preclaim_src = open(os.path.join(ROOT, "aoqi", "preclaim.py"), encoding="utf-8").read()
+    if 'WRITE_UTILS.assert_outside_repo(path, label="拥有缓存路径", repo_root=REPO)' not in preclaim_src:
+        problems.append("aoqi/preclaim.py: 拥有缓存写入缺少共享仓库外校验")
     assert not problems, problems
     print("  ok  静态护栏：全部脚本 JSON 均走原子写，JS 分类器统一占位符注入，次级写路径逐参数校验与不确定写统一收口")
 

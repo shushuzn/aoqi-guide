@@ -487,6 +487,33 @@ def test_op_guard_package_shared():
     assert hasattr(op_guard, "validate_task") and hasattr(op_guard, "validate_exchange_confirmation")
     print("  ok  操作门禁核心由 aoqi.op_guard 统一提供，CLI/挑战脚本静态复用")
 
+def test_preclaim_and_pet_matching_package_shared():
+    import re
+
+    from aoqi import pet_matching, preclaim
+    assert callable(pet_matching.match_pets) and callable(preclaim.refresh_owned_from_snapshot)
+    pkg = open(os.path.join(ROOT, "aoqi", "preclaim.py"), encoding="utf-8").read()
+    match_pkg = open(os.path.join(ROOT, "aoqi", "pet_matching.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    assert "importlib" not in match_pkg and "spec_from_file_location" not in match_pkg
+    assert "pet_matching.match_pets(pets)" in pkg
+    scan = open(os.path.join(SCRIPTS, "aoqi-scan.py"), encoding="utf-8").read()
+    assert "pet_matching," in scan and "from aoqi import (" in scan
+    consumers = [
+        "aoqi-urc.py", "aoqi-vipdiamond-events.py", "aoqi-daily.py", "aoqi-activity.py",
+        "aoqi-claim-apply.py", "aoqi-reback-exchange-apply.py", "aoqi-qualifying-shop.py",
+        "aoqi-pet-move.py", "aoqi-pet-evo.py", "aoqi-monthly-welfare.py",
+        "aoqi-league-shop.py", "aoqi-eternalbattlefield-shop.py",
+    ]
+    for name in consumers:
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "preclaim" in source, name
+        assert not re.search(r"(?:spec_from_file_location|_load_module|load_module)\([^\n]*aoqi-preclaim-refresh", source), name
+        assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-preclaim-refresh\.py", source), name
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
+    assert "from aoqi.preclaim import *" in wrapper and "def refresh_owned_from_snapshot(" not in wrapper
+    print("  ok  拥有精灵刷新与图鉴匹配由 aoqi.preclaim/aoqi.pet_matching 统一提供，调用脚本静态导入")
+
 def main():
     tests = [value for name, value in sorted(globals().items())
              if name.startswith("test_") and callable(value)]

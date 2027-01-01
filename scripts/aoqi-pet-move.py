@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import sys
@@ -24,19 +23,14 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import api_client  # noqa: E402
+from aoqi import (
+    api_client,  # noqa: E402
+    preclaim,  # noqa: E402
+)
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-pet-move.json")
-
-
-def load_module(name: str, filename: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def wait_ready_js(timeout_ms: int = 15000) -> str:
@@ -335,7 +329,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
     api = api_client
-    preclaim = load_module("aoqi_preclaim_for_pet_move", "aoqi-preclaim-refresh.py")
     started = dt.datetime.now(dt.timezone.utc)
     timings: dict[str, float] = {}
     result: dict[str, Any] = {
