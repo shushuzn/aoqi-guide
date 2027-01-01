@@ -390,7 +390,7 @@ def test_pet_acquire_package_shared():
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import pet_acquire" in source, name
     support = open(os.path.join(ROOT, "aoqi", "shop_support.py"), encoding="utf-8").read()
-    assert "from . import pet_acquire" in support
+    assert "from . import op_guard, pet_acquire" in support
     print("  ok  宠物获取与进化公共工具由 aoqi.pet_acquire 统一提供")
 
 
@@ -473,6 +473,19 @@ def test_package_has_no_dynamic_loader():
     assert "$(wildcard tests/test_*.py)" in makefile
     print("  ok  公共包无动态加载且 Makefile 自动发现测试")
 
+
+
+def test_op_guard_package_shared():
+    from aoqi import op_guard
+    src = open(os.path.join(SCRIPTS, "aoqi-op-guard.py"), encoding="utf-8").read()
+    assert "from aoqi.op_guard import *" in src and "def validate_task(" not in src
+    challenge = open(os.path.join(SCRIPTS, "aoqi-challenge.py"), encoding="utf-8").read()
+    assert "op_guard," in challenge and "from aoqi import (" in challenge
+    assert "spec_from_file_location" not in challenge.split("def validate_guard_task", 1)[1].split("def ", 1)[0]
+    pkg = open(os.path.join(ROOT, "aoqi", "op_guard.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    assert hasattr(op_guard, "validate_task") and hasattr(op_guard, "validate_exchange_confirmation")
+    print("  ok  操作门禁核心由 aoqi.op_guard 统一提供，CLI/挑战脚本静态复用")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

@@ -7,12 +7,10 @@
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
-from . import pet_acquire
+from . import op_guard, pet_acquire
 from .write_utils import parse_strict_int
 
 
@@ -86,19 +84,21 @@ def shop_apply_pet_choice(row: dict[str, Any], client: Any, wait_ms: int,
 
 def guard_check(task_path: str, user_said: str = "", *,
                 guard_path: str | os.PathLike[str] | None = None) -> None:
-    cmd = [sys.executable, _guard_path(guard_path), "check-exchange", "--task",
-           os.path.abspath(task_path), "--user-said", str(user_said or "")]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        msg = (proc.stderr or proc.stdout or "gate failed").strip()
-        raise SystemExit("任务契约校验未通过：" + msg)
+    del guard_path  # 保留旧签名；校验直接复用公共包 aoqi.op_guard，不再启动子进程。
+    path = os.path.abspath(task_path)
+    try:
+        task = op_guard.load_task(path)
+        op_guard.validate_exchange_confirmation(task, str(user_said or ""))
+    except op_guard.GuardError as exc:
+        raise SystemExit(f"任务契约校验未通过：门禁拦截：{exc}") from exc
 
 
 def guard_step(task_path: str, surface: str, *,
                guard_path: str | os.PathLike[str] | None = None) -> None:
-    cmd = [sys.executable, _guard_path(guard_path), "step", "--task",
-           os.path.abspath(task_path), "--surface", surface]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        msg = (proc.stderr or proc.stdout or "gate failed").strip()
-        raise SystemExit(f"操作门禁未通过（{surface}）：{msg}")
+    del guard_path
+    path = os.path.abspath(task_path)
+    try:
+        task = op_guard.load_task(path)
+        op_guard.check_surface(task, surface)
+    except op_guard.GuardError as exc:
+        raise SystemExit(f"操作门禁未通过（{surface}）：门禁拦截：{exc}") from exc

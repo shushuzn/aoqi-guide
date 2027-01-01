@@ -338,32 +338,40 @@ def test_apply_gate_offline():
     print("  ok  --apply 写入门禁：缺 --user-said / --task 在连接游戏前拒绝")
 
 
-def test_guard_wrappers_invoke_cli():
+def test_guard_wrappers_call_package_directly():
     mod = load_mod()
+    from aoqi import op_guard
     calls = []
-
-    class R:
-        returncode = 0
-        stdout = ""
-        stderr = ""
-
-    from aoqi import shop_support
-    orig = shop_support.subprocess.run
-    def fake_run(cmd, **kw):
-        calls.append((cmd, kw))
-        return R()
-    shop_support.subprocess.run = fake_run
+    orig_load = op_guard.load_task
+    orig_validate = op_guard.validate_exchange_confirmation
+    orig_step = op_guard.check_surface
+    op_guard.load_task = lambda path: calls.append(("load", path)) or {"kind": "select"}
+    op_guard.validate_exchange_confirmation = lambda task, said: calls.append(("validate", task, said))
+    op_guard.check_surface = lambda task, surface: calls.append(("step", task, surface))
     try:
         mod.guard_check("/tmp/task.json", "确认兑换2:测试")
         mod.guard_step("/tmp/task.json", "联盟商店兑换：2:测试")
+        try:
+            def reject(task, surface):
+                raise op_guard.GuardError("选项未确认")
+            op_guard.check_surface = reject
+            try:
+                mod.guard_step("/tmp/task.json", "联盟商店兑换：2:测试")
+            except SystemExit as exc:
+                assert "操作门禁未通过（联盟商店兑换：2:测试）：门禁拦截：选项未确认" in str(exc)
+            else:
+                raise AssertionError("门禁拒绝必须以 SystemExit 中止")
+        finally:
+            op_guard.check_surface = orig_step
     finally:
-        shop_support.subprocess.run = orig
-    assert len(calls) == 2
-    assert calls[0][0][2:] == ["check-exchange", "--task", "/tmp/task.json", "--user-said", "确认兑换2:测试"]
-    assert calls[1][0][2:] == ["step", "--task", "/tmp/task.json", "--surface", "联盟商店兑换：2:测试"]
-    assert calls[0][0][1].endswith("aoqi-op-guard.py")
-    assert calls[0][1].get("capture_output") is True and calls[0][1].get("text") is True
-    print("  ok  guard_check/guard_step 经 aoqi-op-guard.py 子进程执行")
+        op_guard.load_task = orig_load
+        op_guard.validate_exchange_confirmation = orig_validate
+        op_guard.check_surface = orig_step
+    assert calls[0] == ("load", "/tmp/task.json")
+    assert calls[1][0] == "validate" and calls[1][2] == "确认兑换2:测试"
+    assert calls[2] == ("load", "/tmp/task.json")
+    assert calls[3][0] == "step" and calls[3][2] == "联盟商店兑换：2:测试"
+    print("  ok  guard_check/guard_step 直接复用 aoqi.op_guard")
 
 
 def test_postwrite_refresh_status_and_strict_exit():
@@ -552,7 +560,7 @@ def main():
     test_plan_blocks_duplicate_target_race()
     test_choice_pet_plan_and_apply_chains_evolution()
     test_apply_gate_offline()
-    test_guard_wrappers_invoke_cli()
+    test_guard_wrappers_call_package_directly()
     test_postwrite_refresh_status_and_strict_exit()
     print("aoqi-league-shop tests passed")
 

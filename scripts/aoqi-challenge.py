@@ -50,7 +50,6 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
-import importlib.util
 import json
 import os
 import sys
@@ -63,7 +62,10 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import api_client  # noqa: E402
+from aoqi import (
+    api_client,  # noqa: E402
+    op_guard,  # noqa: E402
+)
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -250,14 +252,9 @@ def validate_plan(plan: dict[str, Any], guard_task_path: str | None = None) -> d
 def validate_guard_task(path: str, stage: str) -> None:
     if not os.path.exists(path):
         raise PlanError(f"找不到 guardTask 契约：{path}")
-    spec = importlib.util.spec_from_file_location("aoqi_op_guard_for_challenge", os.path.join(HERE, "aoqi-op-guard.py"))
-    if spec is None or spec.loader is None:
-        raise PlanError("找不到 aoqi-op-guard.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
     try:
-        task = mod.load_task(path)
-        mod.validate_task(task)
+        task = op_guard.load_task(path)
+        op_guard.validate_task(task)
     except Exception as exc:
         raise PlanError(f"guardTask 未通过 aoqi-op-guard.py 校验：{exc}") from exc
     request = str(task.get("request") or "")
