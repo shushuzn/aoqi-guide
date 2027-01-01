@@ -306,6 +306,31 @@ def test_cultivation_policy_package_shared():
     print("  ok  培养策略单一事实源由 aoqi.cultivation_policy 统一提供")
 
 
+def test_challenge_policy_package_shared():
+    from aoqi import challenge_policy
+    assert challenge_policy.validate_same_lineup_tries(10) is None
+    assert "不得低于 10" in challenge_policy.validate_same_lineup_tries(9)
+    assert challenge_policy.challenge_lineup_key({"pets": [{"id": 265}, {"id": 264}]}) == "264-265"
+    for name in ("aoqi-seasonpves4.py", "aoqi-newbietraining.py", "aoqi-newbietraining-loop.py"):
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "from aoqi import challenge_policy" in source, name
+    print("  ok  挑战同阵刷关策略由 aoqi.challenge_policy 统一提供")
+
+
+def test_pet_acquire_package_shared():
+    from aoqi import pet_acquire
+    assert callable(pet_acquire.load_pet_evo_config)
+    assert callable(pet_acquire.resolve_pet_acquisition)
+    scripts = [
+        "aoqi-urc.py", "aoqi-reback-exchange-apply.py", "aoqi-daily.py", "aoqi-activity.py",
+        "aoqi-monthly-welfare.py", "aoqi-league-shop.py", "aoqi-eternalbattlefield-shop.py",
+    ]
+    for name in scripts:
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "from aoqi import pet_acquire" in source, name
+    print("  ok  宠物获取与进化公共工具由 aoqi.pet_acquire 统一提供")
+
+
 def test_package_has_no_dynamic_loader():
     pkg_dir = os.path.join(ROOT, "aoqi")
     files = []

@@ -403,7 +403,11 @@ _PET_ACQUIRE_MOD: Any = None
 def _pet_acquire() -> Any:
     global _PET_ACQUIRE_MOD
     if _PET_ACQUIRE_MOD is None:
-        _PET_ACQUIRE_MOD = load_module("aoqi_pet_acquire_utils_for_monthly", "aoqi-pet-acquire-utils.py")
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if repo not in sys.path:
+            sys.path.insert(0, repo)
+        from aoqi import pet_acquire
+        _PET_ACQUIRE_MOD = pet_acquire
     return _PET_ACQUIRE_MOD
 
 

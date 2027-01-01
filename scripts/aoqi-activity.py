@@ -89,11 +89,12 @@ EXCHANGE_POLICY = _load_exchange_policy()
 
 
 def _load_pet_acquire_utils():
-    path = os.path.join(HERE, "aoqi-pet-acquire-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_pet_acquire_utils_for_activity", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    import sys
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from aoqi import pet_acquire
+    return pet_acquire
 
 
 PET_ACQUIRE = _load_pet_acquire_utils()

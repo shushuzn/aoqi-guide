@@ -95,7 +95,11 @@ def load_preclaim_module() -> Any:
 
 
 def load_pet_acquire_module() -> Any:
-    return _load_module("aoqi_pet_acquire_urc", "aoqi-pet-acquire-utils.py")
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from aoqi import pet_acquire
+    return pet_acquire
 
 
 WRITE_UTILS = load_write_utils()

@@ -46,7 +46,7 @@ def test_scripts_use_shared_policy():
     for name in scripts:
         path = os.path.join(ROOT, "scripts", name)
         text = open(path, encoding="utf-8").read()
-        assert "aoqi-challenge-policy.py" in text, name
+        assert "from aoqi import challenge_policy" in text, name
         assert "CHALLENGE_POLICY.validate_same_lineup_tries" in text, name
         assert "CHALLENGE_POLICY.require_same_lineup_tries" in text, name
         assert not re.search(r"if args\.(?:same_lineup_tries|max_fail_attempts)\s*<\s*\d+", text), name
