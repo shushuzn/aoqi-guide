@@ -197,6 +197,22 @@ def test_progress_receipt_requires_visible_formatted_progress():
     print("  ok  关键进展必须有合规格式并写入回合回执，缺记录或格式错误即拦截")
 
 
+def test_progress_receipt_rejects_long_silent_gap():
+    mod = load_guard()
+    with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
+        receipt = os.path.join(td, "r.json")
+        assert mod.main(["begin", "--out", receipt]) == 0
+        doc = json.load(open(receipt, encoding="utf-8"))
+        doc["recordedAt"] = "2027-01-01T00:00:00Z"
+        with open(receipt, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        assert mod.main(["progress", "--receipt", receipt,
+                         "--message", "关键进展：长时间操作完成（耗时 600.0s）"]) == 0
+        res = mod.audit_progress_receipt(receipt)
+        assert res["ok"] is False and any("间隔超过" in x for x in res["issues"]), res
+    print("  ok  相邻关键进展间隔超过 300 秒即判违规，禁止长时间静默")
+
+
 def test_cli_exit_codes():
     mod = load_guard()
     with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
@@ -234,6 +250,7 @@ def main() -> int:
     test_stage_calibration_blocks_single_sample_and_unsourced_stats()
     test_gate_rejects_random_policy_and_missing_calibration()
     test_progress_receipt_requires_visible_formatted_progress()
+    test_progress_receipt_rejects_long_silent_gap()
     test_cli_exit_codes()
     print("aoqi compliance guard tests passed")
     return 0

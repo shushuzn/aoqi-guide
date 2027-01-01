@@ -16,6 +16,7 @@
    且预算/时限未耗尽；缺证明或未跑完一律不得以无解退出。
 7. 关键节点必须向用户输出可见进展，并以 progress 命令写入回执；stop-check
    必须带 --receipt 且回执含至少一条格式合规的「关键进展：…（耗时 X.XXs）」记录。
+   回执中相邻关键进展的时间间隔不得超过 300 秒，防止长时间静默执行。
 """
 from __future__ import annotations
 
@@ -284,6 +285,18 @@ def classify_stop(
 
 
 PROGRESS_MESSAGE_RE = re.compile(r"^关键进展：.+（耗时 \d+(?:\.\d+)?s）$")
+PROGRESS_MAX_GAP_SEC = 300
+
+
+def _parse_utc_ts(value: Any) -> float | None:
+    """解析回执时间戳（UTC，ISO8601 Z），无法解析返回 None。"""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        import datetime
+        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
 
 
 def append_progress(receipt_path: str, message: str) -> dict[str, Any]:
@@ -327,12 +340,23 @@ def audit_progress_receipt(receipt_path: str | None, repo_root: str = ROOT) -> d
         issues.append("回合回执缺少可见关键进展记录：关键节点须先输出「关键进展：…（耗时 X.XXs）」并执行 progress 记录")
         entries = []
     valid = 0
+    last_ts = _parse_utc_ts(doc.get("recordedAt")) if isinstance(doc, dict) else None
     for idx, entry in enumerate(entries):
         msg = entry.get("message") if isinstance(entry, dict) else None
         if not isinstance(msg, str) or not PROGRESS_MESSAGE_RE.match(msg.strip()):
             issues.append(f"关键进展记录第 {idx + 1} 条格式不合规：{msg!r}")
         else:
             valid += 1
+        ts = _parse_utc_ts(entry.get("recordedAt")) if isinstance(entry, dict) else None
+        if ts is not None and last_ts is not None:
+            gap = ts - last_ts
+            if gap > PROGRESS_MAX_GAP_SEC:
+                issues.append(
+                    f"关键进展间隔超过 {PROGRESS_MAX_GAP_SEC} 秒：第 {idx + 1} 条记录距上一条 {gap:.0f}s，"
+                    "长时间执行期间必须在中途向用户输出可见关键进展"
+                )
+        if ts is not None:
+            last_ts = ts
     return {"ok": not issues, "issues": issues, "progressCount": len(entries), "validCount": valid}
 
 

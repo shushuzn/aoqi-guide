@@ -170,3 +170,5 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
   `challengeRelevance`（2=目标，0=非目标），`priorityFrontier` 把目标前沿排前；输出 `challengeGoalWeighted` / `goalPetIds` / `goalMatchedPetIds` / `goalFrontierPetIds`，不改写通用前沿集合与结论。
 
 - 逐梦之途失败后的本地模拟回退、单命令闭环与战报回放门禁见 [逐梦之途挑战参考](newbietraining-challenge.md)。
+
+- **禁止长时间静默**：回执中相邻关键进展时间间隔超过 300 秒即被 `aoqi-compliance-guard.py stop-check` 判违规；单次执行可能超过 300 秒前必须先向用户输出可见进展。
