@@ -1737,6 +1737,109 @@ def main() -> int:
           and len(b._pick_targets(cn, sp["318910"]["super"])) == 1,
           str({k: (sp["318910"][k].get("targets"), sp["318910"][k].get("hits")) for k in ("normal", "super")}))
 
+    # 7897 诸神禁忌·修伯里斯：横排末位 / [禁忌领域] / [圣像现世] / [圣像附身] / 战意激增
+    m7897 = sp["7897"]
+    check("修伯里斯: 普攻/超杀为横排最后1位模式",
+          m7897["normal"].get("mode") == "row_last" and m7897["super"].get("mode") == "row_last"
+          and int(m7897["normal"].get("targets", 1)) == 1,
+          str({k: (m7897[k].get("mode"), m7897[k].get("targets")) for k in ("normal", "super")}))
+    b = Battle(rules, {}, [(0, "7897")], [(3, "319150"), (4, "319666"), (5, "320933")], max_rounds=1)
+    xb = [u for u in b.units if u.sid == "7897"][0]
+    tg = b._pick_targets(xb, m7897["normal"])
+    check("修伯里斯: 目标横排最后1位为 B 侧最右格", len(tg) == 1 and tg[0].cell == 5,
+          str([(t.cell, t.name) for t in tg]))
+
+    # [禁忌领域]：超杀前释放4回合，每大回合1次；双方同时持有抵消；通灵之魂扭转
+    b = Battle(rules, {}, [(0, "7897"), (4, "320511")], [(4, "320511")], max_rounds=3)
+    xb = [u for u in b.units if u.sid == "7897" and u.side == "A"][0]
+    xb.flags["龙尊权能"] = 1
+    b._fire("battle_start", xb)
+    check("修伯里斯: 进入战斗有龙尊权能→获得[圣像现世]", xb.flags.get("圣像现世") == 1, str(xb.flags))
+    b.round = 2
+    enemy = b.by_side["B"][0]
+    b._fire("before_act", xb, {"kind": "super", "skill": m7897["super"], "target": enemy})
+    check("修伯里斯: 超杀前释放[禁忌领域]持续4回合（含释放回合）",
+          b.taboo_until.get("A") == 5 and b._taboo_active("A"), str(b.taboo_until))
+    smA, smB = b._soul_master("A"), b._soul_master("B")
+    smA.soul, smB.soul = 2, 2
+    b._gain_soul("B", 1)
+    b._gain_soul("A", -1)
+    check("修伯里斯: 敌阵加魂→己阵、己阵减魂→敌阵",
+          smA.soul == 3 and smB.soul == 1, f"A={smA.soul} B={smB.soul}")
+    b.taboo_until["B"] = 5
+    smA.soul, smB.soul = 2, 2
+    b._gain_soul("B", 1)
+    check("修伯里斯: 双方同时[禁忌领域]时扭转不生效",
+          smA.soul == 2 and smB.soul == 3, f"A={smA.soul} B={smB.soul}")
+
+    # [禁忌领域]：敌阵灵盾/治疗目标改为己阵同横排首位；己阵受毁灭伤害改打敌阵同横排首位
+    b = Battle(rules, {}, [(0, "7897"), (4, "320511")], [(4, "319150"), (5, "320933")], max_rounds=1)
+    xb = [u for u in b.units if u.sid == "7897"][0]
+    b.round = 2
+    b.taboo_until["A"] = 5
+    enemy = b.by_side["B"][0]
+    a4 = [u for u in b.by_side["A"] if u.cell == 4][0]
+    e_sh, a_sh = enemy.shield, a4.shield
+    b._do_op({"op": "shield", "who": "team", "pct": 0.1}, enemy, {}, "test")
+    check("修伯里斯: 敌阵灵盾目标改为己阵同横排首位",
+          abs(enemy.shield - e_sh) < 1 and abs(a4.shield - a_sh) > 1,
+          f"enemy+{enemy.shield - e_sh:.0f} ally+{a4.shield - a_sh:.0f}")
+    b = Battle(rules, {}, [(3, "7897")], [(4, "319150"), (5, "320933")], max_rounds=1)
+    xb = [u for u in b.units if u.sid == "7897"][0]
+    b.round = 2
+    b.taboo_until["A"] = 5
+    enemy4 = [u for u in b.by_side["B"] if u.cell == 4][0]
+    hp_own, hp_en = xb.hp, enemy4.hp
+    b._do_op({"op": "true_damage", "who": "enemy_team", "v": 0.01}, enemy4, {}, "test")
+    check("修伯里斯: 己阵受毁灭伤害转移给敌阵同横排首位",
+          abs(xb.hp - hp_own) < 1 and enemy4.hp < hp_en - 1,
+          f"own={xb.hp - hp_own:.0f} enemy={enemy4.hp - hp_en:.0f}")
+
+    # [圣像现世]：每大回合最多3次；暴击/受击/第4次通灵触发；[圣像附身]可耗400抵抗之力无效
+    b = Battle(rules, {}, [(0, "7897")], [(4, "319150"), (5, "320933")], max_rounds=3)
+    xb = [u for u in b.units if u.sid == "7897"][0]
+    enemy = [u for u in b.by_side["B"] if u.cell == 4][0]
+    xb.flags["圣像现世"] = 1
+    b.round = 2
+    for _ in range(4):
+        b._fire("after_hit", xb, {"target": enemy, "crit": True, "kind": "normal"})
+    b._fire("after_damaged", xb, {"attacker": enemy, "kind": "normal"})
+    check("修伯里斯: [圣像现世]每大回合最多3次",
+          len(b.pending_holy_avatar["B"]) == 3, str(b.pending_holy_avatar["B"]))
+    b2 = Battle(rules, {}, [(0, "7897")], [(4, "319150")], max_rounds=1)
+    xb2 = [u for u in b2.units if u.sid == "7897"][0]
+    en2 = b2.by_side["B"][0]
+    xb2.flags["圣像现世"] = 1
+    b2.round = 3
+    b2._trans_counts[3] = 4
+    b2._fire("any_transmigrate", xb2, {"round_count": 4})
+    check("修伯里斯: 本大回合累计第4次通灵触发[圣像现世]",
+          len(b2.pending_holy_avatar["B"]) == 1, str(b2.pending_holy_avatar["B"]))
+    en2.flags["抵抗之力"] = 450
+    b2._apply_holy_avatar_pending(en2)
+    check("修伯里斯: 目标可耗400[抵抗之力]令[圣像附身]无效",
+          en2.flags.get("圣像附身", 0) == 0 and en2.flags.get("抵抗之力") == 50,
+          str(en2.flags))
+
+    # [圣像附身]完整出手：献祭55%基础生命，按神平衡分支给修伯里斯死亡复生+战意激增，并延长领域1回合
+    b = Battle(rules, {}, [(0, "7897")], [(4, "319150")], max_rounds=3)
+    xb = [u for u in b.units if u.sid == "7897"][0]
+    enemy = b.by_side["B"][0]
+    xb.flags["龙尊权能"] = 1
+    b.round = 2
+    b._fire("battle_start", xb)
+    b._fire("before_act", xb, {"kind": "super", "skill": m7897["super"], "target": enemy})
+    b._fire("after_hit", xb, {"target": enemy, "crit": True, "kind": "normal"})
+    old_hp = enemy.hp
+    b._take_turn(enemy, main=True)
+    check("修伯里斯: [圣像附身]献祭55%基础生命并按神平衡分支强化修伯里斯",
+          abs((old_hp - enemy.hp) - 0.55 * enemy.base_life) < 2
+          and any(r.get("pct") == 0.5 and r.get("times") == 1 for r in xb.revives)
+          and abs(xb.used.get("_inspire_add", 0.0) - 2.0) < 1e-6,
+          f"hp-{old_hp - enemy.hp:.0f}/{0.55 * enemy.base_life:.0f} rev={xb.revives} insp={xb.used.get('_inspire_add')}")
+    check("修伯里斯: [圣像附身]后[禁忌领域]延长1回合",
+          b.taboo_until.get("A") == 6, str(b.taboo_until))
+
     print()
     return finish()
 

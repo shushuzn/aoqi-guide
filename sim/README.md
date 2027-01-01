@@ -73,7 +73,8 @@ sim/
 | 气势 | 基础起始 50；默认 `all` 模式下第 1 大回合普攻、第 2 大回合起每大回合超杀；`cycle` 模式下每个单位首次主行动按初始气势判定（之后主行动超杀），但标准被动/原文含「大回合开始时（自身）恢复满气势（第1大回合除外）」的精灵从第 2 大回合起首次主行动按满气势超杀。关卡 `own_initial_vigour` / `enemy_initial_vigour` 优先于星神计算；无该字段时带[回气储备]首回合超杀，星神「气吞山河」+50 / 「气贯星河」+80 按 `--stargod-file` 计入；所有职业超杀均需 100 气势（神攻气势上限 150） |
 | 灵初标准被动 | `load_models()` 按官方原文固定条款派生 `passive_flags`（不自动抽数值）；派生标记、免疫边界与例外见下方「模型边界补充说明」。 |
 | 出手顺序 | 默认 `all`：每大回合所有存活单位按站位顺序（cell）交替行动 1 次，可用 `rule.first_side`（`"A"` 默认/`"B"`）指定先手；同侧待行动单位在轮到前死亡/不可选中时，由该侧下一位存活单位接替本次主行动；`rule.turn_mode="cycle"` 仅作显式可选的轮转模式（每回合双方各 1 个主行动单位，`rule.cycle_first_side` 指定先手）；额外出手/连携/通灵在对应主行动内立即结算 |
-| 目标策略 | `solve.py` 默认「血最少优先」（`--policy kill`）；`confirm.py` / `replay_gate.py` 默认 `--policy column`（服务端日志口径：无特殊索敌模式的单体攻击优先同列最前，同列无存活目标时按固定种子随机存活目标）。另有 `threat`（打攻最高）/ `soul`（先打通灵师）/ `random`（按固定种子在存活敌阵中随机选目标）；`aoqi-lingchuwen.py prepare --policy` 默认 `column` 并同时透传 solve/confirm |
+| 目标策略 | `solve.py` 默认「血最少优先」（`--policy kill`）；`confirm.py` / `replay_gate.py` 默认 `--policy column`（服务端日志口径：无特殊索敌模式的单体攻击优先同列最前，同列无存活目标时按固定种子随机存活目标）。另有 `threat`（打攻最高）/ `soul`（先打通灵师）/ `random`（按固定种子在存活敌阵中随机选目标）；`aoqi-lingchuwen prepare --policy` 默认 `column` 并同时透传 solve/confirm |
+| 目标模式 | 技能可写 `mode: "row_last"`：先按当前策略选基础目标，再改打该目标所在横排最后 1 位（B 侧为每行最右格、A 侧为每行最左格，与 `_row_fronts` 前排定义相反）；其余 `mode`（`lowest_power_enemy`/`front_each_row` 等）见 `engine.py._pick_targets` |
 | 面板 | 己方：`--panel-file` 覆盖实际六维（含星神等属性养成）；敌阵：截图读到的 生命/速度（截图生命≈图鉴×1.72，含星神等养成），攻防截图没给，用图鉴极限属性 |
 | 星神与其它养成 | 属性加成全部由实际面板承载、不重复加；敌方只采用 `enemy_panel` 与战斗日志推断字段，未观测字段列入 `enemy_build.unmodeled`；完整口径见下方「模型边界补充说明」。 |
 | 神运生命归一 | 神运时代图鉴 life 比灵初小 10 倍（22 万 vs 220 万）→ 神运精灵（奈非利塔/龙神/炼金/哆啦）生命 ×10 |
@@ -90,6 +91,8 @@ sim/
   `dragon_lord_awakening`。标准被动对旧式初级负面/控制技仅保留标记（当前模型没有此类效果来源，未做行为拦截），不免疫灵初负面/高级负面（[灵力枷锁]等 `stun`
   、[灵力迷惑]、[超杀封印]、[受伤提升]、[疗愈衰减]、[强化消除]、[崩甲]等）与毁灭伤害（`true_damage`/`dot`）；`non_direct_damage` 才会被「非直接伤害降为0」免疫。原文明确免疫无法行动的精灵（如
   318778/318786/316481）由 `immune_unstoppable` 屏蔽 `stun`。早期模型 `notes` 里「免疫初级负面/控制/非直接伤害降0/气势机制未建模」是当时单模型未手写时的记录，现在由引擎统一基线处理，边界以本表为准
+
+- [禁忌领域]/[圣像现世]/[圣像附身]（`7897 诸神禁忌·修伯里斯`，2027-01-01 技能先行版词条；先行版标注不代表最终方案，正式版若改需按战报校准）：`taboo_field` 在超杀 `before_act` 释放（`rounds` 默认 4，按释放当回合起算共 4 个完整回合）；`_taboo_owner()` 在双方同时持有时返回空使扭转互相抵消；领域生效时 `_gain_soul` 改写敌方正魂→己方、己方负魂→敌方，`_do_op` 把敌方灵盾/治疗目标改到领域侧同横排首位（`_transmigrate_ctx` 排除通灵师触发通灵所得灵盾/生命），毁灭伤害通过 `_taboo_true_damage_target` 从领域侧转移到敌方同横排首位。`holy_avatar_mark` 排队到敌阵下一位出手者；触发条件为 `after_hit` 且 `crit: true`、`after_damaged`、`any_transmigrate` 且 `any_transmigrate_round_eq: 4`，共享 `per_round_max: ["holy_avatar", 3]`。目标出手前可消耗 400 `抵抗之力` 无效；否则进入 `holy_avatar` 完整出手：献祭 55% `base_life`，按 `role` 含神速/神攻/神平衡/神盾给存活修伯里斯强化（免疫/连携/死亡复生50%/战意激增·200%，`inspire` op 存 `_inspire_add` 在下一次出手加到技能倍率上；其他职业记录日志不结算），领域生效中额外延长 1 回合。未建模：气势条；先行版词条与正式版差异需后续战报核对
 
 - 星神与其它养成口径：属性加成（星神/天赋/星轮/源兽/元魂/专精/装备）全部由实际面板承载、不重复加；星神开局气势与概率属性由 `sim/stargod.py` + `--stargod-file` 按官方等级表接入；
   星轨选中星迹与元魂等阶（jobLevel）的面板外概率属性经 `--astrolabe-file`/`--yuanhun-file` 与 `--effects-file` 挂到单位 `chance`，按 `--battle-seed` 固定种子掷骰；

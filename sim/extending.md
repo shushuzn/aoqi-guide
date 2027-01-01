@@ -48,6 +48,7 @@
 10. 关卡可带 `own_contracts: [{owner, contract}]`：`solve.py` 无显式 `--summon-pair` 时自动采用关卡单配对（多配对需显式指定覆盖），`confirm.py` 与 `replay_gate.py` 校验同时上阵、站位自由，可选配对允许召唤师单独上阵；`aoqi-lingchuwen.py calibrate` 从战报己方实例 id 与拥有清单推导生效配对写入校准关卡（`ownContractsSource=battleLog+owned`）。
 11. `solve.py --gate-search`（默认关闭）：布阵搜索按 `--battle-seeds`（缺省仅 `--battle-seed`）基础门禁与 `--gate-mults`（默认 1.5,2.0）敌方双攻敏感性联合打分，结果输出 `gate`/`enemy_attack_sensitivity`/`sensitivity_safe`，`seed_sweep` 由搜索时各基础 seed 行汇总而不重复模拟；`solution_verdict` 增加 `sensitivity_risk`/`incomplete_sensitivity` 阻断并与 confirm 敏感性门禁对齐。当前只支持固定星神/星轨/百变阵配置（百变阵用 `--affix` 固定），不能与 `--stargod-search`/`--astrolabe-search`/`--affix-search` 同用。
 12. 改完运行 `make check`（lint、compile、js-check、data-check、hygiene、test 全过）再提交；提交信息用 `feat(sim): ...`、`fix(sim): ...` 等简短说明。
+13. `7897 诸神禁忌·修伯里斯` 扩展口径：`_pick_targets` 新增 `mode: "row_last"`（目标横排最后一位）；新 op `taboo_field` / `holy_avatar_mark` / `inspire`；新触发事件 `any_transmigrate`（双方任一通灵师通灵后对全体存活单位触发，`_trans_counts[round]` 记录本大回合累计通灵次数，条件 `any_transmigrate_round_eq`）；新条件 `crit`（`_hit` 的 `after_hit` 上下文新增 `crit` 布尔）。[禁忌领域] 的灵盾/治疗扭转只处理目标型 op（盾/治疗类，`_transmigrate_ctx` 期间跳过），毁灭伤害转移覆盖 `true_damage` 与焚烬/天道封魔直伤；`[圣像附身]` 在 `_take_turn` 的眩晕检查后、选技能前结算，消耗一次附身直接返回不执行原技能。相关模型口径见 `sim/README.md` 模型边界补充说明。
 
 ## 开场动作与确认门禁补充
 

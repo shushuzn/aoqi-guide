@@ -16,15 +16,17 @@
     "label": "禁忌神释万理皆妄",
     "use": "ma",
     "mult": 2.0,
-    "targets": 1
+    "targets": 1,
+    "mode": "row_last"
   },
   "super": {
     "label": "逆律执柄诸界倾覆",
     "use": "ma",
     "mult": 6.0,
-    "targets": 1
+    "targets": 1,
+    "mode": "row_last"
   },
-  "notes": "整段翻译（官方H5技能原文已补齐）：普攻/超杀（按面板占优的超魔攻 1,003,617 建模）攻击目标所在横排最后 1 位精灵（引擎未建模横排末位选择，按普通单体 1 位近似），倍率 200%/600%；超杀出手前若自身有[龙尊权能]释放[禁忌领域]（未建模，原因无公开效果释义），超杀出手后获得[免疫]（持续 1 次受击，可触发 3 次；已用 after_act super immune charges=1 times=3 建模）；天命技：拥有[灵初被动]与[龙尊觉醒]、大回合开始获得 2 点通灵之魂与[免疫] 1 次（round_start soul self +2、immune charges=1）、进战若有权能获得[圣像现世]（flag，未建模具体效果）。[龙尊权能]由引擎按己阵龙尊战力前 2 分配，本模型 dragon_lord=true。未建模：[禁忌领域]、[圣像现世]的具体效果；气势条。",
+  "notes": "整段翻译（官方H5技能原文 + 2026-12-29 技能先行版词条；先行版标注不代表最终方案，最终以官方正式版/战报校准）：普攻/超杀（按面板占优的超魔攻 1,003,617 建模）攻击目标所在横排最后1位精灵（mode=row_last：先按目标策略选基础目标，再取同横排最后位；B侧为每行最右、A侧为每行最左），倍率 200%/600%；超杀出手前若自身有[龙尊权能]释放[禁忌领域]（before_act super flag_pos=龙尊权能 per_round_max=1 → taboo_field rounds=4，按当前大回合起算共4回合；双方同时持有时抵消）；领域效果：敌阵获得通灵之魂→己阵、己阵降低通灵之魂→敌阵、敌阵获得灵盾/恢复生命→己阵同横排首位（通灵师触发通灵所得灵盾/生命不扭转）、己阵受到毁灭伤害→敌阵同横排首位存活精灵；超杀出手后获得[免疫]（持续1次受击，可触发3次；after_act super immune charges=1 times=3）；天命技：拥有[灵初被动]与[龙尊觉醒]、大回合开始获得2点通灵之魂与[免疫]1次（round_start soul self +2、immune charges=1）、进战若有权能获得[圣像现世]（flag）；[圣像现世]触发：①攻击后暴击（after_hit crit=true）②受到攻击后（after_damaged）③任一方通灵时本大回合累计通灵达到第4次（any_transmigrate + any_transmigrate_round_eq=4）；每大回合合计最多3次（per_round_max=holy_avatar），令敌阵下1位出手精灵获得1次[圣像附身]（可消耗400[抵抗之力]无效）；[圣像附身]由引擎在目标下次出手时结算：攻击自身并献祭55%基础生命；出手后按目标基础职业给存活修伯里斯强化——神速（role含神速）：[免疫]1次+[连携]1次；神攻：[连携]1次+[战意激增·200%]（下次攻击倍率+2.0）；神平衡：[死亡复生·50%]1次+[战意激增·200%]；神盾：[免疫]1次+[死亡复生·50%]1次；若[禁忌领域]当前生效则延长1完整回合。[龙尊权能]由引擎按己阵龙尊战力前2分配，本模型 dragon_lord=true。未建模：气势条；基础职业为神通灵师/神召唤师/超级英雄等非四基础职业的附身目标不结算强化，仅记录日志；领域持续按当前大回合起算共4个完整回合（含释放当回合）。",
   "skills": [
     {
       "cat": "普通技",
@@ -77,6 +79,24 @@
       ]
     },
     {
+      "on": "before_act",
+      "cond": {
+        "kind": "super",
+        "flag_pos": "龙尊权能",
+        "per_round_max": [
+          "taboo_field",
+          1
+        ]
+      },
+      "do": [
+        {
+          "op": "taboo_field",
+          "who": "self",
+          "rounds": 4
+        }
+      ]
+    },
+    {
       "on": "after_act",
       "cond": {
         "kind": "super"
@@ -87,6 +107,53 @@
           "who": "self",
           "charges": 1,
           "times": 3
+        }
+      ]
+    },
+    {
+      "on": "after_hit",
+      "cond": {
+        "flag_pos": "圣像现世",
+        "crit": true,
+        "per_round_max": [
+          "holy_avatar",
+          3
+        ]
+      },
+      "do": [
+        {
+          "op": "holy_avatar_mark"
+        }
+      ]
+    },
+    {
+      "on": "after_damaged",
+      "cond": {
+        "flag_pos": "圣像现世",
+        "per_round_max": [
+          "holy_avatar",
+          3
+        ]
+      },
+      "do": [
+        {
+          "op": "holy_avatar_mark"
+        }
+      ]
+    },
+    {
+      "on": "any_transmigrate",
+      "cond": {
+        "flag_pos": "圣像现世",
+        "any_transmigrate_round_eq": 4,
+        "per_round_max": [
+          "holy_avatar",
+          3
+        ]
+      },
+      "do": [
+        {
+          "op": "holy_avatar_mark"
         }
       ]
     }
