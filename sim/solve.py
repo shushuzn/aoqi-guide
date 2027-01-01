@@ -2073,7 +2073,7 @@ def main(argv=None):
         print()
         print("=" * 64)
         total_calls = sum(r.get("calls", 0) for r in results)
-        verdict = unmodeled_rule_verdict(stage) or solution_verdict(results, threshold=survive_threshold)
+        verdict = _guarded_final_verdict(unmodeled_rule_verdict(stage) or solution_verdict(results, threshold=survive_threshold))
         print(f"搜索完成：{time.time() - t0:.1f}s，累计模拟 {total_calls} 场")
         if survive_threshold > 0:
             print(f"存活门槛：{survive_threshold}（来源：{threshold_source}）")
@@ -2085,7 +2085,7 @@ def main(argv=None):
                 print("    " + line)
 
     if args.out:
-        verdict = unmodeled_rule_verdict(stage) or solution_verdict(results, threshold=survive_threshold)
+        verdict = _guarded_final_verdict(unmodeled_rule_verdict(stage) or solution_verdict(results, threshold=survive_threshold))
         own_stargod = stage.get("own_stargod") or {}
         own_astrolabe = stage.get("own_astrolabe") or {}
         own_yuanhun = stage.get("own_yuanhun") or {}
@@ -2589,6 +2589,34 @@ def _sweep_assumptions(sw: dict) -> int:
         return int(agg.get("assumptionCount") or 0)
     per_seed = sw.get("perSeed") or []
     return sum(int(p.get("assumptionCount", _assumption_count(p))) for p in per_seed)
+
+
+
+
+def _guarded_final_verdict(verdict: dict) -> dict:
+    """预算/时限耗尽时不得输出 no_solution_found，避免把未完成搜索当作无解证明。"""
+    if verdict.get("solution_found") or verdict.get("verdict") != "no_solution_found":
+        return verdict
+    g = _EVAL_GUARD.summary() if _EVAL_GUARD is not None else None
+    if isinstance(g, dict) and (g.get("exhausted") or g.get("budgetExhausted") or g.get("timedOut")):
+        why = []
+        if g.get("timedOut"):
+            why.append("墙钟时限")
+        if g.get("budgetExhausted") or g.get("exhausted"):
+            why.append("评估预算")
+        return {
+            "solution_found": False,
+            "verdict": "search_incomplete",
+            "note": ("搜索因" + "/".join(why or ["预算或时限"]) +
+                     "中止，尚未完成搜索，不能当作本地无解证明，更不能按无解退出；"
+                     "必须提高预算或缩小候选池后继续求解。"),
+            "blockReasons": [{
+                "code": "search_incomplete",
+                "message": "评估预算/时限耗尽导致搜索中止，未证明无解",
+                "evalGuard": g,
+            }],
+        }
+    return verdict
 
 
 def solution_verdict(results: list[dict], threshold: int = 0) -> dict:

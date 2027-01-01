@@ -92,7 +92,7 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 - 退出码 `0` = `confirmed`：全部关卡过关、累计存活达标、参战精灵六维面板均有实际覆盖；只有此时才允许进入挑战。
 - 退出码 `3` = 暂定未确认：模拟过关但仍有面板缺口、规则缺口（`incomplete_rule_model`）、开场模型缺口（`incomplete_model`）、回放未通过（`incomplete_replay`）或攻击敏感性风险（`sensitivity_risk`），不算严格确认；需补齐后重跑。
 - 退出码 `2` = `failed`：未通关或未达门槛；退出码 `1` = 输入/校验错误。都不要开战。
-- `solve.py` 输出 `solution_found` / `verdict`（`solved` 或 `no_solution_found`）/ `verdict_note`：未找到可行布阵时如实汇报“未找到可行解”，可能对应当前模型/候选池/敌方日志推断口径下无解或搜索未覆盖，不能把启发式搜索说成证明无解，也不能据此发挑战。
+- `solve.py` 输出 `solution_found` / `verdict`（`solved`、`no_solution_found`，以及评估预算/时限耗尽时的 `search_incomplete`）/ `verdict_note`：预算/时限耗尽一律输出 `search_incomplete`（不得输出 `no_solution_found`），必须提高预算或缩小候选池继续；只有预算/时限未耗尽且未找到解才是 `no_solution_found`，且它仍可能对应当前模型/候选池/敌方日志推断口径下无解或搜索未覆盖，不能把启发式搜索说成证明无解，也不能据此发挑战。
 
 ### 本地模拟无解退出证明（`local-proven-no-solution`）
 

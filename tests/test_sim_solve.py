@@ -464,6 +464,32 @@ def test_gate_search_and_sensitivity_verdict():
             solve_mod._EVAL_GUARD = None
 
 
+
+def test_guard_exhausted_no_false_no_solution():
+    """预算/时限耗尽时，启发式未找到解不得输出 no_solution_found。"""
+    class _G:
+        def summary(self):
+            return {"maxEvals": 1, "usedEvals": 1, "exhausted": True,
+                    "budgetExhausted": True, "timedOut": False}
+
+    old = solve_mod._EVAL_GUARD
+    try:
+        solve_mod._EVAL_GUARD = _G()
+        raw = {"solution_found": False, "verdict": "no_solution_found",
+               "note": "未找到", "blockReasons": [{"code": "no_qualifying_lineup"}]}
+        out = solve_mod._guarded_final_verdict(raw)
+        check("solve: 预算耗尽不得输出 no_solution_found",
+              out["verdict"] == "search_incomplete"
+              and out["solution_found"] is False
+              and any(x.get("code") == "search_incomplete" for x in out["blockReasons"]),
+              str(out))
+        solved = {"solution_found": True, "verdict": "solved", "note": "ok", "blockReasons": []}
+        check("solve: 已找到解时保留 solved",
+              solve_mod._guarded_final_verdict(solved)["verdict"] == "solved")
+    finally:
+        solve_mod._EVAL_GUARD = old
+
+
 def main() -> int:
     test_gate_search_and_sensitivity_verdict()
     test_assumption_prefilter_and_block_reasons()
@@ -561,6 +587,7 @@ def main() -> int:
     test_eval_guard_budget_and_prune()
     test_stage_contracts_time_limit_and_seed_budget()
     test_seed_sweep_deadline_and_prune()
+    test_guard_exhausted_no_false_no_solution()
     return finish()
 
 
