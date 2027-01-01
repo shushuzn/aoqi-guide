@@ -37,7 +37,7 @@
 
 ## 所有关卡挑战写前强制确认（统一硬门禁）
 
-- **所有关卡挑战入口**（`aoqi-challenge.py apply`、`aoqi-lingchuwen.py fight --apply`、`aoqi-lingchuzhengli.py fight --apply`、`aoqi-seasonpves4.py challenge --apply`、`aoqi-newbietraining.py challenge/challenge-boss/auto-challenge/try-use-pass --apply`、`aoqi-newbietraining-loop.py`、`aoqi-lingchuwen-loop.py`、`aoqi-arena.py fight --apply`、`aoqi-eternalbattlefield.py fight --apply`、`aoqi-longtingxunli.py fight --apply`）都必须提供 `--confirm-file <sim/confirm.py 输出 JSON>`，由 `scripts/aoqi-local-confirm-gate.py` 统一校验；包装在连接游戏前校验 `confirmed=true`、`verdict=confirmed`、`policy=column`、`panels_complete/models_complete=true`、`rule_gaps/model_gaps=[]`、`seed_sweep.incomplete=false`、`sensitivity_safe=true`，且 `stages` 中存在 `stage=lingchuzhengli-<阵位>`、`cleared=true` 且 `lineup` 非空。任一项不满足直接 exit 2、零写请求。禁止以“活动 localStage=false/没有现成关卡”为理由直接实战试探；先建本地关卡、规则和缺失模型，再 solve/confirm。
+- **所有关卡挑战入口**（`aoqi-challenge.py apply`、`aoqi-lingchuwen.py fight --apply`、`aoqi-lingchuzhengli.py fight --apply`、`aoqi-seasonpves4.py challenge --apply`、`aoqi-newbietraining.py challenge/challenge-boss/auto-challenge/try-use-pass --apply`、`aoqi-newbietraining-loop.py`、`aoqi-lingchuwen-loop.py`、`aoqi-arena.py fight --apply`、`aoqi-eternalbattlefield.py fight --apply`、`aoqi-longtingxunli.py fight --apply`）都必须提供 `--confirm-file <sim/confirm.py 输出 JSON>`，由 `aoqi.local_confirm_gate`（`python3 -m aoqi.local_confirm_gate`） 统一校验；包装在连接游戏前校验 `confirmed=true`、`verdict=confirmed`、`policy=column`、`panels_complete/models_complete=true`、`rule_gaps/model_gaps=[]`、`seed_sweep.incomplete=false`、`sensitivity_safe=true`，且 `stages` 中存在 `stage=lingchuzhengli-<阵位>`、`cleared=true` 且 `lineup` 非空。任一项不满足直接 exit 2、零写请求。禁止以“活动 localStage=false/没有现成关卡”为理由直接实战试探；先建本地关卡、规则和缺失模型，再 solve/confirm。
 
 ## 本地确认门禁（点击挑战前必做）
 

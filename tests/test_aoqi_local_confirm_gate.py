@@ -20,14 +20,19 @@ def run(script, argv):
                           capture_output=True, text=True, timeout=20)
 
 
+def run_gate(argv):
+    return subprocess.run([sys.executable, "-m", "aoqi.local_confirm_gate"] + argv,
+                          cwd=ROOT, capture_output=True, text=True, timeout=20)
+
+
 def test_gate_cli_valid_and_invalid():
-    r = run("aoqi-local-confirm-gate.py", ["--confirm-file", FIXTURE, "--stage-id", "wen1", "--json"])
+    r = run_gate(["--confirm-file", FIXTURE, "--stage-id", "wen1", "--json"])
     assert r.returncode == 0, r.stderr
     doc = json.loads(r.stdout)
     assert doc["ok"] is True and doc["summary"]["confirmed"] is True
     bad = os.path.join(tempfile.mkdtemp(), "bad.json")
     json.dump({"confirmed": False, "verdict": "failed"}, open(bad, "w", encoding="utf-8"))
-    r2 = run("aoqi-local-confirm-gate.py", ["--confirm-file", bad])
+    r2 = run_gate(["--confirm-file", bad])
     assert r2.returncode == 2 and "阻断" in r2.stdout
 
 

@@ -8,11 +8,14 @@ import importlib.util
 import io
 import json
 import os
+import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "scripts")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 
 def load_mod(filename, module_name):
@@ -64,7 +67,7 @@ def fixtures():
 
 
 def test_pet_status_utils():
-    util = load_mod("aoqi-pet-status-utils.py", "aoqi_pet_status_utils_test")
+    from aoqi import pet_status as util
     pack = util.classify_instances([{"id": 1, "raceId": 10, "name": "甲", "bag": "pack"}])
     assert pack["availability"] == util.PACK_READY and pack["ownedExact"] is True
     assert pack["formationUsableAfterRetrieve"] is True and pack["warehouseNeedsRetrieve"] is False

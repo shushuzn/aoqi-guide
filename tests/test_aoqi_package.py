@@ -317,6 +317,18 @@ def test_challenge_policy_package_shared():
     print("  ok  挑战同阵刷关策略由 aoqi.challenge_policy 统一提供")
 
 
+def test_pet_status_package_shared():
+    from aoqi import pet_status
+    pack = pet_status.classify_instances([{"id": 1, "raceId": 10, "name": "甲", "bag": "pack"}])
+    assert pack["availability"] == pet_status.PACK_READY
+    wh = pet_status.classify_instances([{"id": 2, "raceId": 10, "name": "甲", "bag": "vip"}])
+    assert wh["availability"] == pet_status.WAREHOUSE_NEEDS_RETRIEVE
+    for name in ("aoqi-challenge-strategies.py", "aoqi-lineup-audit.py"):
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "from aoqi import pet_status" in source, name
+    print("  ok  拥有精灵状态口径由 aoqi.pet_status 统一提供")
+
+
 def test_pet_acquire_package_shared():
     from aoqi import pet_acquire
     assert callable(pet_acquire.load_pet_evo_config)
@@ -381,6 +393,7 @@ def test_legacy_compat_script_wrappers_removed():
     legacy = (
         "aoqi-write-utils.py", "aoqi-challenge-policy.py", "aoqi-cultivation-policy.py",
         "aoqi-exchange-policy.py", "aoqi-spirits-index.py", "aoqi-pet-acquire-utils.py",
+        "aoqi-pet-status-utils.py", "aoqi-local-confirm-gate.py",
     )
     for name in legacy:
         assert not os.path.exists(os.path.join(SCRIPTS, name)), name

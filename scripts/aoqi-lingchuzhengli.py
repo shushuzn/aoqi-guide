@@ -271,7 +271,7 @@ def expected_stage_id(stage: int) -> str:
 
 
 def validate_local_confirm(path: str, stage: int) -> tuple[bool, list[str], dict[str, Any]]:
-    """挑战写前硬门禁：统一委托 aoqi-local-confirm-gate.py。"""
+    """挑战写前硬门禁：统一委托 aoqi.local_confirm_gate。"""
     want = expected_stage_id(stage)
     ok, issues, summary = WRITE_UTILS.validate_local_confirm_file(path, [want])
     summary = dict(summary or {})

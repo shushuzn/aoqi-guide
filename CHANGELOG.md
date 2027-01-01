@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 公共模块收口与旧入口清零：将无 I/O 的拥有精灵状态口径迁入 `aoqi/pet_status.py`，`aoqi-challenge-strategies.py`、`aoqi-lineup-audit.py` 改为静态导入并删除 `scripts/aoqi-pet-status-utils.py`；删除最后两个脚本兼容壳 `scripts/aoqi-local-confirm-gate.py`（改由 `python3 -m aoqi.local_confirm_gate` 直接提供 CLI）并同步测试与索引文档，新增回归测试校验包共享与旧入口不得复活。
 - 兼容入口脚本清理：删除已迁入 `aoqi/` 公共包的 6 个脚本转发壳（`aoqi-write-utils.py`、`aoqi-challenge-policy.py`、`aoqi-cultivation-policy.py`、`aoqi-exchange-policy.py`、`aoqi-spirits-index.py`、`aoqi-pet-acquire-utils.py`）；`sim/owned_contracts.py` 改为静态导入 `aoqi.spirits_index`，相关测试改为直接导入 `aoqi.*`，新增回归测试禁止旧兼容入口复活，并同步脚本索引与技能参考文档。
 - 写工具静态导入收口：全部脚本移除 `_load_write_utils`、本地 `load_write_utils` 与 `_load_module("aoqi-write-utils.py")` 等动态加载兼容包装，统一静态导入 `from aoqi import write_utils as WRITE_UTILS`；`aoqi-next-step.py` 移除包装函数，`aoqi-service-policy-sync.py` 直接导入公共写工具而不再经 `aoqi-service-content.py` 间接转发；新增回归测试禁止脚本再动态加载 `aoqi-write-utils.py`，并同步测试直接使用 `WRITE_UTILS`。
 - 商店公共层收敛：新增 `aoqi/shop_support.py`，统一商店包装的商品价格/选项解析、严格计数、Choice 宠物获取串接与操作门禁调用；`aoqi-eternalbattlefield-shop.py`、`aoqi-league-shop.py`、`aoqi-monthly-welfare.py` 删除重复实现并改为复用公共层，同步包边界与共享行为回归测试。

@@ -33,18 +33,9 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import pet_status as PET_STATUS  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
-
-def _load_pet_status_utils():
-    path = os.path.join(HERE, "aoqi-pet-status-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_pet_status_utils_for_challenge_strategies", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-PET_STATUS = _load_pet_status_utils()
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-challenge-strategy.json")
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")

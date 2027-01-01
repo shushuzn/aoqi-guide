@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -39,21 +38,12 @@ DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 DEFAULT_SPIRITS_INDEX = os.path.join(REPO, "docs", "data", "spirits-index.json")
 
 
-def _load_module(filename: str, module_name: str) -> Any:
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import pet_status as PET_STATUS  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-
-PET_STATUS = _load_module("aoqi-pet-status-utils.py", "aoqi_pet_status_utils_for_lineup_audit")
 
 
 def normalize_name(text: Any) -> str:
