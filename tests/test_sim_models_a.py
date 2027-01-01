@@ -1977,6 +1977,34 @@ def main() -> int:
     check("修伯里斯: [生命补给·50%]最多触发3次",
           len(b.pending_heals) == 3, str(len(b.pending_heals)))
 
+    # 连续出手不得同时用 hits 与 after_act extra_actions 双重计数
+    sk7025 = sp.get("7025", {})
+    check("模型7025: 普攻/超杀无重复hits",
+          "hits" not in (sk7025.get("normal") or {}) and "hits" not in (sk7025.get("super") or {}))
+    extra_ops = [op for tr in sk7025.get("triggers", []) if tr.get("on") == "after_act"
+                 for op in tr.get("do", []) if op.get("op") == "flag" and op.get("name") == "extra_actions"]
+    check("模型7025: after_act 赋予额外出手", len(extra_ops) >= 2, str(extra_ops))
+    for sid in ("7025", "319314"):
+        sk = sp.get(sid, {})
+        has_hits = any(int((sk.get(k) or {}).get("hits", 1) or 1) > 1 for k in ("normal", "super"))
+        has_extra = any(tr.get("on") == "after_act" for tr in sk.get("triggers", []))
+        check(f"模型{sid}: 不同时使用hits与after_act重复计数", not (has_hits and has_extra))
+
+    # 6623：敌方实战使用 106624/206624，普攻/超杀均为150%，出手后二段连击
+    sk6623 = sp.get("6623", {})
+    check("模型6623: 普攻/超杀均为150%超物攻",
+          (sk6623.get("normal") or {}).get("use") == "pa"
+          and (sk6623.get("normal") or {}).get("mult") == 1.5
+          and (sk6623.get("super") or {}).get("use") == "pa"
+          and (sk6623.get("super") or {}).get("mult") == 1.5,
+          str(sk6623.get("normal")) + " / " + str(sk6623.get("super")))
+    check("模型6623: 二段连击额外出手上限4", sk6623.get("extra_action_cap") == 4)
+
+    stage2 = json.load(open(os.path.join(SIM_DIR, "stages", "lingchuzhengli-2.json"), encoding="utf-8"))
+    check("第2关: 标记精灵为7025", "7025" in stage2.get("rule", {}).get("lingchu_lunhui", {}).get("enemy_marked_sids", []))
+    check("第2关: 6623超物攻按战报校准为1566459", stage2.get("enemy_panel", {}).get("6623", {}).get("pa") == 1566459)
+
+
     print()
     return finish()
 
