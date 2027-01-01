@@ -311,6 +311,8 @@ def audit_improvement_commit(commit: str, repo_root: str = ROOT,
     touched = [f for f in files if f.startswith(IMPROVEMENT_CHANGE_PREFIXES)]
     if files and not touched:
         issues.append(f"提交 {sha} 只改了非代码/规则/测试文件，不能算改进：{files}")
+    if files and not any(f.startswith("tests/") for f in files):
+        issues.append(f"提交 {sha} 未包含 tests/ 回归测试改动，改进必须有可重复验证的测试证据")
     pushed = subprocess.run(
         ["git", "-C", repo_root, "merge-base", "--is-ancestor", sha, "origin/main"],
         text=True, capture_output=True,
@@ -484,6 +486,19 @@ def audit_no_solution_proof(proof_path: str | None) -> dict[str, Any]:
     }
 
 
+def audit_clean_worktree(repo_root: str = ROOT) -> dict[str, Any]:
+    """终止前检查：不得带着未提交/未清理的工作区擅自退出。"""
+    proc = subprocess.run(["git", "-C", repo_root, "status", "--porcelain"],
+                          text=True, capture_output=True)
+    if proc.returncode != 0:
+        return {"ok": False, "dirty": [], "issues": [f"无法读取 git 工作区状态：{(proc.stderr or '').strip()}"]}
+    dirty = [line for line in (proc.stdout or "").splitlines() if line.strip()]
+    issues = []
+    if dirty:
+        issues.append("工作区有未提交改动，禁止带未完成改动擅自退出：" + "；".join(dirty[:5]))
+    return {"ok": not issues, "dirty": dirty, "issues": issues}
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="项目硬约束代码门禁")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -515,6 +530,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--next-action")
     p.add_argument("--evidence")
     p.add_argument("--no-solution-proof", help="本地 sim/solve.py 输出的无解证明 JSON（local-proven-no-solution 必填）")
+    p.add_argument("--require-clean-worktree", action="store_true",
+                   help="终止前校验 git 工作区必须干净：带未提交改动不得擅自退出")
+    p.add_argument("--repo-root", default=ROOT)
     return ap
 
 
@@ -563,6 +581,17 @@ def main(argv: list[str] | None = None) -> int:
                 }
             else:
                 res["progress"] = {"count": pr.get("progressCount"), "validCount": pr.get("validCount")}
+        if args.cmd == "stop-check" and getattr(args, "require_clean_worktree", False) and res.get("allowed"):
+            cw = audit_clean_worktree(getattr(args, "repo_root", ROOT))
+            if not cw.get("ok"):
+                res = {
+                    "ok": False, "allowed": False, "terminal": False, "mustContinue": True,
+                    "reason": args.reason,
+                    "nextAction": "先完成 make check、git commit、git push 使工作区干净，再重新 stop-check",
+                    "issues": cw.get("issues") or ["工作区不干净，不得擅自退出"],
+                }
+            else:
+                res["worktreeClean"] = True
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if args.cmd == "stop-check":
         if res["terminal"]:

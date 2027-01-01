@@ -247,8 +247,10 @@ def test_improvement_check_requires_real_code_or_rule_change():
         subprocess.run(["git", "-C", td, "config", "user.email", "t@example.com"], check=True)
         subprocess.run(["git", "-C", td, "config", "user.name", "t"], check=True)
         os.makedirs(os.path.join(td, "scripts"))
+        os.makedirs(os.path.join(td, "tests"))
         open(os.path.join(td, "scripts", "x.py"), "w", encoding="utf-8").write("print(1)\n")
-        subprocess.run(["git", "-C", td, "add", "scripts/x.py"], check=True)
+        open(os.path.join(td, "tests", "test_x.py"), "w", encoding="utf-8").write("print(1)\n")
+        subprocess.run(["git", "-C", td, "add", "scripts/x.py", "tests/test_x.py"], check=True)
         subprocess.run(["git", "-C", td, "commit", "-q", "-m", "code change"], check=True)
         sha = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"], text=True,
                              capture_output=True, check=True).stdout.strip()
@@ -279,7 +281,47 @@ def test_improvement_check_requires_real_code_or_rule_change():
         open(os.path.join(td, "scripts", "dirty.py"), "w", encoding="utf-8").write("x\n")
         dirty = mod.audit_improvement_commit(sha, repo_root=td, test_log=log)
         assert dirty["ok"] is False and any("工作区不干净" in x for x in dirty["issues"]), dirty
+        os.remove(os.path.join(td, "scripts", "dirty.py"))
+        open(os.path.join(td, "scripts", "y.py"), "w", encoding="utf-8").write("print(2)\n")
+        subprocess.run(["git", "-C", td, "add", "scripts/y.py"], check=True)
+        subprocess.run(["git", "-C", td, "commit", "-q", "-m", "code only"], check=True)
+        sha3 = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"], text=True,
+                              capture_output=True, check=True).stdout.strip()
+        subprocess.run(["git", "-C", td, "update-ref", "refs/remotes/origin/main", sha3], check=True)
+        notest = mod.audit_improvement_commit(sha3, repo_root=td, test_log=log)
+        assert notest["ok"] is False and any("tests/" in x for x in notest["issues"]), notest
     print("  ok  改进必须有真实代码/规则/测试提交且已推送、工作区干净、测试全部通过")
+
+
+def test_stop_check_blocks_dirty_worktree_exit():
+    mod = load_guard()
+    with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as outdir:
+        subprocess.run(["git", "init", "-q", td], check=True)
+        subprocess.run(["git", "-C", td, "config", "user.email", "t@example.com"], check=True)
+        subprocess.run(["git", "-C", td, "config", "user.name", "t"], check=True)
+        for rel in mod.RULE_FILES:
+            dst = os.path.join(td, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(os.path.join(ROOT, rel), "r", encoding="utf-8") as src, open(dst, "w", encoding="utf-8") as out:
+                out.write(src.read())
+        subprocess.run(["git", "-C", td, "add", "."], check=True)
+        subprocess.run(["git", "-C", td, "commit", "-q", "-m", "rules"], check=True)
+        receipt = os.path.join(outdir, "receipt.json")
+        mod.record_rule_read(receipt, repo_root=td)
+        mod.append_progress(receipt, "关键进展：流程门禁测试写入正文（耗时 0.50s）", visible_in_reply=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert mod.main(["stop-check", "--receipt", receipt, "--reason", "complete",
+                             "--goal-complete", "--require-clean-worktree", "--repo-root", td]) == 0
+        open(os.path.join(td, "uncommitted.txt"), "w", encoding="utf-8").write("dirty\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["stop-check", "--receipt", receipt, "--reason", "complete",
+                           "--goal-complete", "--require-clean-worktree", "--repo-root", td])
+        assert rc == 2, rc
+        res = json.loads(buf.getvalue())
+        assert res["allowed"] is False and res["mustContinue"] is True
+        assert any("未提交改动" in x for x in res["issues"]), res
+    print("  ok  终止前校验工作区干净：带未提交改动不得擅自退出")
 
 
 def test_cli_exit_codes():
@@ -325,6 +367,7 @@ def main() -> int:
     test_progress_receipt_rejects_long_silent_gap()
     test_progress_requires_explicit_reply_visibility_marker()
     test_improvement_check_requires_real_code_or_rule_change()
+    test_stop_check_blocks_dirty_worktree_exit()
     test_cli_exit_codes()
     print("aoqi compliance guard tests passed")
     return 0
