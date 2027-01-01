@@ -15,6 +15,8 @@ import shutil
 import sys
 import time
 
+from . import credentials
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG_FILE = os.path.join(REPO, "docs", "data", "aqlib-api.json")
 DEFAULT_CDP = "http://127.0.0.1:9333"
@@ -548,21 +550,13 @@ def catalog_events(cat: dict, namespace: str | None = None, pattern: str | None 
     return events
 
 
-_SCAN_LOADER = None
 _SESSION_LOADER = None
 
 
-def configure_runtime_loaders(*, scan_loader, session_loader) -> None:
-    """由脚本入口注入账号扫描/登录会话加载器，保持公共包无动态加载依赖。"""
-    global _SCAN_LOADER, _SESSION_LOADER
-    _SCAN_LOADER = scan_loader
+def configure_runtime_loaders(*, session_loader=None) -> None:
+    """允许入口脚本覆盖共享登录会话模块（默认使用公共包 aoqi.session）。"""
+    global _SESSION_LOADER
     _SESSION_LOADER = session_loader
-
-
-def _load_scan_module():
-    if _SCAN_LOADER is None:
-        raise RuntimeError("未配置账号扫描模块加载器（请经 scripts/aoqi-api.py 导入或调用 configure_runtime_loaders）")
-    return _SCAN_LOADER()
 
 
 class ServiceProxy:
@@ -954,9 +948,10 @@ def _load_headless_game_page(page, url: str, *, startup_timeout: float,
 
 
 def _load_session_module():
-    if _SESSION_LOADER is None:
-        raise RuntimeError("未配置登录会话模块加载器（请经 scripts/aoqi-api.py 导入或调用 configure_runtime_loaders）")
-    return _SESSION_LOADER()
+    if _SESSION_LOADER is not None:
+        return _SESSION_LOADER()
+    from . import session as session_runtime
+    return session_runtime
 
 
 class AQLibClient:
@@ -1067,16 +1062,15 @@ class AQLibClient:
         raise RuntimeError(f"{self.cdp} 中没有已就绪的奥奇传说游戏页面{detail}；请先在虚拟屏登录并进入主界面")
 
     def _open_headless_page(self):
-        scan = _load_scan_module()
-        acc = scan.load_account()
-        sid = scan.fetch_session_cookie(acc)
+        acc = credentials.load_account_for_login_dir()
+        sid = credentials.fetch_session_cookie(acc)
         browser = self._pw.chromium.launch(**headless_launch_kwargs(self.chromium))
         try:
             _ctx, page = open_game_page(
                 browser, sid,
-                viewport={"width": 1280, "height": 800}, user_agent=scan.UA,
+                viewport={"width": 1280, "height": 800}, user_agent=credentials.UA,
             )
-            _load_headless_game_page(page, scan.H5_URL, startup_timeout=self.startup_timeout)
+            _load_headless_game_page(page, credentials.H5_URL, startup_timeout=self.startup_timeout)
             if self.settle_sec > 0:
                 time.sleep(self.settle_sec)
         except Exception:

@@ -19,11 +19,9 @@
   python3 scripts/aoqi-api.py get FormationService.formationBattlePower
   python3 scripts/aoqi-api.py dump-catalog
 
-Python 用法：
-  import importlib.util
-  spec = importlib.util.spec_from_file_location("aoqi_api", "scripts/aoqi-api.py")
-  api = importlib.util.module_from_spec(spec); spec.loader.exec_module(api)
-  with api.connect() as client:
+Python 用法（公共实现位于 aoqi.api_client）：
+  from aoqi.api_client import connect
+  with connect() as client:
       pets = client.PetDataService.getMyPets(0, False)["value"]
       cur = client.PetDataService.get("myPets")["value"]
 
@@ -34,7 +32,6 @@ Python 用法：
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import sys
@@ -50,26 +47,12 @@ from aoqi.api_client import *  # noqa: E402,F401,F403
 from aoqi.api_client import _load_headless_game_page  # noqa: E402,F401
 
 
-def _load_scan_module():
-    """复用 aoqi-scan.py 的账号凭据与会话换取函数（仅 --headless 模式需要）。"""
-    spec = importlib.util.spec_from_file_location("aoqi_scan_for_api", os.path.join(HERE, "aoqi-scan.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def _load_session_module():
-    path = os.path.join(HERE, "aoqi-session.py")
-    spec = importlib.util.spec_from_file_location("aoqi_session_for_api", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    from aoqi import session as session_runtime
+    return session_runtime
 
 
-api_client.configure_runtime_loaders(
-    scan_loader=lambda: _load_scan_module(),
-    session_loader=lambda: _load_session_module(),
-)
+api_client.configure_runtime_loaders(session_loader=lambda: _load_session_module())
 
 
 # ----- 命令行 -----

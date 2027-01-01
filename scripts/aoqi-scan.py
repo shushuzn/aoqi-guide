@@ -33,9 +33,6 @@ import sqlite3
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -56,19 +53,24 @@ PANELS_FILE = os.path.join(DEFAULT_OUT_DIR, "aoqi-own-panels.json")
 INDEX_FILE = os.path.join(REPO, "docs", "data", "spirits-index.json")
 MODELED_FILE = os.path.join(REPO, "docs", "data", "modeled-sids.json")
 PANEL_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
-H5_URL = "https://aoqi.100bt.com/h5/index.html?gId=7"
-CB_URL = "https://account.100bt.com/qq/h5qqlogincallback.action"
-UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
-LOGIN_CALLBACK_ATTEMPTS = 3
-LOGIN_CALLBACK_RETRY_DELAY = 0.5
-LOGIN_CALLBACK_RETRYABLE_HTTP = frozenset({429, 500, 502, 503, 504})
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import credentials  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+
+H5_URL = credentials.H5_URL
+CB_URL = credentials.CB_URL
+UA = credentials.UA
+LOGIN_CALLBACK_ATTEMPTS = credentials.LOGIN_CALLBACK_ATTEMPTS
+LOGIN_CALLBACK_RETRY_DELAY = credentials.LOGIN_CALLBACK_RETRY_DELAY
+LOGIN_CALLBACK_RETRYABLE_HTTP = credentials.LOGIN_CALLBACK_RETRYABLE_HTTP
+parse_callback_url = credentials.parse_callback_url
+callback_url = credentials.callback_url
+fetch_session_cookie = credentials.fetch_session_cookie
 
 
 def _load_spirits_index():
@@ -94,13 +96,8 @@ def _load_api_module():
 
 
 def _load_session_module():
-    path = os.path.join(HERE, "aoqi-session.py")
-    spec = importlib.util.spec_from_file_location("aoqi_session_for_scan", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("找不到 aoqi-session.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    from aoqi import session as session_runtime
+    return session_runtime
 
 SCAN_JS = r"""
 (async () => {
@@ -340,28 +337,12 @@ __PET_DATA_HELPERS__
 """
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 def now_utc() -> str:
     return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def parse_callback_url(url: str) -> dict | None:
-    try:
-        u = urllib.parse.urlparse(url)
-        q = urllib.parse.parse_qs(u.query)
-        game_id = (q.get("gameId") or [""])[0]
-        duoduo = (q.get("duoduoId") or [""])[0]
-        uu = (q.get("uuId") or [""])[0]
-        secret = (q.get("secretCode") or [""])[0]
-        if "h5qqlogincallback.action" not in u.path or not (game_id and duoduo and uu and secret):
-            return None
-        return {"gameId": game_id, "duoduoId": duoduo, "uuId": uu, "secretCode": secret}
-    except Exception:
-        return None
 
 
 def _history_urls(path: str) -> list[str]:
@@ -435,98 +416,15 @@ def bind_from_history(history_path: str | None = None) -> dict:
 
 def migrate_legacy_login_if_needed() -> bool:
     """默认凭据目录在仓库外；默认路径缺失而旧仓库内凭据存在时复制迁移（保留旧文件）。"""
-    if os.path.exists(ACCOUNT_FILE):
-        return False
-    if os.path.realpath(LOGIN_DIR) != os.path.realpath(DEFAULT_LOGIN_DIR):
-        return False
-    legacy_account = os.path.join(LEGACY_LOGIN_DIR, "account.json")
-    if not os.path.exists(legacy_account):
-        return False
-    os.makedirs(LOGIN_DIR, exist_ok=True)
-    with open(legacy_account, encoding="utf-8") as fh:
-        raw = fh.read()
-    atomic_write_text(ACCOUNT_FILE, raw, mode=0o600)
-    print(f"已将旧账号凭据从仓库内目录复制迁移到仓库外：{ACCOUNT_FILE}", file=sys.stderr)
-    return True
+    return credentials.migrate_legacy_login_if_needed(
+        ACCOUNT_FILE, os.path.join(LEGACY_LOGIN_DIR, "account.json"),
+        default_login_dir=DEFAULT_LOGIN_DIR, login_dir=LOGIN_DIR,
+    )
 
 
 def load_account() -> dict:
     migrate_legacy_login_if_needed()
-    if not os.path.exists(ACCOUNT_FILE):
-        raise SystemExit(
-            f"缺少账号凭据：{ACCOUNT_FILE}；请先执行 python3 aoqi-scan.py --bind-history（或重新扫码登录）。"
-        )
-    try:
-        acc = WRITE_UTILS.load_json_object(ACCOUNT_FILE, label="账号凭据")
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
-    for k in ("gameId", "duoduoId", "uuId", "secretCode"):
-        if not acc.get(k):
-            raise SystemExit(f"账号凭据字段缺失：{k}")
-    return acc
-
-
-def callback_url(acc: dict) -> str:
-    params = {
-        "gameId": acc["gameId"],
-        "duoduoId": acc["duoduoId"],
-        "uuId": acc["uuId"],
-        "secretCode": acc["secretCode"],
-        "refer": H5_URL,
-    }
-    return CB_URL + "?" + urllib.parse.urlencode(params)
-
-
-def fetch_session_cookie(
-    acc: dict,
-    *,
-    attempts: int = LOGIN_CALLBACK_ATTEMPTS,
-    retry_delay: float = LOGIN_CALLBACK_RETRY_DELAY,
-    sleep=time.sleep,
-    opener_factory=None,
-) -> str:
-    """调用 QQ 登录回调换取新的 h5_auth_sid（URL 编码值）。
-
-    对 HTTP 429/5xx 与网络异常做有限指数退避重试；仅明确的 4xx 拒绝提示
-    重新扫码，重试耗尽时提示登录服务暂时不可用而不是判定凭据失效。
-    """
-    req = urllib.request.Request(callback_url(acc), headers={"User-Agent": UA})
-    total = max(1, int(attempts))
-    make_opener = opener_factory or (lambda: urllib.request.build_opener(NoRedirect))
-    for attempt in range(1, total + 1):
-        try:
-            resp = make_opener().open(req, timeout=25)
-            sc = resp.headers.get("Set-Cookie") or ""
-        except urllib.error.HTTPError as e:
-            sc = e.headers.get("Set-Cookie") or ""
-            if e.code in (301, 302, 303, 307, 308) and "h5_auth_sid=" in sc:
-                pass
-            elif e.code in LOGIN_CALLBACK_RETRYABLE_HTTP:
-                if attempt < total:
-                    if retry_delay > 0:
-                        sleep(retry_delay * (2 ** (attempt - 1)))
-                    continue
-                raise SystemExit(
-                    f"登录回调暂时不可用（HTTP {e.code}，已尝试 {attempt} 次）："
-                    "未能判定保存的账号凭据失效；可能为登录服务瞬时故障，"
-                    "请稍后重试 --check-credential，不要立即重新扫码。"
-                )
-            else:
-                raise SystemExit(f"登录回调失败（HTTP {e.code}）：保存的账号凭据可能已失效，需要重新扫码登录后执行 --bind-history。")
-        except Exception as e:
-            if attempt < total:
-                if retry_delay > 0:
-                    sleep(retry_delay * (2 ** (attempt - 1)))
-                continue
-            raise SystemExit(
-                f"登录回调请求失败（已尝试 {attempt} 次，{type(e).__name__}: {e}）："
-                "未能判定保存的账号凭据失效；请检查网络或稍后重试 --check-credential。"
-            )
-        m = re.search(r"h5_auth_sid=([^;]+)", sc)
-        if not m:
-            raise SystemExit("登录回调未返回 h5_auth_sid；保存的账号凭据可能已失效，需要重新扫码登录后执行 --bind-history。")
-        return m.group(1)
-    raise SystemExit("登录回调未取得会话：未知状态")
+    return credentials.load_account_file(ACCOUNT_FILE)
 
 
 def check_credentials() -> dict:

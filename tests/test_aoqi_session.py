@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi-session.py 共享登录会话与 AQLibClient 自动复用的离线回归测试。"""
+"""aoqi.session 共享登录会话与 AQLibClient 自动复用的离线回归测试。"""
 from __future__ import annotations
 
 import importlib.util
@@ -13,6 +13,8 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "scripts")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 
 def load_module(name: str, filename: str):
@@ -22,8 +24,13 @@ def load_module(name: str, filename: str):
     return mod
 
 
+def load_session():
+    from aoqi import session
+    return session
+
+
 def test_paths_port_and_lock():
-    mod = load_module("aoqi_session_for_test", "aoqi-session.py")
+    mod = load_session()
     paths = mod._paths("/tmp/aoqi-login-test")
     assert paths["profileDir"].endswith("/profile")
     assert paths["sessionFile"].endswith("/session.json")
@@ -49,7 +56,7 @@ def test_paths_port_and_lock():
 
 
 def test_ensure_reuses_ready_and_external():
-    mod = load_module("aoqi_session_ensure_test", "aoqi-session.py")
+    mod = load_session()
     old_alive = mod.cdp_alive
     old_state = mod._session_state
     try:
@@ -80,7 +87,7 @@ def test_ensure_reuses_ready_and_external():
 
 
 def test_clear_stale_profile_lock():
-    mod = load_module("aoqi_session_lock_test", "aoqi-session.py")
+    mod = load_session()
     with tempfile.TemporaryDirectory() as td:
         lock = os.path.join(td, "SingletonLock")
         cookie = os.path.join(td, "SingletonCookie")
@@ -105,7 +112,7 @@ def test_clear_stale_profile_lock():
 
 
 def test_idle_timeout_releases_resident_login():
-    mod = load_module("aoqi_session_idle_test", "aoqi-session.py")
+    mod = load_session()
     with tempfile.TemporaryDirectory() as td:
         paths = mod._paths(td)
         mod._touch_activity(paths)
@@ -119,13 +126,13 @@ def test_idle_timeout_releases_resident_login():
         finally:
             mod.release_use_lock(h)
         assert mod._idle_expired(paths, 60.0) is True
-        src = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
+        src = open(os.path.join(ROOT, "aoqi", "session.py"), encoding="utf-8").read()
         assert "--idle-timeout" in src and "自动关闭常驻登录" in src
     print("  ok  常驻登录空闲超时自动关闭，脚本持锁期间不误关")
 
 
 def test_serve_healthcheck_uses_full_ready_check():
-    src = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "aoqi", "session.py"), encoding="utf-8").read()
     assert "page.evaluate(api.READY_CHECK_JS)" in src
     assert 'window.AQLib && window.AQLib.ServiceContainer")' not in src
     print("  ok  共享会话巡检复用完整 READY_CHECK_JS，加载遮罩未消失会触发重建")

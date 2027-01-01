@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import os
 import stat
 import sys
@@ -63,12 +62,8 @@ def env_override(updates: dict[str, str | None]):
 
 
 def load_session_module():
-    name = "aoqi_session_package_test"
-    path = os.path.join(SCRIPTS, "aoqi-session.py")
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    from aoqi import session
+    return session
 
 
 def test_paths_and_env_overrides():
@@ -155,8 +150,10 @@ def test_session_uses_shared_package():
         assert mod._paths(td) == expected
     assert mod.DEFAULT_CDP == DEFAULT_CDP_URL
     assert mod._normalize_cdp("127.0.0.1:9444") == "http://127.0.0.1:9444"
-    source = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
-    assert "from aoqi.paths import" in source and "from aoqi.state import" in source
+    source = open(os.path.join(ROOT, "aoqi", "session.py"), encoding="utf-8").read()
+    assert "from .paths import" in source and "from .state import" in source
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
+    assert "def ensure_session" not in wrapper and "from aoqi.session import" in wrapper
     write_utils = open(os.path.join(ROOT, "aoqi", "write_utils.py"), encoding="utf-8").read()
     assert "from .state import" in write_utils
     print("  ok  会话脚本与公共写工具复用 aoqi 包")
@@ -317,6 +314,20 @@ def test_challenge_policy_package_shared():
     print("  ok  挑战同阵刷关策略由 aoqi.challenge_policy 统一提供")
 
 
+def test_credentials_and_session_package_shared():
+    from aoqi import credentials, session
+    parsed = credentials.parse_callback_url(
+        "https://account.100bt.com/qq/h5qqlogincallback.action?gameId=7&duoduoId=1&uuId=u&secretCode=s"
+    )
+    assert parsed and parsed["gameId"] == "7"
+    assert credentials.callback_url(parsed).startswith(credentials.CB_URL)
+    assert callable(session.ensure_session) and callable(session.acquire_use_lock)
+    scan = open(os.path.join(SCRIPTS, "aoqi-scan.py"), encoding="utf-8").read()
+    assert "def fetch_session_cookie(" not in scan and "def callback_url(" not in scan
+    assert "credentials.fetch_session_cookie" in scan
+    print("  ok  账号凭据/登录回调与共享会话核心由 aoqi.credentials、aoqi.session 统一提供")
+
+
 def test_api_client_package_shared():
     from aoqi import api_client
     req = api_client.build_request("PetDataService", "getMyPets", [0, False])
@@ -326,6 +337,7 @@ def test_api_client_package_shared():
     assert "class AQLibClient" not in script and "def build_request(" not in script
     assert "from aoqi.api_client import *" in script
     assert "configure_runtime_loaders" in script
+    assert "importlib" not in script and "spec_from_file_location" not in script
     print("  ok  接口客户端与页面桥接核心由 aoqi.api_client 统一提供，脚本仅保留 CLI 与加载器注入")
 
 
