@@ -74,6 +74,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_league_shop.py` | 联盟商店（serverId=6）配置/限购周期、源兽升阶与元魂觉醒计划、个人贡献币与联盟解锁阻断、账号级禁换标记/阻断、任选状态、写入 JS 与 `check-exchange` 兑换确认门禁 |
 | `tests/test_aoqi_qualifying_shop.py` | 排位赛兑换商店（统一商店 serverId=3）官方配置解析、快照归一化与限购/货币提示、Choice 已拥有选项不误阻断与目标占用阻断、PetOpen 继承路线、养成组合 11/91/31/41/92/34/84 与满1条星迹多条链规划、解锁/限购/余额/候选阻断及写入 JS 适配断言 |
 | `tests/test_aoqi_stargod_exchange.py` | 星神魔盒四页签配置/限购计数、金换红计划与载荷、红换红钻石阻断、写后回读/超时两态、契约门禁 |
+| `tests/test_aoqi_exchangecenter_shop.py` | 兑换中心源兽/元魂/精华页签配置与限购计数、批量兑换计划与余额/限购/日期/随机奖励门禁、写后回读/超时两态、契约门禁 |
 | `tests/test_aoqi_stargod_hunt.py` | 星神猎取五境界消耗与 sgms 位解析、单次/50连猎/五连猎计划与金币阻断、回包奖励解析、写后回读/超时两态、契约门禁 |
 | `tests/test_aoqi_honor_medal.py` | 荣誉勋章/成就接口包装：`131_1/131_2/131_3` 状态归一化、成就等级与荣誉等级奖励计划、精灵/皮肤奖励 `pi`、写后回读校验与门禁 |
 | `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、官方攻略只读入口、PetOpen evoType=3 可直接新获得标签、离线阵容候选（含仓库排除披露与 `--include-ids` 仓库提示）与直接单次失败自动回退、阵型赋能技目标写入 |

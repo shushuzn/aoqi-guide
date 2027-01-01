@@ -309,7 +309,8 @@ def test_exchange_writers_require_confirmation_gate(mod):
     writers = [
         "aoqi-s4-shop.py", "aoqi-league-shop.py", "aoqi-monthly-welfare.py",
         "aoqi-eternalbattlefield-shop.py", "aoqi-qualifying-shop.py",
-        "aoqi-reback-exchange-apply.py", "aoqi-stargod-exchange.py", "aoqi-petskin.py",
+        "aoqi-reback-exchange-apply.py", "aoqi-stargod-exchange.py", "aoqi-exchangecenter-shop.py",
+        "aoqi-petskin.py",
     ]
     for name in writers:
         src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
