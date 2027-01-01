@@ -611,6 +611,7 @@ def main(argv: list[str] | None = None) -> int:
                     if verified:
                         result["applied"] = True
                         result["ok"] = True
+                        result["verifiedByReadback"] = True
                         if result["ambiguousWrite"] == 1:
                             result["ambiguousConfirmedWrite"] = 1
                         result["summary"] = {"applied": plan["target"], "verifiedByReadback": True}
