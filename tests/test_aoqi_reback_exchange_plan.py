@@ -260,12 +260,53 @@ def test_skill_rule_requires_concrete_enhance_goods_targets():
     print("  ok  回归养成币兑换规则强制逐项列出具体精灵与缺口")
 
 
+def test_skill_rules_scope_and_pack_warehouse():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    skill = open(os.path.join(root, "skills", "aoqi-guide", "SKILL.md"), encoding="utf-8").read()
+    account = open(os.path.join(root, "skills", "aoqi-guide", "references", "account-operations.md"),
+                   encoding="utf-8").read()
+    index = open(os.path.join(root, "skills", "aoqi-guide", "references", "scripts-index.md"),
+                 encoding="utf-8").read()
+    for phrase in (
+        "禁止擅自把未领取任务奖励、未达成进度或未来可领数量加进可用余额",
+        "禁止只筛背包、禁止把“仓库已拥有”排除在数量/目标之外",
+        "必须同时纳入背包（bag=pack）与仓库（bag=vip）",
+        "scripts/aoqi-pet-move.py",
+        "不得写“需手动腾位”",
+    ):
+        assert phrase in skill, phrase
+    for phrase in (
+        "不得擅自把未领取任务奖励计入可用余额",
+        "必须合并背包（`bag=pack`）与仓库（`bag=vip`）",
+        "满包先 `--direction storage` 腾位再 `--direction pack` 取回",
+    ):
+        assert phrase in account, phrase
+    assert "计算拥有/兑换/养成目标必须同时统计背包与仓库，不得只算背包" in index
+    print("  ok  规则强制按当前口径计算且合并背包/仓库，互转走 pet-move 包装")
+
+
+def test_owned_races_includes_warehouse():
+    act = load_mod("aoqi_activity_for_vip_owned_test", "aoqi-activity.py")
+    with tempfile.TemporaryDirectory() as td:
+        owned_path = os.path.join(td, "owned.json")
+        with open(owned_path, "w", encoding="utf-8") as f:
+            json.dump({"pets": [
+                {"raceId": 7123, "bag": "pack"},
+                {"raceId": 7200, "bag": "vip"},
+            ]}, f)
+        races, info = act.load_owned_races(owned_path)
+        assert races == {7123, 7200} and info["petCount"] == 2
+    print("  ok  拥有缓存统计同时包含背包与仓库精灵")
+
+
 def main():
     test_build_candidates_and_solve()
     test_build_candidates_excludes_owned_targets()
     test_cli_marks_unknown_and_blocked()
     test_plan_loaders_strict()
     test_skill_rule_requires_concrete_enhance_goods_targets()
+    test_skill_rules_scope_and_pack_warehouse()
+    test_owned_races_includes_warehouse()
     print("全部通过 ✓")
 
 

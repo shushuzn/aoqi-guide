@@ -137,7 +137,7 @@ MOVE_JS_TEMPLATE = r"""(async () => {
     }
   } else if (!inPackBefore && Number.isFinite(capacity) && capacity > 0 && packBefore.length >= capacity) {
     out.response = {ok: false, skipped: 'pack_full', error: `背包已满 (${packBefore.length}/${capacity})`};
-    out.errors.push('背包空间已满，未发送取回请求；请先手动放回一只背包精灵');
+    out.errors.push('背包空间已满，未发送取回请求；请先用本脚本 --direction storage --pet-id <背包实例id> 放回精灵腾位');
   } else if (!inPackBefore) {
     const res = await waitSeq(() => pd.sendPet2Package(pi, PK_PET));
     out.response = res;

@@ -27,7 +27,7 @@ def test_build_move_js():
     assert '"pi":261' in js and '"waitMs":6000' in js
     assert "PK_PET !== 0" in js
     assert "getPackCapacity()" in js and "backpack_full" not in js
-    assert "背包空间已满" in js and "pack_full" in js
+    assert "背包空间已满" in js and "pack_full" in js and "--direction storage" in js
 
 
 def test_build_move_js_storage():
