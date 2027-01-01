@@ -27,6 +27,7 @@
 ## 拥有精灵全量建模门禁（模拟前必过）
 
 - 账号本地模拟前必须检查**全部已拥有精灵**（`aoqi-owned.json` 的 `pets`，同时包含背包 `pack` 与仓库 `vip`）：每只都必须能解析到模型 sid、存在 `sim/models/<sid>.json` 且模型不含 `model_assumptions` 占位/近似项；不能只检查当前候选池或上阵阵容。
+- 图鉴解析兼容：`sim/owned_contracts.py` 归一化全/半角括号与间隔点（`•`/`・`/`·`），对双形态图鉴名 `本体名(属性)` 按拥有实例 `attr` 回退消歧；旧图鉴完全未收录的精灵由同目录 `docs/data/spirits-h5-extra.json` 补充（schema `aoqi-spirits-h5-extra/1`，`sid` 取 `raceId`），解析后仍按 sid 进入缺模型/占位检查，不绕过全量建模门禁。
 - 检查命令：
   ```bash
   python3 scripts/aoqi-owned-model-gate.py --owned-file ../aoqi-owned.json

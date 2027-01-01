@@ -14,10 +14,12 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 INDEX_FILE = os.path.join(REPO, "docs", "data", "spirits-index.json")
+EXTRA_INDEX_FILENAME = "spirits-h5-extra.json"
+_PUNCT_TRANS = str.maketrans({"（": "(", "）": ")", "•": "·", "・": "·", "‧": "·"})
 
 
 def _norm(text: object) -> str:
-    return re.sub(r"\s+", "", str(text or ""))
+    return re.sub(r"\s+", "", str(text or "")).translate(_PUNCT_TRANS)
 
 
 def _strict_int(value: object, *, label: str, path: str, positive: bool = False) -> int:
@@ -36,8 +38,7 @@ def _strict_int(value: object, *, label: str, path: str, positive: bool = False)
     return num
 
 
-def _load_index(index_path: str | None = None) -> tuple[dict[str, list[str]], dict[str, str]]:
-    path = index_path or INDEX_FILE
+def _load_index_file(path: str) -> list:
     try:
         with open(path, "r", encoding="utf-8") as f:
             idx = json.load(f)
@@ -45,12 +46,25 @@ def _load_index(index_path: str | None = None) -> tuple[dict[str, list[str]], di
         raise ValueError(f"图鉴索引读取失败：{path}：{exc}") from exc
     if not isinstance(idx, dict) or not isinstance(idx.get("rows"), list):
         raise ValueError(f"图鉴索引缺少 rows 列表：{path}")
+    return idx["rows"]
+
+
+def _load_index(index_path: str | None = None) -> tuple[dict[str, list[str]], dict[str, str]]:
+    path = index_path or INDEX_FILE
+    rows = list(_load_index_file(path))
+    extra_path = os.path.join(os.path.dirname(os.path.abspath(path)), EXTRA_INDEX_FILENAME)
+    if os.path.isfile(extra_path):
+        rows.extend(_load_index_file(extra_path))
     by_name: dict[str, list[str]] = {}
     attr: dict[str, str] = {}
-    for index, row in enumerate(idx["rows"]):
+    seen_sids: set[str] = set()
+    for index, row in enumerate(rows):
         if not isinstance(row, list) or len(row) < 4:
             raise ValueError(f"图鉴索引第 {index} 行格式非法：{path}")
         sid = str(row[0])
+        if sid in seen_sids:
+            continue
+        seen_sids.add(sid)
         attr[sid] = str(row[3] or "")
         names = [_norm(row[1])]
         if len(row) > 8 and row[8]:
@@ -62,7 +76,18 @@ def _load_index(index_path: str | None = None) -> tuple[dict[str, list[str]], di
 
 
 def _resolve_pet_sid(pet: dict, by_name: dict[str, list[str]], attr_by_sid: dict[str, str]) -> str | None:
-    ids = list(by_name.get(_norm(pet.get("name"))) or [])
+    name = _norm(pet.get("name"))
+    ids = list(by_name.get(name) or [])
+    if not ids:
+        # 图鉴归档会把双形态精灵写成「本体名(属性)」，拥有清单只记本体名；
+        # 按去掉尾部括号属性后的本体名回退，再用拥有实例属性消除歧义。
+        suffix_re = re.compile(r"\([^()]*\)$")
+        for key, sids in by_name.items():
+            match = suffix_re.search(key)
+            if match and key[:match.start()] == name:
+                for sid in sids:
+                    if sid not in ids:
+                        ids.append(sid)
     if len(ids) > 1 and pet.get("attr"):
         matched = [sid for sid in ids if attr_by_sid.get(sid) == str(pet.get("attr"))]
         if matched:

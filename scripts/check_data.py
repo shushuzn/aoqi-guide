@@ -187,6 +187,30 @@ def check_site_data() -> int:
         print(f'分桶存在索引外精灵：{sorted(extras)[:10]}')
         failed += 1
 
+    extra_path = os.path.join(ROOT, 'docs', 'data', 'spirits-h5-extra.json')
+    if os.path.exists(extra_path):
+        extra = load_json('docs/data/spirits-h5-extra.json')
+        if not isinstance(extra, dict) or extra.get('schema') != 'aoqi-spirits-h5-extra/1' \
+                or not isinstance(extra.get('rows'), list):
+            print('图鉴补充表结构非法：docs/data/spirits-h5-extra.json')
+            failed += 1
+        else:
+            extra_ids = set()
+            for i, row in enumerate(extra['rows']):
+                if not isinstance(row, list) or len(row) < 4 or not str(row[0]).strip() \
+                        or not str(row[1]).strip():
+                    print(f'图鉴补充表第 {i} 行格式非法')
+                    failed += 1
+                    continue
+                sid = str(row[0])
+                if sid in extra_ids:
+                    print(f'图鉴补充表存在重复 sid：{sid}')
+                    failed += 1
+                extra_ids.add(sid)
+                if sid in index_id_set:
+                    print(f'图鉴补充表与索引 sid 重复：{sid}')
+                    failed += 1
+
     avatars_path = os.path.join(ROOT, 'docs', 'data', 'spirits-avatars.json')
     if os.path.exists(avatars_path):
         avatars = load_json('docs/data/spirits-avatars.json')
