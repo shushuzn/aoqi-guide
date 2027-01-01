@@ -6,7 +6,7 @@
 
 - 时机 `on`：`battle_start` / `round_start` / `before_act`（出手前，带 `target`）/ `after_act`（出手后，带 `target` / `targets`）/
   `before_damage`（成为攻击目标时，带 `mult`/`elem`）/ `before_fatal`（本次伤害将打空生命+灵盾前，带 `attacker`/`incoming`）/ `ally_before_damage`（己阵任一精灵受击前，全队触发）/
-  `after_damaged`（受击后存活，`ctx.hp_loss` 为本次实际掉血量）/ `after_hit`（攻击命中后，`ctx.elem` 为本次属性倍率）/ `after_heal`（恢复生命值后）/ `after_transmigrate`（通灵后，`ctx.consumed` 为本次消耗的通灵之魂数）/
+  `after_damaged`（受击后存活，`ctx.hp_loss` 为本次实际掉血量）/ `after_attacked`（实际受到攻击后，无论是否破防/闪避，受击者存活时触发）/ `after_hit`（攻击命中后，`ctx.elem` 为本次属性倍率）/ `after_heal`（恢复生命值后）/ `after_transmigrate`（通灵后，`ctx.consumed` 为本次消耗的通灵之魂数）/
     `after_revive`（复活后）/ `round_end`（完整回合结束）/ `on_death` / `enemy_stunned`（敌阵精灵获得无法行动时，`ctx.stunned` 为该精灵）/ `enemy_death`（敌阵精灵阵亡时，
     `ctx.dead` 为该精灵、`ctx.killer` 为击杀者）/ `round_end_dead`（完整回合结束时对已阵亡精灵触发，用于「完整回合结束时若自身死亡则复活」）/ `ally_death`（己阵其他精灵阵亡时，`ctx.dead` 为该精灵）/ `ally_damaged`（己阵任一精灵受到攻击后，`ctx` 带
       `attacker`/`defender`/`hp_loss`）/ `team_after_hit`（己阵任一精灵命中后给全阵触发，`ctx` 同 `after_hit`）/ `team_before_fatal`（己阵任一精灵本次伤害将致命前给全阵触发，
@@ -39,7 +39,7 @@
         1 位持有者；
     否定用 `not_all_flagholders_dead`）/ `immune_gt`（自身免疫层数 > v）/ `defender_immune_eq`（`ctx.defender` 免疫层数 == v）/ `defender_flag_unset`（`ctx.defender` 没有该 flag）/ `acted_via_link`
       （本次出手由[连携]触发）/ `has_ally_named` / `ally_named_absent`（己阵有无名字含该子串的存活精灵）/
-      `once` / `once_per_round` / `per_round_max` / `per_round_actor_max`（这四个带计数副作用的条件放在最后结算：前面的纯条件全部通过才计数；
+      `any_transmigrate_round_eq` / `any_transmigrate_round_gte`（本大回合累计通灵次数 == / ≥ v）/ `once` / `once_per_round` / `per_round_max` / `per_round_actor_max`（这四个带计数副作用的条件放在最后结算：前面的纯条件全部通过才计数；
     `per_round_actor_max: [name, n]` 按 `ctx.actor` 每大回合最多 n 次）。
 
 ## 效果 `op`
@@ -59,8 +59,7 @@
   `heal`（`pct` 默认按效果来源最大生命回血，`base: true` 按被治疗者基础生命上限 `base_life`）、`heal_flat` 固定值回血、`heal_decay` [疗愈衰减]（下次回血减少来源生命上限的指定比例）、`taunt`、`focus` [集中·全体]/[集中·横向]、
   `immune` 免疫受击（`charges` 次数，不写按 `n`）、`dot` 持续伤害、
   `stealth` 隐身、`form` 变形态、`copy_buffs`（复制 `who` 目标正面 `mod`：`dealt>0` / `taken<0` 追加给自身，不改动目标；flag 类增益未纳入）、`transform`（把 `who` 目标替换为 `sid` 目标模型，保留原六维/生命，持续 1 次出手后还原；`unless_flag`/`flag_cost` 可令变身无效并扣 flag）、`flag` 计数（`total` 时在目标间轮流分配共 total 次；`cap` 可给累加值封顶）、`flag_add_mult`、`link` [连携]、`grant_revive`（带 `sid` 给该 sid 友军，不写 `sid` 时按 `who`）、`confuse`
-    [灵力迷惑]（下次出手打自己）、`next_round_revive` [时光回溯]（下回合开始满血复活）、`next_round_heal`（`pct`：下 1 个大回合开始时目标存活则按来源生命上限比例回血、已死则复生，
-    `times` 计次）、`next_round_heal_flat`（`v`：下 1 个大回合开始时目标存活则恢复固定值生命）、`sacrifice_shield_flags`（`from_flag`/`to_flag`：献祭己阵带前者 flag 的存活友军全部当前生命值，
+    [灵力迷惑]（下次出手打自己）、`next_round_revive` [时光回溯]（下回合开始满血复活）、`next_round_heal`（`pct`：下 1 个大回合开始时目标存活则按来源生命上限比例回血、已死则复生；`base: true` 改按目标基础生命值上限，`times` 计次）、`next_round_heal_flat`（`v`：下 1 个大回合开始时目标存活则恢复固定值生命）、`sacrifice_shield_flags`（`from_flag`/`to_flag`：献祭己阵带前者 flag 的存活友军全部当前生命值，
       令带后者 flag 的存活友军合计获得等量灵盾，均分）、`soul_per_ally_immune`（按己阵存活中 immune 次数盾 >0 的精灵数 × `delta` 加减敌阵通灵之魂）、`marked_strike`（对 `ctx[by]`（默认 `stunned`
       ）身上带 `flag` 标记的目标结算 `v`×双攻最大值毁灭伤害，
     累计 `max` 次清除该标记）、`soul_drain_tag`、`break_armor`（[崩甲]：按 `add` 叠层，每层超物防/超魔防 ×0.9，最多 6 层，永久）、`flag_set`（把 `name` flag 直接赋值为 `v`）、`hunt_accumulate`（按受到带[精英]标识攻击的倍率累计，每满 `per`

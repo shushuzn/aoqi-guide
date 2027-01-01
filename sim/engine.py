@@ -413,11 +413,13 @@ class Battle:
         self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次
         self._link_depth = 0
         self.pending_revives: list = []              # [uid, pct, round] 延迟复活（[时光回溯]）
-        self.pending_heals: list = []                # [src_uid, tgt_uid, pct, round] 下回合开始按来源生命上限恢复（[复生]）
+        self.pending_heals: list = []                # [src_uid, tgt_uid, pct, round, use_base] 下回合开始按来源/自身基础生命上限恢复（[复生]）
         self.pending_heals_flat: list = []           # [src_uid, tgt_uid, amount, round] 下回合开始恢复固定值（[生命补给·N]）
-        # [禁忌领域]：side -> 领域生效到的最后大回合（含该回合）；[圣像现世]：side -> 待附身来源 uid 队列
+        # [禁忌领域]：side -> 领域生效到的最后大回合（含该回合）；[圣像现世]：side -> 待附身来源队列
         self.taboo_until: dict = {}
+        self.taboo_accum: dict = {}                  # side -> {"soul": 扭转魂点数, "value": 扭转毁灭/生命/灵盾合计}
         self.pending_holy_avatar: dict = {"A": [], "B": []}
+        self.holy_avatar_counts: dict = {"A": 0, "B": 0}  # 各侧化身为无面圣像的次数
         self._trans_counts: dict = {}
         self._transmigrate_ctx: bool = False
         self.act_count = {"A": 0, "B": 0}            # 两侧累计出手次数（含连击/连携/通灵出手）
@@ -570,12 +572,32 @@ class Battle:
             return None
         return max(cand, key=lambda x: x.cell) if side == "A" else min(cand, key=lambda x: x.cell)
 
+    def _taboo_accum_add(self, owner: str, key: str, amount: float) -> None:
+        if amount <= 0:
+            return
+        acc = self.taboo_accum.setdefault(owner, {"soul": 0, "value": 0.0})
+        if key == "soul":
+            acc["soul"] = int(acc.get("soul", 0)) + int(amount)
+        else:
+            acc["value"] = float(acc.get("value", 0.0)) + float(amount)
+
+    def _taboo_check_removal(self) -> None:
+        """双方完整回合结束后，按累计扭转点数提前移除[禁忌领域]。"""
+        for side in ("A", "B"):
+            if not self._taboo_active(side):
+                continue
+            acc = self.taboo_accum.get(side) or {"soul": 0, "value": 0.0}
+            if int(acc.get("soul", 0)) >= 16 or float(acc.get("value", 0.0)) >= 16_000_000:
+                self.taboo_until.pop(side, None)
+                self.taboo_accum.pop(side, None)
+                self._log(f"R{self.round} {side} 方[禁忌领域]达到累计阈值（魂{int(acc.get('soul', 0))} / 值{float(acc.get('value', 0.0)):,.0f}），移除")
+
     def _taboo_redirect_targets(self, targets: list[Unit]) -> list[Unit]:
-        """敌阵获得灵盾/恢复生命时，将目标改为领域持有侧同横排首位（去重）。"""
+        """敌阵获得灵盾/恢复生命时，将目标改为领域持有侧同横排首位（保留多目标各自映射）。"""
         owner = self._taboo_owner()
         if not owner or self._transmigrate_ctx:
             return targets
-        out, seen = [], set()
+        out = []
         for t in targets:
             if t.side == owner:
                 mapped = t
@@ -583,9 +605,6 @@ class Battle:
                 mapped = self._row_front_unit(owner, t.cell // 3)
                 if mapped is None:
                     continue
-            if mapped.uid in seen:
-                continue
-            seen.add(mapped.uid)
             out.append(mapped)
         if out != targets:
             self._log(f"R{self.round} [禁忌领域]扭转目标：{[t.name for t in targets]} → {[t.name for t in out]}")
@@ -647,6 +666,9 @@ class Battle:
             return False
         if "any_transmigrate_round_eq" in cond:
             if int(self._trans_counts.get(self.round, 0)) != int(cond["any_transmigrate_round_eq"]):
+                return False
+        if "any_transmigrate_round_gte" in cond:
+            if int(self._trans_counts.get(self.round, 0)) < int(cond["any_transmigrate_round_gte"]):
                 return False
         if "hp_below" in cond and unit.hp > unit.max_hp * cond["hp_below"]:
             return False
@@ -1354,10 +1376,15 @@ class Battle:
 
         who = op.get("who", "self")
         targets = self._resolve_who(who, unit, ctx, op)
+        taboo_owner = None
+        taboo_redirected = False
         if kind in ("shield", "shield_src", "shield_src_split", "shield_actor_src",
                     "shield_flat", "defense_shield", "fiction_shield",
                     "heal", "heal_flat", "heal_lowest_incl_dead"):
-            targets = self._taboo_redirect_targets(targets)
+            taboo_owner = self._taboo_owner()
+            mapped_targets = self._taboo_redirect_targets(targets)
+            taboo_redirected = (mapped_targets != targets) and taboo_owner is not None
+            targets = mapped_targets
 
         if kind == "mod_dealt":
             for t in targets:
@@ -1423,6 +1450,8 @@ class Battle:
                     continue
                 amt = (t.st["pd"] + t.st["md"]) * float(op.get("frac", 0.0))
                 t.shield += amt
+                if taboo_redirected and taboo_owner:
+                    self._taboo_accum_add(taboo_owner, "value", amt)
                 self._log(f"R{self.round} {t.name}[{t.side}] 护盾·Ⅲ +{amt:,.0f}")
         elif kind == "hit_guard":
             for t in targets:
@@ -1432,24 +1461,35 @@ class Battle:
                 self._log(f"R{self.round} {t.name}[{t.side}] 获得受击守卫：减伤{float(op.get('reduce', 0.0)):.0%}×{int(op.get('hits', 1))}次")
         elif kind == "shield":
             for t in targets:
-                t.shield += t.max_hp * float(op["pct"])
+                amt = t.max_hp * float(op["pct"])
+                t.shield += amt
+                if taboo_redirected and taboo_owner:
+                    self._taboo_accum_add(taboo_owner, "value", amt)
         elif kind == "shield_src_split":
             if targets:
                 each = unit.max_hp * float(op["pct"]) / len(targets)
                 for t in targets:
                     t.shield += each
+                    if taboo_redirected and taboo_owner:
+                        self._taboo_accum_add(taboo_owner, "value", each)
         elif kind == "shield_src":
             # 灵盾值按「效果来源精灵」的生命上限算（原文：获得自身 x% 基础生命值上限的灵盾值）
             # base=true 时用基础生命值上限（不含战斗内加成）
             src_life = unit.base_life if op.get("base") else unit.max_hp
             for t in targets:
-                t.shield += src_life * float(op["pct"])
+                amt = src_life * float(op["pct"])
+                t.shield += amt
+                if taboo_redirected and taboo_owner:
+                    self._taboo_accum_add(taboo_owner, "value", amt)
         elif kind == "shield_actor_src":
             # 按 ctx.actor（本次出手友军）的基础生命值上限给目标灵盾
             actor = ctx.get("actor") or unit
             src_life = actor.base_life if op.get("base", True) else actor.max_hp
             for t in targets:
-                t.shield += src_life * float(op["pct"])
+                amt = src_life * float(op["pct"])
+                t.shield += amt
+                if taboo_redirected and taboo_owner:
+                    self._taboo_accum_add(taboo_owner, "value", amt)
         elif kind == "consume_block":
             # [格挡之力]：受击前消耗等于本次攻击伤害倍率×100 的点数，令本次受击伤害减半
             # _fire 会复制 ctx，所以用受击者 used 上的本次受击标记传回 _hit
@@ -1487,6 +1527,8 @@ class Battle:
                 if amt <= 0:
                     continue
                 t.shield += amt
+                if taboo_redirected and taboo_owner:
+                    self._taboo_accum_add(taboo_owner, "value", amt)
                 unit.used["虚构神力累计"] = float(unit.used.get("虚构神力累计", 0.0)) + amt
                 self._log(f"R{self.round} [虚构神力]{t.name}[{t.side}] 灵盾+{amt:,.0f}（累计 {unit.used['虚构神力累计']:,.0f}）")
                 self._fiction_upgrade(unit)
@@ -1636,6 +1678,8 @@ class Battle:
                         t.heal_decay.pop(0)
                 before_hp = t.hp
                 t.hp = min(t.max_hp, t.hp + amt)
+                if taboo_redirected and taboo_owner:
+                    self._taboo_accum_add(taboo_owner, "value", max(0.0, t.hp - before_hp))
                 if (not op.get("require_recovery")) or t.hp > before_hp + 1e-9:
                     self._fire("after_heal", t, {"src": unit})
                     self._fire_team_after_heal(t, unit)
@@ -1681,6 +1725,8 @@ class Battle:
                         t.heal_decay.pop(0)
                 before_hp = t.hp
                 t.hp = min(t.max_hp, t.hp + amt)
+                if taboo_redirected and taboo_owner:
+                    self._taboo_accum_add(taboo_owner, "value", max(0.0, t.hp - before_hp))
                 if (not op.get("require_recovery")) or t.hp > before_hp + 1e-9:
                     self._fire("after_heal", t, {"src": unit})
                     self._fire_team_after_heal(t, unit)
@@ -1691,7 +1737,8 @@ class Battle:
             self.pending_revives.append([unit.uid, float(op.get("pct", 1.0)), self.round + 1])
         elif kind == "next_round_heal":
             for t in targets:
-                self.pending_heals.append([unit.uid, t.uid, float(op.get("pct", 1.0)), self.round + 1])
+                self.pending_heals.append([unit.uid, t.uid, float(op.get("pct", 1.0)),
+                                           self.round + 1, bool(op.get("base", False))])
         elif kind == "next_round_heal_flat":
             for t in targets:
                 self.pending_heals_flat.append([unit.uid, t.uid, float(op.get("v", 0.0)), self.round + 1])
@@ -1807,15 +1854,25 @@ class Battle:
             if unit.flags.get("龙尊权能", 0) <= 0:
                 return
             rounds = int(op.get("rounds", 4))
-            until = self.round + rounds - 1
-            self.taboo_until[unit.side] = max(int(self.taboo_until.get(unit.side, 0)), until)
+            was_active = self._taboo_active(unit.side)
+            if was_active:
+                # 多次触发叠加回合数，并保留当前领域累计点数
+                until = int(self.taboo_until.get(unit.side, self.round)) + rounds
+            else:
+                until = self.round + rounds - 1
+                self.taboo_accum[unit.side] = {"soul": 0, "value": 0.0}
+            self.taboo_until[unit.side] = until
             unit.used["_taboo_released"] = 1
-            self._log(f"R{self.round} {unit.name}[{unit.side}] 释放[禁忌领域]（至 R{self.taboo_until[unit.side]}）")
+            self._log(f"R{self.round} {unit.name}[{unit.side}] 释放[禁忌领域]（至 R{until}）")
         elif kind == "holy_avatar_mark":
             if unit.flags.get("圣像现世", 0) <= 0:
                 return
             foe_side = "B" if unit.side == "A" else "A"
-            self.pending_holy_avatar.setdefault(foe_side, []).append(unit.uid)
+            self.pending_holy_avatar.setdefault(foe_side, []).append({
+                "src": unit.uid,
+                "round": self.round,
+                "resist_cost": int(op.get("resist_cost", 480)),
+            })
             self._log(f"R{self.round} {unit.name}[{unit.side}] [圣像现世]：令敌阵下1位出手精灵获得[圣像附身]")
         elif kind == "inspire":
             v = float(op.get("v", 0.0))
@@ -1850,7 +1907,10 @@ class Battle:
                 self._gain_soul("B" if unit.side == "A" else "A", -min(cnt, cap))
         elif kind == "shield_flat":
             for t in targets:
-                t.shield += float(op["v"])
+                amt = float(op["v"])
+                t.shield += amt
+                if taboo_redirected and taboo_owner:
+                    self._taboo_accum_add(taboo_owner, "value", amt)
         elif kind == "hp_loss":
             for t in targets:
                 t.hp -= float(op["v"])
@@ -1922,6 +1982,7 @@ class Battle:
             for t in targets:
                 if not t.alive:
                     continue
+                orig_t = t
                 t = self._taboo_true_damage_target(t)
                 if t is None or not t.alive:
                     continue
@@ -1933,6 +1994,8 @@ class Battle:
                 dmg = unit.top_atk() * v
                 if op.get("split") and targets:
                     dmg /= len(targets)
+                if t is not orig_t:
+                    self._taboo_accum_add(orig_t.side, "value", dmg)
                 self._record_damage(unit.side, dmg)
                 absorbed = min(t.shield, dmg)
                 t.shield -= absorbed
@@ -2114,6 +2177,7 @@ class Battle:
                 elif side == "B" and delta < 0:
                     side = "A"
             if side != orig_side:
+                self._taboo_accum_add(owner, "soul", abs(int(delta)))
                 self._log(f"R{self.round} [禁忌领域]扭转通灵之魂：{orig_side} {delta:+d} → {side}")
         sm = self._soul_master(side)
         if not sm or not sm.soul_cfg:
@@ -2656,15 +2720,26 @@ class Battle:
         return None
 
     def _apply_holy_avatar_pending(self, u: Unit) -> None:
-        """[圣像现世]：让敌阵下 1 位出手精灵获得 1 次[圣像附身]；可消耗 400[抵抗之力]无效。"""
+        """[圣像现世]：让敌阵下 1 位出手精灵获得 1 次[圣像附身]；可消耗 480[抵抗之力]无效。"""
         q = self.pending_holy_avatar.get(u.side) or []
         if not q:
             return
-        src_uid = q.pop(0)
+        item = q.pop(0)
+        if isinstance(item, dict):
+            src_uid = item.get("src")
+            cost = float(item.get("resist_cost", 480))
+            applied_round = int(item.get("round", self.round))
+        else:
+            src_uid = item
+            cost = 480.0
+            applied_round = self.round
+        if self.round > applied_round + 1:
+            self._log(f"R{self.round} {u.name}[{u.side}] 的[圣像附身]已超过1个完整回合失效")
+            return
         have = float(u.flags.get("抵抗之力", 0) or 0)
-        if have >= 400:
-            u.flags["抵抗之力"] = have - 400
-            self._log(f"R{self.round} {u.name}[{u.side}] 消耗 400 [抵抗之力]令[圣像附身]无效（剩 {have - 400:g}）")
+        if have + 1e-6 >= cost:
+            u.flags["抵抗之力"] = have - cost
+            self._log(f"R{self.round} {u.name}[{u.side}] 消耗 {cost:g} [抵抗之力]令[圣像附身]无效（剩 {have - cost:g}）")
             return
         u.flags["圣像附身"] = int(u.flags.get("圣像附身", 0)) + 1
         u.used["_holy_avatar_src"] = src_uid
@@ -2677,7 +2752,7 @@ class Battle:
             self._log(f"R{self.round} {t.name}[{t.side}] 获得[连携]")
 
     def _do_holy_avatar_turn(self, u: Unit, main: bool = False) -> None:
-        """[圣像附身]完整出手：攻击自身、献祭55%基础生命；出手后按自身基础职业强化修伯里斯。"""
+        """[圣像附身]完整出手：出手无效果；出手后按正式服词条结算修伯里斯与强化。"""
         if int(u.flags.get("圣像附身", 0)) > 0:
             u.flags["圣像附身"] = int(u.flags.get("圣像附身", 0)) - 1
         src_uid = u.used.pop("_holy_avatar_src", None)
@@ -2686,47 +2761,55 @@ class Battle:
                 "round": self.round, "side": u.side, "cell": u.cell,
                 "sid": u.sid, "name": u.name, "kind": "holy_avatar",
             })
-        self._log(f"R{self.round} {u.name}[{u.side}] [圣像附身] 化身无面圣像：攻击自身并献祭 55% 基础生命")
-        if u.alive:
-            amt = float(u.base_life) * 0.55
-            u.hp -= amt
-            self._check_focus_removal(u)
-            self._log(f"R{self.round} {u.name}[{u.side}] 献祭生命 {amt:,.0f} hp={max(0.0, u.hp):,.0f}")
-            if u.hp <= 0:
-                self._kill(u)
+        # 根据「己阵化身为无面圣像的次数」结算（按附身目标所在阵营计数）
+        cnt = int(self.holy_avatar_counts.get(u.side, 0)) + 1
+        self.holy_avatar_counts[u.side] = cnt
+        self._log(f"R{self.round} {u.name}[{u.side}] [圣像附身] 化身无面圣像（该侧第 {cnt} 次）：出手无效果")
         src = None
         for x in self.units:
             if x.uid == src_uid:
                 src = x
                 break
-        if src is not None and src.alive:
-            role = str(getattr(u, "role", "") or "")
-            did = False
-            if "神速" in role:
-                src.immune += 1
-                self._grant_holy_link(src)
-                did = True
-                self._log(f"R{self.round} [圣像附身]神速分支：{src.name}[{src.side}] 获得[免疫]1次+[连携]1次")
-            elif "神攻" in role:
-                self._grant_holy_link(src)
-                src.used["_inspire_add"] = float(src.used.get("_inspire_add", 0.0)) + 2.0
-                did = True
-                self._log(f"R{self.round} [圣像附身]神攻分支：{src.name}[{src.side}] 获得[连携]1次+[战意激增·200%]")
-            elif "神平衡" in role:
-                src.revives.append({"pct": 0.5, "times": 1})
-                src.used["_inspire_add"] = float(src.used.get("_inspire_add", 0.0)) + 2.0
-                did = True
-                self._log(f"R{self.round} [圣像附身]神平衡分支：{src.name}[{src.side}] 获得[死亡复生·50%]1次+[战意激增·200%]")
-            elif "神盾" in role:
-                src.immune += 1
-                src.revives.append({"pct": 0.5, "times": 1})
-                did = True
-                self._log(f"R{self.round} [圣像附身]神盾分支：{src.name}[{src.side}] 获得[免疫]1次+[死亡复生·50%]1次")
-            if not did:
-                self._log(f"R{self.round} [圣像附身] {u.name} 职业「{role}」无对应四基础职业分支（未结算强化）")
-            if self._taboo_active(src.side):
-                self.taboo_until[src.side] = int(self.taboo_until.get(src.side, 0)) + 1
-                self._log(f"R{self.round} [圣像附身] [禁忌领域]延长1回合（至 R{self.taboo_until[src.side]}）")
+        if src is not None:
+            # 灵初修伯里斯令自身受到自身350%双攻最大值的毁灭伤害（可被[禁忌领域]转移）
+            dmg = src.top_atk() * 3.5
+            target = src
+            if src.alive:
+                target = self._taboo_true_damage_target(src) or src
+                if target is not src:
+                    owner = self._taboo_owner()
+                    if owner:
+                        self._taboo_accum_add(owner, "value", dmg)
+                self._record_damage(src.side, dmg)
+                absorbed = min(target.shield, dmg)
+                target.shield -= absorbed
+                target.hp -= (dmg - absorbed)
+                self._check_focus_removal(target)
+                self._log(f"R{self.round} {src.name}[{src.side}] 自身毁灭伤害→{target.name} {dmg:,.0f} hp={max(0.0, target.hp):,.0f}")
+                if target.hp <= 0:
+                    self._kill(target, src)
+            if src.alive:
+                # 若修伯里斯释放了[禁忌领域]，领域额外延长1个完整回合
+                if self._taboo_active(src.side):
+                    self.taboo_until[src.side] = int(self.taboo_until.get(src.side, 0)) + 1
+                    self._log(f"R{self.round} [圣像附身] [禁忌领域]延长1回合（至 R{self.taboo_until[src.side]}）")
+                # 按己阵化身为无面圣像次数给修伯里斯强化（仅第1/2/3次）
+                if cnt == 1:
+                    src.chance["crit_rate"] = round(float(src.chance.get("crit_rate", 0.0)) + 0.30, 6)
+                    self._log(f"R{self.round} [圣像附身]第1次：{src.name}[{src.side}] 暴击率提升30%")
+                elif cnt == 2:
+                    src.used["_inspire_add"] = float(src.used.get("_inspire_add", 0.0)) + 4.0
+                    self._log(f"R{self.round} [圣像附身]第2次：{src.name}[{src.side}] 获得[战意激增·400%]")
+                elif cnt == 3:
+                    amt = src.base_life * 0.5
+                    before_hp = src.hp
+                    src.hp = min(src.max_hp, src.hp + amt)
+                    self._log(f"R{self.round} [圣像附身]第3次：{src.name}[{src.side}] 恢复50%基础生命 + 获得[连携]")
+                    if src.hp > before_hp + 1e-9:
+                        self._fire("after_heal", src, {"src": src})
+                    self._grant_holy_link(src)
+                else:
+                    self._log(f"R{self.round} [圣像附身]第{cnt}次：正式服词条只定义第1/2/3次强化，后续不重复结算")
         u.acted_round = self.round
         self.act_count[u.side] = self.act_count.get(u.side, 0) + 1
 
@@ -2849,6 +2932,8 @@ class Battle:
             tdfm_x = orig_mult
             sk["mult"] = 1.0
         n_hits = max(1, int(sk.get("hits", 1)))
+        attacked: list[Unit] = []
+        attacked_uids: set[int] = set()
         for hit_idx in range(n_hits):
             if self._deadline_hit():
                 return
@@ -2861,10 +2946,16 @@ class Battle:
                 if self._deadline_hit() or not u.alive:
                     break
                 self._hit(u, t, sk, kind)
+                if t.alive and t.uid not in attacked_uids:
+                    attacked_uids.add(t.uid)
+                    attacked.append(t)
                 if self.deadline_exceeded:
                     return
         if self._deadline_hit():
             return
+        for t in attacked:
+            if t.alive:
+                self._fire("after_attacked", t, {"attacker": u, "kind": kind, "skill": sk})
         if elite_strike:
             # 规则3：出手后若任一受击精灵血量不足受击前的75% → +2[心象]，否则 +1
             low = any(t.hp < 0.75 * pre_hp.get(t.uid, t.hp) - 1e-6 for t in targets)
@@ -2873,10 +2964,13 @@ class Battle:
             for t in targets:
                 if not t.alive:
                     continue
+                orig_t = t
                 t = self._taboo_true_damage_target(t)
                 if t is None or not t.alive:
                     continue
                 dmg = u.top_atk() * fjmf_x
+                if t is not orig_t:
+                    self._taboo_accum_add(orig_t.side, "value", dmg)
                 self._record_damage(u.side, dmg)
                 absorbed = min(t.shield, dmg)
                 t.shield -= absorbed
@@ -2892,9 +2986,12 @@ class Battle:
                     for t in targets:
                         if not t.alive:
                             continue
+                        orig_t = t
                         t = self._taboo_true_damage_target(t)
                         if t is None or not t.alive:
                             continue
+                        if t is not orig_t:
+                            self._taboo_accum_add(orig_t.side, "value", dmg)
                         self._record_damage(u.side, dmg)
                         absorbed = min(t.shield, dmg)
                         t.shield -= absorbed
@@ -3035,11 +3132,19 @@ class Battle:
                     self._log(f"R{self.round} {u.name}[{u.side}] 延迟复活 ({pct:.0%})")
                     self._fire("after_revive", u)
         for ent in list(self.pending_heals):
-            src_uid, tgt_uid, pct, rnd = ent
+            src_uid, tgt_uid, pct, rnd = ent[:4]
+            use_base = bool(ent[4]) if len(ent) > 4 else False
             if self.round >= rnd:
                 self.pending_heals.remove(ent)
                 src, t = self.units[src_uid], self.units[tgt_uid]
-                amt = src.max_hp * pct
+                redirected = False
+                if t.alive:
+                    mapped = self._taboo_redirect_targets([t])
+                    if mapped and mapped[0] is not t:
+                        t = mapped[0]
+                        redirected = True
+                heal_base = t.base_life if use_base else src.max_hp
+                amt = heal_base * pct
                 if not t.alive:
                     t.alive = True
                     t.hp = min(t.max_hp, amt)
@@ -3055,7 +3160,12 @@ class Battle:
                     self._log(f"R{self.round} {t.name}[{t.side}] 复生 ({amt:,.0f})")
                     self._fire("after_revive", t)
                 else:
+                    before_hp = t.hp
                     t.hp = min(t.max_hp, t.hp + amt)
+                    if redirected:
+                        owner = self._taboo_owner()
+                        if owner:
+                            self._taboo_accum_add(owner, "value", max(0.0, t.hp - before_hp))
                     self._fire("after_heal", t, {"src": src})
                     self._fire_team_after_heal(t, src)
         for ent in list(self.pending_heals_flat):
@@ -3063,8 +3173,19 @@ class Battle:
             if self.round >= rnd:
                 self.pending_heals_flat.remove(ent)
                 src, t = self.units[src_uid], self.units[tgt_uid]
+                redirected = False
                 if t.alive:
+                    mapped = self._taboo_redirect_targets([t])
+                    if mapped and mapped[0] is not t:
+                        t = mapped[0]
+                        redirected = True
+                if t.alive:
+                    before_hp = t.hp
                     t.hp = min(t.max_hp, t.hp + amt)
+                    if redirected:
+                        owner = self._taboo_owner()
+                        if owner:
+                            self._taboo_accum_add(owner, "value", max(0.0, t.hp - before_hp))
                     self._fire("after_heal", t, {"src": src})
         # 大回合开始触发按回合开始时的形态快照触发；本回合内被变身的单位不再追加触发新形态的 round_start。
         start_specs = {u.uid: u.spec for u in self.units if u.alive}
@@ -3218,6 +3339,17 @@ class Battle:
         for u in list(self.units):
             if not u.alive:
                 self._fire("round_end_dead", u)
+        # 未消耗的[圣像附身]最多保留 1 个完整回合
+        for sd in ("A", "B"):
+            keep = []
+            for item in self.pending_holy_avatar.get(sd, []):
+                if isinstance(item, dict):
+                    if self.round <= int(item.get("round", self.round)):
+                        keep.append(item)
+                else:
+                    keep.append(item)
+            self.pending_holy_avatar[sd] = keep
+        self._taboo_check_removal()
 
     def _apply_stage_rule(self) -> None:
         rule = self.stage.get("rule") or {}
