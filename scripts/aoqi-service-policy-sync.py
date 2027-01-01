@@ -26,7 +26,7 @@ DEFAULT_CATALOG = os.path.join(REPO, "docs", "data", "aqlib-api.json")
 DEFAULT_POLICY = os.path.join(HERE, "data", "aqlib-service-policies.json")
 DEFAULT_REVIEW = os.path.join(HERE, "data", "aqlib-service-policy-review.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-service-policy-sync.json")
-REVIEW_SCHEMA = "aoqi-aqlib-service-policy-review/1"
+REVIEW_SCHEMA = "aoqi-aqlib-service-policy-review/2"
 REQUIRED_REVIEW_SERVICES = {
     "RentPetService", "LeagueRentService", "RideService", "RidePetCardService", "RideSealCardService",
     "SuperStarService", "OpenablePackageService", "ClothesService", "NobleScoreService", "BuddyService",
@@ -167,18 +167,42 @@ def validate_review(catalog: dict[str, Any], policy: dict[str, Any], review: dic
             errors.append(f"复核清单 {name} decision={item.get('decision')} 与策略 {expected_decision} 不一致")
         expected_methods = sorted(set(entry.get("writeGuarded") or []) | set(entry.get("blocked") or []))
         actual_methods = item.get("reviewedMethods")
-        if not isinstance(actual_methods, list):
-            errors.append(f"复核清单 {name} 缺少 reviewedMethods 列表")
+        if not isinstance(actual_methods, dict):
+            errors.append(f"复核清单 {name} 的 reviewedMethods 必须是逐方法对象映射")
             continue
-        if sorted(set(actual_methods)) != expected_methods or len(actual_methods) != len(set(actual_methods)):
+        if sorted(actual_methods) != expected_methods:
             missing = sorted(set(expected_methods) - set(actual_methods))
             extra = sorted(set(actual_methods) - set(expected_methods))
             errors.append(f"复核清单 {name} 复核方法不一致：缺少 {missing}，多出 {extra}")
+        blocked_set = set(entry.get("blocked") or [])
+        guarded_set = set(entry.get("writeGuarded") or [])
+        read_set = set(entry.get("read") or [])
         blocked_in_policy = sorted(entry.get("blocked") or [])
         if sorted(item.get("blockedMethods") or []) != blocked_in_policy:
             errors.append(f"复核清单 {name} blockedMethods 与策略 blocked 不一致")
         if not str(item.get("note") or "").strip():
             errors.append(f"复核清单 {name} 缺少复核说明")
+        for method, rec in sorted(actual_methods.items()):
+            label = f"复核清单 {name}.{method}"
+            if not isinstance(rec, dict):
+                errors.append(f"{label} 必须是逐方法决策对象")
+                continue
+            expected_decision = "blocked" if method in blocked_set else "guarded"
+            if rec.get("decision") != expected_decision:
+                errors.append(f"{label} decision={rec.get('decision')} 与策略分类 {expected_decision} 不一致")
+            if not str(rec.get("risk") or "").strip():
+                errors.append(f"{label} 缺少风险类型 risk")
+            if not str(rec.get("reason") or "").strip():
+                errors.append(f"{label} 缺少放行/阻断理由 reason")
+            rb = rec.get("readbackMethods")
+            if not isinstance(rb, list) or any(not isinstance(x, str) or not x for x in rb):
+                errors.append(f"{label} 的 readbackMethods 必须是字符串列表")
+                continue
+            bad_rb = sorted(set(rb) - read_set)
+            if bad_rb:
+                errors.append(f"{label} 的回读方法不在同服务只读方法中：{bad_rb}")
+            if method in guarded_set and not rb:
+                errors.append(f"{label} 为 writeGuarded 但未配置必填只读回读方法")
     return errors
 
 
@@ -215,7 +239,7 @@ def audit(catalog: dict[str, Any], policy: dict[str, Any], review: dict[str, Any
         "reviewErrors": review_errors,
         "coverage": {k: coverage[k] for k in ("ok", "catalogServices", "catalogMethods", "policyServices", "policyMethods")},
         "reviewServiceCount": len(review.get("services") or {}),
-        "reviewMethodCount": sum(len((v or {}).get("reviewedMethods") or [])
+        "reviewMethodCount": sum(len((v or {}).get("reviewedMethods") or {})
                                  for v in (review.get("services") or {}).values()),
     }
 

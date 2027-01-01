@@ -6,10 +6,13 @@ CHECK_JOBS ?= 4
 JS_FILES := $(wildcard docs/*.js)
 MAKEFLAGS += -j$(CHECK_JOBS)
 
-.PHONY: check lint compile js-check test data-check hygiene docs-report serve coverage-check policy-sync-check
+.PHONY: check lint compile js-check test data-check hygiene docs-report serve coverage-check coverage-refresh policy-sync-check
 
 ACTIVITY_CONFIG ?= ../.aoqi-tmp/activityconfig.json
 COVERAGE_OUT ?= ../.aoqi-tmp/activity-coverage-report.json
+COVERAGE_REFRESH_CONFIG ?= ../.aoqi-tmp/activityconfig.refreshed.json
+ACTIVITY_URL ?= https://aoqi.100bt.com/h5/config/activity/activityconfig.json
+ACTIVITY_LIVE_OUT ?= ../.aoqi-tmp/activity-live-report.json
 POLICY_SYNC_OUT ?= ../.aoqi-tmp/service-policy-sync.json
 
 lint:
@@ -74,6 +77,8 @@ test:
 		tests/test_aoqi_activity_config.py \
 		tests/test_aoqi_activity_extended.py \
 		tests/test_aoqi_activity_coverage.py \
+		tests/test_aoqi_activity_live.py \
+		tests/test_aoqi_lingchu_challenge.py \
 		tests/test_aoqi_service_content.py \
 		tests/test_aoqi_service_policy_sync.py \
 		tests/test_aoqi_eternalbattlefield.py \
@@ -138,6 +143,10 @@ check: lint compile js-check data-check hygiene test
 
 coverage-check:
 	$(PYTHON) scripts/aoqi-activity-coverage.py --config "$(ACTIVITY_CONFIG)" --out "$(COVERAGE_OUT)"
+
+coverage-refresh:
+	$(PYTHON) scripts/aoqi-activity-coverage.py --config "$(COVERAGE_REFRESH_CONFIG)" --refresh-config --config-url "$(ACTIVITY_URL)" --out "$(COVERAGE_OUT)"
+	$(PYTHON) scripts/aoqi-activity-live.py --report "$(COVERAGE_OUT)" --config "$(COVERAGE_REFRESH_CONFIG)" --out "$(ACTIVITY_LIVE_OUT)" $(if $(CDP),--cdp "$(CDP)",)
 
 policy-sync-check:
 	$(PYTHON) scripts/aoqi-service-policy-sync.py --out "$(POLICY_SYNC_OUT)"

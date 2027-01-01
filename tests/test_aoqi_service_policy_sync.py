@@ -93,13 +93,28 @@ def test_review_mismatch_and_repo_out_rejected():
     policy = mod.SC.load_policy()
     review = mod.load_review()
     bad = json.loads(json.dumps(review))
-    bad["services"]["RentPetService"]["reviewedMethods"].pop()
+    bad["services"]["RentPetService"]["reviewedMethods"].popitem()
     report = mod.audit(catalog, policy, bad, mod.DEFAULT_REVIEW)
     assert report["ok"] is False and any("RentPetService" in e for e in report["reviewErrors"])
     missing = json.loads(json.dumps(review))
     missing["services"].pop("YearPay") if "YearPay" in missing["services"] else missing["services"].pop("ChatService")
     report2 = mod.audit(catalog, policy, missing, mod.DEFAULT_REVIEW)
     assert report2["ok"] is False and any("缺少服务" in e for e in report2["reviewErrors"])
+    # 逐方法决策：writeGuarded 缺回读方法/错决策/回读方法不在只读集合都必须失败
+    no_rb = json.loads(json.dumps(review))
+    first_guarded = next(m for m, r in no_rb["services"]["RentPetService"]["reviewedMethods"].items()
+                         if r["decision"] == "guarded")
+    no_rb["services"]["RentPetService"]["reviewedMethods"][first_guarded]["readbackMethods"] = []
+    r3 = mod.audit(catalog, policy, no_rb, mod.DEFAULT_REVIEW)
+    assert r3["ok"] is False and any("未配置必填只读回读方法" in e for e in r3["reviewErrors"]), r3["reviewErrors"]
+    bad_dec = json.loads(json.dumps(review))
+    bad_dec["services"]["RentPetService"]["reviewedMethods"][first_guarded]["decision"] = "blocked"
+    r4 = mod.audit(catalog, policy, bad_dec, mod.DEFAULT_REVIEW)
+    assert r4["ok"] is False and any("与策略分类" in e for e in r4["reviewErrors"]), r4["reviewErrors"]
+    bad_rb = json.loads(json.dumps(review))
+    bad_rb["services"]["RentPetService"]["reviewedMethods"][first_guarded]["readbackMethods"] = ["notAReadMethod"]
+    r5 = mod.audit(catalog, policy, bad_rb, mod.DEFAULT_REVIEW)
+    assert r5["ok"] is False and any("回读方法不在同服务只读方法中" in e for e in r5["reviewErrors"]), r5["reviewErrors"]
     try:
         mod.main(["--out", os.path.join(ROOT, "sync-test.json")])
         raise AssertionError("仓库内输出应被拒绝")

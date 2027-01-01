@@ -570,6 +570,64 @@ def test_new_activity_specs_and_read_probes():
     print("  ok  三个新活动规格：只读探针与计划门禁均按服务端 po/pg 判定")
 
 
+def test_new_activity_post_assertions_and_ambiguous_retry_block():
+    evo = CHECK.load_evo_config(MOD.DEFAULT_EVO_CONFIG)
+    specs = {t["activity"]: t for t in MOD.build_target_specs(MOD.SUPPORTED, evo, CHECK)}
+
+    def run_case(activity, before_act, after_act, pred_race, target_race, path_mode="auto"):
+        pets = ([{"id": 77, "raceId": pred_race, "name": "[灵初]前置形态", "level": 100, "bag": "pack"}]
+                if pred_race else [])
+        snap = {"ok": True, "errors": [], "capacity": 100, "pets": pets,
+                "activities": {activity: before_act}}
+        plan = MOD.build_plan(snap, [specs[activity]], path_mode, CHECK)
+        assert plan["canApply"] is True, plan
+        plan["beforePets"] = MOD.snapshot_pets(snap)
+        after_pets = [p for p in pets if p["raceId"] != pred_race] + \
+                     [{"id": 88, "raceId": target_race, "name": "[灵初]目标", "level": 1, "bag": "pack"}]
+        after = {"ok": True, "errors": [], "capacity": 100, "pets": after_pets,
+                 "activities": {activity: after_act}}
+        claims = [{"activity": activity, "label": plan["targets"][0]["label"], "path": plan["targets"][0]["path"],
+                   "ok": True, "resp": {"r": 1}}]
+        verify = MOD.verify_plan(plan, {"claims": claims}, after, [specs[activity]], CHECK)
+        return verify
+
+    # 黑金但丁：专属断言要求 pg[1]=true 且 p1..p3 全通关
+    before_b = {"r": 1, "po": [True, True], "pg": [False, False], "p1": 1, "p2": 1, "p3": 1}
+    after_b = {"r": 1, "po": [True, True], "pg": [False, True], "p1": 1, "p2": 1, "p3": 1}
+    ok_b = run_case("lingchublackdante", before_b, after_b, 7763, 7771, "evolve")
+    row_b = ok_b["results"][0]
+    assert ok_b["verified"] is True and row_b["postAssertion"]["checks"]["blackGoldPgIndex1"] is True, row_b
+    bad_b_act = dict(after_b, pg=[False, False])
+    bad_b = run_case("lingchublackdante", {"r": 1, "po": [True, True], "pg": [False, False], "p1": 1, "p2": 1, "p3": 1},
+                     bad_b_act, 7763, 7771, "evolve")
+    assert bad_b["verified"] is False and any("黑金但丁专属断言" in n for n in bad_b["results"][0]["notes"])
+
+    # 星绛：专属断言要求 pg=true 且 p1..p6 全通关
+    before_x = {"r": 1, "po": True, "pg": False, **{f"p{i}": 1 for i in range(1, 7)}}
+    after_x = {"r": 1, "po": True, "pg": True, **{f"p{i}": 1 for i in range(1, 7)}}
+    ok_x = run_case("sssxingjiangchallenge", before_x, after_x, 0, 7752, "auto")
+    row_x = ok_x["results"][0]
+    assert ok_x["verified"] is True and row_x["postAssertion"]["checks"]["challengeAllPassed"] is True, row_x
+    bad_x_act = dict(after_x, p6=0)
+    bad_x = run_case("sssxingjiangchallenge", before_x, bad_x_act, 0, 7752, "auto")
+    assert bad_x["verified"] is False and any("星绛专属断言" in n for n in bad_x["results"][0]["notes"])
+
+    # 回包不确定且回读未确认：禁止自动重试，要求人工确认
+    snap = {"ok": True, "errors": [], "capacity": 100, "pets": [],
+            "activities": {"lingchudiamonddante": {"r": 1, "po": True, "pg": False, "gc0": 620}}}
+    plan = MOD.build_plan(snap, [specs["lingchudiamonddante"]], "auto", CHECK)
+    plan["beforePets"] = MOD.snapshot_pets(snap)
+    after = {"ok": True, "errors": [], "capacity": 100, "pets": [], "activities": {
+        "lingchudiamonddante": {"r": 1, "po": True, "pg": False, "gc0": 620}}}
+    claims = [{"activity": "lingchudiamonddante", "label": "钻石但丁", "path": "direct_one_level",
+               "ok": False, "ambiguous": True, "error": "timeout", "resp": {"__timeout": True}}]
+    v = MOD.verify_plan(plan, {"claims": claims}, after, [specs["lingchudiamonddante"]], CHECK)
+    row = v["results"][0]
+    assert v["verified"] is False and row["retryBlocked"] is True
+    assert row["retryPolicy"] == "manual_confirmation_required" and row["writeAttempts"] == 1
+    print("  ok  三个新活动专属写后断言与不确定写禁止自动重试")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

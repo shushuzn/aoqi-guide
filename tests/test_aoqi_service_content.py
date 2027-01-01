@@ -50,7 +50,8 @@ def test_full_policy_coverage():
     rows = mod.list_services(catalog, policy=policy)
     assert len(rows) == 99 and all(x["policyCovered"] for x in rows)
     assert all(sum(x["policyCounts"].values()) == x["methodCount"] for x in rows)
-    assert sum(1 for x in rows if x["referencedInScripts"]) == 28
+    referenced = {x["service"] for x in rows if x["referencedInScripts"]}
+    assert len(referenced) == 29 and "ActivityService" in referenced, sorted(referenced)
     year = mod.describe_service(catalog, "YearPay", "showMainPanel", policy=policy)
     assert year["policy"] == "blocked" and year["servicePolicy"] == "blocked_write"
     year_read = mod.describe_service(catalog, "YearPay", "isYearPayUser", policy=policy)

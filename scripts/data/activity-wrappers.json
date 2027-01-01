@@ -1,111 +1,272 @@
 {
   "schema": "aoqi-activity-wrappers/1",
-  "description": "已登记专用活动包装清单：每项必须给出脚本路径、协议、命令、操作与验证测试；覆盖审计只认本清单，不再用脚本文本包含关系判定为已包装。",
+  "description": "已登记专用活动包装清单：每项必须给出脚本路径、协议、命令、操作与验证测试；覆盖审计只认本清单，不再用脚本文本包含关系判定为已包装。；协议证据 protocolEvidence 必须能在脚本中按字面找到。",
   "wrappers": {
     "lingchuwen": {
       "script": "scripts/aoqi-lingchuwen.py",
       "protocol": "clientsa",
-      "commands": ["1019_0", "1019_1_0", "1019_1_2"],
-      "operations": ["status", "prepare", "challenge", "reset", "calibrate"],
-      "verifiedBy": "tests/test_aoqi_lingchuwen.py"
+      "commands": [
+        "1019_0",
+        "1019_1_0",
+        "1019_1_2"
+      ],
+      "operations": [
+        "status",
+        "prepare",
+        "challenge",
+        "reset",
+        "calibrate"
+      ],
+      "verifiedBy": "tests/test_aoqi_lingchuwen.py",
+      "protocolEvidence": [
+        "1019_0"
+      ]
     },
     "lingchuvictoria": {
       "script": "scripts/aoqi-claim-apply.py",
       "protocol": "xt+clientsa",
-      "commands": ["1008_20261218_lcvictoria_0", "1022_1"],
-      "operations": ["status", "claim", "evolve"],
-      "verifiedBy": "tests/test_aoqi_claim_apply.py"
+      "commands": [
+        "1008_20261218_lcvictoria_0",
+        "1022_1"
+      ],
+      "operations": [
+        "status",
+        "claim",
+        "evolve"
+      ],
+      "verifiedBy": "tests/test_aoqi_claim_apply.py",
+      "protocolEvidence": [
+        "1022_1"
+      ]
     },
     "chargevipexchangegift251031": {
       "script": "scripts/aoqi-vipdiamond-events.py",
       "protocol": "xt",
-      "commands": ["1008_20251031_cvg_0", "1008_20251031_cvg_1"],
-      "operations": ["status", "claim"],
-      "verifiedBy": "tests/test_aoqi_vipdiamond_events.py"
+      "commands": [
+        "1008_20251031_cvg_0",
+        "1008_20251031_cvg_1"
+      ],
+      "operations": [
+        "status",
+        "claim"
+      ],
+      "verifiedBy": "tests/test_aoqi_vipdiamond_events.py",
+      "protocolEvidence": [
+        "1008_20251031_cvg_0"
+      ]
     },
     "teamdiamondgaingiftv4": {
       "script": "scripts/aoqi-vipdiamond-events.py",
       "protocol": "xt",
-      "commands": ["1008_20200302_hzz_0", "1008_20200302_hzz_1"],
-      "operations": ["status", "claim"],
-      "verifiedBy": "tests/test_aoqi_vipdiamond_events.py"
+      "commands": [
+        "1008_20200302_hzz_0",
+        "1008_20200302_hzz_1"
+      ],
+      "operations": [
+        "status",
+        "claim"
+      ],
+      "verifiedBy": "tests/test_aoqi_vipdiamond_events.py",
+      "protocolEvidence": [
+        "1008_20200302_hzz_0"
+      ]
     },
     "seasonpves4": {
       "script": "scripts/aoqi-seasonpves4.py",
       "protocol": "xt",
-      "commands": ["1008_20261231_sp0", "1008_20261231_sp1", "1008_20261231_sp2", "1008_20261231_sp3"],
-      "operations": ["status", "fight", "claim_hangup", "quick_gain", "assist"],
-      "verifiedBy": "tests/test_aoqi_seasonpves4.py"
+      "commands": [
+        "1008_20261231_sp0",
+        "1008_20261231_sp1",
+        "1008_20261231_sp2",
+        "1008_20261231_sp3"
+      ],
+      "operations": [
+        "status",
+        "fight",
+        "claim_hangup",
+        "quick_gain",
+        "assist"
+      ],
+      "verifiedBy": "tests/test_aoqi_seasonpves4.py",
+      "protocolEvidence": [
+        "1008_20261231_sp0"
+      ]
     },
     "longtingxunli": {
       "script": "scripts/aoqi-longtingxunli.py",
       "protocol": "xt",
-      "commands": ["1008_20261231_ltxl_0_0", "1008_20261231_ltxl_0_6", "1008_20261231_ltxl_1_8"],
-      "operations": ["status", "team", "fight", "claim_score"],
-      "verifiedBy": "tests/test_aoqi_longtingxunli.py"
+      "commands": [
+        "1008_20261231_ltxl_0_0",
+        "1008_20261231_ltxl_0_6",
+        "1008_20261231_ltxl_1_8"
+      ],
+      "operations": [
+        "status",
+        "team",
+        "fight",
+        "claim_score"
+      ],
+      "verifiedBy": "tests/test_aoqi_longtingxunli.py",
+      "protocolEvidence": [
+        "1008_20261231_ltxl_0_0"
+      ]
     },
     "seasonexchangeshop": {
       "script": "scripts/aoqi-s4-shop.py",
       "protocol": "xt",
-      "commands": ["1008_20260313_es_1", "1008_20260313_es_2"],
-      "operations": ["status", "exchange"],
-      "verifiedBy": "tests/test_aoqi_s4_shop.py"
+      "commands": [
+        "1008_20260313_es_1",
+        "1008_20260313_es_2"
+      ],
+      "operations": [
+        "status",
+        "exchange"
+      ],
+      "verifiedBy": "tests/test_aoqi_s4_shop.py",
+      "protocolEvidence": [
+        "1008_20260313_es_1"
+      ]
     },
     "eternalbattlefield": {
       "script": "scripts/aoqi-eternalbattlefield.py",
       "protocol": "xt",
-      "commands": ["1008_20240705_ebf0", "1008_20240705_ebf2", "1008_20240705_ebf4", "1008_20240705_ebf7"],
-      "operations": ["status", "challenge", "week_challenge", "claim_progress"],
-      "verifiedBy": "tests/test_aoqi_eternalbattlefield.py"
+      "commands": [
+        "1008_20240705_ebf0",
+        "1008_20240705_ebf2",
+        "1008_20240705_ebf4",
+        "1008_20240705_ebf7"
+      ],
+      "operations": [
+        "status",
+        "challenge",
+        "week_challenge",
+        "claim_progress"
+      ],
+      "verifiedBy": "tests/test_aoqi_eternalbattlefield.py",
+      "protocolEvidence": [
+        "1008_20240705_ebf0"
+      ]
     },
     "lingchuzhengli": {
       "script": "scripts/aoqi-lingchuzhengli.py",
       "protocol": "clientsa",
-      "commands": ["1019_0", "1019_1_0", "1019_1_2"],
-      "operations": ["status", "fight", "restart"],
-      "verifiedBy": "tests/test_aoqi_lingchuzhengli.py"
+      "commands": [
+        "1019_0",
+        "1019_1_0",
+        "1019_1_2"
+      ],
+      "operations": [
+        "status",
+        "fight",
+        "restart"
+      ],
+      "verifiedBy": "tests/test_aoqi_lingchuzhengli.py",
+      "protocolEvidence": [
+        "1019_0"
+      ]
     },
     "newbietraining": {
       "script": "scripts/aoqi-newbietraining.py",
       "protocol": "xt",
-      "commands": ["1034_2_0", "1034_2_3", "1034_2_4", "1034_2_5"],
-      "operations": ["status", "move", "challenge", "boss", "quick_pass"],
-      "verifiedBy": "tests/test_aoqi_newbietraining.py"
+      "commands": [
+        "1034_2_0",
+        "1034_2_3",
+        "1034_2_4",
+        "1034_2_5"
+      ],
+      "operations": [
+        "status",
+        "move",
+        "challenge",
+        "boss",
+        "quick_pass"
+      ],
+      "verifiedBy": "tests/test_aoqi_newbietraining.py",
+      "protocolEvidence": [
+        "1034_2_0"
+      ]
     },
     "passwordexchange": {
       "script": "scripts/aoqi-password-exchange.py",
       "protocol": "xt",
-      "commands": ["1008_20230113_spw_1"],
-      "operations": ["exchange"],
-      "verifiedBy": "tests/test_aoqi_password_exchange.py"
+      "commands": [
+        "1008_20230113_spw_1"
+      ],
+      "operations": [
+        "exchange"
+      ],
+      "verifiedBy": "tests/test_aoqi_password_exchange.py",
+      "protocolEvidence": [
+        "1008_20230113_spw_1"
+      ]
     },
     "universalrewardscenter": {
       "script": "scripts/aoqi-urc.py",
       "protocol": "clientsa",
-      "commands": ["1019_0", "1019_1", "1022_1"],
-      "operations": ["status", "claim", "select_pet"],
-      "verifiedBy": "tests/test_aoqi_urc.py"
+      "commands": [
+        "1019_0",
+        "1019_1",
+        "1022_1"
+      ],
+      "operations": [
+        "status",
+        "claim",
+        "select_pet"
+      ],
+      "verifiedBy": "tests/test_aoqi_urc.py",
+      "protocolEvidence": [
+        "1019_0"
+      ]
     },
     "urctab1loginprize": {
       "script": "scripts/aoqi-urc.py",
       "protocol": "clientsa",
-      "commands": ["1019_0", "1019_1", "1022_1"],
-      "operations": ["status", "claim", "select_pet"],
-      "verifiedBy": "tests/test_aoqi_urc.py"
+      "commands": [
+        "1019_0",
+        "1019_1",
+        "1022_1"
+      ],
+      "operations": [
+        "status",
+        "claim",
+        "select_pet"
+      ],
+      "verifiedBy": "tests/test_aoqi_urc.py",
+      "protocolEvidence": [
+        "1019_0"
+      ]
     },
     "normalchallengestrategies": {
       "script": "scripts/aoqi-challenge-strategies.py",
       "protocol": "xt",
-      "commands": ["1036_1"],
-      "operations": ["status", "strategy_read"],
-      "verifiedBy": "tests/test_aoqi_challenge_strategies.py"
+      "commands": [
+        "1036_1"
+      ],
+      "operations": [
+        "status",
+        "strategy_read"
+      ],
+      "verifiedBy": "tests/test_aoqi_challenge_strategies.py",
+      "protocolEvidence": [
+        "1036_1"
+      ]
     },
     "exchangecenter": {
       "script": "scripts/aoqi-stargod-exchange.py",
       "protocol": "xt",
-      "commands": ["1008_20240301_shop_0", "1008_20240301_shop_2"],
-      "operations": ["status", "preview", "exchange"],
-      "verifiedBy": "tests/test_aoqi_stargod_exchange.py"
+      "commands": [
+        "1008_20240301_shop_0",
+        "1008_20240301_shop_2"
+      ],
+      "operations": [
+        "status",
+        "preview",
+        "exchange"
+      ],
+      "verifiedBy": "tests/test_aoqi_stargod_exchange.py",
+      "protocolEvidence": [
+        "1008_20240301_shop_0"
+      ]
     }
   }
 }

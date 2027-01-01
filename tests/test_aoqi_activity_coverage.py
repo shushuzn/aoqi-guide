@@ -127,14 +127,62 @@ def test_missing_recent_entry_fails_and_repo_out():
     bad = os.path.join(tempfile.mkdtemp(), "wrappers.json")
     with open(bad, "w", encoding="utf-8") as f:
         json.dump({"schema": mod.WRAPPER_SCHEMA, "wrappers": {"ghost": {
-            "script": "scripts/not-exist.py", "protocol": "xt", "commands": ["x"],
-            "operations": ["status"], "verifiedBy": "tests/test_aoqi_activity_coverage.py"}}}, f)
+            "script": "scripts/not-exist.py", "protocol": "xt", "protocolEvidence": ["1008_"],
+            "commands": ["x"], "operations": ["status"],
+            "verifiedBy": "tests/test_aoqi_activity_coverage.py"}}}, f)
     try:
         mod.load_wrappers(bad)
         raise AssertionError("不存在的脚本登记应失败")
     except mod.CoverageError as exc:
         assert "脚本不存在" in str(exc)
-    print("  ok  最近批次漏登记即失败、可能在期严格模式、状态文件与仓库外输出限制")
+    # 协议/命令证据必须能在脚本/验证测试中按字面找到
+    with tempfile.TemporaryDirectory() as td:
+        def write_wrappers(name, item):
+            path = os.path.join(td, name)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"schema": mod.WRAPPER_SCHEMA, "wrappers": {"demo": item}}, f, ensure_ascii=False)
+            return path
+        base = {"script": "scripts/aoqi-lingchuwen.py", "protocol": "clientsa",
+                "protocolEvidence": ["1019_0"], "commands": ["1019_0"],
+                "operations": ["status"], "verifiedBy": "tests/test_aoqi_activity_coverage.py"}
+        stale_proto = write_wrappers("stale-proto.json", dict(base, protocolEvidence=["NO_SUCH_PROTOCOL_TOKEN"]))
+        try:
+            mod.load_wrappers(stale_proto)
+            raise AssertionError("不存在的协议证据应失败")
+        except mod.CoverageError as exc:
+            assert "协议证据" in str(exc)
+        stale_cmd = write_wrappers("stale-cmd.json", dict(base, commands=["CMD_NOT_FOUND_9f3a"], verifiedBy="tests/test_aoqi_lingchuwen.py"))
+        try:
+            mod.load_wrappers(stale_cmd)
+            raise AssertionError("不存在的命令证据应失败")
+        except mod.CoverageError as exc:
+            assert "命令证据" in str(exc)
+        # 自动刷新：从官方地址获取后审计，并记录刷新元信息
+        cfg_path = os.path.join(td, "activityconfig-live.json")
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(fixture_config(), f, ensure_ascii=False)
+        out = os.path.join(td, "report-live.json")
+        orig_fetch = mod.fetch_config_json
+        mod.fetch_config_json = lambda url, timeout=30: fixture_config()
+        try:
+            rc = mod.main(["--config", cfg_path, "--out", out, "--recent-buckets", "4",
+                           "--refresh-config", "--config-url", "https://example.com/activityconfig.json"])
+            assert rc == 0
+            live = json.load(open(out, encoding="utf-8"))
+            assert live["configRefreshed"] is True
+            assert live["configRefresh"]["entryCountBefore"] == 12
+            assert live["configRefresh"]["entryCountAfter"] == 12
+            # 入口数骤降超过 20% 拒绝覆盖
+            mod.fetch_config_json = lambda url, timeout=30: {"20261231": [
+                {"name": "seasonpves4", "desc": "x", "entryFile": "x"}]}
+            try:
+                mod.refresh_config_file(cfg_path, "https://example.com/activityconfig.json")
+                raise AssertionError("入口数骤降应拒绝覆盖")
+            except mod.CoverageError as exc:
+                assert "骤降" in str(exc)
+        finally:
+            mod.fetch_config_json = orig_fetch
+    print("  ok  最近批次漏登记即失败、协议/命令证据校验、自动刷新与仓库外输出限制")
 
 
 def main():

@@ -28,7 +28,7 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 
 `allscene` 下的 `novemberpass`（界面“1月通行证”）不是赛季通行证 `seasonpass`（5846）或回归通行证 `rebackpass`：官方活动 JS `activityext/20211029/novemberpass/NovemberPass.ts` 使用主活动 5983/子活动 5984，状态读取 `1008_20230928_txz_1`，免费档领取 `1019_1 {ai:5983,bi:档位-1}`，一键领取 `1019_4 {ai:5983,name:oneKeyGet}`；`mo.c+mo.cb` 为当前活跃值，`mo.b<bi>.oo<bi>` 为已领标记，`mo.spp>0` 才解锁付费档；已登记在 `scripts/aoqi-activity-extended.py` 的 `activity-extended.json`（`bucket=allscene`，`protocol=xt`，`gain_free` 限定 `bi=0..49` 免费档，`one_key` 仅领取固定奖励）。
 
-最近三批活动入口登记在 `scripts/data/activity-extended.json` 共 35 个：`lingchudiamonddante`（ClientSA 5954，只读 `1019_0 {ai:5954}`）、`lingchublackdante`（5963，`1019_0 {ai:5963}`）、`sssxingjiangchallenge`（5945，`1019_0 {ai:5945}`）仅开放只读状态；三者分别对应官方 JS `20261225/lingchudiamonddante.js`、`20261225/lingchublackdante.js`、`20261218/sssxingjiangchallenge.js`，付费购买/战斗写未开放。`seasonexchangeshop`（赛季商店）已由 `scripts/aoqi-s4-shop.py` 统一商店框架 `1008_20260313_es_2/1`（shopId=10）覆盖。全量 742 官方入口归属用 `scripts/aoqi-activity-coverage.py` 审计。
+最近三批活动入口登记在 `scripts/data/activity-extended.json` 共 35 个：`lingchudiamonddante`（ClientSA 5954，只读 `1019_0 {ai:5954}`）、`lingchublackdante`（5963，`1019_0 {ai:5963}`）、`sssxingjiangchallenge`（5945，`1019_0 {ai:5945}`）；三者分别对应官方 JS `20261225/lingchudiamonddante.js`、`20261225/lingchublackdante.js`、`20261218/sssxingjiangchallenge.js`。`lingchublackdante`/`sssxingjiangchallenge` 的免费挑战闭环走 `scripts/aoqi-lingchu-challenge.py`（黑金但丁 3 阵 `role=0/1/2` + `fms` 两阵型；星绛 6 阵 `role=0-0..1-2` + 当前阵型全灵初），付费一键开启仍不从脚本自动执行；全部通过后走 `scripts/aoqi-claim-apply.py` 通用进化门禁。`seasonexchangeshop`（赛季商店）已由 `scripts/aoqi-s4-shop.py` 统一商店框架 `1008_20260313_es_2/1`（shopId=10）覆盖。全量 742 官方入口归属用 `scripts/aoqi-activity-coverage.py` 审计。
 
 ### 龙庭巡礼
 

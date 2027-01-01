@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 活动闭环与服务复核升级：① 新增 `scripts/aoqi-activity-live.py`（30 余个“可能仍在期未包装”入口接入官方 ActivityService 只读状态，分流 `activeUnwrapped`/`inactiveUnwrapped`/`pendingProbe`，探测失败不伪造）；② 新增 `scripts/aoqi-lingchu-challenge.py` 补齐 `lingchublackdante`（3 阵顺序、2 阵型×6 只灵初、`fms` 载荷）与 `sssxingjiangchallenge`（6 阵 `0-0..1-2`、当前阵型全灵初）免费挑战闭环，`1019_0/1019_1_0/1019_1_2` 写后回读断言、重置前置/金币门禁、回包不确定仅回读不重试；③ `aoqi-claim-apply.py` 为三个新活动增加专属写后证据断言（钻石但丁 gained、黑金 `pg[1]`+3/3、星绛 `pg`+6/6）与不确定写 `retryBlocked`；④ `aqlib-service-policy-review.json` 升级 schema v2，17 个高风险服务/278 个写方法逐方法记录风险、决策、理由与必填只读回读方法，`aoqi-service-policy-sync.py` 逐项校验；⑤ `aoqi-activity-coverage.py` 增加 `--refresh-config` 自动刷新快照（入口数骤降>20% 拒绝）与 `activity-wrappers.json` 的 `protocolEvidence`/命令字面证据校验，Makefile 新增 `coverage-refresh`；新增 3 组离线测试并同步索引/参考文档。
 
 - 活动/策略审计升级：`scripts/data/activity-wrappers.json` 显式登记 15 个专用包装（脚本/协议/命令/操作/验证测试均校验存在），`scripts/aoqi-activity-coverage.py` 移除字面匹配假阳性（9 个仅引用入口归 `reference_only_unwrapped`），新增最近 6 批与旧全场景“可能仍在期”清单、`--state-file` 实时状态与 `--strict-possible-active`，Makefile 新增 `coverage-check`/`policy-sync-check`；`scripts/aoqi-service-content.py` 支持 `--policy` 并校验 `policyRules`/`summary`；新增 `scripts/aoqi-service-policy-sync.py` 与高风险 17 服务/278 写方法复核清单；`lingchudiamonddante`/`lingchublackdante`/`sssxingjiangchallenge` 接入只读状态与通用领取/进化门禁（付费一键开启不从通用路径执行）；旧变更条目归档至归档文件。
 

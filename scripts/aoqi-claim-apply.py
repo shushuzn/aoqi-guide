@@ -787,6 +787,43 @@ def summarize_response(resp: Any) -> dict[str, Any]:
     return keep
 
 
+def activity_specific_post_assertions(activity: str, evidence: dict[str, Any], item: dict[str, Any]) -> tuple[list[str], dict[str, Any] | None]:
+    """针对三个新活动的专属写后证据断言；返回 (失败说明, 断言记录)。"""
+    ev = evidence if isinstance(evidence, dict) else {}
+    if activity == "lingchudiamonddante":
+        gained = ev.get("gained") is True
+        checks = {"pcGained": gained}
+        return ([] if gained else ["钻石但丁专属断言失败：活动回读 pc/pg 未确认 gained=true"]), {
+            "kind": "diamond_dante_diamond", "checks": checks}
+    if activity == "lingchublackdante":
+        states = ev.get("petStates") if isinstance(ev.get("petStates"), dict) else {}
+        pg = states.get("pg") if isinstance(states.get("pg"), list) else []
+        gained = bool(pg[1]) if len(pg) > 1 else False
+        passed = int(ev.get("challengePassed") or 0)
+        total = int(ev.get("challengeTotal") or 3)
+        checks = {"blackGoldPgIndex1": gained, "challengePassed": passed, "challengeTotal": total,
+                  "challengeAllPassed": passed == total}
+        notes = []
+        if not gained:
+            notes.append("黑金但丁专属断言失败：活动回读 pg[1] 未变为 true")
+        if passed != total:
+            notes.append(f"黑金但丁专属断言失败：挑战进度 {passed}/{total} 未通关")
+        return notes, {"kind": "diamond_dante_black", "checks": checks}
+    if activity == "sssxingjiangchallenge":
+        gained = ev.get("gained") is True
+        passed = int(ev.get("challengePassed") or 0)
+        total = int(ev.get("challengeTotal") or 6)
+        checks = {"petGainPg": gained, "challengePassed": passed, "challengeTotal": total,
+                  "challengeAllPassed": passed == total}
+        notes = []
+        if not gained:
+            notes.append("星绛专属断言失败：活动回读 pg 未变为 true")
+        if passed != total:
+            notes.append(f"星绛专属断言失败：挑战进度 {passed}/{total} 未通关")
+        return notes, {"kind": "xingjiang_open", "checks": checks}
+    return [], None
+
+
 def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
                 after_snapshot: dict[str, Any], targets: list[dict[str, Any]],
                 check_mod: Any) -> dict[str, Any]:
@@ -877,10 +914,17 @@ def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
             notes.append("回读目标精灵数量未增加")
         if not consumed:
             notes.append("前置实例未确认被消耗或进化为目标")
+        specific_notes, assertion = activity_specific_post_assertions(activity, evidence, item)
+        notes.extend(specific_notes)
+        if assertion is not None:
+            entry["postAssertion"] = assertion
+        entry["writeAttempts"] = 1
         entry["verified"] = len(notes) == 0
         entry["verifiedByReadback"] = bool(entry["claimAmbiguous"] and entry["verified"])
         if entry["claimAmbiguous"] and not entry["verified"]:
             notes.append("1022_1 回包不确定且回读未确认：" + str(entry.get("claimRespError") or "unknown"))
+            entry["retryBlocked"] = True
+            entry["retryPolicy"] = "manual_confirmation_required"
         entry["notes"] = notes
         results.append(entry)
     applied = [r for r in results if r.get("action") == "claim"]

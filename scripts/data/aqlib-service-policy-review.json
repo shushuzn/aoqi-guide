@@ -1,277 +1,1227 @@
 {
-  "schema": "aoqi-aqlib-service-policy-review/1",
+  "schema": "aoqi-aqlib-service-policy-review/2",
   "reviewedAt": "2027-01-01",
   "policy": "scripts/data/aqlib-service-policies.json",
-  "description": "高风险服务逐方法人工复核登记：reviewedMethods 必须与策略清单的 writeGuarded+blocked 完全一致。",
+  "description": "17 个高风险服务逐方法决策与必填只读回读方法复核清单（每个写方法给出风险类型、放行/阻断理由与回读方法）。",
   "services": {
     "RentPetService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "init",
-        "loadConfig",
-        "resetHasGotNewRentPet",
-        "showRentPetPanel",
-        "switchSummonedPet",
-        "tryPlayRecyclePetMov"
-      ],
+      "note": "租宠/召唤切换与面板状态方法，未发现直接扣钻扣币写；保留显式 --apply、契约与回读门禁",
       "blockedMethods": [
         "resetHasGotNewRentPet"
       ],
-      "note": "租宠/召唤切换与面板状态方法，未发现直接扣钻扣币写；保留显式 --apply、契约与回读门禁"
+      "reviewedMethods": {
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getActConf",
+            "getRentPetInfo"
+          ]
+        },
+        "loadConfig": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getActConf",
+            "getRentPetInfo"
+          ]
+        },
+        "showRentPetPanel": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getRentPetInfo",
+            "hasGotNewRentPet"
+          ]
+        },
+        "switchSummonedPet": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getRentPetInfo",
+            "getSystemPetById"
+          ]
+        },
+        "tryPlayRecyclePetMov": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getRentPetInfo",
+            "getSystemPetById"
+          ]
+        },
+        "resetHasGotNewRentPet": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "LeagueRentService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "guardPetLeaseCallback",
-        "init",
-        "loadHireState",
-        "onHireChanged",
-        "onInited",
-        "showLeagueRentPanel",
-        "updateHireState",
-        "wasRentPet"
-      ],
+      "note": "联盟租宠状态与面板方法，全部写方法仍需人工确认与回读，禁止批量调用",
       "blockedMethods": [],
-      "note": "联盟租宠状态与面板方法，全部写方法仍需人工确认与回读，禁止批量调用"
+      "reviewedMethods": {
+        "guardPetLeaseCallback": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getRentPetById",
+            "getRentPetExpireTime"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRentPetById",
+            "getRentPetExpireTime"
+          ]
+        },
+        "loadHireState": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRentPetById",
+            "hasAnyHire"
+          ]
+        },
+        "onHireChanged": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRentPetById",
+            "hasAnyHire"
+          ]
+        },
+        "onInited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRentPetById",
+            "getRentPetExpireTime"
+          ]
+        },
+        "showLeagueRentPanel": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getRentPetById",
+            "getRentPetExpireTime"
+          ]
+        },
+        "updateHireState": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRentPetById",
+            "hasAnyHire"
+          ]
+        },
+        "wasRentPet": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getRentPetById",
+            "getRentPetExpireTime"
+          ]
+        }
+      }
     },
     "RideService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "afterInit",
-        "init",
-        "ride",
-        "showChargePanel",
-        "showMainPanel",
-        "showPublicityPanel",
-        "showUnsealedPanel",
-        "unRide"
-      ],
+      "note": "骑宠上/下骑属外观动作，无购买扣费；保留门禁，购买/商城服务另行阻断",
       "blockedMethods": [
         "showChargePanel"
       ],
-      "note": "骑宠上/下骑属外观动作，无购买扣费；保留门禁，购买/商城服务另行阻断"
+      "reviewedMethods": {
+        "afterInit": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRidePetCardInfoByOwnId",
+            "getSkillInfoByIdAndLevel"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRidePetCardInfoByOwnId",
+            "getSkillInfoByIdAndLevel"
+          ]
+        },
+        "ride": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getRideCollectionPanel",
+            "getRidePetCardInfoByOwnId"
+          ]
+        },
+        "showMainPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRideCollectionPanel",
+            "getRidePetCardInfoByOwnId"
+          ]
+        },
+        "showPublicityPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRideCollectionPanel",
+            "getRidePetCardInfoByOwnId"
+          ]
+        },
+        "showUnsealedPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getRideCollectionPanel",
+            "getRidePetCardInfoByOwnId"
+          ]
+        },
+        "unRide": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getRideCollectionPanel",
+            "getRidePetCardInfoByOwnId"
+          ]
+        },
+        "showChargePanel": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "RidePetCardService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "addMyMaterial",
-        "addObject",
-        "clear",
-        "doGetView",
-        "init",
-        "notIsEmpty",
-        "objectPropertyChanged",
-        "onAddObject",
-        "onGetView",
-        "onInited",
-        "removeObject",
-        "setGView",
-        "setView",
-        "useMaterial"
-      ],
+      "note": "骑宠卡牌养成写方法；保留门禁，不自动消耗稀有道具",
       "blockedMethods": [
         "removeObject"
       ],
-      "note": "骑宠卡牌养成写方法；保留门禁，不自动消耗稀有道具"
+      "reviewedMethods": {
+        "addMyMaterial": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "addObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "clear": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "doGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "notIsEmpty": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "objectPropertyChanged": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onAddObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "onInited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "setGView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "setView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "useMaterial": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "removeObject": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "RideSealCardService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "addMyMaterial",
-        "addObject",
-        "clear",
-        "doGetView",
-        "init",
-        "notIsEmpty",
-        "objectPropertyChanged",
-        "onAddObject",
-        "onGetView",
-        "onInited",
-        "removeObject",
-        "setGView",
-        "setView",
-        "useMaterial"
-      ],
+      "note": "骑宠印章养成写方法；保留门禁，不自动消耗稀有道具",
       "blockedMethods": [
         "removeObject"
       ],
-      "note": "骑宠印章养成写方法；保留门禁，不自动消耗稀有道具"
+      "reviewedMethods": {
+        "addMyMaterial": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "addObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "clear": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "doGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "notIsEmpty": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "objectPropertyChanged": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onAddObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "onInited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "setGView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "setView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "useMaterial": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "removeObject": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "SuperStarService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "init",
-        "onReceiveFlower",
-        "playSendEffectMovie",
-        "readAll",
-        "sendFlower",
-        "showFlowerCheckPanel",
-        "showFlowerInfoPanel",
-        "showFlowerRankPanel",
-        "showFlowerScreenEffect",
-        "showFlowerWorkShop",
-        "showFlowerWorkShopDirectly",
-        "showMyFlowerRecordsPanel",
-        "showSendFlowerPanel",
-        "showSuperStarPanel"
-      ],
+      "note": "送花/互动使用道具，保留门禁；禁止脚本循环刷送",
       "blockedMethods": [],
-      "note": "送花/互动使用道具，保留门禁；禁止脚本循环刷送"
+      "reviewedMethods": {
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getUserFlowersInfo"
+          ]
+        },
+        "onReceiveFlower": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getNewReceiveFlowerCount"
+          ]
+        },
+        "playSendEffectMovie": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getUserFlowersInfo"
+          ]
+        },
+        "readAll": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getUserFlowersInfo"
+          ]
+        },
+        "sendFlower": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getFlowerMainPanel"
+          ]
+        },
+        "showFlowerCheckPanel": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getFlowerMainPanel"
+          ]
+        },
+        "showFlowerInfoPanel": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getFlowerMainPanel"
+          ]
+        },
+        "showFlowerRankPanel": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getFlowerMainPanel"
+          ]
+        },
+        "showFlowerScreenEffect": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getFlowerMainPanel"
+          ]
+        },
+        "showFlowerWorkShop": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getFlowerMainPanel"
+          ]
+        },
+        "showFlowerWorkShopDirectly": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getFlowerMainPanel"
+          ]
+        },
+        "showMyFlowerRecordsPanel": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getFlowerMainPanel"
+          ]
+        },
+        "showSendFlowerPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getFlowerChatChannelType",
+            "getFlowerMainPanel"
+          ]
+        },
+        "showSuperStarPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getFlowerMainPanel",
+            "getUserFlowersInfo"
+          ]
+        }
+      }
     },
     "OpenablePackageService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "addMyMaterial",
-        "addObject",
-        "clear",
-        "doGetView",
-        "handleOpenPackageResult",
-        "init",
-        "initItems",
-        "initMyItems",
-        "notIsEmpty",
-        "objectPropertyChanged",
-        "onAddObject",
-        "onGetView",
-        "onInited",
-        "removeObject",
-        "setGView",
-        "setView",
-        "showOpenablePackagePreview",
-        "showUseOpenablePackagePanel",
-        "updateMaterialMap",
-        "useMaterial",
-        "useRandomPackage",
-        "useSelectPackage"
-      ],
+      "note": "开礼包会消耗道具，保留门禁；必须写前确认并回读背包",
       "blockedMethods": [
         "removeObject"
       ],
-      "note": "开礼包会消耗道具，保留门禁；必须写前确认并回读背包"
+      "reviewedMethods": {
+        "addMyMaterial": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "addObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getPackageItemInfo"
+          ]
+        },
+        "clear": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getPackageItemInfo"
+          ]
+        },
+        "doGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "handleOpenPackageResult": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMyPackageById",
+            "getPackageItemInfo"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getPackageItemInfo"
+          ]
+        },
+        "initItems": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getPackageItemInfo"
+          ]
+        },
+        "initMyItems": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getPackageItemInfo"
+          ]
+        },
+        "notIsEmpty": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getPackageItemInfo"
+          ]
+        },
+        "objectPropertyChanged": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getPackageItemInfo"
+          ]
+        },
+        "onAddObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getPackageItemInfo"
+          ]
+        },
+        "onGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "onInited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getPackageItemInfo"
+          ]
+        },
+        "setGView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "setView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "showOpenablePackagePreview": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMyPackageById",
+            "getPackageItemInfo"
+          ]
+        },
+        "showUseOpenablePackagePanel": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMyPackageById",
+            "getPackageItemInfo"
+          ]
+        },
+        "updateMaterialMap": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getMaterialById"
+          ]
+        },
+        "useMaterial": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "useRandomPackage": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMyPackageById",
+            "getPackageItemInfo"
+          ]
+        },
+        "useSelectPackage": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMyPackageById",
+            "getPackageItemInfo"
+          ]
+        },
+        "removeObject": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "ClothesService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "addMyMaterial",
-        "addObject",
-        "clear",
-        "doGetView",
-        "formatAvatarStr",
-        "handleClothesIllegalReset",
-        "handleFormatClothesStr",
-        "init",
-        "initCloths",
-        "initMyCloths",
-        "myAvatarInfo",
-        "notIsEmpty",
-        "objectPropertyChanged",
-        "onAddObject",
-        "onGetBatchUserWearingCloth",
-        "onGetView",
-        "onInited",
-        "onUserVarUpdate",
-        "removeObject",
-        "setClothUsed",
-        "setGView",
-        "setView",
-        "updateCurCustomizeSuitId",
-        "updateCustomizeSuit",
-        "updateCustomizeSuitName",
-        "updateMyWearingClothes",
-        "useMaterial"
-      ],
+      "note": "换装/衣柜写方法属展示类，不涉及付费；保留门禁",
       "blockedMethods": [
         "handleClothesIllegalReset",
         "removeObject"
       ],
-      "note": "换装/衣柜写方法属展示类，不涉及付费；保留门禁"
+      "reviewedMethods": {
+        "addMyMaterial": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "addObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "clear": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "doGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "formatAvatarStr": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getCurAvatarStr"
+          ]
+        },
+        "handleFormatClothesStr": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getClothesDataById",
+            "getClothesDataByNo"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "initCloths": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "initMyCloths": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "myAvatarInfo": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getMyAvatarInfo"
+          ]
+        },
+        "notIsEmpty": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "objectPropertyChanged": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "onAddObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "onGetBatchUserWearingCloth": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getBatchUsersWearingClothes",
+            "getNewUserMaterial"
+          ]
+        },
+        "onGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "onInited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "onUserVarUpdate": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getNewUserMaterial"
+          ]
+        },
+        "setClothUsed": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getAvatarInfoByModelType",
+            "getClothesDataById"
+          ]
+        },
+        "setGView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "setView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "updateCurCustomizeSuitId": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyCurCustomizeSuitId",
+            "getMyCustomizeSuitInfo"
+          ]
+        },
+        "updateCustomizeSuit": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyCurCustomizeSuitId",
+            "getMyCustomizeSuitInfo"
+          ]
+        },
+        "updateCustomizeSuitName": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyCurCustomizeSuitId",
+            "getMyCustomizeSuitInfo"
+          ]
+        },
+        "updateMyWearingClothes": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getBatchUsersWearingClothes",
+            "getClothesDataById"
+          ]
+        },
+        "useMaterial": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "handleClothesIllegalReset": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        },
+        "removeObject": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "NobleScoreService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "addMyMaterial",
-        "addObject",
-        "clear",
-        "doGetView",
-        "init",
-        "initMyNobleScores",
-        "initNobleScores",
-        "notIsEmpty",
-        "objectPropertyChanged",
-        "onAddObject",
-        "onGetView",
-        "onInited",
-        "removeObject",
-        "setGView",
-        "setView",
-        "useMaterial"
-      ],
+      "note": "贵族积分展示与领取类写方法；保留门禁，充值由 WebChargeService 阻断",
       "blockedMethods": [
         "removeObject"
       ],
-      "note": "贵族积分展示与领取类写方法；保留门禁，充值由 WebChargeService 阻断"
+      "reviewedMethods": {
+        "addMyMaterial": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "addObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "clear": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "doGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "initMyNobleScores": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyNobleScore",
+            "getMyNobleScoreQuantity"
+          ]
+        },
+        "initNobleScores": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyNobleScore",
+            "getMyNobleScoreQuantity"
+          ]
+        },
+        "notIsEmpty": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "objectPropertyChanged": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onAddObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "onInited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "setGView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "setView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "useMaterial": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "removeObject": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "BuddyService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "deleteCloseFriend",
-        "dispatchBuddyEventByETAndUN",
-        "finishBlockRequest",
-        "handleCloseFriendRequest",
-        "handleSpecialFriendRequest",
-        "impShowAddFriendPanel",
-        "init",
-        "initListener",
-        "onBuddyAdded",
-        "onBuddyRequest",
-        "onBuddyStateUpdate",
-        "onChangeBuddyBlock",
-        "onCloseFriendAdded",
-        "onCloseFriendSayHi",
-        "onCloseValueUpdate",
-        "onDeleteBatchBuddy",
-        "onDeleteBuddy",
-        "onDeleteCloseFriend",
-        "onGetAllMsgs",
-        "onGetOfflineMsg",
-        "onHandleAddNearBuddyRequest",
-        "onHandleRequest",
-        "onLoadBuddylist",
-        "onReceiveCloseFriendRequest",
-        "onSayHi",
-        "onSendCloseFriendRequest",
-        "onSpecialFriendUpdate",
-        "removeBuddy",
-        "removeBuddyBatch",
-        "sayHi",
-        "seedGetBuddyLocation",
-        "sendAddBuddyRequest",
-        "sendBuddyPermissionResponse",
-        "sendCloseFriendRequest",
-        "setBuddyBlockStatus",
-        "setBuddyBlockStatusWithCallback",
-        "setBuddyGroup",
-        "setMySign",
-        "setOnlineRemindState",
-        "showBeSpecialFriendPanel",
-        "showBecomeCloseFriendPanel",
-        "showBlockCloseFriendPanel",
-        "showBuddyRequestAcceptedPanel",
-        "showBuddyRequestPanel",
-        "showCloseFriendIntroducePanel",
-        "showCloseFriendLimitPanel",
-        "showCloseFriendSayHiPanel",
-        "showCloseValueIntroducePanel",
-        "showCloseValueRecordPanel",
-        "showHandleCloseFriendRequestPanel",
-        "showHasRemoveCloseFriendPanel",
-        "showMyRelativeNetworkPanel",
-        "showRemoveCloseFriendPanel",
-        "showSpecialFriendRefusePanel",
-        "showSpecialFriendRemove",
-        "showSpecialFriendRequestPanel",
-        "showSpecialFriendTabPanel"
-      ],
+      "note": "好友请求/分组/屏蔽写方法；保留门禁，不自动群发",
       "blockedMethods": [
         "deleteCloseFriend",
         "onDeleteBatchBuddy",
@@ -283,154 +1233,1342 @@
         "showRemoveCloseFriendPanel",
         "showSpecialFriendRemove"
       ],
-      "note": "好友请求/分组/屏蔽写方法；保留门禁，不自动群发"
+      "reviewedMethods": {
+        "dispatchBuddyEventByETAndUN": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "finishBlockRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getBlockList",
+            "isBlock"
+          ]
+        },
+        "handleCloseFriendRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "handleSpecialFriendRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getSpecialFriendList"
+          ]
+        },
+        "impShowAddFriendPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "initListener": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "onBuddyAdded": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "onBuddyRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "onBuddyStateUpdate": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "onChangeBuddyBlock": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "onCloseFriendAdded": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "onCloseFriendSayHi": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "onCloseValueUpdate": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "onGetAllMsgs": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "onGetOfflineMsg": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "onHandleAddNearBuddyRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "onHandleRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "onLoadBuddylist": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "onReceiveCloseFriendRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "onSayHi": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "onSendCloseFriendRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "onSpecialFriendUpdate": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getSpecialFriendList"
+          ]
+        },
+        "sayHi": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "seedGetBuddyLocation": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "sendAddBuddyRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "sendBuddyPermissionResponse": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getBuddyPermissionAcceptedList",
+            "getBuddyPermissionList"
+          ]
+        },
+        "sendCloseFriendRequest": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "setBuddyBlockStatus": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "setBuddyBlockStatusWithCallback": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "setBuddyGroup": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "setMySign": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getMySign"
+          ]
+        },
+        "setOnlineRemindState": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "hasOpenCloseFriendOnlineRemind",
+            "isOnline"
+          ]
+        },
+        "showBeSpecialFriendPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getSpecialFriendList"
+          ]
+        },
+        "showBecomeCloseFriendPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "showBlockCloseFriendPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBlockList"
+          ]
+        },
+        "showBuddyRequestAcceptedPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getBuddyData",
+            "getBuddyPermissionAcceptedList"
+          ]
+        },
+        "showBuddyRequestPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAndUpdateBuddySign",
+            "getBuddyData"
+          ]
+        },
+        "showCloseFriendIntroducePanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "showCloseFriendLimitPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "showCloseFriendSayHiPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "showCloseValueIntroducePanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "showCloseValueRecordPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "showHandleCloseFriendRequestPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getCloseFriendList"
+          ]
+        },
+        "showMyRelativeNetworkPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getBuddyData"
+          ]
+        },
+        "showSpecialFriendRefusePanel": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getSpecialFriendList"
+          ]
+        },
+        "showSpecialFriendRequestPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getSpecialFriendList"
+          ]
+        },
+        "showSpecialFriendTabPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getAllSpecialFriend",
+            "getSpecialFriendList"
+          ]
+        },
+        "deleteCloseFriend": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        },
+        "onDeleteBatchBuddy": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        },
+        "onDeleteBuddy": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        },
+        "onDeleteCloseFriend": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        },
+        "removeBuddy": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        },
+        "removeBuddyBatch": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        },
+        "showHasRemoveCloseFriendPanel": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        },
+        "showRemoveCloseFriendPanel": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        },
+        "showSpecialFriendRemove": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "ChatService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "appendChatInfo",
-        "channelKey",
-        "coverFaceId",
-        "dispose",
-        "finishMainPreparation",
-        "hideModernChatPanel",
-        "init",
-        "openPanel",
-        "openPrivateChat",
-        "receiveSystemMessage",
-        "recoverFaceId",
-        "setPanelFactory",
-        "showChatPanel",
-        "showFacePanel",
-        "showModernChatPanel",
-        "showPreparedMainPanel",
-        "showSharePanel",
-        "showWorldChatPanel",
-        "showZoneChatPanel",
-        "shrink",
-        "version1SendMsgModule"
-      ],
+      "note": "聊天/私聊发送写方法；保留门禁，不自动发送消息",
       "blockedMethods": [],
-      "note": "聊天/私聊发送写方法；保留门禁，不自动发送消息"
+      "reviewedMethods": {
+        "appendChatInfo": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "channelKey": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "coverFaceId": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "dispose": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "finishMainPreparation": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "hideModernChatPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getModernChatPanel"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "openPanel": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "openPrivateChat": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "receiveSystemMessage": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "recoverFaceId": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "setPanelFactory": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "showChatPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "showFacePanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "showModernChatPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getModernChatPanel"
+          ]
+        },
+        "showPreparedMainPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "showSharePanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "showWorldChatPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "showZoneChatPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "shrink": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getChatPanel",
+            "getChatPanelG"
+          ]
+        },
+        "version1SendMsgModule": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getChatRecvMsgModule",
+            "getChatSendMsgModule"
+          ]
+        }
+      }
     },
     "TalkService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "appendCustomRecvMsg",
-        "appendCustomRecvMsgWithParams",
-        "init",
-        "onGetNewMsg",
-        "onGetOfflineMsg",
-        "onPanelClosed",
-        "onPrivateMessage",
-        "onSceneInited",
-        "push",
-        "readAllMsgByUser",
-        "registerMessageLayout",
-        "removeMessageLayout",
-        "showTalkPanel"
-      ],
+      "note": "聊天频道发言写方法；保留门禁，不自动发送消息",
       "blockedMethods": [
         "removeMessageLayout"
       ],
-      "note": "聊天频道发言写方法；保留门禁，不自动发送消息"
+      "reviewedMethods": {
+        "appendCustomRecvMsg": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "appendCustomRecvMsgWithParams": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "onGetNewMsg": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "onGetOfflineMsg": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "onPanelClosed": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "onPrivateMessage": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "onSceneInited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "push": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "readAllMsgByUser": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMessage",
+            "hasUnReadByUser"
+          ]
+        },
+        "registerMessageLayout": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getMessage",
+            "hasRegister"
+          ]
+        },
+        "showTalkPanel": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getMessage"
+          ]
+        },
+        "removeMessageLayout": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "TitleService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "chengeMyTitle",
-        "init",
-        "inited",
-        "onChangeTitle",
-        "onGetInfo",
-        "onGetNewTitle",
-        "onPlayerEnterRoom",
-        "onSceneInit",
-        "onUserVarUpdate",
-        "setPanel"
-      ],
+      "note": "称号更换类写方法保留门禁；改名 changeNickname 已命中阻断模式",
       "blockedMethods": [],
-      "note": "称号更换类写方法保留门禁；改名 changeNickname 已命中阻断模式"
+      "reviewedMethods": {
+        "chengeMyTitle": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        },
+        "inited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        },
+        "onChangeTitle": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        },
+        "onGetInfo": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        },
+        "onGetNewTitle": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        },
+        "onPlayerEnterRoom": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        },
+        "onSceneInit": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        },
+        "onUserVarUpdate": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        },
+        "setPanel": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMyCurTitleId",
+            "getMyTitleSprite"
+          ]
+        }
+      }
     },
     "PlantSeedService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "addMyMaterial",
-        "addObject",
-        "clear",
-        "doGetView",
-        "init",
-        "initMyPlantSeeds",
-        "initPlantSeeds",
-        "notIsEmpty",
-        "objectPropertyChanged",
-        "onAddObject",
-        "onGetView",
-        "onInited",
-        "removeObject",
-        "setGView",
-        "setView",
-        "useMaterial"
-      ],
+      "note": "种植/播种写方法保留门禁；不自动批量消耗种子",
       "blockedMethods": [
         "removeObject"
       ],
-      "note": "种植/播种写方法保留门禁；不自动批量消耗种子"
+      "reviewedMethods": {
+        "addMyMaterial": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "addObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "clear": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "doGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "initMyPlantSeeds": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getDaysMap",
+            "getMySeeds"
+          ]
+        },
+        "initPlantSeeds": {
+          "risk": "pet_growth_or_display",
+          "decision": "guarded",
+          "reason": "精灵/养成/展示类写，必须用户确认并回读对应养成、阵型或展示信息",
+          "readbackMethods": [
+            "getDaysMap",
+            "getMySeeds"
+          ]
+        },
+        "notIsEmpty": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "objectPropertyChanged": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onAddObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "onInited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "setGView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "setView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "useMaterial": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "removeObject": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "RandomGuardStoneService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "addMyMaterial",
-        "addObject",
-        "clear",
-        "doGetView",
-        "init",
-        "initItems",
-        "initMyItems",
-        "notIsEmpty",
-        "objectPropertyChanged",
-        "onAddObject",
-        "onGetView",
-        "onInited",
-        "removeObject",
-        "setGView",
-        "setView",
-        "useMaterial"
-      ],
+      "note": "守护石随机/洗练写方法保留门禁；不自动消耗资源",
       "blockedMethods": [
         "removeObject"
       ],
-      "note": "守护石随机/洗练写方法保留门禁；不自动消耗资源"
+      "reviewedMethods": {
+        "addMyMaterial": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "addObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "clear": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "doGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "initItems": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "initMyItems": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "notIsEmpty": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "objectPropertyChanged": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onAddObject": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "onGetView": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "onInited": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getDaysMap",
+            "getEffectiveDayById"
+          ]
+        },
+        "setGView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "setView": {
+          "risk": "profile_or_state",
+          "decision": "guarded",
+          "reason": "资料/状态类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getGView",
+            "getView"
+          ]
+        },
+        "useMaterial": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getMaterialById",
+            "getMyMaterialById"
+          ]
+        },
+        "removeObject": {
+          "risk": "blocked_high_risk",
+          "decision": "blocked",
+          "reason": "命中高风险阻断规则（付费/抽奖/安全/账号/敏感写），禁止脚本自动发送，仅人工确认操作",
+          "readbackMethods": []
+        }
+      }
     },
     "QuestionBankService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "closePanel",
-        "init",
-        "onGetNewMail",
-        "onGetNotReadMailCount",
-        "onReadMail",
-        "showPanel",
-        "updateUnreadMail"
-      ],
+      "note": "答题提交写方法保留门禁；不自动批量提交",
       "blockedMethods": [],
-      "note": "答题提交写方法保留门禁；不自动批量提交"
+      "reviewedMethods": {
+        "closePanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getNotReadMailCnt"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getNotReadMailCnt"
+          ]
+        },
+        "onGetNewMail": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getNotReadMailCnt"
+          ]
+        },
+        "onGetNotReadMailCount": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getNotReadMailCnt"
+          ]
+        },
+        "onReadMail": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getNotReadMailCnt"
+          ]
+        },
+        "showPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getNotReadMailCnt"
+          ]
+        },
+        "updateUnreadMail": {
+          "risk": "social_message",
+          "decision": "guarded",
+          "reason": "社交/消息外发类写，必须用户确认并回读消息/关系状态",
+          "readbackMethods": [
+            "getNotReadMailCnt"
+          ]
+        }
+      }
     },
     "MaterialUseService": {
       "decision": "write_guarded",
-      "reviewedMethods": [
-        "handleEvent",
-        "handlerFinishCallback",
-        "init",
-        "initListener",
-        "initService",
-        "onUseMaterial",
-        "showEvolutionPanel",
-        "showGainExpPanel",
-        "showLevelUpPanel"
-      ],
+      "note": "材料使用写方法保留门禁；使用前必须确认并回读库存",
       "blockedMethods": [],
-      "note": "材料使用写方法保留门禁；使用前必须确认并回读库存"
+      "reviewedMethods": {
+        "handleEvent": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getUseDefine"
+          ]
+        },
+        "handlerFinishCallback": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getUseDefine"
+          ]
+        },
+        "init": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getUseDefine"
+          ]
+        },
+        "initListener": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getUseDefine"
+          ]
+        },
+        "initService": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getUseDefine"
+          ]
+        },
+        "onUseMaterial": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getUseDefine"
+          ]
+        },
+        "showEvolutionPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getUseDefine"
+          ]
+        },
+        "showGainExpPanel": {
+          "risk": "consume_or_asset",
+          "decision": "guarded",
+          "reason": "消耗/领取/开启类写，可能改变资产或进度，必须用户确认并回读对应只读状态",
+          "readbackMethods": [
+            "getUseDefine"
+          ]
+        },
+        "showLevelUpPanel": {
+          "risk": "state_change",
+          "decision": "guarded",
+          "reason": "状态变更类写，必须用户确认并回读同服务只读接口",
+          "readbackMethods": [
+            "getUseDefine"
+          ]
+        }
+      }
     }
   }
 }

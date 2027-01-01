@@ -31,9 +31,11 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_next_step.py` | 「下一步」只读汇总：活动/每日签到/VIP礼包/活跃福利/龙庭巡礼/全民挑战·温/永恒战场/战场商店快照新鲜度与 schema/`ok` 校验、活跃福利固定/自选拆分、龙庭可领档与温下一阵、真实快照活动 `claimable` 数组与 `available=false` 处理、过期来源剔除、优先级排序、`recommended` 与只读 `suggestedCommand`、失败关卡及损坏/条目畸形尝试记录 `blocked` 阻断、战役名匹配、内层结构畸形及缺失确认布尔字段 fail-closed 记入 `errorSources`/`warnings`、战场商店 `snapshot.ok`/`after.ok` 与禁换/余量/计价/余额/可买数量复核、非法时间窗拒绝与 CLI 仓库外输出 |
 | `tests/test_aoqi_activity_config.py` | 官方活动 JS 配置抓取解析、回归兑换静态表比对与离线 CLI |
 | `tests/test_aoqi_activity_extended.py` | 最近三批及 allscene 共 35 个未包装活动统一扩展清单（含 1 月通行证 `novemberpass` 与但丁钻石/黑金、星绛挑战只读状态）、官方协议负载、策略分类、参数校验、写后回读与 CLI 门禁 |
-| `tests/test_aoqi_activity_coverage.py` | 官方 `activityconfig.json` 全量入口归属审计：742 口径分类、显式专用包装登记与脚本/测试存在校验、字面引用假阳性剔除、最近三批未覆盖即失败、最近窗口/实时状态可能在期列表、严格模式与仓库外输出 |
+| `tests/test_aoqi_activity_coverage.py` | 官方 `activityconfig.json` 全量入口归属审计：742 口径分类、显式专用包装登记与脚本/测试存在校验、协议/命令字面证据校验、字面引用假阳性剔除、最近三批未覆盖即失败、最近窗口/实时状态可能在期列表、`--refresh-config` 自动刷新与入口数骤降拒绝、严格模式与仓库外输出 |
+| `tests/test_aoqi_activity_live.py` | 可能仍在期未包装入口官方实时状态分流：`--state-file`/`--eval-json`/`--cdp` 只读 ActivityService 探测、active/inactive/pending 分流、探测失败不伪造、CLI 与仓库外输出门禁 |
+| `tests/test_aoqi_lingchu_challenge.py` | 灵初黑金但丁/SSS星绛挑战闭环：`1019_0` 状态解析、黑金但丁 3 阵顺序/2 阵型/6 只灵初实例校验与 `fms` payload、星绛 6 阵 role 序列/当前阵型灵初校验、重置前置与金币门禁、赢/败/点数未达/回包不确定/重置写后回读断言、协议 JS 与 CLI `--apply`/`--user-said`/离线回放/仓库外输出 |
 | `tests/test_aoqi_service_content.py` | 未引用 AQLib 服务目录筛选、99 服务/1909 方法显式策略零遗漏校验、方法参数与高风险写策略、回调保护、写方法 `--apply/--user-said/--task/--verify-method` 门禁与仓库外输出 |
-| `tests/test_aoqi_service_policy_sync.py` | AQLib 策略同步：当前策略与 17 个高风险服务/278 个写方法复核清单一致、`--policy` 参数与 summary 篡改检测、漂移重建 `--apply` 确认门槛、复核清单缺失/不一致与仓库外输出 |
+| `tests/test_aoqi_service_policy_sync.py` | AQLib 策略同步：当前策略与 17 个高风险服务/278 个写方法逐方法决策/风险类型/理由/必填只读回读方法一致、writeGuarded 缺回读/错误决策/非只读回读拦截、`--policy` 参数与 summary 篡改检测、漂移重建 `--apply` 确认门槛、复核清单缺失/不一致与仓库外输出 |
 | `tests/test_aoqi_eternalbattlefield_shop.py` | 永恒战场兑换商店（serverId=1）配置、pr/ulw 解锁、战勋余额与禁换阻断、神运极品复合组合与满1条星迹逐链展开、JS 负载与门禁 |
 | `tests/test_aoqi_eternalbattlefield.py` | 永恒战场活动包装（写后回读异常保留 `applied` 与 `readbackError`）：`1008_20240705_ebf0/ebf4/ebf7/ebf2` 状态解析、`--op info` 只读计划 allowed 且 `--apply` 被忽略、关卡解锁与小关门禁、周挑战/进度奖励载荷、claim-progress 不确定写禁止重试提示、写后回读判定（通关/周进度回读确认置 `verifiedByReadback`）、失败尝试记录阻断及损坏/条目畸形记录 fail-closed、`--wait-ms` 正值校验与 JS clamp 及离线 CLI 门禁 |
 | `tests/test_aoqi_longtingxunli.py` | 龙庭巡礼活动包装：`1008_20261231_ltxl_0_0/0_6/1_1/1_8` 状态解析、积分奖励档位与 `all` 领取计划、创建/挑战/解散/退出队伍门禁与载荷、全灵初阵型（未知时代不判非灵初）/体力/冷却/门票校验、`1_10` 结果与写后回读判定（普通成功回读确认置 `verifiedByReadback`）、写后回读异常保留 `applied`、`--wait-ms` 正值校验与 JS clamp、离线 CLI 门禁 |
@@ -49,7 +51,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_challenge_candidates.py` | 可获取精灵收益排序、候选分类、图鉴多形态解析与 id 排除、缺字段中性评分、前置状态汇总/筛选、前置链与统一拥有统计、桥接结果合并与 `nextAction` 细化 |
 | `tests/test_aoqi_challenge_strategies.py` | 官方通用挑战攻略 1036_1 只读解析、槽位映射、缺失精灵可直接新获得判定与仓库取回；分析输出 `availability`/`warehouseNeedsRetrievePets` 统一口径；可领取报告区分 `curpo/curpg`、已拥有后继进化形态与非当前地图需核验 |
 | `tests/test_aoqi_lineup_audit.py` | 外部攻略精灵名单只读核对：官方名/简称/别名/raceId 解析、名称歧义与冲突待核对、背包/仓库/未拥有统一状态、目标进化前置仅取官方 `requiredRaces` 并与阵容隔离、严格读取、仓库外输出门禁与 SKILL 硬性事实规则文本 |
-| `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁 |
+| `tests/test_aoqi_claim_apply.py` | 活动精灵领取/进化写包装与刷新门禁：三新活动专属写后断言（gained/黑金 `pg[1]`+3 阵/星绛 `pg`+6 阵）与不确定写 `retryBlocked` 禁止自动重试 |
 | `tests/test_aoqi_contract.py` | 契约兽绑定/解绑接口包装：`2_1_23` 契约信息、金币费用与材料前置、阻断条件、写后回读与前置失败即停、`--wait-ms` 正值校验与 JS clamp |
 | `tests/test_aoqi_daily.py` | 每日签到与每日/周活跃奖励接口包装：状态归一化（含 `po`/`pg`，状态仅 `optionCount` 不含完整选项表）、固定奖励与任选隔离、未知状态阻断、`--op select` 官方选项表/`po`/`pg` 占位与 PetOpen `evoType` 前置校验、写前实时背包+仓库快照刷新与失败零写入中止、PetOpen `1019_1→1022_1` 串接（evoType 1/3 直接新获得、evoType 2 自动/`--select-prereq-id` 选前置）、PetGain 直接获得与写后 `pg`/实时持有校验、`--select-option` 与 `--select-race` 组合补全 `selectedRaceId`、偶数天神运极品 `ch/pi/ci` 与材料补偿 `pi=-1`、`reachCombo` 缺失/None 写前阻断与写后严格回读、拥有缓存新鲜度拒绝未来时间戳与非法上限、`kind:select` 契约步骤、写入顺序/回读与失败即停 |
 | `tests/test_aoqi_urc.py` | 活跃福利 TAB1 签到送福利包装：`1019_0/1019_1 {ai:5606}` 状态解析、第 2/7 天 SSS 精灵任选池与 `PetOpen`/`PetGain` 直接新获得路线、`ch` 载荷、写前实时拥有刷新与 `1022_1` 串接回读、`kind:select` 门禁与离线只读预览 |

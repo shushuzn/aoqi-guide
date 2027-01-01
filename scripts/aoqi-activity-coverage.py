@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 import sys
+import urllib.request
 from collections import defaultdict
 from typing import Any
 
@@ -90,9 +91,25 @@ def load_wrappers(path: str = DEFAULT_WRAPPERS, repo_root: str = REPO) -> dict[s
             raise CoverageError(f"包装登记 {key} 的 commands 必须是非空字符串列表")
         if not isinstance(operations, list) or not operations or not all(isinstance(o, str) and o for o in operations):
             raise CoverageError(f"包装登记 {key} 的 operations 必须是非空字符串列表")
+        protocol_evidence = item.get("protocolEvidence")
+        if not isinstance(protocol_evidence, list) or not protocol_evidence or not all(
+                isinstance(t, str) and t.strip() for t in protocol_evidence):
+            raise CoverageError(f"包装登记 {key} 的 protocolEvidence 必须是非空字符串列表")
+        with open(os.path.join(repo_root, script), encoding="utf-8", errors="ignore") as f:
+            script_source = f.read()
+        for token in protocol_evidence:
+            if token not in script_source:
+                raise CoverageError(f"包装登记 {key} 的协议证据 {token!r} 未在脚本 {script} 中找到")
+        with open(os.path.join(repo_root, verified_by), encoding="utf-8", errors="ignore") as f:
+            test_source = f.read()
+        combined_evidence = script_source + "\n" + test_source
+        for cmd in commands:
+            if cmd not in combined_evidence:
+                raise CoverageError(f"包装登记 {key} 的命令证据 {cmd!r} 未在脚本或验证测试中找到")
         normalized[str(key)] = {
             "script": script,
             "protocol": protocol,
+            "protocolEvidence": list(protocol_evidence),
             "commands": list(commands),
             "operations": list(operations),
             "verifiedBy": verified_by,
@@ -250,9 +267,48 @@ def ensure_outside_repo(path: str) -> str:
         raise CoverageError(f"输出文件必须写到仓库外：{path}") from exc
 
 
+def fetch_config_json(url: str, timeout: int = 30) -> dict[str, Any]:
+    """从官方地址下载 activityconfig.json；仅允许 http/https，返回对象。"""
+    if not str(url).startswith(("http://", "https://")):
+        raise CoverageError(f"活动配置地址必须是 http(s)：{url}")
+    req = urllib.request.Request(url, headers={"User-Agent": "aoqi-guide/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=max(1, int(timeout))) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CoverageError(f"刷新活动配置失败：{url}：{exc}") from exc
+    if not isinstance(raw, dict) or not collect_entries(raw):
+        raise CoverageError("刷新后的活动配置不是有效对象或不含任何入口")
+    return raw
+
+
+def refresh_config_file(path: str, url: str, timeout: int = 30) -> dict[str, Any]:
+    """下载并校验活动配置后原子覆盖快照；入口数骤降超过 20% 视为异常拒绝覆盖。"""
+    ensure_outside_repo(path)
+    refreshed = fetch_config_json(url, timeout=timeout)
+    new_count = len(collect_entries(refreshed))
+    old_count = 0
+    if os.path.exists(path):
+        try:
+            old = load_json(path, "旧活动配置")
+            if isinstance(old, dict):
+                old_count = len(collect_entries(old))
+        except CoverageError:
+            old_count = 0
+    if old_count and new_count < max(1, int(old_count * 0.8)):
+        raise CoverageError(f"刷新后的活动入口数骤降：{old_count} -> {new_count}，拒绝覆盖")
+    WRITE_UTILS.atomic_write_json(path, refreshed, indent=2)
+    return {"path": os.path.abspath(path), "url": url, "entryCountBefore": old_count,
+            "entryCountAfter": new_count, "refreshed": True}
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="官方活动入口全量归属审计")
     p.add_argument("--config", required=True, help="官方 activityconfig.json 快照路径")
+    p.add_argument("--refresh-config", action="store_true", help="先下载官方最新 activityconfig.json 再审计")
+    p.add_argument("--config-url", default="https://aoqi.100bt.com/h5/config/activity/activityconfig.json",
+                   help="配合 --refresh-config 的官方配置地址")
+    p.add_argument("--refresh-timeout", type=int, default=30, help="配置刷新超时秒数")
     p.add_argument("--manifest", default=DEFAULT_MANIFEST, help="扩展活动清单 JSON")
     p.add_argument("--wrappers", default=DEFAULT_WRAPPERS, help="显式专用包装登记 JSON")
     p.add_argument("--recent-buckets", type=int, default=6, help="可能仍在期窗口的日期批次数（默认 6）")
@@ -267,6 +323,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         out = ensure_outside_repo(args.out)
+        refresh_meta = None
+        if args.refresh_config:
+            refresh_meta = refresh_config_file(args.config, args.config_url, timeout=args.refresh_timeout)
         config = load_json(args.config, "官方活动配置")
         if not isinstance(config, dict):
             raise CoverageError("官方活动配置必须是对象")
@@ -275,6 +334,8 @@ def main(argv: list[str] | None = None) -> int:
         state = load_state_file(args.state_file) if args.state_file else None
         report = build_report(config, manifest, wrappers=wrappers, recent_buckets=args.recent_buckets, state=state)
         report["configPath"] = os.path.abspath(args.config)
+        report["configRefreshed"] = bool(refresh_meta)
+        report["configRefresh"] = refresh_meta
         WRITE_UTILS.atomic_write_json(out, report, indent=2)
     except CoverageError as exc:
         raise SystemExit(str(exc)) from exc
