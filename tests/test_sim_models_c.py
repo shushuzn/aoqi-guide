@@ -1734,8 +1734,10 @@ def main() -> int:
     nf8.used.pop("虚构神力累计", None)
     nf8.used["虚构神力累计"] = 1599999.0
     bj._do_op({"op": "fiction_shield", "who": "self", "pct": 0.01}, nf8, {}, "t1")
-    check("神运奈非利塔: 虚构神力累计160万触发第1次强化",
-          nf8.used.get("虚构神力强化") == 1, f"done={nf8.used.get('虚构神力强化')}")
+    check("神运奈非利塔: 虚构神力累计160万触发第1次强化并回收虚构神力",
+          nf8.used.get("虚构神力强化") == 1
+          and not any(u.flags.get("虚构神力") for u in bj.by_side["A"]),
+          f"done={nf8.used.get('虚构神力强化')} flags={[u.flags.get('虚构神力') for u in bj.by_side['A']]}")
     nf8.used["虚构神力累计"] = 3200000.0
     nf8.used["虚构神力强化"] = 1
     bj._do_op({"op": "fiction_shield", "who": "self", "pct": 0.01}, nf8, {}, "t2")

@@ -1917,6 +1917,11 @@ class Battle:
             done += 1
             nf.used["虚构神力强化"] = done
             if done == 1:
+                # 原文：累计获得160万点灵盾值后，神运奈非利塔回收[虚构神力]并获得强化效果。
+                # 回收后持有者不再通过攻击/受击继续获得虚构神力灵盾。
+                for u in self.by_side.get(nf.side, []):
+                    if u.flags.pop("虚构神力", None) is not None:
+                        self._log(f"R{self.round} [虚构神力]回收：{u.name}[{u.side}] 失去[虚构神力]")
                 self._log(f"R{self.round} [虚构神力]第1次强化：命中/破击/暴击率+200%（引擎仅记录）")
             elif done == 2:
                 nf.flags["虚构领域"] = 4
