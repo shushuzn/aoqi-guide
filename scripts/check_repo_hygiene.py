@@ -271,12 +271,15 @@ def test_inventory_violations(root: str) -> list[str]:
     if not block_lines:
         out.append("Makefile 缺少 test 目标")
         return out
-    listed = sorted(set(re.findall(r"tests/(test_[A-Za-z0-9_]+\.py)", "\n".join(block_lines))))
+    block_text = "\n".join(block_lines)
+    auto_discover = bool(re.search(r"wildcard\s+tests/test_\*\.py", makefile))
+    listed = sorted(set(re.findall(r"tests/(test_[A-Za-z0-9_]+\.py)", block_text)))
     listed_paths = [f"tests/{name}" for name in listed]
     actual_set = set(actual)
     listed_set = set(listed_paths)
-    for rel in sorted(actual_set - listed_set):
-        out.append(f"测试文件未登记到 Makefile test 目标：{rel}")
+    if not auto_discover:
+        for rel in sorted(actual_set - listed_set):
+            out.append(f"测试文件未登记到 Makefile test 目标：{rel}")
     for rel in sorted(listed_set - actual_set):
         out.append(f"Makefile test 目标登记了不存在的测试文件：{rel}")
     return out

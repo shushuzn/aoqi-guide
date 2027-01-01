@@ -64,6 +64,9 @@ class HygieneTests(unittest.TestCase):
                 f.write("test:\n\tpython3 tests/test_a.py\n\tpython3 tests/test_b.py\n\tpython3 tests/test_missing.py\n")
             bad2 = self.mod.test_inventory_violations(td)
             self.assertTrue(any("test_missing.py" in x for x in bad2), bad2)
+            with open(os.path.join(td, "Makefile"), "w", encoding="utf-8") as f:
+                f.write("TEST_FILES ?= $(sort $(wildcard tests/test_*.py))\ntest:\n\tpython3 scripts/run_tests.py $(TEST_FILES)\n")
+            self.assertEqual(self.mod.test_inventory_violations(td), [])
 
 
     def test_script_and_test_indexes(self):

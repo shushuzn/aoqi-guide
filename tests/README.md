@@ -6,7 +6,7 @@
 make test
 ```
 
-`make test` 通过 `scripts/run_tests.py` 并行运行 `Makefile` 中登记的各个测试文件（每个文件仍是独立 Python 进程，大文件优先提交执行）；需要限制并发时可执行 `python3 scripts/run_tests.py -j 4 tests/test_aoqi_cultivate.py`。
+`make test` 通过 `scripts/run_tests.py` 并行运行 `tests/test_*.py` 自动发现到的各个测试文件（每个文件仍是独立 Python 进程，大文件优先提交执行）；需要限制并发时可执行 `python3 scripts/run_tests.py -j 4 tests/test_aoqi_cultivate.py`。
 
 单独运行任意测试：
 
@@ -17,7 +17,7 @@ python3 tests/test_sim_models_a.py
 
 ## 目录约定
 
-- 测试文件统一命名 `tests/test_*.py`，每个文件可独立运行，并且必须登记到 `Makefile` 的 `test` 目标；`scripts/check_repo_hygiene.py` 会校验一致性。
+- 测试文件统一命名 `tests/test_*.py`，每个文件可独立运行；`Makefile` 的 `test` 目标通过 `$(wildcard tests/test_*.py)` 自动发现（可显式覆盖 `TEST_FILES`），`scripts/check_repo_hygiene.py` 会校验自动发现规则与显式登记是否有失效引用。
 - 共用夹具与假客户端使用非 `test_` 前缀：`sim_test_common.py`、`cultivate_test_common.py`，避免被误认为测试入口。
 - 功能与脚本的对应关系维护在 `skills/aoqi-guide/references/scripts-index.md`；新增脚本或测试时同时更新该索引与本文件。
 
@@ -137,6 +137,7 @@ python3 tests/test_sim_models_a.py
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `tests/test_check_repo_hygiene.py` | 仓库卫生、Markdown 链接（含跨行/未闭合）/锚点/模板/体积/长行/重复体检（含未跟踪未忽略文件）、文档与测试索引、过程套话与项目管理门禁 |
+| `tests/test_aoqi_package.py` | `aoqi/` 公共包路径/CDP 配置、JSON 原子写入与 schema 校验、会话脚本复用公共包、无动态加载约束与 Makefile 测试自动发现 |
 | `tests/test_challenge_picker.py` | 公开挑战候选池 /4 导出过滤、本地建模/关卡/缩略图、共享前置节点与多步前置链（深度/截断/获取状态）、候选池结构校验、raceId 双匹配、JS/Python 评分与统计口径一致、未知字段理由、前置汇总/筛选、收益/综合排序、本地三档筛选、搜索、前置降权、复制文案与页面静态约束 |
 | `tests/test_export_modeled.py` | 已建模 id 收集、`modeled-sids.json` 导出与 `--check` 一致校验 |
 | `tests/test_archive_scripts.py` | 图鉴/头像/H5 归档脚本离线重建、缺失缓存退出码、原子写失败清理与结果结构 |

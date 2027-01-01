@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""aoqi 公共包与架构边界回归测试。"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import os
+import stat
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from aoqi.paths import (  # noqa: E402
+    DEFAULT_CDP_URL,
+    default_data_dir,
+    default_login_dir,
+    normalize_cdp_url,
+    parse_cdp_host_port,
+    resolve_data_dir,
+    resolve_login_paths,
+)
+from aoqi.state import StateError, atomic_write_json, read_json  # noqa: E402
+
+
+@contextlib.contextmanager
+def env_override(updates: dict[str, str | None]):
+    saved = {key: os.environ.get(key) for key in updates}
+    try:
+        for key, value in updates.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        yield
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def load_session_module():
+    name = "aoqi_session_package_test"
+    path = os.path.join(SCRIPTS, "aoqi-session.py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_paths_and_env_overrides():
+    with tempfile.TemporaryDirectory() as td:
+        repo = os.path.join(td, "repo")
+        os.makedirs(repo)
+        with env_override({
+            "AOQI_LOGIN_DIR": None,
+            "AQ_LOGIN_DIR": None,
+            "AOQI_DATA_DIR": None,
+            "AQ_DATA_DIR": None,
+        }):
+            assert str(default_login_dir(repo)) == os.path.join(td, ".aoqi-login")
+            assert str(default_data_dir(repo)) == os.path.join(td, ".aoqi-tmp")
+            assert str(resolve_login_paths(repo_root=repo).session_file) == os.path.join(
+                td, ".aoqi-login", "session.json")
+            assert str(resolve_data_dir(repo_root=repo)) == os.path.join(td, ".aoqi-tmp")
+
+            env_login = os.path.join(td, "env-login")
+            env_data = os.path.join(td, "env-data")
+            with env_override({"AOQI_LOGIN_DIR": env_login, "AOQI_DATA_DIR": env_data}):
+                assert str(resolve_login_paths(repo_root=repo).login_dir) == env_login
+                assert str(resolve_data_dir(repo_root=repo)) == env_data
+            with env_override({"AQ_LOGIN_DIR": env_login, "AQ_DATA_DIR": env_data}):
+                assert str(resolve_login_paths(repo_root=repo).login_dir) == env_login
+                assert str(resolve_data_dir(repo_root=repo)) == env_data
+            explicit = os.path.join(td, "explicit-login")
+            assert str(resolve_login_paths(explicit, repo_root=repo).login_dir) == explicit
+    print("  ok  路径默认值、显式参数与环境变量别名")
+
+
+def test_cdp_url_configuration():
+    with env_override({
+        "AOQI_CDP": None, "AQ_CDP": None, "AOQI_CDP_PORT": None, "AQ_CDP_PORT": None,
+    }):
+        assert normalize_cdp_url(None) == DEFAULT_CDP_URL
+        assert normalize_cdp_url("127.0.0.1:9444/") == "http://127.0.0.1:9444"
+        assert parse_cdp_host_port("http://[::1]:9555") == ("::1", 9555)
+    with env_override({"AOQI_CDP_PORT": "9666"}):
+        assert normalize_cdp_url(None) == "http://127.0.0.1:9666"
+    with env_override({"AQ_CDP_PORT": "9777"}):
+        assert parse_cdp_host_port(None) == ("127.0.0.1", 9777)
+    with env_override({"AOQI_CDP": "https://example.com:9444", "AOQI_CDP_PORT": "9666"}):
+        assert normalize_cdp_url(None) == "https://example.com:9444"
+    with env_override({"AOQI_CDP": None, "AQ_CDP": None, "AOQI_CDP_PORT": "70000"}):
+        try:
+            normalize_cdp_url(None)
+        except ValueError as exc:
+            assert "无效" in str(exc)
+        else:
+            raise AssertionError("非法端口必须拒绝")
+    print("  ok  CDP 地址、端口环境变量与非法端口校验")
+
+
+def test_atomic_json_state():
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "nested", "state.json")
+        atomic_write_json(path, {"schema": "demo/1", "ok": True}, mode=0o600)
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        assert read_json(path, expected_schema="demo/1")["ok"] is True
+        try:
+            read_json(path, expected_schema="demo/2")
+        except StateError as exc:
+            assert "schema" in str(exc)
+        else:
+            raise AssertionError("schema 不匹配必须失败")
+
+        before = open(path, "rb").read()
+        try:
+            atomic_write_json(path, {"bad": object()})
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("不可序列化对象必须失败")
+        assert open(path, "rb").read() == before
+        assert os.listdir(os.path.dirname(path)) == ["state.json"]
+    print("  ok  JSON 原子写入、权限、失败保留原文件与 schema 校验")
+
+
+def test_session_uses_shared_package():
+    mod = load_session_module()
+    with tempfile.TemporaryDirectory() as td:
+        expected = resolve_login_paths(td, repo_root=ROOT).as_dict()
+        assert mod._paths(td) == expected
+    assert mod.DEFAULT_CDP == DEFAULT_CDP_URL
+    assert mod._normalize_cdp("127.0.0.1:9444") == "http://127.0.0.1:9444"
+    source = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
+    assert "from aoqi.paths import" in source and "from aoqi.state import" in source
+    print("  ok  会话脚本复用公共路径与原子写入包")
+
+
+def test_package_has_no_dynamic_loader():
+    pkg_dir = os.path.join(ROOT, "aoqi")
+    files = sorted(name for name in os.listdir(pkg_dir) if name.endswith(".py"))
+    assert files == ["__init__.py", "paths.py", "state.py"]
+    for name in files:
+        source = open(os.path.join(pkg_dir, name), encoding="utf-8").read()
+        assert "importlib" not in source
+        assert "spec_from_file_location" not in source
+    makefile = open(os.path.join(ROOT, "Makefile"), encoding="utf-8").read()
+    assert "$(wildcard tests/test_*.py)" in makefile
+    print("  ok  公共包无动态加载且 Makefile 自动发现测试")
+
+
+def main():
+    tests = [value for name, value in sorted(globals().items())
+             if name.startswith("test_") and callable(value)]
+    for fn in tests:
+        fn()
+    print(f"  {len(tests)} 项测试通过")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,32 @@
+# -*- coding: utf-8 -*-
+"""aoqi-guide 公共基础包。
+
+第一阶段只沉淀跨脚本复用的基础能力：路径配置与原子 JSON 读写。
+业务规则、协议访问与流程编排继续留在 scripts/ 与 sim/，后续按纵向切片迁移，
+避免一次性重构引入回归。
+"""
+from .paths import (
+    DEFAULT_CDP_URL,
+    LoginPaths,
+    default_data_dir,
+    default_login_dir,
+    normalize_cdp_url,
+    parse_cdp_host_port,
+    resolve_data_dir,
+    resolve_login_paths,
+)
+from .state import StateError, atomic_write_json, read_json
+
+__all__ = [
+    "DEFAULT_CDP_URL",
+    "LoginPaths",
+    "StateError",
+    "atomic_write_json",
+    "default_data_dir",
+    "default_login_dir",
+    "normalize_cdp_url",
+    "parse_cdp_host_port",
+    "read_json",
+    "resolve_data_dir",
+    "resolve_login_paths",
+]

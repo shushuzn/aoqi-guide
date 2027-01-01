@@ -37,6 +37,16 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi.paths import (  # noqa: E402
+    DEFAULT_CDP_URL,
+    normalize_cdp_url,
+    parse_cdp_host_port,
+    resolve_login_paths,
+)
+from aoqi.state import atomic_write_json as package_atomic_write_json  # noqa: E402
 
 
 def _load_write_utils():
@@ -48,8 +58,8 @@ def _load_write_utils():
 
 
 WRITE_UTILS = _load_write_utils()
-DEFAULT_LOGIN_DIR = os.path.join(os.path.dirname(REPO), ".aoqi-login")
-DEFAULT_CDP = "http://127.0.0.1:9333"
+DEFAULT_LOGIN_DIR = str(resolve_login_paths(repo_root=REPO).login_dir)
+DEFAULT_CDP = DEFAULT_CDP_URL
 SESSION_SCHEMA = "aoqi-session/1"
 SESSION_FILE = "session.json"
 SESSION_LOG = "session.log"
@@ -76,17 +86,7 @@ def _load_module(name: str, filename: str):
 
 
 def _paths(login_dir: str | None = None) -> dict:
-    base = os.path.abspath(login_dir or os.environ.get("AOQI_LOGIN_DIR") or DEFAULT_LOGIN_DIR)
-    return {
-        "loginDir": base,
-        "profileDir": os.path.join(base, PROFILE_DIR),
-        "sessionFile": os.path.join(base, SESSION_FILE),
-        "logFile": os.path.join(base, SESSION_LOG),
-        "startLock": os.path.join(base, START_LOCK),
-        "lifeLock": os.path.join(base, LIFE_LOCK),
-        "useLock": os.path.join(base, USE_LOCK),
-        "activityFile": os.path.join(base, "activity"),
-    }
+    return resolve_login_paths(login_dir, repo_root=REPO).as_dict()
 
 
 def _ensure_private_dir(path: str) -> None:
@@ -98,27 +98,17 @@ def _ensure_private_dir(path: str) -> None:
 
 
 def _normalize_cdp(cdp: str | None) -> str:
-    raw = str(cdp or os.environ.get("AOQI_CDP") or DEFAULT_CDP).strip().rstrip("/")
-    if not raw.startswith(("http://", "https://")):
-        raw = "http://" + raw
-    return raw
+    try:
+        return normalize_cdp_url(cdp)
+    except ValueError as exc:
+        raise SessionError(str(exc)) from exc
 
 
 def _cdp_host_port(cdp: str | None = None) -> tuple[str, int]:
-    value = _normalize_cdp(cdp)
-    host_port = value.split("://", 1)[-1].split("/", 1)[0]
-    if host_port.startswith("["):
-        host, _, rest = host_port[1:].partition("]")
-        port_text = rest.lstrip(":")
-    else:
-        host, _, port_text = host_port.rpartition(":")
     try:
-        port = int(port_text)
-    except (TypeError, ValueError) as exc:
-        raise SessionError(f"CDP 地址缺少端口：{value}") from exc
-    if not (1 <= port <= 65535):
-        raise SessionError(f"CDP 端口无效：{port}")
-    return host, port
+        return parse_cdp_host_port(cdp)
+    except ValueError as exc:
+        raise SessionError(str(exc)) from exc
 
 
 def cdp_port(cdp: str | None = None) -> int:
@@ -161,8 +151,7 @@ def _read_session(paths: dict) -> dict:
 
 
 def _atomic_write_json(path: str, data: dict) -> None:
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    WRITE_UTILS.atomic_write_json(path, data, indent=2, mode=0o600)
+    package_atomic_write_json(path, data, indent=2, mode=0o600)
 
 
 def _session_state(paths: dict, cdp: str) -> dict:
@@ -650,9 +639,9 @@ def stop_session(cdp: str | None = None, login_dir: str | None = None) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="奥奇传说 H5 共享登录会话管理")
     ap.add_argument("op", choices=["ensure", "status", "stop", "serve"], help="操作")
-    ap.add_argument("--cdp", default=os.environ.get("AOQI_CDP") or DEFAULT_CDP,
-                    help=f"CDP 地址（默认环境变量 AOQI_CDP 或 {DEFAULT_CDP}）")
-    ap.add_argument("--login-dir", default=os.environ.get("AOQI_LOGIN_DIR") or DEFAULT_LOGIN_DIR,
+    ap.add_argument("--cdp", default=_normalize_cdp(None),
+                    help=f"CDP 地址（默认环境变量 AOQI_CDP/AOQI_CDP_PORT 或 {DEFAULT_CDP}）")
+    ap.add_argument("--login-dir", default=_paths()["loginDir"],
                     help="凭据与浏览器用户目录（默认仓库上级 .aoqi-login）")
     ap.add_argument("--chromium", default=None, help="Chromium 可执行文件（默认自动查找）")
     ap.add_argument("--timeout", type=float, default=120.0, help="页面就绪等待秒数（默认 120）")
