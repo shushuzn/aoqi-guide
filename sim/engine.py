@@ -1401,7 +1401,8 @@ class Battle:
             tag = (op or {}).get("tag")
             flag = (op or {}).get("flag")
             al = [x for x in self.allies(unit)
-                  if tag in x.spec.get("tags", []) and x.flags.get(flag, 0) <= 0]
+                  if x.uid != unit.uid
+                  and tag in x.spec.get("tags", []) and x.flags.get(flag, 0) <= 0]
             al.sort(key=lambda x: -x.cell if unit.side == "A" else x.cell)
             return al[:n]
         if who == "front_each_row_team":
@@ -1937,6 +1938,11 @@ class Battle:
             for t in targets:
                 t.used["_inspire_add"] = float(t.used.get("_inspire_add", 0.0)) + v
                 self._log(f"R{self.round} {t.name}[{t.side}] 获得[战意激增·{int(round(v * 100))}%]（下次攻击倍率 +{v:g}）")
+        elif kind == "hemi_field":
+            for t in targets:
+                t.used["_hemi_until"] = max(int(t.used.get("_hemi_until", 0) or 0), self.round + int(op.get("rounds", 2)))
+                t.flags["骸笔成界"] = 1
+                self._log(f"R{self.round} {t.name}[{t.side}] 获得[骸笔成界]（持续至 R{t.used['_hemi_until']}）")
         elif kind == "flag":
             name = op["name"]
             if op.get("total") is not None:
@@ -2014,6 +2020,9 @@ class Battle:
             # 超杀倍率永久 +v（记在精灵身上，_skill_for 取超杀时叠加）
             unit.used["_super_mult_add"] = float(unit.used.get("_super_mult_add", 0.0)) + float(op["v"])
         elif kind == "super_seal":
+            hit_uids = ctx.get("hitUids")
+            if op.get("who") == "target" and isinstance(hit_uids, (set, list, tuple)):
+                targets = [t for t in targets if t.uid in hit_uids]
             for t in targets:
                 t.flags["超杀封印"] = t.flags.get("超杀封印", 0) + int(op.get("n", 1))
         elif kind == "revive_self":
@@ -2530,23 +2539,23 @@ class Battle:
                     self._gain_soul(dfd.side, gain, sm)
                 self._fire("soul_immune_pool_full", sm, {"src": dfd})
 
-    def _hit(self, att: Unit, dfd: Unit, skill: dict, kind: str = "normal") -> None:
+    def _hit(self, att: Unit, dfd: Unit, skill: dict, kind: str = "normal") -> bool:
         if not dfd.alive:
-            return
+            return False
         if skill.get("no_damage"):
             self._log(f"R{self.round} {att.name} [{skill.get('label', '')}] 辅助（无攻击伤害）")
-            return
+            return False
         mult = float(skill["mult"])
         elem = elem_mult(att.attr, dfd.attr)
         # 闪避：受击方闪避率 - 攻击方命中率；闪避成功则本次攻击完全落空
         dodge_chance = float(dfd.chance.get("dodge_rate", 0.0)) - float(att.chance.get("hit_rate", 0.0))
         if self._roll_chance("dodge", dodge_chance):
             self._log(f"R{self.round} {att.name}[{att.side}{att.cell}]→{dfd.name}[{dfd.side}{dfd.cell}] 闪避")
-            return
+            return False
         # 免疫（次数盾）
         if dfd.immune > 0:
             self._consume_immune(dfd, att, mult, "被免疫")
-            return
+            return False
         # 受击前触发（如 药郎 [渡劫金丹]：倍率≥400% 则获得免疫）
         bctx = {"attacker": att, "defender": dfd, "mult": mult, "elem": elem}
         self._fire("before_damage", dfd, bctx)
@@ -2560,7 +2569,7 @@ class Battle:
             blocked = self._roll_chance("block", block_chance)
         if dfd.immune > 0:
             self._consume_immune(dfd, att, mult, "被免疫(受击前获得)")
-            return
+            return False
 
         # 暴击：显式[暴击蓄力·100%]必暴；否则按攻击方暴击率 - 受击方防暴率掷骰
         crit = bool(att.used.get("_crit_guaranteed_this_action"))
@@ -2583,6 +2592,16 @@ class Battle:
             dfd.hit_guards = keep
         if blocked:
             dmg *= 0.5
+        hemi_owner = None
+        if att.side == "A" and dfd.side == "B" and mult <= 2.0 + 1e-9:
+            for x in self.by_side["B"]:
+                if x.flags.get("骸笔成界", 0) and self.round <= int(x.used.get("_hemi_until", 0) or 0):
+                    hemi_owner = x
+                    break
+        if hemi_owner is not None:
+            hemi_owner.used["_hemi_absorbed"] = float(hemi_owner.used.get("_hemi_absorbed", 0.0)) + dmg
+            self._log(f"R{self.round} [骸笔成界] 吞噬 {att.name}→{dfd.name} 的 {dmg:,.0f} 伤害（累计 {hemi_owner.used['_hemi_absorbed']:,.0f}）")
+            dmg = 0.0
         self._record_damage(att.side, dmg)
         # 受到致命伤害前（如 [虚构灵力]：获得 200 万点灵盾值）
         if dfd.hp + dfd.shield + 1e-6 < dmg:
@@ -2647,6 +2666,7 @@ class Battle:
             for a in list(self.by_side[att.side]):
                 if a.alive:
                     self._fire("team_after_hit", a, hctx)
+        return True
 
     def _first_death_soul(self, u: Unit) -> None:
         """己阵首次死亡 → 通灵之魂 +2（即使本次由死亡复生立即救回也触发）。"""
@@ -2694,6 +2714,18 @@ class Battle:
         u.alive = False
         u.hp = 0.0
         u.shield = 0.0
+        for x in self.units:
+            if not x.flags.get("噬神灵界", 0):
+                continue
+            if int(x.used.get("_tunshi_deaths", 0)) >= 4:
+                continue
+            x.used["_tunshi_deaths"] = int(x.used.get("_tunshi_deaths", 0)) + 1
+            x.flags["吞噬灵力"] = int(x.flags.get("吞噬灵力", 0)) + 1
+            if int(x.flags.get("吞噬灵力", 0)) >= 5:
+                x.flags["吞噬灵力"] = int(x.flags["吞噬灵力"]) - 2
+                x.used["_hemi_until"] = max(int(x.used.get("_hemi_until", 0) or 0), self.round + 2)
+                x.flags["骸笔成界"] = 1
+                self._log(f"R{self.round} {x.name}[{x.side}] 消耗2点[吞噬灵力]令己阵获得[骸笔成界]（至 R{x.used['_hemi_until']}）")
         for cu in self.contracts_by_owner.get(u.sid, []):
             if cu.alive:
                 cu.alive = False
@@ -2992,6 +3024,7 @@ class Battle:
         n_hits = max(1, int(sk.get("hits", 1)))
         attacked: list[Unit] = []
         attacked_uids: set[int] = set()
+        hit_uids: set[int] = set()
         for hit_idx in range(n_hits):
             if self._deadline_hit():
                 return
@@ -3003,8 +3036,10 @@ class Battle:
             for t in targets:
                 if self._deadline_hit() or not u.alive:
                     break
-                self._hit(u, t, sk, kind)
-                if t.alive and t.uid not in attacked_uids:
+                landed = self._hit(u, t, sk, kind)
+                if landed:
+                    hit_uids.add(t.uid)
+                if landed and t.alive and t.uid not in attacked_uids:
                     attacked_uids.add(t.uid)
                     attacked.append(t)
                 if self.deadline_exceeded:
@@ -3077,7 +3112,7 @@ class Battle:
             u.used[sk] = u.used.get(sk, 0) + 1
         self._fire("after_act", u, {"skill": skill, "kind": kind,
                                     "target": targets[0] if targets else None,
-                                    "targets": list(targets)})
+                                    "targets": list(targets), "hitUids": set(hit_uids)})
         sm_act = self._soul_master(u.side)
         if sm_act and sm_act.soul_cfg and n_targets:
             cfg_act = sm_act.soul_cfg.get("on_act_target_soul")
@@ -3397,6 +3432,29 @@ class Battle:
         for u in list(self.units):
             if not u.alive:
                 self._fire("round_end_dead", u)
+        for x in list(self.units):
+            if not x.flags.get("骸笔成界", 0):
+                continue
+            if self.round < int(x.used.get("_hemi_until", 0) or 0):
+                continue
+            x.flags.pop("骸笔成界", None)
+            absorbed_amt = float(x.used.pop("_hemi_absorbed", 0.0) or 0.0)
+            cand = [t for t in self.by_side[x.side] if t.alive or t.uid not in self.contract_uids]
+            cand.sort(key=lambda t: (0 if not t.alive else 1, -t.power, t.cell))
+            for t in cand[:2]:
+                amt = x.base_life * 0.3
+                if not t.alive:
+                    t.alive = True
+                    t.hp = min(t.max_hp, amt)
+                    t.shield = 0.0
+                    self._log(f"R{self.round} [骸笔成界]结束：令阵亡的{t.name}[{t.side}]复活 {amt:,.0f}")
+                else:
+                    t.hp = min(t.max_hp, t.hp + amt)
+                    self._log(f"R{self.round} [骸笔成界]结束：令{t.name}[{t.side}]恢复 {amt:,.0f}")
+            drain = int(absorbed_amt // 2_000_000)
+            if drain:
+                self._gain_soul("A", -drain, x)
+                self._log(f"R{self.round} [骸笔成界]结束：吞噬 {absorbed_amt:,.0f} → 降低敌阵 {drain} 点通灵之魂")
         # 未消耗的[圣像附身]最多保留 1 个完整回合
         for sd in ("A", "B"):
             keep = []

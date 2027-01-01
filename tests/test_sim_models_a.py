@@ -1769,9 +1769,9 @@ def main() -> int:
     xb_solo = [u for u in b_xb_solo.units if u.sid == "7897"][0]
     xb_lc = [u for u in b_xb_lc.units if u.sid == "7897"][0]
     xb_mix = [u for u in b_xb_mix.units if u.sid == "7897"][0]
-    check("修伯里斯: 新时代同阵按年费模板每名灵初/神运友军生命+6.24%",
-          abs(xb_lc.max_hp / xb_solo.max_hp - 1.0624) < 1e-6
-          and abs(xb_mix.max_hp / xb_solo.max_hp - (1 + 6 * 0.0624)) < 1e-6,
+    check("修伯里斯: 生命不随新时代同阵人数放缩（2027-01-01 战报校准）",
+          abs(xb_lc.max_hp - xb_solo.max_hp) < 1e-6
+          and abs(xb_mix.max_hp - xb_solo.max_hp) < 1e-6,
           f"one={xb_lc.max_hp:,.0f} six={xb_mix.max_hp:,.0f} solo={xb_solo.max_hp:,.0f}")
 
     # [禁忌领域]来源时代过滤：仅灵初及以上来源的灵盾/治疗/毁灭/通灵之魂效果触发扭转
@@ -1908,6 +1908,14 @@ def main() -> int:
     enemy = b.by_side["B"][0]
     xb.flags["圣像现世"] = 1
     b.round = 1
+    # 先验证免疫/闪避落空不触发（2027-01-01 第1阵真实战报校准）
+    xb.immune = 1
+    b._take_turn(enemy, main=True)
+    check("修伯里斯: 攻击被免疫时不触发[圣像现世]",
+          len(b.pending_holy_avatar["B"]) == 0, str(b.pending_holy_avatar["B"]))
+    xb.immune = 0
+    xb.chance["dodge_rate"] = 0.0
+    enemy.chance["hit_rate"] = 1.0
     b._take_turn(enemy, main=True)
     check("修伯里斯: 实际受到攻击后触发[圣像现世]",
           len(b.pending_holy_avatar["B"]) >= 1, str(b.pending_holy_avatar["B"]))
