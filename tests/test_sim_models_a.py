@@ -9,7 +9,7 @@ import sys
 from sim_test_common import SIM_DIR, check, finish, tank
 
 sys.path.insert(0, SIM_DIR)
-from engine import Battle, elem_mult, load_rules  # noqa: E402
+from engine import Battle, elem_mult, era_at_least_lingchu, load_rules, unit_era  # noqa: E402
 
 
 def main() -> int:
@@ -1756,6 +1756,44 @@ def main() -> int:
           and "与新时代精灵同时上阵" in m7897_raw["skills"][2]["effect"]
           and "免疫" not in m7897_raw["skills"][1]["effect"],
           m7897_raw["skills"][1]["effect"])
+    check("修伯里斯: 未建模边界显式写入 model_assumptions",
+          any("新时代" in x for x in m7897_raw.get("model_assumptions", []))
+          and any("气势" in x for x in m7897_raw.get("model_assumptions", [])),
+          str(m7897_raw.get("model_assumptions")))
+
+    # [禁忌领域]来源时代过滤：仅灵初及以上来源的灵盾/治疗/毁灭/通灵之魂效果触发扭转
+    b = Battle(rules, {}, [(0, "7897"), (4, "320511")], [(1, "312087")], max_rounds=1)
+    xb_era = [u for u in b.units if u.sid == "7897"][0]
+    old = [u for u in b.units if u.sid == "312087"][0]
+    check("修伯里斯: 模型显式 era=灵初，旧时代来源可区分",
+          m7897_raw.get("era") == "灵初" and unit_era(xb_era) == "灵初"
+          and era_at_least_lingchu(xb_era)
+          and unit_era(old) == "星迹" and not era_at_least_lingchu(old),
+          f"xb={unit_era(xb_era)} old={unit_era(old)}")
+    b.round = 2
+    b.taboo_until["A"] = 5
+    a4 = [u for u in b.by_side["A"] if u.cell == 4][0]
+    old_sh, a4_sh = old.shield, a4.shield
+    b._do_op({"op": "shield", "who": "team", "pct": 0.1}, old, {}, "test")
+    check("修伯里斯: 星迹来源的灵盾不触发领域扭转",
+          abs(old.shield - old_sh) > 1 and abs(a4.shield - a4_sh) < 1
+          and not b.taboo_accum.get("A", {}).get("value"),
+          f"old+{old.shield - old_sh:.0f} ally+{a4.shield - a4_sh:.0f} acc={b.taboo_accum}")
+    b._gain_soul("B", 2, old)
+    check("修伯里斯: 星迹来源的通灵之魂不触发领域扭转",
+          not b.taboo_accum.get("A", {}).get("soul"), str(b.taboo_accum))
+    b._gain_soul("B", 2, xb_era)
+    check("修伯里斯: 灵初来源的通灵之魂触发领域扭转",
+          b.taboo_accum.get("A", {}).get("soul") == 2, str(b.taboo_accum))
+    hp_xb_era = xb_era.hp
+    b._do_op({"op": "true_damage", "who": "enemy_team", "v": 0.01}, old, {}, "test")
+    check("修伯里斯: 星迹来源的毁灭伤害不触发领域转移",
+          xb_era.hp < hp_xb_era - 1, f"xb hp {hp_xb_era:.0f}->{xb_era.hp:.0f}")
+    # 图鉴 era 覆盖无前缀灵初模型（318952 慵懒浮梦·奈非利塔）
+    b_era2 = Battle(rules, {}, [(0, "318952")], [(1, "312087")], max_rounds=1)
+    nc = [u for u in b_era2.units if u.sid == "318952"][0]
+    check("修伯里斯: 无[灵初]前缀模型由图鉴 era 判定为灵初",
+          unit_era(nc) == "灵初" and era_at_least_lingchu(nc), unit_era(nc))
 
     # [禁忌领域]：超杀前释放4回合，每大回合1次；叠乘回合；双方同时持有抵消；通灵之魂扭转与累计
     b = Battle(rules, {}, [(0, "7897"), (4, "320511")], [(4, "320511")], max_rounds=3)

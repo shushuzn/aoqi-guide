@@ -26,6 +26,7 @@ import copy
 import json
 import os
 import random
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -51,6 +52,53 @@ STAT_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
 
 # 「龙尊精灵」= 年费/龙尊系精灵；模型可显式写 "dragon_lord": true，否则按名称识别
 DRAGON_LORD_NAME_HINTS = ("龙尊", "奈非利塔", "我自不休", "我自不动", "薄伽丘", "夏因", "敖九", "阿波尼德")
+
+# 来源时代判定：[禁忌领域] 等词条只对「灵初及以上」战斗效果生效。
+# 优先读取模型显式 era，其次按 sid 读取 docs/data/spirits 图鉴 era，最后回退名称前缀。
+ERA_RANK = {"星迹": 1, "神运": 2, "灵初": 3}
+_ERA_BY_SID: Optional[dict] = None
+
+
+def _era_map() -> dict:
+    global _ERA_BY_SID
+    if _ERA_BY_SID is not None:
+        return _ERA_BY_SID
+    out: dict[str, str] = {}
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "data", "spirits")
+    if os.path.isdir(base):
+        for fn in os.listdir(base):
+            if not fn.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(base, fn), "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                continue
+            for item in (data.get("items") or []) if isinstance(data, dict) else []:
+                if isinstance(item, dict) and item.get("id") is not None and item.get("era"):
+                    out[str(item["id"])] = str(item["era"])
+    _ERA_BY_SID = out
+    return out
+
+
+def unit_era(u) -> str:
+    spec = getattr(u, "spec", None) or {}
+    era = str(spec.get("era") or "").strip()
+    if era:
+        return era
+    era = _era_map().get(str(getattr(u, "sid", "")), "")
+    if era:
+        return era
+    name = str(getattr(u, "name", ""))
+    m = re.match(r"^\[([^\]]+)\]", name)
+    return m.group(1) if m else ""
+
+
+def era_at_least_lingchu(u) -> bool:
+    era = unit_era(u)
+    if era == "灵初":
+        return True
+    return ERA_RANK.get(era, 0) >= ERA_RANK["灵初"]
 
 
 def counter_attr(target_attr: str) -> Optional[str]:
@@ -592,10 +640,15 @@ class Battle:
                 self.taboo_accum.pop(side, None)
                 self._log(f"R{self.round} {side} 方[禁忌领域]达到累计阈值（魂{int(acc.get('soul', 0))} / 值{float(acc.get('value', 0.0)):,.0f}），移除")
 
-    def _taboo_redirect_targets(self, targets: list[Unit]) -> list[Unit]:
-        """敌阵获得灵盾/恢复生命时，将目标改为领域持有侧同横排首位（保留多目标各自映射）。"""
+    def _taboo_redirect_targets(self, targets: list[Unit], source: Optional[Unit] = None) -> list[Unit]:
+        """敌阵获得灵盾/恢复生命时，将目标改为领域持有侧同横排首位（保留多目标各自映射）。
+
+        source 为产生该战斗效果的单位；词条限定仅对灵初及以上来源的战斗效果生效。
+        """
         owner = self._taboo_owner()
         if not owner or self._transmigrate_ctx:
+            return targets
+        if source is not None and not era_at_least_lingchu(source):
             return targets
         out = []
         for t in targets:
@@ -610,10 +663,15 @@ class Battle:
             self._log(f"R{self.round} [禁忌领域]扭转目标：{[t.name for t in targets]} → {[t.name for t in out]}")
         return out
 
-    def _taboo_true_damage_target(self, t: Unit) -> Optional[Unit]:
-        """己阵受到毁灭伤害时改打敌阵同横排首位存活精灵（无可改目标则仍打原目标）。"""
+    def _taboo_true_damage_target(self, t: Unit, source: Optional[Unit] = None) -> Optional[Unit]:
+        """己阵受到毁灭伤害时改打敌阵同横排首位存活精灵（无可改目标则仍打原目标）。
+
+        source 为造成该毁灭伤害的单位；词条限定仅对灵初及以上来源的战斗效果生效。
+        """
         owner = self._taboo_owner()
         if not owner or t.side != owner:
+            return t
+        if source is not None and not era_at_least_lingchu(source):
             return t
         foe_side = "B" if owner == "A" else "A"
         f = self._row_front_unit(foe_side, t.cell // 3)
@@ -1382,7 +1440,7 @@ class Battle:
                     "shield_flat", "defense_shield", "fiction_shield",
                     "heal", "heal_flat", "heal_lowest_incl_dead"):
             taboo_owner = self._taboo_owner()
-            mapped_targets = self._taboo_redirect_targets(targets)
+            mapped_targets = self._taboo_redirect_targets(targets, unit)
             taboo_redirected = (mapped_targets != targets) and taboo_owner is not None
             targets = mapped_targets
 
@@ -1664,7 +1722,7 @@ class Battle:
                     t.flags["强化消除"] = t.flags.get("强化消除", 0) + 1
         elif kind == "soul":
             side = unit.side if op.get("side") == "self" else ("B" if unit.side == "A" else "A")
-            self._gain_soul(side, int(op["delta"]))
+            self._gain_soul(side, int(op["delta"]), unit)
         elif kind == "heal":
             for t in targets:
                 # 默认按效果来源最大生命；base=true 按被治疗者基础生命上限（[生命补给·x%] 口径）
@@ -1904,7 +1962,7 @@ class Battle:
             tag, cap = op.get("tag", ""), int(op.get("cap", 99))
             cnt = sum(1 for a in self.allies(unit) if tag in a.spec.get("tags", []))
             if cnt:  # type: ignore[attr-defined]
-                self._gain_soul("B" if unit.side == "A" else "A", -min(cnt, cap))
+                self._gain_soul("B" if unit.side == "A" else "A", -min(cnt, cap), unit)
         elif kind == "shield_flat":
             for t in targets:
                 amt = float(op["v"])
@@ -1983,7 +2041,7 @@ class Battle:
                 if not t.alive:
                     continue
                 orig_t = t
-                t = self._taboo_true_damage_target(t)
+                t = self._taboo_true_damage_target(t, unit)
                 if t is None or not t.alive:
                     continue
                 if "v_flag" in op:
@@ -2036,7 +2094,7 @@ class Battle:
         elif kind == "soul_per_ally_immune":
             cnt = sum(1 for x in self.allies(unit) if x.immune > 0)
             if cnt:
-                self._gain_soul("B" if unit.side == "A" else "A", int(op.get("delta", -1)) * cnt)
+                self._gain_soul("B" if unit.side == "A" else "A", int(op.get("delta", -1)) * cnt, unit)
         elif kind == "marked_strike":
             t = ctx.get(op.get("by", "stunned"))
             if t is not None and t.alive and t.flags.get(op["flag"], 0) > 0:
@@ -2061,7 +2119,7 @@ class Battle:
             cnt = int(acc // per)
             if cnt:
                 unit.used["_counter_acc"] = acc - cnt * per
-                self._gain_soul("B" if unit.side == "A" else "A", int(op["delta"]) * cnt)
+                self._gain_soul("B" if unit.side == "A" else "A", int(op["delta"]) * cnt, unit)
         else:
             raise ValueError(f"unknown op: {kind}")
 
@@ -2158,13 +2216,13 @@ class Battle:
         if sm and sm.soul_cfg and "on_enemy_stun" in sm.soul_cfg:
             if not t.flags.get("soul_stun_used"):
                 t.flags["soul_stun_used"] = True
-                self._gain_soul(sm.side, int(sm.soul_cfg["on_enemy_stun"]))
+                self._gain_soul(sm.side, int(sm.soul_cfg["on_enemy_stun"]), sm)
             else:
-                self._gain_soul(sm.side, int(sm.soul_cfg.get("on_enemy_stun_after", 0)))
+                self._gain_soul(sm.side, int(sm.soul_cfg.get("on_enemy_stun_after", 0)), sm)
 
-    def _gain_soul(self, side: str, delta: int) -> None:
+    def _gain_soul(self, side: str, delta: int, source: Optional[Unit] = None) -> None:
         owner = self._taboo_owner()
-        if owner:
+        if owner and (source is None or era_at_least_lingchu(source)):
             orig_side = side
             if owner == "A":
                 if side == "B" and delta > 0:
@@ -2469,7 +2527,7 @@ class Battle:
             while self.soul_immune_pool[dfd.side] >= thr:
                 self.soul_immune_pool[dfd.side] -= thr
                 if gain:
-                    self._gain_soul(dfd.side, gain)
+                    self._gain_soul(dfd.side, gain, sm)
                 self._fire("soul_immune_pool_full", sm, {"src": dfd})
 
     def _hit(self, att: Unit, dfd: Unit, skill: dict, kind: str = "normal") -> None:
@@ -2519,7 +2577,7 @@ class Battle:
                 g["hits"] -= 1
                 self._log(f"R{self.round} {dfd.name}[{dfd.side}] 受击守卫减伤 {g['reduce']:.0%}（剩 {g['hits']} 次）")
                 if g["soul_drain"]:
-                    self._gain_soul(att.side, -g["soul_drain"])
+                    self._gain_soul(att.side, -g["soul_drain"], dfd)
                 if g["hits"] > 0:
                     keep.append(g)
             dfd.hit_guards = keep
@@ -2564,7 +2622,7 @@ class Battle:
                 per = float(cs["per"])
                 while self.counter_pool[att.side] >= per:
                     self.counter_pool[att.side] -= per
-                    self._gain_soul(att.side, int(cs["gain"]))
+                    self._gain_soul(att.side, int(cs["gain"]), sm)
         if dfd.hp <= 0:
             self._kill(dfd, att)
         if dfd.alive:
@@ -2608,7 +2666,7 @@ class Battle:
             u.flags["轮回跃境"] -= 1
             gain = 4
         if gain:
-            self._gain_soul(u.side, gain)
+            self._gain_soul(u.side, gain, u)
 
     def _kill(self, u: Unit, killer: Optional[Unit] = None) -> None:
         if not u.alive:
@@ -2775,7 +2833,7 @@ class Battle:
             dmg = src.top_atk() * 3.5
             target = src
             if src.alive:
-                target = self._taboo_true_damage_target(src) or src
+                target = self._taboo_true_damage_target(src, src) or src
                 if target is not src:
                     owner = self._taboo_owner()
                     if owner:
@@ -2965,7 +3023,7 @@ class Battle:
                 if not t.alive:
                     continue
                 orig_t = t
-                t = self._taboo_true_damage_target(t)
+                t = self._taboo_true_damage_target(t, u)
                 if t is None or not t.alive:
                     continue
                 dmg = u.top_atk() * fjmf_x
@@ -2987,7 +3045,7 @@ class Battle:
                         if not t.alive:
                             continue
                         orig_t = t
-                        t = self._taboo_true_damage_target(t)
+                        t = self._taboo_true_damage_target(t, u)
                         if t is None or not t.alive:
                             continue
                         if t is not orig_t:
@@ -3005,7 +3063,7 @@ class Battle:
                 elif u.attr in ("神无极", "神暗"):
                     xs = int(delta_pct * 0.02)
                     if xs > 0:
-                        self._gain_soul("B" if u.side == "A" else "A", -xs)
+                        self._gain_soul("B" if u.side == "A" else "A", -xs, u)
         if u.flags.get("wide_strike", 0) > 0:
             # [广域打击·N] 持续 1 次出手：无论数值多少，本次出手后整体消耗
             u.flags["wide_strike"] = 0
@@ -3030,7 +3088,7 @@ class Battle:
                 if all_targets:
                     gain += int(cfg_act.get("all_gain", 0))
                 if gain:
-                    self._gain_soul(u.side, gain)
+                    self._gain_soul(u.side, gain, u)
         act_key = f"_acts:{self.round}"
         u.used[act_key] = u.used.get(act_key, 0) + 1
         if (u.soul_master and u.alive and u.soul_cfg
@@ -3139,7 +3197,7 @@ class Battle:
                 src, t = self.units[src_uid], self.units[tgt_uid]
                 redirected = False
                 if t.alive:
-                    mapped = self._taboo_redirect_targets([t])
+                    mapped = self._taboo_redirect_targets([t], src)
                     if mapped and mapped[0] is not t:
                         t = mapped[0]
                         redirected = True
@@ -3175,7 +3233,7 @@ class Battle:
                 src, t = self.units[src_uid], self.units[tgt_uid]
                 redirected = False
                 if t.alive:
-                    mapped = self._taboo_redirect_targets([t])
+                    mapped = self._taboo_redirect_targets([t], src)
                     if mapped and mapped[0] is not t:
                         t = mapped[0]
                         redirected = True
@@ -3265,12 +3323,12 @@ class Battle:
             if "round_end_if_attr_acted" in cfg:
                 attrs = cfg["round_end_if_attr_acted"]
                 if any(x.acted_round == self.round and x.attr in attrs for x in self.by_side[side]):
-                    self._gain_soul(side, int(cfg["round_end_gain"]))
+                    self._gain_soul(side, int(cfg["round_end_gain"]), sm)
             if "round_end_per_attr" in cfg:
                 spec = cfg["round_end_per_attr"]
                 cnt = sum(1 for x in self.by_side[side] if x.alive and x.attr == spec["attr"])
                 if cnt:
-                    self._gain_soul(side, min(cnt, int(spec.get("max", 99))) * int(spec.get("gain", 1)))
+                    self._gain_soul(side, min(cnt, int(spec.get("max", 99))) * int(spec.get("gain", 1)), sm)
             if "round_end_if_tag_acted" in cfg:
                 tag = cfg["round_end_if_tag_acted"]
                 acted = [x for x in self.by_side[side]
@@ -3284,7 +3342,7 @@ class Battle:
                     else:
                         each_n = 0
                     gain = int(cfg["round_end_gain"]) + int(cfg.get("round_end_gain_each", 0)) * each_n
-                    self._gain_soul(side, gain)
+                    self._gain_soul(side, gain, sm)
             if "round_end_if_role_acted" in cfg:
                 spec = cfg["round_end_if_role_acted"]
                 roles = spec["roles"] if isinstance(spec["roles"], list) else [spec["roles"]]
@@ -3296,7 +3354,7 @@ class Battle:
                         gain = int(spec.get("gain_multi", spec["gain"]))
                     else:
                         gain = int(spec["gain"])
-                    self._gain_soul(side, gain)
+                    self._gain_soul(side, gain, sm)
             if "round_end_balance_buff" in cfg:
                 # 完整回合结束后：若有任意该职业精灵出手，统计存活且带正向增伤/减伤 mod 的该职业精灵
                 spec = cfg["round_end_balance_buff"]
@@ -3317,7 +3375,7 @@ class Battle:
                         elif has_dealt or has_taken:
                             gain += 1
                     if gain:
-                        self._gain_soul(side, min(gain, int(spec.get("max", 6))))
+                        self._gain_soul(side, min(gain, int(spec.get("max", 6))), sm)
             if "round_end_team_actions" in cfg:
                 # 按全阵本完整回合合计出手次数分档回魂（tiers 下标为次数，超出取末档）
                 spec = cfg["round_end_team_actions"]
@@ -3327,7 +3385,7 @@ class Battle:
                                      for x in self.by_side[side])
                     gain = int(tiers[min(total_acts, len(tiers) - 1)])
                     if gain:
-                        self._gain_soul(side, gain)
+                        self._gain_soul(side, gain, sm)
             if (cfg.get("periodic_rounds") and not sm.transformed
                     and self.round % int(cfg["periodic_rounds"]) == 0):
                 self._do_transmigrate(sm, int(sm.soul))
