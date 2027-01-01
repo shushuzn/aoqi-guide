@@ -102,7 +102,8 @@ def test_apply_failure_calibrate_replay_then_win_until_complete():
                 ps = "1#2#0#0#0#0#0#0#0" if state["prep"] == 1 else "3#4#0#0#0#0#0#0#0"
                 return {"ok": True, "blocked": False,
                         "summary": {"stage": 2, "mode": "baseline", "ps": ps,
-                                    "affix": 4, "ownAffix": {"id": 4, "desc": "暴击率+15%"}}}
+                                    "affix": 4, "ownAffix": {"id": 4, "desc": "暴击率+15%"}},
+                        "prepare": {"confirm": {"confirmFile": os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "local_confirm.json")}}}
             if kind == "set-formation":
                 assert "--apply" in cmd and cmd[cmd.index("--user-said") + 1] == "继续挑战"
                 assert cmd[cmd.index("--affix") + 1] == "4", cmd
@@ -154,7 +155,8 @@ def test_replay_failure_stops_without_second_fight():
                 return {"ok": True, "stateBefore": {"passed": 1, "complete": False,
                                                     "nextStage": 2, "remainingWins": 2}}
             if kind == "prepare":
-                return {"ok": True, "blocked": False, "summary": {"stage": 2, "ps": "1#0#0#0#0#0#0#0#0"}}
+                return {"ok": True, "blocked": False, "summary": {"stage": 2, "ps": "1#0#0#0#0#0#0#0#0"},
+                        "prepare": {"confirm": {"confirmFile": os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "local_confirm.json")}}}
             if kind == "set-formation":
                 return {"ok": True}
             if kind == "fight":

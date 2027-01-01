@@ -12,6 +12,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "scripts")
+FIXTURE = os.path.join(ROOT, "tests", "fixtures", "local_confirm.json")
 
 
 def load_mod():
@@ -140,7 +141,7 @@ def test_apply_requires_hash_user_said_and_single_use():
 
     # 指纹错误
     try:
-        mod.execute_once(plan_path, "bad", "确认执行", out_path, sender=fake_sender)
+        mod.execute_once(plan_path, "bad", "确认执行", out_path, confirm_file=FIXTURE, sender=fake_sender)
     except mod.PlanError:
         pass
     else:
@@ -149,7 +150,7 @@ def test_apply_requires_hash_user_said_and_single_use():
 
     # 缺少用户确认原话
     try:
-        mod.execute_once(plan_path, fp, "   ", out_path, sender=fake_sender)
+        mod.execute_once(plan_path, fp, "   ", out_path, confirm_file=FIXTURE, sender=fake_sender)
     except mod.PlanError:
         pass
     else:
@@ -157,7 +158,7 @@ def test_apply_requires_hash_user_said_and_single_use():
     assert calls == [] and not os.path.exists(out_path)
 
     # 第一次执行
-    rec = mod.execute_once(plan_path, fp, "确认执行", out_path, sender=fake_sender)
+    rec = mod.execute_once(plan_path, fp, "确认执行", out_path, confirm_file=FIXTURE, sender=fake_sender)
     assert rec["applied"] is True and rec["ok"] is True and len(calls) == 1
     assert rec["planHash"] == fp and rec["userSaid"] == "确认执行"
     saved = json.load(open(out_path, encoding="utf-8"))
@@ -165,7 +166,7 @@ def test_apply_requires_hash_user_said_and_single_use():
 
     # 同一计划第二次执行必须拒绝，且不再次发送
     try:
-        mod.execute_once(plan_path, fp, "确认执行", out_path, sender=fake_sender)
+        mod.execute_once(plan_path, fp, "确认执行", out_path, confirm_file=FIXTURE, sender=fake_sender)
     except mod.PlanError:
         pass
     else:
@@ -178,7 +179,7 @@ def test_apply_requires_hash_user_said_and_single_use():
     def boom(_plan):
         raise RuntimeError("timeout")
 
-    rec2 = mod.execute_once(plan_path, fp, "确认执行", out2, sender=boom)
+    rec2 = mod.execute_once(plan_path, fp, "确认执行", out2, confirm_file=FIXTURE, sender=boom)
     assert rec2["attempted"] is True and rec2["applied"] is False and rec2["ok"] is False
     assert "timeout" in rec2["error"] and os.path.exists(out2)
     print("  ok  apply 需指纹+用户确认原话，只发送一次且失败不自动重试")
@@ -261,7 +262,7 @@ def test_apply_saves_battle_log_outside_repo():
     def fake_sender(_plan):
         return {"ok": True, "params": {"br": br}}
 
-    rec = mod.execute_once(plan_path, fp, "确认执行", out_path, sender=fake_sender, battle_log_out=log_path)
+    rec = mod.execute_once(plan_path, fp, "确认执行", out_path, confirm_file=FIXTURE, sender=fake_sender, battle_log_out=log_path)
     assert rec["applied"] is True and rec["battleLogFound"] is True
     assert rec["battleLogPath"] == log_path and os.path.exists(log_path)
     assert rec["battleLogReport"]["schema"] == "aoqi-battle-report/1"
@@ -275,7 +276,7 @@ def test_apply_saves_battle_log_outside_repo():
     # 响应里没有 br 时不改变成功状态，但明确记录日志缺失原因
     out2 = os.path.join(td, "result2.json")
     log2 = os.path.join(td, "battle2.json")
-    rec2 = mod.execute_once(plan_path, fp, "确认执行", out2, sender=lambda _p: {"ok": True, "value": "sent"},
+    rec2 = mod.execute_once(plan_path, fp, "确认执行", out2, confirm_file=FIXTURE, sender=lambda _p: {"ok": True, "value": "sent"},
                             battle_log_out=log2)
     assert rec2["applied"] is True and rec2["battleLogFound"] is False
     assert "br" in rec2["battleLogError"] and not os.path.exists(log2)
@@ -296,7 +297,7 @@ def test_battle_log_out_guards():
         return {"ok": True}
 
     try:
-        mod.execute_once(plan_path, fp, "确认执行", os.path.join(td, "r.json"), sender=fake_sender,
+        mod.execute_once(plan_path, fp, "确认执行", os.path.join(td, "r.json"), confirm_file=FIXTURE, sender=fake_sender,
                          battle_log_out=os.path.join(ROOT, "battle.json"))
     except mod.PlanError:
         pass
@@ -305,7 +306,7 @@ def test_battle_log_out_guards():
     assert calls == []
     same = os.path.join(td, "same.json")
     try:
-        mod.execute_once(plan_path, fp, "确认执行", same, sender=fake_sender,
+        mod.execute_once(plan_path, fp, "确认执行", same, confirm_file=FIXTURE, sender=fake_sender,
                          battle_log_out=same)
     except mod.PlanError as exc:
         assert "同一文件" in str(exc)
@@ -317,7 +318,7 @@ def test_battle_log_out_guards():
     with open(existing, "w", encoding="utf-8") as f:
         json.dump({"keep": True}, f)
     try:
-        mod.execute_once(plan_path, fp, "确认执行", os.path.join(td, "r2.json"), sender=fake_sender,
+        mod.execute_once(plan_path, fp, "确认执行", os.path.join(td, "r2.json"), confirm_file=FIXTURE, sender=fake_sender,
                          battle_log_out=existing)
     except mod.PlanError:
         pass

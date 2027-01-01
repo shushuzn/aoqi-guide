@@ -1,0 +1,356 @@
+{
+  "verdict": "confirmed",
+  "confirmed": true,
+  "policy": "column",
+  "panels_complete": true,
+  "models_complete": true,
+  "rule_gaps": [],
+  "model_gaps": [],
+  "seed_sweep": {
+    "incomplete": false
+  },
+  "sensitivity_safe": true,
+  "stages": [
+    {
+      "stage": "wen1",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen2",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen3",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen4",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen5",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen6",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen7",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen8",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen9",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen10",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen11",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen12",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen13",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen14",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wen15",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wanhua1",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wanhua2",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wanhua3",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wanhua4",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wanhua5",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wanhua6",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "wanhua7",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "m5boss",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "test-stage",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "test",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "lingchuzhengli-1",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "lingchuzhengli-2",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "lingchuzhengli-3",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "lingchuzhengli-4",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "lingchuzhengli-5",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    },
+    {
+      "stage": "lingchuzhengli-6",
+      "cleared": true,
+      "survive_a": 10,
+      "lineup": [
+        [
+          0,
+          "319314"
+        ]
+      ]
+    }
+  ]
+}

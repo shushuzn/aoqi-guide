@@ -640,6 +640,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--star", type=int, default=-1, help="claim-progress 档位，-1 为一键领取")
     ap.add_argument("--apply", action="store_true", help="真正发送写请求（需同时 --user-said）")
     ap.add_argument("--user-said", default="", help="用户明确指令原话（写操作必填）")
+    ap.add_argument("--confirm-file", default="", help="挑战写前必填：sim/confirm.py 输出 JSON（verdict=confirmed）")
+    ap.add_argument("--confirm-stage", default="", help="可选：指定本地确认结果中的目标关卡 ID；省略时要求至少一个 cleared 关卡")
     ap.add_argument("--offline", action="store_true", help="离线模式：只读取 --state-file，不连接游戏")
     ap.add_argument("--state-file", default="", help="离线状态 JSON（ebf0 回包或含 response 字段）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
@@ -666,6 +668,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.apply and not str(args.user_said or "").strip():
         print("错误：--apply 必须提供用户明确指令原话 --user-said", file=sys.stderr)
         return 2
+    if args.apply and args.op == "fight":
+        want = [str(args.confirm_stage).strip()] if str(args.confirm_stage or "").strip() else None
+        ok_confirm, confirm_issues, _ = wu.validate_local_confirm_file(args.confirm_file, want)
+        if not ok_confirm:
+            print("错误：本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：", file=sys.stderr)
+            for issue in confirm_issues:
+                print(" - " + issue, file=sys.stderr)
+            return 2
     if args.apply and args.offline:
         print("错误：--apply 不能与 --offline 同用（写操作必须连接游戏实时确认）", file=sys.stderr)
         return 2

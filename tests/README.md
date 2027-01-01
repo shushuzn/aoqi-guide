@@ -75,6 +75,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停、无解/确认失败输出只读培养计划、拒绝非正 `--wait-ms` |
 | `tests/test_aoqi_lingchuwen.py` | 全民挑战·温活动包装（写后回读异常保留 `applied` 与 `readbackError`）：`1019_0/1019_1_0/1019_1_2` 协议、状态解析、挑战/重置门禁与载荷、写回读判定、`prepare` 契约配对比较/养成档案解析与过期提示（含未来 mtime 判过期）/缺实际面板阻断与刷新命令/求解缓存键/格位映射/每日胜场门禁、`calibrate` 战报校准与 `writeResponse.br`、官方阵型 ps 与三关敌方格位/raceId/all/first_side=B 规则数据、`--wait-ms` 正值校验与 JS clamp、成功回读确认置 `verifiedByReadback` |
 | `tests/test_aoqi_lingchuzhengli.py` | 灵初正理挑战活动包装（`5209`）：`1019_0/1019_1_0/1019_1_2` 协议、六阵 `p0..p5` 状态解析、仅挑战当前下一阵门禁、`role` 0..5 载荷、重置已通关阵与金币校验、写后回读胜利且阵位通过才确认（战报胜但未满足轮回标记判未通过）、离线 CLI 输出 |
+| `tests/test_aoqi_local_confirm_gate.py` | 所有关卡挑战写前统一本地确认硬门禁：`sim/confirm.py` 输出必须 `verdict=confirmed` 且目标关卡 `cleared=true`；lingchuwen/seasonpves4/newbietraining/arena/lingchuzhengli/challenge 等入口缺 `--confirm-file` 连接前 exit 2 零写入 |
 | `tests/test_aoqi_lingchuwen_loop.py` | 全民挑战·温单命令编排闭环：只读预览仅 info+prepare、写操作 `--user-said` 门禁、失败→校准→回放门禁→重新 prepare→再挑战顺序、回放失败硬停与胜利后推进 complete、拒绝非正 `--wait-ms` |
 | `tests/test_aoqi_op_guard.py` | 任务契约、入口门禁与用户确认流程；兑换明确确认校验、`check-exchange` CLI、所有兑换写脚本门禁接入静态扫描 |
 | `tests/test_aoqi_password_exchange.py` | 秘密口令接口包装：只读预览、写入门禁、单次发送与库存回读校验、`--wait-ms` 正值校验与 JS clamp |

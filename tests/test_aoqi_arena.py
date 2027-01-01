@@ -189,6 +189,8 @@ def test_live_flow():
     mod.load_api_module = lambda: type("FakeAPI", (), {"AQLibClient": FakeClient})
 
     def run(argv, mode="win", ranked_after=None, ct=1):
+        if "--apply" in argv and "--confirm-file" not in argv:
+            argv = list(argv) + ["--confirm-file", os.path.join(ROOT, 'tests', 'fixtures', 'local_confirm.json')]
         FakeClient.calls = []
         FakeClient.write_mode = mode
         FakeClient.ranked_after = ranked_after

@@ -354,12 +354,12 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
                returncode=payload.get("__returncode"), errors=payload.get("errors"))
         return payload
 
-    def run_fight(stage: int, attempt: int) -> tuple[dict[str, Any], str]:
+    def run_fight(stage: int, attempt: int, confirm_file: str) -> tuple[dict[str, Any], str]:
         out = next_out(f"fight-stage{stage}-attempt{attempt}")
         cmd = [
             sys.executable, LCW, "--op", "fight", "--stage", str(stage),
-            "--apply", "--user-said", str(args.user_said), "--out", out,
-            "--wait-ms", str(args.wait_ms),
+            "--apply", "--user-said", str(args.user_said), "--confirm-file", str(confirm_file),
+            "--out", out, "--wait-ms", str(args.wait_ms),
         ] + conn_flags(args)
         payload = runner(cmd, out, args.command_timeout)
         record("fight", bool(not payload.get("__error") and payload.get("verified")),
@@ -454,7 +454,11 @@ def run_loop(args, runner: Callable[[list[str], str, float], dict[str, Any]] | N
                               str(form.get("__error") or "；".join(form.get("errors") or []) or "写阵回读失败"))
             battles += 1
             state_doc["battles"] = battles
-            fight, fight_path = run_fight(stage, battles)
+            confirm_file = str((((prep.get("prepare") or {}).get("confirm") or {}).get("confirmFile") or ""))
+            if not confirm_file:
+                return finish(2, "missing-confirm-file", "prepare 未返回本地确认文件 confirmFile，已阻断挑战",
+                              prepare=prep.get("prepare"))
+            fight, fight_path = run_fight(stage, battles, confirm_file)
             if fight.get("__error") or not fight.get("verified"):
                 return finish(2, "fight-unverified",
                               str(fight.get("__error") or "；".join(fight.get("errors") or []) or "挑战结果未通过回读验证"),

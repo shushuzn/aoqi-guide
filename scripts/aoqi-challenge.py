@@ -779,7 +779,7 @@ def build_battle_report(br: dict[str, Any], *, my_name: str | None = None) -> di
 
 
 def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: str,
-                 *, guard_task_path: str | None = None, sender: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+                 *, confirm_file: str = "", guard_task_path: str | None = None, sender: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
                  cdp: str | None = None, headless: bool = False, chromium: str | None = None,
                  timeout_ms: int = 20000, battle_log_out: str | None = None) -> dict[str, Any]:
     """执行一次挑战请求；测试可注入 sender。battle_log_out 可选，用于保存原始 br 与解析摘要。"""
@@ -796,6 +796,10 @@ def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: st
         if os.path.exists(battle_log_target):
             raise PlanError(f"战斗日志文件已存在，拒绝覆盖：{battle_log_out}")
     plan = validate_plan(load_plan(plan_path), guard_task_path=guard_task_path)
+    ok_confirm, confirm_issues, _confirm_summary = WRITE_UTILS.validate_local_confirm_file(
+        confirm_file, [str(plan.get("stage") or "")])
+    if not ok_confirm:
+        raise PlanError("本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：" + "；".join(confirm_issues))
     fp = plan_hash(plan)
     if str(confirm_hash or "").strip() != fp:
         raise PlanError("计划指纹不匹配：先重新执行 preview 并让用户确认最新计划")
@@ -873,6 +877,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply = sub.add_parser("apply", help="用户确认后发送一次挑战请求")
     p_apply.add_argument("--plan", required=True, help="仓库外的挑战计划 JSON")
     p_apply.add_argument("--confirm-hash", required=True, help="preview 输出的计划指纹")
+    p_apply.add_argument("--confirm-file", default="", help="必填：sim/confirm.py 输出 JSON（verdict=confirmed 且含关卡 stage）")
     p_apply.add_argument("--user-said", required=True, help="用户明确确认挑战计划的原话")
     p_apply.add_argument("--guard-task", help="可选的 aoqi-op-guard.py 任务契约 JSON")
     p_apply.add_argument("--out", default=DEFAULT_OUT, help=f"执行记录输出（仓库外，默认 {DEFAULT_OUT}）")
@@ -916,7 +921,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     try:
         record = execute_once(
             args.plan, args.confirm_hash, args.user_said, args.out,
-            guard_task_path=args.guard_task, cdp=args.cdp, headless=args.headless,
+            confirm_file=args.confirm_file, guard_task_path=args.guard_task, cdp=args.cdp, headless=args.headless,
             chromium=args.chromium, timeout_ms=args.timeout,
             battle_log_out=args.battle_log_out,
         )

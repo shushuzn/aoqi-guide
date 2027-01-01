@@ -950,6 +950,7 @@ def test_main_readback_exception_preserves_applied():
             out = os.path.join(td, "out.json")
             rc = mod.main([
                 "--op", "fight", "--stage", "1", "--apply", "--user-said", "打",
+                "--confirm-file", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "local_confirm.json"),
                 "--out", out, "--wait-ms", "100",
             ])
             data = json.load(open(out, encoding="utf-8"))

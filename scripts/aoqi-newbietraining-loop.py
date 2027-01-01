@@ -632,6 +632,8 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
     same_lineup_key = None
     strategy_checked_stage = None
     last_battle_report = None
+    current_confirm_file = str(args.confirm_file or "")
+    current_confirm_stage = str(args.confirm_stage or "")
 
     try:
         with client:
@@ -673,7 +675,17 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                     same_lineup_losses = 0
                     same_lineup_key = None
 
-                # --- 发起一次实战挑战 ---
+                # --- 发起一次实战挑战：所有挑战前强制本地确认门禁 ---
+                if not current_confirm_file:
+                    return finish(2, "local-confirm-required",
+                                  "缺少本地确认文件 --confirm-file，已阻断挑战（禁止直接实战试探）")
+                want_stages = [current_confirm_stage] if current_confirm_stage else None
+                ok_conf, conf_issues, _conf_sum = WRITE_UTILS.validate_local_confirm_file(
+                    current_confirm_file, want_stages)
+                if not ok_conf:
+                    return finish(2, "local-confirm-gate-failed",
+                                  "本地模拟确认门禁未通过，已阻断挑战：" + "；".join(conf_issues),
+                                  confirmFile=current_confirm_file)
                 challenge_seq += 1
                 action = bt.build_action("challenge")
                 val = client.eval(bt.build_js(action, True, args.wait_ms))
@@ -990,6 +1002,8 @@ def run_loop(args: argparse.Namespace) -> tuple[int, dict]:
                 lineup_path = os.path.join(work_dir, "chosen-lineup.json")
                 write_json(lineup_path, {str(ctx.get("stageId")): chosen["rawLineup"]})
                 args._pending_ps = chosen["ps"]
+                current_confirm_file = str(chosen.get("confirmPath") or "")
+                current_confirm_stage = ""
                 need_write_formation = True
                 step("next", f"新阵已确认，写阵后直接继续挑战（ps={chosen['ps']}）",
                      ps=chosen["ps"])
@@ -1007,6 +1021,8 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--headless", action="store_true", help="用保存凭据启动无头浏览器")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--user-said", required=True, help="用户明确要求继续挑战的原话")
+    ap.add_argument("--confirm-file", default="", help="首次挑战必填：sim/confirm.py 输出 JSON（verdict=confirmed）")
+    ap.add_argument("--confirm-stage", default="", help="可选：指定本地确认结果中的目标关卡 ID；省略时要求至少一个 cleared 关卡")
     ap.add_argument("--out-dir", default=DEFAULT_OUT_DIR, help="闭环状态/日志输出目录（仓库外）")
     ap.add_argument("--stage-file", help="当前校准关卡 JSON（省略时由失败日志生成）")
     ap.add_argument("--lineup-file", help="当前布阵 JSON（省略时由失败日志解析）")

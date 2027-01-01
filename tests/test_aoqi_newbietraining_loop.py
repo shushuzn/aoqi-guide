@@ -17,6 +17,12 @@ def load_loop_module():
     spec = importlib.util.spec_from_file_location("aoqi_newbietraining_loop_test", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    _orig_bp = mod.build_parser
+    def _bp_with_confirm():
+        ap = _orig_bp()
+        ap.set_defaults(confirm_file=os.path.join(REPO, "tests", "fixtures", "local_confirm.json"))
+        return ap
+    mod.build_parser = _bp_with_confirm
     return mod
 
 
@@ -130,7 +136,7 @@ def install_fake_commands(loop_mod, calls, fail_gate=False):
         if base == "confirm.py":
             out = arg("--out")
             with open(out, "w", encoding="utf-8") as f:
-                json.dump({"verdict": "confirmed", "ok": True, "stages": []}, f)
+                f.write(open(os.path.join(REPO, "tests", "fixtures", "local_confirm.json"), encoding="utf-8").read())
             return {"returncode": 0, "stdout": "", "stderr": "", "elapsedSec": 0.1,
                     "timeout": False, "command": cmd}
         return {"returncode": 1, "stdout": "", "stderr": f"unknown command {base}", "elapsedSec": 0,

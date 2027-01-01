@@ -1340,6 +1340,7 @@ def test_direct_challenge_failure_triggers_local_calibration():
             log_dir = os.path.join(td, "battlelogs")
             rc = mod.main([
                 "--op", "challenge", "--apply", "--user-said", "继续挑战",
+                "--confirm-file", os.path.join(ROOT, "tests", "fixtures", "local_confirm.json"),
                 "--out", out_path, "--battle-log-dir", log_dir, "--fallback-mode", "sync",
                 "--battle-interval-ms", "0",
             ])
@@ -1420,6 +1421,7 @@ def test_direct_challenge_failure_background_fallback_exits_fast():
             out_path = os.path.join(td, "aoqi-newbietraining-m6n46l3.json")
             rc = mod.main([
                 "--op", "challenge", "--apply", "--user-said", "继续挑战",
+                "--confirm-file", os.path.join(ROOT, "tests", "fixtures", "local_confirm.json"),
                 "--out", out_path, "--battle-interval-ms", "0",
             ])
             assert rc == 0, rc

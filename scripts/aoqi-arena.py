@@ -453,6 +453,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--target-rank", type=int, help="defend/fight 的目标玩家排名")
     ap.add_argument("--apply", action="store_true", help="发送挑战写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
+    ap.add_argument("--confirm-file", default="", help="fight --apply 必填：sim/confirm.py 输出 JSON（verdict=confirmed）")
+    ap.add_argument("--confirm-stage", default="", help="可选：指定本地确认结果中的目标关卡 ID；省略时要求至少一个 cleared 关卡")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址")
     ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
@@ -477,6 +479,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.apply and not str(args.user_said or "").strip():
         print("错误：--apply 必须提供用户明确指令原话 --user-said", file=sys.stderr)
         return 2
+    if args.apply and args.op == "fight":
+        want = [str(args.confirm_stage).strip()] if str(args.confirm_stage or "").strip() else None
+        ok_confirm, confirm_issues, _ = WRITE_UTILS.validate_local_confirm_file(args.confirm_file, want)
+        if not ok_confirm:
+            print("错误：本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：", file=sys.stderr)
+            for issue in confirm_issues:
+                print(" - " + issue, file=sys.stderr)
+            return 2
     if args.op in ("defend", "fight") and args.target_rank is None:
         print(f"错误：--op {args.op} 必须提供 --target-rank", file=sys.stderr)
         return 2

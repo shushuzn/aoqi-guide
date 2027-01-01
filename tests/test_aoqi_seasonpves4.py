@@ -533,6 +533,9 @@ class FakeClient:
 
 
 def run_main_fake(mod, fake, argv):
+    argv = list(argv)
+    if "--apply" in argv and "--op" in argv and argv[argv.index("--op") + 1] == "challenge" and "--confirm-file" not in argv:
+        argv += ["--confirm-file", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "local_confirm.json")]
     orig = mod.load_api_module
     mod.load_api_module = lambda: types.SimpleNamespace(AQLibClient=lambda *a, **k: fake)
     try:

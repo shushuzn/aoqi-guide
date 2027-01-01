@@ -2285,6 +2285,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ci", help="可选：指定 changeSetId；省略时 --apply 现场生成")
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
+    ap.add_argument("--confirm-file", default="", help="挑战写前必填：sim/confirm.py 输出 JSON（verdict=confirmed）")
+    ap.add_argument("--confirm-stage", default="", help="可选：指定本地确认结果中的目标关卡 ID；省略时要求至少一个 cleared 关卡")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包毫秒数（默认 8000）")
     ap.add_argument("--fallback-mode", choices=["background", "sync", "none"], default="background",
                     help="直接挑战失败后的本地回退方式：background=异步启动后立即退出（默认），sync=阻塞等待，none=不启动")
@@ -2299,6 +2301,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"提示：--op {args.op} 是只读查询，不需要 --apply。", file=sys.stderr)
     if args.apply and not str(args.user_said or "").strip():
         raise SystemExit("--apply 必须提供用户明确指令原话 --user-said")
+    CHALLENGE_WRITE_OPS = ("challenge", "challenge-boss", "auto-challenge", "try-use-pass")
+    if args.apply and args.op in CHALLENGE_WRITE_OPS:
+        want = [str(args.confirm_stage).strip()] if str(args.confirm_stage or "").strip() else None
+        ok_confirm, confirm_issues, local_confirm_summary = WRITE_UTILS.validate_local_confirm_file(args.confirm_file, want)
+        if not ok_confirm:
+            print("错误：本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：", file=sys.stderr)
+            for issue in confirm_issues:
+                print(" - " + issue, file=sys.stderr)
+            return 2
     strategy_team_id: int | None = None
     try:
         tasks = load_task_config()

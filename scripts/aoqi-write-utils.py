@@ -681,3 +681,18 @@ def assert_outside_repo(path: str, *, label: str = "输出文件", repo_root: st
     if inside:
         raise ValueError(f"{label}必须位于仓库外：{path}")
     return target
+
+
+def load_local_confirm_gate():
+    """加载统一的关卡挑战本地确认门禁模块。"""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aoqi-local-confirm-gate.py")
+    spec = importlib.util.spec_from_file_location("aoqi_local_confirm_gate_for_write_utils", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def validate_local_confirm_file(path: str, stage_ids: Any = None) -> tuple[bool, list[str], dict[str, Any]]:
+    """所有关卡挑战写前统一校验：委托 aoqi-local-confirm-gate.py。"""
+    return load_local_confirm_gate().validate_file(path, stage_ids)

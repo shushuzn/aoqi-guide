@@ -1738,6 +1738,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--refresh-missing-panels", action="store_true", help="prepare 在求解前按缺失候选池 sid 定点刷新实际面板（需已登录浏览器）")
     ap.add_argument("--allow-panel-fallback", action="store_true", help="prepare 允许缺实际面板的候选回退图鉴基础值（默认明确阻断）")
     ap.add_argument("--apply", action="store_true", help="真正发送写请求（需同时 --user-said）")
+    ap.add_argument("--confirm-file", default="", help="fight --apply 必填：sim/confirm.py 输出 JSON（verdict=confirmed 且含 wen<阵位>）")
     ap.add_argument("--user-said", default="", help="用户明确指令原话（写操作必填）")
     ap.add_argument("--offline", action="store_true", help="离线模式：仅加载模拟状态/文件，不连接游戏")
     ap.add_argument("--state-file", default="", help="离线状态 JSON（含 p2/ft/po/pg/b0...，可含 gold）")
@@ -1778,6 +1779,15 @@ def main(argv: list[str] | None = None) -> int:
         if stage is None:
             print("错误：--op fight/restart 必须提供有效的 --stage 1..15", file=sys.stderr)
             return 2
+    local_confirm_summary: dict[str, Any] = {}
+    if args.op == "fight" and args.apply:
+        want_stage = f"wen{normalize_stage(args.stage)}"
+        ok_confirm, confirm_issues, local_confirm_summary = wu.validate_local_confirm_file(args.confirm_file, [want_stage])
+        if not ok_confirm:
+            print("错误：本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：", file=sys.stderr)
+            for issue in confirm_issues:
+                print(" - " + issue, file=sys.stderr)
+            return 2
     try:
         out_path = wu.assert_outside_repo(args.out, label="结果 JSON", repo_root=REPO)
     except ValueError as exc:
@@ -1799,6 +1809,7 @@ def main(argv: list[str] | None = None) -> int:
         "applied": False,
         "payload": None,
         "plan": None,
+        "localConfirm": local_confirm_summary,
         "stateBefore": None,
         "writeResponse": None,
         "stateAfter": None,
