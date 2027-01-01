@@ -491,6 +491,36 @@ def audit_no_solution_proof(proof_path: str | None) -> dict[str, Any]:
     }
 
 
+def audit_solve_result(path: str) -> dict[str, Any]:
+    """校验 solve.py 的结果状态；求解结果只是中间节点，永远不得直接据此结束回复。"""
+    issues: list[str] = []
+    if not os.path.isfile(path):
+        return {"ok": False, "allowed": False, "terminal": False, "mustContinue": True,
+                "issues": [f"solve 输出文件不存在：{path}"],
+                "nextAction": "重新运行 sim/solve.py 并传入真实输出文件"}
+    try:
+        doc = json.load(open(path, encoding="utf-8"))
+    except Exception as exc:
+        return {"ok": False, "allowed": False, "terminal": False, "mustContinue": True,
+                "issues": [f"solve 输出无法读取：{exc}"],
+                "nextAction": "修复 solve 输出后重新校验"}
+    if not isinstance(doc, dict):
+        return {"ok": False, "allowed": False, "terminal": False, "mustContinue": True,
+                "issues": ["solve 输出必须是 JSON 对象"], "nextAction": "重新运行 sim/solve.py"}
+    if doc.get("solution_found") is True:
+        next_action = "继续本地 replay/confirm，确认通过后真实写阵挑战，禁止把求解成功当通关"
+    else:
+        proof = audit_no_solution_proof(path)
+        issues.extend(proof.get("issues") or [])
+        pt, pb = doc.get("pool_top"), doc.get("pool_before_top")
+        if isinstance(pt, int) and isinstance(pb, int) and 0 < pt < pb:
+            issues.append(f"本轮求解使用候选预筛(pool_top={pt}<pool_before_top={pb})，未覆盖完整候选池，不能作为无解证明，必须扩大候选池继续求解")
+        next_action = "本轮求解未完成不等于无解：必须继续扩大候选池/预算重解，只有通过 stop-check 的完整无解证明才可停"
+    return {"ok": not issues, "allowed": False, "terminal": False, "mustContinue": True,
+            "solutionFound": doc.get("solution_found") is True,
+            "verdict": doc.get("verdict"), "issues": issues, "nextAction": next_action}
+
+
 def audit_clean_worktree(repo_root: str = ROOT) -> dict[str, Any]:
     """终止前检查：不得带着未提交/未清理的工作区擅自退出。"""
     proc = subprocess.run(["git", "-C", repo_root, "status", "--porcelain"],
@@ -527,6 +557,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--message", required=True)
     p.add_argument("--visible-in-reply", action="store_true",
                    help="已把同一句关键进展输出到回话正文后才可传此开关落账")
+    p = sub.add_parser("solve-check", help="校验求解输出：求解成功/未找到/无解证明都只是中间节点，必须继续")
+    p.add_argument("--solve-output", required=True)
     p = sub.add_parser("stop-check", help="校验回复/停止是否合规")
     p.add_argument("--receipt", required=True)
     p.add_argument("--reason", required=True)
@@ -568,6 +600,8 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.gate_file, encoding="utf-8") as fh:
             gate = json.load(fh)
         res = audit_gate_document(gate)
+    elif args.cmd == "solve-check":
+        res = audit_solve_result(args.solve_output)
     else:
         res = classify_stop(
             args.reason, goal_complete=args.goal_complete,
@@ -598,7 +632,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 res["worktreeClean"] = True
     print(json.dumps(res, ensure_ascii=False, indent=2))
-    if args.cmd == "improvement-check" and res.get("ok") and res.get("mustContinue"):
+    if args.cmd in {"improvement-check", "solve-check"} and res.get("mustContinue"):
         return 3
     if args.cmd == "stop-check":
         if res["terminal"]:

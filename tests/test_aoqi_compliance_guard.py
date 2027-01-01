@@ -325,6 +325,25 @@ def test_stop_check_blocks_dirty_worktree_exit():
     print("  ok  终止前校验工作区干净：带未提交改动不得擅自退出")
 
 
+def test_solve_result_is_never_terminal():
+    mod = load_guard()
+    with tempfile.TemporaryDirectory() as td:
+        partial = os.path.join(td, "partial.json")
+        json.dump({"solution_found": False, "verdict": "no_solution_found",
+                   "stage": "lingchuzhengli-2", "candidateStats": {"simulationCalls": 4634, "candidateConfigs": 4},
+                   "evalGuard": {"timedOut": False, "budgetExhausted": False},
+                   "blockReasons": [{"code": "no_qualifying_lineup"}], "pool_top": 10, "pool_before_top": 236}, open(partial, "w"))
+        res = mod.audit_solve_result(partial)
+        assert res["mustContinue"] is True and res["allowed"] is False and res["terminal"] is False
+        assert any("pool_top" in x for x in res["issues"]), res
+        found = os.path.join(td, "found.json")
+        json.dump({"solution_found": True, "verdict": "ok"}, open(found, "w"))
+        res2 = mod.audit_solve_result(found)
+        assert res2["mustContinue"] is True and res2["allowed"] is False and res2["terminal"] is False
+        assert "confirm" in res2["nextAction"]
+    print("  ok  solve-check：求解成功/未找到/无解证明均非终态，禁止直接结束")
+
+
 def test_cli_exit_codes():
     mod = load_guard()
     with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
@@ -367,6 +386,7 @@ def main() -> int:
     test_progress_receipt_requires_visible_formatted_progress()
     test_progress_receipt_rejects_long_silent_gap()
     test_progress_requires_explicit_reply_visibility_marker()
+    test_solve_result_is_never_terminal()
     test_improvement_check_requires_real_code_or_rule_change()
     test_stop_check_blocks_dirty_worktree_exit()
     test_cli_exit_codes()
