@@ -105,7 +105,6 @@ def test_clear_stale_profile_lock():
 
 
 def test_serve_healthcheck_uses_full_ready_check():
-    mod = load_module("aoqi_session_health_test", "aoqi-session.py")
     src = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
     assert "page.evaluate(api.READY_CHECK_JS)" in src
     assert 'window.AQLib && window.AQLib.ServiceContainer")' not in src
