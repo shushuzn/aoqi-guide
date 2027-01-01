@@ -312,9 +312,12 @@ def test_exchange_writers_require_confirmation_gate(mod):
         "aoqi-reback-exchange-apply.py", "aoqi-stargod-exchange.py", "aoqi-exchangecenter-shop.py",
         "aoqi-petskin.py",
     ]
+    support_src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "shop_support.py"), encoding="utf-8").read()
+    assert "check-exchange" in support_src and "--user-said" in support_src
     for name in writers:
         src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        assert "check-exchange" in src, f"{name} 未接入 check-exchange"
+        gate_src = src if "check-exchange" in src else (support_src if "from aoqi import shop_support" in src else "")
+        assert "check-exchange" in gate_src, f"{name} 未接入 check-exchange"
         assert "guard_check(args.task, args.user_said)" in src or "guard_check_exchange(args.task, args.user_said)" in src, (
             f"{name} 未在写前透传 --user-said 进行兑换确认校验"
         )

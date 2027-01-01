@@ -347,16 +347,17 @@ def test_guard_wrappers_invoke_cli():
         stdout = ""
         stderr = ""
 
-    orig = mod.subprocess.run
+    from aoqi import shop_support
+    orig = shop_support.subprocess.run
     def fake_run(cmd, **kw):
         calls.append((cmd, kw))
         return R()
-    mod.subprocess.run = fake_run
+    shop_support.subprocess.run = fake_run
     try:
         mod.guard_check("/tmp/task.json", "确认兑换2:测试")
         mod.guard_step("/tmp/task.json", "联盟商店兑换：2:测试")
     finally:
-        mod.subprocess.run = orig
+        shop_support.subprocess.run = orig
     assert len(calls) == 2
     assert calls[0][0][2:] == ["check-exchange", "--task", "/tmp/task.json", "--user-said", "确认兑换2:测试"]
     assert calls[1][0][2:] == ["step", "--task", "/tmp/task.json", "--surface", "联盟商店兑换：2:测试"]

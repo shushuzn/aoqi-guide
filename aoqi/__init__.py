@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """aoqi-guide 公共基础包。
 
-当前沉淀跨脚本复用的基础能力：路径配置、原子 JSON 读写与纯业务规则层
-（`aoqi.domain`）。协议访问与流程编排继续留在 scripts/ 与 sim/，后续按纵向切片迁移，
-避免一次性重构引入回归。
+当前沉淀跨脚本复用的基础能力：路径配置、原子 JSON 读写、写操作公共工具、
+商店包装共享支持与纯业务规则层（`aoqi.domain`）。协议访问与流程编排继续留在
+scripts/ 与 sim/，后续按纵向切片迁移，避免一次性重构引入回归。
 """
 from .paths import (
     DEFAULT_CDP_URL,

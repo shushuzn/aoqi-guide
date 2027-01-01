@@ -323,12 +323,39 @@ def test_pet_acquire_package_shared():
     assert callable(pet_acquire.resolve_pet_acquisition)
     scripts = [
         "aoqi-urc.py", "aoqi-reback-exchange-apply.py", "aoqi-daily.py", "aoqi-activity.py",
-        "aoqi-monthly-welfare.py", "aoqi-league-shop.py", "aoqi-eternalbattlefield-shop.py",
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import pet_acquire" in source, name
+    support = open(os.path.join(ROOT, "aoqi", "shop_support.py"), encoding="utf-8").read()
+    assert "from . import pet_acquire" in support
     print("  ok  宠物获取与进化公共工具由 aoqi.pet_acquire 统一提供")
+
+
+def test_shop_support_package_shared():
+    from aoqi import shop_support
+    assert shop_support.parse_cost("4:1359:119") == {"type": 4, "id": 1359, "num": 119}
+    try:
+        shop_support.parse_cost("bad")
+    except shop_support.ShopConfigError as exc:
+        assert "无法解析商品价格" in str(exc)
+    else:
+        raise AssertionError("非法价格必须拒绝")
+    item = {"options": [{"ident": "petopen:1", "label": "测试精灵"}]}
+    assert shop_support.resolve_option(item, "#1")[0] == item["options"][0]
+    assert shop_support.resolve_option(item, "petopen:1")[0] == item["options"][0]
+    assert shop_support.strict_count(None, "测试计数") == 0
+    assert shop_support.strict_count("2", "测试计数") == 2
+    assert shop_support._guard_path().endswith(os.path.join("scripts", "aoqi-op-guard.py"))
+    moved = ("parse_cost", "resolve_option", "strict_count", "shop_pet_choice_meta",
+             "shop_apply_pet_choice", "guard_check", "guard_step")
+    for name in ("aoqi-eternalbattlefield-shop.py", "aoqi-league-shop.py", "aoqi-monthly-welfare.py"):
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "from aoqi import shop_support" in source, name
+        assert "ConfigError = shop_support.ShopConfigError" in source, name
+        for fn in moved:
+            assert f"def {fn}(" not in source, (name, fn)
+    print("  ok  商店共享解析/门禁/宠物串接由 aoqi.shop_support 统一提供")
 
 
 def test_package_has_no_dynamic_loader():

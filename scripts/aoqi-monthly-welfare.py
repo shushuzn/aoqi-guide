@@ -25,41 +25,33 @@ import importlib.util
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
+from aoqi import shop_support  # noqa: E402
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+
+ConfigError = shop_support.ShopConfigError
+parse_cost = shop_support.parse_cost
+resolve_option = shop_support.resolve_option
+_strict_count = shop_support.strict_count
+shop_pet_choice_meta = shop_support.shop_pet_choice_meta
+shop_apply_pet_choice = shop_support.shop_apply_pet_choice
+guard_check = shop_support.guard_check
+guard_step = shop_support.guard_step
+
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-monthly-welfare.json")
 DEFAULT_CONFIG = os.path.join(HERE, "data", "monthly-welfare-shop.json")
 EXPERIENCE_FRUIT_CONFIG = os.path.join(HERE, "data", "experience-fruits.json")
-GUARD = os.path.join(HERE, "aoqi-op-guard.py")
 
-
-def _load_write_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import write_utils
-    return write_utils
-
-
-WRITE_UTILS = _load_write_utils()
-
-
-def _load_exchange_policy():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import exchange_policy
-    return exchange_policy
-
-
-EXCHANGE_POLICY = _load_exchange_policy()
 
 SHOP_ID = 5
 ACT_ID = 1792
@@ -133,26 +125,12 @@ STRENGTHEN_VERIFY_FIELDS = {
 }
 
 
-class ConfigError(RuntimeError):
-    """配置或参数解析错误。"""
-
-
 def load_module(name: str, filename: str):
     path = os.path.join(HERE, filename)
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
-
-
-def parse_cost(value: str) -> dict[str, int]:
-    parts = str(value or "").split(":")
-    if len(parts) != 3:
-        raise ConfigError(f"无法解析商品价格：{value!r}")
-    try:
-        return {"type": int(parts[0]), "id": int(parts[1]), "num": int(parts[2])}
-    except ValueError as e:
-        raise ConfigError(f"无法解析商品价格：{value!r}") from e
 
 
 def parse_limit(value: str) -> int:
@@ -312,39 +290,6 @@ def parse_picks(values: list[str] | None) -> list[dict[str, Any]]:
     return [parse_pick(x) for x in (values or [])]
 
 
-def resolve_option(item: dict[str, Any], value: str) -> tuple[dict[str, Any] | None, str | None]:
-    options = item.get("options") or []
-    text = str(value).strip()
-    if text.startswith("#") and text[1:].isdigit():
-        idx = int(text[1:]) - 1
-        if 0 <= idx < len(options):
-            return options[idx], None
-        return None, f"选项序号越界：{value}（共 {len(options)} 项）"
-    if text.isdigit():
-        idx = int(text)
-        if 0 <= idx < len(options):
-            return options[idx], None
-        return None, f"选项下标越界：{value}（0 基，共 {len(options)} 项）"
-    exact_ident = [o for o in options if o.get("ident") == text]
-    if len(exact_ident) == 1:
-        return exact_ident[0], None
-    exact_label = [o for o in options if o.get("label") == text]
-    if len(exact_label) == 1:
-        return exact_label[0], None
-    named = [o for o in options if text and text in f"{o.get('ident','')} {o.get('label','')}"]
-    if len(named) == 1:
-        return named[0], None
-    if len(named) > 1:
-        return None, f"选项匹配到多个：{value} → {[o.get('ident') for o in named]}"
-    return None, f"未找到选项：{value}"
-
-
-def _strict_count(value: Any, label: str) -> int:
-    if value is None:
-        return 0
-    return int(WRITE_UTILS.parse_strict_int(value, label=label, positive=False))
-
-
 def _strict_si5(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError(f"商店回包必须是对象：{type(raw).__name__}")
@@ -395,43 +340,6 @@ def option_owned(st: dict[str, Any], opt_idx: int) -> bool:
         flags.append(any(WRITE_UTILS.require_optional_bool_flag(entry.get(k), label=f"pv.pl[{idx}].{k}")
                          for k in ("pg", "po", "so", "sg")))
     return flags[opt_idx] if 0 <= opt_idx < len(flags) else False
-
-
-_PET_ACQUIRE_MOD: Any = None
-
-
-def _pet_acquire() -> Any:
-    global _PET_ACQUIRE_MOD
-    if _PET_ACQUIRE_MOD is None:
-        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        if repo not in sys.path:
-            sys.path.insert(0, repo)
-        from aoqi import pet_acquire
-        _PET_ACQUIRE_MOD = pet_acquire
-    return _PET_ACQUIRE_MOD
-
-
-def shop_evo_entry(race_id: int) -> dict[str, Any] | None:
-    return _pet_acquire().evo_entry(race_id)
-
-
-def _find_shop_prereq(pets: list[dict[str, Any]], race_id: int) -> dict[str, Any] | None:
-    return _pet_acquire().find_prereq(pets, race_id)
-
-
-def shop_pet_choice_meta(opt: dict[str, Any], pack: list[dict[str, Any]],
-                         warehouse: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, str | None]:
-    """校验 Choice 中 PetOpen/PetGain 选项并生成购买后的进化/入库计划。"""
-    return _pet_acquire().resolve_pet_acquisition(
-        opt.get("kind"), opt.get("raceId"), pack, warehouse,
-        label=str(opt.get("label") or opt.get("raceId") or ""),
-    )
-
-
-def shop_apply_pet_choice(row: dict[str, Any], client: Any, wait_ms: int,
-                          throttle_ms: int) -> dict[str, Any]:
-    """PetOpen 购买成功后串接取回前置（如需）与 1022_1 进化/新获得。"""
-    return _pet_acquire().apply_pet_acquisition(row, client, wait_ms, throttle_ms)
 
 
 def shop_currency(raw: dict[str, Any]) -> int:
@@ -899,23 +807,6 @@ def build_buy_js(row: dict[str, Any], items: dict[int, dict[str, Any]], wait_ms:
     }
     js = WRITE_UTILS.inject_write_resp_classifier(BUY_JS_TEMPLATE)
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
-
-
-def guard_check(task_path: str, user_said: str = "") -> None:
-    cmd = [sys.executable, GUARD, "check-exchange", "--task", os.path.abspath(task_path),
-           "--user-said", str(user_said or "")]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        msg = (proc.stderr or proc.stdout or "gate failed").strip()
-        raise SystemExit("任务契约校验未通过：" + msg)
-
-
-def guard_step(task_path: str, surface: str) -> None:
-    cmd = [sys.executable, GUARD, "step", "--task", os.path.abspath(task_path), "--surface", surface]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        msg = (proc.stderr or proc.stdout or "gate failed").strip()
-        raise SystemExit(f"操作门禁未通过（{surface}）：{msg}")
 
 
 READ_JS_TEMPLATE = r"""
