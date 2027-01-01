@@ -984,7 +984,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--evo-config", default=DEFAULT_EVO_CONFIG, help="官方 pet-evo-config.json 路径")
     ap.add_argument("--stages", default=DEFAULT_STAGES, help="逐梦之途关卡配置 JSON 路径")
     ap.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址")
-    ap.add_argument("--headless", action="store_true", help="使用保存的账号凭据另起无头浏览器（会顶掉现有会话）")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须位于仓库外）")

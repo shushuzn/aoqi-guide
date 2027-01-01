@@ -371,7 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（复用会话，不重新登录）")
     group.add_argument("--headless", action="store_true",
-                       help="另起无头浏览器；会换会话并可能顶号，仅用户允许时使用")
+                       help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--raw-probe", help="离线回放已保存的图鉴入口探针 JSON（不连接游戏）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON（仓库外，默认 {DEFAULT_OUT}）")

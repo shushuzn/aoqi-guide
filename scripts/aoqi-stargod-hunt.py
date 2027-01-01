@@ -449,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="星神猎取（猎星）包装：默认只读预览，--apply 才发送猎取请求")
     grp = ap.add_mutually_exclusive_group()
     grp.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333）")
-    grp.add_argument("--headless", action="store_true", help="改用保存的凭据另起无头浏览器；仅用户允许时使用")
+    grp.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--kind", choices=list(KINDS), help="猎星类型：single=单次 / onekey=50连猎 / combo=神之境界五连猎")
     ap.add_argument("--generator", type=int, help="单次猎取的境界索引 0..4（默认当前最高可用境界）")

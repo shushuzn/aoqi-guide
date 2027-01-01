@@ -650,7 +650,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--allow-retry", action="store_true",
                     help="用户明确要求重试时放行已失败过的普通关卡")
     ap.add_argument("--cdp", default="", help="CDP 地址（默认走 aoqi-api.py 默认值）")
-    ap.add_argument("--headless", action="store_true", help="使用无头浏览器（可能切换登录会话）")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", default="", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=15000, help="状态/回包等待毫秒数")
     return ap

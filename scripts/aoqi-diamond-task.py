@@ -791,7 +791,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
     ap.add_argument("--task", help="已通过 aoqi-op-guard.py 的任务契约 JSON（仓库外）")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址")
-    ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包毫秒数（默认 8000）")
     ap.add_argument("--throttle-ms", type=int, default=1000, help="相邻请求间隔毫秒数（默认 1000）")

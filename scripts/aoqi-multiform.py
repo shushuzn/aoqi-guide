@@ -373,7 +373,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--apply", action="store_true", help="发送写命令（必须同时提供 --user-said）")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
-    ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=8000, help="等待接口回包毫秒数（默认 8000）")
     ap.add_argument("--throttle-ms", type=int, default=1000, help="写请求后等待回读毫秒数（默认 1000）")

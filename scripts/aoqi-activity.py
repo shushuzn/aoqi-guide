@@ -5575,7 +5575,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="活动奖励只读预览与固定奖励领取（默认只读，--apply 才领固定奖励，自选奖励不自动领）")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333，不重新登录）")
-    group.add_argument("--headless", action="store_true", help="改用保存的账号凭据另起无头浏览器；会重新换会话，仅用户允许时使用")
+    group.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--activities", help=f"要处理的活动，逗号分隔（可选：{', '.join(SUPPORTED)}；默认全部）")
     ap.add_argument("--apply", action="store_true", help="领取固定奖励；不传时只读预览")

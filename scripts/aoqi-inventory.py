@@ -187,7 +187,7 @@ def make_client(args):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="奥奇传说账号材料库存只读查询（经验果按官方目录一次查全）")
     parser.add_argument("--cdp", default=None, help="已登录 H5 浏览器 CDP 地址（默认复用 127.0.0.1:9333）")
-    parser.add_argument("--headless", action="store_true", help="改用保存的凭据另起无头浏览器；仅用户允许时使用")
+    parser.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     parser.add_argument("--chromium", default=None, help="配合 --headless 指定 Chromium 可执行文件")
     parser.add_argument("--catalog", default=DEFAULT_CATALOG, help="经验果目录 JSON 路径")
     parser.add_argument("--category", default=None, help="按目录条目名称包含的关键词筛选（默认「经验果」）")

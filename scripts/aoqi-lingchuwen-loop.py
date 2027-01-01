@@ -555,7 +555,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--state-file", default="", help="离线状态 JSON（--offline 必填）")
     ap.add_argument("--refresh-missing-panels", action="store_true", help="prepare 前定点刷新缺失候选池面板")
     ap.add_argument("--cdp", default="", help="已登录浏览器 CDP 地址")
-    ap.add_argument("--headless", action="store_true", help="使用无头浏览器")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话")
     ap.add_argument("--chromium", default="", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=15000)
     ap.add_argument("--hero-skill", type=int, default=None, help="写阵时可选更新英雄技 id（省略沿用当前）")

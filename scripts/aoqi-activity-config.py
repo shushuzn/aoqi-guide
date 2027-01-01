@@ -262,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="抓取并核对官方活动静态配置（默认回归兑换商店 r2026tab4dailytask）")
     grp = ap.add_mutually_exclusive_group()
     grp.add_argument("--cdp", help="已登录 H5 浏览器 CDP 地址（默认复用 127.0.0.1:9333，不重新登录）")
-    grp.add_argument("--headless", action="store_true", help="改用保存的账号凭据另起无头浏览器")
+    grp.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--js-file", help="离线 JS 文件路径（跳过浏览器与网络）")
     ap.add_argument("--url", help="直接抓取活动 JS URL（跳过浏览器；受网络策略限制时用 --js-file）")

@@ -1745,7 +1745,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--owned", default="", help="未使用，保留与其它账号脚本一致的参数位")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
     ap.add_argument("--cdp", default="", help="CDP 地址（默认走 aoqi-api.py 的默认值）")
-    ap.add_argument("--headless", action="store_true", help="使用无头浏览器（可能切换登录会话）")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", default="", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=15000, help="写回包/状态等待毫秒数")
     return ap

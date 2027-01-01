@@ -434,7 +434,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--task", help="aoqi-op-guard.py kind:select 任务契约 JSON（仓库外）")
     ap.add_argument("--owned-cache", default=DEFAULT_OWNED_PATH, help="拥有精灵缓存路径（仓库外）")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址")
-    ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=8000, help="接口等待毫秒数（默认 8000）")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"结果 JSON 路径（默认 {DEFAULT_OUT}）")

@@ -2256,7 +2256,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333）")
-    group.add_argument("--headless", action="store_true", help="改用保存的账号凭据另起无头浏览器（会顶掉现有会话）")
+    group.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--op", default="info", choices=OPS, help="操作（默认 info 只读查询）")
     ap.add_argument("--map-id", type=int, help="地图 id（change-map / move / pass-reward / enemy-team / strategy）")

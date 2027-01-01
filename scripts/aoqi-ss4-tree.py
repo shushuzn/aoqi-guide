@@ -669,7 +669,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--state-file", default="", help="离线状态 JSON（sds0 回包或含 info/item3303/serverNow）")
     ap.add_argument("--out", default=DEFAULT_OUT, help="输出 JSON 路径（必须放仓库外）")
     ap.add_argument("--cdp", default="", help="CDP 地址（默认走 aoqi-api.py 默认值）")
-    ap.add_argument("--headless", action="store_true", help="使用无头浏览器")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话")
     ap.add_argument("--chromium", default="", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=15000, help="等待回包毫秒数（>=1）")
     return ap

@@ -546,7 +546,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--strict-refresh", action="store_true", help="写后拥有缓存刷新失败时返回独立非零退出码 3")
     ap.add_argument("--user-said", help="用户明确要求执行该写操作的原话")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
-    ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--owned-out", default=os.path.join(os.path.dirname(REPO), "aoqi-owned.json"),
                     help="写前刷新拥有缓存的输出路径（默认仓库上级 aoqi-owned.json）")

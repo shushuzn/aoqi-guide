@@ -2,8 +2,10 @@
 """奥奇传说 H5 游戏接口统一包装：把 AQLib.ServiceContainer 下全部服务的公开方法、属性与事件常量化。
 
 接口目录：docs/data/aqlib-api.json（由本脚本 --dump-catalog 从运行中的游戏页面生成）。
-实时调用：默认经 CDP 复用虚拟屏里已登录的游戏页面（默认 http://127.0.0.1:9333，可用 --cdp 或 AOQI_CDP 覆盖）；
-          --headless 才会用保存的账号凭据另起无头浏览器（会顶掉现有会话，非必要不要用）。
+实时调用：默认经共享登录会话复用同一个常驻无头游戏页面（默认 http://127.0.0.1:9333，
+          可用 --cdp 或 AOQI_CDP 覆盖）；若 CDP 不存在会自动调用 aoqi-session.py 启动
+          保存在仓库外 .aoqi-login/profile 的持久化浏览器。--headless 也复用该共享会话，
+          不再为单个脚本重复启动浏览器。
 
 常用命令（在仓库根目录执行）：
   python3 scripts/aoqi-api.py list --filter Pet
@@ -980,8 +982,16 @@ def _load_headless_game_page(page, url: str, *, startup_timeout: float,
     raise RuntimeError(f"自动登录失败（已尝试 {total} 次）：{last_diag}")
 
 
+def _load_session_module():
+    path = os.path.join(HERE, "aoqi-session.py")
+    spec = importlib.util.spec_from_file_location("aoqi_session_for_api", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 class AQLibClient:
-    """已登录游戏页面的接口客户端；默认经 CDP 复用虚拟屏浏览器，不重新登录。"""
+    """已登录游戏页面的接口客户端；默认经共享 CDP 复用常驻浏览器，不重新登录。"""
 
     def __init__(self, cdp: str | None = None, *, headless: bool = False, timeout_ms: int = 10000,
                  catalog_file: str | None = None, chromium: str | None = None, startup_timeout: float = 40.0,
@@ -995,6 +1005,9 @@ class AQLibClient:
         self.settle_sec = max(0.0, float(settle_sec))
         self._pw = None
         self._browser = None
+        self._owns_browser = False
+        self._use_lock = None
+        self._session_mod = None
         self.page = None
         self._catalog = None
 
@@ -1011,11 +1024,15 @@ class AQLibClient:
         except Exception as exc:
             raise RuntimeError(f"无法启动浏览器驱动：{type(exc).__name__}: {exc}") from exc
         try:
-            if self.headless:
-                self._browser, self.page = self._open_headless_page()
-            else:
-                self._browser = self._pw.chromium.connect_over_cdp(self.cdp)
-                self.page = self._find_game_page(deadline=time.time() + 5)
+            session = _load_session_module()
+            self._session_mod = session
+            session.ensure_session(
+                self.cdp, chromium=self.chromium,
+                timeout=max(120.0, float(self.startup_timeout)),
+            )
+            self._use_lock = session.acquire_use_lock(self.cdp)
+            self._browser = self._pw.chromium.connect_over_cdp(self.cdp)
+            self.page = self._find_game_page(deadline=time.time() + 15)
         except Exception as exc:
             self.close()
             if isinstance(exc, RuntimeError):
@@ -1103,12 +1120,13 @@ class AQLibClient:
 
     def close(self) -> None:
         try:
-            if self._browser is not None and self.headless:
+            if self._browser is not None and self._owns_browser:
                 self._browser.close()
         except Exception:
             pass
         finally:
             self._browser = None
+            self._owns_browser = False
             self.page = None
         try:
             if self._pw is not None:
@@ -1117,6 +1135,15 @@ class AQLibClient:
             pass
         finally:
             self._pw = None
+        if self._use_lock is not None:
+            try:
+                if self._session_mod is not None:
+                    self._session_mod.release_use_lock(self._use_lock)
+                else:
+                    self._use_lock.close()
+            except Exception:
+                pass
+            self._use_lock = None
 
     def __enter__(self) -> "AQLibClient":
         return self.connect()
@@ -1386,7 +1413,7 @@ def cmd_dump_catalog(args) -> int:
 def _add_live_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--cdp", help=f"已登录浏览器的 CDP 地址（默认环境变量 AOQI_CDP 或 {DEFAULT_CDP}）")
     ap.add_argument("--headless", action="store_true",
-                    help="不用 CDP，改用保存的账号凭据另起无头浏览器（会顶掉现有会话，非必要不要用）")
+                    help="复用共享登录会话（默认即 CDP；不存在时自动启动共享无头会话）")
     ap.add_argument("--chromium", help="配合 --headless 指定浏览器可执行文件（默认读取 AOQI_CHROMIUM 或系统 Chromium）")
     ap.add_argument("--out", help="把结果 JSON 写到指定文件（仓库外临时路径），stdout 只打印文件路径")
     ap.add_argument("--compact", action="store_true", help="紧凑 JSON 输出")

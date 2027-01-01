@@ -449,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument(
         "--headless",
         action="store_true",
-        help="改用保存的账号凭据另起无头浏览器；会重新换会话，仅用户允许时使用",
+        help="复用共享无头登录会话（首次自动启动，不重复登录）",
     )
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--eras", default=DEFAULT_ERAS, help=f"保留在背包的目标时代，逗号分隔（默认 {DEFAULT_ERAS}）")

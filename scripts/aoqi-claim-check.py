@@ -549,7 +549,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="只读核验「直接领取/参与领取」候选的实时领取状态（不领取、不写账号）")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333，不重新登录）")
-    group.add_argument("--headless", action="store_true", help="改用保存的账号凭据另起无头浏览器；会换会话并可能顶号，仅用户允许时使用")
+    group.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--candidates", default=DEFAULT_CANDIDATES,
                     help=f"候选 JSON（aoqi-challenge-candidates.py 输出；默认 {DEFAULT_CANDIDATES}）")

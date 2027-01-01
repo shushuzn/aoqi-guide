@@ -16,7 +16,8 @@
   `refreshScope=["owned"]`），保留旧面板与昵称卡。
 - 百变阵 9 槽最多 7 个有效位（服务端只接收 7 只），不得构造或尝试 8/9 人阵；`aoqi-newbietraining.py` 写阵前校验超过 7 只直接报错。账号扫描记录背包宠物的契约关系 `summonerId / summonerRaceId / summonedId`；候选池必须同时纳入背包 `bag=pack` 与仓库 `bag=vip` 的全部拥有精灵（排除 `summonerId>0` 的契约兽），禁止只扫描/只计算背包；候选池 JSON 的 `warehouse` 字段标注“仓库，需取回”，仓库精灵照常参与求解/搜索。命中仓库精灵时，写阵前用 `scripts/aoqi-pet-move.py --direction pack --pet-id <实例id>` 取回背包并重扫（背包满时先用 `--direction storage` 把其他精灵放回仓库腾位）；确认 `validate_lineup` 仍严格拦截仓库精灵直接上阵。存在合法背包配对时本地求解/确认用 `--summon-pair` 补入并保持 7 人阵。
 - 检查保存的账号凭据用 `python3 scripts/aoqi-scan.py --check-credential`：只读校验默认仓库上级 `.aoqi-login/account.json` 字段/权限并试换 `h5_auth_sid`（默认路径缺失时自动从旧仓库内 `.aoqi-login` 复制迁移），不启动浏览器、不扫描、不写缓存。
-- 已有登录页面的浏览器调试端口可用 `--cdp http://127.0.0.1:9333` 复用会话，避免重新登录顶号；`--headless` 会换会话，仅用户明确允许时使用。
+- 所有账号脚本共享一个常驻登录会话：`scripts/aoqi-session.py` 在仓库外 `.aoqi-login/profile` 启动持久化无头 Chromium，换取一次 `h5_auth_sid` 并暴露 CDP（默认 `http://127.0.0.1:9333`）。`AQLibClient` 与 `aoqi-scan.py` 会自动 `ensure`，复用同一页面；`--headless` 也复用该共享无头会话，不再每个脚本单启浏览器或重复换会话。`AOQI_CDP` 可覆盖地址，但远端地址不可用时不会误拉起本地会话。跨进程文件锁保证同一时间只有一个脚本操作共享页面。
+  查看/停止/手动确保会话：`python3 scripts/aoqi-session.py status|ensure|stop`。浏览器进程异常退出后下一次 `ensure` 或脚本调用会自动重建；浏览器用户目录权限保持 700，会话文件与日志位于仓库外 `.aoqi-login`。
   无头模式未指定 `--chromium` 时按 `AOQI_CHROMIUM` → `/usr/local/bin/chromium` → 系统 Chromium 回退，启用 SwiftShader 并预检 WebGL，
   等待 `SocketClient._socketServerClient` 连接就绪后才查询接口；CDP 页面加载卡住时会检查 WebGL 是否可用并区分连接未建立状态。
 

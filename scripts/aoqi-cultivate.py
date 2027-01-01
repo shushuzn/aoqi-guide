@@ -4389,7 +4389,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="--op levelup 经验池不足时先自动用经验果转换补足（默认不转换）")
     p.add_argument("--apply", action="store_true", help="真正调用写接口；不传则只读预览")
     p.add_argument("--cdp", default=None, help=f"已登录页面的 CDP 地址（默认环境变量 AOQI_CDP 或 {DEFAULT_CDP}）")
-    p.add_argument("--headless", action="store_true", help="用保存的账号凭据另起无头浏览器（可能顶掉现有会话）")
+    p.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     p.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     p.add_argument("--timeout-ms", type=int, default=20000, help="单次接口等待超时（毫秒）")
     p.add_argument("--settle", type=float, default=1.0, help="写入后回读前的等待秒数")

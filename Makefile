@@ -24,6 +24,7 @@ test:
 		tests/test_aoqi_password_exchange.py \
 		tests/test_aoqi_scan.py \
 		tests/test_aoqi_api.py \
+		tests/test_aoqi_session.py \
 		tests/test_aoqi_source_scan.py \
 		tests/test_aoqi_source_pareto.py \
 		tests/test_aoqi_cultivation_scan.py \

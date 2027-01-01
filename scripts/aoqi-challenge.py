@@ -883,7 +883,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--out", default=DEFAULT_OUT, help=f"执行记录输出（仓库外，默认 {DEFAULT_OUT}）")
     p_apply.add_argument("--battle-log-out", help="可选：保存服务端原始 br 与逐回合摘要（仓库外 JSON）")
     p_apply.add_argument("--cdp", help=f"已登录浏览器的 CDP 地址（默认 {DEFAULT_CDP}）")
-    p_apply.add_argument("--headless", action="store_true", help="另起无头浏览器（会顶掉现有会话，非必要不要用）")
+    p_apply.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     p_apply.add_argument("--chromium", help="配合 --headless 指定浏览器可执行文件")
     p_apply.add_argument("--timeout", type=int, default=20000, help="请求超时毫秒数（默认 20000）")
     return ap

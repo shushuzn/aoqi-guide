@@ -1249,7 +1249,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--apply", action="store_true", help="执行一局排位（匹配→准备→结果→回读），必须配 --user-said")
     ap.add_argument("--user-said", help="用户明确要求执行排位单局的指令原话")
     ap.add_argument("--cdp", help="已打开游戏的 Chrome CDP 地址，例如 http://127.0.0.1:9333")
-    ap.add_argument("--headless", action="store_true", help="使用无头 Chromium 新开会话（可能顶号）")
+    ap.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）（可能顶号）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径")
     ap.add_argument("--wait-ms", type=int, default=8000, help="单次接口回包等待毫秒数（默认 8000）")
     ap.add_argument("--poll-ms", type=int, default=5000, help="等待匹配/结果轮询单次等待毫秒数（默认 5000）")

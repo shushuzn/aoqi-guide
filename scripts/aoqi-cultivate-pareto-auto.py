@@ -1873,7 +1873,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="按帕累托前沿自动培养精灵（默认只读，显式 --apply 才写入）")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333）")
-    group.add_argument("--headless", action="store_true", help="用保存的账号凭据另起无头浏览器")
+    group.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--eras", default=DEFAULT_ERAS, help=f"采集时代，逗号分隔（默认 {DEFAULT_ERAS}）")
     ap.add_argument("--apply", action="store_true", help="真正调用写接口；不传则只做只读遍历")

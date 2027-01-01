@@ -1777,7 +1777,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="月福利中心商店接口包装（默认只读预览；--apply 才写入）")
     grp = ap.add_mutually_exclusive_group()
     grp.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333）")
-    grp.add_argument("--headless", action="store_true", help="改用保存的凭据另起无头浏览器；仅用户允许时使用")
+    grp.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--pick", action="append", default=[],
                     help="兑换项，可重复：商品index:pet=raceId / :petId=id / :opt=选项 / :qty=数量")

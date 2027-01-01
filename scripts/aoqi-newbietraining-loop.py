@@ -1018,7 +1018,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="逐梦之途挑战失败自动闭环（复用单浏览器会话）")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--cdp", help="已登录 H5 浏览器 CDP 地址（默认复用 127.0.0.1:9333）")
-    group.add_argument("--headless", action="store_true", help="用保存凭据启动无头浏览器")
+    group.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--user-said", required=True, help="用户明确要求继续挑战的原话")
     ap.add_argument("--confirm-file", default="", help="首次挑战必填：sim/confirm.py 输出 JSON（verdict=confirmed）")

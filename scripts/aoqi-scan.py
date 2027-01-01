@@ -90,6 +90,16 @@ def _load_api_module():
     spec.loader.exec_module(mod)
     return mod
 
+
+def _load_session_module():
+    path = os.path.join(HERE, "aoqi-session.py")
+    spec = importlib.util.spec_from_file_location("aoqi_session_for_scan", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("找不到 aoqi-session.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
 SCAN_JS = r"""
 (async () => {
   const A = window.AQLib;
@@ -569,56 +579,57 @@ def collect_scan_from_page(pg, known_panels: dict | None = None, max_attempts: i
 
 
 def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None, skip_panels: bool = True,
-                   need_cards: bool = True, panel_targets: list[str] | None = None) -> dict:
-    """连接已登录浏览器的调试端口扫描，复用现有会话，不重新登录也不关闭浏览器。"""
+                   need_cards: bool = True, panel_targets: list[str] | None = None,
+                   max_attempts: int = 10) -> dict:
+    """连接共享登录会话扫描，复用常驻页面，不重新登录也不关闭浏览器。"""
     from playwright.sync_api import sync_playwright
 
-    with sync_playwright() as p:
-        browser = p.chromium.connect_over_cdp(cdp_url)
-        pages = []
-        for ctx in browser.contexts:
-            pages.extend(ctx.pages)
-        candidates = [pg for pg in pages if "aoqi.100bt.com" in (pg.url or "")]
-        if not candidates:
-            raise SystemExit(f"{cdp_url} 中没有已打开的奥奇传说页面")
-        pg = None
-        for cand in candidates:
-            try:
-                if cand.evaluate("() => !!(window.AQLib && window.AQLib.ServiceContainer)"):
-                    pg = cand
-                    break
-            except Exception:
-                continue
-        if pg is None:
-            raise SystemExit("奥奇页面尚未加载出游戏框架（AQLib）；请等游戏进入主界面后再试。")
-        return collect_scan_from_page(pg, known_panels, max_attempts=10, skip_panels=skip_panels,
-                                      need_cards=need_cards, panel_targets=panel_targets)
+    session = _load_session_module()
+    lock = session.acquire_use_lock(cdp_url)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.connect_over_cdp(cdp_url)
+            pages = []
+            for ctx in browser.contexts:
+                pages.extend(ctx.pages)
+            candidates = [pg for pg in pages if "aoqi.100bt.com" in (pg.url or "")]
+            if not candidates:
+                raise SystemExit(f"{cdp_url} 中没有已打开的奥奇传说页面")
+            pg = None
+            for cand in candidates:
+                try:
+                    if cand.evaluate("() => !!(window.AQLib && window.AQLib.ServiceContainer)"):
+                        pg = cand
+                        break
+                except Exception:
+                    continue
+            if pg is None:
+                raise SystemExit("奥奇页面尚未加载出游戏框架（AQLib）；请等游戏进入主界面后再试。")
+            return collect_scan_from_page(pg, known_panels, max_attempts=max_attempts,
+                                          skip_panels=skip_panels, need_cards=need_cards,
+                                          panel_targets=panel_targets)
+    finally:
+        session.release_use_lock(lock)
 
 
 def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None = None,
                skip_panels: bool = True, need_cards: bool = True,
                panel_targets: list[str] | None = None, ready_timeout: float = 90.0,
                scan_attempts: int = 20) -> dict:
-    from playwright.sync_api import sync_playwright
-
-    sid = fetch_session_cookie(acc)
-    exe = chromium or os.environ.get("AOQI_CHROMIUM")
-    api = _load_api_module()
-    with sync_playwright() as p:
-        try:
-            browser, pg = api.launch_game_page(
-                p, sid, chromium=exe, user_agent=UA, url=H5_URL, settle_sec=11,
-                ready_timeout=ready_timeout,
-            )
-        except (RuntimeError, TimeoutError) as exc:
-            raise SystemExit(f"自动登录失败：{exc}") from exc
-        try:
-            val = collect_scan_from_page(pg, known_panels, max_attempts=scan_attempts,
-                                         skip_panels=skip_panels,
-                                         need_cards=need_cards, panel_targets=panel_targets)
-        finally:
-            browser.close()
-    return val
+    """确保共享登录会话就绪后复用同一页面扫描，不再每个脚本单启浏览器。"""
+    session = _load_session_module()
+    cdp_url = os.environ.get("AOQI_CDP") or "http://127.0.0.1:9333"
+    try:
+        session.ensure_session(
+            cdp_url, chromium=chromium or os.environ.get("AOQI_CHROMIUM"),
+            timeout=max(120.0, float(ready_timeout)),
+        )
+    except Exception as exc:
+        raise SystemExit(f"自动登录失败：{exc}") from exc
+    return fetch_scan_cdp(
+        cdp_url, known_panels, skip_panels=skip_panels, need_cards=need_cards,
+        panel_targets=panel_targets, max_attempts=scan_attempts,
+    )
 
 
 def norm(s: str) -> str:
@@ -1218,8 +1229,17 @@ def main() -> None:
     elif panel_targets:
         print(f"定点补抓面板：{len(panel_targets)} 个目标名 → 仅刷新命中的仓库精灵", flush=True)
     if args.cdp:
+        try:
+            session = _load_session_module()
+            session.ensure_session(
+                args.cdp, chromium=args.chromium,
+                timeout=max(120.0, float(args.ready_timeout)),
+            )
+        except Exception as exc:
+            raise SystemExit(f"自动登录失败：{exc}") from exc
         scan = fetch_scan_cdp(args.cdp, known_panels, skip_panels=skip_panels,
-                              need_cards=need_cards, panel_targets=panel_targets or None)
+                              need_cards=need_cards, panel_targets=panel_targets or None,
+                              max_attempts=args.scan_attempts)
     else:
         acc = load_account()
         scan = fetch_scan(acc, args.chromium, known_panels, skip_panels=skip_panels,

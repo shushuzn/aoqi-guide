@@ -334,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="以 JSON 输出检查/计划结果")
     ap.add_argument("--cdp", help="已登录浏览器 CDP 地址（只有需要登录的域才使用）")
     ap.add_argument("--chromium", help="Chromium 可执行文件路径（配合无头扫描）")
-    ap.add_argument("--headless", action="store_true", help="其他扫描使用保存凭据另起无头浏览器（仅用户允许时）")
+    ap.add_argument("--headless", action="store_true", help="其他扫描复用共享无头登录会话")
     ap.add_argument("--eras", help="采集中间状态时的时代过滤（默认沿用各扫描脚本默认值）")
     ap.add_argument("--panel-sids", help="只刷新这些图鉴 sid 的面板（逗号分隔；自动把 panels 加入范围）")
     ap.add_argument("--refresh-panels", action="store_true", help="全量补抓仓库详情面板（自动把 panels 加入范围）")

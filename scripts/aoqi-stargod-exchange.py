@@ -561,7 +561,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="星神魔盒兑换（兑换中心 page11）包装：默认只读预览，--apply 才写入")
     grp = ap.add_mutually_exclusive_group()
     grp.add_argument("--cdp", help="已登录 H5 浏览器的 CDP 地址（默认复用 127.0.0.1:9333）")
-    grp.add_argument("--headless", action="store_true", help="改用保存的凭据另起无头浏览器；仅用户允许时使用")
+    grp.add_argument("--headless", action="store_true", help="复用共享无头登录会话（首次自动启动，不重复登录）")
     ap.add_argument("--chromium", help="配合 --headless 指定 Chromium 可执行文件")
     ap.add_argument("--tab", choices=list(TABS), help="兑换页签：red-to-red / gold-to-red / gold-to-gold / purple-to-gold")
     ap.add_argument("--target", help="目标星神 defineId 或名称（自选页签必填）")
