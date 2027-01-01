@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 领取状态只读核验公共化：将 `scripts/aoqi-claim-check.py` 的候选探针计划、只读判定、进化前置核验与 CLI 入口迁入 `aoqi/claim_check.py`，脚本收敛为静态转发入口；`aoqi-claim-apply.py`、`aoqi-reback-exchange-apply.py`、`aoqi-qualifying-shop.py`、`aoqi-pet-dict.py`、`aoqi-monthly-welfare.py`、`aoqi-league-shop.py`、`aoqi-eternalbattlefield-shop.py` 改为静态导入 `aoqi.claim_check`（保留原可注入包装函数），同步回归测试与索引文档。
 - 拥有刷新与图鉴匹配公共化：将 `scripts/aoqi-preclaim-refresh.py` 的领取前/写后拥有精灵刷新核心迁入 `aoqi/preclaim.py`，脚本收敛为静态转发入口；将扫描器的图鉴名称/旧名/别名/属性消歧与近似匹配规则迁入 `aoqi/pet_matching.py`（索引路径可显式传入，`scripts/aoqi-scan.py` 保留带 `INDEX_FILE` 的兼容包装）；12 个领取/活动/商店/精灵脚本移除对 `aoqi-preclaim-refresh.py` 的动态加载，改为静态导入 `aoqi.preclaim`，同步回归测试与索引文档。
 - 操作门禁核心迁入公共包：将 `scripts/aoqi-op-guard.py` 的任务契约/状态核验/方案确认/兑换确认校验与 CLI 解析迁入 `aoqi/op_guard.py`，脚本收敛为 CLI 与静态转发入口；`scripts/aoqi-challenge.py` 改为静态导入 `aoqi.op_guard` 校验 `guardTask`，`aoqi/shop_support.py` 的 `guard_check`/`guard_step` 改为直接调用包内校验而不再启动 `aoqi-op-guard.py` 子进程并保持原有退出文案；同步包共享/商店回归测试与索引文档，新增回归测试校验包边界且禁止动态加载门禁脚本。
 - 接口客户端消费方静态化：51 个脚本移除按文件动态加载 `scripts/aoqi-api.py` 的模块加载器，统一静态导入 `aoqi.api_client`（共享登录会话与凭据默认走包内实现）；账号扫描、GUI、活动配置、商店/挑战/日常等包装保持原有测试可注入接口，新增回归测试禁止脚本再动态加载 `aoqi-api.py`。

@@ -35,7 +35,10 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import api_client  # noqa: E402
+from aoqi import (
+    api_client,  # noqa: E402
+    claim_check,  # noqa: E402
+)
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -384,7 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out_path = assert_outside_repo(args.out)
         candidates_mod = load_module("aoqi_candidates_for_pet_dict", "aoqi-challenge-candidates.py")
-        claim_mod = load_module("aoqi_claim_check_for_pet_dict", "aoqi-claim-check.py")
+        claim_mod = claim_check
         rows = load_dictionary(args.dict)
         row = lookup_dictionary(rows, args.race_id, args.name)
         race_id = int(row.get("raceId"))

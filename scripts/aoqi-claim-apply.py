@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import sys
@@ -46,6 +45,7 @@ if _repo_root not in sys.path:
 
 from aoqi import (
     api_client,  # noqa: E402
+    claim_check,  # noqa: E402
     preclaim,  # noqa: E402
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
@@ -386,11 +386,7 @@ __WRITE_RESP_CLASSIFIER__
 
 
 def load_claim_check():
-    path = os.path.join(SCRIPTS, "aoqi-claim-check.py")
-    spec = importlib.util.spec_from_file_location("aoqi_claim_check_for_apply", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return claim_check
 
 
 def load_api_module():

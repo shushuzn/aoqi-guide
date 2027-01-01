@@ -28,6 +28,7 @@ from aoqi import (
     preclaim,  # noqa: E402
     shop_support,  # noqa: E402
 )
+from aoqi import claim_check as claim_check_mod  # noqa: E402
 from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
@@ -1600,7 +1601,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--strict-refresh", action="store_true", help="写后拥有缓存刷新失败时返回独立非零退出码 3")
     args = ap.parse_args(argv)
 
-    claim_check = load_module("aoqi_claim_check_for_eternalbattlefield_shop", "aoqi-claim-check.py")
+    claim_check = claim_check_mod
     try:
         out_path = claim_check.assert_outside_repo(os.path.abspath(args.out))
     except ValueError as e:

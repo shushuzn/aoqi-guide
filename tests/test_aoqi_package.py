@@ -514,6 +514,27 @@ def test_preclaim_and_pet_matching_package_shared():
     assert "from aoqi.preclaim import *" in wrapper and "def refresh_owned_from_snapshot(" not in wrapper
     print("  ok  拥有精灵刷新与图鉴匹配由 aoqi.preclaim/aoqi.pet_matching 统一提供，调用脚本静态导入")
 
+def test_claim_check_package_shared():
+    import re
+
+    from aoqi import claim_check
+    assert callable(claim_check.evaluate_candidate) and callable(claim_check.main)
+    pkg = open(os.path.join(ROOT, "aoqi", "claim_check.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-claim-check.py"), encoding="utf-8").read()
+    assert "from aoqi.claim_check import *" in wrapper and "def evaluate_candidate(" not in wrapper
+    consumers = [
+        "aoqi-claim-apply.py", "aoqi-reback-exchange-apply.py", "aoqi-qualifying-shop.py",
+        "aoqi-pet-dict.py", "aoqi-monthly-welfare.py", "aoqi-league-shop.py",
+        "aoqi-eternalbattlefield-shop.py",
+    ]
+    for name in consumers:
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "claim_check" in source, name
+        assert not re.search(r"(?:spec_from_file_location|load_module)\([^\n]*aoqi_claim_check_for", source), name
+        assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-claim-check\.py", source), name
+    print("  ok  领取状态只读核验由 aoqi.claim_check 统一提供，调用脚本静态导入")
+
 def main():
     tests = [value for name, value in sorted(globals().items())
              if name.startswith("test_") and callable(value)]

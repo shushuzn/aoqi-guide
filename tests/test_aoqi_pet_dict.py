@@ -142,7 +142,7 @@ def test_owned_no_entry_service_entry_and_probe_error():
     dict_path, evo_path, owned_path = make_fixtures(td)
     rows = mod.load_dictionary(dict_path)
     cand = mod.load_module("aoqi_candidates_for_pet_dict_test", "aoqi-challenge-candidates.py")
-    claim = mod.load_module("aoqi_claim_check_for_pet_dict_test", "aoqi-claim-check.py")
+    from aoqi import claim_check as claim
     evo_config = claim.load_evo_config(evo_path)
 
     # 已拥有优先于入口状态
