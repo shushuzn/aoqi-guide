@@ -172,3 +172,5 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 - 逐梦之途失败后的本地模拟回退、单命令闭环与战报回放门禁见 [逐梦之途挑战参考](newbietraining-challenge.md)。
 
 - **禁止长时间静默**：回执中相邻关键进展时间间隔超过 300 秒即被 `aoqi-compliance-guard.py stop-check` 判违规；单次执行可能超过 300 秒前必须先向用户输出可见进展。
+
+- **回话正文才算进展**：运行 `aoqi-compliance-guard.py progress` 时必须先已在回话正文输出同一句 `关键进展：…（耗时 X.XXs）`，再显式加 `--visible-in-reply` 落账；不加该开关会直接失败，禁止只写回执或日志。

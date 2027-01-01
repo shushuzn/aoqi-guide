@@ -299,11 +299,13 @@ def _parse_utc_ts(value: Any) -> float | None:
         return None
 
 
-def append_progress(receipt_path: str, message: str) -> dict[str, Any]:
-    """把一条可见关键进展记录追加到回合回执（仓库外）。"""
+def append_progress(receipt_path: str, message: str, *, visible_in_reply: bool = False) -> dict[str, Any]:
+    """把一条已在回话正文输出的关键进展追加到回合回执（仓库外）。"""
     text = str(message or "").strip()
     if not PROGRESS_MESSAGE_RE.match(text):
         raise ValueError("关键进展消息格式必须为：关键进展：<结果/关键数值变化>（耗时 X.XXs）")
+    if not visible_in_reply:
+        raise ValueError("禁止只写回执：必须先把同一句关键进展输出到回话正文，再传 --visible-in-reply 落账")
     if not os.path.isfile(receipt_path):
         raise ValueError(f"缺少回合开始规则重读回执：{receipt_path}")
     with open(receipt_path, encoding="utf-8") as fh:
@@ -315,7 +317,8 @@ def append_progress(receipt_path: str, message: str) -> dict[str, Any]:
         entries = []
     if not isinstance(entries, list):
         raise ValueError("回合回执 progress 必须为列表")
-    entries.append({"recordedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "message": text})
+    entries.append({"recordedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "channel": "reply", "visibleInReply": True, "message": text})
     doc["progress"] = entries
     out_path = WRITE_UTILS.assert_outside_repo(receipt_path, label="--receipt")
     WRITE_UTILS.atomic_write_json(out_path, doc, indent=2)
@@ -343,8 +346,11 @@ def audit_progress_receipt(receipt_path: str | None, repo_root: str = ROOT) -> d
     last_ts = _parse_utc_ts(doc.get("recordedAt")) if isinstance(doc, dict) else None
     for idx, entry in enumerate(entries):
         msg = entry.get("message") if isinstance(entry, dict) else None
+        visible = isinstance(entry, dict) and entry.get("visibleInReply") is True and entry.get("channel") == "reply"
         if not isinstance(msg, str) or not PROGRESS_MESSAGE_RE.match(msg.strip()):
             issues.append(f"关键进展记录第 {idx + 1} 条格式不合规：{msg!r}")
+        elif not visible:
+            issues.append(f"关键进展记录第 {idx + 1} 条未标记为已写入回话正文（visibleInReply=true, channel=reply）")
         else:
             valid += 1
         ts = _parse_utc_ts(entry.get("recordedAt")) if isinstance(entry, dict) else None
@@ -436,6 +442,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("progress", help="记录一条可见关键进展到回合回执")
     p.add_argument("--receipt", required=True)
     p.add_argument("--message", required=True)
+    p.add_argument("--visible-in-reply", action="store_true",
+                   help="已把同一句关键进展输出到回话正文后才可传此开关落账")
     p = sub.add_parser("stop-check", help="校验回复/停止是否合规")
     p.add_argument("--receipt", required=True)
     p.add_argument("--reason", required=True)
@@ -458,7 +466,8 @@ def main(argv: list[str] | None = None) -> int:
         res = verify_rule_read(args.receipt, repo_root=args.repo_root)
     elif args.cmd == "progress":
         try:
-            res = append_progress(args.receipt, args.message)
+            res = append_progress(args.receipt, args.message,
+                                  visible_in_reply=bool(getattr(args, "visible_in_reply", False)))
         except ValueError as exc:
             print(json.dumps({"ok": False, "issues": [str(exc)]}, ensure_ascii=False, indent=2))
             return 2

@@ -185,7 +185,10 @@ def test_progress_receipt_requires_visible_formatted_progress():
         with with_ctx:
             assert mod.main(["progress", "--receipt", receipt, "--message", "已升级"]) == 2
             assert mod.main(["progress", "--receipt", receipt,
-                             "--message", "关键进展：圣树等级19→26（耗时 1.5s）"]) == 0
+                             "--message", "关键进展：圣树等级19→26（耗时 1.5s）"]) == 2
+            assert mod.main(["progress", "--receipt", receipt,
+                             "--message", "关键进展：圣树等级19→26（耗时 1.5s）",
+                             "--visible-in-reply"]) == 0
         assert mod.audit_progress_receipt(receipt)["ok"] is True
         assert mod.audit_progress_receipt(receipt)["validCount"] == 1
         tampered = json.load(open(receipt, encoding="utf-8"))
@@ -207,10 +210,29 @@ def test_progress_receipt_rejects_long_silent_gap():
         with open(receipt, "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
         assert mod.main(["progress", "--receipt", receipt,
-                         "--message", "关键进展：长时间操作完成（耗时 600.0s）"]) == 0
+                         "--message", "关键进展：长时间操作完成（耗时 600.0s）",
+                         "--visible-in-reply"]) == 0
         res = mod.audit_progress_receipt(receipt)
         assert res["ok"] is False and any("间隔超过" in x for x in res["issues"]), res
     print("  ok  相邻关键进展间隔超过 300 秒即判违规，禁止长时间静默")
+
+
+def test_progress_requires_explicit_reply_visibility_marker():
+    mod = load_guard()
+    with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
+        receipt = os.path.join(td, "r.json")
+        assert mod.main(["begin", "--out", receipt]) == 0
+        assert mod.main(["progress", "--receipt", receipt,
+                         "--message", "关键进展：只写回执不算输出（耗时 1.0s）"]) == 2
+        doc = json.load(open(receipt, encoding="utf-8"))
+        assert not doc.get("progress")
+        assert mod.main(["progress", "--receipt", receipt,
+                         "--message", "关键进展：已写入回话正文（耗时 1.0s）",
+                         "--visible-in-reply"]) == 0
+        doc = json.load(open(receipt, encoding="utf-8"))
+        entry = doc["progress"][0]
+        assert entry["channel"] == "reply" and entry["visibleInReply"] is True
+    print("  ok  进展落账必须先出现在回话正文并显式标记 visibleInReply")
 
 
 def test_cli_exit_codes():
@@ -227,7 +249,10 @@ def test_cli_exit_codes():
         assert mod.main(["stop-check", "--receipt", receipt, "--reason", "progress",
                          "--next-action", "继续", "--evidence", "ok"]) == 2
         assert mod.main(["progress", "--receipt", receipt,
-                         "--message", "关键进展：阶段完成，数值+1（耗时 0.50s）"]) == 0
+                         "--message", "关键进展：阶段完成，数值+1（耗时 0.50s）"]) == 2
+        assert mod.main(["progress", "--receipt", receipt,
+                         "--message", "关键进展：阶段完成，数值+1（耗时 0.50s）",
+                         "--visible-in-reply"]) == 0
         assert mod.main(["stop-check", "--receipt", receipt, "--reason", "progress",
                          "--next-action", "继续", "--evidence", "ok"]) == 3
         assert mod.main(["stop-check", "--receipt", receipt,
@@ -251,6 +276,7 @@ def main() -> int:
     test_gate_rejects_random_policy_and_missing_calibration()
     test_progress_receipt_requires_visible_formatted_progress()
     test_progress_receipt_rejects_long_silent_gap()
+    test_progress_requires_explicit_reply_visibility_marker()
     test_cli_exit_codes()
     print("aoqi compliance guard tests passed")
     return 0
