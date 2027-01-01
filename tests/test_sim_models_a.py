@@ -1756,10 +1756,23 @@ def main() -> int:
           and "与新时代精灵同时上阵" in m7897_raw["skills"][2]["effect"]
           and "免疫" not in m7897_raw["skills"][1]["effect"],
           m7897_raw["skills"][1]["effect"])
-    check("修伯里斯: 未建模边界显式写入 model_assumptions",
-          any("新时代" in x for x in m7897_raw.get("model_assumptions", []))
-          and any("气势" in x for x in m7897_raw.get("model_assumptions", [])),
+    check("修伯里斯: 模型无 model_assumptions 占位",
+          not m7897_raw.get("model_assumptions"),
           str(m7897_raw.get("model_assumptions")))
+    b_xb_solo = Battle(rules, {}, [(0, "7897")], [(4, "319150")], max_rounds=1)
+    b_xb_lc = Battle(rules, {}, [(0, "318792"), (8, "7897")], [(4, "319150")], max_rounds=1)
+    b_xb_mix = Battle(rules, {}, [(0, "318792"), (1, "318875"), (2, "316481"),
+                                  (3, "316429"), (4, "318831"), (5, "315217"),
+                                  (8, "7897")], [(4, "319150")], max_rounds=1)
+    for b_cur in (b_xb_solo, b_xb_lc, b_xb_mix):
+        b_cur._fire_battle_start()
+    xb_solo = [u for u in b_xb_solo.units if u.sid == "7897"][0]
+    xb_lc = [u for u in b_xb_lc.units if u.sid == "7897"][0]
+    xb_mix = [u for u in b_xb_mix.units if u.sid == "7897"][0]
+    check("修伯里斯: 新时代同阵按年费模板每名灵初/神运友军生命+6.24%",
+          abs(xb_lc.max_hp / xb_solo.max_hp - 1.0624) < 1e-6
+          and abs(xb_mix.max_hp / xb_solo.max_hp - (1 + 6 * 0.0624)) < 1e-6,
+          f"one={xb_lc.max_hp:,.0f} six={xb_mix.max_hp:,.0f} solo={xb_solo.max_hp:,.0f}")
 
     # [禁忌领域]来源时代过滤：仅灵初及以上来源的灵盾/治疗/毁灭/通灵之魂效果触发扭转
     b = Battle(rules, {}, [(0, "7897"), (4, "320511")], [(1, "312087")], max_rounds=1)
