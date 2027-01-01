@@ -68,14 +68,24 @@ def test_pool_excludes_contract_pets_and_scan_collects_summoner_fields():
     assert normal_sid and contract_sid, (normal_sid, contract_sid)
     warehouse = {"raceId": 1, "id": 103, "name": row0[1], "attr": row0[3] if len(row0) > 3 else "", "bag": "vip"}
     assert mod.deployable_owned_sids([normal, contract, warehouse]) == sorted([normal_sid], key=int)
+    assert mod.warehouse_only_sids([normal, contract, warehouse]) == []
+    # 背包 + 仓库全部拥有精灵进入候选池；仓库精灵保留在池中并单独标注需取回
+    wh_row = 2 if len(idx["rows"]) > 2 else 1
+    warehouse2 = {"raceId": 1, "id": 104, "name": idx["rows"][wh_row][1],
+                  "attr": idx["rows"][wh_row][3] if len(idx["rows"][wh_row]) > 3 else "",
+                  "bag": "vip"}
+    wh_sid = resolver(warehouse2)
+    assert wh_sid and wh_sid != normal_sid, (wh_sid, normal_sid)
+    assert mod.deployable_owned_sids([normal, contract, warehouse, warehouse2]) == sorted([normal_sid, wh_sid], key=int)
+    assert mod.warehouse_only_sids([normal, contract, warehouse, warehouse2]) == [wh_sid]
     with tempfile.TemporaryDirectory() as td:
         owned_path = os.path.join(td, "aoqi-owned.json")
         pool_path = os.path.join(td, "aoqi-own-pool.json")
         modeled_path = os.path.join(td, "modeled.json")
-        json.dump({"schema": "aoqi-owned/1", "pets": [normal, contract],
-                   "owned": sorted({normal_sid, contract_sid}, key=int)},
+        json.dump({"schema": "aoqi-owned/1", "pets": [normal, contract, warehouse2],
+                   "owned": sorted({normal_sid, contract_sid, wh_sid}, key=int)},
                   open(owned_path, "w", encoding="utf-8"), ensure_ascii=False)
-        json.dump({"ids": sorted({normal_sid, contract_sid}, key=int)},
+        json.dump({"ids": sorted({normal_sid, contract_sid, wh_sid}, key=int)},
                   open(modeled_path, "w", encoding="utf-8"), ensure_ascii=False)
         old_modeled = mod.MODELED_FILE
         mod.MODELED_FILE = modeled_path
@@ -83,9 +93,11 @@ def test_pool_excludes_contract_pets_and_scan_collects_summoner_fields():
             pool = mod.regen_pool_from_owned(owned_path, pool_path)
         finally:
             mod.MODELED_FILE = old_modeled
-        assert pool == sorted([normal_sid], key=int), pool
+        assert pool == sorted([normal_sid, wh_sid], key=int), pool
         assert contract_sid not in pool
-    print("  ok  账号扫描采集契约召唤师字段，候选池自动排除契约兽")
+        saved = json.load(open(pool_path, encoding="utf-8"))
+        assert saved["warehouse"] == [wh_sid] and saved["warehouseNote"] == "仓库，需取回", saved
+    print("  ok  账号扫描采集契约召唤师字段，候选池纳入背包+仓库并标注仓库精灵")
 
 
 def test_regen_falls_back_to_owned_without_pets():
@@ -317,8 +329,10 @@ def test_need_refresh_only_requested_scopes():
                                             pool_file=pool_path, panels_file=panels_path,
                                             ts="2026-12-27T00:00:00Z")
             data = json.load(open(owned_path, encoding="utf-8"))
-            assert sorted(data["owned"]) == sorted([sid0, sid1]) and summary["poolCount"] == 1
-            assert json.load(open(pool_path, encoding="utf-8"))["own_pool"] == [sid0]
+            assert sorted(data["owned"]) == sorted([sid0, sid1]) and summary["poolCount"] == 2
+            saved_pool = json.load(open(pool_path, encoding="utf-8"))
+            assert saved_pool["own_pool"] == sorted([sid0, sid1], key=int)
+            assert saved_pool["warehouse"] == [sid1] and saved_pool["warehouseNote"] == "仓库，需取回"
             assert data["nicknameCards"]["owned"][0]["name"] == "旧卡"
             assert data["refresh"]["ownedAt"] == "2026-12-27T00:00:00Z"
             assert data["refresh"]["panelsAt"] == "2026-12-26T00:00:00Z"

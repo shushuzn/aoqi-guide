@@ -65,6 +65,6 @@
 - 候选池来自 `--own/--own-file` 或关卡 `own_pool`，未建模 sid 由 `validate_pool` 拒绝；求解结果 `no_solution_found` 表示当前模型/候选池/搜索下未找到，不等于证明无解。
 - `confirm.py` 退出码：`0` 全部关卡确认通过、`3` 通过模拟但仍有面板缺口/规则缺口/模型缺口/回放未通过/攻击敏感性不过的暂定结果、`2` 未过关或未达存活门槛、`1` 输入/校验错误；开战前只接受 `0`。
   汇总输出含 `model_gaps`、`replay_ok`/`replay_issues`、`enemy_attack_sensitivity`（逐关 1.5x / 2.0x 敌方双攻复测）与 `sensitivity_safe`；`verdict` 可为 `confirmed`、`incomplete_rule_model`、`incomplete_model`、`incomplete_replay`、`sensitivity_risk`、`provisional`、`failed`。
-  候选池只接受 `bag=pack` 的背包精灵（排除契约兽）；仓库精灵需先在游戏内取回背包并重新扫描候选池。
+  候选池必须纳入 `bag=pack` 与 `bag=vip` 全部拥有精灵（排除契约兽）；仓库精灵标注“仓库，需取回”并参与搜索，命中后在写阵/确认前取回背包并重扫。
 - 防重复计算：`--panel-file` 实际六维是唯一属性来源；面板外只接入星神开局气势/概率属性、星轨与元魂概率属性及已激活元魂专属增减伤，未接入项写入审计。
 - 挑战候选排行与战报日志字段见 `scripts-index.md` 中 `aoqi-challenge-candidates.py`、`aoqi-challenge.py`。

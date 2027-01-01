@@ -2522,9 +2522,8 @@ class Battle:
             u.stun -= 1
             self._log(f"R{self.round} {u.name}[{u.side}] 无法行动（剩余 {u.stun}）")
             return
-        if u.side == "A" and u.flags.get("轮回当前", 0) > 0:
-            self._log(f"R{self.round} {u.name}[{u.side}] 带有[轮回]，无法攻击")
-            return
+        # 实测服务端战报（灵初正理）：[轮回] 标记只用于记录“已获得过”，
+        # 被标记的己阵非通灵师仍会正常出手，不能在这里跳过行动。
         if force_kind in ("normal", "super"):
             kind = force_kind
         elif self.turn_mode == "cycle":
@@ -2868,7 +2867,7 @@ class Battle:
             for u in cand[:int(cfg.get("own_mark_count", 3) or 3)]:
                 u.flags["轮回当前"] = 1
                 u.flags["轮回历史"] = 1
-                self._log(f"R{self.round} {u.name}[A] 获得[轮回]（本大回合无法攻击）")
+                self._log(f"R{self.round} {u.name}[A] 获得[轮回]（记录已获得标记）")
         b_alive = [u for u in self.by_side["B"] if u.alive]
         if b_alive:
             marked = [u for u in b_alive if u.flags.get("敌标记", 0)]

@@ -770,17 +770,17 @@ def summoner_id_of(pet: dict) -> int:
 
 
 def deployable_owned_sids(pets: list[dict]) -> list[str]:
-    """返回可直接上阵的已拥有图鉴 sid：仅背包（bag=pack），排除契约兽（summonerId > 0）。
+    """返回全部已拥有图鉴 sid：背包（bag=pack）与仓库（bag=vip）一起纳入，排除契约兽（summonerId > 0）。
 
-    仓库（bag=vip）精灵已属于账号拥有，只是不进入候选池；先在游戏内取回背包并重新扫描即可上阵，
-    不是未拥有或不能用。
+    仓库精灵必须进入候选池参与求解；若命中仓库精灵，写阵前需通过背包/仓库搬运接口取回背包并重扫。
+    契约兽由 --summon-pair / 关卡 own_contracts 配对机制单独处理，不能作为普通候选单独上阵。
     """
     resolver = make_pet_sid_resolver()
     sids = set()
     for pet in pets or []:
         if not isinstance(pet, dict):
             continue
-        if str(pet.get("bag") or "") != "pack":
+        if str(pet.get("bag") or "") not in ("pack", "vip"):
             continue
         if summoner_id_of(pet) > 0:
             continue
@@ -788,6 +788,25 @@ def deployable_owned_sids(pets: list[dict]) -> list[str]:
         if sid:
             sids.add(str(sid))
     return sorted(sids, key=lambda x: int(x))
+
+
+def warehouse_only_sids(pets: list[dict]) -> list[str]:
+    """返回仅在仓库（bag=vip）拥有的图鉴 sid，供候选池标注“仓库，需取回”。"""
+    resolver = make_pet_sid_resolver()
+    pack: set[str] = set()
+    vip: set[str] = set()
+    for pet in pets or []:
+        if not isinstance(pet, dict) or summoner_id_of(pet) > 0:
+            continue
+        sid = resolver(pet)
+        if not sid:
+            continue
+        bag = str(pet.get("bag") or "")
+        if bag == "pack":
+            pack.add(str(sid))
+        elif bag == "vip":
+            vip.add(str(sid))
+    return sorted(vip - pack, key=lambda x: int(x))
 
 
 def normalize_panel(raw) -> dict | None:
@@ -1029,13 +1048,16 @@ def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: st
             raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
         modeled = load_modeled_ids()
         pool = sorted(set(pool_source) & modeled, key=lambda x: int(x))
+        warehouse = sorted(set(warehouse_only_sids(out_pets)) & set(pool), key=lambda x: int(x)) if out_pets else []
         atomic_write_text(
             pool_file,
-            json.dumps({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool},
+            json.dumps({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool,
+                        "warehouse": warehouse, "warehouseNote": "仓库，需取回"},
                        ensure_ascii=False, indent=2),
         )
         refresh["poolAt"] = ts
         summary["poolCount"] = len(pool)
+        summary["warehouseCount"] = len(warehouse)
 
     if "panels" in needs_set:
         keep_sids = set(out_owned) if out_owned else None
@@ -1092,8 +1114,8 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
         # 以当前图鉴索引重新匹配原始精灵列表，避免旧缓存里的 owned 字段漏掉后来补录的图鉴条目；
-        # 候选池只保留背包中可直接上阵精灵（bag=pack）；仓库精灵已拥有，取回背包并重扫即可进入候选池，
-        # 不是未拥有或不能用；契约兽（summonerId > 0）不得单独进入求解/阵型。
+        # 候选池必须同时纳入背包（bag=pack）与仓库（bag=vip）的全部拥有精灵，禁止只算背包；
+        # 仓库精灵在池中标注“仓库，需取回”；契约兽（summonerId > 0）由配对参数单独处理。
         owned = deployable_owned_sids(pets)
     else:
         owned = data.get("owned")
@@ -1101,9 +1123,11 @@ def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
         raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
     modeled = load_modeled_ids()
     pool = sorted({str(x) for x in (owned or [])} & modeled, key=lambda x: int(x))
+    warehouse = sorted(set(warehouse_only_sids(pets)) & set(pool), key=lambda x: int(x)) if pets else []
     atomic_write_text(
         pool_file,
-        json.dumps({"schema": "aoqi-own-pool/1", "updatedAt": now_utc(), "own_pool": pool},
+        json.dumps({"schema": "aoqi-own-pool/1", "updatedAt": now_utc(), "own_pool": pool,
+                    "warehouse": warehouse, "warehouseNote": "仓库，需取回"},
                    ensure_ascii=False, indent=2),
     )
     return pool

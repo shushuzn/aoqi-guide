@@ -645,6 +645,25 @@ def main() -> int:
           links_full == 0 and uh.used.get("_links", 0) == 1,
           f"full={links_full} healed={uh.used.get('_links', 0)}")
 
+    # 灵初正理 [轮回]：实测战报中被标记的己阵精灵仍正常出手，只记录“获得过”用于通关校验
+    lczl_stage = {
+        "id": "lczl-mark-test",
+        "rule": {"lingchu_lunhui": {
+            "own_mark_enabled": True, "own_mark_count": 1, "require_all_marked": False,
+            "enemy_stat_add": 0, "enemy_taken_mod": 0, "marked_death_release": 0,
+            "enemy_heal": 0, "enemy_marked_sids": [],
+        }},
+        "enemy": [{"cell": 4, "sid": "7415"}],
+    }
+    bl = Battle(rules, lczl_stage, [(0, "318831"), (1, "318792")], [(4, "7415")], max_rounds=1)
+    bl.score()
+    marked_log = any("获得[轮回]" in line for line in bl.logs)
+    skipped_log = any("带有[轮回]，无法攻击" in line for line in bl.logs)
+    marked_a = [u for u in bl.by_side["A"] if u.flags.get("轮回历史", 0) > 0]
+    check("灵初正理[轮回]: 标记只记录历史，不阻止己阵出手",
+          marked_log and not skipped_log and bool(marked_a),
+          f"marked={len(marked_a)} skipped={skipped_log} log={bl.logs[:6]}")
+
     return finish()
 
 

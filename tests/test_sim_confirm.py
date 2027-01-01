@@ -949,8 +949,8 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
         "pet_by_sid": {},
     }
     errs = confirm_mod.validate_pool_contracts(["318913", "318832"], rules, None, info)
-    check("confirm: 仓库中的契约兽不能进入候选池",
-          any("仓库" in e for e in errs), str(errs))
+    check("confirm: 候选池允许包含仓库精灵（全量搜索口径）",
+          not any("仓库" in e for e in errs) and any("契约兽" in e for e in errs), str(errs))
     errs_line = confirm_mod.validate_lineup(
         {"constraints": {"own_slots": 1}, "rule": {}},
         [(0, "318832")], {"318832"}, rules,

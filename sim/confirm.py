@@ -211,11 +211,8 @@ def validate_pool_contracts(pool_list: list[str], rules: dict, summon_pair,
             errs.append(f"候选池包含契约兽 {sid}（{name}，{format_contract_owner(sid, owned_info)}），不能单独上阵{hint}")
     raw_pack = owned_info.get("pack_sids")
     pack_sids = set(raw_pack) if isinstance(raw_pack, list) else None
-    if pack_sids is not None:
-        for sid in pool_list:
-            if sid not in pack_sids:
-                name = sp.get(sid, {}).get("name") or owned_info.get("pet_by_sid", {}).get(sid, {}).get("name") or sid
-                errs.append(f"候选池包含仓库中的精灵 {sid}（{name}），需先取回背包并重新扫描候选池")
+    # 候选池必须纳入背包+仓库全部拥有精灵，仓库条目允许留在候选池参与搜索；
+    # 真正上阵的阵容仍由 validate_lineup 按 pack_sids 严格拦截“仓库精灵直接上阵”。
     for pair in pairs:
         owner, contract = pair
         label_prefix = "--summon-pair" if summon_pair == pair else "own_contracts"
