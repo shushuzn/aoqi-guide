@@ -272,10 +272,11 @@ def classify_stop(
         issues.append("非终止状态缺少 next_action：回复结尾前必须检查并写出可执行下一步")
     if not evidence:
         issues.append("非终止状态缺少 evidence：进展必须带可核验的关键结果或数值")
-    allowed = not issues
+    # 非终止状态即使 next_action/evidence 齐全也一律不允许结束：
+    # 进展、测试通过、提交推送、确认失败等都只是继续态，必须继续执行。
     return {
-        "ok": allowed,
-        "allowed": allowed,
+        "ok": not issues,
+        "allowed": False,
         "terminal": False,
         "mustContinue": True,
         "reason": reason or "progress",
@@ -501,7 +502,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "stop-check":
         if res["terminal"]:
             return 0
-        return 3 if res["allowed"] else 2
+        # 3 = 字段完整但禁止结束、必须继续；2 = 缺 next_action/evidence 等违规
+        return 3 if res.get("ok") else 2
     return 0 if res.get("ok") else 2
 
 

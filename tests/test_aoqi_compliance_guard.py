@@ -66,7 +66,8 @@ def test_stop_classification_forces_continuation():
         assert bare["terminal"] is False and bare["allowed"] is False
         assert any("next_action" in x for x in bare["issues"]), bare
         cont = mod.classify_stop(reason, next_action="继续求解/校准", evidence="阶段状态已变化")
-        assert cont["terminal"] is False and cont["mustContinue"] is True and cont["allowed"] is True
+        assert cont["terminal"] is False and cont["mustContinue"] is True and cont["allowed"] is False
+        assert cont["ok"] is True and not cont["issues"]
     assert mod.classify_stop("complete", goal_complete=True)["terminal"] is True
     assert mod.classify_stop("whatever", external_blocker="offline")["allowed"] is True
     bad = mod.classify_stop("whatever", next_action="继续", evidence="x")
@@ -247,7 +248,7 @@ def test_cli_exit_codes():
         assert mod.main(["stage-check", "--stage-file", stage_path]) == 0
         assert mod.main(["stop-check", "--receipt", receipt, "--reason", "progress"]) == 2
         assert mod.main(["stop-check", "--receipt", receipt, "--reason", "progress",
-                         "--next-action", "继续", "--evidence", "ok"]) == 2
+                         "--next-action", "继续", "--evidence", "ok"]) == 3
         assert mod.main(["progress", "--receipt", receipt,
                          "--message", "关键进展：阶段完成，数值+1（耗时 0.50s）"]) == 2
         assert mod.main(["progress", "--receipt", receipt,
@@ -265,7 +266,7 @@ def test_cli_exit_codes():
         assert mod.main(["stop-check", "--receipt", receipt,
                          "--reason", "local-proven-no-solution",
                          "--no-solution-proof", proof_path]) == 0
-    print("  ok  CLI 退出码：终止 0、带下一步的进展 3、违规 2")
+    print("  ok  CLI 退出码：终止 0、非终止状态即使字段完整也禁止结束(3)、违规 2")
 
 
 def main() -> int:

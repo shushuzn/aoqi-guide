@@ -174,3 +174,5 @@ python3 sim/confirm.py --own-file ../aoqi-own-pool.json \
 - **禁止长时间静默**：回执中相邻关键进展时间间隔超过 300 秒即被 `aoqi-compliance-guard.py stop-check` 判违规；单次执行可能超过 300 秒前必须先向用户输出可见进展。
 
 - **回话正文才算进展**：运行 `aoqi-compliance-guard.py progress` 时必须先已在回话正文输出同一句 `关键进展：…（耗时 X.XXs）`，再显式加 `--visible-in-reply` 落账；不加该开关会直接失败，禁止只写回执或日志。
+
+- **非终止状态一律禁止结束**：`stop-check` 对 progress/tests-passed/commit-pushed/confirm-failed 等内部继续态返回 `allowed=false`、`mustContinue=true`；即使 next_action/evidence 齐全也只返回退出码 3（字段完整但不允许结束），必须继续执行下一步。
