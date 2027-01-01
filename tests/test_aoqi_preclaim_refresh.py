@@ -230,9 +230,9 @@ def test_atomic_write_preserves_old_cache_on_replace_failure():
     assert not os.path.exists(os.path.join(td, "aoqi-own-pool.json"))
     src = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
     assert 'with open(path, "w"' not in src and 'with open(pool_path, "w"' not in src
-    assert "aoqi-write-utils.py" in src and "WRITE_UTILS.atomic_write_text" in src
-    utils_src = open(os.path.join(SCRIPTS, "aoqi-write-utils.py"), encoding="utf-8").read()
-    assert "from aoqi.state import" in utils_src
+    assert "from aoqi import write_utils" in src and "WRITE_UTILS.atomic_write_text" in src
+    utils_src = open(os.path.join(ROOT, "aoqi", "write_utils.py"), encoding="utf-8").read()
+    assert "from .state import" in utils_src
     state_src = open(os.path.join(ROOT, "aoqi", "state.py"), encoding="utf-8").read()
     assert "os.replace(tmp_path, target)" in state_src and "os.fsync(fh.fileno())" in state_src
     print("  ok  原子写入失败时清理临时文件并保留旧拥有缓存/候选池")

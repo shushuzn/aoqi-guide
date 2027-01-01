@@ -26,11 +26,12 @@ GUARD = os.path.join(HERE, "aoqi-op-guard.py")
 
 
 def _load_write_utils():
-    path = os.path.join(HERE, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_write_utils_for_eternalbattlefield_shop", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    import sys
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from aoqi import write_utils
+    return write_utils
 
 
 WRITE_UTILS = _load_write_utils()

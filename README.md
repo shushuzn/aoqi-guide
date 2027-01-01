@@ -135,7 +135,7 @@ python3 sim/confirm.py --own-file aoqi-own-pool.json \
 ├── guides/                  # Markdown 攻略：新手、精灵、PVE、PVP
 ├── docs/                    # GitHub Pages 静态站与图鉴/识图/我的精灵页面
 │   └── data/                # 图鉴索引、分桶存档、头图、头像指纹与接口目录
-├── aoqi/                    # 跨脚本公共包（路径配置、原子读写、纯规则 domain/）
+├── aoqi/                    # 跨脚本公共包（路径配置、原子读写、写工具/确认门禁、纯规则 domain/）
 ├── scripts/                 # 归档、账号扫描、接口调用、培养、活动、挑战与模拟画像脚本
 ├── sim/                     # 战斗引擎、逐只精灵模型、关卡、求解器与确认门禁
 │   ├── engine.py

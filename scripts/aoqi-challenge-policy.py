@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import importlib.util
 import json
 import os
 from typing import Any
@@ -17,11 +16,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _load_write_utils():
-    path = os.path.join(HERE, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_challenge_policy_write_utils", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    import sys
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from aoqi import write_utils
+    return write_utils
 
 SCHEMA = "aoqi-challenge-policy/1"
 SAME_LINEUP_MIN_TRIES = 10
