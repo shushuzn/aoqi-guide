@@ -243,6 +243,21 @@ def test_daily_verify_domain():
     print("  ok  每日签到/活跃回读校验纯规则层")
 
 
+def test_key_scripts_use_shared_paths():
+    cases = {
+        "aoqi-scan.py": "default_login_dir",
+        "aoqi-gui.py": "default_login_dir",
+        "aoqi-qualifying-shop.py": "default_data_dir",
+        "aoqi-lingchu-challenge.py": "default_data_dir",
+        "aoqi-activity-live.py": "default_data_dir",
+    }
+    for name, helper in cases.items():
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert f"from aoqi.paths import {helper}" in source, name
+        assert f"{helper}(REPO)" in source, name
+    print("  ok  核心脚本默认路径统一由 aoqi.paths 计算")
+
+
 def test_package_has_no_dynamic_loader():
     pkg_dir = os.path.join(ROOT, "aoqi")
     files = []
