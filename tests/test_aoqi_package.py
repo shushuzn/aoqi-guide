@@ -317,6 +317,18 @@ def test_challenge_policy_package_shared():
     print("  ok  挑战同阵刷关策略由 aoqi.challenge_policy 统一提供")
 
 
+def test_api_client_package_shared():
+    from aoqi import api_client
+    req = api_client.build_request("PetDataService", "getMyPets", [0, False])
+    assert req["action"] == "call" and req["method"] == "getMyPets"
+    assert api_client.AQLibClient().catalog_methods("PetDataService")
+    script = open(os.path.join(SCRIPTS, "aoqi-api.py"), encoding="utf-8").read()
+    assert "class AQLibClient" not in script and "def build_request(" not in script
+    assert "from aoqi.api_client import *" in script
+    assert "configure_runtime_loaders" in script
+    print("  ok  接口客户端与页面桥接核心由 aoqi.api_client 统一提供，脚本仅保留 CLI 与加载器注入")
+
+
 def test_pet_status_package_shared():
     from aoqi import pet_status
     pack = pet_status.classify_instances([{"id": 1, "raceId": 10, "name": "甲", "bag": "pack"}])
