@@ -1851,8 +1851,32 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         stage, life_diffs = align_enemy_panel_life_with_battle_start(stage, log_obs, enemy_units)
         calibration_diffs.extend(life_diffs)
     if log_obs.get("found") and br is not None:
+        own_chance: dict[str, dict[str, float]] = {}
+        try:
+            if inputs.get("effects_file"):
+                eff = load_json(str(inputs["effects_file"]))
+                if isinstance(eff, dict):
+                    for sid_, row in eff.items():
+                        if isinstance(row, dict) and isinstance(row.get("chance"), dict):
+                            own_chance.setdefault(str(sid_), {}).update(
+                                {k: float(v) for k, v in row["chance"].items()
+                                 if isinstance(v, (int, float))})
+            if inputs.get("stargod_file"):
+                sys.path.insert(0, SIM_DIR)
+                from stargod import star_god_effects  # type: ignore
+                sg_map = load_json(str(inputs["stargod_file"]))
+                if isinstance(sg_map, dict):
+                    for sid_, entries in sg_map.items():
+                        sg_ch = (star_god_effects(entries).get("chance") or {})
+                        if sg_ch:
+                            row = own_chance.setdefault(str(sid_), {})
+                            for k, v in sg_ch.items():
+                                row[k] = round(float(row.get(k, 0.0)) + float(v), 6)
+        except Exception:
+            own_chance = {}
         stage, infer_diffs = infer_enemy_build_from_battle_log(
-            stage, log_obs, own_obs, br, inputs.get("panel_file"))
+            stage, log_obs, own_obs, br, inputs.get("panel_file"),
+            own_chance=own_chance)
         calibration_diffs.extend(infer_diffs)
     apply_official_rule_to_stage(stage, ctx, calibration_diffs)
     stage.setdefault("id", stage_id)

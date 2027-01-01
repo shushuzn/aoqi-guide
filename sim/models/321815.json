@@ -49,14 +49,16 @@
      "op": "heal",
      "who": "self",
      "pct": 0.25,
-     "base": true
+     "base": true,
+     "require_recovery": true
     },
     {
      "op": "heal",
      "who": "ally_sid",
      "sid": "319091",
      "pct": 0.25,
-     "base": true
+     "base": true,
+     "require_recovery": true
     }
    ]
   },
@@ -133,14 +135,16 @@
      "op": "heal",
      "who": "self",
      "pct": 0.25,
-     "base": true
+     "base": true,
+     "require_recovery": true
     },
     {
      "op": "heal",
      "who": "ally_sid",
      "sid": "6878",
      "pct": 0.25,
-     "base": true
+     "base": true,
+     "require_recovery": true
     }
    ]
   },

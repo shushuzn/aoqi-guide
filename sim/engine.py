@@ -1557,9 +1557,11 @@ class Battle:
                     ent[2] -= 1
                     if ent[2] <= 0:
                         t.heal_decay.pop(0)
+                before_hp = t.hp
                 t.hp = min(t.max_hp, t.hp + amt)
-                self._fire("after_heal", t, {"src": unit})
-                self._fire_team_after_heal(t, unit)
+                if (not op.get("require_recovery")) or t.hp > before_hp + 1e-9:
+                    self._fire("after_heal", t, {"src": unit})
+                    self._fire_team_after_heal(t, unit)
         elif kind == "heal_lowest_incl_dead":
             cand = [x for x in self.by_side[unit.side]
                     if x.alive or x.uid not in self.contract_uids]
@@ -1600,9 +1602,11 @@ class Battle:
                     ent[2] -= 1
                     if ent[2] <= 0:
                         t.heal_decay.pop(0)
+                before_hp = t.hp
                 t.hp = min(t.max_hp, t.hp + amt)
-                self._fire("after_heal", t, {"src": unit})
-                self._fire_team_after_heal(t, unit)
+                if (not op.get("require_recovery")) or t.hp > before_hp + 1e-9:
+                    self._fire("after_heal", t, {"src": unit})
+                    self._fire_team_after_heal(t, unit)
         elif kind == "confuse":
             for t in targets:
                 t.confuse += int(op.get("n", 1))
@@ -1684,8 +1688,34 @@ class Battle:
                                     break
                     t.used["_transform"] = {
                         "spec": t.spec, "name": t.name, "attr": t.attr,
-                        "removed_mods": removed_mods,
+                        "st": dict(t.st), "removed_mods": removed_mods,
                     }
+                # 变身按目标模型与对应面板重算六维（保留当前生命/护盾与额外增减伤）。
+                tst = {k: float(spec["stats"][k]) for k in STAT_KEYS}
+                panel = ((self.stage.get("own_panel") if t.side == "A"
+                          else self.stage.get("enemy_panel")) or {}).get(tsid)
+                if isinstance(panel, dict):
+                    for k, v in panel.items():
+                        if k in tst:
+                            tst[k] = float(v)
+                mults = ((self.stage.get("own_panel_mult") if t.side == "A"
+                          else self.stage.get("enemy_panel_mult")) or {}).get(tsid)
+                if isinstance(mults, dict):
+                    for k, m in mults.items():
+                        if k in tst:
+                            tst[k] = tst[k] * float(m)
+                if t.side == "B" and isinstance(panel, dict):
+                    for k in ("pa", "ma"):
+                        try:
+                            lb = float(panel.get(f"min_{k}") or 0.0)
+                        except (TypeError, ValueError):
+                            continue
+                        lb *= float((mults if isinstance(mults, dict) else {}).get(k, 1.0) or 1.0)
+                        if lb > tst[k]:
+                            tst[k] = lb
+                if "_transform" in t.used and isinstance(t.used["_transform"], dict):
+                    tst["life"] = float(t.used["_transform"]["st"]["life"]) if isinstance(t.used["_transform"].get("st"), dict) else tst["life"]
+                t.st = tst
                 t.spec = spec
                 if spec.get("name"):
                     t.name = str(spec.get("name"))
@@ -2705,6 +2735,8 @@ class Battle:
         u.spec = snap["spec"]
         u.name = snap["name"]
         u.attr = snap["attr"]
+        if isinstance(snap.get("st"), dict):
+            u.st = dict(snap["st"])
         for mod in snap.get("removed_mods") or []:
             u.mods.append(mod)
         self._log(f"R{self.round} {u.name}[{u.side}] 变身结束，恢复原形态")

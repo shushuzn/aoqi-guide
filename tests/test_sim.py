@@ -631,6 +631,20 @@ def main() -> int:
           rev_norm.alive and (not rev_pet.alive) and rev_pet.uid in brev.contract_uids,
           f"norm={rev_norm.alive} pet={rev_pet.alive}")
 
+    # require_recovery：满血治疗不触发 after_heal；实际回血才触发
+    bh = Battle(rules, {}, [(0, "6878")], [(4, "321760")])
+    uh = bh.by_side["A"][0]
+    tank(uh)
+    bh._do_op({"op": "heal", "who": "self", "pct": 0.1, "require_recovery": True},
+              uh, {}, "test")
+    links_full = uh.used.get("_links", 0)
+    uh.hp = uh.max_hp * 0.5
+    bh._do_op({"op": "heal", "who": "self", "pct": 0.1, "require_recovery": True},
+              uh, {}, "test")
+    check("require_recovery: 满血治疗不触发 after_heal，实际回血触发",
+          links_full == 0 and uh.used.get("_links", 0) == 1,
+          f"full={links_full} healed={uh.used.get('_links', 0)}")
+
     return finish()
 
 
