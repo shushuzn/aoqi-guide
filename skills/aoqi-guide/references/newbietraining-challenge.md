@@ -16,8 +16,7 @@
   在同一只读会话查询敌方队伍 JSON，并把临时结果写入仓库外后调用 `scripts/aoqi-newbietraining-fallback.py`；`--fallback-mode background|sync|none` 控制回退方式：默认 `background` 用独立会话后台启动回退并写
     `<fallbackOut>.log`，失败结果与战报落盘后立即退出（`fallback.status=running/pid/logPath`），不再被外层超时拖住；`sync` 保留旧同步阻塞，`none` 跳过；
   全程向 stderr 输出 `[progress +Xs]`。结果 JSON 写 `battleLost=true`、`stopReason=battle-lost`、`stopContext`、`battleLogPath`、`enemyTeamPath`、`steps` 与 `fallback`（状态/输出路径/`sim`）。
-    回退只读本地数据，本身不发送新的挑战请求；但回退完成不是流程终点：按主 SKILL「挑战失败不得停止」，必须立即用背包内可上阵候选池（`bag=pack`，禁止直接用含仓库/租赁精灵的全量池；
-  普通池排除 `summonerId>0` 契约兽，但背包存在合法契约配对时必须用 `--summon-pair 召唤师sid:契约兽sid` 把契约兽补入并求 7 位阵，禁止只出 6 人阵）在仓库外求解、运行多 seed `sim/confirm.py` 确认、把 sid 映射为背包实例 id 并 `set-formation`
+    回退只读本地数据，本身不发送新的挑战请求；但回退完成不是流程终点：按主 SKILL「挑战失败不得停止」，必须立即用背包+仓库全量拥有候选池（`bag=pack` 与 `bag=vip` 合并，仓库条目标注“仓库，需取回”；禁止只算背包；普通池排除 `summonerId>0` 契约兽，但存在合法契约配对时必须用 `--summon-pair 召唤师sid:契约兽sid` 把契约兽补入并求 7 位阵，禁止只出 6 人阵）在仓库外求解、运行多 seed `sim/confirm.py` 确认；命中仓库精灵先用 `scripts/aoqi-pet-move.py` 取回背包并重扫，再把 sid 映射为背包实例 id 并 `set-formation`
     回读校验后再次发起挑战；再次失败继续同一流程，直到通关；缺模型时必须按官方技能原文逐只整段补充建模、补测试并导出 `modeled-sids.json` 后重新求解，缺面板时补齐/刷新面板，均不得作为停止理由；
   只有本地无解、掉线、停服、凭据失效或用户明确打断等硬阻塞才停止；本地无解必须由 `sim/solve.py` 输出 `verdict=no_solution_found` 的完整模拟证明并通过 `stop-check --no-solution-proof` 校验，单纯换阵全败或官方无攻略不算。不得停在“已进入本地模拟”，不得等待用户再次下达“继续挑战”。
 - `scripts/aoqi-newbietraining.py auto-challenge --battle-log-dir <仓库外目录>` 会把每场实战回包中的服务端 `br` 落盘为逐回合日志（`battle-<seq>-<bi>.json`，保留 `raw`
