@@ -344,7 +344,10 @@ def audit_improvement_commit(commit: str, repo_root: str = ROOT,
     out = {"ok": not issues, "commit": sha, "files": files, "codeFiles": touched,
            "pushed": pushed.returncode == 0, "worktreeClean": not dirty,
            "testSummary": (matches[-1] if test_log and matches else None),
-           "head": (head.stdout or "").strip() or None, "issues": issues}
+           "head": (head.stdout or "").strip() or None,
+           "terminal": False, "mustContinue": True,
+           "nextAction": "改进校验通过仅为中间节点，必须继续执行用户点名的原任务/校准闭环，直到目标完成或 stop-check 允许的外部阻断",
+           "issues": issues}
     return out
 PROGRESS_MAX_GAP_SEC = 300
 
@@ -593,6 +596,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 res["worktreeClean"] = True
     print(json.dumps(res, ensure_ascii=False, indent=2))
+    if args.cmd == "improvement-check" and res.get("ok") and res.get("mustContinue"):
+        return 3
     if args.cmd == "stop-check":
         if res["terminal"]:
             return 0

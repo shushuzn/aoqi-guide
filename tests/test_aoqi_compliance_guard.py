@@ -260,6 +260,7 @@ def test_improvement_check_requires_real_code_or_rule_change():
         subprocess.run(["git", "-C", td, "update-ref", "refs/remotes/origin/main", sha], check=True)
         ok = mod.audit_improvement_commit(sha, repo_root=td, test_log=log)
         assert ok["ok"] is True and ok["codeFiles"] and ok["pushed"] and ok["worktreeClean"], ok
+        assert ok["terminal"] is False and ok["mustContinue"] is True and ok["nextAction"], ok
         bad = mod.audit_improvement_commit("not-a-real-commit", repo_root=td, test_log=log)
         assert bad["ok"] is False and any("无法读取提交" in x for x in bad["issues"]), bad
         missing_log = mod.audit_improvement_commit(sha, repo_root=td)
