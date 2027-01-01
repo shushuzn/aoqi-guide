@@ -239,11 +239,33 @@ def test_plan_loaders_strict():
     print("  ok  兑换规划：预览/精灵索引损坏与畸形行带路径报错且不写输出")
 
 
+def test_skill_rule_requires_concrete_enhance_goods_targets():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    skill = open(os.path.join(root, "skills", "aoqi-guide", "SKILL.md"), encoding="utf-8").read()
+    account = open(os.path.join(root, "skills", "aoqi-guide", "references", "account-operations.md"),
+                   encoding="utf-8").read()
+    for phrase in (
+        "回归兑换必须写到具体目标",
+        "禁止只报“指定精灵满级×N、源兽满星×N、金星×N、元魂满级×N”",
+        "只有商品类别没有具体精灵对象",
+        "兑换后使用",
+    ):
+        assert phrase in skill, phrase
+    for phrase in (
+        "具体给哪只精灵",
+        "不得只给“满星×N/满级×N”等类别与次数",
+        "没有具体精灵对象的养成币汇报视为违规",
+    ):
+        assert phrase in account, phrase
+    print("  ok  回归养成币兑换规则强制逐项列出具体精灵与缺口")
+
+
 def main():
     test_build_candidates_and_solve()
     test_build_candidates_excludes_owned_targets()
     test_cli_marks_unknown_and_blocked()
     test_plan_loaders_strict()
+    test_skill_rule_requires_concrete_enhance_goods_targets()
     print("全部通过 ✓")
 
 
