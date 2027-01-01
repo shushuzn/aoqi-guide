@@ -16,6 +16,13 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from aoqi.domain.daily import (  # noqa: E402
+    is_nonfatal_dollar,
+    make_claim_plan,
+    make_sign_plan,
+    normalize_daily_state,
+    normalize_sign_state,
+)
 from aoqi.domain.daily_select import build_sign_select_options, sign_option_aliases  # noqa: E402
 from aoqi.paths import (  # noqa: E402
     DEFAULT_CDP_URL,
@@ -175,6 +182,33 @@ def test_daily_select_domain_is_pure():
                           "importlib", "open("):
             assert forbidden not in source, (name, forbidden)
     print("  ok  每日签到自选纯规则层：选项标注、别名与无 I/O 边界")
+
+
+def test_daily_state_and_plans_domain():
+    sign = normalize_sign_state({
+        "t": 3, "hs": True,
+        "b1": {"oo": True}, "b2": {"oo": False}, "b3": {"oo": False},
+        "po": [False] * 80, "pg": [False] * 80,
+    })
+    assert sign["signDays"] == 3 and sign["todaySigned"] is True
+    assert [p["day"] for p in sign["needsSelect"]] == [2, 3]
+    assert sign["claimableFixed"] == []
+    sign_plan = make_sign_plan(sign)
+    assert sign_plan["allowed"] is False and sign_plan["request"] is None
+    assert any("今日已签到" in x for x in sign_plan["blockedReasons"])
+    daily = normalize_daily_state({
+        "av": 140, "wav": 519,
+        "bi": [True, True, True, True, False],
+        "wbi": [True, True, True, False, False],
+    })
+    assert daily["dayActiveValue"] == 140 and daily["weekActiveValue"] == 519
+    assert daily["claimableDay"] and daily["claimableWeek"] == []
+    claim_plan = make_claim_plan(sign, daily)
+    assert claim_plan["needsWrite"] is True and claim_plan["allowed"] is True
+    assert any(item["kind"] == "dailyDay" for item in claim_plan["items"])
+    assert is_nonfatal_dollar("3--117#3--106") is True
+    assert is_nonfatal_dollar("1-1000") is False
+    print("  ok  每日签到状态归一化与签到/领取计划纯规则层")
 
 
 def test_package_has_no_dynamic_loader():
