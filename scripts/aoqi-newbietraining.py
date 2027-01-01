@@ -1221,7 +1221,8 @@ def evaluate_formation_write(requested_ps: str, response: Any) -> dict[str, Any]
         "warnings": [],
     }
     if res and res.get("ok") and matched:
-        return {**stats, "ok": True, "writeOk": 1, "errors": [], "diff": None}
+        return {**stats, "ok": True, "writeOk": 1, "verifiedByReadback": True,
+                "errors": [], "diff": None}
     if res and res.get("timeout") and matched:
         msg = "写响应不确定（timeout），但写后回读已确认成功"
         return {

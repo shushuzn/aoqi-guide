@@ -160,4 +160,4 @@ JS 仅把 `myLeagueBriefInfo === null` 视为未入联盟（`leagueId=0`），`u
 | `sim/log_events.py` | 解析服务端日志 `orrt=2`/`si=None` 进场前动作（变身等）并把未建模变身/事件标注为 `model_gaps` |
 | `tests/README.md` | 测试分层、主题说明与单独运行命令 |
 
-- **“改进”请求流程**：用户说“改进”时不得只口头说明或转去继续账号任务；必须把改动落到 `scripts/`、`sim/`、`skills/`、`tests/`、`docs/` 或 `Makefile` 的真实提交，执行 `python3 scripts/aoqi-compliance-guard.py improvement-check --commit <提交号>` 通过后再汇报提交号与测试结果。
+- **“改进”请求流程**：用户说“改进”时不得只口头说明或转去继续账号任务；必须把改动落到 `scripts/`、`sim/`、`skills/`、`tests/`、`docs/` 或 `Makefile` 的真实提交，执行 `python3 scripts/aoqi-compliance-guard.py improvement-check --commit <提交号> --test-log <make check日志>` 通过（改代码/规则/测试、已推送 origin/main、工作区干净、测试全部通过）后再汇报提交号与测试结果。

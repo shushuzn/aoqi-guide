@@ -292,9 +292,11 @@ PROGRESS_MESSAGE_RE = re.compile(r"^关键进展：.+（耗时 \d+(?:\.\d+)?s）
 IMPROVEMENT_CHANGE_PREFIXES = ("scripts/", "sim/", "skills/", "tests/", "docs/", "Makefile")
 
 
-def audit_improvement_commit(commit: str, repo_root: str = ROOT) -> dict[str, Any]:
-    """校验一次“改进”确实落到了代码/规则/测试文件，而不是只口头说明。"""
+def audit_improvement_commit(commit: str, repo_root: str = ROOT,
+                             test_log: str | None = None) -> dict[str, Any]:
+    """校验一次“改进”有真实代码/规则/测试改动、已推送、工作区干净且测试通过。"""
     sha = str(commit or "").strip()
+    issues: list[str] = []
     if not sha:
         return {"ok": False, "issues": ["improvement-check 必须提供 --commit <提交号>"]}
     proc = subprocess.run(
@@ -305,14 +307,43 @@ def audit_improvement_commit(commit: str, repo_root: str = ROOT) -> dict[str, An
         return {"ok": False, "issues": [f"无法读取提交 {sha}：{(proc.stderr or '').strip() or 'git show 失败'}"]}
     files = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
     if not files:
-        return {"ok": False, "issues": [f"提交 {sha} 没有任何文件改动"]}
+        issues.append(f"提交 {sha} 没有任何文件改动")
     touched = [f for f in files if f.startswith(IMPROVEMENT_CHANGE_PREFIXES)]
-    if not touched:
-        return {"ok": False, "files": files,
-                "issues": [f"提交 {sha} 只改了非代码/规则/测试文件，不能算改进：{files}"]}
+    if files and not touched:
+        issues.append(f"提交 {sha} 只改了非代码/规则/测试文件，不能算改进：{files}")
+    pushed = subprocess.run(
+        ["git", "-C", repo_root, "merge-base", "--is-ancestor", sha, "origin/main"],
+        text=True, capture_output=True,
+    )
+    if pushed.returncode != 0:
+        issues.append(f"提交 {sha} 尚未推送到 origin/main")
+    status = subprocess.run(["git", "-C", repo_root, "status", "--porcelain"], text=True, capture_output=True)
+    dirty = [x for x in (status.stdout or "").splitlines() if x.strip()]
+    if dirty:
+        issues.append("工作区不干净：" + "；".join(dirty[:5]))
+    log_text = ""
+    if test_log:
+        try:
+            with open(test_log, encoding="utf-8", errors="ignore") as fh:
+                log_text = fh.read()
+        except OSError as exc:
+            issues.append(f"无法读取测试日志 {test_log}：{exc}")
+        else:
+            matches = re.findall(r"测试汇总：(\d+)/(\d+) 通过", log_text)
+            if not matches:
+                issues.append("测试日志缺少「测试汇总：N/N 通过」记录")
+            else:
+                passed, total = map(int, matches[-1])
+                if passed <= 0 or passed != total:
+                    issues.append(f"测试未全部通过：{passed}/{total}")
+    else:
+        issues.append("improvement-check 必须提供 --test-log <make check 日志>")
     head = subprocess.run(["git", "-C", repo_root, "rev-parse", "HEAD"], text=True, capture_output=True)
-    return {"ok": True, "commit": sha, "files": files, "codeFiles": touched,
-            "head": (head.stdout or "").strip() or None}
+    out = {"ok": not issues, "commit": sha, "files": files, "codeFiles": touched,
+           "pushed": pushed.returncode == 0, "worktreeClean": not dirty,
+           "testSummary": (matches[-1] if test_log and matches else None),
+           "head": (head.stdout or "").strip() or None, "issues": issues}
+    return out
 PROGRESS_MAX_GAP_SEC = 300
 
 
@@ -467,8 +498,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-missing-audit", action="store_true")
     p = sub.add_parser("gate-check", help="校验 replay gate 结果")
     p.add_argument("--gate-file", required=True)
-    p = sub.add_parser("improvement-check", help="校验改进已落到真实代码/规则/测试提交")
+    p = sub.add_parser("improvement-check", help="校验改进已落到真实代码/规则/测试提交且已推送、测试通过")
     p.add_argument("--commit", required=True)
+    p.add_argument("--test-log", required=True, help="make check 输出日志路径")
     p.add_argument("--repo-root", default=ROOT)
     p = sub.add_parser("progress", help="记录一条可见关键进展到回合回执")
     p.add_argument("--receipt", required=True)
@@ -503,7 +535,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "issues": [str(exc)]}, ensure_ascii=False, indent=2))
             return 2
     elif args.cmd == "improvement-check":
-        res = audit_improvement_commit(args.commit, repo_root=getattr(args, "repo_root", ROOT))
+        res = audit_improvement_commit(args.commit, repo_root=getattr(args, "repo_root", ROOT),
+                                       test_log=args.test_log)
     elif args.cmd == "stage-check":
         with open(args.stage_file, encoding="utf-8") as fh:
             stage = json.load(fh)

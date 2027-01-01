@@ -239,24 +239,47 @@ def test_progress_requires_explicit_reply_visibility_marker():
 
 def test_improvement_check_requires_real_code_or_rule_change():
     mod = load_guard()
-    head = subprocess.run(["git", "-C", mod.ROOT, "rev-parse", "HEAD"], text=True,
-                          capture_output=True, check=True).stdout.strip()
-    ok = mod.audit_improvement_commit(head)
-    assert ok["ok"] is True and ok["codeFiles"], ok
-    bad = mod.audit_improvement_commit("not-a-real-commit")
-    assert bad["ok"] is False and any("无法读取提交" in x for x in bad["issues"]), bad
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as logdir:
+        log = os.path.join(logdir, "check.log")
+        with open(log, "w", encoding="utf-8") as fh:
+            fh.write("测试汇总：94/94 通过，并行 8，耗时 1.0s\n")
         subprocess.run(["git", "init", "-q", td], check=True)
         subprocess.run(["git", "-C", td, "config", "user.email", "t@example.com"], check=True)
         subprocess.run(["git", "-C", td, "config", "user.name", "t"], check=True)
+        os.makedirs(os.path.join(td, "scripts"))
+        open(os.path.join(td, "scripts", "x.py"), "w", encoding="utf-8").write("print(1)\n")
+        subprocess.run(["git", "-C", td, "add", "scripts/x.py"], check=True)
+        subprocess.run(["git", "-C", td, "commit", "-q", "-m", "code change"], check=True)
+        sha = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"], text=True,
+                             capture_output=True, check=True).stdout.strip()
+        # 未推送：失败
+        unpushed = mod.audit_improvement_commit(sha, repo_root=td, test_log=log)
+        assert unpushed["ok"] is False and any("尚未推送" in x for x in unpushed["issues"]), unpushed
+        subprocess.run(["git", "-C", td, "update-ref", "refs/remotes/origin/main", sha], check=True)
+        ok = mod.audit_improvement_commit(sha, repo_root=td, test_log=log)
+        assert ok["ok"] is True and ok["codeFiles"] and ok["pushed"] and ok["worktreeClean"], ok
+        bad = mod.audit_improvement_commit("not-a-real-commit", repo_root=td, test_log=log)
+        assert bad["ok"] is False and any("无法读取提交" in x for x in bad["issues"]), bad
+        missing_log = mod.audit_improvement_commit(sha, repo_root=td)
+        assert missing_log["ok"] is False and any("--test-log" in x for x in missing_log["issues"]), missing_log
+        badlog = os.path.join(td, "bad.log")
+        with open(badlog, "w", encoding="utf-8") as fh:
+            fh.write("测试汇总：93/94 通过\n")
+        res_badlog = mod.audit_improvement_commit(sha, repo_root=td, test_log=badlog)
+        assert res_badlog["ok"] is False and any("测试未全部通过" in x for x in res_badlog["issues"]), res_badlog
+        # 只改无关文件不算改进，且脏工作区被拦截
         open(os.path.join(td, "note.txt"), "w", encoding="utf-8").write("verbal only\n")
         subprocess.run(["git", "-C", td, "add", "note.txt"], check=True)
         subprocess.run(["git", "-C", td, "commit", "-q", "-m", "doc note"], check=True)
-        sha = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"], text=True,
-                             capture_output=True, check=True).stdout.strip()
-        noncode = mod.audit_improvement_commit(sha, repo_root=td)
+        sha2 = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"], text=True,
+                              capture_output=True, check=True).stdout.strip()
+        subprocess.run(["git", "-C", td, "update-ref", "refs/remotes/origin/main", sha2], check=True)
+        noncode = mod.audit_improvement_commit(sha2, repo_root=td, test_log=log)
         assert noncode["ok"] is False and any("不能算改进" in x for x in noncode["issues"]), noncode
-    print("  ok  改进必须有真实代码/规则/测试提交，口头说明或改无关文件不通过")
+        open(os.path.join(td, "scripts", "dirty.py"), "w", encoding="utf-8").write("x\n")
+        dirty = mod.audit_improvement_commit(sha, repo_root=td, test_log=log)
+        assert dirty["ok"] is False and any("工作区不干净" in x for x in dirty["issues"]), dirty
+    print("  ok  改进必须有真实代码/规则/测试提交且已推送、工作区干净、测试全部通过")
 
 
 def test_cli_exit_codes():

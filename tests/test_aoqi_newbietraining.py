@@ -910,6 +910,7 @@ def test_set_formation_result_reports_readback_diff():
     joined = " ".join(out["errors"])
     assert "回读丢弃" in joined and "槽位2的205" in joined and "部分变更" in joined, joined
     good = mod.build_set_formation_result(requested, {"ok": True, "svc_ps": requested})
+    assert good["ok"] is True and good["verifiedByReadback"] is True
     assert good["ok"] is True and good["errors"] == [] and good["formationDiff"] is None
     timeout = mod.build_set_formation_result(requested, {"ok": False, "error": "timeout"})
     assert timeout["ok"] is False and timeout["formationDiff"] is None
