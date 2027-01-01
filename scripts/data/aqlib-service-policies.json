@@ -1,0 +1,2772 @@
+{
+ "schema": "aoqi-aqlib-service-policies/1",
+ "generatedAt": "2027-01-01T11:33:50Z",
+ "source": "docs/data/aqlib-api.json",
+ "policyRules": {
+  "readPrefixes": [
+   "get",
+   "has",
+   "is",
+   "list",
+   "find",
+   "check",
+   "validate",
+   "can",
+   "query",
+   "calc",
+   "compute"
+  ],
+  "blockedWriteServices": [
+   "AntiAddictionService",
+   "BuyMaterialService",
+   "BuyOtherClothService",
+   "GoodsService",
+   "LoginService",
+   "SecondPasswordService",
+   "UserNameManager",
+   "WealthManagerService",
+   "WebChargeService",
+   "YearPay"
+  ],
+  "blockedWritePattern": "(charge|pay|buy|exchange|recharge|vip|nickname|rename|password|delete|remove|sell|release|abandon|reset)"
+ },
+ "summary": {
+  "services": 99,
+  "methods": 1909,
+  "read": 828,
+  "writeGuarded": 944,
+  "blocked": 137
+ },
+ "services": {
+  "ActivityService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "checkActivityIsBlocked",
+    "getActivityData",
+    "getBlockedActivityDesc",
+    "getCurrentVersion",
+    "getSceneObject",
+    "hasActivityConfig"
+   ],
+   "writeGuarded": [
+    "init",
+    "loadActInContainer",
+    "loadAndInitNormalActivity",
+    "onSceneDispose",
+    "onSceneRender",
+    "setActOnlineState",
+    "setActivityData"
+   ],
+   "blocked": []
+  },
+  "AmountUpdateService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAddMaterialFailDatas",
+    "getAddMaterialFailToMailDatas",
+    "getMaterialService",
+    "getServerMaterialKey",
+    "getServerMaterialValue"
+   ],
+   "writeGuarded": [
+    "addUserMaterial",
+    "init",
+    "onAmountUpdated",
+    "onReachMax",
+    "onReachMaxToMail",
+    "updateAmount"
+   ],
+   "blocked": []
+  },
+  "AntiAddictionService": {
+   "servicePolicy": "blocked_write",
+   "read": [
+    "checkIsLimitOnlineTime",
+    "checkIsOverHalfTime",
+    "getAvailableTime",
+    "getOnlineTime",
+    "getOnlineTimeInSec",
+    "isHoliday",
+    "isOverHalfTime"
+   ],
+   "writeGuarded": [],
+   "blocked": [
+    "clearLeftMinue2handler",
+    "clearTimer",
+    "halfBonusHandler",
+    "handleHalfTimeAndVeryTired",
+    "handleOnlyVeryTired",
+    "handlePopTipsFlow",
+    "init",
+    "initOneSecTimer",
+    "maxAvailableTime",
+    "noBonusHandler",
+    "onAntiShiftGear",
+    "onInited",
+    "onLogin",
+    "onStartAvaTime",
+    "onStopAvaTime",
+    "showAntiPanel",
+    "showComicHandler",
+    "showCountDialog",
+    "startAvailableTime",
+    "stopAvailableTime",
+    "tenMinHandler",
+    "updateLeftTime"
+   ]
+  },
+  "AstrolabeService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAstrolabeBasicBuff",
+    "getAstrolabeView",
+    "getBattleProperty",
+    "getTraceDefine",
+    "getTraceSlotIcon",
+    "isPetAlreadyLightAll",
+    "isPetNeedLightAll"
+   ],
+   "writeGuarded": [
+    "init",
+    "showBreakthroughPanel",
+    "showLightAllPanel",
+    "showOperationPanel"
+   ],
+   "blocked": []
+  },
+  "AvatarService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAlbumAvatarProxy",
+    "getFullAvatar",
+    "getHeadIcon",
+    "getHeadIconByAvtarInfo",
+    "getMultiClothesView",
+    "getSceneAvatarProxy",
+    "getSp",
+    "getSuitView"
+   ],
+   "writeGuarded": [
+    "init",
+    "onParseComplete",
+    "onParseError"
+   ],
+   "blocked": []
+  },
+  "BattleBackgroundService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAllBackground",
+    "getDaysMap",
+    "getDisplayPreference",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getTinyView",
+    "getUseBackground",
+    "getView",
+    "hasBackgroundData",
+    "hasMaterial",
+    "hasObtained",
+    "isBgChoose"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "goGet",
+    "init",
+    "initItems",
+    "initMyItems",
+    "initUse",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "onLoadData",
+    "pushChosen",
+    "setChooseGround",
+    "setDisplayPreference",
+    "setGView",
+    "setUse",
+    "setView",
+    "showInContainer",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "BattleBarrageService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAllItem",
+    "getBarrageRes",
+    "getCurBattleBarrageId",
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getItem",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getTinyView",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "gotoGet",
+    "init",
+    "initConfig",
+    "initItems",
+    "initMyItems",
+    "initUse",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "onLoadData",
+    "setCurBattleBarrageId",
+    "setGView",
+    "setUse",
+    "setView",
+    "transformToClientId",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "BattleCardFaceService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAllCardFace",
+    "getCardFaceData",
+    "getCardFaceDefine",
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getTinyView",
+    "getView",
+    "hasMaterial",
+    "hasObtained",
+    "isCardFaceChosen"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initItems",
+    "initMyItems",
+    "initUse",
+    "loadCardFaceFguiRes",
+    "loadCardFaceRes",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "onLoadData",
+    "pushChosen",
+    "setChooseCardFace",
+    "setGView",
+    "setUse",
+    "setView",
+    "setupAvatar",
+    "showInContainer",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "BattleLoadingStyleService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAllStyle",
+    "getDaysMap",
+    "getDisplayPreference",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getStyle",
+    "getTinyView",
+    "getUseStyle",
+    "getView",
+    "hasMaterial",
+    "isStyleChosen"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initItems",
+    "initMyItems",
+    "initUse",
+    "loadStyleRes",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "onLoadData",
+    "pushChosen",
+    "setChooseStyle",
+    "setDisplayPreference",
+    "setGView",
+    "setUse",
+    "setView",
+    "showInContainer",
+    "showPanel",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "BattleService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "checkCanFight",
+    "checkCanFightSeries",
+    "checkIsFormationEmpty",
+    "checkIsFormationEmptyWithCallback",
+    "getAvailableTime",
+    "getShowBuffStateByKey",
+    "getSimpleResState",
+    "hasAvailableMonster",
+    "hasAvailableTime",
+    "isFighting"
+   ],
+   "writeGuarded": [
+    "init",
+    "onBattleDispose",
+    "playBattleFlow",
+    "playBattleResult",
+    "playBattleResultWithCallback",
+    "playBattleResultWithCallbackAndSetOperionVisible",
+    "playFlashBattle",
+    "setForceSimpleBattleRes",
+    "setIsFighting",
+    "setShowBuffStateByKey",
+    "setSimpleResState"
+   ],
+   "blocked": []
+  },
+  "BuddyListService": {
+   "servicePolicy": "write_guarded",
+   "read": [],
+   "writeGuarded": [
+    "init",
+    "showFriendManagementPanel",
+    "showPanel",
+    "showSelectBuddyPanel",
+    "updateGroupRecord",
+    "updateRecords"
+   ],
+   "blocked": []
+  },
+  "BuddyService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "canGetTag",
+    "checkMyBuddyQuantity",
+    "getAllSpecialFriend",
+    "getAndUpdateBuddySign",
+    "getBlockList",
+    "getBuddy",
+    "getBuddyData",
+    "getBuddyList",
+    "getBuddyPermissionAcceptedList",
+    "getBuddyPermissionList",
+    "getBuddyPermissionListByType",
+    "getCloseBuddyPermissionList",
+    "getCloseFriendList",
+    "getMyActiveDays",
+    "getMySign",
+    "getRecentContactsList",
+    "getSpecialBuddyPermissionList",
+    "getSpecialFriendList",
+    "getTag",
+    "hasGetTag",
+    "hasOpenCloseFriendOnlineRemind",
+    "isBlock",
+    "isBuddy",
+    "isCloseFriend",
+    "isOnline"
+   ],
+   "writeGuarded": [
+    "dispatchBuddyEventByETAndUN",
+    "finishBlockRequest",
+    "handleCloseFriendRequest",
+    "handleSpecialFriendRequest",
+    "impShowAddFriendPanel",
+    "init",
+    "initListener",
+    "onBuddyAdded",
+    "onBuddyRequest",
+    "onBuddyStateUpdate",
+    "onChangeBuddyBlock",
+    "onCloseFriendAdded",
+    "onCloseFriendSayHi",
+    "onCloseValueUpdate",
+    "onGetAllMsgs",
+    "onGetOfflineMsg",
+    "onHandleAddNearBuddyRequest",
+    "onHandleRequest",
+    "onLoadBuddylist",
+    "onReceiveCloseFriendRequest",
+    "onSayHi",
+    "onSendCloseFriendRequest",
+    "onSpecialFriendUpdate",
+    "sayHi",
+    "seedGetBuddyLocation",
+    "sendAddBuddyRequest",
+    "sendBuddyPermissionResponse",
+    "sendCloseFriendRequest",
+    "setBuddyBlockStatus",
+    "setBuddyBlockStatusWithCallback",
+    "setBuddyGroup",
+    "setMySign",
+    "setOnlineRemindState",
+    "showBeSpecialFriendPanel",
+    "showBecomeCloseFriendPanel",
+    "showBlockCloseFriendPanel",
+    "showBuddyRequestAcceptedPanel",
+    "showBuddyRequestPanel",
+    "showCloseFriendIntroducePanel",
+    "showCloseFriendLimitPanel",
+    "showCloseFriendSayHiPanel",
+    "showCloseValueIntroducePanel",
+    "showCloseValueRecordPanel",
+    "showHandleCloseFriendRequestPanel",
+    "showMyRelativeNetworkPanel",
+    "showSpecialFriendRefusePanel",
+    "showSpecialFriendRequestPanel",
+    "showSpecialFriendTabPanel"
+   ],
+   "blocked": [
+    "deleteCloseFriend",
+    "onDeleteBatchBuddy",
+    "onDeleteBuddy",
+    "onDeleteCloseFriend",
+    "removeBuddy",
+    "removeBuddyBatch",
+    "showHasRemoveCloseFriendPanel",
+    "showRemoveCloseFriendPanel",
+    "showSpecialFriendRemove"
+   ]
+  },
+  "BuyMaterialService": {
+   "servicePolicy": "blocked_write",
+   "read": [],
+   "writeGuarded": [],
+   "blocked": [
+    "buySingleMaterial",
+    "init",
+    "onBuyGoods",
+    "showBuySingleMaterialPanel"
+   ]
+  },
+  "BuyOtherClothService": {
+   "servicePolicy": "blocked_write",
+   "read": [
+    "getExchangeInfoById",
+    "getGainMethod"
+   ],
+   "writeGuarded": [],
+   "blocked": [
+    "init"
+   ]
+  },
+  "CarnivalRunService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getCarnivalRunActInfoById",
+    "getCarnivalRunNoticeIcon",
+    "isThisActRunningNow"
+   ],
+   "writeGuarded": [
+    "init",
+    "loadConfig"
+   ],
+   "blocked": []
+  },
+  "ChangePetSkinService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "checkHadGotSkinByRaceId",
+    "getAllPetSkins",
+    "getFusionPoster",
+    "getGroupAllSkinIdByOne",
+    "getInteractiveHDPosterUnit",
+    "getLatestRaceIdByRaceId",
+    "getMultiForm",
+    "getPetCollectionPanel",
+    "getRaceIdByGroupId",
+    "getSuitableRaceIdBySkinId",
+    "getSwitchSkinPetRaceIds",
+    "getXChangeableDependentId",
+    "isNotAPoster",
+    "isPoster",
+    "isSkin"
+   ],
+   "writeGuarded": [
+    "init",
+    "loadConfig",
+    "showPosterPanel",
+    "showSkinCollectionPanel",
+    "showSkinDetailPanel",
+    "showSkinDetailPanelNew",
+    "showSkinSharePanel",
+    "showSwithcPetSkinPanel",
+    "viewEffectByRaceId"
+   ],
+   "blocked": []
+  },
+  "ChatBubbleService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "canUse",
+    "getAllBubbles",
+    "getBubbleById",
+    "getConditionItemQuantity",
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial",
+    "hasObtained"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "addRenderCandidate",
+    "clear",
+    "configure",
+    "connectItems",
+    "createUnknownDefinition",
+    "doGetView",
+    "init",
+    "initItems",
+    "itemQuantity",
+    "loadInventory",
+    "notIsEmpty",
+    "notifyInventoryChanged",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onConditionItemChanged",
+    "onGetView",
+    "onInited",
+    "onInventoryChanged",
+    "onItemsReady",
+    "renderBubble",
+    "renderDefinition",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "ChatEmojiService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "canUse",
+    "getAllExpressions",
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getExpressionById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial",
+    "hasObtained"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "configure",
+    "createUnknownDefinition",
+    "doGetView",
+    "init",
+    "initItems",
+    "loadInventory",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "onInventoryChanged",
+    "renderEmoji",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "ChatService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getChatPanel",
+    "getChatPanelG",
+    "getChatRecvMsgModule",
+    "getChatSendMsgModule",
+    "getMiniChatPanel",
+    "getModernChatPanel"
+   ],
+   "writeGuarded": [
+    "appendChatInfo",
+    "channelKey",
+    "coverFaceId",
+    "dispose",
+    "finishMainPreparation",
+    "hideModernChatPanel",
+    "init",
+    "openPanel",
+    "openPrivateChat",
+    "receiveSystemMessage",
+    "recoverFaceId",
+    "setPanelFactory",
+    "showChatPanel",
+    "showFacePanel",
+    "showModernChatPanel",
+    "showPreparedMainPanel",
+    "showSharePanel",
+    "showWorldChatPanel",
+    "showZoneChatPanel",
+    "shrink",
+    "version1SendMsgModule"
+   ],
+   "blocked": []
+  },
+  "ClothesService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAvatarInfoByModelType",
+    "getBatchUsersWearingClothes",
+    "getClothesDataById",
+    "getClothesDataByNo",
+    "getClothesDatas",
+    "getConflictClothes",
+    "getCurAvatarStr",
+    "getCurModelType",
+    "getDaysMap",
+    "getDefaultPartsDataById",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyAvatarInfo",
+    "getMyClothesInfoById",
+    "getMyClothesInfos",
+    "getMyCurCustomizeSuitId",
+    "getMyCustomizeSuitInfo",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getMySuitsData",
+    "getNewUserMaterial",
+    "getObjects",
+    "getOthersAvatarInfo",
+    "getSuitDataById",
+    "getSuitsData",
+    "getView",
+    "getViewUrl",
+    "hasAllClothes",
+    "hasMaterial",
+    "hasSuit",
+    "isDressSuit"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "formatAvatarStr",
+    "handleFormatClothesStr",
+    "init",
+    "initCloths",
+    "initMyCloths",
+    "myAvatarInfo",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetBatchUserWearingCloth",
+    "onGetView",
+    "onInited",
+    "onUserVarUpdate",
+    "setClothUsed",
+    "setGView",
+    "setView",
+    "updateCurCustomizeSuitId",
+    "updateCustomizeSuit",
+    "updateCustomizeSuitName",
+    "updateMyWearingClothes",
+    "useMaterial"
+   ],
+   "blocked": [
+    "handleClothesIllegalReset",
+    "removeObject"
+   ]
+  },
+  "CommonConstants": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getValue"
+   ],
+   "writeGuarded": [
+    "init",
+    "optValue"
+   ],
+   "blocked": []
+  },
+  "ControlBarService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getMailIcon"
+   ],
+   "writeGuarded": [
+    "hideControlBar",
+    "init",
+    "showAdventurePanel",
+    "showChatPanel",
+    "showControlBar",
+    "showGoToStrengthen"
+   ],
+   "blocked": []
+  },
+  "DailyTaskService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getFinishedTasksNum"
+   ],
+   "writeGuarded": [
+    "finishDiamondTask",
+    "init",
+    "showDailyTaskPanel",
+    "showDailyTaskPanelSplit",
+    "updateIcon"
+   ],
+   "blocked": []
+  },
+  "DragonSoulService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDragonSoulInfoTipPanel",
+    "getMySoulPower"
+   ],
+   "writeGuarded": [
+    "init",
+    "onSceneInited",
+    "onValueChanged",
+    "showDragonSoulInfo",
+    "showNoticePanel"
+   ],
+   "blocked": []
+  },
+  "Equipment4PetItemService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getEquipment4PetItemById",
+    "getGIconByIdAndType",
+    "getGView",
+    "getIconByIdAndType",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetIconByIdAndType",
+    "doGetView",
+    "init",
+    "initItems",
+    "initMyItems",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "Equipment4PetService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAllEquipment",
+    "getAllEquipmentArr",
+    "getAllEquipmentArrWithCallback",
+    "getAllInfo",
+    "getBattlePowerBySeq",
+    "getBattlePropertyBySeq",
+    "getEquipmentInfoByDefineId",
+    "getEquipmentPropertyRateByDefineIdAndLevel",
+    "getFormationTipsString",
+    "getIconByDefineId",
+    "getIconByEquipment",
+    "getIconByString",
+    "getPetDefEquipmentComs",
+    "getPetEquipmentIcons",
+    "getPorpetyByPetInfo",
+    "getTopLevelByDefineId",
+    "getTotalEffectTipsString"
+   ],
+   "writeGuarded": [
+    "addQualityByEquipment",
+    "init",
+    "initConfig",
+    "loadConfig",
+    "onGetEquipments",
+    "showEquipDetail",
+    "showEquipPanelWithPet",
+    "showGetWay",
+    "showHandBook",
+    "showLevelUpPanelWithPet",
+    "showReplacePanelWithPet"
+   ],
+   "blocked": []
+  },
+  "FaceService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getFace",
+    "getFaceIds",
+    "getFaceTips"
+   ],
+   "writeGuarded": [
+    "init"
+   ],
+   "blocked": []
+  },
+  "FishService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getFishById",
+    "getFishCombination",
+    "getFishCombinationQuantity",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyFish",
+    "getMyFishById",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initFish",
+    "initMyFish",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "FlowerService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "checkSpecialDay",
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getFlowerById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyFlowerById",
+    "getMyFlowerQuantityById",
+    "getMyFlowers",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initFlowers",
+    "initMyFlowers",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "onUseMaterial",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "FormationService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAffixAttribute",
+    "getAllAffixAttributes",
+    "getCurrentBattleItem",
+    "getCurrentFormation",
+    "getCurrentFormationId",
+    "getCurrentFormationPet",
+    "getCurrentFormationPlanId",
+    "getDefaultHeroSkillId",
+    "getDefaultPsychicsSkillId",
+    "getDefaultTransformSkillId",
+    "getFormationBattlePower",
+    "getFormationBattlePowerRiding",
+    "getFormationDefine",
+    "getFormationImageByParam",
+    "getFormationsAvailable",
+    "getHeroSkillDefinesById",
+    "getHeroSkillTips",
+    "getLeagueRentPets",
+    "getLegendSkillDefineAvailable",
+    "getLegendSkillDefinesById",
+    "getMyFormation",
+    "getMyFormationById",
+    "getMyFormationDefineByType",
+    "getMyStudyedFormations",
+    "getPetBriefInfoOnFormation",
+    "getPetList",
+    "getPsychicsSkillDefinesById",
+    "getQiYunEffectDefineById",
+    "getShowHeroSkillDefinesById",
+    "getSpeed",
+    "getSuLingDesc",
+    "getSuLingEffectDefineById",
+    "getTransformSkillDefineById",
+    "isCurrentFormationEmpty",
+    "isCurrentFormationPetHasHp",
+    "isFormationEmpty",
+    "isFormationHasRentPet",
+    "isFormationPetHasHp",
+    "isHeroSkillDefineEffect",
+    "isHeroSkillDefineEffectForm",
+    "isHeroSkillShow"
+   ],
+   "writeGuarded": [
+    "armBattleItem",
+    "attrEqual",
+    "autoSetFormation",
+    "changeFormation",
+    "generateSystemDefaultFormationList",
+    "init",
+    "linkPetRelations",
+    "loadConfig",
+    "onFirstSceneInited",
+    "onLoadFormationInfos",
+    "openRecordDefendPanel",
+    "petBriefInfo2formationPetInfo",
+    "petIsAutoEffect",
+    "setFormPosition",
+    "setFormPositionWithPlans",
+    "setTransformEffect",
+    "setTransformSkillIcon",
+    "showBossFormation",
+    "showFormationTips",
+    "showMainPanel",
+    "showMainPanelFlexibly",
+    "showMainPanelFlexiblyPVP",
+    "unarmBattleItem",
+    "updateFormationSkills",
+    "updateServerData"
+   ],
+   "blocked": [
+    "removeRentPetFromPs",
+    "resetTransformEffect"
+   ]
+  },
+  "GetMaterialDataService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getMaterialData"
+   ],
+   "writeGuarded": [
+    "init",
+    "onGetData"
+   ],
+   "blocked": []
+  },
+  "GetMaterialOutputService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getOutPutByMaterialData"
+   ],
+   "writeGuarded": [
+    "afterInit",
+    "init"
+   ],
+   "blocked": []
+  },
+  "GoodsService": {
+   "servicePolicy": "blocked_write",
+   "read": [
+    "checkBuyGoods",
+    "checkSpecialDay",
+    "getGoods",
+    "getGoodsMap"
+   ],
+   "writeGuarded": [],
+   "blocked": []
+  },
+  "HonorMedalService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getMedalDetails",
+    "getMyMedalNum",
+    "getMyTotalHonorValue",
+    "hasNewOnlineAchievement"
+   ],
+   "writeGuarded": [
+    "chooseMedalShowInUserCard",
+    "init",
+    "loadConfig",
+    "loadMedalIcon",
+    "onInitScene",
+    "onPlayerEnterRoom",
+    "onUserVarUpdate",
+    "renderMyShowedMedal",
+    "showMainPanel"
+   ],
+   "blocked": []
+  },
+  "HudService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getHudData",
+    "getHudIcon"
+   ],
+   "writeGuarded": [
+    "addHudIcon",
+    "addRedDot",
+    "hide",
+    "init",
+    "onSceneRender",
+    "setHudRaceId",
+    "show",
+    "showAdjHudPanel",
+    "showHudPanel"
+   ],
+   "blocked": [
+    "removeHudIcon",
+    "removeRedDot"
+   ]
+  },
+  "IdealPetService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getFormationPetInfoObject",
+    "getHypotheticalPet",
+    "getHypotheticalPetBySetId",
+    "hasConfig"
+   ],
+   "writeGuarded": [
+    "init",
+    "loadConfig"
+   ],
+   "blocked": []
+  },
+  "InteractHelper": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getCDPrice",
+    "getNewChangeSetId",
+    "getSplitDelim",
+    "isInTimePeriod",
+    "isVeryTired",
+    "isVeryTiredWithTips"
+   ],
+   "writeGuarded": [
+    "addHeroSkillById",
+    "addLastWeekLabel",
+    "applyGray",
+    "challengeInterfacePack",
+    "clearFilters",
+    "doSthTheFirstTime",
+    "handleErrCode",
+    "handleExtErrCode",
+    "init",
+    "loadPlayMovie",
+    "newAct",
+    "paresTimeStr2Date",
+    "parse2Date",
+    "playMovie",
+    "playSpineComic",
+    "playSpineMovie",
+    "sendXtMsgWithCallback",
+    "setGetPetPanel",
+    "setHeroSkillById",
+    "shouldAcceptResponse",
+    "showAttrFilterWithClose",
+    "showBonus",
+    "showGetPetPanel",
+    "showJobFilterWithClose",
+    "showNotEnabledDialog",
+    "showPetGainExpPanel",
+    "showTypeFilterWithClose"
+   ],
+   "blocked": [
+    "onFormulaExchange",
+    "showStrangeBuyPanel"
+   ]
+  },
+  "ItemService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getItemById",
+    "getItemViewById",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyItemById",
+    "getMyItemQuantityById",
+    "getMyItemsByType",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initItems",
+    "initMyItems",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "onUseMaterial",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "LeagueItemService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initItems",
+    "initMyItems",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "LeagueRentService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getRentPetById",
+    "getRentPetExpireTime",
+    "getRentPets",
+    "getRentSkinExpireTime",
+    "hasAnyHire",
+    "hasSkinRentPermission",
+    "isRentPet",
+    "listenChanges"
+   ],
+   "writeGuarded": [
+    "guardPetLeaseCallback",
+    "init",
+    "loadHireState",
+    "onHireChanged",
+    "onInited",
+    "showLeagueRentPanel",
+    "updateHireState",
+    "wasRentPet"
+   ],
+   "blocked": []
+  },
+  "LeagueService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getLeagueIcon",
+    "getLeagueUpgradeCost",
+    "getMyBuildingById",
+    "getMyBuildingList",
+    "getMyLeagueInfo",
+    "getMyLeagueMemberList",
+    "getOtherLeagueInfo"
+   ],
+   "writeGuarded": [
+    "addMessage",
+    "chat",
+    "convertLv",
+    "doBuildingHandler",
+    "enterLeagueScene",
+    "init",
+    "inited",
+    "invite",
+    "joinLeague",
+    "leagueRecruit",
+    "showBuildingUpgradePanel",
+    "showLeagueHallPanel",
+    "showLeagueListPanel",
+    "showMyLeaguePanel",
+    "showOtherLeaguePanel"
+   ],
+   "blocked": []
+  },
+  "LegendItemService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "LegendService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getGRecommendStone",
+    "getItemDefine",
+    "getItemDefinesAll",
+    "getItemTips",
+    "getItemsAll",
+    "getRecommendStone",
+    "getSkillTips",
+    "getStoneGIcon",
+    "getStoneIcon",
+    "getStonesAll"
+   ],
+   "writeGuarded": [
+    "init",
+    "showLegendSkillIntroPanel",
+    "showLegendStonePreviewPanel",
+    "showMainPanel",
+    "showPerfectPanel"
+   ],
+   "blocked": []
+  },
+  "LoginService": {
+   "servicePolicy": "blocked_write",
+   "read": [],
+   "writeGuarded": [],
+   "blocked": [
+    "doLogin",
+    "playBattle",
+    "showLoginPanel",
+    "showRealNamePanel",
+    "showRenamePanel",
+    "tryAutoLogin"
+   ]
+  },
+  "MarqueeService": {
+   "servicePolicy": "write_guarded",
+   "read": [],
+   "writeGuarded": [
+    "init",
+    "showSystemMessage"
+   ],
+   "blocked": []
+  },
+  "MaterialFactory": {
+   "servicePolicy": "read_only",
+   "read": [
+    "getService"
+   ],
+   "writeGuarded": [],
+   "blocked": []
+  },
+  "MaterialUseService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getUseDefine"
+   ],
+   "writeGuarded": [
+    "handleEvent",
+    "handlerFinishCallback",
+    "init",
+    "initListener",
+    "initService",
+    "onUseMaterial",
+    "showEvolutionPanel",
+    "showGainExpPanel",
+    "showLevelUpPanel"
+   ],
+   "blocked": []
+  },
+  "MaterialViewLoader": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getGView",
+    "getView"
+   ],
+   "writeGuarded": [
+    "doGetView",
+    "doSetView",
+    "setView"
+   ],
+   "blocked": []
+  },
+  "MoneyService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAobi",
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMoneyByMoneytpye",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initMoneys",
+    "initMyMoneys",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "MultipleFormPetService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getSwitchPetRaceIds"
+   ],
+   "writeGuarded": [
+    "customSwitchForm",
+    "customSwitchFormWithServer",
+    "init",
+    "loadConfig",
+    "switchForm"
+   ],
+   "blocked": []
+  },
+  "NNameCardService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getMyNickNameCardById",
+    "getNewUserMaterial",
+    "getNickNameCardById",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "initMyNickNameCard",
+    "initNickNameCard",
+    "removeObject"
+   ]
+  },
+  "NickNameCardService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "canGetNewCard",
+    "getCurTryShowNickNameCard",
+    "getMyNickNameCardQuantity",
+    "getNickNameCardByStr",
+    "getNickNameCardCapacity",
+    "getNickNameCardStrByUserId",
+    "getNickNameMaxCardCapacity",
+    "getNickNameStrByStr",
+    "isNickNameCardNeedSave"
+   ],
+   "writeGuarded": [
+    "init",
+    "showMainPanel"
+   ],
+   "blocked": [
+    "showDeleteCardPanel"
+   ]
+  },
+  "NobleScoreService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getMyNobleScore",
+    "getMyNobleScoreQuantity",
+    "getNewUserMaterial",
+    "getNobleScore",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initMyNobleScores",
+    "initNobleScores",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "OfflineMsgService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getMsgConntainer",
+    "getOfflineMsg"
+   ],
+   "writeGuarded": [
+    "init"
+   ],
+   "blocked": []
+  },
+  "OpenablePackageService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getMyPackageById",
+    "getNewUserMaterial",
+    "getObjects",
+    "getPackageById",
+    "getPackageItemInfo",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "handleOpenPackageResult",
+    "init",
+    "initItems",
+    "initMyItems",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "showOpenablePackagePreview",
+    "showUseOpenablePackagePanel",
+    "updateMaterialMap",
+    "useMaterial",
+    "useRandomPackage",
+    "useSelectPackage"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "PackService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getMyPackById",
+    "getNewUserMaterial",
+    "getObjects",
+    "getPackById",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initItems",
+    "initMyItems",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "PetBadgeService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getBadgeDescWithColor",
+    "getBadgeExclusiveDefine",
+    "getBadgeGIcon",
+    "getBadgeIcon",
+    "getBadgeJobDefine",
+    "getBadgeJobNameWithLevel",
+    "getBadgeName",
+    "getBattlePower",
+    "getBattleProperty",
+    "getMaxBattlePower",
+    "getMaxLevel",
+    "getUpgradeMaterial",
+    "isAvailableId",
+    "isPerfect"
+   ],
+   "writeGuarded": [
+    "init",
+    "showJobLevelEffect",
+    "showMainPanel"
+   ],
+   "blocked": []
+  },
+  "PetDataService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "cancelPetPackageAutoHeal",
+    "checkNeedSendFormtionPs",
+    "checkPet",
+    "checkPetInPack",
+    "getAvailablePetIconFaceIdAfter10000",
+    "getClosedEffectRaceIds",
+    "getCurFollowPetId",
+    "getMyPetByPetId",
+    "getMyPets",
+    "getPackCapacity",
+    "getPetByPetId",
+    "getPetDataItemByRaceId",
+    "getPetEffectClosedRaceIds",
+    "getPetEvoLinkAllRaceIds",
+    "getPetEvoRequiredRace",
+    "getPetExpByRaceIdAndLevel",
+    "getPetFollowBuffInfo",
+    "getPetOrderEvoLink",
+    "getPetRelatives",
+    "getPetStateByRaceIds",
+    "getSummonedPetPowerCoeff",
+    "isPetEffectClosedByRaceId",
+    "isPetInfoPanelExists",
+    "isPetRentSys",
+    "isSetPetPackageAutoHeal",
+    "isYuanliSkillOpen"
+   ],
+   "writeGuarded": [
+    "addSkillExtTipsAuto",
+    "changePetName",
+    "closePetEffectByRaceId",
+    "finishAllInit",
+    "finishGetSkinSvc",
+    "handleDispatchEvt",
+    "healPet",
+    "healPetBatch",
+    "healPetBatchFree",
+    "init",
+    "initPetEvoConfig",
+    "initPetInfoConfig",
+    "initPetRelativeConfig",
+    "initPetSummonConfig",
+    "markCarryPet",
+    "markSummonPet",
+    "newSequence",
+    "onGetPetPackList",
+    "onGetSinglePetView",
+    "onHealPetBatch",
+    "onHealPetBatchFree",
+    "onPetGainExp",
+    "onPetHealSingle",
+    "onPetPackChanged",
+    "onPetPropertyChanged",
+    "onPetWarehouseChange",
+    "onSetPackSequence",
+    "onSetPetFollow",
+    "onSystemRentPetChange",
+    "onUserVarUpdate",
+    "onViewSinglePet",
+    "openEffectTempByRaceId",
+    "openPetEffectByRaceId",
+    "sendPet2Package",
+    "sendPet2Storage",
+    "setPetFollow",
+    "setPetPackageAutoHeal",
+    "showPetEvoPanelByRaceId",
+    "showPetInfoPanelByRaceId",
+    "showSortPanel",
+    "updatePetsRelationEffect",
+    "viewSinglePet"
+   ],
+   "blocked": [
+    "deletePetByPetId"
+   ]
+  },
+  "PetDictionaryDataService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAllDatas",
+    "getDataItemByRaceId",
+    "getPetRecommendRedStarIds",
+    "getResourceOverrideFaceId"
+   ],
+   "writeGuarded": [
+    "init"
+   ],
+   "blocked": []
+  },
+  "PetIconService": {
+   "servicePolicy": "read_only",
+   "read": [
+    "getPetGIcon",
+    "getPetIcon"
+   ],
+   "writeGuarded": [],
+   "blocked": []
+  },
+  "PetWarehouseService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getCommonPetHouseFreeTipsG"
+   ],
+   "writeGuarded": [
+    "close",
+    "sendPetToPackage",
+    "sendPetToPackageWithNoPanel",
+    "show",
+    "viewAllPetInWarehouse"
+   ],
+   "blocked": []
+  },
+  "PlantItemService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getMyPlantItemById",
+    "getMyPlantItems",
+    "getNewUserMaterial",
+    "getObjects",
+    "getPlantItemById",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initMyPlantItems",
+    "initPlantItems",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "PlantSeedService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getMySeedById",
+    "getMySeeds",
+    "getNewUserMaterial",
+    "getObjects",
+    "getSeedById",
+    "getSeedByOutPutId",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initMyPlantSeeds",
+    "initPlantSeeds",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "PlantService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getFarmLandByIndex",
+    "getFarmLevelUpByLevel",
+    "getFarmLevels",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyFarmInfo",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getPlantById",
+    "getScenePlant",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "expandFarmLand",
+    "harvestPlant",
+    "init",
+    "initMyFarm",
+    "initPlants",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetFarmLevel",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "updateFarmExp",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "PrettyImpressService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getBarrageSprite",
+    "getImpressMainPanel",
+    "getImpressProxy",
+    "getImpressTypeConfig",
+    "getImpressUserInfoWithCb",
+    "getMyImpressUserInfo",
+    "getSystemImpressIds"
+   ],
+   "writeGuarded": [
+    "init",
+    "onInited",
+    "openDelImpressPanel",
+    "openSetImpressPanel",
+    "readAll",
+    "showMainPanel",
+    "showRankPanel"
+   ],
+   "blocked": []
+  },
+  "ProficientService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getProficientGIcon",
+    "getProficientIcon",
+    "getProficientInfo",
+    "getProficientTips",
+    "isOpenProficient"
+   ],
+   "writeGuarded": [
+    "init",
+    "showActivatePanel",
+    "showProficientInroduce",
+    "showSelectProficient",
+    "showUpgradePanel"
+   ],
+   "blocked": []
+  },
+  "ProficientTreasuryService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "isHasBoxOpen",
+    "isHasInvite"
+   ],
+   "writeGuarded": [
+    "gainProficient",
+    "init",
+    "playGetBoxMov",
+    "showHarvestPanel",
+    "showMainPanel",
+    "showRecvInvitePanel",
+    "showSomeOnePanel"
+   ],
+   "blocked": []
+  },
+  "PromoteNewbieService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getInfo",
+    "isFinished"
+   ],
+   "writeGuarded": [
+    "initTask",
+    "loadScene",
+    "onSceneInited"
+   ],
+   "blocked": []
+  },
+  "QualifyingCompetitionService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getMyQualifyingInfo"
+   ],
+   "writeGuarded": [
+    "init",
+    "loadConfig",
+    "showLiveTipsPanel",
+    "showMainPanel",
+    "showOffLineCompetitionPropagandaPanel",
+    "showOtherDefendFormationPanel"
+   ],
+   "blocked": []
+  },
+  "QuestionBankService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getNotReadMailCnt",
+    "isHasUnGetGiftOnce"
+   ],
+   "writeGuarded": [
+    "closePanel",
+    "init",
+    "onGetNewMail",
+    "onGetNotReadMailCount",
+    "onReadMail",
+    "showPanel",
+    "updateUnreadMail"
+   ],
+   "blocked": []
+  },
+  "RandomGuardStoneService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initItems",
+    "initMyItems",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "RelationService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getPetRelationTeams",
+    "getRelationEffect"
+   ],
+   "writeGuarded": [
+    "init",
+    "loadConfig",
+    "parseRelationData",
+    "showGuidePanel",
+    "showPetTeamListPanel",
+    "showTeamListPanel"
+   ],
+   "blocked": []
+  },
+  "RentPetService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getActConf",
+    "getAllowFormationEmptyAct",
+    "getCnt",
+    "getRentPetInfo",
+    "getSystemPetById",
+    "getSystemPetList",
+    "hasCntLimit",
+    "hasGotNewRentPet",
+    "isRentPet"
+   ],
+   "writeGuarded": [
+    "init",
+    "loadConfig",
+    "showRentPetPanel",
+    "switchSummonedPet",
+    "tryPlayRecyclePetMov"
+   ],
+   "blocked": [
+    "resetHasGotNewRentPet"
+   ]
+  },
+  "RideItemCardService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "RidePetCardService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "RideSealCardService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "RideService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAllItemCardDefine",
+    "getAllPetCardDefine",
+    "getAllSealCardDefine",
+    "getItemCardMaterialById",
+    "getItemCardViewByMaterialId",
+    "getPetCardMaterialById",
+    "getRideCollectionPanel",
+    "getRidePetCardInfoByOwnId",
+    "getSealCardMaterialById",
+    "getSkillInfoByIdAndLevel",
+    "getUserAllPetCardInfos",
+    "getUserAllPetCardInfosRideable",
+    "getUserSealCardNumByMaterialId",
+    "validateRide"
+   ],
+   "writeGuarded": [
+    "afterInit",
+    "init",
+    "ride",
+    "showMainPanel",
+    "showPublicityPanel",
+    "showUnsealedPanel",
+    "unRide"
+   ],
+   "blocked": [
+    "showChargePanel"
+   ]
+  },
+  "RobotAssistService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "hasButlerGift"
+   ],
+   "writeGuarded": [
+    "closeQiqiPanel",
+    "haveRedGift",
+    "init",
+    "loadConfig",
+    "onInited",
+    "showQiQiButler",
+    "showQiQiIconPanel",
+    "tryShowTabPage"
+   ],
+   "blocked": [
+    "haveVipOneKeyGift",
+    "showVipBuyPackPanel",
+    "vipOtherActUpdate",
+    "vipPurpleShopUpdate",
+    "vipRedShopUpdate"
+   ]
+  },
+  "SacredEquipmentService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getBattlePower",
+    "getBattleProperty",
+    "getMaxBattlePower",
+    "getMaxBattlePowerByInfo",
+    "getMaxStageLevel",
+    "getMaxStarLevel",
+    "getSacredEquipmentDescWithColor",
+    "getSacredEquipmentIcon",
+    "getSacredEquipmentInfo",
+    "getSacredEquipmentItemInfos",
+    "getSacredEquipmentName",
+    "getSacredEquipmentNameWithLevel",
+    "getStageIcon",
+    "getStageLevelDefineBySlot",
+    "getStagePorpetyByPetInfo",
+    "getStageUpgradeMaterial",
+    "getStarIcon",
+    "getStarLevelDefineBySlot",
+    "getStarPorpetyByPetInfo",
+    "getStarUpgradeMaterial",
+    "isAvailableId",
+    "isPerfect"
+   ],
+   "writeGuarded": [
+    "init",
+    "loadConfig",
+    "showCostListPanel",
+    "showHandBook",
+    "showMainPanel"
+   ],
+   "blocked": []
+  },
+  "SecondPasswordService": {
+   "servicePolicy": "blocked_write",
+   "read": [
+    "isNeedValidate"
+   ],
+   "writeGuarded": [],
+   "blocked": [
+    "init",
+    "showMainPanel"
+   ]
+  },
+  "SequenceHandleService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "validateDone"
+   ],
+   "writeGuarded": [
+    "init",
+    "onNext",
+    "onSceneInit"
+   ],
+   "blocked": []
+  },
+  "StarGodItemService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyItemById",
+    "getMyItemQuantityById",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getStarGodItemById",
+    "getStarGodItemByName",
+    "getStarGodTypeData",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initItems",
+    "initMyItems",
+    "initNameToItem",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "StarGodService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "checkCanEquipStargodOnPet",
+    "getBattlePower",
+    "getBattleProperty",
+    "getEffectInfoX",
+    "getNameColor",
+    "getPetStarGodIcons",
+    "getPropertyByDefineId",
+    "getStarGod",
+    "getStarGodPowerTipsString",
+    "getStargodByIdG"
+   ],
+   "writeGuarded": [
+    "init",
+    "selectChangeableMapping",
+    "selectChangeableMappingD",
+    "showStarGodPackage",
+    "showStarGodPanel"
+   ],
+   "blocked": []
+  },
+  "StrengthenComboService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "checkPetHasStrengthCombo",
+    "checkPetIsReachCombo",
+    "getStrengthenItemDesc",
+    "getStrengthenItemIcon",
+    "getStrengthenItemIconBySize"
+   ],
+   "writeGuarded": [
+    "init",
+    "initConfig",
+    "loadConfig",
+    "showPanelCombo",
+    "showPanelOnSale",
+    "showPetList",
+    "showStrengthenPanel"
+   ],
+   "blocked": []
+  },
+  "SuperStarService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getFlowerChatChannelType",
+    "getFlowerMainPanel",
+    "getFlowerTitle",
+    "getNewReceiveFlowerCount",
+    "getUserFlowersInfo"
+   ],
+   "writeGuarded": [
+    "init",
+    "onReceiveFlower",
+    "playSendEffectMovie",
+    "readAll",
+    "sendFlower",
+    "showFlowerCheckPanel",
+    "showFlowerInfoPanel",
+    "showFlowerRankPanel",
+    "showFlowerScreenEffect",
+    "showFlowerWorkShop",
+    "showFlowerWorkShopDirectly",
+    "showMyFlowerRecordsPanel",
+    "showSendFlowerPanel",
+    "showSuperStarPanel"
+   ],
+   "blocked": []
+  },
+  "Survey": {
+   "servicePolicy": "write_guarded",
+   "read": [],
+   "writeGuarded": [
+    "init",
+    "onTimer",
+    "sendSataMsg",
+    "sendStatisticsImmediately",
+    "sendStatisticsInTwoMin",
+    "showReportLeaguePanel",
+    "showReportPanel"
+   ],
+   "blocked": []
+  },
+  "TalkService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getMessage",
+    "hasRegister",
+    "hasUnReadByUser"
+   ],
+   "writeGuarded": [
+    "appendCustomRecvMsg",
+    "appendCustomRecvMsgWithParams",
+    "init",
+    "onGetNewMsg",
+    "onGetOfflineMsg",
+    "onPanelClosed",
+    "onPrivateMessage",
+    "onSceneInited",
+    "push",
+    "readAllMsgByUser",
+    "registerMessageLayout",
+    "showTalkPanel"
+   ],
+   "blocked": [
+    "removeMessageLayout"
+   ]
+  },
+  "TaskHelper": {
+   "servicePolicy": "write_guarded",
+   "read": [],
+   "writeGuarded": [
+    "lockScreen",
+    "playComic",
+    "playMovie"
+   ],
+   "blocked": []
+  },
+  "TaskService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getUserTask",
+    "isUserTaskDoing",
+    "isUserTaskDoingKey",
+    "isUserTaskFinish"
+   ],
+   "writeGuarded": [
+    "init",
+    "onInitTask",
+    "onTaskUpdate"
+   ],
+   "blocked": []
+  },
+  "TitleService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getMyCurTitleId",
+    "getMyTitleSprite",
+    "getTitleItemById",
+    "getTitleSpriteById",
+    "hasGotTitle"
+   ],
+   "writeGuarded": [
+    "chengeMyTitle",
+    "init",
+    "inited",
+    "onChangeTitle",
+    "onGetInfo",
+    "onGetNewTitle",
+    "onPlayerEnterRoom",
+    "onSceneInit",
+    "onUserVarUpdate",
+    "setPanel"
+   ],
+   "blocked": []
+  },
+  "UserBuffService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getUserBuffs",
+    "isFreeFullHp",
+    "isOwnExperienceBaiXingBuff",
+    "isOwnExperienceVipBuff",
+    "isUserBuffEffect",
+    "isUserBuffEffectByBuffId"
+   ],
+   "writeGuarded": [
+    "init",
+    "onLoadUserBuffs"
+   ],
+   "blocked": []
+  },
+  "UserCardSkinService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getAllItem",
+    "getCurSkinId",
+    "getDaysMap",
+    "getEffectiveDayById",
+    "getGView",
+    "getItem",
+    "getMaterialById",
+    "getMaterialsMap",
+    "getMyMaterialById",
+    "getMyMaterials",
+    "getNewUserMaterial",
+    "getObjects",
+    "getTinyView",
+    "getView",
+    "hasMaterial"
+   ],
+   "writeGuarded": [
+    "addMyMaterial",
+    "addObject",
+    "clear",
+    "doGetView",
+    "init",
+    "initItems",
+    "initMyItems",
+    "notIsEmpty",
+    "objectPropertyChanged",
+    "onAddObject",
+    "onGetView",
+    "onInited",
+    "setCurSkinId",
+    "setGView",
+    "setView",
+    "useMaterial"
+   ],
+   "blocked": [
+    "removeObject"
+   ]
+  },
+  "UserDataService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "checkInitSucc",
+    "getDiamondTotalExchangeCount",
+    "getHistoryMaxBattlePower",
+    "getRegisterDate",
+    "getRegisterNum"
+   ],
+   "writeGuarded": [
+    "afterGetRegisterInfo",
+    "init",
+    "onGetMaxBattleEffectiveness",
+    "onGetUpdateMaxBattleEffectiveness"
+   ],
+   "blocked": []
+  },
+  "UserNameManager": {
+   "servicePolicy": "blocked_write",
+   "read": [
+    "getNameById",
+    "getNameByNickname",
+    "getNameByNicknameCb",
+    "getNameByNicknameLocal",
+    "getNickName",
+    "getNicknameByName",
+    "getNicknameByNameCb",
+    "getSign"
+   ],
+   "writeGuarded": [],
+   "blocked": [
+    "changeNickname",
+    "handleName2Nickname",
+    "init",
+    "onGetNameById",
+    "onGetNicknameByName",
+    "onJoinRoom",
+    "onUserEnterRoom",
+    "setNickName"
+   ]
+  },
+  "VipGiftService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "checkAllGetInfo",
+    "getDailyGift",
+    "getFreeHolyPetGift",
+    "getIsHasVipChargeKeyGift",
+    "getMonthlyGift",
+    "getNumOfAvailableGift",
+    "getShouChongGift",
+    "getVip3GiftInfo",
+    "getVipChargeInfos",
+    "getVipChargeKeyGift",
+    "getWeeklyGift",
+    "getcanGetGift",
+    "gethasGetGift"
+   ],
+   "writeGuarded": [
+    "dismiss",
+    "init",
+    "onGainGiftBag",
+    "onGetCheckInfo",
+    "show",
+    "showRealGiftPanel"
+   ],
+   "blocked": [
+    "loadVipGiftInfo",
+    "onGetVip3MonthGiftBag",
+    "onGetVipChargeInfos",
+    "showVipGiftBagPanel"
+   ]
+  },
+  "VipService": {
+   "servicePolicy": "write_guarded",
+   "read": [
+    "getCurrentBaixingTitleObj",
+    "getMyVipEndDate",
+    "getMyVipLeftDays",
+    "getShouChongActData",
+    "getVipAnniversaryDayString",
+    "getVipPrivilegeUseTimes",
+    "getVipPrivilegeUseTimesBattle",
+    "getVipPrivilegeUseTimesBean",
+    "getVipPrivilegeUseTimesOnePiece",
+    "getVipPrivilegeUseTimesSwim",
+    "getVipType",
+    "isExperienceVip",
+    "isRmbVip",
+    "isShowShouChongPanel",
+    "isVip",
+    "isVipAnniversaryNow",
+    "isYearVip"
+   ],
+   "writeGuarded": [
+    "dealShowShouChongPanel",
+    "init",
+    "initAboutBaixing",
+    "onInited",
+    "onTry2GetBaixingInfo",
+    "setIsShowShouChong",
+    "setShouChongActData",
+    "showShouChongPanel",
+    "toBeBaixing",
+    "try2GetBaixingInfo"
+   ],
+   "blocked": [
+    "gotoBecomeVip",
+    "initYearVip",
+    "onGetMyVipInfo",
+    "onNonVip2Vip",
+    "onViewOtherVipInfo",
+    "onVipYearChange",
+    "showMyVipConsumeLog",
+    "viewOtherVipInfo"
+   ]
+  },
+  "WealthManagerService": {
+   "servicePolicy": "blocked_write",
+   "read": [],
+   "writeGuarded": [],
+   "blocked": [
+    "buyDiamondExchangePack",
+    "buyDirectly",
+    "init",
+    "onBoughtDirectly",
+    "onDirectPay",
+    "showAobi2DiamonPanel",
+    "showAobiDetailPanel",
+    "showExchageDiamondByNumPanel",
+    "showExchange",
+    "showPanel",
+    "tryGetDiamondExchangePack",
+    "tryGetDiamondExchangePacks"
+   ]
+  },
+  "WebChargeService": {
+   "servicePolicy": "blocked_write",
+   "read": [
+    "getPayInfo",
+    "getUserInfo"
+   ],
+   "writeGuarded": [],
+   "blocked": [
+    "chargeDiamond",
+    "chargeVip",
+    "directBuyGoods",
+    "init",
+    "loadConfig",
+    "loadH5Pay",
+    "loadPCPay",
+    "onDirectBuyGoods",
+    "showChargePanel"
+   ]
+  },
+  "YearPay": {
+   "servicePolicy": "blocked_write",
+   "read": [
+    "canBeYearPayUserByExchangeDiamond",
+    "isYearPayUser"
+   ],
+   "writeGuarded": [],
+   "blocked": [
+    "init",
+    "showHowToBeYearPayUserPanel",
+    "showMainPanel",
+    "showMainPanelTrial",
+    "showMainPanelWithSpecTab",
+    "showOtherPanel"
+   ]
+  }
+ }
+}

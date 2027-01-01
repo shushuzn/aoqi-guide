@@ -24,7 +24,7 @@ def test_manifest_coverage_and_protocols():
     mod = load_mod()
     manifest = mod.load_manifest()
     keys = {x["key"] for x in manifest["activities"]}
-    assert len(keys) == 32
+    assert len(keys) == 35
     assert manifest["byKey"]["seasonpass"]["actId"] == 5846
     np = manifest["byKey"]["novemberpass"]
     assert np["bucket"] == "allscene" and np["title"] == "1月通行证"
@@ -47,14 +47,21 @@ def test_manifest_coverage_and_protocols():
     assert manifest["byKey"]["skinselectionwithpvv3"]["readPayload"] == {"aid": 29}
     assert manifest["byKey"]["seasonhonorscenters4"]["operations"] == []
     assert manifest["byKey"]["seasonhonorscenters4"]["readCmd"] == "1008_20261231_sh_0"
+    for key, act_id in (("lingchudiamonddante", 5954), ("lingchublackdante", 5963),
+                        ("sssxingjiangchallenge", 5945)):
+        recent = manifest["byKey"][key]
+        assert recent["policy"] == "allowed" and recent["category"] == "readonly_status"
+        assert recent["protocol"] == "clientsa" and recent["actId"] == act_id
+        assert recent["readCmd"] == "1019_0" and recent["readPayload"] == {"ai": act_id}
+        assert recent["operations"] == []
     for key in ("yearpay27tab2", "yearpaywalfarecenter27tab5", "holidaygoldencard2026",
                 "commonpetsale", "skinbiglottery", "s4guideboard"):
         entry = manifest["byKey"][key]
         assert entry["protocol"] == "metadata" and entry["policy"] in ("blocked", "metadata")
         assert entry["operations"] == [] and entry["blockedReason"]
     counts = {p: sum(1 for x in manifest["activities"] if x["policy"] == p) for p in ("allowed", "metadata", "blocked")}
-    assert counts == {"allowed": 10, "metadata": 1, "blocked": 21}, counts
-    print("  ok  32 个活动清单、协议命令与策略分类")
+    assert counts == {"allowed": 13, "metadata": 1, "blocked": 21}, counts
+    print("  ok  35 个活动清单、协议命令与策略分类")
 
 
 def test_params_and_payload():
@@ -124,7 +131,7 @@ def test_cli_preview_and_policy_block():
         out = os.path.join(td, "list.json")
         assert mod.main(["--op", "list", "--out", out]) == 0
         data = json.load(open(out, encoding="utf-8"))
-        assert data["count"] == 32 and data["policyCounts"] == {"allowed": 10, "metadata": 1, "blocked": 21}
+        assert data["count"] == 35 and data["policyCounts"] == {"allowed": 13, "metadata": 1, "blocked": 21}
         preview_out = os.path.join(td, "preview.json")
         assert mod.main(["--op", "apply", "--activity", "seasonpass", "--action", "one_key",
                          "--out", preview_out]) == 0

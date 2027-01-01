@@ -27,8 +27,10 @@ from typing import Any
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_CATALOG = os.path.join(REPO, "docs", "data", "aqlib-api.json")
+DEFAULT_POLICY = os.path.join(HERE, "data", "aqlib-service-policies.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-service-content.json")
 SCHEMA = "aoqi-service-content/1"
+POLICY_SCHEMA = "aoqi-aqlib-service-policies/1"
 READ_PREFIXES = ("get", "has", "is", "list", "find", "check", "validate", "can", "query", "calc", "compute")
 BLOCKED_WRITE_SERVICES = {
     "WebChargeService", "YearPay", "GoodsService", "WealthManagerService",
@@ -87,6 +89,93 @@ def is_read_method(method: str) -> bool:
     return any(method.startswith(prefix) for prefix in READ_PREFIXES)
 
 
+def load_policy(path: str = DEFAULT_POLICY) -> dict[str, Any]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CatalogError(f"无法读取 AQLib 服务策略清单：{path}：{exc}") from exc
+    if raw.get("schema") != POLICY_SCHEMA or not isinstance(raw.get("services"), dict):
+        raise CatalogError("AQLib 服务策略清单格式不匹配")
+    return raw
+
+
+def validate_policy_coverage(catalog: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
+    """校验每个目录服务、每个方法恰好落入一个显式策略，且与目录完全一致。"""
+    errors: list[str] = []
+    catalog_services = catalog.get("services", {})
+    policy_services = policy.get("services", {})
+    missing_services = sorted(set(catalog_services) - set(policy_services))
+    extra_services = sorted(set(policy_services) - set(catalog_services))
+    uncovered: list[str] = []
+    unknown: list[str] = []
+    duplicated: list[str] = []
+    total_methods = 0
+    for service_name in sorted(catalog_services):
+        methods = sorted(method_specs(catalog_services[service_name]))
+        total_methods += len(methods)
+        entry = policy_services.get(service_name)
+        if not isinstance(entry, dict):
+            continue
+        buckets = {k: entry.get(k, []) for k in ("read", "writeGuarded", "blocked")}
+        seen: dict[str, str] = {}
+        for bucket, names in buckets.items():
+            if not isinstance(names, list):
+                errors.append(f"{service_name}.{bucket} 不是数组")
+                continue
+            for method in names:
+                if method in seen:
+                    duplicated.append(f"{service_name}.{method}（{seen[method]}/{bucket}）")
+                seen[method] = bucket
+        for method in methods:
+            if method not in seen:
+                uncovered.append(f"{service_name}.{method}")
+            elif seen[method] == "read" and not is_read_method(method):
+                errors.append(f"{service_name}.{method} 标记 read 但不符合只读前缀")
+            elif seen[method] == "write_guarded" and is_read_method(method):
+                errors.append(f"{service_name}.{method} 是只读方法却标记 write_guarded")
+            bucket = seen[method]
+            if bucket == "blocked" and method in buckets["read"]:
+                errors.append(f"{service_name}.{method} 同时标记 blocked/read")
+        for method in seen:
+            if method not in methods:
+                unknown.append(f"{service_name}.{method}")
+    if missing_services:
+        errors.append("策略缺少服务：" + ", ".join(missing_services))
+    if extra_services:
+        errors.append("策略多出目录不存在的服务：" + ", ".join(extra_services))
+    if uncovered:
+        errors.append(f"有 {len(uncovered)} 个方法未覆盖")
+    if unknown:
+        errors.append(f"有 {len(unknown)} 个策略方法不在目录中")
+    if duplicated:
+        errors.append(f"有 {len(duplicated)} 个方法重复归类")
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "catalogServices": len(catalog_services),
+        "catalogMethods": total_methods,
+        "policyServices": len(policy_services),
+        "policyMethods": sum(len(v.get(k, [])) for v in policy_services.values() if isinstance(v, dict)
+                             for k in ("read", "writeGuarded", "blocked")),
+        "uncovered": uncovered,
+        "unknown": unknown,
+        "duplicated": duplicated,
+    }
+
+
+def method_policy(policy: dict[str, Any], service: str, method: str) -> str:
+    entry = policy.get("services", {}).get(service)
+    if not isinstance(entry, dict):
+        raise CatalogError(f"服务 {service} 缺少显式策略")
+    buckets = {"read": entry.get("read", []), "write_guarded": entry.get("writeGuarded", []),
+               "blocked": entry.get("blocked", [])}
+    hits = [name for name, names in buckets.items() if method in names]
+    if len(hits) != 1:
+        raise CatalogError(f"服务 {service}.{method} 的策略归类缺失或冲突：{hits}")
+    return hits[0]
+
+
 def script_reference_services(scripts_dir: str | None = None) -> set[str]:
     directory = scripts_dir or HERE
     text = ""
@@ -102,8 +191,9 @@ def script_reference_services(scripts_dir: str | None = None) -> set[str]:
 
 
 def list_services(catalog: dict[str, Any], *, filter_text: str | None = None,
-                  unreferenced: bool = False) -> list[dict[str, Any]]:
+                  unreferenced: bool = False, policy: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     referenced = script_reference_services()
+    policy = policy or load_policy()
     rows = []
     needle = (filter_text or "").lower()
     for name, service in sorted(catalog["services"].items()):
@@ -115,23 +205,32 @@ def list_services(catalog: dict[str, Any], *, filter_text: str | None = None,
         if needle and needle not in name.lower() and not any(needle in m.lower() for m in methods):
             continue
         props = service.get("properties") if isinstance(service.get("properties"), dict) else {}
+        pentry = policy["services"].get(name, {})
+        buckets = [set(pentry.get(k, [])) for k in ("read", "writeGuarded", "blocked")]
+        covered = {m for m in methods if sum(1 for b in buckets if m in b) == 1}
         rows.append({
             "service": name,
             "referencedInScripts": name in referenced,
             "methodCount": len(methods),
             "propertyCount": len(props),
+            "servicePolicy": pentry.get("servicePolicy"),
+            "policyCovered": len(covered) == len(methods),
+            "policyCounts": {k: len(b) for k, b in zip(("read", "writeGuarded", "blocked"), buckets)},
             "methods": sorted(methods),
         })
     return rows
 
 
 def describe_service(catalog: dict[str, Any], service_name: str,
-                     method_name: str | None = None) -> dict[str, Any]:
+                     method_name: str | None = None, *,
+                     policy: dict[str, Any] | None = None) -> dict[str, Any]:
     service = catalog["services"].get(service_name)
     if not isinstance(service, dict):
         raise CatalogError(f"未知服务：{service_name}")
+    policy = policy or load_policy()
     methods = method_specs(service)
     props = service.get("properties") if isinstance(service.get("properties"), dict) else {}
+    pentry = policy["services"].get(service_name, {})
     if method_name:
         if method_name not in methods:
             raise CatalogError(f"服务 {service_name} 没有方法 {method_name}")
@@ -141,10 +240,15 @@ def describe_service(catalog: dict[str, Any], service_name: str,
             "service": service_name, "method": method_name, "params": spec.get("params") or [],
             "requiredParams": required, "maxParams": maximum,
             "readOnlyByPrefix": is_read_method(method_name),
+            "policy": method_policy(policy, service_name, method_name),
+            "servicePolicy": pentry.get("servicePolicy"),
         }
     return {
         "service": service_name,
-        "methods": {name: {"params": spec.get("params") or []} for name, spec in sorted(methods.items())},
+        "servicePolicy": pentry.get("servicePolicy"),
+        "methods": {name: {"params": spec.get("params") or [],
+                           "policy": method_policy(policy, service_name, name)}
+                    for name, spec in sorted(methods.items())},
         "properties": props,
     }
 
@@ -164,7 +268,11 @@ def validate_call_args(spec: dict[str, Any], raw_args: Any, *, service: str, met
     return args
 
 
-def policy_block_reason(service: str, method: str) -> str | None:
+def policy_block_reason(service: str, method: str, policy: dict[str, Any] | None = None) -> str | None:
+    if policy is not None:
+        if method_policy(policy, service, method) == "blocked":
+            return f"方法 {service}.{method} 在显式策略清单中标记为 blocked（年费/付费/名称/安全等受保护写），禁止通用调用"
+        return None
     if service in BLOCKED_WRITE_SERVICES:
         return f"服务 {service} 属于年费/付费/安全高风险入口，按规则只允许离线查看，禁止通用写调用"
     if BLOCKED_WRITE_PATTERN.search(method):
@@ -341,41 +449,51 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out_path = ensure_outside_repo(os.path.abspath(args.out))
         catalog = load_catalog(args.catalog)
+        policy = load_policy()
+        coverage = validate_policy_coverage(catalog, policy)
+        if not coverage["ok"]:
+            raise CatalogError("AQLib 服务策略校验失败：" + "；".join(coverage["errors"]))
     except (ValueError, CatalogError) as exc:
         raise SystemExit(str(exc)) from exc
     if args.op == "list":
-        rows = list_services(catalog, filter_text=args.filter, unreferenced=args.unreferenced)
+        rows = list_services(catalog, filter_text=args.filter, unreferenced=args.unreferenced, policy=policy)
         result = {"schema": SCHEMA, "op": "list", "collectedAt": _now(), "ok": True,
-                  "count": len(rows), "services": rows}
+                  "count": len(rows), "policySchema": policy["schema"], "coverage": coverage,
+                  "services": rows}
         WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
         print(json.dumps({"ok": True, "out": out_path, "count": len(rows),
+                          "coverage": {k: coverage[k] for k in
+                                       ("ok", "catalogServices", "catalogMethods", "policyServices",
+                                        "policyMethods")},
                           "services": [{"service": x["service"], "referenced": x["referencedInScripts"],
-                                        "methodCount": x["methodCount"]} for x in rows]}, ensure_ascii=False))
+                                        "methodCount": x["methodCount"],
+                                        "servicePolicy": x["servicePolicy"]} for x in rows]}, ensure_ascii=False))
         return 0
     if not args.service:
         raise SystemExit(f"--op {args.op} 必须提供 --service")
     try:
         if args.op == "describe":
-            described = describe_service(catalog, args.service, args.method)
+            described = describe_service(catalog, args.service, args.method, policy=policy)
             result = {"schema": SCHEMA, "op": "describe", "collectedAt": _now(), "ok": True, **described}
             WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
-            print(json.dumps({"ok": True, "out": out_path, "service": args.service, "method": args.method},
-                             ensure_ascii=False))
+            print(json.dumps({"ok": True, "out": out_path, "service": args.service, "method": args.method,
+                              "policy": described.get("policy")}, ensure_ascii=False))
             return 0
         if not args.method:
             raise CatalogError("--op call 必须提供 --method")
-        described = describe_service(catalog, args.service, args.method)
+        described = describe_service(catalog, args.service, args.method, policy=policy)
         spec = method_specs(catalog["services"][args.service])[args.method]
         raw_args = parse_json_list(args.args_json, "--args")
         call_args = validate_call_args(spec, raw_args, service=args.service, method=args.method)
-        read_only = is_read_method(args.method)
+        mode = method_policy(policy, args.service, args.method)
+        read_only = mode == "read"
         verify_method = args.verify_method
         if not read_only:
             if not args.apply:
                 raise CatalogError("写方法必须显式 --apply")
             if not str(args.user_said or "").strip():
                 raise CatalogError("写方法必须提供 --user-said 用户确认原话")
-            blocked = policy_block_reason(args.service, args.method)
+            blocked = policy_block_reason(args.service, args.method, policy=policy)
             if blocked:
                 raise CatalogError(blocked)
             validate_task_file(args.task)

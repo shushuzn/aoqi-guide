@@ -38,6 +38,29 @@ def test_catalog_list_describe_and_reference_scan():
     print("  ok  接口目录读取、未引用服务筛选与服务/方法描述")
 
 
+def test_full_policy_coverage():
+    mod = load_mod()
+    catalog = mod.load_catalog()
+    policy = mod.load_policy()
+    coverage = mod.validate_policy_coverage(catalog, policy)
+    assert coverage["ok"] and not coverage["errors"]
+    assert coverage["catalogServices"] == coverage["policyServices"] == 99
+    assert coverage["catalogMethods"] == coverage["policyMethods"] == 1909
+    assert coverage["uncovered"] == [] and coverage["unknown"] == [] and coverage["duplicated"] == []
+    rows = mod.list_services(catalog, policy=policy)
+    assert len(rows) == 99 and all(x["policyCovered"] for x in rows)
+    assert all(sum(x["policyCounts"].values()) == x["methodCount"] for x in rows)
+    assert sum(1 for x in rows if x["referencedInScripts"]) == 28
+    year = mod.describe_service(catalog, "YearPay", "showMainPanel", policy=policy)
+    assert year["policy"] == "blocked" and year["servicePolicy"] == "blocked_write"
+    year_read = mod.describe_service(catalog, "YearPay", "isYearPayUser", policy=policy)
+    assert year_read["policy"] == "read"
+    assert mod.policy_block_reason("YearPay", "showMainPanel", policy=policy)
+    assert mod.policy_block_reason("YearPay", "isYearPayUser", policy=policy) is None
+    assert mod.policy_block_reason("PlantService", "harvestPlant", policy=policy) is None
+    print("  ok  99 服务/1909 方法显式策略全覆盖与目录逐方法一致性")
+
+
 def test_arg_validation_and_policy_blocks():
     mod = load_mod()
     catalog = mod.load_catalog()
@@ -90,6 +113,10 @@ def test_cli_gates_and_repo_out():
         assert mod.main(["--op", "list", "--unreferenced", "--out", out]) == 0
         data = json.load(open(out, encoding="utf-8"))
         assert data["ok"] and data["count"] >= 10
+        assert data["coverage"]["ok"] and data["coverage"]["catalogMethods"] == 1909
+        assert data["coverage"]["policyMethods"] == 1909 and data["coverage"]["uncovered"] == []
+        assert data["policySchema"] == "aoqi-aqlib-service-policies/1"
+        assert all(x["servicePolicy"] and x["policyCovered"] for x in data["services"])
         desc_out = os.path.join(td, "desc.json")
         assert mod.main(["--op", "describe", "--service", "PlantService", "--method", "getMyFarmInfo",
                          "--out", desc_out]) == 0
@@ -134,6 +161,7 @@ def test_cli_gates_and_repo_out():
 
 def main():
     test_catalog_list_describe_and_reference_scan()
+    test_full_policy_coverage()
     test_arg_validation_and_policy_blocks()
     test_js_generation_and_readback_verdict()
     test_cli_gates_and_repo_out()

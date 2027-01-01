@@ -1,8 +1,8 @@
 {
   "schema": "aoqi-activity-extended/1",
-  "generatedAt": "2027-01-01T10:00:00Z",
+  "generatedAt": "2027-01-01T11:30:00Z",
   "source": "官方 https://aoqi.100bt.com/h5/config/activity/activityconfig.json 与对应活动 JS（2027-01-01 快照）",
-  "scope": "20261231/20261225 两批最近上线及 allscene 全场景活动（共 32 个入口，含 1 月通行证 novemberpass）；年费/付费/商城/展示入口只登记元数据并阻断自动读取与写操作",
+  "scope": "20261231/20261225/20261218 三批最近上线及 allscene 全场景活动（共 35 个入口）；年费/付费/商城/展示入口只登记元数据并阻断自动读取与写操作；新增但丁钻石/黑金、星绛挑战仅开放只读状态，战斗/付费写未开放",
   "activities": [
     {
       "key": "novemberpass",
@@ -557,6 +557,51 @@
       "policy": "blocked",
       "category": "display",
       "blockedReason": "汇总展示入口，无独立可领操作",
+      "operations": []
+    },
+    {
+      "key": "lingchudiamonddante",
+      "title": "SS级灵初但丁钻石版全民获得",
+      "bucket": "20261225",
+      "entryFile": "activityext/20261225/lingchudiamonddante/LingChuDiamondDante.ts",
+      "protocol": "clientsa",
+      "policy": "allowed",
+      "category": "readonly_status",
+      "actId": 5954,
+      "readCmd": "1019_0",
+      "readPayload": {
+        "ai": 5954
+      },
+      "operations": []
+    },
+    {
+      "key": "lingchublackdante",
+      "title": "SSS灵初黑金但丁挑战获得",
+      "bucket": "20261225",
+      "entryFile": "activityext/20261225/lingchublackdante/LingChuBlackDante.ts",
+      "protocol": "clientsa",
+      "policy": "allowed",
+      "category": "readonly_status",
+      "actId": 5963,
+      "readCmd": "1019_0",
+      "readPayload": {
+        "ai": 5963
+      },
+      "operations": []
+    },
+    {
+      "key": "sssxingjiangchallenge",
+      "title": "SSS级星绛挑战获得",
+      "bucket": "20261218",
+      "entryFile": "activityext/20261218/sssxingjiangchallenge/SSSXingJiangChallenge.ts",
+      "protocol": "clientsa",
+      "policy": "allowed",
+      "category": "readonly_status",
+      "actId": 5945,
+      "readCmd": "1019_0",
+      "readPayload": {
+        "ai": 5945
+      },
       "operations": []
     }
   ]

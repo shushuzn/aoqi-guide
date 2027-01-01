@@ -69,6 +69,7 @@ test:
 		tests/test_aoqi_activity.py \
 		tests/test_aoqi_activity_config.py \
 		tests/test_aoqi_activity_extended.py \
+		tests/test_aoqi_activity_coverage.py \
 		tests/test_aoqi_service_content.py \
 		tests/test_aoqi_eternalbattlefield.py \
 		tests/test_aoqi_next_step.py \
