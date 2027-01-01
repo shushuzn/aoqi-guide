@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import importlib.util
 import json
 import os
 import sys
@@ -27,6 +28,14 @@ REPO = os.path.dirname(HERE)
 from engine import Battle, load_rules  # noqa: E402
 from log_events import extract_opening_actions, opening_model_gaps  # noqa: E402
 from owned_contracts import find_owned_file, load_owned_contracts  # noqa: E402
+
+
+def load_compliance_guard():
+    path = os.path.join(REPO, "scripts", "aoqi-compliance-guard.py")
+    spec = importlib.util.spec_from_file_location("aoqi_compliance_guard", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def load_json(path: str):
@@ -668,13 +677,18 @@ def main(argv=None) -> int:
         if outcome_ok and trace_cmp["passed"]:
             matched_seeds.append(seed)
     outcome_ok = bool(matched_seeds)
+    policy_ok = args.policy == "column"
+    calibration = load_compliance_guard().audit_stage_calibration(
+        stage, require_audit=bool(stage.get("enemy_inference")))
     ok = ((not vig_mismatch) and (not contract_issues) and (not stage_contract_problems)
-          and (not hp_mismatch) and (not shield_mismatch) and (not opening_gaps) and outcome_ok)
+          and (not hp_mismatch) and (not shield_mismatch) and (not opening_gaps)
+          and outcome_ok and policy_ok and calibration.get("ok") is True)
     with open(args.battle_log, "rb") as _bf:
         _battle_log_sha256 = hashlib.sha256(_bf.read()).hexdigest()
     summary = {
         "schema": "aoqi-replay-gate/1",
         "ok": ok,
+        "policy": args.policy,
         "stage": stage_id,
         "stageFile": os.path.abspath(args.stage_file),
         "battleLog": os.path.abspath(args.battle_log),
@@ -717,6 +731,11 @@ def main(argv=None) -> int:
                 "matchedSeeds": matched_seeds, "seeds": seed_rows,
                 "realMainActions": real_actions[:16],
             },
+            "policy": {
+                "ok": policy_ok, "policy": args.policy,
+                "required": "column",
+            },
+            "calibrationEvidence": calibration,
         },
     }
     out_path = args.out

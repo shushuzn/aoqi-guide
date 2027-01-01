@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""硬约束代码门禁（scripts/aoqi-compliance-guard.py）离线测试。"""
+from __future__ import annotations
+
+import contextlib
+import copy
+import importlib.util
+import io
+import json
+import os
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MOD_PATH = os.path.join(ROOT, "scripts", "aoqi-compliance-guard.py")
+
+
+def load_guard():
+    spec = importlib.util.spec_from_file_location("aoqi_compliance_guard_test", MOD_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def valid_stage():
+    return {
+        "enemy_panel": {"100": {"life": 1000, "pa": 500, "min_ma": 700}},
+        "enemy_inference": {
+            "schema": "aoqi-enemy-inference/1",
+            "units": {"100": {"fields": {
+                "life": {"value": 1000, "samples": 1, "method": "server_maxHp_battle_start_inverse",
+                         "adopted": True},
+                "pa": {"value": 500, "samples": 2, "method": "damage_inversion_mean_2", "adopted": True},
+                "min_ma": {"value": 700, "samples": 3,
+                           "method": "damage_inversion_lethal_lower_bound", "adopted": True},
+            }}},
+        },
+        "own_team_stats_add": {"life": 960000},
+        "own_team_stats_add_source": "SS4LevelConfig attrs 第3项经进场maxHp验证",
+    }
+
+
+def test_rule_read_receipt_freshness():
+    mod = load_guard()
+    with tempfile.TemporaryDirectory() as td:
+        receipt = os.path.join(td, "rule-read.json")
+        assert mod.verify_rule_read(receipt)["ok"] is False
+        doc = mod.record_rule_read(receipt)
+        assert mod.verify_rule_read(receipt)["ok"] is True
+        assert set(doc["files"]) == set(mod.RULE_FILES)
+        tampered = copy.deepcopy(doc)
+        first = next(iter(tampered["files"]))
+        tampered["files"][first]["sha256"] = "0" * 64
+        with open(receipt, "w", encoding="utf-8") as fh:
+            json.dump(tampered, fh)
+        res = mod.verify_rule_read(receipt)
+        assert res["ok"] is False and any("已变化" in x for x in res["issues"]), res
+    print("  ok  回合开始规则重读回执可验证，摘要被改或缺失即拦截")
+
+
+def test_stop_classification_forces_continuation():
+    mod = load_guard()
+    for reason in ("progress", "tests-passed", "commit-pushed", "replay-gate-failed",
+                   "confirm-failed", "no-solution-found"):
+        bare = mod.classify_stop(reason)
+        assert bare["terminal"] is False and bare["allowed"] is False
+        assert any("next_action" in x for x in bare["issues"]), bare
+        cont = mod.classify_stop(reason, next_action="继续求解/校准", evidence="阶段状态已变化")
+        assert cont["terminal"] is False and cont["mustContinue"] is True and cont["allowed"] is True
+    assert mod.classify_stop("complete", goal_complete=True)["terminal"] is True
+    assert mod.classify_stop("whatever", external_blocker="offline")["allowed"] is True
+    bad = mod.classify_stop("whatever", next_action="继续", evidence="x")
+    assert bad["allowed"] is False and any("未知" in x for x in bad["issues"])
+    print("  ok  内部状态/测试通过/提交均非终点；缺 next_action 或未知原因直接判违规")
+
+
+def test_stage_calibration_blocks_single_sample_and_unsourced_stats():
+    mod = load_guard()
+    assert mod.audit_stage_calibration(valid_stage())["ok"] is True
+    bad_single = valid_stage()
+    bad_single["enemy_panel"]["100"]["ma"] = 3114000
+    bad_single["enemy_inference"]["units"]["100"]["fields"]["ma"] = {
+        "value": 3114000, "samples": 1, "method": "damage_inversion_single_sample", "adopted": True}
+    res = mod.audit_stage_calibration(bad_single)
+    assert res["ok"] is False and any("样本" in x and "ma" in x for x in res["issues"]), res
+    bad_unadopted = valid_stage()
+    bad_unadopted["enemy_inference"]["units"]["100"]["fields"]["pa"]["adopted"] = False
+    res2 = mod.audit_stage_calibration(bad_unadopted)
+    assert res2["ok"] is False and any("adopted" in x for x in res2["issues"]), res2
+    bad_value = valid_stage()
+    bad_value["enemy_panel"]["100"]["pa"] = 999
+    assert mod.audit_stage_calibration(bad_value)["ok"] is False
+    bad_missing = valid_stage()
+    del bad_missing["enemy_inference"]["units"]["100"]["fields"]["pa"]
+    assert mod.audit_stage_calibration(bad_missing)["ok"] is False
+    bad_source = valid_stage()
+    bad_source["own_team_stats_add_source"] = ""
+    assert mod.audit_stage_calibration(bad_source)["ok"] is False
+    print("  ok  stage 单样本/未采用/数值不一致/无审计/无来源参数全部拦截")
+
+
+def test_gate_rejects_random_policy_and_missing_calibration():
+    mod = load_guard()
+    gate = {
+        "schema": "aoqi-replay-gate/1", "ok": True, "policy": "column",
+        "checks": {
+            "outcomeReplay": {"ok": True, "matchedSeeds": [1]},
+            "calibrationEvidence": {"ok": True, "issues": []},
+        },
+    }
+    assert mod.audit_gate_document(gate)["ok"] is True
+    for mutate in (
+        lambda d: d.__setitem__("policy", "random"),
+        lambda d: d.pop("policy"),
+        lambda d: d["checks"]["outcomeReplay"].__setitem__("matchedSeeds", []),
+        lambda d: d["checks"].pop("calibrationEvidence"),
+        lambda d: d.__setitem__("ok", False),
+    ):
+        bad = copy.deepcopy(gate)
+        mutate(bad)
+        assert mod.audit_gate_document(bad)["ok"] is False, bad
+    print("  ok  gate 强制 column 策略、非空 matchedSeeds 与校准审计")
+
+
+def test_cli_exit_codes():
+    mod = load_guard()
+    with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
+        receipt = os.path.join(td, "r.json")
+        assert mod.main(["begin", "--out", receipt]) == 0
+        assert mod.main(["verify", "--receipt", receipt]) == 0
+        stage_path = os.path.join(td, "s.json")
+        with open(stage_path, "w", encoding="utf-8") as fh:
+            json.dump(valid_stage(), fh)
+        assert mod.main(["stage-check", "--stage-file", stage_path]) == 0
+        assert mod.main(["stop-check", "--reason", "progress"]) == 2
+        assert mod.main(["stop-check", "--reason", "progress", "--next-action", "继续",
+                         "--evidence", "ok"]) == 3
+        assert mod.main(["stop-check", "--reason", "complete", "--goal-complete"]) == 0
+    print("  ok  CLI 退出码：终止 0、带下一步的进展 3、违规 2")
+
+
+def main() -> int:
+    test_rule_read_receipt_freshness()
+    test_stop_classification_forces_continuation()
+    test_stage_calibration_blocks_single_sample_and_unsourced_stats()
+    test_gate_rejects_random_policy_and_missing_calibration()
+    test_cli_exit_codes()
+    print("aoqi compliance guard tests passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
