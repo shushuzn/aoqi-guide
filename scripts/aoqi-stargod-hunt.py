@@ -54,6 +54,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
@@ -471,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.kind:
             raise SystemExit("--apply 必须提供 --kind")
 
-    api = load_module("aoqi_api_for_stargod_hunt", "aoqi-api.py")
+    api = api_client
     client = api.AQLibClient(
         cdp=args.cdp, headless=bool(args.headless),
         chromium=args.chromium or os.environ.get("AOQI_CHROMIUM"), startup_timeout=60,

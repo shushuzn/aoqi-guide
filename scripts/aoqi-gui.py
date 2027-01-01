@@ -62,6 +62,7 @@ REPO = os.path.dirname(HERE)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+from aoqi import api_client  # noqa: E402
 from aoqi.paths import default_login_dir  # noqa: E402
 
 DEFAULT_LOGIN_DIR = str(default_login_dir(REPO))
@@ -206,13 +207,7 @@ def load_scan_module(login_dir: str):
 
 
 def load_api_module():
-    path = os.path.join(HERE, "aoqi-api.py")
-    spec = importlib.util.spec_from_file_location("aoqi_api_for_gui", path)
-    if spec is None or spec.loader is None:
-        raise SystemExit(f"找不到接口脚本：{path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return api_client
 
 
 def find_chromium(explicit: str | None) -> str | None:

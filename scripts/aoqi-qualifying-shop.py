@@ -39,6 +39,7 @@ REPO = os.path.dirname(HERE)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.paths import default_data_dir  # noqa: E402
@@ -822,7 +823,7 @@ def main(argv: list[str] | None = None) -> int:
 
     config = load_shop_config(args.shop_config)
     evo_config = REBACK.load_evo_config(args.evo_config)
-    api = load_module("aoqi_api_for_qualifying", "aoqi-api.py")
+    api = api_client
     refresh_mod = load_module("aoqi_preclaim_refresh_for_qualifying", "aoqi-preclaim-refresh.py")
     client = api.AQLibClient(
         cdp=args.cdp, headless=bool(args.headless),

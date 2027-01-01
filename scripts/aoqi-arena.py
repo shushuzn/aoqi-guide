@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -32,6 +31,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.realpath(os.path.join(HERE, ".."))
@@ -72,12 +72,8 @@ ERROR_TEXT = {
 }
 
 
-def load_api_module() -> Any:
-    path = os.path.join(HERE, "aoqi-api.py")
-    spec = importlib.util.spec_from_file_location("aoqi_api_for_arena", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+def load_api_module():
+    return api_client
 
 
 def _as_int(value: Any) -> int | None:

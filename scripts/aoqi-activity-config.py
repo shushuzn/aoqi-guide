@@ -28,6 +28,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity-config.json")
@@ -222,11 +223,7 @@ def build_fetch_js(pattern: str) -> str:
 
 def fetch_live_js(pattern: str, cdp: str | None = None, headless: bool = False,
                   chromium: str | None = None) -> tuple[str, list[str]]:
-    path = os.path.join(HERE, "aoqi-api.py")
-    spec = importlib.util.spec_from_file_location("aoqi_api_for_activity_config", path)
-    api = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(api)
-    client = api.AQLibClient(cdp=cdp, headless=bool(headless),
+    client = api_client.AQLibClient(cdp=cdp, headless=bool(headless),
                              chromium=chromium or os.environ.get("AOQI_CHROMIUM"),
                              startup_timeout=60)
     with client:

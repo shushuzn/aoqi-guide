@@ -68,6 +68,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
@@ -4220,11 +4221,7 @@ __WRITE_RESP_CLASSIFIER__
 
 
 def load_api_module():
-    path = os.path.join(HERE, "aoqi-api.py")
-    spec = importlib.util.spec_from_file_location("aoqi_api_for_activity", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return api_client
 
 
 def load_preclaim_refresh_module():

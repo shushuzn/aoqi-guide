@@ -24,6 +24,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -333,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
-    api = load_module("aoqi_api_for_pet_move", "aoqi-api.py")
+    api = api_client
     preclaim = load_module("aoqi_preclaim_for_pet_move", "aoqi-preclaim-refresh.py")
     started = dt.datetime.now(dt.timezone.utc)
     timings: dict[str, float] = {}

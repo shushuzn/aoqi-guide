@@ -3,8 +3,10 @@
 """aoqi 公共包与架构边界回归测试。"""
 from __future__ import annotations
 
+import ast
 import contextlib
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -314,6 +316,30 @@ def test_challenge_policy_package_shared():
     print("  ok  挑战同阵刷关策略由 aoqi.challenge_policy 统一提供")
 
 
+def _imports_aoqi_api_client(source: str) -> bool:
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module == "aoqi":
+            if any(alias.name == "api_client" for alias in node.names):
+                return True
+    return False
+
+
+def test_scripts_import_api_client_statically():
+    offenders = []
+    for name in sorted(os.listdir(SCRIPTS)):
+        if not name.endswith(".py"):
+            continue
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        if re.search(r"(?:spec_from_file_location|load_module)\([^\n]*aoqi-api\.py", source):
+            offenders.append(name)
+    assert offenders == [], offenders
+    for name in ("aoqi-activity.py", "aoqi-eternalbattlefield-shop.py", "aoqi-scan.py",
+                 "aoqi-gui.py", "aoqi-activity-config.py", "aoqi-pet-evo.py"):
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert _imports_aoqi_api_client(source), name
+    print("  ok  脚本统一静态导入 aoqi.api_client，不再动态加载 aoqi-api.py")
+
+
 def test_credentials_and_session_package_shared():
     from aoqi import credentials, session
     parsed = credentials.parse_callback_url(
@@ -387,7 +413,7 @@ def test_shop_support_package_shared():
              "shop_apply_pet_choice", "guard_check", "guard_step")
     for name in ("aoqi-eternalbattlefield-shop.py", "aoqi-league-shop.py", "aoqi-monthly-welfare.py"):
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        assert "from aoqi import shop_support" in source, name
+        assert "from aoqi import" in source and "shop_support" in source.split("from aoqi import", 1)[1][:120], name
         assert "ConfigError = shop_support.ShopConfigError" in source, name
         for fn in moved:
             assert f"def {fn}(" not in source, (name, fn)

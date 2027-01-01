@@ -147,7 +147,7 @@ JS 仅把 `myLeagueBriefInfo === null` 视为未入联盟（`leagueId=0`），`u
 
 | 路径 | 用途 |
 | --- | --- |
-| `aoqi/` | 跨脚本公共包：路径与 CDP 配置、JSON 原子读写、写工具/确认门禁（`local_confirm_gate.py`）、商店共享解析与门禁（`shop_support.py`）、拥有精灵状态口径（`pet_status.py`）、接口客户端与页面桥接核心（`api_client.py`）、账号凭据与登录回调（`credentials.py`）、共享 CDP 登录会话（`session.py`，脚本 `scripts/aoqi-session.py` 仅 CLI 入口）；`aoqi/domain/` 放无 I/O 纯业务规则 |
+| `aoqi/` | 跨脚本公共包：路径与 CDP 配置、JSON 原子读写、写工具/确认门禁（`local_confirm_gate.py`）、商店共享解析与门禁（`shop_support.py`）、拥有精灵状态口径（`pet_status.py`）、接口客户端与页面桥接核心（`api_client.py`，各脚本静态导入）、账号凭据与登录回调（`credentials.py`）、共享 CDP 登录会话（`session.py`，脚本 `scripts/aoqi-session.py` 仅 CLI 入口）；`aoqi/domain/` 放无 I/O 纯业务规则 |
 | `guides/` | Markdown 攻略：新手、精灵与养成、PVE、PVP |
 | `docs/` | GitHub Pages 静态站与生成数据（`docs/data/`） |
 | `sim/schema.md` | 模型 JSON 顶层字段、引擎原生状态与通灵师 schema |

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import sys
@@ -28,6 +27,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -171,12 +171,7 @@ def ensure_outside_repo(path: str) -> str:
 
 
 def make_client(args):
-    path = os.path.join(HERE, "aoqi-api.py")
-    spec = importlib.util.spec_from_file_location("aoqi_api_for_inventory", path)
-    mod = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(mod)
-    return mod.AQLibClient(
+    return api_client.AQLibClient(
         cdp=args.cdp, headless=bool(args.headless),
         chromium=args.chromium or os.environ.get("AOQI_CHROMIUM"), startup_timeout=60,
     )

@@ -35,6 +35,10 @@ class EvoError(Exception):
     pass
 
 
+def load_api_module():
+    return api_client
+
+
 def load_module(name: str, filename: str):
     path = os.path.join(HERE, filename)
     spec = importlib.util.spec_from_file_location(name, path)
@@ -47,6 +51,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
@@ -567,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.apply and not str(args.user_said or "").strip():
         raise SystemExit("--apply 必须提供用户明确指令原话 --user-said")
-    api = load_module("aoqi_api_for_pet_evo", "aoqi-api.py")
+    api = load_api_module()
     preclaim = load_module("aoqi_preclaim_for_pet_evo", "aoqi-preclaim-refresh.py")
     try:
         entries = load_evo_config(EVO_CONFIG)

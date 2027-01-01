@@ -316,7 +316,10 @@ def test_exchange_writers_require_confirmation_gate(mod):
     assert "check-exchange" in support_src and "--user-said" in support_src
     for name in writers:
         src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        gate_src = src if "check-exchange" in src else (support_src if "from aoqi import shop_support" in src else "")
+        from aoqi import shop_support as _shop_support  # noqa: F401
+        uses_shop_support = ("shop_support" in src and "from aoqi import" in src and
+                             "shop_support" in src.split("from aoqi import", 1)[1][:120])
+        gate_src = src if "check-exchange" in src else (support_src if uses_shop_support else "")
         assert "check-exchange" in gate_src, f"{name} 未接入 check-exchange"
         assert "guard_check(args.task, args.user_said)" in src or "guard_check_exchange(args.task, args.user_said)" in src, (
             f"{name} 未在写前透传 --user-said 进行兑换确认校验"

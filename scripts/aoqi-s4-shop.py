@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 
+from aoqi import api_client  # noqa: E402
 from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
@@ -545,7 +546,7 @@ return (async () => {{
 
 
 def load_api_module():
-    return _load_module("aoqi_api_for_s4_shop", "aoqi-api.py")
+    return api_client
 
 
 def guard_check(task_path: str, user_said: str = "") -> None:

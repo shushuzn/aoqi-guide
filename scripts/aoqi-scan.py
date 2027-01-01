@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -59,7 +58,10 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import credentials  # noqa: E402
+from aoqi import (
+    api_client,  # noqa: E402
+    credentials,  # noqa: E402
+)
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 H5_URL = credentials.H5_URL
@@ -86,13 +88,7 @@ SPIRITS_INDEX = _load_spirits_index()
 
 
 def _load_api_module():
-    path = os.path.join(HERE, "aoqi-api.py")
-    spec = importlib.util.spec_from_file_location("aoqi_api_for_scan", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("找不到 aoqi-api.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return api_client
 
 
 def _load_session_module():

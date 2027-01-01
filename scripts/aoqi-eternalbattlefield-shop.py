@@ -23,8 +23,11 @@ REPO = os.path.dirname(HERE)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+from aoqi import (
+    api_client,  # noqa: E402
+    shop_support,  # noqa: E402
+)
 from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
-from aoqi import shop_support  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 ConfigError = shop_support.ShopConfigError
@@ -1611,7 +1614,7 @@ def main(argv: list[str] | None = None) -> int:
         guard_check(args.task, args.user_said)
 
     inv_keys = pick_inventory_keys(picks, items)
-    api = load_module("aoqi_api_for_eternalbattlefield_shop", "aoqi-api.py")
+    api = api_client
     refresh_mod = load_module("aoqi_preclaim_refresh_for_eternalbattlefield_shop", "aoqi-preclaim-refresh.py")
     client = api.AQLibClient(
         cdp=args.cdp, headless=bool(args.headless),

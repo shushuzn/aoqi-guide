@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 接口客户端消费方静态化：51 个脚本移除按文件动态加载 `scripts/aoqi-api.py` 的模块加载器，统一静态导入 `aoqi.api_client`（共享登录会话与凭据默认走包内实现）；账号扫描、GUI、活动配置、商店/挑战/日常等包装保持原有测试可注入接口，新增回归测试禁止脚本再动态加载 `aoqi-api.py`。
 - 共享会话与凭据核心迁入公共包：新增 `aoqi/credentials.py`（账号凭据读取/迁移、QQ 登录回调与 `h5_auth_sid` 重试换取）与 `aoqi/session.py`（共享 CDP 会话守护/锁/启停逻辑），`scripts/aoqi-session.py` 收敛为 CLI 入口；`scripts/aoqi-scan.py` 复用公共凭据/回调实现，`aoqi.api_client` 默认使用包内会话与凭据而无需运行时脚本加载器注入；公共包继续无 `importlib` 动态加载。
 - 接口客户端核心迁入公共包：将 `scripts/aoqi-api.py` 的接口目录解析、请求构造、页面诊断、共享页面连接与 `AQLibClient` 迁入 `aoqi/api_client.py`，脚本仅保留 CLI 与账号扫描/共享会话加载器注入，公共包继续无 `importlib`/动态加载；新增包共享回归测试。
 - 公共模块收口与旧入口清零：将无 I/O 的拥有精灵状态口径迁入 `aoqi/pet_status.py`，`aoqi-challenge-strategies.py`、`aoqi-lineup-audit.py` 改为静态导入并删除 `scripts/aoqi-pet-status-utils.py`；删除最后两个脚本兼容壳 `scripts/aoqi-local-confirm-gate.py`（改由 `python3 -m aoqi.local_confirm_gate` 直接提供 CLI）并同步测试与索引文档，新增回归测试校验包共享与旧入口不得复活。

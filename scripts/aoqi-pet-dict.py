@@ -35,6 +35,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -202,8 +203,8 @@ def build_entry_js(race_id: int, entry_activity: str | None) -> str:
             .replace("__ENTRY_ACTIVITY__", json.dumps(entry_activity or "", ensure_ascii=False)))
 
 
-def load_api_module() -> Any:
-    return load_module("aoqi_api_for_pet_dict", "aoqi-api.py")
+def load_api_module():
+    return api_client
 
 
 def run_live_probe(race_id: int, entry_activity: str | None, cdp: str | None = None,

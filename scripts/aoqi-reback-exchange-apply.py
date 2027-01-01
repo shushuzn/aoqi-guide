@@ -45,6 +45,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
@@ -1873,7 +1874,7 @@ def main(argv: list[str] | None = None) -> int:
     meta_map = load_meta()
     goods_map = load_goods_meta()
     evo_config = load_evo_config(args.evo_config)
-    api = load_module("aoqi_api_for_reback_apply", "aoqi-api.py")
+    api = api_client
     refresh_mod = load_module("aoqi_preclaim_refresh_for_reback_apply", "aoqi-preclaim-refresh.py")
     client = api.AQLibClient(
         cdp=args.cdp, headless=bool(args.headless),

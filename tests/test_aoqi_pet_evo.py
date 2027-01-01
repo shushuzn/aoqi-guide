@@ -262,12 +262,9 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    def fake_loader(name, filename):
-        if filename == "aoqi-api.py":
-            return FakeAPI
-        return real_loader(name, filename)
-
-    mod.load_module = fake_loader
+    mod.load_module = real_loader
+    old_api_loader = mod.load_api_module
+    mod.load_api_module = lambda: FakeAPI
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--apply",
@@ -313,6 +310,7 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
         assert any("server r=-1" in e for e in saved3["errors"])
     finally:
         mod.load_module = real_loader
+        mod.load_api_module = old_api_loader
     print("  ok  pet-evo 超时不确定写回读确认成功、未确认失败与明确失败不误判")
 
 
@@ -392,12 +390,9 @@ def test_readonly_recheck_reports_already_evolved():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    def fake_loader(name, filename):
-        if filename == "aoqi-api.py":
-            return FakeAPI
-        return real_loader(name, filename)
-
-    mod.load_module = fake_loader
+    mod.load_module = real_loader
+    old_api_loader = mod.load_api_module
+    mod.load_api_module = lambda: FakeAPI
     try:
         for stderr_buf in (io.StringIO(),):
             with contextlib.redirect_stderr(stderr_buf):
@@ -418,6 +413,7 @@ def test_readonly_recheck_reports_already_evolved():
         assert any("只读状态判定 verdict=unknown" in e for e in saved2["errors"])
     finally:
         mod.load_module = real_loader
+        mod.load_api_module = old_api_loader
     print("  ok  1022_1 超时后只读复核直接给出已进化/未知结论")
 
 
@@ -473,12 +469,9 @@ def test_main_rejects_owned_target_without_write():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    def fake_loader(name, filename):
-        if filename == "aoqi-api.py":
-            return FakeAPI
-        return real_loader(name, filename)
-
-    mod.load_module = fake_loader
+    mod.load_module = real_loader
+    old_api_loader = mod.load_api_module
+    mod.load_api_module = lambda: FakeAPI
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--apply", "--user-said", "尝试", "--out", out])
@@ -490,6 +483,7 @@ def test_main_rejects_owned_target_without_write():
         assert any("已拥有" in e for e in saved["errors"])
     finally:
         mod.load_module = real_loader
+        mod.load_api_module = old_api_loader
     print("  ok  pet-evo 目标已拥有时 apply 被阻断且零写入")
 
 
