@@ -104,6 +104,26 @@ def test_clear_stale_profile_lock():
     print("  ok  失效跨主机/已退出 Singleton 锁自动清理，存活本机进程占用拒绝启动")
 
 
+def test_idle_timeout_releases_resident_login():
+    mod = load_module("aoqi_session_idle_test", "aoqi-session.py")
+    with tempfile.TemporaryDirectory() as td:
+        paths = mod._paths(td)
+        mod._touch_activity(paths)
+        assert mod._idle_expired(paths, 60.0) is False
+        old = 1000000000.0
+        os.utime(paths["activityFile"], (old, old))
+        assert mod._idle_expired(paths, 60.0) is True
+        h = mod.acquire_use_lock(login_dir=td)
+        try:
+            assert mod._idle_expired(paths, 60.0) is False
+        finally:
+            mod.release_use_lock(h)
+        assert mod._idle_expired(paths, 60.0) is True
+        src = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
+        assert "--idle-timeout" in src and "自动关闭常驻登录" in src
+    print("  ok  常驻登录空闲超时自动关闭，脚本持锁期间不误关")
+
+
 def test_serve_healthcheck_uses_full_ready_check():
     src = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
     assert "page.evaluate(api.READY_CHECK_JS)" in src
@@ -204,4 +224,5 @@ if __name__ == "__main__":
     test_ensure_reuses_ready_and_external()
     test_clear_stale_profile_lock()
     test_serve_healthcheck_uses_full_ready_check()
+    test_idle_timeout_releases_resident_login()
     test_api_client_uses_shared_session_even_headless()

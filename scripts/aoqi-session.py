@@ -85,6 +85,7 @@ def _paths(login_dir: str | None = None) -> dict:
         "startLock": os.path.join(base, START_LOCK),
         "lifeLock": os.path.join(base, LIFE_LOCK),
         "useLock": os.path.join(base, USE_LOCK),
+        "activityFile": os.path.join(base, "activity"),
     }
 
 
@@ -206,6 +207,46 @@ def _file_lock(path: str):
             fh.close()
 
 
+def _touch_activity(paths: dict) -> None:
+    """记录最近一次账号脚本使用时间，供常驻会话空闲自动关闭。"""
+    try:
+        os.makedirs(paths["loginDir"], mode=0o700, exist_ok=True)
+        fd = os.open(paths["activityFile"], os.O_WRONLY | os.O_CREAT, 0o600)
+        os.close(fd)
+        os.utime(paths["activityFile"], None)
+        os.chmod(paths["activityFile"], 0o600)
+    except OSError:
+        pass
+
+
+def _use_lock_active(paths: dict) -> bool:
+    """当前是否有脚本持有共享页面使用锁（有则不得按空闲关闭会话）。"""
+    try:
+        fd = os.open(paths["useLock"], os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        else:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            return False
+    finally:
+        os.close(fd)
+
+
+def _idle_expired(paths: dict, idle_timeout: float) -> bool:
+    if idle_timeout <= 0 or _use_lock_active(paths):
+        return False
+    try:
+        last = os.path.getmtime(paths["activityFile"])
+    except OSError:
+        return False
+    return (time.time() - last) >= float(idle_timeout)
+
+
 def acquire_use_lock(cdp: str | None = None, login_dir: str | None = None, *,
                      blocking: bool = True, timeout: float | None = None):
     """获取共享页面使用锁，返回文件句柄；跨脚本串行访问，避免监听器串线。"""
@@ -279,10 +320,13 @@ def ensure_session(cdp: str | None = None, login_dir: str | None = None, chromiu
 
     state = _session_state(paths, cdp_url)
     if state.get("ok"):
+        _touch_activity(paths)
         state["reused"] = True
         return state
     if state.get("state") in ("starting", "ready") and state.get("pidAlive"):
-        return _wait_ready(paths, cdp_url, timeout)
+        ready = _wait_ready(paths, cdp_url, timeout)
+        _touch_activity(paths)
+        return ready
     if cdp_alive(cdp_url):
         return {"ok": True, "state": "ready", "cdp": cdp_url, "managed": False,
                 "reused": True, "external": True}
@@ -293,6 +337,7 @@ def ensure_session(cdp: str | None = None, login_dir: str | None = None, chromiu
     with _file_lock(paths["startLock"]):
         state = _session_state(paths, cdp_url)
         if state.get("ok"):
+            _touch_activity(paths)
             state["reused"] = True
             return state
         if state.get("state") in ("starting", "ready") and state.get("pidAlive"):
@@ -394,7 +439,7 @@ def _find_or_create_page(ctx):
 
 
 def serve(cdp: str | None = None, login_dir: str | None = None, chromium: str | None = None,
-          timeout: float = 120.0, settle_sec: float = 11.0) -> int:
+          timeout: float = 120.0, settle_sec: float = 11.0, idle_timeout: float = 120.0) -> int:
     """常驻守护进程：启动持久化 Chromium 并保持游戏页面就绪。"""
     cdp_url = _normalize_cdp(cdp)
     port = cdp_port(cdp_url)
@@ -464,6 +509,7 @@ def serve(cdp: str | None = None, login_dir: str | None = None, chromium: str | 
 
         load_game_page()
         ready_at = _now_utc()
+        _touch_activity(paths)
         _atomic_write_json(paths["sessionFile"], {
             **base, "ok": True, "state": "ready", "readyAt": ready_at,
             "ready": True, "check": True,
@@ -475,6 +521,9 @@ def serve(cdp: str | None = None, login_dir: str | None = None, chromium: str | 
                     break
                 time.sleep(0.2)
             if stop["flag"]:
+                break
+            if idle_timeout > 0 and _idle_expired(paths, idle_timeout):
+                print(f"[{_now_utc()}] 会话空闲超过 {idle_timeout:.0f}s，自动关闭常驻登录", flush=True)
                 break
             try:
                 if ctx is None or page.is_closed():
@@ -608,10 +657,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chromium", default=None, help="Chromium 可执行文件（默认自动查找）")
     ap.add_argument("--timeout", type=float, default=120.0, help="页面就绪等待秒数（默认 120）")
     ap.add_argument("--settle-sec", type=float, default=11.0, help="首次就绪后的稳定等待秒数（默认 11）")
+    ap.add_argument("--idle-timeout", type=float, default=120.0,
+                    help="无账号脚本使用时自动关闭常驻登录的秒数（默认 120，0=禁用）")
     args = ap.parse_args(argv)
 
     if args.op == "serve":
-        return serve(args.cdp, args.login_dir, args.chromium, args.timeout, args.settle_sec)
+        return serve(args.cdp, args.login_dir, args.chromium, args.timeout, args.settle_sec,
+                     args.idle_timeout)
     if args.op == "stop":
         print(json.dumps(stop_session(args.cdp, args.login_dir), ensure_ascii=False))
         return 0
