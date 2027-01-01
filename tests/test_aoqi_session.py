@@ -104,6 +104,14 @@ def test_clear_stale_profile_lock():
     print("  ok  失效跨主机/已退出 Singleton 锁自动清理，存活本机进程占用拒绝启动")
 
 
+def test_serve_healthcheck_uses_full_ready_check():
+    mod = load_module("aoqi_session_health_test", "aoqi-session.py")
+    src = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
+    assert "page.evaluate(api.READY_CHECK_JS)" in src
+    assert 'window.AQLib && window.AQLib.ServiceContainer")' not in src
+    print("  ok  共享会话巡检复用完整 READY_CHECK_JS，加载遮罩未消失会触发重建")
+
+
 def test_api_client_uses_shared_session_even_headless():
     api = load_module("aoqi_api_session_test", "aoqi-api.py")
     calls = {"ensure": [], "locks": 0, "released": 0, "connect_cdp": [], "closed": 0, "stopped": 0}
@@ -196,4 +204,5 @@ if __name__ == "__main__":
     test_paths_port_and_lock()
     test_ensure_reuses_ready_and_external()
     test_clear_stale_profile_lock()
+    test_serve_healthcheck_uses_full_ready_check()
     test_api_client_uses_shared_session_even_headless()

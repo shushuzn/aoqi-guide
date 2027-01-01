@@ -481,7 +481,10 @@ def serve(cdp: str | None = None, login_dir: str | None = None, chromium: str | 
                     page = _find_or_create_page(ctx)
                     load_game_page()
                 else:
-                    page.evaluate("() => !!(window.AQLib && window.AQLib.ServiceContainer)")
+                    # 必须复用完整就绪检查：仅有 AQLib 对象不代表加载遮罩已消失/Socket 已连接；
+                    # 旧逻辑会让停在“正在加载游戏 100%”的页面被判健康，后续所有脚本持续失败。
+                    if not page.evaluate(api.READY_CHECK_JS):
+                        raise RuntimeError("页面未就绪（仍在加载或 Socket 未连接）")
             except Exception as exc:
                 if stop["flag"]:
                     break
