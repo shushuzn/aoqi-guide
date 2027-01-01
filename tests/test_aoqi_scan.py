@@ -602,9 +602,10 @@ def test_fetch_scan_reuses_shared_launch_helper():
         mod.fetch_session_cookie = lambda acc: "sid-test"
         mod.collect_scan_from_page = lambda pg, known_panels, **kw: {
             "page": pg, "skip_panels": kw["skip_panels"],
+            "max_attempts": kw["max_attempts"],
         }
         val = mod.fetch_scan({"uin": 1}, chromium="/opt/fake-chromium", skip_panels=False)
-        assert val == {"page": "FAKE_PAGE", "skip_panels": False}
+        assert val == {"page": "FAKE_PAGE", "skip_panels": False, "max_attempts": 20}
         p, sid, kwargs = calls["args"]
         assert p == "PW" and sid == "sid-test"
         assert kwargs == {
@@ -614,7 +615,7 @@ def test_fetch_scan_reuses_shared_launch_helper():
         calls.clear()
         val = mod.fetch_scan({"uin": 1}, chromium="/opt/fake-chromium", skip_panels=False,
                              ready_timeout=150.0)
-        assert val == {"page": "FAKE_PAGE", "skip_panels": False}
+        assert val == {"page": "FAKE_PAGE", "skip_panels": False, "max_attempts": 20}
         assert calls["args"][2]["ready_timeout"] == 150.0
         assert calls["browser"].closed is True
 

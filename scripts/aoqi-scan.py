@@ -597,7 +597,8 @@ def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None, skip_panels: 
 
 def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None = None,
                skip_panels: bool = True, need_cards: bool = True,
-               panel_targets: list[str] | None = None, ready_timeout: float = 90.0) -> dict:
+               panel_targets: list[str] | None = None, ready_timeout: float = 90.0,
+               scan_attempts: int = 20) -> dict:
     from playwright.sync_api import sync_playwright
 
     sid = fetch_session_cookie(acc)
@@ -612,7 +613,8 @@ def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None
         except (RuntimeError, TimeoutError) as exc:
             raise SystemExit(f"自动登录失败：{exc}") from exc
         try:
-            val = collect_scan_from_page(pg, known_panels, skip_panels=skip_panels,
+            val = collect_scan_from_page(pg, known_panels, max_attempts=scan_attempts,
+                                         skip_panels=skip_panels,
                                          need_cards=need_cards, panel_targets=panel_targets)
         finally:
             browser.close()
@@ -1148,6 +1150,8 @@ def main() -> None:
     ap.add_argument("--chromium", help="Chromium 可执行文件路径（默认自动查找，也读取 AOQI_CHROMIUM）")
     ap.add_argument("--ready-timeout", type=float, default=90.0,
                     help="无头模式等待 AQLib.ServiceContainer 就绪秒数（默认 90）")
+    ap.add_argument("--scan-attempts", type=int, default=20,
+                    help="无头模式精灵数据未就绪时的最大重试次数（每次间隔 3 秒，默认 20）")
     ap.add_argument("--cdp", help="已登录浏览器的 CDP 地址（如 http://127.0.0.1:9333），复用现有会话扫描，不重新登录")
     ap.add_argument("--need", default="owned,pool",
                     help="按需刷新范围（逗号分隔）：owned,pool,panels,cards 或 all；默认 owned,pool，其余域保留旧缓存")
@@ -1220,7 +1224,7 @@ def main() -> None:
         acc = load_account()
         scan = fetch_scan(acc, args.chromium, known_panels, skip_panels=skip_panels,
                           need_cards=need_cards, panel_targets=panel_targets or None,
-                          ready_timeout=args.ready_timeout)
+                          ready_timeout=args.ready_timeout, scan_attempts=args.scan_attempts)
     if scan.get("errs"):
         print("扫描告警：", "；".join(scan["errs"]))
 

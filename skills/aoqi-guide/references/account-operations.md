@@ -9,7 +9,7 @@
 - 判断账号拥有哪些精灵：只用现成 `scripts/aoqi-scan.py` 及其缓存 `aoqi-owned.json` / `aoqi-own-pool.json` / `aoqi-own-panels.json`，不要手动翻背包；新增模型后不需要重新登录账号，刷新候选池与实际面板用：
   ```bash
   python3 scripts/aoqi-scan.py --regen-pool
-  # 无头模式加载较慢时可加 --ready-timeout 120 等待游戏框架就绪
+  # 无头模式加载较慢时可加 --ready-timeout 120 等待游戏框架就绪，精灵数据慢可加 --scan-attempts 30
   ```
 - `aoqi-scan.py` 默认 `--need owned,pool`：只读背包 + 仓库列表并更新拥有清单/候选池，跳过仓库逐只 `viewSinglePet` 详情；`--need cards` 补昵称卡，`--need panels --panel-sids <sid,...>` 定点补抓面板，未请求的缓存域保留旧值。
 - 不确定刷新什么时用 `python3 scripts/aoqi-refresh.py --need owned,pool,panels --panel-sids 321581 --check` 查看新鲜度与最小命令；领取/选精灵前用 `scripts/aoqi-preclaim-refresh.py` 只刷新拥有身份字段（
