@@ -260,6 +260,28 @@ def test_skill_rule_requires_concrete_enhance_goods_targets():
     print("  ok  回归养成币兑换规则强制逐项列出具体精灵与缺口")
 
 
+def test_skill_rules_require_concrete_claim_contents():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    skill = open(os.path.join(root, "skills", "aoqi-guide", "SKILL.md"), encoding="utf-8").read()
+    account = open(os.path.join(root, "skills", "aoqi-guide", "references", "account-operations.md"),
+                   encoding="utf-8").read()
+    for phrase in (
+        "领取内容必须逐项写具体奖励",
+        "自选奖励必须列全所有可选分支",
+        "随机奖励必须列全奖池物品或明确逐项为随机",
+        "禁止用“礼包 / 自选礼包 / 通用养成 / 以弹窗为准 / 等”等笼统名称代替具体内容",
+        "写“以领取弹窗为准”按违规处理",
+    ):
+        assert phrase in skill, phrase
+    for phrase in (
+        "领取内容禁止笼统命名",
+        "逐项解析为“物品全名×数量”",
+        "禁止只写“通用养成”“自选礼包”“成团奖励”“以领取弹窗为准”",
+    ):
+        assert phrase in account, phrase
+    print("  ok  规则强制领取内容逐项展开具体物品、自选分支与随机奖池")
+
+
 def test_skill_rules_scope_and_pack_warehouse():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     skill = open(os.path.join(root, "skills", "aoqi-guide", "SKILL.md"), encoding="utf-8").read()
