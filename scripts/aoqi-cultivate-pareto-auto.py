@@ -1573,9 +1573,10 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                     if reached_limit():
                         break
             if block == "talent":
-                # 金币天赋为随机重随；放在确定性培养之后，且只在前一次培养严格提升天赋战力时继续，
-                # 回退或持平立即停止并把原因写入跨轮阻断缓存，避免连续消耗金币。
+                # 金币天赋为随机重随；放在确定性培养之后。未达到目标值前不因单次回退/持平停止，
+                # 持续重随直到达到 talent_target、金币不足或服务端今日次数上限。
                 if "talent" in ops:
+                    blocked_cache.pop(f"talent:{pid}", None)
                     breakdown = raw_pet.get("powerBreakdown") or {}
                     cur_power = int(breakdown.get("giftPower") or raw_pet.get("curGiftPower") or 0)
                     max_power = int(breakdown.get("maxGiftPower") or raw_pet.get("maxGiftPower") or 0)
@@ -1605,7 +1606,6 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                                 record_preflight("talent", pid,
                                                  f"金币不足：天赋培养需要 {gold_cost}，当前 {gold}")
                                 break
-                            before_power = cur_power
                             e = do("talent", pid, lambda: cult.run_talent_task(
                                 client, pid, apply=apply, settle_seconds=settle_seconds, timeout_ms=timeout_ms),
                                 cache_key=f"talent:{pid}")
@@ -1623,14 +1623,7 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
                                 if reason not in stop_reasons:
                                     stop_reasons.append(reason)
                                 break
-                            if cur_power <= before_power:
-                                change = "回退" if cur_power < before_power else "未提升"
-                                reason = (f"精灵 {pid} 金币天赋战力{change}（{before_power}→{cur_power}），"
-                                          "停止继续随机重随")
-                                if reason not in stop_reasons:
-                                    stop_reasons.append(reason)
-                                blocked_cache[f"talent:{pid}"] = reason[:200]
-                                break
+                            # 未达到目标前，回退或持平都不停止，继续重随直至目标/金币/今日次数上限。
             if reached_limit():
                 break
     except CultivationInterrupted:

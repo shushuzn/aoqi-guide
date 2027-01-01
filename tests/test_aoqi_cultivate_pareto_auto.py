@@ -1036,27 +1036,25 @@ def test_auto_fair_shares_actions_across_frontier_pets():
     print("  ok  多精灵前沿按数量均分动作预算，避免首只精灵吃满上限")
 
 
-def test_auto_talent_stops_on_regression_or_flat_and_caches():
+def test_auto_talent_keeps_rolling_until_target_ignoring_regression_or_flat():
     mod = load_mod("aoqi_cultivate_pareto_auto_for_talent_guard", "aoqi-cultivate-pareto-auto.py")
-    cache = {}
-    cult = TalentTargetCult([790, 920])
+    cache = {"talent:9": "旧的停止缓存"}
+    cult = TalentTargetCult([790, 800, 920])
     out = mod.run_auto(object(), cult, TalentPareto(), target_state(800), apply=True,
                        settle_seconds=0, max_actions=10, blocked_cache=cache)
-    assert len(cult.calls) == 1
-    assert out["actionCount"] == 1
-    assert any("回退" in r for r in out["stopReasons"])
-    assert "talent:9" in cache
-    again = mod.run_auto(object(), cult, TalentPareto(), target_state(800), apply=True,
-                         settle_seconds=0, max_actions=10, blocked_cache=cache)
-    assert len(cult.calls) == 1
-    assert again["skippedBlocked"] == 1
+    assert len(cult.calls) == 3
+    assert out["actionCount"] == 3
+    assert out["actions"][-1]["afterTalentPower"] == 920
+    assert any("达到目标 900" in r for r in out["stopReasons"])
+    assert "talent:9" not in cache
 
-    flat = TalentTargetCult([800, 900])
+    flat = TalentTargetCult([800, 800, 900])
     out_flat = mod.run_auto(object(), flat, TalentPareto(), target_state(800), apply=True,
                             settle_seconds=0, max_actions=10)
-    assert len(flat.calls) == 1
-    assert any("未提升" in r for r in out_flat["stopReasons"])
-    print("  ok  金币天赋回退或持平立即停止并写入跨轮阻断缓存")
+    assert len(flat.calls) == 3
+    assert out_flat["actions"][-1]["afterTalentPower"] == 900
+    assert any("达到目标 900" in r for r in out_flat["stopReasons"])
+    print("  ok  金币天赋回退或持平不停止，直到达到目标 900")
 
 
 class OrderPareto:
@@ -1823,7 +1821,7 @@ def main():
     test_stop_signal_saves_partial_checkpoint()
     test_auto_talent_stops_at_default_target()
     test_auto_skips_talent_at_default_target()
-    test_auto_talent_stops_on_regression_or_flat_and_caches()
+    test_auto_talent_keeps_rolling_until_target_ignoring_regression_or_flat()
     test_auto_skips_talent_when_gift_is_perfect_or_max_match()
     test_auto_fair_shares_actions_across_frontier_pets()
     test_auto_runs_deterministic_ops_before_random_talent()

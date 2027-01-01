@@ -32,7 +32,7 @@
 - `--op exp-convert`：无需 `--pet`；只读读取全部经验果库存与经验池余额，按 `switchExp` 从大到小贪心选择整颗经验果凑够 `--exp-need` 目标经验（省略时转换全部可用经验果）；显式 `--apply` 才调用 `PetExpPoolService.switchExp`（协议 `2_45_1`，
   `{cv:"id:count#..."}`），写入后回读经验池增量与各经验果库存扣减，任何不一致或读取失败都阻断并报错。`aoqi-cultivate-pareto-auto.py` 的 `levelup` 已启用自动转换。
 - `--op talent`：默认金币天赋培养，走 `PJXExtension` 的 `2_1_15_0` 读今日次数、`2_1_14 {id}` 写入；每次写入前检查满天赋、今日次数与金币余额，服务端 `r=2/3`（今日已疲惫）或 `r=35` 只汇报一次不重试；写入后回读天赋战力、金币余额与今日次数。**金币天赋为随机重随，
-  可能降低当前天赋战力并持续消耗金币；自动培养脚本目标天赋值默认固定为 900，当前天赋值低于 900 时才执行金币培养，达到目标后立即停止（`--talent-target` 可显式覆盖目标值）；
+  可能降低当前天赋战力并持续消耗金币；自动培养脚本目标天赋值默认固定为 900，当前天赋值低于 900 时执行金币培养，未达到目标前即使单次重随回退或持平也继续重随，直到达到目标、金币不足或今日次数上限才停止，并忽略旧的回退阻断缓存（`--talent-target` 可显式覆盖目标值）；
   扫描同步记录 `gift` 与 `isGiftPerfect / isGiftMaxMatch / isGiftMaxLevel / hadOpenHigherGift`，自动培养在 `isGiftPerfect` 或 `isGiftMaxMatch` 为真时跳过金币随机重随，
     目标超过 `maxGiftPower` 时也跳过；仅在用户明确点名时单次执行，不得无目标循环追练。**`--talent-action star-exchange` 走 `2_1_27 {pi,ud:true,dp:"来源属性#目标属性"}`，读取
     `petBuild.pro_gifted.starsSequence`（12 项星能序列，
