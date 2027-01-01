@@ -50,6 +50,17 @@ def _load_write_utils():
 
 WRITE_UTILS = _load_write_utils()
 
+def _load_spirits_index():
+    path = os.path.join(HERE, "aoqi-spirits-index.py")
+    spec = importlib.util.spec_from_file_location("aoqi_spirits_index_for_archive_spirits", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+SPIRITS_INDEX = _load_spirits_index()
+
+
 LIST_URL = 'http://aoqi.100bt.com/jingling/daquan_list.html'
 PAGE_URL = 'http://aoqi.100bt.com/jingling/{id}.html'
 API_URL = 'http://service.100bt.com/aoqielf/getAll.jsonp'
@@ -470,7 +481,7 @@ def parse_page(raw_html: str, list_name: str, page_id: str) -> dict:
 # --------------------------------------------------------------------------
 
 def norm_name(s: str) -> str:
-    return re.sub(r'\s+', '', s or '').replace('（', '(').replace('）', ')')
+    return SPIRITS_INDEX.normalize_name(s)
 
 
 def load_api_list(path: str) -> list[dict]:

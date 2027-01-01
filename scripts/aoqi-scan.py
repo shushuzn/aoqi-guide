@@ -69,6 +69,17 @@ def _load_write_utils():
 
 WRITE_UTILS = _load_write_utils()
 
+def _load_spirits_index():
+    path = os.path.join(HERE, "aoqi-spirits-index.py")
+    spec = importlib.util.spec_from_file_location("aoqi_spirits_index_for_scan", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+SPIRITS_INDEX = _load_spirits_index()
+
+
 
 def _load_api_module():
     path = os.path.join(HERE, "aoqi-api.py")
@@ -608,10 +619,7 @@ def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None
 
 
 def norm(s: str) -> str:
-    out = re.sub(r"\s+", "", str(s or "").strip()).replace("（", "(").replace("）", ")")
-    for ch in "•・．‧":
-        out = out.replace(ch, "·")
-    return out
+    return SPIRITS_INDEX.normalize_name(s)
 
 
 def levenshtein(a: str, b: str) -> int:

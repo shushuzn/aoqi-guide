@@ -7,18 +7,28 @@
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
-import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 INDEX_FILE = os.path.join(REPO, "docs", "data", "spirits-index.json")
-_PUNCT_TRANS = str.maketrans({"（": "(", "）": ")", "•": "·", "・": "·", "‧": "·"})
+
+
+def _load_spirits_index_module():
+    path = os.path.join(REPO, "scripts", "aoqi-spirits-index.py")
+    spec = importlib.util.spec_from_file_location("aoqi_spirits_index_for_owned_contracts", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+SPIRITS_INDEX = _load_spirits_index_module()
 
 
 def _norm(text: object) -> str:
-    return re.sub(r"\s+", "", str(text or "")).translate(_PUNCT_TRANS)
+    return SPIRITS_INDEX.normalize_name(text)
 
 
 def _strict_int(value: object, *, label: str, path: str, positive: bool = False) -> int:
@@ -37,54 +47,15 @@ def _strict_int(value: object, *, label: str, path: str, positive: bool = False)
     return num
 
 
-def _load_index_file(path: str) -> list:
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            idx = json.load(f)
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"图鉴索引读取失败：{path}：{exc}") from exc
-    if not isinstance(idx, dict) or not isinstance(idx.get("rows"), list):
-        raise ValueError(f"图鉴索引缺少 rows 列表：{path}")
-    return idx["rows"]
-
-
 def _load_index(index_path: str | None = None) -> tuple[dict[str, list[str]], dict[str, str]]:
-    path = index_path or INDEX_FILE
-    rows = _load_index_file(path)
-    by_name: dict[str, list[str]] = {}
-    attr: dict[str, str] = {}
-    for index, row in enumerate(rows):
-        if not isinstance(row, list) or len(row) < 4:
-            raise ValueError(f"图鉴索引第 {index} 行格式非法：{path}")
-        sid = str(row[0])
-        attr[sid] = str(row[3] or "")
-        names = [_norm(row[1])]
-        if len(row) > 8 and row[8]:
-            names.extend(_norm(x) for x in str(row[8]).split("|") if _norm(x))
-        for name in names:
-            if name and sid not in by_name.setdefault(name, []):
-                by_name[name].append(sid)
-    return by_name, attr
+    try:
+        return SPIRITS_INDEX.load_index_maps(index_path or INDEX_FILE)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _resolve_pet_sid(pet: dict, by_name: dict[str, list[str]], attr_by_sid: dict[str, str]) -> str | None:
-    name = _norm(pet.get("name"))
-    ids = list(by_name.get(name) or [])
-    if not ids:
-        # 图鉴归档会把双形态精灵写成「本体名(属性)」，拥有清单只记本体名；
-        # 按去掉尾部括号属性后的本体名回退，再用拥有实例属性消除歧义。
-        suffix_re = re.compile(r"\([^()]*\)$")
-        for key, sids in by_name.items():
-            match = suffix_re.search(key)
-            if match and key[:match.start()] == name:
-                for sid in sids:
-                    if sid not in ids:
-                        ids.append(sid)
-    if len(ids) > 1 and pet.get("attr"):
-        matched = [sid for sid in ids if attr_by_sid.get(sid) == str(pet.get("attr"))]
-        if matched:
-            ids = matched
-    return str(ids[0]) if len(ids) == 1 else None
+    return SPIRITS_INDEX.resolve_pet_sid(pet, by_name, attr_by_sid)
 
 
 def find_owned_file(own_file: str | None = None) -> str | None:

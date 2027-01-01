@@ -56,6 +56,17 @@ def _load_write_utils():
 
 WRITE_UTILS = _load_write_utils()
 
+def _load_spirits_index():
+    path = os.path.join(HERE, "aoqi-spirits-index.py")
+    spec = importlib.util.spec_from_file_location("aoqi_spirits_index_for_candidates", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+SPIRITS_INDEX = _load_spirits_index()
+
+
 
 def _load_policy():
     path = os.path.join(HERE, "aoqi-cultivation-policy.py")
@@ -233,12 +244,8 @@ def load_stage_targets(stages_dir: str) -> dict[str, dict[str, list[str]]]:
 
 
 def norm_match_name(name: str) -> str:
-    """与网页 buildIndex/matchPets 一致的名字规范化。"""
-    text = str(name or "").strip()
-    text = re.sub(r"\s+", "", text)
-    text = text.replace("（", "(").replace("）", ")")
-    text = re.sub(r"[•・．‧]", "·", text)
-    return text
+    """与网页 buildIndex/matchPets 一致的名字规范化（公共图鉴模块）。"""
+    return SPIRITS_INDEX.normalize_name(name)
 
 
 def strip_era_prefix(name: str) -> str:
@@ -482,8 +489,8 @@ def docs_form_available(row: dict[str, Any]) -> bool:
 
 
 def normalize_name(name: str) -> str:
-    """去掉末尾形态括号（如「(神平衡)」）后再匹配官方进化配置。"""
-    return re.sub(r"[（(][^()（）]*[）)]$", "", str(name or "")).strip()
+    """去掉末尾形态括号（如「(神平衡)」）后再匹配官方进化配置（公共图鉴模块）。"""
+    return SPIRITS_INDEX.strip_attr_suffix(name)
 
 
 def load_evo_config(path: str) -> dict[str, dict[str, Any]]:

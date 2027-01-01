@@ -111,7 +111,8 @@ test:
 		tests/test_sim_confirm.py \
 		tests/test_sim_replay_gate.py \
 		tests/test_sim_search.py \
-		tests/test_owned_model_gate.py
+		tests/test_owned_model_gate.py \
+		tests/test_spirits_weekly_sync.py
 
 data-check:
 	$(PYTHON) scripts/check_data.py

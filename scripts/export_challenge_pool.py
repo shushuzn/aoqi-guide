@@ -21,7 +21,6 @@ import glob
 import importlib.util
 import json
 import os
-import re
 import sys
 from typing import Any
 
@@ -83,8 +82,8 @@ def classify_obtain(obtains: list[str]) -> tuple[str | None, str]:
 
 
 def normalize_name(name: str) -> str:
-    """去掉末尾形态括号（如「(神平衡)」）后再匹配官方进化配置。"""
-    return re.sub(r"[（(][^()（）]*[）)]$", "", str(name or "")).strip()
+    """去掉末尾形态括号（如「(神平衡)」）后再匹配官方进化配置（公共图鉴模块）。"""
+    return CANDIDATES.SPIRITS_INDEX.strip_attr_suffix(name)
 
 
 def load_evo_prereqs(path: str) -> dict[str, dict[str, Any]]:

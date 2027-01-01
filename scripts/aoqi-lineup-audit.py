@@ -44,10 +44,11 @@ def _load_module(filename: str, module_name: str) -> Any:
 
 WRITE_UTILS = _load_module("aoqi-write-utils.py", "aoqi_write_utils_for_lineup_audit")
 PET_STATUS = _load_module("aoqi-pet-status-utils.py", "aoqi_pet_status_utils_for_lineup_audit")
+SPIRITS_INDEX = _load_module("aoqi-spirits-index.py", "aoqi_spirits_index_for_lineup_audit")
 
 
 def normalize_name(text: Any) -> str:
-    return " ".join(str(text or "").split())
+    return SPIRITS_INDEX.normalize_name(text)
 
 
 def base_name(name: str) -> str:

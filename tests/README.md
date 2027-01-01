@@ -135,3 +135,4 @@ python3 tests/test_sim_models_a.py
 | `tests/test_archive_scripts.py` | 图鉴/头像/H5 归档脚本离线重建、缺失缓存退出码、原子写失败清理与结果结构 |
 | `tests/test_fetch_h5_evo_config.py` | 官方进化配置解析、aqz 字典读取、离线生成 CLI 与 `fetch_h5_pet` 共享登录 helper |
 | `tests/test_owned_model_gate.py` | 拥有精灵全量建模门禁：全部拥有实例（背包+仓库）必须有 `sim/models/<sid>.json` 且无 `model_assumptions`，缺失/无法解析/占位时报告清单并阻断 `solve`/`confirm` exit 2 |
+| `tests/test_spirits_weekly_sync.py` | 统一图鉴公共模块名称归一化、H5 每周新增同步（有效获取方式/门槛/基线去重/幂等）与归档重建保留 `h5-extra` 补充条目 |
