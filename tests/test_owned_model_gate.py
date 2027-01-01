@@ -67,8 +67,8 @@ def main() -> int:
         rc = gate.main(["--owned-file", owned_path, "--models-dir", models])
         check("gate: CLI 不完整 exit 2", rc == 2, str(rc))
 
-        # 图鉴补充与名称归一化：双形态括号属性按 attr 消歧、•/· 标点归一、
-        # 同目录 spirits-h5-extra.json 补齐旧图鉴未收录精灵（sid=raceId）。
+        # 图鉴名称归一化：双形态括号属性按 attr 消歧、•/· 标点归一，
+        # 所有图鉴条目统一从主索引 spirits-index.json 读取。
         idx_dir = os.path.join(tmp, "data")
         os.makedirs(idx_dir)
         index_path = os.path.join(idx_dir, "spirits-index.json")
@@ -77,10 +77,7 @@ def main() -> int:
                 [1001, "不灭者·巴兰(神光)", "历代", "神光", "", "超级英雄", 0, "", ""],
                 [1002, "不灭者·巴兰(神暗)", "历代", "神暗", "", "超级英雄", 0, "", ""],
                 [1003, "启元碧海•蓝蓝露", "历代", "神水", "", "神攻", 0, "", ""],
-            ]}, f, ensure_ascii=False)
-        with open(os.path.join(idx_dir, "spirits-h5-extra.json"), "w", encoding="utf-8") as f:
-            json.dump({"rows": [
-                ["1004", "万圣学渣鬼", "历代", "暗", "", "魔法", 0, "", ""],
+                [1004, "万圣学渣鬼", "历代", "暗", "", "魔法", 0, "", ""],
             ]}, f, ensure_ascii=False)
         resolve_owned = {"pets": [
             {"raceId": 3907, "id": 1, "name": "不灭者·巴兰", "bag": "vip", "attr": "神光"},

@@ -14,7 +14,6 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 INDEX_FILE = os.path.join(REPO, "docs", "data", "spirits-index.json")
-EXTRA_INDEX_FILENAME = "spirits-h5-extra.json"
 _PUNCT_TRANS = str.maketrans({"（": "(", "）": ")", "•": "·", "・": "·", "‧": "·"})
 
 
@@ -51,20 +50,13 @@ def _load_index_file(path: str) -> list:
 
 def _load_index(index_path: str | None = None) -> tuple[dict[str, list[str]], dict[str, str]]:
     path = index_path or INDEX_FILE
-    rows = list(_load_index_file(path))
-    extra_path = os.path.join(os.path.dirname(os.path.abspath(path)), EXTRA_INDEX_FILENAME)
-    if os.path.isfile(extra_path):
-        rows.extend(_load_index_file(extra_path))
+    rows = _load_index_file(path)
     by_name: dict[str, list[str]] = {}
     attr: dict[str, str] = {}
-    seen_sids: set[str] = set()
     for index, row in enumerate(rows):
         if not isinstance(row, list) or len(row) < 4:
             raise ValueError(f"图鉴索引第 {index} 行格式非法：{path}")
         sid = str(row[0])
-        if sid in seen_sids:
-            continue
-        seen_sids.add(sid)
         attr[sid] = str(row[3] or "")
         names = [_norm(row[1])]
         if len(row) > 8 and row[8]:

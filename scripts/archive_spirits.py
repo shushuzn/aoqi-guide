@@ -546,6 +546,19 @@ def api_extra_record(x: dict) -> dict:
 def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updated_at: str) -> dict:
     spirit_dir = os.path.join(out_dir, 'spirits')
     os.makedirs(spirit_dir, exist_ok=True)
+    # 保留已合并进主索引的 H5 补充条目（source=h5-extra）；官网重建时不能丢失。
+    supplement_items: list[dict] = []
+    for fn in sorted(os.listdir(spirit_dir)):
+        if not fn.endswith('.json') or fn == 'api-extra.json':
+            continue
+        try:
+            with open(os.path.join(spirit_dir, fn), encoding='utf-8') as fh:
+                doc = json.load(fh)
+        except Exception:
+            continue
+        for item in doc.get('items') or []:
+            if isinstance(item, dict) and item.get('source') == 'h5-extra':
+                supplement_items.append(item)
     for fn in os.listdir(spirit_dir):
         if fn.endswith('.json') and fn != 'api-extra.json':
             os.remove(os.path.join(spirit_dir, fn))
@@ -591,8 +604,13 @@ def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updat
         out_recs.append(rec)
 
     buckets: dict[int, list[dict]] = collections.defaultdict(list)
+    archived_ids = {str(rec['id']) for rec in out_recs}
     for rec in out_recs:
         buckets[int(rec['id']) // BUCKET_SIZE].append(rec)
+    for item in supplement_items:
+        if str(item.get('id')) in archived_ids:
+            continue
+        buckets[int(item['id']) // BUCKET_SIZE].append(item)
     for b, items in buckets.items():
         items.sort(key=lambda x: int(x['id']), reverse=True)
         WRITE_UTILS.atomic_write_json(
@@ -615,6 +633,15 @@ def build_archive(records: list[dict], api_list: list[dict], out_dir: str, updat
             int(rec['id']), rec['name'], rec.get('era', ''), rec.get('attr', ''), rec.get('godAttr', ''),
             rec.get('role', ''), rec.get('power', 0), rec.get('release', ''), '|'.join(rec.get('aliases', [])),
         ])
+    for item in supplement_items:
+        if str(item.get('id')) in archived_ids:
+            continue
+        rows.append([
+            int(item['id']), item.get('name', ''), item.get('era', ''), item.get('attr', ''),
+            item.get('godAttr', ''), item.get('role', ''), item.get('power', 0),
+            item.get('release', ''), '|'.join(item.get('aliases', [])),
+        ])
+    rows.sort(key=lambda x: int(x[0]), reverse=True)
     index = {
         'schema': INDEX_SCHEMA,
         'title': '奥奇传说页游 官方精灵图鉴索引',
