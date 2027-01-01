@@ -39,6 +39,8 @@ REPO = os.path.dirname(HERE)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.paths import default_data_dir  # noqa: E402
 
 DEFAULT_SHOP_CONFIG = os.path.join(HERE, "data", "qualifying-shop.json")
@@ -65,8 +67,6 @@ def load_module(name: str, filename: str):
 
 
 REBACK = load_module("aoqi_reback_exchange_apply_for_qualifying", "aoqi-reback-exchange-apply.py")
-WRITE_UTILS = load_module("aoqi_write_utils_for_qualifying", "aoqi-write-utils.py")
-EXCHANGE_POLICY = load_module("aoqi_exchange_policy_for_qualifying", "aoqi-exchange-policy.py")
 
 # 复用回归兑换包装的读取/执行模板，只把商店 id 指向统一商店的排位商店。
 REBACK.EXCHANGE_SHOP_ID = SHOP_ID

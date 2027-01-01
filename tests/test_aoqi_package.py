@@ -258,6 +258,23 @@ def test_key_scripts_use_shared_paths():
     print("  ok  核心脚本默认路径统一由 aoqi.paths 计算")
 
 
+def test_exchange_policy_package_shared():
+    from aoqi import exchange_policy
+    reason = exchange_policy.forbidden_reason(
+        "金币*10", kind="BatchMaterial", simple_params="BatchMaterial,8:1:10,1792",
+    )
+    assert reason and "禁止兑换金币" in reason
+    scripts = [
+        "aoqi-activity.py", "aoqi-league-shop.py", "aoqi-monthly-welfare.py",
+        "aoqi-eternalbattlefield-shop.py", "aoqi-reback-exchange-apply.py",
+        "aoqi-s4-shop.py", "aoqi-qualifying-shop.py", "aoqi-next-step.py",
+    ]
+    for name in scripts:
+        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "from aoqi import exchange_policy" in source, name
+    print("  ok  兑换禁换策略由 aoqi.exchange_policy 统一提供")
+
+
 def test_package_has_no_dynamic_loader():
     pkg_dir = os.path.join(ROOT, "aoqi")
     files = []

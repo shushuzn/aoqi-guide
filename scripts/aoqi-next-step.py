@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -32,6 +31,12 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi import exchange_policy as _EXCHANGE_POLICY_PKG  # noqa: E402
+from aoqi import write_utils as _WRITE_UTILS_PKG  # noqa: E402
+
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-next-step.json")
 DEFAULT_ATTEMPT_LEDGER = os.path.join(os.path.dirname(REPO), ".aoqi-ebf-attempts.json")
 
@@ -63,36 +68,16 @@ ACTIVITY_LABELS = {
     "star-rank": "奥奇之星",
 }
 
-_WRITE_UTILS = None
-_EXCHANGE_POLICY = None
-
-
 class SourceFormatError(ValueError):
     """来源快照内层结构不符合预期。"""
 
 
 def load_write_utils():
-    global _WRITE_UTILS
-    if _WRITE_UTILS is not None:
-        return _WRITE_UTILS
-    path = os.path.join(HERE, "aoqi-write-utils.py")
-    spec = importlib.util.spec_from_file_location("aoqi_write_utils_next_step", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    _WRITE_UTILS = mod
-    return mod
+    return _WRITE_UTILS_PKG
 
 
 def load_exchange_policy():
-    global _EXCHANGE_POLICY
-    if _EXCHANGE_POLICY is not None:
-        return _EXCHANGE_POLICY
-    path = os.path.join(HERE, "aoqi-exchange-policy.py")
-    spec = importlib.util.spec_from_file_location("aoqi_exchange_policy_next_step", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    _EXCHANGE_POLICY = mod
-    return mod
+    return _EXCHANGE_POLICY_PKG
 
 
 def parse_time(value: Any) -> dt.datetime | None:

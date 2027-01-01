@@ -21,6 +21,11 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if os.path.dirname(HERE) not in sys.path:
+    sys.path.insert(0, os.path.dirname(HERE))
+
+from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def _load_module(name: str, filename: str):
@@ -31,8 +36,6 @@ def _load_module(name: str, filename: str):
     return mod
 
 
-WRITE_UTILS = _load_module("aoqi_write_utils_for_s4_shop", "aoqi-write-utils.py")
-EXCHANGE_POLICY = _load_module("aoqi_exchange_policy_for_s4_shop", "aoqi-exchange-policy.py")
 GUARD = os.path.join(HERE, "aoqi-op-guard.py")
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-s4-shop.json")
