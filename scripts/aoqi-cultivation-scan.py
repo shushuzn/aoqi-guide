@@ -65,6 +65,7 @@ __PET_DATA_HELPERS__
   const throttleMs = __THROTTLE_MS__;
   const onlyPetIds = __PET_IDS__;
   const allowedPid = (id) => onlyPetIds.length === 0 || onlyPetIds.indexOf(n(id)) >= 0;
+  const matchesTarget = (name, pid) => onlyPetIds.length > 0 ? allowedPid(pid) : inEra(name);
   const out = {
     pets: [],
     errs: [],
@@ -521,7 +522,7 @@ __PET_DATA_HELPERS__
       const rid = n(field(pet, ['raceId', '_nRaceId'], 0));
       const pid = n(field(pet, ['id', '_nPetId'], 0));
       const name = String(field(pet, ['name', '_sName'], ''));
-      if (!rid || !pid || !inEra(name) || !allowedPid(pid)) return false;
+      if (!rid || !pid || !matchesTarget(name, pid)) return false;
       const key = bag + ':' + pid;
       if (seen[key]) return false;
       resetPetBuildCache(pet);
@@ -585,7 +586,7 @@ __PET_DATA_HELPERS__
       try {
         const name = field(p, ['name', '_sName'], '');
         const pid = n(field(p, ['id', '_nPetId'], 0));
-        if (inEra(name) && allowedPid(pid)) { out.packTargeted++; add(p, 'pack'); }
+        if (matchesTarget(name, pid)) { out.packTargeted++; add(p, 'pack'); }
         else out.packSkippedOldEra++;
       } catch (e) { out.errs.push('pack:item ' + i + ':' + ((e && e.message) || e)); }
     }
@@ -609,7 +610,7 @@ __PET_DATA_HELPERS__
         const it = wl[i];
         const nm = String(field(it, ['_sName', 'name'], ''));
         const wid = n(field(it, ['_nPetId', 'id'], 0));
-        if (inEra(nm) && allowedPid(wid)) targeted.push(it);
+        if (matchesTarget(nm, wid)) targeted.push(it);
       } catch (e) { out.errs.push('warehouse:list ' + i + ':' + ((e && e.message) || e)); }
     }
     out.warehouseTargeted = targeted.length;

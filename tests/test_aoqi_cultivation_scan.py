@@ -63,6 +63,8 @@ def test_eras_and_js():
     js_filtered = mod.build_scan_js(["灵初"], 0, [9, 246])
     assert "const onlyPetIds = [9, 246];" in js_filtered
     assert "allowedPid(pid)" in js_filtered
+    assert "matchesTarget(name, pid)" in js_filtered
+    assert "const matchesTarget = (name, pid) => onlyPetIds.length > 0 ? allowedPid(pid) : inEra(name);" in js_filtered
     assert "equipmentType: n(info.equipmentType || 0)" in js
     print("  ok  培养状态统一查询默认限定时代、只读接口、petIds 过滤与培养子系统字段")
 

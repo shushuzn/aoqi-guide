@@ -40,7 +40,7 @@
 - 每个动作成功后按返回 `delta` 扣减同轮本地余额（不改状态文件快照），各循环每次迭代重新校验余额；星轮点亮回传 `delta.lightedCount` 时当轮累加后再判断突破；等级经验不足（`经验` + `不足`/`已满级`）只探测一次 `max` 即停。执行块按 `priorityScore` 降序调度，金币天赋固定最后；星神/
   装备多目标穿戴成功后立即更新本地槽位并同轮继续升级/突破；默认 `--rounds 1`，`--rounds 0` 复用同一浏览器会话逐轮“实时扫描 → 求前沿 → 培养”，直到无实际写入或跨轮累计动作达到 `--max-actions`（硬上限 20 轮）。
 - 同一会话缓存“材料不足/已满级/已觉醒/今日上限”等阻断；阻断缓存默认持久化到仓库外 `aoqi-cultivate-blocked-cache.json`（schema `aoqi-cultivate-blocked-cache/2`，`--blocked-cache` 可改路径、空串禁用，TTL 默认 24 小时），条目按
-  `kind` 区分 `permanent`（状态类，余额变化不失效）与 `resource`（材料/金币不足，余额指纹变化只失效此类）；超时/异常/回读不一致及“星迹未点亮”等可变条件不缓存。第二轮起只按上一轮写入的 `pet_ids` 增量局部重扫并合并最新余额与星神目录，把重扫精灵排在前沿前面；零写入轮在结果与摘要写
+  `kind` 区分 `permanent`（状态类，余额变化不失效）与 `resource`（材料/金币不足，余额指纹变化只失效此类）；超时/异常/回读不一致及“星迹未点亮”等可变条件不缓存。第二轮起只按上一轮写入的 `pet_ids` 增量局部重扫并合并最新余额与星神目录，显式 `pet_ids` 局部重扫按实例 id 命中、不要求名称含 `[时代]` 前缀（进化后名称可能不带前缀）以免丢失目标精灵，把重扫精灵排在前沿前面；零写入轮在结果与摘要写
   `stopReasons`；跨轮尝试次数受 `--max-attempts`（0 自动取 `max(20, max-actions*3)`）限制，输出 `attemptCount / maxAttempts / preflightSkipped / preflightBlocks` 审计。
 - 星神槽优先从快照判断已解锁、未满级且品质 >= 5（金色及以上）的槽位，不逐只实时读取；`aoqi-cultivate.py` 读取优先 `PetDataService.getMyPetByPetId` 单只（异常回退 `getMyPets`），材料经一次 `eval` 批量读取并缓存名称，写前/写后共用
   `read_materials / read_plan_materials`。自动流程每轮实时扫描并校验时间戳；默认短批次（`--max-actions` 默认 20），每个动作向 stderr 输出耗时/结果并原子写检查点，SIGINT/SIGTERM 在当前动作后保存部分结果；`--pet-ids` 只培养指定实例。
