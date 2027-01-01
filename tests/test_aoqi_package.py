@@ -16,6 +16,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from aoqi.domain.daily_select import build_sign_select_options, sign_option_aliases  # noqa: E402
 from aoqi.paths import (  # noqa: E402
     DEFAULT_CDP_URL,
     default_data_dir,
@@ -146,12 +147,46 @@ def test_session_uses_shared_package():
     print("  ok  会话脚本与公共写工具复用 aoqi 包")
 
 
+def test_daily_select_domain_is_pure():
+    day3 = build_sign_select_options(
+        3,
+        {"6909": "[灵初]夜影狼主·修尔"},
+        sign_state={"petOpen": [False] * 80, "petGet": [False] * 80},
+        evo_config={
+            "6909": {
+                "evoType": 3, "evoTypeLabel": "新获得或进化", "cmdEvoId": 754,
+                "requiredRaces": [], "requiredNames": [],
+            },
+        },
+        owned_races=set(),
+    )
+    assert len(day3) == 81
+    hit = day3[8]
+    assert hit["label"] == "[灵初]夜影狼主·修尔(PetOpen:6909)"
+    assert hit["available"] is True and hit["state"] == "available"
+    assert "PetOpen:6909" in sign_option_aliases(hit)
+    assert "微灵星元×20000" in day3[80]["label"] and "金豆×10000" in day3[80]["label"]
+    domain_dir = os.path.join(ROOT, "aoqi", "domain")
+    for name in sorted(os.listdir(domain_dir)):
+        if not name.endswith(".py"):
+            continue
+        source = open(os.path.join(domain_dir, name), encoding="utf-8").read()
+        for forbidden in ("import os", "import json", "import subprocess", "import requests",
+                          "importlib", "open("):
+            assert forbidden not in source, (name, forbidden)
+    print("  ok  每日签到自选纯规则层：选项标注、别名与无 I/O 边界")
+
+
 def test_package_has_no_dynamic_loader():
     pkg_dir = os.path.join(ROOT, "aoqi")
-    files = sorted(name for name in os.listdir(pkg_dir) if name.endswith(".py"))
-    assert files == ["__init__.py", "paths.py", "state.py"]
-    for name in files:
-        source = open(os.path.join(pkg_dir, name), encoding="utf-8").read()
+    files = []
+    for base, _dirs, names in os.walk(pkg_dir):
+        for name in names:
+            if name.endswith(".py"):
+                files.append(os.path.relpath(os.path.join(base, name), pkg_dir))
+    assert "paths.py" in files and "state.py" in files and os.path.join("domain", "daily_select.py") in files
+    for rel in files:
+        source = open(os.path.join(pkg_dir, rel), encoding="utf-8").read()
         assert "importlib" not in source
         assert "spec_from_file_location" not in source
     makefile = open(os.path.join(ROOT, "Makefile"), encoding="utf-8").read()
