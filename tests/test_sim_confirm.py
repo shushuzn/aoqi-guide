@@ -786,11 +786,6 @@ def test_confirm_seed_budget_time_and_progress():
     check("confirm 预算: 跳过任务可退回预留预算并标记超时",
           gsum["usedEvals"] == 0 and gsum["timedOut"] is True
           and gsum["budgetExhausted"] is False and gsum["exhausted"] is True, str(gsum))
-    blockers = confirm_mod.collect_sensitivity_blockers(
-        {"s": ["gap"]}, {"s": [{"kind": "x"}]}, ["s"], False, True, True)
-    check("confirm 敏感性: 阻断原因按 verdict 优先级排序",
-          blockers == ["rule_gaps", "model_gaps", "incomplete_replay", "incomplete_seed_sweep"],
-          str(blockers))
 
 
 def test_verdict_threshold():
@@ -1021,24 +1016,20 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
         # 回放强校验通过且来源匹配：恢复 confirmed；敏感性结果写入
         rc = confirm_mod.main(argv + ["--replay-file", replay])
         data = json.load(open(out, encoding="utf-8"))
-        check("confirm: 回放通过且敏感性安全时 confirmed",
+        check("confirm: 回放通过即 confirmed（已删除 1.5x/2.0x 敏感性加乘门禁）",
               rc == 0 and data["verdict"] == "confirmed"
               and data["replay_ok"] is True and data["sensitivity_safe"] is True
-              and all(r["attackMult"] == 1.5 for r in data["enemy_attack_sensitivity"]["gate-test"][:1]),
-              str(data.get("verdict")))
-        # 敏感性复测接入预算守卫：seed 用掉唯一预算后，两档敏感性任务标记 skipped 并判 incomplete_sensitivity
+              and data["enemy_attack_sensitivity"] == {},
+              str((data.get("verdict"), data.get("enemy_attack_sensitivity"))))
+        # 预算守卫只覆盖 seed，不再额外消耗两档敏感性任务
         rc_sens = confirm_mod.main(argv + ["--replay-file", replay, "--max-evals", "1"])
         data_sens = json.load(open(out, encoding="utf-8"))
-        check("confirm 敏感性: 预算耗尽标记 skipped 且判 incomplete_sensitivity",
-              rc_sens == 3 and data_sens["verdict"] == "incomplete_sensitivity"
-              and data_sens["confirmed"] is False
-              and data_sens.get("sensitivity_incomplete") is True
-              and data_sens["sensitivity_safe"] is False
+        check("confirm: 预算只覆盖 seed，不再额外执行敏感性任务",
+              rc_sens == 0 and data_sens["verdict"] == "confirmed"
+              and data_sens["confirmed"] is True
               and data_sens["evalGuard"]["usedEvals"] == 1
-              and data_sens["evalGuard"]["skippedEvals"] == 2
-              and all(r.get("skipped") and r.get("skipReason") == "eval_budget_exhausted"
-                      for r in data_sens["enemy_attack_sensitivity"]["gate-test"])
-              and len(data_sens.get("skipped_sensitivity") or []) == 2,
+              and not data_sens.get("skipped_sensitivity")
+              and data_sens.get("enemy_attack_sensitivity") == {},
               str((rc_sens, data_sens.get("verdict"), data_sens.get("evalGuard"),
                    data_sens.get("enemy_attack_sensitivity"))))
         # 战报原文缺失
@@ -1055,19 +1046,10 @@ def test_confirm_pack_replay_model_gaps_sensitivity():
         json.dump(gap_stage, open(stage_path, "w", encoding="utf-8"))
         rc = confirm_mod.main(argv + ["--replay-file", replay])
         data = json.load(open(out, encoding="utf-8"))
-        check("confirm: 开场模型缺口阻断 confirmed 并跳过敏感性复测",
+        check("confirm: 开场模型缺口阻断 confirmed",
               rc == 3 and data["verdict"] == "incomplete_model" and not data["confirmed"]
-              and data.get("sensitivity_skipped_reason") == "model_gaps"
-              and all(r.get("skipped") and r.get("skipReason") == "model_gaps"
-                      for r in data["enemy_attack_sensitivity"]["gate-test"]),
-              str((data.get("verdict"), data.get("sensitivity_skipped_reason"))))
-        sens = confirm_mod.enemy_attack_sensitivity(
-            base_stage, [(0, "321299")],
-            {"321299": {"life": 10000000, "pa": 10000000, "pd": 10000000,
-                        "ma": 10000000, "md": 10000000, "speed": 9999}},
-            {}, rules, 30)
-        check("confirm: 敌方攻击敏感性测试覆盖 1.5x/2.0x",
-              [r["attackMult"] for r in sens] == [1.5, 2.0], str(sens))
+              and data.get("enemy_attack_sensitivity") == {},
+              str((data.get("verdict"), data.get("enemy_attack_sensitivity"))))
 
 
 def test_confirm_constraints_and_default_policy():
@@ -1203,16 +1185,13 @@ def test_battle_deadline_and_panel_gap_verdict():
             "--stage-file", stage_path, "--own-file", own, "--panel-file", panel,
             "--lineup", "0:321299", "--out", out, "--quiet"])
         data = json.load(open(out, encoding="utf-8"))
-        check("confirm: 面板缺口单独判 incomplete_panels 且敏感性跳过原因一致",
+        check("confirm: 面板缺口单独判 incomplete_panels",
               rc == 3 and data["verdict"] == "incomplete_panels"
               and data["confirmed"] is False
               and data["panels_complete"] is False
-              and data.get("sensitivity_skipped_reason") == "panel_gaps"
-              and data.get("sensitivity_blockers") == ["panel_gaps"]
-              and len(data.get("skipped_sensitivity") or []) == 2
-              and all(x.get("skipped") and x.get("skipReason") == "panel_gaps"
-                      for x in data["enemy_attack_sensitivity"]["panel-gap-test"]),
-              str((rc, data.get("verdict"), data.get("sensitivity_blockers"))))
+              and data.get("enemy_attack_sensitivity") == {}
+              and data.get("sensitivity_blockers") == [],
+              str((rc, data.get("verdict"), data.get("enemy_attack_sensitivity"))))
 
 
 
