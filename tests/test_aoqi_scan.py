@@ -609,8 +609,13 @@ def test_fetch_scan_reuses_shared_launch_helper():
         assert p == "PW" and sid == "sid-test"
         assert kwargs == {
             "chromium": "/opt/fake-chromium", "user_agent": mod.UA,
-            "url": mod.H5_URL, "settle_sec": 11,
+            "url": mod.H5_URL, "settle_sec": 11, "ready_timeout": 90.0,
         }
+        calls.clear()
+        val = mod.fetch_scan({"uin": 1}, chromium="/opt/fake-chromium", skip_panels=False,
+                             ready_timeout=150.0)
+        assert val == {"page": "FAKE_PAGE", "skip_panels": False}
+        assert calls["args"][2]["ready_timeout"] == 150.0
         assert calls["browser"].closed is True
 
         mod._load_api_module = lambda: TimeoutApi()
