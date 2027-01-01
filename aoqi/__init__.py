@@ -15,13 +15,14 @@ from .paths import (
     resolve_data_dir,
     resolve_login_paths,
 )
-from .state import StateError, atomic_write_json, read_json
+from .state import StateError, atomic_write_json, atomic_write_text, read_json
 
 __all__ = [
     "DEFAULT_CDP_URL",
     "LoginPaths",
     "StateError",
     "atomic_write_json",
+    "atomic_write_text",
     "default_data_dir",
     "default_login_dir",
     "normalize_cdp_url",

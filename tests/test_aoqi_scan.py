@@ -467,7 +467,9 @@ def test_atomic_write_helper_preserves_old_file_and_credential_mode():
     assert 'atomic_write_text(ACCOUNT_FILE, json.dumps(account, ensure_ascii=False, indent=2), mode=0o600)' in src
     assert "aoqi-write-utils.py" in src and "WRITE_UTILS.atomic_write_text" in src
     utils_src = open(os.path.join(SCRIPTS, "aoqi-write-utils.py"), encoding="utf-8").read()
-    assert "os.replace(tmp, target)" in utils_src and "os.fsync(f.fileno())" in utils_src
+    assert "from aoqi.state import" in utils_src
+    state_src = open(os.path.join(ROOT, "aoqi", "state.py"), encoding="utf-8").read()
+    assert "os.replace(tmp_path, target)" in state_src and "os.fsync(fh.fileno())" in state_src
     print("  ok  扫描缓存/凭据原子写入：失败保留旧文件，凭据保持 600 权限")
 
 

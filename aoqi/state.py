@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """状态文件读取与原子写入。
 
-写入流程：同目录临时文件 → fsync → chmod → os.replace，失败时清理临时文件且
-不破坏原文件。后续快照、缓存与任务契约统一通过本模块落盘。
+写入流程：同目录临时文件 → flush/fsync → chmod → os.replace，失败时清理临时文件
+且不破坏原文件。后续快照、缓存与任务契约统一通过本模块落盘。
 """
 from __future__ import annotations
 
 import json
 import os
+import stat
 import tempfile
 from typing import Any
 
@@ -49,40 +50,68 @@ def _fsync_dir(directory: str) -> None:
         os.close(fd)
 
 
-def atomic_write_json(
+def _resolve_mode(target: str, mode: int | None) -> int:
+    if mode is not None:
+        return mode
+    try:
+        return stat.S_IMODE(os.stat(target).st_mode)
+    except OSError:
+        return 0o644
+
+
+def atomic_write_text(
     path: str | os.PathLike[str],
-    data: Any,
+    content: str,
     *,
-    indent: int | None = 2,
-    mode: int = 0o644,
-    ensure_ascii: bool = False,
-    sort_keys: bool = False,
+    mode: int | None = None,
     fsync: bool = True,
 ) -> None:
-    """原子写入 JSON；失败时保留原文件并清理临时文件。"""
-    file_path = os.path.abspath(os.fspath(path))
-    directory = os.path.dirname(file_path)
+    """原子写入文本；mode=None 时保留已有文件权限，失败清理临时文件。"""
+    target = os.path.abspath(os.fspath(path))
+    directory = os.path.dirname(target) or "."
     os.makedirs(directory, exist_ok=True)
+    effective_mode = _resolve_mode(target, mode)
     fd, tmp_path = tempfile.mkstemp(
-        prefix=f".{os.path.basename(file_path)}.",
+        prefix="." + os.path.basename(target) + ".",
         suffix=".tmp",
         dir=directory,
     )
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=ensure_ascii, indent=indent, sort_keys=sort_keys)
-            if indent is not None:
-                fh.write("\n")
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
             fh.flush()
             if fsync:
                 os.fsync(fh.fileno())
-        os.chmod(tmp_path, mode)
-        os.replace(tmp_path, file_path)
+        os.chmod(tmp_path, effective_mode)
+        os.replace(tmp_path, target)
         if fsync:
             _fsync_dir(directory)
-    except Exception:
+    except BaseException:
         try:
             os.unlink(tmp_path)
         except OSError:
             pass
         raise
+
+
+def atomic_write_json(
+    path: str | os.PathLike[str],
+    data: Any,
+    *,
+    indent: int | None = 1,
+    mode: int | None = None,
+    ensure_ascii: bool = False,
+    sort_keys: bool = False,
+    separators: tuple[str, str] | None = None,
+    fsync: bool = True,
+) -> None:
+    """原子写入 JSON 文本（末尾带换行）；先完成序列化，失败不触碰原文件。"""
+    kwargs: dict[str, Any] = {
+        "ensure_ascii": ensure_ascii,
+        "indent": indent,
+        "sort_keys": sort_keys,
+    }
+    if separators is not None:
+        kwargs["separators"] = separators
+    text = json.dumps(data, **kwargs) + "\n"
+    atomic_write_text(path, text, mode=mode, fsync=fsync)

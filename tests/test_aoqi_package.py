@@ -141,7 +141,9 @@ def test_session_uses_shared_package():
     assert mod._normalize_cdp("127.0.0.1:9444") == "http://127.0.0.1:9444"
     source = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
     assert "from aoqi.paths import" in source and "from aoqi.state import" in source
-    print("  ok  会话脚本复用公共路径与原子写入包")
+    write_utils = open(os.path.join(SCRIPTS, "aoqi-write-utils.py"), encoding="utf-8").read()
+    assert "from aoqi.state import" in write_utils
+    print("  ok  会话脚本与公共写工具复用 aoqi 包")
 
 
 def test_package_has_no_dynamic_loader():

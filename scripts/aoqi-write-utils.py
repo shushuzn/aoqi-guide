@@ -8,9 +8,20 @@ import json
 import math
 import os
 import re
-import stat
-import tempfile
+import sys
 from typing import Any
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from aoqi.state import (  # noqa: E402
+    atomic_write_json as _package_atomic_write_json,
+)
+from aoqi.state import (
+    atomic_write_text as _package_atomic_write_text,
+)
 
 WRITE_RESP_CLASSIFIER_JS = r"""  function isNonFatalDollar(v) {
     if (typeof v !== 'string') return false;
@@ -379,47 +390,17 @@ def parse_eras(value: str) -> list[str]:
 
 
 def atomic_write_text(path: str, content: str, mode: int | None = None) -> None:
-    """同目录临时文件 + flush/fsync + os.replace 原子写入；失败清理临时文件并保留旧文件。"""
-    target = os.path.abspath(path)
-    directory = os.path.dirname(target) or "."
-    os.makedirs(directory, exist_ok=True)
-    if mode is None:
-        try:
-            mode = stat.S_IMODE(os.stat(target).st_mode)
-        except OSError:
-            mode = 0o644
-    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(target) + ".", suffix=".tmp", dir=directory)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-    try:
-        dfd = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
-    except OSError:
-        pass
+    """原子写入文本；委托 aoqi.state 统一实现，保留原权限并清理失败临时文件。"""
+    _package_atomic_write_text(path, content, mode=mode)
 
 
 def atomic_write_json(path: str, data: Any, *, indent: int | None = 1, mode: int | None = None,
                       ensure_ascii: bool = False, separators: tuple[str, str] | None = None) -> None:
-    """原子写入 JSON 文本（末尾带换行），供账号写操作结果与缓存文件统一使用。"""
-    kwargs: dict[str, Any] = {"ensure_ascii": ensure_ascii, "indent": indent}
-    if separators is not None:
-        kwargs["separators"] = separators
-    text = json.dumps(data, **kwargs) + "\n"
-    atomic_write_text(path, text, mode=mode)
+    """原子写入 JSON 文本（末尾带换行），委托 aoqi.state 统一实现。"""
+    _package_atomic_write_json(
+        path, data, indent=indent, mode=mode, ensure_ascii=ensure_ascii,
+        separators=separators,
+    )
 
 
 def write_scan_snapshot(out_path: str, val: Any, *, ok: bool) -> dict[str, Any]:
