@@ -175,6 +175,28 @@ def test_gate_rejects_random_policy_and_missing_calibration():
     print("  ok  gate 强制 column 策略、非空 matchedSeeds 与校准审计")
 
 
+def test_progress_receipt_requires_visible_formatted_progress():
+    mod = load_guard()
+    with tempfile.TemporaryDirectory() as td:
+        receipt = os.path.join(td, "r.json")
+        mod.record_rule_read(receipt)
+        assert mod.audit_progress_receipt(receipt)["ok"] is False
+        with_ctx = contextlib.redirect_stdout(io.StringIO())
+        with with_ctx:
+            assert mod.main(["progress", "--receipt", receipt, "--message", "已升级"]) == 2
+            assert mod.main(["progress", "--receipt", receipt,
+                             "--message", "关键进展：圣树等级19→26（耗时 1.5s）"]) == 0
+        assert mod.audit_progress_receipt(receipt)["ok"] is True
+        assert mod.audit_progress_receipt(receipt)["validCount"] == 1
+        tampered = json.load(open(receipt, encoding="utf-8"))
+        tampered["progress"].append({"message": "关键进展：没有耗时"})
+        with open(receipt, "w", encoding="utf-8") as fh:
+            json.dump(tampered, fh)
+        res = mod.audit_progress_receipt(receipt)
+        assert res["ok"] is False and any("格式不合规" in x for x in res["issues"]), res
+    print("  ok  关键进展必须有合规格式并写入回合回执，缺记录或格式错误即拦截")
+
+
 def test_cli_exit_codes():
     mod = load_guard()
     with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
@@ -185,15 +207,22 @@ def test_cli_exit_codes():
         with open(stage_path, "w", encoding="utf-8") as fh:
             json.dump(valid_stage(), fh)
         assert mod.main(["stage-check", "--stage-file", stage_path]) == 0
-        assert mod.main(["stop-check", "--reason", "progress"]) == 2
-        assert mod.main(["stop-check", "--reason", "progress", "--next-action", "继续",
-                         "--evidence", "ok"]) == 3
-        assert mod.main(["stop-check", "--reason", "complete", "--goal-complete"]) == 0
-        assert mod.main(["stop-check", "--reason", "local-proven-no-solution"]) == 2
+        assert mod.main(["stop-check", "--receipt", receipt, "--reason", "progress"]) == 2
+        assert mod.main(["stop-check", "--receipt", receipt, "--reason", "progress",
+                         "--next-action", "继续", "--evidence", "ok"]) == 2
+        assert mod.main(["progress", "--receipt", receipt,
+                         "--message", "关键进展：阶段完成，数值+1（耗时 0.50s）"]) == 0
+        assert mod.main(["stop-check", "--receipt", receipt, "--reason", "progress",
+                         "--next-action", "继续", "--evidence", "ok"]) == 3
+        assert mod.main(["stop-check", "--receipt", receipt,
+                         "--reason", "complete", "--goal-complete"]) == 0
+        assert mod.main(["stop-check", "--receipt", receipt,
+                         "--reason", "local-proven-no-solution"]) == 2
         proof_path = os.path.join(td, "no-solution.json")
         with open(proof_path, "w", encoding="utf-8") as fh:
             json.dump(valid_no_solution_proof(), fh)
-        assert mod.main(["stop-check", "--reason", "local-proven-no-solution",
+        assert mod.main(["stop-check", "--receipt", receipt,
+                         "--reason", "local-proven-no-solution",
                          "--no-solution-proof", proof_path]) == 0
     print("  ok  CLI 退出码：终止 0、带下一步的进展 3、违规 2")
 
@@ -204,6 +233,7 @@ def main() -> int:
     test_local_no_solution_requires_valid_solve_proof()
     test_stage_calibration_blocks_single_sample_and_unsourced_stats()
     test_gate_rejects_random_policy_and_missing_calibration()
+    test_progress_receipt_requires_visible_formatted_progress()
     test_cli_exit_codes()
     print("aoqi compliance guard tests passed")
     return 0

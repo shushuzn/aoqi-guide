@@ -14,6 +14,8 @@
 6. 本地模拟无解（local-proven-no-solution）必须提供真实的 sim/solve.py 无解输出，
    verdict=no_solution_found、blockReasons 含 no_qualifying_lineup、实际模拟场次>0
    且预算/时限未耗尽；缺证明或未跑完一律不得以无解退出。
+7. 关键节点必须向用户输出可见进展，并以 progress 命令写入回执；stop-check
+   必须带 --receipt 且回执含至少一条格式合规的「关键进展：…（耗时 X.XXs）」记录。
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import time
 from typing import Any
 
@@ -280,6 +283,59 @@ def classify_stop(
     }
 
 
+PROGRESS_MESSAGE_RE = re.compile(r"^关键进展：.+（耗时 \d+(?:\.\d+)?s）$")
+
+
+def append_progress(receipt_path: str, message: str) -> dict[str, Any]:
+    """把一条可见关键进展记录追加到回合回执（仓库外）。"""
+    text = str(message or "").strip()
+    if not PROGRESS_MESSAGE_RE.match(text):
+        raise ValueError("关键进展消息格式必须为：关键进展：<结果/关键数值变化>（耗时 X.XXs）")
+    if not os.path.isfile(receipt_path):
+        raise ValueError(f"缺少回合开始规则重读回执：{receipt_path}")
+    with open(receipt_path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    if not isinstance(doc, dict):
+        raise ValueError("回合回执必须是 JSON 对象")
+    entries = doc.get("progress")
+    if entries is None:
+        entries = []
+    if not isinstance(entries, list):
+        raise ValueError("回合回执 progress 必须为列表")
+    entries.append({"recordedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "message": text})
+    doc["progress"] = entries
+    out_path = WRITE_UTILS.assert_outside_repo(receipt_path, label="--receipt")
+    WRITE_UTILS.atomic_write_json(out_path, doc, indent=2)
+    return {"ok": True, "progressCount": len(entries), "message": text}
+
+
+def audit_progress_receipt(receipt_path: str | None, repo_root: str = ROOT) -> dict[str, Any]:
+    """校验回合回执仍匹配规则文件，且至少有一条格式合规的可见关键进展。"""
+    if not receipt_path:
+        return {"ok": False, "issues": ["stop-check 必须提供 --receipt <回合开始回执>"]}
+    base = verify_rule_read(receipt_path, repo_root=repo_root)
+    if not base.get("ok"):
+        return {"ok": False, "issues": list(base.get("issues") or ["回合回执无效"])}
+    try:
+        with open(receipt_path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except Exception as exc:
+        return {"ok": False, "issues": [f"读取回合回执失败：{exc}"]}
+    entries = doc.get("progress") if isinstance(doc, dict) else None
+    issues: list[str] = []
+    if not isinstance(entries, list) or not entries:
+        issues.append("回合回执缺少可见关键进展记录：关键节点须先输出「关键进展：…（耗时 X.XXs）」并执行 progress 记录")
+        entries = []
+    valid = 0
+    for idx, entry in enumerate(entries):
+        msg = entry.get("message") if isinstance(entry, dict) else None
+        if not isinstance(msg, str) or not PROGRESS_MESSAGE_RE.match(msg.strip()):
+            issues.append(f"关键进展记录第 {idx + 1} 条格式不合规：{msg!r}")
+        else:
+            valid += 1
+    return {"ok": not issues, "issues": issues, "progressCount": len(entries), "validCount": valid}
+
+
 def audit_no_solution_proof(proof_path: str | None) -> dict[str, Any]:
     """校验本地模拟无解证明（sim/solve.py 输出 JSON）。"""
     issues: list[str] = []
@@ -353,7 +409,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-missing-audit", action="store_true")
     p = sub.add_parser("gate-check", help="校验 replay gate 结果")
     p.add_argument("--gate-file", required=True)
+    p = sub.add_parser("progress", help="记录一条可见关键进展到回合回执")
+    p.add_argument("--receipt", required=True)
+    p.add_argument("--message", required=True)
     p = sub.add_parser("stop-check", help="校验回复/停止是否合规")
+    p.add_argument("--receipt", required=True)
     p.add_argument("--reason", required=True)
     p.add_argument("--goal-complete", action="store_true")
     p.add_argument("--external-blocker")
@@ -372,6 +432,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "verify":
         res = verify_rule_read(args.receipt, repo_root=args.repo_root)
+    elif args.cmd == "progress":
+        try:
+            res = append_progress(args.receipt, args.message)
+        except ValueError as exc:
+            print(json.dumps({"ok": False, "issues": [str(exc)]}, ensure_ascii=False, indent=2))
+            return 2
     elif args.cmd == "stage-check":
         with open(args.stage_file, encoding="utf-8") as fh:
             stage = json.load(fh)
@@ -387,6 +453,17 @@ def main(argv: list[str] | None = None) -> int:
             next_action=args.next_action, evidence=args.evidence,
             no_solution_proof=args.no_solution_proof,
         )
+        if res.get("allowed") or res.get("terminal"):
+            pr = audit_progress_receipt(args.receipt, repo_root=getattr(args, "repo_root", ROOT))
+            if not pr.get("ok"):
+                res = {
+                    "ok": False, "allowed": False, "terminal": False,
+                    "mustContinue": True, "reason": args.reason,
+                    "nextAction": "先向用户输出格式合规的可见关键进展并运行 progress 记录，再重新 stop-check",
+                    "issues": pr.get("issues") or ["可见关键进展校验失败"],
+                }
+            else:
+                res["progress"] = {"count": pr.get("progressCount"), "validCount": pr.get("validCount")}
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if args.cmd == "stop-check":
         if res["terminal"]:
