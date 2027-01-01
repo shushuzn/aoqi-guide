@@ -447,10 +447,24 @@ def build_claim_js(cmd: str, payload: dict[str, Any], wait_ms: int = 8000) -> st
   const cfg = __CONFIG__;
   __WRITE_RESP_CLASSIFIER__
   const A = window.AQLib;
-  const out = {ok: false, sent: false, ambiguous: false, cmd: cfg.cmd, payload: cfg.payload, resp: null, error: null, at: new Date().toISOString()};
+  const out = {ok: false, sent: false, ambiguous: false, cmd: cfg.cmd, payload: null, resp: null, error: null, at: new Date().toISOString()};
   if (!A || !A.SocketClient || !A.ExtMap) { out.error = 'AQLib unavailable'; return out; }
   const sock = A.SocketClient && A.SocketClient.instance;
   if (!sock) { out.error = 'SocketClient.instance unavailable'; return out; }
+  const payload = Object.assign({}, cfg.payload);
+  try {
+    if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') {
+      throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
+    }
+    payload.ci = A.ActUtil.getNewChangeSetId();
+    if (payload.ci === undefined || payload.ci === null || payload.ci === '') {
+      throw new Error('AQLib.ActUtil.getNewChangeSetId 返回空');
+    }
+  } catch (e) {
+    out.error = String((e && e.message) || e);
+    return out;
+  }
+  out.payload = payload;
   const raw = await new Promise((resolve) => {
     let done = false;
     let t = null;
@@ -459,7 +473,7 @@ def build_claim_js(cmd: str, payload: dict[str, Any], wait_ms: int = 8000) -> st
     t = setTimeout(() => { if (done) return; done = true; cleanup(); resolve({__timeout: true}); }, cfg.waitMs);
     try {
       sock.addEventListener(cfg.cmd, on);
-      sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cfg.cmd), cfg.cmd, cfg.payload);
+      sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cfg.cmd), cfg.cmd, payload);
       out.sent = true;
     } catch (e) {
       if (done) return; done = true; cleanup();

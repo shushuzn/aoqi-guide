@@ -135,6 +135,12 @@ def test_verify_and_js():
     claim_lv_js = mod.build_claim_js("131_3", {"lv": 10, "pi": 4869})
     assert '"t":4' in claim_ach_js and "131_2" in claim_ach_js
     assert '"lv":10' in claim_lv_js and '"pi":4869' in claim_lv_js
+    # 官方 ClientXT.request 在回调接收 (resp, ci) 两参时自动给请求负载追加 ci；
+    # 荣誉领取两个写接口都必须通过 ActUtil.getNewChangeSetId() 生成 ci，不能省略。
+    for js in (claim_ach_js, claim_lv_js):
+        assert "ActUtil.getNewChangeSetId" in js
+        assert "payload.ci = A.ActUtil.getNewChangeSetId()" in js
+        assert "sock.sendXtMessage(A.ExtMap.getExtNameFromCmd(cfg.cmd), cfg.cmd, payload)" in js
     node = shutil.which("node")
     if node:
         with tempfile.TemporaryDirectory() as td:
