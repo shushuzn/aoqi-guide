@@ -407,6 +407,8 @@ class Battle:
                 except (TypeError, ValueError):
                     continue
         self._stage_rule_applied = False
+        self._lczl_rule = None
+        self._lczl_reduction_released = False
         self.counter_pool = {"A": 0.0, "B": 0.0}   # 属性克制的攻击伤害累计（% 倍率）
         self.link_gained = {"A": 0, "B": 0}        # [连携] 每大回合全阵最多合计获得 4 次
         self._link_depth = 0
@@ -2444,6 +2446,15 @@ class Battle:
                 x.focus_remove_below = None
                 x.focus_remove_shield = None
         self._log(f"R{self.round} {u.name}[{u.side}] 阵亡")
+        if (u.side == "B" and u.flags.get("敌标记", 0)
+                and isinstance(getattr(self, "_lczl_rule", None), dict)
+                and not self._lczl_reduction_released):
+            self._lczl_reduction_released = True
+            rel = float(self._lczl_rule.get("marked_death_release", 0.15) or 0.15)
+            for e in self.by_side["B"]:
+                if e.alive:
+                    e.mods.append(("taken", rel, None))
+            self._log(f"R{self.round} 规则：敌阵标记精灵首次阵亡，敌阵减伤降低 {rel:.0%}")
         # 阵亡者身上带[因缘果报]等标记时，给同阵持有 flag_death_gain 配置的友军发层数
         for a in self.by_side[u.side]:
             cfg = a.spec.get("flag_death_gain") if a.alive else None  # type: ignore[attr-defined]
@@ -2505,6 +2516,9 @@ class Battle:
         if u.stun > 0:
             u.stun -= 1
             self._log(f"R{self.round} {u.name}[{u.side}] 无法行动（剩余 {u.stun}）")
+            return
+        if u.side == "A" and u.flags.get("轮回当前", 0) > 0:
+            self._log(f"R{self.round} {u.name}[{u.side}] 带有[轮回]，无法攻击")
             return
         if force_kind in ("normal", "super"):
             kind = force_kind
@@ -2763,6 +2777,8 @@ class Battle:
 
     def _round_start(self) -> None:
         self.link_gained = {"A": 0, "B": 0}
+        if isinstance(getattr(self, "_lczl_rule", None), dict):
+            self._lczl_round_start()
         for ent in list(self.pending_revives):
             uid, pct, rnd = ent
             if self.round >= rnd:
@@ -2832,6 +2848,35 @@ class Battle:
             self._take_turn(u, main=False, force_kind="normal")
             if self._over() or self._deadline_hit():
                 break
+
+    def _lczl_round_start(self) -> None:
+        """灵初正理规则：己阵轮回轮转 + 敌阵最低血量回血/连携。"""
+        cfg = self._lczl_rule or {}
+        if cfg.get("own_mark_enabled", True):
+            for u in self.by_side["A"]:
+                if u.flags.get("轮回当前", 0):
+                    u.flags["轮回当前"] = 0
+            cand = [u for u in self.by_side["A"]
+                    if u.alive and not u.soul_master and not u.flags.get("轮回历史", 0)]
+            # 己阵 A 前排为每行最右格，站位最靠后按 cell 升序取前 N 只
+            cand.sort(key=lambda x: x.cell)
+            for u in cand[:int(cfg.get("own_mark_count", 3) or 3)]:
+                u.flags["轮回当前"] = 1
+                u.flags["轮回历史"] = 1
+                self._log(f"R{self.round} {u.name}[A] 获得[轮回]（本大回合无法攻击）")
+        b_alive = [u for u in self.by_side["B"] if u.alive]
+        if b_alive:
+            marked = [u for u in b_alive if u.flags.get("敌标记", 0)]
+            pool = marked or b_alive
+            tgt = min(pool, key=lambda u: (u.hp / max(1.0, u.max_hp), u.cell))
+            heal = float(cfg.get("enemy_heal", 0.0) or 0.0)
+            if heal > 0:
+                before = tgt.hp
+                tgt.hp = min(tgt.max_hp, tgt.hp + heal)
+                if tgt.hp > before:
+                    self._log(f"R{self.round} 规则：{tgt.name}[B] 恢复 {tgt.hp-before:,.0f} 生命")
+            tgt.used["_links"] = tgt.used.get("_links", 0) + 1
+            self._log(f"R{self.round} 规则：{tgt.name}[B] 获得 1 次[连携]")
 
     def _round_end(self) -> None:
         # 持续伤害（[热血焚火] 等）
@@ -3002,6 +3047,31 @@ class Battle:
                     u.hp += add_f
                 applied = True
                 self._log(f"关卡规则生效：己阵全属性（不含速度） +{add_f:,.0f}")
+        cfg = rule.get("lingchu_lunhui")
+        if isinstance(cfg, dict):
+            self._lczl_rule = dict(cfg)
+            self._lczl_reduction_released = False
+            add = float(cfg.get("enemy_stat_add", 0.0) or 0.0)
+            taken = float(cfg.get("enemy_taken_mod", 0.0) or 0.0)
+            marked_ids = {str(x) for x in (cfg.get("enemy_marked_sids") or [])}
+            b_alive = [u for u in self.by_side["B"] if u.alive]
+            for u in self.by_side["B"]:
+                if u.alive:
+                    for k in ("pa", "ma", "pd", "md"):
+                        u.st[k] += add
+                    if taken:
+                        u.mods.append(("taken", taken, None))
+            marked = [u for u in b_alive if u.sid in marked_ids]
+            if not marked and b_alive:
+                marked = [min(b_alive, key=lambda x: x.cell)]
+            for u in marked:
+                u.flags["敌标记"] = 1
+            for u in self.by_side["A"]:
+                u.flags.setdefault("轮回历史", 0)
+                u.flags.setdefault("轮回当前", 0)
+            applied = True
+            self._log(f"关卡规则生效：敌阵双攻双防 +{add:,.0f}、减伤 {-taken:.0%}；"
+                      f"标记={','.join(u.name for u in marked)}")
         if applied:
             self._stage_rule_applied = True
 
@@ -3009,6 +3079,11 @@ class Battle:
         a = any(u.alive for u in self.by_side["A"])
         b = any(u.alive and not u.untargetable for u in self.by_side["B"])
         if a and not b:
+            if isinstance(getattr(self, "_lczl_rule", None), dict):
+                ok = all(u.soul_master or u.flags.get("轮回历史", 0) > 0
+                         for u in self.by_side["A"] if not u.untargetable)
+                if not ok:
+                    return "B"   # 灵初正理：胜利但除通灵师外未全部获得过[轮回] → 非法通关
             return "A"
         if b and not a:
             return "B"

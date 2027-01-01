@@ -56,6 +56,7 @@ from loadout import (
 )
 from log_events import opening_model_gaps
 from owned_contracts import find_owned_file, format_contract_owner, load_owned_contracts
+from owned_model_gate import enforce_for_simulation
 from stargod import (
     build_stargod_space,
     lineup_stargod_config,
@@ -952,6 +953,7 @@ def main(argv=None) -> int:
     if args.owned_file and not os.path.isfile(args.owned_file):
         raise SystemExit(f"找不到账号拥有清单：{args.owned_file}")
     owned_path = args.owned_file or find_owned_file(args.own_file)
+    enforce_for_simulation(owned_path)
     owned_info = load_owned_contracts(owned_path)
     pool_list = load_own_pool(args.own_file)
     stage_contracts_all: list[tuple[str, str]] = []

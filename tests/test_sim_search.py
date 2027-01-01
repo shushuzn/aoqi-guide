@@ -11,6 +11,14 @@ from sim_test_common import _astro_test_data, _astro_test_spec, check, finish
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sim"))
 import solve as solve_mod  # noqa: E402
+
+# 离线夹具测试使用合成候选池，不读取账号真实拥有清单；建模门禁本身由 tests/test_owned_model_gate.py 验证
+solve_mod.enforce_for_simulation = lambda *a, **k: {"complete": True, "skipped": "offline_fixture"}
+try:
+    import confirm as _confirm_gate_patch  # noqa: E402
+    _confirm_gate_patch.enforce_for_simulation = lambda *a, **k: {"complete": True, "skipped": "offline_fixture"}
+except Exception:
+    pass
 from engine import Battle  # noqa: E402
 
 

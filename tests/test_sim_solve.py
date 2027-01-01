@@ -14,6 +14,14 @@ from sim_test_common import SIM_DIR, check, finish
 
 sys.path.insert(0, SIM_DIR)
 import solve as solve_mod  # noqa: E402
+
+# 离线夹具测试使用合成候选池，不读取账号真实拥有清单；建模门禁本身由 tests/test_owned_model_gate.py 验证
+solve_mod.enforce_for_simulation = lambda *a, **k: {"complete": True, "skipped": "offline_fixture"}
+try:
+    import confirm as _confirm_gate_patch  # noqa: E402
+    _confirm_gate_patch.enforce_for_simulation = lambda *a, **k: {"complete": True, "skipped": "offline_fixture"}
+except Exception:
+    pass
 from engine import Battle, load_rules, load_stage  # noqa: E402
 
 
