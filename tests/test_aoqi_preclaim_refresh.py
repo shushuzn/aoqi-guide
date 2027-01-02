@@ -244,6 +244,7 @@ def test_atomic_write_preserves_old_cache_on_replace_failure():
 def test_claim_apply_and_activity_call_refresh_before_write():
     apply_src = open(os.path.join(SCRIPTS, "aoqi-claim-apply.py"), encoding="utf-8").read()
     act_src = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
+    act_src += open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "activity_cli.py"), encoding="utf-8").read()
     assert "refresh_owned_from_snapshot" in apply_src
     assert "领取前拥有精灵刷新失败，未发送任何写请求" in apply_src
     assert "read_and_refresh_owned" in act_src

@@ -927,6 +927,18 @@ def test_activity_core_package_shared():
     assert "def build_qjfk_select_config(" in script and "def _enrich_qjfk_pet_pool(" in script
     print("  ok  活动汇总/领取 JS/选择契约配置核心由 aoqi.activity_core 统一提供，脚本保留静态入口与 CLI")
 
+def test_activity_cli_package_shared():
+    from aoqi import activity_cli as acl
+    assert callable(acl.run_main) and acl.SUPPORTED[0] == "fiveday"
+    src = open(os.path.join(ROOT, "aoqi", "activity_cli.py"), encoding="utf-8").read()
+    assert "importlib" not in src and "spec_from_file_location" not in src
+    assert "def run_main(" in src and len(src.splitlines()) < 260
+    act = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
+    assert "from aoqi.activity_cli import run_main" in act and "def build_qjfk_select_config(" in act
+    assert "load_api=load_api_module" in act and "build_qjfk_select_config=build_qjfk_select_config" in act
+    assert "ap = argparse.ArgumentParser" not in act and len(act.splitlines()) < 400
+    print("  ok  活动 CLI 主流程由 aoqi.activity_cli 提供，脚本保留可注入 loader/QJFK 入口与薄包装")
+
 def test_activity_data_package_shared():
     from aoqi import activity_data as ad
     assert len(ad.FDG_TASKS) == 50 and len(ad.AQSTAR_CONFIG) >= 40
