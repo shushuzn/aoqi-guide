@@ -902,6 +902,19 @@ def test_lingchuwen_core_package_shared():
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
 
+def test_petskin_core_package_shared():
+    from aoqi import petskin as ps
+    assert ps.CMD_INFO == "1020_0" and callable(ps.make_plan) and callable(ps.build_read_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "petskin.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 1020
+    script = open(os.path.join(SCRIPTS, "aoqi-petskin.py"), encoding="utf-8").read()
+    assert "from aoqi.petskin import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def make_plan(" not in script and "def normalize_state(" not in script
+    assert len(script.splitlines()) < 450
+    print("  ok  精灵皮肤状态归一/计划/JS 构造由 aoqi.petskin 统一提供，脚本保留可注入 API 入口与 CLI")
+
 def test_qualifying_core_package_shared():
     from aoqi import qualifying as q
     assert q.EXT_NAME == "ArenaExtension" and callable(q.run_flow) and callable(q.build_read_js)
