@@ -9,7 +9,7 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-MAX_MODULE_LINES = 2700
+MAX_MODULE_LINES = 1900
 MAX_FUNCTION_LINES = 800
 
 
@@ -65,6 +65,12 @@ def test_split_boundaries_are_locked():
         "aoqi/activity_summary.py",
         "aoqi/seasonpves4_eval.py",
         "aoqi/cultivate_pareto_auto_run.py",
+        "aoqi/activity_templates_part1.py",
+        "aoqi/activity_templates_part2.py",
+        "aoqi/activity_templates_part3.py",
+        "aoqi/mail_cli.py",
+        "aoqi/arena_cli.py",
+        "aoqi/pet_basic_cli.py",
         "sim/engine_types.py",
         "sim/engine_ops.py",
         "sim/engine_turns.py",
@@ -75,7 +81,12 @@ def test_split_boundaries_are_locked():
     assert not os.path.exists(os.path.join(ROOT, "aoqi", "scan_core.py"))
     guard = open(os.path.join(ROOT, "scripts", "aoqi-compliance-guard.py"), encoding="utf-8").read()
     assert len(guard.splitlines()) < 80 and "def main(" not in guard
-    print("  ok  扫描子包、模拟器拆分与门禁核心拆分边界已锁定")
+    for name in ("aoqi-mail.py", "aoqi-arena.py", "aoqi-pet-basic.py"):
+        source = open(os.path.join(ROOT, "scripts", name), encoding="utf-8").read()
+        assert len(source.splitlines()) < 120, name
+    templates = open(os.path.join(ROOT, "aoqi", "activity_templates.py"), encoding="utf-8").read()
+    assert len(templates.splitlines()) < 80 and "TEMPLATE_PART" in templates
+    print("  ok  扫描子包、模拟器拆分、门禁核心与薄脚本边界已锁定")
 
 
 def main():
