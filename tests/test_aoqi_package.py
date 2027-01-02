@@ -804,6 +804,19 @@ def test_newbietraining_package_shared():
     assert "aoqi_newbietraining_loop_bt" not in loop and "importlib" not in loop
     print("  ok  逐梦之途包装核心由 aoqi.newbietraining 统一提供，闭环脚本静态导入")
 
+def test_activity_data_package_shared():
+    from aoqi import activity_data as ad
+    assert len(ad.FDG_TASKS) == 50 and len(ad.AQSTAR_CONFIG) >= 40
+    assert len(ad.ACTIVITY_JS_TEMPLATE) > 100000
+    data_src = open(os.path.join(ROOT, "aoqi", "activity_data.py"), encoding="utf-8").read()
+    assert "importlib" not in data_src and "spec_from_file_location" not in data_src
+    act = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
+    assert "from aoqi.activity_data import" in act
+    assert "ACTIVITY_JS_TEMPLATE = r\"\"\"" not in act
+    assert "AQSTAR_CONFIG = {" not in act
+    assert len(act.splitlines()) < 1800
+    print("  ok  活动静态规则表与领取 JS 模板由 aoqi.activity_data 统一提供，活动脚本静态导入")
+
 def test_activity_config_package_shared():
     from aoqi import activity_config as ac
     assert ac.parse_simple_params("PetOpen,7266,0") == {"kind": "PetOpen", "raceId": 7266}
