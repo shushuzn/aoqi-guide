@@ -933,6 +933,19 @@ def test_qualifying_shop_core_package_shared():
     assert len(script.splitlines()) < 270
     print("  ok  排位赛商店配置/快照/计划/JS 构造由 aoqi.qualifying_shop 统一提供，脚本保留门禁与写入编排")
 
+def test_s4_shop_core_package_shared():
+    from aoqi import s4_shop as shop
+    assert shop.SHOP_ID == 10 and shop.SUPPORTED_KINDS == ("BatchMaterial",)
+    assert callable(shop.load_config) and callable(shop.build_exchange_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "s4_shop.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 530
+    script = open(os.path.join(SCRIPTS, "aoqi-s4-shop.py"), encoding="utf-8").read()
+    assert "from aoqi.s4_shop import (" in script and "def main(" in script
+    assert "def build_plan(" not in script and "def build_exchange_js(" not in script
+    assert len(script.splitlines()) < 280
+    print("  ok  S4 赛季商店配置/状态/计划/协议 JS 由 aoqi.s4_shop 统一提供，脚本保留门禁与 CLI")
+
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)

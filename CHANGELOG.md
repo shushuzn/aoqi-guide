@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 排位赛商店核心下沉：将 `scripts/aoqi-s4-shop.py` 的 S4 赛季商店配置/状态解析、禁换与限购计划、协议 JS 构造迁入 `aoqi/s4_shop.py`；脚本保留原始说明、`load_api_module`、写操作门禁、`--apply --task --user-said` 编排与 CLI `main`，由 746 行收紧到约 263 行；同步回归测试与架构文档。
 - 排位赛兑换商店核心下沉公共包：将 `scripts/aoqi-qualifying-shop.py` 的商店配置解析、快照归一、任选/养成计划与读写 JS 构造迁入 `aoqi/qualifying_shop.py`；脚本保留原始说明、写操作门禁、`--apply --user-said` 编排、CLI `main` 与静态兼容导出，由 919 行收紧到约 237 行；同步回归测试与架构文档。
 - 永恒战场兑换商店核心下沉公共包：将 `scripts/aoqi-eternalbattlefield-shop.py` 的商店配置解析、状态/快照归一、限购与可兑换计划、读写 JS 构造与总览迁入 `aoqi/eternalbattlefield_shop.py`；脚本保留原始说明、写操作门禁、`--apply --user-said` 编排、CLI `main` 与静态兼容导出，由 1151 行收紧到约 376 行；同步回归测试与架构文档。
 - 本地可视化服务核心下沉公共包：将 `scripts/aoqi-gui.py` 的可视化会话、文本树定位、鼠标键盘动作、登录复用与 HTTP Handler 迁入 `aoqi/gui.py`；脚本保留原始接口说明、CLI `main` 与静态兼容导出，由 801 行收紧到约 109 行；同步回归测试与架构文档。
