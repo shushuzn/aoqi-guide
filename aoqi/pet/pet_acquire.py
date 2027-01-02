@@ -17,14 +17,14 @@ import json
 import os
 from typing import Any
 
-from .write_utils import (
+from ..write_utils import (
     inject_write_resp_classifier,
     load_json_object,
     summarize_write_counts,
     write_uncertainty_warnings,
 )
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PET_EVO_CONFIG_PATH = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 
 _EVO_CACHE: dict[str, dict[str, Any]] = {}

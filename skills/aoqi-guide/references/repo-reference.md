@@ -26,7 +26,7 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 
 ### 精灵皮肤
 
-精灵皮肤（`1020_*`）状态归一、计划、JS 构造与回包/回读解析已迁入 `aoqi/petskin.py`；`scripts/aoqi-petskin.py` 仅保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出。
+精灵皮肤（`1020_*`）状态归一、计划、JS 构造与回包/回读解析已迁入 `aoqi/pet/petskin.py`；`scripts/aoqi-petskin.py` 仅保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出。
 
 ### 排位赛
 

@@ -193,4 +193,37 @@ def __getattr__(name: str):
     if name == "shop_support":
         from .shop import shop_support
         return shop_support
+    if name == "pet_acquire":
+        from .pet import pet_acquire
+        return pet_acquire
+    if name == "pet_basic":
+        from .pet import pet_basic
+        return pet_basic
+    if name == "pet_common":
+        from .pet import pet_common
+        return pet_common
+    if name == "pet_evo":
+        from .pet import pet_evo
+        return pet_evo
+    if name == "pet_matching":
+        from .pet import pet_matching
+        return pet_matching
+    if name == "pet_move":
+        from .pet import pet_move
+        return pet_move
+    if name == "pet_organize":
+        from .pet import pet_organize
+        return pet_organize
+    if name == "pet_status":
+        from .pet import pet_status
+        return pet_status
+    if name == "petskin":
+        from .pet import petskin
+        return petskin
+    if name == "stargod_exchange":
+        from .stargod import stargod_exchange
+        return stargod_exchange
+    if name == "stargod_hunt":
+        from .stargod import stargod_hunt
+        return stargod_hunt
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

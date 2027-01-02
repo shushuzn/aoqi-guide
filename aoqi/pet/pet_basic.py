@@ -24,7 +24,7 @@ def _classify_response(resp: Any, mode: str) -> dict[str, Any]:
     # rename 兼容缺失 r 但 r=0 视为失败；heal/follow 历史兼容 r=0/空串/缺失 r。
     return PET_COMMON.classify_response(resp, mode)
 
-REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-pet-basic.json")
 

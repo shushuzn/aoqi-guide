@@ -28,7 +28,7 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.stargod_exchange import (  # noqa: E402,F401
+from aoqi.stargod.stargod_exchange import (  # noqa: E402,F401
     APPLY_JS_TEMPLATE,
     DEFAULT_OUT,
     DIAMOND_ID,

@@ -22,7 +22,7 @@ import subprocess
 import sys
 from typing import Any
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-stargod-hunt.json")
 GUARD = os.path.join(HERE, "aoqi-op-guard.py")
@@ -48,7 +48,7 @@ COMBO_COST = 80000
 KINDS = ("single", "onekey", "combo")
 
 
-_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 

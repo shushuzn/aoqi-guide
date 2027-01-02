@@ -382,8 +382,8 @@ def test_scripts_import_api_client_statically():
         assert _imports_aoqi_api_client(source), name
     ac_pkg = open(os.path.join(ROOT, "aoqi", "activity", "activity_config.py"), encoding="utf-8").read()
     assert "from .. import api_client" in ac_pkg
-    evo_pkg = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
-    assert "from . import api_client" in evo_pkg and "def load_api_module(" in evo_pkg
+    evo_pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_evo.py"), encoding="utf-8").read()
+    assert "from .. import api_client" in evo_pkg and "def load_api_module(" in evo_pkg
     print("  ok  脚本统一静态导入 aoqi.api_client，不再动态加载 aoqi-api.py")
 
 
@@ -424,7 +424,7 @@ def test_pet_status_package_shared():
     assert "from .. import pet_status as PET_STATUS" in strat
     audit = open(os.path.join(SCRIPTS, "aoqi-lineup-audit.py"), encoding="utf-8").read()
     assert "from aoqi import pet_status" in audit
-    print("  ok  拥有精灵状态口径由 aoqi.pet_status 统一提供")
+    print("  ok  拥有精灵状态口径由 aoqi.pet.pet_status 统一提供")
 
 
 def test_pet_acquire_package_shared():
@@ -451,7 +451,7 @@ def test_pet_acquire_package_shared():
         assert "from aoqi import pet_acquire" in source, name
     support = open(os.path.join(ROOT, "aoqi", "shop", "shop_support.py"), encoding="utf-8").read()
     assert "from .. import op_guard, pet_acquire" in support
-    print("  ok  宠物获取与进化公共工具由 aoqi.pet_acquire 统一提供")
+    print("  ok  宠物获取与进化公共工具由 aoqi.pet.pet_acquire 统一提供")
 
 
 def test_shop_support_package_shared():
@@ -561,7 +561,7 @@ def test_preclaim_and_pet_matching_package_shared():
     from aoqi import pet_matching, preclaim
     assert callable(pet_matching.match_pets) and callable(preclaim.refresh_owned_from_snapshot)
     pkg = open(os.path.join(ROOT, "aoqi", "preclaim.py"), encoding="utf-8").read()
-    match_pkg = open(os.path.join(ROOT, "aoqi", "pet_matching.py"), encoding="utf-8").read()
+    match_pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_matching.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     assert "importlib" not in match_pkg and "spec_from_file_location" not in match_pkg
     assert "pet_matching.match_pets(pets)" in pkg
@@ -580,13 +580,13 @@ def test_preclaim_and_pet_matching_package_shared():
         assert "preclaim" in source, name
         assert not re.search(r"(?:spec_from_file_location|_load_module|load_module)\([^\n]*aoqi-preclaim-refresh", source), name
         assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-preclaim-refresh\.py", source), name
-    evo_pkg = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
-    assert "from . import api_client, preclaim" in evo_pkg and "importlib" not in evo_pkg
+    evo_pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_evo.py"), encoding="utf-8").read()
+    assert "from .. import api_client, preclaim" in evo_pkg and "importlib" not in evo_pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
     assert "from aoqi.preclaim import *" in wrapper and "def refresh_owned_from_snapshot(" not in wrapper
-    pet_move_pkg = open(os.path.join(ROOT, "aoqi", "pet_move.py"), encoding="utf-8").read()
-    assert "from . import api_client, preclaim" in pet_move_pkg
-    print("  ok  拥有精灵刷新与图鉴匹配由 aoqi.preclaim/aoqi.pet_matching 统一提供，调用脚本静态导入")
+    pet_move_pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_move.py"), encoding="utf-8").read()
+    assert "from .. import api_client, preclaim" in pet_move_pkg
+    print("  ok  拥有精灵刷新与图鉴匹配由 aoqi.preclaim/aoqi.pet.pet_matching 统一提供，调用脚本静态导入")
 
 def test_claim_check_package_shared():
     import re
@@ -666,14 +666,14 @@ def test_challenge_bridge_package_shared():
 def test_pet_move_package_shared():
     from aoqi import pet_move
     assert callable(pet_move.build_move_js) and callable(pet_move.verify_after)
-    pkg = open(os.path.join(ROOT, "aoqi", "pet_move.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_move.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
-    assert "from . import api_client, preclaim" in pkg
+    assert "from .. import api_client, preclaim" in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-pet-move.py"), encoding="utf-8").read()
-    assert "from aoqi.pet_move import *" in wrapper and "def build_move_js(" not in wrapper
+    assert "from aoqi.pet.pet_move import *" in wrapper and "def build_move_js(" not in wrapper
     loop = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
     assert "pet_move" in loop and "aoqi_pet_move_loop" not in loop
-    print("  ok  背包/仓库精灵转移由 aoqi.pet_move 统一提供，循环脚本静态导入")
+    print("  ok  背包/仓库精灵转移由 aoqi.pet.pet_move 统一提供，循环脚本静态导入")
 
 def test_service_content_package_shared():
     from aoqi import service_content
@@ -709,16 +709,16 @@ def test_challenge_candidates_package_shared():
 def test_pet_evo_package_shared():
     from aoqi import pet_evo
     assert callable(pet_evo.plan_evolve) and callable(pet_evo.main)
-    pkg = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_evo.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
-    assert "from aoqi.pet_evo import *" in wrapper and "def plan_evolve(" not in wrapper
+    assert "from aoqi.pet.pet_evo import *" in wrapper and "def plan_evolve(" not in wrapper
     daily = open(os.path.join(SCRIPTS, "aoqi-daily.py"), encoding="utf-8").read()
     daily_core = open(os.path.join(ROOT, "aoqi", "daily_core.py"), encoding="utf-8").read()
     assert "from aoqi import (" in daily_core and "pet_evo," in daily_core
     assert "aoqi-pet-evo.py" not in re.sub(r'"""[\s\S]*?"""', "", daily)
     assert "spec_from_file_location" not in daily and "spec_from_file_location" not in daily_core
-    print("  ok  精灵进化包装由 aoqi.pet_evo 统一提供，每日脚本静态导入")
+    print("  ok  精灵进化包装由 aoqi.pet.pet_evo 统一提供，每日脚本静态导入")
 
 def test_no_dead_dynamic_loaders():
     import ast
@@ -790,7 +790,7 @@ def test_scan_helpers_reused_without_dynamic_loading():
     assert "credentials.load_account_for_login_dir" in gui
     fetch = open(os.path.join(SCRIPTS, "fetch_h5_pet.py"), encoding="utf-8").read()
     assert "credentials.load_account_for_login_dir" in fetch and "api.launch_game_page" in fetch
-    print("  ok  扫描辅助能力由 aoqi.pet_matching/aoqi.credentials 静态复用，不再动态加载 scan")
+    print("  ok  扫描辅助能力由 aoqi.pet.pet_matching/aoqi.credentials 静态复用，不再动态加载 scan")
 
 def test_newbietraining_fallback_package_shared():
     from aoqi import newbietraining_fallback as fb
@@ -1222,14 +1222,14 @@ def test_stargod_exchange_core_package_shared():
     from aoqi import stargod_exchange as sge
     assert sge.READ_CMD == "1008_20240301_shop_0" and sge.EXCHANGE_CMD == "1008_20240301_shop_2"
     assert callable(sge.build_plan) and callable(sge.evaluate_apply)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "stargod_exchange.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "stargod", "stargod_exchange.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 540
     script = open(os.path.join(SCRIPTS, "aoqi-stargod-exchange.py"), encoding="utf-8").read()
-    assert "from aoqi.stargod_exchange import (" in script and "def main(" in script
+    assert "from aoqi.stargod.stargod_exchange import (" in script and "def main(" in script
     assert "def build_plan(" not in script and "def guard_check(" in script
     assert len(script.splitlines()) < 210
-    print("  ok  星神魔盒目录/状态/计划/协议 JS/应用评估由 aoqi.stargod_exchange 统一提供，脚本保留门禁与 CLI")
+    print("  ok  星神魔盒目录/状态/计划/协议 JS/应用评估由 aoqi.stargod.stargod_exchange 统一提供，脚本保留门禁与 CLI")
 
 def test_lineup_audit_core_package_shared():
     from aoqi import lineup_audit as la
@@ -1306,15 +1306,15 @@ def test_arena_core_package_shared():
 def test_pet_basic_core_package_shared():
     from aoqi import pet_basic as pb
     assert pb.PET_EXT == "PJXExtension" and callable(pb.make_plan) and callable(pb.build_read_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "pet_basic.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "pet", "pet_basic.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 500
     script = open(os.path.join(SCRIPTS, "aoqi-pet-basic.py"), encoding="utf-8").read()
-    assert "from aoqi.pet_basic import (" in script
+    assert "from aoqi.pet.pet_basic import (" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def make_plan(" not in script and "def normalize_state(" not in script
     assert len(script.splitlines()) < 420
-    print("  ok  精灵基础操作状态归一/计划/JS 构造由 aoqi.pet_basic 统一提供，脚本保留可注入 API 入口与 CLI")
+    print("  ok  精灵基础操作状态归一/计划/JS 构造由 aoqi.pet.pet_basic 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_lingchu_challenge_core_package_shared():
     from aoqi import lingchu_challenge as lc
@@ -1419,15 +1419,15 @@ def test_next_step_core_package_shared():
 def test_petskin_core_package_shared():
     from aoqi import petskin as ps
     assert ps.CMD_INFO == "1020_0" and callable(ps.make_plan) and callable(ps.build_read_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "petskin.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "pet", "petskin.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 1020
     script = open(os.path.join(SCRIPTS, "aoqi-petskin.py"), encoding="utf-8").read()
-    assert "from aoqi.petskin import (" in script
+    assert "from aoqi.pet.petskin import (" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def make_plan(" not in script and "def normalize_state(" not in script
     assert len(script.splitlines()) < 450
-    print("  ok  精灵皮肤状态归一/计划/JS 构造由 aoqi.petskin 统一提供，脚本保留可注入 API 入口与 CLI")
+    print("  ok  精灵皮肤状态归一/计划/JS 构造由 aoqi.pet.petskin 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_qualifying_core_package_shared():
     from aoqi import qualifying as q
@@ -1624,10 +1624,12 @@ def test_shared_protocol_parsing_xt_js_pet_common_package():
         assert "无法解析限购" not in src and "def option_owned(" not in src
         assert "for pick in picks" not in src and 'pv = raw.get("pv")' not in src
     for module_name in ("daily_core", "mail", "vipgift", "multiform", "pet_basic", "petskin"):
-        src = open(os.path.join(ROOT, "aoqi", f"{module_name}.py"), encoding="utf-8").read()
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name in ("pet_basic", "petskin") else os.path.join("aoqi", f"{module_name}.py")
+        src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def build_xt_js(" not in src, module_name
     for module_name in ("arena", "daily_core", "mail", "pet_basic", "vipgift"):
-        src = open(os.path.join(ROOT, "aoqi", f"{module_name}.py"), encoding="utf-8").read()
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name == "pet_basic" else os.path.join("aoqi", f"{module_name}.py")
+        src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def _as_int(" not in src and "def _as_bool(" not in src, module_name
     claim_src = open(os.path.join(ROOT, "aoqi", "claim_check.py"), encoding="utf-8").read()
     assert "return _to_int(value, default)" in claim_src and "return int(value)" not in claim_src
@@ -1639,8 +1641,8 @@ def test_shared_protocol_parsing_xt_js_pet_common_package():
 def test_relocated_cli_cores_package_shared():
     pairs = [
         ("password_exchange", "aoqi-password-exchange.py"),
-        ("stargod_hunt", "aoqi-stargod-hunt.py"),
-        ("pet_organize", "aoqi-pet-organize.py"),
+        ("stargod/stargod_hunt", "aoqi-stargod-hunt.py"),
+        ("pet/pet_organize", "aoqi-pet-organize.py"),
         ("activity/activity_extended", "aoqi-activity-extended.py"),
     ]
     for pkg_name, script_name in pairs:

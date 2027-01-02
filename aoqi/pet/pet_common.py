@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import write_utils as WRITE_UTILS
-from . import xt_js as XT_JS
+from .. import write_utils as WRITE_UTILS
+from .. import xt_js as XT_JS
 
 PET_EXT = "PJXExtension"
 CMD_VIEW_SINGLE = "2_1_R"

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi.pet_acquire 公共宠物获取/进化工具离线测试。"""
+"""aoqi.pet.pet_acquire 公共宠物获取/进化工具离线测试。"""
 from __future__ import annotations
 
 import json

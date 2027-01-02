@@ -248,10 +248,10 @@ def test_claim_apply_and_activity_call_refresh_before_write():
     assert "read_and_refresh_owned" in act_src
     assert "needs_owned_refresh_before_apply" in act_src
     assert "aoqi-activity postwrite" in act_src and "ownedRefreshAfter" in act_src
-    evo_src = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
+    evo_src = open(os.path.join(ROOT, "aoqi", "pet", "pet_evo.py"), encoding="utf-8").read()
     assert "aoqi-pet-evo postwrite" in evo_src and "ownedRefreshAfter" in evo_src
     evo_wrapper = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
-    assert "from aoqi.pet_evo import *" in evo_wrapper and "def plan_evolve(" not in evo_wrapper
+    assert "from aoqi.pet.pet_evo import *" in evo_wrapper and "def plan_evolve(" not in evo_wrapper
     mod = load_mod("aoqi-activity.py", "aoqi_activity_refresh_gate_test")
     assert mod.needs_owned_refresh_before_apply(["reback-login"], {"choice": "x"}, None) is True
     assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"choice": "x", "rewardType": "Strengthen"}) is True

@@ -15,8 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.pet_move import *  # noqa: F401,F403
-from aoqi.pet_move import main
+from aoqi.pet.pet_move import *  # noqa: F401,F403
+from aoqi.pet.pet_move import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

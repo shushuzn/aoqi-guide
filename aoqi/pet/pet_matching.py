@@ -9,10 +9,10 @@ from __future__ import annotations
 import os
 import re
 
-from . import spirits_index
-from . import write_utils as WRITE_UTILS
+from .. import spirits_index
+from .. import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_INDEX = os.path.join(REPO, "docs", "data", "spirits-index.json")
 
 

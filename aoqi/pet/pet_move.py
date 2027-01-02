@@ -15,10 +15,10 @@ import sys
 import time
 from typing import Any
 
-from . import api_client, preclaim
-from . import write_utils as WRITE_UTILS
+from .. import api_client, preclaim
+from .. import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-pet-move.json")
 
 def wait_ready_js(timeout_ms: int = 15000) -> str:

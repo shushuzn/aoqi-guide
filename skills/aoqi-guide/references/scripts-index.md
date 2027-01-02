@@ -34,7 +34,7 @@
 | 充VIP兑豪礼、V币兑换指定精灵金钻极品、组队兑钻花钻个人档位（源兽神觉满星/精灵三选一） | `scripts/aoqi-vipdiamond-events.py` | `tests/test_aoqi_vipdiamond_events.py` |
 | 精灵皮肤、皮肤切换、体验卡、皮肤购买/兑换、分享奖励 | `scripts/aoqi-petskin.py` | `tests/test_aoqi_petskin.py` |
 | 精灵领取、候选核验、进化、仓库取回、官方挑战攻略、黑金但丁/星绛挑战 | `scripts/aoqi-challenge-candidates.py`、`scripts/aoqi-claim-check.py`、`scripts/aoqi-claim-apply.py`、`scripts/aoqi-pet-evo.py`、`scripts/aoqi-lingchu-challenge.py` | `tests/test_aoqi_challenge_candidates.py`、`tests/test_aoqi_claim_check.py`、`tests/test_aoqi_claim_apply.py`、`tests/test_aoqi_lingchu_challenge.py` |
-| 外部攻略阵容核对、拥有/可用状态口径、目标进化前置隔离 | `scripts/aoqi-lineup-audit.py`、`aoqi/pet_status.py` | `tests/test_aoqi_lineup_audit.py` |
+| 外部攻略阵容核对、拥有/可用状态口径、目标进化前置隔离 | `scripts/aoqi-lineup-audit.py`、`aoqi/pet/pet_status.py` | `tests/test_aoqi_lineup_audit.py` |
 | 挑战选哪个、公开候选池、获取方式分类、统一拥有统计、本地评分一致 | `scripts/export_challenge_pool.py`、`docs/challenge-rank.js`、`docs/owned.js` | `tests/test_challenge_picker.py` |
 | 挑战瓶颈、失败培养计划、目标加权、桥接候选 | `scripts/aoqi-challenge-bridge.py`、`scripts/aoqi-cultivate-pareto.py`、`scripts/aoqi-newbietraining-loop.py` | `tests/test_aoqi_challenge_bridge.py`、`tests/test_aoqi_cultivate_pareto.py`、`tests/test_aoqi_newbietraining_loop.py` |
 | 账号扫描、缓存刷新、拥有精灵、操作门禁 | `scripts/aoqi-scan.py`、`scripts/aoqi-refresh.py`、`scripts/aoqi-preclaim-refresh.py`、`scripts/aoqi-op-guard.py` | `tests/test_aoqi_scan.py`、`tests/test_aoqi_refresh.py`、`tests/test_aoqi_preclaim_refresh.py`、`tests/test_aoqi_op_guard.py` |

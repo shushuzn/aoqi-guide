@@ -84,7 +84,7 @@ def test_build_apply_js():
     assert "writeAttempted" in js and "ambiguousWrite" in js
     assert '"predRace":5257' in js and "写前前置实例在仓库，计划未包含取回背包步骤" in js
     assert "写前前置实例" in js and "前置取回背包后 raceId=" in js
-    src = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "aoqi", "pet", "pet_evo.py"), encoding="utf-8").read()
     assert "classify_write_resp(resp, require_r=True)" in src
     assert "verifiedByReadback" in src and "ambiguousConfirmedByReadback" in src
 

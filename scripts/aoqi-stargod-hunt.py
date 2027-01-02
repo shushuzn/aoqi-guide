@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""scripts/aoqi-stargod-hunt.py 薄 CLI 包装；核心协议与校验逻辑位于 aoqi.stargod_hunt。"""
+"""scripts/aoqi-stargod-hunt.py 薄 CLI 包装；核心协议与校验逻辑位于 aoqi.stargod.stargod_hunt。"""
 from __future__ import annotations
 
 import os
@@ -10,7 +10,7 @@ REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
-from aoqi.stargod_hunt import (  # noqa: E402,F401
+from aoqi.stargod.stargod_hunt import (  # noqa: E402,F401
     COMBO_CMD,
     COMBO_COST,
     DAILY_TASK_CMD,
@@ -35,7 +35,7 @@ from aoqi.stargod_hunt import (  # noqa: E402,F401
     now_iso,
     parse_rewards,
 )
-from aoqi.stargod_hunt import main as _core_main  # noqa: E402
+from aoqi.stargod.stargod_hunt import main as _core_main  # noqa: E402
 
 
 def load_api_module():

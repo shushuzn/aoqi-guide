@@ -25,7 +25,7 @@ def _classify_response(resp: Any) -> dict[str, Any]:
     # 皮肤写命令历史接受缺失 r/空串/0/1。
     return PET_COMMON.classify_response_allow_zero(resp)
 
-REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-petskin.json")
 GUARD = os.path.join(HERE, "aoqi-op-guard.py")
