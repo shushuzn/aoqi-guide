@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -45,6 +44,7 @@ from aoqi import (
 )
 from aoqi import claim_check as claim_check_mod  # noqa: E402
 from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
+from aoqi import reback_exchange_apply as REBACK  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.paths import default_data_dir  # noqa: E402
 
@@ -63,18 +63,7 @@ CONFIG_SCHEMA = "aoqi-qualifying-shop/1"
 RESULT_SCHEMA = "aoqi-qualifying-shop-apply/1"
 
 
-def load_module(name: str, filename: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-REBACK = load_module("aoqi_reback_exchange_apply_for_qualifying", "aoqi-reback-exchange-apply.py")
-
-# 复用回归兑换包装的读取/执行模板，只把商店 id 指向统一商店的排位商店。
-REBACK.EXCHANGE_SHOP_ID = SHOP_ID
+# 复用回归兑换包装的读取/执行模板，通过参数把商店 id 指向统一商店的排位商店。
 
 
 def _patch_exchange_template(src: str) -> str:
@@ -162,7 +151,7 @@ QUALIFYING_EXCHANGE_TEMPLATE = _patch_exchange_template(REBACK.EXCHANGE_JS_TEMPL
 
 
 def build_read_js(wait_ms: int) -> str:
-    return REBACK.build_read_js(wait_ms)
+    return REBACK.build_read_js(wait_ms, shop_id=SHOP_ID)
 
 
 def build_currency_js(wait_ms: int) -> str:
@@ -193,25 +182,14 @@ def build_currency_js(wait_ms: int) -> str:
 
 
 def build_exchange_js(meta: dict[str, Any], wait_ms: int, throttle_ms: int) -> str:
-    old_tmpl = REBACK.EXCHANGE_JS_TEMPLATE
-    old_shop = REBACK.EXCHANGE_SHOP_ID
-    REBACK.EXCHANGE_JS_TEMPLATE = QUALIFYING_EXCHANGE_TEMPLATE
-    REBACK.EXCHANGE_SHOP_ID = SHOP_ID
-    try:
-        js = REBACK.build_exchange_js(meta, wait_ms, throttle_ms)
-        # build_exchange_js 未带 currencyIds，这里注入以读取统一商店货币。
-        marker = '"exchangeReadCmd":"1008_20260313_es_2"'
-        if marker not in js:
-            raise RuntimeError("兑换 JS 缺少 exchangeReadCmd 配置")
-        js = js.replace(
-            marker,
-            marker + ', "currencyIds": [3247, 3248]',
-            1,
-        )
-        return js
-    finally:
-        REBACK.EXCHANGE_JS_TEMPLATE = old_tmpl
-        REBACK.EXCHANGE_SHOP_ID = old_shop
+    js = REBACK.build_exchange_js(meta, wait_ms, throttle_ms,
+                                  template=QUALIFYING_EXCHANGE_TEMPLATE, shop_id=SHOP_ID)
+    # 统一商店货币从库存接口读取，需注入 currencyIds。
+    marker = '"exchangeReadCmd":"1008_20260313_es_2"'
+    if marker not in js:
+        raise RuntimeError("兑换 JS 缺少 exchangeReadCmd 配置")
+    js = js.replace(marker, marker + ', "currencyIds": [3247, 3248]', 1)
+    return js
 
 
 def build_move_js(pred_id: int, wait_ms: int, throttle_ms: int, pred_race: int = 0) -> str:

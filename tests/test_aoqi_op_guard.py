@@ -317,6 +317,8 @@ def test_exchange_writers_require_confirmation_gate(mod):
     assert "op_guard.check_surface" in support_src
     for name in writers:
         src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        if name == "aoqi-reback-exchange-apply.py":
+            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
         from aoqi import shop_support as _shop_support  # noqa: F401
         uses_shop_support = ("shop_support" in src and "from aoqi import" in src and
                              "shop_support" in src.split("from aoqi import", 1)[1][:120])

@@ -270,7 +270,10 @@ def test_exchange_policy_package_shared():
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        assert "from aoqi import exchange_policy" in source, name
+        if name == "aoqi-reback-exchange-apply.py":
+            source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+        assert ("from aoqi import exchange_policy" in source
+                or "from . import exchange_policy as EXCHANGE_POLICY" in source), name
     print("  ok  兑换禁换策略由 aoqi.exchange_policy 统一提供")
 
 
@@ -400,6 +403,10 @@ def test_pet_acquire_package_shared():
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        if name == "aoqi-reback-exchange-apply.py":
+            source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+            assert "pet_acquire" in source, name
+            continue
         assert "from aoqi import pet_acquire" in source, name
     support = open(os.path.join(ROOT, "aoqi", "shop_support.py"), encoding="utf-8").read()
     assert "from . import op_guard, pet_acquire" in support
@@ -521,6 +528,8 @@ def test_preclaim_and_pet_matching_package_shared():
     ]
     for name in consumers:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        if name == "aoqi-reback-exchange-apply.py":
+            source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
         assert "preclaim" in source, name
         assert not re.search(r"(?:spec_from_file_location|_load_module|load_module)\([^\n]*aoqi-preclaim-refresh", source), name
         assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-preclaim-refresh\.py", source), name
@@ -548,6 +557,8 @@ def test_claim_check_package_shared():
     ]
     for name in consumers:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        if name == "aoqi-reback-exchange-apply.py":
+            source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
         assert "claim_check" in source, name
         assert not re.search(r"(?:spec_from_file_location|load_module)\([^\n]*aoqi_claim_check_for", source), name
         assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-claim-check\.py", source), name
@@ -777,10 +788,28 @@ def test_activity_config_package_shared():
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-activity-config.py"), encoding="utf-8").read()
     assert "from aoqi.activity_config import *" in wrapper and "def parse_simple_params(" not in wrapper
+    apply_pkg = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+    assert "activity_config as ACTIVITY_CONFIG" in apply_pkg
     apply_src = open(os.path.join(SCRIPTS, "aoqi-reback-exchange-apply.py"), encoding="utf-8").read()
-    assert "from aoqi import (" in apply_src and "activity_config as ACTIVITY_CONFIG" in apply_src
     assert "spec_from_file_location" not in apply_src and "importlib" not in apply_src
     print("  ok  官方活动配置解析/核对由 aoqi.activity_config 统一提供，配置脚本转发、回归兑换脚本静态导入")
+
+def test_reback_exchange_apply_package_shared():
+    from aoqi import reback_exchange_apply as rx
+    assert rx.EXCHANGE_SHOP_ID == 11 and callable(rx.execute_plan_on_snapshot)
+    js11 = rx.build_read_js(8000)
+    js3 = rx.build_read_js(8000, shop_id=3)
+    assert '"shopId":11' in js11 and '"shopId":3' in js3
+    assert rx.EXCHANGE_SHOP_ID == 11
+    pkg = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-reback-exchange-apply.py"), encoding="utf-8").read()
+    assert "from aoqi.reback_exchange_apply import *" in wrapper
+    qsrc = open(os.path.join(SCRIPTS, "aoqi-qualifying-shop.py"), encoding="utf-8").read()
+    assert "from aoqi import reback_exchange_apply as REBACK" in qsrc
+    assert "spec_from_file_location" not in qsrc and "importlib" not in qsrc
+    assert "REBACK.EXCHANGE_SHOP_ID =" not in qsrc and "REBACK.EXCHANGE_JS_TEMPLATE =" not in qsrc
+    print("  ok  回归兑换执行包装由 aoqi.reback_exchange_apply 统一提供，排位商店静态复用且不篡改共享配置")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

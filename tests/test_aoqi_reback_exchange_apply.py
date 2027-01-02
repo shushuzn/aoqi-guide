@@ -1,4 +1,3 @@
-import importlib.util
 import json
 import os
 import subprocess
@@ -11,10 +10,10 @@ SCRIPT = os.path.join(ROOT, "scripts", "aoqi-reback-exchange-apply.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_reback_exchange_apply_t", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from aoqi import reback_exchange_apply
+    return reback_exchange_apply
 
 
 META = {
@@ -505,7 +504,7 @@ class PlanTests(unittest.TestCase):
             self.assertIn("写请求回包不确定（", js)
             self.assertIn("out.errors.length > 0", js)
             self.assertNotIn("if (!respOk(resp)) out.errors.push", js)
-        with open(SCRIPT, encoding="utf-8") as fh:
+        with open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8") as fh:
             src = fh.read()
         self.assertIn('result["writeAttempted"]', src)
         self.assertIn('result["ambiguousWrite"]', src)

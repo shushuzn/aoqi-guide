@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 回归兑换执行包装公共化：将 `scripts/aoqi-reback-exchange-apply.py` 的兑换/任选/养成规划、兑换后进化与取回流程、读写 JS 模板、门禁调用、写后回读校验与 CLI 迁入 `aoqi/reback_exchange_apply.py`，原脚本收敛为静态转发入口；`build_read_js`/`build_exchange_js` 增加可选 `shop_id`/`template` 参数，`scripts/aoqi-qualifying-shop.py` 改为静态复用该公共模块并传入排位商店参数，不再修改共享模板/商店 id，同时移除对执行脚本的动态加载与 `importlib`，同步回归测试与索引文档。
 - 官方活动配置解析公共化：将 `scripts/aoqi-activity-config.py` 的官方活动 JS 资源抓取、商品对象解析、tier 归一化、与回归兑换静态表逐项比对及 CLI 迁入 `aoqi/activity_config.py`，原脚本收敛为静态转发入口；`scripts/aoqi-reback-exchange-apply.py` 改为静态导入 `aoqi.activity_config` 与 `aoqi.reback_exchange`，移除对活动/配置脚本的动态加载与 `importlib`，同步回归测试与索引文档。
 - 逐梦之途接口核心公共化：将 `scripts/aoqi-newbietraining.py` 的查询/领取/自动挑战、阵型与战报解析、回退触发与 CLI 迁入 `aoqi/newbietraining.py`，原脚本收敛为静态转发入口并显式转发私有助手；`scripts/aoqi-newbietraining-loop.py` 改为静态导入 `aoqi.newbietraining` 并移除对应动态加载与 `importlib`，同步回归测试与索引文档。
 - 回归兑换规则公共化：将 `scripts/aoqi-activity.py` 中的回归兑换商店静态配置、奖励元数据、拥有精灵缓存读取、可获取性标注与汇总（`REBACK_EXCHANGE_*`、`load_owned_races`、`annotate_exchange_offer`、`summarize_exchange_pets`、`annotate_reback_exchange`）迁入 `aoqi/reback_exchange.py`，活动脚本改为静态复用；`scripts/aoqi-reback-exchange-plan.py` 与 `scripts/aoqi-activity-config.py` 改为静态导入该公共模块并移除对活动脚本的动态加载与 `importlib`，同步回归测试与索引文档。
