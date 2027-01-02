@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 求解器装备方案搜索拆分：星神重配、星轨闪耀与星神/星轨联合交替搜索迁入 `sim/solve_loadout.py`，`sim/solve.py` 从 1308 行降至约 1000 行并保留原导出名兼容；新增装备方案模块拆分回归断言。
 - 每日签到 CLI 结果输出拆分：`aoqi/cli/daily_cli.py` 的结果摘要打印迁入 `_emit_daily_result`，`run_main` 降至约 507 行并保持现有输出文本与退出码语义不变；新增主函数体量回归断言。
 - 自动培养主循环拆分：`aoqi/cultivation/cultivate_pareto_auto_run.py` 的前置校验、候选前沿筛选与动作预算初始化迁入 `_init_run_auto_context`，`run_auto` 降至约 650 行并保持返回值和闭包状态语义不变；新增主循环体量回归断言。
 - 战斗操作符执行拆分：`sim/engine_ops.py` 的 `transform` 变身分支抽为独立方法 `_op_transform`，`_do_op` 降至约 644 行并保持变身状态保存/面板重算/模型替换语义不变；新增操作符拆分回归断言。

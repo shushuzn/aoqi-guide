@@ -254,6 +254,16 @@ def test_engine_ops_target_mixin_split():
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
 
 
+def test_solve_loadout_module_split():
+    path = os.path.join(ROOT, "sim", "solve_loadout.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("optimize_stargod_plan", "optimize_astrolabe_plan", "optimize_joint_loadout"):
+        assert f"def {name}(" in src, name
+    solve = open(os.path.join(ROOT, "sim", "solve.py"), encoding="utf-8").read()
+    assert "from solve_loadout import optimize_astrolabe_plan, optimize_joint_loadout, optimize_stargod_plan" in solve
+
+
 def test_daily_cli_result_emit_extracted():
     path = os.path.join(ROOT, "aoqi", "cli", "daily_cli.py")
     src = open(path, encoding="utf-8").read()
