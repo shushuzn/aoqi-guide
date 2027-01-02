@@ -1074,6 +1074,17 @@ def test_stargod_exchange_core_package_shared():
     assert len(script.splitlines()) < 210
     print("  ok  星神魔盒目录/状态/计划/协议 JS/应用评估由 aoqi.stargod_exchange 统一提供，脚本保留门禁与 CLI")
 
+def test_lineup_audit_core_package_shared():
+    from aoqi import lineup_audit as la
+    assert callable(la.build_catalog) and callable(la.build_audit) and callable(la.match_catalog_name)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "lineup_audit.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 640
+    script = open(os.path.join(SCRIPTS, "aoqi-lineup-audit.py"), encoding="utf-8").read()
+    assert "from aoqi.lineup_audit import (" in script and "def main(" in script
+    assert "def build_audit(" not in script and len(script.splitlines()) < 125
+    print("  ok  外部阵容图鉴核对/别名消歧/拥有状态由 aoqi.lineup_audit 统一提供，脚本保留 CLI")
+
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)

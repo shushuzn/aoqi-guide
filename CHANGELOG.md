@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 外部阵容核对核心下沉：将 `scripts/aoqi-lineup-audit.py` 的图鉴目录构建、别名匹配/消歧、名单解析、仓库/背包拥有状态判定与目标前置隔离迁入 `aoqi/lineup_audit.py`；脚本保留原始说明、参数解析、CLI `main` 与静态兼容导出，由 666 行收紧到约 108 行；同步回归测试与架构文档。
 - 星神魔盒兑换核心下沉：将 `scripts/aoqi-stargod-exchange.py` 的页签目录、限购状态、兑换计划、读写 JS 模板与应用评估迁入 `aoqi/stargod_exchange.py`；脚本保留原始说明、`guard_check`/`guard_step` 写操作门禁、`--apply --task --user-said` 编排与 CLI `main`，由 658 行收紧到约 186 行；不确定写静态护栏同步覆盖公共核心，更新架构测试与文档。
 - 活跃福利签到核心下沉：将 `scripts/aoqi-urc.py` 的活动常量、TAB1 奖励目录、SSS 任选池、状态归一、任选计划、JS 构造与领取状态核验迁入 `aoqi/urc.py`；脚本保留原始说明、可注入 API/拥有刷新/门禁入口、`apply_select` 写编排、参数解析与 CLI `main`，由 798 行收紧到约 441 行；同步回归测试与架构文档。
 - 精灵羁绊/团队核心下沉：将 `scripts/aoqi-relation.py` 的 2_43 命令常量、状态归一、激活/战力验证/阶段领奖计划、JS 构造与写后回读核验迁入 `aoqi/relation.py`；脚本保留原始说明、`load_api_module` 注入、参数解析、CLI `main` 与静态兼容导出，由 757 行收紧到约 244 行；同步回归测试与架构文档。
