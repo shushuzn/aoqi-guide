@@ -281,6 +281,8 @@ def test_exchange_policy_package_shared():
             source = open(os.path.join(ROOT, "aoqi", "next_step.py"), encoding="utf-8").read()
         if name == "aoqi-eternalbattlefield-shop.py":
             source = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop.py"), encoding="utf-8").read()
+        if name == "aoqi-qualifying-shop.py":
+            source = open(os.path.join(ROOT, "aoqi", "qualifying_shop.py"), encoding="utf-8").read()
         assert ("from aoqi import exchange_policy" in source
                 or "from . import exchange_policy as EXCHANGE_POLICY" in source), name
     print("  ok  兑换禁换策略由 aoqi.exchange_policy 统一提供")
@@ -918,6 +920,18 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+
+def test_qualifying_shop_core_package_shared():
+    from aoqi import qualifying_shop as qs
+    assert qs.SHOP_ID == 3 and callable(qs.plan_picks) and callable(qs.build_exchange_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "qualifying_shop.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 770
+    script = open(os.path.join(SCRIPTS, "aoqi-qualifying-shop.py"), encoding="utf-8").read()
+    assert "from aoqi.qualifying_shop import (" in script and "def main(" in script
+    assert "def plan_picks(" not in script and "def build_exchange_js(" not in script
+    assert len(script.splitlines()) < 270
+    print("  ok  排位赛商店配置/快照/计划/JS 构造由 aoqi.qualifying_shop 统一提供，脚本保留门禁与写入编排")
 
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
