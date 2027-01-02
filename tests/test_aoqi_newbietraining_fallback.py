@@ -7,6 +7,8 @@ import json
 import os
 import tempfile
 
+from _loader import load_module
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-newbietraining-fallback.py")
 
@@ -18,9 +20,7 @@ def load_mod():
     global _MOD
     if _MOD is not None:
         return _MOD
-    spec = importlib.util.spec_from_file_location("aoqi_newbietraining_fallback", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_module("aoqi_newbietraining_fallback", SCRIPT)
     _MOD = mod
     return mod
 

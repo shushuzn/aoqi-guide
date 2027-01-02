@@ -2,11 +2,12 @@
 """aoqi-preclaim-refresh.py 与领取入口刷新门禁的离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -15,10 +16,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod(filename, name):
     path = os.path.join(SCRIPTS, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module(name, path)
 
 
 def snapshot():

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
-import importlib.util
 import json
 import os
 import sys
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -19,10 +20,7 @@ if ROOT not in sys.path:
 
 def load_mod(name: str, filename: str):
     path = os.path.join(SCRIPTS, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module(name, path)
 
 
 def make_pet(pid=1, name="[灵初]契约测试", power=5000, *, gift=(80, 100), unlit=1, stage=(5, 7)):

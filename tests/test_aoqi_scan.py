@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import email.message
-import importlib.util
 import inspect
 import io
 import json
@@ -15,6 +14,8 @@ import tempfile
 import types
 import urllib.error
 
+from _loader import load_module
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "scripts")
@@ -22,10 +23,7 @@ REPO = os.path.dirname(HERE)
 
 
 def load_scan():
-    spec = importlib.util.spec_from_file_location("aoqi_scan", os.path.join(SCRIPTS, "aoqi-scan.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_scan", os.path.join(SCRIPTS, "aoqi-scan.py"))
 
 
 def test_regen_prefers_current_pets_over_stale_owned():

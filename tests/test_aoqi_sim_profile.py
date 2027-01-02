@@ -2,10 +2,11 @@
 """aoqi-sim-profile.py：账号快照 → 模拟器面板/星神输入（仓库外）回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -14,10 +15,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-sim-profile.py")
-    spec = importlib.util.spec_from_file_location("aoqi_sim_profile_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_sim_profile_for_test", path)
 
 
 def test_panels_filter_and_completeness():

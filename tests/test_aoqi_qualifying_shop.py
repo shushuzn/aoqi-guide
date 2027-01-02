@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import os
 import unittest
+
+from _loader import load_module
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOD_PATH = os.path.join(ROOT, "scripts", "aoqi-qualifying-shop.py")
@@ -13,10 +14,7 @@ CONFIG_PATH = os.path.join(ROOT, "scripts", "data", "qualifying-shop.json")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_qualifying_shop_test", MOD_PATH)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_qualifying_shop_test", MOD_PATH)
 
 
 QM = load_mod()

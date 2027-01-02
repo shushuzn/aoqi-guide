@@ -11,15 +11,14 @@ import tempfile
 import types
 import zipfile
 
+from _loader import load_module
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "fetch_h5_evo_config.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("fetch_h5_evo_config_for_test", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("fetch_h5_evo_config_for_test", SCRIPT)
 
 
 def test_build_entries():

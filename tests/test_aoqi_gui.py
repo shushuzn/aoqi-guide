@@ -2,9 +2,10 @@
 """aoqi-gui.py 文本定位与掉线检测的轻量回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
 from types import SimpleNamespace
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -13,10 +14,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_gui_module():
     path = os.path.join(SCRIPTS, "aoqi-gui.py")
-    spec = importlib.util.spec_from_file_location("aoqi_gui_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_gui_for_test", path)
 
 
 def test_text_selection(mod):

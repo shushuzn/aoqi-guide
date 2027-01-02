@@ -3,11 +3,12 @@
 """aoqi-honor-medal.py 荣誉勋章/成就奖励接口包装的离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
 import shutil
 import subprocess
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -16,10 +17,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-honor-medal.py")
-    spec = importlib.util.spec_from_file_location("aoqi_honor_medal_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_honor_medal_for_test", path)
 
 
 def fake_raw(config, s=(10, 5, 0, 0), tsgrec=None, pg=None, po=None, overrides=None):

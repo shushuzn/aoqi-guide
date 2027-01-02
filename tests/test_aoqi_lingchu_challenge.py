@@ -2,20 +2,18 @@
 """aoqi-lingchu-challenge.py 离线回归测试：黑金但丁/星绛状态、阵型、协议与写后断言。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import tempfile
+
+from _loader import load_module
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-lingchu-challenge.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_lingchu_challenge_for_test", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_lingchu_challenge_for_test", SCRIPT)
 
 
 def black_state(passed=(True, False, False), pg=(False, False), gold=9000, formation=None):

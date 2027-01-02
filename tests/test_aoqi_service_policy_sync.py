@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import json
 import os
 import tempfile
+
+from _loader import load_module
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "scripts")
@@ -15,10 +16,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod(filename, name):
     path = os.path.join(SCRIPTS, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module(name, path)
 
 
 def write_json(path, data):

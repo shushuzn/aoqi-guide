@@ -2,10 +2,11 @@
 """aoqi-pet-organize.py 参数、安全开关与汇总逻辑的离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -14,10 +15,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-pet-organize.py")
-    spec = importlib.util.spec_from_file_location("aoqi_pet_organize_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_pet_organize_for_test", path)
 
 
 def test_parse_eras():

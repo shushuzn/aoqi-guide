@@ -3,11 +3,12 @@
 """aoqi-newbietraining.py 逐梦之途接口包装的离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import sys
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -30,10 +31,7 @@ def load_auto_mod():
 
 def load_lineup_mod():
     path = os.path.join(SCRIPTS, "aoqi-newbietraining-lineup.py")
-    spec = importlib.util.spec_from_file_location("aoqi_newbietraining_lineup_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_newbietraining_lineup_for_test", path)
 
 
 SAMPLE_RAW = {

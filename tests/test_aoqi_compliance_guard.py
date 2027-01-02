@@ -5,22 +5,20 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import importlib.util
 import io
 import json
 import os
 import subprocess
 import tempfile
 
+from _loader import load_module
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOD_PATH = os.path.join(ROOT, "scripts", "aoqi-compliance-guard.py")
 
 
 def load_guard():
-    spec = importlib.util.spec_from_file_location("aoqi_compliance_guard_test", MOD_PATH)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_compliance_guard_test", MOD_PATH)
 
 
 def valid_stage():

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import json
 import os
@@ -11,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 import types
+
+from _loader import load_module
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aoqi import activity_core as core_mod  # noqa: E402
@@ -22,10 +23,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-activity.py")
-    spec = importlib.util.spec_from_file_location("aoqi_activity_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_activity_for_test", path)
 
 
 def test_rules_sanity():

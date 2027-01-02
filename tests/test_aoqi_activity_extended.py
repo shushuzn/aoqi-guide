@@ -2,22 +2,20 @@
 """aoqi-activity-extended.py 离线回归测试：`python3 tests/test_aoqi_activity_extended.py`。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import tempfile
 
+from _loader import load_module
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-activity-extended.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_activity_extended_for_test", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_activity_extended_for_test", SCRIPT)
 
 
 def test_manifest_coverage_and_protocols():

@@ -2,21 +2,19 @@
 """逐梦之途挑战失败自动闭环回归：`python3 tests/test_aoqi_newbietraining_loop.py`。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import tempfile
 import types
 
+from _loader import load_module
 from sim_test_common import ROOT as REPO
 from sim_test_common import check, finish
 
 
 def load_loop_module():
     path = os.path.join(REPO, "scripts", "aoqi-newbietraining-loop.py")
-    spec = importlib.util.spec_from_file_location("aoqi_newbietraining_loop_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_module("aoqi_newbietraining_loop_test", path)
     _orig_bp = mod.build_parser
     def _bp_with_confirm():
         ap = _orig_bp()

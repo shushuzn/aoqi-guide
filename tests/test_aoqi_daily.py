@@ -5,12 +5,13 @@ from __future__ import annotations
 import contextlib
 import copy
 import datetime as dt
-import importlib.util
 import io
 import json
 import os
 import subprocess
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -19,10 +20,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-daily.py")
-    spec = importlib.util.spec_from_file_location("aoqi_daily_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_daily_for_test", path)
 
 
 def sign_raw(days=3, today=False, claimed=None):

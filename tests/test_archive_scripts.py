@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import importlib.util
 import io
 import json
 import os
@@ -13,6 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _loader import load_module
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,10 +22,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod(name: str, filename: str):
     path = os.path.join(SCRIPTS, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module(name, path)
 
 
 def run_cli(mod, argv: list[str]) -> tuple[int, str, str]:

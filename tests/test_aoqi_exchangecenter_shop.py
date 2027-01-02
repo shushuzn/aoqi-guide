@@ -3,8 +3,9 @@
 """aoqi-exchangecenter-shop.py 兑换中心 page7/8/9 商店包装离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -13,10 +14,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-exchangecenter-shop.py")
-    spec = importlib.util.spec_from_file_location("aoqi_exchangecenter_shop_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_exchangecenter_shop_for_test", path)
 
 
 def snapshot(src=1866, yh=1289, es=1580, used=None, inv=None):

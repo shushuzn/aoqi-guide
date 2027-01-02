@@ -1,6 +1,7 @@
+from _loader import load_module
+
 # -*- coding: utf-8 -*-
 """灵初正理挑战标准包装的离线回归。"""
-import importlib.util
 import json
 import os
 import subprocess
@@ -11,10 +12,7 @@ SCRIPT = os.path.join(ROOT, "scripts", "aoqi-lingchuzhengli.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_lingchuzhengli", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_lingchuzhengli", SCRIPT)
 
 
 def test_parse_info_and_next_stage():

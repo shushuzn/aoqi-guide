@@ -4,22 +4,20 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
 
+from _loader import load_module
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-ss4-tree.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_ss4_tree_test_mod", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_ss4_tree_test_mod", SCRIPT)
 
 
 def run_cli(args):

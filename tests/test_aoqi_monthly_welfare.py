@@ -3,13 +3,14 @@
 """aoqi-monthly-welfare.py 月福利中心商店接口包装的离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -18,10 +19,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-monthly-welfare.py")
-    spec = importlib.util.spec_from_file_location("aoqi_monthly_welfare_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_monthly_welfare_for_test", path)
 
 
 def fake_pet(pid, race, name, level=120, **kw):

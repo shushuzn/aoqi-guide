@@ -3,12 +3,13 @@
 """aoqi.session 共享登录会话与 AQLibClient 自动复用的离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
 import socket
 import sys
 import tempfile
 import types
+
+from _loader import load_module as _load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -18,10 +19,7 @@ if ROOT not in sys.path:
 
 
 def load_module(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, os.path.join(SCRIPTS, filename))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return _load_module(name, os.path.join(SCRIPTS, filename))
 
 
 def load_session():

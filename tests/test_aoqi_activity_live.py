@@ -2,20 +2,18 @@
 """aoqi-activity-live.py 离线回归测试：实时状态分流、探测失败不伪造与仓库外输出。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import tempfile
+
+from _loader import load_module
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-activity-live.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_activity_live_for_test", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_activity_live_for_test", SCRIPT)
 
 
 def fixture_report():

@@ -2,9 +2,10 @@
 """aoqi-source-pareto.py 源兽升阶规则与帕累托选择回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -13,10 +14,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-source-pareto.py")
-    spec = importlib.util.spec_from_file_location("aoqi_source_pareto_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_source_pareto_for_test", path)
 
 
 def pet(race_id, name, power, bag, define_id, stage, max_stage, gain=300):

@@ -2,10 +2,11 @@
 """aoqi-claim-apply.py 计划、写接口门禁与回读校验回归测试（全程离线，默认夹具针对 lingchuvictoria，另含三个新活动规格测试）。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -14,10 +15,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod(filename, name):
     path = os.path.join(SCRIPTS, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module(name, path)
 
 
 MOD = load_mod("aoqi-claim-apply.py", "aoqi_claim_apply_for_test")

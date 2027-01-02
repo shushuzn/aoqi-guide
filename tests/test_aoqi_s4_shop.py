@@ -3,22 +3,20 @@
 """aoqi-s4-shop.py 离线回归：配置/禁换/限购/解锁/余额门禁、协议 JS 与离线 CLI。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
 
+from _loader import load_module
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-s4-shop.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_s4_shop_test_mod", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_s4_shop_test_mod", SCRIPT)
 
 
 def run_cli(args):

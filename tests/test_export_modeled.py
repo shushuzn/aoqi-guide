@@ -2,21 +2,19 @@
 """export_modeled.py 离线回归测试：`python3 tests/test_export_modeled.py`。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import sys
 import tempfile
+
+from _loader import load_module
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "export_modeled.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("export_modeled_for_test", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("export_modeled_for_test", SCRIPT)
 
 
 def run_main(mod, args):

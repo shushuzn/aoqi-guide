@@ -2,22 +2,20 @@
 """aoqi-service-content.py 离线回归测试：`python3 tests/test_aoqi_service_content.py`。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import tempfile
 
+from _loader import load_module
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-service-content.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_service_content_for_test", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_service_content_for_test", SCRIPT)
 
 
 def test_catalog_list_describe_and_reference_scan():

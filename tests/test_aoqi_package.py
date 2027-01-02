@@ -1630,6 +1630,24 @@ def test_shared_protocol_parsing_xt_js_pet_common_package():
     print("  ok  公共解析/时间、发包 JS、精灵查看协议与商店 helper 单一来源，无重复定义")
 
 
+def test_relocated_cli_cores_package_shared():
+    pairs = [
+        ("password_exchange", "aoqi-password-exchange.py"),
+        ("stargod_hunt", "aoqi-stargod-hunt.py"),
+        ("pet_organize", "aoqi-pet-organize.py"),
+        ("activity_extended", "aoqi-activity-extended.py"),
+    ]
+    for pkg_name, script_name in pairs:
+        pkg_src = open(os.path.join(ROOT, "aoqi", f"{pkg_name}.py"), encoding="utf-8").read()
+        script = open(os.path.join(SCRIPTS, script_name), encoding="utf-8").read()
+        assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src, pkg_name
+        assert f"from aoqi.{pkg_name} import" in script, script_name
+        assert "def main(" in script and len(script.splitlines()) < 80, script_name
+        assert "def build_" not in script and "def parse_" not in script, script_name
+    assert os.path.isfile(os.path.join(ROOT, "tests", "_loader.py"))
+    print("  ok  口令兑换/猎星/背包整理/扩展活动 CLI 核心已迁移公共包，脚本保持薄入口")
+
+
 def main():
     tests = [value for name, value in sorted(globals().items())
              if name.startswith("test_") and callable(value)]

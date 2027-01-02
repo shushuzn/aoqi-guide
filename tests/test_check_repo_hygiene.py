@@ -4,15 +4,14 @@ import subprocess
 import tempfile
 import unittest
 
+from _loader import load_module
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "check_repo_hygiene.py")
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("check_repo_hygiene_t", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("check_repo_hygiene_t", SCRIPT)
 
 
 class HygieneTests(unittest.TestCase):

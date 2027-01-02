@@ -2,10 +2,11 @@
 """aoqi-activity-config.py 离线回归测试：`python3 tests/test_aoqi_activity_config.py`。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import tempfile
+
+from _loader import load_module
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "aoqi-activity-config.py")
@@ -22,10 +23,7 @@ FIXTURE_JS = r"""
 
 
 def load_mod():
-    spec = importlib.util.spec_from_file_location("aoqi_activity_config_for_test", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_activity_config_for_test", SCRIPT)
 
 
 def fixture_meta():

@@ -2,11 +2,12 @@
 """aoqi-diamond-task.py 日/周钻石任务与日常任务动作包装测试。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -15,10 +16,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-diamond-task.py")
-    spec = importlib.util.spec_from_file_location("aoqi_diamond_task_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_diamond_task_for_test", path)
 
 
 def task_state(av=15, wav=2262, bi=None, wbi=None, ti=None, wti=None, wdti=None):

@@ -2,11 +2,12 @@
 """aoqi-vipdiamond-events.py 充VIP兑豪礼/组队兑钻花钻接口包装测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
 import shutil
 import subprocess
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -15,10 +16,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-vipdiamond-events.py")
-    spec = importlib.util.spec_from_file_location("aoqi_vipdiamond_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_vipdiamond_for_test", path)
 
 
 def hzz_state(cost=276, gt=None):

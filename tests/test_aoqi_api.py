@@ -2,8 +2,9 @@
 """scripts/aoqi-api.py 接口目录、参数解析与请求构造的离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -11,10 +12,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 
 def load_api():
-    spec = importlib.util.spec_from_file_location("aoqi_api_for_test", os.path.join(SCRIPTS, "aoqi-api.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_api_for_test", os.path.join(SCRIPTS, "aoqi-api.py"))
 
 
 def test_catalog_contains_core_interfaces():

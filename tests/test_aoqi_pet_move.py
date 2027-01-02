@@ -3,8 +3,9 @@
 """aoqi-pet-move.py 仓库精灵取回背包接口包装的离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -13,10 +14,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 def load_mod():
     path = os.path.join(SCRIPTS, "aoqi-pet-move.py")
-    spec = importlib.util.spec_from_file_location("aoqi_pet_move_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("aoqi_pet_move_for_test", path)
 
 
 def test_wrapper_calls_main_entrypoint():
