@@ -121,6 +121,26 @@ class HygieneTests(unittest.TestCase):
             self.assertTrue(any("missing.py" in x for x in bad2), bad2)
 
 
+    def test_split_script_index_parts(self):
+        with tempfile.TemporaryDirectory() as td:
+            refs = os.path.join(td, "skills", "aoqi-guide", "references")
+            os.makedirs(os.path.join(td, "scripts"))
+            os.makedirs(os.path.join(td, "tests"))
+            os.makedirs(refs)
+            open(os.path.join(td, "scripts", "tool.py"), "w").close()
+            open(os.path.join(td, "tests", "test_tool.py"), "w").close()
+            with open(os.path.join(td, "tests", "README.md"), "w", encoding="utf-8") as f:
+                f.write("| `tests/test_tool.py` | x |\n")
+            with open(os.path.join(refs, "scripts-index.md"), "w", encoding="utf-8") as f:
+                f.write("\n## 问题关键词快速定位\n\n| 关键词 | 优先查看 | 对应测试 |\n| --- | --- | --- |\n| 工具 | 文档 | 文档 |\n")
+            with open(os.path.join(refs, "index-core.md"), "w", encoding="utf-8") as f:
+                f.write("| `scripts/tool.py` | 离线工具 | x | `tests/test_tool.py` |\n")
+            self.assertEqual(self.mod.index_inventory_violations(td), [])
+            with open(os.path.join(refs, "index-core.md"), "w", encoding="utf-8") as f:
+                f.write("")
+            bad = self.mod.index_inventory_violations(td)
+            self.assertTrue(any("scripts/tool.py" in x and "文档组" in x for x in bad), bad)
+
     def test_markdown_relative_links(self):
         with tempfile.TemporaryDirectory() as td:
             os.makedirs(os.path.join(td, "sub"))

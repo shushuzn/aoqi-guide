@@ -287,8 +287,12 @@ def test_skill_rules_scope_and_pack_warehouse():
     skill = open(os.path.join(root, "skills", "aoqi-guide", "SKILL.md"), encoding="utf-8").read()
     account = open(os.path.join(root, "skills", "aoqi-guide", "references", "account-operations.md"),
                    encoding="utf-8").read()
-    index = open(os.path.join(root, "skills", "aoqi-guide", "references", "scripts-index.md"),
-                 encoding="utf-8").read()
+    refs_dir = os.path.join(root, "skills", "aoqi-guide", "references")
+    index = "\n".join(
+        open(os.path.join(refs_dir, name), encoding="utf-8").read()
+        for name in sorted(os.listdir(refs_dir))
+        if name == "scripts-index.md" or (name.startswith("index-") and name.endswith(".md"))
+    )
     for phrase in (
         "禁止擅自把未领取任务奖励、未达成进度或未来可领数量加进可用余额",
         "禁止只筛背包、禁止把“仓库已拥有”排除在数量/目标之外",

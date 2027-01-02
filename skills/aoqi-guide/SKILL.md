@@ -47,7 +47,7 @@ description: 维护和改进《奥奇传说》页游攻略仓库 aoqi-guide 时�
 - [培养帕累托与自动培养](references/cultivation-pareto.md)：帕累托前沿、自动培养循环、预检与阻断缓存。
 - [模拟器与挑战](references/simulation-and-challenge.md)：精灵建模、本地确认门禁与通用挑战入口；引擎/求解器扩展见 [sim/extending.md](../../sim/extending.md)。
 - [逐梦之途挑战](references/newbietraining-challenge.md)：逐梦之途失败回退、单命令闭环与战报回放门禁。
-- [脚本与目录索引](references/scripts-index.md)：全部脚本、数据目录与校验入口的用途速查。
+- [索](references/scripts-index.md)references/index-activity.md,references/index-account.md,references/index-core.md
 - [仓库目录与补充说明](references/repo-reference.md)：活动/进化工具补充说明、模拟器求解参数与仓库目录/模拟器文件表。
 - [项目管理与文档规范](../../PROJECT_MANAGEMENT.md)：文档分层、写作规则、体检阈值与新增参考文档模板。
 

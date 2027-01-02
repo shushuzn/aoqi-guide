@@ -300,6 +300,13 @@ def index_inventory_violations(root: str) -> list[str]:
         out.append("缺少测试说明：" + tests_rel)
         return out
     idx_text = read_text(idx_path)
+    idx_ref_dir = os.path.dirname(idx_path)
+    index_texts = [idx_text]
+    if os.path.isdir(idx_ref_dir):
+        for name in sorted(os.listdir(idx_ref_dir)):
+            if name.startswith("index-") and name.endswith(".md"):
+                index_texts.append(read_text(os.path.join(idx_ref_dir, name)))
+    idx_all_text = "\n".join(index_texts)
     tests_text = read_text(tests_path)
     scripts_dir = os.path.join(root, "scripts")
     if os.path.isdir(scripts_dir):
@@ -307,9 +314,9 @@ def index_inventory_violations(root: str) -> list[str]:
             if not name.endswith(".py"):
                 continue
             rel = f"scripts/{name}"
-            if f"`{rel}`" not in idx_text:
-                out.append(f"脚本未在 {idx_rel} 登记：{rel}")
-    for line in idx_text.splitlines():
+            if f"`{rel}`" not in idx_all_text:
+                out.append(f"脚本未在脚本索引文档组（{idx_rel} 等）登记：{rel}")
+    for line in idx_all_text.splitlines():
         if not line.startswith("| `scripts/"):
             continue
         if ("`tests/test_" not in line and "手工" not in line
