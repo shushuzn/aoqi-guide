@@ -254,6 +254,20 @@ def test_engine_ops_target_mixin_split():
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
 
 
+def test_engine_ops_transform_extracted():
+    path = os.path.join(ROOT, "sim", "engine_ops.py")
+    src = open(path, encoding="utf-8").read()
+    assert "def _op_transform(" in src
+    tree = ast.parse(src, filename=path)
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "BattleOpsMixin")
+    methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
+    assert "_op_transform" in methods
+    do_op = methods["_do_op"]
+    length = do_op.end_lineno - do_op.lineno + 1
+    assert length < 660, f"engine_ops._do_op 过长：{length} 行，应继续拆出操作分支"
+    assert "self._op_transform(op, unit, ctx, targets)" in src
+
+
 def test_solve_cli_main_decomposed():
     path = os.path.join(ROOT, "sim", "solve_cli.py")
     src = open(path, encoding="utf-8").read()

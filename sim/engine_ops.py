@@ -7,6 +7,81 @@ from engine_types import STAT_KEYS, Unit, counter_attr
 
 
 class BattleOpsMixin(BattleOpsTargetMixin):
+    def _op_transform(self, op: dict, unit: Unit, ctx: dict, targets: list) -> None:
+        # 变身（持续 1 次出手）：只替换目标模型/技能与属性，保留六维与生命条；
+        # 下次完整出手结束后由 _expire_transform 还原。目标模型缺失则不生效并记录。
+        tsid = str(op.get("sid") or op.get("to_sid") or "")
+        spec = (self.rules.get("spirits") or {}).get(tsid)
+        if not spec:
+            self._log(f"R{self.round} 变身目标模型 {tsid} 缺失：{unit.name}")
+            return
+        flag = str(op.get("unless_flag") or "")
+        cost = int(op.get("flag_cost", 0) or 0)
+        for t in targets:
+            if not t.alive:
+                continue
+            if flag and t.flags.get(flag, 0) >= cost:
+                t.flags[flag] -= cost
+                self._log(f"R{self.round} {t.name}[{t.side}] 消耗 {cost} 点[{flag}]令变身无效")
+                continue
+            if "_transform" not in t.used:
+                removed_mods = []
+                for tr in t.spec.get("triggers") or []:
+                    if tr.get("on") != "battle_start":
+                        continue
+                    for top in tr.get("do") or []:
+                        kind = top.get("op")
+                        if kind not in ("mod_dealt", "mod_taken"):
+                            continue
+                        if top.get("who", "self") != "self":
+                            continue
+                        mkind = "dealt" if kind == "mod_dealt" else "taken"
+                        mval = float(top.get("v", 0.0))
+                        for idx, mod in enumerate(t.mods):
+                            if mod[0] == mkind and abs(mod[1] - mval) < 1e-9:
+                                removed_mods.append(t.mods.pop(idx))
+                                break
+                t.used["_transform"] = {
+                    "spec": t.spec, "name": t.name, "attr": t.attr,
+                    "st": dict(t.st), "removed_mods": removed_mods,
+                }
+            # 变身按目标模型与对应面板重算六维（保留当前生命/护盾与额外增减伤）。
+            tst = {k: float(spec["stats"][k]) for k in STAT_KEYS}
+            panel = ((self.stage.get("own_panel") if t.side == "A"
+                      else self.stage.get("enemy_panel")) or {}).get(tsid)
+            if isinstance(panel, dict):
+                for k, v in panel.items():
+                    if k in tst:
+                        tst[k] = float(v)
+            mults = ((self.stage.get("own_panel_mult") if t.side == "A"
+                      else self.stage.get("enemy_panel_mult")) or {}).get(tsid)
+            if isinstance(mults, dict):
+                for k, m in mults.items():
+                    if k in tst:
+                        tst[k] = tst[k] * float(m)
+            if t.side == "B" and isinstance(panel, dict):
+                for k in ("pa", "ma"):
+                    try:
+                        lb = float(panel.get(f"min_{k}") or 0.0)
+                    except (TypeError, ValueError):
+                        continue
+                    lb *= float((mults if isinstance(mults, dict) else {}).get(k, 1.0) or 1.0)
+                    if lb > tst[k]:
+                        tst[k] = lb
+            if "_transform" in t.used and isinstance(t.used["_transform"], dict):
+                tst["life"] = float(t.used["_transform"]["st"]["life"]) if isinstance(t.used["_transform"].get("st"), dict) else tst["life"]
+            t.st = tst
+            t.spec = spec
+            if spec.get("name"):
+                t.name = str(spec.get("name"))
+            if spec.get("attr"):
+                t.attr = str(spec.get("attr"))
+            # after_act 触发的变身服务于之后的额外出手：本次出手结束时不立即还原，
+            # 等下一次完整出手结束后由 _expire_transform 还原。
+            if "kind" in ctx:
+                t.used["_transform_fresh"] = 1
+            self._log(f"R{self.round} {t.name}[{t.side}] 变身为 {spec.get('name')}（持续 1 次出手）")
+
     def _do_op(self, op: dict, unit: Unit, ctx: dict, tag: str) -> None:
         kind = op["op"]
         times = op.get("times")
@@ -427,79 +502,7 @@ class BattleOpsMixin(BattleOpsTargetMixin):
         elif kind == "form":
             unit.flags["form"] = op["value"]
         elif kind == "transform":
-            # 变身（持续 1 次出手）：只替换目标模型/技能与属性，保留六维与生命条；
-            # 下次完整出手结束后由 _expire_transform 还原。目标模型缺失则不生效并记录。
-            tsid = str(op.get("sid") or op.get("to_sid") or "")
-            spec = (self.rules.get("spirits") or {}).get(tsid)
-            if not spec:
-                self._log(f"R{self.round} 变身目标模型 {tsid} 缺失：{unit.name}")
-                return
-            flag = str(op.get("unless_flag") or "")
-            cost = int(op.get("flag_cost", 0) or 0)
-            for t in targets:
-                if not t.alive:
-                    continue
-                if flag and t.flags.get(flag, 0) >= cost:
-                    t.flags[flag] -= cost
-                    self._log(f"R{self.round} {t.name}[{t.side}] 消耗 {cost} 点[{flag}]令变身无效")
-                    continue
-                if "_transform" not in t.used:
-                    removed_mods = []
-                    for tr in t.spec.get("triggers") or []:
-                        if tr.get("on") != "battle_start":
-                            continue
-                        for top in tr.get("do") or []:
-                            kind = top.get("op")
-                            if kind not in ("mod_dealt", "mod_taken"):
-                                continue
-                            if top.get("who", "self") != "self":
-                                continue
-                            mkind = "dealt" if kind == "mod_dealt" else "taken"
-                            mval = float(top.get("v", 0.0))
-                            for idx, mod in enumerate(t.mods):
-                                if mod[0] == mkind and abs(mod[1] - mval) < 1e-9:
-                                    removed_mods.append(t.mods.pop(idx))
-                                    break
-                    t.used["_transform"] = {
-                        "spec": t.spec, "name": t.name, "attr": t.attr,
-                        "st": dict(t.st), "removed_mods": removed_mods,
-                    }
-                # 变身按目标模型与对应面板重算六维（保留当前生命/护盾与额外增减伤）。
-                tst = {k: float(spec["stats"][k]) for k in STAT_KEYS}
-                panel = ((self.stage.get("own_panel") if t.side == "A"
-                          else self.stage.get("enemy_panel")) or {}).get(tsid)
-                if isinstance(panel, dict):
-                    for k, v in panel.items():
-                        if k in tst:
-                            tst[k] = float(v)
-                mults = ((self.stage.get("own_panel_mult") if t.side == "A"
-                          else self.stage.get("enemy_panel_mult")) or {}).get(tsid)
-                if isinstance(mults, dict):
-                    for k, m in mults.items():
-                        if k in tst:
-                            tst[k] = tst[k] * float(m)
-                if t.side == "B" and isinstance(panel, dict):
-                    for k in ("pa", "ma"):
-                        try:
-                            lb = float(panel.get(f"min_{k}") or 0.0)
-                        except (TypeError, ValueError):
-                            continue
-                        lb *= float((mults if isinstance(mults, dict) else {}).get(k, 1.0) or 1.0)
-                        if lb > tst[k]:
-                            tst[k] = lb
-                if "_transform" in t.used and isinstance(t.used["_transform"], dict):
-                    tst["life"] = float(t.used["_transform"]["st"]["life"]) if isinstance(t.used["_transform"].get("st"), dict) else tst["life"]
-                t.st = tst
-                t.spec = spec
-                if spec.get("name"):
-                    t.name = str(spec.get("name"))
-                if spec.get("attr"):
-                    t.attr = str(spec.get("attr"))
-                # after_act 触发的变身服务于之后的额外出手：本次出手结束时不立即还原，
-                # 等下一次完整出手结束后由 _expire_transform 还原。
-                if "kind" in ctx:
-                    t.used["_transform_fresh"] = 1
-                self._log(f"R{self.round} {t.name}[{t.side}] 变身为 {spec.get('name')}（持续 1 次出手）")
+            self._op_transform(op, unit, ctx, targets)
         elif kind == "taboo_field":
             if unit.flags.get("龙尊权能", 0) <= 0:
                 return
