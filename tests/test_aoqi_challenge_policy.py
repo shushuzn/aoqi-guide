@@ -43,7 +43,7 @@ def test_policy_validation():
 
 
 def test_scripts_use_shared_policy():
-    targets = (os.path.join(ROOT, "scripts", "aoqi-seasonpves4.py"),
+    targets = (os.path.join(ROOT, "aoqi", "seasonpves4_cli.py"),
                os.path.join(ROOT, "aoqi", "newbietraining.py"),
                os.path.join(ROOT, "scripts", "aoqi-newbietraining-loop.py"))
     for path in targets:
