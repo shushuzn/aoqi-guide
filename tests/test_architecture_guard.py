@@ -138,7 +138,7 @@ def test_domain_subpackages_and_import_direction():
                     offenders.append(rel + ":scripts")
                 if base == "sim" and ("from aoqi.cli" in source or "import aoqi.cli" in source):
                     offenders.append(rel + ":aoqi.cli")
-                if base == "aoqi" and rel != "aoqi/__init__.py" and not rel.startswith("aoqi/cli/") and ("from aoqi.cli" in source or "from ..cli" in source or "from .cli" in source):
+                if base == "aoqi" and rel not in {"aoqi/__init__.py", "aoqi/compat/__init__.py"} and not rel.startswith("aoqi/cli/") and ("from aoqi.cli" in source or "from ..cli" in source or "from .cli" in source):
                     offenders.append(rel + ":cli")
                 if base == "aoqi" and rel.startswith("aoqi/core/") and ("from aoqi." in source.replace("from aoqi.core", "") or "import aoqi." in source.replace("import aoqi.core", "")):
                     offenders.append(rel + ":core-outbound")
@@ -162,20 +162,6 @@ def test_no_sys_path_mutation_in_packages():
                     offenders.append(rel)
     assert not offenders, "包内模块禁止自行修改 sys.path：" + ", ".join(offenders)
     print("  ok  aoqi/ 与 sim/ 包内模块无 sys.path 修改，统一走 bootstrap")
-
-
-def main():
-    test_no_dynamic_module_loading_in_production_code()
-    test_module_and_function_size_budgets()
-    test_split_boundaries_are_locked()
-    test_scripts_use_shared_bootstrap()
-    test_domain_subpackages_and_import_direction()
-    test_no_sys_path_mutation_in_packages()
-    print("架构约束门禁测试通过")
-
-
-if __name__ == "__main__":
-    main()
 
 
 def test_events_package_modules_present():
@@ -292,3 +278,83 @@ def test_repo_hygiene_core_split():
     core = open(os.path.join(ROOT, "aoqi", "tools", "repo_hygiene.py"), encoding="utf-8").read()
     for name in ("check_repo", "doc_standard_violations", "relative_link_violations", "sensitive_tracked_violations"):
         assert f"def {name}(" in core, name
+
+def test_aoqi_compat_registry_split():
+    init_path = os.path.join(ROOT, "aoqi", "__init__.py")
+    compat_path = os.path.join(ROOT, "aoqi", "compat", "__init__.py")
+    assert not os.path.exists(os.path.join(ROOT, "aoqi", "_compat.py"))
+    init_src = open(init_path, encoding="utf-8").read()
+    assert len(init_src.splitlines()) < 90, len(init_src.splitlines())
+    assert "from .compat import resolve_legacy_module" in init_src
+    assert "if name ==" not in init_src
+    assert os.path.isfile(compat_path)
+    compat_src = open(compat_path, encoding="utf-8").read()
+    assert "def resolve_legacy_module(" in compat_src
+    assert "importlib" not in compat_src and "__import__" not in compat_src
+    tree = ast.parse(compat_src, filename=compat_path)
+    aliases = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare):
+            continue
+        if not (isinstance(node.left, ast.Name) and node.left.id == "name"):
+            continue
+        if len(node.ops) != 1 or not isinstance(node.ops[0], ast.Eq):
+            continue
+        if len(node.comparators) == 1 and isinstance(node.comparators[0], ast.Constant) and isinstance(node.comparators[0].value, str):
+            aliases.append(node.comparators[0].value)
+    assert len(aliases) == len(set(aliases)), "兼容别名注册表存在重复项"
+    assert len(aliases) >= 90, len(aliases)
+
+    refs = set()
+    skip = {os.path.normpath(init_path), os.path.normpath(compat_path)}
+    for base in ("aoqi", "sim", "scripts", "tests"):
+        for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, base)):
+            dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+            for filename in sorted(filenames):
+                if not filename.endswith(".py"):
+                    continue
+                path = os.path.join(dirpath, filename)
+                if os.path.normpath(path) in skip:
+                    continue
+                try:
+                    module_tree = ast.parse(open(path, encoding="utf-8").read(), filename=path)
+                except SyntaxError:
+                    continue
+                rel_file = os.path.relpath(path, ROOT).replace(os.sep, "/")
+                package_parts = rel_file.split("/")[:-1]
+                for node in ast.walk(module_tree):
+                    if not isinstance(node, ast.ImportFrom):
+                        continue
+                    if node.level == 0:
+                        hits_aoqi = node.module == "aoqi"
+                    else:
+                        keep = len(package_parts) - (node.level - 1)
+                        if keep < 0:
+                            hits_aoqi = False
+                        else:
+                            base = package_parts[:keep]
+                            if node.module:
+                                base = base + node.module.split(".")
+                            hits_aoqi = base == ["aoqi"]
+                    if hits_aoqi:
+                        for alias in node.names:
+                            refs.add(alias.name)
+    dead = sorted(alias for alias in aliases if alias not in refs)
+    assert not dead, "存在已无引用的旧平铺兼容别名，必须删除：" + ", ".join(dead)
+    print(f"  ok  aoqi 兼容层独立为 compat 子包，保留 {len(aliases)} 个别名且无死分支")
+
+
+def main():
+    tests = [
+        (name, obj)
+        for name, obj in sorted(globals().items())
+        if name.startswith("test_") and callable(obj)
+    ]
+    for name, fn in tests:
+        print(f"  -> {name}")
+        fn()
+    print(f"架构约束门禁测试通过（{len(tests)} 项）")
+
+
+if __name__ == "__main__":
+    main()

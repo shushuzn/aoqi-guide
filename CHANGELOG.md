@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- `aoqi` 旧平铺兼容层收敛：122 个 `if name ==` 分支迁出到 `aoqi/compat/__init__.py` 的 `resolve_legacy_module` 静态注册表，删除 19 个无引用死别名（保留被 `from .. import local_confirm_gate` 引用的别名），`aoqi/__init__.py` 从 403 行降至 39 行薄入口；新增兼容层拆分与“注册表不得存在无引用别名”回归断言，兼容层作为唯一允许引用 `cli` 的受控门面。
+- 架构门禁执行修复：`tests/test_architecture_guard.py` 的 `main()` 改为在文件末尾动态发现并执行全部 `test_*` 断言，修复此前追加的拆分回归断言位于 `if __name__ == "__main__"` 之后、直接运行文件时不会执行的门禁漏洞（实际执行 19 项）。
 - 仓库卫生门禁瘦身：仓库卫生与项目管理核心迁入 `aoqi/tools/repo_hygiene.py`，`scripts/check_repo_hygiene.py` 收敛为 13 行薄入口并保留原函数导出名，新增拆分边界回归断言。
 - 求解预算守卫拆分：`EvalGuard`、评估预算辅助与带守卫战斗评估迁入 `sim/solve_guard.py`，`solve.py` 降至 1307 行并保留原导出名兼容。
 - 架构门禁收紧：模块行数上限从 1420 收紧到 1380，并新增预算守卫拆分回归断言。
