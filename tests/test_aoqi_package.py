@@ -303,6 +303,8 @@ def test_spirits_index_package_shared():
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        if name == "archive_spirits.py":
+            source = open(os.path.join(ROOT, "aoqi", "spirits_archive.py"), encoding="utf-8").read()
         assert "from aoqi import spirits_index" in source, name
     scan_pkg = open(os.path.join(ROOT, "aoqi", "cultivation_scan.py"), encoding="utf-8").read()
     assert "spirits_index" in scan_pkg
@@ -1097,6 +1099,17 @@ def test_vipdiamond_events_core_package_shared():
     assert "def load_api_module(" in script and "def plan_cvg_exchange(" not in script
     assert len(script.splitlines()) < 380
     print("  ok  VIP兑豪礼/组队兑钻协议常量与计划/JS 由 aoqi.vipdiamond_events 统一提供，脚本保留探测门禁与写入编排")
+
+def test_spirits_archive_core_package_shared():
+    from aoqi import spirits_archive as sa
+    assert callable(sa.parse_list_html) and callable(sa.parse_page) and callable(sa.build_archive)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "spirits_archive.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 660
+    script = open(os.path.join(SCRIPTS, "archive_spirits.py"), encoding="utf-8").read()
+    assert "from aoqi.spirits_archive import (" in script and "def main(" in script
+    assert "def build_archive(" not in script and len(script.splitlines()) < 260
+    print("  ok  官网精灵大全抓取/解析/头图/归档构建由 aoqi.spirits_archive 统一提供，脚本保留 CLI")
 
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs

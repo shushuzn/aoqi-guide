@@ -22,7 +22,7 @@
 | `aoqi/pet_acquire.py` | 公共模块（只读） | `PetOpen`/`PetGain` 获取路线解析（官方 `evoType`/`cmdEvoId`/`requiredRaces`，目标已拥有阻断，`evoType=3` 有前置固定继承、无前置直接新获得）、`1022_1` 负载不变量校验、前置取回与进化 JS 模板（写前实时复核目标未拥有/前置实例与位置、写后按新增实例差异回读）、购买/领取后执行与写统计合并；供月福利、联盟商店、回归兑换等复用 | `tests/test_aoqi_pet_acquire_utils.py` 
 | `scripts/archive_avatars.py` | 离线归档/导出 | 图鉴头像指纹抓取/构建脚本，支持离线缓存重建与原子 JSON 写入 | `tests/test_archive_scripts.py` |
 | `scripts/aoqi-spirits-weekly-sync.py` | 离线归档/导出 | **H5 图鉴每周同步**：默认读 `.spirits-cache/pet-dict.json`（`--refresh-h5` 先在线刷新），只把获取方式有效且不在主索引/基线别名内的新增精灵并入主索引与分桶，自动以已有 `h5-extra` 最大 id 推算下界并幂等落盘；`--dry-run` 只报告 | `tests/test_spirits_weekly_sync.py` |
-| `scripts/archive_spirits.py` | 离线归档/导出 | 图鉴列表/分桶索引存档抓取/构建脚本，支持离线缓存重建与原子 JSON 写入；重建时保留统一主索引中的 `source=h5-extra` 补充条目 | `tests/test_archive_scripts.py`、`tests/test_spirits_weekly_sync.py` |
+| `scripts/archive_spirits.py` | 离线归档/导出 | 核心迁入 `aoqi/spirits_archive.py`；图鉴列表/分桶索引存档抓取/构建脚本，支持离线缓存重建与原子 JSON 写入；重建时保留统一主索引中的 `source=h5-extra` 补充条目 | `tests/test_archive_scripts.py`、`tests/test_spirits_weekly_sync.py` |
 | `scripts/check_data.py` | 校验门禁 | 校验 JSON、站点引用、图鉴数据、技能契约与全 Markdown 过程套话 | `make data-check` |
 | `scripts/check_repo_hygiene.py` | 校验门禁 | 仓库卫生与文档规范门禁：敏感文件、链接/锚点、模板、体积、索引、CI 与忽略规则 | `tests/test_check_repo_hygiene.py` |
 | `scripts/run_tests.py` | 校验门禁 | 并行测试 runner：按文件大小调度并汇总耗时与结果，由 `make test` 调用 | `tests/test_check_repo_hygiene.py` |
