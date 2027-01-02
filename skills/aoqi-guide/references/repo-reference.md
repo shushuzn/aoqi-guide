@@ -24,6 +24,10 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 （`progress/claimedCount/totalCount/claimableIndexes/nextIndex/nextNeed/nextRemaining/nextRewardDesc/allClaimed`）；
 回归回忆奖励 `reback-memory`（回归豪礼 TAB1 回忆奖励，`1039_5_0` 读取 `lv/pb`，`1039_5_1 {index,ci}` 领取固定奖励）默认纳入全活动检查，输出 `claimableDetails/items/claimedDetails`，`--apply` 逐项领取并重读 `pb` 校验已领，回读仍可领即判失败。
 
+### 排位赛
+
+排位赛（`16_6_*`）状态解析、计划、JS 构造、对局流程与战斗摘要已迁入 `aoqi/qualifying.py`；`scripts/aoqi-qualifying.py` 仅保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，写请求仍需 `--apply --user-said`。
+
 ### 每日签到与活跃
 
 每日签到、签到任选与今日/周活跃核心解析、计划、JS 构造和可领校验已迁入 `aoqi/daily_core.py`；`scripts/aoqi-daily.py` 仅保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，写操作仍需 `--apply --user-said` 并遵守 `kind:select` 契约。

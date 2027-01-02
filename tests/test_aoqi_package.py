@@ -731,7 +731,8 @@ def test_challenge_execution_package_shared():
     assert "from aoqi.challenge import *" in wrapper and "def validate_plan(" not in wrapper
     for name, marker in (("aoqi-qualifying.py", "challenge as CHALLENGE"),
                          ("aoqi-newbietraining-loop.py", "challenge as CHALLENGE")):
-        src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        path = os.path.join(ROOT, "aoqi", "qualifying.py") if name == "aoqi-qualifying.py" else os.path.join(SCRIPTS, name)
+        src = open(path, encoding="utf-8").read()
         assert marker in src, name
         assert "aoqi_challenge_for_" not in src, name
     nb_pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
@@ -900,6 +901,19 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+
+def test_qualifying_core_package_shared():
+    from aoqi import qualifying as q
+    assert q.EXT_NAME == "ArenaExtension" and callable(q.run_flow) and callable(q.build_read_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "qualifying.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 1250
+    script = open(os.path.join(SCRIPTS, "aoqi-qualifying.py"), encoding="utf-8").read()
+    assert "from aoqi.qualifying import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def run_flow(" not in script and "def build_plan(" not in script
+    assert len(script.splitlines()) < 320
+    print("  ok  排位赛状态解析/计划/JS 构造/对局流程由 aoqi.qualifying 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_daily_core_package_shared():
     from aoqi import daily_core as dc
