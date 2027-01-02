@@ -821,6 +821,19 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     assert cultivate.MAX_LEVEL == 120 and callable(cultivate.run_task)
     assert cultivation_scan.parse_eras("灵初， 神运") == ["灵初", "神运"]
     assert callable(cultivate_pareto_auto.run_auto) and callable(cultivate_pareto_auto.run_rounds)
+    from aoqi import cultivate_equipment, cultivate_support
+    assert cultivate.read_pet is cultivate_support.read_pet
+    assert cultivate.read_equipment_level_rows is cultivate_equipment.read_equipment_level_rows
+    assert cultivate.run_equipment_task is cultivate_equipment.run_equipment_task
+    assert cultivate_support._MATERIAL_NAME_CACHE is cultivate._MATERIAL_NAME_CACHE
+    assert cultivate_equipment._EQUIPMENT_LEVEL_ROWS_CACHE is cultivate._EQUIPMENT_LEVEL_ROWS_CACHE
+    assert cultivate_equipment.EQUIPMENT_REPLACE_COST[0][0] == 500
+    for mod_name in ("cultivate.py", "cultivate_support.py", "cultivate_equipment.py"):
+        mod_src = open(os.path.join(ROOT, "aoqi", mod_name), encoding="utf-8").read()
+        assert "importlib" not in mod_src and "spec_from_file_location" not in mod_src, mod_name
+    main_src = open(os.path.join(ROOT, "aoqi", "cultivate.py"), encoding="utf-8").read()
+    assert "from .cultivate_support import" in main_src and "from .cultivate_equipment import" in main_src
+    assert len(main_src.splitlines()) < 3400
     from aoqi import cultivate_unload
     assert callable(cultivate_unload.plan_unload) and callable(cultivate_unload.run_batch)
     auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py"), encoding="utf-8").read()
