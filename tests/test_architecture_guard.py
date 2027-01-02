@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""架构约束门禁：禁止生产代码动态加载、限制超大模块/函数并锁定已拆分边界。"""
+from __future__ import annotations
+
+import ast
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+MAX_MODULE_LINES = 2700
+MAX_FUNCTION_LINES = 800
+
+
+def _production_files() -> list[str]:
+    out = []
+    for base in ("aoqi", "sim", "scripts"):
+        for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, base)):
+            dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+            for name in sorted(filenames):
+                if name.endswith(".py"):
+                    out.append(os.path.join(dirpath, name))
+    return out
+
+
+def test_no_dynamic_module_loading_in_production_code():
+    offenders = []
+    for path in _production_files():
+        source = open(path, encoding="utf-8").read()
+        if "spec_from_file_location" in source or "importlib.util" in source or "importlib.import_module" in source:
+            offenders.append(os.path.relpath(path, ROOT))
+    assert not offenders, "生产代码禁止动态加载模块：" + ", ".join(offenders)
+    print("  ok  生产代码无动态 importlib 加载")
+
+
+def test_module_and_function_size_budgets():
+    oversized_modules = []
+    oversized_functions = []
+    for path in _production_files():
+        source = open(path, encoding="utf-8").read()
+        rel = os.path.relpath(path, ROOT)
+        lines = len(source.splitlines())
+        if lines > MAX_MODULE_LINES:
+            oversized_modules.append((rel, lines))
+        tree = ast.parse(source, filename=path)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                length = node.end_lineno - node.lineno + 1
+                if length > MAX_FUNCTION_LINES:
+                    oversized_functions.append((rel, node.name, length))
+    assert not oversized_modules, f"模块行数超过 {MAX_MODULE_LINES}：" + str(oversized_modules)
+    assert not oversized_functions, f"函数行数超过 {MAX_FUNCTION_LINES}：" + str(oversized_functions)
+    print(f"  ok  模块 <= {MAX_MODULE_LINES} 行、函数 <= {MAX_FUNCTION_LINES} 行")
+
+
+def test_split_boundaries_are_locked():
+    for rel in (
+        "aoqi/scan/__init__.py",
+        "aoqi/scan/core.py",
+        "aoqi/scan/plan.py",
+        "aoqi/scan/cache.py",
+        "aoqi/calibration_audit.py",
+        "aoqi/compliance_guard.py",
+        "aoqi/activity_summary.py",
+        "aoqi/seasonpves4_eval.py",
+        "aoqi/cultivate_pareto_auto_run.py",
+        "sim/engine_types.py",
+        "sim/engine_ops.py",
+        "sim/engine_turns.py",
+        "sim/solve_verdict.py",
+        "sim/solve_cli.py",
+    ):
+        assert os.path.isfile(os.path.join(ROOT, rel)), rel
+    assert not os.path.exists(os.path.join(ROOT, "aoqi", "scan_core.py"))
+    guard = open(os.path.join(ROOT, "scripts", "aoqi-compliance-guard.py"), encoding="utf-8").read()
+    assert len(guard.splitlines()) < 80 and "def main(" not in guard
+    print("  ok  扫描子包、模拟器拆分与门禁核心拆分边界已锁定")
+
+
+def main():
+    test_no_dynamic_module_loading_in_production_code()
+    test_module_and_function_size_budgets()
+    test_split_boundaries_are_locked()
+    print("架构约束门禁测试通过")
+
+
+if __name__ == "__main__":
+    main()

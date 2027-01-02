@@ -45,6 +45,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_api.py` | H5 接口包装（核心实现位于 `aoqi/api_client.py`）、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
 | `tests/test_aoqi_session.py` | 共享登录会话（`aoqi/session.py`，CLI 为 `scripts/aoqi-session.py`）路径/端口/跨进程使用锁、`ensure_session` 复用与远端 CDP 阻断、`AQLibClient` 即使 `--headless` 也复用共享会话 |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
+| `tests/test_architecture_guard.py` | 架构约束门禁：生产代码禁止动态加载、模块/函数行数预算、扫描子包与模拟器拆分边界 |
 | `tests/test_aoqi_compliance_guard.py` | 硬约束代码门禁：规则重读回执摘要校验、内部状态/测试通过/提交必须继续且缺 next_action 违规、stage 单样本与无来源参数拦截、gate 拒绝 random 策略与缺校准审计、CLI 退出码 |
 | `tests/test_aoqi_challenge_policy.py` | 挑战同阵刷关全局策略：10 次下限/上限校验、强制取值与刷满仍败统一文案、仓库外不可行阵容台账阻断与损坏 fail-closed、神裁探秘/逐梦之途/闭环脚本的 CLI 与核心函数共用同一策略模块且无本地阈值兜底 |
 | `tests/test_aoqi_challenge_bridge.py` | 挑战→培养只读桥接：状态/面板新鲜度门禁、确认状态区分、战报瓶颈与只读动作、候选/CLI 组装与仓库外输出拒绝 |

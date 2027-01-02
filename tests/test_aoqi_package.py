@@ -496,7 +496,9 @@ def test_scripts_import_write_utils_statically():
             static_scripts.append(name)
             assert "from aoqi import write_utils as WRITE_UTILS" in source, name
     assert not offenders, f"仍有脚本动态加载 write_utils：{offenders}"
-    assert "aoqi-compliance-guard.py" in static_scripts and "aoqi-inventory.py" in static_scripts
+    guard_core = open(os.path.join(ROOT, "aoqi", "compliance_guard.py"), encoding="utf-8").read()
+    assert "from . import write_utils as WRITE_UTILS" in guard_core
+    assert "aoqi-inventory.py" in static_scripts
     print("  ok  脚本统一静态导入 aoqi.write_utils，无动态加载包装")
 
 def test_legacy_compat_script_wrappers_removed():

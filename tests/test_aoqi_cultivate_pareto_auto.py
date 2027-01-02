@@ -559,7 +559,7 @@ def test_blocked_cache_rejects_repo_inside_path():
     else:
         raise AssertionError("阻断缓存写入仓库内路径必须被拒绝")
     assert not os.path.exists(inside)
-    src_path = os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py")
+    src_path = os.path.join(ROOT, "aoqi", "cultivate_pareto_auto_run.py")
     src = open(src_path, encoding="utf-8").read()
     assert 'label="--blocked-cache"' in src and "assert_outside_repo" in src
     print("  ok  阻断缓存仓库内路径被拒绝，--blocked-cache 走共享仓库外校验")

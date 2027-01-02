@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- 模拟器拆分：`sim/engine.py` 收敛为门面（681 行），基础类型抽到 `engine_types.py`，操作符/条件/目标解析拆到 `engine_ops.py`，回合/伤害/运行拆到 `engine_turns.py`；`sim/solve.py` 的 CLI 编排迁到 `solve_cli.py`，结果判定与复评汇总迁到 `solve_verdict.py`。
+- 公共核心继续下沉：`aoqi/compliance_guard.py` 承载门禁核心（`scripts/aoqi-compliance-guard.py` 变为薄包装），校准审计抽到 `calibration_audit.py`，`sim/replay_gate.py` 改为静态导入；`aoqi/activity_core.py` 的汇总迁到 `activity_summary.py`，`aoqi/seasonpves4.py` 的结果判定迁到 `seasonpves4_eval.py`，`aoqi/cultivate_pareto_auto.py` 的主循环/CLI 迁到 `cultivate_pareto_auto_run.py`。
+- 新增架构约束门禁 `tests/test_architecture_guard.py`：禁止生产代码动态 importlib 加载、限制模块/函数行数并锁定已拆分边界。
 - 逐梦自动挑战循环下沉至 `aoqi/newbietraining_auto.py`（1955→1407 行）。
 - 下沉逐梦闭环 run_loop 至 `aoqi/newbietraining_loop_runner.py`（635→180 行），回退战报反推拆至 `aoqi/newbietraining_battle_infer.py`（2011→1331 行）。
 - 活动 CLI 主流程下沉至 `aoqi/activity_cli.py`：脚本保留可注入 loader、QJFK 选择入口与 `main` 薄包装（539→374 行）。

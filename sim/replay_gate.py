@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
-import importlib.util
 import json
 import os
 import sys
@@ -24,18 +23,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
 
 from engine import Battle, load_rules  # noqa: E402
 from log_events import extract_opening_actions, opening_model_gaps  # noqa: E402
 from owned_contracts import find_owned_file, load_owned_contracts  # noqa: E402
 
-
-def load_compliance_guard():
-    path = os.path.join(REPO, "scripts", "aoqi-compliance-guard.py")
-    spec = importlib.util.spec_from_file_location("aoqi_compliance_guard", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+from aoqi.calibration_audit import audit_stage_calibration  # noqa: E402
 
 
 def load_json(path: str):
@@ -678,7 +673,7 @@ def main(argv=None) -> int:
             matched_seeds.append(seed)
     outcome_ok = bool(matched_seeds)
     policy_ok = args.policy == "column"
-    calibration = load_compliance_guard().audit_stage_calibration(
+    calibration = audit_stage_calibration(
         stage, require_audit=bool(stage.get("enemy_inference")))
     ok = ((not vig_mismatch) and (not contract_issues) and (not stage_contract_problems)
           and (not hp_mismatch) and (not shield_mismatch) and (not opening_gaps)
