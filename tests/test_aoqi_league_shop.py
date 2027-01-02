@@ -410,11 +410,12 @@ def test_postwrite_refresh_status_and_strict_exit():
 
 def test_plan_blocks_duplicate_predecessor_instance():
     mod = load_mod()
+    from aoqi import league_shop as lg_pkg
     items = mod.load_shop_config()
     bi0 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 6}}
     bi1 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 2}}
     snap = fake_snapshot(bi={"bi0": bi0, "bi1": bi1})
-    orig = mod.shop_pet_choice_meta
+    orig = lg_pkg.shop_pet_choice_meta
 
     def shared_pred(opt, pack, warehouse):
         race = int(opt.get("raceId") or 0)
@@ -423,24 +424,25 @@ def test_plan_blocks_duplicate_predecessor_instance():
                  "pi": 881, "predId": 881, "predRaceId": 5289, "predName": "识海学神·帝一鸣",
                  "predLevel": 120, "predBag": "pack", "needsMoveToBag": False}, None)
 
-    mod.shop_pet_choice_meta = shared_pred
+    lg_pkg.shop_pet_choice_meta = shared_pred
     try:
         plan = mod.build_plan(items, mod.parse_picks(["0:opt=petopen:7001", "1:opt=petopen:7274"]), snap)
         assert plan["rows"][0].get("blockedReason") is None
         assert "前置实例 id=881" in plan["rows"][1]["blockedReason"]
         assert plan["canApply"] is False
     finally:
-        mod.shop_pet_choice_meta = orig
+        lg_pkg.shop_pet_choice_meta = orig
     print("  ok  联盟商店计划拒绝两项共用同一前置实例")
 
 
 def test_plan_blocks_duplicate_target_race():
     mod = load_mod()
+    from aoqi import league_shop as lg_pkg
     items = mod.load_shop_config()
     bi0 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 6}}
     bi1 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 2}}
     snap = fake_snapshot(bi={"bi0": bi0, "bi1": bi1})
-    orig = mod.shop_pet_choice_meta
+    orig = lg_pkg.shop_pet_choice_meta
     counter = {"n": 881}
 
     def duplicate_target(opt, pack, warehouse):
@@ -451,14 +453,14 @@ def test_plan_blocks_duplicate_target_race():
                  "predName": "识海学神·帝一鸣", "predLevel": 120, "predBag": "pack",
                  "needsMoveToBag": False}, None)
 
-    mod.shop_pet_choice_meta = duplicate_target
+    lg_pkg.shop_pet_choice_meta = duplicate_target
     try:
         plan = mod.build_plan(items, mod.parse_picks(["0:opt=petopen:7001", "1:opt=petopen:7274"]), snap)
         assert plan["rows"][0].get("blockedReason") is None
         assert "目标精灵 raceId=7001" in plan["rows"][1]["blockedReason"]
         assert plan["canApply"] is False
     finally:
-        mod.shop_pet_choice_meta = orig
+        lg_pkg.shop_pet_choice_meta = orig
     print("  ok  联盟商店计划拒绝两项重复获取同一目标精灵")
 
 
