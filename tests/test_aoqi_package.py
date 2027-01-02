@@ -281,12 +281,14 @@ def test_spirits_index_package_shared():
     assert isinstance(doc.get("rows"), list) and doc["rows"]
     scripts = [
         "fetch_h5_pet.py", "archive_spirits.py", "aoqi-stargod-scan.py", "aoqi-scan.py",
-        "aoqi-cultivation-scan.py", "aoqi-challenge-candidates.py",
+        "aoqi-cultivation-scan.py",
         "aoqi-spirits-weekly-sync.py", "aoqi-lineup-audit.py",
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import spirits_index" in source, name
+    pkg = open(os.path.join(ROOT, "aoqi", "challenge_candidates.py"), encoding="utf-8").read()
+    assert "from . import spirits_index as SPIRITS_INDEX" in pkg
     print("  ok  图鉴索引公共模块由 aoqi.spirits_index 统一提供")
 
 
@@ -298,11 +300,13 @@ def test_cultivation_policy_package_shared():
     assert "from . import cultivation_policy as POLICY" in pareto_pkg
     scripts = [
         "aoqi-stargod-pareto.py", "aoqi-cultivation-scan.py", "aoqi-cultivate.py",
-        "aoqi-cultivate-pareto-auto.py", "aoqi-challenge-candidates.py",
+        "aoqi-cultivate-pareto-auto.py",
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import cultivation_policy" in source, name
+    cand_pkg = open(os.path.join(ROOT, "aoqi", "challenge_candidates.py"), encoding="utf-8").read()
+    assert "from . import cultivation_policy as POLICY" in cand_pkg
     print("  ok  培养策略单一事实源由 aoqi.cultivation_policy 统一提供")
 
 
@@ -612,6 +616,24 @@ def test_service_content_package_shared():
     sync = open(os.path.join(SCRIPTS, "aoqi-service-policy-sync.py"), encoding="utf-8").read()
     assert "from aoqi import service_content as SC" in sync and "aoqi_service_content_for_policy_sync" not in sync
     print("  ok  未引用 AQLib 服务统一包装由 aoqi.service_content 统一提供，策略同步脚本静态导入")
+
+def test_challenge_candidates_package_shared():
+    from aoqi import challenge_candidates as cc
+    assert callable(cc.build_candidates) and callable(cc.main)
+    pkg = open(os.path.join(ROOT, "aoqi", "challenge_candidates.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    assert "from . import cultivation_policy as POLICY" in pkg
+    assert "from . import spirits_index as SPIRITS_INDEX" in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-challenge-candidates.py"), encoding="utf-8").read()
+    assert "from aoqi.challenge_candidates import *" in wrapper and "def build_candidates(" not in wrapper
+    for name in ("aoqi-pet-dict.py", "export_challenge_pool.py"):
+        src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "from aoqi import challenge_candidates" in src or "from aoqi import (" in src
+        assert "aoqi-challenge-candidates.py" not in re.sub(r'"""[\s\S]*?"""', "", src)
+        assert "spec_from_file_location" not in src
+    pet_src = open(os.path.join(SCRIPTS, "aoqi-pet-dict.py"), encoding="utf-8").read()
+    assert "def load_module(" not in pet_src
+    print("  ok  挑战候选收益排序由 aoqi.challenge_candidates 统一提供，调用脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

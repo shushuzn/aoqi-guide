@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import glob
-import importlib.util
 import json
 import os
 import sys
@@ -28,21 +27,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "scripts")
 
 
-def _load_candidates_module():
-    path = os.path.join(SCRIPTS, "aoqi-challenge-candidates.py")
-    spec = importlib.util.spec_from_file_location("aoqi_candidates_for_export_challenge_pool", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
-
-_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
-
+from aoqi import challenge_candidates as CANDIDATES  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
-CANDIDATES = _load_candidates_module()
 SPIRITS_DIR = os.path.join(ROOT, "docs", "data", "spirits")
 STAGES_DIR = os.path.join(ROOT, "sim", "stages")
 MODELED_PATH = os.path.join(ROOT, "docs", "data", "modeled-sids.json")

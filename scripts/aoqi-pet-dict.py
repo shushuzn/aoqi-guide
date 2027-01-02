@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import sys
@@ -35,9 +34,10 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import (
-    api_client,  # noqa: E402
-    claim_check,  # noqa: E402
+from aoqi import (  # noqa: E402
+    api_client,
+    challenge_candidates,
+    claim_check,
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
@@ -133,16 +133,6 @@ def assert_outside_repo(path: str) -> str:
         return WRITE_UTILS.assert_outside_repo(path, label="输出文件", repo_root=REPO)
     except ValueError as exc:
         raise ValueError(f"输出文件必须写到仓库外：{path}") from exc
-
-
-def load_module(name: str, filename: str) -> Any:
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ValueError(f"无法加载模块：{path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def load_dictionary(path: str) -> list[dict[str, Any]]:
@@ -386,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         out_path = assert_outside_repo(args.out)
-        candidates_mod = load_module("aoqi_candidates_for_pet_dict", "aoqi-challenge-candidates.py")
+        candidates_mod = challenge_candidates
         claim_mod = claim_check
         rows = load_dictionary(args.dict)
         row = lookup_dictionary(rows, args.race_id, args.name)
