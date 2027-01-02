@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 联盟商店 JS 模板下沉公共包：将 `scripts/aoqi-league-shop.py` 的 `READ_JS_TEMPLATE` 与 `BUY_JS_TEMPLATE`（约 625 行）拆入 `aoqi/league_shop_templates.py`，脚本改为静态导入并保留全部原有属性；脚本由 1670 行收紧到约 1045 行；同步回归测试与架构文档。
 - 永恒战场商店 JS 模板下沉公共包：将 `scripts/aoqi-eternalbattlefield-shop.py` 的 `READ_JS_TEMPLATE` 与 `BUY_JS_TEMPLATE`（约 720 行）拆入 `aoqi/eternalbattlefield_shop_templates.py`，脚本改为静态导入并保留全部原有属性；脚本由 1869 行收紧到约 1151 行；同步回归测试与架构文档。
 - 月福利中心商店 JS 模板下沉公共包：将 `scripts/aoqi-monthly-welfare.py` 的 `READ_JS_TEMPLATE` 与 `BUY_JS_TEMPLATE`（约 820 行）拆入 `aoqi/monthly_welfare_templates.py`，脚本改为静态导入并保留全部原有属性；脚本由 1965 行收紧到约 1146 行；同步回归测试与架构文档。
 - 回归兑换 JS 模板下沉子模块：将 `aoqi/reback_exchange_apply.py` 的 `READ_JS_TEMPLATE` 与 `EXCHANGE_JS_TEMPLATE`（约 760 行）拆入 `aoqi/reback_exchange_templates.py`，主模块静态兼容导出，文件由 2021 行收敛到约 1260 行；同步回归测试与架构文档。

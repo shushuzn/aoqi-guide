@@ -397,6 +397,7 @@ def test_postwrite_refresh_status_and_strict_exit():
     assert mod.result_exit_code(False, True, True) == 2
     assert mod.result_exit_code(True, False, True) == 0
     src = open(os.path.join(ROOT, "scripts", "aoqi-league-shop.py"), encoding="utf-8").read()
+    src += open(os.path.join(ROOT, "aoqi", "league_shop_templates.py"), encoding="utf-8").read()
     assert 'result["writeAttempted"]' in src and 'result["ambiguousWrite"]' in src
     assert '"writeAttempted": write_attempted' in src and '"ambiguousWrite": write_ambiguous' in src
     assert 'row_out["ambiguousWrite"]' in src and 'row_out["ambiguous"]' in src
