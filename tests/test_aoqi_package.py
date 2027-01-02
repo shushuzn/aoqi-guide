@@ -911,6 +911,19 @@ def test_lingchuwen_core_package_shared():
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
 
+def test_arena_core_package_shared():
+    from aoqi import arena as ar
+    assert ar.CMD_INFO == "16_24_A" and callable(ar.make_plan) and callable(ar.build_xt_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "arena.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 480
+    script = open(os.path.join(SCRIPTS, "aoqi-arena.py"), encoding="utf-8").read()
+    assert "from aoqi.arena import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def make_plan(" not in script and "def normalize_info(" not in script
+    assert len(script.splitlines()) < 440
+    print("  ok  竞技场状态归一/计划/挑战 JS 由 aoqi.arena 统一提供，脚本保留可注入 API 入口与 CLI")
+
 def test_pet_basic_core_package_shared():
     from aoqi import pet_basic as pb
     assert pb.PET_EXT == "PJXExtension" and callable(pb.make_plan) and callable(pb.build_read_js)
