@@ -213,3 +213,13 @@ def test_newbietraining_log_obs_module_split():
         assert f"def {name}(" in src, name
     fallback = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_fallback.py"), encoding="utf-8").read()
     assert "from .newbietraining_log_obs import" in fallback
+
+
+def test_lingchuwen_protocol_module_split():
+    path = os.path.join(ROOT, "aoqi", "newbie", "lingchuwen_protocol.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("parse_info_response", "build_plan", "build_state_js", "build_action_js", "evaluate_outcome"):
+        assert f"def {name}(" in src, name
+    core = open(os.path.join(ROOT, "aoqi", "newbie", "lingchuwen.py"), encoding="utf-8").read()
+    assert "from .lingchuwen_protocol import" in core
