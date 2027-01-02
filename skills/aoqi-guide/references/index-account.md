@@ -20,7 +20,7 @@
 | `scripts/aoqi-arena.py` | 账号工具 | 核心迁入 `aoqi/arena.py`； 经典/传奇竞技场（ArenaV3）：`16_24_A` 状态解析（战区/排名/剩余次数/可见对手）、`16_24_F` 对手守阵只读查看、`16_24_E` 单次挑战、`16_24_K` 排名达标奖励领取（按 `ppz` 与当前赛季最高排名判断）；默认只读预览，`--apply --user-said` 写前重读并校验已入战区/已设守阵/剩余次数/目标在对手列表或奖励可领，写后回读次数/排名/已领标记；战报 `br` 可单独落盘，结果仓库外 | `tests/test_aoqi_arena.py` |
 | `scripts/aoqi-mail.py` | 账号工具 | 邮件与离线附件查询/领取/已读/删除：默认只读，分批处理，部分成功即停并回读 | `tests/test_aoqi_mail.py` |
 | `scripts/aoqi-pet-basic.py` | 账号工具 | 核心迁入 `aoqi/pet_basic.py`； 精灵治疗/跟随/改名：默认只读，VIP/金币费用计算与写后回读 | `tests/test_aoqi_pet_basic.py` |
-| `scripts/aoqi-multiform.py` | 账号工具 | 精灵多形态组查询与切换：校验同组与非租借，写前重读、写后双回读 | `tests/test_aoqi_multiform.py` |
+| `scripts/aoqi-multiform.py` | 账号工具 | 精灵多形态组查询与切换（核心协议/状态/计划/CLI 在 `aoqi/multiform.py`，脚本保留可注入 API 入口与薄包装）：校验同组与非租借，写前重读、写后双回读 | `tests/test_aoqi_multiform.py` |
 | `scripts/aoqi-vipgift.py` | 账号工具 | VIP 周/月礼包查询与领取：校验月礼包条件，默认只读，逐项回读、失败即停 | `tests/test_aoqi_vipgift.py` |
 | `scripts/aoqi-vipdiamond-events.py` | 账号工具 | 核心迁入 `aoqi/vipdiamond_events.py`；充VIP兑豪礼（`1008_20251031_cvg_0/1`：V币余额、指定精灵金钻极品 `id=0,ch=0,pi,bi=0`，30 V币限购 1，写前校验组合未达成）与组队兑钻花钻（`1008_20200302_hzz_0/1`：个人花钻 100 档源兽神觉满星 `index=2,ch=0,pi`、200 档精灵三选一 `index=3,ch`）；写前实时刷新背包+仓库/探测目标、`kind:select` 门禁（V币兑换另走 `check-exchange`），写后回读状态与目标持有/养成，结果仓库外 | `tests/test_aoqi_vipdiamond_events.py` |
 | `scripts/aoqi-petskin.py` | 账号工具 | 精灵皮肤查询/切换/试用/购买/兑换/分享：校验状态与余额材料，写后回读（核心在 `aoqi/petskin.py`）| `tests/test_aoqi_petskin.py` |

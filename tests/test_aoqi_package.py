@@ -873,6 +873,19 @@ def test_scan_core_package_shared():
     assert "SCAN_JS = r\"\"\"" not in script and len(script.splitlines()) < 800
     print("  ok  账号扫描 JS 模板与缓存/面板解析由 aoqi.scan_core 统一提供，脚本保留凭据会话/索引读取与 CLI")
 
+def test_multiform_core_package_shared():
+    from aoqi import multiform as mf
+    assert callable(mf.build_read_js) and callable(mf.make_switch_plan)
+    assert callable(mf.parse_view_pet) and callable(mf.run_main)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "multiform.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 600
+    script = open(os.path.join(SCRIPTS, "aoqi-multiform.py"), encoding="utf-8").read()
+    assert "from aoqi.multiform import (" in script and "def load_api_module(" in script
+    assert "def main(" in script and "def make_switch_plan(" not in script
+    assert len(script.splitlines()) < 120
+    print("  ok  精灵多形态协议/状态归一/切换计划/CLI 由 aoqi.multiform 统一提供，脚本保留可注入 API 入口与薄包装")
+
 def test_activity_core_package_shared():
     from aoqi import activity_core as ac
     assert callable(ac.summarize) and callable(ac.build_activity_js)
