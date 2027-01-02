@@ -598,7 +598,9 @@ def test_cultivate_pareto_package_shared():
     }
     for name, old_tok in consumers.items():
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        assert "cultivate_pareto" in source, name
+        pkg_name = "cultivate_unload.py" if "unload" in name else "cultivate_pareto_auto.py"
+        pkg_source = open(os.path.join(ROOT, "aoqi", pkg_name), encoding="utf-8").read()
+        assert "cultivate_pareto" in pkg_source, pkg_name
         assert old_tok not in source, name
         assert not re.search(r"(?:load_mod|_load_module|spec_from_file_location)\([^\n]*aoqi-cultivate-pareto", source), name
     bridge_pkg = open(os.path.join(ROOT, "aoqi", "challenge_bridge.py"), encoding="utf-8").read()
@@ -819,6 +821,8 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     assert cultivate.MAX_LEVEL == 120 and callable(cultivate.run_task)
     assert cultivation_scan.parse_eras("灵初， 神运") == ["灵初", "神运"]
     assert callable(cultivate_pareto_auto.run_auto) and callable(cultivate_pareto_auto.run_rounds)
+    from aoqi import cultivate_unload
+    assert callable(cultivate_unload.plan_unload) and callable(cultivate_unload.run_batch)
     auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py"), encoding="utf-8").read()
     assert "from . import cultivate_pareto\n" in auto_pkg
     assert "from . import cultivation_policy as POLICY" in auto_pkg
@@ -834,8 +838,12 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
         pkg = open(os.path.join(ROOT, "aoqi", pkg_name), encoding="utf-8").read()
         assert wrapper_marker in wrapper and "def main(" not in wrapper, name
         assert "importlib" not in pkg and "spec_from_file_location" not in pkg, pkg_name
-    unload = open(os.path.join(SCRIPTS, "aoqi-cultivate-unload.py"), encoding="utf-8").read()
-    assert "from aoqi import cultivate as CULTIVATE" in unload and "spec_from_file_location" not in unload
+    unload_wrapper = open(os.path.join(SCRIPTS, "aoqi-cultivate-unload.py"), encoding="utf-8").read()
+    assert "from aoqi.cultivate_unload import *" in unload_wrapper
+    assert "def plan_unload(" not in unload_wrapper and "spec_from_file_location" not in unload_wrapper
+    unload_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_unload.py"), encoding="utf-8").read()
+    assert "from . import cultivate as CULTIVATE" in unload_pkg
+    assert "from . import write_utils as WRITE_UTILS" in unload_pkg and "importlib" not in unload_pkg
     auto_wrapper = open(os.path.join(SCRIPTS, "aoqi-cultivate-pareto-auto.py"), encoding="utf-8").read()
     assert "from aoqi.cultivate_pareto_auto import *" in auto_wrapper
     assert "def run_auto(" not in auto_wrapper and "importlib" not in auto_wrapper

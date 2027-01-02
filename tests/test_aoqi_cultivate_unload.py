@@ -2,20 +2,20 @@
 """aoqi-cultivate-unload.py 离线回归测试：`python3 tests/test_aoqi_cultivate_unload.py`。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
+import sys
 import tempfile
 
 from cultivate_test_common import SCRIPTS, FakeStargodWearClient, load_mod
 
 
 def load_unload_mod():
-    path = os.path.join(SCRIPTS, "aoqi-cultivate-unload.py")
-    spec = importlib.util.spec_from_file_location("aoqi_cultivate_unload_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    root = os.path.dirname(SCRIPTS)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from aoqi import cultivate_unload
+    return cultivate_unload
 
 
 def _slot(index, define_id, *, state=1, changeable=False, quality=3, level=1):

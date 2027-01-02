@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 星神批量卸下核心公共化：将 `scripts/aoqi-cultivate-unload.py` 的可卸槽位快照、无用精灵计划、逐槽批量卸载、结果组装与 CLI 迁入 `aoqi/cultivate_unload.py`，公共包内静态复用 `aoqi.cultivate`、`aoqi.cultivate_pareto` 与 `aoqi.write_utils`，原脚本收敛为静态转发入口；同步回归测试与索引文档。
 - 自动培养循环核心公共化：将 `scripts/aoqi-cultivate-pareto-auto.py` 的自动培养动作上限分配、材料/余额预检、阻断缓存持久化、单轮/多轮循环、信号中断与 CLI 迁入 `aoqi/cultivate_pareto_auto.py`，公共包内静态复用 `aoqi.cultivate`、`aoqi.cultivate_pareto`、`aoqi.cultivation_scan`、`aoqi.cultivation_policy` 与 `aoqi.write_utils`，原脚本收敛为静态转发入口并显式转发测试所用私有助手；同步回归测试与索引文档。
 - 培养与采集核心公共化：将 `scripts/aoqi-cultivate.py` 的全子系统培养规划/预览/写入/回读与 CLI 迁入 `aoqi/cultivate.py`，将 `scripts/aoqi-cultivation-scan.py` 的扫描 JS/状态解析/汇总与 CLI 迁入 `aoqi/cultivation_scan.py`，两个原脚本收敛为静态转发入口；`scripts/aoqi-cultivate-unload.py` 与 `scripts/aoqi-cultivate-pareto-auto.py` 改为静态导入公共模块并移除 `load_mod`/动态加载与 `importlib`，脚本层动态加载至此清零；服务引用扫描同步覆盖 `aoqi/` 公共包（排除包装自身），避免脚本迁入包后误报未引用服务，同步回归测试与索引文档。
 - 回归兑换执行包装公共化：将 `scripts/aoqi-reback-exchange-apply.py` 的兑换/任选/养成规划、兑换后进化与取回流程、读写 JS 模板、门禁调用、写后回读校验与 CLI 迁入 `aoqi/reback_exchange_apply.py`，原脚本收敛为静态转发入口；`build_read_js`/`build_exchange_js` 增加可选 `shop_id`/`template` 参数，`scripts/aoqi-qualifying-shop.py` 改为静态复用该公共模块并传入排位商店参数，不再修改共享模板/商店 id，同时移除对执行脚本的动态加载与 `importlib`，同步回归测试与索引文档。
