@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 逐梦失败回退观测模块拆分：BR 解析、初始气势/护盾观测、敌方契约与规则文本清洗迁入 `aoqi/newbie/newbietraining_log_obs.py`，`newbietraining_fallback.py` 降至 1069 行并保留原导出名兼容。
+- 新增观测模块拆分回归断言。
 - 神裁探秘协议解析拆分：服务端日期、楼层开放计划、开放批次常量与响应解析迁入 `aoqi/events/seasonpves4_protocol.py`，`seasonpves4.py` 降至约 1070 行并保留原导出名兼容。
 - 新增协议拆分回归断言，防止解析逻辑回流到主流程模块。
 - 求解器摘要模块拆分：`sim/solve.py` 的逐 seed 汇总、稳定排序键与结果格式化拆分到 `sim/solve_summary.py`，`solve.py` 降至 1705 行并保留原导出名兼容。

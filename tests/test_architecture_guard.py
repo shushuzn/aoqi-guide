@@ -203,3 +203,13 @@ def test_seasonpves4_protocol_module_split():
         assert f"def {name}(" in src, name
     core = open(os.path.join(ROOT, "aoqi", "events", "seasonpves4.py"), encoding="utf-8").read()
     assert "from .seasonpves4_protocol import" in core
+
+
+def test_newbietraining_log_obs_module_split():
+    path = os.path.join(ROOT, "aoqi", "newbie", "newbietraining_log_obs.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("extract_raw_br", "extract_enemy_observations", "observe_initial_vigour", "build_enemy_contracts"):
+        assert f"def {name}(" in src, name
+    fallback = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_fallback.py"), encoding="utf-8").read()
+    assert "from .newbietraining_log_obs import" in fallback
