@@ -369,7 +369,7 @@ def test_guard_wrappers_call_package_directly():
     assert calls[1][0] == "validate" and calls[1][2] == "确认兑换2:测试"
     assert calls[2] == ("load", "/tmp/task.json")
     assert calls[3][0] == "step" and calls[3][2] == "联盟商店兑换：2:测试"
-    print("  ok  guard_check/guard_step 直接复用 aoqi.op_guard")
+    print("  ok  guard_check/guard_step 直接复用 aoqi.core.op_guard")
 
 
 def test_postwrite_refresh_status_and_strict_exit():

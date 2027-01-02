@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.parsing import to_int_reject_bool as _as_int
+from aoqi.core.parsing import to_int_reject_bool as _as_int
 
 TOWER_NAMES = ("秩序之塔", "命运之塔", "次元之塔", "终湮之塔", "希望之塔")
 

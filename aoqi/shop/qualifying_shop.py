@@ -14,7 +14,7 @@ from typing import Any
 
 from aoqi import exchange_policy as EXCHANGE_POLICY
 from aoqi import reback_exchange_apply as REBACK
-from aoqi.paths import default_data_dir
+from aoqi.core.paths import default_data_dir
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")

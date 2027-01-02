@@ -29,10 +29,10 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ROOT = os.path.dirname(os.path.dirname(HERE))
 
 
-from aoqi.calibration_audit import audit_stage_calibration  # noqa: E402,F401
+from aoqi.core.calibration_audit import audit_stage_calibration  # noqa: E402,F401
 
 from . import write_utils as WRITE_UTILS
 

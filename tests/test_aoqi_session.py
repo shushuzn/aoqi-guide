@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi.session 共享登录会话与 AQLibClient 自动复用的离线回归测试。"""
+"""aoqi.core.session 共享登录会话与 AQLibClient 自动复用的离线回归测试。"""
 from __future__ import annotations
 
 import os
@@ -124,13 +124,13 @@ def test_idle_timeout_releases_resident_login():
         finally:
             mod.release_use_lock(h)
         assert mod._idle_expired(paths, 60.0) is True
-        src = open(os.path.join(ROOT, "aoqi", "session.py"), encoding="utf-8").read()
+        src = open(os.path.join(ROOT, "aoqi", "core", "session.py"), encoding="utf-8").read()
         assert "--idle-timeout" in src and "自动关闭常驻登录" in src
     print("  ok  常驻登录空闲超时自动关闭，脚本持锁期间不误关")
 
 
 def test_serve_healthcheck_uses_full_ready_check():
-    src = open(os.path.join(ROOT, "aoqi", "session.py"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "aoqi", "core", "session.py"), encoding="utf-8").read()
     assert "page.evaluate(api.READY_CHECK_JS)" in src
     assert 'window.AQLib && window.AQLib.ServiceContainer")' not in src
     print("  ok  共享会话巡检复用完整 READY_CHECK_JS，加载遮罩未消失会触发重建")

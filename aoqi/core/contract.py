@@ -11,9 +11,9 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.parsing import to_int as _as_int_or_none
+from aoqi.core.parsing import to_int as _as_int_or_none
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-contract.json")

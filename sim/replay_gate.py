@@ -33,7 +33,7 @@ from engine import Battle, load_rules  # noqa: E402
 from log_events import extract_opening_actions, opening_model_gaps  # noqa: E402
 from owned_contracts import find_owned_file, load_owned_contracts  # noqa: E402
 
-from aoqi.calibration_audit import audit_stage_calibration  # noqa: E402
+from aoqi.core.calibration_audit import audit_stage_calibration  # noqa: E402
 
 
 def load_json(path: str):

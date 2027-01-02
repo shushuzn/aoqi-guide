@@ -11,7 +11,7 @@ from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-relation.json")
 
 CMD_GET_INFO = "2_43_1"

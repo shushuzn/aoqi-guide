@@ -19,7 +19,7 @@ import os
 import re
 from typing import Any
 
-from aoqi.parsing import now_utc_iso as _now  # noqa: F401
+from aoqi.core.parsing import now_utc_iso as _now  # noqa: F401
 
 from .. import api_client, op_guard
 from .. import write_utils as WRITE_UTILS

@@ -17,7 +17,7 @@ import json
 import os
 from typing import Any
 
-from ..write_utils import (
+from ..core.write_utils import (
     inject_write_resp_classifier,
     load_json_object,
     summarize_write_counts,

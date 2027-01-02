@@ -10,7 +10,7 @@ import json
 import os
 from typing import Any
 
-from aoqi.parsing import to_int_reject_bool as _as_int
+from aoqi.core.parsing import to_int_reject_bool as _as_int
 
 from .. import write_utils as WRITE_UTILS
 

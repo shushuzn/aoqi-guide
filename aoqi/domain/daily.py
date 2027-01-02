@@ -9,8 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from aoqi.parsing import to_bool_optional as _as_bool
-from aoqi.parsing import to_int as _as_int
+from aoqi.core.parsing import to_bool_optional as _as_bool
+from aoqi.core.parsing import to_int as _as_int
 
 from .daily_select import SIGN_ALL_DAYS, SIGN_PET_OPTION_SPECS, SIGN_REWARD_TYPES, SIGN_REWARDS
 

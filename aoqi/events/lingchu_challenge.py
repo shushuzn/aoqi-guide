@@ -13,14 +13,14 @@ import tempfile
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.paths import default_data_dir
+from aoqi.core.paths import default_data_dir
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = str(default_data_dir(REPO) / "lingchu-challenge.json")
 
 
-from aoqi.paths import default_data_dir  # noqa: E402
+from aoqi.core.paths import default_data_dir  # noqa: E402
 
 DEFAULT_OUT = str(default_data_dir(REPO) / "lingchu-challenge.json")
 

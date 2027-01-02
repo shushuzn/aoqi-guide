@@ -16,8 +16,8 @@ except ImportError:  # 作为 sim 包子模块导入时
 ensure_paths()
 
 
-from aoqi.owned_contracts import *  # noqa: F401,F403
-from aoqi.owned_contracts import (  # noqa: F401
+from aoqi.core.owned_contracts import *  # noqa: F401,F403
+from aoqi.core.owned_contracts import (  # noqa: F401
     _load_index,
     _norm,
     _resolve_pet_sid,

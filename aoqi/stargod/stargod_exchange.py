@@ -10,7 +10,7 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.parsing import now_utc_iso as now_iso  # noqa: F401
+from aoqi.core.parsing import now_utc_iso as now_iso  # noqa: F401
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-stargod-exchange.json")

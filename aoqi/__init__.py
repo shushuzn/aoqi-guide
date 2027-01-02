@@ -5,7 +5,7 @@
 商店包装共享支持与纯业务规则层（`aoqi.domain`）。协议访问与流程编排继续留在
 scripts/ 与 sim/，后续按纵向切片迁移，避免一次性重构引入回归。
 """
-from .paths import (
+from .core.paths import (
     DEFAULT_CDP_URL,
     LoginPaths,
     default_data_dir,
@@ -15,7 +15,7 @@ from .paths import (
     resolve_data_dir,
     resolve_login_paths,
 )
-from .state import StateError, atomic_write_json, atomic_write_text, read_json
+from .core.state import StateError, atomic_write_json, atomic_write_text, read_json
 
 __all__ = [
     "DEFAULT_CDP_URL",
@@ -34,6 +34,48 @@ __all__ = [
 
 # 兼容旧平铺导入路径。
 def __getattr__(name: str):
+    if name == "api_client":
+        from .core import api_client
+        return api_client
+    if name == "calibration_audit":
+        from .core import calibration_audit
+        return calibration_audit
+    if name == "compliance_guard":
+        from .core import compliance_guard
+        return compliance_guard
+    if name == "contract":
+        from .core import contract
+        return contract
+    if name == "credentials":
+        from .core import credentials
+        return credentials
+    if name == "op_guard":
+        from .core import op_guard
+        return op_guard
+    if name == "owned_contracts":
+        from .core import owned_contracts
+        return owned_contracts
+    if name == "parsing":
+        from .core import parsing
+        return parsing
+    if name == "paths":
+        from .core import paths
+        return paths
+    if name == "relation":
+        from .core import relation
+        return relation
+    if name == "session":
+        from .core import session
+        return session
+    if name == "state":
+        from .core import state
+        return state
+    if name == "write_utils":
+        from .core import write_utils
+        return write_utils
+    if name == "xt_js":
+        from .core import xt_js
+        return xt_js
     if name == "activity_cli":
         from .cli import activity_cli
         return activity_cli

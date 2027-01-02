@@ -10,7 +10,7 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.parsing import to_int_reject_bool as _as_int
+from aoqi.core.parsing import to_int_reject_bool as _as_int
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-vipdiamond-events.json")

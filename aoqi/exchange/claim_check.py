@@ -30,7 +30,7 @@ import os
 import sys
 from typing import Any
 
-from aoqi.parsing import to_int as _to_int
+from aoqi.core.parsing import to_int as _to_int
 
 from .. import api_client
 from .. import write_utils as WRITE_UTILS

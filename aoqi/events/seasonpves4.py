@@ -13,8 +13,8 @@ import os
 import time
 from typing import Any
 
-from aoqi.parsing import to_bool_strict_zero_one as _as_bool  # noqa: F401
-from aoqi.parsing import to_int_reject_bool as _as_int
+from aoqi.core.parsing import to_bool_strict_zero_one as _as_bool  # noqa: F401
+from aoqi.core.parsing import to_int_reject_bool as _as_int
 
 from .. import challenge_policy as CHALLENGE_POLICY
 from .. import write_utils as WRITE_UTILS

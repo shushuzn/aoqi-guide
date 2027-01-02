@@ -16,7 +16,7 @@ import types
 from http.server import BaseHTTPRequestHandler
 
 from aoqi import api_client, credentials
-from aoqi.paths import default_login_dir
+from aoqi.core.paths import default_login_dir
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
@@ -155,7 +155,7 @@ TREE_JS = r"""
 """
 
 def load_scan_module(login_dir: str):
-    """复用 aoqi.credentials 的凭据加载与换新会话函数。"""
+    """复用 aoqi.core.credentials 的凭据加载与换新会话函数。"""
     return types.SimpleNamespace(
         load_account=lambda: credentials.load_account_for_login_dir(login_dir),
         fetch_session_cookie=credentials.fetch_session_cookie,

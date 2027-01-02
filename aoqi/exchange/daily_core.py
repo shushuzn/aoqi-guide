@@ -25,6 +25,8 @@ from aoqi import (  # noqa: E402,F401
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402,F401
 
 REPO = os.path.realpath(os.path.join(HERE, ".."))
+from aoqi.core.parsing import to_int as _as_int
+from aoqi.core.xt_js import build_xt_js  # noqa: F401
 from aoqi.domain.daily import (  # noqa: E402,F401
     DAILY_CMD_INFO,
     SIGN_ACT_ID,
@@ -58,8 +60,6 @@ from aoqi.domain.daily_verify import (  # noqa: E402,F401
     verify_select_claim_opened,
     verify_sign_write,
 )
-from aoqi.parsing import to_int as _as_int
-from aoqi.xt_js import build_xt_js  # noqa: F401
 
 DAILY_ERRORS = {
     -4: "已经获得了这个奖励",

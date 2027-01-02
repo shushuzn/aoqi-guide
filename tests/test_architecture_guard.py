@@ -60,8 +60,8 @@ def test_split_boundaries_are_locked():
         "aoqi/scan/core.py",
         "aoqi/scan/plan.py",
         "aoqi/scan/cache.py",
-        "aoqi/calibration_audit.py",
-        "aoqi/compliance_guard.py",
+        "aoqi/core/calibration_audit.py",
+        "aoqi/core/compliance_guard.py",
         "aoqi/activity/activity_summary.py",
         "aoqi/events/seasonpves4_eval.py",
         "aoqi/cultivation/cultivate_pareto_auto_run.py",
@@ -79,7 +79,7 @@ def test_split_boundaries_are_locked():
     ):
         assert os.path.isfile(os.path.join(ROOT, rel)), rel
     assert not os.path.exists(os.path.join(ROOT, "aoqi", "scan_core.py"))
-    for pkg in ("cli", "cultivation", "activity", "challenges", "newbie", "shop", "pet", "stargod", "events", "exchange", "lineup", "tools"):
+    for pkg in ("core", "cli", "cultivation", "activity", "challenges", "newbie", "shop", "pet", "stargod", "events", "exchange", "lineup", "tools"):
         assert os.path.isfile(os.path.join(ROOT, "aoqi", pkg, "__init__.py")), pkg
     guard = open(os.path.join(ROOT, "scripts", "aoqi-compliance-guard.py"), encoding="utf-8").read()
     assert len(guard.splitlines()) < 80 and "def main(" not in guard
@@ -109,7 +109,7 @@ def test_scripts_use_shared_bootstrap():
 
 def test_domain_subpackages_and_import_direction():
     flat = [n for n in os.listdir(os.path.join(ROOT, "aoqi")) if n.endswith(".py") and n != "__init__.py"]
-    assert len(flat) <= 15, len(flat)
+    assert len(flat) == 0, flat
     assert not [n for n in flat if n.endswith("_cli.py")], "CLI 核心应位于 aoqi/cli/"
     assert not [n for n in flat if n.startswith("cultivate_")], "养成核心应位于 aoqi/cultivation/"
     assert not [n for n in flat if n.startswith("activity_")], "活动核心应位于 aoqi/activity/"
@@ -124,6 +124,7 @@ def test_domain_subpackages_and_import_direction():
     assert not [n for n in flat if n in {"challenge.py", "cultivate.py", "cultivation_policy.py", "cultivation_scan.py", "lingchuwen_loop.py", "newbietraining.py"}], "挑战/培养/逐梦核心应位于对应子包"
     assert not [n for n in flat if n in {"affix.py", "mail.py", "gui.py", "sim_profile.py", "ss4_tree.py", "service_content.py"}], "通用工具核心应位于 aoqi/tools/"
     assert not [n for n in flat if n in {"lingchuwen.py", "diamond_task.py", "eternalbattlefield.py", "next_step.py"}], "活动/逐梦/流程核心应位于对应子包"
+    assert not flat, "aoqi/ 顶层不应再有平铺模块，新模块必须归入既有或新子包"
     offenders = []
     for base in ("aoqi", "sim"):
         for dirpath, _, filenames in os.walk(os.path.join(ROOT, base)):
@@ -139,6 +140,8 @@ def test_domain_subpackages_and_import_direction():
                     offenders.append(rel + ":aoqi.cli")
                 if base == "aoqi" and rel != "aoqi/__init__.py" and not rel.startswith("aoqi/cli/") and ("from aoqi.cli" in source or "from ..cli" in source or "from .cli" in source):
                     offenders.append(rel + ":cli")
+                if base == "aoqi" and rel.startswith("aoqi/core/") and ("from aoqi." in source.replace("from aoqi.core", "") or "import aoqi." in source.replace("import aoqi.core", "")):
+                    offenders.append(rel + ":core-outbound")
     assert not offenders, "违反包分层导入方向：" + ", ".join(offenders)
     print("  ok  领域子包分层与导入方向约束生效")
 

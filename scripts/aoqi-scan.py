@@ -33,7 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.paths import default_login_dir  # noqa: E402
+from aoqi.core.paths import default_login_dir  # noqa: E402
 
 LEGACY_LOGIN_DIR = os.path.join(REPO, ".aoqi-login")
 DEFAULT_LOGIN_DIR = str(default_login_dir(REPO))

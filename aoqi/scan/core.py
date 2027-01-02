@@ -10,7 +10,7 @@ import sqlite3
 import tempfile
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.parsing import now_utc_iso as now_utc  # noqa: F401
+from aoqi.core.parsing import now_utc_iso as now_utc  # noqa: F401
 
 PANEL_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
 NEED_SCOPES = ("owned", "pool", "panels", "cards")

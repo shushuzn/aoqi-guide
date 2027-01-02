@@ -10,9 +10,9 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.parsing import to_bool_optional as _as_bool
-from aoqi.parsing import to_int as _as_int
-from aoqi.xt_js import build_xt_js  # noqa: F401
+from aoqi.core.parsing import to_bool_optional as _as_bool
+from aoqi.core.parsing import to_int as _as_int
+from aoqi.core.xt_js import build_xt_js  # noqa: F401
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 HERE = os.path.join(REPO, "scripts")

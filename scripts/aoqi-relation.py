@@ -29,7 +29,7 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.relation import (  # noqa: E402,F401
+from aoqi.core.relation import (  # noqa: E402,F401
     CMD_ACTIVATE,
     CMD_CLAIM_PHASE,
     CMD_GET_INFO,

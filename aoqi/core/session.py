@@ -32,9 +32,9 @@ import time
 import urllib.error
 import urllib.request
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from aoqi.parsing import now_utc_iso as _now_utc  # noqa: F401
+from aoqi.core.parsing import now_utc_iso as _now_utc  # noqa: F401
 
 from . import api_client, credentials
 from .paths import (
@@ -316,7 +316,7 @@ def ensure_session(cdp: str | None = None, login_dir: str | None = None, chromiu
             os.makedirs(paths["loginDir"], mode=0o700, exist_ok=True)
             log_fh = open(paths["logFile"], "ab")
             cmd = [
-                sys.executable, "-m", "aoqi.session", "serve",
+                sys.executable, "-m", "aoqi.core.session", "serve",
                 "--cdp", cdp_url, "--login-dir", paths["loginDir"],
                 "--timeout", str(max(1.0, float(timeout))),
                 "--settle-sec", str(max(0.0, float(settle_sec))),

@@ -805,7 +805,7 @@ def _sha256_file(path: str | None) -> str:
 def _sim_solver_digest() -> str:
     h = hashlib.sha256()
     for rel in ("sim/solve.py", "sim/engine.py", "sim/owned_contracts.py",
-                "sim/affix.py", "aoqi/owned_contracts.py", "aoqi/tools/affix.py"):
+                "sim/affix.py", "aoqi/core/owned_contracts.py", "aoqi/tools/affix.py"):
         path = os.path.join(REPO, rel)
         h.update(rel.encode() + b"\0" + _sha256_file(path).encode() + b"\0")
     models_dir = os.path.join(REPO, "sim", "models")

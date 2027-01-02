@@ -17,6 +17,16 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from aoqi.core.paths import (  # noqa: E402
+    DEFAULT_CDP_URL,
+    default_data_dir,
+    default_login_dir,
+    normalize_cdp_url,
+    parse_cdp_host_port,
+    resolve_data_dir,
+    resolve_login_paths,
+)
+from aoqi.core.state import StateError, atomic_write_json, read_json  # noqa: E402
 from aoqi.domain.daily import (  # noqa: E402
     is_nonfatal_dollar,
     make_claim_plan,
@@ -33,16 +43,6 @@ from aoqi.domain.daily_verify import (  # noqa: E402
     verify_select_claim_opened,
     verify_sign_write,
 )
-from aoqi.paths import (  # noqa: E402
-    DEFAULT_CDP_URL,
-    default_data_dir,
-    default_login_dir,
-    normalize_cdp_url,
-    parse_cdp_host_port,
-    resolve_data_dir,
-    resolve_login_paths,
-)
-from aoqi.state import StateError, atomic_write_json, read_json  # noqa: E402
 
 
 @contextlib.contextmanager
@@ -152,11 +152,11 @@ def test_session_uses_shared_package():
         assert mod._paths(td) == expected
     assert mod.DEFAULT_CDP == DEFAULT_CDP_URL
     assert mod._normalize_cdp("127.0.0.1:9444") == "http://127.0.0.1:9444"
-    source = open(os.path.join(ROOT, "aoqi", "session.py"), encoding="utf-8").read()
+    source = open(os.path.join(ROOT, "aoqi", "core", "session.py"), encoding="utf-8").read()
     assert "from .paths import" in source and "from .state import" in source
     wrapper = open(os.path.join(SCRIPTS, "aoqi-session.py"), encoding="utf-8").read()
-    assert "def ensure_session" not in wrapper and "from aoqi.session import" in wrapper
-    write_utils = open(os.path.join(ROOT, "aoqi", "write_utils.py"), encoding="utf-8").read()
+    assert "def ensure_session" not in wrapper and "from aoqi.core.session import" in wrapper
+    write_utils = open(os.path.join(ROOT, "aoqi", "core", "write_utils.py"), encoding="utf-8").read()
     assert "from .state import" in write_utils
     print("  ok  会话脚本与公共写工具复用 aoqi 包")
 
@@ -257,9 +257,9 @@ def test_key_scripts_use_shared_paths():
         if name == "aoqi-gui.py":
             path = os.path.join(ROOT, "aoqi", "tools", "gui.py")
         source = open(path, encoding="utf-8").read()
-        assert f"from aoqi.paths import {helper}" in source, name
+        assert f"from aoqi.core.paths import {helper}" in source, name
         assert f"{helper}(REPO)" in source, name
-    print("  ok  核心脚本默认路径统一由 aoqi.paths 计算")
+    print("  ok  核心脚本默认路径统一由 aoqi.core.paths 计算")
 
 
 def test_exchange_policy_package_shared():
@@ -384,7 +384,7 @@ def test_scripts_import_api_client_statically():
     assert "from .. import api_client" in ac_pkg
     evo_pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_evo.py"), encoding="utf-8").read()
     assert "from .. import api_client" in evo_pkg and "def load_api_module(" in evo_pkg
-    print("  ok  脚本统一静态导入 aoqi.api_client，不再动态加载 aoqi-api.py")
+    print("  ok  脚本统一静态导入 aoqi.core.api_client，不再动态加载 aoqi-api.py")
 
 
 def test_credentials_and_session_package_shared():
@@ -398,7 +398,7 @@ def test_credentials_and_session_package_shared():
     scan = open(os.path.join(SCRIPTS, "aoqi-scan.py"), encoding="utf-8").read()
     assert "def fetch_session_cookie(" not in scan and "def callback_url(" not in scan
     assert "credentials.fetch_session_cookie" in scan
-    print("  ok  账号凭据/登录回调与共享会话核心由 aoqi.credentials、aoqi.session 统一提供")
+    print("  ok  账号凭据/登录回调与共享会话核心由 aoqi.core.credentials、aoqi.core.session 统一提供")
 
 
 def test_api_client_package_shared():
@@ -408,10 +408,10 @@ def test_api_client_package_shared():
     assert api_client.AQLibClient().catalog_methods("PetDataService")
     script = open(os.path.join(SCRIPTS, "aoqi-api.py"), encoding="utf-8").read()
     assert "class AQLibClient" not in script and "def build_request(" not in script
-    assert "from aoqi.api_client import *" in script
+    assert "from aoqi.core.api_client import *" in script
     assert "configure_runtime_loaders" in script
     assert "importlib" not in script and "spec_from_file_location" not in script
-    print("  ok  接口客户端与页面桥接核心由 aoqi.api_client 统一提供，脚本仅保留 CLI 与加载器注入")
+    print("  ok  接口客户端与页面桥接核心由 aoqi.core.api_client 统一提供，脚本仅保留 CLI 与加载器注入")
 
 
 def test_pet_status_package_shared():
@@ -500,10 +500,10 @@ def test_scripts_import_write_utils_statically():
             static_scripts.append(name)
             assert "from aoqi import write_utils as WRITE_UTILS" in source, name
     assert not offenders, f"仍有脚本动态加载 write_utils：{offenders}"
-    guard_core = open(os.path.join(ROOT, "aoqi", "compliance_guard.py"), encoding="utf-8").read()
+    guard_core = open(os.path.join(ROOT, "aoqi", "core", "compliance_guard.py"), encoding="utf-8").read()
     assert "from . import write_utils as WRITE_UTILS" in guard_core
     assert "aoqi-inventory.py" in static_scripts
-    print("  ok  脚本统一静态导入 aoqi.write_utils，无动态加载包装")
+    print("  ok  脚本统一静态导入 aoqi.core.write_utils，无动态加载包装")
 
 def test_legacy_compat_script_wrappers_removed():
     legacy = (
@@ -530,7 +530,7 @@ def test_package_has_no_dynamic_loader():
         for name in names:
             if name.endswith(".py"):
                 files.append(os.path.relpath(os.path.join(base, name), pkg_dir))
-    assert "paths.py" in files and "state.py" in files and os.path.join("domain", "daily_select.py") in files
+    assert os.path.join("core", "paths.py") in files and os.path.join("core", "state.py") in files and os.path.join("domain", "daily_select.py") in files
     for rel in files:
         source = open(os.path.join(pkg_dir, rel), encoding="utf-8").read()
         assert "importlib" not in source
@@ -544,16 +544,16 @@ def test_package_has_no_dynamic_loader():
 def test_op_guard_package_shared():
     from aoqi import op_guard
     src = open(os.path.join(SCRIPTS, "aoqi-op-guard.py"), encoding="utf-8").read()
-    assert "from aoqi.op_guard import *" in src and "def validate_task(" not in src
+    assert "from aoqi.core.op_guard import *" in src and "def validate_task(" not in src
     challenge_pkg = open(os.path.join(ROOT, "aoqi", "challenges", "challenge.py"), encoding="utf-8").read()
     assert "from .. import api_client, op_guard" in challenge_pkg
     assert "spec_from_file_location" not in challenge_pkg
     challenge = open(os.path.join(SCRIPTS, "aoqi-challenge.py"), encoding="utf-8").read()
     assert "from aoqi.challenges.challenge import *" in challenge and "def validate_guard_task(" not in challenge
-    pkg = open(os.path.join(ROOT, "aoqi", "op_guard.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "core", "op_guard.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     assert hasattr(op_guard, "validate_task") and hasattr(op_guard, "validate_exchange_confirmation")
-    print("  ok  操作门禁核心由 aoqi.op_guard 统一提供，CLI/挑战脚本静态复用")
+    print("  ok  操作门禁核心由 aoqi.core.op_guard 统一提供，CLI/挑战脚本静态复用")
 
 def test_preclaim_and_pet_matching_package_shared():
     import re
@@ -745,8 +745,8 @@ def test_affix_and_owned_contracts_package_shared():
     assert affix.affix_info(4)["desc"].startswith("暴击率")
     assert callable(owned_contracts.load_owned_contracts)
     for pkgname in ("affix", "owned_contracts"):
-        rel = os.path.join("tools", pkgname + ".py") if pkgname == "affix" else pkgname + ".py"
-        mod_prefix = "aoqi.tools" if pkgname == "affix" else "aoqi"
+        rel = os.path.join("tools", pkgname + ".py") if pkgname == "affix" else os.path.join("core", pkgname + ".py")
+        mod_prefix = "aoqi.tools" if pkgname == "affix" else "aoqi.core"
         src = open(os.path.join(ROOT, "aoqi", rel), encoding="utf-8").read()
         assert "importlib" not in src and "spec_from_file_location" not in src
         wrapper = open(os.path.join(ROOT, "sim", pkgname + ".py"), encoding="utf-8").read()
@@ -761,7 +761,7 @@ def test_affix_and_owned_contracts_package_shared():
     loop_pkg = open(os.path.join(ROOT, "aoqi", "newbie", "lingchuwen_loop.py"), encoding="utf-8").read()
     assert "def run_loop(" in loop_pkg and "importlib" not in loop_pkg
     assert len(loop_pkg.splitlines()) < 640
-    print("  ok  百变阵加成与拥有契约关系由 aoqi.tools.affix/aoqi.owned_contracts 统一提供，灵初问脚本静态导入")
+    print("  ok  百变阵加成与拥有契约关系由 aoqi.tools.affix/aoqi.core.owned_contracts 统一提供，灵初问脚本静态导入")
 
 def test_challenge_execution_package_shared():
     from aoqi import challenge
@@ -792,7 +792,7 @@ def test_scan_helpers_reused_without_dynamic_loading():
     assert "credentials.load_account_for_login_dir" in gui
     fetch = open(os.path.join(SCRIPTS, "fetch_h5_pet.py"), encoding="utf-8").read()
     assert "credentials.load_account_for_login_dir" in fetch and "api.launch_game_page" in fetch
-    print("  ok  扫描辅助能力由 aoqi.pet.pet_matching/aoqi.credentials 静态复用，不再动态加载 scan")
+    print("  ok  扫描辅助能力由 aoqi.pet.pet_matching/aoqi.core.credentials 静态复用，不再动态加载 scan")
 
 def test_newbietraining_fallback_package_shared():
     from aoqi import newbietraining_fallback as fb
@@ -1198,14 +1198,14 @@ def test_relation_core_package_shared():
     from aoqi import relation as rel
     assert rel.CMD_GET_INFO == "2_43_1" and rel.COMMANDS["claim-phase"] == "2_43_4"
     assert callable(rel.normalize_state) and callable(rel.plan_activate)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "relation.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "core", "relation.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 570
     script = open(os.path.join(SCRIPTS, "aoqi-relation.py"), encoding="utf-8").read()
-    assert "from aoqi.relation import (" in script and "def main(" in script
+    assert "from aoqi.core.relation import (" in script and "def main(" in script
     assert "def load_api_module(" in script and "def plan_activate(" not in script
     assert len(script.splitlines()) < 270
-    print("  ok  精灵羁绊状态归一/计划/JS/回读核验由 aoqi.relation 统一提供，脚本保留注入入口与 CLI")
+    print("  ok  精灵羁绊状态归一/计划/JS/回读核验由 aoqi.core.relation 统一提供，脚本保留注入入口与 CLI")
 
 def test_urc_core_package_shared():
     from aoqi import urc
@@ -1396,15 +1396,15 @@ def test_mail_core_package_shared():
 def test_contract_core_package_shared():
     from aoqi import contract as ct
     assert ct.EXT_NAME == "PJXExtension" and callable(ct.make_plan) and callable(ct.build_state_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "contract.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "core", "contract.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 700
     script = open(os.path.join(SCRIPTS, "aoqi-contract.py"), encoding="utf-8").read()
-    assert "from aoqi.contract import (" in script
+    assert "from aoqi.core.contract import (" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def make_plan(" not in script and "def build_state_js(" not in script
     assert len(script.splitlines()) < 330
-    print("  ok  契约兽状态归一/计划/JS 构造由 aoqi.contract 统一提供，脚本保留可注入 API 入口与 CLI")
+    print("  ok  契约兽状态归一/计划/JS 构造由 aoqi.core.contract 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_next_step_core_package_shared():
     from aoqi import next_step as ns

@@ -7,7 +7,7 @@ import os
 
 from .. import pet_matching
 from .. import write_utils as WRITE_UTILS
-from ..parsing import now_utc_iso as now_utc
+from ..core.parsing import now_utc_iso as now_utc
 from . import plan as scan_plan
 from .core import load_json_dict, merge_panels, normalize_panel
 

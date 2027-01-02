@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""aoqi.write_utils 公共工具测试：原子写入、写响应分类、刷新状态/退出码与对象列表校验。"""
+"""aoqi.core.write_utils 公共工具测试：原子写入、写响应分类、刷新状态/退出码与对象列表校验。"""
 from __future__ import annotations
 
 import datetime as dt

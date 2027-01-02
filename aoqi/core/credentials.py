@@ -18,7 +18,7 @@ import urllib.request
 from . import write_utils as WRITE_UTILS
 from .paths import default_login_dir
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LEGACY_LOGIN_DIR = os.path.join(REPO, ".aoqi-login")
 DEFAULT_LOGIN_DIR = str(default_login_dir(REPO))
 H5_URL = "https://aoqi.100bt.com/h5/index.html?gId=7"

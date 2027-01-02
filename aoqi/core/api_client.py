@@ -15,11 +15,11 @@ import shutil
 import sys
 import time
 
-from aoqi.parsing import now_utc_iso as now_utc  # noqa: F401
+from aoqi.core.parsing import now_utc_iso as now_utc  # noqa: F401
 
 from . import credentials
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CATALOG_FILE = os.path.join(REPO, "docs", "data", "aqlib-api.json")
 DEFAULT_CDP = "http://127.0.0.1:9333"
 CHROMIUM_CANDIDATES = (
@@ -554,7 +554,7 @@ _SESSION_LOADER = None
 
 
 def configure_runtime_loaders(*, session_loader=None) -> None:
-    """允许入口脚本覆盖共享登录会话模块（默认使用公共包 aoqi.session）。"""
+    """允许入口脚本覆盖共享登录会话模块（默认使用公共包 aoqi.core.session）。"""
     global _SESSION_LOADER
     _SESSION_LOADER = session_loader
 

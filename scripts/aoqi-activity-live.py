@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.paths import default_data_dir  # noqa: E402
+from aoqi.core.paths import default_data_dir  # noqa: E402
 
 DEFAULT_REPORT = str(default_data_dir(REPO) / "activity-coverage-report.json")
 DEFAULT_CONFIG = str(default_data_dir(REPO) / "activityconfig.json")

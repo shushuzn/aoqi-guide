@@ -12,8 +12,8 @@ from typing import Any
 
 from aoqi import pet_common as PET_COMMON
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.parsing import to_bool_optional as _as_bool
-from aoqi.parsing import to_int as _as_int
+from aoqi.core.parsing import to_bool_optional as _as_bool
+from aoqi.core.parsing import to_int as _as_int
 
 build_xt_js = PET_COMMON.build_xt_js
 build_view_js = PET_COMMON.build_view_js

@@ -10,7 +10,7 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.parsing import to_int_reject_bool as _as_int
+from aoqi.core.parsing import to_int_reject_bool as _as_int
 
 URC_ACT_ID = 5606
 CMD_INFO = "1019_0"

@@ -19,8 +19,8 @@
   python3 scripts/aoqi-api.py get FormationService.formationBattlePower
   python3 scripts/aoqi-api.py dump-catalog
 
-Python 用法（公共实现位于 aoqi.api_client）：
-  from aoqi.api_client import connect
+Python 用法（公共实现位于 aoqi.core.api_client）：
+  from aoqi.core.api_client import connect
   with connect() as client:
       pets = client.PetDataService.getMyPets(0, False)["value"]
       cur = client.PetDataService.get("myPets")["value"]
@@ -42,8 +42,8 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.api_client import *  # noqa: E402,F401,F403
-from aoqi.api_client import _load_headless_game_page  # noqa: E402,F401
+from aoqi.core.api_client import *  # noqa: E402,F401,F403
+from aoqi.core.api_client import _load_headless_game_page  # noqa: E402,F401
 
 
 def _load_session_module():

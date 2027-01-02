@@ -12,7 +12,7 @@ from typing import Any
 
 from .. import op_guard, pet_acquire
 from .. import write_utils as WRITE_UTILS
-from ..write_utils import parse_strict_int
+from ..core.write_utils import parse_strict_int
 
 
 class ShopConfigError(RuntimeError):
@@ -186,7 +186,7 @@ def shop_apply_pet_choice(row: dict[str, Any], client: Any, wait_ms: int,
 
 def guard_check(task_path: str, user_said: str = "", *,
                 guard_path: str | os.PathLike[str] | None = None) -> None:
-    del guard_path  # 保留旧签名；校验直接复用公共包 aoqi.op_guard，不再启动子进程。
+    del guard_path  # 保留旧签名；校验直接复用公共包 aoqi.core.op_guard，不再启动子进程。
     path = os.path.abspath(task_path)
     try:
         task = op_guard.load_task(path)

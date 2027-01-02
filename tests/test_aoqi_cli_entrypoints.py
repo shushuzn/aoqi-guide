@@ -21,7 +21,7 @@ PKG = os.path.join(ROOT, "aoqi")
 
 
 def _package_has_main(module_name: str) -> bool:
-    path = os.path.join(PKG, f"{module_name}.py")
+    path = os.path.join(PKG, *module_name.split(".")) + ".py"
     if not os.path.isfile(path):
         return False
     tree = ast.parse(open(path, encoding="utf-8").read(), filename=path)
@@ -54,7 +54,7 @@ def _wrapper_calls_main(tree: ast.AST) -> bool:
 
 def _wrappers_with_package_main() -> list[str]:
     names: list[str] = []
-    import_re = re.compile(r"^from\s+aoqi\.([A-Za-z_][A-Za-z0-9_]*)\s+import\b", re.M)
+    import_re = re.compile(r"^from\s+aoqi\.([A-Za-z0-9_.]+)\s+import\b", re.M)
     for name in sorted(os.listdir(SCRIPTS)):
         if not name.endswith(".py"):
             continue
@@ -69,7 +69,7 @@ def _wrappers_with_package_main() -> list[str]:
 def test_cli_wrappers_with_package_main_call_main():
     checked = []
     missing = []
-    import_re = re.compile(r"^from\s+aoqi\.([A-Za-z_][A-Za-z0-9_]*)\s+import\b", re.M)
+    import_re = re.compile(r"^from\s+aoqi\.([A-Za-z0-9_.]+)\s+import\b", re.M)
     for name in sorted(os.listdir(SCRIPTS)):
         if not name.endswith(".py"):
             continue

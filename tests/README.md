@@ -42,8 +42,8 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_ss4_tree.py` | S4 禁果圣树包装：配置与状态严格校验、升级道具/次数/满级门禁、`sds2` 方案名称/节点/点数/层开放/前置门禁、升级与方案回读判定、JS 协议与离线 CLI 门禁 |
 | `tests/test_aoqi_s4_shop.py` | S4 赛季商店包装：配置/状态校验、聚星石全局禁换、材料仅在同货币非材料奖励全部兑完后才允许兑换、解锁/限购/余额/商品类型门禁、组合兑换余额联动、`es_2/1` JS 载荷与离线 CLI 门禁 |
 | `tests/test_aoqi_seasonpves4.py` | 神裁探秘活动包装：`1008_20261231_sp0/1/2/3/4/5/6/7/9/10` 状态与求助列表/协助记录/联盟进度解析（含 `sp10` 占位跳过与 `skipped`）、恰好 5 项的 `f`/`bp`/`ba` 与 `leagueId`/`serverNow` 严格校验、5 塔 80 层开放批次计算、挂机收益/每周快速领取/挑战（含 `--repeat` 重复挑战与自动选塔、`readbackLimited` 语义）/发起求助/协助盟友/领取协助奖励门禁与载荷、联盟状态 fail-closed 门禁（`leagueId=0`/缺失）、阵型未知时代区分、胜负/层数/次数/层数一致回读判定与 `resolution` 分类、明确失败回包对比回读与 `conflict`、`r=-5` 精确层数（仅 `floor_before+1` 成功）与服务失败重试、重复挑战层数变化冲突、`request-help`/`help-member` 回包 `uid/ti/f` 严格校验与 `--floor`、缺显式 `n` 翻页到空页/混合显式 `n`、显式 `n` 小于当前页条目数报错、总数 `n` 前后不一致 `inconsistent` 与提前空页 `incomplete`/`complete`、`helpAvailableExplicit` 与缺 `hc` 打印口径、未知联盟与楼层分布打印、`brief === null` 与 `undefined` 区分、80 层重复挑战、`attempts[].ok`/顶层 `verified` 在战败、服务失败、重复失败后胜利下的语义、`--wait-ms/--tower/--uid/--floor/--challenge-interval-ms` 值域校验与请求间隔、失败重试后多轮 `verifiedByReadback` 仍为真、`main --apply` 假客户端主循环（连续通关、重复挑战、同层失败止损、回读异常保留 `applied` 与清空上一轮 `stateAfter`、不确定回包回读、多轮 `verifiedByReadback` 全轮聚合覆盖、快速领取次数提前用完、多页求助/协助记录与联盟进度、`help-member` 在线写入）、最大页码 100/101 页截断/显式 `hc` 优先、离线 `response` 包装外层字段保留、操作级 CLI 参数门禁与 `node --check` 校验状态/写请求 JS 语法 |
-| `tests/test_aoqi_api.py` | H5 接口包装（核心实现位于 `aoqi/api_client.py`）、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
-| `tests/test_aoqi_session.py` | 共享登录会话（`aoqi/session.py`，CLI 为 `scripts/aoqi-session.py`）路径/端口/跨进程使用锁、`ensure_session` 复用与远端 CDP 阻断、`AQLibClient` 即使 `--headless` 也复用共享会话 |
+| `tests/test_aoqi_api.py` | H5 接口包装（核心实现位于 `aoqi/core/api_client.py`）、离线目录查询、回包解析与共享游戏登录上下文/WebGL 预检/`launch_game_page` 就绪超时 helper |
+| `tests/test_aoqi_session.py` | 共享登录会话（`aoqi/core/session.py`，CLI 为 `scripts/aoqi-session.py`）路径/端口/跨进程使用锁、`ensure_session` 复用与远端 CDP 阻断、`AQLibClient` 即使 `--headless` 也复用共享会话 |
 | `tests/test_aoqi_challenge.py` | 挑战闭环预览、指纹、单次写入与回读，共享战报单精灵输出/承伤/死亡/复活/存活统计与 `fr` 列表/对象解析，`--battle-log-out` 同路径/已有文件拒绝 |
 | `tests/test_architecture_guard.py` | 架构约束门禁：生产代码禁止动态加载、模块/函数行数预算、扫描子包与模拟器拆分边界 |
 | `tests/test_aoqi_compliance_guard.py` | 硬约束代码门禁：规则重读回执摘要校验、内部状态/测试通过/提交必须继续且缺 next_action 违规、stage 单样本与无来源参数拦截、gate 拒绝 random 策略与缺校准审计、CLI 退出码 |
@@ -140,7 +140,7 @@ python3 tests/test_sim_models_a.py
 | --- | --- |
 | `tests/test_aoqi_cli_entrypoints.py` | 薄包装 CLI 入口静态扫描与 `--help` 冒烟：引用含 `main()` 公共模块的脚本必须保留 `if __name__ == "__main__"` 调用，执行 `--help` 不得静默空跑 |
 | `tests/test_check_repo_hygiene.py` | 仓库卫生、Markdown 链接（含跨行/未闭合）/锚点/模板/体积/长行/重复体检（含未跟踪未忽略文件）、文档与测试索引、过程套话与项目管理门禁 |
-| `tests/test_aoqi_package.py` | `aoqi/` 公共包路径/CDP 配置、JSON 原子写入与 schema 校验、每日签到自选纯规则层与状态/计划纯逻辑、会话/公共写工具/商店共享支持/操作门禁核心/拥有刷新与图鉴匹配/领取状态核验/官方挑战攻略解析/培养帕累托分析/挑战培养桥接/挑战候选排序/精灵进化包装/精灵仓库转移/未引用服务包装复用公共包；公共包测试同时守卫脚本不得残留零调用动态加载器；灵初问系列回归覆盖百变阵/拥有契约公共包复用；单次挑战与战报解析复用 `aoqi.challenges.challenge`；扫描辅助能力复用公共包且不再动态加载 scan、全部脚本静态导入 `aoqi.write_utils` 且无动态加载约束、Makefile 测试自动发现 |
+| `tests/test_aoqi_package.py` | `aoqi/` 公共包路径/CDP 配置、JSON 原子写入与 schema 校验、每日签到自选纯规则层与状态/计划纯逻辑、会话/公共写工具/商店共享支持/操作门禁核心/拥有刷新与图鉴匹配/领取状态核验/官方挑战攻略解析/培养帕累托分析/挑战培养桥接/挑战候选排序/精灵进化包装/精灵仓库转移/未引用服务包装复用公共包；公共包测试同时守卫脚本不得残留零调用动态加载器；灵初问系列回归覆盖百变阵/拥有契约公共包复用；单次挑战与战报解析复用 `aoqi.challenges.challenge`；扫描辅助能力复用公共包且不再动态加载 scan、全部脚本静态导入 `aoqi.core.write_utils` 且无动态加载约束、Makefile 测试自动发现 |
 | `tests/test_challenge_picker.py` | 公开挑战候选池 /4 导出过滤、本地建模/关卡/缩略图、共享前置节点与多步前置链（深度/截断/获取状态）、候选池结构校验、raceId 双匹配、JS/Python 评分与统计口径一致、未知字段理由、前置汇总/筛选、收益/综合排序、本地三档筛选、搜索、前置降权、复制文案与页面静态约束 |
 | `tests/test_export_modeled.py` | 已建模 id 收集、`modeled-sids.json` 导出与 `--check` 一致校验 |
 | `tests/test_archive_scripts.py` | 图鉴/头像/H5 归档脚本离线重建、缺失缓存退出码、原子写失败清理与结果结构 |

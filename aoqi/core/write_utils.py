@@ -384,13 +384,13 @@ def parse_eras(value: str) -> list[str]:
 
 
 def atomic_write_text(path: str, content: str, mode: int | None = None) -> None:
-    """原子写入文本；委托 aoqi.state 统一实现，保留原权限并清理失败临时文件。"""
+    """原子写入文本；委托 aoqi.core.state 统一实现，保留原权限并清理失败临时文件。"""
     _package_atomic_write_text(path, content, mode=mode)
 
 
 def atomic_write_json(path: str, data: Any, *, indent: int | None = 1, mode: int | None = None,
                       ensure_ascii: bool = False, separators: tuple[str, str] | None = None) -> None:
-    """原子写入 JSON 文本（末尾带换行），委托 aoqi.state 统一实现。"""
+    """原子写入 JSON 文本（末尾带换行），委托 aoqi.core.state 统一实现。"""
     _package_atomic_write_json(
         path, data, indent=indent, mode=mode, ensure_ascii=ensure_ascii,
         separators=separators,
@@ -647,7 +647,7 @@ def validate_age_limit(value: Any, *, allow_none: bool = True, allow_zero: bool 
 
 def assert_outside_repo(path: str, *, label: str = "输出文件", repo_root: str | None = None) -> str:
     """校验输出路径不在仓库目录内（解析符号链接后按路径前缀判断），返回绝对路径。"""
-    repo = os.path.realpath(repo_root or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    repo = os.path.realpath(repo_root or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     target = os.path.realpath(os.path.abspath(os.path.expanduser(path)))
     try:
         inside = os.path.commonpath([repo, target]) == repo
@@ -660,7 +660,7 @@ def assert_outside_repo(path: str, *, label: str = "输出文件", repo_root: st
 
 def load_local_confirm_gate():
     """加载统一的关卡挑战本地确认门禁模块。"""
-    from . import local_confirm_gate
+    from .. import local_confirm_gate
     return local_confirm_gate
 
 
