@@ -24,6 +24,10 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 （`progress/claimedCount/totalCount/claimableIndexes/nextIndex/nextNeed/nextRemaining/nextRewardDesc/allClaimed`）；
 回归回忆奖励 `reback-memory`（回归豪礼 TAB1 回忆奖励，`1039_5_0` 读取 `lv/pb`，`1039_5_1 {index,ci}` 领取固定奖励）默认纳入全活动检查，输出 `claimableDetails/items/claimedDetails`，`--apply` 逐项领取并重读 `pb` 校验已领，回读仍可领即判失败。
 
+### 每日签到与活跃
+
+每日签到、签到任选与今日/周活跃核心解析、计划、JS 构造和可领校验已迁入 `aoqi/daily_core.py`；`scripts/aoqi-daily.py` 仅保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，写操作仍需 `--apply --user-said` 并遵守 `kind:select` 契约。
+
 ### 1月通行证（allscene/novemberpass）
 
 `allscene` 下的 `novemberpass`（界面“1月通行证”）不是赛季通行证 `seasonpass`（5846）或回归通行证 `rebackpass`：官方活动 JS `activityext/20211029/novemberpass/NovemberPass.ts` 使用主活动 5983/子活动 5984，状态读取 `1008_20230928_txz_1`，免费档领取 `1019_1 {ai:5983,bi:档位-1}`，一键领取 `1019_4 {ai:5983,name:oneKeyGet}`；`mo.c+mo.cb` 为当前活跃值，`mo.b<bi>.oo<bi>` 为已领标记，`mo.spp>0` 才解锁付费档；已登记在 `scripts/aoqi-activity-extended.py` 的 `activity-extended.json`（`bucket=allscene`，`protocol=xt`，`gain_free` 限定 `bi=0..49` 免费档，`one_key` 仅领取固定奖励）。

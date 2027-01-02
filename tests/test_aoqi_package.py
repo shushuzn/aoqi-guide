@@ -415,6 +415,10 @@ def test_pet_acquire_package_shared():
             source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
             assert "pet_acquire" in source, name
             continue
+        if name == "aoqi-daily.py":
+            source = open(os.path.join(ROOT, "aoqi", "daily_core.py"), encoding="utf-8").read()
+            assert "from aoqi import pet_acquire" in source, name
+            continue
         assert "from aoqi import pet_acquire" in source, name
     support = open(os.path.join(ROOT, "aoqi", "shop_support.py"), encoding="utf-8").read()
     assert "from . import op_guard, pet_acquire" in support
@@ -675,9 +679,10 @@ def test_pet_evo_package_shared():
     wrapper = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
     assert "from aoqi.pet_evo import *" in wrapper and "def plan_evolve(" not in wrapper
     daily = open(os.path.join(SCRIPTS, "aoqi-daily.py"), encoding="utf-8").read()
-    assert "from aoqi import (" in daily and "pet_evo," in daily
+    daily_core = open(os.path.join(ROOT, "aoqi", "daily_core.py"), encoding="utf-8").read()
+    assert "from aoqi import (" in daily_core and "pet_evo," in daily_core
     assert "aoqi-pet-evo.py" not in re.sub(r'"""[\s\S]*?"""', "", daily)
-    assert "spec_from_file_location" not in daily
+    assert "spec_from_file_location" not in daily and "spec_from_file_location" not in daily_core
     print("  ok  精灵进化包装由 aoqi.pet_evo 统一提供，每日脚本静态导入")
 
 def test_no_dead_dynamic_loaders():
@@ -895,6 +900,20 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+
+def test_daily_core_package_shared():
+    from aoqi import daily_core as dc
+    assert dc.SIGN_ACT_ID == 5784 and dc.DEFAULT_OUT.endswith("aoqi-daily.json")
+    assert dc.REPO == ROOT and callable(dc.make_select_plan) and callable(dc.build_read_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "daily_core.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 860
+    script = open(os.path.join(SCRIPTS, "aoqi-daily.py"), encoding="utf-8").read()
+    assert "from aoqi.daily_core import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def make_select_plan(" not in script and "def build_read_js(" not in script
+    assert len(script.splitlines()) < 740
+    print("  ok  每日签到/活跃核心规划与 JS 构造由 aoqi.daily_core 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_longtingxunli_core_package_shared():
     from aoqi import longtingxunli as ltxl

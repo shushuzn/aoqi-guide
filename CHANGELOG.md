@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 每日签到/活跃核心下沉公共包：将 `scripts/aoqi-daily.py` 的每日状态解析、签到/领取/自选计划、读写 JS 构造与可领校验迁入 `aoqi/daily_core.py`；脚本保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1431 行收紧到约 692 行；同步回归测试与架构文档。
 - 龙庭巡礼核心下沉公共包：将 `scripts/aoqi-longtingxunli.py` 的状态解析、计划、JS 构造、结算评估与参数解析迁入 `aoqi/longtingxunli.py`；脚本仅保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1435 行收紧到约 294 行；同步回归测试与架构文档。
 - 全民挑战·温核心下沉公共包：将 `scripts/aoqi-lingchuwen.py` 的状态解析、计划、JS 构造、结算评估、候选池、求解/确认命令与 prepare 流程迁入 `aoqi/lingchuwen.py`；脚本仅保留原始模块说明、可注入 `load_api_module`/`load_fallback_module`、校准与 CLI 调度并静态转发，由 2009 行收紧到约 592 行；同步回归测试与架构文档。
 - 神裁探秘核心下沉公共包：将 `scripts/aoqi-seasonpves4.py` 的状态解析、计划生成、JS 构造、结算评估、分页读取与写后回读编排迁入 `aoqi/seasonpves4.py`，改用静态 `challenge_policy` 导入；脚本仅保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 2506 行收紧到约 681 行；同步回归测试与架构文档。
