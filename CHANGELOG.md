@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 未引用 AQLib 服务统一包装公共化：将 `scripts/aoqi-service-content.py` 的接口目录/策略加载、全量策略覆盖校验、只读/写调用参数与任务契约门禁、JS 构造与 CLI 迁入 `aoqi/service_content.py`，脚本收敛为静态转发入口；写前任务契约校验改为直接复用 `aoqi.op_guard` 而不再启动 `aoqi-op-guard.py` 子进程；`scripts/aoqi-service-policy-sync.py` 改为静态导入 `aoqi.service_content`，同步回归测试与索引文档。
 - 精灵背包/仓库互转公共化：将 `scripts/aoqi-pet-move.py` 的取回/放回协议构造、响应分类、回读校验、写前拥有刷新与 CLI 入口迁入 `aoqi/pet_move.py`，脚本收敛为静态转发入口；`scripts/aoqi-newbietraining-loop.py` 移除对 `aoqi-pet-move.py` 的动态加载，改为静态导入 `aoqi.pet_move`，同步回归测试与索引文档。
 - 挑战-培养桥接公共化：将 `scripts/aoqi-challenge-bridge.py` 的只读桥接计划、sid/同名阵容映射、瓶颈排序、新鲜度校验与 CLI 入口迁入 `aoqi/challenge_bridge.py`，脚本收敛为静态转发入口（保留 `_int_list` 兼容转发）；`scripts/aoqi-newbietraining-loop.py` 移除对桥接脚本的动态加载，改为静态导入 `aoqi.challenge_bridge`，桥接模块内部静态复用 `aoqi.cultivate_pareto`，同步回归测试与索引文档。
 - 培养帕累托分析公共化：将 `scripts/aoqi-cultivate-pareto.py` 的帕累托前沿、缺口/进化链分析、目标加权、状态新鲜度校验与 CLI 入口迁入 `aoqi/cultivate_pareto.py`，脚本收敛为静态转发入口（保留测试所用私有助手转发）；`scripts/aoqi-cultivate-unload.py`、`scripts/aoqi-cultivate-pareto-auto.py`、`scripts/aoqi-challenge-bridge.py` 移除对帕累托脚本的动态加载，改为静态导入 `aoqi.cultivate_pareto`（保留原可注入加载函数），同步回归测试与索引文档。

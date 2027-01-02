@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import sys
@@ -40,15 +39,11 @@ REQUIRED_REVIEW_SERVICES = {
 }
 
 
+from aoqi import service_content as SC  # noqa: E402
+
+
 def _load_content():
-    path = os.path.join(HERE, "aoqi-service-content.py")
-    spec = importlib.util.spec_from_file_location("aoqi_service_content_for_policy_sync", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-SC = _load_content()
+    return SC
 
 
 class SyncError(ValueError):

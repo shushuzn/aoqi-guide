@@ -600,6 +600,19 @@ def test_pet_move_package_shared():
     assert "pet_move" in loop and "aoqi_pet_move_loop" not in loop
     print("  ok  背包/仓库精灵转移由 aoqi.pet_move 统一提供，循环脚本静态导入")
 
+def test_service_content_package_shared():
+    from aoqi import service_content
+    assert callable(service_content.load_catalog) and callable(service_content.main)
+    pkg = open(os.path.join(ROOT, "aoqi", "service_content.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    assert "from . import api_client, op_guard" in pkg
+    assert "subprocess" not in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-service-content.py"), encoding="utf-8").read()
+    assert "from aoqi.service_content import *" in wrapper and "def load_catalog(" not in wrapper
+    sync = open(os.path.join(SCRIPTS, "aoqi-service-policy-sync.py"), encoding="utf-8").read()
+    assert "from aoqi import service_content as SC" in sync and "aoqi_service_content_for_policy_sync" not in sync
+    print("  ok  未引用 AQLib 服务统一包装由 aoqi.service_content 统一提供，策略同步脚本静态导入")
+
 def main():
     tests = [value for name, value in sorted(globals().items())
              if name.startswith("test_") and callable(value)]
