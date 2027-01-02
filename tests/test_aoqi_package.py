@@ -832,13 +832,20 @@ def test_activity_config_package_shared():
 
 def test_reback_exchange_apply_package_shared():
     from aoqi import reback_exchange_apply as rx
+    from aoqi import reback_exchange_templates as rx_tpl
     assert rx.EXCHANGE_SHOP_ID == 11 and callable(rx.execute_plan_on_snapshot)
+    assert rx.READ_JS_TEMPLATE is rx_tpl.READ_JS_TEMPLATE
+    assert rx.EXCHANGE_JS_TEMPLATE is rx_tpl.EXCHANGE_JS_TEMPLATE
     js11 = rx.build_read_js(8000)
     js3 = rx.build_read_js(8000, shop_id=3)
     assert '"shopId":11' in js11 and '"shopId":3' in js3
     assert rx.EXCHANGE_SHOP_ID == 11
     pkg = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    assert "from .reback_exchange_templates import" in pkg
+    assert len(pkg.splitlines()) < 1400
+    tpl = open(os.path.join(ROOT, "aoqi", "reback_exchange_templates.py"), encoding="utf-8").read()
+    assert "importlib" not in tpl and "spec_from_file_location" not in tpl
     wrapper = open(os.path.join(SCRIPTS, "aoqi-reback-exchange-apply.py"), encoding="utf-8").read()
     assert "from aoqi.reback_exchange_apply import *" in wrapper
     qsrc = open(os.path.join(SCRIPTS, "aoqi-qualifying-shop.py"), encoding="utf-8").read()

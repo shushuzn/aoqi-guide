@@ -506,6 +506,8 @@ class PlanTests(unittest.TestCase):
             self.assertNotIn("if (!respOk(resp)) out.errors.push", js)
         with open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8") as fh:
             src = fh.read()
+        with open(os.path.join(ROOT, "aoqi", "reback_exchange_templates.py"), encoding="utf-8") as fh:
+            src += fh.read()
         self.assertIn('result["writeAttempted"]', src)
         self.assertIn('result["ambiguousWrite"]', src)
         self.assertIn('"writeAttempted": write_attempted', src)
