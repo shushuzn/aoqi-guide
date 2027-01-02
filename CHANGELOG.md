@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 逐梦之途闭环核心下沉：将 `scripts/aoqi-newbietraining-loop.py` 的仓库外路径校验、缓存摘要、消耗与候选池/阵容转换、命令执行、战报摘要、培养计划、solve 候选与参数解析迁入 `aoqi/newbietraining_loop.py`；脚本保留可注入 loader、`run_cmd` 兼容导出、回放门禁包装、`run_loop` 与 CLI `main`，由 1071 行收紧到约 635 行；同步回归测试与架构文档。
 - 活动脚本去重收口：清理 `scripts/aoqi-activity.py` 中与 `aoqi/activity_core.py` 重复的规则装配、候选池初始化与静态表定义，仅保留原始说明、静态兼容导出、测试注入入口（QJFK 候选池/进化校验、选择门禁、API/刷新 loader）与 CLI `main`，由 780 行收紧到约 539 行；同步包共享断言与架构文档。
 - 活动脚本核心下沉：将 `scripts/aoqi-activity.py` 的活动规则装配、领取 JS 构造、汇总解析与选择契约配置迁入 `aoqi/activity_core.py`；脚本保留原始说明、静态兼容导入、可注入入口与 CLI `main`，由 1768 行收紧到约 750 行；同步回归测试与架构文档。
 - 官网精灵归档核心下沉：将 `scripts/archive_spirits.py` 的列表/图鉴/数值接口解析、头图抓取转换与归档构建迁入 `aoqi/spirits_archive.py`；脚本保留原始说明、CLI 参数解析 `main` 与静态兼容导出，由 829 行收紧到约 229 行；同步回归测试与架构文档。

@@ -843,6 +843,19 @@ def test_newbietraining_package_shared():
     assert "aoqi_newbietraining_loop_bt" not in loop and "importlib" not in loop
     print("  ok  逐梦之途包装核心由 aoqi.newbietraining 统一提供，闭环脚本静态导入")
 
+def test_newbietraining_loop_core_package_shared():
+    from aoqi import newbietraining_loop as nbl
+    assert callable(nbl.resolve_summon_pair) and callable(nbl.map_sids_to_pet_ids)
+    assert callable(nbl.solve_cache_key) and callable(nbl.build_parser)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "newbietraining_loop.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 520
+    script = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
+    assert "from aoqi.newbietraining_loop import (" in script and "def run_loop(" in script
+    assert "def resolve_summon_pair(" not in script and "def build_parser(" not in script
+    assert len(script.splitlines()) < 700
+    print("  ok  逐梦之途闭环工具/候选池阵容转换/摘要与参数解析由 aoqi.newbietraining_loop 统一提供，脚本保留 loader/门禁包装/主流程")
+
 def test_activity_core_package_shared():
     from aoqi import activity_core as ac
     assert callable(ac.summarize) and callable(ac.build_activity_js)
