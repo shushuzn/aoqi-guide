@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -44,6 +43,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import pet_matching  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 STAT_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
@@ -91,16 +91,10 @@ def make_sid_resolver():
     与原扫描脚本 aoqi-scan.py 的 match_pets 共用同一套规则；匹配不到时保留实例 id，
     并在 meta 里记录 unmapped，避免静默把面板挂到战斗永远不会用到的键上。
     """
-    scan_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aoqi-scan.py")
-    index_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                              "docs", "data", "spirits-index.json")
-    if not (os.path.exists(scan_path) and os.path.exists(index_path)):
+    index_path = os.path.join(REPO, "docs", "data", "spirits-index.json")
+    if not os.path.exists(index_path):
         return None
-    spec = importlib.util.spec_from_file_location("aoqi_scan_for_profile", scan_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    resolve = mod.make_pet_sid_resolver()
-    return resolve
+    return pet_matching.make_pet_sid_resolver(index_path)
 
 
 def _pet_sid(pet: dict, sid_of=None) -> str:

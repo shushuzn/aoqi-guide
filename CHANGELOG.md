@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 移除扫描脚本动态加载：`fetch_h5_pet.py` 改用 `aoqi.credentials` 凭据加载与 `aoqi.api_client`，`aoqi-sim-profile.py` 与 `aoqi-newbietraining-fallback.py` 改用 `aoqi.pet_matching.make_pet_sid_resolver`，`aoqi-gui.py` 改用 `aoqi.credentials.load_account_for_login_dir`，`aoqi-newbietraining-fallback.py` 同时静态导入 `sim.replay_gate`；四个脚本均移除 `importlib` 动态加载并同步回归测试。
 - 单次挑战执行核心公共化：将 `scripts/aoqi-challenge.py` 的计划校验与指纹、确认门禁、单次发送、战报日志归一化/摘要与战报报告迁入 `aoqi/challenge.py`，脚本收敛为静态转发入口并保留私有 `_assert_outside_repo` 兼容；`scripts/aoqi-newbietraining.py`、`scripts/aoqi-newbietraining-loop.py`、`scripts/aoqi-qualifying.py` 改为静态导入 `aoqi.challenge`，移除对应动态加载，同步回归测试与索引文档。
 - 百变阵加成与拥有契约关系公共化：将 `sim/affix.py`、`sim/owned_contracts.py` 核心迁入 `aoqi/affix.py`、`aoqi/owned_contracts.py`，原 `sim/` 文件保留静态兼容转发；`scripts/aoqi-lingchuwen.py` 与 `scripts/aoqi-lingchuwen-loop.py` 改为静态导入 `aoqi.affix` / `aoqi.owned_contracts`，移除对应动态加载并同步求解摘要缓存依赖与回归测试。
 - 清理零调用动态加载器：移除 11 个账号/商店/同步脚本中已无调用点的通用 `load_module` / `_load_module` 定义与 `importlib.util` 导入（永恒战场商店、兑换中心商店、荣誉勋章、联盟商店、月卡福利、S4 商店、星神兑换、星神猎取、精灵周同步、URC、VIP 钻石活动）；新增 AST 回归护栏禁止脚本保留零调用动态加载器。

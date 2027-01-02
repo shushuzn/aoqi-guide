@@ -46,7 +46,6 @@ HTTP 接口（默认仅监听 127.0.0.1）：
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import re
@@ -55,6 +54,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -62,7 +62,7 @@ REPO = os.path.dirname(HERE)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
-from aoqi import api_client  # noqa: E402
+from aoqi import api_client, credentials  # noqa: E402
 from aoqi.paths import default_login_dir  # noqa: E402
 
 DEFAULT_LOGIN_DIR = str(default_login_dir(REPO))
@@ -194,16 +194,11 @@ TREE_JS = r"""
 """
 
 def load_scan_module(login_dir: str):
-    """复用 aoqi-scan.py 的凭据加载与换新会话函数（脚本名带连字符，动态加载）。"""
-    path = os.path.join(HERE, "aoqi-scan.py")
-    spec = importlib.util.spec_from_file_location("aoqi_scan_for_gui", path)
-    if spec is None or spec.loader is None:
-        raise SystemExit(f"找不到账号扫描脚本：{path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    mod.LOGIN_DIR = login_dir
-    mod.ACCOUNT_FILE = os.path.join(login_dir, "account.json")
-    return mod
+    """复用 aoqi.credentials 的凭据加载与换新会话函数。"""
+    return types.SimpleNamespace(
+        load_account=lambda: credentials.load_account_for_login_dir(login_dir),
+        fetch_session_cookie=credentials.fetch_session_cookie,
+    )
 
 
 def load_api_module():

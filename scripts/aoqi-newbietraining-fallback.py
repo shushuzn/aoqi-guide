@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -34,7 +33,9 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import pet_matching  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from sim import replay_gate as REPLAY_GATE  # noqa: E402
 
 REPO = os.path.dirname(HERE)
 SIM_DIR = os.path.join(REPO, "sim")
@@ -76,13 +77,10 @@ def load_sid_resolver():
     global _SID_RESOLVER
     if _SID_RESOLVER is not None:
         return _SID_RESOLVER
-    scan_path = os.path.join(HERE, "aoqi-scan.py")
-    spec = importlib.util.spec_from_file_location("aoqi_scan_for_fallback", scan_path)
-    if spec is None or spec.loader is None:
+    try:
+        _SID_RESOLVER = pet_matching.make_pet_sid_resolver()
+    except (OSError, ValueError):
         return None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    _SID_RESOLVER = mod.make_pet_sid_resolver()
     return _SID_RESOLVER
 
 
@@ -454,16 +452,9 @@ _REPLAY_GATE = None
 
 def _load_replay_gate():
     global _REPLAY_GATE
-    if _REPLAY_GATE is not None:
-        return _REPLAY_GATE
-    path = os.path.join(SIM_DIR, "replay_gate.py")
-    spec = importlib.util.spec_from_file_location("aoqi_replay_gate_for_fallback", path)
-    if spec is None or spec.loader is None:
-        raise FallbackError(f"无法加载 {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    _REPLAY_GATE = module
-    return module
+    if _REPLAY_GATE is None:
+        _REPLAY_GATE = REPLAY_GATE
+    return _REPLAY_GATE
 
 
 def observe_first_actions(br: dict[str, Any] | None) -> dict[int, dict[Any, dict[str, Any]]]:

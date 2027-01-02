@@ -87,7 +87,7 @@
 | `scripts/aoqi-cultivate-unload.py` | 账号工具 | 针对无用精灵（默认进化前位/重复实例，可选 `--include-dominated`）批量卸下普通星神：仓库精灵跳过，万变格不可卸，专用背包满槽阻断；默认只读预览，`--apply` 写后回读 | `tests/test_aoqi_cultivate_unload.py` |
 | `scripts/aoqi-cultivate.py` | 账号工具 | 单只精灵接口培养（等级/天赋/星神含专用背包解锁/星轮/源兽/元魂/专精/装备）：默认只读预览，`--apply` 写入并回读 | `tests/test_aoqi_cultivate.py`、`tests/test_aoqi_cultivate_stargod.py`、`tests/test_aoqi_cultivate_source.py`、`tests/test_aoqi_cultivate_equipment.py` |
 | `scripts/aoqi-cultivation-scan.py` | 账号工具 | 一次只读采集目标时代完整培养状态、余额与星神目录；支持 `pet_ids` 局部扫描与状态合并；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_cultivation_scan.py` |
-| `scripts/aoqi-gui.py` | 本地可视化服务 | 本地可视化服务与 H5 固定操作流程支持；凭据默认读仓库上级 `.aoqi-login` 并兼容旧目录；登录复用共享 Chromium/SwiftShader 启动参数与 WebGL 预检 | `tests/test_aoqi_gui.py` |
+| `scripts/aoqi-gui.py` | 本地可视化服务 | 本地可视化服务与 H5 固定操作流程支持；凭据默认读仓库上级 `.aoqi-login` 并兼容旧目录；登录复用共享 Chromium/SwiftShader 启动参数与 WebGL 预检 凭据加载复用在 `aoqi.credentials`；| `tests/test_aoqi_gui.py` |
 | `scripts/aoqi-inventory.py` | 账号工具 | 只读查询经验果目录与账号材料库存，缺项显式报错 | `tests/test_aoqi_inventory.py` |
 | `scripts/aoqi-diamond-task.py` | 账号工具 | 月福利中心日/周钻石任务与日常任务动作：`--op info` 只读 `1008_20170623_dt_0`，`--op claim-active` 领取 `dt_1/dt_2` 活跃奖励，`--op action` 支持联盟签到 `1015_1_2`、红钻签到 `88_66_2_3`、源兽之门 `2_36_8`、金豆树 `gbt_6`、星轮探险 `swa_0_1`、灵骑破封 `129_0_1`、农场收获 `nf_2/nf_3` 及 `all-daily` 跳过已完成任务；默认只读，`--apply --user-said --task` 才写，逐动作门禁与写后回读校验，结果仓库外 | `tests/test_aoqi_diamond_task.py` |
 | `scripts/aoqi-monthly-welfare.py` | 账号工具 | 月福利中心商店查询/兑换：默认只读，`--apply` 走 `kind:select` 门禁并回读限购、货币与目标养成；接入共享账号级禁换策略 `aoqi.exchange_policy`（禁换项标记 `forbiddenReason`，Choice 选项级禁换并在总览透传 `forbiddenReason`，规划阶段硬阻断并在总览标注 `forbidden`）；共用写响应分类、刷新助手、JS 分类器片段与不确定写两态统计/告警，结果 JSON 原子写入，写后刷新拥有缓存（`--strict-refresh` 返回退出码 3） | `tests/test_aoqi_monthly_welfare.py` |
@@ -120,7 +120,7 @@
 | `scripts/aoqi-refresh.py` | 账号工具 | 按需刷新规划器：检查缓存域新鲜度，只刷新缺失/过期域并输出最小扫描命令，`--cache-dir` 与养成档案同步强制仓库外；panels 刷新成功后原子同步 `aoqi-sim-profile/panels.json` 与 `meta.json`（双写失败回滚 panels，原文件不存在则删除新文件），同步前校验原档案 panels，检测档案面板缺项/内容不一致 | `tests/test_aoqi_refresh.py` |
 | `scripts/aoqi-relation.py` | 账号工具 | 精灵羁绊/团队信息、激活与阶段奖励：默认只读，写操作需确认与回读 | `tests/test_aoqi_relation.py` |
 | `scripts/aoqi-scan.py` | 账号工具 | 按需扫描账号：记录契约关系并生成拥有/候选池/面板快照，排除未配对契约兽，缓存写仓库外；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，枚举错误拒绝覆盖拥有缓存；默认复用共享登录页并通过跨进程使用锁扫描；损坏/非法缓存直接报错拒绝覆盖；缓存与凭据均原子写入（凭据仓库外 `.aoqi-login`、600 权限，兼容旧目录） | `tests/test_aoqi_scan.py` |
-| `scripts/aoqi-sim-profile.py` | 账号工具 | 从培养/星神快照导出模拟器输入 panels/stargods/astrolabe/yuanhun/effects 到仓库外 | `tests/test_aoqi_sim_profile.py` |
+| `scripts/aoqi-sim-profile.py` | 账号工具 | 从培养/星神快照导出模拟器输入 panels/stargods/astrolabe/yuanhun/effects 到仓库外 sid 解析复用在 `aoqi.pet_matching`；| `tests/test_aoqi_sim_profile.py` |
 | `scripts/aoqi-source-pareto.py` | 账号工具 | 基于实际源兽阶数与候选池计算神源兽任选帕累托前沿 | `tests/test_aoqi_source_pareto.py` |
 | `scripts/aoqi-source-scan.py` | 账号工具 | 只读采集灵初/神运两时代源兽神觉状态到仓库外；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_source_scan.py` |
 | `scripts/aoqi-stargod-pareto.py` | 账号工具 | 基于实际星神槽位、推荐缺口与库存计算红色星神帕累托前沿 | `tests/test_aoqi_stargod_pareto.py` |
@@ -135,4 +135,4 @@
 | `scripts/export_modeled.py` | 离线归档/导出 | 从 `sim/models/` 导出已建模 id 列表到 `docs/data/modeled-sids.json` | `make data-check` |
 | `scripts/export_challenge_pool.py` | 离线归档/导出 | 从公开图鉴/关卡/进化配置归档导出挑战候选池到 `docs/data/challenge-pool.json`（schema `/4`），含获取方式分类、本地建模标记、缩略图、前置 raceId、共享 `prereqNodes` 节点字典、多步前置链与截断标记、节点获取状态；导出与 `--check` 前校验 schema、唯一 id、节点引用、状态枚举与截断深度 | `tests/test_challenge_picker.py`、`make data-check` |
 | `scripts/fetch_h5_evo_config.py` | 离线归档/导出 | 从官方 H5 配置离线生成 `docs/data/pet-evo-config.json`（evoType 与前置形态） | 手工归档工具（输出由 `check_data.py` 校验） |
-| `scripts/fetch_h5_pet.py` | 离线归档/导出 | H5 精灵获取方式与进化链生成脚本，支持离线缓存重建与原子 JSON 写入；自动登录复用共享 `launch_game_page`，AQLib 就绪超时报错并关闭浏览器 | `tests/test_fetch_h5_evo_config.py` |
+| `scripts/fetch_h5_pet.py` | 离线归档/导出 | H5 精灵获取方式与进化链生成脚本，支持离线缓存重建与原子 JSON 写入；自动登录复用共享 `launch_game_page`，AQLib 就绪超时报错并关闭浏览器 凭据与页面启动复用在 `aoqi.credentials` / `aoqi.api_client`；| `tests/test_fetch_h5_evo_config.py` |

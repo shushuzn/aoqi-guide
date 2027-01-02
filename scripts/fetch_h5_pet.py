@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime
-import importlib.util
 import json
 import os
 import re
@@ -27,6 +26,10 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import (
+    api_client,  # noqa: E402
+    credentials,  # noqa: E402
+)
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
@@ -132,22 +135,16 @@ def write_output(out_path: str, items: dict, updated_at: str) -> None:
 
 
 def fetch_via_browser(repo: str, cache: str, login_dir: str) -> tuple[list[dict], dict[int, list[int]]]:
-    scan_path = os.path.join(repo, "scripts", "aoqi-scan.py")
-    spec = importlib.util.spec_from_file_location("aoqi_scan", scan_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    mod.LOGIN_DIR = os.path.abspath(login_dir)
-    mod.ACCOUNT_FILE = os.path.join(mod.LOGIN_DIR, "account.json")
-    acc = mod.load_account()
-    sid = mod.fetch_session_cookie(acc)
-    api = mod._load_api_module()
+    acc = credentials.load_account_for_login_dir(os.path.abspath(login_dir))
+    sid = credentials.fetch_session_cookie(acc)
+    api = api_client
 
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
         try:
             browser, pg = api.launch_game_page(
-                p, sid, user_agent=mod.UA, url=mod.H5_URL, settle_sec=11
+                p, sid, user_agent=credentials.UA, url=credentials.H5_URL, settle_sec=11
             )
         except (RuntimeError, TimeoutError) as exc:
             raise SystemExit(f"自动登录失败：{exc}") from exc

@@ -149,35 +149,36 @@ def test_fetch_h5_pet_via_browser_reuses_shared_launch():
         sys.modules["fake_api_for_fetch_test"] = calls["api"]
         with tempfile.TemporaryDirectory() as td:
             fake_repo = os.path.join(td, "repo")
-            os.makedirs(os.path.join(fake_repo, "scripts"))
-            fake_scan = os.path.join(fake_repo, "scripts", "aoqi-scan.py")
-            with open(fake_scan, "w", encoding="utf-8") as f:
-                f.write(
-                    "import sys\n"
-                    "UA = 'UA-Test'\n"
-                    "H5_URL = 'https://example.invalid/h5'\n"
-                    "def load_account():\n    return {'uin': 1}\n"
-                    "def fetch_session_cookie(acc):\n    return 'sid-test'\n"
-                    "def _load_api_module():\n    return sys.modules['fake_api_for_fetch_test']\n"
-                )
+            os.makedirs(fake_repo)
             cache = os.path.join(td, "cache")
-            rows, links = mod.fetch_via_browser(fake_repo, cache, os.path.join(td, "login"))
-            assert rows == [{"raceId": 1, "name": "测试精灵", "birth": "活动"}]
-            assert links == {1: [1, 2, 3]}
-            assert json.load(open(os.path.join(cache, "pet-dict.json"), encoding="utf-8")) == rows
-            assert json.load(open(os.path.join(cache, "pet-evolinks.json"), encoding="utf-8")) == {"1": [1, 2, 3]}
-            p, sid, kwargs = calls["args"]
-            assert p == "PW" and sid == "sid-test"
-            assert kwargs == {"user_agent": "UA-Test", "url": "https://example.invalid/h5", "settle_sec": 11}
-            assert calls["browser"].closed is True
-
-            sys.modules["fake_api_for_fetch_test"] = TimeoutApi()
+            old_credentials, old_api = mod.credentials, mod.api_client
+            mod.credentials = types.SimpleNamespace(
+                UA="UA-Test",
+                H5_URL="https://example.invalid/h5",
+                load_account_for_login_dir=lambda login_dir: {"uin": 1},
+                fetch_session_cookie=lambda acc: "sid-test",
+            )
+            mod.api_client = calls["api"]
             try:
-                mod.fetch_via_browser(fake_repo, cache, os.path.join(td, "login"))
-            except SystemExit as exc:
-                assert "自动登录失败" in str(exc)
-            else:
-                raise AssertionError("共享启动超时应转换为 SystemExit")
+                rows, links = mod.fetch_via_browser(fake_repo, cache, os.path.join(td, "login"))
+                assert rows == [{"raceId": 1, "name": "测试精灵", "birth": "活动"}]
+                assert links == {1: [1, 2, 3]}
+                assert json.load(open(os.path.join(cache, "pet-dict.json"), encoding="utf-8")) == rows
+                assert json.load(open(os.path.join(cache, "pet-evolinks.json"), encoding="utf-8")) == {"1": [1, 2, 3]}
+                p, sid, kwargs = calls["args"]
+                assert p == "PW" and sid == "sid-test"
+                assert kwargs == {"user_agent": "UA-Test", "url": "https://example.invalid/h5", "settle_sec": 11}
+                assert calls["browser"].closed is True
+
+                mod.api_client = TimeoutApi()
+                try:
+                    mod.fetch_via_browser(fake_repo, cache, os.path.join(td, "login"))
+                except SystemExit as exc:
+                    assert "自动登录失败" in str(exc)
+                else:
+                    raise AssertionError("共享启动超时应转换为 SystemExit")
+            finally:
+                mod.credentials, mod.api_client = old_credentials, old_api
     finally:
         for name, value in saved_modules.items():
             if value is None:
