@@ -3,6 +3,7 @@
 """挑战同阵刷关全局策略（aoqi.challenge_policy）离线测试。"""
 from __future__ import annotations
 
+import ast
 import importlib.util
 import os
 import re
@@ -48,8 +49,11 @@ def test_scripts_use_shared_policy():
     for path in targets:
         text = open(path, encoding="utf-8").read()
         name = os.path.basename(path)
-        assert ("from aoqi import challenge_policy" in text
-                or "from . import challenge_policy as CHALLENGE_POLICY" in text), name
+        assert any(
+            isinstance(node, ast.ImportFrom)
+            and any(alias.name == "challenge_policy" for alias in node.names)
+            for node in ast.walk(ast.parse(text))
+        ), name
         assert "CHALLENGE_POLICY.validate_same_lineup_tries" in text, name
         assert "CHALLENGE_POLICY.require_same_lineup_tries" in text, name
         assert not re.search(r"if args\.(?:same_lineup_tries|max_fail_attempts)\s*<\s*\d+", text), name

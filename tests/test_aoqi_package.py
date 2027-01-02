@@ -323,7 +323,12 @@ def test_challenge_policy_package_shared():
     assert challenge_policy.challenge_lineup_key({"pets": [{"id": 265}, {"id": 264}]}) == "264-265"
     for name in ("aoqi-seasonpves4.py", "aoqi-newbietraining-loop.py"):
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        assert "from aoqi import challenge_policy" in source, name
+        tree = ast.parse(source)
+        assert any(
+            isinstance(node, ast.ImportFrom) and node.module == "aoqi"
+            and any(alias.name == "challenge_policy" for alias in node.names)
+            for node in ast.walk(tree)
+        ), name
     nb_pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
     assert "from . import challenge_policy as CHALLENGE_POLICY" in nb_pkg
     print("  ok  挑战同阵刷关策略由 aoqi.challenge_policy 统一提供")
@@ -860,6 +865,21 @@ def test_claim_apply_templates_package_shared():
     assert 'READ_JS_TEMPLATE = r"""' not in script and 'APPLY_JS_TEMPLATE = r"""' not in script
     assert len(script.splitlines()) < 900
     print("  ok  通用精灵领取/进化读写 JS 模板由 aoqi.claim_apply_templates 统一提供，脚本静态导入")
+
+def test_seasonpves4_core_package_shared():
+    from aoqi import seasonpves4 as sp
+    assert sp.CMD_INFO == "1008_20261231_sp0" and sp.TOWER_COUNT == 5
+    assert callable(sp.build_plan) and callable(sp.evaluate_outcome) and callable(sp.build_state_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "seasonpves4.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert "from . import challenge_policy as CHALLENGE_POLICY" in pkg_src
+    assert len(pkg_src.splitlines()) < 1950
+    script = open(os.path.join(SCRIPTS, "aoqi-seasonpves4.py"), encoding="utf-8").read()
+    assert "from aoqi.seasonpves4 import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def build_plan(" not in script and "def evaluate_outcome(" not in script
+    assert len(script.splitlines()) < 720
+    print("  ok  神裁探秘核心解析/规划/结算/读写编排由 aoqi.seasonpves4 统一提供，脚本保留 CLI 与可注入 API 入口")
 
 def test_activity_config_package_shared():
     from aoqi import activity_config as ac
