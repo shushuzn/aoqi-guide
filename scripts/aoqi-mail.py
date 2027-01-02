@@ -35,7 +35,7 @@ from aoqi import (
     api_client,  # noqa: E402
     mail_cli,  # noqa: E402
 )
-from aoqi.mail import (  # noqa: E402,F401
+from aoqi.tools.mail import (  # noqa: E402,F401
     CLAIM_BATCH_MAX,
     CMD_CLAIM,
     CMD_CLAIM_MULTI,

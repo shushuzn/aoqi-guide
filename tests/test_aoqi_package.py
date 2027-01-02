@@ -255,7 +255,7 @@ def test_key_scripts_use_shared_paths():
         if name == "aoqi-lingchu-challenge.py":
             path = os.path.join(ROOT, "aoqi", "events", "lingchu_challenge.py")
         if name == "aoqi-gui.py":
-            path = os.path.join(ROOT, "aoqi", "gui.py")
+            path = os.path.join(ROOT, "aoqi", "tools", "gui.py")
         source = open(path, encoding="utf-8").read()
         assert f"from aoqi.paths import {helper}" in source, name
         assert f"{helper}(REPO)" in source, name
@@ -377,7 +377,7 @@ def test_scripts_import_api_client_statically():
     assert offenders == [], offenders
     for name in ("aoqi-activity.py", "aoqi-eternalbattlefield-shop.py", "aoqi-scan.py",
                  "aoqi-gui.py"):
-        path = os.path.join(ROOT, "aoqi", "gui.py") if name == "aoqi-gui.py" else os.path.join(SCRIPTS, name)
+        path = os.path.join(ROOT, "aoqi", "tools", "gui.py") if name == "aoqi-gui.py" else os.path.join(SCRIPTS, name)
         source = open(path, encoding="utf-8").read()
         assert _imports_aoqi_api_client(source), name
     ac_pkg = open(os.path.join(ROOT, "aoqi", "activity", "activity_config.py"), encoding="utf-8").read()
@@ -678,15 +678,15 @@ def test_pet_move_package_shared():
 def test_service_content_package_shared():
     from aoqi import service_content
     assert callable(service_content.load_catalog) and callable(service_content.main)
-    pkg = open(os.path.join(ROOT, "aoqi", "service_content.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "tools", "service_content.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
-    assert "from . import api_client, op_guard" in pkg
+    assert "from .. import api_client, op_guard" in pkg
     assert "subprocess" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-service-content.py"), encoding="utf-8").read()
-    assert "from aoqi.service_content import *" in wrapper and "def load_catalog(" not in wrapper
+    assert "from aoqi.tools.service_content import *" in wrapper and "def load_catalog(" not in wrapper
     sync = open(os.path.join(SCRIPTS, "aoqi-service-policy-sync.py"), encoding="utf-8").read()
     assert "from aoqi import service_content as SC" in sync and "aoqi_service_content_for_policy_sync" not in sync
-    print("  ok  未引用 AQLib 服务统一包装由 aoqi.service_content 统一提供，策略同步脚本静态导入")
+    print("  ok  未引用 AQLib 服务统一包装由 aoqi.tools.service_content 统一提供，策略同步脚本静态导入")
 
 def test_challenge_candidates_package_shared():
     from aoqi import challenge_candidates as cc
@@ -745,10 +745,12 @@ def test_affix_and_owned_contracts_package_shared():
     assert affix.affix_info(4)["desc"].startswith("暴击率")
     assert callable(owned_contracts.load_owned_contracts)
     for pkgname in ("affix", "owned_contracts"):
-        src = open(os.path.join(ROOT, "aoqi", pkgname + ".py"), encoding="utf-8").read()
+        rel = os.path.join("tools", pkgname + ".py") if pkgname == "affix" else pkgname + ".py"
+        mod_prefix = "aoqi.tools" if pkgname == "affix" else "aoqi"
+        src = open(os.path.join(ROOT, "aoqi", rel), encoding="utf-8").read()
         assert "importlib" not in src and "spec_from_file_location" not in src
         wrapper = open(os.path.join(ROOT, "sim", pkgname + ".py"), encoding="utf-8").read()
-        assert f"from aoqi.{pkgname} import *" in wrapper
+        assert f"from {mod_prefix}.{pkgname} import *" in wrapper
     lcw = open(os.path.join(SCRIPTS, "aoqi-lingchuwen.py"), encoding="utf-8").read()
     assert "from aoqi import affix as AFFIX" in lcw and "from aoqi import owned_contracts as OWNED_CONTRACTS" in lcw
     assert "aoqi_affix_lcw" not in lcw and "owned_contracts_lcw" not in lcw
@@ -759,7 +761,7 @@ def test_affix_and_owned_contracts_package_shared():
     loop_pkg = open(os.path.join(ROOT, "aoqi", "newbie", "lingchuwen_loop.py"), encoding="utf-8").read()
     assert "def run_loop(" in loop_pkg and "importlib" not in loop_pkg
     assert len(loop_pkg.splitlines()) < 640
-    print("  ok  百变阵加成与拥有契约关系由 aoqi.affix/aoqi.owned_contracts 统一提供，灵初问脚本静态导入")
+    print("  ok  百变阵加成与拥有契约关系由 aoqi.tools.affix/aoqi.owned_contracts 统一提供，灵初问脚本静态导入")
 
 def test_challenge_execution_package_shared():
     from aoqi import challenge
@@ -784,9 +786,9 @@ def test_scan_helpers_reused_without_dynamic_loading():
         src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "spec_from_file_location" not in src, name
         assert "importlib" not in src, name
-    profile = open(os.path.join(ROOT, "aoqi", "sim_profile.py"), encoding="utf-8").read()
+    profile = open(os.path.join(ROOT, "aoqi", "tools", "sim_profile.py"), encoding="utf-8").read()
     assert "pet_matching.make_pet_sid_resolver" in profile
-    gui = open(os.path.join(ROOT, "aoqi", "gui.py"), encoding="utf-8").read()
+    gui = open(os.path.join(ROOT, "aoqi", "tools", "gui.py"), encoding="utf-8").read()
     assert "credentials.load_account_for_login_dir" in gui
     fetch = open(os.path.join(SCRIPTS, "fetch_h5_pet.py"), encoding="utf-8").read()
     assert "credentials.load_account_for_login_dir" in fetch and "api.launch_game_page" in fetch
@@ -1281,14 +1283,14 @@ def test_eternalbattlefield_shop_core_package_shared():
 def test_gui_core_package_shared():
     from aoqi import gui as g
     assert g.H5_URL.startswith("https://") and callable(g.detect_kickout) and hasattr(g, "VisualSession")
-    pkg_src = open(os.path.join(ROOT, "aoqi", "gui.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "gui.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 780
     script = open(os.path.join(SCRIPTS, "aoqi-gui.py"), encoding="utf-8").read()
-    assert "from aoqi.gui import (" in script and "def main(" in script
+    assert "from aoqi.tools.gui import (" in script and "def main(" in script
     assert "class VisualSession" not in script and "class Handler" not in script
     assert len(script.splitlines()) < 160
-    print("  ok  本地可视化会话/文本定位/HTTP 处理由 aoqi.gui 统一提供，脚本保留 CLI")
+    print("  ok  本地可视化会话/文本定位/HTTP 处理由 aoqi.tools.gui 统一提供，脚本保留 CLI")
 
 def test_arena_core_package_shared():
     from aoqi import arena as ar
@@ -1331,27 +1333,27 @@ def test_lingchu_challenge_core_package_shared():
 def test_ss4_tree_core_package_shared():
     from aoqi import ss4_tree as st
     assert st.CMD_INFO == "1008_20261231_sds0" and callable(st.build_plan) and callable(st.build_state_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "ss4_tree.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "ss4_tree.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 680
     script = open(os.path.join(SCRIPTS, "aoqi-ss4-tree.py"), encoding="utf-8").read()
-    assert "from aoqi.ss4_tree import (" in script
+    assert "from aoqi.tools.ss4_tree import (" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def build_plan(" not in script and "def parse_state(" not in script
     assert len(script.splitlines()) < 230
-    print("  ok  S4 禁果圣树配置/状态解析/计划/JS 构造由 aoqi.ss4_tree 统一提供，脚本保留可注入 API 入口与 CLI")
+    print("  ok  S4 禁果圣树配置/状态解析/计划/JS 构造由 aoqi.tools.ss4_tree 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_sim_profile_core_package_shared():
     from aoqi import sim_profile as sp
     assert callable(sp.export_profile) and sp.STAT_KEYS[0] == "life"
-    pkg_src = open(os.path.join(ROOT, "aoqi", "sim_profile.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "sim_profile.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 750
     script = open(os.path.join(SCRIPTS, "aoqi-sim-profile.py"), encoding="utf-8").read()
-    assert "from aoqi.sim_profile import (" in script and "def main(" in script
+    assert "from aoqi.tools.sim_profile import (" in script and "def main(" in script
     assert "def export_profile(" not in script and "def load_panels(" not in script
     assert len(script.splitlines()) < 170
-    print("  ok  模拟器画像配置解析/汇总/导出由 aoqi.sim_profile 统一提供，脚本保留 CLI")
+    print("  ok  模拟器画像配置解析/汇总/导出由 aoqi.tools.sim_profile 统一提供，脚本保留 CLI")
 
 def test_honor_medal_core_package_shared():
     from aoqi import honor_medal as hm
@@ -1381,15 +1383,15 @@ def test_diamond_task_core_package_shared():
 def test_mail_core_package_shared():
     from aoqi import mail as ml
     assert ml.MAIL_EXT == "MailBoxExtension" and callable(ml.make_claim_plan) and callable(ml.build_read_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "mail.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "mail.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 550
     script = open(os.path.join(SCRIPTS, "aoqi-mail.py"), encoding="utf-8").read()
-    assert "from aoqi.mail import (" in script
+    assert "from aoqi.tools.mail import (" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def make_claim_plan(" not in script and "def parse_gift(" not in script
     assert len(script.splitlines()) < 480
-    print("  ok  邮件状态归一/计划/JS 构造由 aoqi.mail 统一提供，脚本保留可注入 API 入口与 CLI")
+    print("  ok  邮件状态归一/计划/JS 构造由 aoqi.tools.mail 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_contract_core_package_shared():
     from aoqi import contract as ct
@@ -1624,11 +1626,11 @@ def test_shared_protocol_parsing_xt_js_pet_common_package():
         assert "无法解析限购" not in src and "def option_owned(" not in src
         assert "for pick in picks" not in src and 'pv = raw.get("pv")' not in src
     for module_name in ("daily_core", "mail", "vipgift", "multiform", "pet_basic", "petskin"):
-        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name in ("pet_basic", "petskin") else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else (os.path.join("aoqi", "lineup", f"{module_name}.py") if module_name in ("multiform", "arena") else os.path.join("aoqi", f"{module_name}.py"))))
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name in ("pet_basic", "petskin") else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else (os.path.join("aoqi", "lineup", f"{module_name}.py") if module_name in ("multiform", "arena") else (os.path.join("aoqi", "tools", f"{module_name}.py") if module_name == "mail" else os.path.join("aoqi", f"{module_name}.py")))))
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def build_xt_js(" not in src, module_name
     for module_name in ("arena", "daily_core", "mail", "pet_basic", "vipgift"):
-        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name == "pet_basic" else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else (os.path.join("aoqi", "lineup", f"{module_name}.py") if module_name in ("multiform", "arena") else os.path.join("aoqi", f"{module_name}.py"))))
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name == "pet_basic" else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else (os.path.join("aoqi", "lineup", f"{module_name}.py") if module_name in ("multiform", "arena") else (os.path.join("aoqi", "tools", f"{module_name}.py") if module_name == "mail" else os.path.join("aoqi", f"{module_name}.py")))))
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def _as_int(" not in src and "def _as_bool(" not in src, module_name
     claim_src = open(os.path.join(ROOT, "aoqi", "exchange", "claim_check.py"), encoding="utf-8").read()

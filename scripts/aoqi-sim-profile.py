@@ -38,7 +38,7 @@ _repo_root = REPO
 import _bootstrap  # noqa: E402,F401
 
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.sim_profile import (  # noqa: E402,F401
+from aoqi.tools.sim_profile import (  # noqa: E402,F401
     _FLAG_PROPS,
     ASTROLABE_CONFIG_URL,
     BADGE_CONFIG_URL,

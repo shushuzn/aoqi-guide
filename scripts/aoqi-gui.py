@@ -57,7 +57,7 @@ REPO = os.path.dirname(HERE)
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.gui import (  # noqa: E402,F401
+from aoqi.tools.gui import (  # noqa: E402,F401
     DEFAULT_LOGIN_DIR,
     H5_URL,
     KICK_LOCK_MSG,

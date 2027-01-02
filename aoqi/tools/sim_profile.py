@@ -16,7 +16,7 @@ from aoqi import write_utils as WRITE_UTILS
 from aoqi.parsing import to_bool_optional as _as_bool
 from aoqi.parsing import to_int_via_float as _as_int
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 
 

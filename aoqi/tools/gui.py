@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler
 from aoqi import api_client, credentials
 from aoqi.paths import default_login_dir
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_LOGIN_DIR = str(default_login_dir(REPO))
 

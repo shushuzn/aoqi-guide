@@ -44,7 +44,7 @@
 | `scripts/aoqi-refresh.py` | 账号工具 | 按需刷新规划器：检查缓存域新鲜度，只刷新缺失/过期域并输出最小扫描命令，`--cache-dir` 与养成档案同步强制仓库外；panels 刷新成功后原子同步 `aoqi-sim-profile/panels.json` 与 `meta.json`（双写失败回滚 panels，原文件不存在则删除新文件），同步前校验原档案 panels，检测档案面板缺项/内容不一致 | `tests/test_aoqi_refresh.py` |
 | `scripts/aoqi-relation.py` | 账号工具 | 核心迁入 `aoqi/relation.py`；精灵羁绊/团队信息、激活与阶段奖励：默认只读，写操作需确认与回读 | `tests/test_aoqi_relation.py` |
 | `scripts/aoqi-scan.py` | 账号工具 | 按需扫描账号（扫描 JS 模板与缓存/面板解析核心在 `aoqi/scan/` 子包（`core.py`/`plan.py`/`cache.py`），脚本保留凭据会话、索引读取与 CLI）：记录契约关系并生成拥有/候选池/面板快照，排除未配对契约兽，缓存写仓库外；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，枚举错误拒绝覆盖拥有缓存；默认复用共享登录页并通过跨进程使用锁扫描；损坏/非法缓存直接报错拒绝覆盖；缓存与凭据均原子写入（凭据仓库外 `.aoqi-login`、600 权限，兼容旧目录） | `tests/test_aoqi_scan.py` |
-| `scripts/aoqi-sim-profile.py` | 账号工具 | 核心迁入 `aoqi/sim_profile.py`； 从培养/星神快照导出模拟器输入 panels/stargods/astrolabe/yuanhun/effects 到仓库外 sid 解析复用在 `aoqi.pet.pet_matching`；| `tests/test_aoqi_sim_profile.py` |
+| `scripts/aoqi-sim-profile.py` | 账号工具 | 核心迁入 `aoqi/tools/sim_profile.py`； 从培养/星神快照导出模拟器输入 panels/stargods/astrolabe/yuanhun/effects 到仓库外 sid 解析复用在 `aoqi.pet.pet_matching`；| `tests/test_aoqi_sim_profile.py` |
 | `scripts/aoqi-source-pareto.py` | 账号工具 | 基于实际源兽阶数与候选池计算神源兽任选帕累托前沿 | `tests/test_aoqi_source_pareto.py` |
 | `scripts/aoqi-source-scan.py` | 账号工具 | 只读采集灵初/神运两时代源兽神觉状态到仓库外；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_source_scan.py` |
 | `scripts/aoqi-stargod-pareto.py` | 账号工具 | 基于实际星神槽位、推荐缺口与库存计算红色星神帕累托前沿 | `tests/test_aoqi_stargod_pareto.py` |

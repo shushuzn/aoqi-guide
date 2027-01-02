@@ -10,7 +10,7 @@ from typing import Any
 
 from aoqi import api_client
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.mail import (
+from aoqi.tools.mail import (
     CMD_CLAIM_MULTI,
     CMD_DELETE,
     MAIL_EXT,

@@ -328,4 +328,22 @@ def __getattr__(name: str):
     if name == "spirits_index":
         from .lineup import spirits_index
         return spirits_index
+    if name == "affix":
+        from .tools import affix
+        return affix
+    if name == "gui":
+        from .tools import gui
+        return gui
+    if name == "mail":
+        from .tools import mail
+        return mail
+    if name == "service_content":
+        from .tools import service_content
+        return service_content
+    if name == "sim_profile":
+        from .tools import sim_profile
+        return sim_profile
+    if name == "ss4_tree":
+        from .tools import ss4_tree
+        return ss4_tree
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
