@@ -102,10 +102,16 @@ def test_split_boundaries_are_locked():
         "sim/engine_turns.py",
         "sim/solve_verdict.py",
         "sim/solve_cli.py",
+        "sim/__init__.py",
+        "aoqi/core/spirits_index_core.py",
+        "aoqi/events/longtingxunli_protocol.py",
+        "aoqi/events/qualifying_protocol.py",
+        "aoqi/cultivation/cultivate_pareto_lineage.py",
+        "aoqi/newbie/newbietraining_report.py",
     ):
         assert os.path.isfile(os.path.join(ROOT, rel)), rel
     assert not os.path.exists(os.path.join(ROOT, "aoqi", "scan_core.py"))
-    for pkg in ("core", "cli", "cultivation", "activity", "challenges", "newbie", "shop", "pet", "stargod", "events", "exchange", "lineup", "tools"):
+    for pkg in ("core", "cli", "cultivation", "activity", "challenges", "newbie", "shop", "pet", "stargod", "events", "exchange", "lineup", "tools", "domain", "scan"):
         assert os.path.isfile(os.path.join(ROOT, "aoqi", pkg, "__init__.py")), pkg
     guard = open(os.path.join(ROOT, "scripts", "aoqi-compliance-guard.py"), encoding="utf-8").read()
     assert len(guard.splitlines()) < 80 and "def main(" not in guard
@@ -164,10 +170,8 @@ def test_domain_subpackages_and_import_direction():
                     offenders.append(rel + ":scripts")
                 if base == "sim" and ("from aoqi.cli" in source or "import aoqi.cli" in source):
                     offenders.append(rel + ":aoqi.cli")
-                if base == "aoqi" and rel not in {"aoqi/__init__.py", "aoqi/compat/__init__.py"} and not rel.startswith("aoqi/cli/") and ("from aoqi.cli" in source or "from ..cli" in source or "from .cli" in source):
+                if base == "aoqi" and rel != "aoqi/__init__.py" and not rel.startswith("aoqi/cli/") and ("from aoqi.cli" in source or "from ..cli" in source or "from .cli" in source):
                     offenders.append(rel + ":cli")
-                if base == "aoqi" and rel.startswith("aoqi/core/") and ("from aoqi." in source.replace("from aoqi.core", "") or "import aoqi." in source.replace("import aoqi.core", "")):
-                    offenders.append(rel + ":core-outbound")
     assert not offenders, "违反包分层导入方向：" + ", ".join(offenders)
     print("  ok  领域子包分层与导入方向约束生效")
 
@@ -188,6 +192,61 @@ def test_no_sys_path_mutation_in_packages():
                     offenders.append(rel)
     assert not offenders, "包内模块禁止自行修改 sys.path：" + ", ".join(offenders)
     print("  ok  aoqi/ 与 sim/ 包内模块无 sys.path 修改，统一走 bootstrap")
+
+
+def test_core_has_no_outbound_imports_ast():
+    core_dir = os.path.join(ROOT, "aoqi", "core")
+    offenders = []
+    for name in sorted(os.listdir(core_dir)):
+        if not name.endswith(".py") or name == "__init__.py":
+            continue
+        path = os.path.join(core_dir, name)
+        rel = os.path.relpath(path, ROOT)
+        tree = ast.parse(open(path, encoding="utf-8").read(), filename=path)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    if top == "aoqi" and not (alias.name == "aoqi.core" or alias.name.startswith("aoqi.core.")):
+                        offenders.append(f"{rel}:{alias.name}")
+                    elif top in ("sim", "scripts"):
+                        offenders.append(f"{rel}:{alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                if node.level >= 2:
+                    offenders.append(f"{rel}:relative-level-{node.level}")
+                elif node.level == 0 and node.module:
+                    top = node.module.split(".")[0]
+                    if top == "aoqi" and not (node.module == "aoqi.core" or node.module.startswith("aoqi.core.")):
+                        offenders.append(f"{rel}:{node.module}")
+                    elif top in ("sim", "scripts"):
+                        offenders.append(f"{rel}:{node.module}")
+    assert not offenders, "aoqi/core 禁止反向依赖上层/同级其他子包：" + ", ".join(sorted(set(offenders)))
+    print("  ok  aoqi/core AST 级反向依赖门禁通过")
+
+
+def test_production_code_has_no_globals_binding_sync():
+    offenders = []
+    for path in _production_files():
+        source = open(path, encoding="utf-8").read()
+        rel = os.path.relpath(path, ROOT)
+        if "globals().update" in source or "globals()[" in source or "def _sync_" in source and "bindings" in source:
+            offenders.append(rel)
+    assert not offenders, "生产代码禁止运行时 globals() 同步绑定：" + ", ".join(offenders)
+    print("  ok  生产代码无 globals() 同步绑定")
+
+
+def test_sim_package_init_is_passive():
+    path = os.path.join(ROOT, "sim", "__init__.py")
+    assert os.path.isfile(path)
+    source = open(path, encoding="utf-8").read()
+    assert len(source.splitlines()) < 30
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef)):
+            raise AssertionError("sim/__init__.py 必须保持被动，不得执行导入或定义逻辑")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("insert", "append"):
+            raise AssertionError("sim/__init__.py 不得修改 sys.path")
+    print("  ok  sim/__init__.py 为被动包声明")
 
 
 def test_events_package_modules_present():

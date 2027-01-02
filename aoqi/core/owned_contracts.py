@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 
-from ..lineup import spirits_index as SPIRITS_INDEX
+from . import spirits_index_core as SPIRITS_INDEX
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 INDEX_FILE = os.path.join(REPO, "docs", "data", "spirits-index.json")

@@ -11,7 +11,7 @@ import sys
 import time
 
 from aoqi.challenges import challenge_policy as CHALLENGE_POLICY
-from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.events import local_confirm_gate as LOCAL_CONFIRM_GATE
 from aoqi.newbie.newbietraining_loop import (
     assert_outside_repo,
     battle_report_from_br,
@@ -167,7 +167,7 @@ def run_loop(args: argparse.Namespace, *, run_cmd, load_bt_module, load_pet_move
                     return finish(2, "local-confirm-required",
                                   "缺少本地确认文件 --confirm-file，已阻断挑战（禁止直接实战试探）")
                 want_stages = [current_confirm_stage] if current_confirm_stage else None
-                ok_conf, conf_issues, _conf_sum = WRITE_UTILS.validate_local_confirm_file(
+                ok_conf, conf_issues, _conf_sum = LOCAL_CONFIRM_GATE.validate_file(
                     current_confirm_file, want_stages)
                 if not ok_conf:
                     return finish(2, "local-confirm-gate-failed",

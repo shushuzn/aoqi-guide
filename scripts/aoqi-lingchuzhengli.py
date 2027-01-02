@@ -45,6 +45,7 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi.core import api_client  # noqa: E402
 from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.events import local_confirm_gate as LOCAL_CONFIRM_GATE
 
 
 def load_api_module():
@@ -268,7 +269,7 @@ def expected_stage_id(stage: int) -> str:
 def validate_local_confirm(path: str, stage: int) -> tuple[bool, list[str], dict[str, Any]]:
     """挑战写前硬门禁：统一委托 aoqi.events.local_confirm_gate。"""
     want = expected_stage_id(stage)
-    ok, issues, summary = WRITE_UTILS.validate_local_confirm_file(path, [want])
+    ok, issues, summary = LOCAL_CONFIRM_GATE.validate_file(path, [want])
     summary = dict(summary or {})
     summary["stage"] = stage
     summary["expectedStageId"] = want

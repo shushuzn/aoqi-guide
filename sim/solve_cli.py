@@ -12,6 +12,7 @@ import random
 import sys
 import time
 
+import solve as _solve_runtime
 from solve import (
     ASTROLABE_SEARCH_UNMODELED,
     ENUM_LIMIT,
@@ -43,7 +44,6 @@ from solve import (
     load_json,
     load_own_file,
     load_owned_contracts,
-    load_rules,
     load_stage,
     make_configs,
     normalize_affix_id,
@@ -75,14 +75,6 @@ from solve import (
     with_pair_lock,
 )
 from solve_verdict import solution_verdict
-
-_SYNC_NAMES = ['ASTROLABE_SEARCH_UNMODELED', 'ENUM_LIMIT', 'EvalGuard', 'Evaluator', 'GateEvaluator', 'PoolEvaluator', '_guarded_final_verdict', '_profile_meta', '_seed_res_summary', '_seed_sweep_init', '_seed_sweep_worker', 'affix_info', 'astrolabe_for_plan', 'build_astrolabe_space', 'build_stargod_space', 'collect_assumption_risks', 'concurrent', 'crossover_states', 'enemy_build_config', 'enforce_for_simulation', 'ensure_summon_pair_pool', 'find_owned_file', 'fmt', 'hill_climb', 'lineup_astrolabe_config', 'lineup_stargod_config', 'lineup_yuanhun_config', 'load_json', 'load_own_file', 'load_owned_contracts', 'load_rules', 'load_stage', 'make_configs', 'normalize_affix_id', 'optimize_astrolabe_plan', 'optimize_joint_loadout', 'optimize_stargod_plan', 'parse_attack_mults', 'parse_enemy', 'parse_own', 'parse_summon_pair', 'perturb_state', 'pick_best_affix', 'pool_neighbours', 'random_feasible_state', 'random_state', 'render_grid', 'robust_search_key', 'search_key', 'stage_contract_pairs', 'stargod_for_plan', 'start_states_from_default', 'summarize_astrolabe_space', 'summarize_seed_sweep', 'summarize_stargod_space', 'trim_pool', 'unmodeled_rule_verdict', 'validate_pool', 'validate_pool_contracts', 'with_pair_lock']
-
-
-def _sync_solve_bindings():
-    import solve as _solve
-    for _name in _SYNC_NAMES:
-        globals()[_name] = getattr(_solve, _name)
 
 
 def _build_solve_parser():
@@ -274,7 +266,6 @@ def _run_multi_seed_sweep(args, results, *, rules, stage, enemy, battle_seeds,
 
 
 def main(argv=None):
-    _sync_solve_bindings()
     args = _build_solve_parser().parse_args(argv)
     if args.max_evals is not None and args.max_evals < 0:
         raise SystemExit("--max-evals 不能为负数")
@@ -301,7 +292,7 @@ def main(argv=None):
             "--stargod-search / --astrolabe-search / --affix-search 同用；"
             "百变阵请用 --affix 指定")
 
-    rules = load_rules()          # sim/models/：一只精灵一个模型文件
+    rules = _solve_runtime.load_rules()          # sim/models/：一只精灵一个模型文件
     if args.stage_file:
         if not os.path.exists(args.stage_file):
             raise SystemExit(f"找不到关卡文件：{args.stage_file}")

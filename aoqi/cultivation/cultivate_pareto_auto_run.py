@@ -2,7 +2,6 @@
 """帕累托自动培养主循环与 CLI 编排（从 cultivate_pareto_auto.py 拆出）。"""
 from __future__ import annotations
 
-from . import cultivate_pareto_auto as _core
 from .cultivate_pareto_auto import (
     BLOCK_BASE_ORDER,
     CULTIVATE,
@@ -59,13 +58,6 @@ from .cultivate_pareto_auto import (
     time,
     write_json_atomic,
 )
-
-_CORE_EXPORTS = ['BLOCK_BASE_ORDER', 'CULTIVATE', 'CULTIVATION_SCAN', 'CultivationInterrupted', 'DEFAULT_BLOCKED_CACHE_TTL_HOURS', 'DEFAULT_TALENT_TARGET', 'POLICY', 'REPO', 'WRITE_UTILS', '_active_equipment_slots', '_apply_balance_delta', '_badge_actions_in_priority_order', '_badge_activate_preflight_reason', '_badge_upgrade_preflight_reason', '_balance_hash', '_balance_value', '_block_scores', '_compatible_equipment_candidates', '_equipment_breakthrough_preflight_reason', '_equipment_level_preflight_reason', '_equipment_slot_data', '_equipment_targets_from_snapshot', '_mark_next_starwheel_slot_lighted', '_merge_scan_states', '_scan_js', '_slot_action_scores', '_source_parts_in_priority_order', '_source_preflight_reason', '_stargod_level_cost', '_stargod_slot_scores', '_stargod_slot_usable', '_stargod_step_costs', '_starwheel_preflight_reason', '_talent_gold_cost', 'allocate_action_caps', 'build_parser', 'choose_proficient_id', 'choose_twinkle_chains', 'classify_block_error', 'compact_result', 'cultivate_pareto', 'filter_blocked_cache', 'is_cacheable_block_error', 'json', 'load_blocked_cache', 'merge_stop_reasons', 'os', 'save_blocked_cache', 'signal', 'snapshot_twinkle_meta', 'stargod_slots_from_snapshot', 'sys', 'time', 'write_json_atomic']  # noqa: F841
-
-
-def _sync_core_bindings():
-    for _name in _CORE_EXPORTS:
-        globals()[_name] = getattr(_core, _name)
 
 
 def _init_run_auto_context(pareto, state, pet_ids, priority_pet_ids, log,
@@ -148,7 +140,6 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
              pet_action_cap: int = 0,
              progress=None, should_stop=None, on_action=None,
              max_attempts: int = 0) -> dict:
-    _sync_core_bindings()
     (actions_log, blocked_cache, talent_target, pet_action_cap, frontier, raw_pets,
      balances, preflight_blocks, preflight_skipped, pet_caps, stop_reasons,
      action_count, attempt_count, attempt_limit, attempt_limit_recorded,
@@ -802,7 +793,6 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
                blocked_cache_path: str | None = None,
                blocked_cache_ttl_hours: float = DEFAULT_BLOCKED_CACHE_TTL_HOURS,
                progress=None, checkpoint=None, should_stop=None) -> dict:
-    _sync_core_bindings()
     """复用同一登录会话连续执行多轮“实时扫描 → 帕累托前沿 → 培养”。
 
     max_rounds=1 保持单轮行为；max_rounds=0 表示直到某轮没有实际写入（材料耗尽/
@@ -1012,7 +1002,6 @@ def run_rounds(client, cult, pareto, scan, eras: list[str], *, apply: bool = Fal
 
 
 def main(argv: list[str] | None = None) -> int:
-    _sync_core_bindings()
     args = build_parser().parse_args(argv)
     try:
         out_path = WRITE_UTILS.assert_outside_repo(args.out, label="--out", repo_root=REPO)

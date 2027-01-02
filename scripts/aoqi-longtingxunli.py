@@ -23,6 +23,7 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi.core import api_client  # noqa: E402
 from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.events import local_confirm_gate as LOCAL_CONFIRM_GATE
 from aoqi.events.longtingxunli import (  # noqa: E402,F401
     BOSS_PLANS,
     CMD_BUY_ENERGY,
@@ -83,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.apply and args.op == "fight":
         want = [str(args.confirm_stage).strip()] if str(args.confirm_stage or "").strip() else None
-        ok_confirm, confirm_issues, _ = wu.validate_local_confirm_file(args.confirm_file, want)
+        ok_confirm, confirm_issues, _ = LOCAL_CONFIRM_GATE.validate_file(args.confirm_file, want)
         if not ok_confirm:
             print("错误：本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：", file=sys.stderr)
             for issue in confirm_issues:

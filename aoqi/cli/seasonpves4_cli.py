@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aoqi.challenges import challenge_policy
 from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.events import local_confirm_gate as LOCAL_CONFIRM_GATE
 
 CHALLENGE_POLICY = challenge_policy
 from aoqi.events.seasonpves4 import (  # noqa: E402,F401
@@ -166,7 +167,7 @@ def run_main(argv: list[str] | None = None, *, load_api) -> int:
     local_confirm_summary: dict[str, Any] = {}
     if args.op == "challenge" and args.apply:
         want = [str(args.confirm_stage).strip()] if str(args.confirm_stage or "").strip() else None
-        ok_confirm, confirm_issues, local_confirm_summary = wu.validate_local_confirm_file(args.confirm_file, want)
+        ok_confirm, confirm_issues, local_confirm_summary = LOCAL_CONFIRM_GATE.validate_file(args.confirm_file, want)
         if not ok_confirm:
             print("错误：本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：", file=sys.stderr)
             for issue in confirm_issues:

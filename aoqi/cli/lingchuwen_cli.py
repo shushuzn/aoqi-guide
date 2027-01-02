@@ -15,6 +15,7 @@ from typing import Any
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aoqi.core import owned_contracts as OWNED_CONTRACTS  # noqa: E402,F401
 from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.events import local_confirm_gate as LOCAL_CONFIRM_GATE
 from aoqi.newbie.lingchuwen import (  # noqa: E402,F401
     _STREAM_STDERR_LOCK,
     ACTIVITY_ID,
@@ -332,7 +333,7 @@ def run_main(argv: list[str] | None = None, *, load_api, load_fallback) -> int:
     local_confirm_summary: dict[str, Any] = {}
     if args.op == "fight" and args.apply:
         want_stage = f"wen{normalize_stage(args.stage)}"
-        ok_confirm, confirm_issues, local_confirm_summary = wu.validate_local_confirm_file(args.confirm_file, [want_stage])
+        ok_confirm, confirm_issues, local_confirm_summary = LOCAL_CONFIRM_GATE.validate_file(args.confirm_file, [want_stage])
         if not ok_confirm:
             print("错误：本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：", file=sys.stderr)
             for issue in confirm_issues:

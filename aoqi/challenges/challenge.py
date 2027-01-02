@@ -59,6 +59,7 @@ from typing import Any, Callable
 
 from aoqi.core import api_client, op_guard
 from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.events import local_confirm_gate as LOCAL_CONFIRM_GATE
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -779,7 +780,7 @@ def execute_once(plan_path: str, confirm_hash: str, user_said: str, out_path: st
         if os.path.exists(battle_log_target):
             raise PlanError(f"战斗日志文件已存在，拒绝覆盖：{battle_log_out}")
     plan = validate_plan(load_plan(plan_path), guard_task_path=guard_task_path)
-    ok_confirm, confirm_issues, _confirm_summary = WRITE_UTILS.validate_local_confirm_file(
+    ok_confirm, confirm_issues, _confirm_summary = LOCAL_CONFIRM_GATE.validate_file(
         confirm_file, [str(plan.get("stage") or "")])
     if not ok_confirm:
         raise PlanError("本地模拟确认门禁未通过，已阻断挑战且未发送任何写请求：" + "；".join(confirm_issues))

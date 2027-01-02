@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 架构分层与去重收口：`aoqi/core` 解除对 `lineup/spirits_index` 的反向依赖（实现迁入 `spirits_index_core`）并删除对 `aoqi.events` 的 gate 反向包装，改用 AST 级越层门禁；删除自动培养与求解 CLI 的运行时 `globals()` 同步，改为显式运行时访问；`sim/` 增加被动 `__init__.py` 包声明；拆分 `newbietraining_report`、`longtingxunli_protocol`、`qualifying_protocol`、`cultivate_pareto_lineage` 与 `stargod_scan_cli`，并新增禁止 `globals()` 同步与 `core` 越层的守卫测试。
 - 移除旧平铺兼容层：`aoqi/compat/__init__.py` 与 `aoqi/__init__.py` 的兼容 `__getattr__` 已删除，全部生产代码、脚本与测试改为子包静态导入，新增禁止旧兼容别名导入的架构门禁。
 - 统一 sim 导入身份：`owned_model_gate` 仅使用顶层 `owned_contracts`；`newbietraining_battle_infer` 延迟按顶层模块加载 `replay_gate`；`_sim_bootstrap` 在 `sys.modules` 中同步顶层/包内两个名称；`scripts/_bootstrap.py` 同步加入 `sim/` 路径，修复 `aoqi-owned-model-gate.py` 直接运行找不到模块。
 - 回归兑换申请核心拆分：道具解析、JS 构造、进化预检与严格快照读取迁入 `aoqi/exchange/reback_exchange_apply_core.py`，`reback_exchange_apply.py` 降至约 810 行并保留全部导出名与请求头导入兼容；模块预算同步收紧至 1240 行。
