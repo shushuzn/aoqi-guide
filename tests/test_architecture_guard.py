@@ -264,3 +264,13 @@ def test_solve_config_module_split():
         assert f"def {name}(" in src, name
     solve = open(os.path.join(ROOT, "sim", "solve.py"), encoding="utf-8").read()
     assert "from solve_config import" in solve
+
+
+def test_confirm_lineup_module_split():
+    path = os.path.join(ROOT, "sim", "confirm_lineup.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("parse_lineup", "validate_lineup", "validate_pool_contracts", "load_lineups"):
+        assert f"def {name}(" in src, name
+    confirm = open(os.path.join(ROOT, "sim", "confirm.py"), encoding="utf-8").read()
+    assert "from confirm_lineup import" in confirm
