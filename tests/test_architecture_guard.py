@@ -280,6 +280,18 @@ def test_engine_ops_target_mixin_split():
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
 
 
+def test_challenge_candidates_core_module_split():
+    path = os.path.join(ROOT, "aoqi", "challenges", "challenge_candidates_core.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("match_owned_to_catalog", "score_candidate", "build_prereq_chain", "load_bridge_index"):
+        assert f"def {name}(" in src, name
+    core = open(os.path.join(ROOT, "aoqi", "challenges", "challenge_candidates.py"), encoding="utf-8").read()
+    assert "from .challenge_candidates_core import" in core
+    assert "def build_candidates(" in core
+    assert len(core.splitlines()) <= 800
+
+
 def test_newbietraining_parser_extracted_from_main():
     core = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining.py"), encoding="utf-8").read()
     assert "def build_parser() -> argparse.ArgumentParser:" in core

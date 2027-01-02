@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 可获取精灵候选核心拆分：图鉴匹配、前置链、收益评分与桥接索引加载迁入 `aoqi/challenges/challenge_candidates_core.py`，`challenge_candidates.py` 降至约 700 行并保留全部导出名兼容。
 - 架构门禁继续收紧：模块预算 1320→1265 行、函数预算 720→660 行；`newbietraining.main` 的参数解析块抽为 `build_parser()`，主流程减少约 55 行。
 - 全民挑战·温准备辅助拆分：路径常量、求解/确认命令构造、缓存键、面板刷新与进程执行辅助迁入 `aoqi/newbie/lingchuwen_prepare.py`，`lingchuwen.py` 降至约 660 行并保留全部导出名兼容；新增拆分回归断言。
 - 兼容入口首批清零：将仅被测试使用的 67 个旧平铺别名改为直接子包导入，`aoqi/compat/__init__.py` 兼容别名从 103 个缩减到 36 个，保留的均为生产代码仍在使用的入口。
