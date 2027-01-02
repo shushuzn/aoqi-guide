@@ -896,6 +896,20 @@ def test_lingchuwen_core_package_shared():
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
 
+def test_longtingxunli_core_package_shared():
+    from aoqi import longtingxunli as ltxl
+    assert ltxl.CMD_INFO and ltxl.MAX_ENERGY > 0
+    assert callable(ltxl.build_plan) and callable(ltxl.evaluate_outcome) and callable(ltxl.build_assist_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "longtingxunli.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 1300
+    script = open(os.path.join(SCRIPTS, "aoqi-longtingxunli.py"), encoding="utf-8").read()
+    assert "from aoqi.longtingxunli import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def build_plan(" not in script and "def evaluate_outcome(" not in script
+    assert len(script.splitlines()) < 340
+    print("  ok  龙庭巡礼核心解析/规划/结算/JS 构造由 aoqi.longtingxunli 统一提供，脚本保留 CLI 与可注入 API 入口")
+
 def test_activity_config_package_shared():
     from aoqi import activity_config as ac
     assert ac.parse_simple_params("PetOpen,7266,0") == {"kind": "PetOpen", "raceId": 7266}
