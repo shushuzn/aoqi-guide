@@ -278,7 +278,7 @@ def test_exchange_policy_package_shared():
         if name == "aoqi-reback-exchange-apply.py":
             source = open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8").read()
         if name == "aoqi-next-step.py":
-            source = open(os.path.join(ROOT, "aoqi", "next_step.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "tools", "next_step.py"), encoding="utf-8").read()
         if name == "aoqi-eternalbattlefield-shop.py":
             source = open(os.path.join(ROOT, "aoqi", "shop", "eternalbattlefield_shop.py"), encoding="utf-8").read()
         if name == "aoqi-qualifying-shop.py":
@@ -1075,12 +1075,12 @@ def test_lingchuwen_core_package_shared():
     from aoqi import lingchuwen as lcw
     assert lcw.ACTIVITY_ID == 5955 and lcw.PET_RACE_ID == 7779
     assert callable(lcw.run_prepare) and callable(lcw.build_plan) and callable(lcw.resolve_sim_profile)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "lingchuwen.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "newbie", "lingchuwen.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert "from . import newbietraining_fallback" not in pkg_src
     assert len(pkg_src.splitlines()) < 1600
     script = open(os.path.join(SCRIPTS, "aoqi-lingchuwen.py"), encoding="utf-8").read()
-    assert "from aoqi.lingchuwen import (" in script
+    assert "from aoqi.newbie.lingchuwen import (" in script
     assert "def run_prepare(" not in script and "def load_fallback_module(" in script and "def main(" in script
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
     assert "from aoqi.cli.lingchuwen_cli import (" in script
@@ -1185,14 +1185,14 @@ def test_eternalbattlefield_core_package_shared():
     from aoqi import eternalbattlefield as ebf
     assert ebf.CMD_INFO == "1008_20240705_ebf0" and callable(ebf.parse_info_response)
     assert callable(ebf.build_plan) and callable(ebf.evaluate_outcome) and callable(ebf.record_fight_attempt)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "eternalbattlefield.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "activity", "eternalbattlefield.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 630
     script = open(os.path.join(SCRIPTS, "aoqi-eternalbattlefield.py"), encoding="utf-8").read()
-    assert "from aoqi.eternalbattlefield import (" in script and "def main(" in script
+    assert "from aoqi.activity.eternalbattlefield import (" in script and "def main(" in script
     assert "def load_api_module(" in script and "def build_plan(" not in script
     assert len(script.splitlines()) < 350
-    print("  ok  永恒战场战役解析/计划/JS/战报判定由 aoqi.eternalbattlefield 统一提供，脚本保留注入入口与 CLI")
+    print("  ok  永恒战场战役解析/计划/JS/战报判定由 aoqi.activity.eternalbattlefield 统一提供，脚本保留注入入口与 CLI")
 
 def test_relation_core_package_shared():
     from aoqi import relation as rel
@@ -1370,15 +1370,15 @@ def test_honor_medal_core_package_shared():
 def test_diamond_task_core_package_shared():
     from aoqi import diamond_task as dtask
     assert dtask.TASK_EXT == "TimelinessActExtension" and callable(dtask.make_action_plan)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "diamond_task.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "activity", "diamond_task.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 540
     script = open(os.path.join(SCRIPTS, "aoqi-diamond-task.py"), encoding="utf-8").read()
-    assert "from aoqi.diamond_task import (" in script
+    assert "from aoqi.activity.diamond_task import (" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def make_action_plan(" not in script and "def normalize_task_state(" not in script
     assert len(script.splitlines()) < 500
-    print("  ok  钻石任务状态归一/动作计划/JS 构造由 aoqi.diamond_task 统一提供，脚本保留门禁与写入编排")
+    print("  ok  钻石任务状态归一/动作计划/JS 构造由 aoqi.activity.diamond_task 统一提供，脚本保留门禁与写入编排")
 
 def test_mail_core_package_shared():
     from aoqi import mail as ml
@@ -1409,14 +1409,14 @@ def test_contract_core_package_shared():
 def test_next_step_core_package_shared():
     from aoqi import next_step as ns
     assert ns.DEFAULT_OUT.endswith("aoqi-next-step.json") and callable(ns.build_report)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "next_step.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "next_step.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 930
     script = open(os.path.join(SCRIPTS, "aoqi-next-step.py"), encoding="utf-8").read()
-    assert "from aoqi.next_step import (" in script and "def main(" in script
+    assert "from aoqi.tools.next_step import (" in script and "def main(" in script
     assert "def build_report(" not in script and "def check_freshness(" not in script
     assert len(script.splitlines()) < 170
-    print("  ok  下一步建议来源校验/收集/报告构建由 aoqi.next_step 统一提供，脚本保留 CLI 入口")
+    print("  ok  下一步建议来源校验/收集/报告构建由 aoqi.tools.next_step 统一提供，脚本保留 CLI 入口")
 
 def test_petskin_core_package_shared():
     from aoqi import petskin as ps

@@ -16,7 +16,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 from aoqi import affix as AFFIX  # noqa: E402,F401
 from aoqi import owned_contracts as OWNED_CONTRACTS  # noqa: E402,F401
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.lingchuwen import (  # noqa: E402,F401
+from aoqi.newbie.lingchuwen import (  # noqa: E402,F401
     _STREAM_STDERR_LOCK,
     ACTIVITY_ID,
     ACTIVITY_POLICY,

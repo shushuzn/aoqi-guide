@@ -27,7 +27,7 @@ from aoqi.cli.lingchuwen_cli import (
 from aoqi.cli.lingchuwen_cli import (
     run_main,
 )
-from aoqi.lingchuwen import (  # noqa: E402,F401
+from aoqi.newbie.lingchuwen import (  # noqa: E402,F401
     _STREAM_STDERR_LOCK,
     ACTIVITY_ID,
     ACTIVITY_POLICY,

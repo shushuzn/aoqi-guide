@@ -21,11 +21,11 @@ import threading
 import time
 from typing import Any
 
-from . import affix as AFFIX
-from . import owned_contracts as OWNED_CONTRACTS
-from . import write_utils as WRITE_UTILS
+from .. import affix as AFFIX
+from .. import owned_contracts as OWNED_CONTRACTS
+from .. import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DATA_DIR = os.path.dirname(REPO)
 DEFAULT_ARTIFACT_DIR = os.path.join(DATA_DIR, "aoqi-lingchuwen-artifacts")

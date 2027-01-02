@@ -130,6 +130,12 @@ def __getattr__(name: str):
     if name == "activity_templates_part3":
         from .activity import activity_templates_part3
         return activity_templates_part3
+    if name == "diamond_task":
+        from .activity import diamond_task
+        return diamond_task
+    if name == "eternalbattlefield":
+        from .activity import eternalbattlefield
+        return eternalbattlefield
     if name == "challenge":
         from .challenges import challenge
         return challenge
@@ -145,6 +151,9 @@ def __getattr__(name: str):
     if name == "challenge_strategies":
         from .challenges import challenge_strategies
         return challenge_strategies
+    if name == "lingchuwen":
+        from .newbie import lingchuwen
+        return lingchuwen
     if name == "lingchuwen_loop":
         from .newbie import lingchuwen_loop
         return lingchuwen_loop
@@ -337,6 +346,9 @@ def __getattr__(name: str):
     if name == "mail":
         from .tools import mail
         return mail
+    if name == "next_step":
+        from .tools import next_step
+        return next_step
     if name == "service_content":
         from .tools import service_content
         return service_content

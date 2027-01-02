@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 业务流程核心归入对应子包：`lingchuwen` 迁入 `aoqi/newbie/`；`diamond_task`、`eternalbattlefield` 迁入 `aoqi/activity/`；`next_step` 迁入 `aoqi/tools/`，顶层平铺模块降至 14 个。
+- 架构门禁收紧：禁止顶层保留对应活动/逐梦/流程模块，顶层平铺模块上限收紧到 15。
 - 通用工具核心子包化：`affix`、`mail`、`gui`、`sim_profile`、`ss4_tree`、`service_content` 迁入 `aoqi/tools/`，顶层平铺模块降至 18 个。
 - 架构门禁收紧：锁定 `aoqi/tools/` 子包，禁止顶层保留对应通用工具模块，顶层平铺模块上限收紧到 20。
 - 玩法流程核心回归对应领域子包：`challenge` 迁入 `aoqi/challenges/`；`cultivate`、`cultivation_policy`、`cultivation_scan` 迁入 `aoqi/cultivation/`；`lingchuwen_loop`、`newbietraining` 迁入 `aoqi/newbie/`，顶层平铺模块降至 24 个。
@@ -53,7 +55,7 @@
 - 星神魔盒兑换核心下沉：将 `scripts/aoqi-stargod-exchange.py` 的页签目录、限购状态、兑换计划、读写 JS 模板与应用评估迁入 `aoqi/stargod/stargod_exchange.py`；脚本保留`guard_check`/`guard_step` 写操作门禁、`--a。
 - 活跃福利签到核心下沉：将 `scripts/aoqi-urc.py` 的活动常量、TAB1 奖励目录、SSS 任选池、状态归一、任选计划、JS 构造与领取状态核验迁入 `aoqi/events/urc.py`；脚本保留可注入 API/拥有刷新/门禁入口、`apply_select` 写编排、参数解析与 CLI。
 - 精灵羁绊/团队核心下沉：将 `scripts/aoqi-relation.py` 的 2_43 命令常量、状态归一、激活/战力验证/阶段领奖计划、JS 构造与写后回读核验迁入 `aoqi/relation.py`；脚本保留`load_api_module` 注入、参数解析、CLI `main` 。
-- 永恒战场核心下沉：将 `scripts/aoqi-eternalbattlefield.py` 的协议常量、战役状态解析、增益/挑战计划、状态与动作 JS 构造、战报/失败即停判定及尝试台账迁入 `aoqi/eternalbattlefield.py`；脚本保留`load_api_module`。
+- 永恒战场核心下沉：将 `scripts/aoqi-eternalbattlefield.py` 的协议常量、战役状态解析、增益/挑战计划、状态与动作 JS 构造、战报/失败即停判定及尝试台账迁入 `aoqi/activity/eternalbattlefield.py`；脚本保留`load_api_module`。
 - 通用精灵领取/进化核心下沉：将 `scripts/aoqi-claim-apply.py` 的活动目录、目标规格、快照/前置解析、计划、读写 JS 构造与回读核验迁入 `aoqi/exchange/claim_apply_core.py`；脚本保留`load_claim_check`/`load_api_modu。
 - 联盟商店核心下沉：将 `scripts/aoqi-league-shop.py` 的配置解析、限购/解锁快照归一、任选与养成计划、协议 JS 构造与刷新状态收口迁入 `aoqi/shop/league_shop.py`；脚本保留写操作门禁、`--apply --user-said` 编排、CLI。
 - 月福利中心商店核心下沉：将 `scripts/aoqi-monthly-welfare.py` 的配置解析、快照归一、任选/养成计划、协议 JS 构造与刷新状态收口迁入 `aoqi/events/monthly_welfare.py`；脚本保留写操作门禁、`--apply --user-said` 编排、CL。
@@ -70,16 +72,16 @@
 - 模拟器画像核心下沉公共包：将 `scripts/aoqi-sim-profile.py` 的面板/星神/星轨/元魂/效果配置解析、概率与标记汇总、账号快照导出迁入 `aoqi/tools/sim_profile.py`；脚本保留CLI `main` 与静态兼容导出，由 807 行收紧到约 118 行。
 - 荣誉勋章核心下沉公共包：将 `scripts/aoqi-honor-medal.py` 的荣誉值/成就状态概览、奖励解析、成就/等级领取计划、读写 JS 构造与回读校验迁入 `aoqi/events/honor_medal.py`；脚本仅保留协议说明、CLI `main` 与静态兼容导出，由 796 行收紧到约 228 行。
 - 拆分脚本索引文档：将 `skills/aoqi-guide/references/scripts-index.md` 的 90 条脚本明细按活动/商店/挑战、账号/养成、公共模块/门禁/归档拆为 `index-activity.md`、`index-account.md`、`index-core。
-- 钻石任务纯逻辑下沉公共包：将 `scripts/aoqi-diamond-task.py` 的任务状态归一、活跃领取/日常动作计划、读写 JS 构造与回包判定迁入 `aoqi/diamond_task.py`；脚本保留写操作门禁、实际发送/回读编排、可注入 `load_api_module` 与。
+- 钻石任务纯逻辑下沉公共包：将 `scripts/aoqi-diamond-task.py` 的任务状态归一、活跃领取/日常动作计划、读写 JS 构造与回包判定迁入 `aoqi/activity/diamond_task.py`；脚本保留写操作门禁、实际发送/回读编排、可注入 `load_api_module` 与。
 - 邮件接口核心下沉公共包：将 `scripts/aoqi-mail.py` 的邮件状态归一、附件解析、领取/已读/删除计划与读写 JS 构造迁入 `aoqi/tools/mail.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 894 行收紧到约 437 行。
 - 契约兽核心下沉公共包：将 `scripts/aoqi-contract.py` 的状态解析、配对/绑定/解绑计划与读写 JS 构造迁入 `aoqi/contract.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 899 行收紧到约 286 行。
-- 下一步建议核心下沉公共包：将 `scripts/aoqi-next-step.py` 的来源新鲜度校验、账号快照收集、尝试台账与报告构建迁入 `aoqi/next_step.py`；脚本仅保留 CLI `main` 与静态兼容导出，由 969 行收紧到约 125 行。
+- 下一步建议核心下沉公共包：将 `scripts/aoqi-next-step.py` 的来源新鲜度校验、账号快照收集、尝试台账与报告构建迁入 `aoqi/tools/next_step.py`；脚本仅保留 CLI `main` 与静态兼容导出，由 969 行收紧到约 125 行。
 - 活动静态数据拆分 JS 模板：将 `aoqi/activity/activity_data.py` 中约 2640 行的 `ACTIVITY_JS_TEMPLATE` 拆到 `aoqi/activity/activity_templates.py`，`activity_data.py` 保留规则。
 - 精灵皮肤核心下沉公共包：将 `scripts/aoqi-petskin.py` 的皮肤状态归一、选项/计划、读写 JS 构造、回包与回读解析迁入 `aoqi/pet/petskin.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 132。
 - 排位赛核心下沉公共包：将 `scripts/aoqi-qualifying.py` 的状态解析、计划、JS 构造、对局流程、摘要与回读逻辑迁入 `aoqi/events/qualifying.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1。
 - 每日签到/活跃核心下沉公共包：将 `scripts/aoqi-daily.py` 的每日状态解析、签到/领取/自选计划、读写 JS 构造与可领校验迁入 `aoqi/exchange/daily_core.py`；脚本保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出。
 - 龙庭巡礼核心下沉公共包：将 `scripts/aoqi-longtingxunli.py` 的状态解析、计划、JS 构造、结算评估与参数解析迁入 `aoqi/events/longtingxunli.py`；脚本仅保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导。
-- 全民挑战·温核心下沉公共包：将 `scripts/aoqi-lingchuwen.py` 的状态解析、计划、JS 构造、结算评估、候选池、求解/确认命令与 prepare 流程迁入 `aoqi/lingchuwen.py`；脚本仅保留原始模块说明、可注入 `load_api_module`/`l。
+- 全民挑战·温核心下沉公共包：将 `scripts/aoqi-lingchuwen.py` 的状态解析、计划、JS 构造、结算评估、候选池、求解/确认命令与 prepare 流程迁入 `aoqi/newbie/lingchuwen.py`；脚本仅保留原始模块说明、可注入 `load_api_module`/`l。
 - 神裁探秘核心下沉公共包：将 `scripts/aoqi-seasonpves4.py` 的状态解析、计划生成、JS 构造、结算评估、分页读取与写后回读编排迁入 `aoqi/events/seasonpves4.py`，改用静态 `challenge_policy` 导入；脚本仅保留原始模块说明、可注入 `lo。
 - 通用精灵领取/进化 JS 模板下沉公共包：将 `scripts/aoqi-claim-apply.py` 的 `READ_JS_TEMPLATE` 与 `APPLY_JS_TEMPLATE`（约 315 行）拆入 `aoqi/exchange/claim_apply_templates.py`，脚本改为静态导入并。
 - 联盟商店 JS 模板下沉公共包：将 `scripts/aoqi-league-shop.py` 的 `READ_JS_TEMPLATE` 与 `BUY_JS_TEMPLATE`（约 625 行）拆入 `aoqi/shop/league_shop_templates.py`，脚本改为静态导入并保留。

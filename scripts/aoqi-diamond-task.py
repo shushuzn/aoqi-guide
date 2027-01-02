@@ -40,7 +40,7 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.diamond_task import (  # noqa: E402,F401
+from aoqi.activity.diamond_task import (  # noqa: E402,F401
     ACTION_META,
     DAY_TASK_IDS,
     DAY_THRESHOLDS,

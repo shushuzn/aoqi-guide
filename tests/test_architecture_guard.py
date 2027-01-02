@@ -109,7 +109,7 @@ def test_scripts_use_shared_bootstrap():
 
 def test_domain_subpackages_and_import_direction():
     flat = [n for n in os.listdir(os.path.join(ROOT, "aoqi")) if n.endswith(".py") and n != "__init__.py"]
-    assert len(flat) <= 20, len(flat)
+    assert len(flat) <= 15, len(flat)
     assert not [n for n in flat if n.endswith("_cli.py")], "CLI 核心应位于 aoqi/cli/"
     assert not [n for n in flat if n.startswith("cultivate_")], "养成核心应位于 aoqi/cultivation/"
     assert not [n for n in flat if n.startswith("activity_")], "活动核心应位于 aoqi/activity/"
@@ -123,6 +123,7 @@ def test_domain_subpackages_and_import_direction():
     assert not [n for n in flat if n in {"arena.py", "formation.py", "lineup_audit.py", "multiform.py", "spirits_archive.py", "spirits_index.py"}], "阵容与图鉴核心应位于 aoqi/lineup/"
     assert not [n for n in flat if n in {"challenge.py", "cultivate.py", "cultivation_policy.py", "cultivation_scan.py", "lingchuwen_loop.py", "newbietraining.py"}], "挑战/培养/逐梦核心应位于对应子包"
     assert not [n for n in flat if n in {"affix.py", "mail.py", "gui.py", "sim_profile.py", "ss4_tree.py", "service_content.py"}], "通用工具核心应位于 aoqi/tools/"
+    assert not [n for n in flat if n in {"lingchuwen.py", "diamond_task.py", "eternalbattlefield.py", "next_step.py"}], "活动/逐梦/流程核心应位于对应子包"
     offenders = []
     for base in ("aoqi", "sim"):
         for dirpath, _, filenames in os.walk(os.path.join(ROOT, base)):

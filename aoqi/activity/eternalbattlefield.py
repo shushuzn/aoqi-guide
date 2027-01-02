@@ -14,7 +14,7 @@ from typing import Any
 from aoqi import write_utils as WRITE_UTILS
 from aoqi.parsing import to_int_reject_bool as _as_int
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-eternalbattlefield.json")
 DEFAULT_ATTEMPT_LEDGER = os.path.join(os.path.dirname(REPO), "aoqi-eternalbattlefield-attempts.json")
 

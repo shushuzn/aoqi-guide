@@ -28,7 +28,7 @@ REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.next_step import (  # noqa: E402,F401
+from aoqi.tools.next_step import (  # noqa: E402,F401
     ACTIVITY_LABELS,
     DEFAULT_ATTEMPT_LEDGER,
     DEFAULT_OUT,

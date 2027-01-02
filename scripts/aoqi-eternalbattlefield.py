@@ -25,7 +25,7 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.eternalbattlefield import (  # noqa: E402,F401
+from aoqi.activity.eternalbattlefield import (  # noqa: E402,F401
     CAMPAIGN_META,
     CMD_CHOOSE_RESULT,
     CMD_EXCHANGE,
