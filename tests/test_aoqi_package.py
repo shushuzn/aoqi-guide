@@ -850,6 +850,17 @@ def test_league_shop_templates_package_shared():
     assert len(script.splitlines()) < 1100
     print("  ok  联盟商店读写 JS 模板由 aoqi.league_shop_templates 统一提供，脚本静态导入")
 
+def test_claim_apply_templates_package_shared():
+    from aoqi import claim_apply_templates as cat
+    assert len(cat.READ_JS_TEMPLATE) > 1500 and len(cat.APPLY_JS_TEMPLATE) > 5000
+    tpl = open(os.path.join(ROOT, "aoqi", "claim_apply_templates.py"), encoding="utf-8").read()
+    assert "importlib" not in tpl and "spec_from_file_location" not in tpl
+    script = open(os.path.join(SCRIPTS, "aoqi-claim-apply.py"), encoding="utf-8").read()
+    assert "from aoqi.claim_apply_templates import" in script
+    assert 'READ_JS_TEMPLATE = r"""' not in script and 'APPLY_JS_TEMPLATE = r"""' not in script
+    assert len(script.splitlines()) < 900
+    print("  ok  通用精灵领取/进化读写 JS 模板由 aoqi.claim_apply_templates 统一提供，脚本静态导入")
+
 def test_activity_config_package_shared():
     from aoqi import activity_config as ac
     assert ac.parse_simple_params("PetOpen,7266,0") == {"kind": "PetOpen", "raceId": 7266}
