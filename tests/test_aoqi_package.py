@@ -896,10 +896,11 @@ def test_claim_apply_templates_package_shared():
     tpl = open(os.path.join(ROOT, "aoqi", "claim_apply_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
     script = open(os.path.join(SCRIPTS, "aoqi-claim-apply.py"), encoding="utf-8").read()
-    assert "from aoqi.claim_apply_templates import" in script
+    core = open(os.path.join(ROOT, "aoqi", "claim_apply_core.py"), encoding="utf-8").read()
+    assert "from aoqi.claim_apply_templates import" in core
     assert 'READ_JS_TEMPLATE = r"""' not in script and 'APPLY_JS_TEMPLATE = r"""' not in script
-    assert len(script.splitlines()) < 900
-    print("  ok  通用精灵领取/进化读写 JS 模板由 aoqi.claim_apply_templates 统一提供，脚本静态导入")
+    assert len(script.splitlines()) < 340
+    print("  ok  通用精灵领取/进化读写 JS 模板由 aoqi.claim_apply_templates 统一提供，公共核心静态导入")
 
 def test_seasonpves4_core_package_shared():
     from aoqi import seasonpves4 as sp
@@ -1006,6 +1007,20 @@ def test_league_shop_core_package_shared():
     assert "def build_plan(" not in script and "def shop_overview(" not in script
     assert len(script.splitlines()) < 380
     print("  ok  联盟商店配置/快照/计划/JS/刷新状态由 aoqi.league_shop 统一提供，脚本保留写入编排与 CLI")
+
+def test_claim_apply_core_package_shared():
+    from aoqi import claim_apply_core as ca
+    assert ca.EVO_CMD == "1022_1" and ca.SUPPORTED
+    assert callable(ca.build_plan) and callable(ca.build_apply_js) and callable(ca.verify_plan)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "claim_apply_core.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 610
+    script = open(os.path.join(SCRIPTS, "aoqi-claim-apply.py"), encoding="utf-8").read()
+    assert "from aoqi.claim_apply_core import (" in script and "def main(" in script
+    assert "def load_api_module(" in script and "def load_refresh_module(" in script
+    assert "def build_plan(" not in script and "def verify_plan(" not in script
+    assert len(script.splitlines()) < 340
+    print("  ok  通用精灵领取/进化配置/计划/JS/核验由 aoqi.claim_apply_core 统一提供，脚本保留加载注入与 CLI")
 
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs

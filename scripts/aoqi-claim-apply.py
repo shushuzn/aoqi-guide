@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """领取「点亮文字」活动精灵：默认只读预览，--apply 才发送 1022_1 领取/进化请求。
 
 当前覆盖在期「点亮文字」活动入口：
@@ -22,6 +20,7 @@
 - 写请求逐只发送，任一失败立即停止且不重试；发送后无论成败都重新读取活动状态与背包/仓库
   做回读校验；结果 JSON 只能写到仓库外。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,614 +37,53 @@ SCRIPTS = HERE
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-claim-apply.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 
-
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import (
-    api_client,  # noqa: E402
-    claim_check,  # noqa: E402
-    preclaim,  # noqa: E402
+from aoqi import (  # noqa: E402
+    api_client,
+    claim_check,
+    preclaim,
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.claim_apply_templates import (  # noqa: E402,F401
-    APPLY_JS_TEMPLATE,
-    READ_JS_TEMPLATE,
+from aoqi.claim_apply_core import (  # noqa: E402,F401
+    ACTIVITY_PROBE,
+    EVO_CMD,
+    REQUIRED_TOKENS,
+    SUPPORTED,
+    TARGET_ACTIVITY_RACE,
+    _snapshot_int,
+    activity_specific_post_assertions,
+    build_apply_js,
+    build_plan,
+    build_read_js,
+    build_target_specs,
+    evaluate_activity,
+    find_predecessor,
+    parse_activities,
+    read_json,
+    snapshot_pets,
+    summarize,
+    summarize_response,
+    verify_plan,
 )
-
-TARGET_ACTIVITY_RACE = {
-    "lingchuvictoria": 7758,
-    "lingchudiamonddante": 7763,
-    "lingchublackdante": 7771,
-    "sssxingjiangchallenge": 7752,
-}
-# 活动 -> (只读探针 key, 探针模式, 判定器, 判定参数)；活动状态必须由服务端 po/pg 等真实字段确认。
-ACTIVITY_PROBE = {
-    "lingchuvictoria": ("lingchuvictoria", "xt", "token_open", {"requiredTokens": 8}),
-    "lingchudiamonddante": ("dante_diamond", "sa", "diamond_dante_diamond", {"costToken": 620}),
-    "lingchublackdante": ("dante_black", "sa", "diamond_dante_black", {"costToken": 620}),
-    "sssxingjiangchallenge": ("sssxingjiangchallenge", "sa", "xingjiang_open", {}),
-}
-SUPPORTED = list(TARGET_ACTIVITY_RACE)
-REQUIRED_TOKENS = 8
-EVO_CMD = "1022_1"
 
 
 def load_claim_check():
     return claim_check
 
-
 def load_api_module():
     return api_client
-
 
 def load_refresh_module():
     return preclaim
 
-
 refresh_is_stale = WRITE_UTILS.refresh_is_stale
+
 attach_refresh_status = WRITE_UTILS.attach_refresh_status
+
 result_exit_code = WRITE_UTILS.result_exit_code
-
-
-def read_json(path: str, *, label: str = "JSON 文件") -> Any:
-    return WRITE_UTILS.load_json_file(path, label=label)
-
-
-def parse_activities(value: str | None) -> list[str]:
-    if not value:
-        return list(SUPPORTED)
-    names = [x.strip() for x in str(value).replace("，", ",").split(",") if x.strip()]
-    if not names:
-        raise SystemExit("--activities 不能为空")
-    bad = [x for x in names if x not in TARGET_ACTIVITY_RACE]
-    if bad:
-        raise SystemExit(f"不支持的活动：{', '.join(bad)}（可选：{', '.join(SUPPORTED)}）")
-    out: list[str] = []
-    for n in names:
-        if n not in out:
-            out.append(n)
-    return out
-
-
-def build_target_specs(activities: list[str], evo_config: dict[str, Any], check_mod: Any) -> list[dict[str, Any]]:
-    """组装每个活动的只读探针与官方获得路线信息。"""
-    targets: list[dict[str, Any]] = []
-    for activity in activities:
-        probe_key, probe_mode, evaluator, evaluator_options = ACTIVITY_PROBE[activity]
-        if probe_key not in check_mod.PROBES:
-            raise SystemExit(f"缺少活动只读探针：{activity}")
-        probe = check_mod.PROBES[probe_key]
-        if probe.get("mode") != probe_mode:
-            raise SystemExit(f"活动探针模式不一致：{activity} 期望 {probe_mode}，实际 {probe.get('mode')}")
-        if probe_mode == "sa":
-            probe_cmd = "1019_0"
-            probe_payload = {"ai": int(probe["actId"])}
-        else:
-            probe_cmd = probe.get("cmd")
-            probe_payload = probe.get("payload")
-        race_id = int(TARGET_ACTIVITY_RACE[activity])
-        cfg = evo_config.get(str(race_id))
-        if not isinstance(cfg, dict):
-            raise SystemExit(f"官方进化配置缺少目标 raceId={race_id}（{activity}）")
-        evo_type = int(cfg.get("evoType") or 0)
-        cmd_evo_id = int(cfg.get("cmdEvoId") or 0)
-        if cmd_evo_id <= 0:
-            raise SystemExit(f"官方进化配置缺少 cmdEvoId：raceId={race_id}（{activity}）")
-        required = []
-        for rid in cfg.get("requiredRaces") or []:
-            required.append(int(rid))
-        names = [str(x) for x in (cfg.get("requiredNames") or [])]
-        req_rows = []
-        for idx, rid in enumerate(required):
-            name = names[idx] if idx < len(names) and names[idx] else f"raceId {rid}"
-            req_rows.append({
-                "raceId": rid,
-                "name": name,
-                "inherit": check_mod.predecessor_inherit(name),
-            })
-        targets.append({
-            "activity": activity,
-            "label": probe.get("label") or activity,
-            "targetRace": race_id,
-            "targetName": cfg.get("name") or "",
-            "evoType": evo_type,
-            "directAvailable": evo_type in (1, 3),
-            "evolveAvailable": evo_type in (2, 3),
-            "cmdEvoId": cmd_evo_id,
-            "required": req_rows,
-            "probeKey": probe_key,
-            "probeMode": probe_mode,
-            "probeCmd": probe_cmd,
-            "probePayload": probe_payload,
-            "evaluator": evaluator,
-            "evaluatorOptions": dict(evaluator_options),
-        })
-    return targets
-
-
-def build_read_js(targets: list[dict[str, Any]], wait_ms: int, read_throttle_ms: int = 300) -> str:
-    cfg = {
-        "waitMs": max(1000, int(wait_ms)),
-        "readThrottleMs": max(0, int(read_throttle_ms)),
-        "probes": [
-            {"key": t["activity"], "cmd": t["probeCmd"], "payload": t["probePayload"]}
-            for t in targets
-        ],
-    }
-    return READ_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
-
-
-def evaluate_activity(raw: Any, check_mod: Any, target: dict[str, Any] | None = None) -> tuple[bool | None, str, str, dict[str, Any]]:
-    if target is None:
-        return check_mod.evaluate_probe("token_open", raw, {"requiredTokens": REQUIRED_TOKENS})
-    evaluator = target.get("evaluator") or "token_open"
-    options = target.get("evaluatorOptions") or ({"requiredTokens": REQUIRED_TOKENS} if evaluator == "token_open" else {})
-    return check_mod.evaluate_probe(evaluator, raw, options)
-
-
-def _snapshot_int(value: Any, label: str, *, positive: bool = False) -> int:
-    """严格解析快照整数字段，拒绝布尔、浮点、空值与非数字字符串。"""
-    if isinstance(value, bool) or value is None:
-        raise ValueError(f"{label} 缺失或类型非法：{value!r}")
-    if isinstance(value, int):
-        num = value
-    elif isinstance(value, str) and value.strip().isdigit():
-        num = int(value.strip())
-    else:
-        raise ValueError(f"{label} 必须是整数：{value!r}")
-    if positive and num <= 0:
-        raise ValueError(f"{label} 必须为正整数：{value!r}")
-    if not positive and num < 0:
-        raise ValueError(f"{label} 必须为非负整数：{value!r}")
-    return num
-
-
-def snapshot_pets(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
-    """严格读取快照（pets 数组）与写接口回读（pack / warehouse 数组）。
-
-    任何非对象条目、缺失或非法 id/raceId/level 都抛 ValueError，不静默跳过，
-    避免拥有判定与写后回读把畸形记录当成“未拥有”而放行重复领取。
-    """
-    if not isinstance(snapshot, dict):
-        raise ValueError(f"精灵快照不是对象：{type(snapshot).__name__}")
-    raw_rows: list[tuple[dict[str, Any], str, str]] = []
-    for key, bag_name in (("pets", None), ("pack", "pack"), ("warehouse", "warehouse")):
-        raw = snapshot.get(key)
-        if raw is None:
-            continue
-        if not isinstance(raw, list):
-            raise ValueError(f"快照 {key} 必须是数组")
-        for idx, p in enumerate(raw):
-            if not isinstance(p, dict):
-                raise ValueError(f"快照 {key}[{idx}] 必须是对象")
-            raw_rows.append((p, str(p.get("bag") or bag_name or "pack"), f"{key}[{idx}]"))
-    pets = []
-    seen = set()
-    for p, default_bag, where in raw_rows:
-        pid = _snapshot_int(p.get("id"), f"{where}.id", positive=True)
-        race = _snapshot_int(p.get("raceId"), f"{where}.raceId", positive=True)
-        level_raw = p.get("level")
-        level = 0 if level_raw is None else _snapshot_int(level_raw, f"{where}.level", positive=False)
-        bag = str(p.get("bag") or default_bag)
-        key = (bag, pid)
-        if key in seen:
-            continue
-        seen.add(key)
-        pets.append({
-            "id": pid,
-            "raceId": race,
-            "name": str(p.get("name") or ""),
-            "level": level,
-            "bag": bag,
-        })
-    return pets
-
-
-def find_predecessor(target: dict[str, Any], pets: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """按配置顺序找已拥有的前置形态；优先背包、其次等级高，返回具体精灵实例。"""
-    for req in target.get("required") or []:
-        rid = int(req.get("raceId") or 0)
-        matches = [p for p in pets if p["raceId"] == rid]
-        if not matches:
-            continue
-        matches.sort(key=lambda p: (p["bag"] == "pack", p["level"], p["id"]), reverse=True)
-        sel = dict(matches[0])
-        sel["expectedName"] = req.get("name") or ""
-        sel["inherit"] = req.get("inherit") or "partial"
-        sel["candidateCount"] = len(matches)
-        return sel
-    return None
-
-
-def build_plan(snapshot: dict[str, Any], targets: list[dict[str, Any]],
-               mode: str, check_mod: Any) -> dict[str, Any]:
-    """根据只读快照生成领取计划：纯函数，不联网，便于单元测试与审计。"""
-    try:
-        pets = snapshot_pets(snapshot)
-        capacity_raw = snapshot.get("capacity")
-        capacity = 0 if capacity_raw is None else _snapshot_int(capacity_raw, "capacity", positive=False)
-        raw_activities = snapshot.get("activities")
-        if raw_activities is not None and not isinstance(raw_activities, dict):
-            raise ValueError("activities 必须是对象")
-    except ValueError as exc:
-        err = f"快照精灵记录非法：{exc}"
-        blocked_targets = []
-        for t in targets:
-            blocked_targets.append({
-                "activity": t["activity"], "label": t["label"],
-                "targetRace": t["targetRace"], "targetName": t["targetName"],
-                "beforeStatus": "invalid", "beforeClaimable": None,
-                "beforeReason": err, "beforeEvidence": {},
-                "action": "blocked", "path": None, "reason": err,
-            })
-        return {
-            "mode": mode, "capacity": 0, "packCount": 0,
-            "targets": blocked_targets, "canApply": False, "errors": [err],
-            "claimCount": 0, "skipCount": 0,
-        }
-    pack_count = sum(1 for p in pets if p["bag"] == "pack")
-    plan = {
-        "mode": mode,
-        "capacity": capacity,
-        "packCount": pack_count,
-        "targets": [],
-        "canApply": False,
-        "errors": [],
-    }
-    used_pred_ids: dict[int, str] = {}
-    used_target_races: dict[int, str] = {}
-    for t in targets:
-        raw = (raw_activities or {}).get(t["activity"])
-        claimable, status, reason, evidence = evaluate_activity(raw, check_mod, t)
-        item: dict[str, Any] = {
-            "activity": t["activity"],
-            "label": t["label"],
-            "targetRace": t["targetRace"],
-            "targetName": t["targetName"],
-            "beforeStatus": status,
-            "beforeClaimable": claimable,
-            "beforeReason": reason,
-            "beforeEvidence": evidence,
-            "action": "blocked",
-            "path": None,
-            "reason": "",
-        }
-        if status == "already_obtained":
-            item["action"] = "skip"
-            item["reason"] = "活动状态已为已获得（hg=true），不重复发送领取请求"
-            plan["targets"].append(item)
-            continue
-        if status != "claimable":
-            item["reason"] = f"活动当前不可领取：{reason}"
-            plan["errors"].append(f"{t['activity']}: {reason}")
-            plan["targets"].append(item)
-            continue
-        target_race = int(t["targetRace"])
-        if any(p["raceId"] == target_race for p in pets):
-            item["reason"] = f"目标精灵已拥有（raceId={target_race}），禁止重复领取"
-            plan["errors"].append(f"{t['activity']}: {item['reason']}")
-            plan["targets"].append(item)
-            continue
-        if target_race in used_target_races:
-            item["reason"] = f"目标精灵 raceId={target_race} 已被 {used_target_races[target_race]} 计划获取，禁止重复领取"
-            plan["errors"].append(f"{t['activity']}: {item['reason']}")
-            plan["targets"].append(item)
-            continue
-        pred = find_predecessor(t, pets)
-        item["predecessor"] = pred
-        choose_evolve = False
-        if mode == "direct":
-            if pred and t["evolveAvailable"]:
-                item["reason"] = (
-                    f"官方配置支持前置进化且账号已拥有前置实例 id={pred['id']}，"
-                    "固定走前置进化（不保留前置），禁止 --mode direct 直接新获得"
-                )
-                plan["errors"].append(f"{t['activity']}: {item['reason']}")
-                plan["targets"].append(item)
-                continue
-            choose_evolve = False
-        elif mode == "evolve":
-            choose_evolve = True
-        else:
-            choose_evolve = bool(pred and t["evolveAvailable"])
-        if choose_evolve:
-            if not t["evolveAvailable"]:
-                item["reason"] = "官方配置不允许放入进化，只能直接领取1级"
-                plan["errors"].append(f"{t['activity']}: {item['reason']}")
-                plan["targets"].append(item)
-                continue
-            if not pred:
-                item["reason"] = "未拥有可放入进化的前置形态"
-                plan["errors"].append(f"{t['activity']}: {item['reason']}")
-                plan["targets"].append(item)
-                continue
-            if pred["id"] in used_pred_ids:
-                item["reason"] = f"前置实例 id={pred['id']} 已被 {used_pred_ids[pred['id']]} 计划消耗，禁止重复使用"
-                plan["errors"].append(f"{t['activity']}: {item['reason']}")
-                plan["targets"].append(item)
-                continue
-            needs_move = pred["bag"] == "warehouse"
-            if needs_move and capacity > 0 and pack_count >= capacity:
-                item["reason"] = f"背包已满（{pack_count}/{capacity}），无法把前置形态取回背包"
-                plan["errors"].append(f"{t['activity']}: {item['reason']}")
-                plan["targets"].append(item)
-                continue
-            item.update({
-                "action": "claim",
-                "path": "evolve_inherit",
-                "pi": pred["id"],
-                "ri": t["targetRace"],
-                "evi": t["cmdEvoId"],
-                "ch": 1,
-                "needsMoveToBag": needs_move,
-                "predPetId": pred["id"] if needs_move else None,
-                "reason": (
-                    f"放入已拥有的前置形态 {pred['name']}（id={pred['id']}，lv={pred['level']}，"
-                    f"{'仓库取回背包后' if needs_move else '当前在背包'}）进化，"
-                    f"{'继承全部养成' if pred['inherit'] == 'all' else '仅继承部分养成'}"
-                ),
-            })
-            if needs_move:
-                pack_count += 1
-            used_pred_ids[pred["id"]] = t["activity"]
-            used_target_races[target_race] = t["activity"]
-        else:
-            if not t["directAvailable"]:
-                item["reason"] = "官方配置不允许直接领取1级（仅支持放入进化）"
-                plan["errors"].append(f"{t['activity']}: {item['reason']}")
-                plan["targets"].append(item)
-                continue
-            item.update({
-                "action": "claim",
-                "path": "direct_one_level",
-                "pi": -1,
-                "ri": t["targetRace"],
-                "evi": t["cmdEvoId"],
-                "ch": 0,
-                "needsMoveToBag": False,
-                "predPetId": None,
-                "reason": "直接领取 1 只 1 级精灵",
-            })
-            used_target_races[target_race] = t["activity"]
-        plan["targets"].append(item)
-    claimable_targets = [x for x in plan["targets"] if x["action"] == "claim"]
-    plan["claimCount"] = len(claimable_targets)
-    plan["skipCount"] = sum(1 for x in plan["targets"] if x["action"] == "skip")
-    plan["canApply"] = (not plan["errors"]) and len(claimable_targets) > 0
-    return plan
-
-
-def build_apply_js(plan: dict[str, Any], targets: list[dict[str, Any]],
-                   throttle_ms: int, wait_ms: int, read_throttle_ms: int = 300) -> str:
-    claim_targets = []
-    for item in plan.get("targets") or []:
-        if item.get("action") != "claim":
-            continue
-        claim_targets.append({
-            "activity": item["activity"],
-            "label": item["label"],
-            "path": item["path"],
-            "pi": int(item["pi"]),
-            "ri": int(item["ri"]),
-            "evi": int(item["evi"]),
-            "ch": int(item["ch"]),
-            "needsMoveToBag": bool(item.get("needsMoveToBag")),
-            "predPetId": item.get("predPetId"),
-            "predRace": (
-                int((item.get("predecessor") or {}).get("raceId") or 0)
-                if int(item["ch"]) == 1 else 0
-            ),
-        })
-    cfg = {
-        "targets": claim_targets,
-        "waitMs": max(1000, int(wait_ms)),
-        "throttleMs": max(0, int(throttle_ms)),
-        "readThrottleMs": max(0, int(read_throttle_ms)),
-        "probes": [
-            {"key": t["activity"], "cmd": t["probeCmd"], "payload": t["probePayload"]}
-            for t in targets
-        ],
-    }
-    js = WRITE_UTILS.inject_write_resp_classifier(APPLY_JS_TEMPLATE)
-    return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
-
-
-def summarize_response(resp: Any) -> dict[str, Any]:
-    """把 XT 回包压缩成便于审计的字段（保留原始响应关键错误码）。"""
-    if not isinstance(resp, dict):
-        return {"raw": resp}
-    keep = {}
-    for k in ("r", "$", "ho", "hg", "i", "cd", "mt", "__timeout", "__error"):
-        if k in resp:
-            keep[k] = resp[k]
-    return keep
-
-
-def activity_specific_post_assertions(activity: str, evidence: dict[str, Any], item: dict[str, Any]) -> tuple[list[str], dict[str, Any] | None]:
-    """针对三个新活动的专属写后证据断言；返回 (失败说明, 断言记录)。"""
-    ev = evidence if isinstance(evidence, dict) else {}
-    if activity == "lingchudiamonddante":
-        gained = ev.get("gained") is True
-        checks = {"pcGained": gained}
-        return ([] if gained else ["钻石但丁专属断言失败：活动回读 pc/pg 未确认 gained=true"]), {
-            "kind": "diamond_dante_diamond", "checks": checks}
-    if activity == "lingchublackdante":
-        states = ev.get("petStates") if isinstance(ev.get("petStates"), dict) else {}
-        pg = states.get("pg") if isinstance(states.get("pg"), list) else []
-        gained = bool(pg[1]) if len(pg) > 1 else False
-        passed = int(ev.get("challengePassed") or 0)
-        total = int(ev.get("challengeTotal") or 3)
-        checks = {"blackGoldPgIndex1": gained, "challengePassed": passed, "challengeTotal": total,
-                  "challengeAllPassed": passed == total}
-        notes = []
-        if not gained:
-            notes.append("黑金但丁专属断言失败：活动回读 pg[1] 未变为 true")
-        if passed != total:
-            notes.append(f"黑金但丁专属断言失败：挑战进度 {passed}/{total} 未通关")
-        return notes, {"kind": "diamond_dante_black", "checks": checks}
-    if activity == "sssxingjiangchallenge":
-        gained = ev.get("gained") is True
-        passed = int(ev.get("challengePassed") or 0)
-        total = int(ev.get("challengeTotal") or 6)
-        checks = {"petGainPg": gained, "challengePassed": passed, "challengeTotal": total,
-                  "challengeAllPassed": passed == total}
-        notes = []
-        if not gained:
-            notes.append("星绛专属断言失败：活动回读 pg 未变为 true")
-        if passed != total:
-            notes.append(f"星绛专属断言失败：挑战进度 {passed}/{total} 未通关")
-        return notes, {"kind": "xingjiang_open", "checks": checks}
-    return [], None
-
-
-def verify_plan(plan: dict[str, Any], apply_result: dict[str, Any],
-                after_snapshot: dict[str, Any], targets: list[dict[str, Any]],
-                check_mod: Any) -> dict[str, Any]:
-    """按回读结果判断每个已发送目标是否真正领取成功。"""
-    snapshot_error = None
-    if after_snapshot:
-        try:
-            after_pets = snapshot_pets(after_snapshot)
-        except ValueError as exc:
-            after_pets = []
-            snapshot_error = f"回读快照精灵记录非法：{exc}"
-        after_acts = after_snapshot.get("activities") if isinstance(after_snapshot, dict) else None
-        if after_acts is None:
-            after_acts = {}
-        elif not isinstance(after_acts, dict):
-            snapshot_error = snapshot_error or "回读快照 activities 必须是对象"
-            after_acts = {}
-    else:
-        after_pets = []
-        after_acts = {}
-    before_pets = plan.get("beforePets")
-    if before_pets is None:
-        before_pets = []
-    claims_by_activity = {c.get("activity"): c for c in ((apply_result or {}).get("claims") or [])}
-    targets_by_activity = {t.get("activity"): t for t in (targets or []) if isinstance(t, dict)}
-    results = []
-    for item in plan.get("targets") or []:
-        activity = item["activity"]
-        entry: dict[str, Any] = {
-            "activity": activity,
-            "label": item["label"],
-            "action": item["action"],
-            "path": item.get("path"),
-            "reason": item.get("reason"),
-        }
-        if item["action"] in ("skip", "deferred"):
-            entry["verified"] = True
-            entry["skipped"] = True
-            entry["note"] = "已获得，跳过" if item["action"] == "skip" else "本次未发送（--apply-limit 分批）"
-            results.append(entry)
-            continue
-        if item["action"] != "claim":
-            entry["verified"] = False
-            entry["note"] = "计划阶段被阻止"
-            results.append(entry)
-            continue
-        claim = claims_by_activity.get(activity) or {}
-        entry["claimRespOk"] = bool(claim.get("ok"))
-        entry["claimAmbiguous"] = bool(claim.get("ambiguous"))
-        entry["claimRespError"] = claim.get("error")
-        raw = after_acts.get(activity)
-        claimable, status, reason, evidence = evaluate_activity(raw, check_mod, targets_by_activity.get(activity))
-        entry["afterStatus"] = status
-        entry["afterReason"] = reason
-        entry["afterEvidence"] = evidence
-        race = int(item["targetRace"])
-        before_target = [p for p in before_pets if p["raceId"] == race]
-        after_target = [p for p in after_pets if p["raceId"] == race]
-        entry["targetPetsBefore"] = len(before_target)
-        entry["targetPetsAfter"] = len(after_target)
-        entry["targetInPackAfter"] = any(p["bag"] == "pack" for p in after_target)
-        entry["newTargetPet"] = len(after_target) > len(before_target)
-        entry["afterTargetPets"] = after_target
-        pred = item.get("predecessor") or {}
-        pred_id = int(pred.get("id") or 0)
-        pred_race = int(pred.get("raceId") or 0)
-        if item.get("path") == "evolve_inherit" and pred_id > 0 and pred_race > 0:
-            pi_after = next((p for p in after_pets if int(p["id"]) == pred_id), None)
-            before_pred = [p for p in before_pets if int(p["raceId"]) == pred_race]
-            after_pred = [p for p in after_pets if int(p["raceId"]) == pred_race]
-            if pi_after is not None:
-                consumed = int(pi_after["raceId"]) == race
-            else:
-                consumed = len(after_pred) < len(before_pred)
-            entry["predecessorConsumed"] = consumed
-        else:
-            consumed = True
-        notes = []
-        if snapshot_error:
-            notes.append(snapshot_error)
-        if not entry["claimRespOk"] and not entry["claimAmbiguous"]:
-            notes.append("1022_1 回包未成功")
-        if status != "already_obtained":
-            notes.append(f"活动回读状态为 {status}（{reason}）")
-        if not entry["targetInPackAfter"]:
-            notes.append("回读背包未找到目标精灵")
-        if not entry["newTargetPet"]:
-            notes.append("回读目标精灵数量未增加")
-        if not consumed:
-            notes.append("前置实例未确认被消耗或进化为目标")
-        specific_notes, assertion = activity_specific_post_assertions(activity, evidence, item)
-        notes.extend(specific_notes)
-        if assertion is not None:
-            entry["postAssertion"] = assertion
-        entry["writeAttempts"] = 1
-        entry["verified"] = len(notes) == 0
-        entry["verifiedByReadback"] = bool(entry["claimAmbiguous"] and entry["verified"])
-        if entry["claimAmbiguous"] and not entry["verified"]:
-            notes.append("1022_1 回包不确定且回读未确认：" + str(entry.get("claimRespError") or "unknown"))
-            entry["retryBlocked"] = True
-            entry["retryPolicy"] = "manual_confirmation_required"
-        entry["notes"] = notes
-        results.append(entry)
-    applied = [r for r in results if r.get("action") == "claim"]
-    return {
-        "verified": all(r.get("verified") for r in applied) and bool(applied),
-        "results": results,
-    }
-
-
-def summarize(plan: dict[str, Any], applied: bool, verify: dict[str, Any] | None) -> dict[str, Any]:
-    rows = []
-    for item in plan.get("targets") or []:
-        row = {
-            "activity": item["activity"],
-            "label": item["label"],
-            "action": item["action"],
-            "path": item.get("path"),
-            "reason": item.get("reason"),
-            "beforeStatus": item.get("beforeStatus"),
-        }
-        pred = item.get("predecessor")
-        if pred:
-            row["predecessor"] = {
-                "raceId": pred["raceId"], "name": pred["name"], "id": pred["id"],
-                "level": pred["level"], "bag": pred["bag"], "inherit": pred["inherit"],
-            }
-        if verify:
-            vr = next((r for r in verify.get("results") or [] if r["activity"] == item["activity"]), None)
-            if vr:
-                row["verified"] = vr.get("verified")
-                row["afterStatus"] = vr.get("afterStatus")
-                row["targetInPackAfter"] = vr.get("targetInPackAfter")
-                if vr.get("notes"):
-                    row["notes"] = vr["notes"]
-        rows.append(row)
-    return {
-        "applied": applied,
-        "canApply": plan.get("canApply"),
-        "claimCount": plan.get("claimCount"),
-        "skipCount": plan.get("skipCount"),
-        "verified": bool(verify.get("verified")) if verify else None,
-        "targets": rows,
-        "errors": plan.get("errors") or [],
-    }
-
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="按官方 1022_1 协议领取活动精灵（默认只读预览，--apply 才写入）")
@@ -869,4 +307,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
