@@ -662,8 +662,8 @@ def test_fallback_strict_panel_and_model_loaders():
         os.makedirs(models)
         with open(os.path.join(models, "999999.json"), "w", encoding="utf-8") as f:
             f.write("{broken")
-        from aoqi import newbietraining_battle_infer as infer
         from aoqi import newbietraining_fallback as pkg
+        from aoqi.newbie import newbietraining_battle_infer as infer
         orig = pkg.SIM_DIR
         orig_infer = infer.SIM_DIR
         pkg.SIM_DIR = td

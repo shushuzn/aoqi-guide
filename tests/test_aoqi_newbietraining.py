@@ -25,7 +25,7 @@ def load_mod():
 def load_auto_mod():
     if ROOT not in sys.path:
         sys.path.insert(0, ROOT)
-    from aoqi import newbietraining_auto
+    from aoqi.newbie import newbietraining_auto
     return newbietraining_auto
 
 

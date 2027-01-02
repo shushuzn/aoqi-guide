@@ -630,7 +630,7 @@ def test_challenge_strategies_package_shared():
 def test_cultivate_pareto_package_shared():
     import re
 
-    from aoqi import cultivate_pareto
+    from aoqi.cultivation import cultivate_pareto
     assert callable(cultivate_pareto.analyze) and callable(cultivate_pareto.state_freshness)
     pkg = open(os.path.join(ROOT, "aoqi", "cultivation", "cultivate_pareto.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
@@ -814,7 +814,7 @@ def test_newbietraining_fallback_package_shared():
 
 def test_newbietraining_auto_package_shared():
     from aoqi import newbietraining as nb
-    from aoqi import newbietraining_auto as na
+    from aoqi.newbie import newbietraining_auto as na
     assert callable(nb.run_auto_challenge) and nb.run_auto_challenge is na.run_auto_challenge
     auto_src = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_auto.py"), encoding="utf-8").read()
     assert "importlib" not in auto_src and "spec_from_file_location" not in auto_src
@@ -828,7 +828,7 @@ def test_newbietraining_auto_package_shared():
     print("  ok  逐梦之途自动挑战循环静态依赖公共模块，入口无代理壳")
 
 def test_reback_exchange_package_shared():
-    from aoqi import reback_exchange as rx
+    from aoqi.exchange import reback_exchange as rx
     assert rx.REBACK_EXCHANGE_SHOP_ID == 11
     assert len(rx.REBACK_EXCHANGE_PETS_LV4) >= 30 and len(rx.REBACK_EXCHANGE_GOODS_LV4) >= 9
     day = rx.annotate_exchange_offer({
@@ -846,10 +846,10 @@ def test_reback_exchange_package_shared():
 
 def test_newbietraining_package_shared():
     from aoqi import newbietraining as nb
-    from aoqi import newbietraining_config as cfg
-    from aoqi import newbietraining_direct_failure as df
-    from aoqi import newbietraining_formation as form
-    from aoqi import newbietraining_js as js
+    from aoqi.newbie import newbietraining_config as cfg
+    from aoqi.newbie import newbietraining_direct_failure as df
+    from aoqi.newbie import newbietraining_formation as form
+    from aoqi.newbie import newbietraining_js as js
     assert nb.ACTIVITY_NAME == "newbietraining" and nb.ACT_ID == 5545
     assert callable(nb.build_js) and callable(nb.build_formation_js)
     assert nb.CMD_GET_INFO == cfg.CMD_GET_INFO and nb.ConfigError is cfg.ConfigError
@@ -876,7 +876,7 @@ def test_newbietraining_package_shared():
     print("  ok  逐梦之途包装核心由 aoqi.newbie.newbietraining 统一提供，闭环脚本静态导入")
 
 def test_newbietraining_loop_core_package_shared():
-    from aoqi import newbietraining_loop as nbl
+    from aoqi.newbie import newbietraining_loop as nbl
     assert callable(nbl.resolve_summon_pair) and callable(nbl.map_sids_to_pet_ids)
     assert callable(nbl.solve_cache_key) and callable(nbl.build_parser)
     pkg_src = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_loop.py"), encoding="utf-8").read()
@@ -889,9 +889,9 @@ def test_newbietraining_loop_core_package_shared():
     print("  ok  逐梦之途闭环工具/候选池阵容转换/摘要与参数解析由 aoqi.newbie.newbietraining_loop 统一提供，脚本保留 loader/门禁包装/主流程")
 
 def test_newbietraining_loop_runner_and_battle_infer_shared():
-    from aoqi import newbietraining_battle_infer as bi
-    from aoqi import newbietraining_errors as err
-    from aoqi import newbietraining_loop_runner as runner
+    from aoqi.newbie import newbietraining_battle_infer as bi
+    from aoqi.newbie import newbietraining_errors as err
+    from aoqi.newbie import newbietraining_loop_runner as runner
     assert callable(runner.run_loop) and callable(bi.infer_enemy_build_from_battle_log)
     assert callable(bi.align_enemy_panel_life_with_battle_start) and issubclass(err.FallbackError, Exception)
     loop_script = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
@@ -918,7 +918,7 @@ def test_scan_core_package_shared():
     print("  ok  账号扫描 JS 模板与缓存/面板解析由 aoqi.scan.core 统一提供，脚本保留凭据会话/索引读取与 CLI")
 
 def test_multiform_core_package_shared():
-    from aoqi import multiform as mf
+    from aoqi.lineup import multiform as mf
     assert callable(mf.build_read_js) and callable(mf.make_switch_plan)
     assert callable(mf.parse_view_pet) and callable(mf.run_main)
     pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "multiform.py"), encoding="utf-8").read()
@@ -931,7 +931,7 @@ def test_multiform_core_package_shared():
     print("  ok  精灵多形态协议/状态归一/切换计划/CLI 由 aoqi.lineup.multiform 统一提供，脚本保留可注入 API 入口与薄包装")
 
 def test_vipgift_core_package_shared():
-    from aoqi import vipgift as vg
+    from aoqi.events import vipgift as vg
     assert callable(vg.gift_ids_for_level) and callable(vg.build_read_js)
     assert callable(vg.make_claim_plan) and callable(vg.run_main)
     pkg_src = open(os.path.join(ROOT, "aoqi", "events", "vipgift.py"), encoding="utf-8").read()
@@ -944,7 +944,7 @@ def test_vipgift_core_package_shared():
     print("  ok  VIP 周/月礼包协议/状态/计划/CLI 由 aoqi.events.vipgift 统一提供，脚本保留可注入 API 入口与薄包装")
 
 def test_formation_core_package_shared():
-    from aoqi import formation as fm
+    from aoqi.lineup import formation as fm
     assert callable(fm.build_read_js) and callable(fm.make_switch_plan)
     assert callable(fm.verify_rename) and callable(fm.run_main)
     pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "formation.py"), encoding="utf-8").read()
@@ -957,7 +957,7 @@ def test_formation_core_package_shared():
     print("  ok  阵型方案协议/状态/切换改名计划/CLI 由 aoqi.lineup.formation 统一提供，脚本保留可注入 API 入口与薄包装")
 
 def test_activity_core_package_shared():
-    from aoqi import activity_core as ac
+    from aoqi.activity import activity_core as ac
     assert callable(ac.summarize) and callable(ac.build_activity_js)
     assert callable(ac.build_select_config) and callable(ac.build_xnb_pass_select_config)
     pkg_src = open(os.path.join(ROOT, "aoqi", "activity", "activity_core.py"), encoding="utf-8").read()
@@ -973,7 +973,7 @@ def test_activity_core_package_shared():
     print("  ok  活动汇总/领取 JS/选择契约配置核心由 aoqi.activity.activity_core 统一提供，脚本保留静态入口与 CLI")
 
 def test_activity_cli_package_shared():
-    from aoqi import activity_cli as acl
+    from aoqi.cli import activity_cli as acl
     assert callable(acl.run_main) and acl.SUPPORTED[0] == "fiveday"
     src = open(os.path.join(ROOT, "aoqi", "cli", "activity_cli.py"), encoding="utf-8").read()
     assert "importlib" not in src and "spec_from_file_location" not in src
@@ -986,10 +986,10 @@ def test_activity_cli_package_shared():
     print("  ok  活动 CLI 主流程由 aoqi.cli.activity_cli 提供，脚本保留可注入 loader/QJFK 入口与薄包装")
 
 def test_activity_data_package_shared():
-    from aoqi import activity_data as ad
+    from aoqi.activity import activity_data as ad
     assert len(ad.FDG_TASKS) == 50 and len(ad.AQSTAR_CONFIG) >= 40
     assert len(ad.ACTIVITY_JS_TEMPLATE) > 100000
-    from aoqi import activity_templates as at
+    from aoqi.activity import activity_templates as at
     assert ad.ACTIVITY_JS_TEMPLATE is at.ACTIVITY_JS_TEMPLATE
     data_src = open(os.path.join(ROOT, "aoqi", "activity", "activity_data.py"), encoding="utf-8").read()
     tpl_src = open(os.path.join(ROOT, "aoqi", "activity", "activity_templates.py"), encoding="utf-8").read()
@@ -1005,7 +1005,7 @@ def test_activity_data_package_shared():
     print("  ok  活动静态规则表与领取 JS 模板由 aoqi.activity.activity_data 统一提供，活动脚本静态导入")
 
 def test_monthly_welfare_templates_package_shared():
-    from aoqi import monthly_welfare_templates as mwt
+    from aoqi.events import monthly_welfare_templates as mwt
     assert len(mwt.READ_JS_TEMPLATE) > 12000 and len(mwt.BUY_JS_TEMPLATE) > 20000
     tpl = open(os.path.join(ROOT, "aoqi", "events", "monthly_welfare_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
@@ -1017,7 +1017,7 @@ def test_monthly_welfare_templates_package_shared():
     print("  ok  月福利中心商店读写 JS 模板由 aoqi.events.monthly_welfare_templates 统一提供，公共包静态导入")
 
 def test_eternalbattlefield_shop_templates_package_shared():
-    from aoqi import eternalbattlefield_shop_templates as ebt
+    from aoqi.shop import eternalbattlefield_shop_templates as ebt
     assert len(ebt.READ_JS_TEMPLATE) > 9000 and len(ebt.BUY_JS_TEMPLATE) > 20000
     tpl = open(os.path.join(ROOT, "aoqi", "shop", "eternalbattlefield_shop_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
@@ -1029,7 +1029,7 @@ def test_eternalbattlefield_shop_templates_package_shared():
     print("  ok  永恒战场商店读写 JS 模板由 aoqi.shop.eternalbattlefield_shop_templates 统一提供，公共核心静态导入")
 
 def test_league_shop_templates_package_shared():
-    from aoqi import league_shop_templates as lst
+    from aoqi.shop import league_shop_templates as lst
     assert len(lst.READ_JS_TEMPLATE) > 8000 and len(lst.BUY_JS_TEMPLATE) > 18000
     tpl = open(os.path.join(ROOT, "aoqi", "shop", "league_shop_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
@@ -1041,7 +1041,7 @@ def test_league_shop_templates_package_shared():
     print("  ok  联盟商店读写 JS 模板由 aoqi.shop.league_shop_templates 统一提供，公共核心静态导入")
 
 def test_claim_apply_templates_package_shared():
-    from aoqi import claim_apply_templates as cat
+    from aoqi.exchange import claim_apply_templates as cat
     assert len(cat.READ_JS_TEMPLATE) > 1500 and len(cat.APPLY_JS_TEMPLATE) > 5000
     tpl = open(os.path.join(ROOT, "aoqi", "exchange", "claim_apply_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
@@ -1053,7 +1053,7 @@ def test_claim_apply_templates_package_shared():
     print("  ok  通用精灵领取/进化读写 JS 模板由 aoqi.exchange.claim_apply_templates 统一提供，公共核心静态导入")
 
 def test_seasonpves4_core_package_shared():
-    from aoqi import seasonpves4 as sp
+    from aoqi.events import seasonpves4 as sp
     assert sp.CMD_INFO == "1008_20261231_sp0" and sp.TOWER_COUNT == 5
     assert callable(sp.build_plan) and callable(sp.evaluate_outcome) and callable(sp.build_state_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "events", "seasonpves4.py"), encoding="utf-8").read()
@@ -1072,7 +1072,7 @@ def test_seasonpves4_core_package_shared():
     print("  ok  神裁探秘核心解析/规划/结算/读写编排由 aoqi.events.seasonpves4 统一提供，CLI 编排在 seasonpves4_cli，脚本保留可注入入口")
 
 def test_lingchuwen_core_package_shared():
-    from aoqi import lingchuwen as lcw
+    from aoqi.newbie import lingchuwen as lcw
     assert lcw.ACTIVITY_ID == 5955 and lcw.PET_RACE_ID == 7779
     assert callable(lcw.run_prepare) and callable(lcw.build_plan) and callable(lcw.resolve_sim_profile)
     pkg_src = open(os.path.join(ROOT, "aoqi", "newbie", "lingchuwen.py"), encoding="utf-8").read()
@@ -1092,7 +1092,7 @@ def test_lingchuwen_core_package_shared():
     print("  ok  全民挑战·温核心解析/规划/准备求解在 lingchuwen、校准/CLI 在 lingchuwen_cli，脚本保留可注入入口与薄包装")
 
 def test_qualifying_shop_core_package_shared():
-    from aoqi import qualifying_shop as qs
+    from aoqi.shop import qualifying_shop as qs
     assert qs.SHOP_ID == 3 and callable(qs.plan_picks) and callable(qs.build_exchange_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "qualifying_shop.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1104,7 +1104,7 @@ def test_qualifying_shop_core_package_shared():
     print("  ok  排位赛商店配置/快照/计划/JS 构造由 aoqi.shop.qualifying_shop 统一提供，脚本保留门禁与写入编排")
 
 def test_s4_shop_core_package_shared():
-    from aoqi import s4_shop as shop
+    from aoqi.shop import s4_shop as shop
     assert shop.SHOP_ID == 10 and shop.SUPPORTED_KINDS == ("BatchMaterial",)
     assert callable(shop.load_config) and callable(shop.build_exchange_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "s4_shop.py"), encoding="utf-8").read()
@@ -1117,7 +1117,7 @@ def test_s4_shop_core_package_shared():
     print("  ok  S4 赛季商店配置/状态/计划/协议 JS 由 aoqi.shop.s4_shop 统一提供，脚本保留门禁与 CLI")
 
 def test_newbietraining_lineup_core_package_shared():
-    from aoqi import newbietraining_lineup as lineup
+    from aoqi.newbie import newbietraining_lineup as lineup
     assert callable(lineup.rank_lineup_candidates) and callable(lineup.build_plan)
     assert lineup.parse_summon_pair("42:43") == (42, 43)
     pkg_src = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_lineup.py"), encoding="utf-8").read()
@@ -1130,7 +1130,7 @@ def test_newbietraining_lineup_core_package_shared():
     print("  ok  逐梦之途离线阵容评分/配对/候选构建由 aoqi.newbie.newbietraining_lineup 统一提供，脚本保留 CLI")
 
 def test_exchangecenter_shop_core_package_shared():
-    from aoqi import exchangecenter_shop as shop
+    from aoqi.shop import exchangecenter_shop as shop
     assert shop.READ_CMD == "1008_20240301_shop_0" and shop.EXCHANGE_CMD == "1008_20240301_shop_1"
     assert callable(shop.load_catalog) and callable(shop.build_plan) and callable(shop.evaluate_apply)
     pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "exchangecenter_shop.py"), encoding="utf-8").read()
@@ -1143,7 +1143,7 @@ def test_exchangecenter_shop_core_package_shared():
     print("  ok  兑换中心 page7/8/9 商店配置/计划/应用评估/协议 JS 由 aoqi.shop.exchangecenter_shop 统一提供，脚本保留门禁与 CLI")
 
 def test_monthly_welfare_core_package_shared():
-    from aoqi import monthly_welfare as mw
+    from aoqi.events import monthly_welfare as mw
     assert mw.SHOP_ID == -1 or isinstance(mw.SHOP_ID, int)
     assert callable(mw.build_plan) and callable(mw.shop_overview) and callable(mw.build_buy_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "events", "monthly_welfare.py"), encoding="utf-8").read()
@@ -1156,7 +1156,7 @@ def test_monthly_welfare_core_package_shared():
     print("  ok  月福利中心商店配置/快照/计划/JS/刷新状态由 aoqi.events.monthly_welfare 统一提供，脚本保留写入编排与 CLI")
 
 def test_league_shop_core_package_shared():
-    from aoqi import league_shop as ls
+    from aoqi.shop import league_shop as ls
     assert ls.SHOP_ID == 6 and callable(ls.build_plan) and callable(ls.build_buy_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1168,7 +1168,7 @@ def test_league_shop_core_package_shared():
     print("  ok  联盟商店配置/快照/计划/JS/刷新状态由 aoqi.shop.league_shop 统一提供，脚本保留写入编排与 CLI")
 
 def test_claim_apply_core_package_shared():
-    from aoqi import claim_apply_core as ca
+    from aoqi.exchange import claim_apply_core as ca
     assert ca.EVO_CMD == "1022_1" and ca.SUPPORTED
     assert callable(ca.build_plan) and callable(ca.build_apply_js) and callable(ca.verify_plan)
     pkg_src = open(os.path.join(ROOT, "aoqi", "exchange", "claim_apply_core.py"), encoding="utf-8").read()
@@ -1182,7 +1182,7 @@ def test_claim_apply_core_package_shared():
     print("  ok  通用精灵领取/进化配置/计划/JS/核验由 aoqi.exchange.claim_apply_core 统一提供，脚本保留加载注入与 CLI")
 
 def test_eternalbattlefield_core_package_shared():
-    from aoqi import eternalbattlefield as ebf
+    from aoqi.activity import eternalbattlefield as ebf
     assert ebf.CMD_INFO == "1008_20240705_ebf0" and callable(ebf.parse_info_response)
     assert callable(ebf.build_plan) and callable(ebf.evaluate_outcome) and callable(ebf.record_fight_attempt)
     pkg_src = open(os.path.join(ROOT, "aoqi", "activity", "eternalbattlefield.py"), encoding="utf-8").read()
@@ -1195,7 +1195,7 @@ def test_eternalbattlefield_core_package_shared():
     print("  ok  永恒战场战役解析/计划/JS/战报判定由 aoqi.activity.eternalbattlefield 统一提供，脚本保留注入入口与 CLI")
 
 def test_relation_core_package_shared():
-    from aoqi import relation as rel
+    from aoqi.core import relation as rel
     assert rel.CMD_GET_INFO == "2_43_1" and rel.COMMANDS["claim-phase"] == "2_43_4"
     assert callable(rel.normalize_state) and callable(rel.plan_activate)
     pkg_src = open(os.path.join(ROOT, "aoqi", "core", "relation.py"), encoding="utf-8").read()
@@ -1208,7 +1208,7 @@ def test_relation_core_package_shared():
     print("  ok  精灵羁绊状态归一/计划/JS/回读核验由 aoqi.core.relation 统一提供，脚本保留注入入口与 CLI")
 
 def test_urc_core_package_shared():
-    from aoqi import urc
+    from aoqi.events import urc
     assert urc.CMD_INFO == "1019_0" and len(urc.TAB1_REWARDS) == 21 and len(urc.CHOICE_PET_OPTIONS) == 16
     assert callable(urc.normalize_state) and callable(urc.make_select_plan) and callable(urc.build_xt_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "events", "urc.py"), encoding="utf-8").read()
@@ -1221,7 +1221,7 @@ def test_urc_core_package_shared():
     print("  ok  活跃福利奖励目录/状态归一/任选计划/JS 由 aoqi.events.urc 统一提供，脚本保留注入入口与写入编排")
 
 def test_stargod_exchange_core_package_shared():
-    from aoqi import stargod_exchange as sge
+    from aoqi.stargod import stargod_exchange as sge
     assert sge.READ_CMD == "1008_20240301_shop_0" and sge.EXCHANGE_CMD == "1008_20240301_shop_2"
     assert callable(sge.build_plan) and callable(sge.evaluate_apply)
     pkg_src = open(os.path.join(ROOT, "aoqi", "stargod", "stargod_exchange.py"), encoding="utf-8").read()
@@ -1234,7 +1234,7 @@ def test_stargod_exchange_core_package_shared():
     print("  ok  星神魔盒目录/状态/计划/协议 JS/应用评估由 aoqi.stargod.stargod_exchange 统一提供，脚本保留门禁与 CLI")
 
 def test_lineup_audit_core_package_shared():
-    from aoqi import lineup_audit as la
+    from aoqi.lineup import lineup_audit as la
     assert callable(la.build_catalog) and callable(la.build_audit) and callable(la.match_catalog_name)
     pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "lineup_audit.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1245,7 +1245,7 @@ def test_lineup_audit_core_package_shared():
     print("  ok  外部阵容图鉴核对/别名消歧/拥有状态由 aoqi.lineup.lineup_audit 统一提供，脚本保留 CLI")
 
 def test_vipdiamond_events_core_package_shared():
-    from aoqi import vipdiamond_events as vd
+    from aoqi.events import vipdiamond_events as vd
     assert vd.HZZ_INFO_CMD == "1008_20200302_hzz_0" and vd.CVG_EXCHANGE_CMD == "1008_20251031_cvg_1"
     assert callable(vd.plan_hzz_personal) and callable(vd.plan_cvg_exchange) and callable(vd.build_cmd_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "events", "vipdiamond_events.py"), encoding="utf-8").read()
@@ -1258,7 +1258,7 @@ def test_vipdiamond_events_core_package_shared():
     print("  ok  VIP兑豪礼/组队兑钻协议常量与计划/JS 由 aoqi.events.vipdiamond_events 统一提供，脚本保留探测门禁与写入编排")
 
 def test_spirits_archive_core_package_shared():
-    from aoqi import spirits_archive as sa
+    from aoqi.lineup import spirits_archive as sa
     assert callable(sa.parse_list_html) and callable(sa.parse_page) and callable(sa.build_archive)
     pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "spirits_archive.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1269,7 +1269,7 @@ def test_spirits_archive_core_package_shared():
     print("  ok  官网精灵大全抓取/解析/头图/归档构建由 aoqi.lineup.spirits_archive 统一提供，脚本保留 CLI")
 
 def test_eternalbattlefield_shop_core_package_shared():
-    from aoqi import eternalbattlefield_shop as ebs
+    from aoqi.shop import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "eternalbattlefield_shop.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1281,7 +1281,7 @@ def test_eternalbattlefield_shop_core_package_shared():
     print("  ok  永恒战场商店配置/快照/计划/JS 构造由 aoqi.shop.eternalbattlefield_shop 统一提供，脚本保留写入门禁与 CLI")
 
 def test_gui_core_package_shared():
-    from aoqi import gui as g
+    from aoqi.tools import gui as g
     assert g.H5_URL.startswith("https://") and callable(g.detect_kickout) and hasattr(g, "VisualSession")
     pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "gui.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1293,7 +1293,7 @@ def test_gui_core_package_shared():
     print("  ok  本地可视化会话/文本定位/HTTP 处理由 aoqi.tools.gui 统一提供，脚本保留 CLI")
 
 def test_arena_core_package_shared():
-    from aoqi import arena as ar
+    from aoqi.lineup import arena as ar
     assert ar.CMD_INFO == "16_24_A" and callable(ar.make_plan) and callable(ar.build_xt_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "arena.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1306,7 +1306,7 @@ def test_arena_core_package_shared():
     print("  ok  竞技场状态归一/计划/挑战 JS 由 aoqi.lineup.arena 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_pet_basic_core_package_shared():
-    from aoqi import pet_basic as pb
+    from aoqi.pet import pet_basic as pb
     assert pb.PET_EXT == "PJXExtension" and callable(pb.make_plan) and callable(pb.build_read_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "pet", "pet_basic.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1319,7 +1319,7 @@ def test_pet_basic_core_package_shared():
     print("  ok  精灵基础操作状态归一/计划/JS 构造由 aoqi.pet.pet_basic 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_lingchu_challenge_core_package_shared():
-    from aoqi import lingchu_challenge as lc
+    from aoqi.events import lingchu_challenge as lc
     assert lc.CMD_INFO == "1019_0" and callable(lc.plan_action) and callable(lc.evaluate_outcome)
     pkg_src = open(os.path.join(ROOT, "aoqi", "events", "lingchu_challenge.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1331,7 +1331,7 @@ def test_lingchu_challenge_core_package_shared():
     print("  ok  灵初黑金但丁/星绛状态解析/阵型/计划/写后判定由 aoqi.events.lingchu_challenge 统一提供，脚本保留 CLI")
 
 def test_ss4_tree_core_package_shared():
-    from aoqi import ss4_tree as st
+    from aoqi.tools import ss4_tree as st
     assert st.CMD_INFO == "1008_20261231_sds0" and callable(st.build_plan) and callable(st.build_state_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "ss4_tree.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1344,7 +1344,7 @@ def test_ss4_tree_core_package_shared():
     print("  ok  S4 禁果圣树配置/状态解析/计划/JS 构造由 aoqi.tools.ss4_tree 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_sim_profile_core_package_shared():
-    from aoqi import sim_profile as sp
+    from aoqi.tools import sim_profile as sp
     assert callable(sp.export_profile) and sp.STAT_KEYS[0] == "life"
     pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "sim_profile.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1356,7 +1356,7 @@ def test_sim_profile_core_package_shared():
     print("  ok  模拟器画像配置解析/汇总/导出由 aoqi.tools.sim_profile 统一提供，脚本保留 CLI")
 
 def test_honor_medal_core_package_shared():
-    from aoqi import honor_medal as hm
+    from aoqi.events import honor_medal as hm
     assert hm.INFO_CMD == "131_1" and callable(hm.build_overview) and callable(hm.build_claim_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "events", "honor_medal.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1368,7 +1368,7 @@ def test_honor_medal_core_package_shared():
     print("  ok  荣誉勋章配置/概览/领取计划/JS 构造由 aoqi.events.honor_medal 统一提供，脚本保留 CLI")
 
 def test_diamond_task_core_package_shared():
-    from aoqi import diamond_task as dtask
+    from aoqi.activity import diamond_task as dtask
     assert dtask.TASK_EXT == "TimelinessActExtension" and callable(dtask.make_action_plan)
     pkg_src = open(os.path.join(ROOT, "aoqi", "activity", "diamond_task.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1381,7 +1381,7 @@ def test_diamond_task_core_package_shared():
     print("  ok  钻石任务状态归一/动作计划/JS 构造由 aoqi.activity.diamond_task 统一提供，脚本保留门禁与写入编排")
 
 def test_mail_core_package_shared():
-    from aoqi import mail as ml
+    from aoqi.tools import mail as ml
     assert ml.MAIL_EXT == "MailBoxExtension" and callable(ml.make_claim_plan) and callable(ml.build_read_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "mail.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1394,7 +1394,7 @@ def test_mail_core_package_shared():
     print("  ok  邮件状态归一/计划/JS 构造由 aoqi.tools.mail 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_contract_core_package_shared():
-    from aoqi import contract as ct
+    from aoqi.core import contract as ct
     assert ct.EXT_NAME == "PJXExtension" and callable(ct.make_plan) and callable(ct.build_state_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "core", "contract.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1407,7 +1407,7 @@ def test_contract_core_package_shared():
     print("  ok  契约兽状态归一/计划/JS 构造由 aoqi.core.contract 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_next_step_core_package_shared():
-    from aoqi import next_step as ns
+    from aoqi.tools import next_step as ns
     assert ns.DEFAULT_OUT.endswith("aoqi-next-step.json") and callable(ns.build_report)
     pkg_src = open(os.path.join(ROOT, "aoqi", "tools", "next_step.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1419,7 +1419,7 @@ def test_next_step_core_package_shared():
     print("  ok  下一步建议来源校验/收集/报告构建由 aoqi.tools.next_step 统一提供，脚本保留 CLI 入口")
 
 def test_petskin_core_package_shared():
-    from aoqi import petskin as ps
+    from aoqi.pet import petskin as ps
     assert ps.CMD_INFO == "1020_0" and callable(ps.make_plan) and callable(ps.build_read_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "pet", "petskin.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1432,7 +1432,7 @@ def test_petskin_core_package_shared():
     print("  ok  精灵皮肤状态归一/计划/JS 构造由 aoqi.pet.petskin 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_qualifying_core_package_shared():
-    from aoqi import qualifying as q
+    from aoqi.events import qualifying as q
     assert q.EXT_NAME == "ArenaExtension" and callable(q.run_flow) and callable(q.build_read_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "events", "qualifying.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
@@ -1445,7 +1445,7 @@ def test_qualifying_core_package_shared():
     print("  ok  排位赛状态解析/计划/JS 构造/对局流程由 aoqi.events.qualifying 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_daily_core_package_shared():
-    from aoqi import daily_core as dc
+    from aoqi.exchange import daily_core as dc
     assert dc.SIGN_ACT_ID == 5784 and dc.DEFAULT_OUT.endswith("aoqi-daily.json")
     assert dc.REPO == ROOT and callable(dc.make_select_plan) and callable(dc.build_read_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "exchange", "daily_core.py"), encoding="utf-8").read()
@@ -1463,7 +1463,7 @@ def test_daily_core_package_shared():
     print("  ok  每日签到/活跃核心规划与 JS 构造在 daily_core、CLI 编排在 daily_cli，脚本保留可注入 API/门禁入口")
 
 def test_longtingxunli_core_package_shared():
-    from aoqi import longtingxunli as ltxl
+    from aoqi.events import longtingxunli as ltxl
     assert ltxl.CMD_INFO and ltxl.MAX_ENERGY > 0
     assert callable(ltxl.build_plan) and callable(ltxl.evaluate_outcome) and callable(ltxl.build_assist_js)
     pkg_src = open(os.path.join(ROOT, "aoqi", "events", "longtingxunli.py"), encoding="utf-8").read()
@@ -1491,7 +1491,7 @@ def test_activity_config_package_shared():
 
 def test_reback_exchange_apply_package_shared():
     from aoqi import reback_exchange_apply as rx
-    from aoqi import reback_exchange_templates as rx_tpl
+    from aoqi.exchange import reback_exchange_templates as rx_tpl
     assert rx.EXCHANGE_SHOP_ID == 11 and callable(rx.execute_plan_on_snapshot)
     assert rx.READ_JS_TEMPLATE is rx_tpl.READ_JS_TEMPLATE
     assert rx.EXCHANGE_JS_TEMPLATE is rx_tpl.EXCHANGE_JS_TEMPLATE
@@ -1514,11 +1514,12 @@ def test_reback_exchange_apply_package_shared():
     print("  ok  回归兑换执行包装由 aoqi.exchange.reback_exchange_apply 统一提供，排位商店静态复用且不篡改共享配置")
 
 def test_cultivation_core_package_shared_and_no_dynamic_scripts():
-    from aoqi import cultivate, cultivate_pareto_auto, cultivation_scan
+    from aoqi import cultivate, cultivation_scan
+    from aoqi.cultivation import cultivate_pareto_auto
     assert cultivate.MAX_LEVEL == 120 and callable(cultivate.run_task)
     assert cultivation_scan.parse_eras("灵初， 神运") == ["灵初", "神运"]
     assert callable(cultivate_pareto_auto.run_auto) and callable(cultivate_pareto_auto.run_rounds)
-    from aoqi import (
+    from aoqi.cultivation import (
         cultivate_badge,
         cultivate_equipment,
         cultivate_level,
@@ -1569,7 +1570,7 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     ):
         assert marker in main_src, marker
     assert len(main_src.splitlines()) < 600
-    from aoqi import cultivate_unload
+    from aoqi.cultivation import cultivate_unload
     assert callable(cultivate_unload.plan_unload) and callable(cultivate_unload.run_batch)
     auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivation", "cultivate_pareto_auto.py"), encoding="utf-8").read()
     assert "from . import cultivate_pareto\n" in auto_pkg
@@ -1610,10 +1611,10 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     print("  ok  培养/采集核心由 aoqi.cultivation.cultivate/aoqi.cultivation.cultivation_scan 统一提供，脚本全量清零动态加载")
 
 def test_shared_protocol_parsing_xt_js_pet_common_package():
-    from aoqi import parsing as PARSING
     from aoqi import pet_common as PET_COMMON
     from aoqi import shop_support as SHOP_SUPPORT
     from aoqi import xt_js as XT_JS
+    from aoqi.core import parsing as PARSING
     assert PARSING.to_int("12") == 12 and PARSING.to_bool_optional("yes") is True
     assert PARSING.to_int_reject_bool(True) is None and PARSING.now_utc_iso().endswith("Z")
     assert "SocketClient" in XT_JS.build_xt_js("Ext", "cmd", {})

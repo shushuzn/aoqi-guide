@@ -14,7 +14,7 @@ import types
 from _loader import load_module
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from aoqi import activity_core as core_mod  # noqa: E402
+from aoqi.activity import activity_core as core_mod
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -358,7 +358,7 @@ def test_select_constants_and_config():
         else:
             raise AssertionError(f"--qjfk-evolve 非法组合应被拒绝：{kwargs}")
     # 官方 evoType=1（仅新获得）不允许放入前置进化
-    from aoqi import activity_core as ac
+    from aoqi.activity import activity_core as ac
     orig_entry = ac.qjfk_pet_evo_entry
     ac.qjfk_pet_evo_entry = lambda race_id: {
         "cmdEvoId": 769, "requiredRaces": [5264], "evoType": 1, "evoTypeLabel": "仅新获得",
@@ -3127,7 +3127,7 @@ def test_owned_cache_loader_strict():
 
 def test_qjfk_enrich_rejects_missing_or_invalid_evo_entries():
     mod = load_mod()
-    from aoqi import activity_core as ac
+    from aoqi.activity import activity_core as ac
     orig = ac.qjfk_pet_evo_entry
     try:
         for ret, needle in ((None, "官方进化配置缺少"), ({"evoType": "bad"}, "evoType 非法"),

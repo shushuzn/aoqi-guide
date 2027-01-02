@@ -13,7 +13,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 def load_mod(name, filename):
     if ROOT not in sys.path:
         sys.path.insert(0, ROOT)
-    from aoqi import cultivate_pareto_auto
+    from aoqi.cultivation import cultivate_pareto_auto
     return cultivate_pareto_auto
 
 

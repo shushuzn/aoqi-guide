@@ -432,7 +432,7 @@ def test_choice_skin_with_null_material_state():
 
 def test_plan_blocks_duplicate_predecessor_instance():
     mod = load_mod()
-    from aoqi import monthly_welfare as mw_pkg
+    from aoqi.events import monthly_welfare as mw_pkg
     items = mod.load_shop_config()
     snap = fake_snapshot(ac=10000, currency=10000)
     snap["shopRaw"] = {"si5": {"ac": 10000, "bi5": {"pl": 0, "pv": {"pl": []}},
@@ -459,7 +459,7 @@ def test_plan_blocks_duplicate_predecessor_instance():
 
 def test_plan_blocks_duplicate_target_race():
     mod = load_mod()
-    from aoqi import monthly_welfare as mw_pkg
+    from aoqi.events import monthly_welfare as mw_pkg
     items = mod.load_shop_config()
     snap = fake_snapshot(ac=10000, currency=10000)
     snap["shopRaw"] = {"si5": {"ac": 10000, "bi5": {"pl": 0, "pv": {"pl": []}},

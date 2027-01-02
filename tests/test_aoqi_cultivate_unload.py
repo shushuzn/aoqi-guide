@@ -14,7 +14,7 @@ def load_unload_mod():
     root = os.path.dirname(SCRIPTS)
     if root not in sys.path:
         sys.path.insert(0, root)
-    from aoqi import cultivate_unload
+    from aoqi.cultivation import cultivate_unload
     return cultivate_unload
 
 

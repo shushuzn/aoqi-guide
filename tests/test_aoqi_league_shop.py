@@ -408,7 +408,7 @@ def test_postwrite_refresh_status_and_strict_exit():
 
 def test_plan_blocks_duplicate_predecessor_instance():
     mod = load_mod()
-    from aoqi import league_shop as lg_pkg
+    from aoqi.shop import league_shop as lg_pkg
     items = mod.load_shop_config()
     bi0 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 6}}
     bi1 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 2}}
@@ -435,7 +435,7 @@ def test_plan_blocks_duplicate_predecessor_instance():
 
 def test_plan_blocks_duplicate_target_race():
     mod = load_mod()
-    from aoqi import league_shop as lg_pkg
+    from aoqi.shop import league_shop as lg_pkg
     items = mod.load_shop_config()
     bi0 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 6}}
     bi1 = {"ml": 0, "pv": {"pl": [{"pg": False, "po": False}] * 2}}

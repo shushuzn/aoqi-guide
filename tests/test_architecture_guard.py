@@ -396,7 +396,7 @@ def test_aoqi_compat_registry_split():
         if len(node.comparators) == 1 and isinstance(node.comparators[0], ast.Constant) and isinstance(node.comparators[0].value, str):
             aliases.append(node.comparators[0].value)
     assert len(aliases) == len(set(aliases)), "兼容别名注册表存在重复项"
-    assert len(aliases) >= 90, len(aliases)
+    assert len(aliases) >= 30, len(aliases)
 
     refs = set()
     skip = {os.path.normpath(init_path), os.path.normpath(compat_path)}
