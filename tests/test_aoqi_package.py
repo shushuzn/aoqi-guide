@@ -881,6 +881,21 @@ def test_seasonpves4_core_package_shared():
     assert len(script.splitlines()) < 720
     print("  ok  神裁探秘核心解析/规划/结算/读写编排由 aoqi.seasonpves4 统一提供，脚本保留 CLI 与可注入 API 入口")
 
+def test_lingchuwen_core_package_shared():
+    from aoqi import lingchuwen as lcw
+    assert lcw.ACTIVITY_ID == 5955 and lcw.PET_RACE_ID == 7779
+    assert callable(lcw.run_prepare) and callable(lcw.build_plan) and callable(lcw.resolve_sim_profile)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "lingchuwen.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert "from . import newbietraining_fallback" not in pkg_src
+    assert len(pkg_src.splitlines()) < 1600
+    script = open(os.path.join(SCRIPTS, "aoqi-lingchuwen.py"), encoding="utf-8").read()
+    assert "from aoqi.lingchuwen import (" in script
+    assert "def run_prepare(" not in script and "def load_fallback_module(" in script and "def main(" in script
+    assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
+    assert len(script.splitlines()) < 650
+    print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+
 def test_activity_config_package_shared():
     from aoqi import activity_config as ac
     assert ac.parse_simple_params("PetOpen,7266,0") == {"kind": "PetOpen", "raceId": 7266}

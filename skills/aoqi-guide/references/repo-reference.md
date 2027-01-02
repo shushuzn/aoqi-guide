@@ -96,6 +96,7 @@ JS 仅把 `myLeagueBriefInfo === null` 视为未入联盟（`leagueId=0`），`u
 `aoqi-lingchuwen-loop.py`、`aoqi-newbietraining-loop.py` 同步校验透传参数。
 公共 `aoqi.write_utils` 的 `finalize_write_result` 默认保留调用方已置位的 `verifiedByReadback=true` 再与不确定写回读确认结果合并；
 新增可选 `verified_by_readback` 参数供多轮写脚本显式覆盖统计推导，其余调用点行为不变。
+全民挑战·温核心解析、规划与准备求解实现位于 `aoqi/lingchuwen.py`，`scripts/aoqi-lingchuwen.py` 仅保留可注入入口、校准与 CLI 调度并静态转发。
 
 ### 活跃福利
 

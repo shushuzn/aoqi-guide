@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 全民挑战·温核心下沉公共包：将 `scripts/aoqi-lingchuwen.py` 的状态解析、计划、JS 构造、结算评估、候选池、求解/确认命令与 prepare 流程迁入 `aoqi/lingchuwen.py`；脚本仅保留原始模块说明、可注入 `load_api_module`/`load_fallback_module`、校准与 CLI 调度并静态转发，由 2009 行收紧到约 592 行；同步回归测试与架构文档。
 - 神裁探秘核心下沉公共包：将 `scripts/aoqi-seasonpves4.py` 的状态解析、计划生成、JS 构造、结算评估、分页读取与写后回读编排迁入 `aoqi/seasonpves4.py`，改用静态 `challenge_policy` 导入；脚本仅保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 2506 行收紧到约 681 行；同步回归测试与架构文档。
 - 通用精灵领取/进化 JS 模板下沉公共包：将 `scripts/aoqi-claim-apply.py` 的 `READ_JS_TEMPLATE` 与 `APPLY_JS_TEMPLATE`（约 315 行）拆入 `aoqi/claim_apply_templates.py`，脚本改为静态导入并保留全部原有属性；脚本由 1185 行收紧到约 872 行；同步回归测试与架构文档。
 - 联盟商店 JS 模板下沉公共包：将 `scripts/aoqi-league-shop.py` 的 `READ_JS_TEMPLATE` 与 `BUY_JS_TEMPLATE`（约 625 行）拆入 `aoqi/league_shop_templates.py`，脚本改为静态导入并保留全部原有属性；脚本由 1670 行收紧到约 1045 行；同步回归测试与架构文档。
