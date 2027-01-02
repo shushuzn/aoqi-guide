@@ -193,3 +193,13 @@ def test_solve_summary_module_split():
     src = open(path, encoding="utf-8").read()
     for name in ("_seed_res_summary", "summarize_seed_sweep", "_gate_rank_prefix", "robust_search_key", "fmt"):
         assert f"def {name}(" in src, name
+
+
+def test_seasonpves4_protocol_module_split():
+    path = os.path.join(ROOT, "aoqi", "events", "seasonpves4_protocol.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("server_date_str", "open_floor_for_tower", "next_unlock_date", "parse_info_response"):
+        assert f"def {name}(" in src, name
+    core = open(os.path.join(ROOT, "aoqi", "events", "seasonpves4.py"), encoding="utf-8").read()
+    assert "from .seasonpves4_protocol import" in core
