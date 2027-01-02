@@ -707,7 +707,7 @@ def test_challenge_execution_package_shared():
     print("  ok  单次挑战执行与战报解析由 aoqi.challenge 统一提供，调用脚本静态导入")
 
 def test_scan_helpers_reused_without_dynamic_loading():
-    for name in ("aoqi-sim-profile.py", "aoqi-gui.py", "fetch_h5_pet.py", "aoqi-newbietraining-fallback.py"):
+    for name in ("aoqi-sim-profile.py", "aoqi-gui.py", "fetch_h5_pet.py"):
         src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "spec_from_file_location" not in src, name
         assert "importlib" not in src, name
@@ -717,10 +717,21 @@ def test_scan_helpers_reused_without_dynamic_loading():
     assert "credentials.load_account_for_login_dir" in gui
     fetch = open(os.path.join(SCRIPTS, "fetch_h5_pet.py"), encoding="utf-8").read()
     assert "credentials.load_account_for_login_dir" in fetch and "api.launch_game_page" in fetch
-    fb = open(os.path.join(SCRIPTS, "aoqi-newbietraining-fallback.py"), encoding="utf-8").read()
-    assert "pet_matching.make_pet_sid_resolver" in fb
-    assert "from sim import replay_gate as REPLAY_GATE" in fb
-    print("  ok  扫描辅助能力由 aoqi.pet_matching/aoqi.credentials 与 sim.replay_gate 静态复用，不再动态加载 scan")
+    print("  ok  扫描辅助能力由 aoqi.pet_matching/aoqi.credentials 静态复用，不再动态加载 scan")
+
+def test_newbietraining_fallback_package_shared():
+    from aoqi import newbietraining_fallback as fb
+    assert callable(fb.run_fallback) and callable(fb.main)
+    pkg = open(os.path.join(ROOT, "aoqi", "newbietraining_fallback.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    assert "pet_matching.make_pet_sid_resolver" in pkg
+    assert "from sim import replay_gate as REPLAY_GATE" in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-newbietraining-fallback.py"), encoding="utf-8").read()
+    assert "from aoqi.newbietraining_fallback import *" in wrapper and "def run_fallback(" not in wrapper
+    lcw = open(os.path.join(SCRIPTS, "aoqi-lingchuwen.py"), encoding="utf-8").read()
+    assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in lcw
+    assert "newbietraining_fallback_lcw" not in lcw and "importlib" not in lcw
+    print("  ok  逐梦失败本地回退由 aoqi.newbietraining_fallback 统一提供，灵初问脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

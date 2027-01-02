@@ -78,7 +78,7 @@ python3 tests/test_sim_models_a.py
 | `tests/test_aoqi_stargod_hunt.py` | 星神猎取五境界消耗与 sgms 位解析、单次/50连猎/五连猎计划与金币阻断、回包奖励解析、写后回读/超时两态、契约门禁 |
 | `tests/test_aoqi_honor_medal.py` | 荣誉勋章/成就接口包装：`131_1/131_2/131_3` 状态归一化、成就等级与荣誉等级奖励计划、精灵/皮肤奖励 `pi`、写后回读校验与门禁 |
 | `tests/test_aoqi_newbietraining.py` | 逐梦之途活动接口、自动挑战进度、敌队查询、官方攻略只读入口、PetOpen evoType=3 可直接新获得标签、离线阵容候选（含仓库排除披露与 `--include-ids` 仓库提示）与直接单次失败自动回退、阵型赋能技目标写入 |
-| `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
+| `tests/test_aoqi_newbietraining_fallback.py` | 逐梦之途失败后的本地模拟回退（核心 `aoqi.newbietraining_fallback`）、服务端日志校准（含进场光环反推不重复叠加）与缺数据拦截 |
 | `tests/test_aoqi_newbietraining_fallback_cli.py` | 逐梦之途回退日志观测、关卡草稿与 CLI 门禁/缺失模型拦截 |
 | `tests/test_aoqi_newbietraining_loop.py` | 逐梦之途挑战失败单命令自动闭环、官方攻略优先写阵/缺可直接新获得精灵停下、单浏览器会话复用、求解缓存与门禁硬停、无解/确认失败输出只读培养计划、拒绝非正 `--wait-ms` |
 | `tests/test_aoqi_lingchuwen.py` | 全民挑战·温活动包装（写后回读异常保留 `applied` 与 `readbackError`）：`1019_0/1019_1_0/1019_1_2` 协议、状态解析、挑战/重置门禁与载荷、写回读判定、`prepare` 契约配对比较/养成档案解析与过期提示（含未来 mtime 判过期）/缺实际面板阻断与刷新命令/求解缓存键/格位映射/每日胜场门禁、`calibrate` 战报校准与 `writeResponse.br`、官方阵型 ps 与三关敌方格位/raceId/all/first_side=B 规则数据、`--wait-ms` 正值校验与 JS clamp、成功回读确认置 `verifiedByReadback` |

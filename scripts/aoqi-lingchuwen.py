@@ -12,7 +12,6 @@ import argparse
 import concurrent.futures
 import datetime as dt
 import hashlib
-import importlib.util
 import json
 import os
 import shlex
@@ -76,6 +75,7 @@ if _repo_root not in sys.path:
 
 from aoqi import affix as AFFIX  # noqa: E402
 from aoqi import api_client  # noqa: E402
+from aoqi import newbietraining_fallback as NEWBIE_FALLBACK  # noqa: E402
 from aoqi import owned_contracts as OWNED_CONTRACTS  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
@@ -1464,11 +1464,7 @@ def run_prepare(args, result: dict[str, Any], timings: dict[str, float]) -> None
 
 
 def load_fallback_module():
-    path = os.path.join(HERE, "aoqi-newbietraining-fallback.py")
-    spec = importlib.util.spec_from_file_location("newbietraining_fallback_lcw", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return NEWBIE_FALLBACK
 
 
 def enemy_units_for_calibration(stage: dict[str, Any], log_obs: dict[str, Any], models_dir: str) -> tuple[list[dict[str, Any]], list[str]]:

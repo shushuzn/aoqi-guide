@@ -665,8 +665,9 @@ def test_fallback_strict_panel_and_model_loaders():
         os.makedirs(models)
         with open(os.path.join(models, "999999.json"), "w", encoding="utf-8") as f:
             f.write("{broken")
-        orig = mod.SIM_DIR
-        mod.SIM_DIR = td
+        from aoqi import newbietraining_fallback as pkg
+        orig = pkg.SIM_DIR
+        pkg.SIM_DIR = td
         try:
             try:
                 mod._load_model_json("999999")
@@ -675,7 +676,7 @@ def test_fallback_strict_panel_and_model_loaders():
             else:
                 raise AssertionError("损坏精灵模型应报错")
         finally:
-            mod.SIM_DIR = orig
+            pkg.SIM_DIR = orig
         assert mod._numeric_stat_panel(os.path.join(td, "missing.json")) == {}
         assert mod._load_model_json(None) is None
     print("  ok  回退校准面板与模型严格读取")
