@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.exchange.claim_apply_templates import APPLY_JS_TEMPLATE, READ_JS_TEMPLATE
 
 TARGET_ACTIVITY_RACE = {

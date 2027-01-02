@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.exchange.daily_core import (  # noqa: E402,F401
     _PET_ACQUIRE_MOD,
     DAILY_CMD_INFO,

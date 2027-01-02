@@ -40,14 +40,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import api_client  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.core.api_client import *  # noqa: E402,F401,F403
 from aoqi.core.api_client import _load_headless_game_page  # noqa: E402,F401
 
 
 def _load_session_module():
-    from aoqi import session as session_runtime
+    from aoqi.core import session as session_runtime
     return session_runtime
 
 

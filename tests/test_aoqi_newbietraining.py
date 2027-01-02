@@ -18,7 +18,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 def load_mod():
     if ROOT not in sys.path:
         sys.path.insert(0, ROOT)
-    from aoqi import newbietraining
+    from aoqi.newbie import newbietraining
     return newbietraining
 
 

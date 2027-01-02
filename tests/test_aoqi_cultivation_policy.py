@@ -375,7 +375,7 @@ def test_bridge_top_actions_filters_infeasible_before_limit(policy, pareto, brid
 
 
 def main():
-    from aoqi import cultivation_policy as policy
+    from aoqi.cultivation import cultivation_policy as policy
     pareto = load_mod("pareto_contract_test", "aoqi-cultivate-pareto.py")
     auto = load_mod("auto_contract_test", "aoqi-cultivate-pareto-auto.py")
     bridge = load_mod("bridge_contract_test", "aoqi-challenge-bridge.py")

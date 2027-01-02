@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 
-from aoqi import write_utils as WRITE_UTILS
 from aoqi.activity.activity_data import FDG_TASK_META, FDG_TASKS
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.exchange.reback_exchange import summarize_exchange_pets
 
 HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")

@@ -25,8 +25,8 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity-extended.json")
 SCHEMA = "aoqi-activity-extended/1"
 RESULT_SCHEMA = "aoqi-activity-extended-result/1"
 
-from aoqi import api_client
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
 
 
 class ManifestError(ValueError):

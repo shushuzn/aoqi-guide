@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402
+from aoqi.lineup import spirits_index as SPIRITS_INDEX  # noqa: E402
 
 CST = dt.timezone(dt.timedelta(hours=8))
 ERA_RE = re.compile(r"^\[([^\]]+)\]")
@@ -33,7 +33,7 @@ ERA_RE = re.compile(r"^\[([^\]]+)\]")
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def read_json(path: str, label: str) -> Any:

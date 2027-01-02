@@ -463,7 +463,7 @@ def test_atomic_write_helper_preserves_old_file_and_credential_mode():
     src = open(os.path.join(SCRIPTS, "aoqi-scan.py"), encoding="utf-8").read()
     assert 'with open(ACCOUNT_FILE, "w"' not in src
     assert 'atomic_write_text(ACCOUNT_FILE, json.dumps(account, ensure_ascii=False, indent=2), mode=0o600)' in src
-    assert "from aoqi import write_utils" in src and "WRITE_UTILS.atomic_write_text" in src
+    assert "from aoqi.core import write_utils as WRITE_UTILS" in src and "WRITE_UTILS.atomic_write_text" in src
     utils_src = open(os.path.join(ROOT, "aoqi", "core", "write_utils.py"), encoding="utf-8").read()
     assert "from .state import" in utils_src
     state_src = open(os.path.join(ROOT, "aoqi", "core", "state.py"), encoding="utf-8").read()

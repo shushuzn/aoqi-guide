@@ -34,11 +34,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import api_client, preclaim
-from aoqi import claim_check as claim_check_mod
-from aoqi import reback_exchange_apply as REBACK
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.core.paths import default_data_dir  # noqa: E402
+from aoqi.exchange import claim_check as claim_check_mod
+from aoqi.exchange import preclaim
+from aoqi.exchange import reback_exchange_apply as REBACK
 from aoqi.shop.qualifying_shop import (  # noqa: E402,F401
     ACT_ID,
     CONFIG_SCHEMA,

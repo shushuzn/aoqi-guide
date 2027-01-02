@@ -18,7 +18,8 @@ import tempfile
 import time
 from typing import Any
 
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+
 from .lingchuwen_prepare import (  # noqa: F401
     _STREAM_STDERR_LOCK,
     ACTIVITY_ID,

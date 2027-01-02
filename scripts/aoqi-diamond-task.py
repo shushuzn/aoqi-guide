@@ -38,8 +38,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import api_client  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.activity.diamond_task import (  # noqa: E402,F401
     ACTION_META,
     DAY_TASK_IDS,
@@ -69,6 +67,8 @@ from aoqi.activity.diamond_task import (  # noqa: E402,F401
     summarize_task_state,
     verify_action_after,
 )
+from aoqi.core import api_client  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 GUARD = os.path.join(HERE, "aoqi-op-guard.py")

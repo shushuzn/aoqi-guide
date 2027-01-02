@@ -9,8 +9,9 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from .. import challenge as CHALLENGE
-from .. import write_utils as WRITE_UTILS
+from aoqi.challenges import challenge as CHALLENGE
+from aoqi.core import write_utils as WRITE_UTILS
+
 from .newbietraining_config import (
     DEFAULT_EVO_CONFIG,
     ERR_MESSAGES,

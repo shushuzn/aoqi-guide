@@ -11,7 +11,7 @@ import os
 import re
 from typing import Any
 
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.core.parsing import to_bool as _as_bool
 from aoqi.core.parsing import to_int_reject_bool as _as_int
 

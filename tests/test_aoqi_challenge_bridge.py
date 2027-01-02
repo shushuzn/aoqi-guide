@@ -241,7 +241,7 @@ def test_stage_meta_and_sid_index_strict():
 
         state = {"collectedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
                  "pets": [make_pet(1, "[灵初]契约测试", 5000)]}
-        from aoqi import challenge_bridge as bridge_pkg
+        from aoqi.challenges import challenge_bridge as bridge_pkg
         orig = bridge_pkg.load_stage_meta
         bridge_pkg.load_stage_meta = lambda **kwargs: (_ for _ in ()).throw(ValueError("关卡元数据损坏"))
         try:

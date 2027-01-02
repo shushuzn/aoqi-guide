@@ -15,7 +15,7 @@ import time
 import types
 from http.server import BaseHTTPRequestHandler
 
-from aoqi import api_client, credentials
+from aoqi.core import api_client, credentials
 from aoqi.core.paths import default_login_dir
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

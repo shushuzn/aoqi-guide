@@ -11,10 +11,10 @@ import os
 import time
 from typing import Any
 
+from aoqi.challenges import challenge_policy as CHALLENGE_POLICY
 from aoqi.core.parsing import to_bool_strict_zero_one as _as_bool  # noqa: F401
 from aoqi.core.parsing import to_int_reject_bool as _as_int
 
-from .. import challenge_policy as CHALLENGE_POLICY
 from .seasonpves4_eval import (  # noqa: E402,F401
     ERROR_MESSAGES,
     FLOORS_PER_TOWER,

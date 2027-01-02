@@ -14,10 +14,6 @@ from typing import Any
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import affix as AFFIX  # noqa: E402,F401
-from aoqi import api_client  # noqa: E402
-from aoqi import newbietraining_fallback as NEWBIE_FALLBACK  # noqa: E402
-from aoqi import owned_contracts as OWNED_CONTRACTS  # noqa: E402,F401
 from aoqi.cli.lingchuwen_cli import (  # noqa: E402
     enemy_units_for_calibration as _cli_enemy_units_for_calibration,
 )
@@ -27,6 +23,9 @@ from aoqi.cli.lingchuwen_cli import (
 from aoqi.cli.lingchuwen_cli import (
     run_main,
 )
+from aoqi.core import api_client  # noqa: E402
+from aoqi.core import owned_contracts as OWNED_CONTRACTS  # noqa: E402,F401
+from aoqi.newbie import newbietraining_fallback as NEWBIE_FALLBACK  # noqa: E402
 from aoqi.newbie.lingchuwen import (  # noqa: E402,F401
     _STREAM_STDERR_LOCK,
     ACTIVITY_ID,
@@ -96,6 +95,7 @@ from aoqi.newbie.lingchuwen import (  # noqa: E402,F401
     solve_rank_key,
     valid_summon_pairs,
 )
+from aoqi.tools import affix as AFFIX  # noqa: E402,F401
 
 
 def load_api_module():

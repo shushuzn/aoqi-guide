@@ -18,8 +18,9 @@ import os
 import sys
 import time
 
-from .. import cultivate as CULTIVATE
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.cultivation import cultivate as CULTIVATE
+
 from . import cultivate_pareto
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

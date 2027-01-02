@@ -11,7 +11,6 @@ import os
 import sys
 import time
 
-from aoqi import write_utils as WRITE_UTILS
 from aoqi.activity.activity_core import (
     attach_fiveday_details,
     build_activity_js,
@@ -26,6 +25,7 @@ from aoqi.activity.activity_core import (
     should_refresh_owned_after_activity,
     summarize,
 )
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.exchange.reback_exchange import DEFAULT_OWNED_PATH, annotate_reback_exchange
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

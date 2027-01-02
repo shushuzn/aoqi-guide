@@ -34,14 +34,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def _load_policy():
 
-    from aoqi import cultivation_policy
+    from aoqi.cultivation import cultivation_policy
     return cultivation_policy
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 POLICY = _load_policy()
 REPO = os.path.dirname(HERE)

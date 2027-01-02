@@ -10,8 +10,10 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .. import op_guard, pet_acquire
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import op_guard
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.pet import pet_acquire
+
 from ..core.write_utils import parse_strict_int
 
 

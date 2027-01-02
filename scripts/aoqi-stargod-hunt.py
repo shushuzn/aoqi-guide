@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import api_client  # noqa: E402
+from aoqi.core import api_client  # noqa: E402
 from aoqi.stargod.stargod_hunt import (  # noqa: E402,F401
     COMBO_CMD,
     COMBO_COST,

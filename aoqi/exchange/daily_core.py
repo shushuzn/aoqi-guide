@@ -17,12 +17,9 @@ from typing import Any
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 HERE = os.path.join(REPO, "scripts")
 
-from aoqi import (  # noqa: E402,F401
-    api_client,
-    pet_evo,
-    preclaim,
-)
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402,F401
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402,F401
+from aoqi.exchange import preclaim
+from aoqi.pet import pet_evo
 
 REPO = os.path.realpath(os.path.join(HERE, ".."))
 from aoqi.core.parsing import to_int as _as_int
@@ -88,7 +85,7 @@ _PET_ACQUIRE_MOD: Any = None
 def _load_pet_acquire_utils() -> Any:
     global _PET_ACQUIRE_MOD
     if _PET_ACQUIRE_MOD is None:
-        from aoqi import pet_acquire
+        from aoqi.pet import pet_acquire
         _PET_ACQUIRE_MOD = pet_acquire
     return _PET_ACQUIRE_MOD
 

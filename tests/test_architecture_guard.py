@@ -413,34 +413,42 @@ def test_repo_hygiene_core_split():
     for name in ("check_repo", "doc_standard_violations", "relative_link_violations", "sensitive_tracked_violations"):
         assert f"def {name}(" in core, name
 
-def test_aoqi_compat_registry_split():
+def test_sim_import_identity_guard():
+    infer = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_battle_infer.py"), encoding="utf-8").read()
+    assert "from sim import replay_gate" not in infer
+    assert "import replay_gate as replay_gate_mod" in infer
+    gate = open(os.path.join(ROOT, "sim", "owned_model_gate.py"), encoding="utf-8").read()
+    assert "from owned_contracts import" in gate
+    assert "from sim.owned_contracts" not in gate
+    boot = open(os.path.join(ROOT, "sim", "_sim_bootstrap.py"), encoding="utf-8").read()
+    assert 'sys.modules.setdefault("_sim_bootstrap", _SELF)' in boot
+    assert 'sys.modules.setdefault("sim._sim_bootstrap", _SELF)' in boot
+    script_boot = open(os.path.join(ROOT, "scripts", "_bootstrap.py"), encoding="utf-8").read()
+    assert 'SIM_DIR = os.path.join(REPO_ROOT, "sim")' in script_boot
+    print("  ok  sim 顶层/包导入身份统一，owned_model_gate 无双重回退")
+
+
+def test_aoqi_no_legacy_flat_import_aliases():
     init_path = os.path.join(ROOT, "aoqi", "__init__.py")
-    compat_path = os.path.join(ROOT, "aoqi", "compat", "__init__.py")
-    assert not os.path.exists(os.path.join(ROOT, "aoqi", "_compat.py"))
     init_src = open(init_path, encoding="utf-8").read()
     assert len(init_src.splitlines()) < 90, len(init_src.splitlines())
-    assert "from .compat import resolve_legacy_module" in init_src
-    assert "if name ==" not in init_src
-    assert os.path.isfile(compat_path)
-    compat_src = open(compat_path, encoding="utf-8").read()
-    assert "def resolve_legacy_module(" in compat_src
-    assert "importlib" not in compat_src and "__import__" not in compat_src
-    tree = ast.parse(compat_src, filename=compat_path)
-    aliases = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Compare):
-            continue
-        if not (isinstance(node.left, ast.Name) and node.left.id == "name"):
-            continue
-        if len(node.ops) != 1 or not isinstance(node.ops[0], ast.Eq):
-            continue
-        if len(node.comparators) == 1 and isinstance(node.comparators[0], ast.Constant) and isinstance(node.comparators[0].value, str):
-            aliases.append(node.comparators[0].value)
-    assert len(aliases) == len(set(aliases)), "兼容别名注册表存在重复项"
-    assert len(aliases) >= 30, len(aliases)
-
-    refs = set()
-    skip = {os.path.normpath(init_path), os.path.normpath(compat_path)}
+    assert "resolve_legacy_module" not in init_src
+    assert "from .compat" not in init_src
+    assert not os.path.exists(os.path.join(ROOT, "aoqi", "compat"))
+    assert not os.path.exists(os.path.join(ROOT, "aoqi", "_compat.py"))
+    # 顶层或子包不得再通过 from aoqi / from .. 导入平铺旧模块名
+    legacy_flat = {
+        "api_client", "credentials", "op_guard", "owned_contracts", "session",
+        "write_utils", "xt_js", "arena_cli", "mail_cli", "pet_basic_cli",
+        "cultivate", "cultivation_policy", "cultivation_scan", "activity_config",
+        "challenge", "challenge_bridge", "challenge_candidates", "challenge_policy",
+        "challenge_strategies", "newbietraining", "newbietraining_fallback",
+        "shop_support", "pet_acquire", "pet_common", "pet_evo", "pet_matching",
+        "pet_move", "pet_status", "claim_check", "exchange_policy", "preclaim",
+        "reback_exchange_apply", "spirits_index", "affix", "service_content",
+        "local_confirm_gate",
+    }
+    offenders = []
     for base in ("aoqi", "sim", "scripts", "tests"):
         for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, base)):
             dirnames[:] = [d for d in dirnames if d != "__pycache__"]
@@ -448,15 +456,15 @@ def test_aoqi_compat_registry_split():
                 if not filename.endswith(".py"):
                     continue
                 path = os.path.join(dirpath, filename)
-                if os.path.normpath(path) in skip:
+                if os.path.normpath(path) == os.path.normpath(init_path):
                     continue
                 try:
-                    module_tree = ast.parse(open(path, encoding="utf-8").read(), filename=path)
+                    tree = ast.parse(open(path, encoding="utf-8").read(), filename=path)
                 except SyntaxError:
                     continue
                 rel_file = os.path.relpath(path, ROOT).replace(os.sep, "/")
                 package_parts = rel_file.split("/")[:-1]
-                for node in ast.walk(module_tree):
+                for node in ast.walk(tree):
                     if not isinstance(node, ast.ImportFrom):
                         continue
                     if node.level == 0:
@@ -466,16 +474,16 @@ def test_aoqi_compat_registry_split():
                         if keep < 0:
                             hits_aoqi = False
                         else:
-                            base = package_parts[:keep]
+                            base_parts = package_parts[:keep]
                             if node.module:
-                                base = base + node.module.split(".")
-                            hits_aoqi = base == ["aoqi"]
+                                base_parts = base_parts + node.module.split(".")
+                            hits_aoqi = base_parts == ["aoqi"]
                     if hits_aoqi:
                         for alias in node.names:
-                            refs.add(alias.name)
-    dead = sorted(alias for alias in aliases if alias not in refs)
-    assert not dead, "存在已无引用的旧平铺兼容别名，必须删除：" + ", ".join(dead)
-    print(f"  ok  aoqi 兼容层独立为 compat 子包，保留 {len(aliases)} 个别名且无死分支")
+                            if alias.name in legacy_flat:
+                                offenders.append(f"{rel_file}:{alias.name}")
+    assert not offenders, "仍存在旧平铺兼容导入，必须改为子包静态导入：" + ", ".join(offenders)
+    print("  ok  aoqi 旧平铺兼容层已移除，无遗留兼容别名导入")
 
 
 def main():

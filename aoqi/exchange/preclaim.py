@@ -13,10 +13,9 @@ import json
 import os
 from typing import Any
 
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.core.parsing import now_utc_iso as _now_utc  # noqa: F401
-
-from .. import pet_matching
-from .. import write_utils as WRITE_UTILS
+from aoqi.pet import pet_matching
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))

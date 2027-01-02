@@ -16,15 +16,13 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-monthly-welfare.json")
 DEFAULT_CONFIG = os.path.join(HERE, "data", "monthly-welfare-shop.json")
 EXPERIENCE_FRUIT_CONFIG = os.path.join(HERE, "data", "experience-fruit.json")
 
-from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
-from aoqi import (
-    shop_support,  # noqa: E402
-)
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.events.monthly_welfare_templates import (  # noqa: E402,F401
     BUY_JS_TEMPLATE,
     READ_JS_TEMPLATE,
 )
+from aoqi.exchange import exchange_policy as EXCHANGE_POLICY  # noqa: E402
+from aoqi.shop import shop_support
 
 ConfigError = shop_support.ShopConfigError
 

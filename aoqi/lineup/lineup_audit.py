@@ -11,9 +11,9 @@ import os
 import re
 from typing import Any
 
-from aoqi import pet_status as PET_STATUS
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.lineup import spirits_index as SPIRITS_INDEX
+from aoqi.pet import pet_status as PET_STATUS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")

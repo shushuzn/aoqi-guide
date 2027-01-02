@@ -30,12 +30,8 @@ REPO = os.path.dirname(HERE)
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import (  # noqa: E402
-    api_client,
-    preclaim,
-)
-from aoqi import claim_check as claim_check_mod  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.events.monthly_welfare import (  # noqa: E402,F401
     ACT_ID,
     COMBO_LABELS,
@@ -87,6 +83,8 @@ from aoqi.events.monthly_welfare import (  # noqa: E402,F401
     shop_pet_choice_meta,
     strengthen_precheck,
 )
+from aoqi.exchange import claim_check as claim_check_mod  # noqa: E402
+from aoqi.exchange import preclaim
 
 
 def main(argv: list[str] | None = None) -> int:

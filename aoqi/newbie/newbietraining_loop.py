@@ -11,14 +11,10 @@ import os
 import subprocess
 import time
 
-from aoqi import (
-    challenge as CHALLENGE,
-)
-from aoqi import (
-    challenge_bridge,
-)
-from aoqi import challenge_policy as CHALLENGE_POLICY
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.challenges import challenge as CHALLENGE
+from aoqi.challenges import challenge_bridge
+from aoqi.challenges import challenge_policy as CHALLENGE_POLICY
+from aoqi.core import write_utils as WRITE_UTILS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")

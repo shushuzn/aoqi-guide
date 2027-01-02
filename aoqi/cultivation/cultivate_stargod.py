@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import time
 
-from .. import cultivation_policy as POLICY
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.cultivation import cultivation_policy as POLICY
+
 from .cultivate_support import (
     _call_ok,
     call_xt_write,

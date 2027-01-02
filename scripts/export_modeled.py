@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 MODELS_DIR = os.path.join(ROOT, 'sim', 'models')
 OUT_PATH = os.path.join(ROOT, 'docs', 'data', 'modeled-sids.json')

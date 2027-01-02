@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402,F401
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402,F401
 from aoqi.lineup.spirits_archive import (  # noqa: E402,F401
     API_URL,
     BUCKET_SIZE,

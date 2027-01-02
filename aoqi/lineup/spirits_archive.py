@@ -20,7 +20,7 @@ import urllib.request
 from bs4 import BeautifulSoup
 from PIL import Image
 
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 THUMB_DIR = "thumbs"
@@ -32,7 +32,7 @@ INDEX_COLS = ["id", "name", "title", "era", "attr", "job", "score", "time", "img
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from aoqi import spirits_index as SPIRITS_INDEX
+from aoqi.lineup import spirits_index as SPIRITS_INDEX
 
 LIST_URL = 'http://aoqi.100bt.com/jingling/daquan_list.html'
 

@@ -30,10 +30,8 @@ REPO = os.path.dirname(HERE)
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import (
-    api_client,  # noqa: E402
-    pet_basic_cli,  # noqa: E402
-)
+from aoqi.cli import pet_basic_cli
+from aoqi.core import api_client
 from aoqi.pet.pet_basic import (  # noqa: E402,F401
     CMD_CHANGE_NAME,
     CMD_HEAL_BATCH,

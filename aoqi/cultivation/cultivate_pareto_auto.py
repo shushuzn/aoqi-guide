@@ -22,10 +22,11 @@ import signal
 import sys
 import time
 
-from .. import cultivate as CULTIVATE
-from .. import cultivation_policy as POLICY
-from .. import cultivation_scan as CULTIVATION_SCAN
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.cultivation import cultivate as CULTIVATE
+from aoqi.cultivation import cultivation_policy as POLICY
+from aoqi.cultivation import cultivation_scan as CULTIVATION_SCAN
+
 from . import cultivate_pareto
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

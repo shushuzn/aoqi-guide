@@ -57,8 +57,8 @@ import os
 import sys
 from typing import Any, Callable
 
-from .. import api_client, op_guard
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import api_client, op_guard
+from aoqi.core import write_utils as WRITE_UTILS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

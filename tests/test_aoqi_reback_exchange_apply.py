@@ -12,7 +12,7 @@ SCRIPT = os.path.join(ROOT, "scripts", "aoqi-reback-exchange-apply.py")
 def load_mod():
     if ROOT not in sys.path:
         sys.path.insert(0, ROOT)
-    from aoqi import reback_exchange_apply
+    from aoqi.exchange import reback_exchange_apply
     return reback_exchange_apply
 
 

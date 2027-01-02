@@ -108,7 +108,7 @@ _WRITE_UTILS = None
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def _atomic_write_json(path: str, data, indent: int = 2) -> None:

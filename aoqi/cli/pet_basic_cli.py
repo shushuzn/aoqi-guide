@@ -8,8 +8,8 @@ import sys
 import time
 from typing import Any
 
-from aoqi import api_client  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.pet.pet_basic import (  # noqa: E402,F401
     CMD_CHANGE_NAME,
     CMD_HEAL_BATCH,

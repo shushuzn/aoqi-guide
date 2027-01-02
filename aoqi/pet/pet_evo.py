@@ -25,8 +25,9 @@ import sys
 import time
 from typing import Any
 
-from .. import api_client, preclaim
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.exchange import preclaim
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

@@ -15,9 +15,9 @@ HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-league-shop.json")
 DEFAULT_CONFIG = os.path.join(HERE, "data", "league-shop.json")
 
-from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
-from aoqi import shop_support  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.exchange import exchange_policy as EXCHANGE_POLICY  # noqa: E402
+from aoqi.shop import shop_support  # noqa: E402
 from aoqi.shop.league_shop_templates import (  # noqa: E402,F401
     BUY_JS_TEMPLATE,
     READ_JS_TEMPLATE,

@@ -328,9 +328,9 @@ def test_exchange_writers_require_confirmation_gate(mod):
         if name == "aoqi-league-shop.py":
             src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
         call_src = script_src if name in ("aoqi-petskin.py", "aoqi-qualifying-shop.py", "aoqi-monthly-welfare.py", "aoqi-league-shop.py") else src
-        from aoqi import shop_support as _shop_support  # noqa: F401
-        uses_shop_support = ("shop_support" in src and "from aoqi import" in src and
-                             "shop_support" in src.split("from aoqi import", 1)[1][:120])
+        from aoqi.shop import shop_support as _shop_support  # noqa: F401
+        uses_shop_support = ("from aoqi.shop import shop_support" in src or
+                             "from aoqi.shop.shop_support import" in src)
         gate_src = src if ("check-exchange" in src or "validate_exchange_confirmation" in src) else (support_src if uses_shop_support else "")
         assert "check-exchange" in gate_src or "validate_exchange_confirmation" in gate_src, f"{name} 未接入兑换确认门禁"
         assert "guard_check(args.task, args.user_said)" in call_src or "guard_check_exchange(args.task, args.user_said)" in call_src, (

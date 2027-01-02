@@ -7,7 +7,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+
 from .newbietraining_config import (
     ACT_ID,
     ACTIVITY_NAME,

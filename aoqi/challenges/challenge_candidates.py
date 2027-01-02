@@ -41,9 +41,10 @@ import os
 import sys
 from typing import Any
 
-from .. import cultivation_policy as POLICY  # noqa: F401
-from .. import spirits_index as SPIRITS_INDEX  # noqa: F401
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.cultivation import cultivation_policy as POLICY  # noqa: F401
+from aoqi.lineup import spirits_index as SPIRITS_INDEX  # noqa: F401
+
 from .challenge_catalog import (  # noqa: E402,F401
     ACQUISITION_LABELS,
     ACQUISITION_TYPES,

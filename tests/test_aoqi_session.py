@@ -23,7 +23,7 @@ def load_module(name: str, filename: str):
 
 
 def load_session():
-    from aoqi import session
+    from aoqi.core import session
     return session
 
 

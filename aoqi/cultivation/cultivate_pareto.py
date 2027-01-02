@@ -21,8 +21,8 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from .. import cultivation_policy as POLICY
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.cultivation import cultivation_policy as POLICY
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

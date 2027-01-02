@@ -12,8 +12,8 @@ import os
 import time
 from typing import Any
 
-from aoqi import challenge as CHALLENGE
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.challenges import challenge as CHALLENGE
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.core.parsing import to_bool as _as_bool
 from aoqi.core.parsing import to_int as _as_int
 

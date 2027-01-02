@@ -9,7 +9,7 @@ import json
 import os
 from typing import Any
 
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-relation.json")

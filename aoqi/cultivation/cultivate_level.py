@@ -8,7 +8,8 @@ import json
 import os
 import time
 
-from .. import cultivation_policy as POLICY
+from aoqi.cultivation import cultivation_policy as POLICY
+
 from .cultivate_support import (
     _call_batch,
     _call_ok,

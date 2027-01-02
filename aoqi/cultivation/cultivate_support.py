@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 
 TALENT_INFO_CMD = "2_1_15_0"
 TALENT_EXT = "PJXExtension"

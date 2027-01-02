@@ -50,13 +50,10 @@ MODELED_FILE = os.path.join(REPO, "docs", "data", "modeled-sids.json")
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from aoqi import (  # noqa: E402
-    api_client,  # noqa: E402
-    credentials,  # noqa: E402
-    pet_matching,  # noqa: E402
-    spirits_index,  # noqa: E402
-)
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client, credentials
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.lineup import spirits_index
+from aoqi.pet import pet_matching
 from aoqi.scan import cache as scan_cache  # noqa: E402
 from aoqi.scan import plan as scan_plan
 from aoqi.scan.core import (  # noqa: E402,F401
@@ -91,7 +88,7 @@ def _load_api_module():
 
 
 def _load_session_module():
-    from aoqi import session as session_runtime
+    from aoqi.core import session as session_runtime
     return session_runtime
 
 

@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import time
 
-from .. import cultivation_policy as POLICY
+from aoqi.cultivation import cultivation_policy as POLICY
+
 from .cultivate_equipment import equipment_material_entries
 from .cultivate_support import (
     TALENT_EXT,

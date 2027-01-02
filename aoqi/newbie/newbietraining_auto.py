@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from aoqi import challenge_policy as CHALLENGE_POLICY
+from aoqi.challenges import challenge_policy as CHALLENGE_POLICY
 from aoqi.newbie.newbietraining_config import map_node_list, map_progress
 from aoqi.newbie.newbietraining_direct_failure import time_budget_exhausted
 from aoqi.newbie.newbietraining_formation import evaluate_formation_write

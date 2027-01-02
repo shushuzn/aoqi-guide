@@ -33,11 +33,8 @@ REPO = os.path.realpath(os.path.join(HERE, ".."))
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import (  # noqa: E402
-    api_client,
-    preclaim,
-)
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.events.vipdiamond_events import (  # noqa: E402,F401
     CVG_COMBO,
     CVG_EXCHANGE_CMD,
@@ -64,6 +61,7 @@ from aoqi.events.vipdiamond_events import (  # noqa: E402,F401
     summarize_cvg,
     summarize_hzz,
 )
+from aoqi.exchange import preclaim
 
 
 def load_api_module():

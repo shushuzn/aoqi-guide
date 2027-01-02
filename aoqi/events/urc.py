@@ -9,7 +9,7 @@ import json
 import os
 from typing import Any
 
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.core.parsing import to_int_reject_bool as _as_int
 
 URC_ACT_ID = 5606
@@ -67,7 +67,7 @@ CHOICE_PET_OPTIONS: list[dict[str, Any]] = [
 ]
 
 def load_pet_acquire_module() -> Any:
-    from aoqi import pet_acquire
+    from aoqi.pet import pet_acquire
     return pet_acquire
 
 

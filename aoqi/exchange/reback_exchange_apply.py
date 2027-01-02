@@ -32,9 +32,12 @@ import subprocess
 import time
 from typing import Any
 
-from .. import activity_config as ACTIVITY_CONFIG  # noqa: F401
-from .. import api_client, pet_acquire, preclaim
-from .. import write_utils as WRITE_UTILS
+from aoqi.activity import activity_config as ACTIVITY_CONFIG  # noqa: F401
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.exchange import preclaim
+from aoqi.pet import pet_acquire
+
 from . import claim_check as claim_check_mod
 from . import exchange_policy as EXCHANGE_POLICY
 from .reback_exchange_templates import (  # noqa: F401

@@ -22,9 +22,9 @@ import json
 import os
 from typing import Any
 
-from .. import api_client
-from .. import pet_status as PET_STATUS
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.pet import pet_status as PET_STATUS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPTS_DIR = os.path.join(REPO, "scripts")

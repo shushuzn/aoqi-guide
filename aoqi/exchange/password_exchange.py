@@ -23,8 +23,8 @@ from typing import Any
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 
-from aoqi import api_client
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
 
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-password-exchange.json")
 

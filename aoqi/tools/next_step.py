@@ -12,9 +12,9 @@ import re
 import shlex
 from typing import Any
 
-from aoqi import exchange_policy as _EXCHANGE_POLICY_PKG
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.core.parsing import to_int_exact as _as_int
+from aoqi.exchange import exchange_policy as _EXCHANGE_POLICY_PKG
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")

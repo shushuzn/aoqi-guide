@@ -18,10 +18,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MODELS_DIR = os.path.join(HERE, "models")
 
-try:
-    from owned_contracts import _load_index, _resolve_pet_sid
-except ImportError:  # 允许作为顶层包导入
-    from sim.owned_contracts import _load_index, _resolve_pet_sid
+from owned_contracts import _load_index, _resolve_pet_sid
 
 
 def _group_add(groups: dict, key: str, pet: dict, sid: str | None = None) -> None:

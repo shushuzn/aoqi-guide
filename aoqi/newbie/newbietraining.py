@@ -36,9 +36,11 @@ import sys
 import time
 from typing import Any
 
-from .. import api_client, challenge_strategies
-from .. import challenge_policy as CHALLENGE_POLICY
-from .. import write_utils as WRITE_UTILS
+from aoqi.challenges import challenge_policy as CHALLENGE_POLICY
+from aoqi.challenges import challenge_strategies
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
+
 from ..challenges import challenge as CHALLENGE
 from .newbietraining_config import (  # noqa: F401
     ACT_ID,

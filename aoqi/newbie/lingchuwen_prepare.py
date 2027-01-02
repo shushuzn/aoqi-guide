@@ -16,8 +16,9 @@ import threading
 import time
 from typing import Any
 
-from .. import owned_contracts as OWNED_CONTRACTS
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import owned_contracts as OWNED_CONTRACTS
+from aoqi.core import write_utils as WRITE_UTILS
+
 from .lingchuwen_protocol import parse_info_response
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

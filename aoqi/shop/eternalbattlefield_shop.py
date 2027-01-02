@@ -10,9 +10,9 @@ import os
 import re
 from typing import Any
 
-from aoqi import exchange_policy as EXCHANGE_POLICY
-from aoqi import shop_support
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.exchange import exchange_policy as EXCHANGE_POLICY
+from aoqi.shop import shop_support
 from aoqi.shop.eternalbattlefield_shop_templates import BUY_JS_TEMPLATE, READ_JS_TEMPLATE
 
 ConfigError = shop_support.ShopConfigError

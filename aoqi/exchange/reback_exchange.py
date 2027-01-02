@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import os
 
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+
 from . import exchange_policy as EXCHANGE_POLICY
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

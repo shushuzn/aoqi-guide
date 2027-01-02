@@ -9,7 +9,7 @@ import argparse
 import os
 from typing import Any
 
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.core.parsing import to_bool_optional as _as_bool
 from aoqi.core.parsing import to_int as _as_int
 from aoqi.core.xt_js import build_xt_js  # noqa: F401

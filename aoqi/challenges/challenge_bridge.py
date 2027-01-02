@@ -13,7 +13,8 @@ import os
 import sys
 from typing import Any
 
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+
 from ..cultivation import cultivate_pareto
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

@@ -26,9 +26,8 @@ REPO = os.path.dirname(HERE)
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import pet_status as PET_STATUS  # noqa: E402,F401
-from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402,F401
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.lineup import spirits_index as SPIRITS_INDEX  # noqa: E402,F401
 from aoqi.lineup.lineup_audit import (  # noqa: E402,F401
     DEFAULT_EVO_CONFIG,
     DEFAULT_OUT,
@@ -52,6 +51,7 @@ from aoqi.lineup.lineup_audit import (  # noqa: E402,F401
     parse_lineup_items,
     print_summary,
 )
+from aoqi.pet import pet_status as PET_STATUS  # noqa: E402,F401
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

@@ -8,8 +8,8 @@ import sys
 import time
 from typing import Any
 
-from aoqi import api_client
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.lineup.arena import (
     CMD_DEFEND,
     CMD_INFO,

@@ -10,8 +10,8 @@ import os
 import sys
 import time
 
-from aoqi import challenge_policy as CHALLENGE_POLICY
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.challenges import challenge_policy as CHALLENGE_POLICY
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.newbie.newbietraining_loop import (
     assert_outside_repo,
     battle_report_from_br,

@@ -16,7 +16,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from aoqi import write_utils  # noqa: E402
+from aoqi.core import write_utils  # noqa: E402
 
 
 def load_mod():

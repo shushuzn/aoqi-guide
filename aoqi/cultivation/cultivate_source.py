@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import time
 
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+
 from .cultivate_support import (
     _call_ok,
     call_xt_write,

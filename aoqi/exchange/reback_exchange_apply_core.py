@@ -11,9 +11,10 @@ import subprocess
 import sys
 from typing import Any
 
-from .. import activity_config as ACTIVITY_CONFIG
-from .. import pet_acquire
-from .. import write_utils as WRITE_UTILS
+from aoqi.activity import activity_config as ACTIVITY_CONFIG
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.pet import pet_acquire
+
 from . import exchange_policy as EXCHANGE_POLICY
 from .reback_exchange import (
     REBACK_EXCHANGE_GOODS_LV4,

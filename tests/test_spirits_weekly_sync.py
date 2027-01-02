@@ -43,7 +43,7 @@ def write_json(path: Path, data) -> None:
 
 
 def test_shared_normalize_name():
-    from aoqi import spirits_index as mod
+    from aoqi.lineup import spirits_index as mod
     assert mod.normalize_name(" 不灭者•巴兰（神光） ") == "不灭者·巴兰(神光)"
     assert mod.normalize_name("蓝蓝露・灵初") == "蓝蓝露·灵初"
     assert mod.strip_attr_suffix("不灭者·巴兰（神光）") == "不灭者·巴兰"

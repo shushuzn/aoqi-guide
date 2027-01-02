@@ -59,8 +59,9 @@ import os
 import sys
 import time
 
-from .. import api_client
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
+
 from . import cultivation_policy as POLICY
 from .cultivate_badge import (  # noqa: F401
     _BADGE_DEFINES_CACHE,

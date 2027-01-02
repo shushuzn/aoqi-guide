@@ -21,9 +21,9 @@ from typing import Any
 HERE = os.path.dirname(os.path.abspath(__file__))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import api_client  # noqa: E402
-from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402,F401
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.exchange import exchange_policy as EXCHANGE_POLICY  # noqa: E402,F401
 from aoqi.shop.s4_shop import (  # noqa: E402,F401
     ACT_ID,
     CONFIG_SCHEMA,

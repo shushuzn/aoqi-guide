@@ -44,7 +44,7 @@ class LiveError(ValueError):
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def load_json(path: str, label: str) -> Any:

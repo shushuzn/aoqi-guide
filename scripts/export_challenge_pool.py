@@ -30,8 +30,8 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import challenge_candidates as CANDIDATES  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.challenges import challenge_candidates as CANDIDATES  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 SPIRITS_DIR = os.path.join(ROOT, "docs", "data", "spirits")
 STAGES_DIR = os.path.join(ROOT, "sim", "stages")

@@ -13,10 +13,8 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from aoqi import (
-    challenge_policy,  # noqa: E402
-)
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.challenges import challenge_policy
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 CHALLENGE_POLICY = challenge_policy
 from aoqi.events.seasonpves4 import (  # noqa: E402,F401

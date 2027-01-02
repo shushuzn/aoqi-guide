@@ -16,7 +16,7 @@ if ROOT not in sys.path:
 
 
 def load_policy():
-    from aoqi import challenge_policy
+    from aoqi.challenges import challenge_policy
     return challenge_policy
 
 

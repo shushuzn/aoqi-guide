@@ -31,10 +31,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import (
-    api_client,  # noqa: E402
-    mail_cli,  # noqa: E402
-)
+from aoqi.cli import mail_cli
+from aoqi.core import api_client
 from aoqi.tools.mail import (  # noqa: E402,F401
     CLAIM_BATCH_MAX,
     CMD_CLAIM,

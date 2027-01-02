@@ -39,12 +39,9 @@ DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import (  # noqa: E402
-    api_client,
-    claim_check,
-    preclaim,
-)
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.exchange import claim_check, preclaim
 from aoqi.exchange.claim_apply_core import (  # noqa: E402,F401
     ACTIVITY_PROBE,
     EVO_CMD,

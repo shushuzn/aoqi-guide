@@ -10,9 +10,10 @@ import os
 import re
 from typing import Any
 
-from .. import cultivation_policy as POLICY
-from .. import spirits_index as SPIRITS_INDEX
-from .. import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.cultivation import cultivation_policy as POLICY
+from aoqi.lineup import spirits_index as SPIRITS_INDEX
+
 from .challenge_catalog import (
     ERA_SCORE,
     MAX_CHAIN_DEPTH,

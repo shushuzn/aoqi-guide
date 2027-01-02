@@ -27,8 +27,8 @@ REPO = os.path.dirname(HERE)
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import api_client  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.core.relation import (  # noqa: E402,F401
     CMD_ACTIVATE,
     CMD_CLAIM_PHASE,

@@ -11,10 +11,10 @@ import os
 import re
 import urllib.request
 
-from aoqi import pet_matching
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.core.parsing import to_bool_optional as _as_bool
 from aoqi.core.parsing import to_int_via_float as _as_int
+from aoqi.pet import pet_matching
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")

@@ -65,7 +65,7 @@ def fixtures():
 
 
 def test_pet_status_utils():
-    from aoqi import pet_status as util
+    from aoqi.pet import pet_status as util
     pack = util.classify_instances([{"id": 1, "raceId": 10, "name": "甲", "bag": "pack"}])
     assert pack["availability"] == util.PACK_READY and pack["ownedExact"] is True
     assert pack["formationUsableAfterRetrieve"] is True and pack["warehouseNeedsRetrieve"] is False

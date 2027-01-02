@@ -20,13 +20,11 @@ REPO = os.path.dirname(HERE)
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import (
-    api_client,  # noqa: E402
-    preclaim,  # noqa: E402
-    shop_support,  # noqa: E402
-)
-from aoqi import claim_check as claim_check_mod  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.exchange import claim_check as claim_check_mod  # noqa: E402
+from aoqi.exchange import preclaim
+from aoqi.shop import shop_support
 
 ConfigError = shop_support.ShopConfigError
 parse_cost = shop_support.parse_cost

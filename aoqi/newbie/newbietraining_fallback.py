@@ -28,10 +28,10 @@ import subprocess
 import sys
 from typing import Any
 
+from aoqi.core import write_utils as WRITE_UTILS
+from aoqi.pet import pet_matching
 from sim._sim_bootstrap import ensure_sim_path
 
-from .. import pet_matching
-from .. import write_utils as WRITE_UTILS
 from .newbietraining_log_obs import (  # noqa: E402,F401
     build_enemy_contracts,
     clean_rule_text,

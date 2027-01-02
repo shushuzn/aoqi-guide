@@ -164,7 +164,7 @@ def test_pool_refresh_failure_reports_warning_without_failing_cache():
     mod = load_mod("aoqi-preclaim-refresh.py", "aoqi_preclaim_refresh_pool_fail_test")
     td = tempfile.mkdtemp()
     path = os.path.join(td, "aoqi-owned.json")
-    from aoqi import preclaim as preclaim_pkg
+    from aoqi.exchange import preclaim as preclaim_pkg
     orig_write = preclaim_pkg.atomic_write_text
 
     def fail_pool(target, content, mode=None):
@@ -231,7 +231,7 @@ def test_atomic_write_preserves_old_cache_on_replace_failure():
     assert "from aoqi.exchange.preclaim import *" in wrapper_src and "def refresh_owned_from_snapshot(" not in wrapper_src
     src = open(os.path.join(ROOT, "aoqi", "exchange", "preclaim.py"), encoding="utf-8").read()
     assert 'with open(path, "w"' not in src and 'with open(pool_path, "w"' not in src
-    assert "from .. import write_utils as WRITE_UTILS" in src and "WRITE_UTILS.atomic_write_text" in src
+    assert "from aoqi.core import write_utils as WRITE_UTILS" in src and "WRITE_UTILS.atomic_write_text" in src
     utils_src = open(os.path.join(ROOT, "aoqi", "core", "write_utils.py"), encoding="utf-8").read()
     assert "from .state import" in utils_src
     state_src = open(os.path.join(ROOT, "aoqi", "core", "state.py"), encoding="utf-8").read()

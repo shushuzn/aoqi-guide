@@ -49,8 +49,8 @@ KINDS = ("single", "onekey", "combo")
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from aoqi import api_client  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def now_iso() -> str:

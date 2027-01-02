@@ -31,9 +31,3 @@ __all__ = [
     "resolve_data_dir",
     "resolve_login_paths",
 ]
-
-
-# 兼容旧平铺导入路径（懒加载，注册表与引用门禁见 aoqi/compat/__init__.py）。
-def __getattr__(name: str):
-    from .compat import resolve_legacy_module
-    return resolve_legacy_module(name)

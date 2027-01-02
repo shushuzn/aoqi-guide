@@ -17,11 +17,6 @@ SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-me
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from aoqi import (
-    api_client,  # noqa: E402
-    preclaim,  # noqa: E402
-)
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.activity.activity_data import (  # noqa: E402,F401
     ACTIVITY_JS_TEMPLATE,
     AQSTAR_CONFIG,
@@ -85,10 +80,13 @@ from aoqi.activity.activity_data import (  # noqa: E402,F401
     YP_PREVIEW_GOODS,
     YP_PREVIEW_WEEKS,
 )
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.exchange import preclaim
 
 
 def _load_exchange_policy():
-    from aoqi import exchange_policy
+    from aoqi.exchange import exchange_policy
     return exchange_policy
 
 
@@ -96,7 +94,7 @@ EXCHANGE_POLICY = _load_exchange_policy()
 
 
 def _load_pet_acquire_utils():
-    from aoqi import pet_acquire
+    from aoqi.pet import pet_acquire
     return pet_acquire
 
 

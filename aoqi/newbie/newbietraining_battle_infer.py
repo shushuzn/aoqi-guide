@@ -9,9 +9,8 @@ import json
 import os
 from typing import Any
 
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.newbie.newbietraining_errors import FallbackError
-from sim import replay_gate as REPLAY_GATE
 from sim._sim_bootstrap import ensure_sim_path
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -24,7 +23,9 @@ _REPLAY_GATE = None
 def _load_replay_gate():
     global _REPLAY_GATE
     if _REPLAY_GATE is None:
-        _REPLAY_GATE = REPLAY_GATE
+        ensure_sim_path()
+        import replay_gate as replay_gate_mod
+        _REPLAY_GATE = replay_gate_mod
     return _REPLAY_GATE
 
 

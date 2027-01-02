@@ -26,11 +26,8 @@ DEFAULT_OWNED_PATH = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import (  # noqa: E402
-    api_client,
-    preclaim,
-)
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.events.urc import (  # noqa: E402,F401
     CHOICE_PET_OPTIONS,
     CMD_GAIN_BONUS,
@@ -49,6 +46,7 @@ from aoqi.events.urc import (  # noqa: E402,F401
     summarize_state,
     verify_claim_state,
 )
+from aoqi.exchange import preclaim
 
 
 def load_api_module():
@@ -58,7 +56,7 @@ def load_preclaim_module() -> Any:
     return preclaim
 
 def load_pet_acquire_module() -> Any:
-    from aoqi import pet_acquire
+    from aoqi.pet import pet_acquire
     return pet_acquire
 
 def guard_select_step(task_path: str, choice: str) -> str:

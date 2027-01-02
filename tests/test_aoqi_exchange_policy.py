@@ -12,7 +12,7 @@ if ROOT not in sys.path:
 
 
 def load_policy():
-    from aoqi import exchange_policy
+    from aoqi.exchange import exchange_policy
     return exchange_policy
 
 

@@ -338,7 +338,7 @@ def test_apply_gate_offline():
 
 def test_guard_wrappers_call_package_directly():
     mod = load_mod()
-    from aoqi import op_guard
+    from aoqi.core import op_guard
     calls = []
     orig_load = op_guard.load_task
     orig_validate = op_guard.validate_exchange_confirmation

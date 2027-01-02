@@ -14,7 +14,7 @@ def load_mod():
     import sys
     if ROOT not in sys.path:
         sys.path.insert(0, ROOT)
-    from aoqi import cultivate
+    from aoqi.cultivation import cultivate
     return cultivate
 
 

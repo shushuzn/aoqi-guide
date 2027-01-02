@@ -15,8 +15,8 @@ import threading
 import time
 from typing import Any, Callable
 
-from aoqi import owned_contracts
-from aoqi import write_utils as WRITE_UTILS
+from aoqi.core import owned_contracts
+from aoqi.core import write_utils as WRITE_UTILS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")

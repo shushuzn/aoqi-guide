@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 移除旧平铺兼容层：`aoqi/compat/__init__.py` 与 `aoqi/__init__.py` 的兼容 `__getattr__` 已删除，全部生产代码、脚本与测试改为子包静态导入，新增禁止旧兼容别名导入的架构门禁。
+- 统一 sim 导入身份：`owned_model_gate` 仅使用顶层 `owned_contracts`；`newbietraining_battle_infer` 延迟按顶层模块加载 `replay_gate`；`_sim_bootstrap` 在 `sys.modules` 中同步顶层/包内两个名称；`scripts/_bootstrap.py` 同步加入 `sim/` 路径，修复 `aoqi-owned-model-gate.py` 直接运行找不到模块。
 - 回归兑换申请核心拆分：道具解析、JS 构造、进化预检与严格快照读取迁入 `aoqi/exchange/reback_exchange_apply_core.py`，`reback_exchange_apply.py` 降至约 810 行并保留全部导出名与请求头导入兼容；模块预算同步收紧至 1240 行。
 - 可获取精灵候选核心拆分：图鉴匹配、前置链、收益评分与桥接索引加载迁入 `aoqi/challenges/challenge_candidates_core.py`，`challenge_candidates.py` 降至约 700 行并保留全部导出名兼容。
 - 架构门禁继续收紧：模块预算 1320→1265 行、函数预算 720→660 行；`newbietraining.main` 的参数解析块抽为 `build_parser()`，主流程减少约 55 行。

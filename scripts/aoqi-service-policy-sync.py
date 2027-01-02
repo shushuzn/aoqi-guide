@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402
 
 DEFAULT_CATALOG = os.path.join(REPO, "docs", "data", "aqlib-api.json")
 DEFAULT_POLICY = os.path.join(HERE, "data", "aqlib-service-policies.json")
@@ -38,7 +38,7 @@ REQUIRED_REVIEW_SERVICES = {
 }
 
 
-from aoqi import service_content as SC  # noqa: E402
+from aoqi.tools import service_content as SC  # noqa: E402
 
 
 def _load_content():

@@ -660,7 +660,7 @@ def assert_outside_repo(path: str, *, label: str = "输出文件", repo_root: st
 
 def load_local_confirm_gate():
     """加载统一的关卡挑战本地确认门禁模块。"""
-    from .. import local_confirm_gate
+    from ..events import local_confirm_gate
     return local_confirm_gate
 
 

@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def _load_challenge_policy():
 
-    from aoqi import challenge_policy
+    from aoqi.challenges import challenge_policy
     return challenge_policy
 
 
@@ -33,13 +33,9 @@ CHALLENGE_POLICY = _load_challenge_policy()
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-from aoqi import challenge as CHALLENGE  # noqa: E402,F401
-from aoqi import (
-    challenge_bridge,  # noqa: E402
-    challenge_strategies,  # noqa: E402
-    pet_move,  # noqa: E402
-)
-from aoqi import newbietraining as NEWBIETRAINING  # noqa: E402
+from aoqi.challenges import challenge as CHALLENGE  # noqa: E402,F401
+from aoqi.challenges import challenge_bridge, challenge_strategies
+from aoqi.newbie import newbietraining as NEWBIETRAINING  # noqa: E402
 from aoqi.newbie.newbietraining_loop import (  # noqa: E402,F401
     assert_outside_repo,
     battle_report_from_br,
@@ -66,6 +62,7 @@ from aoqi.newbie.newbietraining_loop import (  # noqa: E402,F401
     write_json,
 )
 from aoqi.newbie.newbietraining_loop_runner import run_loop as _run_loop  # noqa: E402
+from aoqi.pet import pet_move
 
 REPO = os.path.dirname(HERE)
 SIM_DIR = os.path.join(REPO, "sim")

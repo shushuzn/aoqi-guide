@@ -30,10 +30,9 @@ import os
 import sys
 from typing import Any
 
+from aoqi.core import api_client
+from aoqi.core import write_utils as WRITE_UTILS
 from aoqi.core.parsing import to_int as _to_int
-
-from .. import api_client
-from .. import write_utils as WRITE_UTILS
 
 
 def _as_int(value: Any, default: int = 0) -> int:

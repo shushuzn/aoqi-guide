@@ -173,7 +173,7 @@ def test_direct_new_gain_plan_and_js():
 
 def test_refresh_owned_after_apply_snapshot():
     mod = load_mod()
-    from aoqi import preclaim
+    from aoqi.exchange import preclaim
     td = tempfile.mkdtemp()
     path = os.path.join(td, "aoqi-owned.json")
     with open(path, "w", encoding="utf-8") as f:
@@ -259,7 +259,7 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    from aoqi import pet_evo as pkg
+    from aoqi.pet import pet_evo as pkg
     old_api_loader = pkg.load_api_module
     pkg.load_api_module = lambda: FakeAPI
     try:
@@ -385,7 +385,7 @@ def test_readonly_recheck_reports_already_evolved():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    from aoqi import pet_evo as pkg
+    from aoqi.pet import pet_evo as pkg
     old_api_loader = pkg.load_api_module
     pkg.load_api_module = lambda: FakeAPI
     try:
@@ -462,7 +462,7 @@ def test_main_rejects_owned_target_without_write():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    from aoqi import pet_evo as pkg
+    from aoqi.pet import pet_evo as pkg
     old_api_loader = pkg.load_api_module
     pkg.load_api_module = lambda: FakeAPI
     try:

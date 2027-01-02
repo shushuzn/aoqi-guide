@@ -9,8 +9,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi import api_client  # noqa: E402
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402,F401
+from aoqi.core import api_client  # noqa: E402
+from aoqi.core import write_utils as WRITE_UTILS  # noqa: E402,F401
 from aoqi.pet.pet_organize import (  # noqa: E402,F401
     DEFAULT_ERAS,
     DEFAULT_OUT,
