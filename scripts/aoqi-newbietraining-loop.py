@@ -40,6 +40,9 @@ if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
 from aoqi import (
+    challenge as CHALLENGE,  # noqa: E402
+)
+from aoqi import (
     challenge_bridge,  # noqa: E402
     challenge_strategies,  # noqa: E402
     pet_move,  # noqa: E402
@@ -476,11 +479,7 @@ def battle_report_from_br(br: dict | None) -> dict | None:
     if not isinstance(br, dict):
         return None
     try:
-        path = os.path.join(HERE, "aoqi-challenge.py")
-        spec = importlib.util.spec_from_file_location("aoqi_challenge_for_bridge", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod.build_battle_report(br)
+        return CHALLENGE.build_battle_report(br)
     except Exception:
         return None
 

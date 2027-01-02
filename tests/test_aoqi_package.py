@@ -487,9 +487,11 @@ def test_op_guard_package_shared():
     from aoqi import op_guard
     src = open(os.path.join(SCRIPTS, "aoqi-op-guard.py"), encoding="utf-8").read()
     assert "from aoqi.op_guard import *" in src and "def validate_task(" not in src
+    challenge_pkg = open(os.path.join(ROOT, "aoqi", "challenge.py"), encoding="utf-8").read()
+    assert "from . import api_client, op_guard" in challenge_pkg
+    assert "spec_from_file_location" not in challenge_pkg
     challenge = open(os.path.join(SCRIPTS, "aoqi-challenge.py"), encoding="utf-8").read()
-    assert "op_guard," in challenge and "from aoqi import (" in challenge
-    assert "spec_from_file_location" not in challenge.split("def validate_guard_task", 1)[1].split("def ", 1)[0]
+    assert "from aoqi.challenge import *" in challenge and "def validate_guard_task(" not in challenge
     pkg = open(os.path.join(ROOT, "aoqi", "op_guard.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     assert hasattr(op_guard, "validate_task") and hasattr(op_guard, "validate_exchange_confirmation")
@@ -688,6 +690,21 @@ def test_affix_and_owned_contracts_package_shared():
     assert "from aoqi import owned_contracts" in loop and "owned_contracts_lcw_loop" not in loop
     assert "spec_from_file_location" not in loop
     print("  ok  百变阵加成与拥有契约关系由 aoqi.affix/aoqi.owned_contracts 统一提供，灵初问脚本静态导入")
+
+def test_challenge_execution_package_shared():
+    from aoqi import challenge
+    assert callable(challenge.validate_plan) and callable(challenge.main)
+    pkg = open(os.path.join(ROOT, "aoqi", "challenge.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-challenge.py"), encoding="utf-8").read()
+    assert "from aoqi.challenge import *" in wrapper and "def validate_plan(" not in wrapper
+    for name, marker in (("aoqi-newbietraining.py", "challenge as CHALLENGE"),
+                         ("aoqi-qualifying.py", "challenge as CHALLENGE"),
+                         ("aoqi-newbietraining-loop.py", "challenge as CHALLENGE")):
+        src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert marker in src, name
+        assert "aoqi_challenge_for_" not in src, name
+    print("  ok  单次挑战执行与战报解析由 aoqi.challenge 统一提供，调用脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

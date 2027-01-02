@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import subprocess
@@ -60,6 +59,9 @@ if _repo_root not in sys.path:
 from aoqi import (
     api_client,  # noqa: E402
     challenge_strategies,  # noqa: E402
+)
+from aoqi import (
+    challenge as CHALLENGE,  # noqa: E402
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
@@ -137,13 +139,7 @@ def load_api_module():
 
 
 def load_challenge_module():
-    path = os.path.join(HERE, "aoqi-challenge.py")
-    spec = importlib.util.spec_from_file_location("aoqi_challenge_for_newbie", path)
-    if spec is None or spec.loader is None:
-        raise ConfigError(f"无法加载战斗日志解析模块：{path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return CHALLENGE
 
 
 def load_strategy_module():

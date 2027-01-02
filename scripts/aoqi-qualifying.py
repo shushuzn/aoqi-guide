@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import sys
@@ -42,6 +41,7 @@ if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
 from aoqi import api_client  # noqa: E402
+from aoqi import challenge as CHALLENGE  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.realpath(os.path.join(HERE, ".."))
@@ -114,13 +114,7 @@ def load_api_module():
 
 
 def load_challenge_module() -> Any:
-    path = os.path.join(HERE, "aoqi-challenge.py")
-    spec = importlib.util.spec_from_file_location("aoqi_challenge_for_qualifying", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"无法加载 aoqi-challenge.py：{path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return CHALLENGE
 
 
 def build_battle_summary(br: Any, *, my_name: str | None = None) -> dict[str, Any]:
