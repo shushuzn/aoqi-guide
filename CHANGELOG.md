@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 本地可视化服务核心下沉公共包：将 `scripts/aoqi-gui.py` 的可视化会话、文本树定位、鼠标键盘动作、登录复用与 HTTP Handler 迁入 `aoqi/gui.py`；脚本保留原始接口说明、CLI `main` 与静态兼容导出，由 801 行收紧到约 109 行；同步回归测试与架构文档。
 - 竞技场核心下沉公共包：将 `scripts/aoqi-arena.py` 的经典/传奇竞技场状态归一、计划、挑战/奖励 JS 构造与战报解析迁入 `aoqi/arena.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 798 行收紧到约 401 行；同步回归测试与架构文档。
 - 精灵基础操作核心下沉公共包：将 `scripts/aoqi-pet-basic.py` 的加载/跟随/治疗/查看/改名状态归一、计划、JS 构造与响应分类迁入 `aoqi/pet_basic.py`；脚本保留原始说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 803 行收紧到约 378 行；同步回归测试与架构文档。
 - 灵初黑金但丁/星绛挑战核心下沉公共包：将 `scripts/aoqi-lingchu-challenge.py` 的状态解析、阵型与拥有校验、挑战/重置计划、协议 JS 构造、写后判定与下一步建议迁入 `aoqi/lingchu_challenge.py`；脚本保留原始说明、CLI `main` 与静态兼容导出，由 715 行收紧到约 159 行；同步回归测试与架构文档。

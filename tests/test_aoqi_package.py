@@ -251,7 +251,11 @@ def test_key_scripts_use_shared_paths():
         "aoqi-activity-live.py": "default_data_dir",
     }
     for name, helper in cases.items():
-        path = os.path.join(ROOT, "aoqi", "lingchu_challenge.py") if name == "aoqi-lingchu-challenge.py" else os.path.join(SCRIPTS, name)
+        path = os.path.join(SCRIPTS, name)
+        if name == "aoqi-lingchu-challenge.py":
+            path = os.path.join(ROOT, "aoqi", "lingchu_challenge.py")
+        if name == "aoqi-gui.py":
+            path = os.path.join(ROOT, "aoqi", "gui.py")
         source = open(path, encoding="utf-8").read()
         assert f"from aoqi.paths import {helper}" in source, name
         assert f"{helper}(REPO)" in source, name
@@ -356,7 +360,8 @@ def test_scripts_import_api_client_statically():
     assert offenders == [], offenders
     for name in ("aoqi-activity.py", "aoqi-eternalbattlefield-shop.py", "aoqi-scan.py",
                  "aoqi-gui.py"):
-        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        path = os.path.join(ROOT, "aoqi", "gui.py") if name == "aoqi-gui.py" else os.path.join(SCRIPTS, name)
+        source = open(path, encoding="utf-8").read()
         assert _imports_aoqi_api_client(source), name
     ac_pkg = open(os.path.join(ROOT, "aoqi", "activity_config.py"), encoding="utf-8").read()
     assert "from . import api_client" in ac_pkg
@@ -750,7 +755,7 @@ def test_scan_helpers_reused_without_dynamic_loading():
         assert "importlib" not in src, name
     profile = open(os.path.join(ROOT, "aoqi", "sim_profile.py"), encoding="utf-8").read()
     assert "pet_matching.make_pet_sid_resolver" in profile
-    gui = open(os.path.join(SCRIPTS, "aoqi-gui.py"), encoding="utf-8").read()
+    gui = open(os.path.join(ROOT, "aoqi", "gui.py"), encoding="utf-8").read()
     assert "credentials.load_account_for_login_dir" in gui
     fetch = open(os.path.join(SCRIPTS, "fetch_h5_pet.py"), encoding="utf-8").read()
     assert "credentials.load_account_for_login_dir" in fetch and "api.launch_game_page" in fetch
@@ -910,6 +915,18 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+
+def test_gui_core_package_shared():
+    from aoqi import gui as g
+    assert g.H5_URL.startswith("https://") and callable(g.detect_kickout) and hasattr(g, "VisualSession")
+    pkg_src = open(os.path.join(ROOT, "aoqi", "gui.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 780
+    script = open(os.path.join(SCRIPTS, "aoqi-gui.py"), encoding="utf-8").read()
+    assert "from aoqi.gui import (" in script and "def main(" in script
+    assert "class VisualSession" not in script and "class Handler" not in script
+    assert len(script.splitlines()) < 160
+    print("  ok  本地可视化会话/文本定位/HTTP 处理由 aoqi.gui 统一提供，脚本保留 CLI")
 
 def test_arena_core_package_shared():
     from aoqi import arena as ar
