@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 逐梦自动挑战循环下沉至 `aoqi/newbietraining_auto.py`（1955→1407 行）。
 - 下沉逐梦闭环 run_loop 至 `aoqi/newbietraining_loop_runner.py`（635→180 行），回退战报反推拆至 `aoqi/newbietraining_battle_infer.py`（2011→1331 行）。
 - 活动 CLI 主流程下沉至 `aoqi/activity_cli.py`：脚本保留可注入 loader、QJFK 选择入口与 `main` 薄包装（539→374 行）。
 - 阵型方案核心下沉至 `aoqi/formation.py`：状态/计划/CLI 下沉，脚本保留注入入口与薄包装（550→72 行）。

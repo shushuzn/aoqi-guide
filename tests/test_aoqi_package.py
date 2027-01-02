@@ -799,6 +799,18 @@ def test_newbietraining_fallback_package_shared():
     assert "newbietraining_fallback_lcw" not in lcw and "importlib" not in lcw
     print("  ok  逐梦失败本地回退由 aoqi.newbietraining_fallback 统一提供，灵初问脚本静态导入")
 
+def test_newbietraining_auto_package_shared():
+    from aoqi import newbietraining as nb
+    from aoqi import newbietraining_auto as na
+    assert callable(nb.run_auto_challenge) and nb.run_auto_challenge is na.run_auto_challenge
+    auto_src = open(os.path.join(ROOT, "aoqi", "newbietraining_auto.py"), encoding="utf-8").read()
+    assert "importlib" not in auto_src and "spec_from_file_location" not in auto_src
+    assert "def run_auto_challenge(" in auto_src and len(auto_src.splitlines()) < 680
+    pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
+    assert "from aoqi.newbietraining_auto import run_auto_challenge" in pkg
+    assert "def run_auto_challenge(" not in pkg and len(pkg.splitlines()) < 1500
+    print("  ok  逐梦之途自动挑战循环由 aoqi.newbietraining_auto 提供，入口保留动态代理与再导出")
+
 def test_reback_exchange_package_shared():
     from aoqi import reback_exchange as rx
     assert rx.REBACK_EXCHANGE_SHOP_ID == 11
