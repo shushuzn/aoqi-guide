@@ -30,7 +30,7 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 
 ### 排位赛
 
-排位赛（`16_6_*`）状态解析、计划、JS 构造、对局流程与战斗摘要已迁入 `aoqi/qualifying.py`；`scripts/aoqi-qualifying.py` 仅保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，写请求仍需 `--apply --user-said`。
+排位赛（`16_6_*`）状态解析、计划、JS 构造、对局流程与战斗摘要已迁入 `aoqi/events/qualifying.py`；`scripts/aoqi-qualifying.py` 仅保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，写请求仍需 `--apply --user-said`。
 
 ### 每日签到与活跃
 
@@ -44,7 +44,7 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 
 ### 龙庭巡礼
 
-龙庭巡礼核心解析/规划/结算/JS 构造已迁入 `aoqi/longtingxunli.py`，`scripts/aoqi-longtingxunli.py` 仅保留可注入 `load_api_module` 与 CLI `main` 并静态转发；`scripts/aoqi-longtingxunli.py` 封装 `1008_20261231_ltxl_0_0` 状态、`0_6` 积分奖励领取、
+龙庭巡礼核心解析/规划/结算/JS 构造已迁入 `aoqi/events/longtingxunli.py`，`scripts/aoqi-longtingxunli.py` 仅保留可注入 `load_api_module` 与 CLI `main` 并静态转发；`scripts/aoqi-longtingxunli.py` 封装 `1008_20261231_ltxl_0_0` 状态、`0_6` 积分奖励领取、
 `1_1` 创建队伍（按官方配置 id 1/2 发送 `tid`，消耗道具 3305/3306 门票）、`1_2` 解散队伍、`1_3` 公开队伍、`1_6` 随机匹配（等待 `1_9` 的 `team` 事件）、`1_7` 退出队伍与 `1_8` 队伍挑战；
 `assist` 在同一页面会话内先随机匹配（读取 `1_9` 的 `team`）再连续发送 `1_8`，每场间隔等待 21 秒冷却并按 `--count` 截止；
 挑战结果监听 `1_10` 事件，`isw` 标记首领击杀、`br` 为战报；写前校验当前阵型全部为灵初时代、
@@ -66,7 +66,7 @@ PetOpen 进化 `1022_1` 超时/不确定后由写后背包/仓库回读判定 `v
 
 ### 神裁探秘
 
-神裁探秘核心解析/规划/结算/读写编排已迁入 `aoqi/seasonpves4.py`，CLI 编排迁入 `aoqi/cli/seasonpves4_cli.py`，`scripts/aoqi-seasonpves4.py` 仅保留 `main` 薄包装、可注入 `load_api_module` 并静态转发；`scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战（连续挑战默认间隔 6000ms，`--challenge-interval-ms` 可调）、`sp2` 领取挂机收益、`sp3` 每周快速领取、
+神裁探秘核心解析/规划/结算/读写编排已迁入 `aoqi/events/seasonpves4.py`，CLI 编排迁入 `aoqi/cli/seasonpves4_cli.py`，`scripts/aoqi-seasonpves4.py` 仅保留 `main` 薄包装、可注入 `load_api_module` 并静态转发；`scripts/aoqi-seasonpves4.py` 封装 `1008_20261231_sp0` 状态、`sp1` 挑战（连续挑战默认间隔 6000ms，`--challenge-interval-ms` 可调）、`sp2` 领取挂机收益、`sp3` 每周快速领取、
 `sp4` 发起求助、`sp5` 盟友求助列表、`sp6` 协助盟友、`sp7` 协助记录、`sp9` 领取协助奖励、`sp10` 联盟本塔进度；
 `request-help` 发送 `{ti}`，`help-list` 只读读取 `{pg,id}`，`help-member --uid --tower` 发送 `{uid,ti}`，`assist-records --page/--all-pages`
 只读读取 `{pg}`，`union-progress [--tower]` 只读读取 `{ti}`，以上只读/求助类请求均不生成 `ci`；`claim-assist` 发送 `{ci}` 并在回读 `ar` 为 `false` 时确认领取。
