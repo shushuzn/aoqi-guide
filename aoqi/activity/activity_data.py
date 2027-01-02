@@ -1035,4 +1035,4 @@ AQSTAR_CONFIG = {1: {'name': '竞技之星',
                    (10, 420000000, '金币*20000'), (11, 460000000, '微灵星元*5000'), (12, 500000000, '奇星碎片*60')]}}
 
 
-from aoqi.activity_templates import ACTIVITY_JS_TEMPLATE  # noqa: F401
+from aoqi.activity.activity_templates import ACTIVITY_JS_TEMPLATE  # noqa: F401

@@ -337,7 +337,7 @@ def test_exchange_writers_require_confirmation_gate(mod):
         )
         assert "guard_check(args.task)" not in call_src, f"{name} 仍存在不校验用户确认原话的旧调用"
     activity = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
-    activity += open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "activity_core.py"), encoding="utf-8").read()
+    activity += open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "activity", "activity_core.py"), encoding="utf-8").read()
     assert 'guard_select_step(task_path, guard_choice, prefix="兑换：")' in activity
 
 

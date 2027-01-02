@@ -13,10 +13,10 @@ import os
 import sys
 from typing import Any
 
-from . import write_utils as WRITE_UTILS
-from .cultivation import cultivate_pareto
+from .. import write_utils as WRITE_UTILS
+from ..cultivation import cultivate_pareto
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SIM_DIR = os.path.join(REPO, "sim")
 
 DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json")

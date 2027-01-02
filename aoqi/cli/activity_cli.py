@@ -12,7 +12,7 @@ import sys
 import time
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.activity_core import (
+from aoqi.activity.activity_core import (
     attach_fiveday_details,
     build_activity_js,
     build_reback_skin_draw_config,

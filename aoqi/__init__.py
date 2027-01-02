@@ -32,7 +32,7 @@ __all__ = [
     "resolve_login_paths",
 ]
 
-# 兼容旧平铺导入路径：新代码请使用 aoqi.cli.* / aoqi.cultivation.*。
+# 兼容旧平铺导入路径。
 def __getattr__(name: str):
     if name == "activity_cli":
         from .cli import activity_cli
@@ -94,4 +94,43 @@ def __getattr__(name: str):
     if name == "cultivate_unload":
         from .cultivation import cultivate_unload
         return cultivate_unload
+    if name == "activity_config":
+        from .activity import activity_config
+        return activity_config
+    if name == "activity_core":
+        from .activity import activity_core
+        return activity_core
+    if name == "activity_data":
+        from .activity import activity_data
+        return activity_data
+    if name == "activity_extended":
+        from .activity import activity_extended
+        return activity_extended
+    if name == "activity_summary":
+        from .activity import activity_summary
+        return activity_summary
+    if name == "activity_templates":
+        from .activity import activity_templates
+        return activity_templates
+    if name == "activity_templates_part1":
+        from .activity import activity_templates_part1
+        return activity_templates_part1
+    if name == "activity_templates_part2":
+        from .activity import activity_templates_part2
+        return activity_templates_part2
+    if name == "activity_templates_part3":
+        from .activity import activity_templates_part3
+        return activity_templates_part3
+    if name == "challenge_bridge":
+        from .challenges import challenge_bridge
+        return challenge_bridge
+    if name == "challenge_candidates":
+        from .challenges import challenge_candidates
+        return challenge_candidates
+    if name == "challenge_policy":
+        from .challenges import challenge_policy
+        return challenge_policy
+    if name == "challenge_strategies":
+        from .challenges import challenge_strategies
+        return challenge_strategies
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """aoqi-activity-extended.py 最近上线活动统一扩展包装薄 CLI 入口。
 
-清单解析、参数校验、协议 JS、写后核验与输出汇总位于 `aoqi.activity_extended`；
+清单解析、参数校验、协议 JS、写后核验与输出汇总位于 `aoqi.activity.activity_extended`；
 本脚本保留 `load_manifest` 默认清单路径与静态兼容导出。
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.activity_extended import (  # noqa: E402,F401
+from aoqi.activity.activity_extended import (  # noqa: E402,F401
     DEFAULT_MANIFEST,
     DEFAULT_OUT,
     RESULT_SCHEMA,
@@ -33,7 +33,7 @@ from aoqi.activity_extended import (  # noqa: E402,F401
     summarize_entry,
     verify_apply_result,
 )
-from aoqi.activity_extended import main as _core_main  # noqa: E402
+from aoqi.activity.activity_extended import main as _core_main  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:

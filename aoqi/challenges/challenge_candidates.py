@@ -43,11 +43,11 @@ import re
 import sys
 from typing import Any
 
-from . import cultivation_policy as POLICY
-from . import spirits_index as SPIRITS_INDEX
-from . import write_utils as WRITE_UTILS
+from .. import cultivation_policy as POLICY
+from .. import spirits_index as SPIRITS_INDEX
+from .. import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json")
 DEFAULT_DICT = os.path.join(REPO, ".spirits-cache", "pet-dict.json")

@@ -13,9 +13,6 @@ import time
 from typing import Any
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
-
 from aoqi import affix as AFFIX  # noqa: E402,F401
 from aoqi import owned_contracts as OWNED_CONTRACTS  # noqa: E402,F401
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402

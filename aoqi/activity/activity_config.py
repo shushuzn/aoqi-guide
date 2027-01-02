@@ -18,14 +18,14 @@ import re
 import urllib.request
 from typing import Any
 
-from . import api_client
-from . import write_utils as WRITE_UTILS
-from .reback_exchange import (
+from .. import api_client
+from .. import write_utils as WRITE_UTILS
+from ..reback_exchange import (
     REBACK_EXCHANGE_GOODS_LV4,
     REBACK_EXCHANGE_PETS_LV4,
 )
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity-config.json")

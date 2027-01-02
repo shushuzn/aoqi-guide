@@ -28,6 +28,8 @@ import subprocess
 import sys
 from typing import Any
 
+from sim._sim_bootstrap import ensure_sim_path
+
 from . import pet_matching
 from . import write_utils as WRITE_UTILS
 
@@ -936,8 +938,7 @@ def calibrate_existing_stage(
     if diffs:
         out.setdefault("calibrationDiffs", []).extend(diffs)
     try:
-        if SIM_DIR not in sys.path:
-            sys.path.insert(0, SIM_DIR)
+        ensure_sim_path()
         from log_events import extract_opening_actions, opening_model_gaps
         if isinstance(log_br, dict):
             opening = extract_opening_actions(log_br)
@@ -1189,7 +1190,7 @@ def run_fallback(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
                                 {k: float(v) for k, v in row["chance"].items()
                                  if isinstance(v, (int, float))})
             if inputs.get("stargod_file"):
-                sys.path.insert(0, SIM_DIR)
+                ensure_sim_path()
                 from stargod import star_god_effects  # type: ignore
                 sg_map = load_json(str(inputs["stargod_file"]))
                 if isinstance(sg_map, dict):

@@ -62,12 +62,12 @@ def test_split_boundaries_are_locked():
         "aoqi/scan/cache.py",
         "aoqi/calibration_audit.py",
         "aoqi/compliance_guard.py",
-        "aoqi/activity_summary.py",
+        "aoqi/activity/activity_summary.py",
         "aoqi/seasonpves4_eval.py",
         "aoqi/cultivation/cultivate_pareto_auto_run.py",
-        "aoqi/activity_templates_part1.py",
-        "aoqi/activity_templates_part2.py",
-        "aoqi/activity_templates_part3.py",
+        "aoqi/activity/activity_templates_part1.py",
+        "aoqi/activity/activity_templates_part2.py",
+        "aoqi/activity/activity_templates_part3.py",
         "aoqi/cli/mail_cli.py",
         "aoqi/cli/arena_cli.py",
         "aoqi/cli/pet_basic_cli.py",
@@ -79,14 +79,14 @@ def test_split_boundaries_are_locked():
     ):
         assert os.path.isfile(os.path.join(ROOT, rel)), rel
     assert not os.path.exists(os.path.join(ROOT, "aoqi", "scan_core.py"))
-    assert os.path.isfile(os.path.join(ROOT, "aoqi", "cli", "__init__.py"))
-    assert os.path.isfile(os.path.join(ROOT, "aoqi", "cultivation", "__init__.py"))
+    for pkg in ("cli", "cultivation", "activity", "challenges"):
+        assert os.path.isfile(os.path.join(ROOT, "aoqi", pkg, "__init__.py")), pkg
     guard = open(os.path.join(ROOT, "scripts", "aoqi-compliance-guard.py"), encoding="utf-8").read()
     assert len(guard.splitlines()) < 80 and "def main(" not in guard
     for name in ("aoqi-mail.py", "aoqi-arena.py", "aoqi-pet-basic.py"):
         source = open(os.path.join(ROOT, "scripts", name), encoding="utf-8").read()
         assert len(source.splitlines()) < 120, name
-    templates = open(os.path.join(ROOT, "aoqi", "activity_templates.py"), encoding="utf-8").read()
+    templates = open(os.path.join(ROOT, "aoqi", "activity", "activity_templates.py"), encoding="utf-8").read()
     assert len(templates.splitlines()) < 80 and "TEMPLATE_PART" in templates
     print("  ok  扫描子包、模拟器拆分、门禁核心与薄脚本边界已锁定")
 
@@ -109,9 +109,11 @@ def test_scripts_use_shared_bootstrap():
 
 def test_domain_subpackages_and_import_direction():
     flat = [n for n in os.listdir(os.path.join(ROOT, "aoqi")) if n.endswith(".py")]
-    assert len(flat) <= 110, len(flat)
+    assert len(flat) <= 95, len(flat)
     assert not [n for n in flat if n.endswith("_cli.py")], "CLI 核心应位于 aoqi/cli/"
     assert not [n for n in flat if n.startswith("cultivate_")], "养成核心应位于 aoqi/cultivation/"
+    assert not [n for n in flat if n.startswith("activity_")], "活动核心应位于 aoqi/activity/"
+    assert not [n for n in flat if n.startswith("challenge_")], "挑战核心应位于 aoqi/challenges/"
     offenders = []
     for base in ("aoqi", "sim"):
         for dirpath, _, filenames in os.walk(os.path.join(ROOT, base)):
@@ -129,12 +131,31 @@ def test_domain_subpackages_and_import_direction():
     print("  ok  领域子包分层与导入方向约束生效")
 
 
+def test_no_sys_path_mutation_in_packages():
+    offenders = []
+    for base in ("aoqi", "sim"):
+        for dirpath, _, filenames in os.walk(os.path.join(ROOT, base)):
+            for name in filenames:
+                if not name.endswith(".py"):
+                    continue
+                path = os.path.join(dirpath, name)
+                rel = os.path.relpath(path, ROOT)
+                if rel in ("sim/_sim_bootstrap.py",):
+                    continue
+                source = open(path, encoding="utf-8").read()
+                if "sys.path.insert" in source or "sys.path.append" in source:
+                    offenders.append(rel)
+    assert not offenders, "包内模块禁止自行修改 sys.path：" + ", ".join(offenders)
+    print("  ok  aoqi/ 与 sim/ 包内模块无 sys.path 修改，统一走 bootstrap")
+
+
 def main():
     test_no_dynamic_module_loading_in_production_code()
     test_module_and_function_size_budgets()
     test_split_boundaries_are_locked()
     test_scripts_use_shared_bootstrap()
     test_domain_subpackages_and_import_direction()
+    test_no_sys_path_mutation_in_packages()
     print("架构约束门禁测试通过")
 
 

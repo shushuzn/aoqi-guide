@@ -12,6 +12,13 @@
 """
 from __future__ import annotations
 
+try:
+    from _sim_bootstrap import ensure_paths
+except ImportError:  # 作为 sim 包子模块导入时
+    from ._sim_bootstrap import ensure_paths
+
+ensure_paths()
+
 import argparse
 import copy
 import hashlib
@@ -20,11 +27,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
 REPO = os.path.dirname(HERE)
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
 
 from engine import Battle, load_rules  # noqa: E402
 from log_events import extract_opening_actions, opening_model_gaps  # noqa: E402

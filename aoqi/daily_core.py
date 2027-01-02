@@ -25,9 +25,6 @@ from aoqi import (  # noqa: E402,F401
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402,F401
 
 REPO = os.path.realpath(os.path.join(HERE, ".."))
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
-
 from aoqi.domain.daily import (  # noqa: E402,F401
     DAILY_CMD_INFO,
     SIGN_ACT_ID,
@@ -91,9 +88,6 @@ _PET_ACQUIRE_MOD: Any = None
 def _load_pet_acquire_utils() -> Any:
     global _PET_ACQUIRE_MOD
     if _PET_ACQUIRE_MOD is None:
-        repo = REPO
-        if repo not in sys.path:
-            sys.path.insert(0, repo)
         from aoqi import pet_acquire
         _PET_ACQUIRE_MOD = pet_acquire
     return _PET_ACQUIRE_MOD

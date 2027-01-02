@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
 from aoqi.newbietraining_errors import FallbackError
 from sim import replay_gate as REPLAY_GATE
+from sim._sim_bootstrap import ensure_sim_path
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIM_DIR = os.path.join(REPO, "sim")
@@ -186,8 +186,7 @@ def build_own_chance_map(
     affix_id: int | None = 0,
 ) -> dict[str, dict[str, float]]:
     """按引擎口径汇总己方星神/效果/百变阵的 chance，用于从战报结果反推敌方概率下界。"""
-    if SIM_DIR not in sys.path:
-        sys.path.insert(0, SIM_DIR)
+    ensure_sim_path()
     from affix import get_affix  # type: ignore
     from stargod import star_god_effects  # type: ignore
 
@@ -238,7 +237,7 @@ def infer_enemy_build_from_battle_log(
     if not isinstance(log_br, dict) or not isinstance(log_obs, dict) or not log_obs.get("found"):
         return stage, []
     try:
-        sys.path.insert(0, SIM_DIR)
+        ensure_sim_path()
         from engine import STAT_KEYS, elem_mult  # type: ignore
     except Exception:
         return stage, []
@@ -677,7 +676,7 @@ def align_enemy_panel_life_with_battle_start(
     if not isinstance(log_obs, dict) or not log_obs.get("found"):
         return stage, []
     try:
-        sys.path.insert(0, SIM_DIR)
+        ensure_sim_path()
         from engine import Battle, load_rules  # type: ignore
         rules = load_rules()
     except Exception:

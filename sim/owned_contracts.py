@@ -8,12 +8,13 @@
 
 from __future__ import annotations
 
-import os
-import sys
+try:
+    from _sim_bootstrap import ensure_paths
+except ImportError:  # 作为 sim 包子模块导入时
+    from ._sim_bootstrap import ensure_paths
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+ensure_paths()
+
 
 from aoqi.owned_contracts import *  # noqa: F401,F403
 from aoqi.owned_contracts import (  # noqa: F401

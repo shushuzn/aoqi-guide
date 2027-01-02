@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- 领域子包继续收口：活动核心（9 个模块）迁入 `aoqi/activity/`，挑战核心（4 个模块）迁入 `aoqi/challenges/`，`aoqi/` 顶层平铺模块降至 90 个。
+- 包内路径引导统一：新增 `sim/_sim_bootstrap.py`，`aoqi/`、`sim/` 包内模块移除全部 `sys.path.insert` 修改，`newbietraining_fallback`/`battle_infer` 的模拟器路径导入改走共享 `ensure_sim_path()`。
+- 架构门禁继续收紧：新增禁止 `aoqi/`、`sim/` 包内修改 `sys.path` 检查，锁定活动/挑战子包与顶层平铺模块上限 95。
 - 脚本启动样板收敛：新增 `scripts/_bootstrap.py`，84 个脚本统一通过 `import _bootstrap` 引导仓库根路径，不再复制 `sys.path.insert`；测试加载器同步支持 scripts 目录引导。
 - 领域子包化：CLI 编排核心迁入 `aoqi/cli/`（7 个模块），养成核心迁入 `aoqi/cultivation/`（13 个模块），`aoqi/__init__.py` 保留旧平铺导入兼容；相关脚本、测试与文档引用同步更新。
 - 求解器 CLI 拆分：`sim/solve_cli.py` 的参数解析迁出为 `_build_solve_parser()`，`main` 由 798 行降至 711 行。
@@ -12,7 +15,7 @@
 - 竞技场/邮件/精灵基础操作 CLI 下沉：将 `scripts/aoqi-arena.py`、`scripts/aoqi-mail.py`、`scripts/aoqi-pet-basic.py` 的 `main` 编排迁入 `aoqi/cli/arena_cli.py`、`aoqi/cli/mail_cli.py`、`aoqi/cli/pet_basic_cli.py`，脚本保留 `load_api_module` 与 `main` 薄包装。
 - 架构门禁收紧：模块行数预算收紧到 1900 行，并把模板片段与新 CLT 核心纳入拆分边界检查。
 - 模拟器拆分：`sim/engine.py` 收敛为门面（681 行），基础类型抽到 `engine_types.py`，操作符/条件/目标解析拆到 `engine_ops.py`，回合/伤害/运行拆到 `engine_turns.py`；`sim/solve.py` 的 CLI 编排迁到 `solve_cli.py`，结果判定与复评汇总迁到 `solve_verdict.py`。
-- 公共核心继续下沉：`aoqi/compliance_guard.py` 承载门禁核心（`scripts/aoqi-compliance-guard.py` 变为薄包装），校准审计抽到 `calibration_audit.py`，`sim/replay_gate.py` 改为静态导入；`aoqi/activity_core.py` 的汇总迁到 `activity_summary.py`，`aoqi/seasonpves4.py` 的结果判定迁到 `seasonpves4_eval.py`，`aoqi/cultivation/cultivate_pareto_auto.py` 的主循环/CLI 迁到 `cultivate_pareto_auto_run.py`。
+- 公共核心继续下沉：`aoqi/compliance_guard.py` 承载门禁核心（`scripts/aoqi-compliance-guard.py` 变为薄包装），校准审计抽到 `calibration_audit.py`，`sim/replay_gate.py` 改为静态导入；`aoqi/activity/activity_core.py` 的汇总迁到 `activity_summary.py`，`aoqi/seasonpves4.py` 的结果判定迁到 `seasonpves4_eval.py`，`aoqi/cultivation/cultivate_pareto_auto.py` 的主循环/CLI 迁到 `cultivate_pareto_auto_run.py`。
 - 新增架构约束门禁 `tests/test_architecture_guard.py`：禁止生产代码动态 importlib 加载、限制模块/函数行数并锁定已拆分边界。
 - 逐梦自动挑战循环下沉至 `aoqi/newbietraining_auto.py`（1955→1407 行）。
 - 下沉逐梦闭环 run_loop 至 `aoqi/newbietraining_loop_runner.py`（635→180 行），回退战报反推拆至 `aoqi/newbietraining_battle_infer.py`（2011→1331 行）。
@@ -26,8 +29,8 @@
 - 神裁探秘 CLI 下沉：将 `scripts/aoqi-seasonpves4.py` 的 `main` 参数校验、在线读写编排与结果输出迁入 `aoqi/cli/seasonpves4_cli.py`，CLI 入口通过 `load_api` 注入 API loader；脚本保留静态兼容导出、可注入 `load_api_module` 与 `main` 薄包装，由 681 行收紧到约 111 行。
 - 账号扫描核心下沉：将 `scripts/aoqi-scan.py` 的扫描 JS 模板、时间/历史读取、面板归一、已知面板解析、`--need` 范围解析、JSON 缓存读取与面板合并迁入扫描子包 `aoqi/scan/`（`core.py` 核心、`plan.py` 候选与面板目标规划、`cache.py` 结果落盘与候选池重建）；脚本保留凭据/会话、索引与已建模清单读取、扫描执行与 CLI `main`，由 1069 行收紧到约 524 行。
 - 逐梦之途闭环核心下沉：将 `scripts/aoqi-newbietraining-loop.py` 的仓库外路径校验、缓存摘要、消耗与候选池/阵容转换、命令执行、战报摘要、培养计划、solve 候选与参数解析迁入 `aoqi/newbietraining_loop.py`；脚本保留可注入 loader、`run_cmd` 兼容导出、回放门禁包装、`run_loop` 与 CLI `main`，由 1071 行收紧到约 635 行。
-- 活动脚本去重收口：清理 `scripts/aoqi-activity.py` 中与 `aoqi/activity_core.py` 重复的规则装配、候选池初始化与静态表定义，仅保留原始说明、静态兼容导出、测试注入入口（QJFK 候选池/进化校验、选择门禁、API/刷新 loader）与 CLI `main`，由 780 行收紧到约 539 行。
-- 活动脚本核心下沉：将 `scripts/aoqi-activity.py` 的活动规则装配、领取 JS 构造、汇总解析与选择契约配置迁入 `aoqi/activity_core.py`；脚本保留静态兼容导入、可注入入口与 CLI `main`，由 1768 行收紧到约 750 行。
+- 活动脚本去重收口：清理 `scripts/aoqi-activity.py` 中与 `aoqi/activity/activity_core.py` 重复的规则装配、候选池初始化与静态表定义，仅保留原始说明、静态兼容导出、测试注入入口（QJFK 候选池/进化校验、选择门禁、API/刷新 loader）与 CLI `main`，由 780 行收紧到约 539 行。
+- 活动脚本核心下沉：将 `scripts/aoqi-activity.py` 的活动规则装配、领取 JS 构造、汇总解析与选择契约配置迁入 `aoqi/activity/activity_core.py`；脚本保留静态兼容导入、可注入入口与 CLI `main`，由 1768 行收紧到约 750 行。
 - 官网精灵归档核心下沉：将 `scripts/archive_spirits.py` 的列表/图鉴/数值接口解析、头图抓取转换与归档构建迁入 `aoqi/spirits_archive.py`；脚本保留CLI 参数解析 `main` 与静态兼容导出，由 829 行收紧到约 229 行。
 - VIP 兑豪礼/组队兑钻核心下沉：将 `scripts/aoqi-vipdiamond-events.py` 的协议常量、状态归一、个人花钻/V币兑换计划与命令/探测 JS 构造迁入 `aoqi/vipdiamond_events.py`；脚本保留可注入 API/拥有刷新入口、门禁与实时探测、写入编排、参数解析与 CLI `main`，由 657 行收紧到约 354 行。
 - 外部阵容核对核心下沉：将 `scripts/aoqi-lineup-audit.py` 的图鉴目录构建、别名匹配/消歧、名单解析、仓库/背包拥有状态判定与目标前置隔离迁入 `aoqi/lineup_audit.py`；脚本保留参数解析、CLI `main` 与静态兼容导出，由 666 行收紧到约 108 行。
@@ -55,7 +58,7 @@
 - 邮件接口核心下沉公共包：将 `scripts/aoqi-mail.py` 的邮件状态归一、附件解析、领取/已读/删除计划与读写 JS 构造迁入 `aoqi/mail.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 894 行收紧到约 437 行。
 - 契约兽核心下沉公共包：将 `scripts/aoqi-contract.py` 的状态解析、配对/绑定/解绑计划与读写 JS 构造迁入 `aoqi/contract.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 899 行收紧到约 286 行。
 - 下一步建议核心下沉公共包：将 `scripts/aoqi-next-step.py` 的来源新鲜度校验、账号快照收集、尝试台账与报告构建迁入 `aoqi/next_step.py`；脚本仅保留 CLI `main` 与静态兼容导出，由 969 行收紧到约 125 行。
-- 活动静态数据拆分 JS 模板：将 `aoqi/activity_data.py` 中约 2640 行的 `ACTIVITY_JS_TEMPLATE` 拆到 `aoqi/activity_templates.py`，`activity_data.py` 保留规则表并静态再导出模板（由 3677 行收紧到约 1037 行），活动脚本与兼容属性不变；同步架构护栏测试与参考文档。
+- 活动静态数据拆分 JS 模板：将 `aoqi/activity/activity_data.py` 中约 2640 行的 `ACTIVITY_JS_TEMPLATE` 拆到 `aoqi/activity/activity_templates.py`，`activity_data.py` 保留规则表并静态再导出模板（由 3677 行收紧到约 1037 行），活动脚本与兼容属性不变；同步架构护栏测试与参考文档。
 - 精灵皮肤核心下沉公共包：将 `scripts/aoqi-petskin.py` 的皮肤状态归一、选项/计划、读写 JS 构造、回包与回读解析迁入 `aoqi/petskin.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1329 行收紧到约 406 行。
 - 排位赛核心下沉公共包：将 `scripts/aoqi-qualifying.py` 的状态解析、计划、JS 构造、对局流程、摘要与回读逻辑迁入 `aoqi/qualifying.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1421 行收紧到约 278 行。
 - 每日签到/活跃核心下沉公共包：将 `scripts/aoqi-daily.py` 的每日状态解析、签到/领取/自选计划、读写 JS 构造与可领校验迁入 `aoqi/daily_core.py`；脚本保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1431 行收紧到约 692 行。
@@ -67,7 +70,7 @@
 - 永恒战场商店 JS 模板下沉公共包：将 `scripts/aoqi-eternalbattlefield-shop.py` 的 `READ_JS_TEMPLATE` 与 `BUY_JS_TEMPLATE`（约 720 行）拆入 `aoqi/eternalbattlefield_shop_templates.py`，脚本改为静态导入并保留全部原有属性；脚本由 1869 行收紧到约 1151 行。
 - 月福利中心商店 JS 模板下沉公共包：将 `scripts/aoqi-monthly-welfare.py` 的 `READ_JS_TEMPLATE` 与 `BUY_JS_TEMPLATE`（约 820 行）拆入 `aoqi/monthly_welfare_templates.py`，脚本改为静态导入并保留全部原有属性；脚本由 1965 行收紧到约 1146 行。
 - 回归兑换 JS 模板下沉子模块：将 `aoqi/reback_exchange_apply.py` 的 `READ_JS_TEMPLATE` 与 `EXCHANGE_JS_TEMPLATE`（约 760 行）拆入 `aoqi/reback_exchange_templates.py`，主模块静态兼容导出，文件由 2021 行收敛到约 1260 行。
-- 活动静态数据下沉公共包：将 `scripts/aoqi-activity.py` 的五日目标/回归签到/回归任务/回归皮肤/年费抽奖锻造预约/四期宝库/小诺通行证/奥奇之星等规则表、`AQSTAR_CONFIG` 与 2642 行 `ACTIVITY_JS_TEMPLATE` 迁入 `aoqi/activity_data.py`，活动脚本改为静态导入并保留全部原有属性；脚本由 5377 行收紧到约 1768 行。
+- 活动静态数据下沉公共包：将 `scripts/aoqi-activity.py` 的五日目标/回归签到/回归任务/回归皮肤/年费抽奖锻造预约/四期宝库/小诺通行证/奥奇之星等规则表、`AQSTAR_CONFIG` 与 2642 行 `ACTIVITY_JS_TEMPLATE` 迁入 `aoqi/activity/activity_data.py`，活动脚本改为静态导入并保留全部原有属性；脚本由 5377 行收紧到约 1768 行。
 - 逐梦之途核心拆分为职责子模块：从 `aoqi/newbietraining.py` 拆出 `aoqi/newbietraining_config.py`（默认路径、活动/命令常量、`ConfigError` 与地图进度解析）、`aoqi/newbietraining_js.py`（请求/领取/敌队/阵型 JS 构造）、`aoqi/newbietraining_formation.py`（阵型差异、契约校验与写后评估）、`aoqi/newbietraining_direct_failure.py`（失败上下文与回退编排）；主模块保留静态兼容导出与可 patch 的顶层符号，文件由 2834 行收敛到约 1955 行。
 - 培养等级经验核心拆出：将 `aoqi/cultivate.py` 的等级/经验池升级、经验果目录/读取/转换计划与批量经验池读取迁入 `aoqi/cultivation/cultivate_level.py`，将 `_extract_server_write_resp`/`call_service_write`/`merge_write_fields` 共享写响应助手迁入 `aoqi/cultivation/cultivate_support.py`；主模块保留静态兼容导出，文件由约 855 行收敛到约 537 行。
 - 培养核心天赋与星神子模块化：从 `aoqi/cultivate.py` 拆出 `aoqi/cultivation/cultivate_talent.py`（金币天赋、天赋双星与钻石/金币读取）与 `aoqi/cultivation/cultivate_stargod.py`（星神槽升级、装备/卸下与星神包解锁），`call_xt`/`_r_int_value` 下沉到 `aoqi/cultivation/cultivate_support.py` 供天赋与共享链路复用；主模块保留静态兼容导出，文件由约 1820 行收敛到约 855 行。
@@ -77,7 +80,7 @@
 - 自动培养循环核心公共化：将 `scripts/aoqi-cultivate-pareto-auto.py` 的自动培养动作上限分配、材料/余额预检、阻断缓存持久化、单轮/多轮循环、信号中断与 CLI 迁入 `aoqi/cultivation/cultivate_pareto_auto.py`，公共包内静态复用 `aoqi.cultivate`、`aoqi.cultivation.cultivate_pareto`、`aoqi.cultivation_scan`、`aoqi.cultivation_policy` 与 `aoqi.write_utils`，原脚本收敛为静态转发入口并显式转发测试所用私有助手；同步回归测试与索引文档。
 - 培养与采集核心公共化：将 `scripts/aoqi-cultivate.py` 的全子系统培养规划/预览/写入/回读与 CLI 迁入 `aoqi/cultivate.py`，将 `scripts/aoqi-cultivation-scan.py` 的扫描 JS/状态解析/汇总与 CLI 迁入 `aoqi/cultivation_scan.py`，两个原脚本收敛为静态转发入口；`scripts/aoqi-cultivate-unload.py` 与 `scripts/aoqi-cultivate-pareto-auto.py` 改为静态导入公共模块并移除 `load_mod`/动态加载与 `importlib`，脚本层动态加载至此清零；服务引用扫描同步覆盖 `aoqi/` 公共包（排除包装自身），避免脚本迁入包后误报未引用服务，同步回归测试与索引文档。
 - 回归兑换执行包装公共化：将 `scripts/aoqi-reback-exchange-apply.py` 的兑换/任选/养成规划、兑换后进化与取回流程、读写 JS 模板、门禁调用、写后回读校验与 CLI 迁入 `aoqi/reback_exchange_apply.py`，原脚本收敛为静态转发入口；`build_read_js`/`build_exchange_js` 增加可选 `shop_id`/`template` 参数，`scripts/aoqi-qualifying-shop.py` 改为静态复用该公共模块并传入排位商店参数，不再修改共享模板/商店 id，同时移除对执行脚本的动态加载与 `importlib`，同步回归测试与索引文档。
-- 官方活动配置解析公共化：将 `scripts/aoqi-activity-config.py` 的官方活动 JS 资源抓取、商品对象解析、tier 归一化、与回归兑换静态表逐项比对及 CLI 迁入 `aoqi/activity_config.py`，原脚本收敛为静态转发入口；`scripts/aoqi-reback-exchange-apply.py` 改为静态导入 `aoqi.activity_config` 与 `aoqi.reback_exchange`，移除对活动/配置脚本的动态加载与 `importlib`，同步回归测试与索引文档。
+- 官方活动配置解析公共化：将 `scripts/aoqi-activity-config.py` 的官方活动 JS 资源抓取、商品对象解析、tier 归一化、与回归兑换静态表逐项比对及 CLI 迁入 `aoqi/activity/activity_config.py`，原脚本收敛为静态转发入口；`scripts/aoqi-reback-exchange-apply.py` 改为静态导入 `aoqi.activity.activity_config` 与 `aoqi.reback_exchange`，移除对活动/配置脚本的动态加载与 `importlib`，同步回归测试与索引文档。
 - 逐梦之途接口核心公共化：将 `scripts/aoqi-newbietraining.py` 的查询/领取/自动挑战、阵型与战报解析、回退触发与 CLI 迁入 `aoqi/newbietraining.py`，原脚本收敛为静态转发入口并显式转发私有助手；`scripts/aoqi-newbietraining-loop.py` 改为静态导入 `aoqi.newbietraining` 并移除对应动态加载与 `importlib`，同步回归测试与索引文档。
 - 回归兑换规则公共化：将 `scripts/aoqi-activity.py` 中的回归兑换商店静态配置、奖励元数据、拥有精灵缓存读取、可获取性标注与汇总（`REBACK_EXCHANGE_*`、`load_owned_races`、`annotate_exchange_offer`、`summarize_exchange_pets`、`annotate_reback_exchange`）迁入 `aoqi/reback_exchange.py`，活动脚本改为静态复用；`scripts/aoqi-reback-exchange-plan.py` 与 `scripts/aoqi-activity-config.py` 改为静态导入该公共模块并移除对活动脚本的动态加载与 `importlib`，同步回归测试与索引文档。
 - 逐梦失败本地回退公共化：将 `scripts/aoqi-newbietraining-fallback.py` 的失败上下文解析、服务端日志校准、关卡草稿/面板模型严格读取、本地求解子进程与 CLI 迁入 `aoqi/newbietraining_fallback.py`，原脚本收敛为静态转发入口（显式转发私有助手）；`scripts/aoqi-lingchuwen.py` 改为静态导入 `aoqi.newbietraining_fallback` 并移除对应动态加载器与 `importlib`，同步回归测试与索引文档。
@@ -86,12 +89,12 @@
 - 百变阵加成与拥有契约关系公共化：将 `sim/affix.py`、`sim/owned_contracts.py` 核心迁入 `aoqi/affix.py`、`aoqi/owned_contracts.py`，原 `sim/` 文件保留静态兼容转发；`scripts/aoqi-lingchuwen.py` 与 `scripts/aoqi-lingchuwen-loop.py` 改为静态导入 `aoqi.affix` / `aoqi.owned_contracts`，移除对应动态加载并同步求解摘要缓存依赖与回归测试。
 - 清理零调用动态加载器：移除 11 个账号/商店/同步脚本中已无调用点的通用 `load_module` / `_load_module` 定义与 `importlib.util` 导入（永恒战场商店、兑换中心商店、荣誉勋章、联盟商店、月卡福利、S4 商店、星神兑换、星神猎取、精灵周同步、URC、VIP 钻石活动）；新增 AST 回归护栏禁止脚本保留零调用动态加载器。
 - 精灵进化接口包装公共化：将 `scripts/aoqi-pet-evo.py` 的官方进化配置校验、前置/目标实例规划、`1022_1` 调用 JS 构造、写后回读与拥有缓存刷新迁入 `aoqi/pet_evo.py`，脚本收敛为静态转发入口；`scripts/aoqi-daily.py` 改为静态导入 `aoqi.pet_evo` 并移除动态加载，同步回归测试与索引文档。
-- 挑战候选收益排序公共化：将 `scripts/aoqi-challenge-candidates.py` 的候选分类/评分、图鉴与进化前置链匹配、桥接细化与 CLI 迁入 `aoqi/challenge_candidates.py`，脚本收敛为静态转发入口，并静态复用 `aoqi.spirits_index` 与 `aoqi.cultivation_policy`；`scripts/aoqi-pet-dict.py` 与 `scripts/export_challenge_pool.py` 改为静态导入 `aoqi.challenge_candidates`，移除动态加载与通用 `load_module`，同步回归测试与索引文档。
+- 挑战候选收益排序公共化：将 `scripts/aoqi-challenge-candidates.py` 的候选分类/评分、图鉴与进化前置链匹配、桥接细化与 CLI 迁入 `aoqi/challenges/challenge_candidates.py`，脚本收敛为静态转发入口，并静态复用 `aoqi.spirits_index` 与 `aoqi.cultivation_policy`；`scripts/aoqi-pet-dict.py` 与 `scripts/export_challenge_pool.py` 改为静态导入 `aoqi.challenges.challenge_candidates`，移除动态加载与通用 `load_module`，同步回归测试与索引文档。
 - 未引用 AQLib 服务统一包装公共化：将 `scripts/aoqi-service-content.py` 的接口目录/策略加载、全量策略覆盖校验、只读/写调用参数与任务契约门禁、JS 构造与 CLI 迁入 `aoqi/service_content.py`，脚本收敛为静态转发入口；写前任务契约校验改为直接复用 `aoqi.op_guard` 而不再启动 `aoqi-op-guard.py` 子进程；`scripts/aoqi-service-policy-sync.py` 改为静态导入 `aoqi.service_content`，同步回归测试与索引文档。
 - 精灵背包/仓库互转公共化：将 `scripts/aoqi-pet-move.py` 的取回/放回协议构造、响应分类、回读校验、写前拥有刷新与 CLI 入口迁入 `aoqi/pet_move.py`，脚本收敛为静态转发入口；`scripts/aoqi-newbietraining-loop.py` 移除对 `aoqi-pet-move.py` 的动态加载，改为静态导入 `aoqi.pet_move`，同步回归测试与索引文档。
-- 挑战-培养桥接公共化：将 `scripts/aoqi-challenge-bridge.py` 的只读桥接计划、sid/同名阵容映射、瓶颈排序、新鲜度校验与 CLI 入口迁入 `aoqi/challenge_bridge.py`，脚本收敛为静态转发入口（保留 `_int_list` 兼容转发）；`scripts/aoqi-newbietraining-loop.py` 移除对桥接脚本的动态加载，改为静态导入 `aoqi.challenge_bridge`，桥接模块内部静态复用 `aoqi.cultivation.cultivate_pareto`，同步回归测试与索引文档。
+- 挑战-培养桥接公共化：将 `scripts/aoqi-challenge-bridge.py` 的只读桥接计划、sid/同名阵容映射、瓶颈排序、新鲜度校验与 CLI 入口迁入 `aoqi/challenges/challenge_bridge.py`，脚本收敛为静态转发入口（保留 `_int_list` 兼容转发）；`scripts/aoqi-newbietraining-loop.py` 移除对桥接脚本的动态加载，改为静态导入 `aoqi.challenges.challenge_bridge`，桥接模块内部静态复用 `aoqi.cultivation.cultivate_pareto`，同步回归测试与索引文档。
 - 培养帕累托分析公共化：将 `scripts/aoqi-cultivate-pareto.py` 的帕累托前沿、缺口/进化链分析、目标加权、状态新鲜度校验与 CLI 入口迁入 `aoqi/cultivation/cultivate_pareto.py`，脚本收敛为静态转发入口（保留测试所用私有助手转发）；`scripts/aoqi-cultivate-unload.py`、`scripts/aoqi-cultivate-pareto-auto.py`、`scripts/aoqi-challenge-bridge.py` 移除对帕累托脚本的动态加载，改为静态导入 `aoqi.cultivation.cultivate_pareto`（保留原可注入加载函数），同步回归测试与索引文档。
-- 官方通用挑战攻略公共化：将 `scripts/aoqi-challenge-strategies.py` 的 1036_1 只读查询、阵容槽位解析、进化配置与缺失精灵可获取判定及 CLI 入口迁入 `aoqi/challenge_strategies.py`，脚本收敛为静态转发入口；`scripts/aoqi-newbietraining.py`、`scripts/aoqi-newbietraining-loop.py` 移除对攻略脚本的动态加载，改为静态导入 `aoqi.challenge_strategies`（保留原可注入加载函数），同步回归测试与索引文档。
+- 官方通用挑战攻略公共化：将 `scripts/aoqi-challenge-strategies.py` 的 1036_1 只读查询、阵容槽位解析、进化配置与缺失精灵可获取判定及 CLI 入口迁入 `aoqi/challenges/challenge_strategies.py`，脚本收敛为静态转发入口；`scripts/aoqi-newbietraining.py`、`scripts/aoqi-newbietraining-loop.py` 移除对攻略脚本的动态加载，改为静态导入 `aoqi.challenges.challenge_strategies`（保留原可注入加载函数），同步回归测试与索引文档。
 - 领取状态只读核验公共化：将 `scripts/aoqi-claim-check.py` 的候选探针计划、只读判定、进化前置核验与 CLI 入口迁入 `aoqi/claim_check.py`，脚本收敛为静态转发入口；`aoqi-claim-apply.py`、`aoqi-reback-exchange-apply.py`、`aoqi-qualifying-shop.py`、`aoqi-pet-dict.py`、`aoqi-monthly-welfare.py`、`aoqi-league-shop.py`、`aoqi-eternalbattlefield-shop.py` 改为静态导入 `aoqi.claim_check`（保留原可注入包装函数），同步回归测试与索引文档。
 - 拥有刷新与图鉴匹配公共化：将 `scripts/aoqi-preclaim-refresh.py` 的领取前/写后拥有精灵刷新核心迁入 `aoqi/preclaim.py`，脚本收敛为静态转发入口；将扫描器的图鉴名称/旧名/别名/属性消歧与近似匹配规则迁入 `aoqi/pet_matching.py`（索引路径可显式传入，`scripts/aoqi-scan.py` 保留带 `INDEX_FILE` 的兼容包装）；12 个领取/活动/商店/精灵脚本移除对 `aoqi-preclaim-refresh.py` 的动态加载，改为静态导入 `aoqi.preclaim`，同步回归测试与索引文档。
 - 操作门禁核心迁入公共包：将 `scripts/aoqi-op-guard.py` 的任务契约/状态核验/方案确认/兑换确认校验与 CLI 解析迁入 `aoqi/op_guard.py`，脚本收敛为 CLI 与静态转发入口；`scripts/aoqi-challenge.py` 改为静态导入 `aoqi.op_guard` 校验 `guardTask`，`aoqi/shop_support.py` 的 `guard_check`/`guard_step` 改为直接调用包内校验而不再启动 `aoqi-op-guard.py` 子进程并保持原有退出文案；同步包共享/商店回归测试与索引文档，新增回归测试校验包边界且禁止动态加载门禁脚本。

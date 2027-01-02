@@ -66,7 +66,7 @@ from aoqi import (
     preclaim,  # noqa: E402,F401
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402,F401
-from aoqi.activity_core import (  # noqa: E402,F401
+from aoqi.activity.activity_core import (  # noqa: E402,F401
     EXCHANGE_POLICY,
     FDG_PRIZE_NAMES,
     PET_ACQUIRE,
@@ -102,7 +102,7 @@ from aoqi.activity_core import (  # noqa: E402,F401
     summarize,
     xnb_pass_material_grant,
 )
-from aoqi.activity_data import (  # noqa: E402,F401
+from aoqi.activity.activity_data import (  # noqa: E402,F401
     ACTIVITY_JS_TEMPLATE,
     AQSTAR_CONFIG,
     AQSTAR_GET_INFO_CMD,

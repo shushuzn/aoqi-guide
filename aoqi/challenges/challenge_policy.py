@@ -12,7 +12,7 @@ import json
 import os
 from typing import Any
 
-from .write_utils import atomic_write_json
+from ..write_utils import atomic_write_json
 
 SCHEMA = "aoqi-challenge-policy/1"
 SAME_LINEUP_MIN_TRIES = 10

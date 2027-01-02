@@ -14,8 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.challenge_bridge import *  # noqa: F401,F403
-from aoqi.challenge_bridge import _int_list, main  # noqa: F401
+from aoqi.challenges.challenge_bridge import *  # noqa: F401,F403
+from aoqi.challenges.challenge_bridge import _int_list, main  # noqa: F401
 
 if __name__ == "__main__":
     raise SystemExit(main())

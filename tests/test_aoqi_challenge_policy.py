@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""挑战同阵刷关全局策略（aoqi.challenge_policy）离线测试。"""
+"""挑战同阵刷关全局策略（aoqi.challenges.challenge_policy）离线测试。"""
 from __future__ import annotations
 
 import ast
@@ -119,7 +119,7 @@ def main():
     test_scripts_use_shared_policy()
     test_loop_core_rejects_below_ten()
     test_attempt_ledger_excludes_repeated_lineup()
-    print("aoqi.challenge_policy tests passed")
+    print("aoqi.challenges.challenge_policy tests passed")
 
 
 if __name__ == "__main__":

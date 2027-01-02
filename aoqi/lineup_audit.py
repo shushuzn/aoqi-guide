@@ -9,7 +9,6 @@ import datetime as dt
 import json
 import os
 import re
-import sys
 from typing import Any
 
 from aoqi import pet_status as PET_STATUS
@@ -27,9 +26,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 REPO = os.path.dirname(HERE)
 
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
-
 
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 
@@ -40,9 +36,6 @@ DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 DEFAULT_SPIRITS_INDEX = os.path.join(REPO, "docs", "data", "spirits-index.json")
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
 
 
 

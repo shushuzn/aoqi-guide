@@ -9,23 +9,20 @@ import os
 import subprocess
 import sys
 
-HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
+HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
 SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-memory", "reback-task", "reback-skin", "qjfk",
              "yp-draw", "yp-forge", "yp-preorder", "yp-preview", "xnb-pass", "star-rank"]
 
 
-_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
-
+_repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aoqi import (
     api_client,  # noqa: E402
     preclaim,  # noqa: E402
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.activity_data import (  # noqa: E402,F401
+from aoqi.activity.activity_data import (  # noqa: E402,F401
     ACTIVITY_JS_TEMPLATE,
     AQSTAR_CONFIG,
     AQSTAR_GET_INFO_CMD,
@@ -91,10 +88,6 @@ from aoqi.activity_data import (  # noqa: E402,F401
 
 
 def _load_exchange_policy():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
     from aoqi import exchange_policy
     return exchange_policy
 
@@ -103,10 +96,6 @@ EXCHANGE_POLICY = _load_exchange_policy()
 
 
 def _load_pet_acquire_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
     from aoqi import pet_acquire
     return pet_acquire
 
@@ -267,7 +256,7 @@ def build_reback_task_rules() -> list[dict]:
 REBACK_TASK_RULES_LV4 = build_reback_task_rules()
 
 # 回归兑换商店静态表、拥有缓存读取与可获取性标注由 aoqi.reback_exchange 统一提供。
-from aoqi.activity_summary import (  # noqa: E402,F401
+from aoqi.activity.activity_summary import (  # noqa: E402,F401
     FDG_PRIZE_NAMES,
     _load_experience_fruit_prize_names,
     _nonneg_int,
