@@ -375,6 +375,7 @@ class StaticCacheClient:
 
 def test_static_config_caches_reuse_and_reset():
     mod = load_mod()
+    mod.clear_static_caches()
     c = StaticCacheClient()
     assert mod.read_level_exp(c, 100, 1) == 1000
     assert mod.read_level_exp(c, 100, 1) == 1000

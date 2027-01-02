@@ -2,7 +2,6 @@
 """aoqi-cultivation-scan.py 参数、只读范围与汇总逻辑的离线回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -11,11 +10,11 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 
 def load_mod():
-    path = os.path.join(SCRIPTS, "aoqi-cultivation-scan.py")
-    spec = importlib.util.spec_from_file_location("aoqi_cultivation_scan_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    import sys
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from aoqi import cultivation_scan
+    return cultivation_scan
 
 
 def test_eras_and_js():

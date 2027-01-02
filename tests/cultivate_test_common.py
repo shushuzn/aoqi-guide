@@ -2,7 +2,6 @@
 """aoqi-cultivate.py 测试共用的加载器与假客户端。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 
@@ -12,11 +11,11 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 
 def load_mod():
-    path = os.path.join(SCRIPTS, "aoqi-cultivate.py")
-    spec = importlib.util.spec_from_file_location("aoqi_cultivate_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    import sys
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from aoqi import cultivate
+    return cultivate
 
 
 class FakeClient:

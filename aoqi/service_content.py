@@ -194,13 +194,23 @@ def method_policy(policy: dict[str, Any], service: str, method: str) -> str:
 
 def script_reference_services(scripts_dir: str | None = None) -> set[str]:
     directory = scripts_dir or SCRIPTS_DIR
+    directories = [directory]
+    if scripts_dir is None:
+        directories.append(os.path.join(REPO, "aoqi"))
     text = ""
     try:
-        for name in os.listdir(directory):
-            if not name.endswith(".py") or name in {"aoqi-service-content.py", "aoqi-service-policy-sync.py"}:
-                continue
-            with open(os.path.join(directory, name), encoding="utf-8", errors="ignore") as f:
-                text += f.read() + "\n"
+        for current in directories:
+            for base, _dirs, names in os.walk(current):
+                if "__pycache__" in base:
+                    continue
+                for name in sorted(names):
+                    if not name.endswith(".py") or name in {
+                        "aoqi-service-content.py", "aoqi-service-policy-sync.py",
+                        "service_content.py",
+                    }:
+                        continue
+                    with open(os.path.join(base, name), encoding="utf-8", errors="ignore") as f:
+                        text += f.read() + "\n"
     except OSError:
         return set()
     return {token for token in re.findall(r"\b[A-Z][A-Za-z0-9]+Service\b|\bYearPay\b", text)}

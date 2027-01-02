@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import signal
@@ -30,7 +29,9 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import cultivate as CULTIVATE  # noqa: E402
 from aoqi import cultivate_pareto  # noqa: E402
+from aoqi import cultivation_scan as CULTIVATION_SCAN  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -40,14 +41,6 @@ DEFAULT_BLOCKED_CACHE_TTL_HOURS = 24.0
 BLOCK_BASE_ORDER = ("levelup", "stargod", "starwheel", "source", "badge", "proficient", "equipment")
 DEFAULT_ERAS = "灵初,神运"
 DEFAULT_TALENT_TARGET = 900
-
-
-def load_mod(name: str, filename: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _load_cultivation_policy():
@@ -1925,9 +1918,9 @@ def main(argv: list[str] | None = None) -> int:
         if not pet_ids:
             print("错误：--pet-ids 不能为空", file=sys.stderr)
             return 2
-    cult = load_mod("aoqi_cultivate_auto_cult", "aoqi-cultivate.py")
+    cult = CULTIVATE
     pareto = cultivate_pareto
-    scan = load_mod("aoqi_cultivate_auto_scan", "aoqi-cultivation-scan.py")
+    scan = CULTIVATION_SCAN
     api = cult.load_api_module()
     chromium = cult.find_chromium(args.chromium) if args.headless else args.chromium
     cdp = args.cdp or os.environ.get("AOQI_CDP") or cult.DEFAULT_CDP

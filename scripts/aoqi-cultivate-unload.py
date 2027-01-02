@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import sys
@@ -27,6 +26,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import cultivate as CULTIVATE  # noqa: E402
 from aoqi import cultivate_pareto  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
@@ -36,14 +36,6 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivate-unload.json")
 USELESS_STATUSES = ("evolutionPredecessor", "duplicateInstance")
 UNLOADABLE_SCOPES = ("stargod",)
 UNSUPPORTED_SCOPES = ("equipment", "sourceBeast", "yuanhun", "proficient", "astrolabe")
-
-
-def load_mod(name: str, filename: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _int(v) -> int:
@@ -287,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             f"跳过仓库精灵：petId={skipped['petId']} {skipped['name']}（{skipped['skipReason']}）",
             file=sys.stderr,
         )
-    cult = load_mod("aoqi_cultivate_unload_cult", "aoqi-cultivate.py")
+    cult = CULTIVATE
     api = cult.load_api_module()
     chromium = cult.find_chromium(args.chromium) if args.headless else args.chromium
     cdp = args.cdp or os.environ.get("AOQI_CDP") or cult.DEFAULT_CDP

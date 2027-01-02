@@ -284,12 +284,13 @@ def test_spirits_index_package_shared():
     assert isinstance(doc.get("rows"), list) and doc["rows"]
     scripts = [
         "fetch_h5_pet.py", "archive_spirits.py", "aoqi-stargod-scan.py", "aoqi-scan.py",
-        "aoqi-cultivation-scan.py",
         "aoqi-spirits-weekly-sync.py", "aoqi-lineup-audit.py",
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import spirits_index" in source, name
+    scan_pkg = open(os.path.join(ROOT, "aoqi", "cultivation_scan.py"), encoding="utf-8").read()
+    assert "spirits_index" in scan_pkg
     pkg = open(os.path.join(ROOT, "aoqi", "challenge_candidates.py"), encoding="utf-8").read()
     assert "from . import spirits_index as SPIRITS_INDEX" in pkg
     print("  ok  图鉴索引公共模块由 aoqi.spirits_index 统一提供")
@@ -302,12 +303,14 @@ def test_cultivation_policy_package_shared():
     pareto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto.py"), encoding="utf-8").read()
     assert "from . import cultivation_policy as POLICY" in pareto_pkg
     scripts = [
-        "aoqi-stargod-pareto.py", "aoqi-cultivation-scan.py", "aoqi-cultivate.py",
-        "aoqi-cultivate-pareto-auto.py",
+        "aoqi-stargod-pareto.py", "aoqi-cultivate-pareto-auto.py",
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import cultivation_policy" in source, name
+    for rel in ("cultivation_scan.py", "cultivate.py"):
+        pkg_src = open(os.path.join(ROOT, "aoqi", rel), encoding="utf-8").read()
+        assert "from . import cultivation_policy as POLICY" in pkg_src, rel
     cand_pkg = open(os.path.join(ROOT, "aoqi", "challenge_candidates.py"), encoding="utf-8").read()
     assert "from . import cultivation_policy as POLICY" in cand_pkg
     print("  ok  培养策略单一事实源由 aoqi.cultivation_policy 统一提供")
@@ -810,6 +813,34 @@ def test_reback_exchange_apply_package_shared():
     assert "spec_from_file_location" not in qsrc and "importlib" not in qsrc
     assert "REBACK.EXCHANGE_SHOP_ID =" not in qsrc and "REBACK.EXCHANGE_JS_TEMPLATE =" not in qsrc
     print("  ok  回归兑换执行包装由 aoqi.reback_exchange_apply 统一提供，排位商店静态复用且不篡改共享配置")
+
+def test_cultivation_core_package_shared_and_no_dynamic_scripts():
+    from aoqi import cultivate, cultivation_scan
+    assert cultivate.MAX_LEVEL == 120 and callable(cultivate.run_task)
+    assert cultivation_scan.parse_eras("灵初， 神运") == ["灵初", "神运"]
+    for name, wrapper_marker, pkg_name in (
+        ("aoqi-cultivate.py", "from aoqi.cultivate import *", "cultivate.py"),
+        ("aoqi-cultivation-scan.py", "from aoqi.cultivation_scan import *", "cultivation_scan.py"),
+    ):
+        wrapper = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        pkg = open(os.path.join(ROOT, "aoqi", pkg_name), encoding="utf-8").read()
+        assert wrapper_marker in wrapper and "def main(" not in wrapper, name
+        assert "importlib" not in pkg and "spec_from_file_location" not in pkg, pkg_name
+    unload = open(os.path.join(SCRIPTS, "aoqi-cultivate-unload.py"), encoding="utf-8").read()
+    assert "from aoqi import cultivate as CULTIVATE" in unload and "spec_from_file_location" not in unload
+    auto = open(os.path.join(SCRIPTS, "aoqi-cultivate-pareto-auto.py"), encoding="utf-8").read()
+    assert "from aoqi import cultivate as CULTIVATE" in auto
+    assert "from aoqi import cultivation_scan as CULTIVATION_SCAN" in auto
+    assert "spec_from_file_location" not in auto and "importlib" not in auto
+    offenders = []
+    for name in sorted(os.listdir(SCRIPTS)):
+        if not name.endswith(".py"):
+            continue
+        src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        if "spec_from_file_location" in src:
+            offenders.append(name)
+    assert offenders == [], offenders
+    print("  ok  培养/采集核心由 aoqi.cultivate/aoqi.cultivation_scan 统一提供，脚本全量清零动态加载")
 
 def main():
     tests = [value for name, value in sorted(globals().items())
