@@ -86,7 +86,7 @@ def test_build_apply_js():
     assert "writeAttempted" in js and "ambiguousWrite" in js
     assert '"predRace":5257' in js and "写前前置实例在仓库，计划未包含取回背包步骤" in js
     assert "写前前置实例" in js and "前置取回背包后 raceId=" in js
-    src = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
     assert "classify_write_resp(resp, require_r=True)" in src
     assert "verifiedByReadback" in src and "ambiguousConfirmedByReadback" in src
 
@@ -261,8 +261,9 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    old_api_loader = mod.load_api_module
-    mod.load_api_module = lambda: FakeAPI
+    from aoqi import pet_evo as pkg
+    old_api_loader = pkg.load_api_module
+    pkg.load_api_module = lambda: FakeAPI
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--apply",
@@ -307,7 +308,7 @@ def test_apply_timeout_confirmed_by_readback_and_unconfirmed_failure():
         assert saved3["ok"] is False and saved3["verifiedByReadback"] is False
         assert any("server r=-1" in e for e in saved3["errors"])
     finally:
-            mod.load_api_module = old_api_loader
+            pkg.load_api_module = old_api_loader
     print("  ok  pet-evo 超时不确定写回读确认成功、未确认失败与明确失败不误判")
 
 
@@ -386,8 +387,9 @@ def test_readonly_recheck_reports_already_evolved():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    old_api_loader = mod.load_api_module
-    mod.load_api_module = lambda: FakeAPI
+    from aoqi import pet_evo as pkg
+    old_api_loader = pkg.load_api_module
+    pkg.load_api_module = lambda: FakeAPI
     try:
         for stderr_buf in (io.StringIO(),):
             with contextlib.redirect_stderr(stderr_buf):
@@ -407,7 +409,7 @@ def test_readonly_recheck_reports_already_evolved():
         assert saved2["ok"] is False and saved2["state"]["verdict"] == "unknown"
         assert any("只读状态判定 verdict=unknown" in e for e in saved2["errors"])
     finally:
-            mod.load_api_module = old_api_loader
+            pkg.load_api_module = old_api_loader
     print("  ok  1022_1 超时后只读复核直接给出已进化/未知结论")
 
 
@@ -462,8 +464,9 @@ def test_main_rejects_owned_target_without_write():
     class FakeAPI:
         AQLibClient = FakeClient
 
-    old_api_loader = mod.load_api_module
-    mod.load_api_module = lambda: FakeAPI
+    from aoqi import pet_evo as pkg
+    old_api_loader = pkg.load_api_module
+    pkg.load_api_module = lambda: FakeAPI
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc = mod.main(["--ri", "6547", "--pi", "27", "--evi", "701", "--apply", "--user-said", "尝试", "--out", out])
@@ -474,7 +477,7 @@ def test_main_rejects_owned_target_without_write():
         assert saved["state"]["verdict"] == "target_owned"
         assert any("已拥有" in e for e in saved["errors"])
     finally:
-            mod.load_api_module = old_api_loader
+            pkg.load_api_module = old_api_loader
     print("  ok  pet-evo 目标已拥有时 apply 被阻断且零写入")
 
 

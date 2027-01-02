@@ -339,9 +339,11 @@ def test_scripts_import_api_client_statically():
             offenders.append(name)
     assert offenders == [], offenders
     for name in ("aoqi-activity.py", "aoqi-eternalbattlefield-shop.py", "aoqi-scan.py",
-                 "aoqi-gui.py", "aoqi-activity-config.py", "aoqi-pet-evo.py"):
+                 "aoqi-gui.py", "aoqi-activity-config.py"):
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert _imports_aoqi_api_client(source), name
+    evo_pkg = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
+    assert "from . import api_client" in evo_pkg and "def load_api_module(" in evo_pkg
     print("  ok  脚本统一静态导入 aoqi.api_client，不再动态加载 aoqi-api.py")
 
 
@@ -508,7 +510,7 @@ def test_preclaim_and_pet_matching_package_shared():
     consumers = [
         "aoqi-urc.py", "aoqi-vipdiamond-events.py", "aoqi-daily.py", "aoqi-activity.py",
         "aoqi-claim-apply.py", "aoqi-reback-exchange-apply.py", "aoqi-qualifying-shop.py",
-        "aoqi-pet-evo.py", "aoqi-monthly-welfare.py",
+        "aoqi-monthly-welfare.py",
         "aoqi-league-shop.py", "aoqi-eternalbattlefield-shop.py",
     ]
     for name in consumers:
@@ -516,6 +518,8 @@ def test_preclaim_and_pet_matching_package_shared():
         assert "preclaim" in source, name
         assert not re.search(r"(?:spec_from_file_location|_load_module|load_module)\([^\n]*aoqi-preclaim-refresh", source), name
         assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-preclaim-refresh\.py", source), name
+    evo_pkg = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
+    assert "from . import api_client, preclaim" in evo_pkg and "importlib" not in evo_pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
     assert "from aoqi.preclaim import *" in wrapper and "def refresh_owned_from_snapshot(" not in wrapper
     pet_move_pkg = open(os.path.join(ROOT, "aoqi", "pet_move.py"), encoding="utf-8").read()
@@ -634,6 +638,19 @@ def test_challenge_candidates_package_shared():
     pet_src = open(os.path.join(SCRIPTS, "aoqi-pet-dict.py"), encoding="utf-8").read()
     assert "def load_module(" not in pet_src
     print("  ok  挑战候选收益排序由 aoqi.challenge_candidates 统一提供，调用脚本静态导入")
+
+def test_pet_evo_package_shared():
+    from aoqi import pet_evo
+    assert callable(pet_evo.plan_evolve) and callable(pet_evo.main)
+    pkg = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
+    assert "from aoqi.pet_evo import *" in wrapper and "def plan_evolve(" not in wrapper
+    daily = open(os.path.join(SCRIPTS, "aoqi-daily.py"), encoding="utf-8").read()
+    assert "from aoqi import (" in daily and "pet_evo," in daily
+    assert "aoqi-pet-evo.py" not in re.sub(r'"""[\s\S]*?"""', "", daily)
+    assert "spec_from_file_location" not in daily
+    print("  ok  精灵进化包装由 aoqi.pet_evo 统一提供，每日脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

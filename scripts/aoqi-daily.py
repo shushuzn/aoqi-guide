@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import subprocess
@@ -57,9 +56,10 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import (
-    api_client,  # noqa: E402
-    preclaim,  # noqa: E402
+from aoqi import (  # noqa: E402
+    api_client,
+    pet_evo,
+    preclaim,
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
@@ -125,11 +125,7 @@ DEFAULT_OWNED_MAX_AGE_SEC = 24 * 3600
 
 
 def load_pet_evo_module() -> Any:
-    path = os.path.join(HERE, "aoqi-pet-evo.py")
-    spec = importlib.util.spec_from_file_location("aoqi_pet_evo_for_daily", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return pet_evo
 
 
 def load_preclaim_module() -> Any:

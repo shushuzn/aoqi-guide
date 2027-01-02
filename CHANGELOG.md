@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 精灵进化接口包装公共化：将 `scripts/aoqi-pet-evo.py` 的官方进化配置校验、前置/目标实例规划、`1022_1` 调用 JS 构造、写后回读与拥有缓存刷新迁入 `aoqi/pet_evo.py`，脚本收敛为静态转发入口；`scripts/aoqi-daily.py` 改为静态导入 `aoqi.pet_evo` 并移除动态加载，同步回归测试与索引文档。
 - 挑战候选收益排序公共化：将 `scripts/aoqi-challenge-candidates.py` 的候选分类/评分、图鉴与进化前置链匹配、桥接细化与 CLI 迁入 `aoqi/challenge_candidates.py`，脚本收敛为静态转发入口，并静态复用 `aoqi.spirits_index` 与 `aoqi.cultivation_policy`；`scripts/aoqi-pet-dict.py` 与 `scripts/export_challenge_pool.py` 改为静态导入 `aoqi.challenge_candidates`，移除动态加载与通用 `load_module`，同步回归测试与索引文档。
 - 未引用 AQLib 服务统一包装公共化：将 `scripts/aoqi-service-content.py` 的接口目录/策略加载、全量策略覆盖校验、只读/写调用参数与任务契约门禁、JS 构造与 CLI 迁入 `aoqi/service_content.py`，脚本收敛为静态转发入口；写前任务契约校验改为直接复用 `aoqi.op_guard` 而不再启动 `aoqi-op-guard.py` 子进程；`scripts/aoqi-service-policy-sync.py` 改为静态导入 `aoqi.service_content`，同步回归测试与索引文档。
 - 精灵背包/仓库互转公共化：将 `scripts/aoqi-pet-move.py` 的取回/放回协议构造、响应分类、回读校验、写前拥有刷新与 CLI 入口迁入 `aoqi/pet_move.py`，脚本收敛为静态转发入口；`scripts/aoqi-newbietraining-loop.py` 移除对 `aoqi-pet-move.py` 的动态加载，改为静态导入 `aoqi.pet_move`，同步回归测试与索引文档。
