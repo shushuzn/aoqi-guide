@@ -164,6 +164,8 @@ def test_result_json_atomic_write_and_js_injection_static_guard():
         src = open(os.path.join(SCRIPTS, path), encoding="utf-8").read()
         if path == "aoqi-exchangecenter-shop.py":
             src += "\n" + open(os.path.join(ROOT, "aoqi", "exchangecenter_shop.py"), encoding="utf-8").read()
+        if path == "aoqi-stargod-exchange.py":
+            src += "\n" + open(os.path.join(ROOT, "aoqi", "stargod_exchange.py"), encoding="utf-8").read()
         if re.search(r'open\(\s*(?:out_path|args\.out)\s*,\s*["\']w', src):
             problems.append(f"{path}: 直接写 out_path/args.out")
         if re.search(r'open\([^\n]*?,\s*["\'](?:w|a)["\']', src):

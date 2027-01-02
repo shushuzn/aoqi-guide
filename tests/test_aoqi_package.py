@@ -1061,6 +1061,19 @@ def test_urc_core_package_shared():
     assert len(script.splitlines()) < 470
     print("  ok  活跃福利奖励目录/状态归一/任选计划/JS 由 aoqi.urc 统一提供，脚本保留注入入口与写入编排")
 
+def test_stargod_exchange_core_package_shared():
+    from aoqi import stargod_exchange as sge
+    assert sge.READ_CMD == "1008_20240301_shop_0" and sge.EXCHANGE_CMD == "1008_20240301_shop_2"
+    assert callable(sge.build_plan) and callable(sge.evaluate_apply)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "stargod_exchange.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 540
+    script = open(os.path.join(SCRIPTS, "aoqi-stargod-exchange.py"), encoding="utf-8").read()
+    assert "from aoqi.stargod_exchange import (" in script and "def main(" in script
+    assert "def build_plan(" not in script and "def guard_check(" in script
+    assert len(script.splitlines()) < 210
+    print("  ok  星神魔盒目录/状态/计划/协议 JS/应用评估由 aoqi.stargod_exchange 统一提供，脚本保留门禁与 CLI")
+
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)
