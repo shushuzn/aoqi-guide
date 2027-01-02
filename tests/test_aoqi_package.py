@@ -946,6 +946,19 @@ def test_s4_shop_core_package_shared():
     assert len(script.splitlines()) < 280
     print("  ok  S4 赛季商店配置/状态/计划/协议 JS 由 aoqi.s4_shop 统一提供，脚本保留门禁与 CLI")
 
+def test_newbietraining_lineup_core_package_shared():
+    from aoqi import newbietraining_lineup as lineup
+    assert callable(lineup.rank_lineup_candidates) and callable(lineup.build_plan)
+    assert lineup.parse_summon_pair("42:43") == (42, 43)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "newbietraining_lineup.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 700
+    script = open(os.path.join(SCRIPTS, "aoqi-newbietraining-lineup.py"), encoding="utf-8").read()
+    assert "from aoqi.newbietraining_lineup import (" in script and "def main(" in script
+    assert "def rank_lineup_candidates(" not in script and "def build_plan(" not in script
+    assert len(script.splitlines()) < 130
+    print("  ok  逐梦之途离线阵容评分/配对/候选构建由 aoqi.newbietraining_lineup 统一提供，脚本保留 CLI")
+
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)

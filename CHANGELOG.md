@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 逐梦之途离线阵容核心下沉：将 `scripts/aoqi-newbietraining-lineup.py` 的属性克制表、拥有/仓库快照归一、盟约配对、候选打分与计划构建迁入 `aoqi/newbietraining_lineup.py`；脚本保留原始说明、CLI 参数解析 `main` 与静态兼容导出，由 760 行收紧到约 112 行；同步回归测试与架构文档。
 - 排位赛商店核心下沉：将 `scripts/aoqi-s4-shop.py` 的 S4 赛季商店配置/状态解析、禁换与限购计划、协议 JS 构造迁入 `aoqi/s4_shop.py`；脚本保留原始说明、`load_api_module`、写操作门禁、`--apply --task --user-said` 编排与 CLI `main`，由 746 行收紧到约 263 行；同步回归测试与架构文档。
 - 排位赛兑换商店核心下沉公共包：将 `scripts/aoqi-qualifying-shop.py` 的商店配置解析、快照归一、任选/养成计划与读写 JS 构造迁入 `aoqi/qualifying_shop.py`；脚本保留原始说明、写操作门禁、`--apply --user-said` 编排、CLI `main` 与静态兼容导出，由 919 行收紧到约 237 行；同步回归测试与架构文档。
 - 永恒战场兑换商店核心下沉公共包：将 `scripts/aoqi-eternalbattlefield-shop.py` 的商店配置解析、状态/快照归一、限购与可兑换计划、读写 JS 构造与总览迁入 `aoqi/eternalbattlefield_shop.py`；脚本保留原始说明、写操作门禁、`--apply --user-said` 编排、CLI `main` 与静态兼容导出，由 1151 行收紧到约 376 行；同步回归测试与架构文档。
