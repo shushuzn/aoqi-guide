@@ -504,7 +504,7 @@ def test_preclaim_and_pet_matching_package_shared():
     consumers = [
         "aoqi-urc.py", "aoqi-vipdiamond-events.py", "aoqi-daily.py", "aoqi-activity.py",
         "aoqi-claim-apply.py", "aoqi-reback-exchange-apply.py", "aoqi-qualifying-shop.py",
-        "aoqi-pet-move.py", "aoqi-pet-evo.py", "aoqi-monthly-welfare.py",
+        "aoqi-pet-evo.py", "aoqi-monthly-welfare.py",
         "aoqi-league-shop.py", "aoqi-eternalbattlefield-shop.py",
     ]
     for name in consumers:
@@ -514,6 +514,8 @@ def test_preclaim_and_pet_matching_package_shared():
         assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-preclaim-refresh\.py", source), name
     wrapper = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
     assert "from aoqi.preclaim import *" in wrapper and "def refresh_owned_from_snapshot(" not in wrapper
+    pet_move_pkg = open(os.path.join(ROOT, "aoqi", "pet_move.py"), encoding="utf-8").read()
+    assert "from . import api_client, preclaim" in pet_move_pkg
     print("  ok  拥有精灵刷新与图鉴匹配由 aoqi.preclaim/aoqi.pet_matching 统一提供，调用脚本静态导入")
 
 def test_claim_check_package_shared():
@@ -585,6 +587,18 @@ def test_challenge_bridge_package_shared():
     loop = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
     assert "challenge_bridge" in loop and "aoqi_challenge_bridge_loop" not in loop
     print("  ok  挑战-培养只读桥接由 aoqi.challenge_bridge 统一提供，循环脚本静态导入")
+
+def test_pet_move_package_shared():
+    from aoqi import pet_move
+    assert callable(pet_move.build_move_js) and callable(pet_move.verify_after)
+    pkg = open(os.path.join(ROOT, "aoqi", "pet_move.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    assert "from . import api_client, preclaim" in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-pet-move.py"), encoding="utf-8").read()
+    assert "from aoqi.pet_move import *" in wrapper and "def build_move_js(" not in wrapper
+    loop = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
+    assert "pet_move" in loop and "aoqi_pet_move_loop" not in loop
+    print("  ok  背包/仓库精灵转移由 aoqi.pet_move 统一提供，循环脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

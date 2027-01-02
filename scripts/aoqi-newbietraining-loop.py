@@ -42,6 +42,7 @@ if _repo_root not in sys.path:
 from aoqi import (
     challenge_bridge,  # noqa: E402
     challenge_strategies,  # noqa: E402
+    pet_move,  # noqa: E402
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
@@ -79,13 +80,7 @@ def load_bridge_module():
 
 
 def load_pet_move_module():
-    path = os.path.join(HERE, "aoqi-pet-move.py")
-    spec = importlib.util.spec_from_file_location("aoqi_pet_move_loop", path)
-    if spec is None or spec.loader is None:
-        raise SystemExit(f"无法加载取回背包模块：{path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return pet_move
 
 
 def query_official_strategy(client, team_id: int, args: argparse.Namespace, stages: dict,
