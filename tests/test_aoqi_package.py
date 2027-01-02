@@ -775,10 +775,28 @@ def test_reback_exchange_package_shared():
 
 def test_newbietraining_package_shared():
     from aoqi import newbietraining as nb
+    from aoqi import newbietraining_config as cfg
+    from aoqi import newbietraining_direct_failure as df
+    from aoqi import newbietraining_formation as form
+    from aoqi import newbietraining_js as js
     assert nb.ACTIVITY_NAME == "newbietraining" and nb.ACT_ID == 5545
     assert callable(nb.build_js) and callable(nb.build_formation_js)
+    assert nb.CMD_GET_INFO == cfg.CMD_GET_INFO and nb.ConfigError is cfg.ConfigError
+    assert nb.map_progress is cfg.map_progress and nb.map_node_list is cfg.map_node_list
+    assert nb.build_js is js.build_js and nb.build_action is js.build_action
+    assert nb.build_enemy_team_js is js.build_enemy_team_js and nb.build_set_formation_result is form.build_set_formation_result
+    assert nb.validate_formation_contracts is form.validate_formation_contracts
+    assert nb.MAX_FORMATION_ACTIVE_SLOTS == form.MAX_FORMATION_ACTIVE_SLOTS
+    assert nb.derive_direct_failure_context is df.derive_direct_failure_context
+    assert nb.run_direct_failure_fallback is df.run_direct_failure_fallback
+    for mod in (cfg, df, form, js):
+        src = open(mod.__file__, encoding="utf-8").read()
+        assert "importlib" not in src and "spec_from_file_location" not in src, mod.__name__
     pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    assert "from .newbietraining_config import" in pkg and "from .newbietraining_js import" in pkg
+    assert "from .newbietraining_formation import" in pkg and "from .newbietraining_direct_failure import" in pkg
+    assert len(pkg.splitlines()) < 2000
     wrapper = open(os.path.join(SCRIPTS, "aoqi-newbietraining.py"), encoding="utf-8").read()
     assert "from aoqi.newbietraining import *" in wrapper and "def build_js(" not in wrapper
     loop = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()

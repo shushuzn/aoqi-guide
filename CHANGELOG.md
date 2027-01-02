@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 逐梦之途核心拆分为职责子模块：从 `aoqi/newbietraining.py` 拆出 `aoqi/newbietraining_config.py`（默认路径、活动/命令常量、`ConfigError` 与地图进度解析）、`aoqi/newbietraining_js.py`（请求/领取/敌队/阵型 JS 构造）、`aoqi/newbietraining_formation.py`（阵型差异、契约校验与写后评估）、`aoqi/newbietraining_direct_failure.py`（失败上下文与回退编排）；主模块保留静态兼容导出与可 patch 的顶层符号，文件由 2834 行收敛到约 1955 行；同步回归测试与架构文档。
 - 培养等级经验核心拆出：将 `aoqi/cultivate.py` 的等级/经验池升级、经验果目录/读取/转换计划与批量经验池读取迁入 `aoqi/cultivate_level.py`，将 `_extract_server_write_resp`/`call_service_write`/`merge_write_fields` 共享写响应助手迁入 `aoqi/cultivate_support.py`；主模块保留静态兼容导出，文件由约 855 行收敛到约 537 行；同步回归测试与架构文档。
 - 培养核心天赋与星神子模块化：从 `aoqi/cultivate.py` 拆出 `aoqi/cultivate_talent.py`（金币天赋、天赋双星与钻石/金币读取）与 `aoqi/cultivate_stargod.py`（星神槽升级、装备/卸下与星神包解锁），`call_xt`/`_r_int_value` 下沉到 `aoqi/cultivate_support.py` 供天赋与共享链路复用；主模块保留静态兼容导出，文件由约 1820 行收敛到约 855 行；同步回归测试与架构文档。
 - 培养核心继续按子系统拆分：从 `aoqi/cultivate.py` 拆出 `aoqi/cultivate_starwheel.py`（星轮点亮/闪耀/突破与星迹缓存）、`aoqi/cultivate_source.py`（源兽神觉升星/升阶）、`aoqi/cultivate_badge.py`（元魂升级/觉醒与徽记定义缓存）、`aoqi/cultivate_proficient.py`（专精选择/升级与配置缓存）；主模块保留静态兼容导出与共享缓存对象，文件由约 3200 行进一步收敛到约 1820 行；同步回归测试与架构文档。
