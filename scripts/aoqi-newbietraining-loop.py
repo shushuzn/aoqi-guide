@@ -40,7 +40,7 @@ from aoqi import (
     pet_move,  # noqa: E402
 )
 from aoqi import newbietraining as NEWBIETRAINING  # noqa: E402
-from aoqi.newbietraining_loop import (  # noqa: E402,F401
+from aoqi.newbie.newbietraining_loop import (  # noqa: E402,F401
     assert_outside_repo,
     battle_report_from_br,
     build_parser,
@@ -65,7 +65,7 @@ from aoqi.newbietraining_loop import (  # noqa: E402,F401
     write_cultivation_plan,
     write_json,
 )
-from aoqi.newbietraining_loop_runner import run_loop as _run_loop  # noqa: E402
+from aoqi.newbie.newbietraining_loop_runner import run_loop as _run_loop  # noqa: E402
 
 REPO = os.path.dirname(HERE)
 SIM_DIR = os.path.join(REPO, "sim")

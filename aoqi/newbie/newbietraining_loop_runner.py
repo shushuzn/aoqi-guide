@@ -12,7 +12,7 @@ import time
 
 from aoqi import challenge_policy as CHALLENGE_POLICY
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.newbietraining_loop import (
+from aoqi.newbie.newbietraining_loop import (
     assert_outside_repo,
     battle_report_from_br,
     choose_solve_candidate,
@@ -29,7 +29,7 @@ from aoqi.newbietraining_loop import (
     write_json,
 )
 
-HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
+HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
 REPO = os.path.dirname(HERE)
 SIM_DIR = os.path.join(REPO, "sim")
 

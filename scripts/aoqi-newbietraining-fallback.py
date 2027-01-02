@@ -24,8 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.newbietraining_fallback import *  # noqa: F401,F403
-from aoqi.newbietraining_fallback import (  # noqa: E402,F401
+from aoqi.newbie.newbietraining_fallback import *  # noqa: F401,F403
+from aoqi.newbie.newbietraining_fallback import (  # noqa: E402,F401
     _MODEL_NAME_INDEX,
     _SID_RESOLVER,
     _load_model_json,

@@ -12,7 +12,7 @@ import re
 from collections import Counter
 from typing import Any
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining-lineup.json")
 

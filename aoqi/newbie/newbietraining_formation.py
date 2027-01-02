@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from . import write_utils as WRITE_UTILS
+from .. import write_utils as WRITE_UTILS
 from .newbietraining_config import MAX_FORMATION_ACTIVE_SLOTS, ConfigError
 
 

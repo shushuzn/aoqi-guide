@@ -20,7 +20,7 @@ from aoqi import (
 from aoqi import challenge_policy as CHALLENGE_POLICY
 from aoqi import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 SIM_DIR = os.path.join(REPO, "sim")
 DEFAULT_OUT_DIR = os.path.join(os.path.dirname(REPO), "aoqi-challenge-loop")

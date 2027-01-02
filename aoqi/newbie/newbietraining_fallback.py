@@ -30,10 +30,10 @@ from typing import Any
 
 from sim._sim_bootstrap import ensure_sim_path
 
-from . import pet_matching
-from . import write_utils as WRITE_UTILS
+from .. import pet_matching
+from .. import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SIM_DIR = os.path.join(REPO, "sim")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining-fallback.json")
 STAGE_CONFIG = os.path.join(REPO, "scripts", "data", "newbietraining-stages.json")
@@ -43,7 +43,7 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining-fallback.
 STAGE_CONFIG = os.path.join(REPO, "scripts", "data", "newbietraining-stages.json")
 
 
-from aoqi.newbietraining_errors import FallbackError  # noqa: E402,F401
+from aoqi.newbie.newbietraining_errors import FallbackError  # noqa: E402,F401
 
 
 def load_json(path: str) -> Any:
@@ -949,7 +949,7 @@ def calibrate_existing_stage(
         out["model_gaps"] = [{"kind": "opening_parse_error", "detail": str(exc)}]
     return out, diffs
 
-from aoqi.newbietraining_battle_infer import (  # noqa: E402,F401
+from aoqi.newbie.newbietraining_battle_infer import (  # noqa: E402,F401
     _load_model_json,
     _model_battle_start_dealt_bonus,
     _model_battle_start_mods_by_scope,

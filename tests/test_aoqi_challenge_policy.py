@@ -48,7 +48,7 @@ def test_scripts_use_shared_policy():
         (os.path.join(ROOT, "aoqi", "cli", "seasonpves4_cli.py"),),
         (os.path.join(ROOT, "aoqi", "newbietraining.py"),),
         (os.path.join(ROOT, "scripts", "aoqi-newbietraining-loop.py"),
-         os.path.join(ROOT, "aoqi", "newbietraining_loop_runner.py")),
+         os.path.join(ROOT, "aoqi", "newbie", "newbietraining_loop_runner.py")),
     )
     for paths in targets:
         text = "\n".join(open(path, encoding="utf-8").read() for path in paths)

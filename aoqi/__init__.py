@@ -133,4 +133,40 @@ def __getattr__(name: str):
     if name == "challenge_strategies":
         from .challenges import challenge_strategies
         return challenge_strategies
+    if name == "newbietraining_auto":
+        from .newbie import newbietraining_auto
+        return newbietraining_auto
+    if name == "newbietraining_battle_infer":
+        from .newbie import newbietraining_battle_infer
+        return newbietraining_battle_infer
+    if name == "newbietraining_config":
+        from .newbie import newbietraining_config
+        return newbietraining_config
+    if name == "newbietraining_direct_failure":
+        from .newbie import newbietraining_direct_failure
+        return newbietraining_direct_failure
+    if name == "newbietraining_errors":
+        from .newbie import newbietraining_errors
+        return newbietraining_errors
+    if name == "newbietraining_fallback":
+        from .newbie import newbietraining_fallback
+        return newbietraining_fallback
+    if name == "newbietraining_formation":
+        from .newbie import newbietraining_formation
+        return newbietraining_formation
+    if name == "newbietraining_js":
+        from .newbie import newbietraining_js
+        return newbietraining_js
+    if name == "newbietraining_lineup":
+        from .newbie import newbietraining_lineup
+        return newbietraining_lineup
+    if name == "newbietraining_loop":
+        from .newbie import newbietraining_loop
+        return newbietraining_loop
+    if name == "newbietraining_loop_runner":
+        from .newbie import newbietraining_loop_runner
+        return newbietraining_loop_runner
+    if name == "newbietraining_protocol":
+        from .newbie import newbietraining_protocol
+        return newbietraining_protocol
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

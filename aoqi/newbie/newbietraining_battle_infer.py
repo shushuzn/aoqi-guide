@@ -1,6 +1,6 @@
 """逐梦之途敌方战报反推有效面板与起始生命对齐核心。
 
-从 `aoqi/newbietraining_fallback.py` 的模型 battle_start 修正、战报观测反推与
+从 `aoqi/newbie/newbietraining_fallback.py` 的模型 battle_start 修正、战报观测反推与
 `align_enemy_panel_life_with_battle_start` 迁出，回退入口保留同名再导出。
 """
 from __future__ import annotations
@@ -10,11 +10,11 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.newbietraining_errors import FallbackError
+from aoqi.newbie.newbietraining_errors import FallbackError
 from sim import replay_gate as REPLAY_GATE
 from sim._sim_bootstrap import ensure_sim_path
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SIM_DIR = os.path.join(REPO, "sim")
 
 _MODEL_NAME_MAP = None

@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-newbietraining.json")

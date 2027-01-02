@@ -9,11 +9,11 @@ import time
 from typing import Any
 
 from aoqi import challenge_policy as CHALLENGE_POLICY
-from aoqi.newbietraining_config import map_node_list, map_progress
-from aoqi.newbietraining_direct_failure import time_budget_exhausted
-from aoqi.newbietraining_formation import evaluate_formation_write
-from aoqi.newbietraining_js import build_action, build_formation_js, build_js
-from aoqi.newbietraining_protocol import (
+from aoqi.newbie.newbietraining_config import map_node_list, map_progress
+from aoqi.newbie.newbietraining_direct_failure import time_budget_exhausted
+from aoqi.newbie.newbietraining_formation import evaluate_formation_write
+from aoqi.newbie.newbietraining_js import build_action, build_formation_js, build_js
+from aoqi.newbie.newbietraining_protocol import (
     build_auto_plan,
     classify_response,
     describe_reward_code,

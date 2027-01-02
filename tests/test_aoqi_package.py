@@ -795,33 +795,33 @@ def test_scan_helpers_reused_without_dynamic_loading():
 def test_newbietraining_fallback_package_shared():
     from aoqi import newbietraining_fallback as fb
     assert callable(fb.run_fallback) and callable(fb.main)
-    pkg = open(os.path.join(ROOT, "aoqi", "newbietraining_fallback.py"), encoding="utf-8").read()
-    infer = open(os.path.join(ROOT, "aoqi", "newbietraining_battle_infer.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_fallback.py"), encoding="utf-8").read()
+    infer = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_battle_infer.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     assert "pet_matching.make_pet_sid_resolver" in pkg
     assert "from sim import replay_gate as REPLAY_GATE" in infer
-    assert "from aoqi.newbietraining_fallback" not in infer
+    assert "from aoqi.newbie.newbietraining_fallback" not in infer
     assert "def build_model_name_map(" not in pkg and "def observe_first_actions(" not in pkg
     assert "build_model_name_map," in pkg and "observe_first_actions," in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-newbietraining-fallback.py"), encoding="utf-8").read()
-    assert "from aoqi.newbietraining_fallback import *" in wrapper and "def run_fallback(" not in wrapper
+    assert "from aoqi.newbie.newbietraining_fallback import *" in wrapper and "def run_fallback(" not in wrapper
     lcw = open(os.path.join(SCRIPTS, "aoqi-lingchuwen.py"), encoding="utf-8").read()
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in lcw
     assert "newbietraining_fallback_lcw" not in lcw and "importlib" not in lcw
-    print("  ok  逐梦失败本地回退由 aoqi.newbietraining_fallback 统一提供，战报反推无循环依赖")
+    print("  ok  逐梦失败本地回退由 aoqi.newbie.newbietraining_fallback 统一提供，战报反推无循环依赖")
 
 def test_newbietraining_auto_package_shared():
     from aoqi import newbietraining as nb
     from aoqi import newbietraining_auto as na
     assert callable(nb.run_auto_challenge) and nb.run_auto_challenge is na.run_auto_challenge
-    auto_src = open(os.path.join(ROOT, "aoqi", "newbietraining_auto.py"), encoding="utf-8").read()
+    auto_src = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_auto.py"), encoding="utf-8").read()
     assert "importlib" not in auto_src and "spec_from_file_location" not in auto_src
     assert "def _nb(" not in auto_src and "def build_js(" not in auto_src and "from aoqi import newbietraining" not in auto_src
-    assert "from aoqi.newbietraining_js import build_action, build_formation_js, build_js" in auto_src
-    assert "from aoqi.newbietraining_protocol import" in auto_src
+    assert "from aoqi.newbie.newbietraining_js import build_action, build_formation_js, build_js" in auto_src
+    assert "from aoqi.newbie.newbietraining_protocol import" in auto_src
     assert "def run_auto_challenge(" in auto_src and len(auto_src.splitlines()) < 680
     pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
-    assert "from aoqi.newbietraining_auto import run_auto_challenge" in pkg
+    assert "from aoqi.newbie.newbietraining_auto import run_auto_challenge" in pkg
     assert "def run_auto_challenge(" not in pkg and len(pkg.splitlines()) < 1500
     print("  ok  逐梦之途自动挑战循环静态依赖公共模块，入口无代理壳")
 
@@ -863,8 +863,8 @@ def test_newbietraining_package_shared():
         assert "importlib" not in src and "spec_from_file_location" not in src, mod.__name__
     pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
-    assert "from .newbietraining_config import" in pkg and "from .newbietraining_js import" in pkg
-    assert "from .newbietraining_formation import" in pkg and "from .newbietraining_direct_failure import" in pkg
+    assert "from .newbie.newbietraining_config import" in pkg and "from .newbie.newbietraining_js import" in pkg
+    assert "from .newbie.newbietraining_formation import" in pkg and "from .newbie.newbietraining_direct_failure import" in pkg
     assert len(pkg.splitlines()) < 2000
     wrapper = open(os.path.join(SCRIPTS, "aoqi-newbietraining.py"), encoding="utf-8").read()
     assert "from aoqi.newbietraining import *" in wrapper and "def build_js(" not in wrapper
@@ -877,14 +877,14 @@ def test_newbietraining_loop_core_package_shared():
     from aoqi import newbietraining_loop as nbl
     assert callable(nbl.resolve_summon_pair) and callable(nbl.map_sids_to_pet_ids)
     assert callable(nbl.solve_cache_key) and callable(nbl.build_parser)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "newbietraining_loop.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_loop.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 520
     script = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
-    assert "from aoqi.newbietraining_loop import (" in script and "def run_loop(" in script
+    assert "from aoqi.newbie.newbietraining_loop import (" in script and "def run_loop(" in script
     assert "def resolve_summon_pair(" not in script and "def build_parser(" not in script
     assert len(script.splitlines()) < 700
-    print("  ok  逐梦之途闭环工具/候选池阵容转换/摘要与参数解析由 aoqi.newbietraining_loop 统一提供，脚本保留 loader/门禁包装/主流程")
+    print("  ok  逐梦之途闭环工具/候选池阵容转换/摘要与参数解析由 aoqi.newbie.newbietraining_loop 统一提供，脚本保留 loader/门禁包装/主流程")
 
 def test_newbietraining_loop_runner_and_battle_infer_shared():
     from aoqi import newbietraining_battle_infer as bi
@@ -893,11 +893,11 @@ def test_newbietraining_loop_runner_and_battle_infer_shared():
     assert callable(runner.run_loop) and callable(bi.infer_enemy_build_from_battle_log)
     assert callable(bi.align_enemy_panel_life_with_battle_start) and issubclass(err.FallbackError, Exception)
     loop_script = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
-    assert "from aoqi.newbietraining_loop_runner import run_loop as _run_loop" in loop_script
+    assert "from aoqi.newbie.newbietraining_loop_runner import run_loop as _run_loop" in loop_script
     assert "run_cmd=run_cmd" in loop_script and len(loop_script.splitlines()) < 220
-    fb = open(os.path.join(ROOT, "aoqi", "newbietraining_fallback.py"), encoding="utf-8").read()
-    infer = open(os.path.join(ROOT, "aoqi", "newbietraining_battle_infer.py"), encoding="utf-8").read()
-    assert "from aoqi.newbietraining_battle_infer import (" in fb
+    fb = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_fallback.py"), encoding="utf-8").read()
+    infer = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_battle_infer.py"), encoding="utf-8").read()
+    assert "from aoqi.newbie.newbietraining_battle_infer import (" in fb
     assert "importlib" not in infer and "spec_from_file_location" not in infer
     assert len(fb.splitlines()) < 1400 and len(infer.splitlines()) < 820
     print("  ok  逐梦闭环主循环与战报反推分别由 newbietraining_loop_runner/battle_infer 提供，入口保留注入与再导出")
@@ -1118,14 +1118,14 @@ def test_newbietraining_lineup_core_package_shared():
     from aoqi import newbietraining_lineup as lineup
     assert callable(lineup.rank_lineup_candidates) and callable(lineup.build_plan)
     assert lineup.parse_summon_pair("42:43") == (42, 43)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "newbietraining_lineup.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining_lineup.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 700
     script = open(os.path.join(SCRIPTS, "aoqi-newbietraining-lineup.py"), encoding="utf-8").read()
-    assert "from aoqi.newbietraining_lineup import (" in script and "def main(" in script
+    assert "from aoqi.newbie.newbietraining_lineup import (" in script and "def main(" in script
     assert "def rank_lineup_candidates(" not in script and "def build_plan(" not in script
     assert len(script.splitlines()) < 130
-    print("  ok  逐梦之途离线阵容评分/配对/候选构建由 aoqi.newbietraining_lineup 统一提供，脚本保留 CLI")
+    print("  ok  逐梦之途离线阵容评分/配对/候选构建由 aoqi.newbie.newbietraining_lineup 统一提供，脚本保留 CLI")
 
 def test_exchangecenter_shop_core_package_shared():
     from aoqi import exchangecenter_shop as shop

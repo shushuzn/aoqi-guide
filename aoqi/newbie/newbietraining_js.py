@@ -1,13 +1,13 @@
 """逐梦之途请求/响应 JS 构造器。
 
-由 `aoqi.newbietraining` 兼容导出，命令与常量统一来自 `aoqi.newbietraining_config`。
+由 `aoqi.newbietraining` 兼容导出，命令与常量统一来自 `aoqi.newbie.newbietraining_config`。
 """
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from . import write_utils as WRITE_UTILS
+from .. import write_utils as WRITE_UTILS
 from .newbietraining_config import (
     ACT_ID,
     ACTIVITY_NAME,

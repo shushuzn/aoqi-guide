@@ -27,7 +27,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.newbietraining_lineup import (  # noqa: E402,F401
+from aoqi.newbie.newbietraining_lineup import (  # noqa: E402,F401
     ATTR_ALIASES,
     DEFAULT_OUT,
     DEFAULT_OWNED,

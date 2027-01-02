@@ -79,7 +79,7 @@ def test_split_boundaries_are_locked():
     ):
         assert os.path.isfile(os.path.join(ROOT, rel)), rel
     assert not os.path.exists(os.path.join(ROOT, "aoqi", "scan_core.py"))
-    for pkg in ("cli", "cultivation", "activity", "challenges"):
+    for pkg in ("cli", "cultivation", "activity", "challenges", "newbie"):
         assert os.path.isfile(os.path.join(ROOT, "aoqi", pkg, "__init__.py")), pkg
     guard = open(os.path.join(ROOT, "scripts", "aoqi-compliance-guard.py"), encoding="utf-8").read()
     assert len(guard.splitlines()) < 80 and "def main(" not in guard
@@ -109,11 +109,12 @@ def test_scripts_use_shared_bootstrap():
 
 def test_domain_subpackages_and_import_direction():
     flat = [n for n in os.listdir(os.path.join(ROOT, "aoqi")) if n.endswith(".py")]
-    assert len(flat) <= 95, len(flat)
+    assert len(flat) <= 80, len(flat)
     assert not [n for n in flat if n.endswith("_cli.py")], "CLI 核心应位于 aoqi/cli/"
     assert not [n for n in flat if n.startswith("cultivate_")], "养成核心应位于 aoqi/cultivation/"
     assert not [n for n in flat if n.startswith("activity_")], "活动核心应位于 aoqi/activity/"
     assert not [n for n in flat if n.startswith("challenge_")], "挑战核心应位于 aoqi/challenges/"
+    assert not [n for n in flat if n.startswith("newbietraining_")], "逐梦核心应位于 aoqi/newbie/"
     offenders = []
     for base in ("aoqi", "sim"):
         for dirpath, _, filenames in os.walk(os.path.join(ROOT, base)):
