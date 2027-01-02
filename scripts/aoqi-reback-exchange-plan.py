@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import sys
@@ -26,20 +25,17 @@ if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.reback_exchange import (  # noqa: E402
+    REBACK_EXCHANGE_PET_META,
+    annotate_exchange_offer,
+    load_owned_races,
+)
 
 REPO = os.path.dirname(HERE)
 DEFAULT_PREVIEW = os.path.join(os.path.dirname(REPO), "aoqi-activity-reback-task-preview.json")
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-reback-exchange-plan.json")
 DEFAULT_SPIRITS = os.path.join(REPO, "docs", "data", "spirits-index.json")
-
-
-def load_activity_module():
-    path = os.path.join(HERE, "aoqi-activity.py")
-    spec = importlib.util.spec_from_file_location("aoqi_activity_for_plan", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def load_power_map(path: str | None) -> dict[str, int]:
@@ -276,20 +272,19 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": "预览中缺少 activities.reback-task"}, ensure_ascii=False))
         return 2
 
-    activity_mod = load_activity_module()
-    owned_races, owned_info = activity_mod.load_owned_races(args.owned)
+    owned_races, owned_info = load_owned_races(args.owned)
     if owned_races is None:
         print(json.dumps({"ok": False, "error": f"拥有精灵缓存不可用：{owned_info.get('error')}"}, ensure_ascii=False))
         return 2
 
     pets = act.get("exchangeablePets") or []
-    meta_by_index = activity_mod.REBACK_EXCHANGE_PET_META
+    meta_by_index = REBACK_EXCHANGE_PET_META
     for p in pets:
         if not isinstance(p, dict):
             continue
         if not p.get("exchangeType") and p.get("index") in meta_by_index:
             p.update(meta_by_index[p["index"]])
-        activity_mod.annotate_exchange_offer(p, owned_races)
+        annotate_exchange_offer(p, owned_races)
 
     budget = int(args.budget or ((act.get("initial") or {}).get("exchangeCurrencies") or {}).get("2") or 0)
     if budget <= 0:

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -30,6 +29,10 @@ if _repo_root not in sys.path:
 
 from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.reback_exchange import (  # noqa: E402
+    REBACK_EXCHANGE_GOODS_LV4,
+    REBACK_EXCHANGE_PETS_LV4,
+)
 
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity-config.json")
 DEFAULT_MATCH = "r2026tab4dailytask"
@@ -50,14 +53,6 @@ FETCH_JS_TEMPLATE = r"""(async () => {
   }
   return {urls: urls, files: files};
 })()"""
-
-
-def load_activity_module():
-    path = os.path.join(HERE, "aoqi-activity.py")
-    spec = importlib.util.spec_from_file_location("aoqi_activity_for_config", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _extract_brace_object(text: str, start: int) -> str:
@@ -289,9 +284,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("未解析到商品对象（ArrayData 的 {index,showId,...} 结构）")
     cmp_result = None
     if not args.no_compare:
-        activity = load_activity_module()
-        pets_meta = {int(p["index"]): p for p in activity.REBACK_EXCHANGE_PETS_LV4}
-        goods_meta = {int(g["index"]): g for g in activity.REBACK_EXCHANGE_GOODS_LV4}
+        pets_meta = {int(p["index"]): p for p in REBACK_EXCHANGE_PETS_LV4}
+        goods_meta = {int(g["index"]): g for g in REBACK_EXCHANGE_GOODS_LV4}
         cmp_result = compare_items(items, pets_meta, goods_meta)
     result = {
         "schema": "aoqi-activity-config/1",

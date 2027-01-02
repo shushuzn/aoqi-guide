@@ -733,6 +733,21 @@ def test_newbietraining_fallback_package_shared():
     assert "newbietraining_fallback_lcw" not in lcw and "importlib" not in lcw
     print("  ok  逐梦失败本地回退由 aoqi.newbietraining_fallback 统一提供，灵初问脚本静态导入")
 
+def test_reback_exchange_package_shared():
+    from aoqi import reback_exchange as rx
+    assert rx.REBACK_EXCHANGE_SHOP_ID == 11
+    assert len(rx.REBACK_EXCHANGE_PETS_LV4) >= 30 and len(rx.REBACK_EXCHANGE_GOODS_LV4) >= 9
+    day = rx.annotate_exchange_offer({
+        "name": "[灵初]玄秘洞微·玄皇", "exchangeType": "PetGain", "raceId": 7011}, set())
+    assert day["obtainableNow"] is True
+    for name in ("aoqi-reback-exchange-plan.py", "aoqi-activity-config.py"):
+        src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        assert "spec_from_file_location" not in src and "importlib" not in src, name
+        assert "from aoqi.reback_exchange import" in src, name
+    act = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
+    assert "from aoqi.reback_exchange import" in act
+    print("  ok  回归兑换静态表与获取标注由 aoqi.reback_exchange 统一提供，规划/配置脚本静态导入")
+
 def main():
     tests = [value for name, value in sorted(globals().items())
              if name.startswith("test_") and callable(value)]
