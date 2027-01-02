@@ -19,6 +19,12 @@ def load_mod():
     return mod
 
 
+def test_wrapper_calls_main_entrypoint():
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-pet-move.py"), encoding="utf-8").read()
+    assert "from aoqi.pet_move import main" in wrapper
+    assert 'if __name__ == "__main__":' in wrapper and "raise SystemExit(main())" in wrapper
+
+
 def test_build_move_js():
     mod = load_mod()
     js = mod.build_move_js(261, 6000)
