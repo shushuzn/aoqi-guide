@@ -860,6 +860,22 @@ def test_newbietraining_loop_core_package_shared():
     assert len(script.splitlines()) < 700
     print("  ok  逐梦之途闭环工具/候选池阵容转换/摘要与参数解析由 aoqi.newbietraining_loop 统一提供，脚本保留 loader/门禁包装/主流程")
 
+def test_newbietraining_loop_runner_and_battle_infer_shared():
+    from aoqi import newbietraining_battle_infer as bi
+    from aoqi import newbietraining_errors as err
+    from aoqi import newbietraining_loop_runner as runner
+    assert callable(runner.run_loop) and callable(bi.infer_enemy_build_from_battle_log)
+    assert callable(bi.align_enemy_panel_life_with_battle_start) and issubclass(err.FallbackError, Exception)
+    loop_script = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
+    assert "from aoqi.newbietraining_loop_runner import run_loop as _run_loop" in loop_script
+    assert "run_cmd=run_cmd" in loop_script and len(loop_script.splitlines()) < 220
+    fb = open(os.path.join(ROOT, "aoqi", "newbietraining_fallback.py"), encoding="utf-8").read()
+    infer = open(os.path.join(ROOT, "aoqi", "newbietraining_battle_infer.py"), encoding="utf-8").read()
+    assert "from aoqi.newbietraining_battle_infer import (" in fb
+    assert "importlib" not in infer and "spec_from_file_location" not in infer
+    assert len(fb.splitlines()) < 1400 and len(infer.splitlines()) < 760
+    print("  ok  逐梦闭环主循环与战报反推分别由 newbietraining_loop_runner/battle_infer 提供，入口保留注入与再导出")
+
 def test_scan_core_package_shared():
     from aoqi import scan_core as sc
     assert isinstance(sc.SCAN_JS, str) and "__PET_DATA_HELPERS__" in sc.SCAN_JS

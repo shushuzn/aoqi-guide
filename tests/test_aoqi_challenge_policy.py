@@ -43,12 +43,15 @@ def test_policy_validation():
 
 
 def test_scripts_use_shared_policy():
-    targets = (os.path.join(ROOT, "aoqi", "seasonpves4_cli.py"),
-               os.path.join(ROOT, "aoqi", "newbietraining.py"),
-               os.path.join(ROOT, "scripts", "aoqi-newbietraining-loop.py"))
-    for path in targets:
-        text = open(path, encoding="utf-8").read()
-        name = os.path.basename(path)
+    targets = (
+        (os.path.join(ROOT, "aoqi", "seasonpves4_cli.py"),),
+        (os.path.join(ROOT, "aoqi", "newbietraining.py"),),
+        (os.path.join(ROOT, "scripts", "aoqi-newbietraining-loop.py"),
+         os.path.join(ROOT, "aoqi", "newbietraining_loop_runner.py")),
+    )
+    for paths in targets:
+        text = "\n".join(open(path, encoding="utf-8").read() for path in paths)
+        name = os.path.basename(paths[0])
         assert any(
             isinstance(node, ast.ImportFrom)
             and any(alias.name == "challenge_policy" for alias in node.names)
