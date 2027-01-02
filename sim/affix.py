@@ -15,4 +15,4 @@ except ImportError:  # 作为 sim 包子模块导入时
 ensure_paths()
 
 
-from aoqi.affix import *  # noqa: F401,F403
+from aoqi.tools.affix import *  # noqa: F401,F403
