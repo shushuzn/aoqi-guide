@@ -233,3 +233,8 @@ def _profile_meta(args) -> dict:
             "显式[暴击蓄力]必暴不受防暴率抵扣；同种子同输入可复现"
         ),
     }
+
+
+def _cap_eval_budget(*values):
+    ints = [int(v) for v in values if v is not None]
+    return min(ints) if ints else None

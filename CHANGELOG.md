@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 求解配置与邻域模块拆分：池校验、候选组合、阵型邻居、敌方/我方与候选池加载迁入 `sim/solve_config.py`，`solve.py` 降至 1415 行并保留原导出名兼容；预算上限辅助迁入 `solve_summary.py`。
+- 架构门禁收紧：模块行数上限从 1580 收紧到 1420，并新增配置/邻域拆分回归断言。
 - 战斗操作 Mixin 拆分：条件判定、目标解析与克隆辅助方法迁入 `sim/engine_ops_target.py` 的 `BattleOpsTargetMixin`，`engine_ops.py` 降至 725 行并保持 `BattleOpsMixin` 对外类名兼容。
 - 架构门禁收紧：模块行数上限从 1600 收紧到 1580，并新增目标解析 Mixin 拆分回归断言。
 - 战斗回合单位辅助拆分：单位构建、禁忌/禁疗与变身辅助方法拆入 `sim/engine_turns_units.py` 的 `BattleUnitSetupMixin`，`engine_turns.py` 降至 1374 行并保持 `BattleTurnsMixin` 对外类名兼容。

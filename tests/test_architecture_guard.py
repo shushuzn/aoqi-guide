@@ -9,7 +9,7 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-MAX_MODULE_LINES = 1580
+MAX_MODULE_LINES = 1420
 MAX_FUNCTION_LINES = 720
 
 
@@ -254,3 +254,13 @@ def test_engine_ops_target_mixin_split():
     ops = open(os.path.join(ROOT, "sim", "engine_ops.py"), encoding="utf-8").read()
     assert "from engine_ops_target import BattleOpsTargetMixin" in ops
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
+
+
+def test_solve_config_module_split():
+    path = os.path.join(ROOT, "sim", "solve_config.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("validate_pool", "make_configs", "neighbours", "pool_neighbours", "parse_enemy", "load_own_file"):
+        assert f"def {name}(" in src, name
+    solve = open(os.path.join(ROOT, "sim", "solve.py"), encoding="utf-8").read()
+    assert "from solve_config import" in solve
