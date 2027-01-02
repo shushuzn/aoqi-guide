@@ -2,8 +2,8 @@
 """aoqi-cultivate-pareto-auto.py 自动培养循环控制回归测试。"""
 from __future__ import annotations
 
-import importlib.util
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -11,11 +11,10 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 
 def load_mod(name, filename):
-    path = os.path.join(SCRIPTS, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from aoqi import cultivate_pareto_auto
+    return cultivate_pareto_auto
 
 
 class FakeCult:
@@ -560,7 +559,7 @@ def test_blocked_cache_rejects_repo_inside_path():
     else:
         raise AssertionError("阻断缓存写入仓库内路径必须被拒绝")
     assert not os.path.exists(inside)
-    src_path = os.path.join(SCRIPTS, "aoqi-cultivate-pareto-auto.py")
+    src_path = os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py")
     src = open(src_path, encoding="utf-8").read()
     assert 'label="--blocked-cache"' in src and "assert_outside_repo" in src
     print("  ok  阻断缓存仓库内路径被拒绝，--blocked-cache 走共享仓库外校验")

@@ -303,12 +303,12 @@ def test_cultivation_policy_package_shared():
     pareto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto.py"), encoding="utf-8").read()
     assert "from . import cultivation_policy as POLICY" in pareto_pkg
     scripts = [
-        "aoqi-stargod-pareto.py", "aoqi-cultivate-pareto-auto.py",
+        "aoqi-stargod-pareto.py",
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import cultivation_policy" in source, name
-    for rel in ("cultivation_scan.py", "cultivate.py"):
+    for rel in ("cultivation_scan.py", "cultivate.py", "cultivate_pareto_auto.py"):
         pkg_src = open(os.path.join(ROOT, "aoqi", rel), encoding="utf-8").read()
         assert "from . import cultivation_policy as POLICY" in pkg_src, rel
     cand_pkg = open(os.path.join(ROOT, "aoqi", "challenge_candidates.py"), encoding="utf-8").read()
@@ -815,9 +815,17 @@ def test_reback_exchange_apply_package_shared():
     print("  ok  回归兑换执行包装由 aoqi.reback_exchange_apply 统一提供，排位商店静态复用且不篡改共享配置")
 
 def test_cultivation_core_package_shared_and_no_dynamic_scripts():
-    from aoqi import cultivate, cultivation_scan
+    from aoqi import cultivate, cultivate_pareto_auto, cultivation_scan
     assert cultivate.MAX_LEVEL == 120 and callable(cultivate.run_task)
     assert cultivation_scan.parse_eras("灵初， 神运") == ["灵初", "神运"]
+    assert callable(cultivate_pareto_auto.run_auto) and callable(cultivate_pareto_auto.run_rounds)
+    auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py"), encoding="utf-8").read()
+    assert "from . import cultivate_pareto\n" in auto_pkg
+    assert "from . import cultivation_policy as POLICY" in auto_pkg
+    assert "from . import write_utils as WRITE_UTILS" in auto_pkg
+    assert "importlib" not in auto_pkg and "spec_from_file_location" not in auto_pkg
+    assert 'HERE = os.path.join(REPO, "scripts")' in auto_pkg
+    assert not os.path.exists(os.path.join(ROOT, "scripts", "aoqi_cultivate_pareto_auto.py"))
     for name, wrapper_marker, pkg_name in (
         ("aoqi-cultivate.py", "from aoqi.cultivate import *", "cultivate.py"),
         ("aoqi-cultivation-scan.py", "from aoqi.cultivation_scan import *", "cultivation_scan.py"),
@@ -828,10 +836,13 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
         assert "importlib" not in pkg and "spec_from_file_location" not in pkg, pkg_name
     unload = open(os.path.join(SCRIPTS, "aoqi-cultivate-unload.py"), encoding="utf-8").read()
     assert "from aoqi import cultivate as CULTIVATE" in unload and "spec_from_file_location" not in unload
-    auto = open(os.path.join(SCRIPTS, "aoqi-cultivate-pareto-auto.py"), encoding="utf-8").read()
-    assert "from aoqi import cultivate as CULTIVATE" in auto
-    assert "from aoqi import cultivation_scan as CULTIVATION_SCAN" in auto
-    assert "spec_from_file_location" not in auto and "importlib" not in auto
+    auto_wrapper = open(os.path.join(SCRIPTS, "aoqi-cultivate-pareto-auto.py"), encoding="utf-8").read()
+    assert "from aoqi.cultivate_pareto_auto import *" in auto_wrapper
+    assert "def run_auto(" not in auto_wrapper and "importlib" not in auto_wrapper
+    auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py"), encoding="utf-8").read()
+    assert "from . import cultivate as CULTIVATE" in auto_pkg
+    assert "from . import cultivation_scan as CULTIVATION_SCAN" in auto_pkg
+    assert "spec_from_file_location" not in auto_pkg and "importlib" not in auto_pkg
     offenders = []
     for name in sorted(os.listdir(SCRIPTS)):
         if not name.endswith(".py"):
