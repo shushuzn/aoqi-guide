@@ -1035,6 +1035,19 @@ def test_eternalbattlefield_core_package_shared():
     assert len(script.splitlines()) < 350
     print("  ok  永恒战场战役解析/计划/JS/战报判定由 aoqi.eternalbattlefield 统一提供，脚本保留注入入口与 CLI")
 
+def test_relation_core_package_shared():
+    from aoqi import relation as rel
+    assert rel.CMD_GET_INFO == "2_43_1" and rel.COMMANDS["claim-phase"] == "2_43_4"
+    assert callable(rel.normalize_state) and callable(rel.plan_activate)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "relation.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 570
+    script = open(os.path.join(SCRIPTS, "aoqi-relation.py"), encoding="utf-8").read()
+    assert "from aoqi.relation import (" in script and "def main(" in script
+    assert "def load_api_module(" in script and "def plan_activate(" not in script
+    assert len(script.splitlines()) < 270
+    print("  ok  精灵羁绊状态归一/计划/JS/回读核验由 aoqi.relation 统一提供，脚本保留注入入口与 CLI")
+
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)
