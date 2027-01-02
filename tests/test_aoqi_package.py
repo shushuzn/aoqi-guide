@@ -280,13 +280,13 @@ def test_exchange_policy_package_shared():
         if name == "aoqi-next-step.py":
             source = open(os.path.join(ROOT, "aoqi", "next_step.py"), encoding="utf-8").read()
         if name == "aoqi-eternalbattlefield-shop.py":
-            source = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "shop", "eternalbattlefield_shop.py"), encoding="utf-8").read()
         if name == "aoqi-qualifying-shop.py":
-            source = open(os.path.join(ROOT, "aoqi", "qualifying_shop.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "shop", "qualifying_shop.py"), encoding="utf-8").read()
         if name == "aoqi-monthly-welfare.py":
             source = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
         if name == "aoqi-league-shop.py":
-            source = open(os.path.join(ROOT, "aoqi", "league_shop.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
         if name == "aoqi-activity.py":
             source = open(os.path.join(ROOT, "aoqi", "activity", "activity_core.py"), encoding="utf-8").read()
         assert ("from aoqi import exchange_policy" in source
@@ -449,8 +449,8 @@ def test_pet_acquire_package_shared():
             assert "from aoqi import pet_acquire" in source, name
             continue
         assert "from aoqi import pet_acquire" in source, name
-    support = open(os.path.join(ROOT, "aoqi", "shop_support.py"), encoding="utf-8").read()
-    assert "from . import op_guard, pet_acquire" in support
+    support = open(os.path.join(ROOT, "aoqi", "shop", "shop_support.py"), encoding="utf-8").read()
+    assert "from .. import op_guard, pet_acquire" in support
     print("  ok  宠物获取与进化公共工具由 aoqi.pet_acquire 统一提供")
 
 
@@ -476,12 +476,12 @@ def test_shop_support_package_shared():
         if name == "aoqi-monthly-welfare.py":
             source = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
         if name == "aoqi-league-shop.py":
-            source = open(os.path.join(ROOT, "aoqi", "league_shop.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
         assert "from aoqi import" in source and "shop_support" in source.split("from aoqi import", 1)[1][:120], name
         assert "ConfigError = shop_support.ShopConfigError" in source, name
         for fn in moved:
             assert f"def {fn}(" not in source, (name, fn)
-    print("  ok  商店共享解析/门禁/宠物串接由 aoqi.shop_support 统一提供")
+    print("  ok  商店共享解析/门禁/宠物串接由 aoqi.shop.shop_support 统一提供")
 
 
 
@@ -1017,26 +1017,26 @@ def test_monthly_welfare_templates_package_shared():
 def test_eternalbattlefield_shop_templates_package_shared():
     from aoqi import eternalbattlefield_shop_templates as ebt
     assert len(ebt.READ_JS_TEMPLATE) > 9000 and len(ebt.BUY_JS_TEMPLATE) > 20000
-    tpl = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop_templates.py"), encoding="utf-8").read()
+    tpl = open(os.path.join(ROOT, "aoqi", "shop", "eternalbattlefield_shop_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
     script = open(os.path.join(SCRIPTS, "aoqi-eternalbattlefield-shop.py"), encoding="utf-8").read()
-    core = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop.py"), encoding="utf-8").read()
-    assert "from aoqi.eternalbattlefield_shop_templates import" in core
+    core = open(os.path.join(ROOT, "aoqi", "shop", "eternalbattlefield_shop.py"), encoding="utf-8").read()
+    assert "from aoqi.shop.eternalbattlefield_shop_templates import" in core
     assert 'READ_JS_TEMPLATE = r"""' not in script and 'BUY_JS_TEMPLATE = r"""' not in script
     assert len(script.splitlines()) < 500
-    print("  ok  永恒战场商店读写 JS 模板由 aoqi.eternalbattlefield_shop_templates 统一提供，公共核心静态导入")
+    print("  ok  永恒战场商店读写 JS 模板由 aoqi.shop.eternalbattlefield_shop_templates 统一提供，公共核心静态导入")
 
 def test_league_shop_templates_package_shared():
     from aoqi import league_shop_templates as lst
     assert len(lst.READ_JS_TEMPLATE) > 8000 and len(lst.BUY_JS_TEMPLATE) > 18000
-    tpl = open(os.path.join(ROOT, "aoqi", "league_shop_templates.py"), encoding="utf-8").read()
+    tpl = open(os.path.join(ROOT, "aoqi", "shop", "league_shop_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
     script = open(os.path.join(SCRIPTS, "aoqi-league-shop.py"), encoding="utf-8").read()
-    pkg = open(os.path.join(ROOT, "aoqi", "league_shop.py"), encoding="utf-8").read()
-    assert "from aoqi.league_shop_templates import" in pkg
+    pkg = open(os.path.join(ROOT, "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
+    assert "from aoqi.shop.league_shop_templates import" in pkg
     assert 'READ_JS_TEMPLATE = r"""' not in script and 'BUY_JS_TEMPLATE = r"""' not in script
     assert len(script.splitlines()) < 380
-    print("  ok  联盟商店读写 JS 模板由 aoqi.league_shop_templates 统一提供，公共核心静态导入")
+    print("  ok  联盟商店读写 JS 模板由 aoqi.shop.league_shop_templates 统一提供，公共核心静态导入")
 
 def test_claim_apply_templates_package_shared():
     from aoqi import claim_apply_templates as cat
@@ -1092,27 +1092,27 @@ def test_lingchuwen_core_package_shared():
 def test_qualifying_shop_core_package_shared():
     from aoqi import qualifying_shop as qs
     assert qs.SHOP_ID == 3 and callable(qs.plan_picks) and callable(qs.build_exchange_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "qualifying_shop.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "qualifying_shop.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 770
     script = open(os.path.join(SCRIPTS, "aoqi-qualifying-shop.py"), encoding="utf-8").read()
-    assert "from aoqi.qualifying_shop import (" in script and "def main(" in script
+    assert "from aoqi.shop.qualifying_shop import (" in script and "def main(" in script
     assert "def plan_picks(" not in script and "def build_exchange_js(" not in script
     assert len(script.splitlines()) < 270
-    print("  ok  排位赛商店配置/快照/计划/JS 构造由 aoqi.qualifying_shop 统一提供，脚本保留门禁与写入编排")
+    print("  ok  排位赛商店配置/快照/计划/JS 构造由 aoqi.shop.qualifying_shop 统一提供，脚本保留门禁与写入编排")
 
 def test_s4_shop_core_package_shared():
     from aoqi import s4_shop as shop
     assert shop.SHOP_ID == 10 and shop.SUPPORTED_KINDS == ("BatchMaterial",)
     assert callable(shop.load_config) and callable(shop.build_exchange_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "s4_shop.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "s4_shop.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 530
     script = open(os.path.join(SCRIPTS, "aoqi-s4-shop.py"), encoding="utf-8").read()
-    assert "from aoqi.s4_shop import (" in script and "def main(" in script
+    assert "from aoqi.shop.s4_shop import (" in script and "def main(" in script
     assert "def build_plan(" not in script and "def build_exchange_js(" not in script
     assert len(script.splitlines()) < 280
-    print("  ok  S4 赛季商店配置/状态/计划/协议 JS 由 aoqi.s4_shop 统一提供，脚本保留门禁与 CLI")
+    print("  ok  S4 赛季商店配置/状态/计划/协议 JS 由 aoqi.shop.s4_shop 统一提供，脚本保留门禁与 CLI")
 
 def test_newbietraining_lineup_core_package_shared():
     from aoqi import newbietraining_lineup as lineup
@@ -1131,14 +1131,14 @@ def test_exchangecenter_shop_core_package_shared():
     from aoqi import exchangecenter_shop as shop
     assert shop.READ_CMD == "1008_20240301_shop_0" and shop.EXCHANGE_CMD == "1008_20240301_shop_1"
     assert callable(shop.load_catalog) and callable(shop.build_plan) and callable(shop.evaluate_apply)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "exchangecenter_shop.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "exchangecenter_shop.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 540
     script = open(os.path.join(SCRIPTS, "aoqi-exchangecenter-shop.py"), encoding="utf-8").read()
-    assert "from aoqi.exchangecenter_shop import (" in script and "def main(" in script
+    assert "from aoqi.shop.exchangecenter_shop import (" in script and "def main(" in script
     assert "def build_plan(" not in script and "def evaluate_apply(" not in script
     assert len(script.splitlines()) < 250
-    print("  ok  兑换中心 page7/8/9 商店配置/计划/应用评估/协议 JS 由 aoqi.exchangecenter_shop 统一提供，脚本保留门禁与 CLI")
+    print("  ok  兑换中心 page7/8/9 商店配置/计划/应用评估/协议 JS 由 aoqi.shop.exchangecenter_shop 统一提供，脚本保留门禁与 CLI")
 
 def test_monthly_welfare_core_package_shared():
     from aoqi import monthly_welfare as mw
@@ -1156,14 +1156,14 @@ def test_monthly_welfare_core_package_shared():
 def test_league_shop_core_package_shared():
     from aoqi import league_shop as ls
     assert ls.SHOP_ID == 6 and callable(ls.build_plan) and callable(ls.build_buy_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "league_shop.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 760
     script = open(os.path.join(SCRIPTS, "aoqi-league-shop.py"), encoding="utf-8").read()
-    assert "from aoqi.league_shop import (" in script and "def main(" in script
+    assert "from aoqi.shop.league_shop import (" in script and "def main(" in script
     assert "def build_plan(" not in script and "def shop_overview(" not in script
     assert len(script.splitlines()) < 380
-    print("  ok  联盟商店配置/快照/计划/JS/刷新状态由 aoqi.league_shop 统一提供，脚本保留写入编排与 CLI")
+    print("  ok  联盟商店配置/快照/计划/JS/刷新状态由 aoqi.shop.league_shop 统一提供，脚本保留写入编排与 CLI")
 
 def test_claim_apply_core_package_shared():
     from aoqi import claim_apply_core as ca
@@ -1269,14 +1269,14 @@ def test_spirits_archive_core_package_shared():
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "shop", "eternalbattlefield_shop.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 900
     script = open(os.path.join(SCRIPTS, "aoqi-eternalbattlefield-shop.py"), encoding="utf-8").read()
-    assert "from aoqi.eternalbattlefield_shop import (" in script and "def main(" in script
+    assert "from aoqi.shop.eternalbattlefield_shop import (" in script and "def main(" in script
     assert "def build_plan(" not in script and "def load_shop_config(" not in script
     assert len(script.splitlines()) < 430
-    print("  ok  永恒战场商店配置/快照/计划/JS 构造由 aoqi.eternalbattlefield_shop 统一提供，脚本保留写入门禁与 CLI")
+    print("  ok  永恒战场商店配置/快照/计划/JS 构造由 aoqi.shop.eternalbattlefield_shop 统一提供，脚本保留写入门禁与 CLI")
 
 def test_gui_core_package_shared():
     from aoqi import gui as g
@@ -1620,7 +1620,7 @@ def test_shared_protocol_parsing_xt_js_pet_common_package():
     assert SHOP_SUPPORT.material_label(8, 1) == "金币"
     assert callable(SHOP_SUPPORT.parse_limit) and callable(SHOP_SUPPORT.pick_inventory_keys)
     for module_name in ("league_shop", "eternalbattlefield_shop"):
-        src = open(os.path.join(ROOT, "aoqi", f"{module_name}.py"), encoding="utf-8").read()
+        src = open(os.path.join(ROOT, "aoqi", "shop", f"{module_name}.py"), encoding="utf-8").read()
         assert "无法解析限购" not in src and "def option_owned(" not in src
         assert "for pick in picks" not in src and 'pv = raw.get("pv")' not in src
     for module_name in ("daily_core", "mail", "vipgift", "multiform", "pet_basic", "petskin"):

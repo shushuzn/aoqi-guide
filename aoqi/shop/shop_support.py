@@ -10,9 +10,9 @@ import os
 from pathlib import Path
 from typing import Any
 
-from . import op_guard, pet_acquire
-from . import write_utils as WRITE_UTILS
-from .write_utils import parse_strict_int
+from .. import op_guard, pet_acquire
+from .. import write_utils as WRITE_UTILS
+from ..write_utils import parse_strict_int
 
 
 class ShopConfigError(RuntimeError):
@@ -22,7 +22,7 @@ class ShopConfigError(RuntimeError):
 def _guard_path(guard_path: str | os.PathLike[str] | None = None) -> str:
     if guard_path:
         return os.path.abspath(os.fspath(guard_path))
-    return str(Path(__file__).resolve().parent.parent / "scripts" / "aoqi-op-guard.py")
+    return str(Path(__file__).resolve().parents[2] / "scripts" / "aoqi-op-guard.py")
 
 
 def parse_cost(value: str) -> dict[str, int]:

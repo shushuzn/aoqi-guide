@@ -310,7 +310,7 @@ def test_exchange_writers_require_confirmation_gate(mod):
         "aoqi-reback-exchange-apply.py", "aoqi-stargod-exchange.py", "aoqi-exchangecenter-shop.py",
         "aoqi-petskin.py",
     ]
-    support_src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "shop_support.py"), encoding="utf-8").read()
+    support_src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "shop", "shop_support.py"), encoding="utf-8").read()
     assert "op_guard.validate_exchange_confirmation" in support_src
     assert "op_guard.check_surface" in support_src
     for name in writers:
@@ -321,11 +321,11 @@ def test_exchange_writers_require_confirmation_gate(mod):
         if name == "aoqi-petskin.py":
             src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "petskin.py"), encoding="utf-8").read()
         if name == "aoqi-qualifying-shop.py":
-            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "qualifying_shop.py"), encoding="utf-8").read()
+            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "shop", "qualifying_shop.py"), encoding="utf-8").read()
         if name == "aoqi-monthly-welfare.py":
             src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
         if name == "aoqi-league-shop.py":
-            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "league_shop.py"), encoding="utf-8").read()
+            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
         call_src = script_src if name in ("aoqi-petskin.py", "aoqi-qualifying-shop.py", "aoqi-monthly-welfare.py", "aoqi-league-shop.py") else src
         from aoqi import shop_support as _shop_support  # noqa: F401
         uses_shop_support = ("shop_support" in src and "from aoqi import" in src and

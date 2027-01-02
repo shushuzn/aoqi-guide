@@ -24,7 +24,7 @@ from aoqi import (  # noqa: E402
 )
 from aoqi import claim_check as claim_check_mod  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.league_shop import (  # noqa: E402,F401
+from aoqi.shop.league_shop import (  # noqa: E402,F401
     ACT_ID,
     COMBO_LABELS,
     CURRENCY_ID,

@@ -37,7 +37,7 @@ shop_apply_pet_choice = shop_support.shop_apply_pet_choice
 guard_check = shop_support.guard_check
 guard_step = shop_support.guard_step
 
-from aoqi.eternalbattlefield_shop import (  # noqa: E402,F401
+from aoqi.shop.eternalbattlefield_shop import (  # noqa: E402,F401
     ACT_ID,
     COMBO_LABELS,
     CURRENCY_ID,

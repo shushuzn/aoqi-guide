@@ -169,4 +169,28 @@ def __getattr__(name: str):
     if name == "newbietraining_protocol":
         from .newbie import newbietraining_protocol
         return newbietraining_protocol
+    if name == "eternalbattlefield_shop":
+        from .shop import eternalbattlefield_shop
+        return eternalbattlefield_shop
+    if name == "eternalbattlefield_shop_templates":
+        from .shop import eternalbattlefield_shop_templates
+        return eternalbattlefield_shop_templates
+    if name == "exchangecenter_shop":
+        from .shop import exchangecenter_shop
+        return exchangecenter_shop
+    if name == "league_shop":
+        from .shop import league_shop
+        return league_shop
+    if name == "league_shop_templates":
+        from .shop import league_shop_templates
+        return league_shop_templates
+    if name == "qualifying_shop":
+        from .shop import qualifying_shop
+        return qualifying_shop
+    if name == "s4_shop":
+        from .shop import s4_shop
+        return s4_shop
+    if name == "shop_support":
+        from .shop import shop_support
+        return shop_support
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
