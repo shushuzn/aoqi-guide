@@ -12,6 +12,7 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import now_utc_iso as now_iso  # noqa: F401
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.join(REPO, "scripts")
@@ -47,8 +48,6 @@ PAGE_CURRENCY = {7: (4, 1359, "源兽碎片"), 8: (4, 1389, "元魂觉醒碎片"
 
 PAGE_NAMES = {7: "源兽", 8: "元魂", 9: "精华"}
 
-def now_iso() -> str:
-    return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 def load_catalog(path: str = DATA) -> dict[str, Any]:
     with open(path, encoding="utf-8") as fh:

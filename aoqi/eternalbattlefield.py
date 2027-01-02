@@ -12,6 +12,7 @@ import re
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_int_reject_bool as _as_int
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-eternalbattlefield.json")
@@ -99,13 +100,6 @@ CAMPAIGN_META: dict[int, dict[str, Any]] = {
     },
 }
 
-def _as_int(value: Any, default: int | None = None) -> int | None:
-    if isinstance(value, bool):
-        return default
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
 
 def _as_bool_list(value: Any) -> list[bool]:
     if not isinstance(value, list):

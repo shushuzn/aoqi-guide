@@ -5,17 +5,7 @@
 """
 from __future__ import annotations
 
-from typing import Any
-
-
-def _as_int(value: Any) -> int | None:
-    if value is None or value == "":
-        return None
-    try:
-        return int(value)
-    except Exception:
-        return None
-
+from aoqi.parsing import to_int as _as_int
 
 SIGN_COMMON_ENHANCE_COMBO = "11-91-31-62-41"
 SIGN_ALL_DAYS = 11

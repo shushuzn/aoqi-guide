@@ -30,8 +30,15 @@ import os
 import sys
 from typing import Any
 
+from aoqi.parsing import to_int as _to_int
+
 from . import api_client
 from . import write_utils as WRITE_UTILS
+
+
+def _as_int(value: Any, default: int = 0) -> int:
+    return _to_int(value, default)
+
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -351,11 +358,6 @@ def build_probe_js(requests: list[dict[str, Any]], timeout_ms: int = 6000, throt
     return PROBE_JS_TEMPLATE.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
 
 
-def _as_int(value: Any, default: int = 0) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def probe_error(raw: Any) -> str | None:

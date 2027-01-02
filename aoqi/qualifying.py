@@ -14,6 +14,8 @@ from typing import Any
 
 from aoqi import challenge as CHALLENGE
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_bool as _as_bool
+from aoqi.parsing import to_int as _as_int
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HERE = os.path.join(REPO, "scripts")
@@ -147,22 +149,7 @@ def format_actual_battle_comparison(comparison: dict[str, Any]) -> str:
     ]
     return "；".join(parts)
 
-def _as_int(value: Any, default: int | None = None) -> int | None:
-    if value is None or value == "":
-        return default
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
 
-def _as_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return value != 0
-    if isinstance(value, str):
-        return value.strip().lower() in {"1", "true", "yes"}
-    return False
 
 def rank_info(stars: Any, king_tier: bool = False) -> dict[str, Any]:
     star_num = _as_int(stars, 0) or 0

@@ -13,6 +13,9 @@ import os
 import time
 from typing import Any
 
+from aoqi.parsing import to_bool_strict_zero_one as _as_bool  # noqa: F401
+from aoqi.parsing import to_int_reject_bool as _as_int
+
 from . import challenge_policy as CHALLENGE_POLICY
 from . import write_utils as WRITE_UTILS
 
@@ -88,21 +91,8 @@ ERROR_MESSAGES: dict[int, str] = {
 }
 
 
-def _as_int(value: Any, default: int | None = None) -> int | None:
-    if isinstance(value, bool):
-        return default
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
 
 
-def _as_bool(value: Any, default: bool = False) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)) and value in (0, 1):
-        return bool(value)
-    return default
 
 
 def server_date_str(server_now_ms: int) -> str | None:

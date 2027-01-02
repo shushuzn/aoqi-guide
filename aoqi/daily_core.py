@@ -61,6 +61,8 @@ from aoqi.domain.daily_verify import (  # noqa: E402,F401
     verify_select_claim_opened,
     verify_sign_write,
 )
+from aoqi.parsing import to_int as _as_int
+from aoqi.xt_js import build_xt_js  # noqa: F401
 
 DAILY_ERRORS = {
     -4: "已经获得了这个奖励",
@@ -69,13 +71,6 @@ DAILY_ERRORS = {
     -12345: "今天有点疲劳，明天再来领取",
 }
 
-def _as_int(value: Any) -> int | None:
-    if value is None or value == "":
-        return None
-    try:
-        return int(value)
-    except Exception:
-        return None
 
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-daily.json")
 
@@ -337,46 +332,6 @@ __PET_DATA_HELPERS__
 }}))()"""
     return js.replace("__PET_DATA_HELPERS__", WRITE_UTILS.PET_DATA_HYDRATION_JS, 1)
 
-def build_xt_js(ext: str, cmd: str, payload: dict[str, Any], wait_ms: int = 8000,
-                with_change_set: bool = False) -> str:
-    cfg = {
-        "ext": ext, "cmd": cmd, "payload": payload,
-        "waitMs": max(1000, int(wait_ms)), "withCi": bool(with_change_set),
-    }
-    return r"""(() => new Promise((resolve) => {
-  const A = window.AQLib;
-  const sock = A && A.SocketClient && A.SocketClient.instance;
-  if (!A || !sock) { resolve({ __error: 'SocketClient 未就绪' }); return; }
-  const cfg = __CONFIG__;
-  const payload = Object.assign({}, cfg.payload);
-  if (cfg.withCi) {
-    try {
-      if (!A.ActUtil || typeof A.ActUtil.getNewChangeSetId !== 'function') {
-        throw new Error('AQLib.ActUtil.getNewChangeSetId 不可用');
-      }
-      payload.ci = A.ActUtil.getNewChangeSetId();
-    } catch (e) {
-      resolve({ __error: String((e && e.message) || e) });
-      return;
-    }
-  }
-  let done = false;
-  const finish = (v) => {
-    if (done) return;
-    done = true;
-    try { sock.removeEventListener(cfg.cmd, on); } catch (e) {}
-    clearTimeout(timer);
-    resolve(v);
-  };
-  const on = (e) => finish((e && e.params) ? e.params : (e || {}));
-  const timer = setTimeout(() => finish({ __timeout: true }), cfg.waitMs);
-  try {
-    sock.addEventListener(cfg.cmd, on);
-    sock.sendXtMessage(cfg.ext, cfg.cmd, payload);
-  } catch (err) {
-    finish({ __error: String((err && err.message) || err) });
-  }
-}))()""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
 def sign_pet_index(race_id: int) -> int | None:
     try:

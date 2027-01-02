@@ -12,6 +12,7 @@ from typing import Any
 
 from aoqi import exchange_policy as EXCHANGE_POLICY
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_int_reject_bool as as_int
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HERE = os.path.join(REPO, "scripts")
@@ -39,13 +40,6 @@ def assert_outside_repo(path: str) -> str:
     except ValueError as exc:
         raise ValueError(f"输出文件必须写到仓库外：{path}") from exc
 
-def as_int(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 def strict_nonneg(value: Any, label: str) -> int:
     if value is None:

@@ -14,11 +14,12 @@
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import json
 import os
 import re
 from typing import Any
+
+from aoqi.parsing import now_utc_iso as _now  # noqa: F401
 
 from . import api_client, op_guard
 from . import write_utils as WRITE_UTILS
@@ -423,8 +424,6 @@ def make_client(args):
     )
 
 
-def _now() -> str:
-    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def parse_json_list(text: str | None, label: str) -> list[Any]:

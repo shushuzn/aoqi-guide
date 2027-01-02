@@ -5,12 +5,12 @@
 """
 from __future__ import annotations
 
-import datetime as dt
 import json
 import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import now_utc_iso as now_iso  # noqa: F401
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-stargod-exchange.json")
@@ -62,8 +62,6 @@ LIMIT_FIELDS = {"daily": "det", "weekly": "wet", "all": "tet", "monthly": "met"}
 
 LIMIT_LABELS = {"daily": "日限", "weekly": "周限", "all": "总限", "monthly": "月限"}
 
-def now_iso() -> str:
-    return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 def parse_used(raw: Any, tab: dict[str, Any]) -> int:
     """解析指定页签当前周期已兑换次数（回包 b1 内字段）。"""

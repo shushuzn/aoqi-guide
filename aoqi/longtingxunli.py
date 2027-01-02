@@ -10,6 +10,8 @@ import json
 import os
 from typing import Any
 
+from aoqi.parsing import to_int_reject_bool as _as_int
+
 from . import write_utils as WRITE_UTILS
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -130,13 +132,6 @@ SCORE_REWARDS: list[dict[str, Any]] = [
 ]
 
 
-def _as_int(value: Any, default: int | None = None) -> int | None:
-    if isinstance(value, bool):
-        return default
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _as_bool_list(value: Any) -> list[bool]:

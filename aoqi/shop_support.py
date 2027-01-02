@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import op_guard, pet_acquire
+from . import write_utils as WRITE_UTILS
 from .write_utils import parse_strict_int
 
 
@@ -59,6 +60,107 @@ def resolve_option(item: dict[str, Any], value: str) -> tuple[dict[str, Any] | N
     if len(named) > 1:
         return None, f"选项匹配到多个：{value} → {[o.get('ident') for o in named]}"
     return None, f"未找到选项：{value}"
+
+
+def parse_limit(value: str, limit_fields: dict[int, tuple[str, str]]) -> dict[str, Any]:
+    parts = str(value or "").split(":")
+    try:
+        limit_type = int(parts[0])
+        limit_num = int(parts[-1])
+    except (ValueError, IndexError) as e:
+        raise ShopConfigError(f"无法解析限购：{value!r}") from e
+    if limit_type not in limit_fields:
+        raise ShopConfigError(f"不支持的限购周期类型：{value!r}")
+    field, label = limit_fields[limit_type]
+    return {"type": limit_type, "num": limit_num, "field": field, "label": label}
+
+
+def parse_material(value: str) -> dict[str, int]:
+    parts = str(value or "").split(":")
+    if len(parts) != 3:
+        raise ShopConfigError(f"无法解析材料：{value!r}")
+    try:
+        return {"type": int(parts[0]), "id": int(parts[1]), "num": int(parts[2])}
+    except ValueError as e:
+        raise ShopConfigError(f"无法解析材料：{value!r}") from e
+
+
+def material_label(mtype: int, mid: int) -> str:
+    if mtype == 104 and mid == 1:
+        return "钻石"
+    if mtype == 8 and mid == 1:
+        return "金币"
+    if mtype == 8 and mid == 33:
+        return "金豆"
+    return f"材料{mtype}:{mid}"
+
+
+def extract_shop_state(raw: dict[str, Any] | None, shop_key: str) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"商店回包必须是对象：{type(raw).__name__}")
+    shop = raw.get(shop_key)
+    if shop is None:
+        return None
+    if not isinstance(shop, dict):
+        raise ValueError(f"商店回包 {shop_key} 必须是对象：{type(shop).__name__}")
+    return shop if shop else None
+
+
+def item_state(raw: dict[str, Any], item: dict[str, Any], *, shop_key: str) -> dict[str, Any]:
+    shop = extract_shop_state(raw, shop_key) or {}
+    key = f"bi{item['index']}"
+    st = shop.get(key)
+    if st is None:
+        st = {}
+    if not isinstance(st, dict):
+        raise ValueError(f"商店状态 {key} 必须是对象")
+    return {
+        "used": strict_count(st.get(item["limitKey"]), f"商店状态 {key}.{item['limitKey']}"),
+        "raw": st,
+    }
+
+
+def option_owned(st: dict[str, Any], opt_idx: int) -> bool:
+    if not isinstance(st, dict):
+        raise ValueError("商品状态必须是对象")
+    raw = st.get("raw")
+    if not isinstance(raw, dict):
+        raise ValueError("商品状态 raw 必须是对象")
+    pv = raw.get("pv")
+    if pv is None:
+        pv = {}
+    if not isinstance(pv, dict):
+        raise ValueError("商品状态 pv 必须是对象")
+    pl = pv.get("pl")
+    if pl is None:
+        pl = []
+    if not isinstance(pl, list):
+        raise ValueError("商品状态 pv.pl 必须是数组")
+    flags: list[bool] = []
+    for idx, entry in enumerate(pl):
+        if not isinstance(entry, dict):
+            raise ValueError(f"商品状态 pv.pl[{idx}] 必须是对象")
+        flags.append(any(WRITE_UTILS.require_optional_bool_flag(entry.get(k), label=f"pv.pl[{idx}].{k}")
+                         for k in ("pg", "po")))
+    return flags[opt_idx] if 0 <= opt_idx < len(flags) else False
+
+
+def pick_inventory_keys(picks: list[dict[str, Any]], items: dict[int, dict[str, Any]]) -> list[str]:
+    keys: list[str] = []
+    for pick in picks:
+        item = items.get(int(pick["item"]))
+        if not item:
+            continue
+        if item.get("kind") == "BatchMaterial":
+            grant = item.get("grant") or {}
+            keys.append(f"{int(grant.get('type') or 0)}:{int(grant.get('id') or 0)}")
+        elif item.get("kind") == "Choice" and pick.get("opt"):
+            opt, err = resolve_option(item, str(pick["opt"]))
+            if not err and opt and opt.get("kind") == "Material":
+                keys.append(f"{int(opt.get('type') or 0)}:{int(opt.get('id') or 0)}")
+    return sorted(set(keys), key=lambda x: tuple(int(t) for t in x.split(":")))
 
 
 def strict_count(value: Any, label: str) -> int:

@@ -21,6 +21,13 @@ def load_mod():
     return newbietraining
 
 
+def load_auto_mod():
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from aoqi import newbietraining_auto
+    return newbietraining_auto
+
+
 def load_lineup_mod():
     path = os.path.join(SCRIPTS, "aoqi-newbietraining-lineup.py")
     spec = importlib.util.spec_from_file_location("aoqi_newbietraining_lineup_for_test", path)
@@ -261,14 +268,14 @@ def test_run_auto_challenge_fallback_and_pass_reward():
 
     progress_events = []
     old_build_js = mod.build_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
     try:
         out = mod.run_auto_challenge(
             FakeClient(), stages, [1], apply=True, wait_ms=1000,
             progress_cb=lambda rec: progress_events.append(rec),
         )
     finally:
-        mod.build_js = old_build_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
     assert out["ok"] is True, out
     assert calls == ["quick-pass", "challenge", "pass-reward"], calls
     assert out["battleCount"] == 1 and out["battleWinCount"] == 1
@@ -633,11 +640,11 @@ def test_run_auto_challenge_quick_pass_progress_error_falls_back():
                     "response": {"r": 1}, "after": dict(state), "errors": []}
 
     old_build_js = mod.build_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
     try:
         out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000)
     finally:
-        mod.build_js = old_build_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
     assert out["ok"] is True, out
     assert calls == ["quick-pass", "challenge"], calls
     assert out["after"]["m1"] == [True]
@@ -695,16 +702,16 @@ def test_run_auto_challenge_lineup_rotation():
 
     old_build_js = mod.build_js
     old_build_formation_js = mod.build_formation_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
-    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = load_auto_mod().build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
     try:
         out = mod.run_auto_challenge(
             FakeClient(), stages, [1], apply=True, wait_ms=1000,
             lineup_candidates=[cand_a, cand_b], same_lineup_tries=10,
         )
     finally:
-        mod.build_js = old_build_js
-        mod.build_formation_js = old_build_formation_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
+        mod.build_formation_js = load_auto_mod().build_formation_js = old_build_formation_js
     assert out["ok"] is True, out
     assert applied == [cand_a, cand_b], applied
     assert calls == [("quick-pass", None)] + [("challenge-boss", cand_a)] * 10 + [("challenge-boss", cand_b)], calls
@@ -738,16 +745,16 @@ def test_run_auto_challenge_lineup_rotation():
             return {"ok": True, "applied": True, "payload": {}, "before": dict(state2),
                     "response": {"r": 1}, "after": dict(state2), "errors": []}
 
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
-    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = load_auto_mod().build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
     try:
         out2 = mod.run_auto_challenge(
             AlwaysLoseClient(), stages, [1], apply=True, wait_ms=1000,
             lineup_candidates=[cand_a], same_lineup_tries=10,
         )
     finally:
-        mod.build_js = old_build_js
-        mod.build_formation_js = old_build_formation_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
+        mod.build_formation_js = load_auto_mod().build_formation_js = old_build_formation_js
     assert out2["ok"] is False and out2["stopReason"] == "battle-lost", out2
     assert "br.win=1" in out2["errors"][0] and "server $" not in out2["errors"][0]
     # 回包缺 br（例如挑战过频未结算）时不得误轮换阵容：同阵重试直到拿到真实 br。
@@ -784,16 +791,16 @@ def test_run_auto_challenge_lineup_rotation():
             return {"ok": True, "applied": True, "payload": {}, "before": dict(state3),
                     "response": {"r": 1}, "after": dict(state3), "errors": []}
 
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
-    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = load_auto_mod().build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
     try:
         out3 = mod.run_auto_challenge(
             NotSettledThenWinClient(), stages, [1], apply=True, wait_ms=1000,
             lineup_candidates=[cand_a, cand_b], battle_retry_limit=2,
         )
     finally:
-        mod.build_js = old_build_js
-        mod.build_formation_js = old_build_formation_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
+        mod.build_formation_js = load_auto_mod().build_formation_js = old_build_formation_js
     assert out3["ok"] is True, out3
     assert applied3 == [cand_a], applied3
     assert battle_calls == [cand_a, cand_a], battle_calls
@@ -850,8 +857,8 @@ def test_run_auto_challenge_same_lineup_grind():
 
     events = []
     old_build_js, old_build_formation_js = mod.build_js, mod.build_formation_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
-    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = load_auto_mod().build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
     try:
         out = mod.run_auto_challenge(
             GrindClient(), stages, [1], apply=True, wait_ms=1000,
@@ -859,8 +866,8 @@ def test_run_auto_challenge_same_lineup_grind():
             progress_cb=lambda rec: events.append(rec),
         )
     finally:
-        mod.build_js = old_build_js
-        mod.build_formation_js = old_build_formation_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
+        mod.build_formation_js = load_auto_mod().build_formation_js = old_build_formation_js
     assert out["ok"] is True, out
     assert out["sameLineupTries"] == 10 and out["battleCount"] == 10, out
     assert out["battleLossCount"] == 9 and out["battleWinCount"] == 1, out
@@ -956,11 +963,11 @@ def test_auto_challenge_helper_level_fallback():
                     "response": resp, "after": dict(state), "errors": [] if ok else ["write failed"]}
 
     old_build_js = mod.build_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
     try:
         out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000)
     finally:
-        mod.build_js = old_build_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
     assert out["ok"] is True, out
     assert calls == ["quick-pass", "try-use-pass"], calls
     assert out["after"]["m1"] == [True] and out["after"]["ps"] == [1]
@@ -1025,12 +1032,12 @@ def test_auto_challenge_max_nodes_and_formation_options():
 
     old_build_js = mod.build_js
     old_build_formation_js = mod.build_formation_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
 
     def fake_build_formation_js(ps, wait=10000, **kwargs):
         return {"formation_ps": ps, "opts": kwargs}
 
-    mod.build_formation_js = fake_build_formation_js
+    mod.build_formation_js = load_auto_mod().build_formation_js = fake_build_formation_js
     try:
         out = mod.run_auto_challenge(
             FakeClient(), stages, [1], apply=True, wait_ms=1000,
@@ -1038,8 +1045,8 @@ def test_auto_challenge_max_nodes_and_formation_options():
             hero_skill=305541, psychics_skill=807301, affix_attribute_id=4,
         )
     finally:
-        mod.build_js = old_build_js
-        mod.build_formation_js = old_build_formation_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
+        mod.build_formation_js = load_auto_mod().build_formation_js = old_build_formation_js
     assert out["ok"] is True, out
     assert out["batchLimitReached"] is True, out
     assert state["ps"] == [1, 0], state
@@ -1128,13 +1135,13 @@ def test_reward_label_resolution():
                     "response": resp, "after": dict(state), "errors": [] if ok else ["write failed"]}
 
     old_build_js = mod.build_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
     try:
         events = []
         out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000,
                                      progress_cb=lambda rec: events.append(rec))
     finally:
-        mod.build_js = old_build_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
     assert out["ok"] is True, out
     reward_ev = [e for e in events if e.get("event") == "node-reward"][0]
     assert "芙蓉国色·大乔" in reward_ev["message"], reward_ev
@@ -1159,11 +1166,11 @@ def test_auto_challenge_time_budget_stops_at_boundary():
             return {"ok": True, "before": dict(state)}
 
     old_build_js = mod.build_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
     try:
         out = mod.run_auto_challenge(FakeClient(), stages, [1], apply=True, wait_ms=1000, max_duration_sec=1e-9)
     finally:
-        mod.build_js = old_build_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
     assert out["stopReason"] == "time-budget", out
     assert out["timeBudgetReached"] is True and out["maxDurationSec"] == 1e-9, out
     assert out["steps"] == [] and out["errors"] and "批次时间上限" in out["errors"][0], out
@@ -1247,7 +1254,7 @@ def test_auto_challenge_battle_log_dir_and_stop_context():
             return {"ok": True, "applied": True, "payload": act.get("payload"), "before": dict(state),
                     "response": {"r": 1}, "after": dict(state), "errors": []}
     old_build_js = mod.build_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
     try:
         with tempfile.TemporaryDirectory() as td:
             out = mod.run_auto_challenge(
@@ -1263,7 +1270,7 @@ def test_auto_challenge_battle_log_dir_and_stop_context():
             saved = json.load(open(steps[0]["battleLogPath"], encoding="utf-8"))
             assert saved["raw"]["bi"] == 777 and saved["roundCount"] == 2
     finally:
-        mod.build_js = old_build_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
     print("  ok  auto-challenge 服务端战斗日志落盘与失败上下文")
 
 
@@ -1331,7 +1338,7 @@ def test_direct_challenge_failure_triggers_local_calibration():
 
     old_build_js, old_enemy_js = mod.build_js, mod.build_enemy_team_js
     old_api, old_fallback = mod.load_api_module, mod.run_direct_failure_fallback
-    mod.build_js = lambda action, apply, wait: {"directBattle": True, "action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"directBattle": True, "action": action, "apply": apply}
     mod.build_enemy_team_js = lambda tid: {"enemyTeamQuery": tid}
     mod.load_api_module = lambda: FakeApi
     mod.run_direct_failure_fallback = fake_fallback
@@ -1412,7 +1419,7 @@ def test_direct_challenge_failure_background_fallback_exits_fast():
                 "pid": 4242, "out": paths["fallbackOut"], "stagePath": paths["fallbackStage"]}
     old_build_js, old_enemy_js = mod.build_js, mod.build_enemy_team_js
     old_api, old_start, old_sync = mod.load_api_module, mod.start_direct_failure_fallback, mod.run_direct_failure_fallback
-    mod.build_js = lambda action, apply, wait: {"directBattle": True, "action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"directBattle": True, "action": action, "apply": apply}
     mod.build_enemy_team_js = lambda tid: {"enemyTeamQuery": tid}
     mod.load_api_module = lambda: FakeApi
     mod.start_direct_failure_fallback = fake_start
@@ -1577,7 +1584,7 @@ def test_claim_tasks_timeout_confirmed_by_after_state():
             def AQLibClient(**kwargs):
                 return FakeClient()
         old_build_js, old_claim_js, old_api = mod.build_js, mod.build_claim_tasks_js, mod.load_api_module
-        mod.build_js = lambda action, apply, wait: {"pre": True}
+        mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"pre": True}
         mod.build_claim_tasks_js = lambda ids, wait: {"claim": ids}
         mod.load_api_module = lambda: FakeApi
         try:
@@ -1621,11 +1628,11 @@ def test_auto_challenge_exec_op_and_formation_readback_stats():
                     "errors": ["写命令失败：timeout"]}
 
     old_build_js = mod.build_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
     try:
         out = mod.run_auto_challenge(TimeoutExecClient(), stages, [1], apply=True, wait_ms=1000)
     finally:
-        mod.build_js = old_build_js
+        mod.build_js = load_auto_mod().build_js = old_build_js
     assert out["ok"] is True, out
     assert out["writeAttempted"] == 1 and out["ambiguousWrite"] == 1
     assert out["ambiguousConfirmedWrite"] == 1 and out["ambiguousPendingWrite"] == 0
@@ -1659,14 +1666,17 @@ def test_auto_challenge_exec_op_and_formation_readback_stats():
                     "response": {"r": 1, "br": {"win": 0, "bi": 9}}, "after": dict(state2), "errors": []}
 
     old_build_js, old_form = mod.build_js, mod.build_formation_js
-    mod.build_js = lambda action, apply, wait: {"action": action, "apply": apply}
-    mod.build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
+    mod.build_js = load_auto_mod().build_js = lambda action, apply, wait: {"action": action, "apply": apply}
+    mod.build_formation_js = load_auto_mod().build_formation_js = lambda ps, wait=10000: {"formation_ps": ps}
     try:
         out2 = mod.run_auto_challenge(
             FormationTimeoutClient(), stages, [1], apply=True, wait_ms=1000,
             lineup_candidates=[cand], same_lineup_tries=10)
     finally:
-        mod.build_js, mod.build_formation_js = old_build_js, old_form
+        mod.build_js = old_build_js
+        load_auto_mod().build_js = old_build_js
+        mod.build_formation_js = old_form
+        load_auto_mod().build_formation_js = old_form
     assert out2["ok"] is True, out2
     assert out2["writeAttempted"] == 3 and out2["writeOk"] == 1, out2["steps"]
     assert out2["ambiguousWrite"] == 1 and out2["ambiguousConfirmedWrite"] == 1

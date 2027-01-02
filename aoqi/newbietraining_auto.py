@@ -1,7 +1,7 @@
 """逐梦之途自动挑战循环（快速通过优先 / 实战回退还 / 阵容轮换 / 同阵刷关）。
 
-从 `aoqi/newbietraining.py` 的 `run_auto_challenge` 迁出；依赖函数通过动态代理读取
-`aoqi.newbietraining` 当前属性，保留既有 monkeypatch 与注入行为。
+依赖统一从配置、JS 构造、写前校验、失败回退与协议解析模块静态导入，不再通过
+`aoqi.newbietraining` 动态代理读取或保留兼容壳。
 """
 from __future__ import annotations
 
@@ -9,67 +9,19 @@ import time
 from typing import Any
 
 from aoqi import challenge_policy as CHALLENGE_POLICY
-
-
-def _nb():
-    from aoqi import newbietraining
-    return newbietraining
-
-
-def build_action(*args, **kwargs):
-    return _nb().build_action(*args, **kwargs)
-
-
-def build_formation_js(*args, **kwargs):
-    return _nb().build_formation_js(*args, **kwargs)
-
-
-def build_js(*args, **kwargs):
-    return _nb().build_js(*args, **kwargs)
-
-
-def build_auto_plan(*args, **kwargs):
-    return _nb().build_auto_plan(*args, **kwargs)
-
-
-def classify_response(*args, **kwargs):
-    return _nb().classify_response(*args, **kwargs)
-
-
-def describe_reward_code(*args, **kwargs):
-    return _nb().describe_reward_code(*args, **kwargs)
-
-
-def evaluate_formation_write(*args, **kwargs):
-    return _nb().evaluate_formation_write(*args, **kwargs)
-
-
-def map_node_list(*args, **kwargs):
-    return _nb().map_node_list(*args, **kwargs)
-
-
-def map_progress(*args, **kwargs):
-    return _nb().map_progress(*args, **kwargs)
-
-
-def response_error(*args, **kwargs):
-    return _nb().response_error(*args, **kwargs)
-
-
-def response_ok(*args, **kwargs):
-    return _nb().response_ok(*args, **kwargs)
-
-
-def save_server_battle_log(*args, **kwargs):
-    return _nb().save_server_battle_log(*args, **kwargs)
-
-
-def time_budget_exhausted(*args, **kwargs):
-    return _nb().time_budget_exhausted(*args, **kwargs)
-
-
-def verify_op_effect_by_state(*args, **kwargs):
-    return _nb().verify_op_effect_by_state(*args, **kwargs)
+from aoqi.newbietraining_config import map_node_list, map_progress
+from aoqi.newbietraining_direct_failure import time_budget_exhausted
+from aoqi.newbietraining_formation import evaluate_formation_write
+from aoqi.newbietraining_js import build_action, build_formation_js, build_js
+from aoqi.newbietraining_protocol import (
+    build_auto_plan,
+    classify_response,
+    describe_reward_code,
+    response_error,
+    response_ok,
+    save_server_battle_log,
+    verify_op_effect_by_state,
+)
 
 
 def run_auto_challenge(

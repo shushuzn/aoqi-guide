@@ -50,7 +50,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,10 +81,12 @@ from aoqi.activity_core import (  # noqa: E402,F401
     REBACK_TASK_RULES_LV4,
     XNB_PASS_FREE,
     XNB_PASS_PAID,
+    _enrich_qjfk_pet_pool,  # noqa: E402,F401
     _load_experience_fruit_prize_names,  # noqa: E402,F401
     attach_fiveday_details,
     build_activity_js,
     build_fdg_task_detail,
+    build_qjfk_select_config,  # noqa: E402,F401
     build_reback_skin_draw_config,
     build_reback_skin_progress_select_config,
     build_reback_skin_select_config,
@@ -93,10 +94,12 @@ from aoqi.activity_core import (  # noqa: E402,F401
     build_select_config,
     build_xnb_pass_select_config,
     build_yp_preview_plan_config,
+    guard_select_step,  # noqa: E402,F401
     has_successful_activity_write,
     needs_owned_refresh_before_apply,
     parse_activities,
     qjfk_material_grant,
+    qjfk_pet_evo_entry,  # noqa: E402,F401
     qjfk_pet_pool_candidate,
     should_refresh_owned_after_activity,
     summarize,
@@ -192,173 +195,10 @@ def load_preclaim_refresh_module():
     return preclaim
 
 
-def qjfk_pet_evo_entry(race_id: int) -> dict | None:
-    """读取官方 pet-evo-config 中目标的进化配置；配置缺失或损坏直接报错。"""
-    return PET_ACQUIRE.evo_entry(int(race_id))
 
 
-def _enrich_qjfk_pet_pool() -> None:
-    """补齐官方 evoType/directNew，供 PetOpen 候选判断能否无前置直接新获得。"""
-    for p in QJFK_PET_POOL:
-        if p["kind"] != "PetOpen":
-            p["evoType"] = 0
-            p["directNew"] = p["kind"] == "PetGain"
-            continue
-        entry = qjfk_pet_evo_entry(p["raceId"])
-        if not isinstance(entry, dict):
-            raise ValueError(f"官方进化配置缺少 raceId={p['raceId']}，拒绝加载候选池")
-        raw_type = entry.get("evoType")
-        if isinstance(raw_type, bool):
-            raise ValueError(f"官方进化配置 evoType 非法：raceId={p['raceId']}")
-        try:
-            evo_type = int(raw_type)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"官方进化配置 evoType 非法：raceId={p['raceId']}") from exc
-        if evo_type not in (1, 2, 3):
-            raise ValueError(f"官方进化配置 evoType 不支持：raceId={p['raceId']} evoType={evo_type}")
-        p["evoType"] = evo_type
-        p["directNew"] = evo_type in (1, 3)
 
 
-def build_qjfk_select_config(task_path: str | None, index: int | None, option: int | None,
-                             choice: str | None, pet: int | None, race: int | None,
-                             activities: list[str], apply: bool, evolve: bool = False,
-                             evolve_pet: int | None = None) -> dict | None:
-    if not any([task_path, index is not None, option is not None, choice, pet is not None, race is not None,
-                evolve, evolve_pet is not None]):
-        return None
-    if not apply:
-        raise SystemExit("年费团队送豪礼自选领取必须显式 --apply，并先完成 kind:select 用户确认")
-    if evolve_pet is not None:
-        if not evolve:
-            raise SystemExit("--qjfk-evolve-pet 必须配合 --qjfk-evolve 使用")
-        if int(evolve_pet) <= 0:
-            raise SystemExit("--qjfk-evolve-pet 必须为正整数宠物实例 id")
-    if not task_path or index is None or option is None or not choice:
-        raise SystemExit("年费团队送豪礼自选需要 --qjfk-task、--qjfk-index、--qjfk-option、--qjfk-choice（Strengthen 还需 --qjfk-pet，PetPool 还需 --qjfk-race）")
-    if "qjfk" not in activities:
-        raise SystemExit("--qjfk-* 只能配合 --activities 包含 qjfk 使用")
-    reward = next((r for r in QJFK_REWARDS if r["index"] == int(index)), None)
-    if not reward:
-        raise SystemExit(f"不支持的年费团队送豪礼档位 index={index}")
-    if not (0 <= int(option) < len(reward["options"])):
-        raise SystemExit(f"档位 {index} 不支持选项 option={option}")
-    opt = reward["options"][int(option)]
-    reward_type = opt["rewardType"]
-    if evolve and reward_type != "PetPool":
-        raise SystemExit("--qjfk-evolve 仅支持 PetPool 的 PetOpen 候选（PetGain 已直接入库）")
-    grant = None
-    pool_index = None
-    pool_kind = ""
-    prereq: list[int] = []
-    evolve_evi = 0
-    evolve_required_races: list[int] = []
-    evolve_type = 0
-    evolve_type_label = ""
-    label = ""
-    if reward_type == "Strengthen":
-        if pet is None:
-            raise SystemExit("年费团队送豪礼 Strengthen 自选需要 --qjfk-pet")
-        if int(pet) <= 0:
-            raise SystemExit("--qjfk-pet 必须为正整数宠物实例 id")
-        if race is not None:
-            race = int(race)
-            if race not in QJFK_PUT_RACE_IDS:
-                raise SystemExit(f"raceId={race} 不在年费团队送豪礼候选范围内")
-        label = opt["desc"]
-    elif reward_type == "Material":
-        if pet is not None or race is not None:
-            raise SystemExit("年费团队送豪礼 Material 选项不使用 --qjfk-pet / --qjfk-race")
-        grant = qjfk_material_grant(opt.get("params"))
-        if not grant:
-            raise SystemExit(f"档位 {index} 选项 {option} 的 Material 参数无法解析：{opt.get('params')}")
-        labels = [opt.get("desc") or "", str(opt.get("params") or ""), grant["label"],
-                  f"{grant['name']}*{grant['count']}"]
-        if not any(lbl and lbl in choice for lbl in labels):
-            raise SystemExit(f"--qjfk-choice 与档位 {index} 选项 {option} 不一致，选项为「{opt['desc']}」（{opt['params']}）")
-        pet, race = 0, 0
-        label = grant["label"]
-    elif reward_type == "PetPool":
-        if pet is not None:
-            raise SystemExit("年费团队送豪礼 PetPool 选项不使用 --qjfk-pet（请用 --qjfk-race 指定候选精灵 raceId）")
-        if race is None or int(race) <= 0:
-            raise SystemExit("年费团队送豪礼 PetPool 选项需要 --qjfk-race 指定候选精灵 raceId")
-        cand = qjfk_pet_pool_candidate(int(race))
-        if not cand:
-            raise SystemExit(f"raceId={race} 不在年费团队送豪礼精灵池候选范围内")
-        if cand["name"] not in choice:
-            raise SystemExit(
-                f"--qjfk-choice 与候选精灵不一致，应为「{cand['name']}」"
-                f"（raceId={cand['raceId']}，{cand['kind']}，池索引 {cand['poolIndex']}）"
-            )
-        if cand["kind"] == "PetOpen" and not cand["prereq"]:
-            raise SystemExit(f"raceId={race} 的 PetOpen 候选缺少官方进化前置配置，拒绝领取")
-        if cand["kind"] == "PetOpen" and int(cand.get("evoType") or 0) not in (1, 2, 3):
-            raise SystemExit(f"raceId={race} 的 PetOpen 候选缺少有效官方 evoType，拒绝领取")
-        pool_index = int(cand["poolIndex"])
-        pool_kind = cand["kind"]
-        prereq = list(cand["prereq"])
-        pet = 0
-        race = int(cand["raceId"])
-        label = cand["name"]
-        evo_entry = qjfk_pet_evo_entry(race) or {}
-        try:
-            evolve_evi = int(evo_entry.get("cmdEvoId") or 0)
-        except (TypeError, ValueError):
-            evolve_evi = 0
-        evolve_required_races = [int(x) for x in (evo_entry.get("requiredRaces") or []) if int(x) > 0]
-        try:
-            evolve_type = int(evo_entry.get("evoType") or 0)
-        except (TypeError, ValueError):
-            evolve_type = 0
-        evolve_type_label = str(evo_entry.get("evoTypeLabel") or "")
-        if pool_kind == "PetOpen":
-            if evolve_evi <= 0:
-                raise SystemExit(f"raceId={race} 的 PetOpen 候选缺少官方 cmdEvoId，拒绝领取")
-            if not evolve_required_races or set(prereq) != set(evolve_required_races):
-                raise SystemExit(f"raceId={race} 的官方 requiredRaces 与候选前置配置不一致，拒绝领取")
-        if evolve:
-            if pool_kind != "PetOpen":
-                raise SystemExit("--qjfk-evolve 仅支持 PetPool 的 PetOpen 候选（PetGain 已直接入库）")
-            if not (evolve_type in (2, 3) or "进化" in evolve_type_label):
-                raise SystemExit(
-                    f"raceId={race} 官方 evoType={evolve_type}（{evolve_type_label or '未知'}）不支持放入前置进化，拒绝执行 --qjfk-evolve"
-                )
-            if evolve_evi <= 0:
-                raise SystemExit(f"raceId={race} 缺少官方 cmdEvoId，无法执行 --qjfk-evolve")
-            if not evolve_required_races or not set(prereq).issubset(set(evolve_required_races)):
-                raise SystemExit(f"raceId={race} 的官方 requiredRaces 与候选前置配置不一致，拒绝执行 --qjfk-evolve")
-    else:
-        raise SystemExit("当前仅支持年费团队送豪礼 Strengthen/Material/PetPool 自选档位按契约领取")
-    if not os.path.isfile(task_path):
-        raise SystemExit(f"任务契约不存在：{task_path}")
-    guard_select_step(task_path, choice)
-    return {
-        "task": os.path.abspath(task_path),
-        "index": int(index), "option": int(option), "choice": choice,
-        "rewardType": reward_type, "pet": int(pet) if pet is not None else 0,
-        "race": int(race) if race is not None else 0,
-        "poolIndex": pool_index, "poolKind": pool_kind, "prereq": prereq,
-        "evolve": bool(evolve), "evolveEvi": evolve_evi,
-        "evolveRequiredRaces": evolve_required_races,
-        "evolveType": evolve_type, "evolveTypeLabel": evolve_type_label,
-        "directNew": bool(pool_kind == "PetOpen" and evolve_type in (1, 3)),
-        "evolvePet": int(evolve_pet) if (evolve and evolve_pet is not None) else 0,
-        "grant": grant,
-        "desc": opt["desc"], "label": label,
-        "params": opt["params"],
-    }
-
-
-def guard_select_step(task_path: str, choice: str, prefix: str = "选TA：") -> None:
-    """在调用游戏写接口前，复用项目 kind:select 门禁校验用户确认与最终选项名。"""
-    guard = os.path.join(HERE, "aoqi-op-guard.py")
-    surface = f"{prefix}{choice}"
-    cmd = [sys.executable, guard, "step", "--task", os.path.abspath(task_path), "--surface", surface]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        msg = (proc.stderr or proc.stdout or "gate failed").strip()
-        raise SystemExit("操作门禁未通过（" + surface + "）：" + msg)
 
 
 def main(argv: list[str] | None = None) -> int:

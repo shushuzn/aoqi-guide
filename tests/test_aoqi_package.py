@@ -307,7 +307,8 @@ def test_spirits_index_package_shared():
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         if name == "archive_spirits.py":
             source = open(os.path.join(ROOT, "aoqi", "spirits_archive.py"), encoding="utf-8").read()
-        assert "from aoqi import spirits_index" in source, name
+        assert ("from aoqi import spirits_index" in source
+                or "from aoqi import (" in source and "spirits_index" in source), name
     scan_pkg = open(os.path.join(ROOT, "aoqi", "cultivation_scan.py"), encoding="utf-8").read()
     assert "spirits_index" in scan_pkg
     pkg = open(os.path.join(ROOT, "aoqi", "challenge_candidates.py"), encoding="utf-8").read()
@@ -789,15 +790,19 @@ def test_newbietraining_fallback_package_shared():
     from aoqi import newbietraining_fallback as fb
     assert callable(fb.run_fallback) and callable(fb.main)
     pkg = open(os.path.join(ROOT, "aoqi", "newbietraining_fallback.py"), encoding="utf-8").read()
+    infer = open(os.path.join(ROOT, "aoqi", "newbietraining_battle_infer.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     assert "pet_matching.make_pet_sid_resolver" in pkg
-    assert "from sim import replay_gate as REPLAY_GATE" in pkg
+    assert "from sim import replay_gate as REPLAY_GATE" in infer
+    assert "from aoqi.newbietraining_fallback" not in infer
+    assert "def build_model_name_map(" not in pkg and "def observe_first_actions(" not in pkg
+    assert "build_model_name_map," in pkg and "observe_first_actions," in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-newbietraining-fallback.py"), encoding="utf-8").read()
     assert "from aoqi.newbietraining_fallback import *" in wrapper and "def run_fallback(" not in wrapper
     lcw = open(os.path.join(SCRIPTS, "aoqi-lingchuwen.py"), encoding="utf-8").read()
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in lcw
     assert "newbietraining_fallback_lcw" not in lcw and "importlib" not in lcw
-    print("  ok  逐梦失败本地回退由 aoqi.newbietraining_fallback 统一提供，灵初问脚本静态导入")
+    print("  ok  逐梦失败本地回退由 aoqi.newbietraining_fallback 统一提供，战报反推无循环依赖")
 
 def test_newbietraining_auto_package_shared():
     from aoqi import newbietraining as nb
@@ -805,11 +810,14 @@ def test_newbietraining_auto_package_shared():
     assert callable(nb.run_auto_challenge) and nb.run_auto_challenge is na.run_auto_challenge
     auto_src = open(os.path.join(ROOT, "aoqi", "newbietraining_auto.py"), encoding="utf-8").read()
     assert "importlib" not in auto_src and "spec_from_file_location" not in auto_src
+    assert "def _nb(" not in auto_src and "def build_js(" not in auto_src and "from aoqi import newbietraining" not in auto_src
+    assert "from aoqi.newbietraining_js import build_action, build_formation_js, build_js" in auto_src
+    assert "from aoqi.newbietraining_protocol import" in auto_src
     assert "def run_auto_challenge(" in auto_src and len(auto_src.splitlines()) < 680
     pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
     assert "from aoqi.newbietraining_auto import run_auto_challenge" in pkg
     assert "def run_auto_challenge(" not in pkg and len(pkg.splitlines()) < 1500
-    print("  ok  逐梦之途自动挑战循环由 aoqi.newbietraining_auto 提供，入口保留动态代理与再导出")
+    print("  ok  逐梦之途自动挑战循环静态依赖公共模块，入口无代理壳")
 
 def test_reback_exchange_package_shared():
     from aoqi import reback_exchange as rx
@@ -885,7 +893,7 @@ def test_newbietraining_loop_runner_and_battle_infer_shared():
     infer = open(os.path.join(ROOT, "aoqi", "newbietraining_battle_infer.py"), encoding="utf-8").read()
     assert "from aoqi.newbietraining_battle_infer import (" in fb
     assert "importlib" not in infer and "spec_from_file_location" not in infer
-    assert len(fb.splitlines()) < 1400 and len(infer.splitlines()) < 760
+    assert len(fb.splitlines()) < 1400 and len(infer.splitlines()) < 820
     print("  ok  逐梦闭环主循环与战报反推分别由 newbietraining_loop_runner/battle_infer 提供，入口保留注入与再导出")
 
 def test_scan_core_package_shared():
@@ -952,7 +960,8 @@ def test_activity_core_package_shared():
     assert "def summarize(" not in script and len(script.splitlines()) < 600
     assert "def _parse_qjfk_pet_pool(" not in script and "\n_enrich_qjfk_pet_pool()" not in script
     assert "REBACK_TASK_RULES_LV4 =" not in script and "QJFK_REWARDS = [" not in script
-    assert "def build_qjfk_select_config(" in script and "def _enrich_qjfk_pet_pool(" in script
+    assert "def build_qjfk_select_config(" not in script and "def _enrich_qjfk_pet_pool(" not in script
+    assert "def qjfk_pet_evo_entry(" not in script and len(script.splitlines()) < 240
     print("  ok  活动汇总/领取 JS/选择契约配置核心由 aoqi.activity_core 统一提供，脚本保留静态入口与 CLI")
 
 def test_activity_cli_package_shared():
@@ -962,7 +971,8 @@ def test_activity_cli_package_shared():
     assert "importlib" not in src and "spec_from_file_location" not in src
     assert "def run_main(" in src and len(src.splitlines()) < 260
     act = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
-    assert "from aoqi.activity_cli import run_main" in act and "def build_qjfk_select_config(" in act
+    assert "from aoqi.activity_cli import run_main" in act and "def build_qjfk_select_config(" not in act
+    assert "build_qjfk_select_config," in act
     assert "load_api=load_api_module" in act and "build_qjfk_select_config=build_qjfk_select_config" in act
     assert "ap = argparse.ArgumentParser" not in act and len(act.splitlines()) < 400
     print("  ok  活动 CLI 主流程由 aoqi.activity_cli 提供，脚本保留可注入 loader/QJFK 入口与薄包装")
@@ -1590,6 +1600,35 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
             offenders.append(name)
     assert offenders == [], offenders
     print("  ok  培养/采集核心由 aoqi.cultivate/aoqi.cultivation_scan 统一提供，脚本全量清零动态加载")
+
+def test_shared_protocol_parsing_xt_js_pet_common_package():
+    from aoqi import parsing as PARSING
+    from aoqi import pet_common as PET_COMMON
+    from aoqi import shop_support as SHOP_SUPPORT
+    from aoqi import xt_js as XT_JS
+    assert PARSING.to_int("12") == 12 and PARSING.to_bool_optional("yes") is True
+    assert PARSING.to_int_reject_bool(True) is None and PARSING.now_utc_iso().endswith("Z")
+    assert "SocketClient" in XT_JS.build_xt_js("Ext", "cmd", {})
+    assert "SocketClient" in XT_JS.build_xt_js_nullable("Ext", "cmd", None)
+    assert PET_COMMON.parse_view_pet({"p": {"id": 1}})["id"] == 1
+    assert SHOP_SUPPORT.material_label(8, 1) == "金币"
+    assert callable(SHOP_SUPPORT.parse_limit) and callable(SHOP_SUPPORT.pick_inventory_keys)
+    for module_name in ("league_shop", "eternalbattlefield_shop"):
+        src = open(os.path.join(ROOT, "aoqi", f"{module_name}.py"), encoding="utf-8").read()
+        assert "无法解析限购" not in src and "def option_owned(" not in src
+        assert "for pick in picks" not in src and 'pv = raw.get("pv")' not in src
+    for module_name in ("daily_core", "mail", "vipgift", "multiform", "pet_basic", "petskin"):
+        src = open(os.path.join(ROOT, "aoqi", f"{module_name}.py"), encoding="utf-8").read()
+        assert "def build_xt_js(" not in src, module_name
+    for module_name in ("arena", "daily_core", "mail", "pet_basic", "vipgift"):
+        src = open(os.path.join(ROOT, "aoqi", f"{module_name}.py"), encoding="utf-8").read()
+        assert "def _as_int(" not in src and "def _as_bool(" not in src, module_name
+    claim_src = open(os.path.join(ROOT, "aoqi", "claim_check.py"), encoding="utf-8").read()
+    assert "return _to_int(value, default)" in claim_src and "return int(value)" not in claim_src
+    scan = open(os.path.join(SCRIPTS, "aoqi-scan.py"), encoding="utf-8").read()
+    assert "def _load_spirits_index(" not in scan and "spirits_index" in scan
+    print("  ok  公共解析/时间、发包 JS、精灵查看协议与商店 helper 单一来源，无重复定义")
+
 
 def main():
     tests = [value for name, value in sorted(globals().items())

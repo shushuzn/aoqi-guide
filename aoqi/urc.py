@@ -10,6 +10,7 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_int_reject_bool as _as_int
 
 URC_ACT_ID = 5606
 CMD_INFO = "1019_0"
@@ -70,13 +71,6 @@ def load_pet_acquire_module() -> Any:
     return pet_acquire
 
 
-def _as_int(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 def build_info_js(wait_ms: int = 8000) -> str:
     cfg = {"waitMs": max(1000, int(wait_ms)), "ai": URC_ACT_ID, "cmd": CMD_INFO}

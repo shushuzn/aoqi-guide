@@ -8,8 +8,12 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import types
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from aoqi import activity_core as core_mod  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -211,7 +215,7 @@ def test_select_constants_and_config():
         raise AssertionError("未知自选 index 应被拒绝")
     # 门禁通过时生成配置（mock guard 调用）
     calls = []
-    old_run = mod.subprocess.run
+    old_run = core_mod.subprocess.run
     class R:
         returncode = 0
         stdout = ""
@@ -219,23 +223,23 @@ def test_select_constants_and_config():
     def fake_run(cmd, **kw):
         calls.append(cmd)
         return R()
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         cfg = mod.build_select_config("/tmp/aoqi-test-select-task.json", 2, "[灵初]业火虚无·伏妖", 7115, ["reback-login"], True)
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert cfg["index"] == 2 and cfg["day"] == 3 and cfg["choice"] == "[灵初]业火虚无·伏妖"
     assert cfg["race"] == 7115 and len(cfg["candidates"]) == 93
     assert calls and calls[0][-2:] == ["--surface", "选TA：[灵初]业火虚无·伏妖"]
     js = mod.build_activity_js(["reback-login"], True, 1050, 8000, cfg)
     assert '"select":' in js and "7115" in js and "1039_0_1" in js
     # 回归签到第 1 天「通灵师任选」Choice 配置
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         dcfg = mod.build_select_config(
             "/tmp/aoqi-test-select-task.json", 0, "[灵初]封魔安魂·黛安娜", 7190, ["reback-login"], True)
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert dcfg["mode"] == "choice" and dcfg["index"] == 0 and dcfg["option"] == 9
     assert dcfg["kind"] == "PetOpen" and dcfg["race"] == 7190
     assert dcfg["evoType"] == 3 and dcfg["evi"] == 800 and dcfg["prereq"] == [6001]
@@ -244,7 +248,7 @@ def test_select_constants_and_config():
     assert "runRebackChoice" in djs and '"kind":"PetOpen"' in djs and '"option":9' in djs
     assert '"evoType":3' in djs and '"evi":800' in djs and '"prereq":[6001]' in djs
     # 年费团队送豪礼 Strengthen 自选配置
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         qcfg = mod.build_qjfk_select_config(
         "/tmp/aoqi-test-select-task.json", 2, 1,
@@ -252,7 +256,7 @@ def test_select_constants_and_config():
             ["qjfk"], True,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert qcfg["index"] == 2 and qcfg["option"] == 1 and qcfg["pet"] == 218 and qcfg["race"] == 7067
     assert qcfg["rewardType"] == "Strengthen" and qcfg["grant"] is None
     assert qcfg["params"] == "62?4:1248:1"
@@ -260,13 +264,13 @@ def test_select_constants_and_config():
     qjs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, qcfg)
     assert '"qjfkSelect":' in qjs and "5920" in qjs and "7067" in qjs
     # 年费团队送豪礼 Material 自选配置（index 3：经验元魂×200 / 聚星石×200）
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         mcfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 3, 1, "聚星石×200", None, None, ["qjfk"], True,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert mcfg["index"] == 3 and mcfg["option"] == 1 and mcfg["pet"] == 0 and mcfg["race"] == 0
     assert mcfg["rewardType"] == "Material" and mcfg["label"] == "聚星石×200"
     assert mcfg["grant"] == {"type": 4, "id": 2076, "count": 200, "name": "聚星石", "label": "聚星石×200"}
@@ -288,7 +292,7 @@ def test_select_constants_and_config():
         else:
             raise AssertionError(f"Material 非法参数应被拒绝：{kwargs}")
     # 年费团队送豪礼 PetPool 精灵自选配置（官方池内顺序 ch 与前置校验元数据）
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         pcfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 4, 0,
@@ -296,7 +300,7 @@ def test_select_constants_and_config():
             ["qjfk"], True,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert pcfg["index"] == 4 and pcfg["option"] == 0 and pcfg["pet"] == 0 and pcfg["race"] == 7006
     assert pcfg["rewardType"] == "PetPool" and pcfg["label"] == "[灵初]造赋王者·以撒"
     assert pcfg["poolIndex"] == 6 and pcfg["poolKind"] == "PetOpen" and pcfg["prereq"] == [5264]
@@ -308,37 +312,37 @@ def test_select_constants_and_config():
     assert '"qjfkSelect":' in pjs and '"rewardType":"PetPool"' in pjs
     assert '"qjfkPetPool":' in pjs and '"poolIndex":6' in pjs
     # PetPool PetGain 候选（直接获得，不需要前置）
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         gcfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 1, 0,
             "[灵初]玄秘洞微·玄皇", None, 7011, ["qjfk"], True,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert gcfg["poolIndex"] == 41 and gcfg["poolKind"] == "PetGain" and gcfg["prereq"] == [] and gcfg["race"] == 7011
     assert gcfg["evolve"] is False and gcfg["evolveEvi"] == 0
     # --qjfk-evolve 只允许 PetOpen；PetGain 直接入库、Material/Strengthen 非精灵池均拒绝
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         ecfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 4, 0,
             "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert ecfg["evolve"] is True and ecfg["evolveEvi"] == 769 and ecfg["evolveRequiredRaces"] == [5264]
     assert ecfg["evolvePet"] == 0 and ecfg["evolveType"] == 3
     ejs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, ecfg)
     assert '"evolve":true' in ejs and '"evolveEvi":769' in ejs
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         ecfg_pet = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 4, 0,
             "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True, 11,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert ecfg_pet["evolvePet"] == 11
     epjs = mod.build_activity_js(["qjfk"], True, 1050, 8000, None, ecfg_pet)
     assert '"evolvePet":11' in epjs
@@ -356,11 +360,12 @@ def test_select_constants_and_config():
         else:
             raise AssertionError(f"--qjfk-evolve 非法组合应被拒绝：{kwargs}")
     # 官方 evoType=1（仅新获得）不允许放入前置进化
-    orig_entry = mod.qjfk_pet_evo_entry
-    mod.qjfk_pet_evo_entry = lambda race_id: {
+    from aoqi import activity_core as ac
+    orig_entry = ac.qjfk_pet_evo_entry
+    ac.qjfk_pet_evo_entry = lambda race_id: {
         "cmdEvoId": 769, "requiredRaces": [5264], "evoType": 1, "evoTypeLabel": "仅新获得",
     }
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         try:
             mod.build_qjfk_select_config(
@@ -372,8 +377,8 @@ def test_select_constants_and_config():
         else:
             raise AssertionError("evoType=1 不允许 --qjfk-evolve")
     finally:
-        mod.qjfk_pet_evo_entry = orig_entry
-        mod.subprocess.run = old_run
+        ac.qjfk_pet_evo_entry = orig_entry
+        core_mod.subprocess.run = old_run
     # PetPool 非法参数：不接受 --qjfk-pet，必须给候选 raceId 且 choice 包含候选名
     for kwargs in (
         dict(index=4, option=0, choice="[灵初]造赋王者·以撒", pet=154, race=7006),
@@ -395,7 +400,7 @@ def test_select_constants_and_config():
     else:
         raise AssertionError("年费自选缺少 --apply 应被拒绝")
     # 非候选 race 应被拒绝
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         try:
             mod.build_select_config("/tmp/aoqi-test-select-task.json", 2, "x", 1234, ["reback-login"], True)
@@ -404,7 +409,7 @@ def test_select_constants_and_config():
         else:
             raise AssertionError("非候选 race 应被拒绝")
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     # 回归抽皮肤皮肤任选：已批准 kind:select 配置与门禁
     assert mod.build_reback_skin_draw_config(None, ["reback-skin"], False) == 0
     assert mod.build_reback_skin_draw_config(0, ["reback-skin"], False) == 0
@@ -417,17 +422,17 @@ def test_select_constants_and_config():
         else:
             raise AssertionError("非法抽皮肤抽奖参数应被拒绝: %r" % (args,))
     assert mod.build_reback_skin_select_config(None, None, None, ["reback-skin"], False) is None
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         scfg = mod.build_reback_skin_select_config(
             "/tmp/aoqi-test-select-task.json", 11, "P92·正理", ["reback-skin"], True)
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert scfg["option"] == 11 and scfg["name"] == "P92·正理" and scfg["kind"] == "PetSkin"
     assert calls[-1][-2:] == ["--surface", "选TA：P92·正理"]
     assert mod.build_reback_skin_progress_select_config(
         None, None, None, None, None, None, ["reback-skin"], False) is None
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         pcfg_nick = mod.build_reback_skin_progress_select_config(
             "/tmp/aoqi-test-select-task.json", 0, 1, "林踪传奇昵称卡", None, None, ["reback-skin"], True)
@@ -436,7 +441,7 @@ def test_select_constants_and_config():
         pcfg_mat = mod.build_reback_skin_progress_select_config(
             "/tmp/aoqi-test-select-task.json", 1, 1, "聚星精华*50", None, None, ["reback-skin"], True)
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert pcfg_nick["kind"] == "Material" and pcfg_nick["choiceType"] == "nickname" and pcfg_nick["material"] == "128:2:1"
     assert pcfg_pet["kind"] == "StrengthenCombo" and pcfg_pet["choiceType"] == "strengthenCombo"
     assert pcfg_pet["pet"] == 501 and pcfg_pet["chain"] == -1 and pcfg_pet["combo"] == "83"
@@ -872,7 +877,7 @@ global.window = { AQLib: {
 def test_reback_login_day1_choice_js_mock_flow():
     mod = load_mod()
     calls = []
-    old_run = mod.subprocess.run
+    old_run = core_mod.subprocess.run
     class R:
         returncode = 0
         stdout = ""
@@ -881,12 +886,12 @@ def test_reback_login_day1_choice_js_mock_flow():
         calls.append(cmd)
         return R()
     open("/tmp/aoqi-test-select-task.json", "w").write("{}")
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         cfg = mod.build_select_config(
             "/tmp/aoqi-test-select-task.json", 0, "[灵初]封魔安魂·黛安娜", 7190, ["reback-login"], True)
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     js_text = mod.build_activity_js(["reback-login"], True, 0, 8000, cfg)
     node_script = r"""
 const fs = require('fs');
@@ -1793,11 +1798,11 @@ def test_yp_preview_plan_config():
         class R:
             returncode = 0
             stdout = ""; stderr = ""
-        old_run = mod.subprocess.run
+        old_run = core_mod.subprocess.run
         def fake_run(cmd, **kw):
             calls.append(cmd)
             return R()
-        mod.subprocess.run = fake_run
+        core_mod.subprocess.run = fake_run
         try:
             rows = mod.build_yp_preview_plan_config(
                 task, "0:2,4:1,12:1,8:1", ["0:101", "0:101", "8:101"], ["yp-preview"], True, owned,
@@ -1845,7 +1850,7 @@ def test_yp_preview_plan_config():
                 else:
                     raise AssertionError(f"非法计划未被拒绝：{plan} {targets} {owned_path}")
         finally:
-            mod.subprocess.run = old_run
+            core_mod.subprocess.run = old_run
         assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, rows) is True
         assert mod.needs_owned_refresh_before_apply(["yp-preview"], None, None, []) is False
         assert mod.needs_owned_refresh_before_apply(["qjfk"], None, {"rewardType": "Material"}) is False
@@ -2278,7 +2283,7 @@ def test_qjfk_material_js_mock_flow():
     mod = load_mod()
     open("/tmp/aoqi-test-select-task.json", "w").write("{}")
     calls = []
-    old_run = mod.subprocess.run
+    old_run = core_mod.subprocess.run
 
     class R:
         returncode = 0
@@ -2289,13 +2294,13 @@ def test_qjfk_material_js_mock_flow():
         calls.append(cmd)
         return R()
 
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         cfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 3, 1, "聚星石×200", None, None, ["qjfk"], True,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     js = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg)
     state = _qjfk_mock_state(3, "4:2076", 846, 103, 1, 200)
     r = _run_qjfk_material_js_with_mock(js, state)
@@ -2313,13 +2318,13 @@ def test_qjfk_material_js_mock_flow():
     assert len(writes) == 1 and writes[0]["payload"]["ch"] == 1 and writes[0]["payload"]["bi"] == 103
     assert r["raw"]["b103"]["oo"] is True and r["materials"]["4:2076"] == 1046
     # index 1 选项 1 的 Material serverIndex=73，ch 必须取选项 serverIndex 而不是 option index
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         cfg2 = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 1, 1, "聚星精华×200", None, None, ["qjfk"], True,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     js2 = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg2)
     state2 = _qjfk_mock_state(1, "4:2078", 193, 101, 73, 200)
     r2 = _run_qjfk_material_js_with_mock(js2, state2)
@@ -2353,7 +2358,7 @@ def test_qjfk_petpool_js_mock_flow():
     mod = load_mod()
     open("/tmp/aoqi-test-select-task.json", "w").write("{}")
     calls = []
-    old_run = mod.subprocess.run
+    old_run = core_mod.subprocess.run
 
     class R:
         returncode = 0
@@ -2364,14 +2369,14 @@ def test_qjfk_petpool_js_mock_flow():
         calls.append(cmd)
         return R()
 
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         cfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 4, 0,
             "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     js = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg)
     # PetOpen：拥有前置 5264，写入 ch=官方池索引 6、bi=104，回读已领取
     state = _qjfk_petpool_mock_state(4, [{"raceId": 5264, "id": 11, "bag": "pack"}], 104, 6)
@@ -2417,14 +2422,14 @@ def test_qjfk_petpool_js_mock_flow():
     assert r_bad["raw"]["b104"]["oo"] is True
     assert not [c for c in r_bad["calls"] if c["cmd"] == "1022_1"]
     # 同上但显式 --qjfk-evolve：无前置时串接 1022_1 {pi:-1, ch:0} 直接新获得并回读目标
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         dcfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 4, 0,
             "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True, None,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     djs = mod.build_activity_js(["qjfk"], True, 0, 4000, None, dcfg)
     dstate = _qjfk_petpool_mock_state(4, [{"raceId": 6547, "id": 12, "bag": "vip"}], 104, 6)
     dstate["expect"]["evolve"] = {
@@ -2452,14 +2457,14 @@ def test_qjfk_petpool_js_mock_flow():
     assert act_own["ok"] is False and "已拥有目标精灵" in act_own["select"]["error"]
     assert not [c for c in r_own["calls"] if c["cmd"] == "1019_1"]
     # PetGain：直接获得候选（池索引 41，bi=101），写后确认目标进入背包
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         gcfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 1, 0,
             "[灵初]玄秘洞微·玄皇", None, 7011, ["qjfk"], True,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     gjs = mod.build_activity_js(["qjfk"], True, 0, 4000, None, gcfg)
     gstate = _qjfk_petpool_mock_state(
         1, [{"raceId": 6547, "id": 12, "bag": "vip"}], 101, 41,
@@ -2484,7 +2489,7 @@ def test_qjfk_petopen_evolve_js_mock_flow():
     mod = load_mod()
     open("/tmp/aoqi-test-select-task.json", "w").write("{}")
     calls = []
-    old_run = mod.subprocess.run
+    old_run = core_mod.subprocess.run
 
     class R:
         returncode = 0
@@ -2495,14 +2500,14 @@ def test_qjfk_petopen_evolve_js_mock_flow():
         calls.append(cmd)
         return R()
 
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         cfg = mod.build_qjfk_select_config(
             "/tmp/aoqi-test-select-task.json", 4, 0,
             "[灵初]造赋王者·以撒", None, 7006, ["qjfk"], True, True, 12,
         )
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert cfg["evolvePet"] == 12
     js = mod.build_activity_js(["qjfk"], True, 0, 4000, None, cfg)
     # 指定实例不存在 / race 非前置：必须在 1019_1 领取前拒绝，零写入
@@ -2788,7 +2793,7 @@ def test_xnb_pass_rules_and_config():
         else:
             raise AssertionError(f"应被拒绝: {kw}")
     calls = []
-    old_run = mod.subprocess.run
+    old_run = core_mod.subprocess.run
     class R:
         returncode = 0
         stdout = ""
@@ -2796,7 +2801,7 @@ def test_xnb_pass_rules_and_config():
     def fake_run(cmd, **kw):
         calls.append(cmd)
         return R()
-    mod.subprocess.run = fake_run
+    core_mod.subprocess.run = fake_run
     try:
         c1 = mod.build_xnb_pass_select_config(
             "/tmp/aoqi-test-xnb-task.json", 30, "free", 0,
@@ -2808,7 +2813,7 @@ def test_xnb_pass_rules_and_config():
             "/tmp/aoqi-test-xnb-task.json", 1, "paid", 0,
             "源兽51×1", None, None, ["xnb-pass"], True)
     finally:
-        mod.subprocess.run = old_run
+        core_mod.subprocess.run = old_run
     assert c1["petId"] == 55 and c1["raceId"] == 6471 and c1["combo"] == "92" and len(c1["candidates"]) == 128
     assert c2["option"] == 1 and c2["petId"] == 0 and c2["choice"] == "源兽碎片×38"
     assert c3["level"] == 1 and c3["option"] == 0 and c3["tier"] == "paid" and c3["choice"] == "源兽51×1"
@@ -3124,11 +3129,12 @@ def test_owned_cache_loader_strict():
 
 def test_qjfk_enrich_rejects_missing_or_invalid_evo_entries():
     mod = load_mod()
-    orig = mod.qjfk_pet_evo_entry
+    from aoqi import activity_core as ac
+    orig = ac.qjfk_pet_evo_entry
     try:
         for ret, needle in ((None, "官方进化配置缺少"), ({"evoType": "bad"}, "evoType 非法"),
                             ({"evoType": 9}, "evoType 不支持")):
-            mod.qjfk_pet_evo_entry = lambda race_id, _ret=ret: _ret
+            ac.qjfk_pet_evo_entry = lambda race_id, _ret=ret: _ret
             try:
                 mod._enrich_qjfk_pet_pool()
             except ValueError as exc:
@@ -3136,7 +3142,7 @@ def test_qjfk_enrich_rejects_missing_or_invalid_evo_entries():
             else:
                 raise AssertionError(f"应拒绝异常 QJFK 进化配置：{ret}")
     finally:
-        mod.qjfk_pet_evo_entry = orig
+        ac.qjfk_pet_evo_entry = orig
         mod._enrich_qjfk_pet_pool()
     print("  ok  年费自选候选池拒绝缺失/非法 evoType，不再静默默认 0")
 

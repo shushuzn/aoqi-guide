@@ -11,6 +11,7 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_int as _as_int_or_none
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.join(REPO, "scripts")
@@ -413,13 +414,6 @@ def pair_status(state: dict[str, Any], summoner_id: int, summoned_id: int) -> di
         "partiallyBound": (sm_ok or tm_ok) and not (sm_ok and tm_ok),
     }
 
-def _as_int_or_none(value: Any) -> int | None:
-    if value is None or value == "":
-        return None
-    try:
-        return int(value)
-    except Exception:
-        return None
 
 def contract_terms(state: dict[str, Any], pair: dict[str, Any] | None) -> dict[str, Any] | None:
     """按官方配置和 2_1_23 信息计算金币契约材料缺失项与金币价格（不含钻石路线）。"""

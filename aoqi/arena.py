@@ -12,6 +12,8 @@ import re
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_bool as _as_bool
+from aoqi.parsing import to_int_reject_bool as _as_int
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HERE = os.path.join(REPO, "scripts")
@@ -58,20 +60,7 @@ ERROR_TEXT = {
     1048: "上阵精灵不符合条件", 1051: "当前阵型类型不符合要求",
 }
 
-def _as_int(value: Any) -> int | None:
-    if value is None or value == "" or isinstance(value, bool):
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
-def _as_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    return str(value).strip().lower() in ("true", "1", "yes")
 
 def build_xt_js(ext: str, cmd: str, payload: dict[str, Any] | None, wait_ms: int = 8000,
                 *, arena_change_set: bool = False, with_ci: bool = False) -> str:

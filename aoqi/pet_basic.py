@@ -6,12 +6,23 @@ CLI `main` 与静态兼容导出。
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import os
 from typing import Any
 
+from aoqi import pet_common as PET_COMMON
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_bool_optional as _as_bool
+from aoqi.parsing import to_int as _as_int
+
+build_xt_js = PET_COMMON.build_xt_js
+build_view_js = PET_COMMON.build_view_js
+parse_view_pet = PET_COMMON.parse_view_pet
+_pet_by_id = PET_COMMON.pet_by_id
+
+def _classify_response(resp: Any, mode: str) -> dict[str, Any]:
+    # rename 兼容缺失 r 但 r=0 视为失败；heal/follow 历史兼容 r=0/空串/缺失 r。
+    return PET_COMMON.classify_response(resp, mode)
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HERE = os.path.join(REPO, "scripts")
@@ -92,56 +103,9 @@ def build_read_js() -> str:
   }
 }))()"""
 
-def build_xt_js(ext: str, cmd: str, payload: dict[str, Any] | None, wait_ms: int = 8000) -> str:
-    cfg = {"ext": ext, "cmd": cmd, "payload": payload, "waitMs": max(1000, int(wait_ms))}
-    return r"""(() => new Promise((resolve) => {
-  const A = window.AQLib;
-  const sock = A && A.SocketClient && A.SocketClient.instance;
-  if (!A || !sock) { resolve({ __error: 'SocketClient 未就绪' }); return; }
-  const cfg = __CONFIG__;
-  const payload = cfg.payload === null ? null : Object.assign({}, cfg.payload || {});
-  let done = false;
-  const finish = (v) => {
-    if (done) return;
-    done = true;
-    try { sock.removeEventListener(cfg.cmd, on); } catch (e) {}
-    clearTimeout(timer);
-    resolve(v);
-  };
-  const on = (e) => finish((e && e.params) ? e.params : (e || {}));
-  const timer = setTimeout(() => finish({ __timeout: true }), cfg.waitMs);
-  try {
-    sock.addEventListener(cfg.cmd, on);
-    sock.sendXtMessage(cfg.ext, cfg.cmd, payload);
-  } catch (err) {
-    finish({ __error: String((err && err.message) || err) });
-  }
-}))()""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
-def build_view_js(pet_id: int, wait_ms: int = 8000) -> str:
-    return build_xt_js(PET_EXT, CMD_VIEW_SINGLE, {"pi": int(pet_id)}, wait_ms)
 
-def _as_bool(value: Any) -> bool | None:
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    text = str(value).strip().lower()
-    if text in ("true", "1", "yes"):
-        return True
-    if text in ("false", "0", "no", ""):
-        return False
-    return None
 
-def _as_int(value: Any) -> int | None:
-    if value is None or value == "":
-        return None
-    try:
-        return int(value)
-    except Exception:
-        return None
 
 def heal_cost_for_pet(level: int | None, cur_hp: int | None, max_hp: int | None) -> int | None:
     if level is None or cur_hp is None or max_hp is None or max_hp <= 0:
@@ -220,11 +184,6 @@ def summarize_state(state: dict[str, Any]) -> dict[str, Any]:
         "pets": state["pets"],
     }
 
-def _pet_by_id(state: dict[str, Any], pet_id: int) -> dict[str, Any] | None:
-    for pet in state.get("pets") or []:
-        if int(pet["id"]) == int(pet_id):
-            return pet
-    return None
 
 def make_heal_plan(state: dict[str, Any]) -> dict[str, Any]:
     blocked: list[str] = []
@@ -395,11 +354,6 @@ def make_plan(op: str, state: dict[str, Any], pet_id: int | None = None,
         return make_rename_plan(state, pet_id, name)
     raise ValueError(f"未知 op：{op}")
 
-def _classify_response(resp: Any, mode: str) -> dict[str, Any]:
-    # rename 兼容缺失 r 但 r=0 视为失败；heal/follow 历史兼容 r=0/空串/缺失 r。
-    return WRITE_UTILS.classify_write_resp(
-        resp, require_r=False, allow_r_zero=(mode in ("heal", "follow")),
-    )
 
 def _response_error(resp: Any, mode: str) -> str | None:
     if mode not in ("rename", "heal", "follow"):
@@ -420,20 +374,6 @@ def _response_error(resp: Any, mode: str) -> str | None:
         dollar_prefix="服务端异常", missing_r_text="回包缺少 r", r_formatter=_r_text,
     )
 
-def parse_view_pet(resp: Any) -> dict[str, Any]:
-    if not isinstance(resp, dict):
-        raise RuntimeError(f"单只精灵回包不是对象：{resp!r}")
-    if resp.get("__timeout"):
-        raise RuntimeError("读取单只精灵详情超时")
-    if resp.get("__error"):
-        raise RuntimeError(f"读取单只精灵详情失败：{resp['__error']}")
-    if (resp.get("$") is not None and str(resp.get("$")) != ""
-            and not WRITE_UTILS.is_nonfatal_dollar(resp.get("$"))):
-        raise RuntimeError(f"读取单只精灵详情服务端异常：$={resp['$']}")
-    p = resp.get("p")
-    if not isinstance(p, dict):
-        raise RuntimeError(f"单只精灵回包缺少 p：{resp!r}")
-    return p
 
 def pet_display_name(raw: dict[str, Any]) -> str:
     custom = str(raw.get("customName") or "").strip()

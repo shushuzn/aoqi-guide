@@ -49,7 +49,6 @@ from aoqi.spirits_archive import (  # noqa: E402,F401
     UA,
     _evo_key,
     _evolution_title_names,
-    _load_spirits_index,
     _repo_root,
     api_extra_record,
     api_fields,

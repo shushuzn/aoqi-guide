@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import datetime as dt
 import fcntl
 import json
 import os
@@ -34,6 +33,8 @@ import urllib.error
 import urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+from aoqi.parsing import now_utc_iso as _now_utc  # noqa: F401
 
 from . import api_client, credentials
 from .paths import (
@@ -59,8 +60,6 @@ class SessionError(RuntimeError):
     """共享登录会话无法启动或不可用。"""
 
 
-def _now_utc() -> str:
-    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _paths(login_dir: str | None = None) -> dict:

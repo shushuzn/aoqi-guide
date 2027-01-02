@@ -12,19 +12,74 @@ from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
 from aoqi.newbietraining_errors import FallbackError
+from sim import replay_gate as REPLAY_GATE
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIM_DIR = os.path.join(REPO, "sim")
 
+_MODEL_NAME_MAP = None
+_REPLAY_GATE = None
+
+
+def _load_replay_gate():
+    global _REPLAY_GATE
+    if _REPLAY_GATE is None:
+        _REPLAY_GATE = REPLAY_GATE
+    return _REPLAY_GATE
+
 
 def build_model_name_map() -> dict[str, str]:
-    from aoqi.newbietraining_fallback import build_model_name_map as _impl
-    return _impl()
+    """模型名 → sid；同名多形态优先非「敌方版本」的唯一模型，否则视为歧义不猜测。"""
+    global _MODEL_NAME_MAP
+    if _MODEL_NAME_MAP is not None:
+        return _MODEL_NAME_MAP
+    groups: dict[str, list[tuple[str, bool]]] = {}
+    models_dir = os.path.join(SIM_DIR, "models")
+    for fn in os.listdir(models_dir):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(models_dir, fn), encoding="utf-8") as fh:
+                md = json.load(fh)
+        except Exception:
+            continue
+        if not isinstance(md, dict):
+            continue
+        name = str(md.get("name") or "")
+        sid = str(md.get("sid") or fn[:-5])
+        if not name:
+            continue
+        is_enemy = str(md.get("notes") or "").startswith("敌方版本")
+        groups.setdefault(name, []).append((sid, is_enemy))
+    names: dict[str, str] = {}
+    for name, items in groups.items():
+        unique = sorted({sid for sid, _ in items})
+        if len(unique) == 1:
+            names[name] = unique[0]
+            continue
+        own_like = sorted({sid for sid, is_enemy in items if not is_enemy})
+        if len(own_like) == 1:
+            names[name] = own_like[0]
+    _MODEL_NAME_MAP = names
+    return names
 
 
 def observe_first_actions(br: dict[str, Any] | None) -> dict[int, dict[Any, dict[str, Any]]]:
-    from aoqi.newbietraining_fallback import observe_first_actions as _impl
-    return _impl(br)
+    """按服务端主行动序列取每个队伍单位首次出手的类型（普攻/超杀）。
+
+    额外出手/通灵连击/伴随单位的首次动作不代表主行动开场气势；仅取主行动。
+    用于识别「初始气势 < 100 但首次主行动是超杀」的关卡初始回气储备。
+    """
+    out: dict[int, dict[Any, dict[str, Any]]] = {0: {}, 1: {}}
+    if not isinstance(br, dict):
+        return out
+    for action in _load_replay_gate().extract_main_actions(br):
+        side = 0 if action.get("side") == "A" else 1
+        uid = action.get("uid")
+        if uid is None or uid in out[side]:
+            continue
+        out[side][uid] = {"kind": action.get("kind"), "pr": action.get("pr")}
+    return out
 
 
 def _model_battle_start_dealt_bonus(model: dict[str, Any]) -> tuple[float, list[str]]:
@@ -96,8 +151,7 @@ def _stage_enemy_taken_mod(stage: dict[str, Any]) -> float:
 def _load_model_json(sid: str | None) -> dict[str, Any] | None:
     if not sid:
         return None
-    from aoqi import newbietraining_fallback as _fb
-    path = os.path.join(_fb.SIM_DIR, "models", f"{sid}.json")
+    path = os.path.join(SIM_DIR, "models", f"{sid}.json")
     if not os.path.exists(path):
         return None
     try:

@@ -30,19 +30,8 @@ from aoqi import (
     api_client,  # noqa: E402
     credentials,  # noqa: E402
 )
+from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-
-
-def _load_spirits_index():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import spirits_index
-    return spirits_index
-
-
-SPIRITS_INDEX = _load_spirits_index()
 
 REPO = os.path.dirname(HERE)
 CST = datetime.timezone(datetime.timedelta(hours=8))

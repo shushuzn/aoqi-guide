@@ -29,11 +29,8 @@ if REPO not in sys.path:
 from aoqi.newbietraining_fallback import *  # noqa: F401,F403
 from aoqi.newbietraining_fallback import (  # noqa: E402,F401
     _MODEL_NAME_INDEX,
-    _MODEL_NAME_MAP,
-    _REPLAY_GATE,
     _SID_RESOLVER,
     _load_model_json,
-    _load_replay_gate,
     _model_battle_start_dealt_bonus,
     _model_battle_start_mods_by_scope,
     _model_name_index,

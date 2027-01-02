@@ -13,6 +13,8 @@ import urllib.request
 
 from aoqi import pet_matching
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_bool_optional as _as_bool
+from aoqi.parsing import to_int_via_float as _as_int
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.join(REPO, "scripts")
@@ -37,24 +39,7 @@ ASTROLABE_CONFIG_URL = "https://aoqi.100bt.com/h5/config/astrolabe/astrolabeconf
 
 BADGE_CONFIG_URL = "https://aoqi.100bt.com/h5/config/petbadge/petbadgeconfig.json"
 
-def _as_int(v):
-    try:
-        return int(float(v))
-    except (TypeError, ValueError):
-        return None
 
-def _as_bool(v):
-    if isinstance(v, bool):
-        return v
-    if isinstance(v, (int, float)):
-        return bool(v)
-    if isinstance(v, str):
-        s = v.strip().lower()
-        if s in ("1", "true", "yes"):
-            return True
-        if s in ("0", "false", "no", ""):
-            return False
-    return None
 
 def make_sid_resolver():
     """账号快照里的宠物实例 id → 模拟器模型 sid（按图鉴名/属性匹配）。

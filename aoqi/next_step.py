@@ -14,6 +14,7 @@ from typing import Any
 
 from aoqi import exchange_policy as _EXCHANGE_POLICY_PKG
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_int_exact as _as_int
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.join(REPO, "scripts")
@@ -68,8 +69,6 @@ def _doc_timestamp(doc: dict[str, Any]) -> Any:
             return doc.get(key)
     return None
 
-def _as_int(value: Any) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 def _need_dict(value: Any, label: str) -> dict[str, Any]:
     if not isinstance(value, dict):

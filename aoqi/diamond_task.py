@@ -11,6 +11,8 @@ import os
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_bool as _as_bool
+from aoqi.parsing import to_int_reject_bool as _as_int
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HERE = os.path.join(REPO, "scripts")
@@ -59,20 +61,7 @@ ACTION_META = {
     "farm-harvest": {"name": "农场收获", "surface": "日钻石任务：农场收获", "taskId": 2},
 }
 
-def _as_int(value: Any) -> int | None:
-    if value is None or value == "" or isinstance(value, bool):
-        return None
-    try:
-        return int(value)
-    except Exception:
-        return None
 
-def _as_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    return str(value).strip().lower() in ("1", "true", "yes")
 
 def build_read_js(ext: str, cmd: str, payload: dict[str, Any] | None = None,
                   wait_ms: int = 8000) -> str:

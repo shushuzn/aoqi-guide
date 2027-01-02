@@ -9,6 +9,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from aoqi.parsing import to_bool_optional as _as_bool
+from aoqi.parsing import to_int as _as_int
+
 from .daily_select import SIGN_ALL_DAYS, SIGN_PET_OPTION_SPECS, SIGN_REWARD_TYPES, SIGN_REWARDS
 
 SIGN_EXT = "SignGetPrize"
@@ -37,28 +40,8 @@ def is_nonfatal_dollar(value: Any) -> bool:
     return bool(parts) and all(re.match(r"^3-", p) for p in parts)
 
 
-def _as_bool(value: Any) -> bool | None:
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    text = str(value).strip().lower()
-    if text in ("true", "1", "yes"):
-        return True
-    if text in ("false", "0", "no", ""):
-        return False
-    return None
 
 
-def _as_int(value: Any) -> int | None:
-    if value is None or value == "":
-        return None
-    try:
-        return int(value)
-    except Exception:
-        return None
 
 
 def _as_bool_list(value: Any) -> list[bool] | None:

@@ -651,12 +651,8 @@ def load_api_module():
 parse_eras = WRITE_UTILS.parse_eras
 
 
-def _load_spirits_index():
-    return spirits_index
-
-
 def load_index_era_names(eras: list[str]) -> list[str]:
-    return _load_spirits_index().index_names_for_eras(eras)
+    return spirits_index.index_names_for_eras(eras)
 
 
 def build_scan_js(eras: list[str], throttle_ms: int, pet_ids: list[int] | None = None,

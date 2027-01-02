@@ -4,13 +4,13 @@
 """
 from __future__ import annotations
 
-import datetime as dt
 import os
 import shutil
 import sqlite3
 import tempfile
 
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import now_utc_iso as now_utc  # noqa: F401
 
 PANEL_KEYS = ("life", "pa", "pd", "ma", "md", "speed")
 NEED_SCOPES = ("owned", "pool", "panels", "cards")
@@ -254,8 +254,6 @@ __PET_DATA_HELPERS__
 """
 
 
-def now_utc() -> str:
-    return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _history_urls(path: str) -> list[str]:

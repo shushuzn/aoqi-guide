@@ -57,6 +57,7 @@ from aoqi import (
     api_client,  # noqa: E402
     credentials,  # noqa: E402
     pet_matching,  # noqa: E402
+    spirits_index,  # noqa: E402
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 from aoqi.scan_core import (  # noqa: E402,F401
@@ -72,6 +73,7 @@ from aoqi.scan_core import (  # noqa: E402,F401
     parse_needs,
 )
 
+SPIRITS_INDEX = spirits_index
 H5_URL = credentials.H5_URL
 CB_URL = credentials.CB_URL
 UA = credentials.UA
@@ -83,16 +85,6 @@ callback_url = credentials.callback_url
 fetch_session_cookie = credentials.fetch_session_cookie
 
 
-def _load_spirits_index():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import spirits_index
-    return spirits_index
-
-
-SPIRITS_INDEX = _load_spirits_index()
 
 
 def _load_api_module():

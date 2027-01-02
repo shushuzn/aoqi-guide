@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_int as _as_int
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.join(REPO, "scripts")
@@ -76,13 +77,6 @@ def build_write_js(cmd: str, payload: dict[str, Any], wait_ms: int = 8000) -> st
 }))()""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
 
-def _as_int(value: Any, default: int | None = None) -> int | None:
-    if value is None or value == "":
-        return default
-    try:
-        return int(value)
-    except Exception:
-        return default
 
 
 def _parse_entry(entry: dict[str, Any], source: str, group_key: int | None) -> dict[str, Any] | None:

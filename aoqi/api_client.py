@@ -15,6 +15,8 @@ import shutil
 import sys
 import time
 
+from aoqi.parsing import now_utc_iso as now_utc  # noqa: F401
+
 from . import credentials
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -417,8 +419,6 @@ async (req) => {
 """
 
 
-def now_utc() -> str:
-    return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def parse_cli_arg(text: str):

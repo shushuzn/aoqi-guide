@@ -9,10 +9,11 @@
 """
 from __future__ import annotations
 
-import datetime as dt
 import json
 import os
 from typing import Any
+
+from aoqi.parsing import now_utc_iso as _now_utc  # noqa: F401
 
 from . import pet_matching
 from . import write_utils as WRITE_UTILS
@@ -121,8 +122,6 @@ class RefreshError(RuntimeError):
     """拥有精灵刷新失败，领取必须中止。"""
 
 
-def _now_utc() -> str:
-    return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def build_owned_read_js(wait_ms: int = 8000) -> str:

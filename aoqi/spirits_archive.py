@@ -35,15 +35,7 @@ if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
 
-def _load_spirits_index():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import spirits_index
-    return spirits_index
-
-SPIRITS_INDEX = _load_spirits_index()
+from aoqi import spirits_index as SPIRITS_INDEX
 
 LIST_URL = 'http://aoqi.100bt.com/jingling/daquan_list.html'
 

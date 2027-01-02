@@ -30,20 +30,12 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def _load_spirits_index():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import spirits_index
-    return spirits_index
-
-
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
 from aoqi import api_client  # noqa: E402
+from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -323,7 +315,7 @@ parse_eras = WRITE_UTILS.parse_eras
 
 
 def load_index_era_names(eras: list[str]) -> list[str]:
-    return _load_spirits_index().index_names_for_eras(eras)
+    return SPIRITS_INDEX.index_names_for_eras(eras)
 
 
 def build_scan_js(eras: list[str], throttle_ms: int,

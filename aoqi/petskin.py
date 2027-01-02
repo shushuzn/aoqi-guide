@@ -12,7 +12,18 @@ import subprocess
 import sys
 from typing import Any
 
+from aoqi import pet_common as PET_COMMON
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.parsing import to_int_reject_bool as _as_int
+
+build_xt_js = PET_COMMON.build_xt_js
+build_view_js = PET_COMMON.build_view_js
+parse_view_pet = PET_COMMON.parse_view_pet
+_pet_by_id = PET_COMMON.pet_by_id
+
+def _classify_response(resp: Any) -> dict[str, Any]:
+    # 皮肤写命令历史接受缺失 r/空串/0/1。
+    return PET_COMMON.classify_response_allow_zero(resp)
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HERE = os.path.join(REPO, "scripts")
@@ -294,42 +305,8 @@ __WRITE_RESP_CLASSIFIER__
 }))()""")
     return js.replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
-def build_xt_js(ext: str, cmd: str, payload: dict[str, Any] | None, wait_ms: int = 8000) -> str:
-    cfg = {"ext": ext, "cmd": cmd, "payload": payload, "waitMs": max(1000, int(wait_ms))}
-    return r"""(() => new Promise((resolve) => {
-  const A = window.AQLib;
-  const sock = A && A.SocketClient && A.SocketClient.instance;
-  if (!A || !sock) { resolve({ __error: 'SocketClient 未就绪' }); return; }
-  const cfg = __CONFIG__;
-  const payload = cfg.payload === null ? null : Object.assign({}, cfg.payload || {});
-  let done = false;
-  const finish = (v) => {
-    if (done) return;
-    done = true;
-    try { sock.removeEventListener(cfg.cmd, on); } catch (e) {}
-    clearTimeout(timer);
-    resolve(v);
-  };
-  const on = (e) => finish((e && e.params) ? e.params : (e || {}));
-  const timer = setTimeout(() => finish({ __timeout: true }), cfg.waitMs);
-  try {
-    sock.addEventListener(cfg.cmd, on);
-    sock.sendXtMessage(cfg.ext, cfg.cmd, payload);
-  } catch (err) {
-    finish({ __error: String((err && err.message) || err) });
-  }
-}))()""".replace("__CONFIG__", json.dumps(cfg, ensure_ascii=False))
 
-def build_view_js(pet_id: int, wait_ms: int = 8000) -> str:
-    return build_xt_js(PET_EXT, CMD_VIEW_SINGLE, {"pi": int(pet_id)}, wait_ms)
 
-def _as_int(value: Any) -> int | None:
-    if value is None or value == "" or isinstance(value, bool):
-        return None
-    try:
-        return int(value)
-    except Exception:
-        return None
 
 def _as_flag(value: Any) -> bool | None:
     if value is True or value == 1:
@@ -617,11 +594,6 @@ def normalize_state(raw: Any) -> dict[str, Any]:
     state_base["pets"] = pets
     return state_base
 
-def _pet_by_id(state: dict[str, Any], pet_id: int) -> dict[str, Any] | None:
-    for pet in state.get("pets") or []:
-        if int(pet["id"]) == int(pet_id):
-            return pet
-    return None
 
 def _option_by_race(pet: dict[str, Any], race_id: int) -> dict[str, Any] | None:
     for opt in pet.get("options") or []:
@@ -893,9 +865,6 @@ def make_plan(op: str, state: dict[str, Any], pet_id: int | None = None,
         }
     return base
 
-def _classify_response(resp: Any) -> dict[str, Any]:
-    # 皮肤写命令历史接受缺失 r/空串/0/1。
-    return WRITE_UTILS.classify_write_resp(resp, require_r=False, allow_r_zero=True)
 
 def _response_error(resp: Any) -> str | None:
     status = _classify_response(resp)
@@ -907,20 +876,6 @@ def _response_error(resp: Any) -> str | None:
         r_formatter=lambda r: f"服务端返回失败 r={r!r}",
     )
 
-def parse_view_pet(resp: Any) -> dict[str, Any]:
-    if not isinstance(resp, dict):
-        raise RuntimeError(f"单只精灵回包不是对象：{resp!r}")
-    if resp.get("__timeout"):
-        raise RuntimeError("读取单只精灵详情超时")
-    if resp.get("__error"):
-        raise RuntimeError(f"读取单只精灵详情失败：{resp['__error']}")
-    if (resp.get("$") is not None and str(resp.get("$")) != ""
-            and not WRITE_UTILS.is_nonfatal_dollar(resp.get("$"))):
-        raise RuntimeError(f"读取单只精灵详情服务端异常：$={resp['$']}")
-    p = resp.get("p")
-    if not isinstance(p, dict):
-        raise RuntimeError(f"单只精灵回包缺少 p：{resp!r}")
-    return p
 
 def pet_view_race_id(raw: dict[str, Any]) -> int | None:
     if "r" in raw:
