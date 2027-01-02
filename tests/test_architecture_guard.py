@@ -9,7 +9,7 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-MAX_MODULE_LINES = 1420
+MAX_MODULE_LINES = 1380
 MAX_FUNCTION_LINES = 720
 
 
@@ -274,3 +274,12 @@ def test_confirm_lineup_module_split():
         assert f"def {name}(" in src, name
     confirm = open(os.path.join(ROOT, "sim", "confirm.py"), encoding="utf-8").read()
     assert "from confirm_lineup import" in confirm
+
+
+def test_solve_guard_module_split():
+    path = os.path.join(ROOT, "sim", "solve_guard.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    assert "class EvalGuard:" in src and "def _guarded_battle_eval(" in src
+    solve = open(os.path.join(ROOT, "sim", "solve.py"), encoding="utf-8").read()
+    assert "from solve_guard import" in solve
