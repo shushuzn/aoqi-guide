@@ -747,7 +747,7 @@ def test_scan_helpers_reused_without_dynamic_loading():
         src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "spec_from_file_location" not in src, name
         assert "importlib" not in src, name
-    profile = open(os.path.join(SCRIPTS, "aoqi-sim-profile.py"), encoding="utf-8").read()
+    profile = open(os.path.join(ROOT, "aoqi", "sim_profile.py"), encoding="utf-8").read()
     assert "pet_matching.make_pet_sid_resolver" in profile
     gui = open(os.path.join(SCRIPTS, "aoqi-gui.py"), encoding="utf-8").read()
     assert "credentials.load_account_for_login_dir" in gui
@@ -909,6 +909,18 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+
+def test_sim_profile_core_package_shared():
+    from aoqi import sim_profile as sp
+    assert callable(sp.export_profile) and sp.STAT_KEYS[0] == "life"
+    pkg_src = open(os.path.join(ROOT, "aoqi", "sim_profile.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 750
+    script = open(os.path.join(SCRIPTS, "aoqi-sim-profile.py"), encoding="utf-8").read()
+    assert "from aoqi.sim_profile import (" in script and "def main(" in script
+    assert "def export_profile(" not in script and "def load_panels(" not in script
+    assert len(script.splitlines()) < 170
+    print("  ok  模拟器画像配置解析/汇总/导出由 aoqi.sim_profile 统一提供，脚本保留 CLI")
 
 def test_honor_medal_core_package_shared():
     from aoqi import honor_medal as hm

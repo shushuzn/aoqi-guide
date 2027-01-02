@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 模拟器画像核心下沉公共包：将 `scripts/aoqi-sim-profile.py` 的面板/星神/星轨/元魂/效果配置解析、概率与标记汇总、账号快照导出迁入 `aoqi/sim_profile.py`；脚本保留原始说明、CLI `main` 与静态兼容导出，由 807 行收紧到约 118 行；同步回归测试与架构文档。
 - 荣誉勋章核心下沉公共包：将 `scripts/aoqi-honor-medal.py` 的荣誉值/成就状态概览、奖励解析、成就/等级领取计划、读写 JS 构造与回读校验迁入 `aoqi/honor_medal.py`；脚本仅保留协议说明、CLI `main` 与静态兼容导出，由 796 行收紧到约 228 行；同步回归测试与架构文档。
 - 拆分脚本索引文档：将 `skills/aoqi-guide/references/scripts-index.md` 的 90 条脚本明细按活动/商店/挑战、账号/养成、公共模块/门禁/归档拆为 `index-activity.md`、`index-account.md`、`index-core.md`，主索引保留关键词快速定位与子索引导航；`check_repo_hygiene.py` 改为合并校验索引文档组，解除单文件 50KB 文档上限对索引维护的阻塞，并同步 SKILL 参考目录与回归测试。
 - 钻石任务纯逻辑下沉公共包：将 `scripts/aoqi-diamond-task.py` 的任务状态归一、活跃领取/日常动作计划、读写 JS 构造与回包判定迁入 `aoqi/diamond_task.py`；脚本保留写操作门禁、实际发送/回读编排、可注入 `load_api_module` 与 CLI `main`，由 915 行收紧到约 450 行；同步回归测试与架构文档。
