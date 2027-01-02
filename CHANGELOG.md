@@ -14,7 +14,7 @@
 - 全民挑战·温闭环核心下沉：将 `scripts/aoqi-lingchuwen-loop.py` 的参数解析、子进程 JSON 执行/进度转发/超时进程组清理、候选计数、prepare 超时估算、状态机 `run_loop` 与 CLI `main` 迁入 `aoqi/lingchuwen_loop.py`；脚本保留静态兼容导出与入口薄包装，由 601 行收紧到约 39 行。
 - 每日签到 CLI 下沉：将 `scripts/aoqi-daily.py` 的 `main` 参数校验、读写编排、门禁调用与结果输出迁入 `aoqi/daily_cli.py`，CLI 通过 `load_api`/`guard_select` 注入入口；脚本保留静态兼容导出、可注入 `load_api_module` 与 `main` 薄包装，由 691 行收紧到约 115 行。
 - 神裁探秘 CLI 下沉：将 `scripts/aoqi-seasonpves4.py` 的 `main` 参数校验、在线读写编排与结果输出迁入 `aoqi/seasonpves4_cli.py`，CLI 入口通过 `load_api` 注入 API loader；脚本保留静态兼容导出、可注入 `load_api_module` 与 `main` 薄包装，由 681 行收紧到约 111 行。
-- 账号扫描核心下沉：将 `scripts/aoqi-scan.py` 的扫描 JS 模板、时间/历史读取、面板归一、已知面板解析、`--need` 范围解析、JSON 缓存读取与面板合并迁入 `aoqi/scan_core.py`；脚本保留凭据/会话、索引与已建模清单读取、扫描执行、结果应用与 CLI `main`，由 1069 行收紧到约 731 行。
+- 账号扫描核心下沉：将 `scripts/aoqi-scan.py` 的扫描 JS 模板、时间/历史读取、面板归一、已知面板解析、`--need` 范围解析、JSON 缓存读取与面板合并迁入扫描子包 `aoqi/scan/`（`core.py` 核心、`plan.py` 候选与面板目标规划、`cache.py` 结果落盘与候选池重建）；脚本保留凭据/会话、索引与已建模清单读取、扫描执行与 CLI `main`，由 1069 行收紧到约 524 行。
 - 逐梦之途闭环核心下沉：将 `scripts/aoqi-newbietraining-loop.py` 的仓库外路径校验、缓存摘要、消耗与候选池/阵容转换、命令执行、战报摘要、培养计划、solve 候选与参数解析迁入 `aoqi/newbietraining_loop.py`；脚本保留可注入 loader、`run_cmd` 兼容导出、回放门禁包装、`run_loop` 与 CLI `main`，由 1071 行收紧到约 635 行。
 - 活动脚本去重收口：清理 `scripts/aoqi-activity.py` 中与 `aoqi/activity_core.py` 重复的规则装配、候选池初始化与静态表定义，仅保留原始说明、静态兼容导出、测试注入入口（QJFK 候选池/进化校验、选择门禁、API/刷新 loader）与 CLI `main`，由 780 行收紧到约 539 行。
 - 活动脚本核心下沉：将 `scripts/aoqi-activity.py` 的活动规则装配、领取 JS 构造、汇总解析与选择契约配置迁入 `aoqi/activity_core.py`；脚本保留静态兼容导入、可注入入口与 CLI `main`，由 1768 行收紧到约 750 行。

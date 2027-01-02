@@ -897,17 +897,17 @@ def test_newbietraining_loop_runner_and_battle_infer_shared():
     print("  ok  逐梦闭环主循环与战报反推分别由 newbietraining_loop_runner/battle_infer 提供，入口保留注入与再导出")
 
 def test_scan_core_package_shared():
-    from aoqi import scan_core as sc
+    from aoqi.scan import core as sc
     assert isinstance(sc.SCAN_JS, str) and "__PET_DATA_HELPERS__" in sc.SCAN_JS
     assert callable(sc.normalize_panel) and callable(sc.load_known_panels)
     assert sc.parse_needs("all") == ["owned", "pool", "panels", "cards"]
-    pkg_src = open(os.path.join(ROOT, "aoqi", "scan_core.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "scan", "core.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 450
     script = open(os.path.join(SCRIPTS, "aoqi-scan.py"), encoding="utf-8").read()
-    assert "from aoqi.scan_core import (" in script and "def main()" in script
+    assert "from aoqi.scan.core import (" in script and "def main()" in script
     assert "SCAN_JS = r\"\"\"" not in script and len(script.splitlines()) < 800
-    print("  ok  账号扫描 JS 模板与缓存/面板解析由 aoqi.scan_core 统一提供，脚本保留凭据会话/索引读取与 CLI")
+    print("  ok  账号扫描 JS 模板与缓存/面板解析由 aoqi.scan.core 统一提供，脚本保留凭据会话/索引读取与 CLI")
 
 def test_multiform_core_package_shared():
     from aoqi import multiform as mf

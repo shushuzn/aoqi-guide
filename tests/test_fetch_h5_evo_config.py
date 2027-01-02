@@ -2,7 +2,6 @@
 """fetch_h5_evo_config.py 离线回归测试：`python3 tests/test_fetch_h5_evo_config.py`。"""
 from __future__ import annotations
 
-import importlib.util
 import io
 import json
 import os
@@ -99,9 +98,7 @@ def test_offline_cli_generates_config():
 
 def test_fetch_h5_pet_via_browser_reuses_shared_launch():
     script = os.path.join(ROOT, "scripts", "fetch_h5_pet.py")
-    spec = importlib.util.spec_from_file_location("fetch_h5_pet_for_test", script)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_module("fetch_h5_pet_for_test", script)
 
     class FakeBrowser:
         def __init__(self):

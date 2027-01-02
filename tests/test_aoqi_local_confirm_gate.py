@@ -2,12 +2,13 @@
 """所有关卡挑战统一本地确认硬门禁回归：缺失确认文件必须零连接拦截。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
+
+from _loader import load_module
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -54,9 +55,7 @@ def test_challenge_wrappers_missing_confirm_block_before_connect():
 
 
 def test_generic_challenge_execute_once_requires_confirm_file():
-    spec = importlib.util.spec_from_file_location("aoqi_challenge_gate_test", os.path.join(SCRIPTS, "aoqi-challenge.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_module("aoqi_challenge_gate_test", os.path.join(SCRIPTS, "aoqi-challenge.py"))
     td = tempfile.mkdtemp()
     plan_path = os.path.join(td, "plan.json")
     plan = {

@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
 import os
 import re
 import sys
+
+from _loader import load_module
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -103,9 +104,7 @@ def test_attempt_ledger_excludes_repeated_lineup():
 def test_loop_core_rejects_below_ten():
     import types
     path = os.path.join(ROOT, "scripts", "aoqi-newbietraining-loop.py")
-    spec = importlib.util.spec_from_file_location("aoqi_challenge_policy_loop_core", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_module("aoqi_challenge_policy_loop_core", path)
     try:
         mod.run_loop(types.SimpleNamespace(same_lineup_tries=9))
     except ValueError as exc:

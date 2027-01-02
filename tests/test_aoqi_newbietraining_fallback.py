@@ -2,7 +2,6 @@
 """逐梦之途启发式失败后本地模拟回退的离线测试。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import tempfile
@@ -632,9 +631,7 @@ def test_observe_initial_shield_from_log():
 
 def test_challenge_normalizes_fr_list_rounds():
     path = os.path.join(ROOT, "scripts", "aoqi-challenge.py")
-    spec = importlib.util.spec_from_file_location("aoqi_challenge_for_fallback_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_module("aoqi_challenge_for_fallback_test", path)
     log = mod.normalize_battle_log(sample_raw_br())
     assert log["schema"] == "aoqi-battle-log/1" and log["roundCount"] == 2
     assert len(log["rounds"]) == 2 and log["isWin"] is False

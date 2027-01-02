@@ -1,4 +1,3 @@
-import importlib.util
 import os
 import subprocess
 import tempfile
@@ -215,18 +214,14 @@ class HygieneTests(unittest.TestCase):
             self.assertTrue(any(x.startswith("超长表格单元格：long.md:2") for x in warnings2), warnings2)
 
     def test_skill_cultivation_override_clause(self):
-        spec = importlib.util.spec_from_file_location("check_data_c", os.path.join(ROOT, "scripts", "check_data.py"))
-        cd = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cd)
+        cd = load_module("check_data_c", os.path.join(ROOT, "scripts", "check_data.py"))
         self.assertIn("养成无需逐项点名", cd.SKILL_CONTRACT_CLAUSES)
         self.assertIn("按通关或培养需要自主执行", cd.SKILL_CONTRACT_CLAUSES)
         self.assertIn("关键节点才输出可见进展并继续推进", cd.SKILL_CONTRACT_CLAUSES)
         self.assertIn("不得逐步播报或逐条发进度", cd.SKILL_CONTRACT_CLAUSES)
 
     def test_text_boilerplate_check(self):
-        spec = importlib.util.spec_from_file_location("check_data_t", os.path.join(ROOT, "scripts", "check_data.py"))
-        cd = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cd)
+        cd = load_module("check_data_t", os.path.join(ROOT, "scripts", "check_data.py"))
         with tempfile.TemporaryDirectory() as td:
             doc = os.path.join(td, "doc.md")
             with open(doc, "w", encoding="utf-8") as f:
@@ -265,10 +260,7 @@ class HygieneTests(unittest.TestCase):
     def test_parallel_test_runner_reports_failures(self):
         import contextlib
         import io
-        spec = importlib.util.spec_from_file_location(
-            "run_tests_t", os.path.join(ROOT, "scripts", "run_tests.py"))
-        runner = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(runner)
+        runner = load_module("run_tests_t", os.path.join(ROOT, "scripts", "run_tests.py"))
         with tempfile.TemporaryDirectory() as td:
             os.mkdir(os.path.join(td, "tests"))
             with open(os.path.join(td, "tests", "test_pass.py"), "w", encoding="utf-8") as f:

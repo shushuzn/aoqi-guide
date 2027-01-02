@@ -53,14 +53,16 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import (
+from aoqi import (  # noqa: E402
     api_client,  # noqa: E402
     credentials,  # noqa: E402
     pet_matching,  # noqa: E402
     spirits_index,  # noqa: E402
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.scan_core import (  # noqa: E402,F401
+from aoqi.scan import cache as scan_cache  # noqa: E402
+from aoqi.scan import plan as scan_plan
+from aoqi.scan.core import (  # noqa: E402,F401
     NEED_SCOPES,
     PANEL_KEYS,
     SCAN_JS,
@@ -244,6 +246,50 @@ def fetch_scan_cdp(cdp_url: str, known_panels: dict | None = None, skip_panels: 
         session.release_use_lock(lock)
 
 
+def summoner_id_of(pet: dict) -> int:
+    return scan_plan.summoner_id_of(pet)
+
+
+def deployable_owned_sids(pets: list[dict]) -> list[str]:
+    return scan_plan.deployable_owned_sids(pets, make_pet_sid_resolver())
+
+
+def warehouse_only_sids(pets: list[dict]) -> list[str]:
+    return scan_plan.warehouse_only_sids(pets, make_pet_sid_resolver())
+
+
+def panels_from_pets(pets: list[dict]) -> dict[str, dict]:
+    return scan_plan.panels_from_pets(pets, make_lookup(), load_index()["rows"], normalize_panel)
+
+
+def resolve_panel_targets(sids: str | None, names: str | None) -> list[str]:
+    return scan_plan.resolve_panel_targets(sids, names, load_index)
+
+
+def load_modeled_ids() -> set[str]:
+    return scan_cache.load_modeled_ids(MODELED_FILE)
+
+
+def write_panels_file(pets: list[dict], panels_file: str, merge_existing: bool = False,
+                      keep_sids: set[str] | None = None) -> dict[str, dict]:
+    return scan_cache.write_panels_file(pets, panels_file, INDEX_FILE,
+                                        merge_existing=merge_existing, keep_sids=keep_sids)
+
+
+def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: str, pool_file: str,
+                      panels_file: str, panel_targets: list[str] | None = None,
+                      refresh_panels_all: bool = False, ts: str | None = None) -> dict:
+    return scan_cache.apply_scan_result(
+        scan, needs, owned_file=owned_file, pool_file=pool_file, panels_file=panels_file,
+        index_file=INDEX_FILE, modeled_file=MODELED_FILE,
+        panel_targets=panel_targets, refresh_panels_all=refresh_panels_all, ts=ts,
+    )
+
+
+def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
+    return scan_cache.regen_pool_from_owned(owned_file, pool_file, INDEX_FILE, MODELED_FILE)
+
+
 def fetch_scan(acc: dict, chromium: str | None = None, known_panels: dict | None = None,
                skip_panels: bool = True, need_cards: bool = True,
                panel_targets: list[str] | None = None, ready_timeout: float = 90.0,
@@ -284,79 +330,6 @@ def match_pets(pets: list[dict]) -> tuple[list[str], list[dict]]:
     return pet_matching.match_pets(pets, INDEX_FILE)
 
 
-def summoner_id_of(pet: dict) -> int:
-    """读取账号精灵的契约召唤师实例 id；普通精灵返回 0。"""
-    if not isinstance(pet, dict):
-        return 0
-    try:
-        return int(pet.get("summonerId") or pet.get("_summonerId") or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def deployable_owned_sids(pets: list[dict]) -> list[str]:
-    """返回全部已拥有图鉴 sid：背包（bag=pack）与仓库（bag=vip）一起纳入，排除契约兽（summonerId > 0）。
-
-    仓库精灵必须进入候选池参与求解；若命中仓库精灵，写阵前需通过背包/仓库搬运接口取回背包并重扫。
-    契约兽由 --summon-pair / 关卡 own_contracts 配对机制单独处理，不能作为普通候选单独上阵。
-    """
-    resolver = make_pet_sid_resolver()
-    sids = set()
-    for pet in pets or []:
-        if not isinstance(pet, dict):
-            continue
-        if str(pet.get("bag") or "") not in ("pack", "vip"):
-            continue
-        if summoner_id_of(pet) > 0:
-            continue
-        sid = resolver(pet)
-        if sid:
-            sids.add(str(sid))
-    return sorted(sids, key=lambda x: int(x))
-
-
-def warehouse_only_sids(pets: list[dict]) -> list[str]:
-    """返回仅在仓库（bag=vip）拥有的图鉴 sid，供候选池标注“仓库，需取回”。"""
-    resolver = make_pet_sid_resolver()
-    pack: set[str] = set()
-    vip: set[str] = set()
-    for pet in pets or []:
-        if not isinstance(pet, dict) or summoner_id_of(pet) > 0:
-            continue
-        sid = resolver(pet)
-        if not sid:
-            continue
-        bag = str(pet.get("bag") or "")
-        if bag == "pack":
-            pack.add(str(sid))
-        elif bag == "vip":
-            vip.add(str(sid))
-    return sorted(vip - pack, key=lambda x: int(x))
-
-
-
-
-def panels_from_pets(pets: list[dict]) -> dict[str, dict]:
-    """把账号精灵的实际六维面板按图鉴 sid 汇总；同名多形态用属性区分，仍不唯一的跳过。"""
-    lookup = make_lookup()
-    idx = load_index()
-    idx_attr = {str(r[0]): str(r[3] or "") for r in idx["rows"]}
-    panels: dict[str, dict] = {}
-    for p in pets:
-        panel = normalize_panel(p.get("panel"))
-        if not panel:
-            continue
-        ids = lookup(p.get("name", "")) or []
-        if len(ids) > 1:
-            attr = str(p.get("attr") or "")
-            if attr:
-                matched = [sid for sid in ids if idx_attr.get(str(sid), "") == attr]
-                if len(matched) == 1:
-                    ids = matched
-        if len(ids) != 1:
-            continue
-        panels[str(ids[0])] = panel
-    return {sid: panels[sid] for sid in sorted(panels, key=lambda x: int(x))}
 
 
 
@@ -365,55 +338,22 @@ def panels_from_pets(pets: list[dict]) -> dict[str, dict]:
 
 
 
-def resolve_panel_targets(sids: str | None, names: str | None) -> list[str]:
-    """把 --panel-sids（图鉴 sid，兼容别名）解析成游戏内精灵名列表；--panel-names 直接使用。"""
-    targets: list[str] = []
-    if sids:
-        idx = load_index()
-        by_sid = {str(r[0]): r for r in idx.get("rows") or []}
-        unknown = []
-        for raw in str(sids).split(","):
-            sid = raw.strip()
-            if not sid:
-                continue
-            row = by_sid.get(sid)
-            if not row:
-                unknown.append(sid)
-                continue
-            targets.append(str(row[1]))
-            if len(row) > 8 and row[8]:
-                targets.extend(str(a).strip() for a in str(row[8]).split("|") if str(a).strip())
-        if unknown:
-            raise SystemExit("未知图鉴 sid：" + ",".join(unknown))
-    if names:
-        targets.extend(x.strip() for x in str(names).split(",") if x.strip())
-    return list(dict.fromkeys(targets))
 
 
 
 
-def load_modeled_ids() -> set[str]:
-    try:
-        data = WRITE_UTILS.load_json_object(MODELED_FILE, label="已建模清单")
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
-    ids = data.get("ids")
-    if not isinstance(ids, list):
-        raise SystemExit(f"已建模清单缺少 ids 列表：{MODELED_FILE}")
-    if any(isinstance(x, bool) or not isinstance(x, (str, int)) or not str(x).strip() for x in ids):
-        raise SystemExit(f"已建模清单 ids 含非法条目：{MODELED_FILE}")
-    return {str(x) for x in ids}
 
 
 
 
-def write_panels_file(pets: list[dict], panels_file: str, merge_existing: bool = False,
-                      keep_sids: set[str] | None = None) -> dict[str, dict]:
-    panels = panels_from_pets(pets)
-    if merge_existing:
-        panels = merge_panels(load_json_dict(panels_file), panels, keep_sids=keep_sids)
-    atomic_write_text(panels_file, json.dumps(panels, ensure_ascii=False, indent=2))
-    return panels
+
+
+
+
+
+
+
+
 
 
 def regen_panels_from_owned(owned_file: str, panels_file: str) -> dict[str, dict]:
@@ -435,147 +375,8 @@ def regen_panels_from_owned(owned_file: str, panels_file: str) -> dict[str, dict
     return write_panels_file(raw_pets or [], panels_file, merge_existing=True, keep_sids=keep)
 
 
-def apply_scan_result(scan: dict, needs: list[str] | set[str], *, owned_file: str, pool_file: str,
-                      panels_file: str, panel_targets: list[str] | None = None,
-                      refresh_panels_all: bool = False, ts: str | None = None) -> dict:
-    """按需把一次账号扫描结果写入对应缓存，未要求刷新的域保持原样。
-
-    这是「需要什么刷新什么」的核心落点：
-    - owned: 重写拥有精灵身份清单并刷新 scannedAt；
-    - pool: 由拥有清单与已建模清单重算候选池；
-    - panels: 只合并本次实际取到的面板，保留其他仍拥有精灵的旧面板；
-    - cards: 重写昵称卡；未要求时保留旧昵称卡缓存。
-    """
-    needs_set = set(needs)
-    ts = ts or now_utc()
-    old = load_json_dict(owned_file)
-    old_refresh = old.get("refresh") if isinstance(old.get("refresh"), dict) else {}
-    refresh = dict(old_refresh)
-    scan_pets = scan.get("pets") if isinstance(scan.get("pets"), list) else []
-    scan_owned, scan_unmatched = match_pets(scan_pets) if scan_pets else ([], [])
-    summary: dict = {"scopes": [s for s in NEED_SCOPES if s in needs_set], "ts": ts}
-
-    if "owned" in needs_set:
-        enum_errs = [str(e) for e in (scan.get("errs") or [])
-                     if str(e).startswith(("pack:", "vip:", "pet:"))]
-        if enum_errs:
-            raise SystemExit("扫描精灵枚举存在错误，拒绝覆盖已有拥有精灵缓存：" + "；".join(enum_errs[:5]))
-        if not scan_pets:
-            raise SystemExit("扫描结果为空：登录可能失败，请重新绑定账号。")
-        pets = scan_pets
-        prev_names = {p.get("name", "") for p in old.get("pets", []) if isinstance(p, dict)}
-        cur_names = {p.get("name", "") for p in pets if isinstance(p, dict)}
-        added = sorted(cur_names - prev_names)
-        removed = sorted(prev_names - cur_names)
-        out = {
-            "schema": "aoqi-owned/1", "at": ts, "importedAt": ts, "scannedAt": ts,
-            "pets": pets, "owned": scan_owned, "unmatched": scan_unmatched,
-            "nicknameCards": old.get("nicknameCards") if isinstance(old.get("nicknameCards"), dict)
-            else {"owned": [], "ownedCount": 0, "capacity": 0, "maxCapacity": 0},
-            "errors": scan.get("errs", []),
-        }
-        refresh["ownedAt"] = ts
-        refresh["ownedSource"] = "scan"
-        summary.update({"added": added, "removed": removed, "petCount": len(pets),
-                        "ownedCount": len(scan_owned), "unmatchedCount": len(scan_unmatched)})
-    else:
-        out = dict(old) if old else {
-            "schema": "aoqi-owned/1", "pets": [], "owned": [], "unmatched": [],
-            "nicknameCards": {"owned": [], "ownedCount": 0, "capacity": 0, "maxCapacity": 0},
-        }
-        added, removed = [], []
-
-    out_owned = [str(x) for x in (out.get("owned") or [])]
-    if "pool" in needs_set:
-        out_pets = out.get("pets") if isinstance(out.get("pets"), list) else []
-        pool_source = deployable_owned_sids(out_pets) if out_pets else out_owned
-        if not out_owned and not pool_source:
-            raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
-        modeled = load_modeled_ids()
-        pool = sorted(set(pool_source) & modeled, key=lambda x: int(x))
-        warehouse = sorted(set(warehouse_only_sids(out_pets)) & set(pool), key=lambda x: int(x)) if out_pets else []
-        atomic_write_text(
-            pool_file,
-            json.dumps({"schema": "aoqi-own-pool/1", "updatedAt": ts, "own_pool": pool,
-                        "warehouse": warehouse, "warehouseNote": "仓库，需取回"},
-                       ensure_ascii=False, indent=2),
-        )
-        refresh["poolAt"] = ts
-        summary["poolCount"] = len(pool)
-        summary["warehouseCount"] = len(warehouse)
-
-    if "panels" in needs_set:
-        keep_sids = set(out_owned) if out_owned else None
-        refreshed_panels = panels_from_pets(scan_pets)
-        panels = write_panels_file(scan_pets, panels_file, merge_existing=True, keep_sids=keep_sids)
-        panel_sid_at = dict(refresh.get("panelSidAt") or {})
-        for sid in refreshed_panels:
-            panel_sid_at[str(sid)] = ts
-        refresh["panelSidAt"] = panel_sid_at
-        refresh["panelsAt"] = ts
-        if panel_targets:
-            refresh["panelsScope"] = "targeted:" + ",".join(panel_targets)
-        elif refresh_panels_all:
-            refresh["panelsScope"] = "all"
-        else:
-            refresh["panelsScope"] = "list"
-        summary["panelCount"] = len(panels)
-        summary["panelsSkipped"] = scan.get("panelsSkipped", 0)
-        summary["panelFetched"] = scan.get("panelFetched", 0)
-
-    if "cards" in needs_set:
-        cards_info = scan.get("nicknameCards")
-        if not isinstance(cards_info, dict):
-            cards_info = {"owned": [], "ownedCount": 0, "capacity": 0, "maxCapacity": 0}
-        if not isinstance(cards_info.get("owned"), list):
-            cards_info["owned"] = []
-        cards_info["ownedCount"] = len(cards_info["owned"])
-        out["nicknameCards"] = cards_info
-        refresh["cardsAt"] = ts
-        summary["cardCount"] = cards_info["ownedCount"]
-
-    out["refresh"] = refresh
-    if "owned" in needs_set:
-        out["refreshSource"] = "scan"
-    if needs_set - {"pool"}:
-        atomic_write_text(owned_file, json.dumps(out, ensure_ascii=False, indent=2))
-    summary["refresh"] = refresh
-    summary["nicknameCards"] = out.get("nicknameCards") if isinstance(out.get("nicknameCards"), dict) else {}
-    summary["unmatched"] = out.get("unmatched") or []
-    return summary
 
 
-def regen_pool_from_owned(owned_file: str, pool_file: str) -> list[str]:
-    """只读本地 aoqi-owned.json + 已建模清单刷新候选池，不重新登录账号。"""
-    if not os.path.exists(owned_file):
-        raise SystemExit(f"找不到拥有精灵缓存：{owned_file}；先运行一次 python3 scripts/aoqi-scan.py")
-    data = load_json_dict(owned_file)
-    pets = data.get("pets")
-    if pets is not None and not isinstance(pets, list):
-        raise SystemExit(f"{owned_file}: pets 必须是列表")
-    if pets:
-        try:
-            WRITE_UTILS.require_object_list(pets, label="拥有精灵 pets", source=owned_file)
-        except ValueError as exc:
-            raise SystemExit(str(exc)) from exc
-        # 以当前图鉴索引重新匹配原始精灵列表，避免旧缓存里的 owned 字段漏掉后来补录的图鉴条目；
-        # 候选池必须同时纳入背包（bag=pack）与仓库（bag=vip）的全部拥有精灵，禁止只算背包；
-        # 仓库精灵在池中标注“仓库，需取回”；契约兽（summonerId > 0）由配对参数单独处理。
-        owned = deployable_owned_sids(pets)
-    else:
-        owned = data.get("owned")
-    if not owned and not pets:
-        raise SystemExit(f"{owned_file}: 没有 owned/pets 数据，无法刷新候选池")
-    modeled = load_modeled_ids()
-    pool = sorted({str(x) for x in (owned or [])} & modeled, key=lambda x: int(x))
-    warehouse = sorted(set(warehouse_only_sids(pets)) & set(pool), key=lambda x: int(x)) if pets else []
-    atomic_write_text(
-        pool_file,
-        json.dumps({"schema": "aoqi-own-pool/1", "updatedAt": now_utc(), "own_pool": pool,
-                    "warehouse": warehouse, "warehouseNote": "仓库，需取回"},
-                   ensure_ascii=False, indent=2),
-    )
-    return pool
 
 
 def main() -> None:
