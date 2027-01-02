@@ -254,6 +254,16 @@ def test_engine_ops_target_mixin_split():
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
 
 
+def test_daily_cli_result_emit_extracted():
+    path = os.path.join(ROOT, "aoqi", "cli", "daily_cli.py")
+    src = open(path, encoding="utf-8").read()
+    assert "def _emit_daily_result(" in src
+    tree = ast.parse(src, filename=path)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "run_main")
+    length = fn.end_lineno - fn.lineno + 1
+    assert length < 540, f"daily_cli.run_main 过长：{length} 行，应继续拆出阶段辅助函数"
+
+
 def test_cultivate_pareto_auto_run_auto_decomposed():
     path = os.path.join(ROOT, "aoqi", "cultivation", "cultivate_pareto_auto_run.py")
     src = open(path, encoding="utf-8").read()

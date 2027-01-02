@@ -67,6 +67,79 @@ from aoqi.exchange.daily_core import (  # noqa: E402,F401
 )
 
 
+def _emit_daily_result(op: str, apply: bool, result: dict[str, Any], out_path: str) -> None:
+    """输出每日签到结果摘要（与命令行返回码解耦）。"""
+    plan = result.get("plan") if isinstance(result.get("plan"), dict) else {}
+    if op == "info":
+        s = result.get("summary") if isinstance(result.get("summary"), dict) else {}
+        sign = s.get("sign") if isinstance(s.get("sign"), dict) else None
+        daily = s.get("daily") if isinstance(s.get("daily"), dict) else None
+        if sign is None or daily is None:
+            print(f"info：失败（{'; '.join(result.get('errors') or ['未取得状态'])}）")
+        else:
+            print(f"签到：{sign['signDays']}/{sign['allSignDays']} 天，今日已签={sign['todaySigned']}，"
+                  f"固定可领={len(sign['claimableFixed'])}，任选待选={len(sign['needsSelect'])}")
+            print(f"每日活跃：今日 {daily['dayActiveValue']}（可领 {len(daily['claimableDay'])} 档），"
+                  f"本周 {daily['weekActiveValue']}（可领 {len(daily['claimableWeek'])} 档）")
+    elif result.get("blocked"):
+        print(f"{op} 预览：阻断")
+        for reason in (plan.get("blockedReasons") or []):
+            print(f"  - {reason}")
+    elif op == "sign" and not apply and plan:
+        print("签到预览：允许签到（需 --apply --user-said）" if plan.get("allowed") else "签到预览：阻断")
+    elif op == "claim" and not apply and plan:
+        print(f"领取预览：固定可领 {len(plan.get('items') or [])} 项，任选待选 {len(plan.get('pendingSelect') or [])} 项"
+              + ("" if plan.get("allowed") else "（阻断）"))
+        for item in plan.get("items") or []:
+            print(f"  - {item['label']}")
+        for reason in plan.get("blockedReasons") or []:
+            print(f"  - 阻断：{reason}")
+    elif op == "select" and not apply and plan:
+        pending = plan.get("pendingSelect") or []
+        print(f"签到自选预览：待选 {len(pending)} 项")
+        for p in pending:
+            print(f"  - 第 {p['day']} 天（bi {p['serverIndex']}）：{p['desc']}")
+        target = plan.get("target")
+        if target:
+            print(f"  目标：第 {target['day']} 天 {target['label']}，ch={target['option']}")
+        elif plan.get("options"):
+            print("  可选操作项：")
+            for opt in plan["options"]:
+                suffix = ""
+                if opt.get("available") is False:
+                    suffix = f" [不可选：{opt.get('blockedReason') or '状态未知'}]"
+                elif opt.get("state") == "available":
+                    suffix = " [可选]"
+                if "alreadyOpen" in opt:
+                    suffix += f" po={opt.get('alreadyOpen')} pg={opt.get('alreadyGain')}"
+                print(f"    ch={opt['option']} {opt['label']}{suffix}")
+            cands = plan.get("candidatePets") or []
+            if cands:
+                print("  背包神运极品候选精灵：")
+                for p in cands:
+                    reach = "已达" if p.get("reachCombo") is True else (
+                        "未知" if p.get("reachCombo") is None else "未达")
+                    print(f"    id={p['id']} raceId={p['raceId']} Lv.{p.get('level', 0)} "
+                          f"{p.get('name') or ''}（{reach}）")
+        for reason in plan.get("blockedReasons") or []:
+            print(f"  - 阻断：{reason}")
+    elif apply:
+        print(f"{op}：{'成功' if result.get('ok') else '失败'} verified={result.get('verified')} "
+              f"applied={result.get('applied')}")
+        summary = result.get("summary") or {}
+        if summary.get("appliedCount") is not None:
+            print(f"  已领取 {summary.get('appliedCount')} 项，任选待处理 {len(summary.get('pendingSelect') or [])} 项")
+        if summary.get("applied"):
+            print(f"  已选：{summary['applied'].get('label')}")
+        for err in result.get("errors") or []:
+            print(f"  - {err}")
+    elif result.get("errors"):
+        print(f"{op}：失败（{'; '.join(result.get('errors') or [])}）")
+    for err in result.get("errors") or []:
+        print(f"错误：{err}", file=sys.stderr)
+    print(f"结果：{out_path}")
+
+
 def run_main(argv: list[str] | None = None, *, load_api, guard_select) -> int:
     args = build_parser().parse_args(argv)
     if args.apply and args.op == "info":
@@ -572,73 +645,5 @@ def run_main(argv: list[str] | None = None, *, load_api, guard_select) -> int:
     WRITE_UTILS.finalize_write_result(result, action="请先只读复核单写结果")
     WRITE_UTILS.atomic_write_json(out_path, result, indent=2)
 
-    plan = result.get("plan") if isinstance(result.get("plan"), dict) else {}
-    if args.op == "info":
-        s = result.get("summary") if isinstance(result.get("summary"), dict) else {}
-        sign = s.get("sign") if isinstance(s.get("sign"), dict) else None
-        daily = s.get("daily") if isinstance(s.get("daily"), dict) else None
-        if sign is None or daily is None:
-            print(f"info：失败（{'; '.join(result.get('errors') or ['未取得状态'])}）")
-        else:
-            print(f"签到：{sign['signDays']}/{sign['allSignDays']} 天，今日已签={sign['todaySigned']}，"
-                  f"固定可领={len(sign['claimableFixed'])}，任选待选={len(sign['needsSelect'])}")
-            print(f"每日活跃：今日 {daily['dayActiveValue']}（可领 {len(daily['claimableDay'])} 档），"
-                  f"本周 {daily['weekActiveValue']}（可领 {len(daily['claimableWeek'])} 档）")
-    elif result.get("blocked"):
-        print(f"{args.op} 预览：阻断")
-        for reason in (plan.get("blockedReasons") or []):
-            print(f"  - {reason}")
-    elif args.op == "sign" and not args.apply and plan:
-        print("签到预览：允许签到（需 --apply --user-said）" if plan.get("allowed") else "签到预览：阻断")
-    elif args.op == "claim" and not args.apply and plan:
-        print(f"领取预览：固定可领 {len(plan.get('items') or [])} 项，任选待选 {len(plan.get('pendingSelect') or [])} 项"
-              + ("" if plan.get("allowed") else "（阻断）"))
-        for item in plan.get("items") or []:
-            print(f"  - {item['label']}")
-        for reason in plan.get("blockedReasons") or []:
-            print(f"  - 阻断：{reason}")
-    elif args.op == "select" and not args.apply and plan:
-        pending = plan.get("pendingSelect") or []
-        print(f"签到自选预览：待选 {len(pending)} 项")
-        for p in pending:
-            print(f"  - 第 {p['day']} 天（bi {p['serverIndex']}）：{p['desc']}")
-        target = plan.get("target")
-        if target:
-            print(f"  目标：第 {target['day']} 天 {target['label']}，ch={target['option']}")
-        elif plan.get("options"):
-            print("  可选操作项：")
-            for opt in plan["options"]:
-                suffix = ""
-                if opt.get("available") is False:
-                    suffix = f" [不可选：{opt.get('blockedReason') or '状态未知'}]"
-                elif opt.get("state") == "available":
-                    suffix = " [可选]"
-                if "alreadyOpen" in opt:
-                    suffix += f" po={opt.get('alreadyOpen')} pg={opt.get('alreadyGain')}"
-                print(f"    ch={opt['option']} {opt['label']}{suffix}")
-            cands = plan.get("candidatePets") or []
-            if cands:
-                print("  背包神运极品候选精灵：")
-                for p in cands:
-                    reach = "已达" if p.get("reachCombo") is True else (
-                        "未知" if p.get("reachCombo") is None else "未达")
-                    print(f"    id={p['id']} raceId={p['raceId']} Lv.{p.get('level', 0)} "
-                          f"{p.get('name') or ''}（{reach}）")
-        for reason in plan.get("blockedReasons") or []:
-            print(f"  - 阻断：{reason}")
-    elif args.apply:
-        print(f"{args.op}：{'成功' if result.get('ok') else '失败'} verified={result.get('verified')} "
-              f"applied={result.get('applied')}")
-        summary = result.get("summary") or {}
-        if summary.get("appliedCount") is not None:
-            print(f"  已领取 {summary.get('appliedCount')} 项，任选待处理 {len(summary.get('pendingSelect') or [])} 项")
-        if summary.get("applied"):
-            print(f"  已选：{summary['applied'].get('label')}")
-        for err in result.get("errors") or []:
-            print(f"  - {err}")
-    elif result.get("errors"):
-        print(f"{args.op}：失败（{'; '.join(result.get('errors') or [])}）")
-    for err in result.get("errors") or []:
-        print(f"错误：{err}", file=sys.stderr)
-    print(f"结果：{out_path}")
+    _emit_daily_result(args.op, bool(args.apply), result, out_path)
     return 0 if result.get("ok") else 1

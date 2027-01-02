@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 每日签到 CLI 结果输出拆分：`aoqi/cli/daily_cli.py` 的结果摘要打印迁入 `_emit_daily_result`，`run_main` 降至约 507 行并保持现有输出文本与退出码语义不变；新增主函数体量回归断言。
 - 自动培养主循环拆分：`aoqi/cultivation/cultivate_pareto_auto_run.py` 的前置校验、候选前沿筛选与动作预算初始化迁入 `_init_run_auto_context`，`run_auto` 降至约 650 行并保持返回值和闭包状态语义不变；新增主循环体量回归断言。
 - 战斗操作符执行拆分：`sim/engine_ops.py` 的 `transform` 变身分支抽为独立方法 `_op_transform`，`_do_op` 降至约 644 行并保持变身状态保存/面板重算/模型替换语义不变；新增操作符拆分回归断言。
 - 求解器 CLI 主函数拆分：多 seed 复评阶段迁入 `sim/solve_cli.py` 的 `_run_multi_seed_sweep`，`main` 从 711 行降至约 622 行并保持命令行与输出结构兼容；新增主函数体量回归断言。
