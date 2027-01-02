@@ -899,6 +899,19 @@ def test_vipgift_core_package_shared():
     assert len(script.splitlines()) < 120
     print("  ok  VIP 周/月礼包协议/状态/计划/CLI 由 aoqi.vipgift 统一提供，脚本保留可注入 API 入口与薄包装")
 
+def test_formation_core_package_shared():
+    from aoqi import formation as fm
+    assert callable(fm.build_read_js) and callable(fm.make_switch_plan)
+    assert callable(fm.verify_rename) and callable(fm.run_main)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "formation.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 580
+    script = open(os.path.join(SCRIPTS, "aoqi-formation.py"), encoding="utf-8").read()
+    assert "from aoqi.formation import (" in script and "def load_api_module(" in script
+    assert "def main(" in script and "def make_switch_plan(" not in script
+    assert len(script.splitlines()) < 120
+    print("  ok  阵型方案协议/状态/切换改名计划/CLI 由 aoqi.formation 统一提供，脚本保留可注入 API 入口与薄包装")
+
 def test_activity_core_package_shared():
     from aoqi import activity_core as ac
     assert callable(ac.summarize) and callable(ac.build_activity_js)

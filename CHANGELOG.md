@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 阵型方案核心下沉至 `aoqi/formation.py`：状态/计划/CLI 下沉，脚本保留注入入口与薄包装（550→72 行）。
 - VIP 礼包核心下沉至 `aoqi/vipgift.py`：协议/状态/计划/CLI 下沉，脚本保留注入入口与薄包装（573→72 行）。
 - 精灵多形态核心下沉：将 `scripts/aoqi-multiform.py` 的读取/切换/回读 JS、状态归一、多形态切换计划、回包解析与 CLI `run_main` 迁入 `aoqi/multiform.py`，CLI 通过 `load_api` 注入 loader；脚本保留原始说明、可注入 `load_api_module`、静态兼容导出与 `main` 薄包装，由 574 行收紧到约 75 行。
 - 全民挑战·温校准与 CLI 下沉：将 `scripts/aoqi-lingchuwen.py` 的敌方观测校准解析、`run_calibrate` 与 `main` 迁入 `aoqi/lingchuwen_cli.py`，通过 `load_api`/`load_fallback` 注入 loader；脚本保留原始说明、静态兼容导入、可注入 `load_api_module`/`load_fallback_module` 与薄包装，由 584 行收紧到约 124 行。
