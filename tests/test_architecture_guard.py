@@ -223,3 +223,13 @@ def test_lingchuwen_protocol_module_split():
         assert f"def {name}(" in src, name
     core = open(os.path.join(ROOT, "aoqi", "newbie", "lingchuwen.py"), encoding="utf-8").read()
     assert "from .lingchuwen_protocol import" in core
+
+
+def test_challenge_catalog_module_split():
+    path = os.path.join(ROOT, "aoqi", "challenges", "challenge_catalog.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("parse_era", "classify_acquisition", "parse_entry"):
+        assert f"def {name}(" in src, name
+    core = open(os.path.join(ROOT, "aoqi", "challenges", "challenge_candidates.py"), encoding="utf-8").read()
+    assert "from .challenge_catalog import" in core

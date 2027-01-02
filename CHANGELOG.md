@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 挑战候选图鉴辅助拆分：获取途径/年代常量、前置链状态与条目解析迁入 `aoqi/challenges/challenge_catalog.py`，`challenge_candidates.py` 降至 1242 行并保留原导出名兼容。
+- 新增图鉴辅助拆分回归断言。
 - 全民挑战·温协议层拆分：信息解析、计划构造、JS 模板与结算评估迁入 `aoqi/newbie/lingchuwen_protocol.py`，`lingchuwen.py` 降至约 1290 行并保留原导出名兼容。
 - 新增协议层拆分回归断言。
 - 逐梦失败回退观测模块拆分：BR 解析、初始气势/护盾观测、敌方契约与规则文本清洗迁入 `aoqi/newbie/newbietraining_log_obs.py`，`newbietraining_fallback.py` 降至 1069 行并保留原导出名兼容。
