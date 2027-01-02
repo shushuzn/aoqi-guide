@@ -272,6 +272,8 @@ def test_exchange_policy_package_shared():
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         if name == "aoqi-reback-exchange-apply.py":
             source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+        if name == "aoqi-next-step.py":
+            source = open(os.path.join(ROOT, "aoqi", "next_step.py"), encoding="utf-8").read()
         assert ("from aoqi import exchange_policy" in source
                 or "from . import exchange_policy as EXCHANGE_POLICY" in source), name
     print("  ok  兑换禁换策略由 aoqi.exchange_policy 统一提供")
@@ -907,6 +909,18 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+
+def test_next_step_core_package_shared():
+    from aoqi import next_step as ns
+    assert ns.DEFAULT_OUT.endswith("aoqi-next-step.json") and callable(ns.build_report)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "next_step.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 930
+    script = open(os.path.join(SCRIPTS, "aoqi-next-step.py"), encoding="utf-8").read()
+    assert "from aoqi.next_step import (" in script and "def main(" in script
+    assert "def build_report(" not in script and "def check_freshness(" not in script
+    assert len(script.splitlines()) < 170
+    print("  ok  下一步建议来源校验/收集/报告构建由 aoqi.next_step 统一提供，脚本保留 CLI 入口")
 
 def test_petskin_core_package_shared():
     from aoqi import petskin as ps
