@@ -910,6 +910,18 @@ def test_lingchuwen_core_package_shared():
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
 
+def test_honor_medal_core_package_shared():
+    from aoqi import honor_medal as hm
+    assert hm.INFO_CMD == "131_1" and callable(hm.build_overview) and callable(hm.build_claim_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "honor_medal.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 650
+    script = open(os.path.join(SCRIPTS, "aoqi-honor-medal.py"), encoding="utf-8").read()
+    assert "from aoqi.honor_medal import (" in script and "def main(" in script
+    assert "def build_overview(" not in script and "def build_claim_js(" not in script
+    assert len(script.splitlines()) < 260
+    print("  ok  荣誉勋章配置/概览/领取计划/JS 构造由 aoqi.honor_medal 统一提供，脚本保留 CLI")
+
 def test_diamond_task_core_package_shared():
     from aoqi import diamond_task as dtask
     assert dtask.TASK_EXT == "TimelinessActExtension" and callable(dtask.make_action_plan)

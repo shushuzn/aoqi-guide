@@ -31,7 +31,7 @@
 | `scripts/aoqi-cultivation-scan.py` | 账号工具 | 核心在 `aoqi/cultivation_scan.py`，脚本仅静态转发入口； 一次只读采集目标时代完整培养状态、余额与星神目录；支持 `pet_ids` 局部扫描与状态合并；单只精灵异常隔离，补载空 `PetDataService._petData` 并重置 `petBuild` 缓存，失败写 `<out>.failed.json` 不覆盖主快照 | `tests/test_aoqi_cultivation_scan.py` |
 | `scripts/aoqi-inventory.py` | 账号工具 | 只读查询经验果目录与账号材料库存，缺项显式报错 | `tests/test_aoqi_inventory.py` |
 | `scripts/aoqi-diamond-task.py` | 账号工具 | 月福利中心日/周钻石任务与日常任务动作：`--op info` 只读 `1008_20170623_dt_0`，`--op claim-active` 领取 `dt_1/dt_2` 活跃奖励，`--op action` 支持联盟签到 `1015_1_2`、红钻签到 `88_66_2_3`、源兽之门 `2_36_8`、金豆树 `gbt_6`、星轮探险 `swa_0_1`、灵骑破封 `129_0_1`、农场收获 `nf_2/nf_3` 及 `all-daily` 跳过已完成任务；默认只读，`--apply --user-said --task` 才写，逐动作门禁与写后回读校验，结果仓库外 | `tests/test_aoqi_diamond_task.py` |
-| `scripts/aoqi-honor-medal.py` | 账号工具 | 荣誉勋章/成就等级奖励查询与领取：未达成或已领取阻断，写请求由 `ActUtil.getNewChangeSetId()` 生成 `ci`，写后回读 | `tests/test_aoqi_honor_medal.py` |
+| `scripts/aoqi-honor-medal.py` | 账号工具 | 核心迁入 `aoqi/honor_medal.py`； 荣誉勋章/成就等级奖励查询与领取：未达成或已领取阻断，写请求由 `ActUtil.getNewChangeSetId()` 生成 `ci`，写后回读 | `tests/test_aoqi_honor_medal.py` |
 | `scripts/aoqi-newbietraining-lineup.py` | 账号工具 | 逐梦之途离线阵容候选生成（纯只读）：按战力、属性与契约配对输出九槽候选；显式披露仓库排除数量/raceId（仓库已拥有，取回背包重扫后可用，不是未拥有或不能用），`--include-ids` 命中仓库实例时提示先取回；结果仓库外 | `tests/test_aoqi_newbietraining.py` |
 | `scripts/aoqi-newbietraining-loop.py` | 账号工具 | 逐梦之途单命令挑战闭环：详见 [逐梦之途挑战参考](newbietraining-challenge.md)；缺面板/无解/确认失败时输出只读 `<out-dir>/cultivation-plan.json` 并记录 `cultivationPlanPath` | `tests/test_aoqi_newbietraining_loop.py` |
 | `scripts/aoqi-newbietraining-fallback.py` | 账号工具 | 逐梦之途失败后本地回退校准与关卡草稿（核心在 `aoqi/newbietraining_fallback.py`，脚本仅静态转发入口）：详见 [逐梦之途挑战参考](newbietraining-challenge.md) | `tests/test_aoqi_newbietraining_fallback.py`、`tests/test_aoqi_newbietraining_fallback_cli.py` |
