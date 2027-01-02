@@ -748,6 +748,10 @@ def test_affix_and_owned_contracts_package_shared():
     loop = open(os.path.join(SCRIPTS, "aoqi-lingchuwen-loop.py"), encoding="utf-8").read()
     assert "from aoqi import owned_contracts" in loop and "owned_contracts_lcw_loop" not in loop
     assert "spec_from_file_location" not in loop
+    assert "from aoqi.lingchuwen_loop import (" in loop and len(loop.splitlines()) < 80
+    loop_pkg = open(os.path.join(ROOT, "aoqi", "lingchuwen_loop.py"), encoding="utf-8").read()
+    assert "def run_loop(" in loop_pkg and "importlib" not in loop_pkg
+    assert len(loop_pkg.splitlines()) < 640
     print("  ok  百变阵加成与拥有契约关系由 aoqi.affix/aoqi.owned_contracts 统一提供，灵初问脚本静态导入")
 
 def test_challenge_execution_package_shared():
