@@ -341,9 +341,11 @@ def test_scripts_import_api_client_statically():
             offenders.append(name)
     assert offenders == [], offenders
     for name in ("aoqi-activity.py", "aoqi-eternalbattlefield-shop.py", "aoqi-scan.py",
-                 "aoqi-gui.py", "aoqi-activity-config.py"):
+                 "aoqi-gui.py"):
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert _imports_aoqi_api_client(source), name
+    ac_pkg = open(os.path.join(ROOT, "aoqi", "activity_config.py"), encoding="utf-8").read()
+    assert "from . import api_client" in ac_pkg
     evo_pkg = open(os.path.join(ROOT, "aoqi", "pet_evo.py"), encoding="utf-8").read()
     assert "from . import api_client" in evo_pkg and "def load_api_module(" in evo_pkg
     print("  ok  脚本统一静态导入 aoqi.api_client，不再动态加载 aoqi-api.py")
@@ -745,10 +747,12 @@ def test_reback_exchange_package_shared():
     day = rx.annotate_exchange_offer({
         "name": "[灵初]玄秘洞微·玄皇", "exchangeType": "PetGain", "raceId": 7011}, set())
     assert day["obtainableNow"] is True
-    for name in ("aoqi-reback-exchange-plan.py", "aoqi-activity-config.py"):
-        src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        assert "spec_from_file_location" not in src and "importlib" not in src, name
-        assert "from aoqi.reback_exchange import" in src, name
+    plan_src = open(os.path.join(SCRIPTS, "aoqi-reback-exchange-plan.py"), encoding="utf-8").read()
+    assert "spec_from_file_location" not in plan_src and "importlib" not in plan_src
+    assert "from aoqi.reback_exchange import" in plan_src
+    cfg_src = open(os.path.join(SCRIPTS, "aoqi-activity-config.py"), encoding="utf-8").read()
+    assert "spec_from_file_location" not in cfg_src and "importlib" not in cfg_src
+    assert "from aoqi.activity_config import *" in cfg_src
     act = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
     assert "from aoqi.reback_exchange import" in act
     print("  ok  回归兑换静态表与获取标注由 aoqi.reback_exchange 统一提供，规划/配置脚本静态导入")
@@ -765,6 +769,18 @@ def test_newbietraining_package_shared():
     assert "from aoqi import newbietraining as NEWBIETRAINING" in loop
     assert "aoqi_newbietraining_loop_bt" not in loop and "importlib" not in loop
     print("  ok  逐梦之途包装核心由 aoqi.newbietraining 统一提供，闭环脚本静态导入")
+
+def test_activity_config_package_shared():
+    from aoqi import activity_config as ac
+    assert ac.parse_simple_params("PetOpen,7266,0") == {"kind": "PetOpen", "raceId": 7266}
+    pkg = open(os.path.join(ROOT, "aoqi", "activity_config.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-activity-config.py"), encoding="utf-8").read()
+    assert "from aoqi.activity_config import *" in wrapper and "def parse_simple_params(" not in wrapper
+    apply_src = open(os.path.join(SCRIPTS, "aoqi-reback-exchange-apply.py"), encoding="utf-8").read()
+    assert "from aoqi import (" in apply_src and "activity_config as ACTIVITY_CONFIG" in apply_src
+    assert "spec_from_file_location" not in apply_src and "importlib" not in apply_src
+    print("  ok  官方活动配置解析/核对由 aoqi.activity_config 统一提供，配置脚本转发、回归兑换脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

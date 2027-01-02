@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import subprocess
@@ -46,11 +45,18 @@ if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
 from aoqi import (
+    activity_config as ACTIVITY_CONFIG,  # noqa: E402
+)
+from aoqi import (
     api_client,  # noqa: E402
     preclaim,  # noqa: E402
 )
 from aoqi import claim_check as claim_check_mod  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi.reback_exchange import (  # noqa: E402
+    REBACK_EXCHANGE_GOODS_LV4,
+    REBACK_EXCHANGE_PETS_LV4,
+)
 
 
 def _load_exchange_policy():
@@ -847,14 +853,6 @@ __WRITE_RESP_CLASSIFIER__
 })()
 """
 
-def load_module(name: str, filename: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def read_json(path: str, label: str = "JSON 文件") -> Any:
     try:
         return WRITE_UTILS.load_json_file(path, label=label)
@@ -882,9 +880,8 @@ def load_evo_config(path: str) -> dict[str, Any]:
 
 
 def load_meta() -> dict[int, dict[str, Any]]:
-    activity = load_module("aoqi_activity_for_reback_apply", "aoqi-activity.py")
     meta: dict[int, dict[str, Any]] = {}
-    for offer in activity.REBACK_EXCHANGE_PETS_LV4:
+    for offer in REBACK_EXCHANGE_PETS_LV4:
         idx = int(offer.get("index") or 0)
         if idx > 0:
             meta[idx] = dict(offer)
@@ -892,9 +889,8 @@ def load_meta() -> dict[int, dict[str, Any]]:
 
 
 def load_goods_meta() -> dict[int, dict[str, Any]]:
-    activity = load_module("aoqi_activity_for_reback_goods", "aoqi-activity.py")
     meta: dict[int, dict[str, Any]] = {}
-    for offer in activity.REBACK_EXCHANGE_GOODS_LV4:
+    for offer in REBACK_EXCHANGE_GOODS_LV4:
         idx = int(offer.get("index") or 0)
         if idx > 0:
             item = dict(offer)
@@ -905,13 +901,12 @@ def load_goods_meta() -> dict[int, dict[str, Any]]:
 
 def fetch_official_activity_items(client, activity_js_path: str | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """读取当前官方回归活动 JS，防止静态候选表过期导致把不在名单的精灵送入写请求。"""
-    cfg_mod = load_module("aoqi_activity_config_for_reback_apply", "aoqi-activity-config.py")
     if activity_js_path:
         with open(activity_js_path, encoding="utf-8") as f:
             text = f.read()
         info = {"mode": "js-file", "sources": [os.path.abspath(activity_js_path)]}
     else:
-        res = client.eval(cfg_mod.build_fetch_js(cfg_mod.DEFAULT_MATCH))
+        res = client.eval(ACTIVITY_CONFIG.build_fetch_js(ACTIVITY_CONFIG.DEFAULT_MATCH))
         if not isinstance(res, dict) or not isinstance(res.get("files"), dict):
             raise ValueError("未能从当前游戏页读取官方活动资源列表")
         texts: list[str] = []
@@ -924,7 +919,7 @@ def fetch_official_activity_items(client, activity_js_path: str | None = None) -
             raise ValueError("当前游戏页资源中未找到回归活动 ArrayData 配置；请确认活动已加载或改用 --activity-js")
         text = "\n".join(texts)
         info = {"mode": "live-h5", "sources": sources}
-    items = cfg_mod.extract_exchange_items(text, tier=4)
+    items = ACTIVITY_CONFIG.extract_exchange_items(text, tier=4)
     if not items:
         raise ValueError("官方活动 JS 未解析到 tier=4 商品配置")
     return items, dict(info, itemCount=len(items))
@@ -934,12 +929,11 @@ def check_official_activity_config(client, requested_items: list[int],
                                    meta_map: dict[int, dict[str, Any]],
                                    goods_map: dict[int, dict[str, Any]],
                                    activity_js_path: str | None = None) -> dict[str, Any]:
-    cfg_mod = load_module("aoqi_activity_config_for_reback_apply_cmp", "aoqi-activity-config.py")
     try:
         live_items, info = fetch_official_activity_items(client, activity_js_path)
     except Exception as exc:
         return {"ok": False, "error": f"官方活动配置实时核对失败：{exc}", "requested": list(requested_items)}
-    cmp_result = cfg_mod.compare_items(live_items, meta_map, goods_map, only_indices=requested_items)
+    cmp_result = ACTIVITY_CONFIG.compare_items(live_items, meta_map, goods_map, only_indices=requested_items)
     cmp_result.update(info)
     cmp_result["requested"] = list(requested_items)
     if not cmp_result.get("ok"):
