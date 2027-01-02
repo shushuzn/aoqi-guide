@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 培养核心继续按子系统拆分：从 `aoqi/cultivate.py` 拆出 `aoqi/cultivate_starwheel.py`（星轮点亮/闪耀/突破与星迹缓存）、`aoqi/cultivate_source.py`（源兽神觉升星/升阶）、`aoqi/cultivate_badge.py`（元魂升级/觉醒与徽记定义缓存）、`aoqi/cultivate_proficient.py`（专精选择/升级与配置缓存）；主模块保留静态兼容导出与共享缓存对象，文件由约 3200 行进一步收敛到约 1820 行；同步回归测试与架构文档。
 - 培养核心拆分公共支持与装备子模块：将 `aoqi/cultivate.py` 中的共享接口读写、XT/批量请求、材料余额预取与材料名称缓存拆入 `aoqi/cultivate_support.py`，将装备（源兽）装配/升星/突破/吸收经验的读取、计划与写入回读拆入 `aoqi/cultivate_equipment.py`；`aoqi/cultivate.py` 通过静态导入兼容导出全部原有符号，保持缓存对象与脚本/测试调用口径不变，主文件由 4474 行收敛到约 3200 行；同步回归测试与架构文档。
 - 星神批量卸下核心公共化：将 `scripts/aoqi-cultivate-unload.py` 的可卸槽位快照、无用精灵计划、逐槽批量卸载、结果组装与 CLI 迁入 `aoqi/cultivate_unload.py`，公共包内静态复用 `aoqi.cultivate`、`aoqi.cultivate_pareto` 与 `aoqi.write_utils`，原脚本收敛为静态转发入口；同步回归测试与索引文档。
 - 自动培养循环核心公共化：将 `scripts/aoqi-cultivate-pareto-auto.py` 的自动培养动作上限分配、材料/余额预检、阻断缓存持久化、单轮/多轮循环、信号中断与 CLI 迁入 `aoqi/cultivate_pareto_auto.py`，公共包内静态复用 `aoqi.cultivate`、`aoqi.cultivate_pareto`、`aoqi.cultivation_scan`、`aoqi.cultivation_policy` 与 `aoqi.write_utils`，原脚本收敛为静态转发入口并显式转发测试所用私有助手；同步回归测试与索引文档。
