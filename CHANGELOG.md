@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 求解器摘要模块拆分：`sim/solve.py` 的逐 seed 汇总、稳定排序键与结果格式化拆分到 `sim/solve_summary.py`，`solve.py` 降至 1705 行并保留原导出名兼容。
+- 架构门禁收紧：模块行数上限从 1800 收紧到 1720，新增摘要拆分回归断言。
 - 基础公共层子包化：14 个路径、状态、解析、写文件、接口、凭据、会话与基础门禁模块迁入 `aoqi/core/`，`aoqi/` 顶层平铺模块清零。
 - 架构门禁收紧：锁定 `aoqi/core/` 子包，禁止 `aoqi/` 顶层再新增平铺模块，并限制基础公共层不得反向依赖其他业务子包。
 - 业务流程核心归入对应子包：`lingchuwen` 迁入 `aoqi/newbie/`；`diamond_task`、`eternalbattlefield` 迁入 `aoqi/activity/`；`next_step` 迁入 `aoqi/tools/`，顶层平铺模块降至 14 个。

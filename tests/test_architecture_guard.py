@@ -9,7 +9,7 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-MAX_MODULE_LINES = 1800
+MAX_MODULE_LINES = 1720
 MAX_FUNCTION_LINES = 720
 
 
@@ -185,3 +185,11 @@ def test_events_package_modules_present():
     for name in moved:
         assert os.path.exists(os.path.join(ROOT, "aoqi", "events", name + ".py")), name
         assert not os.path.exists(os.path.join(ROOT, "aoqi", name + ".py")), name
+
+
+def test_solve_summary_module_split():
+    path = os.path.join(ROOT, "sim", "solve_summary.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("_seed_res_summary", "summarize_seed_sweep", "_gate_rank_prefix", "robust_search_key", "fmt"):
+        assert f"def {name}(" in src, name
