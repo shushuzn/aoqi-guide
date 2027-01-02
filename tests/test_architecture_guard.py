@@ -254,6 +254,17 @@ def test_engine_ops_target_mixin_split():
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
 
 
+def test_solve_cli_main_decomposed():
+    path = os.path.join(ROOT, "sim", "solve_cli.py")
+    src = open(path, encoding="utf-8").read()
+    assert "def _run_multi_seed_sweep(" in src
+    tree = ast.parse(src, filename=path)
+    mains = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"]
+    assert len(mains) == 1
+    main_len = mains[0].end_lineno - mains[0].lineno + 1
+    assert main_len < 650, f"solve_cli.main 过长：{main_len} 行，应继续拆出阶段辅助函数"
+
+
 def test_solve_config_module_split():
     path = os.path.join(ROOT, "sim", "solve_config.py")
     assert os.path.exists(path)

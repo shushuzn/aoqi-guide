@@ -176,6 +176,103 @@ def _build_solve_parser():
     return ap
 
 
+def _run_multi_seed_sweep(args, results, *, rules, stage, enemy, battle_seeds,
+                          stargod_space, astrolabe_space, guard) -> None:
+    """对候选前 K 名执行多 seed 复评并写回 seed_sweep。"""
+    sweep_top = max(0, min(int(args.seed_top_k), len(results)))
+    candidates = [
+        {k: results[idx].get(k) for k in
+         ("state", "stargod_plan", "astrolabe_plan", "attr_override", "affix")}
+        for idx in range(sweep_top)
+    ]
+    seed_tasks: list[dict] = []
+    seed_meta: list[tuple[int, int]] = []
+    skipped_meta: list[tuple[int, int, str]] = []
+    deadline = guard.deadline if guard is not None else None
+    prune = bool(guard is not None and guard.prune_assumption_uses)
+    all_pairs = [(idx, sd) for idx in range(sweep_top) for sd in battle_seeds]
+    planned_jobs = int(args.seed_jobs) if args.seed_jobs and args.seed_jobs > 0 else min(4, len(all_pairs))
+    use_pool = planned_jobs > 1 and len(all_pairs) > 1
+
+    def _skip_reason() -> str:
+        return "time_limit_exceeded" if (guard is not None and guard.timed_out) else "eval_budget_exhausted"
+
+    def _seed_payload(idx: int, sd: int) -> dict:
+        return {
+            "r": candidates[idx], "seed": sd, "rules": rules,
+            "stage": stage, "enemy": enemy, "policy": args.policy,
+            "max_rounds": args.max_rounds,
+            "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
+            "deadline": deadline, "stop_on_assumption": prune,
+        }
+
+    per_result: dict[int, list[dict]] = {idx: [] for idx in range(sweep_top)}
+    if not use_pool:
+        for idx, sd in all_pairs:
+            if guard is not None and not guard.begin():
+                skipped_meta.append((idx, sd, _skip_reason()))
+                continue
+            res_sd = _seed_sweep_worker(_seed_payload(idx, sd))
+            if res_sd.get("skipped"):
+                reason = str(res_sd.get("reason") or "time_limit_exceeded")
+                if guard is not None:
+                    guard.release(reason)
+                skipped_meta.append((idx, sd, reason))
+                continue
+            if guard is not None:
+                guard.record(res_sd)
+            per_result[idx].append({"seed": sd, **_seed_res_summary(res_sd)})
+    else:
+        for idx, sd in all_pairs:
+            if guard is not None and not guard.begin():
+                skipped_meta.append((idx, sd, _skip_reason()))
+                continue
+            seed_meta.append((idx, sd))
+            seed_tasks.append(_seed_payload(idx, sd))
+        ctx = None
+        shared_context = None
+        pool_tasks = seed_tasks
+        if seed_tasks:
+            try:
+                ctx = multiprocessing.get_context("fork")
+            except ValueError:
+                ctx = None
+            if ctx is not None:
+                shared_context = {
+                    "rules": rules, "stage": stage, "enemy": enemy,
+                    "policy": args.policy, "max_rounds": args.max_rounds,
+                    "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
+                    "candidates": candidates, "deadline": deadline,
+                    "stop_on_assumption": prune,
+                }
+                pool_tasks = [{"index": idx, "seed": sd} for idx, sd in seed_meta]
+            pool_kwargs = {"max_workers": min(planned_jobs, len(seed_tasks)), "mp_context": ctx}
+            if shared_context is not None:
+                pool_kwargs["initializer"] = _seed_sweep_init
+                pool_kwargs["initargs"] = (shared_context,)
+            with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
+                for meta, res_sd in zip(seed_meta, executor.map(_seed_sweep_worker, pool_tasks)):
+                    if res_sd.get("skipped"):
+                        reason = str(res_sd.get("reason") or "time_limit_exceeded")
+                        if guard is not None:
+                            guard.release(reason)
+                        skipped_meta.append((meta[0], meta[1], reason))
+                        continue
+                    if guard is not None:
+                        guard.record(res_sd)
+                    per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
+    for idx, sd, reason in skipped_meta:
+        per_result[idx].append({"seed": sd, "skipped": True, "reason": reason,
+                                "winner": None, "score": None,
+                                "assumptionCount": 0})
+    for idx, r in enumerate(results[:sweep_top]):
+        r["seed_sweep"] = summarize_seed_sweep(battle_seeds, per_result[idx])
+    results.sort(key=robust_search_key, reverse=True)
+    if skipped_meta and guard is not None and guard.progress_every:
+        print(f"[solve] 多 seed 复评预算/时限耗尽，跳过 {len(skipped_meta)} 场",
+              file=sys.stderr, flush=True)
+
+
 def main(argv=None):
     _sync_solve_bindings()
     args = _build_solve_parser().parse_args(argv)
@@ -586,99 +683,10 @@ def main(argv=None):
                 r["seed_sweep"] = summarize_seed_sweep(battle_seeds, per_seed)
         results.sort(key=robust_search_key, reverse=True)
     elif battle_seeds:
-        sweep_top = max(0, min(int(args.seed_top_k), len(results)))
-        candidates = [
-            {k: results[idx].get(k) for k in
-             ("state", "stargod_plan", "astrolabe_plan", "attr_override", "affix")}
-            for idx in range(sweep_top)
-        ]
-        seed_tasks: list[dict] = []
-        seed_meta: list[tuple[int, int]] = []
-        skipped_meta: list[tuple[int, int, str]] = []
-        guard = _EVAL_GUARD
-        deadline = guard.deadline if guard is not None else None
-        prune = bool(guard is not None and guard.prune_assumption_uses)
-        all_pairs = [(idx, sd) for idx in range(sweep_top) for sd in battle_seeds]
-        planned_jobs = int(args.seed_jobs) if args.seed_jobs and args.seed_jobs > 0 else min(4, len(all_pairs))
-        use_pool = planned_jobs > 1 and len(all_pairs) > 1
-
-        def _skip_reason() -> str:
-            return "time_limit_exceeded" if (guard is not None and guard.timed_out) else "eval_budget_exhausted"
-
-        def _seed_payload(idx: int, sd: int) -> dict:
-            return {
-                "r": candidates[idx], "seed": sd, "rules": rules,
-                "stage": stage, "enemy": enemy, "policy": args.policy,
-                "max_rounds": args.max_rounds,
-                "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
-                "deadline": deadline, "stop_on_assumption": prune,
-            }
-
-        per_result: dict[int, list[dict]] = {idx: [] for idx in range(sweep_top)}
-        if not use_pool:
-            for idx, sd in all_pairs:
-                if guard is not None and not guard.begin():
-                    skipped_meta.append((idx, sd, _skip_reason()))
-                    continue
-                res_sd = _seed_sweep_worker(_seed_payload(idx, sd))
-                if res_sd.get("skipped"):
-                    reason = str(res_sd.get("reason") or "time_limit_exceeded")
-                    if guard is not None:
-                        guard.release(reason)
-                    skipped_meta.append((idx, sd, reason))
-                    continue
-                if guard is not None:
-                    guard.record(res_sd)
-                per_result[idx].append({"seed": sd, **_seed_res_summary(res_sd)})
-        else:
-            for idx, sd in all_pairs:
-                if guard is not None and not guard.begin():
-                    skipped_meta.append((idx, sd, _skip_reason()))
-                    continue
-                seed_meta.append((idx, sd))
-                seed_tasks.append(_seed_payload(idx, sd))
-            ctx = None
-            shared_context = None
-            pool_tasks = seed_tasks
-            if seed_tasks:
-                try:
-                    ctx = multiprocessing.get_context("fork")
-                except ValueError:
-                    ctx = None
-                if ctx is not None:
-                    shared_context = {
-                        "rules": rules, "stage": stage, "enemy": enemy,
-                        "policy": args.policy, "max_rounds": args.max_rounds,
-                        "stargod_space": stargod_space, "astrolabe_space": astrolabe_space,
-                        "candidates": candidates, "deadline": deadline,
-                        "stop_on_assumption": prune,
-                    }
-                    pool_tasks = [{"index": idx, "seed": sd} for idx, sd in seed_meta]
-                pool_kwargs = {"max_workers": min(planned_jobs, len(seed_tasks)), "mp_context": ctx}
-                if shared_context is not None:
-                    pool_kwargs["initializer"] = _seed_sweep_init
-                    pool_kwargs["initargs"] = (shared_context,)
-                with concurrent.futures.ProcessPoolExecutor(**pool_kwargs) as executor:
-                    for meta, res_sd in zip(seed_meta, executor.map(_seed_sweep_worker, pool_tasks)):
-                        if res_sd.get("skipped"):
-                            reason = str(res_sd.get("reason") or "time_limit_exceeded")
-                            if guard is not None:
-                                guard.release(reason)
-                            skipped_meta.append((meta[0], meta[1], reason))
-                            continue
-                        if guard is not None:
-                            guard.record(res_sd)
-                        per_result[meta[0]].append({"seed": meta[1], **_seed_res_summary(res_sd)})
-        for idx, sd, reason in skipped_meta:
-            per_result[idx].append({"seed": sd, "skipped": True, "reason": reason,
-                                    "winner": None, "score": None,
-                                    "assumptionCount": 0})
-        for idx, r in enumerate(results[:sweep_top]):
-            r["seed_sweep"] = summarize_seed_sweep(battle_seeds, per_result[idx])
-        results.sort(key=robust_search_key, reverse=True)
-        if skipped_meta and guard is not None and guard.progress_every:
-            print(f"[solve] 多 seed 复评预算/时限耗尽，跳过 {len(skipped_meta)} 场",
-                  file=sys.stderr, flush=True)
+        _run_multi_seed_sweep(
+            args, results, rules=rules, stage=stage, enemy=enemy,
+            battle_seeds=battle_seeds, stargod_space=stargod_space,
+            astrolabe_space=astrolabe_space, guard=_EVAL_GUARD)
     if not args.quiet:
         for r in results:
             if r.get("joint_loadout"):

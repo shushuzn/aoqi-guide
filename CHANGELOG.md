@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 求解器 CLI 主函数拆分：多 seed 复评阶段迁入 `sim/solve_cli.py` 的 `_run_multi_seed_sweep`，`main` 从 711 行降至约 622 行并保持命令行与输出结构兼容；新增主函数体量回归断言。
 - 战斗回合流程 Mixin 拆分：回合开始、龙尊轮次开局、回合结束与关卡规则结算迁入 `sim/engine_turns_round.py` 的 `BattleRoundMixin`，`engine_turns.py` 降至约 1017 行并保持 `BattleTurnsMixin` 对外类名兼容；新增回合流程拆分回归断言，架构门禁模块行数上限从 1380 收紧到 1320。
 - `aoqi` 旧平铺兼容层收敛：122 个 `if name ==` 分支迁出到 `aoqi/compat/__init__.py` 的 `resolve_legacy_module` 静态注册表，删除 19 个无引用死别名（保留被 `from .. import local_confirm_gate` 引用的别名），`aoqi/__init__.py` 从 403 行降至 39 行薄入口；新增兼容层拆分与“注册表不得存在无引用别名”回归断言，兼容层作为唯一允许引用 `cli` 的受控门面。
 - 架构门禁执行修复：`tests/test_architecture_guard.py` 的 `main()` 改为在文件末尾动态发现并执行全部 `test_*` 断言，修复此前追加的拆分回归断言位于 `if __name__ == "__main__"` 之后、直接运行文件时不会执行的门禁漏洞（实际执行 19 项）。
