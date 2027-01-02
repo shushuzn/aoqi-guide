@@ -28,8 +28,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if REPO_ROOT not in sys.path:
-    sys.path.insert(0, REPO_ROOT)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import challenge_candidates as CANDIDATES  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402

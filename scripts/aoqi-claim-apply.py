@@ -27,7 +27,6 @@ import argparse
 import datetime as dt
 import json
 import os
-import sys
 import time
 from typing import Any
 
@@ -38,8 +37,7 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-claim-apply.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import (  # noqa: E402
     api_client,

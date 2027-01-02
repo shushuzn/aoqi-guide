@@ -320,17 +320,21 @@ def test_cultivation_policy_package_shared():
     from aoqi import cultivation_policy
     assert "subsystem_gap" in cultivation_policy.OBJECTIVE_KEYS
     assert cultivation_policy.RESOURCE_WEIGHTS["sourceStage"] == 3.0
-    pareto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto.py"), encoding="utf-8").read()
-    assert "from . import cultivation_policy as POLICY" in pareto_pkg
+    pareto_pkg = open(os.path.join(ROOT, "aoqi", "cultivation", "cultivate_pareto.py"), encoding="utf-8").read()
+    assert "from .. import cultivation_policy as POLICY" in pareto_pkg
     scripts = [
         "aoqi-stargod-pareto.py",
     ]
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import cultivation_policy" in source, name
-    for rel in ("cultivation_scan.py", "cultivate.py", "cultivate_pareto_auto.py"):
+    for rel, rel_prefix in (
+        ("cultivation_scan.py", "."),
+        ("cultivate.py", "."),
+        ("cultivation/cultivate_pareto_auto.py", ".."),
+    ):
         pkg_src = open(os.path.join(ROOT, "aoqi", rel), encoding="utf-8").read()
-        assert "from . import cultivation_policy as POLICY" in pkg_src, rel
+        assert f"from {rel_prefix} import cultivation_policy as POLICY" in pkg_src, rel
     cand_pkg = open(os.path.join(ROOT, "aoqi", "challenge_candidates.py"), encoding="utf-8").read()
     assert "from . import cultivation_policy as POLICY" in cand_pkg
     print("  ok  培养策略单一事实源由 aoqi.cultivation_policy 统一提供")
@@ -628,31 +632,31 @@ def test_cultivate_pareto_package_shared():
 
     from aoqi import cultivate_pareto
     assert callable(cultivate_pareto.analyze) and callable(cultivate_pareto.state_freshness)
-    pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "cultivation", "cultivate_pareto.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-cultivate-pareto.py"), encoding="utf-8").read()
-    assert "from aoqi.cultivate_pareto import *" in wrapper and "def analyze(" not in wrapper
+    assert "from aoqi.cultivation.cultivate_pareto import *" in wrapper and "def analyze(" not in wrapper
     consumers = {
         "aoqi-cultivate-unload.py": "aoqi_cultivate_unload_pareto",
         "aoqi-cultivate-pareto-auto.py": "aoqi_cultivate_auto_pareto",
     }
     for name, old_tok in consumers.items():
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        pkg_name = "cultivate_unload.py" if "unload" in name else "cultivate_pareto_auto.py"
+        pkg_name = "cultivation/cultivate_unload.py" if "unload" in name else "cultivation/cultivate_pareto_auto.py"
         pkg_source = open(os.path.join(ROOT, "aoqi", pkg_name), encoding="utf-8").read()
         assert "cultivate_pareto" in pkg_source, pkg_name
         assert old_tok not in source, name
         assert not re.search(r"(?:load_mod|_load_module|spec_from_file_location)\([^\n]*aoqi-cultivate-pareto", source), name
     bridge_pkg = open(os.path.join(ROOT, "aoqi", "challenge_bridge.py"), encoding="utf-8").read()
-    assert "from . import cultivate_pareto" in bridge_pkg and "aoqi_cultivate_pareto_for_challenge_bridge" not in bridge_pkg
-    print("  ok  帕累托培养分析与进化链口径由 aoqi.cultivate_pareto 统一提供，调用脚本静态导入")
+    assert "from .cultivation import cultivate_pareto" in bridge_pkg and "aoqi_cultivate_pareto_for_challenge_bridge" not in bridge_pkg
+    print("  ok  帕累托培养分析与进化链口径由 aoqi.cultivation.cultivate_pareto 统一提供，调用脚本静态导入")
 
 def test_challenge_bridge_package_shared():
     from aoqi import challenge_bridge
     assert callable(challenge_bridge.build_plan) and callable(challenge_bridge.load_pareto_module)
     pkg = open(os.path.join(ROOT, "aoqi", "challenge_bridge.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
-    assert "from . import cultivate_pareto" in pkg
+    assert "from .cultivation import cultivate_pareto" in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-challenge-bridge.py"), encoding="utf-8").read()
     assert "from aoqi.challenge_bridge import *" in wrapper and "def build_plan(" not in wrapper
     loop = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
@@ -969,15 +973,15 @@ def test_activity_core_package_shared():
 def test_activity_cli_package_shared():
     from aoqi import activity_cli as acl
     assert callable(acl.run_main) and acl.SUPPORTED[0] == "fiveday"
-    src = open(os.path.join(ROOT, "aoqi", "activity_cli.py"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "aoqi", "cli", "activity_cli.py"), encoding="utf-8").read()
     assert "importlib" not in src and "spec_from_file_location" not in src
     assert "def run_main(" in src and len(src.splitlines()) < 260
     act = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
-    assert "from aoqi.activity_cli import run_main" in act and "def build_qjfk_select_config(" not in act
+    assert "from aoqi.cli.activity_cli import run_main" in act and "def build_qjfk_select_config(" not in act
     assert "build_qjfk_select_config," in act
     assert "load_api=load_api_module" in act and "build_qjfk_select_config=build_qjfk_select_config" in act
     assert "ap = argparse.ArgumentParser" not in act and len(act.splitlines()) < 400
-    print("  ok  活动 CLI 主流程由 aoqi.activity_cli 提供，脚本保留可注入 loader/QJFK 入口与薄包装")
+    print("  ok  活动 CLI 主流程由 aoqi.cli.activity_cli 提供，脚本保留可注入 loader/QJFK 入口与薄包装")
 
 def test_activity_data_package_shared():
     from aoqi import activity_data as ad
@@ -1056,11 +1060,11 @@ def test_seasonpves4_core_package_shared():
     assert len(pkg_src.splitlines()) < 1950
     script = open(os.path.join(SCRIPTS, "aoqi-seasonpves4.py"), encoding="utf-8").read()
     assert "from aoqi.seasonpves4 import (" in script
-    assert "from aoqi.seasonpves4_cli import run_main" in script
+    assert "from aoqi.cli.seasonpves4_cli import run_main" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def build_plan(" not in script and "def evaluate_outcome(" not in script
     assert len(script.splitlines()) < 150
-    cli_src = open(os.path.join(ROOT, "aoqi", "seasonpves4_cli.py"), encoding="utf-8").read()
+    cli_src = open(os.path.join(ROOT, "aoqi", "cli", "seasonpves4_cli.py"), encoding="utf-8").read()
     assert "def run_main(" in cli_src and "importlib" not in cli_src
     assert len(cli_src.splitlines()) < 700
     print("  ok  神裁探秘核心解析/规划/结算/读写编排由 aoqi.seasonpves4 统一提供，CLI 编排在 seasonpves4_cli，脚本保留可注入入口")
@@ -1077,9 +1081,9 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi.lingchuwen import (" in script
     assert "def run_prepare(" not in script and "def load_fallback_module(" in script and "def main(" in script
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
-    assert "from aoqi.lingchuwen_cli import (" in script
+    assert "from aoqi.cli.lingchuwen_cli import (" in script
     assert len(script.splitlines()) < 180
-    cli_src = open(os.path.join(ROOT, "aoqi", "lingchuwen_cli.py"), encoding="utf-8").read()
+    cli_src = open(os.path.join(ROOT, "aoqi", "cli", "lingchuwen_cli.py"), encoding="utf-8").read()
     assert "def enemy_units_for_calibration(" in cli_src and "def run_calibrate(" in cli_src
     assert "def run_main(" in cli_src and "importlib" not in cli_src
     assert len(cli_src.splitlines()) < 640
@@ -1447,11 +1451,11 @@ def test_daily_core_package_shared():
     assert len(pkg_src.splitlines()) < 860
     script = open(os.path.join(SCRIPTS, "aoqi-daily.py"), encoding="utf-8").read()
     assert "from aoqi.daily_core import (" in script
-    assert "from aoqi.daily_cli import run_main" in script
+    assert "from aoqi.cli.daily_cli import run_main" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def make_select_plan(" not in script and "def build_read_js(" not in script
     assert len(script.splitlines()) < 150
-    cli_src = open(os.path.join(ROOT, "aoqi", "daily_cli.py"), encoding="utf-8").read()
+    cli_src = open(os.path.join(ROOT, "aoqi", "cli", "daily_cli.py"), encoding="utf-8").read()
     assert "def run_main(" in cli_src and "importlib" not in cli_src
     assert len(cli_src.splitlines()) < 700
     print("  ok  每日签到/活跃核心规划与 JS 构造在 daily_core、CLI 编排在 daily_cli，脚本保留可注入 API/门禁入口")
@@ -1546,29 +1550,29 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     assert cultivate_proficient._PROFICIENT_CONFIG_CACHE is cultivate._PROFICIENT_CONFIG_CACHE
     assert cultivate_equipment.EQUIPMENT_REPLACE_COST[0][0] == 500
     for mod_name in (
-        "cultivate.py", "cultivate_support.py", "cultivate_equipment.py",
-        "cultivate_starwheel.py", "cultivate_source.py", "cultivate_badge.py",
-        "cultivate_proficient.py", "cultivate_talent.py", "cultivate_stargod.py",
-        "cultivate_level.py",
+        "cultivate.py", "cultivation/cultivate_support.py", "cultivation/cultivate_equipment.py",
+        "cultivation/cultivate_starwheel.py", "cultivation/cultivate_source.py", "cultivation/cultivate_badge.py",
+        "cultivation/cultivate_proficient.py", "cultivation/cultivate_talent.py", "cultivation/cultivate_stargod.py",
+        "cultivation/cultivate_level.py",
     ):
         mod_src = open(os.path.join(ROOT, "aoqi", mod_name), encoding="utf-8").read()
         assert "importlib" not in mod_src and "spec_from_file_location" not in mod_src, mod_name
     main_src = open(os.path.join(ROOT, "aoqi", "cultivate.py"), encoding="utf-8").read()
     for marker in (
-        "from .cultivate_support import", "from .cultivate_equipment import",
-        "from .cultivate_starwheel import", "from .cultivate_source import",
-        "from .cultivate_badge import", "from .cultivate_proficient import",
-        "from .cultivate_talent import", "from .cultivate_stargod import",
-        "from .cultivate_level import",
+        "from .cultivation.cultivate_support import", "from .cultivation.cultivate_equipment import",
+        "from .cultivation.cultivate_starwheel import", "from .cultivation.cultivate_source import",
+        "from .cultivation.cultivate_badge import", "from .cultivation.cultivate_proficient import",
+        "from .cultivation.cultivate_talent import", "from .cultivation.cultivate_stargod import",
+        "from .cultivation.cultivate_level import",
     ):
         assert marker in main_src, marker
     assert len(main_src.splitlines()) < 600
     from aoqi import cultivate_unload
     assert callable(cultivate_unload.plan_unload) and callable(cultivate_unload.run_batch)
-    auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py"), encoding="utf-8").read()
+    auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivation", "cultivate_pareto_auto.py"), encoding="utf-8").read()
     assert "from . import cultivate_pareto\n" in auto_pkg
-    assert "from . import cultivation_policy as POLICY" in auto_pkg
-    assert "from . import write_utils as WRITE_UTILS" in auto_pkg
+    assert "from .. import cultivation_policy as POLICY" in auto_pkg
+    assert "from .. import write_utils as WRITE_UTILS" in auto_pkg
     assert "importlib" not in auto_pkg and "spec_from_file_location" not in auto_pkg
     assert 'HERE = os.path.join(REPO, "scripts")' in auto_pkg
     assert not os.path.exists(os.path.join(ROOT, "scripts", "aoqi_cultivate_pareto_auto.py"))
@@ -1581,17 +1585,17 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
         assert wrapper_marker in wrapper and "def main(" not in wrapper, name
         assert "importlib" not in pkg and "spec_from_file_location" not in pkg, pkg_name
     unload_wrapper = open(os.path.join(SCRIPTS, "aoqi-cultivate-unload.py"), encoding="utf-8").read()
-    assert "from aoqi.cultivate_unload import *" in unload_wrapper
+    assert "from aoqi.cultivation.cultivate_unload import *" in unload_wrapper
     assert "def plan_unload(" not in unload_wrapper and "spec_from_file_location" not in unload_wrapper
-    unload_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_unload.py"), encoding="utf-8").read()
-    assert "from . import cultivate as CULTIVATE" in unload_pkg
-    assert "from . import write_utils as WRITE_UTILS" in unload_pkg and "importlib" not in unload_pkg
+    unload_pkg = open(os.path.join(ROOT, "aoqi", "cultivation", "cultivate_unload.py"), encoding="utf-8").read()
+    assert "from .. import cultivate as CULTIVATE" in unload_pkg
+    assert "from .. import write_utils as WRITE_UTILS" in unload_pkg and "importlib" not in unload_pkg
     auto_wrapper = open(os.path.join(SCRIPTS, "aoqi-cultivate-pareto-auto.py"), encoding="utf-8").read()
-    assert "from aoqi.cultivate_pareto_auto import *" in auto_wrapper
+    assert "from aoqi.cultivation.cultivate_pareto_auto import *" in auto_wrapper
     assert "def run_auto(" not in auto_wrapper and "importlib" not in auto_wrapper
-    auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py"), encoding="utf-8").read()
-    assert "from . import cultivate as CULTIVATE" in auto_pkg
-    assert "from . import cultivation_scan as CULTIVATION_SCAN" in auto_pkg
+    auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivation", "cultivate_pareto_auto.py"), encoding="utf-8").read()
+    assert "from .. import cultivate as CULTIVATE" in auto_pkg
+    assert "from .. import cultivation_scan as CULTIVATION_SCAN" in auto_pkg
     assert "spec_from_file_location" not in auto_pkg and "importlib" not in auto_pkg
     offenders = []
     for name in sorted(os.listdir(SCRIPTS)):

@@ -10,6 +10,7 @@
 
 | 脚本 | 类型 | 用途 | 对应测试 / 入口 |
 | --- | --- | --- | --- |
+| `scripts/_bootstrap.py` | 公共引导 | 脚本共享仓库根路径引导：为 `python3 scripts/*.py` 与测试加载器统一把仓库根加入 `sys.path`，各脚本仅静态导入，不再复制启动样板 | `tests/test_architecture_guard.py` |
 | `scripts/aoqi-service-content.py` | 账号工具 | 未引用 AQLib 服务统一接入（核心实现位于 `aoqi/service_content.py`，脚本仅静态转发入口；写前任务契约直接复用 `aoqi.op_guard`）：按接口目录列出/描述全部服务，并在 `scripts/data/aqlib-service-policies.json` 对全部 99 服务/1909 方法逐方法显式策略（read/write_guarded/blocked），支持 `--policy` 指定策略清单并校验 `policyRules`/`summary` 一致；只读方法可直接调用，写方法须 `--apply --user-said --task --verify-method` 并写前后回读，年费/充值/商城/改名安全写按策略阻断；支持回调式调用，结果仓库外 | `tests/test_aoqi_service_content.py` |
 | `scripts/aoqi-service-policy-sync.py` | 账号工具（离线审计） | AQLib 策略同步：对比接口目录报告新增/移除/改分类服务与方法，校验规则与 `summary`；校验 `scripts/data/aqlib-service-policy-review.json`（schema v2）中 17 个高风险服务/278 个写方法逐方法决策、风险类型、理由与必填只读回读方法（每个 writeGuarded 至少 1 个同服务只读方法），并校验与策略一致；`--apply --user-said` 按目录重建并原子写回策略，审计报告与结果仓库外 | `tests/test_aoqi_service_policy_sync.py` |
 | `scripts/aoqi-lineup-audit.py` | 公共模块（只读） | 核心迁入 `aoqi/lineup_audit.py`；外部攻略精灵名单离线核对：按官方图鉴索引/进化配置/拥有快照解析名称、raceId、歧义与拥有状态（`pack_ready`/`warehouse_needs_retrieve`/`not_owned_exact`/`ambiguous_name`/`unverified`）；`target` 仅按官方 `pet-evo-config.json` 的 `requiredRaces` 核对目标前置并与 `lineup` 隔离；结果只写仓库外 | `tests/test_aoqi_lineup_audit.py` |

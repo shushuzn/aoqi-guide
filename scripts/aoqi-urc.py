@@ -24,8 +24,7 @@ DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-urc.json")
 DEFAULT_OWNED_PATH = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import (  # noqa: E402
     api_client,
@@ -59,9 +58,6 @@ def load_preclaim_module() -> Any:
     return preclaim
 
 def load_pet_acquire_module() -> Any:
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
     from aoqi import pet_acquire
     return pet_acquire
 

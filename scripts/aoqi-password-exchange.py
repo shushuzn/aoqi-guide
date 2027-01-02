@@ -14,12 +14,10 @@
 from __future__ import annotations
 
 import os
-import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi.password_exchange import (  # noqa: E402,F401

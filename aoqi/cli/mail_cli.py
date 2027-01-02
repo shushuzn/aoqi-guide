@@ -29,7 +29,7 @@ from aoqi.mail import (
     summarize_state,
 )
 
-REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", ".."))
+REPO = os.path.realpath(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 
 def load_api_module():

@@ -40,17 +40,15 @@
 from __future__ import annotations
 
 import os
-import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
-from aoqi.daily_cli import run_main  # noqa: E402
+from aoqi.cli.daily_cli import run_main  # noqa: E402
 from aoqi.daily_core import (  # noqa: E402,F401
     _PET_ACQUIRE_MOD,
     DAILY_CMD_INFO,

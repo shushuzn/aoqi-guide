@@ -31,8 +31,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi.paths import default_login_dir  # noqa: E402
 
@@ -50,8 +49,6 @@ MODELED_FILE = os.path.join(REPO, "docs", "data", "modeled-sids.json")
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
 
 from aoqi import (  # noqa: E402
     api_client,  # noqa: E402

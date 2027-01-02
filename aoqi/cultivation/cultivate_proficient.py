@@ -1,12 +1,12 @@
 """专精选择与升级核心。
 
-由 `aoqi.cultivate` 兼容导出；共享读写/材料预取依赖 `aoqi.cultivate_support`。
+由 `aoqi.cultivate` 兼容导出；共享读写/材料预取依赖 `aoqi.cultivation.cultivate_support`。
 """
 from __future__ import annotations
 
 import time
 
-from . import write_utils as WRITE_UTILS
+from .. import write_utils as WRITE_UTILS
 from .cultivate_support import (
     TALENT_EXT,
     _batch_read_pet_after,

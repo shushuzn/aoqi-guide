@@ -19,8 +19,7 @@ import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-if os.path.dirname(HERE) not in sys.path:
-    sys.path.insert(0, os.path.dirname(HERE))
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402,F401

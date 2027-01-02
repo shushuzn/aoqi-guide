@@ -1,12 +1,12 @@
 """金币天赋与天赋星核心。
 
-由 `aoqi.cultivate` 兼容导出；共享读写/材料预取依赖 `aoqi.cultivate_support`。
+由 `aoqi.cultivate` 兼容导出；共享读写/材料预取依赖 `aoqi.cultivation.cultivate_support`。
 """
 from __future__ import annotations
 
 import time
 
-from . import cultivation_policy as POLICY
+from .. import cultivation_policy as POLICY
 from .cultivate_equipment import equipment_material_entries
 from .cultivate_support import (
     TALENT_EXT,

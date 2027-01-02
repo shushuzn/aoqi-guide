@@ -9,17 +9,24 @@
 from __future__ import annotations
 
 import os
-import sys
 from typing import Any
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import affix as AFFIX  # noqa: E402,F401
 from aoqi import api_client  # noqa: E402
 from aoqi import newbietraining_fallback as NEWBIE_FALLBACK  # noqa: E402
 from aoqi import owned_contracts as OWNED_CONTRACTS  # noqa: E402,F401
+from aoqi.cli.lingchuwen_cli import (  # noqa: E402
+    enemy_units_for_calibration as _cli_enemy_units_for_calibration,
+)
+from aoqi.cli.lingchuwen_cli import (
+    run_calibrate as _cli_run_calibrate,
+)
+from aoqi.cli.lingchuwen_cli import (
+    run_main,
+)
 from aoqi.lingchuwen import (  # noqa: E402,F401
     _STREAM_STDERR_LOCK,
     ACTIVITY_ID,
@@ -88,15 +95,6 @@ from aoqi.lingchuwen import (  # noqa: E402,F401
     solve_payload_cacheable,
     solve_rank_key,
     valid_summon_pairs,
-)
-from aoqi.lingchuwen_cli import (  # noqa: E402
-    enemy_units_for_calibration as _cli_enemy_units_for_calibration,
-)
-from aoqi.lingchuwen_cli import (
-    run_calibrate as _cli_run_calibrate,
-)
-from aoqi.lingchuwen_cli import (
-    run_main,
 )
 
 

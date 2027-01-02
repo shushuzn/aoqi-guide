@@ -28,7 +28,7 @@ from aoqi.activity_core import (
 )
 from aoqi.reback_exchange import DEFAULT_OWNED_PATH, annotate_reback_exchange
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")
 SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-memory", "reback-task", "reback-skin", "qjfk",
              "yp-draw", "yp-forge", "yp-preorder", "yp-preview", "xnb-pass", "star-rank"]

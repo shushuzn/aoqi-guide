@@ -14,8 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi.activity_config import *  # noqa: F401,F403
 from aoqi.activity_config import (  # noqa: E402,F401

@@ -1,13 +1,13 @@
 """元魂（徽记）升级与觉醒核心。
 
-由 `aoqi.cultivate` 兼容导出；共享读写/材料预取依赖 `aoqi.cultivate_support`。
+由 `aoqi.cultivate` 兼容导出；共享读写/材料预取依赖 `aoqi.cultivation.cultivate_support`。
 """
 from __future__ import annotations
 
 import json
 import time
 
-from . import write_utils as WRITE_UTILS
+from .. import write_utils as WRITE_UTILS
 from .cultivate_support import (
     _batch_read_pet_after,
     call_xt_write,

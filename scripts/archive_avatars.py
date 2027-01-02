@@ -38,8 +38,7 @@ import urllib.request
 from PIL import Image
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 

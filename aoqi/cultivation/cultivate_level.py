@@ -1,6 +1,6 @@
 """精灵等级/经验池升级与经验果转换核心。
 
-由 `aoqi.cultivate` 兼容导出；共享请求与写响应收口依赖 `aoqi.cultivate_support`。
+由 `aoqi.cultivate` 兼容导出；共享请求与写响应收口依赖 `aoqi.cultivation.cultivate_support`。
 """
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import json
 import os
 import time
 
-from . import cultivation_policy as POLICY
+from .. import cultivation_policy as POLICY
 from .cultivate_support import (
     _call_batch,
     _call_ok,
@@ -20,7 +20,7 @@ from .cultivate_support import (
     record_write_status,
 )
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 UPGRADE_TYPES = POLICY.FLAG_VALUE_CHOICES["--type"]
 HERE = os.path.join(REPO, "scripts")
 

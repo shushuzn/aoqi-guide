@@ -21,8 +21,7 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 

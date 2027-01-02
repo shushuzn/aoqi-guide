@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import os
-import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(REPO, "sim"))
-
+import _bootstrap  # noqa: E402,F401
 from owned_model_gate import main  # noqa: E402
 
 if __name__ == "__main__":

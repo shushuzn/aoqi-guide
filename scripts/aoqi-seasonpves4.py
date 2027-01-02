@@ -17,13 +17,11 @@
 from __future__ import annotations
 
 import os
-import sys
 import time  # noqa: F401
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import (
     api_client,  # noqa: E402
@@ -31,6 +29,7 @@ from aoqi import (
 )
 
 CHALLENGE_POLICY = challenge_policy
+from aoqi.cli.seasonpves4_cli import run_main  # noqa: E402
 from aoqi.seasonpves4 import (  # noqa: E402,F401
     CHALLENGE_INTERVAL_MS_DEFAULT,
     CHECKPOINT_INTERVAL,
@@ -97,7 +96,6 @@ from aoqi.seasonpves4 import (  # noqa: E402,F401
     parse_union_progress_response,
     server_date_str,
 )
-from aoqi.seasonpves4_cli import run_main  # noqa: E402
 
 
 def load_api_module():

@@ -27,14 +27,12 @@ import argparse
 import datetime as dt
 import json
 import os
-import sys
 import time
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client, preclaim
 from aoqi import claim_check as claim_check_mod

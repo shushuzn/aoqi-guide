@@ -1,13 +1,13 @@
 """装备（源兽）装配、升星、突破与吸收经验核心。
 
-由 `aoqi.cultivate` 复用并兼容导出，依赖 `aoqi.cultivate_support` 的共享读写/材料预取能力。
+由 `aoqi.cultivate` 复用并兼容导出，依赖 `aoqi.cultivation.cultivate_support` 的共享读写/材料预取能力。
 """
 from __future__ import annotations
 
 import json
 import time
 
-from . import write_utils as WRITE_UTILS
+from .. import write_utils as WRITE_UTILS
 from .cultivate_support import (
     TALENT_EXT,
     _batch_read_pet_after,

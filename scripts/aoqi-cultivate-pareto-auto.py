@@ -15,15 +15,13 @@
 from __future__ import annotations
 
 import os
-import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+import _bootstrap  # noqa: E402,F401
 
-from aoqi.cultivate_pareto_auto import *  # noqa: F401,F403
-from aoqi.cultivate_pareto_auto import (  # noqa: E402,F401
+from aoqi.cultivation.cultivate_pareto_auto import *  # noqa: F401,F403
+from aoqi.cultivation.cultivate_pareto_auto import (  # noqa: E402,F401
     _action_priority_score,
     _active_equipment_slots,
     _apply_balance_delta,

@@ -21,10 +21,10 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from . import cultivation_policy as POLICY
-from . import write_utils as WRITE_UTILS
+from .. import cultivation_policy as POLICY
+from .. import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 DEFAULT_STATE = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivate-pareto.json")

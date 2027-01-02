@@ -23,8 +23,7 @@ from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402
 
@@ -33,8 +32,6 @@ ERA_RE = re.compile(r"^\[([^\]]+)\]")
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
 
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 

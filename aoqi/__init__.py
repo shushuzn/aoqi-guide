@@ -31,3 +31,67 @@ __all__ = [
     "resolve_data_dir",
     "resolve_login_paths",
 ]
+
+# 兼容旧平铺导入路径：新代码请使用 aoqi.cli.* / aoqi.cultivation.*。
+def __getattr__(name: str):
+    if name == "activity_cli":
+        from .cli import activity_cli
+        return activity_cli
+    if name == "arena_cli":
+        from .cli import arena_cli
+        return arena_cli
+    if name == "daily_cli":
+        from .cli import daily_cli
+        return daily_cli
+    if name == "lingchuwen_cli":
+        from .cli import lingchuwen_cli
+        return lingchuwen_cli
+    if name == "mail_cli":
+        from .cli import mail_cli
+        return mail_cli
+    if name == "pet_basic_cli":
+        from .cli import pet_basic_cli
+        return pet_basic_cli
+    if name == "seasonpves4_cli":
+        from .cli import seasonpves4_cli
+        return seasonpves4_cli
+    if name == "cultivate_badge":
+        from .cultivation import cultivate_badge
+        return cultivate_badge
+    if name == "cultivate_equipment":
+        from .cultivation import cultivate_equipment
+        return cultivate_equipment
+    if name == "cultivate_level":
+        from .cultivation import cultivate_level
+        return cultivate_level
+    if name == "cultivate_pareto":
+        from .cultivation import cultivate_pareto
+        return cultivate_pareto
+    if name == "cultivate_pareto_auto":
+        from .cultivation import cultivate_pareto_auto
+        return cultivate_pareto_auto
+    if name == "cultivate_pareto_auto_run":
+        from .cultivation import cultivate_pareto_auto_run
+        return cultivate_pareto_auto_run
+    if name == "cultivate_proficient":
+        from .cultivation import cultivate_proficient
+        return cultivate_proficient
+    if name == "cultivate_source":
+        from .cultivation import cultivate_source
+        return cultivate_source
+    if name == "cultivate_stargod":
+        from .cultivation import cultivate_stargod
+        return cultivate_stargod
+    if name == "cultivate_starwheel":
+        from .cultivation import cultivate_starwheel
+        return cultivate_starwheel
+    if name == "cultivate_support":
+        from .cultivation import cultivate_support
+        return cultivate_support
+    if name == "cultivate_talent":
+        from .cultivation import cultivate_talent
+        return cultivate_talent
+    if name == "cultivate_unload":
+        from .cultivation import cultivate_unload
+        return cultivate_unload
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -16,14 +16,13 @@ import json
 import os
 import sys
 
+import _bootstrap  # noqa: E402,F401
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _load_challenge_policy():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
+
     from aoqi import challenge_policy
     return challenge_policy
 
@@ -32,8 +31,7 @@ CHALLENGE_POLICY = _load_challenge_policy()
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
+
 
 from aoqi import challenge as CHALLENGE  # noqa: E402,F401
 from aoqi import (

@@ -10,7 +10,6 @@ import argparse
 import datetime as dt
 import json
 import os
-import sys
 import time
 from typing import Any
 
@@ -19,8 +18,7 @@ REPO = os.path.dirname(HERE)
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import (
     api_client,  # noqa: E402

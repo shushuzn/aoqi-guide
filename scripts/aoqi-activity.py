@@ -50,7 +50,6 @@
 from __future__ import annotations
 
 import os
-import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -60,15 +59,13 @@ SUPPORTED = ["fiveday", "bilibili", "reback-login", "reback-collect", "reback-me
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _repo_root not in sys.path:
-    sys.path.insert(0, _repo_root)
+import _bootstrap  # noqa: E402,F401
 
 from aoqi import (
     api_client,  # noqa: E402,F401
     preclaim,  # noqa: E402,F401
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402,F401
-from aoqi.activity_cli import run_main  # noqa: E402
 from aoqi.activity_core import (  # noqa: E402,F401
     EXCHANGE_POLICY,
     FDG_PRIZE_NAMES,
@@ -168,6 +165,7 @@ from aoqi.activity_data import (  # noqa: E402,F401
     YP_PREVIEW_GOODS,
     YP_PREVIEW_WEEKS,
 )
+from aoqi.cli.activity_cli import run_main  # noqa: E402
 from aoqi.reback_exchange import (  # noqa: E402,F401
     DEFAULT_OWNED_PATH,
     REBACK_DAIBI_NAMES,

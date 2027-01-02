@@ -22,13 +22,13 @@ import signal
 import sys
 import time
 
-from . import cultivate as CULTIVATE
+from .. import cultivate as CULTIVATE
+from .. import cultivation_policy as POLICY
+from .. import cultivation_scan as CULTIVATION_SCAN
+from .. import write_utils as WRITE_UTILS
 from . import cultivate_pareto
-from . import cultivation_policy as POLICY
-from . import cultivation_scan as CULTIVATION_SCAN
-from . import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivate-pareto-auto.json")
 DEFAULT_BLOCKED_CACHE = os.path.join(os.path.dirname(REPO), "aoqi-cultivate-blocked-cache.json")
