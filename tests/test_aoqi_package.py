@@ -1048,6 +1048,19 @@ def test_relation_core_package_shared():
     assert len(script.splitlines()) < 270
     print("  ok  精灵羁绊状态归一/计划/JS/回读核验由 aoqi.relation 统一提供，脚本保留注入入口与 CLI")
 
+def test_urc_core_package_shared():
+    from aoqi import urc
+    assert urc.CMD_INFO == "1019_0" and len(urc.TAB1_REWARDS) == 21 and len(urc.CHOICE_PET_OPTIONS) == 16
+    assert callable(urc.normalize_state) and callable(urc.make_select_plan) and callable(urc.build_xt_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "urc.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 400
+    script = open(os.path.join(SCRIPTS, "aoqi-urc.py"), encoding="utf-8").read()
+    assert "from aoqi.urc import (" in script and "def main(" in script
+    assert "def make_select_plan(" not in script and "def apply_select(" in script
+    assert len(script.splitlines()) < 470
+    print("  ok  活跃福利奖励目录/状态归一/任选计划/JS 由 aoqi.urc 统一提供，脚本保留注入入口与写入编排")
+
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)
