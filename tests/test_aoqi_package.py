@@ -1085,6 +1085,19 @@ def test_lineup_audit_core_package_shared():
     assert "def build_audit(" not in script and len(script.splitlines()) < 125
     print("  ok  外部阵容图鉴核对/别名消歧/拥有状态由 aoqi.lineup_audit 统一提供，脚本保留 CLI")
 
+def test_vipdiamond_events_core_package_shared():
+    from aoqi import vipdiamond_events as vd
+    assert vd.HZZ_INFO_CMD == "1008_20200302_hzz_0" and vd.CVG_EXCHANGE_CMD == "1008_20251031_cvg_1"
+    assert callable(vd.plan_hzz_personal) and callable(vd.plan_cvg_exchange) and callable(vd.build_cmd_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "vipdiamond_events.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 360
+    script = open(os.path.join(SCRIPTS, "aoqi-vipdiamond-events.py"), encoding="utf-8").read()
+    assert "from aoqi.vipdiamond_events import (" in script and "def main(" in script
+    assert "def load_api_module(" in script and "def plan_cvg_exchange(" not in script
+    assert len(script.splitlines()) < 380
+    print("  ok  VIP兑豪礼/组队兑钻协议常量与计划/JS 由 aoqi.vipdiamond_events 统一提供，脚本保留探测门禁与写入编排")
+
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)

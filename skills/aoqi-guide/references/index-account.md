@@ -22,7 +22,7 @@
 | `scripts/aoqi-pet-basic.py` | 账号工具 | 核心迁入 `aoqi/pet_basic.py`； 精灵治疗/跟随/改名：默认只读，VIP/金币费用计算与写后回读 | `tests/test_aoqi_pet_basic.py` |
 | `scripts/aoqi-multiform.py` | 账号工具 | 精灵多形态组查询与切换：校验同组与非租借，写前重读、写后双回读 | `tests/test_aoqi_multiform.py` |
 | `scripts/aoqi-vipgift.py` | 账号工具 | VIP 周/月礼包查询与领取：校验月礼包条件，默认只读，逐项回读、失败即停 | `tests/test_aoqi_vipgift.py` |
-| `scripts/aoqi-vipdiamond-events.py` | 账号工具 | 充VIP兑豪礼（`1008_20251031_cvg_0/1`：V币余额、指定精灵金钻极品 `id=0,ch=0,pi,bi=0`，30 V币限购 1，写前校验组合未达成）与组队兑钻花钻（`1008_20200302_hzz_0/1`：个人花钻 100 档源兽神觉满星 `index=2,ch=0,pi`、200 档精灵三选一 `index=3,ch`）；写前实时刷新背包+仓库/探测目标、`kind:select` 门禁（V币兑换另走 `check-exchange`），写后回读状态与目标持有/养成，结果仓库外 | `tests/test_aoqi_vipdiamond_events.py` |
+| `scripts/aoqi-vipdiamond-events.py` | 账号工具 | 核心迁入 `aoqi/vipdiamond_events.py`；充VIP兑豪礼（`1008_20251031_cvg_0/1`：V币余额、指定精灵金钻极品 `id=0,ch=0,pi,bi=0`，30 V币限购 1，写前校验组合未达成）与组队兑钻花钻（`1008_20200302_hzz_0/1`：个人花钻 100 档源兽神觉满星 `index=2,ch=0,pi`、200 档精灵三选一 `index=3,ch`）；写前实时刷新背包+仓库/探测目标、`kind:select` 门禁（V币兑换另走 `check-exchange`），写后回读状态与目标持有/养成，结果仓库外 | `tests/test_aoqi_vipdiamond_events.py` |
 | `scripts/aoqi-petskin.py` | 账号工具 | 精灵皮肤查询/切换/试用/购买/兑换/分享：校验状态与余额材料，写后回读（核心在 `aoqi/petskin.py`）| `tests/test_aoqi_petskin.py` |
 | `scripts/aoqi-cultivate-pareto-auto.py` | 账号工具 | 核心在 `aoqi/cultivate_pareto_auto.py`，脚本仅静态转发入口，无动态加载；按帕累托前沿自动培养：短批次与检查点、同轮余额扣减、金币天赋默认目标 900 达到即停、阻断缓存与跨轮局部重扫 | `tests/test_aoqi_cultivate_pareto_auto.py` |
 | `scripts/aoqi-cultivate-pareto.py` | 账号工具 | 基于账号实际状态计算培养帕累托前沿与下一步只读预览（核心实现位于 `aoqi/cultivate_pareto.py`，脚本仅静态转发入口）；进化链过滤、实例去重、缺口预检与动作排序；支持 `--goal-file`/`--goal-pet-ids` 目标加权（`challengeGoal`/`challengeRelevance` 与目标前沿排序） | `tests/test_aoqi_cultivate_pareto.py` |
