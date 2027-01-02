@@ -1022,6 +1022,19 @@ def test_claim_apply_core_package_shared():
     assert len(script.splitlines()) < 340
     print("  ok  通用精灵领取/进化配置/计划/JS/核验由 aoqi.claim_apply_core 统一提供，脚本保留加载注入与 CLI")
 
+def test_eternalbattlefield_core_package_shared():
+    from aoqi import eternalbattlefield as ebf
+    assert ebf.CMD_INFO == "1008_20240705_ebf0" and callable(ebf.parse_info_response)
+    assert callable(ebf.build_plan) and callable(ebf.evaluate_outcome) and callable(ebf.record_fight_attempt)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "eternalbattlefield.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 630
+    script = open(os.path.join(SCRIPTS, "aoqi-eternalbattlefield.py"), encoding="utf-8").read()
+    assert "from aoqi.eternalbattlefield import (" in script and "def main(" in script
+    assert "def load_api_module(" in script and "def build_plan(" not in script
+    assert len(script.splitlines()) < 350
+    print("  ok  永恒战场战役解析/计划/JS/战报判定由 aoqi.eternalbattlefield 统一提供，脚本保留注入入口与 CLI")
+
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
     assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)

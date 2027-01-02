@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 永恒战场核心下沉：将 `scripts/aoqi-eternalbattlefield.py` 的协议常量、战役状态解析、增益/挑战计划、状态与动作 JS 构造、战报/失败即停判定及尝试台账迁入 `aoqi/eternalbattlefield.py`；脚本保留原始说明、`load_api_module` 注入、`build_parser`、CLI `main` 与静态兼容导出，由 878 行收紧到约 317 行；同步回归测试与架构文档。
 - 通用精灵领取/进化核心下沉：将 `scripts/aoqi-claim-apply.py` 的活动目录、目标规格、快照/前置解析、计划、读写 JS 构造与回读核验迁入 `aoqi/claim_apply_core.py`；脚本保留原始说明、`load_claim_check`/`load_api_module`/`load_refresh_module` 注入、写入编排、CLI `main` 与静态兼容导出，由 872 行收紧到约 310 行；同步回归测试与架构文档。
 - 联盟商店核心下沉：将 `scripts/aoqi-league-shop.py` 的配置解析、限购/解锁快照归一、任选与养成计划、协议 JS 构造与刷新状态收口迁入 `aoqi/league_shop.py`；脚本保留原始说明、写操作门禁、`--apply --user-said` 编排、CLI `main` 与静态兼容导出，由 1045 行收紧到约 363 行；测试任选元数据补丁同步到公共包，更新架构与门禁测试及文档。
 - 月福利中心商店核心下沉：将 `scripts/aoqi-monthly-welfare.py` 的配置解析、快照归一、任选/养成计划、协议 JS 构造与刷新状态收口迁入 `aoqi/monthly_welfare.py`；脚本保留原始说明、写操作门禁、`--apply --user-said` 编排、CLI `main` 与静态兼容导出，由 1146 行收紧到约 391 行；测试任选元数据补丁同步到公共包，更新架构与门禁测试及文档。
