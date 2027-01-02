@@ -39,7 +39,7 @@ CMD_SWITCH_FORM = "1020_1_0"
 CMD_VIEW_SINGLE = "2_1_R"
 
 
-from aoqi.multiform import (  # noqa: E402,F401
+from aoqi.lineup.multiform import (  # noqa: E402,F401
     _as_int,
     _classify_response,
     _normalize_form_names,

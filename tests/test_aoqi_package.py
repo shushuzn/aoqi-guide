@@ -306,14 +306,14 @@ def test_spirits_index_package_shared():
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         if name == "archive_spirits.py":
-            source = open(os.path.join(ROOT, "aoqi", "spirits_archive.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "lineup", "spirits_archive.py"), encoding="utf-8").read()
         assert ("from aoqi import spirits_index" in source
                 or "from aoqi import (" in source and "spirits_index" in source), name
     scan_pkg = open(os.path.join(ROOT, "aoqi", "cultivation_scan.py"), encoding="utf-8").read()
     assert "spirits_index" in scan_pkg
     pkg = open(os.path.join(ROOT, "aoqi", "challenges", "challenge_candidates.py"), encoding="utf-8").read()
     assert "from .. import spirits_index as SPIRITS_INDEX" in pkg
-    print("  ok  图鉴索引公共模块由 aoqi.spirits_index 统一提供")
+    print("  ok  图鉴索引公共模块由 aoqi.lineup.spirits_index 统一提供")
 
 
 def test_cultivation_policy_package_shared():
@@ -919,14 +919,14 @@ def test_multiform_core_package_shared():
     from aoqi import multiform as mf
     assert callable(mf.build_read_js) and callable(mf.make_switch_plan)
     assert callable(mf.parse_view_pet) and callable(mf.run_main)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "multiform.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "multiform.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 600
     script = open(os.path.join(SCRIPTS, "aoqi-multiform.py"), encoding="utf-8").read()
-    assert "from aoqi.multiform import (" in script and "def load_api_module(" in script
+    assert "from aoqi.lineup.multiform import (" in script and "def load_api_module(" in script
     assert "def main(" in script and "def make_switch_plan(" not in script
     assert len(script.splitlines()) < 120
-    print("  ok  精灵多形态协议/状态归一/切换计划/CLI 由 aoqi.multiform 统一提供，脚本保留可注入 API 入口与薄包装")
+    print("  ok  精灵多形态协议/状态归一/切换计划/CLI 由 aoqi.lineup.multiform 统一提供，脚本保留可注入 API 入口与薄包装")
 
 def test_vipgift_core_package_shared():
     from aoqi import vipgift as vg
@@ -945,14 +945,14 @@ def test_formation_core_package_shared():
     from aoqi import formation as fm
     assert callable(fm.build_read_js) and callable(fm.make_switch_plan)
     assert callable(fm.verify_rename) and callable(fm.run_main)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "formation.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "formation.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 580
     script = open(os.path.join(SCRIPTS, "aoqi-formation.py"), encoding="utf-8").read()
-    assert "from aoqi.formation import (" in script and "def load_api_module(" in script
+    assert "from aoqi.lineup.formation import (" in script and "def load_api_module(" in script
     assert "def main(" in script and "def make_switch_plan(" not in script
     assert len(script.splitlines()) < 120
-    print("  ok  阵型方案协议/状态/切换改名计划/CLI 由 aoqi.formation 统一提供，脚本保留可注入 API 入口与薄包装")
+    print("  ok  阵型方案协议/状态/切换改名计划/CLI 由 aoqi.lineup.formation 统一提供，脚本保留可注入 API 入口与薄包装")
 
 def test_activity_core_package_shared():
     from aoqi import activity_core as ac
@@ -1234,13 +1234,13 @@ def test_stargod_exchange_core_package_shared():
 def test_lineup_audit_core_package_shared():
     from aoqi import lineup_audit as la
     assert callable(la.build_catalog) and callable(la.build_audit) and callable(la.match_catalog_name)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "lineup_audit.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "lineup_audit.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 640
     script = open(os.path.join(SCRIPTS, "aoqi-lineup-audit.py"), encoding="utf-8").read()
-    assert "from aoqi.lineup_audit import (" in script and "def main(" in script
+    assert "from aoqi.lineup.lineup_audit import (" in script and "def main(" in script
     assert "def build_audit(" not in script and len(script.splitlines()) < 125
-    print("  ok  外部阵容图鉴核对/别名消歧/拥有状态由 aoqi.lineup_audit 统一提供，脚本保留 CLI")
+    print("  ok  外部阵容图鉴核对/别名消歧/拥有状态由 aoqi.lineup.lineup_audit 统一提供，脚本保留 CLI")
 
 def test_vipdiamond_events_core_package_shared():
     from aoqi import vipdiamond_events as vd
@@ -1258,13 +1258,13 @@ def test_vipdiamond_events_core_package_shared():
 def test_spirits_archive_core_package_shared():
     from aoqi import spirits_archive as sa
     assert callable(sa.parse_list_html) and callable(sa.parse_page) and callable(sa.build_archive)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "spirits_archive.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "spirits_archive.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 660
     script = open(os.path.join(SCRIPTS, "archive_spirits.py"), encoding="utf-8").read()
-    assert "from aoqi.spirits_archive import (" in script and "def main(" in script
+    assert "from aoqi.lineup.spirits_archive import (" in script and "def main(" in script
     assert "def build_archive(" not in script and len(script.splitlines()) < 260
-    print("  ok  官网精灵大全抓取/解析/头图/归档构建由 aoqi.spirits_archive 统一提供，脚本保留 CLI")
+    print("  ok  官网精灵大全抓取/解析/头图/归档构建由 aoqi.lineup.spirits_archive 统一提供，脚本保留 CLI")
 
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
@@ -1293,15 +1293,15 @@ def test_gui_core_package_shared():
 def test_arena_core_package_shared():
     from aoqi import arena as ar
     assert ar.CMD_INFO == "16_24_A" and callable(ar.make_plan) and callable(ar.build_xt_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "arena.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "lineup", "arena.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 480
     script = open(os.path.join(SCRIPTS, "aoqi-arena.py"), encoding="utf-8").read()
-    assert "from aoqi.arena import (" in script
+    assert "from aoqi.lineup.arena import (" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def make_plan(" not in script and "def normalize_info(" not in script
     assert len(script.splitlines()) < 440
-    print("  ok  竞技场状态归一/计划/挑战 JS 由 aoqi.arena 统一提供，脚本保留可注入 API 入口与 CLI")
+    print("  ok  竞技场状态归一/计划/挑战 JS 由 aoqi.lineup.arena 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_pet_basic_core_package_shared():
     from aoqi import pet_basic as pb
@@ -1624,11 +1624,11 @@ def test_shared_protocol_parsing_xt_js_pet_common_package():
         assert "无法解析限购" not in src and "def option_owned(" not in src
         assert "for pick in picks" not in src and 'pv = raw.get("pv")' not in src
     for module_name in ("daily_core", "mail", "vipgift", "multiform", "pet_basic", "petskin"):
-        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name in ("pet_basic", "petskin") else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else os.path.join("aoqi", f"{module_name}.py")))
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name in ("pet_basic", "petskin") else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else (os.path.join("aoqi", "lineup", f"{module_name}.py") if module_name in ("multiform", "arena") else os.path.join("aoqi", f"{module_name}.py"))))
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def build_xt_js(" not in src, module_name
     for module_name in ("arena", "daily_core", "mail", "pet_basic", "vipgift"):
-        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name == "pet_basic" else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else os.path.join("aoqi", f"{module_name}.py")))
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name == "pet_basic" else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else (os.path.join("aoqi", "lineup", f"{module_name}.py") if module_name in ("multiform", "arena") else os.path.join("aoqi", f"{module_name}.py"))))
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def _as_int(" not in src and "def _as_bool(" not in src, module_name
     claim_src = open(os.path.join(ROOT, "aoqi", "exchange", "claim_check.py"), encoding="utf-8").read()

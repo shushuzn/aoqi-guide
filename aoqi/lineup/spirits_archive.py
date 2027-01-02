@@ -22,14 +22,14 @@ from PIL import Image
 
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 THUMB_DIR = "thumbs"
 ROSTER_SCHEMA = "aoqi-spirits-roster/1"
 INDEX_SCHEMA = "aoqi-spirits-index/1"
 EXTRA_SCHEMA = "aoqi-spirits-extra/1"
 INDEX_COLS = ["id", "name", "title", "era", "attr", "job", "score", "time", "img", "thumb", "aliases", "evolution"]
 
-_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 from aoqi import spirits_index as SPIRITS_INDEX

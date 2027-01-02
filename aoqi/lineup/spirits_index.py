@@ -12,7 +12,7 @@ import os
 import re
 from typing import Any
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_INDEX = os.path.join(REPO, "docs", "data", "spirits-index.json")
 
 _PUNCT_TRANS = str.maketrans({

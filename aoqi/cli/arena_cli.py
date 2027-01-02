@@ -10,7 +10,7 @@ from typing import Any
 
 from aoqi import api_client
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.arena import (
+from aoqi.lineup.arena import (
     CMD_DEFEND,
     CMD_INFO,
     EXT,

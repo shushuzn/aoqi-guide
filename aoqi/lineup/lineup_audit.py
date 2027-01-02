@@ -12,30 +12,19 @@ import re
 from typing import Any
 
 from aoqi import pet_status as PET_STATUS
-from aoqi import spirits_index as SPIRITS_INDEX
 from aoqi import write_utils as WRITE_UTILS
+from aoqi.lineup import spirits_index as SPIRITS_INDEX
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-lineup-audit.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 DEFAULT_SPIRITS_INDEX = os.path.join(REPO, "docs", "data", "spirits-index.json")
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-
-REPO = os.path.dirname(HERE)
 
 
-DEFAULT_OWNED = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
-
-DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-lineup-audit.json")
-
-DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
-
-DEFAULT_SPIRITS_INDEX = os.path.join(REPO, "docs", "data", "spirits-index.json")
-
-_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 

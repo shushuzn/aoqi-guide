@@ -27,7 +27,7 @@ from aoqi import (
     api_client,  # noqa: E402
     arena_cli,  # noqa: E402
 )
-from aoqi.arena import (  # noqa: E402,F401
+from aoqi.lineup.arena import (  # noqa: E402,F401
     CMD_CHALLENGE,
     CMD_DEFEND,
     CMD_INFO,

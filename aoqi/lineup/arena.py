@@ -15,7 +15,7 @@ from aoqi import write_utils as WRITE_UTILS
 from aoqi.parsing import to_bool as _as_bool
 from aoqi.parsing import to_int_reject_bool as _as_int
 
-REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-arena.json")
 

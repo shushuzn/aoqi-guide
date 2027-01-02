@@ -38,7 +38,7 @@ CMD_RENAME = "2_2_19"
 COMMANDS = {"list": CMD_LOAD, "switch": CMD_SWITCH, "rename": CMD_RENAME}
 
 
-from aoqi.formation import (  # noqa: E402,F401
+from aoqi.lineup.formation import (  # noqa: E402,F401
     _as_int,
     _parse_entry,
     build_parser,

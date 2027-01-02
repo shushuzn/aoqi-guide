@@ -27,7 +27,7 @@
 ## 拥有精灵全量建模门禁（模拟前必过）
 
 - 账号本地模拟前必须检查**全部已拥有精灵**（`aoqi-owned.json` 的 `pets`，同时包含背包 `pack` 与仓库 `vip`）：每只都必须能解析到模型 sid、存在 `sim/models/<sid>.json` 且模型不含 `model_assumptions` 占位/近似项；不能只检查当前候选池或上阵阵容。
-- 图鉴解析兼容：所有脚本统一通过公共模块 `aoqi.spirits_index` 读取主索引与归一化名称（去空白、全/半角括号、`•`/`・`/`．`/`‧`→`·`），对双形态图鉴名 `本体名(属性)` 按拥有实例 `attr` 回退消歧；官网未归档的 H5 精灵已合并进主索引 `docs/data/spirits-index.json` 及分桶（条目带 `source=h5-extra`），所有脚本统一只读主索引，解析后仍按 sid 进入缺模型/占位检查，不绕过全量建模门禁。每周同步运行 `python3 scripts/aoqi-spirits-weekly-sync.py`（加 `--refresh-h5` 先在线刷新 H5 字典，`--dry-run` 只预览），只并入获取方式有效且不在主索引的新增精灵，自动保留已有 `h5-extra` 的最大 id 作为基线并幂等落盘。
+- 图鉴解析兼容：所有脚本统一通过公共模块 `aoqi.lineup.spirits_index` 读取主索引与归一化名称（去空白、全/半角括号、`•`/`・`/`．`/`‧`→`·`），对双形态图鉴名 `本体名(属性)` 按拥有实例 `attr` 回退消歧；官网未归档的 H5 精灵已合并进主索引 `docs/data/spirits-index.json` 及分桶（条目带 `source=h5-extra`），所有脚本统一只读主索引，解析后仍按 sid 进入缺模型/占位检查，不绕过全量建模门禁。每周同步运行 `python3 scripts/aoqi-spirits-weekly-sync.py`（加 `--refresh-h5` 先在线刷新 H5 字典，`--dry-run` 只预览），只并入获取方式有效且不在主索引的新增精灵，自动保留已有 `h5-extra` 的最大 id 作为基线并幂等落盘。
 - 检查命令：
   ```bash
   python3 scripts/aoqi-owned-model-gate.py --owned-file ../aoqi-owned.json

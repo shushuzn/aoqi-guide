@@ -292,4 +292,22 @@ def __getattr__(name: str):
     if name == "reback_exchange_templates":
         from .exchange import reback_exchange_templates
         return reback_exchange_templates
+    if name == "arena":
+        from .lineup import arena
+        return arena
+    if name == "formation":
+        from .lineup import formation
+        return formation
+    if name == "lineup_audit":
+        from .lineup import lineup_audit
+        return lineup_audit
+    if name == "multiform":
+        from .lineup import multiform
+        return multiform
+    if name == "spirits_archive":
+        from .lineup import spirits_archive
+        return spirits_archive
+    if name == "spirits_index":
+        from .lineup import spirits_index
+        return spirits_index
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

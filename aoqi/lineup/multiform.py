@@ -24,7 +24,7 @@ def _classify_response(resp: Any, mode: str = "switch") -> dict[str, Any]:
     # 形态切换历史接受缺失 r/空串/0/1。
     return PET_COMMON.classify_response_allow_zero(resp)
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-multiform.json")
 PET_EXT = "PJXExtension"

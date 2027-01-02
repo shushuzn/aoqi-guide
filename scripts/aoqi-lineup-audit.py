@@ -29,7 +29,7 @@ import _bootstrap  # noqa: E402,F401
 from aoqi import pet_status as PET_STATUS  # noqa: E402,F401
 from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402,F401
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.lineup_audit import (  # noqa: E402,F401
+from aoqi.lineup.lineup_audit import (  # noqa: E402,F401
     DEFAULT_EVO_CONFIG,
     DEFAULT_OUT,
     DEFAULT_OWNED,
