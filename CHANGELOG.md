@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 月福利中心商店核心下沉：将 `scripts/aoqi-monthly-welfare.py` 的配置解析、快照归一、任选/养成计划、协议 JS 构造与刷新状态收口迁入 `aoqi/monthly_welfare.py`；脚本保留原始说明、写操作门禁、`--apply --user-said` 编排、CLI `main` 与静态兼容导出，由 1146 行收紧到约 391 行；测试任选元数据补丁同步到公共包，更新架构与门禁测试及文档。
 - 兑换中心商店核心下沉：将 `scripts/aoqi-exchangecenter-shop.py` 的 page7/8/9 目录加载、限购快照解析、购买计划、读写 JS 模板与应用结果评估迁入 `aoqi/exchangecenter_shop.py`；脚本保留原始说明、写操作门禁、`--apply --user-said` 编排与 CLI `main`，由 695 行收紧到约 228 行；同步回归测试与架构文档。
 - 逐梦之途离线阵容核心下沉：将 `scripts/aoqi-newbietraining-lineup.py` 的属性克制表、拥有/仓库快照归一、盟约配对、候选打分与计划构建迁入 `aoqi/newbietraining_lineup.py`；脚本保留原始说明、CLI 参数解析 `main` 与静态兼容导出，由 760 行收紧到约 112 行；同步回归测试与架构文档。
 - 排位赛商店核心下沉：将 `scripts/aoqi-s4-shop.py` 的 S4 赛季商店配置/状态解析、禁换与限购计划、协议 JS 构造迁入 `aoqi/s4_shop.py`；脚本保留原始说明、`load_api_module`、写操作门禁、`--apply --task --user-said` 编排与 CLI `main`，由 746 行收紧到约 263 行；同步回归测试与架构文档。

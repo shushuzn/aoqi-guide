@@ -324,7 +324,9 @@ def test_exchange_writers_require_confirmation_gate(mod):
             src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "petskin.py"), encoding="utf-8").read()
         if name == "aoqi-qualifying-shop.py":
             src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "qualifying_shop.py"), encoding="utf-8").read()
-        call_src = script_src if name in ("aoqi-petskin.py", "aoqi-qualifying-shop.py") else src
+        if name == "aoqi-monthly-welfare.py":
+            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
+        call_src = script_src if name in ("aoqi-petskin.py", "aoqi-qualifying-shop.py", "aoqi-monthly-welfare.py") else src
         from aoqi import shop_support as _shop_support  # noqa: F401
         uses_shop_support = ("shop_support" in src and "from aoqi import" in src and
                              "shop_support" in src.split("from aoqi import", 1)[1][:120])

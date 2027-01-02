@@ -283,6 +283,8 @@ def test_exchange_policy_package_shared():
             source = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop.py"), encoding="utf-8").read()
         if name == "aoqi-qualifying-shop.py":
             source = open(os.path.join(ROOT, "aoqi", "qualifying_shop.py"), encoding="utf-8").read()
+        if name == "aoqi-monthly-welfare.py":
+            source = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
         assert ("from aoqi import exchange_policy" in source
                 or "from . import exchange_policy as EXCHANGE_POLICY" in source), name
     print("  ok  兑换禁换策略由 aoqi.exchange_policy 统一提供")
@@ -456,6 +458,8 @@ def test_shop_support_package_shared():
              "shop_apply_pet_choice", "guard_check", "guard_step")
     for name in ("aoqi-eternalbattlefield-shop.py", "aoqi-league-shop.py", "aoqi-monthly-welfare.py"):
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        if name == "aoqi-monthly-welfare.py":
+            source = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
         assert "from aoqi import" in source and "shop_support" in source.split("from aoqi import", 1)[1][:120], name
         assert "ConfigError = shop_support.ShopConfigError" in source, name
         for fn in moved:
@@ -852,10 +856,11 @@ def test_monthly_welfare_templates_package_shared():
     tpl = open(os.path.join(ROOT, "aoqi", "monthly_welfare_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
     script = open(os.path.join(SCRIPTS, "aoqi-monthly-welfare.py"), encoding="utf-8").read()
-    assert "from aoqi.monthly_welfare_templates import" in script
+    pkg = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
+    assert "from aoqi.monthly_welfare_templates import" in pkg
     assert 'READ_JS_TEMPLATE = r"""' not in script and 'BUY_JS_TEMPLATE = r"""' not in script
-    assert len(script.splitlines()) < 1200
-    print("  ok  月福利中心商店读写 JS 模板由 aoqi.monthly_welfare_templates 统一提供，脚本静态导入")
+    assert len(script.splitlines()) < 420
+    print("  ok  月福利中心商店读写 JS 模板由 aoqi.monthly_welfare_templates 统一提供，公共包静态导入")
 
 def test_eternalbattlefield_shop_templates_package_shared():
     from aoqi import eternalbattlefield_shop_templates as ebt
@@ -971,6 +976,19 @@ def test_exchangecenter_shop_core_package_shared():
     assert "def build_plan(" not in script and "def evaluate_apply(" not in script
     assert len(script.splitlines()) < 250
     print("  ok  兑换中心 page7/8/9 商店配置/计划/应用评估/协议 JS 由 aoqi.exchangecenter_shop 统一提供，脚本保留门禁与 CLI")
+
+def test_monthly_welfare_core_package_shared():
+    from aoqi import monthly_welfare as mw
+    assert mw.SHOP_ID == -1 or isinstance(mw.SHOP_ID, int)
+    assert callable(mw.build_plan) and callable(mw.shop_overview) and callable(mw.build_buy_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 860
+    script = open(os.path.join(SCRIPTS, "aoqi-monthly-welfare.py"), encoding="utf-8").read()
+    assert "from aoqi.monthly_welfare import (" in script and "def main(" in script
+    assert "def build_plan(" not in script and "def shop_overview(" not in script
+    assert len(script.splitlines()) < 420
+    print("  ok  月福利中心商店配置/快照/计划/JS/刷新状态由 aoqi.monthly_welfare 统一提供，脚本保留写入编排与 CLI")
 
 def test_eternalbattlefield_shop_core_package_shared():
     from aoqi import eternalbattlefield_shop as ebs
