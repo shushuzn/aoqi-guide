@@ -287,6 +287,8 @@ def test_exchange_policy_package_shared():
             source = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
         if name == "aoqi-league-shop.py":
             source = open(os.path.join(ROOT, "aoqi", "league_shop.py"), encoding="utf-8").read()
+        if name == "aoqi-activity.py":
+            source = open(os.path.join(ROOT, "aoqi", "activity_core.py"), encoding="utf-8").read()
         assert ("from aoqi import exchange_policy" in source
                 or "from . import exchange_policy as EXCHANGE_POLICY" in source), name
     print("  ok  兑换禁换策略由 aoqi.exchange_policy 统一提供")
@@ -435,6 +437,10 @@ def test_pet_acquire_package_shared():
             continue
         if name == "aoqi-daily.py":
             source = open(os.path.join(ROOT, "aoqi", "daily_core.py"), encoding="utf-8").read()
+            assert "from aoqi import pet_acquire" in source, name
+            continue
+        if name == "aoqi-activity.py":
+            source = open(os.path.join(ROOT, "aoqi", "activity_core.py"), encoding="utf-8").read()
             assert "from aoqi import pet_acquire" in source, name
             continue
         assert "from aoqi import pet_acquire" in source, name
@@ -846,7 +852,10 @@ def test_activity_core_package_shared():
     assert len(pkg_src.splitlines()) < 1600
     script = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
     assert "from aoqi.activity_core import (" in script and "def main(" in script
-    assert "def summarize(" not in script and len(script.splitlines()) < 900
+    assert "def summarize(" not in script and len(script.splitlines()) < 600
+    assert "def _parse_qjfk_pet_pool(" not in script and "\n_enrich_qjfk_pet_pool()" not in script
+    assert "REBACK_TASK_RULES_LV4 =" not in script and "QJFK_REWARDS = [" not in script
+    assert "def build_qjfk_select_config(" in script and "def _enrich_qjfk_pet_pool(" in script
     print("  ok  活动汇总/领取 JS/选择契约配置核心由 aoqi.activity_core 统一提供，脚本保留静态入口与 CLI")
 
 def test_activity_data_package_shared():

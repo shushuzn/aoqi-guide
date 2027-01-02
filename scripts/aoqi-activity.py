@@ -67,8 +67,43 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from aoqi import api_client  # noqa: E402,F401
-from aoqi import write_utils as WRITE_UTILS  # noqa: E402
+from aoqi import (
+    api_client,  # noqa: E402,F401
+    preclaim,  # noqa: E402,F401
+)
+from aoqi import write_utils as WRITE_UTILS  # noqa: E402,F401
+from aoqi.activity_core import (  # noqa: E402,F401
+    EXCHANGE_POLICY,
+    FDG_PRIZE_NAMES,
+    PET_ACQUIRE,
+    QJFK_EVO_CONFIG,
+    QJFK_PET_POOL,
+    QJFK_PET_POOL_BY_RACE,
+    QJFK_PET_POOL_PARAMS,
+    QJFK_REWARDS,
+    REBACK_TASK_RULES_LV4,
+    XNB_PASS_FREE,
+    XNB_PASS_PAID,
+    _load_experience_fruit_prize_names,  # noqa: E402,F401
+    attach_fiveday_details,
+    build_activity_js,
+    build_fdg_task_detail,
+    build_reback_skin_draw_config,
+    build_reback_skin_progress_select_config,
+    build_reback_skin_select_config,
+    build_reback_task_rules,
+    build_select_config,
+    build_xnb_pass_select_config,
+    build_yp_preview_plan_config,
+    has_successful_activity_write,
+    needs_owned_refresh_before_apply,
+    parse_activities,
+    qjfk_material_grant,
+    qjfk_pet_pool_candidate,
+    should_refresh_owned_after_activity,
+    summarize,
+    xnb_pass_material_grant,
+)
 from aoqi.activity_data import (  # noqa: E402,F401
     ACTIVITY_JS_TEMPLATE,
     AQSTAR_CONFIG,
@@ -132,155 +167,36 @@ from aoqi.activity_data import (  # noqa: E402,F401
     YP_PREVIEW_GOODS,
     YP_PREVIEW_WEEKS,
 )
+from aoqi.reback_exchange import (  # noqa: E402,F401
+    DEFAULT_OWNED_PATH,
+    REBACK_DAIBI_NAMES,
+    REBACK_EXCHANGE_FORBIDDEN_GOODS,
+    REBACK_EXCHANGE_GOOD_KIND_LABELS,
+    REBACK_EXCHANGE_GOODS_LV4,
+    REBACK_EXCHANGE_GOODS_PRIORITY,
+    REBACK_EXCHANGE_PET_META,
+    REBACK_EXCHANGE_PETS_LV4,
+    REBACK_EXCHANGE_SHOP_ID,
+    REBACK_EXCHANGE_TAB_NAMES,
+    REBACK_EXCHANGE_TYPE_LABELS,
+    annotate_exchange_offer,
+    annotate_reback_exchange,
+    load_owned_races,
+    summarize_exchange_pets,
+)
 
 
-def _load_exchange_policy():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import exchange_policy
-    return exchange_policy
+def load_api_module():
+    return api_client
 
 
-EXCHANGE_POLICY = _load_exchange_policy()
-
-
-def _load_pet_acquire_utils():
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    import sys
-    if repo not in sys.path:
-        sys.path.insert(0, repo)
-    from aoqi import pet_acquire
-    return pet_acquire
-
-
-PET_ACQUIRE = _load_pet_acquire_utils()
-
-
-for _fdg_rule in FDG_TASKS:
-    _fdg_meta = FDG_TASK_META.get(int(_fdg_rule["id"])) or {}
-    _fdg_rule["desc"] = _fdg_meta.get("desc") or ""
-    _fdg_rule["prizes"] = _fdg_meta.get("prizes") or ""
-
-def _load_experience_fruit_prize_names(path: str | None = None) -> dict[str, str]:
-    path = path or os.path.join(HERE, "data", "experience-fruits.json")
-    try:
-        data = WRITE_UTILS.load_json_object(path, label="经验果配置")
-    except ValueError as exc:
-        raise RuntimeError(str(exc)) from exc
-    raw_items = data.get("items")
-    if not isinstance(raw_items, list):
-        raise RuntimeError("经验果配置 items 必须是数组")
-    names: dict[str, str] = {}
-    for pos, x in enumerate(raw_items):
-        if not isinstance(x, dict):
-            raise RuntimeError(f"经验果配置 items[{pos}] 必须是对象")
-        try:
-            typ = int(x.get("type") if x.get("type") is not None else 4)
-            iid = int(x.get("id") or 0)
-        except (TypeError, ValueError) as exc:
-            raise RuntimeError(f"经验果配置 items[{pos}] 条目非法：{exc}") from exc
-        name = str(x.get("name") or "").strip()
-        if typ <= 0 or iid <= 0 or not name:
-            raise RuntimeError(f"经验果配置 items[{pos}] 的 type/id/name 非法：{x!r}")
-        names[f"{typ}:{iid}"] = name
-    if not names:
-        raise RuntimeError("经验果配置为空")
-    return names
-
-
-# 官方奖励 material type/id -> 可读名称（来自 H5 materialdata / 经验果目录；未知类型保留原始编号）
-FDG_PRIZE_NAMES = {
-    **_load_experience_fruit_prize_names(),
-    "4:731": "100万经验果", "4:974": "10万经验果",
-    "4:1384": "经验元魂", "4:1098": "潜能果",
-    "8:1": "金币", "8:33": "金豆",
-    "120:200048": "随机1级传说石",
-}
-
-
-def build_fdg_task_detail(task_id: int) -> dict:
-    rule = next((r for r in FDG_TASKS if int(r.get("id") or 0) == int(task_id)), None)
-    meta = FDG_TASK_META.get(int(task_id)) or {}
-    rewards = []
-    for seg in str(meta.get("prizes") or "").split("#"):
-        parts = seg.split(":")
-        if len(parts) != 3:
-            continue
-        typ, iid, count = parts
-        name = FDG_PRIZE_NAMES.get(f"{typ}:{iid}") or f"类型{typ}#{iid}"
-        try:
-            triples = {"type": int(typ), "id": int(iid), "count": int(count), "name": name}
-        except ValueError:
-            continue
-        rewards.append(triples)
-    return {
-        "id": int(task_id),
-        "tab": meta.get("tab") or (rule or {}).get("tab"),
-        "need": (rule or {}).get("need"),
-        "desc": meta.get("desc") or "",
-        "prizes": meta.get("prizes") or "",
-        "rewards": rewards,
-    }
-
-
-def attach_fiveday_details(val: dict) -> None:
-    """给五日目标结果附上任务描述与奖励内容，避免只看任务 id 就领取。"""
-    acts = val.get("activities") or {}
-    act = acts.get("fiveday") if isinstance(acts, dict) else None
-    if not isinstance(act, dict):
-        return
-    act["claimableDetails"] = [build_fdg_task_detail(i) for i in (act.get("claimable") or [])]
-    act["claimedDetails"] = [build_fdg_task_detail(i) for i in (act.get("claimed") or [])]
-    final = act.get("final") or {}
-    act["remainingDetails"] = [build_fdg_task_detail(i) for i in (final.get("claimableIds") or [])]
-
-
-for _g in YP_PREVIEW_GOODS:
-    EXCHANGE_POLICY.annotate_item(_g)
-
-
-def _parse_qjfk_pet_pool(raw: str) -> list[dict]:
-    pool = []
-    for idx, line in enumerate(raw.strip().splitlines()):
-        parts = line.split(" ", 3)
-        if len(parts) != 4:
-            raise ValueError(f"bad QJFK_PET_POOL_RAW line {idx}: {line!r}")
-        kind, race, prereq_raw, short = parts
-        if kind not in ("PetOpen", "PetGain"):
-            raise ValueError(f"bad QJFK_PET_POOL kind: {kind}")
-        prereq = [] if prereq_raw == "-" else [int(x) for x in prereq_raw.split(",") if x]
-        if kind == "PetOpen" and not prereq:
-            raise ValueError(f"PetOpen candidate missing prereq: {race}")
-        if kind == "PetGain" and prereq:
-            raise ValueError(f"PetGain candidate must not have prereq: {race}")
-        pool.append({
-            "poolIndex": idx,
-            "kind": kind,
-            "raceId": int(race),
-            "name": "[灵初]" + short,
-            "prereq": prereq,
-        })
-    return pool
-
-
-QJFK_PET_POOL = _parse_qjfk_pet_pool(QJFK_PET_POOL_RAW)
-QJFK_PET_POOL_PARAMS = "|".join(f"{p['kind']}:{p['raceId']}" for p in QJFK_PET_POOL)
-QJFK_PET_POOL_BY_RACE = {p["raceId"]: p for p in QJFK_PET_POOL}
-
-
-def qjfk_pet_pool_candidate(race_id: int) -> dict | None:
-    """按 raceId 返回年费团队送豪礼精灵池候选；只能匹配官方池内候选。"""
-    return QJFK_PET_POOL_BY_RACE.get(int(race_id))
+def load_preclaim_refresh_module():
+    return preclaim
 
 
 def qjfk_pet_evo_entry(race_id: int) -> dict | None:
     """读取官方 pet-evo-config 中目标的进化配置；配置缺失或损坏直接报错。"""
     return PET_ACQUIRE.evo_entry(int(race_id))
-
-
-QJFK_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")
 
 
 def _enrich_qjfk_pet_pool() -> None:
@@ -304,163 +220,6 @@ def _enrich_qjfk_pet_pool() -> None:
             raise ValueError(f"官方进化配置 evoType 不支持：raceId={p['raceId']} evoType={evo_type}")
         p["evoType"] = evo_type
         p["directNew"] = evo_type in (1, 3)
-
-
-_enrich_qjfk_pet_pool()
-QJFK_REWARDS = [
-    {"index": 0, "serverIndex": 0, "name": "啾莉亚豪礼2选1", "time": "20261211", "cost": 2000, "options": [
-        {"index": 0, "serverIndex": 0, "rewardType": "Material", "desc": "经验×4000000", "params": "140:1:4000000"},
-        {"index": 1, "serverIndex": 1, "rewardType": "Material", "desc": "神觉源灵×2000", "params": "4:3091:2000"},
-    ]},
-    {"index": 1, "serverIndex": 1, "name": "希文豪礼2选1", "time": "20261211", "cost": 2000, "options": [
-        {"index": 0, "serverIndex": 0, "rewardType": "PetPool", "desc": "指定A/S/SS精灵任选1只", "params": QJFK_PET_POOL_PARAMS},
-        {"index": 1, "serverIndex": 73, "rewardType": "Material", "desc": "聚星精华×200", "params": "4:2078:200"},
-    ]},
-    {"index": 2, "serverIndex": 2, "name": "露弥安豪礼2选1", "time": "20261211", "cost": 2000, "options": [
-        {"index": 0, "serverIndex": 0, "rewardType": "Strengthen", "desc": "指定精灵源兽升阶*1", "params": "92$1?4:1359:38"},
-        {"index": 1, "serverIndex": 1, "rewardType": "Strengthen", "desc": "指定精灵升至全满超凡入圣天赋*1", "params": "62?4:1248:1"},
-    ]},
-    {"index": 3, "serverIndex": 3, "name": "啾莉亚豪礼2选1", "time": "20261218", "cost": 2000, "options": [
-        {"index": 0, "serverIndex": 0, "rewardType": "Material", "desc": "经验元魂×200", "params": "4:1384:200"},
-        {"index": 1, "serverIndex": 1, "rewardType": "Material", "desc": "聚星石×200", "params": "4:2076:200"},
-    ]},
-    {"index": 4, "serverIndex": 4, "name": "希文豪礼2选1", "time": "20261218", "cost": 2000, "options": [
-        {"index": 0, "serverIndex": 0, "rewardType": "PetPool", "desc": "指定A/S/SS精灵任选1只", "params": QJFK_PET_POOL_PARAMS},
-        {"index": 1, "serverIndex": 73, "rewardType": "Material", "desc": "聚星精华×200", "params": "4:2078:200"},
-    ]},
-    {"index": 5, "serverIndex": 5, "name": "露弥安豪礼2选1", "time": "20261218", "cost": 2000, "options": [
-        {"index": 0, "serverIndex": 0, "rewardType": "Strengthen", "desc": "指定精灵源兽升阶*1", "params": "92$1?4:1359:38"},
-        {"index": 1, "serverIndex": 1, "rewardType": "Strengthen", "desc": "指定精灵升至全满超凡入圣天赋*1", "params": "62?4:1248:1"},
-    ]},
-]
-
-
-def qjfk_material_grant(params: str | None) -> dict | None:
-    parts = str(params or "").split(":")
-    if len(parts) != 3:
-        return None
-    try:
-        typ, iid, count = (int(x) for x in parts)
-    except ValueError:
-        return None
-    if typ <= 0 or iid <= 0 or count <= 0:
-        return None
-    key = f"{typ}:{iid}"
-    name = QJFK_MATERIAL_NAMES.get(key, f"材料 {key}")
-    return {"type": typ, "id": iid, "count": count, "name": name, "label": f"{name}×{count}"}
-
-
-def build_reback_task_rules() -> list[dict]:
-    rules: list[dict] = []
-    for t in REBACK_TASK_LV4_TYPES:
-        for idx in range(t["count"]):
-            need = t["first"] + idx * t["step"]
-            rules.append({
-                "type": t["type"], "index": idx, "need": need,
-                "desc": f"{t['name']}{need}{t['unit']}", "reward": t["reward"],
-                "taskName": t["name"], "unit": t["unit"],
-            })
-    return rules
-
-
-REBACK_TASK_RULES_LV4 = build_reback_task_rules()
-
-# 回归兑换商店静态表、拥有缓存读取与可获取性标注由 aoqi.reback_exchange 统一提供。
-from aoqi.reback_exchange import (  # noqa: E402,F401
-    DEFAULT_OWNED_PATH,
-    REBACK_DAIBI_NAMES,
-    REBACK_EXCHANGE_FORBIDDEN_GOODS,
-    REBACK_EXCHANGE_GOOD_KIND_LABELS,
-    REBACK_EXCHANGE_GOODS_LV4,
-    REBACK_EXCHANGE_GOODS_PRIORITY,
-    REBACK_EXCHANGE_PET_META,
-    REBACK_EXCHANGE_PETS_LV4,
-    REBACK_EXCHANGE_SHOP_ID,
-    REBACK_EXCHANGE_TAB_NAMES,
-    REBACK_EXCHANGE_TYPE_LABELS,
-    annotate_exchange_offer,
-    annotate_reback_exchange,
-    load_owned_races,
-    summarize_exchange_pets,
-)
-
-
-def xnb_pass_material_grant(params: str) -> dict:
-    """解析官方 Material 奖励串 type:id:count（忽略尾部附加标记）。"""
-    parts = str(params or "").split(",")[0].split(":")
-    if len(parts) < 3:
-        raise ValueError(f"Material 参数格式错误：{params!r}")
-    typ, iid, count = int(parts[0]), int(parts[1]), int(parts[2])
-    name = XNB_PASS_NAMES.get(f"{typ}:{iid}")
-    if not name and typ == 24:
-        name = f"源兽{iid}"
-    if not name and typ == 120:
-        name = "随机守护石"
-    if not name:
-        name = f"类型{typ}#{iid}"
-    return {"type": typ, "id": iid, "count": count, "name": name, "label": f"{name}×{count}"}
-
-
-def _build_xnb_pass_levels() -> tuple[list[dict], list[dict]]:
-    free_levels: list[dict] = []
-    for raw in XNB_PASS_FREE_RAW:
-        level, kind, params = int(raw[0]), str(raw[1]), str(raw[2])
-        # 官方 AnpPrize.serverId 免费档取 ACTIVE_DEFINES.idN（0..29），即 level - 1。
-        rec: dict = {"level": level, "serverIndex": level - 1, "need": level * 100, "kind": kind}
-        if kind == "Strengthen":
-            rec.update({
-                "combo": params,
-                "label": "指定精灵源兽神觉提升1阶",
-                "candidates": [int(x) for x in raw[4]],
-                "compensation": xnb_pass_material_grant(raw[3]),
-            })
-        else:
-            grant = xnb_pass_material_grant(params)
-            rec.update({"params": params, "grant": grant, "label": grant["label"]})
-        free_levels.append(rec)
-    paid_levels: list[dict] = []
-    for raw in XNB_PASS_PAID_RAW:
-        level, kind, payload = int(raw[0]), str(raw[1]), raw[2]
-        # 官方 AnpPrize.serverId 付费档取 ACTIVE_DEFINES.idE（30..59），即 29 + level。
-        rec = {"level": level, "serverIndex": 29 + level, "need": level * 100, "kind": kind}
-        if kind == "Material":
-            grant = xnb_pass_material_grant(payload)
-            rec.update({"params": payload, "grant": grant, "label": grant["label"]})
-        else:
-            options: list[dict] = []
-            for idx, code in enumerate(payload):
-                code = str(code)
-                if code.isdigit():
-                    options.append({"option": idx, "kind": "PetSkin", "skinId": int(code), "label": f"皮肤 {code}"})
-                else:
-                    grant = xnb_pass_material_grant(code)
-                    options.append({"option": idx, "kind": "Material", "params": code,
-                                    "grant": grant, "label": grant["label"]})
-            rec.update({"label": "任选奖励", "options": options})
-        paid_levels.append(rec)
-    return free_levels, paid_levels
-
-
-XNB_PASS_FREE, XNB_PASS_PAID = _build_xnb_pass_levels()
-
-
-
-from aoqi.activity_core import (  # noqa: E402,F401
-    build_activity_js,
-    build_reback_skin_draw_config,
-    build_reback_skin_progress_select_config,
-    build_reback_skin_select_config,
-    build_select_config,
-    build_xnb_pass_select_config,
-    build_yp_preview_plan_config,
-    has_successful_activity_write,
-    load_api_module,
-    load_preclaim_refresh_module,
-    needs_owned_refresh_before_apply,
-    parse_activities,
-    should_refresh_owned_after_activity,
-    summarize,
-)
 
 
 def build_qjfk_select_config(task_path: str | None, index: int | None, option: int | None,
@@ -777,4 +536,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
