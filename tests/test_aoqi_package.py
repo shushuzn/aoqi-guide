@@ -279,6 +279,8 @@ def test_exchange_policy_package_shared():
             source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
         if name == "aoqi-next-step.py":
             source = open(os.path.join(ROOT, "aoqi", "next_step.py"), encoding="utf-8").read()
+        if name == "aoqi-eternalbattlefield-shop.py":
+            source = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop.py"), encoding="utf-8").read()
         assert ("from aoqi import exchange_policy" in source
                 or "from . import exchange_policy as EXCHANGE_POLICY" in source), name
     print("  ok  兑换禁换策略由 aoqi.exchange_policy 统一提供")
@@ -859,10 +861,11 @@ def test_eternalbattlefield_shop_templates_package_shared():
     tpl = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
     script = open(os.path.join(SCRIPTS, "aoqi-eternalbattlefield-shop.py"), encoding="utf-8").read()
-    assert "from aoqi.eternalbattlefield_shop_templates import" in script
+    core = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop.py"), encoding="utf-8").read()
+    assert "from aoqi.eternalbattlefield_shop_templates import" in core
     assert 'READ_JS_TEMPLATE = r"""' not in script and 'BUY_JS_TEMPLATE = r"""' not in script
-    assert len(script.splitlines()) < 1200
-    print("  ok  永恒战场商店读写 JS 模板由 aoqi.eternalbattlefield_shop_templates 统一提供，脚本静态导入")
+    assert len(script.splitlines()) < 500
+    print("  ok  永恒战场商店读写 JS 模板由 aoqi.eternalbattlefield_shop_templates 统一提供，公共核心静态导入")
 
 def test_league_shop_templates_package_shared():
     from aoqi import league_shop_templates as lst
@@ -915,6 +918,18 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+
+def test_eternalbattlefield_shop_core_package_shared():
+    from aoqi import eternalbattlefield_shop as ebs
+    assert ebs.SHOP_ID == 1 and callable(ebs.build_plan) and callable(ebs.build_buy_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "eternalbattlefield_shop.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 900
+    script = open(os.path.join(SCRIPTS, "aoqi-eternalbattlefield-shop.py"), encoding="utf-8").read()
+    assert "from aoqi.eternalbattlefield_shop import (" in script and "def main(" in script
+    assert "def build_plan(" not in script and "def load_shop_config(" not in script
+    assert len(script.splitlines()) < 430
+    print("  ok  永恒战场商店配置/快照/计划/JS 构造由 aoqi.eternalbattlefield_shop 统一提供，脚本保留写入门禁与 CLI")
 
 def test_gui_core_package_shared():
     from aoqi import gui as g
