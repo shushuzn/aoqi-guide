@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 钻石任务纯逻辑下沉公共包：将 `scripts/aoqi-diamond-task.py` 的任务状态归一、活跃领取/日常动作计划、读写 JS 构造与回包判定迁入 `aoqi/diamond_task.py`；脚本保留写操作门禁、实际发送/回读编排、可注入 `load_api_module` 与 CLI `main`，由 915 行收紧到约 450 行；同步回归测试与架构文档。
 - 邮件接口核心下沉公共包：将 `scripts/aoqi-mail.py` 的邮件状态归一、附件解析、领取/已读/删除计划与读写 JS 构造迁入 `aoqi/mail.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 894 行收紧到约 437 行；同步回归测试与架构文档。
 - 契约兽核心下沉公共包：将 `scripts/aoqi-contract.py` 的状态解析、配对/绑定/解绑计划与读写 JS 构造迁入 `aoqi/contract.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 899 行收紧到约 286 行；同步回归测试与架构文档。
 - 下一步建议核心下沉公共包：将 `scripts/aoqi-next-step.py` 的来源新鲜度校验、账号快照收集、尝试台账与报告构建迁入 `aoqi/next_step.py`；脚本仅保留 CLI `main` 与静态兼容导出，由 969 行收紧到约 125 行；同步回归测试与架构文档。

@@ -910,6 +910,19 @@ def test_lingchuwen_core_package_shared():
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
 
+def test_diamond_task_core_package_shared():
+    from aoqi import diamond_task as dtask
+    assert dtask.TASK_EXT == "TimelinessActExtension" and callable(dtask.make_action_plan)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "diamond_task.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 540
+    script = open(os.path.join(SCRIPTS, "aoqi-diamond-task.py"), encoding="utf-8").read()
+    assert "from aoqi.diamond_task import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def make_action_plan(" not in script and "def normalize_task_state(" not in script
+    assert len(script.splitlines()) < 500
+    print("  ok  钻石任务状态归一/动作计划/JS 构造由 aoqi.diamond_task 统一提供，脚本保留门禁与写入编排")
+
 def test_mail_core_package_shared():
     from aoqi import mail as ml
     assert ml.MAIL_EXT == "MailBoxExtension" and callable(ml.make_claim_plan) and callable(ml.build_read_js)
