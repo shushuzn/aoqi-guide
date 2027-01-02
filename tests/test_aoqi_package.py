@@ -837,6 +837,18 @@ def test_newbietraining_package_shared():
     assert "aoqi_newbietraining_loop_bt" not in loop and "importlib" not in loop
     print("  ok  逐梦之途包装核心由 aoqi.newbietraining 统一提供，闭环脚本静态导入")
 
+def test_activity_core_package_shared():
+    from aoqi import activity_core as ac
+    assert callable(ac.summarize) and callable(ac.build_activity_js)
+    assert callable(ac.build_select_config) and callable(ac.build_xnb_pass_select_config)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "activity_core.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 1600
+    script = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
+    assert "from aoqi.activity_core import (" in script and "def main(" in script
+    assert "def summarize(" not in script and len(script.splitlines()) < 900
+    print("  ok  活动汇总/领取 JS/选择契约配置核心由 aoqi.activity_core 统一提供，脚本保留静态入口与 CLI")
+
 def test_activity_data_package_shared():
     from aoqi import activity_data as ad
     assert len(ad.FDG_TASKS) == 50 and len(ad.AQSTAR_CONFIG) >= 40

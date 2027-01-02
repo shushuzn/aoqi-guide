@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 活动脚本核心下沉：将 `scripts/aoqi-activity.py` 的活动规则装配、领取 JS 构造、汇总解析与选择契约配置迁入 `aoqi/activity_core.py`；脚本保留原始说明、静态兼容导入、可注入入口与 CLI `main`，由 1768 行收紧到约 750 行；同步回归测试与架构文档。
 - 官网精灵归档核心下沉：将 `scripts/archive_spirits.py` 的列表/图鉴/数值接口解析、头图抓取转换与归档构建迁入 `aoqi/spirits_archive.py`；脚本保留原始说明、CLI 参数解析 `main` 与静态兼容导出，由 829 行收紧到约 229 行；同步回归测试与架构文档。
 - VIP 兑豪礼/组队兑钻核心下沉：将 `scripts/aoqi-vipdiamond-events.py` 的协议常量、状态归一、个人花钻/V币兑换计划与命令/探测 JS 构造迁入 `aoqi/vipdiamond_events.py`；脚本保留原始说明、可注入 API/拥有刷新入口、门禁与实时探测、写入编排、参数解析与 CLI `main`，由 657 行收紧到约 354 行；同步回归测试与架构文档。
 - 外部阵容核对核心下沉：将 `scripts/aoqi-lineup-audit.py` 的图鉴目录构建、别名匹配/消歧、名单解析、仓库/背包拥有状态判定与目标前置隔离迁入 `aoqi/lineup_audit.py`；脚本保留原始说明、参数解析、CLI `main` 与静态兼容导出，由 666 行收紧到约 108 行；同步回归测试与架构文档。
