@@ -317,7 +317,7 @@ def test_exchange_writers_require_confirmation_gate(mod):
         script_src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         src = script_src
         if name == "aoqi-reback-exchange-apply.py":
-            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8").read()
         if name == "aoqi-petskin.py":
             src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "pet", "petskin.py"), encoding="utf-8").read()
         if name == "aoqi-qualifying-shop.py":

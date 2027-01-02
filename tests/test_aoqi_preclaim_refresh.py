@@ -228,10 +228,10 @@ def test_atomic_write_preserves_old_cache_on_replace_failure():
     assert leftovers == [], leftovers
     assert not os.path.exists(os.path.join(td, "aoqi-own-pool.json"))
     wrapper_src = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
-    assert "from aoqi.preclaim import *" in wrapper_src and "def refresh_owned_from_snapshot(" not in wrapper_src
-    src = open(os.path.join(ROOT, "aoqi", "preclaim.py"), encoding="utf-8").read()
+    assert "from aoqi.exchange.preclaim import *" in wrapper_src and "def refresh_owned_from_snapshot(" not in wrapper_src
+    src = open(os.path.join(ROOT, "aoqi", "exchange", "preclaim.py"), encoding="utf-8").read()
     assert 'with open(path, "w"' not in src and 'with open(pool_path, "w"' not in src
-    assert "from . import write_utils as WRITE_UTILS" in src and "WRITE_UTILS.atomic_write_text" in src
+    assert "from .. import write_utils as WRITE_UTILS" in src and "WRITE_UTILS.atomic_write_text" in src
     utils_src = open(os.path.join(ROOT, "aoqi", "write_utils.py"), encoding="utf-8").read()
     assert "from .state import" in utils_src
     state_src = open(os.path.join(ROOT, "aoqi", "state.py"), encoding="utf-8").read()

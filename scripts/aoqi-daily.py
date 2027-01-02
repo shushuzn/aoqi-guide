@@ -49,7 +49,7 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi.cli.daily_cli import run_main  # noqa: E402
-from aoqi.daily_core import (  # noqa: E402,F401
+from aoqi.exchange.daily_core import (  # noqa: E402,F401
     _PET_ACQUIRE_MOD,
     DAILY_CMD_INFO,
     DAILY_ERRORS,

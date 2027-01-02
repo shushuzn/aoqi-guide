@@ -262,4 +262,34 @@ def __getattr__(name: str):
     if name == "vipgift":
         from .events import vipgift
         return vipgift
+    if name == "claim_apply_core":
+        from .exchange import claim_apply_core
+        return claim_apply_core
+    if name == "claim_apply_templates":
+        from .exchange import claim_apply_templates
+        return claim_apply_templates
+    if name == "claim_check":
+        from .exchange import claim_check
+        return claim_check
+    if name == "daily_core":
+        from .exchange import daily_core
+        return daily_core
+    if name == "exchange_policy":
+        from .exchange import exchange_policy
+        return exchange_policy
+    if name == "password_exchange":
+        from .exchange import password_exchange
+        return password_exchange
+    if name == "preclaim":
+        from .exchange import preclaim
+        return preclaim
+    if name == "reback_exchange":
+        from .exchange import reback_exchange
+        return reback_exchange
+    if name == "reback_exchange_apply":
+        from .exchange import reback_exchange_apply
+        return reback_exchange_apply
+    if name == "reback_exchange_templates":
+        from .exchange import reback_exchange_templates
+        return reback_exchange_templates
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

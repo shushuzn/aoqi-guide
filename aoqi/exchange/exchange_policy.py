@@ -29,7 +29,7 @@ def _material_key(mtype: Any, mid: Any) -> str:
 
 
 def _load_experience_fruit_keys() -> tuple[str, ...]:
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     path = os.path.join(repo_root, "scripts", "data", "experience-fruits.json")
     with open(path, "r", encoding="utf-8") as fh:
         data = json.load(fh)

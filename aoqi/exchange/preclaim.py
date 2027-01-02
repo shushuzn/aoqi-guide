@@ -15,11 +15,11 @@ from typing import Any
 
 from aoqi.parsing import now_utc_iso as _now_utc  # noqa: F401
 
-from . import pet_matching
-from . import write_utils as WRITE_UTILS
+from .. import pet_matching
+from .. import write_utils as WRITE_UTILS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
+REPO = os.path.dirname(os.path.dirname(HERE))
 DEFAULT_OWNED_FILE = os.path.join(os.path.dirname(REPO), "aoqi-owned.json")
 
 OWNED_READ_JS_TEMPLATE = r"""

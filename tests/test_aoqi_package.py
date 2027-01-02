@@ -276,7 +276,7 @@ def test_exchange_policy_package_shared():
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         if name == "aoqi-reback-exchange-apply.py":
-            source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8").read()
         if name == "aoqi-next-step.py":
             source = open(os.path.join(ROOT, "aoqi", "next_step.py"), encoding="utf-8").read()
         if name == "aoqi-eternalbattlefield-shop.py":
@@ -291,7 +291,7 @@ def test_exchange_policy_package_shared():
             source = open(os.path.join(ROOT, "aoqi", "activity", "activity_core.py"), encoding="utf-8").read()
         assert ("from aoqi import exchange_policy" in source
                 or "from . import exchange_policy as EXCHANGE_POLICY" in source), name
-    print("  ok  兑换禁换策略由 aoqi.exchange_policy 统一提供")
+    print("  ok  兑换禁换策略由 aoqi.exchange.exchange_policy 统一提供")
 
 
 def test_spirits_index_package_shared():
@@ -437,11 +437,11 @@ def test_pet_acquire_package_shared():
     for name in scripts:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         if name == "aoqi-reback-exchange-apply.py":
-            source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8").read()
             assert "pet_acquire" in source, name
             continue
         if name == "aoqi-daily.py":
-            source = open(os.path.join(ROOT, "aoqi", "daily_core.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "exchange", "daily_core.py"), encoding="utf-8").read()
             assert "from aoqi import pet_acquire" in source, name
             continue
         if name == "aoqi-activity.py":
@@ -560,7 +560,7 @@ def test_preclaim_and_pet_matching_package_shared():
 
     from aoqi import pet_matching, preclaim
     assert callable(pet_matching.match_pets) and callable(preclaim.refresh_owned_from_snapshot)
-    pkg = open(os.path.join(ROOT, "aoqi", "preclaim.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "exchange", "preclaim.py"), encoding="utf-8").read()
     match_pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_matching.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     assert "importlib" not in match_pkg and "spec_from_file_location" not in match_pkg
@@ -576,27 +576,27 @@ def test_preclaim_and_pet_matching_package_shared():
     for name in consumers:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         if name == "aoqi-reback-exchange-apply.py":
-            source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8").read()
         assert "preclaim" in source, name
         assert not re.search(r"(?:spec_from_file_location|_load_module|load_module)\([^\n]*aoqi-preclaim-refresh", source), name
         assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-preclaim-refresh\.py", source), name
     evo_pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_evo.py"), encoding="utf-8").read()
     assert "from .. import api_client, preclaim" in evo_pkg and "importlib" not in evo_pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-preclaim-refresh.py"), encoding="utf-8").read()
-    assert "from aoqi.preclaim import *" in wrapper and "def refresh_owned_from_snapshot(" not in wrapper
+    assert "from aoqi.exchange.preclaim import *" in wrapper and "def refresh_owned_from_snapshot(" not in wrapper
     pet_move_pkg = open(os.path.join(ROOT, "aoqi", "pet", "pet_move.py"), encoding="utf-8").read()
     assert "from .. import api_client, preclaim" in pet_move_pkg
-    print("  ok  拥有精灵刷新与图鉴匹配由 aoqi.preclaim/aoqi.pet.pet_matching 统一提供，调用脚本静态导入")
+    print("  ok  拥有精灵刷新与图鉴匹配由 aoqi.exchange.preclaim/aoqi.pet.pet_matching 统一提供，调用脚本静态导入")
 
 def test_claim_check_package_shared():
     import re
 
     from aoqi import claim_check
     assert callable(claim_check.evaluate_candidate) and callable(claim_check.main)
-    pkg = open(os.path.join(ROOT, "aoqi", "claim_check.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "exchange", "claim_check.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-claim-check.py"), encoding="utf-8").read()
-    assert "from aoqi.claim_check import *" in wrapper and "def evaluate_candidate(" not in wrapper
+    assert "from aoqi.exchange.claim_check import *" in wrapper and "def evaluate_candidate(" not in wrapper
     consumers = [
         "aoqi-claim-apply.py", "aoqi-reback-exchange-apply.py", "aoqi-qualifying-shop.py",
         "aoqi-pet-dict.py", "aoqi-monthly-welfare.py", "aoqi-league-shop.py",
@@ -605,11 +605,11 @@ def test_claim_check_package_shared():
     for name in consumers:
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         if name == "aoqi-reback-exchange-apply.py":
-            source = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8").read()
         assert "claim_check" in source, name
         assert not re.search(r"(?:spec_from_file_location|load_module)\([^\n]*aoqi_claim_check_for", source), name
         assert not re.search(r"path\s*=\s*os\.path\.join\([^\n]*aoqi-claim-check\.py", source), name
-    print("  ok  领取状态只读核验由 aoqi.claim_check 统一提供，调用脚本静态导入")
+    print("  ok  领取状态只读核验由 aoqi.exchange.claim_check 统一提供，调用脚本静态导入")
 
 def test_challenge_strategies_package_shared():
     from aoqi import challenge_strategies
@@ -714,7 +714,7 @@ def test_pet_evo_package_shared():
     wrapper = open(os.path.join(SCRIPTS, "aoqi-pet-evo.py"), encoding="utf-8").read()
     assert "from aoqi.pet.pet_evo import *" in wrapper and "def plan_evolve(" not in wrapper
     daily = open(os.path.join(SCRIPTS, "aoqi-daily.py"), encoding="utf-8").read()
-    daily_core = open(os.path.join(ROOT, "aoqi", "daily_core.py"), encoding="utf-8").read()
+    daily_core = open(os.path.join(ROOT, "aoqi", "exchange", "daily_core.py"), encoding="utf-8").read()
     assert "from aoqi import (" in daily_core and "pet_evo," in daily_core
     assert "aoqi-pet-evo.py" not in re.sub(r'"""[\s\S]*?"""', "", daily)
     assert "spec_from_file_location" not in daily and "spec_from_file_location" not in daily_core
@@ -834,13 +834,13 @@ def test_reback_exchange_package_shared():
     assert day["obtainableNow"] is True
     plan_src = open(os.path.join(SCRIPTS, "aoqi-reback-exchange-plan.py"), encoding="utf-8").read()
     assert "spec_from_file_location" not in plan_src and "importlib" not in plan_src
-    assert "from aoqi.reback_exchange import" in plan_src
+    assert "from aoqi.exchange.reback_exchange import" in plan_src
     cfg_src = open(os.path.join(SCRIPTS, "aoqi-activity-config.py"), encoding="utf-8").read()
     assert "spec_from_file_location" not in cfg_src and "importlib" not in cfg_src
     assert "from aoqi.activity.activity_config import *" in cfg_src
     act = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
-    assert "from aoqi.reback_exchange import" in act
-    print("  ok  回归兑换静态表与获取标注由 aoqi.reback_exchange 统一提供，规划/配置脚本静态导入")
+    assert "from aoqi.exchange.reback_exchange import" in act
+    print("  ok  回归兑换静态表与获取标注由 aoqi.exchange.reback_exchange 统一提供，规划/配置脚本静态导入")
 
 def test_newbietraining_package_shared():
     from aoqi import newbietraining as nb
@@ -1041,14 +1041,14 @@ def test_league_shop_templates_package_shared():
 def test_claim_apply_templates_package_shared():
     from aoqi import claim_apply_templates as cat
     assert len(cat.READ_JS_TEMPLATE) > 1500 and len(cat.APPLY_JS_TEMPLATE) > 5000
-    tpl = open(os.path.join(ROOT, "aoqi", "claim_apply_templates.py"), encoding="utf-8").read()
+    tpl = open(os.path.join(ROOT, "aoqi", "exchange", "claim_apply_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
     script = open(os.path.join(SCRIPTS, "aoqi-claim-apply.py"), encoding="utf-8").read()
-    core = open(os.path.join(ROOT, "aoqi", "claim_apply_core.py"), encoding="utf-8").read()
-    assert "from aoqi.claim_apply_templates import" in core
+    core = open(os.path.join(ROOT, "aoqi", "exchange", "claim_apply_core.py"), encoding="utf-8").read()
+    assert "from aoqi.exchange.claim_apply_templates import" in core
     assert 'READ_JS_TEMPLATE = r"""' not in script and 'APPLY_JS_TEMPLATE = r"""' not in script
     assert len(script.splitlines()) < 340
-    print("  ok  通用精灵领取/进化读写 JS 模板由 aoqi.claim_apply_templates 统一提供，公共核心静态导入")
+    print("  ok  通用精灵领取/进化读写 JS 模板由 aoqi.exchange.claim_apply_templates 统一提供，公共核心静态导入")
 
 def test_seasonpves4_core_package_shared():
     from aoqi import seasonpves4 as sp
@@ -1169,15 +1169,15 @@ def test_claim_apply_core_package_shared():
     from aoqi import claim_apply_core as ca
     assert ca.EVO_CMD == "1022_1" and ca.SUPPORTED
     assert callable(ca.build_plan) and callable(ca.build_apply_js) and callable(ca.verify_plan)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "claim_apply_core.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "exchange", "claim_apply_core.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 610
     script = open(os.path.join(SCRIPTS, "aoqi-claim-apply.py"), encoding="utf-8").read()
-    assert "from aoqi.claim_apply_core import (" in script and "def main(" in script
+    assert "from aoqi.exchange.claim_apply_core import (" in script and "def main(" in script
     assert "def load_api_module(" in script and "def load_refresh_module(" in script
     assert "def build_plan(" not in script and "def verify_plan(" not in script
     assert len(script.splitlines()) < 340
-    print("  ok  通用精灵领取/进化配置/计划/JS/核验由 aoqi.claim_apply_core 统一提供，脚本保留加载注入与 CLI")
+    print("  ok  通用精灵领取/进化配置/计划/JS/核验由 aoqi.exchange.claim_apply_core 统一提供，脚本保留加载注入与 CLI")
 
 def test_eternalbattlefield_core_package_shared():
     from aoqi import eternalbattlefield as ebf
@@ -1446,11 +1446,11 @@ def test_daily_core_package_shared():
     from aoqi import daily_core as dc
     assert dc.SIGN_ACT_ID == 5784 and dc.DEFAULT_OUT.endswith("aoqi-daily.json")
     assert dc.REPO == ROOT and callable(dc.make_select_plan) and callable(dc.build_read_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "daily_core.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "exchange", "daily_core.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 860
     script = open(os.path.join(SCRIPTS, "aoqi-daily.py"), encoding="utf-8").read()
-    assert "from aoqi.daily_core import (" in script
+    assert "from aoqi.exchange.daily_core import (" in script
     assert "from aoqi.cli.daily_cli import run_main" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def make_select_plan(" not in script and "def build_read_js(" not in script
@@ -1481,7 +1481,7 @@ def test_activity_config_package_shared():
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-activity-config.py"), encoding="utf-8").read()
     assert "from aoqi.activity.activity_config import *" in wrapper and "def parse_simple_params(" not in wrapper
-    apply_pkg = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+    apply_pkg = open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8").read()
     assert "activity_config as ACTIVITY_CONFIG" in apply_pkg
     apply_src = open(os.path.join(SCRIPTS, "aoqi-reback-exchange-apply.py"), encoding="utf-8").read()
     assert "spec_from_file_location" not in apply_src and "importlib" not in apply_src
@@ -1497,19 +1497,19 @@ def test_reback_exchange_apply_package_shared():
     js3 = rx.build_read_js(8000, shop_id=3)
     assert '"shopId":11' in js11 and '"shopId":3' in js3
     assert rx.EXCHANGE_SHOP_ID == 11
-    pkg = open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     assert "from .reback_exchange_templates import" in pkg
     assert len(pkg.splitlines()) < 1400
-    tpl = open(os.path.join(ROOT, "aoqi", "reback_exchange_templates.py"), encoding="utf-8").read()
+    tpl = open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
     wrapper = open(os.path.join(SCRIPTS, "aoqi-reback-exchange-apply.py"), encoding="utf-8").read()
-    assert "from aoqi.reback_exchange_apply import *" in wrapper
+    assert "from aoqi.exchange.reback_exchange_apply import *" in wrapper
     qsrc = open(os.path.join(SCRIPTS, "aoqi-qualifying-shop.py"), encoding="utf-8").read()
     assert "from aoqi import reback_exchange_apply as REBACK" in qsrc
     assert "spec_from_file_location" not in qsrc and "importlib" not in qsrc
     assert "REBACK.EXCHANGE_SHOP_ID =" not in qsrc and "REBACK.EXCHANGE_JS_TEMPLATE =" not in qsrc
-    print("  ok  回归兑换执行包装由 aoqi.reback_exchange_apply 统一提供，排位商店静态复用且不篡改共享配置")
+    print("  ok  回归兑换执行包装由 aoqi.exchange.reback_exchange_apply 统一提供，排位商店静态复用且不篡改共享配置")
 
 def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     from aoqi import cultivate, cultivate_pareto_auto, cultivation_scan
@@ -1624,14 +1624,14 @@ def test_shared_protocol_parsing_xt_js_pet_common_package():
         assert "无法解析限购" not in src and "def option_owned(" not in src
         assert "for pick in picks" not in src and 'pv = raw.get("pv")' not in src
     for module_name in ("daily_core", "mail", "vipgift", "multiform", "pet_basic", "petskin"):
-        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name in ("pet_basic", "petskin") else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else os.path.join("aoqi", f"{module_name}.py"))
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name in ("pet_basic", "petskin") else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else os.path.join("aoqi", f"{module_name}.py")))
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def build_xt_js(" not in src, module_name
     for module_name in ("arena", "daily_core", "mail", "pet_basic", "vipgift"):
-        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name == "pet_basic" else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else os.path.join("aoqi", f"{module_name}.py"))
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name == "pet_basic" else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else (os.path.join("aoqi", "exchange", f"{module_name}.py") if module_name == "daily_core" else os.path.join("aoqi", f"{module_name}.py")))
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def _as_int(" not in src and "def _as_bool(" not in src, module_name
-    claim_src = open(os.path.join(ROOT, "aoqi", "claim_check.py"), encoding="utf-8").read()
+    claim_src = open(os.path.join(ROOT, "aoqi", "exchange", "claim_check.py"), encoding="utf-8").read()
     assert "return _to_int(value, default)" in claim_src and "return int(value)" not in claim_src
     scan = open(os.path.join(SCRIPTS, "aoqi-scan.py"), encoding="utf-8").read()
     assert "def _load_spirits_index(" not in scan and "spirits_index" in scan
@@ -1640,7 +1640,7 @@ def test_shared_protocol_parsing_xt_js_pet_common_package():
 
 def test_relocated_cli_cores_package_shared():
     pairs = [
-        ("password_exchange", "aoqi-password-exchange.py"),
+        ("exchange/password_exchange", "aoqi-password-exchange.py"),
         ("stargod/stargod_hunt", "aoqi-stargod-hunt.py"),
         ("pet/pet_organize", "aoqi-pet-organize.py"),
         ("activity/activity_extended", "aoqi-activity-extended.py"),

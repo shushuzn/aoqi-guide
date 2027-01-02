@@ -26,7 +26,7 @@ from aoqi.activity.activity_core import (
     should_refresh_owned_after_activity,
     summarize,
 )
-from aoqi.reback_exchange import DEFAULT_OWNED_PATH, annotate_reback_exchange
+from aoqi.exchange.reback_exchange import DEFAULT_OWNED_PATH, annotate_reback_exchange
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-activity.json")

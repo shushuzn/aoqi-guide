@@ -14,7 +14,7 @@ import sys
 import time
 from typing import Any
 
-REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 HERE = os.path.join(REPO, "scripts")
 
 from aoqi import (  # noqa: E402,F401

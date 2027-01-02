@@ -33,11 +33,11 @@ import sys
 import time
 from typing import Any
 
-from . import activity_config as ACTIVITY_CONFIG
-from . import api_client, pet_acquire, preclaim
+from .. import activity_config as ACTIVITY_CONFIG
+from .. import api_client, pet_acquire, preclaim
+from .. import write_utils as WRITE_UTILS
 from . import claim_check as claim_check_mod
 from . import exchange_policy as EXCHANGE_POLICY
-from . import write_utils as WRITE_UTILS
 from .reback_exchange import (
     REBACK_EXCHANGE_GOODS_LV4,
     REBACK_EXCHANGE_PETS_LV4,
@@ -47,7 +47,7 @@ from .reback_exchange_templates import (  # noqa: F401
     READ_JS_TEMPLATE,
 )
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-reback-exchange-apply.json")
 DEFAULT_EVO_CONFIG = os.path.join(REPO, "docs", "data", "pet-evo-config.json")

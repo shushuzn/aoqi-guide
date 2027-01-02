@@ -20,7 +20,7 @@ from typing import Any
 
 from .. import api_client
 from .. import write_utils as WRITE_UTILS
-from ..reback_exchange import (
+from ..exchange.reback_exchange import (
     REBACK_EXCHANGE_GOODS_LV4,
     REBACK_EXCHANGE_PETS_LV4,
 )

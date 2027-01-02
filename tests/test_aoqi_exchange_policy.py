@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""账号级禁换策略（aoqi.exchange_policy）离线测试。"""
+"""账号级禁换策略（aoqi.exchange.exchange_policy）离线测试。"""
 from __future__ import annotations
 
 import os
@@ -156,7 +156,7 @@ def main():
     test_similar_names_and_non_forbidden_keys_not_blocked()
     test_choice_material_option_policy_and_strengthen_fallback()
     test_annotate_item_sets_and_clears_reason()
-    print("aoqi.exchange_policy tests passed")
+    print("aoqi.exchange.exchange_policy tests passed")
 
 
 if __name__ == "__main__":

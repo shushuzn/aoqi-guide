@@ -255,7 +255,7 @@ def build_reback_task_rules() -> list[dict]:
 
 REBACK_TASK_RULES_LV4 = build_reback_task_rules()
 
-# 回归兑换商店静态表、拥有缓存读取与可获取性标注由 aoqi.reback_exchange 统一提供。
+# 回归兑换商店静态表、拥有缓存读取与可获取性标注由 aoqi.exchange.reback_exchange 统一提供。
 from aoqi.activity.activity_summary import (  # noqa: E402,F401
     FDG_PRIZE_NAMES,
     _load_experience_fruit_prize_names,
@@ -263,7 +263,7 @@ from aoqi.activity.activity_summary import (  # noqa: E402,F401
     build_fdg_task_detail,
     summarize,
 )
-from aoqi.reback_exchange import (  # noqa: E402,F401
+from aoqi.exchange.reback_exchange import (  # noqa: E402,F401
     DEFAULT_OWNED_PATH,
     REBACK_DAIBI_NAMES,
     REBACK_EXCHANGE_FORBIDDEN_GOODS,

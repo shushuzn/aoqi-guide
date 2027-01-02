@@ -20,7 +20,7 @@ REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
-from aoqi.password_exchange import (  # noqa: E402,F401
+from aoqi.exchange.password_exchange import (  # noqa: E402,F401
     CMD_EXCHANGE,
     DEFAULT_OUT,
     ERROR_MESSAGES,
@@ -44,7 +44,7 @@ from aoqi.password_exchange import (  # noqa: E402,F401
     verify_exchange_result,
     write_json,
 )
-from aoqi.password_exchange import main as _core_main  # noqa: E402
+from aoqi.exchange.password_exchange import main as _core_main  # noqa: E402
 
 
 def load_api_module():

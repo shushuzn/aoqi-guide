@@ -32,8 +32,8 @@ from typing import Any
 
 from aoqi.parsing import to_int as _to_int
 
-from . import api_client
-from . import write_utils as WRITE_UTILS
+from .. import api_client
+from .. import write_utils as WRITE_UTILS
 
 
 def _as_int(value: Any, default: int = 0) -> int:
@@ -41,7 +41,7 @@ def _as_int(value: Any, default: int = 0) -> int:
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
+REPO = os.path.dirname(os.path.dirname(HERE))
 
 DEFAULT_CANDIDATES = os.path.join(os.path.dirname(REPO), "aoqi-challenge-candidates.json")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-claim-check.json")

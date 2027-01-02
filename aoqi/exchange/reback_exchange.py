@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import os
 
+from .. import write_utils as WRITE_UTILS
 from . import exchange_policy as EXCHANGE_POLICY
-from . import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # 回归豪礼 TAB4 兑换商店（1008_20260313_es_2，商店 id=11，lv=4）中的精灵商品。
 # 兑换消耗「回归精灵币」，不是免费固定领取；预览只列出当前货币足够且未兑换的精灵，
@@ -125,7 +125,7 @@ REBACK_EXCHANGE_GOODS_LV4 = [
     {"index": 163, "tabId": 7, "name": "皮肤碎片*1", "kind": "BatchMaterial", "grant": {"type": 4, "id": 3063, "num": 1}, "simpleParams": "BatchMaterial,4:3063:1,1792", "daibiId": 2, "cost": 30, "limit": 100},
 ]
 REBACK_EXCHANGE_GOOD_KIND_LABELS = {"CommonEnhancePrize": "指定精灵养成", "BatchMaterial": "批量材料"}
-# 回归兑换商店禁换规则统一由 aoqi.exchange_policy 提供；红星（index 152）为最高优先兑换项。
+# 回归兑换商店禁换规则统一由 aoqi.exchange.exchange_policy 提供；红星（index 152）为最高优先兑换项。
 # 预览只列出可推荐商品（排除 forbidden），apply 端按同一规则硬阻断。
 for _g in REBACK_EXCHANGE_GOODS_LV4:
     EXCHANGE_POLICY.annotate_item(_g)

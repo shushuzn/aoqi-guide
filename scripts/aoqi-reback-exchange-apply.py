@@ -29,8 +29,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.reback_exchange_apply import *  # noqa: F401,F403
-from aoqi.reback_exchange_apply import (  # noqa: E402,F401
+from aoqi.exchange.reback_exchange_apply import *  # noqa: F401,F403
+from aoqi.exchange.reback_exchange_apply import (  # noqa: E402,F401
     _strict_flag,
     _strict_snapshot_int,
 )

@@ -166,7 +166,7 @@ from aoqi.activity.activity_data import (  # noqa: E402,F401
     YP_PREVIEW_WEEKS,
 )
 from aoqi.cli.activity_cli import run_main  # noqa: E402
-from aoqi.reback_exchange import (  # noqa: E402,F401
+from aoqi.exchange.reback_exchange import (  # noqa: E402,F401
     DEFAULT_OWNED_PATH,
     REBACK_DAIBI_NAMES,
     REBACK_EXCHANGE_FORBIDDEN_GOODS,

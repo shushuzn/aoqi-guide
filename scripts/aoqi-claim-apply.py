@@ -45,7 +45,7 @@ from aoqi import (  # noqa: E402
     preclaim,
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.claim_apply_core import (  # noqa: E402,F401
+from aoqi.exchange.claim_apply_core import (  # noqa: E402,F401
     ACTIVITY_PROBE,
     EVO_CMD,
     REQUIRED_TOKENS,

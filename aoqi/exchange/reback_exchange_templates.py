@@ -1,6 +1,6 @@
 """回归兑换商店读写 JS 模板。
 
-从 `aoqi/reback_exchange_apply.py` 拆出的静态模板，包模块静态兼容导出，
+从 `aoqi/exchange/reback_exchange_apply.py` 拆出的静态模板，包模块静态兼容导出，
 供回归兑换与排位商店等共享调用。
 """
 from __future__ import annotations

@@ -9,7 +9,7 @@ import json
 from typing import Any
 
 from aoqi import write_utils as WRITE_UTILS
-from aoqi.claim_apply_templates import APPLY_JS_TEMPLATE, READ_JS_TEMPLATE
+from aoqi.exchange.claim_apply_templates import APPLY_JS_TEMPLATE, READ_JS_TEMPLATE
 
 TARGET_ACTIVITY_RACE = {
     "lingchuvictoria": 7758,

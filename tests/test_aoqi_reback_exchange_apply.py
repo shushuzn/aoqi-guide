@@ -504,9 +504,9 @@ class PlanTests(unittest.TestCase):
             self.assertIn("写请求回包不确定（", js)
             self.assertIn("out.errors.length > 0", js)
             self.assertNotIn("if (!respOk(resp)) out.errors.push", js)
-        with open(os.path.join(ROOT, "aoqi", "reback_exchange_apply.py"), encoding="utf-8") as fh:
+        with open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8") as fh:
             src = fh.read()
-        with open(os.path.join(ROOT, "aoqi", "reback_exchange_templates.py"), encoding="utf-8") as fh:
+        with open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_templates.py"), encoding="utf-8") as fh:
             src += fh.read()
         self.assertIn('result["writeAttempted"]', src)
         self.assertIn('result["ambiguousWrite"]', src)
