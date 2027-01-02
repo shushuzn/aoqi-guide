@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -14,11 +15,10 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 
 
 def load_mod():
-    path = os.path.join(SCRIPTS, "aoqi-newbietraining.py")
-    spec = importlib.util.spec_from_file_location("aoqi_newbietraining_for_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from aoqi import newbietraining
+    return newbietraining
 
 
 def load_lineup_mod():

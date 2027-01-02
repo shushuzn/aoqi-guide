@@ -315,9 +315,11 @@ def test_challenge_policy_package_shared():
     assert challenge_policy.validate_same_lineup_tries(10) is None
     assert "不得低于 10" in challenge_policy.validate_same_lineup_tries(9)
     assert challenge_policy.challenge_lineup_key({"pets": [{"id": 265}, {"id": 264}]}) == "264-265"
-    for name in ("aoqi-seasonpves4.py", "aoqi-newbietraining.py", "aoqi-newbietraining-loop.py"):
+    for name in ("aoqi-seasonpves4.py", "aoqi-newbietraining-loop.py"):
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import challenge_policy" in source, name
+    nb_pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
+    assert "from . import challenge_policy as CHALLENGE_POLICY" in nb_pkg
     print("  ok  挑战同阵刷关策略由 aoqi.challenge_policy 统一提供")
 
 
@@ -557,11 +559,12 @@ def test_challenge_strategies_package_shared():
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-challenge-strategies.py"), encoding="utf-8").read()
     assert "from aoqi.challenge_strategies import *" in wrapper and "def build_query_js(" not in wrapper
-    for name in ("aoqi-newbietraining.py", "aoqi-newbietraining-loop.py"):
-        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
-        assert "challenge_strategies" in source, name
-        assert "aoqi_challenge_strategies_for_newbie" not in source, name
-        assert "aoqi_challenge_strategies_loop" not in source, name
+    nb_pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
+    assert "challenge_strategies" in nb_pkg
+    loop_src = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
+    assert "challenge_strategies" in loop_src
+    assert "aoqi_challenge_strategies_for_newbie" not in nb_pkg
+    assert "aoqi_challenge_strategies_loop" not in loop_src
     print("  ok  官方通用挑战攻略 1036_1 核验由 aoqi.challenge_strategies 统一提供，入口脚本静态导入")
 
 def test_cultivate_pareto_package_shared():
@@ -698,12 +701,14 @@ def test_challenge_execution_package_shared():
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-challenge.py"), encoding="utf-8").read()
     assert "from aoqi.challenge import *" in wrapper and "def validate_plan(" not in wrapper
-    for name, marker in (("aoqi-newbietraining.py", "challenge as CHALLENGE"),
-                         ("aoqi-qualifying.py", "challenge as CHALLENGE"),
+    for name, marker in (("aoqi-qualifying.py", "challenge as CHALLENGE"),
                          ("aoqi-newbietraining-loop.py", "challenge as CHALLENGE")):
         src = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert marker in src, name
         assert "aoqi_challenge_for_" not in src, name
+    nb_pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
+    assert "from . import challenge as CHALLENGE" in nb_pkg
+    assert "aoqi_challenge_for_" not in nb_pkg
     print("  ok  单次挑战执行与战报解析由 aoqi.challenge 统一提供，调用脚本静态导入")
 
 def test_scan_helpers_reused_without_dynamic_loading():
@@ -747,6 +752,19 @@ def test_reback_exchange_package_shared():
     act = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
     assert "from aoqi.reback_exchange import" in act
     print("  ok  回归兑换静态表与获取标注由 aoqi.reback_exchange 统一提供，规划/配置脚本静态导入")
+
+def test_newbietraining_package_shared():
+    from aoqi import newbietraining as nb
+    assert nb.ACTIVITY_NAME == "newbietraining" and nb.ACT_ID == 5545
+    assert callable(nb.build_js) and callable(nb.build_formation_js)
+    pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-newbietraining.py"), encoding="utf-8").read()
+    assert "from aoqi.newbietraining import *" in wrapper and "def build_js(" not in wrapper
+    loop = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
+    assert "from aoqi import newbietraining as NEWBIETRAINING" in loop
+    assert "aoqi_newbietraining_loop_bt" not in loop and "importlib" not in loop
+    print("  ok  逐梦之途包装核心由 aoqi.newbietraining 统一提供，闭环脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

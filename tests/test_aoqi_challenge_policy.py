@@ -42,11 +42,14 @@ def test_policy_validation():
 
 
 def test_scripts_use_shared_policy():
-    scripts = ("aoqi-seasonpves4.py", "aoqi-newbietraining.py", "aoqi-newbietraining-loop.py")
-    for name in scripts:
-        path = os.path.join(ROOT, "scripts", name)
+    targets = (os.path.join(ROOT, "scripts", "aoqi-seasonpves4.py"),
+               os.path.join(ROOT, "aoqi", "newbietraining.py"),
+               os.path.join(ROOT, "scripts", "aoqi-newbietraining-loop.py"))
+    for path in targets:
         text = open(path, encoding="utf-8").read()
-        assert "from aoqi import challenge_policy" in text, name
+        name = os.path.basename(path)
+        assert ("from aoqi import challenge_policy" in text
+                or "from . import challenge_policy as CHALLENGE_POLICY" in text), name
         assert "CHALLENGE_POLICY.validate_same_lineup_tries" in text, name
         assert "CHALLENGE_POLICY.require_same_lineup_tries" in text, name
         assert not re.search(r"if args\.(?:same_lineup_tries|max_fail_attempts)\s*<\s*\d+", text), name

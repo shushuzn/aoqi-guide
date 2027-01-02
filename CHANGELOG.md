@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 逐梦之途接口核心公共化：将 `scripts/aoqi-newbietraining.py` 的查询/领取/自动挑战、阵型与战报解析、回退触发与 CLI 迁入 `aoqi/newbietraining.py`，原脚本收敛为静态转发入口并显式转发私有助手；`scripts/aoqi-newbietraining-loop.py` 改为静态导入 `aoqi.newbietraining` 并移除对应动态加载与 `importlib`，同步回归测试与索引文档。
 - 回归兑换规则公共化：将 `scripts/aoqi-activity.py` 中的回归兑换商店静态配置、奖励元数据、拥有精灵缓存读取、可获取性标注与汇总（`REBACK_EXCHANGE_*`、`load_owned_races`、`annotate_exchange_offer`、`summarize_exchange_pets`、`annotate_reback_exchange`）迁入 `aoqi/reback_exchange.py`，活动脚本改为静态复用；`scripts/aoqi-reback-exchange-plan.py` 与 `scripts/aoqi-activity-config.py` 改为静态导入该公共模块并移除对活动脚本的动态加载与 `importlib`，同步回归测试与索引文档。
 - 逐梦失败本地回退公共化：将 `scripts/aoqi-newbietraining-fallback.py` 的失败上下文解析、服务端日志校准、关卡草稿/面板模型严格读取、本地求解子进程与 CLI 迁入 `aoqi/newbietraining_fallback.py`，原脚本收敛为静态转发入口（显式转发私有助手）；`scripts/aoqi-lingchuwen.py` 改为静态导入 `aoqi.newbietraining_fallback` 并移除对应动态加载器与 `importlib`，同步回归测试与索引文档。
 - 移除扫描脚本动态加载：`fetch_h5_pet.py` 改用 `aoqi.credentials` 凭据加载与 `aoqi.api_client`，`aoqi-sim-profile.py` 与 `aoqi-newbietraining-fallback.py` 改用 `aoqi.pet_matching.make_pet_sid_resolver`，`aoqi-gui.py` 改用 `aoqi.credentials.load_account_for_login_dir`，`aoqi-newbietraining-fallback.py` 同时静态导入 `sim.replay_gate`；四个脚本均移除 `importlib` 动态加载并同步回归测试。

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import subprocess
@@ -47,6 +46,7 @@ from aoqi import (
     challenge_strategies,  # noqa: E402
     pet_move,  # noqa: E402
 )
+from aoqi import newbietraining as NEWBIETRAINING  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 REPO = os.path.dirname(HERE)
@@ -67,11 +67,7 @@ def assert_outside_repo(path: str, label: str) -> str:
 
 
 def load_bt_module():
-    path = os.path.join(HERE, "aoqi-newbietraining.py")
-    spec = importlib.util.spec_from_file_location("aoqi_newbietraining_loop_bt", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return NEWBIETRAINING
 
 
 def load_strategy_module():
