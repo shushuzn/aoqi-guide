@@ -280,6 +280,17 @@ def test_engine_ops_target_mixin_split():
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
 
 
+def test_lingchuwen_prepare_helpers_module_split():
+    path = os.path.join(ROOT, "aoqi", "newbie", "lingchuwen_prepare.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("build_solve_command", "build_confirm_command", "resolve_sim_profile", "_run_json_command"):
+        assert f"def {name}(" in src, name
+    core = open(os.path.join(ROOT, "aoqi", "newbie", "lingchuwen.py"), encoding="utf-8").read()
+    assert "from .lingchuwen_prepare import" in core
+    assert "def run_prepare(" in core
+
+
 def test_solve_loadout_module_split():
     path = os.path.join(ROOT, "sim", "solve_loadout.py")
     assert os.path.exists(path)
