@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 仓库卫生门禁瘦身：仓库卫生与项目管理核心迁入 `aoqi/tools/repo_hygiene.py`，`scripts/check_repo_hygiene.py` 收敛为 13 行薄入口并保留原函数导出名，新增拆分边界回归断言。
 - 求解预算守卫拆分：`EvalGuard`、评估预算辅助与带守卫战斗评估迁入 `sim/solve_guard.py`，`solve.py` 降至 1307 行并保留原导出名兼容。
 - 架构门禁收紧：模块行数上限从 1420 收紧到 1380，并新增预算守卫拆分回归断言。
 - 本地确认阵容模块拆分：阵型解析、候选池校验、面板字段检查与多关卡阵容加载迁入 `sim/confirm_lineup.py`，`confirm.py` 从 1312 行降至 1072 行并保留原导出名兼容。

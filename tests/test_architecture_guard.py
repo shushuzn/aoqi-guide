@@ -283,3 +283,12 @@ def test_solve_guard_module_split():
     assert "class EvalGuard:" in src and "def _guarded_battle_eval(" in src
     solve = open(os.path.join(ROOT, "sim", "solve.py"), encoding="utf-8").read()
     assert "from solve_guard import" in solve
+
+
+def test_repo_hygiene_core_split():
+    script = open(os.path.join(ROOT, "scripts", "check_repo_hygiene.py"), encoding="utf-8").read()
+    assert len(script.splitlines()) < 120
+    assert "from aoqi.tools.repo_hygiene import" in script
+    core = open(os.path.join(ROOT, "aoqi", "tools", "repo_hygiene.py"), encoding="utf-8").read()
+    for name in ("check_repo", "doc_standard_violations", "relative_link_violations", "sensitive_tracked_violations"):
+        assert f"def {name}(" in core, name
