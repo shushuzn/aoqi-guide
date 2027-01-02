@@ -168,3 +168,12 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def test_events_package_modules_present():
+    moved = ("seasonpves4", "seasonpves4_eval", "lingchu_challenge", "longtingxunli",
+             "local_confirm_gate", "monthly_welfare", "monthly_welfare_templates",
+             "qualifying", "urc", "vipgift", "vipdiamond_events", "honor_medal")
+    for name in moved:
+        assert os.path.exists(os.path.join(REPO_ROOT, "aoqi", "events", name + ".py")), name
+        assert not os.path.exists(os.path.join(REPO_ROOT, "aoqi", name + ".py")), name
