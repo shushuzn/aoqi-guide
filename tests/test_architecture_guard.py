@@ -9,8 +9,8 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-MAX_MODULE_LINES = 1320
-MAX_FUNCTION_LINES = 720
+MAX_MODULE_LINES = 1265
+MAX_FUNCTION_LINES = 660
 MAX_TEST_MODULE_LINES = 3200
 MAX_TEST_FUNCTION_LINES = 2100
 
@@ -278,6 +278,12 @@ def test_engine_ops_target_mixin_split():
     ops = open(os.path.join(ROOT, "sim", "engine_ops.py"), encoding="utf-8").read()
     assert "from engine_ops_target import BattleOpsTargetMixin" in ops
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
+
+
+def test_newbietraining_parser_extracted_from_main():
+    core = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining.py"), encoding="utf-8").read()
+    assert "def build_parser() -> argparse.ArgumentParser:" in core
+    assert "args = build_parser().parse_args(argv)" in core
 
 
 def test_lingchuwen_prepare_helpers_module_split():

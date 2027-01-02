@@ -539,7 +539,7 @@ def summarize_auto(val: dict[str, Any], tasks: dict[int, dict[str, Any]] | None 
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description="主线「逐梦之途」（newbietraining）接口包装：默认只读预览，--apply 才发送写命令",
     )
@@ -581,7 +581,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fallback-mode", choices=["background", "sync", "none"], default="background",
                     help="直接挑战失败后的本地回退方式：background=异步启动后立即退出（默认），sync=阻塞等待，none=不启动")
     ap.add_argument("--out", default=DEFAULT_OUT, help=f"输出 JSON 路径（默认 {DEFAULT_OUT}，必须放仓库外）")
-    args = ap.parse_args(argv)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     lineup_error = CHALLENGE_POLICY.validate_same_lineup_tries(args.same_lineup_tries, flag="--same-lineup-tries")
     if lineup_error:
         print(lineup_error, file=sys.stderr)
