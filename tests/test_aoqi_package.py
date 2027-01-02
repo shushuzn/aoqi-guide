@@ -986,8 +986,13 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi.lingchuwen import (" in script
     assert "def run_prepare(" not in script and "def load_fallback_module(" in script and "def main(" in script
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
-    assert len(script.splitlines()) < 650
-    print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+    assert "from aoqi.lingchuwen_cli import (" in script
+    assert len(script.splitlines()) < 180
+    cli_src = open(os.path.join(ROOT, "aoqi", "lingchuwen_cli.py"), encoding="utf-8").read()
+    assert "def enemy_units_for_calibration(" in cli_src and "def run_calibrate(" in cli_src
+    assert "def run_main(" in cli_src and "importlib" not in cli_src
+    assert len(cli_src.splitlines()) < 640
+    print("  ok  全民挑战·温核心解析/规划/准备求解在 lingchuwen、校准/CLI 在 lingchuwen_cli，脚本保留可注入入口与薄包装")
 
 def test_qualifying_shop_core_package_shared():
     from aoqi import qualifying_shop as qs

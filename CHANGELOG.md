@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 全民挑战·温校准与 CLI 下沉：将 `scripts/aoqi-lingchuwen.py` 的敌方观测校准解析、`run_calibrate` 与 `main` 迁入 `aoqi/lingchuwen_cli.py`，通过 `load_api`/`load_fallback` 注入 loader；脚本保留原始说明、静态兼容导入、可注入 `load_api_module`/`load_fallback_module` 与薄包装，由 584 行收紧到约 124 行；同步回归测试与架构文档。
 - 全民挑战·温闭环核心下沉：将 `scripts/aoqi-lingchuwen-loop.py` 的参数解析、子进程 JSON 执行/进度转发/超时进程组清理、候选计数、prepare 超时估算、状态机 `run_loop` 与 CLI `main` 迁入 `aoqi/lingchuwen_loop.py`；脚本保留原始说明、静态兼容导出与入口薄包装，由 601 行收紧到约 39 行；同步回归测试与架构文档。
 - 每日签到 CLI 下沉：将 `scripts/aoqi-daily.py` 的 `main` 参数校验、读写编排、门禁调用与结果输出迁入 `aoqi/daily_cli.py`，CLI 通过 `load_api`/`guard_select` 注入入口；脚本保留原始说明、静态兼容导出、可注入 `load_api_module` 与 `main` 薄包装，由 691 行收紧到约 115 行；同步回归测试与架构文档。
 - 神裁探秘 CLI 下沉：将 `scripts/aoqi-seasonpves4.py` 的 `main` 参数校验、在线读写编排与结果输出迁入 `aoqi/seasonpves4_cli.py`，CLI 入口通过 `load_api` 注入 API loader；脚本保留原始说明、静态兼容导出、可注入 `load_api_module` 与 `main` 薄包装，由 681 行收紧到约 111 行；同步回归测试与架构文档。
