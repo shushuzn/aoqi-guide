@@ -817,6 +817,17 @@ def test_activity_data_package_shared():
     assert len(act.splitlines()) < 1800
     print("  ok  活动静态规则表与领取 JS 模板由 aoqi.activity_data 统一提供，活动脚本静态导入")
 
+def test_monthly_welfare_templates_package_shared():
+    from aoqi import monthly_welfare_templates as mwt
+    assert len(mwt.READ_JS_TEMPLATE) > 12000 and len(mwt.BUY_JS_TEMPLATE) > 20000
+    tpl = open(os.path.join(ROOT, "aoqi", "monthly_welfare_templates.py"), encoding="utf-8").read()
+    assert "importlib" not in tpl and "spec_from_file_location" not in tpl
+    script = open(os.path.join(SCRIPTS, "aoqi-monthly-welfare.py"), encoding="utf-8").read()
+    assert "from aoqi.monthly_welfare_templates import" in script
+    assert 'READ_JS_TEMPLATE = r"""' not in script and 'BUY_JS_TEMPLATE = r"""' not in script
+    assert len(script.splitlines()) < 1200
+    print("  ok  月福利中心商店读写 JS 模板由 aoqi.monthly_welfare_templates 统一提供，脚本静态导入")
+
 def test_activity_config_package_shared():
     from aoqi import activity_config as ac
     assert ac.parse_simple_params("PetOpen,7266,0") == {"kind": "PetOpen", "raceId": 7266}
