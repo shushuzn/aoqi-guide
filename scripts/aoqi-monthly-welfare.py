@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -128,14 +127,6 @@ STRENGTHEN_VERIFY_FIELDS = {
     "44": ("yuanhunActive", "已觉醒专属元魂数"),
     "34": ("redStarSlots", "红色星神数量"),
 }
-
-
-def load_module(name: str, filename: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def parse_limit(value: str) -> int:

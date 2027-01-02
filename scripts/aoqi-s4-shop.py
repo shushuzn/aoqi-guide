@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import subprocess
@@ -27,15 +26,6 @@ if os.path.dirname(HERE) not in sys.path:
 from aoqi import api_client  # noqa: E402
 from aoqi import exchange_policy as EXCHANGE_POLICY  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-
-
-def _load_module(name: str, filename: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
 
 GUARD = os.path.join(HERE, "aoqi-op-guard.py")
 REPO = os.path.realpath(os.path.join(HERE, ".."))

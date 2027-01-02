@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -31,14 +30,6 @@ from aoqi import spirits_index as SPIRITS_INDEX  # noqa: E402
 
 CST = dt.timezone(dt.timedelta(hours=8))
 ERA_RE = re.compile(r"^\[([^\]]+)\]")
-
-
-def _load_module(filename: str, name: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

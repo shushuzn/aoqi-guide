@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import subprocess
@@ -52,14 +51,6 @@ HZZ_200_CHOICES = {
     1: {"raceId": 5763, "name": "[神运]祈月王者·诺雅", "kind": "pet"},
     2: {"raceId": 0, "name": "源兽碎片×66", "kind": "material"},
 }
-
-
-def _load_module(name: str, filename: str) -> Any:
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def load_api_module():

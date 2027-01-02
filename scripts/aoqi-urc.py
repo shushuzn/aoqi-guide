@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import subprocess
@@ -72,14 +71,6 @@ CHOICE_PET_OPTIONS: list[dict[str, Any]] = [
     {"ch": 14, "kind": "PetOpen", "raceId": 6989, "name": "[灵初]不移之月·影月"},
     {"ch": 15, "kind": "Material", "raceId": 0, "name": "微灵星元*20000"},
 ]
-
-
-def _load_module(name: str, filename: str) -> Any:
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

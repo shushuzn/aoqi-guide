@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -67,14 +66,6 @@ COMBO_LABELS = {
     "92": "源兽神觉升阶",
     "11-91-31-62-41": "神运极品（满级+源兽满星+满金星/万变金星+完美天赋+满级元魂）",
 }
-
-
-def load_module(name: str, filename: str):
-    path = os.path.join(HERE, filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def parse_limit(value: str) -> dict[str, Any]:

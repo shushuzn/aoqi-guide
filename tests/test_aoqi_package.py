@@ -652,6 +652,26 @@ def test_pet_evo_package_shared():
     assert "spec_from_file_location" not in daily
     print("  ok  精灵进化包装由 aoqi.pet_evo 统一提供，每日脚本静态导入")
 
+def test_no_dead_dynamic_loaders():
+    import ast
+    offenders = []
+    for name in sorted(os.listdir(SCRIPTS)):
+        if not name.endswith(".py"):
+            continue
+        path = os.path.join(SCRIPTS, name)
+        source = open(path, encoding="utf-8").read()
+        tree = ast.parse(source)
+        called = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+        called |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load)}
+        for node in tree.body:
+            if not isinstance(node, ast.FunctionDef) or not re.fullmatch(r"_?load_(?:module|mod)", node.name):
+                continue
+            seg = ast.get_source_segment(source, node) or ""
+            if "spec_from_file_location" in seg and node.name not in called:
+                offenders.append(f"{name}:{node.name}")
+    assert offenders == [], offenders
+    print("  ok  脚本不存在零调用的动态加载器残留")
+
 def main():
     tests = [value for name, value in sorted(globals().items())
              if name.startswith("test_") and callable(value)]
