@@ -233,3 +233,14 @@ def test_challenge_catalog_module_split():
         assert f"def {name}(" in src, name
     core = open(os.path.join(ROOT, "aoqi", "challenges", "challenge_candidates.py"), encoding="utf-8").read()
     assert "from .challenge_catalog import" in core
+
+
+def test_engine_turns_unit_mixin_split():
+    units_path = os.path.join(ROOT, "sim", "engine_turns_units.py")
+    assert os.path.exists(units_path)
+    src = open(units_path, encoding="utf-8").read()
+    assert "class BattleUnitSetupMixin:" in src
+    assert "def _make_unit(" in src
+    turns = open(os.path.join(ROOT, "sim", "engine_turns.py"), encoding="utf-8").read()
+    assert "from engine_turns_units import BattleUnitSetupMixin" in turns
+    assert "class BattleTurnsMixin(BattleUnitSetupMixin):" in turns

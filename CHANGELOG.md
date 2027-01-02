@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 战斗回合单位辅助拆分：单位构建、禁忌/禁疗与变身辅助方法拆入 `sim/engine_turns_units.py` 的 `BattleUnitSetupMixin`，`engine_turns.py` 降至 1374 行并保持 `BattleTurnsMixin` 对外类名兼容。
+- 新增单位辅助 Mixin 拆分回归断言。
 - 求解器摘要模块继续收口：倍率解析、搜索排序键、阵型渲染、面板/配置元信息迁入 `sim/solve_summary.py`，`solve.py` 降至 1567 行并保留原导出名兼容。
 - 架构门禁收紧：模块行数上限从 1720 收紧到 1600。
 - 挑战候选图鉴辅助拆分：获取途径/年代常量、前置链状态与条目解析迁入 `aoqi/challenges/challenge_catalog.py`，`challenge_candidates.py` 降至 1242 行并保留原导出名兼容。
