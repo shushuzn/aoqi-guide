@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 灵初黑金但丁/星绛挑战核心下沉公共包：将 `scripts/aoqi-lingchu-challenge.py` 的状态解析、阵型与拥有校验、挑战/重置计划、协议 JS 构造、写后判定与下一步建议迁入 `aoqi/lingchu_challenge.py`；脚本保留原始说明、CLI `main` 与静态兼容导出，由 715 行收紧到约 159 行；同步回归测试与架构文档。
 - 禁果圣树核心下沉公共包：将 `scripts/aoqi-ss4-tree.py` 的配置校验、状态解析、升级/方案计划、读写 JS 构造与回读判定迁入 `aoqi/ss4_tree.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 801 行收紧到约 199 行；同步回归测试与架构文档。
 - 模拟器画像核心下沉公共包：将 `scripts/aoqi-sim-profile.py` 的面板/星神/星轨/元魂/效果配置解析、概率与标记汇总、账号快照导出迁入 `aoqi/sim_profile.py`；脚本保留原始说明、CLI `main` 与静态兼容导出，由 807 行收紧到约 118 行；同步回归测试与架构文档。
 - 荣誉勋章核心下沉公共包：将 `scripts/aoqi-honor-medal.py` 的荣誉值/成就状态概览、奖励解析、成就/等级领取计划、读写 JS 构造与回读校验迁入 `aoqi/honor_medal.py`；脚本仅保留协议说明、CLI `main` 与静态兼容导出，由 796 行收紧到约 228 行；同步回归测试与架构文档。

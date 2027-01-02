@@ -251,7 +251,8 @@ def test_key_scripts_use_shared_paths():
         "aoqi-activity-live.py": "default_data_dir",
     }
     for name, helper in cases.items():
-        source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
+        path = os.path.join(ROOT, "aoqi", "lingchu_challenge.py") if name == "aoqi-lingchu-challenge.py" else os.path.join(SCRIPTS, name)
+        source = open(path, encoding="utf-8").read()
         assert f"from aoqi.paths import {helper}" in source, name
         assert f"{helper}(REPO)" in source, name
     print("  ok  核心脚本默认路径统一由 aoqi.paths 计算")
@@ -909,6 +910,18 @@ def test_lingchuwen_core_package_shared():
     assert "from aoqi import newbietraining_fallback as NEWBIE_FALLBACK" in script
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
+
+def test_lingchu_challenge_core_package_shared():
+    from aoqi import lingchu_challenge as lc
+    assert lc.CMD_INFO == "1019_0" and callable(lc.plan_action) and callable(lc.evaluate_outcome)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "lingchu_challenge.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 650
+    script = open(os.path.join(SCRIPTS, "aoqi-lingchu-challenge.py"), encoding="utf-8").read()
+    assert "from aoqi.lingchu_challenge import (" in script and "def main(" in script
+    assert "def plan_action(" not in script and "def parse_state(" not in script
+    assert len(script.splitlines()) < 190
+    print("  ok  灵初黑金但丁/星绛状态解析/阵型/计划/写后判定由 aoqi.lingchu_challenge 统一提供，脚本保留 CLI")
 
 def test_ss4_tree_core_package_shared():
     from aoqi import ss4_tree as st
