@@ -60,10 +60,15 @@ from loadout import (
 from owned_contracts import find_owned_file, format_contract_owner, load_owned_contracts
 from owned_model_gate import enforce_for_simulation
 from solve_summary import (  # noqa: F401
+    _file_sha256,
     _gate_rank_prefix,
+    _profile_meta,
     _seed_res_summary,
     fmt,
+    parse_attack_mults,
+    render_grid,
     robust_search_key,
+    search_key,
     summarize_seed_sweep,
 )
 from solve_verdict import (  # noqa: F401
@@ -361,56 +366,6 @@ def short_name(rules: dict, sid: str) -> str:
 
 
 
-def parse_attack_mults(text: str | None) -> tuple[float, ...]:
-    """解析 --gate-mults：逗号分隔的正数倍率（如 1.5,2.0）。"""
-    if not text:
-        return (1.5, 2.0)
-    out: list[float] = []
-    for part in str(text).split(","):
-        part = part.strip()
-        if not part:
-            continue
-        try:
-            val = float(part)
-        except ValueError:
-            raise SystemExit(f"--gate-mults 需要逗号分隔的正数倍率：{text!r}")
-        if val <= 0:
-            raise SystemExit("--gate-mults 倍率必须大于 0")
-        if val not in out:
-            out.append(val)
-    if not out:
-        raise SystemExit("--gate-mults 至少需要一个倍率")
-    return tuple(out)
-
-
-
-
-def search_key(res: dict) -> tuple:
-    """搜索排序键：严格门禁通过优先，其次避开占位模型出手，再看分数与伤害。
-
-    万化唯心的敌阵灵盾会把 ``b_hp_frac`` 顶回 1.0，导致大量阵型同为 -100 分；
-    只看 score 的爬山会被卡死在平台期，连「首回合能打掉对面多少血」都分辨不出来。
-    占位模型实际出手会被 confirm 判为 ``model_assumption_exercised``，因此同胜负下
-    优先选择未触发 ``model_assumptions`` 的阵型，避免搜索只给出必然被确认门禁拦截的候选。
-    ``--gate-search`` 开启时，带 ``gate`` 的结果还会把跨 seed 基础通过数与敌方攻击
-    敏感性通过数放在基础胜负之前，保证优先收敛到 confirm 可确认的合法候选。
-    """
-    uses = _assumption_count(res)
-    base = (1 if res.get("winner") == "A" else 0,
-            1 if uses == 0 else 0, -uses,
-            res.get("score", 0.0), res.get("damage_dealt_a", 0.0), -res.get("heart", 0))
-    gate = res.get("gate") if isinstance(res.get("gate"), dict) else None
-    if gate:
-        return (1 if gate.get("allSafe") else 0,
-                int(gate.get("baseClearedCount") or 0),
-                int(gate.get("sensitivityCleared") or 0),
-                1 if gate.get("complete") else 0) + base
-    return base
-
-
-# ---------------------------------------------------------------------------
-# 我方候选池 / 敌阵 输入
-# ---------------------------------------------------------------------------
 def parse_enemy(spec: str) -> list[tuple[int, str]]:
     """`0:319150,1:319059,...` → [(cell, sid), ...]"""
     out = []
@@ -1372,99 +1327,6 @@ def optimize_joint_loadout(state, rules, stage, enemy, policy="kill",
 
 
 # ---------------------------------------------------------------------------
-def render_grid(state: tuple, rules: dict) -> list[str]:
-    """3×3 文本阵型（0-2 上排 / 3-5 中排 / 6-8 下排）。"""
-    by_cell = dict(state)
-    rows = []
-    for r in range(3):
-        cells = []
-        for c in range(3):
-            idx = r * 3 + c
-            sid = by_cell.get(idx)
-            if sid is None:
-                cells.append(f"[{idx}: 空]")
-            else:
-                short = rules["spirits"][sid]["name"].split("·")[-1]
-                cells.append(f"[{idx}: {short}]")
-        rows.append("  ".join(cells))
-    return rows
-
-
-
-def _file_sha256(path: str | None) -> str | None:
-    if not path or not os.path.exists(path):
-        return None
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def _profile_meta(args) -> dict:
-    return {
-        "panelFile": args.panel_file,
-        "panelSha256": _file_sha256(args.panel_file),
-        "stargodFile": args.stargod_file,
-        "stargodSha256": _file_sha256(args.stargod_file),
-        "astrolabeFile": args.astrolabe_file,
-        "astrolabeSha256": _file_sha256(args.astrolabe_file),
-        "yuanhunFile": args.yuanhun_file,
-        "yuanhunSha256": _file_sha256(args.yuanhun_file),
-        "effectsFile": args.effects_file,
-        "effectsSha256": _file_sha256(args.effects_file),
-        "stargodModeling": (
-            "星神属性已包含在实际面板，不重复叠；当前仅额外模拟开局气势"
-            "（气吞山河/气贯星河）与面板外概率属性；star_gods 为本次模拟采用的账号星神配置"
-        ),
-        "astrolabeSearch": {
-            "enabled": bool(getattr(args, "astrolabe_search", False)),
-            "maxSteps": getattr(args, "astrolabe_max_steps", None),
-            "topK": getattr(args, "astrolabe_top_k", None),
-            "evalBudget": getattr(args, "astrolabe_eval_budget", None),
-            "yuanhunFixed": True,
-        },
-        "jointSearch": {
-            "enabled": bool(getattr(args, "stargod_search", False)
-                            and getattr(args, "astrolabe_search", False)),
-            "maxRounds": getattr(args, "joint_max_rounds", None),
-            "topK": getattr(args, "joint_top_k", None),
-            "evalBudget": getattr(args, "joint_eval_budget", None),
-        },
-        "seedSweep": {
-            "battleSeeds": getattr(args, "battle_seeds", None),
-            "topK": getattr(args, "seed_top_k", None),
-        },
-        "stargodSearch": {
-            "enabled": bool(getattr(args, "stargod_search", False)),
-            "maxSteps": getattr(args, "stargod_max_steps", None),
-            "topK": getattr(args, "stargod_top_k", None),
-            "evalBudget": getattr(args, "stargod_eval_budget", None),
-            "modeling": (
-                "--stargod-search 开启时在固定布阵上搜索星神槽位重分配；"
-                "只重分配非万变槽且模拟面板外效果，六维属性率随拆卸变化未建模；"
-                "默认 fixed 仍使用 stargod-file 原配置"
-            ),
-        },
-        "astrolabeModeling": (
-            "星轨（天迹星轮）属性已含在实际面板；选中星迹的面板外概率属性汇总在 effects.json.chance，"
-            "astrolabe 为本次模拟采用的选中星迹/突破状态配置"
-        ),
-        "yuanhunModeling": (
-            "元魂属性与等阶的六维加成已含在实际面板；元魂等阶的面板外概率属性汇总在 effects.json.chance，"
-            "yuanhun 为本次模拟采用的元魂槽位/等阶配置"
-        ),
-        "chanceModeling": (
-            "暴击/防暴/命中/闪避/破击/格挡为面板外概率属性，按 battle_seed 固定种子掷骰："
-            "暴击率-防暴率、闪避率-命中率、格挡率-破击率均截断到[0,1]；"
-            "闪避使本次攻击落空，格挡使本次伤害减半，暴击按(2+暴伤提升)倍结算；"
-            "显式[暴击蓄力]必暴不受防暴率抵扣；同种子同输入可复现"
-        ),
-    }
-
-
-
-
 def evaluate_result_with_plans(r: dict, seed: int, rules: dict, stage: dict,
                                enemy, policy: str = "kill", max_rounds: int = 30,
                                stargod_space: dict | None = None,

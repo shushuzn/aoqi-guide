@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 求解器摘要模块继续收口：倍率解析、搜索排序键、阵型渲染、面板/配置元信息迁入 `sim/solve_summary.py`，`solve.py` 降至 1567 行并保留原导出名兼容。
+- 架构门禁收紧：模块行数上限从 1720 收紧到 1600。
 - 挑战候选图鉴辅助拆分：获取途径/年代常量、前置链状态与条目解析迁入 `aoqi/challenges/challenge_catalog.py`，`challenge_candidates.py` 降至 1242 行并保留原导出名兼容。
 - 新增图鉴辅助拆分回归断言。
 - 全民挑战·温协议层拆分：信息解析、计划构造、JS 模板与结算评估迁入 `aoqi/newbie/lingchuwen_protocol.py`，`lingchuwen.py` 降至约 1290 行并保留原导出名兼容。
