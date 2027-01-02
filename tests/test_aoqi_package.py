@@ -672,6 +672,23 @@ def test_no_dead_dynamic_loaders():
     assert offenders == [], offenders
     print("  ok  脚本不存在零调用的动态加载器残留")
 
+def test_affix_and_owned_contracts_package_shared():
+    from aoqi import affix, owned_contracts
+    assert affix.affix_info(4)["desc"].startswith("暴击率")
+    assert callable(owned_contracts.load_owned_contracts)
+    for pkgname in ("affix", "owned_contracts"):
+        src = open(os.path.join(ROOT, "aoqi", pkgname + ".py"), encoding="utf-8").read()
+        assert "importlib" not in src and "spec_from_file_location" not in src
+        wrapper = open(os.path.join(ROOT, "sim", pkgname + ".py"), encoding="utf-8").read()
+        assert f"from aoqi.{pkgname} import *" in wrapper
+    lcw = open(os.path.join(SCRIPTS, "aoqi-lingchuwen.py"), encoding="utf-8").read()
+    assert "from aoqi import affix as AFFIX" in lcw and "from aoqi import owned_contracts as OWNED_CONTRACTS" in lcw
+    assert "aoqi_affix_lcw" not in lcw and "owned_contracts_lcw" not in lcw
+    loop = open(os.path.join(SCRIPTS, "aoqi-lingchuwen-loop.py"), encoding="utf-8").read()
+    assert "from aoqi import owned_contracts" in loop and "owned_contracts_lcw_loop" not in loop
+    assert "spec_from_file_location" not in loop
+    print("  ok  百变阵加成与拥有契约关系由 aoqi.affix/aoqi.owned_contracts 统一提供，灵初问脚本静态导入")
+
 def main():
     tests = [value for name, value in sorted(globals().items())
              if name.startswith("test_") and callable(value)]

@@ -74,17 +74,15 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import affix as AFFIX  # noqa: E402
 from aoqi import api_client  # noqa: E402
+from aoqi import owned_contracts as OWNED_CONTRACTS  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 
 def affix_info(affix_id):
-    """读取 sim/affix.py 的百变阵加成摘要。"""
-    path = os.path.join(REPO, "sim", "affix.py")
-    spec = importlib.util.spec_from_file_location("aoqi_affix_lcw", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.affix_info(affix_id)
+    """读取 aoqi.affix 的百变阵加成摘要。"""
+    return AFFIX.affix_info(affix_id)
 
 
 def load_api_module():
@@ -332,11 +330,7 @@ def evaluate_outcome(op: str, stage: int, before: dict[str, Any], after: dict[st
 
 
 def load_owned_contracts_module():
-    path = os.path.join(REPO, "sim", "owned_contracts.py")
-    spec = importlib.util.spec_from_file_location("owned_contracts_lcw", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return OWNED_CONTRACTS
 
 
 def _read_json_strict(path: str, label: str) -> Any:
@@ -798,7 +792,8 @@ def _sha256_file(path: str | None) -> str:
 
 def _sim_solver_digest() -> str:
     h = hashlib.sha256()
-    for rel in ("sim/solve.py", "sim/engine.py", "sim/owned_contracts.py"):
+    for rel in ("sim/solve.py", "sim/engine.py", "sim/owned_contracts.py",
+                "sim/affix.py", "aoqi/owned_contracts.py", "aoqi/affix.py"):
         path = os.path.join(REPO, rel)
         h.update(rel.encode() + b"\0" + _sha256_file(path).encode() + b"\0")
     models_dir = os.path.join(REPO, "sim", "models")

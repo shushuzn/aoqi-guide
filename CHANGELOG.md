@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 百变阵加成与拥有契约关系公共化：将 `sim/affix.py`、`sim/owned_contracts.py` 核心迁入 `aoqi/affix.py`、`aoqi/owned_contracts.py`，原 `sim/` 文件保留静态兼容转发；`scripts/aoqi-lingchuwen.py` 与 `scripts/aoqi-lingchuwen-loop.py` 改为静态导入 `aoqi.affix` / `aoqi.owned_contracts`，移除对应动态加载并同步求解摘要缓存依赖与回归测试。
 - 清理零调用动态加载器：移除 11 个账号/商店/同步脚本中已无调用点的通用 `load_module` / `_load_module` 定义与 `importlib.util` 导入（永恒战场商店、兑换中心商店、荣誉勋章、联盟商店、月卡福利、S4 商店、星神兑换、星神猎取、精灵周同步、URC、VIP 钻石活动）；新增 AST 回归护栏禁止脚本保留零调用动态加载器。
 - 精灵进化接口包装公共化：将 `scripts/aoqi-pet-evo.py` 的官方进化配置校验、前置/目标实例规划、`1022_1` 调用 JS 构造、写后回读与拥有缓存刷新迁入 `aoqi/pet_evo.py`，脚本收敛为静态转发入口；`scripts/aoqi-daily.py` 改为静态导入 `aoqi.pet_evo` 并移除动态加载，同步回归测试与索引文档。
 - 挑战候选收益排序公共化：将 `scripts/aoqi-challenge-candidates.py` 的候选分类/评分、图鉴与进化前置链匹配、桥接细化与 CLI 迁入 `aoqi/challenge_candidates.py`，脚本收敛为静态转发入口，并静态复用 `aoqi.spirits_index` 与 `aoqi.cultivation_policy`；`scripts/aoqi-pet-dict.py` 与 `scripts/export_challenge_pool.py` 改为静态导入 `aoqi.challenge_candidates`，移除动态加载与通用 `load_module`，同步回归测试与索引文档。

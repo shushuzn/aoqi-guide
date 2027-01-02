@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import os
 import signal
@@ -39,6 +38,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
+from aoqi import owned_contracts  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 WRITE_UTILS = WRITE_UTILS
@@ -192,12 +192,8 @@ def _owned_pair_count(path: str) -> int:
                 raise RuntimeError(f"拥有精灵缓存 pets 第 {index} 项 {key} 非正整数：{path}")
     if not pets:
         return 0
-    mod_path = os.path.join(REPO, "sim", "owned_contracts.py")
-    spec = importlib.util.spec_from_file_location("owned_contracts_lcw_loop", mod_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
     try:
-        info = mod.load_owned_contracts(path)
+        info = owned_contracts.load_owned_contracts(path)
     except Exception as exc:
         raise RuntimeError(f"解析拥有精灵契约失败：{path}：{type(exc).__name__}: {exc}") from exc
     if not info.get("available"):
