@@ -109,7 +109,7 @@ def test_scripts_use_shared_bootstrap():
 
 def test_domain_subpackages_and_import_direction():
     flat = [n for n in os.listdir(os.path.join(ROOT, "aoqi")) if n.endswith(".py") and n != "__init__.py"]
-    assert len(flat) <= 30, len(flat)
+    assert len(flat) <= 25, len(flat)
     assert not [n for n in flat if n.endswith("_cli.py")], "CLI 核心应位于 aoqi/cli/"
     assert not [n for n in flat if n.startswith("cultivate_")], "养成核心应位于 aoqi/cultivation/"
     assert not [n for n in flat if n.startswith("activity_")], "活动核心应位于 aoqi/activity/"
@@ -121,6 +121,7 @@ def test_domain_subpackages_and_import_direction():
     assert not [n for n in flat if n in {"seasonpves4.py", "seasonpves4_eval.py", "lingchu_challenge.py", "longtingxunli.py", "local_confirm_gate.py", "monthly_welfare.py", "monthly_welfare_templates.py", "qualifying.py", "urc.py", "vipgift.py", "vipdiamond_events.py", "honor_medal.py"}], "事件/福利/赛季核心应位于 aoqi/events/"
     assert not [n for n in flat if n in {"claim_apply_core.py", "claim_apply_templates.py", "claim_check.py", "exchange_policy.py", "reback_exchange.py", "reback_exchange_apply.py", "reback_exchange_templates.py", "password_exchange.py", "preclaim.py", "daily_core.py"}], "兑换/领取核心应位于 aoqi/exchange/"
     assert not [n for n in flat if n in {"arena.py", "formation.py", "lineup_audit.py", "multiform.py", "spirits_archive.py", "spirits_index.py"}], "阵容与图鉴核心应位于 aoqi/lineup/"
+    assert not [n for n in flat if n in {"challenge.py", "cultivate.py", "cultivation_policy.py", "cultivation_scan.py", "lingchuwen_loop.py", "newbietraining.py"}], "挑战/培养/逐梦核心应位于对应子包"
     offenders = []
     for base in ("aoqi", "sim"):
         for dirpath, _, filenames in os.walk(os.path.join(ROOT, base)):

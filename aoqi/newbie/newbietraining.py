@@ -36,11 +36,11 @@ import sys
 import time
 from typing import Any
 
-from . import api_client, challenge_strategies
-from . import challenge as CHALLENGE
-from . import challenge_policy as CHALLENGE_POLICY
-from . import write_utils as WRITE_UTILS
-from .newbie.newbietraining_config import (  # noqa: F401
+from .. import api_client, challenge_strategies
+from .. import challenge_policy as CHALLENGE_POLICY
+from .. import write_utils as WRITE_UTILS
+from ..challenges import challenge as CHALLENGE
+from .newbietraining_config import (  # noqa: F401
     ACT_ID,
     ACTIVITY_NAME,
     BATTLE_OPS,
@@ -75,7 +75,7 @@ from .newbie.newbietraining_config import (  # noqa: F401
     map_node_list,
     map_progress,
 )
-from .newbie.newbietraining_direct_failure import (  # noqa: F401
+from .newbietraining_direct_failure import (  # noqa: F401
     derive_direct_failure_context,
     direct_failure_fallback_command,
     direct_failure_paths,
@@ -83,21 +83,21 @@ from .newbie.newbietraining_direct_failure import (  # noqa: F401
     start_direct_failure_fallback,
     time_budget_exhausted,
 )
-from .newbie.newbietraining_formation import (  # noqa: F401
+from .newbietraining_formation import (  # noqa: F401
     build_set_formation_result,
     evaluate_formation_write,
     formation_ps_diff,
     load_owned_pets,
     validate_formation_contracts,
 )
-from .newbie.newbietraining_js import (  # noqa: F401
+from .newbietraining_js import (  # noqa: F401
     build_action,
     build_claim_tasks_js,
     build_enemy_team_js,
     build_formation_js,
     build_js,
 )
-from .newbie.newbietraining_protocol import (  # noqa: F401
+from .newbietraining_protocol import (  # noqa: F401
     _state_int,
     battle_result,
     build_auto_plan,

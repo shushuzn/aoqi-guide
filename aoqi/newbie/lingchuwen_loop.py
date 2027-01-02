@@ -18,7 +18,7 @@ from typing import Any, Callable
 from aoqi import owned_contracts
 from aoqi import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DATA_DIR = os.path.dirname(REPO)
 LCW = os.path.join(HERE, "aoqi-lingchuwen.py")

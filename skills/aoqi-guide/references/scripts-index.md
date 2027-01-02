@@ -12,7 +12,7 @@
 | 关键词 / 问题 | 优先查看 | 对应测试 |
 | --- | --- | --- |
 | 天赋培养、经验池、升级、经验果转换 | `scripts/aoqi-cultivate.py` | `tests/test_aoqi_cultivate.py` |
-| 自动培养、帕累托、培养策略契约、短批次、金币天赋目标值、无用精灵卸下星神 | `scripts/aoqi-cultivate-pareto.py`、`aoqi/cultivation_policy.py`、`scripts/aoqi-cultivate-pareto-auto.py`、`scripts/aoqi-cultivate-unload.py` | `tests/test_aoqi_cultivate_pareto.py`、`tests/test_aoqi_cultivation_policy.py`、`tests/test_aoqi_cultivate_pareto_auto.py`、`tests/test_aoqi_cultivate_unload.py` |
+| 自动培养、帕累托、培养策略契约、短批次、金币天赋目标值、无用精灵卸下星神 | `scripts/aoqi-cultivate-pareto.py`、`aoqi/cultivation/cultivation_policy.py`、`scripts/aoqi-cultivate-pareto-auto.py`、`scripts/aoqi-cultivate-unload.py` | `tests/test_aoqi_cultivate_pareto.py`、`tests/test_aoqi_cultivation_policy.py`、`tests/test_aoqi_cultivate_pareto_auto.py`、`tests/test_aoqi_cultivate_unload.py` |
 | 培养状态扫描、天赋/星神/星轮/元魂/专精/装备状态 | `scripts/aoqi-cultivation-scan.py` | `tests/test_aoqi_cultivation_scan.py` |
 | 星神、星轮、星神推荐与红色星神选择 | `scripts/aoqi-cultivate.py`、`scripts/aoqi-stargod-scan.py`、`scripts/aoqi-stargod-pareto.py` | `tests/test_aoqi_cultivate_stargod.py`、`tests/test_aoqi_stargod_scan.py`、`tests/test_aoqi_stargod_pareto.py` |
 | 源兽神觉、徽章、专精、装备 | `scripts/aoqi-cultivate.py`、`scripts/aoqi-source-scan.py`、`scripts/aoqi-source-pareto.py` | `tests/test_aoqi_cultivate_source.py`、`tests/test_aoqi_cultivate_equipment.py`、`tests/test_aoqi_source_scan.py`、`tests/test_aoqi_source_pareto.py` |

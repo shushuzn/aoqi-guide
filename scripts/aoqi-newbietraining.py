@@ -33,8 +33,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.newbietraining import *  # noqa: F401,F403
-from aoqi.newbietraining import (  # noqa: E402,F401
+from aoqi.newbie.newbietraining import *  # noqa: F401,F403
+from aoqi.newbie.newbietraining import (  # noqa: E402,F401
     _state_int,
 )
 

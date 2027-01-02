@@ -58,8 +58,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.cultivate import *  # noqa: F401,F403
-from aoqi.cultivate import (  # noqa: E402,F401
+from aoqi.cultivation.cultivate import *  # noqa: F401,F403
+from aoqi.cultivation.cultivate import (  # noqa: E402,F401
     _append_batch_material_requests,
     _badge_define_lookup,
     _batch_read_material_quantities,

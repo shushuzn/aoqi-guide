@@ -1,6 +1,6 @@
 """逐梦之途直接挑战失败后的本地回退编排。
 
-由 `aoqi.newbietraining` 兼容导出，供挑战闭环在失败后触发校准与求解。
+由 `aoqi.newbie.newbietraining` 兼容导出，供挑战闭环在失败后触发校准与求解。
 """
 from __future__ import annotations
 

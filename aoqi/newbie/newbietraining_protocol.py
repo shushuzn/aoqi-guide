@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """逐梦之途协议响应解析、奖励翻译与自动计划公共函数。
 
-从 `aoqi/newbietraining.py` 拆出，供主入口与 `aoqi.newbie.newbietraining_auto` 静态共用，
+从 `aoqi/newbie/newbietraining.py` 拆出，供主入口与 `aoqi.newbie.newbietraining_auto` 静态共用，
 避免自动挑战循环通过模块代理反向读取主入口。
 """
 from __future__ import annotations

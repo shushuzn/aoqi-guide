@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 玩法流程核心回归对应领域子包：`challenge` 迁入 `aoqi/challenges/`；`cultivate`、`cultivation_policy`、`cultivation_scan` 迁入 `aoqi/cultivation/`；`lingchuwen_loop`、`newbietraining` 迁入 `aoqi/newbie/`，顶层平铺模块降至 24 个。
+- 架构门禁收紧：禁止顶层保留挑战/培养/逐梦核心模块，顶层平铺模块上限收紧到 25。
 - 阵容/图鉴核心子包化：6 个竞技场、布阵、阵容审计、多形态与精灵索引模块迁入 `aoqi/lineup/`，`aoqi/` 顶层平铺模块降至 30 个；旧平铺导入兼容保留。
 - 架构门禁收紧：锁定 `aoqi/lineup/` 子包，禁止顶层保留对应阵容/图鉴模块，顶层平铺模块上限收紧到 30。
 - 兑换/领取核心子包化：10 个领取模板、回归兑换、密码兑换、每日核心与预检模块迁入 `aoqi/exchange/`，`aoqi/` 顶层平铺模块降至 36 个；旧平铺导入兼容保留。
@@ -83,21 +85,21 @@
 - 月福利中心商店 JS 模板下沉公共包：将 `scripts/aoqi-monthly-welfare.py` 的 `READ_JS_TEMPLATE` 与 `BUY_JS_TEMPLATE`（约 820 行）拆入 `aoqi/events/monthly_welfare_templates.py`，脚本改为静。
 - 回归兑换 JS 模板下沉子模块：将 `aoqi/exchange/reback_exchange_apply.py` 的 `READ_JS_TEMPLATE` 与 `EXCHANGE_JS_TEMPLATE`（约 760 行）拆入 `aoqi/exchange/reback_exchange_templates.py`，主模块静态。
 - 活动静态数据下沉公共包：将 `scripts/aoqi-activity.py` 的五日目标/回归签到/回归任务/回归皮肤/年费抽奖锻造预约/四期宝库/小诺通行证/奥奇之星等规则表、`AQSTAR_CONFIG` 与 2642 行 `ACTIVITY_JS_TEMPLATE` 迁入 `aoqi/。
-- 逐梦之途核心拆分为职责子模块：从 `aoqi/newbietraining.py` 拆出 `aoqi/newbie/newbietraining_config.py`（默认路径、活动/命令常量、`ConfigError` 与地图进度解析）、`aoqi/newbie/newbietraining_。
-- 培养等级经验核心拆出：将 `aoqi/cultivate.py` 的等级/经验池升级、经验果目录/读取/转换计划与批量经验池读取迁入 `aoqi/cultivation/cultivate_level.py`，将 `_extract_server_write_resp`/`call_servic。
-- 培养核心天赋与星神子模块化：从 `aoqi/cultivate.py` 拆出 `aoqi/cultivation/cultivate_talent.py`（金币天赋、天赋双星与钻石/金币读取）与 `aoqi/cultivation/cultivate_stargod.py`（星神槽升级、装备/卸。
-- 培养核心继续按子系统拆分：从 `aoqi/cultivate.py` 拆出 `aoqi/cultivation/cultivate_starwheel.py`（星轮点亮/闪耀/突破与星迹缓存）、`aoqi/cultivation/cultivate_source.py`（源兽神觉升星/升阶）、`。
-- 培养核心拆分公共支持与装备子模块：将 `aoqi/cultivate.py` 中的共享接口读写、XT/批量请求、材料余额预取与材料名称缓存拆入 `aoqi/cultivation/cultivate_support.py`，将装备（源兽）装配/升星/突破/吸收经验的读取、计划与写入回读拆入 `a。
-- 星神批量卸下核心公共化：将 `scripts/aoqi-cultivate-unload.py` 的可卸槽位快照、无用精灵计划、逐槽批量卸载、结果组装与 CLI 迁入 `aoqi/cultivation/cultivate_unload.py`，公共包内静态复用 `aoqi.cultivate`。
+- 逐梦之途核心拆分为职责子模块：从 `aoqi/newbie/newbietraining.py` 拆出 `aoqi/newbie/newbietraining_config.py`（默认路径、活动/命令常量、`ConfigError` 与地图进度解析）、`aoqi/newbie/newbietraining_。
+- 培养等级经验核心拆出：将 `aoqi/cultivation/cultivate.py` 的等级/经验池升级、经验果目录/读取/转换计划与批量经验池读取迁入 `aoqi/cultivation/cultivate_level.py`，将 `_extract_server_write_resp`/`call_servic。
+- 培养核心天赋与星神子模块化：从 `aoqi/cultivation/cultivate.py` 拆出 `aoqi/cultivation/cultivate_talent.py`（金币天赋、天赋双星与钻石/金币读取）与 `aoqi/cultivation/cultivate_stargod.py`（星神槽升级、装备/卸。
+- 培养核心继续按子系统拆分：从 `aoqi/cultivation/cultivate.py` 拆出 `aoqi/cultivation/cultivate_starwheel.py`（星轮点亮/闪耀/突破与星迹缓存）、`aoqi/cultivation/cultivate_source.py`（源兽神觉升星/升阶）、`。
+- 培养核心拆分公共支持与装备子模块：将 `aoqi/cultivation/cultivate.py` 中的共享接口读写、XT/批量请求、材料余额预取与材料名称缓存拆入 `aoqi/cultivation/cultivate_support.py`，将装备（源兽）装配/升星/突破/吸收经验的读取、计划与写入回读拆入 `a。
+- 星神批量卸下核心公共化：将 `scripts/aoqi-cultivate-unload.py` 的可卸槽位快照、无用精灵计划、逐槽批量卸载、结果组装与 CLI 迁入 `aoqi/cultivation/cultivate_unload.py`，公共包内静态复用 `aoqi.cultivation.cultivate`。
 - 自动培养循环核心公共化：将 `scripts/aoqi-cultivate-pareto-auto.py` 的自动培养动作上限分配、材料/余额预检、阻断缓存持久化、单轮/多轮循环、信号中断与 CLI 迁入 `aoqi/cultivation/cultivate_pareto_auto.py`，公。
-- 培养与采集核心公共化：将 `scripts/aoqi-cultivate.py` 的全子系统培养规划/预览/写入/回读与 CLI 迁入 `aoqi/cultivate.py`，将 `scripts/aoqi-cultivation-scan.py` 的扫描 JS/状态解析/汇总与 CLI 迁入 。
+- 培养与采集核心公共化：将 `scripts/aoqi-cultivate.py` 的全子系统培养规划/预览/写入/回读与 CLI 迁入 `aoqi/cultivation/cultivate.py`，将 `scripts/aoqi-cultivation-scan.py` 的扫描 JS/状态解析/汇总与 CLI 迁入 。
 - 回归兑换执行包装公共化：将 `scripts/aoqi-reback-exchange-apply.py` 的兑换/任选/养成规划、兑换后进化与取回流程、读写 JS 模板、门禁调用、写后回读校验与 CLI 迁入 `aoqi/exchange/reback_exchange_apply.py`，原脚本收敛为静态转发。
 - 官方活动配置解析公共化：将 `scripts/aoqi-activity-config.py` 的官方活动 JS 资源抓取、商品对象解析、tier 归一化、与回归兑换静态表逐项比对及 CLI 迁入 `aoqi/activity/activity_config.py`，原脚本收敛为静态转发入口；`。
-- 逐梦之途接口核心公共化：将 `scripts/aoqi-newbietraining.py` 的查询/领取/自动挑战、阵型与战报解析、回退触发与 CLI 迁入 `aoqi/newbietraining.py`，原脚本收敛为静态转发入口并显式转发私有助手；`scripts/aoqi-newbiet。
+- 逐梦之途接口核心公共化：将 `scripts/aoqi-newbietraining.py` 的查询/领取/自动挑战、阵型与战报解析、回退触发与 CLI 迁入 `aoqi/newbie/newbietraining.py`，原脚本收敛为静态转发入口并显式转发私有助手；`scripts/aoqi-newbiet。
 - 回归兑换规则公共化：将 `scripts/aoqi-activity.py` 中的回归兑换商店静态配置、奖励元数据、拥有精灵缓存读取、可获取性标注与汇总（`REBACK_EXCHANGE_*`、`load_owned_races`、`annotate_exchange_offer`、`summa。
 - 逐梦失败本地回退公共化：将 `scripts/aoqi-newbietraining-fallback.py` 的失败上下文解析、服务端日志校准、关卡草稿/面板模型严格读取、本地求解子进程与 CLI 迁入 `aoqi/newbie/newbietraining_fallback.py`，原脚本收。
 - 移除扫描脚本动态加载：`fetch_h5_pet.py` 改用 `aoqi.credentials` 凭据加载与 `aoqi.api_client`，`aoqi-sim-profile.py` 与 `aoqi-newbietraining-fallback.py` 改用 `aoqi.pet_ma。
-- 单次挑战执行核心公共化：将 `scripts/aoqi-challenge.py` 的计划校验与指纹、确认门禁、单次发送、战报日志归一化/摘要与战报报告迁入 `aoqi/challenge.py`，脚本收敛为静态转发入口并保留私有 `_assert_outside_repo` 兼容；`scrip。
+- 单次挑战执行核心公共化：将 `scripts/aoqi-challenge.py` 的计划校验与指纹、确认门禁、单次发送、战报日志归一化/摘要与战报报告迁入 `aoqi/challenges/challenge.py`，脚本收敛为静态转发入口并保留私有 `_assert_outside_repo` 兼容；`scrip。
 - 百变阵加成与拥有契约关系公共化：将 `sim/affix.py`、`sim/owned_contracts.py` 核心迁入 `aoqi/affix.py`、`aoqi/owned_contracts.py`，原 `sim/` 文件保留静态兼容转发；`scripts/aoqi-lingchuwe。
 - 清理零调用动态加载器：移除 11 个账号/商店/同步脚本中已无调用点的通用 `load_module` / `_load_module` 定义与 `importlib.util` 导入（永恒战场商店、兑换中心商店、荣誉勋章、联盟商店、月卡福利、S4 商店、星神兑换、星神猎取、精灵周同步、URC、。
 - 精灵进化接口包装公共化：将 `scripts/aoqi-pet-evo.py` 的官方进化配置校验、前置/目标实例规划、`1022_1` 调用 JS 构造、写后回读与拥有缓存刷新迁入 `aoqi/pet/pet_evo.py`，脚本收敛为静态转发入口；`scripts/aoqi-daily.py` 改为。

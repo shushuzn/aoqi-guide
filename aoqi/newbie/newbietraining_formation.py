@@ -1,6 +1,6 @@
 """逐梦之途编队契约校验与写后结果评估。
 
-由 `aoqi.newbietraining` 兼容导出，供设置编队写前校验与写后回读使用。
+由 `aoqi.newbie.newbietraining` 兼容导出，供设置编队写前校验与写后回读使用。
 """
 from __future__ import annotations
 

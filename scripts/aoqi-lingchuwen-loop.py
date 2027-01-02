@@ -17,7 +17,7 @@ _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: E402,F401
 
 from aoqi import owned_contracts  # noqa: E402,F401
-from aoqi.lingchuwen_loop import (  # noqa: E402,F401
+from aoqi.newbie.lingchuwen_loop import (  # noqa: E402,F401
     _is_progress_line,
     _loop_stage_file,
     _owned_pair_count,

@@ -1,6 +1,6 @@
 """精灵等级/经验池升级与经验果转换核心。
 
-由 `aoqi.cultivate` 兼容导出；共享请求与写响应收口依赖 `aoqi.cultivation.cultivate_support`。
+由 `aoqi.cultivation.cultivate` 兼容导出；共享请求与写响应收口依赖 `aoqi.cultivation.cultivate_support`。
 """
 from __future__ import annotations
 

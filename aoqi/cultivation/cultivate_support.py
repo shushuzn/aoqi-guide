@@ -1,6 +1,6 @@
 """培养核心共享接口读写、批量请求与材料余额预取支持。
 
-由 `aoqi.cultivate` 复用并向脚本/测试兼容导出，避免主模块继续堆积底层读写细节。
+由 `aoqi.cultivation.cultivate` 复用并向脚本/测试兼容导出，避免主模块继续堆积底层读写细节。
 """
 from __future__ import annotations
 

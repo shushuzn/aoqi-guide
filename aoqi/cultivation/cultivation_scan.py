@@ -25,11 +25,11 @@ import sys
 import time
 from typing import Any
 
-from . import api_client, spirits_index
+from .. import api_client, spirits_index
+from .. import write_utils as WRITE_UTILS
 from . import cultivation_policy as POLICY
-from . import write_utils as WRITE_UTILS
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivation-state.json")

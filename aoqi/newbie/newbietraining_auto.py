@@ -1,7 +1,7 @@
 """逐梦之途自动挑战循环（快速通过优先 / 实战回退还 / 阵容轮换 / 同阵刷关）。
 
 依赖统一从配置、JS 构造、写前校验、失败回退与协议解析模块静态导入，不再通过
-`aoqi.newbietraining` 动态代理读取或保留兼容壳。
+`aoqi.newbie.newbietraining` 动态代理读取或保留兼容壳。
 """
 from __future__ import annotations
 

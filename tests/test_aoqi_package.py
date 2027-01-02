@@ -309,7 +309,7 @@ def test_spirits_index_package_shared():
             source = open(os.path.join(ROOT, "aoqi", "lineup", "spirits_archive.py"), encoding="utf-8").read()
         assert ("from aoqi import spirits_index" in source
                 or "from aoqi import (" in source and "spirits_index" in source), name
-    scan_pkg = open(os.path.join(ROOT, "aoqi", "cultivation_scan.py"), encoding="utf-8").read()
+    scan_pkg = open(os.path.join(ROOT, "aoqi", "cultivation", "cultivation_scan.py"), encoding="utf-8").read()
     assert "spirits_index" in scan_pkg
     pkg = open(os.path.join(ROOT, "aoqi", "challenges", "challenge_candidates.py"), encoding="utf-8").read()
     assert "from .. import spirits_index as SPIRITS_INDEX" in pkg
@@ -329,15 +329,15 @@ def test_cultivation_policy_package_shared():
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "from aoqi import cultivation_policy" in source, name
     for rel, rel_prefix in (
-        ("cultivation_scan.py", "."),
-        ("cultivate.py", "."),
+        ("cultivation/cultivation_scan.py", "."),
+        ("cultivation/cultivate.py", "."),
         ("cultivation/cultivate_pareto_auto.py", ".."),
     ):
         pkg_src = open(os.path.join(ROOT, "aoqi", rel), encoding="utf-8").read()
         assert f"from {rel_prefix} import cultivation_policy as POLICY" in pkg_src, rel
     cand_pkg = open(os.path.join(ROOT, "aoqi", "challenges", "challenge_candidates.py"), encoding="utf-8").read()
     assert "from .. import cultivation_policy as POLICY" in cand_pkg
-    print("  ok  培养策略单一事实源由 aoqi.cultivation_policy 统一提供")
+    print("  ok  培养策略单一事实源由 aoqi.cultivation.cultivation_policy 统一提供")
 
 
 def test_challenge_policy_package_shared():
@@ -353,8 +353,8 @@ def test_challenge_policy_package_shared():
             and any(alias.name == "challenge_policy" for alias in node.names)
             for node in ast.walk(tree)
         ), name
-    nb_pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
-    assert "from . import challenge_policy as CHALLENGE_POLICY" in nb_pkg
+    nb_pkg = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining.py"), encoding="utf-8").read()
+    assert "from .. import challenge_policy as CHALLENGE_POLICY" in nb_pkg
     print("  ok  挑战同阵刷关策略由 aoqi.challenges.challenge_policy 统一提供")
 
 
@@ -545,11 +545,11 @@ def test_op_guard_package_shared():
     from aoqi import op_guard
     src = open(os.path.join(SCRIPTS, "aoqi-op-guard.py"), encoding="utf-8").read()
     assert "from aoqi.op_guard import *" in src and "def validate_task(" not in src
-    challenge_pkg = open(os.path.join(ROOT, "aoqi", "challenge.py"), encoding="utf-8").read()
-    assert "from . import api_client, op_guard" in challenge_pkg
+    challenge_pkg = open(os.path.join(ROOT, "aoqi", "challenges", "challenge.py"), encoding="utf-8").read()
+    assert "from .. import api_client, op_guard" in challenge_pkg
     assert "spec_from_file_location" not in challenge_pkg
     challenge = open(os.path.join(SCRIPTS, "aoqi-challenge.py"), encoding="utf-8").read()
-    assert "from aoqi.challenge import *" in challenge and "def validate_guard_task(" not in challenge
+    assert "from aoqi.challenges.challenge import *" in challenge and "def validate_guard_task(" not in challenge
     pkg = open(os.path.join(ROOT, "aoqi", "op_guard.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     assert hasattr(op_guard, "validate_task") and hasattr(op_guard, "validate_exchange_confirmation")
@@ -619,7 +619,7 @@ def test_challenge_strategies_package_shared():
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-challenge-strategies.py"), encoding="utf-8").read()
     assert "from aoqi.challenges.challenge_strategies import *" in wrapper and "def build_query_js(" not in wrapper
-    nb_pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
+    nb_pkg = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining.py"), encoding="utf-8").read()
     assert "challenge_strategies" in nb_pkg
     loop_src = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
     assert "challenge_strategies" in loop_src
@@ -755,8 +755,8 @@ def test_affix_and_owned_contracts_package_shared():
     loop = open(os.path.join(SCRIPTS, "aoqi-lingchuwen-loop.py"), encoding="utf-8").read()
     assert "from aoqi import owned_contracts" in loop and "owned_contracts_lcw_loop" not in loop
     assert "spec_from_file_location" not in loop
-    assert "from aoqi.lingchuwen_loop import (" in loop and len(loop.splitlines()) < 80
-    loop_pkg = open(os.path.join(ROOT, "aoqi", "lingchuwen_loop.py"), encoding="utf-8").read()
+    assert "from aoqi.newbie.lingchuwen_loop import (" in loop and len(loop.splitlines()) < 80
+    loop_pkg = open(os.path.join(ROOT, "aoqi", "newbie", "lingchuwen_loop.py"), encoding="utf-8").read()
     assert "def run_loop(" in loop_pkg and "importlib" not in loop_pkg
     assert len(loop_pkg.splitlines()) < 640
     print("  ok  百变阵加成与拥有契约关系由 aoqi.affix/aoqi.owned_contracts 统一提供，灵初问脚本静态导入")
@@ -764,20 +764,20 @@ def test_affix_and_owned_contracts_package_shared():
 def test_challenge_execution_package_shared():
     from aoqi import challenge
     assert callable(challenge.validate_plan) and callable(challenge.main)
-    pkg = open(os.path.join(ROOT, "aoqi", "challenge.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "challenges", "challenge.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
     wrapper = open(os.path.join(SCRIPTS, "aoqi-challenge.py"), encoding="utf-8").read()
-    assert "from aoqi.challenge import *" in wrapper and "def validate_plan(" not in wrapper
+    assert "from aoqi.challenges.challenge import *" in wrapper and "def validate_plan(" not in wrapper
     for name, marker in (("aoqi-qualifying.py", "challenge as CHALLENGE"),
                          ("aoqi-newbietraining-loop.py", "challenge as CHALLENGE")):
         path = os.path.join(ROOT, "aoqi", "events", "qualifying.py") if name == "aoqi-qualifying.py" else os.path.join(SCRIPTS, name)
         src = open(path, encoding="utf-8").read()
         assert marker in src, name
         assert "aoqi_challenge_for_" not in src, name
-    nb_pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
-    assert "from . import challenge as CHALLENGE" in nb_pkg
+    nb_pkg = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining.py"), encoding="utf-8").read()
+    assert "from ..challenges import challenge as CHALLENGE" in nb_pkg
     assert "aoqi_challenge_for_" not in nb_pkg
-    print("  ok  单次挑战执行与战报解析由 aoqi.challenge 统一提供，调用脚本静态导入")
+    print("  ok  单次挑战执行与战报解析由 aoqi.challenges.challenge 统一提供，调用脚本静态导入")
 
 def test_scan_helpers_reused_without_dynamic_loading():
     for name in ("aoqi-sim-profile.py", "aoqi-gui.py", "fetch_h5_pet.py"):
@@ -820,7 +820,7 @@ def test_newbietraining_auto_package_shared():
     assert "from aoqi.newbie.newbietraining_js import build_action, build_formation_js, build_js" in auto_src
     assert "from aoqi.newbie.newbietraining_protocol import" in auto_src
     assert "def run_auto_challenge(" in auto_src and len(auto_src.splitlines()) < 680
-    pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining.py"), encoding="utf-8").read()
     assert "from aoqi.newbie.newbietraining_auto import run_auto_challenge" in pkg
     assert "def run_auto_challenge(" not in pkg and len(pkg.splitlines()) < 1500
     print("  ok  逐梦之途自动挑战循环静态依赖公共模块，入口无代理壳")
@@ -861,17 +861,17 @@ def test_newbietraining_package_shared():
     for mod in (cfg, df, form, js):
         src = open(mod.__file__, encoding="utf-8").read()
         assert "importlib" not in src and "spec_from_file_location" not in src, mod.__name__
-    pkg = open(os.path.join(ROOT, "aoqi", "newbietraining.py"), encoding="utf-8").read()
+    pkg = open(os.path.join(ROOT, "aoqi", "newbie", "newbietraining.py"), encoding="utf-8").read()
     assert "importlib" not in pkg and "spec_from_file_location" not in pkg
-    assert "from .newbie.newbietraining_config import" in pkg and "from .newbie.newbietraining_js import" in pkg
-    assert "from .newbie.newbietraining_formation import" in pkg and "from .newbie.newbietraining_direct_failure import" in pkg
+    assert "from .newbietraining_config import" in pkg and "from .newbietraining_js import" in pkg
+    assert "from .newbietraining_formation import" in pkg and "from .newbietraining_direct_failure import" in pkg
     assert len(pkg.splitlines()) < 2000
     wrapper = open(os.path.join(SCRIPTS, "aoqi-newbietraining.py"), encoding="utf-8").read()
-    assert "from aoqi.newbietraining import *" in wrapper and "def build_js(" not in wrapper
+    assert "from aoqi.newbie.newbietraining import *" in wrapper and "def build_js(" not in wrapper
     loop = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
     assert "from aoqi import newbietraining as NEWBIETRAINING" in loop
     assert "aoqi_newbietraining_loop_bt" not in loop and "importlib" not in loop
-    print("  ok  逐梦之途包装核心由 aoqi.newbietraining 统一提供，闭环脚本静态导入")
+    print("  ok  逐梦之途包装核心由 aoqi.newbie.newbietraining 统一提供，闭环脚本静态导入")
 
 def test_newbietraining_loop_core_package_shared():
     from aoqi import newbietraining_loop as nbl
@@ -1550,20 +1550,20 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     assert cultivate_proficient._PROFICIENT_CONFIG_CACHE is cultivate._PROFICIENT_CONFIG_CACHE
     assert cultivate_equipment.EQUIPMENT_REPLACE_COST[0][0] == 500
     for mod_name in (
-        "cultivate.py", "cultivation/cultivate_support.py", "cultivation/cultivate_equipment.py",
+        "cultivation/cultivate.py", "cultivation/cultivate_support.py", "cultivation/cultivate_equipment.py",
         "cultivation/cultivate_starwheel.py", "cultivation/cultivate_source.py", "cultivation/cultivate_badge.py",
         "cultivation/cultivate_proficient.py", "cultivation/cultivate_talent.py", "cultivation/cultivate_stargod.py",
         "cultivation/cultivate_level.py",
     ):
         mod_src = open(os.path.join(ROOT, "aoqi", mod_name), encoding="utf-8").read()
         assert "importlib" not in mod_src and "spec_from_file_location" not in mod_src, mod_name
-    main_src = open(os.path.join(ROOT, "aoqi", "cultivate.py"), encoding="utf-8").read()
+    main_src = open(os.path.join(ROOT, "aoqi", "cultivation", "cultivate.py"), encoding="utf-8").read()
     for marker in (
-        "from .cultivation.cultivate_support import", "from .cultivation.cultivate_equipment import",
-        "from .cultivation.cultivate_starwheel import", "from .cultivation.cultivate_source import",
-        "from .cultivation.cultivate_badge import", "from .cultivation.cultivate_proficient import",
-        "from .cultivation.cultivate_talent import", "from .cultivation.cultivate_stargod import",
-        "from .cultivation.cultivate_level import",
+        "from .cultivate_support import", "from .cultivate_equipment import",
+        "from .cultivate_starwheel import", "from .cultivate_source import",
+        "from .cultivate_badge import", "from .cultivate_proficient import",
+        "from .cultivate_talent import", "from .cultivate_stargod import",
+        "from .cultivate_level import",
     ):
         assert marker in main_src, marker
     assert len(main_src.splitlines()) < 600
@@ -1577,8 +1577,8 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     assert 'HERE = os.path.join(REPO, "scripts")' in auto_pkg
     assert not os.path.exists(os.path.join(ROOT, "scripts", "aoqi_cultivate_pareto_auto.py"))
     for name, wrapper_marker, pkg_name in (
-        ("aoqi-cultivate.py", "from aoqi.cultivate import *", "cultivate.py"),
-        ("aoqi-cultivation-scan.py", "from aoqi.cultivation_scan import *", "cultivation_scan.py"),
+        ("aoqi-cultivate.py", "from aoqi.cultivation.cultivate import *", "cultivation/cultivate.py"),
+        ("aoqi-cultivation-scan.py", "from aoqi.cultivation.cultivation_scan import *", "cultivation/cultivation_scan.py"),
     ):
         wrapper = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         pkg = open(os.path.join(ROOT, "aoqi", pkg_name), encoding="utf-8").read()
@@ -1605,7 +1605,7 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
         if "spec_from_file_location" in src:
             offenders.append(name)
     assert offenders == [], offenders
-    print("  ok  培养/采集核心由 aoqi.cultivate/aoqi.cultivation_scan 统一提供，脚本全量清零动态加载")
+    print("  ok  培养/采集核心由 aoqi.cultivation.cultivate/aoqi.cultivation.cultivation_scan 统一提供，脚本全量清零动态加载")
 
 def test_shared_protocol_parsing_xt_js_pet_common_package():
     from aoqi import parsing as PARSING

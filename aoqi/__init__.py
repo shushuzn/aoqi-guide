@@ -55,6 +55,9 @@ def __getattr__(name: str):
     if name == "seasonpves4_cli":
         from .cli import seasonpves4_cli
         return seasonpves4_cli
+    if name == "cultivate":
+        from .cultivation import cultivate
+        return cultivate
     if name == "cultivate_badge":
         from .cultivation import cultivate_badge
         return cultivate_badge
@@ -94,6 +97,12 @@ def __getattr__(name: str):
     if name == "cultivate_unload":
         from .cultivation import cultivate_unload
         return cultivate_unload
+    if name == "cultivation_policy":
+        from .cultivation import cultivation_policy
+        return cultivation_policy
+    if name == "cultivation_scan":
+        from .cultivation import cultivation_scan
+        return cultivation_scan
     if name == "activity_config":
         from .activity import activity_config
         return activity_config
@@ -121,6 +130,9 @@ def __getattr__(name: str):
     if name == "activity_templates_part3":
         from .activity import activity_templates_part3
         return activity_templates_part3
+    if name == "challenge":
+        from .challenges import challenge
+        return challenge
     if name == "challenge_bridge":
         from .challenges import challenge_bridge
         return challenge_bridge
@@ -133,6 +145,12 @@ def __getattr__(name: str):
     if name == "challenge_strategies":
         from .challenges import challenge_strategies
         return challenge_strategies
+    if name == "lingchuwen_loop":
+        from .newbie import lingchuwen_loop
+        return lingchuwen_loop
+    if name == "newbietraining":
+        from .newbie import newbietraining
+        return newbietraining
     if name == "newbietraining_auto":
         from .newbie import newbietraining_auto
         return newbietraining_auto

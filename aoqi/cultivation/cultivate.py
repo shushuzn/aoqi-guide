@@ -59,10 +59,10 @@ import os
 import sys
 import time
 
-from . import api_client
+from .. import api_client
+from .. import write_utils as WRITE_UTILS
 from . import cultivation_policy as POLICY
-from . import write_utils as WRITE_UTILS
-from .cultivation.cultivate_badge import (  # noqa: F401
+from .cultivate_badge import (  # noqa: F401
     _BADGE_DEFINES_CACHE,
     BADGE_ACTIVATE_CMD,
     BADGE_UPGRADE_CMD,
@@ -75,7 +75,7 @@ from .cultivation.cultivate_badge import (  # noqa: F401
     resolve_badge_action,
     run_badge_task,
 )
-from .cultivation.cultivate_equipment import (  # noqa: F401
+from .cultivate_equipment import (  # noqa: F401
     _EQUIPMENT_LEVEL_ROWS_CACHE,
     _EQUIPMENT_PROVIDE_ROWS_CACHE,
     _EQUIPMENT_STATIC_INFO_CACHE,
@@ -99,7 +99,7 @@ from .cultivation.cultivate_equipment import (  # noqa: F401
     read_equipment_static_info,
     run_equipment_task,
 )
-from .cultivation.cultivate_level import (  # noqa: F401
+from .cultivate_level import (  # noqa: F401
     _LEVEL_EXP_CACHE,
     EXPERIENCE_FRUIT_CATALOG,
     MAX_LEVEL,
@@ -116,7 +116,7 @@ from .cultivation.cultivate_level import (  # noqa: F401
     read_material,
     run_exp_convert_task,
 )
-from .cultivation.cultivate_proficient import (  # noqa: F401
+from .cultivate_proficient import (  # noqa: F401
     _PROFICIENT_CANDIDATES_CACHE,
     _PROFICIENT_CONFIG_CACHE,
     PROFICIENT_COST_KEEP,
@@ -131,7 +131,7 @@ from .cultivation.cultivate_proficient import (  # noqa: F401
     read_proficient_config,
     run_proficient_task,
 )
-from .cultivation.cultivate_source import (  # noqa: F401
+from .cultivate_source import (  # noqa: F401
     SOURCE_STAGE_UPGRADE_CMD,
     SOURCE_STAR_UPGRADE_CMD,
     aggregate_source_cost,
@@ -143,7 +143,7 @@ from .cultivation.cultivate_source import (  # noqa: F401
     source_reject_reason,
     source_slot_snapshot,
 )
-from .cultivation.cultivate_stargod import (  # noqa: F401
+from .cultivate_stargod import (  # noqa: F401
     STARGOD_EQUIP_CMD,
     STARGOD_EXP_ITEM_ID,
     STARGOD_EXP_ITEM_NAME,
@@ -177,7 +177,7 @@ from .cultivation.cultivate_stargod import (  # noqa: F401
     stargod_unlock_reject_reason,
     stargod_wear_reject_reason,
 )
-from .cultivation.cultivate_starwheel import (  # noqa: F401
+from .cultivate_starwheel import (  # noqa: F401
     _TRACE_DEFINE_CACHE,
     STARWHEEL_BREAKTHROUGH_CMD,
     STARWHEEL_LIGHT_CMD,
@@ -196,7 +196,7 @@ from .cultivation.cultivate_starwheel import (  # noqa: F401
     starwheel_reject_reason,
     starwheel_twinkle_meta,
 )
-from .cultivation.cultivate_support import (  # noqa: F401
+from .cultivate_support import (  # noqa: F401
     _MATERIAL_NAME_CACHE,
     TALENT_EXT,
     TALENT_INFO_CMD,
@@ -228,7 +228,7 @@ from .cultivation.cultivate_support import (  # noqa: F401
     read_source_inventory,
     record_write_status,
 )
-from .cultivation.cultivate_talent import (  # noqa: F401
+from .cultivate_talent import (  # noqa: F401
     TALENT_CULTIVATE_CMD,
     TALENT_DAILY_LIMIT,
     TALENT_GOLD_COST_LIST,
@@ -252,7 +252,7 @@ from .cultivation.cultivate_talent import (  # noqa: F401
     talent_star_reject_reason,
 )
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-cultivate.json")

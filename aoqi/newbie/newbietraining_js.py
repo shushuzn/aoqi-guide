@@ -1,6 +1,6 @@
 """逐梦之途请求/响应 JS 构造器。
 
-由 `aoqi.newbietraining` 兼容导出，命令与常量统一来自 `aoqi.newbie.newbietraining_config`。
+由 `aoqi.newbie.newbietraining` 兼容导出，命令与常量统一来自 `aoqi.newbie.newbietraining_config`。
 """
 from __future__ import annotations
 

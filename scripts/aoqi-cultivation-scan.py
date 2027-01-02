@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 import _bootstrap  # noqa: E402,F401
 
-from aoqi.cultivation_scan import *  # noqa: F401,F403
+from aoqi.cultivation.cultivation_scan import *  # noqa: F401,F403
 
 if __name__ == "__main__":
     raise SystemExit(main())  # noqa: F405

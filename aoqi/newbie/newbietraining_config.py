@@ -1,6 +1,6 @@
 """逐梦之途常量、命令映射与默认路径。
 
-由 `aoqi.newbietraining` 兼容导出，供 JS 构造、编队校验与失败回退等子模块共享。
+由 `aoqi.newbie.newbietraining` 兼容导出，供 JS 构造、编队校验与失败回退等子模块共享。
 """
 from __future__ import annotations
 

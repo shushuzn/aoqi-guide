@@ -1,6 +1,6 @@
 """星神槽升级、装备/卸下与星神包解锁核心。
 
-由 `aoqi.cultivate` 兼容导出；共享读写依赖 `aoqi.cultivation.cultivate_support`，天赋钻石读取复用 `aoqi.cultivation.cultivate_talent`。
+由 `aoqi.cultivation.cultivate` 兼容导出；共享读写依赖 `aoqi.cultivation.cultivate_support`，天赋钻石读取复用 `aoqi.cultivation.cultivate_talent`。
 """
 from __future__ import annotations
 
