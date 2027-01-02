@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 架构门禁继续收紧：生产代码动态加载检查新增禁止 `__import__`（排位商店门禁子进程调用改为静态 `import subprocess`），并新增测试模块/测试函数体量预算（分别 3200 行与 2100 行）防止测试单体继续膨胀。
 - 求解器装备方案搜索拆分：星神重配、星轨闪耀与星神/星轨联合交替搜索迁入 `sim/solve_loadout.py`，`sim/solve.py` 从 1308 行降至约 1000 行并保留原导出名兼容；新增装备方案模块拆分回归断言。
 - 每日签到 CLI 结果输出拆分：`aoqi/cli/daily_cli.py` 的结果摘要打印迁入 `_emit_daily_result`，`run_main` 降至约 507 行并保持现有输出文本与退出码语义不变；新增主函数体量回归断言。
 - 自动培养主循环拆分：`aoqi/cultivation/cultivate_pareto_auto_run.py` 的前置校验、候选前沿筛选与动作预算初始化迁入 `_init_run_auto_context`，`run_auto` 降至约 650 行并保持返回值和闭包状态语义不变；新增主循环体量回归断言。

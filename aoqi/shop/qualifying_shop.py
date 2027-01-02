@@ -9,6 +9,7 @@ import copy
 import json
 import os
 import re
+import subprocess
 import sys
 from typing import Any
 
@@ -623,13 +624,13 @@ def plan_summary(plan: dict[str, Any]) -> dict[str, Any]:
 def guard_check(task_path: str, user_said: str = "") -> None:
     cmd = [sys.executable, REBACK.GUIARD, "check-exchange", "--task", os.path.abspath(task_path),
            "--user-said", str(user_said or "")]
-    proc = __import__("subprocess").run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise SystemExit("操作门禁未通过：" + (proc.stderr or proc.stdout or "check-exchange failed").strip())
 
 def guard_step(task_path: str, surface: str) -> None:
     cmd = [sys.executable, REBACK.GUIARD, "step", "--task", os.path.abspath(task_path), "--surface", surface]
-    proc = __import__("subprocess").run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         msg = (proc.stderr or proc.stdout or "gate failed").strip()
         raise SystemExit(f"操作门禁未通过（{surface}）：{msg}")

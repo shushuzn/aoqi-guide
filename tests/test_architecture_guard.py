@@ -11,6 +11,8 @@ ROOT = os.path.dirname(HERE)
 
 MAX_MODULE_LINES = 1320
 MAX_FUNCTION_LINES = 720
+MAX_TEST_MODULE_LINES = 3200
+MAX_TEST_FUNCTION_LINES = 2100
 
 
 def _production_files() -> list[str]:
@@ -28,7 +30,8 @@ def test_no_dynamic_module_loading_in_production_code():
     offenders = []
     for path in _production_files():
         source = open(path, encoding="utf-8").read()
-        if "spec_from_file_location" in source or "importlib.util" in source or "importlib.import_module" in source:
+        if ("spec_from_file_location" in source or "importlib.util" in source
+                or "importlib.import_module" in source or "__import__(" in source):
             offenders.append(os.path.relpath(path, ROOT))
     assert not offenders, "生产代码禁止动态加载模块：" + ", ".join(offenders)
     print("  ok  生产代码无动态 importlib 加载")
@@ -52,6 +55,29 @@ def test_module_and_function_size_budgets():
     assert not oversized_modules, f"模块行数超过 {MAX_MODULE_LINES}：" + str(oversized_modules)
     assert not oversized_functions, f"函数行数超过 {MAX_FUNCTION_LINES}：" + str(oversized_functions)
     print(f"  ok  模块 <= {MAX_MODULE_LINES} 行、函数 <= {MAX_FUNCTION_LINES} 行")
+
+
+def test_test_module_and_function_size_budgets():
+    oversized_modules = []
+    oversized_functions = []
+    tests_dir = os.path.join(ROOT, "tests")
+    for name in sorted(os.listdir(tests_dir)):
+        if not name.endswith(".py"):
+            continue
+        path = os.path.join(tests_dir, name)
+        source = open(path, encoding="utf-8").read()
+        lines = len(source.splitlines())
+        if lines > MAX_TEST_MODULE_LINES:
+            oversized_modules.append((name, lines))
+        tree = ast.parse(source, filename=path)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                length = node.end_lineno - node.lineno + 1
+                if length > MAX_TEST_FUNCTION_LINES:
+                    oversized_functions.append((name, node.name, length))
+    assert not oversized_modules, f"测试模块行数超过 {MAX_TEST_MODULE_LINES}：" + str(oversized_modules)
+    assert not oversized_functions, f"测试函数行数超过 {MAX_TEST_FUNCTION_LINES}：" + str(oversized_functions)
+    print(f"  ok  测试模块 <= {MAX_TEST_MODULE_LINES} 行、测试函数 <= {MAX_TEST_FUNCTION_LINES} 行")
 
 
 def test_split_boundaries_are_locked():
