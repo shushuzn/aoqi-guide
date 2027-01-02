@@ -564,14 +564,27 @@ def test_cultivate_pareto_package_shared():
     consumers = {
         "aoqi-cultivate-unload.py": "aoqi_cultivate_unload_pareto",
         "aoqi-cultivate-pareto-auto.py": "aoqi_cultivate_auto_pareto",
-        "aoqi-challenge-bridge.py": "aoqi_cultivate_pareto_for_challenge_bridge",
     }
     for name, old_tok in consumers.items():
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         assert "cultivate_pareto" in source, name
         assert old_tok not in source, name
         assert not re.search(r"(?:load_mod|_load_module|spec_from_file_location)\([^\n]*aoqi-cultivate-pareto", source), name
+    bridge_pkg = open(os.path.join(ROOT, "aoqi", "challenge_bridge.py"), encoding="utf-8").read()
+    assert "from . import cultivate_pareto" in bridge_pkg and "aoqi_cultivate_pareto_for_challenge_bridge" not in bridge_pkg
     print("  ok  帕累托培养分析与进化链口径由 aoqi.cultivate_pareto 统一提供，调用脚本静态导入")
+
+def test_challenge_bridge_package_shared():
+    from aoqi import challenge_bridge
+    assert callable(challenge_bridge.build_plan) and callable(challenge_bridge.load_pareto_module)
+    pkg = open(os.path.join(ROOT, "aoqi", "challenge_bridge.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg and "spec_from_file_location" not in pkg
+    assert "from . import cultivate_pareto" in pkg
+    wrapper = open(os.path.join(SCRIPTS, "aoqi-challenge-bridge.py"), encoding="utf-8").read()
+    assert "from aoqi.challenge_bridge import *" in wrapper and "def build_plan(" not in wrapper
+    loop = open(os.path.join(SCRIPTS, "aoqi-newbietraining-loop.py"), encoding="utf-8").read()
+    assert "challenge_bridge" in loop and "aoqi_challenge_bridge_loop" not in loop
+    print("  ok  挑战-培养只读桥接由 aoqi.challenge_bridge 统一提供，循环脚本静态导入")
 
 def main():
     tests = [value for name, value in sorted(globals().items())

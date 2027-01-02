@@ -243,8 +243,9 @@ def test_stage_meta_and_sid_index_strict():
 
         state = {"collectedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
                  "pets": [make_pet(1, "[灵初]契约测试", 5000)]}
-        orig = mod.load_stage_meta
-        mod.load_stage_meta = lambda **kwargs: (_ for _ in ()).throw(ValueError("关卡元数据损坏"))
+        from aoqi import challenge_bridge as bridge_pkg
+        orig = bridge_pkg.load_stage_meta
+        bridge_pkg.load_stage_meta = lambda **kwargs: (_ for _ in ()).throw(ValueError("关卡元数据损坏"))
         try:
             mod.build_plan(state=state, stage_id="broken", goal_pet_ids=[1],
                            sid_index_path="/nonexistent-index.json")
@@ -253,7 +254,7 @@ def test_stage_meta_and_sid_index_strict():
         else:
             raise AssertionError("显式关卡加载失败应中止桥接计划")
         finally:
-            mod.load_stage_meta = orig
+            bridge_pkg.load_stage_meta = orig
 
         mapping, status = mod.build_sid_pet_map_with_status(
             {"pets": [dict(make_pet(1, "契约映射", 5000), sid=None)]}, "/nonexistent-index.json")
