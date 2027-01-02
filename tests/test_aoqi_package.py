@@ -910,6 +910,19 @@ def test_lingchuwen_core_package_shared():
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
 
+def test_contract_core_package_shared():
+    from aoqi import contract as ct
+    assert ct.EXT_NAME == "PJXExtension" and callable(ct.make_plan) and callable(ct.build_state_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "contract.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 700
+    script = open(os.path.join(SCRIPTS, "aoqi-contract.py"), encoding="utf-8").read()
+    assert "from aoqi.contract import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def make_plan(" not in script and "def build_state_js(" not in script
+    assert len(script.splitlines()) < 330
+    print("  ok  契约兽状态归一/计划/JS 构造由 aoqi.contract 统一提供，脚本保留可注入 API 入口与 CLI")
+
 def test_next_step_core_package_shared():
     from aoqi import next_step as ns
     assert ns.DEFAULT_OUT.endswith("aoqi-next-step.json") and callable(ns.build_report)

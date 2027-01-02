@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 契约兽核心下沉公共包：将 `scripts/aoqi-contract.py` 的状态解析、配对/绑定/解绑计划与读写 JS 构造迁入 `aoqi/contract.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 899 行收紧到约 286 行；同步回归测试与架构文档。
 - 下一步建议核心下沉公共包：将 `scripts/aoqi-next-step.py` 的来源新鲜度校验、账号快照收集、尝试台账与报告构建迁入 `aoqi/next_step.py`；脚本仅保留 CLI `main` 与静态兼容导出，由 969 行收紧到约 125 行；同步回归测试与架构文档。
 - 活动静态数据拆分 JS 模板：将 `aoqi/activity_data.py` 中约 2640 行的 `ACTIVITY_JS_TEMPLATE` 拆到 `aoqi/activity_templates.py`，`activity_data.py` 保留规则表并静态再导出模板（由 3677 行收紧到约 1037 行），活动脚本与兼容属性不变；同步架构护栏测试与参考文档。
 - 精灵皮肤核心下沉公共包：将 `scripts/aoqi-petskin.py` 的皮肤状态归一、选项/计划、读写 JS 构造、回包与回读解析迁入 `aoqi/petskin.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1329 行收紧到约 406 行；同步回归测试与架构文档。
