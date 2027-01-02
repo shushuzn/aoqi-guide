@@ -175,5 +175,5 @@ def test_events_package_modules_present():
              "local_confirm_gate", "monthly_welfare", "monthly_welfare_templates",
              "qualifying", "urc", "vipgift", "vipdiamond_events", "honor_medal")
     for name in moved:
-        assert os.path.exists(os.path.join(REPO_ROOT, "aoqi", "events", name + ".py")), name
-        assert not os.path.exists(os.path.join(REPO_ROOT, "aoqi", name + ".py")), name
+        assert os.path.exists(os.path.join(ROOT, "aoqi", "events", name + ".py")), name
+        assert not os.path.exists(os.path.join(ROOT, "aoqi", name + ".py")), name
