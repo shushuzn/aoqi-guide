@@ -9,7 +9,7 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-MAX_MODULE_LINES = 1380
+MAX_MODULE_LINES = 1320
 MAX_FUNCTION_LINES = 720
 
 
@@ -229,7 +229,19 @@ def test_engine_turns_unit_mixin_split():
     assert "def _make_unit(" in src
     turns = open(os.path.join(ROOT, "sim", "engine_turns.py"), encoding="utf-8").read()
     assert "from engine_turns_units import BattleUnitSetupMixin" in turns
-    assert "class BattleTurnsMixin(BattleUnitSetupMixin):" in turns
+    assert "class BattleTurnsMixin(BattleRoundMixin, BattleUnitSetupMixin):" in turns
+
+
+def test_engine_turns_round_mixin_split():
+    path = os.path.join(ROOT, "sim", "engine_turns_round.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    assert "class BattleRoundMixin:" in src
+    for name in ("_round_start", "_lczl_round_start", "_round_end", "_apply_stage_rule"):
+        assert f"def {name}(" in src, name
+    turns = open(os.path.join(ROOT, "sim", "engine_turns.py"), encoding="utf-8").read()
+    assert "from engine_turns_round import BattleRoundMixin" in turns
+    assert "class BattleTurnsMixin(BattleRoundMixin, BattleUnitSetupMixin):" in turns
 
 
 def test_engine_ops_target_mixin_split():
