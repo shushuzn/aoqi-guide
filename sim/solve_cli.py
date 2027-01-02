@@ -85,8 +85,7 @@ def _sync_solve_bindings():
         globals()[_name] = getattr(_solve, _name)
 
 
-def main(argv=None):
-    _sync_solve_bindings()
+def _build_solve_parser():
     ap = argparse.ArgumentParser(description="奥奇传说 布阵求解器")
     ap.add_argument("--stage", default="wen1", help="关卡文件（sim/stages/<stage>.json）")
     ap.add_argument("--stage-file", default=None, help="直接从仓库外 JSON 路径加载关卡草稿（优先于 --stage）")
@@ -174,7 +173,12 @@ def main(argv=None):
                     help="一旦实际出手触发 model_assumptions 立即中止该场并标记剪枝")
     ap.add_argument("--out", default=None)
     ap.add_argument("--quiet", action="store_true")
-    args = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    _sync_solve_bindings()
+    args = _build_solve_parser().parse_args(argv)
     if args.max_evals is not None and args.max_evals < 0:
         raise SystemExit("--max-evals 不能为负数")
     if args.progress_every < 0:
