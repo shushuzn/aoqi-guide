@@ -910,6 +910,19 @@ def test_lingchuwen_core_package_shared():
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
 
+def test_ss4_tree_core_package_shared():
+    from aoqi import ss4_tree as st
+    assert st.CMD_INFO == "1008_20261231_sds0" and callable(st.build_plan) and callable(st.build_state_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "ss4_tree.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 680
+    script = open(os.path.join(SCRIPTS, "aoqi-ss4-tree.py"), encoding="utf-8").read()
+    assert "from aoqi.ss4_tree import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def build_plan(" not in script and "def parse_state(" not in script
+    assert len(script.splitlines()) < 230
+    print("  ok  S4 禁果圣树配置/状态解析/计划/JS 构造由 aoqi.ss4_tree 统一提供，脚本保留可注入 API 入口与 CLI")
+
 def test_sim_profile_core_package_shared():
     from aoqi import sim_profile as sp
     assert callable(sp.export_profile) and sp.STAT_KEYS[0] == "life"
