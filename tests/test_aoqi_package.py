@@ -819,8 +819,14 @@ def test_activity_data_package_shared():
     from aoqi import activity_data as ad
     assert len(ad.FDG_TASKS) == 50 and len(ad.AQSTAR_CONFIG) >= 40
     assert len(ad.ACTIVITY_JS_TEMPLATE) > 100000
+    from aoqi import activity_templates as at
+    assert ad.ACTIVITY_JS_TEMPLATE is at.ACTIVITY_JS_TEMPLATE
     data_src = open(os.path.join(ROOT, "aoqi", "activity_data.py"), encoding="utf-8").read()
+    tpl_src = open(os.path.join(ROOT, "aoqi", "activity_templates.py"), encoding="utf-8").read()
     assert "importlib" not in data_src and "spec_from_file_location" not in data_src
+    assert "importlib" not in tpl_src and "spec_from_file_location" not in tpl_src
+    assert "from aoqi.activity_templates import ACTIVITY_JS_TEMPLATE" in data_src
+    assert len(data_src.splitlines()) < 1100 and len(tpl_src.splitlines()) < 2750
     act = open(os.path.join(SCRIPTS, "aoqi-activity.py"), encoding="utf-8").read()
     assert "from aoqi.activity_data import" in act
     assert "ACTIVITY_JS_TEMPLATE = r\"\"\"" not in act

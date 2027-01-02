@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 活动静态数据拆分 JS 模板：将 `aoqi/activity_data.py` 中约 2640 行的 `ACTIVITY_JS_TEMPLATE` 拆到 `aoqi/activity_templates.py`，`activity_data.py` 保留规则表并静态再导出模板（由 3677 行收紧到约 1037 行），活动脚本与兼容属性不变；同步架构护栏测试与参考文档。
 - 精灵皮肤核心下沉公共包：将 `scripts/aoqi-petskin.py` 的皮肤状态归一、选项/计划、读写 JS 构造、回包与回读解析迁入 `aoqi/petskin.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1329 行收紧到约 406 行；同步回归测试与架构文档。
 - 排位赛核心下沉公共包：将 `scripts/aoqi-qualifying.py` 的状态解析、计划、JS 构造、对局流程、摘要与回读逻辑迁入 `aoqi/qualifying.py`；脚本保留原始协议说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1421 行收紧到约 278 行；同步回归测试与架构文档。
 - 每日签到/活跃核心下沉公共包：将 `scripts/aoqi-daily.py` 的每日状态解析、签到/领取/自选计划、读写 JS 构造与可领校验迁入 `aoqi/daily_core.py`；脚本保留原始模块说明、可注入 `load_api_module`、CLI `main` 与静态兼容导出，由 1431 行收紧到约 692 行；同步回归测试与架构文档。
