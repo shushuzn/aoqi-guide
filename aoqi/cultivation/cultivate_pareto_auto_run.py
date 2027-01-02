@@ -68,19 +68,10 @@ def _sync_core_bindings():
         globals()[_name] = getattr(_core, _name)
 
 
-def run_auto(client, cult, pareto, state: dict, apply: bool = False,
-             settle_seconds: float = 0.8, timeout_ms: int = 20000,
-             max_actions: int = 150,
-             talent_target: int | None = DEFAULT_TALENT_TARGET,
-             max_loops_per_op: int = 20, log: list | None = None,
-             blocked_cache: dict[str, str] | None = None,
-             pet_ids: list[int] | None = None,
-             priority_pet_ids: list[int] | None = None,
-             blocked_kinds: dict[str, str] | None = None,
-             pet_action_cap: int = 0,
-             progress=None, should_stop=None, on_action=None,
-             max_attempts: int = 0) -> dict:
-    _sync_core_bindings()
+def _init_run_auto_context(pareto, state, pet_ids, priority_pet_ids, log,
+                           blocked_cache, talent_target, pet_action_cap,
+                           max_actions, max_attempts):
+    """初始化自动培养上下文并返回循环所需状态元组。"""
     actions_log = log if log is not None else []
     if blocked_cache is None:
         blocked_cache = {}
@@ -138,6 +129,33 @@ def run_auto(client, cult, pareto, state: dict, apply: bool = False,
     limit_recorded = False
     pet_start_count = 0
     active_pet_id = 0
+    return (actions_log, blocked_cache, talent_target, pet_action_cap, frontier,
+            raw_pets, balances, preflight_blocks, preflight_skipped, pet_caps,
+            stop_reasons, action_count, attempt_count, attempt_limit,
+            attempt_limit_recorded, skipped_blocked, skipped_by_op, limit_recorded,
+            pet_start_count, active_pet_id)
+
+
+def run_auto(client, cult, pareto, state: dict, apply: bool = False,
+             settle_seconds: float = 0.8, timeout_ms: int = 20000,
+             max_actions: int = 150,
+             talent_target: int | None = DEFAULT_TALENT_TARGET,
+             max_loops_per_op: int = 20, log: list | None = None,
+             blocked_cache: dict[str, str] | None = None,
+             pet_ids: list[int] | None = None,
+             priority_pet_ids: list[int] | None = None,
+             blocked_kinds: dict[str, str] | None = None,
+             pet_action_cap: int = 0,
+             progress=None, should_stop=None, on_action=None,
+             max_attempts: int = 0) -> dict:
+    _sync_core_bindings()
+    (actions_log, blocked_cache, talent_target, pet_action_cap, frontier, raw_pets,
+     balances, preflight_blocks, preflight_skipped, pet_caps, stop_reasons,
+     action_count, attempt_count, attempt_limit, attempt_limit_recorded,
+     skipped_blocked, skipped_by_op, limit_recorded, pet_start_count,
+     active_pet_id) = _init_run_auto_context(
+        pareto, state, pet_ids, priority_pet_ids, log, blocked_cache,
+        talent_target, pet_action_cap, max_actions, max_attempts)
 
     def pet_budget_reached() -> bool:
         cap = pet_action_cap

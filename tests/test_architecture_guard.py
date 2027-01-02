@@ -254,6 +254,16 @@ def test_engine_ops_target_mixin_split():
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
 
 
+def test_cultivate_pareto_auto_run_auto_decomposed():
+    path = os.path.join(ROOT, "aoqi", "cultivation", "cultivate_pareto_auto_run.py")
+    src = open(path, encoding="utf-8").read()
+    assert "def _init_run_auto_context(" in src
+    tree = ast.parse(src, filename=path)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "run_auto")
+    length = fn.end_lineno - fn.lineno + 1
+    assert length < 660, f"run_auto 过长：{length} 行，应继续拆出运行阶段辅助函数"
+
+
 def test_engine_ops_transform_extracted():
     path = os.path.join(ROOT, "sim", "engine_ops.py")
     src = open(path, encoding="utf-8").read()
