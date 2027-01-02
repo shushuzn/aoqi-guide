@@ -506,3 +506,56 @@ def _r_int_value(resp: dict) -> int | None:
         return int(raw)
     except (TypeError, ValueError):
         return None
+
+
+def _extract_server_write_resp(res: dict) -> dict | None:
+    candidates = []
+    for key in ("callbackArgs", "events"):
+        items = res.get(key)
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict):
+                    candidates.append(item)
+                elif isinstance(item, list):
+                    candidates.extend(x for x in item if isinstance(x, dict))
+    value = res.get("value")
+    if isinstance(value, dict):
+        candidates.append(value)
+    for cand in candidates:
+        if "r" in cand or "$" in cand:
+            return cand
+    return None
+
+
+
+def call_service_write(client, service: str, method: str, *args,
+                       timeout_ms: int = 20000, **kwargs) -> dict:
+    """发送服务写请求并归一化为写响应分类器可识别的对象，不因超时/异常提前抛出。"""
+    try:
+        res = client.call(service, method, *args, timeout_ms=timeout_ms, **kwargs)
+    except Exception as exc:
+        return {"__error": f"{type(exc).__name__}: {exc}"}
+    if not isinstance(res, dict):
+        return {"__error": "empty response"}
+    if not res.get("ok"):
+        detail = str(res.get("error") or "")
+        if res.get("timedOut") or "timeout" in detail.lower() or "超时" in detail:
+            return {"__timeout": True}
+        return {"__error": detail or "service call failed"}
+    extracted = _extract_server_write_resp(res)
+    return extracted if extracted is not None else {}
+
+
+
+def merge_write_fields(out: dict, child: dict | None) -> None:
+    if not isinstance(child, dict):
+        return
+    for key in ("writeAttempted", "writeOk", "ambiguousWrite", "ambiguousConfirmedWrite",
+                "ambiguousPendingWrite"):
+        out[key] = int(out.get(key) or 0) + int(child.get(key) or 0)
+    if child.get("verifiedByReadback"):
+        out["verifiedByReadback"] = True
+    warnings = out.setdefault("warnings", [])
+    for msg in child.get("warnings") or []:
+        if msg not in warnings:
+            warnings.append(msg)

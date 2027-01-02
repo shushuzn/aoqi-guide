@@ -824,6 +824,7 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     from aoqi import (
         cultivate_badge,
         cultivate_equipment,
+        cultivate_level,
         cultivate_proficient,
         cultivate_source,
         cultivate_stargod,
@@ -843,6 +844,10 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     assert cultivate_support.call_xt is cultivate.call_xt
     assert cultivate_support._r_int_value is cultivate._r_int_value
     assert cultivate_talent.read_diamond is cultivate_stargod.read_diamond
+    assert cultivate.run_exp_convert_task is cultivate_level.run_exp_convert_task
+    assert cultivate.call_service_write is cultivate_support.call_service_write
+    assert cultivate_level._LEVEL_EXP_CACHE is cultivate._LEVEL_EXP_CACHE
+    assert cultivate_level.UPGRADE_TYPES == cultivate.UPGRADE_TYPES
     assert cultivate_support._MATERIAL_NAME_CACHE is cultivate._MATERIAL_NAME_CACHE
     assert cultivate_equipment._EQUIPMENT_LEVEL_ROWS_CACHE is cultivate._EQUIPMENT_LEVEL_ROWS_CACHE
     assert cultivate_starwheel._TRACE_DEFINE_CACHE is cultivate._TRACE_DEFINE_CACHE
@@ -853,6 +858,7 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
         "cultivate.py", "cultivate_support.py", "cultivate_equipment.py",
         "cultivate_starwheel.py", "cultivate_source.py", "cultivate_badge.py",
         "cultivate_proficient.py", "cultivate_talent.py", "cultivate_stargod.py",
+        "cultivate_level.py",
     ):
         mod_src = open(os.path.join(ROOT, "aoqi", mod_name), encoding="utf-8").read()
         assert "importlib" not in mod_src and "spec_from_file_location" not in mod_src, mod_name
@@ -862,9 +868,10 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
         "from .cultivate_starwheel import", "from .cultivate_source import",
         "from .cultivate_badge import", "from .cultivate_proficient import",
         "from .cultivate_talent import", "from .cultivate_stargod import",
+        "from .cultivate_level import",
     ):
         assert marker in main_src, marker
-    assert len(main_src.splitlines()) < 1000
+    assert len(main_src.splitlines()) < 600
     from aoqi import cultivate_unload
     assert callable(cultivate_unload.plan_unload) and callable(cultivate_unload.run_batch)
     auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py"), encoding="utf-8").read()

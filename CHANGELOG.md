@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 培养等级经验核心拆出：将 `aoqi/cultivate.py` 的等级/经验池升级、经验果目录/读取/转换计划与批量经验池读取迁入 `aoqi/cultivate_level.py`，将 `_extract_server_write_resp`/`call_service_write`/`merge_write_fields` 共享写响应助手迁入 `aoqi/cultivate_support.py`；主模块保留静态兼容导出，文件由约 855 行收敛到约 537 行；同步回归测试与架构文档。
 - 培养核心天赋与星神子模块化：从 `aoqi/cultivate.py` 拆出 `aoqi/cultivate_talent.py`（金币天赋、天赋双星与钻石/金币读取）与 `aoqi/cultivate_stargod.py`（星神槽升级、装备/卸下与星神包解锁），`call_xt`/`_r_int_value` 下沉到 `aoqi/cultivate_support.py` 供天赋与共享链路复用；主模块保留静态兼容导出，文件由约 1820 行收敛到约 855 行；同步回归测试与架构文档。
 - 培养核心继续按子系统拆分：从 `aoqi/cultivate.py` 拆出 `aoqi/cultivate_starwheel.py`（星轮点亮/闪耀/突破与星迹缓存）、`aoqi/cultivate_source.py`（源兽神觉升星/升阶）、`aoqi/cultivate_badge.py`（元魂升级/觉醒与徽记定义缓存）、`aoqi/cultivate_proficient.py`（专精选择/升级与配置缓存）；主模块保留静态兼容导出与共享缓存对象，文件由约 3200 行进一步收敛到约 1820 行；同步回归测试与架构文档。
 - 培养核心拆分公共支持与装备子模块：将 `aoqi/cultivate.py` 中的共享接口读写、XT/批量请求、材料余额预取与材料名称缓存拆入 `aoqi/cultivate_support.py`，将装备（源兽）装配/升星/突破/吸收经验的读取、计划与写入回读拆入 `aoqi/cultivate_equipment.py`；`aoqi/cultivate.py` 通过静态导入兼容导出全部原有符号，保持缓存对象与脚本/测试调用口径不变，主文件由 4474 行收敛到约 3200 行；同步回归测试与架构文档。
