@@ -9,7 +9,7 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-MAX_MODULE_LINES = 1265
+MAX_MODULE_LINES = 1240
 MAX_FUNCTION_LINES = 660
 MAX_TEST_MODULE_LINES = 3200
 MAX_TEST_FUNCTION_LINES = 2100
@@ -278,6 +278,18 @@ def test_engine_ops_target_mixin_split():
     ops = open(os.path.join(ROOT, "sim", "engine_ops.py"), encoding="utf-8").read()
     assert "from engine_ops_target import BattleOpsTargetMixin" in ops
     assert "class BattleOpsMixin(BattleOpsTargetMixin):" in ops
+
+
+def test_reback_exchange_apply_core_module_split():
+    path = os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply_core.py")
+    assert os.path.exists(path)
+    src = open(path, encoding="utf-8").read()
+    for name in ("parse_items", "build_exchange_js", "snapshot_pets_strict", "resolve_enhance_target"):
+        assert f"def {name}(" in src, name
+    core = open(os.path.join(ROOT, "aoqi", "exchange", "reback_exchange_apply.py"), encoding="utf-8").read()
+    assert "from .reback_exchange_apply_core import" in core
+    assert "def plan_items(" in core and "def execute_plan_on_snapshot(" in core
+    assert len(core.splitlines()) <= 850
 
 
 def test_challenge_candidates_core_module_split():

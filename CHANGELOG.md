@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 回归兑换申请核心拆分：道具解析、JS 构造、进化预检与严格快照读取迁入 `aoqi/exchange/reback_exchange_apply_core.py`，`reback_exchange_apply.py` 降至约 810 行并保留全部导出名与请求头导入兼容；模块预算同步收紧至 1240 行。
 - 可获取精灵候选核心拆分：图鉴匹配、前置链、收益评分与桥接索引加载迁入 `aoqi/challenges/challenge_candidates_core.py`，`challenge_candidates.py` 降至约 700 行并保留全部导出名兼容。
 - 架构门禁继续收紧：模块预算 1320→1265 行、函数预算 720→660 行；`newbietraining.main` 的参数解析块抽为 `build_parser()`，主流程减少约 55 行。
 - 全民挑战·温准备辅助拆分：路径常量、求解/确认命令构造、缓存键、面板刷新与进程执行辅助迁入 `aoqi/newbie/lingchuwen_prepare.py`，`lingchuwen.py` 降至约 660 行并保留全部导出名兼容；新增拆分回归断言。
