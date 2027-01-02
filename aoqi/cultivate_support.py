@@ -489,3 +489,20 @@ def parse_proficient_cost_strings(raw_materials) -> list[tuple[int, int, int]]:
             raise ValueError(f"专精养成消耗格式异常：{s}")
         out.append((int(parts[0]), int(parts[1]), int(parts[2])))
     return out
+
+
+def call_xt(client, ext: str | None, cmd: str, payload: dict, timeout_ms: int = 20000) -> dict:
+    """通过页面 SocketClient 发送一条 XT 请求并等待同 cmd 的响应（只读调用）。"""
+    res = _call_xt_raw(client, ext, cmd, payload, timeout_ms)
+    if not isinstance(res, dict) or not res.get("ok"):
+        detail = res.get("error") if isinstance(res, dict) else str(res)
+        raise RuntimeError(f"XT {cmd} 调用失败：{detail}")
+    return res.get("params") or {}
+
+
+def _r_int_value(resp: dict) -> int | None:
+    raw = resp.get("r") if isinstance(resp, dict) else None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None

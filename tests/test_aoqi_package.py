@@ -826,8 +826,10 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
         cultivate_equipment,
         cultivate_proficient,
         cultivate_source,
+        cultivate_stargod,
         cultivate_starwheel,
         cultivate_support,
+        cultivate_talent,
     )
     assert cultivate.read_pet is cultivate_support.read_pet
     assert cultivate.read_equipment_level_rows is cultivate_equipment.read_equipment_level_rows
@@ -836,6 +838,11 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     assert cultivate.run_source_task is cultivate_source.run_source_task
     assert cultivate.run_badge_task is cultivate_badge.run_badge_task
     assert cultivate.run_proficient_task is cultivate_proficient.run_proficient_task
+    assert cultivate.run_talent_task is cultivate_talent.run_talent_task
+    assert cultivate.run_stargod_task is cultivate_stargod.run_stargod_task
+    assert cultivate_support.call_xt is cultivate.call_xt
+    assert cultivate_support._r_int_value is cultivate._r_int_value
+    assert cultivate_talent.read_diamond is cultivate_stargod.read_diamond
     assert cultivate_support._MATERIAL_NAME_CACHE is cultivate._MATERIAL_NAME_CACHE
     assert cultivate_equipment._EQUIPMENT_LEVEL_ROWS_CACHE is cultivate._EQUIPMENT_LEVEL_ROWS_CACHE
     assert cultivate_starwheel._TRACE_DEFINE_CACHE is cultivate._TRACE_DEFINE_CACHE
@@ -845,7 +852,7 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
     for mod_name in (
         "cultivate.py", "cultivate_support.py", "cultivate_equipment.py",
         "cultivate_starwheel.py", "cultivate_source.py", "cultivate_badge.py",
-        "cultivate_proficient.py",
+        "cultivate_proficient.py", "cultivate_talent.py", "cultivate_stargod.py",
     ):
         mod_src = open(os.path.join(ROOT, "aoqi", mod_name), encoding="utf-8").read()
         assert "importlib" not in mod_src and "spec_from_file_location" not in mod_src, mod_name
@@ -854,9 +861,10 @@ def test_cultivation_core_package_shared_and_no_dynamic_scripts():
         "from .cultivate_support import", "from .cultivate_equipment import",
         "from .cultivate_starwheel import", "from .cultivate_source import",
         "from .cultivate_badge import", "from .cultivate_proficient import",
+        "from .cultivate_talent import", "from .cultivate_stargod import",
     ):
         assert marker in main_src, marker
-    assert len(main_src.splitlines()) < 2000
+    assert len(main_src.splitlines()) < 1000
     from aoqi import cultivate_unload
     assert callable(cultivate_unload.plan_unload) and callable(cultivate_unload.run_batch)
     auto_pkg = open(os.path.join(ROOT, "aoqi", "cultivate_pareto_auto.py"), encoding="utf-8").read()
