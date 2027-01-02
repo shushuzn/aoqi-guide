@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 战斗操作 Mixin 拆分：条件判定、目标解析与克隆辅助方法迁入 `sim/engine_ops_target.py` 的 `BattleOpsTargetMixin`，`engine_ops.py` 降至 725 行并保持 `BattleOpsMixin` 对外类名兼容。
+- 架构门禁收紧：模块行数上限从 1600 收紧到 1580，并新增目标解析 Mixin 拆分回归断言。
 - 战斗回合单位辅助拆分：单位构建、禁忌/禁疗与变身辅助方法拆入 `sim/engine_turns_units.py` 的 `BattleUnitSetupMixin`，`engine_turns.py` 降至 1374 行并保持 `BattleTurnsMixin` 对外类名兼容。
 - 新增单位辅助 Mixin 拆分回归断言。
 - 求解器摘要模块继续收口：倍率解析、搜索排序键、阵型渲染、面板/配置元信息迁入 `sim/solve_summary.py`，`solve.py` 降至 1567 行并保留原导出名兼容。
