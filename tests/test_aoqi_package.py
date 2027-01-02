@@ -911,6 +911,19 @@ def test_lingchuwen_core_package_shared():
     assert len(script.splitlines()) < 650
     print("  ok  全民挑战·温核心解析/规划/准备求解由 aoqi.lingchuwen 统一提供，脚本保留可注入入口/校准/CLI")
 
+def test_pet_basic_core_package_shared():
+    from aoqi import pet_basic as pb
+    assert pb.PET_EXT == "PJXExtension" and callable(pb.make_plan) and callable(pb.build_read_js)
+    pkg_src = open(os.path.join(ROOT, "aoqi", "pet_basic.py"), encoding="utf-8").read()
+    assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
+    assert len(pkg_src.splitlines()) < 500
+    script = open(os.path.join(SCRIPTS, "aoqi-pet-basic.py"), encoding="utf-8").read()
+    assert "from aoqi.pet_basic import (" in script
+    assert "def load_api_module(" in script and "def main(" in script
+    assert "def make_plan(" not in script and "def normalize_state(" not in script
+    assert len(script.splitlines()) < 420
+    print("  ok  精灵基础操作状态归一/计划/JS 构造由 aoqi.pet_basic 统一提供，脚本保留可注入 API 入口与 CLI")
+
 def test_lingchu_challenge_core_package_shared():
     from aoqi import lingchu_challenge as lc
     assert lc.CMD_INFO == "1019_0" and callable(lc.plan_action) and callable(lc.evaluate_outcome)
