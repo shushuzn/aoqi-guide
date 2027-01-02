@@ -27,3 +27,7 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 from aoqi.challenge_strategies import *  # noqa: F401,F403
+from aoqi.challenge_strategies import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

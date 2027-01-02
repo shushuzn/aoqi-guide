@@ -27,4 +27,8 @@ from aoqi.cultivate_pareto import (  # noqa: F401
     _action_resource_weight,
     _ancestry_resolver,
     _talent_gold_cost,
+    main,
 )
+
+if __name__ == "__main__":
+    raise SystemExit(main())

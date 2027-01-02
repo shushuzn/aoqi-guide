@@ -40,4 +40,8 @@ from aoqi.newbietraining_fallback import (  # noqa: E402,F401
     _numeric_stat_panel,
     _stage_enemy_stat_add,
     _stage_enemy_taken_mod,
+    main,
 )
+
+if __name__ == "__main__":
+    raise SystemExit(main())

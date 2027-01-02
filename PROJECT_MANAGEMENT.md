@@ -112,7 +112,7 @@
 - `node --check`（静态站 JS 语法）
 - `scripts/check_data.py` 与 `scripts/export_modeled.py --check`（公开数据一致性）
 - `scripts/check_repo_hygiene.py`（敏感文件、冲突标记、Markdown 链接/锚点、参考文档模板、文档体积上限、脚本/测试索引、CI 与忽略规则）
-- `tests/` 全量离线回归测试（不连接游戏、不读账号凭据）
+- `tests/` 全量离线回归测试（不连接游戏、不读账号凭据），含薄包装脚本 CLI 入口静态扫描与 `--help` 冒烟
 
 新增脚本或命令必须：
 
