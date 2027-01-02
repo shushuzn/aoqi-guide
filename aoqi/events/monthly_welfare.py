@@ -10,7 +10,7 @@ import os
 import re
 from typing import Any
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-monthly-welfare.json")
 DEFAULT_CONFIG = os.path.join(HERE, "data", "monthly-welfare-shop.json")
@@ -21,7 +21,7 @@ from aoqi import (
     shop_support,  # noqa: E402
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.monthly_welfare_templates import (  # noqa: E402,F401
+from aoqi.events.monthly_welfare_templates import (  # noqa: E402,F401
     BUY_JS_TEMPLATE,
     READ_JS_TEMPLATE,
 )

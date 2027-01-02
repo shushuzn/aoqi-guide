@@ -16,8 +16,8 @@ from typing import Any
 from aoqi.parsing import to_bool_strict_zero_one as _as_bool  # noqa: F401
 from aoqi.parsing import to_int_reject_bool as _as_int
 
-from . import challenge_policy as CHALLENGE_POLICY
-from . import write_utils as WRITE_UTILS
+from .. import challenge_policy as CHALLENGE_POLICY
+from .. import write_utils as WRITE_UTILS
 from .seasonpves4_eval import (  # noqa: E402,F401
     ERROR_MESSAGES,
     FLOORS_PER_TOWER,
@@ -30,7 +30,7 @@ from .seasonpves4_eval import (  # noqa: E402,F401
     evaluate_outcome,
 )
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-seasonpves4.json")
 

@@ -40,7 +40,7 @@ MONTHLY_IDS = [58, 58, 58, 58, 58, 58, 99]
 GIFT_NAMES = {"weekly": "VIP每周礼包", "monthly": "VIP每月礼包"}
 
 
-from aoqi.vipgift import (  # noqa: E402,F401
+from aoqi.events.vipgift import (  # noqa: E402,F401
     _as_bool,
     _as_int,
     _chosen_gifts,

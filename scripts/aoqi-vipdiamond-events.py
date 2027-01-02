@@ -38,7 +38,7 @@ from aoqi import (  # noqa: E402
     preclaim,
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.vipdiamond_events import (  # noqa: E402,F401
+from aoqi.events.vipdiamond_events import (  # noqa: E402,F401
     CVG_COMBO,
     CVG_EXCHANGE_CMD,
     CVG_INFO_CMD,

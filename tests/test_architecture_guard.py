@@ -63,7 +63,7 @@ def test_split_boundaries_are_locked():
         "aoqi/calibration_audit.py",
         "aoqi/compliance_guard.py",
         "aoqi/activity/activity_summary.py",
-        "aoqi/seasonpves4_eval.py",
+        "aoqi/events/seasonpves4_eval.py",
         "aoqi/cultivation/cultivate_pareto_auto_run.py",
         "aoqi/activity/activity_templates_part1.py",
         "aoqi/activity/activity_templates_part2.py",
@@ -79,7 +79,7 @@ def test_split_boundaries_are_locked():
     ):
         assert os.path.isfile(os.path.join(ROOT, rel)), rel
     assert not os.path.exists(os.path.join(ROOT, "aoqi", "scan_core.py"))
-    for pkg in ("cli", "cultivation", "activity", "challenges", "newbie", "shop", "pet", "stargod"):
+    for pkg in ("cli", "cultivation", "activity", "challenges", "newbie", "shop", "pet", "stargod", "events"):
         assert os.path.isfile(os.path.join(ROOT, "aoqi", pkg, "__init__.py")), pkg
     guard = open(os.path.join(ROOT, "scripts", "aoqi-compliance-guard.py"), encoding="utf-8").read()
     assert len(guard.splitlines()) < 80 and "def main(" not in guard
@@ -109,7 +109,7 @@ def test_scripts_use_shared_bootstrap():
 
 def test_domain_subpackages_and_import_direction():
     flat = [n for n in os.listdir(os.path.join(ROOT, "aoqi")) if n.endswith(".py")]
-    assert len(flat) <= 60, len(flat)
+    assert len(flat) <= 50, len(flat)
     assert not [n for n in flat if n.endswith("_cli.py")], "CLI 核心应位于 aoqi/cli/"
     assert not [n for n in flat if n.startswith("cultivate_")], "养成核心应位于 aoqi/cultivation/"
     assert not [n for n in flat if n.startswith("activity_")], "活动核心应位于 aoqi/activity/"
@@ -118,6 +118,7 @@ def test_domain_subpackages_and_import_direction():
     assert not [n for n in flat if "shop" in n], "商店核心应位于 aoqi/shop/"
     assert not [n for n in flat if n.startswith(("pet_", "petskin"))], "精灵核心应位于 aoqi/pet/"
     assert not [n for n in flat if n.startswith("stargod_")], "星神核心应位于 aoqi/stargod/"
+    assert not [n for n in flat if n in {"seasonpves4.py", "seasonpves4_eval.py", "lingchu_challenge.py", "longtingxunli.py", "local_confirm_gate.py", "monthly_welfare.py", "monthly_welfare_templates.py", "qualifying.py", "urc.py", "vipgift.py", "vipdiamond_events.py", "honor_medal.py"}], "事件/福利/赛季核心应位于 aoqi/events/"
     offenders = []
     for base in ("aoqi", "sim"):
         for dirpath, _, filenames in os.walk(os.path.join(ROOT, base)):
@@ -131,6 +132,8 @@ def test_domain_subpackages_and_import_direction():
                     offenders.append(rel + ":scripts")
                 if base == "sim" and ("from aoqi.cli" in source or "import aoqi.cli" in source):
                     offenders.append(rel + ":aoqi.cli")
+                if base == "aoqi" and rel != "aoqi/__init__.py" and not rel.startswith("aoqi/cli/") and ("from aoqi.cli" in source or "from ..cli" in source or "from .cli" in source):
+                    offenders.append(rel + ":cli")
     assert not offenders, "违反包分层导入方向：" + ", ".join(offenders)
     print("  ok  领域子包分层与导入方向约束生效")
 

@@ -22,7 +22,7 @@ def run(script, argv):
 
 
 def run_gate(argv):
-    return subprocess.run([sys.executable, "-m", "aoqi.local_confirm_gate"] + argv,
+    return subprocess.run([sys.executable, "-m", "aoqi.events.local_confirm_gate"] + argv,
                           cwd=ROOT, capture_output=True, text=True, timeout=20)
 
 

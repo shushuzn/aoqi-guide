@@ -19,7 +19,7 @@ from aoqi import (
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
 
 CHALLENGE_POLICY = challenge_policy
-from aoqi.seasonpves4 import (  # noqa: E402,F401
+from aoqi.events.seasonpves4 import (  # noqa: E402,F401
     CHALLENGE_INTERVAL_MS_DEFAULT,
     CHECKPOINT_INTERVAL,
     CMD_ASSIST_RECORDS,

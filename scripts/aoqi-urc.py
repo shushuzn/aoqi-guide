@@ -31,7 +31,7 @@ from aoqi import (  # noqa: E402
     preclaim,
 )
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.urc import (  # noqa: E402,F401
+from aoqi.events.urc import (  # noqa: E402,F401
     CHOICE_PET_OPTIONS,
     CMD_GAIN_BONUS,
     CMD_INFO,

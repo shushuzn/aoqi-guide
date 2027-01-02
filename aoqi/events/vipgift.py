@@ -17,7 +17,7 @@ from aoqi.parsing import to_bool_optional as _as_bool
 from aoqi.parsing import to_int as _as_int
 from aoqi.xt_js import build_xt_js  # noqa: F401
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = os.path.join(os.path.dirname(REPO), "aoqi-vipgift.json")
 

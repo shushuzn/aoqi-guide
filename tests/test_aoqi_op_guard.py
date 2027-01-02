@@ -323,7 +323,7 @@ def test_exchange_writers_require_confirmation_gate(mod):
         if name == "aoqi-qualifying-shop.py":
             src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "shop", "qualifying_shop.py"), encoding="utf-8").read()
         if name == "aoqi-monthly-welfare.py":
-            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
+            src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "events", "monthly_welfare.py"), encoding="utf-8").read()
         if name == "aoqi-league-shop.py":
             src = open(os.path.join(os.path.dirname(SCRIPTS), "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
         call_src = script_src if name in ("aoqi-petskin.py", "aoqi-qualifying-shop.py", "aoqi-monthly-welfare.py", "aoqi-league-shop.py") else src

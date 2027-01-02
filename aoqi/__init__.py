@@ -226,4 +226,40 @@ def __getattr__(name: str):
     if name == "stargod_hunt":
         from .stargod import stargod_hunt
         return stargod_hunt
+    if name == "honor_medal":
+        from .events import honor_medal
+        return honor_medal
+    if name == "lingchu_challenge":
+        from .events import lingchu_challenge
+        return lingchu_challenge
+    if name == "local_confirm_gate":
+        from .events import local_confirm_gate
+        return local_confirm_gate
+    if name == "longtingxunli":
+        from .events import longtingxunli
+        return longtingxunli
+    if name == "monthly_welfare":
+        from .events import monthly_welfare
+        return monthly_welfare
+    if name == "monthly_welfare_templates":
+        from .events import monthly_welfare_templates
+        return monthly_welfare_templates
+    if name == "qualifying":
+        from .events import qualifying
+        return qualifying
+    if name == "seasonpves4":
+        from .events import seasonpves4
+        return seasonpves4
+    if name == "seasonpves4_eval":
+        from .events import seasonpves4_eval
+        return seasonpves4_eval
+    if name == "urc":
+        from .events import urc
+        return urc
+    if name == "vipdiamond_events":
+        from .events import vipdiamond_events
+        return vipdiamond_events
+    if name == "vipgift":
+        from .events import vipgift
+        return vipgift
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

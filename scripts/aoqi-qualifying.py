@@ -39,7 +39,7 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.qualifying import (  # noqa: E402,F401
+from aoqi.events.qualifying import (  # noqa: E402,F401
     CMD_CANCEL_MATCH,
     CMD_GET_INFO,
     CMD_GIVE_UP,

@@ -15,7 +15,7 @@ from typing import Any
 from aoqi import write_utils as WRITE_UTILS
 from aoqi.paths import default_data_dir
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(REPO, "scripts")
 DEFAULT_OUT = str(default_data_dir(REPO) / "lingchu-challenge.json")
 
@@ -63,7 +63,7 @@ ACTIVITIES: dict[str, dict[str, Any]] = {
 class ChallengeError(ValueError):
     """输入或状态非法。"""
 
-_repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def ensure_outside_repo(path: str) -> str:

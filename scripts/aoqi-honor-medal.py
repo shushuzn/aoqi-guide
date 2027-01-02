@@ -27,7 +27,7 @@ import _bootstrap  # noqa: E402,F401
 
 from aoqi import api_client  # noqa: E402
 from aoqi import write_utils as WRITE_UTILS  # noqa: E402
-from aoqi.honor_medal import (  # noqa: E402,F401
+from aoqi.events.honor_medal import (  # noqa: E402,F401
     CLAIM_ACHIEVEMENT_CMD,
     CLAIM_LEVEL_CMD,
     DEFAULT_CONFIG,

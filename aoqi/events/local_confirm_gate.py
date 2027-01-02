@@ -17,7 +17,7 @@ import json
 import os
 from typing import Any, Iterable
 
-from .write_utils import load_json_file
+from ..write_utils import load_json_file
 
 
 def validate_doc(doc: Any, stage_ids: Iterable[str] | None = None) -> tuple[bool, list[str], dict[str, Any]]:

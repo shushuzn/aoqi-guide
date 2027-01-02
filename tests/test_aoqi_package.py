@@ -253,7 +253,7 @@ def test_key_scripts_use_shared_paths():
     for name, helper in cases.items():
         path = os.path.join(SCRIPTS, name)
         if name == "aoqi-lingchu-challenge.py":
-            path = os.path.join(ROOT, "aoqi", "lingchu_challenge.py")
+            path = os.path.join(ROOT, "aoqi", "events", "lingchu_challenge.py")
         if name == "aoqi-gui.py":
             path = os.path.join(ROOT, "aoqi", "gui.py")
         source = open(path, encoding="utf-8").read()
@@ -284,7 +284,7 @@ def test_exchange_policy_package_shared():
         if name == "aoqi-qualifying-shop.py":
             source = open(os.path.join(ROOT, "aoqi", "shop", "qualifying_shop.py"), encoding="utf-8").read()
         if name == "aoqi-monthly-welfare.py":
-            source = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "events", "monthly_welfare.py"), encoding="utf-8").read()
         if name == "aoqi-league-shop.py":
             source = open(os.path.join(ROOT, "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
         if name == "aoqi-activity.py":
@@ -474,7 +474,7 @@ def test_shop_support_package_shared():
     for name in ("aoqi-eternalbattlefield-shop.py", "aoqi-league-shop.py", "aoqi-monthly-welfare.py"):
         source = open(os.path.join(SCRIPTS, name), encoding="utf-8").read()
         if name == "aoqi-monthly-welfare.py":
-            source = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
+            source = open(os.path.join(ROOT, "aoqi", "events", "monthly_welfare.py"), encoding="utf-8").read()
         if name == "aoqi-league-shop.py":
             source = open(os.path.join(ROOT, "aoqi", "shop", "league_shop.py"), encoding="utf-8").read()
         assert "from aoqi import" in source and "shop_support" in source.split("from aoqi import", 1)[1][:120], name
@@ -770,7 +770,7 @@ def test_challenge_execution_package_shared():
     assert "from aoqi.challenge import *" in wrapper and "def validate_plan(" not in wrapper
     for name, marker in (("aoqi-qualifying.py", "challenge as CHALLENGE"),
                          ("aoqi-newbietraining-loop.py", "challenge as CHALLENGE")):
-        path = os.path.join(ROOT, "aoqi", "qualifying.py") if name == "aoqi-qualifying.py" else os.path.join(SCRIPTS, name)
+        path = os.path.join(ROOT, "aoqi", "events", "qualifying.py") if name == "aoqi-qualifying.py" else os.path.join(SCRIPTS, name)
         src = open(path, encoding="utf-8").read()
         assert marker in src, name
         assert "aoqi_challenge_for_" not in src, name
@@ -932,14 +932,14 @@ def test_vipgift_core_package_shared():
     from aoqi import vipgift as vg
     assert callable(vg.gift_ids_for_level) and callable(vg.build_read_js)
     assert callable(vg.make_claim_plan) and callable(vg.run_main)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "vipgift.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "events", "vipgift.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 600
     script = open(os.path.join(SCRIPTS, "aoqi-vipgift.py"), encoding="utf-8").read()
-    assert "from aoqi.vipgift import (" in script and "def load_api_module(" in script
+    assert "from aoqi.events.vipgift import (" in script and "def load_api_module(" in script
     assert "def main(" in script and "def make_claim_plan(" not in script
     assert len(script.splitlines()) < 120
-    print("  ok  VIP 周/月礼包协议/状态/计划/CLI 由 aoqi.vipgift 统一提供，脚本保留可注入 API 入口与薄包装")
+    print("  ok  VIP 周/月礼包协议/状态/计划/CLI 由 aoqi.events.vipgift 统一提供，脚本保留可注入 API 入口与薄包装")
 
 def test_formation_core_package_shared():
     from aoqi import formation as fm
@@ -1005,14 +1005,14 @@ def test_activity_data_package_shared():
 def test_monthly_welfare_templates_package_shared():
     from aoqi import monthly_welfare_templates as mwt
     assert len(mwt.READ_JS_TEMPLATE) > 12000 and len(mwt.BUY_JS_TEMPLATE) > 20000
-    tpl = open(os.path.join(ROOT, "aoqi", "monthly_welfare_templates.py"), encoding="utf-8").read()
+    tpl = open(os.path.join(ROOT, "aoqi", "events", "monthly_welfare_templates.py"), encoding="utf-8").read()
     assert "importlib" not in tpl and "spec_from_file_location" not in tpl
     script = open(os.path.join(SCRIPTS, "aoqi-monthly-welfare.py"), encoding="utf-8").read()
-    pkg = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
-    assert "from aoqi.monthly_welfare_templates import" in pkg
+    pkg = open(os.path.join(ROOT, "aoqi", "events", "monthly_welfare.py"), encoding="utf-8").read()
+    assert "from aoqi.events.monthly_welfare_templates import" in pkg
     assert 'READ_JS_TEMPLATE = r"""' not in script and 'BUY_JS_TEMPLATE = r"""' not in script
     assert len(script.splitlines()) < 420
-    print("  ok  月福利中心商店读写 JS 模板由 aoqi.monthly_welfare_templates 统一提供，公共包静态导入")
+    print("  ok  月福利中心商店读写 JS 模板由 aoqi.events.monthly_welfare_templates 统一提供，公共包静态导入")
 
 def test_eternalbattlefield_shop_templates_package_shared():
     from aoqi import eternalbattlefield_shop_templates as ebt
@@ -1054,12 +1054,12 @@ def test_seasonpves4_core_package_shared():
     from aoqi import seasonpves4 as sp
     assert sp.CMD_INFO == "1008_20261231_sp0" and sp.TOWER_COUNT == 5
     assert callable(sp.build_plan) and callable(sp.evaluate_outcome) and callable(sp.build_state_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "seasonpves4.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "events", "seasonpves4.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
-    assert "from . import challenge_policy as CHALLENGE_POLICY" in pkg_src
+    assert "from .. import challenge_policy as CHALLENGE_POLICY" in pkg_src
     assert len(pkg_src.splitlines()) < 1950
     script = open(os.path.join(SCRIPTS, "aoqi-seasonpves4.py"), encoding="utf-8").read()
-    assert "from aoqi.seasonpves4 import (" in script
+    assert "from aoqi.events.seasonpves4 import (" in script
     assert "from aoqi.cli.seasonpves4_cli import run_main" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def build_plan(" not in script and "def evaluate_outcome(" not in script
@@ -1067,7 +1067,7 @@ def test_seasonpves4_core_package_shared():
     cli_src = open(os.path.join(ROOT, "aoqi", "cli", "seasonpves4_cli.py"), encoding="utf-8").read()
     assert "def run_main(" in cli_src and "importlib" not in cli_src
     assert len(cli_src.splitlines()) < 700
-    print("  ok  神裁探秘核心解析/规划/结算/读写编排由 aoqi.seasonpves4 统一提供，CLI 编排在 seasonpves4_cli，脚本保留可注入入口")
+    print("  ok  神裁探秘核心解析/规划/结算/读写编排由 aoqi.events.seasonpves4 统一提供，CLI 编排在 seasonpves4_cli，脚本保留可注入入口")
 
 def test_lingchuwen_core_package_shared():
     from aoqi import lingchuwen as lcw
@@ -1144,14 +1144,14 @@ def test_monthly_welfare_core_package_shared():
     from aoqi import monthly_welfare as mw
     assert mw.SHOP_ID == -1 or isinstance(mw.SHOP_ID, int)
     assert callable(mw.build_plan) and callable(mw.shop_overview) and callable(mw.build_buy_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "monthly_welfare.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "events", "monthly_welfare.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 860
     script = open(os.path.join(SCRIPTS, "aoqi-monthly-welfare.py"), encoding="utf-8").read()
-    assert "from aoqi.monthly_welfare import (" in script and "def main(" in script
+    assert "from aoqi.events.monthly_welfare import (" in script and "def main(" in script
     assert "def build_plan(" not in script and "def shop_overview(" not in script
     assert len(script.splitlines()) < 420
-    print("  ok  月福利中心商店配置/快照/计划/JS/刷新状态由 aoqi.monthly_welfare 统一提供，脚本保留写入编排与 CLI")
+    print("  ok  月福利中心商店配置/快照/计划/JS/刷新状态由 aoqi.events.monthly_welfare 统一提供，脚本保留写入编排与 CLI")
 
 def test_league_shop_core_package_shared():
     from aoqi import league_shop as ls
@@ -1209,14 +1209,14 @@ def test_urc_core_package_shared():
     from aoqi import urc
     assert urc.CMD_INFO == "1019_0" and len(urc.TAB1_REWARDS) == 21 and len(urc.CHOICE_PET_OPTIONS) == 16
     assert callable(urc.normalize_state) and callable(urc.make_select_plan) and callable(urc.build_xt_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "urc.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "events", "urc.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 400
     script = open(os.path.join(SCRIPTS, "aoqi-urc.py"), encoding="utf-8").read()
-    assert "from aoqi.urc import (" in script and "def main(" in script
+    assert "from aoqi.events.urc import (" in script and "def main(" in script
     assert "def make_select_plan(" not in script and "def apply_select(" in script
     assert len(script.splitlines()) < 470
-    print("  ok  活跃福利奖励目录/状态归一/任选计划/JS 由 aoqi.urc 统一提供，脚本保留注入入口与写入编排")
+    print("  ok  活跃福利奖励目录/状态归一/任选计划/JS 由 aoqi.events.urc 统一提供，脚本保留注入入口与写入编排")
 
 def test_stargod_exchange_core_package_shared():
     from aoqi import stargod_exchange as sge
@@ -1246,14 +1246,14 @@ def test_vipdiamond_events_core_package_shared():
     from aoqi import vipdiamond_events as vd
     assert vd.HZZ_INFO_CMD == "1008_20200302_hzz_0" and vd.CVG_EXCHANGE_CMD == "1008_20251031_cvg_1"
     assert callable(vd.plan_hzz_personal) and callable(vd.plan_cvg_exchange) and callable(vd.build_cmd_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "vipdiamond_events.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "events", "vipdiamond_events.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 360
     script = open(os.path.join(SCRIPTS, "aoqi-vipdiamond-events.py"), encoding="utf-8").read()
-    assert "from aoqi.vipdiamond_events import (" in script and "def main(" in script
+    assert "from aoqi.events.vipdiamond_events import (" in script and "def main(" in script
     assert "def load_api_module(" in script and "def plan_cvg_exchange(" not in script
     assert len(script.splitlines()) < 380
-    print("  ok  VIP兑豪礼/组队兑钻协议常量与计划/JS 由 aoqi.vipdiamond_events 统一提供，脚本保留探测门禁与写入编排")
+    print("  ok  VIP兑豪礼/组队兑钻协议常量与计划/JS 由 aoqi.events.vipdiamond_events 统一提供，脚本保留探测门禁与写入编排")
 
 def test_spirits_archive_core_package_shared():
     from aoqi import spirits_archive as sa
@@ -1319,14 +1319,14 @@ def test_pet_basic_core_package_shared():
 def test_lingchu_challenge_core_package_shared():
     from aoqi import lingchu_challenge as lc
     assert lc.CMD_INFO == "1019_0" and callable(lc.plan_action) and callable(lc.evaluate_outcome)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "lingchu_challenge.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "events", "lingchu_challenge.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 650
     script = open(os.path.join(SCRIPTS, "aoqi-lingchu-challenge.py"), encoding="utf-8").read()
-    assert "from aoqi.lingchu_challenge import (" in script and "def main(" in script
+    assert "from aoqi.events.lingchu_challenge import (" in script and "def main(" in script
     assert "def plan_action(" not in script and "def parse_state(" not in script
     assert len(script.splitlines()) < 190
-    print("  ok  灵初黑金但丁/星绛状态解析/阵型/计划/写后判定由 aoqi.lingchu_challenge 统一提供，脚本保留 CLI")
+    print("  ok  灵初黑金但丁/星绛状态解析/阵型/计划/写后判定由 aoqi.events.lingchu_challenge 统一提供，脚本保留 CLI")
 
 def test_ss4_tree_core_package_shared():
     from aoqi import ss4_tree as st
@@ -1356,14 +1356,14 @@ def test_sim_profile_core_package_shared():
 def test_honor_medal_core_package_shared():
     from aoqi import honor_medal as hm
     assert hm.INFO_CMD == "131_1" and callable(hm.build_overview) and callable(hm.build_claim_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "honor_medal.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "events", "honor_medal.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 650
     script = open(os.path.join(SCRIPTS, "aoqi-honor-medal.py"), encoding="utf-8").read()
-    assert "from aoqi.honor_medal import (" in script and "def main(" in script
+    assert "from aoqi.events.honor_medal import (" in script and "def main(" in script
     assert "def build_overview(" not in script and "def build_claim_js(" not in script
     assert len(script.splitlines()) < 260
-    print("  ok  荣誉勋章配置/概览/领取计划/JS 构造由 aoqi.honor_medal 统一提供，脚本保留 CLI")
+    print("  ok  荣誉勋章配置/概览/领取计划/JS 构造由 aoqi.events.honor_medal 统一提供，脚本保留 CLI")
 
 def test_diamond_task_core_package_shared():
     from aoqi import diamond_task as dtask
@@ -1432,15 +1432,15 @@ def test_petskin_core_package_shared():
 def test_qualifying_core_package_shared():
     from aoqi import qualifying as q
     assert q.EXT_NAME == "ArenaExtension" and callable(q.run_flow) and callable(q.build_read_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "qualifying.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "events", "qualifying.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 1250
     script = open(os.path.join(SCRIPTS, "aoqi-qualifying.py"), encoding="utf-8").read()
-    assert "from aoqi.qualifying import (" in script
+    assert "from aoqi.events.qualifying import (" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def run_flow(" not in script and "def build_plan(" not in script
     assert len(script.splitlines()) < 320
-    print("  ok  排位赛状态解析/计划/JS 构造/对局流程由 aoqi.qualifying 统一提供，脚本保留可注入 API 入口与 CLI")
+    print("  ok  排位赛状态解析/计划/JS 构造/对局流程由 aoqi.events.qualifying 统一提供，脚本保留可注入 API 入口与 CLI")
 
 def test_daily_core_package_shared():
     from aoqi import daily_core as dc
@@ -1464,15 +1464,15 @@ def test_longtingxunli_core_package_shared():
     from aoqi import longtingxunli as ltxl
     assert ltxl.CMD_INFO and ltxl.MAX_ENERGY > 0
     assert callable(ltxl.build_plan) and callable(ltxl.evaluate_outcome) and callable(ltxl.build_assist_js)
-    pkg_src = open(os.path.join(ROOT, "aoqi", "longtingxunli.py"), encoding="utf-8").read()
+    pkg_src = open(os.path.join(ROOT, "aoqi", "events", "longtingxunli.py"), encoding="utf-8").read()
     assert "importlib" not in pkg_src and "spec_from_file_location" not in pkg_src
     assert len(pkg_src.splitlines()) < 1300
     script = open(os.path.join(SCRIPTS, "aoqi-longtingxunli.py"), encoding="utf-8").read()
-    assert "from aoqi.longtingxunli import (" in script
+    assert "from aoqi.events.longtingxunli import (" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def build_plan(" not in script and "def evaluate_outcome(" not in script
     assert len(script.splitlines()) < 340
-    print("  ok  龙庭巡礼核心解析/规划/结算/JS 构造由 aoqi.longtingxunli 统一提供，脚本保留 CLI 与可注入 API 入口")
+    print("  ok  龙庭巡礼核心解析/规划/结算/JS 构造由 aoqi.events.longtingxunli 统一提供，脚本保留 CLI 与可注入 API 入口")
 
 def test_activity_config_package_shared():
     from aoqi import activity_config as ac
@@ -1624,11 +1624,11 @@ def test_shared_protocol_parsing_xt_js_pet_common_package():
         assert "无法解析限购" not in src and "def option_owned(" not in src
         assert "for pick in picks" not in src and 'pv = raw.get("pv")' not in src
     for module_name in ("daily_core", "mail", "vipgift", "multiform", "pet_basic", "petskin"):
-        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name in ("pet_basic", "petskin") else os.path.join("aoqi", f"{module_name}.py")
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name in ("pet_basic", "petskin") else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else os.path.join("aoqi", f"{module_name}.py"))
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def build_xt_js(" not in src, module_name
     for module_name in ("arena", "daily_core", "mail", "pet_basic", "vipgift"):
-        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name == "pet_basic" else os.path.join("aoqi", f"{module_name}.py")
+        rel = os.path.join("aoqi", "pet", f"{module_name}.py") if module_name == "pet_basic" else (os.path.join("aoqi", "events", f"{module_name}.py") if module_name == "vipgift" else os.path.join("aoqi", f"{module_name}.py"))
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         assert "def _as_int(" not in src and "def _as_bool(" not in src, module_name
     claim_src = open(os.path.join(ROOT, "aoqi", "claim_check.py"), encoding="utf-8").read()

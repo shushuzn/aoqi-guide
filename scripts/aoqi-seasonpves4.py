@@ -30,7 +30,7 @@ from aoqi import (
 
 CHALLENGE_POLICY = challenge_policy
 from aoqi.cli.seasonpves4_cli import run_main  # noqa: E402
-from aoqi.seasonpves4 import (  # noqa: E402,F401
+from aoqi.events.seasonpves4 import (  # noqa: E402,F401
     CHALLENGE_INTERVAL_MS_DEFAULT,
     CHECKPOINT_INTERVAL,
     CMD_ASSIST_RECORDS,
