@@ -1347,10 +1347,14 @@ def test_daily_core_package_shared():
     assert len(pkg_src.splitlines()) < 860
     script = open(os.path.join(SCRIPTS, "aoqi-daily.py"), encoding="utf-8").read()
     assert "from aoqi.daily_core import (" in script
+    assert "from aoqi.daily_cli import run_main" in script
     assert "def load_api_module(" in script and "def main(" in script
     assert "def make_select_plan(" not in script and "def build_read_js(" not in script
-    assert len(script.splitlines()) < 740
-    print("  ok  每日签到/活跃核心规划与 JS 构造由 aoqi.daily_core 统一提供，脚本保留可注入 API 入口与 CLI")
+    assert len(script.splitlines()) < 150
+    cli_src = open(os.path.join(ROOT, "aoqi", "daily_cli.py"), encoding="utf-8").read()
+    assert "def run_main(" in cli_src and "importlib" not in cli_src
+    assert len(cli_src.splitlines()) < 700
+    print("  ok  每日签到/活跃核心规划与 JS 构造在 daily_core、CLI 编排在 daily_cli，脚本保留可注入 API/门禁入口")
 
 def test_longtingxunli_core_package_shared():
     from aoqi import longtingxunli as ltxl
